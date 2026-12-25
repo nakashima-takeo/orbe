@@ -48,15 +48,14 @@ extension DiffRows {
     stage: DiffStage.Context
   ) -> StagedSide {
     guard case .twoWay(let bucket, let valid) = stage.mode else {
-      let plain = side(lines, old: old, new: new, folds: folds)
-      return StagedSide(left: plain.left, right: plain.right, actions: [])
+      return stagedSide(lines, old: old, new: new, folds: folds, stage: .unavailable)
     }
     var builder = StageGutterBuilder(selection: stage.selection, hunks: lines.hunks.count)
     var left = SideWriter(limit: old.lines, hunks: lines.hunks.count)
     var right = SideWriter(limit: new.lines, hunks: lines.hunks.count)
     let styles = RowStyles.forTwoWay(bucket)
     for blocks in lines.changes {
-      builder.appendSideDocumentHunk(
+      builder.appendSideHunk(
         StageHunkMap(bucket: bucket, valid: valid, blocks: blocks), styles: styles, left: &left,
         right: &right)
       left.spans.emit(blocks.hunk.oldLines.upperBound)
@@ -80,49 +79,6 @@ extension DiffRows {
       actions.reserveCapacity(hunks * 2)
     }
 
-    mutating func appendSideDocumentHunk(
-      _ map: StageHunkMap, styles: RowStyles,
-      left: inout SideWriter, right: inout SideWriter
-    ) {
-      var state = beginHunk(map)
-      if !state.intersects {
-        emitNonIntersectingSideLeftDocument(
-          map, style: styles.removed, state: &state, spans: &left.spans)
-        emitNonIntersectingSideLeftPads(
-          map, style: styles.pad, boundary: map.oldDisplay.upperBound, state: &state,
-          insertions: &left.insertions)
-        emitNonIntersectingSideRightDocument(
-          map, style: styles.added, state: state, spans: &right.spans)
-        right.insertions.appendPads(
-          at: map.newDisplay.upperBound, count: map.oldDisplay.count - map.newDisplay.count,
-          style: styles.pad)
-        return
-      }
-      let count = max(map.oldDisplay.count, map.newDisplay.count)
-      for k in 0..<count {
-        let row = sideRowState(k: k, map: map, state: &state)
-        if k < map.oldDisplay.count {
-          left.spans.emit(
-            map.oldDisplay.lowerBound + k, style: styles.removed, override: row.leftOverride,
-            gutter: GutterAttrs(
-              fill: row.gutterFill, buttons: row.gutterButtons, selectGroup: row.leftSelectGroup))
-        } else {
-          left.insertions.appendLine(
-            at: map.oldDisplay.upperBound,
-            InsertedLine(
-              style: styles.pad, gutterFill: row.gutterFill, gutterButtons: row.gutterButtons))
-        }
-        if k < map.newDisplay.count {
-          right.spans.emit(
-            map.newDisplay.lowerBound + k, style: styles.added, override: row.rightOverride,
-            gutter: GutterAttrs(selectGroup: row.rightSelectGroup))
-        } else {
-          right.insertions.appendLine(
-            at: map.newDisplay.upperBound, InsertedLine(style: styles.pad))
-        }
-      }
-    }
-
     func beginHunk(_ map: StageHunkMap) -> StageHunkState {
       let block = DiffStage.Block(map.blocks, valid: map.valid)
       return StageHunkState(
@@ -132,99 +88,41 @@ extension DiffRows {
           valid: map.valid))
     }
 
-    mutating func emitNonIntersectingSideLeftDocument(
-      _ map: StageHunkMap, style: Int, state: inout StageHunkState, spans: inout SpanWriter
-    ) {
-      let oldCount = map.oldDisplay.count
-      let oldValid = state.validOld.count
-      let anyValid = max(oldValid, state.validNew.count)
-      var k = 0
-      while k < oldCount {
-        let isOldValid = k < oldValid
-        let isAnyValid = k < anyValid
-        let fill = gutterFill(isValid: isAnyValid, isSelected: false, bucket: map.bucket)
-        let buttons = gutterButtons(
-          isValid: isAnyValid, isSelected: false, bucket: map.bucket, state: &state)
-        spans.emit(
-          map.oldDisplay.lowerBound + k, style: style,
-          gutter: GutterAttrs(
-            fill: fill, buttons: buttons, selectGroup: isOldValid ? map.bucket.rawValue : nil))
-        k = isOldValid ? oldValid : isAnyValid ? anyValid : oldCount
-      }
-    }
-
-    mutating func emitNonIntersectingSideLeftPads(
-      _ map: StageHunkMap, style: Int, boundary: Int, state: inout StageHunkState,
-      insertions: inout InsertionWriter
-    ) {
-      let padCount = map.newDisplay.count - map.oldDisplay.count
-      guard padCount > 0 else { return }
-      let validPads = max(0, state.validNew.count - map.oldDisplay.count)
-      let invalidPads = padCount - validPads
-      if validPads > 0 {
-        let fill = gutterFill(isValid: true, isSelected: false, bucket: map.bucket)
-        if let buttons = gutterButtons(
-          isValid: true, isSelected: false, bucket: map.bucket, state: &state)
-        {
-          insertions.appendLine(
-            at: boundary, InsertedLine(style: style, gutterFill: fill, gutterButtons: buttons))
-          insertions.appendPads(
-            at: boundary, count: validPads - 1, style: style, gutterFill: fill)
-        } else {
-          insertions.appendPads(at: boundary, count: validPads, style: style, gutterFill: fill)
-        }
-      }
-      insertions.appendPads(at: boundary, count: invalidPads, style: style)
-    }
-
-    func emitNonIntersectingSideRightDocument(
-      _ map: StageHunkMap, style: Int, state: StageHunkState, spans: inout SpanWriter
-    ) {
-      let newCount = map.newDisplay.count
-      guard newCount > 0 else { return }
-      let newValid = state.validNew.count
-      if newValid > 0 {
-        spans.emit(
-          map.newDisplay.lowerBound, style: style,
-          gutter: GutterAttrs(selectGroup: map.bucket.rawValue))
-      }
-      if newValid < newCount {
-        spans.emit(map.newDisplay.lowerBound + newValid, style: style)
-      }
-    }
-
     mutating func inlineRowState(
       _ row: DiffLineSelection.SelectableRow?, bucket: DiffStageBucket,
       state: inout StageHunkState
-    ) -> StageInlineRow {
+    ) -> StageRow {
       let isValid = row != nil
       let selected = state.intersects && isSelected(row, bucket: bucket)
       let fill = gutterFill(isValid: isValid, isSelected: selected, bucket: bucket)
       let buttons = gutterButtons(
         isValid: isValid, isSelected: selected, bucket: bucket, state: &state)
-      return StageInlineRow(
+      return StageRow(
         override: selected ? DiffStyle.selectedOverride : nil,
         gutter: GutterAttrs(
           fill: fill, buttons: buttons, selectGroup: isValid ? bucket.rawValue : nil))
     }
 
     mutating func sideRowState(
-      k: Int, map: StageHunkMap, state: inout StageHunkState
-    ) -> StageSideRow {
-      let old = k < map.oldDisplay.count ? map.row(old: map.oldModel.lowerBound + k) : nil
-      let new = k < map.newDisplay.count ? map.row(new: map.newModel.lowerBound + k) : nil
+      old: Int?, new: Int?, of map: StageHunkMap, state: inout StageHunkState
+    ) -> (left: StageRow, right: StageRow) {
+      let (old, new) = (map.row(old: old), map.row(new: new))
       let oldSelected = state.intersects && isSelected(old, bucket: map.bucket)
       let newSelected = state.intersects && isSelected(new, bucket: map.bucket)
-      let anyValid = old != nil || new != nil
-      let anySelected = oldSelected || newSelected
-      return StageSideRow(
-        leftOverride: oldSelected ? DiffStyle.selectedOverride : nil,
-        leftSelectGroup: old != nil ? map.bucket.rawValue : nil,
-        rightOverride: newSelected ? DiffStyle.selectedOverride : nil,
-        rightSelectGroup: new != nil ? map.bucket.rawValue : nil,
-        gutterFill: gutterFill(isValid: anyValid, isSelected: anySelected, bucket: map.bucket),
-        gutterButtons: gutterButtons(
-          isValid: anyValid, isSelected: anySelected, bucket: map.bucket, state: &state))
+      let isValid = old != nil || new != nil
+      let selected = oldSelected || newSelected
+      let fill = gutterFill(isValid: isValid, isSelected: selected, bucket: map.bucket)
+      let buttons = gutterButtons(
+        isValid: isValid, isSelected: selected, bucket: map.bucket, state: &state)
+      return (
+        StageRow(
+          override: oldSelected ? DiffStyle.selectedOverride : nil,
+          gutter: GutterAttrs(
+            fill: fill, buttons: buttons, selectGroup: old == nil ? nil : map.bucket.rawValue)),
+        StageRow(
+          override: newSelected ? DiffStyle.selectedOverride : nil,
+          gutter: GutterAttrs(selectGroup: new == nil ? nil : map.bucket.rawValue))
+      )
     }
 
     private func isSelected(

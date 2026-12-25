@@ -61,6 +61,19 @@ struct LineTokens {
     tokens.reduce(0) { kinds[$1] == .space ? $0 : $0 + length($1..<($1 + 1)) }
   }
 
+  var lastVisibleID: Int32? { kinds.lastIndex { $0 != .space }.map { ids[$0] } }
+
+  func isContained(in other: LineTokens) -> Bool {
+    let units = { (tokens: LineTokens) in
+      tokens.ids.indices.lazy.filter { tokens.kinds[$0] != .space }
+        .flatMap { tokens.units(of: $0) }
+    }
+    var rest = units(self).makeIterator()
+    var next = rest.next()
+    for unit in units(other) where unit == next { next = rest.next() }
+    return next == nil
+  }
+
   struct Kept {
     let prefix: Int
     let suffix: Int
