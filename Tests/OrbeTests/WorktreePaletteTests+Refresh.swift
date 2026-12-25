@@ -67,6 +67,32 @@ extension WorktreePaletteTests {
     XCTAssertEqual(settled, [.refreshed])
   }
 
+  func testBusyEscapeAndPostFailureRepeatStayOnRefreshUntilFreshPress() throws {
+    let p = makeModel(.staleSample)
+    let sync = try staleSync(p)
+    var dismissed = 0
+    p.onDismiss = { dismissed += 1 }
+    p.enterRefresh(sync: sync, relativeDate: "1d ago")
+    p.startRefresh()
+
+    XCTAssertEqual(WorktreePaletteCardKeys.handle(KeyInput(.escape), model: p), .handled)
+    XCTAssertEqual(p.mode, .refresh, "最新化中は esc で抜けない")
+
+    p.refresh?.beginCreating()
+    XCTAssertEqual(WorktreePaletteCardKeys.handle(KeyInput(.escape), model: p), .handled)
+    XCTAssertEqual(p.mode, .refresh, "作成中も esc で抜けない")
+
+    p.refresh?.fail(.fetch(.timedOut))
+    XCTAssertEqual(
+      WorktreePaletteCardKeys.handle(KeyInput(.escape, isRepeat: true), model: p), .handled)
+    XCTAssertEqual(p.mode, .refresh, "失敗画面へ移った直後の esc リピートでは一覧へ戻らない")
+
+    XCTAssertEqual(WorktreePaletteCardKeys.handle(KeyInput(.escape), model: p), .handled)
+    XCTAssertEqual(p.mode, .list, "失敗画面で押し直した esc は一覧へ戻る")
+    XCTAssertNil(p.refresh)
+    XCTAssertEqual(dismissed, 0)
+  }
+
   func testRowTapMovesTheCursorAndConfirms() throws {
     let p = makeModel(.staleSample)
     let sync = try staleSync(p)

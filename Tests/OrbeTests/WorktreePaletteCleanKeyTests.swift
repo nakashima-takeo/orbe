@@ -93,4 +93,22 @@ final class WorktreePaletteCleanKeyTests: OrbeTestCase {
     XCTAssertEqual(retried, 1)
     XCTAssertEqual(model.clean.phase, .deleting, "再試行は削除中の画面へ戻る")
   }
+
+  func testEscapeOnRailAndFailedIgnoresRepeatAndDismissesOnFreshPress() {
+    let rail = DesignSceneFixtures.worktreeCleanRailModel()
+    var railDismissed = 0
+    rail.onDismiss = { railDismissed += 1 }
+    send(.escape, repeating: true, to: rail)
+    XCTAssertEqual(railDismissed, 0, "掃除の左レールでも esc リピートでは閉じない")
+    send(.escape, to: rail)
+    XCTAssertEqual(railDismissed, 1, "掃除の左レールで押し始め esc は閉じる")
+
+    let failed = DesignSceneFixtures.worktreeCleanFailureModel()
+    var failedDismissed = 0
+    failed.onDismiss = { failedDismissed += 1 }
+    send(.escape, repeating: true, to: failed)
+    XCTAssertEqual(failedDismissed, 0, "一部失敗画面でも esc リピートでは閉じない")
+    send(.escape, to: failed)
+    XCTAssertEqual(failedDismissed, 1, "一部失敗画面で押し始め esc は閉じる")
+  }
 }
