@@ -153,6 +153,22 @@ final class WorktreeCleanModelTests: OrbeTestCase {
       ])
   }
 
+  func testAWorktreeInsideAnotherIsDeletedFirst() {
+    let m = WorktreeCleanModel()
+    func facts(_ path: String, _ inner: Set<String> = []) -> WorktreeCleanFacts {
+      WorktreeCleanFacts(path: path, openPR: .none, innerWorktrees: inner)
+    }
+    m.apply(
+      rows: WorktreeCleanClassifier.classify([
+        facts("/a", ["/a/b", "/a/b/c", "/a/d"]), facts("/x"), facts("/a/b", ["/a/b/c"]),
+        facts("/a/b/c"), facts("/a/d"),
+      ]))
+    for path in ["/a", "/x", "/a/b", "/a/b/c"] { m.toggle(at: path) }
+    let requests = m.requests()
+    XCTAssertEqual(requests.map(\.path), ["/a/b/c", "/a/b", "/a", "/x"])
+    XCTAssertEqual(requests.map(\.innerWorktrees), [[], [], ["/a/d"], []])
+  }
+
   func testBeginRunEntersDeletingWithOnlySelectedRows() {
     let m = makeModel()
     m.beginRun(m.requests())

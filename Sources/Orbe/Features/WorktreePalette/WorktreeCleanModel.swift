@@ -115,10 +115,16 @@ import Foundation
   }
 
   func requests() -> [CleanDeleteRequest] {
-    checkedRows.map {
+    let rows = checkedRows.reduce(into: [CleanRow]()) { ordered, row in
+      let outer = ordered.firstIndex { $0.innerWorktrees.contains(row.id) }
+      ordered.insert(row, at: outer ?? ordered.endIndex)
+    }
+    let chosen = Set(rows.map(\.id))
+    return rows.map {
       CleanDeleteRequest(
         path: $0.id, branch: $0.branch, head: $0.head, submoduleCommits: $0.submoduleCommits,
-        unreferencedCommits: $0.unreferencedCommits, deleteBranch: deletesBranch($0))
+        unreferencedCommits: $0.unreferencedCommits,
+        innerWorktrees: $0.innerWorktrees.subtracting(chosen), deleteBranch: deletesBranch($0))
     }
   }
 
