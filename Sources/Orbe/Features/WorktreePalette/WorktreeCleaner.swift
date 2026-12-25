@@ -31,8 +31,9 @@ struct WorktreeCleaner {
   /// 1 件ずつ撃ち、**各件の頭で中断の札を見る**。撃った 1 件は完走させる（途中で殺すと管理ディレクトリが
   /// 半端に残る）ので、中断が止めるのはまだ撃っていない残りだけ。
   ///
-  /// 削除の直前に status・停止中の git 操作・submodule のコミット・占有をもう一度確かめるのは、分類時の値が
-  /// 取得した時点のもので、その後の変化を含まないから。**確かめる述語は `WorktreeCleanClassifier.passesSafety` が見る作業ツリー側の 3 つと占有**——
+  /// 削除の直前に status・停止中の git 操作・submodule のコミット・HEAD だけが指すコミット・占有をもう一度
+  /// 確かめるのは、分類時の値が取得した時点のもので、その後の変化を含まないから。
+  /// **確かめる述語は `WorktreeCleanClassifier.passesSafety` が見るもののうち、この 5 つ**——
   /// 「初期チェックに入る条件」と「撃つ直前に確かめる条件」を食い違わせない
   /// （status が空でも rebase 途中の worktree は消さない）。
   /// ブランチ側は「確定した時点の先端であるときだけ消す」を `repo.deleteBranch` の `expectedOid`
@@ -76,8 +77,10 @@ struct WorktreeCleaner {
       path: request.path, waiting: waiting,
       unless: { verdict in
         begin()
-        pruned = hasLostWorktree(request)
-        check(request, pruned: pruned, verdict: verdict)
+        check(request) { failure in
+          pruned = hasLostWorktree(request)
+          verdict(failure)
+        }
       },
       completion: { removal in
         switch removal {
@@ -92,26 +95,18 @@ struct WorktreeCleaner {
   /// 列挙した時点で実体が無く、今も無い。列挙の後に実体が戻ることがある（外付けディスクの再接続・同じパスへの作り直し）。
   /// git が実体なしと判定するのと同じ `.git` の有無で見る。
   private func hasLostWorktree(_ request: CleanDeleteRequest) -> Bool {
-    prunablePaths.contains(request.path)
-      && !FileManager.default.fileExists(
-        atPath: (request.path as NSString).appendingPathComponent(".git"))
+    prunablePaths.contains(request.path) && !GitRepo.worktreeIsPresent(at: request.path)
   }
 
   /// 削除の関門。止める理由が無ければ nil で答える。止めた行は git を撃っていないので、生ログを持たない。
   private func check(
-    _ request: CleanDeleteRequest, pruned: Bool, verdict: @escaping (CleanFailure?) -> Void
+    _ request: CleanDeleteRequest, verdict: @escaping (CleanFailure?) -> Void
   ) {
+    let isLost = hasLostWorktree(request)
     func checkOccupancy() -> CleanFailure? {
       occupancy(request.path).map { CleanFailure(step: .inUse($0), log: "") }
     }
-    // status の実行中に保存された変更は、status にも後の占有の確認にも出ないので、status の前にも占有を見る。
-    if let failure = checkOccupancy() { return verdict(failure) }
-    guard !pruned else { return verdict(nil) }
-    repo.worktreeIsClean(at: request.path) { isClean in
-      guard isClean else { return verdict(CleanFailure(step: .dirty, log: "")) }
-      guard GitWorktreeOperationProbe.detect(worktreeAt: request.path) == .none else {
-        return verdict(CleanFailure(step: .operationInProgress, log: ""))
-      }
+    func checkCommits() {
       repo.unpushedSubmoduleCommitCount(at: request.path) { count in
         guard let count, count <= request.submoduleCommits ?? 0 else {
           return verdict(CleanFailure(step: .submoduleCommits(count), log: ""))
@@ -121,9 +116,21 @@ struct WorktreeCleaner {
             return verdict(CleanFailure(step: .unreferencedCommits(count), log: ""))
           }
           // status の結果を待つ間にもタブは開くので、占有は `worktree remove` と同じメインスレッドの処理の中で見る。
-          verdict(checkOccupancy())
+          if let failure = checkOccupancy() { return verdict(failure) }
+          guard hasLostWorktree(request) == isLost else { return check(request, verdict: verdict) }
+          verdict(nil)
         }
       }
+    }
+    // status の実行中に保存された変更は、status にも後の占有の確認にも出ないので、status の前にも占有を見る。
+    if let failure = checkOccupancy() { return verdict(failure) }
+    guard !isLost else { return checkCommits() }
+    repo.worktreeIsClean(at: request.path) { isClean in
+      guard isClean else { return verdict(CleanFailure(step: .dirty, log: "")) }
+      guard GitWorktreeOperationProbe.detect(worktreeAt: request.path) == .none else {
+        return verdict(CleanFailure(step: .operationInProgress, log: ""))
+      }
+      checkCommits()
     }
   }
 

@@ -6,8 +6,8 @@ import Foundation
 /// が測る。
 ///
 /// 占有・main worktree で inUse と判った行はプローブを省く（消せないと分かっている行に
-/// プロセスを割かない）。実体が無い（prunable）行は停止中の操作を問わない——失うものが
-/// 無いので、作業ツリー側の安全確認は自動的に満たす。
+/// プロセスを割かない）。実体が無い（prunable）行は停止中の操作を問わない——作業ツリーが
+/// もう無いので、その安全確認は自動的に満たす。
 struct WorktreeCleanProber {
   let repo: GitRepo
   let defaultBranch: String
@@ -36,16 +36,16 @@ struct WorktreeCleanProber {
         // 停止中の操作は gitdir の読み取りだけで決まる（subprocess を増やさない）ので同期で採る。
         probes[worktree.path]?.operation = GitWorktreeOperationProbe.detect(
           worktreeAt: worktree.path)
-        group.enter()
-        repo.unpushedSubmoduleCommitCount(at: worktree.path) { count in
-          probes[worktree.path]?.submoduleCommits = count
-          group.leave()
-        }
-        group.enter()
-        repo.unreferencedCommitCount(at: worktree.path) { count in
-          probes[worktree.path]?.unreferencedCommits = count
-          group.leave()
-        }
+      }
+      group.enter()
+      repo.unpushedSubmoduleCommitCount(at: worktree.path) { count in
+        probes[worktree.path]?.submoduleCommits = count
+        group.leave()
+      }
+      group.enter()
+      repo.unreferencedCommitCount(at: worktree.path) { count in
+        probes[worktree.path]?.unreferencedCommits = count
+        group.leave()
       }
       group.enter()
       // ブランチは完全 ref で渡す。短縮名は refs/tags が refs/heads より先に解決されるため、

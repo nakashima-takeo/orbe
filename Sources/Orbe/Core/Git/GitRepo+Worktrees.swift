@@ -317,7 +317,7 @@ extension GitRepo {
   }
 
   /// リンク worktree の実体（`<path>/.git` はリンク先を書いたファイル）。
-  private static func worktreeIsPresent(at path: String) -> Bool {
+  static func worktreeIsPresent(at path: String) -> Bool {
     FileManager.default.fileExists(atPath: (path as NSString).appendingPathComponent(".git"))
   }
 

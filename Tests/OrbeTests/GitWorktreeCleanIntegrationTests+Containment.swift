@@ -262,68 +262,6 @@ extension GitWorktreeCleanIntegrationTests {
       row.vocabulary.contains(.mergedInto("develop")), "PR の base と同じマージ先の証明ピルは出ない")
   }
 
-  func testAWorktreeWhoseSubmoduleIsNotPushedNeedsConfirmation() throws {
-    let fixture = try TempGitRepo()
-    try fixture.addSubmodule("lib")
-    let bare = fixture.dir.path + "-origin.git"
-    let wt = fixture.addWorktree("wt", branch: "topic")
-    let lib = wt + "/lib"
-    for (args, cwd) in [
-      (["clone", "-q", "--bare", fixture.root, bare], fixture.root),
-      (["remote", "add", "origin", bare], fixture.root),
-      (["-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init"], wt),
-      (["config", "user.email", "t@example.com"], lib), (["config", "user.name", "t"], lib),
-      (["commit", "-q", "--allow-empty", "-m", "sub"], lib),
-      (["commit", "-qam", "super"], wt), (["push", "-qu", "origin", "topic"], wt),
-      (["checkout", "-q", "main"], fixture.root), (["merge", "-q", "topic"], fixture.root),
-      (["push", "-q", "origin", "main"], fixture.root), (["fetch", "-q"], fixture.root),
-    ] { XCTAssertTrue(fixture.git(args, in: cwd).isSuccess, "\(args)") }
-    let repo = try fixture.open()
-    let worktrees = try gitResult { repo.worktrees(completion: $0) }
-    let path = try XCTUnwrap(worktrees.first { $0.branch == "topic" }?.path)
-    let probes = try gitResult {
-      WorktreeCleanProber(repo: repo, defaultBranch: "origin/main")
-        .probe(worktrees: worktrees, occupancies: [], completion: $0)
-    }
-    let status = try gitResult { repo.worktreeStatusCounts(at: path, completion: $0) }
-    XCTAssertEqual(status?.isClean, true)
-    let merged = GitHubBranchPR(
-      number: 7, headRefName: "topic", state: "MERGED", baseRefName: "main",
-      headRepository: GitHubRepoName(nameWithOwner: "o/r"))
-    let rows = WorktreeCleanClassifier.rows(
-      .init(
-        worktrees: worktrees, branchPRStates: ["topic": .loaded([merged])],
-        probes: [path: WorktreeCleanProbe(status: status, try XCTUnwrap(probes[path]))]))
-    let row = try XCTUnwrap(rows.first { $0.branch == "topic" })
-    XCTAssertEqual(row.group, .caution)
-    XCTAssertEqual(row.lossNotes, [.submoduleCommits(1)])
-    XCTAssertEqual(row.submoduleCommits, 1)
-  }
-
-  func testCommitsMadeOnADetachedWorktreeAreNamedInItsRow() throws {
-    let wt = dir.appendingPathComponent("wt-detached").path
-    for args in [
-      ["worktree", "add", "-q", "--detach", wt],
-      ["-C", wt, "commit", "-q", "--allow-empty", "-m", "x"],
-    ] {
-      XCTAssertTrue(git(args).isSuccess, "\(args)")
-    }
-    let worktrees = try gitResult { repo.worktrees(completion: $0) }
-    let path = try XCTUnwrap(worktrees.first { !$0.isMain }?.path)
-    let probes = try gitResult {
-      WorktreeCleanProber(repo: repo, defaultBranch: "main")
-        .probe(worktrees: worktrees, occupancies: [], completion: $0)
-    }
-    let status = try gitResult { repo.worktreeStatusCounts(at: path, completion: $0) }
-    let rows = WorktreeCleanClassifier.rows(
-      .init(
-        worktrees: worktrees,
-        probes: [path: WorktreeCleanProbe(status: status, try XCTUnwrap(probes[path]))]))
-    let row = try XCTUnwrap(rows.first { $0.id == path })
-    XCTAssertEqual(row.vocabulary, [.ownCommits(1)])
-    XCTAssertEqual(row.unreferencedCommits, 1)
-  }
-
   /// develop へ 2 コミットのブランチを squash マージし、main と develop だけを push した状態
   /// （feature の remote ブランチは撤去済みの形）を作る。
   private func makeGitFlowSquashMergedBranch() throws {

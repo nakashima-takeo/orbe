@@ -81,18 +81,35 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
     XCTAssertEqual(r.chips, [.inProgress(.rebase), .mergedInto("main")])
   }
 
-  /// 実体が無い（prunable）なら「ディスク上に失うものが無い」ので、作業ツリー側の確認
-  /// （status・停止中の操作）は自動的に満たす。
+  /// 実体が無い（prunable）なら作業ツリーに失うものが無いので、その確認（status・停止中の操作）は
+  /// 自動的に満たす。
   func testPrunableIsSafeWithoutProbingTheWorkingTree() {
     let r = row(
       WorktreeCleanFacts(
         path: "/wt/render-batching", branch: "perf/render-batching", isPrunable: true,
         upstream: "origin/perf/render-batching", track: .gone,
-        openPR: .none, containment: .patchEquivalent(target: "main")))
+        openPR: .none, containment: .patchEquivalent(target: "main"), submoduleCommits: 0,
+        unreferencedCommits: 0))
     XCTAssertEqual(r.group, .safe)
     XCTAssertEqual(
       r.chips, [.prunable, .mergedInto("main")], "軸A + 軸B のピル 1 枚ずつ")
     XCTAssertFalse(r.deletesBranchImplicitly, "消えるのは登録だけ。ブランチには触らない")
+  }
+
+  func testPrunableIsNotSafeWhileCommitsAreLeftInItsRegistration() {
+    func check(_ submodules: Int?, _ unreferenced: Int?, _ chips: [CleanChip], line: UInt = #line) {
+      let r = row(
+        WorktreeCleanFacts(
+          path: "/wt/x", isPrunable: true, openPR: .none,
+          containment: .patchEquivalent(target: "main"), submoduleCommits: submodules,
+          unreferencedCommits: unreferenced))
+      XCTAssertEqual(r.group, .caution, line: line)
+      XCTAssertEqual(r.chips, chips, line: line)
+    }
+    check(2, 0, [.submoduleCommits(2), .prunable])
+    check(0, 2, [.prunable, .ownCommits(2)])
+    check(nil, 0, [.prunable, .unverified])
+    check(0, nil, [.prunable, .unverified])
   }
 
   /// locked は `--force` 1 個では外れないので caution に置く（必ず失敗する初期チェックを作らない）。

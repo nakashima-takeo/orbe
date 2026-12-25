@@ -87,8 +87,36 @@ final class GitRepoWorktreeFindingsTests: OrbeTestCase {
     XCTAssertEqual(try count(), 0, "HEAD という名前のファイルがあっても数える")
     XCTAssertTrue(repo.git(["checkout", "-q", "--orphan", "empty"], in: path).isSuccess)
     XCTAssertEqual(try count(), 0, "コミットの無いブランチ")
-    XCTAssertEqual(
-      try gitResult { git.unreferencedCommitCount(at: path + "-gone", completion: $0) }, nil)
+    try FileManager.default.removeItem(atPath: path + "/.git")
+    try repo.write(".git", "gitdir: \(repo.root)/gone\n", in: path)
+    XCTAssertEqual(try count(), nil, "管理フォルダとのつながりが切れている")
+  }
+
+  func testCommitsOfAWorktreeWhoseFolderIsGoneAreCountedUntilItIsPruned() throws {
+    let repo = try TempGitRepo()
+    let paths = ["a": "one", "b": "two", "line\nbreak": "three"].sorted { $0.key < $1.key }
+      .map { repo.addWorktree($0.key, branch: $0.value) }
+    let git = try repo.open()
+    let count = { path in
+      try gitResult { git.unreferencedCommitCount(at: path, completion: $0) }
+    }
+    for (index, path) in paths.enumerated() {
+      XCTAssertTrue(repo.git(["checkout", "-q", "--detach"], in: path).isSuccess)
+      for _ in 0...index { commit(repo, at: path) }
+      try FileManager.default.removeItem(atPath: path)
+    }
+    XCTAssertEqual(try paths.map(count), [1, 2, 3])
+    let worktrees = repo.root + "/.git/worktrees"
+    try repo.write("a/gitdir", "../../../a/.git\n", in: worktrees)
+    XCTAssertEqual(try count(paths[0]), 1, "相対パスの登録")
+    try FileManager.default.removeItem(atPath: worktrees + "/b/gitdir")
+    XCTAssertEqual(try count(paths[0]), 1, "登録の壊れた、ほかの管理フォルダ")
+    try repo.write("b/gitdir/unreadable", "", in: worktrees)
+    XCTAssertNil(try count(paths[0]), "どの worktree のものか分からない管理フォルダがある")
+    XCTAssertTrue(repo.git(["worktree", "prune", "--expire", "now"]).isSuccess)
+    XCTAssertEqual(try paths.map(count), [0, 0, 0])
+    try repo.write("worktrees", "", in: repo.root + "/.git")
+    XCTAssertNil(try count(paths[0]), "管理フォルダの一覧を読めない")
   }
 
   func testUnpushedCommitsOfSubmodulesAreCountedEvenAfterDeinit() throws {

@@ -161,19 +161,21 @@ extension WorktreeCleanClassifierTests {
       containment.chips, [.gone, .unverified], "件数を名乗れないので独自コミットの語は出さない")
   }
 
-  /// prunable は status / 操作を意図的に問わない（失うものが無く、確認の対象ですらない）。
-  /// 取り込み判定だけは問う。
+  /// prunable は status / 操作を意図的に問わない（作業ツリーがもう無い）。
+  /// 取り込み判定は問う。
   func testUnverifiedDoesNotCountTheWorkingTreeOnPrunableRows() {
     let verified = row(
       WorktreeCleanFacts(
         path: "/wt/x", branch: "feat/x", isPrunable: true, openPR: .open(139),
-        containment: .patchEquivalent(target: "main")))
+        containment: .patchEquivalent(target: "main"), submoduleCommits: 0, unreferencedCommits: 0))
     XCTAssertEqual(verified.group, .caution, "open PR が安全群入りを塞ぐ")
     XCTAssertFalse(
       verified.vocabulary.contains(.unverified), "status nil・操作 unknown でも prunable は数えない")
 
     let missing = row(
-      WorktreeCleanFacts(path: "/wt/x", branch: "feat/x", isPrunable: true, openPR: .open(139)))
-    XCTAssertTrue(missing.vocabulary.contains(.unverified), "取り込み判定の欠落だけは prunable でも立つ")
+      WorktreeCleanFacts(
+        path: "/wt/x", branch: "feat/x", isPrunable: true, openPR: .open(139), submoduleCommits: 0,
+        unreferencedCommits: 0))
+    XCTAssertTrue(missing.vocabulary.contains(.unverified), "取り込み判定の欠落は prunable でも立つ")
   }
 }
