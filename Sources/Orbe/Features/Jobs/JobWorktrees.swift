@@ -37,7 +37,7 @@ final class JobWorktrees {
       let repo = await Self.value({ GitRepo.open(cwd: request.workspaceFolder, completion: $0) })
     else {
       throw Failure(
-        reason: "the workspace folder is not in a git repository: \(request.workspaceFolder)")
+        reason: "the workspace folder is not in a git working tree: \(request.workspaceFolder)")
     }
     guard let main = await Self.value(repo.worktrees).first(where: \.isMain)?.path else {
       throw Failure(reason: "could not read the worktrees of the repository")

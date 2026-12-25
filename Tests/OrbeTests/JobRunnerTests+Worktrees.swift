@@ -158,7 +158,7 @@ extension JobRunnerTests {
     folders[Self.workspace] = plain.path
     XCTAssertEqual(
       try fail(Self.location()),
-      "the workspace folder is not in a git repository: \(plain.path)")
+      "the workspace folder is not in a git working tree: \(plain.path)")
     XCTAssertEqual(
       repo.git(["worktree", "list", "--porcelain"]).stdoutText.components(separatedBy: "worktree ")
         .count, 2, "main だけが残っている")
