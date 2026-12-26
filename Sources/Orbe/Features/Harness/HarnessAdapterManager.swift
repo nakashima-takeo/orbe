@@ -224,12 +224,6 @@ final class HarnessAdapterManager {
     activeOperations[kind]?.cancel()
   }
 
-  func cancelAndWait(kind: HarnessAgentKind) async {
-    guard let op = activeOperations[kind] else { return }
-    op.cancel()
-    await op.finished.value
-  }
-
   func cancelAll() {
     for op in activeOperations.values { op.cancel() }
     for prune in activePrunes.values { prune.cancel() }
