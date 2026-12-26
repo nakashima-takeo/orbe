@@ -68,7 +68,7 @@ static void keep_output_until_read(void) {
 
 static void write_text(const char *text) { write(STDERR_FILENO, text, strlen(text)); }
 
-// fork の後の子プロセスで呼べるのは、非同期シグナル安全な関数だけ。
+// fork の後に呼べるのは、メモリ確保もロックもしない関数だけ。posix_spawn は、指定が fork の前にそろっていれば、Darwin ではシステムコールをそのまま呼ぶ。
 static _Noreturn void run_child(int slave, char *const *argv, char *const *envp, const char *cwd,
                                 const struct exec_options *options) {
   for (int fd = STDIN_FILENO; fd <= STDERR_FILENO; fd++) {
