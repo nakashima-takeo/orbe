@@ -33,9 +33,14 @@ struct GitBranch: Equatable {
   let upstream: GitUpstream?
   var pushRemote: String?
 
-  static func localName(fromRemote name: String) -> String {
+  static func splitRemote(_ name: String) -> (remote: String, branch: String)? {
     let parts = name.unicodeScalars.split(separator: "/", maxSplits: 1)
-    return parts.count == 2 ? String(parts[1]) : name
+    guard parts.count == 2 else { return nil }
+    return (remote: String(parts[0]), branch: String(parts[1]))
+  }
+
+  static func localName(fromRemote name: String) -> String {
+    splitRemote(name)?.branch ?? name
   }
 }
 

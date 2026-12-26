@@ -115,6 +115,39 @@ extension WorktreeCreateBaseTests {
     XCTAssertEqual(oid(["config", "--get", "branch.feat.merge"], cwd: local), "refs/heads/feat")
   }
 
+  func testOtherRemoteBranchWithCombiningMarksAroundSlashIsFetchedBeforeCreating() throws {
+    addUpstream()
+    XCTAssertTrue(run(["remote", "add", "upstream\u{0600}", origin], cwd: local).isSuccess)
+    for branch in ["\u{0301}feat", "\u{0301}topic/sub", "other"] {
+      XCTAssertTrue(run(["update-ref", "refs/heads/\(branch)", "feat"], cwd: origin).isSuccess)
+    }
+    let provider = try start()
+    for ref in [
+      "refs/remotes/upstream/\u{0301}feat",
+      "refs/remotes/upstream/\u{0301}topic/sub",
+      "refs/remotes/upstream\u{0600}/other",
+    ] {
+      XCTAssertFalse(exists(ref), "前提: まだ fetch していない (\(ref))")
+    }
+
+    let extend = try resolve(
+      provider, .remoteBranch(name: "upstream/\u{0301}feat", existingWorktree: nil))
+    XCTAssertEqual(head(of: extend), originTip("\u{0301}feat"))
+
+    let nested = try resolve(
+      provider, .remoteBranch(name: "upstream/\u{0301}topic/sub", existingWorktree: nil))
+    XCTAssertEqual(head(of: nested), originTip("\u{0301}topic/sub"))
+
+    let prepend = try resolve(
+      provider, .remoteBranch(name: "upstream\u{0600}/other", existingWorktree: nil))
+    XCTAssertEqual(head(of: prepend), originTip("other"))
+
+    let next = advance("\u{0301}feat")
+    let created = try resolve(
+      provider, .newBranch(name: "issue/combining", base: .ref("upstream/\u{0301}feat")))
+    XCTAssertEqual(head(of: created), next)
+  }
+
   private func exists(_ ref: String) -> Bool {
     run(["rev-parse", "--verify", "-q", ref], cwd: local).isSuccess
   }

@@ -35,9 +35,13 @@ enum BranchParser {
     }
   }
 
+  private static let headSuffix = "/HEAD".utf8
+
   static func parseRemote(_ text: String) -> [GitBranch] {
     records(text, RemoteField.self).compactMap { record in
-      guard let name = record[.name], !name.hasSuffix("/HEAD") else { return nil }
+      guard let name = record[.name],
+        !name.utf8.suffix(headSuffix.count).elementsEqual(headSuffix)
+      else { return nil }
       let date = record[.relativeDate] ?? ""
       let combined: String
       if let author = record[.author] {
