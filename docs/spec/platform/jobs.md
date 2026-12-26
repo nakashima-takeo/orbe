@@ -1,7 +1,7 @@
 ---
 title: ジョブ
 description: ジョブとカレンダーの定義の書式・検証・条件式、登録とドライラン・書き出しと読み込み、予定による起動と起動できなかった回の補完、できごとによる起動、実行の状態・運用操作・多重起動・リソースの確保の計算、専用の git worktree での実行、コマンドとエージェントの実行、停止と回収、利用者への知らせ、会話を開く操作、実行の参照と完了待ち、定義と履歴の保存
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # ジョブ
@@ -680,7 +680,7 @@ cron 式は、`*`・数・範囲（`a-b`）・刻み（`/n`）・列挙（`,`）
 3. 定義の `env`。
 4. `ORBE_JOB_OUTPUT`・`ORBE_JOB_ARTIFACTS`・`ORBE_JOB_WORKSPACE`。
 
-`ORBE_JOB_WORKSPACE` は、実行の workspace の ID。コマンドの中の `orb` が、`--workspace` を省いたときに、同じ workspace のジョブを指すために使う（[cli](../control/cli.md#文脈解決)）。
+`ORBE_JOB_WORKSPACE` は、実行の workspace の ID。コマンドの中の `orb` が、`--workspace` を省いたときに、同じ workspace のジョブを指すために使う（[cli](../control/cli.md#文脈解決)）。この変数があると、`orb` と `orbe-mcp` は、ジョブからの要求であることを Orbe に伝える。その要求で開いたタブは、[タブ行の右端](../chrome/chrome.md#ジョブのタブ)に並ぶ。監視コマンドが開いたタブも同じ。
 
 `ORBE_TAB` は渡さない。ジョブはタブではないため。シェルの設定ファイルで定義した環境変数も、PATH のほかは渡らない。
 
@@ -722,7 +722,7 @@ cron 式は、`*`・数・範囲（`a-b`）・刻み（`/n`）・列挙（`,`）
 - 指示文は、入力履歴に残さない。
 - 埋め込みの結果が空白だけになった指示文は、送らずに失敗にする。
 
-エージェントのプロセスには、`ORBE_JOB_ARTIFACTS`（実行の成果物フォルダのパス）と `ORBE_JOB_WORKSPACE`（実行の workspace の ID）を渡す。意味は[コマンド](#起動の内容)と同じ。ほかの環境変数は、利用者が始めた会話と[同じ](../agent/harness.md#acp-v1-接続契約)で、エージェントが実行する `orb` は、ジョブを動かしている Orbe につながる。結果は最終発言で受け取るので、`ORBE_JOB_OUTPUT` は渡さない。
+エージェントのプロセスには、`ORBE_JOB_ARTIFACTS`（実行の成果物フォルダのパス）と `ORBE_JOB_WORKSPACE`（実行の workspace の ID）を渡す。意味は[コマンド](#起動の内容)と同じ。`ORBE_JOB_ARTIFACTS` はステップの間だけ渡し、`ORBE_JOB_WORKSPACE` は、実行が終わって利用者が続けている間も[渡す](../agent/harness.md#ジョブの会話のタブ)。ほかの環境変数は、利用者が始めた会話と[同じ](../agent/harness.md#acp-v1-接続契約)で、エージェントが実行する `orb` は、ジョブを動かしている Orbe につながる。結果は最終発言で受け取るので、`ORBE_JOB_OUTPUT` は渡さない。
 
 会話のエージェントは、[`orbecontrol`](../agent/harness.md#orbe-の操作orbecontrol) のツールで、ジョブの登録・起動・操作・参照もできる。呼び出しの承認は、ステップの承認ポリシーに従う。登録するジョブの内容は、[承認ポリシーでは制限しない](../agent/harness.md#orbe-の操作orbecontrol)。登録したジョブは、会話が終わった後も残り、きっかけで起動する。
 

@@ -1,7 +1,7 @@
 ---
 title: workspace
 description: 名前付きコンテナの保持・切替・keep-alive、リポジトリに依らない常設の Home とその専用フォルダ、workspace の場所がハーネスの信頼の根拠になること、workspace 毎の設定上書き。切替・作成の UI は palette/workspace が持つ
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # workspace
@@ -28,7 +28,7 @@ workspace は ID を 1 つだけ持つ。UUID で、workspace の間で一意、
 - 人が見ている workspace とタブを変えずに、裏でタブを起こす経路（`select: false` の [`spawn`](../control/api.md)）は、タブを**選ばずに**起こす。対象が背景 workspace なら上と同じく前面化せずにその 1 枚を起こし、前面の workspace なら隠れタブとして mount する（その workspace が何も出していなかった——空表示だった——ときだけは、見えないタブを作らないよう、選んで見せる）。
 - workspaceの `active`（現在前面にあるか）と `activated`（起動済みタブがあるか）、`lastUsedAt`（前面で利用したMRU）は別の事実である。0タブworkspaceを前面化すると `active: true / activated: false` のままMRUだけを更新する。背景でのmaterialize、背景workspaceのtab close、前面workspaceを0tab化して空表示にするcloseではMRUを動かさない。一方、前面workspaceでtab close後も残存tabを表示し続ける場合は、新たなforeground useとしてMRUを更新する。
 - 新規 workspace の root path は、作成フォーム経由では入力パス（clone なら clone 先）。制御 API `create_workspace` で rootPath を省略したときはホームディレクトリ。作成フォームの初期値も同じホームディレクトリで、両者は 1 つの既定を読む——今いる場所はたいてい既存の workspace の中にあり、新しい workspace の起点としては中立なホームが適するため。起動時の default の root（ホーム）はこの既定とは別の決定で、片方を変えてももう片方は変わらない。
-- workspace の選択は「何も無い（空）／どのタブか」の 1 つの値で、空になるのはタブが 1 枚も無いときだけ。Home は[固定のタブ](#home)を必ず持つので、空にならない。選んでいるタブを閉じると右隣（末尾なら左隣、2 枚以上の連の右端なら同じ連の左隣）へ移り、並びにほかのタブが無ければ固定のタブ、それも無ければ空になる。他のタブが閉じても選択は動かない。
+- workspace の選択は「何も無い（空）／どのタブか」の 1 つの値で、空になるのはタブが 1 枚も無いときだけ。Home は[固定のタブ](#home)を必ず持つので、空にならない。選んでいるタブを閉じると右隣（末尾なら左隣、2 枚以上の[セグメント](../chrome/chrome.md#下段タブ行)の右端なら同じセグメントの左隣）へ移り、並びにほかのタブが無ければ固定のタブ、それも無ければ空になる。他のタブが閉じても選択は動かない。
 - アクティブ workspace の最後のタブを閉じても、その workspace はアクティブに残り、0 タブの空状態（Home では [Home の画面](../chrome/home.md)）を出す（単一・複数 workspace 問わず。ウィンドウは閉じない）。背景 workspace の最後のタブが閉じても 0 タブのまま残す。
 - パレットの詳細メニューからの削除は、アクティブ workspace なら最近使った他 workspace（MRU）を次のアクティブにし、背景 workspace なら現アクティブは不変。Home と最後の通常 workspace は消せない（下記）。workspace 削除時は（配下にハーネスタブが存在しない workspace を含めて）当該 workspace ID に紐づくハーネス設定 DB の孤立行（workspace 固有指示・全体と役割のフォールバック優先順の workspace 上書き）も回収し（→ [persistence](persistence.md#ハーネス設定の-db)）、その workspace のジョブも、履歴ごと消す（→ [jobs](jobs.md#削除したときに消えるもの)）。登録したジョブか動いているジョブがあれば、消す前に確認する（→ [jobs](jobs.md#workspace-とジョブを削除したとき)）。
 

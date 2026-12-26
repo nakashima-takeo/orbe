@@ -1,7 +1,7 @@
 ---
 title: Orbe CLI（orb）
 description: タブ内・外から Orbe 自身の設定/ワークスペース/タブ/エージェント/セッション/ハーネスの拡張と設定/カレンダー/ジョブを操作する `orb` CLI。config/ws/tab/agent（spawn・resume・prompt）/session/harness/calendar/job/wait サブコマンド・socket 文脈解決・終了コード契約
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Orbe CLI（`orb`）
@@ -151,6 +151,8 @@ kind の語彙と値域の検証は control が持つ（未知 kind は CLI を�
 ## 文脈解決
 
 control.sock の解決順は `ORBE_STATE_DIR`（非空の明示指定・最優先。`$ORBE_STATE_DIR/control.sock` を使い `ORBE_SOCK` は見ない）→ `ORBE_SOCK`（タブ注入の絶対パス）→ 既定の Application Support 直下（自ビルドのチャネルが焼いた bundle id・[channel](../platform/channel.md)）。tab は現タブ既定に `ORBE_TAB`（タブ注入の自 tab id）を読む。job で、既にあるジョブを指すとき、書き出すとき、イベントを送るときの workspace は、`--workspace` → `ORBE_TAB` のタブがある workspace → `ORBE_JOB_WORKSPACE`（[ジョブのコマンド](../platform/jobs.md#起動の内容)に渡される workspace の ID）の順に決め、どれも無ければ usage エラー（exit 2）。config/ws/harness/calendar はインスタンス/WS 単位なので `ORBE_TAB` を読まない。外部（`ORBE_TAB` 無し）で tab の対象を省略すると usage エラー（exit 2）。
+
+`ORBE_JOB_WORKSPACE` に workspace の ID があれば、`orb` はすべての要求に、[ジョブからの要求](api.md#ジョブからの要求)であることを示す欄を付ける。ジョブのコマンドと会話で `orb tab new` などを実行すると、開いたタブは[タブ行の右端](../chrome/chrome.md#ジョブのタブ)に並ぶ。端末のタブにはこの変数を渡さないので、端末のタブで実行した `orb` は付けない。
 
 ## 終了コード・エラー
 
