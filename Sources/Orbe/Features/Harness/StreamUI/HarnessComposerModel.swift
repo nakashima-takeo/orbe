@@ -10,6 +10,7 @@ final class HarnessComposerModel {
   }
 
   static let defaultInterruptArmDuration: TimeInterval = 1.5
+  private static let modelCommandName = "model"
 
   @ObservationIgnored fileprivate weak var stream: HarnessStreamModel?
 
@@ -37,7 +38,7 @@ final class HarnessComposerModel {
   @ObservationIgnored fileprivate var stashedDraft: String?
   @ObservationIgnored fileprivate var isSlashSessionActive = false
   @ObservationIgnored private(set) var isSlashPopupDisplaySuppressed = false
-  @ObservationIgnored fileprivate var loadedSlashSkills: [HarnessSlashCandidate] = []
+  @ObservationIgnored fileprivate var loadedSlashSkills: [HarnessSlashCandidate]?
   @ObservationIgnored fileprivate var dismissedSlashToken: String?
   @ObservationIgnored fileprivate var lastSlashQuery: String?
   @ObservationIgnored fileprivate var isSlashSelectionExplicit = false
@@ -69,7 +70,7 @@ final class HarnessComposerModel {
     slashLoadTask = nil
     slashLoadGeneration &+= 1
     isSlashSessionActive = false
-    loadedSlashSkills = []
+    loadedSlashSkills = nil
   }
 
   func sync(cwd: String, canCompose: Bool, canInterrupt: Bool, hasInquiries: Bool) {
@@ -177,7 +178,7 @@ final class HarnessComposerModel {
     historyIndex = nil
     historyEntries = []
     stashedDraft = nil
-    if candidate.kind == .command, candidate.name == "model" {
+    if candidate.kind == .command, candidate.name == Self.modelCommandName {
       guard !hasInquiries else { return }
       switch trigger {
       case .tab:
@@ -295,7 +296,7 @@ extension HarnessComposerModel {
       slashLoadTask?.cancel()
       slashLoadTask = nil
       slashLoadGeneration &+= 1
-      loadedSlashSkills = []
+      loadedSlashSkills = nil
     }
     if !Self.isSlashToken(draft) { dismissedSlashToken = nil }
     lastSlashQuery = nil
@@ -309,7 +310,7 @@ extension HarnessComposerModel {
     let generation = slashLoadGeneration
     let cwd = currentCwd
     slashLoadTask?.cancel()
-    loadedSlashSkills = []
+    loadedSlashSkills = nil
     guard let loader = stream?.actions.loadTrustedSkills else { return }
     slashLoadTask = Task { @MainActor [weak self] in
       let skills = await loader(cwd)
@@ -340,8 +341,9 @@ extension HarnessComposerModel {
       ? slashCandidates[slashSelectedIndex].name : nil
 
     let modelCommand =
-      hasInquiries ? [] : [HarnessSlashCandidate(name: "model", description: "", kind: .command)]
-    let all = modelCommand + loadedSlashSkills
+      hasInquiries
+      ? [] : [HarnessSlashCandidate(name: Self.modelCommandName, description: "", kind: .command)]
+    let all = modelCommand + (loadedSlashSkills ?? []) + cliSlashCandidates()
     let filtered =
       query.isEmpty
       ? all
@@ -350,9 +352,18 @@ extension HarnessComposerModel {
         return matching.filter { $0.name.lowercased().hasPrefix(query) }
           + matching.filter { !$0.name.lowercased().hasPrefix(query) }
       }()
-    slashCandidates = filtered
+    if slashCandidates != filtered { slashCandidates = filtered }
     slashSelectedIndex =
       previousName.flatMap { name in filtered.firstIndex { $0.name == name } } ?? 0
+  }
+
+  private func cliSlashCandidates() -> [HarnessSlashCandidate] {
+    guard let loadedSlashSkills, let source = stream?.cliCommandSource else { return [] }
+    let orbeNames = Set(loadedSlashSkills.map(\.name)).union([Self.modelCommandName])
+    return source.commands.filter { !orbeNames.contains($0.name) }.map { command in
+      HarnessSlashCandidate(
+        name: command.name, description: command.description, kind: .cliCommand(source.kind))
+    }
   }
 
   static func isSlashToken(_ text: String) -> Bool {

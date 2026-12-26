@@ -14,6 +14,7 @@ struct HarnessStreamActions {
   var onClearConnectFailure: () -> Void = {}
   var onTrustRepository: (_ scope: HarnessRepositoryScope) throws -> Void = { _ in }
   var loadInputHistory: (_ cwd: String) -> [String] = { _ in [] }
+  var loadCLICommands: (HarnessAgentKind, String) -> [HarnessACPAvailableCommand] = { _, _ in [] }
   var loadTrustedSkills: @MainActor (_ cwd: String) async -> [HarnessExtensionRuntimeSkill] = { _ in
     []
   }

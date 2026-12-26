@@ -144,6 +144,44 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertFalse(composer.isSlashPopupOpen, "Esc 後の非同期完了で同一トークンの補完を復活させない")
   }
 
+  func testCLICommandsFollowOrbeSkillsWithoutRepeatingTheirNames() {
+    var names = ["compact", "deploy", "model", "status", "$pdf"]
+    let gate = AsyncGate()
+    let actions = HarnessStreamActions(
+      loadCLICommands: { _, _ in names.map { .init(name: $0, description: "説明 \($0)") } },
+      loadTrustedSkills: { _ in
+        _ = await gate.wait(resumeOnCancel: false)
+        return [
+          HarnessExtensionRuntimeSkill(
+            name: .init(plugin: nil, localName: "deploy"), source: .user, directoryPath: "/d",
+            description: "deploy", body: "", overridesUser: false)
+        ]
+      })
+    let stream = DesignSceneFixtures.harnessDraftModel(kind: .codex, actions: actions)
+    stream.focusCoordinator.setSimulatedFocus(.composer)
+    let composer = stream.composer
+    defer { stream.cancelBackgroundWork() }
+
+    composer.updateDraftFromUser("/")
+    XCTAssertEqual(composer.slashCandidates.map(\.name), ["model"])
+    gate.release()
+    pumpMain(until: { composer.slashCandidates.count > 1 })
+    XCTAssertEqual(composer.slashCandidates.map(\.name), ["model", "deploy", "compact", "pdf"])
+    XCTAssertEqual(
+      composer.slashCandidates.suffix(3).map(\.kind),
+      [.skill(source: .user, overridesUser: false), .cliCommand(.codex), .cliCommand(.codex)])
+
+    composer.moveSlashSelection(delta: -1)
+    names.insert("review", at: 0)
+    stream.syncRuntimeSnapshot()
+    XCTAssertEqual(
+      composer.slashCandidates.map(\.name), ["model", "deploy", "review", "compact", "pdf"])
+    XCTAssertEqual(composer.slashSelectedIndex, 4, "一覧が届いても、選んだ項目を選んだままにする")
+
+    composer.completeSlashSelection(via: .enter)
+    XCTAssertEqual(composer.draft, "/pdf ")
+  }
+
   private func verifySameQueryAsyncExplicitAndImplicitSelection() {
     let explicitGate = AsyncGate()
     let implicitGate = AsyncGate()
