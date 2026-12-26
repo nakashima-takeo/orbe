@@ -67,42 +67,15 @@ extension HarnessHub {
     else {
       return .failed(HarnessMessages.autoFallbackModelNotInOptions(model))
     }
-    let token = session.connectionToken
-    session.isModelSwitching = true
-    notify(.sessionsChanged)
-    let outcome: Result<String, Error>
-    do {
-      outcome = .success(try await conn.setModel(model))
-    } catch {
-      outcome = .failure(error)
-    }
-    session.isModelSwitching = false
-    guard !closing, !session.stopped, session.connection === conn,
-      session.connectionToken == token
-    else { return .aborted }
-    switch outcome {
-    case .success(let actual):
-      let updated = HarnessModelChoice(
-        configId: choice.configId, currentValue: actual,
-        options: conn.modelChoice()?.options ?? choice.options)
-      withDatabaseBatch {
-        session.applyModelSwitch(actual: actual, choice: updated)
-        session.appendCommitted(
-          .model(
-            HarnessModelEntry(
-              result: .switched, requested: model, current: actual, options: updated.options,
-              error: nil, trigger: trigger)))
-      }
-      recordModelChoice(updated, for: session.kind)
+    let command = HarnessModelSwitchCommand(
+      session: session, connection: conn, choice: choice, model: model, trigger: trigger)
+    switch await switchModel(command) {
+    case .switched:
       notify(.sessionsChanged)
       return .switched
-    case .failure(let error):
-      if session.isRoot, case HarnessACPError.processExited(let reason) = error,
-        reason.cause != .requested
-      {
-        onTopSessionExited(reason)
-        return .aborted
-      }
+    case .superseded, .topSessionExited:
+      return .aborted
+    case .failed(let error):
       return .failed(HarnessSession.describeError(error))
     }
   }
