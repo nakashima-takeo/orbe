@@ -13,8 +13,14 @@ final class TerminalScreen {
     let result: GhosttyResult
   }
 
+  private static let unfinishedSequenceLimit = 1024 * 1024
+
   let terminal: GhosttyTerminal
   var onEvent: ((Event) -> Void)?
+  var onOutput: ((UnsafeRawBufferPointer) -> Void)? {
+    didSet { receiving = Receiving(unfinishedSequence) }
+  }
+  var receiving = Receiving.text
   private(set) var size: TerminalSize
   private(set) var settings: TerminalSettings
   var versionReply: HeapString?
@@ -41,6 +47,7 @@ final class TerminalScreen {
     set(GHOSTTY_TERMINAL_OPT_PROMPT_REDRAW, to: GHOSTTY_TERMINAL_PROMPT_REDRAW_FULL)
     set(GHOSTTY_TERMINAL_OPT_PWD_LOCAL_ONLY, to: true)
     set(GHOSTTY_TERMINAL_OPT_CLIPBOARD_EXTERNAL, to: true)
+    set(GHOSTTY_TERMINAL_OPT_CONTINUATION_MAX_BYTES, to: Self.unfinishedSequenceLimit)
     if let url = workingDirectory.flatMap(WorkingDirectoryURL.make) {
       set(GHOSTTY_TERMINAL_OPT_PWD, toText: url)
     }
@@ -50,11 +57,6 @@ final class TerminalScreen {
 
   deinit {
     ghostty_terminal_free(terminal)
-  }
-
-  func process(_ output: UnsafeRawBufferPointer) {
-    ghostty_terminal_vt_write(
-      terminal, output.bindMemory(to: UInt8.self).baseAddress, output.count)
   }
 
   func resize(_ size: TerminalSize) throws(Failure) {

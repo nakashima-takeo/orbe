@@ -31,7 +31,7 @@ extension TerminalScreen {
     return Array("\u{1b}c".utf8) + screen + unfinished
   }
 
-  private var unfinishedSequence: [UInt8]? {
+  var unfinishedSequence: [UInt8]? {
     allocated { ghostty_terminal_continuation_alloc(terminal, nil, $0, $1) }
   }
 }
