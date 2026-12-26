@@ -25,6 +25,9 @@ extension UpdateNotesTests {
       "~~\(path)~~を参照",
       [ExpectedRun(path, style: .strikethrough, url: path), ExpectedRun("を参照")])
     try assertRuns(
+      "~\(path)~を参照",
+      [ExpectedRun(path, style: .strikethrough, url: path), ExpectedRun("を参照")])
+    try assertRuns(
       "**参考: \(path)**を参照",
       [
         ExpectedRun("参考: ", style: .strong),
@@ -49,6 +52,12 @@ extension UpdateNotesTests {
     try assertRuns(
       "**\(py)**を参照", [ExpectedRun(py, style: .strong, url: py), ExpectedRun("を参照")])
     try assertRuns(
+      "_https://example.org/a_b_。",
+      [
+        ExpectedRun("https://example.org/a_b", style: .emphasis, url: "https://example.org/a_b"),
+        ExpectedRun("。"),
+      ])
+    try assertRuns(
       "**https://example.org/a*b**を参照",
       [
         ExpectedRun("https://example.org/a*b", style: .strong, url: "https://example.org/a*b"),
@@ -61,6 +70,22 @@ extension UpdateNotesTests {
           "https://example.com/a~b", style: .strikethrough, url: "https://example.com/a~b"),
         ExpectedRun("を参照"),
       ])
+    try assertTrailingDelimiterPreservationAndStateReset()
+  }
+
+  private func assertTrailingDelimiterPreservationAndStateReset() throws {
+    try assertRuns(
+      "https://example.org/a_b_ https://en.wikipedia.org/wiki/A* https://example.org/a~",
+      [
+        ExpectedRun("https://example.org/a_b_", url: "https://example.org/a_b_"),
+        ExpectedRun(" "),
+        ExpectedRun("https://en.wikipedia.org/wiki/A*", url: "https://en.wikipedia.org/wiki/A*"),
+        ExpectedRun(" "),
+        ExpectedRun("https://example.org/a~", url: "https://example.org/a~"),
+      ])
+    try assertRuns(
+      "**https://example.org/a_**",
+      [ExpectedRun("https://example.org/a_", style: .strong, url: "https://example.org/a_")])
     try assertRuns(
       "**太字** https://example.com/a*b*c",
       [
@@ -75,13 +100,23 @@ extension UpdateNotesTests {
         ExpectedRun("https://example.org/b", url: "https://example.org/b"),
       ])
     try assertRuns(
-      "[**x](https://example.org/r) **https://example.org/c**を参照",
+      "*前 [**https://example.org/a](https://example.org/r) https://example.org/b**c*",
       [
-        ExpectedRun("**x", url: "https://example.org/r"),
-        ExpectedRun(" "),
-        ExpectedRun("https://example.org/c", style: .strong, url: "https://example.org/c"),
-        ExpectedRun("を参照"),
+        ExpectedRun("前 ", style: .emphasis),
+        ExpectedRun(
+          "**https://example.org/a", style: .emphasis, url: "https://example.org/r"),
+        ExpectedRun(" ", style: .emphasis),
+        ExpectedRun(
+          "https://example.org/b**c", style: .emphasis, url: "https://example.org/b**c"),
       ])
+    try assertRuns(
+      "**https://example.org/a\n\na*https://example.org/b**c*",
+      [
+        ExpectedRun("a"),
+        ExpectedRun(
+          "https://example.org/b**c", style: .emphasis, url: "https://example.org/b**c"),
+      ],
+      paragraphIndex: 1)
   }
 
   func testBareURLsSeparateAdjacentMarkdownLinksAndImages() throws {
@@ -90,6 +125,19 @@ extension UpdateNotesTests {
     let img = "https://example.org/a.png"
     try assertRuns(
       "\(docs)[詳細](\(guide))", [ExpectedRun(docs, url: docs), ExpectedRun("詳細", url: guide)])
+    try assertRuns(
+      "\(docs)[詳細](https://docs.example/Foo_(bar))",
+      [
+        ExpectedRun(docs, url: docs),
+        ExpectedRun("詳細", url: "https://docs.example/Foo_(bar)"),
+      ])
+    try assertRuns(
+      "\(docs)[詳細](https://docs.example/Foo_(bar)",
+      [
+        ExpectedRun(
+          "\(docs)[詳細](https://docs.example/Foo_(bar)",
+          url: "\(docs)[詳細](https://docs.example/Foo_(bar)")
+      ])
     try assertRuns(
       "\(docs)![画像](\(img))", [ExpectedRun(docs, url: docs), ExpectedRun("![画像](\(img))")])
     try assertRuns(
@@ -101,6 +149,12 @@ extension UpdateNotesTests {
     try assertRuns(
       "\(docs)[![画像](\(img))](\(guide))",
       [ExpectedRun(docs, url: docs), ExpectedRun("![画像](\(img))", url: guide)])
+    try assertAdjacentReferenceLinksAndBracketBoundaries(docs: docs, guide: guide)
+  }
+
+  private func assertAdjacentReferenceLinksAndBracketBoundaries(
+    docs: String, guide: String
+  ) throws {
     try assertRuns(
       "\(docs)[詳細][ref]\n\n[ref]: \(guide)",
       [ExpectedRun(docs, url: docs), ExpectedRun("詳細", url: guide)])
@@ -110,6 +164,25 @@ extension UpdateNotesTests {
     try assertRuns(
       "\(docs)[ref]\n\n[ref]: \(guide)",
       [ExpectedRun(docs, url: docs), ExpectedRun("ref", url: guide)])
+    try assertRuns(
+      "\(docs)[ref][missing]\n\n[ref]: \(guide)",
+      [ExpectedRun("\(docs)[ref][missing]", url: "\(docs)[ref][missing]")])
+    try assertRuns(
+      "\(docs)![未定義]",
+      [ExpectedRun("\(docs)![未定義]", url: "\(docs)![未定義]")])
+    try assertRuns(
+      "\(docs)[A](\(guide)) https://example.org/next[B](\(guide))",
+      [
+        ExpectedRun(docs, url: docs),
+        ExpectedRun("A", url: guide),
+        ExpectedRun(" "),
+        ExpectedRun("https://example.org/next", url: "https://example.org/next"),
+        ExpectedRun("B", url: guide),
+      ])
+    try assertRuns(
+      "\(docs)[詳細](\(guide))\n\nhttps://example.org/item[0]=1",
+      [ExpectedRun("https://example.org/item[0]=1", url: "https://example.org/item[0]=1")],
+      paragraphIndex: 1)
     let query = "https://example.org/search?a[0]=1&b"
     try assertRuns(
       "\(query)[詳細](\(guide))", [ExpectedRun(query, url: query), ExpectedRun("詳細", url: guide)])
@@ -117,7 +190,7 @@ extension UpdateNotesTests {
       "http://[::1]:8080/a https://example.org/search?a[0]=1 "
       + "https://example.org/search?matrix[0][1]=5"
     XCTAssertEqual(
-      try firstParagraphRuns(markdown: brackets).filter { $0.link != nil }.map(\.text),
+      try paragraphRuns(markdown: brackets).filter { $0.link != nil }.map(\.text),
       [
         "http://[::1]:8080/a",
         "https://example.org/search?a[0]=1",
@@ -137,6 +210,8 @@ extension UpdateNotesTests {
       [ExpectedRun("\(a)*b", style: .strong, url: "\(a)*b"), ExpectedRun("を参照")])
     try assertRuns(
       "**https://example.org/a\\***", [ExpectedRun("\(a)*", style: .strong, url: "\(a)*")])
+    try assertRuns(
+      "(\(a)\\))", [ExpectedRun("("), ExpectedRun(a, url: a), ExpectedRun("))")])
     try assertRuns(
       "\(a)\\. \(a)\\<b https\\://example.com",
       [
@@ -159,6 +234,9 @@ extension UpdateNotesTests {
         ExpectedRun(a, url: a), ExpectedRun("> "),
         ExpectedRun(a, url: a), ExpectedRun("½"),
       ])
+    try assertRuns("\(a)&gt;;", [ExpectedRun(a, url: a), ExpectedRun(">;")])
+    try assertRuns(
+      "**\(a)&gt;**", [ExpectedRun(a, style: .strong, url: a), ExpectedRun(">", style: .strong)])
     try assertRuns(
       "\(a)\\&gt; https://example.com/?a=1&copy;=2",
       [
@@ -193,13 +271,16 @@ extension UpdateNotesTests {
     XCTAssertEqual(counts, [2_000, 2_000, 2_000, 2_000])
   }
 
-  private func firstParagraphRuns(
-    markdown: String, file: StaticString = #filePath, line: UInt = #line
+  private func paragraphRuns(
+    markdown: String,
+    at index: Int = 0,
+    file: StaticString = #filePath,
+    line: UInt = #line
   ) throws -> [MarkdownInlineRun<URL>] {
     let blocks = try XCTUnwrap(
       UpdateNotes(markdown: markdown).sections.first?.blocks, file: file, line: line)
-    guard case .paragraph(let runs)? = blocks.first else {
-      XCTFail("段落が生成されていない: \(markdown)", file: file, line: line)
+    guard blocks.indices.contains(index), case .paragraph(let runs) = blocks[index] else {
+      XCTFail("段落 \(index) が生成されていない: \(markdown)", file: file, line: line)
       return []
     }
     return runs
@@ -208,10 +289,12 @@ extension UpdateNotesTests {
   private func assertRuns(
     _ markdown: String,
     _ expected: [ExpectedRun],
+    paragraphIndex: Int = 0,
     file: StaticString = #filePath,
     line: UInt = #line
   ) throws {
-    let actual = try firstParagraphRuns(markdown: markdown, file: file, line: line)
+    let actual = try paragraphRuns(
+      markdown: markdown, at: paragraphIndex, file: file, line: line)
     let expectedRuns = try expected.map { item in
       let url = try item.url.map {
         try XCTUnwrap(URL(string: $0, encodingInvalidCharacters: true), file: file, line: line)
