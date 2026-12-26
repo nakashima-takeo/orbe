@@ -138,7 +138,7 @@ extension HarnessHub {
       isValid: { turnState?.cancelled == nil && turnState?.forcedFailureReason == nil })
     switch run {
     case .switched(let continuation):
-      return .continuePrompt(Self.continuationPrompt(budget: budget, continuation: continuation))
+      return .continueTurn(continuation)
     case .stayCurrent, .unavailable, .aborted:
       return .notApplicable
     case .exhausted(let detail):
@@ -153,15 +153,6 @@ extension HarnessHub {
       enterRecoveryWait(session, detail: detail, reason: reason, budget: budget, plan: plan)
       return .suspended
     }
-  }
-
-  static func continuationPrompt(
-    budget: ActiveTurnBudget, continuation: HarnessMessages.AutoFallbackContinuation
-  ) -> String {
-    budget.hasProgress
-      ? HarnessMessages.autoFallbackContinuePrompt(
-        continuation, originalDeliveries: budget.originalDeliveries)
-      : HarnessMessages.formatTurnPrompt(budget.originalDeliveries)
   }
 
   func runAutoFallbackCycle(

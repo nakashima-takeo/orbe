@@ -136,18 +136,20 @@ enum HarnessMessages {
 
   static func formatTurnPrompt(
     _ deliveries: [HarnessDelivery],
+    cliCommands: [HarnessCLICommand],
     boundaryGenerator: () -> String = defaultBoundary
   ) -> String {
     if deliveries.count == 1, isUnframedSingleDelivery(deliveries[0]) {
-      return deliveries[0].text
+      return deliveries[0].promptText(using: cliCommands)
     }
+    let items = deliveries.map { (kind: $0.kind, text: $0.promptText(using: cliCommands)) }
     var boundary = boundaryGenerator()
-    while deliveries.contains(where: { $0.text.range(of: boundary, options: .literal) != nil }) {
+    while items.contains(where: { $0.text.range(of: boundary, options: .literal) != nil }) {
       boundary = boundaryGenerator()
     }
-    return deliveries.map { delivery in
-      "\(deliveryOpenPrefix) kind=\"\(delivery.kind.rawValue)\" boundary=\"\(boundary)\">>>\n"
-        + "\(delivery.text)\n"
+    return items.map { item in
+      "\(deliveryOpenPrefix) kind=\"\(item.kind.rawValue)\" boundary=\"\(boundary)\">>>\n"
+        + "\(item.text)\n"
         + "\(deliveryClosePrefix) boundary=\"\(boundary)\">>>"
     }.joined(separator: "\n\n")
   }
@@ -181,7 +183,7 @@ enum HarnessMessages {
     switch cause {
     case .interrupt:
       summary = "中断通知"
-      body = "[Orbe] 直前の処理は利用者により中断されました。"
+      body = "[Orbe] 利用者の中断により、その時点で未完了だった処理と待機は終了しました。"
     case .exit:
       summary = "終了に伴う中断通知"
       body = "[Orbe] 前回の終了に伴い、未完了の処理と待機は中断されました。"

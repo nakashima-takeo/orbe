@@ -219,9 +219,10 @@ extension Theme.Layout {
   static let harnessInquiryOtherHeight: CGFloat = 26
   static let harnessSlashMaxHeight: CGFloat = 230
   static let harnessSlashRowPadX: CGFloat = 9
-  static let harnessSlashRowPadY: CGFloat = 5
+  static let harnessSlashRowHeight: CGFloat = 24
   static let harnessSlashRowRadius: CGFloat = 6
   static let harnessSlashCommandMinWidth: CGFloat = 128
+  static let harnessSlashDescriptionMinWidth: CGFloat = 48
   static let harnessSlashArrowSize: CGFloat = 9
 }
 

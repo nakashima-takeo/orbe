@@ -28,6 +28,7 @@ protocol HarnessSessionHost: AnyObject {
   var monotonicNow: () -> TimeInterval { get }
 
   func makeToolExposure(for session: HarnessSession, token: UInt64) -> HarnessToolExposure
+  func storedCommands(for kind: HarnessAgentKind) -> [HarnessACPAvailableCommand]
   func lastHandoffBlock(for session: HarnessSession) -> String?
   func handlePermission(
     _ request: HarnessACPPermissionRequest,
@@ -38,6 +39,7 @@ protocol HarnessSessionHost: AnyObject {
   func onSessionStateChanged(_ session: HarnessSession)
   func onSessionConnected(_ session: HarnessSession, modelChoice: HarnessModelChoice?)
   func onSessionConfigUpdated(_ session: HarnessSession, modelChoice: HarnessModelChoice?)
+  func onSessionCommandsUpdated(_ session: HarnessSession)
   func onSessionTurnEnded(_ session: HarnessSession, result: HarnessTurnResult)
   func onChildConnectFailed(_ session: HarnessSession, reason: String)
   func onChildApprovalPolicySyncFailed(_ session: HarnessSession, reason: String)
@@ -112,7 +114,8 @@ final class HarnessSession {
   let autoFallbackDisabled: Bool
   var recoveryWait: HarnessSessionRecoveryWait?
   var fallbackCycle = FallbackCycleLedger()
-  var pendingTurnContinuation: (budget: ActiveTurnBudget, prompt: String)?
+  var pendingTurnContinuation:
+    (budget: ActiveTurnBudget, continuation: HarnessMessages.AutoFallbackContinuation)?
 
   var requestedInitialModel: String?
   let requestedInitialModelMode: HarnessACPInitialModelMode
@@ -206,6 +209,10 @@ final class HarnessSession {
     mcpServer?.transcriptExcludedToolNameSet ?? []
   }
   var currentModelChoice: HarnessModelChoice? { connection?.modelChoice() ?? latestModelChoice }
+  var cliCommands: [HarnessCLICommand] {
+    kind.cliCommands(
+      from: connection?.latestAvailableCommands ?? host?.storedCommands(for: kind) ?? [])
+  }
 
   var isAdapterInUse: Bool {
     isPrimaryConnectionInUse || !closingConnections.isEmpty || inFlightHandoff != nil

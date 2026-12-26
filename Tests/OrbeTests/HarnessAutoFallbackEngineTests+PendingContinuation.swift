@@ -41,7 +41,7 @@ extension HarnessAutoFallbackEngineTests {
     let budget = makeContinuationBudget()
     XCTAssertEqual(hub.deadlockedChildIds, ["s2"], "前提: 継続ターン待ちが無ければ親待ち子 s2 が膠着対象")
 
-    closingChild.pendingTurnContinuation = (budget, "切断待機中の続行")
+    closingChild.pendingTurnContinuation = (budget, .recovered)
     XCTAssertTrue(closingChild.hasPendingTurnContinuation, ".closing 中も継続ターン待ちとして扱う")
     XCTAssertEqual(hub.sessionSnapshot(id: "s3")?.state, .working, ".closing 中も .working を維持する")
     XCTAssertTrue(hub.hasRunningTurn, ".closing 中も中断導線を閉じない")
@@ -53,7 +53,7 @@ extension HarnessAutoFallbackEngineTests {
       until: { closingChild.process == .none && closingChild.pendingTurnContinuation == nil },
       timeout: Support.timeout, "解放完了で .none へ移り継続ターン待ちが回収される")
     pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout, "失敗報告後の親ターンが完了する")
-    closingChild.pendingTurnContinuation = (budget, "未接続の残骸")
+    closingChild.pendingTurnContinuation = (budget, .recovered)
     XCTAssertFalse(closingChild.hasPendingTurnContinuation, ".none では継続ターン待ちとみなさない")
     XCTAssertNotEqual(hub.sessionSnapshot(id: "s3")?.state, .working)
     XCTAssertFalse(hub.hasRunningTurn)
@@ -65,7 +65,7 @@ extension HarnessAutoFallbackEngineTests {
     pumpMain(
       until: { closingChild.process == .connecting },
       timeout: Support.timeout, "子 s3 が再接続中の .connecting に入る")
-    closingChild.pendingTurnContinuation = (budget, "接続中の残骸")
+    closingChild.pendingTurnContinuation = (budget, .recovered)
     XCTAssertFalse(closingChild.hasPendingTurnContinuation, ".connecting では継続ターン待ちとみなさない")
     XCTAssertEqual(hub.sessionSnapshot(id: "s3")?.state, .connecting)
     closingChild.pendingTurnContinuation = nil

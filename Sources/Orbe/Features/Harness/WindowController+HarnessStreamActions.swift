@@ -18,6 +18,12 @@ extension WindowController {
             ?? []
         }
       },
+      loadCLICommands: { [weak self] kind, cwd in
+        guard let self else { return [] }
+        return MainActor.assumeIsolated {
+          self.harnessConversationStore.loadCLICommands(kind: kind, cwd: cwd)
+        }
+      },
       loadTrustedSkills: { [weak self, weak tab] cwd in
         guard let self else { return [] }
         let snapshot = self.harnessConfigStore.snapshot()

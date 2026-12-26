@@ -96,7 +96,7 @@ extension HarnessEngineTests {
           HarnessDelivery(kind: .fromParent, summary: "依頼", shown: "依頼", text: "依頼")
         ],
         turnStartCommittedCount: 0, startedAt: Date(), startedUptime: 0, hasProgress: false),
-      "続行"
+      .recovered
     )
     XCTAssertTrue(child.hasPendingTurnContinuation)
 

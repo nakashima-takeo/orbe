@@ -184,9 +184,14 @@ extension HarnessACPConnection {
     case "session/update":
       guard !closing, !exited else { return }
       guard let update = HarnessACPDecode.sessionUpdate(params) else { return }
-      if case .configOptionUpdate(let options) = update {
+      switch update {
+      case .configOptionUpdate(let options):
         configOptions = options
         updateModeObservation(from: options)
+      case .availableCommandsUpdate(let commands):
+        availableCommands = commands
+      case .agentMessageChunk, .agentThoughtChunk, .toolCall, .toolCallUpdate, .usageUpdate:
+        break
       }
       guard established else { return }
       let handler = events.onUpdate

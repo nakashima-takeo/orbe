@@ -7,13 +7,13 @@ extension HarnessHub {
     guard !trimmed.isEmpty else { return }
     store?.appendInputHistory(cwd: cwd, text: text)
 
-    if let slash = Self.parseSlashCommand(trimmed) {
-      if slash.command == "model" {
+    if let slash = HarnessSlashInput(trimmed) {
+      if slash.name == "model" {
         handleSlashModel(argument: slash.argument)
         return
       }
-      if HarnessIdentifier.isValidSkillName(slash.command),
-        case .available(let skill) = contextProvider.resolveSkill(name: slash.command)
+      if HarnessIdentifier.isValidSkillName(slash.name),
+        case .available(let skill) = contextProvider.resolveSkill(name: slash.name)
       {
         return send(HarnessMessages.humanSkill(shown: text, skill: skill, args: slash.argument))
       }
@@ -46,22 +46,5 @@ extension HarnessHub {
       )
     )
     notify(.sessionsChanged)
-  }
-
-  private struct SlashCommand {
-    let command: String
-    let argument: String?
-  }
-
-  private static func parseSlashCommand(_ text: String) -> SlashCommand? {
-    guard text.hasPrefix("/") else { return nil }
-    let body = text.dropFirst()
-    guard let first = body.first, !first.isWhitespace else { return nil }
-    if let spaceIndex = body.firstIndex(where: \.isWhitespace) {
-      let command = String(body[..<spaceIndex])
-      let rest = body[spaceIndex...].trimmingCharacters(in: .whitespacesAndNewlines)
-      return SlashCommand(command: command, argument: rest.isEmpty ? nil : rest)
-    }
-    return SlashCommand(command: String(body), argument: nil)
   }
 }
