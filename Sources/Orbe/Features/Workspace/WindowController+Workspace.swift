@@ -3,8 +3,7 @@ import AppKit
 extension WindowController {
   func ensureHome() {
     store.ensureHome(rootPath: HomeFolder.url.path) { ws in
-      makeHomeTab(
-        in: ws, group: group(for: HomeFolder.url.path, in: ws), loadsPersistedDraft: true)
+      makeHomeTab(in: ws, group: group(for: HomeFolder.url.path, in: ws))
     }
     scheduleSave()
   }

@@ -58,6 +58,17 @@ final class HarnessStash {
     lastSeq = saved.first?.seq ?? 0
   }
 
+  func restoreKeepingAdditions(_ saved: [HarnessStashItem]) -> Bool {
+    let previousSeq = saved.first?.seq ?? 0
+    guard items.count <= Int.max - previousSeq else { return false }
+    let newestSeq = previousSeq + items.count
+    let additions = items.enumerated().map { offset, item in
+      HarnessStashItem(seq: newestSeq - offset, text: item.text)
+    }
+    load(additions + saved)
+    return true
+  }
+
   private static func storable(_ text: String) -> String? {
     let text = text.replacingLiteral("\0", with: "")
     return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text

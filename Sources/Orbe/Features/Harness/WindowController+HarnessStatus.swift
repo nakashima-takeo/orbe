@@ -63,15 +63,18 @@ extension WindowController {
   private func wireHarnessDraftPersistence(_ body: HarnessTabBody, composer: HarnessComposerModel) {
     let conversationStore = harnessConversationStore
     body.stash.onChange = { [weak body, weak conversationStore] items in
-      guard let body else { return }
+      guard let body, !body.pendingDraftRestoration.contains(.stash) else { return }
       conversationStore?.saveStash(items, scope: body.storageScope)
     }
     body.stash.moveFromComposer = { [weak body, weak conversationStore] items in
       guard let body, let conversationStore, conversationStore.isAvailable else { return true }
-      return conversationStore.moveComposerDraftToStash(items, scope: body.storageScope)
+      guard !body.pendingDraftRestoration.contains(.stash) else { return false }
+      return conversationStore.moveComposerDraftToStash(
+        items, scope: body.storageScope,
+        clearDraft: !body.pendingDraftRestoration.contains(.composer))
     }
     composer.onPersistableDraftChange = { [weak body, weak conversationStore] text in
-      guard let body else { return }
+      guard let body, !body.pendingDraftRestoration.contains(.composer) else { return }
       conversationStore?.scheduleComposerDraftSave(text, scope: body.storageScope)
     }
   }

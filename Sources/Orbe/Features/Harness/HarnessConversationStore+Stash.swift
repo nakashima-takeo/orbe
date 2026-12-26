@@ -32,11 +32,11 @@ extension HarnessConversationStore {
   }
 
   func moveComposerDraftToStash(
-    _ items: [HarnessStashItem], scope: HarnessConversationScope
+    _ items: [HarnessStashItem], scope: HarnessConversationScope, clearDraft: Bool
   ) -> Bool {
     let saved = writeDraftData("move composer draft to stash for \(scope)") {
       try $0.replaceStash(items, scope: scope)
-      try $0.deleteComposerDraft(scope: scope)
+      if clearDraft { try $0.deleteComposerDraft(scope: scope) }
     }
     if saved { removePendingComposerDraft(scope: scope) }
     return saved
@@ -80,16 +80,17 @@ extension HarnessConversationStore {
   func transferHomeOnAdvance(
     toConversationId conversationId: UUID,
     conversationStash: [HarnessStashItem],
-    remainingHomeStash: [HarnessStashItem],
-    movedComposerDraft: String?
+    remainingHomeStash: [HarnessStashItem]?,
+    movedComposerDraft: String?,
+    clearHomeDraft: Bool
   ) {
     let scope = HarnessConversationScope.conversation(conversationId)
     removePendingComposerDraft(scope: .home)
     removePendingComposerDraft(scope: scope)
     writeDraftData("transfer Home drafts") { database in
-      try database.replaceStash(remainingHomeStash, scope: .home)
+      if let remainingHomeStash { try database.replaceStash(remainingHomeStash, scope: .home) }
       try database.replaceStash(conversationStash, scope: scope)
-      try database.deleteComposerDraft(scope: .home)
+      if clearHomeDraft { try database.deleteComposerDraft(scope: .home) }
       try database.replaceComposerDraft(movedComposerDraft, scope: scope)
     }
   }

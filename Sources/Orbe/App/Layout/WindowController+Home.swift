@@ -1,16 +1,14 @@
 import AppKit
 
 extension WindowController {
-  func makeHomeTab(
-    in workspace: Workspace, group: TabGroup, loadsPersistedDraft: Bool
-  ) -> WorkspaceTab {
+  func makeHomeTab(in workspace: Workspace, group: TabGroup) -> WorkspaceTab {
     let tab = wire(
       WorkspaceTab(
         harnessConversationId: UUID(), cwd: HomeFolder.url.path, group: group,
         translucency: chromeTranslucency, binding: .dormant, storageScope: .home,
         rebind: { [weak self, weak workspace] body in
           guard let self, !isTerminatingHarness else { return }
-          if loadsPersistedDraft { loadHomeDraftDataIfAvailable(body) }
+          loadHomeDraftDataIfAvailable(body)
           bindEmptyConversation(body: body, tab: nil, workspace: workspace)
         }))
     MainActor.assumeIsolated {
@@ -21,10 +19,28 @@ extension WindowController {
 
   @MainActor
   private func loadHomeDraftDataIfAvailable(_ body: HarnessTabBody) {
-    do {
-      try restoreDraftDataIfNeeded(body)
-    } catch {
-      NSLog("%@", "[harness] failed to load Home drafts: \(error)")
+    if body.pendingDraftRestoration.contains(.composer) {
+      do {
+        if let draft = try harnessConversationStore.loadComposerDraft(scope: .home) {
+          body.hostView.streamModel?.composer.loadPersistedDraft(draft)
+        }
+        body.pendingDraftRestoration.remove(.composer)
+      } catch {
+        NSLog("%@", "[harness] failed to load Home composer draft: \(error)")
+      }
+    }
+    if body.pendingDraftRestoration.contains(.stash), harnessConversationStore.isAvailable {
+      do {
+        let saved = try harnessConversationStore.loadStash(scope: .home)
+        let hasAdditions = !body.stash.items.isEmpty
+        guard body.stash.restoreKeepingAdditions(saved) else { return }
+        body.pendingDraftRestoration.remove(.stash)
+        if hasAdditions {
+          harnessConversationStore.saveStash(body.stash.items, scope: .home)
+        }
+      } catch {
+        NSLog("%@", "[harness] failed to load Home stash: \(error)")
+      }
     }
   }
 
@@ -36,15 +52,19 @@ extension WindowController {
     let animated =
       stream === shownHomeStream && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     if model.harnessStashPopover?.tabId == home.tab.id { dismissPalette() }
-    let next = makeHomeTab(in: workspaces[index], group: home.tab.group, loadsPersistedDraft: false)
-    guard let nextStash = next.harnessBody?.stash else { return }
+    let next = makeHomeTab(in: workspaces[index], group: home.tab.group)
+    guard let nextBody = next.harnessBody else { return }
     let input = body.pendingFirstInput
-    body.stash.transfer(to: nextStash, except: input?.stashSeq)
+    body.stash.transfer(to: nextBody.stash, except: input?.stashSeq)
     let movedDraft = input?.origin == .composer ? nil : stream.flushComposerDraftForPersistence()
+    let pending = body.pendingDraftRestoration
+    nextBody.pendingDraftRestoration = pending
+    body.pendingDraftRestoration.removeAll()
     body.storageScope = .conversation(body.conversationId)
     harnessConversationStore.transferHomeOnAdvance(
       toConversationId: body.conversationId, conversationStash: body.stash.items,
-      remainingHomeStash: nextStash.items, movedComposerDraft: movedDraft)
+      remainingHomeStash: pending.contains(.stash) ? nil : nextBody.stash.items,
+      movedComposerDraft: movedDraft, clearHomeDraft: !pending.contains(.composer))
     store.replaceHomeTab(with: next)
     let tabId = home.tab.id
     if animated { statusModel.arrival = StatusRowModel.Arrival(tabId: tabId) }

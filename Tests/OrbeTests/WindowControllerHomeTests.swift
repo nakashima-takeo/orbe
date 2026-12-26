@@ -94,6 +94,68 @@ final class WindowControllerHomeTests: OrbeTestCase {
     XCTAssertEqual(home.stream.composer.draft, "")
   }
 
+  func testUnreadHomeDraftSurvivesEditingStashingAndSendingUntilTheNextHome() throws {
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
+    try launch(global: global)
+    let store = wc.harnessConversationStore
+    let database = try store.requireDatabase()
+    let saved = HarnessStashItem(seq: 5, text: "既存の控え")
+    store.saveStash([saved], scope: .home)
+    try database.upsertComposerDraft("復元対象", scope: .home)
+    try database.db.exec("ALTER TABLE home_composer_draft RENAME TO unreadable")
+    let home = try showHome()
+    XCTAssertEqual(home.body.stash.items, [saved])
+    XCTAssertTrue(home.stream.composer.draft.isEmpty)
+    XCTAssertTrue(home.stream.canCompose)
+
+    try database.db.exec("ALTER TABLE unreadable RENAME TO home_composer_draft")
+    home.stream.composer.updateDraftFromUser("追加分")
+    store.flushPendingComposerDrafts()
+    home.stream.stashComposer()
+    XCTAssertTrue(home.stream.composer.draft.isEmpty)
+    XCTAssertEqual(try database.loadComposerDraft(scope: .home), "復元対象")
+    home.stream.composer.updateDraftFromUser("!say send")
+    home.stream.submitComposer()
+    XCTAssertTrue(home.body.isConnecting)
+    store.flushPendingComposerDrafts()
+
+    XCTAssertEqual(try database.loadComposerDraft(scope: .home), "復元対象")
+    XCTAssertEqual(try database.loadStash(scope: .home).map(\.text), ["追加分", "既存の控え"])
+    wc.statusModel.onSelectHome()
+    let next = try showHome()
+    XCTAssertEqual(next.stream.composer.draft, "復元対象")
+    XCTAssertEqual(next.body.stash.items, [.init(seq: 6, text: "追加分"), saved])
+  }
+
+  func testUnreadHomeStashSurvivesEditsAndSendingUntilTheNextHome() throws {
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
+    try launch(global: global)
+    let store = wc.harnessConversationStore
+    let database = try store.requireDatabase()
+    let saved = HarnessStashItem(seq: 1, text: "既存の控え")
+    store.saveStash([saved], scope: .home)
+    try database.upsertComposerDraft("!say send", scope: .home)
+    try database.db.exec("ALTER TABLE home_stashes RENAME TO unreadable")
+    let home = try showHome()
+    XCTAssertTrue(home.body.stash.items.isEmpty)
+    XCTAssertEqual(home.stream.composer.draft, "!say send")
+
+    try database.db.exec("ALTER TABLE unreadable RENAME TO home_stashes")
+    home.body.stash.add("追加分")
+    XCTAssertEqual(try database.loadStash(scope: .home), [saved])
+    home.stream.submitComposer()
+    XCTAssertTrue(home.body.isConnecting)
+    XCTAssertEqual(try database.loadStash(scope: .home), [saved])
+    XCTAssertNil(try database.loadComposerDraft(scope: .home))
+
+    wc.statusModel.onSelectHome()
+    let next = try showHome()
+    XCTAssertEqual(next.body.stash.items, [.init(seq: 2, text: "追加分"), saved])
+    XCTAssertEqual(try database.loadStash(scope: .home), next.body.stash.items)
+  }
+
   func testSendingFromHomeOpensTheConversationAsATabAndLeavesAnEmptyHome() throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()

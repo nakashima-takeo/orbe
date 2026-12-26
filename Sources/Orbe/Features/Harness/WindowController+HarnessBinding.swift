@@ -32,7 +32,7 @@ extension WindowController {
   }
 
   @MainActor
-  func restoreDraftDataIfNeeded(_ body: HarnessTabBody) throws {
+  private func restoreDraftDataIfNeeded(_ body: HarnessTabBody) throws {
     guard !body.pendingDraftRestoration.isEmpty else { return }
     let stash = try harnessConversationStore.loadStash(scope: body.storageScope)
     let draft = try harnessConversationStore.loadComposerDraft(scope: body.storageScope)
