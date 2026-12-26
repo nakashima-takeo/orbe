@@ -154,9 +154,7 @@ extension SettingsPaletteHarnessFallbackTests {
     return try renderRowTexts(palette.render.rows[idx])
   }
 
-  func testWindowControllerSettingsPalettePreservesPreferredHubHintsOverNewerOtherHubCatalog()
-    throws
-  {
+  func testSettingsPaletteUsesGlobalClaudeDefaultRegardlessOfSelectedTab() throws {
     try HarnessEngineTestSupport.stageBundledOrbeMcp()
     let repo = try TempGitRepo(name: "settings-pref-hub")
     let script = try makeDualClaudeScript()
@@ -193,18 +191,14 @@ extension SettingsPaletteHarnessFallbackTests {
     wc.harnessRuntime.usageStore.handleSignal(
       .quotaStatusUpdated(kind: .claude, status: quotaStatus))
 
-    wc.select(.tab(tab1))
-    let texts1 = try fallbackDefaultRowTexts(in: wc)
-    XCTAssertTrue(
-      texts1.contains("5h 10%"),
-      "選択タブ（Sonnet 4.6）の preferredHub ヒントが新しい別タブ（Opus 4.6）の catalog に上書きされない")
-    XCTAssertFalse(texts1.contains(L10n.string(.settingsHarnessFallbackStatusLimit, .ja)))
-
-    wc.dismissPalette()
-    wc.select(.tab(tab2))
-    let texts2 = try fallbackDefaultRowTexts(in: wc)
-    XCTAssertTrue(
-      texts2.contains(L10n.string(.settingsHarnessFallbackStatusLimit, .ja)),
-      "Opus 4.6 のタブ 2 を選択して設定パレットを開くと上限表示になる")
+    XCTAssertEqual(
+      wc.harnessHubRegistry.quotaModelHints(preferredHub: nil).claudeDefaultDescription, "Opus 4.6")
+    for tab in [tab1, tab2] {
+      wc.select(.tab(tab))
+      let texts = try fallbackDefaultRowTexts(in: wc)
+      XCTAssertTrue(texts.contains(L10n.string(.settingsHarnessFallbackStatusLimit, .ja)))
+      XCTAssertFalse(texts.contains("5h 10%"))
+      wc.dismissPalette()
+    }
   }
 }

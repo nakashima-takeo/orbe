@@ -1,0 +1,319 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+extension HarnessAutoFallbackEngineTests {
+  func makeClaudeDefaultQuotaScript() throws -> String {
+    try HarnessTestSupport.makePythonScript(
+      named: "claude_default_verify_acp.py",
+      body: """
+        import json, sys, time
+        from pathlib import Path
+        desc, opus_reset = sys.argv[1], sys.argv[2]
+        gate = sys.argv[4] if len(sys.argv) > 4 else ""
+        behavior = sys.argv[5] if len(sys.argv) > 5 else ""
+        def pause():
+          if not gate: return
+          pending = Path(gate)
+          pending.touch()
+          while pending.exists(): time.sleep(0.005)
+        opus_used = int(sys.argv[3]) if len(sys.argv) > 3 else 100
+        opus_state = "exhausted" if opus_used >= 100 else "available"
+        opus_meter = {"meterId": "seven_day_opus", "usedPercent": opus_used, "window": "P7D",
+                      "resetsAt": opus_reset}
+        if opus_used >= 100:
+          opus_meter["status"] = "exceeded"
+        opts = [
+          {"id": "mode", "name": "Mode", "category": "mode", "type": "select",
+           "currentValue": "auto", "options": [{"value": "auto", "name": "Auto"}]},
+          {"id": "model", "name": "Model", "category": "model", "type": "select",
+           "currentValue": "default",
+           "options": [
+             {"value": "default", "name": "Default", "description": desc},
+             {"value": "claude-sonnet-4-6", "name": "Sonnet 4.6"}
+           ]}
+        ]
+        quota = {
+          "pools": [
+            {"poolId": "plan", "state": "available", "meters": [
+              {"meterId": "five_hour", "usedPercent": 10, "window": "PT5H"}
+            ]},
+            {"poolId": "seven_day_opus", "label": "Opus", "state": opus_state,
+             "meters": [opus_meter]}
+          ]
+        }
+        if behavior == "sonnet":
+          quota["pools"][1]["poolId"] = opus_meter["meterId"] = "seven_day_sonnet"
+          quota["pools"][1]["label"] = "Sonnet"
+        \(quotaAdapterRequests)
+        """)
+  }
+
+  private var quotaAdapterRequests: String {
+    """
+    def send(obj): print(json.dumps(obj), flush=True)
+    for line in sys.stdin:
+      msg = json.loads(line)
+      m, mid = msg.get("method"), msg.get("id")
+      if m == "initialize":
+        caps = {"sessionCapabilities": {"resume": {}, "systemPrompt": {}}, "quota": {}}
+        if behavior == "no-quota":
+          del caps["quota"]
+          pause()
+        send({"jsonrpc": "2.0", "id": mid,
+              "result": {"protocolVersion": 1, "agentCapabilities": caps}})
+      elif m in ("session/new", "session/resume"):
+        send({"jsonrpc": "2.0", "id": mid,
+              "result": {"sessionId": "s-cl", "configOptions": opts}})
+      elif m == "session/set_config_option":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": opts}})
+      elif m == "quota/status":
+        if behavior in ("early", "early-stale"):
+          opts[1]["currentValue"] = "claude-sonnet-4-6"
+          send({"jsonrpc": "2.0", "method": "quota/status_update", "params": quota})
+          send({"jsonrpc": "2.0", "method": "session/update", "params": {
+                "sessionId": "s-cl", "update": {
+                  "sessionUpdate": "config_option_update", "configOptions": opts}}})
+        pause()
+        if behavior in ("unsupported", "early"):
+          code = -32601 if behavior == "unsupported" else -32603
+          send({"jsonrpc": "2.0", "id": mid, "error": {"code": code, "message": "quota"}})
+        else:
+          send({"jsonrpc": "2.0", "id": mid, "result": quota})
+      elif m == "session/prompt":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+    """
+  }
+
+  private func publishExhaustion(_ pool: String, in runtime: HarnessRuntime) {
+    let weekly = pool != "plan"
+    let meter = HarnessACPQuotaMeter(
+      meterId: weekly ? pool : "five_hour", label: nil, usedPercent: 100,
+      window: weekly ? "P7D" : "PT5H", resetsAt: nil, status: .exceeded)
+    let status = HarnessACPQuotaStatus(pools: [
+      HarnessACPQuotaPool(
+        poolId: pool, label: nil, description: nil, state: .exhausted, meters: [meter])
+    ])
+    runtime.usageStore.handleSignal(.quotaStatusUpdated(kind: .claude, status: status))
+  }
+
+  private func installSharedQuota(
+    on hub: HarnessHub, in runtime: HarnessRuntime
+  ) -> HarnessFallbackWorld {
+    let world = HarnessFallbackWorld(
+      chain: [Support.fake(.claude, "default"), Support.fake(.codex)])
+    world.install(on: hub)
+    hub.fallbackLaunchContextProvider = { [weak hub] in
+      world.quotas[.claude] = runtime.usageStore.quota(for: .claude)
+      world.modelHints = runtime.hubRegistry.quotaModelHints(preferredHub: hub)
+      return world.context
+    }
+    return world
+  }
+
+  func testVerificationPublishesQuotaAndChoiceTogetherToOtherStoppedHub() throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    let registry = runtime.hubRegistry
+    defer {
+      Support.shutdownAll(registry)
+      runtime.finalizeForTermination()
+    }
+    runtime.usageStore.now = { HarnessFallbackFixtures.now }
+    registry.commitModelCache(
+      kind: .claude, choice: claudeDefaultChoice("Sonnet 4.6"), origin: .acp)
+    publishExhaustion("seven_day_sonnet", in: runtime)
+    let other = try Support.awaitMain {
+      try await registry.openNew(Support.makeOptions(kind: .codex, model: "fake-small"))
+    }
+    let stopped = installSharedQuota(on: other, in: runtime)
+    stopped.reserved = [
+      HarnessQuotaPoolKey(kind: .codex, poolId: HarnessQuotaPool.codexBasePoolId),
+      HarnessQuotaPoolKey(kind: .claude, poolId: "seven_day_sonnet"),
+    ]
+    other.submitHuman("!say 温存")
+    pumpMain(until: { other.rootExhaustedStopBanner != nil }, "温存による停止")
+    let banner = try XCTUnwrap(other.rootExhaustedStopBanner)
+
+    let hub = try openRegistryCodexHub(
+      in: registry, script: makeClaudeDefaultQuotaScript(),
+      resetText: iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900)))
+    let world = HarnessFallbackWorld(chain: [Support.fake(.claude, "default")])
+    installRegistryWorld(world, on: hub, registry: registry)
+    world.exhaust(.codex)
+    world.exhaust(.claude)
+    hub.submitHuman("!say 回復待ち")
+    pumpMain(until: { Probe.isWaitingRecovery(hub) }, "回復待ちへの移行")
+    var reasons: [HarnessFallbackPolicyChangeReason] = []
+    runtime.onFallbackPolicyChanged = { reasons.append($0) }
+    let start = runtime.policySignals.revision
+    world.recover(.claude)
+    world.fireLatestTimer()
+    pumpMain(
+      until: { hub.rootSession.pumpTask == nil }, timeout: Support.timeout, "裏取り後の再予約")
+    XCTAssertEqual(registry.quotaModelHints().claudeDefaultDescription, "Opus 4.6")
+    XCTAssertTrue(
+      runtime.usageStore.quota(for: .claude).pools.contains { $0.id == "seven_day_opus" })
+    XCTAssertTrue(reasons.contains(.usage(.claude)))
+    XCTAssertTrue(reasons.contains(.modelOptions(.claude)))
+    XCTAssertEqual(runtime.policySignals.revision, start + 1)
+    XCTAssertEqual(other.rootExhaustedStopBanner, banner)
+  }
+
+  func testNestedPolicyChangesCoalesceReasonsAndPrioritizeAdapterChanges() {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { runtime.finalizeForTermination() }
+    let start = runtime.policySignals.revision
+    var reasons: [HarnessFallbackPolicyChangeReason] = []
+    runtime.onFallbackPolicyChanged = { reasons.append($0) }
+    runtime.performBatchedFallbackPolicyChanges {
+      runtime.notifyFallbackPolicyChanged(.modelOptions(.claude))
+      runtime.notifyFallbackPolicyChanged(.adapterConfiguration([.codex]))
+      runtime.performBatchedFallbackPolicyChanges {
+        runtime.notifyFallbackPolicyChanged(.usage(.claude))
+        runtime.notifyFallbackPolicyChanged(.adapterConfiguration([.claude]))
+      }
+      runtime.notifyFallbackPolicyChanged(.usage(.claude))
+      XCTAssertTrue(reasons.isEmpty)
+      XCTAssertEqual(runtime.policySignals.revision, start)
+    }
+    XCTAssertEqual(
+      reasons, [.adapterConfiguration([.claude, .codex]), .usage(.claude), .modelOptions(.claude)])
+    XCTAssertEqual(runtime.policySignals.revision, start + 1)
+  }
+
+  func testDormantClaudeChildRejectsEarlyUpdatesWhenQuotaVerificationFails() throws {
+    try assertEarlyUpdatesDiscarded(adapterChanged: false)
+  }
+
+  func testDormantClaudeChildRejectsEarlyUpdatesWhenAdapterChanges() throws {
+    try assertEarlyUpdatesDiscarded(adapterChanged: true)
+  }
+
+  private func assertEarlyUpdatesDiscarded(adapterChanged: Bool) throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    let registry = runtime.hubRegistry
+    let store = runtime.conversationStore
+    defer {
+      Support.shutdownAll(registry)
+      runtime.finalizeForTermination()
+    }
+    let script = try makeClaudeDefaultQuotaScript()
+    let gate = TestScratch.caseDir.appendingPathComponent("resume-quota")
+    let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
+    var args = ["Sonnet 4.6", reset, "10"]
+    let provider = StubHarnessContextProvider()
+    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    let hub = try Support.awaitMain {
+      try await registry.openNew(
+        Support.makeOptions(
+          kind: .codex, model: "fake-small",
+          launcher: { kind in
+            if kind == .claude { return HarnessAdapterCommand(executable: script, arguments: args) }
+            return try await Support.fakeLauncher()(kind)
+          }, contextProvider: provider))
+    }
+    let world = HarnessFallbackWorld(chain: [Support.fake(.claude, "default")])
+    world.install(on: hub)
+    hub.submitHuman(
+      try Support.toolLine("Agent", ["role": "worker", "cli": "claude", "prompt": "初回"]))
+    pumpMain(
+      until: {
+        Support.outcomeCount(in: hub, sessionId: "s1") >= 2
+          && hub.sessionById["s2"]?.process == HarnessProcessState.none
+      }, timeout: Support.timeout, "子セッションの自動休止")
+    let child = try XCTUnwrap(hub.sessionById["s2"])
+    args = ["Opus 4.6", reset, "100", gate.path, adapterChanged ? "early-stale" : "early"]
+    world.exhaust(.claude)
+    hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "再開"]))
+    pumpMain(
+      until: {
+        Probe.isWaitingRecovery(hub, "s2") && Support.outcomeCount(in: hub, sessionId: "s1") >= 3
+      }, timeout: Support.timeout, "親の再開依頼の完了と子の回復待ち")
+    let saved = try store.loadConversation(id: hub.conversationId)
+    let quota = runtime.usageStore.quota(for: .claude)
+    world.recover(.claude)
+    world.fireLatestTimer()
+    pumpMain(until: { FileManager.default.fileExists(atPath: gate.path) }, "再開時の利用枠取得")
+    if adapterChanged {
+      world.exhaust(.claude)
+      runtime.notifyFallbackPolicyChanged(.adapterConfiguration([.claude]))
+    }
+    try FileManager.default.removeItem(at: gate)
+    pumpMain(until: { child.pumpTask == nil }, timeout: Support.timeout, "未確定の接続の破棄")
+    let sonnet = claudeDefaultChoice("Sonnet 4.6")
+    XCTAssertEqual(child.process, .none)
+    XCTAssertEqual(child.latestModelChoice, sonnet)
+    XCTAssertEqual(child.currentModel, "default")
+    XCTAssertEqual(registry.cachedModelChoice(for: .claude), sonnet)
+    XCTAssertEqual(store.modelChoice(for: .claude), sonnet)
+    XCTAssertEqual(try store.loadConversation(id: hub.conversationId), saved)
+    XCTAssertEqual(runtime.usageStore.quota(for: .claude), quota)
+    XCTAssertNil(hub.verifiedModelChoice(for: .claude))
+    XCTAssertEqual(world.pendingTimers.count, 1)
+  }
+
+  func testDifferentClaudeQuotasStopAfterOneRoundAndAllowTimerAndReservationChanges() throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    let registry = runtime.hubRegistry
+    defer {
+      Support.shutdownAll(registry)
+      runtime.finalizeForTermination()
+    }
+    runtime.usageStore.now = { HarnessFallbackFixtures.now }
+    publishExhaustion("plan", in: runtime)
+    let script = try makeClaudeDefaultQuotaScript()
+    let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
+    var launches: [String] = []
+    func waitingHub(_ name: String, behavior: String) throws -> (HarnessHub, HarnessFallbackWorld) {
+      let hub = try Support.awaitMain {
+        try await registry.openNew(
+          Support.makeOptions(
+            workspaceId: UUID(), kind: .codex, model: "fake-small",
+            launcher: { kind in
+              guard kind == .claude else { return try await Support.fakeLauncher()(kind) }
+              launches.append(name)
+              guard launches.count <= 6 else { throw HarnessAdapterError.adapterNotInstalled(kind) }
+              return HarnessAdapterCommand(
+                executable: script, arguments: [name, reset, "100", "", behavior])
+            }))
+      }
+      hub.recordModelChoice(claudeDefaultChoice(name), for: .claude, isRecoveryVerification: true)
+      let world = installSharedQuota(on: hub, in: runtime)
+      world.exhaust(.codex)
+      hub.submitHuman("!say 待機")
+      pumpMain(until: { Probe.isWaitingRecovery(hub) }, "回復待ちへの移行")
+      return (hub, world)
+    }
+
+    let (opus, first) = try waitingHub("Opus 4.6", behavior: "opus")
+    let (sonnet, second) = try waitingHub("Sonnet 4.6", behavior: "sonnet")
+    func waitForIdle() {
+      pumpMain(
+        until: { opus.rootSession.pumpTask == nil && sonnet.rootSession.pumpTask == nil },
+        timeout: Support.timeout, "両会話の再確認の完了")
+    }
+    publishExhaustion("seven_day_sonnet", in: runtime)
+    waitForIdle()
+    guard launches == ["Opus 4.6", "Sonnet 4.6"] else {
+      return XCTFail("使用量の通知による両会話の起動順と回数が不正です。\(launches)")
+    }
+    XCTAssertEqual(opus.rootSession.recoveryWait?.backoffStep, 0)
+    XCTAssertEqual(sonnet.rootSession.recoveryWait?.backoffStep, 0)
+    first.fireLatestTimer()
+    waitForIdle()
+    XCTAssertEqual(launches, ["Opus 4.6", "Sonnet 4.6", "Opus 4.6"])
+    XCTAssertEqual(opus.rootSession.recoveryWait?.backoffStep, 1)
+    second.reserved = [HarnessQuotaPoolKey(kind: .claude, poolId: "seven_day_sonnet")]
+    sonnet.handleFallbackPolicyChange(.config(.reservedPools))
+    second.reserved.removeAll()
+    sonnet.handleFallbackPolicyChange(.config(.reservedPools))
+    waitForIdle()
+    let afterRelease = launches.dropFirst(3)
+    XCTAssertEqual(afterRelease.first, "Sonnet 4.6")
+    XCTAssertLessThanOrEqual(afterRelease.count, 3)
+    XCTAssertEqual(first.pendingTimers.count, 1)
+    XCTAssertEqual(second.pendingTimers.count, 1)
+  }
+}

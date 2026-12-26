@@ -212,11 +212,9 @@ extension HarnessLaunchAndFirstInputTests {
       },
       "タブ 2 の接続完了")
 
-    XCTAssertEqual(
-      wc.makeHarnessFallbackPolicyReader(for: tab1).modelHints().claudeDefaultDescription,
-      "Sonnet 4.6", "タブ 1 の policyReader はより新しいタブ 2 より自タブの稼働ハブを優先する")
-    XCTAssertEqual(
-      wc.makeHarnessFallbackPolicyReader(for: tab2).modelHints().claudeDefaultDescription,
-      "Opus 4.6")
+    let stream1 = try XCTUnwrap(tab1.harnessBody?.hostView.streamModel)
+    let stream2 = try XCTUnwrap(tab2.harnessBody?.hostView.streamModel)
+    XCTAssertEqual(stream1.fallbackPolicy.modelHints().claudeDefaultDescription, "Sonnet 4.6")
+    XCTAssertEqual(stream2.fallbackPolicy.modelHints().claudeDefaultDescription, "Opus 4.6")
   }
 }

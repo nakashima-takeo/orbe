@@ -96,6 +96,45 @@ extension HarnessListModelsRuntimeTests {
     }
   }
 
+  func testListModelsPrefersVerifiedChoiceOverOtherLiveAndCachedOptions() throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    let registry = runtime.hubRegistry
+    defer {
+      HarnessEngineTestSupport.shutdownAll(registry)
+      runtime.finalizeForTermination()
+    }
+    let script = try makeClaudeDescScript()
+    runtime.effectiveSettingsForWorkspace = { _ in
+      var layer = SettingsLayer()
+      layer[SettingKeys.harnessAdapterCommandClaude] = "'\(script)' 'Sonnet 4.6'"
+      return EffectiveSettings(layer)
+    }
+    let current = try HarnessEngineTestSupport.awaitMain {
+      try await registry.openNew(HarnessEngineTestSupport.makeOptions(kind: .codex))
+    }
+    let other = try openClaudeHub(in: runtime, script: script, desc: "Sonnet 4.6")
+    let sonnet = try XCTUnwrap(other.modelChoice())
+    let opus = HarnessModelChoice(
+      configId: "model", currentValue: "default",
+      options: [HarnessACPSelectOption(value: "default", name: "Default", description: "Opus 4.6")])
+    current.recordModelChoice(opus, for: .claude, isRecoveryVerification: true)
+    try installClaudeWeeklyQuota(on: runtime)
+    XCTAssertEqual(registry.commitModelCache(kind: .claude, choice: sonnet, origin: .acp), .saved)
+
+    for source in [HarnessModelCatalogOptionSource.live, .cached] {
+      if source == .cached { other.prepareShutdown() }
+      let options = HarnessModelCatalog.resolveOptions(
+        for: .claude, hubRegistry: registry, currentHub: current)
+      XCTAssertEqual(options.source, source)
+      XCTAssertEqual(options.options.first?.description, "Sonnet 4.6")
+      let model = try XCTUnwrap(
+        listClaudeModels(in: runtime, workspaceId: current.workspaceId, currentHub: current).first)
+      XCTAssertEqual(model["poolIds"], .array([.string("plan"), .string("seven_day_opus")]))
+      XCTAssertEqual(model["exhausted"], .bool(true))
+      XCTAssertEqual(model["reserved"], .bool(false))
+    }
+  }
+
   func testListModelsResolvesClaudeDefaultWeeklyPoolAndPrefersCurrentHub() throws {
     let provider = StubHarnessModelProbeProvider()
     HarnessModelProbeProviderFactory.makeOverride = { provider }
@@ -134,9 +173,7 @@ extension HarnessListModelsRuntimeTests {
     XCTAssertEqual(probeModels[1]["reserved"], .bool(true))
 
     let sonnetHub = try openClaudeHub(in: runtime, script: script, desc: "Sonnet 4.6")
-    let opusHub = try openClaudeHub(in: runtime, script: script, desc: "Opus 4.6")
-    opusHub.submitHuman("bump")
-    HarnessEngineTestSupport.waitForOutcomes(in: opusHub, sessionId: "s1", atLeast: 1)
+    _ = try openClaudeHub(in: runtime, script: script, desc: "Opus 4.6")
 
     let hubDefault = try XCTUnwrap(
       try listClaudeModels(in: runtime, workspaceId: ws, currentHub: sonnetHub).first)

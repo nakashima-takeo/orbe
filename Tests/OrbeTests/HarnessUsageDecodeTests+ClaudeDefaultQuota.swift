@@ -68,11 +68,10 @@ extension HarnessUsageDecodeTests {
       "無害化後に空となる description は nil に正規化する")
 
     let base = HarnessQuotaModelHints(claudeDefaultDescription: "Opus 4.6")
-    XCTAssertEqual(base.overriding(with: nil as HarnessModelChoice?), base)
+    XCTAssertEqual(base.overriding(with: nil), base)
     XCTAssertEqual(
       base.overriding(with: HarnessModelChoice(configId: "model", currentValue: "", options: [])),
       base, "空の選択肢配列では元ヒントを保持する")
-    XCTAssertEqual(base.overriding(with: [] as [HarnessModelCatalogOption]), base)
     XCTAssertEqual(
       base.overriding(
         with: HarnessModelChoice(
@@ -80,7 +79,7 @@ extension HarnessUsageDecodeTests {
           options: [HarnessACPSelectOption(value: "default", name: "Default", description: nil)])),
       .empty, "非空選択肢で default に description が無ければ古いヒントを消す")
     XCTAssertEqual(
-      base.overriding(with: [
+      HarnessQuotaModelHints(claudeOptions: [
         HarnessModelCatalogOption(
           value: "default", displayName: "Default", displayValue: "default",
           description: "Sonnet 4.6")

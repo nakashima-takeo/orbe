@@ -48,7 +48,7 @@ final class HarnessFallbackWorld {
   func install(on hub: HarnessHub) {
     hub.fallbackLaunchContextProvider = { self.context }
     hub.now = { self.now }
-    var services = HarnessRecoveryServices.standalone
+    var services = hub.recoveryServices
     services.scheduleTimer = { fireAt, onFire in
       let index = self.timers.count
       self.timers.append(ScheduledTimer(fireAt: fireAt, onFire: onFire))

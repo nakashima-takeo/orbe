@@ -103,8 +103,7 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
       options: [HarnessACPSelectOption(value: "default", name: "Default", description: desc)])
   }
 
-  func testLiveModelChoiceOrdersByUpdatedAtThenConversationIdAndReadyRootBeforeChild() throws {
-    try Support.stageBundledOrbeMcp()
+  func testLiveModelChoiceBreaksObservationTiesByConversationId() throws {
     let registry = HarnessHubRegistry(store: nil)
     defer { Support.shutdownAll(registry) }
     let tiedAt = Date(timeIntervalSince1970: 1_800_000_000)
@@ -114,25 +113,58 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
     let tiedLow = try makeTiedReadyHub(id: idLow, updatedAt: tiedAt, desc: "Sonnet 4.6")
     registry.entries[idHigh] = .active(tiedHigh)
     registry.entries[idLow] = .active(tiedLow)
-    XCTAssertEqual(tiedHigh.updatedAt, tiedLow.updatedAt)
     XCTAssertEqual(
       registry.liveModelChoice(for: .claude)?.options.first?.description, "Sonnet 4.6",
-      "updatedAt 同値なら conversationId 昇順で決定論的に選ぶ")
+      "観測順が同じ場合は会話 ID の昇順で選択する")
     XCTAssertEqual(
       registry.liveModelChoice(for: .claude, excluding: tiedLow)?.options.first?.description,
       "Opus 4.6")
-    registry.entries.removeAll()
+  }
 
-    let script = try makeHintACPAdapterScript()
-    let hubOlder = try openHub(in: registry, script: script, args: ["Sonnet 4.6"])
-    let hubNewer = try openHub(in: registry, script: script, args: ["Opus 4.6"])
-    hubNewer.submitHuman("bump-newer")
-    Support.waitForOutcomes(in: hubNewer, sessionId: "s1", atLeast: 1)
-    XCTAssertGreaterThan(hubNewer.updatedAt, hubOlder.updatedAt)
+  func testLiveModelChoicePrefersReadyClaudeRootOverReadyClaudeChild() throws {
+    let registry = HarnessHubRegistry()
+    let hub = try makeTiedReadyHub(
+      id: UUID().uuidString, updatedAt: Date(), desc: "Sonnet 4.6")
+    let child = HarnessSession(
+      config: .init(
+        id: "s2", seq: 2, kind: .claude, parent: hub.rootSession, roleIdentity: nil,
+        requestedInitialModel: nil, restoredModel: "default", restoredAgentSessionId: "child",
+        restoredEntries: [], initialRoleDefinition: nil),
+      host: hub)
+    child.process = .ready
+    child.latestModelChoice = claudeDefaultChoice("Opus 4.6")
+    hub.registerSession(child)
+    registry.entries[hub.conversationId] = .active(hub)
+    XCTAssertEqual(registry.liveModelChoice(for: .claude), claudeDefaultChoice("Sonnet 4.6"))
     XCTAssertEqual(
-      registry.liveModelChoice(for: .claude)?.options.first?.description, "Opus 4.6",
-      "updatedAt 降順を優先する")
+      registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Sonnet 4.6")
+  }
 
+  func testSpeakingInOlderConversationPreservesLatestModelObservation() throws {
+    let registry = HarnessHubRegistry()
+    defer { Support.shutdownAll(registry) }
+    let script = try makeHintACPAdapterScript()
+    let older = try openHub(in: registry, script: script, args: ["Sonnet 4.6"])
+    let newer = try openHub(in: registry, script: script, args: ["Opus 4.6"])
+    older.submitHuman("発言")
+    Support.waitForOutcomes(in: older, sessionId: "s1", atLeast: 1)
+    XCTAssertGreaterThan(older.updatedAt, newer.updatedAt)
+    XCTAssertEqual(
+      registry.liveModelChoice(for: .claude)?.options.first?.description, "Opus 4.6")
+    XCTAssertEqual(registry.quotaModelHints().claudeDefaultDescription, "Opus 4.6")
+    XCTAssertEqual(
+      registry.quotaModelHints(preferredHub: older).claudeDefaultDescription, "Sonnet 4.6")
+  }
+
+  func testLatestClaudeChildTakesPriorityAndNotifiesWhenReleased() throws {
+    try Support.stageBundledOrbeMcp()
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    let registry = runtime.hubRegistry
+    defer {
+      Support.shutdownAll(registry)
+      runtime.finalizeForTermination()
+    }
+    let script = try makeHintACPAdapterScript()
     let provider = StubHarnessContextProvider()
     provider.registerRole(.init(identity: .init(name: "w1", source: .user)))
     provider.registerRole(.init(identity: .init(name: "w2", source: .user)))
@@ -159,48 +191,47 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
     XCTAssertEqual(
       registry.quotaModelHints(preferredHub: childHub).claudeDefaultDescription, "Opus 5.5",
       "親が別 CLI のハブでは .ready な子のうち seq 降順（最新子）を優先する")
-    try childHub.answer(inquiryId: gate1.id, with: .permission(optionId: "allow"))
+    var changes: [HarnessFallbackPolicyChangeReason] = []
+    runtime.onFallbackPolicyChanged = { changes.append($0) }
     try childHub.answer(inquiryId: gate2.id, with: .permission(optionId: "allow"))
+    pumpMain(
+      until: { childHub.sessionById["s3"]?.process == HarnessProcessState.none },
+      timeout: Support.timeout, "最新の子セッションの自動休止")
+    XCTAssertEqual(registry.quotaModelHints().claudeDefaultDescription, "Sonnet 4.6")
+    XCTAssertTrue(changes.contains(.modelOptions(.claude)))
+    try childHub.answer(inquiryId: gate1.id, with: .permission(optionId: "allow"))
     Support.waitForOutcomes(in: childHub, sessionId: "s1", atLeast: 1)
   }
 
-  func testQuotaModelHintsPrioritizesPreferredHubIncludingNonReadyThenOtherLiveThenCache() throws {
+  func testQuotaModelHintsPreferVerificationThenLiveThenCacheAndIgnoreDormantSessions() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let registry = HarnessHubRegistry(store: store)
     defer { Support.shutdownAll(registry) }
     let script = try makeHintACPAdapterScript()
 
+    let newerHub = try openHub(in: registry, script: script, args: ["Opus 4.6"])
     XCTAssertEqual(
       registry.commitModelCache(
         kind: .claude, choice: claudeDefaultChoice("Haiku 4.5"), origin: .acp),
       .saved)
-    XCTAssertNil(registry.liveModelChoice(for: .claude))
-    XCTAssertEqual(
-      registry.quotaModelHints(preferredHub: nil).claudeDefaultDescription, "Haiku 4.5",
-      "未接続時は共有キャッシュへフォールバックする")
-
-    let newerHub = try openHub(in: registry, script: script, args: ["Opus 4.6"])
     let nonReadyPreferred = try HarnessHub.makeNew(Support.makeOptions(kind: .claude))
     nonReadyPreferred.rootSession.latestModelChoice = claudeDefaultChoice("Sonnet 4.6")
-    XCTAssertEqual(
-      registry.quotaModelHints(preferredHub: nonReadyPreferred).claudeDefaultDescription,
-      "Sonnet 4.6", "preferredHub は非 .ready でも保持済み選択肢を他ハブより優先する")
-
-    nonReadyPreferred.rootSession.latestModelChoice = nil
-    XCTAssertEqual(
-      registry.quotaModelHints(preferredHub: nonReadyPreferred).claudeDefaultDescription,
-      "Opus 4.6", "preferredHub が候補空なら他稼働ハブへフォールバックする")
-
-    nonReadyPreferred.rootSession.latestModelChoice = claudeDefaultChoice("Sonnet 4.6")
-    nonReadyPreferred.prepareShutdown()
-    XCTAssertEqual(
-      registry.quotaModelHints(preferredHub: nonReadyPreferred).claudeDefaultDescription,
-      "Opus 4.6", "closing な preferredHub は無視して他稼働ハブへフォールバックする")
-
+    func preferredHint() -> String? {
+      registry.quotaModelHints(preferredHub: nonReadyPreferred).claudeDefaultDescription
+    }
+    XCTAssertEqual(preferredHint(), "Opus 4.6")
+    nonReadyPreferred.recordModelChoice(
+      claudeDefaultChoice("Opus 5.5"), for: .claude, isRecoveryVerification: true)
+    XCTAssertEqual(preferredHint(), "Opus 5.5")
+    nonReadyPreferred.clearVerifiedModelChoice(for: .claude)
+    XCTAssertEqual(preferredHint(), "Opus 4.6")
     newerHub.prepareShutdown()
-    XCTAssertEqual(
-      registry.quotaModelHints(preferredHub: nonReadyPreferred).claudeDefaultDescription,
-      "Opus 4.6", "全稼働ハブが閉じると共有キャッシュ（直近記録値）へフォールバックする")
+    XCTAssertNil(registry.liveModelChoice(for: .claude))
+    XCTAssertEqual(preferredHint(), "Haiku 4.5")
+    nonReadyPreferred.recordModelChoice(
+      claudeDefaultChoice("Opus 5.5"), for: .claude, isRecoveryVerification: true)
+    nonReadyPreferred.prepareShutdown()
+    XCTAssertEqual(preferredHint(), "Haiku 4.5")
   }
 }

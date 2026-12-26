@@ -107,29 +107,27 @@ extension HarnessHubRegistryQuotaHintsTests {
     XCTAssertEqual(emitted.count, 2, "グローバルヒントが Sonnet 4.6 へ変わり発火する")
 
     let newerHub = try openHub(in: registry, script: script, args: ["Opus 4.6"])
-    newerHub.submitHuman("bump")
-    Support.waitForOutcomes(in: newerHub, sessionId: "s1", atLeast: 1)
-    XCTAssertGreaterThan(newerHub.updatedAt, olderHub.updatedAt)
     XCTAssertEqual(emitted.count, 3)
 
-    let countBeforePerHub = emitted.count
+    let countBeforeUpdate = emitted.count
     try sendPipeLine("Haiku 4.5", to: fifo)
     pumpMain(
       until: {
         registry.cachedModelChoice(for: .claude)?.options.first?.description == "Haiku 4.5"
       },
       "config_option_update が MainActor のセッション更新まで届く")
-    XCTAssertGreaterThan(newerHub.updatedAt, olderHub.updatedAt)
-    XCTAssertEqual(registry.quotaModelHints(preferredHub: nil).claudeDefaultDescription, "Opus 4.6")
+    XCTAssertEqual(registry.quotaModelHints().claudeDefaultDescription, "Haiku 4.5")
     XCTAssertEqual(
-      registry.quotaModelHints(preferredHub: olderHub).claudeDefaultDescription, "Haiku 4.5")
-    XCTAssertEqual(
-      emitted.count, countBeforePerHub + 1, "グローバル不変でも稼働ハブ個別の実効ヒント変化で発火する")
+      registry.quotaModelHints(preferredHub: newerHub).claudeDefaultDescription, "Opus 4.6")
+    XCTAssertEqual(emitted.count, countBeforeUpdate + 1)
 
-    let countBeforeOlderShutdown = emitted.count
+    try sendPipeLine("empty", to: fifo)
+    pumpMain(until: { olderHub.modelChoice() == nil }, "モデル選択肢の消失")
+    XCTAssertEqual(registry.quotaModelHints().claudeDefaultDescription, "Opus 4.6")
+    XCTAssertEqual(emitted.count, countBeforeUpdate + 2)
+
     shutdown(olderHub, in: registry)
-    XCTAssertEqual(
-      emitted.count, countBeforeOlderShutdown, "残存ハブとグローバルに影響しない古いハブのシャットダウンでは発火しない")
+    XCTAssertEqual(emitted.count, countBeforeUpdate + 2)
 
     let countBeforeNewerShutdown = emitted.count
     shutdown(newerHub, in: registry)

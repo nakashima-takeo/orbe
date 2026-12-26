@@ -19,10 +19,13 @@ extension HarnessModelPopoverQuotaTests {
     return usageStore
   }
 
-  private func makeClaudeDefaultCatalog(desc: String?) -> HarnessModelCatalogSnapshot {
+  private func makeClaudeDefaultCatalog(
+    source: HarnessModelCatalogOptionSource
+  ) -> HarnessModelCatalogSnapshot {
     let claudeOptions = [
       HarnessModelCatalogOption(
-        value: "default", displayName: "Default", displayValue: "default", description: desc),
+        value: "default", displayName: "Default", displayValue: "default", description: "Sonnet 4.6"
+      ),
       HarnessModelCatalogOption(
         value: "claude-sonnet-4-6", displayName: "Sonnet 4.6", displayValue: "claude-sonnet-4-6"),
     ]
@@ -30,41 +33,43 @@ extension HarnessModelPopoverQuotaTests {
       adapterStatuses: HarnessFallbackFixtures.statuses(),
       resolvedOptions: [
         .claude: HarnessModelCatalogResolvedOptions(
-          source: .live, options: claudeOptions, currentModel: "default")
+          source: source, options: claudeOptions, currentModel: "default")
       ],
-      currentRootKind: .claude)
+      currentRootKind: .codex)
   }
 
-  func testClaudeDefaultRowReflectsModelWeeklyQuotaAndOverridesHintsFromCatalog() throws {
+  func testClaudeDefaultUsesPolicyHintsWithOtherLiveAndCachedCatalogs() throws {
     let now = DesignSceneFixtures.designOpenedAt
     let usageStore = try makeClaudeDefaultUsageStore(now: now)
-    var currentDesc: String? = "Opus 4.6 · Most capable"
+    var hints = HarnessQuotaModelHints(claudeDefaultDescription: "Opus 4.6")
+    var source = HarnessModelCatalogOptionSource.live
     var reserved: Set<HarnessQuotaPoolKey> = []
     let signals = HarnessFallbackPolicySignals()
     let target = HarnessModelPaletteTarget(
       readState: {
         HarnessModelTargetState(
-          currentKind: .claude, currentModel: "default", modelSwitchBlocker: nil,
+          currentKind: .codex, currentModel: "fake-small", modelSwitchBlocker: nil,
           parentHandoffBlocker: nil)
       },
-      initialCatalog: makeClaudeDefaultCatalog(desc: currentDesc),
-      refreshCatalog: { self.makeClaudeDefaultCatalog(desc: currentDesc) },
+      initialCatalog: makeClaudeDefaultCatalog(source: source),
+      refreshCatalog: { self.makeClaudeDefaultCatalog(source: source) },
       applySelection: .async { .switched(kind: $0.kind, model: nil) },
       openAdapterSettings: { _ in },
       usageStore: usageStore, modelProbeStore: nil, previewNow: now, isDraft: false,
       policy: HarnessFallbackPolicyReader(
-        signals: signals, reservedPools: { reserved }, modelHints: { .empty }))
+        signals: signals, reservedPools: { reserved }, modelHints: { hints }))
     let palette = try XCTUnwrap(
       HarnessModelPaletteModel(
         workspaceId: UUID(), tabId: 1, target: target,
         localization: LocalizationStore(language: .ja)))
 
     let defaultExhausted = try XCTUnwrap(row(palette, "claude/option/default"))
-    XCTAssertTrue(defaultExhausted.isUnavailable, "catalog の description で seven_day_opus 上限が効く")
+    XCTAssertTrue(defaultExhausted.isUnavailable, "他会話の候補が Sonnet でも Opus の週間枠を参照する")
     XCTAssertEqual(defaultExhausted.trailing, "7d 100%")
     XCTAssertEqual(defaultExhausted.trailingTone, .danger)
     XCTAssertEqual(row(palette, "claude/option/claude-sonnet-4-6")?.isUnavailable, false)
 
+    source = .cached
     reserved = [HarnessQuotaPoolKey(kind: .claude, poolId: "seven_day_opus")]
     signals.bump()
     palette.sync()
@@ -73,11 +78,11 @@ extension HarnessModelPopoverQuotaTests {
     XCTAssertEqual(defaultReserved.trailing, L10n.string(.harnessUsageReservedInline, .ja))
     XCTAssertEqual(defaultReserved.trailingTone, .muted)
 
-    currentDesc = nil
+    hints = .empty
     signals.bump()
     palette.sync()
     let defaultCleared = try XCTUnwrap(row(palette, "claude/option/default"))
-    XCTAssertFalse(defaultCleared.isUnavailable, "非空 catalog の description nil で古いヒントを上書き解消する")
+    XCTAssertFalse(defaultCleared.isUnavailable, "判定用の候補が空なら共通枠だけを参照する")
     XCTAssertNil(defaultCleared.trailing)
   }
 }

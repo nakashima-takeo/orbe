@@ -10,28 +10,27 @@ extension HarnessAutoFallbackEngineTests {
     script: String,
     resetText: String,
     opusUsed: String,
-    claudeQuota: HarnessCLIQuota? = nil,
-    onPolicyFetch: (() -> Void)? = nil
+    claudeQuota: HarnessCLIQuota? = nil
   ) throws -> (HarnessHub, HarnessFallbackWorld) {
     let hub = try openRegistryCodexHub(
       in: registry, script: script, resetText: resetText, opusUsed: opusUsed)
     let world = enterRecoveryWait(
-      on: hub, in: registry, claudeQuota: claudeQuota, onPolicyFetch: onPolicyFetch)
+      on: hub, in: registry, claudeQuota: claudeQuota)
     return (hub, world)
   }
 
   private func enterRecoveryWait(
     on hub: HarnessHub,
     in registry: HarnessHubRegistry,
-    claudeQuota: HarnessCLIQuota? = nil,
-    onPolicyFetch: (() -> Void)? = nil
+    claudeQuota: HarnessCLIQuota? = nil
   ) -> HarnessFallbackWorld {
     let world = HarnessFallbackWorld(
       chain: [Support.fake(.codex), Support.fake(.claude, "default")])
-    installRegistryWorld(world, on: hub, registry: registry, onPolicyFetch: onPolicyFetch)
+    installRegistryWorld(world, on: hub, registry: registry)
     hub.submitHuman("!say 1 回目")
     Support.waitForOutcomes(in: hub, atLeast: 1)
-    world.exhaust(.codex, resetsIn: 3_600)
+    world.exhaust(hub.rootSession.kind)
+    if hub.rootSession.kind != .codex { world.exhaust(.codex) }
     if let claudeQuota {
       world.quotas[.claude] = claudeQuota
     } else {
@@ -43,6 +42,18 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testAdapterChangeDuringQuotaRequestDiscardsStaleResultAndReprobesClaude() throws {
+    try assertAdapterChangeRestartsAtClaude(behavior: "fetched")
+  }
+
+  func testAdapterChangeBeforeConnectionWithoutQuotaSupportAbortsHandoff() throws {
+    try assertAdapterChangeRestartsAtClaude(behavior: "no-quota")
+  }
+
+  func testAdapterChangeDuringUnsupportedQuotaRequestAbortsHandoff() throws {
+    try assertAdapterChangeRestartsAtClaude(behavior: "unsupported")
+  }
+
+  private func assertAdapterChangeRestartsAtClaude(behavior: String) throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let registry = HarnessHubRegistry(store: store)
@@ -51,7 +62,8 @@ extension HarnessAutoFallbackEngineTests {
     let resetText = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
     let oldRequest = TestScratch.caseDir.appendingPathComponent("old-quota")
     let newRequest = TestScratch.caseDir.appendingPathComponent("new-quota")
-    var arguments = ["Opus 4.6", resetText, "100", oldRequest.path]
+    var arguments = ["Opus 4.6", resetText, "100", oldRequest.path, behavior]
+    var codexLaunches = 0
     let hub = try Support.awaitMain {
       _ = try await registry.openNew(
         Support.makeOptions(
@@ -61,13 +73,16 @@ extension HarnessAutoFallbackEngineTests {
           }))
       return try await registry.openNew(
         Support.makeOptions(
-          kind: .codex, model: "fake-small",
+          kind: .agy, model: "fake-small",
           launcher: { kind in
+            if kind == .codex { codexLaunches += 1 }
             guard kind == .claude else { return try await Support.fakeLauncher()(kind) }
             return HarnessAdapterCommand(executable: script, arguments: arguments)
           }))
     }
     let world = enterRecoveryWait(on: hub, in: registry)
+    world.chain = [Support.fake(.claude, "default"), Support.fake(.codex)]
+    world.recover(.codex)
     let sonnet = claudeDefaultChoice("Sonnet 4.6")
     XCTAssertEqual(registry.liveModelChoice(for: .claude), sonnet)
     world.recover(.claude)
@@ -85,6 +100,8 @@ extension HarnessAutoFallbackEngineTests {
       until: {
         FileManager.default.fileExists(atPath: newRequest.path) || hub.rootSession.pumpTask == nil
       }, timeout: Support.timeout, "構成変更後の再判定")
+    XCTAssertEqual(codexLaunches, 0)
+    XCTAssertEqual(hub.rootSession.recoveryWait?.backoffStep, 0)
     XCTAssertNil(hub.verifiedModelChoice(for: .claude))
     XCTAssertEqual(registry.cachedModelChoice(for: .claude), sonnet)
     XCTAssertEqual(store.modelChoice(for: .claude), sonnet)
@@ -97,6 +114,69 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.claude])
     XCTAssertFalse(Probe.isWaitingRecovery(hub))
     XCTAssertTrue(world.pendingTimers.isEmpty)
+  }
+
+  func testAdapterChangeDuringRefreshPreservesSubsequentVerification() throws {
+    let registry = HarnessHubRegistry()
+    defer { Support.shutdownAll(registry) }
+    let (hub, world) = try setupWaitingCodexHub(
+      in: registry, script: makeClaudeDefaultQuotaScript(),
+      resetText: iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900)),
+      opusUsed: "100")
+    world.recover(.claude)
+    world.holdsRefresh = true
+    defer { world.releaseRefresh() }
+    world.fireLatestTimer()
+    pumpMain(until: { world.isRefreshHeld }, timeout: Support.timeout, "利用枠の再取得")
+    registry.broadcastFallbackPolicyChange(.adapterConfiguration([.claude]))
+    world.releaseRefresh()
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, timeout: Support.timeout, "新構成の裏取り")
+    XCTAssertEqual(hub.verifiedModelChoice(for: .claude), claudeDefaultChoice("Opus 4.6"))
+    XCTAssertEqual(hub.rootSession.recoveryWait?.backoffStep, 1)
+    XCTAssertTrue(Probe.handoffs(hub).isEmpty)
+  }
+
+  func testInterruptDiscardsDelayedQuotaAndModelChoice() throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    let registry = runtime.hubRegistry
+    let store = runtime.conversationStore
+    defer {
+      Support.shutdownAll(registry)
+      runtime.finalizeForTermination()
+    }
+    let script = try makeClaudeDefaultQuotaScript()
+    let request = TestScratch.caseDir.appendingPathComponent("interrupt-quota")
+    let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
+    let sonnet = claudeDefaultChoice("Sonnet 4.6")
+    XCTAssertEqual(registry.commitModelCache(kind: .claude, choice: sonnet, origin: .acp), .saved)
+    let hub = try Support.awaitMain {
+      try await registry.openNew(
+        Support.makeOptions(
+          kind: .codex, model: "fake-small",
+          launcher: { kind in
+            guard kind == .claude else { return try await Support.fakeLauncher()(kind) }
+            return HarnessAdapterCommand(
+              executable: script, arguments: ["Opus 4.6", reset, "100", request.path])
+          }))
+    }
+    let world = enterRecoveryWait(on: hub, in: registry)
+    world.recover(.claude)
+    let shared = runtime.usageStore.quota(for: .claude)
+    let quota = world.quotas[.claude]
+    world.fireLatestTimer()
+    pumpMain(until: { FileManager.default.fileExists(atPath: request.path) }, "利用枠の応答待ち")
+    XCTAssertEqual(hub.interrupt().map(\.shown), ["!say 待機"])
+    XCTAssertNil(hub.rootSession.recoveryWait)
+    let saved = try store.loadConversation(id: hub.conversationId)
+    try FileManager.default.removeItem(at: request)
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, timeout: Support.timeout, "中断後の応答の破棄")
+    XCTAssertNil(hub.verifiedModelChoice(for: .claude))
+    XCTAssertEqual(registry.cachedModelChoice(for: .claude), sonnet)
+    XCTAssertEqual(store.modelChoice(for: .claude), sonnet)
+    XCTAssertEqual(try store.loadConversation(id: hub.conversationId), saved)
+    XCTAssertEqual(world.quotas[.claude], quota)
+    XCTAssertEqual(runtime.usageStore.quota(for: .claude), shared)
+    XCTAssertTrue(Probe.handoffs(hub).isEmpty)
   }
 
   func testClaudeDefaultRecoveryUsesNewProbeCacheWhenNoClaudeSessionIsLive() throws {
@@ -160,12 +240,10 @@ extension HarnessAutoFallbackEngineTests {
     let script = try makeClaudeDefaultQuotaScript()
 
     var signalSeen = false
-    var postSignalPolicyFetches = 0
     var deferredAtSignal: HarnessFallbackPolicyChangeReason?
     var probingAtSignal = false
     let (hub, world) = try setupWaitingCodexHub(
-      in: registry, script: script, resetText: resetText, opusUsed: "100",
-      onPolicyFetch: { if signalSeen { postSignalPolicyFetches += 1 } })
+      in: registry, script: script, resetText: resetText, opusUsed: "100")
     let sonnetExhausted = HarnessFallbackFixtures.quota(
       .claude,
       pools: [
@@ -193,7 +271,6 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(signalSeen)
     XCTAssertTrue(probingAtSignal)
     XCTAssertNil(deferredAtSignal)
-    XCTAssertEqual(postSignalPolicyFetches, 3)
     XCTAssertEqual(otherHub.rootSession.kind, .claude)
     XCTAssertFalse(Probe.isWaitingRecovery(otherHub))
   }

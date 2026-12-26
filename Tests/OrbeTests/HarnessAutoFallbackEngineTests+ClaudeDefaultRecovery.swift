@@ -5,62 +5,6 @@ import XCTest
 @testable import Orbe
 
 extension HarnessAutoFallbackEngineTests {
-  func makeClaudeDefaultQuotaScript() throws -> String {
-    try HarnessTestSupport.makePythonScript(
-      named: "claude_default_verify_acp.py",
-      body: """
-        import json, sys, time
-        from pathlib import Path
-        desc, opus_reset = sys.argv[1], sys.argv[2]
-        opus_used = int(sys.argv[3]) if len(sys.argv) > 3 else 100
-        opus_state = "exhausted" if opus_used >= 100 else "available"
-        opus_meter = {"meterId": "seven_day_opus", "usedPercent": opus_used, "window": "P7D",
-                      "resetsAt": opus_reset}
-        if opus_used >= 100:
-          opus_meter["status"] = "exceeded"
-        opts = [
-          {"id": "mode", "name": "Mode", "category": "mode", "type": "select",
-           "currentValue": "auto", "options": [{"value": "auto", "name": "Auto"}]},
-          {"id": "model", "name": "Model", "category": "model", "type": "select",
-           "currentValue": "default",
-           "options": [
-             {"value": "default", "name": "Default", "description": desc},
-             {"value": "claude-sonnet-4-6", "name": "Sonnet 4.6"}
-           ]}
-        ]
-        quota = {
-          "pools": [
-            {"poolId": "plan", "state": "available", "meters": [
-              {"meterId": "five_hour", "usedPercent": 10, "window": "PT5H"}
-            ]},
-            {"poolId": "seven_day_opus", "label": "Opus", "state": opus_state,
-             "meters": [opus_meter]}
-          ]
-        }
-        def send(obj): print(json.dumps(obj), flush=True)
-        for line in sys.stdin:
-          msg = json.loads(line)
-          m, mid = msg.get("method"), msg.get("id")
-          if m == "initialize":
-            caps = {"sessionCapabilities": {"resume": {}, "systemPrompt": {}}, "quota": {}}
-            send({"jsonrpc": "2.0", "id": mid,
-                  "result": {"protocolVersion": 1, "agentCapabilities": caps}})
-          elif m in ("session/new", "session/resume"):
-            send({"jsonrpc": "2.0", "id": mid,
-                  "result": {"sessionId": "s-cl", "configOptions": opts}})
-          elif m == "session/set_config_option":
-            send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": opts}})
-          elif m == "quota/status":
-            if len(sys.argv) > 4:
-              pending = Path(sys.argv[4])
-              pending.touch()
-              while pending.exists(): time.sleep(0.005)
-            send({"jsonrpc": "2.0", "id": mid, "result": quota})
-          elif m == "session/prompt":
-            send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
-        """)
-  }
-
   func iso8601String(_ date: Date) -> String {
     let formatter = ISO8601DateFormatter()
     formatter.formatOptions = [.withInternetDateTime]
@@ -101,12 +45,10 @@ extension HarnessAutoFallbackEngineTests {
   func installRegistryWorld(
     _ world: HarnessFallbackWorld,
     on hub: HarnessHub,
-    registry: HarnessHubRegistry,
-    onPolicyFetch: (() -> Void)? = nil
+    registry: HarnessHubRegistry
   ) {
     world.install(on: hub)
-    hub.fallbackLaunchContextProvider = {
-      onPolicyFetch?()
+    hub.fallbackLaunchContextProvider = { [weak hub] in
       let base = world.context
       let policy = HarnessFallbackPolicyContext(
         threshold: base.policy.threshold,
@@ -124,6 +66,7 @@ extension HarnessAutoFallbackEngineTests {
       world.quotas[.claude] = HarnessCLIQuota(
         kind: .claude, state: .loaded, pools: normalized.pools, updatedAt: world.now,
         isRefreshing: false, overage: normalized.overage)
+      registry.onUsageSignal?(signal)
     }
   }
 
@@ -282,16 +225,31 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(hub.modelChoice(forSession: "s2"), claudeDefaultChoice("Sonnet 4.6"))
 
     claudeDescription = "Haiku 4.5"
-    hub.handleFallbackPolicyChange(.adapterConfiguration([.claude]))
-    XCTAssertNil(hub.verifiedModelChoice(for: .claude))
-    let pending = try XCTUnwrap(hub.rootSession.recoveryWait?.pendingProbe)
-    XCTAssertEqual(pending, .policyChange(.adapterConfiguration([.claude])))
-    Support.waitForOutcomes(in: hub, atLeast: 3)
+    assertRecoveryAfterCacheRefresh(hub, registry: registry, description: claudeDescription)
     XCTAssertEqual(claudeLaunchCount, 3)
+  }
+
+  private func assertRecoveryAfterCacheRefresh(
+    _ hub: HarnessHub, registry: HarnessHubRegistry, description: String
+  ) {
+    registry.broadcastFallbackPolicyChange(.adapterConfiguration([.claude]))
+    XCTAssertNil(hub.verifiedModelChoice(for: .claude))
+    XCTAssertEqual(
+      registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Opus 4.6")
+    XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
+    registry.onQuotaModelHintsChanged = { [weak registry] kind in
+      registry?.broadcastFallbackPolicyChange(.modelOptions(kind))
+    }
+    XCTAssertEqual(
+      registry.commitModelCache(
+        kind: .claude, choice: claudeDefaultChoice(description), origin: .acp), .saved)
+    XCTAssertEqual(
+      hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.modelOptions(.claude)))
+    Support.waitForOutcomes(in: hub, atLeast: 3)
     XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.claude])
     XCTAssertNil(hub.verifiedModelChoice(for: .claude))
     XCTAssertEqual(
-      registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Haiku 4.5")
+      registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, description)
   }
 
   private func assertOpusWaitSurvivesPolicyChanges(

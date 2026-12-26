@@ -72,7 +72,7 @@ extension HarnessFallbackEvaluatorTests {
       ).runtimeOverageRejected)
   }
 
-  func testPolicyContextOverridingClaudeHelpersUpdateOnlyOnNonEmptySource() {
+  func testPolicyContextOverridesClaudeHintsOnlyWithNonEmptyChoice() {
     let opusQuota = Fixture.quota(
       .claude,
       pools: [
@@ -95,18 +95,5 @@ extension HarnessFallbackEvaluatorTests {
       HarnessFallbackEvaluator.evaluate(
         kind: .claude, model: "default", policy: base.overridingClaudeChoice(undescribedChoice)
       ).isLaunchable, "非空の選択肢に description が無ければ古いヒントを上書き解消する")
-    XCTAssertFalse(
-      HarnessFallbackEvaluator.evaluate(
-        kind: .claude, model: "default", policy: base.overridingClaudeOptions([])
-      ).isLaunchable)
-    XCTAssertTrue(
-      HarnessFallbackEvaluator.evaluate(
-        kind: .claude, model: "default",
-        policy: base.overridingClaudeOptions([
-          HarnessModelCatalogOption(
-            value: "default", displayName: "Default", displayValue: "default",
-            description: "Sonnet 4.6")
-        ])
-      ).isLaunchable)
   }
 }
