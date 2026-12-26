@@ -69,8 +69,8 @@ enum SidebarScrollbar {
 }
 
 extension View {
-  func sidebarScrollContent(id: some Hashable) -> some View {
-    self.id(id).background {
+  func sidebarScrollContent() -> some View {
+    background {
       GeometryReader { geometry in
         Color.clear.preference(
           key: SidebarScrollContentFrame.self, value: geometry.frame(in: .scrollView))
@@ -78,8 +78,8 @@ extension View {
     }
   }
 
-  func sidebarScrollbar(_ proxy: ScrollViewProxy, contentID: some Hashable) -> some View {
-    modifier(SidebarScrollbarOverlay(proxy: proxy, contentID: AnyHashable(contentID)))
+  func sidebarScrollbar(onScroll: @escaping (CGFloat) -> Void) -> some View {
+    modifier(SidebarScrollbarOverlay(onScroll: onScroll))
   }
 }
 
@@ -91,8 +91,7 @@ private struct SidebarScrollContentFrame: PreferenceKey {
 }
 
 private struct SidebarScrollbarOverlay: ViewModifier {
-  let proxy: ScrollViewProxy
-  let contentID: AnyHashable
+  let onScroll: (CGFloat) -> Void
   @State private var content: CGRect?
   @State private var size: CGSize = .zero
   @State private var visibility = SidebarScrollbar.Visibility()
@@ -188,9 +187,7 @@ private struct SidebarScrollbarOverlay: ViewModifier {
           refresh()
         }
         guard let grab, value.translation.height != 0 else { return }
-        let position = grab.position(afterDragging: value.translation.height)
-        proxy.scrollTo(
-          contentID, anchor: UnitPoint(x: 0, y: position / max(1, grab.maxPosition)))
+        onScroll(grab.position(afterDragging: value.translation.height))
       }
       .onEnded { value in
         grab = nil
