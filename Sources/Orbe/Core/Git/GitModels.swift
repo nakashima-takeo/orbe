@@ -34,7 +34,7 @@ struct GitBranch: Equatable {
   var pushRemote: String?
 
   static func localName(fromRemote name: String) -> String {
-    let parts = name.split(separator: "/", maxSplits: 1)
+    let parts = name.unicodeScalars.split(separator: "/", maxSplits: 1)
     return parts.count == 2 ? String(parts[1]) : name
   }
 }
