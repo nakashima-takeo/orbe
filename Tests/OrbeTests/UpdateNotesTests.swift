@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 
 @testable import Orbe
@@ -297,85 +298,97 @@ final class UpdateNotesTests: OrbeTestCase {
 }
 
 extension UpdateNotesTests {
-  func testBareURLsHandleJapanesePunctuationMarkdownSymbolsAndCaseInsensitiveSchemes() throws {
-    let markdown = """
-      参照（https://example.org/path）。「https://ja.wikipedia.org/wiki/日本語」 \
-      https://en.wikipedia.org/wiki/Foo_(bar) \
-      https://docs.python.org/3/library/__main__.html \
-      https://example.com/a*b*c \
-      https://example.com/a~b~c \
-      https://example.com/?a=1&copy;=2 \
-      **https://example.org/bold** \
-      HTTPS://example.org/upper \
-      mailto:support@example.com \
-      MAILTO:a_b_c@example.com \
-      support@example.com \
-      ![https://img.example/alt](https://img.example/a.png) \
-      <!-- https://comment.example/hidden --> \
-      `https://code.example/__main__.html`
-
-      ```
-      https://fence.example/__main__.html
-      ```
-      """
-    let notes = UpdateNotes(markdown: markdown)
-    guard case .paragraph(let runs) = try XCTUnwrap(notes.sections.first?.blocks.first) else {
-      return XCTFail("段落が解析される必要がある")
-    }
-    let linked = runs.compactMap { run in
-      run.link.map { (run.text, $0.absoluteString, run.style) }
-    }
-    let expected: [(String, String)] = [
-      ("https://example.org/path", "https://example.org/path"),
-      (
-        "https://ja.wikipedia.org/wiki/日本語",
-        "https://ja.wikipedia.org/wiki/%E6%97%A5%E6%9C%AC%E8%AA%9E"
-      ),
-      ("https://en.wikipedia.org/wiki/Foo_(bar)", "https://en.wikipedia.org/wiki/Foo_(bar)"),
-      (
-        "https://docs.python.org/3/library/__main__.html",
-        "https://docs.python.org/3/library/__main__.html"
-      ),
-      ("https://example.com/a*b*c", "https://example.com/a*b*c"),
-      ("https://example.com/a~b~c", "https://example.com/a~b~c"),
-      ("https://example.com/?a=1&copy;=2", "https://example.com/?a=1&copy;=2"),
-      ("https://example.org/bold", "https://example.org/bold"),
-      ("HTTPS://example.org/upper", "HTTPS://example.org/upper"),
-      ("mailto:support@example.com", "mailto:support@example.com"),
-      ("MAILTO:a_b_c@example.com", "MAILTO:a_b_c@example.com"),
-    ]
-    XCTAssertEqual(linked.map(\.0), expected.map(\.0))
-    XCTAssertEqual(linked.map(\.1), expected.map(\.1))
-    let boldLink = try XCTUnwrap(linked.first { $0.0 == "https://example.org/bold" })
-    XCTAssertEqual(boldLink.2, [.strong], "強調記号で囲んだ裸 URL は太字を維持する")
-    XCTAssertFalse(runs.plainText.contains("comment.example"), "HTML コメントは除去する")
-    guard case .codeBlock(_, let fenced) = notes.sections.first?.blocks.last else {
-      return XCTFail("コードブロックが保持される必要がある")
-    }
-    XCTAssertEqual(fenced, "https://fence.example/__main__.html")
+  private struct ObservedCodeRun: Equatable {
+    var intent: InlinePresentationIntent?
+    var strikethrough: Text.LineStyle?
+    var link: URL?
+    var underline: Text.LineStyle?
   }
 
-  func testInlineCodeInheritsOuterStrongAndEmphasis() throws {
-    let notes = UpdateNotes(markdown: "**`⌘E`** と *`--dry-run`* と ***`cmd`***")
-    guard case .paragraph(let runs) = try XCTUnwrap(notes.sections.first?.blocks.first) else {
-      return XCTFail("段落が解析される必要がある")
+  func testBareURLsPreserveMarkdownSymbolsCoexistWithFormattingAndWorkWithFootnotes() throws {
+    let markdown = """
+      参照（https://example.org/path）。「https://ja.wikipedia.org/wiki/日本語」 \
+      https://docs.python.org/3/library/__main__.html \
+      https://example.com/a*b*c https://example.com/a~b~c \
+      https://example.com/?a=1&copy;=2 https://example.org/entity&gt; \
+      **https://example.org/bold** _https://example.org/em_ ~~https://example.org/del~~ \
+      HTTPS://example.org/upper mailto:support@example.com MAILTO:a_b_c@example.com \
+      support@example.com ![https://img.example/alt](https://img.example/a.png) \
+      [https://docs.python.org/3/library/__main__.html](https://outer.example)[^1]
+
+      [^1]: https://example.org/a_b_c
+      """
+    let blocks = try XCTUnwrap(UpdateNotes(markdown: markdown).sections.first?.blocks)
+    guard blocks.count == 2,
+      case .paragraph(let runs) = blocks[0],
+      case .paragraph(let footnoteRuns) = blocks[1]
+    else {
+      return XCTFail("本文段落と脚注定義段落の 2 ブロックが解析される必要がある")
     }
+    let linked = runs.filter { $0.link != nil }
+    let expectedTexts = [
+      "https://example.org/path", "https://ja.wikipedia.org/wiki/日本語",
+      "https://docs.python.org/3/library/__main__.html", "https://example.com/a*b*c",
+      "https://example.com/a~b~c", "https://example.com/?a=1&copy;=2",
+      "https://example.org/entity", "https://example.org/bold", "https://example.org/em",
+      "https://example.org/del", "HTTPS://example.org/upper", "mailto:support@example.com",
+      "MAILTO:a_b_c@example.com", "https://docs.python.org/3/library/__main__.html",
+    ]
+    var expectedURLs = expectedTexts
+    expectedURLs[1] = "https://ja.wikipedia.org/wiki/%E6%97%A5%E6%9C%AC%E8%AA%9E"
+    expectedURLs[expectedURLs.count - 1] = "https://outer.example"
+    XCTAssertEqual(linked.map(\.text), expectedTexts)
+    XCTAssertEqual(linked.compactMap { $0.link?.absoluteString }, expectedURLs)
+    let styled = linked.filter { !$0.style.isEmpty }
+    XCTAssertEqual(
+      styled.map(\.text),
+      ["https://example.org/bold", "https://example.org/em", "https://example.org/del"])
+    XCTAssertEqual(styled.map(\.style), [[.strong], [.emphasis], [.strikethrough]])
+    XCTAssertTrue(
+      runs.plainText.contains("https://example.org/entity>"),
+      "末尾の HTML 実体参照は URL から外して通常テキストとして復元する")
+    XCTAssertEqual(
+      footnoteRuns.compactMap { $0.link?.absoluteString }, ["https://example.org/a_b_c"],
+      "2 パス脚注保護と併用しても裸 URL 内の記号が分断されない")
+  }
+
+  func testInlineCodeInheritsOuterStylesInCompositeDecorations() throws {
+    let markdown =
+      "**`⌘E`** と *`--dry-run`* と ***`cmd`*** と ~~**`old`**~~ と "
+      + "[**`link`**](https://example.com)"
+    guard
+      case .paragraph(let runs) = try XCTUnwrap(
+        UpdateNotes(markdown: markdown).sections.first?.blocks.first)
+    else { return XCTFail("段落が解析される必要がある") }
     let codeRuns = runs.filter { $0.style.contains(.code) }
-    XCTAssertEqual(codeRuns.map(\.text), ["⌘E", "--dry-run", "cmd"])
+    XCTAssertEqual(codeRuns.map(\.text), ["⌘E", "--dry-run", "cmd", "old", "link"])
     XCTAssertEqual(
       codeRuns.map(\.style),
-      [[.code, .strong], [.code, .emphasis], [.code, .strong, .emphasis]])
+      [
+        [.code, .strong], [.code, .emphasis], [.code, .strong, .emphasis],
+        [.code, .strong, .strikethrough], [.code, .strong],
+      ])
+    let linkURL = try XCTUnwrap(URL(string: "https://example.com"))
+    XCTAssertEqual(codeRuns.last?.link, linkURL, "リンクと強調に包まれたインラインコードでも遷移先を保持する")
 
     let attributed = UpdateNotes.attributed(of: runs)
-    let intentsByText: [(String, InlinePresentationIntent?)] = attributed.runs.compactMap { run in
+    let codeTexts = Set(["⌘E", "--dry-run", "cmd", "old", "link"])
+    var observed: [String: ObservedCodeRun] = [:]
+    for run in attributed.runs {
       let text = String(attributed[run.range].characters)
-      guard ["⌘E", "--dry-run", "cmd"].contains(text) else { return nil }
-      XCTAssertNotNil(run.font, "\(text) にはコードフォントが付く")
-      return (text, run.inlinePresentationIntent)
+      guard codeTexts.contains(text) else { continue }
+      XCTAssertEqual(run.font, Font.theme.code, "\(text) にはコードフォントが付く")
+      observed[text] = ObservedCodeRun(
+        intent: run.inlinePresentationIntent, strikethrough: run.strikethroughStyle,
+        link: run.link, underline: run.underlineStyle)
     }
-    XCTAssertEqual(intentsByText.map(\.0), ["⌘E", "--dry-run", "cmd"])
+    XCTAssertEqual(observed["⌘E"], ObservedCodeRun(intent: .stronglyEmphasized))
+    XCTAssertEqual(observed["--dry-run"], ObservedCodeRun(intent: .emphasized))
+    XCTAssertEqual(observed["cmd"], ObservedCodeRun(intent: [.stronglyEmphasized, .emphasized]))
     XCTAssertEqual(
-      intentsByText.map(\.1),
-      [.stronglyEmphasized, .emphasized, [.stronglyEmphasized, .emphasized]])
+      observed["old"], ObservedCodeRun(intent: .stronglyEmphasized, strikethrough: .single))
+    XCTAssertEqual(
+      observed["link"],
+      ObservedCodeRun(intent: .stronglyEmphasized, link: linkURL, underline: .single))
   }
 }

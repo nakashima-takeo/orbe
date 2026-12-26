@@ -122,12 +122,14 @@ final class UpdateChangesSheetTests: OrbeTestCase {
     localization: LocalizationStore
   ) throws {
     let markdown = """
+      - [x] <!-- empty -->
+        - shallow-leaf
       - d0
         - d1
           - d2
             - d3
-              - [x] <!-- empty -->
-                - d5-leaf
+            - [x] <!-- empty -->
+              - d4-leaf
       """
     let host = NSHostingView(
       rootView: UpdateNotesView(markdown: markdown, availableWidth: UpdateChangesCard.notesWidth)
@@ -138,11 +140,23 @@ final class UpdateChangesSheetTests: OrbeTestCase {
     flush(window)
 
     let nodes = try accessibilityNodes(in: window)
-    let d3 = try XCTUnwrap(nodes.first { $0.stringValue == "d3" || $0.title == "d3" })
-    let d5 = try XCTUnwrap(nodes.first { $0.stringValue == "d5-leaf" || $0.title == "d5-leaf" })
+    let find: (String) throws -> AXNode = { text in
+      try XCTUnwrap(nodes.first { $0.stringValue == text || $0.title == text }, text)
+    }
+    let shallow = try find("shallow-leaf")
+    let d0 = try find("d0")
+    let d2 = try find("d2")
+    let d3 = try find("d3")
+    let d4 = try find("d4-leaf")
+    XCTAssertGreaterThan(
+      shallow.frame.minX, d0.frame.minX + 10,
+      "maxIndentDepth 未満の空タスク親の先頭子リストは字下げする")
+    XCTAssertGreaterThan(
+      d3.frame.minX, d2.frame.minX + 10,
+      "前提: maxIndentDepth ちょうどまでは通常どおり字下げされる")
     XCTAssertEqual(
-      d5.frame.minX, d3.frame.minX, accuracy: 2.0,
-      "maxIndentDepth を超えた空タスク親の先頭子リストでも字下げが頭打ちする")
+      d4.frame.minX, d3.frame.minX, accuracy: 2.0,
+      "maxIndentDepth ちょうどの空タスク親の先頭子リストでは字下げが頭打ちする")
   }
 
   private func assertCardHeightTasksAndLinkOpening(
