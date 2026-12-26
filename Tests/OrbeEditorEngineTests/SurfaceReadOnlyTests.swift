@@ -114,7 +114,14 @@ final class SurfaceReadOnlyTests: EngineTestCase {
     let file = URL(fileURLWithPath: "/tmp/a.swift")
     board.clearContents()
     board.writeObjects([file as NSURL])
-    XCTAssertTrue(view.performDragOperation(FakeDraggingInfo(at: at, pasteboard: board)))
+    let drop = FakeDraggingInfo(at: at, pasteboard: board)
+    XCTAssertTrue(view.performDragOperation(drop))
+    XCTAssertEqual(hostSide.openedFiles, [[file]])
+
+    view.currentModifierFlags = { [.shift] }
+    XCTAssertEqual(view.draggingEntered(drop), [])
+    XCTAssertNil(opened.surface.drawn.drop)
+    XCTAssertFalse(view.performDragOperation(drop))
     XCTAssertEqual(hostSide.openedFiles, [[file]])
     XCTAssertEqual(text(opened.document), source)
   }

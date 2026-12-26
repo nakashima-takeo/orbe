@@ -16,8 +16,7 @@ final class SurfaceStackTextTests: EngineTestCase {
   func hosted(withSurface: Bool = true) throws -> Hosted {
     let a = try openForStack((0..<30).map { "let a\($0) = \($0)" }.joined(separator: "\n"))
     let lead = TitleZone()
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
-    stack.view.appearance = NSAppearance(named: .darkAqua)
+    let stack = makeSurfaceStack()
     stack.viewStateDidChange(
       size: CGSize(width: 800, height: 600), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)

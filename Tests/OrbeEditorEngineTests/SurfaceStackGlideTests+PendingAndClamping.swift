@@ -100,9 +100,7 @@ extension SurfaceStackGlideTests {
   }
 
   func testRetargetGlideRecoversWhenTrailingSpaceExpandsAfterInitialClamp() throws {
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
-    stack.place.reduceMotion = false
-    stack.view.appearance = NSAppearance(named: .darkAqua)
+    let stack = makeSurfaceStack()
     stack.viewStateDidChange(
       size: CGSize(width: 800, height: 600), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)

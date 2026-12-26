@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class SurfaceStackPointerRefreshTests: EngineTestCase {
   func testHeaderStackRefreshesThePointerOncePerMove() throws {
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let stack = makeSurfaceStack()
     let zones = (0..<12).map { _ in ButtonHeader() }
     let window = CountingPointerWindow(stack.view, width: 400, height: 150)
     addTeardownBlock { @MainActor in
@@ -35,7 +35,7 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
   }
 
   func testAHeaderThatStopsBeingDrawnHearsThePointerLeave() throws {
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let stack = makeSurfaceStack()
     let zones = (0..<200).map { _ in ButtonHeader() }
     let window = CountingPointerWindow(stack.view, width: 400, height: 150)
     addTeardownBlock { @MainActor in
@@ -60,7 +60,7 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
   }
 
   func testStartingAGlideRefreshesThePointerWhereTheGlideStarts() throws {
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let stack = makeSurfaceStack()
     let zones = (0..<12).map { $0 == 2 ? ButtonHeader(cursor: .crosshair) : ButtonHeader() }
     let window = CountingPointerWindow(stack.view, width: 400, height: 150)
     stack.place.reduceMotion = false
@@ -105,7 +105,7 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
   }
 
   func testTheFrontmostViewSkipsTheFocuslessHitOnlyWhileItIsAsked() throws {
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let stack = makeSurfaceStack()
     let window = CountingPointerWindow(stack.view, width: 400, height: 150)
     addTeardownBlock { @MainActor in
       window.contentView = nil
@@ -125,7 +125,7 @@ final class SurfaceStackPointerRefreshTests: EngineTestCase {
   }
 
   func testAHoverCallbackThatMovesTheStackIsSeenByTheRestOfThePointerScope() throws {
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let stack = makeSurfaceStack()
     let zones = (0..<12).map { _ in ButtonHeader() }
     let window = CountingPointerWindow(stack.view, width: 400, height: 150)
     addTeardownBlock { @MainActor in
