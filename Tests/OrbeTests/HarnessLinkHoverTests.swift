@@ -20,32 +20,32 @@ final class HarnessLinkHoverTests: OrbeTestCase {
       return XCTFail("段落が生成されていない")
     }
 
-    let composite = runs.filter { $0.link?.webURLString == "https://example.com/one" }
+    let composite = runs.filter { $0.link?.link.webURLString == "https://example.com/one" }
     XCTAssertEqual(composite.map(\.text), ["前 ", "code", " 後"])
-    let compositeIds = Set(composite.compactMap(\.linkId))
+    let compositeIds = Set(composite.compactMap { $0.link?.id })
     XCTAssertEqual(compositeIds.count, 1, "単一リンク内テキストとコードは同一 linkId へ束ねる")
 
     let sameLeft = runs.first { $0.text == "左" }
     let sameRight = runs.first { $0.text == "右" }
-    XCTAssertEqual(sameLeft?.link, sameRight?.link)
-    XCTAssertNotNil(sameLeft?.linkId)
-    XCTAssertNotNil(sameRight?.linkId)
-    XCTAssertNotEqual(sameLeft?.linkId, sameRight?.linkId, "同一 URL の隣接リンクは別個体へ分離する")
+    XCTAssertEqual(sameLeft?.link?.link, sameRight?.link?.link)
+    XCTAssertNotNil(sameLeft?.link?.id)
+    XCTAssertNotNil(sameRight?.link?.id)
+    XCTAssertNotEqual(sameLeft?.link?.id, sameRight?.link?.id, "同一 URL の隣接リンクは別個体へ分離する")
 
     let auto1 = runs.first { $0.text == "https://example.com/auto1" }
     let auto2 = runs.first { $0.text == "https://example.com/auto2" }
-    XCTAssertNotNil(auto1?.linkId)
-    XCTAssertNotNil(auto2?.linkId)
-    XCTAssertNotEqual(auto1?.linkId, auto2?.linkId, "隣接オートリンクも別個体へ分離する")
+    XCTAssertNotNil(auto1?.link?.id)
+    XCTAssertNotNil(auto2?.link?.id)
+    XCTAssertNotEqual(auto1?.link?.id, auto2?.link?.id, "隣接オートリンクも別個体へ分離する")
 
     let idn = runs.first { $0.text == "国際" }
     XCTAssertEqual(
-      idn?.link?.webURLString, "https://xn--r8jz45g.jp/%E3%83%86%E3%82%B9%E3%83%88",
+      idn?.link?.link.webURLString, "https://xn--r8jz45g.jp/%E3%83%86%E3%82%B9%E3%83%88",
       "IDN と非 ASCII パスを正規化 URL として保持する")
 
     let rejected = runs.first { $0.text.contains("拒否") }
     XCTAssertNil(rejected?.link)
-    XCTAssertNil(rejected?.linkId)
+    XCTAssertNil(rejected?.link?.id)
   }
 
   func testTextKitGeometryBoundaryKernFourCasesAndH1CodeChipFit() throws {
