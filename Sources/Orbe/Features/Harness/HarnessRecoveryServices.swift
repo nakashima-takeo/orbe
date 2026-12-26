@@ -1,6 +1,7 @@
 import Foundation
 
 struct HarnessRecoveryServices {
+  var performBatchedPolicyUpdates: @MainActor (@MainActor () -> Void) -> Void = { $0() }
   var timing: HarnessRecoveryTiming
   var scheduleTimer: HarnessRecoveryTimerScheduler
   var refreshUsage: @MainActor ([HarnessAgentKind]) async -> Set<HarnessAgentKind>

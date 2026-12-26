@@ -16,6 +16,7 @@ struct SessionHandoffSpec {
 enum SessionHandoffOutcome: Equatable {
   case switched(kind: HarnessAgentKind, model: String?)
   case quotaStillExhausted
+  case aborted
   case rejected(String)
 }
 
@@ -83,7 +84,7 @@ extension HarnessHub {
         }
       }
       return .switched(kind: kind, model: model)
-    case .quotaStillExhausted:
+    case .quotaStillExhausted, .aborted:
       resumePausedRecoveryWait(root)
       return .rejected(Self.handoffCancelledMessage(root))
     case .rejected(let reason):
@@ -165,15 +166,15 @@ extension HarnessHub {
         return settleRejectedHandoff(attempt, reason: Self.handoffCancelledMessage(session))
       }
       if let verifyQuota = attempt.spec.verifyQuota {
-        let verified = await verifyQuota(established.connection)
+        let result = await verifyQuota(established.connection)
+        guard result == .verified else {
+          await session.abandonHandoff(established)
+          notify(.sessionsChanged)
+          return result == .aborted ? .aborted : .quotaStillExhausted
+        }
         guard canCommitHandoff(attempt, established: established) else {
           await session.abandonHandoff(established)
           return settleRejectedHandoff(attempt, reason: Self.handoffCancelledMessage(session))
-        }
-        guard verified else {
-          await session.abandonHandoff(established)
-          notify(.sessionsChanged)
-          return .quotaStillExhausted
         }
       }
       return commitHandoff(attempt, established: established)
@@ -243,6 +244,7 @@ extension HarnessHub {
       return committed
     }
     recordModelChoice(committed.choice, for: session.kind)
+    if attempt.fromKind == .claude, committed.choice == nil { onQuotaModelHintsSourceChanged?() }
     recordAvailableCommands(of: session)
     notify(.contextUsageChanged(sessionId: session.id, usage: nil))
     if newConn.info.supportsQuota {

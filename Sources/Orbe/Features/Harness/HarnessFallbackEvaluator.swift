@@ -10,21 +10,13 @@ struct HarnessFallbackPolicyContext: Equatable, Sendable {
   let now: Date
 
   func overridingClaudeChoice(_ choice: HarnessModelChoice?) -> Self {
-    withModelHints(modelHints.overriding(with: choice))
-  }
-
-  func overridingClaudeOptions(_ options: [HarnessModelCatalogOption]) -> Self {
-    withModelHints(modelHints.overriding(with: options))
-  }
-
-  private func withModelHints(_ hints: HarnessQuotaModelHints) -> Self {
     HarnessFallbackPolicyContext(
       threshold: threshold,
       overagePolicy: overagePolicy,
       reservedPools: reservedPools,
       quotasByKind: quotasByKind,
       adapterStatuses: adapterStatuses,
-      modelHints: hints,
+      modelHints: modelHints.overriding(with: choice),
       now: now)
   }
 }

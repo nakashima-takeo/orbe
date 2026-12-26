@@ -15,6 +15,7 @@ struct HarnessInboxItem: Equatable, Sendable {
 @MainActor
 protocol HarnessSessionHost: AnyObject {
   var isClosing: Bool { get }
+  var onQuotaModelHintsSourceChanged: (@MainActor () -> Void)? { get }
   var cwd: String { get }
   var approvalPolicy: HarnessApprovalPolicy { get }
   var approvalPolicyRevision: UInt64 { get }

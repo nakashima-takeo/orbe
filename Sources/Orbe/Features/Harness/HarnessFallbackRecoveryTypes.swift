@@ -102,6 +102,7 @@ struct HarnessSessionRecoveryWait {
   var baselineChain: [HarnessFallbackCandidate]
   var baselineUsable: [HarnessFallbackCandidate: Bool]
   var excludedUntilTimer: Set<HarnessFallbackCandidate>
+  var excludedFromUsageProbeUntilTimer: Set<HarnessFallbackCandidate> = []
   var pendingProbe: RecoveryProbeTrigger?
   var isProbing = false
   var isPausedForManualSwitch = false

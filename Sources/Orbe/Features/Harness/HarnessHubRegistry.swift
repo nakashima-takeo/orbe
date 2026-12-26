@@ -13,6 +13,7 @@ final class HarnessHubRegistry {
   private let userRoot: () -> URL
   var entries: [String: Entry] = [:]
   var orphanedStoppingHubs: [ObjectIdentifier: (hub: HarnessHub, task: Task<Void, Never>)] = [:]
+  private var modelChoiceObservationSeq: UInt64 = 0
   private var modelCaches: [HarnessAgentKind: HarnessModelChoice] = [:]
   var lastObservedQuotaModelHints = QuotaModelHintsObservation(global: .empty, byHub: [:])
   var shutdownAllCount = 0
@@ -310,6 +311,11 @@ extension HarnessHubRegistry {
     }
     emitQuotaModelHintsChangeIfNeeded()
     return .saved
+  }
+
+  func nextModelChoiceObservationSeq() -> UInt64 {
+    modelChoiceObservationSeq &+= 1
+    return modelChoiceObservationSeq
   }
 
   func recordSessionModelChoice(_ choice: HarnessModelChoice, for kind: HarnessAgentKind) {

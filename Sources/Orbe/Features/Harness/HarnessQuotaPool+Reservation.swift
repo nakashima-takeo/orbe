@@ -23,11 +23,6 @@ struct HarnessQuotaModelHints: Equatable, Sendable {
     guard let claudeChoice, !claudeChoice.options.isEmpty else { return self }
     return Self(claudeChoice: claudeChoice)
   }
-
-  func overriding(with claudeOptions: [HarnessModelCatalogOption]) -> Self {
-    guard !claudeOptions.isEmpty else { return self }
-    return Self(claudeOptions: claudeOptions)
-  }
 }
 
 extension HarnessQuotaPool {

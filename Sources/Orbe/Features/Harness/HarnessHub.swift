@@ -49,6 +49,8 @@ final class HarnessHub: HarnessSessionHost {
   let createdAt: Date
 
   var onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+  var onQuotaModelHintsSourceChanged: (@MainActor () -> Void)?
+  var nextModelChoiceObservationSeq: (@MainActor () -> UInt64)?
   var onFatal: ((String) -> Void)?
   var onUsageSignal: ((HarnessUsageSignal) -> Void)?
   var onFatalShutdownStarted: ((Task<Void, Never>) -> Void)?
@@ -64,6 +66,8 @@ final class HarnessHub: HarnessSessionHost {
   var monotonicNow: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
   var recoveryServices = HarnessRecoveryServices.standalone
   private(set) var verifiedModelChoices: [HarnessAgentKind: HarnessModelChoice] = [:]
+  private(set) var adapterConfigurationGenerations: [HarnessAgentKind: UInt64] = [:]
+  private(set) var modelChoiceObservationSeqByKind: [HarnessAgentKind: UInt64] = [:]
   var rootExhaustedStopBanner: HarnessFallbackExhaustedDetail?
   var lastRecoveryWaitGeneration: UInt64 = 0
   var suppressingModelOptionsSessionId: String?
@@ -238,6 +242,11 @@ extension HarnessHub {
     verifiedModelChoices.removeValue(forKey: kind)
   }
 
+  func invalidateAdapterConfiguration(for kind: HarnessAgentKind) {
+    adapterConfigurationGenerations[kind, default: 0] &+= 1
+    clearVerifiedModelChoice(for: kind)
+  }
+
   func recordModelChoice(
     _ choice: HarnessModelChoice?, for kind: HarnessAgentKind, isRecoveryVerification: Bool = false
   ) {
@@ -246,6 +255,7 @@ extension HarnessHub {
       if isRecoveryVerification {
         verifiedModelChoices[kind] = choice
       } else {
+        modelChoiceObservationSeqByKind[kind] = nextModelChoiceObservationSeq?()
         clearVerifiedModelChoice(for: kind)
       }
     }
@@ -291,6 +301,7 @@ extension HarnessHub {
   func onSessionConfigUpdated(_ session: HarnessSession, modelChoice: HarnessModelChoice?) {
     guard !closing else { return }
     recordModelChoice(modelChoice, for: session.kind)
+    if session.kind == .claude, modelChoice == nil { onQuotaModelHintsSourceChanged?() }
     flushDatabaseIfReady()
     notify(.sessionsChanged)
   }

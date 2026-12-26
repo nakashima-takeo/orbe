@@ -15,6 +15,7 @@ extension HarnessHub {
     session.fallbackCycle = FallbackCycleLedger()
     switch trigger {
     case .timer:
+      session.recoveryWait?.excludedFromUsageProbeUntilTimer.removeAll()
       let kinds = Array(Set(wait.detail.candidates.map(\.kind))).sorted {
         $0.rawValue < $1.rawValue
       }
@@ -46,7 +47,7 @@ extension HarnessHub {
       resumeFromRecoveryWait(session, continuation: .recovered)
     case .exhausted(let detail):
       if detail.hasRecoverableQuotaCandidate {
-        rescheduleRecoveryWait(session, detail: detail, afterTimer: trigger == .timer)
+        rescheduleRecoveryWait(session, detail: detail, trigger: trigger)
       } else {
         stopRecoveryWaitExhausted(session, detail: detail)
       }
@@ -76,9 +77,6 @@ extension HarnessHub {
     wait.deferredPolicyChange = nil
     session.recoveryWait = wait
     if let deferred {
-      if case .adapterConfiguration(let changedKinds) = deferred {
-        for kind in changedKinds { clearVerifiedModelChoice(for: kind) }
-      }
       gateRecoveryWait(session, reason: deferred)
     }
   }
@@ -94,13 +92,17 @@ extension HarnessHub {
   }
 
   private func rescheduleRecoveryWait(
-    _ session: HarnessSession, detail: HarnessFallbackExhaustedDetail, afterTimer: Bool
+    _ session: HarnessSession, detail: HarnessFallbackExhaustedDetail, trigger: RecoveryProbeTrigger
   ) {
     guard var wait = session.recoveryWait, let plan = fallbackPlan(for: session) else {
       return
     }
     let baseline = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy)
-    if afterTimer { wait.backoffStep += 1 }
+    if trigger == .timer { wait.backoffStep += 1 }
+    if case .policyChange(.usage) = trigger {
+      wait.excludedFromUsageProbeUntilTimer.formUnion(
+        plan.chain.filter(session.fallbackCycle.isRuntimeExceeded))
+    }
     wait.detail = detail
     wait.baselineChain = plan.chain
     wait.baselineUsable = baseline.usable
@@ -135,7 +137,7 @@ extension HarnessHub {
   func handleFallbackPolicyChange(_ reason: HarnessFallbackPolicyChangeReason) {
     guard !closing else { return }
     if case .adapterConfiguration(let changedKinds) = reason {
-      for kind in changedKinds { clearVerifiedModelChoice(for: kind) }
+      for kind in changedKinds { invalidateAdapterConfiguration(for: kind) }
     }
     reevaluateRootExhaustedStopBanner()
     for session in sessionList where session.recoveryWait != nil {
@@ -169,11 +171,15 @@ extension HarnessHub {
       .evaluations
     var opened = false
     for (candidate, evaluation) in zip(plan.chain, evaluations) {
-      if wait.excludedUntilTimer.contains(candidate), !evaluation.isLaunchable {
+      guard evaluation.isLaunchable else {
         wait.baselineUsable[candidate] = false
         wait.excludedUntilTimer.remove(candidate)
+        wait.excludedFromUsageProbeUntilTimer.remove(candidate)
+        continue
       }
-      guard evaluation.isLaunchable else { continue }
+      if case .usage = reason, wait.excludedFromUsageProbeUntilTimer.contains(candidate) {
+        continue
+      }
       if case .adapterConfiguration(let changedKinds) = reason,
         changedKinds.contains(candidate.kind)
       {
@@ -237,7 +243,7 @@ extension HarnessHub {
       recoveryDates: Self.recoveryDates(detail), backoffStep: max(0, wait.backoffStep - 1),
       isInitial: wait.backoffStep == 0, now: now())
     let next = min(wait.nextProbeAt, computed)
-    let reschedule = next != wait.nextProbeAt
+    let reschedule = wait.cancelTimer == nil || next != wait.nextProbeAt
     wait.nextProbeAt = next
     session.recoveryWait = wait
     if reschedule { scheduleRecoveryTimer(session) }

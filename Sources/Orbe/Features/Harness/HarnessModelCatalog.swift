@@ -131,7 +131,7 @@ enum HarnessModelCatalog {
       return live
     }
 
-    for hub in otherActiveHubs(in: hubRegistry, excluding: activeCurrentHub) {
+    for hub in hubRegistry.orderedActiveHubs(for: kind, excluding: activeCurrentHub) {
       if let live = firstLiveOptions(in: hub, kind: kind, rootFirst: true) {
         return live
       }
@@ -154,24 +154,10 @@ enum HarnessModelCatalog {
     }
     if let live = firstLiveOptions(in: hub, kind: kind, rootFirst: true) { return live.options }
     guard let hubRegistry else { return [] }
-    for other in otherActiveHubs(in: hubRegistry, excluding: hub) {
+    for other in hubRegistry.orderedActiveHubs(for: kind, excluding: hub) {
       if let live = firstLiveOptions(in: other, kind: kind, rootFirst: true) { return live.options }
     }
     return sanitizeOptions(from: hubRegistry.cachedModelChoice(for: kind))
-  }
-
-  @MainActor
-  private static func otherActiveHubs(
-    in hubRegistry: HarnessHubRegistry, excluding excluded: HarnessHub?
-  ) -> [HarnessHub] {
-    hubRegistry.activeHubs
-      .filter { !$0.closing && $0 !== excluded }
-      .sorted { lhs, rhs in
-        if lhs.updatedAt != rhs.updatedAt {
-          return lhs.updatedAt > rhs.updatedAt
-        }
-        return lhs.conversationId < rhs.conversationId
-      }
   }
 
   static func snapshot(

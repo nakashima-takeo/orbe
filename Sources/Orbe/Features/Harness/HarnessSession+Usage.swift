@@ -25,7 +25,9 @@ extension HarnessSession {
   }
 
   func handleQuotaStatusUpdate(_ status: HarnessACPQuotaStatus, token: UInt64) {
-    guard isActiveConnection(token: token), let host, !host.isClosing else { return }
+    guard isActiveConnection(token: token), connection != nil, process == .ready,
+      let host, !host.isClosing
+    else { return }
     host.onSessionUsageSignal(.quotaStatusUpdated(kind: kind, status: status))
   }
 

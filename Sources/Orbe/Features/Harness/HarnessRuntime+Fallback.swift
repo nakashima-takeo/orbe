@@ -5,33 +5,68 @@ extension HarnessRuntime {
     notifyFallbackPolicyChanged(.settings)
   }
 
+  func performBatchedFallbackPolicyChanges(_ body: @MainActor () -> Void) {
+    guard batchedPolicyChanges == nil else { return body() }
+    batchedPolicyChanges = []
+    body()
+    let changes = batchedPolicyChanges ?? []
+    batchedPolicyChanges = nil
+    deliverFallbackPolicyChanges(changes)
+  }
+
   func notifyFallbackPolicyChanged(_ reason: HarnessFallbackPolicyChangeReason) {
-    hubRegistry.clearVerifiedModelChoicesIfNeeded(for: reason)
+    guard var changes = batchedPolicyChanges else {
+      deliverFallbackPolicyChanges([reason])
+      return
+    }
+    guard !changes.contains(reason) else { return }
+    switch reason {
+    case .adapterConfiguration(let kinds):
+      if case .adapterConfiguration(let previous) = changes.first {
+        changes[0] = .adapterConfiguration(previous.union(kinds))
+      } else {
+        changes.insert(reason, at: 0)
+      }
+    case .usage(let kind):
+      let index = changes.firstIndex(of: .modelOptions(kind)) ?? changes.endIndex
+      changes.insert(reason, at: index)
+    default:
+      changes.append(reason)
+    }
+    batchedPolicyChanges = changes
+  }
+
+  private func deliverFallbackPolicyChanges(_ changes: [HarnessFallbackPolicyChangeReason]) {
+    guard let first = changes.first else { return }
+    hubRegistry.clearVerifiedModelChoicesIfNeeded(for: first)
     policySignals.bump()
-    hubRegistry.broadcastFallbackPolicyChange(reason)
-    onFallbackPolicyChanged?(reason)
+    for reason in changes {
+      hubRegistry.broadcastFallbackPolicyChange(reason)
+      onFallbackPolicyChanged?(reason)
+    }
   }
 
   func fallbackPolicyContext(
     settings: EffectiveSettings,
     adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus],
-    preferredHub: HarnessHub? = nil,
-    catalog: HarnessModelCatalogSnapshot? = nil
+    preferredHub: HarnessHub? = nil
   ) -> HarnessFallbackPolicyContext {
-    let hints = hubRegistry.quotaModelHints(preferredHub: preferredHub)
-      .overriding(with: catalog?.entry(for: .claude).options ?? [])
-    return HarnessFallbackPolicyContext(
+    HarnessFallbackPolicyContext(
       threshold: settings.harnessFallbackThreshold,
       overagePolicy: settings.harnessFallbackOverage,
       reservedPools: configStore.reservedPools,
       quotasByKind: usageStore.quotasByKind,
       adapterStatuses: adapterStatuses,
-      modelHints: hints,
+      modelHints: hubRegistry.quotaModelHints(preferredHub: preferredHub),
       now: usageStore.now())
   }
 
   func recoveryServices(workspaceId: UUID) -> HarnessRecoveryServices {
     var services = HarnessRecoveryServices.standalone
+    services.performBatchedPolicyUpdates = { [weak self] body in
+      guard let self else { return body() }
+      self.performBatchedFallbackPolicyChanges(body)
+    }
     services.refreshUsage = { [weak self] kinds in
       guard let self else { return [] }
       let settings = self.effectiveSettingsForWorkspace(workspaceId)

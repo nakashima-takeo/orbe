@@ -1,6 +1,13 @@
 import Foundation
 
-typealias HarnessQuotaVerifier = @MainActor (HarnessACPConnection) async -> Bool
+enum HarnessQuotaVerificationResult: Equatable, Sendable {
+  case verified
+  case quotaStillExhausted
+  case aborted
+}
+
+typealias HarnessQuotaVerifier =
+  @MainActor (HarnessACPConnection) async -> HarnessQuotaVerificationResult
 
 enum HarnessAutoSwitchResult: Equatable {
   case switched
@@ -50,17 +57,17 @@ extension HarnessSession {
       return .aborted
     }
     if let verifyQuota {
-      let verified = await verifyQuota(conn)
+      let result = await verifyQuota(conn)
       guard isCurrent() else {
         await abortEstablishedConnection(
           conn, server: prepared.server, token: token, error: HarnessHubError.hubClosed)
         return .aborted
       }
-      guard verified else {
+      guard result == .verified else {
         await abortEstablishedConnection(
           conn, server: prepared.server, token: token, error: HarnessHubError.hubClosed)
         host.onSessionStateChanged(self)
-        return .quotaStillExhausted
+        return result == .aborted ? .aborted : .quotaStillExhausted
       }
     }
     completeConnection(conn, prepared: prepared, resumed: true, host: host)

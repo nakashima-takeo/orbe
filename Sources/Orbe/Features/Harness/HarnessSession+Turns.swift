@@ -30,7 +30,9 @@ extension HarnessSession {
   }
 
   private func handleUpdate(_ update: HarnessACPSessionUpdate, token: UInt64) {
-    guard isActiveConnection(token: token), let host, !host.isClosing else { return }
+    guard isActiveConnection(token: token), connection != nil, process == .ready,
+      let host, !host.isClosing
+    else { return }
     if case .configOptionUpdate(let options) = update {
       let choice = Self.resolveModelChoice(from: options)
       latestModelChoice = choice

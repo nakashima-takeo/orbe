@@ -10,7 +10,7 @@ extension HarnessHubRegistry {
     for kind: HarnessAgentKind,
     excluding excluded: HarnessHub? = nil
   ) -> HarnessModelChoice? {
-    for hub in orderedActiveHubs(excluding: excluded) {
+    for hub in orderedActiveHubs(for: kind, excluding: excluded) {
       if let choice = readyModelChoice(in: hub, for: kind) { return choice }
     }
     return nil
@@ -55,13 +55,15 @@ extension HarnessHubRegistry {
     return nil
   }
 
-  private func orderedActiveHubs(excluding excluded: HarnessHub? = nil) -> [HarnessHub] {
+  func orderedActiveHubs(
+    for kind: HarnessAgentKind, excluding excluded: HarnessHub?
+  ) -> [HarnessHub] {
     activeHubs
       .filter { !$0.closing && $0 !== excluded }
       .sorted { lhs, rhs in
-        if lhs.updatedAt != rhs.updatedAt {
-          return lhs.updatedAt > rhs.updatedAt
-        }
+        let left = lhs.modelChoiceObservationSeqByKind[kind] ?? 0
+        let right = rhs.modelChoiceObservationSeqByKind[kind] ?? 0
+        if left != right { return left > right }
         return lhs.conversationId < rhs.conversationId
       }
   }
@@ -88,19 +90,6 @@ extension HarnessHubRegistry {
     -> HarnessModelChoice?
   {
     if let verified = hub.verifiedModelChoice(for: kind) { return verified }
-    if let ready = readyModelChoice(in: hub, for: kind) { return ready }
-    let root = hub.rootSession
-    if root.kind == kind, root.process != .ready,
-      let choice = root.currentModelChoice, !choice.options.isEmpty
-    {
-      return choice
-    }
-    let children = hub.sessionList
-      .filter { !$0.isRoot && $0.kind == kind && $0.process != .ready }
-      .sorted { $0.seq > $1.seq }
-    for session in children {
-      if let choice = session.currentModelChoice, !choice.options.isEmpty { return choice }
-    }
-    return nil
+    return readyModelChoice(in: hub, for: kind)
   }
 }

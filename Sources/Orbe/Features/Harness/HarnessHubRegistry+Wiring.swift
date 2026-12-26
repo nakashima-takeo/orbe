@@ -3,6 +3,12 @@ import Foundation
 extension HarnessHubRegistry {
   func wireRuntimeServices(hub: HarnessHub, workspaceId: UUID) {
     hub.hookRunner = hookRunner
+    hub.nextModelChoiceObservationSeq = { [weak self] in
+      self?.nextModelChoiceObservationSeq() ?? 0
+    }
+    hub.onQuotaModelHintsSourceChanged = { [weak self] in
+      self?.emitQuotaModelHintsChangeIfNeeded()
+    }
     hub.agyQuotaVerifier = { [weak self] model in
       await self?.agyQuotaVerifier?(model) ?? .inconclusive
     }

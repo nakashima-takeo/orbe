@@ -19,6 +19,7 @@ final class HarnessRuntime {
   var allWorkspaceSettings: @MainActor () -> [EffectiveSettings] = { [] }
   var installsAdaptersAutomatically = !StateDir.isIsolated
   let policySignals = HarnessFallbackPolicySignals()
+  var batchedPolicyChanges: [HarnessFallbackPolicyChangeReason]?
   var onFallbackPolicyChanged: (@MainActor (HarnessFallbackPolicyChangeReason) -> Void)?
   let fallbackRecoveryScheduler = HarnessFallbackRecoveryScheduler()
   private var adapterPruneTask: Task<Void, Never>?
@@ -361,7 +362,7 @@ extension HarnessRuntime {
       fetchErrors: fetchErrors,
       policy: fallbackPolicyContext(
         settings: settings, adapterStatuses: catalog.adapterStatuses,
-        preferredHub: currentHub, catalog: catalog))
+        preferredHub: currentHub))
     return try report.encodedJSON()
   }
 }
