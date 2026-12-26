@@ -92,10 +92,6 @@ struct FakeACPConfig {
             (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
         }
       case "--commands-json": config.commandsJSON = nextValue()
-      case "--commands-file":
-        if let path = nextValue() {
-          config.commandsJSON = try? String(contentsOfFile: path, encoding: .utf8)
-        }
       case "--dump-prompts": config.dumpPromptsPath = nextValue()
       case "--quota-file":
         if let path = nextValue() {
