@@ -79,7 +79,9 @@ let package = Package(
     ),
     .target(
       name: "OrbeTerminalHost",
-      dependencies: ["GhosttyVt", "OrbeHostPosix", "OrbeTerminalCore", "OrbeTerminalWire"],
+      dependencies: [
+        "GhosttyVt", "OrbeHostPosix", "OrbePaths", "OrbeTerminalCore", "OrbeTerminalWire",
+      ],
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(
