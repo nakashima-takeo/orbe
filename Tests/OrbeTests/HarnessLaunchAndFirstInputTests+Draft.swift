@@ -56,6 +56,11 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertNotNil(palette.target.readState())
 
     stream.composer.updateDraftFromUser("!say first-draft-input")
+    let store = wc.harnessConversationStore
+    let database = try store.requireDatabase()
+    let scope = HarnessConversationScope.conversation(body.conversationId)
+    store.flushPendingComposerDrafts()
+    XCTAssertEqual(try database.loadComposerDraft(scope: scope), "!say first-draft-input")
     stream.submitComposer()
     XCTAssertTrue(body.isConnecting)
     XCTAssertEqual(stream.composer.draft, "", "接続を開始できたので入力欄を消す")
@@ -75,6 +80,7 @@ extension HarnessLaunchAndFirstInputTests {
       "接続完了で初回入力が送られる")
     guard case .live(let hub) = body.binding else { return XCTFail(".live でない") }
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("first-draft-input"))
+    XCTAssertNil(try database.loadComposerDraft(scope: scope))
     XCTAssertNil(body.pendingFirstInput)
     XCTAssertFalse(
       stream.displayedItems.contains { $0.id == HarnessStreamModel.freshPendingInputItemId },
@@ -272,6 +278,10 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertEqual(body.draftConfig?.kind, .claude, "CLI は変わらない")
     XCTAssertTrue(stream.isFreshFailure, "失敗バナーを出す")
     XCTAssertEqual(stream.composer.draft, "!say crashed", "送った原文を入力欄へ戻す")
+    let store = wc.harnessConversationStore
+    store.flushPendingComposerDrafts()
+    let scope = HarnessConversationScope.conversation(body.conversationId)
+    XCTAssertEqual(try store.requireDatabase().loadComposerDraft(scope: scope), "!say crashed")
     XCTAssertTrue(stream.canCompose, "失敗中も入力欄を編集・再送信できる")
   }
 

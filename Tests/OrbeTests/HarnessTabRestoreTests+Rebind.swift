@@ -127,7 +127,12 @@ extension HarnessTabRestoreTests {
       composer.setComposerFocused(true)
       XCTAssertEqual(composer.draft, "/model")
       XCTAssertFalse(composer.isSlashPopupOpen)
-      XCTAssertTrue(wc.harnessConversationStore.pendingComposerDrafts.isEmpty)
+      composer.updateDraftFromUser(" \0\n\t")
+      wc.harnessConversationStore.flushPendingComposerDrafts()
+      XCTAssertNil(
+        try wc.harnessConversationStore.loadComposerDraft(scope: .conversation(missingId)))
+      composer.updateDraftFromUser("/model")
+      XCTAssertTrue(composer.isSlashPopupOpen)
 
       wc.select(2)
       guard case .unavailable(.corruptConversation) = wc.current.tabs[2].harnessBody?.binding

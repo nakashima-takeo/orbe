@@ -24,7 +24,6 @@ extension HarnessPalettesTests {
     XCTAssertEqual(
       try wc.harnessConversationStore.loadStash(scope: .conversation(body.conversationId)),
       body.stash.items)
-    XCTAssertNil(try wc.harnessConversationStore.loadComposerDraft(scope: body.storageScope))
 
     pressControlS()
     XCTAssertEqual(wc.model.overlay, .harnessStashPopover)
@@ -54,20 +53,28 @@ extension HarnessPalettesTests {
       self.deliverKeyDown(.key("s", .control, isRepeat: isRepeat), to: window)
     }
     let composer = try mountedComposer(of: stream)
+    let store = wc.harnessConversationStore
+    let scope = HarnessConversationScope.conversation(body.conversationId)
     window.makeFirstResponder(composer)
     composer.setMarkedText(
       "へんかん", selectedRange: NSRange(location: 4, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
+    composer.didChangeText()
+    XCTAssertEqual(stream.composer.draft, "へんかん")
     press(false)
     XCTAssertEqual(body.stash.items, [], "変換中は保存しない")
-    XCTAssertNil(try wc.harnessConversationStore.loadComposerDraft(scope: body.storageScope))
+    XCTAssertNil(try store.loadComposerDraft(scope: scope))
     XCTAssertEqual(wc.model.overlay, .none, "変換中は開かない")
 
     composer.confirmComposition()
+    store.flushPendingComposerDrafts()
+    XCTAssertEqual(try store.loadComposerDraft(scope: scope), "へんかん")
     press(true)
     XCTAssertEqual(body.stash.items, [], "リピートでは保存しない")
     press(false)
     XCTAssertEqual(body.stash.items.map(\.text), ["へんかん"])
+    store.flushPendingComposerDrafts()
+    XCTAssertNil(try store.loadComposerDraft(scope: scope))
     press(false)
     XCTAssertEqual(wc.model.overlay, .harnessStashPopover)
     press(true)
