@@ -1,0 +1,75 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+extension HarnessConversationStoreTests {
+  private static let commands = [
+    HarnessACPAvailableCommand(name: "deploy", description: "本番へ反映する"),
+    HarnessACPAvailableCommand(name: "$review", description: ""),
+  ]
+
+  func testV6MigrationAddsCLICommandsWithoutLoss() throws {
+    let id = UUID().uuidString
+    let before: HarnessSavedConversation
+    do {
+      let store = openStore()
+      _ = seedConversation(in: store, id: id, title: "v6既存会話", children: [makeChildItem()])
+      before = try store.loadConversation(id: id)
+      store.close()
+    }
+    do {
+      let raw = try rawDatabase()
+      try raw.exec("DROP TABLE cli_commands; PRAGMA user_version = 6;")
+    }
+
+    let migrated = openStore()
+    XCTAssertEqual(try quarantinedNames(), [], "v6 からの移行で退避が発生しない")
+    XCTAssertEqual(try migrated.loadConversation(id: id), before)
+    XCTAssertEqual(migrated.loadCLICommands(kind: .claude, cwd: "/repo"), [])
+    XCTAssertTrue(migrated.updateCLICommands(Self.commands, kind: .claude, cwd: "/repo"))
+    migrated.close()
+
+    let reopened = openStore()
+    defer { reopened.close() }
+    XCTAssertEqual(reopened.loadCLICommands(kind: .claude, cwd: "/repo"), Self.commands)
+    XCTAssertEqual(reopened.loadCLICommands(kind: .codex, cwd: "/repo"), [])
+    XCTAssertEqual(reopened.loadCLICommands(kind: .claude, cwd: "/repo/wt"), [])
+  }
+
+  func testBrokenCLICommandsRowIsTreatedAsMissingUntilOverwritten() throws {
+    do {
+      let store = openStore()
+      store.updateCLICommands(Self.commands, kind: .codex, cwd: "/repo")
+      store.close()
+    }
+    try rawDatabase().run("UPDATE cli_commands SET commands_json = '{broken'", [])
+
+    let store = openStore()
+    XCTAssertEqual(try quarantinedNames(), [], "壊れた控えで DB を退避しない")
+    XCTAssertEqual(store.loadCLICommands(kind: .codex, cwd: "/repo"), [])
+    XCTAssertTrue(store.updateCLICommands(Self.commands, kind: .codex, cwd: "/repo"))
+    store.close()
+
+    let reopened = openStore()
+    defer { reopened.close() }
+    XCTAssertEqual(reopened.loadCLICommands(kind: .codex, cwd: "/repo"), Self.commands)
+  }
+
+  func testCLICommandsKeepsMostRecentlyUpdatedLists() throws {
+    do {
+      let store = openStore(retention: .init(maxCLICommandLists: 2))
+      for (offset, cwd) in ["/a", "/b", "/a", "/c"].enumerated() {
+        store.updateCLICommands(
+          Self.commands, kind: .claude, cwd: cwd,
+          at: Self.baseTime.addingTimeInterval(TimeInterval(offset)))
+      }
+      store.close()
+    }
+    let store = openStore()
+    defer { store.close() }
+    XCTAssertEqual(
+      ["/a", "/b", "/c"].map { store.loadCLICommands(kind: .claude, cwd: $0).count }, [2, 0, 2])
+  }
+}

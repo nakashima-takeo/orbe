@@ -38,6 +38,7 @@ protocol HarnessSessionHost: AnyObject {
   func onSessionStateChanged(_ session: HarnessSession)
   func onSessionConnected(_ session: HarnessSession, modelChoice: HarnessModelChoice?)
   func onSessionConfigUpdated(_ session: HarnessSession, modelChoice: HarnessModelChoice?)
+  func onSessionCommandsUpdated(_ session: HarnessSession)
   func onSessionTurnEnded(_ session: HarnessSession, result: HarnessTurnResult)
   func onChildConnectFailed(_ session: HarnessSession, reason: String)
   func onChildApprovalPolicySyncFailed(_ session: HarnessSession, reason: String)
