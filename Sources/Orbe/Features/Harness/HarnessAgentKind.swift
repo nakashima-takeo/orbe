@@ -155,16 +155,13 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     case .claude:
       [
         "model", "usage", "context", "usage-credits", "config", "output-style", "import", "mcp",
-        "plugin", "rename", "remote-control", "loop", "steward",
+        "plugin", "rename", "remote-control", "loop", "steward", "autocompact", "advisor",
+        "ultrareview",
       ]
     case .codex:
       ["plan", "status", "logout", "mcp", "skills", "rename", "goal"]
     case .agy:
-      [
-        "model", "plan", "permissions", "usage", "context", "credits", "config", "logout", "mcp",
-        "plugin", "skills", "agents", "clear", "resume", "fork", "rewind", "rename",
-        "remote-control", "schedule",
-      ]
+      ["usage", "schedule"]
     }
   }
 
