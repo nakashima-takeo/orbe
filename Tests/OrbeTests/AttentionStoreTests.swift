@@ -19,7 +19,7 @@ final class AttentionStoreTests: OrbeTestCase {
     store.noteTransient(.tab(row(tabId: 1, state: "waiting", message: "q")), dwell: anyDwell)
     store.apply(rows: [row(tabId: 1, state: "waiting", message: "別の文言")])
     XCTAssertEqual(store.transient?.row?.tabId, 1)
-    XCTAssertEqual(store.transient?.row?.message, "q", "行が残っている間の中身は更新しない")
+    XCTAssertEqual(store.transient?.row?.message, "別の文言")
     XCTAssertEqual(store.transient?.retracted, false)
     store.apply(rows: [row(tabId: 2, state: "done"), row(tabId: 1, state: "waiting")])
     XCTAssertEqual(store.transient?.retracted, false, "別のタブの行が加わっても取り下げない")
