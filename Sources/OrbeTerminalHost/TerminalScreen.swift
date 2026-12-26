@@ -18,6 +18,7 @@ final class TerminalScreen {
   private(set) var size: TerminalSize
   private(set) var settings: TerminalSettings
   var versionReply: HeapString?
+  private var title = TerminalTitle()
 
   init(
     size: TerminalSize, launchSettings: TerminalLaunchSettings, settings: TerminalSettings,
@@ -40,6 +41,9 @@ final class TerminalScreen {
     set(GHOSTTY_TERMINAL_OPT_PROMPT_REDRAW, to: GHOSTTY_TERMINAL_PROMPT_REDRAW_FULL)
     set(GHOSTTY_TERMINAL_OPT_PWD_LOCAL_ONLY, to: true)
     set(GHOSTTY_TERMINAL_OPT_CLIPBOARD_EXTERNAL, to: true)
+    if let url = workingDirectory.flatMap(WorkingDirectoryURL.make) {
+      set(GHOSTTY_TERMINAL_OPT_PWD, toText: url)
+    }
     setVisible(false)
     resize(size)
   }
@@ -143,6 +147,36 @@ final class TerminalScreen {
       TerminalScreen.from(userdata).onEvent?(.synchronizedOutput(isHeld))
     }
     set(GHOSTTY_TERMINAL_OPT_RENDER_HOLD, toFunction: hold)
+    let title: GhosttyTerminalTitleChangedFn = { _, userdata in
+      TerminalScreen.from(userdata).titleChanged()
+    }
+    set(GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, toFunction: title)
+    let workingDirectory: GhosttyTerminalPwdChangedFn = { _, userdata in
+      TerminalScreen.from(userdata).workingDirectoryChanged()
+    }
+    set(GHOSTTY_TERMINAL_OPT_PWD_CHANGED, toFunction: workingDirectory)
+  }
+
+  private var workingDirectory: [UInt8] {
+    WorkingDirectoryURL.path(of: bytes(GHOSTTY_TERMINAL_DATA_PWD))
+  }
+
+  private func titleChanged() {
+    let shown = title.report(
+      title: bytes(GHOSTTY_TERMINAL_DATA_TITLE), workingDirectory: workingDirectory)
+    if let shown { onEvent?(.title(shown)) }
+  }
+
+  private func workingDirectoryChanged() {
+    let path = workingDirectory
+    onEvent?(.workingDirectory(String(repairing: path)))
+    if let shown = title.report(workingDirectory: path) { onEvent?(.title(shown)) }
+  }
+
+  private func bytes(_ data: GhosttyTerminalData) -> [UInt8] {
+    var value = GhosttyString()
+    ghostty_terminal_get(terminal, data, &value)
+    return Array(UnsafeBufferPointer(start: value.ptr, count: value.len))
   }
 }
 
