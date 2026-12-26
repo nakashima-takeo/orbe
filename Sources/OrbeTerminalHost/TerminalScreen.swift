@@ -106,7 +106,7 @@ final class TerminalScreen {
     Unmanaged<TerminalScreen>.fromOpaque(userdata!).takeUnretainedValue()
   }
 
-  func set<Value>(_ option: GhosttyTerminalOption, to value: Value?) {
+  func set<Value: BitwiseCopyable>(_ option: GhosttyTerminalOption, to value: Value?) {
     guard let value else {
       ghostty_terminal_set(terminal, option, nil)
       return
