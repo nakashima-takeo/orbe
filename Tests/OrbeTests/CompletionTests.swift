@@ -103,12 +103,11 @@ final class CompletionTests: OrbeTestCase {
   }
 
   func testRedundantSoleChoiceFolderUsesCommitValue() {
-    XCTAssertTrue(
-      SurfaceView.isRedundantSoleChoice(
-        [
-          choice("src", insertValue: "src/", commitValue: "src", appendSpace: false, type: "folder")
-        ],
-        tokenText: "src"))
+    let sole = [
+      choice("src", insertValue: "src/", commitValue: "src", appendSpace: false, type: "folder")
+    ]
+    XCTAssertTrue(SurfaceView.isRedundantSoleChoice(sole, tokenText: "src"))
+    XCTAssertFalse(SurfaceView.isRedundantSoleChoice(sole, tokenText: "src/"))
   }
 
   func testRedundantSoleChoicePathPrefixComparesFullInsertValue() {
@@ -123,20 +122,5 @@ final class CompletionTests: OrbeTestCase {
 
   func testRedundantSoleChoiceIsCaseSensitive() {
     XCTAssertFalse(SurfaceView.isRedundantSoleChoice([choice("pull")], tokenText: "PULL"))
-  }
-
-  func testRedundantSoleChoiceStaysOpenForUnclosedQuotedFolder() {
-    let sole = [
-      choice(
-        "work space", insertValue: "'work space/", commitValue: "'work space'",
-        appendSpace: false, type: "folder")
-    ]
-    XCTAssertFalse(SurfaceView.isRedundantSoleChoice(sole, tokenText: "'work space"))
-  }
-
-  func testRedundantSoleChoiceMatchesEscapedLiteralTilde() {
-    let sole = [choice("~", insertValue: "\\~", appendSpace: false, type: "file")]
-    XCTAssertTrue(SurfaceView.isRedundantSoleChoice(sole, tokenText: "\\~"))
-    XCTAssertFalse(SurfaceView.isRedundantSoleChoice(sole, tokenText: "~"))
   }
 }
