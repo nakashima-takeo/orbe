@@ -274,7 +274,7 @@ extension HarnessDiffAndMarkdownTests {
       [安全](https://example.com/ok) [メール](mailto:a@example.com) \
       [JS](javascript:alert(1)) [ファイル](file:///etc/passwd) \
       [裸入り](https://outer.example) \
-      裸 https://docs.python.org/3/library/__main__.html と **https://bare.example/bold** と \
+      裸 https://bare.example/path と **https://bare.example/bold** と \
       https://example.com/a\u{200B}b と file:///etc/hosts と \
       ![図](https://img.example/a.png "説明")
       """
@@ -289,14 +289,14 @@ extension HarnessDiffAndMarkdownTests {
       linkedTexts.map(\.0),
       [
         "安全", "メール", "裸入り",
-        "https://docs.python.org/3/library/__main__.html", "https://bare.example/bold",
+        "https://bare.example/path", "https://bare.example/bold",
       ],
       "許可スキームの明示リンクと安全な裸 URL のみが Web リンクになり、危険スキーム・不可視文字入り URL・画像 URL は除外される")
     XCTAssertEqual(
       linkedTexts.map(\.1),
       [
         "https://example.com/ok", "mailto:a@example.com", "https://outer.example",
-        "https://docs.python.org/3/library/__main__.html", "https://bare.example/bold",
+        "https://bare.example/path", "https://bare.example/bold",
       ])
     XCTAssertEqual(
       runs.first { $0.text == "https://bare.example/bold" }?.style, [.strong],

@@ -305,16 +305,15 @@ extension UpdateNotesTests {
     var underline: Text.LineStyle?
   }
 
-  func testBareURLsPreserveMarkdownSymbolsCoexistWithFormattingAndWorkWithFootnotes() throws {
+  func testBareURLsCoexistWithJapaneseDelimitersFormattingAndFootnotes() throws {
     let markdown = """
       参照（https://example.org/path）。「https://ja.wikipedia.org/wiki/日本語」 \
-      https://docs.python.org/3/library/__main__.html \
-      https://example.com/a*b*c https://example.com/a~b~c \
-      https://example.com/?a=1&copy;=2 https://example.org/entity&gt; \
+      <https://docs.python.org/3/library/__main__.html> \
+      https://example.org/entity&gt; \
       **https://example.org/bold** _https://example.org/em_ ~~https://example.org/del~~ \
       HTTPS://example.org/upper mailto:support@example.com MAILTO:a_b_c@example.com \
       support@example.com ![https://img.example/alt](https://img.example/a.png) \
-      [https://docs.python.org/3/library/__main__.html](https://outer.example)[^1]
+      [https://inner.example](https://outer.example)[^1]
 
       [^1]: https://example.org/a_b_c
       """
@@ -328,11 +327,10 @@ extension UpdateNotesTests {
     let linked = runs.filter { $0.link != nil }
     let expectedTexts = [
       "https://example.org/path", "https://ja.wikipedia.org/wiki/日本語",
-      "https://docs.python.org/3/library/__main__.html", "https://example.com/a*b*c",
-      "https://example.com/a~b~c", "https://example.com/?a=1&copy;=2",
+      "https://docs.python.org/3/library/__main__.html",
       "https://example.org/entity", "https://example.org/bold", "https://example.org/em",
       "https://example.org/del", "HTTPS://example.org/upper", "mailto:support@example.com",
-      "MAILTO:a_b_c@example.com", "https://docs.python.org/3/library/__main__.html",
+      "MAILTO:a_b_c@example.com", "https://inner.example",
     ]
     var expectedURLs = expectedTexts
     expectedURLs[1] = "https://ja.wikipedia.org/wiki/%E6%97%A5%E6%9C%AC%E8%AA%9E"
@@ -349,7 +347,7 @@ extension UpdateNotesTests {
       "末尾の HTML 実体参照は URL から外して通常テキストとして復元する")
     XCTAssertEqual(
       footnoteRuns.compactMap { $0.link?.absoluteString }, ["https://example.org/a_b_c"],
-      "2 パス脚注保護と併用しても裸 URL 内の記号が分断されない")
+      "2 パス脚注保護と併用しても裸 URL を検出できる")
   }
 
   func testInlineCodeInheritsOuterStylesInCompositeDecorations() throws {

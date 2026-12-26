@@ -10,7 +10,7 @@ public enum LinkDetector {
     public static let all: Schemes = [.web, .file]
   }
 
-  public enum SchemeKind: Sendable, Equatable {
+  private enum SchemeKind {
     case web
     case file
     case mailto
@@ -82,35 +82,6 @@ public enum LinkDetector {
     return result
   }
 
-  public static func isSchemeByte(_ byte: UInt8) -> Bool {
-    (byte >= 0x41 && byte <= 0x5A) || (byte >= 0x61 && byte <= 0x7A)
-      || (byte >= 0x30 && byte <= 0x39) || byte == 0x2B || byte == 0x2D || byte == 0x2E
-  }
-
-  public static func isTerminator(_ scalar: Unicode.Scalar) -> Bool {
-    if scalar.value < 0x80 {
-      switch scalar.value {
-      case 0x09...0x0D, 0x20, 0x22, 0x3C, 0x3E, 0x60: return true
-      default: return false
-      }
-    }
-    return scalar.properties.isWhitespace || nonASCIITerminators.contains(scalar)
-  }
-
-  public static func isTrailingPunctuation(_ scalar: Unicode.Scalar) -> Bool {
-    switch scalar.value {
-    case 0x21, 0x27, 0x2C, 0x2E, 0x3A, 0x3B, 0x3F: return true
-    default: return false
-    }
-  }
-
-  public static func isValidURL(
-    _ candidate: String, bodyStart: String.Index, kind: SchemeKind
-  ) -> Bool {
-    isValidBody(candidate[bodyStart...], kind: kind)
-      && URL(string: candidate, encodingInvalidCharacters: true) != nil
-  }
-
   public static func trimmingTrailingPunctuation(_ text: Substring) -> Substring {
     var candidate = text
     var unmatched: [Character: Int] = [:]
@@ -130,6 +101,28 @@ public enum LinkDetector {
       }
     }
     return candidate
+  }
+
+  private static func isSchemeByte(_ byte: UInt8) -> Bool {
+    (byte >= 0x41 && byte <= 0x5A) || (byte >= 0x61 && byte <= 0x7A)
+      || (byte >= 0x30 && byte <= 0x39) || byte == 0x2B || byte == 0x2D || byte == 0x2E
+  }
+
+  private static func isTerminator(_ scalar: Unicode.Scalar) -> Bool {
+    if scalar.value < 0x80 {
+      switch scalar.value {
+      case 0x09...0x0D, 0x20, 0x22, 0x3C, 0x3E, 0x60: return true
+      default: return false
+      }
+    }
+    return scalar.properties.isWhitespace || nonASCIITerminators.contains(scalar)
+  }
+
+  private static func isTrailingPunctuation(_ scalar: Unicode.Scalar) -> Bool {
+    switch scalar.value {
+    case 0x21, 0x27, 0x2C, 0x2E, 0x3A, 0x3B, 0x3F: return true
+    default: return false
+    }
   }
 
   private static func scanBodyEnd(in text: String, from start: String.Index) -> String.Index {

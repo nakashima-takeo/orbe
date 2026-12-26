@@ -1,5 +1,4 @@
 import Foundation
-import OrbeEditorCore
 import cmark_gfm
 import cmark_gfm_extensions
 
@@ -109,10 +108,8 @@ enum MarkdownSoftBreak: Sendable, Equatable {
 
 protocol MarkdownLinkResolver {
   associatedtype Link: Sendable & Equatable
-  var bareURLSchemes: LinkDetector.Schemes { get }
   mutating func beginInlineContainer()
   mutating func resolveDestination(_ raw: String) -> Link?
-  mutating func resolveBareURL(_ raw: String) -> Link?
   mutating func resolveInlineCode(_ code: String) -> Link?
   mutating func detectLinks(
     in text: String, continuesBefore: Bool, continuesAfter: Bool
@@ -120,9 +117,7 @@ protocol MarkdownLinkResolver {
 }
 
 extension MarkdownLinkResolver {
-  var bareURLSchemes: LinkDetector.Schemes { [] }
   mutating func beginInlineContainer() {}
-  mutating func resolveBareURL(_ raw: String) -> Link? { nil }
   mutating func resolveInlineCode(_ code: String) -> Link? { nil }
   mutating func detectLinks(
     in text: String, continuesBefore: Bool, continuesAfter: Bool
@@ -149,54 +144,38 @@ enum MarkdownParser {
       .replacingLiteral("\r\n", with: "\n")
       .replacingLiteral("\r", with: "\n")
     cmark_gfm_core_extensions_ensure_registered()
-    guard
-      let document = parseWithFootnoteProtection(
-        normalized, bareURLSchemes: resolver.bareURLSchemes)
-    else { return [] }
+    guard let document = parseWithFootnoteProtection(normalized) else { return [] }
     defer { cmark_node_free(document) }
     var converter = Converter(source: normalized, softBreak: softBreak, resolver: resolver)
     converter.walk(document)
     return converter.blocks
   }
 
-  private static func parseWithFootnoteProtection(
-    _ source: String, bareURLSchemes: LinkDetector.Schemes
-  ) -> Node? {
+  private static func parseWithFootnoteProtection(_ source: String) -> Node? {
     if source.utf8.contains("[^".utf8) {
-      guard
-        let first = parseDocument(
-          source, options: CMARK_OPT_DEFAULT | CMARK_OPT_SOURCEPOS,
-          bareURLSchemes: bareURLSchemes)
+      guard let first = parseDocument(source, options: CMARK_OPT_DEFAULT | CMARK_OPT_SOURCEPOS)
       else { return nil }
       if let escaped = MarkdownFootnotes.escapeDefinitions(in: source, document: first) {
         cmark_node_free(first)
-        return parseDocument(
-          escaped, options: CMARK_OPT_DEFAULT, bareURLSchemes: bareURLSchemes)
+        return parseDocument(escaped, options: CMARK_OPT_DEFAULT)
       }
       return first
     }
-    return parseDocument(source, options: CMARK_OPT_DEFAULT, bareURLSchemes: bareURLSchemes)
+    return parseDocument(source, options: CMARK_OPT_DEFAULT)
   }
 
-  private static func parseDocument(
-    _ source: String, options: Int32, bareURLSchemes: LinkDetector.Schemes
-  ) -> Node? {
-    MarkdownBareURL.withSyntaxExtension(for: bareURLSchemes) { bareURL in
-      guard let parser = cmark_parser_new(options) else { return nil }
-      defer { cmark_parser_free(parser) }
-      for name in extensionNames {
-        if let syntax = cmark_find_syntax_extension(name) {
-          cmark_parser_attach_syntax_extension(parser, syntax)
-        }
+  private static func parseDocument(_ source: String, options: Int32) -> Node? {
+    guard let parser = cmark_parser_new(options) else { return nil }
+    defer { cmark_parser_free(parser) }
+    for name in extensionNames {
+      if let syntax = cmark_find_syntax_extension(name) {
+        cmark_parser_attach_syntax_extension(parser, syntax)
       }
-      if let bareURL {
-        cmark_parser_attach_syntax_extension(parser, bareURL)
-      }
-      source.utf8CString.withUnsafeBufferPointer { buffer in
-        cmark_parser_feed(parser, buffer.baseAddress, buffer.count - 1)
-      }
-      return cmark_parser_finish(parser)
     }
+    source.utf8CString.withUnsafeBufferPointer { buffer in
+      cmark_parser_feed(parser, buffer.baseAddress, buffer.count - 1)
+    }
+    return cmark_parser_finish(parser)
   }
 
   static func string(_ pointer: UnsafePointer<CChar>?) -> String {

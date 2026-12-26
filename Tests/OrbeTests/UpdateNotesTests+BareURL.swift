@@ -45,78 +45,12 @@ extension UpdateNotesTests {
     try assertRuns(
       "~~**\(path)**~~。",
       [ExpectedRun(path, style: [.strong, .strikethrough], url: path), ExpectedRun("。")])
-  }
-
-  func testBareURLsPreserveInnerSymbolsAndTrackDelimiterState() throws {
-    let py = "https://docs.python.org/3/library/__main__.html"
-    try assertRuns(
-      "**\(py)**を参照", [ExpectedRun(py, style: .strong, url: py), ExpectedRun("を参照")])
-    try assertRuns(
-      "_https://example.org/a_b_。",
-      [
-        ExpectedRun("https://example.org/a_b", style: .emphasis, url: "https://example.org/a_b"),
-        ExpectedRun("。"),
-      ])
-    try assertRuns(
-      "**https://example.org/a*b**を参照",
-      [
-        ExpectedRun("https://example.org/a*b", style: .strong, url: "https://example.org/a*b"),
-        ExpectedRun("を参照"),
-      ])
-    try assertRuns(
-      "~~https://example.com/a~b~~を参照",
-      [
-        ExpectedRun(
-          "https://example.com/a~b", style: .strikethrough, url: "https://example.com/a~b"),
-        ExpectedRun("を参照"),
-      ])
-    try assertTrailingDelimiterPreservationAndStateReset()
-  }
-
-  private func assertTrailingDelimiterPreservationAndStateReset() throws {
-    try assertRuns(
-      "https://example.org/a_b_ https://en.wikipedia.org/wiki/A* https://example.org/a~",
-      [
-        ExpectedRun("https://example.org/a_b_", url: "https://example.org/a_b_"),
-        ExpectedRun(" "),
-        ExpectedRun("https://en.wikipedia.org/wiki/A*", url: "https://en.wikipedia.org/wiki/A*"),
-        ExpectedRun(" "),
-        ExpectedRun("https://example.org/a~", url: "https://example.org/a~"),
-      ])
-    try assertRuns(
-      "**https://example.org/a_**",
-      [ExpectedRun("https://example.org/a_", style: .strong, url: "https://example.org/a_")])
-    try assertRuns(
-      "**太字** https://example.com/a*b*c",
-      [
-        ExpectedRun("太字", style: .strong),
-        ExpectedRun(" "),
-        ExpectedRun("https://example.com/a*b*c", url: "https://example.com/a*b*c"),
-      ])
     try assertRuns(
       "**https://example.org/a**https://example.org/b",
       [
         ExpectedRun("https://example.org/a", style: .strong, url: "https://example.org/a"),
         ExpectedRun("https://example.org/b", url: "https://example.org/b"),
       ])
-    try assertRuns(
-      "*前 [**https://example.org/a](https://example.org/r) https://example.org/b**c*",
-      [
-        ExpectedRun("前 ", style: .emphasis),
-        ExpectedRun(
-          "**https://example.org/a", style: .emphasis, url: "https://example.org/r"),
-        ExpectedRun(" ", style: .emphasis),
-        ExpectedRun(
-          "https://example.org/b**c", style: .emphasis, url: "https://example.org/b**c"),
-      ])
-    try assertRuns(
-      "**https://example.org/a\n\na*https://example.org/b**c*",
-      [
-        ExpectedRun("a"),
-        ExpectedRun(
-          "https://example.org/b**c", style: .emphasis, url: "https://example.org/b**c"),
-      ],
-      paragraphIndex: 1)
   }
 
   func testBareURLsSeparateAdjacentMarkdownLinksAndImages() throws {
@@ -213,36 +147,34 @@ extension UpdateNotesTests {
     try assertRuns(
       "(\(a)\\))", [ExpectedRun("("), ExpectedRun(a, url: a), ExpectedRun("))")])
     try assertRuns(
-      "\(a)\\. \(a)\\<b https\\://example.com",
+      "\(a)\\. \(a)\\<b",
       [
         ExpectedRun(a, url: a),
         ExpectedRun(". "),
         ExpectedRun(a, url: a),
-        ExpectedRun("<b https://example.com"),
+        ExpectedRun("<b"),
       ])
   }
 
-  func testBareURLsTrimOnlyRealHTMLEntitiesAtEnd() throws {
+  func testBareURLsHandleHTMLEntitiesAndNonEntities() throws {
     let a = "https://example.org/a"
     let dl = "https://example.org/download?format=csv&download"
     try assertRuns("\(dl);", [ExpectedRun(dl, url: dl), ExpectedRun(";")])
     try assertRuns(
-      "\(a)&#62; \(a)&#x3E; \(a)&gt; \(a)&frac12;",
+      "\(a)&#62; \(a)&#x3E; \(a)&gt;",
       [
         ExpectedRun(a, url: a), ExpectedRun("> "),
         ExpectedRun(a, url: a), ExpectedRun("> "),
-        ExpectedRun(a, url: a), ExpectedRun("> "),
-        ExpectedRun(a, url: a), ExpectedRun("½"),
+        ExpectedRun(a, url: a), ExpectedRun(">"),
       ])
     try assertRuns("\(a)&gt;;", [ExpectedRun(a, url: a), ExpectedRun(">;")])
     try assertRuns(
       "**\(a)&gt;**", [ExpectedRun(a, style: .strong, url: a), ExpectedRun(">", style: .strong)])
     try assertRuns(
-      "\(a)\\&gt; https://example.com/?a=1&copy;=2",
+      "\(a)\\&gt;",
       [
         ExpectedRun("\(a)&gt", url: "\(a)&gt"),
-        ExpectedRun("; "),
-        ExpectedRun("https://example.com/?a=1&copy;=2", url: "https://example.com/?a=1&copy;=2"),
+        ExpectedRun(";"),
       ])
   }
 

@@ -86,8 +86,6 @@ extension MarkdownParser {
       case CMARK_NODE_IMAGE:
         imageDepth += 1
         appendInlineRun("![")
-      case CMARK_NODE_CUSTOM_INLINE:
-        appendBareURL(MarkdownParser.string(cmark_node_get_on_enter(node)))
       case CMARK_NODE_HTML_INLINE:
         appendInlineRun(MarkdownHTMLComments.strip(MarkdownFootnotes.literal(node)))
       default:
@@ -342,17 +340,6 @@ extension MarkdownParser.Converter {
     if cursor < string.endIndex {
       appendInlineRun(String(string[cursor..<string.endIndex]))
     }
-  }
-
-  private mutating func appendBareURL(_ raw: String) {
-    guard collectingInlines, !raw.isEmpty else { return }
-    guard links.isEmpty, imageDepth == 0, let link = resolver.resolveBareURL(raw) else {
-      appendInlineRun(raw)
-      return
-    }
-    links.append(ActiveLink(link: link))
-    appendInlineRun(raw)
-    links.removeLast()
   }
 
   private static func continuesLine(_ sibling: MarkdownParser.Node?) -> Bool {
