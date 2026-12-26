@@ -75,11 +75,11 @@ let package = Package(
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(
-      name: "OrbePtySpawn"
+      name: "OrbeHostPosix"
     ),
     .target(
       name: "OrbeTerminalHost",
-      dependencies: ["GhosttyVt", "OrbePtySpawn", "OrbeTerminalCore", "OrbeTerminalWire"],
+      dependencies: ["GhosttyVt", "OrbeHostPosix", "OrbeTerminalCore", "OrbeTerminalWire"],
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(

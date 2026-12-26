@@ -1,5 +1,5 @@
-#ifndef ORBE_PTY_SPAWN_H
-#define ORBE_PTY_SPAWN_H
+#ifndef ORBE_HOST_POSIX_H
+#define ORBE_HOST_POSIX_H
 
 #include <sys/ioctl.h>
 #include <sys/types.h>

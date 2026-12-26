@@ -1,5 +1,5 @@
 import Foundation
-import OrbePtySpawn
+import OrbeHostPosix
 import OrbeTerminalCore
 
 struct RunningShell {
