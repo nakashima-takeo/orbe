@@ -4,20 +4,12 @@ import XCTest
 @testable import Orbe
 
 final class TerminalTabTests: OrbeTestCase {
-  func testCloseFiresOnCloseCarryingOrigin() {
-    for origin in [TabCloseOrigin.gesture, .process, .controlAPI] {
-      let tab = WorkspaceTab.alone(cwd: "/tmp")
-      let exp = expectation(description: "onClose fires for \(origin)")
-      var received: TabCloseOrigin?
-      tab.onClose = {
-        received = $0
-        exp.fulfill()
-      }
-      tab.close(origin: origin)
-      XCTAssertNil(received, "閉鎖要求の中では発火しない（要求元が戻ってから）")
-      wait(for: [exp], timeout: 1.0)
-      XCTAssertEqual(received, origin, "close の発火源をそのまま上位へ渡す")
-    }
+  func testCloseRequestFromTheTerminalFiresOnCloseAsProcess() {
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    var received: [TabCloseOrigin] = []
+    tab.onClose = { received.append($0) }
+    tab.report(.closeRequested)
+    XCTAssertEqual(received, [.process], "端末からの閉じる要求は、プロセスの終了として上位へ渡す")
   }
 
   func testCloseTabChromeActionRequestsWindowCommand() {

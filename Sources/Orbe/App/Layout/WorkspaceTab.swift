@@ -250,10 +250,6 @@ final class WorkspaceTab {
     onTitleChange?()
   }
 
-  func close(origin: TabCloseOrigin) {
-    DispatchQueue.main.async { [weak self] in self?.onClose?(origin) }
-  }
-
   func tabState() -> TabState {
     switch body {
     case .terminal(let b):
