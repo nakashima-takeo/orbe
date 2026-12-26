@@ -39,19 +39,21 @@ extension EditorTypingPerfTests {
       (document.text.substring(NSRange(location: 0, length: baseLength)) as NSString)
       .range(of: needle)
     view.perform(NSSelectorFromString("selectHighlights:"), with: nil)
+    view.moveRight(nil)
     let cursors = surface.cursorSelections.count
     XCTAssertEqual(cursors, expected, "前提: カーソルの数")
+    XCTAssertTrue(surface.cursorSelections.allSatisfy { $0.length == 0 }, "前提: 選択を畳んでから測る")
     view.keyDown(with: .key("a", []))
     restoreMultiCursor(opened, view: view, baseLength: baseLength, matches: matches)
     let cpu = measureKeys(
       String(repeating: "abcd ", count: 13).map(String.init), on: view, interval: 0.02)
+    XCTAssertEqual(opened.pane.search.matches.count, matches, "前提: 打鍵中も検索一致を維持する")
     reportPerf(
       "1MB cursors \(cursors) find \(matches)", "multi-cursor keystroke-main", cpu, digits: 2)
     assertKeystrokeGate(cpu, medianLimit: medianLimit, p95Limit: p95Limit, "\(expected) 本: 打鍵 1 回")
     restoreMultiCursor(opened, view: view, baseLength: baseLength, matches: matches)
-    view.moveRight(nil)
     XCTAssertEqual(surface.cursorSelections.count, expected, "前提: カーソルの数")
-    XCTAssertTrue(surface.cursorSelections.allSatisfy { $0.length == 0 }, "前提: 選択を畳んでから改行を測る")
+    XCTAssertTrue(surface.cursorSelections.allSatisfy { $0.length == 0 }, "前提: 選択を畳んだまま改行を測る")
     document.baseline = document.text.substring(NSRange(location: 0, length: document.text.length))
     pumpMain(until: { document.hunksAreCurrent }, timeout: 60, "baseline との差が届く")
     let enter = measureMultiCursorEnters(

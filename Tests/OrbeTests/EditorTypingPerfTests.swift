@@ -88,42 +88,70 @@ final class EditorTypingPerfTests: OrbeTestCase {
     XCTAssertNotNil(surface.snapshot(), "\(label): 前提: 打鍵の前に見えている行を描ける")
     view.keyDown(with: .key("x", []))
     rewind(document, surface: surface, view: view, toLength: baseLength, caret: caret)
-    var cpu: [Double] = []
-    var wall: [Double] = []
+    var keystrokes = MainTimes()
     for character in String(repeating: "let value = compute(offset) ok ", count: 5) {
-      let began = (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime())
-      view.keyDown(with: .key(String(character), []))
-      cpu.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began.0) / 1e6)
-      wall.append((CACurrentMediaTime() - began.1) * 1000)
+      keystrokes.append(measureMain { view.keyDown(with: .key(String(character), [])) })
       RunLoop.main.run(until: Date().addingTimeInterval(0.005))
     }
-    reportPerf(label, "keystroke-main (baseline あり)", cpu, digits: 3)
-    reportPerf(label, "keystroke-main-wall (参考)", wall, digits: 3)
-    assertKeystrokeGate(cpu, medianLimit: 1.0, p95Limit: 1.5, "\(label): 打鍵 1 回")
+    reportPerf(label, "keystroke-main (baseline あり)", keystrokes.cpu, digits: 3)
+    reportPerf(label, "keystroke-main-wall (参考)", keystrokes.wall, digits: 3)
+    assertKeystrokeGate(keystrokes.cpu, medianLimit: 1.0, p95Limit: 1.5, "\(label): 打鍵 1 回")
     rewind(document, surface: surface, view: view, toLength: baseLength, caret: caret)
     XCTAssertNotNil(surface.snapshot(), "\(label): 前提: 変換の前に見えている行を描ける")
     try warmUpComposition(in: opened)
-    let composing = try compose(into: opened, cycles: 65)
-    reportPerf(
-      label, "composition-main 続き (baseline あり)", composing.continuing.cpu, digits: 3)
-    reportPerf(
-      label, "composition-main 始まり (baseline あり)", composing.starting.cpu, digits: 3)
-    reportPerf(
-      label, "composition-main-wall 続き (参考)", composing.continuing.wall, digits: 3)
-    reportPerf(
-      label, "composition-main-wall 始まり (参考)", composing.starting.wall, digits: 3)
-    assertKeystrokeGate(
-      composing.continuing.cpu, medianLimit: 1.0, p95Limit: 1.5,
-      "\(label): 変換の続きの呼び出し 1 回（読み返し込み）")
-    assertKeystrokeGate(
-      composing.starting.cpu, medianLimit: 1.0, p95Limit: 1.5,
-      "\(label): 変換の始まりの呼び出し 1 回（読み返し込み）")
+    gateComposition(try compose(into: opened, cycles: 65), label: label)
     opened.window.orderOut(nil)
   }
 
   private struct MainTimes {
     var cpu: [Double] = []
     var wall: [Double] = []
+
+    mutating func append(_ sample: (cpu: Double, wall: Double)) {
+      cpu.append(sample.cpu)
+      wall.append(sample.wall)
+    }
+  }
+
+  private struct CompositionTimes {
+    var starting = MainTimes()
+    var continuing = MainTimes()
+    var committing = MainTimes()
+  }
+
+  private func measureMain(_ body: () -> Void) -> (cpu: Double, wall: Double) {
+    let began = (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime())
+    body()
+    return (
+      Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began.0) / 1e6,
+      (CACurrentMediaTime() - began.1) * 1000
+    )
+  }
+
+  private struct CompositionSeries {
+    let times: MainTimes
+    let name: String
+    let subject: String
+  }
+
+  private func gateComposition(_ times: CompositionTimes, label: String) {
+    let series = [
+      CompositionSeries(
+        times: times.continuing, name: "続き", subject: "続きの呼び出し 1 回（読み返し込み）"),
+      CompositionSeries(
+        times: times.starting, name: "始まり", subject: "始まりの呼び出し 1 回（読み返し込み）"),
+      CompositionSeries(times: times.committing, name: "確定", subject: "確定の呼び出し 1 回"),
+    ]
+    for item in series {
+      reportPerf(label, "composition-main \(item.name) (baseline あり)", item.times.cpu, digits: 3)
+    }
+    for item in series {
+      reportPerf(label, "composition-main-wall \(item.name) (参考)", item.times.wall, digits: 3)
+    }
+    for item in series {
+      assertKeystrokeGate(
+        item.times.cpu, medianLimit: 1.0, p95Limit: 1.5, "\(label): 変換の\(item.subject)")
+    }
   }
 
   private func rewind(
@@ -154,9 +182,7 @@ final class EditorTypingPerfTests: OrbeTestCase {
   }
 
   @discardableResult
-  private func compose(into opened: OpenedEditor, cycles: Int = 65) throws -> (
-    starting: MainTimes, continuing: MainTimes
-  ) {
+  private func compose(into opened: OpenedEditor, cycles: Int = 65) throws -> CompositionTimes {
     let document = opened.document
     let surface = document.surface
     let view = try XCTUnwrap(surface.placeView as? MetalTextView)
@@ -164,38 +190,31 @@ final class EditorTypingPerfTests: OrbeTestCase {
     let baseLength = document.text.length
     let whole = NSRange(location: NSNotFound, length: 0)
     let committed = String(repeating: "か", count: 20)
-    var starting = MainTimes()
-    var continuing = MainTimes()
+    var times = CompositionTimes()
     for cycle in 0..<cycles {
       for length in [1, 3, 7, 11, 15, 19] {
         let reading = String(repeating: "か", count: length)
-        let began = (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime())
-        client.setMarkedText(
-          reading, selectedRange: NSRange(location: length / 2, length: (length + 1) / 2),
-          replacementRange: whole)
-        readBackComposition(from: client)
-        let cpu = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began.0) / 1e6
-        let wall = (CACurrentMediaTime() - began.1) * 1000
-        if length == 1 {
-          starting.cpu.append(cpu)
-          starting.wall.append(wall)
-        } else {
-          continuing.cpu.append(cpu)
-          continuing.wall.append(wall)
+        let sample = measureMain {
+          client.setMarkedText(
+            reading, selectedRange: NSRange(location: length / 2, length: (length + 1) / 2),
+            replacementRange: whole)
+          readBackComposition(from: client)
         }
+        if length == 1 { times.starting.append(sample) } else { times.continuing.append(sample) }
         RunLoop.main.run(until: Date().addingTimeInterval(0.003))
       }
-      client.insertText(committed, replacementRange: whole)
+      times.committing.append(measureMain { client.insertText(committed, replacementRange: whole) })
       if (cycle + 1).isMultiple(of: 3) {
         while document.text.length > baseLength, view.undoManager?.canUndo == true {
           view.undo(nil)
         }
+        XCTAssertEqual(document.text.length, baseLength)
         surface.markUndoBoundary()
         XCTAssertTrue(document.waitUntilCaughtUp(timeout: 60))
       }
       RunLoop.main.run(until: Date().addingTimeInterval(0.003))
     }
-    return (starting, continuing)
+    return times
   }
 
   private func readBackComposition(from client: NSTextInputClient) {
