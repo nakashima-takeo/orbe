@@ -1,5 +1,6 @@
 import AppKit
 import OrbeEditorCore
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -142,6 +143,35 @@ extension HarnessTerminationAndCloseGateTests {
         try wc.harnessConversationStore.loadStash(scope: .conversation(body.conversationId))
           .map(\.text),
         testCase.expected, testCase.name)
+    }
+  }
+
+  func testTerminationIncludesMarkedTextBeforeTextDidChange() throws {
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
+    ])
+    let tab = try openDraft(in: wc)
+    let body = try XCTUnwrap(tab.harnessBody)
+    let stream = try XCTUnwrap(body.hostView.streamModel)
+    pumpMain(until: { stream.focusCoordinator.composerTextView != nil }, "入力欄の表示")
+    let textView = try XCTUnwrap(stream.focusCoordinator.composerTextView)
+    wc.window.makeFirstResponder(textView)
+    textView.insertText("本文", replacementRange: textView.selectedRange())
+    textView.setMarkedText(
+      "へんかん", selectedRange: NSRange(location: 4, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    flush(wc.window)
+    XCTAssertEqual(textView.string, "本文へんかん")
+    XCTAssertTrue(textView.hasMarkedText())
+    XCTAssertTrue(stream.composer.isComposing)
+    wc.finalizeHarnessForTermination()
+
+    let store = HarnessConversationStore.open(holding: [body.conversationId.uuidString])
+    defer { store.close() }
+    let scope = HarnessConversationScope.conversation(body.conversationId)
+    let restored = try XCTUnwrap(store.loadComposerDraft(scope: scope))
+    XCTExpectFailure("終了時の書きかけから変更通知前の変換中文字が欠落") {
+      XCTAssertEqual(restored, "本文へんかん")
     }
   }
 
