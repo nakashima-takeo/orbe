@@ -21,7 +21,7 @@ JavaScriptCore に埋め込んだこのバンドルが算出する（`Sources/Or
 src/
   engine.ts            エントリ（host が __orbe_run() で同期駆動。__orbe_result に JSON）
   runtime/             inshellisense src/runtime の trim・改変
-  utils/               trim 版（shell/path/unicode/log/config）
+  utils/               trim 版（shell/path/log/config）
   native/exec.ts       __orbe_exec / readdir / accessDir のアダプタ
   specs/index.ts       curated spec registry
 build.mjs              esbuild 設定（curated specs を 1 ファイルへ束ねる）
@@ -53,7 +53,7 @@ git add ../../app/completion-engine.js
 
 - inshellisense: `9c7f5fd1cf674f95605cb476814ace27df1aa224`
   （`src/runtime/{model,parser,suggestion,generator,template,runtime,utils}.ts`・
-  `src/utils/{unicode,shell}.ts` 由来。上流の著作権ヘッダは各ファイル冒頭に保持する）
+  `src/utils/shell.ts` 由来。上流の著作権ヘッダは各ファイル冒頭に保持する）
 - @withfig/autocomplete: npm `2.692.3`（prebuilt specs。git `aef52acff84c45edde61ae610cc2c964802b9a38`）
 - @fig/autocomplete-generators: npm `2.4.0`
 

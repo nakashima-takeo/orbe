@@ -11,13 +11,24 @@ final class CompletionEngineTests: OrbeTestCase {
       access: @escaping (String) -> Bool = { _ in true },
       readdir: @escaping (String) -> [(name: String, isDirectory: Bool)] = { _ in [] }
     ) {
+      self.init(execWithCwd: { command, _ in exec(command) }, access: access, readdir: readdir)
+    }
+
+    init?(
+      execWithCwd: @escaping (String, String) -> String,
+      access: @escaping (String) -> Bool = { _ in true },
+      readdir: @escaping (String) -> [(name: String, isDirectory: Bool)] = { _ in [] },
+      home: String = "/tmp"
+    ) {
       let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       let bundle = root.appendingPathComponent("app/completion-engine.js")
       guard let source = try? String(contentsOf: bundle, encoding: .utf8), let ctx = JSContext()
       else { return nil }
       ctx.exceptionHandler = { _, exc in XCTFail("JS exception: \(exc?.toString() ?? "?")") }
-      let execBlock: @convention(block) (String, String) -> String = { command, _ in exec(command) }
+      let execBlock: @convention(block) (String, String) -> String = { command, cwd in
+        execWithCwd(command, cwd)
+      }
       ctx.setObject(execBlock, forKeyedSubscript: "__orbe_exec" as NSString)
       let accessBlock: @convention(block) (String) -> Bool = { access($0) }
       ctx.setObject(accessBlock, forKeyedSubscript: "__orbe_access" as NSString)
@@ -25,7 +36,7 @@ final class CompletionEngineTests: OrbeTestCase {
         readdir(dir).map { ["name": $0.name, "isDirectory": $0.isDirectory] }
       }
       ctx.setObject(readdirBlock, forKeyedSubscript: "__orbe_readdir" as NSString)
-      ctx.setObject("/tmp", forKeyedSubscript: "__orbe_home" as NSString)
+      ctx.setObject(home, forKeyedSubscript: "__orbe_home" as NSString)
       ctx.evaluateScript(source)
       self.ctx = ctx
     }
@@ -39,6 +50,16 @@ final class CompletionEngineTests: OrbeTestCase {
         let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
       else { return [:] }
       return obj
+    }
+
+    func completeResult(_ buffer: String, cwd: String = "/tmp") -> CompletionResult {
+      ctx.setObject(buffer, forKeyedSubscript: "__orbe_buffer" as NSString)
+      ctx.setObject(cwd, forKeyedSubscript: "__orbe_cwd" as NSString)
+      ctx.evaluateScript("__orbe_run()")
+      guard let v = ctx.objectForKeyedSubscript("__orbe_result"), !v.isNull,
+        let json = v.toString()
+      else { return .empty }
+      return CompletionEngine.decodeResult(from: json)
     }
   }
 
