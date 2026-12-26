@@ -18,6 +18,8 @@ extension DesignSceneFixtures {
         "リリースノートを、対応している地域の言語ごとに生成し、用語集と照合してから、公開前の確認に出せる形へまとめる"
       ),
       ("release-notes", ""),
+      ("config", "Open the settings screen"),
+      ("update-config", "Edit the settings file in the current project"),
     ]
     let bundled = (1...58).map {
       ("toolbox:task-\($0)", "Run the bundled maintenance task \($0) for the current project")

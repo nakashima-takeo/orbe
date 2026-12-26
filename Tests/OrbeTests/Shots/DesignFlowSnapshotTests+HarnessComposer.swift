@@ -44,6 +44,12 @@ extension DesignFlowSnapshotTests {
             model.composer.moveSlashSelection(delta: -1)
           }),
         InteractiveFlowStep(
+          label: "slash_hidden_partial_name",
+          action: { model.composer.updateDraftFromUser("/confi") }),
+        InteractiveFlowStep(
+          label: "slash_hidden_full_name",
+          action: { model.composer.updateDraftFromUser("/config") }),
+        InteractiveFlowStep(
           label: "slash_filtered",
           action: { model.composer.updateDraftFromUser("/sec") }),
         InteractiveFlowStep(
