@@ -34,12 +34,13 @@ struct WorktreeNewBranchRules: Equatable {
   }
 
   private static func hasBranchPrefix(_ target: String, prefix: String) -> Bool {
-    let targetBytes = target.utf8
-    let prefixBytes = prefix.utf8
-    guard targetBytes.count > prefixBytes.count, targetBytes.starts(with: prefixBytes) else {
-      return false
-    }
-    let slashIndex = targetBytes.index(targetBytes.startIndex, offsetBy: prefixBytes.count)
-    return targetBytes[slashIndex] == UInt8(ascii: "/")
+    let targetParts = target.unicodeScalars.split(
+      separator: "/", omittingEmptySubsequences: false
+    ).map(String.init)
+    let prefixParts = prefix.unicodeScalars.split(
+      separator: "/", omittingEmptySubsequences: false
+    ).map(String.init)
+    return targetParts.count > prefixParts.count
+      && zip(targetParts, prefixParts).allSatisfy(==)
   }
 }
