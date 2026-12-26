@@ -67,24 +67,6 @@ extension HarnessDiffAndMarkdownTests {
     XCTAssertEqual(collectParagraphTexts(in: cappedBlocks), ["outer", "inner"])
   }
 
-  func testMarkdownParserSoftBreakSpaceAndInvalidLinkInlineCodeSuppression() {
-    let softAndHard = MarkdownParser.parse(
-      "行1\n行2  \n行3", softBreak: .space, resolver: HarnessMarkdownLinkResolver())
-    XCTAssertEqual(
-      softAndHard,
-      [.paragraph(runs: [HarnessMarkdownInlineRun("行1 行2\n行3")])],
-      "softBreak: .space はソフト改行のみ空白へ畳み、ハード改行は維持する")
-
-    let invalidLinkCode = MarkdownParser.parse(
-      "[`Sources/a.swift`](javascript:alert(1))",
-      softBreak: .space,
-      resolver: HarnessMarkdownLinkResolver())
-    XCTAssertEqual(
-      invalidLinkCode,
-      [.paragraph(runs: [HarnessMarkdownInlineRun("Sources/a.swift", style: .code, link: nil)])],
-      "無効リンク内のインラインコードは自動リンク化を抑止する")
-  }
-
   private func assertHeadingsAndEmptyHeadingExclusion() {
     let source = """
       # 見出し 1
@@ -280,6 +262,11 @@ extension HarnessDiffAndMarkdownTests {
     XCTAssertEqual(blocks[1], .thematicBreak)
     guard case .paragraph(let p2) = blocks[2] else { return XCTFail("段落 2 でない") }
     XCTAssertEqual(p2.plainText, "b\nc")
+    XCTAssertEqual(
+      MarkdownParser.parse(
+        "行1\n行2  \n行3", softBreak: .space, resolver: HarnessMarkdownLinkResolver()),
+      [.paragraph(runs: [HarnessMarkdownInlineRun("行1 行2\n行3")])],
+      "softBreak: .space はソフト改行のみ空白へ畳み、ハード改行は維持する")
   }
 
   private func assertLinkFilteringAutolinksAndImageFallback() throws {
@@ -323,6 +310,18 @@ extension HarnessDiffAndMarkdownTests {
         HarnessMarkdownInlineRun(
           "https://inner.example", link: HarnessMarkdownLinkSpan(link: .web(outer), id: 0))
       ])
+
+    let invalidLink = HarnessMarkdown.blocks(
+      "[https://inner.example と Sources/a.swift と `Sources/b.swift`](javascript:alert(1))")
+    XCTAssertEqual(
+      invalidLink,
+      [
+        .paragraph(runs: [
+          HarnessMarkdownInlineRun("https://inner.example と Sources/a.swift と ", link: nil),
+          HarnessMarkdownInlineRun("Sources/b.swift", style: .code, link: nil),
+        ])
+      ],
+      "無効リンク内では本文の裸 URL・ローカルパスおよびインラインコードの自動リンク化を抑止する")
   }
 
   private func assertHTMLCommentsStrippedAndCodeFenceSanitized() {

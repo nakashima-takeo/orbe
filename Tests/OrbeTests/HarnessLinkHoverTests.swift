@@ -46,6 +46,14 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     let rejected = runs.first { $0.text.contains("拒否") }
     XCTAssertNil(rejected?.link)
     XCTAssertNil(rejected?.link?.id)
+
+    let withLeadingLink = HarnessMarkdown.blocks(
+      "[先行](https://example.com/lead)\n\n[後続](https://example.com/tail)")
+    let withoutLeadingLink = HarnessMarkdown.blocks(
+      "先行\n\n[後続](https://example.com/tail)")
+    XCTAssertEqual(
+      withLeadingLink.last, withoutLeadingLink.last,
+      "先行段落のリンク有無で後続段落のブロック表現と linkId が変わらない")
   }
 
   func testTextKitGeometryBoundaryKernFourCasesAndH1CodeChipFit() throws {
