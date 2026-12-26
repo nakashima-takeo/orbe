@@ -11,19 +11,19 @@ public struct TerminalSettings: Equatable, Sendable {
     }
   }
 
-  public enum ColorScheme: Equatable, Sendable {
+  public enum ColorScheme: CaseIterable, Sendable {
     case light
     case dark
   }
 
-  public enum CursorStyle: Equatable, Sendable {
+  public enum CursorStyle: CaseIterable, Sendable {
     case bar
     case block
     case underline
     case hollowBlock
   }
 
-  public enum CursorBlink: Equatable, Sendable {
+  public enum CursorBlink: CaseIterable, Sendable {
     case unset
     case blinking
     case steady

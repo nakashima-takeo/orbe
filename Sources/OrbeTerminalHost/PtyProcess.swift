@@ -2,21 +2,6 @@ import Foundation
 import OrbePtySpawn
 import OrbeTerminalCore
 
-public struct ShellExit: Equatable, Sendable {
-  public enum Status: Equatable, Sendable {
-    case code(Int32)
-    case signal(Int32)
-
-    init(waitStatus: Int32) {
-      let signal = waitStatus & 0x7f
-      self = signal == 0 ? .code((waitStatus >> 8) & 0xff) : .signal(signal)
-    }
-  }
-
-  public let status: Status
-  public let runtime: Duration
-}
-
 struct RunningShell {
   let pty: Int32
   let pid: pid_t
@@ -247,6 +232,13 @@ final class PtyProcess: @unchecked Sendable {
       onOutput = nil
       onExit = nil
     }
+  }
+}
+
+extension ShellExit.Status {
+  fileprivate init(waitStatus: Int32) {
+    let signal = waitStatus & 0x7f
+    self = signal == 0 ? .code((waitStatus >> 8) & 0xff) : .signal(signal)
   }
 }
 

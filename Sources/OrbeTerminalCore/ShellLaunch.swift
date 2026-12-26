@@ -29,7 +29,7 @@ public struct TerminalSize: Equatable, Sendable {
 }
 
 public struct TerminalLaunchSettings: Equatable, Sendable {
-  public enum GraphemeWidth: Equatable, Sendable {
+  public enum GraphemeWidth: CaseIterable, Sendable {
     case unicode
     case legacy
   }
