@@ -35,10 +35,11 @@ final class HarnessCLICommandTests: OrbeTestCase {
     let commands = commands(.codex, ["$deploy", "compact"])
     func prompt(_ delivery: HarnessDelivery) -> String { delivery.promptText(using: commands) }
 
-    XCTAssertEqual(prompt(HarnessMessages.humanMessage(" \n/deploy  prod\n2")), "$deploy  prod\n2")
-    XCTAssertEqual(prompt(HarnessMessages.humanMessage(" /compact")), "/compact")
+    XCTAssertEqual(
+      prompt(HarnessMessages.humanMessage(" \n/deploy  prod\n2 \n")), "$deploy  prod\n2")
+    XCTAssertEqual(prompt(HarnessMessages.humanMessage(" /compact ")), "/compact")
     XCTAssertEqual(prompt(HarnessMessages.humanMessage("/unknown a")), "/unknown a")
-    XCTAssertEqual(prompt(HarnessMessages.humanMessage(" a /deploy")), " a /deploy")
+    XCTAssertEqual(prompt(HarnessMessages.humanMessage(" a /deploy ")), " a /deploy ")
     XCTAssertEqual(prompt(HarnessMessages.humanMessage("/ deploy")), "/ deploy")
     XCTAssertEqual(prompt(HarnessMessages.jobPrompt("/deploy")), "/deploy")
     XCTAssertEqual(

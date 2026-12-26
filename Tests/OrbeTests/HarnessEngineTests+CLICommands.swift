@@ -39,12 +39,12 @@ extension HarnessEngineTests {
     let hub = try startHubHoldingFirstTurn(log: log)
     defer { Support.shutdown(hub) }
 
-    for text in ["A", "B", " /unlisted x", "/y", "C"] { hub.submitHuman(text) }
+    for text in ["A", "B", " /unlisted x \n", "/y", "C"] { hub.submitHuman(text) }
     try finishFirstTurn(of: hub)
     Support.waitForOutcomes(in: hub, atLeast: 5)
 
     XCTAssertEqual(
-      shownDeliveries(hub), [["!permission gate"], ["A", "B"], [" /unlisted x"], ["/y"], ["C"]])
+      shownDeliveries(hub), [["!permission gate"], ["A", "B"], [" /unlisted x \n"], ["/y"], ["C"]])
     XCTAssertEqual(Array(log.texts.suffix(3)), ["/unlisted x", "/y", "C"])
   }
 
