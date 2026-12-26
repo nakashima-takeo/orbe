@@ -104,7 +104,7 @@ import SwiftUI
     case .attentionPalette: attentionPalette?.focus()
     case .closedAgentsPalette: closedAgentsPalette?.focus()
     case .onboarding: onboarding?.focus()
-    case .updateChanges: update?.focusChanges()
+    case .updateChanges: break
     case .help: help?.focus()
     case .tabAddMenu: tabAddMenu?.focus()
     case .harnessModelPalette: MainActor.assumeIsolated { harnessModelPalette?.focus() }

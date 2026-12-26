@@ -163,12 +163,18 @@ enum HarnessMarkdownLink: Sendable, Equatable {
 struct HarnessMarkdownLinkResolver: MarkdownLinkResolver {
   private var nextLinkId = 0
 
+  var bareURLSchemes: LinkDetector.Schemes { [.web] }
+
   mutating func beginInlineContainer() {
     nextLinkId = 0
   }
 
   mutating func resolveDestination(_ raw: String) -> HarnessMarkdownLinkSpan? {
     HarnessMarkdownLink.destination(raw).map { span(for: $0) }
+  }
+
+  mutating func resolveBareURL(_ raw: String) -> HarnessMarkdownLinkSpan? {
+    UntrustedLink(raw, localHosts: []).webURL.map { span(for: .web($0)) }
   }
 
   mutating func resolveInlineCode(_ code: String) -> HarnessMarkdownLinkSpan? {

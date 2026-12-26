@@ -265,4 +265,36 @@ extension HarnessDiffAndMarkdownTests {
     return try accessibilityStaticTexts(in: window)
       + buttons.flatMap { [$0.label, $0.title].compactMap { $0 } }
   }
+
+  func assertNestedInvalidAndImageAltLinkSuppression() throws {
+    let imageAlt = HarnessMarkdown.blocks(
+      "![https://img.example/alt と Sources/a.swift と `Sources/b.swift`](https://img.example/a.png)"
+    )
+    guard case .paragraph(let altRuns)? = imageAlt.first else { return XCTFail("段落でない") }
+    XCTAssertTrue(
+      altRuns.allSatisfy { $0.link == nil },
+      "画像 alt 内の裸 URL・ローカルパス・インラインコードは自動リンク化しない")
+
+    let nested = HarnessMarkdown.blocks("[https://inner.example](https://outer.example)")
+    guard case .paragraph(let nestedRuns)? = nested.first else { return XCTFail("段落でない") }
+    let outer = try XCTUnwrap(URL(string: "https://outer.example"))
+    XCTAssertEqual(
+      nestedRuns,
+      [
+        HarnessMarkdownInlineRun(
+          "https://inner.example", link: HarnessMarkdownLinkSpan(link: .web(outer), id: 0))
+      ])
+
+    let invalidLink = HarnessMarkdown.blocks(
+      "[https://inner.example と Sources/a.swift と `Sources/b.swift`](javascript:alert(1))")
+    XCTAssertEqual(
+      invalidLink,
+      [
+        .paragraph(runs: [
+          HarnessMarkdownInlineRun("https://inner.example と Sources/a.swift と ", link: nil),
+          HarnessMarkdownInlineRun("Sources/b.swift", style: .code, link: nil),
+        ])
+      ],
+      "無効リンク内では本文の裸 URL・ローカルパスおよびインラインコードの自動リンク化を抑止する")
+  }
 }

@@ -274,7 +274,9 @@ extension HarnessDiffAndMarkdownTests {
       [安全](https://example.com/ok) [メール](mailto:a@example.com) \
       [JS](javascript:alert(1)) [ファイル](file:///etc/passwd) \
       [裸入り](https://outer.example) \
-      裸 https://bare.example/path と file:///etc/hosts と ![図](https://img.example/a.png "説明")
+      裸 https://docs.python.org/3/library/__main__.html と **https://bare.example/bold** と \
+      https://example.com/a\u{200B}b と file:///etc/hosts と \
+      ![図](https://img.example/a.png "説明")
       """
     let blocks = HarnessMarkdown.blocks(source)
     guard case .paragraph(let runs)? = blocks.first else {
@@ -285,43 +287,30 @@ extension HarnessDiffAndMarkdownTests {
     }
     XCTAssertEqual(
       linkedTexts.map(\.0),
-      ["安全", "メール", "裸入り", "https://bare.example/path"],
-      "許可スキームの明示リンクと裸 URL のみが Web リンクになり、危険スキームと画像 URL は除外される")
+      [
+        "安全", "メール", "裸入り",
+        "https://docs.python.org/3/library/__main__.html", "https://bare.example/bold",
+      ],
+      "許可スキームの明示リンクと安全な裸 URL のみが Web リンクになり、危険スキーム・不可視文字入り URL・画像 URL は除外される")
     XCTAssertEqual(
       linkedTexts.map(\.1),
       [
-        "https://example.com/ok",
-        "mailto:a@example.com",
-        "https://outer.example",
-        "https://bare.example/path",
+        "https://example.com/ok", "mailto:a@example.com", "https://outer.example",
+        "https://docs.python.org/3/library/__main__.html", "https://bare.example/bold",
       ])
+    XCTAssertEqual(
+      runs.first { $0.text == "https://bare.example/bold" }?.style, [.strong],
+      "強調記号で囲んだ裸 URL は太字を維持する")
+    XCTAssertFalse(
+      runs.contains { $0.text.contains("\u{200B}") && $0.link != nil },
+      "不可視文字を含む裸 URL は平文へ落としローカルパスにも誤検出しない")
     XCTAssertTrue(runs.plainText.contains("JS"))
     XCTAssertTrue(runs.plainText.contains("ファイル"))
     XCTAssertTrue(
       runs.plainText.contains("![図](https://img.example/a.png \"説明\")"),
       "画像は外部通信せず書かれた字のまま復元される")
 
-    let nested = HarnessMarkdown.blocks("[https://inner.example](https://outer.example)")
-    guard case .paragraph(let nestedRuns)? = nested.first else { return XCTFail("段落でない") }
-    let outer = try XCTUnwrap(URL(string: "https://outer.example"))
-    XCTAssertEqual(
-      nestedRuns,
-      [
-        HarnessMarkdownInlineRun(
-          "https://inner.example", link: HarnessMarkdownLinkSpan(link: .web(outer), id: 0))
-      ])
-
-    let invalidLink = HarnessMarkdown.blocks(
-      "[https://inner.example と Sources/a.swift と `Sources/b.swift`](javascript:alert(1))")
-    XCTAssertEqual(
-      invalidLink,
-      [
-        .paragraph(runs: [
-          HarnessMarkdownInlineRun("https://inner.example と Sources/a.swift と ", link: nil),
-          HarnessMarkdownInlineRun("Sources/b.swift", style: .code, link: nil),
-        ])
-      ],
-      "無効リンク内では本文の裸 URL・ローカルパスおよびインラインコードの自動リンク化を抑止する")
+    try assertNestedInvalidAndImageAltLinkSuppression()
   }
 
   private func assertHTMLCommentsStrippedAndCodeFenceSanitized() {

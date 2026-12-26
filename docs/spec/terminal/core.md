@@ -1,7 +1,7 @@
 ---
 title: ターミナル基盤
 description: libghostty の surface API を NSView に埋め込む土台 — 描画・入力・クリップボード・ライフサイクル・ビルド構成の契約
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # ターミナル基盤
@@ -79,6 +79,6 @@ surface の可視性はホストが `ghostty_surface_set_occlusion` へ同期す
 
 ## ビルド構成
 
-SwiftPM のみで構成する。GhosttyKit は `.binaryTarget`、リリースノートの描画用に apple/swift-markdown（→ [update](../platform/update.md)）、エディターの整形表示用に swift-cmark と WebKit（→ [editor/rendered](../editor/rendered.md)）を依存に持つ。`Sources/Orbe/` 配下が本体。実行ターゲット `orbe-mcp`／`orbe-report` は [control/api](../control/api.md)、`orbe-cli` は [control/cli](../control/cli.md) が持つ。`scripts/build-app.sh` が `.app` 生成と自己署名を行う。
+SwiftPM のみで構成する。GhosttyKit は `.binaryTarget`、リリースノート（→ [update](../platform/update.md)）・エディターの整形表示（→ [editor/rendered](../editor/rendered.md)）・PR のコメント・ハーネス本文の Markdown 解析用に swift-cmark、エディターの整形表示用に WebKit を依存に持つ。`Sources/Orbe/` 配下が本体。実行ターゲット `orbe-mcp`／`orbe-report` は [control/api](../control/api.md)、`orbe-cli` は [control/cli](../control/cli.md) が持つ。`scripts/build-app.sh` が `.app` 生成と自己署名を行う。
 
 端末テーマ `app/themes/OrbeDark・OrbeLight` は識別色 SSOT から生成してコミットする成果物で、`swift test` が ANSI ink スロットの背景に対する WCAG AA 4.5 と、SSOT からの drift を検証する。

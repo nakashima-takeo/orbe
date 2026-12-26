@@ -1,5 +1,5 @@
 {
-  "originHash" : "e7240e211c7a30e5ecd824b3e77f2127472793e73054238696d65ada9c029afb",
+  "originHash" : "4a61fe2f2d6b3838ec5a566cc55f4f2a668197a5f1aff52d3abbe19387ce7cdd",
   "pins" : [
     {
       "identity" : "sparkle",
@@ -16,15 +16,6 @@
       "location" : "https://github.com/swiftlang/swift-cmark.git",
       "state" : {
         "revision" : "924936d0427cb25a61169739a7660230bffa6ea6",
-        "version" : "0.8.0"
-      }
-    },
-    {
-      "identity" : "swift-markdown",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/apple/swift-markdown.git",
-      "state" : {
-        "revision" : "3c6f9523da3a1ec2fd829673e472d95b8097a3b8",
         "version" : "0.8.0"
       }
     },
