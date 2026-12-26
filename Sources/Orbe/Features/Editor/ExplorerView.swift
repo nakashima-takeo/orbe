@@ -3,89 +3,94 @@ import SwiftUI
 struct ExplorerView: View {
   let shell: EditorShellModel
   let tree: FileTree
-  @State private var pendingFraction: CGFloat?
-  @State private var pendingReveal: String?
+
+  var body: some View {
+    ExplorerContentView(shell: shell, tree: tree)
+      .id(ObjectIdentifier(tree))
+  }
+}
+
+private struct ExplorerContentView: View {
+  private struct LoadSelectionState: Equatable {
+    let hasLoadedEntries: Bool
+    let selected: String?
+  }
+
+  let shell: EditorShellModel
+  let tree: FileTree
+  @State private var scroll: ExplorerScrollController
+  @Environment(\.localization) private var l10n
 
   init(shell: EditorShellModel, tree: FileTree) {
     self.shell = shell
     self.tree = tree
-    let selected = tree.selected
-    let reveals = selected != nil && selected != tree.scrolledSelection
-    _pendingReveal = State(initialValue: reveals ? tree.selectedRowID : nil)
-    _pendingFraction = State(
-      initialValue: !reveals && tree.scrollFraction > 0 ? tree.scrollFraction : nil)
-  }
-  @Environment(\.localization) private var l10n
-
-  private enum Content: Hashable { case tree }
-
-  private static func range(_ geometry: ScrollGeometry) -> CGFloat {
-    geometry.contentSize.height - geometry.containerSize.height
+    _scroll = State(initialValue: ExplorerScrollController(tree: tree))
   }
 
   var body: some View {
+    let rows = tree.rows
     EditorSidebarPanel {
       topRow
       ExplorerFilterNotes(filter: tree.filter)
-      ScrollViewReader { proxy in
-        ScrollView(.vertical) {
-          LazyVStack(spacing: 0) {
-            ForEach(tree.rows) { row in
-              if case .input(let isDirectory, let isExpanded, _, let generation) = row.kind {
-                InlineInputRow(
-                  row: row, isDirectory: isDirectory, isExpanded: isExpanded,
-                  generation: generation, tree: tree, shell: shell)
-              } else {
-                TreeRowView(row: row, tree: tree, shell: shell)
-              }
+      ScrollView(.vertical) {
+        LazyVStack(spacing: 0) {
+          ForEach(rows) { row in
+            if case .input(let isDirectory, let isExpanded, _, let generation) = row.kind {
+              InlineInputRow(
+                row: row, isDirectory: isDirectory, isExpanded: isExpanded,
+                generation: generation, tree: tree, shell: shell)
+            } else {
+              TreeRowView(row: row, tree: tree, shell: shell)
             }
           }
-          .onGeometryChange(for: CGFloat.self) {
-            $0.frame(in: .named(EditorSideRoot.space)).minY
-          } action: { top in
-            shell.updateExplorerLayout { $0.rows.contentTop = top }
-          }
-          .padding(.horizontal, Theme.Layout.editorTreeInset)
-          .padding(.bottom, Theme.Layout.editorRow)
-          .sidebarScrollContent(id: Content.tree)
         }
-        .scrollIndicators(.never)
-        .onGeometryChange(for: CGRect.self) {
-          $0.frame(in: .named(EditorSideRoot.space))
-        } action: { frame in
-          shell.updateExplorerLayout { $0.rows.viewport = frame }
+        .onGeometryChange(for: CGFloat.self) {
+          $0.frame(in: .named(EditorSideRoot.space)).minY
+        } action: { top in
+          shell.updateExplorerLayout { $0.rows.contentTop = top }
         }
-        .onScrollGeometryChange(for: ScrollGeometry.self, of: \.self) { _, geometry in
-          let range = Self.range(geometry)
-          if let path = pendingReveal {
-            pendingReveal = nil
-            Task { @MainActor in proxy.scrollTo(path, anchor: .center) }
-          }
-          if let pending = pendingFraction {
-            guard range > 0 else { return }
-            pendingFraction = nil
-            Task { @MainActor in proxy.scrollTo(Content.tree, anchor: UnitPoint(x: 0, y: pending)) }
-            return
-          }
-          tree.scrollFraction = range > 0 ? min(1, max(0, geometry.contentOffset.y / range)) : 0
-          tree.scrolledSelection = tree.selected
+        .padding(.horizontal, Theme.Layout.editorTreeInset)
+        .padding(.bottom, Theme.Layout.editorRow)
+        .background(alignment: .topLeading) {
+          ExplorerScrollBridge(controller: scroll)
+            .frame(width: 0, height: 0)
         }
-        .sidebarScrollbar(proxy, contentID: Content.tree)
-        .onChange(of: tree.input?.generation) { _, _ in
-          if let input = tree.input { proxy.scrollTo(FileTree.inputRowID(input)) }
+        .sidebarScrollContent()
+      }
+      .scrollIndicators(.never)
+      .onScrollPhaseChange { _, newPhase in
+        if newPhase == .interacting { scroll.userDidInteract() }
+      }
+      .onGeometryChange(for: CGRect.self) {
+        $0.frame(in: .named(EditorSideRoot.space))
+      } action: { frame in
+        shell.updateExplorerLayout { $0.rows.viewport = frame }
+      }
+      .sidebarScrollbar { scroll.scrollTo(offset: $0) }
+      .onChange(of: rows.count) { _, _ in
+        scroll.scheduleMoveIfNeeded()
+      }
+      .onChange(of: tree.input?.generation) { _, _ in
+        if let input = tree.input {
+          scroll.request(.revealRow(id: FileTree.inputRowID(input), centered: false))
         }
-        .onChange(of: tree.selected) { _, path in
-          if let id = tree.selectedRowID { proxy.scrollTo(id) }
-          tree.scrolledSelection = path
+      }
+      .onChange(
+        of: LoadSelectionState(hasLoadedEntries: tree.hasLoadedEntries, selected: tree.selected)
+      ) { old, new in
+        if new.selected != old.selected {
+          scroll.selectionDidChange(wasLoaded: old.hasLoadedEntries)
         }
-        .onChange(of: tree.filter.shown?.text) { _, text in
-          guard text != nil else { return }
-          Task { @MainActor in proxy.scrollTo(Content.tree, anchor: .top) }
+        if new.hasLoadedEntries != old.hasLoadedEntries {
+          scroll.scheduleMoveIfNeeded()
         }
-        .onChange(of: tree.filter.isActive) { _, active in
-          let row = tree.input.map(FileTree.inputRowID) ?? tree.selectedRowID
-          guard !active, let id = row else { return }
-          Task { @MainActor in proxy.scrollTo(id, anchor: .center) }
+      }
+      .onChange(of: tree.filter.shown?.text) { _, text in
+        if text != nil { scroll.request(.offset(0)) }
+      }
+      .onChange(of: tree.filter.isActive) { _, active in
+        if !active, let id = tree.input.map(FileTree.inputRowID) ?? tree.selectedRowID {
+          scroll.request(.revealRow(id: id, centered: true))
         }
       }
     }

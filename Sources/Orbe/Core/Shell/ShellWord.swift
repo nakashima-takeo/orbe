@@ -3,7 +3,7 @@ import Foundation
 enum ShellWord {
   static func quoted(_ word: String) -> String {
     if !word.isEmpty, word.unicodeScalars.allSatisfy(safe.contains) { return word }
-    return "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    return "'" + word.replacingLiteral("'", with: "'\\''") + "'"
   }
 
   private static let safe = CharacterSet(

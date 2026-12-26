@@ -53,4 +53,23 @@ extension WorktreeCleanClassifierTests {
       ])
     XCTAssertEqual(map["/wt/x"]?.agentState, "waiting")
   }
+
+  func testOccupancyMatchesCombiningSlashSubdirectories() {
+    let extend = WorktreeCleanClassifier.occupancies(
+      worktreePaths: ["/g/orbe"],
+      from: [.tab(cwd: "/g/orbe/\u{0301}wt/feat-x", agentState: "working")])
+    XCTAssertEqual(
+      extend["/g/orbe"], .tab(cwd: "/g/orbe/\u{0301}wt/feat-x", agentState: "working"))
+
+    let prepend = WorktreeCleanClassifier.occupancies(
+      worktreePaths: ["/g/orbe\u{0600}"],
+      from: [.unsavedDocument(path: "/g/orbe\u{0600}/wt/feat-x/a.swift")])
+    XCTAssertEqual(
+      prepend["/g/orbe\u{0600}"], .unsavedDocument(path: "/g/orbe\u{0600}/wt/feat-x/a.swift"))
+
+    let sibling = WorktreeCleanClassifier.occupancies(
+      worktreePaths: ["/g/orbe"],
+      from: [.job(path: "/g/orbe\u{0600}/wt/feat-x")])
+    XCTAssertTrue(sibling.isEmpty)
+  }
 }

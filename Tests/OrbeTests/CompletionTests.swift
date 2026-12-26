@@ -68,22 +68,29 @@ final class CompletionTests: OrbeTestCase {
     XCTAssertEqual(r.cursor, 10)
   }
 
-  func testInsertTextDropsTrailingSlashOnEnter() {
-    XCTAssertEqual(SurfaceView.insertText("src/", advance: false), "src")
+  private func choice(
+    _ value: String,
+    insertValue: String? = nil,
+    commitValue: String? = nil,
+    appendSpace: Bool = true,
+    type: String? = nil
+  ) -> CompletionChoice {
+    CompletionChoice(
+      value: value, description: "", insertValue: insertValue, commitValue: commitValue,
+      appendSpace: appendSpace, type: type)
   }
 
-  func testInsertTextKeepsTrailingSlashOnTab() {
-    XCTAssertEqual(SurfaceView.insertText("src/", advance: true), "src/")
+  func testChoiceTextUsesCommitValueOnEnterAndInsertValueOnTab() {
+    let folder = choice(
+      "src", insertValue: "src/", commitValue: "src", appendSpace: false, type: "folder")
+    XCTAssertEqual(folder.text(advance: false), "src")
+    XCTAssertEqual(folder.text(advance: true), "src/")
   }
 
-  func testInsertTextKeepsBareRootSlash() {
-    XCTAssertEqual(SurfaceView.insertText("/", advance: false), "/")
-  }
-
-  private func choice(_ value: String, insertValue: String? = nil, type: String? = nil)
-    -> CompletionChoice
-  {
-    CompletionChoice(value: value, description: "", insertValue: insertValue, type: type)
+  func testChoiceTextFallsBackToInsertValueAndValue() {
+    XCTAssertEqual(
+      choice("main.swift", insertValue: "sub/main.swift").text(advance: false), "sub/main.swift")
+    XCTAssertEqual(choice("status").text(advance: true), "status")
   }
 
   func testRedundantSoleChoiceExactMatch() {
@@ -95,10 +102,12 @@ final class CompletionTests: OrbeTestCase {
       SurfaceView.isRedundantSoleChoice([choice("pull"), choice("push")], tokenText: "pull"))
   }
 
-  func testRedundantSoleChoiceFolderUsesInsertText() {
-    XCTAssertTrue(
-      SurfaceView.isRedundantSoleChoice(
-        [choice("src", insertValue: "src/", type: "folder")], tokenText: "src"))
+  func testRedundantSoleChoiceFolderUsesCommitValue() {
+    let sole = [
+      choice("src", insertValue: "src/", commitValue: "src", appendSpace: false, type: "folder")
+    ]
+    XCTAssertTrue(SurfaceView.isRedundantSoleChoice(sole, tokenText: "src"))
+    XCTAssertFalse(SurfaceView.isRedundantSoleChoice(sole, tokenText: "src/"))
   }
 
   func testRedundantSoleChoicePathPrefixComparesFullInsertValue() {

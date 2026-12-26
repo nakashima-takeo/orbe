@@ -101,15 +101,6 @@ extension EditorDiffPerfTests {
     for surface in [diff.oldSurface, diff.newSurface] { (surface as? MetalTextSurface)?.flush() }
   }
 
-  func mainTime(_ body: () throws -> Void) rethrows -> (cpu: Double, wall: Double) {
-    let began = (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime())
-    try body()
-    return (
-      Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began.0) / 1e6,
-      (CACurrentMediaTime() - began.1) * 1000
-    )
-  }
-
   func reportTimes(_ name: String, _ times: [(cpu: Double, wall: Double)]) {
     let format = { (values: [Double]) in values.map { String(format: "%.1f", $0) } }
     let cpu = times.map(\.cpu)

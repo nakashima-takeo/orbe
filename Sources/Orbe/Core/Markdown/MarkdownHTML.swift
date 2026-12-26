@@ -74,7 +74,8 @@ struct MarkdownHTML: Sendable {
         cmark_iter_reset(iterator, node, CMARK_EVENT_EXIT)
       } else if type == CMARK_NODE_HTML_BLOCK || type == CMARK_NODE_HTML_INLINE {
         let escaped = MarkdownFootnotes.literal(node)
-          .replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+          .replacingLiteral("&", with: "&amp;")
+          .replacingLiteral("<", with: "&lt;")
         cmark_node_set_literal(node, "<orbe-html>\(escaped)</orbe-html>")
       } else if type == CMARK_NODE_CODE_BLOCK {
         let language = cmark_node_get_fence_info(node).map { String(cString: $0) } ?? ""

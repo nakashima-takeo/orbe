@@ -102,4 +102,14 @@ final class GitWorktreeParserTests: OrbeTestCase {
       XCTAssertEqual(BranchParser.parseRemote(input).map(\.name), ["origin/feat/HEAD"])
     }
   }
+
+  func testRemoteBranchExcludesHeadNoiseAdjacentToPrependCombiningMark() {
+    let input =
+      "origin\u{0600}/HEAD\03h前\0taro\n"
+      + "origin/HEAD\u{0301}\03h前\0taro\n"
+      + "origin/\u{0301}feat\03h前\0taro\n"
+    XCTAssertEqual(
+      BranchParser.parseRemote(input).map(\.name),
+      ["origin/HEAD\u{0301}", "origin/\u{0301}feat"])
+  }
 }

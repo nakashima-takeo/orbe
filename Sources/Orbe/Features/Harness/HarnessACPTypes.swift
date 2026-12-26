@@ -229,12 +229,18 @@ struct HarnessModelChoice: Equatable, Sendable {
   var isAuthoritative: Bool { !currentValue.isEmpty && !options.isEmpty }
 }
 
+struct HarnessACPAvailableCommand: Codable, Equatable, Sendable {
+  let name: String
+  let description: String
+}
+
 enum HarnessACPSessionUpdate: Equatable, Sendable {
   case agentMessageChunk(String)
   case agentThoughtChunk(String)
   case toolCall(HarnessACPToolCallInfo)
   case toolCallUpdate(HarnessACPToolCallUpdate)
   case configOptionUpdate([HarnessACPConfigOption])
+  case availableCommandsUpdate([HarnessACPAvailableCommand])
   case usageUpdate(HarnessACPUsageUpdate)
 }
 

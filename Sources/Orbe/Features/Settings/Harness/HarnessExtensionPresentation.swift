@@ -319,13 +319,20 @@ struct HarnessExtensionPreviewBuilder {
     case .absolutePath(let path): head = path
     case .bareCommand(let name): head = name
     }
-    return ([head] + args.map(quoted)).joined(separator: " ")
+    return ([head] + args).map(quoted).joined(separator: " ")
   }
 
   private static func quoted(_ arg: String) -> String {
-    guard arg.isEmpty || arg.contains(where: \.isWhitespace) || arg.contains("\"") else {
+    let scalars = arg.unicodeScalars
+    guard arg.isEmpty || scalars.contains(where: { $0.properties.isWhitespace || $0 == "\"" })
+    else {
       return arg
     }
-    return "\"" + arg.replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    var escaped = String.UnicodeScalarView()
+    for scalar in scalars {
+      if scalar == "\\" || scalar == "\"" { escaped.append("\\") }
+      escaped.append(scalar)
+    }
+    return "\"\(String(escaped))\""
   }
 }

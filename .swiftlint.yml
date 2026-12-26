@@ -101,6 +101,20 @@ custom_rules:
     message: "値は書式の引数で渡す（NSLog(\"%@\", \"…\")）"
     severity: error
 
+  replacing_occurrences_seam:
+    name: "文字列の固定置換は String.replacingLiteral 経由"
+    included: ".*/Sources/.*\\.swift"
+    excluded: ".*/String\\+LiteralReplace\\.swift"
+    # `replacingOccurrences` は options の省略や `.caseInsensitive` 単独指定で書記素クラスタ単位の照合となり、
+    # 結合文字に隣接する記号の置換が抜ける。直接呼び出しを禁止し、`.literal` を固定した
+    # `String.replacingLiteral(_:with:)` へ集約する（独立ターゲットでは `unicodeScalars` ベースで置換する）。
+    # `String.replacing(_:with:)` も同様に結合文字で照合が抜けるが、独自型の同名メソッドとの誤検知を避けるため
+    # 本ルールの検査対象外とする。
+    regex: "\\breplacingOccurrences\\b"
+    match_kinds: [identifier]
+    message: "replacingOccurrences を直接呼ばない。Orbe ターゲットでは String.replacingLiteral(_:with:) を使い、独立ターゲットでは unicodeScalars ベースで置換する"
+    severity: error
+
   test_isolation_harness:
     name: "テストの基底は OrbeTestCase"
     included: ".*/Tests/OrbeTests/.*\\.swift"

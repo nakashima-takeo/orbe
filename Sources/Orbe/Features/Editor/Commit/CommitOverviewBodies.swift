@@ -9,8 +9,8 @@ struct CommitOverviewBody: Sendable {
 
   static func make(_ source: String, width: CGFloat) -> CommitOverviewBody {
     let normalized =
-      source.replacingOccurrences(of: "\r\n", with: "\n")
-      .replacingOccurrences(of: "\r", with: "\n")
+      source.replacingLiteral("\r\n", with: "\n")
+      .replacingLiteral("\r", with: "\n")
     let font = Theme.Typography.editorCommitOverviewBody
     let lineHeight = (font.pointSize * Theme.Typography.editorCommitOverviewBodyLineHeight)
       .rounded()

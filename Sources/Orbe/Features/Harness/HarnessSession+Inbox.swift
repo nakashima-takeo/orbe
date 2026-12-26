@@ -6,6 +6,17 @@ extension HarnessSession {
     let removedControlMessages: Bool
   }
 
+  func inboxSplitForNextTurn() -> (batch: [HarnessInboxItem], rest: [HarnessInboxItem]) {
+    guard let index = inbox.firstIndex(where: { $0.delivery.cliCommandInput != nil }) else {
+      return (inbox, [])
+    }
+    let preceding = inbox[..<index]
+    if preceding.contains(where: { $0.startsTurn || $0.delivery.isUserInput }) {
+      return (Array(preceding), Array(inbox[index...]))
+    }
+    return ([inbox[index]], Array(preceding) + inbox[(index + 1)...])
+  }
+
   func partitionInboxForQuiesce() -> PartitionedInbox {
     var recovered: [HarnessDelivery] = []
     var kept: [HarnessInboxItem] = []

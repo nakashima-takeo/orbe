@@ -360,6 +360,19 @@ enum HarnessEngineTestSupport {
   }
 }
 
+struct HarnessPromptLog {
+  private let path = TestScratch.caseDir.appendingPathComponent("prompts.jsonl").path
+
+  var launchArguments: [String] { ["--dump-prompts", path] }
+
+  var texts: [String] {
+    let data = FileManager.default.contents(atPath: path) ?? Data()
+    return data.split(separator: 0x0A).compactMap {
+      HarnessJSONValue.parse(line: Data($0))?["text"]?.stringValue
+    }
+  }
+}
+
 extension HarnessHub {
   func handoffRoot(to targetKind: HarnessAgentKind) async -> HarnessParentHandoffResult {
     await handoffRoot(to: targetKind, model: .cliDefault, origin: .manual)

@@ -150,6 +150,57 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     }
   }
 
+  private var hiddenCommandNames: Set<String> {
+    switch self {
+    case .claude:
+      [
+        "model", "usage", "context", "usage-credits", "config", "output-style", "import", "mcp",
+        "plugin", "rename", "remote-control", "loop", "steward", "autocompact", "advisor",
+        "ultrareview",
+      ]
+    case .codex:
+      ["plan", "status", "logout", "mcp", "skills", "rename", "goal"]
+    case .agy:
+      ["usage", "schedule"]
+    }
+  }
+
+  private static let codexEnvironmentNames: Set<String> = [
+    "PATH", "HOME", "USER", "SHELL", "PWD", "TMPDIR", "TEMP", "TMP", "LANG", "TERM",
+    "XDG_CONFIG_HOME",
+  ]
+
+  func cliCommands(from available: [HarnessACPAvailableCommand]) -> [HarnessCLICommand] {
+    let hidden = hiddenCommandNames
+    let commands = available.compactMap { cliCommand($0, hiding: hidden) }
+    var seen: Set<String> = []
+    return (commands.filter { !$0.isHidden } + commands.filter(\.isHidden))
+      .filter { seen.insert($0.name).inserted }
+  }
+
+  private func cliCommand(
+    _ available: HarnessACPAvailableCommand, hiding hidden: Set<String>
+  ) -> HarnessCLICommand? {
+    if self == .codex, available.name.hasPrefix("$") {
+      let name = String(available.name.dropFirst())
+      guard Self.isCodexSkillMention(name) else { return nil }
+      return HarnessCLICommand(
+        name: name, description: available.description, invocation: available.name,
+        isHidden: false)
+    }
+    return HarnessCLICommand(
+      name: available.name, description: available.description,
+      invocation: "/\(available.name)", isHidden: hidden.contains(available.name))
+  }
+
+  private static func isCodexSkillMention(_ name: String) -> Bool {
+    !name.isEmpty && !codexEnvironmentNames.contains(name.uppercased())
+      && name.allSatisfy { character in
+        character.isASCII
+          && (character.isLetter || character.isNumber || "_-:".contains(character))
+      }
+  }
+
   var approvalModeAppliesOnNextTurn: Bool {
     switch self {
     case .codex, .agy: true

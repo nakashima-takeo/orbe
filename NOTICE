@@ -295,11 +295,6 @@ regeneration procedure).
   https://github.com/microsoft/inshellisense
   License: licenses/inshellisense-LICENSE.txt
 
-* xterm.js — MIT License
-  Its Unicode width table is forked (via inshellisense) into the bundle.
-  https://github.com/xtermjs/xterm.js
-  License: licenses/xterm.js-LICENSE.txt
-
 * @withfig/autocomplete — MIT License
   Its prebuilt command specs are bundled.
   https://github.com/withfig/autocomplete
