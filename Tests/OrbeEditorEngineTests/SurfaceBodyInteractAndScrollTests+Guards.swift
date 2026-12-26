@@ -64,7 +64,7 @@ extension SurfaceBodyInteractAndScrollTests {
     let zone = FieldAndTextZone(field: field, text: "comment body")
     let headerZone = SelectableHeaderZone(height: 30, text: "HeaderTitle")
     let opened = try open("foo bar\nfoo baz\n", name: "a.txt", size: size, placed: false)
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let stack = makeSurfaceStack()
     let recorder = BodyInteractRecorder()
     stack.delegate = recorder
     let window = NSWindow(
@@ -73,7 +73,6 @@ extension SurfaceBodyInteractAndScrollTests {
     window.isReleasedWhenClosed = false
     window.contentView = stack.place.view
     addTeardownBlock { @MainActor in window.contentView = nil }
-    stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
       size: size, scale: 2, space: FrameMaterial.defaultSpace, visible: false)
     opened.surface.setPresentation(

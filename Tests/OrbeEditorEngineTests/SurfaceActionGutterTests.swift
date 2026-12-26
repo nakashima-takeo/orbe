@@ -294,7 +294,7 @@ final class SurfaceActionGutterTests: EngineTestCase {
     divider: StackLayout.Divider, headerHeight: CGFloat = 0
   ) -> PairStackSetup {
     let totalWidth = pairSize.width * 2 + divider.width
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let stack = makeSurfaceStack()
     let delegate = PairStackDelegateRecorder()
     stack.delegate = delegate
     let window = PointerWindow(
@@ -305,7 +305,6 @@ final class SurfaceActionGutterTests: EngineTestCase {
     window.contentView = stack.place.view
     addTeardownBlock { @MainActor in window.contentView = nil }
 
-    stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
       size: CGSize(width: totalWidth, height: pairSize.height), scale: 2,
       space: FrameMaterial.defaultSpace, visible: false)
