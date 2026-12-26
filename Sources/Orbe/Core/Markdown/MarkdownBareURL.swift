@@ -213,8 +213,6 @@ private func trimTrailingAtoms(_ atoms: inout [URLAtom], in bytes: UnsafeBufferP
       atoms.removeSubrange(entityStart...)
     } else if LinkDetector.isTrailingPunctuation(last.scalar) {
       atoms.removeLast()
-    } else if !last.isEscaped, last.scalar == "*" || last.scalar == "_" || last.scalar == "~" {
-      atoms.removeLast()
     } else {
       break
     }
