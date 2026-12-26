@@ -100,10 +100,12 @@ final class HarnessControlTests: OrbeTestCase {
     let wc = try makeController(rootPath: repo.root)
     defer { wc.finalizeHarnessForTermination() }
     let chain = [
-      HarnessFallbackCandidate(kind: .claude, model: "opus"),
+      HarnessFallbackCandidate(kind: .claude, model: "opus", note: "設計"),
       HarnessFallbackCandidate(kind: .codex, model: "gpt-5"),
     ]
-    let expected = [["cli": "claude", "model": "opus"], ["cli": "codex", "model": "gpt-5"]]
+    let expected = [
+      ["cli": "claude", "model": "opus", "note": "設計"], ["cli": "codex", "model": "gpt-5"],
+    ]
 
     let set = success(wc.controlHarnessPrioritySet(chain: chain))
     XCTAssertEqual(set["ok"] as? Bool, true)

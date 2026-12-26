@@ -151,7 +151,11 @@ extension ControlWireTests {
       ),
       (["chain": [["cli": "claude", "model": " opus"]]], "invalid chain[0].model"),
       (
-        ["chain": [["cli": "claude", "model": "opus"], ["cli": "claude", "model": "opus"]]],
+        [
+          "chain": [
+            ["cli": "claude", "model": "opus"], ["cli": "claude", "model": "opus", "note": "設計"],
+          ]
+        ],
         "invalid chain: duplicate candidate claude:opus"
       ),
       (["chain": [["cli": "claude", "model": "opus", "note": 1]]], "invalid chain[0].note"),
