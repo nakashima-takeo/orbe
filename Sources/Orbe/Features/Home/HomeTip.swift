@@ -1,9 +1,9 @@
 import Foundation
 
 enum HomeTip: CaseIterable {
-  case waitingAgents, reopenAgent, startIssue, stash, peekTerminal, pinWindow, openPath
+  case waitingAgents, reopenAgent, startIssue, stash, pinWindow, openPath
   case cleanUpWorktrees, practiceShortcuts, notificationSound, menuBar, resumeOnReopen
-  case rareGearPointer, rareGearRoute, rareSounds, rareWorktreeColor, rareAskAgent, rareOdds
+  case rareGearPointer, rareWorktreeColor, rareAskAgent
 
   enum Key {
     case action(ChromeAction)
@@ -13,9 +13,7 @@ enum HomeTip: CaseIterable {
 
   var isRare: Bool {
     switch self {
-    case .rareGearPointer, .rareGearRoute, .rareSounds, .rareWorktreeColor, .rareAskAgent,
-      .rareOdds:
-      true
+    case .rareGearPointer, .rareWorktreeColor, .rareAskAgent: true
     default: false
     }
   }
@@ -26,7 +24,6 @@ enum HomeTip: CaseIterable {
     case .reopenAgent: .homeTipReopenAgent
     case .startIssue: .homeTipStartIssue
     case .stash: .homeTipStash
-    case .peekTerminal: .homeTipPeekTerminal
     case .pinWindow: .homeTipPinWindow
     case .openPath: .homeTipOpenPath
     case .cleanUpWorktrees: .homeTipCleanUpWorktrees
@@ -35,44 +32,34 @@ enum HomeTip: CaseIterable {
     case .menuBar: .homeTipMenuBar
     case .resumeOnReopen: .homeTipResumeOnReopen
     case .rareGearPointer: .homeTipRareGearPointer
-    case .rareGearRoute: .homeTipRareGearRoute
-    case .rareSounds: .homeTipRareSounds
     case .rareWorktreeColor: .homeTipRareWorktreeColor
     case .rareAskAgent: .homeTipRareAskAgent
-    case .rareOdds: .homeTipRareOdds
     }
   }
 
   var key: Key? {
     switch self {
-    case .waitingAgents: .literal("⌘⌘")
+    case .waitingAgents: .literal("⌘")
     case .reopenAgent: .action(.showClosedAgentsPalette)
     case .startIssue, .cleanUpWorktrees: .action(.showWorktreePalette)
     case .stash: .literal("⌃S")
-    case .peekTerminal: .literal("⌥")
     case .pinWindow: .action(.toggleWindowPin)
     case .openPath: .localized(.homeTipCommandClick)
     case .practiceShortcuts: .action(.toggleHelp)
     case .notificationSound: .action(.showSettings)
-    case .menuBar, .resumeOnReopen, .rareGearPointer, .rareGearRoute, .rareSounds,
-      .rareWorktreeColor, .rareAskAgent, .rareOdds:
-      nil
+    case .menuBar, .resumeOnReopen, .rareGearPointer, .rareWorktreeColor, .rareAskAgent: nil
     }
   }
 }
 
 final class HomeTipRotation {
-  static let groupSize = 20
+  static let rareProbability = 0.03
 
   private var operations = Deck(all: HomeTip.allCases.filter { !$0.isRare })
   private var rares = Deck(all: HomeTip.allCases.filter(\.isRare))
-  private var position = 0
-  private var rarePosition = 0
 
   func next() -> HomeTip {
-    if position == 0 { rarePosition = Int.random(in: 0..<Self.groupSize) }
-    defer { position = (position + 1) % Self.groupSize }
-    return position == rarePosition ? rares.draw() : operations.draw()
+    Double.random(in: 0..<1) < Self.rareProbability ? rares.draw() : operations.draw()
   }
 
   private struct Deck {

@@ -118,10 +118,10 @@ extension DesignFlowSnapshotTests {
       appearances: [true, false],
       steps: [
         ("ja", { stage.show(.startIssue) }),
-        ("ja_rare", { stage.show(.rareOdds) }),
+        ("ja_rare", { stage.show(.rareAskAgent) }),
         ("ja_narrow", { stage.show(.cleanUpWorktrees, width: 560) }),
         ("en", { stage.show(.startIssue, language: .en) }),
-        ("en_rare", { stage.show(.rareSounds, language: .en) }),
+        ("en_rare", { stage.show(.rareAskAgent, language: .en) }),
         ("en_narrow", { stage.show(.cleanUpWorktrees, language: .en, width: 560) }),
         (
           "notice",
