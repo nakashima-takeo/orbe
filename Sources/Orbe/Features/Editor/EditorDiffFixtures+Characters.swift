@@ -69,7 +69,8 @@
       """
 
     private static let designRewritten = design.replacingOccurrences(
-      of: "間に挟まったら畳まずに積む", with: "間に入って途切れたら、そこで畳むのをやめて新しく積み始める")
+      of: "間に挟まったら畳まずに積む", with: "間に入って途切れたら、そこで畳むのをやめて新しく積み始める",
+      options: .literal)
 
     private static func policy(limits: [String], interval: Int, accepts: String) -> String {
       """

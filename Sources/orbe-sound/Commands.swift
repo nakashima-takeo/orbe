@@ -135,7 +135,7 @@ func renderWAV(_ sound: ResolvedSound, rate: Double, volume: Int, out: String?) 
   let url =
     out.map { URL(fileURLWithPath: $0) }
     ?? FileManager.default.temporaryDirectory.appendingPathComponent(
-      "orbe-sound-\(sound.name.replacingOccurrences(of: "/", with: "-")).wav")
+      "orbe-sound-\(sound.name.replacingOccurrences(of: "/", with: "-", options: .literal)).wav")
   do {
     try WAVWriter.write(samples: samples, sampleRate: rate, to: url)
   } catch {

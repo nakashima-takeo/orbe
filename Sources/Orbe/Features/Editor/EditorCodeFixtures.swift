@@ -66,25 +66,30 @@
       """
 
     static let long = (1...8).map {
-      sample.replacingOccurrences(of: "LineIndex", with: "LineIndex\($0)")
+      sample.replacingOccurrences(of: "LineIndex", with: "LineIndex\($0)", options: .literal)
     }.joined(separator: "\n")
 
     static var longEdited: String {
       long
-        .replacingOccurrences(of: "struct LineIndex4:", with: "struct LineIndex4Modified:")
+        .replacingOccurrences(
+          of: "struct LineIndex4:", with: "struct LineIndex4Modified:", options: .literal
+        )
         .replacingOccurrences(
           of: "  public var lineCount: Int { starts.count }\n",
           with: """
               public var lineCount: Int { starts.count }
               public var isEmpty: Bool { lineCount == 1 }
 
-            """)
+            """,
+          options: .literal)
     }
 
     static var edited: String {
       sample
         .replacingOccurrences(
-          of: "  private var starts: [Int]\n\n", with: "  private var starts: [Int]\n"
+          of: "  private var starts: [Int]\n\n",
+          with: "  private var starts: [Int]\n",
+          options: .literal
         )
         .replacingOccurrences(
           of: "  public var lineCount: Int { starts.count }\n",
@@ -93,15 +98,18 @@
 
               public var isEmpty: Bool { lineCount == 1 }
 
-            """
+            """,
+          options: .literal
         )
         .replacingOccurrences(
           of: "    let row = rowIndex(containing: offset)  // 二分探索\n",
-          with: "    let row = rowIndex(containing: offset)  // 二分探索で行を引く\n"
+          with: "    let row = rowIndex(containing: offset)  // 二分探索で行を引く\n",
+          options: .literal
         )
         .replacingOccurrences(
           of: "    return (row, offset - starts[row])\n",
-          with: "    return (row, offset - starts[row])  \n")
+          with: "    return (row, offset - starts[row])  \n",
+          options: .literal)
     }
 
     @MainActor final class Scene {
