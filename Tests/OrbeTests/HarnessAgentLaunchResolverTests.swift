@@ -19,7 +19,7 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
     model: String? = nil,
     chain: [HarnessFallbackCandidate] = [],
     lastManualModel: String? = nil,
-    policy: HarnessFallbackPolicyContext? = Fixture.policy()
+    policy: HarnessFallbackPolicyContext = Fixture.policy()
   ) -> HarnessAgentLaunchRequest {
     HarnessAgentLaunchRequest(
       explicitKind: cli, explicitModel: model, globalChain: chain, callerKind: .claude,
@@ -197,13 +197,6 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
       return XCTFail("全候補が使えなければ呼び出し元を継承しない: \(blocked)")
     }
     XCTAssertEqual(evaluations.map(\.kind), [.codex])
-  }
-
-  func testLaunchWithoutPolicySkipsQuotaEvaluation() {
-    XCTAssertEqual(
-      resolve(
-        request(cli: .codex, model: "gpt-5.4", policy: nil), options: [.codex: ["gpt-5.4"]]),
-      specified(.codex, "gpt-5.4"))
   }
 
   func testExplicitModelInvalidErrorListsCandidatesUpToLimit() {

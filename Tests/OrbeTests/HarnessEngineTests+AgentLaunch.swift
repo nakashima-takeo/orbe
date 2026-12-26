@@ -119,6 +119,33 @@ extension HarnessEngineTests {
     XCTAssertEqual(savedStarted, [started])
   }
 
+  func testUnusableSpecifiedTargetStartsPriorityCandidateAndTellsTheCaller() throws {
+    let hub = try Support.awaitMain {
+      try await HarnessHub.start(Support.makeOptions(kind: .claude, model: "fake-small"))
+    }
+    defer { Support.shutdown(hub) }
+    let world = HarnessFallbackWorld(chain: [Support.fake(.codex)])
+    world.exhaust(.claude)
+    world.install(on: hub)
+
+    hub.submitHuman(
+      try Support.toolLine(
+        "Agent", ["cli": "claude", "model": "fake-large", "prompt": "!say substituted"]))
+    Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 1)
+    pumpMain(
+      until: { Support.messages(in: hub, sessionId: "s2").contains("substituted") },
+      timeout: Support.timeout, "優先順の候補で起動した子が応答する")
+
+    let started = try XCTUnwrap(agentStartedEntries(hub).first)
+    XCTAssertEqual(started.childKind, .codex)
+    XCTAssertEqual(started.model, "fake-small")
+    XCTAssertFalse(started.explicitlySpecified)
+
+    let response = Support.messages(in: hub, sessionId: "s1")
+    XCTAssertTrue(response.contains("codex/fake-small"), "実際の起動先を伝える: \(response)")
+    XCTAssertTrue(response.contains("claude/fake-large"), "使えなかった指定も伝える: \(response)")
+  }
+
   func testExplicitModelOutsideOptionsIsRejectedWithCandidates() throws {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(kind: .claude, model: "fake-small"))
