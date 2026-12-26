@@ -195,6 +195,40 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertEqual(composer.draft, "/pdf ", "一覧が届いても、選んだ項目を選んだままにする")
   }
 
+  func testHiddenCLICommandIsOfferedFirstOnlyWhenItsFullNameIsTyped() {
+    let commands = ["update-config", "config-helper", "config", "usage", "model"].map {
+      HarnessACPAvailableCommand(name: $0, description: "")
+    }
+    let usageSkill = HarnessExtensionRuntimeSkill(
+      name: .init(plugin: nil, localName: "usage"), source: .user, directoryPath: "/u",
+      description: "", body: "", overridesUser: false)
+    let stream = DesignSceneFixtures.makeLiveStreamModel(
+      inquiries: [], hasRunningTurn: false,
+      actions: HarnessStreamActions(
+        loadCLICommands: { _, _ in commands }, loadTrustedSkills: { _ in [usageSkill] }))
+    stream.focusCoordinator.setSimulatedFocus(.composer)
+    let composer = stream.composer
+    func offered(_ draft: String) -> [String] {
+      composer.updateDraftFromUser(draft)
+      return composer.slashCandidates.map(\.name)
+    }
+    composer.updateDraftFromUser("/")
+    pumpMain(until: { composer.slashCandidates.count > 1 }, timeout: Support.timeout)
+
+    XCTAssertEqual(offered("/"), ["model", "usage", "update-config", "config-helper"])
+    XCTAssertEqual(offered("/confi"), ["config-helper", "update-config"])
+    XCTAssertEqual(offered("/plugin"), [], "一覧に無いコマンドは、名前を最後まで打っても候補に足さない")
+    for name in ["usage", "model"] {
+      XCTAssertEqual(offered("/\(name)"), [name])
+      XCTAssertNotEqual(
+        composer.slashCandidates.first?.kind, .cliCommand(.claude), "\(name) は、候補に Orbe のものだけを出す")
+    }
+    XCTAssertEqual(offered("/config"), ["config", "config-helper", "update-config"])
+
+    stream.handleComposerCommit()
+    XCTAssertEqual(composer.draft, "/config ")
+  }
+
   private func verifySameQueryAsyncExplicitAndImplicitSelection() {
     let explicitGate = AsyncGate()
     let implicitGate = AsyncGate()

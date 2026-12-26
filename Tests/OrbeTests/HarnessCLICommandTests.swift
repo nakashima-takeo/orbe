@@ -13,18 +13,26 @@ final class HarnessCLICommandTests: OrbeTestCase {
 
   func testCommandNameHiddenForOneCLIStaysAvailableInTheOthers() {
     let names = ["status", "schedule", "loop"]
+    func available(_ kind: HarnessAgentKind) -> [String] {
+      commands(kind, names).filter { !$0.isHidden }.map(\.name)
+    }
 
-    XCTAssertEqual(commands(.claude, names).map(\.name), ["status", "schedule"])
-    XCTAssertEqual(commands(.codex, names).map(\.name), ["schedule", "loop"])
-    XCTAssertEqual(commands(.agy, names).map(\.name), ["status", "loop"])
+    XCTAssertEqual(available(.claude), ["status", "schedule"])
+    XCTAssertEqual(available(.codex), ["schedule", "loop"])
+    XCTAssertEqual(available(.agy), ["status", "loop"])
   }
 
-  func testCodexSkillsAreInvokedByMentionAndBuiltinsWinSameName() {
+  func testCodexSkillsAreInvokedByMentionUnlessAvailableBuiltinHasSameName() {
     let commands = commands(
-      .codex, ["review", "$review", "$deploy", "$plugin:skill-1", "$home", "$日本語", "$a.b", "$"])
+      .codex,
+      [
+        "review", "status", "$review", "$status", "$deploy", "$plugin:skill-1", "$home", "$日本語",
+        "$a.b", "$",
+      ])
 
-    XCTAssertEqual(commands.map(\.name), ["review", "deploy", "plugin:skill-1"])
-    XCTAssertEqual(commands.map(\.invocation), ["/review", "$deploy", "$plugin:skill-1"])
+    XCTAssertEqual(commands.map(\.name), ["review", "status", "deploy", "plugin:skill-1"])
+    XCTAssertEqual(
+      commands.map(\.invocation), ["/review", "$status", "$deploy", "$plugin:skill-1"])
     XCTAssertEqual(commands.first?.description, "説明 review")
     XCTAssertEqual(
       self.commands(.claude, ["$deploy"]).map(\.invocation), ["/$deploy"],
