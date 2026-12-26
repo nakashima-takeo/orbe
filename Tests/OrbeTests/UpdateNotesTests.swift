@@ -119,6 +119,13 @@ final class UpdateNotesTests: OrbeTestCase {
     }
     XCTAssertEqual(flat.items.map(\.plainText), ["子A", "子B", "孫", "通常"])
 
+    let orderedChild = UpdateNotes(markdown: "### 修正\n1. A\n2.\n   2. B\n3. C")
+    XCTAssertEqual(orderedChild.sections[0].blocks.count, 1, "番号付き子リストは開始番号によらず単一リストへ統合する")
+    guard case .list(let promotedOrdered) = try XCTUnwrap(orderedChild.sections[0].blocks.first)
+    else { return XCTFail("番号付きリストである必要がある") }
+    XCTAssertEqual(promotedOrdered.kind, .ordered(start: 1))
+    XCTAssertEqual(promotedOrdered.items.map(\.plainText), ["A", "B", "C"])
+
     try assertMixedKindEmptyParentPromotion()
     try assertTaskEmptyParentPreserved()
   }

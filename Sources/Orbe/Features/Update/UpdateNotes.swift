@@ -131,7 +131,7 @@ struct UpdateNotes: Equatable {
       }
       if item.task == nil, onlyChildLists {
         for case .list(let childList) in normalizedBlocks {
-          if childList.kind == list.kind {
+          if isSameListFamily(childList.kind, list.kind) {
             buffer.append(contentsOf: childList.items)
           } else {
             flush()
@@ -144,5 +144,12 @@ struct UpdateNotes: Equatable {
     }
     flush()
     return result
+  }
+
+  private static func isSameListFamily(_ lhs: MarkdownListKind, _ rhs: MarkdownListKind) -> Bool {
+    switch (lhs, rhs) {
+    case (.bullet, .bullet), (.ordered, .ordered): true
+    default: false
+    }
   }
 }
