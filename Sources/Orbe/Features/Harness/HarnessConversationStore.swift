@@ -47,6 +47,7 @@ final class HarnessConversationStore {
     let store = HarnessConversationStore(opening: opening, retention: retention, onFault: onFault)
     if pruneOnOpen, store.isAvailable {
       _ = store.pruneClosedConversations(holding: holding)
+      store.pruneOrphanedDraftData(holding: holding)
     }
     return store
   }

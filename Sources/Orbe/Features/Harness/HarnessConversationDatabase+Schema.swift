@@ -79,10 +79,25 @@ extension HarnessConversationDatabase {
     );
 
     CREATE TABLE stashes (
-      conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+      conversation_id TEXT NOT NULL,
       seq INTEGER NOT NULL CHECK (seq >= 1),
       text TEXT NOT NULL CHECK (length(text) > 0),
       PRIMARY KEY (conversation_id, seq)
+    );
+
+    CREATE TABLE home_stashes (
+      seq INTEGER NOT NULL PRIMARY KEY CHECK (seq >= 1),
+      text TEXT NOT NULL CHECK (length(text) > 0)
+    );
+
+    CREATE TABLE composer_drafts (
+      conversation_id TEXT PRIMARY KEY,
+      text TEXT NOT NULL CHECK (length(text) > 0)
+    );
+
+    CREATE TABLE home_composer_draft (
+      singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+      text TEXT NOT NULL CHECK (length(text) > 0)
     );
 
     CREATE TABLE input_history (

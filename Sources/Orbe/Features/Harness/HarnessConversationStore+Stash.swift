@@ -1,6 +1,17 @@
 import Foundation
 
 extension HarnessConversationStore {
+  func pruneOrphanedDraftData(holding: Set<String>) {
+    guard let database else { return }
+    let normalized = Set(holding.compactMap(HarnessConversationPersistence.canonicalUUIDString))
+    do {
+      try database.transaction { try database.pruneOrphanedDraftData(holding: normalized) }
+    } catch {
+      NSLog("%@", "[harness] failed to prune orphaned drafts: \(error)")
+      faultIfBroken(error)
+    }
+  }
+
   func saveStash(_ items: [HarnessStashItem], conversationId: String) {
     guard let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId) else {
       return

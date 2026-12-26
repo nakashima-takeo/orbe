@@ -5,6 +5,32 @@ import XCTest
 @testable import Orbe
 
 extension HarnessConversationStoreTests {
+  func testV6MigrationPreservesStashesAndConversationData() throws {
+    let store = openStore()
+    let ids = seedEveryKindOfRecord(in: store)
+    let before = try StoredContents(of: store, ids: ids)
+    store.close()
+    try replaceWithV5Database()
+    do {
+      let raw = try rawDatabase()
+      let migration = try XCTUnwrap(
+        HarnessConversationPersistence.migrations.first { $0.from == 5 })
+      try raw.exec("PRAGMA foreign_keys = OFF;")
+      try raw.transaction {
+        try migration.run(raw)
+        try raw.exec("PRAGMA user_version = 6;")
+      }
+    }
+
+    let migrated = openStore()
+    defer { migrated.close() }
+    XCTAssertEqual(try StoredContents(of: migrated, ids: ids), before)
+    XCTAssertEqual(try quarantinedNames(), [])
+    let db = try XCTUnwrap(migrated.database?.db)
+    XCTAssertEqual(try db.select("PRAGMA user_version", []) { $0.int(at: 0) }, [7])
+    XCTAssertTrue(try db.select("PRAGMA foreign_key_list(stashes)", []) { _ in true }.isEmpty)
+  }
+
   func testV5MigrationKeepsEveryRecordAsManual() throws {
     let before: StoredContents
     do {

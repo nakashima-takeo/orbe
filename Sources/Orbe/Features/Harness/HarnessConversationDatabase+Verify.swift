@@ -15,6 +15,7 @@ extension HarnessConversationDatabase {
     let validSessions = try database.verifySessions(conversationIds: conversationIds)
     try database.verifyEntrySequences(validSessions: validSessions)
     try database.verifyStashes()
+    try database.verifyComposerDrafts()
     return try database.readModelCachesLenient()
   }
 
@@ -178,12 +179,39 @@ extension HarnessConversationDatabase {
     }
   }
 
+  static let validDraftText = "typeof(text) = 'text' AND length(text) > 0"
+  static let validStashItem = "typeof(seq) = 'integer' AND seq >= 1 AND \(validDraftText)"
+
   private func verifyStashes() throws {
-    let hasInvalidRow =
-      try db.select(
-        "SELECT EXISTS(SELECT 1 FROM stashes WHERE seq < 1 OR length(text) = 0)", []
-      ) { $0.int64(at: 0) != 0 }.first ?? false
-    if hasInvalidRow { throw Self.corrupt("invalid stash row") }
+    try verifyConversationDraftRows(in: "stashes", condition: Self.validStashItem)
+    try verifyHomeDraftRows(in: "home_stashes", condition: Self.validStashItem)
+  }
+
+  private func verifyComposerDrafts() throws {
+    try verifyConversationDraftRows(in: "composer_drafts", condition: Self.validDraftText)
+    try verifyHomeDraftRows(
+      in: "home_composer_draft",
+      condition: "typeof(singleton) = 'integer' AND singleton = 1 AND \(Self.validDraftText)")
+  }
+
+  private func verifyConversationDraftRows(in table: String, condition: String) throws {
+    _ = try db.select(
+      """
+      SELECT conversation_id, typeof(conversation_id) = 'text' AND \(condition)
+      FROM \(table)
+      """, []
+    ) { row in
+      guard row.int(at: 1) == 1, row.uuid(at: 0) != nil else {
+        throw Self.corrupt("invalid \(table) row")
+      }
+    }
+  }
+
+  private func verifyHomeDraftRows(in table: String, condition: String) throws {
+    let invalid = try db.select(
+      "SELECT 1 FROM \(table) WHERE NOT (\(condition)) LIMIT 1", []
+    ) { _ in true }
+    if !invalid.isEmpty { throw Self.corrupt("invalid \(table) row") }
   }
 
   private func readModelCachesLenient() throws -> [HarnessAgentKind: HarnessModelCacheRecord] {

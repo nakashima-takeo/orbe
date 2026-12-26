@@ -51,5 +51,6 @@ extension HarnessConversationDatabase {
     try db.run(
       "DELETE FROM conversations WHERE id = ? AND origin = ?",
       [.uuid(id), .text(HarnessConversationOrigin.job.rawValue)])
+    try deleteConversationDraftData(conversationId: id.uuidString)
   }
 }

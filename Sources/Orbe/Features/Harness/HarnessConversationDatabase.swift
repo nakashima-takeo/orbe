@@ -210,6 +210,7 @@ final class HarnessConversationDatabase {
 
   func deleteConversation(id: String) throws {
     try db.run("DELETE FROM conversations WHERE id = ?", [.text(id)])
+    try deleteConversationDraftData(conversationId: id)
   }
 
   func pruneClosedConversations(holding: Set<String>, limit: Int) throws -> Int {
@@ -233,7 +234,7 @@ final class HarnessConversationDatabase {
       }
     }
     for id in toDelete {
-      try db.run("DELETE FROM conversations WHERE id = ?", [.text(id)])
+      try deleteConversation(id: id)
     }
     return toDelete.count
   }

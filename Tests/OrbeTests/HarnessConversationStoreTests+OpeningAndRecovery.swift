@@ -112,9 +112,19 @@ extension HarnessConversationStoreTests {
     -> [(String, (SQLiteDatabase, String) throws -> Void)]
   {
     [
-      ("stash-orphan", { db, _ in try insertStash(db, UUID().uuidString, 1, "本文") }),
+      ("stash-invalid-id", { db, _ in try insertStash(db, "invalid", 1, "本文") }),
       ("stash-zero-seq", { db, id in try insertStash(db, id, 0, "本文") }),
       ("stash-empty-text", { db, id in try insertStash(db, id, 1, "") }),
+      (
+        "stash-real-seq",
+        { db, id in try db.run("INSERT INTO stashes VALUES (?, 1.5, 'a')", [.text(id)]) }
+      ),
+      ("home-stash-blob", { db, _ in try db.exec("INSERT INTO home_stashes VALUES (1, X'41')") }),
+      ("draft-null-id", { db, _ in try db.exec("INSERT INTO composer_drafts VALUES (NULL, 'a')") }),
+      (
+        "home-draft-blob",
+        { db, _ in try db.exec("INSERT INTO home_composer_draft VALUES (1, X'41')") }
+      ),
     ]
   }
 
