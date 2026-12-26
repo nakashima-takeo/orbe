@@ -79,10 +79,14 @@ extension MarkdownParser {
       case CMARK_NODE_EMPH: emphasisDepth += 1
       case CMARK_NODE_STRONG: strongDepth += 1
       case CMARK_NODE_LINK:
-        flushPendingRun()
-        let link = resolver.resolveDestination(
-          MarkdownParser.string(cmark_node_get_url(node)))
-        links.append(ActiveLink(link: link))
+        if imageDepth > 0 {
+          links.append(links.last ?? ActiveLink(link: nil))
+        } else {
+          flushPendingRun()
+          let link = resolver.resolveDestination(
+            MarkdownParser.string(cmark_node_get_url(node)))
+          links.append(ActiveLink(link: link))
+        }
       case CMARK_NODE_IMAGE:
         imageDepth += 1
         appendInlineRun("![")
@@ -113,7 +117,7 @@ extension MarkdownParser {
       case CMARK_NODE_EMPH: emphasisDepth = max(0, emphasisDepth - 1)
       case CMARK_NODE_STRONG: strongDepth = max(0, strongDepth - 1)
       case CMARK_NODE_LINK:
-        flushPendingRun()
+        if imageDepth == 0 { flushPendingRun() }
         if !links.isEmpty { links.removeLast() }
       case CMARK_NODE_IMAGE:
         let url = MarkdownParser.string(cmark_node_get_url(node))

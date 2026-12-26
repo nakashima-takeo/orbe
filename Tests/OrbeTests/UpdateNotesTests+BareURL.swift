@@ -132,6 +132,31 @@ extension UpdateNotesTests {
       ])
   }
 
+  func testImageAltLinksDoNotOverrideOuterLinkOrCreateLinks() throws {
+    try assertRuns(
+      "[![<https://a.example>](img)](https://b.example)",
+      [ExpectedRun("![https://a.example](img)", url: "https://b.example")])
+    try assertRuns(
+      "![<https://a.example>](img)",
+      [ExpectedRun("![https://a.example](img)")])
+    try assertRuns(
+      "![<mailto:a@example.org>](img)",
+      [ExpectedRun("![mailto:a@example.org](img)")])
+    try assertRuns(
+      "![[内側](https://a.example)](img)",
+      [ExpectedRun("![内側](img)")])
+    try assertRuns(
+      "[![<https://a.example>](img)](javascript:alert(1))",
+      [ExpectedRun("![https://a.example](img)")])
+    try assertRuns(
+      "[![**<https://a.example>**](img)](https://b.example)",
+      [
+        ExpectedRun("![", url: "https://b.example"),
+        ExpectedRun("https://a.example", style: .strong, url: "https://b.example"),
+        ExpectedRun("](img)", url: "https://b.example"),
+      ])
+  }
+
   func testBareURLsPreserveEscapesAndHardLineBreaks() throws {
     let a = "https://example.org/a"
     try assertRuns("\(a)\\\n次行", [ExpectedRun(a, url: a), ExpectedRun("\n次行")])

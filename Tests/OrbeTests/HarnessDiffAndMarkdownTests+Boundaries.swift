@@ -321,5 +321,27 @@ extension HarnessDiffAndMarkdownTests {
         "https://example.org/download?format=csv&download",
       ])
     XCTAssertTrue(adjRuns.plainText.contains("https://example.org/a> "))
+    try assertImageAltLinkNodeSuppression()
+  }
+
+  private func assertImageAltLinkNodeSuppression() throws {
+    let outer = try XCTUnwrap(URL(string: "https://b.example"))
+    XCTAssertEqual(
+      HarnessMarkdown.blocks("[![<https://a.example>](img)](https://b.example)"),
+      [
+        .paragraph(runs: [
+          HarnessMarkdownInlineRun(
+            "![https://a.example](img)", link: HarnessMarkdownLinkSpan(link: .web(outer), id: 0))
+        ])
+      ],
+      "画像 alt 内の自動リンクは外側リンクを上書きせず同一リンク ID を維持する")
+    XCTAssertEqual(
+      HarnessMarkdown.blocks("![<https://a.example>](img)"),
+      [.paragraph(runs: [HarnessMarkdownInlineRun("![https://a.example](img)")])],
+      "画像 alt 内の自動リンクは平文のままリンク化しない")
+    XCTAssertEqual(
+      HarnessMarkdown.blocks("![[内側](https://a.example)](img)"),
+      [.paragraph(runs: [HarnessMarkdownInlineRun("![内側](img)")])],
+      "画像 alt 内の明示リンクも平文のままリンク化しない")
   }
 }
