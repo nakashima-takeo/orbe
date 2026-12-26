@@ -85,4 +85,24 @@ final class GitHubRemoteLedgerTests: OrbeTestCase {
     XCTAssertEqual(identities.local("c"), .unverified, "URL を直接書いた remote")
     XCTAssertEqual(identities.local("d"), .unverified, "存在しない remote")
   }
+
+  func testRemoteBranchIdentitySplitsCombiningMarkSlashByUnicodeScalar() {
+    let prepend = GitHubRepoName(nameWithOwner: "other/r")
+    let identities = GitHubBranchIdentities(
+      resolved: settled(["origin": .github(mine), "origin\u{0600}": .github(prepend)]),
+      localBranches: [])
+
+    XCTAssertEqual(
+      identities.remote("origin/\u{0301}feat"),
+      .ref(GitHubBranchRef(repo: mine, branch: "\u{0301}feat")))
+    XCTAssertEqual(
+      identities.remote("origin/\u{0301}feat/sub"),
+      .ref(GitHubBranchRef(repo: mine, branch: "\u{0301}feat/sub")))
+    XCTAssertEqual(
+      identities.remote("origin\u{0600}/other"),
+      .ref(GitHubBranchRef(repo: prepend, branch: "other")))
+    XCTAssertEqual(identities.remote("plain"), .unverified)
+    XCTAssertEqual(identities.remote("origin/"), .unverified)
+    XCTAssertEqual(identities.remote("unknown/\u{0301}feat"), .unverified)
+  }
 }

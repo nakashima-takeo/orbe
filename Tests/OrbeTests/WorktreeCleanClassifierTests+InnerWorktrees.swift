@@ -46,6 +46,27 @@ extension WorktreeCleanClassifierTests {
     XCTAssertEqual(rows["/a/gone"]?.innerWorktrees, [])
   }
 
+  func testNestedWorktreeUnderCombiningSlashDirectoryKeepsOuterOutOfSafe() throws {
+    let root = TestScratch.caseDir.path
+    let outer = root + "/orbe"
+    let innerExtend = outer + "/\u{0301}wt/feat-x"
+    let outerPrepend = root + "/orbe\u{0600}"
+    let innerPrepend = outerPrepend + "/wt/feat-x"
+    for path in [innerExtend, innerPrepend] { try makeFolder(path) }
+
+    let rows = rows([
+      GitWorktree(path: root, branch: "main", head: "", isMain: true),
+      worktree(outer), worktree(innerExtend),
+      worktree(outerPrepend), worktree(innerPrepend),
+    ])
+    XCTAssertEqual(rows[outer]?.group, .caution)
+    XCTAssertEqual(rows[outer]?.innerWorktrees, [innerExtend])
+    XCTAssertEqual(rows[outerPrepend]?.group, .caution)
+    XCTAssertEqual(rows[outerPrepend]?.innerWorktrees, [innerPrepend])
+    XCTAssertEqual(rows[innerExtend]?.group, .safe)
+    XCTAssertEqual(rows[innerPrepend]?.group, .safe)
+  }
+
   private func makeFolder(_ path: String) throws {
     try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
   }

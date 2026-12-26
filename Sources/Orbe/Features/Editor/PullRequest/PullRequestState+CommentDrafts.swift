@@ -52,7 +52,9 @@ extension PullRequestState {
   nonisolated static func hasText(_ body: String) -> Bool { !body.allSatisfy(\.isWhitespace) }
 
   nonisolated static func editableBody(_ body: String) -> String {
-    body.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+    body
+      .replacingLiteral("\r\n", with: "\n")
+      .replacingLiteral("\r", with: "\n")
   }
 
   private func notifyCommentDrafts() {

@@ -5,42 +5,66 @@ import OrbeTestSupport
 @testable import Orbe
 
 extension PrFixtures.Scene {
+  func prepareOverviewFiles(_ fileCount: Int) {
+    guard let state = panel.state else { return }
+    let expected = expectedFiles(for: fileCount)
+    minimumFiles = fileCount
+    let wasWatched = state.isWatched
+    keepWatching(state)
+    if wasWatched, state.content?.files.count != expected {
+      state.reload()
+    }
+    pumpMain(
+      until: {
+        !state.isReading && !state.isReadingReview && state.content?.files.count == expected
+          && state.diffEnds != nil && self.isReady
+      }, timeout: 60, "\(expected) files: PR の中身と端が揃う")
+    let session = group.editor
+    if session.chosenScreen != .pullRequest {
+      session.selectScreen(.pullRequest)
+    }
+    pane.layoutSubtreeIfNeeded()
+    pumpMainOnce()
+    pane.show(.empty)
+    session.releaseHeldList(in: .pullRequest, unless: nil)
+    session.setSingle(nil, in: .pullRequest)
+  }
+
   @discardableResult
   func openOverviewList(fileCount: Int) throws -> EditorDiffList? {
-    guard let state = panel.state, let content = state.content else { return nil }
+    guard let state = panel.state else { return nil }
+    let expected = expectedFiles(for: fileCount)
+    if state.content?.files.count != expected {
+      prepareOverviewFiles(fileCount)
+    }
+    guard state.content != nil else { return nil }
     let session = group.editor
-    session.selectScreen(.pullRequest)
     let root = panel.root
-    let key = { (path: String) in
-      EditorDiff.Key(root: root, path: path, kind: .pullRequest(state))
+    let files = state.changedFiles.order(asTree: panel.asTree).files.map {
+      EditorDiff.Key(root: root, path: $0.path, kind: .pullRequest(state))
     }
-    let real = content.files.map { key($0.path) }
-    let padding = (0..<max(0, fileCount - real.count)).map {
-      key(String(format: "pad/f%05d.swift", $0))
-    }
-    let paths = Set(content.files.map(\.path))
     let surfaces = session.surfaces
     let documents = session.diffSideDocuments
     let list = try EditorDiffList(
       shape: .files,
       lead: PrOverviewZone(panel: panel, state: state, language: surfaces.language),
-      files: padding + real, surfaces: surfaces,
+      files: files, surfaces: surfaces,
       documentStack: { [unowned session] in session.documentStack(of: $0) },
       makeDiff: { key in
-        paths.contains(key.path)
+        !key.path.hasPrefix(PrFixtures.paddingPrefix)
           ? try EditorDiff(id: key, documents: documents, surfaces: surfaces)
           : EditorDiff(id: key, source: ListPerfSource(), surfaces: surfaces)
       })
     list.onRelease = { [weak session] diff in session?.release(diff.document) }
-    panel.onPullRequestChange = { [weak pane] in
-      pane?.reviewPopup.pullRequestDidChange()
-      pane?.refreshCurrentItem()
-    }
     let previous = session.heldDiffList(in: .pullRequest)?.list
     session.setHeldList((.pullRequestOverview(state), list), in: .pullRequest)
     previous?.close()
     session.setSingle(nil, in: .pullRequest)
-    session.onChange?()
+    if session.chosenScreen != .pullRequest {
+      session.selectScreen(.pullRequest)
+    } else {
+      session.onChange?()
+    }
     return list
   }
 }

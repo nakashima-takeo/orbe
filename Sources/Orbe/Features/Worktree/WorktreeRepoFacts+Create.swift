@@ -170,12 +170,11 @@ extension WorktreeRepoFacts {
   }
 
   private func untrustedRemoteBranch(_ name: String) -> (remote: String, branch: String)? {
-    guard case .read(let remotes) = remoteListing, let slash = name.firstIndex(of: "/") else {
-      return nil
-    }
-    let remote = String(name[..<slash])
-    guard remote != WorktreeBranchSync.trustedRemote, remotes[remote] != nil else { return nil }
-    return (remote, String(name[name.index(after: slash)...]))
+    guard case .read(let remotes) = remoteListing,
+      let (remote, branch) = GitBranch.splitRemote(name),
+      remote != WorktreeBranchSync.trustedRemote, remotes[remote] != nil
+    else { return nil }
+    return (remote, branch)
   }
 
   var worktreeBase: String { mainWorktree ?? repo?.root ?? cwd }

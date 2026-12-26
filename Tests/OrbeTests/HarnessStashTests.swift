@@ -23,4 +23,18 @@ final class HarnessStashTests: OrbeTestCase {
     XCTAssertEqual(handed.map(\.text), ["四の改稿", "二"])
     XCTAssertEqual(stash.items, handed)
   }
+
+  func testAddAndUpdateStripNULBytesEvenWithCombiningMarks() throws {
+    let stash = HarnessStash()
+    let added = try XCTUnwrap(stash.add("a\0\u{0301}b\0\u{0308}c"))
+    XCTAssertFalse(added.text.utf8.contains(0x00), "add で結合文字付き NUL を残さない")
+    XCTAssertEqual(Data(added.text.utf8), Data("a\u{0301}b\u{0308}c".utf8))
+
+    stash.update(seq: added.seq, text: "x\0\u{FE0F}y\0\u{0301}z")
+    let updated = try XCTUnwrap(stash.item(seq: added.seq))
+    XCTAssertFalse(updated.text.utf8.contains(0x00), "update で結合文字付き NUL を残さない")
+    XCTAssertEqual(Data(updated.text.utf8), Data("x\u{FE0F}y\u{0301}z".utf8))
+
+    XCTAssertNil(stash.add("\0 \n\t"), "NUL 除去後に空白のみになる入力は保存しない")
+  }
 }

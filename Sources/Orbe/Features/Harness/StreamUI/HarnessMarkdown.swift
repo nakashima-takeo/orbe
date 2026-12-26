@@ -113,8 +113,10 @@ enum HarnessMarkdown {
 
   static func blocks(_ source: String) -> [HarnessMarkdownBlock] {
     guard !source.isEmpty else { return [] }
-    let normalized = source.replacingOccurrences(of: "\r\n", with: "\n")
-      .replacingOccurrences(of: "\r", with: "\n")
+    let normalized =
+      source
+      .replacingLiteral("\r\n", with: "\n")
+      .replacingLiteral("\r", with: "\n")
     cmark_gfm_core_extensions_ensure_registered()
     guard let document = parseWithFootnoteProtection(normalized) else { return [] }
     defer { cmark_node_free(document) }
@@ -124,7 +126,7 @@ enum HarnessMarkdown {
   }
 
   private static func parseWithFootnoteProtection(_ source: String) -> Node? {
-    if source.contains("[^") {
+    if source.utf8.contains("[^".utf8) {
       guard let first = parseDocument(source, options: CMARK_OPT_DEFAULT | CMARK_OPT_SOURCEPOS)
       else { return nil }
       if let escaped = escapeFootnoteDefinitions(in: source, document: first) {
