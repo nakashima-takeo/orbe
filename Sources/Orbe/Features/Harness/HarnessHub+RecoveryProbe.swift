@@ -76,6 +76,9 @@ extension HarnessHub {
     wait.deferredPolicyChange = nil
     session.recoveryWait = wait
     if let deferred {
+      if case .adapterConfiguration(let changedKinds) = deferred {
+        for kind in changedKinds { clearVerifiedModelChoice(for: kind) }
+      }
       gateRecoveryWait(session, reason: deferred)
     }
   }

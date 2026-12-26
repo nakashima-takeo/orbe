@@ -6,6 +6,7 @@ extension HarnessRuntime {
   }
 
   func notifyFallbackPolicyChanged(_ reason: HarnessFallbackPolicyChangeReason) {
+    hubRegistry.clearVerifiedModelChoicesIfNeeded(for: reason)
     policySignals.bump()
     hubRegistry.broadcastFallbackPolicyChange(reason)
     onFallbackPolicyChanged?(reason)

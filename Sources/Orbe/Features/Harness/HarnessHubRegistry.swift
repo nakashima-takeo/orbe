@@ -274,7 +274,16 @@ final class HarnessHubRegistry {
 }
 
 extension HarnessHubRegistry {
+  func clearVerifiedModelChoicesIfNeeded(for reason: HarnessFallbackPolicyChangeReason) {
+    guard case .adapterConfiguration(let changedKinds) = reason else { return }
+    for hub in activeHubs {
+      for kind in changedKinds { hub.clearVerifiedModelChoice(for: kind) }
+    }
+    lastObservedQuotaModelHints = captureQuotaModelHintsObservation()
+  }
+
   func broadcastFallbackPolicyChange(_ reason: HarnessFallbackPolicyChangeReason) {
+    clearVerifiedModelChoicesIfNeeded(for: reason)
     for hub in activeHubs {
       hub.handleFallbackPolicyChange(reason)
     }

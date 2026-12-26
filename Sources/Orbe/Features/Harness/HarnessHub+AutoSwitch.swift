@@ -127,6 +127,11 @@ extension HarnessHub {
         guard !self.closing, !session.stopped,
           recoveryGeneration.map({ session.recoveryWait?.generation == $0 }) ?? true
         else { return false }
+        if case .adapterConfiguration(let changedKinds) = session.recoveryWait?.deferredPolicyChange,
+          changedKinds.contains(candidate.kind)
+        {
+          return false
+        }
         if let connChoice = conn.modelChoice(), !connChoice.options.isEmpty {
           self.withSuppressedModelOptions(forSessionId: session.id) {
             self.recordModelChoice(connChoice, for: candidate.kind, isRecoveryVerification: true)
