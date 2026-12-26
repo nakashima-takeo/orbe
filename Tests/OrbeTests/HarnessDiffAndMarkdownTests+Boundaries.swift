@@ -343,5 +343,28 @@ extension HarnessDiffAndMarkdownTests {
       HarnessMarkdown.blocks("![[内側](https://a.example)](img)"),
       [.paragraph(runs: [HarnessMarkdownInlineRun("![内側](img)")])],
       "画像 alt 内の明示リンクも平文のままリンク化しない")
+
+    let merged = try XCTUnwrap(URL(string: "https://example.com.jp/releases"))
+    XCTAssertEqual(
+      HarnessMarkdown.blocks("https://example.com<!-- note -->.jp/releases"),
+      [
+        .paragraph(runs: [
+          HarnessMarkdownInlineRun(
+            "https://example.com.jp/releases",
+            link: HarnessMarkdownLinkSpan(link: .web(merged), id: 0))
+        ])
+      ],
+      "HTML コメント除去で分断された裸 URL は結合後の文字列から 1 つのリンクとして検出する")
+    let base = try XCTUnwrap(URL(string: "https://example.com"))
+    XCTAssertEqual(
+      HarnessMarkdown.blocks("https://example.com<b>.jp"),
+      [
+        .paragraph(runs: [
+          HarnessMarkdownInlineRun(
+            "https://example.com", link: HarnessMarkdownLinkSpan(link: .web(base), id: 0)),
+          HarnessMarkdownInlineRun("<b>.jp"),
+        ])
+      ],
+      "通常 HTML タグは終端として扱い URL と後続平文を一致させる")
   }
 }

@@ -157,6 +157,55 @@ extension UpdateNotesTests {
       ])
   }
 
+  func testBareURLsAcrossStrippedHTMLCommentsMatchDisplayText() throws {
+    let full = "https://example.com.jp/releases"
+    let base = "https://example.com"
+    try assertRuns(
+      "https://example.com<!-- note -->.jp/releases",
+      [ExpectedRun(full, url: full)])
+    try assertRuns(
+      "https://example.com<!-- a -->.jp<!-- b -->/releases",
+      [ExpectedRun(full, url: full)])
+    try assertRuns(
+      "https://example.com<!-- note -->",
+      [ExpectedRun(base, url: base)])
+    try assertRuns(
+      "参照: <!-- note -->https://example.com",
+      [ExpectedRun("参照: "), ExpectedRun(base, url: base)])
+    try assertRuns(
+      "**<!-- note -->https://example.com**",
+      [ExpectedRun(base, style: .strong, url: base)])
+    try assertRuns(
+      "https://example.com<b>.jp",
+      [ExpectedRun(base, url: base), ExpectedRun("<b>.jp")])
+    try assertRuns(
+      "https://example.com<!-- note --><b>.jp",
+      [ExpectedRun(base, url: base), ExpectedRun("<b>.jp")])
+    try assertRuns(
+      "**https://example.com<!-- note -->.jp/releases**",
+      [ExpectedRun(full, style: .strong, url: full)])
+    try assertRuns(
+      "https://example.com<!-- note -->[詳細](https://docs.example/guide)",
+      [ExpectedRun(base, url: base), ExpectedRun("詳細", url: "https://docs.example/guide")])
+    try assertRuns(
+      "![https://img.example<!-- note -->/a.png](img)",
+      [ExpectedRun("![https://img.example/a.png](img)")])
+    try assertRuns(
+      "[https://inner.example<!-- note -->/a](https://outer.example)",
+      [ExpectedRun("https://inner.example/a", url: "https://outer.example")])
+    try assertRuns(
+      "前 <img src=\"https://example.com/a.png\"> 後",
+      [ExpectedRun("前 <img src=\"https://example.com/a.png\"> 後")])
+    let tableNotes = UpdateNotes(
+      markdown: "| https://example.com<!-- note -->.jp/releases |\n| --- |\n| 値 |")
+    guard case .table(let table)? = tableNotes.sections.first?.blocks.first else {
+      return XCTFail("表が生成されていない")
+    }
+    XCTAssertEqual(
+      table.headers.first,
+      [MarkdownInlineRun(full, link: try XCTUnwrap(URL(string: full)))])
+  }
+
   func testBareURLsPreserveEscapesAndHardLineBreaks() throws {
     let a = "https://example.org/a"
     try assertRuns("\(a)\\\n次行", [ExpectedRun(a, url: a), ExpectedRun("\n次行")])

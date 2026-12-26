@@ -19,20 +19,21 @@ extension MarkdownParser {
   struct Converter<Resolver: MarkdownLinkResolver> {
     private let source: String
     private let softBreak: MarkdownSoftBreak
-    private var resolver: Resolver
+    var resolver: Resolver
     private var sourceIndex: MarkdownFootnotes.SourceIndex?
     private var containers: [Container<Resolver.Link>] = [.document([])]
     private var containerDepth = 0
     private var actions: [ContainerAction] = []
     var table: TableBuilder<Resolver.Link>?
-    private var collectingInlines = false
-    private var inlineRuns: [MarkdownInlineRun<Resolver.Link>] = []
-    private var pendingRun: PendingRun?
-    private var strongDepth = 0
-    private var emphasisDepth = 0
-    private var strikeDepth = 0
-    private var imageDepth = 0
-    private var links: [ActiveLink] = []
+    var collectingInlines = false
+    var inlineRuns: [MarkdownInlineRun<Resolver.Link>] = []
+    var pendingRun: PendingRun?
+    var pendingText: PendingText?
+    var strongDepth = 0
+    var emphasisDepth = 0
+    var strikeDepth = 0
+    var imageDepth = 0
+    var links: [ActiveLink] = []
 
     init(source: String, softBreak: MarkdownSoftBreak, resolver: Resolver) {
       self.source = source
@@ -72,34 +73,36 @@ extension MarkdownParser {
 
     private mutating func enterInlineOrExtension(_ node: Node) {
       switch cmark_node_get_type(node) {
-      case CMARK_NODE_TEXT: appendTextWithLinks(node)
+      case CMARK_NODE_TEXT: appendText(node)
       case CMARK_NODE_CODE: appendInlineCode(MarkdownFootnotes.literal(node))
-      case CMARK_NODE_SOFTBREAK: appendInlineRun(softBreak == .space ? " " : "\n")
-      case CMARK_NODE_LINEBREAK: appendInlineRun("\n")
-      case CMARK_NODE_EMPH: emphasisDepth += 1
-      case CMARK_NODE_STRONG: strongDepth += 1
-      case CMARK_NODE_LINK:
-        if imageDepth > 0 {
-          links.append(links.last ?? ActiveLink(link: nil))
-        } else {
-          flushPendingRun()
-          let link = resolver.resolveDestination(
-            MarkdownParser.string(cmark_node_get_url(node)))
-          links.append(ActiveLink(link: link))
-        }
-      case CMARK_NODE_IMAGE:
-        imageDepth += 1
-        appendInlineRun("![")
-      case CMARK_NODE_HTML_INLINE:
-        appendInlineRun(MarkdownHTMLComments.strip(MarkdownFootnotes.literal(node)))
+      case CMARK_NODE_SOFTBREAK:
+        flushPendingText()
+        appendInlineRun(softBreak == .space ? " " : "\n")
+      case CMARK_NODE_LINEBREAK:
+        flushPendingText()
+        appendInlineRun("\n")
+      case CMARK_NODE_EMPH:
+        flushPendingText()
+        emphasisDepth += 1
+      case CMARK_NODE_STRONG:
+        flushPendingText()
+        strongDepth += 1
+      case CMARK_NODE_LINK: enterLink(node)
+      case CMARK_NODE_IMAGE: enterImage()
+      case CMARK_NODE_HTML_INLINE: appendHTMLInline(node)
       default:
         switch MarkdownFootnotes.typeName(node) {
-        case "strikethrough": strikeDepth += 1
+        case "strikethrough":
+          flushPendingText()
+          strikeDepth += 1
         case "table": enterTable(node)
         case "table_header", "table_row": enterTableRow(node)
         case "table_cell": enterTableCell()
         default:
-          if collectingInlines { appendInlineRun(MarkdownFootnotes.literal(node)) }
+          if collectingInlines {
+            flushPendingText()
+            appendInlineRun(MarkdownFootnotes.literal(node))
+          }
         }
       }
     }
@@ -114,16 +117,14 @@ extension MarkdownParser {
       case CMARK_NODE_PARAGRAPH:
         let runs = finishInlineCollection()
         if !runs.isEmpty { appendBlock(.paragraph(runs: runs)) }
-      case CMARK_NODE_EMPH: emphasisDepth = max(0, emphasisDepth - 1)
-      case CMARK_NODE_STRONG: strongDepth = max(0, strongDepth - 1)
-      case CMARK_NODE_LINK:
-        if imageDepth == 0 { flushPendingRun() }
-        if !links.isEmpty { links.removeLast() }
-      case CMARK_NODE_IMAGE:
-        let url = MarkdownParser.string(cmark_node_get_url(node))
-        let title = MarkdownParser.string(cmark_node_get_title(node))
-        appendInlineRun("](\(url)\(title.isEmpty ? "" : " \"\(title)\""))")
-        imageDepth = max(0, imageDepth - 1)
+      case CMARK_NODE_EMPH:
+        flushPendingText()
+        emphasisDepth = max(0, emphasisDepth - 1)
+      case CMARK_NODE_STRONG:
+        flushPendingText()
+        strongDepth = max(0, strongDepth - 1)
+      case CMARK_NODE_LINK: exitLink()
+      case CMARK_NODE_IMAGE: exitImage(node)
       default:
         exitExtension(node)
       }
@@ -131,7 +132,9 @@ extension MarkdownParser {
 
     private mutating func exitExtension(_ node: Node) {
       switch MarkdownFootnotes.typeName(node) {
-      case "strikethrough": strikeDepth = max(0, strikeDepth - 1)
+      case "strikethrough":
+        flushPendingText()
+        strikeDepth = max(0, strikeDepth - 1)
       case "table_cell": exitTableCell()
       case "table_header", "table_row": exitTableRow()
       case "table": exitTable(node)
@@ -263,16 +266,6 @@ extension MarkdownParser {
 }
 
 extension MarkdownParser.Converter {
-  private struct PendingRun {
-    var text: String
-    let style: MarkdownInlineStyle
-    let link: Resolver.Link?
-  }
-
-  private struct ActiveLink {
-    let link: Resolver.Link?
-  }
-
   private mutating func emitCodeBlock(_ node: MarkdownParser.Node) {
     let raw = MarkdownFootnotes.literal(node)
     let code = raw.hasSuffix("\n") ? String(raw.dropLast()) : raw
@@ -293,98 +286,5 @@ extension MarkdownParser.Converter {
     let built = MarkdownFootnotes.SourceIndex(source: source)
     sourceIndex = built
     return built
-  }
-
-  mutating func beginInlineCollection() {
-    collectingInlines = true
-    inlineRuns = []
-    pendingRun = nil
-    resolver.beginInlineContainer()
-  }
-
-  mutating func finishInlineCollection() -> [MarkdownInlineRun<Resolver.Link>] {
-    flushPendingRun()
-    collectingInlines = false
-    defer { inlineRuns = [] }
-    return inlineRuns
-  }
-
-  private mutating func flushPendingRun() {
-    if let pending = pendingRun {
-      inlineRuns.append(
-        MarkdownInlineRun(pending.text, style: pending.style, link: pending.link))
-      pendingRun = nil
-    }
-  }
-
-  private mutating func appendTextWithLinks(_ node: MarkdownParser.Node) {
-    let string = MarkdownFootnotes.literal(node)
-    guard collectingInlines, !string.isEmpty else { return }
-    guard links.isEmpty, imageDepth == 0 else {
-      appendInlineRun(string)
-      return
-    }
-    var cursor = string.startIndex
-    for match in resolver.detectLinks(
-      in: string,
-      continuesBefore: Self.continuesLine(cmark_node_previous(node)),
-      continuesAfter: Self.continuesLine(cmark_node_next(node)))
-    {
-      guard match.range.lowerBound >= cursor, match.range.upperBound <= string.endIndex else {
-        continue
-      }
-      if cursor < match.range.lowerBound {
-        appendInlineRun(String(string[cursor..<match.range.lowerBound]))
-      }
-      links.append(ActiveLink(link: match.link))
-      appendInlineRun(String(string[match.range]))
-      links.removeLast()
-      cursor = match.range.upperBound
-    }
-    if cursor < string.endIndex {
-      appendInlineRun(String(string[cursor..<string.endIndex]))
-    }
-  }
-
-  private static func continuesLine(_ sibling: MarkdownParser.Node?) -> Bool {
-    guard let sibling else { return false }
-    let type = cmark_node_get_type(sibling)
-    return type != CMARK_NODE_SOFTBREAK && type != CMARK_NODE_LINEBREAK
-  }
-
-  private mutating func appendInlineCode(_ code: String) {
-    guard collectingInlines, !code.isEmpty else { return }
-    flushPendingRun()
-    var style = currentInlineStyle()
-    style.insert(.code)
-    let link: Resolver.Link? =
-      if let active = links.last {
-        active.link
-      } else if imageDepth == 0 {
-        resolver.resolveInlineCode(code)
-      } else {
-        nil
-      }
-    inlineRuns.append(MarkdownInlineRun(code, style: style, link: link))
-  }
-
-  private func currentInlineStyle() -> MarkdownInlineStyle {
-    var style = MarkdownInlineStyle()
-    if strongDepth > 0 { style.insert(.strong) }
-    if emphasisDepth > 0 { style.insert(.emphasis) }
-    if strikeDepth > 0 { style.insert(.strikethrough) }
-    return style
-  }
-
-  private mutating func appendInlineRun(_ text: String) {
-    guard collectingInlines, !text.isEmpty else { return }
-    let style = currentInlineStyle()
-    let link = links.last?.link
-    if pendingRun?.style == style, pendingRun?.link == link {
-      pendingRun?.text += text
-    } else {
-      flushPendingRun()
-      pendingRun = PendingRun(text: text, style: style, link: link)
-    }
   }
 }
