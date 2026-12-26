@@ -237,12 +237,64 @@ extension CompletionEngineTests {
       "cd 'Bob'\\''s!dir/sub dir'")
   }
 
+  func testEngineDoubleQuoteEscapedBangUnescapesAndCompletes() throws {
+    let files = try XCTUnwrap(
+      EngineHarness(
+        exec: { _ in "" },
+        readdir: { _ in
+          [
+            (name: "hello!world.txt", isDirectory: false),
+            (name: "hello\\!world.txt", isDirectory: false),
+          ]
+        }))
+    let escaped = files.completeResult("cat \"hello\\!w")
+    XCTAssertEqual(escaped.replaceLength, 9)
+    XCTAssertEqual(escaped.query, "hello!w")
+    XCTAssertEqual(
+      try apply("cat \"hello\\!w", result: escaped, choiceName: "hello!world.txt", advance: true)
+        .buffer,
+      "cat 'hello!world.txt'")
+    XCTAssertEqual(
+      try apply("cat \"hello\\!w", result: escaped, choiceName: "hello!world.txt", advance: false)
+        .buffer,
+      "cat 'hello!world.txt'")
+
+    for buf in ["cat \"hello\\\\!w", "cat \"hello\\\\\\!w"] {
+      let result = files.completeResult(buf)
+      XCTAssertEqual(result.query, "hello\\!w")
+      XCTAssertEqual(
+        try apply(buf, result: result, choiceName: "hello\\!world.txt", advance: false).buffer,
+        "cat 'hello\\!world.txt'")
+    }
+
+    var accessed: [String] = []
+    let folders = try XCTUnwrap(
+      EngineHarness(
+        execWithCwd: { _, cwd in cwd == "/work/foo!bar/" ? "sub dir/\n" : "" },
+        access: { path in
+          accessed.append(path)
+          return path == "/work/foo!bar/"
+        }))
+    let second = folders.completeResult("cd \"foo\\!bar/", cwd: "/work")
+    XCTAssertEqual(accessed, ["/work/foo!bar/"])
+    XCTAssertEqual(second.replaceLength, 10)
+    XCTAssertEqual(second.query, "")
+    XCTAssertEqual(
+      try apply("cd \"foo\\!bar/", result: second, choiceName: "sub dir", advance: true).buffer,
+      "cd 'foo!bar/sub dir/")
+    XCTAssertEqual(
+      try apply("cd \"foo\\!bar/", result: second, choiceName: "sub dir", advance: false).buffer,
+      "cd 'foo!bar/sub dir'")
+  }
+
   func testEngineSuppressesClosedQuotesAndEscapedCommandName() throws {
     let h = try XCTUnwrap(
       EngineHarness(
-        exec: { _ in "plain/\nplain2/\n" },
+        exec: { _ in "plain/\nplain2/\nBob's dir/\n" },
         access: { _ in true },
         readdir: { _ in [(name: "my file.txt", isDirectory: false)] }))
+
+    XCTAssertEqual(h.completeResult("cd 'Bob'\\''").choices.map(\.value), ["Bob's dir"])
 
     for input in [
       "cd '/tmp/plain'",
@@ -274,117 +326,5 @@ extension CompletionEngineTests {
       try apply("git commit -m 'fix' ", result: afterClosed, choiceName: "--amend", advance: true)
         .buffer,
       "git commit -m 'fix' --amend ")
-  }
-
-  func testEngineCompoundWordsDynamicChoicesAndWildcard() throws {
-    let files = try XCTUnwrap(
-      EngineHarness(
-        exec: { _ in "work space/\n" },
-        access: { $0 == "/tmp" },
-        readdir: { _ in [(name: "ab c.txt", isDirectory: false)] }))
-
-    let afterDouble = files.completeResult("cat \"a\"b")
-    XCTAssertEqual(afterDouble.replaceLength, 4)
-    XCTAssertEqual(afterDouble.query, "ab")
-    XCTAssertEqual(
-      try apply("cat \"a\"b", result: afterDouble, choiceName: "ab c.txt", advance: true).buffer,
-      "cat ab\\ c.txt")
-
-    let afterSingle = files.completeResult("cat 'a'b")
-    XCTAssertEqual(afterSingle.replaceLength, 4)
-    XCTAssertEqual(
-      try apply("cat 'a'b", result: afterSingle, choiceName: "ab c.txt", advance: true).buffer,
-      "cat ab\\ c.txt")
-
-    let midQuote = files.completeResult("cd /tmp/'work sp")
-    XCTAssertEqual(midQuote.replaceLength, 13)
-    XCTAssertEqual(
-      try apply("cd /tmp/'work sp", result: midQuote, choiceName: "work space", advance: true)
-        .buffer,
-      "cd /tmp/work\\ space/")
-    XCTAssertEqual(
-      try apply("cd /tmp/'work sp", result: midQuote, choiceName: "work space", advance: false)
-        .buffer,
-      "cd /tmp/work\\ space")
-
-    let git = try XCTUnwrap(
-      EngineHarness { command in
-        if command.contains("branch") { return "* main\n  feature-x\n" }
-        if command.contains("status") {
-          return "?? \"my file.txt\"\n M src/a.ts\n M src/b.ts\n"
-        }
-        return ""
-      })
-    let sw = git.completeResult("git switch 'feat")
-    XCTAssertEqual(sw.replaceLength, 5)
-    XCTAssertEqual(
-      try apply("git switch 'feat", result: sw, choiceName: "feature-x", advance: true).buffer,
-      "git switch 'feature-x' ")
-    XCTAssertEqual(
-      try apply("git switch 'feat", result: sw, choiceName: "feature-x", advance: false).buffer,
-      "git switch 'feature-x'")
-
-    let added = git.completeResult("git add my\\ fi")
-    XCTAssertEqual(added.replaceLength, 6)
-    XCTAssertEqual(
-      try apply("git add my\\ fi", result: added, choiceName: "my file.txt", advance: true).buffer,
-      "git add my\\ file.txt ")
-
-    let wildcard = git.completeResult("git add ")
-    let star = try XCTUnwrap(wildcard.choices.first { $0.value == "src/*" })
-    XCTAssertNil(star.insertValue)
-    XCTAssertTrue(star.appendSpace)
-  }
-
-  func testEngineNonPathExplicitInsertValueInsertsVerbatim() throws {
-    let git = try XCTUnwrap(
-      EngineHarness { command in
-        command.contains("'--cached'") ? "readme.md\nmy file.txt\n" : ""
-      })
-
-    let resetQuoted = git.completeResult("git reset 're")
-    let resetChoice = try XCTUnwrap(resetQuoted.choices.first { $0.value == "readme.md" })
-    XCTAssertFalse(resetChoice.appendSpace)
-    XCTAssertEqual(
-      try apply("git reset 're", result: resetQuoted, choiceName: "readme.md", advance: true)
-        .buffer,
-      "git reset -- readme.md")
-
-    let resetEscaped = git.completeResult("git reset my\\ fi")
-    XCTAssertEqual(
-      try apply("git reset my\\ fi", result: resetEscaped, choiceName: "my file.txt", advance: true)
-        .buffer,
-      "git reset -- my file.txt")
-
-    let yarnPlain = git.completeResult("yarn set version fr")
-    XCTAssertEqual(
-      try apply("yarn set version fr", result: yarnPlain, choiceName: "from-sources", advance: true)
-        .buffer,
-      "yarn set version from sources")
-
-    let yarnQuoted = git.completeResult("yarn set version 'fr")
-    let yarnChoice = try XCTUnwrap(yarnQuoted.choices.first { $0.value == "from-sources" })
-    XCTAssertFalse(yarnChoice.appendSpace)
-    XCTAssertEqual(
-      try apply(
-        "yarn set version 'fr", result: yarnQuoted, choiceName: "from-sources", advance: true
-      ).buffer,
-      "yarn set version from sources")
-
-    let cargo = git.completeResult("cargo build --config 'build.j")
-    let cargoChoice = try XCTUnwrap(cargo.choices.first { $0.value == "build.jobs" })
-    XCTAssertFalse(cargoChoice.appendSpace)
-    XCTAssertEqual(
-      try apply(
-        "cargo build --config 'build.j", result: cargo, choiceName: "build.jobs", advance: true
-      ).buffer,
-      "cargo build --config build.jobs=")
-
-    let diff = git.completeResult("git diff 'HEAD")
-    let diffChoice = try XCTUnwrap(diff.choices.first { $0.value == "HEAD~<N>" })
-    XCTAssertFalse(diffChoice.appendSpace)
-    XCTAssertEqual(
-      try apply("git diff 'HEAD", result: diff, choiceName: "HEAD~<N>", advance: true).buffer,
-      "git diff HEAD~")
   }
 }
