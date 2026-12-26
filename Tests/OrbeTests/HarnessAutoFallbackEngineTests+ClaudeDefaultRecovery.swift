@@ -5,10 +5,7 @@ import XCTest
 @testable import Orbe
 
 extension HarnessAutoFallbackEngineTests {
-  func makeClaudeDefaultQuotaScript(
-    desc: String = "Opus 4.6",
-    opusResetISO8601: String = "2099-01-01T00:00:00Z"
-  ) throws -> String {
+  func makeClaudeDefaultQuotaScript() throws -> String {
     try HarnessTestSupport.makePythonScript(
       named: "claude_default_verify_acp.py",
       body: """
@@ -131,10 +128,8 @@ extension HarnessAutoFallbackEngineTests {
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let opusReset = HarnessFallbackFixtures.now.addingTimeInterval(900)
-    let iso = ISO8601DateFormatter()
-    iso.formatOptions = [.withInternetDateTime]
-    let resetText = iso.string(from: opusReset)
-    let script = try makeClaudeDefaultQuotaScript(desc: "Opus 4.6", opusResetISO8601: resetText)
+    let resetText = iso8601String(opusReset)
+    let script = try makeClaudeDefaultQuotaScript()
     var recordedChoices: [(HarnessAgentKind, HarnessModelChoice)] = []
     let hub = try Support.awaitMain {
       try await HarnessHub.start(
@@ -171,28 +166,25 @@ extension HarnessAutoFallbackEngineTests {
 
     world.recover(.claude)
     world.fireLatestTimer()
-    pumpMain(
-      until: { world.timers.count == 2 && world.pendingTimers.count == 1 },
-      timeout: Support.timeout, "未回復の裏取りの後の再予約")
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, timeout: Support.timeout, "裏取りの完了")
 
-    XCTAssertEqual(
-      store.modelChoice(for: .claude)?.options.first(where: { $0.value == "default" })?.description,
-      "Opus 4.6", "裏取り接続の非空選択肢を共有キャッシュ DB へ記録する")
-    XCTAssertTrue(
-      recordedChoices.contains {
-        $0.0 == .claude
-          && $0.1.options.first(where: { $0.value == "default" })?.description == "Opus 4.6"
-      })
-    XCTAssertTrue(Probe.handoffs(hub).isEmpty, "新接続の Opus ヒントで局所評価し未回復として回収する")
+    let opus = claudeDefaultChoice("Opus 4.6")
+    XCTAssertEqual(store.modelChoice(for: .claude), opus)
+    XCTAssertTrue(recordedChoices.contains { $0.0 == .claude && $0.1 == opus })
+    XCTAssertTrue(Probe.handoffs(hub).isEmpty)
     XCTAssertEqual(hub.rootSession.kind, .codex)
     XCTAssertTrue(Probe.isWaitingRecovery(hub))
     XCTAssertEqual(hub.queuedHumanInputs, ["!say 待機"], "受信箱を変えない")
     XCTAssertEqual(try store.loadConversation(id: hub.conversationId), savedBefore)
+
+    let pools = try XCTUnwrap(world.quotas[.claude]?.pools)
+    world.quotas[.claude] = HarnessFallbackFixtures.quota(
+      .claude, pools: pools + [HarnessFallbackFixtures.pool("seven_day_sonnet", weekly: 100)])
+    try assertOpusWaitSurvivesPolicyChanges(hub, world: world, opusReset: opusReset)
   }
 
   func testModelOptionsChangeReevaluatesRecoveryWaitWhenClaudeDefaultHintChanges() throws {
-    let script = try makeClaudeDefaultQuotaScript(
-      desc: "Sonnet 4.6", opusResetISO8601: "2099-01-01T00:00:00Z")
+    let script = try makeClaudeDefaultQuotaScript()
     let (hub, world) = try startHub(
       kind: .codex, chain: [Support.fake(.codex), Support.fake(.claude, "default")],
       launcher: { kind in
@@ -239,15 +231,16 @@ extension HarnessAutoFallbackEngineTests {
     defer { Support.shutdownAll(registry) }
     let opusReset = HarnessFallbackFixtures.now.addingTimeInterval(900)
     let resetText = iso8601String(opusReset)
-    let script = try makeClaudeDefaultQuotaScript(desc: "Opus 4.6", opusResetISO8601: resetText)
+    let script = try makeClaudeDefaultQuotaScript()
     var claudeLaunchCount = 0
+    var claudeDescription = "Sonnet 4.6"
     let provider = StubHarnessContextProvider()
     provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
     let hub = try openRegistryCodexHub(
       in: registry, script: script, resetText: resetText, contextProvider: provider,
       claudeDescription: {
         claudeLaunchCount += 1
-        return claudeLaunchCount == 1 ? "Sonnet 4.6" : "Opus 4.6"
+        return claudeDescription
       })
     let world = HarnessFallbackWorld(
       chain: [Support.fake(.codex), Support.fake(.claude, "default")])
@@ -261,6 +254,7 @@ extension HarnessAutoFallbackEngineTests {
           && hub.sessionSnapshot(id: "s2")?.isConnected == false
       },
       timeout: Support.timeout, "休止中 claude 子の作成")
+    claudeDescription = "Opus 4.6"
     world.exhaust(.codex, resetsIn: 3_600)
     world.exhaust(.claude, resetsIn: 3_600)
     hub.submitHuman("!say 待機")
@@ -273,10 +267,31 @@ extension HarnessAutoFallbackEngineTests {
       timeout: Support.timeout, "Opus 週間枠リセット時刻での再予約")
 
     XCTAssertEqual(
-      registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Sonnet 4.6")
+      registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Opus 4.6")
+    XCTAssertEqual(store.modelChoice(for: .claude), claudeDefaultChoice("Opus 4.6"))
+    try assertOpusWaitSurvivesPolicyChanges(hub, world: world, opusReset: opusReset)
+    XCTAssertEqual(claudeLaunchCount, 2)
+    XCTAssertTrue(Probe.handoffs(hub).isEmpty)
+    XCTAssertEqual(hub.rootSession.kind, .codex)
+    XCTAssertEqual(hub.queuedHumanInputs, ["!say 待機"])
+    XCTAssertEqual(hub.modelChoice(forSession: "s2"), claudeDefaultChoice("Sonnet 4.6"))
+
+    claudeDescription = "Haiku 4.5"
+    hub.handleFallbackPolicyChange(.adapterConfiguration([.claude]))
+    XCTAssertNil(hub.verifiedModelChoice(for: .claude))
+    let pending = try XCTUnwrap(hub.rootSession.recoveryWait?.pendingProbe)
+    XCTAssertEqual(pending, .policyChange(.adapterConfiguration([.claude])))
+    Support.waitForOutcomes(in: hub, atLeast: 3)
+    XCTAssertEqual(claudeLaunchCount, 3)
+    XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.claude])
+    XCTAssertNil(hub.verifiedModelChoice(for: .claude))
     XCTAssertEqual(
-      store.modelChoice(for: .claude)?.options.first(where: { $0.value == "default" })?.description,
-      "Opus 4.6")
+      registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Haiku 4.5")
+  }
+
+  private func assertOpusWaitSurvivesPolicyChanges(
+    _ hub: HarnessHub, world: HarnessFallbackWorld, opusReset: Date
+  ) throws {
     let wait = try XCTUnwrap(hub.rootSession.recoveryWait)
     let claudeCandidate = try XCTUnwrap(wait.detail.candidates.first { $0.kind == .claude })
     XCTAssertEqual(
@@ -287,12 +302,19 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(world.pendingTimers.map(\.fireAt), [opusReset.addingTimeInterval(5)])
     XCTAssertEqual(wait.baselineUsable[Support.fake(.claude, "default")], false)
     XCTAssertFalse(wait.excludedUntilTimer.contains(Support.fake(.claude, "default")))
-    XCTAssertTrue(Probe.handoffs(hub).isEmpty)
-    XCTAssertEqual(hub.rootSession.kind, .codex)
-    XCTAssertEqual(hub.queuedHumanInputs, ["!say 待機"])
-    XCTAssertEqual(
-      hub.sessionById["s2"]?.currentModelChoice?.options.first(where: { $0.value == "default" })?
-        .description, "Sonnet 4.6")
+    let changes: [HarnessFallbackPolicyChangeReason] = [
+      .usage(.codex), .settings, .adapterConfiguration([.codex]), .usage(.codex), .settings,
+    ]
+    for change in changes {
+      hub.handleFallbackPolicyChange(change)
+      XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
+      pumpMain(until: { hub.rootSession.pumpTask == nil }, timeout: Support.timeout, "再判定の完了")
+      let current = try XCTUnwrap(hub.rootSession.recoveryWait)
+      XCTAssertEqual(current.nextProbeAt, wait.nextProbeAt)
+      XCTAssertEqual(current.baselineUsable, wait.baselineUsable)
+      XCTAssertEqual(current.detail, wait.detail)
+      XCTAssertEqual(world.pendingTimers.map(\.fireAt), [wait.nextProbeAt])
+    }
   }
 
   func testClaudeDefaultRecoveryStopsImmediatelyWhenVerifiedOpusPoolIsOnlyReserved() throws {
@@ -301,8 +323,8 @@ extension HarnessAutoFallbackEngineTests {
     let registry = HarnessHubRegistry(store: store)
     defer { Support.shutdownAll(registry) }
     let resetText = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
-    let script = try makeClaudeDefaultQuotaScript(desc: "Opus 4.6", opusResetISO8601: resetText)
-    _ = try Support.awaitMain {
+    let script = try makeClaudeDefaultQuotaScript()
+    let otherHub = try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(
           kind: .claude, model: "default",
@@ -327,23 +349,36 @@ extension HarnessAutoFallbackEngineTests {
     hub.submitHuman("!say 温存停止")
     pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
 
+    let opus = HarnessQuotaPoolKey(kind: .claude, poolId: "seven_day_opus")
     world.reserved = [
       HarnessQuotaPoolKey(kind: .codex, poolId: HarnessQuotaPool.codexBasePoolId),
-      HarnessQuotaPoolKey(kind: .claude, poolId: "seven_day_opus"),
+      opus,
     ]
     world.recover(.claude)
     world.fireLatestTimer()
     pumpMain(until: { hub.rootExhaustedStopBanner != nil }, timeout: Support.timeout, "温存のみで即時確定")
 
     XCTAssertEqual(
-      registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Sonnet 4.6")
+      registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Opus 4.6")
+    XCTAssertEqual(
+      registry.quotaModelHints(preferredHub: otherHub).claudeDefaultDescription, "Sonnet 4.6")
     XCTAssertFalse(Probe.isWaitingRecovery(hub))
     XCTAssertTrue(world.pendingTimers.isEmpty)
-    XCTAssertEqual(
-      hub.rootExhaustedStopBanner?.candidates.map(\.reason), [.poolReserved, .poolReserved])
+    let banner = try XCTUnwrap(hub.rootExhaustedStopBanner)
+    XCTAssertEqual(banner.candidates.map(\.reason), [.poolReserved, .poolReserved])
     XCTAssertEqual(Probe.exhaustedLogs(hub).last?.mode, .stopped)
     XCTAssertEqual(recovered.map(\.shown), ["!say 温存停止"])
     XCTAssertTrue(Probe.handoffs(hub).isEmpty)
     XCTAssertEqual(hub.rootSession.kind, .codex)
+
+    hub.handleFallbackPolicyChange(.usage(.codex))
+    XCTAssertEqual(hub.rootExhaustedStopBanner, banner)
+    let live = try XCTUnwrap(registry.liveModelChoice(for: .claude))
+    XCTAssertEqual(registry.commitModelCache(kind: .claude, choice: live, origin: .acp), .saved)
+    hub.handleFallbackPolicyChange(.settings)
+    XCTAssertEqual(hub.rootExhaustedStopBanner, banner)
+    world.reserved.remove(opus)
+    hub.handleFallbackPolicyChange(.config(.reservedPools))
+    XCTAssertNil(hub.rootExhaustedStopBanner)
   }
 }

@@ -31,6 +31,34 @@ extension HarnessAutoFallbackEngineTests {
     return (hub, world)
   }
 
+  func testClaudeDefaultRecoveryUsesNewProbeCacheWhenNoClaudeSessionIsLive() throws {
+    let registry = HarnessHubRegistry()
+    defer { Support.shutdownAll(registry) }
+    let resetText = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
+    let (hub, world) = try setupWaitingCodexHub(
+      in: registry, script: makeClaudeDefaultQuotaScript(), resetText: resetText, opusUsed: "100")
+    world.recover(.claude)
+    world.fireLatestTimer()
+    pumpMain(
+      until: { world.timers.count == 2 && world.pendingTimers.count == 1 },
+      timeout: Support.timeout, "Opus 週間枠の回復待ち")
+    XCTAssertNil(registry.liveModelChoice(for: .claude))
+    XCTAssertEqual(
+      registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Opus 4.6")
+
+    var observed: [String?] = []
+    registry.onQuotaModelHintsChanged = { [weak registry] _ in
+      observed.append(registry?.quotaModelHints(preferredHub: hub).claudeDefaultDescription)
+    }
+    XCTAssertEqual(
+      registry.commitModelCache(
+        kind: .claude, choice: claudeDefaultChoice("Sonnet 4.6"), origin: .acp), .saved)
+    XCTAssertEqual(observed, ["Sonnet 4.6"])
+    XCTAssertNil(hub.verifiedModelChoice(for: .claude))
+    XCTAssertEqual(
+      registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Sonnet 4.6")
+  }
+
   func testVerifierRecordModelChoiceSuppressesSelfReevaluationWhileNotifyingOtherHub() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -41,7 +69,7 @@ extension HarnessAutoFallbackEngineTests {
         kind: .claude, choice: claudeDefaultChoice("Sonnet 4.6"), origin: .acp), .saved)
     let opusReset = HarnessFallbackFixtures.now.addingTimeInterval(900)
     let resetText = iso8601String(opusReset)
-    let script = try makeClaudeDefaultQuotaScript(desc: "Opus 4.6", opusResetISO8601: resetText)
+    let script = try makeClaudeDefaultQuotaScript()
 
     var signalSeen = false
     var postSignalPolicyFetches = 0
@@ -91,7 +119,7 @@ extension HarnessAutoFallbackEngineTests {
       registry.commitModelCache(
         kind: .claude, choice: claudeDefaultChoice("Sonnet 4.6"), origin: .acp), .saved)
     let resetText = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
-    let script = try makeClaudeDefaultQuotaScript(desc: "Opus 4.6", opusResetISO8601: resetText)
+    let script = try makeClaudeDefaultQuotaScript()
     var codexBroken = true
     var hubRef: HarnessHub?
     var hintSignals = 0
