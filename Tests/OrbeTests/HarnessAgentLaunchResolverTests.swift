@@ -76,6 +76,13 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
           cli: .agy, model: "gemini-3-pro", chain: [opus],
           policy: Fixture.policy(available: [.claude]))),
       fallback(to: opus, from: (.agy, "gemini-3-pro")), "使えない CLI のモデル候補は取得しない")
+    XCTAssertEqual(
+      resolve(
+        request(
+          cli: .agy, model: "gemini-9", chain: [opus],
+          policy: Fixture.policy(available: [.claude])),
+        options: [.agy: ["gemini-3-pro"]]),
+      fallback(to: opus, from: (.agy, "gemini-9")), "使えない CLI のモデルは候補と照合しない")
   }
 
   func testUnusableSpecifiedTargetWithoutPriorityReportsOnlyThatTarget() {
@@ -115,12 +122,21 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
       fallback(to: opus, from: (.codex, "gpt-5.4")), "定額枠で使える候補を従量課金枠より先に選ぶ")
   }
 
-  func testModelOutsideOptionsFailsWithAvailableModels() {
+  func testModelOutsideOptionsFailsRegardlessOfQuotaUnlessModelIsInPriority() {
     let options = ["gpt-5.4", "gpt-5.4-mini"]
     XCTAssertEqual(
-      resolve(request(cli: .codex, model: "gpt-9", chain: [opus]), options: [.codex: options]),
+      resolve(
+        request(
+          cli: .codex, model: "gpt-9", chain: [opus],
+          policy: Fixture.policy(quotas: [codexExhausted])),
+        options: [.codex: options]),
       .explicitModelInvalid(kind: .codex, requested: "gpt-9", availableModels: options),
-      "モデル名の誤りは優先順へ切り替えずに拒否する")
+      "利用枠の上限に達していても、モデル名の誤りは優先順へ切り替えずに拒否する")
+    XCTAssertEqual(
+      resolve(
+        request(cli: .codex, model: "gpt-9", chain: [opus, Fixture.candidate(.codex, "gpt-9")]),
+        options: [.codex: options]),
+      specified(.codex, "gpt-9"), "優先順にあるモデルは候補と照合しない")
   }
 
   func testUncachedOptionsRequireProbeUnlessModelIsInPriority() {
