@@ -27,8 +27,16 @@ extension WindowController {
       if self.model.overlay == .none {
         self.focusSelection()
       } else {
-        self.model.focusCurrentOverlayField()
+        self.focusCurrentOverlay()
       }
+    }
+  }
+
+  private func focusCurrentOverlay() {
+    if model.overlay == .updateChanges {
+      window.makeFirstResponder(nil)
+    } else {
+      model.focusCurrentOverlayField()
     }
   }
 
@@ -193,7 +201,7 @@ extension WindowController {
     if model.overlay == .none {
       focusSelection()
     } else {
-      model.focusCurrentOverlayField()
+      focusCurrentOverlay()
     }
   }
 

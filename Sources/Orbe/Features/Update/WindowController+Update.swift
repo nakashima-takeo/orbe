@@ -14,7 +14,7 @@ extension WindowController {
     guard updateState.ready != nil else { return }
     updateState.dismissToast()
     model.overlay = .updateChanges
-    updateState.focusChanges()
+    window.makeFirstResponder(nil)
     reconfirmFocusNextTick()
   }
 

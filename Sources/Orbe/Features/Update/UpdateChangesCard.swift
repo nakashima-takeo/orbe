@@ -140,8 +140,7 @@ enum UpdateByteText {
 }
 
 struct UpdateChangesOverlay: View {
-  @Bindable var model: UpdateState
-  @FocusState private var focused: Bool
+  let model: UpdateState
 
   var body: some View {
     GeometryReader { geo in
@@ -155,17 +154,5 @@ struct UpdateChangesOverlay: View {
       .frame(width: geo.size.width, height: geo.size.height)
     }
     .ignoresSafeArea()
-    .focusable()
-    .focusEffectDisabled()
-    .focused($focused)
-    .onKeyPress(.escape) {
-      model.onCloseChanges()
-      return .handled
-    }
-    .onKeyPress(.return) {
-      model.onRestartNow()
-      return .handled
-    }
-    .onChange(of: model.changesFocusToken, initial: true) { focused = true }
   }
 }

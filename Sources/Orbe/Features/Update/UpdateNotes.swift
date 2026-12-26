@@ -108,10 +108,17 @@ struct UpdateNotes: Equatable {
   private static func normalizeList(_ list: MarkdownList<URL>) -> [MarkdownBlock<URL>] {
     var result: [MarkdownBlock<URL>] = []
     var buffer: [MarkdownListItem<URL>] = []
+    var emittedCount = 0
 
     func flush() {
       guard !buffer.isEmpty else { return }
-      result.append(.list(MarkdownList(kind: list.kind, isTight: list.isTight, items: buffer)))
+      let kind: MarkdownListKind =
+        switch list.kind {
+        case .bullet: .bullet
+        case .ordered(let start): .ordered(start: start + emittedCount)
+        }
+      result.append(.list(MarkdownList(kind: kind, isTight: list.isTight, items: buffer)))
+      emittedCount += buffer.count
       buffer.removeAll(keepingCapacity: true)
     }
 
