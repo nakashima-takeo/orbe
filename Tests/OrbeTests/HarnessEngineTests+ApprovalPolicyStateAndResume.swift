@@ -132,7 +132,7 @@ extension HarnessEngineTests {
     provider: StubHarnessContextProvider
   ) throws -> String {
     let registry = HarnessHubRegistry(store: store)
-    Support.assignRoles(registry, ["w": Support.fake(.codex)])
+    Support.prioritize(registry, Support.fake(.codex))
     let convId = UUID().uuidString
     let rootCmd = try makeApprovalStubCommand(
       named: "r32_seed_root_\(convId.prefix(6))", config: .init())
@@ -171,7 +171,7 @@ extension HarnessEngineTests {
 
     let reg1 = HarnessHubRegistry(store: store)
 
-    Support.assignRoles(reg1, ["w": Support.fake(.codex)])
+    Support.prioritize(reg1, Support.fake(.codex))
     let saved1 = try store.loadConversation(id: convId)
     let resumed1 = try Support.awaitMain {
       try await reg1.openResumed(
@@ -202,7 +202,7 @@ extension HarnessEngineTests {
     let defaultOnlyRoot = try makeApprovalStubCommand(
       named: "r32_def_root", config: ApprovalStubConfig(modes: ["default"], initialMode: "default"))
     let reg2 = HarnessHubRegistry(store: store)
-    Support.assignRoles(reg2, ["w": Support.fake(.codex)])
+    Support.prioritize(reg2, Support.fake(.codex))
     defer { Support.shutdownAll(reg2) }
     let resumed2 = try Support.awaitMain {
       try await reg2.openResumed(
@@ -227,7 +227,7 @@ extension HarnessEngineTests {
     provider: StubHarnessContextProvider
   ) throws {
     let reg = HarnessHubRegistry(store: store)
-    Support.assignRoles(reg, ["w": Support.fake(.codex)])
+    Support.prioritize(reg, Support.fake(.codex))
     defer { Support.shutdownAll(reg) }
 
     let noModeRoot = try makeApprovalStubCommand(

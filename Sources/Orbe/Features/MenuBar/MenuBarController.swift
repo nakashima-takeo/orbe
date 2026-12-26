@@ -139,6 +139,7 @@ final class MenuBarController: NSObject {
 
   private func observeTransient() {
     withObservationTracking {
+      _ = store.transient?.content
       _ = store.transient?.arrivedAt
       _ = store.transient?.expiresAt
       _ = store.transient?.retracted

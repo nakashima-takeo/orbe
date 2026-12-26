@@ -243,6 +243,7 @@ extension HarnessHub {
       return committed
     }
     recordModelChoice(committed.choice, for: session.kind)
+    recordAvailableCommands(of: session)
     notify(.contextUsageChanged(sessionId: session.id, usage: nil))
     if newConn.info.supportsQuota {
       onUsageSignal?(.quotaCapableSessionConnected(kind: session.kind))

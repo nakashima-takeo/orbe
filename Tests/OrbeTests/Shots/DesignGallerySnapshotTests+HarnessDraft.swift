@@ -15,21 +15,7 @@ extension DesignGallerySnapshotTests {
     try writePNG(
       harnessStage(DesignSceneFixtures.harnessDraftModel()),
       size: NSSize(width: 600, height: 500), name: "harness_draft_narrow.png", dir: dir)
-    try writeInteractiveHarnessPair(
-      InteractiveHarnessShot(
-        name: "harness_draft_slash_below.png",
-        size: size,
-        focus: .composer,
-        makeModel: {
-          DesignSceneFixtures.harnessDraftModel(
-            actions: HarnessStreamActions(loadTrustedSkills: { _ in
-              DesignSceneFixtures.harnessSampleSlashSkills()
-            }))
-        },
-        prepare: { $0.composer.updateDraftFromUser("/") },
-        waitUntil: { $0.composer.slashCandidates.count >= 5 }
-      ),
-      dir: dir)
+    try renderHarnessDraftSlashSnapshots(size: size, dir: dir)
 
     let store = DesignSceneFixtures.harnessPreviewUsageStore()
     let stream = DesignSceneFixtures.harnessDraftModel(usageStore: store)

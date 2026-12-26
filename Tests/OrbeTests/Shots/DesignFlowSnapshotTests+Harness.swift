@@ -121,43 +121,6 @@ extension DesignFlowSnapshotTests {
     )
   }
 
-  func testHarnessComposerFlow() throws {
-    let model = DesignSceneFixtures.makeLiveStreamModel(
-      inquiries: [],
-      hasRunningTurn: true,
-      actions: HarnessStreamActions(loadTrustedSkills: { _ in
-        DesignSceneFixtures.harnessSampleSlashSkills()
-      })
-    )
-    try runInteractiveHarnessFlow(
-      name: "harness_composer_flow",
-      model: model,
-      focus: .composer,
-      size: NSSize(width: 920, height: 680),
-      steps: [
-        InteractiveFlowStep(
-          label: "idle_draft",
-          action: { model.composer.updateDraftFromUser("テスト結果を確認してください") }),
-        InteractiveFlowStep(
-          label: "slash_open",
-          action: { model.composer.updateDraftFromUser("/") },
-          ready: { model.composer.slashCandidates.count >= 5 }),
-        InteractiveFlowStep(
-          label: "slash_filtered",
-          action: { model.composer.updateDraftFromUser("/pl") }),
-        InteractiveFlowStep(
-          label: "slash_expanded",
-          action: { model.composer.completeSlashSelection(via: .tab) }),
-        InteractiveFlowStep(
-          label: "interrupt_armed",
-          action: {
-            model.composer.updateDraftFromUser("")
-            _ = model.composer.handleInterruptEscape()
-          }),
-      ]
-    )
-  }
-
   struct InteractiveFlowStep {
     let label: String
     let action: () -> Void

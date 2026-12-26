@@ -318,6 +318,38 @@ extension HarnessACPConnectionTests {
     )
   }
 
+  func testAvailableCommandsReceivedBeforeEstablishmentAreKeptAndReplacedByUpdates() throws {
+    let valid = #"{"name":"deploy","description":"本番へ\n反映する"}"#
+    let invalid = [
+      #"{"name":"","description":""}"#, #"{"name":"two words","description":""}"#,
+      #"{"name":"bidi\u202e","description":""}"#, #"{"name":"zero\u200bwidth","description":""}"#,
+      #"{"name":"\#(String(repeating: "a", count: 129))","description":""}"#,
+      #"{"name":"no-description"}"#, "1",
+    ]
+    let updates = LockedBox<[HarnessACPSessionUpdate]>([])
+    let conn = try HarnessTestSupport.awaitResult {
+      try await HarnessACPConnection.start(
+        HarnessTestSupport.makeOptions(
+          arguments: ["--commands-json", "[\((invalid + [valid]).joined(separator: ","))]"],
+          initialModel: "fake-large"),
+        events: HarnessTestSupport.makeEvents(onUpdate: { update in
+          updates.mutate { $0.append(update) }
+        }))
+    }
+    defer { HarnessTestSupport.closeConnection(conn) }
+    XCTAssertEqual(
+      conn.latestAvailableCommands, [.init(name: "deploy", description: "本番へ 反映する")])
+    XCTAssertEqual(updates.get(), [])
+
+    _ = try HarnessTestSupport.awaitResult {
+      try await conn.prompt(
+        #"!commands-update [{"name":"$review","description":""}]"# + "\n!commands-update 1")
+    }
+    let replaced = [HarnessACPAvailableCommand(name: "$review", description: "")]
+    XCTAssertEqual(conn.latestAvailableCommands, replaced)
+    XCTAssertEqual(updates.get(), [.availableCommandsUpdate(replaced)])
+  }
+
   private func makeCustomConfigScript(recordPath: String) throws -> String {
     try HarnessTestSupport.makePythonScript(
       named: "custom_config.py",

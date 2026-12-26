@@ -73,16 +73,7 @@ extension DesignGallerySnapshotTests {
         makeModel: { DesignSceneFixtures.harnessInquiryPermissionModel() }
       ),
       dir: dir)
-    try writeInteractiveHarnessPair(
-      InteractiveHarnessShot(
-        name: "harness_composer_slash.png",
-        size: size,
-        focus: .composer,
-        makeModel: { DesignSceneFixtures.harnessComposerSlashModel() },
-        prepare: { $0.composer.updateDraftFromUser("/") },
-        waitUntil: { $0.composer.slashCandidates.count >= 5 }
-      ),
-      dir: dir)
+    try renderHarnessSlashSnapshots(size: size, dir: dir)
 
     try writeInteractiveHarnessPair(
       InteractiveHarnessShot(
@@ -151,6 +142,7 @@ extension DesignGallerySnapshotTests {
     let makeModel: () -> HarnessStreamModel
     var prepare: (HarnessStreamModel) -> Void = { _ in }
     var waitUntil: ((HarnessStreamModel) -> Bool)?
+    var language = Language.ja
   }
 
   func writeInteractiveHarnessPair(_ shot: InteractiveHarnessShot, dir: URL) throws {
@@ -159,7 +151,7 @@ extension DesignGallerySnapshotTests {
       let model = shot.makeModel()
       let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
       let host = NSHostingView(
-        rootView: harnessStage(model)
+        rootView: harnessStage(model, language: shot.language)
           .frame(width: shot.size.width, height: shot.size.height))
       host.frame = NSRect(origin: .zero, size: shot.size)
       host.appearance = appearance
@@ -276,11 +268,13 @@ extension DesignGallerySnapshotTests {
     }
   }
 
-  func harnessStage(_ model: HarnessStreamModel, textZoomPercent: Int = 100) -> some View {
+  func harnessStage(
+    _ model: HarnessStreamModel, textZoomPercent: Int = 100, language: Language = .ja
+  ) -> some View {
     HarnessTabScreenView(model: model)
       .environment(\.harnessTextZoom, HarnessTextZoom(percent: textZoomPercent))
       .environment(\.chromeTranslucency, ChromeTranslucency())
-      .environment(\.localization, LocalizationStore(language: .ja))
+      .environment(\.localization, LocalizationStore(language: language))
       .environment(\.chromeFontResolver, ChromeFontResolver())
   }
 }

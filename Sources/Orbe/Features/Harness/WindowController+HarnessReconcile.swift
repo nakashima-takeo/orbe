@@ -240,7 +240,7 @@ enum HarnessSettingsOrAdapterChangeTrigger: Equatable {
   case adapterAvailabilityChanged(Set<HarnessAgentKind>)
   case adapterCommandChanged(kind: HarnessAgentKind, scope: SettingsScope, workspaceId: UUID)
   case approvalPolicyChanged(scope: SettingsScope, workspaceId: UUID)
-  case fallbackSettingsChanged(SettingID, scope: SettingsScope, workspaceId: UUID)
+  case fallbackSettingsChanged(SettingID)
 
   static func from(
     settingID: SettingID, scope: SettingsScope, workspaceId: UUID
@@ -255,7 +255,7 @@ enum HarnessSettingsOrAdapterChangeTrigger: Equatable {
     case .harnessApprovalPolicy:
       .approvalPolicyChanged(scope: scope, workspaceId: workspaceId)
     case .harnessFallbackThreshold, .harnessFallbackOverage:
-      .fallbackSettingsChanged(settingID, scope: scope, workspaceId: workspaceId)
+      .fallbackSettingsChanged(settingID)
     default:
       nil
     }
@@ -278,11 +278,10 @@ enum HarnessSettingsOrAdapterChangeTrigger: Equatable {
 
   func matchesWorkspace(_ workspaceId: UUID) -> Bool {
     switch self {
-    case .adapterAvailabilityChanged:
+    case .adapterAvailabilityChanged, .fallbackSettingsChanged:
       true
     case .adapterCommandChanged(_, let scope, let targetId),
-      .approvalPolicyChanged(let scope, let targetId),
-      .fallbackSettingsChanged(_, let scope, let targetId):
+      .approvalPolicyChanged(let scope, let targetId):
       scope == .global || workspaceId == targetId
     }
   }

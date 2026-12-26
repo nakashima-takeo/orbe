@@ -54,11 +54,10 @@ struct WorktreePalettePreviewContent: Equatable {
               : .worktreePalettePreviewDirtyBodyOther, dirty, target)
           : l10n.format(.worktreePalettePreviewResumeBody, target))
     case .notCheckedOut:
-      if case .remoteBranch(let remote, _) = branch.destination {
+      if case .remoteBranch(let ref, _) = branch.destination {
         return Self(
           title: branch.name, badge: l10n.string(.worktreePalettePreviewRemote),
-          body: l10n.format(
-            .worktreePalettePreviewRemoteBody, remote, GitBranch.localName(fromRemote: remote)))
+          body: l10n.format(.worktreePalettePreviewRemoteBody, ref.name, ref.branch))
       }
       let body: String
       if let sync = branch.sync, sync.isFastForwardable {

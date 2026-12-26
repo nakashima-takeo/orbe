@@ -165,7 +165,7 @@ extension HarnessEngineTests {
       HarnessRoleDefinition(
         identity: HarnessRoleIdentity(name: "helper", source: .user),
         instructions: "help"))
-    Support.assignRoles(registry, ["helper": Support.fake(.codex)])
+    Support.prioritize(registry, Support.fake(.codex))
     let longKill = HarnessProcess.Timing(killGrace: 30, drainGrace: 0.2, exitWaitGrace: 1)
     return try Support.awaitMain {
       try await registry.openNew(

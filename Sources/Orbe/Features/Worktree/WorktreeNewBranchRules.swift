@@ -9,12 +9,11 @@ struct WorktreeNewBranchRules: Equatable {
   let repoPath: String
 
   init(
-    localBranches: [String], remoteBranches: [String], remoteBranchesLanded: Bool,
+    localBranches: [String], remoteBranches: [GitRemoteBranchRef], remoteBranchesLanded: Bool,
     worktreePaths: [String], template: String, repoPath: String
   ) {
     localNames = Set(localBranches)
-    takenNames = localNames.union(remoteBranches.map(GitBranch.localName(fromRemote:)))
-      .union(remoteBranches)
+    takenNames = localNames.union(remoteBranches.map(\.branch)).union(remoteBranches.map(\.name))
     self.remoteBranchesLanded = remoteBranchesLanded
     self.worktreePaths = Set(
       worktreePaths.map { GitWorktreeRoot.normalizedPath(evenIfMissing: $0) })

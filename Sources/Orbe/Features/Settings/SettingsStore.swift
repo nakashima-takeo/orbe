@@ -13,6 +13,6 @@ final class SettingsStore {
   }
 
   func effective(override: SettingsLayer?) -> EffectiveSettings {
-    EffectiveSettings(override.map { global.overlaid(with: $0) } ?? global)
+    EffectiveSettings(override.map { global.overlaid(with: $0.strippingGlobalOnly()) } ?? global)
   }
 }

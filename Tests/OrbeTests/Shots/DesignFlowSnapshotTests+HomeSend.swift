@@ -53,7 +53,9 @@ extension DesignFlowSnapshotTests {
           model.reloadAll()
           model.leaveHome(sending: input, animated: true)
           return true
-        }))
+        },
+        loadCLICommands: { _, _ in DesignSceneFixtures.harnessSampleCLICommands() },
+        loadTrustedSkills: { _ in DesignSceneFixtures.harnessSampleSlashSkills() }))
     model = stream
     return homeStream(stream)
   }
@@ -63,6 +65,9 @@ extension DesignFlowSnapshotTests {
   ) -> [InteractiveFlowStep] {
     var steps = [
       InteractiveFlowStep(label: "home", action: {}),
+      InteractiveFlowStep(
+        label: "slash", action: { stream.composer.updateDraftFromUser("/") },
+        ready: { stream.composer.slashCandidates.count > 60 }),
       InteractiveFlowStep(
         label: "typed", action: { stream.composer.updateDraftFromUser(text) }),
       InteractiveFlowStep(label: "sent_000ms", action: { stream.submitComposer() }),

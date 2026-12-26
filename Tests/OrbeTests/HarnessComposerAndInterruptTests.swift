@@ -142,11 +142,14 @@ final class HarnessComposerAndInterruptTests: OrbeTestCase {
   }
 
   func makeLiveStream(
-    provider: HarnessContextProvider,
-    actions: HarnessStreamActions
+    provider: HarnessContextProvider = TrustingContextProvider(),
+    actions: HarnessStreamActions,
+    kind: HarnessAgentKind = .claude,
+    launcher: HarnessAdapterLauncher? = nil
   ) throws -> LiveStreamFixture {
     let hub = try Support.awaitMain {
-      try await HarnessHub.start(Support.makeOptions(contextProvider: provider))
+      try await HarnessHub.start(
+        Support.makeOptions(kind: kind, launcher: launcher, contextProvider: provider))
     }
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),

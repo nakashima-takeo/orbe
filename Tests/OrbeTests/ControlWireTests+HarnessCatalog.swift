@@ -15,14 +15,8 @@ extension ControlWireTests {
         ["plugin": "kit", "enabled": false, "scope": "workspace", "workspaceId": ws]
       ),
       ("harness_role_list", read),
-      ("harness_priority_list", read),
-      (
-        "harness_priority_set",
-        [
-          "role": "kit:review", "chain": [["cli": "claude", "model": "opus"]],
-          "scope": "workspace", "workspaceId": ws,
-        ]
-      ),
+      ("harness_priority_list", [:]),
+      ("harness_priority_set", ["chain": [["cli": "claude", "model": "opus"]]]),
       ("harness_trust_list", [:]),
       ("harness_trust_revoke", ["path": "/tmp/repo", "kind": "git"]),
     ]
@@ -51,7 +45,7 @@ extension ControlWireTests {
         .status(workspaceId: workspace, dir: "/repo"),
         .pluginList(workspaceId: nil, dir: "/repo/sub"),
         .roleList(workspaceId: workspace, dir: nil),
-        .priorityList(workspaceId: nil, dir: nil),
+        .priorityList,
       ])
 
     for (index, dir) in ["repo", "~/repo", "", " /repo", "/repo\n", "/re\u{7F}po"].enumerated() {
@@ -110,37 +104,30 @@ extension ControlWireTests {
     XCTAssertEqual(fake.harnessCalls.count, 3, "拒否した要求は target へ届かない")
   }
 
-  func testHarnessPrioritySetDistinguishesClearFromEmptyChain() {
+  func testHarnessPrioritySetPassesChainAndTreatsNullAsEmpty() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
 
     _ = wire.request(
       id: 1, method: "harness_priority_set",
       params: [
-        "chain": [["cli": "codex", "model": "gpt-5"], ["cli": "claude", "model": "opus"]],
-        "scope": "global",
+        "chain": [["cli": "codex", "model": "gpt-5"], ["cli": "claude", "model": "opus"]]
       ])
-    _ = wire.request(
-      id: 2, method: "harness_priority_set",
-      params: ["role": "review", "chain": [Any](), "scope": "workspace"])
-    _ = wire.request(
-      id: 3, method: "harness_priority_set",
-      params: ["role": "kit:review", "chain": NSNull(), "scope": "workspace"])
+    _ = wire.request(id: 2, method: "harness_priority_set", params: ["chain": [Any]()])
+    _ = wire.request(id: 3, method: "harness_priority_set", params: ["chain": NSNull()])
     XCTAssertEqual(
       fake.harnessCalls,
       [
-        .prioritySet(
-          role: nil,
-          chain: [
-            HarnessFallbackCandidate(kind: .codex, model: "gpt-5"),
-            HarnessFallbackCandidate(kind: .claude, model: "opus"),
-          ], scope: .global),
-        .prioritySet(role: "review", chain: [], scope: .workspace(nil)),
-        .prioritySet(role: "kit:review", chain: nil, scope: .workspace(nil)),
+        .prioritySet(chain: [
+          HarnessFallbackCandidate(kind: .codex, model: "gpt-5"),
+          HarnessFallbackCandidate(kind: .claude, model: "opus"),
+        ]),
+        .prioritySet(chain: []),
+        .prioritySet(chain: []),
       ])
   }
 
-  func testHarnessPrioritySetRejectsInvalidChainsAndRoles() {
+  func testHarnessPrioritySetRejectsInvalidChains() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
     let tooMany = (0...HarnessFallbackCandidate.maxChainCount).map {
@@ -163,13 +150,9 @@ extension ControlWireTests {
         ["chain": [["cli": "claude", "model": "opus"], ["cli": "claude", "model": "opus"]]],
         "invalid chain: duplicate candidate claude:opus"
       ),
-      (["role": "Review", "chain": NSNull()], "invalid role: Review"),
-      (["chain": NSNull(), "scope": "everywhere"], "invalid scope: pass global or workspace"),
     ]
     for (index, entry) in refused.enumerated() {
-      var params = entry.0
-      if params["scope"] == nil { params["scope"] = "global" }
-      let response = wire.request(id: index, method: "harness_priority_set", params: params)
+      let response = wire.request(id: index, method: "harness_priority_set", params: entry.0)
       XCTAssertEqual(harnessError(response).code, -32602, entry.1)
       XCTAssertEqual(harnessError(response).message, entry.1)
     }

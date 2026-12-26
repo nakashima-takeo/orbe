@@ -243,7 +243,7 @@ final class HarnessMarkdownRenderingTests: OrbeTestCase {
     throws
   {
     let url = try XCTUnwrap(URL(string: "https://example.com"))
-    let link = HarnessMarkdownLink.web(url)
+    let link = HarnessMarkdownLinkSpan(link: .web(url))
     let edgeRuns = [
       HarnessMarkdownInlineRun("c1", style: .code, link: link),
       HarnessMarkdownInlineRun("c2", style: .code, link: link),

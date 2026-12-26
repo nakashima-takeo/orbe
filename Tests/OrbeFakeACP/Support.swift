@@ -47,6 +47,8 @@ struct FakeACPConfig {
   var rejectedModel: String?
   var mcpCapabilitiesJSON: String?
   var scriptsByMention: [String: String] = [:]
+  var commandsJSON: String?
+  var dumpPromptsPath: String?
 
   static func parse(_ arguments: [String]) -> FakeACPConfig {
     var config = FakeACPConfig()
@@ -89,6 +91,8 @@ struct FakeACPConfig {
           config.scriptsByMention =
             (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
         }
+      case "--commands-json": config.commandsJSON = nextValue()
+      case "--dump-prompts": config.dumpPromptsPath = nextValue()
       case "--quota-file":
         if let path = nextValue() {
           config.quotaJSON = try? String(contentsOfFile: path, encoding: .utf8)
@@ -100,6 +104,24 @@ struct FakeACPConfig {
     }
     return config
   }
+}
+
+func writeJSONFile(path: String, object: Any) {
+  guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+  else {
+    return
+  }
+  try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
+}
+
+func appendJSONLine(path: String, object: Any) {
+  guard var line = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+  else { return }
+  line.append(0x0A)
+  let fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0o600)
+  guard fd >= 0 else { return }
+  defer { close(fd) }
+  writeAllFD(fd, line)
 }
 
 struct MCPServerConfig {

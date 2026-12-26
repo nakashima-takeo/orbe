@@ -38,6 +38,10 @@ extension HarnessSession {
       host.onSessionConfigUpdated(self, modelChoice: choice)
       return
     }
+    if case .availableCommandsUpdate = update {
+      host.onSessionCommandsUpdated(self)
+      return
+    }
     if case .usageUpdate(let usage) = update {
       applyUsageUpdate(usage, host: host)
       return

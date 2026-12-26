@@ -18,7 +18,7 @@ extension WindowController {
         body: body, actions: actions, localization: localization,
         usageStore: harnessRuntime.usageStore)
       wireHarnessDraftPersistence(body, composer: model.composer)
-      model.fallbackPolicy = makeHarnessFallbackPolicyReader(for: tab)
+      model.fallbackPolicy = makeHarnessFallbackPolicyReader()
       model.focusCoordinator.allowsActiveFocus = { [weak self, weak tab] in
         guard let self, let tab else { return false }
         return self.exposedHarnessTab === tab
@@ -161,13 +161,13 @@ extension WindowController {
   }
 
   @MainActor
-  func makeHarnessFallbackPolicyReader(for tab: WorkspaceTab) -> HarnessFallbackPolicyReader {
+  func makeHarnessFallbackPolicyReader() -> HarnessFallbackPolicyReader {
     let configStore = harnessConfigStore
     return HarnessFallbackPolicyReader(
       signals: harnessRuntime.policySignals,
-      readConditions: { [weak self, weak tab] in
-        guard let self, let tab else { return .defaults }
-        let settings = self.harnessTabSettings(for: tab)
+      readConditions: { [weak self] in
+        guard let self else { return .defaults }
+        let settings = EffectiveSettings(self.settingsStore.global)
         return HarnessFallbackConditions(
           threshold: settings.harnessFallbackThreshold,
           overagePolicy: settings.harnessFallbackOverage)
@@ -177,9 +177,6 @@ extension WindowController {
       setReserved: { [weak configStore] reserved, pool in
         try? configStore?.setPoolReserved(reserved, kind: pool.kind, poolId: pool.poolId)
       },
-      openSettings: { [weak self, weak tab] in
-        guard let self, let tab else { return }
-        self.openHarnessFallbackSettings(for: tab)
-      })
+      openSettings: { [weak self] in self?.openHarnessFallbackSettings() })
   }
 }

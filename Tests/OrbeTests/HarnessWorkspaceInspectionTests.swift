@@ -28,7 +28,6 @@ final class HarnessWorkspaceInspectionTests: OrbeTestCase {
       environment: HarnessDraftEnvironment(adapterStatuses: statuses),
       config: HarnessConfigSnapshot(
         isAvailable: true, unavailableReason: nil, fallback: fallback),
-      workspaceId: UUID(),
       policy: HarnessFallbackPolicyContext(
         threshold: effective[SettingKeys.harnessFallbackThreshold],
         overagePolicy: effective[SettingKeys.harnessFallbackOverage], reservedPools: [],

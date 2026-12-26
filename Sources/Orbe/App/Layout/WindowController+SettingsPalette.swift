@@ -6,9 +6,7 @@ extension WindowController {
     presentSettingsPalette(preservePendingAdapterRetry: false)
   }
 
-  private func presentSettingsPalette(
-    preservePendingAdapterRetry: Bool, initialScope: SettingsScope = .global
-  ) {
+  private func presentSettingsPalette(preservePendingAdapterRetry: Bool) {
     guard !model.overlay.isModal else { return }
     if model.overlay == .settingsPalette {
       model.settingsPalette?.focus()
@@ -23,7 +21,6 @@ extension WindowController {
     }
     let openingWorkspace = current
     let values = ScopedSettingsValues(
-      scope: initialScope,
       global: settingsStore.global,
       override: openingWorkspace.settingsOverride ?? SettingsLayer())
     let harnessContext = makeHarnessSettingsContext(for: openingWorkspace)
@@ -107,21 +104,10 @@ extension WindowController {
     model.settingsPalette?.openHarnessAdapters(focusing: kind)
   }
 
-  func openHarnessFallbackSettings(for tab: WorkspaceTab) {
+  func openHarnessFallbackSettings() {
     guard !model.overlay.isModal else { return }
-    let workspace = store.workspaceIndex(of: tab).map { workspaces[$0] } ?? current
-    let overridesConditions = ScopedSettingsValues.harnessFallbackConditionIDs.contains {
-      workspace.settingsOverride?.value($0) != nil
-    }
-    let overridesPriority = MainActor.assumeIsolated {
-      let configStore = harnessRuntime.configStore
-      return configStore.isAvailable
-        && configStore.snapshot().fallback.workspaceChains[workspace.id] != nil
-    }
-    presentSettingsPalette(
-      preservePendingAdapterRetry: false,
-      initialScope: overridesConditions || overridesPriority ? .workspace : .global)
-    model.settingsPalette?.openHarnessFallback()
+    presentSettingsPalette(preservePendingAdapterRetry: false)
+    model.settingsPalette?.openSubpalette(.harnessFallback)
   }
 
   func settleSettingsPaletteEditing() {
@@ -160,6 +146,7 @@ extension WindowController {
     case .global:
       settingsStore.applyGlobal(change)
     case .workspace:
+      guard SettingsRegistry.descriptor(change.id).allowsWorkspaceOverride else { return }
       var override = target.settingsOverride ?? SettingsLayer()
       override.apply(change)
       target.settingsOverride = override.isEmpty ? nil : override

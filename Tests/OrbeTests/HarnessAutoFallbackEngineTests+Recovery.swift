@@ -39,6 +39,30 @@ extension HarnessAutoFallbackEngineTests {
     }
   }
 
+  func testRecoveredTurnContinuesWithoutRepeatingTheOriginalRequest() throws {
+    let log = HarnessPromptLog()
+    let (hub, world) = try startHub(
+      chain: [Support.fake(.claude)],
+      launcher: Support.fakeLauncher(defaultArgs: log.launchArguments))
+    defer { Support.shutdown(hub) }
+    let request = "!say 前半\n!prompt-error -32003 {}"
+    hub.submitHuman(request)
+    pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
+
+    world.recover(.claude)
+    world.liveVerifiedKinds = [.claude]
+    world.fireLatestTimer()
+    pumpMain(until: { log.texts.count == 2 }, timeout: Support.timeout, "回復後のプロンプトが CLI に届く")
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+
+    XCTAssertEqual(log.texts.first, request)
+    XCTAssertEqual(log.texts.last?.contains("前半"), false, "済んだ作業をやり直させない")
+    XCTAssertEqual(Probe.deliveredCount(hub), 1, "同じ論理ターンを続け、配信を重ねない")
+    guard case .completed = Probe.outcomes(hub).last else {
+      return XCTFail("再開したターンは完了する: \(Probe.outcomes(hub))")
+    }
+  }
+
   func testRecoveryBackoffWhenStillExhausted() throws {
     let (hub, world) = try startHub(chain: [Support.fake(.claude)])
     defer { Support.shutdown(hub) }

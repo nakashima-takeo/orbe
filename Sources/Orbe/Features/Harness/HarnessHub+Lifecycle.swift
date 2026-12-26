@@ -287,17 +287,8 @@ extension HarnessHub {
       }
     }
 
-    for delivery in session.transcript.trailingUndelivered() {
+    for delivery in session.transcript.undeliveredForNextTurn() {
       session.enqueueRestored(delivery: delivery)
-    }
-
-    if let boundary = session.transcript.lastBoundary() {
-      switch boundary {
-      case .cancelled(let cause, _), .outcome(.cancelled(let cause)):
-        session.enqueueRestored(delivery: HarnessMessages.notice(cause: cause))
-      default:
-        break
-      }
     }
   }
 

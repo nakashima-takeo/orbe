@@ -48,6 +48,23 @@ extension HarnessStreamModel {
     }
   }
 
+  struct CLICommandSource {
+    let kind: HarnessAgentKind
+    let commands: [HarnessCLICommand]
+  }
+
+  var cliCommandSource: CLICommandSource? {
+    if let root = liveHub?.rootSession {
+      return CLICommandSource(kind: root.kind, commands: root.cliCommands)
+    }
+    guard
+      let kind = draftPresentation?.activeKind
+        ?? sessions.first(where: { $0.id == rootSessionId })?.kind
+    else { return nil }
+    let available = actions.loadCLICommands(kind, resolvedCwdPath())
+    return CLICommandSource(kind: kind, commands: kind.cliCommands(from: available))
+  }
+
   struct RuntimeSyncBefore {
     let wasCanCompose: Bool
     let previousScreenMode: HarnessStreamScreenMode

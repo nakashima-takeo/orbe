@@ -107,6 +107,35 @@ enum HarnessACPDecode {
     return HarnessACPSelectOption(value: optionValue, name: name)
   }
 
+  static let maxAvailableCommands = 500
+  static let maxAvailableCommandNameScalars = 128
+
+  static func availableCommands(_ array: [HarnessJSONValue]) -> [HarnessACPAvailableCommand] {
+    array.prefix(maxAvailableCommands).compactMap(decodeAvailableCommand)
+  }
+
+  private static func decodeAvailableCommand(
+    _ value: HarnessJSONValue
+  ) -> HarnessACPAvailableCommand? {
+    guard let obj = value.objectValue,
+      let name = obj["name"]?.stringValue, isSelectableCommandName(name),
+      let description = obj["description"]?.stringValue
+    else {
+      return nil
+    }
+    return HarnessACPAvailableCommand(
+      name: name, description: HarnessTextSanitizer.sanitizeTitle(description))
+  }
+
+  private static func isSelectableCommandName(_ name: String) -> Bool {
+    let scalars = name.unicodeScalars
+    guard !scalars.isEmpty, scalars.count <= maxAvailableCommandNameScalars else { return false }
+    return !scalars.contains {
+      $0.properties.isWhitespace
+        || HarnessTextSanitizer.isHiddenOrSpoofingScalar($0, mode: .singleLineCommand)
+    }
+  }
+
   static func sessionUpdate(_ params: HarnessJSONValue?) -> HarnessACPSessionUpdate? {
     guard let update = params?["update"]?.objectValue,
       let kind = update["sessionUpdate"]?.stringValue
@@ -125,6 +154,9 @@ enum HarnessACPDecode {
     case "config_option_update":
       guard let raw = update["configOptions"]?.arrayValue else { return nil }
       return .configOptionUpdate(configOptions(raw))
+    case "available_commands_update":
+      guard let raw = update["availableCommands"]?.arrayValue else { return nil }
+      return .availableCommandsUpdate(availableCommands(raw))
     case "usage_update":
       return usageUpdate(update).map(HarnessACPSessionUpdate.usageUpdate)
     default:

@@ -234,7 +234,7 @@ extension HarnessEngineTests {
     }
     defer { Support.awaitMainVoid { await registry.shutdown(conversationId: hub.conversationId) } }
 
-    Support.assignRoles(hub, ["helper": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
 
     hub.submitHuman(try Support.toolLine("Agent", ["role": "helper", "prompt": "work"]))
     let childPid = try HarnessTestSupport.waitForPid(atPath: childPidPath)

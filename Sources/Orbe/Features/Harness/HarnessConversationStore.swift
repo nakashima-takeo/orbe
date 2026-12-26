@@ -8,6 +8,7 @@ final class HarnessConversationStore {
   private(set) var modelCaches: [HarnessAgentKind: HarnessModelCacheRecord]
   private(set) var pendingComposerDrafts: [HarnessConversationScope: String?] = [:]
   private var cancelComposerDraftSave: (@Sendable () -> Void)?
+  var cliCommands: [CLICommandsKey: [HarnessACPAvailableCommand]] = [:]
   var unsavedChanges: [String: UnsavedChanges] = [:]
   let clock: TimerClock
   var cancelSaveRetry: (@Sendable () -> Void)?

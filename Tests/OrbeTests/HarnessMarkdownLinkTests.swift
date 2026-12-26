@@ -61,7 +61,7 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
   private func localPaths(in markdown: String) -> [String] {
     guard case .paragraph(let runs)? = HarnessMarkdown.blocks(markdown).first else { return [] }
     return runs.compactMap { run in
-      guard case .localPath(let reference)? = run.link else { return nil }
+      guard case .localPath(let reference)? = run.link?.link else { return nil }
       let position =
         switch reference.position {
         case .pointed(.file(let lines)): " \(lines.fragment)"

@@ -22,6 +22,8 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       }, "前提: 用意の仕方が決まる")
     XCTAssertEqual(
       provider.facts.branchPlanner.plan(for: subject),
-      .open(.remoteBranch(name: "fork/issue/12", existingWorktree: nil)))
+      .open(
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "fork", branch: "issue/12"), existingWorktree: nil)))
   }
 }

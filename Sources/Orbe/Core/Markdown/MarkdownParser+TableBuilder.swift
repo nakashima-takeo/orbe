@@ -2,22 +2,22 @@ import Foundation
 import cmark_gfm
 import cmark_gfm_extensions
 
-extension HarnessMarkdown {
-  struct TableBuilder {
-    let alignments: [HarnessMarkdownTableAlignment]
-    var headers: [[HarnessMarkdownInlineRun]] = []
-    var rows: [[[HarnessMarkdownInlineRun]]] = []
-    var currentRow: [[HarnessMarkdownInlineRun]] = []
+extension MarkdownParser {
+  struct TableBuilder<Link: Sendable & Equatable> {
+    let alignments: [MarkdownTableAlignment]
+    var headers: [[MarkdownInlineRun<Link>]] = []
+    var rows: [[[MarkdownInlineRun<Link>]]] = []
+    var currentRow: [[MarkdownInlineRun<Link>]] = []
     var currentRowIsHeader = false
     var isOverflowed = false
 
-    static func overflowed() -> TableBuilder {
-      var builder = TableBuilder(alignments: [])
+    static func overflowed() -> TableBuilder<Link> {
+      var builder = TableBuilder<Link>(alignments: [])
       builder.isOverflowed = true
       return builder
     }
 
-    mutating func appendCell(_ runs: [HarnessMarkdownInlineRun]) {
+    mutating func appendCell(_ runs: [MarkdownInlineRun<Link>]) {
       guard !isOverflowed else { return }
       currentRow.append(runs)
     }
@@ -33,7 +33,7 @@ extension HarnessMarkdown {
         rows.append(currentRow)
       }
       currentRow = []
-      if (1 + rows.count) * alignments.count > HarnessMarkdown.maxTableCells {
+      if (1 + rows.count) * alignments.count > MarkdownParser.maxTableCells {
         markOverflowed()
       }
     }
@@ -45,7 +45,7 @@ extension HarnessMarkdown {
       currentRow.removeAll(keepingCapacity: false)
     }
 
-    func build() -> HarnessMarkdownTable? {
+    func build() -> MarkdownTable<Link>? {
       guard !isOverflowed else { return nil }
       let columnCount = alignments.count
       guard columnCount > 0 else { return nil }
@@ -53,36 +53,36 @@ extension HarnessMarkdown {
         alignments.count >= columnCount
         ? Array(alignments.prefix(columnCount))
         : alignments + Array(repeating: .leading, count: columnCount - alignments.count)
-      let padRow: ([[HarnessMarkdownInlineRun]]) -> [[HarnessMarkdownInlineRun]] = { row in
+      let padRow: ([[MarkdownInlineRun<Link>]]) -> [[MarkdownInlineRun<Link>]] = { row in
         row.count >= columnCount
           ? Array(row.prefix(columnCount))
           : row + Array(repeating: [], count: columnCount - row.count)
       }
-      return HarnessMarkdownTable(
+      return MarkdownTable(
         alignments: normalizedAlignments, headers: padRow(headers), rows: rows.map(padRow))
     }
   }
 }
 
-extension HarnessMarkdown.Converter {
-  mutating func enterTable(_ node: HarnessMarkdown.Node) {
+extension MarkdownParser.Converter {
+  mutating func enterTable(_ node: MarkdownParser.Node) {
     let columns = Int(cmark_gfm_extensions_get_table_columns(node))
-    if columns > HarnessMarkdown.maxTableColumns {
-      table = HarnessMarkdown.TableBuilder.overflowed()
+    if columns > MarkdownParser.maxTableColumns {
+      table = MarkdownParser.TableBuilder<Resolver.Link>.overflowed()
       return
     }
     let ptr = cmark_gfm_extensions_get_table_alignments(node)
-    let alignments: [HarnessMarkdownTableAlignment] = (0..<columns).map { col in
+    let alignments: [MarkdownTableAlignment] = (0..<columns).map { col in
       switch ptr?[col] ?? 0 {
       case UInt8(ascii: "c"): .center
       case UInt8(ascii: "r"): .trailing
       default: .leading
       }
     }
-    table = HarnessMarkdown.TableBuilder(alignments: alignments)
+    table = MarkdownParser.TableBuilder<Resolver.Link>(alignments: alignments)
   }
 
-  mutating func enterTableRow(_ node: HarnessMarkdown.Node) {
+  mutating func enterTableRow(_ node: MarkdownParser.Node) {
     guard table?.isOverflowed != true else { return }
     table?.currentRow = []
     table?.currentRowIsHeader = cmark_gfm_extensions_get_table_row_is_header(node) != 0
@@ -103,7 +103,7 @@ extension HarnessMarkdown.Converter {
     table?.finishRow()
   }
 
-  mutating func exitTable(_ node: HarnessMarkdown.Node) {
+  mutating func exitTable(_ node: MarkdownParser.Node) {
     if let builder = table {
       if builder.isOverflowed {
         let raw = ensureSourceIndex().writtenText(of: node)

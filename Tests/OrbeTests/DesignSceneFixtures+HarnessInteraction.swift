@@ -126,7 +126,7 @@ extension DesignSceneFixtures {
         "完了後に docs/spec/agent/harness-stream.md の確認もお願いします。",
         "Dark / Light 両方の PNG を撮影して差分を確認してください。",
       ],
-      actions: HarnessStreamActions(loadTrustedSkills: { _ in Self.harnessSampleSlashSkills() })
+      actions: harnessSlashActions()
     )
   }
 

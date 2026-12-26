@@ -96,7 +96,6 @@ extension ControlWireTests {
       RequiredParam(method: "harness_plugin_set", key: "enabled", code: -32602),
       RequiredParam(method: "harness_plugin_set", key: "scope", code: -32602),
       RequiredParam(method: "harness_priority_set", key: "chain", code: -32602),
-      RequiredParam(method: "harness_priority_set", key: "scope", code: -32602),
       RequiredParam(method: "harness_trust_revoke", key: "path", code: -32602),
       RequiredParam(method: "calendar_set", key: "definition", code: -32602),
       RequiredParam(method: "calendar_delete", key: "calendarId", code: -32602),
@@ -181,6 +180,24 @@ extension ControlWireTests {
         (response?["error"] as? [String: Any])?["message"] as? String, entry.message)
     }
     XCTAssertTrue(fake.openedDiffs.isEmpty, "断った要求は target へ届かない")
+  }
+
+  func testOpenDiffRejectsNulPathBeforeReachingTarget() {
+    let fake = FakeControlTarget()
+    let wire = startWire(target: fake)
+
+    let cases = [(fake.tabId, "a.txt\0extra"), (999_999, "a.txt\0")]
+    for (id, (tabId, path)) in cases.enumerated() {
+      let response = wire.request(
+        id: id, method: "open_diff",
+        params: ["tabId": tabId, "path": path, "kind": "workingTree"])
+      XCTAssertEqual(errorCode(response), -32602, path.debugDescription)
+      XCTAssertEqual(
+        (response?["error"] as? [String: Any])?["message"] as? String,
+        "invalid path: must not contain NUL", path.debugDescription)
+      XCTAssertNil(response?["result"], path.debugDescription)
+    }
+    XCTAssertTrue(fake.openedDiffs.isEmpty)
   }
 
   func testConfigSetAcceptsNullValueAsUnset() {

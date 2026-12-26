@@ -41,7 +41,7 @@ extension HarnessEngineTests {
       "signal-flag:\(paths.s3ProbeDone)",
     ].joined(separator: "|")
 
-    hub.submitHuman("spawn:fail-a:\(s2Prompt)\nspawn:fail-b:\(s3Prompt)")
+    hub.submitHuman("spawn:fail-a@claude:\(s2Prompt)\nspawn:fail-b@codex:\(s3Prompt)")
     pumpMain(
       until: {
         FileManager.default.fileExists(atPath: paths.s2Ready)
@@ -79,7 +79,8 @@ extension HarnessEngineTests {
     let hub = try openContinuationIsolationHub(s3PermLogPath: s3PermLog)
     defer { Support.shutdown(hub) }
 
-    hub.submitHuman("spawn:parent-worker:spawn:grand-worker:perm:grand-perm:allow_once")
+    hub.submitHuman(
+      "spawn:parent-worker@claude:spawn:grand-worker@codex:perm:grand-perm:allow_once")
     pumpMain(
       until: {
         hub.inquiries.count == 1
@@ -96,7 +97,7 @@ extension HarnessEngineTests {
           HarnessDelivery(kind: .fromParent, summary: "依頼", shown: "依頼", text: "依頼")
         ],
         turnStartCommittedCount: 0, startedAt: Date(), startedUptime: 0, hasProgress: false),
-      "続行"
+      .recovered
     )
     XCTAssertTrue(child.hasPendingTurnContinuation)
 
@@ -175,8 +176,6 @@ extension HarnessEngineTests {
         kind: .agy, approvalPolicy: .ask,
         launcher: { $0 == .agy ? rootCmd : ($0 == .claude ? childCmd : grandCmd) },
         contextProvider: provider, cancelGrace: 5.0))
-    Support.assignRoles(
-      hub, ["parent-worker": Support.fake(.claude), "grand-worker": Support.fake(.codex)])
     return hub
   }
 
@@ -214,7 +213,6 @@ extension HarnessEngineTests {
         kind: .agy, approvalPolicy: .ask,
         launcher: { $0 == .agy ? rootCmd : ($0 == .claude ? s2Cmd : s3Cmd) },
         contextProvider: provider, cancelGrace: 5.0))
-    Support.assignRoles(hub, ["fail-a": Support.fake(.claude), "fail-b": Support.fake(.codex)])
     return hub
   }
 }

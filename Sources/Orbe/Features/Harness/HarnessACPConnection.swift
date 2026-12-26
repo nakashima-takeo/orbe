@@ -32,6 +32,7 @@ final class HarnessACPConnection: @unchecked Sendable {
   var pendingPermissions: [HarnessJSONRPCID: PendingPermission] = [:]
   var nextPermissionToken: UInt64 = 1
   var configOptions: [HarnessACPConfigOption] = []
+  var availableCommands: [HarnessACPAvailableCommand]?
   var lastKnownModeOption: HarnessACPConfigOption?
   var confirmedApprovalModeState: String?
   var exited = false
@@ -106,6 +107,10 @@ final class HarnessACPConnection: @unchecked Sendable {
 
   func modelChoice() -> HarnessModelChoice? {
     ioQueue.sync { Self.resolveModelChoice(from: configOptions) }
+  }
+
+  var latestAvailableCommands: [HarnessACPAvailableCommand]? {
+    ioQueue.sync { availableCommands }
   }
 
   nonisolated(nonsending) func prompt(_ text: String) async throws -> HarnessACPStopReason {

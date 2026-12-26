@@ -40,8 +40,8 @@ extension WorktreePaletteItem {
     case .branch(let item):
       if item.name == name {
         true
-      } else if case .remoteBranch = item.destination {
-        GitBranch.localName(fromRemote: item.name) == name
+      } else if case .remoteBranch(let ref, _) = item.destination {
+        ref.branch == name
       } else {
         false
       }

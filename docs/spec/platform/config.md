@@ -1,7 +1,7 @@
 ---
 title: 設定
 description: キュレート既定 → user 設定 → GUI 生成 conf の後勝ち 3 層読み込みと、テーマ（Auto/Dark/Light 外観スイッチ）によるライト/ダーク決定、ジョブの既定の設定
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 # 設定
@@ -44,7 +44,7 @@ ghostty の conf をどう読み、GUI の設定変更をどう端末へ届け�
 
 ## 実効設定と反映
 
-`regenerate` に渡すのは global 層にアクティブ workspace の上書き層を重ねた**実効設定**（[workspace](workspace.md)）。値の担体はスコープ非依存の均一レイヤで、**全設定が workspace 上書き可**。gui.conf に出るのはフォント/テーマ/背景/カーソル/絵文字系のみで、`default-agent`（AgentLauncher 直行）・`agent-command-claude`／`agent-command-codex`／`agent-command-agy`（対話タブの起動・再開時に対象 workspace の実効値を読む・[agent/launch](../agent/launch.md)）・`harness-fallback-threshold`／`harness-fallback-overage`（フォールバックの切替条件。親の初回送信・子の新規起動の判定と、使用量・優先順の表示で対象 workspace の実効値を読み、変更は判定材料の変更として即時に伝わる・[agent/harness](../agent/harness.md#フォールバック優先順と温存)）・`harness-approval-policy`（新規ハーネス会話起動時の承認ポリシー初期値・対象 workspace の実効値を読む・[agent/harness](../agent/harness.md#委譲役割所属層組問い合わせモデル切替)）・`harness-adapter-command-claude`／`harness-adapter-command-codex`／`harness-adapter-command-agy`（ハーネス ACP アダプタの起動・再接続時に対象 workspace の実効値を動的評価する・[agent/harness](../agent/harness.md#acp-アダプタの解決と公式-registry-管理)）・`agent-state-icons`／`tab-title-font-family`（chrome へ直配信・[chrome](../chrome/chrome.md)）・`menubar-notification-duration`（メニューバーのピルが立つ瞬間に発信元 workspace の実効値を読む・[menubar](../chrome/menubar.md)）・`job-default-*`（ジョブのステップが始まるときに読む・[ジョブの既定](#ジョブの既定)）・`scm-auto-fetch`（見えているエディター面が裏の fetch を欲しがるかを決めるときに自分の workspace の実効値を読み、設定が変われば決め直す・[editor/source-control](../editor/source-control.md)）は gui.conf を経由しない。
+`regenerate` に渡すのは global 層にアクティブ workspace の上書き層を重ねた**実効設定**（[workspace](workspace.md)）。値の担体はスコープ非依存の均一レイヤで、**`harness-fallback-threshold`／`harness-fallback-overage` を除く全設定が workspace 上書き可**。この 2 つはアプリ全体専用で、workspace の上書き層にあっても実効設定へ重ねない。gui.conf に出るのはフォント/テーマ/背景/カーソル/絵文字系のみで、`default-agent`（AgentLauncher 直行）・`agent-command-claude`／`agent-command-codex`／`agent-command-agy`（対話タブの起動・再開時に対象 workspace の実効値を読む・[agent/launch](../agent/launch.md)）・`harness-fallback-threshold`／`harness-fallback-overage`（フォールバックの切替条件。親の初回送信・子の新規起動の判定と、使用量・優先順の表示で global 層の値を読み、変更は判定材料の変更として即時に伝わる・[agent/harness](../agent/harness.md#フォールバック優先順と温存)）・`harness-approval-policy`（新規ハーネス会話起動時の承認ポリシー初期値・対象 workspace の実効値を読む・[agent/harness](../agent/harness.md#委譲役割所属層組問い合わせモデル切替)）・`harness-adapter-command-claude`／`harness-adapter-command-codex`／`harness-adapter-command-agy`（ハーネス ACP アダプタの起動・再接続時に対象 workspace の実効値を動的評価する・[agent/harness](../agent/harness.md#acp-アダプタの解決と公式-registry-管理)）・`agent-state-icons`／`tab-title-font-family`（chrome へ直配信・[chrome](../chrome/chrome.md)）・`menubar-notification-duration`（メニューバーのピルが立つ瞬間に発信元 workspace の実効値を読む・[menubar](../chrome/menubar.md)）・`job-default-*`（ジョブのステップが始まるときに読む・[ジョブの既定](#ジョブの既定)）・`scm-auto-fetch`（見えているエディター面が裏の fetch を欲しがるかを決めるときに自分の workspace の実効値を読み、設定が変われば決め直す・[editor/source-control](../editor/source-control.md)）は gui.conf を経由しない。
 
 反映は集約点 `WindowController.applyActiveWorkspaceConfig()`（外観同期→gui.conf 再生成→config reload）に一本化し、**workspace 切替・起動復元・空 workspace アクティブ化の共有経路・初回起動・新規 workspace 作成（上書き無し＝global 実効へ切り替え、前 workspace の上書きを持ち越さない）・設定パレット適用**が呼ぶ。画面に載るのは常にアクティブ 1 workspace のみなので、全 surface へ一律伝播する reload で常に正しい。font-size のライブ反映は trailing デバウンスでキーリピートの連射を畳む。
 

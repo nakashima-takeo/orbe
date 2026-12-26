@@ -2,7 +2,7 @@ import Foundation
 @preconcurrency import OrbeSessionLog
 
 enum HarnessConversationPersistence {
-  static let version: Int32 = 7
+  static let version: Int32 = 8
   static let migrations: [StateDatabase.Migration] = [
     StateDatabase.Migration(from: 1) { db in
       try db.exec(
@@ -111,16 +111,28 @@ enum HarnessConversationPersistence {
     StateDatabase.Migration(from: 6) { db in
       try db.exec(
         """
-        CREATE TABLE stashes_v7 (
+        CREATE TABLE cli_commands (
+          kind TEXT NOT NULL CHECK (kind IN ('claude', 'codex', 'agy')),
+          cwd TEXT NOT NULL,
+          commands_json TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (kind, cwd)
+        );
+        """)
+    },
+    StateDatabase.Migration(from: 7) { db in
+      try db.exec(
+        """
+        CREATE TABLE stashes_v8 (
           conversation_id TEXT NOT NULL,
           seq INTEGER NOT NULL CHECK (seq >= 1),
           text TEXT NOT NULL CHECK (length(text) > 0),
           PRIMARY KEY (conversation_id, seq)
         );
-        INSERT INTO stashes_v7 (conversation_id, seq, text)
+        INSERT INTO stashes_v8 (conversation_id, seq, text)
         SELECT conversation_id, seq, text FROM stashes;
         DROP TABLE stashes;
-        ALTER TABLE stashes_v7 RENAME TO stashes;
+        ALTER TABLE stashes_v8 RENAME TO stashes;
 
         CREATE TABLE home_stashes (
           seq INTEGER NOT NULL PRIMARY KEY CHECK (seq >= 1),
@@ -143,15 +155,22 @@ enum HarnessConversationPersistence {
   struct Retention: Equatable, Sendable {
     let maxClosedConversations: Int
     let maxInputHistoryPerCwd: Int
+    let maxCLICommandLists: Int
 
     static let `default` = Retention(
       maxClosedConversations: 100,
-      maxInputHistoryPerCwd: 500
+      maxInputHistoryPerCwd: 500,
+      maxCLICommandLists: 100
     )
 
-    init(maxClosedConversations: Int = 100, maxInputHistoryPerCwd: Int = 500) {
+    init(
+      maxClosedConversations: Int = 100,
+      maxInputHistoryPerCwd: Int = 500,
+      maxCLICommandLists: Int = 100
+    ) {
       self.maxClosedConversations = max(0, maxClosedConversations)
       self.maxInputHistoryPerCwd = max(0, maxInputHistoryPerCwd)
+      self.maxCLICommandLists = max(0, maxCLICommandLists)
     }
   }
 

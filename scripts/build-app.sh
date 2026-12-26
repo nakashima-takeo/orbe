@@ -68,6 +68,13 @@ fi
 BUILD_ID="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 git -C "$ROOT" diff --quiet 2>/dev/null || BUILD_ID="$BUILD_ID+"
 /usr/libexec/PlistBuddy -c "Add :OrbeBuildID string $BUILD_ID" "$APP/Contents/Info.plist"
+# TCC が OS 言語でマイク使用理由を読むため、日英の InfoPlist.strings を同梱して構文を検証する。
+for lang in en ja; do
+  cp -R "$ROOT/app/${lang}.lproj" "$APP/Contents/Resources/"
+  strings_file="$APP/Contents/Resources/${lang}.lproj/InfoPlist.strings"
+  [ -f "$strings_file" ] || { echo "エラー: ${lang}.lproj/InfoPlist.strings が見つからない" >&2; exit 1; }
+  plutil -lint -s "$strings_file" >&2 || { echo "エラー: ${lang}.lproj/InfoPlist.strings の構文が不正" >&2; exit 1; }
+done
 cp "$ROOT/app/orbe-defaults.conf" "$APP/Contents/Resources/orbe-defaults.conf"
 cp -R "$ROOT/app/zsh" "$APP/Contents/Resources/zsh"  # zsh 補完の ZDOTDIR shim（.zshenv + orbe-completion.zsh。GUI が ZDOTDIR をここへ向ける・署名対象）
 cp "$ROOT/app/completion-engine.js" "$APP/Contents/Resources/completion-engine.js"  # JSC 補完エンジン（inshellisense runtime + curated withfig spec の prebuilt バンドル・署名対象）

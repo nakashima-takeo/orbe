@@ -25,6 +25,11 @@ struct SettingsLayer: Equatable {
     return SettingsLayer(out)
   }
 
+  func strippingGlobalOnly() -> SettingsLayer {
+    SettingsLayer(
+      values.filter { id, _ in SettingsRegistry.descriptor(id).allowsWorkspaceOverride })
+  }
+
   var isEmpty: Bool { values.isEmpty }
 }
 

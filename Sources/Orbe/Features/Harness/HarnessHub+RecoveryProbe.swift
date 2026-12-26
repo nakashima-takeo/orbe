@@ -85,9 +85,7 @@ extension HarnessHub {
   ) {
     guard let wait = releaseRecoveryWait(session) else { return }
     if let budget = wait.inProgressTurn {
-      session.pendingTurnContinuation = (
-        budget, Self.continuationPrompt(budget: budget, continuation: continuation)
-      )
+      session.pendingTurnContinuation = (budget, continuation)
     }
     notify(.sessionsChanged)
   }

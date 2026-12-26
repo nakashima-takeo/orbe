@@ -14,7 +14,7 @@ extension HarnessLiveStateTests {
       HarnessRoleDefinition(
         identity: HarnessRoleIdentity(name: "scripted", source: .user),
         instructions: "work"))
-    Support.assignRoles(registry, ["scripted": Support.fake(.codex)])
+    Support.prioritize(registry, Support.fake(.codex))
     return try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(

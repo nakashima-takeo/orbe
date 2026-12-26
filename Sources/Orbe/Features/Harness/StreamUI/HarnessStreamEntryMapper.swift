@@ -13,7 +13,6 @@ enum HarnessStreamEntryMapper {
     let markdownBlocks: (String) -> [HarnessMarkdownBlock]
     let diffResult: (String?, String) -> HarnessDiffResult
     var sessionKind: HarnessAgentKind?
-    var sessionRole: String?
     var isWaitingRecovery = false
   }
 

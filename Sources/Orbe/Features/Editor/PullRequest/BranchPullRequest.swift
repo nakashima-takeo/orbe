@@ -166,7 +166,7 @@ final class BranchPullRequest {
 
   private func lookUp(_ name: String, in repo: GitRepo, remoteDefault: String) {
     guard watchers > 0 else { return stopReading() }
-    let defaultBranch = GitBranch.localName(fromRemote: remoteDefault)
+    let defaultBranch = GitRemoteBranchRef.originLocalName(remoteDefault)
     guard name != defaultBranch else {
       finish(.unavailable(.defaultBranch), name)
       return

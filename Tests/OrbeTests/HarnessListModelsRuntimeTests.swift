@@ -133,7 +133,7 @@ final class HarnessListModelsRuntimeTests: OrbeTestCase {
         .config(.fallbackPriorities),
         {
           try runtime.configStore.setGlobalFallbackPriority(
-            [HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")], scope: .global)
+            [HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")])
         }
       ),
       (

@@ -220,6 +220,7 @@ final class FakeACPServer {
     ]
     if !resumed { result["sessionId"] = sessionId }
     sendResult(id: id, result: result)
+    if let json = config.commandsJSON { sendAvailableCommands(sessionId: sessionId, json: json) }
   }
 
   private func handleSetConfigOption(id: Any, params: [String: Any]) {
@@ -273,6 +274,7 @@ final class FakeACPServer {
     let blocks = params["prompt"] as? [[String: Any]] ?? []
     let text = blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
       .joined()
+    if let path = config.dumpPromptsPath { appendJSONLine(path: path, object: ["text": text]) }
     session.resetCancel()
     Thread.detachNewThread {
       switch answerPrompt(server: self, session: session, text: text) {
@@ -326,14 +328,6 @@ func writeAllFD(_ fd: Int32, _ data: Data) {
       }
     }
   }
-}
-
-func writeJSONFile(path: String, object: Any) {
-  guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
-  else {
-    return
-  }
-  try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
 }
 
 private func spawnGrandchild(pidFile: String) {

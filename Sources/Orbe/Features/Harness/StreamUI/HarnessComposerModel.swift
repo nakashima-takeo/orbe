@@ -39,7 +39,7 @@ final class HarnessComposerModel {
   @ObservationIgnored fileprivate var stashedDraft: String?
   @ObservationIgnored fileprivate var isSlashSessionActive = false
   @ObservationIgnored private(set) var isSlashPopupDisplaySuppressed = false
-  @ObservationIgnored fileprivate var loadedSlashSkills: [HarnessSlashCandidate] = []
+  @ObservationIgnored fileprivate var loadedSlashSkills: [HarnessSlashCandidate]?
   @ObservationIgnored fileprivate var dismissedSlashToken: String?
   @ObservationIgnored fileprivate var lastSlashQuery: String?
   @ObservationIgnored fileprivate var isSlashSelectionExplicit = false
@@ -71,7 +71,7 @@ final class HarnessComposerModel {
     slashLoadTask = nil
     slashLoadGeneration &+= 1
     isSlashSessionActive = false
-    loadedSlashSkills = []
+    loadedSlashSkills = nil
   }
 
   func sync(cwd: String, canCompose: Bool, canInterrupt: Bool, hasInquiries: Bool) {
@@ -214,7 +214,7 @@ final class HarnessComposerModel {
     historyIndex = nil
     historyEntries = []
     stashedDraft = nil
-    if candidate.kind == .command, candidate.name == "model" {
+    if candidate.kind == .command, candidate.name == HarnessSlashCandidate.modelCommandName {
       guard !hasInquiries else { return }
       switch trigger {
       case .tab:
@@ -332,7 +332,7 @@ extension HarnessComposerModel {
       slashLoadTask?.cancel()
       slashLoadTask = nil
       slashLoadGeneration &+= 1
-      loadedSlashSkills = []
+      loadedSlashSkills = nil
     }
     if !Self.isSlashToken(draft) { dismissedSlashToken = nil }
     lastSlashQuery = nil
@@ -346,7 +346,7 @@ extension HarnessComposerModel {
     let generation = slashLoadGeneration
     let cwd = currentCwd
     slashLoadTask?.cancel()
-    loadedSlashSkills = []
+    loadedSlashSkills = nil
     guard let loader = stream?.actions.loadTrustedSkills else { return }
     slashLoadTask = Task { @MainActor [weak self] in
       let skills = await loader(cwd)
@@ -376,18 +376,10 @@ extension HarnessComposerModel {
         && slashCandidates.indices.contains(slashSelectedIndex)
       ? slashCandidates[slashSelectedIndex].name : nil
 
-    let modelCommand =
-      hasInquiries ? [] : [HarnessSlashCandidate(name: "model", description: "", kind: .command)]
-    let all = modelCommand + loadedSlashSkills
-    let filtered =
-      query.isEmpty
-      ? all
-      : {
-        let matching = all.filter { $0.name.lowercased().contains(query) }
-        return matching.filter { $0.name.lowercased().hasPrefix(query) }
-          + matching.filter { !$0.name.lowercased().hasPrefix(query) }
-      }()
-    slashCandidates = filtered
+    let filtered = HarnessSlashCandidate.matching(
+      query: query, includesModel: !hasInquiries, skills: loadedSlashSkills,
+      source: loadedSlashSkills == nil ? nil : stream?.cliCommandSource)
+    if slashCandidates != filtered { slashCandidates = filtered }
     slashSelectedIndex =
       previousName.flatMap { name in filtered.firstIndex { $0.name == name } } ?? 0
   }

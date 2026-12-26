@@ -187,56 +187,6 @@ final class HarnessFallbackEvaluatorTests: OrbeTestCase {
     XCTAssertFalse(resolution.hasAdapterProblemOnly)
   }
 
-  func testChildLaunchResolvesRoleThenGlobalThenCaller() {
-    let workspaceId = UUID()
-    var state = HarnessFallbackConfigState()
-    state.globalChain = [Fixture.candidate(.codex, "gpt-5.4")]
-    state.globalRoleChains["reviewer"] = [Fixture.candidate(.claude, "claude-opus-4-6")]
-    state.workspaceRoleChains[workspaceId] = ["planner": []]
-
-    func launch(
-      _ role: String, workspace: UUID?, policy: HarnessFallbackPolicyContext = Fixture.policy()
-    )
-      -> HarnessAgentLaunchResolution
-    {
-      let priority = state.resolveRoleFallbackPriority(for: role, workspaceId: workspace)
-      return HarnessFallbackResolver.resolveAgentLaunch(
-        HarnessAgentLaunchRequest(
-          explicitKind: nil, explicitModel: nil, effectiveChain: priority.effectiveChain,
-          roleSpecificChain: priority.isRoleSpecific ? priority.effectiveChain : [],
-          callerKind: .agy, callerModel: "gemini-3-pro", lastManualModel: nil, policy: policy),
-        modelOptions: { _ in [] }, didProbeModelOptions: false)
-    }
-    func target(
-      _ kind: HarnessAgentKind, _ model: String, mode: HarnessACPInitialModelMode = .required,
-      assigned: Bool = true
-    ) -> HarnessAgentLaunchResolution {
-      .launch(
-        HarnessAgentLaunchTarget(
-          kind: kind, model: model, initialModelMode: mode, assigned: assigned,
-          autoFallbackDisabled: false))
-    }
-
-    XCTAssertEqual(launch("reviewer", workspace: workspaceId), target(.claude, "claude-opus-4-6"))
-    XCTAssertEqual(
-      launch("planner", workspace: workspaceId), target(.codex, "gpt-5.4"),
-      "WS の空上書きは全体の優先順を使う")
-
-    state.globalChain = []
-    XCTAssertEqual(
-      launch("planner", workspace: workspaceId),
-      target(.agy, "gemini-3-pro", mode: .fallbackToCurrent, assigned: false),
-      "どちらも空なら呼び出し元を継承する")
-
-    let blocked = launch(
-      "reviewer", workspace: workspaceId,
-      policy: Fixture.policy(reserved: [HarnessQuotaPoolKey(kind: .claude, poolId: "plan")]))
-    guard case .allFallbackCandidatesUnavailable(let resolution) = blocked else {
-      return XCTFail("役割の候補がすべて使えなければ全体順へ溢れさせない: \(blocked)")
-    }
-    XCTAssertEqual(resolution.chain, [Fixture.candidate(.claude, "claude-opus-4-6")])
-  }
-
   func testChainResolutionReportsAdapterOnlyFailuresAndEarliestRecovery() {
     let chain = [
       Fixture.candidate(.claude, "claude-opus-4-6"), Fixture.candidate(.codex, "gpt-5.4"),

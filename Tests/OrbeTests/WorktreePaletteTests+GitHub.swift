@@ -262,7 +262,12 @@ extension WorktreePaletteTests {
 
     p.submit()
     XCTAssertEqual(
-      executed, [.remoteBranch(name: "origin/feat/session-restore", existingWorktree: nil)])
+      executed,
+      [
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "origin", branch: "feat/session-restore"),
+          existingWorktree: nil)
+      ])
 
     p.jump(1)
     XCTAssertEqual(p.selectedItem?.label, "#200")

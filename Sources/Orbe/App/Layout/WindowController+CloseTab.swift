@@ -59,14 +59,20 @@ extension WindowController {
     _ target: GestureCloseTarget,
     confirmed: GestureCloseConfirmation
   ) {
+    let abort: () -> Void = { [weak self] in
+      guard let self else { return }
+      self.isConfirmingClose = false
+      if !self.isTerminatingHarness && self.model.overlay != .none {
+        self.reconfirmFocusNextTick()
+      }
+    }
     guard !isTerminatingHarness, let state = target.evaluate() else {
-      isConfirmingClose = false
+      abort()
       return
     }
     let proceed: (GestureCloseConfirmation) -> Void = { [weak self] in
       self?.continueGestureClose(target, confirmed: $0)
     }
-    let cancel: () -> Void = { [weak self] in self?.isConfirmingClose = false }
     var next = confirmed
     let activeIds = Set(state.unsaved.map(ObjectIdentifier.init))
     next.discardVersions = next.discardVersions.filter { activeIds.contains($0.key) }
@@ -84,13 +90,13 @@ extension WindowController {
           }
           proceed(next)
         },
-        onCancel: cancel
+        onCancel: abort
       )
     } else if !confirmed.busy, state.busyHarnessCount > 0 || !state.jobs.isEmpty {
       next.busy = true
       confirmCloseBusy(
         count: state.busyHarnessCount, jobs: state.jobs, scope: target.scope,
-        then: { proceed(next) }, onCancel: cancel)
+        then: { proceed(next) }, onCancel: abort)
     } else {
       isConfirmingClose = false
       target.perform()

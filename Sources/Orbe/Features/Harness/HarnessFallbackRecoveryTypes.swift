@@ -117,7 +117,7 @@ struct HarnessRecoveryWaitSnapshot: Equatable, Sendable {
 }
 
 enum HarnessTurnQuotaHandling {
-  case continuePrompt(String)
+  case continueTurn(HarnessMessages.AutoFallbackContinuation)
   case suspended
   case finish(HarnessTurnResult)
   case notApplicable
