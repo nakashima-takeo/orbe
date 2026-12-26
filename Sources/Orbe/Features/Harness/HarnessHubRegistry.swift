@@ -296,6 +296,9 @@ extension HarnessHubRegistry {
     }
     guard store?.updateModelCache(kind: kind, choice: choice) != false else { return .failed }
     modelCaches[kind] = choice
+    if origin == .acp, liveModelChoice(for: kind) == nil {
+      for hub in activeHubs { hub.clearVerifiedModelChoice(for: kind) }
+    }
     emitQuotaModelHintsChangeIfNeeded()
     return .saved
   }

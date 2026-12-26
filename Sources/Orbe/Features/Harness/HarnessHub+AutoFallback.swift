@@ -5,16 +5,6 @@ struct HarnessSessionFallbackPlan {
   let chain: [HarnessFallbackCandidate]
 
   var policy: HarnessFallbackPolicyContext { launch.policy }
-
-  func overridingClaudeChoice(_ choice: HarnessModelChoice?) -> Self {
-    guard let choice, !choice.options.isEmpty else { return self }
-    return HarnessSessionFallbackPlan(
-      launch: HarnessFallbackLaunchContext(
-        config: launch.config,
-        workspaceId: launch.workspaceId,
-        policy: launch.policy.overridingClaudeChoice(choice)),
-      chain: chain)
-  }
 }
 
 enum HarnessFallbackSelection: Equatable {
@@ -45,8 +35,18 @@ struct HarnessAutoFallbackCycle {
 }
 
 extension HarnessHub {
+  func fallbackLaunchContext() -> HarnessFallbackLaunchContext? {
+    guard let launch = fallbackLaunchContextProvider?() else { return nil }
+    guard let verified = verifiedModelChoices[.claude], !verified.options.isEmpty else {
+      return launch
+    }
+    return HarnessFallbackLaunchContext(
+      config: launch.config, workspaceId: launch.workspaceId,
+      policy: launch.policy.overridingClaudeChoice(verified))
+  }
+
   func fallbackPlan(for session: HarnessSession) -> HarnessSessionFallbackPlan? {
-    guard !session.autoFallbackDisabled, let launch = fallbackLaunchContextProvider?() else {
+    guard !session.autoFallbackDisabled, let launch = fallbackLaunchContext() else {
       return nil
     }
     let chain: [HarnessFallbackCandidate]
@@ -58,10 +58,6 @@ extension HarnessHub {
       chain = launch.config.resolveGlobalFallbackPriority(workspaceId: launch.workspaceId).effective
     }
     return chain.isEmpty ? nil : HarnessSessionFallbackPlan(launch: launch, chain: chain)
-  }
-
-  func effectiveFallbackPlan(for session: HarnessSession) -> HarnessSessionFallbackPlan? {
-    fallbackPlan(for: session)?.overridingClaudeChoice(session.fallbackCycle.verifiedClaudeChoice)
   }
 
   func evaluateCurrent(
@@ -97,7 +93,7 @@ extension HarnessHub {
   }
 
   func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnFallbackOutcome {
-    guard !closing, !session.stopped, let launch = fallbackLaunchContextProvider?() else {
+    guard !closing, !session.stopped, let launch = fallbackLaunchContext() else {
       return .proceed
     }
     let current = evaluateCurrent(session, policy: launch.policy)
@@ -191,7 +187,7 @@ extension HarnessHub {
         await waitForApprovalPolicySwitchToFinish()
         continue
       }
-      guard let plan = effectiveFallbackPlan(for: session) else { return .unavailable }
+      guard let plan = fallbackPlan(for: session) else { return .unavailable }
       switch selectFallbackCandidate(session, plan: plan, allowCurrent: cycle.allowCurrent) {
       case .stayCurrent:
         return .stayCurrent

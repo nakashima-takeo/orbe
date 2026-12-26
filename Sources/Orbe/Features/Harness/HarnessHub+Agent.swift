@@ -131,7 +131,7 @@ extension HarnessHub {
     parent: HarnessSession,
     probe: HarnessAgentModelProbeOutcome?
   ) throws -> AgentTargetDecision {
-    let launch = fallbackLaunchContextProvider?()
+    let launch = fallbackLaunchContext()
     var effectiveChain: [HarnessFallbackCandidate] = []
     var roleSpecificChain: [HarnessFallbackCandidate] = []
     if let launch, let role {

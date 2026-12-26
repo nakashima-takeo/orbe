@@ -87,6 +87,7 @@ extension HarnessHubRegistry {
   private func modelChoiceInHub(_ hub: HarnessHub, for kind: HarnessAgentKind)
     -> HarnessModelChoice?
   {
+    if let verified = hub.verifiedModelChoice(for: kind) { return verified }
     if let ready = readyModelChoice(in: hub, for: kind) { return ready }
     let root = hub.rootSession
     if root.kind == kind, root.process != .ready,

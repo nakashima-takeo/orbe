@@ -127,22 +127,15 @@ extension HarnessHub {
         guard !self.closing, !session.stopped,
           recoveryGeneration.map({ session.recoveryWait?.generation == $0 }) ?? true
         else { return false }
-        let connChoice = conn.modelChoice()
-        if let connChoice, !connChoice.options.isEmpty {
-          if candidate.kind == .claude {
-            session.fallbackCycle.verifiedClaudeChoice = connChoice
-          }
+        if let connChoice = conn.modelChoice(), !connChoice.options.isEmpty {
           self.withSuppressedModelOptions(forSessionId: session.id) {
-            self.recordModelChoice(connChoice, for: candidate.kind)
+            self.recordModelChoice(connChoice, for: candidate.kind, isRecoveryVerification: true)
           }
         }
         self.onUsageSignal?(.quotaStatusUpdated(kind: candidate.kind, status: status))
-        guard let launch = self.fallbackLaunchContextProvider?() else { return true }
-        let policy =
-          candidate.kind == .claude
-          ? launch.policy.overridingClaudeChoice(connChoice) : launch.policy
+        guard let launch = self.fallbackLaunchContext() else { return true }
         let evaluation = HarnessFallbackEvaluator.evaluate(
-          kind: candidate.kind, model: candidate.model, policy: policy)
+          kind: candidate.kind, model: candidate.model, policy: launch.policy)
         return evaluation.isUsable || (!requiresPlan && evaluation.canFallbackToOverage)
       }
     }

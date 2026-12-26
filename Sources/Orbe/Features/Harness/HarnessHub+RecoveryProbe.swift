@@ -95,7 +95,7 @@ extension HarnessHub {
   private func rescheduleRecoveryWait(
     _ session: HarnessSession, detail: HarnessFallbackExhaustedDetail, afterTimer: Bool
   ) {
-    guard var wait = session.recoveryWait, let plan = effectiveFallbackPlan(for: session) else {
+    guard var wait = session.recoveryWait, let plan = fallbackPlan(for: session) else {
       return
     }
     let baseline = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy)
@@ -133,6 +133,9 @@ extension HarnessHub {
 
   func handleFallbackPolicyChange(_ reason: HarnessFallbackPolicyChangeReason) {
     guard !closing else { return }
+    if case .adapterConfiguration(let changedKinds) = reason {
+      for kind in changedKinds { clearVerifiedModelChoice(for: kind) }
+    }
     reevaluateRootExhaustedStopBanner()
     for session in sessionList where session.recoveryWait != nil {
       if case .modelOptions = reason, session.id == suppressingModelOptionsSessionId {
@@ -143,7 +146,7 @@ extension HarnessHub {
   }
 
   private func reevaluateRootExhaustedStopBanner() {
-    guard rootExhaustedStopBanner != nil, let launch = fallbackLaunchContextProvider?() else {
+    guard rootExhaustedStopBanner != nil, let launch = fallbackLaunchContext() else {
       return
     }
     let root = rootSession
