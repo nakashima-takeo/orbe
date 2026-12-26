@@ -116,7 +116,7 @@ extension HarnessEngineTests {
     }
 
     let spawn = try Support.toolLine("Agent", ["role": "worker", "prompt": "!hang"])
-    Support.assignRoles(hub, ["worker": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
     hub.submitHuman("\(spawn)\n!permission gate-crash\n!crash 42 boom")
     let gate = try Support.waitForPermission(in: hub, title: "gate-crash", sessionId: "s1")
     let gcPid = try XCTUnwrap(HarnessTestSupport.waitForPid(atPath: childGrandPidFile))

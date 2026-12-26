@@ -132,7 +132,7 @@ extension HarnessModelCatalogTests {
     provider.registerRole(
       HarnessRoleDefinition(
         identity: .init(name: "codex-worker", source: .user)))
-    Support.assignRoles(registry, ["codex-worker": Support.fake(.codex, codexModelId)])
+    Support.prioritize(registry, Support.fake(.codex, codexModelId))
     return try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(

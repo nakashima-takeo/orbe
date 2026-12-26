@@ -70,6 +70,7 @@ extension HarnessEngineTests {
     XCTAssertNil(started.roleSource)
     XCTAssertEqual(started.childKind, .claude, "判定材料が無ければ呼び出し元の CLI を継承する")
     XCTAssertFalse(started.assigned)
+    XCTAssertFalse(started.explicitlySpecified)
     XCTAssertFalse(started.autoFallbackDisabled)
 
     let connected = try XCTUnwrap(connectedEntry(hub, "s2"))
@@ -84,7 +85,7 @@ extension HarnessEngineTests {
     XCTAssertEqual(HarnessMessages.extractLeadingSessionId(from: done.summary), "s2")
   }
 
-  func testExplicitCliAndModelPinChildAcrossDatabaseRoundTrip() throws {
+  func testExplicitCliAndModelChildKeepsAutoFallbackAcrossDatabaseRoundTrip() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let hub = try Support.awaitMain {
@@ -92,25 +93,25 @@ extension HarnessEngineTests {
         Support.makeOptions(kind: .claude, model: "fake-small", store: store))
     }
     defer { Support.shutdown(hub) }
-    Support.assignRoles(hub, [:])
+    Support.prioritize(hub)
 
     hub.submitHuman(
       try Support.toolLine(
-        "Agent", ["cli": "claude", "model": "fake-large", "prompt": "!say pinned"]))
+        "Agent", ["cli": "claude", "model": "fake-large", "prompt": "!say explicit"]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
 
     let started = try XCTUnwrap(agentStartedEntries(hub).first)
     XCTAssertEqual(started.childKind, .claude)
     XCTAssertEqual(started.model, "fake-large")
     XCTAssertTrue(started.assigned)
-    XCTAssertTrue(started.autoFallbackDisabled)
-    XCTAssertEqual(hub.sessionList.first { $0.id == "s2" }?.autoFallbackDisabled, true)
+    XCTAssertTrue(started.explicitlySpecified)
+    XCTAssertFalse(started.autoFallbackDisabled)
+    XCTAssertEqual(hub.sessionList.first { $0.id == "s2" }?.autoFallbackDisabled, false)
 
     let saved = try store.loadConversation(id: hub.conversationId)
     let child = try XCTUnwrap(saved.sessions.first { $0.id == "s2" })
-    XCTAssertTrue(child.autoFallbackDisabled)
+    XCTAssertFalse(child.autoFallbackDisabled)
     XCTAssertNil(child.role)
-    XCTAssertFalse(try XCTUnwrap(saved.sessions.first { $0.id == "s1" }).autoFallbackDisabled)
     let savedStarted = saved.sessions.first { $0.id == "s1" }?.entries.compactMap {
       if case .agentStarted(let entry) = $0 { return entry }
       return nil
@@ -158,7 +159,7 @@ extension HarnessEngineTests {
     let started = try XCTUnwrap(agentStartedEntries(hub).first)
     XCTAssertEqual(started.childKind, .codex)
     XCTAssertEqual(started.model, "fake-large")
-    XCTAssertTrue(started.autoFallbackDisabled)
+    XCTAssertTrue(started.explicitlySpecified)
   }
 
   func testInterruptDuringModelFetchDoesNotLaunch() throws {

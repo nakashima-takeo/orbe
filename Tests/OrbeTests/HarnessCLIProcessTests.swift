@@ -42,18 +42,10 @@ final class HarnessCLIProcessTests: OrbeTestCase {
     XCTAssertEqual(run(["plugin", "list"]), "")
 
     XCTAssertEqual(
-      run(["priority", "set", "claude:opus", "codex:gpt-5", "--role", "review"]),
-      "ok: role review = claude:opus,codex:gpt-5 [global]")
-    XCTAssertEqual(
-      run(["priority", "list"]),
-      "default\t-\t-\tunset\t-\t-\nreview\torphaned\tclaude:opus,codex:gpt-5\tglobal\t"
-        + "claude:opus,codex:gpt-5\t-")
-    XCTAssertEqual(
-      run(["priority", "set", "--empty", "--workspace", workspace]),
-      "ok: default = (empty) [workspace:\(workspace)]")
-    XCTAssertEqual(run(["priority", "unset", "--role", "review"]), "unset: role review [global]")
-    XCTAssertEqual(
-      run(["priority", "list"]), "default\t-\t-\tworkspace\t-\t(empty)", "WS の空の上書きは (empty)")
+      run(["priority", "set", "claude:opus", "codex:gpt-5"]), "ok: claude:opus,codex:gpt-5")
+    XCTAssertEqual(run(["priority", "list"]), "1\tclaude\topus\n2\tcodex\tgpt-5")
+    XCTAssertEqual(run(["priority", "unset"]), "unset: priority")
+    XCTAssertEqual(run(["priority", "list"]), "")
 
     XCTAssertEqual(run(["trust", "list"]), "")
     XCTAssertEqual(run(["trust", "revoke", "/gone/repo"]), "not trusted: /gone/repo")
@@ -125,8 +117,7 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       ["plugin", "list", "--dir", "~/repo"],
       ["plugin", "enable"],
       ["priority", "set"],
-      ["priority", "set", "--empty"],
-      ["priority", "set", "--empty", "claude:opus", "--workspace", "current"],
+      ["priority", "set", "claude:opus", "--workspace", "current"],
       ["priority", "set", "claude:"],
       ["priority", "set", ":opus"],
       ["priority", "set", "opus"],
@@ -153,7 +144,7 @@ final class HarnessCLIProcessTests: OrbeTestCase {
     let lines = outcome.stdout.split(separator: "\n", omittingEmptySubsequences: false)
     XCTAssertEqual(lines.count, 2, "1 行と末尾の改行だけ: \(outcome.stdout.debugDescription)")
     let cells = lines[0].split(separator: "\t", omittingEmptySubsequences: false)
-    XCTAssertEqual(cells.count, 7, outcome.stdout.debugDescription)
+    XCTAssertEqual(cells.count, 5, outcome.stdout.debugDescription)
     XCTAssertEqual(cells.first, "writer")
     XCTAssertTrue(
       cells.last?.hasPrefix("a review orphaned forged") == true, String(cells.last ?? ""))

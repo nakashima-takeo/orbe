@@ -62,7 +62,7 @@ extension HarnessStreamStateAndMappingTests {
       refreshedBy: HarnessWorkspaceInspection(
         settings: EffectiveSettings(SettingsLayer()),
         environment: HarnessDraftEnvironment(adapterStatuses: agyOnly),
-        config: .emptyAvailable, workspaceId: nil,
+        config: .emptyAvailable,
         policy: HarnessFallbackFixtures.policy(available: [.agy])))
     XCTAssertEqual(recovered, [nil, .composer("中断する依頼")], "中断は 1 回の通知で初回入力を戻す")
     XCTAssertFalse(body.isConnecting)

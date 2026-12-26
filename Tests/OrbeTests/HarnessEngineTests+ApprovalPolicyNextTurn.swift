@@ -97,7 +97,7 @@ extension HarnessEngineTests {
       Support.shutdown(hub)
     }
 
-    Support.assignRoles(hub, ["iso-codex": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
 
     hub.submitHuman("spawn:iso-codex:signal-flag:\(readyFlag)|wait-cancel\nwait-flag:\(doneFlag)")
     pumpMain(until: { FileManager.default.fileExists(atPath: readyFlag) }, timeout: Support.timeout)

@@ -116,8 +116,7 @@ extension HarnessAutoFallbackEngineTests {
   func testSubtreeQuiesceReleasesDescendantRecoveryWait() throws {
     let hub = try startHubWithWorkerRole()
     defer { Support.shutdown(hub) }
-    let world = HarnessFallbackWorld(chain: [Support.fake(.claude)])
-    world.roleChains = ["worker": [Support.fake(.codex)]]
+    let world = HarnessFallbackWorld(chain: [Support.fake(.codex)])
     world.install(on: hub)
     let grandchild = try Support.toolLine(
       "Agent", ["role": "worker", "prompt": "!say 孫の途中\n!prompt-error -32003 {}"])
@@ -139,8 +138,7 @@ extension HarnessAutoFallbackEngineTests {
   func testDormantChildWithoutLimitCandidatesFailsWithoutTurn() throws {
     let hub = try startHubWithWorkerRole()
     defer { Support.shutdown(hub) }
-    let world = HarnessFallbackWorld(chain: [Support.fake(.claude)])
-    world.roleChains = ["worker": [Support.fake(.codex)]]
+    let world = HarnessFallbackWorld(chain: [Support.fake(.codex)])
     world.install(on: hub)
     hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "!say 1 回目"]))
     pumpMain(

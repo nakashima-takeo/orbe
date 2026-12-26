@@ -17,7 +17,52 @@ extension HarnessConfigStoreTests {
     ) STRICT;
     """
 
-  func testV2DatabaseMigratesToV3CarryingOnlySharedInstructionTrust() throws {
+  private static let scopedFallbackSchema = """
+    CREATE TABLE workspace_fallback_priorities (
+      workspace_id TEXT PRIMARY KEY CHECK (length(workspace_id) = 36),
+      entries_json TEXT NOT NULL CHECK (length(entries_json) > 0),
+      updated_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE global_role_fallback_priorities (
+      role_name TEXT PRIMARY KEY CHECK (length(role_name) > 0),
+      entries_json TEXT NOT NULL CHECK (length(entries_json) > 0),
+      updated_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE workspace_role_fallback_priorities (
+      workspace_id TEXT NOT NULL CHECK (length(workspace_id) = 36),
+      role_name TEXT NOT NULL CHECK (length(role_name) > 0),
+      entries_json TEXT NOT NULL CHECK (length(entries_json) > 0),
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (workspace_id, role_name)
+    ) STRICT;
+    """
+
+  func testV3DatabaseMigratesToV4KeepingAppWideStateAndDroppingScopedPriorities() throws {
+    let folder = TestScratch.caseDir.appendingPathComponent("migrate-v3/config", isDirectory: true)
+    let scope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/migrate/.git"))
+
+    let seed = HarnessConfigStore.open(folder: folder)
+    try seed.setInstruction("ws-note", scope: .workspace(Self.wsA), at: Self.baseTime)
+    try seed.setGlobalFallbackPriority(
+      [HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")])
+    try seed.recordManualSelection(kind: .codex, model: "gpt-5.4")
+    try seed.setPoolReserved(true, kind: .claude, poolId: "plan")
+    try seed.setPluginEnabled(false, for: "tools", scope: .workspace(Self.wsA))
+    try seed.setRepositoryTrust(scope: scope)
+    let before = seed.snapshot()
+    seed.close()
+
+    try downgradeToV3(folder: folder)
+
+    let migrated = HarnessConfigStore.open(folder: folder)
+    XCTAssertTrue(migrated.isAvailable)
+    XCTAssertEqual(try quarantinedNames(for: folder), [], "v3 は退避せず移行する")
+    XCTAssertEqual(migrated.snapshot(), before, "全体優先順・手動選択・温存・プラグイン状態・信頼・指示を保つ")
+    migrated.close()
+    try assertV4Tables(folder: folder)
+  }
+
+  func testV2DatabaseMigratesToV4CarryingOnlySharedInstructionTrust() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("migrate-v2/config", isDirectory: true)
     let scope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/migrate/.git"))
 
@@ -26,7 +71,7 @@ extension HarnessConfigStoreTests {
     try seed.setSharedInstructionPolicy(
       .orbeAppend, file: .claudeMd, agent: .codex, scope: .global, at: Self.baseTime)
     try seed.setGlobalFallbackPriority(
-      [HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")], scope: .global)
+      [HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")])
     try seed.setPoolReserved(true, kind: .claude, poolId: "plan")
     let before = seed.snapshot()
     seed.close()
@@ -52,10 +97,10 @@ extension HarnessConfigStoreTests {
       ],
       "チーム共有ファイルの行だけをダイジェストと信頼時刻ごと引き継ぐ")
     migrated.close()
-    try assertV3Tables(folder: folder)
+    try assertV4Tables(folder: folder)
   }
 
-  func testV1DatabaseMigratesToV3KeepingExistingTables() throws {
+  func testV1DatabaseMigratesToV4KeepingExistingTables() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("migrate-v1/config", isDirectory: true)
     let dirScope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/migrate"))
     let gitDir = try XCTUnwrap(HarnessGitCommonDir("/tmp/migrate/.git"))
@@ -85,29 +130,43 @@ extension HarnessConfigStoreTests {
       migrated.sharedInstructionTrustRecords().map(\.file), [.agentsMd, .claudeMd],
       "チーム共有ファイルの信頼記録を引き継ぐ")
     migrated.close()
-    try assertV3Tables(folder: folder)
+    try assertV4Tables(folder: folder)
   }
 
-  private func assertV3Tables(folder: URL) throws {
+  private func assertV4Tables(folder: URL) throws {
     let raw = try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
     let tables = Set(
       try raw.select("SELECT name FROM sqlite_master WHERE type = 'table'", []) {
         $0.text(at: 0) ?? ""
       })
-    XCTAssertFalse(tables.contains("repository_trust"), "旧信頼記録の表は残さない")
-    XCTAssertFalse(tables.contains("global_role_assignments"))
-    XCTAssertFalse(tables.contains("workspace_role_assignments"))
-    XCTAssertTrue(
-      tables.isSuperset(of: [
+    XCTAssertEqual(
+      tables,
+      [
+        "global_instructions", "repository_instructions", "workspace_instructions",
+        "global_shared_instruction_policies", "repository_shared_instruction_policies",
         "shared_instruction_trust", "trusted_repositories", "global_disabled_plugins",
-        "workspace_plugin_states", "global_fallback_priority", "workspace_fallback_priorities",
-        "global_role_fallback_priorities", "workspace_role_fallback_priorities",
-        "last_manual_selection", "last_manual_cli_models", "reserved_quota_pools",
-      ]))
-    XCTAssertEqual(try raw.select("PRAGMA user_version", []) { $0.int(at: 0) }, [3])
+        "workspace_plugin_states", "global_fallback_priority", "last_manual_selection",
+        "last_manual_cli_models", "reserved_quota_pools",
+      ], "v4 の 13 表だけを持つ")
+    XCTAssertEqual(try raw.select("PRAGMA user_version", []) { $0.int(at: 0) }, [4])
+  }
+
+  private func downgradeToV3(folder: URL) throws {
+    let raw = try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
+    let chain = #"[{"agent":"codex","model":"gpt-5.4"}]"#
+    try raw.exec(
+      """
+      \(Self.scopedFallbackSchema)
+      INSERT INTO workspace_fallback_priorities VALUES ('\(Self.wsA.uuidString)', '[]', 0);
+      INSERT INTO global_role_fallback_priorities VALUES ('reviewer', '\(chain)', 0);
+      INSERT INTO workspace_role_fallback_priorities
+        VALUES ('\(Self.wsA.uuidString)', 'reviewer', '\(chain)', 0);
+      PRAGMA user_version = 3;
+      """)
   }
 
   private func downgradeToV2(folder: URL, scope: HarnessRepositoryScope) throws {
+    try downgradeToV3(folder: folder)
     let raw = try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
     let kind = scope.kind.rawValue
     let path = scope.path

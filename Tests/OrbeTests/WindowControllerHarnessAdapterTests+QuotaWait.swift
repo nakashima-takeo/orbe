@@ -51,7 +51,7 @@ extension WindowControllerHarnessAdapterTests {
       [
         HarnessFallbackCandidate(kind: .claude, model: "fake-small"),
         HarnessFallbackCandidate(kind: .codex, model: "fake-large"),
-      ], scope: .global)
+      ])
     return wc
   }
 

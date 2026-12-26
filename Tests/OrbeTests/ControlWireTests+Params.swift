@@ -96,7 +96,6 @@ extension ControlWireTests {
       RequiredParam(method: "harness_plugin_set", key: "enabled", code: -32602),
       RequiredParam(method: "harness_plugin_set", key: "scope", code: -32602),
       RequiredParam(method: "harness_priority_set", key: "chain", code: -32602),
-      RequiredParam(method: "harness_priority_set", key: "scope", code: -32602),
       RequiredParam(method: "harness_trust_revoke", key: "path", code: -32602),
       RequiredParam(method: "calendar_set", key: "definition", code: -32602),
       RequiredParam(method: "calendar_delete", key: "calendarId", code: -32602),

@@ -81,8 +81,7 @@ extension HarnessAutoFallbackEngineTests {
   func testChildMidTurnHandoffCompletesSameLogicalTurnAndReports() throws {
     let hub = try startHubWithWorkerRole(model: "fake-large")
     defer { Support.shutdown(hub) }
-    let world = HarnessFallbackWorld(chain: [Support.fake(.claude, "fake-large")])
-    world.roleChains = ["worker": [Support.fake(.claude), Support.fake(.codex)]]
+    let world = HarnessFallbackWorld(chain: [Support.fake(.claude), Support.fake(.codex)])
     world.install(on: hub)
 
     hub.submitHuman(
@@ -116,8 +115,8 @@ extension HarnessAutoFallbackEngineTests {
   func testDormantChildSwitchesModelBeforeResume() throws {
     let hub = try startHubWithWorkerRole()
     defer { Support.shutdown(hub) }
-    let world = HarnessFallbackWorld(chain: [Support.fake(.claude)])
-    world.roleChains = ["worker": [Support.fake(.codex), Support.fake(.codex, "fake-large")]]
+    let world = HarnessFallbackWorld(
+      chain: [Support.fake(.codex), Support.fake(.codex, "fake-large")])
     world.install(on: hub)
     hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "!say 1 回目"]))
     pumpMain(

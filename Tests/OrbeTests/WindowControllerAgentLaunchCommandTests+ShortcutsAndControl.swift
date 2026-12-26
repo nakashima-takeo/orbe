@@ -129,9 +129,19 @@ extension WindowControllerAgentLaunchCommandTests {
       (defaultEntry["domain"] as? [String: Any])?["values"] as? [String],
       ["codex", "harness"])
 
+    for key in ["harness-fallback-threshold", "harness-fallback-overage"] {
+      guard
+        case .failure(let refused) = wc.controlConfigSet(
+          key: key, value: NSNull(), scope: "workspace", workspaceId: wsBId)
+      else { return XCTFail("アプリ全体の設定 \(key) を workspace へ書けた") }
+      XCTAssertEqual(refused.code, -32602)
+      XCTAssertEqual(
+        refused.message,
+        "invalid scope: \(key) is global-only and cannot be overridden per workspace")
+    }
     XCTAssertNoThrow(
       try wc.controlConfigSet(
-        key: "harness-fallback-threshold", value: 90, scope: "workspace", workspaceId: wsBId
+        key: "harness-fallback-threshold", value: 90, scope: "global", workspaceId: nil
       ).get())
     if case .failure(let err) = wc.controlConfigSet(
       key: "harness-fallback-threshold", value: 87, scope: "global", workspaceId: nil)

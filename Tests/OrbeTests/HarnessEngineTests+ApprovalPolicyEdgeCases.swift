@@ -49,7 +49,7 @@ extension HarnessEngineTests {
 
     let rootPid = try HarnessTestSupport.waitForPid(atPath: rootPidPath)
     let rootConn = try XCTUnwrap(hub.rootSession.connection)
-    Support.assignRoles(hub, ["w": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
     hub.submitHuman("spawn:w:perm:child-perm:allow_once")
     pumpMain(until: { hub.inquiries.count == 1 }, timeout: Support.timeout)
     XCTAssertEqual(try store.loadConversation(id: convId).approvalPolicy, .ask)
@@ -146,7 +146,7 @@ extension HarnessEngineTests {
         approvalPolicy: .ask, launcher: { $0 == .claude ? rootCmd : childCmd },
         contextProvider: provider, onFatal: { fatalReason = $0 }))
     defer { Support.shutdown(hub) }
-    Support.assignRoles(hub, ["w": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
 
     hub.submitHuman("spawn:w:ask:q")
     pumpMain(until: { hub.inquiries.count == 1 }, timeout: Support.timeout)
