@@ -1,0 +1,102 @@
+import OrbeTerminalCore
+
+public enum ScreenMessage: Equatable, Sendable {
+  case launch(LaunchRequest)
+  case open(TerminalID)
+  case requestScreen(size: TerminalSize?, encoding: ScreenEncoding)
+  case input([UInt8])
+  case resize(TerminalSize)
+  case apply(TerminalSettings)
+  case setVisible(Bool)
+  case clear
+  case reset
+  case stop
+}
+
+public struct LaunchRequest: Equatable, Sendable {
+  public var id: TerminalID
+  public var arguments: [[UInt8]]
+  public var environment: [[UInt8]]
+  public var workingDirectory: String?
+  public var size: TerminalSize
+  public var launchSettings: TerminalLaunchSettings
+  public var settings: TerminalSettings
+
+  public init(
+    id: TerminalID, arguments: [[UInt8]], environment: [[UInt8]], workingDirectory: String?,
+    size: TerminalSize, launchSettings: TerminalLaunchSettings, settings: TerminalSettings
+  ) {
+    self.id = id
+    self.arguments = arguments
+    self.environment = environment
+    self.workingDirectory = workingDirectory
+    self.size = size
+    self.launchSettings = launchSettings
+    self.settings = settings
+  }
+}
+
+extension ScreenMessage {
+  // 11 は文字の読み取り、12 は動いている端末の一覧、13 は端末ホストの終了、14 は入れ替えに割り当て済み。
+  private enum Kind: UInt8 {
+    case launch = 1
+    case open = 2
+    case requestScreen = 3
+    case input = 4
+    case resize = 5
+    case apply = 6
+    case setVisible = 7
+    case clear = 8
+    case reset = 9
+    case stop = 10
+  }
+
+  public var frames: [Frame] {
+    switch self {
+    case .launch(let request): [Self.frame(.launch, WireLaunchRequest(value: request))]
+    case .open(let id): [Self.frame(.open, WireOpenRequest(terminal: id.rawValue))]
+    case .requestScreen(let size, let encoding):
+      [
+        Self.frame(
+          .requestScreen,
+          WireScreenRequest(size: size.map(WireSize.init), encoding: encoding))
+      ]
+    case .input(let bytes): Frame.chunks(kind: Kind.input.rawValue, bytes)
+    case .resize(let size): [Self.frame(.resize, WireSize(size))]
+    case .apply(let settings): [Self.frame(.apply, WireSettings(value: settings))]
+    case .setVisible(let isVisible): [Self.frame(.setVisible, WireVisibility(visible: isVisible))]
+    case .clear: [Frame(kind: Kind.clear.rawValue, payload: [])]
+    case .reset: [Frame(kind: Kind.reset.rawValue, payload: [])]
+    case .stop: [Frame(kind: Kind.stop.rawValue, payload: [])]
+    }
+  }
+
+  private static func frame(_ kind: Kind, _ content: some Encodable) -> Frame {
+    Frame(kind: kind.rawValue, payload: WireJSON.encode(content))
+  }
+
+  public init?(_ frame: Frame) {
+    func content<Content: Decodable>(_ type: Content.Type) -> Content? {
+      WireJSON.decode(type, from: frame.payload)
+    }
+    let message: Self? =
+      switch Kind(rawValue: frame.kind) {
+      case .launch: content(WireLaunchRequest.self).map { .launch($0.value) }
+      case .open: content(WireOpenRequest.self).map { .open(TerminalID($0.terminal)) }
+      case .requestScreen:
+        content(WireScreenRequest.self).map {
+          .requestScreen(size: $0.size?.value, encoding: $0.encoding)
+        }
+      case .input: .input(frame.payload)
+      case .resize: content(WireSize.self).map { .resize($0.value) }
+      case .apply: content(WireSettings.self).map { .apply($0.value) }
+      case .setVisible: content(WireVisibility.self).map { .setVisible($0.visible) }
+      case .clear: .clear
+      case .reset: .reset
+      case .stop: .stop
+      case nil: nil
+      }
+    guard let message else { return nil }
+    self = message
+  }
+}

@@ -70,11 +70,16 @@ let package = Package(
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(
+      name: "OrbeTerminalWire",
+      dependencies: ["OrbeTerminalCore"],
+      swiftSettings: [.swiftLanguageMode(.v6)]
+    ),
+    .target(
       name: "OrbePtySpawn"
     ),
     .target(
       name: "OrbeTerminalHost",
-      dependencies: ["GhosttyVt", "OrbePtySpawn", "OrbeTerminalCore"],
+      dependencies: ["GhosttyVt", "OrbePtySpawn", "OrbeTerminalCore", "OrbeTerminalWire"],
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(
@@ -115,6 +120,7 @@ let package = Package(
         "OrbeEditorCore",
         "OrbeEditorEngine",
         "OrbeTerminalCore",
+        "OrbeTerminalWire",
         .product(name: "cmark-gfm", package: "swift-cmark"),
         .product(name: "cmark-gfm-extensions", package: "swift-cmark"),
         .product(name: "Sparkle", package: "Sparkle"),

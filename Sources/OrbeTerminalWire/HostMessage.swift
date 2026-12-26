@@ -1,0 +1,106 @@
+import OrbeTerminalCore
+
+public enum HostMessage: Equatable, Sendable {
+  case hello(ghosttyCommit: String?)
+  case unsupported(kind: UInt8)
+  case attached
+  case refused(Refusal)
+  case state(TerminalState)
+  case snapshot([UInt8])
+  case snapshotEnd
+  case output([UInt8])
+  case title(String)
+  case workingDirectory(String)
+  case passwordInput(Bool)
+  case exited(ShellExit)
+}
+
+public enum Refusal: Error, Equatable, Sendable {
+  case idInUse
+  case terminalNotFound
+  case launchFailed(errno: Int32)
+  case unknown
+}
+
+public struct TerminalState: Equatable, Sendable {
+  public var title: String?
+  public var workingDirectory: String
+  public var isReadingPassword: Bool
+  public var snapshotFollows: Bool
+
+  public init(
+    title: String?, workingDirectory: String, isReadingPassword: Bool, snapshotFollows: Bool
+  ) {
+    self.title = title
+    self.workingDirectory = workingDirectory
+    self.isReadingPassword = isReadingPassword
+    self.snapshotFollows = snapshotFollows
+  }
+}
+
+extension HostMessage {
+  // 141 は文字の読み取り、142 は動いている端末の一覧、144 は入れ替えの答えに割り当て済み。
+  private enum Kind: UInt8 {
+    case hello = 129
+    case unsupported = 130
+    case attached = 131
+    case refused = 132
+    case state = 133
+    case snapshot = 134
+    case snapshotEnd = 135
+    case output = 136
+    case title = 137
+    case workingDirectory = 138
+    case passwordInput = 139
+    case exited = 140
+  }
+
+  public var frames: [Frame] {
+    switch self {
+    case .hello(let commit): [Self.frame(.hello, WireHello(ghosttyCommit: commit))]
+    case .unsupported(let kind): [Self.frame(.unsupported, WireUnsupported(kind: kind))]
+    case .attached: [Frame(kind: Kind.attached.rawValue, payload: [])]
+    case .refused(let refusal): [Self.frame(.refused, WireRefusal(value: refusal))]
+    case .state(let state): [Self.frame(.state, WireState(value: state))]
+    case .snapshot(let bytes): Frame.chunks(kind: Kind.snapshot.rawValue, bytes)
+    case .snapshotEnd: [Frame(kind: Kind.snapshotEnd.rawValue, payload: [])]
+    case .output(let bytes): Frame.chunks(kind: Kind.output.rawValue, bytes)
+    case .title(let title): [Self.frame(.title, WireTitle(title: title))]
+    case .workingDirectory(let path):
+      [Self.frame(.workingDirectory, WireWorkingDirectory(workingDirectory: path))]
+    case .passwordInput(let isReading):
+      [Self.frame(.passwordInput, WirePasswordInput(passwordInput: isReading))]
+    case .exited(let exit): [Self.frame(.exited, WireExit(value: exit))]
+    }
+  }
+
+  private static func frame(_ kind: Kind, _ content: some Encodable) -> Frame {
+    Frame(kind: kind.rawValue, payload: WireJSON.encode(content))
+  }
+
+  public init?(_ frame: Frame) {
+    func content<Content: Decodable>(_ type: Content.Type) -> Content? {
+      WireJSON.decode(type, from: frame.payload)
+    }
+    let message: Self? =
+      switch Kind(rawValue: frame.kind) {
+      case .hello: content(WireHello.self).map { .hello(ghosttyCommit: $0.ghosttyCommit) }
+      case .unsupported: content(WireUnsupported.self).map { .unsupported(kind: $0.kind) }
+      case .attached: .attached
+      case .refused: content(WireRefusal.self).map { .refused($0.value) }
+      case .state: content(WireState.self).map { .state($0.value) }
+      case .snapshot: .snapshot(frame.payload)
+      case .snapshotEnd: .snapshotEnd
+      case .output: .output(frame.payload)
+      case .title: content(WireTitle.self).map { .title($0.title) }
+      case .workingDirectory:
+        content(WireWorkingDirectory.self).map { .workingDirectory($0.workingDirectory) }
+      case .passwordInput:
+        content(WirePasswordInput.self).map { .passwordInput($0.passwordInput) }
+      case .exited: content(WireExit.self).map { .exited($0.value) }
+      case nil: nil
+      }
+    guard let message else { return nil }
+    self = message
+  }
+}
