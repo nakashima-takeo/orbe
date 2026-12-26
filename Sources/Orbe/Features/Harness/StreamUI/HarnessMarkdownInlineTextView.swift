@@ -24,7 +24,7 @@ struct HarnessMarkdownInlineTextView: View {
 
   private static func localPaths(in runs: [HarnessMarkdownInlineRun]) -> [String] {
     runs.compactMap { run in
-      if case .localPath(let reference)? = run.link { reference.path } else { nil }
+      if case .localPath(let reference)? = run.link?.link { reference.path } else { nil }
     }
   }
 
@@ -35,12 +35,13 @@ struct HarnessMarkdownInlineTextView: View {
     var following = ""
     var growingLinkId: Int?
     for (index, run) in runs.enumerated().reversed() {
+      let runLinkId = run.link?.id
       guard
         HarnessMarkdownLink.mayGrow(before: following)
-          || (growingLinkId != nil && run.linkId == growingLinkId)
+          || (growingLinkId != nil && runLinkId == growingLinkId)
       else { break }
-      if case .localPath? = run.link {
-        growingLinkId = run.linkId
+      if case .localPath? = run.link?.link {
+        growingLinkId = runLinkId
         result[index] = HarnessMarkdownInlineRun(run.text, style: run.style)
       }
       following = run.text + following
@@ -209,7 +210,7 @@ struct HarnessMarkdownInlineTextView: View {
   }
 
   private func resolvedNSFont(
-    for style: HarnessMarkdownInlineStyle, baseFont: NSFont
+    for style: MarkdownInlineStyle, baseFont: NSFont
   ) -> NSFont {
     if style.contains(.code) {
       return textMetrics.nsFont(Theme.Typography.harnessMdInlineCode)

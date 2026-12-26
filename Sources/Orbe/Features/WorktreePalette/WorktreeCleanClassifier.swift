@@ -56,7 +56,7 @@ enum WorktreeCleanClassifier {
     worktrees: [GitWorktree], branchPullRequests: [String: [GitHubBranchPR]],
     remoteBranchNames: Set<String>, defaultBranch: String
   ) -> [String: [String]] {
-    let defaultLocal = label(defaultBranch)
+    let defaultLocal = GitRemoteBranchRef.originLocalName(defaultBranch)
     var out: [String: [String]] = [:]
     for worktree in worktrees where !worktree.isMain {
       guard let branch = worktree.branch,
@@ -200,7 +200,8 @@ enum WorktreeCleanClassifier {
     }
     switch f.containment {
     case .patchEquivalent(let target), .reachable(mergedInto: .some(let target)):
-      if label(target) != mergedPRBase { out.append(.mergedInto(label(target))) }
+      let targetLabel = GitRemoteBranchRef.originLocalName(target)
+      if targetLabel != mergedPRBase { out.append(.mergedInto(targetLabel)) }
       isMerged = true
     case .reachable(mergedInto: nil):
       isOnRemote = true
@@ -224,12 +225,6 @@ enum WorktreeCleanClassifier {
       status || operation || submoduleCommits || unreferencedCommits || containment || pullRequest
     else { return [] }
     return [.unverified]
-  }
-
-  private static func label(_ target: String) -> String {
-    let prefix = "origin/"
-    guard target.hasPrefix(prefix) else { return target }
-    return String(target.dropFirst(prefix.count))
   }
 
   private static func axisC(_ f: WorktreeCleanFacts) -> [CleanChip] {

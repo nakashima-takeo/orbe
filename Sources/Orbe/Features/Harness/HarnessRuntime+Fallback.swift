@@ -57,7 +57,6 @@ extension HarnessRuntime {
     let statuses = inspectAdapters(settings: settings)
     return HarnessFallbackLaunchContext(
       config: configStore.snapshot(),
-      workspaceId: workspaceId,
       policy: fallbackPolicyContext(
         settings: settings, adapterStatuses: statuses, preferredHub: preferredHub))
   }

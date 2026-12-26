@@ -136,18 +136,17 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
     let provider = StubHarnessContextProvider()
     provider.registerRole(.init(identity: .init(name: "w1", source: .user)))
     provider.registerRole(.init(identity: .init(name: "w2", source: .user)))
-    Support.assignRoles(
-      registry, ["w1": Support.fake(.claude, "default"), "w2": Support.fake(.claude, "default")])
+    Support.prioritize(registry, Support.fake(.claude, "default"))
+    var childLaunchCount = 0
     let childHub = try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(
           kind: .codex,
           launcher: { kind in
             if kind == .codex { return try await Support.fakeLauncher()(.codex) }
-            let count = registry.activeHubs.flatMap(\.sessionList).filter { $0.kind == .claude }
-              .count
+            childLaunchCount += 1
             return HarnessAdapterCommand(
-              executable: script, arguments: [count <= 2 ? "Sonnet 4.6" : "Opus 5.5"])
+              executable: script, arguments: [childLaunchCount == 1 ? "Sonnet 4.6" : "Opus 5.5"])
           },
           contextProvider: provider))
     }
@@ -156,6 +155,7 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
     childHub.submitHuman("\(spawn1)\n\(spawn2)")
     let gate1 = try Support.waitForPermission(in: childHub, title: "hold-child", sessionId: "s2")
     let gate2 = try Support.waitForPermission(in: childHub, title: "hold-child", sessionId: "s3")
+    XCTAssertEqual(childHub.modelChoice(forSession: "s2")?.options.first?.description, "Sonnet 4.6")
     XCTAssertEqual(
       registry.quotaModelHints(preferredHub: childHub).claudeDefaultDescription, "Opus 5.5",
       "親が別 CLI のハブでは .ready な子のうち seq 降順（最新子）を優先する")

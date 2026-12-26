@@ -211,24 +211,15 @@ extension L10n {
       "設定データベースを利用できないため、優先順を参照・変更できません。",
       "Settings database is unavailable; the priority cannot be viewed or changed."
     ),
-    .settingsHarnessFallbackWsOverrideNote: ("（この WS で上書き）", "(overridden in this workspace)"),
     .settingsHarnessFallbackUnset: ("未設定（フォールバックなし）", "Not set (no fallback)"),
-    .settingsHarnessFallbackCreateOverride: ("この workspace で上書き", "Override in this workspace"),
-    .settingsHarnessFallbackClearOverride: ("グローバルを継承に戻す", "Revert to global"),
     .settingsHarnessFallbackAdd: ("候補を追加", "Add candidate"),
-    .settingsHarnessFallbackInheritGlobal: (
-      "全体のフォールバック順を継承", "Inherit harness fallback order"
-    ),
-    .settingsHarnessRoleInheritGlobal: ("グローバルを継承", "Inherit global"),
-    .settingsHarnessRoleInheritChain: ("全体順を継承", "Inherit fallback order"),
     .settingsHarnessFallbackHint: (
-      "↵ 編集   ⌥↑↓ 順序   ⌫ 削除   ⇥ スコープ   ←/esc 戻る",
-      "↵ Edit   ⌥↑↓ Reorder   ⌫ Remove   ⇥ Scope   ←/esc Back"
+      "↵ 編集   ⌥↑↓ 順序   ⌫ 削除   ←/esc 戻る",
+      "↵ Edit   ⌥↑↓ Reorder   ⌫ Remove   ←/esc Back"
     ),
-    .settingsHarnessFallbackScopeHelp: ("スコープを切替", "Switch scope"),
     .settingsHarnessFallbackCaption: (
-      "役割なしの会話と、優先順が未設定の役割に適用される全体の既定優先順です。",
-      "Default priority applied to roleless conversations and roles without a dedicated priority."
+      "ハーネス全体で共通のモデル優先順と自動切替条件です。",
+      "Model priority and auto-switch conditions shared across Harness."
     ),
     .settingsHarnessFallbackMoveUp: ("上へ (⌥↑)", "Move up (⌥↑)"),
     .settingsHarnessFallbackMoveDown: ("下へ (⌥↓)", "Move down (⌥↓)"),

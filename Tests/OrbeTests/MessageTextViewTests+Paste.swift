@@ -32,6 +32,19 @@ extension MessageTextViewTests {
     XCTAssertEqual(field.string, "a b c d")
   }
 
+  func testPasteInSingleLineModeReplacesCombiningNewlinesWithSpaces() {
+    let field = pasteField()
+    field.allowsNewlines = false
+    let raw = "a\r\n\u{0301}b\n\u{0301}c\r\u{0308}d\n\u{FE0F}e"
+    AppPasteboard.copy(raw)
+    field.pasteAsPlainText(nil)
+    XCTAssertFalse(field.string.utf8.contains(0x0A), "単一行欄に結合文字付き LF が残らない")
+    XCTAssertFalse(field.string.utf8.contains(0x0D), "単一行欄に結合文字付き CR が残らない")
+    XCTAssertEqual(
+      Data(field.string.utf8),
+      Data("a \u{0301}b \u{0301}c \u{0308}d \u{FE0F}e".utf8))
+  }
+
   func testPasteConfirmsCompositionBeforeInserting() {
     let field = pasteField()
     field.setMarkedText(

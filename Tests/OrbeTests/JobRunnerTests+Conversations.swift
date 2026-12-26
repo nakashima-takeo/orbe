@@ -106,8 +106,7 @@ extension JobRunnerTests {
       in: HomeFolder.url, #"{"reviewer": {"description": "x", "instructions": "x"}}"#)
     try ExtensionCatalogFixture.skill(in: HomeFolder.url, "check", body: "スキルの本文")
     openRunner()
-    try harness.configStore.setRoleFallbackPriority(
-      [Support.fake(.codex)], for: "reviewer", scope: .global)
+    try harness.configStore.setGlobalFallbackPriority([Support.fake(.codex)])
     try registerUnchecked(
       "named", steps: [Self.agent("a", "!echo", ["role": "reviewer", "skill": "check"])])
     try register("plain", steps: [Self.agent("a", "/check\n!echo")])

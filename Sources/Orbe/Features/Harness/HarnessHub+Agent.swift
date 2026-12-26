@@ -88,7 +88,7 @@ extension HarnessHub {
       try groupTracker.assertOpen(parentId: parent.id, name: group)
     }
     let (roleDef, skillDef) = try resolveAgentRoleAndSkill(input)
-    switch try resolveAgentTarget(input, role: roleDef, parent: parent, probe: probe) {
+    switch try resolveAgentTarget(input, parent: parent, probe: probe) {
     case .launch(let target):
       return .accepted(
         startChildAgent(
@@ -127,44 +127,31 @@ extension HarnessHub {
 
   private func resolveAgentTarget(
     _ input: HarnessAgentInput,
-    role: HarnessRoleDefinition?,
     parent: HarnessSession,
     probe: HarnessAgentModelProbeOutcome?
   ) throws -> AgentTargetDecision {
     let launch = fallbackLaunchContext()
-    var effectiveChain: [HarnessFallbackCandidate] = []
-    var roleSpecificChain: [HarnessFallbackCandidate] = []
-    if let launch, let role {
-      let priority = launch.config.resolveRoleFallbackPriority(
-        for: role.name, workspaceId: launch.workspaceId)
-      effectiveChain = priority.effectiveChain
-      roleSpecificChain = priority.isRoleSpecific ? priority.effectiveChain : []
-    } else if let launch {
-      effectiveChain =
-        launch.config.resolveGlobalFallbackPriority(
-          workspaceId: launch.workspaceId
-        ).effective
-    }
     let request = HarnessAgentLaunchRequest(
-      explicitKind: input.cli, explicitModel: input.model, effectiveChain: effectiveChain,
-      roleSpecificChain: roleSpecificChain, callerKind: parent.kind,
-      callerModel: parent.currentModel,
+      explicitKind: input.cli, explicitModel: input.model,
+      globalChain: launch?.config.globalFallbackPriority ?? [],
+      callerKind: parent.kind, callerModel: parent.currentModel,
       lastManualModel: input.cli.flatMap { launch?.config.lastManualModel(for: $0) },
       policy: launch?.policy)
     let resolution = HarnessFallbackResolver.resolveAgentLaunch(
       request,
       modelOptions: { agentModelOptions(for: $0, caller: parent).map(\.value) },
       didProbeModelOptions: probe != nil)
-    let now = launch?.policy.now ?? self.now()
     switch resolution {
     case .launch(let target):
       return .launch(target)
     case .needsModelProbe(let kind):
       return .needsModelProbe(kind)
-    case .allFallbackCandidatesUnavailable(let chainResolution):
-      throw HarnessHubError.toolRejected(
-        message: HarnessMessages.fallbackExhaustedChildError(
-          role: role?.name, resolution: chainResolution, now: now),
+    case .allFallbackCandidatesUnavailable(let evaluations, let explicitOnly, let probeFailure):
+      throw Self.reject(
+        HarnessMessages.fallbackExhaustedChildError(
+          evaluations: evaluations, explicitOnly: explicitOnly,
+          probeFailure: probeFailure.map { ($0, probe?.failureReason) },
+          now: launch?.policy.now ?? now()),
         reason: .fallbackExhausted)
     case .explicitModelInvalid(let kind, let requested, let available):
       throw Self.reject(
@@ -174,8 +161,6 @@ extension HarnessHub {
       throw Self.reject(
         HarnessMessages.agentExplicitModelOptionsUnavailableError(
           kind: kind, requested: requested, reason: probe?.failureReason))
-    case .explicitTargetUnavailable(let evaluation):
-      throw Self.reject(HarnessMessages.agentExplicitTargetUnavailableError(evaluation, now: now))
     }
   }
 
@@ -201,7 +186,7 @@ extension HarnessHub {
         id: childId, seq: seq, kind: target.kind, parent: parent, roleIdentity: roleDef?.identity,
         requestedInitialModel: target.model, requestedInitialModelMode: target.initialModelMode,
         restoredModel: nil, restoredAgentSessionId: nil, restoredEntries: [],
-        initialRoleDefinition: roleDef, autoFallbackDisabled: target.autoFallbackDisabled),
+        initialRoleDefinition: roleDef),
       host: self)
     registerSession(child)
     parent.appendCommitted(
@@ -215,7 +200,7 @@ extension HarnessHub {
           group: input.group,
           model: target.model,
           assigned: target.assigned,
-          autoFallbackDisabled: target.autoFallbackDisabled
+          explicitlySpecified: target.explicitlySpecified
         )
       )
     )
@@ -230,7 +215,7 @@ extension HarnessHub {
     )
     notify(.sessionsChanged)
     return HarnessMessages.agentStartedResult(
-      childId: childId, role: roleDef?.name, group: input.group)
+      childId: childId, role: roleDef?.name, group: input.group, target: target)
   }
 
   private func resumeChildAgent(

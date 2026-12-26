@@ -284,6 +284,7 @@ extension HarnessHub {
   func onSessionConnected(_ session: HarnessSession, modelChoice: HarnessModelChoice?) {
     guard !closing else { return }
     recordModelChoice(modelChoice, for: session.kind)
+    recordAvailableCommands(of: session)
     flushDatabaseIfReady()
   }
 

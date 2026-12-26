@@ -133,7 +133,8 @@ extension HarnessEntry: Codable {
     case policy, requestedMode, appliedMode, appliesOnNextTurn
     case outcome, waits, reportedTo, held, cause, durationMs
     case trigger, reasonPoolLabel, reasonThresholdPercent, reasonResetAtMs, recoveredFromWait
-    case candidateRank, mode, fallbackExhausted, autoFallbackDisabled, excludedMCPServers
+    case candidateRank, mode, fallbackExhausted, explicitlySpecified, autoFallbackDisabled
+    case excludedMCPServers
   }
 
   init(from decoder: Decoder) throws {
@@ -255,6 +256,8 @@ extension HarnessEntry: Codable {
           group: try c.decodeIfPresent(String.self, forKey: .group),
           model: try c.decodeIfPresent(String.self, forKey: .model),
           assigned: try c.decode(Bool.self, forKey: .assigned),
+          explicitlySpecified: try c.decodeIfPresent(Bool.self, forKey: .explicitlySpecified)
+            ?? false,
           autoFallbackDisabled: try c.decodeIfPresent(Bool.self, forKey: .autoFallbackDisabled)
             ?? false
         )

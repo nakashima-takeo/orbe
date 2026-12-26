@@ -39,7 +39,7 @@ extension HarnessConversationStoreTests {
         "移行後も孫セッションを保存できる")
     }
     let raw = try rawDatabase()
-    XCTAssertEqual(try raw.select("PRAGMA user_version;", []) { $0.int64(at: 0) }, [6])
+    XCTAssertEqual(try raw.select("PRAGMA user_version;", []) { $0.int64(at: 0) }, [7])
     XCTAssertEqual(
       Set(try raw.select("PRAGMA foreign_key_list(sessions);", []) { $0.text(at: 2) ?? "" }),
       ["conversations", "sessions"])
@@ -130,7 +130,7 @@ extension HarnessConversationStoreTests {
       """)
   }
 
-  func testAgentStartedEntryCodesRolelessChildAndAutoFallbackDisabled() throws {
+  func testAgentStartedEntryCodesRolelessChildAndLaunchFlags() throws {
     let encoder = JSONEncoder()
     let decoder = JSONDecoder()
     let pinned = HarnessEntry.agentStarted(
@@ -141,7 +141,17 @@ extension HarnessConversationStoreTests {
     let pinnedJSON = try XCTUnwrap(String(data: pinnedData, encoding: .utf8))
     XCTAssertFalse(pinnedJSON.contains("\"role"), pinnedJSON)
     XCTAssertTrue(pinnedJSON.contains("\"autoFallbackDisabled\":true"), pinnedJSON)
+    XCTAssertFalse(pinnedJSON.contains("explicitlySpecified"), pinnedJSON)
     XCTAssertEqual(try decoder.decode(HarnessEntry.self, from: pinnedData), pinned)
+
+    let specified = HarnessEntry.agentStarted(
+      .init(
+        child: "s3", childKind: .codex, role: nil, roleSource: nil, skill: nil, group: nil,
+        model: "gpt-5.4", assigned: true, explicitlySpecified: true))
+    let specifiedData = try encoder.encode(specified)
+    let specifiedJSON = try XCTUnwrap(String(data: specifiedData, encoding: .utf8))
+    XCTAssertTrue(specifiedJSON.contains("\"explicitlySpecified\":true"), specifiedJSON)
+    XCTAssertEqual(try decoder.decode(HarnessEntry.self, from: specifiedData), specified)
 
     let existing = """
       {"type":"agent-started","child":"s2","childKind":"claude","role":"worker",\

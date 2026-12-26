@@ -16,6 +16,7 @@ final class HarnessExtensionSummarySession {
 
   init(context: HarnessSettingsContext) {
     self.context = context
+    observeStore()
   }
 
   deinit {
@@ -48,7 +49,6 @@ final class HarnessExtensionSummarySession {
   func startInitialLoadIfNeeded() {
     guard !hasStarted else { return }
     hasStarted = true
-    ensureObserving()
     scheduleScan()
   }
 
@@ -72,7 +72,6 @@ final class HarnessExtensionSummarySession {
   }
 
   func addListener(_ handler: @escaping (HarnessConfigChangeKind) -> Void) -> UUID {
-    ensureObserving()
     let id = UUID()
     listeners[id] = handler
     return id
@@ -91,9 +90,8 @@ final class HarnessExtensionSummarySession {
     }
   }
 
-  private func ensureObserving() {
-    guard storeObserver == nil else { return }
-    lastObservedExtensions = lastObservedExtensions ?? context.configStore.snapshot().extensions
+  private func observeStore() {
+    lastObservedExtensions = context.configStore.snapshot().extensions
     storeObserver = context.configStore.addChangeObserver { [weak self] kind in
       self?.handleStoreChange(kind)
     }

@@ -90,7 +90,7 @@ extension WindowControllerHarnessSettingsTests {
       try findGearButtonLabel(in: statusWindow), "設定 (⌘,)",
       "TopBar 歯車ツールチップは固定文言のまま不変")
 
-    palette.openHarnessFallback()
+    palette.openSubpalette(.harnessFallback)
     palette.render.selected = try XCTUnwrap(
       palette.render.rows.firstIndex { $0.label.hasPrefix("候補を追加") })
     palette.render.onActivate()

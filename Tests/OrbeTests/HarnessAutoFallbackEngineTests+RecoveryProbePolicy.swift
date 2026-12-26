@@ -127,6 +127,26 @@ extension HarnessAutoFallbackEngineTests {
       registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Sonnet 4.6")
   }
 
+  func testAgentFallsBackWhenVerifiedClaudeDefaultWeeklyQuotaIsExhausted() throws {
+    let (hub, world) = try startHub(
+      kind: .codex, chain: [Support.fake(.codex), Support.fake(.claude, "default")])
+    defer { Support.shutdown(hub) }
+    world.modelHints = HarnessQuotaModelHints(claudeDefaultDescription: "Sonnet 4.6")
+    world.quotas[.claude] = HarnessFallbackFixtures.quota(
+      .claude, pools: [HarnessFallbackFixtures.pool("seven_day_opus", weekly: 100)])
+    hub.recordModelChoice(
+      claudeDefaultChoice("Opus 4.6"), for: .claude, isRecoveryVerification: true)
+
+    hub.submitHuman(
+      try Support.toolLine("Agent", ["cli": "claude", "model": "default", "prompt": "!say ok"]))
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+
+    XCTAssertEqual(hub.sessionSnapshot(id: "s2")?.kind, .codex)
+    let response = Support.messages(in: hub, sessionId: "s1")
+    XCTAssertTrue(response.contains("claude/default"))
+    XCTAssertTrue(response.contains("codex/fake-small"))
+  }
+
   func testVerifierRecordModelChoiceSuppressesSelfReevaluationWhileNotifyingOtherHub() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }

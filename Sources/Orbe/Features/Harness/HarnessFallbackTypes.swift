@@ -66,42 +66,6 @@ struct HarnessFallbackCandidate: Equatable, Hashable, Sendable {
   static let maxChainCount = 64
 }
 
-enum HarnessFallbackScope: Equatable, Hashable, Sendable {
-  case global
-  case workspace(UUID)
-}
-
-enum HarnessFallbackPrioritySource: Equatable, Sendable {
-  case workspaceOverride(UUID)
-  case global
-  case inheritedGlobalFallback
-  case unset
-}
-
-struct HarnessResolvedFallbackPriority: Equatable, Sendable {
-  let effective: [HarnessFallbackCandidate]
-  let source: HarnessFallbackPrioritySource
-  let globalChain: [HarnessFallbackCandidate]
-  let workspaceOverride: [HarnessFallbackCandidate]?
-
-  static let unset = HarnessResolvedFallbackPriority(
-    effective: [], source: .unset, globalChain: [], workspaceOverride: nil)
-}
-
-struct HarnessResolvedRoleFallbackPriority: Equatable, Sendable {
-  let effectiveChain: [HarnessFallbackCandidate]
-  let source: HarnessFallbackPrioritySource
-  let globalRoleChain: [HarnessFallbackCandidate]
-  let workspaceRoleOverride: [HarnessFallbackCandidate]?
-
-  var isRoleSpecific: Bool {
-    switch source {
-    case .workspaceOverride, .global: true
-    case .inheritedGlobalFallback, .unset: false
-    }
-  }
-}
-
 struct HarnessQuotaPoolKey: Equatable, Hashable, Sendable {
   let kind: HarnessAgentKind
   let poolId: String

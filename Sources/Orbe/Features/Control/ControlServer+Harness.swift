@@ -12,10 +12,8 @@ protocol ControlHarnessTarget: AnyObject {
     plugin: String, enabled: ClearableValue<Bool>, scope: HarnessControlScope
   ) -> Result<Any, ControlError>
   func controlHarnessRoleList(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError>
-  func controlHarnessPriorityList(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError>
-  func controlHarnessPrioritySet(
-    role: String?, chain: ClearableValue<[HarnessFallbackCandidate]>, scope: HarnessControlScope
-  ) -> Result<Any, ControlError>
+  func controlHarnessPriorityList() -> Result<Any, ControlError>
+  func controlHarnessPrioritySet(chain: [HarnessFallbackCandidate]) -> Result<Any, ControlError>
   func controlHarnessTrustList() -> Result<Any, ControlError>
   func controlHarnessTrustRevoke(path: String, kind: HarnessRepositoryScopeKind?)
     -> Result<Any, ControlError>
@@ -46,8 +44,7 @@ extension ControlServer {
   static func harnessPriorityList(_ target: ControlHarnessTarget, _ p: ControlParams)
     throws(ControlError) -> Result<Any, ControlError>
   {
-    let (workspaceId, dir) = try p.harnessInspectionTarget()
-    return target.controlHarnessPriorityList(workspaceId: workspaceId, dir: dir)
+    target.controlHarnessPriorityList()
   }
 
   static func harnessPluginSet(_ target: ControlHarnessTarget, _ p: ControlParams)
@@ -69,17 +66,8 @@ extension ControlServer {
   static func harnessPrioritySet(_ target: ControlHarnessTarget, _ p: ControlParams)
     throws(ControlError) -> Result<Any, ControlError>
   {
-    let role = try p.optionalString("role")
-    let chain = try p.clearableObjects("chain")
-    let scope = try p.optionalString("scope")
-    let workspaceId = try p.optionalWorkspaceId()
-    guard let chain else { throw p.missing("chain") }
-    let resolved = try p.harnessScope(scope, workspaceId: workspaceId)
-    if let role, !HarnessIdentifier.isValidRoleName(role) {
-      throw p.invalidIdentifier("role", role)
-    }
-    return target.controlHarnessPrioritySet(
-      role: role, chain: try p.fallbackChain(chain), scope: resolved)
+    guard let chain = try p.clearableObjects("chain") else { throw p.missing("chain") }
+    return target.controlHarnessPrioritySet(chain: try p.fallbackChain(chain))
   }
 
   static func harnessTrustList(_ target: ControlHarnessTarget, _ p: ControlParams)
@@ -131,9 +119,9 @@ extension ControlParams {
   }
 
   fileprivate func fallbackChain(_ raw: ClearableValue<[[String: Any]]>) throws(ControlError)
-    -> ClearableValue<[HarnessFallbackCandidate]>
+    -> [HarnessFallbackCandidate]
   {
-    guard case .set(let items) = raw else { return .clear }
+    guard case .set(let items) = raw else { return [] }
     guard items.count <= HarnessFallbackCandidate.maxChainCount else {
       throw invalid(
         "chain", "at most \(HarnessFallbackCandidate.maxChainCount) candidates allowed")
@@ -154,6 +142,6 @@ extension ControlParams {
       }
       chain.append(candidate)
     }
-    return .set(chain)
+    return chain
   }
 }

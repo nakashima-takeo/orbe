@@ -6,10 +6,7 @@ struct HarnessQuotaModelHints: Equatable, Sendable {
   static let empty = Self(claudeDefaultDescription: nil)
 
   init(claudeDefaultDescription: String? = nil) {
-    self.claudeDefaultDescription = claudeDefaultDescription.flatMap { raw in
-      let sanitized = HarnessTextSanitizer.sanitizeTitle(raw, limit: 200)
-      return sanitized.isEmpty ? nil : sanitized
-    }
+    self.claudeDefaultDescription = TextSanitizer.sanitizeOptionalTitle(claudeDefaultDescription)
   }
 
   init(claudeChoice: HarnessModelChoice?) {

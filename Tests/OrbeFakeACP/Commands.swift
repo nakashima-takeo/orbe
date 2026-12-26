@@ -38,8 +38,8 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
     case "!hang":
       session.waitForCancel()
       return .stop("cancelled")
-    case "!config-update":
-      handleConfigUpdate(server: server, session: session, requested: rest)
+    case "!config-update", "!commands-update":
+      settingsUpdateCommand(command, rest, server, session)
     case "!stop":
       if !rest.isEmpty { stopReason = rest }
     case "!prompt-error", "!prompt-error-on":
@@ -251,19 +251,6 @@ func extractPermissionOutcome(_ response: [String: Any]?) -> String {
     return "cancelled"
   }
   return optionId
-}
-
-private func handleConfigUpdate(server: FakeACPServer, session: FakeSession, requested: String) {
-  let nextModel = server.resolveModel(requested) ?? requested
-  server.setSessionModel(session, to: nextModel)
-  server.sendUpdate(
-    sessionId: session.id,
-    update: [
-      "sessionUpdate": "config_option_update",
-      "configOptions": server.makeConfigOptions(
-        currentModel: nextModel, currentMode: server.currentMode(of: session)),
-    ]
-  )
 }
 
 private func handleCrash(rest: String) -> Never {

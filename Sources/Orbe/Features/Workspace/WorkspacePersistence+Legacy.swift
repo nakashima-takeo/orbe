@@ -48,7 +48,7 @@ private struct LegacyWorkspaceState: Decodable {
     }
     let new = (try? c.decode(SettingsLayer.self, forKey: .settingsOverride)) ?? SettingsLayer()
     let old = try? c.decode(LegacyWorkspaceSettingsOverride.self, forKey: .settingsOverride)
-    let merged = (old?.toLayer() ?? SettingsLayer()).overlaid(with: new)
+    let merged = (old?.toLayer() ?? SettingsLayer()).overlaid(with: new).strippingGlobalOnly()
     settingsOverride = merged.isEmpty ? nil : merged
   }
 

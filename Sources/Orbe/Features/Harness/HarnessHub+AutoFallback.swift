@@ -41,22 +41,14 @@ extension HarnessHub {
       return launch
     }
     return HarnessFallbackLaunchContext(
-      config: launch.config, workspaceId: launch.workspaceId,
-      policy: launch.policy.overridingClaudeChoice(verified))
+      config: launch.config, policy: launch.policy.overridingClaudeChoice(verified))
   }
 
   func fallbackPlan(for session: HarnessSession) -> HarnessSessionFallbackPlan? {
     guard !session.autoFallbackDisabled, let launch = fallbackLaunchContext() else {
       return nil
     }
-    let chain: [HarnessFallbackCandidate]
-    if let role = session.role {
-      chain =
-        launch.config.resolveRoleFallbackPriority(for: role, workspaceId: launch.workspaceId)
-        .effectiveChain
-    } else {
-      chain = launch.config.resolveGlobalFallbackPriority(workspaceId: launch.workspaceId).effective
-    }
+    let chain = launch.config.globalFallbackPriority
     return chain.isEmpty ? nil : HarnessSessionFallbackPlan(launch: launch, chain: chain)
   }
 
@@ -148,7 +140,7 @@ extension HarnessHub {
       isValid: { turnState?.cancelled == nil && turnState?.forcedFailureReason == nil })
     switch run {
     case .switched(let continuation):
-      return .continuePrompt(Self.continuationPrompt(budget: budget, continuation: continuation))
+      return .continueTurn(continuation)
     case .stayCurrent, .unavailable, .aborted:
       return .notApplicable
     case .exhausted(let detail):
@@ -163,15 +155,6 @@ extension HarnessHub {
       enterRecoveryWait(session, detail: detail, reason: reason, budget: budget, plan: plan)
       return .suspended
     }
-  }
-
-  static func continuationPrompt(
-    budget: ActiveTurnBudget, continuation: HarnessMessages.AutoFallbackContinuation
-  ) -> String {
-    budget.hasProgress
-      ? HarnessMessages.autoFallbackContinuePrompt(
-        continuation, originalDeliveries: budget.originalDeliveries)
-      : HarnessMessages.formatTurnPrompt(budget.originalDeliveries)
   }
 
   func runAutoFallbackCycle(

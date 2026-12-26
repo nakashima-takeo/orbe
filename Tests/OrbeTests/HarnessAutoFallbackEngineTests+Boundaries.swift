@@ -89,8 +89,7 @@ extension HarnessAutoFallbackEngineTests {
         Support.makeOptions(kind: .claude, model: "fake-small", contextProvider: provider))
     }
     defer { Support.shutdown(hub) }
-    let world = HarnessFallbackWorld(chain: [Support.fake(.claude)])
-    world.roleChains = ["worker": [Support.fake(.codex)]]
+    let world = HarnessFallbackWorld(chain: [Support.fake(.codex)])
     world.install(on: hub)
     hub.onUsageSignal = { signal in
       if case .quotaExceeded(.codex, _, _, _) = signal { world.availableAdapters = [.claude] }

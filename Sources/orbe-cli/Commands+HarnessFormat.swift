@@ -10,16 +10,6 @@ private func objects(_ value: Any?) -> [[String: Any]] { value as? [[String: Any
 
 private func flag(_ value: Any?) -> Bool { value as? Bool == true }
 
-private func chainText(_ value: Any?) -> String {
-  let chain = objects(value).map { "\(text($0["cli"])):\(text($0["model"]))" }
-  return chain.isEmpty ? "-" : chain.joined(separator: ",")
-}
-
-private func overrideChainText(_ value: Any?) -> String {
-  guard let chain = value as? [[String: Any]] else { return "-" }
-  return chain.isEmpty ? "(empty)" : chainText(chain)
-}
-
 private func state(_ element: [String: Any]) -> String {
   if element["validity"] as? String == "invalid" { return "invalid" }
   return flag(element["active"]) ? "active" : "inactive"
@@ -228,29 +218,23 @@ func printHarnessPluginList(_ result: [String: Any]) {
 func printHarnessRoleList(_ result: [String: Any]) {
   warnIfIncomplete(result)
   for role in objects(result["roles"]) {
-    let priority = role["priority"] as? [String: Any] ?? [:]
     print(
       row([
         text(role["name"]), text(role["source"]), state(role), overrideText(role),
-        chainText(priority["effective"]), text(priority["source"]), text(role["description"]),
+        text(role["description"]),
       ]))
   }
 }
 
 func printHarnessPriorityList(_ result: [String: Any]) {
-  warnIfIncomplete(result)
-  let global = result["default"] as? [String: Any] ?? [:]
-  print(priorityRow("default", "-", global))
-  for role in objects(result["roles"]) {
-    print(priorityRow(text(role["role"]), text(role["catalogStatus"]), role))
+  for (index, candidate) in objects(result["chain"]).enumerated() {
+    print(row([String(index + 1), text(candidate["cli"]), text(candidate["model"])]))
   }
 }
 
-private func priorityRow(_ name: String, _ status: String, _ priority: [String: Any]) -> String {
-  row([
-    name, status, chainText(priority["effective"]), text(priority["source"]),
-    chainText(priority["global"]), overrideChainText(priority["workspaceOverride"]),
-  ])
+func printHarnessPrioritySet(_ result: [String: Any]) {
+  let chain = objects(result["chain"]).map { "\(text($0["cli"])):\(text($0["model"]))" }
+  print("ok: \(chain.joined(separator: ","))")
 }
 
 func printHarnessTrustList(_ result: [String: Any]) {
@@ -269,16 +253,6 @@ func printHarnessPluginChange(_ result: [String: Any], action: String) {
   default:
     print("ok: \(plugin) \(action == "enable" ? "enabled" : "disabled") [\(scope)]")
   }
-}
-
-func printHarnessPriorityChange(_ result: [String: Any], chain: [[String: Any]]?) {
-  let target = result["role"].map { "role \(text($0))" } ?? "default"
-  let scope = scopeLabel(result)
-  guard let chain else {
-    print("unset: \(target) [\(scope)]")
-    return
-  }
-  print("ok: \(target) = \(chain.isEmpty ? "(empty)" : chainText(chain)) [\(scope)]")
 }
 
 func printHarnessTrustRevoke(_ result: [String: Any], path: String) {

@@ -315,10 +315,14 @@ extension HarnessStreamEntryMapper {
       source == .user ? .harnessRoleSourceUser : .harnessRoleSourceRepository)
   }
 
-  static func assignmentDetail(assigned: Bool, autoFallbackDisabled: Bool) -> HarnessDisplayText {
+  static func assignmentDetail(
+    assigned: Bool, explicitlySpecified: Bool, autoFallbackDisabled: Bool
+  ) -> HarnessDisplayText {
     let value: L10nKey =
       if autoFallbackDisabled {
         .harnessLogDetailAssignmentExplicit
+      } else if explicitlySpecified {
+        .harnessLogDetailAssignmentSoftExplicit
       } else if assigned {
         .harnessLogDetailAssignmentAssigned
       } else {

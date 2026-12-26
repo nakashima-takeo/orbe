@@ -32,10 +32,56 @@ struct GitBranch: Equatable {
   let relativeDate: String
   let upstream: GitUpstream?
   var pushRemote: String?
+}
 
-  static func localName(fromRemote name: String) -> String {
-    let parts = name.split(separator: "/", maxSplits: 1)
-    return parts.count == 2 ? String(parts[1]) : name
+struct GitRemoteBranchRef: Hashable {
+  let remote: String
+  let branch: String
+
+  var name: String { "\(remote)/\(branch)" }
+
+  static func matching(_ name: String, in remotes: some Collection<String>) -> Self? {
+    var best: Self?
+    for remote in remotes where !remote.isEmpty {
+      guard let branch = droppingPrefix("\(remote)/", from: name), !branch.isEmpty else {
+        continue
+      }
+      if let current = best, current.remote.utf8.count >= remote.utf8.count { continue }
+      best = Self(remote: remote, branch: branch)
+    }
+    return best
+  }
+
+  static func originBranch(_ name: String) -> Self? {
+    guard let branch = droppingPrefix("origin/", from: name), !branch.isEmpty else { return nil }
+    return Self(remote: "origin", branch: branch)
+  }
+
+  static func originLocalName(_ name: String) -> String {
+    originBranch(name)?.branch ?? name
+  }
+
+  static func droppingPrefix(_ prefix: String, from value: String) -> String? {
+    guard value.utf8.starts(with: prefix.utf8) else { return nil }
+    return String(value.utf8.dropFirst(prefix.utf8.count))
+  }
+}
+
+struct GitRemoteBranch: Equatable {
+  let ref: GitRemoteBranchRef
+  let relativeDate: String
+
+  var name: String { ref.name }
+  var remote: String { ref.remote }
+  var branch: String { ref.branch }
+
+  init(ref: GitRemoteBranchRef, relativeDate: String) {
+    self.ref = ref
+    self.relativeDate = relativeDate
+  }
+
+  init(remote: String, branch: String, relativeDate: String) {
+    self.init(ref: GitRemoteBranchRef(remote: remote, branch: branch), relativeDate: relativeDate)
   }
 }
 

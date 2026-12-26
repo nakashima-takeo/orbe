@@ -185,6 +185,22 @@ final class HarnessSettingsSession {
     ]
     return local + makeExtensionEntries() + [
       SettingsSubpaletteEntry(
+        id: .harnessFallback,
+        labelKey: .settingsHarnessFallback,
+        searchKeywordKeys: [.settingsHarnessFallbackThreshold, .settingsHarnessFallbackOverage],
+        detail: { l10n in
+          MainActor.assumeIsolated {
+            ctx.configStore.isAvailable
+              ? HarnessFallbackPriorityRows.summary(
+                ctx.configStore.snapshot().globalFallbackPriority, l10n: l10n)
+              : l10n.string(.settingsHarnessFallbackDbUnavailable)
+          }
+        },
+        makeController: { host in
+          HarnessFallbackSubpaletteController(context: ctx, host: host)
+        }
+      ),
+      SettingsSubpaletteEntry(
         id: .harnessAdapters,
         labelKey: .harnessAdapterLabel,
         makeController: { host in

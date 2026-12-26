@@ -2,7 +2,7 @@ import Foundation
 @preconcurrency import OrbeSessionLog
 
 enum HarnessConversationPersistence {
-  static let version: Int32 = 6
+  static let version: Int32 = 7
   static let migrations: [StateDatabase.Migration] = [
     StateDatabase.Migration(from: 1) { db in
       try db.exec(
@@ -108,20 +108,39 @@ enum HarnessConversationPersistence {
         ALTER TABLE sessions_v6 RENAME TO sessions;
         """)
     },
+    StateDatabase.Migration(from: 6) { db in
+      try db.exec(
+        """
+        CREATE TABLE cli_commands (
+          kind TEXT NOT NULL CHECK (kind IN ('claude', 'codex', 'agy')),
+          cwd TEXT NOT NULL,
+          commands_json TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (kind, cwd)
+        );
+        """)
+    },
   ]
 
   struct Retention: Equatable, Sendable {
     let maxClosedConversations: Int
     let maxInputHistoryPerCwd: Int
+    let maxCLICommandLists: Int
 
     static let `default` = Retention(
       maxClosedConversations: 100,
-      maxInputHistoryPerCwd: 500
+      maxInputHistoryPerCwd: 500,
+      maxCLICommandLists: 100
     )
 
-    init(maxClosedConversations: Int = 100, maxInputHistoryPerCwd: Int = 500) {
+    init(
+      maxClosedConversations: Int = 100,
+      maxInputHistoryPerCwd: Int = 500,
+      maxCLICommandLists: Int = 100
+    ) {
       self.maxClosedConversations = max(0, maxClosedConversations)
       self.maxInputHistoryPerCwd = max(0, maxInputHistoryPerCwd)
+      self.maxCLICommandLists = max(0, maxCLICommandLists)
     }
   }
 

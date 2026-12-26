@@ -11,6 +11,26 @@ extension HarnessDiffAndMarkdownTests {
     assertListDedentedFenceTabContainersAndFourSpaceContinuationPreserveFootnotes()
   }
 
+  func testHarnessMarkdownProtectsCombiningFootnotesAndNormalizesCombiningCR() {
+    let footnoteCases = [
+      "[^\u{0301}1]: combining-acute",
+      "[^\u{0308}2]: combining-diaeresis",
+      "[^\u{FE0F}3]: variation-selector",
+    ]
+    for source in footnoteCases {
+      let texts = collectParagraphTexts(in: HarnessMarkdown.blocks(source))
+      XCTAssertTrue(
+        texts.contains { Data($0.utf8) == Data(source.utf8) },
+        "結合文字付き脚注定義が保護されず消失しない: \(source)")
+    }
+
+    let crSource = "```\na\r\n\u{0301}b\r\u{0308}c\n```"
+    let codes = collectCodeBlocks(in: HarnessMarkdown.blocks(crSource))
+    XCTAssertEqual(codes.count, 1)
+    XCTAssertFalse(codes[0].utf8.contains(0x0D), "結合文字付き CR/CRLF がコードブロックに残らない")
+    XCTAssertEqual(Data(codes[0].utf8), Data("a\n\u{0301}b\n\u{0308}c".utf8))
+  }
+
   func testDiffCacheKeyUTF8EqualityAndCachesDoNotCollideOnNfcNfd() throws {
     let nfc = "\u{304C}\n"
     let nfd = "\u{304B}\u{3099}\n"

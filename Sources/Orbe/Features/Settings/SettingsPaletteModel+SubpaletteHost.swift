@@ -104,11 +104,6 @@ extension SettingsPaletteModel {
     }
   }
 
-  func toggleScopeFromSubpalette() {
-    values.toggleScope()
-    rebuildFromSubpalette(refocus: false)
-  }
-
   func handleTabSubpalette(forward: Bool) -> Bool {
     guard let controller = activeSubpalette else { return false }
     return MainActor.assumeIsolated { controller.handleTab(forward: forward) }

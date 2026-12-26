@@ -3,9 +3,9 @@ import Foundation
 extension HarnessSession {
   func runTurn() async {
     guard let host, let conn = connection, !stopped, !host.isClosing else { return }
-    let batch = inbox
-    inbox.removeAll()
+    let (batch, rest) = inboxSplitForNextTurn()
     guard !batch.isEmpty else { return }
+    inbox = rest
 
     let deliveries = batch.map(\.delivery)
     let startedAt = host.now()
@@ -25,8 +25,7 @@ extension HarnessSession {
     let budget = ActiveTurnBudget(
       originalDeliveries: deliveries, turnStartCommittedCount: turnStartCommittedCount,
       startedAt: startedAt, startedUptime: turnState.startedUptime, hasProgress: false)
-    await executeDeliveredTurn(
-      budget, prompt: HarnessMessages.formatTurnPrompt(deliveries), turnState: turnState)
+    await executeDeliveredTurn(budget, continuation: nil, turnState: turnState)
     cancelPendingTurnWork()
   }
 
@@ -48,7 +47,9 @@ extension HarnessSession {
     }
   }
 
-  func resumeDeliveredTurn(_ budget: ActiveTurnBudget, prompt: String) async {
+  func resumeDeliveredTurn(
+    _ budget: ActiveTurnBudget, continuation: HarnessMessages.AutoFallbackContinuation
+  ) async {
     guard let host, let conn = connection, !stopped, !host.isClosing else { return }
     let turnState = HarnessTurnState(
       startedApprovalMode: conn.confirmedApprovalMode,
@@ -58,7 +59,7 @@ extension HarnessSession {
     turn = turnState
     syncActivityStartedAt(now: host.now())
     host.onSessionStateChanged(self)
-    await executeDeliveredTurn(budget, prompt: prompt, turnState: turnState)
+    await executeDeliveredTurn(budget, continuation: continuation, turnState: turnState)
     cancelPendingTurnWork()
   }
 
@@ -73,15 +74,17 @@ extension HarnessSession {
 
   private func executeDeliveredTurn(
     _ initialBudget: ActiveTurnBudget,
-    prompt initialPrompt: String,
+    continuation initialContinuation: HarnessMessages.AutoFallbackContinuation?,
     turnState initialTurnState: HarnessTurnState
   ) async {
     guard let host else { return }
     var budget = initialBudget
-    var prompt = initialPrompt
+    var continuation = initialContinuation
     var turnState = initialTurnState
     while true {
-      guard let result = await promptOnce(prompt, turnState: turnState, host: host),
+      guard
+        let result = await promptOnce(
+          budget, continuation: continuation, turnState: turnState, host: host),
         !host.isClosing
       else {
         turn = nil
@@ -110,12 +113,12 @@ extension HarnessSession {
       let handling = await host.handleTurnQuotaExceeded(self, failure: failure, budget: budget)
       if closeTurnStoppedDuringAutoFallback(turnState, host: host) { return }
       switch handling {
-      case .continuePrompt(let next):
+      case .continueTurn(let next):
         guard let continued = continuedTurnState(budget) else {
           finishTurn(result, host: host)
           return
         }
-        prompt = next
+        continuation = next
         turnState = continued
         turn = continued
         host.onSessionStateChanged(self)
@@ -154,7 +157,8 @@ extension HarnessSession {
   }
 
   private func promptOnce(
-    _ prompt: String,
+    _ budget: ActiveTurnBudget,
+    continuation: HarnessMessages.AutoFallbackContinuation?,
     turnState: HarnessTurnState,
     host: HarnessSessionHost
   ) async -> HarnessTurnResult? {
@@ -162,6 +166,8 @@ extension HarnessSession {
       return .failed(.general(HarnessMessages.turnConnectionLostError))
     }
     let token = connectionToken
+    let prompt = HarnessMessages.turnPrompt(
+      budget, continuation: continuation, cliCommands: cliCommands)
     do {
       let stopReason = try await conn.prompt(prompt)
       let agyExhaustion = await verifyAgyQuotaWarningIfNeeded(

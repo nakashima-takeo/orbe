@@ -92,6 +92,13 @@ private final class HarnessDraftFlowDriver {
       onCancelFreshConnect: { [weak self] in self?.cancelConnect() },
       onSetDraftModel: { [weak self] model, kind in self?.selectModel(model, kind: kind) },
       onClearConnectFailure: { [weak self] in self?.project(.draft(banner: nil)) },
+      loadCLICommands: { kind, _ in
+        kind == .codex
+          ? [
+            .init(name: "compact", description: "Summarize conversation to prevent hitting limits"),
+            .init(name: "$release-notes", description: "変更履歴からリリースノートを作成する"),
+          ] : DesignSceneFixtures.harnessSampleCLICommands()
+      },
       loadTrustedSkills: { _ in DesignSceneFixtures.harnessSampleSlashSkills() })
   }
 

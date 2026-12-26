@@ -153,7 +153,7 @@ struct UpdateNotes: Equatable {
 
   let sections: [Section]
 
-  private static let inlineStyle = MarkdownInlineStyle(inlineCodeBackground: .clear)
+  private static let inlineStyle = MarkdownInline.Style(inlineCodeBackground: .clear)
 
   init(markdown: String) {
     var built: [(title: String?, elements: [Element])] = []

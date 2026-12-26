@@ -6,6 +6,7 @@ final class HarnessConversationStore {
   private(set) var unavailableReason: String?
   let retention: HarnessConversationPersistence.Retention
   private(set) var modelCaches: [HarnessAgentKind: HarnessModelCacheRecord]
+  var cliCommands: [CLICommandsKey: [HarnessACPAvailableCommand]] = [:]
   var unsavedStashes: [String: [HarnessStashItem]] = [:]
   var unsavedChanges: [String: UnsavedChanges] = [:]
   let clock: TimerClock

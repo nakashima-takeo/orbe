@@ -134,14 +134,14 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
       "ルートセクション見出しは生成時に大文字化される")
   }
 
-  func testHarnessSectionOrdersAllSevenEntries() throws {
+  func testHarnessSectionOrdersAllEightEntries() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
     let palette = makePalette(harnessContext: try makeContext(store: store))
 
     let expectedIDs: [SettingsSubpaletteID] = [
       .harnessInstructions, .harnessSharedRules, .harnessRepositoryTrust, .harnessPlugins,
-      .harnessStandalone, .harnessAdapters, .harnessPromptPreview,
+      .harnessStandalone, .harnessFallback, .harnessAdapters, .harnessPromptPreview,
     ]
     XCTAssertEqual(palette.harnessEntries.map(\.id), expectedIDs)
     let indices = try expectedIDs.map {
@@ -151,8 +151,8 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
     XCTAssertEqual(
       indices.map { palette.render.rows[$0].label },
       [
-        "ローカル指示", "チーム共有ルール", "リポジトリの信頼", "プラグイン", "ローカル単発", "ACP アダプタ",
-        "合成プレビュー",
+        "ローカル指示", "チーム共有ルール", "リポジトリの信頼", "プラグイン", "ローカル単発",
+        "ハーネスのフォールバック", "ACP アダプタ", "合成プレビュー",
       ])
   }
 

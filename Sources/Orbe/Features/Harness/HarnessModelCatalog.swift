@@ -95,20 +95,16 @@ enum HarnessModelCatalog {
     for option in rawOptions {
       guard HarnessIdentifier.isValidModelName(option.value) else { continue }
       guard seen.insert(option.value).inserted else { continue }
-      let safeValue = HarnessTextSanitizer.sanitizeTitle(option.value, limit: 120)
+      let safeValue = TextSanitizer.sanitizeTitle(option.value, limit: 120)
       guard !safeValue.isEmpty else { continue }
-      let safeName = HarnessTextSanitizer.sanitizeTitle(option.name, limit: 120)
+      let safeName = TextSanitizer.sanitizeTitle(option.name, limit: 120)
       let displayName = safeName.isEmpty ? safeValue : safeName
-      let safeDescription: String? = option.description.flatMap { raw in
-        let sanitized = HarnessTextSanitizer.sanitizeTitle(raw, limit: 200)
-        return sanitized.isEmpty ? nil : sanitized
-      }
       result.append(
         HarnessModelCatalogOption(
           value: option.value,
           displayName: displayName,
           displayValue: safeValue,
-          description: safeDescription
+          description: TextSanitizer.sanitizeOptionalTitle(option.description)
         )
       )
       if result.count >= maxOptions { break }

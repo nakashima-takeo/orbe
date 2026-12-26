@@ -138,4 +138,75 @@ final class GitWorktreeRootTests: OrbeTestCase {
     XCTAssertLessThan(Date().timeIntervalSince(began), 0.5)
     XCTAssertTrue(found == canonical("real") + missing, "実体のパスに末尾を足したもの: \(found.prefix(200))")
   }
+
+  func testWorktreeRelativePathValidationRejectsInvalidAndDotGitComponents() {
+    let rejected = [
+      "",
+      "\0",
+      "a.txt\0",
+      "a.txt\0extra",
+      "a/b\0c",
+      "/",
+      "/a.txt",
+      "a.txt/",
+      "a//b.txt",
+      ".",
+      "./a.txt",
+      "a/./b.txt",
+      "a/.",
+      "..",
+      "../a.txt",
+      "a/../b.txt",
+      "a/..",
+      ".git",
+      ".GIT",
+      ".Git",
+      ".git/config",
+      ".GIT/config",
+      "a/.Git/b",
+      "sub/.git",
+      ".git/\u{0301}a",
+      "\u{0600}/.git",
+      "a\u{0600}/.git",
+      "../\u{0301}a",
+      "\u{0600}/..",
+    ]
+    for path in rejected {
+      XCTAssertNil(
+        GitWorktreeRoot.splitValidWorktreeRelativePath(path),
+        "不正な相対パスは分割を拒否する: \(path.debugDescription)")
+      XCTAssertFalse(
+        GitWorktreeRoot.isValidWorktreeRelativePath(path),
+        "不正な相対パスは false を返す: \(path.debugDescription)")
+    }
+  }
+
+  func testWorktreeRelativePathValidationAcceptsValidPathsAndSplitsComponents() {
+    let accepted: [(path: String, components: [String])] = [
+      ("a.txt", ["a.txt"]),
+      (".gitignore", [".gitignore"]),
+      (".github/workflows/ci.yml", [".github", "workflows", "ci.yml"]),
+      ("a.git", ["a.git"]),
+      ("dir/.gitkeep", ["dir", ".gitkeep"]),
+      ("\u{0301}a", ["\u{0301}a"]),
+      ("\u{0301}sub/a.txt", ["\u{0301}sub", "a.txt"]),
+      ("\u{0600}/a.txt", ["\u{0600}", "a.txt"]),
+      ("a\u{0600}/b.txt", ["a\u{0600}", "b.txt"]),
+    ]
+    for entry in accepted {
+      XCTAssertEqual(
+        GitWorktreeRoot.splitValidWorktreeRelativePath(entry.path), entry.components,
+        "正当な相対パスは UTF-8 スラッシュ区切りで成分を返す: \(entry.path.debugDescription)")
+      XCTAssertTrue(
+        GitWorktreeRoot.isValidWorktreeRelativePath(entry.path),
+        "正当な相対パスは true を返す: \(entry.path.debugDescription)")
+    }
+  }
+
+  func testWorktreeRelativePathPreservesLeadingBOMInComponents() {
+    for components in [["\u{FEFF}a.txt"], ["dir", "\u{FEFF}b.txt"], ["\u{FEFF}.git"]] {
+      let path = components.joined(separator: "/")
+      XCTAssertEqual(GitWorktreeRoot.splitValidWorktreeRelativePath(path), components)
+    }
+  }
 }

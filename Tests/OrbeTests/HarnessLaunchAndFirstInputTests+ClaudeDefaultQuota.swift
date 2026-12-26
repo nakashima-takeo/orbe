@@ -90,7 +90,7 @@ extension HarnessLaunchAndFirstInputTests {
     try config.recordManualSelection(kind: .claude, model: "default")
     try config.setPoolReserved(true, kind: .claude, poolId: "seven_day_opus")
     try config.setGlobalFallbackPriority(
-      [HarnessFallbackCandidate(kind: .codex, model: "fake-large")], scope: .global)
+      [HarnessFallbackCandidate(kind: .codex, model: "fake-large")])
     _ = wc.harnessHubRegistry.commitModelCache(
       kind: .claude, choice: claudeDefaultChoice("Opus 4.6"), origin: .acp)
 

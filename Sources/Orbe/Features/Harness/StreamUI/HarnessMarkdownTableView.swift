@@ -292,7 +292,7 @@ struct HarnessMarkdownTableView: View {
 
   private func headerCellView(
     runs: [HarnessMarkdownInlineRun],
-    alignment: HarnessMarkdownTableAlignment,
+    alignment: MarkdownTableAlignment,
     caret: HarnessStreamingCaret?
   ) -> some View {
     ZStack(alignment: frameAlignment(for: alignment)) {
@@ -313,7 +313,7 @@ struct HarnessMarkdownTableView: View {
 
   private func bodyCellView(
     runs: [HarnessMarkdownInlineRun],
-    alignment: HarnessMarkdownTableAlignment,
+    alignment: MarkdownTableAlignment,
     rowIndex: Int,
     columnIndex: Int,
     caret: HarnessStreamingCaret?
@@ -341,7 +341,7 @@ struct HarnessMarkdownTableView: View {
     }
   }
 
-  private func frameAlignment(for alignment: HarnessMarkdownTableAlignment) -> Alignment {
+  private func frameAlignment(for alignment: MarkdownTableAlignment) -> Alignment {
     switch alignment {
     case .leading: .topLeading
     case .center: .top
@@ -349,7 +349,7 @@ struct HarnessMarkdownTableView: View {
     }
   }
 
-  private func textAlignment(for alignment: HarnessMarkdownTableAlignment) -> TextAlignment {
+  private func textAlignment(for alignment: MarkdownTableAlignment) -> TextAlignment {
     switch alignment {
     case .leading: .leading
     case .center: .center

@@ -292,7 +292,7 @@ final class HarnessConversationDatabase {
     )
   }
 
-  private func encodeJSON<T: Encodable>(_ value: T) throws -> String {
+  func encodeJSON<T: Encodable>(_ value: T) throws -> String {
     let data = try encoder.encode(value)
     guard let json = String(bytes: data, encoding: .utf8) else {
       throw HarnessStoreError.operationFailed("JSON の UTF-8 変換に失敗しました。")

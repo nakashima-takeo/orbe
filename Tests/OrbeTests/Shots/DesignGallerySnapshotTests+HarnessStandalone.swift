@@ -25,18 +25,9 @@ extension DesignGallerySnapshotTests {
     let trusted = try HarnessExtensionShotFixture.make(name: "standalone-gallery-trusted")
     defer { trusted.store.close() }
     try trusted.trustRepository()
-    try trusted.store.setRoleFallbackPriority(
-      [HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")], for: "writer", scope: .global)
     try renderStandalone(
       trusted.context, size: NSSize(width: 560, height: 900),
       name: "palette_settings_harness_standalone_overview.png", dir: dir)
-    try renderStandalone(
-      trusted.context, size: NSSize(width: 520, height: 420),
-      name: "palette_settings_harness_standalone_role_priority.png", dir: dir
-    ) { palette, ctrl in
-      palette.render.selected = try XCTUnwrap(ctrl.rows.firstIndex(of: .role("reviewer")))
-      palette.render.onActivate()
-    }
     try renderPromptPreview(
       trusted.context, role: "auto:review",
       name: "palette_settings_harness_prompt_preview_role_with_instructions.png", dir: dir)
@@ -46,13 +37,10 @@ extension DesignGallerySnapshotTests {
   }
 
   private func renderStandalone(
-    _ context: HarnessSettingsContext, size: NSSize, name: String, dir: URL,
-    navigate: ((SettingsPaletteModel, HarnessStandaloneSubpaletteController) throws -> Void)? = nil
+    _ context: HarnessSettingsContext, size: NSSize, name: String, dir: URL
   ) throws {
     let palette = makeHarnessPalette(context: context)
     palette.openSubpalette(.harnessStandalone)
-    let ctrl = try XCTUnwrap(palette.activeSubpalette as? HarnessStandaloneSubpaletteController)
-    try navigate?(palette, ctrl)
     try writePNG(
       paletteSnapshot(palette.render, canvas: size)
         .environment(\.localization, LocalizationStore(language: .ja)),

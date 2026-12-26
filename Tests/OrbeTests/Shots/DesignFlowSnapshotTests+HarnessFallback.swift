@@ -13,7 +13,7 @@ extension DesignFlowSnapshotTests {
     let brokenPalette = makeFallbackFlowPalette(context: env.context(broken))
     var shown: FallbackFlowScene = .palette(env.palette)
     let settings = env.palette
-    let entryIdx = try XCTUnwrap(settings.rootRowIndex(for: .harnessFallback))
+    let entryIdx = try XCTUnwrap(settings.rootRowIndex(for: .subpalette(.harnessFallback)))
     let stage = NSSize(width: 560, height: 500)
 
     try flow(
@@ -27,13 +27,11 @@ extension DesignFlowSnapshotTests {
         ("picker_query", { self.typeFallbackQuery("gpt", in: settings) }),
         ("picker_closed", { settings.render.onEscape() }),
         ("threshold_cycled", { self.activateFallbackRow("退避しきい値", in: settings) }),
-        ("ws_inherited", { _ = settings.render.onTab() }),
-        ("ws_override", { self.activateFallbackRow("この workspace で上書き", in: settings) }),
         ("hover_actions", { shown = .hoverActions }),
         (
           "database_unavailable",
           {
-            brokenPalette.openHarnessFallback()
+            brokenPalette.openSubpalette(.harnessFallback)
             shown = .palette(brokenPalette)
           }
         ),
@@ -138,8 +136,7 @@ extension DesignFlowSnapshotTests {
         HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-7"),
         HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4"),
         HarnessFallbackCandidate(kind: .agy, model: "gemini-4-neon"),
-      ],
-      scope: .global)
+      ])
     try configStore.setPoolReserved(true, kind: .agy, poolId: "gemini")
     return FallbackFlowEnv(
       configStore: configStore, palette: makeFallbackFlowPalette(context: context(configStore)),

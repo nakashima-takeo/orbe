@@ -116,8 +116,7 @@ extension HarnessAutoFallbackEngineTests {
         adapterStatuses: base.policy.adapterStatuses,
         modelHints: registry.quotaModelHints(preferredHub: hub),
         now: base.policy.now)
-      return HarnessFallbackLaunchContext(
-        config: base.config, workspaceId: base.workspaceId, policy: policy)
+      return HarnessFallbackLaunchContext(config: base.config, policy: policy)
     }
     hub.onUsageSignal = { signal in
       guard case .quotaStatusUpdated(kind: .claude, let status) = signal else { return }
@@ -249,16 +248,17 @@ extension HarnessAutoFallbackEngineTests {
       })
     let world = HarnessFallbackWorld(
       chain: [Support.fake(.codex), Support.fake(.claude, "default")])
-    world.roleChains = ["worker": [Support.fake(.claude, "default")]]
     installRegistryWorld(world, on: hub, registry: registry)
 
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "child-done"]))
+    hub.submitHuman(
+      try Support.toolLine("Agent", ["role": "worker", "cli": "claude", "prompt": "child-done"]))
     pumpMain(
       until: {
         Support.outcomeCount(in: hub, sessionId: "s1") >= 2
           && hub.sessionSnapshot(id: "s2")?.isConnected == false
       },
       timeout: Support.timeout, "休止中 claude 子の作成")
+    XCTAssertEqual(hub.modelChoice(forSession: "s2"), claudeDefaultChoice("Sonnet 4.6"))
     claudeDescription = "Opus 4.6"
     world.exhaust(.codex, resetsIn: 3_600)
     world.exhaust(.claude, resetsIn: 3_600)

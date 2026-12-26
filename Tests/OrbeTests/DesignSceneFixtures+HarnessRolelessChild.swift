@@ -39,13 +39,13 @@ extension DesignSceneFixtures {
 
   private static func rolelessAgentStarted(
     _ child: String, role: String?, kind: HarnessAgentKind, model: String,
-    autoFallbackDisabled: Bool = false
+    explicitlySpecified: Bool = false
   ) -> HarnessEntry {
     .agentStarted(
       .init(
         child: child, childKind: kind, role: role, roleSource: role == nil ? nil : .user,
         skill: nil, group: nil, model: model, assigned: true,
-        autoFallbackDisabled: autoFallbackDisabled))
+        explicitlySpecified: explicitlySpecified))
   }
 
   private static func rolelessHandoff() -> HarnessParentHandoffEntry {
@@ -80,7 +80,7 @@ extension DesignSceneFixtures {
         .delivered(items: [HarnessDeliveredItem(kind: .human, summary: request, shown: request)]),
         rolelessAgentStarted("s2", role: "implementer", kind: .codex, model: "gpt-5.4"),
         rolelessAgentStarted(
-          "s3", role: nil, kind: .codex, model: "gpt-5.4", autoFallbackDisabled: true),
+          "s3", role: nil, kind: .codex, model: "gpt-5.4", explicitlySpecified: true),
         rolelessAgentStarted("s4", role: "reviewer", kind: .agy, model: "claude-opus-5-5"),
         .parentHandoff(rolelessHandoff()),
         .message(text: "gpt-5.4 (codex) へ引き継ぎました。implementer と s3 の完了を待って統合テストを回します。"),

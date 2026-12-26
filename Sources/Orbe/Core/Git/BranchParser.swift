@@ -4,7 +4,6 @@ enum BranchParser {
   private enum LocalField: String, CaseIterable {
     case name = "refname:lstrip=2"
     case relativeDate = "committerdate:relative"
-    case upstreamShort = "upstream:short"
     case upstreamRef = "upstream"
     case upstreamRemote = "upstream:remotename"
     case upstreamRemoteRef = "upstream:remoteref"
@@ -16,6 +15,7 @@ enum BranchParser {
     case name = "refname:lstrip=2"
     case relativeDate = "committerdate:relative"
     case author = "authorname"
+    case symref = "symref"
   }
 
   static let localFormat = format(LocalField.self)
@@ -24,9 +24,9 @@ enum BranchParser {
   static func parseLocal(_ text: String) -> [GitBranch] {
     records(text, LocalField.self).compactMap { record in
       guard let name = record[.name] else { return nil }
-      let upstream = record[.upstreamShort].map { short in
+      let upstream = record[.upstreamRef].map { ref in
         GitUpstream(
-          short: short, ref: record[.upstreamRef] ?? "", remote: record[.upstreamRemote] ?? "",
+          short: shortUpstream(ref), ref: ref, remote: record[.upstreamRemote] ?? "",
           remoteRef: record[.upstreamRemoteRef] ?? "", track: parseTrack(record[.upstreamTrack]))
       }
       return GitBranch(
@@ -35,9 +35,11 @@ enum BranchParser {
     }
   }
 
-  static func parseRemote(_ text: String) -> [GitBranch] {
+  static func parseRemote(_ text: String, remotes: some Collection<String>) -> [GitRemoteBranch] {
     records(text, RemoteField.self).compactMap { record in
-      guard let name = record[.name], !name.hasSuffix("/HEAD") else { return nil }
+      guard record[.symref] == nil, let name = record[.name],
+        let ref = GitRemoteBranchRef.matching(name, in: remotes), ref.branch != "HEAD"
+      else { return nil }
       let date = record[.relativeDate] ?? ""
       let combined: String
       if let author = record[.author] {
@@ -45,8 +47,17 @@ enum BranchParser {
       } else {
         combined = date
       }
-      return GitBranch(name: name, relativeDate: combined, upstream: nil)
+      return GitRemoteBranch(ref: ref, relativeDate: combined)
     }
+  }
+
+  private static func shortUpstream(_ ref: String) -> String {
+    for prefix in ["refs/remotes/", "refs/heads/"] {
+      if let stripped = GitRemoteBranchRef.droppingPrefix(prefix, from: ref), !stripped.isEmpty {
+        return stripped
+      }
+    }
+    return ref
   }
 
   private static func parseTrack(_ text: String?) -> GitUpstreamTrack? {

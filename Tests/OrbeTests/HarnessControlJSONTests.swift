@@ -11,82 +11,16 @@ final class HarnessControlJSONTests: OrbeTestCase {
   private var repo: URL { TestScratch.caseDir.appendingPathComponent("repo") }
   private let workspace = UUID()
 
-  private func candidate(_ model: String) -> HarnessFallbackCandidate {
-    HarnessFallbackCandidate(kind: .claude, model: model)
-  }
-
   private func inspection(
-    _ catalog: HarnessExtensionCatalog, fallback: HarnessFallbackConfigState = .empty,
-    plugins: HarnessPluginConfigState = .empty
+    _ catalog: HarnessExtensionCatalog, plugins: HarnessPluginConfigState = .empty
   ) -> HarnessControlInspection {
     HarnessControlInspection(
       workspaceId: workspace, workspaceName: "main", targetPath: repo.path,
       userRoot: home.path,
       config: HarnessConfigSnapshot(
         isAvailable: true, unavailableReason: nil,
-        extensions: HarnessExtensionConfigState(plugins: plugins), fallback: fallback),
+        extensions: HarnessExtensionConfigState(plugins: plugins)),
       catalog: catalog)
-  }
-
-  private func roles(_ json: [String: Any]) -> [String: [String: Any]] {
-    let list = json["roles"] as? [[String: Any]] ?? []
-    return Dictionary(uniqueKeysWithValues: list.map { ($0["role"] as? String ?? "", $0) })
-  }
-
-  func testPriorityListClassifiesStoredRolesByWhatTheCatalogCanProve() throws {
-    try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
-    try Fixture.roles(in: home, #"{"writer": {"description": "w"}}"#)
-    try Fixture.roles(
-      in: home.appendingPathComponent("plugins/kit"), #"{"review": {"description": "r"}}"#)
-    try Fixture.write("{", to: home.appendingPathComponent("plugins/broken/plugin.json"))
-    var fallback = HarnessFallbackConfigState()
-    for name in ["writer", "kit:review", "gone", "lost:x", "broken:x"] {
-      fallback.globalRoleChains[name] = [candidate("opus")]
-    }
-    fallback.workspaceRoleChains[workspace] = ["writer": []]
-
-    let catalog = loadExtensionCatalog(
-      userRoot: home, repository: repo, policy: Fixture.policy(trusted: false, disabled: ["kit"]))
-    let json = HarnessControlJSON.priorityList(inspection(catalog, fallback: fallback))
-
-    let list = json["roles"] as? [[String: Any]] ?? []
-    XCTAssertEqual(
-      list.map { $0["role"] as? String }, ["broken:x", "gone", "kit:review", "lost:x", "writer"])
-    let byName = roles(json)
-    XCTAssertEqual(byName["writer"]?["catalogStatus"] as? String, "active")
-    XCTAssertEqual(byName["kit:review"]?["catalogStatus"] as? String, "inactive")
-    XCTAssertEqual(byName["broken:x"]?["catalogStatus"] as? String, "unknown", "壊れたプラグイン")
-    XCTAssertEqual(byName["gone"]?["catalogStatus"] as? String, "orphaned")
-    XCTAssertEqual(byName["lost:x"]?["catalogStatus"] as? String, "orphaned")
-    XCTAssertEqual(
-      (byName["writer"]?["workspaceOverride"] as? [[String: Any]])?.isEmpty, true,
-      "空の上書きは [] で出す")
-    XCTAssertEqual(byName["writer"]?["source"] as? String, "unset", "空の上書きは全体の優先順へフォールバックする")
-    XCTAssertTrue(byName["gone"]?["workspaceOverride"] is NSNull, "継承は null で出す")
-    XCTAssertEqual(byName["gone"]?["roleSpecific"] as? Bool, true)
-
-    let unresolved = HarnessExtensionCatalogLoader.loadForInspection(
-      userRoot: home, unresolvedRepositoryPath: repo.appendingPathComponent("missing").path,
-      policy: Fixture.policy(trusted: false, disabled: ["kit"]))
-    let unprovable = roles(
-      HarnessControlJSON.priorityList(inspection(unresolved, fallback: fallback)))
-    XCTAssertEqual(
-      unprovable["gone"]?["catalogStatus"] as? String, "unknown", "リポジトリ未解決では不在を証明できない")
-    XCTAssertEqual(unprovable["writer"]?["catalogStatus"] as? String, "active")
-
-    try Fixture.roles(in: home, "{")
-    let brokenRoles = roles(
-      HarnessControlJSON.priorityList(
-        inspection(
-          loadExtensionCatalog(
-            userRoot: home, repository: repo,
-            policy: Fixture.policy(trusted: false, disabled: ["kit"])),
-          fallback: fallback)))
-    XCTAssertEqual(
-      brokenRoles["gone"]?["catalogStatus"] as? String, "unknown",
-      "~/roles.json が読めなければ単発ロールの不在を証明できない")
-    XCTAssertEqual(
-      brokenRoles["lost:x"]?["catalogStatus"] as? String, "orphaned", "プラグインのロールは単発の欠けに左右されない")
   }
 
   func testUnmatchedPluginOverridesAreOrphanedOnlyWhenEveryListIsComplete() throws {

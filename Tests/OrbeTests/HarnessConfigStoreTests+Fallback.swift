@@ -9,111 +9,44 @@ extension HarnessConfigStoreTests {
   private static let gpt = HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")
   private static let gemini = HarnessFallbackCandidate(kind: .agy, model: "gemini-3-pro")
 
-  func testFallbackPrioritiesRoundTripAndDistinguishEmptyOverrideFromInheritance() throws {
+  func testGlobalFallbackPriorityRoundTripsAndEmptyChainRemovesItsRow() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("fallback-rt/config", isDirectory: true)
     let store = HarnessConfigStore.open(folder: folder)
-    try store.setGlobalFallbackPriority([Self.opus, Self.gpt], scope: .global)
-    try store.setGlobalFallbackPriority([], scope: .workspace(Self.wsA))
-    try store.setGlobalFallbackPriority([Self.gemini], scope: .workspace(Self.wsB))
-    try store.setRoleFallbackPriority([Self.gpt], for: "reviewer", scope: .global)
-    try store.setRoleFallbackPriority([], for: "reviewer", scope: .workspace(Self.wsA))
-    try store.setRoleFallbackPriority([Self.gemini], for: "planner", scope: .workspace(Self.wsB))
+    try store.setGlobalFallbackPriority([Self.opus, Self.gpt])
+    try store.setGlobalFallbackPriority([Self.gemini, Self.opus])
     store.close()
 
     let reopened = HarnessConfigStore.open(folder: folder)
-    let emptyOverride = reopened.resolveGlobalFallbackPriority(workspaceId: Self.wsA)
-    XCTAssertEqual(emptyOverride.effective, [], "WS の空上書きはフォールバックなし")
-    XCTAssertEqual(emptyOverride.source, .workspaceOverride(Self.wsA))
-    XCTAssertEqual(emptyOverride.workspaceOverride, [])
-    XCTAssertEqual(emptyOverride.globalChain, [Self.opus, Self.gpt])
     XCTAssertEqual(
-      reopened.resolveGlobalFallbackPriority(workspaceId: Self.wsB).effective, [Self.gemini])
-    let inherited = reopened.resolveGlobalFallbackPriority(workspaceId: UUID())
-    XCTAssertEqual(inherited.effective, [Self.opus, Self.gpt])
-    XCTAssertEqual(inherited.source, .global)
-    XCTAssertNil(inherited.workspaceOverride)
-
-    let roleEmpty = reopened.resolveRoleFallbackPriority(for: "reviewer", workspaceId: Self.wsA)
-    XCTAssertEqual(roleEmpty.effectiveChain, [], "役割の WS 空上書きは WS の実効全体順（空）を使う")
-    XCTAssertEqual(roleEmpty.workspaceRoleOverride, [])
-    XCTAssertFalse(roleEmpty.isRoleSpecific)
-    let roleGlobal = reopened.resolveRoleFallbackPriority(for: "reviewer", workspaceId: Self.wsB)
-    XCTAssertEqual(roleGlobal.effectiveChain, [Self.gpt])
-    XCTAssertEqual(roleGlobal.source, .global)
-    let roleInherited = reopened.resolveRoleFallbackPriority(for: "planner", workspaceId: Self.wsA)
-    XCTAssertEqual(roleInherited.source, .unset, "役割も WS の全体順も空なら未設定")
-    XCTAssertEqual(
-      reopened.resolveRoleFallbackPriority(for: "other", workspaceId: Self.wsB).source,
-      .inheritedGlobalFallback)
-
-    try reopened.setGlobalFallbackPriority([], scope: .global)
-    XCTAssertEqual(reopened.resolveGlobalFallbackPriority(workspaceId: nil).source, .unset)
-    XCTAssertTrue(
-      try reopened.removeWorkspaceGlobalFallbackPriorityOverride(workspaceId: Self.wsA))
-    XCTAssertNil(reopened.resolveGlobalFallbackPriority(workspaceId: Self.wsA).workspaceOverride)
-    XCTAssertTrue(try reopened.removeRoleFallbackPriority(for: "reviewer", scope: .global))
-    XCTAssertFalse(try reopened.removeRoleFallbackPriority(for: "reviewer", scope: .global))
+      reopened.snapshot().globalFallbackPriority, [Self.gemini, Self.opus], "最後に保存した並び順を保つ")
+    try reopened.setGlobalFallbackPriority([])
+    XCTAssertEqual(reopened.snapshot().globalFallbackPriority, [])
     reopened.close()
     let raw = try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
     XCTAssertEqual(
       try raw.select("SELECT COUNT(*) FROM global_fallback_priority", []) { $0.int(at: 0) }, [0],
-      "グローバルの空リストは行を持たない")
+      "空の優先順は行を持たない")
   }
 
-  func testQualifiedRoleFallbackPrioritiesSurviveReopenAsRoleSpecific() throws {
-    let segment = String(repeating: "a", count: HarnessIdentifier.maxSegmentBytes)
-    let longest = "\(segment):\(segment)"
-    let folder = TestScratch.caseDir.appendingPathComponent(
-      "qualified-role/config", isDirectory: true)
-    let store = HarnessConfigStore.open(folder: folder)
-    try store.setGlobalFallbackPriority([Self.opus], scope: .global)
-    try store.setRoleFallbackPriority([Self.gpt], for: longest, scope: .global)
-    try store.setRoleFallbackPriority(
-      [Self.gemini], for: "kit:reviewer", scope: .workspace(Self.wsA))
-    for invalid in ["\(longest)a", "kit:", "a:b:c"] {
-      assertStoreError(
-        try store.setRoleFallbackPriority([Self.gpt], for: invalid, scope: .global),
-        .invalidRoleName(invalid))
-    }
-    store.close()
-
-    let reopened = HarnessConfigStore.open(folder: folder)
-    defer { reopened.close() }
-    XCTAssertEqual(try quarantinedNames(for: folder), [], "修飾の役割名で誤退避しない")
-    let global = reopened.resolveRoleFallbackPriority(for: longest, workspaceId: nil)
-    XCTAssertEqual(global.effectiveChain, [Self.gpt], "全体の優先順へフォールバックしない")
-    XCTAssertTrue(global.isRoleSpecific)
-    let workspace = reopened.resolveRoleFallbackPriority(for: "kit:reviewer", workspaceId: Self.wsA)
-    XCTAssertEqual(workspace.effectiveChain, [Self.gemini])
-    XCTAssertTrue(workspace.isRoleSpecific)
-    XCTAssertEqual(
-      reopened.resolveRoleFallbackPriority(for: "kit:reviewer", workspaceId: Self.wsB)
-        .effectiveChain, [Self.opus], "未設定の workspace では全体の優先順を継承する")
-  }
-
-  func testDeleteWorkspaceDataRemovesOnlyThatWorkspaceFallbackRows() throws {
+  func testDeleteWorkspaceDataKeepsAppWideFallbackSettings() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
-    try store.setGlobalFallbackPriority([Self.opus], scope: .global)
-    try store.setGlobalFallbackPriority([Self.gpt], scope: .workspace(Self.wsA))
-    try store.setRoleFallbackPriority([Self.gemini], for: "reviewer", scope: .workspace(Self.wsA))
-    try store.setRoleFallbackPriority([], for: "planner", scope: .workspace(Self.wsA))
-    try store.setInstruction("ws-a", scope: .workspace(Self.wsA))
-    try store.setGlobalFallbackPriority([Self.gemini], scope: .workspace(Self.wsB))
+    try store.setGlobalFallbackPriority([Self.opus])
     try store.setPoolReserved(true, kind: .claude, poolId: "plan")
+    try store.setInstruction("ws-a", scope: .workspace(Self.wsA))
+    try store.setPluginEnabled(false, for: "tools", scope: .workspace(Self.wsA))
+    try store.setPluginEnabled(false, for: "tools", scope: .workspace(Self.wsB))
 
     var notified: [HarnessConfigChangeKind] = []
     let observer = store.addChangeObserver { notified.append($0) }
     defer { store.removeChangeObserver(observer) }
-    XCTAssertEqual(try store.deleteWorkspaceData(workspaceId: Self.wsA), 4)
-    XCTAssertEqual(notified, [.fallbackPriorities])
+    XCTAssertEqual(try store.deleteWorkspaceData(workspaceId: Self.wsA), 2)
+    XCTAssertEqual(notified, [.pluginEnablement])
     XCTAssertEqual(try store.deleteWorkspaceData(workspaceId: Self.wsA), 0)
 
-    let fallback = store.snapshot().fallback
-    XCTAssertNil(fallback.workspaceChains[Self.wsA])
-    XCTAssertNil(fallback.workspaceRoleChains[Self.wsA], "空辞書を残さない")
-    XCTAssertEqual(fallback.workspaceChains[Self.wsB], [Self.gemini], "他 workspace は残す")
-    XCTAssertEqual(fallback.globalChain, [Self.opus])
+    XCTAssertEqual(store.disabledPlugins(workspaceId: Self.wsA), [])
+    XCTAssertEqual(store.disabledPlugins(workspaceId: Self.wsB), ["tools"], "他 workspace は残す")
+    XCTAssertEqual(store.snapshot().globalFallbackPriority, [Self.opus])
     XCTAssertTrue(store.isPoolReserved(kind: .claude, poolId: "plan"), "温存は workspace に属さない")
   }
 

@@ -136,18 +136,20 @@ enum HarnessMessages {
 
   static func formatTurnPrompt(
     _ deliveries: [HarnessDelivery],
+    cliCommands: [HarnessCLICommand],
     boundaryGenerator: () -> String = defaultBoundary
   ) -> String {
     if deliveries.count == 1, isUnframedSingleDelivery(deliveries[0]) {
-      return deliveries[0].text
+      return deliveries[0].promptText(using: cliCommands)
     }
+    let items = deliveries.map { (kind: $0.kind, text: $0.promptText(using: cliCommands)) }
     var boundary = boundaryGenerator()
-    while deliveries.contains(where: { $0.text.range(of: boundary, options: .literal) != nil }) {
+    while items.contains(where: { $0.text.range(of: boundary, options: .literal) != nil }) {
       boundary = boundaryGenerator()
     }
-    return deliveries.map { delivery in
-      "\(deliveryOpenPrefix) kind=\"\(delivery.kind.rawValue)\" boundary=\"\(boundary)\">>>\n"
-        + "\(delivery.text)\n"
+    return items.map { item in
+      "\(deliveryOpenPrefix) kind=\"\(item.kind.rawValue)\" boundary=\"\(boundary)\">>>\n"
+        + "\(item.text)\n"
         + "\(deliveryClosePrefix) boundary=\"\(boundary)\">>>"
     }.joined(separator: "\n\n")
   }
@@ -181,23 +183,12 @@ enum HarnessMessages {
     switch cause {
     case .interrupt:
       summary = "中断通知"
-      body = "[Orbe] 直前の処理は利用者により中断されました。"
+      body = "[Orbe] 利用者の中断により、その時点で未完了だった処理と待機は終了しました。"
     case .exit:
       summary = "終了に伴う中断通知"
       body = "[Orbe] 前回の終了に伴い、未完了の処理と待機は中断されました。"
     }
     return HarnessDelivery(kind: .notice, summary: summary, shown: body, text: body)
-  }
-
-  static func agentStartedResult(childId: String, role: String?, group: String?) -> String {
-    let groupNote = group.map { "グループ「\($0)」の全員が完了した時点でまとめて届きます。" } ?? "完了または質問は次のメッセージで届きます。"
-    let label = childHeaderLabel(childId: childId, role: role, group: nil)
-    return "子セッション \(label)の起動を受け付けました。\(groupNote)"
-  }
-
-  static func agentResumedResult(childId: String, group: String?) -> String {
-    let groupNote = group.map { "グループ「\($0)」の全員が完了した時点でまとめて届きます。" } ?? "完了または質問は次のメッセージで届きます。"
-    return "子セッション \(childId) への続行メッセージを受け付けました。\(groupNote)"
   }
 
   static func askParentAcceptedResult() -> String {
@@ -230,20 +221,26 @@ enum HarnessMessages {
   static let agyQuotaExceededError = "agy の利用枠が上限に達したため、ターンを完了できませんでした。"
 
   static func fallbackExhaustedChildError(
-    role: String?, resolution: HarnessChainResolution, now: Date
+    evaluations: [HarnessCandidateEvaluation], explicitOnly: Bool,
+    probeFailure: (target: HarnessAgentPreferredTarget, reason: String?)?, now: Date
   ) -> String {
-    let recovery = resolution.earliestRecoveryAt
+    let recovery = evaluations.earliestRecoveryAt
       .flatMap { HarnessUsagePresentation.formatResetRemaining(resetsAt: $0, now: now) }
-    let scope = role.map { "役割「\($0)」の" } ?? ""
-    var lines = [
-      "\(scope)フォールバック優先順に利用可能な候補がないため、子エージェントを起動できません"
-        + (recovery.map { "（最短回復 \($0)）。" } ?? "。")
-    ]
-    for (index, pair) in zip(resolution.chain, resolution.evaluations).enumerated() {
-      let reason = fallbackUnavailableReason(pair.1, now: now)
-      lines.append("\(index + 1). \(pair.0.kind.rawValue)/\(pair.0.model) — \(reason)")
+    let cause = explicitOnly ? "指定の起動先が利用できない" : "フォールバック優先順に利用可能な候補がない"
+    let summary =
+      "\(cause)ため、子エージェントを起動できません" + (recovery.map { "（最短回復 \($0)）。" } ?? "。")
+    var candidates = evaluations.map {
+      "\(launchTargetLabel($0.kind, $0.model)) — \(fallbackUnavailableReason($0, now: now))"
     }
-    return lines.joined(separator: "\n")
+    if let (target, reason) = probeFailure {
+      let detail = HarnessTextSanitizer.sanitizeOptionalTitle(reason).map { "（\($0)）" } ?? ""
+      candidates.insert(
+        "\(launchTargetLabel(target.kind, target.model)) — モデル候補を取得できません\(detail)", at: 0)
+    }
+    if !explicitOnly {
+      candidates = candidates.enumerated().map { "\($0.offset + 1). \($0.element)" }
+    }
+    return ([summary] + candidates).joined(separator: "\n")
   }
 
   static func fallbackUnavailableReason(

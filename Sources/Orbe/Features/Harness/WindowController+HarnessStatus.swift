@@ -154,35 +154,34 @@ extension WindowController {
   }
 
   @MainActor
-  func makeHarnessFallbackPolicyReader(for tab: WorkspaceTab) -> HarnessFallbackPolicyReader {
+  func harnessQuotaModelHints(for tab: WorkspaceTab?) -> HarnessQuotaModelHints {
+    guard case .live(let hub) = tab?.harnessBody?.binding else {
+      return harnessHubRegistry.quotaModelHints()
+    }
+    return harnessHubRegistry.quotaModelHints(preferredHub: hub)
+  }
+
+  @MainActor
+  func makeHarnessFallbackPolicyReader(for tab: WorkspaceTab? = nil) -> HarnessFallbackPolicyReader
+  {
     let configStore = harnessConfigStore
     return HarnessFallbackPolicyReader(
       signals: harnessRuntime.policySignals,
-      readConditions: { [weak self, weak tab] in
-        guard let self, let tab else { return .defaults }
-        let settings = self.harnessTabSettings(for: tab)
+      readConditions: { [weak self] in
+        guard let self else { return .defaults }
+        let settings = EffectiveSettings(self.settingsStore.global)
         return HarnessFallbackConditions(
           threshold: settings.harnessFallbackThreshold,
           overagePolicy: settings.harnessFallbackOverage)
       },
       reservedPools: { [weak configStore] in configStore?.reservedPools ?? [] },
       modelHints: { [weak self, weak tab] in
-        guard let self else { return .empty }
-        let hub: HarnessHub?
-        if case .live(let liveHub) = tab?.harnessBody?.binding {
-          hub = liveHub
-        } else {
-          hub = nil
-        }
-        return self.harnessRuntime.hubRegistry.quotaModelHints(preferredHub: hub)
+        self?.harnessQuotaModelHints(for: tab) ?? .empty
       },
       canEditReserve: { [weak configStore] in configStore?.isAvailable ?? false },
       setReserved: { [weak configStore] reserved, pool in
         try? configStore?.setPoolReserved(reserved, kind: pool.kind, poolId: pool.poolId)
       },
-      openSettings: { [weak self, weak tab] in
-        guard let self, let tab else { return }
-        self.openHarnessFallbackSettings(for: tab)
-      })
+      openSettings: { [weak self] in self?.openHarnessFallbackSettings() })
   }
 }

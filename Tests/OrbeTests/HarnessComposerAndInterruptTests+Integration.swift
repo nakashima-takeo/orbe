@@ -144,6 +144,91 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertFalse(composer.isSlashPopupOpen, "Esc 後の非同期完了で同一トークンの補完を復活させない")
   }
 
+  func testLiveCandidatesPlaceTheListOfTheConnectedCLIAfterOrbeSkills() throws {
+    let list = { (names: [String]) in
+      "[" + names.map { #"{"name":"\#($0)","description":""}"# }.joined(separator: ",") + "]"
+    }
+    let gate = AsyncGate()
+    defer { gate.release() }
+    let actions = HarnessStreamActions(loadTrustedSkills: { _ in
+      _ = await gate.wait(resumeOnCancel: false)
+      return [
+        HarnessExtensionRuntimeSkill(
+          name: .init(plugin: nil, localName: "deploy"), source: .user, directoryPath: "/d",
+          description: "deploy", body: "", overridesUser: false)
+      ]
+    })
+    let live = try makeLiveStream(
+      actions: actions, kind: .codex,
+      launcher: Support.fakeLauncher(
+        defaultArgs: ["--commands-json", list(["compact", "deploy", "model", "$pdf"])]))
+    let composer = live.stream.composer
+    defer {
+      live.stream.cancelBackgroundWork()
+      live.body.detachForClose()
+      Support.shutdown(live.hub)
+    }
+    live.stream.focusCoordinator.setSimulatedFocus(.composer)
+    pumpMain(
+      until: { !live.hub.rootSession.cliCommands.isEmpty }, timeout: Support.timeout, "一覧が届く")
+
+    composer.updateDraftFromUser("/")
+    XCTAssertEqual(
+      composer.slashCandidates.map(\.name), ["model"], "同じ名前の Orbe スキルがあるか分かるまで、CLI のコマンドを出さない")
+    gate.release()
+    pumpMain(until: { composer.slashCandidates.count > 2 }, timeout: Support.timeout)
+    XCTAssertEqual(composer.slashCandidates.map(\.name), ["model", "deploy", "compact", "pdf"])
+    XCTAssertEqual(
+      composer.slashCandidates.suffix(3).map(\.kind),
+      [.skill(source: .user, overridesUser: false), .cliCommand(.codex), .cliCommand(.codex)])
+
+    composer.moveSlashSelection(delta: -1)
+    live.hub.submitHuman(
+      "!commands-update " + list(["review", "compact", "$pdf"]) + "\n!hang")
+    pumpMain(
+      until: { composer.slashCandidates.contains { $0.name == "review" } },
+      timeout: Support.timeout, "開いたままの候補に、送り直された一覧が出る")
+    XCTAssertEqual(
+      composer.slashCandidates.map(\.name), ["model", "deploy", "review", "compact", "pdf"])
+
+    composer.completeSlashSelection(via: .enter)
+    XCTAssertEqual(composer.draft, "/pdf ", "一覧が届いても、選んだ項目を選んだままにする")
+  }
+
+  func testHiddenCLICommandIsOfferedFirstOnlyWhenItsFullNameIsTyped() {
+    let commands = ["update-config", "config-helper", "config", "usage", "model"].map {
+      HarnessACPAvailableCommand(name: $0, description: "")
+    }
+    let usageSkill = HarnessExtensionRuntimeSkill(
+      name: .init(plugin: nil, localName: "usage"), source: .user, directoryPath: "/u",
+      description: "", body: "", overridesUser: false)
+    let stream = DesignSceneFixtures.makeLiveStreamModel(
+      inquiries: [], hasRunningTurn: false,
+      actions: HarnessStreamActions(
+        loadCLICommands: { _, _ in commands }, loadTrustedSkills: { _ in [usageSkill] }))
+    stream.focusCoordinator.setSimulatedFocus(.composer)
+    let composer = stream.composer
+    func offered(_ draft: String) -> [String] {
+      composer.updateDraftFromUser(draft)
+      return composer.slashCandidates.map(\.name)
+    }
+    composer.updateDraftFromUser("/")
+    pumpMain(until: { composer.slashCandidates.count > 1 }, timeout: Support.timeout)
+
+    XCTAssertEqual(offered("/"), ["model", "usage", "update-config", "config-helper"])
+    XCTAssertEqual(offered("/confi"), ["config-helper", "update-config"])
+    XCTAssertEqual(offered("/plugin"), [], "一覧に無いコマンドは、名前を最後まで打っても候補に足さない")
+    for name in ["usage", "model"] {
+      XCTAssertEqual(offered("/\(name)"), [name])
+      XCTAssertNotEqual(
+        composer.slashCandidates.first?.kind, .cliCommand(.claude), "\(name) は、候補に Orbe のものだけを出す")
+    }
+    XCTAssertEqual(offered("/config"), ["config", "config-helper", "update-config"])
+
+    stream.handleComposerCommit()
+    XCTAssertEqual(composer.draft, "/config ")
+  }
+
   private func verifySameQueryAsyncExplicitAndImplicitSelection() {
     let explicitGate = AsyncGate()
     let implicitGate = AsyncGate()

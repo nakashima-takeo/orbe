@@ -233,27 +233,25 @@ enum HarnessEngineTestSupport {
       scope: XCTUnwrap(HarnessRepositoryTarget.resolve(path: folder)).scope)
   }
 
-  static func assignRoles(_ hub: HarnessHub, _ chains: [String: HarnessFallbackCandidate]) {
-    let context = roleLaunchContext(chains)
+  static func prioritize(_ hub: HarnessHub, _ chain: HarnessFallbackCandidate...) {
+    let context = launchContext(chain: chain)
     hub.fallbackLaunchContextProvider = { context }
   }
 
-  static func assignRoles(
-    _ registry: HarnessHubRegistry, _ chains: [String: HarnessFallbackCandidate]
-  ) {
-    let context = roleLaunchContext(chains)
+  static func prioritize(_ registry: HarnessHubRegistry, _ chain: HarnessFallbackCandidate...) {
+    let context = launchContext(chain: chain)
     registry.fallbackLaunchContextProvider = { _, _ in context }
   }
 
-  static func roleLaunchContext(
-    _ chains: [String: HarnessFallbackCandidate]
+  static func launchContext(
+    chain: [HarnessFallbackCandidate] = [], lastManualModels: [HarnessAgentKind: String] = [:]
   ) -> HarnessFallbackLaunchContext {
     var state = HarnessFallbackConfigState()
-    state.globalRoleChains = chains.mapValues { [$0] }
+    state.globalChain = chain
+    state.lastManualCLIModels = lastManualModels
     return HarnessFallbackLaunchContext(
       config: HarnessConfigSnapshot(
         isAvailable: true, unavailableReason: nil, fallback: state),
-      workspaceId: defaultWorkspaceId,
       policy: HarnessFallbackPolicyContext(
         threshold: .limitOnly, overagePolicy: .never, reservedPools: [], quotasByKind: [:],
         adapterStatuses: nil, modelHints: .empty, now: Date()))
@@ -356,6 +354,19 @@ enum HarnessEngineTestSupport {
     if !FileManager.default.fileExists(atPath: dst.path) {
       try FileManager.default.createSymbolicLink(
         atPath: dst.path, withDestinationPath: HarnessTestSupport.orbeMcpPath)
+    }
+  }
+}
+
+struct HarnessPromptLog {
+  private let path = TestScratch.caseDir.appendingPathComponent("prompts.jsonl").path
+
+  var launchArguments: [String] { ["--dump-prompts", path] }
+
+  var texts: [String] {
+    let data = FileManager.default.contents(atPath: path) ?? Data()
+    return data.split(separator: 0x0A).compactMap {
+      HarnessJSONValue.parse(line: Data($0))?["text"]?.stringValue
     }
   }
 }

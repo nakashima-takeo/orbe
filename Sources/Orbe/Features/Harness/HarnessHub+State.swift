@@ -124,13 +124,15 @@ extension HarnessHub {
   }
 
   var queuedHumanInputs: [String] {
-    guard !closing, queuesHumanInput || rootSession.recoveryWait != nil else { return [] }
-    return rootSession.inbox.compactMap { item in
-      switch item.delivery.kind {
-      case .human, .skill: item.delivery.shown
-      default: nil
-      }
+    guard !closing else { return [] }
+    let root = rootSession
+    let queued: [HarnessInboxItem]
+    if queuesHumanInput || root.recoveryWait != nil {
+      queued = root.inbox
+    } else {
+      queued = root.hasStartingInbox ? root.inboxSplitForNextTurn().rest : []
     }
+    return queued.map(\.delivery).filter(\.isUserInput).map(\.shown)
   }
 
   var hasActiveOrWaitingWork: Bool {

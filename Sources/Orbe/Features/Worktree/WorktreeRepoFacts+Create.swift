@@ -24,14 +24,14 @@ extension WorktreeRepoFacts {
     case .localBranch(let name):
       resolveLocalBranch(name, completion: completion)
 
-    case .remoteBranch(let name, let existing):
+    case .remoteBranch(let ref, let existing):
       if let existing {
         resolved(.ready(existing))
         return
       }
-      let local = GitBranch.localName(fromRemote: name)
+      let local = ref.branch
       createWorktree(
-        at: worktreeDir(forBranch: local), base: .remoteBranch(name),
+        at: worktreeDir(forBranch: local), base: .remoteBranch(ref),
         newBranch: GitNewBranch(name: local, tracksBase: true)
       ) { resolution, _ in resolved(resolution) }
 
@@ -97,13 +97,14 @@ extension WorktreeRepoFacts {
 
   private enum CreateBase {
     case localBranch(String)
-    case remoteBranch(String)
+    case remoteBranch(GitRemoteBranchRef)
     case given(WorktreeBase)
   }
 
   private func name(of base: CreateBase) -> String {
     switch base {
-    case .localBranch(let name), .remoteBranch(let name), .given(.ref(let name)): name
+    case .localBranch(let name), .given(.ref(let name)): name
+    case .remoteBranch(let ref): ref.name
     case .given(.defaultBranch): defaultBranchName
     }
   }
@@ -111,7 +112,7 @@ extension WorktreeRepoFacts {
   private struct ResolvedBase {
     let name: String
     let revision: String
-    let fetch: (remote: String, branch: String)?
+    let fetch: GitRemoteBranchRef?
   }
 
   private func resolved(_ base: CreateBase) -> ResolvedBase {
@@ -119,15 +120,23 @@ extension WorktreeRepoFacts {
     switch base {
     case .localBranch:
       return ResolvedBase(name: name, revision: name, fetch: nil)
-    case .remoteBranch:
-      return ResolvedBase(
-        name: name, revision: "refs/remotes/\(name)", fetch: untrustedRemoteBranch(name))
-    case .given:
+    case .remoteBranch(let ref):
+      return resolved(ref)
+    case .given(let given):
+      if given == .defaultBranch, let originRef = GitRemoteBranchRef.originBranch(name) {
+        return resolved(originRef)
+      }
       if localBranches.contains(where: { $0.name == name }) {
         return ResolvedBase(name: name, revision: "refs/heads/\(name)", fetch: nil)
       }
-      return ResolvedBase(name: name, revision: name, fetch: untrustedRemoteBranch(name))
+      if let ref = resolvedRemoteBranch(name) { return resolved(ref) }
+      return ResolvedBase(name: name, revision: name, fetch: nil)
     }
+  }
+
+  private func resolved(_ ref: GitRemoteBranchRef) -> ResolvedBase {
+    ResolvedBase(
+      name: ref.name, revision: "refs/remotes/\(ref.name)", fetch: untrustedRemoteFetch(ref))
   }
 
   private func createWorktree(
@@ -155,27 +164,28 @@ extension WorktreeRepoFacts {
     guard newBranch != nil else { return add(resolved(base), nil) }
     remoteFetchLanding.notify(queue: .main) {
       let base = self.resolved(base)
-      guard let (remote, branch) = base.fetch else { return add(base, nil) }
-      repo.fetchRemoteBranch(remote: remote, branch: branch) { fetched in
+      guard let fetch = base.fetch else { return add(base, nil) }
+      repo.fetchRemoteBranch(remote: fetch.remote, branch: fetch.branch) { fetched in
         switch fetched {
         case .tracked: add(base, nil)
         case .failed(let failure): add(base, failure)
         case .untracked:
           let reason = self.localization.format(
-            .worktreePaletteErrFetchExcludesBranch, remote, branch)
+            .worktreePaletteErrFetchExcludesBranch, fetch.remote, fetch.branch)
           completion(.failed(reason), base.name)
         }
       }
     }
   }
 
-  private func untrustedRemoteBranch(_ name: String) -> (remote: String, branch: String)? {
-    guard case .read(let remotes) = remoteListing, let slash = name.firstIndex(of: "/") else {
-      return nil
-    }
-    let remote = String(name[..<slash])
-    guard remote != WorktreeBranchSync.trustedRemote, remotes[remote] != nil else { return nil }
-    return (remote, String(name[name.index(after: slash)...]))
+  private func untrustedRemoteFetch(_ ref: GitRemoteBranchRef) -> GitRemoteBranchRef? {
+    ref.remote != WorktreeBranchSync.trustedRemote ? ref : nil
+  }
+
+  private func resolvedRemoteBranch(_ name: String) -> GitRemoteBranchRef? {
+    if let listed = remoteBranches.first(where: { $0.name == name }) { return listed.ref }
+    guard case .read(let remotes) = remoteListing else { return nil }
+    return GitRemoteBranchRef.matching(name, in: remotes.keys)
   }
 
   var worktreeBase: String { mainWorktree ?? repo?.root ?? cwd }

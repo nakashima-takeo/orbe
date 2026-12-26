@@ -59,7 +59,7 @@ final class HarnessControlTests: OrbeTestCase {
     XCTAssertEqual(repository?["path"] as? String, missingRoot)
     XCTAssertEqual((status["config"] as? [String: Any])?["available"] as? Bool, true)
 
-    let explicit = success(wc.controlHarnessPriorityList(workspaceId: nil, dir: parent.root))
+    let explicit = success(wc.controlHarnessRoleList(workspaceId: nil, dir: parent.root))
     let resolved = explicit["repository"] as? [String: Any]
     XCTAssertEqual(resolved?["resolved"] as? Bool, true, "dir は workspace と独立に探索パスを決める")
     XCTAssertEqual((resolved?["scope"] as? [String: Any])?["kind"] as? String, "git")
@@ -67,7 +67,7 @@ final class HarnessControlTests: OrbeTestCase {
       (explicit["workspace"] as? [String: Any])?["id"] as? String, wc.current.id.uuidString)
   }
 
-  func testPluginAndPriorityWritesPersistAndUnsetRemovesOnlyTheirScope() throws {
+  func testPluginWritesPersistAndUnsetRemovesOnlyTheirScope() throws {
     let repo = try TempGitRepo(name: "writes")
     let wc = try makeController(rootPath: repo.root)
     defer { wc.finalizeHarnessForTermination() }
@@ -89,27 +89,31 @@ final class HarnessControlTests: OrbeTestCase {
     XCTAssertNil(global["workspaceOverride"], "global の応答は workspaceOverride を持たない")
     XCTAssertEqual(store.snapshot().extensions.plugins.globalDisabled, [])
 
-    let chain = [HarnessFallbackCandidate(kind: .claude, model: "opus")]
-    _ = success(wc.controlHarnessPrioritySet(role: nil, chain: .set(chain), scope: .global))
-    _ = success(wc.controlHarnessPrioritySet(role: nil, chain: .set([]), scope: .workspace(ws)))
-    _ = success(wc.controlHarnessPrioritySet(role: "gone", chain: .set(chain), scope: .global))
-    let list = success(wc.controlHarnessPriorityList(workspaceId: nil, dir: nil))
-    let defaultPriority = list["default"] as? [String: Any]
-    XCTAssertEqual(defaultPriority?["source"] as? String, "workspace")
-    XCTAssertEqual((defaultPriority?["workspaceOverride"] as? [Any])?.count, 0)
-    let roles = list["roles"] as? [[String: Any]] ?? []
-    XCTAssertEqual(roles.map { $0["role"] as? String }, ["gone"])
-    XCTAssertEqual(roles.first?["catalogStatus"] as? String, "orphaned")
-
-    _ = success(wc.controlHarnessPrioritySet(role: nil, chain: .clear, scope: .workspace(ws)))
-    _ = success(wc.controlHarnessPrioritySet(role: "gone", chain: .clear, scope: .global))
-    let fallback = store.snapshot().fallback
-    XCTAssertNil(fallback.workspaceChains[ws], "WS の上書きを外す")
-    XCTAssertEqual(fallback.globalChain, chain, "全体の既定は残る")
-    XCTAssertTrue(fallback.globalRoleChains.isEmpty)
     XCTAssertEqual(
-      failure(wc.controlHarnessPrioritySet(role: nil, chain: .clear, scope: .workspace(UUID())))?
+      failure(
+        wc.controlHarnessPluginSet(plugin: "kit", enabled: .clear, scope: .workspace(UUID())))?
         .code, -32004)
+  }
+
+  func testPrioritySetReplacesWholeChainAndEmptyChainClearsIt() throws {
+    let repo = try TempGitRepo(name: "priority")
+    let wc = try makeController(rootPath: repo.root)
+    defer { wc.finalizeHarnessForTermination() }
+    let chain = [
+      HarnessFallbackCandidate(kind: .claude, model: "opus"),
+      HarnessFallbackCandidate(kind: .codex, model: "gpt-5"),
+    ]
+    let expected = [["cli": "claude", "model": "opus"], ["cli": "codex", "model": "gpt-5"]]
+
+    let set = success(wc.controlHarnessPrioritySet(chain: chain))
+    XCTAssertEqual(set["ok"] as? Bool, true)
+    XCTAssertEqual(set["chain"] as? [[String: String]], expected)
+    XCTAssertEqual(
+      success(wc.controlHarnessPriorityList())["chain"] as? [[String: String]], expected)
+
+    _ = success(wc.controlHarnessPrioritySet(chain: []))
+    XCTAssertEqual((success(wc.controlHarnessPriorityList())["chain"] as? [Any])?.count, 0)
+    XCTAssertEqual(wc.harnessConfigStore.snapshot().globalFallbackPriority, [])
   }
 
   func testOnlyStatusAnswersWhileTheConfigDatabaseIsUnavailable() throws {
@@ -125,10 +129,10 @@ final class HarnessControlTests: OrbeTestCase {
     let refused: [(String, Result<Any, ControlError>)] = [
       ("plugin_list", wc.controlHarnessPluginList(workspaceId: nil, dir: nil)),
       ("role_list", wc.controlHarnessRoleList(workspaceId: nil, dir: nil)),
-      ("priority_list", wc.controlHarnessPriorityList(workspaceId: nil, dir: nil)),
+      ("priority_list", wc.controlHarnessPriorityList()),
       ("trust_list", wc.controlHarnessTrustList()),
       ("plugin_set", wc.controlHarnessPluginSet(plugin: "kit", enabled: .clear, scope: .global)),
-      ("priority_set", wc.controlHarnessPrioritySet(role: nil, chain: .clear, scope: .global)),
+      ("priority_set", wc.controlHarnessPrioritySet(chain: [])),
       ("trust_revoke", wc.controlHarnessTrustRevoke(path: repo.root, kind: nil)),
     ]
     for (verb, result) in refused {
@@ -153,7 +157,7 @@ final class HarnessControlTests: OrbeTestCase {
         "plugin_set",
         wc.controlHarnessPluginSet(plugin: "kit", enabled: .set(false), scope: .global)
       ),
-      ("priority_set", wc.controlHarnessPrioritySet(role: nil, chain: .set(chain), scope: .global)),
+      ("priority_set", wc.controlHarnessPrioritySet(chain: chain)),
       ("trust_revoke", wc.controlHarnessTrustRevoke(path: "/gone/project", kind: nil)),
     ]
     for (verb, result) in writes {

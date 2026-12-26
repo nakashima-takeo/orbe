@@ -90,7 +90,7 @@ extension SettingsPaletteHarnessFallbackTests {
     let store = HarnessConfigStore.open()
     defer { store.close() }
     try store.setGlobalFallbackPriority(
-      [HarnessFallbackCandidate(kind: .claude, model: "default")], scope: .global)
+      [HarnessFallbackCandidate(kind: .claude, model: "default")])
     let usageStore = try makeClaudeQuotaStore(opusExhausted: true)
     var currentHint = HarnessQuotaModelHints(claudeDefaultDescription: "Opus 4.6")
     let signals = HarnessFallbackPolicySignals()
@@ -112,10 +112,11 @@ extension SettingsPaletteHarnessFallbackTests {
       resolveQuotaModelHints: { currentHint },
       usageStore: usageStore, policySignals: signals)
 
-    var override = SettingsLayer()
-    override[SettingKeys.harnessAdapterCommandClaude] =
-      "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"
-    let palette = open(context: context, scope: .global, override: override)
+    let palette = makePalette(context: context)
+    let command = "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"
+    palette.values.apply(
+      SettingChange(SettingKeys.harnessAdapterCommandClaude, command), scope: .workspace)
+    palette.openSubpalette(.harnessFallback)
     let index = try row("default (claude)", in: palette)
     let textsBefore = try renderRowTexts(palette.render.rows[index])
     XCTAssertTrue(
@@ -147,9 +148,8 @@ extension SettingsPaletteHarnessFallbackTests {
   }
 
   private func fallbackDefaultRowTexts(in wc: WindowController) throws -> [String] {
-    wc.showSettingsPalette()
+    wc.openHarnessFallbackSettings()
     let palette = try XCTUnwrap(wc.model.settingsPalette)
-    palette.openHarnessFallback()
     let idx = try row("default (claude)", in: palette)
     return try renderRowTexts(palette.render.rows[idx])
   }
@@ -179,7 +179,7 @@ extension SettingsPaletteHarnessFallbackTests {
     let tab1 = try launchConnectedTab(in: wc, cwd: repo.root, input: "tab1")
     let tab2 = try launchConnectedTab(in: wc, cwd: repo.root, input: "tab2")
     try wc.harnessConfigStore.setGlobalFallbackPriority(
-      [HarnessFallbackCandidate(kind: .claude, model: "default")], scope: .global)
+      [HarnessFallbackCandidate(kind: .claude, model: "default")])
     let rawQuota =
       #"{"pools":[{"poolId":"plan","state":"available","meters":["#
       + #"{"meterId":"five_hour","usedPercent":10,"window":"PT5H"}]},"#

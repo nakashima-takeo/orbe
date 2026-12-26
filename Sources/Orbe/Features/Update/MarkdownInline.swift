@@ -1,21 +1,21 @@
 import Markdown
 import SwiftUI
 
-struct MarkdownInlineStyle {
-  var inlineCodeFont: Font = Font.theme.code
-  var inlineCodeBackground: Color = Color.theme.bgSunken
-}
-
 enum MarkdownInline {
+  struct Style {
+    var inlineCodeFont: Font = Font.theme.code
+    var inlineCodeBackground: Color = Color.theme.bgSunken
+  }
+
   static func attributed(
-    of container: Markup, style: MarkdownInlineStyle = MarkdownInlineStyle()
+    of container: Markup, style: Style = Style()
   ) -> AttributedString {
     var result = AttributedString()
     for child in container.children { result += render(child, style: style) }
     return result
   }
 
-  private static func render(_ markup: Markup, style: MarkdownInlineStyle) -> AttributedString {
+  private static func render(_ markup: Markup, style: Style) -> AttributedString {
     switch markup {
     case let text as Markdown.Text:
       return AttributedString(text.string)

@@ -77,6 +77,9 @@ extension HarnessEntry {
       try c.encodeIfPresent(entry.group, forKey: .group)
       try c.encodeIfPresent(entry.model, forKey: .model)
       try c.encode(entry.assigned, forKey: .assigned)
+      if entry.explicitlySpecified {
+        try c.encode(true, forKey: .explicitlySpecified)
+      }
       if entry.autoFallbackDisabled {
         try c.encode(true, forKey: .autoFallbackDisabled)
       }

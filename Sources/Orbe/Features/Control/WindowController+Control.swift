@@ -149,6 +149,9 @@ extension WindowController: ControlTarget {
 
   func controlOpenDiff(tabId: Int, path: String, kind: EditorDiff.Kind) -> Result<Any, ControlError>
   {
+    guard !path.utf8.contains(0) else {
+      return .failure(ControlError(code: -32602, message: "invalid path: must not contain NUL"))
+    }
     guard let tab = controlResolveTab(tabId), let wsIndex = store.workspaceIndex(of: tab) else {
       return .failure(ControlError(code: -32004, message: "tab not found"))
     }
@@ -157,14 +160,17 @@ extension WindowController: ControlTarget {
     let directory = GitWorktreeRoot.normalizedPath(
       evenIfMissing: url.deletingLastPathComponent().path)
     guard let root = GitWorktreeRoot.locate(cwd: directory),
-      directory == root || directory.hasPrefix(root + "/")
+      let relative = Self.worktreeRelativePath(
+        directory: directory, root: root, lastComponent: (url.path as NSString).lastPathComponent)
     else {
       return .failure(ControlError(code: -32000, message: "not in a git worktree: \(url.path)"))
     }
     guard root == location.groupKey else {
       return .failure(ControlError(code: -32000, message: "not in the tab's worktree: \(url.path)"))
     }
-    let relative = String((directory + "/" + url.lastPathComponent).dropFirst(root.count + 1))
+    guard GitWorktreeRoot.isValidWorktreeRelativePath(relative) else {
+      return .failure(ControlError(code: -32602, message: "invalid path: \(relative)"))
+    }
     let diffKey = EditorDiff.Key(root: root, path: relative, kind: kind)
     do {
       try openInControlEditor(for: tab, in: workspaces[wsIndex], location: location, diff: diffKey)
@@ -172,6 +178,19 @@ extension WindowController: ControlTarget {
       return .failure(ControlError(code: -32000, message: "no Metal device: \(url.path)"))
     }
     return .success(["ok": true])
+  }
+
+  static func worktreeRelativePath(
+    directory: String, root: String, lastComponent: String
+  ) -> String? {
+    guard directory.utf8.first == UInt8(ascii: "/"), root.utf8.first == UInt8(ascii: "/")
+    else { return nil }
+    let rootParts = root.unicodeScalars.split(separator: "/").map(String.init)
+    let dirParts = directory.unicodeScalars.split(separator: "/").map(String.init)
+    guard !rootParts.isEmpty, dirParts.count >= rootParts.count,
+      zip(dirParts, rootParts).allSatisfy(==)
+    else { return nil }
+    return (Array(dirParts[rootParts.count...]) + [lastComponent]).joined(separator: "/")
   }
 
   private static func controlURL(_ path: String, cwd: String) -> URL {
@@ -205,7 +224,7 @@ extension WindowController: ControlTarget {
     descriptor d: SettingDescriptor, global: SettingsLayer, override: SettingsLayer?,
     availableAgents: [String]
   ) -> [String: Any] {
-    let overrideVal = override?.value(d.id)
+    let overrideVal = d.allowsWorkspaceOverride ? override?.value(d.id) : nil
     let globalVal = global.value(d.id)
     let effective = overrideVal ?? globalVal ?? d.defaultValue()
     let scope = overrideVal != nil ? "workspace" : (globalVal != nil ? "global" : "default")
@@ -265,6 +284,15 @@ extension WindowController: ControlTarget {
       return .failure(
         ControlError(
           code: -32602, message: "invalid workspaceId: scope global takes no workspaceId"))
+    }
+    guard let descriptor = SettingsRegistry.all.first(where: { $0.key == key }) else {
+      return .failure(ControlError(code: -32602, message: "invalid key or value for \(key)"))
+    }
+    guard scope == "global" || descriptor.allowsWorkspaceOverride else {
+      return .failure(
+        ControlError(
+          code: -32602,
+          message: "invalid scope: \(key) is global-only and cannot be overridden per workspace"))
     }
     guard let change = SettingChange(key: key, jsonValue: value) else {
       return .failure(ControlError(code: -32602, message: "invalid key or value for \(key)"))

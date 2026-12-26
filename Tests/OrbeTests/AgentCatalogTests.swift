@@ -235,4 +235,58 @@ final class AgentCatalogTests: OrbeTestCase {
       try FileManager.default.contentsOfDirectory(atPath: dir.path), ["dump.sh"],
       "firstInput 内のコマンド置換は実行されない")
   }
+
+  func testCombiningQuotePayloadsStaySingleArgumentsAcrossStartAndResumeCommands() throws {
+    let dir = TestScratch.caseDir.appendingPathComponent("combining-run-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let dump = dir.appendingPathComponent("dump.sh")
+    try Data("#!/bin/sh\nfor a in \"$@\"; do printf '%s\\0' \"$a\"; done\n".utf8).write(to: dump)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dump.path)
+
+    let payload = "入力 '\u{0301}; touch pwned # '\u{0308} '\u{FE0F} \u{0600}'; touch pwned2 #"
+    let detectedCommand = AgentCatalog.startCommand(
+      detected("codex", path: dump.path), firstInput: payload)
+    let detectedResult = try runSh(detectedCommand, in: dir)
+    XCTAssertEqual(detectedResult.status, 0)
+    XCTAssertEqual(
+      detectedResult.output,
+      Data("--no-daemon\0--\0".utf8) + Data(payload.utf8) + Data([0]),
+      "検出 CLI 経路で結合文字付き単一引用符が単一引数としてそのまま届く")
+
+    let customAgent = ResolvedAgent(
+      command: "claude",
+      source: .custom(command: "ORBE_MARK='a'\u{0301} '\(dump.path)'", detectedPath: nil))
+    let customStart = AgentCatalog.startCommand(
+      customAgent, arguments: [payload], firstInput: payload)
+    let customResult = try runSh(customStart, in: dir)
+    XCTAssertEqual(customResult.status, 0)
+    XCTAssertEqual(
+      customResult.output,
+      Data(payload.utf8) + Data("\0--\0".utf8) + Data(payload.utf8) + Data([0]),
+      "カスタム起動経路で結合文字付き単一引用符が引用脱出しない")
+
+    let customResume = try XCTUnwrap(AgentCatalog.resumeCommand(customAgent, sessionId: "s-1"))
+    let resumeResult = try runSh(customResume, in: dir)
+    XCTAssertEqual(resumeResult.status, 0)
+    XCTAssertEqual(resumeResult.output, Data("--resume\0s-1\0".utf8))
+
+    for badSession in ["a'\u{0301}; touch pwned", "a\u{0600}'; touch pwned"] {
+      XCTAssertNil(AgentCatalog.resumeCommand(customAgent, sessionId: badSession), badSession)
+    }
+    XCTAssertEqual(
+      try FileManager.default.contentsOfDirectory(atPath: dir.path), ["dump.sh"],
+      "どの経路でも任意コマンド実行が起きない")
+  }
+
+  private func runSh(_ command: String, in dir: URL) throws -> (status: Int32, output: Data) {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/sh")
+    process.arguments = ["-c", command]
+    process.currentDirectoryURL = dir
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    try process.run()
+    process.waitUntilExit()
+    return (process.terminationStatus, pipe.fileHandleForReading.readDataToEndOfFile())
+  }
 }

@@ -110,12 +110,20 @@ extension ScmPanel {
 
   func gitHubRepository(of oid: String, completion: @escaping (GitHubRepoName?) -> Void) {
     let candidates = gitHubRemotes
-    guard remotes.count > 1 else { return completion(candidates.first?.repo) }
+    let knownRemotes = Array(remotes.keys)
+    guard knownRemotes.count > 1 else { return completion(candidates.first?.repo) }
     guard let repo = liveFiles?.repo else { return completion(nil) }
-    repo.remoteTrackingRefs(containing: oid) { refs in
-      let remote = candidates.first { candidate in
-        refs?.contains { $0.hasPrefix("refs/remotes/\(candidate.name)/") } == true
-      }
+    repo.remoteTrackingRefs(containing: oid) { [weak self] refs in
+      let remotes = self.map { Array($0.remotes.keys) } ?? knownRemotes
+      let currentCandidates = self?.gitHubRemotes ?? candidates
+      let containingRemotes = Set(
+        (refs ?? []).compactMap { ref -> String? in
+          guard let short = GitRemoteBranchRef.droppingPrefix("refs/remotes/", from: ref) else {
+            return nil
+          }
+          return GitRemoteBranchRef.matching(short, in: remotes)?.remote
+        })
+      let remote = currentCandidates.first { containingRemotes.contains($0.name) }
       completion(remote?.repo)
     }
   }

@@ -78,7 +78,7 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertFalse(Probe.isWaitingRecovery(hub))
   }
 
-  func testRootWithRoleFollowsRolePriorityAndKeepsItsInstructions() throws {
+  func testRootWithRoleFollowsGlobalPriorityAndKeepsItsInstructions() throws {
     let claudeDump = TestScratch.caseDir.appendingPathComponent("claude-session.json").path
     let codexDump = TestScratch.caseDir.appendingPathComponent("codex-session.json").path
     let launcher = Support.fakeLauncher(argsByKind: [
@@ -96,8 +96,7 @@ extension HarnessAutoFallbackEngineTests {
         Support.makeOptions(
           model: "fake-small", role: role, launcher: launcher, contextProvider: provider))
     }
-    let world = HarnessFallbackWorld(chain: [Support.fake(.claude), Support.fake(.agy)])
-    world.roleChains = ["worker": [Support.fake(.claude), Support.fake(.codex)]]
+    let world = HarnessFallbackWorld(chain: [Support.fake(.claude), Support.fake(.codex)])
     world.install(on: hub)
     try assertSystemPrompt(atPath: claudeDump, contains: "役割の指示", method: "session/new")
     hub.submitHuman("!say 1 回目")
@@ -144,8 +143,7 @@ extension HarnessAutoFallbackEngineTests {
     }
     XCTAssertEqual(reopened.origin, .job)
     XCTAssertEqual(provider.composedSessions.last, .root(role: role))
-    let world = HarnessFallbackWorld(chain: [])
-    world.roleChains = ["worker": [Support.fake(.claude), Support.fake(.codex)]]
+    let world = HarnessFallbackWorld(chain: [Support.fake(.claude), Support.fake(.codex)])
     world.install(on: reopened)
     world.exhaust(.claude)
     reopened.submitHuman("!say 2 回目")
