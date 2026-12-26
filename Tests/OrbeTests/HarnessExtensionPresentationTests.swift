@@ -17,6 +17,11 @@ final class HarnessExtensionPresentationTests: OrbeTestCase {
       "結合文字隣接の引用符も引用・エスケープする")
 
     XCTAssertEqual(
+      HarnessExtensionPreviewBuilder.commandLine(.bareCommand("tool"), args: ["a\u{0600} b"]),
+      "tool \"a\u{0600} b\"",
+      "Prepend 結合文字に隣接する空白も引用する")
+
+    XCTAssertEqual(
       HarnessExtensionPreviewBuilder.commandLine(
         .bareCommand("tool"), args: [#"a\b c"#, #"x\"y"#, #"end \"#]),
       #"tool "a\\b c" "x\\\"y" "end \\""#,
