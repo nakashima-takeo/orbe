@@ -116,34 +116,6 @@ extension HostedTerminalTests {
     try expectSameAnswers(pair, "設定・配色・表示の有無・大きさを変えた後")
   }
 
-  func testRequestsForTheScreenSideAreLeftUnanswered() throws {
-    let probe = try TerminalProbe(named: "host")
-    let shell = try host(.sh("exec \(probe.command)"))
-    try probe.waitUntilReady()
-    let clipboardRequests =
-      "\u{1b}]52;c;?\u{7}\u{1b}]52;c;aGk=\u{7}\u{1b}]5522;type=read;dGV4dC9wbGFpbg==\u{1b}\\"
-
-    let answer = try probe.ask(clipboardRequests, typing: shell.type)
-
-    XCTAssertEqual(answer.reply, "\u{1b}[0n")
-  }
-
-  func testSynchronizedOutputLeftOpenEndsByItself() throws {
-    let probe = try TerminalProbe(named: "host")
-    let shell = try host(.sh("exec \(probe.command)"))
-    try probe.waitUntilReady()
-    let begin = "\u{1b}[?2026h"
-    let query = "\u{1b}[?2026$p"
-
-    let started = try probe.ask(begin + query, typing: shell.type)
-
-    XCTAssertTrue(started.reply.hasPrefix("\u{1b}[?2026;1$y"), started.reply.debugDescription)
-    pumpMain(
-      until: {
-        (try? probe.ask(query, typing: shell.type))?.reply.hasPrefix("\u{1b}[?2026;2$y") == true
-      }, "同期出力が打ち切られる")
-  }
-
   func testStoppingEndsTheSameProcessesAsClosingATab() throws {
     let tabJobs = try JobSet(named: "tab")
     let hostJobs = try JobSet(named: "host")

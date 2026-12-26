@@ -289,6 +289,10 @@ extension ShellLaunch {
     program(["/bin/sh", "-c", script], in: folder)
   }
 
+  static func python(_ script: String, _ arguments: String...) -> ShellLaunch {
+    program(["/usr/bin/python3", "-c", script] + arguments)
+  }
+
   static func program(_ arguments: [String], in folder: String = "/usr") -> ShellLaunch {
     ShellLaunch(
       arguments: arguments.map { Array($0.utf8) }, environment: [Array("PATH=/usr/bin:/bin".utf8)],

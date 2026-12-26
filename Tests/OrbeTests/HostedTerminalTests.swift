@@ -69,6 +69,23 @@ final class HostedTerminalTests: OrbeTestCase {
     XCTAssertTrue(shell.text().hasPrefix("/no/such/shell: "), shell.text())
   }
 
+  func testALaunchTheShellCannotReceiveIsRejected() throws {
+    let nul = "\u{0}"
+    var withoutArguments = ShellLaunch.sh("true")
+    withoutArguments.arguments = []
+    var withNulInEnvironment = ShellLaunch.sh("true")
+    withNulInEnvironment.environment.append(Array("NAME=a\(nul)b".utf8))
+    let launches = [
+      "引数が空": withoutArguments,
+      "引数の NUL": .sh("true \(nul)"),
+      "環境変数の NUL": withNulInEnvironment,
+      "作業フォルダーの NUL": .sh("true", in: "/usr\(nul)/bin"),
+    ]
+    for (name, launch) in launches {
+      XCTAssertThrowsError(try host(launch), name)
+    }
+  }
+
   func testAnEndedTerminalIsReleasedWithItsHistory() throws {
     let shell = try host(.sh("echo ended"))
     shell.waitForExit()
