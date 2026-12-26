@@ -22,7 +22,7 @@ extension TerminalTabTests {
     var notified = false
     tab.terminalBody!.onPwdChange = { notified = true }
 
-    tab.surface!.currentPwd = root.appendingPathComponent("src").path
+    tab.report(.pwd(root.appendingPathComponent("src").path))
 
     XCTAssertTrue(notified)
     XCTAssertTrue(tab.group === group)

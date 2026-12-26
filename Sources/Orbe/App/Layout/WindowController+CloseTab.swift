@@ -126,6 +126,7 @@ extension WindowController {
       reconcileContent()
       refreshChrome()
     }
+    tab.terminalBody?.terminal.close()
     scheduleSave()
   }
 

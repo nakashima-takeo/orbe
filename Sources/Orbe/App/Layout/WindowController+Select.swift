@@ -41,7 +41,7 @@ extension WindowController {
     if statusModel.editingIndex != nil { endTabRename() }
     dismissTabAddMenuIfDetached()
     dismissHarnessPalettesIfDetached()
-    if let tab = ws.selectedTab { store.recordMaterialization(of: tab, in: ws) }
+    if let tab = ws.selectedTab { wakeTab(tab, in: ws) }
     reconcileContent()
     focusSelection()
     consumeVisibleTabDone()
@@ -53,16 +53,23 @@ extension WindowController {
     syncHomeScreen()
   }
 
+  @discardableResult
+  func wakeTab(_ tab: WorkspaceTab, in ws: Workspace) -> Bool {
+    guard store.recordMaterialization(of: tab, in: ws) else { return false }
+    tab.terminalBody?.makeFace()
+    return true
+  }
+
   func mountTab(_ tab: WorkspaceTab, in ws: Workspace) {
-    guard store.recordMaterialization(of: tab, in: ws) else { return }
+    guard wakeTab(tab, in: ws) else { return }
     reconcileContent()
   }
 
   private func scheduleHiddenMounts(for ws: Workspace) {
-    guard ws.tabs.contains(where: { !$0.activated && $0.isTerminal }) else { return }
+    guard ws.tabs.contains(where: { $0.isTerminal && $0.tabFace == nil }) else { return }
     DispatchQueue.main.async { [weak self, weak ws] in
       guard let self, let ws, self.current === ws else { return }
-      guard let tab = ws.tabs.first(where: { !$0.activated && $0.isTerminal }) else { return }
+      guard let tab = ws.tabs.first(where: { $0.isTerminal && $0.tabFace == nil }) else { return }
       self.mountTab(tab, in: ws)
       self.scheduleHiddenMounts(for: ws)
     }

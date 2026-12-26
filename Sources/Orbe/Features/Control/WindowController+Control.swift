@@ -68,19 +68,19 @@ extension WindowController: ControlTarget {
     deliver(notification)
   }
 
-  func controlPromptAgent(tab: WorkspaceTab, terminal: TerminalTabBody, text: String)
+  func controlPromptAgent(tab: WorkspaceTab, terminal body: TerminalTabBody, text: String)
     -> ControlError?
   {
-    if let state = terminal.agentState, state == "working" || state == "waiting" {
+    if let state = body.agentState, state == "working" || state == "waiting" {
       return ControlError(
         code: -32000,
         message: "agent busy (state: \(state); answer a waiting agent with send_key)")
     }
-    guard terminal.surface.surfacePtr != nil else {
+    guard body.terminal.acceptsInput else {
       return ControlError(code: -32000, message: "tab not mounted")
     }
-    terminal.surface.pasteText(text)
-    terminal.surface.controlSendKey(ControlKey.enter)
+    body.terminal.paste(text)
+    body.terminal.press(ControlKey.enter)
     return nil
   }
 

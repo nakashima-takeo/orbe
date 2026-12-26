@@ -5,7 +5,8 @@ import XCTest
 final class SessionStoreTabGroupTests: OrbeTestCase {
 
   func tab(_ key: String) -> WorkspaceTab {
-    let tab = WorkspaceTab(id: TestTabIds.next(), cwd: "/tmp", group: TabGroup(key: key))
+    let tab = WorkspaceTab(
+      id: TestTabIds.next(), cwd: "/tmp", group: TabGroup(key: key), terminal: SurfaceTerminal())
     tab.explicitTitle = key
     return tab
   }

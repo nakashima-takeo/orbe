@@ -44,7 +44,7 @@ extension SurfaceView {
       clearHoveredLink()
       ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE)
     }
-    sendKeyInput(input, action: action, composing: false)
+    surface?.send(input, action: action, composing: false)
   }
 
   static func modifierAction(
@@ -144,6 +144,6 @@ extension SurfaceView {
       mods: ghosttyMods(event.modifierFlags),
       consumedMods: ghosttyMods(
         (translationMods ?? event.modifierFlags).subtracting([.control, .command])))
-    sendKeyInput(input, action: action, composing: composing)
+    surface?.send(input, action: action, composing: composing)
   }
 }

@@ -35,7 +35,7 @@ final class SessionStoreCwdTests: OrbeTestCase {
 
   func testReportedPwdWinsOverInitialCwd() {
     let tab = WorkspaceTab.alone(cwd: "/tmp/tab-cwd")
-    tab.surface!.currentPwd = "/tmp/reported"
+    tab.report(.pwd("/tmp/reported"))
     let store = makeStore(rootPath: "/tmp/ws-root", tabs: [tab])
     XCTAssertEqual(store.baseDirectory(inWorkspaceAt: 0), "/tmp/reported")
   }

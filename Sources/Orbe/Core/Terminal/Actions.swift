@@ -18,7 +18,7 @@ extension Ghostty {
       }
       let title = String(cString: cstr)
       DispatchQueue.main.async { [weak self] in
-        self?.view(for: surf)?.title = title
+        self?.surface(for: surf)?.onEvent?(.title(title))
       }
       return true
 
@@ -26,7 +26,7 @@ extension Ghostty {
       guard let surf = surface(of: target), let cstr = action.action.pwd.pwd else { return true }
       let pwd = String(cString: cstr)
       DispatchQueue.main.async { [weak self] in
-        self?.view(for: surf)?.currentPwd = pwd
+        self?.surface(for: surf)?.onEvent?(.pwd(pwd))
       }
       return true
 

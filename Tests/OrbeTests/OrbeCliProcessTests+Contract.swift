@@ -248,11 +248,10 @@ extension OrbeCliProcessTests {
   func testTabSendReadsTheBodyFromStdin() throws {
     let control = try startControlProcess(workspaces: ["main"])
     let tab = try XCTUnwrap(control.target.current.tabs.first, "タブが無い")
-    let surface = tab.surface!
 
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) {
-        !(surface.controlReadText(scrollback: false) ?? "")
+        !tab.screenText(scrollback: false)
           .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       }, "シェルのプロンプトが描かれない（この後の入力は捨てられうる）")
 
@@ -261,7 +260,7 @@ extension OrbeCliProcessTests {
     XCTAssertEqual(sent.status, 0, "--stdin の送信が失敗した: \(sent.stderr)")
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) {
-        (surface.controlReadText(scrollback: true) ?? "").contains(body)
+        tab.screenText(scrollback: true).contains(body)
       }, "--stdin で流した本文がタブに現れない")
   }
 

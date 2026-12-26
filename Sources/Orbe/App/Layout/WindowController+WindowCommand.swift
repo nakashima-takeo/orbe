@@ -3,7 +3,7 @@ import AppKit
 extension WindowController {
   func handleWindowCommand(_ command: WindowCommand) {
     switch command {
-    case .closeTab: activeTab?.close(origin: .gesture)
+    case .closeTab: closeActiveTab()
     case .showClosedAgentsPalette: showClosedAgentsPalette()
     case .nextTab: nextTab()
     case .prevTab: prevTab()
@@ -20,6 +20,11 @@ extension WindowController {
     case .findInProject: findInProject()
     case .toggleWindowPin: toggleWindowPin()
     }
+  }
+
+  private func closeActiveTab() {
+    guard let tab = activeTab else { return }
+    DispatchQueue.main.async { [weak self, weak tab] in self?.closeTab(tab, origin: .gesture) }
   }
 
   private func openEditor() {

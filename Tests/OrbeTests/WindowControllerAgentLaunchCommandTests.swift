@@ -174,7 +174,7 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     ).get()
 
     _ = wc.controlActivateWorkspace(workspaceId: wsBId)
-    let command = try XCTUnwrap(dormant.surface!.initialCommand)
+    let command = try XCTUnwrap(dormant.terminalBody!.launch.command)
     XCTAssertTrue(command.hasPrefix("/bin/sh -c -- "), command)
     XCTAssertTrue(
       command.contains("WSB_LATE=1 my-claude \"$@\"") && command.contains("--resume s-dormant"),

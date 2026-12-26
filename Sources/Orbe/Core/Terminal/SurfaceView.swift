@@ -16,7 +16,8 @@ struct SurfaceOcclusionGate {
 }
 
 final class SurfaceView: NSView {
-  private var surface: ghostty_surface_t?
+  private weak var terminal: (any TabTerminal)?
+  private(set) weak var surface: GhosttySurface?
   private var occlusionGate = SurfaceOcclusionGate()
   var wantsRendering = false {
     didSet {
@@ -27,22 +28,9 @@ final class SurfaceView: NSView {
     }
   }
   private var windowObservers: [NSObjectProtocol] = []
-  weak var tab: WorkspaceTab?
-  var title: String = "" {
-    didSet {
-      if title != oldValue { tab?.titleChanged() }
-    }
-  }
-  var currentPwd: String? {
-    didSet {
-      if currentPwd != oldValue { tab?.terminalBody?.pwdChanged() }
-    }
-  }
-  let initialCwd: String
-  var initialCommand: String?
-  var initialEnv: [String: String] = [:]
+  var onWindowCommand: ((WindowCommand) -> Void)?
 
-  var surfacePtr: ghostty_surface_t? { surface }
+  var surfacePtr: ghostty_surface_t? { surface?.ptr }
 
   var scrollbar: ScrollbarState?
   var cellSize: CGSize = .zero
@@ -55,15 +43,11 @@ final class SurfaceView: NSView {
 
   func scrollToRow(_ row: Int) {
     clearHoveredLink()
-    surfaceBinding("scroll_to_row:\(row)")
+    surface?.performBinding("scroll_to_row:\(row)")
   }
 
-  static func from(_ userdata: UnsafeMutableRawPointer) -> SurfaceView {
-    Unmanaged<SurfaceView>.fromOpaque(userdata).takeUnretainedValue()
-  }
-
-  init(frame: NSRect, cwd: String) {
-    initialCwd = cwd
+  init(frame: NSRect, terminal: any TabTerminal) {
+    self.terminal = terminal
     super.init(frame: frame)
     registerForDraggedTypes([.fileURL])
   }
@@ -79,7 +63,7 @@ final class SurfaceView: NSView {
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     rewireWindowObservers()
-    guard let win = window else {
+    guard window != nil else {
       teardownLinkHover()
       syncOcclusion()
       syncFocus()
@@ -91,7 +75,7 @@ final class SurfaceView: NSView {
       syncFocus()
       return
     }
-    createSurface(in: win)
+    attachSurface()
   }
 
   private func rewireWindowObservers() {
@@ -118,35 +102,11 @@ final class SurfaceView: NSView {
     ]
   }
 
-  private func createSurface(in win: NSWindow) {
-    var sc = ghostty_surface_config_new()
-    sc.platform_tag = GHOSTTY_PLATFORM_MACOS
-    sc.platform.macos.nsview = Unmanaged.passUnretained(self).toOpaque()
-    sc.userdata = Unmanaged.passUnretained(self).toOpaque()
-    sc.scale_factor = win.backingScaleFactor
-
-    var owned: [UnsafeMutablePointer<CChar>] = []
-    defer { owned.forEach { free($0) } }
-    func retain(_ s: String) -> UnsafePointer<CChar> {
-      let p = strdup(s)!
-      owned.append(p)
-      return UnsafePointer(p)
-    }
-    sc.working_directory = retain(initialCwd)
-    if let command = initialCommand { sc.command = retain(command) }
-    var envs = initialEnv.map { ghostty_env_var_s(key: retain($0.key), value: retain($0.value)) }
-    let surf: ghostty_surface_t? = envs.withUnsafeMutableBufferPointer { buf in
-      if let base = buf.baseAddress, buf.count > 0 {
-        sc.env_vars = base
-        sc.env_var_count = buf.count
-      }
-      return ghostty_surface_new(Ghostty.shared.app, &sc)
-    }
-    guard let surf else { return }
-    surface = surf
+  private func attachSurface() {
+    guard let attached = terminal?.makeSurface(in: self) else { return }
+    surface = attached
     syncColorScheme()
     syncFocus()
-    Ghostty.shared.register(surf, view: self)
     updateSize()
     syncOcclusion()
     Ghostty.shared.tick()
@@ -154,7 +114,7 @@ final class SurfaceView: NSView {
 
   private func syncOcclusion() {
     dispatchPrecondition(condition: .onQueue(.main))
-    guard let surface else { return }
+    guard let surface = surfacePtr else { return }
     let desired = SurfaceOcclusionGate.derive(
       inWindow: window != nil,
       wantsRendering: wantsRendering,
@@ -165,7 +125,7 @@ final class SurfaceView: NSView {
   }
 
   private func syncColorScheme() {
-    guard let surface else { return }
+    guard let surface = surfacePtr else { return }
     let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     ghostty_surface_set_color_scheme(
       surface, dark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT)
@@ -176,13 +136,7 @@ final class SurfaceView: NSView {
     syncColorScheme()
   }
 
-  deinit {
-    windowObservers.forEach { NotificationCenter.default.removeObserver($0) }
-    if let surface {
-      Ghostty.shared.unregister(surface)
-      ghostty_surface_free(surface)
-    }
-  }
+  deinit { windowObservers.forEach { NotificationCenter.default.removeObserver($0) } }
 
   static func surfacePixels(bounds: CGSize, scale: CGFloat) -> (width: UInt32, height: UInt32)? {
     guard scale > 0, bounds.width > 0, bounds.height > 0 else { return nil }
@@ -196,7 +150,7 @@ final class SurfaceView: NSView {
 
   private func updateSize() {
     dispatchPrecondition(condition: .onQueue(.main))
-    guard let surface else { return }
+    guard let surface = surfacePtr else { return }
     let scale = backingScale
     guard let px = Self.surfacePixels(bounds: bounds.size, scale: scale) else { return }
     ghostty_surface_set_content_scale(surface, scale, scale)
@@ -225,7 +179,7 @@ final class SurfaceView: NSView {
   }
 
   private func setSurfaceFocus(_ focused: Bool) {
-    if let surface { ghostty_surface_set_focus(surface, focused) }
+    if let surface = surfacePtr { ghostty_surface_set_focus(surface, focused) }
   }
 
   private func syncFocus() {
@@ -251,11 +205,6 @@ final class SurfaceView: NSView {
     if flags.contains(.command) { m |= GHOSTTY_MODS_SUPER.rawValue }
     if flags.contains(.capsLock) { m |= GHOSTTY_MODS_CAPS.rawValue }
     return ghostty_input_mods_e(rawValue: m)
-  }
-
-  func surfaceBinding(_ cmd: String) {
-    guard let surface else { return }
-    cmd.withCString { _ = ghostty_surface_binding_action(surface, $0, UInt(cmd.utf8.count)) }
   }
 
   var chromeTranslucency: ChromeTranslucency? {
