@@ -73,7 +73,7 @@ Sources/
   OrbeControlClient/     control.sock への接続と 1 往復（JSON を扱わない。Foundation のみ）
   OrbeJobCore/           ジョブの定義の検証・条件式の評価・予定の計算・実行の進み方の計算（今の時刻・画面・保存・外部プロセスに触れない。Foundation のみ）
   OrbeTerminalCore/      画面側と端末ホストの両方が使う値の型（起動の内容・端末の設定。Foundation のみ）
-  OrbeHostPosix/         PTY を開いてシェルを起動する C の関数
+  OrbeHostPosix/         PTY を開いてシェルを起動する関数と、共有メモリを開く関数（C）
   OrbeTerminalHost/      画面を持たずにシェルを動かし、画面の内容を保つ端末（GhosttyVt をリンクする。AppKit 非依存）
   OrbeSound/             通知音の純 DSP 層（合成語彙・カタログ・レンダラ・取り込み・解析。Foundation のみ）
   orbe-cli/              orb 実行ターゲット
