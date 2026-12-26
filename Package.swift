@@ -1,11 +1,17 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
+let ghosttyRelease =
+  "https://github.com/nakashima-takeo/ghostty/releases/download/ghosttykit-bbafa60367365b4b54f812efb6659d30a64c4d85"
 let ghosttyKit = Target.binaryTarget(
   name: "GhosttyKit",
-  url:
-    "https://github.com/nakashima-takeo/ghostty/releases/download/ghosttykit-dd71464e9fe12aecd65c2237849f2766347bb382/GhosttyKit.zip",
-  checksum: "7f6aa8a20ca38da912a5996682203f7296c850c729b7083c3e6d2af963392b78"
+  url: "\(ghosttyRelease)/GhosttyKit.zip",
+  checksum: "77c07f2c51df7f3388532ca840b7589b173a99026b3ff42c488d560e8078ec9f"
+)
+let ghosttyVt = Target.binaryTarget(
+  name: "GhosttyVt",
+  url: "\(ghosttyRelease)/GhosttyVt.zip",
+  checksum: "1f6f6208c81dcb06f558287cd50be444e4943c447e6d2fb1213c55fdbbf0bd2d"
 )
 
 // swift build は、配布物を差し替えても、ヘッダーの更新日時が前回のビルドより古ければ、前の配布物のモジュールを使い続ける。配布物ごとに引数を変えて、モジュールを分ける。
@@ -39,6 +45,7 @@ let package = Package(
   ],
   targets: [
     ghosttyKit,
+    ghosttyVt,
     .target(
       name: "OrbePaths",
       swiftSettings: [.swiftLanguageMode(.v5)]
@@ -196,6 +203,7 @@ let package = Package(
       name: "OrbeTests",
       dependencies: [
         "Orbe", "OrbeEditorCore", "OrbeEditorEngine", "OrbeTestSupport", "orbe-fake-acp",
+        "GhosttyVt",
       ],
       cSettings: ghosttyCSettings,
       swiftSettings: [.swiftLanguageMode(.v5)]
