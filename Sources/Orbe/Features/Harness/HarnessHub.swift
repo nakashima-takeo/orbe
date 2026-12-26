@@ -1,4 +1,5 @@
 import Foundation
+import OrbeJobCore
 
 @MainActor
 final class HarnessHub: HarnessSessionHost {
@@ -85,6 +86,12 @@ final class HarnessHub: HarnessSessionHost {
   private(set) var hasEstablishedConnection = false
   var closing = false
   var isClosing: Bool { closing }
+  var originEnvironment: [String: String] {
+    switch origin {
+    case .manual: [:]
+    case .job: [JobEnvironmentName.workspace.rawValue: workspaceId.uuidString]
+    }
+  }
   var isShutdownComplete = false
   var didRecordClosure = false
 

@@ -178,6 +178,7 @@ extension HarnessSession {
       arguments: command.arguments,
       cwd: host.cwd,
       environment: command.environment,
+      addedEnvironment: host.originEnvironment,
       systemPrompt: systemPrompt,
       mcpServers: mcp.servers,
       initialModel: initialModel,
@@ -201,7 +202,8 @@ extension HarnessSession {
     harnessServer: HarnessMCPServer,
     command: HarnessAdapterCommand
   ) -> HarnessResolvedMCPServers {
-    let control = HarnessControlMCPServer.spec(bridgeBinaryPath: harnessServer.bridgeBinaryPath)
+    let control = HarnessControlMCPServer.spec(
+      bridgeBinaryPath: harnessServer.bridgeBinaryPath, originEnvironment: host.originEnvironment)
     let external = host.contextProvider.resolveMCPServers(
       searchPATH: command.environment?["PATH"])
     return HarnessResolvedMCPServers(
