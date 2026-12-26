@@ -2,7 +2,7 @@ import AppKit
 
 struct HarnessInlineSegment: Equatable {
   let text: String
-  let style: HarnessMarkdownInlineStyle
+  let style: MarkdownInlineStyle
   let link: HarnessInlineLinkTarget?
   let chipId: Int?
   let linkId: Int?
@@ -39,15 +39,15 @@ enum HarnessInlineCodeSpacing {
     var segments: [HarnessInlineSegment] = []
     segments.reserveCapacity(runs.count * 2)
     var nextChipId = 0
-    var nextFallbackLinkId = (runs.compactMap(\.linkId).max() ?? -1) + 1
+    var nextFallbackLinkId = (runs.compactMap { $0.link?.id }.max() ?? -1) + 1
     for (index, run) in runs.enumerated() {
       let isCode = run.style.contains(.code)
       let chipId: Int? = isCode ? nextChipId : nil
       if isCode { nextChipId += 1 }
-      let link = run.link.flatMap { target(of: $0, resolvedPaths: resolvedPaths) }
+      let link = run.link.flatMap { target(of: $0.link, resolvedPaths: resolvedPaths) }
       let linkId: Int?
       if link != nil {
-        if let assigned = run.linkId {
+        if let assigned = run.link?.id {
           linkId = assigned
         } else {
           linkId = nextFallbackLinkId
