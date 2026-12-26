@@ -44,4 +44,26 @@ final class MarkdownHTMLTests: OrbeTestCase {
     let done = MarkdownHTML("- [x] 済んだ作業\n").html
     XCTAssertTrue(done.contains("checked"), done)
   }
+
+  func testRawHTMLWithCombiningMarksStaysConfinedInsideOrbeHTML() throws {
+    let blockSource =
+      "<div>a<\u{0301}b &\u{0301}c >\u{0308} '\u{0308} \"\u{FE0F} "
+      + "\u{0600}</orbe-html><img src=x onerror=1>\u{0600}&</div>\n"
+    let blockHTML = MarkdownHTML(blockSource).html
+    let blockDoc = try XMLDocument(xmlString: "<root>\(blockHTML)</root>", options: [])
+    let blockWrappers = try blockDoc.nodes(forXPath: "//orbe-html")
+    XCTAssertEqual(blockWrappers.count, 1, "生 HTML ブロックが </orbe-html> で脱出されない")
+    XCTAssertEqual(try blockDoc.nodes(forXPath: "//img | //div").count, 0)
+    let blockLiteral = try XCTUnwrap(blockWrappers.first?.stringValue)
+    XCTAssertEqual(Data(blockLiteral.utf8), Data(blockSource.utf8))
+
+    let inlineRaw =
+      "<!-- <\u{0308}/orbe-html> &\u{FE0F} '\u{0301} \"\u{0301} \u{0600}</orbe-html> -->"
+    let inlineHTML = MarkdownHTML("前\(inlineRaw)後\n").html
+    let inlineDoc = try XMLDocument(xmlString: "<root>\(inlineHTML)</root>", options: [])
+    let inlineWrappers = try inlineDoc.nodes(forXPath: "//orbe-html")
+    XCTAssertEqual(inlineWrappers.count, 1, "インライン生 HTML も結合文字で封じ込めを破られない")
+    let inlineLiteral = try XCTUnwrap(inlineWrappers.first?.stringValue)
+    XCTAssertEqual(Data(inlineLiteral.utf8), Data(inlineRaw.utf8))
+  }
 }
