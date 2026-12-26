@@ -116,6 +116,26 @@ extension HarnessAutoFallbackEngineTests {
     }
   }
 
+  func testUsageNotesDoNotExtendTheCycleOrReleaseTheRecoveryWait() throws {
+    let models = ["fake-small", "fake-large"]
+    func chain(note: String) -> [HarnessFallbackCandidate] {
+      models.map { HarnessFallbackCandidate(kind: .claude, model: $0, note: note) }
+    }
+    let (hub, world) = try startHub(chain: chain(note: "設計"))
+    defer { Support.shutdown(hub) }
+    hub.submitHuman("!prompt-error -32003 {}")
+    pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
+    XCTAssertEqual(Probe.modelSwitches(hub).count, 1, "用途メモがあっても優先順は 1 周まで")
+
+    world.chain = chain(note: "実装")
+    hub.handleFallbackPolicyChange(.config(.fallbackPriorities))
+    XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe, "用途メモの書き換えでは再判定しない")
+
+    world.chain.append(Support.fake(.codex))
+    hub.handleFallbackPolicyChange(.config(.fallbackPriorities))
+    XCTAssertNotNil(hub.rootSession.recoveryWait?.pendingProbe, "対照: 候補を足すと再判定する")
+  }
+
   func testClaudeHandoffFromRecoveryIsVerifiedAndAbandonedWhenStillExhausted() throws {
     let exhaustedJSON =
       #"{"pools":[{"poolId":"plan","state":"exhausted","meters":["#
