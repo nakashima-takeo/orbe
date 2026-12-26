@@ -83,23 +83,90 @@ extension HarnessEngineTests {
     XCTAssertEqual(Array(shownDeliveries(hub).dropFirst()), [["子の報告"], ["/x"]])
   }
 
-  func testInterruptNoticeWaitsForNextOrdinaryInputWhenSlashInputComesFirst() throws {
+  func testInterruptNoticeWaitsForNextOrdinaryInputAcrossSlashInputAndRestart() throws {
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    let registry = HarnessHubRegistry(store: store)
+    defer { Support.shutdownAll(registry) }
     let log = HarnessPromptLog()
-    let hub = try startHub(kind: .claude, log: log)
-    defer { Support.shutdown(hub) }
-    hub.submitHuman("!hang")
-    pumpMain(until: { log.texts.count == 1 }, timeout: Support.timeout, "1 回目が CLI に届く")
-    hub.interrupt()
+    let launcher = Support.fakeLauncher(defaultArgs: log.launchArguments)
+    let id = UUID().uuidString
+    var hub = try Support.awaitMain {
+      try await registry.openNew(Support.makeOptions(conversationId: id, launcher: launcher))
+    }
+    func deliver(_ text: String) -> String? {
+      let next = Support.outcomeCount(in: hub) + 1
+      hub.submitHuman(text)
+      Support.waitForOutcomes(in: hub, atLeast: next)
+      return log.texts.last
+    }
+    func interruptThenDeliverSlashInput() {
+      let next = Support.outcomeCount(in: hub) + 1
+      hub.submitHuman("!hang")
+      pumpMain(
+        until: { log.texts.last?.contains("!hang") == true }, timeout: Support.timeout,
+        "中断対象の発言が CLI に届く")
+      hub.interrupt()
+      Support.waitForOutcomes(in: hub, atLeast: next)
+      XCTAssertEqual(deliver("/compact"), "/compact")
+    }
+    func restart() throws {
+      Support.awaitMainVoid { await registry.shutdown(conversationId: id) }
+      hub = try Support.awaitMain {
+        try await registry.openResumed(
+          conversationId: id, options: Support.makeResumeOptions(launcher: launcher))
+      }
+    }
+    let notice = HarnessMessages.notice(cause: .interrupt).text
+
+    interruptThenDeliverSlashInput()
+    XCTAssertEqual(deliver("続き")?.contains(notice), true)
+
+    interruptThenDeliverSlashInput()
+    try restart()
+    XCTAssertEqual(deliver("再開")?.contains(notice), true, "再起動しても、残した通知が届く")
+
+    XCTAssertEqual(deliver("/compact"), "/compact")
+    try restart()
+    XCTAssertEqual(deliver("続行"), "続行", "届いた通知を、再起動の後にもう一度届けない")
+  }
+
+  func testReportHeldBackBySlashInputIsDeliveredAfterForcedTermination() throws {
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    let registry = HarnessHubRegistry(store: store)
+    defer { Support.shutdownAll(registry) }
+    let id = UUID().uuidString
+    let savedAt = Date(timeIntervalSince1970: 1_800_000_000)
+    let report = HarnessMessages.childDone(childId: "s2", role: nil, body: "子の報告", group: nil)
+    let human = { (text: String) in
+      HarnessEntry.delivered(items: [.init(from: HarnessMessages.humanMessage(text))])
+    }
+    XCTAssertTrue(
+      store.syncConversation(
+        .init(
+          conversationId: id, cwd: TestScratch.caseDir.path,
+          workspaceId: Support.defaultWorkspaceId, workspaceRootPath: TestScratch.caseDir.path,
+          title: "", createdAt: savedAt, updatedAt: savedAt, clearClosure: false,
+          sessions: [
+            .init(
+              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              model: nil, agentSessionId: "a1", startSeq: 0,
+              newEntries: [
+                human("A"), .undelivered(items: [report]), .cancelled(cause: .exit, waits: []),
+                human("/x"),
+              ])
+          ])))
+
+    let hub = try Support.awaitMain {
+      try await registry.openResumed(conversationId: id, options: Support.makeResumeOptions())
+    }
+    hub.submitHuman("続き")
     Support.waitForOutcomes(in: hub, atLeast: 1)
 
-    hub.submitHuman("/compact")
-    Support.waitForOutcomes(in: hub, atLeast: 2)
-    XCTAssertEqual(log.texts.last, "/compact")
-
-    hub.submitHuman("続き")
-    Support.waitForOutcomes(in: hub, atLeast: 3)
-    let notice = HarnessMessages.notice(cause: .interrupt).text
-    XCTAssertEqual(log.texts.last?.contains(notice), true)
+    XCTAssertEqual(
+      Support.deliveredItems(in: hub, sessionId: "s1").last?.map(\.kind),
+      [.childDone, .notice, .human])
   }
 
   func testStoredListIsUsedUntilConnectionReceivesItsOwn() throws {
