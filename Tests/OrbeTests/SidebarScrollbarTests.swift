@@ -184,21 +184,39 @@ final class SidebarScrollbarTests: OrbeTestCase {
     let tree = try hostTree()
     tree.move(to: 100)
     let pane = tree.pane
+    var active = tree.scroll
     for (name, away, back) in [
       ("中身を替える", { pane.filesPanel = .search }, { pane.filesPanel = .files }),
+      ("画面を替える", { pane.switchScreen(.changes) }, { pane.switchScreen(.files) }),
       ("左の列を閉じる", { pane.toggleSidebar() }, { pane.toggleSidebar() }),
     ] {
       away()
-      pumpMain(until: { self.scrollView(in: pane.sideHost) !== tree.scroll }, "\(name): ツリーが外れる")
+      pumpMain(until: { self.scrollView(in: pane.sideHost) !== active }, "\(name): ツリーが外れる")
       back()
       pumpMain(
         until: {
-          guard let scroll = self.scrollView(in: pane.sideHost), scroll !== tree.scroll else {
+          guard let scroll = self.scrollView(in: pane.sideHost), scroll !== active else {
             return false
           }
           return abs(scroll.documentVisibleRect.minY - 100) < 1
         }, "\(name): 作り直したツリーが前の位置に戻る")
+      active = try XCTUnwrap(scrollView(in: pane.sideHost))
     }
+    active.contentView.scroll(to: .zero)
+    active.reflectScrolledClipView(active.contentView)
+    pane.filesPanel = .search
+    pumpMain(until: { self.scrollView(in: pane.sideHost) !== active }, "先頭へ戻した直後にツリーが外れる")
+    pane.filesPanel = .files
+    pumpMain(
+      until: {
+        guard let scroll = self.scrollView(in: pane.sideHost),
+          scroll !== active, scroll !== pane.searchResults
+        else { return false }
+        return scroll.documentVisibleRect.minY == 0
+      }, "先頭へ戻した直後に隠しても先頭に留まる")
+    nextTurn()
+    XCTAssertEqual(
+      scrollView(in: pane.sideHost)?.documentVisibleRect.minY, 0, "次ターンでも古い位置へ引き戻されない")
   }
 
   func testTheFirstTreeShowsTheRowOfTheCurrentDocument() throws {
