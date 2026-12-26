@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -44,6 +45,27 @@ final class WindowControllerWorkspaceTests: OrbeTestCase {
     XCTAssertEqual(removed, [second])
   }
 
+  func testPaletteSelectsActiveWorkspaceAfterClosingWithoutConfirmation() throws {
+    AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
+    let states = ["origin", "current", "below", "other"].map {
+      WorkspaceState(name: $0, rootPath: "/tmp", activeTab: 0, tabs: [])
+    }
+    WorkspacePersistence.save(
+      WorkspacesFile(
+        version: WorkspacePersistence.version, activeWorkspace: 1, workspaces: states))
+    let wc = WindowController(window: OrbeWindowFake())
+    wc.showWorkspacePalette()
+    nextTurn()
+
+    for name in ["below", "origin", "current"] {
+      try wc.requestWorkspaceCloseFromPalette(name)
+
+      XCTAssertNil(wc.window.attachedSheet, name)
+      XCTAssertFalse(wc.workspaces.contains { $0.name == name }, name)
+      try wc.assertActiveWorkspaceSelected()
+    }
+  }
+
   func testPalettePinsHomeThenOriginWorkspace() throws {
     let t1 = Date(timeIntervalSinceReferenceDate: 1_000)
     let t2 = Date(timeIntervalSinceReferenceDate: 2_000)
@@ -62,8 +84,11 @@ final class WindowControllerWorkspaceTests: OrbeTestCase {
           home, state("origin", t1), state("never", nil), state("older", t2), state("newer", t3),
         ], homeWorkspaceId: home.id))
 
+    AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
     let wc = WindowController()
     wc.showWorkspacePalette()
+    try wc.assertActiveWorkspaceSelected()
+    pumpMain(until: { wc.window.firstResponder is NSTextView }, "一覧の絞り込み欄にフォーカスが移る")
     let rows = try XCTUnwrap(wc.model.workspacePalette?.render.rows)
     let names = rows.dropLast().map(\.label)
     XCTAssertEqual(
