@@ -83,22 +83,28 @@ extension HarnessConversationStore {
     }
   }
 
-  func finalizeTabClose(conversationId: UUID) {
-    let scope = HarnessConversationScope.conversation(conversationId)
-    let pending = pendingComposerDrafts[scope]
-    removePendingComposerDraft(scope: scope)
+  func finalizeTabClose(conversationId: UUID, isHeldByJob: Bool) {
     guard isAvailable else { return }
+    let scope = HarnessConversationScope.conversation(conversationId)
     let id = conversationId.uuidString
-    let hasConversation = (try? read(id) { try $0.hasConversation(id: id) }) ?? true
-    if !hasConversation {
-      writeDraftData("delete drafts for \(id)") {
-        try $0.deleteConversationDraftData(conversationId: id)
+    do {
+      if !isHeldByJob, try !read(id, { try $0.hasConversation(id: id) }) {
+        removePendingComposerDraft(scope: scope)
+        writeDraftData("delete drafts for \(id)") {
+          try $0.deleteConversationDraftData(conversationId: id)
+        }
+        return
       }
-    } else if let pending {
-      writeDraftData("save composer draft for \(id)") {
-        try $0.replaceComposerDraft(pending, scope: scope)
-      }
+    } catch {
+      faultIfBroken(error)
+      guard isAvailable else { return }
+      NSLog("%@", "[harness] failed to check conversation \(id): \(error)")
     }
+    guard let pending = pendingComposerDrafts[scope] else { return }
+    let saved = writeDraftData("save composer draft for \(id)") {
+      try $0.replaceComposerDraft(pending, scope: scope)
+    }
+    if saved { removePendingComposerDraft(scope: scope) }
   }
 
   @discardableResult

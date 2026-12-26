@@ -97,7 +97,7 @@ extension HarnessConversationStoreTests {
       XCTAssertTrue(store.isJobConversation(id))
     }
     store.scheduleComposerDraftSave("書きかけ", scope: scope)
-    store.finalizeTabClose(conversationId: id)
+    store.finalizeTabClose(conversationId: id, isHeldByJob: false)
     XCTAssertEqual(try store.requireDatabase().loadComposerDraft(scope: scope), "書きかけ")
     unsaved.passRetryInterval()
 

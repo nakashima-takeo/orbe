@@ -179,6 +179,46 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(try database.loadComposerDraft(scope: scope), "本文")
   }
 
+  func testTabCloseDisconnectsOnCorruptionBeforeWritingDrafts() throws {
+    var faults: [String] = []
+    let store = openStore(onFault: { faults.append($0) })
+    defer { store.close() }
+    let id = UUID()
+    let scope = HarnessConversationScope.conversation(id)
+    let database = try store.requireDatabase()
+    store.saveStash(Self.items, scope: scope)
+    try database.upsertComposerDraft("保存済み", scope: scope)
+    store.scheduleComposerDraftSave("編集中", scope: scope)
+    store.unsavedChanges[id.uuidString] = .init(contents: [
+      { _ in throw HarnessConversationDatabase.corrupt("broken conversation") }
+    ])
+
+    store.finalizeTabClose(conversationId: id, isHeldByJob: false)
+
+    XCTAssertFalse(store.isAvailable)
+    XCTAssertEqual(faults.count, 1)
+    XCTAssertTrue(store.pendingComposerDrafts.isEmpty)
+    XCTAssertEqual(try database.loadStash(scope: scope), Self.items)
+    XCTAssertEqual(try database.loadComposerDraft(scope: scope), "保存済み")
+  }
+
+  func testTabClosePreservesDraftsWhenConversationLookupFailsTemporarily() throws {
+    let store = openStore()
+    defer { store.close() }
+    let database = try store.requireDatabase()
+    let id = UUID()
+    let scope = HarnessConversationScope.conversation(id)
+    store.saveStash(Self.items, scope: scope)
+    store.scheduleComposerDraftSave("編集中", scope: scope)
+    try database.db.exec("ALTER TABLE conversations RENAME TO unreadable")
+
+    store.finalizeTabClose(conversationId: id, isHeldByJob: false)
+
+    XCTAssertTrue(store.isAvailable)
+    XCTAssertEqual(try database.loadStash(scope: scope), Self.items)
+    XCTAssertEqual(try database.loadComposerDraft(scope: scope), "編集中")
+  }
+
   func testReadingCorruptStashDisconnectsTheStoreAndStopsDraftReads() throws {
     let store = openStore()
     defer { store.close() }

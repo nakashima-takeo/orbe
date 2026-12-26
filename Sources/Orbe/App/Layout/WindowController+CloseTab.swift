@@ -139,7 +139,8 @@ extension WindowController {
         let conversationId = body.conversationId.uuidString
         body.hostView.streamModel?.flushComposerDraftForPersistence()
         body.detachForClose()
-        if !harnessHubRegistry.isHeldByJob(conversationId: conversationId) {
+        let heldByJob = harnessHubRegistry.isHeldByJob(conversationId: conversationId)
+        if !heldByJob {
           harnessHubRegistry.beginShutdown(
             conversationId: conversationId,
             closure: HarnessConversationClosure(
@@ -149,7 +150,8 @@ extension WindowController {
             matchingWorkspaceId: workspace.id
           )
         }
-        harnessConversationStore.finalizeTabClose(conversationId: body.conversationId)
+        harnessConversationStore.finalizeTabClose(
+          conversationId: body.conversationId, isHeldByJob: heldByJob)
       }
       rescheduleFallbackRecoveryCheck()
     }
