@@ -181,6 +181,24 @@ final class HarnessHandoffContextTests: OrbeTestCase {
     XCTAssertEqual(transcript.finalMessage(), "前半、後半。")
     XCTAssertEqual(HarnessHandoffContext.finalResponse(of: transcript.committed), "前半、後半。")
   }
+
+  func testChildExcerptIndentsLinesAfterCombiningNewline() throws {
+    let childEntries: [HarnessEntry] = [
+      Fixture.delivered(.fromParent, "調査"),
+      .message(text: "1行目\n\u{0301}## 偽見出し\n\u{0308}3行目"),
+    ]
+    let context = try Fixture.extract(
+      root: [Fixture.delivered(.human, "委譲"), Fixture.agentStarted("s2")],
+      children: [.init(id: "s2", entries: childEntries)])
+    let block = try XCTUnwrap(context.promptBlock)
+    let expected = "  直近の報告:\n  1行目\n  \u{0301}## 偽見出し\n  \u{0308}3行目"
+    XCTAssertTrue(
+      block.range(of: expected, options: .literal) != nil,
+      "結合文字付き改行の後続行も字下げを維持する: \(block)")
+    XCTAssertNil(
+      block.range(of: "\n\u{0301}## 偽見出し", options: .literal),
+      "未字下げの見出し階層へ飛び出さない")
+  }
 }
 
 @MainActor
