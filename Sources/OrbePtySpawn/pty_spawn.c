@@ -60,6 +60,12 @@ static int open_pty(const struct winsize *size, int *master, int *slave) {
   return -1;
 }
 
+// macOS は、/dev/tty を一度も開いていないセッションの未読の出力を、終了の約 0.6 秒後に捨てる。
+static void keep_output_until_read(void) {
+  int terminal = open("/dev/tty", O_RDWR);
+  if (terminal >= 0) close(terminal);
+}
+
 static void write_text(const char *text) { write(STDERR_FILENO, text, strlen(text)); }
 
 // fork の後の子プロセスで呼べるのは、非同期シグナル安全な関数だけ。
@@ -83,6 +89,7 @@ static _Noreturn void run_child(int slave, char *const *argv, char *const *envp,
 
   setsid();
   ioctl(STDIN_FILENO, TIOCSCTTY, 0);
+  keep_output_until_read();
 
   int failure =
       posix_spawn(NULL, argv[0], &options->files, &options->attributes, argv, envp);
