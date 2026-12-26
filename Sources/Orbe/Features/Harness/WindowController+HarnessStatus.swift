@@ -105,6 +105,7 @@ extension WindowController {
     }
     window.onKeyDown = { [weak self] event in
       guard let self else { return false }
+      if self.handleUpdateChangesKeyDown(event) { return true }
       if self.handleHarnessStashPopoverKeyDown(event) { return true }
       guard self.activeHarnessOwnsKeyRouting else { return false }
       return self.activeTab?.harnessBody?.hostView.handleLocalKeyDown(event) ?? false

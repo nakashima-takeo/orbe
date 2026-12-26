@@ -36,4 +36,21 @@ extension WindowController {
     model.settingsPalette?.drillIntoUpdate()
     updateState.onCheckNow()
   }
+
+  func handleUpdateChangesKeyDown(_ event: NSEvent) -> Bool {
+    guard model.overlay == .updateChanges else { return false }
+    let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+      .subtracting(.capsLock)
+    switch event.keyCode {
+    case 53 where modifiers.isEmpty:
+      if !event.isARepeat { dismissUpdateChanges() }
+      return true
+    case 36 where modifiers.isEmpty,
+      76 where modifiers.subtracting(.numericPad).isEmpty:
+      if !event.isARepeat { updateState.onRestartNow() }
+      return true
+    default:
+      return false
+    }
+  }
 }
