@@ -31,6 +31,10 @@ struct HarnessSlashInput {
   }
 }
 
+extension HarnessDeliveredItem {
+  var isCLICommandInput: Bool { kind == .human && HarnessSlashInput(shown) != nil }
+}
+
 extension HarnessDelivery {
   var cliCommandInput: HarnessSlashInput? {
     kind == .human && !escapesCommands ? HarnessSlashInput(text) : nil

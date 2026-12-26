@@ -284,15 +284,21 @@ final class HarnessTranscript {
     return false
   }
 
-  func trailingUndelivered() -> [HarnessDelivery] {
-    for entry in committed.reversed() {
-      switch entry {
-      case .undelivered(let items): return items
-      case .delivered, .outcome: return []
-      default: continue
-      }
+  func undeliveredForNextTurn() -> [HarnessDelivery] {
+    let entries = committed.reversed().prefix { entry in
+      guard case .delivered(let items) = entry else { return true }
+      return items.count == 1 && items[0].isCLICommandInput
     }
-    return []
+    let undelivered = entries.lazy.compactMap { entry -> [HarnessDelivery]? in
+      if case .undelivered(let items) = entry { items } else { nil }
+    }.first
+    let cancelCause = entries.lazy.compactMap { entry -> HarnessCancelCause? in
+      switch entry {
+      case .cancelled(let cause, _), .outcome(.cancelled(let cause)): cause
+      default: nil
+      }
+    }.first
+    return (undelivered ?? []) + (cancelCause.map { [HarnessMessages.notice(cause: $0)] } ?? [])
   }
 
   func appendEntry(_ entry: HarnessEntry, into effect: inout Effect) {
