@@ -66,10 +66,10 @@ extension WindowController {
   }
 
   private func scheduleHiddenMounts(for ws: Workspace) {
-    guard ws.tabs.contains(where: { $0.tabFace == nil }) else { return }
+    guard ws.tabs.contains(where: { $0.isTerminal && $0.tabFace == nil }) else { return }
     DispatchQueue.main.async { [weak self, weak ws] in
       guard let self, let ws, self.current === ws else { return }
-      guard let tab = ws.tabs.first(where: { $0.tabFace == nil }) else { return }
+      guard let tab = ws.tabs.first(where: { $0.isTerminal && $0.tabFace == nil }) else { return }
       self.mountTab(tab, in: ws)
       self.scheduleHiddenMounts(for: ws)
     }
