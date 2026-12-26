@@ -67,6 +67,15 @@ let package = Package(
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(
+      name: "OrbeTerminalCore",
+      swiftSettings: [.swiftLanguageMode(.v6)]
+    ),
+    .target(
+      name: "OrbeTerminalHost",
+      dependencies: ["GhosttyVt", "OrbeTerminalCore"],
+      swiftSettings: [.swiftLanguageMode(.v6)]
+    ),
+    .target(
       name: "OrbeEditorCore",
       dependencies: [
         .product(name: "TreeSitter", package: "tree-sitter"),
@@ -103,6 +112,7 @@ let package = Package(
         "OrbeJobCore",
         "OrbeEditorCore",
         "OrbeEditorEngine",
+        "OrbeTerminalCore",
         .product(name: "Markdown", package: "swift-markdown"),
         .product(name: "cmark-gfm", package: "swift-cmark"),
         .product(name: "cmark-gfm-extensions", package: "swift-cmark"),
