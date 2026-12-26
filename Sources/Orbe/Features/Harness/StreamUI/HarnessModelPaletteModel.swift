@@ -100,7 +100,10 @@ final class HarnessModelPaletteModel {
 
   func fetchModels(for kind: HarnessAgentKind, force: Bool) {
     guard let store = target.modelProbeStore else { return }
-    Task { @MainActor in _ = await store.fetchModelsAfterInstall(for: kind, force: force) }
+    Task { @MainActor in
+      _ = await store.fetchModelsAfterInstall(
+        for: kind, condition: force ? .always : .modelsMissing)
+    }
   }
 
   @discardableResult

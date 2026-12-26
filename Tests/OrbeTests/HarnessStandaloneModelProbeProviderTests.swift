@@ -60,7 +60,7 @@ final class HarnessStandaloneModelProbeProviderTests: OrbeTestCase {
       """
 
     XCTAssertEqual(
-      HarnessAgyModelsParse.parse(Data(output.utf8)),
+      HarnessAgyModelsParse.parse(Data(output.utf8))?.options,
       [
         HarnessACPSelectOption(value: "gemini-3-pro", name: "Gemini 3 Pro"),
         HarnessACPSelectOption(value: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)"),

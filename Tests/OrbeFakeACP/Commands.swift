@@ -38,7 +38,7 @@ func runPromptScript(server: FakeACPServer, session: FakeSession, text: String) 
     case "!hang":
       session.waitForCancel()
       return .stop("cancelled")
-    case "!config-update", "!commands-update":
+    case "!config-update", "!effort-update", "!commands-update":
       settingsUpdateCommand(command, rest, server, session)
     case "!stop":
       if !rest.isEmpty { stopReason = rest }

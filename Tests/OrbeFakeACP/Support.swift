@@ -20,6 +20,14 @@ struct FakeACPConfig {
       }
     }
 
+    var effortConfigId: String {
+      switch self {
+      case .claude: "effort"
+      case .codex: "reasoning_effort"
+      case .agy: "thought_level"
+      }
+    }
+
     var initialMode: String {
       switch self {
       case .claude, .agy: "default"
@@ -49,6 +57,12 @@ struct FakeACPConfig {
   var scriptsByMention: [String: String] = [:]
   var commandsJSON: String?
   var dumpPromptsPath: String?
+  var dumpRequestsPath: String?
+  var efforts: [String: FakeModelEfforts] = [:]
+  var cliEffort: String?
+  var rejectedEffort: String?
+  var optionsDelay: TimeInterval = 0
+  var effortDelay: TimeInterval = 0
 
   static func parse(_ arguments: [String]) -> FakeACPConfig {
     var config = FakeACPConfig()
@@ -98,11 +112,27 @@ struct FakeACPConfig {
           config.quotaJSON = try? String(contentsOfFile: path, encoding: .utf8)
         }
       default:
-        break
+        config.parseEffortArgument(arg, nextValue: nextValue)
       }
       index += 1
     }
     return config
+  }
+
+  private mutating func parseEffortArgument(_ arg: String, nextValue: () -> String?) {
+    switch arg {
+    case "--dump-requests": dumpRequestsPath = nextValue()
+    case "--efforts-json":
+      efforts =
+        nextValue().flatMap {
+          try? JSONDecoder().decode([String: FakeModelEfforts].self, from: Data($0.utf8))
+        } ?? [:]
+    case "--cli-effort": cliEffort = nextValue()
+    case "--reject-effort": rejectedEffort = nextValue()
+    case "--options-delay": optionsDelay = nextValue().flatMap(TimeInterval.init) ?? 0
+    case "--effort-delay": effortDelay = nextValue().flatMap(TimeInterval.init) ?? 0
+    default: break
+    }
   }
 }
 
@@ -139,6 +169,8 @@ final class FakeSession {
   let mcpServer: MCPServerConfig?
   var model: String
   var mode: String
+  var effort: String?
+  var isEffortExplicit = false
 
   private let cancelCondition = NSCondition()
   private var cancelled = false
@@ -148,7 +180,8 @@ final class FakeSession {
     resumed: Bool,
     params: [String: Any],
     initialModel: String,
-    initialMode: String
+    initialMode: String,
+    initialEffort: String?
   ) {
     self.id = id
     self.resumed = resumed
@@ -157,6 +190,7 @@ final class FakeSession {
     self.meta = params["_meta"]
     self.model = initialModel
     self.mode = initialMode
+    self.effort = initialEffort
     self.mcpServers = params["mcpServers"] as? [Any] ?? []
     if let servers = params["mcpServers"] as? [[String: Any]],
       let harness = servers.first(where: { $0["name"] as? String == "orbeharness" }),

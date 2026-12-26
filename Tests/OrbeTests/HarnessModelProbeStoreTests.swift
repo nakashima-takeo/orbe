@@ -29,7 +29,8 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
   ) -> Task<HarnessModelProbeResult, Never> {
     Task { @MainActor in
       await runtime.modelProbeStore.fetchModels(
-        for: kind, customAdapterCommand: command, force: force)
+        for: kind, customAdapterCommand: command,
+        condition: force ? .always : .modelsMissing)
     }
   }
 

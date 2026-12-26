@@ -77,24 +77,27 @@ enum HarnessACPDecode {
     }
     let name = obj["name"]?.stringValue ?? id
     let category = obj["category"]?.stringValue
-    var flattened: [HarnessACPSelectOption] = []
-    for entry in rawOptions {
-      guard let entryObj = entry.objectValue else { continue }
-      if let nested = entryObj["options"]?.arrayValue {
-        for sub in nested {
-          if let option = decodeSelectOption(sub) { flattened.append(option) }
-        }
-      } else if let option = decodeSelectOption(entry) {
-        flattened.append(option)
-      }
+    let entries = selectOptions(rawOptions)
+    var descriptions: [String: String] = [:]
+    for entry in entries {
+      guard let value = entry["value"]?.stringValue,
+        let description = entry["description"]?.stringValue
+      else { continue }
+      let sanitized = HarnessTextSanitizer.sanitizeTitle(description)
+      if !sanitized.isEmpty { descriptions[value] = sanitized }
     }
     return HarnessACPConfigOption(
       id: id,
       name: name,
       category: category,
       currentValue: currentValue,
-      options: flattened
+      options: entries.compactMap(decodeSelectOption),
+      descriptions: descriptions
     )
+  }
+
+  static func selectOptions(_ array: [HarnessJSONValue]) -> [HarnessJSONValue] {
+    array.flatMap { $0["options"]?.arrayValue ?? [$0] }
   }
 
   private static func decodeSelectOption(_ value: HarnessJSONValue) -> HarnessACPSelectOption? {

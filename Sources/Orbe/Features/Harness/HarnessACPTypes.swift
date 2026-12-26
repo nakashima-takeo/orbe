@@ -219,6 +219,7 @@ struct HarnessACPConfigOption: Equatable, Sendable {
   let category: String?
   let currentValue: String
   let options: [HarnessACPSelectOption]
+  let descriptions: [String: String]
 }
 
 struct HarnessModelChoice: Equatable, Sendable {

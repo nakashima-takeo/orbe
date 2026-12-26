@@ -18,6 +18,13 @@ final class StubHarnessModelProbeProvider: HarnessModelProbeProvider, @unchecked
     return outcomes.get()[kind] ?? .unavailable("未対応です。")
   }
 
+  func fetchCLIEffort(
+    _ query: HarnessCLIEffortQuery,
+    customAdapterCommand: String?
+  ) async -> String? {
+    nil
+  }
+
   func signalImmediateStopAll() {}
 }
 

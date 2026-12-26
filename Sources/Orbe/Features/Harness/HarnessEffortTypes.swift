@@ -3,7 +3,39 @@ struct HarnessEffortOption: Codable, Equatable, Sendable {
   let detail: String?
 }
 
+extension [HarnessEffortOption] {
+  func option(_ value: String) -> HarnessEffortOption? {
+    first { $0.value == value }
+  }
+}
+
 struct HarnessEffortCandidates: Equatable, Sendable {
   let options: [HarnessEffortOption]
   let recommended: String?
+
+  init(options: [HarnessEffortOption], recommended: String?) {
+    self.options = options
+    self.recommended = recommended.flatMap { options.option($0)?.value }
+  }
+}
+
+struct HarnessReportedEffort: Equatable, Sendable {
+  let configId: String
+  let value: String
+  let options: [HarnessEffortOption]
+
+  init?(_ configOptions: [HarnessACPConfigOption]) {
+    guard let option = configOptions.first(where: { $0.category == "thought_level" }) else {
+      return nil
+    }
+    let options = option.options.filter { HarnessIdentifier.isValidModelName($0.value) }
+    guard !options.isEmpty, HarnessIdentifier.isValidModelName(option.currentValue) else {
+      return nil
+    }
+    configId = option.id
+    value = option.currentValue
+    self.options = options.map {
+      HarnessEffortOption(value: $0.value, detail: option.descriptions[$0.value])
+    }
+  }
 }
