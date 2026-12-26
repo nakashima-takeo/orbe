@@ -72,18 +72,15 @@ struct HarnessSettingsContext {
 
   func fallbackPolicy(
     conditions: EffectiveSettings,
-    adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]?,
-    catalog: HarnessModelCatalogSnapshot? = nil
+    adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]?
   ) -> HarnessFallbackPolicyContext {
-    let hints = resolveQuotaModelHints()
-      .overriding(with: catalog?.entry(for: .claude).options ?? [])
-    return HarnessFallbackPolicyContext(
+    HarnessFallbackPolicyContext(
       threshold: conditions.harnessFallbackThreshold,
       overagePolicy: conditions.harnessFallbackOverage,
       reservedPools: configStore.reservedPools,
       quotasByKind: usageStore?.quotasByKind ?? [:],
       adapterStatuses: adapterStatuses,
-      modelHints: hints,
+      modelHints: resolveQuotaModelHints(),
       now: usageStore?.now() ?? Date())
   }
 

@@ -98,8 +98,7 @@ final class HarnessFallbackChainEditor {
     let catalog = context.modelCatalog(settings: host.effectiveWorkspaceSettings)
     let statuses = Dictionary(
       uniqueKeysWithValues: catalog.entries.map { ($0.kind, $0.adapterStatus) })
-    let policy = context.fallbackPolicy(
-      conditions: conditions(), adapterStatuses: statuses, catalog: catalog)
+    let policy = context.fallbackPolicy(conditions: conditions(), adapterStatuses: statuses)
     let resolvedGlobal = config.resolveGlobalFallbackPriority(workspaceId: context.workspaceId)
     let inheritedSummary: String
     let emptyLabel: String
