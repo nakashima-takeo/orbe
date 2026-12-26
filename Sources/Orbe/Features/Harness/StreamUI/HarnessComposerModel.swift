@@ -343,13 +343,15 @@ extension HarnessComposerModel {
     let modelCommand =
       hasInquiries
       ? [] : [HarnessSlashCandidate(name: Self.modelCommandName, description: "", kind: .command)]
-    let all = modelCommand + (loadedSlashSkills ?? []) + cliSlashCandidates()
+    let cli = cliSlashCandidates(query: query)
+    let all = modelCommand + (loadedSlashSkills ?? []) + cli.listed
     let filtered =
       query.isEmpty
       ? all
       : {
         let matching = all.filter { $0.name.lowercased().contains(query) }
-        return matching.filter { $0.name.lowercased().hasPrefix(query) }
+        return cli.hiddenWithFullName
+          + matching.filter { $0.name.lowercased().hasPrefix(query) }
           + matching.filter { !$0.name.lowercased().hasPrefix(query) }
       }()
     if slashCandidates != filtered { slashCandidates = filtered }
@@ -357,13 +359,20 @@ extension HarnessComposerModel {
       previousName.flatMap { name in filtered.firstIndex { $0.name == name } } ?? 0
   }
 
-  private func cliSlashCandidates() -> [HarnessSlashCandidate] {
-    guard let loadedSlashSkills, let source = stream?.cliCommandSource else { return [] }
+  private func cliSlashCandidates(
+    query: String
+  ) -> (listed: [HarnessSlashCandidate], hiddenWithFullName: [HarnessSlashCandidate]) {
+    guard let loadedSlashSkills, let source = stream?.cliCommandSource else { return ([], []) }
     let orbeNames = Set(loadedSlashSkills.map(\.name)).union([Self.modelCommandName])
-    return source.commands.filter { !orbeNames.contains($0.name) }.map { command in
+    let commands = source.commands.filter { !orbeNames.contains($0.name) }
+    let candidate = { (command: HarnessCLICommand) in
       HarnessSlashCandidate(
         name: command.name, description: command.description, kind: .cliCommand(source.kind))
     }
+    return (
+      commands.filter { !$0.isHidden }.map(candidate),
+      commands.filter { $0.isHidden && $0.name.lowercased() == query }.map(candidate)
+    )
   }
 
   static func isSlashToken(_ text: String) -> Bool {

@@ -175,8 +175,9 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
 
   func cliCommands(from available: [HarnessACPAvailableCommand]) -> [HarnessCLICommand] {
     let hidden = hiddenCommandNames
+    let commands = available.compactMap { cliCommand($0, hiding: hidden) }
     var seen: Set<String> = []
-    return available.compactMap { cliCommand($0, hiding: hidden) }
+    return (commands.filter { !$0.isHidden } + commands.filter(\.isHidden))
       .filter { seen.insert($0.name).inserted }
   }
 
@@ -187,11 +188,12 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
       let name = String(available.name.dropFirst())
       guard Self.isCodexSkillMention(name) else { return nil }
       return HarnessCLICommand(
-        name: name, description: available.description, invocation: available.name)
+        name: name, description: available.description, invocation: available.name,
+        isHidden: false)
     }
-    guard !hidden.contains(available.name) else { return nil }
     return HarnessCLICommand(
-      name: available.name, description: available.description, invocation: "/\(available.name)")
+      name: available.name, description: available.description,
+      invocation: "/\(available.name)", isHidden: hidden.contains(available.name))
   }
 
   private static func isCodexSkillMention(_ name: String) -> Bool {

@@ -4,6 +4,7 @@ struct HarnessCLICommand: Equatable, Sendable {
   let name: String
   let description: String
   let invocation: String
+  let isHidden: Bool
 }
 
 struct HarnessSlashInput {
