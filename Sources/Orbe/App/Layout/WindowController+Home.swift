@@ -22,7 +22,7 @@ extension WindowController {
   @MainActor
   private func loadHomeDraftDataIfAvailable(_ body: HarnessTabBody) {
     do {
-      try loadDormantDraftData(body)
+      try restoreDraftDataIfNeeded(body)
     } catch {
       NSLog("%@", "[harness] failed to load Home drafts: \(error)")
     }

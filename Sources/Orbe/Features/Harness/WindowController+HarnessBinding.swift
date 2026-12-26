@@ -11,29 +11,34 @@ extension WindowController {
     let id = body.conversationId.uuidString
     showingLoadFailure(in: body) {
       if let hub = harnessHubRegistry.jobHub(for: id) {
-        do { try loadDormantDraftData(body) } catch HarnessStoreError.databaseUnavailable {}
+        do {
+          try restoreDraftDataIfNeeded(body)
+        } catch {
+          if harnessConversationStore.isAvailable { throw error }
+        }
         body.attachHub(hub)
         return
       }
       do {
         let saved = try harnessConversationStore.loadConversation(id: id)
-        try loadDormantDraftData(body)
+        try restoreDraftDataIfNeeded(body)
         body.applySavedConversation(saved)
         startHarnessResumeIfNeeded(saved: saved, body: body, tab: tab, workspace: workspace)
       } catch HarnessStoreError.conversationNotFound {
-        try loadDormantDraftData(body)
+        try restoreDraftDataIfNeeded(body)
         bindEmptyConversation(body: body, tab: tab, workspace: workspace)
       }
     }
   }
 
   @MainActor
-  func loadDormantDraftData(_ body: HarnessTabBody) throws {
-    guard body.isDormant else { return }
+  func restoreDraftDataIfNeeded(_ body: HarnessTabBody) throws {
+    guard !body.pendingDraftRestoration.isEmpty else { return }
     let stash = try harnessConversationStore.loadStash(scope: body.storageScope)
     let draft = try harnessConversationStore.loadComposerDraft(scope: body.storageScope)
     body.stash.load(stash)
     if let draft { body.hostView.streamModel?.composer.loadPersistedDraft(draft) }
+    body.pendingDraftRestoration.removeAll()
   }
 
   @MainActor

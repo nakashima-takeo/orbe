@@ -12,6 +12,7 @@ final class HarnessTabBody {
 
   let conversationId: UUID
   var storageScope: HarnessConversationScope
+  var pendingDraftRestoration: Set<DraftField> = []
   private(set) var cwd: String {
     didSet { if cwd != oldValue { markBodyChanged() } }
   }
@@ -79,6 +80,7 @@ final class HarnessTabBody {
     self.cwd = cwd
     self.hostView = hostView
     self.binding = binding
+    if case .dormant = binding { pendingDraftRestoration = [.stash, .composer] }
     self.conversationTitle = Self.normalizeTitle(conversationTitle)
     self.rebind = rebind
   }
