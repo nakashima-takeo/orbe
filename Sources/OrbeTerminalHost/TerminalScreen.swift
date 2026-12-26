@@ -101,10 +101,6 @@ final class TerminalScreen {
       to: GhosttyTerminalModeConfig(mode: ghostty_mode_new(2026, false), value: false))
   }
 
-  func text(scrollback: Bool) -> String {
-    fatalError("未実装")
-  }
-
   static func from(_ userdata: UnsafeMutableRawPointer?) -> TerminalScreen {
     Unmanaged<TerminalScreen>.fromOpaque(userdata!).takeUnretainedValue()
   }
