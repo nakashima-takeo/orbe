@@ -14,6 +14,7 @@ extension TerminalScreen {
   }
 
   private var vtSequences: [UInt8]? {
+    guard let unfinished = unfinishedSequence else { return nil }
     var options = GhosttyFormatterTerminalOptions.sized
     options.emit = GHOSTTY_FORMATTER_FORMAT_VT
     options.unwrap = true
@@ -27,7 +28,7 @@ extension TerminalScreen {
     options.extra.screen.protection = true
     options.extra.screen.kitty_keyboard = true
     options.extra.screen.charsets = true
-    guard let screen = formatted(options), let unfinished = unfinishedSequence else { return nil }
+    guard let screen = formatted(options) else { return nil }
     return Array("\u{1b}c".utf8) + screen + unfinished
   }
 
