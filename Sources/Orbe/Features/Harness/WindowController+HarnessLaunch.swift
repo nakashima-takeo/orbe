@@ -52,7 +52,7 @@ extension WindowController {
     let settings = settingsStore.effective(override: workspace?.settingsOverride)
     return MainActor.assumeIsolated {
       .make(
-        settings: settings, workspaceId: workspace?.id, runtime: harnessRuntime,
+        settings: settings, runtime: harnessRuntime,
         adapterStatuses: harnessRuntime.inspectAdapters(settings: settings, path: path))
     }
   }

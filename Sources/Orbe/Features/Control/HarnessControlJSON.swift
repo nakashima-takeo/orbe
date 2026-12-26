@@ -191,34 +191,16 @@ enum HarnessControlJSON {
     }
   }
 
-  static func candidates(_ chain: [HarnessFallbackCandidate]) -> [[String: Any]] {
+  private static func candidates(_ chain: [HarnessFallbackCandidate]) -> [[String: Any]] {
     chain.map { ["cli": $0.kind.rawValue, "model": $0.model] }
   }
 
-  static func globalPriority(_ resolved: HarnessResolvedFallbackPriority) -> [String: Any] {
-    [
-      "effective": candidates(resolved.effective), "source": sourceName(resolved.source),
-      "global": candidates(resolved.globalChain),
-      "workspaceOverride": resolved.workspaceOverride.map { candidates($0) as Any } ?? NSNull(),
-    ]
+  static func priorityList(_ chain: [HarnessFallbackCandidate]) -> [String: Any] {
+    ["chain": candidates(chain)]
   }
 
-  static func rolePriority(_ resolved: HarnessResolvedRoleFallbackPriority) -> [String: Any] {
-    [
-      "effective": candidates(resolved.effectiveChain), "source": sourceName(resolved.source),
-      "roleSpecific": resolved.isRoleSpecific, "global": candidates(resolved.globalRoleChain),
-      "workspaceOverride": resolved.workspaceRoleOverride.map { candidates($0) as Any }
-        ?? NSNull(),
-    ]
-  }
-
-  private static func sourceName(_ source: HarnessFallbackPrioritySource) -> String {
-    switch source {
-    case .workspaceOverride: "workspace"
-    case .global: "global"
-    case .inheritedGlobalFallback: "inheritedGlobal"
-    case .unset: "unset"
-    }
+  static func prioritySet(_ chain: [HarnessFallbackCandidate]) -> [String: Any] {
+    ["ok": true, "chain": candidates(chain)]
   }
 
   static func scope(_ scope: HarnessRepositoryScope) -> [String: Any] {

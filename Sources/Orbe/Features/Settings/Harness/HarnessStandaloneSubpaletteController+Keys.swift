@@ -9,93 +9,31 @@ extension HarnessStandaloneSubpaletteController {
     switch page {
     case .overview: activateRow()
     case .repositoryTrust: trustRepository()
-    case .rolePriority: rolePriority?.activate()
     }
   }
 
   func handleRight() -> Bool {
-    switch page {
-    case .overview:
-      switch selectedRow {
-      case .untrustedGuide, .role: break
-      default: return false
-      }
-      activateRow()
-      return true
-    case .repositoryTrust:
-      return false
-    case .rolePriority:
-      return rolePriority?.right() ?? false
-    }
-  }
-
-  func handleLeft() {
-    if page == .overview {
-      host.returnToRoot()
-    } else {
-      goBack()
-    }
-  }
-
-  func handleEscape() -> Bool {
-    guard page != .overview else { return false }
-    goBack()
+    guard page == .overview, selectedRow == .untrustedGuide else { return false }
+    activateRow()
     return true
   }
 
-  private func goBack() {
-    switch page {
-    case .overview:
-      break
-    case .repositoryTrust:
-      show(.overview, selecting: .row(.untrustedGuide))
-    case .rolePriority(let role):
-      if rolePriority?.closePicker() != true {
-        show(.overview, selecting: .row(.role(role)))
-      }
-    }
+  func handleLeft() {
+    if !handleEscape() { host.returnToRoot() }
+  }
+
+  func handleEscape() -> Bool {
+    guard page == .repositoryTrust else { return false }
+    show(.overview, selecting: .row(.untrustedGuide))
+    return true
   }
 
   func handleDelete() {
-    switch page {
-    case .overview: break
-    case .repositoryTrust: revokeRepository()
-    case .rolePriority: rolePriority?.delete()
-    }
-  }
-
-  func handleTab(forward: Bool) -> Bool {
-    guard case .rolePriority = page else { return false }
-    return rolePriority?.toggleScope() ?? false
-  }
-
-  func handleTapSegment(_ index: Int) {
-    guard case .rolePriority = page else { return }
-    rolePriority?.tapSegment(index)
-  }
-
-  func handleOptionUp() -> Bool { moveRolePriorityRow(up: true) }
-  func handleOptionDown() -> Bool { moveRolePriorityRow(up: false) }
-
-  private func moveRolePriorityRow(up: Bool) -> Bool {
-    guard case .rolePriority = page else { return false }
-    return rolePriority?.move(up: up) ?? false
-  }
-
-  func handleQueryChange() {
-    guard case .rolePriority = page else { return }
-    rolePriority?.queryChanged()
+    if page == .repositoryTrust { revokeRepository() }
   }
 
   private func activateRow() {
-    guard let row = selectedRow, host.isRowEnabled(at: host.selectedIndex) else { return }
-    switch row {
-    case .untrustedGuide:
-      show(.repositoryTrust)
-    case .role(let role):
-      openRolePriority(role)
-    case .errorBanner, .rolesHeader, .noRoles:
-      break
-    }
+    guard selectedRow == .untrustedGuide, host.isRowEnabled(at: host.selectedIndex) else { return }
+    show(.repositoryTrust)
   }
 }

@@ -84,7 +84,8 @@ struct WorkspaceState: Codable, Equatable {
       (try? c.decodeIfPresent([Lenient<GroupState>].self, forKey: .groups))?.compactMap(\.value)
       ?? []
     lastUsedAt = try c.decodeIfPresent(Date.self, forKey: .lastUsedAt)
-    let layer = try? c.decode(SettingsLayer.self, forKey: .settingsOverride)
+    let layer = (try? c.decode(SettingsLayer.self, forKey: .settingsOverride))?
+      .strippingGlobalOnly()
     settingsOverride = layer.flatMap { $0.isEmpty ? nil : $0 }
     lastWorktreeBase = try? c.decodeIfPresent(String.self, forKey: .lastWorktreeBase)
     id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()

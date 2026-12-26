@@ -2,131 +2,25 @@ import Foundation
 
 extension HarnessConfigStore {
   func setGlobalFallbackPriority(
-    _ chain: [HarnessFallbackCandidate], scope: HarnessFallbackScope, at: Date = Date()
+    _ candidates: [HarnessFallbackCandidate], at now: Date = Date()
   ) throws {
     let database = try requireDatabase()
-    try Self.validate(chain)
-    let storedAt = HarnessConfigPersistence.storedInstant(at)
+    try Self.validate(candidates)
+    let storedAt = HarnessConfigPersistence.storedInstant(now)
     do {
-      switch scope {
-      case .global:
-        try database.transaction {
-          if chain.isEmpty {
-            _ = try database.deleteGlobalFallbackPriority()
-          } else {
-            try database.upsertGlobalFallbackPriority(chain, updatedAt: storedAt)
-          }
+      try database.transaction {
+        if candidates.isEmpty {
+          try database.deleteGlobalFallbackPriority()
+        } else {
+          try database.upsertGlobalFallbackPriority(candidates, updatedAt: storedAt)
         }
-        fallbackState.globalChain = chain
-      case .workspace(let workspaceId):
-        try database.transaction {
-          try database.upsertWorkspaceFallbackPriority(
-            workspaceId: workspaceId, chain: chain, updatedAt: storedAt)
-        }
-        fallbackState.workspaceChains[workspaceId] = chain
       }
+      fallbackState.globalChain = candidates
     } catch {
       faultIfBroken(error)
       throw mapError(error)
     }
     notifyChange(.fallbackPriorities)
-  }
-
-  @discardableResult
-  func removeWorkspaceGlobalFallbackPriorityOverride(workspaceId: UUID) throws -> Bool {
-    let database = try requireDatabase()
-    let removed: Bool
-    do {
-      removed = try database.transaction {
-        try database.deleteWorkspaceFallbackPriority(workspaceId: workspaceId)
-      }
-      fallbackState.workspaceChains.removeValue(forKey: workspaceId)
-    } catch {
-      faultIfBroken(error)
-      throw mapError(error)
-    }
-    notifyChange(.fallbackPriorities)
-    return removed
-  }
-
-  func resolveGlobalFallbackPriority(workspaceId: UUID?) -> HarnessResolvedFallbackPriority {
-    snapshot().resolveGlobalFallbackPriority(workspaceId: workspaceId)
-  }
-
-  func setRoleFallbackPriority(
-    _ chain: [HarnessFallbackCandidate], for roleName: String, scope: HarnessFallbackScope,
-    at: Date = Date()
-  ) throws {
-    let database = try requireDatabase()
-    guard HarnessIdentifier.isValidRoleName(roleName) else {
-      throw HarnessConfigStoreError.invalidRoleName(roleName)
-    }
-    try Self.validate(chain)
-    let storedAt = HarnessConfigPersistence.storedInstant(at)
-    do {
-      switch scope {
-      case .global:
-        try database.transaction {
-          if chain.isEmpty {
-            _ = try database.deleteGlobalRoleFallbackPriority(roleName: roleName)
-          } else {
-            try database.upsertGlobalRoleFallbackPriority(
-              roleName: roleName, chain: chain, updatedAt: storedAt)
-          }
-        }
-        fallbackState.globalRoleChains[roleName] = chain.isEmpty ? nil : chain
-      case .workspace(let workspaceId):
-        try database.transaction {
-          try database.upsertWorkspaceRoleFallbackPriority(
-            workspaceId: workspaceId, roleName: roleName, chain: chain, updatedAt: storedAt)
-        }
-        fallbackState.workspaceRoleChains[workspaceId, default: [:]][roleName] = chain
-      }
-    } catch {
-      faultIfBroken(error)
-      throw mapError(error)
-    }
-    notifyChange(.fallbackPriorities)
-  }
-
-  @discardableResult
-  func removeRoleFallbackPriority(
-    for roleName: String, scope: HarnessFallbackScope
-  ) throws -> Bool {
-    let database = try requireDatabase()
-    guard HarnessIdentifier.isValidRoleName(roleName) else {
-      throw HarnessConfigStoreError.invalidRoleName(roleName)
-    }
-    let removed: Bool
-    do {
-      switch scope {
-      case .global:
-        removed = try database.transaction {
-          try database.deleteGlobalRoleFallbackPriority(roleName: roleName)
-        }
-        fallbackState.globalRoleChains.removeValue(forKey: roleName)
-      case .workspace(let workspaceId):
-        removed = try database.transaction {
-          try database.deleteWorkspaceRoleFallbackPriority(
-            workspaceId: workspaceId, roleName: roleName)
-        }
-        fallbackState.workspaceRoleChains[workspaceId]?.removeValue(forKey: roleName)
-        if fallbackState.workspaceRoleChains[workspaceId]?.isEmpty == true {
-          fallbackState.workspaceRoleChains.removeValue(forKey: workspaceId)
-        }
-      }
-    } catch {
-      faultIfBroken(error)
-      throw mapError(error)
-    }
-    notifyChange(.fallbackPriorities)
-    return removed
-  }
-
-  func resolveRoleFallbackPriority(
-    for roleName: String, workspaceId: UUID?
-  ) -> HarnessResolvedRoleFallbackPriority {
-    snapshot().resolveRoleFallbackPriority(for: roleName, workspaceId: workspaceId)
   }
 
   func recordManualSelection(kind: HarnessAgentKind, model: String?, at: Date = Date()) throws {

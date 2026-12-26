@@ -166,12 +166,9 @@ final class HarnessConfigStore {
       let deleted = try database.transaction {
         try database.deleteWorkspaceData(workspaceId: workspaceId)
       }
-      fallbackState.workspaceChains.removeValue(forKey: workspaceId)
-      fallbackState.workspaceRoleChains.removeValue(forKey: workspaceId)
       let removedPluginOverrides =
         extensionState.plugins.workspaceOverrides.removeValue(forKey: workspaceId) != nil
       instructionState.workspaceInstructions.removeValue(forKey: workspaceId)
-      notifyChange(.fallbackPriorities)
       if removedPluginOverrides { notifyChange(.pluginEnablement) }
       return deleted
     } catch {

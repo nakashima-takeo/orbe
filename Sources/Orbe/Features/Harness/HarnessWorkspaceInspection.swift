@@ -4,13 +4,11 @@ struct HarnessWorkspaceInspection {
   let settings: EffectiveSettings
   let environment: HarnessDraftEnvironment
   let config: HarnessConfigSnapshot
-  let workspaceId: UUID?
   let policy: HarnessFallbackPolicyContext
 
   @MainActor
   static func make(
     settings: EffectiveSettings,
-    workspaceId: UUID?,
     runtime: HarnessRuntime,
     adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]
   ) -> Self {
@@ -18,15 +16,12 @@ struct HarnessWorkspaceInspection {
       settings: settings,
       environment: HarnessDraftEnvironment(adapterStatuses: adapterStatuses),
       config: runtime.configStore.snapshot(),
-      workspaceId: workspaceId,
       policy: runtime.fallbackPolicyContext(settings: settings, adapterStatuses: adapterStatuses))
   }
 
   var approvalPolicy: HarnessApprovalPolicy { settings[SettingKeys.harnessApprovalPolicy] }
 
-  var rootChain: [HarnessFallbackCandidate] {
-    config.resolveGlobalFallbackPriority(workspaceId: workspaceId).effective
-  }
+  var rootChain: [HarnessFallbackCandidate] { config.globalFallbackPriority }
 
   func makeInitialDraft() -> HarnessDraftConfig {
     if let last = config.lastManualSelection() {

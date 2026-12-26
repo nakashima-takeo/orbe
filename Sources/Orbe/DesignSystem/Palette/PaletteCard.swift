@@ -282,20 +282,8 @@ struct PaletteCard: View {
 
 private struct PaletteHeaderPillView: View {
   let pill: PaletteModel.HeaderPill
-  @State private var isHovered = false
 
   var body: some View {
-    if let onTap = pill.onTap {
-      Button(action: onTap) { label }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .help(pill.help ?? "")
-    } else {
-      label
-    }
-  }
-
-  private var label: some View {
     Text(pill.label)
       .font(Font.theme.meta)
       .foregroundStyle(pill.accent ? Color.theme.accentBright : Color.theme.textMuted)
@@ -303,12 +291,8 @@ private struct PaletteHeaderPillView: View {
       .truncationMode(.tail)
       .padding(.horizontal, Theme.Space.step)
       .padding(.vertical, Theme.Space.hair)
-      .background(RoundedRectangle(cornerRadius: Theme.Radius.sm).fill(fill))
-      .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
-  }
-
-  private var fill: Color {
-    if pill.accent { return Color.theme.tintAccent }
-    return isHovered && pill.onTap != nil ? Color.theme.hoverFill : Color.theme.smallPillFill
+      .background(
+        RoundedRectangle(cornerRadius: Theme.Radius.sm)
+          .fill(pill.accent ? Color.theme.tintAccent : Color.theme.smallPillFill))
   }
 }

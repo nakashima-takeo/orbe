@@ -53,9 +53,8 @@ extension WindowController {
     let latestSettings = settings()
     let initialCatalog = harnessRuntime.modelCatalog(settings: latestSettings)
     let inspection = HarnessWorkspaceInspection.make(
-      settings: latestSettings,
-      workspaceId: store.workspaceIndex(of: tab).map { workspaces[$0].id },
-      runtime: harnessRuntime, adapterStatuses: initialCatalog.adapterStatuses)
+      settings: latestSettings, runtime: harnessRuntime,
+      adapterStatuses: initialCatalog.adapterStatuses)
     body.updateDraftEnvironment(inspection.environment) { draft, failure in
       if failure == nil { draft.fillUnresolvedKind(from: inspection.makeInitialDraft()) }
       return failure

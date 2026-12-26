@@ -13,7 +13,6 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     case list
     case detail(String)
     case repositoryTrust(TrustReturn)
-    case rolePriority(plugin: String, role: String)
   }
 
   enum PendingSelection: Equatable {
@@ -34,7 +33,6 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
   var pendingSelection: PendingSelection? = .firstEnabled
   var listRows: [HarnessPluginRows.ListRowKind] = []
   var detailRows: [HarnessPluginRows.DetailRowKind] = []
-  private(set) var rolePriority: HarnessRolePriorityPage?
   private var lastRenderedDetail: String?
   private var lastDetailBannerSignature: [String] = []
   private var listener: UUID?
@@ -60,17 +58,13 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
   }
 
   func render(into palette: PaletteModel) -> Int? {
-    let didFallBack = enforceInvariants()
+    let didFallBack = fallBackFromMissingPlugin()
     let selection = renderPage(into: palette)
     if didFallBack { host.focus() }
     return selection
   }
 
   private func renderPage(into palette: PaletteModel) -> Int? {
-    if case .rolePriority = page, let rolePriority {
-      pendingClearQuery = false
-      return rolePriority.render(into: palette)
-    }
     if page != .list || pendingClearQuery {
       pendingClearQuery = false
       palette.query = ""
@@ -83,8 +77,6 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
       return renderDetail(name: name, into: palette)
     case .repositoryTrust:
       renderRepositoryTrust(into: palette)
-      return nil
-    case .rolePriority:
       return nil
     }
   }
@@ -179,26 +171,12 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     return items.firstIndex(where: \.enabled)
   }
 
-  func show(
-    _ next: Page, selecting selection: PendingSelection = .firstEnabled,
-    rolePriority nextRolePriority: HarnessRolePriorityPage? = nil
-  ) {
-    stopRolePriority()
-    rolePriority = nextRolePriority
+  func show(_ next: Page, selecting selection: PendingSelection = .firstEnabled) {
     page = next
     errorMessage = nil
     pendingClearQuery = true
     pendingSelection = selection
     host.requestRebuild(refocus: true)
-  }
-
-  func openRolePriority(plugin: String, role: String) {
-    guard context.configStore.isAvailable else { return }
-    show(
-      .rolePriority(plugin: plugin, role: role),
-      rolePriority: HarnessRolePriorityPage(
-        role: role, context: context, host: host,
-        onDatabaseBroken: { [weak self] message in self?.onDatabaseBroken(message) }))
   }
 
   func returnFromTrust(_ target: TrustReturn) {
@@ -252,56 +230,20 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     case .databaseFault, .trust, .pluginEnablement:
       reload()
       host.requestRebuild(refocus: false)
-    case .fallbackPriorities:
-      config = context.configStore.snapshot()
-      guard case .detail = page else { return }
-      host.requestRebuild(refocus: false)
-    case .reservedPools, .manualSelection:
+    case .fallbackPriorities, .reservedPools, .manualSelection:
       break
     }
   }
 
-  private func onDatabaseBroken(_ message: String) {
-    reload()
-    errorMessage = message
-    host.requestRebuild(refocus: true)
-  }
-
-  private func enforceInvariants() -> Bool {
-    switch page {
-    case .list, .repositoryTrust:
-      return false
-    case .detail(let name):
-      guard group(named: name) == nil else { return false }
-      fallBack(to: .list)
-    case .rolePriority(let plugin, let role):
-      guard let group = group(named: plugin) else {
-        fallBack(to: .list)
-        return true
-      }
-      let isEditable =
-        context.configStore.isAvailable
-        && group.editableRoles.contains { $0.name.rawValue == role }
-      guard !isEditable else { return false }
-      fallBack(to: .detail(plugin), selecting: .detail(.role(role)))
-    }
+  private func fallBackFromMissingPlugin() -> Bool {
+    guard case .detail(let name) = page, group(named: name) == nil else { return false }
+    page = .list
+    pendingClearQuery = true
+    pendingSelection = .firstEnabled
     return true
   }
 
-  private func fallBack(to next: Page, selecting selection: PendingSelection = .firstEnabled) {
-    stopRolePriority()
-    page = next
-    pendingClearQuery = true
-    pendingSelection = selection
-  }
-
-  private func stopRolePriority() {
-    rolePriority?.stop()
-    rolePriority = nil
-  }
-
   func willLeave() {
-    stopRolePriority()
     guard let listener else { return }
     summary.removeListener(listener)
     self.listener = nil

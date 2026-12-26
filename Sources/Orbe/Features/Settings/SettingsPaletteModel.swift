@@ -23,7 +23,6 @@ import SwiftUI
     case sectionHeader(RootSection)
     case setting(SettingDescriptor)
     case agentLaunchCommands
-    case harnessFallback
     case subpalette(SettingsSubpaletteEntry)
     case language
     case update

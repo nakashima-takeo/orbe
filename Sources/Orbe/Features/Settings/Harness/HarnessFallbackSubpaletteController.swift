@@ -12,34 +12,24 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
     case overage
   }
 
+  private let context: HarnessSettingsContext
   private let host: SettingsSubpaletteHost
-  private let context: HarnessSettingsContext?
-  private let editor: HarnessFallbackChainEditor?
+  private let editor: HarnessFallbackChainEditor
   private var rows: [Row] = []
   private var pendingRow: Row?
   private var isFirstRender = true
   private var databaseError: String?
 
-  init(host: SettingsSubpaletteHost, context: HarnessSettingsContext?) {
-    self.host = host
+  init(context: HarnessSettingsContext, host: SettingsSubpaletteHost) {
     self.context = context
-    self.editor = context.map { context in
-      HarnessFallbackChainEditor(
-        target: .global, context: context, host: host,
-        conditions: { [weak host] in
-          host?.values.effective ?? EffectiveSettings(SettingsLayer())
-        })
-    }
-    editor?.scope = host.scope
-    editor?.onDatabaseBroken = { [weak self] message in self?.databaseError = message }
-    editor?.start()
+    self.host = host
+    self.editor = HarnessFallbackChainEditor(context: context, host: host)
+    editor.onDatabaseBroken = { [weak self] message in self?.databaseError = message }
+    editor.start()
   }
 
-  private var isPriorityEditable: Bool { context?.configStore.isAvailable == true }
-
   func render(into palette: PaletteModel) -> Int? {
-    editor?.scope = host.scope
-    if let editor, editor.beginRender(into: palette) {
+    if editor.beginRender(into: palette) {
       return editor.renderPicker(into: palette)
     }
     let l10n = host.localization
@@ -60,11 +50,11 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
       items.append(item)
     }
     append(.header, sectionHeader(l10n.string(.settingsHarnessFallbackSecPriority)))
-    if let editor, isPriorityEditable, let config = context?.configStore.snapshot() {
+    if context.configStore.isAvailable {
       if let error = editor.writeError {
         append(.banner, PaletteModel.RowItem(label: error, enabled: false, failure: true))
       }
-      let built = editor.buildList(config: config)
+      let built = editor.buildList()
       kinds += built.kinds.map(Row.chain)
       items += built.items
     } else {
@@ -80,8 +70,7 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
     rows = kinds
     palette.rows = items
 
-    if let pending = editor?.takePendingListRow(), let index = rows.firstIndex(of: .chain(pending))
-    {
+    if let pending = editor.takePendingListRow(), let index = rows.firstIndex(of: .chain(pending)) {
       return index
     }
     if let pendingRow {
@@ -96,38 +85,25 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
   }
 
   func syncChrome(into palette: PaletteModel) {
-    guard !isPickerOpen else { return }
+    guard !editor.isPickerOpen else { return }
     let l10n = host.localization
-    let scope = host.scope
     palette.headerPills = [
-      PaletteModel.HeaderPill(
-        label: l10n.string(scope == .global ? .settingsScopeGlobal : .settingsScopeWorkspace),
-        accent: scope == .workspace && hasWorkspaceOverride,
-        onTap: { [weak host] in host?.toggleScope() },
-        help: l10n.string(.settingsHarnessFallbackScopeHelp))
+      PaletteModel.HeaderPill(label: l10n.string(.harnessAdapterAppWidePill))
     ]
     palette.hint = l10n.string(.settingsHarnessFallbackHint)
-  }
-
-  private var hasWorkspaceOverride: Bool {
-    if host.values.overridesHarnessFallbackConditions { return true }
-    guard let context, context.configStore.isAvailable else { return false }
-    return context.configStore.snapshot().fallback.workspaceChains[context.workspaceId] != nil
   }
 
   private var selectedRow: Row? {
     rows.indices.contains(host.selectedIndex) ? rows[host.selectedIndex] : nil
   }
 
-  private var isPickerOpen: Bool { editor?.isPickerOpen == true }
-
   func handleActivate() {
-    if isPickerOpen {
-      editor?.activatePicker(at: host.selectedIndex)
+    if editor.isPickerOpen {
+      editor.activatePicker(at: host.selectedIndex)
       return
     }
     switch selectedRow {
-    case .chain(let row): editor?.activate(row)
+    case .chain(let row): editor.activate(row)
     case .threshold: cycleThreshold()
     case .overage: toggleOverage()
     case .header, .banner, nil: break
@@ -135,9 +111,9 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
   }
 
   func handleRight() -> Bool {
-    guard !isPickerOpen else { return false }
+    guard !editor.isPickerOpen else { return false }
     switch selectedRow {
-    case .chain(.info), .chain(.createOverride), .chain(.clearOverride), .header, .banner, nil:
+    case .chain(.info), .header, .banner, nil:
       return false
     case .chain, .threshold, .overage:
       handleActivate()
@@ -146,85 +122,62 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
   }
 
   func handleLeft() {
-    guard !isPickerOpen else { return }
+    guard !editor.isPickerOpen else { return }
     host.returnToRoot()
   }
 
   func handleEscape() -> Bool {
-    guard isPickerOpen else { return false }
-    editor?.closePicker()
+    guard editor.isPickerOpen else { return false }
+    editor.closePicker()
     return true
   }
 
   func handleDelete() {
-    guard !isPickerOpen else { return }
+    guard !editor.isPickerOpen else { return }
     switch selectedRow {
-    case .chain(let row): editor?.delete(row)
-    case .threshold: clearCondition(.harnessFallbackThreshold, row: .threshold)
-    case .overage: clearCondition(.harnessFallbackOverage, row: .overage)
-    case .header, .banner, nil: break
+    case .chain(let row): editor.delete(row)
+    case .threshold, .overage, .header, .banner, nil: break
     }
-  }
-
-  func handleTab(forward: Bool) -> Bool {
-    guard !isPickerOpen else { return false }
-    host.toggleScope()
-    return true
   }
 
   func handleOptionUp() -> Bool { moveSelected(up: true) }
   func handleOptionDown() -> Bool { moveSelected(up: false) }
 
   func handleQueryChange() {
-    guard isPickerOpen else { return }
-    editor?.pickerQueryChanged()
+    guard editor.isPickerOpen else { return }
+    editor.pickerQueryChanged()
   }
 
   func willLeave() {
-    editor?.stop()
+    editor.stop()
   }
 
   private func moveSelected(up: Bool) -> Bool {
-    guard !isPickerOpen, case .chain(let row) = selectedRow, let editor else { return false }
+    guard !editor.isPickerOpen, case .chain(let row) = selectedRow else { return false }
     return editor.moveSelected(row, up: up)
   }
 
   private func cycleThreshold() {
     let next = host.values.effHarnessFallbackThreshold.nextCycled
-    host.applySetting(SettingChange(SettingKeys.harnessFallbackThreshold, next), scope: host.scope)
+    host.applySetting(SettingChange(SettingKeys.harnessFallbackThreshold, next), scope: .global)
     pendingRow = .threshold
     host.requestRebuild(refocus: false)
   }
 
   private func toggleOverage() {
     let next = host.values.effHarnessFallbackOverage.toggled
-    host.applySetting(SettingChange(SettingKeys.harnessFallbackOverage, next), scope: host.scope)
+    host.applySetting(SettingChange(SettingKeys.harnessFallbackOverage, next), scope: .global)
     pendingRow = .overage
-    host.requestRebuild(refocus: false)
-  }
-
-  private func clearCondition(_ id: SettingID, row: Row) {
-    let values = host.values
-    guard values.scope == .workspace, values.isOverriddenByWorkspace(id) else { return }
-    host.applySetting(values.clearChange(for: id), scope: .workspace)
-    pendingRow = row
     host.requestRebuild(refocus: false)
   }
 
   private func conditionRow(_ id: SettingID) -> PaletteModel.RowItem {
     let l10n = host.localization
-    let values = host.values
     let descriptor = SettingsRegistry.descriptor(id)
     let label = l10n.string(descriptor.labelKey)
-    let value = values.effectiveValue(id).map { descriptor.display($0, l10n) } ?? ""
-    let inherited = values.scope == .workspace && !values.isOverriddenByWorkspace(id)
-    let note =
-      inherited
-      ? l10n.string(.settingsInheritedNote) : values.workspaceOverrideNote(descriptor, l10n)
-    let content = HarnessSettingsRowContent(
-      title: label, meta: note, trailingMeta: value, inherited: inherited, showsChevron: false)
-    return PaletteModel.RowItem(
-      label: label + "  " + value, inherited: inherited, customContent: AnyView(content))
+    let value = host.values.effectiveValue(id).map { descriptor.display($0, l10n) } ?? ""
+    let content = HarnessSettingsRowContent(title: label, trailingMeta: value)
+    return PaletteModel.RowItem(label: label + "  " + value, customContent: AnyView(content))
   }
 
   private func sectionHeader(_ title: String) -> PaletteModel.RowItem {

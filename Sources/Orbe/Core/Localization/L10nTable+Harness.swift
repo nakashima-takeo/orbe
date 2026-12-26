@@ -260,6 +260,7 @@ extension L10n {
     .harnessLogDetailAssignmentAssigned: ("優先順", "Priority order"),
     .harnessLogDetailAssignmentInherited: ("親継承", "Inherited from parent"),
     .harnessLogDetailAssignmentExplicit: ("明示指定（自動切替なし）", "Explicit (no automatic switching)"),
+    .harnessLogDetailAssignmentSoftExplicit: ("明示指定", "Explicit"),
     .harnessBreadcrumbHiddenAncestors: ("途中のセッション", "Intermediate sessions"),
     .harnessLogDetailGroup: ("組: %@", "Group: %@"),
     .harnessLogDetailModel: ("モデル: %@", "Model: %@"),

@@ -7,9 +7,6 @@ extension HarnessPluginRows {
     case enablementHeader
     case globalEnablement
     case workspaceEnablement
-    case rolesHeader
-    case rolesHidden
-    case role(String)
   }
 
   struct DetailInput {
@@ -49,7 +46,6 @@ extension HarnessPluginRows {
     if HarnessIdentifier.isValidPluginName(group.name) {
       appendEnablement(input, into: &built)
     }
-    appendRoles(input, into: &built)
     return built
   }
 
@@ -73,8 +69,7 @@ extension HarnessPluginRows {
         label: globalTitle + "  " + globalValue, enabled: available,
         customContent: AnyView(
           HarnessSettingsRowContent(
-            title: globalTitle, meta: globalNote, trailingMeta: globalValue,
-            showsChevron: false))))
+            title: globalTitle, meta: globalNote, trailingMeta: globalValue))))
 
     let inherited = enablement.workspaceOverride == nil
     let workspaceTitle = l10n.format(
@@ -88,48 +83,7 @@ extension HarnessPluginRows {
         customContent: AnyView(
           HarnessSettingsRowContent(
             title: workspaceTitle, meta: inherited ? l10n.string(.settingsInheritedNote) : nil,
-            trailingMeta: workspaceValue, inherited: inherited, showsChevron: false))))
-  }
-
-  private static func appendRoles(_ input: DetailInput, into built: inout Built<DetailRowKind>) {
-    let l10n = input.l10n
-    let group = input.group
-    let roles = group.editableRoles
-    if !roles.isEmpty {
-      built.append(.rolesHeader, sectionHeader(l10n.string(.settingsHarnessPluginDetailSecRoles)))
-      for role in roles {
-        built.append(.role(role.name.rawValue), roleRow(role, input: input))
-      }
-    } else if !group.isEnabled, group.package?.roles.isEmpty == false {
-      built.append(.rolesHeader, sectionHeader(l10n.string(.settingsHarnessPluginDetailSecRoles)))
-      built.append(
-        .rolesHidden,
-        PaletteModel.RowItem(
-          label: l10n.string(.settingsHarnessPluginDetailRolesHidden), enabled: false))
-    }
-  }
-
-  private static func roleRow(
-    _ role: HarnessExtensionRole, input: DetailInput
-  ) -> PaletteModel.RowItem {
-    let l10n = input.l10n
-    let name = role.name.rawValue
-    let description = role.description.map { HarnessTextSanitizer.sanitizeTitle($0, limit: 120) }
-    let instructions =
-      role.instructions == nil ? nil : l10n.string(.settingsHarnessPluginDetailInstructions)
-    let meta = [description, instructions].compactMap { $0 }.filter { !$0.isEmpty }
-    let priority = input.config.resolveRoleFallbackPriority(
-      for: name, workspaceId: input.workspaceId)
-    let summary =
-      priority.isRoleSpecific
-      ? HarnessFallbackPriorityRows.summary(priority.effectiveChain, l10n: l10n)
-      : l10n.string(.settingsHarnessRoleInheritChain)
-    return PaletteModel.RowItem(
-      label: name + "  " + summary, chevron: true, enabled: input.config.isAvailable,
-      customContent: AnyView(
-        HarnessSettingsRowContent(
-          title: name, meta: meta.isEmpty ? nil : HarnessExtensionSummary.joined(meta),
-          trailingMeta: summary)))
+            trailingMeta: workspaceValue, inherited: inherited))))
   }
 
   private static func enabledText(_ enabled: Bool, l10n: LocalizationStore) -> String {

@@ -15,6 +15,11 @@ extension HarnessMessages {
     HarnessTextSanitizer.sanitizeOptionalTitle(role).map { "\(childId)（\($0)）" } ?? "\(childId) "
   }
 
+  static func launchTargetLabel(_ kind: HarnessAgentKind, _ model: String?) -> String {
+    HarnessTextSanitizer.sanitizeOptionalTitle(model).map { "\(kind.rawValue)/\($0)" }
+      ?? "\(kind.rawValue)（既定モデル）"
+  }
+
   static let agentResumeExclusiveError =
     "\(toolReference("Agent")) の resume は role・cli・model・skill と同時に指定できません。"
 
@@ -29,7 +34,6 @@ extension HarnessMessages {
     let listHint = toolReference("ListModels(cli: \"\(kind.rawValue)\", refresh: true)")
     var lines = [
       "モデル「\(safeRequested)」は \(kind.rawValue) の選択肢にないため、子エージェントを起動できません。"
-        + "明示指定のため別の候補へ切り替えません。"
     ]
     let listed = availableModels.prefix(explicitModelListLimit)
       .map { HarnessTextSanitizer.sanitizeTitle($0) }
@@ -53,14 +57,5 @@ extension HarnessMessages {
       return message
     }
     return "\(message)\n理由: \(safeReason)"
-  }
-
-  static func agentExplicitTargetUnavailableError(
-    _ evaluation: HarnessCandidateEvaluation, now: Date
-  ) -> String {
-    let model = HarnessTextSanitizer.sanitizeOptionalTitle(evaluation.model) ?? "既定モデル"
-    let reason = fallbackUnavailableReason(evaluation, now: now)
-    return "明示指定の \(evaluation.kind.rawValue)/\(model) は使えないため、子エージェントを起動できません（\(reason)）。"
-      + "明示指定のため別の候補へ切り替えません。"
   }
 }
