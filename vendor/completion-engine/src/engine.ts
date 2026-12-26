@@ -30,10 +30,20 @@ type EngineResult = { suggestions: Choice[]; replaceLength: number; query: strin
 const empty: EngineResult = { suggestions: [], replaceLength: 0, query: "", commandPath: [] };
 
 const toChoice = (s: Suggestion, activeToken: CommandToken | undefined): Choice => {
+  if (!s.pathy && s.insertValue != null) {
+    return {
+      name: s.name,
+      description: s.description ?? "",
+      insertValue: s.insertValue !== s.name ? s.insertValue : undefined,
+      appendSpace: false,
+      type: s.type,
+    };
+  }
+
   const quote = activeToken?.quote;
-  const plain = !s.pathy && s.insertValue == null;
+  const plain = !s.pathy;
   const shouldEscape = Boolean(s.pathy || activeToken?.hasEscapeOrQuote);
-  const preserveTilde = Boolean(s.isTilde || activeToken?.leadingTildeUnquoted);
+  const preserveTilde = Boolean(activeToken?.leadingTildeUnquoted);
   const base = s.insertValue ?? s.name;
 
   let tabText: string;

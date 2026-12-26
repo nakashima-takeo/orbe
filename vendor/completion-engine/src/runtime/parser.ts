@@ -17,7 +17,7 @@ export type CommandToken = {
   isPathComplete?: boolean;
 };
 
-const spaceRegex = /\s/;
+const spaceRegex = /[ \t]/;
 
 export const parseCommand = (command: string, _shell: Shell): CommandToken[] => {
   let tokens: CommandToken[] = [];

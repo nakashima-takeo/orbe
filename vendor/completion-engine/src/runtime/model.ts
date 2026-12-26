@@ -14,7 +14,6 @@ export type Suggestion = {
   hidden?: boolean;
   pathy?: boolean;
   isDirectory?: boolean;
-  isTilde?: boolean;
 };
 
 export type SuggestionBlob = {

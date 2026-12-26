@@ -16,13 +16,17 @@ const unescapedPathChar = /[A-Za-z0-9_\-./,:@+=]/;
 const escapeChars = (text: string): string => {
   let escaped = "";
   for (const char of text) {
+    if (char === "\n") {
+      escaped += '"\n"';
+      continue;
+    }
     const isSafe = char.codePointAt(0)! >= 0x80 || unescapedPathChar.test(char);
     escaped += isSafe ? char : `\\${char}`;
   }
   return escaped;
 };
 
-export const escapeUnquotedValue = (text: string, preserveLeadingTilde = false): string => {
+const escapeUnquotedValue = (text: string, preserveLeadingTilde: boolean): string => {
   if (preserveLeadingTilde && (text === "~" || text.startsWith("~/"))) {
     return `~${escapeChars(text.slice(1))}`;
   }
@@ -37,7 +41,7 @@ export const formatShellText = (
   shouldEscapeUnquoted: boolean,
   preserveLeadingTilde: boolean,
 ): string => {
-  if (quote === "'") {
+  if (quote === "'" || (quote === '"' && text.includes("!"))) {
     const body = text.replaceAll("'", "'\\''");
     return closeQuote ? `'${body}'` : `'${body}`;
   }

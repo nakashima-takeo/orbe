@@ -287,7 +287,6 @@ function adjustPathSuggestions(
       name: removePathSeparator(s.name),
       pathy: true,
       isDirectory,
-      isTilde: specialPathy,
     };
   });
 }
@@ -309,7 +308,9 @@ const removeDuplicateSuggestion = (suggestions: Suggestion[]): Suggestion[] => {
 };
 
 const removeHiddenSuggestions = (suggestions: Suggestion[], partialToken: CommandToken | undefined): Suggestion[] => {
-  return suggestions.filter((s) => s.hidden !== true || (partialToken != null && s.name === partialToken.token));
+  return suggestions.filter(
+    (s) => s.hidden !== true || (partialToken != null && s.name === partialToken.token && (s.name !== "~" || partialToken.leadingTildeUnquoted === true)),
+  );
 };
 
 const removeHomeDirectorySuggestion = (suggestions: Suggestion[], allTokens: CommandToken[]): Suggestion[] => {
