@@ -44,6 +44,7 @@ enum WorkingDirectoryURL {
     var decoded: [UInt8] = []
     var rest = encoded
     while let byte = rest.popFirst() {
+      // タブの復号（Zig の std.Uri）と同じく、16 進数の先頭の符号も受け付ける。
       let digits = rest.prefix(2)
       if byte == UInt8(ascii: "%"), digits.count == 2,
         let value = String(bytes: digits, encoding: .utf8).flatMap({ UInt8($0, radix: 16) })
