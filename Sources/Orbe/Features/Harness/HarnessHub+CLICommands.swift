@@ -11,4 +11,8 @@ extension HarnessHub {
     recordAvailableCommands(of: session)
     notify(.sessionsChanged)
   }
+
+  func storedCommands(for kind: HarnessAgentKind) -> [HarnessACPAvailableCommand] {
+    store?.loadCLICommands(kind: kind, cwd: cwd) ?? []
+  }
 }

@@ -28,6 +28,7 @@ protocol HarnessSessionHost: AnyObject {
   var monotonicNow: () -> TimeInterval { get }
 
   func makeToolExposure(for session: HarnessSession, token: UInt64) -> HarnessToolExposure
+  func storedCommands(for kind: HarnessAgentKind) -> [HarnessACPAvailableCommand]
   func lastHandoffBlock(for session: HarnessSession) -> String?
   func handlePermission(
     _ request: HarnessACPPermissionRequest,
@@ -113,7 +114,8 @@ final class HarnessSession {
   let autoFallbackDisabled: Bool
   var recoveryWait: HarnessSessionRecoveryWait?
   var fallbackCycle = FallbackCycleLedger()
-  var pendingTurnContinuation: (budget: ActiveTurnBudget, prompt: String)?
+  var pendingTurnContinuation:
+    (budget: ActiveTurnBudget, continuation: HarnessMessages.AutoFallbackContinuation)?
 
   var requestedInitialModel: String?
   let requestedInitialModelMode: HarnessACPInitialModelMode
@@ -207,6 +209,10 @@ final class HarnessSession {
     mcpServer?.transcriptExcludedToolNameSet ?? []
   }
   var currentModelChoice: HarnessModelChoice? { connection?.modelChoice() ?? latestModelChoice }
+  var cliCommands: [HarnessCLICommand] {
+    kind.cliCommands(
+      from: connection?.latestAvailableCommands ?? host?.storedCommands(for: kind) ?? [])
+  }
 
   var isAdapterInUse: Bool {
     isPrimaryConnectionInUse || !closingConnections.isEmpty || inFlightHandoff != nil

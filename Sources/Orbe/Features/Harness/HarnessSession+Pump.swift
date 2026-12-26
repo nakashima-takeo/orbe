@@ -67,9 +67,9 @@ extension HarnessSession {
     case .releaseIdleConnection:
       await releaseConnection(exited: false)
     case .resumeContinuation:
-      guard let continuation = pendingTurnContinuation else { return true }
+      guard let pending = pendingTurnContinuation else { return true }
       pendingTurnContinuation = nil
-      await resumeDeliveredTurn(continuation.budget, prompt: continuation.prompt)
+      await resumeDeliveredTurn(pending.budget, continuation: pending.continuation)
     case .probeRecovery:
       guard let host else { return false }
       await host.processRecoveryProbe(for: self)

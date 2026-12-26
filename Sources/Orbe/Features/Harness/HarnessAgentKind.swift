@@ -150,6 +150,58 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
     }
   }
 
+  private var hiddenCommandNames: Set<String> {
+    switch self {
+    case .claude:
+      [
+        "model", "usage", "context", "usage-credits", "config", "output-style", "import", "mcp",
+        "plugin", "rename", "remote-control", "loop", "steward",
+      ]
+    case .codex:
+      ["plan", "status", "logout", "mcp", "skills", "rename", "goal"]
+    case .agy:
+      [
+        "model", "plan", "permissions", "usage", "context", "credits", "config", "logout", "mcp",
+        "plugin", "skills", "agents", "clear", "resume", "fork", "rewind", "rename",
+        "remote-control", "schedule",
+      ]
+    }
+  }
+
+  private static let codexEnvironmentNames: Set<String> = [
+    "PATH", "HOME", "USER", "SHELL", "PWD", "TMPDIR", "TEMP", "TMP", "LANG", "TERM",
+    "XDG_CONFIG_HOME",
+  ]
+
+  func cliCommands(from available: [HarnessACPAvailableCommand]) -> [HarnessCLICommand] {
+    let hidden = hiddenCommandNames
+    var seen: Set<String> = []
+    return available.compactMap { cliCommand($0, hiding: hidden) }
+      .filter { seen.insert($0.name).inserted }
+  }
+
+  private func cliCommand(
+    _ available: HarnessACPAvailableCommand, hiding hidden: Set<String>
+  ) -> HarnessCLICommand? {
+    if self == .codex, available.name.hasPrefix("$") {
+      let name = String(available.name.dropFirst())
+      guard Self.isCodexSkillMention(name) else { return nil }
+      return HarnessCLICommand(
+        name: name, description: available.description, invocation: available.name)
+    }
+    guard !hidden.contains(available.name) else { return nil }
+    return HarnessCLICommand(
+      name: available.name, description: available.description, invocation: "/\(available.name)")
+  }
+
+  private static func isCodexSkillMention(_ name: String) -> Bool {
+    !name.isEmpty && !codexEnvironmentNames.contains(name.uppercased())
+      && name.allSatisfy { character in
+        character.isASCII
+          && (character.isLetter || character.isNumber || "_-:".contains(character))
+      }
+  }
+
   var approvalModeAppliesOnNextTurn: Bool {
     switch self {
     case .codex, .agy: true

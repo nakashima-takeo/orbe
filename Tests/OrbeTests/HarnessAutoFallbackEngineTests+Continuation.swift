@@ -23,6 +23,19 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(echoed.contains("中断した作業の元の依頼は次のとおりです。\n\n!say 前半"))
   }
 
+  func testHandoffResendsSlashInputInTheFormOfTheNewCLI() throws {
+    let deploy = #"[{"name":"$deploy","description":""}]"#
+    let (hub, _) = try startHub(
+      chain: [Support.fake(.claude), Support.fake(.codex)],
+      launcher: Support.fakeLauncher(argsByKind: [.codex: ["--commands-json", deploy]]))
+    defer { Support.shutdown(hub) }
+
+    hub.submitHuman("/deploy\n!prompt-error-on claude/fake-small -32003 {}\n!echo")
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    XCTAssertEqual(hub.rootSession.kind, .codex)
+    XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").hasPrefix("$deploy\n"))
+  }
+
   func testInterruptedPreTurnHandoffDoesNotSkipCandidateOnNextInput() throws {
     let holdsCodex = LockedBox(true)
     let launcher: HarnessAdapterLauncher = { kind in
@@ -140,7 +153,7 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertFalse(hub.hasRunningTurn)
 
     let budget = makeContinuationBudget()
-    root.pendingTurnContinuation = (budget, "続行プロンプト")
+    root.pendingTurnContinuation = (budget, .recovered)
 
     XCTAssertTrue(root.hasPendingTurnContinuation)
     XCTAssertEqual(root.state(hasPermission: false), .working)
@@ -168,7 +181,7 @@ extension HarnessAutoFallbackEngineTests {
         return false
       }, "配信済み未完ターンの中断記録が残る")
 
-    root.pendingTurnContinuation = (budget, "停止後")
+    root.pendingTurnContinuation = (budget, .recovered)
     root.markStopped()
     XCTAssertFalse(root.hasPendingTurnContinuation)
     XCTAssertNotEqual(root.state(hasPermission: false), .working)
@@ -194,14 +207,14 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(hub.deadlockedChildIds, ["s3"], "前提: 継続ターン待ちが無ければ親待ち孫 s3 が膠着対象")
 
     let budget = makeContinuationBudget()
-    child.pendingTurnContinuation = (budget, "子の続行")
+    child.pendingTurnContinuation = (budget, .recovered)
     XCTAssertTrue(child.hasPendingTurnContinuation)
     XCTAssertTrue(hub.hasRunningTurn, "子の継続ターン待ちでも hub.hasRunningTurn が立つ")
     XCTAssertTrue(hub.deadlockedChildIds.isEmpty, "継続ターン待ち中は親待ち子を膠着へ誤判定しない")
 
     _ = grand.closeWaits()
     XCTAssertTrue(grand.waits.isEmpty, "前提: 孫の待ちが空の状態で継続ターン中断記録を検証する")
-    grand.pendingTurnContinuation = (budget, "孫の続行")
+    grand.pendingTurnContinuation = (budget, .recovered)
     hub.quiesceSubtree(root: child)
     XCTAssertNil(child.pendingTurnContinuation, "quiesceSubtree で対象自身の継続ターン待ちをクリアする")
     XCTAssertNil(grand.pendingTurnContinuation, "quiesceSubtree で配下子孫の継続ターン待ちをクリアする")
@@ -213,7 +226,7 @@ extension HarnessAutoFallbackEngineTests {
 
     _ = hub.rootSession.closeWaits()
     XCTAssertTrue(hub.rootSession.waits.isEmpty, "前提: 親の待ちが空の状態で継続ターン終了記録を検証する")
-    hub.rootSession.pendingTurnContinuation = (budget, "終了前の続行")
+    hub.rootSession.pendingTurnContinuation = (budget, .recovered)
     hub.prepareShutdown()
     XCTAssertNil(hub.rootSession.pendingTurnContinuation, "prepareShutdown で継続ターン待ちを回収・クリアする")
     XCTAssertTrue(
@@ -237,7 +250,7 @@ extension HarnessAutoFallbackEngineTests {
       timeout: Support.timeout, "子 s2 が接続済みの親待ちへ入る")
 
     let child = try XCTUnwrap(hub.sessionById["s2"])
-    child.pendingTurnContinuation = (makeContinuationBudget(), "切断前の続行")
+    child.pendingTurnContinuation = (makeContinuationBudget(), .recovered)
     XCTAssertTrue(child.hasPendingTurnContinuation)
 
     try Support.awaitMain { await child.releaseConnection(exited: true) }
