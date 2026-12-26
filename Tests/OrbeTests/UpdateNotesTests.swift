@@ -347,4 +347,28 @@ extension UpdateNotesTests {
     }
     XCTAssertEqual(fenced, "https://fence.example/__main__.html")
   }
+
+  func testInlineCodeInheritsOuterStrongAndEmphasis() throws {
+    let notes = UpdateNotes(markdown: "**`⌘E`** と *`--dry-run`* と ***`cmd`***")
+    guard case .paragraph(let runs) = try XCTUnwrap(notes.sections.first?.blocks.first) else {
+      return XCTFail("段落が解析される必要がある")
+    }
+    let codeRuns = runs.filter { $0.style.contains(.code) }
+    XCTAssertEqual(codeRuns.map(\.text), ["⌘E", "--dry-run", "cmd"])
+    XCTAssertEqual(
+      codeRuns.map(\.style),
+      [[.code, .strong], [.code, .emphasis], [.code, .strong, .emphasis]])
+
+    let attributed = UpdateNotes.attributed(of: runs)
+    let intentsByText: [(String, InlinePresentationIntent?)] = attributed.runs.compactMap { run in
+      let text = String(attributed[run.range].characters)
+      guard ["⌘E", "--dry-run", "cmd"].contains(text) else { return nil }
+      XCTAssertNotNil(run.font, "\(text) にはコードフォントが付く")
+      return (text, run.inlinePresentationIntent)
+    }
+    XCTAssertEqual(intentsByText.map(\.0), ["⌘E", "--dry-run", "cmd"])
+    XCTAssertEqual(
+      intentsByText.map(\.1),
+      [.stronglyEmphasized, .emphasized, [.stronglyEmphasized, .emphasized]])
+  }
 }

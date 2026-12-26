@@ -364,8 +364,8 @@ extension MarkdownParser.Converter {
   private mutating func appendInlineCode(_ code: String) {
     guard collectingInlines, !code.isEmpty else { return }
     flushPendingRun()
-    var style: MarkdownInlineStyle = [.code]
-    if strikeDepth > 0 { style.insert(.strikethrough) }
+    var style = currentInlineStyle()
+    style.insert(.code)
     let link: Resolver.Link? =
       if let active = links.last {
         active.link
@@ -377,12 +377,17 @@ extension MarkdownParser.Converter {
     inlineRuns.append(MarkdownInlineRun(code, style: style, link: link))
   }
 
-  private mutating func appendInlineRun(_ text: String) {
-    guard collectingInlines, !text.isEmpty else { return }
+  private func currentInlineStyle() -> MarkdownInlineStyle {
     var style = MarkdownInlineStyle()
     if strongDepth > 0 { style.insert(.strong) }
     if emphasisDepth > 0 { style.insert(.emphasis) }
     if strikeDepth > 0 { style.insert(.strikethrough) }
+    return style
+  }
+
+  private mutating func appendInlineRun(_ text: String) {
+    guard collectingInlines, !text.isEmpty else { return }
+    let style = currentInlineStyle()
     let link = links.last?.link
     if pendingRun?.style == style, pendingRun?.link == link {
       pendingRun?.text += text
