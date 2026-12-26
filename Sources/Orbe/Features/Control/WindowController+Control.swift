@@ -169,8 +169,7 @@ extension WindowController: ControlTarget {
       return .failure(ControlError(code: -32000, message: "not in the tab's worktree: \(url.path)"))
     }
     guard GitWorktreeRoot.isValidWorktreeRelativePath(relative) else {
-      let detail = relative.utf8.contains(0) ? "must not contain NUL" : relative
-      return .failure(ControlError(code: -32602, message: "invalid path: \(detail)"))
+      return .failure(ControlError(code: -32602, message: "invalid path: \(relative)"))
     }
     let diffKey = EditorDiff.Key(root: root, path: relative, kind: kind)
     do {
