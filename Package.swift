@@ -3,21 +3,6 @@ import PackageDescription
 
 let ghosttyRelease =
   "https://github.com/nakashima-takeo/ghostty/releases/download/ghosttykit-bbafa60367365b4b54f812efb6659d30a64c4d85"
-let ghosttyKit = Target.binaryTarget(
-  name: "GhosttyKit",
-  url: "\(ghosttyRelease)/GhosttyKit.zip",
-  checksum: "77c07f2c51df7f3388532ca840b7589b173a99026b3ff42c488d560e8078ec9f"
-)
-let ghosttyVt = Target.binaryTarget(
-  name: "GhosttyVt",
-  url: "\(ghosttyRelease)/GhosttyVt.zip",
-  checksum: "1f6f6208c81dcb06f558287cd50be444e4943c447e6d2fb1213c55fdbbf0bd2d"
-)
-
-// swift build は、配布物を差し替えても、ヘッダーの更新日時が前回のビルドより古ければ、前の配布物のモジュールを使い続ける。配布物ごとに引数を変えて、モジュールを分ける。
-let ghosttyCSettings: [CSetting] = [
-  .define("GHOSTTYKIT_CHECKSUM", to: ghosttyKit.checksum ?? "local")
-]
 
 let package = Package(
   name: "Orbe",
@@ -44,8 +29,16 @@ let package = Package(
     .package(url: "https://github.com/tree-sitter-grammars/tree-sitter-yaml", exact: "0.7.0"),
   ],
   targets: [
-    ghosttyKit,
-    ghosttyVt,
+    .binaryTarget(
+      name: "GhosttyKit",
+      url: "\(ghosttyRelease)/GhosttyKit.zip",
+      checksum: "77c07f2c51df7f3388532ca840b7589b173a99026b3ff42c488d560e8078ec9f"
+    ),
+    .binaryTarget(
+      name: "GhosttyVt",
+      url: "\(ghosttyRelease)/GhosttyVt.zip",
+      checksum: "1f6f6208c81dcb06f558287cd50be444e4943c447e6d2fb1213c55fdbbf0bd2d"
+    ),
     .target(
       name: "OrbePaths",
       swiftSettings: [.swiftLanguageMode(.v5)]
@@ -115,7 +108,6 @@ let package = Package(
         .product(name: "cmark-gfm-extensions", package: "swift-cmark"),
         .product(name: "Sparkle", package: "Sparkle"),
       ],
-      cSettings: ghosttyCSettings,
       swiftSettings: [.swiftLanguageMode(.v5)],
       linkerSettings: [
         .linkedFramework("AppKit"),
@@ -205,7 +197,6 @@ let package = Package(
         "Orbe", "OrbeEditorCore", "OrbeEditorEngine", "OrbeTestSupport", "orbe-fake-acp",
         "GhosttyVt",
       ],
-      cSettings: ghosttyCSettings,
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .testTarget(
@@ -215,3 +206,11 @@ let package = Package(
     ),
   ]
 )
+
+// swift build は、配布物を差し替えても、ヘッダーの更新日時が前回のビルドより古ければ、前の配布物のモジュールを使い続ける。配布物ごとに引数を変えて、モジュールを分ける。
+let artifactSettings = package.targets.filter { $0.type == .binary }.map {
+  CSetting.define("\($0.name.uppercased())_ARTIFACT", to: $0.checksum ?? $0.path)
+}
+for target in package.targets where target.type != .binary {
+  target.cSettings = (target.cSettings ?? []) + artifactSettings
+}
