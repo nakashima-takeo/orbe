@@ -13,7 +13,6 @@ final class ExplorerScrollController {
 
   let tree: FileTree
   private var pendingMove: PendingMove?
-  private var eventAtMoveRequest: NSEvent?
   private var settleAttempts = 0
   private var lastSettlingContentHeight: CGFloat?
   private weak var scrollView: NSScrollView?
@@ -29,10 +28,8 @@ final class ExplorerScrollController {
     let selected = tree.selected
     if selected != nil && selected != tree.scrolledSelection {
       pendingMove = .revealSelection
-      eventAtMoveRequest = NSApp?.currentEvent
     } else if tree.scrollOffset > 0 {
       pendingMove = .offset(tree.scrollOffset)
-      eventAtMoveRequest = NSApp?.currentEvent
     }
   }
 
@@ -42,18 +39,33 @@ final class ExplorerScrollController {
     if let documentObserver { center.removeObserver(documentObserver) }
   }
 
-  var hasPendingMove: Bool { pendingMove != nil }
-
   func request(_ move: PendingMove) {
     if case .revealRow(let id, false) = move, pendingMove == .revealRow(id: id, centered: true) {
       scheduleMoveIfNeeded()
       return
     }
     pendingMove = move
-    eventAtMoveRequest = NSApp?.currentEvent
     settleAttempts = 0
     lastSettlingContentHeight = nil
     scheduleMoveIfNeeded()
+  }
+
+  func selectionDidChange() {
+    if !tree.hasLoadedEntries {
+      if tree.selected != nil {
+        request(.revealSelection)
+      } else {
+        cancelPendingMove()
+        tree.scrolledSelection = nil
+      }
+      return
+    }
+    if let id = tree.selectedRowID {
+      request(.revealRow(id: id, centered: false))
+    } else {
+      cancelPendingSelectionMove()
+      tree.scrolledSelection = nil
+    }
   }
 
   func scrollTo(offset: CGFloat) {
@@ -65,9 +77,19 @@ final class ExplorerScrollController {
 
   func cancelPendingMove() {
     pendingMove = nil
-    eventAtMoveRequest = nil
     settleAttempts = 0
     lastSettlingContentHeight = nil
+  }
+
+  private func cancelPendingSelectionMove() {
+    switch pendingMove {
+    case .revealSelection:
+      cancelPendingMove()
+    case .revealRow(let id, _) where id != tree.input.map(FileTree.inputRowID):
+      cancelPendingMove()
+    case .revealRow, .offset, nil:
+      break
+    }
   }
 
   func userDidInteract() {
@@ -107,8 +129,16 @@ final class ExplorerScrollController {
       ) { [weak self] _ in
         MainActor.assumeIsolated { self?.userDidInteract() }
       },
+      center.addObserver(
+        forName: NSScrollView.didLiveScrollNotification, object: scrollView, queue: nil
+      ) { [weak self] _ in
+        MainActor.assumeIsolated { self?.userDidInteract() }
+      },
     ]
     refreshDocumentObserver()
+    if pendingMove == nil, tree.selected == nil {
+      tree.scrolledSelection = nil
+    }
     scheduleMoveIfNeeded()
   }
 
@@ -156,17 +186,8 @@ final class ExplorerScrollController {
   }
 
   private func handleBoundsDidChange() {
-    guard !isApplyingMove else { return }
-    if pendingMove != nil {
-      guard isUserScrollWheelEvent else { return }
-      cancelPendingMove()
-    }
+    guard !isApplyingMove, pendingMove == nil else { return }
     recordCurrentOffset()
-  }
-
-  private var isUserScrollWheelEvent: Bool {
-    guard let event = NSApp?.currentEvent, event.type == .scrollWheel else { return false }
-    return event !== eventAtMoveRequest
   }
 
   private func recordCurrentOffset() {
@@ -285,14 +306,11 @@ final class ExplorerScrollController {
 
 struct ExplorerScrollBridge: NSViewRepresentable {
   let controller: ExplorerScrollController
-  let rowCount: Int
-  let hasLoadedEntries: Bool
 
   func makeNSView(context: Context) -> ProbeView { ProbeView(controller: controller) }
 
   func updateNSView(_ view: ProbeView, context: Context) {
     view.resolveScrollView()
-    if controller.hasPendingMove { controller.scheduleMoveIfNeeded() }
   }
 
   static func dismantleNSView(_ view: ProbeView, coordinator: ()) {

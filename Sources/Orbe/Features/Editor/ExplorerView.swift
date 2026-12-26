@@ -47,10 +47,8 @@ private struct ExplorerContentView: View {
         .padding(.horizontal, Theme.Layout.editorTreeInset)
         .padding(.bottom, Theme.Layout.editorRow)
         .background(alignment: .topLeading) {
-          ExplorerScrollBridge(
-            controller: scroll, rowCount: rows.count, hasLoadedEntries: tree.hasLoadedEntries
-          )
-          .frame(width: 0, height: 0)
+          ExplorerScrollBridge(controller: scroll)
+            .frame(width: 0, height: 0)
         }
         .sidebarScrollContent()
       }
@@ -64,17 +62,19 @@ private struct ExplorerContentView: View {
         shell.updateExplorerLayout { $0.rows.viewport = frame }
       }
       .sidebarScrollbar { scroll.scrollTo(offset: $0) }
+      .onChange(of: tree.hasLoadedEntries) { _, _ in
+        scroll.scheduleMoveIfNeeded()
+      }
+      .onChange(of: rows.count) { _, _ in
+        scroll.scheduleMoveIfNeeded()
+      }
       .onChange(of: tree.input?.generation) { _, _ in
         if let input = tree.input {
           scroll.request(.revealRow(id: FileTree.inputRowID(input), centered: false))
         }
       }
       .onChange(of: tree.selected) { _, _ in
-        if let id = tree.selectedRowID {
-          scroll.request(.revealRow(id: id, centered: false))
-        } else {
-          tree.scrolledSelection = nil
-        }
+        scroll.selectionDidChange()
       }
       .onChange(of: tree.filter.shown?.text) { _, text in
         if text != nil { scroll.request(.offset(0)) }
