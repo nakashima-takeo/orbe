@@ -14,7 +14,7 @@ updated: 2026-12-26
 
 - `orb config list [--workspace [<id|current>]] [--json]` … 設定の現在値・scope・domain。
 - `orb config get <key> [--workspace [<id|current>]] [--json]` … 単一設定（クライアントが list から抽出）。
-- `orb config set <key> <value> [--workspace [<id|current>]]` … 設定適用。`key` は設定パレットと同じ安定 kebab key。値型は key ごと（数値〔`harness-fallback-threshold`（`100` / `95` / `90` / `85`）・`job-default-interaction-timeout`（秒）を含む〕／真偽〔`true/false/on/off/1/0`〕／文字列〔`default-agent`・`harness-approval-policy`（`ask` / `auto` / `never`）・`harness-fallback-overage`（`never` / `after-plan`）・`job-default-approval-policy`（`ask` / `auto` / `never`）・`job-default-interaction-policy`（`wait` / `fail`）・`agent-command-{claude,codex,agy}`・`harness-adapter-command-{claude,codex,agy}` を含む〕／map〔`agent-state-icons`・カスタム音源の 2 件。CLI からは設定できず、設定パレットから入れる。`unset` は効く〕）。全設定が `--workspace` で上書き可。正規化される設定（起動コマンドの前後 ASCII スペース除去）は control が返した正規化後の値を出力する。
+- `orb config set <key> <value> [--workspace [<id|current>]]` … 設定適用。`key` は設定パレットと同じ安定 kebab key。値型は key ごと（数値〔`harness-fallback-threshold`（`100` / `95` / `90` / `85`）・`job-default-interaction-timeout`（秒）を含む〕／真偽〔`true/false/on/off/1/0`〕／文字列〔`default-agent`・`harness-approval-policy`（`ask` / `auto` / `never`）・`harness-fallback-overage`（`never` / `after-plan`）・`job-default-approval-policy`（`ask` / `auto` / `never`）・`job-default-interaction-policy`（`wait` / `fail`）・`agent-command-{claude,codex,agy}`・`harness-adapter-command-{claude,codex,agy}` を含む〕／map〔`agent-state-icons`・カスタム音源の 2 件。CLI からは設定できず、設定パレットから入れる。`unset` は効く〕）。アプリ全体専用の `harness-fallback-threshold` / `harness-fallback-overage` を除き、`--workspace` で上書きできる（この 2 つに `--workspace` を添えると、control が拒否して exit 1）。正規化される設定（起動コマンドの前後 ASCII スペース除去）は control が返した正規化後の値を出力する。
 - `orb config unset <key> [--workspace [<id|current>]]` … 上書きを解除して継承へ戻す。`--workspace` 省略は global 明示値の除去、指定はその WS 上書きの解除。
   - `--workspace` の値: フラグのみ＝アクティブ WS、`<id|current>` 指定＝**その WS**（非アクティブ可）。無指定は `set`/`unset` が global を書き、`list`/`get` はアクティブ WS の上書きを重ねた実効値を読む。
   - フラグを取り切った残余が位置引数の席に収まらなければ usage エラー（exit 2）。`--workspace=<id>`（= 区切り）・綴り誤り・2 個目の `--workspace`・席から溢れたトークン（`config set <key> <value> <余り>`）はここで落ちる——黙って捨てると exit 0 のまま指定と違う WS を触ることになる。`-` 始まりを値として通す席は `config set <key> <value>` の `<value>` だけで（`config set font-size -1`）、`<key>` の席は通さない。
@@ -67,16 +67,16 @@ updated: 2026-12-26
 - `orb harness status [--workspace <id|current>] [--dir <absPath>] [--json]` … カタログ全体（プラグイン・単発の要素・診断・MCP サーバー名の衝突・リポジトリの信頼・設定 DB の状態）。
 - `orb harness plugin list [--workspace <id|current>] [--dir <absPath>] [--json]` … 1 行 1 プラグイン（`名前 由来 状態 有効・無効 上書きの関係 要素数…` のタブ区切り）。カタログに無いプラグインへの DB の設定も、由来の列に `orphaned` / `unknown` を出して末尾に並べる。`orphaned` はユーザー層と対象ディレクトリ（`--dir`、省略時は workspace の rootPath）のリポジトリ層に見当たらないことを示し、他リポジトリや別 worktree での使用は判定しない。DB の設定は名前で全リポジトリに効くため、それらで使っていないことを確かめたうえで `plugin unset` で消せる。
 - `orb harness plugin enable|disable|unset <plugin> [--workspace <id|current>] [--json]` … `--workspace` 無しは global を書く。`unset` は workspace の上書きの解除、global では既定（有効）へ戻す。
-- `orb harness role list [--workspace <id|current>] [--dir <absPath>] [--json]` … 1 行 1 ロール（実効の優先順と由来を含む）。
-- `orb harness priority list [--workspace <id|current>] [--dir <absPath>] [--json]` … 先頭行に全体既定、続けて DB に設定のあるロール（カタログ上の状態 `active` / `inactive` / `unknown` / `orphaned` を含む）。
-- `orb harness priority set <cli>:<model>... [--role <name>] [--workspace <id|current>] [--json]` / `orb harness priority set --empty [--role <name>] --workspace <id|current> [--json]` … 優先順を書く（`--role` 無しは全体既定）。候補は最初の `:` で CLI 名とモデル名に分ける。`--empty` は workspace の空の上書きで、`--workspace` を要し候補とは併用できない。
-- `orb harness priority unset [--role <name>] [--workspace <id|current>] [--json]` … その scope の設定を消す。`orphaned` のロールの設定も、他リポジトリや別 worktree で使っていないことを確かめたうえでこれで消せる。
+- `orb harness role list [--workspace <id|current>] [--dir <absPath>] [--json]` … 1 行 1 ロールの `名前 由来 状態 上書きの関係 説明` のタブ区切り。
+- `orb harness priority list [--json]` … アプリ全体の優先順を、1 行 1 候補の `順位 CLI モデル` のタブ区切りで出す。未設定なら何も出さない。
+- `orb harness priority set <cli>:<model>... [--json]` … 優先順を、渡した候補の並びへ置き換える。候補は最初の `:` で CLI 名とモデル名に分ける。1 つも渡さなければ usage エラー（exit 2）。
+- `orb harness priority unset [--json]` … 優先順を消す。
 - `orb harness trust list [--json]` … 信頼の記録を `種別 パス 信頼した時刻` のタブ区切りで出す。workspace の場所を根拠にした信頼は含めない。
 - `orb harness trust revoke <absPath> [--kind <git|directory>] [--json]` … 信頼を取り消す。`trust list` のパスも、削除済みのリポジトリのディレクトリも渡せる。渡したディレクトリに信頼がなお効いていれば（`stillTrustedScope`）、人間向け出力に、そのスコープを 1 行添える。別種のスコープの記録が残っているときは、それを取り消すコマンドも示す。[workspace の場所](../platform/workspace.md#信頼の根拠)を根拠に信頼が続いているときは、取り消せないので、workspace の場所であることを示す。信頼を記録できるのは信頼の確認カードと設定パレットだけで、`orb` からはできない。
 
 `--workspace`（読む・書く設定の workspace）と `--dir`（リポジトリを探すディレクトリ）は独立した 2 軸で、併用できる。`--dir` と `trust revoke` のパスは絶対パスで渡す——相対パス・`~` 始まりは usage エラー（exit 2）。`--dir` の実在と、プラグイン名・ロール名・CLI 名・モデル名・`--kind` の検証は control が持つ（exit 1）。
 
-人間向け出力の各セルは制御文字と文字の向きを変える制御文字を空白に置き換える——未信頼のリポジトリのファイルから読んだ文字列も出るため。一覧（`plugin list` / `role list` / `priority list`）は、読込に欠けがあるかリポジトリが未解決のとき、stderr に `warning: catalog is incomplete (…); results may be partial` を 1 行出す（stdout の列は変えない。`--json` では `incomplete` と `repository.resolved` で分かるので出さない）。
+人間向け出力の各セルは制御文字と文字の向きを変える制御文字を空白に置き換える——未信頼のリポジトリのファイルから読んだ文字列も出るため。カタログの一覧（`plugin list` / `role list`）は、読込に欠けがあるかリポジトリが未解決のとき、stderr に `warning: catalog is incomplete (…); results may be partial` を 1 行出す（stdout の列は変えない。`--json` では `incomplete` と `repository.resolved` で分かるので出さない）。
 
 ### calendar
 
