@@ -40,7 +40,7 @@ enum HarnessExtensionCommandResolver {
   static func unsupportedPlaceholder(
     in text: String, key: String
   ) -> HarnessExtensionDiagnostic? {
-    guard text.contains(pluginDataToken) else { return nil }
+    guard text.range(of: pluginDataToken, options: .literal) != nil else { return nil }
     return .error(
       .unsupportedPlaceholder(pluginDataToken), "キー「\(key)」の \(pluginDataToken) には対応していません。")
   }
@@ -70,7 +70,7 @@ enum HarnessExtensionCommandResolver {
   }
 
   static func expandPluginRoot(_ text: String, pluginRoot: String) -> String {
-    text.replacingOccurrences(of: pluginRootToken, with: pluginRoot)
+    text.replacingOccurrences(of: pluginRootToken, with: pluginRoot, options: .literal)
   }
 
   static func resolve(
@@ -83,11 +83,12 @@ enum HarnessExtensionCommandResolver {
     if command.utf8.starts(with: prefix) {
       guard
         let relative = String(validating: command.utf8.dropFirst(prefix.count), as: UTF8.self),
-        !relative.isEmpty, !Path.hasLeadingSlash(relative), !relative.contains(pluginRootToken)
+        !relative.isEmpty, !Path.hasLeadingSlash(relative),
+        relative.range(of: pluginRootToken, options: .literal) == nil
       else { return invalid }
       return resolvePackageRelative(relative, raw: command, reader: reader, budget: &budget)
     }
-    guard !command.contains(pluginRootToken) else { return invalid }
+    guard command.range(of: pluginRootToken, options: .literal) == nil else { return invalid }
     if Path.hasLeadingSlash(command) {
       guard !Path.hasTrailingSlash(command),
         !Path.splitSlashUTF8(command).contains(where: Path.isDotDotUTF8)

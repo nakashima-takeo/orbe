@@ -138,7 +138,9 @@ extension HarnessHandoffContext {
       var line = "- \(entry.id)（\(rolePart)CLI: \(entry.kind.rawValue)、モデル: \(model)）"
       let excerpt = bounded(child.excerpt, maxBytes: childExcerptBytes, maxLines: childExcerptLines)
       if !excerpt.isEmpty {
-        line += "\n  直近の報告:\n  " + excerpt.replacingOccurrences(of: "\n", with: "\n  ")
+        line +=
+          "\n  直近の報告:\n  "
+          + excerpt.replacingOccurrences(of: "\n", with: "\n  ", options: .literal)
       }
       return line
     }

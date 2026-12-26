@@ -61,7 +61,7 @@ final class HarnessStash {
   }
 
   private static func storable(_ text: String) -> String? {
-    let text = text.replacingOccurrences(of: "\0", with: "")
+    let text = text.replacingOccurrences(of: "\0", with: "", options: .literal)
     return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
   }
 }
