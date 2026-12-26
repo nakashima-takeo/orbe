@@ -39,3 +39,14 @@ struct HarnessReportedEffort: Equatable, Sendable {
     }
   }
 }
+
+struct HarnessEffortChoice: Equatable, Sendable {
+  let kind: HarnessAgentKind
+  let model: String
+  let effort: String
+}
+
+enum HarnessEffortObservation: Equatable, Sendable {
+  case opened(kind: HarnessAgentKind, effort: String?)
+  case reported(kind: HarnessAgentKind, model: String, effort: HarnessReportedEffort?)
+}

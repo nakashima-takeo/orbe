@@ -20,6 +20,22 @@ final class HarnessEffortCatalog {
     openingEfforts[kind]
   }
 
+  var recommendedEfforts: [HarnessAgentKind: [String: String]] {
+    candidates.mapValues { $0.compactMapValues(\.recommended) }
+  }
+
+  func record(_ observation: HarnessEffortObservation) {
+    switch observation {
+    case .opened(let kind, let effort):
+      openingEfforts[kind] = effort
+    case .reported(let kind, let model, let effort):
+      guard HarnessIdentifier.isValidModelName(model) else { return }
+      let options = (effort?.options ?? []).filter { kind != .claude || $0.value != "default" }
+      let recommended = candidates[kind]?[model]?.recommended
+      save([model: HarnessEffortCandidates(options: options, recommended: recommended)], for: kind)
+    }
+  }
+
   func recordFetched(_ fetched: [String: HarnessEffortCandidates], for kind: HarnessAgentKind) {
     var updates: [String: HarnessEffortCandidates] = [:]
     for (model, latest) in fetched {

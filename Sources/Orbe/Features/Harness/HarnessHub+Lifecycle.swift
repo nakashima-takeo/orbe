@@ -71,6 +71,7 @@ extension HarnessHub {
         restoredModel: nil,
         restoredAgentSessionId: nil,
         restoredEntries: [],
+        effort: options.effort,
         initialRoleDefinition: options.role,
         autoFallbackDisabled: options.autoFallbackDisabled
       ),
@@ -118,7 +119,6 @@ extension HarnessHub {
     hub.inquiryQueue.restoreQuestionSequence(maxQuestionSeq)
 
     for savedSession in saved.sessions {
-      let roleIdentity = makeRoleIdentity(role: savedSession.role, source: savedSession.roleSource)
       let restoredModel =
         savedSession.parentId == nil ? (options.model ?? savedSession.model) : savedSession.model
       let modelMode = options.modelMode(of: savedSession)
@@ -128,13 +128,14 @@ extension HarnessHub {
           seq: savedSession.seq,
           kind: savedSession.kind,
           parent: savedSession.parentId.flatMap { hub.sessionById[$0] },
-          roleIdentity: roleIdentity,
+          roleIdentity: makeRoleIdentity(role: savedSession.role, source: savedSession.roleSource),
           requestedInitialModel: restoredModel,
           requestedInitialModelMode: modelMode,
           restoredModel: restoredModel,
           resumedModelMode: modelMode,
           restoredAgentSessionId: isUnprompted(savedSession) ? nil : savedSession.agentSessionId,
           restoredEntries: savedSession.entries,
+          effort: savedSession.effortChoice,
           initialRoleDefinition: nil,
           autoFallbackDisabled: savedSession.autoFallbackDisabled
         ),

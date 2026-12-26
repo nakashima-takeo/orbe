@@ -137,6 +137,7 @@ enum HarnessSetModelResult: Equatable, Sendable {
 enum HarnessModelSwitchBlocker: Equatable, Sendable {
   case closing
   case switching
+  case effortChanging
   case approvalPolicySwitching
   case notReady
   case turnActive
@@ -151,6 +152,7 @@ enum HarnessApprovalPolicySwitchBlocker: Equatable, Sendable {
   case closing
   case switching
   case modelSwitching
+  case effortChanging
   case notReady
 }
 
@@ -167,6 +169,7 @@ struct HarnessHubOptions {
   let kind: HarnessAgentKind
   let model: String?
   let initialModelMode: HarnessACPInitialModelMode
+  let effort: HarnessEffortChoice?
   let origin: HarnessConversationOrigin
   let role: HarnessRoleDefinition?
   let autoFallbackDisabled: Bool
@@ -191,6 +194,7 @@ struct HarnessHubOptions {
     kind: HarnessAgentKind,
     model: String? = nil,
     initialModelMode: HarnessACPInitialModelMode = .required,
+    effort: HarnessEffortChoice? = nil,
     origin: HarnessConversationOrigin = .manual,
     role: HarnessRoleDefinition? = nil,
     autoFallbackDisabled: Bool = false,
@@ -214,6 +218,7 @@ struct HarnessHubOptions {
     self.kind = kind
     self.model = model
     self.initialModelMode = initialModelMode
+    self.effort = effort
     self.origin = origin
     self.role = role
     self.autoFallbackDisabled = autoFallbackDisabled

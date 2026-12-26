@@ -258,6 +258,7 @@ final class HarnessModelPaletteModel {
     switch blocker {
     case .closing: localization.string(.harnessModelBlockerClosing)
     case .switching: localization.string(.harnessModelBlockerSwitching)
+    case .effortChanging: localization.string(.harnessModelBlockerEffortChanging)
     case .approvalPolicySwitching: localization.string(.harnessModelBlockerApprovalSwitching)
     case .notReady: localization.string(.harnessModelBlockerNotReady)
     case .turnActive: localization.string(.harnessModelBlockerTurnActive)

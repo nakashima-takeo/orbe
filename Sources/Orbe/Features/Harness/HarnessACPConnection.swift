@@ -15,6 +15,8 @@ final class HarnessACPConnection: @unchecked Sendable {
   let deliveryQueue: DispatchQueue
   let events: HarnessACPEvents
   let process: HarnessProcess
+  let kind: HarnessAgentKind
+  let cwd: String
   private(set) var info = HarnessACPConnectionInfo(
     name: "",
     version: "",
@@ -24,6 +26,7 @@ final class HarnessACPConnection: @unchecked Sendable {
     approvalPolicyDowngrade: nil
   )
   private(set) var sessionId = ""
+  private(set) var openingEffort: String?
 
   var nextRequestId: Int64 = 1
   var pendingRPC: [Int64: PendingRPC] = [:]
@@ -32,6 +35,7 @@ final class HarnessACPConnection: @unchecked Sendable {
   var pendingPermissions: [HarnessJSONRPCID: PendingPermission] = [:]
   var nextPermissionToken: UInt64 = 1
   var configOptions: [HarnessACPConfigOption] = []
+  var sentEffort: String?
   var availableCommands: [HarnessACPAvailableCommand]?
   var lastKnownModeOption: HarnessACPConfigOption?
   var confirmedApprovalModeState: String?
@@ -44,12 +48,15 @@ final class HarnessACPConnection: @unchecked Sendable {
     ioQueue: DispatchQueue,
     deliveryQueue: DispatchQueue,
     events: HarnessACPEvents,
-    process: HarnessProcess
+    process: HarnessProcess,
+    options: HarnessACPStartOptions
   ) {
     self.ioQueue = ioQueue
     self.deliveryQueue = deliveryQueue
     self.events = events
     self.process = process
+    self.kind = options.kind
+    self.cwd = options.cwd
   }
 
   static func start(
@@ -73,7 +80,8 @@ final class HarnessACPConnection: @unchecked Sendable {
       ioQueue: ioQueue,
       deliveryQueue: delivery,
       events: events,
-      process: process
+      process: process,
+      options: options
     )
     process.start(
       onLine: { [weak conn] line in conn?.handleLine(line) },
@@ -205,6 +213,7 @@ final class HarnessACPConnection: @unchecked Sendable {
     sessionId = try await openSession(
       options: options, delivery: initResult.systemPromptDelivery,
       mcpServers: options.mcpServers.filter { supportsHTTP || !$0.isHTTP })
+    openingEffort = reportedConfig().effort?.value
     let initialModel: HarnessACPInitialModelOutcome?
     if let requested = options.initialModel {
       initialModel = try await applyInitialModel(
@@ -214,6 +223,7 @@ final class HarnessACPConnection: @unchecked Sendable {
     } else {
       initialModel = nil
     }
+    let effort = try await applyEffort(options.effortRule)
     let (initialApprovalMode, approvalPolicyDowngrade) = try await applyInitialApprovalMode(
       preferredModes: options.preferredApprovalModes,
       fallbacks: options.fallbackApprovalModes
@@ -225,6 +235,7 @@ final class HarnessACPConnection: @unchecked Sendable {
       initialModel: initialModel,
       initialApprovalMode: initialApprovalMode,
       approvalPolicyDowngrade: approvalPolicyDowngrade,
+      effort: effort,
       supportsQuota: initResult.supportsQuota,
       excludedHTTPMCPServers: excludedHTTP
     )
@@ -289,7 +300,7 @@ final class HarnessACPConnection: @unchecked Sendable {
     options.first { $0.category == "model" }
   }
 
-  private static func resolveModelChoice(
+  static func resolveModelChoice(
     from options: [HarnessACPConfigOption]
   ) -> HarnessModelChoice? {
     guard let option = modelOption(from: options) else { return nil }

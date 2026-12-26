@@ -182,6 +182,9 @@ extension HarnessSession {
       mcpServers: mcp.servers,
       initialModel: initialModel,
       initialModelMode: initialModelMode,
+      effortRule: effortRule(
+        resumed
+          ? .reconnect(model: currentModel, effort: desiredEffort) : .newSession(initialEffort)),
       preferredApprovalModes: kind.preferredACPModes(for: approvalPolicy),
       fallbackApprovalModes: fallbackApprovalModes,
       resumeSessionId: agentSessionId,
@@ -259,6 +262,7 @@ extension HarnessSession {
     agentSessionId = conn.sessionId
     let choice = conn.modelChoice()
     latestModelChoice = choice
+    desiredEffort = conn.info.effort
     let fallbackEntry = resolveInitialModelOutcome(conn.info.initialModel, choice: choice)
     let approvalFallbackEntry: HarnessApprovalPolicyEntry?
     if let downgrade = conn.info.approvalPolicyDowngrade {

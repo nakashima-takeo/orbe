@@ -19,6 +19,7 @@ protocol HarnessSessionHost: AnyObject {
   var approvalPolicy: HarnessApprovalPolicy { get }
   var approvalPolicyRevision: UInt64 { get }
   var isApprovalPolicySwitching: Bool { get }
+  var effortPolicy: HarnessEffortPolicy { get }
   var adapterLauncher: HarnessAdapterLauncher { get }
   var contextProvider: HarnessContextProvider { get }
   var relayBinaryPath: String? { get }
@@ -71,6 +72,7 @@ final class HarnessSession {
     let resumedModelMode: HarnessACPInitialModelMode
     let restoredAgentSessionId: String?
     let restoredEntries: [HarnessEntry]
+    let effort: HarnessEffortChoice?
     let initialRoleDefinition: HarnessRoleDefinition?
     let autoFallbackDisabled: Bool
 
@@ -86,6 +88,7 @@ final class HarnessSession {
       resumedModelMode: HarnessACPInitialModelMode = .fallbackToCurrent,
       restoredAgentSessionId: String?,
       restoredEntries: [HarnessEntry],
+      effort: HarnessEffortChoice? = nil,
       initialRoleDefinition: HarnessRoleDefinition?,
       autoFallbackDisabled: Bool = false
     ) {
@@ -100,6 +103,7 @@ final class HarnessSession {
       self.resumedModelMode = resumedModelMode
       self.restoredAgentSessionId = restoredAgentSessionId
       self.restoredEntries = restoredEntries
+      self.effort = effort
       self.initialRoleDefinition = initialRoleDefinition
       self.autoFallbackDisabled = autoFallbackDisabled
     }
@@ -122,6 +126,8 @@ final class HarnessSession {
   let resumedModelMode: HarnessACPInitialModelMode
   var initialRoleDefinition: HarnessRoleDefinition?
   var currentModel: String?
+  let initialEffort: HarnessEffortChoice?
+  var desiredEffort: String?
   var agentSessionId: String?
   var process: HarnessProcessState = .none
   var inbox: [HarnessInboxItem] = []
@@ -131,7 +137,8 @@ final class HarnessSession {
   var activityStartedAt: Date?
   var opening = false
   var openCancelled = false
-  var isModelSwitching = false
+  var configChange: HarnessConfigChange?
+  var effortQuery: Task<String?, Never>?
   var appliedApprovalRevision: UInt64 = 0
   var isPreTurnApprovalSyncing = false
   var preTurnApprovalSyncWaiters: [CheckedContinuation<Void, Never>] = []
@@ -168,6 +175,8 @@ final class HarnessSession {
     self.resumedModelMode = config.resumedModelMode
     self.initialRoleDefinition = config.initialRoleDefinition
     self.currentModel = config.restoredModel
+    self.initialEffort = config.effort
+    self.desiredEffort = config.restoredAgentSessionId.flatMap { _ in config.effort?.effort }
     self.agentSessionId = config.restoredAgentSessionId
     self.transcript = HarnessTranscript(restored: config.restoredEntries)
     self.autoFallbackDisabled = config.autoFallbackDisabled
@@ -336,9 +345,10 @@ final class HarnessSession {
     emitEffect(effect)
   }
 
-  func applyModelSwitch(actual: String, choice: HarnessModelChoice) {
+  func applyModelSwitch(actual: String, choice: HarnessModelChoice, effort: String?) {
     currentModel = actual
     latestModelChoice = choice
+    desiredEffort = effort
   }
 
   func cancelConnection() {

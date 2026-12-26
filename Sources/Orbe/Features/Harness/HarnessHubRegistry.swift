@@ -25,6 +25,8 @@ final class HarnessHubRegistry {
   var agentModelOptionsProbe:
     (@MainActor (HarnessAgentKind, UUID) async -> HarnessAgentModelProbeOutcome)?
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
+  var effortPolicyProvider: (@MainActor () -> HarnessEffortPolicy)?
+  var onEffortObserved: (@MainActor (HarnessEffortObservation) -> Void)?
   var recoveryServicesProvider: (@MainActor (UUID) -> HarnessRecoveryServices)?
   var hookRunner: HarnessHookRunner?
 

@@ -118,6 +118,7 @@ extension HarnessSession {
       mcpServers: mcp.servers,
       initialModel: request.initialModel,
       initialModelMode: request.initialModelMode,
+      effortRule: effortRule(.newSession(nil)),
       preferredApprovalModes: targetKind.preferredACPModes(for: approvalPolicy),
       fallbackApprovalModes: [],
       resumeSessionId: nil,
@@ -155,6 +156,7 @@ extension HarnessSession {
     }
     let choice = newConn.modelChoice()
     latestModelChoice = choice
+    desiredEffort = newConn.info.effort
     let modelFallback = resolveHandoffModelOutcome(newConn.info.initialModel, choice: choice)
     appliedApprovalRevision = prepared.approvalPolicyRevision
     emitEffect(transcript.closeRunning())

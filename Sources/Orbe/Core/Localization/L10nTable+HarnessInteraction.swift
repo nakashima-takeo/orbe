@@ -168,6 +168,10 @@ extension L10n {
       "モデルを切り替えています…",
       "Switching model…"
     ),
+    .harnessModelBlockerEffortChanging: (
+      "effort を変更しています…",
+      "Changing effort…"
+    ),
     .harnessModelBlockerApprovalSwitching: (
       "承認ポリシーを切り替えています…",
       "Switching approval policy…"
@@ -218,6 +222,10 @@ extension L10n {
     .harnessApprovalBlockerModelSwitching: (
       "モデル切替の実行中は承認ポリシーを切り替えられません。",
       "Cannot switch approval policy while switching models."
+    ),
+    .harnessApprovalBlockerEffortChanging: (
+      "effort の変更中は承認ポリシーを切り替えられません。",
+      "Cannot switch approval policy while changing effort."
     ),
     .harnessApprovalBlockerNotReady: (
       "親セッションが接続完了状態ではないため承認ポリシーを切り替えられません。",

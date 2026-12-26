@@ -70,7 +70,7 @@ extension HarnessHub {
     let command = HarnessModelSwitchCommand(
       session: session, connection: conn, choice: choice, model: model, trigger: trigger)
     switch await switchModel(command) {
-    case .switched:
+    case .applied:
       notify(.sessionsChanged)
       return .switched
     case .superseded, .topSessionExited:

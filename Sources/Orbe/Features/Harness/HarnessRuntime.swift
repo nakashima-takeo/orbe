@@ -59,6 +59,7 @@ final class HarnessRuntime {
     wireUsageStore()
     wireModelProbeStore()
     wireFallbackPolicy()
+    wireEffort()
   }
 
   func invalidateAdapterConfiguration(for kind: HarnessAgentKind) {
@@ -317,6 +318,17 @@ final class HarnessRuntime {
 }
 
 extension HarnessRuntime {
+  private func wireEffort() {
+    hubRegistry.effortPolicyProvider = { [weak configStore, weak effortCatalog] in
+      HarnessEffortPolicy(
+        defaults: configStore?.defaultEfforts ?? [:],
+        recommended: effortCatalog?.recommendedEfforts ?? [:])
+    }
+    hubRegistry.onEffortObserved = { [weak effortCatalog] observation in
+      effortCatalog?.record(observation)
+    }
+  }
+
   func listModels(
     _ input: HarnessListModelsInput,
     workspaceId: UUID,

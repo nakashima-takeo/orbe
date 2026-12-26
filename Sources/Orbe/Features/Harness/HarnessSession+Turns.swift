@@ -190,7 +190,7 @@ extension HarnessSession {
 
   func syncApprovalPolicyBeforeTurnIfNeeded() async -> Bool {
     while !isRoot, let host, appliedApprovalRevision != host.approvalPolicyRevision {
-      guard !stopped, !host.isClosing, !host.isApprovalPolicySwitching, !isModelSwitching,
+      guard !stopped, !host.isClosing, !host.isApprovalPolicySwitching, configChange == nil,
         hasStartingInbox, process == .ready, let conn = connection, !conn.hasExited
       else { return false }
       let targetPolicy = host.approvalPolicy
@@ -216,7 +216,7 @@ extension HarnessSession {
         return false
       }
     }
-    guard let host, !stopped, !host.isClosing, !host.isApprovalPolicySwitching, !isModelSwitching,
+    guard let host, !stopped, !host.isClosing, !host.isApprovalPolicySwitching, configChange == nil,
       !isHandoffInProgress, hasStartingInbox, process == .ready, connection != nil
     else { return false }
     return true

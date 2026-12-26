@@ -52,6 +52,7 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
   let initialModel: HarnessACPInitialModelOutcome?
   let initialApprovalMode: HarnessACPModeApplyOutcome?
   let approvalPolicyDowngrade: HarnessACPApprovalPolicyDowngrade?
+  let effort: String?
   let supportsQuota: Bool
   let excludedHTTPMCPServers: [String]
 
@@ -62,6 +63,7 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
     initialModel: HarnessACPInitialModelOutcome?,
     initialApprovalMode: HarnessACPModeApplyOutcome?,
     approvalPolicyDowngrade: HarnessACPApprovalPolicyDowngrade?,
+    effort: String? = nil,
     supportsQuota: Bool = false,
     excludedHTTPMCPServers: [String] = []
   ) {
@@ -71,6 +73,7 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
     self.initialModel = initialModel
     self.initialApprovalMode = initialApprovalMode
     self.approvalPolicyDowngrade = approvalPolicyDowngrade
+    self.effort = effort
     self.supportsQuota = supportsQuota
     self.excludedHTTPMCPServers = excludedHTTPMCPServers
   }
@@ -92,6 +95,7 @@ struct HarnessACPStartOptions {
   let mcpServers: [HarnessACPMCPServer]
   let initialModel: String?
   let initialModelMode: HarnessACPInitialModelMode
+  let effortRule: HarnessEffortRule
   let preferredApprovalModes: [String]
   let fallbackApprovalModes: [HarnessACPApprovalModeFallback]
   let resumeSessionId: String?
@@ -109,6 +113,7 @@ struct HarnessACPStartOptions {
     mcpServers: [HarnessACPMCPServer] = [],
     initialModel: String? = nil,
     initialModelMode: HarnessACPInitialModelMode = .required,
+    effortRule: HarnessEffortRule = .init(scene: .newSession(nil), policy: .init()),
     preferredApprovalModes: [String] = [],
     fallbackApprovalModes: [HarnessACPApprovalModeFallback] = [],
     resumeSessionId: String? = nil,
@@ -125,6 +130,7 @@ struct HarnessACPStartOptions {
     self.mcpServers = mcpServers
     self.initialModel = initialModel
     self.initialModelMode = initialModelMode
+    self.effortRule = effortRule
     self.preferredApprovalModes = preferredApprovalModes
     self.fallbackApprovalModes = fallbackApprovalModes
     self.resumeSessionId = resumeSessionId

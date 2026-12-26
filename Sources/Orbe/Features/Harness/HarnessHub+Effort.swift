@@ -1,0 +1,126 @@
+import Foundation
+
+enum HarnessSetEffortResult: Equatable, Sendable {
+  case changed
+  case rejected(String)
+}
+
+enum HarnessEffortChangeBlocker: Equatable, Sendable {
+  case closing
+  case notReady
+  case modelSwitching
+  case approvalPolicySwitching
+  case effortChanging
+
+  var message: String {
+    switch self {
+    case .closing: "会話は終了しています。"
+    case .notReady: "親セッションが接続完了状態ではないため effort を変更できません。"
+    case .modelSwitching: "モデル切替または親 CLI の切り替えを実行中のため effort を変更できません。"
+    case .approvalPolicySwitching: "承認ポリシーの切替を実行中のため effort を変更できません。"
+    case .effortChanging: "effort の変更を実行中のため変更できません。"
+    }
+  }
+}
+
+extension HarnessHub {
+  var effortPolicy: HarnessEffortPolicy { effortPolicyProvider?() ?? HarnessEffortPolicy() }
+
+  var effortChangeBlocker: HarnessEffortChangeBlocker? {
+    if closing { return .closing }
+    let root = rootSession
+    if root.configChange == .effort { return .effortChanging }
+    if root.configChange == .model || root.isHandoffInProgress
+      || root.recoveryWait?.isProbing == true
+    {
+      return .modelSwitching
+    }
+    if isApprovalPolicySwitching { return .approvalPolicySwitching }
+    if root.process != .ready || root.connection == nil { return .notReady }
+    return nil
+  }
+
+  func setEffort(_ value: String) async -> HarnessSetEffortResult {
+    if let blocker = effortChangeBlocker { return .rejected(blocker.message) }
+    let root = rootSession
+    guard let conn = root.connection,
+      conn.reportedConfig().effort?.options.option(value) != nil
+    else {
+      let safeValue =
+        HarnessTextSanitizer.sanitizeOptionalTitle(
+          value, limit: HarnessTextSanitizer.defaultTitleLimit) ?? "（空）"
+      return .rejected("effort「\(safeValue)」は現在の選択肢に存在しません。")
+    }
+    guard root.turn == nil, !root.hasPendingTurnContinuation, !root.hasStartingInbox,
+      root.recoveryWait == nil
+    else {
+      root.desiredEffort = value
+      flushDatabaseIfReady()
+      notify(.sessionsChanged)
+      return .changed
+    }
+    return await changeEffort(on: conn) {
+      try await conn.sendEffort(value)
+      return value
+    }
+  }
+
+  func restoreDefaultEffort() async -> HarnessSetEffortResult {
+    if let blocker = effortChangeBlocker { return .rejected(blocker.message) }
+    let root = rootSession
+    guard modelSwitchBlocker == nil, let conn = root.connection else {
+      return .rejected("親セッションのターン進行中または開始待ち中は effort を既定に戻せません。")
+    }
+    let reported = conn.reportedConfig()
+    guard let effort = reported.effort else { return .changed }
+    switch root.effortRule(.modelSwitch(effort: root.desiredEffort))
+      .decision(kind: root.kind, model: reported.model?.currentValue)
+    {
+    case .keep:
+      return .changed
+    case .send(let value) where value == root.desiredEffort && value == effort.value:
+      return .changed
+    case .send, .sendCLISetting:
+      return await changeEffort(on: conn) { try await root.applyEffortAfterModel(on: conn) }
+    }
+  }
+
+  func recordReportedEffort(of session: HarnessSession) {
+    guard !closing, let reported = session.connection?.reportedConfig(),
+      let model = reported.model?.currentValue
+    else { return }
+    onEffortObserved?(.reported(kind: session.kind, model: model, effort: reported.effort))
+  }
+
+  func recordOpeningEffort(of session: HarnessSession) {
+    guard !closing, let conn = session.connection else { return }
+    onEffortObserved?(.opened(kind: session.kind, effort: conn.openingEffort))
+    recordReportedEffort(of: session)
+  }
+
+  private func changeEffort(
+    on conn: HarnessACPConnection, _ send: @MainActor () async throws -> String?
+  ) async -> HarnessSetEffortResult {
+    let root = rootSession
+    switch await changeConfig(.effort, of: root, on: conn, send) {
+    case .applied(let effort):
+      root.desiredEffort = effort
+      flushDatabaseIfReady()
+      notify(.sessionsChanged)
+      root.reconcile()
+      return .changed
+    case .superseded:
+      if !closing { notify(.sessionsChanged) }
+      root.reconcile()
+      return .rejected(HarnessEffortChangeBlocker.closing.message)
+    case .topSessionExited:
+      return .rejected(HarnessEffortChangeBlocker.closing.message)
+    case .failed(let error):
+      notify(.sessionsChanged)
+      root.reconcile()
+      return .rejected(
+        HarnessTextSanitizer.sanitizeErrorMessage(
+          HarnessSession.describeError(error), fallback: "effort の変更に失敗しました。"))
+    }
+  }
+}

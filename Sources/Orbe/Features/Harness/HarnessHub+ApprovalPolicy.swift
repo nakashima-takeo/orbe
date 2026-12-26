@@ -165,10 +165,17 @@ extension HarnessHub {
       )
     }
     let root = rootSession
-    guard !sessionList.contains(where: { $0.isModelSwitching || $0.isHandoffInProgress }) else {
+    guard !sessionList.contains(where: { $0.configChange == .model || $0.isHandoffInProgress })
+    else {
       return rejectApprovalPolicy(
         policy: newPolicy,
         reason: "モデル切替を実行中のため承認ポリシーを切り替えられません。"
+      )
+    }
+    guard root.configChange != .effort else {
+      return rejectApprovalPolicy(
+        policy: newPolicy,
+        reason: "effort の変更を実行中のため承認ポリシーを切り替えられません。"
       )
     }
     guard root.process == .ready, root.connection != nil else {

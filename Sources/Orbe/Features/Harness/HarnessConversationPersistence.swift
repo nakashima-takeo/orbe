@@ -281,6 +281,11 @@ struct HarnessSavedSession: Equatable, Sendable {
     self.autoFallbackDisabled = autoFallbackDisabled
     self.entries = entries
   }
+
+  var effortChoice: HarnessEffortChoice? {
+    guard let model, let effort else { return nil }
+    return HarnessEffortChoice(kind: kind, model: model, effort: effort)
+  }
 }
 
 struct HarnessSavedConversation: Equatable, Sendable {

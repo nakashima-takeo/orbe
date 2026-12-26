@@ -30,6 +30,12 @@ extension HarnessHubRegistry {
     hub.onManualModelSelection = { [weak self] kind, model in
       self?.onManualModelSelection?(kind, model)
     }
+    hub.effortPolicyProvider = { [weak self] in
+      self?.effortPolicyProvider?() ?? HarnessEffortPolicy()
+    }
+    hub.onEffortObserved = { [weak self] observation in
+      self?.onEffortObserved?(observation)
+    }
     if let services = recoveryServicesProvider?(workspaceId) {
       hub.recoveryServices = services
     }

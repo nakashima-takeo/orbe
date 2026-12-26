@@ -1638,6 +1638,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelPaletteErrorFallback
   case harnessModelBlockerClosing
   case harnessModelBlockerSwitching
+  case harnessModelBlockerEffortChanging
   case harnessModelBlockerApprovalSwitching
   case harnessModelBlockerNotReady
   case harnessModelBlockerTurnActive
@@ -1664,6 +1665,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessApprovalBlockerClosing
   case harnessApprovalBlockerSwitching
   case harnessApprovalBlockerModelSwitching
+  case harnessApprovalBlockerEffortChanging
   case harnessApprovalBlockerNotReady
   case harnessModelPopoverPlaceholder
   case harnessModelPopoverDefaultModel

@@ -60,6 +60,8 @@ final class HarnessHub: HarnessSessionHost {
   var agentModelOptionsProbe:
     (@MainActor (HarnessAgentKind) async -> HarnessAgentModelProbeOutcome)?
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
+  var effortPolicyProvider: (@MainActor () -> HarnessEffortPolicy)?
+  var onEffortObserved: (@MainActor (HarnessEffortObservation) -> Void)?
   var now: () -> Date = { Date() }
   var monotonicNow: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
   var recoveryServices = HarnessRecoveryServices.standalone
@@ -261,6 +263,7 @@ final class HarnessHub: HarnessSessionHost {
   func onSessionConnected(_ session: HarnessSession, modelChoice: HarnessModelChoice?) {
     guard !closing else { return }
     recordModelChoice(modelChoice, for: session.kind)
+    recordOpeningEffort(of: session)
     recordAvailableCommands(of: session)
     flushDatabaseIfReady()
   }
@@ -268,6 +271,7 @@ final class HarnessHub: HarnessSessionHost {
   func onSessionConfigUpdated(_ session: HarnessSession, modelChoice: HarnessModelChoice?) {
     guard !closing else { return }
     recordModelChoice(modelChoice, for: session.kind)
+    recordReportedEffort(of: session)
     flushDatabaseIfReady()
     notify(.sessionsChanged)
   }
@@ -301,6 +305,7 @@ final class HarnessHub: HarnessSessionHost {
           role: session.role,
           roleSource: session.roleSource,
           model: session.currentModel,
+          effort: session.desiredEffort,
           agentSessionId: agentSessionId,
           autoFallbackDisabled: session.autoFallbackDisabled,
           startSeq: written,
