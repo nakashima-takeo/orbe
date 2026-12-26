@@ -38,8 +38,9 @@ final class FileTree: RootFilesObserver {
   @ObservationIgnored var onInputEnded: (() -> Void)?
   @ObservationIgnored private(set) var files: RootFiles?
   @ObservationIgnored private let lookahead: FileTreeLookahead
-  @ObservationIgnored var scrollFraction: CGFloat = 0
+  @ObservationIgnored var scrollOffset: CGFloat = 0
   @ObservationIgnored var scrolledSelection: String?
+  var hasLoadedEntries: Bool { filter.shown != nil || entries[""] != nil }
 
   var isLive = false {
     didSet {
