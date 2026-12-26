@@ -40,8 +40,7 @@ extension WindowController {
     guard let nextStash = next.harnessBody?.stash else { return }
     let input = body.pendingFirstInput
     body.stash.transfer(to: nextStash, except: input?.stashSeq)
-    let movedDraft =
-      input?.origin == .composer ? nil : HarnessComposerModel.storableDraft(stream.composer.draft)
+    let movedDraft = input?.origin == .composer ? nil : stream.flushComposerDraftForPersistence()
     body.storageScope = .conversation(body.conversationId)
     harnessConversationStore.transferHomeOnAdvance(
       toConversationId: body.conversationId, conversationStash: body.stash.items,

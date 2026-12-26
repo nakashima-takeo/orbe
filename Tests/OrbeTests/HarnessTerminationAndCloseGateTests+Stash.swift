@@ -146,33 +146,54 @@ extension HarnessTerminationAndCloseGateTests {
     }
   }
 
+  private func beginComposition(in body: HarnessTabBody, window: NSWindow) throws {
+    let stream = try XCTUnwrap(body.hostView.streamModel)
+    pumpMain(until: { stream.focusCoordinator.composerTextView != nil }, "入力欄の表示")
+    let textView = try XCTUnwrap(stream.focusCoordinator.composerTextView)
+    window.makeFirstResponder(textView)
+    textView.insertText("本文", replacementRange: textView.selectedRange())
+    textView.setMarkedText(
+      "へんかん", selectedRange: NSRange(location: 4, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    flush(window)
+    XCTAssertEqual(textView.string, "本文へんかん")
+    XCTAssertTrue(textView.hasMarkedText())
+    XCTAssertTrue(stream.composer.isComposing)
+  }
+
   func testTerminationIncludesMarkedTextBeforeTextDidChange() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
     ])
     let tab = try openDraft(in: wc)
     let body = try XCTUnwrap(tab.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
-    pumpMain(until: { stream.focusCoordinator.composerTextView != nil }, "入力欄の表示")
-    let textView = try XCTUnwrap(stream.focusCoordinator.composerTextView)
-    wc.window.makeFirstResponder(textView)
-    textView.insertText("本文", replacementRange: textView.selectedRange())
-    textView.setMarkedText(
-      "へんかん", selectedRange: NSRange(location: 4, length: 0),
-      replacementRange: NSRange(location: NSNotFound, length: 0))
-    flush(wc.window)
-    XCTAssertEqual(textView.string, "本文へんかん")
-    XCTAssertTrue(textView.hasMarkedText())
-    XCTAssertTrue(stream.composer.isComposing)
+    try beginComposition(in: body, window: wc.window)
     wc.finalizeHarnessForTermination()
 
     let store = HarnessConversationStore.open(holding: [body.conversationId.uuidString])
     defer { store.close() }
     let scope = HarnessConversationScope.conversation(body.conversationId)
-    let restored = try XCTUnwrap(store.loadComposerDraft(scope: scope))
-    XCTExpectFailure("終了時の書きかけから変更通知前の変換中文字が欠落") {
-      XCTAssertEqual(restored, "本文へんかん")
+    XCTAssertEqual(try store.loadComposerDraft(scope: scope), "本文へんかん")
+  }
+
+  func testTabCloseIncludesMarkedTextBeforeTextDidChange() throws {
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
+    ])
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
     }
+    let tab = try openSpoken(in: wc)
+    let body = try XCTUnwrap(tab.harnessBody)
+    try beginComposition(in: body, window: wc.window)
+
+    wc.closeTab(tab, origin: .controlAPI)
+
+    XCTAssertNil(wc.store.workspaceIndex(of: tab))
+    let database = try wc.harnessConversationStore.requireDatabase()
+    let scope = HarnessConversationScope.conversation(body.conversationId)
+    XCTAssertEqual(try database.loadComposerDraft(scope: scope), "本文へんかん")
   }
 
   func testTerminationPersistsStashEditingAndMarkedTextInUnstartedTab() throws {

@@ -1,3 +1,4 @@
+import AppKit
 import OrbeTestSupport
 import XCTest
 
@@ -135,9 +136,17 @@ final class WindowControllerHomeTests: OrbeTestCase {
     let sent = try showHome()
     let remaining = try XCTUnwrap(sent.body.stash.add("次の依頼"))
     let sending = try XCTUnwrap(sent.body.stash.add("!say from-stash"))
-    sent.stream.composer.updateDraftFromUser("書きかけ")
+    pumpMain(until: { sent.stream.focusCoordinator.composerTextView != nil }, "入力欄の表示")
+    let textView = try XCTUnwrap(sent.stream.focusCoordinator.composerTextView)
+    wc.window.makeFirstResponder(textView)
+    textView.setMarkedText(
+      "書きかけ", selectedRange: NSRange(location: 4, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    XCTAssertTrue(textView.hasMarkedText())
 
     XCTAssertTrue(sent.stream.submit(.stash(sending)))
+    XCTAssertEqual(sent.stream.composer.draft, "書きかけ")
+    XCTAssertFalse(sent.stream.composer.isComposing)
 
     wc.statusModel.onSelectHome()
     let next = try showHome()

@@ -131,7 +131,7 @@ extension WindowController {
       for tab in tabs {
         guard let body = tab.harnessBody else { continue }
         let conversationId = body.conversationId.uuidString
-        body.hostView.streamModel?.composer.flushPendingDraftForPersistence()
+        body.hostView.streamModel?.flushComposerDraftForPersistence()
         body.detachForClose()
         if !harnessHubRegistry.isHeldByJob(conversationId: conversationId) {
           harnessHubRegistry.beginShutdown(

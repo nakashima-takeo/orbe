@@ -214,7 +214,7 @@ extension WindowController {
     settleHarnessStashEditing()
     for ref in store.allTabs() {
       guard let body = ref.tab.harnessBody else { continue }
-      body.hostView.streamModel?.composer.flushPendingDraftForPersistence()
+      body.hostView.streamModel?.flushComposerDraftForPersistence()
       body.cancelResumeTask()
     }
     harnessRuntime.finalizeForTermination()
