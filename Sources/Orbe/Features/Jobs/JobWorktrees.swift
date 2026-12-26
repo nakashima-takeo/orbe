@@ -115,15 +115,17 @@ extension JobWorktrees {
     }
     if let commit = await resolve("refs/heads/\(name)") { return (commit, nil) }
     var fetchFailure: String?
-    if let (remote, branch) = try await remoteBranch(name, in: repo) {
-      let fetched = await fetches.fetch(remote: remote, branch: branch, in: repo, handle: handle)
+    if let ref = try await remoteBranch(name, in: repo) {
+      let fetched = await fetches.fetch(
+        remote: ref.remote, branch: ref.branch, in: repo, handle: handle)
       switch fetched {
       case .tracked, nil: break
       case .failed(let failure): fetchFailure = "could not fetch \(name): \(Self.text(failure))"
       case .untracked:
         throw Failure(
-          reason: "the fetch settings of remote \"\(remote)\" do not include branch \"\(branch)\"; "
-            + "run git remote set-branches --add \(remote) '*'")
+          reason:
+            "the fetch settings of remote \"\(ref.remote)\" do not include branch \"\(ref.branch)\"; "
+            + "run git remote set-branches --add \(ref.remote) '*'")
       }
       if let commit = await resolve("refs/remotes/\(name)") { return (commit, fetchFailure) }
     } else if let commit = await resolve(name) {
@@ -139,14 +141,12 @@ extension JobWorktrees {
 
   private func remoteBranch(
     _ name: String, in repo: GitRepo
-  ) async throws -> (remote: String, branch: String)? {
-    guard name.contains("/") else { return nil }
+  ) async throws -> GitRemoteBranchRef? {
+    guard name.unicodeScalars.contains("/") else { return nil }
     guard let remotes = await Self.value(repo.remoteNames) else {
       throw Failure(reason: "could not read the remotes of the repository")
     }
-    let remote = remotes.filter { name.hasPrefix($0 + "/") }.max { $0.count < $1.count }
-    guard let remote, name.count > remote.count + 1 else { return nil }
-    return (remote, String(name.dropFirst(remote.count + 1)))
+    return GitRemoteBranchRef.matching(name, in: remotes)
   }
 }
 
