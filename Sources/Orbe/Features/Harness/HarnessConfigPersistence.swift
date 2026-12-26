@@ -242,7 +242,9 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
       disabledPlugins: disabledPlugins(workspaceId: workspaceId))
   }
 
-  var globalFallbackPriority: [HarnessFallbackCandidate] { fallback.globalChain }
+  var globalFallbackPriority: [HarnessFallbackCandidate] {
+    isAvailable ? fallback.globalChain : []
+  }
 
   func lastManualSelection() -> HarnessManualSelection? {
     guard isAvailable else { return nil }

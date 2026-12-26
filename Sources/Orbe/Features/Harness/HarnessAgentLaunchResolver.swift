@@ -51,13 +51,23 @@ extension HarnessFallbackResolver {
       return .explicitModelInvalid(
         kind: preferred.kind, requested: requested, availableModels: modelOptions(preferred.kind))
     }
+    let evaluation = request.policy.map {
+      HarnessFallbackEvaluator.evaluate(kind: preferred.kind, model: preferred.model, policy: $0)
+    }
+    let unregisteredModel =
+      request.globalChain.contains(where: preferred.matches) ? nil : request.explicitModel
+    let options = unregisteredModel == nil ? [] : modelOptions(preferred.kind)
+    if let requested = unregisteredModel, evaluation?.isAdapterAvailable ?? true,
+      !options.isEmpty, !options.contains(requested)
+    {
+      return .explicitModelInvalid(
+        kind: preferred.kind, requested: requested, availableModels: options)
+    }
     let remaining = request.globalChain.filter { !preferred.matches($0) }
     let remainingResolution = request.policy.map {
       HarnessFallbackEvaluator.resolve(chain: remaining, policy: $0)
     }
-    if let policy = request.policy, let remainingResolution {
-      let evaluation = HarnessFallbackEvaluator.evaluate(
-        kind: preferred.kind, model: preferred.model, policy: policy)
+    if let evaluation, let remainingResolution {
       let isPreferredSelected =
         evaluation.isUsable
         || (evaluation.canFallbackToOverage && !remainingResolution.isPlanSelected)
@@ -70,24 +80,15 @@ extension HarnessFallbackResolver {
         return .launch(.fallback(to: selected, from: preferred))
       }
     }
-    let launch = HarnessAgentLaunchResolution.launch(
-      HarnessAgentLaunchTarget(
-        kind: preferred.kind, model: preferred.model, initialModelMode: mode, assigned: true,
-        explicitlySpecified: true, fallbackFrom: nil))
-    guard let requested = request.explicitModel,
-      !request.globalChain.contains(where: preferred.matches)
-    else { return launch }
-    let options = modelOptions(preferred.kind)
-    if options.isEmpty {
+    if let requested = unregisteredModel, options.isEmpty {
       guard didProbeModelOptions else { return .needsModelProbe(kind: preferred.kind) }
       return resolveAfterProbeFailure(
         preferred: preferred, requested: requested, remaining: remainingResolution)
     }
-    guard options.contains(requested) else {
-      return .explicitModelInvalid(
-        kind: preferred.kind, requested: requested, availableModels: options)
-    }
-    return launch
+    return .launch(
+      HarnessAgentLaunchTarget(
+        kind: preferred.kind, model: preferred.model, initialModelMode: mode, assigned: true,
+        explicitlySpecified: true, fallbackFrom: nil))
   }
 
   private static func resolveAfterProbeFailure(
