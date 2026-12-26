@@ -115,8 +115,8 @@ enum HarnessMarkdown {
     guard !source.isEmpty else { return [] }
     let normalized =
       source
-      .replacingOccurrences(of: "\r\n", with: "\n", options: .literal)
-      .replacingOccurrences(of: "\r", with: "\n", options: .literal)
+      .replacingLiteral("\r\n", with: "\n")
+      .replacingLiteral("\r", with: "\n")
     cmark_gfm_core_extensions_ensure_registered()
     guard let document = parseWithFootnoteProtection(normalized) else { return [] }
     defer { cmark_node_free(document) }

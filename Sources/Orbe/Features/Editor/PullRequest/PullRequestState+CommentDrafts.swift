@@ -53,8 +53,8 @@ extension PullRequestState {
 
   nonisolated static func editableBody(_ body: String) -> String {
     body
-      .replacingOccurrences(of: "\r\n", with: "\n", options: .literal)
-      .replacingOccurrences(of: "\r", with: "\n", options: .literal)
+      .replacingLiteral("\r\n", with: "\n")
+      .replacingLiteral("\r", with: "\n")
   }
 
   private func notifyCommentDrafts() {

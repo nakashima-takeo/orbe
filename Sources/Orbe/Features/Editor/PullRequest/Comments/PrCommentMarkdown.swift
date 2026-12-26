@@ -40,8 +40,8 @@ enum PrCommentMarkdown {
   static func blocks(_ source: String) -> [PrCommentBlock] {
     let normalized =
       source
-      .replacingOccurrences(of: "\r\n", with: "\n", options: .literal)
-      .replacingOccurrences(of: "\r", with: "\n", options: .literal)
+      .replacingLiteral("\r\n", with: "\n")
+      .replacingLiteral("\r", with: "\n")
     cmark_gfm_core_extensions_ensure_registered()
     guard let parser = cmark_parser_new(CMARK_OPT_DEFAULT | CMARK_OPT_FOOTNOTES) else {
       return []

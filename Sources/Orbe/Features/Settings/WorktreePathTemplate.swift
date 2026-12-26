@@ -47,7 +47,7 @@ enum WorktreePathTemplate {
   }
 
   static func slug(forBranch name: String) -> String {
-    name.replacingOccurrences(of: "/", with: "-", options: .literal)
+    name.replacingLiteral("/", with: "-")
   }
 
   static func resolve(template: String, repoPath: String, slug: String) -> String {
@@ -55,10 +55,10 @@ enum WorktreePathTemplate {
     let path = base as NSString
     let replaced =
       template
-      .replacingOccurrences(of: "{repo_path}", with: base, options: .literal)
-      .replacingOccurrences(of: "{parent}", with: path.deletingLastPathComponent, options: .literal)
-      .replacingOccurrences(of: "{repo}", with: path.lastPathComponent, options: .literal)
-      .replacingOccurrences(of: "{slug}", with: slug, options: .literal)
+      .replacingLiteral("{repo_path}", with: base)
+      .replacingLiteral("{parent}", with: path.deletingLastPathComponent)
+      .replacingLiteral("{repo}", with: path.lastPathComponent)
+      .replacingLiteral("{slug}", with: slug)
     return lexicallyStandardized((replaced as NSString).expandingTildeInPath)
   }
 

@@ -140,7 +140,7 @@ extension HarnessHandoffContext {
       if !excerpt.isEmpty {
         line +=
           "\n  直近の報告:\n  "
-          + excerpt.replacingOccurrences(of: "\n", with: "\n  ", options: .literal)
+          + excerpt.replacingLiteral("\n", with: "\n  ")
       }
       return line
     }

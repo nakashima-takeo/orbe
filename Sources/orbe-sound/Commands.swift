@@ -132,10 +132,12 @@ func runList(_ args: [String]) {
 func renderWAV(_ sound: ResolvedSound, rate: Double, volume: Int, out: String?) -> URL {
   let samples = SoundRenderer.render(
     program: sound.program, volume: volume, sampleRate: rate, seedKey: sound.seedKey)
+  let flattened = String(
+    String.UnicodeScalarView(sound.name.unicodeScalars.map { $0 == "/" ? "-" : $0 }))
   let url =
     out.map { URL(fileURLWithPath: $0) }
     ?? FileManager.default.temporaryDirectory.appendingPathComponent(
-      "orbe-sound-\(sound.name.replacingOccurrences(of: "/", with: "-", options: .literal)).wav")
+      "orbe-sound-\(flattened).wav")
   do {
     try WAVWriter.write(samples: samples, sampleRate: rate, to: url)
   } catch {

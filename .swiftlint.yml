@@ -101,16 +101,18 @@ custom_rules:
     message: "値は書式の引数で渡す（NSLog(\"%@\", \"…\")）"
     severity: error
 
-  replacing_occurrences_literal_option:
-    name: "replacingOccurrences は .literal または .regularExpression を明示する"
+  replacing_occurrences_seam:
+    name: "文字列の固定置換は String.replacingLiteral 経由"
     included: ".*/Sources/.*\\.swift"
-    # options 省略・空集合・.caseInsensitive 単独等は Unicode 結合文字で照合が抜け、引用・エスケープの脱出を招く。
-    # 通してよい形（options に .literal または .regularExpression を単体または配列リテラルで明示）だけを許す。
-    # 通常文字列（改行除外）・三重引用符・単一 # 拡張文字列（#"..."# / #"""..."""#）・コメント・1 段ネスト括弧を
-    # 原子グループで跨いで同一呼び出し内の options: を照合する（多重 # 拡張文字列・2 段以上ネスト括弧は対象外）。
-    regex: "\\breplacingOccurrences\\s*\\((?!(?:[^()\"#/]|(?>#\"\"\"\\r?\\n(?:\\\\#[\\s\\S]|(?!\"\"\"#|\\\\#)[\\s\\S])*+\"\"\"#)|(?>#\"(?!\"\"\\r?\\n)(?:\\\\#[^\\n]|(?!\"#|\\\\#)[^\\n])*+\"#)|#(?!\")|(?>\"\"\"(?:\\\\[\\s\\S]|(?!\"\"\")[^\\\\])*+\"\"\")|(?>\"(?!\"\")(?:\\\\[^\\n]|[^\"\\\\\\n])*+\")|(?>//[^\\n]*+)|(?>/\\*(?:(?!\\*/)[\\s\\S])*+\\*/)|/(?![/*])|(?>\\((?:[^()\"#/]|(?>#\"\"\"\\r?\\n(?:\\\\#[\\s\\S]|(?!\"\"\"#|\\\\#)[\\s\\S])*+\"\"\"#)|(?>#\"(?!\"\"\\r?\\n)(?:\\\\#[^\\n]|(?!\"#|\\\\#)[^\\n])*+\"#)|#(?!\")|(?>\"\"\"(?:\\\\[\\s\\S]|(?!\"\"\")[^\\\\])*+\"\"\")|(?>\"(?!\"\")(?:\\\\[^\\n]|[^\"\\\\\\n])*+\")|(?>//[^\\n]*+)|(?>/\\*(?:(?!\\*/)[\\s\\S])*+\\*/)|/(?![/*]))*+\\)))*(?<!\\.)\\boptions\\s*:\\s*(?:(?:String\\.CompareOptions)?\\.(?:literal|regularExpression)\\b|\\[\\s*(?:(?:String\\.CompareOptions)?\\.\\w+\\s*,\\s*)*(?:String\\.CompareOptions)?\\.(?:literal|regularExpression)\\b))"
+    excluded: ".*/String\\+LiteralReplace\\.swift"
+    # `replacingOccurrences` は options の省略や `.caseInsensitive` 単独指定で書記素クラスタ単位の照合となり、
+    # 結合文字に隣接する記号の置換が抜ける。直接呼び出しを禁止し、`.literal` を固定した
+    # `String.replacingLiteral(_:with:)` へ集約する（独立ターゲットでは `unicodeScalars` ベースで置換する）。
+    # `String.replacing(_:with:)` も同様に結合文字で照合が抜けるが、独自型の同名メソッドとの誤検知を避けるため
+    # 本ルールの検査対象外とする。
+    regex: "\\breplacingOccurrences\\b"
     match_kinds: [identifier]
-    message: "replacingOccurrences は options に .literal（または .regularExpression）を明示する。省略や .caseInsensitive 単独、および String.replacing(_:with:) は結合文字付き記号の置換が抜ける"
+    message: "replacingOccurrences を直接呼ばない。Orbe ターゲットでは String.replacingLiteral(_:with:) を使い、独立ターゲットでは unicodeScalars ベースで置換する"
     severity: error
 
   test_isolation_harness:

@@ -30,14 +30,14 @@
       """
 
     static var edited: String {
-      original.replacingOccurrences(
-        of: """
-            func applyEmit(_ event: AgentEvent) {
-              buffer.append(event)
-              renderer.notify(.hooksDidEmit)
-            }
+      original.replacingLiteral(
+        """
+          func applyEmit(_ event: AgentEvent) {
+            buffer.append(event)
+            renderer.notify(.hooksDidEmit)
+          }
 
-          """,
+        """,
         with: """
             func emit(_ event: AgentEvent, coalesce: Bool = true) {
               queue.async { [weak self] in
@@ -51,8 +51,7 @@
               }
             }
 
-          """,
-        options: .literal)
+          """)
     }
 
     static let added = """
@@ -88,19 +87,16 @@
       """
 
     static var designEdited: String {
-      design.replacingOccurrences(
-        of: "種類の違う知らせが間に挟まったら畳まずに積む——順序を入れ替えると、",
-        with: "種類の違う知らせが間に挟まったら、そこで畳むのをやめて新しく積み始める——順序を入れ替えると、",
-        options: .literal
-      ).replacingOccurrences(
-        of: "数は 1 コマごとに 0 に戻し、",
-        with: "数はコマごとに 0 に戻し、溜めた時間とあわせて記録に残し、",
-        options: .literal
-      ).replacingOccurrences(
-        of: "まとめて渡す。\n",
+      design.replacingLiteral(
+        "種類の違う知らせが間に挟まったら畳まずに積む——順序を入れ替えると、",
+        with: "種類の違う知らせが間に挟まったら、そこで畳むのをやめて新しく積み始める——順序を入れ替えると、"
+      ).replacingLiteral(
+        "数は 1 コマごとに 0 に戻し、",
+        with: "数はコマごとに 0 に戻し、溜めた時間とあわせて記録に残し、"
+      ).replacingLiteral(
+        "まとめて渡す。\n",
         with: "まとめて渡す。\n\n溜めている間に届いた知らせは、種類ごとに最後の 1 つだけを持つ。持つのは知らせの中身と届いた時刻で、"
-          + "描画の直前に、届いた時刻の順に並べ直してから渡す。\n",
-        options: .literal)
+          + "描画の直前に、届いた時刻の順に並べ直してから渡す。\n")
     }
 
     static let legacy = (0..<40).map { index in

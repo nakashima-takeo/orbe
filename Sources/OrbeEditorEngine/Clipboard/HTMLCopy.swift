@@ -49,11 +49,19 @@ enum HTMLCopy {
   }
 
   private static func escape(_ string: String) -> String {
-    string
-      .replacingOccurrences(of: "&", with: "&amp;", options: .literal)
-      .replacingOccurrences(of: "<", with: "&lt;", options: .literal)
-      .replacingOccurrences(of: ">", with: "&gt;", options: .literal)
-      .replacingOccurrences(of: "\"", with: "&quot;", options: .literal)
+    var out = ""
+    out.reserveCapacity(string.utf8.count)
+    for scalar in string.unicodeScalars {
+      switch scalar {
+      case "&": out += "&amp;"
+      case "<": out += "&lt;"
+      case ">": out += "&gt;"
+      case "\"": out += "&quot;"
+      case "'": out += "&#39;"
+      default: out.unicodeScalars.append(scalar)
+      }
+    }
+    return out
   }
 
   private static func number(_ value: CGFloat) -> String {

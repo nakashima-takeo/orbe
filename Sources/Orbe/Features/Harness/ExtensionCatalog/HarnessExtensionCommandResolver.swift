@@ -70,7 +70,7 @@ enum HarnessExtensionCommandResolver {
   }
 
   static func expandPluginRoot(_ text: String, pluginRoot: String) -> String {
-    text.replacingOccurrences(of: pluginRootToken, with: pluginRoot, options: .literal)
+    text.replacingLiteral(pluginRootToken, with: pluginRoot)
   }
 
   static func resolve(

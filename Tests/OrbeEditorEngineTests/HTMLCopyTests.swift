@@ -42,8 +42,10 @@ final class HTMLCopyTests: XCTestCase {
     XCTAssertFalse(rawSpanBody.utf8.contains(UInt8(ascii: "<")))
     XCTAssertFalse(rawSpanBody.utf8.contains(UInt8(ascii: ">")))
     XCTAssertFalse(rawSpanBody.utf8.contains(UInt8(ascii: "\"")))
+    XCTAssertFalse(rawSpanBody.utf8.contains(UInt8(ascii: "'")))
     XCTAssertTrue(rawSpanBody.range(of: "&gt;\u{0308}", options: .literal) != nil)
     XCTAssertTrue(rawSpanBody.range(of: "&amp;\u{0301}lt;", options: .literal) != nil)
     XCTAssertTrue(rawSpanBody.range(of: "&quot;\u{0301}", options: .literal) != nil)
+    XCTAssertTrue(rawSpanBody.range(of: "&#39;\u{FE0F}", options: .literal) != nil)
   }
 }

@@ -19,9 +19,9 @@ extension MessageTextView {
     let text =
       allowsNewlines
       ? raw
-      : raw.replacingOccurrences(of: "\r\n", with: " ", options: .literal)
-        .replacingOccurrences(of: "\n", with: " ", options: .literal)
-        .replacingOccurrences(of: "\r", with: " ", options: .literal)
+      : raw.replacingLiteral("\r\n", with: " ")
+        .replacingLiteral("\n", with: " ")
+        .replacingLiteral("\r", with: " ")
     confirmComposition()
     breakUndoCoalescing()
     let range = selectedRange()
