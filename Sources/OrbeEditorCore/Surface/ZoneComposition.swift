@@ -17,8 +17,9 @@ final class ZoneComposition {
     from first: StyleCursor = .init(), context: Context? = nil
   ) {
     self.range = range
-    var builder = Builder(range: range, source: source, styles: styles, from: first)
-    for unit in context?.open.units ?? [] { builder.carry(unit) }
+    var builder = Builder(
+      range: range, source: source, styles: styles, from: first,
+      open: context?.open ?? OpenControls())
     var clusters: ClusterStarts?
     var offset = first.offset
     for index in first.index..<styles.count {
@@ -94,7 +95,8 @@ final class ZoneComposition {
 
     func isRightToLeft(_ code: Range<Int>, in source: [UInt16]) -> Bool {
       if let known = directions[code] { return known }
-      let direction = ZoneComposition.isRightToLeft(source, code)
+      let direction = ZoneComposition.isRightToLeft(
+        source, code, resetsAtParagraphSeparator: false)
       directions[code] = direction
       return direction
     }
@@ -143,7 +145,10 @@ extension ZoneComposition {
 }
 
 private struct Builder {
-  enum Kind {
+  private static let inertFormat: UInt16 = 0x206F
+  private static let lineSeparator: UInt16 = 0x2028
+
+  private enum Kind {
     case text(Int)
     case control
     case placeholder(CGFloat)
@@ -156,25 +161,35 @@ private struct Builder {
   var originals: [Int] = []
   var composed: [Int]
   var owners: [Int32] = []
-  var kinds: [(kind: Kind, font: CTFont?)] = []
+  private var kinds: [(kind: Kind, font: CTFont?)] = []
   var placeholders: Set<Int> = []
   private(set) var next: Int
   private var style: StyleCursor
+  private var open: OpenControls
 
-  init(range: Range<Int>, source: [UInt16], styles: [ZoneTextStyle], from first: StyleCursor) {
+  init(
+    range: Range<Int>, source: [UInt16], styles: [ZoneTextStyle], from first: StyleCursor,
+    open: OpenControls
+  ) {
     self.range = range
     self.source = source
     self.styles = styles
     style = first
+    self.open = open
     next = range.lowerBound
     composed = [Int](repeating: 0, count: range.count + 1)
+    for unit in open.units {
+      append(unit, original: range.lowerBound, owner: -1, .text(-1), nil)
+    }
   }
 
   mutating func plain(to end: Int) {
     while next < end {
       style.advance(to: next, in: styles)
       composed[next - range.lowerBound] = units.count
-      append(source[next], original: next, owner: style.index, .text(style.index), font)
+      let raw = source[next]
+      let unit = open.read(raw) == .overflow ? Self.inertFormat : raw
+      append(unit, original: next, owner: style.index, .text(style.index), font)
       next += 1
     }
   }
@@ -189,23 +204,40 @@ private struct Builder {
     let (start, end) = (range.lowerBound, range.upperBound)
     let (leading, trailing) = (wrap.leading, wrap.trailing)
     let codeFont = styles[code].font
-    composed[start - self.range.lowerBound] = units.count
+    let initiatorIndex = units.count
+    composed[start - self.range.lowerBound] = initiatorIndex
     append(wrap.initiator, original: start, owner: code, .control, codeFont)
     if leading > 0 {
       placeholders.insert(units.count)
       append(0xFFFC, original: start, owner: code, .placeholder(leading), codeFont)
     }
-    var open = OpenControls()
+    var inner = OpenControls()
+    var overflowedIsolate = false
     for offset in range {
       style.advance(to: offset, in: styles)
       if offset > start { composed[offset - self.range.lowerBound] = units.count }
-      let unit = open.read(source[offset]) ? source[offset] : 0x2060
-      append(
-        unit, original: offset, owner: code,
-        unit == source[offset] ? .text(style.index) : .control, font)
+      let raw = source[offset]
+      let unit: UInt16
+      if OpenControls.isParagraphSeparator(raw) {
+        unit =
+          OpenControls.isLineBreakingParagraphSeparator(raw)
+          ? Self.lineSeparator : Self.inertFormat
+      } else {
+        let disposition = inner.read(raw)
+        if disposition == .overflow, OpenControls.isIsolate(raw) {
+          overflowedIsolate = true
+        }
+        unit = disposition == .keep ? raw : Self.inertFormat
+      }
+      append(unit, original: offset, owner: code, .text(style.index), font)
+    }
+    if wrap.initiator == 0x2068, overflowedIsolate {
+      units[initiatorIndex] =
+        ZoneComposition.isRightToLeft(source, range, resetsAtParagraphSeparator: false)
+        ? 0x2067 : 0x2066
     }
     next = end
-    for closer in open.closers {
+    for closer in inner.closers {
       append(closer, original: end, owner: code, .control, codeFont)
     }
     if trailing > 0 {
@@ -214,10 +246,6 @@ private struct Builder {
     }
     append(0x2069, original: end, owner: code, .control, codeFont)
     composed[end - self.range.lowerBound] = units.count
-  }
-
-  mutating func carry(_ unit: UInt16) {
-    append(unit, original: range.lowerBound, owner: -1, .text(-1), nil)
   }
 
   mutating func finish() {

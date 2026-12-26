@@ -7,77 +7,61 @@ extension L10n {
     .homeTipCommandClick: ("⌘クリック", "⌘-click"),
 
     .homeTipWaitingAgents: (
-      "あなたの返事を待っているエージェントは、%@ですぐ見つかります。",
-      "Press %@ to find the agents waiting for your reply."
+      "%@を 2 回押すと、どのエージェントが返事を待っているか分かります。",
+      "Press %@ twice to see which agents are waiting for your reply."
     ),
     .homeTipReopenAgent: (
-      "間違えて閉じたエージェントも、%@で会話の続きから戻せます。",
-      "Closed an agent by mistake? %@ brings it back with its conversation."
+      "閉じたエージェントは、%@で会話の続きから再開できます。",
+      "%@ reopens a closed agent right where the conversation left off."
     ),
     .homeTipStartIssue: (
-      "Issue に着手するときは、リポジトリのタブで%@を押して選べば、ブランチもエージェントも用意されます。",
-      "Starting on an issue? In a repository tab, press %@ and pick it. Orbe sets up the branch and the agent."
+      "リポジトリのタブで%@を押すと、Issue を選んで作業を始められます。",
+      "In a repository tab, press %@ to pick an issue and start working on it."
     ),
     .homeTipStash: (
-      "先に別の指示を送りたくなったら、書きかけの文は%@で取っておけます。",
-      "Need to send something else first? %@ stashes your draft for later."
-    ),
-    .homeTipPeekTerminal: (
-      "コードを開いたままでも、%@を押している間はターミナルを確かめられます。",
-      "With code open, hold %@ to check the terminal."
+      "ハーネスの入力欄では、書きかけの文を%@で取っておけます。",
+      "In the Harness input, press %@ to set aside an unfinished message."
     ),
     .homeTipPinWindow: (
-      "ブラウザーを見ながら進めるときは、%@で Orbe を最前面に固定できます。",
-      "Working alongside a browser? %@ keeps Orbe in front."
+      "%@で、Orbe を最前面にピン留めできます。",
+      "%@ pins Orbe in front of other windows."
     ),
     .homeTipOpenPath: (
-      "ターミナルに出たファイルのパスは、%@で開けます。",
-      "To open a file path shown in the terminal, %@ it."
+      "ターミナルに表示されたファイルのパスは、%@で開けます。",
+      "%@ a file path shown in the terminal to open it."
     ),
     .homeTipCleanUpWorktrees: (
-      "使い終わった worktree がたまったら、リポジトリのタブで%@を押し、「掃除」でまとめて消せます。",
-      "Finished worktrees piling up? In a repository tab, press %@ and use Clean up to remove them together."
+      "リポジトリのタブで%@を押し、「掃除」を選ぶと、不要な worktree をまとめて削除できます。",
+      "In a repository tab, press %@ and choose Clean up to delete the worktrees you no longer need."
     ),
     .homeTipPracticeShortcuts: (
-      "覚えたいショートカットは、%@の画面で押して練習できます。実行はされません。",
-      "Practice shortcuts on the %@ screen. Nothing you press there runs."
+      "%@のヘルプでは、ショートカットを押して試せます。実際の操作は行われません。",
+      "On the %@ help screen, you can try out shortcuts. Nothing you press there runs."
     ),
     .homeTipNotificationSound: (
-      "作業が終わったときの音は、%@の「通知音」で好きな音声ファイルに替えられます。",
-      "To change the sound for finished work, press %@ and choose any audio file under Notification Sound."
+      "通知音は、%@の設定で手持ちの音声ファイルに変えられます。",
+      "Press %@ to open Settings and use your own audio file as the notification sound."
     ),
     .homeTipMenuBar: (
-      "ほかのアプリを使っている間も、返事待ちと完了はメニューバーで分かります。",
-      "While you use other apps, the menu bar shows when an agent needs a reply or finishes."
+      "ほかのアプリの使用中も、エージェントの完了と返事待ちがメニューバーに表示されます。",
+      "While you use other apps, the menu bar shows when an agent finishes or needs your reply."
     ),
     .homeTipResumeOnReopen: (
-      "Orbe を終了しても、次に開けばエージェントの会話は続きから始まります。",
-      "Quit Orbe anytime. Agent conversations continue where they left off when you reopen it."
+      "Orbe を終了しても、次に起動したときにエージェントの会話を続けられます。",
+      "Quit Orbe anytime. You can continue your agent conversations the next time you open it."
     ),
 
     .homeTipRareGearPointer: (
-      "設定の歯車にカーソルを置いて、5 秒待ってみてください。",
-      "Rest your pointer on the settings gear and wait five seconds."
-    ),
-    .homeTipRareGearRoute: (
-      "歯車は 100 回に 1 回だけ、違う道を通ります。",
-      "One time in a hundred, the gear takes a different route."
-    ),
-    .homeTipRareSounds: (
-      "12 の通知音に、録音はありません。Orbe がその場で作っています。",
-      "None of the 12 notification sounds is a recording. Orbe synthesizes each one on the spot."
+      "設定の歯車に、しばらくカーソルを置いてみてください。",
+      "Rest your pointer on the settings gear for a while."
     ),
     .homeTipRareWorktreeColor: (
-      "worktree の色はフォルダー名で決まり、どの Mac でも同じです。",
-      "A worktree's color comes from its folder name, so it is the same on every Mac."
+      "worktree の色は、フォルダー名から決まります。名前が同じなら、どの Mac でも同じ色です。",
+      "A worktree's color comes from its folder name. The same name gets the same color on every Mac."
     ),
     .homeTipRareAskAgent: (
-      "ターミナルで動くエージェントへの指示も、別のエージェントに頼めます。",
-      "You can also ask an agent to instruct an agent running in a terminal tab."
-    ),
-    .homeTipRareOdds: (
-      "レア tip は 20 回に 1 回だけ出ます。今がその 1 回です。",
-      "A rare tip appears once every 20 tips. This is that one."
+      "Orbe で起動したエージェントは、ほかのタブの会話を読んで、続きを指示できます。",
+      "An agent launched in Orbe can read the conversation in another tab and tell that agent what to do next."
     ),
   ]
 }
