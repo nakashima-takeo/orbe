@@ -62,6 +62,7 @@ extension HarnessAutoFallbackEngineTests {
     let resetText = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
     let oldRequest = TestScratch.caseDir.appendingPathComponent("old-quota")
     let newRequest = TestScratch.caseDir.appendingPathComponent("new-quota")
+    defer { try? FileManager.default.removeItem(at: oldRequest) }
     var arguments = ["Opus 4.6", resetText, "100", oldRequest.path, behavior]
     var codexLaunches = 0
     let hub = try Support.awaitMain {
@@ -81,6 +82,7 @@ extension HarnessAutoFallbackEngineTests {
           }))
     }
     let world = enterRecoveryWait(on: hub, in: registry)
+    hub.recoveryServices.timing.claudeQuotaVerifyTimeout = Support.timeout * 4
     world.chain = [Support.fake(.claude, "default"), Support.fake(.codex)]
     world.recover(.codex)
     let sonnet = claudeDefaultChoice("Sonnet 4.6")
@@ -94,8 +96,6 @@ extension HarnessAutoFallbackEngineTests {
     registry.broadcastFallbackPolicyChange(.adapterConfiguration([.claude]))
     XCTAssertEqual(
       hub.rootSession.recoveryWait?.deferredPolicyChange, .adapterConfiguration([.claude]))
-    try FileManager.default.removeItem(at: oldRequest)
-
     pumpMain(
       until: {
         FileManager.default.fileExists(atPath: newRequest.path) || hub.rootSession.pumpTask == nil
@@ -363,6 +363,10 @@ extension HarnessAutoFallbackEngineTests {
     world.fireLatestTimer()
     pumpMain(until: { world.isRefreshHeld }, timeout: Support.timeout, "取り直し開始")
 
+    let manual = HarnessFallbackPolicyChangeReason.usage(.claude, isManual: true)
+    hub.handleFallbackPolicyChange(manual)
+    hub.handleFallbackPolicyChange(.usage(.claude))
+    XCTAssertEqual(hub.rootSession.recoveryWait?.deferredPolicyChange, manual)
     hub.handleFallbackPolicyChange(.settings)
     XCTAssertEqual(hub.rootSession.recoveryWait?.deferredPolicyChange, .settings)
     hub.handleFallbackPolicyChange(.adapterConfiguration([.codex]))

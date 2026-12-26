@@ -70,14 +70,16 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
   func openHub(
     in registry: HarnessHubRegistry,
     script: String,
-    args: [String],
-    kind: HarnessAgentKind = .claude
+    args: [String]
   ) throws -> HarnessHub {
     try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(
-          kind: kind,
-          launcher: { _ in HarnessAdapterCommand(executable: script, arguments: args) }))
+          kind: .claude,
+          launcher: { kind in
+            guard kind == .claude else { return try await Support.fakeLauncher()(kind) }
+            return HarnessAdapterCommand(executable: script, arguments: args)
+          }))
     }
   }
 

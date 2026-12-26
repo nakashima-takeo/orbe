@@ -174,12 +174,17 @@ extension HarnessAutoFallbackEngineTests {
         runtime.notifyFallbackPolicyChanged(.usage(.claude))
         runtime.notifyFallbackPolicyChanged(.adapterConfiguration([.claude]))
       }
+      runtime.notifyFallbackPolicyChanged(.usage(.claude, isManual: true))
       runtime.notifyFallbackPolicyChanged(.usage(.claude))
       XCTAssertTrue(reasons.isEmpty)
       XCTAssertEqual(runtime.policySignals.revision, start)
     }
     XCTAssertEqual(
-      reasons, [.adapterConfiguration([.claude, .codex]), .usage(.claude), .modelOptions(.claude)])
+      reasons,
+      [
+        .adapterConfiguration([.claude, .codex]), .usage(.claude, isManual: true),
+        .modelOptions(.claude),
+      ])
     XCTAssertEqual(runtime.policySignals.revision, start + 1)
   }
 
@@ -189,6 +194,17 @@ extension HarnessAutoFallbackEngineTests {
 
   func testDormantClaudeChildRejectsEarlyUpdatesWhenAdapterChanges() throws {
     try assertEarlyUpdatesDiscarded(adapterChanged: true)
+  }
+
+  private func startDormantClaudeChild(in hub: HarnessHub) throws -> HarnessSession {
+    hub.submitHuman(
+      try Support.toolLine("Agent", ["role": "worker", "cli": "claude", "prompt": "初回"]))
+    pumpMain(
+      until: {
+        Support.outcomeCount(in: hub, sessionId: "s1") >= 2
+          && hub.sessionById["s2"]?.process == HarnessProcessState.none
+      }, timeout: Support.timeout, "子セッションの自動休止")
+    return try XCTUnwrap(hub.sessionById["s2"])
   }
 
   private func assertEarlyUpdatesDiscarded(adapterChanged: Bool) throws {
@@ -216,14 +232,7 @@ extension HarnessAutoFallbackEngineTests {
     }
     let world = HarnessFallbackWorld(chain: [Support.fake(.claude, "default")])
     world.install(on: hub)
-    hub.submitHuman(
-      try Support.toolLine("Agent", ["role": "worker", "cli": "claude", "prompt": "初回"]))
-    pumpMain(
-      until: {
-        Support.outcomeCount(in: hub, sessionId: "s1") >= 2
-          && hub.sessionById["s2"]?.process == HarnessProcessState.none
-      }, timeout: Support.timeout, "子セッションの自動休止")
-    let child = try XCTUnwrap(hub.sessionById["s2"])
+    let child = try startDormantClaudeChild(in: hub)
     args = ["Opus 4.6", reset, "100", gate.path, adapterChanged ? "early-stale" : "early"]
     world.exhaust(.claude)
     hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "再開"]))
@@ -232,6 +241,7 @@ extension HarnessAutoFallbackEngineTests {
         Probe.isWaitingRecovery(hub, "s2") && Support.outcomeCount(in: hub, sessionId: "s1") >= 3
       }, timeout: Support.timeout, "親の再開依頼の完了と子の回復待ち")
     let saved = try store.loadConversation(id: hub.conversationId)
+    hub.recoveryServices.timing.claudeQuotaVerifyTimeout = Support.timeout * 4
     let quota = runtime.usageStore.quota(for: .claude)
     world.recover(.claude)
     world.fireLatestTimer()
@@ -239,8 +249,9 @@ extension HarnessAutoFallbackEngineTests {
     if adapterChanged {
       world.exhaust(.claude)
       runtime.notifyFallbackPolicyChanged(.adapterConfiguration([.claude]))
+    } else {
+      try FileManager.default.removeItem(at: gate)
     }
-    try FileManager.default.removeItem(at: gate)
     pumpMain(until: { child.pumpTask == nil }, timeout: Support.timeout, "未確定の接続の破棄")
     let sonnet = claudeDefaultChoice("Sonnet 4.6")
     XCTAssertEqual(child.process, .none)
@@ -254,6 +265,30 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(world.pendingTimers.count, 1)
   }
 
+  private func waitingHub(
+    _ name: String, behavior: String, in runtime: HarnessRuntime, script: String,
+    recordLaunch: @escaping (String) throws -> Void
+  ) throws -> (HarnessHub, HarnessFallbackWorld) {
+    let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
+    let hub = try Support.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        Support.makeOptions(
+          workspaceId: UUID(), kind: .codex, model: "fake-small",
+          launcher: { kind in
+            guard kind == .claude else { return try await Support.fakeLauncher()(kind) }
+            try recordLaunch(name)
+            return HarnessAdapterCommand(
+              executable: script, arguments: [name, reset, "100", "", behavior])
+          }))
+    }
+    let world = installSharedQuota(on: hub, in: runtime)
+    world.exhaust(.codex)
+    hub.submitHuman("!say 待機")
+    pumpMain(until: { Probe.isWaitingRecovery(hub) }, "回復待ちへの移行")
+    hub.recordModelChoice(claudeDefaultChoice(name), for: .claude, isRecoveryVerification: true)
+    return (hub, world)
+  }
+
   func testDifferentClaudeQuotasStopAfterOneRoundAndAllowTimerAndReservationChanges() throws {
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
     let registry = runtime.hubRegistry
@@ -263,42 +298,33 @@ extension HarnessAutoFallbackEngineTests {
     }
     runtime.usageStore.now = { HarnessFallbackFixtures.now }
     publishExhaustion("plan", in: runtime)
-    let script = try makeClaudeDefaultQuotaScript()
-    let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
     var launches: [String] = []
-    func waitingHub(_ name: String, behavior: String) throws -> (HarnessHub, HarnessFallbackWorld) {
-      let hub = try Support.awaitMain {
-        try await registry.openNew(
-          Support.makeOptions(
-            workspaceId: UUID(), kind: .codex, model: "fake-small",
-            launcher: { kind in
-              guard kind == .claude else { return try await Support.fakeLauncher()(kind) }
-              launches.append(name)
-              guard launches.count <= 6 else { throw HarnessAdapterError.adapterNotInstalled(kind) }
-              return HarnessAdapterCommand(
-                executable: script, arguments: [name, reset, "100", "", behavior])
-            }))
-      }
-      let world = installSharedQuota(on: hub, in: runtime)
-      world.exhaust(.codex)
-      hub.submitHuman("!say 待機")
-      pumpMain(until: { Probe.isWaitingRecovery(hub) }, "回復待ちへの移行")
-      hub.recordModelChoice(claudeDefaultChoice(name), for: .claude, isRecoveryVerification: true)
-      return (hub, world)
+    let recordLaunch: (String) throws -> Void = { name in
+      launches.append(name)
+      guard launches.count <= 5 else { throw HarnessAdapterError.adapterNotInstalled(.claude) }
     }
-
-    let (opus, first) = try waitingHub("Opus 4.6", behavior: "opus")
-    let (sonnet, second) = try waitingHub("Sonnet 4.6", behavior: "sonnet")
+    let script = try makeClaudeDefaultQuotaScript()
+    let (opus, first) = try waitingHub(
+      "Opus 4.6", behavior: "opus", in: runtime, script: script, recordLaunch: recordLaunch)
+    let (sonnet, second) = try waitingHub(
+      "Sonnet 4.6", behavior: "sonnet", in: runtime, script: script, recordLaunch: recordLaunch)
     func waitForIdle() {
       pumpMain(
         until: { opus.rootSession.pumpTask == nil && sonnet.rootSession.pumpTask == nil },
         timeout: Support.timeout, "両会話の再確認の完了")
+    }
+    let forward = try XCTUnwrap(registry.onQuotaModelHintsChanged)
+    var targets: [Set<ObjectIdentifier>] = []
+    registry.onQuotaModelHintsChanged = { kind, ids in
+      targets.append(ids)
+      forward(kind, ids)
     }
     publishExhaustion("seven_day_sonnet", in: runtime)
     waitForIdle()
     guard launches == ["Opus 4.6", "Sonnet 4.6"] else {
       return XCTFail("使用量の通知による両会話の起動順と回数が不正です。\(launches)")
     }
+    XCTAssertEqual(targets, [[], []])
     XCTAssertEqual(opus.rootSession.recoveryWait?.backoffStep, 0)
     XCTAssertEqual(sonnet.rootSession.recoveryWait?.backoffStep, 0)
     first.fireLatestTimer()
@@ -310,9 +336,8 @@ extension HarnessAutoFallbackEngineTests {
     second.reserved.removeAll()
     sonnet.handleFallbackPolicyChange(.config(.reservedPools))
     waitForIdle()
-    let afterRelease = launches.dropFirst(3)
-    XCTAssertEqual(afterRelease.first, "Sonnet 4.6")
-    XCTAssertLessThanOrEqual(afterRelease.count, 3)
+    XCTAssertEqual(launches, ["Opus 4.6", "Sonnet 4.6", "Opus 4.6", "Sonnet 4.6", "Opus 4.6"])
+    XCTAssertEqual(targets, [[], [], [], [], []])
     XCTAssertEqual(first.pendingTimers.count, 1)
     XCTAssertEqual(second.pendingTimers.count, 1)
   }

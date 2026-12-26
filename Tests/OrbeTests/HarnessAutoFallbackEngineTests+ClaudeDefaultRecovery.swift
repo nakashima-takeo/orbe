@@ -334,14 +334,35 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(Probe.handoffs(hub).isEmpty)
     XCTAssertEqual(hub.rootSession.kind, .codex)
 
+    try assertVerifiedChoiceUntilBannerDismissal(
+      hub, world: world, registry: registry, banner: banner, reserved: opus)
+  }
+
+  private func assertVerifiedChoiceUntilBannerDismissal(
+    _ hub: HarnessHub, world: HarnessFallbackWorld, registry: HarnessHubRegistry,
+    banner: HarnessFallbackExhaustedDetail, reserved: HarnessQuotaPoolKey
+  ) throws {
     hub.handleFallbackPolicyChange(.usage(.codex))
     XCTAssertEqual(hub.rootExhaustedStopBanner, banner)
     let live = try XCTUnwrap(registry.liveModelChoice(for: .claude))
     XCTAssertEqual(registry.commitModelCache(kind: .claude, choice: live, origin: .acp), .saved)
     hub.handleFallbackPolicyChange(.settings)
     XCTAssertEqual(hub.rootExhaustedStopBanner, banner)
-    world.reserved.remove(opus)
+    world.reserved.remove(reserved)
     hub.handleFallbackPolicyChange(.config(.reservedPools))
     XCTAssertNil(hub.rootExhaustedStopBanner)
+    XCTAssertNil(hub.verifiedModelChoices[.claude])
+    XCTAssertEqual(
+      registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Sonnet 4.6")
+    hub.showRootExhaustedStopBanner(banner)
+    hub.recordModelChoice(
+      claudeDefaultChoice("Opus 4.6"), for: .claude, isRecoveryVerification: true)
+    XCTAssertEqual(
+      registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Opus 4.6")
+    hub.submitHuman("!say 再開")
+    XCTAssertNil(hub.rootExhaustedStopBanner)
+    XCTAssertNil(hub.verifiedModelChoices[.claude])
+    XCTAssertEqual(
+      registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Sonnet 4.6")
   }
 }

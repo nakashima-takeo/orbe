@@ -1,0 +1,213 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+extension HarnessAutoFallbackEngineTests {
+  private func assertClaudeRecoveryAfterSuppression(
+    isManual: Bool = false,
+    _ trigger: (HarnessRuntime, HarnessHub, HarnessFallbackWorld) -> Void
+  ) throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    let registry = runtime.hubRegistry
+    defer {
+      Support.shutdownAll(registry)
+      runtime.finalizeForTermination()
+    }
+    let candidate = Support.fake(.claude, "default")
+    let world = HarnessFallbackWorld(chain: [candidate, Support.fake(.codex)])
+    runtime.usageStore.now = { world.now }
+    let script = try makeClaudeDefaultQuotaScript()
+    let reset = iso8601String(world.now.addingTimeInterval(900))
+    var launches = 0
+    let hub = try Support.awaitMain {
+      try await registry.openNew(
+        Support.makeOptions(
+          kind: .codex, model: "fake-small",
+          launcher: { kind in
+            guard kind == .claude else { return try await Support.fakeLauncher()(kind) }
+            launches += 1
+            return HarnessAdapterCommand(
+              executable: script, arguments: ["Opus 4.6", reset, launches == 1 ? "100" : "10"])
+          }))
+    }
+    installRegistryWorld(world, on: hub, registry: registry)
+    hub.submitHuman("!say 初回")
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    world.exhaust(.codex)
+    world.exhaust(.claude)
+    hub.submitHuman("!say 待機")
+    pumpMain(until: { Probe.isWaitingRecovery(hub) }, "回復待ちへの移行")
+    world.recover(.claude)
+    runtime.notifyFallbackPolicyChanged(.usage(.claude, isManual: isManual))
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, "未回復による再予約")
+    XCTAssertEqual(launches, 1)
+    XCTAssertEqual(hub.rootSession.recoveryWait?.excludedFromUsageProbeUntilTimer, [candidate])
+    XCTAssertEqual(hub.rootSession.recoveryWait?.baselineUsable[candidate], false)
+
+    trigger(runtime, hub, world)
+    guard hub.rootSession.recoveryWait?.pendingProbe != nil else {
+      return XCTFail("回復候補の再確認が予約されていません。")
+    }
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    XCTAssertEqual(launches, 2)
+    XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.claude])
+    XCTAssertFalse(Probe.isWaitingRecovery(hub))
+    XCTAssertTrue(world.pendingTimers.isEmpty)
+  }
+
+  func testSuppressedUsagePreservesModelOptionsRecoveryInSameBatch() throws {
+    try assertClaudeRecoveryAfterSuppression { runtime, hub, world in
+      world.recover(.claude)
+      runtime.performBatchedFallbackPolicyChanges {
+        runtime.notifyFallbackPolicyChanged(
+          .modelOptions(.claude), targetHubIds: [ObjectIdentifier(hub)])
+        runtime.notifyFallbackPolicyChanged(.usage(.claude))
+      }
+      XCTAssertEqual(
+        hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.modelOptions(.claude)))
+    }
+  }
+
+  func testSuppressedUsagePreservesLaterSettingsRecovery() throws {
+    try assertClaudeRecoveryAfterSuppression { runtime, hub, world in
+      world.recover(.claude)
+      runtime.notifyFallbackPolicyChanged(.usage(.claude))
+      XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
+      XCTAssertEqual(
+        hub.rootSession.recoveryWait?.baselineUsable[Support.fake(.claude, "default")], false)
+      runtime.notifyFallbackSettingsChanged()
+      XCTAssertEqual(hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.settings))
+    }
+  }
+
+  func testUnrelatedUsageKeepsSuppressionUntilManualClaudeRefresh() throws {
+    try assertClaudeRecoveryAfterSuppression { runtime, hub, world in
+      runtime.notifyFallbackPolicyChanged(.usage(.codex))
+      XCTAssertEqual(
+        hub.rootSession.recoveryWait?.excludedFromUsageProbeUntilTimer,
+        [Support.fake(.claude, "default")])
+      world.recover(.claude)
+      runtime.notifyFallbackPolicyChanged(.usage(.claude))
+      XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
+      runtime.usageStore.refresh(kinds: [.claude], isManual: true)
+      XCTAssertEqual(
+        hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.usage(.claude, isManual: true)))
+    }
+  }
+
+  func testTimerAllowsSubsequentAutomaticUsageRecovery() throws {
+    try assertClaudeRecoveryAfterSuppression { runtime, hub, world in
+      world.fireLatestTimer()
+      pumpMain(until: { hub.rootSession.pumpTask == nil }, "未回復の定期確認")
+      XCTAssertEqual(hub.rootSession.recoveryWait?.backoffStep, 1)
+      self.assertAutomaticUsageRecovery(runtime, hub, world)
+    }
+  }
+
+  func testManualRefreshAllowsSubsequentAutomaticUsageRecovery() throws {
+    try assertClaudeRecoveryAfterSuppression(isManual: true) { runtime, hub, world in
+      runtime.usageStore.refresh(kinds: [.claude], isManual: true)
+      self.assertAutomaticUsageRecovery(runtime, hub, world)
+    }
+  }
+
+  func testAdapterChangeAllowsSubsequentAutomaticUsageRecovery() throws {
+    try assertClaudeRecoveryAfterSuppression { runtime, hub, world in
+      runtime.notifyFallbackPolicyChanged(.adapterConfiguration([.claude]))
+      self.assertAutomaticUsageRecovery(runtime, hub, world)
+    }
+  }
+
+  private func assertAutomaticUsageRecovery(
+    _ runtime: HarnessRuntime, _ hub: HarnessHub, _ world: HarnessFallbackWorld
+  ) {
+    XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
+    XCTAssertEqual(hub.rootSession.recoveryWait?.excludedFromUsageProbeUntilTimer, [])
+    world.recover(.claude)
+    runtime.notifyFallbackPolicyChanged(.usage(.claude))
+    XCTAssertEqual(hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.usage(.claude)))
+  }
+
+  func testFailedStaleClaudeLaunchRetriesBeforeLowerPriorityCodex() throws {
+    let registry = HarnessHubRegistry()
+    defer { Support.shutdownAll(registry) }
+    let script = try makeClaudeDefaultQuotaScript()
+    let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
+    var launches: [HarnessAgentKind] = []
+    let oldLaunch = AsyncGate()
+    defer { oldLaunch.release() }
+    let hub = try Support.awaitMain {
+      try await registry.openNew(
+        Support.makeOptions(
+          kind: .agy, model: "fake-small",
+          launcher: { kind in
+            if kind != .agy { launches.append(kind) }
+            guard kind == .claude else { return try await Support.fakeLauncher()(kind) }
+            if launches.count == 1 {
+              _ = await oldLaunch.wait(resumeOnCancel: false)
+              throw HarnessAdapterError.adapterNotInstalled(.claude)
+            }
+            return HarnessAdapterCommand(
+              executable: script, arguments: ["Sonnet 4.6", reset, "10"])
+          }))
+    }
+    let world = HarnessFallbackWorld(chain: [
+      Support.fake(.claude, "default"), Support.fake(.codex),
+    ])
+    installRegistryWorld(world, on: hub, registry: registry)
+    hub.submitHuman("!say 初回")
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    for kind in HarnessAgentKind.allCases { world.exhaust(kind) }
+    hub.submitHuman("!say 待機")
+    pumpMain(until: { Probe.isWaitingRecovery(hub) }, "回復待ちへの移行")
+    world.recover(.claude)
+    world.recover(.codex)
+    world.fireLatestTimer()
+    pumpMain(until: { oldLaunch.hasEntered }, "変更前の接続開始")
+    registry.broadcastFallbackPolicyChange(.adapterConfiguration([.claude]))
+    XCTAssertTrue(oldLaunch.wasCancelled)
+    oldLaunch.release()
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    XCTAssertEqual(launches, [.claude, .claude])
+    XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.claude])
+    XCTAssertTrue(world.pendingTimers.isEmpty)
+  }
+
+  func testInterruptedTimerSchedulesFutureProbeWhenAllCandidatesAreBlocked() throws {
+    let registry = HarnessHubRegistry()
+    defer { Support.shutdownAll(registry) }
+    let candidate = Support.fake(.claude, "default")
+    let world = HarnessFallbackWorld(chain: [candidate])
+    var launches = 0
+    let hub = try Support.awaitMain {
+      try await registry.openNew(
+        Support.makeOptions(
+          kind: .codex, model: "fake-small",
+          launcher: { kind in
+            guard kind == .claude else { return try await Support.fakeLauncher()(kind) }
+            launches += 1
+            world.exhaust(.claude)
+            registry.broadcastFallbackPolicyChange(.adapterConfiguration([.claude]))
+            throw HarnessAdapterError.adapterNotInstalled(.claude)
+          }))
+    }
+    world.install(on: hub)
+    world.exhaust(.codex)
+    world.exhaust(.claude, resetsIn: nil)
+    hub.submitHuman("!say 待機")
+    pumpMain(until: { Probe.isWaitingRecovery(hub) }, "回復待ちへの移行")
+    let firedAt = try XCTUnwrap(world.pendingTimers.first?.fireAt)
+    world.now = firedAt.addingTimeInterval(1)
+    world.recover(.claude)
+    world.fireLatestTimer()
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, "構成変更後の定期確認の再予約")
+    XCTAssertEqual(launches, 1)
+    XCTAssertEqual(world.refreshRequests, [[.claude]])
+    XCTAssertEqual(hub.rootSession.recoveryWait?.backoffStep, 0)
+    XCTAssertEqual(
+      world.pendingTimers.map(\.fireAt), [HarnessFallbackFixtures.now.addingTimeInterval(3605)])
+    XCTAssertGreaterThan(try XCTUnwrap(hub.rootSession.recoveryWait?.nextProbeAt), world.now)
+  }
+}

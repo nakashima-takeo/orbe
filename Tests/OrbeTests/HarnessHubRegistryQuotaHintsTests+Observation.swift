@@ -141,4 +141,128 @@ extension HarnessHubRegistryQuotaHintsTests {
     XCTAssertEqual(
       emitted.count, countBeforeNewerShutdown + 1, "シャットダウンでグローバル実効ヒントが変わると発火する")
   }
+
+  func testFailedModelCacheWriteStillPublishesLatestLiveClaudeChoice() throws {
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    let registry = HarnessHubRegistry(store: store)
+    defer { Support.shutdownAll(registry) }
+    let script = try makeHintACPAdapterScript()
+    let first = try openHub(in: registry, script: script, args: ["Sonnet 4.6"])
+    let second = try openHub(in: registry, script: script, args: ["Opus 4.6"])
+    let observer = try Support.awaitMain {
+      try await registry.openNew(Support.makeOptions(kind: .codex))
+    }
+    let cached = try XCTUnwrap(second.modelChoice())
+    XCTAssertEqual(registry.cachedModelChoice(for: .claude), cached)
+    let database = try XCTUnwrap(store.database)
+    try database.db.exec("PRAGMA query_only = ON;")
+    defer { try? database.db.exec("PRAGMA query_only = OFF;") }
+    var targets: [Set<ObjectIdentifier>] = []
+    registry.onQuotaModelHintsChanged = { _, ids in targets.append(ids) }
+
+    first.recordModelChoice(try XCTUnwrap(first.modelChoice()), for: .claude)
+
+    XCTAssertEqual(targets, [[ObjectIdentifier(observer)]])
+    XCTAssertEqual(registry.quotaModelHints().claudeDefaultDescription, "Sonnet 4.6")
+    XCTAssertEqual(registry.cachedModelChoice(for: .claude), cached)
+    XCTAssertEqual(store.modelChoice(for: .claude), cached)
+  }
+
+  func testHandoffFromClaudePublishesHintChangeWithCodexChoice() throws {
+    let registry = HarnessHubRegistry()
+    defer { Support.shutdownAll(registry) }
+    let script = try makeHintACPAdapterScript()
+    _ = try openHub(in: registry, script: script, args: ["Sonnet 4.6"])
+    let hub = try openHub(in: registry, script: script, args: ["Opus 4.6"])
+    XCTAssertEqual(registry.quotaModelHints().claudeDefaultDescription, "Opus 4.6")
+    var targets: [Set<ObjectIdentifier>] = []
+    registry.onQuotaModelHintsChanged = { _, ids in targets.append(ids) }
+
+    let result = try Support.awaitMain {
+      await hub.handoffRoot(to: .codex, model: .explicit("fake-large"), origin: .manual)
+    }
+
+    XCTAssertEqual(result, .switched(kind: .codex, model: "fake-large"))
+    XCTAssertNotNil(hub.modelChoice())
+    XCTAssertEqual(targets, [[ObjectIdentifier(hub)]])
+    XCTAssertEqual(
+      registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Sonnet 4.6")
+  }
+
+  func testRecoveryReleaseRestoresLiveClaudeChoiceAndCatalog() throws {
+    let registry = HarnessHubRegistry()
+    defer { Support.shutdownAll(registry) }
+    let hub = try Support.awaitMain {
+      try await registry.openNew(Support.makeOptions(kind: .codex, model: "fake-small"))
+    }
+    let world = HarnessFallbackWorld(chain: [Support.fake(.codex)])
+    world.install(on: hub)
+    let opus = claudeDefaultChoice("Opus 4.6")
+    hub.recordModelChoice(opus, for: .claude, isRecoveryVerification: true)
+    XCTAssertNil(hub.verifiedModelChoices[.claude])
+    world.exhaust(.codex)
+    hub.submitHuman("!say 待機")
+    pumpMain(until: { HarnessAutoFallbackProbe.isWaitingRecovery(hub) }, "回復待ちへの移行")
+    hub.recordModelChoice(opus, for: .claude, isRecoveryVerification: true)
+    let other = try openHub(in: registry, script: makeHintACPAdapterScript(), args: ["Sonnet 4.6"])
+    XCTAssertEqual(registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Opus 4.6")
+    var targets: [Set<ObjectIdentifier>] = []
+    registry.onQuotaModelHintsChanged = { _, ids in targets.append(ids) }
+
+    world.recover(.codex)
+    hub.handleFallbackPolicyChange(.usage(.codex))
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+
+    XCTAssertNil(hub.rootSession.recoveryWait)
+    XCTAssertEqual(targets, [[ObjectIdentifier(hub)]])
+    XCTAssertEqual(
+      registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Sonnet 4.6")
+    let catalog = HarnessModelCatalog.resolveOptions(
+      for: .claude, hubRegistry: registry, currentHub: hub)
+    XCTAssertEqual(catalog.source, .live)
+    XCTAssertEqual(catalog.options, HarnessModelCatalog.sanitizeOptions(from: other.modelChoice()))
+    world.exhaust(.codex)
+    hub.submitHuman("!say 再待機")
+    pumpMain(until: { HarnessAutoFallbackProbe.isWaitingRecovery(hub) }, "再度の回復待ち")
+    XCTAssertNil(hub.verifiedModelChoice(for: .claude))
+  }
+
+  func testBatchedModelOptionsUnionTargetsAndPreserveBroadcast() throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    let registry = runtime.hubRegistry
+    defer {
+      Support.shutdownAll(registry)
+      runtime.finalizeForTermination()
+    }
+    let hubs = try ["Sonnet", "Opus", "Haiku"].map { name in
+      let hub = try makeTiedReadyHub(id: UUID().uuidString, updatedAt: Date(), desc: name)
+      registry.entries[hub.conversationId] = .active(hub)
+      HarnessFallbackWorld(chain: []).install(on: hub)
+      return hub
+    }
+    let first: Set = [ObjectIdentifier(hubs[0])]
+    let second: Set = [ObjectIdentifier(hubs[1])]
+    let cases: [([Set<ObjectIdentifier>?], [Bool])] = [
+      ([first, second], [false, false, true]), ([first, nil], [false, false, false]),
+      ([nil, second], [false, false, false]), ([[]], [true, true, true]),
+    ]
+    for (targets, expected) in cases {
+      for hub in hubs {
+        hub.showRootExhaustedStopBanner(
+          .init(candidates: [.init(kind: .claude, model: "default", reason: .poolReserved)]))
+      }
+      let revision = runtime.policySignals.revision
+      var reasons: [HarnessFallbackPolicyChangeReason] = []
+      runtime.onFallbackPolicyChanged = { reasons.append($0) }
+      runtime.performBatchedFallbackPolicyChanges {
+        for ids in targets {
+          runtime.notifyFallbackPolicyChanged(.modelOptions(.claude), targetHubIds: ids)
+        }
+      }
+      XCTAssertEqual(hubs.map { $0.rootExhaustedStopBanner != nil }, expected)
+      XCTAssertEqual(reasons, [.modelOptions(.claude)])
+      XCTAssertEqual(runtime.policySignals.revision, revision + 1)
+    }
+  }
 }
