@@ -16,7 +16,6 @@ final class ExplorerScrollController {
   private var eventAtMoveRequest: NSEvent?
   private var settleAttempts = 0
   private var lastSettlingContentHeight: CGFloat?
-  private var lastObservedOffsetY: CGFloat = 0
   private weak var scrollView: NSScrollView?
   private weak var observedDocumentView: NSView?
   private var scrollObservers: [NSObjectProtocol] = []
@@ -71,6 +70,12 @@ final class ExplorerScrollController {
     lastSettlingContentHeight = nil
   }
 
+  func userDidInteract() {
+    guard pendingMove != nil else { return }
+    cancelPendingMove()
+    recordCurrentOffset()
+  }
+
   func attach(_ scrollView: NSScrollView) {
     if self.scrollView === scrollView {
       refreshDocumentObserver()
@@ -79,7 +84,6 @@ final class ExplorerScrollController {
     }
     detach()
     self.scrollView = scrollView
-    lastObservedOffsetY = scrollView.documentVisibleRect.minY
     let clipView = scrollView.contentView
     clipView.postsBoundsChangedNotifications = true
     clipView.postsFrameChangedNotifications = true
@@ -101,7 +105,7 @@ final class ExplorerScrollController {
       center.addObserver(
         forName: NSScrollView.willStartLiveScrollNotification, object: scrollView, queue: nil
       ) { [weak self] _ in
-        MainActor.assumeIsolated { self?.cancelPendingMove() }
+        MainActor.assumeIsolated { self?.userDidInteract() }
       },
     ]
     refreshDocumentObserver()
@@ -152,40 +156,17 @@ final class ExplorerScrollController {
   }
 
   private func handleBoundsDidChange() {
-    guard !isApplyingMove, let scrollView else { return }
-    let currentY = scrollView.documentVisibleRect.minY
-    let previousY = lastObservedOffsetY
-    lastObservedOffsetY = currentY
+    guard !isApplyingMove else { return }
     if pendingMove != nil {
-      guard shouldCancelPendingMove(in: scrollView, from: previousY, to: currentY) else { return }
+      guard isUserScrollWheelEvent else { return }
       cancelPendingMove()
     }
     recordCurrentOffset()
   }
 
-  private func shouldCancelPendingMove(
-    in scrollView: NSScrollView, from previousY: CGFloat, to currentY: CGFloat
-  ) -> Bool {
-    if let event = NSApp?.currentEvent, event.type == .scrollWheel, event !== eventAtMoveRequest,
-      currentY != previousY
-    {
-      return true
-    }
-    guard currentY > 0, abs(currentY - previousY) >= 0.5 else { return false }
-    if let actualMax = actualMaxOffset(in: scrollView),
-      currentY < previousY, abs(currentY - actualMax) < 0.5
-    {
-      return false
-    }
-    return true
-  }
-
-  private func actualMaxOffset(in scrollView: NSScrollView) -> CGFloat? {
-    guard let document = scrollView.documentView else { return nil }
-    let visibleHeight = scrollView.contentView.bounds.height
-    let contentHeight = document.frame.height
-    guard visibleHeight > 0, contentHeight > 0 else { return nil }
-    return max(0, contentHeight - visibleHeight)
+  private var isUserScrollWheelEvent: Bool {
+    guard let event = NSApp?.currentEvent, event.type == .scrollWheel else { return false }
+    return event !== eventAtMoveRequest
   }
 
   private func recordCurrentOffset() {
@@ -298,7 +279,6 @@ final class ExplorerScrollController {
       origin: NSPoint(x: clipView.bounds.origin.x, y: y), size: clipView.bounds.size)
     clipView.scroll(to: clipView.constrainBoundsRect(target).origin)
     scrollView.reflectScrolledClipView(clipView)
-    lastObservedOffsetY = scrollView.documentVisibleRect.minY
     isApplyingMove = false
   }
 }

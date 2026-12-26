@@ -55,6 +55,9 @@ private struct ExplorerContentView: View {
         .sidebarScrollContent()
       }
       .scrollIndicators(.never)
+      .onScrollPhaseChange { _, newPhase in
+        if newPhase == .interacting { scroll.userDidInteract() }
+      }
       .onGeometryChange(for: CGRect.self) {
         $0.frame(in: .named(EditorSideRoot.space))
       } action: { frame in
