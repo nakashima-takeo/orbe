@@ -202,4 +202,11 @@ final class GitWorktreeRootTests: OrbeTestCase {
         "正当な相対パスは true を返す: \(entry.path.debugDescription)")
     }
   }
+
+  func testWorktreeRelativePathPreservesLeadingBOMInComponents() {
+    for components in [["\u{FEFF}a.txt"], ["dir", "\u{FEFF}b.txt"], ["\u{FEFF}.git"]] {
+      let path = components.joined(separator: "/")
+      XCTAssertEqual(GitWorktreeRoot.splitValidWorktreeRelativePath(path), components)
+    }
+  }
 }

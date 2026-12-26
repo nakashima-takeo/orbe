@@ -161,7 +161,7 @@ extension WindowController: ControlTarget {
       evenIfMissing: url.deletingLastPathComponent().path)
     guard let root = GitWorktreeRoot.locate(cwd: directory),
       let relative = Self.worktreeRelativePath(
-        directory: directory, root: root, lastComponent: url.lastPathComponent)
+        directory: directory, root: root, lastComponent: (url.path as NSString).lastPathComponent)
     else {
       return .failure(ControlError(code: -32000, message: "not in a git worktree: \(url.path)"))
     }

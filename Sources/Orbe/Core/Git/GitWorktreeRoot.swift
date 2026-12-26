@@ -55,7 +55,7 @@ enum GitWorktreeRoot {
     var components: [String] = []
     components.reserveCapacity(slices.count)
     for slice in slices {
-      guard let component = String(bytes: slice, encoding: .utf8),
+      guard let component = String(validating: slice, as: UTF8.self),
         !component.isEmpty, component != ".", component != "..", component.lowercased() != ".git"
       else { return nil }
       components.append(component)

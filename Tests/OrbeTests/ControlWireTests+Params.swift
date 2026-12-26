@@ -183,7 +183,7 @@ extension ControlWireTests {
     XCTAssertTrue(fake.openedDiffs.isEmpty, "断った要求は target へ届かない")
   }
 
-  func testOpenDiffOverWireRejectsNulPathBeforeTabResolution() {
+  func testOpenDiffRejectsNulPathBeforeReachingTarget() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
 

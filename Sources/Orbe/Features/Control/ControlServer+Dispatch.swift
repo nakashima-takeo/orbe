@@ -75,9 +75,7 @@ extension ControlServer {
     let path = try p.optionalString("path")
     let kind = try p.string("kind")
     guard let path, !path.isEmpty else { throw p.missing("path") }
-    guard !path.utf8.contains(0) else {
-      throw ControlError(code: -32602, message: "invalid path: must not contain NUL")
-    }
+    guard !path.utf8.contains(0) else { throw p.invalid("path", "must not contain NUL") }
     guard let diffKind = openDiffKinds.first(where: { controlName(of: $0) == kind }) else {
       throw p.invalid("kind", "pass workingTree or staged")
     }

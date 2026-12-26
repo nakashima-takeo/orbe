@@ -200,6 +200,23 @@ extension WindowControllerControlTests {
     }
   }
 
+  func testOpenDiffPreservesLeadingBOMInFileName() throws {
+    let repo = try TempGitRepo()
+    let wc = try restore(
+      activeWorkspace: 0,
+      [tabbed("main", tabs: [TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])])
+    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+
+    for relative in ["\u{FEFF}a.txt", "\u{FEFF}.git"] {
+      let result = wc.controlOpenDiff(tabId: tabId, path: relative, kind: .workingTree)
+      guard case .success = result else { return XCTFail("\(result)") }
+      XCTAssertEqual(
+        MainActor.assumeIsolated { tab.group.editor.diff(on: .changes)?.id },
+        EditorDiff.Key(root: repo.root, path: relative, kind: .workingTree))
+    }
+  }
+
   func testOpenDiffRejectsNulBeforeTabResolution() throws {
     let repo = try TempGitRepo()
     let wc = try restore(
