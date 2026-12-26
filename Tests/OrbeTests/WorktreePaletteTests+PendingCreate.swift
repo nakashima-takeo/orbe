@@ -123,4 +123,26 @@ extension WorktreePaletteTests {
     XCTAssertTrue(p.hasPendingActivation, "前提: 答えを待って預かる")
     XCTAssertFalse(p.isAwaitingRemoteBranches)
   }
+
+  func testHeldEnterOpensSlashedRemoteBranchByLocalBranchName() {
+    let (p, executed) = pendingCreate("topic")
+
+    p.setSource(
+      creatableSource { input in
+        input.remoteBranches.insert(
+          contentsOf: [
+            GitRemoteBranch(
+              remote: "team/upstream", branch: "feature/topic-x", relativeDate: "now"),
+            GitRemoteBranch(remote: "team/upstream", branch: "topic", relativeDate: "now"),
+          ],
+          at: 0)
+      })
+
+    XCTAssertEqual(
+      executed(),
+      [
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "team/upstream", branch: "topic"), existingWorktree: nil)
+      ])
+  }
 }

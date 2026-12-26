@@ -111,4 +111,22 @@ final class GitHubRemoteLedgerTests: OrbeTestCase {
       identities.remote(GitRemoteBranchRef(remote: "unknown", branch: "\u{0301}feat")),
       .unverified)
   }
+
+  func testRemoteBranchIdentityUsesStructuredSlashedRemoteAndBranchName() {
+    let team = GitHubRepoName(nameWithOwner: "team/r")
+    let fork = GitHubRepoName(nameWithOwner: "team/fork-r")
+    let identities = GitHubBranchIdentities(
+      resolved: settled(["team": .github(team), "team/upstream": .github(fork)]),
+      localBranches: [])
+
+    XCTAssertEqual(
+      identities.remote(GitRemoteBranchRef(remote: "team/upstream", branch: "feat")),
+      .ref(GitHubBranchRef(repo: fork, branch: "feat")))
+    XCTAssertEqual(
+      identities.remote(GitRemoteBranchRef(remote: "team/upstream", branch: "release/HEAD")),
+      .ref(GitHubBranchRef(repo: fork, branch: "release/HEAD")))
+    XCTAssertEqual(
+      identities.remote(GitRemoteBranchRef(remote: "team", branch: "upstream/feat")),
+      .ref(GitHubBranchRef(repo: team, branch: "upstream/feat")))
+  }
 }

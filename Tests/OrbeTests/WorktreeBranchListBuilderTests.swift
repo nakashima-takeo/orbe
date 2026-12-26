@@ -126,6 +126,42 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
     XCTAssertEqual(mismatched.items.first { $0.path == "/g/orbe" }?.tier, .unoccupied)
   }
 
+  func testSlashedRemoteBranchesDeduplicateAndAttachWorktreesByLocalBranchName() {
+    let input = WorktreeBranchListBuilder.Input(
+      worktrees: [
+        worktree("/repo", "main", isMain: true),
+        worktree("/wt/feat-e", "feat/e"),
+      ],
+      localBranches: ["main", "feat/c", "upstream/feat/d"].map(branch),
+      remoteBranches: [
+        GitRemoteBranch(remote: "team/upstream", branch: "feat/c", relativeDate: "1d"),
+        GitRemoteBranch(remote: "team/upstream", branch: "feat/d", relativeDate: "1d"),
+        GitRemoteBranch(remote: "team/upstream", branch: "release/HEAD", relativeDate: "1d"),
+        GitRemoteBranch(remote: "team/upstream", branch: "feat/e", relativeDate: "1d"),
+      ])
+
+    let items = WorktreeBranchListBuilder.build(input).items
+    let remoteItems = items.filter {
+      if case .remote = $0.key { true } else { false }
+    }
+
+    XCTAssertEqual(
+      remoteItems.map(\.name),
+      ["team/upstream/feat/d", "team/upstream/release/HEAD", "team/upstream/feat/e"])
+    XCTAssertEqual(
+      remoteItems.map(\.destination),
+      [
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "team/upstream", branch: "feat/d"), existingWorktree: nil),
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "team/upstream", branch: "release/HEAD"),
+          existingWorktree: nil),
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "team/upstream", branch: "feat/e"),
+          existingWorktree: "/wt/feat-e"),
+      ])
+  }
+
   private func worktree(
     _ path: String, _ branch: String?, isMain: Bool = false, isPrunable: Bool = false
   )

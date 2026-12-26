@@ -85,4 +85,33 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
       plan(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin", "upstream"])),
       .create(name: "issue/221"))
   }
+
+  func testSlashedRemoteBranchesAndHEADSuffixArePlannedWithStructuredRefs() throws {
+    let remotes = ["origin": "me/r", "team/upstream": "org/r"]
+    let issue = WorktreeBranchSubject.issue(
+      try XCTUnwrap(GitHubItemID(repo: "org/r", number: 12)))
+    let headPR = GitHubBranchRef(
+      repo: GitHubRepoName(nameWithOwner: "org/r"), branch: "release/HEAD")
+
+    XCTAssertEqual(
+      planner(remotes: remotes, remote: ["team/upstream/issue/12"]).plan(for: issue),
+      .open(
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "team/upstream", branch: "issue/12"), existingWorktree: nil)))
+    XCTAssertEqual(
+      planner(remotes: remotes, remote: ["team/upstream/release/HEAD"], fetchLanded: false)
+        .plan(for: .pullRequest(number: 9, head: headPR)),
+      .open(
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "team/upstream", branch: "release/HEAD"),
+          existingWorktree: nil)),
+      "既存のリモートブランチは fetch 着地前でも構造化参照で開く")
+    XCTAssertEqual(
+      planner(remotes: remotes, remote: []).plan(for: .pullRequest(number: 9, head: headPR)),
+      .open(
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "team/upstream", branch: "release/HEAD"),
+          existingWorktree: nil)),
+      "未 fetch の別 remote の PR も構造化参照で開く")
+  }
 }

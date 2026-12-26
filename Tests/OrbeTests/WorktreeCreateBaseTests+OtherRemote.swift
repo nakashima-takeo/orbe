@@ -166,6 +166,73 @@ extension WorktreeCreateBaseTests {
     XCTAssertEqual(head(of: created), next)
   }
 
+  func testSlashedRemoteBranchAndHEADSuffixAreFetchedAndTrackedUnderLocalName() throws {
+    XCTAssertTrue(run(["remote", "add", "team/upstream", origin], cwd: local).isSuccess)
+    XCTAssertTrue(run(["update-ref", "refs/heads/release/HEAD", "feat"], cwd: origin).isSuccess)
+    let provider = try start()
+    XCTAssertFalse(exists("refs/remotes/team/upstream/feat"), "前提: まだ fetch していない")
+    XCTAssertFalse(exists("refs/remotes/team/upstream/release/HEAD"), "前提: まだ fetch していない")
+
+    let featPath = try resolve(
+      provider,
+      .remoteBranch(
+        GitRemoteBranchRef(remote: "team/upstream", branch: "feat"), existingWorktree: nil))
+    XCTAssertEqual(head(of: featPath), originTip("feat"))
+    XCTAssertEqual(
+      (featPath as NSString).lastPathComponent, "wt-feat", "remote 名の一部がローカルブランチ名に混ざらない")
+    XCTAssertEqual(oid(["config", "--get", "branch.feat.remote"], cwd: local), "team/upstream")
+    XCTAssertEqual(oid(["config", "--get", "branch.feat.merge"], cwd: local), "refs/heads/feat")
+    XCTAssertFalse(exists("refs/heads/upstream/feat"))
+
+    let headBranchPath = try resolve(
+      provider,
+      .remoteBranch(
+        GitRemoteBranchRef(remote: "team/upstream", branch: "release/HEAD"), existingWorktree: nil))
+    XCTAssertEqual(head(of: headBranchPath), originTip("release/HEAD"))
+    XCTAssertEqual(
+      oid(["config", "--get", "branch.release/HEAD.remote"], cwd: local), "team/upstream")
+    XCTAssertEqual(
+      oid(["config", "--get", "branch.release/HEAD.merge"], cwd: local), "refs/heads/release/HEAD")
+
+    let next = advance("feat")
+    let fromRef = try resolve(
+      provider, .newBranch(name: "issue/70", base: .ref("team/upstream/feat")))
+    XCTAssertEqual(head(of: fromRef), next, "未列挙だった `/` 入り remote のブランチも直前に fetch する")
+
+    XCTAssertTrue(run(["fetch", "-q", "origin"], cwd: local).isSuccess)
+    XCTAssertTrue(
+      run(
+        ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release/HEAD"],
+        cwd: local
+      ).isSuccess)
+    let headDefaultProvider = try start()
+    XCTAssertEqual(headDefaultProvider.facts.defaultBranchName, "origin/release/HEAD")
+    let defaultOutcome = try prepare(
+      headDefaultProvider, .newBranch(name: "issue/71", base: .defaultBranch))
+    guard case .created(let defaultPath, let defaultBase) = defaultOutcome else {
+      return XCTFail("既定ブランチからの作成として返る: \(defaultOutcome)")
+    }
+    XCTAssertEqual(defaultBase, "origin/release/HEAD")
+    XCTAssertEqual(head(of: defaultPath), originTip("release/HEAD"))
+  }
+
+  func testListedSlashedRemoteBaseIsFetchedEvenWhenAnotherRemoteHasNoURL() throws {
+    XCTAssertTrue(run(["remote", "add", "team/upstream", origin], cwd: local).isSuccess)
+    XCTAssertTrue(run(["fetch", "-q", "team/upstream"], cwd: local).isSuccess)
+    let next = advance("feat")
+    let config = dir.appendingPathComponent("global").path
+    try "[remote \"broken\"]\n\tprune = true\n".write(
+      toFile: config, atomically: true, encoding: .utf8)
+    TestEnvironment.set(["GIT_CONFIG_GLOBAL": config])
+    let provider = try start()
+    XCTAssertEqual(provider.facts.remoteListing, .unreadable, "前提: URL 辞書は読めない")
+
+    let created = try resolve(
+      provider, .newBranch(name: "issue/72", base: .ref("team/upstream/feat")))
+
+    XCTAssertEqual(head(of: created), next)
+  }
+
   private func exists(_ ref: String) -> Bool {
     run(["rev-parse", "--verify", "-q", ref], cwd: local).isSuccess
   }

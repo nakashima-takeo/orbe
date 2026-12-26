@@ -104,4 +104,64 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       gitHub.pullRequestPlans[7],
       .unavailable(.noRemote(GitHubRepoName(nameWithOwner: "stranger/r"))))
   }
+
+  func testOpenListsOverlayPullRequestsOnSlashedRemoteAndHEADSuffixBranches() throws {
+    addRemote("origin", "me/r")
+    addRemote("team/upstream", "org/r")
+    try answer("me/r", found: "me/r")
+    try answer("org/r", found: "org/r")
+    XCTAssertTrue(git(["update-ref", "refs/remotes/team/upstream/topic", "HEAD"]).isSuccess)
+    XCTAssertTrue(
+      git(["update-ref", "refs/remotes/team/upstream/release/HEAD", "HEAD"]).isSuccess)
+    XCTAssertTrue(
+      git(["update-ref", "--no-deref", "refs/remotes/team/upstream/HEAD", "HEAD"]).isSuccess)
+    let store = Store()
+    store.pullRequests = [
+      pullRequest(10, updated: 3, head: "topic", from: "org/r"),
+      pullRequest(11, updated: 2, head: "release/HEAD", from: "org/r"),
+      pullRequest(12, updated: 1, head: "HEAD", from: "org/r"),
+      pullRequest(13, updated: 1, head: "upstream/topic", from: "me/r"),
+    ]
+    let model = WorktreePaletteModel()
+    let provider = WorktreePaletteDataProvider(
+      cwd: root, model: model, localization: LocalizationStore(language: .ja),
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, gitHub: GitHubCLI(),
+      openLists: store.lists(), viewer: store.viewer)
+
+    provider.load()
+    XCTAssertTrue(
+      waitUntil(20) {
+        guard case .settled = provider.facts.remoteLedger else { return false }
+        return model.source.repository?.gitHub.repo == mine && provider.facts.remoteFetchLanded
+          && model.classification != nil && !provider.classificationPending
+      })
+    store.deliver()
+    XCTAssertTrue(
+      waitUntil(20) {
+        model.source.repository?.gitHub.branchPullRequests[.remote("team/upstream/topic")] != nil
+      })
+
+    let repo = try XCTUnwrap(model.source.repository)
+    let branchNames = repo.branches.items.map(\.name)
+    XCTAssertTrue(branchNames.contains("team/upstream/topic"))
+    XCTAssertTrue(branchNames.contains("team/upstream/release/HEAD"))
+    XCTAssertFalse(branchNames.contains("team/upstream/HEAD"))
+    XCTAssertEqual(
+      repo.gitHub.branchPullRequests,
+      [
+        .remote("team/upstream/topic"): WorktreeBranchPRSummary(number: 10, state: .open),
+        .remote("team/upstream/release/HEAD"): WorktreeBranchPRSummary(number: 11, state: .open),
+      ])
+    XCTAssertEqual(
+      repo.gitHub.pullRequestPlans[10],
+      .open(
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "team/upstream", branch: "topic"), existingWorktree: nil)))
+    XCTAssertEqual(
+      repo.gitHub.pullRequestPlans[11],
+      .open(
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "team/upstream", branch: "release/HEAD"),
+          existingWorktree: nil)))
+  }
 }

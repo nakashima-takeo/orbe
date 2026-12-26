@@ -78,6 +78,30 @@ final class WorktreeQueryClassifierTests: OrbeTestCase {
     XCTAssertFalse(branchRules.allows("other"), "Prepend 結合文字付き `/` のリモートブランチ衝突を検知する")
   }
 
+  func testWorktreeNewBranchRulesUsesStructuredBranchNameForSlashedRemotesAndHEADSuffix() {
+    let branchRules = WorktreeNewBranchRules(
+      localBranches: ["main"],
+      remoteBranches: [
+        GitRemoteBranchRef(remote: "team/upstream", branch: "feat"),
+        GitRemoteBranchRef(remote: "team/upstream", branch: "release/HEAD"),
+      ],
+      remoteBranchesLanded: true, worktreePaths: [],
+      template: "/wt/{slug}", repoPath: "/repo")
+
+    XCTAssertFalse(branchRules.allows("feat"))
+    XCTAssertFalse(branchRules.allows("team/upstream/feat"))
+    XCTAssertFalse(branchRules.allows("release/HEAD"))
+    XCTAssertFalse(branchRules.allows("team/upstream/release/HEAD"))
+    XCTAssertTrue(branchRules.allows("upstream/feat"), "最初の `/` で誤分割した名前を拒否しない")
+    XCTAssertTrue(branchRules.allows("upstream/release/HEAD"))
+    XCTAssertEqual(
+      WorktreeQueryClassifier.classify("feat", rules: branchRules, gitAnswer: nil),
+      .existing("feat"))
+    XCTAssertEqual(
+      WorktreeQueryClassifier.classify("release/HEAD", rules: branchRules, gitAnswer: nil),
+      .existing("release/HEAD"))
+  }
+
   private func assertKind(
     _ query: String, gitSaysValid: Bool? = nil, _ expected: WorktreeQueryKind,
     line: UInt = #line
