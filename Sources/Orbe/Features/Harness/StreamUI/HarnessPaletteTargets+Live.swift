@@ -71,6 +71,16 @@ extension HarnessModelPaletteTarget {
       modelProbeStore: runtime.modelProbeStore,
       previewNow: nil,
       isDraft: false,
+      confirmCurrent: .async { [weak stream, weak hub] in
+        guard let hub = boundLiveHub(stream, hub) else {
+          return .rejected(HarnessParentHandoffBlocker.closing.message)
+        }
+        return switch await hub.restoreDefaultEffort() {
+        case .changed: .kept
+        case .rejected(let reason): .rejected(reason)
+        }
+      },
+      efforts: HarnessDefaultEffortSource(runtime: runtime, folder: hub.cwd),
       policy: stream.fallbackPolicy
     )
   }

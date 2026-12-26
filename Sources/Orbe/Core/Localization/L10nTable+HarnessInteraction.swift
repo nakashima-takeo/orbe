@@ -252,6 +252,19 @@ extension L10n {
       "確認待ちのため切替不可", "Unavailable while confirmation is pending"
     ),
     .harnessModelPopoverBlockedChildren: ("子稼働中は切替不可", "Unavailable while subagents run"),
+    .harnessEffortDefaultHeading: ("既定の effort", "Default effort"),
+    .harnessEffortUnset: ("未設定", "Not set"),
+    .harnessEffortCLISetting: ("CLI の設定: %@", "CLI setting: %@"),
+    .harnessEffortRecommended: ("推奨", "Recommended"),
+    .harnessEffortFetching: ("effort の候補を取得中…", "Loading effort options…"),
+    .harnessEffortUnavailable: (
+      "このモデルの effort の候補を取得できませんでした。",
+      "Could not load effort options for this model."
+    ),
+    .harnessEffortUnsupported: (
+      "このモデルでは effort を変更できません。",
+      "Effort cannot be changed for this model."
+    ),
     .harnessUsageContextHeading: ("コンテキスト", "Context"),
     .harnessUsageQuotaHeading: ("CLI 使用量", "CLI Usage"),
     .harnessUsageReservedLabel: ("温存", "Reserved"),

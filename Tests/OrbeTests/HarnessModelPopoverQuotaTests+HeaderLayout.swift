@@ -94,6 +94,9 @@ extension HarnessModelPopoverQuotaTests {
     assertHeaderRowClean(
       cliNode: cliNode, buttonNode: fetchButton, in: nodes, window: window, context: "356pt 日本語通常幅")
 
+    let metrics = HeaderWideMetrics(
+      cliWidth: cliNode.frame.width, fetchButtonWidth: fetchButton.frame.width)
+
     let gate = AsyncGate()
     let fetched = HarnessModelChoice(
       configId: "model", currentValue: "gpt-5.4",
@@ -136,8 +139,7 @@ extension HarnessModelPopoverQuotaTests {
       },
       "キャッシュ済み agy の見出し再取得ボタン押下で force: true の再取得が走る")
 
-    return HeaderWideMetrics(
-      cliWidth: cliNode.frame.width, fetchButtonWidth: fetchButton.frame.width)
+    return metrics
   }
 
   private func makeExhaustedUsageUncachedCodexPalette() -> HarnessModelPaletteModel {

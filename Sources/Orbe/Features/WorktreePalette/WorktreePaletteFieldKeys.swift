@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 enum WorktreePaletteFieldKeys {
@@ -121,20 +120,4 @@ enum WorktreePaletteFieldKeys {
     }
     return .handled
   }
-}
-
-struct WorktreePaletteFieldCaretOnReturn: NSViewRepresentable {
-  let focus: WorktreePaletteFocus?
-
-  func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
-
-  func updateNSView(_ nsView: NSView, context: Context) {
-    defer { context.coordinator.last = focus }
-    guard context.coordinator.last == .card, focus == .field else { return }
-    (nsView.window?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
-  }
-
-  func makeCoordinator() -> Coordinator { Coordinator() }
-
-  final class Coordinator { var last: WorktreePaletteFocus? }
 }

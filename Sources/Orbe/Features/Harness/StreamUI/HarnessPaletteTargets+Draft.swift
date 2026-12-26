@@ -51,6 +51,9 @@ extension HarnessModelPaletteTarget {
       modelProbeStore: runtime.modelProbeStore,
       previewNow: nil,
       isDraft: true,
+      efforts: stream.boundBody.map {
+        HarnessDefaultEffortSource(runtime: runtime, folder: $0.cwd)
+      },
       policy: stream.fallbackPolicy
     )
   }

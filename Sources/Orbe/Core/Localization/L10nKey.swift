@@ -1683,6 +1683,13 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelPopoverHandingOff
   case harnessModelPopoverBlockedInquiries
   case harnessModelPopoverBlockedChildren
+  case harnessEffortDefaultHeading
+  case harnessEffortUnset
+  case harnessEffortCLISetting
+  case harnessEffortRecommended
+  case harnessEffortFetching
+  case harnessEffortUnavailable
+  case harnessEffortUnsupported
   case harnessUsageContextHeading
   case harnessUsageQuotaHeading
   case harnessUsageReservedLabel

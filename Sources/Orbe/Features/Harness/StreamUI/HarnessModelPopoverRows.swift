@@ -186,7 +186,7 @@ private struct Builder {
     if isDraftCurrent, let current = state.currentModel, query.matchesModel(current, kind: kind) {
       let spec = HarnessModelPopoverRows.ModelRowSpec(
         id: "\(kind.rawValue)/current", kind: kind, modelId: current, isCurrent: true,
-        action: .closeCurrent)
+        action: .confirmCurrent)
       rows.append(layout.line(spec, enabled: enabled).row)
     }
     let defaultLabel = l10n.string(.harnessModelPopoverDefaultModel)
@@ -198,7 +198,7 @@ private struct Builder {
           trailing: l10n.string(.harnessModelPopoverUncached),
           isCurrent: isCurrent,
           action: isCurrent
-            ? .closeCurrent : .select(.init(kind: kind, model: .cliDefault)),
+            ? .confirmCurrent : .select(.init(kind: kind, model: .cliDefault)),
           isEnabled: enabled, isAutoSelectable: true))
     }
     if query.scopedKind == kind, !query.rawTerm.isEmpty,
@@ -248,7 +248,8 @@ private struct Builder {
         id: "\(kind.rawValue)/option/\(option.value)", kind: kind, modelId: option.value,
         isCurrent: isCurrent,
         action: isCurrent
-          ? .closeCurrent : .select(.init(kind: kind, model: .explicit(option.value))))
+          ? .confirmCurrent : .select(.init(kind: kind, model: .explicit(option.value))),
+        isCandidate: true)
       lines.append(layout.line(spec, enabled: enabled))
     }
     return lines
@@ -267,7 +268,7 @@ private struct Builder {
     else { return [] }
     let spec = HarnessModelPopoverRows.ModelRowSpec(
       id: "\(kind.rawValue)/current", kind: kind, modelId: current, isCurrent: true,
-      action: .closeCurrent)
+      action: .confirmCurrent)
     return [layout.line(spec, enabled: enabled)]
   }
 

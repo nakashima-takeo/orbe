@@ -7,6 +7,7 @@ final class StubHarnessModelProbeProvider: HarnessModelProbeProvider, @unchecked
   let outcomes = LockedBox<[HarnessAgentKind: HarnessModelProbeOutcome]>([:])
   let gates = LockedBox<[AsyncGate]>([])
   let calls = LockedBox<[(kind: HarnessAgentKind, command: String?)]>([])
+  let cliEfforts = LockedBox<[String: String]>([:])
 
   func fetchModels(
     for kind: HarnessAgentKind,
@@ -22,7 +23,7 @@ final class StubHarnessModelProbeProvider: HarnessModelProbeProvider, @unchecked
     _ query: HarnessCLIEffortQuery,
     customAdapterCommand: String?
   ) async -> String? {
-    nil
+    cliEfforts.get()[query.model]
   }
 
   func signalImmediateStopAll() {}

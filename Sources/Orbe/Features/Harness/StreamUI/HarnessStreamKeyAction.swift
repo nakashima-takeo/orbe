@@ -222,6 +222,8 @@ enum HarnessLocalControlKey: Equatable {
 enum HarnessModelPopoverKeyAction: Equatable {
   case dismiss
   case fetchModels
+  case openEfforts
+  case closeEfforts
 
   private static let keyCodeR: UInt16 = 15
 
@@ -230,6 +232,13 @@ enum HarnessModelPopoverKeyAction: Equatable {
       return .dismiss
     }
     let modifiers = event.modifierFlags.intersection(HarnessStreamKeyAction.relevantModifiers)
+    if modifiers.isEmpty {
+      return switch HarnessStreamKeyAction.dockKey(for: event) {
+      case .right: .openEfforts
+      case .left: .closeEfforts
+      default: nil
+      }
+    }
     guard modifiers == .command else { return nil }
     let char = event.charactersIgnoringModifiers?.lowercased()
     if char == "r" || ((char ?? "").isEmpty && event.keyCode == keyCodeR) {

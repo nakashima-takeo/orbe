@@ -122,19 +122,31 @@ extension WindowController {
   }
 
   func handleOverlayKey(_ event: NSEvent) -> Bool {
-    guard model.overlay == .harnessModelPalette,
+    guard model.overlay == .harnessModelPalette, let palette = model.harnessModelPalette,
       let action = HarnessModelPopoverKeyAction.action(for: event),
       IMEComposition.composingTextView(in: window) == nil
     else { return false }
-    if !event.isARepeat {
+    return MainActor.assumeIsolated {
+      let isListingEfforts = palette.effortEditor != nil
       switch action {
-      case .dismiss:
-        dismissPalette()
-      case .fetchModels:
-        MainActor.assumeIsolated { _ = model.harnessModelPalette?.fetchModelsFromKeyboard() }
+      case .dismiss, .fetchModels:
+        break
+      case .openEfforts:
+        guard isListingEfforts || (palette.canOpenEfforts && FieldCaret.isAtEnd(in: window)) else {
+          return false
+        }
+      case .closeEfforts:
+        guard isListingEfforts else { return false }
       }
+      guard !event.isARepeat else { return true }
+      switch action {
+      case .dismiss: dismissPalette()
+      case .fetchModels: palette.fetchModelsFromKeyboard()
+      case .openEfforts: palette.openEfforts()
+      case .closeEfforts: palette.closeEfforts()
+      }
+      return true
     }
-    return true
   }
 
   func dismissHarnessPalettesIfDetached() {

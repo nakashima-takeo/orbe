@@ -14,19 +14,14 @@ struct HarnessModelTargetSelection: Equatable, Sendable {
 
 enum HarnessModelTargetResult: Equatable, Sendable {
   case switched(kind: HarnessAgentKind, model: String?)
+  case kept
   case rejected(String)
 }
 
 @MainActor
-enum HarnessModelTargetApply {
-  case sync((HarnessModelTargetSelection) -> HarnessModelTargetResult)
-  case async((HarnessModelTargetSelection) async -> HarnessModelTargetResult)
-}
-
-@MainActor
-enum HarnessApprovalPolicyTargetApply {
-  case sync((HarnessApprovalPolicy) -> HarnessSetApprovalPolicyResult)
-  case async((HarnessApprovalPolicy) async -> HarnessSetApprovalPolicyResult)
+enum HarnessTargetApply<Input, Output> {
+  case sync((Input) -> Output)
+  case async((Input) async -> Output)
 }
 
 @MainActor
@@ -34,12 +29,14 @@ struct HarnessModelPaletteTarget {
   let readState: () -> HarnessModelTargetState?
   let initialCatalog: HarnessModelCatalogSnapshot
   let refreshCatalog: () -> HarnessModelCatalogSnapshot
-  let applySelection: HarnessModelTargetApply
+  let applySelection: HarnessTargetApply<HarnessModelTargetSelection, HarnessModelTargetResult>
   let openAdapterSettings: (HarnessAgentKind) -> Void
   let usageStore: HarnessUsageStore?
   let modelProbeStore: HarnessModelProbeStore?
   let previewNow: Date?
   let isDraft: Bool
+  var confirmCurrent: HarnessTargetApply<Void, HarnessModelTargetResult> = .sync { .kept }
+  var efforts: HarnessDefaultEffortSource?
   var policy = HarnessFallbackPolicyReader()
 }
 
@@ -53,7 +50,7 @@ struct HarnessApprovalPolicyTargetState: Equatable, Sendable {
 @MainActor
 struct HarnessApprovalPolicyPaletteTarget {
   let readState: () -> HarnessApprovalPolicyTargetState?
-  let applyPolicy: HarnessApprovalPolicyTargetApply
+  let applyPolicy: HarnessTargetApply<HarnessApprovalPolicy, HarnessSetApprovalPolicyResult>
 }
 
 struct HarnessUsageTargetState: Equatable, Sendable {

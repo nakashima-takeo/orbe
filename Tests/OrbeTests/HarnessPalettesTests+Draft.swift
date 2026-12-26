@@ -12,7 +12,7 @@ extension HarnessPalettesTests {
     XCTAssertEqual(defaultRow.label, loc.string(.harnessModelPopoverDefaultModel))
     XCTAssertEqual(defaultRow.trailing, loc.string(.harnessModelPopoverUncached))
     XCTAssertTrue(defaultRow.isCurrent, "モデル未指定のドラフトは既定行を現在とする")
-    XCTAssertEqual(defaultRow.action, .closeCurrent)
+    XCTAssertEqual(defaultRow.action, .confirmCurrent)
     XCTAssertNil(row(unspecified, "agy/current"), "モデル未指定では指定行を出さない")
     XCTAssertEqual(unspecified.selectedId, "agy/default")
 
@@ -20,7 +20,7 @@ extension HarnessPalettesTests {
     let specifiedCurrent = try XCTUnwrap(row(specified, "agy/current"))
     XCTAssertTrue(specifiedCurrent.isCurrent)
     XCTAssertEqual(specifiedCurrent.label, "gemini-3-pro")
-    XCTAssertEqual(specifiedCurrent.action, .closeCurrent)
+    XCTAssertEqual(specifiedCurrent.action, .confirmCurrent)
     let specifiedDefault = try XCTUnwrap(row(specified, "agy/default"))
     XCTAssertFalse(specifiedDefault.isCurrent)
     XCTAssertEqual(

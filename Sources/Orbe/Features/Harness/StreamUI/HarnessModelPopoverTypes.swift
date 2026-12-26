@@ -2,7 +2,7 @@ import Foundation
 
 struct HarnessModelPopoverRow: Identifiable, Equatable {
   enum Action: Equatable {
-    case closeCurrent
+    case confirmCurrent
     case select(HarnessModelTargetSelection)
     case openSettings(HarnessAgentKind)
   }
@@ -32,6 +32,7 @@ struct HarnessModelPopoverRow: Identifiable, Equatable {
   let isAutoSelectable: Bool
   var isUnavailable = false
   var trailingTone: TrailingTone = .normal
+  var candidateModel: String?
 
   var dimsAsDisabled: Bool { !isEnabled && style != .error }
 }
