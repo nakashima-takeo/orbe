@@ -135,7 +135,9 @@ final class WorktreePathTemplateTests: OrbeTestCase {
       WorktreePathTemplate.lexicallyStandardized("/\u{0301}a/./\u{0308}b"),
       "/\u{0301}a/\u{0308}b")
     XCTAssertEqual(
-      WorktreePathTemplate.lexicallyStandardized("/\u{0600}a/../b"), "/b")
+      WorktreePathTemplate.lexicallyStandardized("/a\u{0600}/../b"), "/b")
+    XCTAssertEqual(
+      WorktreePathTemplate.lexicallyStandardized("\u{0600}/a/../b"), "\u{0600}/b")
 
     XCTAssertEqual(
       WorktreePathTemplate.validate("/wt/{\u{0301}bad}/{slug}"), .unknownToken("{\u{0301}bad}"))

@@ -49,6 +49,31 @@ final class WorktreeQueryClassifierTests: OrbeTestCase {
     XCTAssertTrue(branchRules.allows("feature/\u{0301}ok"), "衝突しない新規ブランチは許可する")
   }
 
+  func testWorktreeNewBranchRulesTreatsNFCAndNFDAsCanonicallyEquivalent() {
+    let branchRules = WorktreeNewBranchRules(
+      localBranches: ["バグ", "ハ\u{3099}ク\u{3099}2/child", "か\u{3099}"], remoteBranches: [],
+      remoteBranchesLanded: true, worktreePaths: [],
+      template: "/wt/{slug}", repoPath: "/repo")
+
+    XCTAssertFalse(branchRules.allows("ハ\u{3099}ク\u{3099}/sub"), "NFC 親に対する NFD 子ブランチを拒否する")
+    XCTAssertFalse(branchRules.allows("バグ2"), "NFD 子に対する NFC 親ブランチを拒否する")
+    XCTAssertFalse(branchRules.allows("が/\u{0301}sub"), "NFD 親に対する NFC かつ結合文字付き `/` の子ブランチを拒否する")
+    XCTAssertTrue(branchRules.allows("ハ\u{3099}ク\u{3099}別/sub"), "衝突しない別ブランチは許可する")
+  }
+
+  func testWorktreeNewBranchRulesRejectsCombiningSlashRemoteBranches() {
+    let branchRules = WorktreeNewBranchRules(
+      localBranches: ["main"],
+      remoteBranches: ["origin/\u{0301}feat", "origin/\u{0301}feat/sub", "origin\u{0600}/other"],
+      remoteBranchesLanded: true, worktreePaths: [],
+      template: "/wt/{slug}", repoPath: "/repo")
+
+    XCTAssertFalse(branchRules.allows("\u{0301}feat"), "Extend 結合文字付き `/` のリモートブランチ衝突を検知する")
+    XCTAssertFalse(branchRules.allows("\u{0301}feat/sub"), "階層付きリモートブランチの同名衝突を検知する")
+    XCTAssertTrue(branchRules.allows("sub"), "結合文字付きリモートブランチの誤分割で無関係な ASCII ブランチを拒否しない")
+    XCTAssertFalse(branchRules.allows("other"), "Prepend 結合文字付き `/` のリモートブランチ衝突を検知する")
+  }
+
   private func assertKind(
     _ query: String, gitSaysValid: Bool? = nil, _ expected: WorktreeQueryKind,
     line: UInt = #line
