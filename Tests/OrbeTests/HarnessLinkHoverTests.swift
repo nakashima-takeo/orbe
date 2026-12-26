@@ -10,7 +10,7 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     let source = """
       [前 `code` 後](https://example.com/one) \
       [左](https://example.com/same)[右](https://example.com/same) \
-      https://example.com/auto1 https://example.com/auto2 \
+      https://example.com/auto https://example.com/auto \
       [国際](https://例え.jp/テスト) \
       [拒否](javascript:alert(1))
       """
@@ -32,11 +32,11 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     XCTAssertNotNil(sameRight?.link?.id)
     XCTAssertNotEqual(sameLeft?.link?.id, sameRight?.link?.id, "同一 URL の隣接リンクは別個体へ分離する")
 
-    let auto1 = runs.first { $0.text == "https://example.com/auto1" }
-    let auto2 = runs.first { $0.text == "https://example.com/auto2" }
-    XCTAssertNotNil(auto1?.link?.id)
-    XCTAssertNotNil(auto2?.link?.id)
-    XCTAssertNotEqual(auto1?.link?.id, auto2?.link?.id, "隣接オートリンクも別個体へ分離する")
+    let autos = runs.filter { $0.text == "https://example.com/auto" }
+    XCTAssertEqual(autos.count, 2, "同一 URL の隣接裸 URL が 2 個体へ分離する")
+    XCTAssertNotNil(autos.first?.link?.id)
+    XCTAssertNotNil(autos.last?.link?.id)
+    XCTAssertNotEqual(autos.first?.link?.id, autos.last?.link?.id, "同一 URL の隣接裸 URL も別個体へ分離する")
 
     let idn = runs.first { $0.text == "国際" }
     XCTAssertEqual(
@@ -96,6 +96,8 @@ final class HarnessLinkHoverTests: OrbeTestCase {
     let h1LineHeight =
       Theme.Typography.harnessMdH1.pointSize * Theme.Typography.harnessMdHeadingLineHeight
     XCTAssertLessThan(h1Chip.height, h1LineHeight - 4, "H1 行高へ引き伸ばされない")
+
+    try assertEmphasizedInlineCodeKeepsRegularMonospaceChip()
   }
 
   func testBleedPassthroughFitWidthAndStreamingCaretGeometry() throws {
@@ -157,6 +159,24 @@ final class HarnessLinkHoverTests: OrbeTestCase {
 }
 
 extension HarnessLinkHoverTests {
+  private func assertEmphasizedInlineCodeKeepsRegularMonospaceChip() throws {
+    let (win, view) = try mountInlineTextView(markdown: "**`code`** と *`ital`*", width: 300)
+    defer { win.contentView = nil }
+    let storage = try XCTUnwrap(view.textStorage)
+    let expectedFont = HarnessTextMetrics.standard.nsFont(Theme.Typography.harnessMdInlineCode)
+    for token in ["code", "ital"] {
+      let range = (view.string as NSString).range(of: token)
+      XCTAssertNotEqual(range.location, NSNotFound)
+      XCTAssertEqual(
+        storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont,
+        expectedFont,
+        "強調内のインラインコードも固定等幅コードフォントを保つ: \(token)")
+      XCTAssertNil(
+        storage.attribute(.obliqueness, at: range.location, effectiveRange: nil),
+        "斜体内のインラインコードへ斜体傾きを適用しない: \(token)")
+    }
+  }
+
   private func assertChipIsAtWrappedFirstLineEnd(
     chip: NSRect, in textView: HarnessInlineLinkTextView, tailNeedle: String
   ) throws {
