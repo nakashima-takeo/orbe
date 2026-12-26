@@ -33,13 +33,33 @@ final class UpdateNotesTests: OrbeTestCase {
   }
 
   func testEmptyElementsAreDropped() throws {
-    let notes = UpdateNotes(markdown: "### 修正\n- 直した\n-\n-   \n")
+    let markdown = [
+      "###   ",
+      "",
+      "### <!-- comment only -->",
+      "",
+      "### 修正",
+      "- 直した",
+      "-",
+      "-   ",
+      "",
+      ">   ",
+      "",
+      "<!-- hidden -->",
+      "",
+      "### 改善",
+      "-",
+      "-   ",
+    ].joined(separator: "\n")
+    let notes = UpdateNotes(markdown: markdown)
 
-    XCTAssertEqual(notes.sections.count, 1)
+    XCTAssertEqual(notes.sections.map(\.title), ["修正", "改善"])
+    XCTAssertEqual(notes.sections[0].blocks.count, 1)
     guard case .list(let list) = try XCTUnwrap(notes.sections[0].blocks.first) else {
       return XCTFail("リストである必要がある")
     }
     XCTAssertEqual(list.items.map(\.plainText), ["直した"])
+    XCTAssertTrue(notes.sections[1].blocks.isEmpty, "全項目が空のリストはブロックごと除外する")
   }
 
   func testSectionsCarryNoOrderDependentAttributes() {
@@ -93,12 +113,76 @@ final class UpdateNotesTests: OrbeTestCase {
   }
 
   func testEmptyParentPromotesNestedChildren() throws {
-    let notes = UpdateNotes(markdown: "### 修正\n- \n  - 子A\n  - 子B\n- 通常")
-
-    guard case .list(let list) = try XCTUnwrap(notes.sections[0].blocks.first) else {
+    let sameKind = UpdateNotes(markdown: "### 修正\n- \n  - 子A\n  - 子B\n- \n  - \n    - 孫\n- 通常")
+    guard case .list(let flat) = try XCTUnwrap(sameKind.sections[0].blocks.first) else {
       return XCTFail("リストである必要がある")
     }
-    XCTAssertEqual(list.items.map(\.plainText), ["子A", "子B", "通常"])
+    XCTAssertEqual(flat.items.map(\.plainText), ["子A", "子B", "孫", "通常"])
+
+    try assertMixedKindEmptyParentPromotion()
+    try assertTaskEmptyParentPreserved()
+  }
+
+  private func assertMixedKindEmptyParentPromotion() throws {
+    let bulletSplit = UpdateNotes(
+      markdown: """
+        ### 修正
+        - 前
+        -
+          1. 手順A
+          2. 手順B
+        - 後
+        """)
+    let bulletBlocks = bulletSplit.sections[0].blocks
+    XCTAssertEqual(bulletBlocks.count, 3, "異種の子リストは親リストを分割して同一階層の兄弟ブロックへ繰り上げる")
+    guard case .list(let before) = bulletBlocks[0],
+      case .list(let promoted) = bulletBlocks[1],
+      case .list(let after) = bulletBlocks[2]
+    else {
+      return XCTFail("分割された 3 つのリストブロックである必要がある")
+    }
+    XCTAssertEqual(before.kind, .bullet)
+    XCTAssertEqual(before.items.map(\.plainText), ["前"])
+    XCTAssertEqual(promoted.kind, .ordered(start: 1))
+    XCTAssertEqual(promoted.items.map(\.plainText), ["手順A", "手順B"])
+    XCTAssertEqual(after.kind, .bullet)
+    XCTAssertEqual(after.items.map(\.plainText), ["後"])
+
+    let orderedSplit = UpdateNotes(
+      markdown: """
+        ### 修正
+        5. 五番
+        6.
+           - 補足
+        7. 後続
+        """)
+    let orderedBlocks = orderedSplit.sections[0].blocks
+    XCTAssertEqual(orderedBlocks.count, 3, "番号付きリスト途中の異種空親も兄弟ブロックへ分割する")
+    guard case .list(let head) = orderedBlocks[0],
+      case .list(let mid) = orderedBlocks[1],
+      case .list(let tail) = orderedBlocks[2]
+    else {
+      return XCTFail("分割された 3 つのリストブロックである必要がある")
+    }
+    XCTAssertEqual(head.kind, .ordered(start: 5))
+    XCTAssertEqual(head.items.map(\.plainText), ["五番"])
+    XCTAssertEqual(mid.kind, .bullet)
+    XCTAssertEqual(mid.items.map(\.plainText), ["補足"])
+    XCTAssertEqual(tail.kind, .ordered(start: 6), "分割後の後続番号付きリストは出力済み件数から連番を維持する")
+    XCTAssertEqual(tail.items.map(\.plainText), ["後続"])
+  }
+
+  private func assertTaskEmptyParentPreserved() throws {
+    let taskParent = UpdateNotes(markdown: "### 修正\n- [x] <!-- empty -->\n  - 子項目")
+    guard case .list(let taskList) = try XCTUnwrap(taskParent.sections[0].blocks.first) else {
+      return XCTFail("タスクリストである必要がある")
+    }
+    XCTAssertEqual(taskList.items.count, 1)
+    XCTAssertEqual(taskList.items[0].task, .checked, "タスク付き空親はチェックボックスを失わず保持する")
+    guard case .list(let taskChild) = try XCTUnwrap(taskList.items[0].blocks.first) else {
+      return XCTFail("タスク配下の子リストが保持される必要がある")
+    }
+    XCTAssertEqual(taskChild.items.map(\.plainText), ["子項目"])
   }
 
   func testCommonMarkdownBlocksAndSafeLinks() throws {
@@ -127,6 +211,16 @@ final class UpdateNotesTests: OrbeTestCase {
     let section = try XCTUnwrap(notes.sections.first)
     XCTAssertEqual(section.heading?.level, 2)
     XCTAssertEqual(section.blocks.count, 6)
+    guard case .list(let ordered) = section.blocks[0] else {
+      return XCTFail("番号付きリストが解析される必要がある")
+    }
+    XCTAssertEqual(ordered.kind, .ordered(start: 1))
+    XCTAssertEqual(ordered.items.map(\.plainText), ["手順 1", "手順 2"])
+    guard case .list(let tasks) = section.blocks[1] else {
+      return XCTFail("タスクリストが解析される必要がある")
+    }
+    XCTAssertEqual(tasks.items.map(\.task), [.checked, .unchecked])
+    XCTAssertEqual(tasks.items.map(\.plainText), ["完了", "未完了"])
     guard case .blockQuote(let quoted) = section.blocks[2],
       case .paragraph(let quoteRuns) = quoted.first
     else {
@@ -134,6 +228,7 @@ final class UpdateNotesTests: OrbeTestCase {
     }
     XCTAssertEqual(
       quoteRuns.compactMap(\.link), [try XCTUnwrap(URL(string: "https://example.com"))])
+    XCTAssertEqual(section.blocks[3], .thematicBreak)
     guard case .codeBlock(let language, let code) = section.blocks[4] else {
       return XCTFail("コードブロックが解析される必要がある")
     }
@@ -144,5 +239,52 @@ final class UpdateNotesTests: OrbeTestCase {
     }
     XCTAssertEqual(table.alignments, [.leading, .trailing])
     XCTAssertEqual(table.headers.map(\.plainText), ["機能", "状態"])
+    XCTAssertEqual(table.rows.map { $0.map(\.plainText) }, [["表", "100"]])
+  }
+
+  func testWebLinksAllowOnlySafeSchemesAndPropagateToAttributedString() throws {
+    let markdown = """
+      [HTTP](http://example.com/a) \
+      [HTTPS](https://example.com/b?x=1#y) \
+      [Mail](mailto:support@example.com) \
+      裸 http://bare.example/1 と https://bare.example/2 \
+      [JS](javascript:alert(1)) \
+      [Custom](vscode://file/etc/hosts) \
+      [File](file:///etc/hosts) \
+      [NoHost](https:relative/path) \
+      [Bidi](https://example.com/a\u{202E}b) \
+      file:///etc/hosts \
+      https://example.com/a\u{200B}b \
+      /etc/hosts Sources/App.swift \
+      `https://code.example` \
+      [https://inner.example](javascript:alert(1))
+      """
+    let notes = UpdateNotes(markdown: markdown)
+    guard case .paragraph(let runs) = try XCTUnwrap(notes.sections.first?.blocks.first) else {
+      return XCTFail("段落が解析される必要がある")
+    }
+
+    let expectedURLs = try [
+      "http://example.com/a",
+      "https://example.com/b?x=1#y",
+      "mailto:support@example.com",
+      "http://bare.example/1",
+      "https://bare.example/2",
+    ].map { try XCTUnwrap(URL(string: $0)) }
+    let linkedRuns = runs.filter { $0.link != nil }
+    XCTAssertEqual(linkedRuns.compactMap(\.link), expectedURLs)
+    XCTAssertEqual(
+      linkedRuns.map(\.text),
+      ["HTTP", "HTTPS", "Mail", "http://bare.example/1", "https://bare.example/2"])
+
+    let attributed = UpdateNotes.attributed(of: runs)
+    let attributedLinks = attributed.runs.compactMap { run -> (String, URL)? in
+      guard let url = run.link else { return nil }
+      return (String(attributed[run.range].characters), url)
+    }
+    XCTAssertEqual(attributedLinks.map(\.1), expectedURLs)
+    XCTAssertEqual(
+      attributedLinks.map(\.0),
+      ["HTTP", "HTTPS", "Mail", "http://bare.example/1", "https://bare.example/2"])
   }
 }
