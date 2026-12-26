@@ -1351,7 +1351,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case homeTipReopenAgent
   case homeTipStartIssue
   case homeTipStash
-  case homeTipPeekTerminal
   case homeTipPinWindow
   case homeTipOpenPath
   case homeTipCleanUpWorktrees
@@ -1360,11 +1359,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case homeTipMenuBar
   case homeTipResumeOnReopen
   case homeTipRareGearPointer
-  case homeTipRareGearRoute
-  case homeTipRareSounds
   case homeTipRareWorktreeColor
   case homeTipRareAskAgent
-  case homeTipRareOdds
 
   case helpSearchPlaceholder
   case helpHitCountOne
