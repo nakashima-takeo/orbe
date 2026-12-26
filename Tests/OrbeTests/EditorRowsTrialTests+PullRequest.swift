@@ -61,23 +61,8 @@ extension EditorRowsTrialTests {
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
     pumpMain(until: { scene.isReady }, "PR の中身と帯が揃う")
-    let state = try XCTUnwrap(scene.panel.state)
     let list = try XCTUnwrap(try scene.openOverviewList(fileCount: count))
     scene.pane.layoutSubtreeIfNeeded()
-    scene.panel.onRevealThread = { thread in
-      guard let key = list.files.first(where: { $0.path == thread.path }) else { return }
-      list.reveal(
-        .thread(thread.thread, comment: thread.comment, highlight: true), in: key,
-        motion: .editorSmooth)
-    }
-    func follow() {
-      withObservationTracking {
-        list.followMarks { state.isViewed($0.path) }
-      } onChange: {
-        DispatchQueue.main.async { follow() }
-      }
-    }
-    follow()
     window.makeFirstResponder(list.stack.responder)
     runShownWindow(for: Double(environment["ORBE_EDITOR_ROWS_SECONDS"] ?? "") ?? 180)
   }
