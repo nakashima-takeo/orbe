@@ -15,11 +15,11 @@ extension HarnessHookEngineTests {
     let provider = StubHarnessContextProvider()
     provider.systemPromptPrefix = "指示本文"
     let permHook = try permissionHook(
-      "record-delegate",
+      "record-ask",
       """
       cat >> '\(permLogPath)'
       printf '\\n' >> '\(permLogPath)'
-      echo '{"decision":"delegate"}'
+      echo '{"decision":"ask"}'
       """
     )
     provider.hookSource = .fixed(try recordingHooks([.postToolUse]) + [permHook])
