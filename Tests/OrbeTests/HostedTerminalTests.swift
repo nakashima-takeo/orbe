@@ -1,0 +1,153 @@
+import OrbeTerminalCore
+import OrbeTerminalHost
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+final class HostedTerminalTests: OrbeTestCase {
+  func testTheEndOfAShellIsReportedOnceAfterItsLastOutput() throws {
+    struct Ending {
+      let name: String
+      let launch: ShellLaunch
+      let status: ShellExit.Status
+      var lastText = ""
+    }
+    let reportLast = #"printf '\033]2;last\007'"#
+    let endings = [
+      Ending(
+        name: "大量の出力の直後に終わる", launch: .sh("seq 1 5000; \(reportLast); exit 7"),
+        status: .code(7), lastText: "4999\n5000"),
+      Ending(
+        name: "シグナルで終わる", launch: .sh("\(reportLast); kill -KILL $$"), status: .signal(SIGKILL)),
+      Ending(
+        name: "作業フォルダーが無い", launch: .sh(reportLast, in: "/no/such/folder"), status: .code(0)),
+    ]
+    for ending in endings {
+      let name = ending.name
+      let clock = ContinuousClock()
+      let startedAt = clock.now
+      let shell = try host(ending.launch)
+
+      shell.waitForExit()
+      let elapsed = clock.now - startedAt
+      shell.terminal.stop()
+      shell.type("ignored")
+      let finalText = shell.text()
+
+      let exit = try XCTUnwrap(shell.exits.first, name)
+      XCTAssertEqual(shell.reported, [.title("last"), .exited(exit)], name)
+      XCTAssertEqual(exit.status, ending.status, name)
+      XCTAssertTrue(exit.runtime > .zero && exit.runtime < elapsed, "\(name): \(exit.runtime)")
+      XCTAssertTrue(finalText.hasSuffix(ending.lastText), "\(name): \(finalText.suffix(100))")
+    }
+  }
+
+  func testTheLastOutputIsKeptWhenItIsReadLate() throws {
+    let input = TestScratch.caseDir.appendingPathComponent("input")
+    XCTAssertEqual(mkfifo(input.path, 0o600), 0)
+    let writer = try FileHandle(forUpdating: input)
+    let resume = DispatchSemaphore(value: 0)
+    defer { resume.signal() }
+    let shell = try host(.program(["/usr/bin/head", "-n", "1", input.path]))
+
+    shell.terminal.readText(scrollback: true) { _ in resume.wait() }
+    try writer.write(contentsOf: Data("last\n".utf8))
+    XCTAssertTrue(holds(for: 1.5) { shell.exits.isEmpty }, "前提: 終わりをまだ読んでいない")
+    resume.signal()
+
+    shell.waitForExit()
+    XCTAssertEqual(shell.text(), "last")
+  }
+
+  func testAProgramThatCannotStartLeavesTheReasonOnTheScreen() throws {
+    let shell = try host(.program(["/no/such/shell"]))
+
+    shell.waitForExit()
+
+    XCTAssertEqual(shell.exits.map(\.status), [.code(1)])
+    XCTAssertTrue(shell.text().hasPrefix("/no/such/shell: "), shell.text())
+  }
+
+  func testAnEndedTerminalIsReleasedWithItsHistory() throws {
+    let shell = try host(.sh("echo ended"))
+    shell.waitForExit()
+    weak let terminal = shell.terminal
+
+    shell.release()
+
+    pumpMain(until: { terminal == nil }, "終わった端末が解放される")
+  }
+
+  func testALongInputReachesTheShellInOrderWhileItsOutputIsRead() throws {
+    let received = TestScratch.caseDir.appendingPathComponent("received")
+    let input = Array((1...50_000).map { "\($0)\n" }.joined().utf8)
+    let shell = try host(
+      .sh("stty raw -echo; echo ready; head -c \(input.count) | tee '\(received.path)'"))
+    shell.waitForText("ready")
+
+    for start in stride(from: 0, to: input.count, by: 70_001) {
+      shell.terminal.write(Array(input[start..<min(start + 70_001, input.count)]))
+    }
+
+    shell.waitForExit()
+    XCTAssertTrue(try Data(contentsOf: received) == Data(input), "渡した入力と、届いた入力が違う")
+  }
+
+  func testWaitingForAShellToEndDoesNotHoldUpOtherTerminals() throws {
+    let gate = TestScratch.caseDir.appendingPathComponent("gate")
+    let stubborn = try host(
+      .sh("trap '' HUP; echo ready; until [ -e '\(gate.path)' ]; do sleep 0.05; done; echo ended"))
+    let other = try host(.sh("echo ready; read line; echo got-$line; read line"))
+    stubborn.waitForText("ready")
+    other.waitForText("ready")
+
+    stubborn.terminal.stop()
+    other.type("input\n")
+    other.waitForText("got-input")
+    XCTAssertEqual(stubborn.exits, [], "SIGHUP を無視するシェルは、自分で終わるまで待つ")
+    try Data().write(to: gate)
+
+    stubborn.waitForExit()
+    XCTAssertEqual(stubborn.exits.map(\.status), [.code(0)])
+    XCTAssertTrue(stubborn.text().contains("ended"), stubborn.text())
+  }
+
+  func testPasswordInputIsReportedWhileTheTerminalIsVisible() throws {
+    let shell = try host(.sh("stty -echo; echo ready; read line; stty echo; read line"))
+    shell.waitForText("ready")
+
+    shell.terminal.setVisible(true)
+    pumpMain(until: { shell.reported == [.passwordInput(true)] }, "\(shell.reported)")
+    shell.type("password\n")
+
+    pumpMain(
+      until: { shell.reported == [.passwordInput(true), .passwordInput(false)] },
+      "\(shell.reported)")
+  }
+
+  func testFilesOpenedByTheHostDoNotReachTheShell() throws {
+    let file = TestScratch.caseDir.appendingPathComponent("opened")
+    try Data().write(to: file)
+    let opened = open(file.path, O_RDONLY)
+    defer { close(opened) }
+    XCTAssertEqual(fcntl(opened, F_GETFD) & FD_CLOEXEC, 0, "前提: 起動するプログラムに渡る開き方をしている")
+
+    let shell = try host(
+      .sh("if [ -e /dev/fd/\(opened) ]; then echo leaked; else echo closed; fi"))
+    shell.waitForExit()
+
+    XCTAssertEqual(
+      shell.text().trimmingCharacters(in: .whitespacesAndNewlines), "closed")
+  }
+
+  func testAPipelineEndsWhenItsReaderIsGoneEvenIfTheHostIgnoresSIGPIPE() throws {
+    let previous = signal(SIGPIPE, SIG_IGN)
+    defer { signal(SIGPIPE, previous) }
+
+    let shell = try host(.sh("yes | head -n 1; echo ${PIPESTATUS[0]}"))
+    shell.waitForExit()
+
+    XCTAssertEqual(shell.text(), "y\n\(128 + SIGPIPE)")
+  }
+}

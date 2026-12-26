@@ -207,8 +207,8 @@ let package = Package(
     .testTarget(
       name: "OrbeTests",
       dependencies: [
-        "Orbe", "OrbeEditorCore", "OrbeEditorEngine", "OrbeTestSupport", "orbe-fake-acp",
-        "GhosttyVt",
+        "Orbe", "OrbeEditorCore", "OrbeEditorEngine", "OrbeTerminalCore", "OrbeTerminalHost",
+        "OrbeTestSupport", "orbe-fake-acp", "GhosttyVt",
       ],
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
