@@ -14,7 +14,6 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
       try Fixture.write(
         #"{"name": "alpha", "displayName": "Alpha Kit", "keywords": ["lint"]}"#,
         to: alpha.appendingPathComponent("plugin.json"))
-      try Fixture.roles(in: alpha, #"{"reviewer": {"description": "レビュー担当"}}"#)
       try Fixture.write(
         #"{"name": "beta"}"#,
         to: userRoot.appendingPathComponent("plugins/beta/plugin.json"))
@@ -66,20 +65,16 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertNil(env.palette.activeSubpalette)
   }
 
-  func testEnablementTogglesHideRolesAndClearWorkspaceOverride() throws {
+  func testEnablementTogglesKeepSelectionAndClearWorkspaceOverride() throws {
     let env = try makeEnv()
     defer { env.store.close() }
     let ctrl = try open(env)
     let workspaceId = env.context.workspaceId
     env.palette.render.onActivate()
-    XCTAssertTrue(ctrl.detailRows.contains(.role("alpha:reviewer")))
-
     try select(.globalEnablement, in: ctrl, env)
     env.palette.render.onActivate()
     var enablement = env.store.resolvePluginEnablement(for: "alpha", workspaceId: workspaceId)
     XCTAssertFalse(enablement.isGloballyEnabled)
-    XCTAssertFalse(ctrl.detailRows.contains(.role("alpha:reviewer")), "無効化中は役割を編集させない")
-    XCTAssertTrue(ctrl.detailRows.contains(.rolesHidden))
     XCTAssertEqual(
       env.palette.render.selected, ctrl.detailRows.firstIndex(of: .globalEnablement),
       "切替後も選択行を保つ")
@@ -89,7 +84,6 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     enablement = env.store.resolvePluginEnablement(for: "alpha", workspaceId: workspaceId)
     XCTAssertEqual(enablement.workspaceOverride, true)
     XCTAssertTrue(enablement.isEnabled)
-    XCTAssertTrue(ctrl.detailRows.contains(.role("alpha:reviewer")))
 
     env.palette.render.onDelete()
     enablement = env.store.resolvePluginEnablement(for: "alpha", workspaceId: workspaceId)
@@ -97,105 +91,34 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertFalse(enablement.isEnabled)
   }
 
-  func testRolePriorityScopeAndSafeReturn() throws {
-    let env = try makeEnv(corruptible: true)
-    defer { env.store.close() }
-    try env.store.setRoleFallbackPriority(
-      [HarnessFallbackCandidate(kind: .codex, model: "gpt-5")], for: "alpha:reviewer",
-      scope: .global)
-    let ctrl = try open(env)
-    env.palette.render.onActivate()
-    try select(.role("alpha:reviewer"), in: ctrl, env)
-    env.palette.render.onActivate()
-    XCTAssertEqual(ctrl.page, .rolePriority(plugin: "alpha", role: "alpha:reviewer"))
-    XCTAssertEqual(ctrl.rolePriority?.scope, .global)
-    XCTAssertEqual(
-      env.palette.render.caption,
-      env.palette.localization.string(.settingsHarnessRolePriorityCaption))
-    XCTAssertEqual(env.palette.render.segments.map(\.active), [true, false])
-
-    XCTAssertTrue(env.palette.render.onTab())
-    XCTAssertEqual(ctrl.rolePriority?.scope, .workspace)
-
-    let focusToken = env.palette.render.focusToken
-    try env.store.setPluginEnabled(false, for: "alpha", scope: .global)
-    XCTAssertEqual(ctrl.page, .detail("alpha"), "外部から無効化されたら詳細へ戻る")
-    XCTAssertNotEqual(env.palette.render.focusToken, focusToken, "戻した面へ焦点を置き直す")
-    XCTAssertNil(ctrl.rolePriority)
-
-    try env.store.setPluginEnabled(true, for: "alpha", scope: .global)
-    try select(.role("alpha:reviewer"), in: ctrl, env)
-    env.palette.render.onActivate()
-    XCTAssertEqual(ctrl.rolePriority?.scope, .global)
-    env.palette.render.selected = try XCTUnwrap(
-      ctrl.rolePriority?.rows.firstIndex(of: .candidate(0)))
-    try env.corruptDatabase()
-    env.palette.render.onDelete()
-    XCTAssertEqual(ctrl.page, .detail("alpha"), "DB 破損で編集面から戻る")
-    let banner = try XCTUnwrap(env.palette.render.rows.first)
-    XCTAssertTrue(banner.failure)
-    XCTAssertNotEqual(
-      banner.label, env.palette.localization.string(.settingsHarnessDbUnavailable),
-      "汎用の DB 利用不可ではなく書込の失敗理由を出す")
-  }
-
-  func testRolePriorityChangeIsReflectedInDetailRow() throws {
+  func testRemovedPluginReturnsFromDetailToList() throws {
     let env = try makeEnv()
     defer { env.store.close() }
     let ctrl = try open(env)
     env.palette.render.onActivate()
-    try select(.role("alpha:reviewer"), in: ctrl, env)
-    env.palette.render.onActivate()
-    try env.store.setRoleFallbackPriority(
-      [HarnessFallbackCandidate(kind: .codex, model: "gpt-5")], for: "alpha:reviewer",
-      scope: .global)
-
-    env.palette.render.onEscape()
     XCTAssertEqual(ctrl.page, .detail("alpha"))
-    let index = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .role("alpha:reviewer")))
-    XCTAssertEqual(env.palette.render.rows[index].label, "alpha:reviewer  codex")
-    XCTAssertEqual(env.palette.render.selected, index, "戻り先は編集した役割の行")
-  }
-
-  func testRemovedPluginWhileEditingReturnsToListWithoutPickerQuery() throws {
-    let env = try makeEnv()
-    defer { env.store.close() }
-    let ctrl = try open(env)
-    env.palette.render.onActivate()
-    try select(.role("alpha:reviewer"), in: ctrl, env)
-    env.palette.render.onActivate()
-    env.palette.render.selected = try XCTUnwrap(ctrl.rolePriority?.rows.firstIndex(of: .add))
-    env.palette.render.onActivate()
-    XCTAssertEqual(ctrl.rolePriority?.isPickerOpen, true)
-    env.palette.render.query = "opus"
-    env.palette.render.onQueryChange()
+    let focusToken = env.palette.render.focusToken
 
     try FileManager.default.removeItem(at: env.userPlugin("alpha"))
     try env.store.setPluginEnabled(false, for: "beta", scope: .global)
     XCTAssertEqual(ctrl.page, .list)
-    XCTAssertNil(ctrl.rolePriority)
-    XCTAssertEqual(env.palette.render.query, "")
+    XCTAssertNotEqual(env.palette.render.focusToken, focusToken, "戻した面へ焦点を置き直す")
     XCTAssertEqual(ctrl.listRows, [.plugin("beta")])
   }
 
-  func testRevokedRepositoryTrustHidesRolesAndLeavesEditor() throws {
+  func testRevokedRepositoryTrustShowsGuideInDetail() throws {
     let env = try HarnessPluginsTestEnv.make { _, orbe in
-      let kit = orbe.appendingPathComponent("plugins/kit")
-      try Fixture.write(#"{"name": "kit"}"#, to: kit.appendingPathComponent("plugin.json"))
-      try Fixture.roles(in: kit, #"{"reviewer": {"description": "確認"}}"#)
+      try Fixture.write(
+        #"{"name": "kit"}"#, to: orbe.appendingPathComponent("plugins/kit/plugin.json"))
     }
     defer { env.store.close() }
     try env.store.setRepositoryTrust(scope: env.target.scope)
     let ctrl = try open(env)
     env.palette.render.onActivate()
-    try select(.role("kit:reviewer"), in: ctrl, env)
-    env.palette.render.onActivate()
-    XCTAssertNotNil(ctrl.rolePriority)
+    XCTAssertFalse(ctrl.detailRows.contains(.untrustedGuide))
 
     _ = try env.store.revokeRepositoryTrust(scope: env.target.scope)
     XCTAssertEqual(ctrl.page, .detail("kit"))
-    XCTAssertNil(ctrl.rolePriority)
-    XCTAssertFalse(ctrl.detailRows.contains(.role("kit:reviewer")))
     XCTAssertTrue(ctrl.detailRows.contains(.untrustedGuide))
   }
 

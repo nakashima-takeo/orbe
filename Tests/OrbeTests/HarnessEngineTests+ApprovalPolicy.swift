@@ -17,7 +17,7 @@ extension HarnessEngineTests {
 
     let firstRegistry = HarnessHubRegistry()
 
-    Support.assignRoles(firstRegistry, ["codex-worker": Support.fake(.codex)])
+    Support.prioritize(firstRegistry, Support.fake(.codex))
     let convId = UUID().uuidString
     let hub = try Support.awaitMain {
       try await firstRegistry.openNew(
@@ -39,7 +39,7 @@ extension HarnessEngineTests {
     Support.shutdownAll(firstRegistry)
 
     let resumedRegistry = HarnessHubRegistry()
-    Support.assignRoles(resumedRegistry, ["codex-worker": Support.fake(.codex)])
+    Support.prioritize(resumedRegistry, Support.fake(.codex))
     defer { Support.shutdownAll(resumedRegistry) }
     let saved = try store.loadConversation(id: convId)
     XCTAssertEqual(saved.approvalPolicy, .never)
@@ -124,7 +124,7 @@ extension HarnessEngineTests {
         launcher: { $0 == .claude ? rootCmd : childCmd },
         contextProvider: provider, store: store))
     defer { Support.shutdown(hub) }
-    Support.assignRoles(hub, ["worker": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
 
     hub.submitHuman(
       "ask:確認質問\n"
@@ -212,7 +212,7 @@ extension HarnessEngineTests {
       try? touchFlag(atPath: modelRelease)
       Support.shutdown(hub)
     }
-    Support.assignRoles(hub, ["limited": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
 
     try verifyPreflightRejection(hub: hub, modeEntered: modeEntered, modeRelease: modeRelease)
 

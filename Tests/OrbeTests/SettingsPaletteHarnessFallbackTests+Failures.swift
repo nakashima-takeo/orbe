@@ -18,7 +18,7 @@ extension SettingsPaletteHarnessFallbackTests {
   func testWriteFailureShowsReasonWhileKeepingSelectionAndPickerInput() throws {
     let fx = try openCorruptibleStore("fallback-write-failure")
     defer { fx.store.close() }
-    try fx.store.setGlobalFallbackPriority([opus], scope: .global)
+    try fx.store.setGlobalFallbackPriority([opus])
     try fx.raw.exec(
       """
       CREATE TRIGGER block_insert BEFORE INSERT ON global_fallback_priority
@@ -56,7 +56,7 @@ extension SettingsPaletteHarnessFallbackTests {
   func testDatabaseCorruptionWhileEditingClosesPickerAndPrioritySection() throws {
     let fx = try openCorruptibleStore("fallback-corruption")
     defer { fx.store.close() }
-    try fx.store.setGlobalFallbackPriority([opus], scope: .global)
+    try fx.store.setGlobalFallbackPriority([opus])
     let palette = open(context: makeContext(store: fx.store))
     palette.render.selected = try row("候補を追加", in: palette)
     palette.render.onActivate()
@@ -77,7 +77,7 @@ extension SettingsPaletteHarnessFallbackTests {
   func testReplacePickerReturnsToSameCandidateRowOnEscAndCommit() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
-    try store.setGlobalFallbackPriority([opus, gpt], scope: .global)
+    try store.setGlobalFallbackPriority([opus, gpt])
     let palette = open(context: makeContext(store: store))
     let selectedLabel = { palette.render.rows[palette.render.selected].label }
 

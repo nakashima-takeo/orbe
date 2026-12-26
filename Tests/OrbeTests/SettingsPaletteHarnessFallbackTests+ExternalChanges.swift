@@ -16,62 +16,25 @@ extension SettingsPaletteHarnessFallbackTests {
   func testRootRowFollowsExternalPriorityChanges() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
-    try store.setGlobalFallbackPriority([opus], scope: .global)
-    try store.setGlobalFallbackPriority([gpt], scope: .workspace(workspaceId))
-    let palette = SettingsPaletteModel(
-      values: ScopedSettingsValues(scope: .workspace, override: SettingsLayer()),
-      fontNames: ["Menlo"], agents: ["claude", "codex", "agy"],
-      localization: LocalizationStore(language: .ja),
-      harnessContext: makeContext(store: store), workspaceId: workspaceId)
+    try store.setGlobalFallbackPriority([opus])
+    let palette = makePalette(context: makeContext(store: store))
     palette.startHarnessExtensionScan()
     let session = try XCTUnwrap(palette.harnessSession?.extensionSummary)
     XCTAssertTrue(waitUntil { !session.isScanning }, "前提: 初回集計による再描画を済ませておく")
-    let index = try XCTUnwrap(palette.rootRowIndex(for: .harnessFallback))
-    let label = { palette.render.rows[index].label }
-    XCTAssertEqual(label(), "ハーネスのフォールバック  codex")
+    let index = try XCTUnwrap(palette.rootRowIndex(for: .subpalette(.harnessFallback)))
+    XCTAssertEqual(palette.render.rows[index].detail, "claude")
 
-    try store.setGlobalFallbackPriority([gpt, opus], scope: .workspace(workspaceId))
-    XCTAssertEqual(label(), "ハーネスのフォールバック  codex › claude", "外部の保存に追従する")
-
-    try store.removeWorkspaceGlobalFallbackPriorityOverride(workspaceId: workspaceId)
-    XCTAssertEqual(label(), "ハーネスのフォールバック  claude", "外部の上書き解除でグローバルの要約へ戻る")
-    XCTAssertEqual(palette.render.rows[index].detail, "（継承）")
-
-    try store.setGlobalFallbackPriority([opus, gpt], scope: .global)
-    XCTAssertEqual(label(), "ハーネスのフォールバック  claude › codex")
-  }
-
-  func testExternalOverrideRemovalClosesAddPicker() throws {
-    let store = HarnessConfigStore.open()
-    defer { store.close() }
-    try store.setGlobalFallbackPriority([opus], scope: .global)
-    try store.setGlobalFallbackPriority([opus], scope: .workspace(workspaceId))
-    let context = makeContext(store: store)
-    wirePolicySignals(store, context)
-    let palette = open(context: context, scope: .workspace)
-    palette.render.selected = try row("候補を追加", in: palette)
-    palette.render.onActivate()
-    palette.render.query = "codex"
-    palette.render.onQueryChange()
-    XCTAssertEqual(palette.render.placeholder, pickerPlaceholder, "前提: ピッカーを開いている")
-    let focusToken = palette.render.focusToken
-
-    try store.removeWorkspaceGlobalFallbackPriorityOverride(workspaceId: workspaceId)
-    XCTAssertTrue(waitUntil { palette.render.placeholder != pickerPlaceholder }, "ピッカーを閉じる")
-    XCTAssertEqual(palette.render.query, "")
-    XCTAssertFalse(palette.render.fieldVisible)
-    XCTAssertGreaterThan(palette.render.focusToken, focusToken, "入力欄から一覧へ焦点を戻す")
-    XCTAssertEqual(palette.render.rows[palette.render.selected].label, "この workspace で上書き")
-
-    palette.render.onActivate()
+    try store.setGlobalFallbackPriority([opus, gpt])
+    XCTAssertEqual(palette.render.rows[index].detail, "claude › codex", "外部の保存に追従する")
+    try store.setGlobalFallbackPriority([])
     XCTAssertEqual(
-      store.snapshot().fallback.workspaceChains[workspaceId], [opus], "戻った一覧の行がそのまま操作できる")
+      palette.render.rows[index].detail, L10n.string(.settingsHarnessFallbackNone, .ja))
   }
 
   func testExternalChainShrinkClosesReplacePicker() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
-    try store.setGlobalFallbackPriority([opus, gpt], scope: .global)
+    try store.setGlobalFallbackPriority([opus, gpt])
     let context = makeContext(store: store)
     wirePolicySignals(store, context)
     let palette = open(context: context)
@@ -82,7 +45,7 @@ extension SettingsPaletteHarnessFallbackTests {
     XCTAssertEqual(palette.render.placeholder, pickerPlaceholder, "前提: 2 番目の候補の置換を開いている")
     let focusToken = palette.render.focusToken
 
-    try store.setGlobalFallbackPriority([opus], scope: .global)
+    try store.setGlobalFallbackPriority([opus])
     XCTAssertTrue(waitUntil { palette.render.placeholder != pickerPlaceholder }, "ピッカーを閉じる")
     XCTAssertEqual(palette.render.query, "")
     XCTAssertFalse(palette.render.fieldVisible)

@@ -5,16 +5,15 @@ let harnessUsageLines = [
   "orb harness plugin list [--workspace <id|current>] [--dir <absPath>] [--json]",
   "orb harness plugin enable|disable|unset <plugin> [--workspace <id|current>] [--json]",
   "orb harness role list [--workspace <id|current>] [--dir <absPath>] [--json]",
-  "orb harness priority list [--workspace <id|current>] [--dir <absPath>] [--json]",
-  "orb harness priority set <cli>:<model>... [--role <name>] [--workspace <id|current>] [--json]",
-  "orb harness priority set --empty [--role <name>] --workspace <id|current> [--json]",
-  "orb harness priority unset [--role <name>] [--workspace <id|current>] [--json]",
+  "orb harness priority list [--json]",
+  "orb harness priority set <cli>:<model>... [--json]",
+  "orb harness priority unset [--json]",
   "orb harness trust list [--json]",
   "orb harness trust revoke <absPath> [--kind <git|directory>] [--json]",
 ]
 
 let harnessUsage = """
-  orb harness — harness plugins, roles, fallback priorities and repository trust
+  orb harness — harness plugins, roles, fallback priority and repository trust
 
   USAGE:
   \(usageBlock(harnessUsageLines))
@@ -28,15 +27,14 @@ let harnessUsage = """
   servers / hooks, diagnostics, MCP name collisions and repository trust.
   plugin enable / disable write an explicit state; unset removes the workspace
   override (with --workspace) or restores the global default (enabled).
-  priority set writes the fallback priority, the global default or a role's
-  (--role); candidates are <cli>:<model> with cli one of claude, codex, agy.
-  --empty writes an empty workspace override. priority unset removes the
-  setting from that scope.
-  plugin list and priority list also show settings stored for plugins and roles
-  that the catalog does not contain: orphaned (not found in the user layer or
-  in the repository of the selected directory) or unknown (loading was
-  incomplete). Settings apply by name in every repository: before unset of an
-  orphaned setting, confirm that no other repository or worktree uses it.
+  priority is the model fallback order shared by the whole app: list prints
+  <rank> <cli> <model>, set replaces the order and unset clears it. Candidates
+  are <cli>:<model> with cli one of claude, codex, agy.
+  plugin list also shows settings stored for plugins that the catalog does not
+  contain: orphaned (not found in the user layer or in the repository of the
+  selected directory) or unknown (loading was incomplete). Settings apply by
+  name in every repository: before unset of an orphaned setting, confirm that
+  no other repository or worktree uses it.
   trust revoke removes the trust of a repository by a path from trust list or
   by a directory, including a deleted one. Trust is recorded only by a person in
   Orbe, in the confirmation shown when a conversation starts or in the settings
@@ -77,11 +75,7 @@ private func runHarnessPriority(_ args: [String]) -> Never {
   commandGroup(
     args, "harness priority",
     [
-      "list": {
-        harnessRead($0, method: "harness_priority_list", render: printHarnessPriorityList)
-      },
-      "set": harnessPrioritySet,
-      "unset": harnessPriorityUnset,
+      "list": harnessPriorityList, "set": harnessPrioritySet, "unset": harnessPriorityUnset,
     ], harnessUsage)
 }
 
@@ -137,46 +131,30 @@ private func harnessPluginSet(_ args: [String], action: String, enabled: Any) ->
   }
 }
 
+private func harnessPriorityList(_ args: [String]) -> Never {
+  if hasHelp(args) { usageExit(harnessUsage, 0) }
+  rejectLeftovers(args, positionals: 0)
+  harnessRespond(callOrExit("harness_priority_list", [:]), printHarnessPriorityList)
+}
+
 private func harnessPrioritySet(_ args: [String]) -> Never {
-  var rest = args
-  let role = takeOption(&rest, "--role", requires: "a <name>")
-  let workspace = takeWorkspaceToken(&rest)
-  let empty = takeFlag(&rest, "--empty")
-  if hasHelp(rest) { usageExit(harnessUsage, 0) }
-  rejectLeftovers(rest, positionals: rest.count)
-  if empty {
-    guard rest.isEmpty else { usageDie("pass <cli>:<model>... or --empty, not both") }
-    guard workspace != nil else {
-      usageDie("--empty requires --workspace (use priority unset to clear global priority)")
-    }
-  } else if rest.isEmpty {
-    usageDie("harness priority set requires <cli>:<model>... or --empty")
-  }
-  let chain = rest.map { token -> [String: Any] in
+  if hasHelp(args) { usageExit(harnessUsage, 0) }
+  rejectLeftovers(args, positionals: args.count)
+  guard !args.isEmpty else { usageDie("harness priority set requires <cli>:<model>...") }
+  let chain = args.map { token -> [String: Any] in
     guard let colon = token.firstIndex(of: ":"), colon != token.startIndex,
       token.index(after: colon) != token.endIndex
     else { usageDie("invalid candidate: \(tsvCell(token)) (pass <cli>:<model>)") }
     return ["cli": String(token[..<colon]), "model": String(token[token.index(after: colon)...])]
   }
-  var params = harnessScopeParams(workspace)
-  params["chain"] = chain
-  if let role { params["role"] = role }
-  harnessRespond(callOrExit("harness_priority_set", params)) {
-    printHarnessPriorityChange($0, chain: chain)
-  }
+  harnessRespond(callOrExit("harness_priority_set", ["chain": chain]), printHarnessPrioritySet)
 }
 
 private func harnessPriorityUnset(_ args: [String]) -> Never {
-  var rest = args
-  let role = takeOption(&rest, "--role", requires: "a <name>")
-  let workspace = takeWorkspaceToken(&rest)
-  if hasHelp(rest) { usageExit(harnessUsage, 0) }
-  rejectLeftovers(rest, positionals: 0)
-  var params = harnessScopeParams(workspace)
-  params["chain"] = NSNull()
-  if let role { params["role"] = role }
-  harnessRespond(callOrExit("harness_priority_set", params)) {
-    printHarnessPriorityChange($0, chain: nil)
+  if hasHelp(args) { usageExit(harnessUsage, 0) }
+  rejectLeftovers(args, positionals: 0)
+  harnessRespond(callOrExit("harness_priority_set", ["chain": NSNull()])) { _ in
+    print("unset: priority")
   }
 }
 

@@ -4,10 +4,13 @@ import XCTest
 
 final class WorkspaceOverridePersistenceTests: OrbeTestCase {
 
-  private func writeOverrideJSON(_ override: String) throws {
+  private func writeOverrideJSON(
+    _ override: String, version: Int = WorkspacePersistence.version,
+    tab: String = #"{"kind":"terminal","cwd":"/"}"#
+  ) throws {
     let file = """
-      {"version":\(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[\
-      {"name":"a","rootPath":"/","activeTab":0,"tabs":[{"kind":"terminal","cwd":"/"}],\
+      {"version":\(version),"activeWorkspace":0,"workspaces":[\
+      {"name":"a","rootPath":"/","activeTab":0,"tabs":[\(tab)],\
       "settingsOverride":\(override)}]}
       """
     try Data(file.utf8).write(to: workspacesFile())
@@ -35,5 +38,22 @@ final class WorkspaceOverridePersistenceTests: OrbeTestCase {
     let collapsed = try XCTUnwrap(WorkspacePersistence.load())
     XCTAssertNil(
       collapsed.workspaces[0].settingsOverride, "不正キーだけで層が空になったら nil（継承）へ畳む")
+  }
+
+  func testAppWideSettingsInOverrideAreDroppedKeepingOtherKeys() throws {
+    let override = """
+      {"font-size":18,"harness-fallback-threshold":85,"harness-fallback-overage":"after-plan"}
+      """
+    var expected = SettingsLayer()
+    expected[SettingKeys.fontSize] = 18
+
+    try writeOverrideJSON(override)
+    XCTAssertEqual(
+      try XCTUnwrap(WorkspacePersistence.load()).workspaces[0].settingsOverride, expected)
+
+    try writeOverrideJSON(override, version: 3, tab: #"{"tree":{"leaf":{"cwd":"/"}}}"#)
+    XCTAssertEqual(
+      try XCTUnwrap(WorkspacePersistence.load()).workspaces[0].settingsOverride, expected,
+      "旧形式のファイルでも同じ")
   }
 }

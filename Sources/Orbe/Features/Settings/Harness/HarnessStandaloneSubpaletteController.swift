@@ -7,7 +7,6 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
   enum Page: Equatable {
     case overview
     case repositoryTrust
-    case rolePriority(String)
   }
 
   enum PendingSelection: Equatable {
@@ -23,7 +22,6 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
   private(set) var catalog: HarnessExtensionCatalog
   private(set) var errorMessage: String?
   private(set) var rows: [HarnessStandaloneRows.RowKind] = []
-  private(set) var rolePriority: HarnessRolePriorityPage?
   private var pendingSelection: PendingSelection? = .firstEnabled
   private var scrollsToTop = true
   private var lastBannerSignature: [String] = []
@@ -45,16 +43,6 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
   }
 
   func render(into palette: PaletteModel) -> Int? {
-    let didFallBack = enforceInvariants()
-    let selection = renderPage(into: palette)
-    if didFallBack { host.focus() }
-    return selection
-  }
-
-  private func renderPage(into palette: PaletteModel) -> Int? {
-    if case .rolePriority = page, let rolePriority {
-      return rolePriority.render(into: palette)
-    }
     palette.query = ""
     palette.clearScrollEdgeRequest()
     switch page {
@@ -68,8 +56,6 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
         into: palette,
         onTrust: { [weak self] in self?.trustRepository() },
         onRevoke: { [weak self] in self?.revokeRepository() })
-      return nil
-    case .rolePriority:
       return nil
     }
   }
@@ -85,15 +71,16 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
     palette.caption = ""
     let built = HarnessStandaloneRows.build(
       HarnessStandaloneRows.Input(
-        view: catalog.full, config: config, workspaceId: context.workspaceId,
-        errorMessage: errorMessage, l10n: l10n))
+        view: catalog.full, config: config, errorMessage: errorMessage, l10n: l10n))
     rows = built.kinds
     palette.rows = built.items
     palette.customBodyFocusesCard = built.items.isEmpty
     let model = HarnessStandaloneModel(
       view: catalog.full, config: config, target: context.repositoryTarget, l10n: l10n)
     let copy = context.copyToClipboard
-    palette.customBody = AnyView(HarnessStandaloneDetailView(model: model, onCopyRaw: { copy($0) }))
+    palette.customBody = AnyView(
+      HarnessStandaloneDetailView(
+        model: model, followsRows: !built.items.isEmpty, onCopyRaw: { copy($0) }))
     palette.hint = l10n.string(
       built.items.contains(where: \.enabled)
         ? .settingsHarnessStandaloneHint : .settingsHarnessStandaloneHintBack)
@@ -120,26 +107,12 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
     return items.firstIndex(where: \.enabled)
   }
 
-  func show(
-    _ next: Page, selecting selection: PendingSelection = .firstEnabled,
-    rolePriority nextRolePriority: HarnessRolePriorityPage? = nil
-  ) {
-    stopRolePriority()
-    rolePriority = nextRolePriority
+  func show(_ next: Page, selecting selection: PendingSelection = .firstEnabled) {
     page = next
     errorMessage = nil
     pendingSelection = selection
     scrollsToTop = true
     host.requestRebuild(refocus: true)
-  }
-
-  func openRolePriority(_ role: String) {
-    guard context.configStore.isAvailable else { return }
-    show(
-      .rolePriority(role),
-      rolePriority: HarnessRolePriorityPage(
-        role: role, context: context, host: host,
-        onDatabaseBroken: { [weak self] message in self?.onDatabaseBroken(message) }))
   }
 
   private func reload() {
@@ -173,43 +146,12 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
     case .databaseFault, .trust, .pluginEnablement:
       reload()
       host.requestRebuild(refocus: false)
-    case .fallbackPriorities:
-      config = context.configStore.snapshot()
-      guard page == .overview else { return }
-      host.requestRebuild(refocus: false)
-    case .reservedPools, .manualSelection:
+    case .fallbackPriorities, .reservedPools, .manualSelection:
       break
     }
   }
 
-  private func onDatabaseBroken(_ message: String) {
-    reload()
-    errorMessage = message
-    host.requestRebuild(refocus: true)
-  }
-
-  private func enforceInvariants() -> Bool {
-    guard case .rolePriority(let role) = page else { return false }
-    let isEditable =
-      context.configStore.isAvailable
-      && HarnessStandaloneRows.editableRoles(in: catalog.full).contains {
-        $0.role.name.rawValue == role
-      }
-    guard !isEditable else { return false }
-    stopRolePriority()
-    page = .overview
-    pendingSelection = .row(.role(role))
-    scrollsToTop = true
-    return true
-  }
-
-  private func stopRolePriority() {
-    rolePriority?.stop()
-    rolePriority = nil
-  }
-
   func willLeave() {
-    stopRolePriority()
     guard let listener else { return }
     summary.removeListener(listener)
     self.listener = nil

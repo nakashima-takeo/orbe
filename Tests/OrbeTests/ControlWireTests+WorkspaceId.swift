@@ -16,7 +16,6 @@ extension ControlWireTests {
         "config_set",
         "rename_workspace", "set_workspace_root", "remove_workspace",
         "harness_status", "harness_plugin_list", "harness_plugin_set", "harness_role_list",
-        "harness_priority_list", "harness_priority_set",
         "job_list", "job_get", "job_set", "job_dry_run", "job_operate", "job_export", "job_import",
         "job_plan_list", "job_plan_operate", "job_plan_reschedule", "job_start", "job_emit",
         "job_run_list",

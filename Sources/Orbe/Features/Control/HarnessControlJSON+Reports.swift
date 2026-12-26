@@ -59,33 +59,8 @@ extension HarnessControlJSON {
       if left.source != right.source { return left.source == .repository }
       return lhs.offset < rhs.offset
     }
-    let roles = sorted.map { _, entry -> [String: Any] in
-      var json = role(entry.role, entry.element)
-      json["priority"] = rolePriority(
-        inspection.config.resolveRoleFallbackPriority(
-          for: entry.role.name.rawValue, workspaceId: inspection.workspaceId))
-      return json
-    }
+    let roles = sorted.map { _, entry in role(entry.role, entry.element) }
     return common(inspection).merging(["roles": roles]) { _, new in new }
-  }
-
-  static func priorityList(_ inspection: HarnessControlInspection) -> [String: Any] {
-    let fallback = inspection.config.fallback
-    let names = Set(fallback.globalRoleChains.keys).union(
-      fallback.workspaceRoleChains[inspection.workspaceId]?.keys ?? [:].keys)
-    let roles = names.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }.map { name in
-      var json = rolePriority(
-        inspection.config.resolveRoleFallbackPriority(
-          for: name, workspaceId: inspection.workspaceId))
-      json["role"] = name
-      json["catalogStatus"] = roleCatalogStatus(name, catalog: inspection.catalog)
-      return json
-    }
-    let global = inspection.config.resolveGlobalFallbackPriority(
-      workspaceId: inspection.workspaceId)
-    return common(inspection).merging(
-      ["default": globalPriority(global), "roles": roles]
-    ) { _, new in new }
   }
 
   private static func common(_ inspection: HarnessControlInspection) -> [String: Any] {
@@ -143,32 +118,5 @@ extension HarnessControlJSON {
       json["catalogStatus"] = isProvable ? "orphaned" : "unknown"
       return json
     }
-  }
-
-  static func roleCatalogStatus(_ name: String, catalog: HarnessExtensionCatalog) -> String {
-    if catalog.runtime.roles.contains(where: { $0.name.rawValue.utf8.elementsEqual(name.utf8) }) {
-      return "active"
-    }
-    let full = catalog.full
-    let standalone = [full.userStandalone] + (full.repositoryStandalone.map { [$0] } ?? [])
-    let names =
-      standalone.flatMap { $0.roles.map(\.role.name.rawValue) }
-      + full.plugins.flatMap { ($0.plugin.package?.roles ?? []).map(\.name.rawValue) }
-    if names.contains(where: { $0.utf8.elementsEqual(name.utf8) }) { return "inactive" }
-    guard let parsed = HarnessIdentifier.parseRoleName(name), full.repositoryTarget != nil else {
-      return "unknown"
-    }
-    let isIncomplete: Bool
-    if let plugin = parsed.plugin {
-      isIncomplete =
-        full.userPluginsListIncomplete || full.repositoryPluginsListIncomplete
-        || full.plugins.contains { entry in
-          entry.plugin.name.utf8.elementsEqual(plugin.utf8)
-            && (entry.plugin.validity == .invalid || entry.plugin.package?.rolesIncomplete != false)
-        }
-    } else {
-      isIncomplete = standalone.contains { $0.rolesIncomplete }
-    }
-    return isIncomplete ? "unknown" : "orphaned"
   }
 }

@@ -74,7 +74,7 @@ extension WindowControllerHarnessAdapterTests {
       wc.finalizeHarnessForTermination()
     }
     try wc.harnessConfigStore.setGlobalFallbackPriority(
-      [HarnessFallbackCandidate(kind: .claude, model: "fake-small")], scope: .global)
+      [HarnessFallbackCandidate(kind: .claude, model: "fake-small")])
     let opened = try XCTUnwrap(
       wc.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say fallback-retried", selects: true))
@@ -159,8 +159,7 @@ extension WindowControllerHarnessAdapterTests {
       SettingChange(SettingKeys.harnessFallbackThreshold, .percent90))
     XCTAssertEqual(
       wc.reconcileHarnessTabsAfterChange(
-        .fallbackSettingsChanged(
-          .harnessFallbackThreshold, scope: .global, workspaceId: wc.current.id)), [])
+        .fallbackSettingsChanged(.harnessFallbackThreshold)), [])
     XCTAssertEqual(body.draftEnvironment?.adapterStatuses, before, "アダプタ診断は取り直さない")
     XCTAssertFalse(body.isConnecting)
   }

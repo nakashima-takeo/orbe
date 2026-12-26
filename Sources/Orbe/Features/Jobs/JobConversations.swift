@@ -22,7 +22,7 @@ final class JobConversations {
   struct Opening {
     let message: HarnessDelivery
     fileprivate let request: Request
-    fileprivate let start: (target: HarnessAgentLaunchTarget, role: HarnessRoleDefinition?)?
+    fileprivate let start: (target: HarnessJobLaunchTarget, role: HarnessRoleDefinition?)?
     fileprivate let context: HarnessContextProvider
   }
 
@@ -49,7 +49,7 @@ final class JobConversations {
     guard request.step.continueFrom == nil else {
       return Opening(message: message, request: request, start: nil, context: context)
     }
-    let target = try await launchTarget(of: request.step, role: role, in: request.workspace)
+    let target = try await launchTarget(of: request.step, in: request.workspace)
     return Opening(message: message, request: request, start: (target, role), context: context)
   }
 
@@ -85,7 +85,7 @@ final class JobConversations {
   }
 
   private func openNew(
-    _ id: UUID, _ opening: Opening, _ target: HarnessAgentLaunchTarget,
+    _ id: UUID, _ opening: Opening, _ target: HarnessJobLaunchTarget,
     _ role: HarnessRoleDefinition?, recorder: HarnessProcessRecorder
   ) async throws -> HarnessHub {
     let request = opening.request
@@ -181,16 +181,16 @@ final class JobConversations {
 
 extension JobConversations {
   private func launchTarget(
-    of step: HarnessStep, role: HarnessRoleDefinition?, in workspace: UUID
-  ) async throws -> HarnessAgentLaunchTarget {
+    of step: HarnessStep, in workspace: UUID
+  ) async throws -> HarnessJobLaunchTarget {
     var probe: HarnessAgentModelProbeOutcome?
     while true {
       let settings = settings(of: workspace)
       let inspection = HarnessWorkspaceInspection.make(
-        settings: settings, workspaceId: workspace, runtime: runtime,
+        settings: settings, runtime: runtime,
         adapterStatuses: runtime.inspectAdapters(settings: settings))
-      let resolution = HarnessFallbackResolver.resolveAgentLaunch(
-        try launchRequest(of: step, role: role, inspection),
+      let resolution = HarnessFallbackResolver.resolveJobLaunch(
+        try launchRequest(of: step, inspection),
         modelOptions: { kind in
           runtime.modelCatalog(settings: settings).entry(for: kind).options.map(\.value)
         }, didProbeModelOptions: probe != nil)
@@ -230,31 +230,25 @@ extension JobConversations {
   }
 
   private func launchRequest(
-    of step: HarnessStep, role: HarnessRoleDefinition?, _ inspection: HarnessWorkspaceInspection
-  ) throws(Unavailable) -> HarnessAgentLaunchRequest {
+    of step: HarnessStep, _ inspection: HarnessWorkspaceInspection
+  ) throws(Unavailable) -> HarnessJobLaunchRequest {
     let explicitKind = step.cli.map(HarnessAgentKind.init)
     let initial = inspection.makeInitialDraft()
-    guard let callerKind = explicitKind ?? initial.kind else {
+    guard let fallbackKind = explicitKind ?? initial.kind else {
       let error = HarnessAdapterResolver.representativeError(
         from: inspection.environment.adapterStatuses)
       throw Unavailable(reason: "no agent CLI can be used: \(reason(error))")
     }
-    let priority = role.map {
-      inspection.config.resolveRoleFallbackPriority(
-        for: $0.name, workspaceId: inspection.workspaceId)
-    }
-    return HarnessAgentLaunchRequest(
-      explicitKind: explicitKind, explicitModel: step.model,
-      effectiveChain: priority?.effectiveChain ?? inspection.rootChain,
-      roleSpecificChain: priority.map { $0.isRoleSpecific ? $0.effectiveChain : [] } ?? [],
-      callerKind: callerKind, callerModel: initial.model,
+    return HarnessJobLaunchRequest(
+      explicitKind: explicitKind, explicitModel: step.model, globalChain: inspection.rootChain,
+      fallbackKind: fallbackKind, fallbackModel: initial.model,
       lastManualModel: explicitKind.flatMap { inspection.config.lastManualModel(for: $0) },
       policy: inspection.policy)
   }
 
   private func candidateToRecover(
     in resolution: HarnessChainResolution
-  ) throws(Unavailable) -> HarnessAgentLaunchTarget {
+  ) throws(Unavailable) -> HarnessJobLaunchTarget {
     let candidates = zip(resolution.chain, resolution.evaluations)
     let recovering = candidates.first { _, evaluation in
       if case .quotaReached = evaluation.unavailability { true } else { false }
@@ -263,8 +257,8 @@ extension JobConversations {
       throw Unavailable(
         reason: "\(Self.noUsableCandidate)\n\(reason(resolution.evaluations))")
     }
-    return HarnessAgentLaunchTarget(
-      kind: candidate.kind, model: candidate.model, initialModelMode: .required, assigned: true,
+    return HarnessJobLaunchTarget(
+      kind: candidate.kind, model: candidate.model, initialModelMode: .required,
       autoFallbackDisabled: false)
   }
 

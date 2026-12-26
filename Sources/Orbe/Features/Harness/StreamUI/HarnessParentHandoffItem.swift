@@ -98,7 +98,6 @@ struct HarnessHandoffReasonItem: Equatable, Sendable {
   let recoveredFromWait: Bool
   let candidateRank: Int?
   let isChild: Bool
-  let role: String?
 
   func text(now: Date, localization: LocalizationStore) -> String {
     var cause = causeText(localization)
@@ -109,7 +108,6 @@ struct HarnessHandoffReasonItem: Equatable, Sendable {
     guard isChild, let rank = candidateRank else {
       return localization.format(.harnessHandoffTailRoot, cause)
     }
-    if let role { return localization.format(.harnessHandoffTailChildRole, cause, role, rank) }
     return localization.format(.harnessHandoffTailChild, cause, rank)
   }
 

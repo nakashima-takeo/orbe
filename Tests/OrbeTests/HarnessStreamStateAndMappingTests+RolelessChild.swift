@@ -19,13 +19,13 @@ extension HarnessStreamStateAndMappingTests {
     }
   }
 
-  func testRolelessExplicitChildLogShowsSessionIdModelPairAndExplicitAssignment() throws {
+  func testRolelessSpecifiedChildLogShowsSessionIdModelPairAndAssignment() throws {
     let context = makeMapperContext(
       sessions: [summary(id: "s3", kind: .codex, role: nil, model: "gpt-5.4")])
     let entry = HarnessEntry.agentStarted(
       .init(
         child: "s3", childKind: .codex, role: nil, roleSource: nil, skill: nil, group: nil,
-        model: "gpt-5.4", assigned: true, autoFallbackDisabled: true))
+        model: "gpt-5.4", assigned: true, explicitlySpecified: true))
 
     let log = try XCTUnwrap(
       HarnessStreamEntryMapper.mapCommitted([entry], context: context).items.flattenedLogs.first)
@@ -35,8 +35,24 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(log.modelPair, .modelPair(kind: .codex, model: "gpt-5.4"))
     XCTAssertEqual(
       detailLines(log).first,
-      .formatKey(.harnessLogDetailAssignment, .harnessLogDetailAssignmentExplicit),
+      .formatKey(.harnessLogDetailAssignment, .harnessLogDetailAssignmentSoftExplicit),
       "役割の層の行を持たず、割り当ての行から始まる")
+  }
+
+  func testAssignmentDetailDistinguishesHowTheLaunchTargetWasChosen() {
+    func detail(_ assigned: Bool, _ specified: Bool, _ disabled: Bool) -> HarnessDisplayText {
+      HarnessStreamEntryMapper.assignmentDetail(
+        assigned: assigned, explicitlySpecified: specified, autoFallbackDisabled: disabled)
+    }
+    let expected: [(HarnessDisplayText, L10nKey)] = [
+      (detail(true, false, false), .harnessLogDetailAssignmentAssigned),
+      (detail(true, true, false), .harnessLogDetailAssignmentSoftExplicit),
+      (detail(true, false, true), .harnessLogDetailAssignmentExplicit),
+      (detail(false, false, false), .harnessLogDetailAssignmentInherited),
+    ]
+    for (text, key) in expected {
+      XCTAssertEqual(text, .formatKey(.harnessLogDetailAssignment, key))
+    }
   }
 
   func testChildLogDoesNotPairHandedOffModelWithRecordedCli() throws {

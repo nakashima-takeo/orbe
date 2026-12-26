@@ -100,7 +100,7 @@ extension HarnessStreamStateAndMappingTests {
       totalResumableChildCount: 1)
     let automatic = entry.withReason(trigger: .quotaExhausted, meta: meta)
 
-    var rootContext = makeMapperContext(sessions: [])
+    let rootContext = makeMapperContext(sessions: [])
     let root = HarnessStreamEntryMapper.mapParentHandoff(
       id: "h", entry: automatic, context: rootContext)
     let rootReason = try XCTUnwrap(root.reason)
@@ -109,16 +109,14 @@ extension HarnessStreamStateAndMappingTests {
       "claude の 5h 枠上限（回復 42m）により自動引き継ぎ")
     XCTAssertNil(root.resumableChildren.first?.role)
 
-    var childContext = makeMapperContext(isRoot: false, sessions: [])
-    childContext.sessionRole = "implementer"
+    let childContext = makeMapperContext(isRoot: false, sessions: [])
     let child = try XCTUnwrap(
       HarnessStreamEntryMapper.mapParentHandoff(id: "h", entry: automatic, context: childContext)
         .reason)
     XCTAssertEqual(
       child.text(now: Self.fallbackNow.addingTimeInterval(3_600), localization: Self.ja),
-      "claude の 5h 枠上限により、役割 implementer の第 2 候補へ引き継ぎ", "回復時刻を過ぎれば残り時間を添えない")
+      "claude の 5h 枠上限により、第 2 候補へ引き継ぎ", "回復時刻を過ぎれば残り時間を添えない")
 
-    rootContext.sessionRole = nil
     XCTAssertNil(
       HarnessStreamEntryMapper.mapParentHandoff(id: "h", entry: entry, context: rootContext).reason)
   }
@@ -217,28 +215,17 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertFalse(texts.contains("-0"), "削除 0 行は -0 を表示しない")
   }
 
-  func testParentHandoffKeepsLongestQualifiedRoleName() throws {
+  func testParentHandoffKeepsLongestQualifiedRoleName() {
     let segment = String(repeating: "a", count: HarnessIdentifier.maxSegmentBytes)
     let longest = "\(segment):\(segment)"
     let entry = HarnessParentHandoffEntry(
       fromKind: .claude, fromModel: "opus-4-7", toKind: .codex, toModel: "gpt-5.4",
       recentTurnCount: 1, changedFiles: [], totalChangedFileCount: 0,
       resumableChildren: [.init(id: "s3", role: longest, kind: .codex, model: "gpt-5.4")],
-      totalResumableChildCount: 1
-    ).withReason(
-      trigger: .quotaExhausted,
-      meta: HarnessHandoffReasonMeta(
-        poolLabel: "5h", thresholdPercent: nil, resetAtMs: nil, recoveredFromWait: false,
-        candidateRank: 1))
-
-    var context = makeMapperContext(isRoot: false, sessions: [])
-    context.sessionRole = longest
-    let mapped = HarnessStreamEntryMapper.mapParentHandoff(id: "h", entry: entry, context: context)
+      totalResumableChildCount: 1)
+    let mapped = HarnessStreamEntryMapper.mapParentHandoff(
+      id: "h", entry: entry, context: makeMapperContext(sessions: []))
     XCTAssertEqual(mapped.resumableChildren.first?.role, longest)
-    let reason = try XCTUnwrap(mapped.reason)
-    XCTAssertTrue(
-      reason.text(now: Self.fallbackNow, localization: Self.ja).contains(longest),
-      "引き継ぎ理由に役割名の全文を含む")
   }
 
   func testAutomaticModelSwitchNoteCarriesTrigger() throws {

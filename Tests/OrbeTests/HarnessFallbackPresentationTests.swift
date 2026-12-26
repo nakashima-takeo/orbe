@@ -53,15 +53,14 @@ final class HarnessFallbackPresentationTests: OrbeTestCase {
         ],
         available: [.claude, .codex])
       return HarnessMessages.fallbackExhaustedChildError(
-        role: "reviewer",
-        resolution: HarnessFallbackEvaluator.resolve(chain: chain, policy: policy),
-        now: Fixture.now)
+        evaluations: HarnessFallbackEvaluator.resolve(chain: chain, policy: policy).evaluations,
+        explicitOnly: false, probeFailure: nil, now: Fixture.now)
     }
 
     XCTAssertEqual(
       message(weeklyResetsIn: 259_200),
       """
-      役割「reviewer」のフォールバック優先順に利用可能な候補がないため、子エージェントを起動できません（最短回復 3d 0h）。
+      フォールバック優先順に利用可能な候補がないため、子エージェントを起動できません（最短回復 3d 0h）。
       1. claude/claude-opus-4-6 — 7d 上限（3d 0h）
       2. codex/gpt-5.4 — 温存中
       3. agy/gemini-3-pro — ACP アダプタ未導入
@@ -69,7 +68,7 @@ final class HarnessFallbackPresentationTests: OrbeTestCase {
     XCTAssertEqual(
       message(weeklyResetsIn: nil),
       """
-      役割「reviewer」のフォールバック優先順に利用可能な候補がないため、子エージェントを起動できません。
+      フォールバック優先順に利用可能な候補がないため、子エージェントを起動できません。
       1. claude/claude-opus-4-6 — 7d 上限
       2. codex/gpt-5.4 — 温存中
       3. agy/gemini-3-pro — ACP アダプタ未導入

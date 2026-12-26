@@ -50,7 +50,7 @@ extension WindowControllerHarnessAdapterTests {
       [
         HarnessFallbackCandidate(kind: .codex, model: "fake-large"),
         HarnessFallbackCandidate(kind: .claude, model: "fake-large"),
-      ], scope: .global)
+      ])
     let opened = try XCTUnwrap(
       wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "!say sent-too-early"))
     let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
@@ -105,7 +105,7 @@ extension WindowControllerHarnessAdapterTests {
     try config.recordManualSelection(kind: .claude, model: "fake-small")
     try config.setPoolReserved(true, kind: .claude, poolId: HarnessQuotaPool.claudeBasePoolId)
     try config.setGlobalFallbackPriority(
-      [HarnessFallbackCandidate(kind: .codex, model: "fake-large")], scope: .global)
+      [HarnessFallbackCandidate(kind: .codex, model: "fake-large")])
     wc.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()), scope: .global)
     let (body, stream) = try launchDraft(in: wc)

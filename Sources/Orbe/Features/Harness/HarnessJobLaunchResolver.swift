@@ -1,0 +1,83 @@
+import Foundation
+
+struct HarnessJobLaunchRequest: Equatable, Sendable {
+  let explicitKind: HarnessAgentKind?
+  let explicitModel: String?
+  let globalChain: [HarnessFallbackCandidate]
+  let fallbackKind: HarnessAgentKind
+  let fallbackModel: String?
+  let lastManualModel: String?
+  let policy: HarnessFallbackPolicyContext
+}
+
+struct HarnessJobLaunchTarget: Equatable, Sendable {
+  let kind: HarnessAgentKind
+  let model: String?
+  let initialModelMode: HarnessACPInitialModelMode
+  let autoFallbackDisabled: Bool
+}
+
+enum HarnessJobLaunchResolution: Equatable, Sendable {
+  case launch(HarnessJobLaunchTarget)
+  case needsModelProbe(kind: HarnessAgentKind)
+  case allFallbackCandidatesUnavailable(HarnessChainResolution)
+  case explicitModelInvalid(kind: HarnessAgentKind, requested: String, availableModels: [String])
+  case explicitModelOptionsUnavailable(kind: HarnessAgentKind, requested: String)
+  case explicitTargetUnavailable(HarnessCandidateEvaluation)
+}
+
+extension HarnessFallbackResolver {
+  static func resolveJobLaunch(
+    _ request: HarnessJobLaunchRequest,
+    modelOptions: (HarnessAgentKind) -> [String],
+    didProbeModelOptions: Bool
+  ) -> HarnessJobLaunchResolution {
+    guard let kind = request.explicitKind else { return resolveFromPriority(request) }
+    let ranked = request.globalChain.first { $0.kind == kind }
+    let requiredModel = request.explicitModel ?? ranked?.model
+    let model = requiredModel ?? request.lastManualModel
+    let evaluation = HarnessFallbackEvaluator.evaluate(
+      kind: kind, model: model, policy: request.policy)
+    guard evaluation.isAdapterAvailable else { return .explicitTargetUnavailable(evaluation) }
+    if let requested = request.explicitModel {
+      let options = modelOptions(kind)
+      guard HarnessIdentifier.isValidModelName(requested) else {
+        return .explicitModelInvalid(kind: kind, requested: requested, availableModels: options)
+      }
+      if options.isEmpty {
+        return didProbeModelOptions
+          ? .explicitModelOptionsUnavailable(kind: kind, requested: requested)
+          : .needsModelProbe(kind: kind)
+      }
+      guard options.contains(requested) else {
+        return .explicitModelInvalid(kind: kind, requested: requested, availableModels: options)
+      }
+    }
+    guard evaluation.isLaunchable else { return .explicitTargetUnavailable(evaluation) }
+    return .launch(
+      HarnessJobLaunchTarget(
+        kind: kind, model: model,
+        initialModelMode: requiredModel != nil ? .required : .fallbackToCurrent,
+        autoFallbackDisabled: true))
+  }
+
+  private static func resolveFromPriority(
+    _ request: HarnessJobLaunchRequest
+  ) -> HarnessJobLaunchResolution {
+    guard !request.globalChain.isEmpty else {
+      return .launch(
+        HarnessJobLaunchTarget(
+          kind: request.fallbackKind, model: request.fallbackModel,
+          initialModelMode: .fallbackToCurrent, autoFallbackDisabled: false))
+    }
+    let resolution = HarnessFallbackEvaluator.resolve(
+      chain: request.globalChain, policy: request.policy)
+    guard let selected = resolution.selected else {
+      return .allFallbackCandidatesUnavailable(resolution)
+    }
+    return .launch(
+      HarnessJobLaunchTarget(
+        kind: selected.kind, model: selected.model, initialModelMode: .required,
+        autoFallbackDisabled: false))
+  }
+}

@@ -14,7 +14,8 @@ final class HarnessEngineTests: OrbeTestCase {
       try await HarnessHub.start(Support.makeOptions(kind: .claude, contextProvider: provider))
     }
     defer { Support.shutdown(hub) }
-    Support.assignRoles(hub, ["leaf": Support.fake(.codex, "fake-large")])
+    let context = Support.launchContext(lastManualModels: [.codex: "fake-large"])
+    hub.fallbackLaunchContextProvider = { context }
 
     hub.submitHuman(try Self.makeDelegationRootPrompt())
     pumpMain(
@@ -182,9 +183,9 @@ final class HarnessEngineTests: OrbeTestCase {
       )
     }
     defer { Support.shutdown(hub) }
-    Support.assignRoles(hub, ["broken": Support.fake(.codex)])
 
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "broken", "prompt": "!say never"]))
+    hub.submitHuman(
+      try Support.toolLine("Agent", ["role": "broken", "cli": "codex", "prompt": "!say never"]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
 
     let saved = try store.loadConversation(id: hub.conversationId)
@@ -224,11 +225,10 @@ final class HarnessEngineTests: OrbeTestCase {
       try await HarnessHub.start(Support.makeOptions(contextProvider: provider))
     }
     defer { Support.shutdown(hub) }
-    Support.assignRoles(hub, ["leaf": Support.fake(.codex, "fake-large")])
 
     let leafPrompt = "!permission gate-leaf\n!say leaf-should-stop"
     let leadPrompt = [
-      try Support.toolLine("Agent", ["role": "leaf", "prompt": leafPrompt]),
+      try Support.toolLine("Agent", ["role": "leaf", "cli": "codex", "prompt": leafPrompt]),
       "!permission gate-lead",
       "!stop refusal",
     ].joined(separator: "\n")
@@ -255,7 +255,8 @@ final class HarnessEngineTests: OrbeTestCase {
     XCTAssertEqual(failedReports.count, 1)
 
     let rootFail = [
-      try Support.toolLine("Agent", ["role": "leaf", "prompt": "!permission gate-s4\n!say ok"]),
+      try Support.toolLine(
+        "Agent", ["role": "leaf", "cli": "codex", "prompt": "!permission gate-s4\n!say ok"]),
       "!stop refusal",
     ].joined(separator: "\n")
     hub.submitHuman(rootFail)
@@ -288,7 +289,7 @@ extension HarnessEngineTests {
     let leadPrompt = [
       try Support.toolLine("Skill", ["skill": "review", "args": "--quick"]),
       try Support.toolLine("Skill", ["skill": "missing"]),
-      try Support.toolLine("Agent", ["role": "leaf", "prompt": leafPrompt]),
+      try Support.toolLine("Agent", ["role": "leaf", "cli": "codex", "prompt": leafPrompt]),
     ].joined(separator: "\n")
     return [
       try Support.toolLine("AskParent", ["question": "from-root"]),

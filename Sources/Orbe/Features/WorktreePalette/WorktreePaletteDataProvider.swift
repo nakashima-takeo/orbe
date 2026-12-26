@@ -123,7 +123,7 @@ final class WorktreePaletteDataProvider {
   }
 
   private var baseFacts: WorktreeBaseFacts {
-    let known = Set((facts.localBranches + facts.remoteBranches).map(\.name))
+    let known = Set(facts.localBranches.map(\.name)).union(facts.remoteBranches.map(\.name))
     return WorktreeBaseFacts(
       previous: previousBase.flatMap { known.contains($0) ? $0 : nil },
       defaultBranch: facts.defaultBranchName,

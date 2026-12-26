@@ -25,7 +25,6 @@ extension SettingsPaletteModel {
     case scope
     case setting(SettingID)
     case agentLaunchCommands
-    case harnessFallback
     case subpalette(SettingsSubpaletteID)
     case language
     case update
@@ -65,7 +64,6 @@ extension SettingsPaletteModel {
         rows.append(.setting(descriptor))
         if descriptor.id == .defaultAgent {
           rows.append(.agentLaunchCommands)
-          rows.append(.harnessFallback)
         }
       }
     }
@@ -150,17 +148,16 @@ extension SettingsPaletteModel {
         label: localization.string(d.labelKey) + "  " + rootValueDisplay(d), chevron: d.isDrillIn,
         inherited: inherited, detail: note)
     case .agentLaunchCommands:
-      return makeAggregateRootRowItem(
-        labelKey: .settingsAgentCmds,
-        summary: values.agentLaunchCommandsSummary(localization),
-        hasWorkspaceOverride: !values.workspaceOverriddenAgentLaunchCommands.isEmpty,
-        workspaceNote: values.agentLaunchCommandsWorkspaceOverrideNote(localization))
-    case .harnessFallback:
-      return makeAggregateRootRowItem(
-        labelKey: .settingsHarnessFallback,
-        summary: harnessFallbackSummary,
-        hasWorkspaceOverride: harnessFallbackHasWorkspaceOverride,
-        workspaceNote: harnessFallbackWorkspaceOverrideNote)
+      let inherited =
+        values.scope == .workspace && values.workspaceOverriddenAgentLaunchCommands.isEmpty
+      let note =
+        inherited
+        ? localization.string(.settingsInheritedNote)
+        : values.agentLaunchCommandsWorkspaceOverrideNote(localization)
+      return PaletteModel.RowItem(
+        label: localization.string(.settingsAgentCmds) + "  "
+          + values.agentLaunchCommandsSummary(localization),
+        chevron: true, inherited: inherited, detail: note)
     case .subpalette(let entry):
       return PaletteModel.RowItem(
         label: localization.string(entry.labelKey), chevron: true,
@@ -186,28 +183,15 @@ extension SettingsPaletteModel {
     }
   }
 
-  private func makeAggregateRootRowItem(
-    labelKey: L10nKey, summary: String, hasWorkspaceOverride: Bool, workspaceNote: String?
-  ) -> PaletteModel.RowItem {
-    let inherited = values.scope == .workspace && !hasWorkspaceOverride
-    let note = inherited ? localization.string(.settingsInheritedNote) : workspaceNote
-    return PaletteModel.RowItem(
-      label: localization.string(labelKey) + "  " + summary,
-      chevron: true, inherited: inherited, detail: note)
-  }
-
   private func rootSearchText(_ row: RootRow) -> String {
     switch row {
     case .scope: return localization.string(.settingsScopeWord)
     case .sectionHeader: return ""
     case .setting(let d): return localization.string(d.labelKey)
     case .agentLaunchCommands: return localization.string(.settingsAgentCmds)
-    case .harnessFallback:
-      return [
-        L10nKey.settingsHarnessFallback, .settingsHarnessFallbackThreshold,
-        .settingsHarnessFallbackOverage,
-      ].map { localization.string($0) }.joined(separator: "\n")
-    case .subpalette(let entry): return localization.string(entry.labelKey)
+    case .subpalette(let entry):
+      return ([entry.labelKey] + entry.searchKeywordKeys)
+        .map { localization.string($0) }.joined(separator: "\n")
     case .language: return localization.string(.settingsLanguageLabel)
     case .update: return localization.string(.settingsUpdateLabel)
     case .cmdTapPermission: return localization.string(.settingsGlobalCmdTapLabel)
@@ -238,7 +222,6 @@ extension SettingsPaletteModel.RootRow {
     case .sectionHeader: nil
     case .setting(let d): .setting(d.id)
     case .agentLaunchCommands: .agentLaunchCommands
-    case .harnessFallback: .harnessFallback
     case .subpalette(let entry): .subpalette(entry.id)
     case .language: .language
     case .update: .update

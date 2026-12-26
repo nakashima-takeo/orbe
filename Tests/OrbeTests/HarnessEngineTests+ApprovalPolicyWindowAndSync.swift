@@ -38,7 +38,7 @@ extension HarnessEngineTests {
         approvalPolicy: .ask, launcher: { $0 == .claude ? rootCmd : childCmd },
         contextProvider: provider))
     defer { Support.shutdown(hub) }
-    Support.assignRoles(hub, ["w": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
 
     hub.submitHuman("spawn:w:perm:dead-perm:allow_once\nperm:alive-perm:allow_once")
     pumpMain(until: { hub.inquiries.count == 2 }, timeout: Support.timeout)
@@ -204,7 +204,7 @@ extension HarnessEngineTests {
       Support.shutdown(hub)
     }
 
-    Support.assignRoles(hub, ["syncer": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
 
     hub.submitHuman("spawn:syncer:info\nwait-flag:\(askStarted)\nperm:preflight-win:allow_once")
     pumpMain(until: { FileManager.default.fileExists(atPath: connIn) }, timeout: Support.timeout)
@@ -320,7 +320,7 @@ extension HarnessEngineTests {
       Support.makeOptions(
         approvalPolicy: .ask, launcher: { $0 == .claude ? rootCmd : childCmd },
         contextProvider: provider))
-    Support.assignRoles(hub, ["sync-child": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
     hub.submitHuman("spawn:sync-child:info")
     pumpMain(until: { FileManager.default.fileExists(atPath: connIn) }, timeout: Support.timeout)
     XCTAssertEqual(try Support.awaitMain { await hub.setApprovalPolicy(.auto) }, .switched(.auto))

@@ -17,8 +17,6 @@ extension HarnessPluginsSubpaletteController {
       activateDetailRow(name: name)
     case .repositoryTrust:
       trustRepository()
-    case .rolePriority:
-      rolePriority?.activate()
     }
   }
 
@@ -33,15 +31,13 @@ extension HarnessPluginsSubpaletteController {
       return true
     case .detail(let name):
       switch selectedDetailRow {
-      case .untrustedGuide, .globalEnablement, .workspaceEnablement, .role: break
+      case .untrustedGuide, .globalEnablement, .workspaceEnablement: break
       default: return false
       }
       activateDetailRow(name: name)
       return true
     case .repositoryTrust:
       return false
-    case .rolePriority:
-      return rolePriority?.right() ?? false
     }
   }
 
@@ -66,10 +62,6 @@ extension HarnessPluginsSubpaletteController {
       show(.list, selecting: .list(.plugin(name)))
     case .repositoryTrust(let target):
       returnFromTrust(target)
-    case .rolePriority(let plugin, let role):
-      if rolePriority?.closePicker() != true {
-        show(.detail(plugin), selecting: .detail(.role(role)))
-      }
     }
     return true
   }
@@ -88,41 +80,15 @@ extension HarnessPluginsSubpaletteController {
       }
     case .repositoryTrust:
       revokeRepository()
-    case .rolePriority:
-      rolePriority?.delete()
     case .list:
       break
     }
-  }
-
-  func handleTab(forward: Bool) -> Bool {
-    guard case .rolePriority = page else { return false }
-    return rolePriority?.toggleScope() ?? false
-  }
-
-  func handleTapSegment(_ index: Int) {
-    guard case .rolePriority = page else { return }
-    rolePriority?.tapSegment(index)
-  }
-
-  func handleOptionUp() -> Bool { moveRolePriorityRow(up: true) }
-  func handleOptionDown() -> Bool { moveRolePriorityRow(up: false) }
-
-  private func moveRolePriorityRow(up: Bool) -> Bool {
-    guard case .rolePriority = page else { return false }
-    return rolePriority?.move(up: up) ?? false
   }
 
   func handleQueryChange() {
-    switch page {
-    case .list:
-      pendingSelection = .firstEnabled
-      host.requestRebuild(refocus: false)
-    case .rolePriority:
-      rolePriority?.queryChanged()
-    case .detail, .repositoryTrust:
-      break
-    }
+    guard page == .list else { return }
+    pendingSelection = .firstEnabled
+    host.requestRebuild(refocus: false)
   }
 
   private func activateListRow() {
@@ -154,9 +120,7 @@ extension HarnessPluginsSubpaletteController {
         try context.configStore.setPluginEnabled(
           !current.isEnabled, for: name, scope: .workspace(workspaceId))
       }
-    case .role(let role):
-      openRolePriority(plugin: name, role: role)
-    case .errorBanner, .enablementHeader, .rolesHeader, .rolesHidden:
+    case .errorBanner, .enablementHeader:
       break
     }
   }

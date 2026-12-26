@@ -44,7 +44,6 @@ struct HarnessQuotaThresholdRecovery: Equatable, Sendable {
 
 struct HarnessFallbackLaunchContext {
   let config: HarnessConfigSnapshot
-  let workspaceId: UUID
   let policy: HarnessFallbackPolicyContext
 }
 
@@ -76,14 +75,9 @@ struct HarnessChainResolution: Equatable, Sendable {
 
   var selected: HarnessFallbackCandidate? { selectedIndex.map { chain[$0] } }
 
-  var earliestRecoveryAt: Date? {
-    evaluations.compactMap { evaluation -> Date? in
-      if case .quotaReached(_, _, _, let recoveryAt?, _) = evaluation.unavailability {
-        return recoveryAt
-      }
-      return nil
-    }.min()
-  }
+  var isPlanSelected: Bool { selectedIndex.map { evaluations[$0].isUsable } ?? false }
+
+  var earliestRecoveryAt: Date? { evaluations.earliestRecoveryAt }
 
   var hasQuotaReachedCandidate: Bool {
     evaluations.contains { evaluation in
@@ -98,6 +92,17 @@ struct HarnessChainResolution: Equatable, Sendable {
       if case .adapterUnavailable = evaluation.unavailability { return true }
       return false
     }
+  }
+}
+
+extension [HarnessCandidateEvaluation] {
+  var earliestRecoveryAt: Date? {
+    compactMap { evaluation -> Date? in
+      if case .quotaReached(_, _, _, let recoveryAt?, _) = evaluation.unavailability {
+        return recoveryAt
+      }
+      return nil
+    }.min()
   }
 }
 
@@ -209,9 +214,7 @@ enum HarnessFallbackResolver {
         HarnessAdapterResolver.representativeError(from: policy.adapterStatuses ?? [:]))
     }
     let resolution = HarnessFallbackEvaluator.resolve(chain: chain, policy: policy)
-    let isPlanSelected =
-      resolution.selectedIndex.map { resolution.evaluations[$0].isUsable } ?? false
-    if !isPlanSelected, let kind, draftEvaluation?.canFallbackToOverage == true {
+    if !resolution.isPlanSelected, let kind, draftEvaluation?.canFallbackToOverage == true {
       return .launch(kind: kind, model: model, initialModelMode: draftMode, didFallback: false)
     }
     guard let selected = resolution.selected else { return .allCandidatesUnavailable(resolution) }
