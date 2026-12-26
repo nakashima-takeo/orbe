@@ -107,21 +107,26 @@ final class WorkspacePaletteTests: OrbeTestCase {
     XCTAssertEqual(renamed?.1, "api", "改名は現名プリフィルで確定")
   }
 
-  func testCloseHighlightsActiveWorkspaceRowNotTop() {
+  func testCloseKeepsTheSelectedActionUntilTheActiveWorkspaceIsReloaded() {
     let p = palette()
     p.setItems(items([("origin", false), ("B", true), ("C", false), ("D", false)]))
     var requestedIndex: Int?
     p.onClose = { requestedIndex = $0 }
-    send(p, down)
+    type(p, "B")
     send(p, right)
-    key(p, kDown)
-    key(p, kDown)
+    p.render.onJumpBottom()
+    let closeRow = p.render.selected
+
     key(p, kReturn)
-    XCTAssertEqual(requestedIndex, 1, "削除対象は B（index 1）")
+    XCTAssertEqual(requestedIndex, 1, "絞り込み前の B の位置")
     XCTAssertEqual(p.render.breadcrumb, "‹ B")
-    p.setItems(items([("origin", false), ("C", false), ("D", true)]), resetToActive: true)
-    XCTAssertEqual(p.render.selected, 2, "削除後ハイライトは新アクティブ D の行(row2)")
-    XCTAssertEqual(p.render.rows[p.render.selected].label, "D", "選択行はアクティブ workspace")
+    XCTAssertEqual(p.render.selected, closeRow)
+
+    p.setItems(items([("origin", false), ("C", true), ("D", false)]), resetToActive: true)
+    XCTAssertNil(p.render.breadcrumb)
+    XCTAssertTrue(p.render.fieldVisible)
+    XCTAssertEqual(p.render.query, "")
+    XCTAssertEqual(p.render.rows[p.render.selected].label, "C")
   }
 
   func testDrillThenSetDirCommitsWithPrefill() {
@@ -214,11 +219,19 @@ final class WorkspacePaletteTests: OrbeTestCase {
 
 extension WorkspacePaletteTests {
 
-  func testSelectActiveRowPutsCursorOnActiveWorkspace() {
+  func testListReloadPreservesFilterAndSelectionUnlessResetToActive() {
     let p = palette()
-    p.setItems(items([("origin", false), ("B", true), ("C", false)]))
-    p.selectActiveRow()
-    XCTAssertEqual(p.render.selected, 1, "選択カーソルはアクティブ B の行(row1)")
-    XCTAssertEqual(p.render.rows[p.render.selected].label, "B", "選択行はアクティブ workspace")
+    p.setItems(items([("api", false), ("api-dev", false), ("web", true), ("docs", false)]))
+    type(p, "api")
+    send(p, down)
+    let remaining = items([("api", false), ("api-dev", false), ("web", true)])
+
+    p.setItems(remaining, resetToActive: false)
+    XCTAssertEqual(p.render.query, "api")
+    XCTAssertEqual(p.render.rows[p.render.selected].label, "api-dev")
+
+    p.setItems(remaining, resetToActive: true)
+    XCTAssertEqual(p.render.query, "")
+    XCTAssertEqual(p.render.rows[p.render.selected].label, "web")
   }
 }
