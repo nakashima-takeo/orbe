@@ -25,7 +25,7 @@ final class WorktreeRepoFacts {
   private(set) var defaultBranchName = "main"
   private(set) var worktrees: [GitWorktree] = []
   private(set) var localBranches: [GitBranch] = []
-  private(set) var remoteBranches: [GitBranch] = []
+  private(set) var remoteBranches: [GitRemoteBranch] = []
   var remoteListing: RemoteListing?
   private(set) var pushDefaultRemote: String?
   var probedGitHubState: GitHubAvailability?

@@ -13,7 +13,7 @@ final class HarnessPromptPreviewSubpaletteController: SettingsSubpaletteControll
     self.host = host
     let config = context.configStore.snapshot()
     let initialAgent =
-      config.resolveGlobalFallbackPriority(workspaceId: context.workspaceId).effective.first?.kind
+      config.globalFallbackPriority.first?.kind
       ?? config.lastManualSelection()?.kind
       ?? HarnessAdapterResolver.resolveFirstAvailableKind(
         from: context.adapterResolver.inspectAll(

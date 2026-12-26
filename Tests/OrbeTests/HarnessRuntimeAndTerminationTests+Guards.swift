@@ -189,27 +189,18 @@ extension HarnessRuntimeAndTerminationTests {
     XCTAssertTrue(wc.workspaces[0].tabs.isEmpty)
   }
 
-  func assertRemovalBlockerPreservesWorkspaceConfig(
-    in wc: WindowController, assignment: [HarnessFallbackCandidate]
-  ) throws {
+  func assertRemovalBlockerPreservesWorkspaceConfig(in wc: WindowController) throws {
     wc.ensureHome()
     let homeIdx = try XCTUnwrap(wc.store.homeIndex)
     let homeId = wc.workspaces[homeIdx].id
     let mainIdx = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "main" })
     let mainId = wc.workspaces[mainIdx].id
-    try wc.harnessConfigStore.setRoleFallbackPriority(
-      assignment, for: "reviewer", scope: .workspace(homeId))
     try wc.harnessConfigStore.setInstruction("home-rule", scope: .workspace(homeId))
-    try wc.harnessConfigStore.setRoleFallbackPriority(
-      assignment, for: "reviewer", scope: .workspace(mainId))
     try wc.harnessConfigStore.setInstruction("main-rule", scope: .workspace(mainId))
 
     wc.closeWorkspace(99, origin: .controlAPI)
     wc.closeWorkspace(homeIdx, origin: .controlAPI)
     XCTAssertEqual(wc.store.removalBlocker(homeIdx), .home)
-    XCTAssertEqual(
-      wc.harnessConfigStore.snapshot().fallback.workspaceRoleChains[homeId]?["reviewer"], assignment
-    )
     XCTAssertEqual(wc.harnessConfigStore.instruction(scope: .workspace(homeId)), "home-rule")
 
     let keepIdx = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "keep" })
@@ -217,9 +208,6 @@ extension HarnessRuntimeAndTerminationTests {
     let lastRegularIdx = try XCTUnwrap(wc.workspaces.firstIndex { $0.id == mainId })
     XCTAssertEqual(wc.store.removalBlocker(lastRegularIdx), .lastRegularWorkspace)
     wc.closeWorkspace(lastRegularIdx, origin: .controlAPI)
-    XCTAssertEqual(
-      wc.harnessConfigStore.snapshot().fallback.workspaceRoleChains[mainId]?["reviewer"], assignment
-    )
     XCTAssertEqual(wc.harnessConfigStore.instruction(scope: .workspace(mainId)), "main-rule")
   }
 }

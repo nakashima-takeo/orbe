@@ -15,7 +15,9 @@ final class WorktreeProvisionalBranchNameTests: OrbeTestCase {
 
   func testNameAvoidsEveryNameTheCreateRowRejects() {
     assertName(rules(local: ["work/0305-0907"]), "work/0305-0907-2", "同名のローカルブランチ")
-    assertName(rules(remote: ["origin/work/0305-0907"]), "work/0305-0907-2", "同名のリモートブランチ")
+    assertName(
+      rules(remote: [GitRemoteBranchRef(remote: "origin", branch: "work/0305-0907")]),
+      "work/0305-0907-2", "同名のリモートブランチ")
     assertName(rules(local: ["work/0305-0907/sub"]), "work/0305-0907-2", "子になる名前のブランチ")
     assertName(rules(worktrees: ["/wt/work-0305-0907"]), "work/0305-0907-2", "作成先が既存の worktree")
     assertName(rules(local: ["work"]), "work-0305-0907", "親になる名前のブランチ")
@@ -30,9 +32,9 @@ final class WorktreeProvisionalBranchNameTests: OrbeTestCase {
     XCTAssertTrue(rules.allows(name), label, line: line)
   }
 
-  private func rules(local: [String] = [], remote: [String] = [], worktrees: [String] = [])
-    -> WorktreeNewBranchRules
-  {
+  private func rules(
+    local: [String] = [], remote: [GitRemoteBranchRef] = [], worktrees: [String] = []
+  ) -> WorktreeNewBranchRules {
     WorktreeNewBranchRules(
       localBranches: local, remoteBranches: remote, remoteBranchesLanded: true,
       worktreePaths: worktrees, template: "/wt/{slug}", repoPath: "/repo")

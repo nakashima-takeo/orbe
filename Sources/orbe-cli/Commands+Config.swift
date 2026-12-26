@@ -30,7 +30,8 @@ let configUsage = """
   KEYS: \(allConfigKeys.joined(separator: ", "))
   --workspace targets a workspace: <id> (or current) for a specific one, bare
   --workspace for the active one. Without the flag, config set/unset writes global.
-  All settings are workspace-overridable; unset clears an override (back to inherit).
+  harness-fallback-threshold and harness-fallback-overage are global-only; every other
+  setting is workspace-overridable, and unset clears an override (back to inherit).
   """
 
 let configSetUsage = """
@@ -54,7 +55,8 @@ let configSetUsage = """
     agent-state-icons, notification-sound-custom-done,
     notification-sound-custom-waiting   map (set them from the settings palette)
   --workspace <id> writes that workspace's override, bare --workspace the active
-  one (default without the flag: global).
+  one (default without the flag: global). harness-fallback-threshold and
+  harness-fallback-overage are global-only and reject --workspace.
   """
 
 func runConfig(_ args: [String]) -> Never {

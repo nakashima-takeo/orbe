@@ -204,7 +204,7 @@ extension HarnessEngineTests {
       "AskUserQuestion",
       ["questions": [["question": "q", "header": "h", "options": [], "multiSelect": false]]]
     )
-    Support.assignRoles(reopened, ["waiter": Support.fake(.codex)])
+    Support.prioritize(reopened, Support.fake(.codex))
     reopened.submitHuman(try Support.toolLine("Agent", ["role": "waiter", "prompt": askPrompt]))
     pumpMain(
       until: { reopened.inquiries.contains { $0.sessionId == "s3" } }, timeout: Support.timeout)

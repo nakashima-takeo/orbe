@@ -105,7 +105,7 @@ extension WindowController {
     case .backgroundChanged:
       refreshChrome()
     }
-    reloadPalette()
+    reloadPalette(resetToActive: origin == .gesture)
     scheduleSave()
     collectCustomSoundGarbage()
   }

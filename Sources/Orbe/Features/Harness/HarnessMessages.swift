@@ -191,17 +191,6 @@ enum HarnessMessages {
     return HarnessDelivery(kind: .notice, summary: summary, shown: body, text: body)
   }
 
-  static func agentStartedResult(childId: String, role: String?, group: String?) -> String {
-    let groupNote = group.map { "グループ「\($0)」の全員が完了した時点でまとめて届きます。" } ?? "完了または質問は次のメッセージで届きます。"
-    let label = childHeaderLabel(childId: childId, role: role, group: nil)
-    return "子セッション \(label)の起動を受け付けました。\(groupNote)"
-  }
-
-  static func agentResumedResult(childId: String, group: String?) -> String {
-    let groupNote = group.map { "グループ「\($0)」の全員が完了した時点でまとめて届きます。" } ?? "完了または質問は次のメッセージで届きます。"
-    return "子セッション \(childId) への続行メッセージを受け付けました。\(groupNote)"
-  }
-
   static func askParentAcceptedResult() -> String {
     "親セッションへの質問を受け付けました。回答は次のメッセージで届きます。"
   }
@@ -232,20 +221,26 @@ enum HarnessMessages {
   static let agyQuotaExceededError = "agy の利用枠が上限に達したため、ターンを完了できませんでした。"
 
   static func fallbackExhaustedChildError(
-    role: String?, resolution: HarnessChainResolution, now: Date
+    evaluations: [HarnessCandidateEvaluation], explicitOnly: Bool,
+    probeFailure: (target: HarnessAgentPreferredTarget, reason: String?)?, now: Date
   ) -> String {
-    let recovery = resolution.earliestRecoveryAt
+    let recovery = evaluations.earliestRecoveryAt
       .flatMap { HarnessUsagePresentation.formatResetRemaining(resetsAt: $0, now: now) }
-    let scope = role.map { "役割「\($0)」の" } ?? ""
-    var lines = [
-      "\(scope)フォールバック優先順に利用可能な候補がないため、子エージェントを起動できません"
-        + (recovery.map { "（最短回復 \($0)）。" } ?? "。")
-    ]
-    for (index, pair) in zip(resolution.chain, resolution.evaluations).enumerated() {
-      let reason = fallbackUnavailableReason(pair.1, now: now)
-      lines.append("\(index + 1). \(pair.0.kind.rawValue)/\(pair.0.model) — \(reason)")
+    let cause = explicitOnly ? "指定の起動先が利用できない" : "フォールバック優先順に利用可能な候補がない"
+    let summary =
+      "\(cause)ため、子エージェントを起動できません" + (recovery.map { "（最短回復 \($0)）。" } ?? "。")
+    var candidates = evaluations.map {
+      "\(launchTargetLabel($0.kind, $0.model)) — \(fallbackUnavailableReason($0, now: now))"
     }
-    return lines.joined(separator: "\n")
+    if let (target, reason) = probeFailure {
+      let detail = HarnessTextSanitizer.sanitizeOptionalTitle(reason).map { "（\($0)）" } ?? ""
+      candidates.insert(
+        "\(launchTargetLabel(target.kind, target.model)) — モデル候補を取得できません\(detail)", at: 0)
+    }
+    if !explicitOnly {
+      candidates = candidates.enumerated().map { "\($0.offset + 1). \($0.element)" }
+    }
+    return ([summary] + candidates).joined(separator: "\n")
   }
 
   static func fallbackUnavailableReason(

@@ -583,11 +583,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPluginDetailUntrustedRepo
   case settingsHarnessPluginDetailCandidate
   case settingsHarnessPluginDetailSecEnablement
-  case settingsHarnessPluginDetailSecRoles
   case settingsHarnessPluginDetailWorkspace
   case settingsHarnessPluginDetailWsEffective
-  case settingsHarnessPluginDetailRolesHidden
-  case settingsHarnessPluginDetailInstructions
   case settingsHarnessPluginDetailHint
   case settingsHarnessPluginDetailHintBack
   case settingsHarnessPluginInfoTitle
@@ -596,8 +593,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPluginInfoReplacedUser
   case settingsHarnessPluginInfoCandidate
   case settingsHarnessPluginInfoBundledTitle
-  case settingsHarnessRolePriorityCrumb
-  case settingsHarnessRolePriorityCaption
   case settingsHarnessStandaloneLabel
   case settingsHarnessStandaloneCountOne
   case settingsHarnessStandaloneCountOther
@@ -606,13 +601,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessStandaloneHintBack
   case settingsHarnessStandaloneUntrustedGuide
   case settingsHarnessStandaloneUntrustedReview
-  case settingsHarnessStandaloneSecRoles
-  case settingsHarnessStandaloneNoRoles
   case settingsHarnessStandaloneUser
   case settingsHarnessStandaloneRepo
-  case settingsHarnessStandaloneRepoOverriding
-  case settingsHarnessStandaloneUserCandidate
-  case settingsHarnessStandaloneInstructions
   case settingsHarnessStandaloneBadgeOverriding
   case settingsHarnessStandaloneBadgeOverridden
   case settingsHarnessStandaloneBadgeUntrusted
@@ -1192,17 +1182,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessFallbackNone
   case settingsHarnessFallbackDbUnavailable
   case settingsHarnessFallbackDbUnavailableRow
-  case settingsHarnessFallbackWsOverrideNote
   case settingsHarnessFallbackUnset
-  case settingsHarnessFallbackCreateOverride
-  case settingsHarnessFallbackClearOverride
   case settingsHarnessFallbackAdd
-  case settingsHarnessFallbackInheritGlobal
-  case settingsHarnessRoleInheritGlobal
-  case settingsHarnessRoleInheritChain
   case settingsHarnessFallbackHint
   case settingsHarnessFallbackCaption
-  case settingsHarnessFallbackScopeHelp
   case settingsHarnessFallbackMoveUp
   case settingsHarnessFallbackMoveDown
   case settingsHarnessFallbackRemove
@@ -1556,6 +1539,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogDetailAssignmentAssigned
   case harnessLogDetailAssignmentInherited
   case harnessLogDetailAssignmentExplicit
+  case harnessLogDetailAssignmentSoftExplicit
   case harnessBreadcrumbHiddenAncestors
   case harnessLogDetailGroup
   case harnessLogDetailModel
@@ -1732,7 +1716,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessHandoffCauseAdapter
   case harnessHandoffCauseRecovery
   case harnessHandoffTailRoot
-  case harnessHandoffTailChildRole
   case harnessHandoffTailChild
   case harnessHandoffTailRecovered
   case harnessLogVerbWaiting

@@ -5,8 +5,6 @@ struct HarnessSettingsRowContent: View {
   var meta: String?
   var trailingMeta: String?
   var inherited = false
-  var showsChevron = true
-  var overridesUser = false
 
   @Environment(\.chromeFontResolver) private var fontResolver
 
@@ -17,9 +15,6 @@ struct HarnessSettingsRowContent: View {
         .foregroundStyle(inherited ? Color.theme.textMuted : Color.theme.textPrimary)
         .lineLimit(1)
         .layoutPriority(1)
-      if overridesUser {
-        MarkGlyph(kind: .arrowUp, width: 8, color: Color.theme.accentBright)
-      }
       if let meta, !meta.isEmpty {
         fontResolver.text(meta, base: Theme.Typography.meta)
           .font(Font.theme.meta)
@@ -34,11 +29,6 @@ struct HarnessSettingsRowContent: View {
           .foregroundStyle(Color.theme.textMuted)
           .lineLimit(1)
           .truncationMode(.tail)
-      }
-      if showsChevron {
-        Text("›")
-          .font(Font.theme.workspaceName)
-          .foregroundStyle(Color.theme.textMuted)
       }
     }
   }

@@ -68,7 +68,6 @@ extension SettingsPaletteModel {
       case .drillIn: drillIn(d.id)
       }
     case .agentLaunchCommands: drillIntoAgentLaunchCommands()
-    case .harnessFallback: openHarnessFallback()
     case .subpalette(let entry): openSubpalette(entry.id)
     case .language: drillIntoLanguage()
     case .update: drillIntoUpdate()
@@ -102,8 +101,8 @@ extension SettingsPaletteModel {
         case .toggle: toggleValue(d)
         case .drillIn: break
         }
-      case .sectionHeader, .agentLaunchCommands, .harnessFallback, .subpalette, .language,
-        .update, .cmdTapPermission:
+      case .sectionHeader, .agentLaunchCommands, .subpalette, .language, .update,
+        .cmdTapPermission:
         break
       }
     case .font, .tabTitleFont, .emojiFont, .theme, .agent, .harnessApprovalPolicy, .agentStates,
@@ -155,7 +154,6 @@ extension SettingsPaletteModel {
       case .drillIn: drillIn(d.id)
       }
     case .agentLaunchCommands: drillIntoAgentLaunchCommands()
-    case .harnessFallback: openHarnessFallback()
     case .subpalette(let entry): openSubpalette(entry.id)
     case .language: drillIntoLanguage()
     case .update: drillIntoUpdate()
@@ -185,9 +183,6 @@ extension SettingsPaletteModel {
           assign(SettingChange(key, nil))
         }
       }
-      rebuild()
-    case .harnessFallback:
-      guard clearHarnessFallbackWorkspaceOverrides() else { return }
       rebuild()
     case .scope, .sectionHeader, .subpalette, .language, .update, .cmdTapPermission:
       break

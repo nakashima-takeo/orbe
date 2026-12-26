@@ -204,4 +204,47 @@ final class ScmPanelTests: OrbeTestCase {
     XCTAssertEqual(
       repo.git(["diff", "--name-only", "--diff-filter=U"]).stdoutText, "a.txt\n", "競合のまま")
   }
+
+  func testGitHubRepositoryResolvesLongestMatchingSlashedRemote() throws {
+    repo.addOrigin()
+    let shared = repo.head()
+    XCTAssertTrue(
+      repo.git(["remote", "set-url", "origin", "https://github.com/me/r.git"]).isSuccess)
+    XCTAssertTrue(
+      repo.git(["config", "remote.team.url", "https://github.com/org/team.git"]).isSuccess)
+    XCTAssertTrue(
+      repo.git(["config", "remote.team/fork.url", "https://github.com/org/fork.git"]).isSuccess)
+
+    try repo.write("fork.txt", "fork\n")
+    XCTAssertTrue(repo.git(["add", "fork.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "fork only"]).isSuccess)
+    let forkOnly = repo.head()
+    XCTAssertTrue(repo.git(["update-ref", "refs/remotes/team/fork/main", forkOnly]).isSuccess)
+
+    XCTAssertTrue(repo.git(["switch", "-q", "-c", "team-side", shared]).isSuccess)
+    try repo.write("team.txt", "team\n")
+    XCTAssertTrue(repo.git(["add", "team.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "team only"]).isSuccess)
+    let teamOnly = repo.head()
+    XCTAssertTrue(repo.git(["update-ref", "refs/remotes/team/side", teamOnly]).isSuccess)
+
+    show(
+      until: { $0.remotes.count == 3 && !$0.remotesJob.isRunning && $0.liveFiles?.repo != nil },
+      "3 つの remote を読み込む")
+
+    func resolved(_ oid: String) -> GitHubRepoName? {
+      var answer: GitHubRepoName?
+      var done = false
+      panel.gitHubRepository(of: oid) {
+        answer = $0
+        done = true
+      }
+      pumpMain(until: { done }, "GitHub リポジトリ解決")
+      return answer
+    }
+
+    XCTAssertEqual(resolved(forkOnly), GitHubRepoName(nameWithOwner: "org/fork"))
+    XCTAssertEqual(resolved(teamOnly), GitHubRepoName(nameWithOwner: "org/team"))
+    XCTAssertEqual(resolved(shared), GitHubRepoName(nameWithOwner: "me/r"))
+  }
 }

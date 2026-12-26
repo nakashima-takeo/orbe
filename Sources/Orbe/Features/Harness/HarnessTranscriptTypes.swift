@@ -163,6 +163,7 @@ struct HarnessAgentStartedEntry: Equatable, Sendable {
   let group: String?
   let model: String?
   let assigned: Bool
+  var explicitlySpecified = false
   var autoFallbackDisabled = false
 }
 

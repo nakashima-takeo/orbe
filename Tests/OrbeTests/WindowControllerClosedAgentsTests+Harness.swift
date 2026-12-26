@@ -229,15 +229,9 @@ extension WindowControllerClosedAgentsTests {
     currentWsId: UUID
   ) throws -> WindowController {
     try Support.stageBundledOrbeMcp()
-    try FileManager.default.createDirectory(at: HomeFolder.url, withIntermediateDirectories: true)
-    try Data(#"{"helper": {"description": "helper", "instructions": "役割本文"}}"#.utf8)
-      .write(to: HomeFolder.url.appendingPathComponent("roles.json"))
-
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] =
       "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"
-    global[SettingKeys.harnessAdapterCommandCodex] =
-      "'\(HarnessTestSupport.fakeACPPath)' --cli-style codex"
     SettingsPersistence.saveGlobal(global)
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -250,10 +244,6 @@ extension WindowControllerClosedAgentsTests {
     try wc.harnessConfigStore.setInstruction("old-ws-instruction", scope: .workspace(oldWsId))
     try wc.harnessConfigStore.setInstruction(
       "current-ws-instruction", scope: .workspace(currentWsId))
-    try wc.harnessConfigStore.setRoleFallbackPriority(
-      [Support.fake(.claude)], for: "helper", scope: .workspace(oldWsId))
-    try wc.harnessConfigStore.setRoleFallbackPriority(
-      [Support.fake(.codex)], for: "helper", scope: .workspace(currentWsId))
     return wc
   }
 
@@ -270,11 +260,6 @@ extension WindowControllerClosedAgentsTests {
       infoJSON["systemPrompt"]?["content"]?.arrayValue?.first?["text"]?.stringValue ?? ""
     XCTAssertTrue(sysPrompt.contains("current-ws-instruction"), "現在 WS のローカル指示を適用する")
     XCTAssertFalse(sysPrompt.contains("old-ws-instruction"), "旧 WS のローカル指示は適用しない")
-
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "helper", "prompt": "!say child-done"]))
-    pumpMain(until: { hub.sessionSnapshot(id: "s2") != nil }, "子セッション起動")
-    XCTAssertEqual(
-      hub.sessionSnapshot(id: "s2")?.kind, .codex, "現在 WS の役割割当（.codex）を適用する")
   }
 
   private func openClosedAgentsFromTabAddMenu(_ wc: WindowController) throws

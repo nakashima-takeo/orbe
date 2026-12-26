@@ -56,7 +56,7 @@ extension HarnessEngineTests {
       Support.shutdown(hub)
     }
 
-    Support.assignRoles(hub, ["slow": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
 
     hub.submitHuman("spawn:slow:wait-flag:\(neverFlag)")
     childPid = try HarnessTestSupport.waitForPid(atPath: pidPath)
@@ -114,7 +114,7 @@ extension HarnessEngineTests {
       Support.shutdown(hub)
     }
 
-    Support.assignRoles(hub, ["w": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
 
     hub.submitHuman("spawn:w:wait-flag:\(exitFlag)|exit")
     pumpMain(
@@ -190,9 +190,8 @@ extension HarnessEngineTests {
         launcher: { $0 == .claude ? rootCmd : ($0 == .codex ? goodChildCmd : badChildCmd) },
         contextProvider: provider, onFatal: { fatalReason = $0 }))
     defer { Support.shutdown(hub) }
-    Support.assignRoles(hub, ["good": Support.fake(.codex), "bad": Support.fake(.agy)])
 
-    hub.submitHuman("spawn:good:ask:g-q\nspawn:bad:ask:b-q")
+    hub.submitHuman("spawn:good@codex:ask:g-q\nspawn:bad@agy:ask:b-q")
     pumpMain(until: { hub.inquiries.count == 2 }, timeout: Support.timeout)
 
     let res = try Support.awaitMain { await hub.setApprovalPolicy(.never) }
@@ -247,7 +246,7 @@ extension HarnessEngineTests {
         approvalPolicy: .never, launcher: { $0 == .claude ? rootCmd : agyDefaultOnly },
         contextProvider: provider))
     defer { Support.shutdown(hub) }
-    Support.assignRoles(hub, ["agy-def": Support.fake(.agy)])
+    Support.prioritize(hub, Support.fake(.agy))
 
     hub.submitHuman("spawn:agy-def:ask:q1")
     pumpMain(until: { hub.inquiries.count == 1 }, timeout: Support.timeout)
@@ -280,7 +279,7 @@ extension HarnessEngineTests {
         approvalPolicy: .never, launcher: { $0 == .claude ? rootRejectAuto : agyDefaultOnly },
         contextProvider: provider))
     defer { Support.shutdown(hub) }
-    Support.assignRoles(hub, ["agy-def": Support.fake(.agy)])
+    Support.prioritize(hub, Support.fake(.agy))
 
     hub.submitHuman("spawn:agy-def:ask:q-keep")
     pumpMain(until: { hub.inquiries.count == 1 }, timeout: Support.timeout)

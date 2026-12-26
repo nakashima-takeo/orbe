@@ -30,7 +30,7 @@ workspace は ID を 1 つだけ持つ。UUID で、workspace の間で一意、
 - 新規 workspace の root path は、作成フォーム経由では入力パス（clone なら clone 先）。制御 API `create_workspace` で rootPath を省略したときはホームディレクトリ。作成フォームの初期値も同じホームディレクトリで、両者は 1 つの既定を読む——今いる場所はたいてい既存の workspace の中にあり、新しい workspace の起点としては中立なホームが適するため。起動時の default の root（ホーム）はこの既定とは別の決定で、片方を変えてももう片方は変わらない。
 - workspace の選択は「何も無い（空）／どのタブか」の 1 つの値で、空になるのはタブが 1 枚も無いときだけ。Home は[固定のタブ](#home)を必ず持つので、空にならない。選んでいるタブを閉じると右隣（末尾なら左隣、2 枚以上の連の右端なら同じ連の左隣）へ移り、並びにほかのタブが無ければ固定のタブ、それも無ければ空になる。他のタブが閉じても選択は動かない。
 - アクティブ workspace の最後のタブを閉じても、その workspace はアクティブに残り、0 タブの空状態（Home では [Home の画面](../chrome/home.md)）を出す（単一・複数 workspace 問わず。ウィンドウは閉じない）。背景 workspace の最後のタブが閉じても 0 タブのまま残す。
-- パレットの詳細メニューからの削除は、アクティブ workspace なら最近使った他 workspace（MRU）を次のアクティブにし、背景 workspace なら現アクティブは不変。Home と最後の通常 workspace は消せない（下記）。workspace 削除時は（配下にハーネスタブが存在しない workspace を含めて）当該 workspace ID に紐づくハーネス設定 DB の孤立行（workspace 固有指示・全体と役割のフォールバック優先順の workspace 上書き）も回収し（→ [persistence](persistence.md#ハーネス設定の-db)）、その workspace のジョブも、履歴ごと消す（→ [jobs](jobs.md#削除したときに消えるもの)）。登録したジョブか動いているジョブがあれば、消す前に確認する（→ [jobs](jobs.md#workspace-とジョブを削除したとき)）。
+- パレットの詳細メニューからの削除は、アクティブ workspace なら最近使った他 workspace（MRU）を次のアクティブにし、背景 workspace なら現アクティブは不変。Home と最後の通常 workspace は消せない（下記）。workspace 削除時は（配下にハーネスタブが存在しない workspace を含めて）当該 workspace ID に紐づくハーネス設定 DB の孤立行（workspace 固有指示・プラグインの有効／無効の workspace 上書き）も回収し（→ [persistence](persistence.md#ハーネス設定の-db)）、その workspace のジョブも、履歴ごと消す（→ [jobs](jobs.md#削除したときに消えるもの)）。登録したジョブか動いているジョブがあれば、消す前に確認する（→ [jobs](jobs.md#workspace-とジョブを削除したとき)）。
 
 ## Home
 
@@ -58,6 +58,6 @@ workspace の信頼だけを取り消すことはできない。この信頼は�
 
 ## 設定上書き（workspace 毎プロファイル）
 
-各 workspace は**全設定**の上書きを 1 つの均一な設定層で持ち、永続する（→ [persistence](persistence.md)）。値の担体がスコープ非依存の単一型なので、gui.conf 経由の設定も、gui.conf を経由せず chrome へ直配信する設定（エージェントアイコン・タブタイトルフォント → [chrome](../chrome/chrome.md)）も、起動系が読む設定（デフォルトエージェント）も一律に上書きできる。空層は「上書き無し」へ畳む。
+各 workspace は、アプリ全体専用の 2 つ（[フォールバックの切替条件](config.md)）を除く全設定の上書きを 1 つの均一な設定層で持ち、永続する（→ [persistence](persistence.md)）。値の担体がスコープ非依存の単一型なので、gui.conf 経由の設定も、gui.conf を経由せず chrome へ直配信する設定（エージェントアイコン・タブタイトルフォント → [chrome](../chrome/chrome.md)）も、起動系が読む設定（デフォルトエージェント）も一律に上書きできる。空層は「上書き無し」へ畳む。
 
 解決は global 層に当該 workspace の上書き層を重ねた**実効設定**（項目ごとに「上書き ?? global ?? 既定」。エージェントアイコンのマップだけは非 nil ならマップ全体を差し替える＝per-key マージしない）。反映は集約点 `applyActiveWorkspaceConfig()`（外観同期＋gui.conf 再生成＋状態アイコン更新＋右バー gate 再評価）が担い、アクティブ化（workspace 切替・起動復元・空 workspace アクティブ化）・初回起動・workspace 作成・設定パレット適用で呼ぶ——**画面に載るのは常にアクティブ 1 workspace のみ**なので、gui.conf 再生成＋全 surface 一律 reload で常に正しい。上書きの編集は設定パレットのスコープトグル（[settings](../palette/settings.md)）。上書きの無い workspace は global で動く。

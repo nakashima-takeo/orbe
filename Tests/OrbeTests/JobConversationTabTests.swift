@@ -197,8 +197,7 @@ final class JobConversationTabTests: OrbeTestCase {
   }
 
   func testATabKeepsAConversationThatEndedBeforeItsPromptWasSent() throws {
-    try wc.harnessRuntime.configStore.setGlobalFallbackPriority(
-      [Support.fake(.claude)], scope: .global)
+    try wc.harnessRuntime.configStore.setGlobalFallbackPriority([Support.fake(.claude)])
     let usage = wc.harnessRuntime.usageStore
     usage.store(
       usage.quota(for: .claude), state: .loaded,

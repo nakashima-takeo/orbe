@@ -72,18 +72,8 @@ extension DesignFlowSnapshotTests {
           }
         ),
         (
-          "role_priority",
-          {
-            selectDetail(.role("auto:review"))
-            settings.render.onActivate()
-          }
-        ),
-        ("role_picker", { self.activateRow(prefixed: "候補を追加", in: settings) }),
-        (
           "detail_disabled",
           {
-            settings.render.onEscape()
-            settings.render.onEscape()
             selectDetail(.globalEnablement)
             settings.render.onActivate()
           }
@@ -98,10 +88,6 @@ extension DesignFlowSnapshotTests {
     let settings = makeHarnessFlowPalette(context: fixture.context)
     let entryIdx = try scannedRootIndex(.harnessStandalone, in: settings)
     let stage = NSSize(width: 560, height: 760)
-    func selectRole(_ name: String) {
-      let ctrl = settings.activeSubpalette as? HarnessStandaloneSubpaletteController
-      selectRow(ctrl?.rows.firstIndex(of: .role(name)), in: settings)
-    }
 
     try flow(
       "settings_palette_harness_standalone", size: stage,
@@ -112,23 +98,6 @@ extension DesignFlowSnapshotTests {
         ("overview_untrusted", { settings.render.onActivate() }),
         ("inline_trust", { settings.render.onActivate() }),
         ("overview_trusted", { self.trustAndReturn(in: settings) }),
-        (
-          "role_priority",
-          {
-            selectRole("triage")
-            settings.render.onActivate()
-          }
-        ),
-        (
-          "role_priority_ws",
-          {
-            _ = settings.render.onTab()
-            self.activateRow(prefixed: "この workspace で上書き", in: settings)
-            self.activateRow(prefixed: "候補を追加", in: settings)
-            settings.render.onActivate()
-          }
-        ),
-        ("back_to_overview", { settings.render.onEscape() }),
       ])
     settings.settleSubpalette()
   }
@@ -150,11 +119,6 @@ extension DesignFlowSnapshotTests {
   private func selectRow(_ index: Int?, in settings: SettingsPaletteModel) {
     guard let index else { return XCTFail("撮影対象の行が見つからない") }
     settings.render.selected = index
-  }
-
-  private func activateRow(prefixed label: String, in settings: SettingsPaletteModel) {
-    selectRow(settings.render.rows.firstIndex { $0.label.hasPrefix(label) }, in: settings)
-    settings.render.onActivate()
   }
 
   private func typeQuery(_ query: String, in settings: SettingsPaletteModel) {

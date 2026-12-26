@@ -39,14 +39,7 @@ extension HarnessHub {
     guard !session.autoFallbackDisabled, let launch = fallbackLaunchContextProvider?() else {
       return nil
     }
-    let chain: [HarnessFallbackCandidate]
-    if let role = session.role {
-      chain =
-        launch.config.resolveRoleFallbackPriority(for: role, workspaceId: launch.workspaceId)
-        .effectiveChain
-    } else {
-      chain = launch.config.resolveGlobalFallbackPriority(workspaceId: launch.workspaceId).effective
-    }
+    let chain = launch.config.globalFallbackPriority
     return chain.isEmpty ? nil : HarnessSessionFallbackPlan(launch: launch, chain: chain)
   }
 

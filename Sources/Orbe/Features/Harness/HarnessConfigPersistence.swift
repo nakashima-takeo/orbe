@@ -1,7 +1,7 @@
 import Foundation
 
 enum HarnessConfigPersistence {
-  static let version: Int32 = 3
+  static let version: Int32 = 4
   static let migrations: [StateDatabase.Migration] = [
     StateDatabase.Migration(from: 1) { db in
       try db.exec(
@@ -9,7 +9,7 @@ enum HarnessConfigPersistence {
         DROP TABLE global_role_assignments;
         DROP TABLE workspace_role_assignments;
         """)
-      try db.exec(HarnessConfigDatabase.fallbackTablesSchema)
+      try db.exec(v2FallbackTablesSchema)
     },
     StateDatabase.Migration(from: 2) { db in
       try db.exec(HarnessConfigDatabase.sharedInstructionTrustSchema)
@@ -25,7 +25,62 @@ enum HarnessConfigPersistence {
         """)
       try db.exec(HarnessConfigDatabase.extensionTablesSchema)
     },
+    StateDatabase.Migration(from: 3) { db in
+      try db.exec(
+        """
+        DROP TABLE workspace_fallback_priorities;
+        DROP TABLE global_role_fallback_priorities;
+        DROP TABLE workspace_role_fallback_priorities;
+        """)
+    },
   ]
+
+  private static let v2FallbackTablesSchema = """
+    CREATE TABLE global_fallback_priority (
+      singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+      entries_json TEXT NOT NULL CHECK (length(entries_json) > 0),
+      updated_at INTEGER NOT NULL
+    ) STRICT;
+
+    CREATE TABLE workspace_fallback_priorities (
+      workspace_id TEXT PRIMARY KEY CHECK (length(workspace_id) = 36),
+      entries_json TEXT NOT NULL CHECK (length(entries_json) > 0),
+      updated_at INTEGER NOT NULL
+    ) STRICT;
+
+    CREATE TABLE global_role_fallback_priorities (
+      role_name TEXT PRIMARY KEY CHECK (length(role_name) > 0),
+      entries_json TEXT NOT NULL CHECK (length(entries_json) > 0),
+      updated_at INTEGER NOT NULL
+    ) STRICT;
+
+    CREATE TABLE workspace_role_fallback_priorities (
+      workspace_id TEXT NOT NULL CHECK (length(workspace_id) = 36),
+      role_name TEXT NOT NULL CHECK (length(role_name) > 0),
+      entries_json TEXT NOT NULL CHECK (length(entries_json) > 0),
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (workspace_id, role_name)
+    ) STRICT;
+
+    CREATE TABLE last_manual_selection (
+      singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+      agent TEXT NOT NULL CHECK (agent IN ('claude', 'codex', 'agy')),
+      updated_at INTEGER NOT NULL
+    ) STRICT;
+
+    CREATE TABLE last_manual_cli_models (
+      agent TEXT PRIMARY KEY CHECK (agent IN ('claude', 'codex', 'agy')),
+      model TEXT NOT NULL CHECK (length(model) > 0),
+      updated_at INTEGER NOT NULL
+    ) STRICT;
+
+    CREATE TABLE reserved_quota_pools (
+      agent TEXT NOT NULL CHECK (agent IN ('claude', 'codex', 'agy')),
+      pool_id TEXT NOT NULL CHECK (length(pool_id) > 0),
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (agent, pool_id)
+    ) STRICT;
+    """
 
   nonisolated(unsafe) static var folderOverride: URL?
 
@@ -187,15 +242,8 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
       disabledPlugins: disabledPlugins(workspaceId: workspaceId))
   }
 
-  func resolveGlobalFallbackPriority(workspaceId: UUID?) -> HarnessResolvedFallbackPriority {
-    guard isAvailable else { return .unset }
-    return fallback.resolveGlobalFallbackPriority(workspaceId: workspaceId)
-  }
-
-  func resolveRoleFallbackPriority(
-    for roleName: String, workspaceId: UUID?
-  ) -> HarnessResolvedRoleFallbackPriority {
-    fallbackStateIfAvailable.resolveRoleFallbackPriority(for: roleName, workspaceId: workspaceId)
+  var globalFallbackPriority: [HarnessFallbackCandidate] {
+    isAvailable ? fallback.globalChain : []
   }
 
   func lastManualSelection() -> HarnessManualSelection? {
@@ -206,10 +254,6 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
   func lastManualModel(for kind: HarnessAgentKind) -> String? {
     guard isAvailable else { return nil }
     return fallback.lastManualCLIModels[kind]
-  }
-
-  private var fallbackStateIfAvailable: HarnessFallbackConfigState {
-    isAvailable ? fallback : .empty
   }
 
   func instruction(scope: HarnessInstructionScope) -> String? {
@@ -300,9 +344,6 @@ struct HarnessExtensionConfigState: Equatable, Sendable {
 
 struct HarnessFallbackConfigState: Equatable, Sendable {
   var globalChain: [HarnessFallbackCandidate] = []
-  var workspaceChains: [UUID: [HarnessFallbackCandidate]] = [:]
-  var globalRoleChains: [String: [HarnessFallbackCandidate]] = [:]
-  var workspaceRoleChains: [UUID: [String: [HarnessFallbackCandidate]]] = [:]
   var lastManualAgent: HarnessAgentKind?
   var lastManualCLIModels: [HarnessAgentKind: String] = [:]
   var reservedPools: Set<HarnessQuotaPoolKey> = []
@@ -312,45 +353,11 @@ struct HarnessFallbackConfigState: Equatable, Sendable {
   var lastManualSelection: HarnessManualSelection? {
     lastManualAgent.map { HarnessManualSelection(kind: $0, model: lastManualCLIModels[$0]) }
   }
-
-  func resolveGlobalFallbackPriority(workspaceId: UUID?) -> HarnessResolvedFallbackPriority {
-    let override = workspaceId.flatMap { workspaceChains[$0] }
-    if let workspaceId, let override {
-      return HarnessResolvedFallbackPriority(
-        effective: override, source: .workspaceOverride(workspaceId), globalChain: globalChain,
-        workspaceOverride: override)
-    }
-    return HarnessResolvedFallbackPriority(
-      effective: globalChain, source: globalChain.isEmpty ? .unset : .global,
-      globalChain: globalChain, workspaceOverride: nil)
-  }
-
-  func resolveRoleFallbackPriority(
-    for roleName: String, workspaceId: UUID?
-  ) -> HarnessResolvedRoleFallbackPriority {
-    let globalRole = globalRoleChains[roleName] ?? []
-    let override = workspaceId.flatMap { workspaceRoleChains[$0]?[roleName] }
-    if let workspaceId, let override, !override.isEmpty {
-      return HarnessResolvedRoleFallbackPriority(
-        effectiveChain: override, source: .workspaceOverride(workspaceId),
-        globalRoleChain: globalRole, workspaceRoleOverride: override)
-    }
-    if override == nil, !globalRole.isEmpty {
-      return HarnessResolvedRoleFallbackPriority(
-        effectiveChain: globalRole, source: .global, globalRoleChain: globalRole,
-        workspaceRoleOverride: nil)
-    }
-    let inherited = resolveGlobalFallbackPriority(workspaceId: workspaceId).effective
-    return HarnessResolvedRoleFallbackPriority(
-      effectiveChain: inherited, source: inherited.isEmpty ? .unset : .inheritedGlobalFallback,
-      globalRoleChain: globalRole, workspaceRoleOverride: override)
-  }
 }
 
 enum HarnessConfigStoreError: Error, LocalizedError, Equatable {
   case databaseUnavailable(String)
   case invalidPluginName(String)
-  case invalidRoleName(String)
   case invalidDigest(String)
   case invalidModel(String)
   case invalidPoolId(String)
@@ -365,8 +372,6 @@ enum HarnessConfigStoreError: Error, LocalizedError, Equatable {
       "設定データベースを利用できません: \(reason)"
     case .invalidPluginName(let name):
       "プラグイン名が不正です: \(HarnessExtensionDiagnostic.safeLabel(name))"
-    case .invalidRoleName(let name):
-      "役割名が不正です: \(HarnessExtensionDiagnostic.safeLabel(name))"
     case .invalidDigest:
       "SHA-256 ダイジェストの形式が不正です。"
     case .invalidModel:

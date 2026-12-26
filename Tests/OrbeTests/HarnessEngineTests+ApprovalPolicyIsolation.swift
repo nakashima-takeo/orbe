@@ -41,9 +41,8 @@ extension HarnessEngineTests {
         },
         contextProvider: provider))
     defer { Support.shutdown(hub) }
-    Support.assignRoles(hub, ["good": Support.fake(.codex), "bad": Support.fake(.agy)])
 
-    hub.submitHuman("spawn:good:ask:g-q\nspawn:bad:ask:b-q")
+    hub.submitHuman("spawn:good@codex:ask:g-q\nspawn:bad@agy:ask:b-q")
     pumpMain(until: { hub.inquiries.count == 2 }, timeout: Support.timeout)
 
     let res = try Support.awaitMain { await hub.setApprovalPolicy(.never) }
@@ -100,8 +99,8 @@ extension HarnessEngineTests {
       Support.shutdown(hub)
     }
 
-    Support.assignRoles(hub, ["mid": Support.fake(.codex), "leaf": Support.fake(.agy)])
-    hub.submitHuman("spawn:mid:spawn:leaf:perm:grand-perm:allow_once|wait-flag:\(neverFlag)")
+    hub.submitHuman(
+      "spawn:mid@codex:spawn:leaf@agy:perm:grand-perm:allow_once|wait-flag:\(neverFlag)")
     _ = try Support.waitForPermission(in: hub, title: "grand-perm", sessionId: "s3")
 
     let res = try Support.awaitMain { await hub.setApprovalPolicy(.never) }
@@ -137,7 +136,7 @@ extension HarnessEngineTests {
       Support.shutdown(hub)
     }
 
-    Support.assignRoles(hub, ["sync-fail": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
 
     hub.submitHuman("spawn:sync-fail:info")
     pumpMain(until: { FileManager.default.fileExists(atPath: connectIn) }, timeout: Support.timeout)
@@ -243,7 +242,7 @@ extension HarnessEngineTests {
       Support.shutdown(hub)
     }
 
-    Support.assignRoles(hub, ["delayed": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
     hub.submitHuman("spawn:delayed:info")
     pumpMain(
       until: { FileManager.default.fileExists(atPath: childConnectIn) }, timeout: Support.timeout)
@@ -299,7 +298,7 @@ extension HarnessEngineTests {
       Support.shutdown(hub)
     }
 
-    Support.assignRoles(hub, ["sync-child": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
     hub.submitHuman("spawn:sync-child:info")
     pumpMain(until: { FileManager.default.fileExists(atPath: connectIn) }, timeout: Support.timeout)
     XCTAssertEqual(try Support.awaitMain { await hub.setApprovalPolicy(.auto) }, .switched(.auto))
