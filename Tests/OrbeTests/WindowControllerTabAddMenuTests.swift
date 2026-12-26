@@ -242,7 +242,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
     menu.move(-1)
     XCTAssertEqual(menu.rows[menu.selected], .resumeSession, "前提: 会話を再開を選択")
 
-    _ = wc.controlRestoreSessions(sessionIds: ["m-1"])
+    _ = wc.controlRestoreSessions(sessionIds: ["m-1"], openedByJob: false)
     wc.flushChrome()
     XCTAssertEqual(wc.presentedOverlay, .tabAddMenu, "外部復元ではメニューは閉じない")
     XCTAssertFalse(menu.isEnabled(.resumeSession), "最後の 1 件が戻ると無効になる")

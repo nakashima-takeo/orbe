@@ -84,9 +84,9 @@ extension WindowController: ControlTarget {
     return nil
   }
 
-  func controlSpawn(workspaceId: UUID?, cwd: String?, command: String?, selects: Bool = true)
-    -> Result<Int, ControlError>
-  {
+  func controlSpawn(
+    workspaceId: UUID?, cwd: String?, command: String?, selects: Bool = true, openedByJob: Bool
+  ) -> Result<Int, ControlError> {
     if let rejection = ControlDirectory.rejection("cwd", cwd) { return .failure(rejection) }
     var index = activeWorkspace
     if let workspaceId {
@@ -98,7 +98,7 @@ extension WindowController: ControlTarget {
     guard
       let opened = openTab(
         workspaceIndex: index, cwd: cwd, command: command,
-        selection: selects ? .tab : .unselected)
+        selection: selects ? .tab : .unselected, openedByJob: openedByJob)
     else { return .failure(ControlError(code: -32000, message: "spawn failed")) }
     return .success(opened.tabId)
   }
@@ -299,12 +299,14 @@ extension WindowController: ControlTarget {
     return .success(["ok": true, "key": key, "value": Self.jsonValue(change.value), "scope": scope])
   }
 
-  func controlCreateWorkspace(name: String, rootPath: String?) -> Result<Any, ControlError> {
+  func controlCreateWorkspace(name: String, rootPath: String?, openedByJob: Bool)
+    -> Result<Any, ControlError>
+  {
     if let rejection = ControlDirectory.rejection("rootPath", rootPath) {
       return .failure(rejection)
     }
     let root = rootPath ?? SessionStore.defaultNewWorkspaceRoot
-    guard let id = createWorkspace(name: name, rootPath: root) else {
+    guard let id = createWorkspace(name: name, rootPath: root, openedByJob: openedByJob) else {
       return .failure(ControlError(code: -32602, message: "workspace name is empty"))
     }
     let ws = current

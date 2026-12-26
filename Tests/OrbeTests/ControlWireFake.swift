@@ -119,26 +119,26 @@ final class FakeControlTarget: ControlTarget {
     return .success(agents)
   }
 
-  func controlSpawn(workspaceId: UUID?, cwd: String?, command: String?, selects: Bool)
-    -> Result<Int, ControlError>
-  {
+  func controlSpawn(
+    workspaceId: UUID?, cwd: String?, command: String?, selects: Bool, openedByJob: Bool
+  ) -> Result<Int, ControlError> {
     spawns.append(Spawn(workspaceId: workspaceId, cwd: cwd, command: command, selects: selects))
     if let failure = domainFailure { return .failure(failure) }
     return .success(spawnedTabId)
   }
 
-  func controlSpawnAgent(command: String?, workspaceId: UUID?, cwd: String?, prompt: String?)
-    -> Result<AgentLaunch, ControlError>
-  {
+  func controlSpawnAgent(
+    command: String?, workspaceId: UUID?, cwd: String?, prompt: String?, openedByJob: Bool
+  ) -> Result<AgentLaunch, ControlError> {
     agentSpawns.append(
       AgentSpawn(
         command: command, sessionId: nil, workspaceId: workspaceId, cwd: cwd, prompt: prompt))
     return launch(tabId: 4344, command: command ?? "codex")
   }
 
-  func controlResumeAgent(command: String, sessionId: String, workspaceId: UUID?, cwd: String?)
-    -> Result<AgentLaunch, ControlError>
-  {
+  func controlResumeAgent(
+    command: String, sessionId: String, workspaceId: UUID?, cwd: String?, openedByJob: Bool
+  ) -> Result<AgentLaunch, ControlError> {
     agentSpawns.append(
       AgentSpawn(
         command: command, sessionId: sessionId, workspaceId: workspaceId, cwd: cwd, prompt: nil))
@@ -213,7 +213,9 @@ final class FakeControlTarget: ControlTarget {
     return outcome(["ok": true, "key": key, "value": value, "scope": scope])
   }
 
-  func controlCreateWorkspace(name: String, rootPath: String?) -> Result<Any, ControlError> {
+  func controlCreateWorkspace(name: String, rootPath: String?, openedByJob: Bool)
+    -> Result<Any, ControlError>
+  {
     createdWorkspaces.append(CreatedWorkspace(name: name, rootPath: rootPath))
     return outcome(
       ["workspaceId": Self.workspaceId.uuidString, "name": name, "rootPath": rootPath ?? "/tmp"])
@@ -234,7 +236,8 @@ final class FakeControlTarget: ControlTarget {
     return outcome(["ok": true])
   }
 
-  func controlRestoreSessions(sessionIds: [String]) -> Result<Any, ControlError> {
+  func controlRestoreSessions(sessionIds: [String], openedByJob: Bool) -> Result<Any, ControlError>
+  {
     restoredSessionIds.append(sessionIds)
     return outcome(["results": sessionIds.map { ["sessionId": $0, "status": "restored"] }])
   }

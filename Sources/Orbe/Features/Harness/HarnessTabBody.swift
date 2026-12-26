@@ -11,6 +11,7 @@ final class HarnessTabBody {
   }
 
   let conversationId: UUID
+  let origin: HarnessConversationOrigin
   private(set) var cwd: String {
     didSet { if cwd != oldValue { markBodyChanged() } }
   }
@@ -66,6 +67,7 @@ final class HarnessTabBody {
 
   init(
     conversationId: UUID,
+    origin: HarnessConversationOrigin = .manual,
     cwd: String,
     hostView: HarnessTabHostView,
     binding: HarnessTabBinding,
@@ -73,6 +75,7 @@ final class HarnessTabBody {
     rebind: Rebind? = nil
   ) {
     self.conversationId = conversationId
+    self.origin = origin
     self.cwd = cwd
     self.hostView = hostView
     self.binding = binding

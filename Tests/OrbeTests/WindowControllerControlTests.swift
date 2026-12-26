@@ -150,7 +150,8 @@ final class WindowControllerControlTests: OrbeTestCase {
       "rename_workspace": failure(wc.controlRenameWorkspace(workspaceId: unknown, name: "x")),
       "set_workspace_root": failure(
         wc.controlSetWorkspaceRoot(workspaceId: unknown, rootPath: "/")),
-      "spawn": failure(wc.controlSpawn(workspaceId: unknown, cwd: nil, command: nil)),
+      "spawn": failure(
+        wc.controlSpawn(workspaceId: unknown, cwd: nil, command: nil, openedByJob: false)),
       "close_tab": failure(wc.controlCloseTab(tabId: 999_999)),
       "focus_tab": failure(wc.controlFocusTab(tabId: 999_999)),
       "config_list": failure(wc.controlConfigList(workspaceId: unknown)),
@@ -180,27 +181,33 @@ final class WindowControllerControlTests: OrbeTestCase {
 
     let operations: KeyValuePairs<String, (key: String, run: (String) -> ControlError?)> = [
       "spawn": (
-        "cwd", { self.failure(wc.controlSpawn(workspaceId: nil, cwd: $0, command: nil)) }
+        "cwd",
+        {
+          self.failure(wc.controlSpawn(workspaceId: nil, cwd: $0, command: nil, openedByJob: false))
+        }
       ),
       "spawn_agent": (
         "cwd",
         {
           self.failure(
-            wc.controlSpawnAgent(command: "codex", workspaceId: nil, cwd: $0, prompt: nil))
+            wc.controlSpawnAgent(
+              command: "codex", workspaceId: nil, cwd: $0, prompt: nil, openedByJob: false))
         }
       ),
       "resume_agent": (
         "cwd",
         {
           self.failure(
-            wc.controlResumeAgent(command: "codex", sessionId: "s-1", workspaceId: nil, cwd: $0))
+            wc.controlResumeAgent(
+              command: "codex", sessionId: "s-1", workspaceId: nil, cwd: $0, openedByJob: false))
         }
       ),
       "set_workspace_root": (
         "rootPath", { self.failure(wc.controlSetWorkspaceRoot(workspaceId: main, rootPath: $0)) }
       ),
       "create_workspace": (
-        "rootPath", { self.failure(wc.controlCreateWorkspace(name: "new", rootPath: $0)) }
+        "rootPath",
+        { self.failure(wc.controlCreateWorkspace(name: "new", rootPath: $0, openedByJob: false)) }
       ),
     ]
     for (operation, (key, run)) in operations {
@@ -227,7 +234,10 @@ final class WindowControllerControlTests: OrbeTestCase {
           tabs: [TabState(cwd: "/private/tmp", agent: nil, explicitTitle: nil)])
       ])
     XCTAssertEqual(wc.activeTab?.cwd, "/private/tmp", "前提: アクティブタブの cwd はホームと別")
-    guard case .success(let value) = wc.controlCreateWorkspace(name: "proj", rootPath: nil) else {
+    guard
+      case .success(let value) = wc.controlCreateWorkspace(
+        name: "proj", rootPath: nil, openedByJob: false)
+    else {
       return XCTFail("rootPath 省略の作成は success")
     }
     XCTAssertEqual(
@@ -243,7 +253,8 @@ final class WindowControllerControlTests: OrbeTestCase {
         WorkspaceState(name: "bg", rootPath: "/tmp/bg-root", activeTab: 0, tabs: []),
       ])
     let bgId = try XCTUnwrap(workspaceUUID(row(wc, name: "bg")?["id"]))
-    let tabId = try wc.controlSpawn(workspaceId: bgId, cwd: nil, command: nil).get()
+    let tabId = try wc.controlSpawn(workspaceId: bgId, cwd: nil, command: nil, openedByJob: false)
+      .get()
     let tab = try wc.controlListTabs(workspaceId: nil).get().first { $0["tabId"] as? Int == tabId }
     XCTAssertEqual(
       tab?["cwd"] as? String, "/tmp/bg-root", "対象（背景）WS の rootPath で開く")
