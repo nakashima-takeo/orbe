@@ -151,4 +151,109 @@ extension ExplorerScrollTests {
       until: { self.isCentered(inputID, in: scrollView, tree: hosted.tree) },
       "絞り込み中に名前の変更を始めると絞り込みを解き、入力行を一覧の中ほどへ送る")
   }
+
+  func testClearingSelectionWhileHiddenAtTopSyncsScrolledSelectionWithoutScrolling() throws {
+    let (hosted, initial) = try hostExplorer(folderCount: 40, opening: "d20/f.txt")
+    pumpMain(
+      until: { self.isCentered("d20/f.txt", in: initial, tree: hosted.tree) },
+      "前提: 選択行が中ほどに出る")
+    scroll(initial, to: 0)
+    XCTAssertEqual(initial.documentVisibleRect.minY, 0, "前提: 先頭へ戻す")
+
+    let outside = try caseFile("outside-top.txt", "out")
+    let cleared = try hideAndShow(hosted, from: initial) {
+      _ = try hosted.tab.group.editor.open(outside, as: .pinned)
+      XCTAssertNil(hosted.tree.selected, "前提: 隠蔽中に根の外を開いて選択が外れる")
+    }
+    pumpMain(
+      until: {
+        guard let document = cleared.documentView else { return false }
+        return document.frame.height > cleared.documentVisibleRect.height * 2
+      }, "前提: 先頭のまま再表示されたツリーが溢れる")
+    flush(hosted.window)
+    nextTurn()
+    XCTAssertEqual(cleared.documentVisibleRect.minY, 0, "前提: スクロールせずに先頭に留まる")
+
+    let reopened = try hideAndShow(hosted, from: cleared) {
+      _ = try hosted.tab.group.editor.open(
+        hosted.dir.appendingPathComponent("d20/f.txt"), as: .pinned)
+      XCTAssertEqual(hosted.tree.selected, "d20/f.txt")
+    }
+    pumpMain(
+      until: { self.isCentered("d20/f.txt", in: reopened, tree: hosted.tree) },
+      "先頭で隠蔽中に選択が外れ、スクロールせず再隠蔽して同じファイルを開き直すと中ほどへ送る")
+  }
+
+  func testClearingSelectionWhileVisibleCancelsPendingSelectionReveal() throws {
+    let (hosted, scrollView) = try hostExplorer(folderCount: 40, files: ["d30/c.txt"])
+    XCTAssertEqual(scrollView.documentVisibleRect.minY, 0, "前提: 先頭にいる")
+
+    let outside = try caseFile("outside-cancel.txt", "out")
+    _ = try hosted.tab.group.editor.open(
+      hosted.dir.appendingPathComponent("d30/c.txt"), as: .pinned)
+    hosted.pane.sideHost.layoutSubtreeIfNeeded()
+    XCTAssertEqual(hosted.tree.selected, "d30/c.txt", "前提: 画面外行が選ばれる")
+    XCTAssertEqual(scrollView.documentVisibleRect.minY, 0, "前提: 保留移動の適用前である")
+
+    _ = try hosted.tab.group.editor.open(outside, as: .pinned)
+    hosted.pane.sideHost.layoutSubtreeIfNeeded()
+    XCTAssertNil(hosted.tree.selected, "前提: 保留適用前に選択が外れる")
+
+    nextTurn()
+    flush(hosted.window)
+    nextTurn()
+    XCTAssertEqual(
+      scrollView.documentVisibleRect.minY, 0,
+      "選択解除で保留中の選択移動が取り消され、解除済みの行へ送られない")
+  }
+
+  private func hostUnloadedExplorerOnTabFace(
+    in dir: URL, opening: String?
+  ) throws -> (WorkspaceTab, NSWindow) {
+    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    if let opening {
+      _ = try tab.group.editor.open(dir.appendingPathComponent(opening), as: .pinned)
+    }
+    let window = OrbeWindowFake(
+      contentRect: NSRect(x: 0, y: 0, width: 900, height: 240),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    holdUntilTestEnds(window)
+    window.contentView = tab.group.view
+    tab.group.view.show(.tab, animated: false)
+    tab.group.view.layoutSubtreeIfNeeded()
+    flush(window)
+    nextTurn()
+    return (tab, window)
+  }
+
+  func testSelectionChangeBeforeInitialLoadStillCentersOnFirstShow() throws {
+    let dir = TestScratch.caseDir.appendingPathComponent("unloaded-change-\(UUID().uuidString)")
+    try makeDirectories(in: dir, count: 40)
+    let firstFile = dir.appendingPathComponent("d05/a.txt")
+    let secondFile = dir.appendingPathComponent("d25/b.txt")
+    try "a\n".write(to: firstFile, atomically: true, encoding: .utf8)
+    try "b\n".write(to: secondFile, atomically: true, encoding: .utf8)
+
+    for initialOpening in [nil, "d05/a.txt"] as [String?] {
+      let (tab, window) = try hostUnloadedExplorerOnTabFace(in: dir, opening: initialOpening)
+      let pane = tab.group.view.editor
+      XCTAssertNotNil(explorerScrollView(in: pane), "前提: エクスプローラーが未読込のままマウントされている")
+      XCTAssertFalse(pane.tree.hasLoadedEntries, "前提: 端末面の間は一覧を読み込まない")
+
+      _ = try tab.group.editor.open(secondFile, as: .pinned)
+      flush(window)
+      nextTurn()
+      XCTAssertFalse(pane.tree.hasLoadedEntries, "前提: 選択変更後もまだ未読込")
+
+      tab.group.view.show(.editor, animated: false)
+      tab.group.view.layoutSubtreeIfNeeded()
+      pumpMain(
+        until: {
+          guard pane.tree.hasLoadedEntries,
+            let scroll = self.explorerScrollView(in: pane)
+          else { return false }
+          return self.isCentered("d25/b.txt", in: scroll, tree: pane.tree)
+        }, "未読込の間に選択が付いた・替わった場合も初回表示で中ほどへ送られる")
+    }
+  }
 }

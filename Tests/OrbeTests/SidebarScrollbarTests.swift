@@ -210,13 +210,16 @@ final class SidebarScrollbarTests: OrbeTestCase {
     pumpMain(
       until: {
         guard let scroll = self.scrollView(in: pane.sideHost),
-          scroll !== active, scroll !== pane.searchResults
+          scroll !== active, scroll !== pane.searchResults,
+          let document = scroll.documentView
         else { return false }
-        return scroll.documentVisibleRect.minY == 0
-      }, "先頭へ戻した直後に隠しても先頭に留まる")
+        return document.frame.height > scroll.documentVisibleRect.height * 2
+      }, "先頭へ戻した直後に隠してもツリーが溢れるまで作り直される")
+    let rebuilt = try XCTUnwrap(scrollView(in: pane.sideHost))
+    flush(tree.window)
     nextTurn()
     XCTAssertEqual(
-      scrollView(in: pane.sideHost)?.documentVisibleRect.minY, 0, "次ターンでも古い位置へ引き戻されない")
+      rebuilt.documentVisibleRect.minY, 0, "先頭へ戻した直後に隠しても古い位置へ引き戻されない")
   }
 
   func testTheFirstTreeShowsTheRowOfTheCurrentDocument() throws {
