@@ -52,6 +52,11 @@ extension TerminalSettings {
     return trimmed.isEmpty ? "/tmp" : trimmed
   }
 
+  static var ghosttyCommit: String? {
+    let parts = ghosttyVersion.split(separator: "+", maxSplits: 1)
+    return parts.count > 1 ? String(parts[1]) : nil
+  }
+
   private static var ghosttyVersion: String {
     let info = ghostty_info()
     let version = UnsafeRawBufferPointer(start: info.version, count: Int(info.version_len))

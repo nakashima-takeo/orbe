@@ -1,9 +1,11 @@
 import AppKit
 import GhosttyKit
+import OrbeTerminalCore
 
 final class GhosttySurface {
   private(set) var ptr: ghostty_surface_t?
   let view: SurfaceView
+  private let connection: HostTerminalConnection?
   var onEvent: ((TerminalEvent) -> Void)?
 
   static func from(_ userdata: UnsafeMutableRawPointer) -> GhosttySurface {
@@ -12,11 +14,8 @@ final class GhosttySurface {
 
   init?(_ launch: TerminalLaunch, in view: SurfaceView) {
     self.view = view
-    var sc = ghostty_surface_config_new()
-    sc.platform_tag = GHOSTTY_PLATFORM_MACOS
-    sc.platform.macos.nsview = Unmanaged.passUnretained(view).toOpaque()
-    sc.userdata = Unmanaged.passUnretained(self).toOpaque()
-    sc.scale_factor = view.backingScale
+    connection = nil
+    var sc = configuration
 
     var owned: [UnsafeMutablePointer<CChar>] = []
     defer { owned.forEach { free($0) } }
@@ -36,14 +35,42 @@ final class GhosttySurface {
       return ghostty_surface_new(Ghostty.shared.app, &sc)
     }
     guard let created else { return nil }
-    ptr = created
-    Ghostty.shared.register(created, as: self)
+    register(created)
+  }
+
+  init?(_ connection: HostTerminalConnection, in view: SurfaceView) {
+    self.view = view
+    self.connection = connection
+    var external = ghostty_surface_external_s()
+    external.userdata = Unmanaged.passUnretained(connection).toOpaque()
+    external.write_cb = { userdata, bytes, count in
+      HostTerminalConnection.from(userdata!).write(
+        Array(UnsafeRawBufferPointer(start: bytes, count: Int(count))))
+    }
+    external.resize_cb = { userdata, columns, rows, cellWidth, cellHeight in
+      HostTerminalConnection.from(userdata!).resize(
+        TerminalSize(columns: columns, rows: rows, cellWidth: cellWidth, cellHeight: cellHeight))
+    }
+    external.clear_cb = { HostTerminalConnection.from($0!).clear() }
+    external.reset_cb = { HostTerminalConnection.from($0!).reset() }
+    let created: ghostty_surface_t? = withUnsafePointer(to: external) {
+      var sc = configuration
+      sc.external = $0
+      return ghostty_surface_new(Ghostty.shared.app, &sc)
+    }
+    guard let created else { return nil }
+    register(created)
   }
 
   deinit {
     guard let ptr else { return }
     Ghostty.shared.unregister(ptr)
     ghostty_surface_free(ptr)
+  }
+
+  func reportFromOutput(_ event: TerminalEvent) {
+    // 端末ホストにつないだ端末では、同じ出力を読んだ端末ホストが伝える。
+    if connection == nil { onEvent?(event) }
   }
 
   func paste(_ text: String) {
@@ -95,5 +122,25 @@ final class GhosttySurface {
   func performBinding(_ action: String) {
     guard let ptr else { return }
     action.withCString { _ = ghostty_surface_binding_action(ptr, $0, UInt(action.utf8.count)) }
+  }
+
+  private var configuration: ghostty_surface_config_s {
+    var sc = ghostty_surface_config_new()
+    sc.platform_tag = GHOSTTY_PLATFORM_MACOS
+    sc.platform.macos.nsview = Unmanaged.passUnretained(view).toOpaque()
+    sc.userdata = Unmanaged.passUnretained(self).toOpaque()
+    sc.scale_factor = view.backingScale
+    return sc
+  }
+
+  private func register(_ created: ghostty_surface_t) {
+    ptr = created
+    Ghostty.shared.register(created, as: self)
+  }
+}
+
+extension HostTerminalConnection {
+  fileprivate static func from(_ userdata: UnsafeMutableRawPointer) -> HostTerminalConnection {
+    Unmanaged<HostTerminalConnection>.fromOpaque(userdata).takeUnretainedValue()
   }
 }
