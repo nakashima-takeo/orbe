@@ -7,7 +7,7 @@ public enum HostMessage: Equatable, Sendable {
   case refused(Refusal)
   case state(TerminalState)
   case snapshot([UInt8])
-  case snapshotEnd
+  case screenEnd
   case output([UInt8])
   case title(String)
   case workingDirectory(String)
@@ -47,7 +47,7 @@ extension HostMessage {
     case refused = 132
     case state = 133
     case snapshot = 134
-    case snapshotEnd = 135
+    case screenEnd = 135
     case output = 136
     case title = 137
     case workingDirectory = 138
@@ -63,7 +63,7 @@ extension HostMessage {
     case .refused(let refusal): [Self.frame(.refused, WireRefusal(value: refusal))]
     case .state(let state): [Self.frame(.state, WireState(value: state))]
     case .snapshot(let bytes): Frame.chunks(kind: Kind.snapshot.rawValue, bytes)
-    case .snapshotEnd: [Frame(kind: Kind.snapshotEnd.rawValue, payload: [])]
+    case .screenEnd: [Frame(kind: Kind.screenEnd.rawValue, payload: [])]
     case .output(let bytes): Frame.chunks(kind: Kind.output.rawValue, bytes)
     case .title(let title): [Self.frame(.title, WireTitle(title: title))]
     case .workingDirectory(let path):
@@ -90,7 +90,7 @@ extension HostMessage {
       case .refused: content(WireRefusal.self).map { .refused($0.value) }
       case .state: content(WireState.self).map { .state($0.value) }
       case .snapshot: .snapshot(frame.payload)
-      case .snapshotEnd: .snapshotEnd
+      case .screenEnd: .screenEnd
       case .output: .output(frame.payload)
       case .title: content(WireTitle.self).map { .title($0.title) }
       case .workingDirectory:

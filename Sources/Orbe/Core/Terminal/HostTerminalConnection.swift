@@ -85,22 +85,23 @@ final class HostTerminalConnection: @unchecked Sendable {
     connection.close()
   }
 
-  func startScreen(size: TerminalSize?, onMessage: @escaping (HostMessage) -> Void) {
+  func startScreen(onMessage: @escaping (HostMessage) -> Void) {
     receiveQueue.async { [self] in
       onScreenMessage = onMessage
-      requestScreen(size: size)
+      awaitsScreen = true
     }
   }
 
   func requestScreen(size: TerminalSize?, as encoding: ScreenEncoding? = nil) {
-    dispatchPrecondition(condition: .onQueue(receiveQueue))
-    awaitsScreen = true
+    receiveQueue.async { [self] in awaitsScreen = true }
     send { .requestScreen(size: size, encoding: encoding ?? $0) }
   }
 
   func stopScreen(completion: @escaping () -> Void) {
     receiveQueue.async { [self] in
       onScreenMessage = nil
+      awaitsScreen = false
+      if let unshownExit { finish(with: unshownExit) }
       DispatchQueue.main.async(execute: completion)
     }
   }
@@ -140,18 +141,18 @@ final class HostTerminalConnection: @unchecked Sendable {
       report(.workingDirectory(state.workingDirectory))
     case .title(let title): report(.title(title))
     case .workingDirectory(let path): report(.workingDirectory(path))
-    case .snapshotEnd, .output: awaitsScreen = false
+    case .screenEnd: awaitsScreen = false
     case .exited(let exit):
       unshownExit = exit
       if !awaitsScreen { finish(with: exit) }
       return
-    case .snapshot, .passwordInput: break
+    case .snapshot, .output, .passwordInput: break
     }
     onScreenMessage?(message)
+    if case .screenEnd = message, let unshownExit { finish(with: unshownExit) }
   }
 
   private func receiveEnd() {
-    // 画面を求める前に終わった端末では、端末ホストは、終了の後に最後の画面を送り、送り終えると接続を閉じる。
     if let unshownExit { finish(with: unshownExit) } else { report(.disconnected) }
   }
 

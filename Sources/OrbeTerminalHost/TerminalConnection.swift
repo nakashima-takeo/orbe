@@ -113,10 +113,12 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   }
 
   private static func frames(of screen: [UInt8], as encoding: ScreenEncoding) -> [Frame] {
-    switch encoding {
-    case .snapshot: HostMessage.snapshot(screen).frames + HostMessage.snapshotEnd.frames
-    case .vt: HostMessage.output(screen).frames
-    }
+    let content: HostMessage =
+      switch encoding {
+      case .snapshot: .snapshot(screen)
+      case .vt: .output(screen)
+      }
+    return content.frames + HostMessage.screenEnd.frames
   }
 
   private func reply(_ message: HostMessage) {

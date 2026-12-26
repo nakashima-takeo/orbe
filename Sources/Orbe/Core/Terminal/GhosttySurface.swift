@@ -5,7 +5,7 @@ import OrbeTerminalCore
 final class GhosttySurface {
   private(set) var ptr: ghostty_surface_t?
   let view: SurfaceView
-  private let connection: HostTerminalConnection?
+  private let screen: HostScreen?
   var onEvent: ((TerminalEvent) -> Void)?
 
   static func from(_ userdata: UnsafeMutableRawPointer) -> GhosttySurface {
@@ -14,7 +14,7 @@ final class GhosttySurface {
 
   init?(_ launch: TerminalLaunch, in view: SurfaceView) {
     self.view = view
-    connection = nil
+    screen = nil
     var sc = configuration
 
     var owned: [UnsafeMutablePointer<CChar>] = []
@@ -38,21 +38,21 @@ final class GhosttySurface {
     register(created)
   }
 
-  init?(_ connection: HostTerminalConnection, in view: SurfaceView) {
+  init?(_ screen: HostScreen, in view: SurfaceView) {
     self.view = view
-    self.connection = connection
+    self.screen = screen
     var external = ghostty_surface_external_s()
-    external.userdata = Unmanaged.passUnretained(connection).toOpaque()
+    external.userdata = Unmanaged.passUnretained(screen).toOpaque()
     external.write_cb = { userdata, bytes, count in
-      HostTerminalConnection.from(userdata!).write(
+      HostScreen.from(userdata!).connection.write(
         Array(UnsafeRawBufferPointer(start: bytes, count: Int(count))))
     }
     external.resize_cb = { userdata, columns, rows, cellWidth, cellHeight in
-      HostTerminalConnection.from(userdata!).resize(
+      HostScreen.from(userdata!).resize(
         TerminalSize(columns: columns, rows: rows, cellWidth: cellWidth, cellHeight: cellHeight))
     }
-    external.clear_cb = { HostTerminalConnection.from($0!).clear() }
-    external.reset_cb = { HostTerminalConnection.from($0!).reset() }
+    external.clear_cb = { HostScreen.from($0!).connection.clear() }
+    external.reset_cb = { HostScreen.from($0!).connection.reset() }
     let created: ghostty_surface_t? = withUnsafePointer(to: external) {
       var sc = configuration
       sc.external = $0
@@ -70,7 +70,7 @@ final class GhosttySurface {
 
   func reportFromOutput(_ event: TerminalEvent) {
     // 端末ホストにつないだ端末では、同じ出力を読んだ端末ホストが伝える。
-    if connection == nil { onEvent?(event) }
+    if screen == nil { onEvent?(event) }
   }
 
   func paste(_ text: String) {
@@ -139,8 +139,8 @@ final class GhosttySurface {
   }
 }
 
-extension HostTerminalConnection {
-  fileprivate static func from(_ userdata: UnsafeMutableRawPointer) -> HostTerminalConnection {
-    Unmanaged<HostTerminalConnection>.fromOpaque(userdata).takeUnretainedValue()
+extension HostScreen {
+  fileprivate static func from(_ userdata: UnsafeMutableRawPointer) -> HostScreen {
+    Unmanaged<HostScreen>.fromOpaque(userdata).takeUnretainedValue()
   }
 }
