@@ -99,7 +99,9 @@ final class GitWorktreeExcludeTests: OrbeTestCase {
       worktreeRoot: "/g/か\u{3099}",
       parentIsNew: true)
     XCTAssertEqual(nfdRootVsCombiningSlashPath?.relativePath, "\u{0301}wt")
+  }
 
+  func testRejectsRootEmptyAndRelativeWorktreeRoot() {
     XCTAssertNil(
       GitWorktreeExclude.entry(
         worktreePath: "/g/orbe/wt/feat-x", worktreeRoot: "/", parentIsNew: true))
