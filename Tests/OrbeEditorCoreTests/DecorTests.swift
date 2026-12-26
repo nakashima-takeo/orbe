@@ -141,16 +141,9 @@ final class DecorTests: XCTestCase {
         "https://example.org/search?a[0]=1",
       ],
       "未対応の閉じ括弧で走査を打ち切り後続 URL を分離し、均衡した角括弧は保持する")
-    XCTAssertTrue(LinkDetector.isTerminator("、"))
-    XCTAssertTrue(LinkDetector.isTerminator("）"))
-    XCTAssertFalse(LinkDetector.isTerminator("a"))
-    XCTAssertTrue(LinkDetector.isTrailingPunctuation(";"))
-    XCTAssertFalse(LinkDetector.isTrailingPunctuation("*"))
-    XCTAssertTrue(LinkDetector.isSchemeByte(UInt8(ascii: "+")))
-    XCTAssertFalse(LinkDetector.isSchemeByte(UInt8(ascii: "_")))
     XCTAssertEqual(
-      urls("https://a.b/c_d_ https://a.b/c&gt;"),
-      ["https://a.b/c_d_", "https://a.b/c&gt"],
+      urls("https://a.b/c_d_ https://a.b/c* https://a.b/c~ https://a.b/c&gt;"),
+      ["https://a.b/c_d_", "https://a.b/c*", "https://a.b/c~", "https://a.b/c&gt"],
       "エディター面の links は Markdown デリミタや HTML 実体参照名を削らない")
   }
 
