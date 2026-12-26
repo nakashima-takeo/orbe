@@ -70,7 +70,8 @@ final class HarnessConversationStore {
     unsavedChanges = [:]
     cancelSaveRetry?()
     cancelSaveRetry = nil
-    clearPendingComposerDrafts()
+    pendingComposerDrafts.removeAll()
+    cancelComposerDraftTimer()
   }
 
   static let composerDraftSaveDelay: TimeInterval = 1.0
@@ -85,15 +86,14 @@ final class HarnessConversationStore {
     }
   }
 
-  func clearPendingComposerDrafts() {
-    pendingComposerDrafts.removeAll()
+  func cancelComposerDraftTimer() {
     cancelComposerDraftSave?()
     cancelComposerDraftSave = nil
   }
 
   func removePendingComposerDraft(scope: HarnessConversationScope) {
     pendingComposerDrafts.removeValue(forKey: scope)
-    if pendingComposerDrafts.isEmpty { clearPendingComposerDrafts() }
+    if pendingComposerDrafts.isEmpty { cancelComposerDraftTimer() }
   }
 
   @discardableResult

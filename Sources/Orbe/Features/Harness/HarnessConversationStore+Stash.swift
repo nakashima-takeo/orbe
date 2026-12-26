@@ -53,13 +53,16 @@ extension HarnessConversationStore {
   }
 
   func flushPendingComposerDrafts() {
+    cancelComposerDraftTimer()
     let pending = pendingComposerDrafts
-    clearPendingComposerDrafts()
     guard !pending.isEmpty else { return }
-    writeDraftData("save composer drafts") { database in
+    let saved = writeDraftData("save composer drafts") { database in
       for (scope, draft) in pending {
         try database.replaceComposerDraft(draft, scope: scope)
       }
+    }
+    if saved {
+      for scope in pending.keys { removePendingComposerDraft(scope: scope) }
     }
   }
 
@@ -98,15 +101,18 @@ extension HarnessConversationStore {
     }
   }
 
+  @discardableResult
   private func writeDraftData(
     _ operation: String, _ change: (HarnessConversationDatabase) throws -> Void
-  ) {
-    guard let database else { return }
+  ) -> Bool {
+    guard let database else { return false }
     do {
       try database.transaction { try change(database) }
+      return true
     } catch {
       NSLog("%@", "[harness] failed to \(operation): \(error)")
       faultIfBroken(error)
+      return false
     }
   }
 }

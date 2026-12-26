@@ -48,6 +48,37 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(try database.loadComposerDraft(scope: .home), "ホーム")
   }
 
+  func testFailedDraftFlushRetainsEditsAndDeletionsForSyncAndShutdown() throws {
+    let clock = ManualClock()
+    let store = HarnessConversationStore(
+      opening: HarnessConversationPersistence.open(), clock: clock.makeTimers().clock)
+    let id = UUID()
+    let scope = HarnessConversationScope.conversation(id)
+    do {
+      let database = try store.requireDatabase()
+      try database.upsertComposerDraft("消去前", scope: .home)
+      store.scheduleComposerDraftSave(nil, scope: .home)
+      store.scheduleComposerDraftSave("改稿", scope: scope)
+      try database.db.exec("PRAGMA query_only = ON")
+      clock.advance(by: HarnessConversationStore.composerDraftSaveDelay)
+      XCTAssertEqual(clock.scheduled, [])
+      XCTAssertEqual(try database.loadComposerDraft(scope: .home), "消去前")
+      XCTAssertNil(try database.loadComposerDraft(scope: scope))
+      XCTAssertNil(try store.loadComposerDraft(scope: .home))
+      XCTAssertEqual(try store.loadComposerDraft(scope: scope), "改稿")
+
+      try database.db.exec("PRAGMA query_only = OFF")
+      _ = seedConversation(in: store, id: id.uuidString)
+      XCTAssertEqual(try database.loadComposerDraft(scope: scope), "改稿")
+      XCTAssertEqual(try database.loadComposerDraft(scope: .home), "消去前")
+    }
+    store.close()
+    let reopened = openStore()
+    defer { reopened.close() }
+    XCTAssertNil(try reopened.loadComposerDraft(scope: .home))
+    XCTAssertEqual(try reopened.loadComposerDraft(scope: scope), "改稿")
+  }
+
   func testUnstartedConversationKeepsDraftsAcrossRestartAndFirstSync() throws {
     let id = UUID()
     let scope = HarnessConversationScope.conversation(id)
