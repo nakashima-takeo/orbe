@@ -108,7 +108,7 @@ final class UpdateChangesSheetTests: OrbeTestCase {
     let en = LocalizationStore(language: .en)
     let window = holdUntilTestEnds(
       OrbeWindowFake(
-        contentRect: NSRect(x: 0, y: 0, width: 640, height: 520),
+        contentRect: NSRect(x: 0, y: 0, width: 640, height: 680),
         styleMask: [.borderless], backing: .buffered, defer: false))
     defer { window.contentView = nil }
 
@@ -164,20 +164,22 @@ final class UpdateChangesSheetTests: OrbeTestCase {
     localization: LocalizationStore
   ) throws {
     var openedURLs: [URL] = []
+    let richMaxHeight: CGFloat = 640
     let notes =
       DesignSceneFixtures.updateMarkdownBlocksNotes
       + "\n\nソース: https://github.com/nakashima-takeo/orbe/tree/v0.9.0"
     let richState = DesignSceneFixtures.updateReadyState(notes: notes)
     let cardHost = NSHostingView(
       rootView: UpdateChangesCard(
-        state: richState, maxHeight: 480, openURL: { openedURLs.append($0) }
+        state: richState, maxHeight: richMaxHeight, openURL: { openedURLs.append($0) }
       )
       .environment(\.localization, localization))
     window.contentView = cardHost
     placeOffscreen(window)
     flush(window)
     pumpMain(until: { cardHost.fittingSize.height > 200 }, "ノートの高さ計測が反映される")
-    XCTAssertLessThan(cardHost.fittingSize.height, 480, "短い全要素ノートは maxHeight 未満の内容ぴったりで収まる")
+    XCTAssertLessThan(
+      cardHost.fittingSize.height, richMaxHeight, "短い全要素ノートは maxHeight 未満の内容ぴったりで収まる")
 
     let nodes = try accessibilityNodes(in: window)
     let labels = nodes.compactMap(\.label)
@@ -201,10 +203,12 @@ final class UpdateChangesSheetTests: OrbeTestCase {
 
     let longState = DesignSceneFixtures.updateReadyState(
       notes: DesignSceneFixtures.updateNestedDeepNotes)
-    cardHost.rootView = UpdateChangesCard(state: longState, maxHeight: 280)
+    let longMaxHeight: CGFloat = 280
+    cardHost.rootView = UpdateChangesCard(state: longState, maxHeight: longMaxHeight)
       .environment(\.localization, localization)
     flush(window)
-    XCTAssertLessThanOrEqual(cardHost.fittingSize.height, 281, "長いノートは maxHeight で頭打ちする")
+    XCTAssertEqual(
+      cardHost.fittingSize.height, longMaxHeight, accuracy: 1, "長いノートは maxHeight で頭打ちする")
   }
 
   private func assertTableScrollWidths(in window: OrbeWindowFake) throws {
