@@ -1,7 +1,7 @@
 ---
 title: Orbe CLI（orb）
 description: タブ内・外から Orbe 自身の設定/ワークスペース/タブ/エージェント/セッション/ハーネスの拡張と設定/カレンダー/ジョブを操作する `orb` CLI。config/ws/tab/agent（spawn・resume・prompt）/session/harness/calendar/job/wait サブコマンド・socket 文脈解決・終了コード契約
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Orbe CLI（`orb`）
@@ -68,8 +68,10 @@ updated: 2026-12-26
 - `orb harness plugin list [--workspace <id|current>] [--dir <absPath>] [--json]` … 1 行 1 プラグイン（`名前 由来 状態 有効・無効 上書きの関係 要素数…` のタブ区切り）。カタログに無いプラグインへの DB の設定も、由来の列に `orphaned` / `unknown` を出して末尾に並べる。`orphaned` はユーザー層と対象ディレクトリ（`--dir`、省略時は workspace の rootPath）のリポジトリ層に見当たらないことを示し、他リポジトリや別 worktree での使用は判定しない。DB の設定は名前で全リポジトリに効くため、それらで使っていないことを確かめたうえで `plugin unset` で消せる。
 - `orb harness plugin enable|disable|unset <plugin> [--workspace <id|current>] [--json]` … `--workspace` 無しは global を書く。`unset` は workspace の上書きの解除、global では既定（有効）へ戻す。
 - `orb harness role list [--workspace <id|current>] [--dir <absPath>] [--json]` … 1 行 1 ロールの `名前 由来 状態 上書きの関係 説明` のタブ区切り。
-- `orb harness priority list [--json]` … アプリ全体の優先順を、1 行 1 候補の `順位 CLI モデル` のタブ区切りで出す。未設定なら何も出さない。
-- `orb harness priority set <cli>:<model>... [--json]` … 優先順を、渡した候補の並びへ置き換える。候補は最初の `:` で CLI 名とモデル名に分ける。1 つも渡さなければ usage エラー（exit 2）。
+- `orb harness priority list [--json]` … アプリ全体の優先順を、1 行 1 候補の `順位 CLI モデル 用途メモ` のタブ区切りで出す（メモが無ければ `-`）。未設定なら何も出さない。
+- `orb harness priority set <cli>:<model>... [--json]` … 優先順を、渡した候補の並びへ置き換える。候補は最初の `:` で CLI 名とモデル名に分ける。候補はメモなしになる。
+- `orb harness priority set (--file <path> | --stdin) [--json]` … 優先順を、JSON の配列 `[{"cli", "model", "note"?}]` で置き換える。空の配列は解除（`unset: priority`）。候補の引数・`--file`・`--stdin` のどれか 1 つだけを渡す。どれも無い・2 つ以上・読めない・配列でないは usage エラー（exit 2）、要素の誤りは制御 API の拒否（exit 1）。
+- `orb harness priority note <cli>:<model> (--text <note> | --stdin | --clear) [--json]` … 優先順にある候補 1 つの用途メモを書き換える（`--clear` は消す）。`--text`・`--stdin`・`--clear` のちょうど 1 つを渡す（違えば exit 2）。`--stdin` は末尾の改行を 1 つだけ除く（`echo` の出力をそのまま渡せるように）。残った改行は制御 API が拒否する。保存した値を `ok: <cli>:<model>` とメモのタブ区切りで、メモが無くなれば `cleared: <cli>:<model>` を出す。
 - `orb harness priority unset [--json]` … 優先順を消す。
 - `orb harness trust list [--json]` … 信頼の記録を `種別 パス 信頼した時刻` のタブ区切りで出す。workspace の場所を根拠にした信頼は含めない。
 - `orb harness trust revoke <absPath> [--kind <git|directory>] [--json]` … 信頼を取り消す。`trust list` のパスも、削除済みのリポジトリのディレクトリも渡せる。渡したディレクトリに信頼がなお効いていれば（`stillTrustedScope`）、人間向け出力に、そのスコープを 1 行添える。別種のスコープの記録が残っているときは、それを取り消すコマンドも示す。[workspace の場所](../platform/workspace.md#信頼の根拠)を根拠に信頼が続いているときは、取り消せないので、workspace の場所であることを示す。信頼を記録できるのは信頼の確認カードと設定パレットだけで、`orb` からはできない。
