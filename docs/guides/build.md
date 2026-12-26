@@ -1,7 +1,7 @@
 ---
 title: ビルド手順
 description: Orbe.app の生成・起動まで。前提ツール・ghostty の pin と改造・チャネル・lint / format
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # ビルド手順
@@ -37,10 +37,10 @@ sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
 - 配布物は、1 回のビルドから作る 2 つの zip（ReleaseFast・arm64）。どちらも配布物自身の帰属表記（`NOTICE`・`licenses/`）を持つ。焼き方は fork の `orbe/build.sh` が持つ。
   - `GhosttyKit.zip`: `GhosttyKit.xcframework`、`share/{ghostty,terminfo}`、`fonts/`（JetBrains Mono Nerd Font 4 本）。`Orbe` 本体がリンクし、`.app` に同梱する。
   - `GhosttyVt.zip`: `GhosttyVt.xcframework`。`OrbeTests` だけがリンクする。
-- 改造は、元にした上流の版ごとのブランチ（上流 1.4.0 なら `external-pty/1.4.0`）に、機能ごとのコミットで積む。fork の `main` は、上流の追従と配布物の作り方だけを持つ。上流の次の版へは、このコミット列をリベースする。
-- GhosttyKit か GhosttyVt を import するターゲットには、`Package.swift` の `cSettings: ghosttyCSettings` を付ける。付けないと、pin を変えた後のビルドが `module.modulemap has been modified since the module file … was built` で失敗するか、成功しても、前の配布物のヘッダーの構造体で動き、メモリを壊すことがある。
+- 改造は、元にした上流の版ごとのブランチ（上流 1.4.0 なら `external-pty/1.4.0`）に、機能ごとのコミットで積む。fork の `main` には改造を入れない。`main` が上流と違うのは、配布物を作る仕組み（`orbe/` と workflow）だけ。
+- `Package.swift` は、配布物の checksum（手元の zip なら path）を、全ターゲットのコンパイル引数に入れる——直接 import しないターゲットも配布物のモジュールを読むので、1 つでも抜けると、pin を変えた後に前の配布物のヘッダーで動き、メモリを壊すことがあるため。
 - pin を進める:
-  1. 新しい SHA が fork に無ければ、上流の追従（fork の `orbe/README.md`）か、改造のブランチの push で fork に入れる。
+  1. 改造のブランチを fork に push する。pin にする SHA は、いつもこのブランチのコミットのもの。上流の新しい版へ上げるときは、先に上流に追従し（fork の `orbe/README.md`）、改造のコミット列をその版へリベースしたブランチを push する。
   2. 所有者のトークン（手元の `gh` の認証）で tag を打つ。workflow の GITHUB_TOKEN は、workflow ファイルが既定ブランチと違うコミットに tag を作れないため。
      ```bash
      gh api repos/nakashima-takeo/ghostty/git/refs -f ref=refs/tags/ghosttykit-<40 桁 SHA> -f sha=<40 桁 SHA>
@@ -107,7 +107,7 @@ GHOSTTY_RESOURCES_DIR="$PWD/.build/artifacts/$(basename "$PWD" | tr '[:upper:]' 
 
 1. fork を `git clone --no-tags https://github.com/nakashima-takeo/ghostty.git` で取り、pin の SHA からブランチを切って改造する。タグを取らないのは、ghostty の build が HEAD に付いたタグをリリースの版とみなし、焼いたコミットに付く fork の Release タグで止まるため。
 2. fork の `main` の `orbe/build.sh <改造したソース> <出力フォルダー>` で、フォルダーに `GhosttyKit.zip` と `GhosttyVt.zip` を作る。ソースが `orbe/` を含まないときは、`main` の checkout（または `git worktree`）から build.sh を実行する。公開前と同じ検証は `orbe/verify/check.sh <GhosttyKit.zip> <GhosttyVt.zip> <焼いたコミットの 40 桁 SHA>` で行う。
-3. Orbe の `Package.swift` の GhosttyKit と GhosttyVt を、一時的に `binaryTarget(name:path:)` で 2 つの zip（相対パス）に差し替え、`swift build` か `build-app.sh` を実行する。zip を作り直せば次のビルドで再展開される。差し替えはコミットしない。
+3. Orbe の `Package.swift` の GhosttyKit と GhosttyVt を、一時的に `binaryTarget(name:path:)` で 2 つの zip（相対パス）に差し替え、`swift build` か `build-app.sh` を実行する。zip を作り直せば次のビルドで再展開される。前に作った zip と切り替えて試すときは、上書きせずに別の path に置く（同じ path の zip を古いものに替えると、替える前のヘッダーが使われることがある）。差し替えはコミットしない。
 
 改造を pin にするときは、ブランチを fork に push し、その SHA で「pin を進める」の 2 から従う。
 
