@@ -2,6 +2,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
@@ -42,9 +43,23 @@ static int init_exec_options(struct exec_options *options) {
   return failure;
 }
 
+static int allocate_pty(struct winsize *size, int *master, int *slave) {
+  // PTY を同時に開くと、macOS は番号の取り合いに負けた側の分を開き直し、10 回で諦めて EREDRIVEOPEN（公開のヘッダーに無い値）を返す。
+  static const int lost_race = -6;
+  static pthread_mutex_t turn = PTHREAD_MUTEX_INITIALIZER;
+  pthread_mutex_lock(&turn);
+  int result = openpty(master, slave, NULL, NULL, size);
+  // ほかのプロセスとの取り合いは避けられない。続けて負けても待たせすぎないよう、開き直しは 3 回までにし、開き直しても直らないほかのエラーでは試さない。
+  for (int retries = 0; result != 0 && errno == lost_race && retries < 3; retries++) {
+    result = openpty(master, slave, NULL, NULL, size);
+  }
+  pthread_mutex_unlock(&turn);
+  return result;
+}
+
 static int open_pty(const struct winsize *size, int *master, int *slave) {
   struct winsize initial = *size;
-  if (openpty(master, slave, NULL, NULL, &initial) != 0) return -1;
+  if (allocate_pty(&initial, master, slave) != 0) return -1;
 
   struct termios attributes;
   if (fcntl(*master, F_SETFD, FD_CLOEXEC) == 0 && fcntl(*slave, F_SETFD, FD_CLOEXEC) == 0 &&
