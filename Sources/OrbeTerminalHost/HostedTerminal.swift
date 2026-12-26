@@ -29,21 +29,23 @@ public final class HostedTerminal: @unchecked Sendable {
       size: size, launchSettings: launchSettings, settings: settings,
       workingDirectory: launch.workingDirectory)
     let shell = try RunningShell.launch(launch, size: size)
-    let terminal = HostedTerminal(shell: shell, screen: screen, onEvent: onEvent)
-    terminal.write(launch.input)
-    return terminal
+    return HostedTerminal(shell: shell, screen: screen, input: launch.input, onEvent: onEvent)
   }
 
   init(
-    shell: RunningShell, screen: TerminalScreen, onEvent: @escaping @Sendable (Event) -> Void
+    shell: RunningShell, screen: TerminalScreen, input: [UInt8],
+    onEvent: @escaping @Sendable (Event) -> Void
   ) {
     self.screen = screen
     self.onEvent = onEvent
     process = PtyProcess(shell, queue: queue)
     screen.onEvent = { [unowned self] in handle($0) }
-    process.begin(
-      onOutput: { [self] in self.screen.process($0) },
-      onExit: { [self] in finish($0) })
+    queue.async { [self] in
+      process.write(input)
+      process.begin(
+        onOutput: { [self] in self.screen.process($0) },
+        onExit: { [self] in finish($0) })
+    }
   }
 
   public func write(_ input: [UInt8]) {
