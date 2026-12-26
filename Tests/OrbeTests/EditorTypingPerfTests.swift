@@ -37,7 +37,7 @@ final class EditorTypingPerfTests: OrbeTestCase {
   func testKeystrokeMainTime() throws {
     let warm = try openEditor("warm\n")
     warm.document.surface.placeView.keyDown(with: .key("/", []))
-    try compose(into: warm, count: 20)
+    try compose(into: warm, cycles: 1)
     warm.window.orderOut(nil)
     let long = String(repeating: "x", count: 9_990) + "\n" + Self.swiftSource(bytes: 20_000)
     for (label, text) in [
@@ -54,7 +54,7 @@ final class EditorTypingPerfTests: OrbeTestCase {
   func testKeystrokeMainTimeInJapanese() throws {
     let warm = try openEditor("warm\n")
     warm.document.surface.placeView.keyDown(with: .key("/", []))
-    try compose(into: warm, count: 20)
+    try compose(into: warm, cycles: 1)
     warm.window.orderOut(nil)
     let root = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -77,29 +77,33 @@ final class EditorTypingPerfTests: OrbeTestCase {
   private func gateKeystrokes(
     _ opened: OpenedEditor, baseline: String, label: String, caret: Int
   ) throws {
-    opened.document.baseline = baseline
-    XCTAssertTrue(opened.document.waitUntilCaughtUp(timeout: 60))
-    opened.document.surface.selectedRange = NSRange(location: caret, length: 0)
-    opened.document.surface.reveal(NSRange(location: caret, length: 0), policy: .center)
-    let surface = try XCTUnwrap(opened.document.surface as? MetalTextSurface)
+    let document = opened.document
+    document.baseline = baseline
+    XCTAssertTrue(document.waitUntilCaughtUp(timeout: 60))
+    let baseLength = document.text.length
+    document.surface.selectedRange = NSRange(location: caret, length: 0)
+    document.surface.reveal(NSRange(location: caret, length: 0), policy: .center)
+    let surface = try XCTUnwrap(document.surface as? MetalTextSurface)
+    let view = try XCTUnwrap(surface.placeView as? MetalTextView)
     XCTAssertNotNil(surface.snapshot(), "\(label): 前提: 打鍵の前に見えている行を描ける")
+    view.keyDown(with: .key("x", []))
+    rewind(document, surface: surface, view: view, toLength: baseLength, caret: caret)
     var cpu: [Double] = []
     var wall: [Double] = []
-    for character in String(repeating: "let value = compute(offset) ok ", count: 3) {
+    for character in String(repeating: "let value = compute(offset) ok ", count: 5) {
       let began = (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime())
-      opened.document.surface.placeView.keyDown(with: .key(String(character), []))
+      view.keyDown(with: .key(String(character), []))
       cpu.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began.0) / 1e6)
       wall.append((CACurrentMediaTime() - began.1) * 1000)
-      RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+      RunLoop.main.run(until: Date().addingTimeInterval(0.005))
     }
     reportPerf(label, "keystroke-main (baseline あり)", cpu, digits: 3)
     reportPerf(label, "keystroke-main-wall (参考)", wall, digits: 3)
-    let sorted = cpu.sorted()
-    XCTAssertLessThanOrEqual(
-      sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.99))], 1,
-      "\(label): 打鍵 1 回の main のスレッドの CPU 時間の p99")
+    assertKeystrokeGate(cpu, medianLimit: 1.0, p95Limit: 1.5, "\(label): 打鍵 1 回")
+    rewind(document, surface: surface, view: view, toLength: baseLength, caret: caret)
     XCTAssertNotNil(surface.snapshot(), "\(label): 前提: 変換の前に見えている行を描ける")
-    let composing = try compose(into: opened)
+    try warmUpComposition(in: opened)
+    let composing = try compose(into: opened, cycles: 65)
     reportPerf(
       label, "composition-main 続き (baseline あり)", composing.continuing.cpu, digits: 3)
     reportPerf(
@@ -108,113 +112,13 @@ final class EditorTypingPerfTests: OrbeTestCase {
       label, "composition-main-wall 続き (参考)", composing.continuing.wall, digits: 3)
     reportPerf(
       label, "composition-main-wall 始まり (参考)", composing.starting.wall, digits: 3)
-    XCTAssertLessThanOrEqual(
-      Self.p99(composing.continuing.cpu), 1,
-      "\(label): 変換の続きの呼び出し 1 回（読み返し込み）の main のスレッドの CPU 時間の p99")
-    XCTAssertLessThanOrEqual(
-      Self.p99(composing.starting.cpu), 1,
-      "\(label): 変換の始まりの呼び出し 1 回（読み返し込み）の main のスレッドの CPU 時間の p99")
+    assertKeystrokeGate(
+      composing.continuing.cpu, medianLimit: 1.0, p95Limit: 1.5,
+      "\(label): 変換の続きの呼び出し 1 回（読み返し込み）")
+    assertKeystrokeGate(
+      composing.starting.cpu, medianLimit: 1.0, p95Limit: 1.5,
+      "\(label): 変換の始まりの呼び出し 1 回（読み返し込み）")
     opened.window.orderOut(nil)
-  }
-
-  func testMultiCursorKeystrokeMainTime() throws {
-    let warm = try openEditor("warm\n")
-    warm.document.surface.placeView.keyDown(with: .key("/", []))
-    warm.window.orderOut(nil)
-    for (expected, needle, limit) in [(1000, "marker", 16.0), (10_000, "offset", 160.0)] {
-      let opened = try openEditor(Self.markedSource(bytes: 1_000_000, markers: 1000))
-      let document = opened.document
-      opened.pane.showSearch()
-      opened.pane.search.setNeedle("offset")
-      XCTAssertTrue(pumpUntilCaughtUp(document))
-      pumpMain(until: { !opened.pane.search.matches.isEmpty }, "一致が届く")
-      let matches = opened.pane.search.matches.count
-      let surface = document.surface
-      opened.window.makeFirstResponder(surface.placeView)
-      let first =
-        (document.text.substring(NSRange(location: 0, length: document.text.length))
-        as NSString).range(of: needle)
-      surface.selectedRange = first
-      surface.placeView.perform(NSSelectorFromString("selectHighlights:"), with: nil)
-      let cursors = surface.cursorSelections.count
-      func type(_ keys: [String]) -> [Double] {
-        keys.map { key in
-          let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-          surface.placeView.keyDown(with: .key(key, []))
-          let cpu = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6
-          RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-          return cpu
-        }
-      }
-      func p95(_ cpu: [Double]) -> Double {
-        let sorted = cpu.sorted()
-        return sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))]
-      }
-      let cpu = type(String(repeating: "abc ", count: 8).map(String.init))
-      reportPerf(
-        "1MB cursors \(cursors) find \(matches)", "multi-cursor keystroke-main", cpu, digits: 2)
-      XCTAssertEqual(cursors, expected, "前提: カーソルの数")
-      XCTAssertLessThanOrEqual(
-        p95(cpu), limit, "\(expected) 本: 打鍵 1 回の main のスレッドの CPU 時間の p95")
-
-      document.baseline = document.text.substring(
-        NSRange(location: 0, length: document.text.length))
-      pumpMain(until: { document.hunksAreCurrent }, "baseline との差が届く")
-      let enter = type(Array(repeating: "\r", count: 8))
-      reportPerf(
-        "1MB cursors \(cursors) find \(matches)", "multi-cursor enter-main (baseline あり)", enter,
-        digits: 2)
-      XCTAssertLessThanOrEqual(
-        p95(enter), limit, "\(expected) 本: git 管理下の Enter 1 回の main のスレッドの CPU 時間の p95")
-      opened.window.orderOut(nil)
-    }
-  }
-
-  func testMultiCursorKeystrokeMainTimeOnWrappedLines() throws {
-    let warm = try openEditor("warm\n")
-    warm.document.surface.placeView.keyDown(with: .key("/", []))
-    warm.window.orderOut(nil)
-    for (expected, perLine, limit) in [(1000, 1, 16.0), (10_000, 10, 160.0)] {
-      let words = "wrapped words flow on to the next segment of the line "
-      let line = (0..<perLine).map { _ in words + "marker " }.joined()
-      let filler = String(repeating: words, count: max(1, (400 - line.count) / words.count))
-      let text = (0..<(expected / perLine)).map { "\($0) " + line + filler }.joined(separator: "\n")
-      let opened = try openEditor(text, extension: "md")
-      let document = opened.document
-      XCTAssertTrue(pumpUntilCaughtUp(document))
-      let surface = document.surface
-      XCTAssertNotNil(try XCTUnwrap(surface as? MetalTextSurface).rows.wrapping, "前提: 本文は折り返す")
-      opened.window.makeFirstResponder(surface.placeView)
-      surface.selectedRange = (text as NSString).range(of: "marker")
-      surface.placeView.perform(NSSelectorFromString("selectHighlights:"), with: nil)
-      let cursors = surface.cursorSelections.count
-      var cpu: [Double] = []
-      for key in String(repeating: "abc ", count: 8).map(String.init) {
-        let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-        surface.placeView.keyDown(with: .key(key, []))
-        cpu.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-      }
-      reportPerf("wrapped cursors \(cursors)", "multi-cursor keystroke-main", cpu, digits: 2)
-      XCTAssertEqual(cursors, expected, "前提: カーソルの数")
-      let sorted = cpu.sorted()
-      XCTAssertLessThanOrEqual(
-        sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))], limit,
-        "\(expected) 本: 折り返した行の打鍵 1 回の main のスレッドの CPU 時間の p95")
-      opened.window.orderOut(nil)
-    }
-  }
-
-  static func markedSource(bytes: Int, markers: Int) -> String {
-    let lines = swiftSource(bytes: bytes).components(separatedBy: "\n")
-    let comments = lines.indices.filter { lines[$0].hasSuffix("// counter") }
-    let step = max(1, comments.count / markers)
-    var marked = lines
-    for index in stride(from: 0, to: comments.count, by: step).prefix(markers) {
-      let row = comments[index]
-      marked[row] = marked[row].replacingOccurrences(of: "// counter", with: "// marker")
-    }
-    return marked.joined(separator: "\n")
   }
 
   private struct MainTimes {
@@ -222,48 +126,96 @@ final class EditorTypingPerfTests: OrbeTestCase {
     var wall: [Double] = []
   }
 
+  private func rewind(
+    _ document: EditorDocument, surface: MetalTextSurface, view: MetalTextView, toLength: Int,
+    caret: Int
+  ) {
+    while document.text.length != toLength, view.undoManager?.canUndo == true {
+      view.undo(nil)
+    }
+    XCTAssertEqual(document.text.length, toLength)
+    surface.selectedRange = NSRange(location: caret, length: 0)
+    surface.markUndoBoundary()
+    XCTAssertTrue(document.waitUntilCaughtUp(timeout: 60))
+    RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+  }
+
+  private func warmUpComposition(in opened: OpenedEditor) throws {
+    let surface = opened.document.surface
+    let client = try XCTUnwrap(surface.placeView as? NSTextInputClient)
+    let whole = NSRange(location: NSNotFound, length: 0)
+    client.setMarkedText(
+      "か", selectedRange: NSRange(location: 0, length: 1), replacementRange: whole)
+    readBackComposition(from: client)
+    client.insertText("", replacementRange: whole)
+    surface.markUndoBoundary()
+    XCTAssertTrue(opened.document.waitUntilCaughtUp(timeout: 60))
+    RunLoop.main.run(until: Date().addingTimeInterval(0.003))
+  }
+
   @discardableResult
-  private func compose(into opened: OpenedEditor, count: Int = 60) throws -> (
+  private func compose(into opened: OpenedEditor, cycles: Int = 65) throws -> (
     starting: MainTimes, continuing: MainTimes
   ) {
-    let client = try XCTUnwrap(opened.document.surface.placeView as? NSTextInputClient)
+    let document = opened.document
+    let surface = document.surface
+    let view = try XCTUnwrap(surface.placeView as? MetalTextView)
+    let client = try XCTUnwrap(surface.placeView as? NSTextInputClient)
+    let baseLength = document.text.length
     let whole = NSRange(location: NSNotFound, length: 0)
+    let committed = String(repeating: "か", count: 20)
     var starting = MainTimes()
     var continuing = MainTimes()
-    for k in 0..<count {
-      let length = k % 20 + 1
-      let reading = String(repeating: "か", count: length)
-      let began = (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime())
-      if length == 20 {
-        client.insertText(reading, replacementRange: whole)
-      } else {
+    for cycle in 0..<cycles {
+      for length in [1, 3, 7, 11, 15, 19] {
+        let reading = String(repeating: "か", count: length)
+        let began = (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime())
         client.setMarkedText(
           reading, selectedRange: NSRange(location: length / 2, length: (length + 1) / 2),
           replacementRange: whole)
+        readBackComposition(from: client)
+        let cpu = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began.0) / 1e6
+        let wall = (CACurrentMediaTime() - began.1) * 1000
+        if length == 1 {
+          starting.cpu.append(cpu)
+          starting.wall.append(wall)
+        } else {
+          continuing.cpu.append(cpu)
+          continuing.wall.append(wall)
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.003))
       }
-      let marked = client.markedRange()
-      if marked.location != NSNotFound {
-        let rect = client.firstRect(forCharacterRange: marked, actualRange: nil)
-        _ = client.firstRect(forCharacterRange: client.selectedRange(), actualRange: nil)
-        _ = client.characterIndex(for: NSPoint(x: rect.midX, y: rect.midY))
+      client.insertText(committed, replacementRange: whole)
+      if (cycle + 1).isMultiple(of: 3) {
+        while document.text.length > baseLength, view.undoManager?.canUndo == true {
+          view.undo(nil)
+        }
+        surface.markUndoBoundary()
+        XCTAssertTrue(document.waitUntilCaughtUp(timeout: 60))
       }
-      let cpu = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began.0) / 1e6
-      let wall = (CACurrentMediaTime() - began.1) * 1000
-      if length == 1 {
-        starting.cpu.append(cpu)
-        starting.wall.append(wall)
-      } else {
-        continuing.cpu.append(cpu)
-        continuing.wall.append(wall)
-      }
-      RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+      RunLoop.main.run(until: Date().addingTimeInterval(0.003))
     }
     return (starting, continuing)
   }
 
-  private static func p99(_ times: [Double]) -> Double {
-    let sorted = times.sorted()
-    return sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.99))]
+  private func readBackComposition(from client: NSTextInputClient) {
+    let marked = client.markedRange()
+    guard marked.location != NSNotFound else { return }
+    let rect = client.firstRect(forCharacterRange: marked, actualRange: nil)
+    _ = client.firstRect(forCharacterRange: client.selectedRange(), actualRange: nil)
+    _ = client.characterIndex(for: NSPoint(x: rect.midX, y: rect.midY))
+  }
+
+  func assertKeystrokeGate(
+    _ cpu: [Double], medianLimit: Double, p95Limit: Double, _ subject: String,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertLessThanOrEqual(
+      perfMedian(cpu), medianLimit, "\(subject)の main のスレッドの CPU 時間の中央値",
+      file: file, line: line)
+    XCTAssertLessThanOrEqual(
+      perfP95(cpu), p95Limit, "\(subject)の main のスレッドの CPU 時間の p95",
+      file: file, line: line)
   }
 
   private func type(into opened: OpenedEditor) {

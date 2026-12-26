@@ -63,14 +63,23 @@ extension OrbeTestCase {
     }
   }
 
-  func reportPerf(_ label: String, _ name: String, _ times: [Double], digits: Int = 1) {
+  func perfMedian(_ times: [Double]) -> Double {
     let sorted = times.sorted()
-    let median = sorted[sorted.count / 2]
-    let p95 = sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))]
+    return sorted[sorted.count / 2]
+  }
+
+  func perfP95(_ times: [Double]) -> Double {
+    let sorted = times.sorted()
+    return sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))]
+  }
+
+  func reportPerf(_ label: String, _ name: String, _ times: [Double], digits: Int = 1) {
+    let median = perfMedian(times)
+    let p95 = perfP95(times)
     let format = "%.\(digits)f"
     print(
       "PERF", label, name, "median", String(format: format, median), "p95",
-      String(format: format, p95), "max", String(format: format, sorted.last ?? 0))
+      String(format: format, p95), "max", String(format: format, times.max() ?? 0))
   }
 }
 
