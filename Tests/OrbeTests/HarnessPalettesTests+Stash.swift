@@ -17,7 +17,14 @@ extension HarnessPalettesTests {
     let pressControlS = { self.deliverKeyDown(.key("s", .control), to: env.window) }
 
     stream.composer.updateDraftFromUser("一")
+    let store = wc.harnessConversationStore
+    let database = try store.requireDatabase()
+    let scope = body.storageScope
+    store.flushPendingComposerDrafts()
+    XCTAssertEqual(try database.loadComposerDraft(scope: scope), "一")
     pressControlS()
+    XCTAssertNil(try database.loadComposerDraft(scope: scope))
+    XCTAssertTrue(store.pendingComposerDrafts.isEmpty)
     XCTAssertEqual(body.stash.items.map(\.text), ["一"])
     XCTAssertEqual(stream.composer.draft, "")
     XCTAssertEqual(wc.model.overlay, .none)
@@ -40,6 +47,43 @@ extension HarnessPalettesTests {
     XCTAssertEqual(body.stash.items.map(\.text), ["三", "二", "一"])
     pressControlS()
     XCTAssertEqual(wc.model.overlay, .none)
+  }
+
+  func testFailedComposerMovePreservesBothDraftAndStashUntilRetry() throws {
+    let env = try makeLivePaletteWindow("ws-stash-rollback")
+    let (wc, body, stream) = (env.wc, env.body, env.stream)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let store = wc.harnessConversationStore
+    let database = try store.requireDatabase()
+    let scope = body.storageScope
+    body.stash.add("既存")
+    stream.composer.updateDraftFromUser("書きかけ")
+    store.flushPendingComposerDrafts()
+    for operation in ["INSERT ON stashes", "DELETE ON composer_drafts"] {
+      try database.db.exec(
+        """
+        CREATE TEMP TRIGGER reject_move BEFORE \(operation)
+        BEGIN SELECT RAISE(ABORT, '移動失敗'); END;
+        """)
+      stream.stashComposer()
+      try database.db.exec("DROP TRIGGER reject_move")
+      store.flushPendingComposerDrafts()
+
+      XCTAssertEqual(try database.loadStash(scope: scope).map(\.text), ["既存"])
+      XCTAssertEqual(try database.loadComposerDraft(scope: scope), "書きかけ")
+      XCTAssertEqual(body.stash.items.map(\.text), ["既存"])
+      XCTAssertEqual(stream.composer.draft, "書きかけ")
+    }
+
+    stream.composer.updateDraftFromUser("改稿")
+    stream.stashComposer()
+    XCTAssertTrue(store.pendingComposerDrafts.isEmpty)
+    store.flushPendingComposerDrafts()
+    XCTAssertNil(try database.loadComposerDraft(scope: scope))
+    XCTAssertEqual(try database.loadStash(scope: scope).map(\.text), ["改稿", "既存"])
   }
 
   func testControlSLeavesCompositionAloneAndIgnoresRepeat() throws {

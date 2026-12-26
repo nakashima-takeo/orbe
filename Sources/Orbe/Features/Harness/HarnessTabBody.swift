@@ -196,6 +196,7 @@ final class HarnessTabBody {
     onFocusInquiry = nil
     onProjectionChange = nil
     stash.onChange = nil
+    stash.moveFromComposer = nil
     hostView.streamModel?.composer.onPersistableDraftChange = nil
     isClosed = true
     rebind = nil

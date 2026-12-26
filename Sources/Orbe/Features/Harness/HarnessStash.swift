@@ -14,6 +14,7 @@ final class HarnessStash {
   private(set) var items: [HarnessStashItem] = []
   @ObservationIgnored private var lastSeq = 0
   @ObservationIgnored var onChange: (([HarnessStashItem]) -> Void)?
+  @ObservationIgnored var moveFromComposer: (([HarnessStashItem]) -> Bool)?
 
   nonisolated init() {}
 
@@ -22,12 +23,13 @@ final class HarnessStash {
   }
 
   @discardableResult
-  func add(_ text: String) -> HarnessStashItem? {
+  func add(_ text: String, fromComposer: Bool = false) -> HarnessStashItem? {
     guard lastSeq < Int.max, let text = Self.storable(text) else { return nil }
-    lastSeq += 1
-    let item = HarnessStashItem(seq: lastSeq, text: text)
+    let item = HarnessStashItem(seq: lastSeq + 1, text: text)
+    if fromComposer, let moveFromComposer, !moveFromComposer([item] + items) { return nil }
+    lastSeq = item.seq
     items.insert(item, at: 0)
-    onChange?(items)
+    if !fromComposer { onChange?(items) }
     return item
   }
 

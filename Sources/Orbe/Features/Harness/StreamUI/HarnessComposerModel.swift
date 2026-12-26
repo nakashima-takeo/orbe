@@ -161,6 +161,11 @@ final class HarnessComposerModel {
     refreshSlashState()
   }
 
+  func clearAfterStashing() {
+    lastNotifiedPersistedDraft = nil
+    clearAfterSubmit()
+  }
+
   func clearAfterSubmit() {
     historyIndex = nil
     historyEntries = []

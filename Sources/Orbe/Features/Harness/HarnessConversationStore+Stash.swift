@@ -31,6 +31,17 @@ extension HarnessConversationStore {
     }
   }
 
+  func moveComposerDraftToStash(
+    _ items: [HarnessStashItem], scope: HarnessConversationScope
+  ) -> Bool {
+    let saved = writeDraftData("move composer draft to stash for \(scope)") {
+      try $0.replaceStash(items, scope: scope)
+      try $0.deleteComposerDraft(scope: scope)
+    }
+    if saved { removePendingComposerDraft(scope: scope) }
+    return saved
+  }
+
   func loadStash(scope: HarnessConversationScope) throws -> [HarnessStashItem] {
     let database = try requireDatabase()
     do {

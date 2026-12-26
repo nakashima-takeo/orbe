@@ -66,6 +66,10 @@ extension WindowController {
       guard let body else { return }
       conversationStore?.saveStash(items, scope: body.storageScope)
     }
+    body.stash.moveFromComposer = { [weak body, weak conversationStore] items in
+      guard let body, let conversationStore, conversationStore.isAvailable else { return true }
+      return conversationStore.moveComposerDraftToStash(items, scope: body.storageScope)
+    }
     composer.onPersistableDraftChange = { [weak body, weak conversationStore] text in
       guard let body else { return }
       conversationStore?.scheduleComposerDraftSave(text, scope: body.storageScope)
