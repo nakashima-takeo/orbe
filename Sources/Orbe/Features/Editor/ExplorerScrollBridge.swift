@@ -50,8 +50,8 @@ final class ExplorerScrollController {
     scheduleMoveIfNeeded()
   }
 
-  func selectionDidChange() {
-    if !tree.hasLoadedEntries {
+  func selectionDidChange(wasLoaded: Bool) {
+    if !wasLoaded || !tree.hasLoadedEntries {
       if tree.selected != nil {
         request(.revealSelection)
       } else {

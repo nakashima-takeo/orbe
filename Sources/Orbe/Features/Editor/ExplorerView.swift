@@ -11,6 +11,11 @@ struct ExplorerView: View {
 }
 
 private struct ExplorerContentView: View {
+  private struct LoadSelectionState: Equatable {
+    let hasLoadedEntries: Bool
+    let selected: String?
+  }
+
   let shell: EditorShellModel
   let tree: FileTree
   @State private var scroll: ExplorerScrollController
@@ -62,9 +67,6 @@ private struct ExplorerContentView: View {
         shell.updateExplorerLayout { $0.rows.viewport = frame }
       }
       .sidebarScrollbar { scroll.scrollTo(offset: $0) }
-      .onChange(of: tree.hasLoadedEntries) { _, _ in
-        scroll.scheduleMoveIfNeeded()
-      }
       .onChange(of: rows.count) { _, _ in
         scroll.scheduleMoveIfNeeded()
       }
@@ -73,8 +75,15 @@ private struct ExplorerContentView: View {
           scroll.request(.revealRow(id: FileTree.inputRowID(input), centered: false))
         }
       }
-      .onChange(of: tree.selected) { _, _ in
-        scroll.selectionDidChange()
+      .onChange(
+        of: LoadSelectionState(hasLoadedEntries: tree.hasLoadedEntries, selected: tree.selected)
+      ) { old, new in
+        if new.selected != old.selected {
+          scroll.selectionDidChange(wasLoaded: old.hasLoadedEntries)
+        }
+        if new.hasLoadedEntries != old.hasLoadedEntries {
+          scroll.scheduleMoveIfNeeded()
+        }
       }
       .onChange(of: tree.filter.shown?.text) { _, text in
         if text != nil { scroll.request(.offset(0)) }
