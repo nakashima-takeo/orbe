@@ -7,6 +7,7 @@ struct HarnessAssistantMessageView: View {
   let showsStreamingCaret: Bool
   let isStaticPreview: Bool
 
+  @Environment(\.harnessTextMetrics) private var textMetrics
   @State private var feedback = HarnessCopyFeedback()
   @State private var isHovering = false
 
@@ -17,6 +18,7 @@ struct HarnessAssistantMessageView: View {
       : copySource.map {
         HarnessResponseCopy(markdown: $0, feedback: feedback)
       }
+    let copyOverhang = textMetrics.length(Theme.Layout.harnessAssistantCopyOverhang)
     HarnessMarkdownView(
       blocks: blocks,
       highlightStore: highlightStore,
@@ -24,7 +26,7 @@ struct HarnessAssistantMessageView: View {
       isStaticPreview: isStaticPreview
     )
     .environment(\.harnessResponseCopy, responseCopy)
-    .padding(.vertical, Theme.Layout.harnessAssistantGapY)
+    .padding(.bottom, copyOverhang)
     .overlay(alignment: .bottomTrailing) {
       if let responseCopy {
         let isVisible = isHovering || feedback.isCopied
@@ -39,6 +41,7 @@ struct HarnessAssistantMessageView: View {
     .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
     .contentShape(Rectangle())
     .onHover { isHovering = $0 }
+    .padding(.bottom, -copyOverhang)
     .onDisappear {
       feedback.reset()
       isHovering = false
