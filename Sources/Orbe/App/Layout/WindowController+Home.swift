@@ -61,18 +61,22 @@ extension WindowController {
     nextBody.pendingDraftRestoration = pending
     body.pendingDraftRestoration.removeAll()
     body.storageScope = .conversation(body.conversationId)
-    harnessConversationStore.transferHomeOnAdvance(
-      toConversationId: body.conversationId, conversationStash: body.stash.items,
-      remainingHomeStash: pending.contains(.stash) ? nil : nextBody.stash.items,
-      movedComposerDraft: movedDraft, clearHomeDraft: !pending.contains(.composer))
     store.replaceHomeTab(with: next)
+    if flushSave() {
+      harnessConversationStore.transferHomeOnAdvance(
+        toConversationId: body.conversationId, conversationStash: body.stash.items,
+        remainingHomeStash: pending.contains(.stash) ? nil : nextBody.stash.items,
+        movedComposerDraft: movedDraft, clearHomeDraft: !pending.contains(.composer))
+    } else {
+      harnessConversationStore.removePendingComposerDraft(scope: .home)
+      scheduleSave()
+    }
     let tabId = home.tab.id
     if animated { statusModel.arrival = StatusRowModel.Arrival(tabId: tabId) }
     stream.leaveHome(sending: input, animated: animated) { [weak self] in
       if self?.statusModel.arrival?.tabId == tabId { self?.statusModel.arrival = nil }
     }
     refreshChrome()
-    scheduleSave()
   }
 
   func syncHomeScreen() {
