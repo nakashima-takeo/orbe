@@ -28,6 +28,33 @@ extension HarnessConfigStoreTests {
       "空の優先順は行を持たない")
   }
 
+  func testSavedFallbackNotesAreNormalizedAndSurviveReopening() throws {
+    let folder = TestScratch.caseDir.appendingPathComponent(
+      "fallback-note/config", isDirectory: true)
+    let store = HarnessConfigStore.open(folder: folder)
+    let longest = String(repeating: "あ", count: 200)
+    let notes: [(raw: String, stored: String?)] = [
+      ("\u{3000} 設計・調査 \u{A0}", "設計・調査"),
+      ("実装\u{3000}👩\u{200D}💻❤\u{FE0F}", "実装\u{3000}👩\u{200D}💻❤\u{FE0F}"),
+      (longest, longest),
+      (" \u{3000}", nil),
+    ]
+    func chain(_ note: (Int) -> String?) -> [HarnessFallbackCandidate] {
+      notes.indices.map {
+        HarnessFallbackCandidate(kind: .claude, model: "m\($0)", note: note($0))
+      }
+    }
+
+    try store.setGlobalFallbackPriority(chain { notes[$0].raw })
+    XCTAssertEqual(store.snapshot().globalFallbackPriority, chain { notes[$0].stored })
+    store.close()
+
+    let reopened = HarnessConfigStore.open(folder: folder)
+    defer { reopened.close() }
+    XCTAssertEqual(try quarantinedNames(for: folder), [], "保存できたメモを理由に設定 DB を退避しない")
+    XCTAssertEqual(reopened.snapshot().globalFallbackPriority, chain { notes[$0].stored })
+  }
+
   func testDeleteWorkspaceDataKeepsAppWideFallbackSettings() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }

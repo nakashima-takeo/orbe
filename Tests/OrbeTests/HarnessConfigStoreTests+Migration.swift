@@ -37,7 +37,7 @@ extension HarnessConfigStoreTests {
     ) STRICT;
     """
 
-  func testV4DatabaseMigratesToV5KeepingEveryRowAndAcceptingNotes() throws {
+  func testV4DatabaseMigratesToV5KeepingEveryRow() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("migrate-v4/config", isDirectory: true)
     let seed = HarnessConfigStore.open(folder: folder)
     try seed.setInstruction("ws-note", scope: .workspace(Self.wsA), at: Self.baseTime)
@@ -52,16 +52,8 @@ extension HarnessConfigStoreTests {
     XCTAssertTrue(migrated.isAvailable)
     XCTAssertEqual(try quarantinedNames(for: folder), [], "v4 は退避せず移行する")
     XCTAssertEqual(migrated.snapshot(), before)
-    let noted = [
-      HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6", note: "設計・複雑な調査")
-    ]
-    try migrated.setGlobalFallbackPriority(noted)
     migrated.close()
     try assertV5Tables(folder: folder)
-
-    let reopened = HarnessConfigStore.open(folder: folder)
-    defer { reopened.close() }
-    XCTAssertEqual(reopened.snapshot().globalFallbackPriority, noted)
   }
 
   func testV3DatabaseMigratesToV5KeepingAppWideStateAndDroppingScopedPriorities() throws {
