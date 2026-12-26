@@ -1,7 +1,7 @@
 ---
 title: テスト基盤の導入メモ
 description: 新テストアーキテクチャの実現手段・ツール選定・本番および既存テスト改修の要点と落とし穴
-updated: 2026-12-23
+updated: 2026-12-26
 ---
 
 # テスト基盤の導入メモ
@@ -112,7 +112,7 @@ updated: 2026-12-23
   - ジョブ構成（`lint-format` は `ubuntu-24.04`、ほかは `macos-26`）:
     - PR 必須: `lint-format` / `fast-tests`（独立ライブラリ群・ユニット・永続化・制御プロトコル契約・ヘッドレス UI） / `integration-tests`（厳選した実プロセス・実 git・実 PTY・オフスクリーン Metal 描画）。
     - `main` push / 夜間定期: 上記に加え `artifacts`（`build-app.sh` ＋ `.app` 静的検査）/ `long-fuzz`（長時間ファズ）/ `isolation-verify`（`verify-test-isolation.sh`）。
-  - キャッシュ対象として `~/Library/Caches/org.swift.swiftpm` および解決済み依存（`GhosttyKit.zip` 展開物・tree-sitter 15 リポジトリ）を `hashFiles('Package.resolved', 'Package.swift')` キーで保持し、`--disable-index-store` 併用でディスク消費（14 GB SSD 枠）とビルド負荷を抑える。
+  - キャッシュ対象として `~/Library/Caches/org.swift.swiftpm` および解決済み依存（`GhosttyKit.zip`・`GhosttyVt.zip` の展開物・tree-sitter 15 リポジトリ）を `hashFiles('Package.resolved', 'Package.swift')` キーで保持し、`--disable-index-store` 併用でディスク消費（14 GB SSD 枠）とビルド負荷を抑える。
   - XCTest の所要時間は、`swift test` の出力を `scripts/test-timing.py` が集計して、ジョブの要約に出す。直列実行の `swift test` は、XCTest の `--xunit-output` のファイルを生成しない。Swift Testing を導入したターゲットは、`--event-stream-output-path` で結果を出力する。遅いテストの上位を見て、再肥大化を防ぐ。
 
 ## 落とし穴

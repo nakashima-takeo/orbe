@@ -96,6 +96,6 @@ libghostty が閉じるよう求めるのは、`close_surface` を割り当て�
 
 ## ビルド構成
 
-SwiftPM のみで構成する。GhosttyKit は `.binaryTarget`、リリースノートの描画用に apple/swift-markdown（→ [update](../platform/update.md)）、エディターの整形表示用に swift-cmark と WebKit（→ [editor/rendered](../editor/rendered.md)）を依存に持つ。`Sources/Orbe/` 配下が本体。実行ターゲット `orbe-mcp`／`orbe-report` は [control/api](../control/api.md)、`orbe-cli` は [control/cli](../control/cli.md) が持つ。`scripts/build-app.sh` が `.app` 生成と自己署名を行う。
+SwiftPM のみで構成する。GhosttyKit は `.binaryTarget`。画面を持たない端末の GhosttyVt も `.binaryTarget` で、テスト（`OrbeTests`）だけがリンクする（→ [libghostty](libghostty.md#api-は-2-層)）。ほかに、リリースノートの描画用に apple/swift-markdown（→ [update](../platform/update.md)）、エディターの整形表示用に swift-cmark と WebKit（→ [editor/rendered](../editor/rendered.md)）を依存に持つ。`Sources/Orbe/` 配下が本体。実行ターゲット `orbe-mcp`／`orbe-report` は [control/api](../control/api.md)、`orbe-cli` は [control/cli](../control/cli.md) が持つ。`scripts/build-app.sh` が `.app` 生成と自己署名を行う。
 
 端末テーマ `app/themes/OrbeDark・OrbeLight` は識別色 SSOT から生成してコミットする成果物で、`swift test` が ANSI ink スロットの背景に対する WCAG AA 4.5 と、SSOT からの drift を検証する。
