@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Observation
 import OrbeTestSupport
 import XCTest
 
@@ -24,6 +25,53 @@ extension HarnessHubRegistryQuotaHintsTests {
     defer { close(fd) }
     let bytes = Array("\(line)\n".utf8)
     _ = bytes.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+  }
+
+  func testAdapterChangeResetsObservedHintBeforeRevisionAndNotifiesOnReverification() throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    let registry = runtime.hubRegistry
+    defer {
+      Support.shutdownAll(registry)
+      runtime.finalizeForTermination()
+    }
+    let script = try makeHintACPAdapterScript()
+    _ = try openHub(in: registry, script: script, args: ["Sonnet 4.6"])
+    let hub = try Support.awaitMain {
+      try await registry.openNew(Support.makeOptions(kind: .codex))
+    }
+    let forward = try XCTUnwrap(registry.onQuotaModelHintsChanged)
+    var emitted: [HarnessAgentKind] = []
+    registry.onQuotaModelHintsChanged = { kind in
+      emitted.append(kind)
+      forward(kind)
+    }
+    let start = runtime.policySignals.revision
+    let opus = claudeDefaultChoice("Opus 4.6")
+    hub.recordModelChoice(opus, for: .claude, isRecoveryVerification: true)
+    XCTAssertEqual(registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Opus 4.6")
+    XCTAssertEqual(emitted, [.claude])
+    XCTAssertEqual(runtime.policySignals.revision, start + 1)
+
+    let hintAtRevision = LockedBox<String?>(nil)
+    withObservationTracking {
+      _ = runtime.policySignals.revision
+    } onChange: {
+      MainActor.assumeIsolated {
+        hintAtRevision.set(registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription)
+      }
+    }
+    runtime.notifyFallbackPolicyChanged(.adapterConfiguration([.claude]))
+    XCTAssertEqual(hintAtRevision.get(), "Sonnet 4.6")
+    XCTAssertNil(hub.verifiedModelChoice(for: .claude))
+    XCTAssertEqual(
+      registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Sonnet 4.6")
+    XCTAssertEqual(emitted, [.claude])
+    XCTAssertEqual(runtime.policySignals.revision, start + 2)
+
+    hub.recordModelChoice(opus, for: .claude, isRecoveryVerification: true)
+    XCTAssertEqual(registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Opus 4.6")
+    XCTAssertEqual(emitted, [.claude, .claude])
+    XCTAssertEqual(runtime.policySignals.revision, start + 3)
   }
 
   func testQuotaModelHintsObservationEmitsOnGlobalPerHubAndShutdownChangesOnly() throws {

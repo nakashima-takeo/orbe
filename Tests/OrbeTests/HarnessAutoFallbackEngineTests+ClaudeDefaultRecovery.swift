@@ -9,7 +9,8 @@ extension HarnessAutoFallbackEngineTests {
     try HarnessTestSupport.makePythonScript(
       named: "claude_default_verify_acp.py",
       body: """
-        import json, sys
+        import json, sys, time
+        from pathlib import Path
         desc, opus_reset = sys.argv[1], sys.argv[2]
         opus_used = int(sys.argv[3]) if len(sys.argv) > 3 else 100
         opus_state = "exhausted" if opus_used >= 100 else "available"
@@ -50,6 +51,10 @@ extension HarnessAutoFallbackEngineTests {
           elif m == "session/set_config_option":
             send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": opts}})
           elif m == "quota/status":
+            if len(sys.argv) > 4:
+              pending = Path(sys.argv[4])
+              pending.touch()
+              while pending.exists(): time.sleep(0.005)
             send({"jsonrpc": "2.0", "id": mid, "result": quota})
           elif m == "session/prompt":
             send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})

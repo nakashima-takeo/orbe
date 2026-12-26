@@ -15,6 +15,17 @@ extension HarnessAutoFallbackEngineTests {
   ) throws -> (HarnessHub, HarnessFallbackWorld) {
     let hub = try openRegistryCodexHub(
       in: registry, script: script, resetText: resetText, opusUsed: opusUsed)
+    let world = enterRecoveryWait(
+      on: hub, in: registry, claudeQuota: claudeQuota, onPolicyFetch: onPolicyFetch)
+    return (hub, world)
+  }
+
+  private func enterRecoveryWait(
+    on hub: HarnessHub,
+    in registry: HarnessHubRegistry,
+    claudeQuota: HarnessCLIQuota? = nil,
+    onPolicyFetch: (() -> Void)? = nil
+  ) -> HarnessFallbackWorld {
     let world = HarnessFallbackWorld(
       chain: [Support.fake(.codex), Support.fake(.claude, "default")])
     installRegistryWorld(world, on: hub, registry: registry, onPolicyFetch: onPolicyFetch)
@@ -28,7 +39,64 @@ extension HarnessAutoFallbackEngineTests {
     }
     hub.submitHuman("!say 待機")
     pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
-    return (hub, world)
+    return world
+  }
+
+  func testAdapterChangeDuringQuotaRequestDiscardsStaleResultAndReprobesClaude() throws {
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    let registry = HarnessHubRegistry(store: store)
+    defer { Support.shutdownAll(registry) }
+    let script = try makeClaudeDefaultQuotaScript()
+    let resetText = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
+    let oldRequest = TestScratch.caseDir.appendingPathComponent("old-quota")
+    let newRequest = TestScratch.caseDir.appendingPathComponent("new-quota")
+    var arguments = ["Opus 4.6", resetText, "100", oldRequest.path]
+    let hub = try Support.awaitMain {
+      _ = try await registry.openNew(
+        Support.makeOptions(
+          kind: .claude, model: "default",
+          launcher: { _ in
+            HarnessAdapterCommand(executable: script, arguments: ["Sonnet 4.6", resetText, "10"])
+          }))
+      return try await registry.openNew(
+        Support.makeOptions(
+          kind: .codex, model: "fake-small",
+          launcher: { kind in
+            guard kind == .claude else { return try await Support.fakeLauncher()(kind) }
+            return HarnessAdapterCommand(executable: script, arguments: arguments)
+          }))
+    }
+    let world = enterRecoveryWait(on: hub, in: registry)
+    let sonnet = claudeDefaultChoice("Sonnet 4.6")
+    XCTAssertEqual(registry.liveModelChoice(for: .claude), sonnet)
+    world.recover(.claude)
+    let quota = world.quotas[.claude]
+    world.fireLatestTimer()
+    pumpMain(until: { FileManager.default.fileExists(atPath: oldRequest.path) }, "変更前の利用枠取得")
+    XCTAssertEqual(hub.rootSession.recoveryWait?.isProbing, true)
+    arguments = ["Sonnet 4.6", resetText, "10", newRequest.path]
+    registry.broadcastFallbackPolicyChange(.adapterConfiguration([.claude]))
+    XCTAssertEqual(
+      hub.rootSession.recoveryWait?.deferredPolicyChange, .adapterConfiguration([.claude]))
+    try FileManager.default.removeItem(at: oldRequest)
+
+    pumpMain(
+      until: {
+        FileManager.default.fileExists(atPath: newRequest.path) || hub.rootSession.pumpTask == nil
+      }, timeout: Support.timeout, "構成変更後の再判定")
+    XCTAssertNil(hub.verifiedModelChoice(for: .claude))
+    XCTAssertEqual(registry.cachedModelChoice(for: .claude), sonnet)
+    XCTAssertEqual(store.modelChoice(for: .claude), sonnet)
+    XCTAssertEqual(world.quotas[.claude], quota)
+    guard FileManager.default.fileExists(atPath: newRequest.path) else {
+      return XCTFail("変更後のアダプタによる利用枠の再確認が未実行")
+    }
+    try FileManager.default.removeItem(at: newRequest)
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.claude])
+    XCTAssertFalse(Probe.isWaitingRecovery(hub))
+    XCTAssertTrue(world.pendingTimers.isEmpty)
   }
 
   func testClaudeDefaultRecoveryUsesNewProbeCacheWhenNoClaudeSessionIsLive() throws {
