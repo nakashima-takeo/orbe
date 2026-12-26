@@ -33,7 +33,7 @@ GhosttyVt が公開するシンボルは、C API だけに絞ってある。2 �
 
 ## 外部の端末画面
 
-シェルを自分で起動しない surface。surface を作るときに、PTY の持ち主へ届ける関数（`ghostty_surface_external_s`）を渡すと、この種類になる。描画・入力の変換・検索・リンクは、シェルを起動する surface と同じ経路を通る。PTY の持ち主は、同じ出力を libghostty-vt にも読ませて、画面のコピーを保つ——画面がつながっていない間もプログラムの問い合わせに応答し、つなぎ直した画面を元の内容に戻すため。
+シェルを自分で起動しない surface。surface を作るときに、PTY の持ち主へ届ける関数（`ghostty_surface_external_s`）を渡すと、この種類になる。描画・入力の変換・検索・リンクは、シェルを起動する surface と同じ経路を通る。PTY の持ち主は、同じ出力を libghostty-vt にも読ませて、画面のコピーを保つ——画面がつながっていない間もプログラムの問い合わせに応答し、つなぎ直した画面を元の内容に戻すため。PTY の持ち主との通信は、[画面と端末ホストの接続](host-connection.md)が持つ。
 
 - **出力の中の問い合わせには、PTY の持ち主のコピーだけが応答する。** 両方が同じ出力を読むので、surface も応答すると、プログラムには 2 つ目の応答が入力として届く。例外はクリップボードの要求（OSC 52・OSC 5522）で、クリップボードを持つ surface が応答し、コピーは `GHOSTTY_TERMINAL_OPT_CLIPBOARD_EXTERNAL` で無視する。キー・マウス・貼り付けと、フォーカス・表示の有無・配色が変わったことの報告は、surface の側で起きるので、surface が送る。
 - **出力・snapshot・パスワードの入力中かどうか・終了は、起きた順に 1 つずつ、main 以外から渡す。** これらの呼び出しは、surface が出した通知を main が `ghostty_app_tick` で受け取るまで待つことがある。main から渡すと、自分を待って固まる。`ghostty_surface_set_password_input` は、main から呼ぶ `ghostty_surface_set_size` などと名前が似ているが、main 以外から渡すほうに含まれる。
