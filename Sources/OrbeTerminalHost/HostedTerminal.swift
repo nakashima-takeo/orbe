@@ -86,7 +86,7 @@ public final class HostedTerminal: @unchecked Sendable {
 
   private func handle(_ event: TerminalScreen.Event) {
     switch event {
-    case .reply(let bytes): process.write(bytes)
+    case .reply(let bytes): process.reply(bytes)
     case .title(let title): onEvent(.title(title))
     case .workingDirectory(let path): onEvent(.workingDirectory(path))
     case .synchronizedOutput(let isHeld): limitSynchronizedOutput(isHeld)

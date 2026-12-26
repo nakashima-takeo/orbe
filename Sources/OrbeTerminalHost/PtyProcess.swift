@@ -47,8 +47,14 @@ struct RunningShell {
 }
 
 final class PtyProcess: @unchecked Sendable {
+  private struct Unwritten {
+    var bytes: ArraySlice<UInt8>
+    let isReply: Bool
+  }
+
   private static let retryInterval = DispatchTimeInterval.milliseconds(10)
   private static let readSize = 64 * 1024
+  private static let unwrittenReplyLimit = 1024 * 1024
 
   private let shell: RunningShell
   private let queue: DispatchQueue
@@ -57,7 +63,8 @@ final class PtyProcess: @unchecked Sendable {
   private var reader: DispatchSourceRead?
   private var writer: DispatchSourceWrite?
   private var watcher: DispatchSourceProcess?
-  private var unwritten: ArraySlice<UInt8> = []
+  private var unwritten: [Unwritten] = []
+  private var unwrittenReplySize = 0
   private var isStopping = false
   private var shellExit: ShellExit?
   private var onOutput: ((UnsafeRawBufferPointer) -> Void)?
@@ -101,10 +108,13 @@ final class PtyProcess: @unchecked Sendable {
     _ = ioctl(shell.pty, TIOCSWINSZ, &size)
   }
 
-  func write(_ bytes: [UInt8]) {
-    guard shellExit == nil else { return }
-    unwritten += bytes
-    if writer == nil { flush() }
+  func write(_ input: [UInt8]) {
+    enqueue(input, isReply: false)
+  }
+
+  func reply(_ reply: [UInt8]) {
+    guard unwrittenReplySize + reply.count <= Self.unwrittenReplyLimit else { return }
+    enqueue(reply, isReply: true)
   }
 
   func stop() {
@@ -140,11 +150,22 @@ final class PtyProcess: @unchecked Sendable {
     }
   }
 
+  private func enqueue(_ bytes: [UInt8], isReply: Bool) {
+    guard shellExit == nil, !bytes.isEmpty else { return }
+    if unwritten.last?.isReply == isReply {
+      unwritten[unwritten.endIndex - 1].bytes += bytes
+    } else {
+      unwritten.append(Unwritten(bytes: bytes[...], isReply: isReply))
+    }
+    if isReply { unwrittenReplySize += bytes.count }
+    if writer == nil { flush() }
+  }
+
   private func flush() {
-    while !unwritten.isEmpty {
-      let result = unwritten.withUnsafeBytes { Darwin.write(shell.pty, $0.baseAddress, $0.count) }
+    while let next = unwritten.first {
+      let result = next.bytes.withUnsafeBytes { Darwin.write(shell.pty, $0.baseAddress, $0.count) }
       if result > 0 {
-        unwritten.removeFirst(result)
+        removeWritten(result)
       } else if errno == EAGAIN {
         return waitUntilWritable()
       } else if errno != EINTR {
@@ -152,6 +173,12 @@ final class PtyProcess: @unchecked Sendable {
       }
     }
     endWriting()
+  }
+
+  private func removeWritten(_ count: Int) {
+    if unwritten[0].isReply { unwrittenReplySize -= count }
+    unwritten[0].bytes.removeFirst(count)
+    if unwritten[0].bytes.isEmpty { unwritten.removeFirst() }
   }
 
   private func waitUntilWritable() {
@@ -163,6 +190,7 @@ final class PtyProcess: @unchecked Sendable {
 
   private func endWriting() {
     unwritten = []
+    unwrittenReplySize = 0
     writer?.cancel()
     writer = nil
   }
