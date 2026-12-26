@@ -137,16 +137,38 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     XCTAssertEqual(secondToken.sessionId, head.sessionId)
     XCTAssertGreaterThan(secondToken.serial, firstToken.serial, "再ジャンプで単調増加トークンが発行される")
 
-    try verifyAnsweredRowFocusesRemainingInquiry(row, wc: wc, hub: hub, stream: streamModel)
+    try verifyInquiryPillAndFocus(row, wc: wc, hub: hub, stream: streamModel, sound: sound)
+    XCTAssertEqual(sound.played.count - soundsBefore, 1, "先頭の問い合わせが替わっても通知音は 1 回")
   }
 
-  private func verifyAnsweredRowFocusesRemainingInquiry(
-    _ row: AttentionRow, wc: WindowController, hub: HarnessHub, stream: HarnessStreamModel
+  private func verifyInquiryPillAndFocus(
+    _ row: AttentionRow, wc: WindowController, hub: HarnessHub, stream: HarnessStreamModel,
+    sound: SoundPlayerFake
   ) throws {
     let answered = try XCTUnwrap(hub.currentInquiry)
     let remaining = try XCTUnwrap(hub.inquiries.first { $0.sessionId != answered.sessionId })
+    guard case .permission(let permission) = remaining.kind else { return XCTFail("許可要求が必要") }
+    let arrival = try XCTUnwrap(wc.attentionStore.transient)
+    XCTAssertEqual(arrival.row, row)
     XCTAssertEqual(stream.activeDisplayedSessionId, answered.sessionId, "前提: 回答する側を表示中")
+
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    let played = sound.played.count
+    window.isKey = false
+    XCTAssertNil(wc.visibleTab)
     try hub.answer(inquiryId: answered.id, with: .permission(optionId: "allow"))
+    wc.flushChrome()
+
+    let pill = try XCTUnwrap(wc.attentionStore.transient)
+    XCTAssertEqual(pill.row?.message, permission.title)
+    XCTAssertEqual(pill.row?.inquirySessionId, remaining.sessionId)
+    XCTAssertEqual(pill.row, wc.attentionStore.listRows.first)
+    XCTAssertFalse(pill.retracted)
+    XCTAssertEqual(sound.played.count, played)
+    XCTAssertEqual(pill.arrivedAt, arrival.arrivedAt)
+    XCTAssertEqual(pill.expiresAt, arrival.expiresAt)
+
+    window.isKey = true
     wc.focusAttentionRow(row)
     XCTAssertEqual(stream.activeDisplayedSessionId, remaining.sessionId)
   }
@@ -224,6 +246,8 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     pumpMain(until: { harnessTab.agentState == "done" }, "親失敗 done 到達")
     wc.flushChrome()
     XCTAssertEqual(wc.attentionStore.rows.first?.message, "ターンが失敗しました")
+    let arrival = try XCTUnwrap(wc.attentionStore.transient)
+    XCTAssertEqual(arrival.row, wc.attentionStore.rows.first)
 
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
     let soundsBefore = sound.played.count
@@ -238,6 +262,10 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     wire.barrier()
 
     XCTAssertEqual(wc.attentionStore.rows.first?.message, "Turn failed")
+    let pill = try XCTUnwrap(wc.attentionStore.transient)
+    XCTAssertEqual(pill.row, wc.attentionStore.rows.first)
+    XCTAssertEqual(pill.arrivedAt, arrival.arrivedAt)
+    XCTAssertEqual(pill.expiresAt, arrival.expiresAt)
     XCTAssertEqual(sound.played.count, soundsBefore, "言語切替で追加通知音は鳴らない")
   }
 }
