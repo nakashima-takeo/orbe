@@ -1,17 +1,21 @@
 ---
 title: libghostty の外部契約
 description: 固定 SHA で焼いて取り込む ghostty のターミナルライブラリ（MIT）。Orbe の実装が乗る、変えられない境界
-updated: 2026-12-25
+updated: 2026-12-27
 ---
 
 # libghostty の外部契約
 
-ghostty のターミナル描画ライブラリ。MIT ライセンスで、Orbe は固定 SHA で焼いた xcframework を SwiftPM の `binaryTarget` で取り込んでいる。この文書が記すのは Orbe の実装が乗る**外部契約——Orbe 側では変えられない境界**のみ。
+ghostty のターミナルライブラリ。MIT ライセンスで、Orbe は固定 SHA で焼いた xcframework を SwiftPM の `binaryTarget` で取り込んでいる。この文書が記すのは Orbe の実装が乗る**外部契約——Orbe 側では変えられない境界**のみ。API ごとの契約の正本は、pin した ghostty のヘッダーとする。
 
 ## API は 2 層
 
-- **surface 埋め込み API**（`include/ghostty.h`）: NSView を渡すと libghostty が Metal で GPU 描画し、PTY/shell 起動・VT パース・フォント整形・検索・リンク検出まで内部で行う。host が担うのは chrome（ウィンドウ/タブ/設定/action 処理）だけ。**Orbe はこちらを採用**。
-- **libghostty-vt**（`include/ghostty/vt.h`）: VT パースのみ。描画・PTY は自前で持つことになる。
+層ごとに 1 つの xcframework があり、どちらも同じコミットから作る。
+
+- **surface 埋め込み API**（GhosttyKit、`include/ghostty.h`）: NSView を渡すと libghostty が Metal で GPU 描画し、PTY/shell 起動・VT パース・フォント整形・検索・リンク検出まで内部で行う。host が担うのは chrome（ウィンドウ/タブ/設定/action 処理）だけ。**Orbe のタブはこちらを使う。** surface には、シェルを自分で起動するものと、シェルを別のプロセスに任せるもの（[外部の端末画面](#外部の端末画面)）があり、Orbe のタブは前者。
+- **libghostty-vt**（GhosttyVt、`include/ghostty/vt/`）: 画面を持たない端末。出力を読んで画面の内容とモードを保ち、問い合わせへの応答を作り、状態を snapshot に書き出す。描画・PTY は持たない。リンクするのはテスト（`OrbeTests`）だけで、`Orbe` 本体はリンクしない。
+
+GhosttyVt が公開するシンボルは、C API だけに絞ってある。2 つのライブラリは同じ関数を多く含むので、絞らないと、両方をリンクするときにシンボルの重複で失敗するため。
 
 ## 性質
 
@@ -19,13 +23,29 @@ ghostty のターミナル描画ライブラリ。MIT ライセンスで、Orbe 
 - **リソース自動検出。** shell-integration / themes / terminfo を実行体からの相対で検出する（`Contents/Resources/terminfo/78/xterm-ghostty` をセンチネルに climb）。これが在れば `GHOSTTY_RESOURCES_DIR` は不要で、`.app` は自己完結する。
 - **`ghostty_init` の時点の環境変数の配列（`environ`）を、コピーを取らずに参照し続ける。** 設定の読み込み・テーマの探索・タブの起動は、この配列を読む。host は、`ghostty_init` の後に環境変数を変えない——libc が配列を再確保するか要素を詰めるので、libghostty が解放された領域や配列の外を読み、クラッシュしうる。典拠は pin した ghostty の `src/main_c.zig`・`src/global.zig`。
 - macOS では `login`（setuid root）経由で shell を起動する。
-- cwd はシェルが OSC 7 で報告した値（`terminal.getPwd()`）に依存する。ホスト名がこのマシンのもの（`localhost` か `gethostname` の値）でない報告は捨てられ、cwd は更新されない。`:` はポート番号の区切りと読まれるので、ホスト名に `:` を含む Mac（MAC アドレスがホスト名になっている場合など）では、シェル統合の報告も捨てられ、cwd はタブを開いたときのフォルダのままになる。典拠は pin した ghostty の `src/termio/stream_handler.zig`・`src/os/uri.zig`。
+- cwd はシェルが OSC 7 で報告した値（`terminal.getPwd()`）に依存する。ホスト名がこのマシンのもの（`localhost` か `gethostname` の値）でない報告は捨てられ、cwd は更新されない。`:` はポート番号の区切りと読まれるので、ホスト名に `:` を含む Mac（MAC アドレスがホスト名になっている場合など）では、シェル統合の報告も捨てられ、cwd はタブを開いたときのフォルダのままになる。典拠は pin した ghostty の `src/terminal/pwd_url.zig`・`src/os/uri.zig`。
 - **surface の破棄は main で行う。** 破棄は画面の同期（CVDisplayLink）を止める。CoreVideo 自身も、ディスプレイのスリープ復帰や構成の変更のときに、main で同期を止めて再開する。ほかのスレッドでの停止がこれと重なると、停止が終わらず、アプリごと固まりうる。典拠は pin した ghostty の `src/renderer/DisplayLink.zig`。
 - **タブの環境は、host プロセスの環境を土台に決まった順で組み立てる。** 典拠は pin した ghostty の `src/termio/Exec.zig`・`src/termio/shell_integration.zig`。
   1. 実行体のディレクトリを `GHOSTTY_BIN_DIR` に入れ、PATH の末尾にも足す。
   2. 有効なシェル統合の機能（config `shell-integration-features`）を `GHOSTTY_SHELL_FEATURES` に入れる。有効な機能が 1 つも無ければ設定しないので、host プロセスの環境に値があれば、それがそのままタブへ渡る。同梱の nushell 統合は、この変数が無いと `ssh` と `sudo` をエラーにする（空なら動く）。
   3. host が surface に渡した環境変数で上書きする。host が PATH を渡せば、1 で足した分は残らない。
   4. シェルが起動し、`GHOSTTY_SHELL_FEATURES` に `path` があれば、シェル統合のスクリプトが `GHOSTTY_BIN_DIR` を PATH の末尾に足す。3 より後なので、host が PATH を渡しても防げない。
+
+## 外部の端末画面
+
+シェルを自分で起動しない surface。surface を作るときに、PTY の持ち主へ届ける関数（`ghostty_surface_external_s`）を渡すと、この種類になる。描画・入力の変換・検索・リンクは、シェルを起動する surface と同じ経路を通る。PTY の持ち主は、同じ出力を libghostty-vt にも読ませて、画面のコピーを保つ——画面がつながっていない間もプログラムの問い合わせに応答し、つなぎ直した画面を元の内容に戻すため。
+
+- **出力の中の問い合わせには、PTY の持ち主のコピーだけが応答する。** 両方が同じ出力を読むので、surface も応答すると、プログラムには 2 つ目の応答が入力として届く。例外はクリップボードの要求（OSC 52・OSC 5522）で、クリップボードを持つ surface が応答し、コピーは `GHOSTTY_TERMINAL_OPT_CLIPBOARD_EXTERNAL` で無視する。キー・マウス・貼り付けと、フォーカス・表示の有無・配色が変わったことの報告は、surface の側で起きるので、surface が送る。
+- **出力・snapshot・パスワードの入力中かどうか・終了は、起きた順に 1 つずつ、main 以外から渡す。** これらの呼び出しは、surface が出した通知を main が `ghostty_app_tick` で受け取るまで待つことがある。main から渡すと、自分を待って固まる。`ghostty_surface_set_password_input` は、main から呼ぶ `ghostty_surface_set_size` などと名前が似ているが、main 以外から渡すほうに含まれる。
+- **surface を破棄する前に、渡すのを止める。** 実行中の呼び出しがあれば、それが戻るまで、main で `ghostty_app_tick` を呼び続ける。main を塞いで待つと、互いに待ち合って固まる。
+- **PTY の持ち主へ届ける関数は、surface のスレッドから、ロックを持ったまま呼ばれることがある。** 関数は、内容をコピーしてすぐに戻る。中から surface の API を呼ばず、PTY への書き込みの完了も待たない。
+- **ユーザーによる画面の消去（⌘K）と端末の初期化は、PTY の持ち主にも届く。** どちらも出力には現れないので、届いたときにコピーにも同じ操作をしないと、つなぎ直した画面に、消した内容が戻る。
+- **snapshot を受け渡せるのは、同じコミットから作った GhosttyVt と GhosttyKit の間だけ。** 読み込むと、画面の内容・モード・タイトル・作業フォルダーは snapshot の値になり、設定・フォーカス・表示の有無・パスワードの入力中かどうかは surface の値のまま残る——コピーは、出力から決まる値しか持たないため。読み込みに失敗すると、surface は変わらない。
+- **読み込んだ後の大きさは、`ghostty_surface_set_size` を呼んだことがあるかで決まる。** 呼んだことがあれば、最後に渡した大きさのまま残る。まだなら、snapshot の大きさになる。大きさの決まった surface へつなぐときは、先に PTY の持ち主へ大きさを伝え、コピーをその大きさにそろえてから snapshot を取る——そろえないと、続きの出力の折り返しが、画面とコピーで食い違うことがあるため。
+- **起動の内容は、surface を作らずに取り出せる**（`ghostty_launch_new`）。引数・環境変数・作業フォルダーなどを、シェルを起動する surface と同じ手順で組み立てる。結果は呼び出したプロセスの環境変数と実行体の場所に依るので、PTY の持ち主ではなく、画面を持つプロセスの main で呼ぶ。
+- **終了は、終了コード・動いていた時間・起動に使った引数・終了後に画面を残すかを添えて伝える。** シェルを起動する surface が、閉じるよう求めるか、案内を出して画面を残すか（→ [core](core.md#ライフサイクル)）を決めるのに使う値で、シェルを起動していない surface は自分では知らない。
+
+典拠は pin した ghostty の `include/ghostty.h`・`src/termio/External.zig`・`src/termio/Termio.zig`・`src/termio/stream_handler.zig`。
 
 ## host へ渡る in-band シグナル（OSC 受信の境界）
 
@@ -59,10 +79,11 @@ in-band の境界とは別に、host から能動的に画面テキストを取�
 - 既定フォントは埋め込みの JetBrainsMono（NoNF 版、`src/font/embedded.zig`）。
 - **Symbols Nerd Font（symbols-only 版）も埋め込まれ、実行時に常時 fallback face として登録される**（`src/font/SharedGridSet.zig`、`fallback = true`）。このため Nerd Font の PUA グリフは、フォント設定もシステム導入もなしで surface 上に描画される。
 - この埋め込み・fallback 登録が効くのは surface（terminal 描画）側のみ。native AppKit（chrome）側で PUA グリフを描くには明示フォント指定が要る。同梱フォントの登録は `CTFontManagerRegisterFontsForURL` で行え、TTF は ghostty の `src/font/res/` にあり、そのうち JetBrains Mono Nerd Font の 4 本が配布物の `fonts/` に入っている。
+- **フォールバックフォントは、文字を描いた順で決まる。** 設定のフォントに無い文字は、macOS から探したフォントで描き、そのフォントを一覧に加える。以後の文字では、一覧に在るフォントを、加わった順に先に探す。一覧は、フォント設定が同じ surface がプロセスの中で共有する。このため、同じ文字（Claude Code の残量バーの `▱` など）でも、先に描いた文字によって字形が変わる。端末の画像を比べるときは、1 つのプロセスの中で描いたもの同士を比べる。典拠は pin した ghostty の `src/font/CodepointResolver.zig`・`src/font/SharedGridSet.zig`。
 
 ## 所在
 
 - 上流: https://github.com/ghostty-org/ghostty
-- 配布と改造の場: fork https://github.com/nakashima-takeo/ghostty 。焼いた配布物（xcframework と、`.app` に同梱する share・フォント、配布物自身の帰属表記）を Release `ghosttykit-<SHA>` に置く。
-- pin は `Package.swift` の url のタグ `ghosttykit-<SHA>` が持つ。タグはその SHA のコミットを指す。
+- 配布と改造の場: fork https://github.com/nakashima-takeo/ghostty 。焼いた配布物は 2 つの zip で、どちらも配布物自身の帰属表記を持つ。`GhosttyKit.zip` は xcframework と、`.app` に同梱する share・フォントで、`GhosttyVt.zip` は xcframework。2 つを同じ Release `ghosttykit-<SHA>` に置く。
+- pin は `Package.swift` の `ghosttyRelease` のタグ `ghosttykit-<SHA>` が持つ。タグはその SHA のコミットを指す。2 つの zip の url は、同じタグから作る。
 - ビルド手順は [guides/build](../../guides/build.md)。

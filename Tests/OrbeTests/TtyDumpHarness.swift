@@ -183,6 +183,16 @@ extension OrbeTestCase {
     }
   }
 
+  func useUserConfig(_ contents: String) throws {
+    let userConfig = try XCTUnwrap(Config.userFileURLOverride)
+    try contents.write(to: userConfig, atomically: true, encoding: .utf8)
+    Ghostty.shared.reloadConfig()
+    addTeardownBlock {
+      try? FileManager.default.removeItem(at: userConfig)
+      Ghostty.shared.reloadConfig()
+    }
+  }
+
   func dump(_ mode: TtyDumpTab.Mode, window: OrbeWindow = OrbeWindow()) throws -> TtyDumpTab {
     if AppStatePersistence.load()?.preferredLanguage == nil {
       AppStatePersistence.update { $0.preferredLanguage = Language.ja.rawValue }

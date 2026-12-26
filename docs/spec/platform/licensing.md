@@ -1,7 +1,7 @@
 ---
 title: ライセンスと第三者帰属
 description: Orbe 自身の GPL-3.0-or-later 表明と、第三者ライセンスの帰属（NOTICE）・全文（licenses/）・.app 同梱の構成
-updated: 2026-10-06
+updated: 2026-12-26
 ---
 
 # ライセンスと第三者帰属
@@ -18,7 +18,7 @@ Orbe 自身のライセンスは **GPL-3.0-or-later**。著作権表示は `Copy
 
 **`.app` の第三者の一覧は Orbe の `NOTICE` が正で、この spec は持たない。** 同じ一覧を spec にも置くと片方だけが更新されるため。読むべきは `NOTICE` 本体。
 
-ghostty の配布物（fork の Release の zip）は、zip 単体で配られる物として自分の帰属表記を持つ。中身は fork の `orbe/NOTICE`・`orbe/licenses/` で、Orbe の `NOTICE`・`licenses/` のうち zip の中身に当たる分の写し。`.app` には入らない。両者は ghostty の pin を更新するときに対で追随させる（「いつ追随するか」）。
+ghostty の配布物（fork の Release の `GhosttyKit.zip` と `GhosttyVt.zip`）は、zip 単体で配られる物として、それぞれが自分の帰属表記を持つ。中身は fork の `orbe/NOTICE`・`orbe/licenses/` で、Orbe の `NOTICE`・`licenses/` のうち zip の中身に当たる分のコピー。GhosttyVt の部品は GhosttyKit の部品の一部なので、2 つの zip には同じ帰属表記を入れる。`.app` には入らない。Orbe と fork の帰属表記は、ghostty の pin を更新するときに対で追随させる（「いつ追随するか」）。
 
 ## `.app` 同梱
 
@@ -44,7 +44,7 @@ ghostty の配布物（fork の Release の zip）は、zip 単体で配られ�
 次のときに、その部品のエントリと上流ライセンスファイルを足す・消す。
 
 - 依存を追加・削除したとき。対象は `Package.resolved`、pin した ghostty の `build.zig.zon`（`pkg/` 配下を含む）、補完エンジン（`vendor/completion-engine`）の依存、同梱するフォントやリソースなど。
-- ghostty の pin（`Package.swift` の url）の更新で、依存の顔ぶれが変わったとき。ghostty の配布物は自分の帰属表記を持つので、fork（`nakashima-takeo/ghostty`）の `orbe/NOTICE`・`orbe/licenses/` も対で追随する。
+- ghostty の pin（`Package.swift` の `ghosttyRelease`）の更新で、依存の顔ぶれが変わったとき。ghostty の配布物は自分の帰属表記を持つので、fork（`nakashima-takeo/ghostty`）の `orbe/NOTICE`・`orbe/licenses/` も対で追随する。
 
 **版の更新だけなら、ライセンスの種類が変わらない限り作業は要らない。**
 
