@@ -183,6 +183,64 @@ extension ControlWireTests {
     XCTAssertTrue(fake.openedDiffs.isEmpty, "断った要求は target へ届かない")
   }
 
+  func testOpenDiffOverWireRejectsNulPathBeforeTabResolution() throws {
+    let file = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: 0,
+      workspaces: [
+        WorkspaceState(
+          name: "main", rootPath: "/tmp", activeTab: 0,
+          tabs: [TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)])
+      ])
+    try JSONEncoder().encode(file).write(to: workspacesFile())
+    let wc = WindowController()
+    defer { MainActor.assumeIsolated { wc.finalizeHarnessForTermination() } }
+    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let wire = startWire(target: wc, withJobs: false)
+
+    struct WireNulCase {
+      let id: Int
+      let tabId: Int
+      let path: String
+      let label: String
+    }
+    let cases = [
+      WireNulCase(id: 1, tabId: tabId, path: "a.txt\0extra", label: "実タブの中間 NUL"),
+      WireNulCase(id: 2, tabId: tabId, path: "a.txt\0", label: "実タブの末尾 NUL"),
+      WireNulCase(
+        id: 3, tabId: 999_999, path: "a.txt\0extra",
+        label: "未知タブの中間 NUL は -32004 より先に -32602"),
+      WireNulCase(
+        id: 4, tabId: 999_999, path: "a.txt\0",
+        label: "未知タブの末尾 NUL は -32004 より先に -32602"),
+    ]
+    for entry in cases {
+      let response = wire.request(
+        id: entry.id, method: "open_diff",
+        params: ["tabId": entry.tabId, "path": entry.path, "kind": "workingTree"])
+      XCTAssertEqual(errorCode(response), -32602, entry.label)
+      XCTAssertEqual(
+        (response?["error"] as? [String: Any])?["message"] as? String,
+        "invalid path: must not contain NUL", entry.label)
+      XCTAssertNil(response?["result"], entry.label)
+    }
+
+    let rawNulLine =
+      #"{"jsonrpc":"2.0","id":5,"method":"open_diff","#
+      + #""params":{"tabId":999999,"path":"a.txt\u0000extra","kind":"workingTree"}}"# + "\n"
+    wire.sendRaw(Data(rawNulLine.utf8))
+    let rawResponse = wire.nextResponse()
+    XCTAssertEqual(rawResponse?["id"] as? Int, 5)
+    XCTAssertEqual(errorCode(rawResponse), -32602, "生 JSON の \\u0000 も -32602")
+    XCTAssertEqual(
+      (rawResponse?["error"] as? [String: Any])?["message"] as? String,
+      "invalid path: must not contain NUL")
+
+    let unknownTabResponse = wire.request(
+      id: 6, method: "open_diff",
+      params: ["tabId": 999_999, "path": "a.txt", "kind": "workingTree"])
+    XCTAssertEqual(errorCode(unknownTabResponse), -32004, "対: NUL を含まない未知タブは -32004")
+  }
+
   func testConfigSetAcceptsNullValueAsUnset() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)

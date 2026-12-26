@@ -10,27 +10,34 @@ final class ControlWire {
   private static let deadlineSeconds: TimeInterval = 2
   private static let stepSeconds: TimeInterval = 0.005
 
-  let target: FakeControlTarget?
-  let jobs: JobRunner
-  private let harness: HarnessRuntime
+  let target: ControlTarget?
+  let jobs: JobRunner?
+  private let harness: HarnessRuntime?
 
   private var clientFD: Int32 = -1
   private var pending = Data()
   private var barrierSeq = 0
   private var readable: CFFileDescriptor?
 
-  init(target: FakeControlTarget?) {
+  init(target: ControlTarget?, withJobs: Bool = true) {
     self.target = target
-    (harness, jobs) = MainActor.assumeIsolated {
-      let harness = HarnessRuntime.open(for: .absentOrEmpty)
-      return (
-        harness,
-        JobRunner(
-          extensionCatalog: { _ in nil },
-          workspaceFolder: {
-            $0 == FakeControlTarget.workspaceId ? TestScratch.caseDir.path : nil
-          }, windowUsage: { WorktreeUsage() }, harness: JobConversations(harness))
-      )
+    if withJobs {
+      let runtime: (HarnessRuntime, JobRunner) = MainActor.assumeIsolated {
+        let harness = HarnessRuntime.open(for: .absentOrEmpty)
+        return (
+          harness,
+          JobRunner(
+            extensionCatalog: { _ in nil },
+            workspaceFolder: {
+              $0 == FakeControlTarget.workspaceId ? TestScratch.caseDir.path : nil
+            }, windowUsage: { WorktreeUsage() }, harness: JobConversations(harness))
+        )
+      }
+      harness = runtime.0
+      jobs = runtime.1
+    } else {
+      harness = nil
+      jobs = nil
     }
     ControlServer.shared.target = target
     ControlServer.shared.jobs = jobs
@@ -71,6 +78,7 @@ final class ControlWire {
   }
 
   private func closeJobs() {
+    guard let jobs, let harness else { return }
     MainActor.assumeIsolated {
       var isReady = false
       jobs.whenReady { isReady = true }

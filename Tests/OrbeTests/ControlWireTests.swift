@@ -14,8 +14,8 @@ final class ControlWireTests: OrbeTestCase {
     super.tearDown()
   }
 
-  func startWire(target: FakeControlTarget) -> ControlWire {
-    let w = ControlWire(target: target)
+  func startWire(target: ControlTarget, withJobs: Bool = true) -> ControlWire {
+    let w = ControlWire(target: target, withJobs: withJobs)
     wire = w
     return w
   }
