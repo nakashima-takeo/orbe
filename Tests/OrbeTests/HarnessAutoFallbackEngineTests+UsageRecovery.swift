@@ -5,13 +5,16 @@ import XCTest
 @testable import Orbe
 
 extension HarnessAutoFallbackEngineTests {
-  private func assertClaudeRecoveryAfterSuppression(
+  private func assertRecoveryAfterClaudeSuppression(
     isManual: Bool = false,
+    expectedKind: HarnessAgentKind = .claude,
+    failingAgy: AsyncGate? = nil,
     _ trigger: (HarnessRuntime, HarnessHub, HarnessFallbackWorld) -> Void
   ) throws {
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
     let registry = runtime.hubRegistry
     defer {
+      failingAgy?.release()
       Support.shutdownAll(registry)
       runtime.finalizeForTermination()
     }
@@ -26,6 +29,10 @@ extension HarnessAutoFallbackEngineTests {
         Support.makeOptions(
           kind: .codex, model: "fake-small",
           launcher: { kind in
+            if kind == .agy, let failingAgy {
+              _ = await failingAgy.wait()
+              throw HarnessAdapterError.adapterNotInstalled(kind)
+            }
             guard kind == .claude else { return try await Support.fakeLauncher()(kind) }
             launches += 1
             return HarnessAdapterCommand(
@@ -51,14 +58,76 @@ extension HarnessAutoFallbackEngineTests {
       return XCTFail("回復候補の再確認が予約されていません。")
     }
     Support.waitForOutcomes(in: hub, atLeast: 2)
-    XCTAssertEqual(launches, 2)
-    XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.claude])
+    XCTAssertEqual(launches, expectedKind == .claude ? 2 : 1)
+    XCTAssertEqual(hub.rootSession.kind, expectedKind)
+    XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), expectedKind == .claude ? [.claude] : [])
+    XCTAssertEqual(Probe.deliveredCount(hub), 2)
     XCTAssertFalse(Probe.isWaitingRecovery(hub))
     XCTAssertTrue(world.pendingTimers.isEmpty)
   }
 
+  func testAutomaticCodexRecoverySkipsSuppressedClaudeDefault() throws {
+    try assertRecoveryAfterClaudeSuppression(expectedKind: .codex) { runtime, hub, world in
+      world.recover(.claude)
+      runtime.notifyFallbackPolicyChanged(.usage(.claude))
+      XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
+      world.recover(.codex)
+      runtime.notifyFallbackPolicyChanged(.usage(.codex))
+      XCTAssertEqual(hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.usage(.codex)))
+    }
+  }
+
+  func testModelOptionsJoiningPendingAutomaticCodexRecoveryReconsidersClaude() throws {
+    try assertRecoveryAfterClaudeSuppression { runtime, hub, world in
+      world.recover(.claude)
+      world.recover(.codex)
+      runtime.performBatchedFallbackPolicyChanges {
+        runtime.notifyFallbackPolicyChanged(.usage(.codex))
+        runtime.notifyFallbackPolicyChanged(.modelOptions(.claude))
+      }
+      XCTAssertEqual(
+        hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.modelOptions(.claude)))
+    }
+  }
+
+  func testManualRefreshReleasesEachKindWhileUsageProbeIsPending() throws {
+    try assertUsageSuppressionReleasedDuringRetry(isRunning: false)
+  }
+
+  func testManualRefreshReleasesEachKindWhileUsageProbeIsRunning() throws {
+    try assertUsageSuppressionReleasedDuringRetry(isRunning: true)
+  }
+
+  private func assertUsageSuppressionReleasedDuringRetry(isRunning: Bool) throws {
+    let manual = HarnessFallbackPolicyChangeReason.usage(.claude, isManual: true)
+    let codex = HarnessFallbackPolicyChangeReason.usage(.codex, isManual: true)
+    let adapter = HarnessFallbackPolicyChangeReason.adapterConfiguration([.claude])
+    for changes in [[manual, codex], [codex, manual], [adapter, codex]] {
+      let gate = AsyncGate()
+      try assertRecoveryAfterClaudeSuppression(failingAgy: gate) { runtime, hub, world in
+        world.chain.append(Support.fake(.agy))
+        runtime.notifyFallbackPolicyChanged(.usage(.agy))
+        XCTAssertNotNil(hub.rootSession.recoveryWait?.pendingProbe)
+        if isRunning {
+          pumpMain(until: { gate.hasEntered }, "下位候補の起動")
+          let candidate = Support.fake(.claude, "default")
+          XCTAssertTrue(hub.rootSession.fallbackCycle.isRuntimeExceeded(candidate))
+          XCTAssertNil(hub.rootSession.fallbackCycle.switchFailuresByCandidate[candidate])
+        }
+        for change in changes { runtime.notifyFallbackPolicyChanged(change) }
+        XCTAssertEqual(hub.rootSession.recoveryWait?.excludedFromUsageProbeUntilTimer, [])
+        gate.release()
+        pumpMain(until: { hub.rootSession.pumpTask == nil }, "下位候補の失敗後の再予約")
+        XCTAssertTrue(gate.hasEntered)
+        XCTAssertEqual(
+          hub.rootSession.recoveryWait?.detail.candidates.first?.reason.isRecoverableQuota, true)
+        self.assertAutomaticUsageRecovery(runtime, hub, world)
+      }
+    }
+  }
+
   func testSuppressedUsagePreservesModelOptionsRecoveryInSameBatch() throws {
-    try assertClaudeRecoveryAfterSuppression { runtime, hub, world in
+    try assertRecoveryAfterClaudeSuppression { runtime, hub, world in
       world.recover(.claude)
       runtime.performBatchedFallbackPolicyChanges {
         runtime.notifyFallbackPolicyChanged(
@@ -71,7 +140,7 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testSuppressedUsagePreservesLaterSettingsRecovery() throws {
-    try assertClaudeRecoveryAfterSuppression { runtime, hub, world in
+    try assertRecoveryAfterClaudeSuppression { runtime, hub, world in
       world.recover(.claude)
       runtime.notifyFallbackPolicyChanged(.usage(.claude))
       XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
@@ -83,7 +152,7 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testUnrelatedUsageKeepsSuppressionUntilManualClaudeRefresh() throws {
-    try assertClaudeRecoveryAfterSuppression { runtime, hub, world in
+    try assertRecoveryAfterClaudeSuppression { runtime, hub, world in
       runtime.notifyFallbackPolicyChanged(.usage(.codex))
       XCTAssertEqual(
         hub.rootSession.recoveryWait?.excludedFromUsageProbeUntilTimer,
@@ -98,7 +167,7 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testTimerAllowsSubsequentAutomaticUsageRecovery() throws {
-    try assertClaudeRecoveryAfterSuppression { runtime, hub, world in
+    try assertRecoveryAfterClaudeSuppression { runtime, hub, world in
       world.fireLatestTimer()
       pumpMain(until: { hub.rootSession.pumpTask == nil }, "未回復の定期確認")
       XCTAssertEqual(hub.rootSession.recoveryWait?.backoffStep, 1)
@@ -107,14 +176,14 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testManualRefreshAllowsSubsequentAutomaticUsageRecovery() throws {
-    try assertClaudeRecoveryAfterSuppression(isManual: true) { runtime, hub, world in
+    try assertRecoveryAfterClaudeSuppression(isManual: true) { runtime, hub, world in
       runtime.usageStore.refresh(kinds: [.claude], isManual: true)
       self.assertAutomaticUsageRecovery(runtime, hub, world)
     }
   }
 
   func testAdapterChangeAllowsSubsequentAutomaticUsageRecovery() throws {
-    try assertClaudeRecoveryAfterSuppression { runtime, hub, world in
+    try assertRecoveryAfterClaudeSuppression { runtime, hub, world in
       runtime.notifyFallbackPolicyChanged(.adapterConfiguration([.claude]))
       self.assertAutomaticUsageRecovery(runtime, hub, world)
     }

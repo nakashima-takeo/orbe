@@ -7,6 +7,38 @@ import XCTest
 @testable import Orbe
 
 extension HarnessHubRegistryQuotaHintsTests {
+  func testClaudeDefaultWeeklyPoolIdentityControlsPolicyRevisionAndNotification() {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { runtime.finalizeForTermination() }
+    let registry = runtime.hubRegistry
+    var reasons: [HarnessFallbackPolicyChangeReason] = []
+    runtime.onFallbackPolicyChanged = { reasons.append($0) }
+    let start = runtime.policySignals.revision
+    for description in [
+      "Opus 4.6", "opus 4.6", "Claude Opus 4.6 · Most capable", "claude-opus-4-6",
+      "Opus 4.7 · Alternative to Sonnet",
+    ] {
+      XCTAssertEqual(
+        registry.commitModelCache(
+          kind: .claude, choice: claudeDefaultChoice(description), origin: .acp), .saved)
+      let hints = registry.quotaModelHints()
+      XCTAssertEqual(hints.claudeDefaultDescription, description)
+      XCTAssertTrue(
+        HarnessQuotaPool.matchesPool(
+          kind: .claude, poolId: "seven_day_opus", model: "default", hints: hints))
+      XCTAssertFalse(
+        HarnessQuotaPool.matchesPool(
+          kind: .claude, poolId: "seven_day_sonnet", model: "default", hints: hints))
+      XCTAssertEqual(reasons, [.modelOptions(.claude)])
+      XCTAssertEqual(runtime.policySignals.revision, start + 1)
+    }
+    XCTAssertEqual(
+      registry.commitModelCache(
+        kind: .claude, choice: claudeDefaultChoice("Sonnet 4.6"), origin: .acp), .saved)
+    XCTAssertEqual(reasons, [.modelOptions(.claude), .modelOptions(.claude)])
+    XCTAssertEqual(runtime.policySignals.revision, start + 2)
+  }
+
   private func shutdown(_ hub: HarnessHub, in registry: HarnessHubRegistry) {
     if let task = registry.beginShutdown(hub: hub) {
       Support.awaitMainVoid { await task.value }

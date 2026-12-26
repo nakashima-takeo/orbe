@@ -9,7 +9,7 @@ extension HarnessAutoFallbackEngineTests {
     try HarnessTestSupport.makePythonScript(
       named: "claude_default_verify_acp.py",
       body: """
-        import json, sys, time
+        import json, signal, sys, time
         from pathlib import Path
         desc, opus_reset = sys.argv[1], sys.argv[2]
         gate = sys.argv[4] if len(sys.argv) > 4 else ""
@@ -19,6 +19,11 @@ extension HarnessAutoFallbackEngineTests {
           pending = Path(gate)
           pending.touch()
           while pending.exists(): time.sleep(0.005)
+        if behavior == "hold-close":
+          def close(*args):
+            pause()
+            sys.exit(0)
+          signal.signal(signal.SIGTERM, close)
         opus_used = int(sys.argv[3]) if len(sys.argv) > 3 else 100
         opus_state = "exhausted" if opus_used >= 100 else "available"
         opus_meter = {"meterId": "seven_day_opus", "usedPercent": opus_used, "window": "P7D",
@@ -76,7 +81,7 @@ extension HarnessAutoFallbackEngineTests {
           send({"jsonrpc": "2.0", "method": "session/update", "params": {
                 "sessionId": "s-cl", "update": {
                   "sessionUpdate": "config_option_update", "configOptions": opts}}})
-        pause()
+        if behavior != "hold-close": pause()
         if behavior in ("unsupported", "early"):
           code = -32601 if behavior == "unsupported" else -32603
           send({"jsonrpc": "2.0", "id": mid, "error": {"code": code, "message": "quota"}})
@@ -87,7 +92,7 @@ extension HarnessAutoFallbackEngineTests {
     """
   }
 
-  private func publishExhaustion(_ pool: String, in runtime: HarnessRuntime) {
+  func publishExhaustion(_ pool: String, in runtime: HarnessRuntime) {
     let weekly = pool != "plan"
     let meter = HarnessACPQuotaMeter(
       meterId: weekly ? pool : "five_hour", label: nil, usedPercent: 100,
@@ -99,12 +104,12 @@ extension HarnessAutoFallbackEngineTests {
     runtime.usageStore.handleSignal(.quotaStatusUpdated(kind: .claude, status: status))
   }
 
-  private func installSharedQuota(
-    on hub: HarnessHub, in runtime: HarnessRuntime
+  func installSharedQuota(
+    on hub: HarnessHub, in runtime: HarnessRuntime, useRuntimeServices: Bool = false
   ) -> HarnessFallbackWorld {
     let world = HarnessFallbackWorld(
       chain: [Support.fake(.claude, "default"), Support.fake(.codex)])
-    world.install(on: hub)
+    if !useRuntimeServices { world.install(on: hub) }
     hub.fallbackLaunchContextProvider = { [weak hub] in
       world.quotas[.claude] = runtime.usageStore.quota(for: .claude)
       world.modelHints = runtime.hubRegistry.quotaModelHints(preferredHub: hub)
@@ -196,7 +201,7 @@ extension HarnessAutoFallbackEngineTests {
     try assertEarlyUpdatesDiscarded(adapterChanged: true)
   }
 
-  private func startDormantClaudeChild(in hub: HarnessHub) throws -> HarnessSession {
+  func startDormantClaudeChild(in hub: HarnessHub) throws -> HarnessSession {
     hub.submitHuman(
       try Support.toolLine("Agent", ["role": "worker", "cli": "claude", "prompt": "初回"]))
     pumpMain(

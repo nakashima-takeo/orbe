@@ -26,7 +26,6 @@ extension HarnessAutoFallbackEngineTests {
     world.refreshedQuotas = [
       [.claude: HarnessFallbackWorld.quota(.claude, percent: 10, resetsIn: 600)]
     ]
-    world.liveVerifiedKinds = [.claude]
     world.fireLatestTimer()
     Support.waitForOutcomes(in: hub, atLeast: 2)
 
@@ -50,7 +49,6 @@ extension HarnessAutoFallbackEngineTests {
     pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
 
     world.recover(.claude)
-    world.liveVerifiedKinds = [.claude]
     world.fireLatestTimer()
     pumpMain(until: { log.texts.count == 2 }, timeout: Support.timeout, "回復後のプロンプトが CLI に届く")
     Support.waitForOutcomes(in: hub, atLeast: 1)

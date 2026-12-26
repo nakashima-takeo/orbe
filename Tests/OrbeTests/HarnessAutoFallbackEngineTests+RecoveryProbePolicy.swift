@@ -364,8 +364,9 @@ extension HarnessAutoFallbackEngineTests {
     pumpMain(until: { world.isRefreshHeld }, timeout: Support.timeout, "取り直し開始")
 
     let manual = HarnessFallbackPolicyChangeReason.usage(.claude, isManual: true)
+    hub.handleFallbackPolicyChange(.usage(.codex))
+    XCTAssertNil(hub.rootSession.recoveryWait?.deferredPolicyChange)
     hub.handleFallbackPolicyChange(manual)
-    hub.handleFallbackPolicyChange(.usage(.claude))
     XCTAssertEqual(hub.rootSession.recoveryWait?.deferredPolicyChange, manual)
     hub.handleFallbackPolicyChange(.settings)
     XCTAssertEqual(hub.rootSession.recoveryWait?.deferredPolicyChange, .settings)

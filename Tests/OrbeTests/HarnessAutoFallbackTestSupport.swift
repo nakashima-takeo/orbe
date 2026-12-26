@@ -21,7 +21,6 @@ final class HarnessFallbackWorld {
   var now = Fixture.now
   private(set) var timers: [ScheduledTimer] = []
   private(set) var refreshRequests: [[HarnessAgentKind]] = []
-  var liveVerifiedKinds: Set<HarnessAgentKind> = []
   var refreshedQuotas: [[HarnessAgentKind: HarnessCLIQuota]] = []
   var holdsRefresh = false
   private var heldRefresh: CheckedContinuation<Void, Never>?
@@ -62,10 +61,6 @@ final class HarnessFallbackWorld {
       if !self.refreshedQuotas.isEmpty {
         self.quotas.merge(self.refreshedQuotas.removeFirst()) { _, new in new }
       }
-      return self.liveVerifiedKinds.intersection(kinds)
-    }
-    services.hasLiveQuotaConnection = { kind in
-      self.liveVerifiedKinds.contains(kind)
     }
     hub.recoveryServices = services
   }

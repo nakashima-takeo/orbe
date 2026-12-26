@@ -99,7 +99,7 @@ extension HarnessUsageDecodeTests {
 
     XCTAssertEqual(
       HarnessQuotaPool.effectiveQuotaModel(kind: .claude, model: "default", hints: hints),
-      "Opus 4.6 · Most capable")
+      "opus")
     XCTAssertTrue(
       HarnessQuotaPool.matchesPool(
         kind: .claude, poolId: "seven_day_Opus", model: "default", hints: hints))
