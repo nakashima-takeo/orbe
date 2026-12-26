@@ -112,7 +112,7 @@ enum HarnessMCPServerFields {
     var entries: [HarnessACPMCPServer.EnvEntry] = []
     for key in HarnessExtensionJSONDocument.sortedKeys(object) {
       guard let raw = object[key] else { continue }
-      guard !key.isEmpty, !key.contains("="), !containsControl(key),
+      guard !key.isEmpty, !key.utf8.contains(UInt8(ascii: "=")), !containsControl(key),
         !HarnessIdentifier.containsForbiddenScalarCharacter(key)
       else {
         let label = HarnessExtensionDiagnostic.safeLabel(key)
@@ -182,7 +182,7 @@ enum HarnessMCPServerFields {
       case .failure(let diagnostic):
         return .failure(diagnostic)
       case .success(let text):
-        guard !text.contains("\r"), !text.contains("\n") else {
+        guard !text.utf8.contains(0x0D), !text.utf8.contains(0x0A) else {
           return .failure(
             .error(.forbiddenCharacter, "HTTP ヘッダー「\(label)」の値に改行は使用できません。"))
         }

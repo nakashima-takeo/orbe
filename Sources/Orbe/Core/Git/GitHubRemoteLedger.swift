@@ -79,11 +79,12 @@ struct GitHubBranchIdentities {
   }
 
   func remote(_ name: String) -> GitHubBranchIdentity {
-    guard let slash = name.firstIndex(of: "/"), let repositories = resolved.repositories else {
+    guard let (remote, branch) = GitBranch.splitRemote(name),
+      let repositories = resolved.repositories
+    else {
       return .unverified
     }
     return GitHubRemoteLedger.Resolved.identity(
-      repositories[String(name[..<slash])] ?? .unverified,
-      branch: GitBranch.localName(fromRemote: name))
+      repositories[remote] ?? .unverified, branch: branch)
   }
 }

@@ -45,6 +45,74 @@ final class GitWorktreeExcludeTests: OrbeTestCase {
         worktreePath: "/g/orbe/a\nb/feat-x", worktreeRoot: "/g/orbe", parentIsNew: true))
   }
 
+  func testCombiningSlashAndNewlinesDoNotBypassBoundaries() {
+    let extend = GitWorktreeExclude.entry(
+      worktreePath: "/g/orbe/\u{0301}wt/feat-x", worktreeRoot: "/g/orbe", parentIsNew: true)
+    XCTAssertEqual(extend?.relativePath, "\u{0301}wt")
+    XCTAssertEqual(extend?.pattern, "/\u{0301}wt/")
+
+    let prependChild = GitWorktreeExclude.entry(
+      worktreePath: "/g/orbe/wt\u{0600}/feat-x", worktreeRoot: "/g/orbe", parentIsNew: true)
+    XCTAssertEqual(prependChild?.relativePath, "wt\u{0600}")
+    XCTAssertEqual(prependChild?.pattern, "/wt\u{0600}/")
+
+    let prependRoot = GitWorktreeExclude.entry(
+      worktreePath: "/g/orbe\u{0600}/wt/feat-x", worktreeRoot: "/g/orbe\u{0600}", parentIsNew: true)
+    XCTAssertEqual(prependRoot?.relativePath, "wt")
+    XCTAssertEqual(prependRoot?.pattern, "/wt/")
+
+    XCTAssertNil(
+      GitWorktreeExclude.entry(
+        worktreePath: "/g/orbe\u{0600}/wt/feat-x", worktreeRoot: "/g/orbe", parentIsNew: true))
+    XCTAssertNil(
+      GitWorktreeExclude.entry(
+        worktreePath: "/g/orbe\u{0301}/wt/feat-x", worktreeRoot: "/g/orbe", parentIsNew: true))
+
+    for badPath in [
+      "/g/orbe/a\r\nb/feat-x",
+      "/g/orbe/a\r\u{0301}b/feat-x",
+      "/g/orbe/a\n\u{0301}b/feat-x",
+      "/g/orbe/a\r\n\u{0308}b/feat-x",
+    ] {
+      XCTAssertNil(
+        GitWorktreeExclude.entry(worktreePath: badPath, worktreeRoot: "/g/orbe", parentIsNew: true),
+        badPath)
+    }
+  }
+
+  func testMatchesCanonicallyEquivalentNFCAndNFDPaths() {
+    let nfdRootVsNFCPath = GitWorktreeExclude.entry(
+      worktreePath: "/g/プロジェクト/.worktrees/feat-x",
+      worktreeRoot: "/g/フ\u{309A}ロシ\u{3099}ェクト",
+      parentIsNew: true)
+    XCTAssertEqual(nfdRootVsNFCPath?.relativePath, ".worktrees")
+    XCTAssertEqual(nfdRootVsNFCPath?.pattern, "/.worktrees/")
+
+    let nfcRootVsNFDPath = GitWorktreeExclude.entry(
+      worktreePath: "/g/か\u{3099}/フ\u{309A}ロシ\u{3099}ェクト/.worktrees/feat-x",
+      worktreeRoot: "/g/が/プロジェクト",
+      parentIsNew: true)
+    XCTAssertEqual(nfcRootVsNFDPath?.relativePath, ".worktrees")
+
+    let nfdRootVsCombiningSlashPath = GitWorktreeExclude.entry(
+      worktreePath: "/g/が/\u{0301}wt/feat-x",
+      worktreeRoot: "/g/か\u{3099}",
+      parentIsNew: true)
+    XCTAssertEqual(nfdRootVsCombiningSlashPath?.relativePath, "\u{0301}wt")
+  }
+
+  func testRejectsRootEmptyAndRelativeWorktreeRoot() {
+    XCTAssertNil(
+      GitWorktreeExclude.entry(
+        worktreePath: "/g/orbe/wt/feat-x", worktreeRoot: "/", parentIsNew: true))
+    XCTAssertNil(
+      GitWorktreeExclude.entry(
+        worktreePath: "/g/orbe/wt/feat-x", worktreeRoot: "", parentIsNew: true))
+    XCTAssertNil(
+      GitWorktreeExclude.entry(
+        worktreePath: "/g/orbe/wt/feat-x", worktreeRoot: "g/orbe", parentIsNew: true))
+  }
+
   private func makeCommonDir() throws -> URL {
     let dir = TestScratch.caseDir
       .appendingPathComponent("orbe-exclude-\(UUID().uuidString)")

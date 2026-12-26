@@ -65,7 +65,8 @@ enum WorktreeTabAssignment {
   }
 
   private static func components(_ path: String) -> [String] {
-    GitWorktreeRoot.normalizedPath(evenIfMissing: path).split(separator: "/").map(String.init)
+    GitWorktreeRoot.normalizedPath(evenIfMissing: path)
+      .unicodeScalars.split(separator: "/").map(String.init)
   }
 
   private static func isPrefix(_ prefix: [String], of path: [String]) -> Bool {

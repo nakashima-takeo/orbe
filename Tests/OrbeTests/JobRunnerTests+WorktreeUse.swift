@@ -152,4 +152,24 @@ extension JobRunnerTests {
     try other.open()
     XCTAssertEqual(try ended(user).status, .succeeded)
   }
+
+  func testAWorktreeWithTabInCombiningSlashSubdirectoryIsKept() throws {
+    let run = try endRunPausingInspection {
+      WorktreeUsage(tabs: [
+        WorktreeTabSnapshot(
+          cwd: $0 + "/\u{0301}wt/feat-x", title: "", agentState: nil, isActive: false)
+      ])
+    }
+    _ = try ended(run.id)
+    pumpMain(
+      until: {
+        (try? worktree(of: run.id))?.state.isSettled == true
+          || FileManager.default.fileExists(atPath: run.fixture.started)
+      }, timeout: 20)
+    windowUsage = WorktreeUsage()
+    run.fixture.release()
+    let kept = try settledWorktree(of: run.id)
+    XCTAssertEqual(kept.state, .kept)
+    XCTAssertEqual(kept.reason, "a tab is open in it: \(run.path)/\u{0301}wt/feat-x")
+  }
 }
