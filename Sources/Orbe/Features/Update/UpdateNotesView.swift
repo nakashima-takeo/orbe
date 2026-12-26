@@ -250,23 +250,23 @@ struct UpdateNotesListView: View {
     index: Int,
     metrics: ItemMetrics
   ) -> some View {
-    if case .paragraph(let runs) = block {
+    switch block {
+    case .paragraph(let runs):
       HStack(alignment: .firstTextBaseline, spacing: Theme.Space.step) {
         markerView(item: item, index: index, metrics: metrics, alignsToBaseline: true)
         UpdateNotesStyle.paragraphText(runs, color: metrics.itemColor)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-    } else {
+    case .list(let childList) where listDepth >= UpdateNotesStyle.maxIndentDepth:
+      VStack(alignment: .leading, spacing: Theme.Space.tick) {
+        markerView(item: item, index: index, metrics: metrics, alignsToBaseline: false)
+        childListView(childList, indents: false, metrics: metrics)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    default:
       HStack(alignment: .top, spacing: Theme.Space.step) {
         markerView(item: item, index: index, metrics: metrics, alignsToBaseline: false)
-        UpdateNotesBlockView(
-          block: block,
-          category: category,
-          availableWidth: metrics.contentWidth,
-          listDepth: listDepth + 1,
-          unclassifiedBulletDepth: metrics.nextUnclassifiedDepth,
-          inBlockQuote: inBlockQuote,
-          textColor: metrics.itemColor)
+        childBlockView(block, metrics: metrics)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -276,27 +276,35 @@ struct UpdateNotesListView: View {
   private func trailingBlockView(block: MarkdownBlock<URL>, metrics: ItemMetrics) -> some View {
     if case .list(let childList) = block {
       let indentsChild = listDepth < UpdateNotesStyle.maxIndentDepth
-      UpdateNotesListView(
-        list: childList,
-        category: category,
-        availableWidth: indentsChild ? metrics.contentWidth : availableWidth,
-        listDepth: listDepth + 1,
-        unclassifiedBulletDepth: metrics.nextUnclassifiedDepth,
-        inBlockQuote: inBlockQuote
-      )
-      .padding(.leading, indentsChild ? metrics.contentIndent : 0)
+      childListView(childList, indents: indentsChild, metrics: metrics)
+        .padding(.leading, indentsChild ? metrics.contentIndent : 0)
     } else {
-      UpdateNotesBlockView(
-        block: block,
-        category: category,
-        availableWidth: metrics.contentWidth,
-        listDepth: listDepth + 1,
-        unclassifiedBulletDepth: metrics.nextUnclassifiedDepth,
-        inBlockQuote: inBlockQuote,
-        textColor: metrics.itemColor
-      )
-      .padding(.leading, metrics.contentIndent)
+      childBlockView(block, metrics: metrics)
+        .padding(.leading, metrics.contentIndent)
     }
+  }
+
+  private func childBlockView(_ block: MarkdownBlock<URL>, metrics: ItemMetrics) -> some View {
+    UpdateNotesBlockView(
+      block: block,
+      category: category,
+      availableWidth: metrics.contentWidth,
+      listDepth: listDepth + 1,
+      unclassifiedBulletDepth: metrics.nextUnclassifiedDepth,
+      inBlockQuote: inBlockQuote,
+      textColor: metrics.itemColor)
+  }
+
+  private func childListView(
+    _ childList: MarkdownList<URL>, indents: Bool, metrics: ItemMetrics
+  ) -> some View {
+    UpdateNotesListView(
+      list: childList,
+      category: category,
+      availableWidth: indents ? metrics.contentWidth : availableWidth,
+      listDepth: listDepth + 1,
+      unclassifiedBulletDepth: metrics.nextUnclassifiedDepth,
+      inBlockQuote: inBlockQuote)
   }
 
   private func markerColumnWidth(

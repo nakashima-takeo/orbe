@@ -114,6 +114,35 @@ final class UpdateChangesSheetTests: OrbeTestCase {
 
     try assertCardHeightTasksAndLinkOpening(in: window, localization: en)
     try assertTableScrollWidths(in: window)
+    try assertDeepEmptyTaskParentCapsIndent(in: window, localization: en)
+  }
+
+  private func assertDeepEmptyTaskParentCapsIndent(
+    in window: OrbeWindowFake,
+    localization: LocalizationStore
+  ) throws {
+    let markdown = """
+      - d0
+        - d1
+          - d2
+            - d3
+              - [x] <!-- empty -->
+                - d5-leaf
+      """
+    let host = NSHostingView(
+      rootView: UpdateNotesView(markdown: markdown, availableWidth: UpdateChangesCard.notesWidth)
+        .frame(width: UpdateChangesCard.notesWidth)
+        .environment(\.localization, localization))
+    window.contentView = host
+    placeOffscreen(window)
+    flush(window)
+
+    let nodes = try accessibilityNodes(in: window)
+    let d3 = try XCTUnwrap(nodes.first { $0.stringValue == "d3" || $0.title == "d3" })
+    let d5 = try XCTUnwrap(nodes.first { $0.stringValue == "d5-leaf" || $0.title == "d5-leaf" })
+    XCTAssertEqual(
+      d5.frame.minX, d3.frame.minX, accuracy: 2.0,
+      "maxIndentDepth を超えた空タスク親の先頭子リストでも字下げが頭打ちする")
   }
 
   private func assertCardHeightTasksAndLinkOpening(
