@@ -214,13 +214,14 @@ extension L10n {
     .settingsHarnessFallbackUnset: ("未設定（フォールバックなし）", "Not set (no fallback)"),
     .settingsHarnessFallbackAdd: ("候補を追加", "Add candidate"),
     .settingsHarnessFallbackHint: (
-      "↵ 編集   ⌥↑↓ 順序   ⌫ 削除   ←/esc 戻る",
-      "↵ Edit   ⌥↑↓ Reorder   ⌫ Remove   ←/esc Back"
+      "↵ 置換   → メモ   ⌥↑↓ 順序   ⌫ 削除   ←/esc 戻る",
+      "↵ Replace   → Note   ⌥↑↓ Reorder   ⌫ Remove   ←/esc Back"
     ),
     .settingsHarnessFallbackCaption: (
       "ハーネス全体で共通のモデル優先順と自動切替条件です。",
       "Model priority and auto-switch conditions shared across Harness."
     ),
+    .settingsHarnessFallbackEditNote: ("用途メモを編集", "Edit usage note"),
     .settingsHarnessFallbackMoveUp: ("上へ (⌥↑)", "Move up (⌥↑)"),
     .settingsHarnessFallbackMoveDown: ("下へ (⌥↓)", "Move down (⌥↓)"),
     .settingsHarnessFallbackRemove: ("削除 (⌫)", "Remove (⌫)"),
@@ -236,6 +237,25 @@ extension L10n {
       "↑↓ 選択   ↵ 決定   esc 戻る", "↑↓ Select   ↵ Choose   esc Back"
     ),
     .settingsHarnessFallbackPickerNoMatch: ("一致する候補はありません", "No matching candidates"),
+    .settingsHarnessFallbackNoteCrumb: ("‹ 用途メモ", "‹ Usage Note"),
+    .settingsHarnessFallbackNoteHint: (
+      "↵ 保存（空で削除）   esc キャンセル", "↵ Save (empty to clear)   esc Cancel"
+    ),
+    .settingsHarnessFallbackNoteLabel: ("用途メモ", "Usage note"),
+    .settingsHarnessFallbackNotePlaceholder: ("例: 設計・複雑な調査", "e.g. Design and complex research"),
+    .settingsHarnessFallbackNoteFooter: (
+      "システムプロンプトの「モデル使い分け」に反映されます。空のまま確定すると削除されます。",
+      "Added to the system prompt as model guidance. Save it empty to remove it."
+    ),
+    .settingsHarnessFallbackNoteErrNewline: (
+      "改行は使用できません。1 行で入力してください。", "Line breaks are not allowed. Enter a single line."
+    ),
+    .settingsHarnessFallbackNoteErrForbidden: (
+      "制御文字や不可視文字は使用できません。", "Control and hidden characters are not allowed."
+    ),
+    .settingsHarnessFallbackNoteErrTooLong: (
+      "%lld 文字以内で入力してください。", "Enter at most %lld characters."
+    ),
     .settingsHarnessApprovalPolicy: ("ハーネスの承認ポリシー", "Harness Approval Policy"),
     .settingsHarnessApprovalPolicyBreadcrumb: (
       "‹ ハーネスの承認ポリシー", "‹ Harness Approval Policy"

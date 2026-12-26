@@ -11,6 +11,7 @@ enum HarnessFallbackPriorityRows {
     let chain: [HarnessFallbackCandidate]
     let policy: HarnessFallbackPolicyContext
     let l10n: LocalizationStore
+    let onEditNote: (Int) -> Void
     let onMove: (Int, Int) -> Void
     let onRemove: (Int) -> Void
   }
@@ -60,11 +61,13 @@ enum HarnessFallbackPriorityRows {
       isUsable: evaluation.isLaunchable, status: status)
     let actions = HarnessPriorityRowActions(
       canMoveUp: index > 0, canMoveDown: index < input.chain.count - 1, l10n: input.l10n,
+      onEditNote: { input.onEditNote(index) },
       onMoveUp: { input.onMove(index, -1) },
       onMoveDown: { input.onMove(index, 1) },
       onRemove: { input.onRemove(index) })
     return PaletteModel.RowItem(
       label: "\(candidate.model) (\(candidate.kind.rawValue))",
+      detail: candidate.note,
       customContent: AnyView(content),
       stableId: "\(candidate.kind.rawValue):\(candidate.model)",
       trailingHoverActions: AnyView(actions))
@@ -101,27 +104,50 @@ struct HarnessPriorityRowView: View {
   @Environment(\.paletteRowHovered) private var isHovered
 
   var body: some View {
-    HStack(spacing: Theme.Space.step) {
-      HStack(spacing: Theme.Layout.harnessPriorityLeadGap) {
-        if isLive {
-          Circle()
-            .fill(Color.theme.accentBright)
-            .frame(
-              width: Theme.Layout.harnessPriorityLiveDot,
-              height: Theme.Layout.harnessPriorityLiveDot)
+    HStack(alignment: .top, spacing: Theme.Space.step) {
+      lead
+      VStack(alignment: .leading, spacing: Theme.Space.hair) {
+        modelLine
+        if let note = candidate.note {
+          Text(verbatim: note)
+            .font(Font.theme.bodySmall)
+            .foregroundStyle(Color.theme.textMuted)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .padding(.bottom, Theme.Space.hair)
         }
-        Text(verbatim: "\(number)")
-          .font(Font(Theme.Typography.harnessPriorityNumber as CTFont))
-          .foregroundStyle(isLive ? Color.theme.accentBright : Color.theme.harnessTextSubtle)
       }
-      .frame(width: Theme.Layout.harnessPriorityLeadWidth, alignment: .trailing)
+    }
+  }
+
+  private var lead: some View {
+    HStack(spacing: Theme.Layout.harnessPriorityLeadGap) {
+      if isLive {
+        Circle()
+          .fill(Color.theme.accentBright)
+          .frame(
+            width: Theme.Layout.harnessPriorityLiveDot,
+            height: Theme.Layout.harnessPriorityLiveDot)
+      }
+      Text(verbatim: "\(number)")
+        .font(Font(Theme.Typography.harnessPriorityNumber as CTFont))
+        .foregroundStyle(isLive ? Color.theme.accentBright : Color.theme.harnessTextSubtle)
+    }
+    .frame(width: Theme.Layout.harnessPriorityLeadWidth, alignment: .trailing)
+    .frame(minHeight: Theme.Layout.harnessPriorityActionSize)
+  }
+
+  private var modelLine: some View {
+    HStack(spacing: Theme.Space.step) {
       HarnessModelPairView(
         parts: HarnessModelPairParts.modelPair(kind: candidate.kind, model: candidate.model),
         font: Theme.Typography.harnessPopoverRowMono,
         modelColor: isUsable ? Color.theme.textSecondary : Color.theme.harnessTextSubtle,
         cliColor: Color.theme.harnessTextSubtle)
       Spacer(minLength: Theme.Space.tick)
-      if !isHovered, !status.text.isEmpty {
+      if isHovered {
+        Color.clear.frame(width: HarnessPriorityRowActions.width, height: 0)
+      } else if !status.text.isEmpty {
         Text(verbatim: status.text)
           .font(Font(Theme.Typography.harnessPriorityMetric as CTFont))
           .foregroundStyle(status.tone.color)
@@ -136,12 +162,19 @@ struct HarnessPriorityRowActions: View {
   let canMoveUp: Bool
   let canMoveDown: Bool
   let l10n: LocalizationStore
+  let onEditNote: () -> Void
   let onMoveUp: () -> Void
   let onMoveDown: () -> Void
   let onRemove: () -> Void
 
+  static let width =
+    Theme.Layout.harnessPriorityActionSize * 4 + Theme.Layout.harnessPriorityActionGap * 3
+
   var body: some View {
     HStack(spacing: Theme.Layout.harnessPriorityActionGap) {
+      HarnessPriorityIconButton(
+        glyph: .pencil, isEnabled: true, isDestructive: false,
+        help: l10n.string(.settingsHarnessFallbackEditNote), action: onEditNote)
       HarnessPriorityIconButton(
         glyph: .arrowUp, isEnabled: canMoveUp, isDestructive: false,
         help: l10n.string(.settingsHarnessFallbackMoveUp), action: onMoveUp)

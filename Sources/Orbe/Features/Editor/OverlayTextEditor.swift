@@ -12,6 +12,8 @@ struct OverlayTextEditor: NSViewRepresentable {
   let focusToken: Int
   var documentKey = ""
   var syncRevision = 0
+  var allowsNewlines = true
+  var onCommit: (() -> Void)?
   var onTextView: (MessageTextView) -> Void = { _ in }
   var onFocusChange: (Bool) -> Void = { _ in }
   let onEscape: () -> Void
@@ -23,8 +25,7 @@ struct OverlayTextEditor: NSViewRepresentable {
     context.coordinator.textView = textView
     onTextView(textView)
     textView.delegate = context.coordinator
-    textView.allowsNewlines = true
-    textView.onCommit = nil
+    textView.allowsNewlines = allowsNewlines
     textView.smartInsertDeleteEnabled = false
     textView.isAutomaticSpellingCorrectionEnabled = false
     textView.isGrammarCheckingEnabled = false
@@ -98,6 +99,11 @@ struct OverlayTextEditor: NSViewRepresentable {
     }
     textView.onWindow = { [weak coordinator] in
       coordinator?.focusTextView(moveCaretToEnd: true)
+    }
+    if onCommit != nil {
+      textView.onCommit = { [weak coordinator] in
+        coordinator?.editor.onCommit?()
+      }
     }
     textView.onEscape = { [weak coordinator] in
       coordinator?.editor.onEscape()

@@ -14,7 +14,7 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
 
   private let context: HarnessSettingsContext
   private let host: SettingsSubpaletteHost
-  private let editor: HarnessFallbackChainEditor
+  let editor: HarnessFallbackChainEditor
   private var rows: [Row] = []
   private var pendingRow: Row?
   private var isFirstRender = true
@@ -29,9 +29,19 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
   }
 
   func render(into palette: PaletteModel) -> Int? {
-    if editor.beginRender(into: palette) {
-      return editor.renderPicker(into: palette)
+    editor.beginRender(into: palette)
+    switch editor.activeSubView {
+    case .list:
+      return renderList(into: palette)
+    case .picker(let mode):
+      return editor.renderPicker(mode, into: palette)
+    case .note(let model):
+      editor.renderNoteEditor(model, into: palette)
+      return nil
     }
+  }
+
+  private func renderList(into palette: PaletteModel) -> Int? {
     let l10n = host.localization
     palette.fieldVisible = false
     palette.fieldIsFilter = false
@@ -87,11 +97,17 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
     return nil
   }
 
+  private var isSubViewOpen: Bool { editor.isPickerOpen || editor.isNoteEditorOpen }
+
   private var selectedRow: Row? {
     rows.indices.contains(host.selectedIndex) ? rows[host.selectedIndex] : nil
   }
 
   func handleActivate() {
+    if editor.isNoteEditorOpen {
+      editor.commitNote()
+      return
+    }
     if editor.isPickerOpen {
       editor.activatePicker(at: host.selectedIndex)
       return
@@ -105,10 +121,13 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
   }
 
   func handleRight() -> Bool {
-    guard !editor.isPickerOpen else { return false }
+    guard !isSubViewOpen else { return false }
     switch selectedRow {
     case .chain(.info), .header, .banner, nil:
       return false
+    case .chain(.candidate(let index)):
+      editor.openNoteEditor(at: index)
+      return true
     case .chain, .threshold, .overage:
       handleActivate()
       return true
@@ -116,18 +135,20 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
   }
 
   func handleLeft() {
-    guard !editor.isPickerOpen else { return }
+    guard !isSubViewOpen else { return }
     host.returnToRoot()
   }
 
   func handleEscape() -> Bool {
-    guard editor.isPickerOpen else { return false }
-    editor.closePicker()
+    guard isSubViewOpen else { return false }
+    editor.closeSubView()
     return true
   }
 
+  func handleTab(forward: Bool) -> Bool { editor.isNoteEditorOpen }
+
   func handleDelete() {
-    guard !editor.isPickerOpen else { return }
+    guard !isSubViewOpen else { return }
     switch selectedRow {
     case .chain(let row): editor.delete(row)
     case .threshold, .overage, .header, .banner, nil: break
@@ -147,7 +168,7 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
   }
 
   private func moveSelected(up: Bool) -> Bool {
-    guard !editor.isPickerOpen, case .chain(let row) = selectedRow else { return false }
+    guard !isSubViewOpen, case .chain(let row) = selectedRow else { return false }
     return editor.moveSelected(row, up: up)
   }
 
