@@ -2,7 +2,7 @@ import Foundation
 @preconcurrency import OrbeSessionLog
 
 enum HarnessConversationPersistence {
-  static let version: Int32 = 7
+  static let version: Int32 = 8
   static let migrations: [StateDatabase.Migration] = [
     StateDatabase.Migration(from: 1) { db in
       try db.exec(
@@ -117,6 +117,21 @@ enum HarnessConversationPersistence {
           commands_json TEXT NOT NULL,
           updated_at INTEGER NOT NULL,
           PRIMARY KEY (kind, cwd)
+        );
+        """)
+    },
+    StateDatabase.Migration(from: 7) { db in
+      try db.exec(
+        """
+        ALTER TABLE sessions
+          ADD COLUMN effort TEXT CHECK (effort IS NULL OR length(effort) > 0);
+        CREATE TABLE effort_candidates (
+          kind TEXT NOT NULL CHECK (kind IN ('claude', 'codex', 'agy')),
+          model TEXT NOT NULL CHECK (length(model) > 0),
+          options_json TEXT NOT NULL,
+          recommended TEXT,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (kind, model)
         );
         """)
     },
@@ -236,6 +251,7 @@ struct HarnessSavedSession: Equatable, Sendable {
   let role: String?
   let roleSource: HarnessRoleSource?
   let model: String?
+  let effort: String?
   let agentSessionId: String
   let autoFallbackDisabled: Bool
   let entries: [HarnessEntry]
@@ -248,6 +264,7 @@ struct HarnessSavedSession: Equatable, Sendable {
     role: String?,
     roleSource: HarnessRoleSource?,
     model: String?,
+    effort: String? = nil,
     agentSessionId: String,
     autoFallbackDisabled: Bool = false,
     entries: [HarnessEntry]
@@ -259,6 +276,7 @@ struct HarnessSavedSession: Equatable, Sendable {
     self.role = role
     self.roleSource = roleSource
     self.model = model
+    self.effort = effort
     self.agentSessionId = agentSessionId
     self.autoFallbackDisabled = autoFallbackDisabled
     self.entries = entries

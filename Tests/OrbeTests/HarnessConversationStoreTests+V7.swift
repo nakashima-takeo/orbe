@@ -21,7 +21,13 @@ extension HarnessConversationStoreTests {
     }
     do {
       let raw = try rawDatabase()
-      try raw.exec("DROP TABLE cli_commands; PRAGMA user_version = 6;")
+      try raw.exec(
+        """
+        ALTER TABLE sessions DROP COLUMN effort;
+        DROP TABLE effort_candidates;
+        DROP TABLE cli_commands;
+        PRAGMA user_version = 6;
+        """)
     }
 
     let migrated = openStore()

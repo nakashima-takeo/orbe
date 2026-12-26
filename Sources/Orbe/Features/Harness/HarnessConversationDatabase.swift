@@ -29,6 +29,7 @@ final class HarnessConversationDatabase {
     let role: String?
     let roleSource: HarnessRoleSource?
     let model: String?
+    let effort: String?
     let agentSessionId: String
     let autoFallbackDisabled: Bool
   }
@@ -86,13 +87,14 @@ final class HarnessConversationDatabase {
       """
       INSERT INTO sessions (
         conversation_id, id, seq, kind, parent_id, role, role_source, model, agent_session_id,
-        auto_fallback_disabled
+        auto_fallback_disabled, effort
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(conversation_id, id) DO UPDATE SET
         kind = excluded.kind,
         model = excluded.model,
-        agent_session_id = excluded.agent_session_id
+        agent_session_id = excluded.agent_session_id,
+        effort = excluded.effort
       """,
       [
         .text(input.conversationId),
@@ -105,6 +107,7 @@ final class HarnessConversationDatabase {
         .optional(input.model),
         .text(input.agentSessionId),
         .integer(input.autoFallbackDisabled ? 1 : 0),
+        .optional(input.effort),
       ]
     )
   }

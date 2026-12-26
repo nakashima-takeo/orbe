@@ -115,7 +115,7 @@ final class HarnessExtensionSummarySession {
     case .fallbackPriorities:
       notifyListeners(kind)
       onChange()
-    case .reservedPools, .manualSelection:
+    case .reservedPools, .manualSelection, .defaultEfforts:
       break
     }
   }

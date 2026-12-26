@@ -1,7 +1,7 @@
 import Foundation
 
 enum HarnessConfigPersistence {
-  static let version: Int32 = 4
+  static let version: Int32 = 5
   static let migrations: [StateDatabase.Migration] = [
     StateDatabase.Migration(from: 1) { db in
       try db.exec(
@@ -32,6 +32,9 @@ enum HarnessConfigPersistence {
         DROP TABLE global_role_fallback_priorities;
         DROP TABLE workspace_role_fallback_priorities;
         """)
+    },
+    StateDatabase.Migration(from: 4) { db in
+      try db.exec(HarnessConfigDatabase.defaultEffortsSchema)
     },
   ]
 
@@ -360,6 +363,7 @@ enum HarnessConfigStoreError: Error, LocalizedError, Equatable {
   case invalidPluginName(String)
   case invalidDigest(String)
   case invalidModel(String)
+  case invalidEffort(String)
   case invalidPoolId(String)
   case invalidFallbackChain
   case instructionTooLarge(maxBytes: Int)
@@ -376,6 +380,8 @@ enum HarnessConfigStoreError: Error, LocalizedError, Equatable {
       "SHA-256 ダイジェストの形式が不正です。"
     case .invalidModel:
       "モデル名の形式が不正です。"
+    case .invalidEffort:
+      "effort の値の形式が不正です。"
     case .invalidPoolId(let poolId):
       "利用枠 ID が不正です: \(HarnessExtensionDiagnostic.safeLabel(poolId))"
     case .invalidFallbackChain:

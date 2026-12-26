@@ -93,7 +93,7 @@ final class HarnessRuntime {
       switch kind {
       case .fallbackPriorities, .reservedPools, .databaseFault:
         self?.notifyFallbackPolicyChanged(.config(kind))
-      case .manualSelection, .trust, .pluginEnablement:
+      case .manualSelection, .defaultEfforts, .trust, .pluginEnablement:
         break
       }
     }
