@@ -121,14 +121,22 @@ extension WorktreeRepoFacts {
     case .localBranch:
       return ResolvedBase(name: name, revision: name, fetch: nil)
     case .remoteBranch(let ref):
-      return ResolvedBase(
-        name: ref.name, revision: "refs/remotes/\(ref.name)", fetch: untrustedRemoteFetch(ref))
-    case .given:
+      return resolved(ref)
+    case .given(let given):
       if localBranches.contains(where: { $0.name == name }) {
         return ResolvedBase(name: name, revision: "refs/heads/\(name)", fetch: nil)
       }
-      return ResolvedBase(name: name, revision: name, fetch: untrustedRemoteBranch(name))
+      if given == .defaultBranch, let ref = GitRemoteBranchRef.originBranch(name) {
+        return resolved(ref)
+      }
+      if let ref = resolvedRemoteBranch(name) { return resolved(ref) }
+      return ResolvedBase(name: name, revision: name, fetch: nil)
     }
+  }
+
+  private func resolved(_ ref: GitRemoteBranchRef) -> ResolvedBase {
+    ResolvedBase(
+      name: ref.name, revision: "refs/remotes/\(ref.name)", fetch: untrustedRemoteFetch(ref))
   }
 
   private func createWorktree(
@@ -174,16 +182,10 @@ extension WorktreeRepoFacts {
     ref.remote != WorktreeBranchSync.trustedRemote ? ref : nil
   }
 
-  private func untrustedRemoteBranch(_ name: String) -> GitRemoteBranchRef? {
-    let matched: GitRemoteBranchRef?
-    if let listed = remoteBranches.first(where: { $0.name == name })?.ref {
-      matched = listed
-    } else if case .read(let remotes) = remoteListing {
-      matched = GitRemoteBranchRef.matching(name, in: remotes.keys)
-    } else {
-      matched = nil
-    }
-    return matched.flatMap(untrustedRemoteFetch)
+  private func resolvedRemoteBranch(_ name: String) -> GitRemoteBranchRef? {
+    if let listed = remoteBranches.first(where: { $0.name == name }) { return listed.ref }
+    guard case .read(let remotes) = remoteListing else { return nil }
+    return GitRemoteBranchRef.matching(name, in: remotes.keys)
   }
 
   var worktreeBase: String { mainWorktree ?? repo?.root ?? cwd }

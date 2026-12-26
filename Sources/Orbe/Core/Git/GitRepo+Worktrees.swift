@@ -92,7 +92,8 @@ extension GitRepo {
     handle: GitRunner.Handle = .init(), completion: @escaping (GitRemoteBranchFetch) -> Void
   ) {
     let args = [
-      "fetch", "--progress", "--no-tags", "--no-write-fetch-head", remote, "refs/heads/\(branch)",
+      "fetch", "--progress", "--no-tags", "--no-write-fetch-head", "--end-of-options", remote,
+      "refs/heads/\(branch)",
     ]
     runner.run(args, cwd: root, environment: environment, handle: handle) { output in
       guard output.isSuccess else { return completion(.failed(GitRepo.failure(from: output))) }
@@ -108,7 +109,7 @@ extension GitRepo {
     runner.run(
       ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], cwd: root
     ) { output in
-      let ref = output.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+      let ref = output.stdoutText.trimmingCharacters(in: .newlines)
       if output.isSuccess,
         let branch = GitRemoteBranchRef.droppingPrefix("refs/remotes/origin/", from: ref),
         !branch.isEmpty
@@ -226,7 +227,7 @@ extension GitRepo {
     if let newBranch {
       args += ["-b", newBranch.name, newBranch.tracksBase ? "--track" : "--no-track"]
     }
-    args += [path, base]
+    args += ["--", path, base]
     let wasIntact = GitWorktreeCondition(ofWorktreeAt: path) == .intact
     runner.run(args, cwd: root, handle: handle) { output in
       guard !output.isSuccess else {

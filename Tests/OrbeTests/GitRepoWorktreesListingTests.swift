@@ -31,6 +31,18 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
       ])
   }
 
+  func testWorktreeAddAcceptsPathStartingWithDash() throws {
+    let failure = try collect {
+      repo.addWorktree(
+        path: "-topic", base: "main", newBranch: GitNewBranch(name: "topic", tracksBase: false),
+        mainWorktree: root, completion: $0)
+    }
+
+    XCTAssertNil(failure)
+    let worktree = try XCTUnwrap(try listWorktrees().first { $0.branch == "topic" })
+    XCTAssertEqual(worktree.path, "\(root!)/-topic")
+  }
+
   func testBranchCheckedOutUnderPathContainingPipeKeepsItsOwnUpstreamAndTrack() throws {
     XCTAssertTrue(
       git(["remote", "add", "origin", dir.appendingPathComponent("origin.git").path]).isSuccess)
@@ -189,6 +201,15 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
     XCTAssertTrue(
       git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/other/main"]).isSuccess)
     XCTAssertEqual(try collect { repo.defaultBranch(completion: $0) }, "main")
+  }
+
+  func testDefaultBranchPreservesTrailingIdeographicSpace() throws {
+    let name = "origin/main\u{3000}"
+    XCTAssertTrue(git(["update-ref", "refs/remotes/\(name)", "HEAD"]).isSuccess)
+    XCTAssertTrue(
+      git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/\(name)"]).isSuccess)
+
+    XCTAssertEqual(try collect { repo.defaultBranch(completion: $0) }, name)
   }
 
   func testLocalBranchUpstreamShortPreservesHEADSuffixAndSlashedRemoteUnderTagAmbiguity() throws {

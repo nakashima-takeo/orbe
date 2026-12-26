@@ -5,6 +5,34 @@ import XCTest
 @testable import Orbe
 
 extension JobRunnerTests {
+  func testDefaultBaseFetchesOriginWhenBranchPrefixMatchesAnotherRemote() throws {
+    let repo = try openRepository()
+    let bare = repo.addOrigin()
+    XCTAssertTrue(repo.git(["config", "remote.origin/team.url", bare]).isSuccess)
+    XCTAssertTrue(
+      repo.git(["config", "remote.origin/team.fetch", "+refs/heads/*:refs/remotes/origin/team/*"])
+        .isSuccess)
+    XCTAssertTrue(repo.git(["update-ref", "refs/remotes/origin/team/main", "main"]).isSuccess)
+    XCTAssertTrue(
+      repo.git([
+        "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/team/main",
+      ]).isSuccess)
+    try repo.advanceOrigin(writing: "a.txt", "team\n", onto: "team/main")
+    try register(
+      "default-base", Self.location("removeAlways", base: nil),
+      steps: [Self.shell("a", "cat a.txt")])
+    let defaultRun = try start("default-base")
+    XCTAssertNil(try settledWorktree(of: defaultRun).note)
+    XCTAssertEqual(try stored(defaultRun).result("a")?.output, "team")
+
+    try register(
+      "explicit-base", Self.location("removeAlways", base: "origin/team/main"),
+      steps: [Self.shell("a", "cat a.txt")])
+    let explicitRun = try start("explicit-base")
+    XCTAssertNil(try settledWorktree(of: explicitRun).note)
+    XCTAssertEqual(try stored(explicitRun).result("a")?.output, "one")
+  }
+
   func testSlashedCombiningAndHEADSuffixRemoteBasesAreFetchedFirst() throws {
     let repo = try openRepository()
     let bare = repo.addOrigin()

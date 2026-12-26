@@ -52,9 +52,13 @@ struct GitRemoteBranchRef: Hashable {
     return best
   }
 
+  static func originBranch(_ name: String) -> Self? {
+    guard let branch = droppingPrefix("origin/", from: name), !branch.isEmpty else { return nil }
+    return Self(remote: "origin", branch: branch)
+  }
+
   static func originLocalName(_ name: String) -> String {
-    guard let branch = droppingPrefix("origin/", from: name), !branch.isEmpty else { return name }
-    return branch
+    originBranch(name)?.branch ?? name
   }
 
   static func droppingPrefix(_ prefix: String, from value: String) -> String? {

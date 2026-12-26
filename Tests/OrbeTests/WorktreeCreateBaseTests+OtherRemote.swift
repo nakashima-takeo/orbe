@@ -113,6 +113,42 @@ extension WorktreeCreateBaseTests {
       "remote のブランチを fetch しない")
   }
 
+  func testNewBranchUsesRemoteTrackingBranchOverSameNamedTag() throws {
+    XCTAssertTrue(run(["remote", "add", "team/fork", origin], cwd: local).isSuccess)
+    XCTAssertTrue(run(["tag", "team/fork/feat", "main"], cwd: local).isSuccess)
+    let provider = try start()
+
+    let path = try resolve(provider, .newBranch(name: "topic", base: .ref("team/fork/feat")))
+
+    XCTAssertEqual(head(of: path), originTip("feat"))
+    XCTAssertNotEqual(head(of: path), oid(["rev-parse", "refs/tags/team/fork/feat"], cwd: local))
+  }
+
+  func testDefaultBranchUsesOriginWhenBranchPrefixMatchesAnotherRemote() throws {
+    XCTAssertTrue(run(["config", "remote.origin/team.url", origin], cwd: local).isSuccess)
+    XCTAssertTrue(
+      run(
+        ["config", "remote.origin/team.fetch", "+refs/heads/*:refs/remotes/origin/team/*"],
+        cwd: local
+      ).isSuccess)
+    XCTAssertTrue(run(["update-ref", "refs/heads/team/main", "feat"], cwd: origin).isSuccess)
+    XCTAssertTrue(
+      run(["update-ref", "refs/remotes/origin/team/main", "main"], cwd: local).isSuccess)
+    XCTAssertTrue(
+      run(
+        ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/team/main"], cwd: local
+      )
+      .isSuccess)
+    let provider = try start()
+
+    let path = try resolve(provider, .newBranch(name: "default-base", base: .defaultBranch))
+    XCTAssertEqual(head(of: path), originTip("team/main"))
+
+    let explicit = try resolve(
+      provider, .newBranch(name: "explicit-base", base: .ref("origin/team/main")))
+    XCTAssertEqual(head(of: explicit), originTip("main"))
+  }
+
   func testARemoteBranchIsOpenedEvenWithALocalBranchOfTheSameName() throws {
     addUpstream()
     XCTAssertTrue(run(["branch", "upstream/feat", "main"], cwd: local).isSuccess)

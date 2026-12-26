@@ -115,7 +115,7 @@ extension JobWorktrees {
     }
     if let commit = await resolve("refs/heads/\(name)") { return (commit, nil) }
     var fetchFailure: String?
-    if let ref = try await remoteBranch(name, in: repo) {
+    if let ref = try await remoteBranch(name, isDefault: base == nil, in: repo) {
       let fetched = await fetches.fetch(
         remote: ref.remote, branch: ref.branch, in: repo, handle: handle)
       switch fetched {
@@ -127,7 +127,7 @@ extension JobWorktrees {
             "the fetch settings of remote \"\(ref.remote)\" do not include branch \"\(ref.branch)\"; "
             + "run git remote set-branches --add \(ref.remote) '*'")
       }
-      if let commit = await resolve("refs/remotes/\(name)") { return (commit, fetchFailure) }
+      if let commit = await resolve("refs/remotes/\(ref.name)") { return (commit, fetchFailure) }
     } else if let commit = await resolve(name) {
       return (commit, nil)
     }
@@ -140,8 +140,9 @@ extension JobWorktrees {
   }
 
   private func remoteBranch(
-    _ name: String, in repo: GitRepo
+    _ name: String, isDefault: Bool, in repo: GitRepo
   ) async throws -> GitRemoteBranchRef? {
+    if isDefault, let ref = GitRemoteBranchRef.originBranch(name) { return ref }
     guard name.unicodeScalars.contains("/") else { return nil }
     guard let remotes = await Self.value(repo.remoteNames) else {
       throw Failure(reason: "could not read the remotes of the repository")

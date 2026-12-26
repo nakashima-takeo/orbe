@@ -4,6 +4,20 @@ import XCTest
 @testable import Orbe
 
 final class GitRepoWorktreesFetchTests: OrbeTestCase {
+  func testFetchRemoteBranchAcceptsRemoteStartingWithDash() throws {
+    let repo = try TempGitRepo()
+    let bare = repo.addOrigin()
+    XCTAssertTrue(repo.git(["remote", "add", "--", "-team", bare]).isSuccess)
+    let git = try repo.open()
+
+    let result = try gitResult {
+      git.fetchRemoteBranch(remote: "-team", branch: "main", completion: $0)
+    }
+
+    XCTAssertEqual(result, .tracked)
+    XCTAssertEqual(rev("refs/remotes/-team/main", repo), repo.head())
+  }
+
   func testPaletteFetchesLeaveFetchHeadAlone() throws {
     let repo = try TempGitRepo()
     repo.addOrigin()
