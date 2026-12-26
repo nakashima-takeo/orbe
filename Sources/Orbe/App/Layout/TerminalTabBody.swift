@@ -4,8 +4,8 @@ import OrbeSessionLog
 final class TerminalTabBody {
   let tabId: Int
   let terminal: any TabTerminal
-  let face: SurfaceScrollView
-  var surfaceView: SurfaceView { face.surfaceView }
+  private(set) var face: SurfaceScrollView?
+  var surfaceView: SurfaceView? { face?.surfaceView }
 
   var onTitleChange: (() -> Void)?
   var onPwdChange: (() -> Void)?
@@ -45,10 +45,15 @@ final class TerminalTabBody {
     self.terminal = terminal
     self.launch = launch
     self.resumeSpawn = resumeSpawn
-    face = SurfaceScrollView(surfaceView: SurfaceView(frame: .zero, terminal: terminal))
     if let agent, agent.sessionId != nil { agentSlot = .dormant(agent) }
     terminal.onEvent = { [weak self] event in self?.receive(event) }
+  }
+
+  func makeFace() {
+    guard face == nil else { return }
+    let surfaceView = SurfaceView(frame: .zero, terminal: terminal)
     surfaceView.onWindowCommand = { [weak self] command in self?.onWindowCommand?(command) }
+    face = SurfaceScrollView(surfaceView: surfaceView)
   }
 
   private func receive(_ event: TerminalEvent) {

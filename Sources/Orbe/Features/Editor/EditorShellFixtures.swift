@@ -351,8 +351,9 @@
     @MainActor func showFixtureTab(cwd: String) -> WorkspaceTab {
       let tab = WorkspaceTab(id: 1, cwd: cwd, group: self, terminal: SurfaceTerminal())
       tab.recordMaterializationStarted()
-      view.add(face: tab.tabFace)
-      view.show(face: tab.tabFace)
+      tab.terminalBody!.makeFace()
+      view.add(face: tab.tabFace!)
+      view.show(face: tab.tabFace!)
       return tab
     }
   }

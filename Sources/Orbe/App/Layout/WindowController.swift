@@ -176,7 +176,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     }
     window.onFlagsChanged = { [weak self] event in
       if !event.modifierFlags.contains(.command) {
-        self?.activeTab?.terminalBody?.surfaceView.clearHoveredLink()
+        self?.activeTab?.terminalBody?.surfaceView?.clearHoveredLink()
       }
     }
   }
@@ -254,7 +254,7 @@ final class WindowController: NSObject, NSWindowDelegate {
       return
     }
     let old = tab.group
-    let restoreSearchFocus = tab.terminalBody?.surfaceView.searchBar?.fieldFocusRestorer()
+    let restoreSearchFocus = tab.terminalBody?.surfaceView?.searchBar?.fieldFocusRestorer()
     moveToGroup(tab, key: key)
     let reordered = store.regroup(tab) == activeWorkspace
     reconcileContent()

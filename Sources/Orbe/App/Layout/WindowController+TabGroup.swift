@@ -65,7 +65,7 @@ extension WindowController {
     for group in store.groups(in: current) where !group.view.tabFaces.isEmpty {
       let view = group.view
       view.isHidden = group !== selected?.group
-      if let selected, group === selected.group { view.show(face: selected.tabFace) }
+      if group === selected?.group, let face = selected?.tabFace { view.show(face: face) }
       view.show(facesMode(of: group), animated: false)
       if view.superview !== model.content {
         fitToContent(view)
@@ -88,7 +88,7 @@ extension WindowController {
       let tabs = store.allTabs(in: ws)
       for group in store.groups(in: ws) {
         placements.append(
-          (group, tabs.filter { $0.group === group && $0.activated }.map(\.tabFace)))
+          (group, tabs.filter { $0.group === group && $0.activated }.compactMap(\.tabFace)))
       }
     }
     for (group, faces) in placements {

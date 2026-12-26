@@ -106,9 +106,9 @@ final class WorkspaceTab {
     }
   }
 
-  var tabFace: GroupFacesView.TabFace {
+  var tabFace: GroupFacesView.TabFace? {
     switch body {
-    case .terminal(let b): .terminal(b.face)
+    case .terminal(let b): b.face.map { .terminal($0) }
     case .harness(let b): .harness(b.hostView)
     }
   }

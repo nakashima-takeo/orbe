@@ -74,7 +74,7 @@ extension WindowController {
   }
 
   private func materializeOffscreen(_ tab: WorkspaceTab, in ws: Workspace) {
-    guard store.recordMaterialization(of: tab, in: ws) else { return }
+    guard wakeTab(tab, in: ws) else { return }
     refreshChrome()
     reconcileContent()
     let view = tab.group.view

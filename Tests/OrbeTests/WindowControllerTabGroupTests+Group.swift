@@ -77,7 +77,7 @@ extension WindowControllerTabGroupTests {
     XCTAssertTrue(a.group.view.superview === wc.model.content, "前提: 連の器が載っている")
     XCTAssertFalse(dormant.activated, "器の mount では起きない")
     XCTAssertTrue(a.group.view.tabFaces.map(\.view).elementsEqual([a.terminal!], by: ===))
-    XCTAssertNil(dormant.surface!.surfacePtr, "surface も生まれていない")
+    XCTAssertNil(dormant.terminalBody!.face, "画面の部品も生まれていない")
 
     pumpMain(until: { dormant.activated }, "後続 tick で起きる")
     XCTAssertTrue(a.group.view.tabFaces.contains { $0.view === dormant.terminal }, "起きてから器へ差さる")

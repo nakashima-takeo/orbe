@@ -91,13 +91,14 @@ final class GroupFacesViewTests: OrbeTestCase {
     let tab = laidOut(open: true)
     let sibling = WorkspaceTab(
       id: TestTabIds.next(), cwd: "/tmp", group: tab.group, terminal: SurfaceTerminal())
+    sibling.terminalBody!.makeFace()
     let view = tab.group.view
 
-    view.add(face: sibling.tabFace)
+    view.add(face: sibling.tabFace!)
     XCTAssertTrue(tab.surface!.wantsRendering)
     XCTAssertFalse(sibling.surface!.wantsRendering, "差しただけの兄弟は描かない")
 
-    view.show(face: sibling.tabFace)
+    view.show(face: sibling.tabFace!)
     XCTAssertTrue(sibling.surface!.wantsRendering, "覆われたまま見せ始めた端末が描く")
     XCTAssertFalse(tab.surface!.wantsRendering, "見せなくなった端末は止まる")
   }
@@ -123,17 +124,18 @@ final class GroupFacesViewTests: OrbeTestCase {
     let tab = laidOut()
     let view = tab.group.view
 
-    view.remove(face: tab.tabFace)
+    view.remove(face: tab.tabFace!)
     XCTAssertFalse(tab.surface!.wantsRendering, "外した端末は描かない")
 
     let moving = WorkspaceTab(
       id: TestTabIds.next(), cwd: "/tmp", group: tab.group, terminal: SurfaceTerminal())
+    moving.terminalBody!.makeFace()
     let destination = WorkspaceTab.alone(cwd: "/tmp").group.view
-    view.add(face: moving.tabFace)
-    view.show(face: moving.tabFace)
-    destination.add(face: moving.tabFace)
-    destination.show(face: moving.tabFace)
-    view.remove(face: moving.tabFace)
+    view.add(face: moving.tabFace!)
+    view.show(face: moving.tabFace!)
+    destination.add(face: moving.tabFace!)
+    destination.show(face: moving.tabFace!)
+    view.remove(face: moving.tabFace!)
     XCTAssertTrue(moving.surface!.wantsRendering, "移り先で見せている端末には触れない")
   }
 
@@ -141,9 +143,10 @@ final class GroupFacesViewTests: OrbeTestCase {
     let tab = laidOut()
     let sibling = WorkspaceTab(
       id: TestTabIds.next(), cwd: "/tmp", group: tab.group, terminal: SurfaceTerminal())
+    sibling.terminalBody!.makeFace()
     let view = tab.group.view
 
-    view.add(face: sibling.tabFace)
+    view.add(face: sibling.tabFace!)
     XCTAssertTrue(sibling.terminal!.isHidden, "差した端末は隠れている")
     XCTAssertTrue(view.shownFace?.view === tab.terminal)
     XCTAssertEqual(sibling.surface!.bounds.size, size, "差した瞬間から器の寸法")
@@ -152,7 +155,7 @@ final class GroupFacesViewTests: OrbeTestCase {
     view.layoutSubtreeIfNeeded()
     XCTAssertEqual(sibling.surface!.bounds.size, NSSize(width: 1200, height: 600), "隠れた兄弟も器に従う")
 
-    view.show(face: sibling.tabFace)
+    view.show(face: sibling.tabFace!)
     view.layoutSubtreeIfNeeded()
     XCTAssertTrue(tab.terminal!.isHidden)
     XCTAssertFalse(sibling.terminal!.isHidden)

@@ -112,8 +112,9 @@ private final class ScmPlainScene {
       editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
     tab = WorkspaceTab(
       id: TestTabIds.next(), cwd: directory.path, group: group, terminal: SurfaceTerminal())
-    group.view.add(face: tab.tabFace)
-    group.view.show(face: tab.tabFace)
+    tab.terminalBody!.makeFace()
+    group.view.add(face: tab.tabFace!)
+    group.view.show(face: tab.tabFace!)
     group.editor.selectScreen(.changes)
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1100, height: 640), styleMask: [.borderless],

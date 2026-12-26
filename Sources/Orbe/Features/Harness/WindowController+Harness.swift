@@ -279,7 +279,7 @@ extension WindowController {
   ) throws {
     if convergingGroup {
       try prevalidate()
-      store.recordMaterialization(of: tab, in: workspace)
+      wakeTab(tab, in: workspace)
     }
     do {
       try open(tab.group)
