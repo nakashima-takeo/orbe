@@ -1,6 +1,18 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
+let ghosttyKit = Target.binaryTarget(
+  name: "GhosttyKit",
+  url:
+    "https://github.com/nakashima-takeo/ghostty/releases/download/ghosttykit-dd71464e9fe12aecd65c2237849f2766347bb382/GhosttyKit.zip",
+  checksum: "7f6aa8a20ca38da912a5996682203f7296c850c729b7083c3e6d2af963392b78"
+)
+
+// swift build は、配布物を差し替えても、ヘッダーの更新日時が前回のビルドより古ければ、前の配布物のモジュールを使い続ける。配布物ごとに引数を変えて、モジュールを分ける。
+let ghosttyCSettings: [CSetting] = [
+  .define("GHOSTTYKIT_CHECKSUM", to: ghosttyKit.checksum ?? "local")
+]
+
 let package = Package(
   name: "Orbe",
   platforms: [.macOS("15.7")],
@@ -26,12 +38,7 @@ let package = Package(
     .package(url: "https://github.com/tree-sitter-grammars/tree-sitter-yaml", exact: "0.7.0"),
   ],
   targets: [
-    .binaryTarget(
-      name: "GhosttyKit",
-      url:
-        "https://github.com/nakashima-takeo/ghostty/releases/download/ghosttykit-dd71464e9fe12aecd65c2237849f2766347bb382/GhosttyKit.zip",
-      checksum: "7f6aa8a20ca38da912a5996682203f7296c850c729b7083c3e6d2af963392b78"
-    ),
+    ghosttyKit,
     .target(
       name: "OrbePaths",
       swiftSettings: [.swiftLanguageMode(.v5)]
@@ -101,6 +108,7 @@ let package = Package(
         .product(name: "cmark-gfm-extensions", package: "swift-cmark"),
         .product(name: "Sparkle", package: "Sparkle"),
       ],
+      cSettings: ghosttyCSettings,
       swiftSettings: [.swiftLanguageMode(.v5)],
       linkerSettings: [
         .linkedFramework("AppKit"),
@@ -189,6 +197,7 @@ let package = Package(
       dependencies: [
         "Orbe", "OrbeEditorCore", "OrbeEditorEngine", "OrbeTestSupport", "orbe-fake-acp",
       ],
+      cSettings: ghosttyCSettings,
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .testTarget(
