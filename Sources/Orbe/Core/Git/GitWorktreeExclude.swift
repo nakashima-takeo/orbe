@@ -12,13 +12,21 @@ enum GitWorktreeExclude {
   static func entry(worktreePath: String, worktreeRoot: String, parentIsNew: Bool) -> Entry? {
     let root = WorktreePathTemplate.lexicallyStandardized(worktreeRoot)
     let path = WorktreePathTemplate.lexicallyStandardized(worktreePath)
-    guard path.hasPrefix(root + "/") else { return nil }
-    let components = path.dropFirst(root.count + 1).split(separator: "/").map(String.init)
+    let rootBytes = Array(root.utf8)
+    let pathBytes = Array(path.utf8)
+    let slash = UInt8(ascii: "/")
+    guard pathBytes.count > rootBytes.count + 1,
+      pathBytes.starts(with: rootBytes),
+      pathBytes[rootBytes.count] == slash
+    else { return nil }
+    let components = pathBytes[(rootBytes.count + 1)...]
+      .split(separator: slash)
+      .compactMap { String(bytes: $0, encoding: .utf8) }
     guard !components.isEmpty else { return nil }
     let parent = components.dropLast()
     let target = parentIsNew && !parent.isEmpty ? Array(parent) : components
     let relativePath = target.joined(separator: "/")
-    guard !relativePath.contains("\n") else { return nil }
+    guard !relativePath.utf8.contains(0x0A), !relativePath.utf8.contains(0x0D) else { return nil }
     return Entry(relativePath: relativePath)
   }
 

@@ -24,10 +24,22 @@ struct WorktreeNewBranchRules: Equatable {
 
   func allows(_ name: String) -> Bool {
     guard !takenNames.contains(name),
-      !localNames.contains(where: { $0.hasPrefix(name + "/") || name.hasPrefix($0 + "/") })
+      !localNames.contains(where: {
+        Self.hasBranchPrefix($0, prefix: name) || Self.hasBranchPrefix(name, prefix: $0)
+      })
     else { return false }
     let path = WorktreePathTemplate.resolve(
       template: template, repoPath: repoPath, slug: WorktreePathTemplate.slug(forBranch: name))
     return !worktreePaths.contains(GitWorktreeRoot.normalizedPath(evenIfMissing: path))
+  }
+
+  private static func hasBranchPrefix(_ target: String, prefix: String) -> Bool {
+    let targetBytes = target.utf8
+    let prefixBytes = prefix.utf8
+    guard targetBytes.count > prefixBytes.count, targetBytes.starts(with: prefixBytes) else {
+      return false
+    }
+    let slashIndex = targetBytes.index(targetBytes.startIndex, offsetBy: prefixBytes.count)
+    return targetBytes[slashIndex] == UInt8(ascii: "/")
   }
 }
