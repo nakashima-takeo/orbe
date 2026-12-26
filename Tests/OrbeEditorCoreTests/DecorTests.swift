@@ -133,6 +133,46 @@ final class DecorTests: XCTestCase {
     XCTAssertEqual(urls("https://a.b/c?x=1;"), ["https://a.b/c?x=1"])
     XCTAssertEqual(urls("'https://a.b/c'"), ["https://a.b/c"])
     XCTAssertEqual(urls("https://a.b/c!?:,"), ["https://a.b/c"])
+    XCTAssertEqual(
+      urls("https://a.b/c)https://d.e/f http://[::1]:8080/a"),
+      ["https://a.b/c", "https://d.e/f", "http://[::1]:8080/a"],
+      "未対応の閉じ括弧で走査を打ち切り後続 URL を分離し、均衡した角括弧は保持する")
+    XCTAssertNil(
+      LinkDetector.bareURLPrefix(in: "see https://a.b/c", schemes: .web),
+      "bareURLPrefix は先頭が許可スキームで始まる場合だけ返す")
+    XCTAssertEqual(
+      LinkDetector.bareURLPrefix(in: "https://a.b/c_d_", schemes: .web), "https://a.b/c_d_",
+      "trimsMarkdownDelimiters: false では末尾の Markdown 記号を削らない")
+    XCTAssertEqual(
+      LinkDetector.bareURLPrefix(in: "https://a.b/c&gt;", schemes: .web), "https://a.b/c&gt",
+      "trimsMarkdownDelimiters: false では実体参照名を削らず末尾のセミコロンだけ削る")
+    XCTAssertEqual(
+      LinkDetector.bareURLPrefix(
+        in: "https://a.b/c**", schemes: .web, trimsMarkdownDelimiters: true),
+      "https://a.b/c")
+    XCTAssertEqual(
+      LinkDetector.bareURLPrefix(
+        in: "https://a.b/c_d_", schemes: .web, trimsMarkdownDelimiters: true),
+      "https://a.b/c_d")
+    XCTAssertEqual(
+      LinkDetector.bareURLPrefix(
+        in: "https://a.b/c~~", schemes: .web, trimsMarkdownDelimiters: true),
+      "https://a.b/c")
+    XCTAssertEqual(
+      LinkDetector.bareURLPrefix(
+        in: "https://a.b/c&gt;", schemes: .web, trimsMarkdownDelimiters: true),
+      "https://a.b/c",
+      "trimsMarkdownDelimiters: true では末尾の名前付き実体参照を丸ごと削る")
+    XCTAssertEqual(
+      LinkDetector.bareURLPrefix(
+        in: "https://a.b/__main__.html?a=1&copy;=2", schemes: .web, trimsMarkdownDelimiters: true),
+      "https://a.b/__main__.html?a=1&copy;=2",
+      "途中の Markdown 記号や実体参照は保持する")
+    XCTAssertEqual(
+      LinkDetector.bareURLPrefix(
+        in: "https://a.b/a&b=1;", schemes: .web, trimsMarkdownDelimiters: true),
+      "https://a.b/a&b=1",
+      "名前付き実体参照でない末尾セミコロンは & まで削らない")
   }
 
   func testLinkRangesAreUTF16OffsetsWithinTheLine() {
@@ -161,16 +201,23 @@ final class DecorTests: XCTestCase {
       ])
     let mixedSchemes =
       "HTTPS://example.org/path MAILTO:support@example.com "
-      + "mailto:a@b.jp support@example.com mailto:foo"
+      + "mailto:a@b.jp?subject=hi support@example.com "
+      + "mailto:foo mailto:@b.com mailto:a@ mailto:?subject=a@b.com x-mailto:a@b.com"
     XCTAssertEqual(
       urls(mixedSchemes, schemes: [.web, .mailto]),
       [
-        "HTTPS://example.org/path", "MAILTO:support@example.com", "mailto:a@b.jp",
+        "HTTPS://example.org/path", "MAILTO:support@example.com", "mailto:a@b.jp?subject=hi",
       ])
+    XCTAssertEqual(
+      urls("FILE:///tmp/a.txt https://\u{0301}a file://\u{0301}/a", schemes: .all), [],
+      "file:// は小文字固定とし、スキーム直後に結合文字が続く場合は検出しない")
     XCTAssertEqual(
       urls("mailto:support@example.com", schemes: .all), [],
       ".all 単独では既存の契約通り mailto: を検出しない")
     XCTAssertTrue(LinkDetector.mayContainLinks("MAILTO:a@b.com".utf16, schemes: [.web, .mailto]))
+    XCTAssertTrue(LinkDetector.mayContainLinks("mmailto:a@b.com".utf16, schemes: .mailto))
+    XCTAssertFalse(LinkDetector.mayContainLinks("http://example.org".utf16, schemes: .mailto))
     XCTAssertFalse(LinkDetector.mayContainLinks("mailto:a@b.com".utf16, schemes: .all))
+    XCTAssertFalse(LinkDetector.mayContainLinks("https://example.org".utf16, schemes: []))
   }
 }
