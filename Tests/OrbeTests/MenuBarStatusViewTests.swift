@@ -105,6 +105,27 @@ final class MenuBarStatusViewTests: OrbeTestCase {
     }
   }
 
+  func testOpenPillResizesWhenTheMessageArrivesAndChanges() {
+    let store = AttentionStore()
+    let waiting = row(state: "waiting")
+    store.apply(rows: [waiting])
+    store.noteTransient(.tab(waiting), dwell: anyDwell)
+    let host = NSHostingView(
+      rootView: MenuBarStatusView(store: store, ui: MenuBarUIState(), phase: .open))
+    host.sizingOptions = .intrinsicContentSize
+    host.layoutSubtreeIfNeeded()
+    let titleWidth = host.intrinsicContentSize.width
+
+    store.apply(rows: [row(state: "waiting", message: longMessage)])
+    host.layoutSubtreeIfNeeded()
+    let expandedWidth = host.intrinsicContentSize.width
+    XCTAssertGreaterThan(expandedWidth, titleWidth)
+
+    store.apply(rows: [row(state: "waiting", message: shortMessage)])
+    host.layoutSubtreeIfNeeded()
+    XCTAssertLessThan(host.intrinsicContentSize.width, expandedWidth)
+  }
+
   func testPillRowPlacesExactlyWhatItDeclares() {
     for (budget, fold, label) in [
       (CGFloat(400), 1.0, "予算に余る"), (CGFloat(120), 1.0, "予算が足りない"),
