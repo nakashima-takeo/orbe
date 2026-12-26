@@ -9,4 +9,7 @@ pid_t orbe_pty_spawn(const struct winsize *size, char *const *argv, char *const 
 
 int orbe_shared_memory_open(const char *name);
 
+void orbe_raise_open_file_limit(void);
+void orbe_restore_open_file_limit(void);
+
 #endif

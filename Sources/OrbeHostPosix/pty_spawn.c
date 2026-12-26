@@ -107,6 +107,8 @@ static _Noreturn void run_child(int slave, char *const *argv, char *const *envp,
   setsid();
   ioctl(STDIN_FILENO, TIOCSCTTY, 0);
   keep_output_until_read();
+  // 元の上限より多くのファイルを開いていると、下げた後は /dev/tty を開けない。
+  orbe_restore_open_file_limit();
 
   int failure =
       posix_spawn(NULL, argv[0], &options->files, &options->attributes, argv, envp);
