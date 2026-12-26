@@ -20,6 +20,24 @@ extension HarnessMessages {
       ?? "\(kind.rawValue)（既定モデル）"
   }
 
+  static func agentStartedResult(
+    childId: String, role: String?, group: String?, target: HarnessAgentLaunchTarget
+  ) -> String {
+    let groupNote = group.map { "グループ「\($0)」の全員が完了した時点でまとめて届きます。" } ?? "完了または質問は次のメッセージで届きます。"
+    let label = childHeaderLabel(childId: childId, role: role, group: nil)
+    let fallbackNote =
+      target.fallbackFrom.map {
+        "指定の \(launchTargetLabel($0.kind, $0.model)) は利用不可のためフォールバックしました。"
+      } ?? ""
+    return "子セッション \(label)の起動を受け付けました。"
+      + "起動先は \(launchTargetLabel(target.kind, target.model)) です。\(fallbackNote)\(groupNote)"
+  }
+
+  static func agentResumedResult(childId: String, group: String?) -> String {
+    let groupNote = group.map { "グループ「\($0)」の全員が完了した時点でまとめて届きます。" } ?? "完了または質問は次のメッセージで届きます。"
+    return "子セッション \(childId) への続行メッセージを受け付けました。\(groupNote)"
+  }
+
   static let agentResumeExclusiveError =
     "\(toolReference("Agent")) の resume は role・cli・model・skill と同時に指定できません。"
 
