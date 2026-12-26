@@ -17,6 +17,7 @@ extension ControlWireTests {
       ("harness_role_list", read),
       ("harness_priority_list", [:]),
       ("harness_priority_set", ["chain": [["cli": "claude", "model": "opus"]]]),
+      ("harness_priority_note_set", ["cli": "claude", "model": "opus", "note": "設計"]),
       ("harness_trust_list", [:]),
       ("harness_trust_revoke", ["path": "/tmp/repo", "kind": "git"]),
     ]
@@ -111,7 +112,10 @@ extension ControlWireTests {
     _ = wire.request(
       id: 1, method: "harness_priority_set",
       params: [
-        "chain": [["cli": "codex", "model": "gpt-5"], ["cli": "claude", "model": "opus"]]
+        "chain": [
+          ["cli": "codex", "model": "gpt-5", "note": " 実装 "],
+          ["cli": "claude", "model": "opus", "note": NSNull()],
+        ]
       ])
     _ = wire.request(id: 2, method: "harness_priority_set", params: ["chain": [Any]()])
     _ = wire.request(id: 3, method: "harness_priority_set", params: ["chain": NSNull()])
@@ -119,7 +123,7 @@ extension ControlWireTests {
       fake.harnessCalls,
       [
         .prioritySet(chain: [
-          HarnessFallbackCandidate(kind: .codex, model: "gpt-5"),
+          HarnessFallbackCandidate(kind: .codex, model: "gpt-5", note: "実装"),
           HarnessFallbackCandidate(kind: .claude, model: "opus"),
         ]),
         .prioritySet(chain: []),
@@ -150,6 +154,11 @@ extension ControlWireTests {
         ["chain": [["cli": "claude", "model": "opus"], ["cli": "claude", "model": "opus"]]],
         "invalid chain: duplicate candidate claude:opus"
       ),
+      (["chain": [["cli": "claude", "model": "opus", "note": 1]]], "invalid chain[0].note"),
+      (
+        ["chain": [["cli": "claude", "model": "opus", "note": "a\nb"]]],
+        "invalid chain[0].note: must be a single line without newlines"
+      ),
     ]
     for (index, entry) in refused.enumerated() {
       let response = wire.request(id: index, method: "harness_priority_set", params: entry.0)
@@ -157,6 +166,45 @@ extension ControlWireTests {
       XCTAssertEqual(harnessError(response).message, entry.1)
     }
     XCTAssertTrue(fake.harnessCalls.isEmpty, "拒否した要求は target へ届かない")
+  }
+
+  func testHarnessPriorityNoteSetPassesNormalizedNoteAndRejectsInvalidNotes() {
+    let fake = FakeControlTarget()
+    let wire = startWire(target: fake)
+    let key = HarnessFallbackCandidateKey(kind: .claude, model: "opus")
+    let notes: [Any] = [" 設計 ", NSNull()]
+    for (index, note) in notes.enumerated() {
+      _ = wire.request(
+        id: index, method: "harness_priority_note_set",
+        params: ["cli": "claude", "model": "opus", "note": note])
+    }
+    XCTAssertEqual(
+      fake.harnessCalls,
+      [.priorityNoteSet(key: key, note: "設計"), .priorityNoteSet(key: key, note: nil)])
+
+    let refused: [([String: Any], String)] = [
+      (["cli": "gemini", "model": "opus", "note": ""], "invalid cli: pass claude, codex, or agy"),
+      (["cli": "claude", "model": " opus", "note": ""], "invalid model"),
+      (
+        ["cli": "claude", "model": "opus", "note": "a\nb"],
+        "invalid note: must be a single line without newlines"
+      ),
+      (
+        ["cli": "claude", "model": "opus", "note": "a\tb"],
+        "invalid note: contains unsupported control or hidden characters"
+      ),
+      (
+        ["cli": "claude", "model": "opus", "note": String(repeating: "a", count: 201)],
+        "invalid note: must be at most 200 characters"
+      ),
+    ]
+    for (index, entry) in refused.enumerated() {
+      let response = wire.request(
+        id: 10 + index, method: "harness_priority_note_set", params: entry.0)
+      XCTAssertEqual(harnessError(response).code, -32602, entry.1)
+      XCTAssertEqual(harnessError(response).message, entry.1)
+    }
+    XCTAssertEqual(fake.harnessCalls.count, 2, "拒否した要求は target へ届かない")
   }
 
   func testHarnessTrustRevokeChecksPathAndKindAndNoVerbGrantsTrust() {
@@ -191,8 +239,8 @@ extension ControlWireTests {
       Set(harnessVerbs),
       [
         "harness_status", "harness_plugin_list", "harness_plugin_set", "harness_role_list",
-        "harness_priority_list", "harness_priority_set", "harness_trust_list",
-        "harness_trust_revoke",
-      ], "ハーネスの動詞はこの 8 つだけで、信頼を付与する動詞を持たない")
+        "harness_priority_list", "harness_priority_set", "harness_priority_note_set",
+        "harness_trust_list", "harness_trust_revoke",
+      ], "ハーネスの動詞はこの 9 つだけで、信頼を付与する動詞を持たない")
   }
 }

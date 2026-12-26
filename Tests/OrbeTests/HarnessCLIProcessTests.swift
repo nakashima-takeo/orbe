@@ -43,7 +43,15 @@ final class HarnessCLIProcessTests: OrbeTestCase {
 
     XCTAssertEqual(
       run(["priority", "set", "claude:opus", "codex:gpt-5"]), "ok: claude:opus,codex:gpt-5")
-    XCTAssertEqual(run(["priority", "list"]), "1\tclaude\topus\n2\tcodex\tgpt-5")
+    XCTAssertEqual(
+      run(["priority", "note", "claude:opus", "--text", "設計・調査"]), "ok: claude:opus\t設計・調査")
+    XCTAssertEqual(
+      run(["priority", "list"]), "1\tclaude\topus\t設計・調査\n2\tcodex\tgpt-5\t-")
+    XCTAssertEqual(run(["priority", "note", "claude:opus", "--clear"]), "cleared: claude:opus")
+    let document = TestScratch.caseDir.appendingPathComponent("priority.json")
+    try Data(#"[{"cli": "agy", "model": "gemini", "note": "大規模コード読解"}]"#.utf8).write(to: document)
+    XCTAssertEqual(run(["priority", "set", "--file", document.path]), "ok: agy:gemini")
+    XCTAssertEqual(run(["priority", "list"]), "1\tagy\tgemini\t大規模コード読解")
     XCTAssertEqual(run(["priority", "unset"]), "unset: priority")
     XCTAssertEqual(run(["priority", "list"]), "")
 
@@ -121,6 +129,10 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       ["priority", "set", "claude:"],
       ["priority", "set", ":opus"],
       ["priority", "set", "opus"],
+      ["priority", "set", "claude:opus", "--stdin"],
+      ["priority", "note", "--clear"],
+      ["priority", "note", "claude:opus"],
+      ["priority", "note", "claude:opus", "--text", "a", "--clear"],
       ["trust", "revoke", "repo"],
     ]
     for args in refused {
@@ -172,7 +184,7 @@ final class HarnessCLIProcessTests: OrbeTestCase {
 
   func testHarnessVerbsAreNotExposedThroughOrbeMcp() throws {
     let harnessVerbs = ControlServer.verbs.keys.filter { $0.hasPrefix("harness_") }
-    XCTAssertEqual(harnessVerbs.count, 8)
+    XCTAssertEqual(harnessVerbs.count, 9)
     let listed = Set(ControlProcess.mcpToolsList().compactMap { $0["name"] as? String })
     XCTAssertFalse(listed.isEmpty)
     XCTAssertTrue(listed.isDisjoint(with: harnessVerbs), "tools/list にハーネスの動詞が出ている")

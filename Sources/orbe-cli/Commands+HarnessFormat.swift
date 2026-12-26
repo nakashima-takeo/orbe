@@ -228,13 +228,31 @@ func printHarnessRoleList(_ result: [String: Any]) {
 
 func printHarnessPriorityList(_ result: [String: Any]) {
   for (index, candidate) in objects(result["chain"]).enumerated() {
-    print(row([String(index + 1), text(candidate["cli"]), text(candidate["model"])]))
+    print(
+      row([
+        String(index + 1), text(candidate["cli"]), text(candidate["model"]),
+        text(candidate["note"]),
+      ]))
   }
 }
 
+private func candidateLabel(_ candidate: [String: Any]) -> String {
+  "\(text(candidate["cli"])):\(text(candidate["model"]))"
+}
+
 func printHarnessPrioritySet(_ result: [String: Any]) {
-  let chain = objects(result["chain"]).map { "\(text($0["cli"])):\(text($0["model"]))" }
-  print("ok: \(chain.joined(separator: ","))")
+  let chain = objects(result["chain"]).map(candidateLabel)
+  print(chain.isEmpty ? "unset: priority" : "ok: \(chain.joined(separator: ","))")
+}
+
+func printHarnessPriorityNote(_ result: [String: Any], candidate: [String: Any]) {
+  let label = candidateLabel(candidate)
+  let stored = objects(result["chain"]).first { candidateLabel($0) == label }
+  guard let note = stored?["note"] else {
+    print("cleared: \(label)")
+    return
+  }
+  print("ok: \(row([label, text(note)]))")
 }
 
 func printHarnessTrustList(_ result: [String: Any]) {

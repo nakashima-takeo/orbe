@@ -102,6 +102,9 @@ extension ControlServer {
     "harness_priority_list": ControlVerb(.window(harnessPriorityList)),
     "harness_priority_set": ControlVerb(
       ["chain": .clearable(.objects)], .window(harnessPrioritySet)),
+    "harness_priority_note_set": ControlVerb(
+      ["cli": .string, "model": .string, "note": .clearable(.string)],
+      .window(harnessPriorityNoteSet)),
     "harness_trust_list": ControlVerb(.window(harnessTrustList)),
     "harness_trust_revoke": ControlVerb(
       ["path": .absolutePath, "kind": .string], .window(harnessTrustRevoke)),
