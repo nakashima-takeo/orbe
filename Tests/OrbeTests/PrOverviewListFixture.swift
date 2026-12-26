@@ -5,7 +5,7 @@ import OrbeTestSupport
 @testable import Orbe
 
 extension PrFixtures.Scene {
-  func prepareOverviewFiles(_ fileCount: Int) throws {
+  func prepareOverviewFiles(_ fileCount: Int) {
     guard let state = panel.state else { return }
     let expected = expectedFiles(for: fileCount)
     minimumFiles = fileCount
@@ -26,9 +26,7 @@ extension PrFixtures.Scene {
     pane.layoutSubtreeIfNeeded()
     pumpMainOnce()
     pane.show(.empty)
-    let previous = session.heldDiffList(in: .pullRequest)?.list
-    session.setHeldList(nil, in: .pullRequest)
-    previous?.close()
+    session.releaseHeldList(in: .pullRequest, unless: nil)
     session.setSingle(nil, in: .pullRequest)
   }
 
@@ -37,7 +35,7 @@ extension PrFixtures.Scene {
     guard let state = panel.state else { return nil }
     let expected = expectedFiles(for: fileCount)
     if state.content?.files.count != expected {
-      try prepareOverviewFiles(fileCount)
+      prepareOverviewFiles(fileCount)
     }
     guard state.content != nil else { return nil }
     let session = group.editor

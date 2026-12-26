@@ -229,11 +229,11 @@
           ]
         }
       let paddingCount = real.isEmpty ? 0 : max(0, ctx.files.minimumFiles - real.count)
-      let padding = (0..<paddingCount).map {
-        GitHubPullRequestContent.File(
-          path: String(format: "\(paddingPrefix)f%05d.swift", $0), change: .modified,
-          isViewed: false, additions: 1, deletions: 1)
-      }
+      let padding = (0..<paddingCount).map { String(format: "\(paddingPrefix)f%05d.swift", $0) }
+        .map {
+          GitHubPullRequestContent.File(
+            path: $0, change: .modified, isViewed: viewed.contains($0), additions: 1, deletions: 1)
+        }
       let files =
         real.map {
           GitHubPullRequestContent.File(

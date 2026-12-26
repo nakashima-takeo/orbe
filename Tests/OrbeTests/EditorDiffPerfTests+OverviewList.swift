@@ -16,13 +16,15 @@ extension EditorDiffPerfTests {
       contentRect: NSRect(x: 0, y: 0, width: 1100, height: 800), styleMask: [.borderless],
       backing: .buffered, defer: false)
     window.contentView = scene.pane
-    defer { window.contentView = nil }
+    defer {
+      window.contentView = nil
+      scene.group.editor.closeDiff(on: .pullRequest)
+    }
     scene.pane.configure(
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
       fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
     scene.pane.layoutSubtreeIfNeeded()
     pumpMain(until: { scene.isReady }, timeout: 60, "PR の中身とレビュー・チェックの結果が揃う")
-    defer { scene.group.editor.closeDiff(on: .pullRequest) }
     _ = try measureOverviewList(scene, count: 50)
     var measured: [Int: OverviewListTimes] = [:]
     for count in [50, 5_000] {
@@ -52,7 +54,7 @@ extension EditorDiffPerfTests {
     let pane = scene.pane
     var times = OverviewListTimes()
     var opened: EditorDiffList?
-    try scene.prepareOverviewFiles(count)
+    scene.prepareOverviewFiles(count)
     times.open = try mainTime {
       opened = try scene.openOverviewList(fileCount: count)
       pane.layoutSubtreeIfNeeded()
