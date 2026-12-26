@@ -21,10 +21,12 @@ public struct LaunchRequest: Equatable, Sendable {
   public var size: TerminalSize
   public var launchSettings: TerminalLaunchSettings
   public var settings: TerminalSettings
+  public var inputLength: Int
 
   public init(
     id: TerminalID, arguments: [[UInt8]], environment: [[UInt8]], workingDirectory: String?,
-    size: TerminalSize, launchSettings: TerminalLaunchSettings, settings: TerminalSettings
+    size: TerminalSize, launchSettings: TerminalLaunchSettings, settings: TerminalSettings,
+    inputLength: Int
   ) {
     self.id = id
     self.arguments = arguments
@@ -33,6 +35,7 @@ public struct LaunchRequest: Equatable, Sendable {
     self.size = size
     self.launchSettings = launchSettings
     self.settings = settings
+    self.inputLength = inputLength
   }
 }
 

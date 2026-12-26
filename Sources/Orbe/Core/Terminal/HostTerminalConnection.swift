@@ -55,13 +55,12 @@ final class HostTerminalConnection: @unchecked Sendable {
     let request = LaunchRequest(
       id: id, arguments: launch.arguments, environment: launch.environment,
       workingDirectory: launch.workingDirectory, size: size, launchSettings: launchSettings,
-      settings: settings)
-    let frames = ScreenMessage.launch(request).frames
+      settings: settings, inputLength: launch.input.count)
+    let frames = ScreenMessage.launch(request).frames + ScreenMessage.input(launch.input).frames
     guard frames.allSatisfy({ $0.payload.count <= Frame.payloadLimit }) else {
       throw Refusal.launchFailed(errno: E2BIG)
     }
     connection.send(frames)
-    write(launch.input)
   }
 
   func open(_ id: TerminalID, settings: TerminalSettings, isVisible: Bool) {

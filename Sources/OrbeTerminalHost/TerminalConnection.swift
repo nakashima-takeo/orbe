@@ -10,6 +10,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   private let queue: DispatchQueue
   private let connection: FramedConnection
   private var terminal: HostedTerminal?
+  private var launch: (request: LaunchRequest, input: [UInt8])?
   private var encoding: ScreenEncoding?
   private var unsent = FrameQueue()
   private var isSending = false
@@ -54,13 +55,17 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
 
   private func handle(_ frame: Frame) {
     switch ScreenMessage(frame) {
-    case .launch(let request) where terminal == nil:
-      bind { () throws(Refusal) in try server.launch(request) }
-    case .open(let id) where terminal == nil:
+    case .launch(let request) where terminal == nil && launch == nil:
+      launch = (request, [])
+      launchAfterInput()
+    case .open(let id) where terminal == nil && launch == nil:
       bind { () throws(Refusal) in try server.terminal(id) }
     case .requestScreen(let size, let encoding):
       requestScreen(as: encoding, size: size)
-    case .input(let bytes): terminal?.write(bytes)
+    case .input(let bytes):
+      terminal?.write(bytes)
+      launch?.input += bytes
+      launchAfterInput()
     case .resize(let size): terminal?.resize(size)
     case .apply(let settings): terminal?.apply(settings)
     case .setVisible(let isVisible): terminal?.setVisible(isVisible)
@@ -70,6 +75,12 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .launch, .open, nil:
       reply(.unsupported(kind: frame.kind))
     }
+  }
+
+  private func launchAfterInput() {
+    guard let launch, launch.input.count >= launch.request.inputLength else { return }
+    self.launch = nil
+    bind { () throws(Refusal) in try server.launch(launch.request, input: launch.input) }
   }
 
   private func bind(_ find: () throws(Refusal) -> HostedTerminal) {

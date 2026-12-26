@@ -22,13 +22,13 @@ public final class TerminalHostServer: @unchecked Sendable {
     acceptor.resume()
   }
 
-  func launch(_ request: LaunchRequest) throws(Refusal) -> HostedTerminal {
+  func launch(_ request: LaunchRequest, input: [UInt8]) throws(Refusal) -> HostedTerminal {
     lock.lock()
     defer { lock.unlock() }
     guard terminals[request.id] == nil else { throw .idInUse }
     let launch = ShellLaunch(
       arguments: request.arguments, environment: request.environment,
-      workingDirectory: request.workingDirectory, input: [])
+      workingDirectory: request.workingDirectory, input: input)
     do {
       let terminal = try HostedTerminal.start(
         launch, size: request.size, launchSettings: request.launchSettings,

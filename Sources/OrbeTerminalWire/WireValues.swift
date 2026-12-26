@@ -84,7 +84,8 @@ struct WireLaunchRequest: Codable {
   var value: LaunchRequest
 
   private enum CodingKeys: CodingKey {
-    case terminal, arguments, environment, workingDirectory, size, launchSettings, settings
+    case terminal, arguments, environment, workingDirectory, size, launchSettings, settings,
+      inputLength
   }
 
   init(value: LaunchRequest) {
@@ -101,7 +102,8 @@ struct WireLaunchRequest: Codable {
       workingDirectory: content.value(.workingDirectory, or: nil),
       size: try content.decode(WireSize.self, forKey: .size).value,
       launchSettings: launchSettings.value,
-      settings: content.value(.settings, or: WireSettings(value: .fallback)).value)
+      settings: content.value(.settings, or: WireSettings(value: .fallback)).value,
+      inputLength: try content.decode(Int.self, forKey: .inputLength))
   }
 
   func encode(to encoder: any Encoder) throws {
@@ -113,6 +115,7 @@ struct WireLaunchRequest: Codable {
     try content.encode(WireSize(value.size), forKey: .size)
     try content.encode(WireLaunchSettings(value: value.launchSettings), forKey: .launchSettings)
     try content.encode(WireSettings(value: value.settings), forKey: .settings)
+    try content.encode(value.inputLength, forKey: .inputLength)
   }
 }
 
