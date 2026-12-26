@@ -10,15 +10,15 @@ public enum LinkDetector {
     public static let all: Schemes = [.web, .file]
   }
 
-  public struct Link: Equatable, Sendable {
-    public let range: NSRange
-    public let raw: String
-  }
-
-  private enum MatchedKind {
+  public enum SchemeKind: Sendable, Equatable {
     case web
     case file
     case mailto
+  }
+
+  public struct Link: Equatable, Sendable {
+    public let range: NSRange
+    public let raw: String
   }
 
   @inlinable public static func mayContainLinks(
@@ -70,8 +70,7 @@ public enum LinkDetector {
         continue
       }
       if let candidate = validatedCandidate(
-        line[index..<end], bodyStart: matched.body, kind: matched.kind,
-        trimsMarkdownDelimiters: false)
+        line[index..<end], bodyStart: matched.body, kind: matched.kind)
       {
         let raw = String(candidate)
         let start = line.utf16.distance(from: line.startIndex, to: candidate.startIndex)
@@ -83,16 +82,54 @@ public enum LinkDetector {
     return result
   }
 
-  public static func bareURLPrefix(
-    in text: String, schemes: Schemes, trimsMarkdownDelimiters: Bool = false
-  ) -> Substring? {
-    guard !schemes.isEmpty, let matched = schemeEnd(text, at: text.startIndex, schemes: schemes)
-    else { return nil }
-    let end = scanBodyEnd(in: text, from: matched.body)
-    guard end > matched.body else { return nil }
-    return validatedCandidate(
-      text[text.startIndex..<end], bodyStart: matched.body, kind: matched.kind,
-      trimsMarkdownDelimiters: trimsMarkdownDelimiters)
+  public static func isSchemeByte(_ byte: UInt8) -> Bool {
+    (byte >= 0x41 && byte <= 0x5A) || (byte >= 0x61 && byte <= 0x7A)
+      || (byte >= 0x30 && byte <= 0x39) || byte == 0x2B || byte == 0x2D || byte == 0x2E
+  }
+
+  public static func isTerminator(_ scalar: Unicode.Scalar) -> Bool {
+    if scalar.value < 0x80 {
+      switch scalar.value {
+      case 0x09...0x0D, 0x20, 0x22, 0x3C, 0x3E, 0x60: return true
+      default: return false
+      }
+    }
+    return scalar.properties.isWhitespace || nonASCIITerminators.contains(scalar)
+  }
+
+  public static func isTrailingPunctuation(_ scalar: Unicode.Scalar) -> Bool {
+    switch scalar.value {
+    case 0x21, 0x27, 0x2C, 0x2E, 0x3A, 0x3B, 0x3F: return true
+    default: return false
+    }
+  }
+
+  public static func isValidURL(
+    _ candidate: String, bodyStart: String.Index, kind: SchemeKind
+  ) -> Bool {
+    isValidBody(candidate[bodyStart...], kind: kind)
+      && URL(string: candidate, encodingInvalidCharacters: true) != nil
+  }
+
+  public static func trimmingTrailingPunctuation(_ text: Substring) -> Substring {
+    var candidate = text
+    var unmatched: [Character: Int] = [:]
+    for (closer, opener) in closers {
+      unmatched[closer] = candidate.reduce(0) { $0 + ($1 == closer ? 1 : $1 == opener ? -1 : 0) }
+    }
+    while let last = candidate.last {
+      if last.unicodeScalars.count == 1,
+        isTrailingPunctuation(last.unicodeScalars.first!)
+      {
+        candidate.removeLast()
+      } else if let count = unmatched[last], count > 0 {
+        unmatched[last] = count - 1
+        candidate.removeLast()
+      } else {
+        break
+      }
+    }
+    return candidate
   }
 
   private static func scanBodyEnd(in text: String, from start: String.Index) -> String.Index {
@@ -126,26 +163,31 @@ public enum LinkDetector {
   private static func validatedCandidate(
     _ rawCandidate: Substring,
     bodyStart: String.Index,
-    kind: MatchedKind,
-    trimsMarkdownDelimiters: Bool
+    kind: SchemeKind
   ) -> Substring? {
-    let candidate = trimTrailing(rawCandidate, trimsMarkdownDelimiters: trimsMarkdownDelimiters)
-    guard candidate.endIndex > bodyStart else { return nil }
-    switch kind {
-    case .web: break
-    case .file:
-      guard hasFilePathStart(candidate[bodyStart...]) else { return nil }
-    case .mailto:
-      guard hasMailtoRecipient(candidate[bodyStart...]) else { return nil }
-    }
-    guard URL(string: String(candidate), encodingInvalidCharacters: true) != nil else { return nil }
+    let candidate = trimmingTrailingPunctuation(rawCandidate)
+    guard candidate.endIndex > bodyStart,
+      isValidBody(candidate[bodyStart...], kind: kind),
+      URL(string: String(candidate), encodingInvalidCharacters: true) != nil
+    else { return nil }
     return candidate
+  }
+
+  private static func isValidBody(_ body: Substring, kind: SchemeKind) -> Bool {
+    guard !body.isEmpty else { return false }
+    switch kind {
+    case .web: return true
+    case .file: return hasFilePathStart(body)
+    case .mailto: return hasMailtoRecipient(body)
+    }
   }
 
   private static func schemeEnd(
     _ line: String, at index: String.Index, schemes: Schemes
-  ) -> (body: String.Index, kind: MatchedKind)? {
-    if index > line.startIndex, isSchemeCharacter(line[line.index(before: index)]) {
+  ) -> (body: String.Index, kind: SchemeKind)? {
+    if index > line.startIndex, let ascii = line[line.index(before: index)].asciiValue,
+      isSchemeByte(ascii)
+    {
       return nil
     }
     let rest = line[index...]
@@ -200,69 +242,15 @@ public enum LinkDetector {
     return at > path.startIndex && afterAt < path.endIndex
   }
 
-  private static func isSchemeCharacter(_ character: Character) -> Bool {
-    guard let ascii = character.asciiValue else { return false }
-    return (ascii >= 0x41 && ascii <= 0x5A) || (ascii >= 0x61 && ascii <= 0x7A)
-      || (ascii >= 0x30 && ascii <= 0x39) || ascii == 0x2B || ascii == 0x2D || ascii == 0x2E
-  }
-
-  private static let terminators = Set<Character>(
-    "<>\"`"
-      + "、。，．！？：；｡､"
+  private static let nonASCIITerminators = Set<Unicode.Scalar>(
+    ("、。，．！？：；｡､"
       + "（）「」『』【】〔〕〈〉《》［］｛｝｟｠｢｣"
-      + "＂＇＜＞｀“”‘’〝〞〟")
+      + "＂＇＜＞｀“”‘’〝〞〟").unicodeScalars)
 
   private static func isTerminator(_ character: Character) -> Bool {
-    character.isWhitespace || terminators.contains(character)
+    character.isWhitespace
+      || (character.unicodeScalars.count == 1 && isTerminator(character.unicodeScalars.first!))
   }
 
-  private static let punctuation: Set<Character> = [".", ",", ";", ":", "!", "?", "'"]
-  private static let markdownDelimiters: Set<Character> = ["*", "_", "~"]
   private static let closers: [Character: Character] = [")": "(", "]": "[", "}": "{"]
-
-  public static func trimmingTrailingPunctuation(_ text: Substring) -> Substring {
-    trimTrailing(text, trimsMarkdownDelimiters: false)
-  }
-
-  private static func trimTrailing(
-    _ text: Substring, trimsMarkdownDelimiters: Bool
-  ) -> Substring {
-    var candidate = text
-    var unmatched: [Character: Int] = [:]
-    for (closer, opener) in closers {
-      unmatched[closer] = candidate.reduce(0) { $0 + ($1 == closer ? 1 : $1 == opener ? -1 : 0) }
-    }
-    while let last = candidate.last {
-      if trimsMarkdownDelimiters, last == ";",
-        let entityStart = trailingNamedEntityStart(in: candidate)
-      {
-        candidate = candidate[..<entityStart]
-      } else if punctuation.contains(last)
-        || (trimsMarkdownDelimiters && markdownDelimiters.contains(last))
-      {
-        candidate.removeLast()
-      } else if let count = unmatched[last], count > 0 {
-        unmatched[last] = count - 1
-        candidate.removeLast()
-      } else {
-        break
-      }
-    }
-    return candidate
-  }
-
-  private static func trailingNamedEntityStart(in text: Substring) -> String.Index? {
-    let end = text.index(before: text.endIndex)
-    var cursor = end
-    while cursor > text.startIndex {
-      let prev = text.index(before: cursor)
-      guard let ascii = text[prev].asciiValue,
-        (ascii >= 0x41 && ascii <= 0x5A) || (ascii >= 0x61 && ascii <= 0x7A)
-      else { break }
-      cursor = prev
-    }
-    guard cursor < end, cursor > text.startIndex else { return nil }
-    let amp = text.index(before: cursor)
-    return text[amp] == "&" ? amp : nil
-  }
 }

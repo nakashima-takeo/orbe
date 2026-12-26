@@ -181,20 +181,22 @@ enum MarkdownParser {
   private static func parseDocument(
     _ source: String, options: Int32, bareURLSchemes: LinkDetector.Schemes
   ) -> Node? {
-    guard let parser = cmark_parser_new(options) else { return nil }
-    defer { cmark_parser_free(parser) }
-    for name in extensionNames {
-      if let syntax = cmark_find_syntax_extension(name) {
-        cmark_parser_attach_syntax_extension(parser, syntax)
+    MarkdownBareURL.withSyntaxExtension(for: bareURLSchemes) { bareURL in
+      guard let parser = cmark_parser_new(options) else { return nil }
+      defer { cmark_parser_free(parser) }
+      for name in extensionNames {
+        if let syntax = cmark_find_syntax_extension(name) {
+          cmark_parser_attach_syntax_extension(parser, syntax)
+        }
       }
+      if let bareURL {
+        cmark_parser_attach_syntax_extension(parser, bareURL)
+      }
+      source.utf8CString.withUnsafeBufferPointer { buffer in
+        cmark_parser_feed(parser, buffer.baseAddress, buffer.count - 1)
+      }
+      return cmark_parser_finish(parser)
     }
-    if let bareURL = MarkdownBareURL.syntaxExtension(for: bareURLSchemes) {
-      cmark_parser_attach_syntax_extension(parser, bareURL)
-    }
-    source.utf8CString.withUnsafeBufferPointer { buffer in
-      cmark_parser_feed(parser, buffer.baseAddress, buffer.count - 1)
-    }
-    return cmark_parser_finish(parser)
   }
 
   static func string(_ pointer: UnsafePointer<CChar>?) -> String {
