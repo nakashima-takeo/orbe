@@ -181,7 +181,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 端末専用（応答あり）6 動詞の検証順（前段の封筒・未知キー検証の後）は経路別に次のとおり。
 
 - `prompt_agent`: ① 制御キュー上で `tabId`・`text` の必須／型および `timeoutMs` 値域検証（`-32602`）→ ② ウィンドウ接続確認（`-32000 "no window"`）→ ③ タブ存在解決（`-32004`）→ ④ 端末本体要求（`-32000 "tab is not a terminal"`）
-- `get_tab_text` / `send_text` / `send_key` / `report_agent`（`.window` 型 4 動詞）: ① ウィンドウ接続確認（`-32000 "no window"`）→ ② 全引数の型検証（`-32602`）→ ③ タブ存在解決（`-32004`、`tabId` 欠落を含む）→ ④ 残余必須引数／値検証（`-32602`、`send_key` は `key` の値検証、`report_agent` は `agent` / `state` の必須検証と `sessionId` の値検証を含む）→ ⑤ 端末本体要求（`-32000 "tab is not a terminal"`）
+- `get_tab_text` / `send_text` / `send_key` / `report_agent`: ① ウィンドウ接続確認（`-32000 "no window"`）→ ② 全引数の型検証（`-32602`）→ ③ タブ存在解決（`-32004`、`tabId` 欠落を含む）→ ④ 残余必須引数／値検証（`-32602`、`send_key` は `key` の値検証、`report_agent` は `agent` / `state` の必須検証と `sessionId` の値検証を含む）→ ⑤ 端末本体要求（`-32000 "tab is not a terminal"`）
 - `completion_accept`: ① 制御キュー上で全引数の型検証（`-32602`）→ ② タブ存在解決（`-32004`、ウィンドウ未接続時および `tabId` 欠落時を含む）→ ③ 端末本体要求（`-32000 "tab is not a terminal"`）
 
 `list_workspaces` の `tabCount` / `activated` / `dormantAgentCount` は両形態を含める。`activate_workspace` は全タブ ID を返しつつ隠れハーネスタブは休眠を維持する。`spawn_agent` の起動対象と既定解決は外部 CLI に限定し、`default-agent` が `"harness"` の場合は外部 CLI 先頭へフォールバックする。
@@ -197,7 +197,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 ## libghostty 経路
 
-テキスト注入・キー注入・テキスト取得は libghostty の C API を直に呼ぶ。タブの変化と消滅は制御キューで seq を振られて履歴に積まれ、socket 待機者へ配信される。
+テキスト注入・キー注入・テキスト取得は、タブの端末（→ [terminal/core](../terminal/core.md#端末と画面の部品)）を通して libghostty の C API を呼ぶ。タブの変化と消滅は制御キューで seq を振られて履歴に積まれ、socket 待機者へ配信される。
 
 ## MCP ブリッジ
 

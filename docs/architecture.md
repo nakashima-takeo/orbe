@@ -58,7 +58,7 @@ Sources/
   Orbe/                  GUI 本体（実行ターゲット）
     App/                 起動・AppState・メニュー・state dir（AppDelegate.swift ほか）
     Core/
-      Terminal/          libghostty 埋め込み（SurfaceView・入力・描画）
+      Terminal/          端末のインターフェース（TabTerminal）と libghostty 埋め込み（SurfaceView・入力・描画）
       Git/               git 実行層（AppKit 非依存）
       Localization/      日英 2 言語 i18n コア
       Markdown/          Markdown の HTML 化と脚注の前処理（AppKit 非依存）

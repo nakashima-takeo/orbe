@@ -88,9 +88,9 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 | 語 | 意味 |
 |---|---|
 | chrome | ターミナル surface の外側にある Orbe 自身の UI 全般（StatusRow・タブ行・パレット等） |
-| surface | libghostty が描くターミナル 1 枚。`SurfaceView`（NSView）1 つに対応する |
+| surface | libghostty が描くターミナル 1 枚。タブの端末（`TabTerminal`）が所有し、画面の部品 `SurfaceView`（NSView）1 つに対応する |
 | workspace | プロジェクトごとにタブ・作業ディレクトリ・設定を束ねる名前付きコンテナ |
-| mount / 休眠 | mount はタブの端末をウィンドウ階層へ載せること。休眠タブは構成を保持し、端末をまだ起動していない状態。表示から外れた起動済みタブとは異なる |
+| mount / 休眠 | mount はタブの画面の部品をウィンドウ階層へ載せること。休眠タブは構成を保持し、中身（シェル・会話）をまだ起動していない状態にある（画面の部品を載せたかどうかとは別の事実）。表示から外れた起動済みタブとは異なる |
 | worktree パレット | worktree・ブランチを選ぶか新しいブランチ名を打ち、エージェントを起動したタブを開くパレット（⌘⇧X） |
 | Attention | 起動済みエージェントの working / waiting / done を横断集約する単一情報源とその表示面。メニューバーの要対応件数は waiting / done のみ |
 | エージェント状態 | タブ単位の `working / waiting / done / idle`。hook 報告で遷移する |
