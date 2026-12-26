@@ -94,6 +94,36 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
     XCTAssertEqual(items.map(\.sync), [nil, nil])
   }
 
+  func testTabInCombiningSlashSubdirectoryMarksWorktreeOccupied() throws {
+    let input = WorktreeBranchListBuilder.Input(
+      worktrees: [
+        worktree("/repo", "main", isMain: true),
+        worktree("/g/orbe", "feat/a"),
+        worktree("/g/orbe\u{0600}", "feat/b"),
+      ],
+      localBranches: ["main", "feat/a", "feat/b"].map(branch),
+      tabs: [
+        tab("/g/orbe/\u{0301}wt/feat-x", state: "working"),
+        tab("/g/orbe\u{0600}/wt/feat-x", state: "waiting"),
+      ])
+
+    let items = WorktreeBranchListBuilder.build(input).items
+    let extendItem = try XCTUnwrap(items.first { $0.path == "/g/orbe" })
+    XCTAssertEqual(extendItem.tier, .occupied)
+    XCTAssertEqual(extendItem.agentStateKind, .working)
+
+    let prependItem = try XCTUnwrap(items.first { $0.path == "/g/orbe\u{0600}" })
+    XCTAssertEqual(prependItem.tier, .occupied)
+    XCTAssertEqual(prependItem.agentStateKind, .waiting)
+
+    let mismatched = WorktreeBranchListBuilder.build(
+      WorktreeBranchListBuilder.Input(
+        worktrees: [worktree("/repo", "main", isMain: true), worktree("/g/orbe", "feat/a")],
+        localBranches: ["main", "feat/a"].map(branch),
+        tabs: [tab("/g/orbe\u{0600}/wt/feat-x", state: "waiting")]))
+    XCTAssertEqual(mismatched.items.first { $0.path == "/g/orbe" }?.tier, .unoccupied)
+  }
+
   private func worktree(
     _ path: String, _ branch: String?, isMain: Bool = false, isPrunable: Bool = false
   )
