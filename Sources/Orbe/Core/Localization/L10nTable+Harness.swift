@@ -70,15 +70,6 @@ extension L10n {
       "Work is still in progress in this workspace"
     ),
     .harnessCloseConfirmRemoveWorkspace: ("削除", "Remove"),
-    .harnessStashDiscardConfirmTitle: (
-      "保存されていない Stash が %lld 件あります",
-      "Unsaved Stash items: %lld"
-    ),
-    .harnessStashDiscardConfirmMessage: (
-      "続けると、この Stash は保存されずに失われます。",
-      "If you continue, these items will be lost."
-    ),
-    .harnessStashDiscardConfirmProceed: ("破棄して続ける", "Discard and Continue"),
   ]
 
   private static let harnessStreamStateTable: [L10nKey: (ja: String, en: String)] = [

@@ -169,6 +169,7 @@ struct HarnessComposerTextField: NSViewRepresentable {
     func textDidChange(_ notification: Notification) {
       guard !isSyncing, let textView = notification.object as? NSTextView else { return }
       lastSyncedText = textView.string
+      if textView.hasMarkedText() { field.onCompositionChange(true) }
       field.onUserTextChange(textView.string)
     }
 

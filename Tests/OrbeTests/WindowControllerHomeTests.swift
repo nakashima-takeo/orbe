@@ -53,6 +53,28 @@ final class WindowControllerHomeTests: OrbeTestCase {
     )
   }
 
+  func testHomeRestoresDraftsAfterRestartWithoutOpeningHome() throws {
+    try launch()
+    let first = try showHome()
+    first.body.stash.add("first")
+    first.body.stash.add("second")
+    first.stream.composer.updateDraftFromUser("/model")
+    wc.switchWorkspace(to: 0)
+    wc.finalizeHarnessForTermination()
+    wc.flushSave()
+
+    wc = WindowController(window: OrbeWindowFake())
+    XCTAssertTrue(try XCTUnwrap(wc.store.home?.tab.harnessBody).isDormant)
+    wc.finalizeHarnessForTermination()
+    wc.flushSave()
+
+    wc = WindowController(window: OrbeWindowFake())
+    let restored = try showHome()
+    XCTAssertEqual(restored.body.stash.items.map(\.text), ["second", "first"])
+    XCTAssertEqual(restored.stream.composer.draft, "/model")
+    XCTAssertFalse(restored.stream.composer.isSlashPopupOpen)
+  }
+
   func testSendingFromHomeOpensTheConversationAsATabAndLeavesAnEmptyHome() throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
@@ -62,9 +84,12 @@ final class WindowControllerHomeTests: OrbeTestCase {
     XCTAssertEqual(try listedHomeTabs().ids, [], "送る前の Home は、外から操作できるタブを持たない")
 
     sent.stream.composer.updateDraftFromUser("!say from-home")
+    wc.harnessConversationStore.flushPendingComposerDrafts()
     sent.stream.submitComposer()
 
     XCTAssertTrue(sent.body.isConnecting)
+    XCTAssertNil(try wc.harnessConversationStore.loadComposerDraft(scope: .home))
+    XCTAssertNil(try wc.harnessConversationStore.loadComposerDraft(scope: sent.body.storageScope))
     XCTAssertEqual(try listedHomeTabs().ids, [tabId])
     XCTAssertEqual(try listedHomeTabs().active, [tabId], "送った会話を見続ける")
 
@@ -83,6 +108,7 @@ final class WindowControllerHomeTests: OrbeTestCase {
     let sent = try showHome()
     sent.body.stash.add("後で頼む文")
     let sending = try XCTUnwrap(sent.body.stash.add("!say from-stash"))
+    sent.stream.composer.updateDraftFromUser("書きかけ")
 
     XCTAssertTrue(sent.stream.submit(.stash(sending)))
 
@@ -90,8 +116,12 @@ final class WindowControllerHomeTests: OrbeTestCase {
     let next = try showHome()
     XCTAssertNotEqual(next.body.conversationId, sent.body.conversationId, "前提: 固定のタブが交代した")
     XCTAssertEqual(next.stream.displayedStashItems.map(\.text), ["後で頼む文"])
-    XCTAssertEqual(
-      wc.harnessConversationStore.unsavedStashCount, 2, "どちらの文も、終了の前の確認で数える")
+    let store = wc.harnessConversationStore
+    let scope = HarnessConversationScope.conversation(sent.body.conversationId)
+    XCTAssertEqual(try store.loadStash(scope: .home), next.body.stash.items)
+    XCTAssertEqual(try store.loadStash(scope: scope), [sending])
+    XCTAssertNil(try store.loadComposerDraft(scope: .home))
+    XCTAssertEqual(try store.loadComposerDraft(scope: scope), "書きかけ")
 
     sent.stream.interruptConversation()
     XCTAssertEqual(

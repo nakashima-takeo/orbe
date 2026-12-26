@@ -3,7 +3,8 @@ import AppKit
 extension WindowController {
   func ensureHome() {
     store.ensureHome(rootPath: HomeFolder.url.path) { ws in
-      makeHomeTab(in: ws, group: group(for: HomeFolder.url.path, in: ws))
+      makeHomeTab(
+        in: ws, group: group(for: HomeFolder.url.path, in: ws), loadsPersistedDraft: true)
     }
     scheduleSave()
   }
@@ -69,7 +70,7 @@ extension WindowController {
           else { return nil }
           let unsaved = self.store.groups(in: workspace).flatMap { $0.unsavedDocuments() }
           return GestureCloseState(
-            unsaved: unsaved, unsavedStashCount: self.unsavedStashCount(in: workspace.tabs),
+            unsaved: unsaved,
             busyHarnessCount: self.activeOrWaitingHarnessCount(in: workspace),
             jobs: self.jobsToConfirm?(workspace.id) ?? HarnessCloseGate.WorkspaceJobs())
         },
@@ -79,7 +80,7 @@ extension WindowController {
           else { return }
           self.performCloseWorkspace(currentIndex, origin: .gesture)
         }
-      ), closing: workspace.tabs)
+      ))
   }
 
   private func performCloseWorkspace(_ index: Int, origin: TabCloseOrigin) {

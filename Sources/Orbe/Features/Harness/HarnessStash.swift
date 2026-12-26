@@ -45,14 +45,10 @@ final class HarnessStash {
     onChange?(items)
   }
 
-  func move(to other: HarnessStash, except seq: Int?) {
-    let moved = items.filter { $0.seq != seq }
-    guard !moved.isEmpty else { return }
-    other.items = moved
+  func transfer(to other: HarnessStash, except seq: Int?) {
+    other.items = items.filter { $0.seq != seq }
     other.lastSeq = lastSeq
-    other.onChange?(moved)
     items.removeAll { $0.seq != seq }
-    onChange?(items)
   }
 
   func load(_ saved: [HarnessStashItem]) {

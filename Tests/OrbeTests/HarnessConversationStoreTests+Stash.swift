@@ -10,125 +10,153 @@ extension HarnessConversationStoreTests {
   ]
 
   func testStashReplacesImmediatelyWithoutTouchingConversationUpdatedAt() throws {
-    let id = UUID().uuidString
+    let id = UUID()
+    let scope = HarnessConversationScope.conversation(id)
     do {
       let store = openStore()
-      _ = seedConversation(in: store, id: id)
-      store.saveStash([HarnessStashItem(seq: 2, text: "旧")], conversationId: id)
-      store.saveStash(Self.items, conversationId: id.lowercased())
-      XCTAssertEqual(store.unsavedStashCount, 0)
+      _ = seedConversation(in: store, id: id.uuidString)
+      store.saveStash([HarnessStashItem(seq: 2, text: "旧")], scope: scope)
+      store.saveStash(Self.items, scope: scope)
       store.close()
     }
     let store = openStore()
     defer { store.close() }
-    XCTAssertEqual(try store.loadStash(conversationId: id), Self.items)
-    XCTAssertEqual(try store.loadConversation(id: id).updatedAt, Self.baseTime)
-    store.saveStash([], conversationId: id)
-    XCTAssertEqual(try store.loadStash(conversationId: id), [])
+    XCTAssertEqual(try store.loadStash(scope: scope), Self.items)
+    XCTAssertEqual(try store.loadConversation(id: id.uuidString).updatedAt, Self.baseTime)
+    store.saveStash([], scope: scope)
+    XCTAssertEqual(try store.loadStash(scope: scope), [])
   }
 
-  func testStashOfUnstartedConversationIsWrittenWithFirstSync() throws {
+  func testUnstartedConversationKeepsDraftsAcrossRestartAndFirstSync() throws {
+    let id = UUID()
+    let scope = HarnessConversationScope.conversation(id)
     let store = openStore()
-    defer { store.close() }
-    let id = UUID().uuidString
-    store.saveStash(Self.items, conversationId: id)
-    XCTAssertEqual(try store.listConversations(), [], "未発言の会話のレコードは作らない")
-    XCTAssertEqual(store.unsavedStashCount(conversationId: id), 2)
+    store.saveStash(Self.items, scope: scope)
+    store.scheduleComposerDraftSave("書きかけ", scope: scope)
+    XCTAssertEqual(try store.listConversations(), [])
+    XCTAssertEqual(try store.loadStash(scope: scope), Self.items)
+    store.close()
 
-    _ = seedConversation(in: store, id: id)
-    XCTAssertEqual(try store.loadStash(conversationId: id), Self.items)
-    XCTAssertEqual(store.unsavedStashCount, 0)
+    let reopened = openStore(holding: [id.uuidString.lowercased()])
+    defer { reopened.close() }
+    XCTAssertEqual(try reopened.loadStash(scope: scope), Self.items)
+    XCTAssertEqual(try reopened.loadComposerDraft(scope: scope), "書きかけ")
+    reopened.scheduleComposerDraftSave(nil, scope: scope)
+    XCTAssertNil(try reopened.loadComposerDraft(scope: scope))
+    _ = seedConversation(in: reopened, id: id.uuidString)
+    XCTAssertEqual(try reopened.loadStash(scope: scope), Self.items)
+    XCTAssertNil(try reopened.database?.loadComposerDraft(scope: scope))
+    XCTAssertTrue(reopened.pendingComposerDrafts.isEmpty)
   }
 
-  func testUnsavedStashCountsAndDiscardPerConversation() {
+  func testUnstartedDraftsAreRemovedOnlyForClosedOrOrphanedTabs() throws {
+    let closed = UUID()
+    let orphan = HarnessConversationScope.conversation(UUID())
     let store = openStore()
-    defer { store.close() }
-    let first = UUID().uuidString
-    let second = UUID().uuidString
-    store.saveStash(Self.items, conversationId: first)
-    store.saveStash([Self.items[0]], conversationId: second)
-    XCTAssertEqual(store.unsavedStashCount, 3)
-    store.discardUnsavedStash(conversationId: first.lowercased())
-    XCTAssertEqual(store.unsavedStashCount, 1)
-    store.saveStash([], conversationId: second)
-    XCTAssertEqual(store.unsavedStashCount, 0)
+    for scope in [HarnessConversationScope.home, .conversation(closed), orphan] {
+      store.saveStash(Self.items, scope: scope)
+      store.scheduleComposerDraftSave("本文", scope: scope)
+    }
+    store.flushPendingComposerDrafts()
+    store.scheduleComposerDraftSave("変更", scope: .conversation(closed))
+    store.finalizeTabClose(conversationId: closed)
+    store.close()
+
+    let protected = openStore(pruneOnOpen: false)
+    XCTAssertEqual(try protected.loadStash(scope: .conversation(closed)), [])
+    XCTAssertNil(try protected.loadComposerDraft(scope: .conversation(closed)))
+    XCTAssertEqual(try protected.loadStash(scope: orphan), Self.items)
+    XCTAssertEqual(try protected.loadComposerDraft(scope: orphan), "本文")
+    protected.close()
+
+    let pruned = openStore()
+    defer { pruned.close() }
+    XCTAssertEqual(try pruned.loadStash(scope: orphan), [])
+    XCTAssertNil(try pruned.loadComposerDraft(scope: orphan))
+    XCTAssertEqual(try pruned.loadStash(scope: .home), Self.items)
+    XCTAssertEqual(try pruned.loadComposerDraft(scope: .home), "本文")
   }
 
-  func testFailedReplacementIsRetriedByNextSyncEvenWhenEmpty() throws {
+  func testFailedStashReplacementPreservesStoredItemsUntilNextEdit() throws {
     let store = openStore()
     defer { store.close() }
-    let id = seedConversation(in: store)
-    store.saveStash(Self.items, conversationId: id)
+    let id = UUID()
+    let scope = HarnessConversationScope.conversation(id)
+    store.saveStash(Self.items, scope: scope)
     let database = try XCTUnwrap(store.database)
     try database.db.exec("PRAGMA query_only = ON;")
-    store.saveStash([], conversationId: id)
+    store.saveStash([], scope: scope)
     try database.db.exec("PRAGMA query_only = OFF;")
-    XCTAssertEqual(try store.loadStash(conversationId: id), Self.items, "書き込みは失敗している")
-
-    XCTAssertTrue(
-      store.syncConversation(
-        .init(
-          conversationId: id, cwd: "/repo/wt", workspaceId: Self.defaultWorkspaceId,
-          workspaceRootPath: "/repo", title: "初回会話", createdAt: Self.baseTime,
-          updatedAt: Self.baseTime, clearClosure: false,
-          sessions: [makeRootItem(startSeq: 1)])))
-    XCTAssertEqual(try store.loadStash(conversationId: id), [])
+    _ = seedConversation(in: store, id: id.uuidString)
+    XCTAssertEqual(try store.loadStash(scope: scope), Self.items)
+    store.saveStash([], scope: scope)
+    XCTAssertEqual(try store.loadStash(scope: scope), [])
   }
 
-  func testFailedSyncKeepsUnsavedStash() throws {
+  func testFailedSyncPreservesStoredStashAndPendingDraft() throws {
     let store = openStore()
     defer { store.close() }
-    let id = UUID().uuidString
-    store.saveStash(Self.items, conversationId: id)
+    let id = UUID()
+    let scope = HarnessConversationScope.conversation(id)
+    store.saveStash(Self.items, scope: scope)
+    store.scheduleComposerDraftSave("本文", scope: scope)
     XCTAssertFalse(
       store.syncConversation(
         .init(
-          conversationId: id, cwd: "/repo/wt", workspaceId: Self.defaultWorkspaceId,
+          conversationId: id.uuidString, cwd: "/repo/wt", workspaceId: Self.defaultWorkspaceId,
           workspaceRootPath: "/repo", title: "失敗", createdAt: Self.baseTime,
           updatedAt: Self.baseTime, clearClosure: false,
           sessions: [makeRootItem(startSeq: 5)])))
-    XCTAssertEqual(store.unsavedStashCount(conversationId: id), 2)
-    XCTAssertEqual(try store.loadStash(conversationId: id), [])
+    XCTAssertEqual(try store.loadStash(scope: scope), Self.items)
+    XCTAssertEqual(try store.loadComposerDraft(scope: scope), "本文")
+    XCTAssertNil(try store.database?.loadComposerDraft(scope: scope))
   }
 
   func testStashContainingNulDoesNotBlockConversationSync() throws {
     let store = openStore()
     defer { store.close() }
-    let id = UUID().uuidString
+    let id = UUID()
     let stash = HarnessStash()
     stash.add("\0端末から貼った文")
-    store.saveStash(stash.items, conversationId: id)
-    _ = seedConversation(in: store, id: id)
-    XCTAssertEqual(store.unsavedStashCount, 0)
-    XCTAssertEqual(try store.loadStash(conversationId: id), stash.items)
+    store.saveStash(stash.items, scope: .conversation(id))
+    _ = seedConversation(in: store, id: id.uuidString)
+    XCTAssertEqual(try store.loadStash(scope: .conversation(id)), stash.items)
   }
 
-  func testUnavailableDatabaseHoldsStashAndRefusesLoad() {
+  func testUnavailableDatabaseRefusesDraftReads() {
     let store = HarnessConversationStore(opening: .refused("test"))
-    let id = UUID().uuidString
-    store.saveStash(Self.items, conversationId: id)
-    XCTAssertEqual(store.unsavedStashCount(conversationId: id), 2)
-    XCTAssertThrowsError(try store.loadStash(conversationId: id))
+    store.saveStash(Self.items, scope: .home)
+    XCTAssertThrowsError(try store.loadStash(scope: .home))
+    XCTAssertThrowsError(try store.loadComposerDraft(scope: .home))
   }
 
-  func testStashStaysWithClosedConversationAndIsRemovedWithIt() throws {
+  func testDraftsStayWithClosedConversationAndAreRemovedWithIt() throws {
     let store = openStore()
     defer { store.close() }
-    let id = seedConversation(in: store)
-    store.saveStash(Self.items, conversationId: id)
-    store.markClosed(id: id, closure: .init(closedAt: Self.baseTime, origin: .gesture))
-    XCTAssertEqual(try store.loadStash(conversationId: id), Self.items)
+    let id = UUID()
+    let scope = HarnessConversationScope.conversation(id)
+    _ = seedConversation(in: store, id: id.uuidString)
+    store.saveStash(Self.items, scope: scope)
+    store.scheduleComposerDraftSave("本文", scope: scope)
+    store.markClosed(id: id.uuidString, closure: .init(closedAt: Self.baseTime, origin: .gesture))
+    store.finalizeTabClose(conversationId: id)
+    XCTAssertEqual(try store.loadStash(scope: scope), Self.items)
+    XCTAssertEqual(try store.database?.loadComposerDraft(scope: scope), "本文")
+    store.scheduleComposerDraftSave("変更", scope: scope)
     XCTAssertEqual(store.pruneClosedConversations(limit: 0), 1)
-    XCTAssertEqual(try store.loadStash(conversationId: id), [])
+    store.flushPendingComposerDrafts()
+    XCTAssertEqual(try store.loadStash(scope: scope), [])
+    XCTAssertNil(try store.loadComposerDraft(scope: scope))
   }
 
   func testV4MigrationAddsStashesWithoutLoss() throws {
-    let id = UUID().uuidString
+    let id = UUID()
     let before: HarnessSavedConversation
     do {
       let store = openStore()
-      _ = seedConversation(in: store, id: id, title: "v4既存会話", children: [makeChildItem()])
-      before = try store.loadConversation(id: id)
+      _ = seedConversation(
+        in: store, id: id.uuidString, title: "v4既存会話", children: [makeChildItem()])
+      before = try store.loadConversation(id: id.uuidString)
       store.close()
     }
     try replaceWithV5Database()
@@ -140,9 +168,9 @@ extension HarnessConversationStoreTests {
       let store = openStore()
       defer { store.close() }
       XCTAssertEqual(try quarantinedNames(), [], "v4 からの移行で退避が発生しない")
-      XCTAssertEqual(try store.loadConversation(id: id), before)
-      store.saveStash(Self.items, conversationId: id)
-      XCTAssertEqual(try store.loadStash(conversationId: id), Self.items)
+      XCTAssertEqual(try store.loadConversation(id: id.uuidString), before)
+      store.saveStash(Self.items, scope: .conversation(id))
+      XCTAssertEqual(try store.loadStash(scope: .conversation(id)), Self.items)
     }
   }
 }

@@ -22,8 +22,9 @@ extension HarnessPalettesTests {
     XCTAssertEqual(stream.composer.draft, "")
     XCTAssertEqual(wc.model.overlay, .none)
     XCTAssertEqual(
-      try wc.harnessConversationStore.loadStash(conversationId: body.conversationId.uuidString),
+      try wc.harnessConversationStore.loadStash(scope: .conversation(body.conversationId)),
       body.stash.items)
+    XCTAssertNil(try wc.harnessConversationStore.loadComposerDraft(scope: body.storageScope))
 
     pressControlS()
     XCTAssertEqual(wc.model.overlay, .harnessStashPopover)
@@ -59,6 +60,7 @@ extension HarnessPalettesTests {
       replacementRange: NSRange(location: NSNotFound, length: 0))
     press(false)
     XCTAssertEqual(body.stash.items, [], "変換中は保存しない")
+    XCTAssertNil(try wc.harnessConversationStore.loadComposerDraft(scope: body.storageScope))
     XCTAssertEqual(wc.model.overlay, .none, "変換中は開かない")
 
     composer.confirmComposition()

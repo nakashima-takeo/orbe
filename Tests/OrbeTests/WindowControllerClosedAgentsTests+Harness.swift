@@ -56,6 +56,9 @@ extension WindowControllerClosedAgentsTests {
         return Support.outcomeCount(in: hub) >= 1
       },
       "会話の永続化完了")
+    let original = try XCTUnwrap(originalTab.harnessBody)
+    original.stash.add("stash")
+    original.hostView.streamModel?.composer.updateDraftFromUser("draft")
     wc.closeTab(originalTab, origin: .gesture)
     pumpMain(until: { !wc.hasAnyLiveHarnessEntries }, "閉鎖完了")
 
@@ -75,6 +78,8 @@ extension WindowControllerClosedAgentsTests {
     XCTAssertEqual(wc.current.tabs[1].harnessBody?.conversationId, convId, "同じ worktree 連の右端に戻る")
     XCTAssertEqual(wc.current.selectedTabIndex, 1)
     let restoredTab = wc.current.tabs[1]
+    XCTAssertEqual(restoredTab.harnessBody?.stash.items, original.stash.items)
+    XCTAssertEqual(restoredTab.harnessBody?.hostView.streamModel?.composer.draft, "draft")
     pumpMain(
       until: {
         if case .live = restoredTab.harnessBody?.binding { return true }

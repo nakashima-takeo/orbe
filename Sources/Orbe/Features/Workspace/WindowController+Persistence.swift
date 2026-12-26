@@ -31,7 +31,7 @@ extension WindowController {
         let group =
           group(forKey: homeKey, in: ws)
           ?? makeGroup(key: homeKey, state: groupStates[homeKey]?.editor)
-        let tab = makeHomeTab(in: ws, group: group)
+        let tab = makeHomeTab(in: ws, group: group, loadsPersistedDraft: true)
         if file.homeSelected == true { ws.selection = .tab(tab) }
         home = SessionStore.Home(workspaceId: id, tab: tab)
       }

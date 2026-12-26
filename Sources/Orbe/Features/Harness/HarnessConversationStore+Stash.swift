@@ -1,67 +1,112 @@
 import Foundation
 
 extension HarnessConversationStore {
-  func pruneOrphanedDraftData(holding: Set<String>) {
-    guard let database else { return }
+  @discardableResult
+  func pruneClosedConversations(holding: Set<String> = [], limit: Int? = nil) -> Int {
+    guard isAvailable else { return 0 }
     let normalized = Set(holding.compactMap(HarnessConversationPersistence.canonicalUUIDString))
+    let targetLimit = limit ?? retention.maxClosedConversations
     do {
-      try database.transaction { try database.pruneOrphanedDraftData(holding: normalized) }
-    } catch {
-      NSLog("%@", "[harness] failed to prune orphaned drafts: \(error)")
-      faultIfBroken(error)
-    }
-  }
-
-  func saveStash(_ items: [HarnessStashItem], conversationId: String) {
-    guard let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId) else {
-      return
-    }
-    guard let database else {
-      unsavedStashes[canonical] = items
-      return
-    }
-    do {
-      let written = try database.transaction {
-        guard try database.hasConversation(id: canonical) else { return false }
-        try database.replaceStash(items, conversationId: canonical)
-        return true
+      let deleted = try save(Array(unsavedChanges.keys)) {
+        try $0.pruneClosedConversations(holding: normalized, limit: targetLimit)
       }
-      unsavedStashes[canonical] = written || items.isEmpty ? nil : items
+      for id in deleted { removePendingComposerDraft(scope: .conversation(id)) }
+      return deleted.count
     } catch {
-      NSLog("%@", "[harness] failed to save stash \(canonical): \(error)")
-      unsavedStashes[canonical] = items
-      faultIfBroken(error)
+      NSLog("%@", "[harness] failed to prune closed conversations: \(error)")
+      return 0
     }
   }
 
-  func loadStash(conversationId: String) throws -> [HarnessStashItem] {
-    guard let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId) else {
-      throw HarnessStoreError.invalidConversationId(conversationId)
+  func pruneOrphanedDraftData(holding: Set<String>) {
+    let normalized = Set(holding.compactMap(HarnessConversationPersistence.canonicalUUIDString))
+    writeDraftData("prune orphaned drafts") {
+      try $0.pruneOrphanedDraftData(holding: normalized)
     }
+  }
+
+  func saveStash(_ items: [HarnessStashItem], scope: HarnessConversationScope) {
+    writeDraftData("save stash for \(scope)") {
+      try $0.replaceStash(items, scope: scope)
+    }
+  }
+
+  func loadStash(scope: HarnessConversationScope) throws -> [HarnessStashItem] {
     let database = try requireDatabase()
     do {
-      return try database.loadStash(conversationId: canonical)
+      return try database.loadStash(scope: scope)
     } catch {
       faultIfBroken(error)
       throw mapError(error)
     }
   }
 
-  var unsavedStashCount: Int {
-    unsavedStashes.values.reduce(0) { $0 + $1.count }
+  func loadComposerDraft(scope: HarnessConversationScope) throws -> String? {
+    if let pending = pendingComposerDrafts[scope] { return pending }
+    let database = try requireDatabase()
+    do {
+      return try database.loadComposerDraft(scope: scope)
+    } catch {
+      faultIfBroken(error)
+      throw mapError(error)
+    }
   }
 
-  func unsavedStashCount(conversationId: String) -> Int {
-    guard let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId) else {
-      return 0
+  func flushPendingComposerDrafts() {
+    let pending = pendingComposerDrafts
+    clearPendingComposerDrafts()
+    guard !pending.isEmpty else { return }
+    writeDraftData("save composer drafts") { database in
+      for (scope, draft) in pending {
+        try database.replaceComposerDraft(draft, scope: scope)
+      }
     }
-    return unsavedStashes[canonical]?.count ?? 0
   }
 
-  func discardUnsavedStash(conversationId: String) {
-    guard let canonical = HarnessConversationPersistence.canonicalUUIDString(conversationId) else {
-      return
+  func transferHomeOnAdvance(
+    toConversationId conversationId: UUID,
+    conversationStash: [HarnessStashItem],
+    remainingHomeStash: [HarnessStashItem],
+    movedComposerDraft: String?
+  ) {
+    let scope = HarnessConversationScope.conversation(conversationId)
+    removePendingComposerDraft(scope: .home)
+    removePendingComposerDraft(scope: scope)
+    writeDraftData("transfer Home drafts") { database in
+      try database.replaceStash(remainingHomeStash, scope: .home)
+      try database.replaceStash(conversationStash, scope: scope)
+      try database.deleteComposerDraft(scope: .home)
+      try database.replaceComposerDraft(movedComposerDraft, scope: scope)
     }
-    unsavedStashes[canonical] = nil
+  }
+
+  func finalizeTabClose(conversationId: UUID) {
+    let scope = HarnessConversationScope.conversation(conversationId)
+    let pending = pendingComposerDrafts[scope]
+    removePendingComposerDraft(scope: scope)
+    guard isAvailable else { return }
+    let id = conversationId.uuidString
+    let hasConversation = (try? read(id) { try $0.hasConversation(id: id) }) ?? true
+    if !hasConversation {
+      writeDraftData("delete drafts for \(id)") {
+        try $0.deleteConversationDraftData(conversationId: id)
+      }
+    } else if let pending {
+      writeDraftData("save composer draft for \(id)") {
+        try $0.replaceComposerDraft(pending, scope: scope)
+      }
+    }
+  }
+
+  private func writeDraftData(
+    _ operation: String, _ change: (HarnessConversationDatabase) throws -> Void
+  ) {
+    guard let database else { return }
+    do {
+      try database.transaction { try change(database) }
+    } catch {
+      NSLog("%@", "[harness] failed to \(operation): \(error)")
+      faultIfBroken(error)
+    }
   }
 }

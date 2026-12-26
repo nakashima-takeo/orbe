@@ -1438,9 +1438,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case registeredJobRemoveConfirmMessage
   case closeConfirmWorkspaceMultipleTitle
   case harnessCloseConfirmRemoveWorkspace
-  case harnessStashDiscardConfirmTitle
-  case harnessStashDiscardConfirmMessage
-  case harnessStashDiscardConfirmProceed
   case harnessStateDormantTitle
   case harnessStateDormantDetail
   case harnessStateFatalTitle

@@ -12,18 +12,12 @@ extension WindowController {
       guard let self, let tab else { return }
       self.handleHarnessProjectionChange(change, for: tab)
     }
-    let conversationId = body.conversationId.uuidString
-    MainActor.assumeIsolated {
-      body.stash.onChange = { [weak conversationStore = harnessConversationStore] items in
-        conversationStore?.saveStash(items, conversationId: conversationId)
-      }
-    }
-
     let actions = makeHarnessStreamActions(for: tab)
     let streamModel = MainActor.assumeIsolated {
       let model = HarnessStreamModel(
         body: body, actions: actions, localization: localization,
         usageStore: harnessRuntime.usageStore)
+      wireHarnessDraftPersistence(body, composer: model.composer)
       model.fallbackPolicy = makeHarnessFallbackPolicyReader(for: tab)
       model.focusCoordinator.allowsActiveFocus = { [weak self, weak tab] in
         guard let self, let tab else { return false }
@@ -63,6 +57,19 @@ extension WindowController {
         .environment(\.harnessTextZoom, harnessTextZoom)
     )
     body.hostView.setContent(hostingView)
+  }
+
+  @MainActor
+  private func wireHarnessDraftPersistence(_ body: HarnessTabBody, composer: HarnessComposerModel) {
+    let conversationStore = harnessConversationStore
+    body.stash.onChange = { [weak body, weak conversationStore] items in
+      guard let body else { return }
+      conversationStore?.saveStash(items, scope: body.storageScope)
+    }
+    composer.onPersistableDraftChange = { [weak body, weak conversationStore] text in
+      guard let body else { return }
+      conversationStore?.scheduleComposerDraftSave(text, scope: body.storageScope)
+    }
   }
 
   func syncActiveHarnessFocus(firstResponder: NSResponder?) {

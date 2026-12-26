@@ -7,7 +7,7 @@ import XCTest
 extension HarnessConversationStoreTests {
   func testV6MigrationPreservesStashesAndConversationData() throws {
     let store = openStore()
-    let ids = seedEveryKindOfRecord(in: store)
+    let ids = try seedEveryKindOfRecord(in: store)
     let before = try StoredContents(of: store, ids: ids)
     store.close()
     try replaceWithV5Database()
@@ -35,7 +35,7 @@ extension HarnessConversationStoreTests {
     let before: StoredContents
     do {
       let store = openStore()
-      let ids = seedEveryKindOfRecord(in: store)
+      let ids = try seedEveryKindOfRecord(in: store)
       before = try StoredContents(of: store, ids: ids)
       store.close()
     }
@@ -99,7 +99,7 @@ extension HarnessConversationStoreTests {
       Set(try store.listConversations().map(\.id)), Set([manual[1], manual[2]] + jobs))
   }
 
-  private func seedEveryKindOfRecord(in store: HarnessConversationStore) -> [String] {
+  private func seedEveryKindOfRecord(in store: HarnessConversationStore) throws -> [String] {
     let open = seedConversation(
       in: store, cwd: "/repo/open", title: "開いた会話", approvalPolicy: .ask,
       entries: [.message(text: "親の 1 件目"), .thought(text: "親の 2 件目")],
@@ -124,8 +124,10 @@ extension HarnessConversationStoreTests {
       closure: .init(closedAt: Self.baseTime.addingTimeInterval(20), origin: .process))
     store.saveStash(
       [HarnessStashItem(seq: 2, text: "Stash 2"), HarnessStashItem(seq: 1, text: "Stash 1")],
-      conversationId: open)
-    store.saveStash([HarnessStashItem(seq: 1, text: "閉じた会話の Stash")], conversationId: titled)
+      scope: .conversation(try XCTUnwrap(UUID(canonical: open))))
+    store.saveStash(
+      [HarnessStashItem(seq: 1, text: "閉じた会話の Stash")],
+      scope: .conversation(try XCTUnwrap(UUID(canonical: titled))))
     for (cwd, text) in [("/repo/open", "入力 1"), ("/other", "入力 2"), ("/repo/open", "入力 3")] {
       store.appendInputHistory(cwd: cwd, text: text, at: Self.baseTime)
     }
@@ -152,7 +154,9 @@ private struct StoredContents: Equatable {
   init(of store: HarnessConversationStore, ids: [String]) throws {
     conversations = try ids.map { try store.loadConversation(id: $0) }
     restorable = try store.listConversations(restorableOnly: true)
-    stashes = try ids.map { try store.loadStash(conversationId: $0) }
+    stashes = try ids.map {
+      try store.loadStash(scope: .conversation(XCTUnwrap(UUID(canonical: $0))))
+    }
     inputHistory = try ["/repo/open", "/other"].flatMap { try store.loadInputHistory(cwd: $0) }
     modelCaches = store.modelCaches
   }

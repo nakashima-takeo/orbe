@@ -12,6 +12,8 @@ final class HarnessComposerModel {
   static let defaultInterruptArmDuration: TimeInterval = 1.5
 
   @ObservationIgnored fileprivate weak var stream: HarnessStreamModel?
+  @ObservationIgnored var onPersistableDraftChange: ((String?) -> Void)?
+  @ObservationIgnored private var lastNotifiedPersistedDraft: String?
 
   private(set) var draft = "" {
     didSet {
@@ -106,12 +108,14 @@ final class HarnessComposerModel {
       dismissedSlashToken = nil
     }
     refreshSlashState()
+    notifyPersistableDraftIfNeeded()
   }
 
   func setComposing(_ composing: Bool) {
     guard isComposing != composing else { return }
     isComposing = composing
     refreshSlashState()
+    notifyPersistableDraftIfNeeded()
   }
 
   func replaceDraftProgrammatically(_ newText: String, discardUndo: Bool) {
@@ -121,6 +125,36 @@ final class HarnessComposerModel {
     if let dismissed = dismissedSlashToken, dismissed != newText {
       dismissedSlashToken = nil
     }
+    refreshSlashState()
+    notifyPersistableDraftIfNeeded()
+  }
+
+  static func storableDraft(_ text: String) -> String? {
+    let stripped = text.replacingLiteral("\0", with: "")
+    return stripped.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : stripped
+  }
+
+  private func notifyPersistableDraftIfNeeded() {
+    guard !isComposing else { return }
+    flushPendingDraftForPersistence()
+  }
+
+  func flushPendingDraftForPersistence() {
+    let next = Self.storableDraft(draft)
+    guard next != lastNotifiedPersistedDraft else { return }
+    lastNotifiedPersistedDraft = next
+    onPersistableDraftChange?(next)
+  }
+
+  func loadPersistedDraft(_ text: String) {
+    historyIndex = nil
+    historyEntries = []
+    stashedDraft = nil
+    dismissedSlashToken = Self.isSlashToken(text) ? text : nil
+    lastNotifiedPersistedDraft = Self.storableDraft(text)
+    draft = text
+    programmaticDiscardUndo = true
+    programmaticTextSerial &+= 1
     refreshSlashState()
   }
 

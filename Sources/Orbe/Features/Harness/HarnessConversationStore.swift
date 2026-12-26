@@ -6,7 +6,8 @@ final class HarnessConversationStore {
   private(set) var unavailableReason: String?
   let retention: HarnessConversationPersistence.Retention
   private(set) var modelCaches: [HarnessAgentKind: HarnessModelCacheRecord]
-  var unsavedStashes: [String: [HarnessStashItem]] = [:]
+  private(set) var pendingComposerDrafts: [HarnessConversationScope: String?] = [:]
+  private var cancelComposerDraftSave: (@Sendable () -> Void)?
   var unsavedChanges: [String: UnsavedChanges] = [:]
   let clock: TimerClock
   var cancelSaveRetry: (@Sendable () -> Void)?
@@ -53,6 +54,7 @@ final class HarnessConversationStore {
   }
 
   func close() {
+    flushPendingComposerDrafts()
     guard database != nil else { return }
     saveUnsaved()
     disconnect("database closed")
@@ -67,21 +69,30 @@ final class HarnessConversationStore {
     unsavedChanges = [:]
     cancelSaveRetry?()
     cancelSaveRetry = nil
+    clearPendingComposerDrafts()
   }
 
-  @discardableResult
-  func pruneClosedConversations(holding: Set<String> = [], limit: Int? = nil) -> Int {
-    guard isAvailable else { return 0 }
-    let normalized = Set(holding.compactMap(HarnessConversationPersistence.canonicalUUIDString))
-    let targetLimit = limit ?? retention.maxClosedConversations
-    do {
-      return try save(Array(unsavedChanges.keys)) {
-        try $0.pruneClosedConversations(holding: normalized, limit: targetLimit)
-      }
-    } catch {
-      NSLog("%@", "[harness] failed to prune closed conversations: \(error)")
-      return 0
+  static let composerDraftSaveDelay: TimeInterval = 1.0
+
+  func scheduleComposerDraftSave(_ text: String?, scope: HarnessConversationScope) {
+    guard isAvailable else { return }
+    pendingComposerDrafts.updateValue(text, forKey: scope)
+    cancelComposerDraftSave?()
+    let saveAt = clock.now() + Self.composerDraftSaveDelay
+    cancelComposerDraftSave = clock.schedule(saveAt, .main) { [weak self] in
+      MainActor.assumeIsolated { self?.flushPendingComposerDrafts() }
     }
+  }
+
+  func clearPendingComposerDrafts() {
+    pendingComposerDrafts.removeAll()
+    cancelComposerDraftSave?()
+    cancelComposerDraftSave = nil
+  }
+
+  func removePendingComposerDraft(scope: HarnessConversationScope) {
+    pendingComposerDrafts.removeValue(forKey: scope)
+    if pendingComposerDrafts.isEmpty { clearPendingComposerDrafts() }
   }
 
   @discardableResult
@@ -89,10 +100,12 @@ final class HarnessConversationStore {
     guard isAvailable else { return false }
     guard
       let canonicalId = HarnessConversationPersistence.canonicalUUIDString(batch.conversationId),
+      let id = UUID(canonical: canonicalId),
       !batch.workspaceRootPath.isEmpty
     else {
       return false
     }
+    let scope = HarnessConversationScope.conversation(id)
     if batch.clearClosure { unsavedChanges[canonicalId]?.closures = [] }
     let content: ConversationChange = {
       try Self.writeSyncBatch(batch, canonicalId: canonicalId, into: $0)
@@ -100,11 +113,11 @@ final class HarnessConversationStore {
     do {
       try save([canonicalId]) { database in
         try content(database)
-        if let stash = unsavedStashes[canonicalId] {
-          try database.replaceStash(stash, conversationId: canonicalId)
+        if let draft = pendingComposerDrafts[scope] {
+          try database.replaceComposerDraft(draft, scope: scope)
         }
       }
-      unsavedStashes[canonicalId] = nil
+      removePendingComposerDraft(scope: scope)
       return true
     } catch {
       NSLog("%@", "[harness] failed to sync conversation \(canonicalId): \(error)")
@@ -158,10 +171,15 @@ final class HarnessConversationStore {
   }
 
   func deleteConversation(id: String) throws {
-    guard let canonical = HarnessConversationPersistence.canonicalUUIDString(id) else {
+    guard let canonical = HarnessConversationPersistence.canonicalUUIDString(id),
+      let uuid = UUID(canonical: canonical)
+    else {
       throw HarnessStoreError.invalidConversationId(id)
     }
-    do { try save([canonical]) { try $0.deleteConversation(id: canonical) } } catch {
+    do {
+      try save([canonical]) { try $0.deleteConversation(id: canonical) }
+      removePendingComposerDraft(scope: .conversation(uuid))
+    } catch {
       throw mapError(error)
     }
   }

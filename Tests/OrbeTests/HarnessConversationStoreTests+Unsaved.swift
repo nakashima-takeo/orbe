@@ -177,6 +177,11 @@ extension HarnessConversationStoreTests {
     ]
     for (index, (origin, delete)) in deletions.enumerated() {
       let unsaved = Unsaved(origin: origin, in: self)
+      let scope = HarnessConversationScope.conversation(try XCTUnwrap(UUID(canonical: unsaved.id)))
+      unsaved.store.saveStash([.init(seq: 1, text: "stash")], scope: scope)
+      unsaved.store.scheduleComposerDraftSave("draft", scope: scope)
+      unsaved.clock.advance(by: 1)
+      XCTAssertEqual(try unsaved.store.database?.loadComposerDraft(scope: scope), "draft")
       let unwritten = UUID().uuidString
       try withFullDisk(in: harnessConversationsFolder()) {
         XCTAssertTrue(unsaved.sync("second", origin: origin))
@@ -184,10 +189,13 @@ extension HarnessConversationStoreTests {
         XCTAssertTrue(unsaved.sync("only", at: 0, origin: .job, id: unwritten))
       }
 
+      unsaved.store.scheduleComposerDraftSave("modified", scope: scope)
       try delete(unsaved)
       unsaved.passRetryInterval()
 
       XCTAssertNil(try unsaved.saved, "\(index)")
+      XCTAssertEqual(try unsaved.store.loadStash(scope: scope), [])
+      XCTAssertNil(try unsaved.store.loadComposerDraft(scope: scope))
       XCTAssertEqual(
         try unsaved.store.listConversations().map(\.id), origin == .job ? [] : [unwritten],
         "\(index)")
