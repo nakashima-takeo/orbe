@@ -4,6 +4,7 @@
 
   enum PrFixtures {
     static let branch = "feature/agent-hooks"
+    static let paddingPrefix = "00-pad/"
 
     enum Answer {
       case pullRequest
@@ -22,23 +23,46 @@
       let review: PrFixtureReview
       let results: PrFixtureResults
       let faults: Faults
+      private let files: Files
+      private let realFileCount: Int
       var group: TabGroup { tab.group }
       var pane: EditorPaneView { group.view.editor }
       var panel: PrPanel { pane.pullRequest }
       private var warmWindow: NSWindow?
+      private weak var watchedState: PullRequestState?
+
+      var minimumFiles: Int {
+        get { files.minimumFiles }
+        set { files.minimumFiles = newValue }
+      }
 
       init(
         tab: WorkspaceTab, directory: URL, review: PrFixtureReview, results: PrFixtureResults,
-        faults: Faults
+        faults: Faults, files: Files = Files(), realFileCount: Int = 0
       ) {
         self.tab = tab
         self.directory = directory
         self.review = review
         self.results = results
         self.faults = faults
+        self.files = files
+        self.realFileCount = realFileCount
+      }
+
+      func expectedFiles(for minimumFiles: Int) -> Int {
+        realFileCount == 0 ? 0 : max(realFileCount, minimumFiles)
+      }
+
+      func keepWatching(_ state: PullRequestState) {
+        guard watchedState !== state else { return }
+        watchedState?.endWatching()
+        watchedState = state
+        state.beginWatching()
       }
 
       func cleanup() {
+        watchedState?.endWatching()
+        watchedState = nil
         warmWindow = nil
         pane.removeFromSuperview()
       }
@@ -88,10 +112,12 @@
       let review = PrFixtureReview(head: { headCommit(answer, dir: dir) })
       let results = PrFixtureResults(head: { headCommit(answer, dir: dir) })
       let faults = Faults()
-      _ = BranchPullRequest.shared(
-        for: root,
-        source: source(
-          answer, base: base, dir: dir, answers: (review, results), faults: faults))
+      let files = Files()
+      let realFileCount = if case .noFiles = answer { 0 } else { 5 }
+      let ctx = SourceContext(
+        answer: answer, base: base, dir: dir, review: review, results: results, faults: faults,
+        files: files)
+      _ = BranchPullRequest.shared(for: root, source: source(ctx))
       let group = TabGroup(
         key: root, editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
       var settings = SettingsLayer()
@@ -101,19 +127,27 @@
       group.view.add(face: tab.tabFace)
       group.view.show(face: tab.tabFace)
       group.editor.selectScreen(.pullRequest)
-      return Scene(tab: tab, directory: dir, review: review, results: results, faults: faults)
+      return Scene(
+        tab: tab, directory: dir, review: review, results: results, faults: faults, files: files,
+        realFileCount: realFileCount)
+    }
+
+    private struct SourceContext {
+      let answer: Answer
+      let base: String
+      let dir: URL
+      let review: PrFixtureReview
+      let results: PrFixtureResults
+      let faults: Faults
+      let files: Files
     }
 
     private static let me = GitHubRepoName(nameWithOwner: "orbe/orbe")
 
-    private static func source(
-      _ answer: Answer, base: String, dir: URL,
-      answers: (review: PrFixtureReview, results: PrFixtureResults), faults: Faults
-    ) -> PullRequestSource {
-      let review = answers.review
+    private static func source(_ ctx: SourceContext) -> PullRequestSource {
       let ref = GitHubBranchRef(repo: me, branch: branch)
       let found: GitHubBranchPullRequests.Branch
-      switch answer {
+      switch ctx.answer {
       case .pullRequest, .notFetched, .emoji, .noFiles:
         found = .gitHub(
           ref,
@@ -127,7 +161,7 @@
       case .failed(let failure): found = .gitHub(ref, pullRequests: .failure(failure))
       }
       let published: Bool
-      if case .noPullRequest(let value) = answer { published = value } else { published = true }
+      if case .noPullRequest(let value) = ctx.answer { published = value } else { published = true }
       let viewed = Viewed()
       return PullRequestSource(
         branchPullRequests: { _, name, completion in
@@ -138,25 +172,24 @@
         },
         branchExists: { _, completion in completion(.success(published)) },
         content: { _, completion in
-          if let failure = faults.content { return completion(.failure(failure)) }
-          completion(
-            .success(
-              content(base: base, dir: dir, viewed: viewed.paths, answer: answer)))
+          if let failure = ctx.faults.content { return completion(.failure(failure)) }
+          completion(.success(content(ctx, viewed: viewed.paths)))
         },
         setViewed: { value, paths, _, completion in
-          if let failure = faults.viewed {
+          if let failure = ctx.faults.viewed {
             return completion(GitHubViewedWrite(written: [], failure: failure))
           }
           if value { viewed.paths.formUnion(paths) } else { viewed.paths.subtract(paths) }
           completion(GitHubViewedWrite(written: paths, failure: nil))
         },
         review: { _, completion in
-          if let failure = review.readFailure { return completion(.failure(failure)) }
-          completion(.success(review.read()))
+          if let failure = ctx.review.readFailure { return completion(.failure(failure)) }
+          completion(.success(ctx.review.read()))
         },
-        writeReview: { write, _, _, _, completion in review.write(write, completion: completion) },
-        reply: { reply, _, _, _, completion in review.reply(reply, completion: completion) },
-        results: { _, completion in completion(answers.results.read()) })
+        writeReview: { write, _, _, _, completion in ctx.review.write(write, completion: completion)
+        },
+        reply: { reply, _, _, _, completion in ctx.review.reply(reply, completion: completion) },
+        results: { _, completion in completion(ctx.results.read()) })
     }
 
     private static func headCommit(_ answer: Answer, dir: URL) -> String {
@@ -169,20 +202,24 @@
       var viewed: GitHubFailure?
     }
 
+    final class Files {
+      var minimumFiles = 0
+    }
+
     private final class Viewed {
       var paths: Set<String> = [
         "src/agent/EmitBuffer.swift", "src/agent/HookRegistry.swift", "docs/spec/hooks.md",
       ]
     }
 
-    private static func content(base: String, dir: URL, viewed: Set<String>, answer: Answer)
-      -> GitHubPullRequestContent
-    {
-      let commits = commits(since: base, in: dir)
-      let lines = lineCounts(since: base, in: dir)
-      let emoji: Bool = if case .emoji = answer { true } else { false }
-      let files: [(String, GitHubPullRequestContent.Change)] =
-        if case .noFiles = answer {
+    private static func content(
+      _ ctx: SourceContext, viewed: Set<String>
+    ) -> GitHubPullRequestContent {
+      let commits = commits(since: ctx.base, in: ctx.dir)
+      let lines = lineCounts(since: ctx.base, in: ctx.dir)
+      let emoji: Bool = if case .emoji = ctx.answer { true } else { false }
+      let real: [(String, GitHubPullRequestContent.Change)] =
+        if case .noFiles = ctx.answer {
           []
         } else {
           [
@@ -191,26 +228,63 @@
             (emoji ? "📝 README.md" : "README.md", .modified),
           ]
         }
+      let paddingCount = real.isEmpty ? 0 : max(0, ctx.files.minimumFiles - real.count)
+      let padding = (0..<paddingCount).map {
+        GitHubPullRequestContent.File(
+          path: String(format: "\(paddingPrefix)f%05d.swift", $0), change: .modified,
+          isViewed: false, additions: 1, deletions: 1)
+      }
+      let files =
+        real.map {
+          GitHubPullRequestContent.File(
+            path: $0.0, change: $0.1, isViewed: viewed.contains($0.0),
+            additions: lines[$0.0]?.added ?? 0, deletions: lines[$0.0]?.deleted ?? 0)
+        } + padding
       return GitHubPullRequestContent(
         nodeID: "PR_131", number: 131, title: "StateHooks: emit(coalesce:) で renderer への通知を統一",
         url: "https://github.com/orbe/orbe/pull/131", isDraft: false, state: .open,
         body: description,
-        author: "claude", baseRefName: "main", headRefName: branch, baseCommit: base,
-        headCommit: headCommit(answer, dir: dir), commitCount: commits.count,
+        author: "claude", baseRefName: "main", headRefName: branch, baseCommit: ctx.base,
+        headCommit: headCommit(ctx.answer, dir: ctx.dir), commitCount: commits.count,
         commits: commits.map {
           .init(
             oid: $0.oid, headline: emoji ? "✨ " + $0.headline + " 🚀" : $0.headline,
             author: $0.author, authoredAt: $0.authoredAt)
         },
-        files: files.map {
-          .init(
-            path: $0.0, change: $0.1, isViewed: viewed.contains($0.0),
-            additions: lines[$0.0]?.added ?? 0, deletions: lines[$0.0]?.deleted ?? 0)
-        },
-        additions: lines.values.reduce(0) { $0 + $1.added },
-        deletions: lines.values.reduce(0) { $0 + $1.deleted })
+        files: files,
+        additions: lines.values.reduce(paddingCount) { $0 + $1.added },
+        deletions: lines.values.reduce(paddingCount) { $0 + $1.deleted })
     }
 
+    private struct PrPane: NSViewRepresentable {
+      let pane: EditorPaneView
+
+      func makeNSView(context: Context) -> EditorPaneView { pane }
+
+      func updateNSView(_ view: EditorPaneView, context: Context) {}
+    }
+  }
+
+  extension PrFixtures.Scene {
+    var isDiffReady: Bool {
+      if let diff = pane.diff { return Self.isReady(diff) }
+      guard let list = pane.diffList, list.presented != nil, !list.stack.visibleSections.isEmpty
+      else { return false }
+      if case .commit? = pane.shownDiffList, !pane.isShownCommitListSettled { return false }
+      let keys = list.stack.visibleSections.compactMap { $0.base as? EditorDiff.Key }.filter {
+        !list.isCollapsed($0)
+      }
+      return keys.allSatisfy { key in list.diff(of: key).map(Self.isReady) ?? false }
+    }
+
+    private static func isReady(_ diff: EditorDiff) -> Bool {
+      if case .unavailable = diff.content { return true }
+      return diff.content == .ready && diff.placement == .placed && !diff.pending
+        && diff.comments?.isSettled ?? true
+    }
+  }
+
+  extension PrFixtures {
     private static let description = """
       ## 概要
 
@@ -241,6 +315,8 @@
       |---|---|
       | progress | する |
       """
+
+    private static let epoch = Date()
 
     private static func makeRepository(_ dir: URL) throws -> String {
       let write = { (path: String, text: String) in
@@ -289,8 +365,6 @@
       return base
     }
 
-    private static let epoch = Date()
-
     private static func commits(
       since base: String, in dir: URL
     ) -> [GitHubPullRequestContent.Commit] {
@@ -306,35 +380,6 @@
         }
     }
 
-    private struct PrPane: NSViewRepresentable {
-      let pane: EditorPaneView
-
-      func makeNSView(context: Context) -> EditorPaneView { pane }
-
-      func updateNSView(_ view: EditorPaneView, context: Context) {}
-    }
-  }
-
-  extension PrFixtures.Scene {
-    var isDiffReady: Bool {
-      if let diff = pane.diff { return Self.isReady(diff) }
-      guard let list = pane.diffList, list.presented != nil, !list.stack.visibleSections.isEmpty
-      else { return false }
-      if case .commit? = pane.shownDiffList, !pane.isShownCommitListSettled { return false }
-      let keys = list.stack.visibleSections.compactMap { $0.base as? EditorDiff.Key }.filter {
-        !list.isCollapsed($0)
-      }
-      return keys.allSatisfy { key in list.diff(of: key).map(Self.isReady) ?? false }
-    }
-
-    private static func isReady(_ diff: EditorDiff) -> Bool {
-      if case .unavailable = diff.content { return true }
-      return diff.content == .ready && diff.placement == .placed && !diff.pending
-        && diff.comments?.isSettled ?? true
-    }
-  }
-
-  extension PrFixtures {
     private static func lineCounts(since base: String, in dir: URL) -> [String: GitLineCounts] {
       let output = GitRunner.shared.runSync(["diff", "--numstat", base, "HEAD"], cwd: dir.path)
       var counts: [String: GitLineCounts] = [:]

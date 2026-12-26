@@ -15,7 +15,7 @@ swift build --build-tests -c release -Xswiftc -enable-testing -Xswiftc -DDEBUG 2
   | grep -E "error:|Build complete" | tail -3
 xctest=$(xcrun --find xctest)
 
-ORBE_EDITOR_PERF=1 "$xctest" \
+NSUnbufferedIO=YES ORBE_EDITOR_PERF=1 "$xctest" \
   -XCTest OrbeTests.EditorTypingPerfTests,OrbeTests.EditorSyntaxPerfTests,OrbeTests.ProjectSearchArrowPerfTests,OrbeTests.EditorDiffPerfTests,OrbeTests.FileTreePerfTests \
   .build/release/OrbeTests.xctest 2>&1 \
   | { grep -E "^PERF|error:|failed" || true; }

@@ -22,8 +22,7 @@ extension EditorDiffPerfTests {
       fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
     scene.pane.layoutSubtreeIfNeeded()
     pumpMain(until: { scene.isReady }, timeout: 60, "PR の中身とレビュー・チェックの結果が揃う")
-    scene.group.editor.selectScreen(.files)
-    scene.group.editor.closeDiff(on: .pullRequest)
+    defer { scene.group.editor.closeDiff(on: .pullRequest) }
     _ = try measureOverviewList(scene, count: 50)
     var measured: [Int: OverviewListTimes] = [:]
     for count in [50, 5_000] {
@@ -53,6 +52,7 @@ extension EditorDiffPerfTests {
     let pane = scene.pane
     var times = OverviewListTimes()
     var opened: EditorDiffList?
+    try scene.prepareOverviewFiles(count)
     times.open = try mainTime {
       opened = try scene.openOverviewList(fileCount: count)
       pane.layoutSubtreeIfNeeded()
@@ -105,8 +105,6 @@ extension EditorDiffPerfTests {
       "ms step p50", String(format: "%.2f", times.step), "ms mark p50",
       String(format: "%.2f", times.mark), "ms hover p50", String(format: "%.2f", times.hover),
       "ms glide", String(format: "%.1f", times.glide), "ms")
-    scene.group.editor.selectScreen(.files)
-    scene.group.editor.closeDiff(on: .pullRequest)
     return times
   }
 
