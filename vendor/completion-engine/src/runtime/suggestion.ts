@@ -4,7 +4,7 @@
 import { posixBasename } from "../utils/path.js";
 
 import { CommandToken } from "./parser.js";
-import { runGenerator } from "./generator.js";
+import { GeneratedSuggestion, runGenerator } from "./generator.js";
 import { runTemplates } from "./template.js";
 import { Suggestion, SuggestionBlob } from "./model.js";
 import log from "../utils/log.js";
@@ -100,7 +100,7 @@ const getPathy = (type: Fig.SuggestionType | undefined): boolean => {
   return type === "file" || type === "folder";
 };
 
-const toSuggestion = (suggestion: Fig.Suggestion, name?: string, type?: Fig.SuggestionType): Suggestion | undefined => {
+const toSuggestion = (suggestion: GeneratedSuggestion, name?: string, type?: Fig.SuggestionType): Suggestion | undefined => {
   if (suggestion.name == null) return;
   return {
     name: name ?? getLong(suggestion.name),
@@ -111,6 +111,7 @@ const toSuggestion = (suggestion: Fig.Suggestion, name?: string, type?: Fig.Sugg
     insertValue: suggestion.insertValue,
     type: suggestion.type ?? type,
     hidden: suggestion.hidden,
+    fromExec: suggestion.fromExec,
   };
 };
 
@@ -124,7 +125,7 @@ const getSuggestionPriority = (suggestion: Fig.Suggestion): number => {
   return suggestion.priority ?? 50;
 };
 
-function filter<T extends Fig.BaseSuggestion & { name?: Fig.SingleOrArray<string>; type?: Fig.SuggestionType | undefined }>(
+function filter<T extends Fig.BaseSuggestion & { name?: Fig.SingleOrArray<string>; type?: Fig.SuggestionType | undefined; fromExec?: boolean }>(
   suggestions: T[],
   filterStrategy: FilterStrategy | undefined,
   partialCmd: string | undefined,
@@ -149,6 +150,7 @@ function filter<T extends Fig.BaseSuggestion & { name?: Fig.SingleOrArray<string
                   insertValue: s.insertValue,
                   type: s.type ?? suggestionType,
                   hidden: s.hidden,
+                  fromExec: s.fromExec,
                 }
               : undefined;
           }
@@ -162,6 +164,7 @@ function filter<T extends Fig.BaseSuggestion & { name?: Fig.SingleOrArray<string
                 insertValue: s.insertValue,
                 type: s.type ?? suggestionType,
                 hidden: s.hidden,
+                fromExec: s.fromExec,
               }
             : undefined;
         })
@@ -182,6 +185,7 @@ function filter<T extends Fig.BaseSuggestion & { name?: Fig.SingleOrArray<string
                   priority: s.priority ?? 50,
                   type: s.type ?? suggestionType,
                   hidden: s.hidden,
+                  fromExec: s.fromExec,
                 }
               : undefined;
           }
@@ -195,6 +199,7 @@ function filter<T extends Fig.BaseSuggestion & { name?: Fig.SingleOrArray<string
                 priority: s.priority ?? 50,
                 type: s.type ?? suggestionType,
                 hidden: s.hidden,
+                fromExec: s.fromExec,
               }
             : undefined;
         })
@@ -217,7 +222,7 @@ const generatorSuggestions = async (
   if (partialCmd) tokens.push(partialCmd);
   signal?.throwIfAborted();
   const suggestions = (await Promise.all(generators.map((gen) => runGenerator(gen, tokens, cwd, signal)))).flat();
-  return filter<Fig.Suggestion>(
+  return filter<GeneratedSuggestion>(
     suggestions.map((suggestion) => ({ ...suggestion, priority: suggestion.priority ?? 60 })),
     filterStrategy,
     partialCmd,

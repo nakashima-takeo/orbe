@@ -98,11 +98,9 @@ export const parseCommand = (command: string, _shell: Shell): CommandToken[] => 
           i += 1;
         } else if (command[i + 1] === "\n") {
           i += 2;
-        } else if (command[i + 1] === "\r" && command[i + 2] === "\n") {
-          i += 3;
         } else {
           const next = command[i + 1];
-          if (next === '"' || next === "\\" || next === "$" || next === "`") {
+          if (next === '"' || next === "\\" || next === "$" || next === "`" || next === "!") {
             logical += next;
             i += 2;
           } else {
@@ -121,7 +119,7 @@ export const parseCommand = (command: string, _shell: Shell): CommandToken[] => 
       continue;
     }
 
-    if (ch === "\\" && (command[i + 1] === "\n" || (command[i + 1] === "\r" && command[i + 2] === "\n"))) {
+    if (ch === "\\" && command[i + 1] === "\n") {
       if (inToken) {
         closedQuote = false;
         quote = undefined;
@@ -129,7 +127,7 @@ export const parseCommand = (command: string, _shell: Shell): CommandToken[] => 
         afterEscapedSingleQuote = false;
         hasEscapeOrQuote = true;
       }
-      i += command[i + 1] === "\r" ? 3 : 2;
+      i += 2;
       continue;
     }
 
@@ -245,7 +243,7 @@ export const parseCommand = (command: string, _shell: Shell): CommandToken[] => 
       inToken = true;
       startIdx = i;
       isOption = !afterOptionEquals && glyph === "-";
-      leadingTildeUnquoted = glyph === "~";
+      leadingTildeUnquoted = !afterOptionEquals && glyph === "~";
       afterOptionEquals = false;
     } else {
       closedQuote = false;

@@ -30,7 +30,7 @@ type EngineResult = { suggestions: Choice[]; replaceLength: number; query: strin
 const empty: EngineResult = { suggestions: [], replaceLength: 0, query: "", commandPath: [] };
 
 const toChoice = (s: Suggestion, activeToken: CommandToken | undefined): Choice => {
-  if (!s.pathy && s.insertValue != null) {
+  if (!s.pathy && !s.fromExec && s.insertValue != null) {
     return {
       name: s.name,
       description: s.description ?? "",
