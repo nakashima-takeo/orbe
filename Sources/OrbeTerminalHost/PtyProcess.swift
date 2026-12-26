@@ -23,6 +23,10 @@ struct RunningShell {
   let startedAt: SuspendingClock.Instant
 
   static func launch(_ launch: ShellLaunch, size: TerminalSize) throws(POSIXError) -> RunningShell {
+    let hasNul =
+      (launch.arguments + launch.environment).contains { $0.contains(0) }
+      || launch.workingDirectory?.utf8.contains(0) == true
+    guard !launch.arguments.isEmpty, !hasNul else { throw POSIXError(.EINVAL) }
     var size = winsize(size)
     var pty: Int32 = -1
     let startedAt = SuspendingClock.now
