@@ -10,8 +10,8 @@ extension MarkdownParser.Converter {
 
   struct PendingText {
     var text: String
-    let firstNode: MarkdownParser.Node
-    var lastNode: MarkdownParser.Node
+    let continuesBefore: Bool
+    var continuesAfter: Bool
   }
 
   struct ActiveLink {
@@ -83,10 +83,7 @@ extension MarkdownParser.Converter {
       appendInlineRun(cleaned)
       return
     }
-    if cleaned.isEmpty {
-      bufferPendingText("", node: node)
-      return
-    }
+    guard !cleaned.isEmpty else { return }
     flushPendingText()
     appendInlineRun(cleaned)
   }
@@ -94,13 +91,12 @@ extension MarkdownParser.Converter {
   mutating func flushPendingText() {
     guard let pending = pendingText else { return }
     pendingText = nil
-    guard !pending.text.isEmpty else { return }
     let string = pending.text
     var cursor = string.startIndex
     for match in resolver.detectLinks(
       in: string,
-      before: Self.adjacentBoundary(from: pending.firstNode, forward: false),
-      after: Self.adjacentBoundary(from: pending.lastNode, forward: true))
+      continuesBefore: pending.continuesBefore,
+      continuesAfter: pending.continuesAfter)
     {
       guard match.range.lowerBound >= cursor, match.range.upperBound <= string.endIndex else {
         continue
@@ -149,13 +145,17 @@ extension MarkdownParser.Converter {
   }
 
   private mutating func bufferPendingText(_ string: String, node: MarkdownParser.Node) {
+    let continuesAfter = Self.continuesLine(cmark_node_next(node))
     if var pending = pendingText {
       pendingText = nil
       pending.text += string
-      pending.lastNode = node
+      pending.continuesAfter = continuesAfter
       pendingText = pending
     } else {
-      pendingText = PendingText(text: string, firstNode: node, lastNode: node)
+      pendingText = PendingText(
+        text: string,
+        continuesBefore: Self.continuesLine(cmark_node_previous(node)),
+        continuesAfter: continuesAfter)
     }
   }
 
@@ -175,71 +175,9 @@ extension MarkdownParser.Converter {
     return style
   }
 
-  private static func adjacentBoundary(
-    from node: MarkdownParser.Node, forward: Bool
-  ) -> MarkdownInlineBoundary {
-    var candidate = nextAdjacentNode(after: node, forward: forward)
-    while let current = candidate {
-      switch cmark_node_get_type(current) {
-      case CMARK_NODE_SOFTBREAK, CMARK_NODE_LINEBREAK:
-        return .none
-      case CMARK_NODE_TEXT:
-        let literal = MarkdownFootnotes.literal(current)
-        if let edge = forward ? literal.first : literal.last {
-          return .character(edge)
-        }
-        candidate = nextAdjacentNode(after: current, forward: forward)
-      case CMARK_NODE_HTML_INLINE:
-        if MarkdownHTMLComments.strip(MarkdownFootnotes.literal(current)).isEmpty {
-          candidate = nextAdjacentNode(after: current, forward: forward)
-        } else {
-          return .element
-        }
-      case CMARK_NODE_EMPH, CMARK_NODE_STRONG:
-        candidate = descendOrAdvance(current, forward: forward)
-      case CMARK_NODE_CODE, CMARK_NODE_LINK, CMARK_NODE_IMAGE:
-        return .element
-      default:
-        guard MarkdownFootnotes.typeName(current) == "strikethrough" else { return .element }
-        candidate = descendOrAdvance(current, forward: forward)
-      }
-    }
-    return .none
-  }
-
-  private static func descendOrAdvance(
-    _ node: MarkdownParser.Node, forward: Bool
-  ) -> MarkdownParser.Node? {
-    if let child = forward ? cmark_node_first_child(node) : cmark_node_last_child(node) {
-      return child
-    }
-    return nextAdjacentNode(after: node, forward: forward)
-  }
-
-  private static func nextAdjacentNode(
-    after node: MarkdownParser.Node, forward: Bool
-  ) -> MarkdownParser.Node? {
-    var current = node
-    while true {
-      if let sibling = forward ? cmark_node_next(current) : cmark_node_previous(current) {
-        return sibling
-      }
-      guard let parent = cmark_node_parent(current), isInlineDecoration(parent) else {
-        return nil
-      }
-      current = parent
-    }
-  }
-
-  private static func isInlineDecoration(_ node: MarkdownParser.Node) -> Bool {
-    switch cmark_node_get_type(node) {
-    case CMARK_NODE_EMPH, CMARK_NODE_STRONG:
-      return true
-    case CMARK_NODE_PARAGRAPH, CMARK_NODE_HEADING, CMARK_NODE_LINK, CMARK_NODE_IMAGE,
-      CMARK_NODE_DOCUMENT:
-      return false
-    default:
-      return MarkdownFootnotes.typeName(node) == "strikethrough"
-    }
+  private static func continuesLine(_ sibling: MarkdownParser.Node?) -> Bool {
+    guard let sibling else { return false }
+    let type = cmark_node_get_type(sibling)
+    return type != CMARK_NODE_SOFTBREAK && type != CMARK_NODE_LINEBREAK
   }
 }

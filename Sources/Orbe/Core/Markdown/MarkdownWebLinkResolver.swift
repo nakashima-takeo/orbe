@@ -9,7 +9,7 @@ struct MarkdownWebLinkResolver: MarkdownLinkResolver {
   }
 
   func detectLinks(
-    in text: String, before: MarkdownInlineBoundary, after: MarkdownInlineBoundary
+    in text: String, continuesBefore: Bool, continuesAfter: Bool
   ) -> [(range: Range<String.Index>, link: URL)] {
     guard LinkDetector.mayContainLinks(text.utf16, schemes: Self.schemes) else { return [] }
     return LinkDetector.links(in: text, schemes: Self.schemes).compactMap { detected in

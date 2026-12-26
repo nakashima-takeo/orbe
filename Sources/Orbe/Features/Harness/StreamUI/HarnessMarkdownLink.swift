@@ -27,9 +27,10 @@ enum HarnessMarkdownLink: Sendable, Equatable {
   }
 
   static func matches(
-    in text: String, before: MarkdownInlineBoundary, after: MarkdownInlineBoundary
+    in text: String, continuesBefore: Bool, continuesAfter: Bool
   ) -> [(range: Range<String.Index>, link: HarnessMarkdownLink)] {
-    let scanner = PathScanner(text: text, before: before, after: after)
+    let scanner = PathScanner(
+      text: text, continuesBefore: continuesBefore, continuesAfter: continuesAfter)
     guard LinkDetector.mayContainLinks(text.utf16) else {
       return scanner.matches(in: text.startIndex..<text.endIndex)
     }
@@ -110,8 +111,8 @@ enum HarnessMarkdownLink: Sendable, Equatable {
 
   private struct PathScanner {
     let text: String
-    let before: MarkdownInlineBoundary
-    let after: MarkdownInlineBoundary
+    let continuesBefore: Bool
+    let continuesAfter: Bool
 
     private static let separators: Set<Character> = ["<", ">", "\"", "`", "|", ",", ";"]
     private static let leadingPunctuation: Set<Character> = ["(", "[", "{", "'", ":"]
@@ -141,7 +142,7 @@ enum HarnessMarkdownLink: Sendable, Equatable {
       if first == "/" || first == "." {
         let isDelimited =
           fragment.startIndex == text.startIndex
-          ? Self.isDelimited(before)
+          ? !continuesBefore
           : Self.isOuterDelimiter(text[text.index(before: fragment.startIndex)])
         guard isDelimited else { return false }
       }
@@ -150,15 +151,7 @@ enum HarnessMarkdownLink: Sendable, Equatable {
       if end < text.endIndex, Self.sentenceEnders.contains(text[end]) {
         end = text.index(after: end)
       }
-      return end == text.endIndex ? Self.isDelimited(after) : Self.isOuterDelimiter(text[end])
-    }
-
-    private static func isDelimited(_ boundary: MarkdownInlineBoundary) -> Bool {
-      switch boundary {
-      case .none: true
-      case .character(let character): isOuterDelimiter(character)
-      case .element: false
-      }
+      return end == text.endIndex ? !continuesAfter : Self.isOuterDelimiter(text[end])
     }
 
     private static func isOuterDelimiter(_ character: Character) -> Bool {
@@ -183,9 +176,11 @@ struct HarnessMarkdownLinkResolver: MarkdownLinkResolver {
   }
 
   mutating func detectLinks(
-    in text: String, before: MarkdownInlineBoundary, after: MarkdownInlineBoundary
+    in text: String, continuesBefore: Bool, continuesAfter: Bool
   ) -> [(range: Range<String.Index>, link: HarnessMarkdownLinkSpan)] {
-    HarnessMarkdownLink.matches(in: text, before: before, after: after).map { match in
+    HarnessMarkdownLink.matches(
+      in: text, continuesBefore: continuesBefore, continuesAfter: continuesAfter
+    ).map { match in
       (range: match.range, link: span(for: match.link))
     }
   }
