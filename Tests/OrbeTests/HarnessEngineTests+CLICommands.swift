@@ -7,27 +7,14 @@ import XCTest
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  private struct PromptLog {
-    let path = TestScratch.caseDir.appendingPathComponent("prompts.jsonl").path
-
-    var texts: [String] {
-      let data = FileManager.default.contents(atPath: path) ?? Data()
-      return data.split(separator: 0x0A).compactMap {
-        HarnessJSONValue.parse(line: Data($0))?["text"]?.stringValue
-      }
-    }
-  }
-
   private func startHub(
-    kind: HarnessAgentKind, commands: String? = nil, log: PromptLog,
-    store: HarnessConversationStore? = nil
+    kind: HarnessAgentKind, log: HarnessPromptLog, store: HarnessConversationStore? = nil
   ) throws -> HarnessHub {
-    let arguments =
-      ["--dump-prompts", log.path] + (commands.map { ["--commands-json", $0] } ?? [])
-    return try Support.awaitMain {
+    try Support.awaitMain {
       try await HarnessHub.start(
         Support.makeOptions(
-          kind: kind, launcher: Support.fakeLauncher(defaultArgs: arguments), store: store))
+          kind: kind, launcher: Support.fakeLauncher(defaultArgs: log.launchArguments),
+          store: store))
     }
   }
 
@@ -35,38 +22,69 @@ extension HarnessEngineTests {
     Support.deliveredItems(in: hub, sessionId: "s1").map { $0.map(\.shown) }
   }
 
-  func testSlashInputsQueuedDuringTurnAreDeliveredAloneInOrder() throws {
-    let log = PromptLog()
+  private func startHubHoldingFirstTurn(log: HarnessPromptLog) throws -> HarnessHub {
     let hub = try startHub(kind: .claude, log: log)
-    defer { Support.shutdown(hub) }
     hub.submitHuman("!permission gate")
     _ = try Support.waitForPermission(in: hub, title: "gate")
+    return hub
+  }
 
-    for text in ["A", "B", " /unlisted x", "/y", "C"] { hub.submitHuman(text) }
-    XCTAssertEqual(hub.queuedHumanInputs, ["A", "B", " /unlisted x", "/y", "C"])
-    var queued: [[String]] = []
-    let observer = hub.addObserver { [weak hub] _ in
-      if let inputs = hub?.queuedHumanInputs, queued.last != inputs { queued.append(inputs) }
-    }
-    defer { hub.removeObserver(observer) }
+  private func finishFirstTurn(of hub: HarnessHub) throws {
     let inquiry = try XCTUnwrap(hub.currentInquiry)
     try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
+  }
+
+  func testSlashInputsQueuedDuringTurnAreDeliveredAloneInOrder() throws {
+    let log = HarnessPromptLog()
+    let hub = try startHubHoldingFirstTurn(log: log)
+    defer { Support.shutdown(hub) }
+
+    for text in ["A", "B", " /unlisted x", "/y", "C"] { hub.submitHuman(text) }
+    try finishFirstTurn(of: hub)
     Support.waitForOutcomes(in: hub, atLeast: 5)
 
     XCTAssertEqual(
       shownDeliveries(hub), [["!permission gate"], ["A", "B"], [" /unlisted x"], ["/y"], ["C"]])
-    XCTAssertEqual(log.texts.count, 5)
     XCTAssertEqual(Array(log.texts.suffix(3)), ["/unlisted x", "/y", "C"])
-    XCTAssertEqual(
-      queued,
-      [
-        ["A", "B", " /unlisted x", "/y", "C"], [" /unlisted x", "/y", "C"], ["/y", "C"], ["C"], [],
-      ],
-      "予約入力は、届けた分だけ減る")
+  }
+
+  func testQueuedInputsStayListedUntilTheirOwnTurnStarts() throws {
+    let hub = try startHubHoldingFirstTurn(log: HarnessPromptLog())
+    defer { Support.shutdown(hub) }
+    for text in ["A", "/x", "B"] { hub.submitHuman(text) }
+    var listed = [hub.queuedHumanInputs]
+    let observer = hub.addObserver { [weak hub] _ in
+      if let inputs = hub?.queuedHumanInputs, listed.last != inputs { listed.append(inputs) }
+    }
+    defer { hub.removeObserver(observer) }
+
+    try finishFirstTurn(of: hub)
+    Support.waitForOutcomes(in: hub, atLeast: 4)
+
+    XCTAssertEqual(listed, [["A", "/x", "B"], ["/x", "B"], ["B"], []])
+  }
+
+  func testChildReportThatArrivedEarlierIsDeliveredBeforeSlashInput() throws {
+    let provider = StubHarnessContextProvider()
+    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    let hub = try Support.awaitMain {
+      try await HarnessHub.start(Support.makeOptions(contextProvider: provider))
+    }
+    defer { Support.shutdown(hub) }
+    let spawn = try Support.toolLine("Agent", ["role": "worker", "prompt": "!say 子の報告"])
+    hub.submitHuman(spawn + "\n!permission gate")
+    _ = try Support.waitForPermission(in: hub, title: "gate")
+    Support.waitForOutcomes(in: hub, sessionId: "s2", atLeast: 1)
+
+    hub.submitHuman("/x")
+    try finishFirstTurn(of: hub)
+    Support.waitForOutcomes(in: hub, atLeast: 3)
+
+    XCTAssertEqual(Array(shownDeliveries(hub).dropFirst()), [["子の報告"], ["/x"]])
   }
 
   func testInterruptNoticeWaitsForNextOrdinaryInputWhenSlashInputComesFirst() throws {
-    let log = PromptLog()
+    let log = HarnessPromptLog()
     let hub = try startHub(kind: .claude, log: log)
     defer { Support.shutdown(hub) }
     hub.submitHuman("!hang")
@@ -80,9 +98,8 @@ extension HarnessEngineTests {
 
     hub.submitHuman("続き")
     Support.waitForOutcomes(in: hub, atLeast: 3)
-    XCTAssertEqual(
-      Support.deliveredItems(in: hub, sessionId: "s1").last?.map(\.kind), [.notice, .human])
-    XCTAssertEqual(log.texts.last?.contains("その時点で未完了だった処理と待機は終了しました"), true)
+    let notice = HarnessMessages.notice(cause: .interrupt).text
+    XCTAssertEqual(log.texts.last?.contains(notice), true)
   }
 
   func testStoredListIsUsedUntilConnectionReceivesItsOwn() throws {
@@ -90,7 +107,7 @@ extension HarnessEngineTests {
     defer { store.close() }
     store.updateCLICommands(
       [.init(name: "$deploy", description: "")], kind: .codex, cwd: TestScratch.caseDir.path)
-    let log = PromptLog()
+    let log = HarnessPromptLog()
     let hub = try startHub(kind: .codex, log: log, store: store)
     defer { Support.shutdown(hub) }
 
@@ -107,19 +124,5 @@ extension HarnessEngineTests {
     XCTAssertEqual(Array(log.texts.suffix(2)), ["/deploy prod", "$other"])
     XCTAssertEqual(
       store.loadCLICommands(kind: .codex, cwd: TestScratch.caseDir.path).map(\.name), ["$other"])
-  }
-
-  func testHandoffRewritesSlashInputForTheNewCLI() throws {
-    let log = PromptLog()
-    let hub = try startHub(
-      kind: .claude, commands: #"[{"name":"$deploy","description":""}]"#, log: log)
-    defer { Support.shutdown(hub) }
-    XCTAssertEqual(hub.rootSession.cliCommands.map(\.invocation), ["/$deploy"])
-
-    _ = try Support.awaitMain { await hub.handoffRoot(to: .codex) }
-    XCTAssertEqual(hub.rootSession.cliCommands.map(\.invocation), ["$deploy"])
-    hub.submitHuman("/deploy")
-    Support.waitForOutcomes(in: hub, atLeast: 1)
-    XCTAssertEqual(log.texts, ["$deploy"])
   }
 }

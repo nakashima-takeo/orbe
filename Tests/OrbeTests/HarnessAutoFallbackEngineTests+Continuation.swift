@@ -24,16 +24,22 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testHandoffResendsSlashInputInTheFormOfTheNewCLI() throws {
-    let deploy = #"[{"name":"$deploy","description":""}]"#
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    store.updateCLICommands(
+      [.init(name: "$deploy", description: "")], kind: .codex, cwd: TestScratch.caseDir.path)
+    let log = HarnessPromptLog()
     let (hub, _) = try startHub(
       chain: [Support.fake(.claude), Support.fake(.codex)],
-      launcher: Support.fakeLauncher(argsByKind: [.codex: ["--commands-json", deploy]]))
+      launcher: Support.fakeLauncher(defaultArgs: log.launchArguments), store: store)
     defer { Support.shutdown(hub) }
 
-    hub.submitHuman("/deploy\n!prompt-error-on claude/fake-small -32003 {}\n!echo")
+    hub.submitHuman("/deploy\n!prompt-error-on claude/fake-small -32003 {}")
     Support.waitForOutcomes(in: hub, atLeast: 1)
+
     XCTAssertEqual(hub.rootSession.kind, .codex)
-    XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").hasPrefix("$deploy\n"))
+    XCTAssertEqual(
+      log.texts.compactMap { $0.components(separatedBy: "\n").first }, ["/deploy", "$deploy"])
   }
 
   func testInterruptedPreTurnHandoffDoesNotSkipCandidateOnNextInput() throws {
