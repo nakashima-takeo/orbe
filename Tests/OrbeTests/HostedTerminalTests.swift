@@ -96,8 +96,10 @@ final class HostedTerminalTests: OrbeTestCase {
 
   func testWaitingForAShellToEndDoesNotHoldUpOtherTerminals() throws {
     let gate = TestScratch.caseDir.appendingPathComponent("gate")
+    defer { try? Data().write(to: gate) }
+    let isWaiting = "[ ! -e '\(gate.path)' ] && [ -d '\(TestScratch.caseDir.path)' ]"
     let stubborn = try host(
-      .sh("trap '' HUP; echo ready; until [ -e '\(gate.path)' ]; do sleep 0.05; done; echo ended"))
+      .sh("trap '' HUP; echo ready; while \(isWaiting); do sleep 0.05; done; echo ended"))
     let other = try host(.sh("echo ready; read line; echo got-$line; read line"))
     stubborn.waitForText("ready")
     other.waitForText("ready")
@@ -113,17 +115,32 @@ final class HostedTerminalTests: OrbeTestCase {
     XCTAssertTrue(stubborn.text().contains("ended"), stubborn.text())
   }
 
-  func testPasswordInputIsReportedWhileTheTerminalIsVisible() throws {
-    let shell = try host(.sh("stty -echo; echo ready; read line; stty echo; read line"))
+  func testPasswordInputIsReportedOnlyWhileTheTerminalIsVisible() throws {
+    let shell = try host(
+      .sh(
+        """
+        stty -echo; echo ready; read line
+        for change in -icanon icanon echo; do stty $change; read line; done
+        stty -echo; echo hidden; read line
+        """))
+    let twoChecks = 0.5
     shell.waitForText("ready")
+    XCTAssertTrue(holds(for: twoChecks) { shell.reported.isEmpty }, "見えていると伝える前: \(shell.reported)")
 
     shell.terminal.setVisible(true)
-    pumpMain(until: { shell.reported == [.passwordInput(true)] }, "\(shell.reported)")
-    shell.type("password\n")
+    var expected: [HostedTerminal.Event] = [.passwordInput(true)]
+    pumpMain(until: { shell.reported == expected }, "\(shell.reported)")
+    for (change, isPassword) in [("-icanon", false), ("icanon", true), ("echo", false)] {
+      shell.type("\n")
+      expected.append(.passwordInput(isPassword))
+      pumpMain(until: { shell.reported == expected }, "stty \(change): \(shell.reported)")
+    }
 
-    pumpMain(
-      until: { shell.reported == [.passwordInput(true), .passwordInput(false)] },
-      "\(shell.reported)")
+    shell.terminal.setVisible(false)
+    shell.type("\n")
+    shell.waitForText("hidden")
+    XCTAssertTrue(
+      holds(for: twoChecks) { shell.reported == expected }, "見えなくなった後: \(shell.reported)")
   }
 
   func testFilesOpenedByTheHostDoNotReachTheShell() throws {

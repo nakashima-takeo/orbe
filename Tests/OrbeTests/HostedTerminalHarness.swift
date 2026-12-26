@@ -297,6 +297,12 @@ extension ShellLaunch {
 }
 
 extension OrbeTestCase {
+  func folderWithEscapedCharacters() throws -> String {
+    let folder = TestScratch.caseDir.appendingPathComponent("作業 100% #1?").path
+    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    return folder
+  }
+
   func host(_ launch: ShellLaunch, size: TerminalSize = HostedShell.size) throws -> HostedShell {
     let shell = try HostedShell(launch, size: size)
     addTeardownBlock { [weak terminal = shell.terminal] in

@@ -10,8 +10,7 @@ extension HostedTerminalTests {
     let hostOnlyVariable = "ORBE_TEST_HOST_ONLY"
     let randomPerSurface = "GHOSTTY_SURFACE_ID"
     try useUserConfig("input = raw:typed at launch\\n\n")
-    let folder = TestScratch.caseDir.appendingPathComponent("作業 100% #1").path
-    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    let folder = try folderWithEscapedCharacters()
 
     let pair = try openProbes(in: folder, readsLaunchInput: true) {
       TestEnvironment.set([hostOnlyVariable: "1"])
@@ -25,7 +24,7 @@ extension HostedTerminalTests {
       names.filter { tab.environment[$0] != host.environment[$0] }
         .filter { $0 != randomPerSurface }.sorted(),
       [], "値か有無が違う環境変数の名前")
-    XCTAssertTrue(host.folder.hasSuffix("/作業 100% #1"), host.folder)
+    XCTAssertTrue(host.folder.hasSuffix("/作業 100% #1?"), host.folder)
     XCTAssertEqual(host.folder, tab.folder)
     XCTAssertEqual(host.launchInput, "typed at launch\n")
     XCTAssertEqual(host.launchInput, tab.launchInput)
@@ -38,23 +37,27 @@ extension HostedTerminalTests {
 
   func testOutputLeavesTheSameScreenTitleAndFolderAsInATab() throws {
     try useUserConfig("scrollback-limit-lines = 100\n")
-    let pair = try openProbes()
+    let initialFolder = try folderWithEscapedCharacters()
+    let pair = try openProbes(in: initialFolder)
     let columns = Int(pair.tab.size.columns)
     let folders = [
       "file://localhost/tmp/a%20b%23c%25d", "kitty-shell-cwd://localhost/tmp/e%20f#g?h i",
       "file://other.example/tmp/remote", "file://localhost/tmp/bad%zz", "",
     ]
     let titles = ["日本語 title", String(repeating: "t", count: 256), ""]
+      .map { "\u{1b}]2;\($0)\u{7}" }
     let reports =
-      folders.map { "\u{1b}]7;\($0)\u{7}" } + titles.map { "\u{1b}]2;\($0)\u{7}" }
-      + ["\u{1b}]7;file://localhost/tmp/untitled\u{7}", "\u{1b}]2;titled\u{7}"]
+      titles + folders.map { "\u{1b}]7;\($0)\u{7}" } + titles
+      + ["\u{1b}]7;file://localhost/tmp/untitled\u{7}"] + titles + ["\u{1b}]2;titled\u{7}"]
     let output =
       (1...3000).map { "line \($0)\r\n" }.joined()
       + String(repeating: "折り返し wrapped ", count: columns / 4)
       + "\r\ntrailing   \r\n👩‍👩‍👧 👨🏽‍💻 e\u{301}|\r\n\ttab\u{1b}[5Gover\r\n" + reports.joined() + "end"
 
     _ = try pair.ask(output)
-    expectSameState(pair, "出力の後")
+    expectSameState(pair, "出力の後", lastTitle: "titled")
+    XCTAssertTrue(
+      pair.host.reported.titles.contains(initialFolder), "空のタイトルが届くと、起動時の作業フォルダーをタイトルにする")
     let history = pair.host.text()
     XCTAssertTrue(
       history.contains("line 3000\n") && !history.contains("line 1\n"), "前提: 履歴の上限を超えている")
@@ -62,12 +65,13 @@ extension HostedTerminalTests {
     pair.tab.clear()
     pair.host.terminal.clear()
     pumpMain(until: { !pair.tab.text(scrollback: true).contains("line 3000") }, "タブの消去が済む")
-    expectSameState(pair, "消去の後")
+    expectSameState(pair, "消去の後", lastTitle: "titled")
 
     pair.tab.reset()
     pair.host.terminal.reset()
-    _ = try pair.ask("\u{1b}]7;file://localhost/tmp/after\u{7}after reset")
-    expectSameState(pair, "リセットの後")
+    _ = try pair.ask(
+      "\u{1b}]7;file://localhost/tmp/after\u{7}\u{1b}]2;titled again\u{7}after reset")
+    expectSameState(pair, "リセットの後", lastTitle: "titled again")
     XCTAssertEqual(
       pair.host.text().trimmingCharacters(in: .whitespacesAndNewlines), "after reset")
   }
@@ -160,10 +164,12 @@ extension HostedTerminalTests {
   }
 
   private func expectSameState(
-    _ pair: TabAndHost, _ moment: String, file: StaticString = #filePath, line: UInt = #line
+    _ pair: TabAndHost, _ moment: String, lastTitle: String, file: StaticString = #filePath,
+    line: UInt = #line
   ) {
-    let arrived = waitUntil { pair.tab.reported.count >= pair.host.reported.count }
-    XCTAssertTrue(arrived, "\(moment): タブの通知が足りない", file: file, line: line)
+    pumpMain(
+      until: { pair.tab.reported.titles.last == lastTitle }, "\(moment): タブに最後の通知が届く",
+      file: file, line: line)
     let (host, tab) = (pair.host.reported, pair.tab.reported)
     XCTAssertEqual(host.titles, tab.titles, "\(moment): タイトル", file: file, line: line)
     XCTAssertEqual(host.folders, tab.folders, "\(moment): 作業フォルダー", file: file, line: line)
@@ -226,12 +232,7 @@ private struct JobSet {
     cd "$(dirname "$0")"
     echo $$ > "$1.writing"
     mv "$1.writing" "$1.pid"
-    tries=0
-    until [ -e gate ]; do
-      tries=$((tries + 1))
-      [ $tries -gt 1200 ] && exit
-      sleep 0.05
-    done
+    while [ ! -e gate ] && [ -d '\(folder.path)' ]; do sleep 0.05; done
     : > "$1.survived"
 
     """.write(to: job, atomically: true, encoding: .utf8)
