@@ -11,8 +11,10 @@ final class StatusRowViewTests: OrbeTestCase {
 
   private func geometry(plusSegment: Int? = nil) -> StatusTabLayout.Geometry {
     StatusTabLayout.geometry(
-      widths: Array(repeating: 100, count: 6), segments: [0..<3, 3..<4, 4..<6],
-      plusSegment: plusSegment)
+      widths: Array(repeating: 100, count: 6),
+      in: StatusTabLayout.Row(
+        segments: [0..<3, 3..<4, 4..<6], jobStart: 3, plusSegment: plusSegment, worktreeWidth: 80,
+        available: 800))
   }
 
   private func session(
@@ -33,10 +35,10 @@ final class StatusRowViewTests: OrbeTestCase {
 
   func testPlusSegmentIsTheSegmentOfTheSelectedTab() {
     let strip = TabStrip(titles: ["a", "b", "c"], segments: [0..<2, 2..<3])
-    XCTAssertEqual(strip.segmentIndex(of: .tab(1)), 0)
-    XCTAssertEqual(strip.segmentIndex(of: .tab(2)), 1, "1 枚の連")
-    XCTAssertNil(strip.segmentIndex(of: .empty))
-    XCTAssertNil(strip.segmentIndex(of: .tab(3)))
+    XCTAssertEqual(strip.plusSegment(for: .tab(1)), 0)
+    XCTAssertEqual(strip.plusSegment(for: .tab(2)), 1, "1 枚の連")
+    XCTAssertNil(strip.plusSegment(for: .empty))
+    XCTAssertNil(strip.plusSegment(for: .tab(3)))
   }
 
   func testCellDropIndexUsesPreRemovalIndexing() {

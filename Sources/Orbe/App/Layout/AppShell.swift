@@ -167,7 +167,7 @@ struct AppShell: View {
 
   private var tabAddMenuHeading: String {
     let status = model.statusModel
-    return status.strip.segmentIndex(of: status.selection).map { status.strip.segments[$0].name }
+    return status.strip.plusSegment(for: status.selection).map { status.strip.segments[$0].name }
       ?? ""
   }
 

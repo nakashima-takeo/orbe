@@ -25,6 +25,7 @@ struct TabStrip: Equatable {
     let cells: [Cell]
     let colorIndex: Int
     let name: String
+    let isJob: Bool
     var range: Range<Int> { (cells.first?.index ?? 0)..<((cells.last?.index ?? -1) + 1) }
     var isGroup: Bool { StatusTabLayout.isGroup(range) }
   }
@@ -34,15 +35,16 @@ struct TabStrip: Equatable {
   var cells: [Cell] { segments.flatMap(\.cells) }
   var count: Int { segments.reduce(0) { $0 + $1.cells.count } }
   var ranges: [Range<Int>] { segments.map(\.range) }
+  var jobStart: Int { segments.firstIndex(where: \.isJob) ?? segments.count }
   var colorIndices: [Int] { segments.map(\.colorIndex) }
   var titles: [String] { cells.map(\.title) }
   var glyphs: [AgentStateIcon.Kind?] { cells.map(\.glyph) }
   var tabIds: [Int?] { cells.map(\.tabId) }
   var dragStructure: [[Int?]] { segments.map { $0.cells.map(\.tabId) } }
 
-  func segmentIndex(of selection: StatusRowModel.Selection) -> Int? {
+  func plusSegment(for selection: StatusRowModel.Selection) -> Int? {
     guard case .tab(let i) = selection else { return nil }
-    return segments.firstIndex { $0.range.contains(i) }
+    return segments.firstIndex { !$0.isJob && $0.range.contains(i) }
   }
 
   init(segments: [Segment] = []) {
@@ -51,7 +53,8 @@ struct TabStrip: Equatable {
 
   init(
     titles: [String], glyphs: [AgentStateIcon.Kind?] = [], tabIds: [Int] = [],
-    segments: [Range<Int>]? = nil, colorIndices: [Int] = [], names: [String] = []
+    segments: [Range<Int>]? = nil, colorIndices: [Int] = [], names: [String] = [],
+    jobStart: Int? = nil
   ) {
     let ranges = segments ?? StatusTabLayout.singletons(count: titles.count)
     self.segments = ranges.enumerated().map { s, r in
@@ -63,7 +66,8 @@ struct TabStrip: Equatable {
             tabId: tabIds.indices.contains(i) ? tabIds[i] : nil)
         },
         colorIndex: colorIndices.indices.contains(s) ? colorIndices[s] : 0,
-        name: names.indices.contains(s) ? names[s] : "")
+        name: names.indices.contains(s) ? names[s] : "",
+        isJob: s >= jobStart ?? ranges.count)
     }
   }
 }
