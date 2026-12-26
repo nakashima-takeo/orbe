@@ -11,14 +11,12 @@ final class HarnessCLICommandTests: OrbeTestCase {
     kind.cliCommands(from: names.map { .init(name: $0, description: "説明 \($0)") })
   }
 
-  func testHidesOnlyNamesThatOperateTheOwnCLI() {
-    let names = ["model", "status", "skills", "compact", "goal", "schedule", "loop"]
+  func testCommandNameHiddenForOneCLIStaysAvailableInTheOthers() {
+    let names = ["status", "schedule", "loop"]
 
-    XCTAssertEqual(
-      commands(.claude, names).map(\.name), ["status", "skills", "compact", "goal", "schedule"])
-    XCTAssertEqual(
-      commands(.codex, names).map(\.name), ["model", "compact", "schedule", "loop"])
-    XCTAssertEqual(commands(.agy, names).map(\.name), ["status", "compact", "goal", "loop"])
+    XCTAssertEqual(commands(.claude, names).map(\.name), ["status", "schedule"])
+    XCTAssertEqual(commands(.codex, names).map(\.name), ["schedule", "loop"])
+    XCTAssertEqual(commands(.agy, names).map(\.name), ["status", "loop"])
   }
 
   func testCodexSkillsAreInvokedByMentionAndBuiltinsWinSameName() {
@@ -30,7 +28,7 @@ final class HarnessCLICommandTests: OrbeTestCase {
     XCTAssertEqual(commands.first?.description, "説明 review")
     XCTAssertEqual(
       self.commands(.claude, ["$deploy"]).map(\.invocation), ["/$deploy"],
-      "codex のほかの CLI では `$` を読み替えない")
+      "codex 以外の CLI では `$` を読み替えない")
   }
 
   func testPromptRewritesOnlyHumanInputThatStartsWithListedSkill() {
