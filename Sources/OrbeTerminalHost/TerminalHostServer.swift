@@ -3,29 +3,47 @@ import OrbeTerminalCore
 import OrbeTerminalWire
 
 public final class TerminalHostServer: @unchecked Sendable {
-  private let listener: Int32
+  private let instance: HostInstance
   private let allowedUser: uid_t
   private let queue = DispatchQueue(label: "dev.orbe.terminal-host", qos: .userInitiated)
+  private let openListener = DispatchGroup()
   private var acceptor: DispatchSourceRead?
+  private var lifetime: HostLifetime?
   private let lock = NSLock()
   private var terminals: [TerminalID: HostedTerminal] = [:]
 
-  public init(listener: Int32, allowedUser: uid_t = geteuid()) {
-    self.listener = listener
+  public init(_ instance: HostInstance, allowedUser: uid_t = geteuid()) {
+    self.instance = instance
     self.allowedUser = allowedUser
   }
 
-  public func start() {
-    let acceptor = DispatchSource.makeReadSource(fileDescriptor: listener, queue: queue)
+  public func start(_ lifetime: HostLifetime) {
+    self.lifetime = lifetime
+    let acceptor = DispatchSource.makeReadSource(fileDescriptor: instance.listener, queue: queue)
     self.acceptor = acceptor
+    openListener.enter()
     acceptor.setEventHandler { [self] in accept() }
+    acceptor.setCancelHandler { [self] in
+      instance.close()
+      openListener.leave()
+    }
     acceptor.resume()
+  }
+
+  public func stop() {
+    acceptor?.cancel()
+    // 戻った直後にプロセスが終わることがあるので、ソケットを消し終えるまで待つ。
+    openListener.wait()
+    lock.withLock { terminals }.values.forEach { $0.stop() }
   }
 
   func launch(_ request: LaunchRequest, input: [UInt8]) throws(Refusal) -> HostedTerminal {
     lock.lock()
     defer { lock.unlock() }
     guard terminals[request.id] == nil else { throw .idInUse }
+    guard let lifetime, lifetime.admitTerminal() else {
+      throw .launchFailed(errno: ECANCELED)
+    }
     let launch = ShellLaunch(
       arguments: request.arguments, environment: request.environment,
       workingDirectory: request.workingDirectory, input: input)
@@ -39,6 +57,7 @@ public final class TerminalHostServer: @unchecked Sendable {
       terminals[request.id] = terminal
       return terminal
     } catch {
+      lifetime.terminalEnded()
       throw .launchFailed(errno: (error as? POSIXError)?.code.rawValue ?? ENOMEM)
     }
   }
@@ -50,14 +69,17 @@ public final class TerminalHostServer: @unchecked Sendable {
 
   private func remove(_ id: TerminalID) {
     lock.withLock { terminals[id] = nil }
+    lifetime?.terminalEnded()
   }
 
   private func accept() {
-    guard let descriptor = try? UnixSocket.accept(from: listener) else { return }
-    guard UnixSocket.peerUser(of: descriptor) == allowedUser else {
+    guard let descriptor = try? UnixSocket.accept(from: instance.listener) else { return }
+    guard UnixSocket.peerUser(of: descriptor) == allowedUser,
+      let lifetime, lifetime.admitConnection()
+    else {
       close(descriptor)
       return
     }
-    TerminalConnection(descriptor: descriptor, server: self).begin()
+    TerminalConnection(descriptor: descriptor, server: self, lifetime: lifetime).begin()
   }
 }
