@@ -107,4 +107,45 @@ final class GitWorktreeParserTests: OrbeTestCase {
       BranchParser.parseRemote(input, remotes: ["origin", "origin\u{0600}"]).map(\.name),
       ["origin/HEAD\u{0301}", "origin/\u{0301}feat"])
   }
+
+  func testRemoteBranchExcludesSymrefsOrphansAndOnlyDirectRemoteHEAD() {
+    let input =
+      "origin/HEAD\03h前\0taro\0refs/remotes/origin/main\n"
+      + "origin/alias\03h前\0taro\0refs/remotes/origin/main\n"
+      + "team/upstream/HEAD\03h前\0taro\0\n"
+      + "team/upstream/release/HEAD\03h前\0taro\0\n"
+      + "team/upstream/feat\03h前\0taro\0\n"
+      + "orphan/feat\03h前\0taro\0\n"
+    let branches = BranchParser.parseRemote(input, remotes: ["origin", "team", "team/upstream"])
+    XCTAssertEqual(
+      branches.map(\.ref),
+      [
+        GitRemoteBranchRef(remote: "team/upstream", branch: "release/HEAD"),
+        GitRemoteBranchRef(remote: "team/upstream", branch: "feat"),
+      ])
+
+    let underShortRemote = BranchParser.parseRemote(
+      "team/upstream/HEAD\03h前\0taro\0\n", remotes: ["team"])
+    XCTAssertEqual(
+      underShortRemote.map(\.ref),
+      [GitRemoteBranchRef(remote: "team", branch: "upstream/HEAD")])
+  }
+
+  func testLocalBranchUpstreamShortStripsRefPrefixWithoutDroppingHEADOrCombiningMarks() {
+    let input =
+      "feat/HEAD\01d前\0refs/remotes/origin/feat/HEAD\0origin\0refs/heads/feat/HEAD\0\0\n"
+      + "team-main\01d前\0refs/remotes/team/upstream/main\0team/upstream\0refs/heads/main\0\0\n"
+      + "stacked\01d前\0refs/heads/feat/HEAD\0.\0refs/heads/feat/HEAD\0\0\n"
+      + "comb-remote\01d前\0refs/remotes/origin/\u{0301}feat\0origin\0refs/heads/\u{0301}feat\0\0\n"
+      + "comb-local\01d前\0refs/heads/\u{0301}local\0.\0refs/heads/\u{0301}local\0\0\n"
+      + "raw-ref\01d前\0refs/tags/v1\0origin\0refs/tags/v1\0\0\n"
+      + "empty-prefix\01d前\0refs/remotes/\0origin\0\0\0\n"
+    let branches = BranchParser.parseLocal(input)
+    XCTAssertEqual(
+      branches.map { $0.upstream?.short },
+      [
+        "origin/feat/HEAD", "team/upstream/main", "feat/HEAD", "origin/\u{0301}feat",
+        "\u{0301}local", "refs/tags/v1", "refs/remotes/",
+      ])
+  }
 }

@@ -118,6 +118,106 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
     XCTAssertEqual(remotes, [:])
   }
 
+  func testRemoteBranchesSplitSlashedRemotesKeepNestedHEADAndExcludeNoise() throws {
+    XCTAssertTrue(
+      git(["remote", "add", "origin", dir.appendingPathComponent("origin.git").path]).isSuccess)
+    XCTAssertTrue(
+      git(["remote", "add", "team/upstream", dir.appendingPathComponent("team.git").path])
+        .isSuccess)
+    for ref in [
+      "refs/remotes/origin/main", "refs/remotes/origin/feat/HEAD",
+      "refs/remotes/team/upstream/release/HEAD", "refs/remotes/team/upstream/feat",
+      "refs/remotes/orphan/feat",
+    ] {
+      XCTAssertTrue(git(["update-ref", ref, "HEAD"]).isSuccess, ref)
+    }
+    XCTAssertTrue(
+      git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]).isSuccess)
+    XCTAssertTrue(
+      git(["symbolic-ref", "refs/remotes/origin/alias", "refs/remotes/origin/main"]).isSuccess)
+    XCTAssertTrue(
+      git(["update-ref", "--no-deref", "refs/remotes/team/upstream/HEAD", "HEAD"]).isSuccess)
+
+    let refs = Set(try listRemoteBranches().map(\.ref))
+
+    XCTAssertEqual(
+      refs,
+      [
+        GitRemoteBranchRef(remote: "origin", branch: "main"),
+        GitRemoteBranchRef(remote: "origin", branch: "feat/HEAD"),
+        GitRemoteBranchRef(remote: "team/upstream", branch: "release/HEAD"),
+        GitRemoteBranchRef(remote: "team/upstream", branch: "feat"),
+      ])
+  }
+
+  func testRemoteBranchesSurviveARemoteWithoutAURL() throws {
+    XCTAssertTrue(
+      git(["remote", "add", "team/upstream", dir.appendingPathComponent("team.git").path])
+        .isSuccess)
+    let config = TestScratch.caseDir.appendingPathComponent("global-\(UUID().uuidString)").path
+    try "[remote \"broken\"]\n\tprune = true\n".write(
+      toFile: config, atomically: true, encoding: .utf8)
+    TestEnvironment.set(["GIT_CONFIG_GLOBAL": config])
+    XCTAssertTrue(git(["update-ref", "refs/remotes/team/upstream/feat", "HEAD"]).isSuccess)
+
+    let remotes: [String: String]? = try collect { repo.remotes(completion: $0) }
+    XCTAssertNil(remotes, "前提: URL の無い remote があると URL 辞書は読めない")
+    XCTAssertEqual(
+      try listRemoteBranches().map(\.ref),
+      [GitRemoteBranchRef(remote: "team/upstream", branch: "feat")])
+  }
+
+  func testDefaultBranchReadsFullOriginHEADRefIncludingHEADSuffixAndCombiningMarks() throws {
+    XCTAssertEqual(try collect { repo.defaultBranch(completion: $0) }, "main")
+    XCTAssertTrue(
+      git(["remote", "add", "origin", dir.appendingPathComponent("origin.git").path]).isSuccess)
+    XCTAssertTrue(git(["update-ref", "refs/remotes/origin/feat/HEAD", "HEAD"]).isSuccess)
+    XCTAssertTrue(
+      git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/feat/HEAD"]).isSuccess)
+    XCTAssertEqual(
+      git(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).stdoutText
+        .trimmingCharacters(in: .whitespacesAndNewlines),
+      "origin/feat", "前提: git の --short は末尾の /HEAD を削る")
+    XCTAssertEqual(try collect { repo.defaultBranch(completion: $0) }, "origin/feat/HEAD")
+
+    XCTAssertTrue(git(["update-ref", "refs/remotes/origin/\u{0301}main", "HEAD"]).isSuccess)
+    XCTAssertTrue(
+      git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/\u{0301}main"])
+        .isSuccess)
+    XCTAssertEqual(try collect { repo.defaultBranch(completion: $0) }, "origin/\u{0301}main")
+
+    XCTAssertTrue(
+      git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/other/main"]).isSuccess)
+    XCTAssertEqual(try collect { repo.defaultBranch(completion: $0) }, "main")
+  }
+
+  func testLocalBranchUpstreamShortPreservesHEADSuffixAndSlashedRemoteUnderTagAmbiguity() throws {
+    XCTAssertTrue(
+      git(["remote", "add", "origin", dir.appendingPathComponent("origin.git").path]).isSuccess)
+    XCTAssertTrue(
+      git(["remote", "add", "team/upstream", dir.appendingPathComponent("team.git").path])
+        .isSuccess)
+    XCTAssertTrue(git(["update-ref", "refs/remotes/origin/feat/HEAD", "HEAD"]).isSuccess)
+    XCTAssertTrue(git(["branch", "feat/HEAD"]).isSuccess)
+    XCTAssertTrue(
+      git(["branch", "-q", "--set-upstream-to=origin/feat/HEAD", "feat/HEAD"]).isSuccess)
+    XCTAssertTrue(git(["update-ref", "refs/remotes/team/upstream/main", "HEAD"]).isSuccess)
+    XCTAssertTrue(git(["branch", "team-main"]).isSuccess)
+    XCTAssertTrue(
+      git(["branch", "-q", "--set-upstream-to=team/upstream/main", "team-main"]).isSuccess)
+    XCTAssertTrue(git(["tag", "team/upstream/main", "HEAD"]).isSuccess)
+    XCTAssertTrue(git(["branch", "stacked"]).isSuccess)
+    XCTAssertTrue(git(["branch", "-q", "--set-upstream-to=main", "stacked"]).isSuccess)
+
+    let byName = Dictionary(uniqueKeysWithValues: try listLocalBranches().map { ($0.name, $0) })
+    XCTAssertEqual(byName["feat/HEAD"]?.upstream?.short, "origin/feat/HEAD")
+    XCTAssertEqual(byName["feat/HEAD"]?.upstream?.ref, "refs/remotes/origin/feat/HEAD")
+    XCTAssertEqual(byName["team-main"]?.upstream?.short, "team/upstream/main")
+    XCTAssertEqual(byName["team-main"]?.upstream?.ref, "refs/remotes/team/upstream/main")
+    XCTAssertEqual(byName["stacked"]?.upstream?.short, "main")
+    XCTAssertEqual(byName["stacked"]?.upstream?.ref, "refs/heads/main")
+  }
+
   private func listWorktrees() throws -> [GitWorktree] {
     try collect { repo.worktrees(completion: $0) }
   }
