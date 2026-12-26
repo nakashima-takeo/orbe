@@ -7,8 +7,8 @@ enum FakeHarnessCall: Equatable {
   case pluginList(workspaceId: UUID?, dir: String?)
   case pluginSet(plugin: String, enabled: Bool?, scope: HarnessControlScope)
   case roleList(workspaceId: UUID?, dir: String?)
-  case priorityList(workspaceId: UUID?, dir: String?)
-  case prioritySet(role: String?, chain: [HarnessFallbackCandidate]?, scope: HarnessControlScope)
+  case priorityList
+  case prioritySet(chain: [HarnessFallbackCandidate])
   case trustList
   case trustRevoke(path: String, kind: HarnessRepositoryScopeKind?)
 }
@@ -36,16 +36,14 @@ extension FakeControlTarget {
     return outcome(["roles": [Any]()])
   }
 
-  func controlHarnessPriorityList(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError> {
-    harnessCalls.append(.priorityList(workspaceId: workspaceId, dir: dir))
-    return outcome(["roles": [Any]()])
+  func controlHarnessPriorityList() -> Result<Any, ControlError> {
+    harnessCalls.append(.priorityList)
+    return outcome(["chain": [Any]()])
   }
 
-  func controlHarnessPrioritySet(
-    role: String?, chain: ClearableValue<[HarnessFallbackCandidate]>, scope: HarnessControlScope
-  ) -> Result<Any, ControlError> {
-    harnessCalls.append(.prioritySet(role: role, chain: chain.value, scope: scope))
-    return outcome(["ok": true])
+  func controlHarnessPrioritySet(chain: [HarnessFallbackCandidate]) -> Result<Any, ControlError> {
+    harnessCalls.append(.prioritySet(chain: chain))
+    return outcome(["ok": true, "chain": [Any]()])
   }
 
   func controlHarnessTrustList() -> Result<Any, ControlError> {

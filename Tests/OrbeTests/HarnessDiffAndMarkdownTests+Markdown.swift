@@ -49,21 +49,21 @@ extension HarnessDiffAndMarkdownTests {
     let deepQuotes = String(repeating: "> ", count: 20_000) + "leaf"
     let quoteBlocks = HarnessMarkdown.blocks(deepQuotes)
     XCTAssertEqual(collectParagraphTexts(in: quoteBlocks), ["leaf"])
-    XCTAssertEqual(maxContainerDepth(in: quoteBlocks), HarnessMarkdown.maxDepth)
+    XCTAssertEqual(maxContainerDepth(in: quoteBlocks), MarkdownParser.maxDepth)
 
     let deepLists = (0..<12).map { String(repeating: "  ", count: $0) + "- item-\($0)" }
       .joined(separator: "\n")
     let listBlocks = HarnessMarkdown.blocks(deepLists)
-    XCTAssertEqual(maxContainerDepth(in: listBlocks), HarnessMarkdown.maxDepth)
+    XCTAssertEqual(maxContainerDepth(in: listBlocks), MarkdownParser.maxDepth)
     XCTAssertEqual(collectParagraphTexts(in: listBlocks), (0..<12).map { "item-\($0)" })
 
-    let quotePrefix = String(repeating: "> ", count: HarnessMarkdown.maxDepth)
+    let quotePrefix = String(repeating: "> ", count: MarkdownParser.maxDepth)
     let quoteThenDeepList = [
       quotePrefix + "- outer",
       quotePrefix + "  - inner",
     ].joined(separator: "\n")
     let cappedBlocks = HarnessMarkdown.blocks(quoteThenDeepList)
-    XCTAssertEqual(maxContainerDepth(in: cappedBlocks), HarnessMarkdown.maxDepth + 1)
+    XCTAssertEqual(maxContainerDepth(in: cappedBlocks), MarkdownParser.maxDepth + 1)
     XCTAssertEqual(collectParagraphTexts(in: cappedBlocks), ["outer", "inner"])
   }
 
@@ -181,15 +181,15 @@ extension HarnessDiffAndMarkdownTests {
   }
 
   private func assertTableColumnAndCellBoundaries() throws {
-    let atMaxCols = makeMarkdownTable(columns: HarnessMarkdown.maxTableColumns, bodyRows: 1)
+    let atMaxCols = makeMarkdownTable(columns: MarkdownParser.maxTableColumns, bodyRows: 1)
     let atMaxColsBlocks = HarnessMarkdown.blocks(atMaxCols)
     guard case .table(let wideTable)? = atMaxColsBlocks.first, atMaxColsBlocks.count == 1 else {
       return XCTFail("上限ちょうどの 32 列表が構築されない: \(atMaxColsBlocks)")
     }
-    XCTAssertEqual(wideTable.columnCount, HarnessMarkdown.maxTableColumns)
+    XCTAssertEqual(wideTable.columnCount, MarkdownParser.maxTableColumns)
     XCTAssertEqual(wideTable.rows.count, 1)
 
-    let overCols = makeMarkdownTable(columns: HarnessMarkdown.maxTableColumns + 1, bodyRows: 1)
+    let overCols = makeMarkdownTable(columns: MarkdownParser.maxTableColumns + 1, bodyRows: 1)
     XCTAssertEqual(
       HarnessMarkdown.blocks(overCols),
       [.codeBlock(language: nil, code: overCols)],
@@ -204,7 +204,7 @@ extension HarnessDiffAndMarkdownTests {
     XCTAssertEqual(exactCellsTable.columnCount, 20)
     XCTAssertEqual(exactCellsTable.rows.count, 49)
 
-    let overByOneCell = makeMarkdownTable(columns: 1, bodyRows: HarnessMarkdown.maxTableCells)
+    let overByOneCell = makeMarkdownTable(columns: 1, bodyRows: MarkdownParser.maxTableCells)
     XCTAssertEqual(
       HarnessMarkdown.blocks(overByOneCell),
       [.codeBlock(language: nil, code: overByOneCell)],
@@ -218,7 +218,7 @@ extension HarnessDiffAndMarkdownTests {
       [.codeBlock(language: nil, code: paddedOverflow)],
       "列欠け行の補完後セル総数（20 × 51 = 1,020）が上限を超えたら原文コードブロックへ落とす")
 
-    let overCols = makeMarkdownTable(columns: HarnessMarkdown.maxTableColumns + 1, bodyRows: 1)
+    let overCols = makeMarkdownTable(columns: MarkdownParser.maxTableColumns + 1, bodyRows: 1)
     let afterParagraph = "前段落\n" + overCols
     XCTAssertEqual(
       HarnessMarkdown.blocks(afterParagraph),
@@ -262,6 +262,11 @@ extension HarnessDiffAndMarkdownTests {
     XCTAssertEqual(blocks[1], .thematicBreak)
     guard case .paragraph(let p2) = blocks[2] else { return XCTFail("段落 2 でない") }
     XCTAssertEqual(p2.plainText, "b\nc")
+    XCTAssertEqual(
+      MarkdownParser.parse(
+        "行1\n行2  \n行3", softBreak: .space, resolver: HarnessMarkdownLinkResolver()),
+      [.paragraph(runs: [HarnessMarkdownInlineRun("行1 行2\n行3")])],
+      "softBreak: .space はソフト改行のみ空白へ畳み、ハード改行は維持する")
   }
 
   private func assertLinkFilteringAutolinksAndImageFallback() throws {
@@ -275,7 +280,9 @@ extension HarnessDiffAndMarkdownTests {
     guard case .paragraph(let runs)? = blocks.first else {
       return XCTFail("段落でない: \(blocks)")
     }
-    let linkedTexts = runs.compactMap { run in run.link?.webURLString.map { (run.text, $0) } }
+    let linkedTexts = runs.compactMap { run in
+      run.link?.link.webURLString.map { (run.text, $0) }
+    }
     XCTAssertEqual(
       linkedTexts.map(\.0),
       ["安全", "メール", "裸入り", "https://bare.example/path"],
@@ -298,7 +305,23 @@ extension HarnessDiffAndMarkdownTests {
     guard case .paragraph(let nestedRuns)? = nested.first else { return XCTFail("段落でない") }
     let outer = try XCTUnwrap(URL(string: "https://outer.example"))
     XCTAssertEqual(
-      nestedRuns, [HarnessMarkdownInlineRun("https://inner.example", link: .web(outer), linkId: 0)])
+      nestedRuns,
+      [
+        HarnessMarkdownInlineRun(
+          "https://inner.example", link: HarnessMarkdownLinkSpan(link: .web(outer), id: 0))
+      ])
+
+    let invalidLink = HarnessMarkdown.blocks(
+      "[https://inner.example と Sources/a.swift と `Sources/b.swift`](javascript:alert(1))")
+    XCTAssertEqual(
+      invalidLink,
+      [
+        .paragraph(runs: [
+          HarnessMarkdownInlineRun("https://inner.example と Sources/a.swift と ", link: nil),
+          HarnessMarkdownInlineRun("Sources/b.swift", style: .code, link: nil),
+        ])
+      ],
+      "無効リンク内では本文の裸 URL・ローカルパスおよびインラインコードの自動リンク化を抑止する")
   }
 
   private func assertHTMLCommentsStrippedAndCodeFenceSanitized() {
@@ -354,7 +377,7 @@ extension HarnessDiffAndMarkdownTests {
       codeRuns.map(\.text), ["a", "b"],
       "隣接するインラインコードは同一リンク下でも自動マージせずチップ境界を保持する")
     XCTAssertEqual(
-      codeRuns.map { $0.link?.webURLString },
+      codeRuns.map { $0.link?.link.webURLString },
       ["https://example.com", "https://example.com"])
   }
 

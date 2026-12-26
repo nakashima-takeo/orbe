@@ -106,7 +106,7 @@ extension WindowController {
       refreshChrome()
     }
     ws.tabs.forEach { $0.terminalBody?.terminal.close() }
-    reloadPalette()
+    reloadPalette(resetToActive: origin == .gesture)
     scheduleSave()
     collectCustomSoundGarbage()
   }

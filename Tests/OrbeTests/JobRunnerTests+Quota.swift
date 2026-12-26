@@ -17,8 +17,7 @@ extension JobRunnerTests {
   }
 
   func prioritize(_ kinds: HarnessAgentKind...) throws {
-    try harness.configStore.setGlobalFallbackPriority(
-      kinds.map { Support.fake($0) }, scope: .global)
+    try harness.configStore.setGlobalFallbackPriority(kinds.map { Support.fake($0) })
   }
 
   func cli(of run: JobRun, _ step: String) throws -> HarnessAgentKind {

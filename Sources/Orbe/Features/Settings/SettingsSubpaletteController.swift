@@ -17,17 +17,20 @@ struct SettingsSubpaletteEntry {
 
   let id: SettingsSubpaletteID
   let labelKey: L10nKey
+  let searchKeywordKeys: [L10nKey]
   let detail: (LocalizationStore) -> String?
   let makeController: ControllerFactory
 
   init(
     id: SettingsSubpaletteID,
     labelKey: L10nKey,
+    searchKeywordKeys: [L10nKey] = [],
     detail: @escaping (LocalizationStore) -> String? = { _ in nil },
     makeController: @escaping ControllerFactory
   ) {
     self.id = id
     self.labelKey = labelKey
+    self.searchKeywordKeys = searchKeywordKeys
     self.detail = detail
     self.makeController = makeController
   }
@@ -59,16 +62,8 @@ final class SettingsSubpaletteHost {
     owner?.values.activeWorkspaceEffective ?? EffectiveSettings(SettingsLayer())
   }
 
-  var scope: SettingsScope {
-    owner?.values.scope ?? .global
-  }
-
   var values: ScopedSettingsValues {
     owner?.values ?? ScopedSettingsValues()
-  }
-
-  func toggleScope() {
-    owner?.toggleScopeFromSubpalette()
   }
 
   func applySetting(_ change: SettingChange, scope: SettingsScope) {

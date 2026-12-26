@@ -58,13 +58,6 @@ extension L10n {
     .settingsHarnessExtMetaTerms: ("利用規約", "Terms of service"),
     .settingsHarnessExtMetaKeywords: ("キーワード", "Keywords"),
     .settingsHarnessExtSecDiagnostics: ("診断", "Diagnostics"),
-    .settingsHarnessRolePriorityCrumb: ("‹ %@", "‹ %@"),
-    .settingsHarnessRolePriorityCaption: (
-      "未設定または空のときは全体の既定優先順を継承します。"
-        + "設定時はこの候補だけで評価し、全体の既定優先順へは退避しません。",
-      "When unset or empty, the global default priority is inherited. When set, only these "
-        + "candidates are evaluated, with no fallback to the global default."
-    ),
   ]
 
   private static let repositoryTrustTable: [L10nKey: (ja: String, en: String)] = [
@@ -171,16 +164,10 @@ extension L10n {
       "An untrusted repository has a plugin with the same name — review and trust"
     ),
     .settingsHarnessPluginDetailSecEnablement: ("有効設定", "Enablement"),
-    .settingsHarnessPluginDetailSecRoles: ("役割（モデル優先順）", "Roles (Model Priority)"),
     .settingsHarnessPluginDetailWorkspace: ("この workspace（%@）", "This workspace (%@)"),
     .settingsHarnessPluginDetailWsEffective: ("（この WS では %@）", "(%@ in this WS)"),
-    .settingsHarnessPluginDetailRolesHidden: (
-      "無効化されているため、役割を優先順の編集対象に表示しません。",
-      "Roles are not shown for priority editing because this plugin is disabled."
-    ),
-    .settingsHarnessPluginDetailInstructions: ("指示あり", "Has instructions"),
     .settingsHarnessPluginDetailHint: (
-      "↵ 切替・編集   ⌫ 継承に戻す   ←/esc 戻る", "↵ Toggle/Edit   ⌫ Revert to inherited   ←/esc Back"
+      "↵ 切替   ⌫ 継承に戻す   ←/esc 戻る", "↵ Toggle   ⌫ Revert to inherited   ←/esc Back"
     ),
     .settingsHarnessPluginDetailHintBack: ("←/esc 戻る", "←/esc Back"),
     .settingsHarnessPluginInfoTitle: ("プラグイン情報", "Plugin"),
@@ -199,7 +186,7 @@ extension L10n {
     .settingsHarnessStandaloneCountOne: ("%lld 件", "%lld item"),
     .settingsHarnessStandaloneCountOther: ("%lld 件", "%lld items"),
     .settingsHarnessStandaloneBreadcrumb: ("‹ ローカル単発", "‹ Local Standalone"),
-    .settingsHarnessStandaloneHint: ("↵ 確認・編集   ←/esc 戻る", "↵ Review/Edit   ←/esc Back"),
+    .settingsHarnessStandaloneHint: ("↵ 確認   ←/esc 戻る", "↵ Review   ←/esc Back"),
     .settingsHarnessStandaloneHintBack: ("←/esc 戻る", "←/esc Back"),
     .settingsHarnessStandaloneUntrustedGuide: (
       "未信頼リポジトリの単発定義（%lld 件）— 確認して信頼",
@@ -209,20 +196,8 @@ extension L10n {
       "未信頼リポジトリの単発定義（要確認）— 確認して信頼",
       "Untrusted repository standalone definitions (needs review) — review and trust"
     ),
-    .settingsHarnessStandaloneSecRoles: ("役割（モデル優先順）", "Roles (Model Priority)"),
-    .settingsHarnessStandaloneNoRoles: (
-      "有効な単発役割はありません（未信頼または定義エラーのため優先順を編集できません）。",
-      "No active standalone roles (untrusted or invalid roles cannot have their priority edited)."
-    ),
     .settingsHarnessStandaloneUser: ("ユーザー", "User"),
     .settingsHarnessStandaloneRepo: ("リポジトリ", "Repository"),
-    .settingsHarnessStandaloneRepoOverriding: (
-      "リポジトリ（ユーザー層を上書き）", "Repository (overrides user)"
-    ),
-    .settingsHarnessStandaloneUserCandidate: (
-      "ユーザー · 未信頼候補あり", "User · untrusted candidate"
-    ),
-    .settingsHarnessStandaloneInstructions: ("指示あり", "Has instructions"),
     .settingsHarnessStandaloneBadgeOverriding: ("リポジトリ（上書き中）", "Repository (overriding)"),
     .settingsHarnessStandaloneBadgeOverridden: (
       "ユーザー（上書きにより無効）", "User (inactive, overridden)"

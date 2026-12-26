@@ -15,20 +15,6 @@ extension HarnessTextSanitizer {
     case singleLineCommand
   }
 
-  static func isDocumentHiddenScalar(_ scalar: UnicodeScalar) -> Bool {
-    switch scalar.value {
-    case 0x200D, 0xFE0E, 0xFE0F:
-      return false
-    case 0xFFF9...0xFFFC:
-      return true
-    default:
-      break
-    }
-    if isTagScalar(scalar) { return true }
-    let props = scalar.properties
-    return props.isDefaultIgnorableCodePoint || props.isBidiControl
-  }
-
   static func isHiddenOrSpoofingScalar(
     _ scalar: UnicodeScalar,
     mode: UntrustedDisplayMode
@@ -36,7 +22,7 @@ extension HarnessTextSanitizer {
     switch mode {
     case .multilineDocument:
       if scalar == "\n" || scalar == "\t" { return false }
-      if isDocumentHiddenScalar(scalar) { return true }
+      if TextSanitizer.isDocumentHiddenScalar(scalar) { return true }
       switch scalar.properties.generalCategory {
       case .control, .lineSeparator, .paragraphSeparator:
         return true
@@ -187,7 +173,9 @@ extension HarnessTextSanitizer {
   }
 
   private static func isStrictHiddenOrSpoofingScalar(_ scalar: UnicodeScalar) -> Bool {
-    if isTagScalar(scalar) || (0xFFF9...0xFFFC).contains(scalar.value) { return true }
+    if TextSanitizer.isTagScalar(scalar) || (0xFFF9...0xFFFC).contains(scalar.value) {
+      return true
+    }
     let props = scalar.properties
     if props.isDefaultIgnorableCodePoint || props.isBidiControl { return true }
     switch props.generalCategory {

@@ -36,7 +36,7 @@ extension HarnessEngineTests {
       "wait-cancel",
     ].joined(separator: ";")
     let childPrompt = [
-      "spawn:leaf:\(grandPrompt)",
+      "spawn:leaf@agy:\(grandPrompt)",
       "wait-cancel",
       "perm:late-child-perm:allow_once",
       "ask:late-child-q",
@@ -44,7 +44,7 @@ extension HarnessEngineTests {
       "wait-flag:\(paths.childRelease)",
     ].joined(separator: "|")
 
-    hub.submitHuman("spawn:mid:\(childPrompt)")
+    hub.submitHuman("spawn:mid@codex:\(childPrompt)")
     pumpMain(
       until: {
         FileManager.default.fileExists(atPath: paths.grandReady) && hub.inquiries.count == 1
@@ -96,11 +96,11 @@ extension HarnessEngineTests {
       "signal-flag:\(paths.s4Finished)",
     ].joined(separator: ";")
     let childPrompt = [
-      "spawn:leaf-fail:\(s3Prompt)", "spawn:leaf-ok:\(s4Prompt)",
+      "spawn:leaf-fail@claude:\(s3Prompt)", "spawn:leaf-ok@agy:\(s4Prompt)",
       "wait-cancel", "signal-flag:\(paths.s2InGrace)", "wait-flag:\(paths.s2Release)",
     ].joined(separator: "|")
 
-    hub.submitHuman("spawn:mid:\(childPrompt)")
+    hub.submitHuman("spawn:mid@codex:\(childPrompt)")
     pumpMain(
       until: {
         FileManager.default.fileExists(atPath: paths.s3Ready)
@@ -150,7 +150,6 @@ extension HarnessEngineTests {
         approvalPolicy: .ask,
         launcher: { $0 == .claude ? rootCmd : ($0 == .codex ? childCmd : grandCmd) },
         contextProvider: provider, cancelGrace: 5.0))
-    Support.assignRoles(hub, ["mid": Support.fake(.codex), "leaf": Support.fake(.agy)])
     return hub
   }
 
@@ -232,12 +231,6 @@ extension HarnessEngineTests {
         kind: .agy, approvalPolicy: .ask,
         launcher: { $0 == .agy ? agyOk : ($0 == .codex ? codexFail : claudeFail) },
         contextProvider: provider, cancelGrace: 5.0))
-    Support.assignRoles(
-      hub,
-      [
-        "mid": Support.fake(.codex), "leaf-fail": Support.fake(.claude),
-        "leaf-ok": Support.fake(.agy),
-      ])
     return hub
   }
 

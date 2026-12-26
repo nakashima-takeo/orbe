@@ -17,7 +17,7 @@ extension HarnessLaunchAndFirstInputTests {
     try config.recordManualSelection(kind: .claude, model: "fake-small")
     try config.setPoolReserved(true, kind: .claude, poolId: HarnessQuotaPool.claudeBasePoolId)
     try config.setGlobalFallbackPriority(
-      [HarnessFallbackCandidate(kind: .codex, model: "fake-large")], scope: .global)
+      [HarnessFallbackCandidate(kind: .codex, model: "fake-large")])
     let (body, stream) = try launchDraft(in: wc)
     XCTAssertEqual(body.draftConfig?.kind, .claude, "温存中でも直近の手動選択をそのまま初期選択にする")
     XCTAssertEqual(body.draftConfig?.model, "fake-small")
@@ -52,7 +52,7 @@ extension HarnessLaunchAndFirstInputTests {
     try config.setPoolReserved(true, kind: .claude, poolId: HarnessQuotaPool.claudeBasePoolId)
     try config.setPoolReserved(true, kind: .codex, poolId: HarnessQuotaPool.codexBasePoolId)
     try config.setGlobalFallbackPriority(
-      [HarnessFallbackCandidate(kind: .codex, model: "fake-large")], scope: .global)
+      [HarnessFallbackCandidate(kind: .codex, model: "fake-large")])
     let (body, stream) = try launchDraft(in: wc)
 
     stream.composer.updateDraftFromUser("全候補不可で送る依頼")
@@ -95,7 +95,7 @@ extension HarnessLaunchAndFirstInputTests {
     try config.recordManualSelection(kind: .claude, model: "fake-small")
     try config.setPoolReserved(true, kind: .claude, poolId: HarnessQuotaPool.claudeBasePoolId)
     try config.setGlobalFallbackPriority(
-      [HarnessFallbackCandidate(kind: .codex, model: "fake-large")], scope: .global)
+      [HarnessFallbackCandidate(kind: .codex, model: "fake-large")])
     usage.handleSignal(
       .quotaExceeded(
         kind: .codex, model: "fake-large",
@@ -133,13 +133,9 @@ extension HarnessLaunchAndFirstInputTests {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
     }
-    let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
-    wc.applySetting(
-      SettingChange(SettingKeys.harnessFallbackThreshold, .percent85), scope: .workspace)
-    let reader = wc.makeHarnessFallbackPolicyReader(for: tab)
-    XCTAssertEqual(reader.conditions.threshold, .percent85, "タブの workspace の実効値を読む")
+    wc.applySetting(SettingChange(SettingKeys.harnessFallbackThreshold, .percent85), scope: .global)
+    let reader = wc.makeHarnessFallbackPolicyReader()
+    XCTAssertEqual(reader.conditions.threshold, .percent85)
     XCTAssertTrue(reader.canEditReserve())
 
     let before = reader.revision
@@ -153,7 +149,7 @@ extension HarnessLaunchAndFirstInputTests {
     reader.openSettings()
     let palette = try XCTUnwrap(wc.model.settingsPalette)
     XCTAssertTrue(palette.activeSubpalette is HarnessFallbackSubpaletteController)
-    XCTAssertEqual(palette.values.scope, .workspace, "workspace が切替条件を上書きしていれば workspace スコープで開く")
+    XCTAssertEqual(palette.values.scope, .global)
   }
 
   private func twoCLISettings() -> SettingsLayer {

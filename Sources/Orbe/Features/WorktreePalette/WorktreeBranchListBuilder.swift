@@ -4,7 +4,7 @@ enum WorktreeBranchListBuilder {
   struct Input {
     var worktrees: [GitWorktree] = []
     var localBranches: [GitBranch] = []
-    var remoteBranches: [GitBranch] = []
+    var remoteBranches: [GitRemoteBranch] = []
     var remoteFetchLanded = false
     var statuses: [String: GitWorktreeStatusCounts] = [:]
     var tabs: [WorktreeTabSnapshot] = []
@@ -60,14 +60,13 @@ enum WorktreeBranchListBuilder {
     }
     let localNames = Set(input.localBranches.map(\.name))
     let remote = input.remoteBranches.compactMap { branch -> WorktreeBranchItem? in
-      let localName = GitBranch.localName(fromRemote: branch.name)
-      guard !localNames.contains(localName) else { return nil }
+      guard !localNames.contains(branch.branch) else { return nil }
       return WorktreeBranchItem(
         tier: .notCheckedOut, name: branch.name, path: nil, relativeDate: branch.relativeDate,
         status: nil, sync: nil, pullRequest: nil, tabs: [], agentStateKind: nil, isCurrent: false,
         destination: .remoteBranch(
-          name: branch.name,
-          existingWorktree: input.worktrees.first { $0.branch == localName }?.path),
+          branch.ref,
+          existingWorktree: input.worktrees.first { $0.branch == branch.branch }?.path),
         key: .remote(branch.name))
     }
     return local + remote

@@ -43,31 +43,11 @@ extension HarnessConfigDatabase {
     ) STRICT;
     """
 
-  static let fallbackTablesSchema = """
+  private static let fallbackTablesSchema = """
     CREATE TABLE global_fallback_priority (
       singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
       entries_json TEXT NOT NULL CHECK (length(entries_json) > 0),
       updated_at INTEGER NOT NULL
-    ) STRICT;
-
-    CREATE TABLE workspace_fallback_priorities (
-      workspace_id TEXT PRIMARY KEY CHECK (length(workspace_id) = 36),
-      entries_json TEXT NOT NULL CHECK (length(entries_json) > 0),
-      updated_at INTEGER NOT NULL
-    ) STRICT;
-
-    CREATE TABLE global_role_fallback_priorities (
-      role_name TEXT PRIMARY KEY CHECK (length(role_name) > 0),
-      entries_json TEXT NOT NULL CHECK (length(entries_json) > 0),
-      updated_at INTEGER NOT NULL
-    ) STRICT;
-
-    CREATE TABLE workspace_role_fallback_priorities (
-      workspace_id TEXT NOT NULL CHECK (length(workspace_id) = 36),
-      role_name TEXT NOT NULL CHECK (length(role_name) > 0),
-      entries_json TEXT NOT NULL CHECK (length(entries_json) > 0),
-      updated_at INTEGER NOT NULL,
-      PRIMARY KEY (workspace_id, role_name)
     ) STRICT;
 
     CREATE TABLE last_manual_selection (

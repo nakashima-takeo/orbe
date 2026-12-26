@@ -3,10 +3,8 @@ import SwiftUI
 @MainActor
 extension HarnessFallbackChainEditor {
   var isPickerOpen: Bool {
-    guard let pickerMode, context.configStore.isAvailable,
-      let chain = storedChain(in: context.configStore.snapshot())
-    else { return false }
-    if case .replace(let index) = pickerMode { return chain.indices.contains(index) }
+    guard let pickerMode, context.configStore.isAvailable else { return false }
+    if case .replace(let index) = pickerMode { return storedChain.indices.contains(index) }
     return true
   }
 
@@ -42,10 +40,7 @@ extension HarnessFallbackChainEditor {
     pickerMode = nil
     pickerError = nil
     pendingClearQuery = true
-    guard let chain = storedChain(in: context.configStore.snapshot()) else {
-      pendingListRow = .createOverride
-      return
-    }
+    let chain = storedChain
     switch mode {
     case .replace(let index) where !chain.isEmpty:
       pendingListRow = .candidate(min(index, chain.count - 1))
@@ -70,12 +65,12 @@ extension HarnessFallbackChainEditor {
     var result = HarnessFallbackPickerRows.build(
       HarnessFallbackPickerRows.Input(
         query: palette.query,
-        chain: storedChain(in: context.configStore.snapshot()) ?? [],
+        chain: storedChain,
         mode: pickerMode ?? .add,
         catalog: context.modelCatalog(settings: host.effectiveWorkspaceSettings),
         probeStatuses: context.modelProbeStore?.statusByKind ?? [:],
         canFetchModels: context.modelProbeStore != nil,
-        policy: context.fallbackPolicy(conditions: conditions(), adapterStatuses: nil),
+        policy: context.fallbackPolicy(conditions: conditions, adapterStatuses: nil),
         l10n: l10n))
     if let pickerError {
       result.kinds.insert(.info, at: 0)
@@ -116,9 +111,8 @@ extension HarnessFallbackChainEditor {
   private func commit(
     _ candidate: HarnessFallbackCandidate, mode: HarnessFallbackPickerRows.Mode
   ) {
-    guard var chain = storedChain(in: context.configStore.snapshot()),
-      !chain.contains(candidate)
-    else { return }
+    var chain = storedChain
+    guard !chain.contains(candidate) else { return }
     let row: HarnessFallbackPriorityRows.RowKind
     switch mode {
     case .add:
@@ -129,7 +123,7 @@ extension HarnessFallbackChainEditor {
       chain[index] = candidate
       row = .candidate(index)
     }
-    if save(chain, scope: storeScope, from: row, selecting: row) {
+    if save(chain, from: row, selecting: row) {
       pickerMode = nil
       pendingClearQuery = true
     }

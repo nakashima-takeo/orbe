@@ -23,7 +23,11 @@ enum WorktreeBaseChoices {
     var candidates: [WorktreeBaseChoice] = []
     if let facts {
       if let previous = facts.previous {
-        candidates.append(.init(role: .previous, base: .ref(previous), name: previous))
+        let inheritsDefault =
+          previous == facts.defaultBranch
+          && GitRemoteBranchRef.originBranch(facts.defaultBranch) != nil
+        let base: WorktreeBase = inheritsDefault ? .defaultBranch : .ref(previous)
+        candidates.append(.init(role: .previous, base: base, name: previous))
       }
       candidates.append(
         .init(role: .defaultBranch, base: .defaultBranch, name: facts.defaultBranch))

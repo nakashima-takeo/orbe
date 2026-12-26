@@ -15,6 +15,29 @@ extension HarnessMessages {
     HarnessTextSanitizer.sanitizeOptionalTitle(role).map { "\(childId)（\($0)）" } ?? "\(childId) "
   }
 
+  static func launchTargetLabel(_ kind: HarnessAgentKind, _ model: String?) -> String {
+    HarnessTextSanitizer.sanitizeOptionalTitle(model).map { "\(kind.rawValue)/\($0)" }
+      ?? "\(kind.rawValue)（既定モデル）"
+  }
+
+  static func agentStartedResult(
+    childId: String, role: String?, group: String?, target: HarnessAgentLaunchTarget
+  ) -> String {
+    let groupNote = group.map { "グループ「\($0)」の全員が完了した時点でまとめて届きます。" } ?? "完了または質問は次のメッセージで届きます。"
+    let label = childHeaderLabel(childId: childId, role: role, group: nil)
+    let fallbackNote =
+      target.fallbackFrom.map {
+        "指定の \(launchTargetLabel($0.kind, $0.model)) は利用不可のためフォールバックしました。"
+      } ?? ""
+    return "子セッション \(label)の起動を受け付けました。"
+      + "起動先は \(launchTargetLabel(target.kind, target.model)) です。\(fallbackNote)\(groupNote)"
+  }
+
+  static func agentResumedResult(childId: String, group: String?) -> String {
+    let groupNote = group.map { "グループ「\($0)」の全員が完了した時点でまとめて届きます。" } ?? "完了または質問は次のメッセージで届きます。"
+    return "子セッション \(childId) への続行メッセージを受け付けました。\(groupNote)"
+  }
+
   static let agentResumeExclusiveError =
     "\(toolReference("Agent")) の resume は role・cli・model・skill と同時に指定できません。"
 
@@ -29,7 +52,6 @@ extension HarnessMessages {
     let listHint = toolReference("ListModels(cli: \"\(kind.rawValue)\", refresh: true)")
     var lines = [
       "モデル「\(safeRequested)」は \(kind.rawValue) の選択肢にないため、子エージェントを起動できません。"
-        + "明示指定のため別の候補へ切り替えません。"
     ]
     let listed = availableModels.prefix(explicitModelListLimit)
       .map { HarnessTextSanitizer.sanitizeTitle($0) }
@@ -53,14 +75,5 @@ extension HarnessMessages {
       return message
     }
     return "\(message)\n理由: \(safeReason)"
-  }
-
-  static func agentExplicitTargetUnavailableError(
-    _ evaluation: HarnessCandidateEvaluation, now: Date
-  ) -> String {
-    let model = HarnessTextSanitizer.sanitizeOptionalTitle(evaluation.model) ?? "既定モデル"
-    let reason = fallbackUnavailableReason(evaluation, now: now)
-    return "明示指定の \(evaluation.kind.rawValue)/\(model) は使えないため、子エージェントを起動できません（\(reason)）。"
-      + "明示指定のため別の候補へ切り替えません。"
   }
 }

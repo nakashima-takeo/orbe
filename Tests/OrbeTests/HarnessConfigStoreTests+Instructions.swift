@@ -169,29 +169,28 @@ extension HarnessConfigStoreTests {
       .invalidInstructionContent("NUL バイトは使用できません。"))
     XCTAssertEqual(store.instruction(scope: .global), "keep-me", "検証失敗は既存指示を消さない")
 
-    let reviewerChain = [HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")]
-    try store.setRoleFallbackPriority(reviewerChain, for: "reviewer", scope: .workspace(Self.wsA))
+    try store.setPluginEnabled(false, for: "tools", scope: .workspace(Self.wsA))
     try store.setInstruction("ws-a-note", scope: .workspace(Self.wsA))
     try raw.exec(
       """
-      CREATE TRIGGER block_ws_inst_del BEFORE DELETE ON workspace_instructions
+      CREATE TRIGGER block_ws_plugin_del BEFORE DELETE ON workspace_plugin_states
       BEGIN SELECT RAISE(ABORT, 'blocked'); END;
       """)
     XCTAssertThrowsError(try store.deleteWorkspaceData(workspaceId: Self.wsA))
     XCTAssertEqual(
-      store.snapshot().fallback.workspaceRoleChains[Self.wsA]?["reviewer"], reviewerChain,
-      "失敗時は役割の優先順キャッシュを維持")
-    let remainingRoles = try raw.select(
-      "SELECT COUNT(*) FROM workspace_role_fallback_priorities WHERE workspace_id = ?",
+      store.instruction(scope: .workspace(Self.wsA)), "ws-a-note", "失敗時は指示のキャッシュを維持")
+    XCTAssertEqual(store.disabledPlugins(workspaceId: Self.wsA), ["tools"])
+    let remainingInstructions = try raw.select(
+      "SELECT COUNT(*) FROM workspace_instructions WHERE workspace_id = ?",
       [.text(Self.wsA.uuidString)]
     ) { $0.int(at: 0) }.first
-    XCTAssertEqual(remainingRoles, 1, "同一 TX ロールバックで DB 側の優先順も残る")
+    XCTAssertEqual(remainingInstructions, 1, "同一 TX のロールバックで、先に消した指示の行も残る")
 
-    try raw.exec("DROP TRIGGER block_ws_inst_del;")
+    try raw.exec("DROP TRIGGER block_ws_plugin_del;")
     XCTAssertEqual(try store.deleteWorkspaceData(workspaceId: Self.wsA), 2)
     XCTAssertEqual(try store.deleteWorkspaceData(workspaceId: Self.wsA), 0)
     XCTAssertNil(store.instruction(scope: .workspace(Self.wsA)))
-    XCTAssertNil(store.snapshot().fallback.workspaceRoleChains[Self.wsA])
+    XCTAssertEqual(store.disabledPlugins(workspaceId: Self.wsA), [])
     XCTAssertEqual(store.instruction(scope: .workspace(Self.wsB)), exactMulti, "他 workspace 無傷")
 
     store.close()

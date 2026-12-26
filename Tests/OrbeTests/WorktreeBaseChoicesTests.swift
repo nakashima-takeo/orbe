@@ -14,6 +14,23 @@ final class WorktreeBaseChoicesTests: OrbeTestCase {
     XCTAssertEqual(roles(choices), [.previous, .other])
   }
 
+  func testPreviousMatchingOriginHEADKeepsTheDefaultBase() {
+    let name = "origin/team/main"
+    let choices = WorktreeBaseChoices.build(
+      facts: WorktreeBaseFacts(previous: name, defaultBranch: name, current: nil), picked: nil)
+
+    XCTAssertEqual(choices.first?.role, .previous)
+    XCTAssertEqual(choices.first?.base, .defaultBranch)
+  }
+
+  func testPreviousMatchingFallbackMainKeepsTheNamedBase() {
+    let choices = WorktreeBaseChoices.build(
+      facts: WorktreeBaseFacts(previous: "main", defaultBranch: "main", current: nil), picked: nil)
+
+    XCTAssertEqual(choices.first?.role, .previous)
+    XCTAssertEqual(choices.first?.base, .ref("main"))
+  }
+
   func testMissingFactsAreLeftOut() {
     let choices = WorktreeBaseChoices.build(
       facts: WorktreeBaseFacts(previous: nil, defaultBranch: "main", current: nil), picked: nil)

@@ -114,7 +114,6 @@ extension HarnessStreamEntryMapper {
       resetAt: entry.reasonResetAt,
       recoveredFromWait: entry.recoveredFromWait,
       candidateRank: entry.candidateRank,
-      isChild: !context.isRootSession,
-      role: context.sessionRole.map { HarnessTextSanitizer.sanitizeTitle($0) })
+      isChild: !context.isRootSession)
   }
 }

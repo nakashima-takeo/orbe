@@ -28,7 +28,7 @@ extension HarnessEngineTests {
       try await HarnessHub.start(Support.makeOptions(launcher: launcher, contextProvider: provider))
     }
     defer { Support.shutdown(hub) }
-    Support.assignRoles(hub, ["worker": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
 
     hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "!say old-secret"]))
     pumpMain(
@@ -81,7 +81,7 @@ extension HarnessEngineTests {
         Support.makeOptions(launcher: launcher, contextProvider: provider, store: store))
     }
     defer { Support.shutdown(hub) }
-    Support.assignRoles(hub, ["worker": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
 
     hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "!say ready"]))
     pumpMain(
@@ -136,7 +136,7 @@ extension HarnessEngineTests {
         Support.makeOptions(launcher: launcher, contextProvider: provider, store: store))
     }
     defer { Support.shutdown(hub) }
-    Support.assignRoles(hub, ["worker": Support.fake(.codex)])
+    Support.prioritize(hub, Support.fake(.codex))
     let q: [String: Any] = [
       "question": "q", "header": "h",
       "options": [["label": "A", "description": "d"]], "multiSelect": false,

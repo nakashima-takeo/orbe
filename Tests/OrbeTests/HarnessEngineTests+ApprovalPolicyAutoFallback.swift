@@ -32,8 +32,8 @@ extension HarnessEngineTests {
       try? touchFlag(atPath: rootGateRelease)
       Support.shutdown(hub)
     }
-    let world = HarnessFallbackWorld(chain: [Support.fake(.agy)])
-    world.roleChains = ["worker": [Support.fake(.claude), Support.fake(.claude, "fake-large")]]
+    let world = HarnessFallbackWorld(
+      chain: [Support.fake(.claude), Support.fake(.claude, "fake-large")])
     world.install(on: hub)
 
     hub.submitHuman("spawn:worker:signal-flag:\(childReady)|wait-flag:\(childGo)|quota-error")

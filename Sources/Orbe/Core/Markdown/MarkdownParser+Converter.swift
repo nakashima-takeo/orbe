@@ -2,43 +2,44 @@ import Foundation
 import cmark_gfm
 import cmark_gfm_extensions
 
-extension HarnessMarkdown {
-  typealias Node = UnsafeMutablePointer<cmark_node>
-
-  private enum Container {
-    case document([HarnessMarkdownBlock])
-    case blockQuote([HarnessMarkdownBlock])
-    case list(kind: HarnessMarkdownListKind, isTight: Bool, items: [HarnessMarkdownListItem])
+extension MarkdownParser {
+  private enum Container<Link: Sendable & Equatable> {
+    case document([MarkdownBlock<Link>])
+    case blockQuote([MarkdownBlock<Link>])
+    case list(kind: MarkdownListKind, isTight: Bool, items: [MarkdownListItem<Link>])
     case listItem(
-      task: HarnessMarkdownTaskState?, blocks: [HarnessMarkdownBlock],
-      deferredSiblings: [HarnessMarkdownListItem])
+      task: MarkdownTaskState?, blocks: [MarkdownBlock<Link>],
+      deferredSiblings: [MarkdownListItem<Link>])
   }
 
   private enum ContainerAction {
     case popBlockQuote, popList, popRealListItem, popFlattenedListItem, transparent, flattenList
   }
 
-  struct Converter {
+  struct Converter<Resolver: MarkdownLinkResolver> {
     private let source: String
-    private var sourceIndex: SourceIndex?
-    private var containers: [Container] = [.document([])]
+    private let softBreak: MarkdownSoftBreak
+    private var resolver: Resolver
+    private var sourceIndex: MarkdownFootnotes.SourceIndex?
+    private var containers: [Container<Resolver.Link>] = [.document([])]
     private var containerDepth = 0
     private var actions: [ContainerAction] = []
-    var table: TableBuilder?
+    var table: TableBuilder<Resolver.Link>?
     private var collectingInlines = false
-    private var inlineRuns: [HarnessMarkdownInlineRun] = []
+    private var inlineRuns: [MarkdownInlineRun<Resolver.Link>] = []
     private var pendingRun: PendingRun?
     private var strongDepth = 0
     private var emphasisDepth = 0
     private var strikeDepth = 0
-    private var links: [LinkEntry] = []
-    private var nextLinkId = 0
+    private var links: [ActiveLink] = []
 
-    init(source: String) {
+    init(source: String, softBreak: MarkdownSoftBreak, resolver: Resolver) {
       self.source = source
+      self.softBreak = softBreak
+      self.resolver = resolver
     }
 
-    var blocks: [HarnessMarkdownBlock] {
+    var blocks: [MarkdownBlock<Resolver.Link>] {
       if case .document(let result) = containers.first { return result }
       return []
     }
@@ -71,26 +72,27 @@ extension HarnessMarkdown {
     private mutating func enterInlineOrExtension(_ node: Node) {
       switch cmark_node_get_type(node) {
       case CMARK_NODE_TEXT: appendTextWithLinks(node)
-      case CMARK_NODE_CODE: appendInlineCode(HarnessMarkdown.literal(node))
-      case CMARK_NODE_SOFTBREAK, CMARK_NODE_LINEBREAK: appendInlineRun("\n")
+      case CMARK_NODE_CODE: appendInlineCode(MarkdownFootnotes.literal(node))
+      case CMARK_NODE_SOFTBREAK: appendInlineRun(softBreak == .space ? " " : "\n")
+      case CMARK_NODE_LINEBREAK: appendInlineRun("\n")
       case CMARK_NODE_EMPH: emphasisDepth += 1
       case CMARK_NODE_STRONG: strongDepth += 1
       case CMARK_NODE_LINK:
         flushPendingRun()
-        let link = HarnessMarkdownLink.destination(
-          HarnessMarkdown.string(cmark_node_get_url(node)))
-        links.append(LinkEntry(link: link, id: link != nil ? allocateLinkId() : nil))
+        let link = resolver.resolveDestination(
+          MarkdownParser.string(cmark_node_get_url(node)))
+        links.append(ActiveLink(link: link))
       case CMARK_NODE_IMAGE: appendInlineRun("![")
       case CMARK_NODE_HTML_INLINE:
-        appendInlineRun(MarkdownHTMLComments.strip(HarnessMarkdown.literal(node)))
+        appendInlineRun(MarkdownHTMLComments.strip(MarkdownFootnotes.literal(node)))
       default:
-        switch HarnessMarkdown.typeName(node) {
+        switch MarkdownFootnotes.typeName(node) {
         case "strikethrough": strikeDepth += 1
         case "table": enterTable(node)
         case "table_header", "table_row": enterTableRow(node)
         case "table_cell": enterTableCell()
         default:
-          if collectingInlines { appendInlineRun(HarnessMarkdown.literal(node)) }
+          if collectingInlines { appendInlineRun(MarkdownFootnotes.literal(node)) }
         }
       }
     }
@@ -111,8 +113,8 @@ extension HarnessMarkdown {
         flushPendingRun()
         if !links.isEmpty { links.removeLast() }
       case CMARK_NODE_IMAGE:
-        let url = HarnessMarkdown.string(cmark_node_get_url(node))
-        let title = HarnessMarkdown.string(cmark_node_get_title(node))
+        let url = MarkdownParser.string(cmark_node_get_url(node))
+        let title = MarkdownParser.string(cmark_node_get_title(node))
         appendInlineRun("](\(url)\(title.isEmpty ? "" : " \"\(title)\""))")
       default:
         exitExtension(node)
@@ -120,7 +122,7 @@ extension HarnessMarkdown {
     }
 
     private mutating func exitExtension(_ node: Node) {
-      switch HarnessMarkdown.typeName(node) {
+      switch MarkdownFootnotes.typeName(node) {
       case "strikethrough": strikeDepth = max(0, strikeDepth - 1)
       case "table_cell": exitTableCell()
       case "table_header", "table_row": exitTableRow()
@@ -130,7 +132,7 @@ extension HarnessMarkdown {
     }
 
     private mutating func enterBlockQuote() {
-      if containerDepth < HarnessMarkdown.maxDepth {
+      if containerDepth < MarkdownParser.maxDepth {
         containers.append(.blockQuote([]))
         containerDepth += 1
         actions.append(.popBlockQuote)
@@ -140,7 +142,7 @@ extension HarnessMarkdown {
     }
 
     private mutating func enterList(_ node: Node) {
-      let kind: HarnessMarkdownListKind =
+      let kind: MarkdownListKind =
         cmark_node_get_list_type(node) == CMARK_ORDERED_LIST
         ? .ordered(start: Int(cmark_node_get_list_start(node))) : .bullet
       let isTight = cmark_node_get_list_tight(node) != 0
@@ -148,7 +150,7 @@ extension HarnessMarkdown {
         if case .list = $0 { return true }
         return false
       }
-      if containerDepth < HarnessMarkdown.maxDepth || !hasAncestorList {
+      if containerDepth < MarkdownParser.maxDepth || !hasAncestorList {
         containers.append(.list(kind: kind, isTight: isTight, items: []))
         containerDepth += 1
         actions.append(.popList)
@@ -164,16 +166,16 @@ extension HarnessMarkdown {
       actions.append(isFlattened ? .popFlattenedListItem : .popRealListItem)
     }
 
-    private mutating func resolveTaskState(for node: Node) -> HarnessMarkdownTaskState? {
-      guard HarnessMarkdown.typeName(node) == "tasklist" else { return nil }
+    private mutating func resolveTaskState(for node: Node) -> MarkdownTaskState? {
+      guard MarkdownFootnotes.typeName(node) == "tasklist" else { return nil }
       let line = Int(cmark_node_get_start_line(node))
       let column = Int(cmark_node_get_start_column(node))
       if column >= 1, let slice = ensureSourceIndex().lineSlice(line) {
         let start = slice.startIndex + (column - 1)
-        if let afterList = HarnessMarkdown.consumeListMarker(in: slice, from: start),
-          let parsed = HarnessMarkdown.parseTaskListMarker(in: slice, from: afterList)
+        if let afterList = MarkdownFootnotes.consumeListMarker(in: slice, from: start),
+          let parsed = MarkdownFootnotes.parseTaskListMarker(in: slice, from: afterList)
         {
-          return parsed.state
+          return parsed.isChecked ? .checked : .unchecked
         }
       }
       return cmark_gfm_extensions_get_tasklist_item_checked(node) ? .checked : .unchecked
@@ -191,29 +193,29 @@ extension HarnessMarkdown {
       case .popList:
         containerDepth -= 1
         if case .list(let kind, let isTight, let items) = containers.popLast() {
-          appendBlock(.list(HarnessMarkdownList(kind: kind, isTight: isTight, items: items)))
+          appendBlock(.list(MarkdownList(kind: kind, isTight: isTight, items: items)))
         }
       case .popRealListItem:
         guard
           case .listItem(let task, let blocks, let deferred) = containers.popLast(),
           case .list(let kind, let isTight, var items) = containers.popLast()
         else { return }
-        items.append(HarnessMarkdownListItem(task: task, blocks: blocks))
+        items.append(MarkdownListItem(task: task, blocks: blocks))
         items.append(contentsOf: deferred)
         containers.append(.list(kind: kind, isTight: isTight, items: items))
       case .popFlattenedListItem:
         guard case .listItem(let task, let blocks, let deferred) = containers.popLast() else {
           return
         }
-        appendDeferredSiblings([HarnessMarkdownListItem(task: task, blocks: blocks)] + deferred)
+        appendDeferredSiblings([MarkdownListItem(task: task, blocks: blocks)] + deferred)
       }
     }
 
-    private mutating func appendDeferredSiblings(_ items: [HarnessMarkdownListItem]) {
+    private mutating func appendDeferredSiblings(_ items: [MarkdownListItem<Resolver.Link>]) {
       for index in stride(from: containers.count - 1, through: 0, by: -1) {
         switch containers[index] {
         case .listItem, .list:
-          var slot: Container = .document([])
+          var slot: Container<Resolver.Link> = .document([])
           swap(&containers[index], &slot)
           switch consume slot {
           case .listItem(let task, let blocks, var deferred):
@@ -231,7 +233,7 @@ extension HarnessMarkdown {
       }
     }
 
-    mutating func appendBlock(_ block: HarnessMarkdownBlock) {
+    mutating func appendBlock(_ block: MarkdownBlock<Resolver.Link>) {
       switch containers.popLast() {
       case .document(var blocks)?:
         blocks.append(block)
@@ -243,7 +245,7 @@ extension HarnessMarkdown {
         blocks.append(block)
         containers.append(.listItem(task: task, blocks: blocks, deferredSiblings: deferred))
       case .list(let kind, let isTight, var items)?:
-        items.append(HarnessMarkdownListItem(task: nil, blocks: [block]))
+        items.append(MarkdownListItem(task: nil, blocks: [block]))
         containers.append(.list(kind: kind, isTight: isTight, items: items))
       case nil:
         return
@@ -252,37 +254,35 @@ extension HarnessMarkdown {
   }
 }
 
-extension HarnessMarkdown.Converter {
+extension MarkdownParser.Converter {
   private struct PendingRun {
     var text: String
-    let style: HarnessMarkdownInlineStyle
-    let link: HarnessMarkdownLink?
-    let linkId: Int?
+    let style: MarkdownInlineStyle
+    let link: Resolver.Link?
   }
 
-  private struct LinkEntry {
-    let link: HarnessMarkdownLink?
-    let id: Int?
+  private struct ActiveLink {
+    let link: Resolver.Link?
   }
 
-  private mutating func emitCodeBlock(_ node: HarnessMarkdown.Node) {
-    let raw = HarnessMarkdown.literal(node)
+  private mutating func emitCodeBlock(_ node: MarkdownParser.Node) {
+    let raw = MarkdownFootnotes.literal(node)
     let code = raw.hasSuffix("\n") ? String(raw.dropLast()) : raw
-    let fence = HarnessMarkdown.string(cmark_node_get_fence_info(node))
+    let fence = MarkdownParser.string(cmark_node_get_fence_info(node))
     let token = fence.split(whereSeparator: \.isWhitespace).first.map(String.init)
-    let language = token.flatMap { HarnessTextSanitizer.sanitizeOptionalTitle($0, limit: 64) }
+    let language = token.flatMap { TextSanitizer.sanitizeOptionalTitle($0, limit: 64) }
     appendBlock(.codeBlock(language: language, code: code))
   }
 
-  private mutating func emitHTMLBlock(_ node: HarnessMarkdown.Node) {
-    let raw = HarnessMarkdown.literal(node)
+  private mutating func emitHTMLBlock(_ node: MarkdownParser.Node) {
+    let raw = MarkdownFootnotes.literal(node)
     let cleaned = MarkdownHTMLComments.strip(raw.hasSuffix("\n") ? String(raw.dropLast()) : raw)
-    if !cleaned.isEmpty { appendBlock(.paragraph(runs: [HarnessMarkdownInlineRun(cleaned)])) }
+    if !cleaned.isEmpty { appendBlock(.paragraph(runs: [MarkdownInlineRun(cleaned)])) }
   }
 
-  mutating func ensureSourceIndex() -> HarnessMarkdown.SourceIndex {
+  mutating func ensureSourceIndex() -> MarkdownFootnotes.SourceIndex {
     if let existing = sourceIndex { return existing }
-    let built = HarnessMarkdown.SourceIndex(source: source)
+    let built = MarkdownFootnotes.SourceIndex(source: source)
     sourceIndex = built
     return built
   }
@@ -291,57 +291,54 @@ extension HarnessMarkdown.Converter {
     collectingInlines = true
     inlineRuns = []
     pendingRun = nil
-    nextLinkId = 0
+    resolver.beginInlineContainer()
   }
 
-  mutating func finishInlineCollection() -> [HarnessMarkdownInlineRun] {
+  mutating func finishInlineCollection() -> [MarkdownInlineRun<Resolver.Link>] {
     flushPendingRun()
     collectingInlines = false
     defer { inlineRuns = [] }
     return inlineRuns
   }
 
-  private mutating func allocateLinkId() -> Int {
-    let id = nextLinkId
-    nextLinkId += 1
-    return id
-  }
-
   private mutating func flushPendingRun() {
     if let pending = pendingRun {
       inlineRuns.append(
-        HarnessMarkdownInlineRun(
-          pending.text, style: pending.style, link: pending.link, linkId: pending.linkId))
+        MarkdownInlineRun(pending.text, style: pending.style, link: pending.link))
       pendingRun = nil
     }
   }
 
-  private mutating func appendTextWithLinks(_ node: HarnessMarkdown.Node) {
-    let string = HarnessMarkdown.literal(node)
+  private mutating func appendTextWithLinks(_ node: MarkdownParser.Node) {
+    let string = MarkdownFootnotes.literal(node)
     guard collectingInlines, !string.isEmpty else { return }
     guard links.isEmpty else {
       appendInlineRun(string)
       return
     }
-    let units = string as NSString
-    var location = 0
-    for match in HarnessMarkdownLink.matches(
+    var cursor = string.startIndex
+    for match in resolver.detectLinks(
       in: string,
       continuesBefore: Self.continuesLine(cmark_node_previous(node)),
       continuesAfter: Self.continuesLine(cmark_node_next(node)))
     {
-      appendInlineRun(
-        units.substring(
-          with: NSRange(location: location, length: match.range.location - location)))
-      links.append(LinkEntry(link: match.link, id: allocateLinkId()))
-      appendInlineRun(units.substring(with: match.range))
+      guard match.range.lowerBound >= cursor, match.range.upperBound <= string.endIndex else {
+        continue
+      }
+      if cursor < match.range.lowerBound {
+        appendInlineRun(String(string[cursor..<match.range.lowerBound]))
+      }
+      links.append(ActiveLink(link: match.link))
+      appendInlineRun(String(string[match.range]))
       links.removeLast()
-      location = NSMaxRange(match.range)
+      cursor = match.range.upperBound
     }
-    appendInlineRun(units.substring(from: location))
+    if cursor < string.endIndex {
+      appendInlineRun(String(string[cursor..<string.endIndex]))
+    }
   }
 
-  private static func continuesLine(_ sibling: HarnessMarkdown.Node?) -> Bool {
+  private static func continuesLine(_ sibling: MarkdownParser.Node?) -> Bool {
     guard let sibling else { return false }
     let type = cmark_node_get_type(sibling)
     return type != CMARK_NODE_SOFTBREAK && type != CMARK_NODE_LINEBREAK
@@ -350,32 +347,29 @@ extension HarnessMarkdown.Converter {
   private mutating func appendInlineCode(_ code: String) {
     guard collectingInlines, !code.isEmpty else { return }
     flushPendingRun()
-    var style: HarnessMarkdownInlineStyle = [.code]
+    var style: MarkdownInlineStyle = [.code]
     if strikeDepth > 0 { style.insert(.strikethrough) }
-    let entry = links.last ?? linkEntry(forInlineCode: code)
-    inlineRuns.append(
-      HarnessMarkdownInlineRun(code, style: style, link: entry?.link, linkId: entry?.id))
-  }
-
-  private mutating func linkEntry(forInlineCode code: String) -> LinkEntry? {
-    HarnessMarkdownLink.inlineCode(code).map { LinkEntry(link: $0, id: allocateLinkId()) }
+    let link: Resolver.Link? =
+      if let active = links.last {
+        active.link
+      } else {
+        resolver.resolveInlineCode(code)
+      }
+    inlineRuns.append(MarkdownInlineRun(code, style: style, link: link))
   }
 
   private mutating func appendInlineRun(_ text: String) {
     guard collectingInlines, !text.isEmpty else { return }
-    var style = HarnessMarkdownInlineStyle()
+    var style = MarkdownInlineStyle()
     if strongDepth > 0 { style.insert(.strong) }
     if emphasisDepth > 0 { style.insert(.emphasis) }
     if strikeDepth > 0 { style.insert(.strikethrough) }
-    let activeLink = links.last
-    let link = activeLink?.link
-    let linkId = activeLink?.id
-    if pendingRun?.style == style, pendingRun?.link == link, pendingRun?.linkId == linkId {
+    let link = links.last?.link
+    if pendingRun?.style == style, pendingRun?.link == link {
       pendingRun?.text += text
     } else {
       flushPendingRun()
-      pendingRun = PendingRun(
-        text: text, style: style, link: link, linkId: linkId)
+      pendingRun = PendingRun(text: text, style: style, link: link)
     }
   }
 }

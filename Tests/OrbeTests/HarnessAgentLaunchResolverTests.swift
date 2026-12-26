@@ -7,18 +7,23 @@ import XCTest
 final class HarnessAgentLaunchResolverTests: OrbeTestCase {
   private typealias Fixture = HarnessFallbackFixtures
 
+  private let opus = Fixture.candidate(.claude, "claude-opus-4-6")
+  private let gpt = Fixture.candidate(.codex, "gpt-5.4")
+  private let gptMini = Fixture.candidate(.codex, "gpt-5.4-mini")
+  private let gemini = Fixture.candidate(.agy, "gemini-3-pro")
+  private let codexExhausted = Fixture.quota(
+    .codex, pools: [Fixture.pool("codex", fiveHour: 100, resetsIn: 1_800)])
+
   private func request(
     cli: HarnessAgentKind? = nil,
     model: String? = nil,
     chain: [HarnessFallbackCandidate] = [],
-    roleChain: [HarnessFallbackCandidate] = [],
     lastManualModel: String? = nil,
-    policy: HarnessFallbackPolicyContext? = Fixture.policy()
+    policy: HarnessFallbackPolicyContext = Fixture.policy()
   ) -> HarnessAgentLaunchRequest {
     HarnessAgentLaunchRequest(
-      explicitKind: cli, explicitModel: model, effectiveChain: chain,
-      roleSpecificChain: roleChain, callerKind: .claude, callerModel: "claude-opus-4-6",
-      lastManualModel: lastManualModel, policy: policy)
+      explicitKind: cli, explicitModel: model, globalChain: chain, callerKind: .claude,
+      callerModel: "claude-opus-4-6", lastManualModel: lastManualModel, policy: policy)
   }
 
   private func resolve(
@@ -30,130 +35,184 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
       request, modelOptions: { options[$0] ?? [] }, didProbeModelOptions: didProbe)
   }
 
-  private func explicit(
+  private func specified(
     _ kind: HarnessAgentKind, _ model: String?, mode: HarnessACPInitialModelMode = .required
   ) -> HarnessAgentLaunchResolution {
     .launch(
       HarnessAgentLaunchTarget(
         kind: kind, model: model, initialModelMode: mode, assigned: true,
-        autoFallbackDisabled: true))
+        explicitlySpecified: true, fallbackFrom: nil))
   }
 
-  private let codexExhausted = Fixture.quota(
-    .codex, pools: [Fixture.pool("codex", fiveHour: 100, resetsIn: 1_800)])
+  private func fallback(
+    to candidate: HarnessFallbackCandidate, from preferred: (HarnessAgentKind, String?)? = nil
+  ) -> HarnessAgentLaunchResolution {
+    .launch(
+      HarnessAgentLaunchTarget(
+        kind: candidate.kind, model: candidate.model, initialModelMode: .required, assigned: true,
+        explicitlySpecified: false,
+        fallbackFrom: preferred.map { HarnessAgentPreferredTarget(kind: $0.0, model: $0.1) }))
+  }
 
-  func testExplicitCLIAndModelLaunchesOnlyThatTarget() {
-    let chain = [Fixture.candidate(.agy, "gemini-3-pro")]
+  func testUsableSpecifiedTargetPrecedesGlobalPriority() {
     XCTAssertEqual(
       resolve(
-        request(cli: .codex, model: "gpt-5.4", chain: chain),
+        request(cli: .codex, model: "gpt-5.4", chain: [gemini]),
         options: [.codex: ["gpt-5.4", "gpt-5.4-mini"]]),
-      explicit(.codex, "gpt-5.4"))
+      specified(.codex, "gpt-5.4"))
   }
 
-  func testExplicitModelOutsideOptionsFailsWithAvailableModels() {
-    let options = ["gpt-5.4", "gpt-5.4-mini"]
+  func testUnusableSpecifiedTargetFallsBackThroughGlobalPriority() {
+    let exhausted = Fixture.policy(quotas: [codexExhausted])
     XCTAssertEqual(
-      resolve(request(cli: .codex, model: "gpt-9"), options: [.codex: options]),
-      .explicitModelInvalid(kind: .codex, requested: "gpt-9", availableModels: options))
+      resolve(request(cli: .codex, model: "gpt-5.4", chain: [gpt, opus], policy: exhausted)),
+      fallback(to: opus, from: (.codex, "gpt-5.4")))
+    XCTAssertEqual(
+      resolve(request(cli: .codex, chain: [gpt, gemini], policy: exhausted)),
+      fallback(to: gemini, from: (.codex, "gpt-5.4")), "CLI だけの指定も同じ規則で切り替える")
+    XCTAssertEqual(
+      resolve(
+        request(
+          cli: .agy, model: "gemini-3-pro", chain: [opus],
+          policy: Fixture.policy(available: [.claude]))),
+      fallback(to: opus, from: (.agy, "gemini-3-pro")), "使えない CLI のモデル候補は取得しない")
+    XCTAssertEqual(
+      resolve(
+        request(
+          cli: .agy, model: "gemini-9", chain: [opus],
+          policy: Fixture.policy(available: [.claude])),
+        options: [.agy: ["gemini-3-pro"]]),
+      fallback(to: opus, from: (.agy, "gemini-9")), "使えない CLI のモデルは候補と照合しない")
   }
 
-  func testUncachedOptionsRequireProbeAndFailClosedAfterProbe() {
-    let explicitRequest = request(cli: .agy, model: "gemini-3-pro")
-    XCTAssertEqual(resolve(explicitRequest), .needsModelProbe(kind: .agy))
-    XCTAssertEqual(
-      resolve(explicitRequest, didProbe: true),
-      .explicitModelOptionsUnavailable(kind: .agy, requested: "gemini-3-pro"))
-    XCTAssertEqual(
-      resolve(explicitRequest, options: [.agy: ["gemini-3-pro"]], didProbe: true),
-      explicit(.agy, "gemini-3-pro"))
-  }
-
-  func testExplicitTargetWithUnavailableAdapterFailsBeforeProbe() {
+  func testUnusableSpecifiedTargetWithoutPriorityReportsOnlyThatTarget() {
     let resolution = resolve(
-      request(cli: .agy, model: "gemini-3-pro", policy: Fixture.policy(available: [.claude])))
-    guard case .explicitTargetUnavailable(let evaluation) = resolution else {
-      return XCTFail("アダプタ不可は取得前に失敗する: \(resolution)")
+      request(cli: .codex, model: "gpt-5.4", policy: Fixture.policy(quotas: [codexExhausted])))
+    guard case .allFallbackCandidatesUnavailable(let evaluations, true, nil) = resolution else {
+      return XCTFail("優先順が空なら指定の起動先だけを示す: \(resolution)")
     }
-    XCTAssertFalse(evaluation.isAdapterAvailable)
+    XCTAssertEqual(evaluations.map(\.kind), [.codex])
+    XCTAssertTrue(evaluations[0].isThresholdReached)
   }
 
-  func testExplicitTargetAtQuotaLimitDoesNotFallBack() {
-    let chain = [Fixture.candidate(.claude, "claude-opus-4-6")]
+  func testAllUnavailableListsSpecifiedTargetBeforeRemainingPriority() {
     let resolution = resolve(
       request(
-        cli: .codex, model: "gpt-5.4", chain: chain,
-        policy: Fixture.policy(quotas: [codexExhausted])),
-      options: [.codex: ["gpt-5.4"]])
-    guard case .explicitTargetUnavailable(let evaluation) = resolution else {
-      return XCTFail("明示指定は利用枠不足でも別候補へ逃げない: \(resolution)")
+        cli: .codex, model: "gpt-5.4", chain: [opus, gpt],
+        policy: Fixture.policy(
+          reserved: [HarnessQuotaPoolKey(kind: .claude, poolId: "plan")],
+          quotas: [codexExhausted])))
+    guard case .allFallbackCandidatesUnavailable(let evaluations, false, nil) = resolution else {
+      return XCTFail("指定と優先順のすべてが使えない: \(resolution)")
     }
-    XCTAssertEqual(evaluation.kind, .codex)
-    XCTAssertTrue(evaluation.isThresholdReached)
+    XCTAssertEqual(evaluations.map(\.kind), [.codex, .claude], "指定と同じ候補は 1 回だけ示す")
   }
 
-  func testCLIOnlyResolvesChainThenLastManualThenDefault() {
-    let chain = [
-      Fixture.candidate(.claude, "claude-opus-4-6"), Fixture.candidate(.codex, "gpt-5.4"),
-      Fixture.candidate(.codex, "gpt-5.4-mini"),
-    ]
-    XCTAssertEqual(resolve(request(cli: .codex, chain: chain)), explicit(.codex, "gpt-5.4"))
+  func testSpecifiedTargetUsesOverageOnlyWhenNoPlanQuotaRemains() {
+    let codexWithOverage = Fixture.quota(
+      .codex, pools: [Fixture.pool("codex", fiveHour: 100, resetsIn: 1_800)],
+      overage: Fixture.overage(.codex, availability: .available))
+    let policy = Fixture.policy(overage: .afterPlan, quotas: [codexWithOverage])
+    let options: [HarnessAgentKind: [String]] = [.codex: ["gpt-5.4"]]
+    XCTAssertEqual(
+      resolve(request(cli: .codex, model: "gpt-5.4", policy: policy), options: options),
+      specified(.codex, "gpt-5.4"))
+    XCTAssertEqual(
+      resolve(request(cli: .codex, model: "gpt-5.4", chain: [opus], policy: policy)),
+      fallback(to: opus, from: (.codex, "gpt-5.4")), "定額枠で使える候補を従量課金枠より先に選ぶ")
+  }
+
+  func testModelOutsideOptionsFailsRegardlessOfQuotaUnlessModelIsInPriority() {
+    let options = ["gpt-5.4", "gpt-5.4-mini"]
+    XCTAssertEqual(
+      resolve(
+        request(
+          cli: .codex, model: "gpt-9", chain: [opus],
+          policy: Fixture.policy(quotas: [codexExhausted])),
+        options: [.codex: options]),
+      .explicitModelInvalid(kind: .codex, requested: "gpt-9", availableModels: options),
+      "利用枠の上限に達していても、モデル名の誤りは優先順へ切り替えずに拒否する")
+    XCTAssertEqual(
+      resolve(
+        request(cli: .codex, model: "gpt-9", chain: [opus, Fixture.candidate(.codex, "gpt-9")]),
+        options: [.codex: options]),
+      specified(.codex, "gpt-9"), "優先順にあるモデルは候補と照合しない")
+  }
+
+  func testUncachedOptionsRequireProbeUnlessModelIsInPriority() {
+    let uncached = request(cli: .agy, model: "gemini-3-pro")
+    XCTAssertEqual(resolve(uncached), .needsModelProbe(kind: .agy))
+    XCTAssertEqual(
+      resolve(uncached, options: [.agy: ["gemini-3-pro"]], didProbe: true),
+      specified(.agy, "gemini-3-pro"))
+    XCTAssertEqual(
+      resolve(request(cli: .agy, model: "gemini-3-pro", chain: [opus, gemini])),
+      specified(.agy, "gemini-3-pro"), "優先順にあるモデルは取得せずに起動する")
+  }
+
+  func testFailedProbeFallsBackThroughGlobalPriority() {
+    let model = "gemini-3-pro"
+    XCTAssertEqual(
+      resolve(request(cli: .agy, model: model), didProbe: true),
+      .explicitModelOptionsUnavailable(kind: .agy, requested: model))
+    XCTAssertEqual(
+      resolve(request(cli: .agy, model: model, chain: [opus]), didProbe: true),
+      fallback(to: opus, from: (.agy, model)))
+
+    let blocked = resolve(
+      request(
+        cli: .agy, model: model, chain: [gpt], policy: Fixture.policy(quotas: [codexExhausted])),
+      didProbe: true)
+    guard
+      case .allFallbackCandidatesUnavailable(let evaluations, false, let probeFailure?) = blocked
+    else { return XCTFail("取得失敗と優先順の不可をまとめて示す: \(blocked)") }
+    XCTAssertEqual(evaluations.map(\.kind), [.codex])
+    XCTAssertEqual(probeFailure, HarnessAgentPreferredTarget(kind: .agy, model: model))
+  }
+
+  func testCLIOnlyResolvesPriorityThenLastManualThenDefault() {
+    let chain = [opus, gpt, gptMini]
+    XCTAssertEqual(resolve(request(cli: .codex, chain: chain)), specified(.codex, "gpt-5.4"))
     XCTAssertEqual(
       resolve(request(cli: .agy, chain: chain, lastManualModel: "gemini-3-pro")),
-      explicit(.agy, "gemini-3-pro", mode: .fallbackToCurrent))
+      specified(.agy, "gemini-3-pro", mode: .fallbackToCurrent))
     XCTAssertEqual(
-      resolve(request(cli: .agy, chain: chain)), explicit(.agy, nil, mode: .fallbackToCurrent))
+      resolve(request(cli: .agy, chain: chain)), specified(.agy, nil, mode: .fallbackToCurrent))
   }
 
-  func testCLIOnlyDoesNotFallBackWithinSameCLI() {
-    let chain = [Fixture.candidate(.codex, "gpt-5.4"), Fixture.candidate(.codex, "gpt-5.4-mini")]
-    let resolution = resolve(
-      request(cli: .codex, chain: chain, policy: Fixture.policy(quotas: [codexExhausted])))
-    guard case .explicitTargetUnavailable(let evaluation) = resolution else {
-      return XCTFail("同じ CLI の別モデルへ逃げない: \(resolution)")
-    }
-    XCTAssertEqual(evaluation.model, "gpt-5.4")
-  }
-
-  func testModelOnlyUsesRoleSpecificHeadOrCallerCLI() {
-    let globalChain = [Fixture.candidate(.agy, "gemini-3-pro")]
-    let roleChain = [Fixture.candidate(.codex, "gpt-5.4-mini")]
+  func testModelOnlyUsesCallerCLI() {
     let options: [HarnessAgentKind: [String]] = [
       .codex: ["gpt-5.4"], .claude: ["claude-opus-4-6"], .agy: ["gemini-3-pro"],
     ]
     XCTAssertEqual(
-      resolve(
-        request(model: "gpt-5.4", chain: roleChain, roleChain: roleChain), options: options),
-      explicit(.codex, "gpt-5.4"))
+      resolve(request(model: "claude-opus-4-6", chain: [gemini]), options: options),
+      specified(.claude, "claude-opus-4-6"), "全体の優先順の先頭ではなく呼び出し元の CLI を使う")
     XCTAssertEqual(
-      resolve(request(model: "claude-opus-4-6", chain: globalChain), options: options),
-      explicit(.claude, "claude-opus-4-6"),
-      "全体の優先順の先頭ではなく呼び出し元の CLI を使う")
-    XCTAssertEqual(
-      resolve(request(model: "gpt-5.4", chain: globalChain), options: options),
+      resolve(request(model: "gpt-5.4", chain: [gemini]), options: options),
       .explicitModelInvalid(
         kind: .claude, requested: "gpt-5.4", availableModels: ["claude-opus-4-6"]),
       "呼び出し元の CLI の選択肢に無ければ別の CLI を探さない")
   }
 
-  func testExplicitTargetUsesOverageWhenPlanReached() {
-    let codexWithOverage = Fixture.quota(
-      .codex, pools: [Fixture.pool("codex", fiveHour: 100, resetsIn: 1_800)],
-      overage: Fixture.overage(.codex, availability: .available))
+  func testUnspecifiedLaunchUsesGlobalPriorityThenInheritsCaller() {
+    XCTAssertEqual(resolve(request(chain: [gpt, opus])), fallback(to: gpt))
     XCTAssertEqual(
-      resolve(
-        request(
-          cli: .codex, model: "gpt-5.4",
-          policy: Fixture.policy(overage: .afterPlan, quotas: [codexWithOverage])),
-        options: [.codex: ["gpt-5.4"]]),
-      explicit(.codex, "gpt-5.4"))
-  }
+      resolve(request(chain: [gpt, opus], policy: Fixture.policy(quotas: [codexExhausted]))),
+      fallback(to: opus))
+    XCTAssertEqual(
+      resolve(request()),
+      .launch(
+        HarnessAgentLaunchTarget(
+          kind: .claude, model: "claude-opus-4-6", initialModelMode: .fallbackToCurrent,
+          assigned: false, explicitlySpecified: false, fallbackFrom: nil)),
+      "優先順が空なら呼び出し元を継承する")
 
-  func testExplicitTargetWithoutPolicySkipsQuotaEvaluation() {
-    XCTAssertEqual(
-      resolve(
-        request(cli: .codex, model: "gpt-5.4", policy: nil), options: [.codex: ["gpt-5.4"]]),
-      explicit(.codex, "gpt-5.4"))
+    let blocked = resolve(
+      request(chain: [gpt], policy: Fixture.policy(quotas: [codexExhausted])))
+    guard case .allFallbackCandidatesUnavailable(let evaluations, false, nil) = blocked else {
+      return XCTFail("全候補が使えなければ呼び出し元を継承しない: \(blocked)")
+    }
+    XCTAssertEqual(evaluations.map(\.kind), [.codex])
   }
 
   func testExplicitModelInvalidErrorListsCandidatesUpToLimit() {

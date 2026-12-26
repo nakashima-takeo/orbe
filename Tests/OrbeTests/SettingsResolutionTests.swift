@@ -205,14 +205,19 @@ final class SettingsResolutionTests: OrbeTestCase {
     let unset = EffectiveSettings(SettingsLayer())
     XCTAssertEqual(unset[SettingKeys.harnessFallbackThreshold], .limitOnly)
     XCTAssertEqual(unset[SettingKeys.harnessFallbackOverage], .never)
+  }
 
+  func testWorkspaceOverridesOfGlobalOnlySettingsAreIgnored() {
     var global = SettingsLayer()
     global[SettingKeys.harnessFallbackThreshold] = .percent95
+    global[SettingKeys.fontSize] = 12
     var override = SettingsLayer()
     override[SettingKeys.harnessFallbackThreshold] = .percent85
     override[SettingKeys.harnessFallbackOverage] = .afterPlan
-    let merged = EffectiveSettings(global.overlaid(with: override))
-    XCTAssertEqual(merged[SettingKeys.harnessFallbackThreshold], .percent85)
-    XCTAssertEqual(merged[SettingKeys.harnessFallbackOverage], .afterPlan)
+    override[SettingKeys.fontSize] = 14
+    let merged = SettingsStore(global: global).effective(override: override)
+    XCTAssertEqual(merged[SettingKeys.harnessFallbackThreshold], .percent95)
+    XCTAssertEqual(merged[SettingKeys.harnessFallbackOverage], .never)
+    XCTAssertEqual(merged[SettingKeys.fontSize], 14, "ほかの設定の上書きは効く")
   }
 }

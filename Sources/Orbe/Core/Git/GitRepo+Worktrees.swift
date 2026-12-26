@@ -55,14 +55,28 @@ extension GitRepo {
     }
   }
 
-  func remoteBranches(completion: @escaping ([GitBranch]) -> Void) {
+  func remoteBranches(completion: @escaping ([GitRemoteBranch]) -> Void) {
+    let group = DispatchGroup()
+    var raw: String?
+    var names: [String]?
+    group.enter()
     runner.run(
       [
         "for-each-ref", "refs/remotes", "--sort=-committerdate",
         "--format=\(BranchParser.remoteFormat)",
       ], cwd: root
     ) { output in
-      completion(output.isSuccess ? BranchParser.parseRemote(output.stdoutText) : [])
+      if output.isSuccess { raw = output.stdoutText }
+      group.leave()
+    }
+    group.enter()
+    remoteNames {
+      names = $0
+      group.leave()
+    }
+    group.notify(queue: .main) {
+      guard let raw, let names else { return completion([]) }
+      completion(BranchParser.parseRemote(raw, remotes: names))
     }
   }
 
@@ -78,7 +92,8 @@ extension GitRepo {
     handle: GitRunner.Handle = .init(), completion: @escaping (GitRemoteBranchFetch) -> Void
   ) {
     let args = [
-      "fetch", "--progress", "--no-tags", "--no-write-fetch-head", remote, "refs/heads/\(branch)",
+      "fetch", "--progress", "--no-tags", "--no-write-fetch-head", "--end-of-options", remote,
+      "refs/heads/\(branch)",
     ]
     runner.run(args, cwd: root, environment: environment, handle: handle) { output in
       guard output.isSuccess else { return completion(.failed(GitRepo.failure(from: output))) }
@@ -92,10 +107,17 @@ extension GitRepo {
 
   func defaultBranch(completion: @escaping (String) -> Void) {
     runner.run(
-      ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], cwd: root
+      ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], cwd: root
     ) { output in
-      let name = output.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
-      completion(output.isSuccess && !name.isEmpty ? name : "main")
+      let ref = output.stdoutText.trimmingCharacters(in: .newlines)
+      if output.isSuccess,
+        let branch = GitRemoteBranchRef.droppingPrefix("refs/remotes/origin/", from: ref),
+        !branch.isEmpty
+      {
+        completion("origin/\(branch)")
+      } else {
+        completion("main")
+      }
     }
   }
 
@@ -201,11 +223,14 @@ extension GitRepo {
     path: String, base: String, newBranch: GitNewBranch?, handle: GitRunner.Handle,
     completion: @escaping (GitFailure?) -> Void
   ) {
+    if let newBranch, newBranch.name.utf8.first == UInt8(ascii: "-") {
+      return completion(.reason("invalid branch name: \(newBranch.name)"))
+    }
     var args = ["worktree", "add"]
     if let newBranch {
       args += ["-b", newBranch.name, newBranch.tracksBase ? "--track" : "--no-track"]
     }
-    args += [path, base]
+    args += ["--", path, base]
     let wasIntact = GitWorktreeCondition(ofWorktreeAt: path) == .intact
     runner.run(args, cwd: root, handle: handle) { output in
       guard !output.isSuccess else {

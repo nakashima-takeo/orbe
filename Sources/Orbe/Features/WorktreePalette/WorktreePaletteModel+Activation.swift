@@ -84,8 +84,8 @@ extension WorktreePaletteModel {
       let index =
         items.firstIndex { $0.action == .createBranch(name: name) }
         ?? items.firstIndex { item in
-          guard case .open(.remoteBranch(let remote, _)) = item.action else { return false }
-          return GitBranch.localName(fromRemote: remote) == name
+          guard case .open(.remoteBranch(let ref, _)) = item.action else { return false }
+          return ref.branch == name
         }
       if let index { activate(at: index) }
     case .item(let start):

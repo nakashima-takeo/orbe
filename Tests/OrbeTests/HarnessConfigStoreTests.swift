@@ -105,26 +105,21 @@ final class HarnessConfigStoreTests: OrbeTestCase {
       .invalidDigest("short"))
 
     let valid = HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")
-    assertStoreError(
-      try store.setRoleFallbackPriority([valid], for: "Bad", scope: .global),
-      .invalidRoleName("Bad"))
-    assertStoreError(
-      try store.setGlobalFallbackPriority([valid, valid], scope: .global), .invalidFallbackChain)
+    assertStoreError(try store.setGlobalFallbackPriority([valid, valid]), .invalidFallbackChain)
     let tooLong = (0...HarnessFallbackCandidate.maxChainCount).map {
       HarnessFallbackCandidate(kind: .codex, model: "m\($0)")
     }
-    assertStoreError(
-      try store.setGlobalFallbackPriority(tooLong, scope: .global), .invalidFallbackChain)
+    assertStoreError(try store.setGlobalFallbackPriority(tooLong), .invalidFallbackChain)
 
     let maxModel = String(repeating: "あ", count: 256)
-    try store.setRoleFallbackPriority(
-      [HarnessFallbackCandidate(kind: .claude, model: maxModel)], for: "model", scope: .global)
-    XCTAssertEqual(store.snapshot().fallback.globalRoleChains["model"]?.first?.model, maxModel)
+    let accepted = [HarnessFallbackCandidate(kind: .claude, model: maxModel)]
+    try store.setGlobalFallbackPriority(accepted)
+    XCTAssertEqual(store.snapshot().fallback.globalChain, accepted)
 
     for badModel in ["", " lead", "trail ", maxModel + "い", "a\tb", "a\nb", "a\u{202E}b"] {
       assertStoreError(
         try store.setGlobalFallbackPriority(
-          [HarnessFallbackCandidate(kind: .claude, model: badModel)], scope: .global),
+          [HarnessFallbackCandidate(kind: .claude, model: badModel)]),
         .invalidModel(badModel))
       assertStoreError(
         try store.recordManualSelection(kind: .claude, model: badModel), .invalidModel(badModel))
@@ -135,7 +130,7 @@ final class HarnessConfigStoreTests: OrbeTestCase {
     }
     XCTAssertEqual(store.sharedInstructionTrustRecords(), [])
     XCTAssertEqual(store.snapshot().extensions, .empty)
-    XCTAssertEqual(store.snapshot().fallback.globalChain, [])
+    XCTAssertEqual(store.snapshot().fallback.globalChain, accepted, "拒否した値で上書きしない")
     XCTAssertNil(store.lastManualSelection())
     XCTAssertTrue(store.snapshot().fallback.reservedPools.isEmpty)
   }

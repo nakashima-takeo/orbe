@@ -165,8 +165,11 @@ extension HarnessEngineTests {
           _, title, kinds = line.split(":", 2)
           request_perm(f"p-{mid}-{title}", title, [k for k in kinds.split(",") if k])
         elif line.startswith("spawn:"):
-          _, role, body = line.split(":", 2)
-          call_mcp("Agent", {"role": role, "prompt": body.replace("|", "\\n").replace(";", "|")})
+          _, target, body = line.split(":", 2)
+          role, _, cli = target.partition("@")
+          arguments = {"role": role, "prompt": body.replace("|", "\\n").replace(";", "|")}
+          if cli: arguments["cli"] = cli
+          call_mcp("Agent", arguments)
         elif line.startswith("resume:"):
           _, cid, body = line.split(":", 2)
           call_mcp("Agent", {"resume": cid, "prompt": body.replace("|", "\\n").replace(";", "|")})

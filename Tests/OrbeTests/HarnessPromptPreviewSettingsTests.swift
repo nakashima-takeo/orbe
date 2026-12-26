@@ -128,7 +128,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
 
     try fx.store.recordManualSelection(kind: .agy, model: nil)
     try fx.store.setGlobalFallbackPriority(
-      [HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")], scope: .global)
+      [HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")])
     let palette = SettingsPaletteModel(
       values: ScopedSettingsValues(scope: .global, global: SettingsLayer()),
       fontNames: ["Menlo"], agents: ["claude", "codex", "agy"],

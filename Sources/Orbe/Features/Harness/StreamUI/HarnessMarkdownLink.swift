@@ -28,18 +28,18 @@ enum HarnessMarkdownLink: Sendable, Equatable {
 
   static func matches(
     in text: String, continuesBefore: Bool, continuesAfter: Bool
-  ) -> [(range: NSRange, link: HarnessMarkdownLink)] {
+  ) -> [(range: Range<String.Index>, link: HarnessMarkdownLink)] {
     let scanner = PathScanner(
       text: text, continuesBefore: continuesBefore, continuesAfter: continuesAfter)
     guard LinkDetector.mayContainLinks(text.utf16) else {
       return scanner.matches(in: text.startIndex..<text.endIndex)
     }
-    var result: [(range: NSRange, link: HarnessMarkdownLink)] = []
+    var result: [(range: Range<String.Index>, link: HarnessMarkdownLink)] = []
     var location = text.startIndex
     for url in LinkDetector.links(in: text, schemes: .all) {
       guard let range = Range(url.range, in: text) else { continue }
       result += scanner.matches(in: location..<range.lowerBound)
-      if let link = detectedURL(url.raw) { result.append((url.range, link)) }
+      if let link = detectedURL(url.raw) { result.append((range, link)) }
       location = range.upperBound
     }
     return result + scanner.matches(in: location..<text.endIndex)
@@ -122,16 +122,14 @@ enum HarnessMarkdownLink: Sendable, Equatable {
 
     func matches(
       in range: Range<String.Index>
-    ) -> [(range: NSRange, link: HarnessMarkdownLink)] {
+    ) -> [(range: Range<String.Index>, link: HarnessMarkdownLink)] {
       text[range].split(whereSeparator: Self.isSeparator).compactMap { token in
         let fragment = LinkDetector.trimmingTrailingPunctuation(
           token.drop(while: Self.leadingPunctuation.contains))
         guard isWhole(fragment), let reference = pathReference(String(fragment)) else {
           return nil
         }
-        return (
-          NSRange(fragment.startIndex..<fragment.endIndex, in: text), .localPath(reference)
-        )
+        return (fragment.startIndex..<fragment.endIndex, .localPath(reference))
       }
     }
 
@@ -159,5 +157,37 @@ enum HarnessMarkdownLink: Sendable, Equatable {
     private static func isOuterDelimiter(_ character: Character) -> Bool {
       character.isWhitespace || outerDelimiters.contains(character)
     }
+  }
+}
+
+struct HarnessMarkdownLinkResolver: MarkdownLinkResolver {
+  private var nextLinkId = 0
+
+  mutating func beginInlineContainer() {
+    nextLinkId = 0
+  }
+
+  mutating func resolveDestination(_ raw: String) -> HarnessMarkdownLinkSpan? {
+    HarnessMarkdownLink.destination(raw).map { span(for: $0) }
+  }
+
+  mutating func resolveInlineCode(_ code: String) -> HarnessMarkdownLinkSpan? {
+    HarnessMarkdownLink.inlineCode(code).map { span(for: $0) }
+  }
+
+  mutating func detectLinks(
+    in text: String, continuesBefore: Bool, continuesAfter: Bool
+  ) -> [(range: Range<String.Index>, link: HarnessMarkdownLinkSpan)] {
+    HarnessMarkdownLink.matches(
+      in: text, continuesBefore: continuesBefore, continuesAfter: continuesAfter
+    ).map { match in
+      (range: match.range, link: span(for: match.link))
+    }
+  }
+
+  private mutating func span(for link: HarnessMarkdownLink) -> HarnessMarkdownLinkSpan {
+    let id = nextLinkId
+    nextLinkId += 1
+    return HarnessMarkdownLinkSpan(link: link, id: id)
   }
 }
