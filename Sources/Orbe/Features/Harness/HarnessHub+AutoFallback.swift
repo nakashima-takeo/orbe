@@ -63,7 +63,8 @@ extension HarnessHub {
       {
         return .stayCurrent
       }
-      return .candidate(candidate, rank: (plan.chain.firstIndex(of: candidate) ?? index) + 1)
+      let rank = (plan.chain.firstIndex { $0.key == candidate.key } ?? index) + 1
+      return .candidate(candidate, rank: rank)
     }
     if let index = resolution.selectedIndex, resolution.evaluations[index].isUsable {
       return pick(index)
@@ -191,7 +192,7 @@ extension HarnessHub {
         case .quotaStillExhausted:
           session.fallbackCycle.markRuntimeExceeded(kind: candidate.kind, model: candidate.model)
         case .failed(let message):
-          session.fallbackCycle.switchFailuresByCandidate[candidate] =
+          session.fallbackCycle.switchFailuresByCandidate[candidate.key] =
             HarnessTextSanitizer.sanitizeErrorMessage(
               message, fallback: HarnessMessages.autoFallbackSwitchFailedReason)
         case .aborted:
@@ -212,7 +213,7 @@ extension HarnessHub {
       let evaluation = HarnessFallbackEvaluator.evaluate(
         kind: candidate.kind, model: candidate.model, policy: policy)
       let resolved: HarnessFallbackExhaustedCandidateReason
-      if let message = ledger.switchFailuresByCandidate[candidate] {
+      if let message = ledger.switchFailuresByCandidate[candidate.key] {
         resolved = .switchFailed(detail: message)
       } else if let fromEvaluation = HarnessFallbackExhaustedCandidateReason(
         evaluation: evaluation, threshold: policy.threshold)

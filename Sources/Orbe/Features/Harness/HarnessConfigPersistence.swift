@@ -1,7 +1,7 @@
 import Foundation
 
 enum HarnessConfigPersistence {
-  static let version: Int32 = 4
+  static let version: Int32 = 5
   static let migrations: [StateDatabase.Migration] = [
     StateDatabase.Migration(from: 1) { db in
       try db.exec(
@@ -33,6 +33,7 @@ enum HarnessConfigPersistence {
         DROP TABLE workspace_role_fallback_priorities;
         """)
     },
+    StateDatabase.Migration(from: 4) { _ in },
   ]
 
   private static let v2FallbackTablesSchema = """
@@ -362,6 +363,7 @@ enum HarnessConfigStoreError: Error, LocalizedError, Equatable {
   case invalidModel(String)
   case invalidPoolId(String)
   case invalidFallbackChain
+  case invalidFallbackNote(HarnessFallbackCandidate.NoteValidationError)
   case instructionTooLarge(maxBytes: Int)
   case invalidInstructionContent(String)
   case operationFailed(String)
@@ -380,6 +382,8 @@ enum HarnessConfigStoreError: Error, LocalizedError, Equatable {
       "利用枠 ID が不正です: \(HarnessExtensionDiagnostic.safeLabel(poolId))"
     case .invalidFallbackChain:
       "フォールバック優先順が不正です（重複または上限超過）。"
+    case .invalidFallbackNote(let error):
+      error.errorDescription
     case .instructionTooLarge(let maxBytes):
       "指示本文のサイズが上限（\(maxBytes) バイト）を超えています。"
     case .invalidInstructionContent(let detail):

@@ -97,7 +97,7 @@ extension HarnessHub {
     let baseline = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy)
     if afterTimer { wait.backoffStep += 1 }
     wait.detail = detail
-    wait.baselineChain = plan.chain
+    wait.baselineKeys = Set(plan.chain.map(\.key))
     wait.baselineUsable = baseline.usable
     wait.excludedUntilTimer = baseline.launchable
     wait.nextProbeAt = recoveryServices.timing.nextProbeDate(
@@ -158,20 +158,20 @@ extension HarnessHub {
       .evaluations
     var opened = false
     for (candidate, evaluation) in zip(plan.chain, evaluations) {
-      if wait.excludedUntilTimer.contains(candidate), !evaluation.isLaunchable {
-        wait.baselineUsable[candidate] = false
-        wait.excludedUntilTimer.remove(candidate)
+      if wait.excludedUntilTimer.contains(candidate.key), !evaluation.isLaunchable {
+        wait.baselineUsable[candidate.key] = false
+        wait.excludedUntilTimer.remove(candidate.key)
       }
       guard evaluation.isLaunchable else { continue }
       if case .adapterConfiguration(let changedKinds) = reason,
         changedKinds.contains(candidate.kind)
       {
-        wait.excludedUntilTimer.remove(candidate)
+        wait.excludedUntilTimer.remove(candidate.key)
         opened = true
-      } else if !wait.baselineChain.contains(candidate) {
+      } else if !wait.baselineKeys.contains(candidate.key) {
         opened = true
-      } else if wait.baselineUsable[candidate] == false,
-        !wait.excludedUntilTimer.contains(candidate)
+      } else if wait.baselineUsable[candidate.key] == false,
+        !wait.excludedUntilTimer.contains(candidate.key)
       {
         opened = true
       }
@@ -203,7 +203,7 @@ extension HarnessHub {
       return
     }
     wait.detail = detail
-    wait.baselineChain = plan.chain
+    wait.baselineKeys = Set(plan.chain.map(\.key))
     wait.baselineUsable = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy).usable
     let computed = recoveryServices.timing.nextProbeDate(
       recoveryDates: Self.recoveryDates(detail), backoffStep: max(0, wait.backoffStep - 1),
