@@ -12,7 +12,7 @@ struct HarnessSlashInput {
   private let tail: Substring
 
   init?(_ text: String) {
-    let input = text.drop(while: \.isWhitespace)
+    let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard input.first == "/" else { return nil }
     let body = input.dropFirst()
     let name = body.prefix { !$0.isWhitespace }
