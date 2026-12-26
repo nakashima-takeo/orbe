@@ -69,6 +69,7 @@ final class PtyProcess: @unchecked Sendable {
   private var watcher: DispatchSourceProcess?
   private var unwritten: [Unwritten] = []
   private var unwrittenReplySize = 0
+  private var isHoldingWrites = false
   private var isStopping = false
   private var shellExit: ShellExit?
   private var onOutput: ((UnsafeRawBufferPointer) -> Void)?
@@ -110,6 +111,15 @@ final class PtyProcess: @unchecked Sendable {
     guard shellExit == nil else { return }
     var size = winsize(size)
     _ = ioctl(shell.pty, TIOCSWINSZ, &size)
+  }
+
+  func holdingWrites(_ body: () throws -> Void) rethrows {
+    isHoldingWrites = true
+    defer {
+      isHoldingWrites = false
+      if writer == nil { flush() }
+    }
+    try body()
   }
 
   func write(_ input: [UInt8]) {
@@ -162,7 +172,7 @@ final class PtyProcess: @unchecked Sendable {
       unwritten.append(Unwritten(bytes: bytes[...], isReply: isReply))
     }
     if isReply { unwrittenReplySize += bytes.count }
-    if writer == nil { flush() }
+    if writer == nil, !isHoldingWrites { flush() }
   }
 
   private func flush() {

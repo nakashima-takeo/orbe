@@ -45,7 +45,7 @@ final class TerminalScreen {
       set(GHOSTTY_TERMINAL_OPT_PWD, toText: url)
     }
     setVisible(false)
-    resize(size)
+    try resize(size)
   }
 
   deinit {
@@ -57,10 +57,11 @@ final class TerminalScreen {
       terminal, output.bindMemory(to: UInt8.self).baseAddress, output.count)
   }
 
-  func resize(_ size: TerminalSize) {
-    self.size = size
-    ghostty_terminal_resize(
+  func resize(_ size: TerminalSize) throws(Failure) {
+    let result = ghostty_terminal_resize(
       terminal, size.columns, size.rows, size.cellWidth, size.cellHeight)
+    guard result == GHOSTTY_SUCCESS else { throw Failure(result: result) }
+    self.size = size
   }
 
   func apply(_ settings: TerminalSettings) {

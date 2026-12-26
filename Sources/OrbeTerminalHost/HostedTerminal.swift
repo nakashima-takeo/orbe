@@ -54,8 +54,11 @@ public final class HostedTerminal: @unchecked Sendable {
 
   public func resize(_ size: TerminalSize) {
     queue.async { [self] in
-      process.resize(size)
-      screen.resize(size)
+      // 大きさの報告（mode 2048）は、画面のコピーの大きさを変える途中で出る。PTY の大きさが変わる前に届くと、シェルは古い大きさを読む。
+      try? process.holdingWrites {
+        try screen.resize(size)
+        process.resize(size)
+      }
     }
   }
 
