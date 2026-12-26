@@ -34,11 +34,11 @@ final class EditorTypingPerfTests: OrbeTestCase {
     }
   }
 
+  private static let compositionCharacters = Array(
+    "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわを")
+
   func testKeystrokeMainTime() throws {
-    let warm = try openEditor("warm\n")
-    warm.document.surface.placeView.keyDown(with: .key("/", []))
-    try compose(into: warm, cycles: 1)
-    warm.window.orderOut(nil)
+    try warmUpEditor()
     let long = String(repeating: "x", count: 9_990) + "\n" + Self.swiftSource(bytes: 20_000)
     for (label, text) in [
       ("200KB", Self.swiftSource(bytes: 200_000)), ("1MB", Self.swiftSource(bytes: 1_000_000)),
@@ -52,10 +52,7 @@ final class EditorTypingPerfTests: OrbeTestCase {
   }
 
   func testKeystrokeMainTimeInJapanese() throws {
-    let warm = try openEditor("warm\n")
-    warm.document.surface.placeView.keyDown(with: .key("/", []))
-    try compose(into: warm, cycles: 1)
-    warm.window.orderOut(nil)
+    try warmUpEditor()
     let root = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     for (label, path, needle) in [
@@ -90,7 +87,7 @@ final class EditorTypingPerfTests: OrbeTestCase {
     rewind(document, surface: surface, view: view, toLength: baseLength, caret: caret)
     var keystrokes = MainTimes()
     for character in String(repeating: "let value = compute(offset) ok ", count: 5) {
-      keystrokes.append(measureMain { view.keyDown(with: .key(String(character), [])) })
+      keystrokes.append(mainTime { view.keyDown(with: .key(String(character), [])) })
       RunLoop.main.run(until: Date().addingTimeInterval(0.005))
     }
     reportPerf(label, "keystroke-main (baseline あり)", keystrokes.cpu, digits: 3)
@@ -117,15 +114,6 @@ final class EditorTypingPerfTests: OrbeTestCase {
     var starting = MainTimes()
     var continuing = MainTimes()
     var committing = MainTimes()
-  }
-
-  private func measureMain(_ body: () -> Void) -> (cpu: Double, wall: Double) {
-    let began = (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime())
-    body()
-    return (
-      Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began.0) / 1e6,
-      (CACurrentMediaTime() - began.1) * 1000
-    )
   }
 
   private struct CompositionSeries {
@@ -168,13 +156,26 @@ final class EditorTypingPerfTests: OrbeTestCase {
     RunLoop.main.run(until: Date().addingTimeInterval(0.005))
   }
 
+  private func warmUpEditor() throws {
+    let warm = try openEditor("warm\n")
+    warm.document.surface.placeView.keyDown(with: .key("/", []))
+    let client = try XCTUnwrap(warm.document.surface.placeView as? NSTextInputClient)
+    let whole = NSRange(location: NSNotFound, length: 0)
+    let all = String(Self.compositionCharacters) + "ん"
+    client.setMarkedText(
+      all, selectedRange: NSRange(location: 0, length: all.utf16.count), replacementRange: whole)
+    readBackComposition(from: client)
+    client.insertText("", replacementRange: whole)
+    try compose(into: warm, cycles: 1)
+    warm.window.orderOut(nil)
+  }
+
   private func warmUpComposition(in opened: OpenedEditor) throws {
     let surface = opened.document.surface
     let client = try XCTUnwrap(surface.placeView as? NSTextInputClient)
     let whole = NSRange(location: NSNotFound, length: 0)
     client.setMarkedText(
-      "か", selectedRange: NSRange(location: 0, length: 1), replacementRange: whole)
-    readBackComposition(from: client)
+      "ん", selectedRange: NSRange(location: 0, length: 1), replacementRange: whole)
     client.insertText("", replacementRange: whole)
     surface.markUndoBoundary()
     XCTAssertTrue(opened.document.waitUntilCaughtUp(timeout: 60))
@@ -189,12 +190,14 @@ final class EditorTypingPerfTests: OrbeTestCase {
     let client = try XCTUnwrap(surface.placeView as? NSTextInputClient)
     let baseLength = document.text.length
     let whole = NSRange(location: NSNotFound, length: 0)
-    let committed = String(repeating: "か", count: 20)
+    let characters = Self.compositionCharacters
     var times = CompositionTimes()
     for cycle in 0..<cycles {
+      let character = characters[cycle % characters.count]
+      let committed = String(repeating: character, count: 20)
       for length in [1, 3, 7, 11, 15, 19] {
-        let reading = String(repeating: "か", count: length)
-        let sample = measureMain {
+        let reading = String(repeating: character, count: length)
+        let sample = mainTime {
           client.setMarkedText(
             reading, selectedRange: NSRange(location: length / 2, length: (length + 1) / 2),
             replacementRange: whole)
@@ -203,8 +206,8 @@ final class EditorTypingPerfTests: OrbeTestCase {
         if length == 1 { times.starting.append(sample) } else { times.continuing.append(sample) }
         RunLoop.main.run(until: Date().addingTimeInterval(0.003))
       }
-      times.committing.append(measureMain { client.insertText(committed, replacementRange: whole) })
-      if (cycle + 1).isMultiple(of: 3) {
+      times.committing.append(mainTime { client.insertText(committed, replacementRange: whole) })
+      if (cycle + 1).isMultiple(of: 4) {
         while document.text.length > baseLength, view.undoManager?.canUndo == true {
           view.undo(nil)
         }

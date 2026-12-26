@@ -38,20 +38,16 @@ extension EditorTypingPerfTests {
     surface.selectedRange =
       (document.text.substring(NSRange(location: 0, length: baseLength)) as NSString)
       .range(of: needle)
-    view.perform(NSSelectorFromString("selectHighlights:"), with: nil)
+    view.selectHighlights(nil)
     view.moveRight(nil)
     let cursors = surface.cursorSelections.count
     XCTAssertEqual(cursors, expected, "前提: カーソルの数")
     XCTAssertTrue(surface.cursorSelections.allSatisfy { $0.length == 0 }, "前提: 選択を畳んでから測る")
-    view.keyDown(with: .key("a", []))
-    restoreMultiCursor(opened, view: view, baseLength: baseLength, matches: matches)
-    let cpu = measureKeys(
-      String(repeating: "abcd ", count: 13).map(String.init), on: view, interval: 0.02)
-    XCTAssertEqual(opened.pane.search.matches.count, matches, "前提: 打鍵中も検索一致を維持する")
+    let cpu = measureMultiCursorKeystrokes(
+      opened, view: view, baseLength: baseLength, matches: matches)
     reportPerf(
       "1MB cursors \(cursors) find \(matches)", "multi-cursor keystroke-main", cpu, digits: 2)
     assertKeystrokeGate(cpu, medianLimit: medianLimit, p95Limit: p95Limit, "\(expected) 本: 打鍵 1 回")
-    restoreMultiCursor(opened, view: view, baseLength: baseLength, matches: matches)
     XCTAssertEqual(surface.cursorSelections.count, expected, "前提: カーソルの数")
     XCTAssertTrue(surface.cursorSelections.allSatisfy { $0.length == 0 }, "前提: 選択を畳んだまま改行を測る")
     document.baseline = document.text.substring(NSRange(location: 0, length: document.text.length))
@@ -86,16 +82,12 @@ extension EditorTypingPerfTests {
       XCTAssertNotNil(try XCTUnwrap(surface as? MetalTextSurface).rows.wrapping, "前提: 本文は折り返す")
       opened.window.makeFirstResponder(view)
       surface.selectedRange = (text as NSString).range(of: "marker")
-      view.perform(NSSelectorFromString("selectHighlights:"), with: nil)
+      view.selectHighlights(nil)
+      view.moveRight(nil)
       let cursors = surface.cursorSelections.count
       XCTAssertEqual(cursors, expected, "前提: カーソルの数")
-      view.keyDown(with: .key("a", []))
-      while view.undoManager?.canUndo == true { view.undo(nil) }
-      XCTAssertEqual(document.text.length, baseLength)
-      surface.markUndoBoundary()
-      RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-      let cpu = measureKeys(
-        String(repeating: "abcd ", count: 13).map(String.init), on: view, interval: 0.02)
+      XCTAssertTrue(surface.cursorSelections.allSatisfy { $0.length == 0 }, "前提: 選択を畳んでから測る")
+      let cpu = measureMultiCursorKeystrokes(opened, view: view, baseLength: baseLength)
       reportPerf("wrapped cursors \(cursors)", "multi-cursor keystroke-main", cpu, digits: 2)
       assertKeystrokeGate(
         cpu, medianLimit: medianLimit, p95Limit: p95Limit, "\(expected) 本: 折り返した行の打鍵 1 回")
@@ -126,17 +118,42 @@ extension EditorTypingPerfTests {
     }
   }
 
-  private func restoreMultiCursor(
-    _ opened: OpenedEditor, view: MetalTextView, baseLength: Int, matches: Int
+  private func measureMultiCursorKeystrokes(
+    _ opened: OpenedEditor, view: MetalTextView, baseLength: Int, matches: Int? = nil
+  ) -> [Double] {
+    view.keyDown(with: .key("a", []))
+    rewindMultiCursor(opened, view: view, baseLength: baseLength, matches: matches)
+    let keys = Array("abcd ").map(String.init)
+    var cpu: [Double] = []
+    for _ in 0..<13 {
+      cpu += measureKeys(keys, on: view, interval: 0.02)
+      if let matches {
+        XCTAssertEqual(opened.pane.search.matches.count, matches, "前提: 打鍵中も検索一致を維持する")
+      }
+      rewindMultiCursor(opened, view: view, baseLength: baseLength, matches: matches)
+    }
+    return cpu
+  }
+
+  private func rewindMultiCursor(
+    _ opened: OpenedEditor, view: MetalTextView, baseLength: Int, matches: Int?
   ) {
     let document = opened.document
-    while view.undoManager?.canUndo == true { view.undo(nil) }
+    while document.text.length > baseLength, view.undoManager?.canUndo == true {
+      view.undo(nil)
+    }
     XCTAssertEqual(document.text.length, baseLength)
     document.surface.markUndoBoundary()
-    opened.pane.search.seed("")
-    opened.pane.search.seed("offset")
-    pumpMain(
-      until: { opened.pane.search.matches.count == matches }, timeout: 60, "検索一致が復元される")
+    if let matches {
+      if opened.pane.search.matches.count != matches {
+        opened.pane.search.seed("")
+        opened.pane.search.seed("offset")
+        pumpMain(
+          until: { opened.pane.search.matches.count == matches }, timeout: 60, "検索一致が復元される")
+      } else {
+        opened.pane.search.refreshDelay.cancel()
+      }
+    }
     RunLoop.main.run(until: Date().addingTimeInterval(0.02))
   }
 
