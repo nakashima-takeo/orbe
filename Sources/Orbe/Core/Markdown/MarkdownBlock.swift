@@ -106,13 +106,19 @@ enum MarkdownSoftBreak: Sendable, Equatable {
   case newline
 }
 
+enum MarkdownInlineBoundary: Sendable, Equatable {
+  case none
+  case character(Character)
+  case element
+}
+
 protocol MarkdownLinkResolver {
   associatedtype Link: Sendable & Equatable
   mutating func beginInlineContainer()
   mutating func resolveDestination(_ raw: String) -> Link?
   mutating func resolveInlineCode(_ code: String) -> Link?
   mutating func detectLinks(
-    in text: String, continuesBefore: Bool, continuesAfter: Bool
+    in text: String, before: MarkdownInlineBoundary, after: MarkdownInlineBoundary
   ) -> [(range: Range<String.Index>, link: Link)]
 }
 
@@ -120,7 +126,7 @@ extension MarkdownLinkResolver {
   mutating func beginInlineContainer() {}
   mutating func resolveInlineCode(_ code: String) -> Link? { nil }
   mutating func detectLinks(
-    in text: String, continuesBefore: Bool, continuesAfter: Bool
+    in text: String, before: MarkdownInlineBoundary, after: MarkdownInlineBoundary
   ) -> [(range: Range<String.Index>, link: Link)] { [] }
 }
 

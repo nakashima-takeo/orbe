@@ -38,6 +38,35 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
     }
   }
 
+  func testFormattedBoundaryPaths() {
+    let comments = String(repeating: "<!-- c -->", count: 2_000)
+    let cases: [(String, [String])] = [
+      ("**Sources/<!-- note -->**…/Foo.swift", []),
+      ("**Sources/**…/Foo.swift", []),
+      ("docs/…**<!-- note -->/etc/hosts**", []),
+      ("docs/…**/etc/hosts**", []),
+      ("**Sources/<!-- note -->**…**<!-- note -->/etc/hosts**", []),
+      ("**Sources/<!-- note -->**<!-- outer -->…/Foo.swift", []),
+      ("docs/…<!-- outer -->**<!-- note -->/etc/hosts**", []),
+      ("~~**Sources/<!-- note -->**~~…/Foo.swift", []),
+      ("docs/…***<!-- note -->/etc/hosts***", []),
+      ("**Sources/<!-- note -->***…/Foo.swift*", []),
+      ("**Sources/<!-- note -->**`b`", []),
+      ("`a`**<!-- note -->/etc/hosts**", []),
+      ("参照: **<!-- note -->/etc/hosts**", ["/etc/hosts → /etc/hosts"]),
+      ("参照: **Sources/<!-- note -->** です", ["Sources/ → Sources/"]),
+      ("（**Sources/<!-- note -->**）", ["Sources/ → Sources/"]),
+      ("場所:**<!-- note -->/abs/a.swift**", ["/abs/a.swift → /abs/a.swift"]),
+      ("**Sources/<!-- note -->**\n…/Foo.swift", ["Sources/ → Sources/"]),
+      ("**Sources/\(comments)**\(comments)…/Foo.swift", []),
+      ("docs/…\(comments)**\(comments)/etc/hosts**", []),
+      ("参照: \(comments)**\(comments)/etc/hosts**", ["/etc/hosts → /etc/hosts"]),
+    ]
+    for (text, expected) in cases {
+      XCTAssertEqual(localPaths(in: text), expected, text)
+    }
+  }
+
   func testInlineCodeAndExplicitDestinations() {
     let cases: [(String, [String])] = [
       ("`docs/設計 書.md:12`", ["docs/設計 書.md:12 → docs/設計 書.md L12"]),
