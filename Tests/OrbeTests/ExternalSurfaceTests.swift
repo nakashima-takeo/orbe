@@ -43,13 +43,7 @@ final class ExternalSurfaceTests: OrbeTestCase {
 
   func testEnvironmentGivenToALaunchDoesNotReachLaterLaunches() throws {
     let name = "ORBE_TEST_LAUNCH"
-    let userConfig = try XCTUnwrap(Config.userFileURLOverride)
-    try "env = \(name)=configured\n".write(to: userConfig, atomically: true, encoding: .utf8)
-    Ghostty.shared.reloadConfig()
-    addTeardownBlock {
-      try FileManager.default.removeItem(at: userConfig)
-      Ghostty.shared.reloadConfig()
-    }
+    try useUserConfig("env = \(name)=configured\n")
 
     for round in 1...3 {
       let given = "given \(round)"

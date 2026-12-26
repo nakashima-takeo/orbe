@@ -20,12 +20,6 @@ final class SurfaceClipboardTests: OrbeTestCase {
     if let text { Ghostty.pasteboard.setString(text, forType: .string) }
   }
 
-  private func useUserConfig(_ contents: String) throws {
-    let userConfig = try XCTUnwrap(Config.userFileURLOverride)
-    try contents.write(to: userConfig, atomically: true, encoding: .utf8)
-    Ghostty.shared.reloadConfig()
-  }
-
   private static let commandA = PhysicalKey(
     keyCode: kVK_ANSI_A, characters: "a", unmodified: "a", modifiers: .command)
   private static let commandC = PhysicalKey(
