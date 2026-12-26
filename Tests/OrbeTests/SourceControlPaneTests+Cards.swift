@@ -6,24 +6,26 @@ import XCTest
 
 extension SourceControlPaneTests {
   func dockItemFrames(_ hosted: Hosted) -> [CGRect] {
-    hosted.pane.layoutSubtreeIfNeeded()
-    flush(hosted.window)
-    return hosted.pane.dockHost.itemFrames
+    dockItemFrames(hosted.pane, in: hosted.window)
+  }
+
+  func dockItemFrames(_ hosted: RootHosted) -> [CGRect] {
+    dockItemFrames(hosted.pane, in: hosted.window)
+  }
+
+  private func dockItemFrames(_ pane: EditorPaneView, in window: NSWindow) -> [CGRect] {
+    pane.layoutSubtreeIfNeeded()
+    flush(window)
+    return pane.dockHost.itemFrames
   }
 
   func testAFailureShowsTheFailureCardAndItsCloseClearsIt() throws {
-    let repo = try TempGitRepo()
-    repo.addOrigin()
-    XCTAssertTrue(repo.git(["branch", "--unset-upstream"]).isSuccess)
-    let hosted = host(repo)
+    let hosted = try hostPlain()
     let control = hosted.scm.control
     let dock = hosted.pane.dockHost
-    hosted.pane.popup.close(.escape)
     placeOffscreen(hosted.window)
-    pumpMain(until: { hosted.scm.branch != nil && hosted.scm.branch?.upstream == nil }, "ブランチ")
 
-    control.pull()
-    pumpMain(until: { control.failure != nil }, "プルの失敗")
+    control.reportFailure(.pull, cause: .git(.noUpstream))
     let card = try XCTUnwrap(dockItemFrames(hosted).first, "失敗が立った時点で、失敗の札が出ている")
 
     let inset = Theme.Layout.editorCardClosePad + Theme.Layout.editorCardClose / 2
@@ -60,37 +62,22 @@ extension SourceControlPaneTests {
     hang.release()
   }
 
-  private func hostWithAFailingCommit() throws -> Hosted {
-    let repo = try TempGitRepo()
-    try repo.write("a.txt", "edited\n")
-    XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
-    let hook = repo.dir.appendingPathComponent(".git/hooks/pre-commit")
-    try Data("#!/bin/sh\nexit 1\n".utf8).write(to: hook)
-    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
-    let hosted = host(repo)
-    pumpMain(until: { hosted.scm.changes.staged.count == 1 }, "ステージ済みの行")
-    hosted.scm.control.message = "wip"
-    return hosted
-  }
-
   func testACommitFailureWhileThePopupIsOpenStaysOutOfTheCards() throws {
-    let hosted = try hostWithAFailingCommit()
+    let hosted = try hostPlain(opensPopup: true)
     let control = hosted.scm.control
 
-    hosted.scm.commitSnapshot().commit()
-    pumpMain(until: { control.failure != nil }, "コミットの失敗")
-    XCTAssertTrue(hosted.pane.popup.isOpen, "前提: 失敗したコミットのポップアップは開いたまま")
+    control.reportFailure(.commit, cause: .git(.reason("pre-commit failed")))
+    XCTAssertTrue(hosted.pane.popup.isOpen, "前提: ポップアップは開いたまま")
     XCTAssertEqual(dockItemFrames(hosted).count, 1, "置き場にはポップアップだけ")
   }
 
   func testACommitFailureWhileThePopupIsClosedShowsTheFailureCardUntilItReopens() throws {
-    let hosted = try hostWithAFailingCommit()
+    let hosted = try hostPlain()
     let control = hosted.scm.control
     let popup = hosted.pane.commitPopup
-    popup.close(.escape)
+    XCTAssertFalse(popup.isOpen, "前提: ポップアップは閉じている")
 
-    hosted.scm.commitSnapshot().commit()
-    pumpMain(until: { control.failure != nil }, "コミットの失敗")
+    control.reportFailure(.commit, cause: .git(.reason("pre-commit failed")))
     XCTAssertEqual(
       dockItemFrames(hosted).count, 1,
       "失敗が立った時点で、失敗の札が出ている。この時点で出ていなければ、同じ時点で札が出ないことを確かめる"
@@ -103,16 +90,10 @@ extension SourceControlPaneTests {
   }
 
   func testTheCardsStayBelowTheDiffHeaderOfTheBody() throws {
-    let repo = try TempGitRepo()
-    repo.addOrigin()
-    XCTAssertTrue(repo.git(["branch", "--unset-upstream"]).isSuccess)
-    let hosted = host(repo)
+    let hosted = try hostPlain()
     let pane = hosted.pane
     let control = hosted.scm.control
-    pane.popup.close(.escape)
-    pumpMain(until: { hosted.scm.branch != nil && hosted.scm.branch?.upstream == nil }, "ブランチ")
-    control.pull()
-    pumpMain(until: { control.failure != nil }, "プルの失敗")
+    control.reportFailure(.pull, cause: .git(.noUpstream))
     XCTAssertNil(pane.diff, "前提: 本体は差分でない")
     func card() throws -> NSRect {
       pane.convert(try XCTUnwrap(dockItemFrames(hosted).first, "失敗の札"), from: pane.dockHost)
@@ -123,10 +104,8 @@ extension SourceControlPaneTests {
     XCTAssertTrue(try card().contains(point), "前提: 帯が無い間、札はバーのすぐ下から並ぶ")
     XCTAssertTrue(hit(point)?.isDescendant(of: pane.dockHost) == true, "帯が無い間、その点は札が受ける")
 
-    try repo.write("a.txt", "edited\n")
-    pumpMain(until: { hosted.scm.changes.changes.count == 1 }, "変更の行")
-    hosted.scm.click(try row(hosted, .changes, "a.txt"), in: hosted.scm.layout)
-    pumpMain(until: { pane.diff != nil }, "本体が差分になる")
+    try pane.openDiff(EditorDiff.Key(root: hosted.root, path: "a.txt", kind: .staged))
+    XCTAssertNotNil(pane.diff, "本体が差分になる")
     XCTAssertNotNil(control.failure, "前提: 失敗の札は出たまま")
     let bandBottom = pane.bodyRect.minY + Theme.Layout.editorDiffHeader
     XCTAssertGreaterThanOrEqual(try card().minY, bandBottom - 0.5, "札は帯の下から並ぶ")

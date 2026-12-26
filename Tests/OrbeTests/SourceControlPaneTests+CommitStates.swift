@@ -236,27 +236,6 @@ extension SourceControlPaneTests {
     pumpMain(until: { pane.shell.canOpenItemList }, "復帰後は ⌘P が開ける")
   }
 
-  private struct RootHosted {
-    let tab: WorkspaceTab
-    let pane: EditorPaneView
-    let window: NSWindow
-    @MainActor var scm: ScmPanel { pane.scm }
-  }
-
-  private func host(root: String) -> RootHosted {
-    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    tab.group.editor.selectScreen(.files)
-    let pane = tab.group.view.editor
-    let window = OrbeWindowFake(
-      contentRect: NSRect(x: 0, y: 0, width: 900, height: 400), styleMask: [.borderless],
-      backing: .buffered, defer: false)
-    window.contentView = pane
-    pane.layoutSubtreeIfNeeded()
-    holdUntilTestEnds(window)
-    pane.switchScreen(.changes)
-    return RootHosted(tab: tab, pane: pane, window: window)
-  }
-
   private func allTexts(in picture: ZonePicture) -> [String] {
     var result: [String] = []
     for (_, layer) in picture.layers {

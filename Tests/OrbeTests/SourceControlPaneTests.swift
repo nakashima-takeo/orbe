@@ -252,8 +252,16 @@ final class SourceControlPaneTests: OrbeTestCase {
 }
 
 extension SourceControlPaneTests {
-  func host(_ repo: TempGitRepo, showsPanel: Bool = true) -> Hosted {
-    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+  struct RootHosted {
+    let root: String
+    let tab: WorkspaceTab
+    let pane: EditorPaneView
+    let window: NSWindow
+    @MainActor var scm: ScmPanel { pane.scm }
+  }
+
+  func host(root: String, showsPanel: Bool = true, opensPopup: Bool = false) -> RootHosted {
+    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     tab.group.editor.selectScreen(.files)
     let pane = tab.group.view.editor
     let window = OrbeWindowFake(
@@ -264,9 +272,20 @@ extension SourceControlPaneTests {
     holdUntilTestEnds(window)
     if showsPanel {
       pane.switchScreen(.changes)
-      pane.commitPopup.open()
+      if opensPopup { pane.commitPopup.open() }
     }
-    return Hosted(repo: repo, tab: tab, pane: pane, window: window)
+    return RootHosted(root: root, tab: tab, pane: pane, window: window)
+  }
+
+  func hostPlain(opensPopup: Bool = false) throws -> RootHosted {
+    let dir = TestScratch.caseDir.appendingPathComponent("plain-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return host(root: dir.path, showsPanel: true, opensPopup: opensPopup)
+  }
+
+  func host(_ repo: TempGitRepo, showsPanel: Bool = true) -> Hosted {
+    let hosted = host(root: repo.root, showsPanel: showsPanel, opensPopup: showsPanel)
+    return Hosted(repo: repo, tab: hosted.tab, pane: hosted.pane, window: hosted.window)
   }
 
   func row(_ hosted: Hosted, _ section: ScmSection, _ path: String) throws -> Int {
