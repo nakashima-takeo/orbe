@@ -29,6 +29,18 @@ struct HarnessModelPairView: View {
           .lineLimit(1)
           .fixedSize(horizontal: true, vertical: false)
       }
+      if let effort = parts.effort {
+        Text(verbatim: "·")
+          .font(Font(font as CTFont))
+          .foregroundStyle(modelColor)
+          .fixedSize()
+        HarnessSearchableText(string: effort)
+          .harnessSearchPart(.effort)
+          .font(Font(font as CTFont))
+          .foregroundStyle(modelColor)
+          .lineLimit(1)
+          .fixedSize(horizontal: true, vertical: false)
+      }
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(parts.plainText)

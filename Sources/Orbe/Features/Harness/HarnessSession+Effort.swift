@@ -13,6 +13,15 @@ extension HarnessSession {
     return desiredEffort
   }
 
+  var usedEffort: String? {
+    guard let connection else {
+      return transcript.committed.lastUsedEffort(kind: kind, model: currentModel)
+    }
+    let reported = connection.reportedConfig()
+    guard (reported.model?.currentValue ?? currentModel) == currentModel else { return nil }
+    return reported.effort?.value
+  }
+
   func effortRule(_ scene: HarnessEffortRule.Scene) -> HarnessEffortRule {
     HarnessEffortRule(scene: scene, policy: host?.effortPolicy ?? HarnessEffortPolicy())
   }
@@ -35,5 +44,16 @@ extension HarnessSession {
     effortQuery = nil
     host?.onSessionStateChanged(self)
     return value
+  }
+}
+
+extension [HarnessEntry] {
+  func lastUsedEffort(kind: HarnessAgentKind, model: String?) -> String? {
+    for entry in reversed() {
+      if case .outcome(.completed(_, _, _, let meta?)) = entry {
+        return meta.kind == kind && meta.model == model ? meta.effort : nil
+      }
+    }
+    return nil
   }
 }

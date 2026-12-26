@@ -271,6 +271,7 @@ final class HarnessSession {
       role: role,
       roleSource: roleSource,
       model: currentModel,
+      effort: usedEffort,
       agentSessionId: agentSessionId,
       state: state(hasPermission: hasPermission),
       waits: waits,

@@ -67,6 +67,7 @@ struct HarnessSessionSnapshot: Equatable, Sendable {
   let role: String?
   let roleSource: HarnessRoleSource?
   let model: String?
+  let effort: String?
   let agentSessionId: String?
   let state: HarnessSessionState
   let waits: [HarnessWait]
