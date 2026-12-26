@@ -22,7 +22,6 @@ final class HostTerminalConnection: @unchecked Sendable {
 
   private let receiveQueue = DispatchQueue(
     label: "dev.orbe.host-terminal.receive", qos: .userInitiated)
-  private let sendQueue = DispatchQueue(label: "dev.orbe.host-terminal.send", qos: .userInitiated)
   private let connection: FramedConnection
   private let onEvent: (Event) -> Void
   private var hasEnded = false
@@ -30,19 +29,22 @@ final class HostTerminalConnection: @unchecked Sendable {
   private var onScreenMessage: ((HostMessage) -> Void)?
   private var awaitsScreen = false
   private var unshownExit: ShellExit?
+  private let lock = NSLock()
   private var readableEncoding = ScreenEncoding.vt
   private var requestsBeforeAttach: [Request]? = []
 
   init(descriptor: Int32, onEvent: @escaping (Event) -> Void) {
     self.onEvent = onEvent
     connection = FramedConnection(
-      descriptor: descriptor, receiveQueue: receiveQueue, sendQueue: sendQueue)
+      descriptor: descriptor, receiveQueue: receiveQueue,
+      sendQueue: DispatchQueue(label: "dev.orbe.host-terminal.send", qos: .userInitiated))
     connection.begin(
       onFrame: { [weak self] in self?.receive($0) },
       onClose: { [weak self] in self?.receiveEnd() })
   }
 
   deinit {
+    sendRequestsBeforeAttach()
     connection.close()
   }
 
@@ -79,6 +81,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   func close() {
     dispatchPrecondition(condition: .onQueue(.main))
     hasEnded = true
+    sendRequestsBeforeAttach()
     connection.close()
   }
 
@@ -103,7 +106,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   }
 
   private func send(_ request: @escaping Request) {
-    sendQueue.async { [self] in
+    lock.withLock {
       if requestsBeforeAttach == nil {
         connection.send(request(readableEncoding).frames)
       } else {
@@ -113,10 +116,9 @@ final class HostTerminalConnection: @unchecked Sendable {
   }
 
   private func sendRequestsBeforeAttach() {
-    sendQueue.async { [self] in
-      let requests = requestsBeforeAttach ?? []
+    lock.withLock {
+      requestsBeforeAttach?.forEach { connection.send($0(readableEncoding).frames) }
       requestsBeforeAttach = nil
-      requests.forEach { connection.send($0(readableEncoding).frames) }
     }
   }
 
@@ -125,7 +127,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     switch message {
     case .hello(let commit):
       if let commit, commit == TerminalSettings.ghosttyCommit {
-        sendQueue.async { [self] in readableEncoding = .snapshot }
+        lock.withLock { readableEncoding = .snapshot }
       }
     case .attached:
       isAttached = true

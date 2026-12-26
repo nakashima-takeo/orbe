@@ -6,6 +6,8 @@ public enum UnixSocket {
   public static func listen(at path: String) throws(POSIXError) -> Int32 {
     let descriptor = try open()
     do throws(POSIXError) {
+      // 受け付けたソケットにも引き継がれる。相手が先に閉じると、受け付けた後には設定できない。
+      try prepare(descriptor)
       try check(withAddress(of: path) { bind(descriptor, $0, $1) })
       // listen の前は誰もつなげないので、権限を絞る前につながれることは無い。
       try check(chmod(path, 0o600))
@@ -34,7 +36,6 @@ public enum UnixSocket {
     try check(descriptor)
     do throws(POSIXError) {
       try check(fcntl(descriptor, F_SETFD, FD_CLOEXEC))
-      try prepare(descriptor)
     } catch {
       close(descriptor)
       throw error
