@@ -288,3 +288,63 @@ final class UpdateNotesTests: OrbeTestCase {
       ["HTTP", "HTTPS", "Mail", "http://bare.example/1", "https://bare.example/2"])
   }
 }
+
+extension UpdateNotesTests {
+  func testBareURLsHandleJapanesePunctuationMarkdownSymbolsAndCaseInsensitiveSchemes() throws {
+    let markdown = """
+      参照（https://example.org/path）。「https://ja.wikipedia.org/wiki/日本語」 \
+      https://en.wikipedia.org/wiki/Foo_(bar) \
+      https://docs.python.org/3/library/__main__.html \
+      https://example.com/a*b*c \
+      https://example.com/a~b~c \
+      https://example.com/?a=1&copy;=2 \
+      **https://example.org/bold** \
+      HTTPS://example.org/upper \
+      mailto:support@example.com \
+      MAILTO:a_b_c@example.com \
+      support@example.com \
+      ![https://img.example/alt](https://img.example/a.png) \
+      <!-- https://comment.example/hidden --> \
+      `https://code.example/__main__.html`
+
+      ```
+      https://fence.example/__main__.html
+      ```
+      """
+    let notes = UpdateNotes(markdown: markdown)
+    guard case .paragraph(let runs) = try XCTUnwrap(notes.sections.first?.blocks.first) else {
+      return XCTFail("段落が解析される必要がある")
+    }
+    let linked = runs.compactMap { run in
+      run.link.map { (run.text, $0.absoluteString, run.style) }
+    }
+    let expected: [(String, String)] = [
+      ("https://example.org/path", "https://example.org/path"),
+      (
+        "https://ja.wikipedia.org/wiki/日本語",
+        "https://ja.wikipedia.org/wiki/%E6%97%A5%E6%9C%AC%E8%AA%9E"
+      ),
+      ("https://en.wikipedia.org/wiki/Foo_(bar)", "https://en.wikipedia.org/wiki/Foo_(bar)"),
+      (
+        "https://docs.python.org/3/library/__main__.html",
+        "https://docs.python.org/3/library/__main__.html"
+      ),
+      ("https://example.com/a*b*c", "https://example.com/a*b*c"),
+      ("https://example.com/a~b~c", "https://example.com/a~b~c"),
+      ("https://example.com/?a=1&copy;=2", "https://example.com/?a=1&copy;=2"),
+      ("https://example.org/bold", "https://example.org/bold"),
+      ("HTTPS://example.org/upper", "HTTPS://example.org/upper"),
+      ("mailto:support@example.com", "mailto:support@example.com"),
+      ("MAILTO:a_b_c@example.com", "MAILTO:a_b_c@example.com"),
+    ]
+    XCTAssertEqual(linked.map(\.0), expected.map(\.0))
+    XCTAssertEqual(linked.map(\.1), expected.map(\.1))
+    let boldLink = try XCTUnwrap(linked.first { $0.0 == "https://example.org/bold" })
+    XCTAssertEqual(boldLink.2, [.strong], "強調記号で囲んだ裸 URL は太字を維持する")
+    XCTAssertFalse(runs.plainText.contains("comment.example"), "HTML コメントは除去する")
+    guard case .codeBlock(_, let fenced) = notes.sections.first?.blocks.last else {
+      return XCTFail("コードブロックが保持される必要がある")
+    }
+    XCTAssertEqual(fenced, "https://fence.example/__main__.html")
+  }
+}

@@ -143,4 +143,34 @@ final class DecorTests: XCTestCase {
       urls("https://例.jp/パス"), ["https://例.jp/パス"],
       "非 ASCII 文字も符号化せず元記述文字列のまま返す")
   }
+
+  func testJapaneseDelimitersCaseInsensitiveSchemesAndMailto() {
+    let japanese =
+      "参照（https://example.org/path）。「https://example.org/q」"
+      + "とhttps://example.org/a、https://example.org/b（補足）"
+    XCTAssertEqual(
+      urls(japanese),
+      [
+        "https://example.org/path", "https://example.org/q",
+        "https://example.org/a", "https://example.org/b",
+      ])
+    XCTAssertEqual(
+      urls("https://ja.wikipedia.org/wiki/日本語 と (https://en.wikipedia.org/wiki/Foo_(bar))"),
+      [
+        "https://ja.wikipedia.org/wiki/日本語", "https://en.wikipedia.org/wiki/Foo_(bar)",
+      ])
+    let mixedSchemes =
+      "HTTPS://example.org/path MAILTO:support@example.com "
+      + "mailto:a@b.jp support@example.com mailto:foo"
+    XCTAssertEqual(
+      urls(mixedSchemes, schemes: [.web, .mailto]),
+      [
+        "HTTPS://example.org/path", "MAILTO:support@example.com", "mailto:a@b.jp",
+      ])
+    XCTAssertEqual(
+      urls("mailto:support@example.com", schemes: .all), [],
+      ".all 単独では既存の契約通り mailto: を検出しない")
+    XCTAssertTrue(LinkDetector.mayContainLinks("MAILTO:a@b.com".utf16, schemes: [.web, .mailto]))
+    XCTAssertFalse(LinkDetector.mayContainLinks("mailto:a@b.com".utf16, schemes: .all))
+  }
 }
