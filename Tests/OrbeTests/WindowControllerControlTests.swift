@@ -106,6 +106,29 @@ final class WindowControllerControlTests: OrbeTestCase {
     XCTAssertEqual(err.code, -32602, "invalid scope の invalid params")
   }
 
+  func testRemoveWorkspacePreservesPaletteFilterAndClampsOnlyPastTheLastRow() throws {
+    let wc = try restore(
+      activeWorkspace: 0, [tabbed("main"), tabbed("api-a"), tabbed("api-b"), tabbed("api-c")])
+    let first = wc.workspaces[1].id
+    let second = wc.workspaces[2].id
+    wc.showWorkspacePalette()
+    let render = try XCTUnwrap(wc.model.workspacePalette?.render)
+    render.query = "api"
+    render.onQueryChange()
+    render.onDown()
+
+    _ = try wc.controlRemoveWorkspace(workspaceId: first).get()
+    XCTAssertEqual(render.query, "api")
+    XCTAssertEqual(render.rows.dropLast().map(\.label), ["api-b", "api-c"])
+    XCTAssertEqual(render.selected, 1)
+
+    render.onJumpBottom()
+    _ = try wc.controlRemoveWorkspace(workspaceId: second).get()
+    XCTAssertEqual(render.query, "api")
+    XCTAssertEqual(render.rows.dropLast().map(\.label), ["api-c"])
+    XCTAssertEqual(render.selected, render.rows.count - 1)
+  }
+
   func testRemoveLastRegularWorkspaceIsRejected() throws {
     let wc = try restore(activeWorkspace: 0, [tabbed("solo")])
     let id = try XCTUnwrap(workspaceUUID(row(wc, name: "solo")?["id"]))
