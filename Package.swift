@@ -71,8 +71,11 @@ let package = Package(
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(
+      name: "OrbePtySpawn"
+    ),
+    .target(
       name: "OrbeTerminalHost",
-      dependencies: ["GhosttyVt", "OrbeTerminalCore"],
+      dependencies: ["GhosttyVt", "OrbePtySpawn", "OrbeTerminalCore"],
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(
