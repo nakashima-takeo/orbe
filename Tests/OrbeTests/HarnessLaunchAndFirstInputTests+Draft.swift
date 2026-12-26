@@ -212,6 +212,47 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertFalse(body.isConnecting)
   }
 
+  func testDraftOffersTheListItsCLILastSentInTheSameFolderWithoutConnecting() throws {
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandClaude] =
+      fakeACPCommand() + #" --commands-json '[{"name":"deploy","description":""}]'"#
+    global[SettingKeys.harnessAdapterCommandCodex] =
+      "'\(HarnessTestSupport.fakeACPPath)' --cli-style codex"
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let (_, connected) = try launchDraft(in: wc)
+    connected.composer.updateDraftFromUser("!say 接続")
+    connected.submitComposer()
+    pumpMain(until: { connected.liveHub != nil }, timeout: Support.timeout, "1 つ目の会話の接続が完了する")
+
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    window.isKey = true
+    let (body, stream) = try launchDraft(in: wc)
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return stream.focusCoordinator.activeFocus == .composer
+      },
+      timeout: Support.timeout, "2 つ目の会話の入力欄へフォーカスが移る")
+    let offered = {
+      stream.composer.slashCandidates.filter { $0.kind == .cliCommand(.claude) }.map(\.name)
+    }
+    stream.composer.updateDraftFromUser("/")
+    pumpMain(until: { !offered().isEmpty }, timeout: Support.timeout, "保存した一覧が候補に出る")
+    XCTAssertEqual(offered(), ["deploy"])
+
+    stream.actions.onSetDraftModel(nil, .codex)
+    XCTAssertEqual(stream.composer.slashCandidates.map(\.name), ["model"], "ほかの CLI の一覧は出さない")
+    stream.actions.onSetDraftModel(nil, .claude)
+    XCTAssertEqual(offered(), ["deploy"])
+    XCTAssertFalse(body.isConnecting)
+    XCTAssertNil(stream.liveHub)
+  }
+
   func testFreshConnectExitKeepsSelectedCLIWhenAdaptersChangeWhileConnecting() throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()

@@ -144,42 +144,55 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertFalse(composer.isSlashPopupOpen, "Esc 後の非同期完了で同一トークンの補完を復活させない")
   }
 
-  func testCLICommandsFollowOrbeSkillsWithoutRepeatingTheirNames() {
-    var names = ["compact", "deploy", "model", "status", "$pdf"]
+  func testLiveCandidatesPlaceTheListOfTheConnectedCLIAfterOrbeSkills() throws {
+    let list = { (names: [String]) in
+      "[" + names.map { #"{"name":"\#($0)","description":""}"# }.joined(separator: ",") + "]"
+    }
     let gate = AsyncGate()
-    let actions = HarnessStreamActions(
-      loadCLICommands: { _, _ in names.map { .init(name: $0, description: "説明 \($0)") } },
-      loadTrustedSkills: { _ in
-        _ = await gate.wait(resumeOnCancel: false)
-        return [
-          HarnessExtensionRuntimeSkill(
-            name: .init(plugin: nil, localName: "deploy"), source: .user, directoryPath: "/d",
-            description: "deploy", body: "", overridesUser: false)
-        ]
-      })
-    let stream = DesignSceneFixtures.harnessDraftModel(kind: .codex, actions: actions)
-    stream.focusCoordinator.setSimulatedFocus(.composer)
-    let composer = stream.composer
-    defer { stream.cancelBackgroundWork() }
+    defer { gate.release() }
+    let actions = HarnessStreamActions(loadTrustedSkills: { _ in
+      _ = await gate.wait(resumeOnCancel: false)
+      return [
+        HarnessExtensionRuntimeSkill(
+          name: .init(plugin: nil, localName: "deploy"), source: .user, directoryPath: "/d",
+          description: "deploy", body: "", overridesUser: false)
+      ]
+    })
+    let live = try makeLiveStream(
+      actions: actions, kind: .codex,
+      launcher: Support.fakeLauncher(
+        defaultArgs: ["--commands-json", list(["compact", "deploy", "model", "$pdf"])]))
+    let composer = live.stream.composer
+    defer {
+      live.stream.cancelBackgroundWork()
+      live.body.detachForClose()
+      Support.shutdown(live.hub)
+    }
+    live.stream.focusCoordinator.setSimulatedFocus(.composer)
+    pumpMain(
+      until: { !live.hub.rootSession.cliCommands.isEmpty }, timeout: Support.timeout, "一覧が届く")
 
     composer.updateDraftFromUser("/")
-    XCTAssertEqual(composer.slashCandidates.map(\.name), ["model"])
+    XCTAssertEqual(
+      composer.slashCandidates.map(\.name), ["model"], "同じ名前の Orbe スキルがあるか分かるまで、CLI のコマンドを出さない")
     gate.release()
-    pumpMain(until: { composer.slashCandidates.count > 1 })
+    pumpMain(until: { composer.slashCandidates.count > 2 }, timeout: Support.timeout)
     XCTAssertEqual(composer.slashCandidates.map(\.name), ["model", "deploy", "compact", "pdf"])
     XCTAssertEqual(
       composer.slashCandidates.suffix(3).map(\.kind),
       [.skill(source: .user, overridesUser: false), .cliCommand(.codex), .cliCommand(.codex)])
 
     composer.moveSlashSelection(delta: -1)
-    names.insert("review", at: 0)
-    stream.syncRuntimeSnapshot()
+    live.hub.submitHuman(
+      "!commands-update " + list(["review", "compact", "$pdf"]) + "\n!hang")
+    pumpMain(
+      until: { composer.slashCandidates.contains { $0.name == "review" } },
+      timeout: Support.timeout, "開いたままの候補に、送り直された一覧が出る")
     XCTAssertEqual(
       composer.slashCandidates.map(\.name), ["model", "deploy", "review", "compact", "pdf"])
-    XCTAssertEqual(composer.slashSelectedIndex, 4, "一覧が届いても、選んだ項目を選んだままにする")
 
     composer.completeSlashSelection(via: .enter)
-    XCTAssertEqual(composer.draft, "/pdf ")
+    XCTAssertEqual(composer.draft, "/pdf ", "一覧が届いても、選んだ項目を選んだままにする")
   }
 
   private func verifySameQueryAsyncExplicitAndImplicitSelection() {
