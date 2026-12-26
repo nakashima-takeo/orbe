@@ -109,9 +109,10 @@ extension WindowControllerAgentLaunchCommandTests {
     var wsBOverride = SettingsLayer()
     wsBOverride[SettingKeys.agentCommandCodex] = "WSB=1 my-codex --no-daemon"
     wsBOverride[SettingKeys.defaultAgent] = AgentLaunchOption.harnessCommand
+    let wc = try launch(wsBOverride: wsBOverride)
     wsBOverride[SettingKeys.harnessFallbackThreshold] = .percent85
     wsBOverride[SettingKeys.harnessFallbackOverage] = .afterPlan
-    let wc = try launch(wsBOverride: wsBOverride)
+    wc.workspaces[1].settingsOverride = wsBOverride
 
     let list = try XCTUnwrap(
       try wc.controlConfigList(workspaceId: wsBId).get() as? [String: Any])
