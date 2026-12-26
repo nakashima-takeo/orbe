@@ -13,13 +13,14 @@ enum HarnessPromptSectionKind: Equatable, Hashable, Sendable {
   case workspaceInstruction
   case skills
   case roles
+  case modelPriorityNotes
   case roleBody(HarnessRoleIdentity)
 
   var isInstructionLayer: Bool {
     switch self {
     case .globalInstruction, .sharedInstruction, .repositoryInstruction, .workspaceInstruction:
       true
-    case .baseTemplate, .skills, .roles, .roleBody:
+    case .baseTemplate, .skills, .roles, .modelPriorityNotes, .roleBody:
       false
     }
   }
@@ -29,7 +30,7 @@ enum HarnessPromptSectionKind: Equatable, Hashable, Sendable {
     case .skills, .roles:
       true
     case .baseTemplate, .globalInstruction, .sharedInstruction, .repositoryInstruction,
-      .workspaceInstruction, .roleBody:
+      .workspaceInstruction, .modelPriorityNotes, .roleBody:
       false
     }
   }
@@ -49,6 +50,7 @@ struct HarnessSystemPromptPreview: Equatable, Sendable {
   let sharedInstructions: HarnessCLISharedInstructionsSnapshot
   let skillCount: Int
   let roleCount: Int
+  let modelPriorityNoteCount: Int
   let roleUnavailableReason: String?
   let text: String
 }
@@ -179,6 +181,8 @@ extension HarnessPromptComposer {
     appendInstructionSections(
       into: &sections, context: context, workspaceId: workspaceId, config: config)
     appendCatalogSections(into: &sections, plan: plan)
+    let priorityNotes = makeModelPriorityNotesSection(plan: plan, config: config)
+    if let priorityNotes { sections.append(priorityNotes.section) }
     if let roleBody = plan.roleBodyDefinition.flatMap(makeRoleBodySection) {
       sections.append(roleBody)
     }
@@ -186,6 +190,7 @@ extension HarnessPromptComposer {
       kind: kind, role: plan.roleIdentity, repositoryTarget: context.repositoryTarget,
       sections: sections, sharedInstructions: context.sharedInstructions,
       skillCount: plan.skills.count, roleCount: plan.roles.count,
+      modelPriorityNoteCount: priorityNotes?.noteCount ?? 0,
       roleUnavailableReason: plan.roleUnavailableReason, text: assemble(sections: sections))
   }
 
@@ -237,6 +242,43 @@ extension HarnessPromptComposer {
       let lines = plan.roles.map(formatRoleLine).joined(separator: "\n")
       sections.append(.init(kind: .roles, text: "## 起動できる役割\n\n\(lines)", body: lines))
     }
+  }
+
+  private static func makeModelPriorityNotesSection(
+    plan: SessionPlan, config: HarnessConfigSnapshot
+  ) -> (section: HarnessPromptSection, noteCount: Int)? {
+    guard plan.hasAgentTool else { return nil }
+    let entries = config.globalFallbackPriority.map { candidate in
+      let note = HarnessTextSanitizer.sanitizeOptionalTitle(
+        candidate.note, limit: HarnessFallbackCandidate.maxNoteScalars)
+      return (candidate: candidate, note: note)
+    }
+    let noteCount = entries.count { $0.note != nil }
+    guard noteCount > 0 else { return nil }
+    let lines = entries.enumerated().map { index, entry in
+      let cli = markdownCodeSpan(entry.candidate.kind.rawValue)
+      let line = "\(index + 1). cli: \(cli), model: \(markdownCodeSpan(entry.candidate.model))"
+      return entry.note.map { "\(line) — \($0)" } ?? line
+    }
+    let body = """
+      `Agent` で子エージェントを新規起動する際のモデル優先順と用途メモです。\
+      `cli` と `model` は記載の原本の値を指定してください。
+
+      \(lines.joined(separator: "\n"))
+      """
+    let section = HarnessPromptSection(
+      kind: .modelPriorityNotes, text: "# 子エージェントのモデル使い分け（優先順）\n\n\(body)", body: body)
+    return (section, noteCount)
+  }
+
+  private static func markdownCodeSpan(_ value: String) -> String {
+    let scalars = value.unicodeScalars
+    let longestRun = scalars.split { $0 != "`" }.map(\.count).max() ?? 0
+    let fence = String(repeating: "`", count: longestRun + 1)
+    let edges = [scalars.first, scalars.last]
+    let losesEdgeSpaces = edges.allSatisfy { $0 == " " } && scalars.contains { $0 != " " }
+    let padding = edges.contains("`") || losesEdgeSpaces ? " " : ""
+    return fence + padding + value + padding + fence
   }
 
   private static func makeRoleBodySection(role: HarnessRoleDefinition) -> HarnessPromptSection? {

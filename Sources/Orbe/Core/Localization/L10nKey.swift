@@ -480,6 +480,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPreviewLayerShared
   case settingsHarnessPreviewLayerRepo
   case settingsHarnessPreviewLayerWorkspace
+  case settingsHarnessPreviewLayerModelPriority
+  case settingsHarnessPreviewModelNotesOne
+  case settingsHarnessPreviewModelNotesOther
   case settingsHarnessPreviewAppliedOne
   case settingsHarnessPreviewAppliedOther
   case settingsHarnessPreviewUnset
