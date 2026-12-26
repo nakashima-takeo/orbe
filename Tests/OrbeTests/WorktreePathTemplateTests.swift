@@ -112,4 +112,42 @@ final class WorktreePathTemplateTests: OrbeTestCase {
     XCTAssertNotNil(
       SettingChange(key: "worktree-dir", jsonValue: NSNull()), "null は解除（継承へ）として受理")
   }
+
+  func testCombiningMarksDoNotBypassSlugResolveValidateOrStandardization() {
+    XCTAssertEqual(WorktreePathTemplate.slug(forBranch: "feat/\u{0301}x"), "feat-\u{0301}x")
+    XCTAssertEqual(WorktreePathTemplate.slug(forBranch: "../\u{0308}evil"), "..-\u{0308}evil")
+    XCTAssertEqual(
+      WorktreePathTemplate.slug(forBranch: "\u{0600}/a/\u{FE0F}b"), "\u{0600}-a-\u{FE0F}b")
+
+    XCTAssertEqual(
+      WorktreePathTemplate.resolve(
+        template: "{repo_path}\u{0301}/{slug}\u{0301}", repoPath: "/parent/repo", slug: "s"),
+      "/parent/repo\u{0301}/s\u{0301}")
+    XCTAssertEqual(
+      WorktreePathTemplate.resolve(
+        template: "{parent}\u{0308}/{repo}\u{FE0F}/\u{0600}{slug}",
+        repoPath: "/parent/repo", slug: "s"),
+      "/parent\u{0308}/repo\u{FE0F}/\u{0600}s")
+
+    XCTAssertEqual(
+      WorktreePathTemplate.lexicallyStandardized("/a/b/../\u{0301}c"), "/a/\u{0301}c")
+    XCTAssertEqual(
+      WorktreePathTemplate.lexicallyStandardized("/\u{0301}a/./\u{0308}b"),
+      "/\u{0301}a/\u{0308}b")
+    XCTAssertEqual(
+      WorktreePathTemplate.lexicallyStandardized("/\u{0600}a/../b"), "/b")
+
+    XCTAssertEqual(
+      WorktreePathTemplate.validate("/wt/{\u{0301}bad}/{slug}"), .unknownToken("{\u{0301}bad}"))
+    XCTAssertEqual(
+      WorktreePathTemplate.validate("/wt/{bad}\u{0301}/{slug}"), .unknownToken("{bad}"))
+    XCTAssertEqual(
+      WorktreePathTemplate.validate("/wt/{\u{0301}unclosed/{slug}"),
+      .unknownToken("{\u{0301}unclosed/{slug}"))
+    XCTAssertNil(WorktreePathTemplate.validate("/wt/{slug}\u{0301}"))
+    XCTAssertNil(WorktreePathTemplate.validate("/\u{0301}wt/\u{0600}{slug}"))
+
+    XCTAssertTrue(WorktreePathTemplate.distinguishesRepository("/wt/{repo}\u{0301}/{slug}"))
+    XCTAssertTrue(WorktreePathTemplate.distinguishesRepository("{repo_path}\u{0301}/{slug}"))
+  }
 }

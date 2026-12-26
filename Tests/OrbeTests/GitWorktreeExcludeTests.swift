@@ -45,6 +45,28 @@ final class GitWorktreeExcludeTests: OrbeTestCase {
         worktreePath: "/g/orbe/a\nb/feat-x", worktreeRoot: "/g/orbe", parentIsNew: true))
   }
 
+  func testCombiningSlashAndNewlinesFollowUTF8Boundaries() {
+    let extend = GitWorktreeExclude.entry(
+      worktreePath: "/g/orbe/\u{0301}wt/feat-x", worktreeRoot: "/g/orbe", parentIsNew: true)
+    XCTAssertEqual(extend?.relativePath, "\u{0301}wt")
+    XCTAssertEqual(extend?.pattern, "/\u{0301}wt/")
+
+    let prepend = GitWorktreeExclude.entry(
+      worktreePath: "/g/orbe/\u{0600}wt/feat-x", worktreeRoot: "/g/orbe", parentIsNew: true)
+    XCTAssertEqual(prepend?.relativePath, "\u{0600}wt")
+
+    for badPath in [
+      "/g/orbe/a\r\nb/feat-x",
+      "/g/orbe/a\r\u{0301}b/feat-x",
+      "/g/orbe/a\n\u{0301}b/feat-x",
+      "/g/orbe/a\r\n\u{0308}b/feat-x",
+    ] {
+      XCTAssertNil(
+        GitWorktreeExclude.entry(worktreePath: badPath, worktreeRoot: "/g/orbe", parentIsNew: true),
+        badPath)
+    }
+  }
+
   private func makeCommonDir() throws -> URL {
     let dir = TestScratch.caseDir
       .appendingPathComponent("orbe-exclude-\(UUID().uuidString)")
