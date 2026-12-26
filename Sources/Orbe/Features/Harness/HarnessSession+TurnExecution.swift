@@ -145,7 +145,6 @@ extension HarnessSession {
       return true
     }
     if let cause = turnState.cancelled {
-      recoveryWait = nil
       finishTurn(.cancelled(cause), host: host)
       return true
     }

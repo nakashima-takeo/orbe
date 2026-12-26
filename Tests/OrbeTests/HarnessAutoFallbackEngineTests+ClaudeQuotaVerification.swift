@@ -279,11 +279,11 @@ extension HarnessAutoFallbackEngineTests {
                 executable: script, arguments: [name, reset, "100", "", behavior])
             }))
       }
-      hub.recordModelChoice(claudeDefaultChoice(name), for: .claude, isRecoveryVerification: true)
       let world = installSharedQuota(on: hub, in: runtime)
       world.exhaust(.codex)
       hub.submitHuman("!say 待機")
       pumpMain(until: { Probe.isWaitingRecovery(hub) }, "回復待ちへの移行")
+      hub.recordModelChoice(claudeDefaultChoice(name), for: .claude, isRecoveryVerification: true)
       return (hub, world)
     }
 

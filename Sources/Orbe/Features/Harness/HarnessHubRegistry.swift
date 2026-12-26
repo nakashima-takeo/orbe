@@ -21,7 +21,7 @@ final class HarnessHubRegistry {
   var onUsageSignal: ((HarnessUsageSignal) -> Void)?
   var agyQuotaVerifier: (@MainActor (String?) async -> HarnessAgyExhaustionVerification)?
   var onModelCacheUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
-  var onQuotaModelHintsChanged: (@MainActor (HarnessAgentKind) -> Void)?
+  var onQuotaModelHintsChanged: (@MainActor (HarnessAgentKind, Set<ObjectIdentifier>) -> Void)?
   var listModelsProvider:
     (@MainActor (HarnessListModelsInput, UUID, HarnessHub) async throws -> String)?
   var fallbackLaunchContextProvider:
@@ -283,9 +283,16 @@ extension HarnessHubRegistry {
     lastObservedQuotaModelHints = captureQuotaModelHintsObservation()
   }
 
-  func broadcastFallbackPolicyChange(_ reason: HarnessFallbackPolicyChangeReason) {
+  func broadcastFallbackPolicyChange(
+    _ reason: HarnessFallbackPolicyChangeReason, targetHubIds: Set<ObjectIdentifier>? = nil
+  ) {
     clearVerifiedModelChoicesIfNeeded(for: reason)
     for hub in activeHubs {
+      if case .modelOptions = reason, let targetHubIds,
+        !targetHubIds.contains(ObjectIdentifier(hub))
+      {
+        continue
+      }
       hub.handleFallbackPolicyChange(reason)
     }
   }
@@ -309,7 +316,7 @@ extension HarnessHubRegistry {
     if origin == .acp, liveModelChoice(for: kind) == nil {
       for hub in activeHubs { hub.clearVerifiedModelChoice(for: kind) }
     }
-    emitQuotaModelHintsChangeIfNeeded()
+    if kind == .claude { emitQuotaModelHintsChangeIfNeeded() }
     return .saved
   }
 
@@ -321,7 +328,7 @@ extension HarnessHubRegistry {
   func recordSessionModelChoice(_ choice: HarnessModelChoice, for kind: HarnessAgentKind) {
     modelCaches[kind] = choice
     onModelCacheUpdated?(kind, choice)
-    emitQuotaModelHintsChangeIfNeeded()
+    if kind == .claude { emitQuotaModelHintsChangeIfNeeded() }
   }
 
   func applyClosureIfNeeded(

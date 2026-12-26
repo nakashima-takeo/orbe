@@ -17,7 +17,7 @@ extension HarnessUsageStore {
       guard isCurrent(serial, kind: kind) else { return }
       switch result {
       case .success(let status):
-        applyACPQuotaStatus(status, for: kind)
+        applyACPQuotaStatus(status, for: kind, isManual: currentRefresh[kind]?.isManual == true)
       case .failure(let error):
         guard canFallBackToStandalone(kind: kind, policy: policy, error: error) else {
           recordFailedRefresh(for: kind)
@@ -37,14 +37,19 @@ extension HarnessUsageStore {
       for: kind, customAdapterCommand: customAdapterCommand)
     endProbe(kind)
     guard !Task.isCancelled, !isTerminating else { return false }
+    let isManual = currentRefresh[kind]?.isManual == true
     switch outcome {
     case .loaded(let pools, let overage):
       let current = quota(for: kind)
-      store(current, state: .loaded, pools: pools, updatedAt: now(), overage: overage)
+      store(
+        current, state: .loaded, pools: pools, updatedAt: now(), overage: overage,
+        isManual: isManual)
       schedule.recordConfirmed(kind, updated: true, at: monotonicNow())
       return true
     case .unavailable:
-      store(quota(for: kind), state: .unavailable, pools: [], updatedAt: nil, overage: nil)
+      store(
+        quota(for: kind), state: .unavailable, pools: [], updatedAt: nil, overage: nil,
+        isManual: isManual)
       schedule.recordConfirmed(kind, updated: false, at: monotonicNow())
       return false
     case .failed:
@@ -58,7 +63,7 @@ extension HarnessUsageStore {
     policy: RefreshPolicy,
     error: Error
   ) -> Bool {
-    guard kind == .codex, policy == .manualForce || policy == .staleAuto,
+    guard kind == .codex, policy == .forced || policy == .staleAuto,
       !Task.isCancelled, !isTerminating, !isAdapterMutating(kind)
     else { return false }
     switch error {
@@ -73,13 +78,19 @@ extension HarnessUsageStore {
     !isTerminating && !Task.isCancelled && currentRefresh[kind]?.serial == serial
   }
 
-  func applyACPQuotaStatus(_ status: HarnessACPQuotaStatus, for kind: HarnessAgentKind) {
+  func applyACPQuotaStatus(
+    _ status: HarnessACPQuotaStatus, for kind: HarnessAgentKind, isManual: Bool = false
+  ) {
     let result = HarnessQuotaNormalizationResult(acpStatus: status, kind: kind)
     let current = quota(for: kind)
     if result.hasQuota {
-      store(current, state: .loaded, pools: result.pools, updatedAt: now(), overage: result.overage)
+      store(
+        current, state: .loaded, pools: result.pools, updatedAt: now(), overage: result.overage,
+        isManual: isManual)
     } else {
-      store(current, state: .unavailable, pools: [], updatedAt: nil, overage: result.overage)
+      store(
+        current, state: .unavailable, pools: [], updatedAt: nil, overage: result.overage,
+        isManual: isManual)
     }
     schedule.recordConfirmed(kind, updated: result.hasQuota, at: monotonicNow())
   }
@@ -121,8 +132,13 @@ extension HarnessUsageStore {
 
   private func recordFailedRefresh(for kind: HarnessAgentKind) {
     let current = quota(for: kind)
+    let isManual = currentRefresh[kind]?.isManual == true
     if current.state != .loaded {
-      store(current, state: .unavailable, pools: [], updatedAt: nil, overage: current.overage)
+      store(
+        current, state: .unavailable, pools: [], updatedAt: nil, overage: current.overage,
+        isManual: isManual)
+    } else if isManual {
+      onPolicyChange?(kind, true)
     }
     schedule.recordFailed(kind, at: monotonicNow())
   }

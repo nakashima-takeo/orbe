@@ -41,11 +41,13 @@ extension HarnessHubRegistry {
     let prev = lastObservedQuotaModelHints
     let next = captureQuotaModelHintsObservation()
     lastObservedQuotaModelHints = next
-    let changed =
-      next.global != prev.global
-      || next.byHub.contains { id, hints in (prev.byHub[id] ?? prev.global) != hints }
-    guard changed else { return }
-    onQuotaModelHintsChanged?(.claude)
+    let globalChanged = next.global != prev.global
+    let changedHubIds = Set(
+      next.byHub.compactMap { id, hints in
+        (prev.byHub[id] ?? prev.global) != hints ? id : nil
+      })
+    guard globalChanged || !changedHubIds.isEmpty else { return }
+    onQuotaModelHintsChanged?(.claude, changedHubIds)
   }
 
   func activeQuotaCapableConnection(for kind: HarnessAgentKind) -> HarnessACPConnection? {

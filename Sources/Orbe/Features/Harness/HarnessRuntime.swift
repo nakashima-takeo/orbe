@@ -19,7 +19,7 @@ final class HarnessRuntime {
   var allWorkspaceSettings: @MainActor () -> [EffectiveSettings] = { [] }
   var installsAdaptersAutomatically = !StateDir.isIsolated
   let policySignals = HarnessFallbackPolicySignals()
-  var batchedPolicyChanges: [HarnessFallbackPolicyChangeReason]?
+  var batchedPolicyChanges: [PolicyChange]?
   var onFallbackPolicyChanged: (@MainActor (HarnessFallbackPolicyChangeReason) -> Void)?
   let fallbackRecoveryScheduler = HarnessFallbackRecoveryScheduler()
   private var adapterPruneTask: Task<Void, Never>?
@@ -98,8 +98,8 @@ final class HarnessRuntime {
         break
       }
     }
-    _ = usageStore.addChangeObserver { [weak self] kind in
-      self?.notifyFallbackPolicyChanged(.usage(kind))
+    usageStore.onPolicyChange = { [weak self] kind, isManual in
+      self?.notifyFallbackPolicyChanged(.usage(kind, isManual: isManual))
     }
     hubRegistry.fallbackLaunchContextProvider = { [weak self] workspaceId, hub in
       self?.fallbackLaunchContext(workspaceId: workspaceId, preferredHub: hub)
@@ -164,8 +164,8 @@ final class HarnessRuntime {
       guard !choice.options.isEmpty else { return }
       modelProbeStore?.clearFailure(for: kind)
     }
-    hubRegistry.onQuotaModelHintsChanged = { [weak self] kind in
-      self?.notifyFallbackPolicyChanged(.modelOptions(kind))
+    hubRegistry.onQuotaModelHintsChanged = { [weak self] kind, changedHubIds in
+      self?.notifyFallbackPolicyChanged(.modelOptions(kind), targetHubIds: changedHubIds)
     }
     hubRegistry.listModelsProvider = { [weak self] input, workspaceId, hub in
       guard let self else { throw HarnessHubError.hubClosed }

@@ -105,8 +105,7 @@ extension SettingsPaletteHarnessFallbackTests {
           source: .cached,
           options: [
             HarnessModelCatalogOption(
-              value: "default", displayName: "Default", displayValue: "default",
-              description: "Sonnet 4.6")
+              value: "default", displayName: "Default", displayValue: "default")
           ])
       },
       resolveQuotaModelHints: { currentHint },
@@ -121,7 +120,7 @@ extension SettingsPaletteHarnessFallbackTests {
     let textsBefore = try renderRowTexts(palette.render.rows[index])
     XCTAssertTrue(
       textsBefore.contains(L10n.string(.settingsHarnessFallbackStatusLimit, .ja)),
-      "resolveQuotaModelHints の Opus 4.6 が resolveModelOptions の Sonnet 4.6 に上書きされず上限表示になる")
+      "Opus の週間枠が上限に達した場合は優先順に上限を表示する")
 
     currentHint = HarnessQuotaModelHints(claudeDefaultDescription: "Sonnet 4.6")
     signals.bump()

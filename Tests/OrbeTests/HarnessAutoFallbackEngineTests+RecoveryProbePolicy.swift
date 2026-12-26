@@ -195,7 +195,7 @@ extension HarnessAutoFallbackEngineTests {
       registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Opus 4.6")
 
     var observed: [String?] = []
-    registry.onQuotaModelHintsChanged = { [weak registry] _ in
+    registry.onQuotaModelHintsChanged = { [weak registry] _, _ in
       observed.append(registry?.quotaModelHints(preferredHub: hub).claudeDefaultDescription)
     }
     XCTAssertEqual(
@@ -211,6 +211,10 @@ extension HarnessAutoFallbackEngineTests {
     let (hub, world) = try startHub(
       kind: .codex, chain: [Support.fake(.codex), Support.fake(.claude, "default")])
     defer { Support.shutdown(hub) }
+    world.exhaust(.claude)
+    hub.submitHuman(
+      try Support.toolLine("Agent", ["cli": "codex", "prompt": "!prompt-error -32003 {}"]))
+    pumpMain(until: { Probe.isWaitingRecovery(hub, "s2") }, "子の回復待ちへの移行")
     world.modelHints = HarnessQuotaModelHints(claudeDefaultDescription: "Sonnet 4.6")
     world.quotas[.claude] = HarnessFallbackFixtures.quota(
       .claude, pools: [HarnessFallbackFixtures.pool("seven_day_opus", weekly: 100)])
@@ -219,9 +223,9 @@ extension HarnessAutoFallbackEngineTests {
 
     hub.submitHuman(
       try Support.toolLine("Agent", ["cli": "claude", "model": "default", "prompt": "!say ok"]))
-    Support.waitForOutcomes(in: hub, atLeast: 2)
+    Support.waitForOutcomes(in: hub, atLeast: 3)
 
-    XCTAssertEqual(hub.sessionSnapshot(id: "s2")?.kind, .codex)
+    XCTAssertEqual(hub.sessionSnapshot(id: "s3")?.kind, .codex)
     let response = Support.messages(in: hub, sessionId: "s1")
     XCTAssertTrue(response.contains("claude/default"))
     XCTAssertTrue(response.contains("codex/fake-small"))
@@ -254,10 +258,10 @@ extension HarnessAutoFallbackEngineTests {
       in: registry, script: script, resetText: resetText, opusUsed: "10",
       claudeQuota: sonnetExhausted)
 
-    registry.onQuotaModelHintsChanged = { kind in
+    registry.onQuotaModelHintsChanged = { kind, ids in
       signalSeen = true
       probingAtSignal = hub.rootSession.recoveryWait?.isProbing == true
-      registry.broadcastFallbackPolicyChange(.modelOptions(kind))
+      registry.broadcastFallbackPolicyChange(.modelOptions(kind), targetHubIds: ids)
       deferredAtSignal = hub.rootSession.recoveryWait?.deferredPolicyChange
     }
 
@@ -289,9 +293,9 @@ extension HarnessAutoFallbackEngineTests {
     var hubRef: HarnessHub?
     var hintSignals = 0
     var deferredAfterHint: HarnessFallbackPolicyChangeReason?
-    registry.onQuotaModelHintsChanged = { kind in
+    registry.onQuotaModelHintsChanged = { kind, ids in
       hintSignals += 1
-      registry.broadcastFallbackPolicyChange(.modelOptions(kind))
+      registry.broadcastFallbackPolicyChange(.modelOptions(kind), targetHubIds: ids)
       deferredAfterHint = hubRef?.rootSession.recoveryWait?.deferredPolicyChange
     }
     let hub = try Support.awaitMain {

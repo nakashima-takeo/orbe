@@ -73,6 +73,9 @@ extension HarnessHub {
     guard var wait = session.recoveryWait, wait.generation == generation else { return }
     wait.isProbing = false
     wait.activeProbeCanceller = nil
+    wait.activeVerifyCanceller?()
+    wait.activeVerifyCanceller = nil
+    wait.activeVerifyKind = nil
     let deferred = wait.deferredPolicyChange
     wait.deferredPolicyChange = nil
     session.recoveryWait = wait
@@ -119,11 +122,14 @@ extension HarnessHub {
   private func stopRecoveryWaitExhausted(
     _ session: HarnessSession, detail: HarnessFallbackExhaustedDetail
   ) {
-    guard let wait = releaseRecoveryWait(session) else { return }
+    guard let wait = session.recoveryWait else { return }
     guard wait.inProgressTurn != nil else {
+      releaseRecoveryWait(session, preserveVerifiedChoices: true)
       stopUndeliveredExhausted(session, detail: detail)
+      pruneVerifiedModelChoicesIfInactive()
       return
     }
+    releaseRecoveryWait(session)
     session.activityStartedAt = nil
     onSessionTurnEnded(
       session,
@@ -169,15 +175,28 @@ extension HarnessHub {
   ) -> Bool {
     let evaluations = HarnessFallbackEvaluator.resolve(chain: plan.chain, policy: plan.policy)
       .evaluations
+    switch reason {
+    case .usage(let kind, isManual: true):
+      wait.excludedFromUsageProbeUntilTimer = wait.excludedFromUsageProbeUntilTimer.filter {
+        $0.kind != kind
+      }
+    case .adapterConfiguration(let changedKinds):
+      wait.excludedFromUsageProbeUntilTimer = wait.excludedFromUsageProbeUntilTimer.filter {
+        !changedKinds.contains($0.kind)
+      }
+    default:
+      break
+    }
     var opened = false
     for (candidate, evaluation) in zip(plan.chain, evaluations) {
       guard evaluation.isLaunchable else {
         wait.baselineUsable[candidate] = false
         wait.excludedUntilTimer.remove(candidate)
-        wait.excludedFromUsageProbeUntilTimer.remove(candidate)
         continue
       }
-      if case .usage = reason, wait.excludedFromUsageProbeUntilTimer.contains(candidate) {
+      if case .usage(_, isManual: false) = reason,
+        wait.excludedFromUsageProbeUntilTimer.contains(candidate)
+      {
         continue
       }
       if case .adapterConfiguration(let changedKinds) = reason,
@@ -207,6 +226,8 @@ extension HarnessHub {
       .adapterConfiguration(existingKinds)
     case (_, .adapterConfiguration(let newKinds)):
       .adapterConfiguration(newKinds)
+    case (.usage(let kind, isManual: true), .usage(_, isManual: false)):
+      .usage(kind, isManual: true)
     case (_, let incoming):
       incoming
     }
@@ -217,7 +238,7 @@ extension HarnessHub {
       wait.pendingProbe == nil
     else { return }
     if wait.isProbing {
-      if case .usage = reason { return }
+      if case .usage(_, isManual: false) = reason { return }
       wait.deferredPolicyChange = Self.mergeDeferredPolicyChange(
         wait.deferredPolicyChange, incoming: reason)
       session.recoveryWait = wait
@@ -238,11 +259,19 @@ extension HarnessHub {
     }
     wait.detail = detail
     wait.baselineChain = plan.chain
-    wait.baselineUsable = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy).usable
+    var nextBaselineUsable = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy).usable
+    for candidate in wait.excludedFromUsageProbeUntilTimer
+    where wait.baselineUsable[candidate] == false {
+      nextBaselineUsable[candidate] = false
+    }
+    wait.baselineUsable = nextBaselineUsable
+    let currentNow = now()
     let computed = recoveryServices.timing.nextProbeDate(
       recoveryDates: Self.recoveryDates(detail), backoffStep: max(0, wait.backoffStep - 1),
-      isInitial: wait.backoffStep == 0, now: now())
-    let next = min(wait.nextProbeAt, computed)
+      isInitial: wait.backoffStep == 0, now: currentNow)
+    let next =
+      wait.cancelTimer == nil && wait.nextProbeAt <= currentNow
+      ? computed : min(wait.nextProbeAt, computed)
     let reschedule = wait.cancelTimer == nil || next != wait.nextProbeAt
     wait.nextProbeAt = next
     session.recoveryWait = wait

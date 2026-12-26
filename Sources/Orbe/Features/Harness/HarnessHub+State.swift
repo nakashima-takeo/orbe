@@ -36,6 +36,17 @@ extension HarnessSessionState {
 }
 
 extension HarnessHub {
+  var sessions: [HarnessSessionSnapshot] {
+    sessionList.map { session in
+      session.snapshot(hasPermission: inquiryQueue.hasPermission(forSession: session.id))
+    }
+  }
+
+  func sessionSnapshot(id: String) -> HarnessSessionSnapshot? {
+    guard let session = sessionById[id] else { return nil }
+    return session.snapshot(hasPermission: inquiryQueue.hasPermission(forSession: id))
+  }
+
   var isModelSwitching: Bool { !closing && rootSession.isModelSwitching }
   var isApprovalPolicySwitching: Bool { !closing && approvalPolicySwitchTarget != nil }
 

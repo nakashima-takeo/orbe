@@ -12,6 +12,7 @@ final class HarnessUsageStore {
   struct RunningRefresh {
     let serial: UInt64
     let task: Task<Void, Never>
+    var isManual = false
   }
 
   private(set) var quotasByKind: [HarnessAgentKind: HarnessCLIQuota]
@@ -38,6 +39,7 @@ final class HarnessUsageStore {
   @ObservationIgnored var schedule: Schedule
   @ObservationIgnored private var configGeneration: [HarnessAgentKind: UInt64] = [:]
   @ObservationIgnored private var latestAgyVerification: (serial: UInt64, succeeded: Bool?)?
+  @ObservationIgnored var onPolicyChange: (@MainActor (HarnessAgentKind, Bool) -> Void)?
   @ObservationIgnored private var changeObservers: [UUID: (HarnessAgentKind) -> Void] = [:]
 
   init(provider: any HarnessUsageProvider, configuration: Configuration = .default) {
@@ -130,11 +132,14 @@ final class HarnessUsageStore {
   func refresh(
     kinds: [HarnessAgentKind] = HarnessAgentKind.allCases,
     force: Bool = true,
+    isManual: Bool = false,
     customAdapterCommands: [HarnessAgentKind: String?] = [:]
   ) -> Task<Void, Never> {
-    let policy: RefreshPolicy = force ? .manualForce : .staleAuto
+    let policy: RefreshPolicy = force ? .forced : .staleAuto
     let tasks = kinds.compactMap {
-      enqueueRefresh(kind: $0, policy: policy, customAdapterCommand: customAdapterCommands[$0])
+      enqueueRefresh(
+        kind: $0, policy: policy, isManual: isManual,
+        customAdapterCommand: customAdapterCommands[$0])
     }
     return Task { @MainActor in
       for task in tasks {
@@ -164,26 +169,34 @@ final class HarnessUsageStore {
   private func enqueueRefresh(
     kind: HarnessAgentKind,
     policy: RefreshPolicy,
+    isManual: Bool = false,
     customAdapterCommand: String?? = nil
   ) -> Task<Void, Never>? {
-    guard !isTerminating else { return nil }
-    if let running = currentRefresh[kind] { return running.task }
-    guard shouldAttempt(kind: kind, policy: policy) else { return nil }
+    guard !isTerminating, !isManual || !Task.isCancelled else { return nil }
+    if let running = currentRefresh[kind] {
+      if isManual { currentRefresh[kind]?.isManual = true }
+      return running.task
+    }
+    let shouldRefresh = shouldAttempt(kind: kind, policy: policy)
+    let connection = shouldRefresh ? liveQuotaConnection(kind) : nil
+    guard shouldRefresh, connection != nil || kind == .claude || !isAdapterMutating(kind) else {
+      if isManual { onPolicyChange?(kind, true) }
+      return nil
+    }
     let route: Route
-    if let conn = liveQuotaConnection(kind) {
-      route = .live(conn)
+    if let connection {
+      route = .live(connection)
     } else {
       if case .liveOnly = policy { return nil }
       if kind == .claude {
-        settleDisconnectedClaude()
+        settleDisconnectedClaude(isManual: isManual)
         return nil
       }
-      guard !isAdapterMutating(kind) else { return nil }
       route = .standalone(
         customAdapterCommand: customAdapterCommand ?? customAdapterCommandProvider(kind))
       beginProbe(kind)
     }
-    beginRefreshing(kind)
+    beginRefreshing(kind, isManual: isManual)
     schedule.recordAttempt(kind, at: monotonicNow())
     nextSerial &+= 1
     let serial = nextSerial
@@ -191,7 +204,7 @@ final class HarnessUsageStore {
       guard let self else { return }
       await self.run(route: route, kind: kind, policy: policy, serial: serial)
     }
-    currentRefresh[kind] = RunningRefresh(serial: serial, task: task)
+    currentRefresh[kind] = RunningRefresh(serial: serial, task: task, isManual: isManual)
     inFlight[serial] = task
     return task
   }
@@ -201,22 +214,20 @@ final class HarnessUsageStore {
       kind: kind, policy: policy, quota: quota(for: kind), uptime: monotonicNow(), now: now())
   }
 
-  private func settleDisconnectedClaude() {
+  private func settleDisconnectedClaude(isManual: Bool) {
     let current = quota(for: .claude)
     let active = current.activePools(at: now())
     if current.state == .loaded, !active.isEmpty {
-      if active != current.pools {
-        store(
-          current, state: .loaded, pools: active, updatedAt: current.updatedAt,
-          overage: current.overage)
-      }
+      store(
+        current, state: .loaded, pools: active, updatedAt: current.updatedAt,
+        overage: current.overage, isManual: isManual)
       return
     }
     var overage = current.overage
     overage?.runtimeRejection = nil
     store(
       current, state: .unavailable, pools: [], updatedAt: nil, overage: overage,
-      isRefreshing: false)
+      isRefreshing: false, isManual: isManual)
   }
 
   private func beginAgyVerification() -> RunningRefresh {
@@ -255,13 +266,13 @@ final class HarnessUsageStore {
     }
   }
 
-  private func beginRefreshing(_ kind: HarnessAgentKind) {
+  private func beginRefreshing(_ kind: HarnessAgentKind, isManual: Bool = false) {
     let current = quota(for: kind)
     let state: HarnessQuotaLoadState =
       current.state == .idle || current.state == .unavailable ? .loading : current.state
     store(
       current, state: state, pools: current.pools, updatedAt: current.updatedAt,
-      overage: current.overage, isRefreshing: true)
+      overage: current.overage, isRefreshing: true, isManual: isManual)
   }
 
   func finishRefreshing(_ kind: HarnessAgentKind) {
@@ -288,7 +299,8 @@ final class HarnessUsageStore {
     pools: [HarnessQuotaPool],
     updatedAt: Date?,
     overage: HarnessOverageQuota?,
-    isRefreshing: Bool? = nil
+    isRefreshing: Bool? = nil,
+    isManual: Bool = false
   ) {
     let next = HarnessCLIQuota(
       kind: current.kind,
@@ -298,9 +310,15 @@ final class HarnessUsageStore {
       isRefreshing: isRefreshing ?? current.isRefreshing,
       overage: overage
     )
-    guard next != current else { return }
-    quotasByKind[current.kind] = next
-    notifyContentChange(from: current, to: next)
+    if next != current { quotasByKind[current.kind] = next }
+    let changed = state != current.state || pools != current.pools || overage != current.overage
+    let beganRefreshing = !current.isRefreshing && next.isRefreshing
+    if isManual ? !beganRefreshing : changed {
+      onPolicyChange?(current.kind, isManual)
+    }
+    if changed {
+      for handler in Array(changeObservers.values) { handler(current.kind) }
+    }
   }
 }
 
@@ -348,15 +366,6 @@ extension HarnessUsageStore {
 
   func removeChangeObserver(_ id: UUID) {
     changeObservers.removeValue(forKey: id)
-  }
-
-  private func notifyContentChange(from old: HarnessCLIQuota, to new: HarnessCLIQuota) {
-    guard new.state != old.state || new.pools != old.pools || new.overage != old.overage else {
-      return
-    }
-    for handler in Array(changeObservers.values) {
-      handler(new.kind)
-    }
   }
 
   func forceLiveRefreshAfterRuntimeRejection(_ kind: HarnessAgentKind) {

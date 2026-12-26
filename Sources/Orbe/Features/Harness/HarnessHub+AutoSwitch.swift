@@ -6,13 +6,38 @@ struct HarnessAutoSwitchTarget {
   let meta: HarnessHandoffReasonMeta
   let budget: ActiveTurnBudget?
   let recoveryGeneration: UInt64?
-  let verifyQuota: HarnessQuotaVerifier?
+  let quotaVerifier: HarnessQuotaVerifier?
 }
 
 extension HarnessHub {
   typealias AutoSwitchTarget = HarnessAutoSwitchTarget
 
   func switchSession(
+    _ session: HarnessSession, to target: AutoSwitchTarget
+  ) async -> HarnessAutoSwitchResult {
+    guard let verifier = target.quotaVerifier else {
+      return await performSessionSwitch(session, to: target)
+    }
+    let task = Task { @MainActor () -> HarnessAutoSwitchResult in
+      guard !Task.isCancelled, verifier.isCurrent() else { return .aborted }
+      return await performSessionSwitch(session, to: target)
+    }
+    session.recoveryWait?.activeVerifyKind = target.candidate.kind
+    session.recoveryWait?.activeVerifyCanceller = { task.cancel() }
+    defer {
+      if session.recoveryWait?.generation == target.recoveryGeneration {
+        session.recoveryWait?.activeVerifyKind = nil
+        session.recoveryWait?.activeVerifyCanceller = nil
+      }
+    }
+    return await withTaskCancellationHandler {
+      await task.value
+    } onCancel: {
+      task.cancel()
+    }
+  }
+
+  private func performSessionSwitch(
     _ session: HarnessSession, to target: AutoSwitchTarget
   ) async -> HarnessAutoSwitchResult {
     let candidate = target.candidate
@@ -30,7 +55,7 @@ extension HarnessHub {
         },
         inProgressTurnHint: target.budget?.hasProgress == true,
         recoveryGeneration: target.recoveryGeneration,
-        verifyQuota: target.verifyQuota)
+        quotaVerifier: target.quotaVerifier)
       switch await executeSessionHandoff(spec) {
       case .switched: return .switched
       case .quotaStillExhausted: return .quotaStillExhausted
@@ -44,7 +69,7 @@ extension HarnessHub {
     }
     let modelOverride = candidate.model == session.currentModel ? nil : candidate.model
     let result = await session.attemptResumeConnection(
-      modelOverride: modelOverride, verifyQuota: target.verifyQuota)
+      modelOverride: modelOverride, quotaVerifier: target.quotaVerifier)
     if result == .switched, let modelOverride, !closing {
       session.appendCommitted(
         .model(
@@ -111,22 +136,22 @@ extension HarnessHub {
   func makeQuotaVerifier(
     _ candidate: HarnessFallbackCandidate,
     for session: HarnessSession,
-    recoveryGeneration: UInt64? = nil,
+    recoveryGeneration: UInt64?,
+    adapterGeneration: UInt64,
     requiresPlan: Bool
   ) -> HarnessQuotaVerifier {
-    let capturedAdapterGen = adapterConfigurationGenerations[candidate.kind] ?? 0
-    return { [weak self, weak session] conn in
-      guard let self, let session else { return .aborted }
-      @MainActor func isStillValid() -> Bool {
-        !self.closing && !session.stopped
-          && (recoveryGeneration == nil || session.recoveryWait?.generation == recoveryGeneration)
-          && (self.adapterConfigurationGenerations[candidate.kind] ?? 0) == capturedAdapterGen
-      }
-      guard isStillValid() else { return .aborted }
+    let isCurrent: @MainActor () -> Bool = { [weak self, weak session] in
+      guard let self, let session else { return false }
+      return !Task.isCancelled && !self.closing && !session.stopped
+        && session.recoveryWait?.generation == recoveryGeneration
+        && (self.adapterConfigurationGenerations[candidate.kind] ?? 0) == adapterGeneration
+    }
+    return HarnessQuotaVerifier(isCurrent: isCurrent) { [weak self, weak session] conn in
+      guard let self, let session, isCurrent() else { return .aborted }
       guard conn.info.supportsQuota else { return .verified }
       let outcome = await Self.fetchQuotaStatus(
         conn, timeout: self.recoveryServices.timing.claudeQuotaVerifyTimeout)
-      guard isStillValid() else { return .aborted }
+      guard isCurrent() else { return .aborted }
       switch outcome {
       case .unsupported:
         return .verified

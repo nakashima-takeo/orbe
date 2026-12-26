@@ -78,13 +78,6 @@ extension HarnessUsageDecodeTests {
           configId: "model", currentValue: "default",
           options: [HarnessACPSelectOption(value: "default", name: "Default", description: nil)])),
       .empty, "非空選択肢で default に description が無ければ古いヒントを消す")
-    XCTAssertEqual(
-      HarnessQuotaModelHints(claudeOptions: [
-        HarnessModelCatalogOption(
-          value: "default", displayName: "Default", displayValue: "default",
-          description: "Sonnet 4.6")
-      ]),
-      HarnessQuotaModelHints(claudeDefaultDescription: "Sonnet 4.6"))
   }
 
   func testClaudeDefaultMatchesModelWeeklyPoolAcrossQuotaAPIs() throws {

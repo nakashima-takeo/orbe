@@ -37,7 +37,7 @@ struct HarnessAutoFallbackCycle {
 extension HarnessHub {
   func fallbackLaunchContext() -> HarnessFallbackLaunchContext? {
     guard let launch = fallbackLaunchContextProvider?() else { return nil }
-    guard let verified = verifiedModelChoices[.claude], !verified.options.isEmpty else {
+    guard let verified = verifiedModelChoice(for: .claude), !verified.options.isEmpty else {
       return launch
     }
     return HarnessFallbackLaunchContext(
@@ -186,16 +186,23 @@ extension HarnessHub {
           candidate.kind == .claude && cycle.recovery?.claudeVerified == false
           && (candidate.kind != session.kind || session.process != .ready)
         let previousKind = session.kind
+        let adapterGenBeforeSwitch = adapterConfigurationGenerations[candidate.kind] ?? 0
         let result = await switchSession(
           session,
           to: AutoSwitchTarget(
             candidate: candidate, trigger: reason.trigger,
             meta: reason.meta(recoveredFromWait: recovered, candidateRank: rank),
             budget: cycle.budget, recoveryGeneration: cycle.recovery?.generation,
-            verifyQuota: needsVerify
+            quotaVerifier: needsVerify
               ? makeQuotaVerifier(
                 candidate, for: session, recoveryGeneration: cycle.recovery?.generation,
-                requiresPlan: evaluation.isUsable) : nil))
+                adapterGeneration: adapterGenBeforeSwitch, requiresPlan: evaluation.isUsable) : nil)
+        )
+        if result != .switched,
+          (adapterConfigurationGenerations[candidate.kind] ?? 0) != adapterGenBeforeSwitch
+        {
+          return .aborted
+        }
         switch result {
         case .switched:
           return .switched(candidate.kind == previousKind ? .modelSwitched : .handedOff)

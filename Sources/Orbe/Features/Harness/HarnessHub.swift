@@ -140,17 +140,6 @@ final class HarnessHub: HarnessSessionHost {
   var inquiries: [HarnessInquiry] { inquiryQueue.items }
   var currentInquiry: HarnessInquiry? { inquiryQueue.head }
 
-  var sessions: [HarnessSessionSnapshot] {
-    sessionList.map { session in
-      session.snapshot(hasPermission: inquiryQueue.hasPermission(forSession: session.id))
-    }
-  }
-
-  func sessionSnapshot(id: String) -> HarnessSessionSnapshot? {
-    guard let session = sessionById[id] else { return nil }
-    return session.snapshot(hasPermission: inquiryQueue.hasPermission(forSession: id))
-  }
-
   func entries(forSession id: String, applyingToolContents: Bool = false) -> [HarnessEntry] {
     guard let session = sessionById[id] else { return [] }
     let committed = session.transcript.committed
@@ -234,8 +223,22 @@ final class HarnessHub: HarnessSessionHost {
 }
 
 extension HarnessHub {
+  var hasActiveRecoveryWaitOrExhaustedBanner: Bool {
+    rootExhaustedStopBanner != nil || sessionList.contains { $0.recoveryWait != nil }
+  }
+
   func verifiedModelChoice(for kind: HarnessAgentKind) -> HarnessModelChoice? {
-    verifiedModelChoices[kind]
+    guard let choice = verifiedModelChoices[kind], hasActiveRecoveryWaitOrExhaustedBanner else {
+      return nil
+    }
+    return choice
+  }
+
+  func pruneVerifiedModelChoicesIfInactive() {
+    guard !verifiedModelChoices.isEmpty, !hasActiveRecoveryWaitOrExhaustedBanner else { return }
+    let hadClaude = verifiedModelChoices[.claude] != nil
+    verifiedModelChoices.removeAll()
+    if hadClaude { onQuotaModelHintsSourceChanged?() }
   }
 
   func clearVerifiedModelChoice(for kind: HarnessAgentKind) {
@@ -245,6 +248,9 @@ extension HarnessHub {
   func invalidateAdapterConfiguration(for kind: HarnessAgentKind) {
     adapterConfigurationGenerations[kind, default: 0] &+= 1
     clearVerifiedModelChoice(for: kind)
+    for session in sessionList where session.recoveryWait?.activeVerifyKind == kind {
+      session.recoveryWait?.activeVerifyCanceller?()
+    }
   }
 
   func recordModelChoice(
@@ -253,13 +259,16 @@ extension HarnessHub {
     guard !closing, let choice else { return }
     if !choice.options.isEmpty {
       if isRecoveryVerification {
-        verifiedModelChoices[kind] = choice
+        if hasActiveRecoveryWaitOrExhaustedBanner { verifiedModelChoices[kind] = choice }
       } else {
         modelChoiceObservationSeqByKind[kind] = nextModelChoiceObservationSeq?()
         clearVerifiedModelChoice(for: kind)
       }
     }
-    guard store?.updateModelCache(kind: kind, choice: choice) != false else { return }
+    guard store?.updateModelCache(kind: kind, choice: choice) != false else {
+      if kind == .claude { onQuotaModelHintsSourceChanged?() }
+      return
+    }
     onModelChoiceUpdated?(kind, choice)
   }
 }

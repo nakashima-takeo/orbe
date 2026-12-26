@@ -237,8 +237,8 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(
       registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Opus 4.6")
     XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
-    registry.onQuotaModelHintsChanged = { [weak registry] kind in
-      registry?.broadcastFallbackPolicyChange(.modelOptions(kind))
+    registry.onQuotaModelHintsChanged = { [weak registry] kind, ids in
+      registry?.broadcastFallbackPolicyChange(.modelOptions(kind), targetHubIds: ids)
     }
     XCTAssertEqual(
       registry.commitModelCache(

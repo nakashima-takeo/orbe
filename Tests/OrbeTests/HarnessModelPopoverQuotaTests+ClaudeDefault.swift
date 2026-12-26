@@ -24,7 +24,7 @@ extension HarnessModelPopoverQuotaTests {
   ) -> HarnessModelCatalogSnapshot {
     let claudeOptions = [
       HarnessModelCatalogOption(
-        value: "default", displayName: "Default", displayValue: "default", description: "Sonnet 4.6"
+        value: "default", displayName: "Default", displayValue: "default"
       ),
       HarnessModelCatalogOption(
         value: "claude-sonnet-4-6", displayName: "Sonnet 4.6", displayValue: "claude-sonnet-4-6"),
@@ -64,7 +64,7 @@ extension HarnessModelPopoverQuotaTests {
         localization: LocalizationStore(language: .ja)))
 
     let defaultExhausted = try XCTUnwrap(row(palette, "claude/option/default"))
-    XCTAssertTrue(defaultExhausted.isUnavailable, "他会話の候補が Sonnet でも Opus の週間枠を参照する")
+    XCTAssertTrue(defaultExhausted.isUnavailable, "判定用の候補に従い Opus の週間枠を参照する")
     XCTAssertEqual(defaultExhausted.trailing, "7d 100%")
     XCTAssertEqual(defaultExhausted.trailingTone, .danger)
     XCTAssertEqual(row(palette, "claude/option/claude-sonnet-4-6")?.isUnavailable, false)

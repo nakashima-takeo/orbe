@@ -14,35 +14,56 @@ extension HarnessRuntime {
     deliverFallbackPolicyChanges(changes)
   }
 
-  func notifyFallbackPolicyChanged(_ reason: HarnessFallbackPolicyChangeReason) {
+  struct PolicyChange {
+    let reason: HarnessFallbackPolicyChangeReason
+    var targetHubIds: Set<ObjectIdentifier>?
+  }
+
+  func notifyFallbackPolicyChanged(
+    _ reason: HarnessFallbackPolicyChangeReason, targetHubIds: Set<ObjectIdentifier>? = nil
+  ) {
+    let change = PolicyChange(reason: reason, targetHubIds: targetHubIds)
     guard var changes = batchedPolicyChanges else {
-      deliverFallbackPolicyChanges([reason])
+      deliverFallbackPolicyChanges([change])
       return
     }
-    guard !changes.contains(reason) else { return }
     switch reason {
     case .adapterConfiguration(let kinds):
-      if case .adapterConfiguration(let previous) = changes.first {
-        changes[0] = .adapterConfiguration(previous.union(kinds))
+      if case .adapterConfiguration(let previous) = changes.first?.reason {
+        changes[0] = PolicyChange(reason: .adapterConfiguration(previous.union(kinds)))
       } else {
-        changes.insert(reason, at: 0)
+        changes.insert(change, at: 0)
       }
-    case .usage(let kind):
-      let index = changes.firstIndex(of: .modelOptions(kind)) ?? changes.endIndex
-      changes.insert(reason, at: index)
+    case .usage(let kind, let isManual):
+      if let index = changes.firstIndex(where: { $0.reason == .usage(kind) }) {
+        if isManual { changes[index] = change }
+      } else if !changes.contains(where: { $0.reason == .usage(kind, isManual: true) }) {
+        let index = changes.firstIndex { $0.reason == .modelOptions(kind) } ?? changes.endIndex
+        changes.insert(change, at: index)
+      }
+    case .modelOptions:
+      if let index = changes.firstIndex(where: { $0.reason == reason }) {
+        if let previous = changes[index].targetHubIds, let targetHubIds {
+          changes[index].targetHubIds = previous.union(targetHubIds)
+        } else {
+          changes[index].targetHubIds = nil
+        }
+      } else {
+        changes.append(change)
+      }
     default:
-      changes.append(reason)
+      if !changes.contains(where: { $0.reason == reason }) { changes.append(change) }
     }
     batchedPolicyChanges = changes
   }
 
-  private func deliverFallbackPolicyChanges(_ changes: [HarnessFallbackPolicyChangeReason]) {
+  private func deliverFallbackPolicyChanges(_ changes: [PolicyChange]) {
     guard let first = changes.first else { return }
-    hubRegistry.clearVerifiedModelChoicesIfNeeded(for: first)
+    hubRegistry.clearVerifiedModelChoicesIfNeeded(for: first.reason)
     policySignals.bump()
-    for reason in changes {
-      hubRegistry.broadcastFallbackPolicyChange(reason)
-      onFallbackPolicyChanged?(reason)
+    for change in changes {
+      hubRegistry.broadcastFallbackPolicyChange(change.reason, targetHubIds: change.targetHubIds)
+      onFallbackPolicyChanged?(change.reason)
     }
   }
 

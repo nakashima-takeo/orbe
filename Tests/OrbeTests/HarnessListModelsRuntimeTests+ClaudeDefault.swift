@@ -112,6 +112,11 @@ extension HarnessListModelsRuntimeTests {
     let current = try HarnessEngineTestSupport.awaitMain {
       try await registry.openNew(HarnessEngineTestSupport.makeOptions(kind: .codex))
     }
+    let world = HarnessFallbackWorld(chain: [HarnessEngineTestSupport.fake(.codex)])
+    world.install(on: current)
+    world.exhaust(.codex)
+    current.submitHuman("!say 待機")
+    pumpMain(until: { HarnessAutoFallbackProbe.isWaitingRecovery(current) }, "回復待ちへの移行")
     let other = try openClaudeHub(in: runtime, script: script, desc: "Sonnet 4.6")
     let sonnet = try XCTUnwrap(other.modelChoice())
     let opus = HarnessModelChoice(
@@ -126,7 +131,7 @@ extension HarnessListModelsRuntimeTests {
       let options = HarnessModelCatalog.resolveOptions(
         for: .claude, hubRegistry: registry, currentHub: current)
       XCTAssertEqual(options.source, source)
-      XCTAssertEqual(options.options.first?.description, "Sonnet 4.6")
+      XCTAssertEqual(options.options, HarnessModelCatalog.sanitizeOptions(from: sonnet))
       let model = try XCTUnwrap(
         listClaudeModels(in: runtime, workspaceId: current.workspaceId, currentHub: current).first)
       XCTAssertEqual(model["poolIds"], .array([.string("plan"), .string("seven_day_opus")]))

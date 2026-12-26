@@ -109,6 +109,8 @@ struct HarnessSessionRecoveryWait {
   var deferredPolicyChange: HarnessFallbackPolicyChangeReason?
   var cancelTimer: (@MainActor () -> Void)?
   var activeProbeCanceller: (@MainActor () -> Void)?
+  var activeVerifyKind: HarnessAgentKind?
+  var activeVerifyCanceller: (@MainActor () -> Void)?
 
   var earliestRecoveryAt: Date? { detail.earliestRecoveryAt }
 }

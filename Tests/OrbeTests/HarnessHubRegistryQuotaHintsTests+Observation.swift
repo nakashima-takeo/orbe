@@ -39,11 +39,16 @@ extension HarnessHubRegistryQuotaHintsTests {
     let hub = try Support.awaitMain {
       try await registry.openNew(Support.makeOptions(kind: .codex))
     }
+    let world = HarnessFallbackWorld(chain: [HarnessEngineTestSupport.fake(.codex)])
+    world.install(on: hub)
+    world.exhaust(.codex)
+    hub.submitHuman("!say 待機")
+    pumpMain(until: { HarnessAutoFallbackProbe.isWaitingRecovery(hub) }, "回復待ちへの移行")
     let forward = try XCTUnwrap(registry.onQuotaModelHintsChanged)
     var emitted: [HarnessAgentKind] = []
-    registry.onQuotaModelHintsChanged = { kind in
+    registry.onQuotaModelHintsChanged = { kind, ids in
       emitted.append(kind)
-      forward(kind)
+      forward(kind, ids)
     }
     let start = runtime.policySignals.revision
     let opus = claudeDefaultChoice("Opus 4.6")
@@ -81,7 +86,7 @@ extension HarnessHubRegistryQuotaHintsTests {
     let fifo = try makeSignalPipe()
 
     var emitted: [HarnessAgentKind] = []
-    registry.onQuotaModelHintsChanged = { emitted.append($0) }
+    registry.onQuotaModelHintsChanged = { kind, _ in emitted.append(kind) }
 
     let opusCache = claudeDefaultChoice("Opus 4.6")
     XCTAssertEqual(

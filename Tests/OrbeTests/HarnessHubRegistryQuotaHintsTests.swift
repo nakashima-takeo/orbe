@@ -221,6 +221,8 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
       registry.quotaModelHints(preferredHub: nonReadyPreferred).claudeDefaultDescription
     }
     XCTAssertEqual(preferredHint(), "Opus 4.6")
+    nonReadyPreferred.showRootExhaustedStopBanner(
+      .init(candidates: [.init(kind: .claude, model: "default", reason: .poolReserved)]))
     nonReadyPreferred.recordModelChoice(
       claudeDefaultChoice("Opus 5.5"), for: .claude, isRecoveryVerification: true)
     XCTAssertEqual(preferredHint(), "Opus 5.5")

@@ -4,14 +4,6 @@ struct HarnessModelCatalogOption: Equatable, Sendable, Identifiable {
   let value: String
   let displayName: String
   let displayValue: String
-  let description: String?
-
-  init(value: String, displayName: String, displayValue: String, description: String? = nil) {
-    self.value = value
-    self.displayName = displayName
-    self.displayValue = displayValue
-    self.description = description
-  }
 
   var id: String { value }
 }
@@ -103,8 +95,7 @@ enum HarnessModelCatalog {
         HarnessModelCatalogOption(
           value: option.value,
           displayName: displayName,
-          displayValue: safeValue,
-          description: TextSanitizer.sanitizeOptionalTitle(option.description)
+          displayValue: safeValue
         )
       )
       if result.count >= maxOptions { break }

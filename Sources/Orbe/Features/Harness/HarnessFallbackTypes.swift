@@ -106,7 +106,7 @@ struct HarnessManualSelection: Equatable, Sendable {
 
 enum HarnessFallbackPolicyChangeReason: Equatable, Sendable {
   case config(HarnessConfigChangeKind)
-  case usage(HarnessAgentKind)
+  case usage(HarnessAgentKind, isManual: Bool = false)
   case settings
   case adapterConfiguration(Set<HarnessAgentKind>)
   case modelOptions(HarnessAgentKind)

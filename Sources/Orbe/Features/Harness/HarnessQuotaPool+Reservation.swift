@@ -14,11 +14,6 @@ struct HarnessQuotaModelHints: Equatable, Sendable {
     self.init(claudeDefaultDescription: raw)
   }
 
-  init(claudeOptions: [HarnessModelCatalogOption]) {
-    let raw = claudeOptions.first(where: { $0.value == "default" })?.description
-    self.init(claudeDefaultDescription: raw)
-  }
-
   func overriding(with claudeChoice: HarnessModelChoice?) -> Self {
     guard let claudeChoice, !claudeChoice.options.isEmpty else { return self }
     return Self(claudeChoice: claudeChoice)
