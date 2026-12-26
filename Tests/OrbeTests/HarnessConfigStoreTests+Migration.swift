@@ -62,6 +62,31 @@ extension HarnessConfigStoreTests {
     try assertV4Tables(folder: folder)
   }
 
+  func testV3DatabaseMissingAPriorityTableIsLeftUntouchedAndUnused() throws {
+    let folder = TestScratch.caseDir.appendingPathComponent(
+      "migrate-broken-v3/config", isDirectory: true)
+    let seed = HarnessConfigStore.open(folder: folder)
+    try seed.setGlobalFallbackPriority(
+      [HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")])
+    seed.close()
+    try downgradeToV3(folder: folder)
+    let url = folder.appendingPathComponent("db.sqlite")
+    try SQLiteDatabase(url: url).exec("DROP TABLE global_role_fallback_priorities")
+
+    let refused = HarnessConfigStore.open(folder: folder)
+    XCTAssertFalse(refused.isAvailable)
+    refused.close()
+
+    XCTAssertEqual(try quarantinedNames(for: folder), [])
+    let raw = try SQLiteDatabase(url: url)
+    XCTAssertEqual(try raw.select("PRAGMA user_version", []) { $0.int(at: 0) }, [3])
+    for table in ["global_fallback_priority", "workspace_role_fallback_priorities"] {
+      XCTAssertEqual(
+        try raw.select("SELECT COUNT(*) FROM \(table)", []) { $0.int(at: 0) }, [1],
+        "\(table) の行は原本に残る")
+    }
+  }
+
   func testV2DatabaseMigratesToV4CarryingOnlySharedInstructionTrust() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("migrate-v2/config", isDirectory: true)
     let scope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/migrate/.git"))
