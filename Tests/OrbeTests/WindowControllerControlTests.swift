@@ -44,43 +44,6 @@ final class WindowControllerControlTests: OrbeTestCase {
     wc.workspaces.map { "\($0.name) \($0.rootPath) \($0.tabs.count)" }
   }
 
-  func testWaitingReportsUpdateThePillWithoutAnotherNotification() throws {
-    let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    let tab = try XCTUnwrap(wc.activeTab)
-    XCTAssertNil(wc.visibleTab)
-    let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
-
-    func report(_ message: AgentMessage?) {
-      wc.controlReportAgent(
-        tab: tab, report: AgentHookReport(agent: "claude", state: "waiting", message: message))
-      wc.flushChrome()
-    }
-
-    report(nil)
-    let arrival = try XCTUnwrap(wc.attentionStore.transient)
-    XCTAssertEqual(arrival.row?.tabId, tab.id)
-    XCTAssertEqual(arrival.row?.state, "waiting")
-    XCTAssertNil(arrival.row?.message)
-    XCTAssertEqual(sound.played.map(\.event), [.waiting])
-
-    let first = AgentMessage(text: "計画の承認待ち", source: "notification")
-    let second = AgentMessage(text: "実行の承認待ち", source: "notification")
-    let question = AgentMessage(text: "どの環境を使用しますか", source: "tool")
-    for (message, expected) in [
-      (first, first), (second, second), (question, question), (first, question),
-    ] {
-      report(message)
-
-      let pill = try XCTUnwrap(wc.attentionStore.transient)
-      XCTAssertEqual(pill.row?.message, expected.text, message.text)
-      XCTAssertEqual(pill.row, wc.attentionStore.listRows.first, message.text)
-      XCTAssertFalse(pill.retracted, message.text)
-      XCTAssertEqual(pill.arrivedAt, arrival.arrivedAt, message.text)
-      XCTAssertEqual(pill.expiresAt, arrival.expiresAt, message.text)
-    }
-    XCTAssertEqual(sound.played.map(\.event), [.waiting])
-  }
-
   func testActivateAlreadyActiveWorkspaceIsIdempotent() throws {
     let wc = try restore(activeWorkspace: 0, [tabbed("main"), tabbed("background")])
     let main = try XCTUnwrap(row(wc, name: "main"))
