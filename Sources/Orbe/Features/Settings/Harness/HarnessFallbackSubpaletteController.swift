@@ -41,7 +41,10 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
     palette.customBody = nil
     palette.customBodyFocusesCard = false
     palette.breadcrumb = l10n.string(.settingsHarnessFallbackBreadcrumb)
-    syncChrome(into: palette)
+    palette.headerPills = [
+      PaletteModel.HeaderPill(label: l10n.string(.harnessAdapterAppWidePill))
+    ]
+    palette.hint = l10n.string(.settingsHarnessFallbackHint)
 
     var kinds: [Row] = []
     var items: [PaletteModel.RowItem] = []
@@ -82,15 +85,6 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
       return items.firstIndex(where: \.enabled)
     }
     return nil
-  }
-
-  func syncChrome(into palette: PaletteModel) {
-    guard !editor.isPickerOpen else { return }
-    let l10n = host.localization
-    palette.headerPills = [
-      PaletteModel.HeaderPill(label: l10n.string(.harnessAdapterAppWidePill))
-    ]
-    palette.hint = l10n.string(.settingsHarnessFallbackHint)
   }
 
   private var selectedRow: Row? {
