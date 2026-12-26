@@ -48,7 +48,7 @@ extension HarnessHub {
     session.fallbackCycle = FallbackCycleLedger()
     session.recoveryWait = HarnessSessionRecoveryWait(
       generation: lastRecoveryWaitGeneration, inProgressTurn: budget, reason: reason,
-      detail: detail, nextProbeAt: nextProbeAt, baselineChain: plan.chain,
+      detail: detail, nextProbeAt: nextProbeAt,
       baselineUsable: baseline.usable, excludedUntilTimer: baseline.launchable)
     session.appendCommitted(.fallbackExhausted(.init(mode: .waitingRecovery, detail: detail)))
     scheduleRecoveryTimer(session)

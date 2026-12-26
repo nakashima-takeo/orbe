@@ -70,7 +70,9 @@ extension HarnessHub {
     if closing { return .closing }
     if isApprovalPolicySwitching { return .switching }
     let root = rootSession
-    if sessionList.contains(where: { $0.isModelSwitching || $0.isHandoffInProgress }) {
+    if sessionList.contains(where: {
+      $0.isModelSwitching || $0.isHandoffInProgress || $0.recoveryWait?.activeVerifyKind != nil
+    }) {
       return .modelSwitching
     }
     if root.process != .ready || root.connection == nil { return .notReady }

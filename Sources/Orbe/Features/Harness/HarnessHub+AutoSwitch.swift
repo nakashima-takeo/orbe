@@ -18,23 +18,19 @@ extension HarnessHub {
     guard let verifier = target.quotaVerifier else {
       return await performSessionSwitch(session, to: target)
     }
-    let task = Task { @MainActor () -> HarnessAutoSwitchResult in
-      guard !Task.isCancelled, verifier.isCurrent() else { return .aborted }
-      return await performSessionSwitch(session, to: target)
-    }
+    guard verifier.isCurrent() else { return .aborted }
     session.recoveryWait?.activeVerifyKind = target.candidate.kind
-    session.recoveryWait?.activeVerifyCanceller = { task.cancel() }
+    session.recoveryWait?.activeVerifyCanceller = { [weak session] in
+      session?.inFlightHandoff?.task.cancel()
+      session?.connectTask?.cancel()
+    }
     defer {
       if session.recoveryWait?.generation == target.recoveryGeneration {
         session.recoveryWait?.activeVerifyKind = nil
         session.recoveryWait?.activeVerifyCanceller = nil
       }
     }
-    return await withTaskCancellationHandler {
-      await task.value
-    } onCancel: {
-      task.cancel()
-    }
+    return await performSessionSwitch(session, to: target)
   }
 
   private func performSessionSwitch(
@@ -148,30 +144,38 @@ extension HarnessHub {
     }
     return HarnessQuotaVerifier(isCurrent: isCurrent) { [weak self, weak session] conn in
       guard let self, let session, isCurrent() else { return .aborted }
-      guard conn.info.supportsQuota else { return .verified }
-      let outcome = await Self.fetchQuotaStatus(
-        conn, timeout: self.recoveryServices.timing.claudeQuotaVerifyTimeout)
+      let outcome = await self.fetchRecoveryQuota(conn, for: session)
       guard isCurrent() else { return .aborted }
-      switch outcome {
-      case .unsupported:
-        return .verified
-      case .failed:
-        return .quotaStillExhausted
-      case .fetched(let status):
-        self.withSuppressedModelOptions(forSessionId: session.id) {
-          self.recoveryServices.performBatchedPolicyUpdates {
-            if let choice = conn.modelChoice(), !choice.options.isEmpty {
-              self.recordModelChoice(choice, for: candidate.kind, isRecoveryVerification: true)
-            }
+      if case .failed = outcome { return .quotaStillExhausted }
+      self.withSuppressedModelOptions(forSessionId: session.id) {
+        self.recoveryServices.performBatchedPolicyUpdates {
+          if let choice = conn.modelChoice(), !choice.options.isEmpty {
+            self.recordModelChoice(choice, for: candidate.kind, isRecoveryVerification: true)
+          }
+          if case .fetched(let status) = outcome {
             self.onUsageSignal?(.quotaStatusUpdated(kind: candidate.kind, status: status))
           }
         }
-        guard let launch = self.fallbackLaunchContext() else { return .verified }
-        let evaluation = HarnessFallbackEvaluator.evaluate(
-          kind: candidate.kind, model: candidate.model, policy: launch.policy)
-        return evaluation.isUsable || (!requiresPlan && evaluation.canFallbackToOverage)
-          ? .verified : .quotaStillExhausted
       }
+      guard let launch = self.fallbackLaunchContext() else { return .verified }
+      let evaluation = HarnessFallbackEvaluator.evaluate(
+        kind: candidate.kind, model: candidate.model, policy: launch.policy)
+      return evaluation.isUsable || (!requiresPlan && evaluation.canFallbackToOverage)
+        ? .verified : .quotaStillExhausted
+    }
+  }
+
+  private func fetchRecoveryQuota(
+    _ conn: HarnessACPConnection, for session: HarnessSession
+  ) async -> QuotaFetchOutcome {
+    guard conn.info.supportsQuota else { return .unsupported }
+    let timeout = recoveryServices.timing.claudeQuotaVerifyTimeout
+    let task = Task { await Self.fetchQuotaStatus(conn, timeout: timeout) }
+    session.recoveryWait?.activeVerifyCanceller = { task.cancel() }
+    return await withTaskCancellationHandler {
+      await task.value
+    } onCancel: {
+      task.cancel()
     }
   }
 

@@ -239,16 +239,13 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
   ) -> [HarnessQuotaPool] {
     let candidates = candidatePools(at: now)
     guard !candidates.isEmpty else { return [] }
-    let model = HarnessQuotaPool.effectiveQuotaModel(kind: kind, model: modelId, hints: hints)?
-      .lowercased()
+    let model = modelId?.lowercased()
     switch kind {
     case .claude:
       var result = candidates.filter { $0.id == HarnessQuotaPool.claudeBasePoolId }
-      if let model {
-        result += candidates.filter { pool in
-          HarnessQuotaPool.claudeModelSuffix(of: pool.id)
-            .map { model.contains($0.lowercased()) } ?? false
-        }
+      result += candidates.filter { pool in
+        pool.id != HarnessQuotaPool.claudeBasePoolId
+          && HarnessQuotaPool.matchesPool(kind: kind, poolId: pool.id, model: modelId, hints: hints)
       }
       if !result.isEmpty { return result }
       return candidates.first { HarnessQuotaPool.claudeModelSuffix(of: $0.id) == nil }

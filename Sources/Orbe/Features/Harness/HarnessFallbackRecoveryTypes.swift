@@ -99,10 +99,10 @@ struct HarnessSessionRecoveryWait {
   var detail: HarnessFallbackExhaustedDetail
   var nextProbeAt: Date
   var backoffStep = 0
-  var baselineChain: [HarnessFallbackCandidate]
   var baselineUsable: [HarnessFallbackCandidate: Bool]
   var excludedUntilTimer: Set<HarnessFallbackCandidate>
   var excludedFromUsageProbeUntilTimer: Set<HarnessFallbackCandidate> = []
+  var usageSuppressionReleasedDuringProbe: Set<HarnessAgentKind> = []
   var pendingProbe: RecoveryProbeTrigger?
   var isProbing = false
   var isPausedForManualSwitch = false
@@ -113,6 +113,23 @@ struct HarnessSessionRecoveryWait {
   var activeVerifyCanceller: (@MainActor () -> Void)?
 
   var earliestRecoveryAt: Date? { detail.earliestRecoveryAt }
+
+  mutating func releaseUsageSuppression(for reason: HarnessFallbackPolicyChangeReason) {
+    let kinds: Set<HarnessAgentKind>
+    switch reason {
+    case .usage(let kind, isManual: true):
+      kinds = [kind]
+    case .adapterConfiguration(let changedKinds):
+      kinds = changedKinds
+      excludedUntilTimer = excludedUntilTimer.filter { !kinds.contains($0.kind) }
+    default:
+      return
+    }
+    excludedFromUsageProbeUntilTimer = excludedFromUsageProbeUntilTimer.filter {
+      !kinds.contains($0.kind)
+    }
+    if isProbing { usageSuppressionReleasedDuringProbe.formUnion(kinds) }
+  }
 }
 
 struct HarnessRecoveryWaitSnapshot: Equatable, Sendable {

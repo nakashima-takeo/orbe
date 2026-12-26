@@ -2,11 +2,24 @@ import Foundation
 
 struct HarnessQuotaModelHints: Equatable, Sendable {
   let claudeDefaultDescription: String?
+  fileprivate let claudeDefaultModel: String?
 
   static let empty = Self(claudeDefaultDescription: nil)
 
   init(claudeDefaultDescription: String? = nil) {
-    self.claudeDefaultDescription = TextSanitizer.sanitizeOptionalTitle(claudeDefaultDescription)
+    let description = TextSanitizer.sanitizeOptionalTitle(claudeDefaultDescription)
+    self.claudeDefaultDescription = description
+    claudeDefaultModel = description.map { text in
+      let lowered = text.lowercased()
+      let family = lowered.split { !$0.isLetter }.first {
+        $0 == "opus" || $0 == "sonnet" || $0 == "haiku"
+      }
+      return family.map(String.init) ?? lowered
+    }
+  }
+
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.claudeDefaultModel == rhs.claudeDefaultModel
   }
 
   init(claudeChoice: HarnessModelChoice?) {
@@ -27,9 +40,7 @@ extension HarnessQuotaPool {
     hints: HarnessQuotaModelHints
   ) -> String? {
     guard let model else { return nil }
-    if kind == .claude, model == "default", let resolved = hints.claudeDefaultDescription {
-      return resolved
-    }
+    if kind == .claude, model == "default" { return hints.claudeDefaultModel }
     return model
   }
 

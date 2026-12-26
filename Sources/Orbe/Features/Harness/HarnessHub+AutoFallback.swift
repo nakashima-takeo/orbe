@@ -30,7 +30,6 @@ struct HarnessAutoFallbackCycle {
   struct Recovery {
     let generation: UInt64
     let previous: HarnessFallbackExhaustedDetail?
-    let claudeVerified: Bool
   }
 }
 
@@ -183,7 +182,7 @@ extension HarnessHub {
         let evaluation = HarnessFallbackEvaluator.evaluate(
           kind: candidate.kind, model: candidate.model, policy: plan.policy)
         let needsVerify =
-          candidate.kind == .claude && cycle.recovery?.claudeVerified == false
+          candidate.kind == .claude && recovered
           && (candidate.kind != session.kind || session.process != .ready)
         let previousKind = session.kind
         let adapterGenBeforeSwitch = adapterConfigurationGenerations[candidate.kind] ?? 0
@@ -198,7 +197,7 @@ extension HarnessHub {
                 candidate, for: session, recoveryGeneration: cycle.recovery?.generation,
                 adapterGeneration: adapterGenBeforeSwitch, requiresPlan: evaluation.isUsable) : nil)
         )
-        if result != .switched,
+        if recovered, result != .switched,
           (adapterConfigurationGenerations[candidate.kind] ?? 0) != adapterGenBeforeSwitch
         {
           return .aborted

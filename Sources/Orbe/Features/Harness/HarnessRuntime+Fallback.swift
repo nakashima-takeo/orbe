@@ -89,18 +89,13 @@ extension HarnessRuntime {
       self.performBatchedFallbackPolicyChanges(body)
     }
     services.refreshUsage = { [weak self] kinds in
-      guard let self else { return [] }
+      guard let self else { return }
       let settings = self.effectiveSettingsForWorkspace(workspaceId)
       let commands = Dictionary(
         uniqueKeysWithValues: kinds.map {
           ($0, settings[SettingKeys.harnessAdapterCommand(for: $0)])
         })
-      return await self.usageStore.refreshForRecovery(kinds: kinds, customAdapterCommands: commands)
-    }
-    services.hasLiveQuotaConnection = { [weak usageStore] kind in
-      guard let usageStore else { return false }
-      return usageStore.liveQuotaConnection(kind) != nil
-        && usageStore.quota(for: kind).state == .loaded
+      await self.usageStore.refresh(kinds: kinds, customAdapterCommands: commands).value
     }
     return services
   }

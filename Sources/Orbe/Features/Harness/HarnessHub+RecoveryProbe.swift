@@ -10,31 +10,33 @@ extension HarnessHub {
     wait.isProbing = true
     session.recoveryWait = wait
     defer { finishRecoveryProbe(session, generation: generation) }
-
-    var claudeVerified = recoveryServices.hasLiveQuotaConnection(.claude)
     session.fallbackCycle = FallbackCycleLedger()
     switch trigger {
     case .timer:
+      session.recoveryWait?.baselineUsable.removeAll()
+      session.recoveryWait?.excludedUntilTimer.removeAll()
       session.recoveryWait?.excludedFromUsageProbeUntilTimer.removeAll()
       let kinds = Array(Set(wait.detail.candidates.map(\.kind))).sorted {
         $0.rawValue < $1.rawValue
       }
-      guard let verified = await refreshUsageCancellably(session, kinds: kinds),
+      guard await refreshUsageCancellably(session, kinds: kinds),
         isRecoveryWaitCurrent(session, generation: generation)
       else { return }
       session.recoveryWait?.activeProbeCanceller = nil
-      session.recoveryWait?.excludedUntilTimer = []
-      claudeVerified = verified.contains(.claude)
-    case .policyChange:
+    case .policyChange(let reason):
       for candidate in wait.excludedUntilTimer {
         session.fallbackCycle.markTried(kind: candidate.kind, model: candidate.model)
+      }
+      if case .usage(_, isManual: false) = reason {
+        for candidate in wait.excludedFromUsageProbeUntilTimer {
+          session.fallbackCycle.markRuntimeExceeded(kind: candidate.kind, model: candidate.model)
+        }
       }
     }
 
     let cycle = HarnessAutoFallbackCycle(
       reason: wait.reason, budget: wait.inProgressTurn, allowCurrent: false,
-      recovery: .init(
-        generation: generation, previous: wait.detail, claudeVerified: claudeVerified))
+      recovery: .init(generation: generation, previous: wait.detail))
     let run = await runAutoFallbackCycle(
       session, cycle, isValid: { isRecoveryWaitCurrent(session, generation: generation) })
     guard isRecoveryWaitCurrent(session, generation: generation) else { return }
@@ -56,12 +58,15 @@ extension HarnessHub {
 
   private func refreshUsageCancellably(
     _ session: HarnessSession, kinds: [HarnessAgentKind]
-  ) async -> Set<HarnessAgentKind>? {
+  ) async -> Bool {
     let refresh = recoveryServices.refreshUsage
     return await withCheckedContinuation { continuation in
       let once = HarnessResumeOnce(continuation)
-      session.recoveryWait?.activeProbeCanceller = { once.resume(returning: nil) }
-      Task { @MainActor in once.resume(returning: await refresh(kinds)) }
+      session.recoveryWait?.activeProbeCanceller = { once.resume(returning: false) }
+      Task { @MainActor in
+        await refresh(kinds)
+        once.resume(returning: true)
+      }
     }
   }
 
@@ -72,10 +77,7 @@ extension HarnessHub {
   private func finishRecoveryProbe(_ session: HarnessSession, generation: UInt64) {
     guard var wait = session.recoveryWait, wait.generation == generation else { return }
     wait.isProbing = false
-    wait.activeProbeCanceller = nil
-    wait.activeVerifyCanceller?()
-    wait.activeVerifyCanceller = nil
-    wait.activeVerifyKind = nil
+    wait.usageSuppressionReleasedDuringProbe.removeAll()
     let deferred = wait.deferredPolicyChange
     wait.deferredPolicyChange = nil
     session.recoveryWait = wait
@@ -100,14 +102,18 @@ extension HarnessHub {
     guard var wait = session.recoveryWait, let plan = fallbackPlan(for: session) else {
       return
     }
-    let baseline = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy)
+    var baseline = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy)
     if trigger == .timer { wait.backoffStep += 1 }
-    if case .policyChange(.usage) = trigger {
-      wait.excludedFromUsageProbeUntilTimer.formUnion(
-        plan.chain.filter(session.fallbackCycle.isRuntimeExceeded))
+    for candidate in plan.chain where session.fallbackCycle.isRuntimeExceeded(candidate) {
+      baseline.usable[candidate] = false
+      baseline.launchable.remove(candidate)
+      if case .policyChange(.usage) = trigger,
+        !wait.usageSuppressionReleasedDuringProbe.contains(candidate.kind)
+      {
+        wait.excludedFromUsageProbeUntilTimer.insert(candidate)
+      }
     }
     wait.detail = detail
-    wait.baselineChain = plan.chain
     wait.baselineUsable = baseline.usable
     wait.excludedUntilTimer = baseline.launchable
     wait.nextProbeAt = recoveryServices.timing.nextProbeDate(
@@ -122,14 +128,12 @@ extension HarnessHub {
   private func stopRecoveryWaitExhausted(
     _ session: HarnessSession, detail: HarnessFallbackExhaustedDetail
   ) {
-    guard let wait = session.recoveryWait else { return }
+    guard let wait = releaseRecoveryWait(session, preserveVerifiedChoices: true) else { return }
+    defer { pruneVerifiedModelChoicesIfInactive() }
     guard wait.inProgressTurn != nil else {
-      releaseRecoveryWait(session, preserveVerifiedChoices: true)
       stopUndeliveredExhausted(session, detail: detail)
-      pruneVerifiedModelChoicesIfInactive()
       return
     }
-    releaseRecoveryWait(session)
     session.activityStartedAt = nil
     onSessionTurnEnded(
       session,
@@ -175,18 +179,6 @@ extension HarnessHub {
   ) -> Bool {
     let evaluations = HarnessFallbackEvaluator.resolve(chain: plan.chain, policy: plan.policy)
       .evaluations
-    switch reason {
-    case .usage(let kind, isManual: true):
-      wait.excludedFromUsageProbeUntilTimer = wait.excludedFromUsageProbeUntilTimer.filter {
-        $0.kind != kind
-      }
-    case .adapterConfiguration(let changedKinds):
-      wait.excludedFromUsageProbeUntilTimer = wait.excludedFromUsageProbeUntilTimer.filter {
-        !changedKinds.contains($0.kind)
-      }
-    default:
-      break
-    }
     var opened = false
     for (candidate, evaluation) in zip(plan.chain, evaluations) {
       guard evaluation.isLaunchable else {
@@ -202,11 +194,8 @@ extension HarnessHub {
       if case .adapterConfiguration(let changedKinds) = reason,
         changedKinds.contains(candidate.kind)
       {
-        wait.excludedUntilTimer.remove(candidate)
         opened = true
-      } else if !wait.baselineChain.contains(candidate) {
-        opened = true
-      } else if wait.baselineUsable[candidate] == false,
+      } else if wait.baselineUsable[candidate] != true,
         !wait.excludedUntilTimer.contains(candidate)
       {
         opened = true
@@ -215,7 +204,7 @@ extension HarnessHub {
     return opened
   }
 
-  static func mergeDeferredPolicyChange(
+  private static func mergeDeferredPolicyChange(
     _ existing: HarnessFallbackPolicyChangeReason?,
     incoming: HarnessFallbackPolicyChangeReason
   ) -> HarnessFallbackPolicyChangeReason {
@@ -224,27 +213,29 @@ extension HarnessHub {
       .adapterConfiguration(existingKinds.union(newKinds))
     case (.adapterConfiguration(let existingKinds), _):
       .adapterConfiguration(existingKinds)
-    case (_, .adapterConfiguration(let newKinds)):
-      .adapterConfiguration(newKinds)
-    case (.usage(let kind, isManual: true), .usage(_, isManual: false)):
-      .usage(kind, isManual: true)
     case (_, let incoming):
       incoming
     }
   }
 
-  func gateRecoveryWait(_ session: HarnessSession, reason: HarnessFallbackPolicyChangeReason) {
-    guard var wait = session.recoveryWait, !wait.isPausedForManualSwitch,
-      wait.pendingProbe == nil
-    else { return }
-    if wait.isProbing {
+  private func gateRecoveryWait(
+    _ session: HarnessSession, reason: HarnessFallbackPolicyChangeReason
+  ) {
+    guard var wait = session.recoveryWait, !wait.isPausedForManualSwitch else { return }
+    wait.releaseUsageSuppression(for: reason)
+    if wait.isProbing || wait.pendingProbe != nil {
       if case .usage(_, isManual: false) = reason { return }
-      wait.deferredPolicyChange = Self.mergeDeferredPolicyChange(
-        wait.deferredPolicyChange, incoming: reason)
+      if wait.isProbing {
+        wait.deferredPolicyChange = Self.mergeDeferredPolicyChange(
+          wait.deferredPolicyChange, incoming: reason)
+      } else if case .policyChange(let pending) = wait.pendingProbe {
+        wait.pendingProbe = .policyChange(Self.mergeDeferredPolicyChange(pending, incoming: reason))
+      }
       session.recoveryWait = wait
       return
     }
     guard let plan = fallbackPlan(for: session) else {
+      session.recoveryWait = wait
       requestRecoveryProbe(session, reason: reason)
       return
     }
@@ -258,7 +249,7 @@ extension HarnessHub {
       return
     }
     wait.detail = detail
-    wait.baselineChain = plan.chain
+    wait.excludedUntilTimer.formIntersection(plan.chain)
     var nextBaselineUsable = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy).usable
     for candidate in wait.excludedFromUsageProbeUntilTimer
     where wait.baselineUsable[candidate] == false {
