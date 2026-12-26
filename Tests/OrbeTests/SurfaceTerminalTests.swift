@@ -22,8 +22,10 @@ final class SurfaceTerminalTests: OrbeTestCase {
     let tabId = try wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil).get()
     let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
     pumpMain(
-      until: { tab.screenText(scrollback: false).contains("$") },
-      timeout: ControlProcess.tabSettleTimeout, "シェルがプロンプトを出す")
+      until: {
+        !tab.screenText(scrollback: false)
+          .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      }, timeout: ControlProcess.tabSettleTimeout, "シェルがプロンプトを出す")
     return (wc, tabId)
   }
 
