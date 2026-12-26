@@ -85,6 +85,12 @@ public final class HostedTerminal: @unchecked Sendable {
     queue.async { [self] in completion(screen.text(scrollback: scrollback)) }
   }
 
+  public func copyScreen(
+    as encoding: ScreenEncoding, completion: @escaping @Sendable ([UInt8]?) -> Void
+  ) {
+    queue.async { [self] in completion(screen.encoded(as: encoding)) }
+  }
+
   public func stop() {
     queue.async { [self] in process.stop() }
   }
