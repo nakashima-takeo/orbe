@@ -1,7 +1,7 @@
 ---
 title: git 実行
 description: git CLI を起動する共通基盤。並ばない実行・対話の封じ・打ち切りと止める手・出力の読み方・流しながら読む実行・利用者の書き込み（`.gitignore` への追記を含む）とリモートの失敗の分類・コミットを指定した fetch・観測・版の本文・コミットの間の関係（範囲に入るかを含む）と diff の区間の行・コミットグラフ（未 push のコミットとグラフの範囲に入るかを含む）・コミットの詳細・行数・プロジェクト検索の grep
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # git 実行
@@ -50,7 +50,13 @@ git が終わった後は、pipe の EOF を無期限には待たない。git �
 
 ## 出力の読み方
 
-複数の値を並べた git の出力（ブランチ一覧・worktree 一覧）は、値に現れえない区切り（NUL）で割って読む。ブランチ名・パス・author 名は `|` を含みうる。パスは改行も含みうる。これらの文字で割ると、別の値として黙って読み違える。ブランチを突き合わせや checkout に使う名前は、短縮表示名（同名タグがあると `heads/x` に化ける）ではなく、`refs/heads/`・`refs/remotes/` を除いた正確な名前で読む。位置で読む形式は、出力の形（形式文字列・オプション）と読む位置を同じ 1 か所が持つ——片側だけ変えるとエラーにならず別のフィールドとして読まれるため。
+複数の値を並べた git の出力（ブランチ一覧・worktree 一覧）は、値に現れえない区切り（NUL）で割って読む。ブランチ名・パス・author 名は `|` を含みうる。パスは改行も含みうる。これらの文字で割ると、別の値として黙って読み違える。位置で読む形式は、出力の形（形式文字列・オプション）と読む位置を同じ 1 か所が持つ——片側だけ変えるとエラーにならず別のフィールドとして読まれるため。
+
+ブランチ一覧のブランチ名と upstream の短縮表示名は、完全 ref の先頭から `refs/heads/` または `refs/remotes/` だけを除いて得る。`origin/HEAD` 由来の既定ブランチ名も、参照先の完全 ref から `refs/remotes/` だけを除く。同名タグの有無にかかわらず、末尾の `/HEAD` や空白を含めて名前を保つ。
+
+リモート追跡ブランチは、`refs/remotes/` を除いた名前をリポジトリの remote 一覧に対する最長一致で remote 名とブランチ名に分け、どの remote にも属さない参照・シンボリック参照・remote 直下の `HEAD`（`<remote>/HEAD`）はリモートブランチ一覧に含めない。これにより `team/fork` のように `/` を含む remote 名を正しく分けつつ、`origin/feat/HEAD` のように階層下に `HEAD` を持つ実ブランチを落とさない。
+
+worktree の作成とジョブでリモート追跡ブランチを作成元に使うときは、同名のタグと区別するため完全 ref で指定する。`origin/HEAD` から決まる作成元は、`refs/remotes/origin/` に続く部分全体を `origin` 上のブランチ名として扱う。
 
 文字として読む出力に UTF-8 でないバイトがあれば、そのバイトだけを置換文字（U+FFFD）に置き換えて読む。author 名・コミットの題・エラー文は UTF-8 とは限らず、厳密に読むと、同じ出力に並ぶほかのブランチや worktree まで失うため。例外は、status とファイルの一覧のパスと、版の本文。パスは、置き換えると実在しない別の名前になるので、UTF-8 として読めない 1 件だけを落とす。版の本文は、UTF-8 でないことを見分けて、差分では理由の一文を出し、部分ステージ・部分解除・部分破棄は断るので、置き換えない（→ [editor/files](../editor/files.md)）。
 
@@ -153,6 +159,6 @@ HEAD の push 済みは、同じ定義で HEAD 1 件だけを読む（グラフ�
 
 worktree の状態を見る `status` には `--no-optional-locks` を渡す。ユーザーが作業中のリポジトリを観測するだけでロックを取らないため。
 
-エディターの根の観測（[editor/files](../editor/files.md)）は次の読みで成る。status は porcelain v2 の NUL 区切り（パスは verbatim）で、ブランチのヘッダ（ブランチ名・HEAD・upstream と先行/遅れ）を必ず出し、各エントリの HEAD 側 mode からそのパスの HEAD 上の種類（不在・ファイル・サブモジュール）も直接読む。見え方を左右するユーザー設定は引数で封じる——`status.showUntrackedFiles`（未追跡はファイル単位）・`diff.ignoreSubmodules`・`status.aheadBehind`（先行/遅れは必ず数える）・`status.renames`（rename は必ず検出する）。upstream が在って先行/遅れの行が無いのは upstream の ref が消えたときで、数は「不明」。未追跡を 1 件ずつ出すぶん出力も値も大きくなりうる（.gitignore されていない 2 万件の未追跡で約 0.4MB・2 万エントリ）ので、解析と前の値との比較は git の実行と同じ裏のスレッドで済ませ、main は「変わったか」と新しい値を受けるだけにする。index の版は `ls-files -s` の OID で、HEAD の版は `ls-tree HEAD` の OID で引き（ファイルの blob と、サブモジュール（gitlink）のコミットを拾う。index に空 blob を持つパスがあるときだけ `diff-files --diff-filter=A` で作業ツリーに存在する intent-to-add（`git add -N`）を通常の空ファイルと一次事実で区別する。サブモジュールは本文を取らずコミットとして持つ。どちらでもない・無ければ「その版に無い」。初回コミット前は HEAD が無くて失敗するので、`rev-parse` で HEAD が無いと確かめたときだけ全部「その版に無い」）、どちらもパスを引数で渡す——macOS の git は引数のパスを `core.precomposeunicode` で NFC に揃えて照合するので、ディスク上の NFD の綴りのパスでも引ける。変わったときだけ `cat-file --filters --path=<相対パス>` で本文を取る——そのパスの属性で smudge filter と eol 変換を掛けた、作業ツリーに出したときの姿。smudge の実行コマンドは config 側にしか書けず、信頼できないリポジトリのコードが実行される面は checkout と同じ（きっかけはファイルを開くこと）。textconv・外部 diff は通らず、diff driver は起動しない。無出力 120 秒の打ち切りは他の呼び出しと同じで、smudge が黙って止まれば git の失敗として扱う（前の本文を保ち、同じ版を上限の回数まで取り直す → [editor/files](../editor/files.md)）。問い合わせるファイル名は pathspec として解釈させない（literal を前置し、それを覆す環境変数は全呼び出しから落とす）。大文字と小文字を区別しないリポジトリ（`core.ignorecase`）の index の版だけは、大文字と小文字を区別せずに引き、返った行を求めたパスへ突き合わせる（→ [editor/files](../editor/files.md#ディスクの綴りと-git-の綴り)）。作業ツリーのサブモジュールが取り出しているコミットは、そのディレクトリで `rev-parse --show-toplevel HEAD` を読み、最上位がそのパスのときだけ使う（初期化していないサブモジュールの中では親の HEAD が返るため）。
+エディターの根の観測（[editor/files](../editor/files.md)）では、`status --porcelain=v2` の出力を NUL 区切り（パスは verbatim）で読む。ブランチ名・HEAD・upstream・先行/遅れは 1 回の `status` のヘッダから読み、upstream 名には `# branch.upstream` の値をそのまま使う。各エントリの HEAD 側 mode からそのパスの HEAD 上の種類（不在・ファイル・サブモジュール）も直接読む。見え方を左右するユーザー設定は引数で封じる——`status.showUntrackedFiles`（未追跡はファイル単位）・`diff.ignoreSubmodules`・`status.aheadBehind`（先行/遅れは必ず数える）・`status.renames`（rename は必ず検出する）。upstream が在って先行/遅れの行が無いのは upstream の ref が消えたときで、数は「不明」。未追跡を 1 件ずつ出すぶん出力も値も大きくなりうる（.gitignore されていない 2 万件の未追跡で約 0.4MB・2 万エントリ）ので、解析と前の値との比較は git の実行と同じ裏のスレッドで済ませ、main は「変わったか」と新しい値を受けるだけにする。index の版は `ls-files -s` の OID で、HEAD の版は `ls-tree HEAD` の OID で引き（ファイルの blob と、サブモジュール（gitlink）のコミットを拾う。index に空 blob を持つパスがあるときだけ `diff-files --diff-filter=A` で作業ツリーに存在する intent-to-add（`git add -N`）を通常の空ファイルと一次事実で区別する。サブモジュールは本文を取らずコミットとして持つ。どちらでもない・無ければ「その版に無い」。初回コミット前は HEAD が無くて失敗するので、`rev-parse` で HEAD が無いと確かめたときだけ全部「その版に無い」）、どちらもパスを引数で渡す——macOS の git は引数のパスを `core.precomposeunicode` で NFC に揃えて照合するので、ディスク上の NFD の綴りのパスでも引ける。変わったときだけ `cat-file --filters --path=<相対パス>` で本文を取る——そのパスの属性で smudge filter と eol 変換を掛けた、作業ツリーに出したときの姿。smudge の実行コマンドは config 側にしか書けず、信頼できないリポジトリのコードが実行される面は checkout と同じ（きっかけはファイルを開くこと）。textconv・外部 diff は通らず、diff driver は起動しない。無出力 120 秒の打ち切りは他の呼び出しと同じで、smudge が黙って止まれば git の失敗として扱う（前の本文を保ち、同じ版を上限の回数まで取り直す → [editor/files](../editor/files.md)）。問い合わせるファイル名は pathspec として解釈させない（literal を前置し、それを覆す環境変数は全呼び出しから落とす）。大文字と小文字を区別しないリポジトリ（`core.ignorecase`）の index の版だけは、大文字と小文字を区別せずに引き、返った行を求めたパスへ突き合わせる（→ [editor/files](../editor/files.md#ディスクの綴りと-git-の綴り)）。作業ツリーのサブモジュールが取り出しているコミットは、そのディレクトリで `rev-parse --show-toplevel HEAD` を読み、最上位がそのパスのときだけ使う（初期化していないサブモジュールの中では親の HEAD が返るため）。
 
 チェックアウトの解決は toplevel・git dir・common dir の 3 値。linked worktree では git dir が本体側の `worktrees/<name>` を指し、index・HEAD はそこにある（監視の対象）。綴りは git の返すままにする——正準形と比べる場では比べる側が両辺を揃える。

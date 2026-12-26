@@ -310,4 +310,45 @@ extension WorktreePaletteTests {
     XCTAssertEqual(p.mode, .list)
     XCTAssertEqual(p.selectedBaseChoice?.name, "fix/tab-plus")
   }
+
+  func testSlashedRemoteBranchSelectionPreviewAndDefaultBranchHEADMatch() {
+    let p = makeModel(
+      creatableSource {
+        $0.remoteBranches += [
+          GitRemoteBranch(remote: "team/upstream", branch: "feat", relativeDate: "1h ago"),
+          GitRemoteBranch(
+            remote: "team/upstream", branch: "release/HEAD", relativeDate: "2h ago"),
+        ]
+      })
+
+    type("feat", into: p)
+    XCTAssertEqual(p.labels.first, "feat/dispatch-delete", "前提: 部分一致の行が先に並ぶ")
+    XCTAssertEqual(p.selectedItem?.label, "team/upstream/feat")
+    XCTAssertFalse(hasCreateRow(p))
+
+    let l10n = LocalizationStore(language: .ja)
+    XCTAssertEqual(
+      WorktreePalettePreviewContent.make(p.selectedItem, l10n: l10n).body,
+      l10n.format(.worktreePalettePreviewRemoteBody, "team/upstream/feat", "feat"))
+
+    type("release/HEAD", into: p)
+    XCTAssertEqual(p.selectedItem?.label, "team/upstream/release/HEAD")
+    XCTAssertFalse(hasCreateRow(p))
+
+    func mainOnDefault(_ mainBranch: String, defaultBranch: String) -> Bool {
+      let sample = WorktreePaletteRepository.designSample {
+        $0.worktrees[0] = GitWorktree(
+          path: $0.worktrees[0].path, branch: mainBranch, head: "m0", isMain: true)
+      }
+      return WorktreePaletteRepository(
+        name: sample.name, branches: sample.branches, baseFacts: sample.baseFacts,
+        baseCandidates: sample.baseCandidates, defaultBranch: defaultBranch,
+        planner: sample.planner, gitHub: sample.gitHub
+      ).mainIsOnDefaultBranch
+    }
+    XCTAssertTrue(mainOnDefault("feat/HEAD", defaultBranch: "origin/feat/HEAD"))
+    XCTAssertFalse(mainOnDefault("feat", defaultBranch: "origin/feat/HEAD"))
+    XCTAssertTrue(mainOnDefault("\u{0301}main", defaultBranch: "origin/\u{0301}main"))
+    XCTAssertFalse(mainOnDefault("main", defaultBranch: "team/main"))
+  }
 }

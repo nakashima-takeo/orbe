@@ -4,7 +4,8 @@ import XCTest
 
 final class WorktreeQueryClassifierTests: OrbeTestCase {
   private let rules = WorktreeNewBranchRules(
-    localBranches: ["main", "fix/login", "ログイン修正"], remoteBranches: ["origin/feat/remote"],
+    localBranches: ["main", "fix/login", "ログイン修正"],
+    remoteBranches: [GitRemoteBranchRef(remote: "origin", branch: "feat/remote")],
     remoteBranchesLanded: true, worktreePaths: [], template: "/wt/{slug}", repoPath: "/repo")
 
   func testQueryIsClassifiedByItsTextAndGitsAnswer() {
@@ -61,10 +62,13 @@ final class WorktreeQueryClassifierTests: OrbeTestCase {
     XCTAssertTrue(branchRules.allows("ハ\u{3099}ク\u{3099}別/sub"), "衝突しない別ブランチは許可する")
   }
 
-  func testWorktreeNewBranchRulesRejectsCombiningSlashRemoteBranches() {
+  func testWorktreeNewBranchRulesRejectsCombiningSlashRemoteBranches() throws {
+    let remotes = ["origin", "origin\u{0600}"]
+    let remoteBranches = try [
+      "origin/\u{0301}feat", "origin/\u{0301}feat/sub", "origin\u{0600}/other",
+    ].map { try XCTUnwrap(GitRemoteBranchRef.matching($0, in: remotes)) }
     let branchRules = WorktreeNewBranchRules(
-      localBranches: ["main"],
-      remoteBranches: ["origin/\u{0301}feat", "origin/\u{0301}feat/sub", "origin\u{0600}/other"],
+      localBranches: ["main"], remoteBranches: remoteBranches,
       remoteBranchesLanded: true, worktreePaths: [],
       template: "/wt/{slug}", repoPath: "/repo")
 
@@ -72,6 +76,30 @@ final class WorktreeQueryClassifierTests: OrbeTestCase {
     XCTAssertFalse(branchRules.allows("\u{0301}feat/sub"), "階層付きリモートブランチの同名衝突を検知する")
     XCTAssertTrue(branchRules.allows("sub"), "結合文字付きリモートブランチの誤分割で無関係な ASCII ブランチを拒否しない")
     XCTAssertFalse(branchRules.allows("other"), "Prepend 結合文字付き `/` のリモートブランチ衝突を検知する")
+  }
+
+  func testWorktreeNewBranchRulesUsesStructuredBranchNameForSlashedRemotesAndHEADSuffix() {
+    let branchRules = WorktreeNewBranchRules(
+      localBranches: ["main"],
+      remoteBranches: [
+        GitRemoteBranchRef(remote: "team/upstream", branch: "feat"),
+        GitRemoteBranchRef(remote: "team/upstream", branch: "release/HEAD"),
+      ],
+      remoteBranchesLanded: true, worktreePaths: [],
+      template: "/wt/{slug}", repoPath: "/repo")
+
+    XCTAssertFalse(branchRules.allows("feat"))
+    XCTAssertFalse(branchRules.allows("team/upstream/feat"))
+    XCTAssertFalse(branchRules.allows("release/HEAD"))
+    XCTAssertFalse(branchRules.allows("team/upstream/release/HEAD"))
+    XCTAssertTrue(branchRules.allows("upstream/feat"), "最初の `/` で誤分割した名前を拒否しない")
+    XCTAssertTrue(branchRules.allows("upstream/release/HEAD"))
+    XCTAssertEqual(
+      WorktreeQueryClassifier.classify("feat", rules: branchRules, gitAnswer: nil),
+      .existing("feat"))
+    XCTAssertEqual(
+      WorktreeQueryClassifier.classify("release/HEAD", rules: branchRules, gitAnswer: nil),
+      .existing("release/HEAD"))
   }
 
   private func assertKind(

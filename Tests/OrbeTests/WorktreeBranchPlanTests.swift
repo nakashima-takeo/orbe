@@ -11,7 +11,11 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
     return WorktreeBranchPlanner(
       worktrees: worktrees,
       localBranches: local.map { GitBranch(name: $0, relativeDate: "now", upstream: nil) },
-      remoteBranches: remote.map { GitBranch(name: $0, relativeDate: "now", upstream: nil) },
+      remoteBranches: remote.compactMap { name in
+        GitRemoteBranchRef.matching(name, in: remotes.keys).map {
+          GitRemoteBranch(ref: $0, relativeDate: "now")
+        }
+      },
       remoteFetchLanded: fetchLanded,
       remoteListing: .read(remotes.mapValues { "https://github.com/\($0).git" }),
       pushDefaultRemote: nil, gitHubState: .ready,
@@ -33,11 +37,15 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
       "リポジトリを指す remote が無い")
     XCTAssertEqual(
       planner(remotes: fork, remote: ["upstream/issue/12"]).plan(for: issue),
-      .open(.remoteBranch(name: "upstream/issue/12", existingWorktree: nil)),
+      .open(
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "upstream", branch: "issue/12"), existingWorktree: nil)),
       "Issue のリポジトリにだけあれば、それを開く")
     XCTAssertEqual(
       planner(remotes: fork, remote: ["origin/issue/12", "upstream/issue/12"]).plan(for: issue),
-      .open(.remoteBranch(name: "origin/issue/12", existingWorktree: nil)),
+      .open(
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "origin", branch: "issue/12"), existingWorktree: nil)),
       "push 先にもあれば、push 先のほうを開く")
     XCTAssertEqual(
       planner(remotes: fork, remote: ["upstream/issue/12"], fetchLanded: false).plan(for: issue),
@@ -61,7 +69,9 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
   func testAPullRequestBranchOnlyOnAnotherRemoteOpensThatRemotesBranch() {
     XCTAssertEqual(
       plan(.branch(name: "feat", pullRequest: 9, remotes: ["origin", "upstream"])),
-      .open(.remoteBranch(name: "upstream/feat", existingWorktree: nil)))
+      .open(
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "upstream", branch: "feat"), existingWorktree: nil)))
   }
 
   func testAPullRequestBranchMissingOnOriginIsNotFound() {
@@ -74,5 +84,34 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
     XCTAssertEqual(
       plan(.branch(name: "issue/221", pullRequest: nil, remotes: ["origin", "upstream"])),
       .create(name: "issue/221"))
+  }
+
+  func testSlashedRemoteBranchesAndHEADSuffixArePlannedWithStructuredRefs() throws {
+    let remotes = ["origin": "me/r", "team/upstream": "org/r"]
+    let issue = WorktreeBranchSubject.issue(
+      try XCTUnwrap(GitHubItemID(repo: "org/r", number: 12)))
+    let headPR = GitHubBranchRef(
+      repo: GitHubRepoName(nameWithOwner: "org/r"), branch: "release/HEAD")
+
+    XCTAssertEqual(
+      planner(remotes: remotes, remote: ["team/upstream/issue/12"]).plan(for: issue),
+      .open(
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "team/upstream", branch: "issue/12"), existingWorktree: nil)))
+    XCTAssertEqual(
+      planner(remotes: remotes, remote: ["team/upstream/release/HEAD"], fetchLanded: false)
+        .plan(for: .pullRequest(number: 9, head: headPR)),
+      .open(
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "team/upstream", branch: "release/HEAD"),
+          existingWorktree: nil)),
+      "既存のリモートブランチは fetch 着地前でも構造化参照で開く")
+    XCTAssertEqual(
+      planner(remotes: remotes, remote: []).plan(for: .pullRequest(number: 9, head: headPR)),
+      .open(
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "team/upstream", branch: "release/HEAD"),
+          existingWorktree: nil)),
+      "未 fetch の別 remote の PR も構造化参照で開く")
   }
 }

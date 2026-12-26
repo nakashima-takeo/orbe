@@ -19,8 +19,8 @@ import Foundation
           WorktreeBaseCandidate(name: $0.name, relativeDate: $0.relativeDate, isRemote: false)
         }
           + (input.remoteBranches + [
-            GitBranch(name: "origin/main", relativeDate: "1h ago", upstream: nil),
-            GitBranch(name: "origin/release/0.8", relativeDate: "6d ago", upstream: nil),
+            GitRemoteBranch(remote: "origin", branch: "main", relativeDate: "1h ago"),
+            GitRemoteBranch(remote: "origin", branch: "release/0.8", relativeDate: "6d ago"),
           ]).map {
             WorktreeBaseCandidate(name: $0.name, relativeDate: $0.relativeDate, isRemote: true)
           },
@@ -28,8 +28,8 @@ import Foundation
         planner: WorktreeBranchPlanner(
           worktrees: input.worktrees, localBranches: input.localBranches,
           remoteBranches: input.remoteBranches
-            + ["origin/fix/ime-palette", "origin/refactor/glass-tokens"].map {
-              GitBranch(name: $0, relativeDate: "1d ago", upstream: nil)
+            + ["fix/ime-palette", "refactor/glass-tokens"].map {
+              GitRemoteBranch(remote: "origin", branch: $0, relativeDate: "1d ago")
             },
           remoteFetchLanded: true,
           remoteListing: .read(["origin": "https://github.com/\(designRepo.value).git"]),
@@ -152,8 +152,8 @@ import Foundation
           GitBranch(name: "feat/dispatch-delete", relativeDate: "4d ago", upstream: nil),
         ],
         remoteBranches: [
-          GitBranch(
-            name: "origin/feat/session-restore", relativeDate: "taro · 5h ago", upstream: nil)
+          GitRemoteBranch(
+            remote: "origin", branch: "feat/session-restore", relativeDate: "taro · 5h ago")
         ],
         remoteFetchLanded: true,
         statuses: [

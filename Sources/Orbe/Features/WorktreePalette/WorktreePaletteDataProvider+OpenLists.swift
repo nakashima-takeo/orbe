@@ -73,7 +73,7 @@ extension WorktreePaletteDataProvider {
       add(.local(branch.name), identities.local(branch.name))
     }
     for branch in planner.remoteBranches {
-      add(.remote(branch.name), identities.remote(branch.name))
+      add(.remote(branch.name), identities.remote(branch.ref))
     }
     return out
   }

@@ -35,7 +35,10 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
   func testRemoteBranchWorktreeIsCutFromTheFetchedRemoteRef() throws {
     let provider = try startWithSlowFetch()
     let path = try createdPath(
-      prepareAfterTheFetch(provider, .remoteBranch(name: "origin/feat", existingWorktree: nil)))
+      prepareAfterTheFetch(
+        provider,
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "origin", branch: "feat"), existingWorktree: nil)))
     XCTAssertEqual(head(of: path), originTip("feat"), "fetch 後の origin/feat が base")
   }
 
@@ -57,7 +60,9 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     let created = try resolve(
       provider, .newBranch(name: "issue/44", base: .defaultBranch))
     XCTAssertEqual(head(of: created), localRemoteTip("main"), "新しいブランチ: 手元の origin/main から続行")
-    let remote = try resolve(provider, .remoteBranch(name: "origin/feat", existingWorktree: nil))
+    let remote = try resolve(
+      provider,
+      .remoteBranch(GitRemoteBranchRef(remote: "origin", branch: "feat"), existingWorktree: nil))
     XCTAssertEqual(
       head(of: remote), localRemoteTip("feat"), "Remote branch: 手元の origin/feat から続行")
   }
@@ -66,7 +71,9 @@ final class WorktreeCreateBaseTests: OrbeTestCase {
     XCTAssertTrue(run(["config", "branch.autoSetupMerge", "always"], cwd: local).isSuccess)
     let provider = try start()
     _ = try resolve(provider, .newBranch(name: "issue/44", base: .defaultBranch))
-    _ = try resolve(provider, .remoteBranch(name: "origin/feat", existingWorktree: nil))
+    _ = try resolve(
+      provider,
+      .remoteBranch(GitRemoteBranchRef(remote: "origin", branch: "feat"), existingWorktree: nil))
 
     XCTAssertFalse(
       run(["config", "--get", "branch.issue/44.merge"], cwd: local).isSuccess,

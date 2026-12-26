@@ -56,7 +56,8 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     XCTAssertTrue(origin.wasFetched, "前提: fetch はローカルの origin で済んだ")
     XCTAssertEqual(
       facts.branchPlanner.plan(for: subject),
-      .open(.remoteBranch(name: "origin/feat", existingWorktree: nil)),
+      .open(
+        .remoteBranch(GitRemoteBranchRef(remote: "origin", branch: "feat"), existingWorktree: nil)),
       "届いたブランチを開く")
   }
 

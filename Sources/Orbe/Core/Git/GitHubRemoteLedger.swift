@@ -78,13 +78,9 @@ struct GitHubBranchIdentities {
       resolved.repository(forPushRemote: localBranches[name]?.pushRemote), branch: name)
   }
 
-  func remote(_ name: String) -> GitHubBranchIdentity {
-    guard let (remote, branch) = GitBranch.splitRemote(name),
-      let repositories = resolved.repositories
-    else {
-      return .unverified
-    }
+  func remote(_ ref: GitRemoteBranchRef) -> GitHubBranchIdentity {
+    guard let repositories = resolved.repositories else { return .unverified }
     return GitHubRemoteLedger.Resolved.identity(
-      repositories[remote] ?? .unverified, branch: branch)
+      repositories[ref.remote] ?? .unverified, branch: ref.branch)
   }
 }
