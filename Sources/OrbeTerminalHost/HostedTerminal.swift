@@ -80,7 +80,8 @@ public final class HostedTerminal: @unchecked Sendable {
 
   public func apply(_ settings: TerminalSettings) {
     queue.async { [self] in
-      if exit == nil { screen.apply(settings) }
+      // 同じ設定でも、付け直すと、プログラムが変えたカーソルの点滅が既定に戻る。
+      if exit == nil, settings != screen.settings { screen.apply(settings) }
     }
   }
 
