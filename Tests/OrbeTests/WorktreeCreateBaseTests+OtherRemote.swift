@@ -124,6 +124,20 @@ extension WorktreeCreateBaseTests {
     XCTAssertNotEqual(head(of: path), oid(["rev-parse", "refs/tags/team/fork/feat"], cwd: local))
   }
 
+  func testDefaultBranchUsesOriginOverSameNamedLocalBranch() throws {
+    XCTAssertTrue(run(["branch", "origin/main", "stale"], cwd: local).isSuccess)
+    let provider = try start()
+    let localTip = oid(["rev-parse", "refs/heads/origin/main"], cwd: local)
+    XCTAssertNotEqual(localTip, originTip("main"))
+
+    let path = try resolve(provider, .newBranch(name: "default-base", base: .defaultBranch))
+    XCTAssertEqual(head(of: path), originTip("main"))
+
+    let explicit = try resolve(
+      provider, .newBranch(name: "explicit-base", base: .ref("origin/main")))
+    XCTAssertEqual(head(of: explicit), localTip)
+  }
+
   func testDefaultBranchUsesOriginWhenBranchPrefixMatchesAnotherRemote() throws {
     XCTAssertTrue(run(["config", "remote.origin/team.url", origin], cwd: local).isSuccess)
     XCTAssertTrue(

@@ -5,6 +5,34 @@ import XCTest
 @testable import Orbe
 
 extension JobRunnerTests {
+  func testDefaultBaseUsesOriginOverSameNamedLocalBranch() throws {
+    let repo = try openRepository()
+    let bare = repo.addOrigin()
+    XCTAssertTrue(
+      repo.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]).isSuccess)
+    XCTAssertTrue(repo.git(["checkout", "-q", "-b", "origin/main"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "--allow-empty", "-qm", "local"]).isSuccess)
+    let localTip = repo.head()
+    try repo.advanceOrigin(writing: "a.txt", "remote\n")
+    let remoteTip = repo.git(["rev-parse", "refs/heads/main"], in: bare).stdoutText
+      .trimmingCharacters(in: .newlines)
+    XCTAssertNotEqual(localTip, remoteTip)
+
+    try register(
+      "default-base", Self.location("removeAlways", base: nil),
+      steps: [Self.shell("a", "git rev-parse HEAD")])
+    let defaultRun = try start("default-base")
+    XCTAssertNil(try settledWorktree(of: defaultRun).note)
+    XCTAssertEqual(try stored(defaultRun).result("a")?.output, remoteTip)
+
+    try register(
+      "explicit-base", Self.location("removeAlways", base: "origin/main"),
+      steps: [Self.shell("a", "git rev-parse HEAD")])
+    let explicitRun = try start("explicit-base")
+    XCTAssertNil(try settledWorktree(of: explicitRun).note)
+    XCTAssertEqual(try stored(explicitRun).result("a")?.output, localTip)
+  }
+
   func testDefaultBaseFetchesOriginWhenBranchPrefixMatchesAnotherRemote() throws {
     let repo = try openRepository()
     let bare = repo.addOrigin()

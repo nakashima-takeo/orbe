@@ -123,11 +123,11 @@ extension WorktreeRepoFacts {
     case .remoteBranch(let ref):
       return resolved(ref)
     case .given(let given):
+      if given == .defaultBranch, let originRef = GitRemoteBranchRef.originBranch(name) {
+        return resolved(originRef)
+      }
       if localBranches.contains(where: { $0.name == name }) {
         return ResolvedBase(name: name, revision: "refs/heads/\(name)", fetch: nil)
-      }
-      if given == .defaultBranch, let ref = GitRemoteBranchRef.originBranch(name) {
-        return resolved(ref)
       }
       if let ref = resolvedRemoteBranch(name) { return resolved(ref) }
       return ResolvedBase(name: name, revision: name, fetch: nil)

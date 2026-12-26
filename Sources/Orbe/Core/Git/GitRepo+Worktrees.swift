@@ -223,6 +223,9 @@ extension GitRepo {
     path: String, base: String, newBranch: GitNewBranch?, handle: GitRunner.Handle,
     completion: @escaping (GitFailure?) -> Void
   ) {
+    if let newBranch, newBranch.name.utf8.first == UInt8(ascii: "-") {
+      return completion(.reason("invalid branch name: \(newBranch.name)"))
+    }
     var args = ["worktree", "add"]
     if let newBranch {
       args += ["-b", newBranch.name, newBranch.tracksBase ? "--track" : "--no-track"]

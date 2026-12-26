@@ -43,6 +43,19 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
     XCTAssertEqual(worktree.path, "\(root!)/-topic")
   }
 
+  func testWorktreeAddRejectsBranchStartingWithDashWithoutRenamingMain() throws {
+    let before = try listWorktrees()
+    let failure = try collect {
+      repo.addWorktree(
+        path: dir.appendingPathComponent("topic").path, base: "refs/heads/main",
+        newBranch: GitNewBranch(name: "-m", tracksBase: false), mainWorktree: root, completion: $0)
+    }
+
+    XCTAssertEqual(failure, .reason("invalid branch name: -m"))
+    XCTAssertEqual(try listLocalBranches().map(\.name), ["main"])
+    XCTAssertEqual(try listWorktrees(), before)
+  }
+
   func testBranchCheckedOutUnderPathContainingPipeKeepsItsOwnUpstreamAndTrack() throws {
     XCTAssertTrue(
       git(["remote", "add", "origin", dir.appendingPathComponent("origin.git").path]).isSuccess)

@@ -113,9 +113,16 @@ extension JobWorktrees {
     let resolve = { (revision: String) in
       await Self.value { repo.commit(of: revision, handle: handle, completion: $0) }
     }
-    if let commit = await resolve("refs/heads/\(name)") { return (commit, nil) }
+    let ref: GitRemoteBranchRef?
+    if base == nil, let originRef = GitRemoteBranchRef.originBranch(name) {
+      ref = originRef
+    } else if let commit = await resolve("refs/heads/\(name)") {
+      return (commit, nil)
+    } else {
+      ref = try await remoteBranch(name, in: repo)
+    }
     var fetchFailure: String?
-    if let ref = try await remoteBranch(name, isDefault: base == nil, in: repo) {
+    if let ref {
       let fetched = await fetches.fetch(
         remote: ref.remote, branch: ref.branch, in: repo, handle: handle)
       switch fetched {
@@ -139,10 +146,7 @@ extension JobWorktrees {
     throw Failure(reason: [reason, fetchFailure].compactMap(\.self).joined(separator: "; "))
   }
 
-  private func remoteBranch(
-    _ name: String, isDefault: Bool, in repo: GitRepo
-  ) async throws -> GitRemoteBranchRef? {
-    if isDefault, let ref = GitRemoteBranchRef.originBranch(name) { return ref }
+  private func remoteBranch(_ name: String, in repo: GitRepo) async throws -> GitRemoteBranchRef? {
     guard name.unicodeScalars.contains("/") else { return nil }
     guard let remotes = await Self.value(repo.remoteNames) else {
       throw Failure(reason: "could not read the remotes of the repository")
