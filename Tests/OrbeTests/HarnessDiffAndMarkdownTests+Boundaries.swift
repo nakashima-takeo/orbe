@@ -296,5 +296,30 @@ extension HarnessDiffAndMarkdownTests {
         ])
       ],
       "無効リンク内では本文の裸 URL・ローカルパスおよびインラインコードの自動リンク化を抑止する")
+
+    let adjacent = HarnessMarkdown.blocks(
+      "**https://example.org/p**を参照 https://example.org/docs[詳細](https://docs.example/guide) "
+        + "https://example.org/a\\_b https://example.org/a&#62; "
+        + "https://example.org/download?format=csv&download;")
+    guard case .paragraph(let adjRuns)? = adjacent.first else { return XCTFail("段落でない") }
+    let adjLinked = adjRuns.compactMap { run in
+      run.link?.link.webURLString.map { (run.text, run.style, $0) }
+    }
+    XCTAssertEqual(
+      adjLinked.map(\.0),
+      [
+        "https://example.org/p", "https://example.org/docs", "詳細",
+        "https://example.org/a_b", "https://example.org/a",
+        "https://example.org/download?format=csv&download",
+      ])
+    XCTAssertEqual(adjLinked.first?.1, [.strong])
+    XCTAssertEqual(
+      adjLinked.map(\.2),
+      [
+        "https://example.org/p", "https://example.org/docs", "https://docs.example/guide",
+        "https://example.org/a_b", "https://example.org/a",
+        "https://example.org/download?format=csv&download",
+      ])
+    XCTAssertTrue(adjRuns.plainText.contains("https://example.org/a> "))
   }
 }
