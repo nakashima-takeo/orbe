@@ -4,7 +4,8 @@ import XCTest
 
 final class WorktreeQueryClassifierTests: OrbeTestCase {
   private let rules = WorktreeNewBranchRules(
-    localBranches: ["main", "fix/login", "ログイン修正"], remoteBranches: ["origin/feat/remote"],
+    localBranches: ["main", "fix/login", "ログイン修正"],
+    remoteBranches: [GitRemoteBranchRef(remote: "origin", branch: "feat/remote")],
     remoteBranchesLanded: true, worktreePaths: [], template: "/wt/{slug}", repoPath: "/repo")
 
   func testQueryIsClassifiedByItsTextAndGitsAnswer() {
@@ -61,10 +62,13 @@ final class WorktreeQueryClassifierTests: OrbeTestCase {
     XCTAssertTrue(branchRules.allows("ハ\u{3099}ク\u{3099}別/sub"), "衝突しない別ブランチは許可する")
   }
 
-  func testWorktreeNewBranchRulesRejectsCombiningSlashRemoteBranches() {
+  func testWorktreeNewBranchRulesRejectsCombiningSlashRemoteBranches() throws {
+    let remotes = ["origin", "origin\u{0600}"]
+    let remoteBranches = try [
+      "origin/\u{0301}feat", "origin/\u{0301}feat/sub", "origin\u{0600}/other",
+    ].map { try XCTUnwrap(GitRemoteBranchRef.matching($0, in: remotes)) }
     let branchRules = WorktreeNewBranchRules(
-      localBranches: ["main"],
-      remoteBranches: ["origin/\u{0301}feat", "origin/\u{0301}feat/sub", "origin\u{0600}/other"],
+      localBranches: ["main"], remoteBranches: remoteBranches,
       remoteBranchesLanded: true, worktreePaths: [],
       template: "/wt/{slug}", repoPath: "/repo")
 

@@ -55,14 +55,28 @@ extension GitRepo {
     }
   }
 
-  func remoteBranches(completion: @escaping ([GitBranch]) -> Void) {
+  func remoteBranches(completion: @escaping ([GitRemoteBranch]) -> Void) {
+    let group = DispatchGroup()
+    var raw: String?
+    var names: [String]?
+    group.enter()
     runner.run(
       [
         "for-each-ref", "refs/remotes", "--sort=-committerdate",
         "--format=\(BranchParser.remoteFormat)",
       ], cwd: root
     ) { output in
-      completion(output.isSuccess ? BranchParser.parseRemote(output.stdoutText) : [])
+      if output.isSuccess { raw = output.stdoutText }
+      group.leave()
+    }
+    group.enter()
+    remoteNames {
+      names = $0
+      group.leave()
+    }
+    group.notify(queue: .main) {
+      guard let raw, let names else { return completion([]) }
+      completion(BranchParser.parseRemote(raw, remotes: names))
     }
   }
 
@@ -92,10 +106,17 @@ extension GitRepo {
 
   func defaultBranch(completion: @escaping (String) -> Void) {
     runner.run(
-      ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], cwd: root
+      ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], cwd: root
     ) { output in
-      let name = output.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
-      completion(output.isSuccess && !name.isEmpty ? name : "main")
+      let ref = output.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+      if output.isSuccess,
+        let branch = GitRemoteBranchRef.droppingPrefix("refs/remotes/origin/", from: ref),
+        !branch.isEmpty
+      {
+        completion("origin/\(branch)")
+      } else {
+        completion("main")
+      }
     }
   }
 

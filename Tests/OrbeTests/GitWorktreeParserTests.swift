@@ -59,16 +59,12 @@ final class GitWorktreeParserTests: OrbeTestCase {
 
   func testLocalBranchFormat() {
     let input =
-      "main\01d前\0origin/main\0refs/remotes/origin/main\0origin\0refs/heads/main\0\n"
-      + "feat/x\05d前\0\0\0\0\0\n"
-      + "feat/gone\02d前\0origin/feat/gone\0refs/remotes/origin/feat/gone\0origin"
-      + "\0refs/heads/feat/gone\0[gone]\n"
-      + "feat/ahead\03d前\0origin/feat/ahead\0refs/remotes/origin/feat/ahead\0origin"
-      + "\0refs/heads/feat/ahead\0[ahead 1]\n"
-      + "feat/both\04d前\0fork/feat/both\0refs/remotes/fork/feat/both\0fork"
-      + "\0refs/heads/feat/both\0[ahead 1, behind 2]\n"
-      + "feat/behind\04d前\0origin/feat/behind\0refs/remotes/origin/feat/behind\0origin"
-      + "\0refs/heads/feat/behind\0[behind 3]\n"
+      "main\01d前\0refs/remotes/origin/main\0origin\0refs/heads/main\0\n"
+      + "feat/x\05d前\0\0\0\0\n"
+      + "feat/gone\02d前\0refs/remotes/origin/feat/gone\0origin\0refs/heads/feat/gone\0[gone]\n"
+      + "feat/ahead\03d前\0refs/remotes/origin/feat/ahead\0origin\0refs/heads/feat/ahead\0[ahead 1]\n"
+      + "feat/both\04d前\0refs/remotes/fork/feat/both\0fork\0refs/heads/feat/both\0[ahead 1, behind 2]\n"
+      + "feat/behind\04d前\0refs/remotes/origin/feat/behind\0origin\0refs/heads/feat/behind\0[behind 3]\n"
     let branches = BranchParser.parseLocal(input)
     XCTAssertEqual(branches.count, 6)
     XCTAssertEqual(branches[0].name, "main")
@@ -87,29 +83,28 @@ final class GitWorktreeParserTests: OrbeTestCase {
 
   func testRemoteBranchExcludesHeadNoise() {
     let input =
-      "origin/HEAD\03h前\0taro\n"
-      + "origin/feat/session-restore\03h前\0taro\n"
-    let branches = BranchParser.parseRemote(input)
+      "origin/HEAD\03h前\0taro\0refs/remotes/origin/main\n"
+      + "origin/feat/session-restore\03h前\0taro\0\n"
+    let branches = BranchParser.parseRemote(input, remotes: ["origin"])
     XCTAssertEqual(branches.map(\.name), ["origin/feat/session-restore"], "*/HEAD ノイズを除外")
     XCTAssertEqual(branches[0].relativeDate, "taro · 3h前", "author · 相対日時")
   }
 
   func testRemoteBranchEndingInHEADBelowTheRemoteIsKept() {
     let input =
-      "origin/HEAD\03h前\0taro\n"
-      + "origin/feat/HEAD\03h前\0taro\n"
-    XCTExpectFailure("parseRemote が末尾 /HEAD で除外し、<remote>/HEAD でない実ブランチまで消す（B2）") {
-      XCTAssertEqual(BranchParser.parseRemote(input).map(\.name), ["origin/feat/HEAD"])
-    }
+      "origin/HEAD\03h前\0taro\0refs/remotes/origin/main\n"
+      + "origin/feat/HEAD\03h前\0taro\0\n"
+    XCTAssertEqual(
+      BranchParser.parseRemote(input, remotes: ["origin"]).map(\.name), ["origin/feat/HEAD"])
   }
 
   func testRemoteBranchExcludesHeadNoiseAdjacentToPrependCombiningMark() {
     let input =
-      "origin\u{0600}/HEAD\03h前\0taro\n"
-      + "origin/HEAD\u{0301}\03h前\0taro\n"
-      + "origin/\u{0301}feat\03h前\0taro\n"
+      "origin\u{0600}/HEAD\03h前\0taro\0\n"
+      + "origin/HEAD\u{0301}\03h前\0taro\0\n"
+      + "origin/\u{0301}feat\03h前\0taro\0\n"
     XCTAssertEqual(
-      BranchParser.parseRemote(input).map(\.name),
+      BranchParser.parseRemote(input, remotes: ["origin", "origin\u{0600}"]).map(\.name),
       ["origin/HEAD\u{0301}", "origin/\u{0301}feat"])
   }
 }

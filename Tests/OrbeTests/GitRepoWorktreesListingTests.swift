@@ -49,6 +49,8 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
   }
 
   func testRemoteBranchAuthorContainingPipeIsShownWhole() throws {
+    XCTAssertTrue(
+      git(["remote", "add", "origin", dir.appendingPathComponent("origin.git").path]).isSuccess)
     XCTAssertTrue(git(["config", "user.name", "Taro|Yamada"]).isSuccess)
     try commit("b", in: root)
     XCTAssertTrue(git(["update-ref", "refs/remotes/origin/feat", "HEAD"]).isSuccess)
@@ -60,6 +62,8 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
   }
 
   func testRemoteBranchesSurviveAuthorWithInvalidUTF8AndTrailingCarriageReturn() throws {
+    XCTAssertTrue(
+      git(["remote", "add", "origin", dir.appendingPathComponent("origin.git").path]).isSuccess)
     let tree = git(["rev-parse", "HEAD^{tree}"]).stdoutText
       .trimmingCharacters(in: .whitespacesAndNewlines)
     let newer = try writeCommit(
@@ -122,7 +126,7 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
     try collect { repo.localBranches(completion: $0) }
   }
 
-  private func listRemoteBranches() throws -> [GitBranch] {
+  private func listRemoteBranches() throws -> [GitRemoteBranch] {
     try collect { repo.remoteBranches(completion: $0) }
   }
 

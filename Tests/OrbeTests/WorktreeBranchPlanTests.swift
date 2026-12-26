@@ -11,7 +11,11 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
     return WorktreeBranchPlanner(
       worktrees: worktrees,
       localBranches: local.map { GitBranch(name: $0, relativeDate: "now", upstream: nil) },
-      remoteBranches: remote.map { GitBranch(name: $0, relativeDate: "now", upstream: nil) },
+      remoteBranches: remote.compactMap { name in
+        GitRemoteBranchRef.matching(name, in: remotes.keys).map {
+          GitRemoteBranch(ref: $0, relativeDate: "now")
+        }
+      },
       remoteFetchLanded: fetchLanded,
       remoteListing: .read(remotes.mapValues { "https://github.com/\($0).git" }),
       pushDefaultRemote: nil, gitHubState: .ready,
@@ -33,11 +37,15 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
       "リポジトリを指す remote が無い")
     XCTAssertEqual(
       planner(remotes: fork, remote: ["upstream/issue/12"]).plan(for: issue),
-      .open(.remoteBranch(name: "upstream/issue/12", existingWorktree: nil)),
+      .open(
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "upstream", branch: "issue/12"), existingWorktree: nil)),
       "Issue のリポジトリにだけあれば、それを開く")
     XCTAssertEqual(
       planner(remotes: fork, remote: ["origin/issue/12", "upstream/issue/12"]).plan(for: issue),
-      .open(.remoteBranch(name: "origin/issue/12", existingWorktree: nil)),
+      .open(
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "origin", branch: "issue/12"), existingWorktree: nil)),
       "push 先にもあれば、push 先のほうを開く")
     XCTAssertEqual(
       planner(remotes: fork, remote: ["upstream/issue/12"], fetchLanded: false).plan(for: issue),
@@ -61,7 +69,9 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
   func testAPullRequestBranchOnlyOnAnotherRemoteOpensThatRemotesBranch() {
     XCTAssertEqual(
       plan(.branch(name: "feat", pullRequest: 9, remotes: ["origin", "upstream"])),
-      .open(.remoteBranch(name: "upstream/feat", existingWorktree: nil)))
+      .open(
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "upstream", branch: "feat"), existingWorktree: nil)))
   }
 
   func testAPullRequestBranchMissingOnOriginIsNotFound() {

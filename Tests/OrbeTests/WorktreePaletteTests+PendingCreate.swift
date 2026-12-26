@@ -22,7 +22,9 @@ extension WorktreePaletteTests {
     p.setSource(
       creatableSource { input in
         input.remoteBranches.insert(
-          contentsOf: remotes.map { GitBranch(name: $0, relativeDate: "now", upstream: nil) },
+          contentsOf: remotes.map {
+            GitRemoteBranch(remote: "origin", branch: $0, relativeDate: "now")
+          },
           at: 0)
         input.localBranches.insert(
           contentsOf: locals.map { GitBranch(name: $0, relativeDate: "now", upstream: nil) },
@@ -33,7 +35,7 @@ extension WorktreePaletteTests {
   func testHeldEnterCreatesWhenTheCreateRowSurvivesAPartialRemoteMatch() {
     let (p, executed) = pendingCreate("topic")
 
-    land(p, remotes: ["origin/feature/topic-x"])
+    land(p, remotes: ["feature/topic-x"])
 
     XCTAssertEqual(executed(), [.newBranch(name: "topic", base: .ref("origin/release/0.8"))])
     XCTAssertFalse(p.hasPendingActivation)
@@ -42,7 +44,7 @@ extension WorktreePaletteTests {
   func testHeldEnterDoesNothingWhenOnlyAPartialRemoteMatchRemains() {
     let (p, executed) = pendingCreate("topic")
 
-    land(p, remotes: ["origin/feature/topic-x"], locals: ["topic/old"])
+    land(p, remotes: ["feature/topic-x"], locals: ["topic/old"])
 
     XCTAssertEqual(executed(), [])
     XCTAssertFalse(p.hasPendingActivation, "預かりは解く")
@@ -51,9 +53,11 @@ extension WorktreePaletteTests {
   func testHeldEnterOpensTheSameNamedRemoteOverANewerPartialMatch() {
     let (p, executed) = pendingCreate("topic")
 
-    land(p, remotes: ["origin/feature/topic-x", "origin/topic"])
+    land(p, remotes: ["feature/topic-x", "topic"])
 
-    XCTAssertEqual(executed(), [.remoteBranch(name: "origin/topic", existingWorktree: nil)])
+    XCTAssertEqual(
+      executed(),
+      [.remoteBranch(GitRemoteBranchRef(remote: "origin", branch: "topic"), existingWorktree: nil)])
   }
 
   func testHeldEnterOnACreateRowChosenWithArrowsOpensTheSameNamedRemote() {
@@ -67,9 +71,11 @@ extension WorktreePaletteTests {
     p.activate()
     XCTAssertTrue(p.hasPendingActivation)
 
-    land(p, remotes: ["origin/feature/caret-x", "origin/caret"])
+    land(p, remotes: ["feature/caret-x", "caret"])
 
-    XCTAssertEqual(executed, [.remoteBranch(name: "origin/caret", existingWorktree: nil)])
+    XCTAssertEqual(
+      executed,
+      [.remoteBranch(GitRemoteBranchRef(remote: "origin", branch: "caret"), existingWorktree: nil)])
   }
 
   func testEnterOnANameThatCannotBeCreatedIsNotHeldBeforeTheFetchLands() {

@@ -111,9 +111,9 @@ enum DesignSceneFixtures {
               upstream: nil)
           }
           input.remoteBranches += (0..<4).map {
-            GitBranch(
-              name: "origin/release/candidate-\($0)", relativeDate: "user\($0) · \($0)h ago",
-              upstream: nil)
+            GitRemoteBranch(
+              remote: "origin", branch: "release/candidate-\($0)",
+              relativeDate: "user\($0) · \($0)h ago")
           }
         }))
     model.jump(1)

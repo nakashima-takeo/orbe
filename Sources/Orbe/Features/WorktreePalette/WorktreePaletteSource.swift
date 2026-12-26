@@ -24,7 +24,7 @@ struct WorktreePaletteRepository: Equatable {
 
   var mainIsOnDefaultBranch: Bool {
     guard let branch = branches.main?.branch else { return false }
-    return branch == GitBranch.localName(fromRemote: defaultBranch)
+    return branch == GitRemoteBranchRef.originLocalName(defaultBranch)
   }
 
   func hasSameGitFacts(as other: Self) -> Bool {

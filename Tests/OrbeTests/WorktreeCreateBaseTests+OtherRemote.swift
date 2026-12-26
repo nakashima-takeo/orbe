@@ -24,7 +24,9 @@ extension WorktreeCreateBaseTests {
       run(["rev-parse", "--verify", "-q", "refs/remotes/upstream/feat"], cwd: local).isSuccess,
       "前提: まだ fetch していない")
 
-    let remote = try resolve(provider, .remoteBranch(name: "upstream/feat", existingWorktree: nil))
+    let remote = try resolve(
+      provider,
+      .remoteBranch(GitRemoteBranchRef(remote: "upstream", branch: "feat"), existingWorktree: nil))
     XCTAssertEqual(head(of: remote), originTip("feat"), "リモートブランチから作る")
     let next = advance("feat")
     let created = try resolve(provider, .newBranch(name: "issue/50", base: .ref("upstream/feat")))
@@ -38,7 +40,9 @@ extension WorktreeCreateBaseTests {
     XCTAssertNotEqual(oid(["rev-parse", "upstream/feat"], cwd: local), tip, "前提: 手元の ref は古い")
     let provider = try start()
 
-    let path = try resolve(provider, .remoteBranch(name: "upstream/feat", existingWorktree: nil))
+    let path = try resolve(
+      provider,
+      .remoteBranch(GitRemoteBranchRef(remote: "upstream", branch: "feat"), existingWorktree: nil))
 
     XCTAssertEqual(head(of: path), tip, "その remote の今の先頭から作る")
   }
@@ -49,7 +53,9 @@ extension WorktreeCreateBaseTests {
     XCTAssertTrue(run(["update-ref", "refs/remotes/upstream/feat", known], cwd: local).isSuccess)
     let provider = try start()
 
-    let path = try resolve(provider, .remoteBranch(name: "upstream/feat", existingWorktree: nil))
+    let path = try resolve(
+      provider,
+      .remoteBranch(GitRemoteBranchRef(remote: "upstream", branch: "feat"), existingWorktree: nil))
 
     XCTAssertEqual(head(of: path), known, "手元の upstream/feat から続行")
   }
@@ -58,7 +64,9 @@ extension WorktreeCreateBaseTests {
     addUpstream(url: dir.appendingPathComponent("gone.git").path)
     let provider = try start()
 
-    let outcome = try prepare(provider, .remoteBranch(name: "upstream/feat", existingWorktree: nil))
+    let outcome = try prepare(
+      provider,
+      .remoteBranch(GitRemoteBranchRef(remote: "upstream", branch: "feat"), existingWorktree: nil))
 
     guard case .resolved(.failed(let message)) = outcome else {
       return XCTFail("作れない: \(outcome)")
@@ -70,7 +78,9 @@ extension WorktreeCreateBaseTests {
     XCTAssertTrue(run(["remote", "add", "-t", "main", "upstream", origin], cwd: local).isSuccess)
     let provider = try start()
 
-    let outcome = try prepare(provider, .remoteBranch(name: "upstream/feat", existingWorktree: nil))
+    let outcome = try prepare(
+      provider,
+      .remoteBranch(GitRemoteBranchRef(remote: "upstream", branch: "feat"), existingWorktree: nil))
 
     guard case .resolved(.failed(let message)) = outcome else {
       return XCTFail("作れない: \(outcome)")
@@ -108,7 +118,9 @@ extension WorktreeCreateBaseTests {
     XCTAssertTrue(run(["branch", "upstream/feat", "main"], cwd: local).isSuccess)
     let provider = try start()
 
-    let path = try resolve(provider, .remoteBranch(name: "upstream/feat", existingWorktree: nil))
+    let path = try resolve(
+      provider,
+      .remoteBranch(GitRemoteBranchRef(remote: "upstream", branch: "feat"), existingWorktree: nil))
 
     XCTAssertEqual(head(of: path), originTip("feat"), "remote のブランチから作る")
     XCTAssertEqual(oid(["config", "--get", "branch.feat.remote"], cwd: local), "upstream")
@@ -131,15 +143,21 @@ extension WorktreeCreateBaseTests {
     }
 
     let extend = try resolve(
-      provider, .remoteBranch(name: "upstream/\u{0301}feat", existingWorktree: nil))
+      provider,
+      .remoteBranch(
+        GitRemoteBranchRef(remote: "upstream", branch: "\u{0301}feat"), existingWorktree: nil))
     XCTAssertEqual(head(of: extend), originTip("\u{0301}feat"))
 
     let nested = try resolve(
-      provider, .remoteBranch(name: "upstream/\u{0301}topic/sub", existingWorktree: nil))
+      provider,
+      .remoteBranch(
+        GitRemoteBranchRef(remote: "upstream", branch: "\u{0301}topic/sub"), existingWorktree: nil))
     XCTAssertEqual(head(of: nested), originTip("\u{0301}topic/sub"))
 
     let prepend = try resolve(
-      provider, .remoteBranch(name: "upstream\u{0600}/other", existingWorktree: nil))
+      provider,
+      .remoteBranch(
+        GitRemoteBranchRef(remote: "upstream\u{0600}", branch: "other"), existingWorktree: nil))
     XCTAssertEqual(head(of: prepend), originTip("other"))
 
     let next = advance("\u{0301}feat")

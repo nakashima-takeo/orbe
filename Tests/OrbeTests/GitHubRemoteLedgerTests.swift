@@ -86,23 +86,29 @@ final class GitHubRemoteLedgerTests: OrbeTestCase {
     XCTAssertEqual(identities.local("d"), .unverified, "存在しない remote")
   }
 
-  func testRemoteBranchIdentitySplitsCombiningMarkSlashByUnicodeScalar() {
+  func testRemoteBranchIdentitySplitsCombiningMarkSlashByUnicodeScalar() throws {
     let prepend = GitHubRepoName(nameWithOwner: "other/r")
+    let remotes = ["origin", "origin\u{0600}"]
     let identities = GitHubBranchIdentities(
       resolved: settled(["origin": .github(mine), "origin\u{0600}": .github(prepend)]),
       localBranches: [])
 
     XCTAssertEqual(
-      identities.remote("origin/\u{0301}feat"),
+      identities.remote(
+        try XCTUnwrap(GitRemoteBranchRef.matching("origin/\u{0301}feat", in: remotes))),
       .ref(GitHubBranchRef(repo: mine, branch: "\u{0301}feat")))
     XCTAssertEqual(
-      identities.remote("origin/\u{0301}feat/sub"),
+      identities.remote(
+        try XCTUnwrap(GitRemoteBranchRef.matching("origin/\u{0301}feat/sub", in: remotes))),
       .ref(GitHubBranchRef(repo: mine, branch: "\u{0301}feat/sub")))
     XCTAssertEqual(
-      identities.remote("origin\u{0600}/other"),
+      identities.remote(
+        try XCTUnwrap(GitRemoteBranchRef.matching("origin\u{0600}/other", in: remotes))),
       .ref(GitHubBranchRef(repo: prepend, branch: "other")))
-    XCTAssertEqual(identities.remote("plain"), .unverified)
-    XCTAssertEqual(identities.remote("origin/"), .unverified)
-    XCTAssertEqual(identities.remote("unknown/\u{0301}feat"), .unverified)
+    XCTAssertNil(GitRemoteBranchRef.matching("plain", in: remotes))
+    XCTAssertNil(GitRemoteBranchRef.matching("origin/", in: remotes))
+    XCTAssertEqual(
+      identities.remote(GitRemoteBranchRef(remote: "unknown", branch: "\u{0301}feat")),
+      .unverified)
   }
 }
