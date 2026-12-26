@@ -59,6 +59,17 @@ final class SurfaceTerminalTests: OrbeTestCase {
     pumpMain(until: { wc.controlResolveTab(tabId) == nil }, "シェルが終了したタブが閉じる")
   }
 
+  func testATabAskedToCloseInsideASurfaceCallClosesAfterTheCallReturns() throws {
+    let (wc, tabId) = try openShell()
+    let surface = try XCTUnwrap(wc.controlResolveTab(tabId)?.surface?.surface)
+
+    surface.performBinding("close_surface")
+
+    XCTAssertNotNil(wc.controlResolveTab(tabId), "surface の処理の途中では閉じない")
+    nextTurn()
+    XCTAssertNil(wc.controlResolveTab(tabId), "surface の処理が終わった後に閉じる")
+  }
+
   func testClosingTheTabEndsItsShell() throws {
     let (wc, tabId) = try openShell()
     let record = TestScratch.caseDir.appendingPathComponent("shell.pid")

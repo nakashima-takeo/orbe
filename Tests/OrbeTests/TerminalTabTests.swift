@@ -4,14 +4,6 @@ import XCTest
 @testable import Orbe
 
 final class TerminalTabTests: OrbeTestCase {
-  func testCloseRequestFromTheTerminalFiresOnCloseAsProcess() {
-    let tab = WorkspaceTab.alone(cwd: "/tmp")
-    var received: [TabCloseOrigin] = []
-    tab.onClose = { received.append($0) }
-    tab.report(.closeRequested)
-    XCTAssertEqual(received, [.process], "端末からの閉じる要求は、プロセスの終了として上位へ渡す")
-  }
-
   func testCloseTabChromeActionRequestsWindowCommand() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     var received: [WindowCommand] = []

@@ -78,12 +78,18 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
       (whole?["result"] as? [String: Any])?["text"] as? String, TabTerminalFake.wholeText)
   }
 
-  func testClosingATabEndsOnlyItsTerminalAfterItLeavesTheWindow() throws {
+  func testATerminalAskingToCloseClosesItsTabAsAProcessEndAndEndsAfterLeavingTheWindow() throws {
     let wc = try restore(tabCounts: [2])
     pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: どのタブの画面もウィンドウに載っている")
+    let asking = wc.current.tabs[0]
+    let remaining = wc.current.tabs[1]
+    setReportedState(asking, "idle", sessionId: "s-1")
 
-    _ = try wc.controlCloseTab(tabId: wc.current.tabs[0].id).get()
+    terminals[0].onEvent?(.closeRequested)
 
+    XCTAssertEqual(wc.current.tabs.map(\.id), [remaining.id], "閉じるよう求めた端末のタブだけが閉じる")
+    XCTAssertEqual(
+      wc.sessionLog.lastEvent(sessionId: "s-1")?.closeOrigin, .process, "人が閉じたものとしては記録しない")
     XCTAssertEqual(terminals.map(\.ending), [.outOfWindow, nil])
   }
 
