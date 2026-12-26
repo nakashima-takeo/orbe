@@ -13,14 +13,19 @@ extension HarnessRuntime {
 
   func fallbackPolicyContext(
     settings: EffectiveSettings,
-    adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]
+    adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus],
+    preferredHub: HarnessHub? = nil,
+    catalog: HarnessModelCatalogSnapshot? = nil
   ) -> HarnessFallbackPolicyContext {
-    HarnessFallbackPolicyContext(
+    let hints = hubRegistry.quotaModelHints(preferredHub: preferredHub)
+      .overriding(with: catalog?.entry(for: .claude).options ?? [])
+    return HarnessFallbackPolicyContext(
       threshold: settings.harnessFallbackThreshold,
       overagePolicy: settings.harnessFallbackOverage,
       reservedPools: configStore.reservedPools,
       quotasByKind: usageStore.quotasByKind,
       adapterStatuses: adapterStatuses,
+      modelHints: hints,
       now: usageStore.now())
   }
 
@@ -43,12 +48,16 @@ extension HarnessRuntime {
     return services
   }
 
-  func fallbackLaunchContext(workspaceId: UUID) -> HarnessFallbackLaunchContext {
+  func fallbackLaunchContext(
+    workspaceId: UUID,
+    preferredHub: HarnessHub? = nil
+  ) -> HarnessFallbackLaunchContext {
     let settings = effectiveSettingsForWorkspace(workspaceId)
     let statuses = inspectAdapters(settings: settings)
     return HarnessFallbackLaunchContext(
       config: configStore.snapshot(),
       workspaceId: workspaceId,
-      policy: fallbackPolicyContext(settings: settings, adapterStatuses: statuses))
+      policy: fallbackPolicyContext(
+        settings: settings, adapterStatuses: statuses, preferredHub: preferredHub))
   }
 }

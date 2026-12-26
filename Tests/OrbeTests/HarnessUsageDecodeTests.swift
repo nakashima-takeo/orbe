@@ -201,22 +201,22 @@ final class HarnessUsageDecodeTests: OrbeTestCase {
     let claude = HarnessCLIQuota(
       kind: .claude, state: .loaded, pools: pools([("seven_day_opus", nil), ("plan", nil)]),
       updatedAt: nil, isRefreshing: false)
-    XCTAssertEqual(claude.primaryPool(forModel: "claude-opus")?.id, "plan")
+    XCTAssertEqual(claude.primaryPool(forModel: "claude-opus", hints: .empty)?.id, "plan")
 
     let codex = HarnessCLIQuota(
       kind: .codex, state: .loaded, pools: pools([("codex", nil), ("gpt-5.2", nil)]),
       updatedAt: nil, isRefreshing: false)
-    XCTAssertEqual(codex.primaryPool(forModel: "gpt-5.2[high]")?.id, "gpt-5.2")
-    XCTAssertEqual(codex.primaryPool(forModel: "other")?.id, "codex")
+    XCTAssertEqual(codex.primaryPool(forModel: "gpt-5.2[high]", hints: .empty)?.id, "gpt-5.2")
+    XCTAssertEqual(codex.primaryPool(forModel: "other", hints: .empty)?.id, "codex")
 
     let agy = HarnessCLIQuota(
       kind: .agy, state: .loaded,
       pools: pools([("gemini", "Gemini Models"), ("3p", "Claude and GPT models")]),
       updatedAt: nil, isRefreshing: false)
-    XCTAssertEqual(agy.primaryPool(forModel: "claude-sonnet-4")?.id, "3p")
-    XCTAssertEqual(agy.primaryPool(forModel: "o3")?.id, "3p")
-    XCTAssertEqual(agy.primaryPool(forModel: "gemini-3-pro")?.id, "gemini")
-    XCTAssertEqual(agy.primaryPool()?.id, "gemini")
+    XCTAssertEqual(agy.primaryPool(forModel: "claude-sonnet-4", hints: .empty)?.id, "3p")
+    XCTAssertEqual(agy.primaryPool(forModel: "o3", hints: .empty)?.id, "3p")
+    XCTAssertEqual(agy.primaryPool(forModel: "gemini-3-pro", hints: .empty)?.id, "gemini")
+    XCTAssertEqual(agy.primaryPool(hints: .empty)?.id, "gemini")
   }
 
   func testAgyUsageParsesAllGroups() throws {

@@ -166,6 +166,16 @@ extension WindowController {
           overagePolicy: settings.harnessFallbackOverage)
       },
       reservedPools: { [weak configStore] in configStore?.reservedPools ?? [] },
+      modelHints: { [weak self, weak tab] in
+        guard let self else { return .empty }
+        let hub: HarnessHub?
+        if case .live(let liveHub) = tab?.harnessBody?.binding {
+          hub = liveHub
+        } else {
+          hub = nil
+        }
+        return self.harnessRuntime.hubRegistry.quotaModelHints(preferredHub: hub)
+      },
       canEditReserve: { [weak configStore] in configStore?.isAvailable ?? false },
       setReserved: { [weak configStore] reserved, pool in
         try? configStore?.setPoolReserved(reserved, kind: pool.kind, poolId: pool.poolId)

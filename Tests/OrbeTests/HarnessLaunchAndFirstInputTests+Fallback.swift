@@ -98,7 +98,7 @@ extension HarnessLaunchAndFirstInputTests {
       [HarnessFallbackCandidate(kind: .codex, model: "fake-large")], scope: .global)
     usage.handleSignal(
       .quotaExceeded(
-        kind: .codex, model: "fake-large",
+        kind: .codex, model: "fake-large", sessionModelHints: nil,
         detail: HarnessTurnQuotaExceeded(
           poolId: HarnessQuotaPool.codexBasePoolId, meterId: nil, resetsAt: recoveryAt,
           rateLimit: nil, source: .acpError)))

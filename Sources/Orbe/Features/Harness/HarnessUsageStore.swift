@@ -21,6 +21,8 @@ final class HarnessUsageStore {
   var customAdapterCommandProvider: @MainActor (HarnessAgentKind) -> String? = { _ in nil }
   @ObservationIgnored
   var liveQuotaConnection: @MainActor (HarnessAgentKind) -> HarnessACPConnection? = { _ in nil }
+  @ObservationIgnored
+  var modelHintsProvider: @MainActor () -> HarnessQuotaModelHints = { .empty }
   @ObservationIgnored var isAdapterMutating: @MainActor (HarnessAgentKind) -> Bool = { _ in false }
   @ObservationIgnored var now: () -> Date = { Date() }
   @ObservationIgnored var monotonicNow: () -> TimeInterval = {
@@ -84,8 +86,12 @@ final class HarnessUsageStore {
           kind: .agy,
           policy: .standaloneCooldowned(cooldown: configuration.turnEndStandaloneCooldown))
       }
-    case .quotaExceeded(let kind, let model, let detail):
-      guard !applyRuntimeQuotaExceeded(kind: kind, model: model, detail: detail) else { return }
+    case .quotaExceeded(let kind, let model, let sessionModelHints, let detail):
+      guard
+        !applyRuntimeQuotaExceeded(
+          kind: kind, model: model, hints: sessionModelHints ?? modelHintsProvider(),
+          detail: detail)
+      else { return }
       enqueueRefresh(kind: kind, policy: .liveOnly(cooldown: 0))
     }
   }
@@ -114,7 +120,8 @@ final class HarnessUsageStore {
     guard latestAgyVerification?.succeeded == true else { return .inconclusive }
     let quota = quota(for: .agy)
     guard quota.state == .loaded else { return .inconclusive }
-    let summary = quota.exhaustionSummary(forModel: modelId, at: now())
+    let summary = quota.exhaustionSummary(
+      forModel: modelId, hints: modelHintsProvider(), at: now())
     guard summary.isExhausted else { return .notExhausted }
     return .exhausted(poolId: summary.exhaustedPools.first?.id, resetsAt: summary.recoveryAt)
   }
@@ -151,41 +158,6 @@ final class HarnessUsageStore {
         await task.value
       }
     }
-  }
-
-  func invalidateAdapterConfiguration(for kind: HarnessAgentKind) {
-    configGeneration[kind, default: 0] &+= 1
-    schedule.reset(kind)
-    if let running = currentRefresh.removeValue(forKey: kind) {
-      running.task.cancel()
-      finishRefreshing(kind)
-    }
-    guard !isTerminating, !isAdapterMutating(kind) else { return }
-    refresh(kinds: [kind], force: true)
-  }
-
-  func markTerminating() {
-    guard !isTerminating else { return }
-    isTerminating = true
-    for kind in HarnessAgentKind.allCases {
-      configGeneration[kind, default: 0] &+= 1
-    }
-    currentRefresh.removeAll()
-    for task in inFlight.values {
-      task.cancel()
-    }
-  }
-
-  func cancelAllAndWait() async {
-    markTerminating()
-    for task in Array(inFlight.values) {
-      await task.value
-    }
-  }
-
-  func forceImmediateShutdownForExit() {
-    markTerminating()
-    provider.signalImmediateStopAll()
   }
 
   @discardableResult
@@ -333,6 +305,41 @@ final class HarnessUsageStore {
 }
 
 extension HarnessUsageStore {
+  func invalidateAdapterConfiguration(for kind: HarnessAgentKind) {
+    configGeneration[kind, default: 0] &+= 1
+    schedule.reset(kind)
+    if let running = currentRefresh.removeValue(forKey: kind) {
+      running.task.cancel()
+      finishRefreshing(kind)
+    }
+    guard !isTerminating, !isAdapterMutating(kind) else { return }
+    refresh(kinds: [kind], force: true)
+  }
+
+  func markTerminating() {
+    guard !isTerminating else { return }
+    isTerminating = true
+    for kind in HarnessAgentKind.allCases {
+      configGeneration[kind, default: 0] &+= 1
+    }
+    currentRefresh.removeAll()
+    for task in inFlight.values {
+      task.cancel()
+    }
+  }
+
+  func cancelAllAndWait() async {
+    markTerminating()
+    for task in Array(inFlight.values) {
+      await task.value
+    }
+  }
+
+  func forceImmediateShutdownForExit() {
+    markTerminating()
+    provider.signalImmediateStopAll()
+  }
+
   func addChangeObserver(_ handler: @escaping (HarnessAgentKind) -> Void) -> UUID {
     let id = UUID()
     changeObservers[id] = handler

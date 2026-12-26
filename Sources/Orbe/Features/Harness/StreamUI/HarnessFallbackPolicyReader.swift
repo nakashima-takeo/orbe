@@ -14,6 +14,7 @@ struct HarnessFallbackPolicyReader {
   var signals: HarnessFallbackPolicySignals?
   var readConditions: () -> HarnessFallbackConditions = { .defaults }
   var reservedPools: () -> Set<HarnessQuotaPoolKey> = { [] }
+  var modelHints: () -> HarnessQuotaModelHints = { .empty }
   var canEditReserve: () -> Bool = { false }
   var setReserved: (_ reserved: Bool, _ pool: HarnessQuotaPoolKey) -> Void = { _, _ in }
   var openSettings: () -> Void = {}
@@ -38,6 +39,7 @@ struct HarnessFallbackPolicyReader {
       reservedPools: reservedPools(),
       quotasByKind: quotasByKind,
       adapterStatuses: adapterStatuses,
+      modelHints: modelHints(),
       now: now)
   }
 }

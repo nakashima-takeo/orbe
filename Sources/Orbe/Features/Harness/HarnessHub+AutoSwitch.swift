@@ -122,10 +122,17 @@ extension HarnessHub {
         return false
       case .fetched(let status):
         guard !self.closing else { return false }
+        let connChoice = conn.modelChoice()
+        if let connChoice, !connChoice.options.isEmpty {
+          self.recordModelChoice(connChoice, for: candidate.kind)
+        }
         self.onUsageSignal?(.quotaStatusUpdated(kind: candidate.kind, status: status))
         guard let launch = self.fallbackLaunchContextProvider?() else { return true }
+        let policy =
+          candidate.kind == .claude
+          ? launch.policy.overridingClaudeChoice(connChoice) : launch.policy
         let evaluation = HarnessFallbackEvaluator.evaluate(
-          kind: candidate.kind, model: candidate.model, policy: launch.policy)
+          kind: candidate.kind, model: candidate.model, policy: policy)
         return evaluation.isUsable || (!requiresPlan && evaluation.canFallbackToOverage)
       }
     }

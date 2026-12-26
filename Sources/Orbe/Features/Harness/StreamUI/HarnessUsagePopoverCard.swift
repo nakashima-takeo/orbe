@@ -105,6 +105,7 @@ private struct HarnessUsagePopoverContent: View {
     let policy = target.policy
     let threshold = policy.conditions.threshold
     let reserved = policy.reservedPools()
+    let modelHints = policy.modelHints()
     let canEditReserve = policy.canEditReserve()
     return VStack(alignment: .leading, spacing: Theme.Layout.harnessUsageSectionGap) {
       HStack(spacing: Theme.Layout.harnessUsageHeaderActionGap) {
@@ -123,6 +124,7 @@ private struct HarnessUsagePopoverContent: View {
           quota: store?.quota(for: kind) ?? .idle(kind),
           isActive: kind == state.activeKind,
           activeModel: kind == state.activeKind ? state.activeModel : nil,
+          modelHints: modelHints,
           now: now,
           threshold: threshold,
           reservedPoolIds: Set(reserved.filter { $0.kind == kind }.map(\.poolId)),
@@ -216,6 +218,7 @@ private struct HarnessUsageQuotaBlock: View {
   let quota: HarnessCLIQuota
   let isActive: Bool
   let activeModel: String?
+  let modelHints: HarnessQuotaModelHints
   let now: Date
   let threshold: HarnessFallbackThreshold
   let reservedPoolIds: Set<String>
@@ -227,7 +230,7 @@ private struct HarnessUsageQuotaBlock: View {
     let layout = HarnessUsagePoolLayout(
       quota: quota,
       pools: HarnessUsagePresentation.orderedActivePools(
-        quota: quota, forModel: activeModel, at: now),
+        quota: quota, forModel: activeModel, hints: modelHints, at: now),
       reservedPoolIds: reservedPoolIds)
     VStack(alignment: .leading, spacing: Theme.Layout.harnessUsageBlockGap) {
       HStack(spacing: Theme.Space.note) {

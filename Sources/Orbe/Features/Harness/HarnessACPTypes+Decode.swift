@@ -104,7 +104,8 @@ enum HarnessACPDecode {
     else {
       return nil
     }
-    return HarnessACPSelectOption(value: optionValue, name: name)
+    return HarnessACPSelectOption(
+      value: optionValue, name: name, description: nonEmptyString(obj["description"]))
   }
 
   static func sessionUpdate(_ params: HarnessJSONValue?) -> HarnessACPSessionUpdate? {

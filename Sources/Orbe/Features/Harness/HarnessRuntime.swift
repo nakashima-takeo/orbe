@@ -100,8 +100,8 @@ final class HarnessRuntime {
     _ = usageStore.addChangeObserver { [weak self] kind in
       self?.notifyFallbackPolicyChanged(.usage(kind))
     }
-    hubRegistry.fallbackLaunchContextProvider = { [weak self] workspaceId in
-      self?.fallbackLaunchContext(workspaceId: workspaceId)
+    hubRegistry.fallbackLaunchContextProvider = { [weak self] workspaceId, hub in
+      self?.fallbackLaunchContext(workspaceId: workspaceId, preferredHub: hub)
     }
     hubRegistry.onManualModelSelection = { [weak configStore] kind, model in
       try? configStore?.recordManualSelection(kind: kind, model: model)
@@ -123,6 +123,9 @@ final class HarnessRuntime {
     let usageStore = self.usageStore
     usageStore.liveQuotaConnection = { [weak hubRegistry] kind in
       hubRegistry?.activeQuotaCapableConnection(for: kind)
+    }
+    usageStore.modelHintsProvider = { [weak hubRegistry] in
+      hubRegistry?.quotaModelHints(preferredHub: nil) ?? .empty
     }
     let isAdapterMutating: @MainActor (HarnessAgentKind) -> Bool = { [weak self] kind in
       self?.isAdapterMutating(kind) ?? false
@@ -159,6 +162,9 @@ final class HarnessRuntime {
     hubRegistry.onModelCacheUpdated = { [weak modelProbeStore] kind, choice in
       guard !choice.options.isEmpty else { return }
       modelProbeStore?.clearFailure(for: kind)
+    }
+    hubRegistry.onQuotaModelHintsChanged = { [weak self] kind in
+      self?.notifyFallbackPolicyChanged(.modelOptions(kind))
     }
     hubRegistry.listModelsProvider = { [weak self] input, workspaceId, hub in
       guard let self else { throw HarnessHubError.hubClosed }
@@ -353,7 +359,9 @@ extension HarnessRuntime {
       targets: targets,
       catalog: catalog,
       fetchErrors: fetchErrors,
-      policy: fallbackPolicyContext(settings: settings, adapterStatuses: catalog.adapterStatuses))
+      policy: fallbackPolicyContext(
+        settings: settings, adapterStatuses: catalog.adapterStatuses,
+        preferredHub: currentHub, catalog: catalog))
     return try report.encodedJSON()
   }
 }

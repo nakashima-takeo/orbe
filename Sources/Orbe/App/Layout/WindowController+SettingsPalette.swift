@@ -146,6 +146,17 @@ extension WindowController {
           return HarnessModelCatalog.resolveOptions(
             for: kind, hubRegistry: self.harnessRuntime.hubRegistry)
         },
+        resolveQuotaModelHints: { [weak self, weak openingWorkspace] in
+          guard let self else { return .empty }
+          let tab = openingWorkspace?.selectedTab ?? self.activeTab
+          let hub: HarnessHub?
+          if case .live(let liveHub) = tab?.harnessBody?.binding {
+            hub = liveHub
+          } else {
+            hub = nil
+          }
+          return self.harnessRuntime.hubRegistry.quotaModelHints(preferredHub: hub)
+        },
         usageStore: harnessRuntime.usageStore,
         modelProbeStore: harnessRuntime.modelProbeStore,
         policySignals: harnessRuntime.policySignals)

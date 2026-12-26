@@ -39,7 +39,7 @@ extension HarnessUsageEngineTests {
     guard case .failed = lastOutcome(hub) else {
       return XCTFail("上限到達のターンは失敗で終わる: \(String(describing: lastOutcome(hub)))")
     }
-    guard signals.count == 1, case .quotaExceeded(.claude, _, let detail) = signals[0] else {
+    guard signals.count == 1, case .quotaExceeded(.claude, _, _, let detail) = signals[0] else {
       return XCTFail("上限到達のターンだけが 1 回通知する: \(signals)")
     }
     XCTAssertEqual(detail.poolId, "seven_day_opus")

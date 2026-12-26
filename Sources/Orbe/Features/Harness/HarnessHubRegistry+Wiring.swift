@@ -13,8 +13,8 @@ extension HarnessHubRegistry {
       }
       return try await provider(input, workspaceId, hub)
     }
-    hub.fallbackLaunchContextProvider = { [weak self] in
-      self?.fallbackLaunchContextProvider?(workspaceId)
+    hub.fallbackLaunchContextProvider = { [weak self, weak hub] in
+      self?.fallbackLaunchContextProvider?(workspaceId, hub)
     }
     hub.agentModelOptionsProvider = { [weak self, weak hub] kind, caller in
       guard let hub else { return [] }

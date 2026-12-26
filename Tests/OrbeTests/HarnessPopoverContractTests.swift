@@ -53,11 +53,12 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     let quota = HarnessCLIQuota(
       kind: .agy, state: .loaded, pools: pools, updatedAt: now, isRefreshing: false)
     XCTAssertEqual(
-      HarnessUsagePresentation.orderedActivePools(quota: quota, forModel: "gemini-3-pro", at: now)
-        .map(\.id), ["gemini", "claude"])
+      HarnessUsagePresentation.orderedActivePools(
+        quota: quota, forModel: "gemini-3-pro", hints: .empty, at: now
+      ).map(\.id), ["gemini", "claude"])
     XCTAssertEqual(
       HarnessUsagePresentation.orderedActivePools(
-        quota: quota, forModel: "claude-sonnet-4-6", at: now
+        quota: quota, forModel: "claude-sonnet-4-6", hints: .empty, at: now
       ).map(\.id), ["claude", "gemini"])
   }
 

@@ -242,7 +242,7 @@ enum HarnessEngineTestSupport {
     _ registry: HarnessHubRegistry, _ chains: [String: HarnessFallbackCandidate]
   ) {
     let context = roleLaunchContext(chains)
-    registry.fallbackLaunchContextProvider = { _ in context }
+    registry.fallbackLaunchContextProvider = { _, _ in context }
   }
 
   static func roleLaunchContext(
@@ -256,7 +256,7 @@ enum HarnessEngineTestSupport {
       workspaceId: defaultWorkspaceId,
       policy: HarnessFallbackPolicyContext(
         threshold: .limitOnly, overagePolicy: .never, reservedPools: [], quotasByKind: [:],
-        adapterStatuses: nil, now: Date()))
+        adapterStatuses: nil, modelHints: .empty, now: Date()))
   }
 
   nonisolated static func fake(

@@ -64,15 +64,18 @@ extension HarnessUsageDecodeTests {
         updatedAt: nil, isRefreshing: false)
     }
 
-    let opus = quota(planReset: base + 3_600).exhaustionSummary(forModel: "claude-opus-4-7")
+    let opus = quota(planReset: base + 3_600).exhaustionSummary(
+      forModel: "claude-opus-4-7", hints: .empty)
     XCTAssertEqual(opus.applicablePools.map(\.id), ["plan", "seven_day_opus"])
     XCTAssertEqual(opus.exhaustedPools.map(\.id), ["plan", "seven_day_opus"])
     XCTAssertEqual(opus.recoveryAt, base + 7_200, "全ウィンドウが解ける遅い方の時刻")
 
-    let sonnet = quota(planReset: base + 3_600).exhaustionSummary(forModel: "claude-sonnet-4-5")
+    let sonnet = quota(planReset: base + 3_600).exhaustionSummary(
+      forModel: "claude-sonnet-4-5", hints: .empty)
     XCTAssertEqual(sonnet.applicablePools.map(\.id), ["plan"], "他モデル専用の枠は効かない")
 
-    let unknown = quota(planReset: nil).exhaustionSummary(forModel: "claude-opus-4-7")
+    let unknown = quota(planReset: nil).exhaustionSummary(
+      forModel: "claude-opus-4-7", hints: .empty)
     XCTAssertTrue(unknown.isExhausted)
     XCTAssertNil(unknown.recoveryAt, "リセット時刻の不明なウィンドウがあれば回復時刻も不明")
   }

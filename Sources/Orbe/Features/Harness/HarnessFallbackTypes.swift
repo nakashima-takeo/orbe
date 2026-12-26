@@ -145,6 +145,7 @@ enum HarnessFallbackPolicyChangeReason: Equatable, Sendable {
   case usage(HarnessAgentKind)
   case settings
   case adapterConfiguration(Set<HarnessAgentKind>)
+  case modelOptions(HarnessAgentKind)
 }
 
 @MainActor
