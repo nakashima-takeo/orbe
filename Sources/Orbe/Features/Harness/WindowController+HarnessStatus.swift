@@ -24,7 +24,7 @@ extension WindowController {
       let model = HarnessStreamModel(
         body: body, actions: actions, localization: localization,
         usageStore: harnessRuntime.usageStore)
-      model.fallbackPolicy = makeHarnessFallbackPolicyReader()
+      model.fallbackPolicy = makeHarnessFallbackPolicyReader(for: tab)
       model.focusCoordinator.allowsActiveFocus = { [weak self, weak tab] in
         guard let self, let tab else { return false }
         return self.exposedHarnessTab === tab
@@ -154,7 +154,16 @@ extension WindowController {
   }
 
   @MainActor
-  func makeHarnessFallbackPolicyReader() -> HarnessFallbackPolicyReader {
+  func harnessQuotaModelHints(for tab: WorkspaceTab?) -> HarnessQuotaModelHints {
+    guard case .live(let hub) = tab?.harnessBody?.binding else {
+      return harnessHubRegistry.quotaModelHints()
+    }
+    return harnessHubRegistry.quotaModelHints(preferredHub: hub)
+  }
+
+  @MainActor
+  func makeHarnessFallbackPolicyReader(for tab: WorkspaceTab? = nil) -> HarnessFallbackPolicyReader
+  {
     let configStore = harnessConfigStore
     return HarnessFallbackPolicyReader(
       signals: harnessRuntime.policySignals,
@@ -166,6 +175,9 @@ extension WindowController {
           overagePolicy: settings.harnessFallbackOverage)
       },
       reservedPools: { [weak configStore] in configStore?.reservedPools ?? [] },
+      modelHints: { [weak self, weak tab] in
+        self?.harnessQuotaModelHints(for: tab) ?? .empty
+      },
       canEditReserve: { [weak configStore] in configStore?.isAvailable ?? false },
       setReserved: { [weak configStore] reserved, pool in
         try? configStore?.setPoolReserved(reserved, kind: pool.kind, poolId: pool.poolId)

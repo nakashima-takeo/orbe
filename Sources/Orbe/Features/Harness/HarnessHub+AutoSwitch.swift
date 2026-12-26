@@ -108,10 +108,13 @@ extension HarnessHub {
   }
 
   func makeQuotaVerifier(
-    _ candidate: HarnessFallbackCandidate, requiresPlan: Bool
+    _ candidate: HarnessFallbackCandidate,
+    for session: HarnessSession,
+    recoveryGeneration: UInt64? = nil,
+    requiresPlan: Bool
   ) -> HarnessQuotaVerifier {
-    { [weak self] conn in
-      guard let self, !self.closing else { return false }
+    { [weak self, weak session] conn in
+      guard let self, let session, !self.closing else { return false }
       guard conn.info.supportsQuota else { return true }
       switch await Self.fetchQuotaStatus(
         conn, timeout: self.recoveryServices.timing.claudeQuotaVerifyTimeout)
@@ -121,14 +124,36 @@ extension HarnessHub {
       case .failed:
         return false
       case .fetched(let status):
-        guard !self.closing else { return false }
+        guard !self.closing, !session.stopped,
+          recoveryGeneration.map({ session.recoveryWait?.generation == $0 }) ?? true
+        else { return false }
+        if case .adapterConfiguration(let changedKinds) = session.recoveryWait?.deferredPolicyChange,
+          changedKinds.contains(candidate.kind)
+        {
+          return false
+        }
+        if let connChoice = conn.modelChoice(), !connChoice.options.isEmpty {
+          self.withSuppressedModelOptions(forSessionId: session.id) {
+            self.recordModelChoice(connChoice, for: candidate.kind, isRecoveryVerification: true)
+          }
+        }
         self.onUsageSignal?(.quotaStatusUpdated(kind: candidate.kind, status: status))
-        guard let launch = self.fallbackLaunchContextProvider?() else { return true }
+        guard let launch = self.fallbackLaunchContext() else { return true }
         let evaluation = HarnessFallbackEvaluator.evaluate(
           kind: candidate.kind, model: candidate.model, policy: launch.policy)
         return evaluation.isUsable || (!requiresPlan && evaluation.canFallbackToOverage)
       }
     }
+  }
+
+  private func withSuppressedModelOptions(
+    forSessionId sessionId: String,
+    _ body: () -> Void
+  ) {
+    let previous = suppressingModelOptionsSessionId
+    suppressingModelOptionsSessionId = sessionId
+    defer { suppressingModelOptionsSessionId = previous }
+    body()
   }
 
   enum QuotaFetchOutcome: Sendable {

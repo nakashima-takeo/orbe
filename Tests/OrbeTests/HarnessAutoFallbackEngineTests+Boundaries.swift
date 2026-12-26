@@ -92,7 +92,7 @@ extension HarnessAutoFallbackEngineTests {
     let world = HarnessFallbackWorld(chain: [Support.fake(.codex)])
     world.install(on: hub)
     hub.onUsageSignal = { signal in
-      if case .quotaExceeded(.codex, _, _) = signal { world.availableAdapters = [.claude] }
+      if case .quotaExceeded(.codex, _, _, _) = signal { world.availableAdapters = [.claude] }
     }
 
     hub.submitHuman(

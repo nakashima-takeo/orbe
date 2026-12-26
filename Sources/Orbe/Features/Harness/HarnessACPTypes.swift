@@ -211,6 +211,13 @@ typealias HarnessACPToolCallUpdate = HarnessACPToolCallInfo
 struct HarnessACPSelectOption: Codable, Equatable, Sendable {
   let value: String
   let name: String
+  let description: String?
+
+  init(value: String, name: String, description: String? = nil) {
+    self.value = value
+    self.name = name
+    self.description = description
+  }
 }
 
 struct HarnessACPConfigOption: Equatable, Sendable {

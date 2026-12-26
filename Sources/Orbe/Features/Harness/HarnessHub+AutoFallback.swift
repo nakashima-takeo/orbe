@@ -35,8 +35,17 @@ struct HarnessAutoFallbackCycle {
 }
 
 extension HarnessHub {
+  func fallbackLaunchContext() -> HarnessFallbackLaunchContext? {
+    guard let launch = fallbackLaunchContextProvider?() else { return nil }
+    guard let verified = verifiedModelChoices[.claude], !verified.options.isEmpty else {
+      return launch
+    }
+    return HarnessFallbackLaunchContext(
+      config: launch.config, policy: launch.policy.overridingClaudeChoice(verified))
+  }
+
   func fallbackPlan(for session: HarnessSession) -> HarnessSessionFallbackPlan? {
-    guard !session.autoFallbackDisabled, let launch = fallbackLaunchContextProvider?() else {
+    guard !session.autoFallbackDisabled, let launch = fallbackLaunchContext() else {
       return nil
     }
     let chain = launch.config.globalFallbackPriority
@@ -76,7 +85,7 @@ extension HarnessHub {
   }
 
   func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnFallbackOutcome {
-    guard !closing, !session.stopped, let launch = fallbackLaunchContextProvider?() else {
+    guard !closing, !session.stopped, let launch = fallbackLaunchContext() else {
       return .proceed
     }
     let current = evaluateCurrent(session, policy: launch.policy)
@@ -184,7 +193,9 @@ extension HarnessHub {
             meta: reason.meta(recoveredFromWait: recovered, candidateRank: rank),
             budget: cycle.budget, recoveryGeneration: cycle.recovery?.generation,
             verifyQuota: needsVerify
-              ? makeQuotaVerifier(candidate, requiresPlan: evaluation.isUsable) : nil))
+              ? makeQuotaVerifier(
+                candidate, for: session, recoveryGeneration: cycle.recovery?.generation,
+                requiresPlan: evaluation.isUsable) : nil))
         switch result {
         case .switched:
           return .switched(candidate.kind == previousKind ? .modelSwitched : .handedOff)

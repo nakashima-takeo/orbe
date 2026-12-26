@@ -63,10 +63,13 @@ enum HarnessUsagePresentation {
   static func orderedActivePools(
     quota: HarnessCLIQuota,
     forModel modelId: String?,
+    hints: HarnessQuotaModelHints,
     at now: Date
   ) -> [HarnessQuotaPool] {
     let active = quota.activePools(at: now)
-    guard let primary = quota.primaryPool(forModel: modelId, at: now) else { return active }
+    guard let primary = quota.primaryPool(forModel: modelId, hints: hints, at: now) else {
+      return active
+    }
     return [primary] + active.filter { $0.id != primary.id }
   }
 

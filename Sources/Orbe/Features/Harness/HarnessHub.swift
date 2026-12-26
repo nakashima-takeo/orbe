@@ -63,8 +63,10 @@ final class HarnessHub: HarnessSessionHost {
   var now: () -> Date = { Date() }
   var monotonicNow: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
   var recoveryServices = HarnessRecoveryServices.standalone
+  private(set) var verifiedModelChoices: [HarnessAgentKind: HarnessModelChoice] = [:]
   var rootExhaustedStopBanner: HarnessFallbackExhaustedDetail?
   var lastRecoveryWaitGeneration: UInt64 = 0
+  var suppressingModelOptionsSessionId: String?
   var approvalPolicySwitchWaiters: [CheckedContinuation<Void, Never>] = []
   var stricteningPermissionWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
   var activePermissionHooks: [UUID: ActivePermissionHook] = [:]
@@ -225,13 +227,34 @@ final class HarnessHub: HarnessSessionHost {
       observer.handler(event)
     }
   }
+}
 
-  func recordModelChoice(_ choice: HarnessModelChoice?, for kind: HarnessAgentKind) {
+extension HarnessHub {
+  func verifiedModelChoice(for kind: HarnessAgentKind) -> HarnessModelChoice? {
+    verifiedModelChoices[kind]
+  }
+
+  func clearVerifiedModelChoice(for kind: HarnessAgentKind) {
+    verifiedModelChoices.removeValue(forKey: kind)
+  }
+
+  func recordModelChoice(
+    _ choice: HarnessModelChoice?, for kind: HarnessAgentKind, isRecoveryVerification: Bool = false
+  ) {
     guard !closing, let choice else { return }
+    if !choice.options.isEmpty {
+      if isRecoveryVerification {
+        verifiedModelChoices[kind] = choice
+      } else {
+        clearVerifiedModelChoice(for: kind)
+      }
+    }
     guard store?.updateModelCache(kind: kind, choice: choice) != false else { return }
     onModelChoiceUpdated?(kind, choice)
   }
+}
 
+extension HarnessHub {
   func onRootStartingInboxEnqueued() {
     setUnreadCompletion(false)
   }

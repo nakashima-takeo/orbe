@@ -12,6 +12,7 @@ struct HarnessSettingsContext {
   let scheduleDebounce: (TimeInterval, @escaping @MainActor () -> Void) -> () -> Void
   let copyToClipboard: (String) -> Void
   let resolveModelOptions: (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions
+  let resolveQuotaModelHints: () -> HarnessQuotaModelHints
   let usageStore: HarnessUsageStore?
   let modelProbeStore: HarnessModelProbeStore?
   let policySignals: HarnessFallbackPolicySignals
@@ -29,6 +30,7 @@ struct HarnessSettingsContext {
     copyToClipboard: @escaping (String) -> Void = HarnessSettingsContext.defaultCopyToClipboard,
     resolveModelOptions:
       @escaping (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions = { _ in .empty },
+    resolveQuotaModelHints: (() -> HarnessQuotaModelHints)? = nil,
     usageStore: HarnessUsageStore? = nil,
     modelProbeStore: HarnessModelProbeStore? = nil,
     policySignals: HarnessFallbackPolicySignals? = nil
@@ -47,6 +49,9 @@ struct HarnessSettingsContext {
     self.scheduleDebounce = scheduleDebounce
     self.copyToClipboard = copyToClipboard
     self.resolveModelOptions = resolveModelOptions
+    self.resolveQuotaModelHints =
+      resolveQuotaModelHints
+      ?? { HarnessQuotaModelHints(claudeOptions: resolveModelOptions(.claude).options) }
     self.usageStore = usageStore
     self.modelProbeStore = modelProbeStore
     self.policySignals = policySignals ?? HarnessFallbackPolicySignals()
@@ -75,6 +80,7 @@ struct HarnessSettingsContext {
       reservedPools: configStore.reservedPools,
       quotasByKind: usageStore?.quotasByKind ?? [:],
       adapterStatuses: adapterStatuses,
+      modelHints: resolveQuotaModelHints(),
       now: usageStore?.now() ?? Date())
   }
 

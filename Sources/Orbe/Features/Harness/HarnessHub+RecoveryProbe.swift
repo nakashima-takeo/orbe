@@ -76,6 +76,9 @@ extension HarnessHub {
     wait.deferredPolicyChange = nil
     session.recoveryWait = wait
     if let deferred {
+      if case .adapterConfiguration(let changedKinds) = deferred {
+        for kind in changedKinds { clearVerifiedModelChoice(for: kind) }
+      }
       gateRecoveryWait(session, reason: deferred)
     }
   }
@@ -93,7 +96,9 @@ extension HarnessHub {
   private func rescheduleRecoveryWait(
     _ session: HarnessSession, detail: HarnessFallbackExhaustedDetail, afterTimer: Bool
   ) {
-    guard var wait = session.recoveryWait, let plan = fallbackPlan(for: session) else { return }
+    guard var wait = session.recoveryWait, let plan = fallbackPlan(for: session) else {
+      return
+    }
     let baseline = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy)
     if afterTimer { wait.backoffStep += 1 }
     wait.detail = detail
@@ -129,14 +134,20 @@ extension HarnessHub {
 
   func handleFallbackPolicyChange(_ reason: HarnessFallbackPolicyChangeReason) {
     guard !closing else { return }
+    if case .adapterConfiguration(let changedKinds) = reason {
+      for kind in changedKinds { clearVerifiedModelChoice(for: kind) }
+    }
     reevaluateRootExhaustedStopBanner()
     for session in sessionList where session.recoveryWait != nil {
+      if case .modelOptions = reason, session.id == suppressingModelOptionsSessionId {
+        continue
+      }
       gateRecoveryWait(session, reason: reason)
     }
   }
 
   private func reevaluateRootExhaustedStopBanner() {
-    guard rootExhaustedStopBanner != nil, let launch = fallbackLaunchContextProvider?() else {
+    guard rootExhaustedStopBanner != nil, let launch = fallbackLaunchContext() else {
       return
     }
     let root = rootSession
@@ -179,13 +190,30 @@ extension HarnessHub {
     return opened
   }
 
+  static func mergeDeferredPolicyChange(
+    _ existing: HarnessFallbackPolicyChangeReason?,
+    incoming: HarnessFallbackPolicyChangeReason
+  ) -> HarnessFallbackPolicyChangeReason {
+    switch (existing, incoming) {
+    case (.adapterConfiguration(let existingKinds), .adapterConfiguration(let newKinds)):
+      .adapterConfiguration(existingKinds.union(newKinds))
+    case (.adapterConfiguration(let existingKinds), _):
+      .adapterConfiguration(existingKinds)
+    case (_, .adapterConfiguration(let newKinds)):
+      .adapterConfiguration(newKinds)
+    case (_, let incoming):
+      incoming
+    }
+  }
+
   func gateRecoveryWait(_ session: HarnessSession, reason: HarnessFallbackPolicyChangeReason) {
     guard var wait = session.recoveryWait, !wait.isPausedForManualSwitch,
       wait.pendingProbe == nil
     else { return }
     if wait.isProbing {
       if case .usage = reason { return }
-      wait.deferredPolicyChange = reason
+      wait.deferredPolicyChange = Self.mergeDeferredPolicyChange(
+        wait.deferredPolicyChange, incoming: reason)
       session.recoveryWait = wait
       return
     }

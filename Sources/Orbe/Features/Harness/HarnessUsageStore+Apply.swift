@@ -100,10 +100,13 @@ extension HarnessUsageStore {
   func applyRuntimeQuotaExceeded(
     kind: HarnessAgentKind,
     model: String?,
+    hints: HarnessQuotaModelHints,
     detail: HarnessTurnQuotaExceeded
   ) -> Bool {
     let current = quota(for: kind)
-    guard let patched = current.applyingRuntimeExceeded(detail, model: model, at: now()) else {
+    guard
+      let patched = current.applyingRuntimeExceeded(detail, model: model, hints: hints, at: now())
+    else {
       return false
     }
     store(current, state: .loaded, pools: patched.pools, updatedAt: now(), overage: patched.overage)

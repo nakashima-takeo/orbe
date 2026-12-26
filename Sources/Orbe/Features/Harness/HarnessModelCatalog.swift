@@ -4,6 +4,14 @@ struct HarnessModelCatalogOption: Equatable, Sendable, Identifiable {
   let value: String
   let displayName: String
   let displayValue: String
+  let description: String?
+
+  init(value: String, displayName: String, displayValue: String, description: String? = nil) {
+    self.value = value
+    self.displayName = displayName
+    self.displayValue = displayValue
+    self.description = description
+  }
 
   var id: String { value }
 }
@@ -87,15 +95,16 @@ enum HarnessModelCatalog {
     for option in rawOptions {
       guard HarnessIdentifier.isValidModelName(option.value) else { continue }
       guard seen.insert(option.value).inserted else { continue }
-      let safeValue = HarnessTextSanitizer.sanitizeTitle(option.value, limit: 120)
+      let safeValue = TextSanitizer.sanitizeTitle(option.value, limit: 120)
       guard !safeValue.isEmpty else { continue }
-      let safeName = HarnessTextSanitizer.sanitizeTitle(option.name, limit: 120)
+      let safeName = TextSanitizer.sanitizeTitle(option.name, limit: 120)
       let displayName = safeName.isEmpty ? safeValue : safeName
       result.append(
         HarnessModelCatalogOption(
           value: option.value,
           displayName: displayName,
-          displayValue: safeValue
+          displayValue: safeValue,
+          description: TextSanitizer.sanitizeOptionalTitle(option.description)
         )
       )
       if result.count >= maxOptions { break }

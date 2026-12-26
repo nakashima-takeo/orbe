@@ -106,7 +106,8 @@ private struct Builder {
     let kind = entry.kind
     let quota = input.quotasByKind[kind] ?? .idle(kind)
     let quotaModel = kind == state.currentKind ? state.currentModel : nil
-    let primaryPool = quota.primaryPool(forModel: quotaModel, at: input.now)
+    let primaryPool = quota.primaryPool(
+      forModel: quotaModel, hints: input.policy.modelHints, at: input.now)
     var headerPool = primaryPool
     let groups: [HarnessModelPopoverGroup]
     if entry.requiresAdapterSetup, !entry.isCurrentRoot {
@@ -293,7 +294,8 @@ extension Builder {
     guard query.scopedKind == nil, isFallbackModelId(query.rawTerm) else { return [] }
     return input.catalog.entries.filter(\.isUncachedAvailable).map { entry in
       let quota = input.quotasByKind[entry.kind] ?? .idle(entry.kind)
-      let headerPool = quota.primaryPool(forModel: nil, at: input.now)
+      let headerPool = quota.primaryPool(
+        forModel: nil, hints: input.policy.modelHints, at: input.now)
       return HarnessModelPopoverSection(
         kind: entry.kind, blockReason: blockReason(for: entry.kind),
         headerPool: headerPool,

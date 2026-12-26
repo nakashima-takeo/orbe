@@ -53,12 +53,32 @@ final class HarnessPopoverContractTests: OrbeTestCase {
     let quota = HarnessCLIQuota(
       kind: .agy, state: .loaded, pools: pools, updatedAt: now, isRefreshing: false)
     XCTAssertEqual(
-      HarnessUsagePresentation.orderedActivePools(quota: quota, forModel: "gemini-3-pro", at: now)
-        .map(\.id), ["gemini", "claude"])
+      HarnessUsagePresentation.orderedActivePools(
+        quota: quota, forModel: "gemini-3-pro", hints: .empty, at: now
+      ).map(\.id), ["gemini", "claude"])
     XCTAssertEqual(
       HarnessUsagePresentation.orderedActivePools(
-        quota: quota, forModel: "claude-sonnet-4-6", at: now
+        quota: quota, forModel: "claude-sonnet-4-6", hints: .empty, at: now
       ).map(\.id), ["claude", "gemini"])
+
+    let claudePools = [
+      HarnessQuotaPool(
+        id: "seven_day_sonnet", label: "Sonnet", fiveHour: nil, weekly: window(20)),
+      HarnessQuotaPool(
+        id: "seven_day_opus", label: "Opus", fiveHour: nil, weekly: window(85)),
+    ]
+    let claudeQuota = HarnessCLIQuota(
+      kind: .claude, state: .loaded, pools: claudePools, updatedAt: now, isRefreshing: false)
+    let opusHints = HarnessQuotaModelHints(claudeDefaultDescription: "Opus 4.6")
+    XCTAssertEqual(
+      HarnessUsagePresentation.orderedActivePools(
+        quota: claudeQuota, forModel: "default", hints: opusHints, at: now
+      ).map(\.id), ["seven_day_opus", "seven_day_sonnet"],
+      "基本枠が無いとき claude default の実体モデル週間枠を先頭にする")
+    XCTAssertEqual(
+      HarnessUsagePresentation.orderedActivePools(
+        quota: claudeQuota, forModel: "default", hints: .empty, at: now
+      ).map(\.id), ["seven_day_sonnet", "seven_day_opus"])
   }
 
   func testUsagePoolLayoutListsEveryUnlabeledPoolWithReserveToggle() {

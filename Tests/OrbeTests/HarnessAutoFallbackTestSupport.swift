@@ -17,6 +17,7 @@ final class HarnessFallbackWorld {
   var quotas: [HarnessAgentKind: HarnessCLIQuota] = [:]
   var reserved: Set<HarnessQuotaPoolKey> = []
   var availableAdapters: Set<HarnessAgentKind>?
+  var modelHints: HarnessQuotaModelHints = .empty
   var now = Fixture.now
   private(set) var timers: [ScheduledTimer] = []
   private(set) var refreshRequests: [[HarnessAgentKind]] = []
@@ -38,7 +39,8 @@ final class HarnessFallbackWorld {
       policy: HarnessFallbackPolicyContext(
         threshold: .limitOnly, overagePolicy: .never, reservedPools: reserved,
         quotasByKind: quotas,
-        adapterStatuses: availableAdapters.map { Fixture.statuses(available: $0) }, now: now))
+        adapterStatuses: availableAdapters.map { Fixture.statuses(available: $0) },
+        modelHints: modelHints, now: now))
   }
 
   var pendingTimers: [ScheduledTimer] { timers.filter { !$0.isCancelled } }

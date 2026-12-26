@@ -222,22 +222,32 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
     pools.compactMap { $0.pruningExpired(at: now) }
   }
 
-  func primaryPool(forModel modelId: String? = nil, at now: Date? = nil) -> HarnessQuotaPool? {
-    if let first = applicablePools(forModel: modelId, at: now).first { return first }
+  func primaryPool(
+    forModel modelId: String? = nil,
+    hints: HarnessQuotaModelHints,
+    at now: Date? = nil
+  ) -> HarnessQuotaPool? {
+    if let first = applicablePools(forModel: modelId, hints: hints, at: now).first { return first }
     guard modelId == nil else { return nil }
     return candidatePools(at: now).first
   }
 
-  func applicablePools(forModel modelId: String?, at now: Date? = nil) -> [HarnessQuotaPool] {
+  func applicablePools(
+    forModel modelId: String?,
+    hints: HarnessQuotaModelHints,
+    at now: Date? = nil
+  ) -> [HarnessQuotaPool] {
     let candidates = candidatePools(at: now)
     guard !candidates.isEmpty else { return [] }
-    let model = modelId?.lowercased()
+    let model = HarnessQuotaPool.effectiveQuotaModel(kind: kind, model: modelId, hints: hints)?
+      .lowercased()
     switch kind {
     case .claude:
       var result = candidates.filter { $0.id == HarnessQuotaPool.claudeBasePoolId }
       if let model {
         result += candidates.filter { pool in
-          HarnessQuotaPool.claudeModelSuffix(of: pool.id).map { model.contains($0) } ?? false
+          HarnessQuotaPool.claudeModelSuffix(of: pool.id)
+            .map { model.contains($0.lowercased()) } ?? false
         }
       }
       if !result.isEmpty { return result }
@@ -267,22 +277,29 @@ struct HarnessCLIQuota: Equatable, Sendable, Identifiable {
     }
   }
 
-  func isRuntimeOverageRejectionActive(forModel modelId: String?, at now: Date) -> Bool {
+  func isRuntimeOverageRejectionActive(
+    forModel modelId: String?,
+    hints: HarnessQuotaModelHints,
+    at now: Date
+  ) -> Bool {
     guard let overage, overage.availability == .exhausted,
       let rejection = overage.runtimeRejection, now < rejection.expiresAt
     else { return false }
     guard !rejection.scopedPoolIds.isEmpty else { return true }
-    var candidatePoolIds = Set(applicablePools(forModel: modelId, at: nil).map(\.id))
+    var candidatePoolIds = Set(applicablePools(forModel: modelId, hints: hints, at: nil).map(\.id))
     if candidatePoolIds.isEmpty {
       candidatePoolIds = HarnessQuotaPool.knownBasePoolIds(kind: kind)
     }
     return rejection.scopedPoolIds.isSubset(of: candidatePoolIds)
   }
 
-  func exhaustionSummary(forModel modelId: String?, at now: Date? = nil)
-    -> HarnessQuotaExhaustionSummary
-  {
-    HarnessQuotaExhaustionSummary(applicablePools: applicablePools(forModel: modelId, at: now))
+  func exhaustionSummary(
+    forModel modelId: String?,
+    hints: HarnessQuotaModelHints,
+    at now: Date? = nil
+  ) -> HarnessQuotaExhaustionSummary {
+    HarnessQuotaExhaustionSummary(
+      applicablePools: applicablePools(forModel: modelId, hints: hints, at: now))
   }
 
   func hasExpiredWindow(at now: Date) -> Bool {
@@ -309,7 +326,11 @@ enum HarnessUsageSignal: Equatable, Sendable {
   case claudeRateLimitReceived(HarnessACPClaudeRateLimit)
   case quotaCapableSessionConnected(kind: HarnessAgentKind)
   case turnCompleted(kind: HarnessAgentKind, isRoot: Bool)
-  case quotaExceeded(kind: HarnessAgentKind, model: String?, detail: HarnessTurnQuotaExceeded)
+  case quotaExceeded(
+    kind: HarnessAgentKind,
+    model: String?,
+    sessionModelHints: HarnessQuotaModelHints?,
+    detail: HarnessTurnQuotaExceeded)
 }
 
 enum HarnessUsageFetchOutcome: Equatable, Sendable {

@@ -240,7 +240,7 @@ enum HarnessEngineTestSupport {
 
   static func prioritize(_ registry: HarnessHubRegistry, _ chain: HarnessFallbackCandidate...) {
     let context = launchContext(chain: chain)
-    registry.fallbackLaunchContextProvider = { _ in context }
+    registry.fallbackLaunchContextProvider = { _, _ in context }
   }
 
   static func launchContext(
@@ -254,7 +254,7 @@ enum HarnessEngineTestSupport {
         isAvailable: true, unavailableReason: nil, fallback: state),
       policy: HarnessFallbackPolicyContext(
         threshold: .limitOnly, overagePolicy: .never, reservedPools: [], quotasByKind: [:],
-        adapterStatuses: nil, now: Date()))
+        adapterStatuses: nil, modelHints: .empty, now: Date()))
   }
 
   nonisolated static func fake(

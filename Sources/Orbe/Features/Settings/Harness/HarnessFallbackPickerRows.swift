@@ -98,14 +98,18 @@ private struct PickerBuilder {
     if splitsPools {
       for pool in activePools {
         let poolOptions = options.filter { option in
-          quota.applicablePools(forModel: option.value, at: input.policy.now).first?.id == pool.id
+          quota.applicablePools(
+            forModel: option.value, hints: input.policy.modelHints, at: input.policy.now
+          ).first?.id == pool.id
         }
         guard !poolOptions.isEmpty else { continue }
         body.append(.header, poolHeaderRow(pool, kind: kind))
         poolOptions.forEach { appendOption($0, kind: kind, into: &body) }
       }
       let rest = options.filter { option in
-        quota.applicablePools(forModel: option.value, at: input.policy.now).isEmpty
+        quota.applicablePools(
+          forModel: option.value, hints: input.policy.modelHints, at: input.policy.now
+        ).isEmpty
       }
       rest.forEach { appendOption($0, kind: kind, into: &body) }
     } else {
@@ -128,7 +132,10 @@ private struct PickerBuilder {
       appendCreate(kind, into: &body)
     }
     guard !body.items.isEmpty else { return 0 }
-    let headerPool = splitsPools ? nil : quota.primaryPool(forModel: nil, at: input.policy.now)
+    let headerPool =
+      splitsPools
+      ? nil
+      : quota.primaryPool(forModel: nil, hints: input.policy.modelHints, at: input.policy.now)
     result.append(.header, sectionHeaderRow(kind, pool: headerPool))
     result.kinds += body.kinds
     result.items += body.items

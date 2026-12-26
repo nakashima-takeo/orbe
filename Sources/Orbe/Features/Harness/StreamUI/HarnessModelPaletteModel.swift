@@ -229,7 +229,8 @@ final class HarnessModelPaletteModel {
         catalog: catalog, state: state, query: query, isDraft: target.isDraft,
         isSubmitting: isSubmitting, quotasByKind: quotasByKind, probeStatuses: probeStatuses,
         policy: target.policy.context(
-          quotasByKind: quotasByKind, now: target.previewNow ?? Date())),
+          quotasByKind: quotasByKind, now: target.previewNow ?? Date()
+        ).overridingClaudeOptions(catalog.entry(for: .claude).options)),
       localization: localization)
     let rows = content.rows
     let enabled = rows.filter { $0.isEnabled && $0.action != nil }

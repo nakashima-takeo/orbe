@@ -90,6 +90,7 @@ extension HarnessHubRegistry {
 
     let hub: HarnessHub
     let task: Task<Void, Never>
+    let transitionedToStopping: Bool
     switch entry {
     case .starting(let current), .active(let current):
       hub = current
@@ -99,12 +100,15 @@ extension HarnessHubRegistry {
       hub.prepareShutdown()
       task = hub.startShutdownTask()
       entries[canonicalId] = .stopping(hub: hub, task: task)
+      transitionedToStopping = true
     case .stopping(let current, let existingTask):
       hub = current
       task = existingTask
+      transitionedToStopping = false
     }
 
     if !isShuttingDown {
+      if transitionedToStopping { emitQuotaModelHintsChangeIfNeeded() }
       applyClosureIfNeeded(
         id: canonicalId,
         hub: hub,

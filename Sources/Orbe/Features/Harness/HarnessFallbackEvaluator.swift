@@ -6,7 +6,27 @@ struct HarnessFallbackPolicyContext: Equatable, Sendable {
   let reservedPools: Set<HarnessQuotaPoolKey>
   let quotasByKind: [HarnessAgentKind: HarnessCLIQuota]
   let adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]?
+  let modelHints: HarnessQuotaModelHints
   let now: Date
+
+  func overridingClaudeChoice(_ choice: HarnessModelChoice?) -> Self {
+    withModelHints(modelHints.overriding(with: choice))
+  }
+
+  func overridingClaudeOptions(_ options: [HarnessModelCatalogOption]) -> Self {
+    withModelHints(modelHints.overriding(with: options))
+  }
+
+  private func withModelHints(_ hints: HarnessQuotaModelHints) -> Self {
+    HarnessFallbackPolicyContext(
+      threshold: threshold,
+      overagePolicy: overagePolicy,
+      reservedPools: reservedPools,
+      quotasByKind: quotasByKind,
+      adapterStatuses: adapterStatuses,
+      modelHints: hints,
+      now: now)
+  }
 }
 
 enum HarnessCandidateUnavailability: Equatable, Sendable {
@@ -114,13 +134,16 @@ enum HarnessFallbackEvaluator {
     let isAdapterAvailable = policy.adapterStatuses == nil || status?.isAvailable == true
     let adapterError = status?.resolutionError
     let quota = policy.quotasByKind[kind]
-    let applicable = quota?.applicablePools(forModel: model, at: policy.now) ?? []
+    let applicable =
+      quota?.applicablePools(forModel: model, hints: policy.modelHints, at: policy.now) ?? []
     let reservedPoolIds = HarnessQuotaPool.reservedPoolIdsForModel(
-      kind: kind, model: model, applicablePools: applicable, reservedPools: policy.reservedPools)
+      kind: kind, model: model, hints: policy.modelHints, applicablePools: applicable,
+      reservedPools: policy.reservedPools)
     let reached = applicable.filter { $0.reaches(threshold: policy.threshold) }
     let exhausted = applicable.filter(\.isExhausted)
     let runtimeRejected =
-      quota?.isRuntimeOverageRejectionActive(forModel: model, at: policy.now) == true
+      quota?.isRuntimeOverageRejectionActive(
+        forModel: model, hints: policy.modelHints, at: policy.now) == true
     let isPlanAvailable = isAdapterAvailable && reservedPoolIds.isEmpty
     let canFallbackToOverage =
       isPlanAvailable && !reached.isEmpty && !runtimeRejected

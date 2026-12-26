@@ -1,0 +1,222 @@
+import AppKit
+import Foundation
+import OrbeTestSupport
+import SwiftUI
+import XCTest
+
+@testable import Orbe
+
+extension HarnessLaunchAndFirstInputTests {
+  private func makeClaudeSequenceScript(descs: [String]) throws -> String {
+    let counterPath = TestScratch.caseDir.appendingPathComponent(
+      "seq-\(UUID().uuidString).txt"
+    ).path
+    let encoded = try XCTUnwrap(
+      String(bytes: try JSONEncoder().encode(descs), encoding: .utf8))
+    return try HarnessTestSupport.makePythonScript(
+      named: "claude_seq_\(UUID().uuidString).py",
+      body: """
+        import json, os, sys
+        counter_path = \(String(reflecting: counterPath))
+        descs = json.loads(\(String(reflecting: encoded)))
+        idx = 0
+        if os.path.exists(counter_path):
+          with open(counter_path, "r") as f:
+            idx = int(f.read().strip() or "0")
+        with open(counter_path, "w") as f:
+          f.write(str(idx + 1))
+        desc = descs[min(idx, len(descs) - 1)]
+        opts = [
+          {"id": "mode", "name": "Mode", "category": "mode", "type": "select",
+           "currentValue": "auto", "options": [{"value": "auto", "name": "Auto"}]},
+          {"id": "model", "name": "Model", "category": "model", "type": "select",
+           "currentValue": "default",
+           "options": [
+             {"value": "default", "name": "Default", "description": desc},
+             {"value": "claude-sonnet-4-6", "name": "Sonnet 4.6"}
+           ]}
+        ]
+        def send(obj): print(json.dumps(obj), flush=True)
+        for line in sys.stdin:
+          msg = json.loads(line)
+          m, mid = msg.get("method"), msg.get("id")
+          if m == "initialize":
+            caps = {"sessionCapabilities": {"resume": {}, "systemPrompt": {}}}
+            send({"jsonrpc": "2.0", "id": mid,
+                  "result": {"protocolVersion": 1, "agentCapabilities": caps}})
+          elif m == "session/new":
+            send({"jsonrpc": "2.0", "id": mid,
+                  "result": {"sessionId": f"s-{idx}", "configOptions": opts}})
+          elif m == "session/set_config_option":
+            send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": opts}})
+          elif m == "session/prompt":
+            send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+        """)
+  }
+
+  private func claudeDefaultChoice(_ desc: String) -> HarnessModelChoice {
+    HarnessModelChoice(
+      configId: "model", currentValue: "default",
+      options: [
+        HarnessACPSelectOption(value: "default", name: "Default", description: desc),
+        HarnessACPSelectOption(value: "claude-sonnet-4-6", name: "Sonnet 4.6"),
+      ])
+  }
+
+  private func mountSwiftUI<V: View>(_ view: V, size: NSSize) -> OrbeWindowFake {
+    let hosting = NSHostingView(
+      rootView: view.environment(\.localization, LocalizationStore(language: .ja)))
+    let window = OrbeWindowFake()
+    window.setFrame(NSRect(origin: .zero, size: size), display: false)
+    hosting.frame = NSRect(origin: .zero, size: size)
+    window.contentView = hosting
+    holdUntilTestEnds(window)
+    flush(window)
+    return window
+  }
+
+  func testClaudeDefaultDraftFallsBackOnReservedWeeklyPoolAndClearsBannerOnHintChange() throws {
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
+    global[SettingKeys.harnessAdapterCommandCodex] =
+      "'\(HarnessTestSupport.fakeACPPath)' --cli-style codex"
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let config = wc.harnessConfigStore
+    try config.recordManualSelection(kind: .claude, model: "default")
+    try config.setPoolReserved(true, kind: .claude, poolId: "seven_day_opus")
+    try config.setGlobalFallbackPriority(
+      [HarnessFallbackCandidate(kind: .codex, model: "fake-large")])
+    _ = wc.harnessHubRegistry.commitModelCache(
+      kind: .claude, choice: claudeDefaultChoice("Opus 4.6"), origin: .acp)
+
+    let (body1, stream1) = try launchDraft(in: wc)
+    stream1.composer.updateDraftFromUser("!say fallback")
+    stream1.submitComposer()
+    pumpMain(
+      until: {
+        guard case .live(let hub) = body1.binding else { return false }
+        return Support.outcomeCount(in: hub) >= 1
+      },
+      "claude default の実体モデル週間枠温存で退避先へ切り替わる")
+    guard case .live(let hub1) = body1.binding else { return XCTFail(".live でない") }
+    XCTAssertEqual(hub1.rootSession.kind, .codex)
+    XCTAssertEqual(hub1.rootSession.currentModel, "fake-large")
+
+    try config.setPoolReserved(true, kind: .codex, poolId: HarnessQuotaPool.codexBasePoolId)
+    let (_, stream2) = try launchDraft(in: wc)
+    stream2.composer.updateDraftFromUser("全候補不可")
+    stream2.submitComposer()
+    guard case .draft(.some) = stream2.screenMode else {
+      return XCTFail("全候補不可バナーが出る: \(stream2.screenMode)")
+    }
+
+    _ = wc.harnessHubRegistry.commitModelCache(
+      kind: .claude, choice: claudeDefaultChoice("Sonnet 4.6"), origin: .acp)
+    pumpMain(
+      until: { stream2.screenMode == .draft(banner: nil) },
+      "default の実体ヒントが温存外モデルへ変わると全候補不可バナーを自動解除する")
+  }
+
+  func testFooterStripAndUsagePopoverReflectClaudeDefaultWeeklyQuota() throws {
+    enableSwiftUIAccessibility()
+    let now = DesignSceneFixtures.designOpenedAt
+    let store = HarnessUsageStore(provider: StubHarnessUsageProvider())
+    store.now = { now }
+    let status = try XCTUnwrap(
+      HarnessACPDecode.quotaStatus(
+        try XCTUnwrap(
+          HarnessJSONValue.parse(
+            line: Data(
+              (#"{"pools":[{"poolId":"seven_day_sonnet","state":"available","meters":["#
+                + #"{"meterId":"seven_day_sonnet","usedPercent":30,"window":"P7D"}]},"#
+                + #"{"poolId":"seven_day_opus","state":"available","meters":["#
+                + #"{"meterId":"seven_day_opus","usedPercent":82,"window":"P7D"}]}]}"#).utf8)))))
+    store.handleSignal(.quotaStatusUpdated(kind: .claude, status: status))
+
+    func makeTarget(
+      hints: HarnessQuotaModelHints, reserved: Set<HarnessQuotaPoolKey>
+    ) -> HarnessUsageTarget {
+      HarnessUsageTarget(
+        readState: {
+          HarnessUsageTargetState(
+            activeKind: .claude, activeModel: "default", contextUsage: nil, location: nil)
+        },
+        usageStore: store, previewNow: now,
+        policy: HarnessFallbackPolicyReader(
+          reservedPools: { reserved }, modelHints: { hints }))
+    }
+
+    let opusHints = HarnessQuotaModelHints(claudeDefaultDescription: "Opus 4.6")
+    let reservedOpus: Set<HarnessQuotaPoolKey> = [
+      HarnessQuotaPoolKey(kind: .claude, poolId: "seven_day_opus")
+    ]
+    let footerWithHint = mountSwiftUI(
+      HarnessUsageFooterStrip(
+        target: makeTarget(hints: opusHints, reserved: reservedOpus), isOpen: false, onTap: {}),
+      size: NSSize(width: 480, height: 48))
+    let textsWithHint = try accessibilityStaticTexts(in: footerWithHint)
+    XCTAssertTrue(textsWithHint.contains(L10n.string(.harnessUsageReservedLabel, .ja)))
+    XCTAssertTrue(textsWithHint.contains("82%"), "基本枠不在時は実体モデルの週間枠使用率を表示する")
+
+    let footerNoHint = mountSwiftUI(
+      HarnessUsageFooterStrip(
+        target: makeTarget(hints: .empty, reserved: reservedOpus), isOpen: false, onTap: {}),
+      size: NSSize(width: 480, height: 48))
+    let textsNoHint = try accessibilityStaticTexts(in: footerNoHint)
+    XCTAssertFalse(textsNoHint.contains(L10n.string(.harnessUsageReservedLabel, .ja)))
+
+    let popoverModel = HarnessUsagePopoverModel(
+      workspaceId: UUID(), tabId: 1, target: makeTarget(hints: opusHints, reserved: []))
+    let popoverWindow = mountSwiftUI(
+      HarnessUsagePopoverCard(model: popoverModel, maxHeight: 480).frame(width: 340),
+      size: NSSize(width: 360, height: 480))
+    let popoverTexts = try accessibilityStaticTexts(in: popoverWindow)
+    let opusIndex = try XCTUnwrap(popoverTexts.firstIndex(of: "82%"))
+    let sonnetIndex = try XCTUnwrap(popoverTexts.firstIndex(of: "30%"))
+    XCTAssertLessThan(opusIndex, sonnetIndex, "Usage ポップオーバーでも実体モデル週間枠が先頭に並ぶ")
+  }
+
+  func testTabPolicyReaderPrefersTabLiveHubHintsOverNewerOtherHub() throws {
+    let script = try makeClaudeSequenceScript(descs: ["Sonnet 4.6", "Opus 4.6"])
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandClaude] = "'\(script)'"
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+
+    let first = try XCTUnwrap(
+      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "first"))
+    let tab1 = try XCTUnwrap(wc.controlResolveTab(first.tabId))
+    pumpMain(
+      until: {
+        guard case .live(let hub) = tab1.harnessBody?.binding else { return false }
+        return Support.outcomeCount(in: hub) >= 1
+      },
+      "タブ 1 の接続完了")
+
+    let second = try XCTUnwrap(
+      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "second"))
+    let tab2 = try XCTUnwrap(wc.controlResolveTab(second.tabId))
+    pumpMain(
+      until: {
+        guard case .live(let hub) = tab2.harnessBody?.binding else { return false }
+        return Support.outcomeCount(in: hub) >= 1
+      },
+      "タブ 2 の接続完了")
+
+    XCTAssertEqual(
+      wc.makeHarnessFallbackPolicyReader(for: tab1).modelHints().claudeDefaultDescription,
+      "Sonnet 4.6", "タブ 1 の policyReader はより新しいタブ 2 より自タブの稼働ハブを優先する")
+    XCTAssertEqual(
+      wc.makeHarnessFallbackPolicyReader(for: tab2).modelHints().claudeDefaultDescription,
+      "Opus 4.6")
+  }
+}
