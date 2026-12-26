@@ -196,7 +196,9 @@ extension HarnessStreamEntryMapper {
       body.appendDetailLine(roleLayerDetail(roleSource))
     }
     body.appendDetailLine(
-      assignmentDetail(assigned: info.assigned, autoFallbackDisabled: info.autoFallbackDisabled))
+      assignmentDetail(
+        assigned: info.assigned, explicitlySpecified: info.explicitlySpecified,
+        autoFallbackDisabled: info.autoFallbackDisabled))
     if let skill = HarnessTextSanitizer.sanitizeOptionalTitle(info.skill) {
       body.appendDetailLine(.formatString(.harnessLogDetailSkill, skill))
     }

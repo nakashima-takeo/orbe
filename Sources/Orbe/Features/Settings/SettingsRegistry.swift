@@ -11,6 +11,7 @@ struct SettingDescriptor {
   let guiConf: ((EffectiveSettings) -> String?)?
   let display: (SettingValue, LocalizationStore) -> String
   let unsetPlaceholderKey: L10nKey?
+  var allowsWorkspaceOverride = true
 
   var isDrillIn: Bool { activation == .drillIn }
 }
@@ -134,7 +135,7 @@ enum SettingsRegistry {
         display: { v, store in
           HarnessFallbackThreshold(settingValue: v).map { $0.label(store) } ?? ""
         },
-        unsetPlaceholderKey: nil),
+        unsetPlaceholderKey: nil, allowsWorkspaceOverride: false),
       SettingDescriptor(
         id: .harnessFallbackOverage, key: "harness-fallback-overage",
         labelKey: .settingsHarnessFallbackOverage, activation: .drillIn,
@@ -147,7 +148,7 @@ enum SettingsRegistry {
         display: { v, store in
           HarnessOveragePolicy(settingValue: v).map { store.string($0.labelKey) } ?? ""
         },
-        unsetPlaceholderKey: nil),
+        unsetPlaceholderKey: nil, allowsWorkspaceOverride: false),
       SettingDescriptor(
         id: .backgroundOpacity, key: "background-opacity", labelKey: .settingsBackgroundOpacity,
         activation: .stepper,

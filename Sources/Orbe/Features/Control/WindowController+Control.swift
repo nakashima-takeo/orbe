@@ -224,7 +224,7 @@ extension WindowController: ControlTarget {
     descriptor d: SettingDescriptor, global: SettingsLayer, override: SettingsLayer?,
     availableAgents: [String]
   ) -> [String: Any] {
-    let overrideVal = override?.value(d.id)
+    let overrideVal = d.allowsWorkspaceOverride ? override?.value(d.id) : nil
     let globalVal = global.value(d.id)
     let effective = overrideVal ?? globalVal ?? d.defaultValue()
     let scope = overrideVal != nil ? "workspace" : (globalVal != nil ? "global" : "default")
@@ -284,6 +284,15 @@ extension WindowController: ControlTarget {
       return .failure(
         ControlError(
           code: -32602, message: "invalid workspaceId: scope global takes no workspaceId"))
+    }
+    guard let descriptor = SettingsRegistry.all.first(where: { $0.key == key }) else {
+      return .failure(ControlError(code: -32602, message: "invalid key or value for \(key)"))
+    }
+    guard scope == "global" || descriptor.allowsWorkspaceOverride else {
+      return .failure(
+        ControlError(
+          code: -32602,
+          message: "invalid scope: \(key) is global-only and cannot be overridden per workspace"))
     }
     guard let change = SettingChange(key: key, jsonValue: value) else {
       return .failure(ControlError(code: -32602, message: "invalid key or value for \(key)"))

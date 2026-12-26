@@ -39,11 +39,6 @@ extension HarnessConfigStoreTests {
           + "('11111111-1111-4111-8111-11111111111a', 'tools', 1, 1)"
       ),
       (
-        "bad-role-name",
-        "INSERT INTO global_role_fallback_priorities VALUES "
-          + "('BadRole', '[{\"agent\":\"claude\",\"model\":\"m\"}]', 1)"
-      ),
-      (
         "bidi-model",
         "INSERT INTO global_fallback_priority VALUES "
           + "(1, '[{\"agent\":\"claude\",\"model\":\"m\u{202E}x\"}]', 1)"
@@ -54,19 +49,13 @@ extension HarnessConfigStoreTests {
       ),
       (
         "unknown-entry-key",
-        "INSERT INTO global_role_fallback_priorities VALUES "
-          + "('worker', '[{\"agent\":\"claude\",\"model\":\"m\",\"extra\":1}]', 1)"
+        "INSERT INTO global_fallback_priority VALUES "
+          + "(1, '[{\"agent\":\"claude\",\"model\":\"m\",\"extra\":1}]', 1)"
       ),
       (
         "duplicate-candidate",
-        "INSERT INTO workspace_role_fallback_priorities VALUES "
-          + "('11111111-1111-4111-8111-111111111111', 'worker', "
-          + "'[{\"agent\":\"codex\",\"model\":\"m\"},{\"agent\":\"codex\",\"model\":\"m\"}]', 1)"
-      ),
-      (
-        "lower-uuid",
-        "INSERT INTO workspace_fallback_priorities VALUES "
-          + "('11111111-1111-4111-8111-11111111111a', '[]', 1)"
+        "INSERT INTO global_fallback_priority VALUES "
+          + "(1, '[{\"agent\":\"codex\",\"model\":\"m\"},{\"agent\":\"codex\",\"model\":\"m\"}]', 1)"
       ),
       (
         "billing-pool-id",
@@ -209,8 +198,7 @@ extension HarnessConfigStoreTests {
     try seed.setSharedInstructionTrust(scope: scope, file: .claudeMd, digestSHA256: Self.digest1)
     try seed.setRepositoryTrust(scope: scope)
     try seed.setPluginEnabled(false, for: "tools", scope: .global)
-    try seed.setRoleFallbackPriority(
-      [HarnessFallbackCandidate(kind: .codex, model: "o3")], for: "r", scope: .global)
+    try seed.setGlobalFallbackPriority([HarnessFallbackCandidate(kind: .codex, model: "o3")])
     seed.close()
 
     let dbFile = folder.appendingPathComponent("db.sqlite")
@@ -242,17 +230,14 @@ extension HarnessConfigStoreTests {
       store.trustedSharedInstructionDigest(scope: scope, file: .claudeMd), "信頼キャッシュ消去")
     XCTAssertFalse(store.trustedRepositories().contains { $0.scope == scope }, "リポジトリ信頼キャッシュ消去")
     XCTAssertEqual(store.disabledPlugins(workspaceId: nil), [], "プラグイン有効状態キャッシュ消去")
-    XCTAssertEqual(
-      store.resolveRoleFallbackPriority(for: "r", workspaceId: nil).effectiveChain, [],
-      "優先順キャッシュ消去")
+    XCTAssertEqual(store.snapshot().globalFallbackPriority, [], "優先順キャッシュ消去")
     XCTAssertFalse(store.snapshot().isAvailable)
     XCTAssertEqual(faults.count, 1, "onFault は 1 回だけ発火")
     XCTAssertEqual(try quarantinedNames(for: folder), [], "運転中は退避せず次回起動へ委ねる")
 
     let faultReason = store.unavailableReason
     XCTAssertThrowsError(
-      try store.setRoleFallbackPriority(
-        [HarnessFallbackCandidate(kind: .claude, model: "m")], for: "x", scope: .global)
+      try store.setGlobalFallbackPriority([HarnessFallbackCandidate(kind: .claude, model: "m")])
     ) { error in
       guard case HarnessConfigStoreError.databaseUnavailable = error else {
         return XCTFail("2 回目以降は databaseUnavailable: \(error)")

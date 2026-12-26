@@ -15,12 +15,10 @@ extension HarnessSettingsPaletteCardTests {
     model.rows = [
       PaletteModel.RowItem(
         label: "disabled-custom", enabled: false,
-        customContent: AnyView(
-          HarnessSettingsRowContent(title: "DISABLED_CUSTOM_ROW", showsChevron: true))),
+        customContent: AnyView(HarnessSettingsRowContent(title: "DISABLED_CUSTOM_ROW"))),
       PaletteModel.RowItem(
         label: "enabled-custom", enabled: true,
-        customContent: AnyView(
-          HarnessSettingsRowContent(title: "ENABLED_CUSTOM_ROW", showsChevron: true))),
+        customContent: AnyView(HarnessSettingsRowContent(title: "ENABLED_CUSTOM_ROW"))),
     ]
 
     let window = mount(model)
@@ -74,7 +72,7 @@ extension HarnessSettingsPaletteCardTests {
     let window = fx.window
     let pickerPlaceholder = L10n.string(.settingsHarnessFallbackPickerPlaceholder, .ja)
 
-    settings.openHarnessFallback()
+    settings.openSubpalette(.harnessFallback)
     flush(window)
     settings.render.selected = try XCTUnwrap(
       settings.render.rows.firstIndex { $0.label.hasPrefix("候補を追加") })

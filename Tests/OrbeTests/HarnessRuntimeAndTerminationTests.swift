@@ -164,28 +164,23 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
 
     let dropId = wc.workspaces[1].id
     let keepId = wc.workspaces[2].id
-    let assignment = [HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")]
-    try wc.harnessConfigStore.setRoleFallbackPriority(assignment, for: "reviewer", scope: .global)
-    try wc.harnessConfigStore.setRoleFallbackPriority(
-      assignment, for: "reviewer", scope: .workspace(dropId))
-    try wc.harnessConfigStore.setRoleFallbackPriority(
-      assignment, for: "reviewer", scope: .workspace(keepId))
+    let chain = [HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")]
+    try wc.harnessConfigStore.setGlobalFallbackPriority(chain)
+    try wc.harnessConfigStore.setPluginEnabled(false, for: "tools", scope: .workspace(dropId))
+    try wc.harnessConfigStore.setPluginEnabled(false, for: "tools", scope: .workspace(keepId))
     try wc.harnessConfigStore.setInstruction("global-rule", scope: .global)
     try wc.harnessConfigStore.setInstruction("drop-rule", scope: .workspace(dropId))
     try wc.harnessConfigStore.setInstruction("keep-rule", scope: .workspace(keepId))
 
     wc.closeWorkspace(1, origin: .controlAPI)
-    XCTAssertNil(wc.harnessConfigStore.snapshot().fallback.workspaceRoleChains[dropId]?["reviewer"])
+    XCTAssertEqual(wc.harnessConfigStore.disabledPlugins(workspaceId: dropId), [])
     XCTAssertNil(wc.harnessConfigStore.instruction(scope: .workspace(dropId)))
-    XCTAssertEqual(
-      wc.harnessConfigStore.snapshot().fallback.workspaceRoleChains[keepId]?["reviewer"], assignment
-    )
+    XCTAssertEqual(wc.harnessConfigStore.disabledPlugins(workspaceId: keepId), ["tools"])
     XCTAssertEqual(wc.harnessConfigStore.instruction(scope: .workspace(keepId)), "keep-rule")
-    XCTAssertEqual(
-      wc.harnessConfigStore.snapshot().fallback.globalRoleChains["reviewer"], assignment)
+    XCTAssertEqual(wc.harnessConfigStore.snapshot().globalFallbackPriority, chain)
     XCTAssertEqual(wc.harnessConfigStore.instruction(scope: .global), "global-rule")
 
-    try assertRemovalBlockerPreservesWorkspaceConfig(in: wc, assignment: assignment)
+    try assertRemovalBlockerPreservesWorkspaceConfig(in: wc)
 
     _ = wc.createWorkspace(name: "extra", rootPath: dirB.path)
     wc.harnessConfigStore.close()

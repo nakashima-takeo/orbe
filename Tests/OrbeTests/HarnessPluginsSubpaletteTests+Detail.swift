@@ -5,20 +5,6 @@ import XCTest
 @testable import Orbe
 
 extension HarnessPluginsSubpaletteTests {
-  func testExternalRolePriorityChangeUpdatesDetailRow() throws {
-    let env = try makeEnv()
-    defer { env.store.close() }
-    let ctrl = try open(env)
-    env.palette.render.onActivate()
-    XCTAssertEqual(ctrl.page, .detail("alpha"))
-
-    try env.store.setRoleFallbackPriority(
-      [HarnessFallbackCandidate(kind: .codex, model: "gpt-5")], for: "alpha:reviewer",
-      scope: .global)
-    let index = try XCTUnwrap(ctrl.detailRows.firstIndex(of: .role("alpha:reviewer")))
-    XCTAssertEqual(env.palette.render.rows[index].label, "alpha:reviewer  codex")
-  }
-
   func testRightTogglesEnablementRow() throws {
     let env = try makeEnv()
     defer { env.store.close() }
@@ -51,23 +37,6 @@ extension HarnessPluginsSubpaletteTests {
     XCTAssertFalse(env.palette.render.rows[index].enabled, "再読込で DB 利用不可を反映する")
   }
 
-  func testInvalidRoleIsNotEditable() throws {
-    let env = try HarnessPluginsTestEnv.make { userRoot, _ in
-      let kit = userRoot.appendingPathComponent("plugins/kit")
-      try Fixture.write(#"{"name": "kit"}"#, to: kit.appendingPathComponent("plugin.json"))
-      try Fixture.roles(
-        in: kit, #"{"reviewer": {"description": "確認"}, "Bad Name": {"description": "不正"}}"#)
-    }
-    defer { env.store.close() }
-    let ctrl = try open(env)
-    env.palette.render.onActivate()
-    let roles = ctrl.detailRows.compactMap { row -> String? in
-      if case .role(let role) = row { return role }
-      return nil
-    }
-    XCTAssertEqual(roles, ["kit:reviewer"])
-  }
-
   func testNonconformingPluginDetailFocusesCardAndReturns() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, _ in
       try Fixture.write(
@@ -94,11 +63,10 @@ extension HarnessPluginsSubpaletteTests {
     }
   }
 
-  func testBrokenTrustedRepositoryPluginDoesNotFallBackToUserRoles() throws {
+  func testBrokenTrustedRepositoryPluginDoesNotFallBackToUserPlugin() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, orbe in
-      let user = userRoot.appendingPathComponent("plugins/kit")
-      try Fixture.write(#"{"name": "kit"}"#, to: user.appendingPathComponent("plugin.json"))
-      try Fixture.roles(in: user, #"{"reviewer": {"description": "確認"}}"#)
+      try Fixture.write(
+        #"{"name": "kit"}"#, to: userRoot.appendingPathComponent("plugins/kit/plugin.json"))
       try Fixture.write("{", to: orbe.appendingPathComponent("plugins/kit/plugin.json"))
     }
     defer { env.store.close() }
@@ -106,14 +74,5 @@ extension HarnessPluginsSubpaletteTests {
     let ctrl = try open(env)
     let group = try XCTUnwrap(ctrl.group(named: "kit"))
     XCTAssertEqual(group.primary.plugin.source, .repository)
-
-    env.palette.render.selected = try XCTUnwrap(ctrl.listRows.firstIndex(of: .plugin("kit")))
-    env.palette.render.onActivate()
-    XCTAssertEqual(ctrl.page, .detail("kit"))
-    XCTAssertFalse(
-      ctrl.detailRows.contains {
-        if case .role = $0 { return true }
-        return false
-      })
   }
 }

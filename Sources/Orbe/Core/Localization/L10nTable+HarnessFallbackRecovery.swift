@@ -20,9 +20,6 @@ extension L10n {
     .harnessHandoffCauseAdapter: ("%@ のアダプタ不可", "the unavailable %@ adapter"),
     .harnessHandoffCauseRecovery: ("（回復 %@）", " (resets in %@)"),
     .harnessHandoffTailRoot: ("%@により自動引き継ぎ", "Handed off automatically due to %@"),
-    .harnessHandoffTailChildRole: (
-      "%1$@により、役割 %2$@ の第 %3$lld 候補へ引き継ぎ", "Handed off to candidate %3$lld of role %2$@ due to %1$@"
-    ),
     .harnessHandoffTailChild: (
       "%1$@により、第 %2$lld 候補へ引き継ぎ", "Handed off to candidate %2$lld due to %1$@"
     ),

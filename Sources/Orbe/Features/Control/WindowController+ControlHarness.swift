@@ -16,9 +16,12 @@ extension WindowController {
       .map { HarnessControlJSON.roleList($0) }
   }
 
-  func controlHarnessPriorityList(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError> {
-    harnessInspection(workspaceId: workspaceId, dir: dir, requiresConfig: true)
-      .map { HarnessControlJSON.priorityList($0) }
+  func controlHarnessPriorityList() -> Result<Any, ControlError> {
+    MainActor.assumeIsolated {
+      let store = harnessConfigStore
+      guard store.isAvailable else { return .failure(Self.harnessConfigUnavailable(store)) }
+      return .success(HarnessControlJSON.priorityList(store.snapshot().globalFallbackPriority))
+    }
   }
 
   func controlHarnessPluginSet(
@@ -43,33 +46,17 @@ extension WindowController {
     }
   }
 
-  func controlHarnessPrioritySet(
-    role: String?, chain: ClearableValue<[HarnessFallbackCandidate]>, scope: HarnessControlScope
-  ) -> Result<Any, ControlError> {
-    harnessWrite(scope) { store, workspace in
-      let fallbackScope: HarnessFallbackScope = workspace.map { .workspace($0) } ?? .global
-      switch (role, chain, workspace) {
-      case (nil, .set(let candidates), _):
-        try store.setGlobalFallbackPriority(candidates, scope: fallbackScope)
-      case (nil, .clear, nil):
-        try store.setGlobalFallbackPriority([], scope: .global)
-      case (nil, .clear, let workspace?):
-        try store.removeWorkspaceGlobalFallbackPriorityOverride(workspaceId: workspace)
-      case (let role?, .set(let candidates), _):
-        try store.setRoleFallbackPriority(candidates, for: role, scope: fallbackScope)
-      case (let role?, .clear, _):
-        try store.removeRoleFallbackPriority(for: role, scope: fallbackScope)
+  func controlHarnessPrioritySet(chain: [HarnessFallbackCandidate]) -> Result<Any, ControlError> {
+    guard !isTerminatingHarness else { return .failure(ControlServer.applicationTerminating) }
+    return MainActor.assumeIsolated {
+      let store = harnessConfigStore
+      guard store.isAvailable else { return .failure(Self.harnessConfigUnavailable(store)) }
+      do {
+        try store.setGlobalFallbackPriority(chain)
+      } catch {
+        return .failure(Self.harnessConfigFailure(error, store))
       }
-      var json: [String: Any] = [:]
-      if let role {
-        json["role"] = role
-        json["priority"] = HarnessControlJSON.rolePriority(
-          store.resolveRoleFallbackPriority(for: role, workspaceId: workspace))
-      } else {
-        json["priority"] = HarnessControlJSON.globalPriority(
-          store.resolveGlobalFallbackPriority(workspaceId: workspace))
-      }
-      return json
+      return .success(HarnessControlJSON.prioritySet(chain))
     }
   }
 

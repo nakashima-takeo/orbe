@@ -110,6 +110,9 @@ extension WindowControllerAgentLaunchCommandTests {
     wsBOverride[SettingKeys.agentCommandCodex] = "WSB=1 my-codex --no-daemon"
     wsBOverride[SettingKeys.defaultAgent] = AgentLaunchOption.harnessCommand
     let wc = try launch(wsBOverride: wsBOverride)
+    wsBOverride[SettingKeys.harnessFallbackThreshold] = .percent85
+    wsBOverride[SettingKeys.harnessFallbackOverage] = .afterPlan
+    wc.workspaces[1].settingsOverride = wsBOverride
 
     let list = try XCTUnwrap(
       try wc.controlConfigList(workspaceId: wsBId).get() as? [String: Any])
@@ -117,11 +120,15 @@ extension WindowControllerAgentLaunchCommandTests {
     let threshold = try XCTUnwrap(
       entries.first { $0["key"] as? String == "harness-fallback-threshold" })
     XCTAssertEqual(threshold["type"] as? String, "int")
+    XCTAssertEqual(threshold["scope"] as? String, "default", "workspace の値は由来にならない")
+    XCTAssertEqual(threshold["value"] as? Int, 100)
     let thresholdDomain = try XCTUnwrap(threshold["domain"] as? [String: Any])
     XCTAssertEqual(thresholdDomain["values"] as? [Int], [100, 95, 90, 85])
     XCTAssertEqual(thresholdDomain["unit"] as? String, "%")
     let overage = try XCTUnwrap(
       entries.first { $0["key"] as? String == "harness-fallback-overage" })
+    XCTAssertEqual(overage["scope"] as? String, "default")
+    XCTAssertEqual(overage["value"] as? String, "never")
     XCTAssertEqual(
       (overage["domain"] as? [String: Any])?["values"] as? [String], ["never", "after-plan"])
     let defaultEntry = try XCTUnwrap(entries.first { $0["key"] as? String == "default-agent" })
@@ -129,9 +136,19 @@ extension WindowControllerAgentLaunchCommandTests {
       (defaultEntry["domain"] as? [String: Any])?["values"] as? [String],
       ["codex", "harness"])
 
+    for key in ["harness-fallback-threshold", "harness-fallback-overage"] {
+      guard
+        case .failure(let refused) = wc.controlConfigSet(
+          key: key, value: NSNull(), scope: "workspace", workspaceId: wsBId)
+      else { return XCTFail("アプリ全体の設定 \(key) を workspace へ書けた") }
+      XCTAssertEqual(refused.code, -32602)
+      XCTAssertEqual(
+        refused.message,
+        "invalid scope: \(key) is global-only and cannot be overridden per workspace")
+    }
     XCTAssertNoThrow(
       try wc.controlConfigSet(
-        key: "harness-fallback-threshold", value: 90, scope: "workspace", workspaceId: wsBId
+        key: "harness-fallback-threshold", value: 90, scope: "global", workspaceId: nil
       ).get())
     if case .failure(let err) = wc.controlConfigSet(
       key: "harness-fallback-threshold", value: 87, scope: "global", workspaceId: nil)

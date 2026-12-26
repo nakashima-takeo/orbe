@@ -14,85 +14,8 @@ extension HarnessConfigDatabase {
     )
   }
 
-  func deleteGlobalFallbackPriority() throws -> Bool {
+  func deleteGlobalFallbackPriority() throws {
     try db.run("DELETE FROM global_fallback_priority", [])
-    return try changesCount() > 0
-  }
-
-  func upsertWorkspaceFallbackPriority(
-    workspaceId: UUID, chain: [HarnessFallbackCandidate], updatedAt: Date
-  ) throws {
-    try db.run(
-      """
-      INSERT INTO workspace_fallback_priorities (workspace_id, entries_json, updated_at)
-      VALUES (?, ?, ?)
-      ON CONFLICT(workspace_id) DO UPDATE SET
-        entries_json = excluded.entries_json,
-        updated_at = excluded.updated_at
-      """,
-      [
-        .text(workspaceId.uuidString), .text(Self.encodeChain(chain)),
-        .date(updatedAt),
-      ]
-    )
-  }
-
-  func deleteWorkspaceFallbackPriority(workspaceId: UUID) throws -> Bool {
-    try db.run(
-      "DELETE FROM workspace_fallback_priorities WHERE workspace_id = ?",
-      [.text(workspaceId.uuidString)])
-    return try changesCount() > 0
-  }
-
-  func upsertGlobalRoleFallbackPriority(
-    roleName: String, chain: [HarnessFallbackCandidate], updatedAt: Date
-  ) throws {
-    try db.run(
-      """
-      INSERT INTO global_role_fallback_priorities (role_name, entries_json, updated_at)
-      VALUES (?, ?, ?)
-      ON CONFLICT(role_name) DO UPDATE SET
-        entries_json = excluded.entries_json,
-        updated_at = excluded.updated_at
-      """,
-      [
-        .text(roleName), .text(Self.encodeChain(chain)),
-        .date(updatedAt),
-      ]
-    )
-  }
-
-  func deleteGlobalRoleFallbackPriority(roleName: String) throws -> Bool {
-    try db.run(
-      "DELETE FROM global_role_fallback_priorities WHERE role_name = ?", [.text(roleName)])
-    return try changesCount() > 0
-  }
-
-  func upsertWorkspaceRoleFallbackPriority(
-    workspaceId: UUID, roleName: String, chain: [HarnessFallbackCandidate], updatedAt: Date
-  ) throws {
-    try db.run(
-      """
-      INSERT INTO workspace_role_fallback_priorities (
-        workspace_id, role_name, entries_json, updated_at
-      )
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT(workspace_id, role_name) DO UPDATE SET
-        entries_json = excluded.entries_json,
-        updated_at = excluded.updated_at
-      """,
-      [
-        .text(workspaceId.uuidString), .text(roleName), .text(Self.encodeChain(chain)),
-        .date(updatedAt),
-      ]
-    )
-  }
-
-  func deleteWorkspaceRoleFallbackPriority(workspaceId: UUID, roleName: String) throws -> Bool {
-    try db.run(
-      "DELETE FROM workspace_role_fallback_priorities WHERE workspace_id = ? AND role_name = ?",
-      [.text(workspaceId.uuidString), .text(roleName)])
-    return try changesCount() > 0
   }
 
   func upsertLastManualAgent(_ kind: HarnessAgentKind, updatedAt: Date) throws {
@@ -157,48 +80,6 @@ extension HarnessConfigDatabase {
       globalRows += 1
       guard globalRows == 1 else { throw Self.corrupt("duplicate global_fallback_priority row") }
       state.globalChain = chain
-    }
-    _ = try db.select(
-      "SELECT workspace_id, entries_json, updated_at FROM workspace_fallback_priorities", []
-    ) { statement in
-      guard let workspaceId = statement.uuid(at: 0),
-        statement.optionalInt64(at: 2) != nil,
-        let chain = Self.decodeChain(statement.text(at: 1))
-      else { throw Self.corrupt("invalid workspace_fallback_priorities row") }
-      guard state.workspaceChains[workspaceId] == nil else {
-        throw Self.corrupt("duplicate workspace_fallback_priorities key")
-      }
-      state.workspaceChains[workspaceId] = chain
-    }
-    _ = try db.select(
-      "SELECT role_name, entries_json, updated_at FROM global_role_fallback_priorities", []
-    ) { statement in
-      guard let roleName = statement.text(at: 0),
-        HarnessIdentifier.isValidRoleName(roleName),
-        statement.optionalInt64(at: 2) != nil,
-        let chain = Self.decodeChain(statement.text(at: 1)), !chain.isEmpty
-      else { throw Self.corrupt("invalid global_role_fallback_priorities row") }
-      guard state.globalRoleChains[roleName] == nil else {
-        throw Self.corrupt("duplicate global_role_fallback_priorities key")
-      }
-      state.globalRoleChains[roleName] = chain
-    }
-    _ = try db.select(
-      """
-      SELECT workspace_id, role_name, entries_json, updated_at
-      FROM workspace_role_fallback_priorities
-      """, []
-    ) { statement in
-      guard let workspaceId = statement.uuid(at: 0),
-        let roleName = statement.text(at: 1),
-        HarnessIdentifier.isValidRoleName(roleName),
-        statement.optionalInt64(at: 3) != nil,
-        let chain = Self.decodeChain(statement.text(at: 2))
-      else { throw Self.corrupt("invalid workspace_role_fallback_priorities row") }
-      guard state.workspaceRoleChains[workspaceId]?[roleName] == nil else {
-        throw Self.corrupt("duplicate workspace_role_fallback_priorities key")
-      }
-      state.workspaceRoleChains[workspaceId, default: [:]][roleName] = chain
     }
     try loadAndVerifyManualSelection(into: &state)
     try loadAndVerifyReservedPools(into: &state)

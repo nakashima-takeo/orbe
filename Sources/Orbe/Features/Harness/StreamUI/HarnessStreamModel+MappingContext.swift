@@ -55,7 +55,6 @@ extension HarnessStreamModel {
         return result
       },
       sessionKind: sessionsById[sessionId]?.kind,
-      sessionRole: sessionsById[sessionId]?.role,
       isWaitingRecovery: sessionsById[sessionId]?.recoveryWait != nil
     )
   }

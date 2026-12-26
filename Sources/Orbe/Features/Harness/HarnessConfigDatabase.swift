@@ -71,10 +71,7 @@ final class HarnessConfigDatabase {
   func deleteWorkspaceData(workspaceId: UUID) throws -> Int {
     let idText = SQLiteValue.text(workspaceId.uuidString)
     var deleted = 0
-    for table in [
-      "workspace_instructions", "workspace_fallback_priorities",
-      "workspace_role_fallback_priorities", "workspace_plugin_states",
-    ] {
+    for table in ["workspace_instructions", "workspace_plugin_states"] {
       try db.run("DELETE FROM \(table) WHERE workspace_id = ?", [idText])
       deleted += try changesCount()
     }

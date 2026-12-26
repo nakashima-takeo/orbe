@@ -14,7 +14,6 @@ final class HarnessFallbackWorld {
   }
 
   var chain: [HarnessFallbackCandidate]
-  var roleChains: [String: [HarnessFallbackCandidate]] = [:]
   var quotas: [HarnessAgentKind: HarnessCLIQuota] = [:]
   var reserved: Set<HarnessQuotaPoolKey> = []
   var availableAdapters: Set<HarnessAgentKind>?
@@ -33,11 +32,9 @@ final class HarnessFallbackWorld {
   var context: HarnessFallbackLaunchContext {
     var state = HarnessFallbackConfigState()
     state.globalChain = chain
-    state.globalRoleChains = roleChains
     return HarnessFallbackLaunchContext(
       config: HarnessConfigSnapshot(
         isAvailable: true, unavailableReason: nil, fallback: state),
-      workspaceId: HarnessEngineTestSupport.defaultWorkspaceId,
       policy: HarnessFallbackPolicyContext(
         threshold: .limitOnly, overagePolicy: .never, reservedPools: reserved,
         quotasByKind: quotas,

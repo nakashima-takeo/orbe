@@ -4,7 +4,7 @@ import OrbeSound
 struct ScopedSettingsValues {
   var scope: SettingsScope
   var global: SettingsLayer
-  var override: SettingsLayer
+  private(set) var override: SettingsLayer
 
   init(
     scope: SettingsScope = .global, global: SettingsLayer = SettingsLayer(),
@@ -12,7 +12,7 @@ struct ScopedSettingsValues {
   ) {
     self.scope = scope
     self.global = global
-    self.override = override
+    self.override = override.strippingGlobalOnly()
   }
 
   func scopeLabel(_ l10n: LocalizationStore) -> String {
@@ -50,18 +50,10 @@ struct ScopedSettingsValues {
     effective[SettingKeys.harnessApprovalPolicy]
   }
   var effHarnessFallbackThreshold: HarnessFallbackThreshold {
-    effective[SettingKeys.harnessFallbackThreshold]
+    EffectiveSettings(global).harnessFallbackThreshold
   }
   var effHarnessFallbackOverage: HarnessOveragePolicy {
-    effective[SettingKeys.harnessFallbackOverage]
-  }
-
-  static let harnessFallbackConditionIDs: [SettingID] = [
-    .harnessFallbackThreshold, .harnessFallbackOverage,
-  ]
-
-  var overridesHarnessFallbackConditions: Bool {
-    Self.harnessFallbackConditionIDs.contains(where: isOverriddenByWorkspace)
+    EffectiveSettings(global).harnessFallbackOverage
   }
 
   func effAgentLaunchCommand(for command: String) -> String? {
@@ -170,7 +162,9 @@ struct ScopedSettingsValues {
   mutating func apply(_ change: SettingChange, scope targetScope: SettingsScope) {
     switch targetScope {
     case .global: global.apply(change)
-    case .workspace: override.apply(change)
+    case .workspace:
+      guard SettingsRegistry.descriptor(change.id).allowsWorkspaceOverride else { return }
+      override.apply(change)
     }
   }
 

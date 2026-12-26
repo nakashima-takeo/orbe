@@ -3,12 +3,20 @@ import Foundation
 struct HarnessAgentLaunchRequest: Equatable, Sendable {
   let explicitKind: HarnessAgentKind?
   let explicitModel: String?
-  let effectiveChain: [HarnessFallbackCandidate]
-  let roleSpecificChain: [HarnessFallbackCandidate]
+  let globalChain: [HarnessFallbackCandidate]
   let callerKind: HarnessAgentKind
   let callerModel: String?
   let lastManualModel: String?
   let policy: HarnessFallbackPolicyContext?
+}
+
+struct HarnessAgentPreferredTarget: Equatable, Sendable {
+  let kind: HarnessAgentKind
+  let model: String?
+
+  func matches(_ candidate: HarnessFallbackCandidate) -> Bool {
+    candidate.kind == kind && candidate.model == model
+  }
 }
 
 struct HarnessAgentLaunchTarget: Equatable, Sendable {
@@ -16,16 +24,18 @@ struct HarnessAgentLaunchTarget: Equatable, Sendable {
   let model: String?
   let initialModelMode: HarnessACPInitialModelMode
   let assigned: Bool
-  let autoFallbackDisabled: Bool
+  let explicitlySpecified: Bool
+  let fallbackFrom: HarnessAgentPreferredTarget?
 }
 
 enum HarnessAgentLaunchResolution: Equatable, Sendable {
   case launch(HarnessAgentLaunchTarget)
   case needsModelProbe(kind: HarnessAgentKind)
-  case allFallbackCandidatesUnavailable(HarnessChainResolution)
+  case allFallbackCandidatesUnavailable(
+    evaluations: [HarnessCandidateEvaluation], explicitOnly: Bool,
+    probeFailure: HarnessAgentPreferredTarget?)
   case explicitModelInvalid(kind: HarnessAgentKind, requested: String, availableModels: [String])
   case explicitModelOptionsUnavailable(kind: HarnessAgentKind, requested: String)
-  case explicitTargetUnavailable(HarnessCandidateEvaluation)
 }
 
 extension HarnessFallbackResolver {
@@ -34,73 +44,107 @@ extension HarnessFallbackResolver {
     modelOptions: (HarnessAgentKind) -> [String],
     didProbeModelOptions: Bool
   ) -> HarnessAgentLaunchResolution {
-    let kind: HarnessAgentKind
-    let model: String?
-    let mode: HarnessACPInitialModelMode
-    switch (request.explicitKind, request.explicitModel) {
-    case (nil, nil):
+    guard let (preferred, mode) = preferredTarget(of: request) else {
       return resolveFromPriority(request)
-    case (let explicitKind, let explicitModel?):
-      kind = explicitKind ?? request.roleSpecificChain.first?.kind ?? request.callerKind
-      model = explicitModel
-      mode = .required
-    case (let explicitKind?, nil):
-      kind = explicitKind
-      if let ranked = request.effectiveChain.first(where: { $0.kind == explicitKind }) {
-        model = ranked.model
-        mode = .required
-      } else {
-        model = request.lastManualModel
-        mode = .fallbackToCurrent
-      }
+    }
+    if let requested = request.explicitModel, !HarnessIdentifier.isValidModelName(requested) {
+      return .explicitModelInvalid(
+        kind: preferred.kind, requested: requested, availableModels: modelOptions(preferred.kind))
     }
     let evaluation = request.policy.map {
-      HarnessFallbackEvaluator.evaluate(kind: kind, model: model, policy: $0)
+      HarnessFallbackEvaluator.evaluate(kind: preferred.kind, model: preferred.model, policy: $0)
     }
-    if let evaluation, !evaluation.isAdapterAvailable {
-      return .explicitTargetUnavailable(evaluation)
+    let unregisteredModel =
+      request.globalChain.contains(where: preferred.matches) ? nil : request.explicitModel
+    let options = unregisteredModel == nil ? [] : modelOptions(preferred.kind)
+    if let requested = unregisteredModel, evaluation?.isAdapterAvailable ?? true,
+      !options.isEmpty, !options.contains(requested)
+    {
+      return .explicitModelInvalid(
+        kind: preferred.kind, requested: requested, availableModels: options)
     }
-    if let explicitModel = request.explicitModel {
-      let options = modelOptions(kind)
-      guard HarnessIdentifier.isValidModelName(explicitModel) else {
-        return .explicitModelInvalid(
-          kind: kind, requested: explicitModel, availableModels: options)
-      }
-      if options.isEmpty {
-        return didProbeModelOptions
-          ? .explicitModelOptionsUnavailable(kind: kind, requested: explicitModel)
-          : .needsModelProbe(kind: kind)
-      }
-      guard options.contains(explicitModel) else {
-        return .explicitModelInvalid(
-          kind: kind, requested: explicitModel, availableModels: options)
+    let remaining = request.globalChain.filter { !preferred.matches($0) }
+    let remainingResolution = request.policy.map {
+      HarnessFallbackEvaluator.resolve(chain: remaining, policy: $0)
+    }
+    if let evaluation, let remainingResolution {
+      let isPreferredSelected =
+        evaluation.isUsable
+        || (evaluation.canFallbackToOverage && !remainingResolution.isPlanSelected)
+      if !isPreferredSelected {
+        guard let selected = remainingResolution.selected else {
+          return .allFallbackCandidatesUnavailable(
+            evaluations: [evaluation] + remainingResolution.evaluations,
+            explicitOnly: request.globalChain.isEmpty, probeFailure: nil)
+        }
+        return .launch(.fallback(to: selected, from: preferred))
       }
     }
-    if let evaluation, !evaluation.isLaunchable {
-      return .explicitTargetUnavailable(evaluation)
+    if let requested = unregisteredModel, options.isEmpty {
+      guard didProbeModelOptions else { return .needsModelProbe(kind: preferred.kind) }
+      return resolveAfterProbeFailure(
+        preferred: preferred, requested: requested, remaining: remainingResolution)
     }
     return .launch(
       HarnessAgentLaunchTarget(
-        kind: kind, model: model, initialModelMode: mode, assigned: true,
-        autoFallbackDisabled: true))
+        kind: preferred.kind, model: preferred.model, initialModelMode: mode, assigned: true,
+        explicitlySpecified: true, fallbackFrom: nil))
+  }
+
+  private static func resolveAfterProbeFailure(
+    preferred: HarnessAgentPreferredTarget, requested: String, remaining: HarnessChainResolution?
+  ) -> HarnessAgentLaunchResolution {
+    if let selected = remaining?.selected {
+      return .launch(.fallback(to: selected, from: preferred))
+    }
+    guard let remaining, !remaining.evaluations.isEmpty else {
+      return .explicitModelOptionsUnavailable(kind: preferred.kind, requested: requested)
+    }
+    return .allFallbackCandidatesUnavailable(
+      evaluations: remaining.evaluations, explicitOnly: false, probeFailure: preferred)
+  }
+
+  private static func preferredTarget(
+    of request: HarnessAgentLaunchRequest
+  ) -> (HarnessAgentPreferredTarget, HarnessACPInitialModelMode)? {
+    if let model = request.explicitModel {
+      let kind = request.explicitKind ?? request.callerKind
+      return (HarnessAgentPreferredTarget(kind: kind, model: model), .required)
+    }
+    guard let kind = request.explicitKind else { return nil }
+    if let ranked = request.globalChain.first(where: { $0.kind == kind }) {
+      return (HarnessAgentPreferredTarget(kind: kind, model: ranked.model), .required)
+    }
+    return (
+      HarnessAgentPreferredTarget(kind: kind, model: request.lastManualModel), .fallbackToCurrent
+    )
   }
 
   private static func resolveFromPriority(
     _ request: HarnessAgentLaunchRequest
   ) -> HarnessAgentLaunchResolution {
-    guard !request.effectiveChain.isEmpty, let policy = request.policy else {
+    guard !request.globalChain.isEmpty, let policy = request.policy else {
       return .launch(
         HarnessAgentLaunchTarget(
           kind: request.callerKind, model: request.callerModel,
-          initialModelMode: .fallbackToCurrent, assigned: false, autoFallbackDisabled: false))
+          initialModelMode: .fallbackToCurrent, assigned: false, explicitlySpecified: false,
+          fallbackFrom: nil))
     }
-    let resolution = HarnessFallbackEvaluator.resolve(chain: request.effectiveChain, policy: policy)
+    let resolution = HarnessFallbackEvaluator.resolve(chain: request.globalChain, policy: policy)
     guard let selected = resolution.selected else {
-      return .allFallbackCandidatesUnavailable(resolution)
+      return .allFallbackCandidatesUnavailable(
+        evaluations: resolution.evaluations, explicitOnly: false, probeFailure: nil)
     }
-    return .launch(
-      HarnessAgentLaunchTarget(
-        kind: selected.kind, model: selected.model, initialModelMode: .required, assigned: true,
-        autoFallbackDisabled: false))
+    return .launch(.fallback(to: selected, from: nil))
+  }
+}
+
+extension HarnessAgentLaunchTarget {
+  fileprivate static func fallback(
+    to candidate: HarnessFallbackCandidate, from preferred: HarnessAgentPreferredTarget?
+  ) -> Self {
+    HarnessAgentLaunchTarget(
+      kind: candidate.kind, model: candidate.model, initialModelMode: .required, assigned: true,
+      explicitlySpecified: false, fallbackFrom: preferred)
   }
 }

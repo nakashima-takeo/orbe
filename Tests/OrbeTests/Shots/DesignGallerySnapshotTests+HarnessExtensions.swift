@@ -54,15 +54,6 @@ extension DesignGallerySnapshotTests {
     ) { palette, ctrl in
       try Self.openPlugin("formatter", palette: palette, ctrl: ctrl)
     }
-    try renderExtensionPalette(
-      context: context, open: .harnessPlugins, size: NSSize(width: 520, height: 420),
-      name: "palette_settings_harness_plugin_role_priority.png", dir: dir
-    ) { palette, ctrl in
-      try Self.openPlugin("review-kit", palette: palette, ctrl: ctrl)
-      palette.render.selected = try XCTUnwrap(
-        ctrl?.detailRows.firstIndex(of: .role("review-kit:reviewer")))
-      palette.render.onActivate()
-    }
   }
 
   private static func openPlugin(

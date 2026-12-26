@@ -26,19 +26,23 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
       resolveModelOptions: resolveModelOptions)
   }
 
-  func open(
-    context: HarnessSettingsContext?,
-    scope: SettingsScope = .global,
-    override: SettingsLayer = SettingsLayer()
+  func makePalette(
+    context: HarnessSettingsContext, scope: SettingsScope = .global
   ) -> SettingsPaletteModel {
-    let palette = SettingsPaletteModel(
-      values: ScopedSettingsValues(scope: scope, override: override),
+    SettingsPaletteModel(
+      values: ScopedSettingsValues(scope: scope),
       fontNames: ["Menlo"],
       agents: ["claude", "codex", "agy"],
       localization: LocalizationStore(language: .ja),
       harnessContext: context,
       workspaceId: workspaceId)
-    palette.openHarnessFallback()
+  }
+
+  func open(
+    context: HarnessSettingsContext, scope: SettingsScope = .global
+  ) -> SettingsPaletteModel {
+    let palette = makePalette(context: context, scope: scope)
+    palette.openSubpalette(.harnessFallback)
     return palette
   }
 
@@ -63,7 +67,7 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
     palette.render.onActivate()
   }
 
-  func testPriorityEditsSaveImmediatelyAndWorkspaceOverrideKeepsGlobal() throws {
+  func testPriorityEditsSaveImmediatelyAndSelectionFollows() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
     let palette = open(context: makeContext(store: store))
@@ -84,39 +88,32 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
     palette.render.selected = try row("claude-opus-4-6 (claude)", in: palette)
     palette.render.onDelete()
     XCTAssertEqual(global(), [gpt])
-
-    XCTAssertTrue(palette.render.onTab(), "Tab で面全体のスコープを切り替える")
-    XCTAssertEqual(palette.values.scope, .workspace)
-    XCTAssertFalse(hasRow("候補を追加", in: palette), "未上書きの workspace は追加行を出さない")
-    palette.render.selected = try row("この workspace で上書き", in: palette)
-    palette.render.onActivate()
-    XCTAssertEqual(store.snapshot().fallback.workspaceChains[workspaceId], [gpt], "上書きはグローバルのコピー")
-    try addCandidate("claude claude-opus-4-6", in: palette)
-    XCTAssertEqual(store.snapshot().fallback.workspaceChains[workspaceId], [gpt, opus])
-    XCTAssertEqual(global(), [gpt], "workspace の編集はグローバルを変えない")
   }
 
-  func testConditionRowsCycleAndClearWorkspaceOverride() throws {
-    let palette = open(context: nil, scope: .workspace)
+  func testConditionRowsWriteAppWideValuesRegardlessOfRootScope() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    let palette = open(context: makeContext(store: store), scope: .workspace)
     var applied: [(SettingChange, SettingsScope)] = []
     palette.onApply = { applied.append(($0, $1)) }
+    XCTAssertEqual(palette.render.headerPills.map(\.label), ["アプリ全体"])
+    XCTAssertFalse(palette.render.onTab(), "スコープを切り替えない")
 
     palette.render.selected = try row("退避しきい値", in: palette)
     palette.render.onActivate()
     XCTAssertTrue(palette.render.onRight())
     XCTAssertEqual(palette.values.effHarnessFallbackThreshold, .percent90, "100% → 95% → 90% と循環する")
     XCTAssertTrue(palette.render.rows[palette.render.selected].label.hasPrefix("退避しきい値"))
-    XCTAssertEqual(applied.map(\.1), [.workspace, .workspace])
 
     palette.render.selected = try row("従量課金枠", in: palette)
     palette.render.onActivate()
     XCTAssertEqual(palette.values.effHarnessFallbackOverage, .afterPlan)
+    XCTAssertEqual(applied.map(\.1), [.global, .global, .global])
 
     palette.render.selected = try row("退避しきい値", in: palette)
     palette.render.onDelete()
+    XCTAssertEqual(applied.count, 3, "⌫ は優先順の候補だけに効く")
     XCTAssertFalse(palette.values.isOverriddenByWorkspace(.harnessFallbackThreshold))
-    XCTAssertEqual(palette.values.effHarnessFallbackThreshold, .limitOnly, "解除でグローバルの値へ戻る")
-    XCTAssertTrue(palette.values.isOverriddenByWorkspace(.harnessFallbackOverage))
   }
 
   func testUnavailableDatabaseClosesOnlyPrioritySection() throws {
@@ -134,83 +131,33 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
     XCTAssertEqual(applied.count, 1, "切替条件は設定 DB によらず書ける")
   }
 
-  func testRightArrowDoesNotCreateOrClearWorkspaceOverride() throws {
+  func testRootRowSummarizesPriorityWithoutScopeNotes() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
-    try store.setGlobalFallbackPriority([opus], scope: .global)
-    let palette = open(context: makeContext(store: store), scope: .workspace)
-    let workspaceChain = { store.snapshot().fallback.workspaceChains[self.workspaceId] }
-
-    palette.render.selected = try row("この workspace で上書き", in: palette)
-    XCTAssertFalse(palette.render.onRight())
-    XCTAssertNil(workspaceChain(), "→ では上書きを作らない")
-    palette.render.onActivate()
-    XCTAssertEqual(workspaceChain(), [opus])
-
-    palette.render.selected = try row("グローバルを継承に戻す", in: palette)
-    XCTAssertFalse(palette.render.onRight())
-    XCTAssertEqual(workspaceChain(), [opus], "→ では上書きを解除しない")
-    palette.render.onActivate()
-    XCTAssertNil(workspaceChain())
-  }
-
-  func testRootRowSummarizesNotesAndClearsWorkspaceOverridesAtOnce() throws {
-    let store = HarnessConfigStore.open()
-    defer { store.close() }
-    try store.setGlobalFallbackPriority([opus], scope: .global)
-    try store.setGlobalFallbackPriority([gpt, opus], scope: .workspace(workspaceId))
-    var override = SettingsLayer()
-    override[SettingKeys.harnessFallbackThreshold] = .percent90
-    func root(_ scope: SettingsScope) -> SettingsPaletteModel {
-      SettingsPaletteModel(
-        values: ScopedSettingsValues(scope: scope, override: override), fontNames: ["Menlo"],
-        agents: ["claude", "codex", "agy"], localization: LocalizationStore(language: .ja),
-        harnessContext: makeContext(store: store), workspaceId: workspaceId)
+    try store.setGlobalFallbackPriority([gpt, opus])
+    for scope in [SettingsScope.global, .workspace] {
+      let palette = makePalette(context: makeContext(store: store), scope: scope)
+      let index = try XCTUnwrap(palette.rootRowIndex(for: .subpalette(.harnessFallback)))
+      let row = palette.render.rows[index]
+      XCTAssertEqual(row.label, "ハーネスのフォールバック")
+      XCTAssertEqual(row.detail, "codex › claude")
+      XCTAssertFalse(row.inherited)
+      palette.render.selected = index
+      palette.render.onDelete()
+      XCTAssertEqual(store.snapshot().globalFallbackPriority, [gpt, opus], "root の ⌫ で優先順を消さない")
     }
-    let workspaceChain = { store.snapshot().fallback.workspaceChains[self.workspaceId] }
-
-    let global = root(.global)
-    let globalIndex = try XCTUnwrap(global.rootRowIndex(for: .harnessFallback))
-    XCTAssertEqual(global.render.rows[globalIndex].label, "ハーネスのフォールバック  claude")
-    XCTAssertEqual(global.render.rows[globalIndex].detail, "（この WS で上書き）")
-    XCTAssertFalse(global.render.rows[globalIndex].inherited)
-    global.render.selected = globalIndex
-    global.render.onDelete()
-    XCTAssertEqual(workspaceChain(), [gpt, opus], "global スコープの ⌫ は何も解除しない")
-    XCTAssertTrue(global.values.isOverriddenByWorkspace(.harnessFallbackThreshold))
-
-    let workspace = root(.workspace)
-    var applied: [SettingChange] = []
-    workspace.onApply = { change, _ in applied.append(change) }
-    let index = try XCTUnwrap(workspace.rootRowIndex(for: .harnessFallback))
-    XCTAssertEqual(workspace.render.rows[index].label, "ハーネスのフォールバック  codex › claude")
-    XCTAssertFalse(workspace.render.rows[index].inherited)
-    XCTAssertNil(workspace.render.rows[index].detail)
-    workspace.render.selected = index
-    workspace.render.onDelete()
-    XCTAssertNil(workspaceChain(), "優先順の上書きを解除する")
-    XCTAssertFalse(workspace.values.isOverriddenByWorkspace(.harnessFallbackThreshold))
-    XCTAssertEqual(applied.count, 1, "切替条件の上書きも同じ ⌫ で解除する")
-    XCTAssertEqual(workspace.render.rows[index].label, "ハーネスのフォールバック  claude")
-    XCTAssertTrue(workspace.render.rows[index].inherited)
-    XCTAssertEqual(workspace.render.rows[index].detail, "（継承）")
-
-    workspace.render.selected = index
-    workspace.render.onDelete()
-    XCTAssertEqual(applied.count, 1, "上書きが無ければ 2 回目の ⌫ は何もしない")
-    XCTAssertEqual(store.snapshot().fallback.globalChain, [opus], "グローバルの優先順は変えない")
   }
 
   func testRootSearchFindsFallbackRowByConditionLabels() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
     for query in ["フォールバック", "退避しきい値", "従量課金枠"] {
-      let palette = SettingsPaletteModel(
-        values: ScopedSettingsValues(), fontNames: ["Menlo"], agents: ["claude", "codex", "agy"],
-        localization: LocalizationStore(language: .ja))
+      let palette = makePalette(context: makeContext(store: store))
       palette.render.query = query
       palette.render.onQueryChange()
       XCTAssertTrue(
         palette.render.rows.contains { $0.label.hasPrefix("ハーネスのフォールバック") },
-        "「\(query)」で集約行に当たる")
+        "「\(query)」でハーネスのフォールバックの行に当たる")
       palette.render.selected = try row("ハーネスのフォールバック", in: palette)
       palette.render.onActivate()
       XCTAssertTrue(palette.activeSubpalette is HarnessFallbackSubpaletteController)
@@ -336,7 +283,7 @@ extension SettingsPaletteHarnessFallbackTests {
 
     let store = HarnessConfigStore.open()
     defer { store.close() }
-    try store.setGlobalFallbackPriority([opus47], scope: .global)
+    try store.setGlobalFallbackPriority([opus47])
     let claudeCached = HarnessModelCatalogResolvedOptions(
       source: .cached,
       options: [

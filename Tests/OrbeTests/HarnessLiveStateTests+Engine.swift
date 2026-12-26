@@ -15,7 +15,7 @@ extension HarnessLiveStateTests {
         instructions: "work"))
     let registry = HarnessHubRegistry(store: store)
     defer { Support.shutdownAll(registry) }
-    Support.assignRoles(registry, ["worker": Support.fake(.codex)])
+    Support.prioritize(registry, Support.fake(.codex))
 
     let hub = try Support.awaitMain {
       try await registry.openNew(

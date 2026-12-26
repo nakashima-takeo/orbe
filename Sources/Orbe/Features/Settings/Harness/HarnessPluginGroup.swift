@@ -59,11 +59,6 @@ struct HarnessPluginGroup: Equatable {
     !isRepositoryTrusted && primary.plugin.source == .repository
   }
 
-  var editableRoles: [HarnessExtensionRole] {
-    guard primary.isActive, let package else { return [] }
-    return package.roles.filter { $0.validity == .valid }
-  }
-
   func collisions(in view: HarnessExtensionCatalogView) -> [HarnessExtensionMCPCollision] {
     let origin = HarnessExtensionMCPSource(source: primary.plugin.source, plugin: name)
     return view.mcpCollisions.filter { $0.sources.contains(origin) }

@@ -142,15 +142,13 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
     let wc = WindowController(window: OrbeWindowFake())
     try wc.harnessConfigStore.setGlobalFallbackPriority(
-      [HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")], scope: .global)
-    try wc.harnessConfigStore.setGlobalFallbackPriority(
-      [HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")], scope: .workspace(homeId))
+      [HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4")])
     return MultiRepoFixture(
       wc: wc,
       wsRootRepo: wsRootRepo, repoAlpha: repoAlpha, repoBeta: repoBeta, plainDir: plainDir)
   }
 
-  func testShowSettingsPaletteResolvesTargetAcrossTabsAndWorkspaceFallbackPriority() throws {
+  func testShowSettingsPaletteResolvesTargetAcrossTabsAndGlobalFallbackPriority() throws {
     let fx = try makeMultiRepoFixture()
     let wc = fx.wc
     defer { wc.finalizeHarnessForTermination() }
@@ -161,7 +159,7 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     p1.openSubpalette(.harnessPromptPreview)
     let preview1 = try XCTUnwrap(p1.activeSubpalette as? HarnessPromptPreviewSubpaletteController)
     XCTAssertEqual(p1.render.headerPills.first?.label, fx.repoAlpha.dir.lastPathComponent)
-    XCTAssertEqual(preview1.previewModel.activeAgent, .codex, "root スコープ非依存で WS の実効の優先順を使う")
+    XCTAssertEqual(preview1.previewModel.activeAgent, .codex, "全体優先順の先頭を使う")
     wc.dismissPalette()
 
     let dormantTab = wc.current.tabs[1]
@@ -194,7 +192,7 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     p4.openSubpalette(.harnessPromptPreview)
     let preview4 = try XCTUnwrap(p4.activeSubpalette as? HarnessPromptPreviewSubpaletteController)
     XCTAssertEqual(p4.render.headerPills.first?.label, fx.wsRootRepo.dir.lastPathComponent)
-    XCTAssertEqual(preview4.previewModel.activeAgent, .claude)
+    XCTAssertEqual(preview4.previewModel.activeAgent, .codex, "別の workspace でも同じ優先順を使う")
   }
 
   func testExternalDismissOverlaySwapAndTerminationFlushLocalInstructions() throws {

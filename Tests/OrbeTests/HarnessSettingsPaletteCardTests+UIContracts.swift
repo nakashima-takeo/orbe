@@ -130,6 +130,45 @@ extension HarnessSettingsPaletteCardTests {
     XCTAssertTrue(model.contentPreview?.text.contains("\\u{202E}") == true)
   }
 
+  func testStandaloneOverviewReturnsToTopAfterScrolledTrustPage() throws {
+    let env = try HarnessPluginsTestEnv.make { _, orbe in
+      for index in 0..<20 {
+        try ExtensionCatalogFixture.skill(in: orbe, "skill-\(index)")
+      }
+    }
+    defer { env.store.close() }
+    let window = mount(env.palette.render)
+    env.palette.openSubpalette(.harnessStandalone)
+    env.palette.render.onActivate()
+    flush(window)
+
+    let readingPosition: CGFloat = 200
+    let trustPage = try XCTUnwrap(firstScrollView(in: window.contentView))
+    trustPage.contentView.scroll(to: NSPoint(x: 0, y: readingPosition))
+    trustPage.reflectScrolledClipView(trustPage.contentView)
+    env.palette.render.onActivate()
+    flush(window)
+    XCTAssertTrue(env.isTrusted)
+    XCTAssertEqual(
+      firstScrollView(in: window.contentView)?.documentVisibleRect.minY ?? 0, readingPosition,
+      accuracy: 1, "前提: 信頼した後も読んでいた位置に留まる")
+
+    env.palette.render.onEscape()
+    pumpMain(
+      until: { firstScrollView(in: window.contentView)?.documentVisibleRect.minY == 0 },
+      "概要を先頭から表示する")
+    let overview = try XCTUnwrap(firstScrollView(in: window.contentView))
+    XCTAssertGreaterThan(
+      overview.documentView?.frame.height ?? 0,
+      overview.documentVisibleRect.height + readingPosition, "前提: 概要も読んでいた位置までスクロールできる長さがある")
+  }
+
+  private func firstScrollView(in root: NSView?) -> NSScrollView? {
+    guard let root else { return nil }
+    if let scroll = root as? NSScrollView { return scroll }
+    return root.subviews.lazy.compactMap { self.firstScrollView(in: $0) }.first
+  }
+
   func testPromptPreviewEnglishViewShowsSingularPluralCharsAndNoRoleBody() throws {
     enableSwiftUIAccessibility()
     let store = HarnessConfigStore.open()

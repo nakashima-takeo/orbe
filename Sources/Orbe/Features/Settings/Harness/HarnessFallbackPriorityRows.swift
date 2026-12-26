@@ -5,16 +5,10 @@ enum HarnessFallbackPriorityRows {
     case info
     case candidate(Int)
     case add
-    case createOverride
-    case clearOverride
   }
 
   struct Input {
-    let chain: [HarnessFallbackCandidate]?
-    let isWorkspaceScope: Bool
-    let inheritedSummary: String
-    let emptyLabel: String
-    let emptySummary: String?
+    let chain: [HarnessFallbackCandidate]
     let policy: HarnessFallbackPolicyContext
     let l10n: LocalizationStore
     let onMove: (Int, Int) -> Void
@@ -29,22 +23,11 @@ enum HarnessFallbackPriorityRows {
   static func build(_ input: Input) -> BuildResult {
     var result = BuildResult()
     let l10n = input.l10n
-    guard let chain = input.chain else {
-      result.append(
-        .info,
-        infoRow(
-          title: l10n.string(.settingsHarnessRoleInheritGlobal),
-          summary: input.inheritedSummary))
-      result.append(
-        .createOverride,
-        actionRow(title: l10n.string(.settingsHarnessFallbackCreateOverride), showsPlus: true))
-      return result
-    }
-    if chain.isEmpty {
-      result.append(.info, infoRow(title: input.emptyLabel, summary: input.emptySummary))
+    if input.chain.isEmpty {
+      result.append(.info, infoRow(title: l10n.string(.settingsHarnessFallbackUnset)))
     } else {
-      let resolution = HarnessFallbackEvaluator.resolve(chain: chain, policy: input.policy)
-      for (index, candidate) in chain.enumerated() {
+      let resolution = HarnessFallbackEvaluator.resolve(chain: input.chain, policy: input.policy)
+      for (index, candidate) in input.chain.enumerated() {
         result.append(
           .candidate(index),
           candidateRow(
@@ -53,13 +36,7 @@ enum HarnessFallbackPriorityRows {
             isSelected: resolution.selectedIndex == index, input: input))
       }
     }
-    result.append(
-      .add, actionRow(title: l10n.string(.settingsHarnessFallbackAdd), showsPlus: true))
-    if input.isWorkspaceScope {
-      result.append(
-        .clearOverride,
-        actionRow(title: l10n.string(.settingsHarnessFallbackClearOverride), showsPlus: false))
-    }
+    result.append(.add, addRow(title: l10n.string(.settingsHarnessFallbackAdd)))
     return result
   }
 
@@ -81,9 +58,8 @@ enum HarnessFallbackPriorityRows {
     let content = HarnessPriorityRowView(
       number: index + 1, candidate: candidate, isLive: isSelected,
       isUsable: evaluation.isLaunchable, status: status)
-    let count = input.chain?.count ?? 0
     let actions = HarnessPriorityRowActions(
-      canMoveUp: index > 0, canMoveDown: index < count - 1, l10n: input.l10n,
+      canMoveUp: index > 0, canMoveDown: index < input.chain.count - 1, l10n: input.l10n,
       onMoveUp: { input.onMove(index, -1) },
       onMoveDown: { input.onMove(index, 1) },
       onRemove: { input.onRemove(index) })
@@ -94,16 +70,15 @@ enum HarnessFallbackPriorityRows {
       trailingHoverActions: AnyView(actions))
   }
 
-  private static func infoRow(title: String, summary: String?) -> PaletteModel.RowItem {
-    let content = HarnessSettingsRowContent(
-      title: title, trailingMeta: summary, inherited: true, showsChevron: false)
+  private static func infoRow(title: String) -> PaletteModel.RowItem {
+    let content = HarnessSettingsRowContent(title: title, inherited: true)
     return PaletteModel.RowItem(
       label: title, enabled: false, inherited: true, customContent: AnyView(content))
   }
 
-  private static func actionRow(title: String, showsPlus: Bool) -> PaletteModel.RowItem {
-    let content = HarnessPriorityActionRowView(title: title, showsPlus: showsPlus)
-    return PaletteModel.RowItem(label: title, customContent: AnyView(content))
+  private static func addRow(title: String) -> PaletteModel.RowItem {
+    PaletteModel.RowItem(
+      label: title, customContent: AnyView(HarnessPriorityAddRowView(title: title)))
   }
 }
 
@@ -220,16 +195,13 @@ private struct HarnessPriorityIconButton: View {
   }
 }
 
-struct HarnessPriorityActionRowView: View {
+struct HarnessPriorityAddRowView: View {
   let title: String
-  let showsPlus: Bool
 
   var body: some View {
     HStack(spacing: Theme.Space.step) {
-      if showsPlus {
-        MarkGlyph(kind: .plus, width: 11, color: Color.theme.textMuted)
-          .frame(width: Theme.Layout.harnessPriorityLeadWidth, alignment: .trailing)
-      }
+      MarkGlyph(kind: .plus, width: 11, color: Color.theme.textMuted)
+        .frame(width: Theme.Layout.harnessPriorityLeadWidth, alignment: .trailing)
       Text(title)
         .font(Font.theme.workspaceName)
         .foregroundStyle(Color.theme.textMuted)

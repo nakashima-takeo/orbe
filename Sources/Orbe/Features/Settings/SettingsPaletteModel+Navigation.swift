@@ -44,17 +44,6 @@ extension SettingsPaletteModel {
     setMode(.agentLaunchCommands)
   }
 
-  func openHarnessFallback() {
-    leaveActiveSubpalette()
-    rootRowBeforeDrill = .harnessFallback
-    let context = harnessSession?.context
-    let controller: any SettingsSubpaletteController = MainActor.assumeIsolated {
-      HarnessFallbackSubpaletteController(host: subpaletteHost, context: context)
-    }
-    activeSubpalette = controller
-    setMode(.subpalette)
-  }
-
   func openSubpalette(_ id: SettingsSubpaletteID) {
     guard let entry = harnessEntries.first(where: { $0.id == id }) else { return }
     leaveActiveSubpalette()

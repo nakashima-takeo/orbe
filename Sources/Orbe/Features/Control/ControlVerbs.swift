@@ -99,13 +99,9 @@ extension ControlServer {
       ], .window(harnessPluginSet)),
     "harness_role_list": ControlVerb(
       ["workspaceId": .workspaceId, "dir": .absolutePath], .window(harnessRoleList)),
-    "harness_priority_list": ControlVerb(
-      ["workspaceId": .workspaceId, "dir": .absolutePath], .window(harnessPriorityList)),
+    "harness_priority_list": ControlVerb(.window(harnessPriorityList)),
     "harness_priority_set": ControlVerb(
-      [
-        "role": .string, "chain": .clearable(.objects), "scope": .string,
-        "workspaceId": .workspaceId,
-      ], .window(harnessPrioritySet)),
+      ["chain": .clearable(.objects)], .window(harnessPrioritySet)),
     "harness_trust_list": ControlVerb(.window(harnessTrustList)),
     "harness_trust_revoke": ControlVerb(
       ["path": .absolutePath, "kind": .string], .window(harnessTrustRevoke)),

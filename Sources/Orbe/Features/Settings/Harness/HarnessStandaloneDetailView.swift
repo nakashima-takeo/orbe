@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HarnessStandaloneDetailView: View {
   let model: HarnessStandaloneModel
+  let followsRows: Bool
   let onCopyRaw: (String) -> Void
   @Environment(\.localization) private var l10n
 
@@ -37,7 +38,7 @@ struct HarnessStandaloneDetailView: View {
       }
     }
     .padding(.horizontal, Theme.Space.bar)
-    .padding(.top, Theme.Space.tick)
+    .padding(.top, followsRows ? Theme.Space.tick : Theme.Space.beat)
     .padding(.bottom, Theme.Space.bar)
   }
 

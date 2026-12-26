@@ -73,8 +73,6 @@ import SwiftUI
   struct HeaderPill: Identifiable {
     var label: String
     var accent = false
-    var onTap: (() -> Void)?
-    var help: String?
     var id: String { label }
   }
 

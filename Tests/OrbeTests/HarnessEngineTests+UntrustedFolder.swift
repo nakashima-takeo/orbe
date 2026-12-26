@@ -51,7 +51,7 @@ extension HarnessEngineTests {
     let options = Support.makeOptions(contextProvider: provider)
     let hub = try Support.awaitMain { try await HarnessHub.start(options) }
     defer { Support.shutdown(hub) }
-    Support.assignRoles(hub, ["worker": Support.fake(.claude)])
+    Support.prioritize(hub, Support.fake(.claude))
     let message = try untrusted(options.cwd).localizedDescription
     provider.trustsFolder = false
 
