@@ -30,32 +30,37 @@ extension ExplorerScrollTests {
 
   func testUserScrollCancelsPendingRestoreWithoutPullingBack() throws {
     let (hosted, initial) = try hostExplorer(folderCount: 40, offscreen: true)
-    scroll(initial, to: 300)
+    var active = initial
 
-    let liveCancelled = try rebuildScrollViewBeforePendingApplies(hosted, from: initial)
-    NotificationCenter.default.post(
-      name: NSScrollView.willStartLiveScrollNotification, object: liveCancelled)
-    nextTurn()
-    flush(hosted.window)
-    nextTurn()
-    XCTAssertEqual(
-      liveCancelled.documentVisibleRect.minY, 0,
-      "ライブスクロール開始で保留復元が取り消され 300 へ引き戻されない")
+    for notification in [
+      NSScrollView.willStartLiveScrollNotification, NSScrollView.didLiveScrollNotification,
+    ] {
+      scroll(active, to: 300)
+      let cancelled = try rebuildScrollViewBeforePendingApplies(hosted, from: active)
+      NotificationCenter.default.post(name: notification, object: cancelled)
+      nextTurn()
+      flush(hosted.window)
+      nextTurn()
+      XCTAssertEqual(
+        cancelled.documentVisibleRect.minY, 0,
+        "\(notification.rawValue) で保留復元が取り消され 300 へ引き戻されない")
 
-    let afterLiveCancel = try hideAndShow(hosted, from: liveCancelled)
-    pumpMain(
-      until: {
-        guard let document = afterLiveCancel.documentView else { return false }
-        return document.frame.height > afterLiveCancel.documentVisibleRect.height * 2
-      }, "ライブスクロール解除後の再表示でツリーが溢れる")
-    flush(hosted.window)
-    nextTurn()
-    XCTAssertEqual(
-      afterLiveCancel.documentVisibleRect.minY, 0,
-      "ライブスクロール解除時の位置 0 が即時記録され、再表示でも古い 300 へ戻らない")
+      let afterCancel = try hideAndShow(hosted, from: cancelled)
+      pumpMain(
+        until: {
+          guard let document = afterCancel.documentView else { return false }
+          return document.frame.height > afterCancel.documentVisibleRect.height * 2
+        }, "ライブスクロール解除後の再表示でツリーが溢れる")
+      flush(hosted.window)
+      nextTurn()
+      XCTAssertEqual(
+        afterCancel.documentVisibleRect.minY, 0,
+        "\(notification.rawValue) での解除時に位置 0 が即時記録され、再表示でも古い 300 へ戻らない")
+      active = afterCancel
+    }
 
-    scroll(afterLiveCancel, to: 300)
-    let wheelCancelled = try rebuildScrollViewBeforePendingApplies(hosted, from: afterLiveCancel)
+    scroll(active, to: 300)
+    let wheelCancelled = try rebuildScrollViewBeforePendingApplies(hosted, from: active)
     var sawDidLiveScroll = false
     let token = NotificationCenter.default.addObserver(
       forName: NSScrollView.didLiveScrollNotification, object: wheelCancelled, queue: nil
@@ -91,20 +96,33 @@ extension ExplorerScrollTests {
     let otherScroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 240))
     otherScroll.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 1000))
     otherWindow.contentView = otherScroll
+    placeOffscreen(otherWindow)
+    otherWindow.layoutIfNeeded()
 
-    let otherEvent = try makeLineWheelEvent(at: NSPoint(x: 150, y: 120))
+    var sawOtherWillStartLiveScroll = false
+    let otherToken = NotificationCenter.default.addObserver(
+      forName: NSScrollView.willStartLiveScrollNotification, object: otherScroll, queue: nil
+    ) { _ in sawOtherWillStartLiveScroll = true }
+    defer { NotificationCenter.default.removeObserver(otherToken) }
+
+    let otherEvent = try makeLineWheelEvent(at: NSPoint(x: 150, y: 120), deltaY: 2)
     NSApp.postEvent(otherEvent, atStart: true)
     let dequeued = try XCTUnwrap(
       NSApp.nextEvent(
         matching: .scrollWheel, until: .distantPast,
         inMode: RunLoop.Mode(rawValue: "OrbeTestDequeueOnly"), dequeue: true))
     otherWindow.sendEvent(dequeued)
+    XCTAssertTrue(
+      sawOtherWillStartLiveScroll, "前提: 他ウィンドウのスクロールビューがライブスクロールを開始する")
     XCTAssertEqual(
       NSApp.currentEvent?.type, .scrollWheel,
       "前提: 他ウィンドウのホイールイベントが NSApp.currentEvent に残っている")
     XCTAssertEqual(
       pending.documentVisibleRect.minY, 0,
       "前提: 他ウィンドウへのホイール後もエクスプローラーの保留復元は未適用のまま")
+
+    NotificationCenter.default.post(
+      name: NSScrollView.didLiveScrollNotification, object: otherScroll)
 
     pending.contentView.scroll(to: NSPoint(x: 0, y: 12))
     pending.reflectScrolledClipView(pending.contentView)
@@ -113,6 +131,9 @@ extension ExplorerScrollTests {
 
     pumpMain(
       until: { abs(pending.documentVisibleRect.minY - 300) <= 1 },
-      "他ウィンドウのホイール残存中に非ユーザー起因の boundsDidChange が起きても保留復元が取り消されず 300 へ戻る")
+      "他ウィンドウの実スクロールと非ユーザー起因の boundsDidChange が起きても保留復元が取り消されず 300 へ戻る")
+    pumpMain(
+      until: { otherScroll.documentVisibleRect.minY > 0 },
+      "前提: 他ウィンドウのスクロールビューが実際にスクロールする")
   }
 }

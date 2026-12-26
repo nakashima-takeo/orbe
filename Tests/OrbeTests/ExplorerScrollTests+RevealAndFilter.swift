@@ -235,25 +235,30 @@ extension ExplorerScrollTests {
     try "b\n".write(to: secondFile, atomically: true, encoding: .utf8)
 
     for initialOpening in [nil, "d05/a.txt"] as [String?] {
-      let (tab, window) = try hostUnloadedExplorerOnTabFace(in: dir, opening: initialOpening)
-      let pane = tab.group.view.editor
-      XCTAssertNotNil(explorerScrollView(in: pane), "前提: エクスプローラーが未読込のままマウントされている")
-      XCTAssertFalse(pane.tree.hasLoadedEntries, "前提: 端末面の間は一覧を読み込まない")
+      for flushBeforeShow in [true, false] {
+        let (tab, window) = try hostUnloadedExplorerOnTabFace(in: dir, opening: initialOpening)
+        let pane = tab.group.view.editor
+        XCTAssertNotNil(explorerScrollView(in: pane), "前提: エクスプローラーが未読込のままマウントされている")
+        XCTAssertFalse(pane.tree.hasLoadedEntries, "前提: 端末面の間は一覧を読み込まない")
 
-      _ = try tab.group.editor.open(secondFile, as: .pinned)
-      flush(window)
-      nextTurn()
-      XCTAssertFalse(pane.tree.hasLoadedEntries, "前提: 選択変更後もまだ未読込")
+        _ = try tab.group.editor.open(secondFile, as: .pinned)
+        if flushBeforeShow {
+          flush(window)
+          nextTurn()
+          XCTAssertFalse(pane.tree.hasLoadedEntries, "前提: 選択変更後もまだ未読込")
+        }
 
-      tab.group.view.show(.editor, animated: false)
-      tab.group.view.layoutSubtreeIfNeeded()
-      pumpMain(
-        until: {
-          guard pane.tree.hasLoadedEntries,
-            let scroll = self.explorerScrollView(in: pane)
-          else { return false }
-          return self.isCentered("d25/b.txt", in: scroll, tree: pane.tree)
-        }, "未読込の間に選択が付いた・替わった場合も初回表示で中ほどへ送られる")
+        tab.group.view.show(.editor, animated: false)
+        XCTAssertTrue(pane.tree.hasLoadedEntries, "前提: エディター面の表示で同期的に一覧を読み込む")
+        tab.group.view.layoutSubtreeIfNeeded()
+        pumpMain(
+          until: {
+            guard pane.tree.hasLoadedEntries,
+              let scroll = self.explorerScrollView(in: pane)
+            else { return false }
+            return self.isCentered("d25/b.txt", in: scroll, tree: pane.tree)
+          }, "未読込の間に選択が付いた・替わった場合も初回表示で中ほどへ送られる")
+      }
     }
   }
 }
