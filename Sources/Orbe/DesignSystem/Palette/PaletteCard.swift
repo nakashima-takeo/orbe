@@ -51,14 +51,7 @@ struct PaletteCard: View {
         if let customBody = model.customBody, !model.rows.isEmpty, customBodyMaxHeight > 0 {
           combinedBodyView(customBody, maxHeight: customBodyMaxHeight)
         } else if let customBody = model.customBody, customBodyMaxHeight > 0 {
-          ScrollView {
-            customBody
-              .environment(\.paletteFocusToken, model.focusToken)
-          }
-          .frame(maxHeight: customBodyMaxHeight)
-          .fixedSize(horizontal: false, vertical: true)
-          .clipped()
-          .scrollIndicators(.automatic)
+          customBodyOnlyView(customBody, maxHeight: customBodyMaxHeight)
         } else if !model.rows.isEmpty, listMaxHeight > 0 {
           ScrollViewReader { proxy in
             ScrollView { rowStackView }
