@@ -22,7 +22,8 @@ struct TerminalTitle {
 
 enum WorkingDirectoryURL {
   static func make(path: String) -> String? {
-    path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed).map {
+    guard path.hasPrefix("/") else { return nil }
+    return path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed).map {
       "file://localhost\($0)"
     }
   }
