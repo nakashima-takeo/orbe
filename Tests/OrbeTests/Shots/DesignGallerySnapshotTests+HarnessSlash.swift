@@ -24,7 +24,7 @@ extension DesignGallerySnapshotTests {
           size: NSSize(width: width, height: size.height), focus: .composer,
           makeModel: { DesignSceneFixtures.harnessComposerSlashModel() },
           prepare: { $0.composer.updateDraftFromUser("/re") },
-          waitUntil: { $0.composer.slashCandidates.count > 4 }),
+          waitUntil: { $0.composer.slashCandidates.count == 4 }),
         dir: dir)
     }
   }
