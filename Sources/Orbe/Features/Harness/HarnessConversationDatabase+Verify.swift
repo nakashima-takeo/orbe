@@ -197,21 +197,23 @@ extension HarnessConversationDatabase {
   private func verifyConversationDraftRows(in table: String, condition: String) throws {
     _ = try db.select(
       """
-      SELECT conversation_id, typeof(conversation_id) = 'text' AND \(condition)
+      SELECT conversation_id, typeof(conversation_id) = 'text' AND \(condition), text
       FROM \(table)
       """, []
     ) { row in
-      guard row.int(at: 1) == 1, row.uuid(at: 0) != nil else {
+      guard row.int(at: 1) == 1, row.uuid(at: 0) != nil, let text = row.text(at: 2), !text.isEmpty
+      else {
         throw Self.corrupt("invalid \(table) row")
       }
     }
   }
 
   private func verifyHomeDraftRows(in table: String, condition: String) throws {
-    let invalid = try db.select(
-      "SELECT 1 FROM \(table) WHERE NOT (\(condition)) LIMIT 1", []
-    ) { _ in true }
-    if !invalid.isEmpty { throw Self.corrupt("invalid \(table) row") }
+    _ = try db.select("SELECT \(condition), text FROM \(table)", []) { row in
+      guard row.int(at: 0) == 1, let text = row.text(at: 1), !text.isEmpty else {
+        throw Self.corrupt("invalid \(table) row")
+      }
+    }
   }
 
   private func readModelCachesLenient() throws -> [HarnessAgentKind: HarnessModelCacheRecord] {

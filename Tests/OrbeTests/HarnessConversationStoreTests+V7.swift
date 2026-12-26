@@ -62,6 +62,43 @@ extension HarnessConversationStoreTests {
     }
   }
 
+  func testOrphanedStashAbortsMigrationFromV5() throws {
+    try assertOrphanedStashAbortsMigration(from: 5)
+  }
+
+  func testOrphanedStashAbortsMigrationFromV6() throws {
+    try assertOrphanedStashAbortsMigration(from: 6)
+  }
+
+  func testOrphanedStashAbortsMigrationFromV7() throws {
+    try assertOrphanedStashAbortsMigration(from: 7)
+  }
+
+  private func assertOrphanedStashAbortsMigration(from version: Int32) throws {
+    openStore().close()
+    try replaceWithV5Database(thenMigrateTo: version)
+    let id = UUID()
+    do {
+      let raw = try rawDatabase()
+      try raw.exec("PRAGMA foreign_keys = OFF")
+      try raw.run("INSERT INTO stashes VALUES (?, 5, '原本')", [.uuid(id)])
+    }
+
+    let refused = openStore()
+    XCTAssertFalse(refused.isAvailable)
+    XCTAssertTrue(refused.unavailableReason?.contains("foreign_key_check") == true)
+    refused.close()
+    XCTAssertEqual(try quarantinedNames(), [])
+    let raw = try rawDatabase()
+    XCTAssertEqual(try raw.select("PRAGMA user_version", []) { $0.int(at: 0) }, [Int(version)])
+    XCTAssertEqual(try raw.select("PRAGMA foreign_key_check(stashes)", []) { _ in 1 }, [1])
+    XCTAssertEqual(
+      try raw.select("SELECT text FROM stashes WHERE conversation_id = ? AND seq = 5", [.uuid(id)])
+      {
+        $0.text(at: 0)
+      }, ["原本"])
+  }
+
   func testBrokenCLICommandsRowIsTreatedAsMissingUntilOverwritten() throws {
     do {
       let store = openStore()

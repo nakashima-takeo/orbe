@@ -125,6 +125,26 @@ extension HarnessConversationStoreTests {
         "home-draft-blob",
         { db, _ in try db.exec("INSERT INTO home_composer_draft VALUES (1, X'41')") }
       ),
+      (
+        "stash-invalid-utf8",
+        { db, id in
+          try db.run("INSERT INTO stashes VALUES (?, 1, CAST(X'FF' AS TEXT))", [.text(id)])
+        }
+      ),
+      (
+        "home-stash-invalid-utf8",
+        { db, _ in try db.exec("INSERT INTO home_stashes VALUES (1, CAST(X'FF' AS TEXT))") }
+      ),
+      (
+        "draft-invalid-utf8",
+        { db, id in
+          try db.run("INSERT INTO composer_drafts VALUES (?, CAST(X'FF' AS TEXT))", [.text(id)])
+        }
+      ),
+      (
+        "home-draft-invalid-utf8",
+        { db, _ in try db.exec("INSERT INTO home_composer_draft VALUES (1, CAST(X'FF' AS TEXT))") }
+      ),
     ]
   }
 

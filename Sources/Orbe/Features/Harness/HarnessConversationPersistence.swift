@@ -121,6 +121,9 @@ enum HarnessConversationPersistence {
         """)
     },
     StateDatabase.Migration(from: 7) { db in
+      if try db.prepare("PRAGMA foreign_key_check(stashes)").step() {
+        throw HarnessConversationDatabase.corrupt("foreign_key_check failed in stashes")
+      }
       try db.exec(
         """
         CREATE TABLE stashes_v8 (
