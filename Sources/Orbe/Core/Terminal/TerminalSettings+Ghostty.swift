@@ -47,7 +47,9 @@ extension TerminalSettings {
   private static var ghosttyTemporaryDirectory: String {
     let environment = ProcessInfo.processInfo.environment
     let path = environment["TMPDIR"] ?? environment["TMP"] ?? "/tmp"
-    return String(path.reversed().drop { $0 == "/" }.reversed())
+    let trimmed = String(path.reversed().drop { $0 == "/" }.reversed())
+    // ghostty は空のまま使うが、空を渡したときの扱いは GhosttyVt の契約に無い。/tmp なら、読み込めるファイルの場所が ghostty と同じになる。
+    return trimmed.isEmpty ? "/tmp" : trimmed
   }
 
   private static var ghosttyVersion: String {
