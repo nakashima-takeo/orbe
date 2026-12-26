@@ -148,6 +148,9 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
     let script = try makeHintACPAdapterScript()
     let older = try openHub(in: registry, script: script, args: ["Sonnet 4.6"])
     let newer = try openHub(in: registry, script: script, args: ["Opus 4.6"])
+    pumpMain(
+      until: { HarnessConversationPersistence.storedInstant(Date()) > newer.updatedAt },
+      timeout: Support.timeout, "保存時刻が新しい会話の更新時刻を超えること")
     older.submitHuman("発言")
     Support.waitForOutcomes(in: older, sessionId: "s1", atLeast: 1)
     XCTAssertGreaterThan(older.updatedAt, newer.updatedAt)
