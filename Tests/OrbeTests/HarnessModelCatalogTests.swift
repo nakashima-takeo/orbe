@@ -21,6 +21,26 @@ final class HarnessModelCatalogTests: OrbeTestCase {
     XCTAssertEqual(sanitized[0].displayName.unicodeScalars.count, 120)
   }
 
+  func testSanitizeOptionsSanitizesAndBoundsDescription() {
+    let overlong = "Opus\u{202E} 4.6\n\u{0007}" + String(repeating: "d", count: 240)
+    let sanitized = HarnessModelCatalog.sanitizeOptions(
+      from: HarnessModelChoice(
+        configId: "model", currentValue: "default",
+        options: [
+          HarnessACPSelectOption(value: "default", name: "Default", description: overlong),
+          HarnessACPSelectOption(
+            value: "blank-desc", name: "Blank", description: " \n\t\u{0000}\u{202E} "),
+          HarnessACPSelectOption(value: "nil-desc", name: "Nil", description: nil),
+        ]))
+    XCTAssertEqual(sanitized.count, 3)
+    XCTAssertEqual(sanitized[0].description?.unicodeScalars.count, 200)
+    XCTAssertEqual(sanitized[0].description?.hasPrefix("Opus 4.6 d"), true)
+    XCTAssertFalse(sanitized[0].description?.contains("\u{202E}") == true)
+    XCTAssertFalse(sanitized[0].description?.contains("\u{0007}") == true)
+    XCTAssertNil(sanitized[1].description, "制御文字や空白だけの description は nil に正規化する")
+    XCTAssertNil(sanitized[2].description)
+  }
+
   func testSnapshotPathProviderOnceAndOrthogonalAxes() throws {
     XCTAssertEqual(
       HarnessModelCatalogResolvedOptions(source: .live, options: []), .empty,
