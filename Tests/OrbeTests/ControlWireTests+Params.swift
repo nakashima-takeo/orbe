@@ -183,6 +183,24 @@ extension ControlWireTests {
     XCTAssertTrue(fake.openedDiffs.isEmpty, "断った要求は target へ届かない")
   }
 
+  func testOpenDiffRejectsNulPathBeforeReachingTarget() {
+    let fake = FakeControlTarget()
+    let wire = startWire(target: fake)
+
+    let cases = [(fake.tabId, "a.txt\0extra"), (999_999, "a.txt\0")]
+    for (id, (tabId, path)) in cases.enumerated() {
+      let response = wire.request(
+        id: id, method: "open_diff",
+        params: ["tabId": tabId, "path": path, "kind": "workingTree"])
+      XCTAssertEqual(errorCode(response), -32602, path.debugDescription)
+      XCTAssertEqual(
+        (response?["error"] as? [String: Any])?["message"] as? String,
+        "invalid path: must not contain NUL", path.debugDescription)
+      XCTAssertNil(response?["result"], path.debugDescription)
+    }
+    XCTAssertTrue(fake.openedDiffs.isEmpty)
+  }
+
   func testConfigSetAcceptsNullValueAsUnset() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)

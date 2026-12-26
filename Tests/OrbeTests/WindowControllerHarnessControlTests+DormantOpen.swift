@@ -164,6 +164,62 @@ extension WindowControllerHarnessControlTests {
     XCTAssertNil(termTab.group.view.editor.diff, "旧兄弟連へ diff を開かない")
   }
 
+  func testOpenDiffInvalidPathOnDormantHarnessRejectsWithNoSideEffects() throws {
+    let repoA = try TempGitRepo()
+    let repoB = try TempGitRepo()
+    try repoB.write("a.txt", "modified-in-b\n")
+    let convId = UUID()
+    seedConversation(id: convId, cwd: repoB.root, title: "正本B")
+
+    let connectorCalled = LockedBox(false)
+    let wc = try restore(
+      0,
+      [
+        WorkspaceState(
+          name: "main", rootPath: repoA.root, activeTab: 0,
+          tabs: [.terminal(cwd: repoA.root), .harness(cwd: repoA.root, conversationId: convId)])
+      ],
+      resumeConnector: recordingResumeConnector(connectorCalled))
+    try Support.trust(repoB.root, in: wc.harnessConfigStore)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+
+    var scheduledSave = false
+    wc.saveDelay.schedule = { _, _ in scheduledSave = true }
+    let termTab = wc.current.tabs[0]
+    let harnessTab = wc.current.tabs[1]
+    let unchanged = DormantExpectation(
+      tab: harnessTab, cwd: repoA.root, group: termTab.group, selected: termTab)
+
+    let rejected: [(path: String, message: String)] = [
+      ("a.txt\0extra", "invalid path: must not contain NUL"),
+      (".git/config", "invalid path: .git/config"),
+      (repoB.url(".git/config").path, "invalid path: .git/config"),
+    ]
+    for entry in rejected {
+      scheduledSave = false
+      assertControlError(
+        wc.controlOpenDiff(tabId: harnessTab.id, path: entry.path, kind: .workingTree),
+        code: -32602, message: entry.message)
+      assertDormantUnchanged(
+        unchanged, in: wc, scheduledSave: scheduledSave, connectorCalled: connectorCalled)
+    }
+
+    guard
+      case .success = wc.controlOpenDiff(tabId: harnessTab.id, path: "a.txt", kind: .workingTree)
+    else { return XCTFail("対: 正本 worktree の通常ファイルは受理し再開へ進む") }
+    XCTAssertNotNil(harnessTab.harnessBody?.resumeTask)
+    nextTurn()
+    XCTAssertTrue(connectorCalled.get())
+    XCTAssertEqual(harnessTab.group.key, repoB.root)
+    XCTAssertEqual(
+      harnessTab.group.view.editor.diff?.id,
+      EditorDiff.Key(root: repoB.root, path: "a.txt", kind: .workingTree))
+    XCTAssertNil(termTab.group.view.editor.diff)
+  }
+
   func testOpenFileFailureOnDormantHarnessHasNoSideEffectsAndMissingFallsBackToCache() throws {
     let repoA = try TempGitRepo()
     let repoB = try TempGitRepo()

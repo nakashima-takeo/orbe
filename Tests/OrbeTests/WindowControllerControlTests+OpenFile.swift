@@ -97,4 +97,20 @@ extension WindowControllerControlTests {
     XCTAssertFalse(tab.group.view.isEditorOpen, "失敗ではエディターは開かない")
     XCTAssertNil(MainActor.assumeIsolated { tab.group.editor.activeDocument })
   }
+
+  func testOpenFileContinuesToOpenDotGitConfig() throws {
+    let repo = try TempGitRepo()
+    let wc = try restore(
+      activeWorkspace: 0,
+      [tabbed("main", tabs: [TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])])
+    let tabId = try XCTUnwrap(try wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+
+    let result = wc.controlOpenFile(tabId: tabId, path: ".git/config")
+    guard case .success = result else { return XCTFail("open_file は .git/config を開ける: \(result)") }
+    XCTAssertTrue(tab.group.view.isEditorOpen)
+    XCTAssertEqual(
+      MainActor.assumeIsolated { tab.group.editor.activeDocument?.url },
+      repo.url(".git/config").resolvingSymlinksInPath())
+  }
 }
