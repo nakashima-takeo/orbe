@@ -2,15 +2,45 @@
 
 #include <errno.h>
 #include <fcntl.h>
-#include <pthread.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <string.h>
 #include <termios.h>
 #include <unistd.h>
 #include <util.h>
 
-static pthread_mutex_t spawn_lock = PTHREAD_MUTEX_INITIALIZER;
+struct exec_options {
+  posix_spawnattr_t attributes;
+  posix_spawn_file_actions_t files;
+};
+
+static int inherit_only_standard_files(struct exec_options *options) {
+  int failure = posix_spawnattr_setflags(&options->attributes,
+                                         POSIX_SPAWN_SETEXEC | POSIX_SPAWN_CLOEXEC_DEFAULT);
+  for (int fd = STDIN_FILENO; failure == 0 && fd <= STDERR_FILENO; fd++) {
+    failure = posix_spawn_file_actions_addinherit_np(&options->files, fd);
+  }
+  return failure;
+}
+
+static void destroy_exec_options(struct exec_options *options) {
+  posix_spawn_file_actions_destroy(&options->files);
+  posix_spawnattr_destroy(&options->attributes);
+}
+
+static int init_exec_options(struct exec_options *options) {
+  int failure = posix_spawnattr_init(&options->attributes);
+  if (failure != 0) return failure;
+  failure = posix_spawn_file_actions_init(&options->files);
+  if (failure != 0) {
+    posix_spawnattr_destroy(&options->attributes);
+    return failure;
+  }
+  failure = inherit_only_standard_files(options);
+  if (failure != 0) destroy_exec_options(options);
+  return failure;
+}
 
 static int open_pty(const struct winsize *size, int *master, int *slave) {
   struct winsize initial = *size;
@@ -33,9 +63,11 @@ static int open_pty(const struct winsize *size, int *master, int *slave) {
 static void write_text(const char *text) { write(STDERR_FILENO, text, strlen(text)); }
 
 // fork の後の子プロセスで呼べるのは、非同期シグナル安全な関数だけ。
-static _Noreturn void run_child(int slave, char *const *argv, char *const *envp, const char *cwd) {
+static _Noreturn void run_child(int slave, char *const *argv, char *const *envp, const char *cwd,
+                                const struct exec_options *options) {
   for (int fd = STDIN_FILENO; fd <= STDERR_FILENO; fd++) {
     if (fd == slave) {
+      // FD_CLOEXEC が付いたままだと、POSIX_SPAWN_SETEXEC での引き継ぎは EBADF で失敗する。
       fcntl(fd, F_SETFD, 0);
     } else {
       dup2(slave, fd);
@@ -52,8 +84,8 @@ static _Noreturn void run_child(int slave, char *const *argv, char *const *envp,
   setsid();
   ioctl(STDIN_FILENO, TIOCSCTTY, 0);
 
-  execve(argv[0], argv, envp);
-  int failure = errno;
+  int failure =
+      posix_spawn(NULL, argv[0], &options->files, &options->attributes, argv, envp);
   write_text(argv[0]);
   write_text(": ");
   write_text(failure > 0 && failure < sys_nerr ? sys_errlist[failure] : "exec failed");
@@ -63,15 +95,19 @@ static _Noreturn void run_child(int slave, char *const *argv, char *const *envp,
 
 pid_t orbe_pty_spawn(const struct winsize *size, char *const *argv, char *const *envp,
                      const char *cwd, int *master_out) {
-  // 2 つの端末を同時に起動しても、片方の PTY がもう片方のシェルに渡らないようにする。
-  pthread_mutex_lock(&spawn_lock);
+  struct exec_options options;
+  int failure = init_exec_options(&options);
+  if (failure != 0) {
+    errno = failure;
+    return -1;
+  }
+
   int master;
   int slave;
   pid_t pid = -1;
-  int failure = 0;
   if (open_pty(size, &master, &slave) == 0) {
     pid = fork();
-    if (pid == 0) run_child(slave, argv, envp, cwd);
+    if (pid == 0) run_child(slave, argv, envp, cwd, &options);
     failure = errno;
     close(slave);
     if (pid < 0) {
@@ -82,7 +118,7 @@ pid_t orbe_pty_spawn(const struct winsize *size, char *const *argv, char *const 
   } else {
     failure = errno;
   }
-  pthread_mutex_unlock(&spawn_lock);
+  destroy_exec_options(&options);
   if (pid < 0) errno = failure;
   return pid;
 }
