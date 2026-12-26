@@ -43,9 +43,9 @@ extension HarnessACPConnection {
           ]),
         ])
       case .antigravityMeta:
-        meta["antigravity"] = .object([
-          "systemPrompt": .object(["append": .string(options.systemPrompt)])
-        ])
+        var antigravity = meta["antigravity"]?.objectValue ?? [:]
+        antigravity["systemPrompt"] = .object(["append": .string(options.systemPrompt)])
+        meta["antigravity"] = .object(antigravity)
       }
     }
     if !meta.isEmpty { params["_meta"] = .object(meta) }

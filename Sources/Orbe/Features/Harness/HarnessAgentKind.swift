@@ -55,8 +55,14 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
           ])
         ])
       ]
-    case .codex, .agy:
+    case .codex:
       return [:]
+    case .agy:
+      return [
+        "antigravity": .object([
+          "eagerMcpServers": .array([.string(HarnessMCPServer.serverName)])
+        ])
+      ]
     }
   }
 
@@ -86,8 +92,17 @@ enum HarnessAgentKind: String, CaseIterable, Sendable {
       }
       return true
     case .agy:
+      guard let name = call.name else { return false }
+      if name == "call_mcp_tool" {
+        guard call.rawInput?["ServerName"]?.stringValue == server,
+          let tool = call.rawInput?["ToolName"]?.stringValue
+        else {
+          return false
+        }
+        return toolNames.contains(tool)
+      }
       let prefix = "mcp_\(server)_"
-      guard let name = call.name, name.hasPrefix(prefix) else { return false }
+      guard name.hasPrefix(prefix) else { return false }
       return toolNames.contains(String(name.dropFirst(prefix.count)))
     }
   }
