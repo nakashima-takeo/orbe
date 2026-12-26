@@ -13,6 +13,7 @@ struct FallbackCycleLedger: Equatable {
   var runtimeExceededCandidates: Set<HarnessFallbackCandidate> = []
   var runtimeExceededKinds: Set<HarnessAgentKind> = []
   var switchFailuresByCandidate: [HarnessFallbackCandidate: String] = [:]
+  var verifiedClaudeChoice: HarnessModelChoice?
 
   func hasTried(_ candidate: HarnessFallbackCandidate) -> Bool {
     triedCandidates.contains(candidate)

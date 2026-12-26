@@ -108,10 +108,13 @@ extension HarnessHub {
   }
 
   func makeQuotaVerifier(
-    _ candidate: HarnessFallbackCandidate, requiresPlan: Bool
+    _ candidate: HarnessFallbackCandidate,
+    for session: HarnessSession,
+    recoveryGeneration: UInt64? = nil,
+    requiresPlan: Bool
   ) -> HarnessQuotaVerifier {
-    { [weak self] conn in
-      guard let self, !self.closing else { return false }
+    { [weak self, weak session] conn in
+      guard let self, let session, !self.closing else { return false }
       guard conn.info.supportsQuota else { return true }
       switch await Self.fetchQuotaStatus(
         conn, timeout: self.recoveryServices.timing.claudeQuotaVerifyTimeout)
@@ -121,10 +124,17 @@ extension HarnessHub {
       case .failed:
         return false
       case .fetched(let status):
-        guard !self.closing else { return false }
+        guard !self.closing, !session.stopped,
+          recoveryGeneration.map({ session.recoveryWait?.generation == $0 }) ?? true
+        else { return false }
         let connChoice = conn.modelChoice()
         if let connChoice, !connChoice.options.isEmpty {
-          self.recordModelChoice(connChoice, for: candidate.kind)
+          if candidate.kind == .claude {
+            session.fallbackCycle.verifiedClaudeChoice = connChoice
+          }
+          self.withSuppressedModelOptions(forSessionId: session.id) {
+            self.recordModelChoice(connChoice, for: candidate.kind)
+          }
         }
         self.onUsageSignal?(.quotaStatusUpdated(kind: candidate.kind, status: status))
         guard let launch = self.fallbackLaunchContextProvider?() else { return true }
@@ -136,6 +146,16 @@ extension HarnessHub {
         return evaluation.isUsable || (!requiresPlan && evaluation.canFallbackToOverage)
       }
     }
+  }
+
+  private func withSuppressedModelOptions(
+    forSessionId sessionId: String,
+    _ body: () -> Void
+  ) {
+    let previous = suppressingModelOptionsSessionId
+    suppressingModelOptionsSessionId = sessionId
+    defer { suppressingModelOptionsSessionId = previous }
+    body()
   }
 
   enum QuotaFetchOutcome: Sendable {

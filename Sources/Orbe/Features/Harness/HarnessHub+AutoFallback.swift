@@ -5,6 +5,16 @@ struct HarnessSessionFallbackPlan {
   let chain: [HarnessFallbackCandidate]
 
   var policy: HarnessFallbackPolicyContext { launch.policy }
+
+  func overridingClaudeChoice(_ choice: HarnessModelChoice?) -> Self {
+    guard let choice, !choice.options.isEmpty else { return self }
+    return HarnessSessionFallbackPlan(
+      launch: HarnessFallbackLaunchContext(
+        config: launch.config,
+        workspaceId: launch.workspaceId,
+        policy: launch.policy.overridingClaudeChoice(choice)),
+      chain: chain)
+  }
 }
 
 enum HarnessFallbackSelection: Equatable {
@@ -48,6 +58,10 @@ extension HarnessHub {
       chain = launch.config.resolveGlobalFallbackPriority(workspaceId: launch.workspaceId).effective
     }
     return chain.isEmpty ? nil : HarnessSessionFallbackPlan(launch: launch, chain: chain)
+  }
+
+  func effectiveFallbackPlan(for session: HarnessSession) -> HarnessSessionFallbackPlan? {
+    fallbackPlan(for: session)?.overridingClaudeChoice(session.fallbackCycle.verifiedClaudeChoice)
   }
 
   func evaluateCurrent(
@@ -177,7 +191,7 @@ extension HarnessHub {
         await waitForApprovalPolicySwitchToFinish()
         continue
       }
-      guard let plan = fallbackPlan(for: session) else { return .unavailable }
+      guard let plan = effectiveFallbackPlan(for: session) else { return .unavailable }
       switch selectFallbackCandidate(session, plan: plan, allowCurrent: cycle.allowCurrent) {
       case .stayCurrent:
         return .stayCurrent
@@ -200,7 +214,9 @@ extension HarnessHub {
             meta: reason.meta(recoveredFromWait: recovered, candidateRank: rank),
             budget: cycle.budget, recoveryGeneration: cycle.recovery?.generation,
             verifyQuota: needsVerify
-              ? makeQuotaVerifier(candidate, requiresPlan: evaluation.isUsable) : nil))
+              ? makeQuotaVerifier(
+                candidate, for: session, recoveryGeneration: cycle.recovery?.generation,
+                requiresPlan: evaluation.isUsable) : nil))
         switch result {
         case .switched:
           return .switched(candidate.kind == previousKind ? .modelSwitched : .handedOff)

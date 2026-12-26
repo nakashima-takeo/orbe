@@ -65,6 +65,7 @@ final class HarnessHub: HarnessSessionHost {
   var recoveryServices = HarnessRecoveryServices.standalone
   var rootExhaustedStopBanner: HarnessFallbackExhaustedDetail?
   var lastRecoveryWaitGeneration: UInt64 = 0
+  var suppressingModelOptionsSessionId: String?
   var approvalPolicySwitchWaiters: [CheckedContinuation<Void, Never>] = []
   var stricteningPermissionWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
   var activePermissionHooks: [UUID: ActivePermissionHook] = [:]
