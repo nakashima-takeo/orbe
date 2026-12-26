@@ -23,7 +23,7 @@ final class HarnessStash {
 
   @discardableResult
   func add(_ text: String) -> HarnessStashItem? {
-    guard let text = Self.storable(text) else { return nil }
+    guard lastSeq < Int.max, let text = Self.storable(text) else { return nil }
     lastSeq += 1
     let item = HarnessStashItem(seq: lastSeq, text: text)
     items.insert(item, at: 0)
