@@ -253,10 +253,10 @@ final class SourceControlPaneTests: OrbeTestCase {
 
 extension SourceControlPaneTests {
   struct RootHosted {
-    let root: String
     let tab: WorkspaceTab
     let pane: EditorPaneView
     let window: NSWindow
+    @MainActor var root: String { tab.group.key }
     @MainActor var scm: ScmPanel { pane.scm }
   }
 
@@ -274,7 +274,7 @@ extension SourceControlPaneTests {
       pane.switchScreen(.changes)
       if opensPopup { pane.commitPopup.open() }
     }
-    return RootHosted(root: root, tab: tab, pane: pane, window: window)
+    return RootHosted(tab: tab, pane: pane, window: window)
   }
 
   func hostPlain(opensPopup: Bool = false) throws -> RootHosted {

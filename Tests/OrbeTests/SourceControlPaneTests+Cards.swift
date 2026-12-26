@@ -67,8 +67,8 @@ extension SourceControlPaneTests {
     let control = hosted.scm.control
 
     control.reportFailure(.commit, cause: .git(.reason("pre-commit failed")))
-    XCTAssertTrue(hosted.pane.popup.isOpen, "前提: ポップアップは開いたまま")
     XCTAssertEqual(dockItemFrames(hosted).count, 1, "置き場にはポップアップだけ")
+    XCTAssertTrue(hosted.pane.popup.isOpen, "ポップアップは開いたまま")
   }
 
   func testACommitFailureWhileThePopupIsClosedShowsTheFailureCardUntilItReopens() throws {
