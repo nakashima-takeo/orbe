@@ -39,7 +39,7 @@ extension GitRepo {
     _ request: GitPartialStage, handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
   ) {
-    guard Self.isValidPartialPath(request.path) else {
+    guard GitWorktreeRoot.isValidWorktreeRelativePath(request.path) else {
       return DispatchQueue.main.async { completion(.unsupportedForPartial) }
     }
     inspectIndex(path: request.path, handle: handle) { indexResult in
@@ -84,8 +84,8 @@ extension GitRepo {
     _ request: GitPartialUnstage, handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
   ) {
-    guard Self.isValidPartialPath(request.path),
-      request.originalPath.map(Self.isValidPartialPath) ?? true
+    guard GitWorktreeRoot.isValidWorktreeRelativePath(request.path),
+      request.originalPath.map(GitWorktreeRoot.isValidWorktreeRelativePath) ?? true
     else {
       return DispatchQueue.main.async { completion(.unsupportedForPartial) }
     }
@@ -125,7 +125,7 @@ extension GitRepo {
     _ request: GitPartialDiscard, handle: GitRunner.Handle,
     completion: @escaping (GitWriteFailure?) -> Void
   ) {
-    guard Self.isValidPartialPath(request.path) else {
+    guard GitWorktreeRoot.isValidWorktreeRelativePath(request.path) else {
       return DispatchQueue.main.async { completion(.unsupportedForPartial) }
     }
     inspectIndex(path: request.path, handle: handle) { indexResult in

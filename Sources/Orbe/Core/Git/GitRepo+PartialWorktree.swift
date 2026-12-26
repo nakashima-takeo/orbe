@@ -3,25 +3,6 @@ import Darwin
 import Foundation
 
 extension GitRepo {
-  static func splitValidPartialPath(_ relativePath: String) -> [String]? {
-    guard !relativePath.isEmpty, !relativePath.utf8.contains(0) else { return nil }
-    let slices = relativePath.utf8.split(
-      separator: UInt8(ascii: "/"), omittingEmptySubsequences: false)
-    var components: [String] = []
-    components.reserveCapacity(slices.count)
-    for slice in slices {
-      guard let component = String(bytes: slice, encoding: .utf8),
-        !component.isEmpty, component != ".", component != "..", component.lowercased() != ".git"
-      else { return nil }
-      components.append(component)
-    }
-    return components
-  }
-
-  static func isValidPartialPath(_ relativePath: String) -> Bool {
-    splitValidPartialPath(relativePath) != nil
-  }
-
   func inspectWorktree(
     path: String, handle: GitRunner.Handle,
     completion: @escaping (Result<PartialWorktreeState, GitWriteFailure>) -> Void
@@ -56,7 +37,7 @@ extension GitRepo {
   private static func inspectParents(
     root: String, relativePath: String
   ) -> Result<ParentCheck, GitWriteFailure> {
-    guard let components = splitValidPartialPath(relativePath) else {
+    guard let components = GitWorktreeRoot.splitValidWorktreeRelativePath(relativePath) else {
       return .failure(.unsupportedForPartial)
     }
 
