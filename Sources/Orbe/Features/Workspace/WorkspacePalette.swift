@@ -68,13 +68,14 @@ import SwiftUI
 
   func focus() { render.focus() }
 
-  func setItems(_ items: [Item]) {
+  func setItems(_ items: [Item], resetToActive: Bool = false) {
     self.items = items
-    if case .list = mode {
+    if case .list = mode, !resetToActive {
       rebuild()
     } else {
       setMode(.list)
     }
+    if resetToActive { selectActiveRow() }
   }
 
   func updateLiveStates(_ states: [LiveState]) {
@@ -216,10 +217,7 @@ import SwiftUI
       switch a {
       case .rename: beginRename(idx)
       case .setDir: beginSetDir(idx)
-      case .close:
-        onClose?(idx)
-        setMode(.list)
-        render.selected = activeRow()
+      case .close: onClose?(idx)
       }
     case .rename(let idx):
       let newName = render.query.trimmingCharacters(in: .whitespaces)

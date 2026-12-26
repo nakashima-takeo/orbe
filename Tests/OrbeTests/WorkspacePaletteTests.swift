@@ -110,17 +110,16 @@ final class WorkspacePaletteTests: OrbeTestCase {
   func testCloseHighlightsActiveWorkspaceRowNotTop() {
     let p = palette()
     p.setItems(items([("origin", false), ("B", true), ("C", false), ("D", false)]))
-    var closed: Int?
-    p.onClose = { idx in
-      closed = idx
-      p.setItems(self.items([("origin", false), ("C", false), ("D", true)]))
-    }
+    var requestedIndex: Int?
+    p.onClose = { requestedIndex = $0 }
     send(p, down)
     send(p, right)
     key(p, kDown)
     key(p, kDown)
     key(p, kReturn)
-    XCTAssertEqual(closed, 1, "潜った先(B・index 1)の close")
+    XCTAssertEqual(requestedIndex, 1, "削除対象は B（index 1）")
+    XCTAssertEqual(p.render.breadcrumb, "‹ B")
+    p.setItems(items([("origin", false), ("C", false), ("D", true)]), resetToActive: true)
     XCTAssertEqual(p.render.selected, 2, "削除後ハイライトは新アクティブ D の行(row2)")
     XCTAssertEqual(p.render.rows[p.render.selected].label, "D", "選択行はアクティブ workspace")
   }
