@@ -36,7 +36,7 @@ BUNDLE_START = re.compile(r"Test Suite '(?:All tests|Selected tests)' started at
 BUNDLE_END = re.compile(r"Test Suite '(?:All tests|Selected tests)' (?:passed|failed) at")
 EXECUTED = re.compile(r"Executed (\d+) tests?, .* in ([\d.]+) \(([\d.]+)\) seconds")
 STALL_LINE = re.compile(
-    r"::error::(.*?最後に始まったテスト:\s*(?:-\[(\S+)\.(\S+) (\S+)\]|([^。\s]+)))"
+    r"(?:##\[error\]|::error::)(.*?最後に始まったテスト:\s*(?:-\[(\S+)\.(\S+) (\S+)\]|([^。\s]+)))"
 )
 XCTEST_ERROR_DETAIL = re.compile(r"error:\s*-\[[^\]]+\]\s*:\s*(.+)$")
 CRASH_SIGNAL = re.compile(r"(Exited with signal code \d+.*)")

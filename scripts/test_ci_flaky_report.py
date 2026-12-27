@@ -58,10 +58,7 @@ class ParseTestLogTests(unittest.TestCase):
         self.assertEqual(events[0].kind, "stall")
         self.assertIn("300 秒伸びない", events[0].summary)
 
-    @unittest.expectedFailure
     def test_github_actions_rewritten_error_annotation_reports_stall(self) -> None:
-        # GitHub Actions のジョブログは `::error::` を `##[error]` へ変換して出力するため、
-        # ci-test.sh のハング打切り行を `stall` として認識すべき（現行は `crash` に誤分類されるバグ疑い）。
         log = "\n".join(
             [
                 "2026-12-27T01:00:00.000Z Test Suite 'All tests' started at 2026-12-27 01:00:00.000.",
@@ -75,6 +72,7 @@ class ParseTestLogTests(unittest.TestCase):
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0].test, "OrbeTests.HangTests.testSlow")
         self.assertEqual(events[0].kind, "stall")
+        self.assertEqual(events[0].summary, "テストの出力が 300 秒伸びない（開始から 305 秒）")
 
 
 class ClassifyAndCollectTests(unittest.TestCase):
