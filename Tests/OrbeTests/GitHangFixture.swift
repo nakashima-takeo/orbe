@@ -21,8 +21,12 @@ final class GitHangFixture {
   var worktreePath: String { dir.appendingPathComponent("wt").path }
 
   var waitingBody: String {
+    waitingBody(marking: started)
+  }
+
+  func waitingBody(marking markerPath: String) -> String {
     """
-    : > "\(started)"
+    : > "\(markerPath)"
     end=$(( $(date +%s) + 60 ))
     while [ ! -f "\(sentinel)" ] && [ -d "\(dir.path)" ] && [ "$(date +%s)" -lt "$end" ]; do
       sleep 0.05
@@ -139,9 +143,32 @@ final class GitHangFixture {
     on clock: ManualClock, until settled: () -> Bool, file: StaticString = #filePath,
     line: UInt = #line
   ) {
+    expireIdleLimit(on: clock, advanceGrace: false, until: settled, file: file, line: line)
+  }
+
+  func expireIdleLimitAndGrace(
+    on clock: ManualClock, until settled: () -> Bool, file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
+    expireIdleLimit(on: clock, advanceGrace: true, until: settled, file: file, line: line)
+  }
+
+  private func expireIdleLimit(
+    on clock: ManualClock, advanceGrace: Bool, until settled: () -> Bool,
+    file: StaticString, line: UInt
+  ) {
     var hasAdvanced = false
+    var graceAdvanced = false
     let isSettled = waitUntil(30) {
-      if hasAdvanced, settled() { return true }
+      if hasAdvanced {
+        if settled() { return true }
+        if advanceGrace, !graceAdvanced,
+          clock.advance(ifNextDeadlineIsAfter: GitRunner.terminationGrace) != nil
+        {
+          graceAdvanced = true
+        }
+        return false
+      }
       guard let woken = clock.advance(ifNextDeadlineIsAfter: GitRunner.idleTimeout) else {
         return false
       }
