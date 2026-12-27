@@ -20,8 +20,18 @@ extension HarnessAdapterPersistence {
     case .ready(let state, let partitioned):
       let inUse = await MainActor.run { isKindInUse(kind) }
       if !inUse {
-        let outcome = try withWriteLock(for: kind) {
-          try evictInactiveUninstallPhase2(state: state, in: root)
+        let outcome: InactiveUninstallOutcome
+        do {
+          outcome = try withWriteLock(for: kind) {
+            try evictInactiveUninstallPhase2(state: state, in: root)
+          }
+        } catch {
+          if let evictedCurrentTrash = state.evictedCurrentTrash {
+            removeTrashesBestEffort(
+              [evictedCurrentTrash], in: root,
+              context: "remove evicted adapter directory for \(kind.rawValue)")
+          }
+          throw error
         }
         removeTrashesBestEffort(
           outcome.trashes, in: root,
@@ -70,7 +80,6 @@ private extension HarnessAdapterPersistence {
     let hadCurrent: Bool
     let evictedCurrentTrash: String?
     let unexpected: [String]
-    let versionsID: HarnessPOSIXFileID?
   }
 
   struct PartitionedKindEntries {
@@ -79,35 +88,68 @@ private extension HarnessAdapterPersistence {
     let hasRegularDSStore: Bool
   }
 
+  struct ValidatedUninstallContext {
+    let rootFD: Int32
+    let kindFD: Int32
+    let versionsID: HarnessPOSIXFileID?
+  }
+
+  static func withValidatedUninstallContext<T>(
+    for kind: HarnessAgentKind,
+    in root: RootLocation,
+    onNoRoot: () -> T,
+    onNoKind: () -> T,
+    body: (_ context: ValidatedUninstallContext, _ closeKindFD: () -> Void) throws -> T
+  ) throws -> T {
+    guard let rootFD = try openAdaptersRoot(root, createIfMissing: false) else {
+      return onNoRoot()
+    }
+    defer { Darwin.close(rootFD) }
+    try assertOptionalRealSubdir(parentFD: rootFD, name: stagingDirectoryName)
+    guard let openedKindFD = try openOptionalKindDir(rootFD: rootFD, kind: kind) else {
+      return onNoKind()
+    }
+    var kindFD: Int32? = openedKindFD
+    let closeKindFD = {
+      if let fd = kindFD {
+        Darwin.close(fd)
+        kindFD = nil
+      }
+    }
+    defer { closeKindFD() }
+    let versionsID = try assertOptionalRealSubdir(
+      parentFD: openedKindFD, name: versionsDirectoryName,
+      label: "\(kind.rawValue)/\(versionsDirectoryName)")
+    let context = ValidatedUninstallContext(
+      rootFD: rootFD, kindFD: openedKindFD, versionsID: versionsID)
+    return try body(context, closeKindFD)
+  }
+
   static func uninstallPhase1(
     kind: HarnessAgentKind,
     in root: RootLocation
   ) throws -> UninstallPhase1 {
-    guard let rootFD = try openAdaptersRoot(root, createIfMissing: false) else { return .noRoot }
-    defer { Darwin.close(rootFD) }
-    try assertOptionalRealSubdir(parentFD: rootFD, name: stagingDirectoryName)
+    try withValidatedUninstallContext(
+      for: kind, in: root,
+      onNoRoot: { .noRoot },
+      onNoKind: { .noKind },
+      body: { context, _ in
+        var stagingFD: Int32 = -1
+        defer { if stagingFD >= 0 { Darwin.close(stagingFD) } }
 
-    guard let kindFD = try openOptionalKindDir(rootFD: rootFD, kind: kind) else { return .noKind }
-    defer { Darwin.close(kindFD) }
-    let versionsID = try assertOptionalRealSubdir(
-      parentFD: kindFD, name: versionsDirectoryName,
-      label: "\(kind.rawValue)/\(versionsDirectoryName)")
-
-    var stagingFD: Int32 = -1
-    defer { if stagingFD >= 0 { Darwin.close(stagingFD) } }
-
-    let currentRemoval = try removeCurrentPointer(
-      kindFD: kindFD, rootFD: rootFD, stagingFD: &stagingFD, kind: kind)
-    let remaining = try HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD)
-    let partitioned = try partitionKindEntries(remaining, in: kindFD, versionsID: versionsID)
-    let state = UninstallState(
-      kind: kind,
-      hadCurrent: currentRemoval.hadCurrent,
-      evictedCurrentTrash: currentRemoval.evictedTrash,
-      unexpected: partitioned.unexpected,
-      versionsID: versionsID
-    )
-    return .ready(state, partitioned)
+        let currentRemoval = try removeCurrentPointer(
+          kindFD: context.kindFD, rootFD: context.rootFD, stagingFD: &stagingFD, kind: kind)
+        let remaining = try HarnessAdapterPathValidator.listDirectoryNames(dirFD: context.kindFD)
+        let partitioned = try partitionKindEntries(
+          remaining, in: context.kindFD, versionsID: context.versionsID)
+        let state = UninstallState(
+          kind: kind,
+          hadCurrent: currentRemoval.hadCurrent,
+          evictedCurrentTrash: currentRemoval.evictedTrash,
+          unexpected: partitioned.unexpected
+        )
+        return .ready(state, partitioned)
+      })
   }
 
   static func evictInactiveUninstallPhase2(
@@ -116,46 +158,41 @@ private extension HarnessAdapterPersistence {
   ) throws -> InactiveUninstallOutcome {
     let kind = state.kind
     let evicted = state.evictedCurrentTrash.map { [$0] } ?? []
-    guard let rootFD = try openAdaptersRoot(root, createIfMissing: false) else {
-      return InactiveUninstallOutcome(
-        removed: state.hadCurrent || !state.unexpected.isEmpty, trashes: evicted,
-        cleanupOrphanStaging: false)
-    }
-    defer { Darwin.close(rootFD) }
-    try assertOptionalRealSubdir(parentFD: rootFD, name: stagingDirectoryName)
-    guard let kindFD = try openOptionalKindDir(rootFD: rootFD, kind: kind) else {
-      return InactiveUninstallOutcome(
-        removed: state.hadCurrent || !state.unexpected.isEmpty, trashes: evicted,
-        cleanupOrphanStaging: true)
-    }
-    do {
-      defer { Darwin.close(kindFD) }
-      try assertOptionalRealSubdir(
-        parentFD: kindFD, name: versionsDirectoryName,
-        label: "\(kind.rawValue)/\(versionsDirectoryName)")
-    }
-    let stagingFD = try openOrCreateSubdir(parentFD: rootFD, name: stagingDirectoryName)
-    defer { Darwin.close(stagingFD) }
+    let removedIfMissing = state.hadCurrent || !state.unexpected.isEmpty
+    return try withValidatedUninstallContext(
+      for: kind, in: root,
+      onNoRoot: {
+        InactiveUninstallOutcome(
+          removed: removedIfMissing, trashes: evicted, cleanupOrphanStaging: false)
+      },
+      onNoKind: {
+        InactiveUninstallOutcome(
+          removed: removedIfMissing, trashes: evicted, cleanupOrphanStaging: true)
+      },
+      body: { context, closeKindFD in
+        closeKindFD()
+        let stagingFD = try openOrCreateSubdir(parentFD: context.rootFD, name: stagingDirectoryName)
+        defer { Darwin.close(stagingFD) }
 
-    let trashName = "trash-\(kind.rawValue)-\(UUID().uuidString)"
-    if renameat(rootFD, kind.rawValue, stagingFD, trashName) != 0 {
-      if errno == ENOENT {
+        let trashName = "trash-\(kind.rawValue)-\(UUID().uuidString)"
+        if renameat(context.rootFD, kind.rawValue, stagingFD, trashName) != 0 {
+          if errno == ENOENT {
+            return InactiveUninstallOutcome(
+              removed: removedIfMissing, trashes: evicted, cleanupOrphanStaging: true)
+          }
+          let err = HarnessAdapterError.ioFailure(
+            "\(kind.rawValue) の退避に失敗しました（\(String(cString: strerror(errno)))）")
+          if !state.unexpected.isEmpty { throw err }
+          NSLog("%@", "[harness] failed to evict adapter directory \(kind.rawValue): \(err)")
+          return InactiveUninstallOutcome(
+            removed: state.hadCurrent, trashes: evicted, cleanupOrphanStaging: false)
+        }
         return InactiveUninstallOutcome(
-          removed: state.hadCurrent || !state.unexpected.isEmpty, trashes: evicted,
-          cleanupOrphanStaging: true)
-      }
-      let err = HarnessAdapterError.ioFailure(
-        "\(kind.rawValue) の退避に失敗しました（\(String(cString: strerror(errno)))）")
-      if !state.unexpected.isEmpty { throw err }
-      NSLog("%@", "[harness] failed to evict adapter directory \(kind.rawValue): \(err)")
-      return InactiveUninstallOutcome(
-        removed: state.hadCurrent, trashes: evicted, cleanupOrphanStaging: false)
-    }
-    return InactiveUninstallOutcome(
-      removed: state.hadCurrent || !state.unexpected.isEmpty,
-      trashes: [trashName] + evicted,
-      cleanupOrphanStaging: true
-    )
+          removed: removedIfMissing,
+          trashes: [trashName] + evicted,
+          cleanupOrphanStaging: true
+        )
+      })
   }
 
   static func evictActiveUninstallPhase2(
@@ -168,20 +205,21 @@ private extension HarnessAdapterPersistence {
     if let evicted = state.evictedCurrentTrash {
       evictedTrashes.append(evicted)
     }
-    guard let rootFD = try openAdaptersRoot(root, createIfMissing: false) else { return }
-    defer { Darwin.close(rootFD) }
-    guard let kindFD = try openOptionalKindDir(rootFD: rootFD, kind: kind) else { return }
-    defer { Darwin.close(kindFD) }
-    var stagingFD: Int32 = -1
-    defer { if stagingFD >= 0 { Darwin.close(stagingFD) } }
+    try withValidatedUninstallContext(
+      for: kind, in: root,
+      onNoRoot: {},
+      onNoKind: {},
+      body: { context, _ in
+        var stagingFD: Int32 = -1
+        defer { if stagingFD >= 0 { Darwin.close(stagingFD) } }
 
-    try evictUnexpectedEntriesStrictly(
-      kindFD: kindFD, rootFD: rootFD, stagingFD: &stagingFD, state: state,
-      trashes: &evictedTrashes)
-    unlinkTempFilesBestEffort(partitioned.tempFiles, in: kindFD, kind: kind)
-    if partitioned.hasRegularDSStore {
-      unlinkDSStoreBestEffort(in: kindFD, kind: kind)
-    }
+        try evictUnexpectedEntriesStrictly(
+          context: context, stagingFD: &stagingFD, state: state, trashes: &evictedTrashes)
+        unlinkTempFilesBestEffort(partitioned.tempFiles, in: context.kindFD, kind: kind)
+        if partitioned.hasRegularDSStore {
+          unlinkDSStoreBestEffort(in: context.kindFD, kind: kind)
+        }
+      })
   }
 
   static func partitionKindEntries(
@@ -256,8 +294,7 @@ private extension HarnessAdapterPersistence {
   }
 
   static func evictUnexpectedEntriesStrictly(
-    kindFD: Int32,
-    rootFD: Int32,
+    context: ValidatedUninstallContext,
     stagingFD: inout Int32,
     state: UninstallState,
     trashes: inout [String]
@@ -266,23 +303,23 @@ private extension HarnessAdapterPersistence {
     for name in state.unexpected {
       let safe = HarnessTextSanitizer.sanitizeTitle(name)
       var st = stat()
-      if fstatat(kindFD, name, &st, AT_SYMLINK_NOFOLLOW) != 0 {
+      if fstatat(context.kindFD, name, &st, AT_SYMLINK_NOFOLLOW) != 0 {
         if errno == ENOENT { continue }
         throw HarnessAdapterError.ioFailure(
           "異常エントリ \(safe) の確認に失敗しました（\(String(cString: strerror(errno)))）")
       }
-      if let versionsID = state.versionsID, HarnessPOSIXFileID(st) == versionsID {
+      if let versionsID = context.versionsID, HarnessPOSIXFileID(st) == versionsID {
         continue
       }
       if (st.st_mode & S_IFMT) == S_IFDIR {
-        let sfd = try ensureStagingFD(rootFD: rootFD, stagingFD: &stagingFD)
+        let sfd = try ensureStagingFD(rootFD: context.rootFD, stagingFD: &stagingFD)
         let trashName = "trash-\(kind.rawValue)-\(UUID().uuidString)"
-        guard renameat(kindFD, name, sfd, trashName) == 0 else {
+        guard renameat(context.kindFD, name, sfd, trashName) == 0 else {
           throw HarnessAdapterError.ioFailure(
             "異常ディレクトリ \(safe) の退避に失敗しました（\(String(cString: strerror(errno)))）")
         }
         trashes.append(trashName)
-      } else if unlinkat(kindFD, name, 0) != 0, errno != ENOENT {
+      } else if unlinkat(context.kindFD, name, 0) != 0, errno != ENOENT {
         throw HarnessAdapterError.ioFailure(
           "異常ファイル \(safe) の削除に失敗しました（\(String(cString: strerror(errno)))）")
       }
