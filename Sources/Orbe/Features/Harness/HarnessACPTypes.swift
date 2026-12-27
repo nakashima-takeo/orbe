@@ -241,7 +241,9 @@ struct HarnessModelChoice: Equatable, Sendable {
   let currentValue: String
   let options: [HarnessACPSelectOption]
 
-  var isAuthoritative: Bool { !currentValue.isEmpty && !options.isEmpty }
+  var isAuthoritative: Bool {
+    HarnessIdentifier.isValidModelName(currentValue) && !options.isEmpty
+  }
 
   func applying(_ actual: String, response: HarnessModelChoice?) -> Self {
     let received = response?.options ?? []

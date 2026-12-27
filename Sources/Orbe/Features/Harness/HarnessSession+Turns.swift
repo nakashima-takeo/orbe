@@ -34,10 +34,7 @@ extension HarnessSession {
       let host, !host.isClosing
     else { return }
     if case .configOptionUpdate(let options) = update {
-      let choice = Self.resolveModelChoice(from: options)
-      latestModelChoice = choice
-      if let current = choice?.currentValue { currentModel = current }
-      host.onSessionConfigUpdated(self, modelChoice: choice)
+      applyModelChoiceUpdate(Self.resolveModelChoice(from: options), host: host)
       return
     }
     if case .availableCommandsUpdate = update {
@@ -55,6 +52,28 @@ extension HarnessSession {
       update, kind: kind, excludedTools: currentTranscriptExcludedTools)
     emitEffect(effect)
     emitPostToolUseHooks(effect.completedTools, host: host)
+  }
+
+  private func applyModelChoiceUpdate(_ choice: HarnessModelChoice?, host: HarnessSessionHost) {
+    guard let choice else {
+      latestModelChoice = nil
+      host.onSessionConfigUpdated(self, modelChoice: nil)
+      return
+    }
+    let validCurrent =
+      HarnessIdentifier.isValidModelName(choice.currentValue) ? choice.currentValue : nil
+    if let validCurrent { currentModel = validCurrent }
+    let merged: HarnessModelChoice
+    if let existing = latestModelChoice {
+      merged = existing.applying(validCurrent ?? existing.currentValue, response: choice)
+    } else {
+      guard validCurrent != nil || !choice.options.isEmpty else { return }
+      merged = HarnessModelChoice(
+        configId: choice.configId, currentValue: validCurrent ?? currentModel ?? "",
+        options: choice.options)
+    }
+    latestModelChoice = merged
+    host.onSessionConfigUpdated(self, modelChoice: merged)
   }
 
   private func emitPostToolUseHooks(

@@ -14,6 +14,7 @@ struct CandidateYieldPair: Hashable {
 }
 
 struct FallbackCycleLedger: Equatable {
+  var didMutateCurrentModel = false
   var triedCandidates: Set<HarnessFallbackCandidateKey> = []
   var yieldedPairs: Set<CandidateYieldPair> = []
   var verifiedModels: [HarnessFallbackCandidateKey: String?] = [:]
@@ -109,6 +110,9 @@ struct RecoveryPolicyChangeSet: Equatable, Sendable {
       evaluatesNonClaudeDefault = true
     case .modelOptions(.claude):
       suppressionBypass = .claudeDefault
+    case .config(.fallbackPriorities):
+      evaluatesNonClaudeDefault = true
+      suppressionBypass = .none
     case .modelOptions, .settings, .config:
       evaluatesNonClaudeDefault = true
       suppressionBypass = .all

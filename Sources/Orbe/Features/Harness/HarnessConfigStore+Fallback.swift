@@ -6,6 +6,7 @@ extension HarnessConfigStore {
   ) throws {
     let database = try requireDatabase()
     let chain = try Self.validateAndNormalize(candidates)
+    let keysChanged = fallbackState.globalChain.map(\.key) != chain.map(\.key)
     let storedAt = HarnessConfigPersistence.storedInstant(now)
     do {
       try database.transaction {
@@ -20,7 +21,7 @@ extension HarnessConfigStore {
       faultIfBroken(error)
       throw mapError(error)
     }
-    notifyChange(.fallbackPriorities)
+    notifyChange(keysChanged ? .fallbackPriorities : .fallbackPriorityNotes)
   }
 
   func recordManualSelection(kind: HarnessAgentKind, model: String?, at: Date = Date()) throws {

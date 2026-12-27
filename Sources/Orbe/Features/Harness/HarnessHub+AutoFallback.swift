@@ -103,7 +103,8 @@ extension HarnessHub {
       chain: untried, policy: plan.policy, verifiedModels: session.fallbackCycle.verifiedModels)
     func pick(_ index: Int) -> HarnessFallbackSelection {
       let candidate = untried[index]
-      if session.process == .ready, candidate.kind == session.kind,
+      if !session.fallbackCycle.didMutateCurrentModel,
+        session.process == .ready, candidate.kind == session.kind,
         candidate.model == session.currentModel
       {
         return .stayCurrent
@@ -114,7 +115,8 @@ extension HarnessHub {
     if let index = resolution.selectedIndex, resolution.evaluations[index].isUsable {
       return pick(index)
     }
-    if let allowed = cycle.allowedCurrent, session.kind == allowed.kind,
+    if !session.fallbackCycle.didMutateCurrentModel,
+      let allowed = cycle.allowedCurrent, session.kind == allowed.kind,
       session.currentModel == allowed.model,
       evaluateCurrent(session, policy: plan.policy).isLaunchable
     {
@@ -275,9 +277,10 @@ extension HarnessHub {
     reason: HarnessAutoFallbackReason?,
     previous: HarnessFallbackExhaustedDetail?
   ) -> HarnessFallbackExhaustedDetail {
-    let candidates = chain.map { candidate in
-      let evaluation = HarnessFallbackEvaluator.evaluate(
-        kind: candidate.kind, model: candidate.model, policy: policy)
+    let evaluations = HarnessFallbackEvaluator.resolve(
+      chain: chain, policy: policy, verifiedModels: ledger.verifiedModels
+    ).evaluations
+    let candidates = zip(chain, evaluations).map { candidate, evaluation in
       let resolved: HarnessFallbackExhaustedCandidateReason
       if let failure = ledger.failureReasons[candidate.key] {
         resolved = failure
