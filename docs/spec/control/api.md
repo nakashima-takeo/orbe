@@ -22,10 +22,10 @@ Unix domain socket `control.sock`（workspaces.json と並置・パーミッシ�
 - `-32600` JSON だがリクエストオブジェクトでない（配列・`method` 欠落）。`id` は取れれば返す。
 - `-32601` 未知の method。method 名だけで決まり、ウィンドウの有無を見ない——「その動詞が無い」と「今は実行できない」をクライアントが状態に依らず区別できるように。
 - `-32602` params の欠落・型不一致・値域外と、動詞が受けない引数の鍵（入れ子のオブジェクトの欄を含む）・オブジェクトでない params・封筒の知らない鍵。
-- `-32004` 宛先（tab / workspace / ジョブなど）が見つからない。宛先 ID を解決へ直に渡すメソッド（`get_tab_text` / `send_text` / `send_key` / `report_agent` / `completion_accept`）は `tabId` の欠落もここに落ちる（型の違う `tabId` は、ほかの引数と同じく `-32602`）。
+- `-32004` 宛先（tab / workspace / ジョブ / 優先順の候補など）が見つからない。宛先 ID を解決へ直に渡すメソッド（`get_tab_text` / `send_text` / `send_key` / `report_agent` / `completion_accept`）は `tabId` の欠落もここに落ちる（型の違う `tabId` は、ほかの引数と同じく `-32602`）。
 - `-32009` 書き換えの元にした版が、今の版と違うか、書き換えるものが無い。何も変えず、文言に今の版か、無いことを添える（対処は、読み直して、直して、送り直す。引数の誤りの `-32602` とも、今の状態ではできない `-32000` とも分ける）。
 - `-32006` `wait_for_event` の `after` が履歴の保持範囲より古い（対処は seq を取り直す。呼び出し側のバグである `-32602` と分ける）。
-- `-32000` 実行できない（ウィンドウ未接続・spawn 失敗・端末専用動詞のハーネスタブ宛呼び出し `tab is not a terminal`・アプリ終了確定後の `target` 層 `close_tab` / `remove_workspace` / `restore_sessions` / `harness_plugin_set` / `harness_priority_set` / `harness_trust_revoke` `application is terminating`〔終了確定直後に `ControlServer` を即時停止して新規受付停止・既存接続切断・`target` 解除を行うため、`target` 層の防御契約〕・ハーネス設定 DB 利用不可〔`harness_status` を除く `harness_*` 動詞〕・消せない workspace の削除・Home の root 変更・`prompt_agent` の busy / 未 mount・ready 待ち中のエージェント消滅・[ジョブの動詞](#ジョブの登録と確認の動詞)でのジョブ DB 利用不可と、今の状態ではできない操作）。
+- `-32000` 実行できない（ウィンドウ未接続・spawn 失敗・端末専用動詞のハーネスタブ宛呼び出し `tab is not a terminal`・アプリ終了確定後の `target` 層 `close_tab` / `remove_workspace` / `restore_sessions` / `harness_plugin_set` / `harness_priority_set` / `harness_priority_note_set` / `harness_trust_revoke` `application is terminating`〔終了確定直後に `ControlServer` を即時停止して新規受付停止・既存接続切断・`target` 解除を行うため、`target` 層の防御契約〕・ハーネス設定 DB 利用不可〔`harness_status` を除く `harness_*` 動詞〕・消せない workspace の削除・Home の root 変更・`prompt_agent` の busy / 未 mount・ready 待ち中のエージェント消滅・[ジョブの動詞](#ジョブの登録と確認の動詞)でのジョブ DB 利用不可と、今の状態ではできない操作）。
 
 無応答契約を持つのは `completion_update` / `completion_end` の 2 つだけで、他は必ず 1 行応答を返す——読めない行にも返すことで、クライアントが応答待ちでハングしない。無応答の 2 つは、拒否すべき要求（知らない鍵・型違い・オブジェクトでない params・知らない鍵を持つ封筒）を何もせずに捨てる。
 
@@ -101,14 +101,15 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 ### ハーネスの拡張と設定の動詞
 
-`harness_*` の 8 動詞は、ハーネスの拡張（プラグイン・単発のスキル・ロール・MCP サーバー・フック）の読込結果と、設定 DB が持つプラグインの有効・無効、フォールバックの優先順、リポジトリの信頼を読み書きする。人が端末から点検・修正するための口で、agent に自分の拡張や信頼を変えさせないため MCP には出さない。信頼を記録する動詞は持たない——記録を作れるのは、[信頼の確認カード](../agent/harness-stream.md#信頼の確認カード)と設定パレットでの人の操作だけ。一方、workspace の場所は[信頼の根拠](../platform/workspace.md#信頼の根拠)になるので、`create_workspace`・`set_workspace_root` と、workspace を作り直すときの `restore_sessions` は、その場所を信頼済みにする。
+`harness_*` の 9 動詞は、ハーネスの拡張（プラグイン・単発のスキル・ロール・MCP サーバー・フック）の読込結果と、設定 DB が持つプラグインの有効・無効、フォールバックの優先順、リポジトリの信頼を読み書きする。人が端末から点検・修正するための口で、agent に自分の拡張や信頼を変えさせないため MCP には出さない。信頼を記録する動詞は持たない——記録を作れるのは、[信頼の確認カード](../agent/harness-stream.md#信頼の確認カード)と設定パレットでの人の操作だけ。一方、workspace の場所は[信頼の根拠](../platform/workspace.md#信頼の根拠)になるので、`create_workspace`・`set_workspace_root` と、workspace を作り直すときの `restore_sessions` は、その場所を信頼済みにする。
 
 - `harness_status {workspaceId?, dir?}` → `{workspace, targetPath, userRoot, config, repository, incomplete, plugins, unmatchedPluginOverrides, standalone, layerDiagnostics, mcpCollisions}` … 拡張カタログの全体。プラグインは無効・未信頼のものも含め、要素ごとに有効性・実効（`active`）・上書きの関係・診断を持つ。`config` は `{available, unavailableReason?}`。
 - `harness_plugin_list {workspaceId?, dir?}` → `{workspace, targetPath, repository, incomplete, plugins, unmatchedOverrides}` … プラグインの一覧と、カタログに無いプラグインへの DB の設定。
 - `harness_role_list {workspaceId?, dir?}` → `{workspace, targetPath, repository, incomplete, roles}` … ロールの一覧。
-- `harness_priority_list` → `{chain}` … アプリ全体で 1 つの[フォールバック優先順](../agent/harness.md#フォールバック優先順と温存)。`chain` は `{cli, model}` の配列で、未設定は `[]`。引数は無い。
+- `harness_priority_list` → `{chain}` … アプリ全体で 1 つの[フォールバック優先順](../agent/harness.md#フォールバック優先順と温存)。`chain` は `{cli, model, note?}` の配列で、未設定は `[]`。`note` は[用途メモ](../agent/harness.md#フォールバック優先順と温存)で、無ければ省く。引数は無い。
 - `harness_plugin_set {plugin, enabled, scope, workspaceId?}` → `{ok, plugin, scope, workspaceId?, enabled, globalEnabled, workspaceOverride?}` … `enabled` は真偽か `null`。`null` は workspace では上書きの解除、global では既定（有効）へ戻す。
-- `harness_priority_set {chain}` → `{ok, chain}` … 優先順を置き換え、保存後の並びを返す。`chain` は `{cli, model}` の配列（`cli` は `claude` / `codex` / `agy`、64 件まで、重複不可）か `null`（設定の解除。空の配列も同じ）。
+- `harness_priority_set {chain}` → `{ok, chain}` … 優先順を置き換え、保存後の並びを返す。`chain` は `{cli, model, note?}` の配列（`cli` は `claude` / `codex` / `agy`、64 件まで、`cli` と `model` の組の重複不可）か `null`（設定の解除。空の配列も同じ）。並び全体を置き換えるので、`note` を省いた候補はメモなしになる（`null` も同じ）。
+- `harness_priority_note_set {cli, model, note}` → `{ok, chain}` … 優先順にある候補 1 つの用途メモだけを書き換え、保存後の並びを返す。`note` は文字列か `null`（メモの解除。空白だけの文字列も同じ）。候補が優先順に無ければ `-32004`。
 - `harness_trust_list` → `{repositories:[{kind, path, trustedAt}]}` … 信頼の記録。workspace の場所を根拠にした信頼は、記録ではないので含めない。
 - `harness_trust_revoke {path, kind?}` → `{ok, revoked, scope?, stillTrustedScope?}` … 信頼の取消。`kind` は `git` / `directory`。
 
@@ -118,11 +119,13 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 `harness_plugin_set` の `scope` は `global` / `workspace`。`workspace` は `workspaceId` 省略でアクティブ WS、`global` に `workspaceId` を添えると `-32602`。
 
+`note` は前後の空白を除いて保存する。改行・制御文字・不可視の書式文字を含むか、200 スカラー（Unicode スカラー）を超えれば `-32602`（理由と場所を示す。`invalid chain[0].note: must be a single line without newlines`）。
+
 `incomplete` は読込の欠け（ユーザー層・リポジトリ層それぞれの、実行用と点検用）を示す。カタログに無いプラグインへの DB の設定の `catalogStatus` は、ユーザー層と調べたディレクトリ（`dir`、省略時はその workspace の rootPath）のリポジトリ層の範囲で、該当する一覧や定義の読込に欠けや破損が無く、リポジトリも解決したうえで見当たらなければ `orphaned`、そうでなければ不在を確かめられない `unknown` とする。DB の設定は名前で全リポジトリに効くため、他リポジトリや別 worktree で使われている可能性は `orphaned` の判定範囲外。
 
 信頼の取消は次の順に解決する。① `path` が登録済みのスコープのパスとバイト列で一致すればそれを取り消す（`trust list` の出力をそのまま渡せる）。② 実在するディレクトリなら、ハーネスの起動と同じ規則でリポジトリを解決し、そのスコープが登録済みなら取り消す。③ 実在しないパスは、`kind` が `git` か省略のとき `<path>/.git` の git スコープを 1 段だけ照合する（削除済みのリポジトリの取消）。登録済みのスコープに直接一致した場合・通常ファイル等の非ディレクトリ・実在しないパスは親ディレクトリへ遡らない（② の実在ディレクトリのみ、リポジトリ内のサブディレクトリから worktree ルートを解決する）。複数のスコープに一致すれば `-32602`（`kind` の指定を求める）。登録が無ければ `revoked:false` で成功する。`path` が実在するディレクトリで、② の規則で解決したスコープがなお信頼済みであれば、取り消す記録が無かったときも含めて、そのスコープを `stillTrustedScope`（`{kind, path, trustedBy, trustedAt?}`）で返す。① の直接一致で同じリポジトリの別種の記録を取り消した場合と、workspace の場所を根拠に信頼が続く場合が、これに当たる。それ以外では省く。
 
-検証の順は、プロトコル層で型・必須・語彙・識別子・パスの字句（`-32602`）→ `dir` の実在（`-32602`）→ workspace（`-32004`）→ アプリの終了中（書き込みと取消のみ、`-32000`）→ 設定 DB（`-32000`）。設定 DB が使えないとき、`harness_status` だけは `config.available:false` と理由を添えて成功し、ほかの 7 動詞は `-32000` で拒否する。
+検証の順は、プロトコル層で型・必須・語彙・識別子・パスの字句（`-32602`）→ `dir` の実在（`-32602`）→ workspace（`-32004`）→ アプリの終了中（書き込みと取消のみ、`-32000`）→ 設定 DB（`-32000`）→ 優先順の候補（`harness_priority_note_set` のみ、`-32004`）。設定 DB が使えないとき、`harness_status` だけは `config.available:false` と理由を添えて成功し、ほかの 8 動詞は `-32000` で拒否する。
 
 応答に環境変数とヘッダーの値を載せない。MCP サーバーは stdio なら環境変数の名前（`envKeys`）、http ならヘッダーの名前（`headerNames`）だけを出し、値は出さない。スキルの本文とロールの指示の本文も出さない。MCP サーバーの `url` と、MCP サーバー・フックの `args`（`${PLUGIN_ROOT}` だけ展開した値）は定義の値をそのまま出す。
 

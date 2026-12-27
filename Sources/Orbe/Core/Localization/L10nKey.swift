@@ -480,6 +480,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPreviewLayerShared
   case settingsHarnessPreviewLayerRepo
   case settingsHarnessPreviewLayerWorkspace
+  case settingsHarnessPreviewLayerModelPriority
+  case settingsHarnessPreviewModelNotesOne
+  case settingsHarnessPreviewModelNotesOther
   case settingsHarnessPreviewAppliedOne
   case settingsHarnessPreviewAppliedOther
   case settingsHarnessPreviewUnset
@@ -1186,6 +1189,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessFallbackAdd
   case settingsHarnessFallbackHint
   case settingsHarnessFallbackCaption
+  case settingsHarnessFallbackEditNote
   case settingsHarnessFallbackMoveUp
   case settingsHarnessFallbackMoveDown
   case settingsHarnessFallbackRemove
@@ -1199,6 +1203,14 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessFallbackPickerCreate
   case settingsHarnessFallbackPickerHint
   case settingsHarnessFallbackPickerNoMatch
+  case settingsHarnessFallbackNoteCrumb
+  case settingsHarnessFallbackNoteHint
+  case settingsHarnessFallbackNoteLabel
+  case settingsHarnessFallbackNotePlaceholder
+  case settingsHarnessFallbackNoteFooter
+  case settingsHarnessFallbackNoteErrNewline
+  case settingsHarnessFallbackNoteErrForbidden
+  case settingsHarnessFallbackNoteErrTooLong
   case settingsHarnessApprovalPolicy
   case settingsHarnessApprovalPolicyBreadcrumb
   case harnessApprovalPolicyAsk

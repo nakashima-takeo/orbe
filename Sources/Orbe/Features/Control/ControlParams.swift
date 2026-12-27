@@ -110,6 +110,10 @@ struct ControlParams {
     try read(key, .string) { $0 as? String }
   }
 
+  func clearableString(_ key: String) throws(ControlError) -> ClearableValue<String>? {
+    try clearable(key, .string) { $0 as? String }
+  }
+
   func strings(_ key: String) throws(ControlError) -> [String] {
     try required(key, optionalStrings(key))
   }

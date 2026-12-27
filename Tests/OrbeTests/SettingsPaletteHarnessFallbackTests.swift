@@ -207,8 +207,8 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
 
   private func makePrefixSearchPickerBuilder(
     chain: [HarnessFallbackCandidate] = [
-      HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6"),
-      HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-7"),
+      HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6", note: "設計"),
+      HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-7", note: "実装"),
     ],
     mode: HarnessFallbackPickerRows.Mode = .replace(0)
   ) -> (String) -> HarnessFallbackPickerRows.BuildResult {

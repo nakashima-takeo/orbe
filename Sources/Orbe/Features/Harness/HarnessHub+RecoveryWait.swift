@@ -48,7 +48,7 @@ extension HarnessHub {
     session.fallbackCycle = FallbackCycleLedger()
     session.recoveryWait = HarnessSessionRecoveryWait(
       generation: lastRecoveryWaitGeneration, inProgressTurn: budget, reason: reason,
-      detail: detail, nextProbeAt: nextProbeAt, baselineChain: plan.chain,
+      detail: detail, nextProbeAt: nextProbeAt, baselineKeys: Set(plan.chain.map(\.key)),
       baselineUsable: baseline.usable, excludedUntilTimer: baseline.launchable)
     session.appendCommitted(.fallbackExhausted(.init(mode: .waitingRecovery, detail: detail)))
     scheduleRecoveryTimer(session)
@@ -58,13 +58,13 @@ extension HarnessHub {
 
   static func recoveryBaseline(
     chain: [HarnessFallbackCandidate], policy: HarnessFallbackPolicyContext
-  ) -> (usable: [HarnessFallbackCandidate: Bool], launchable: Set<HarnessFallbackCandidate>) {
+  ) -> (usable: [HarnessFallbackCandidateKey: Bool], launchable: Set<HarnessFallbackCandidateKey>) {
     let evaluations = HarnessFallbackEvaluator.resolve(chain: chain, policy: policy).evaluations
-    var usable: [HarnessFallbackCandidate: Bool] = [:]
-    var launchable = Set<HarnessFallbackCandidate>()
+    var usable: [HarnessFallbackCandidateKey: Bool] = [:]
+    var launchable = Set<HarnessFallbackCandidateKey>()
     for (candidate, evaluation) in zip(chain, evaluations) {
-      usable[candidate] = evaluation.isLaunchable
-      if evaluation.isLaunchable { launchable.insert(candidate) }
+      usable[candidate.key] = evaluation.isLaunchable
+      if evaluation.isLaunchable { launchable.insert(candidate.key) }
     }
     return (usable, launchable)
   }

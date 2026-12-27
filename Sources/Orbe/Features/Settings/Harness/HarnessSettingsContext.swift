@@ -121,7 +121,10 @@ struct HarnessSettingsContext {
   }
 
   static func sanitizedStoreError(_ error: Error, l10n: LocalizationStore) -> String {
-    HarnessTextSanitizer.sanitizeErrorMessage(
+    if case HarnessConfigStoreError.invalidFallbackNote(let noteError) = error {
+      return noteError.message(l10n)
+    }
+    return HarnessTextSanitizer.sanitizeErrorMessage(
       error.localizedDescription, fallback: l10n.string(.settingsHarnessErrSaveFailed))
   }
 

@@ -9,32 +9,33 @@ struct ActiveTurnBudget: Equatable {
 }
 
 struct FallbackCycleLedger: Equatable {
-  var triedCandidates: Set<HarnessFallbackCandidate> = []
-  var runtimeExceededCandidates: Set<HarnessFallbackCandidate> = []
+  var triedCandidates: Set<HarnessFallbackCandidateKey> = []
+  var runtimeExceededCandidates: Set<HarnessFallbackCandidateKey> = []
   var runtimeExceededKinds: Set<HarnessAgentKind> = []
-  var switchFailuresByCandidate: [HarnessFallbackCandidate: String] = [:]
+  var switchFailuresByCandidate: [HarnessFallbackCandidateKey: String] = [:]
 
   func hasTried(_ candidate: HarnessFallbackCandidate) -> Bool {
-    triedCandidates.contains(candidate)
+    triedCandidates.contains(candidate.key)
   }
 
   mutating func markTried(kind: HarnessAgentKind, model: String?) {
     if let model {
-      triedCandidates.insert(HarnessFallbackCandidate(kind: kind, model: model))
+      triedCandidates.insert(HarnessFallbackCandidateKey(kind: kind, model: model))
     }
   }
 
   mutating func markRuntimeExceeded(kind: HarnessAgentKind, model: String?) {
     markTried(kind: kind, model: model)
     if let model {
-      runtimeExceededCandidates.insert(HarnessFallbackCandidate(kind: kind, model: model))
+      runtimeExceededCandidates.insert(HarnessFallbackCandidateKey(kind: kind, model: model))
     } else {
       runtimeExceededKinds.insert(kind)
     }
   }
 
   func isRuntimeExceeded(_ candidate: HarnessFallbackCandidate) -> Bool {
-    runtimeExceededCandidates.contains(candidate) || runtimeExceededKinds.contains(candidate.kind)
+    runtimeExceededCandidates.contains(candidate.key)
+      || runtimeExceededKinds.contains(candidate.kind)
   }
 }
 
@@ -99,9 +100,9 @@ struct HarnessSessionRecoveryWait {
   var detail: HarnessFallbackExhaustedDetail
   var nextProbeAt: Date
   var backoffStep = 0
-  var baselineChain: [HarnessFallbackCandidate]
-  var baselineUsable: [HarnessFallbackCandidate: Bool]
-  var excludedUntilTimer: Set<HarnessFallbackCandidate>
+  var baselineKeys: Set<HarnessFallbackCandidateKey>
+  var baselineUsable: [HarnessFallbackCandidateKey: Bool]
+  var excludedUntilTimer: Set<HarnessFallbackCandidateKey>
   var pendingProbe: RecoveryProbeTrigger?
   var isProbing = false
   var isPausedForManualSwitch = false

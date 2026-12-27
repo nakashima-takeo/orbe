@@ -53,4 +53,34 @@ extension SettingsPaletteHarnessFallbackTests {
     XCTAssertEqual(palette.render.rows[palette.render.selected].label, "claude-opus-4-6 (claude)")
     XCTAssertEqual(store.snapshot().fallback.globalChain, [opus], "外部の保存を上書きしない")
   }
+
+  func testReplacePickerHandlesInputBeforeExternalRemovalIsRendered() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
+    try store.setGlobalFallbackPriority([opus, gpt])
+    let context = makeContext(store: store)
+    wirePolicySignals(store, context)
+    let palette = open(context: context)
+    let render = palette.render
+    render.selected = try row("gpt-5.4 (codex)", in: palette)
+    render.onActivate()
+    render.query = "agy gemini"
+    render.onQueryChange()
+    let gemini = HarnessFallbackCandidate(kind: .agy, model: "gemini", note: "調査")
+
+    try store.setGlobalFallbackPriority([gemini])
+    XCTAssertFalse(render.onRight(), "右矢印は検索欄のカーソル移動に使用する")
+    render.onActivate()
+
+    XCTAssertEqual(render.query, "")
+    XCTAssertEqual(render.rows.firstIndex { $0.label == "gemini (agy)" }, render.selected)
+    XCTAssertEqual(store.snapshot().globalFallbackPriority, [gemini])
+
+    render.onActivate()
+    XCTAssertTrue(render.fieldVisible)
+    store.close()
+    render.onEscape()
+    XCTAssertFalse(render.fieldVisible)
+    XCTAssertTrue(render.rows.contains { $0.failure }, "Esc で設定 DB のエラーを示す一覧に戻る")
+  }
 }
