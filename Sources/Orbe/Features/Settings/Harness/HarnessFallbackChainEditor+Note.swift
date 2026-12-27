@@ -50,10 +50,6 @@ extension HarnessFallbackCandidate.NoteValidationError {
 
 @MainActor
 extension HarnessFallbackChainEditor {
-  var isNoteEditorOpen: Bool {
-    if case .note = activeSubView { true } else { false }
-  }
-
   func openNoteEditor(at index: Int) {
     let chain = storedChain
     guard chain.indices.contains(index) else { return }

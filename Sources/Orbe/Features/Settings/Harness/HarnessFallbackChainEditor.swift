@@ -101,10 +101,12 @@ final class HarnessFallbackChainEditor {
   }
 
   private var isActiveSubViewValid: Bool {
-    switch activeSubView {
+    let isAvailable = context.configStore.isAvailable
+    return switch activeSubView {
     case .list: true
-    case .picker: isPickerOpen
-    case .note(let model): storedChain.contains { $0.key == model.targetKey }
+    case .picker(.add): isAvailable
+    case .picker(.replace(let index)): isAvailable && storedChain.indices.contains(index)
+    case .note(let model): isAvailable && storedChain.contains { $0.key == model.targetKey }
     }
   }
 

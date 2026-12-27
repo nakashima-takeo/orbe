@@ -67,7 +67,6 @@ enum HarnessFallbackPriorityRows {
       onRemove: { input.onRemove(index) })
     return PaletteModel.RowItem(
       label: "\(candidate.model) (\(candidate.kind.rawValue))",
-      detail: candidate.note,
       customContent: AnyView(content),
       stableId: "\(candidate.kind.rawValue):\(candidate.model)",
       trailingHoverActions: AnyView(actions))

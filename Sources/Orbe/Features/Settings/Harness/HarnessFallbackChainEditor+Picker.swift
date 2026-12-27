@@ -2,14 +2,6 @@ import SwiftUI
 
 @MainActor
 extension HarnessFallbackChainEditor {
-  var isPickerOpen: Bool {
-    guard case .picker(let mode) = activeSubView, context.configStore.isAvailable else {
-      return false
-    }
-    if case .replace(let index) = mode { return storedChain.indices.contains(index) }
-    return true
-  }
-
   func openPicker(_ mode: HarnessFallbackPickerRows.Mode) {
     writeError = nil
     pickerError = nil
@@ -84,6 +76,10 @@ extension HarnessFallbackChainEditor {
     _ candidate: HarnessFallbackCandidate, mode: HarnessFallbackPickerRows.Mode
   ) {
     var chain = storedChain
+    if case .replace(let index) = mode, !chain.indices.contains(index) {
+      closeSubView()
+      return
+    }
     guard !chain.contains(where: { $0.key == candidate.key }) else { return }
     let row: HarnessFallbackPriorityRows.RowKind
     switch mode {
@@ -91,7 +87,6 @@ extension HarnessFallbackChainEditor {
       chain.append(candidate)
       row = .candidate(chain.count - 1)
     case .replace(let index):
-      guard chain.indices.contains(index) else { return }
       chain[index] = HarnessFallbackCandidate(
         kind: candidate.kind, model: candidate.model, note: chain[index].note)
       row = .candidate(index)
