@@ -32,7 +32,7 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
             with os.fdopen(fd, "r", encoding="utf-8") as f:
               for raw in f:
                 global opts
-                opts = make_opts(raw.strip())
+                opts = json.loads(raw) if raw.startswith("[") else make_opts(raw.strip())
                 send({"jsonrpc": "2.0", "method": "session/update",
                       "params": {"sessionId": "s-hint", "update": {
                         "sessionUpdate": "config_option_update", "configOptions": opts}}})

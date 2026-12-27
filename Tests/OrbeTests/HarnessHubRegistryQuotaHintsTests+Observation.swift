@@ -60,6 +60,97 @@ extension HarnessHubRegistryQuotaHintsTests {
     _ = bytes.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
   }
 
+  private func sendModelUpdate(
+    current: String, description: String?, to path: String
+  ) throws {
+    let options = description.map { [["value": "default", "name": "Default", "description": $0]] }
+    let model: [String: Any] = [
+      "id": "model", "category": "model", "type": "select",
+      "currentValue": current, "options": options ?? [],
+    ]
+    let data = try JSONSerialization.data(withJSONObject: [model])
+    try sendPipeLine(XCTUnwrap(String(data: data, encoding: .utf8)), to: path)
+  }
+
+  func testConfigUpdateWithEmptyOptionsPreservesLiveDefaultQuota() throws {
+    let registry = HarnessHubRegistry()
+    defer { Support.shutdownAll(registry) }
+    let fifo = try makeSignalPipe()
+    let hub = try openHub(
+      in: registry, script: makeHintACPAdapterScript(), args: ["Opus 4.6", fifo])
+    let session = hub.rootSession
+    let initial = try XCTUnwrap(session.latestModelChoice)
+    for current in ["claude-sonnet-4-6", "default"] {
+      try sendModelUpdate(current: current, description: nil, to: fifo)
+      pumpMain(until: { session.currentModel == current }, "選択肢を省略したモデル更新")
+      XCTAssertEqual(session.connection?.modelChoice()?.options, [])
+      XCTAssertEqual(session.latestModelChoice?.options, initial.options)
+      XCTAssertEqual(registry.liveModelChoice(for: .claude)?.options, initial.options)
+      XCTAssertEqual(registry.cachedModelChoice(for: .claude)?.currentValue, current)
+    }
+    let hints = registry.quotaModelHints(preferredHub: hub)
+    XCTAssertEqual(hints.claudeDefaultDescription, "Opus 4.6")
+    let quota = HarnessFallbackFixtures.quota(
+      .claude, pools: [HarnessFallbackFixtures.pool("seven_day_opus", weekly: 100)])
+    let policy = HarnessFallbackFixtures.policy(
+      reserved: [.init(kind: .claude, poolId: "seven_day_opus")],
+      quotas: [quota], modelHints: hints)
+    let current = hub.evaluateCurrent(session, policy: policy)
+    XCTAssertTrue(current.isReserved)
+    XCTAssertEqual(current.exhaustedPools.map(\.id), ["seven_day_opus"])
+  }
+
+  func testConfigUpdateWithInvalidCurrentKeepsModelAndRefreshesOptions() throws {
+    let registry = HarnessHubRegistry()
+    defer { Support.shutdownAll(registry) }
+    let fifo = try makeSignalPipe()
+    let hub = try openHub(
+      in: registry, script: makeHintACPAdapterScript(), args: ["Opus 4.6", fifo])
+    let session = hub.rootSession
+    for (value, description) in [("", "Sonnet 4.6"), (" default ", "Opus 4.7")] {
+      try sendModelUpdate(current: value, description: description, to: fifo)
+      pumpMain(
+        until: { session.latestModelChoice?.options.first?.description == description },
+        "現在値が不正な通知の選択肢更新")
+      let expected = claudeDefaultChoice(description)
+      XCTAssertEqual(session.currentModel, "default")
+      XCTAssertEqual(session.latestModelChoice, expected)
+      XCTAssertEqual(hub.modelChoice(), expected)
+      XCTAssertEqual(registry.cachedModelChoice(for: .claude), expected)
+      XCTAssertEqual(
+        registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, description)
+    }
+  }
+
+  func testConfigUpdateWithoutPriorChoiceUsesOnlyValidFields() throws {
+    let registry = HarnessHubRegistry()
+    defer { Support.shutdownAll(registry) }
+    let hub = try openHub(in: registry, script: makeHintACPAdapterScript(), args: ["empty"])
+    let session = hub.rootSession
+    let events = session.makeACPEvents(token: session.connectionToken)
+    func update(_ current: String, options: [HarnessACPSelectOption] = []) {
+      events.onUpdate(
+        .configOptionUpdate([
+          .init(
+            id: "model", name: "Model", category: "model", currentValue: current, options: options)
+        ]))
+    }
+    var changes = 0
+    hub.onQuotaModelHintsSourceChanged = { changes += 1 }
+    update("")
+    XCTAssertNil(session.latestModelChoice)
+    XCTAssertEqual(changes, 0)
+    update("default")
+    XCTAssertEqual(session.latestModelChoice?.currentValue, "default")
+    XCTAssertEqual(session.currentModel, "default")
+    events.onUpdate(.configOptionUpdate([]))
+    XCTAssertNil(session.latestModelChoice)
+    let choice = claudeDefaultChoice("Opus 4.6")
+    update(" ", options: choice.options)
+    XCTAssertEqual(session.latestModelChoice, choice)
+    XCTAssertEqual(registry.cachedModelChoice(for: .claude), choice)
+  }
+
   func testAdapterChangeResetsObservedHintBeforeRevisionAndNotifiesOnReverification() throws {
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
     let registry = runtime.hubRegistry

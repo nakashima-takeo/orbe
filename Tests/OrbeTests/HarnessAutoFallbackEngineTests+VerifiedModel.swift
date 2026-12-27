@@ -233,6 +233,29 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertTrue(world.pendingTimers.isEmpty)
   }
 
+  func testPreTurnRPCFailureKeepsOriginalDefaultOnOverage() throws {
+    let sonnet = Support.fake(.claude, "claude-sonnet-4-6")
+    let (hub, world) = try startClaudeModelSwitch(
+      behavior: "reject-model", chain: [sonnet])
+    defer { Support.shutdown(hub) }
+    world.overagePolicy = .afterPlan
+    world.quotas[.claude] = HarnessFallbackFixtures.quota(
+      .claude, pools: [HarnessFallbackFixtures.pool("seven_day_opus", weekly: 100)],
+      overage: HarnessFallbackFixtures.overage(.claude, availability: .available))
+    let initial = hub.evaluateCurrent(hub.rootSession, policy: world.context.policy)
+    XCTAssertTrue(initial.isLaunchable)
+    XCTAssertFalse(initial.isUsable)
+    hub.submitHuman("従量課金枠での継続")
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, "切替失敗後の配信")
+    XCTAssertEqual(try requestedModels(), [sonnet.model])
+    XCTAssertEqual(hub.rootSession.currentModel, "default")
+    XCTAssertTrue(Probe.modelSwitches(hub).isEmpty)
+    XCTAssertTrue(Probe.handoffs(hub).isEmpty)
+    XCTAssertEqual(Probe.deliveredCount(hub), 1)
+    XCTAssertNil(hub.rootExhaustedStopBanner)
+    guard case .completed = Probe.outcomes(hub).last else { return XCTFail("ターンが未完了") }
+  }
+
   func testPreTurnMismatchCannotDeliverWhenOriginalModelIsReserved() throws {
     try assertPreTurnMismatch(allowOverage: false)
   }

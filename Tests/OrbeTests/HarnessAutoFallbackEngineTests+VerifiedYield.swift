@@ -5,6 +5,87 @@ import XCTest
 @testable import Orbe
 
 extension HarnessAutoFallbackEngineTests {
+  func testDormantChildUsesVerifiedOpusResetAfterCodexLaunchFailure() throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    let gate = AsyncGate()
+    defer {
+      gate.release()
+      Support.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    runtime.usageStore.now = { HarnessFallbackFixtures.now }
+    let reset = HarnessFallbackFixtures.now.addingTimeInterval(900)
+    let script = try makeClaudeDefaultQuotaScript()
+    try openLiveSonnet(in: runtime, script: script)
+    let other = try XCTUnwrap(runtime.hubRegistry.activeHubs.first)
+    let hub = try openHubWithDormantSonnet(in: runtime, script: script, reset: reset, gate: gate)
+    let sonnet = Support.fake(.claude, "claude-sonnet-4-6")
+    let world = installSharedQuota(on: hub, in: runtime)
+    world.chain = [sonnet, Support.fake(.codex, "m1")]
+    world.exhaust(.codex)
+    hub.submitHuman(try Support.toolLine("Agent", ["cli": "claude", "prompt": "初回"]))
+    pumpMain(until: { Probe.isWaitingRecovery(hub, "s2") }, "子の回復待ち")
+    let child = try XCTUnwrap(hub.sessionById["s2"])
+    XCTAssertEqual(child.currentModel, sonnet.model)
+    try XCTUnwrap(child.connection).terminateSignalSync()
+    pumpMain(until: { child.process == .none }, "子の接続終了")
+    world.reserved = [.init(kind: .claude, poolId: "seven_day_sonnet")]
+    hub.handleFallbackPolicyChange(.config(.reservedPools))
+    Support.awaitMainVoid { await runtime.usageStore.refresh(kinds: [.claude]).value }
+    XCTAssertEqual(child.recoveryWait?.detail.candidates.first?.reason, .poolReserved)
+    world.reserved = []
+    world.overagePolicy = .afterPlan
+    world.recover(.codex)
+    hub.handleFallbackPolicyChange(.config(.reservedPools))
+    pumpMain(until: { gate.hasEntered }, "既定モデルの確認後の Codex 起動")
+    XCTAssertEqual(child.fallbackCycle.verifiedModels[sonnet.key] ?? nil, "default")
+    XCTAssertEqual(runtime.usageStore.quota(for: .claude).overage?.availability, .available)
+    other.onSessionUsageSignal(
+      .claudeRateLimitReceived(
+        .init(rateLimitType: "overage", status: .exceeded, utilization: 1, resetsAt: nil)))
+    XCTAssertEqual(runtime.usageStore.quota(for: .claude).overage?.availability, .exhausted)
+    XCTAssertNil(child.recoveryWait?.deferredPolicyChange)
+    gate.release()
+    pumpMain(until: { child.pumpTask == nil }, "Codex の起動失敗後の再予約")
+    let wait = try XCTUnwrap(child.recoveryWait)
+    XCTAssertEqual(wait.detail.candidates.map(\.model), [sonnet.model, "m1"])
+    XCTAssertEqual(
+      wait.detail.candidates.first?.reason,
+      .quotaExhausted(poolLabel: "Opus 7d", resetAtMs: reset.millisSince1970))
+    guard case .switchFailed = wait.detail.candidates.last?.reason else {
+      return XCTFail("Codex の切替失敗が未記録")
+    }
+    XCTAssertEqual(wait.earliestRecoveryAt, reset)
+    XCTAssertEqual(world.pendingTimers.map(\.fireAt), [reset.addingTimeInterval(5)])
+    XCTAssertTrue(Probe.outcomes(hub, "s2").isEmpty)
+    XCTAssertFalse(child.stopped)
+  }
+
+  private func openHubWithDormantSonnet(
+    in runtime: HarnessRuntime, script: String, reset: Date, gate: AsyncGate
+  ) throws -> HarnessHub {
+    let resetText = iso8601String(reset)
+    var launches = 0
+    return try Support.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        Support.makeOptions(
+          kind: .agy, model: "fake-small",
+          launcher: { kind in
+            if kind == .agy { return try await Support.fakeLauncher()(kind) }
+            if kind == .codex {
+              _ = await gate.wait()
+              throw HarnessAdapterError.adapterNotInstalled(kind)
+            }
+            launches += 1
+            let arguments =
+              launches == 1
+              ? ["Sonnet 4.6", resetText, "10", "", "saved-sonnet"]
+              : ["Opus 4.6", resetText, "100", "", "default-only-overage"]
+            return HarnessAdapterCommand(executable: script, arguments: arguments)
+          }))
+    }
+  }
+
   func testVerifiedPlanResumesAfterHigherPriorityCodexFailure() throws {
     try assertVerifiedPlanYield(codexModels: ["m1"], overage: false)
   }

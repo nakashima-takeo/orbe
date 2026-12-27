@@ -58,6 +58,8 @@ extension HarnessAutoFallbackEngineTests {
           opts[1]["currentValue"] = "claude-sonnet-4-6"
         if behavior in ("default-only", "default-only-overage"):
           opts[1]["options"] = opts[1]["options"][:1]
+        if behavior in ("next-model", "quota-next-model", "return-default"):
+          opts[1]["options"].append({"value": "claude-haiku-4-5", "name": "Haiku 4.5"})
         \(quotaAdapterRequests)
         """)
   }
@@ -80,9 +82,18 @@ extension HarnessAutoFallbackEngineTests {
               "result": {"sessionId": "s-cl", "configOptions": opts}})
       elif m == "session/set_config_option":
         if msg["params"]["configId"] == "model":
+          value = msg["params"]["value"]
+          if len(sys.argv) > 7:
+            with open(sys.argv[7], "a") as log: print(value, file=log)
+          if behavior == "reject-model":
+            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "model"}})
+            continue
           if behavior in ("overage", "sonnet", "sonnet-overage", "empty-choices"):
-            opts[1]["currentValue"] = msg["params"]["value"]
-          if behavior == "unexpected-model": opts[1]["currentValue"] = "claude-haiku-4-5"
+            opts[1]["currentValue"] = value
+          if behavior in ("unexpected-model", "next-model", "return-default"):
+            opts[1]["currentValue"] = "claude-haiku-4-5"
+          if behavior == "return-default" and value == "claude-haiku-4-5":
+            opts[1]["currentValue"] = "default"
           if behavior == "empty-choices": opts[1]["options"] = []
         send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": opts}})
       elif m == "quota/status":
@@ -106,11 +117,11 @@ extension HarnessAutoFallbackEngineTests {
         else:
           send({"jsonrpc": "2.0", "id": mid, "result": quota})
       elif m == "session/prompt":
-        if behavior == "quota-mismatch":
-          behavior = "mismatch"
+        if behavior in ("quota-mismatch", "quota-next-model"):
+          behavior = behavior.split("-", 1)[1]
           send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32003, "message": "quota"}})
           continue
-        if len(sys.argv) > 6: Path(sys.argv[6]).touch()
+        if len(sys.argv) > 6 and sys.argv[6]: Path(sys.argv[6]).touch()
         if behavior == "saved-sonnet":
           send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32003, "message": "quota"}})
           continue

@@ -119,19 +119,33 @@ extension HarnessAutoFallbackEngineTests {
     func chain(note: String) -> [HarnessFallbackCandidate] {
       models.map { HarnessFallbackCandidate(kind: .claude, model: $0, note: note) }
     }
-    let (hub, world) = try startHub(chain: chain(note: "設計"))
-    defer { Support.shutdown(hub) }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer {
+      Support.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let store = runtime.configStore
+    try store.setGlobalFallbackPriority(chain(note: "設計"))
+    let hub = try Support.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        Support.makeOptions(kind: .claude, model: "fake-small"))
+    }
+    hub.fallbackLaunchContextProvider = {
+      .init(config: store.snapshot(), policy: HarnessFallbackFixtures.policy())
+    }
     hub.submitHuman("!prompt-error -32003 {}")
     pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
     XCTAssertEqual(Probe.modelSwitches(hub).count, 1, "用途メモがあっても優先順は 1 周まで")
 
-    world.chain = chain(note: "実装")
-    hub.handleFallbackPolicyChange(.config(.fallbackPriorities))
-    XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe, "用途メモの書き換えでは再判定しない")
+    let generation = try XCTUnwrap(hub.rootSession.recoveryWait?.generation)
+    try store.setGlobalFallbackPriority(chain(note: "実装"))
+    XCTAssertEqual(hub.rootSession.recoveryWait?.generation, generation)
+    XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
 
-    world.chain.append(Support.fake(.codex))
-    hub.handleFallbackPolicyChange(.config(.fallbackPriorities))
-    XCTAssertNotNil(hub.rootSession.recoveryWait?.pendingProbe, "対照: 候補を足すと再判定する")
+    try store.setGlobalFallbackPriority(chain(note: "実装") + [Support.fake(.codex)])
+    XCTAssertEqual(
+      hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.init(.config(.fallbackPriorities)))
+    )
   }
 
   func testClaudeHandoffFromRecoveryIsVerifiedAndAbandonedWhenStillExhausted() throws {

@@ -85,6 +85,46 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(Probe.exhaustedLogs(hub).last?.mode, .stopped)
   }
 
+  func testUnrecoveredClaudeRescheduleKeepsPreviousCodexFailureExcluded() throws {
+    let script = try makeClaudeDefaultQuotaScript()
+    let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
+    let codex = Support.fake(.codex, "m1")
+    let claude = Support.fake(.claude, "default")
+    var attempts: [HarnessAgentKind] = []
+    let (hub, world) = try startHub(
+      kind: .agy, chain: [codex, claude],
+      launcher: { kind in
+        if kind == .agy { return try await Support.fakeLauncher()(kind) }
+        attempts.append(kind)
+        guard kind == .claude else { throw HarnessAdapterError.adapterNotInstalled(kind) }
+        return HarnessAdapterCommand(executable: script, arguments: ["Opus 4.6", reset, "100"])
+      })
+    defer { Support.shutdown(hub) }
+    installRegistryWorld(world, on: hub, registry: HarnessHubRegistry())
+    enterWaitWithExhaustedQuotas(hub, world)
+    world.recover(.codex)
+    hub.handleFallbackPolicyChange(.usage(.codex))
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, "Codex の切替失敗後の再予約")
+    XCTAssertEqual(attempts, [.codex])
+    XCTAssertEqual(hub.rootSession.recoveryWait?.excludedUntilTimer, [codex.key])
+
+    world.recover(.claude)
+    hub.handleFallbackPolicyChange(.usage(.claude))
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, "Claude の未回復確認後の再予約")
+    let wait = try XCTUnwrap(hub.rootSession.recoveryWait)
+    XCTAssertEqual(wait.excludedUntilTimer, [codex.key])
+    XCTAssertEqual(wait.baselineUsable[codex.key], true)
+    XCTAssertEqual(wait.excludedFromUsageProbeUntilTimer, [claude.key])
+    XCTAssertEqual(world.pendingTimers.map(\.fireAt), [world.now.addingTimeInterval(905)])
+
+    hub.handleFallbackPolicyChange(.settings)
+    XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
+    XCTAssertEqual(attempts, [.codex, .claude])
+    XCTAssertEqual(hub.rootSession.recoveryWait?.excludedUntilTimer, [codex.key])
+    XCTAssertEqual(world.pendingTimers.count, 1)
+    XCTAssertTrue(world.refreshRequests.isEmpty)
+  }
+
   func testInterruptedCodexProbeKeepsSuppressedClaudeEligibleForManualRefresh() throws {
     try assertClaudeRecoveryAfterCodexInterruption(trigger: .usage(.claude, isManual: true))
   }

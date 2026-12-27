@@ -5,6 +5,126 @@ import XCTest
 @testable import Orbe
 
 extension HarnessAutoFallbackEngineTests {
+  func testPriorityChangesKeepSuppressedClaudeDefault() throws {
+    try withSuppressedDefault(expectedAttempts: [.claude, .agy]) { runtime, hub, gate in
+      let store = runtime.configStore
+      let claude = Support.fake(.claude, "default")
+      let codex = Support.fake(.codex)
+      try store.setGlobalFallbackPriority([codex, claude])
+      XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
+      try store.setGlobalFallbackPriority([claude])
+      XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
+      try store.setGlobalFallbackPriority([claude, Support.fake(.agy)])
+      let pending = try XCTUnwrap(hub.rootSession.recoveryWait?.pendingProbe)
+      XCTAssertEqual(pending, .policyChange(.init(.config(.fallbackPriorities))))
+      pumpMain(until: { gate.hasEntered }, "追加候補の起動")
+      XCTAssertEqual(hub.rootSession.recoveryWait?.excludedFromUsageProbeUntilTimer, [claude.key])
+      XCTAssertNil(hub.rootSession.fallbackCycle.failureReasons[claude.key])
+      gate.release()
+      pumpMain(until: { hub.rootSession.pumpTask == nil }, "追加候補の切替失敗後の再予約")
+      XCTAssertTrue(Probe.isWaitingRecovery(hub))
+      XCTAssertEqual(hub.rootSession.recoveryWait?.excludedFromUsageProbeUntilTimer, [claude.key])
+    }
+  }
+
+  func testNoteChangesNeitherRequestRecoveryNorDeferExhaustedStop() throws {
+    try withSuppressedDefault(expectedAttempts: [.claude, .claude, .agy]) { runtime, hub, gate in
+      let store = runtime.configStore
+      func noted(_ note: String) -> HarnessFallbackCandidate {
+        HarnessFallbackCandidate(kind: .claude, model: "default", note: note)
+      }
+      let revision = runtime.policySignals.revision
+      var reasons: [HarnessFallbackPolicyChangeReason] = []
+      runtime.onFallbackPolicyChanged = { reasons.append($0) }
+      try store.setGlobalFallbackPriority([noted("設計"), Support.fake(.codex)])
+      XCTAssertEqual(runtime.policySignals.revision, revision + 1)
+      XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
+      XCTAssertTrue(reasons.isEmpty)
+
+      let agy = Support.fake(.agy)
+      try store.setGlobalFallbackPriority([noted("設計"), agy])
+      let pending = try XCTUnwrap(hub.rootSession.recoveryWait?.pendingProbe)
+      try store.setGlobalFallbackPriority([noted("実装"), agy])
+      XCTAssertEqual(hub.rootSession.recoveryWait?.pendingProbe, pending)
+      XCTAssertEqual(reasons, [.config(.fallbackPriorities)])
+
+      runtime.notifyFallbackSettingsChanged()
+      pumpMain(until: { gate.hasEntered }, "設定変更による再確認中の下位候補起動")
+      XCTAssertEqual(hub.rootSession.recoveryWait?.isProbing, true)
+      try store.setGlobalFallbackPriority([noted("検証"), agy])
+      XCTAssertNil(hub.rootSession.recoveryWait?.deferredPolicyChange)
+      XCTAssertEqual(reasons, [.config(.fallbackPriorities), .settings])
+      gate.release()
+      pumpMain(until: { hub.rootSession.pumpTask == nil }, "全候補の切替失敗による停止")
+      XCTAssertFalse(Probe.isWaitingRecovery(hub))
+      let stopped = try XCTUnwrap(hub.rootExhaustedStopBanner)
+      XCTAssertEqual(stopped.candidates.map(\.kind), [.claude, .agy])
+      for candidate in stopped.candidates {
+        guard case .switchFailed = candidate.reason else { return XCTFail("切替失敗以外の停止理由") }
+      }
+    }
+  }
+
+  private func withSuppressedDefault(
+    expectedAttempts: [HarnessAgentKind],
+    _ check: (HarnessRuntime, HarnessHub, AsyncGate) throws -> Void
+  ) throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    let gate = AsyncGate()
+    defer {
+      gate.release()
+      Support.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let claude = Support.fake(.claude, "default")
+    try runtime.configStore.setGlobalFallbackPriority([claude, Support.fake(.codex)])
+    runtime.usageStore.now = { HarnessFallbackFixtures.now }
+    let script = try makeClaudeDefaultQuotaScript()
+    let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
+    var attempts: [HarnessAgentKind] = []
+    let hub = try Support.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        Support.makeOptions(
+          kind: .codex, model: "fake-small",
+          launcher: { kind in
+            if kind == .codex { return try await Support.fakeLauncher()(kind) }
+            attempts.append(kind)
+            if attempts == [.claude] {
+              return HarnessAdapterCommand(
+                executable: script, arguments: ["Opus 4.6", reset, "100"])
+            }
+            if kind == .agy { _ = await gate.wait() }
+            throw HarnessAdapterError.adapterNotInstalled(kind)
+          }))
+    }
+    let world = HarnessFallbackWorld(chain: [])
+    world.install(on: hub)
+    hub.fallbackLaunchContextProvider = {
+      world.quotas[.claude] = runtime.usageStore.quota(for: .claude)
+      return .init(config: runtime.configStore.snapshot(), policy: world.context.policy)
+    }
+    world.exhaust(.codex)
+    publishExhaustion("plan", in: runtime)
+    hub.submitHuman("!say 待機")
+    pumpMain(until: { Probe.isWaitingRecovery(hub) }, "全候補の回復待ち")
+    for type in ["five_hour", "seven_day_opus"] {
+      runtime.usageStore.handleSignal(
+        .claudeRateLimitReceived(
+          .init(rateLimitType: type, status: nil, utilization: 0.1, resetsAt: nil)))
+      pumpMain(until: { hub.rootSession.pumpTask == nil }, "使用量更新後の再確認")
+    }
+    let wait = try XCTUnwrap(hub.rootSession.recoveryWait)
+    XCTAssertEqual(wait.excludedFromUsageProbeUntilTimer, [claude.key])
+    XCTAssertEqual(wait.baselineUsable[claude.key], false)
+    let policy = try XCTUnwrap(hub.fallbackPlan(for: hub.rootSession)?.policy)
+    XCTAssertTrue(
+      HarnessFallbackEvaluator.evaluate(kind: .claude, model: "default", policy: policy)
+        .isLaunchable)
+    XCTAssertEqual(attempts, [.claude])
+    try check(runtime, hub, gate)
+    XCTAssertEqual(attempts, expectedAttempts)
+  }
+
   func testManualClaudeRefreshDuringFailedAgyProbeRechecksSharedQuota() throws {
     let gate = AsyncGate()
     let candidate = Support.fake(.claude, "default")

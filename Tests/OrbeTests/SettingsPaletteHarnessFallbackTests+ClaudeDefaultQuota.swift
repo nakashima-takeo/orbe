@@ -131,6 +131,51 @@ extension SettingsPaletteHarnessFallbackTests {
       "policySignals 更新で優先順一覧が再構築され通常使用率表示へ切り替わる")
   }
 
+  func testExternalNoteChangesRefreshPriorityRowAndPromptPreviewOnReentry() throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { runtime.finalizeForTermination() }
+    let store = runtime.configStore
+    func save(_ note: String) throws {
+      try store.setGlobalFallbackPriority([
+        HarnessFallbackCandidate(kind: .claude, model: "default", note: note)
+      ])
+    }
+    try save("設計資料の作成")
+    let context = HarnessSettingsContext(
+      configStore: store, workspaceId: workspaceId, workspaceName: "orbe-ws",
+      repositoryTarget: nil, userRoot: TestScratch.caseDir,
+      scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in },
+      policySignals: runtime.policySignals)
+    let palette = open(context: context)
+    let summary = try XCTUnwrap(palette.harnessSession?.extensionSummary)
+    var changes: [HarnessConfigChangeKind] = []
+    let listener = summary.addListener { changes.append($0) }
+    defer { summary.removeListener(listener) }
+    let index = try row("default (claude)", in: palette)
+    XCTAssertTrue(try renderRowTexts(palette.render.rows[index]).contains("設計資料の作成"))
+    try save("実装方針の検討")
+    XCTAssertEqual(changes, [.fallbackPriorityNotes])
+    XCTAssertTrue(
+      waitUntil {
+        (try? self.renderRowTexts(palette.render.rows[index]))?.contains("実装方針の検討") == true
+      })
+
+    func preview() throws -> HarnessPromptPreviewModel {
+      palette.render.onLeft()
+      palette.openSubpalette(.harnessPromptPreview)
+      return try XCTUnwrap(
+        (palette.activeSubpalette as? HarnessPromptPreviewSubpaletteController)?.previewModel)
+    }
+    let first = try preview()
+    XCTAssertTrue(first.preview.text.contains("実装方針の検討"))
+    try save("回帰テストの作成")
+    XCTAssertTrue(first.preview.text.contains("実装方針の検討"))
+    let reopened = try preview()
+    XCTAssertTrue(reopened.preview.text.contains("回帰テストの作成"))
+    XCTAssertFalse(reopened.preview.text.contains("実装方針の検討"))
+    XCTAssertEqual(changes, [.fallbackPriorityNotes, .fallbackPriorityNotes])
+  }
+
   private func launchConnectedTab(
     in wc: WindowController, cwd: String, input: String
   ) throws -> WorkspaceTab {
