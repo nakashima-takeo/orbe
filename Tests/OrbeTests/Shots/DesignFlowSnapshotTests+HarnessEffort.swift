@@ -26,7 +26,13 @@ extension DesignFlowSnapshotTests {
         ("unset", { palette.move(1) }),
         ("no_effort", { palette.move(2) }),
         ("codex", { palette.move(1) }),
-        ("codex_efforts", { palette.openEfforts() }),
+        (
+          "codex_efforts",
+          {
+            palette.openEfforts()
+            pumpMain(until: { palette.effortEditor?.content.rows.first?.note != nil })
+          }
+        ),
         ("back", { palette.escape() }),
       ])
   }

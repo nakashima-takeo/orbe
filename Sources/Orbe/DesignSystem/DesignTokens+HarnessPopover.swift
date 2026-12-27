@@ -79,9 +79,9 @@ extension Theme.Layout {
   static let harnessPopoverCheckGlyph: CGFloat = 11
   static let harnessPopoverActionGlyph: CGFloat = 10.5
   static let harnessEffortRowLineHeight: CGFloat = 15
-  static let harnessEffortArrowGlyph: CGFloat = 8
-  static let harnessEffortArrowGap: CGFloat = 6
-  static let harnessEffortBackGlyph: CGFloat = 9
+  static let harnessEffortArrowGlyph: CGFloat = 9
+  static let harnessEffortArrowGap: CGFloat = 5
+  static let harnessEffortBackGlyph: CGFloat = 10
   static let harnessEffortHeadingPadX: CGFloat = 13
   static let harnessEffortHeadingPadBottom: CGFloat = 1
   static let harnessPopoverSectionPadTop: CGFloat = 7

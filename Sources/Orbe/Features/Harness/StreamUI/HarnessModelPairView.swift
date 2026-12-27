@@ -51,8 +51,7 @@ struct HarnessModelPairView: View {
   }
 
   static func cliFont(for font: NSFont) -> NSFont {
-    NSFont(
-      descriptor: font.fontDescriptor,
-      size: font.pointSize * Theme.Typography.harnessModelPairCliScale) ?? font
+    NSFont.monospacedSystemFont(
+      ofSize: font.pointSize * Theme.Typography.harnessModelPairCliScale, weight: .regular)
   }
 }

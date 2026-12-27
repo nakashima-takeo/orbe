@@ -15,10 +15,7 @@ final class HarnessEffortScene {
     ("xhigh", "Extra high reasoning depth for complex problems"),
     ("max", "Maximum reasoning depth for the hardest problems"),
     ("ultra", "Maximum reasoning with automatic task delegation"),
-    (
-      "persistent",
-      "Keep working on long-running tasks across many steps until the whole goal is finished"
-    ),
+    ("persistent", "Keep working on long-running tasks"),
   ].map { HarnessEffortOption(value: $0.0, detail: $0.1) }
 
   let configStore: HarnessConfigStore
@@ -32,7 +29,10 @@ final class HarnessEffortScene {
     currentKind: .claude, currentModel: "opus", modelSwitchBlocker: nil,
     parentHandoffBlocker: nil)
 
-  init(isConfigAvailable: Bool = true) throws {
+  init(
+    isConfigAvailable: Bool = true,
+    claudeModels: [String] = ["opus", "fable", "sonnet", "claude-haiku-4-5-20251001"]
+  ) throws {
     configStore =
       isConfigAvailable
       ? HarnessConfigStore.open(
@@ -46,7 +46,7 @@ final class HarnessEffortScene {
     probeStore.canLaunchCLI = { _ in true }
     modelCatalog = HarnessModelCatalogSnapshot(
       entries: [
-        (HarnessAgentKind.claude, ["opus", "fable", "sonnet", "claude-haiku-4-5-20251001"]),
+        (HarnessAgentKind.claude, claudeModels),
         (.codex, ["gpt-6.3-astra", "gpt-5.6-luna"]),
         (.agy, ["gemini-4-neon"]),
       ].map { kind, models in
@@ -80,7 +80,7 @@ final class HarnessEffortScene {
 
   func report(
     kind: HarnessAgentKind = .claude, model: String, effort: String?, pending: String? = nil,
-    hasRunningTurn: Bool = false
+    hasRunningTurn: Bool = false, isModelSwitching: Bool = false
   ) {
     var source = HarnessStreamModel.PreviewSource(
       screenMode: .stream(banner: nil), cwd: "/Users/demo/github/orbe",
@@ -105,6 +105,7 @@ final class HarnessEffortScene {
       pendingBySession: [:], activeGroupsByParent: [:], inquiries: [], waitsBySession: [:])
     source.isLiveOverride = true
     source.hasRunningTurn = hasRunningTurn
+    source.isModelSwitching = isModelSwitching
     source.pendingEffort = pending
     source.previewNow = DesignSceneFixtures.designOpenedAt
     source.previewTurnStartedAt = DesignSceneFixtures.harnessPreviewTurnStartedAt

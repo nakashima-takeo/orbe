@@ -15,6 +15,25 @@ extension DesignGallerySnapshotTests {
       blocked, blocked.makePalette(), name: "harness_popover_model_effort_blocked",
       size: size, dir: dir)
 
+    let longModel = "claude-opus-4-7-20260514-extended-thinking-preview"
+    let crowded = try HarnessEffortScene(claudeModels: ["opus", longModel, "sonnet"])
+    try crowded.configStore.setDefaultEffort("medium", kind: .claude, model: longModel)
+    crowded.usageStore.handleSignal(
+      .claudeRateLimitReceived(
+        HarnessACPClaudeRateLimit(
+          rateLimitType: "seven_day_opus", status: .exceeded, utilization: 1,
+          resetsAt: DesignSceneFixtures.designOpenedAt.addingTimeInterval(86_400))))
+    try writeModelPopover(
+      crowded, crowded.makePalette(), name: "harness_popover_model_effort_crowded",
+      size: size, dir: dir)
+
+    let cliDefault = try HarnessEffortScene()
+    let cliDefaultPalette = openEfforts(in: cliDefault, of: "claude/option/sonnet")
+    pumpMain(until: { cliDefaultPalette.effortEditor?.content.rows.first?.note != nil })
+    try writeModelPopover(
+      cliDefault, cliDefaultPalette, name: "harness_popover_default_effort_cli_default",
+      size: size, dir: dir)
+
     let fetching = try HarnessEffortScene()
     let gate = AsyncGate()
     fetching.provider.gates.set([gate])
@@ -48,6 +67,13 @@ extension DesignGallerySnapshotTests {
     try writePNG(
       harnessStage(narrow.stream), size: NSSize(width: 420, height: 420),
       name: "harness_toolbar_effort_narrow.png", dir: dir)
+
+    let switching = try HarnessEffortScene()
+    switching.report(
+      model: "opus", effort: "default", hasRunningTurn: true, isModelSwitching: true)
+    try writePNG(
+      harnessStage(switching.stream), size: size,
+      name: "harness_toolbar_effort_switching.png", dir: dir)
 
     let rejected = try HarnessEffortScene()
     let rejectedPalette = rejected.makeConversationPalette(
