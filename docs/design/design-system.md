@@ -47,6 +47,7 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `surface.2` | 面（強）・強枠 | `rgba(199,185,235,.10)` | `rgba(110,90,170,.15)` |
 | `text.primary` | 本文・選択ラベル・タブ反転面の地 | `#e6e1f0` | `#3a3151` |
 | `text.secondary` | 通常ラベル・非選択タブ文字 | `#b8afc4` | `#5f5678` |
+| `text.secondaryInverse` | 反転面の上の `text.secondary`（対テーマの値。選択タブのジョブの印） | `#5f5678` | `#b8afc4` |
 | `text.tertiary` | 三次 | `#8b8397` | `#8d85a3` |
 | `text.muted` | 非アクティブ・補助・ヒント | `#8b8397` | `#8d85a3` |
 | `text.mutedInactive` | 窓が main でない間、`text.muted` だった chrome の文字をさらに一段沈める色（§5.1） | `#6f6880` | `#a49cb5` |
@@ -78,9 +79,9 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | `checkStroke` | done グリフの check 線 | `#0a0a0a` | `#f3f0fa` |
 | `accentCheckStroke` | accent 塗り面上の ✓（clean のチェックボックス） | `#ffffff` | `#f3f0fa` |
 | `tab.rowBg` | タブ行全幅の地 | `rgba(0,0,0,.28)` | `rgba(58,49,81,.08)` |
-| `tab.segBg` | 単独タブ（1 枚の連）の地 | `rgba(255,255,255,.10)` | `rgba(58,49,81,.06)` |
-| `tab.groupBg` | グループ（2 枚以上の連）の地の下敷き（上に `worktree.tint` を重ねる） | `rgba(255,255,255,.04)` | `rgba(58,49,81,.02)` |
-| `worktree.bar[0…47]` | 連の左端の worktree 識別色（番号は basename のハッシュでテーマ共通・色はテーマごと。dark は暗い chrome の上で光るトーン、light は白い紙面の上で沈むトーン） | `WorktreePalette.dark` | `WorktreePalette.light` |
+| `tab.segBg` | 単独タブ（1 枚のセグメント）の地 | `rgba(255,255,255,.10)` | `rgba(58,49,81,.06)` |
+| `tab.groupBg` | グループ（2 枚以上のセグメント）の地の下敷き（上に `worktree.tint` を重ねる） | `rgba(255,255,255,.04)` | `rgba(58,49,81,.02)` |
+| `worktree.bar[0…47]` | セグメントの左端の worktree 識別色（番号は basename のハッシュでテーマ共通・色はテーマごと。dark は暗い chrome の上で光るトーン、light は白い紙面の上で沈むトーン） | `WorktreePalette.dark` | `WorktreePalette.light` |
 | `worktree.tint[0…47]` | グループの地に重ねる識別色の淡塗り | `WorktreePalette.dark` の各色 .12 | `WorktreePalette.light` の各色 .14 |
 | `worktree.frame[0…47]` | グループの器の外側 1px 枠 | `WorktreePalette.dark` の各色 .38 | `WorktreePalette.light` の各色 .45 |
 | `tab.divider` | グループ内セルの区切り線（識別色を敷いた地の上でも読める濃さ） | `rgba(255,255,255,.14)` | `rgba(58,49,81,.16)` |
@@ -487,10 +488,10 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 本書は color と意味の契約＋主要寸法に留める（実装の画素は各コンポーネントが持つ）。
 
 - **選択の示し方**: リスト行の選択は **tint 背景**（`selectionFill`。エディター面の一覧は `editor.listSelection`）。タブの選択のみ**前景色反転**（§5.1）。**選択を左バーで示さない**（Completion も例外にしない）。原則として下線・太字による選択弁別も持たない（タブ行の左 3px バーは選択ではなく worktree の識別色で、意味が別。例外として、確認カード内の複数問切替タブのみ直下の選択肢リストと視覚階層を分けるため下線タブと選択タブの semibold を用いる。→ §9）。
-- **Tab（セグメント）**: タブ行（高さ 28・padding 上下 3・左右 5（＝gap）・gap 5・地 `tab.rowBg`）の中の器。**面を持つのはグループ（同じ worktree のタブ 2 枚以上の連）だけ**——地 `tab.groupBg` に `worktree.tint` を重ね・radius 4・クリップ、器の**外側**に 1px の `worktree.frame` の枠（幅の取り分に含まれず gap に重なる）、左端に識別色バー 3px（縦いっぱい）、各セルの左に hairline `tab.divider` の区切り線（先頭セルを含む・選択セルでも残る）。1 枚の連は単独タブの器で、地 `tab.segBg`・radius 3 だけを持ち、枠・バー・区切り線を持たない。
-- **連内「＋」**: 選んでいるタブの連の器の中身の最後に置く。幅 22（タブの高さ）・縦いっぱい・左に hairline `tab.divider` の区切り線（1 枚の連でもこの線だけは持つ）。線画の「＋」10pt 角・線幅 1.5・丸端・`text.muted`。ポインタが乗っている間とメニューが開いている間は地 `surfaceInk` 8%・`text.primary`。窓が main でない間も変えない。
+- **Tab（セグメント）**: タブ行（高さ 28・padding 上下 3・左右 5（＝gap）・gap 5・地 `tab.rowBg`）の中の器。連とセグメントの違いは [chrome](../spec/chrome/chrome.md#下段タブ行)。**面を持つのはグループ（2 枚以上のセグメント）だけ**——地 `tab.groupBg` に `worktree.tint` を重ね・radius 4・クリップ、器の**外側**に 1px の `worktree.frame` の枠（幅の取り分に含まれず gap に重なる）、左端に識別色バー 3px（縦いっぱい）、各セルの左に hairline `tab.divider` の区切り線（先頭セルを含む・選択セルでも残る）。1 枚のセグメントは単独タブの器で、地 `tab.segBg`・radius 3 だけを持ち、枠・バー・区切り線を持たない。[ジョブのタブ](../spec/chrome/chrome.md#ジョブのタブ)のセグメントも同じ器で、行の右端に寄せる。
+- **連内「＋」**: 選んでいるタブのセグメントの器の中身の最後に置く（ジョブのタブを選んでいる間は出さない）。幅 22（タブの高さ）・縦いっぱい・左に hairline `tab.divider` の区切り線（1 枚のセグメントでもこの線だけは持つ）。線画の「＋」10pt 角・線幅 1.5・丸端・`text.muted`。ポインタが乗っている間とメニューが開いている間は地 `surfaceInk` 8%・`text.primary`。窓が main でない間も変えない。
 - **タブ追加メニュー**: 器は `GlassPanel(.popup)`（radius 10）・幅 196・内側の余白 4。見出し＝高さ 20・左右 8・9.5pt mono weight 500・`text.muted`・末尾省略。行＝高さ 24・左右 8・radius 6・間隔 7。選んでいる行は地 `selectionFill`・文字 `text.primary`、ほかは `text.secondary`（既定の agent の行だけ `text.primary`）。行の頭 11pt 角——既定の agent は 4.5pt の点 `accent.bright`、shell は端末の線画、「会話を再開」は履歴の線画（いずれも `text.muted`、選んでいる間 `text.secondary`）。既定の agent の名前の右に「既定」の札（Palette の札）。行の末尾は既定の agent `⌘⇧C`・shell `⌘T`・「会話を再開」 `⌘⇧T`（meta 10pt・`text.muted`・字間 0.4）、既定でない agent は選んでいる間だけ「既定に」（9.5pt・`text.muted`、ポインタで地 `surfaceInk` 8%・`text.primary`）。復元可能な履歴が 0 件の間、「会話を再開」行は全体を `Opacity.disabled` で減光し選択・操作不可とする（末尾の `⌘⇧T` は残す）。agent の行と shell の行の間（agent があるとき）、および shell の行と「会話を再開」行の間に 1px `surface1`（上下 3・左右 4）。フッター＝上に 1px `surface1`・余白 上 5 左右 8 下 2・meta 10pt・`text.muted`・間隔 10（「↵ 開く」「esc 閉じる」）。置き場所は左端を連内「＋」の左端に、上端をタブ行の下端から 4 下に合わせ、窓の左右端から 8 を保って内側へずらす。
-- **Tab のセル**: padding 横8・グリフとタイトルの間 6・幅は床40〜上限140（超える名前は末尾省略）。非選択＝地なし（器の地が透ける）・文字 `text.secondary`（idle/dormant/なしも同じ）・状態グリフ 12px（working は stroke 1.6。idle は非表示）。**選択＝地 `text.primary`（前景色反転。区切り線を持つセルでは左 1px を空けて線を残す）・文字 `tab.activeText`・グリフ＝`state.*Inverse`（対テーマ状態色）**、done の check 線のみ `text.primary`。タブ背景を状態色で塗らない。窓が main でない間は反転しない（§5.1）。
+- **Tab のセル**: padding 横8・グリフとタイトルの間 6・幅は床40〜上限140（超える名前は末尾省略）。状態グリフとジョブの印の両方が出るセルだけ床50（padding・グリフ・印・間の合計）。非選択＝地なし（器の地が透ける）・文字 `text.secondary`（idle/dormant/なしも同じ）・状態グリフ 12px（working は stroke 1.6。idle は非表示）。**選択＝地 `text.primary`（前景色反転。区切り線を持つセルでは左 1px を空けて線を残す）・文字 `tab.activeText`・グリフ＝`state.*Inverse`（対テーマ状態色）**、done の check 線のみ `text.primary`。タブ背景を状態色で塗らない。窓が main でない間は反転しない（§5.1）。**ジョブの印**＝タイトルの右（間 6）に `MarkGlyph` の `.job` 10。色は非選択＝タイトルと同じ、選択＝`text.secondaryInverse`。タイトルの省略が先で、印は縮めない。
 - **TopBar 設定歯車**: TopBar 右端（ステータスストリップの右・間隔 `Space.beat` 12）へ角寄せ常設するアイコンボタン。当たり 22×20・角丸 5・`MarkGlyph(.gear)`（建築的 6 歯・デュオトーン線画、線幅 1.25、内部透過塗り 15%）14pt。素は地なし・印 `text.muted`（窓が main でない間は `text.mutedInactive`）、ホバーで地 `surfaceInk` 8%（`Motion.quick`）・印 `text.primary`＋内部透過塗り 27%（`Motion.base`）・スプリング 90° 回転（Reduce Motion 時・非アクティブ窓・オーバーレイ表示中は回転なし・遷移なしで即時切替）。予告表示なしの長時間（5 秒）ホバー隠し演出を持つ（Reduce Motion 時は非発動、クリック・オーバーレイ表示・非アクティブ化・ウィンドウサイズ変化で即中止）。押してもフォーカスを取らない。固定ツールチップ `設定 (⌘,)` / `Settings (⌘,)`。
 - **Palette row**: default＝`text.secondary`（workspace 行の名前＝最優先状態の色）。hover＝`hoverFill`＋`text.primary`。selected＝`selectionFill` 地。dormant＝`Opacity.dormant`。情報行＝`text.muted`・選択不可。そのうち直前の操作が失敗した理由を述べる行だけ `danger`（§3）——中立な補足と同じ弱さで出さない。行= padding 5×10・radius 8。workspace 行の右詰め＝状態別カウントピル（padding 1×7・radius pill・地 tint .12・文字 状態色・グリフ 9px）。
 - **Palette セクション見出し**: パレット一覧の区分見出し行（`sectionHeader`）。`type.sectionLabel`（9.5pt mono。カテゴリ見出しは大文字化、ファイル名等は元の大小文字を維持）・字間 `tracking.label`（1）・`text.muted`・選択不可（↑↓・⌘↑↓ で飛び越える）。padding 上 4（先頭行）/ 10（2 番目以降）・下 2・左右 10。
@@ -555,16 +556,16 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 - **窓が main でない間（退いた姿）**: chrome だけが退き、端末・エディターの本文の濃さは変えない。切り替えは即時（アニメーションなし）。
   - グロー（BackgroundGlow のラジアル 2 枚）を描かない。不透明時の `bg.base` の地は残す。
   - workspace 名 `text.muted`。現在地は 2 トーンの強弱を保って一段沈める——弱い断片 `text.mutedInactive`・強い断片と `PR #N` は `text.muted`。ストリップの件数 `text.muted`（idle の減光は残す）。TopBar 設定歯車は `text.mutedInactive`（ホバー時は `text.primary`）。
-  - 選択セル＝地 `tab.activeBgInactive`・文字 `text.primary`・グリフは通常の状態色（done の check 線も既定の `checkStroke`）。改名中の入力欄の文字も `text.primary`。非選択セルの文字 `text.muted`。
-  - 状態グリフの色・build-id・連内「＋」・`worktree` ボタン・連の地／枠／識別バー・区切り線・挿入キャレットは変えない。
+  - 選択セル＝地 `tab.activeBgInactive`・文字 `text.primary`・グリフは通常の状態色（done の check 線も既定の `checkStroke`）。改名中の入力欄の文字も `text.primary`。非選択セルの文字 `text.muted`。ジョブの印は、選択セルで `text.secondary`、非選択セルで `text.muted`。
+  - 状態グリフの色・build-id・連内「＋」・`worktree` ボタン・セグメントの地／枠／識別バー・区切り線・挿入キャレットは変えない。
 - **最前面固定中の窓**（→ [chrome](../spec/chrome/chrome.md#最前面固定中の窓)）: 窓の全周を均一な線と外側の光で示し、窓の内側へは光をにじませない。TopBar には何も足さない。
   - 縁＝窓の角丸に沿う内側 1px `windowPin.border`。暗幕・パレットより手前に描く。
   - 光＝窓のすぐ外側 1px の輪 `windowPin.auraRim` と、`windowPin.auraGlow` のぼかし（オフセットなし。径は `DesignTokens+Glass.swift` が所有）。macOS の標準の影はそのまま残す。
   - 窓が main でない間は 1 段抑えて残す——縁 `windowPin.borderInactive`・光 `windowPin.auraGlowInactive`（ぼかしの径も小さくし、輪は出さない）。
   - 固定した瞬間だけ、縁に 1.5px `windowPin.flashBorder` を重ねて 1 回光らせる（`motion.windowPinFlash`。`reduce motion` では光らせない）。固定を解くときは即時に消す。
   - ネイティブ・フルスクリーン中は縁も光も出さない。
-- **Home の固定セル**（→ [chrome/home](../spec/chrome/home.md#固定セル)）: TabBar の左端、横スクロールの外。1 枚の連と同じ地に Tab 契約のセルを 1 枚載せ、左右の余白を 10 にして、文字の前に家の線画 12（文字と同じ色・間 6）を置く。幅の下限と上限はタブと同じで、本数に依らず縮まない。右に gap 5 を空けて幅 1・縦いっぱいの区切り線 `tab.divider`。
-- **TabBar（下段 28px・全幅セグメント行）**: 地 `tab.rowBg`・padding 上下 3・左右 5・セグメント間 gap 5（行の端の隙間はセグメント間と同じリズム）。器とセルは §5 Tab 契約。行に収まらないときは**行内の全セル**が幅に比例して縮み（床 40・器ではなく行が再配分の単位）、それ以下は横スクロール。選んでいるタブの連の右端に連内「＋」（§5）、行の末尾に `worktree` ボタン（→§9）——高さ 22・左右余白 8・radius 4・破線枠 1px `createDashBorder`・地なし・ブランチの線画 11pt と `worktree`（chrome 11pt mono・訳さない）を間隔 5・`text.secondary`。ポインタが乗っている間は地 `hoverFill`・`text.primary`・枠 `accent.primary` 50%。並び替えのドラッグ中は挿入先に幅 2 の縦キャレット `accent.bright`（識別色の地の上に立つ）。
+- **Home の固定セル**（→ [chrome/home](../spec/chrome/home.md#固定セル)）: TabBar の左端、横スクロールの外。1 枚のセグメントと同じ地に Tab 契約のセルを 1 枚載せ、左右の余白を 10 にして、文字の前に家の線画 12（文字と同じ色・間 6）を置く。幅の下限と上限はタブと同じで、本数に依らず縮まない。右に gap 5 を空けて幅 1・縦いっぱいの区切り線 `tab.divider`。
+- **TabBar（下段 28px・全幅セグメント行）**: 地 `tab.rowBg`・padding 上下 3・左右 5・セグメント間 gap 5（行の端の隙間はセグメント間と同じリズム）。器とセルは §5 Tab 契約。行に収まらないときは**行内の全セル**が幅に比例して縮み（床は §5 Tab のセル・器ではなく行が再配分の単位）、それ以下は横スクロール。左からジョブ以外のセグメント・`worktree` ボタン・空き・ジョブのセグメントの順に並べ、ジョブのセグメントは行の右端に寄せる（空きが無ければ `worktree` ボタンに gap 5 で続く）。選んでいるタブのセグメントの右端に連内「＋」（§5）。`worktree` ボタン（→§9）は高さ 22・左右余白 8・radius 4・破線枠 1px `createDashBorder`・地なし・ブランチの線画 11pt と `worktree`（chrome 11pt mono・訳さない）を間隔 5・`text.secondary`。ポインタが乗っている間は地 `hoverFill`・`text.primary`・枠 `accent.primary` 50%。並び替えのドラッグ中は挿入先に幅 2 の縦キャレット `accent.bright`（識別色の地の上に立つ）。
 
 ---
 
@@ -606,7 +607,7 @@ SwiftUI は `Color.theme.x` / `Font.theme.x`（`DesignTokens+SwiftUI.swift` の�
 「装飾は最小」（§1）を貫くと落ちてしまうが、実運用に要る要素。削らず、Orbe の様式に沿った形で吸収している。
 
 - **cwd / build-id**（TopBar 左・workspace 名の後に muted）
-- **連内「＋」と `worktree` ボタン**（今の連にタブを足す入口と、別の worktree で開く入口。前者は連の器の中、後者は行末尾の破線枠）
+- **連内「＋」と `worktree` ボタン**（今の連にタブを足す入口と、別の worktree で開く入口。前者はセグメントの器の中、後者は左のセグメントの右の破線枠）
 - **タブの横スクロール**（min-width 0 まで潰さず min 40 で止め、溢れは横スクロール——可読性を優先）
 - **補完のグループ見出し・フッターヒント・スクロールつまみ**（候補パネルの基本形は素のリスト）
 - **パレットの drillIn・breadcrumb・フッターヒント**

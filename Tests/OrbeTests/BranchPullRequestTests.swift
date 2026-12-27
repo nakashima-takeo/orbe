@@ -77,6 +77,33 @@ final class BranchPullRequestTests: OrbeTestCase {
     XCTAssertEqual(lookups, [])
   }
 
+  func testDefaultBranchEndingInHEADMatchesFullBranchName() {
+    repo.addOrigin()
+    XCTAssertTrue(repo.git(["branch", "feat/HEAD"]).isSuccess)
+    XCTAssertTrue(repo.git(["push", "-q", "origin", "feat/HEAD"]).isSuccess)
+    XCTAssertTrue(
+      repo.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/feat/HEAD"])
+        .isSuccess)
+    XCTAssertTrue(repo.git(["switch", "-q", "feat/HEAD"]).isSuccess)
+    let pullRequest = watch()
+    settled(pullRequest)
+    XCTAssertEqual(pullRequest.answer, .unavailable(.defaultBranch))
+    XCTAssertEqual(lookups, [])
+
+    answers["feat"] = .gitHub(GitHubBranchRef(repo: me, branch: "feat"), pullRequests: .success([]))
+    XCTAssertTrue(repo.git(["switch", "-q", "main"]).isSuccess)
+    XCTAssertTrue(repo.git(["branch", "-D", "feat/HEAD"]).isSuccess)
+    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
+    pumpMain(
+      until: {
+        if case .noPullRequest(let creation) = pullRequest.answer {
+          return creation.branch == "feat"
+        }
+        return false
+      }, "末尾 /HEAD の無い feat は既定ブランチと誤認しない")
+    XCTAssertEqual(lookups, ["feat"])
+  }
+
   func testWithoutAnOpenPullRequestTheCreationEntryAsksWhetherTheBranchIsPublished() throws {
     repo.addOrigin()
     XCTAssertTrue(repo.git(["remote", "set-head", "origin", "main"]).isSuccess)

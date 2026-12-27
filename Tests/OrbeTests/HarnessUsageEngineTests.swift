@@ -215,4 +215,67 @@ final class HarnessUsageEngineTests: OrbeTestCase {
     pumpMain(until: { !runtime.usageStore.hasActiveProbes })
     XCTAssertFalse(runtime.adapterManager.isKindInUse(.agy))
   }
+
+  func testPopoverRefreshNotifiesPolicyOncePerKindEvenWithUnchangedClaudeQuota() {
+    let provider = StubHarnessUsageProvider()
+    HarnessUsageProviderFactory.makeOverride = { provider }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { runtime.finalizeForTermination() }
+    let store = runtime.usageStore
+    let target = HarnessUsageTarget(
+      readState: {
+        .init(activeKind: .claude, activeModel: "default", contextUsage: nil, location: nil)
+      }, usageStore: store, previewNow: nil)
+    let popover = HarnessUsagePopoverModel(workspaceId: UUID(), tabId: 1, target: target)
+    var reasons: [HarnessFallbackPolicyChangeReason] = []
+    runtime.onFallbackPolicyChanged = { reasons.append($0) }
+    var contentChanges: [HarnessAgentKind] = []
+    _ = store.addChangeObserver { contentChanges.append($0) }
+
+    for _ in 0..<2 {
+      reasons.removeAll()
+      popover.refresh()
+      pumpMain(until: { !store.isAnyRefreshing }, "手動更新の完了")
+      XCTAssertEqual(reasons.count, HarnessAgentKind.allCases.count)
+      for kind in HarnessAgentKind.allCases {
+        XCTAssertTrue(reasons.contains(.usage(kind, isManual: true)))
+      }
+    }
+    XCTAssertEqual(contentChanges.filter { $0 == .claude }, [.claude])
+    reasons.removeAll()
+    store.refresh(kinds: [.claude], force: true)
+    XCTAssertTrue(reasons.isEmpty)
+    XCTAssertFalse(provider.calls.get().contains { $0.kind == .claude })
+    store.isAdapterMutating = { $0 == .codex }
+    store.refresh(kinds: [.codex], isManual: true)
+    XCTAssertEqual(reasons, [.usage(.codex, isManual: true)])
+  }
+
+  func testManualRefreshJoinsAutomaticFetchAndIgnoresCancelledResults() {
+    let provider = StubHarnessUsageProvider()
+    HarnessUsageProviderFactory.makeOverride = { provider }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { runtime.finalizeForTermination() }
+    let store = runtime.usageStore
+    let joined = AsyncGate()
+    let cancelled = AsyncGate()
+    provider.gates.set([joined, cancelled])
+    store.refresh(kinds: [.codex])
+    pumpMain(until: { joined.hasEntered })
+    var reasons: [HarnessFallbackPolicyChangeReason] = []
+    runtime.onFallbackPolicyChanged = { reasons.append($0) }
+    let refresh = store.refresh(kinds: [.codex], isManual: true)
+    joined.release()
+    Support.awaitMainVoid { await refresh.value }
+    XCTAssertEqual(provider.callCount, 1)
+    XCTAssertEqual(reasons, [.usage(.codex, isManual: true)])
+    reasons.removeAll()
+    let pending = store.refresh(kinds: [.codex], isManual: true)
+    pumpMain(until: { cancelled.hasEntered })
+    store.markTerminating()
+    cancelled.release()
+    Support.awaitMainVoid { await pending.value }
+    store.refresh(kinds: [.claude], isManual: true)
+    XCTAssertTrue(reasons.isEmpty)
+  }
 }

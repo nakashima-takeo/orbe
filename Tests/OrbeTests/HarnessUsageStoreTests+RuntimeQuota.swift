@@ -45,7 +45,7 @@ extension HarnessUsageStoreTests {
 
     store.handleSignal(
       .quotaExceeded(
-        kind: .claude, model: "claude-opus-4-7",
+        kind: .claude, model: "claude-opus-4-7", sessionModelHints: nil,
         detail: exceeded(poolId: "seven_day_opus", resetsAt: baseDate + 3_600)))
 
     let quota = store.quota(for: .claude)
@@ -54,8 +54,9 @@ extension HarnessUsageStoreTests {
     XCTAssertNil(opus.fiveHour, "モデル専用枠に 5 時間枠を作らない")
     XCTAssertEqual(opus.weekly?.status, .exceeded)
     XCTAssertEqual(opus.weekly?.resetsAt, baseDate + 3_600)
-    XCTAssertTrue(quota.exhaustionSummary(forModel: "claude-opus-4-7").isExhausted)
-    XCTAssertFalse(quota.exhaustionSummary(forModel: "claude-sonnet-4-5").isExhausted)
+    XCTAssertTrue(quota.exhaustionSummary(forModel: "claude-opus-4-7", hints: .empty).isExhausted)
+    XCTAssertFalse(
+      quota.exhaustionSummary(forModel: "claude-sonnet-4-5", hints: .empty).isExhausted)
   }
 
   func testRuntimeQuotaExceededFollowsClaudeRateLimitType() throws {
@@ -72,7 +73,7 @@ extension HarnessUsageStoreTests {
       rateLimitType: "seven_day_opus", status: .exceeded, utilization: nil, resetsAt: nil)
     store.handleSignal(
       .quotaExceeded(
-        kind: .claude, model: "claude-opus-4-7",
+        kind: .claude, model: "claude-opus-4-7", sessionModelHints: nil,
         detail: exceeded(resetsAt: baseDate + 7_200, rateLimit: rateLimit)))
 
     let quota = store.quota(for: .claude)
@@ -81,7 +82,8 @@ extension HarnessUsageStoreTests {
     XCTAssertEqual(opus.weekly?.status, .exceeded)
     XCTAssertEqual(opus.weekly?.usedPercent, 100)
     XCTAssertEqual(opus.weekly?.resetsAt, baseDate + 7_200)
-    XCTAssertFalse(quota.exhaustionSummary(forModel: "claude-sonnet-4-5").isExhausted)
+    XCTAssertFalse(
+      quota.exhaustionSummary(forModel: "claude-sonnet-4-5", hints: .empty).isExhausted)
   }
 
   func testUnidentifiedRuntimeQuotaExceededRefetchesWithoutPatching() throws {
@@ -97,7 +99,8 @@ extension HarnessUsageStoreTests {
     store.handleSignal(.quotaCapableSessionConnected(kind: .codex))
     pumpMain(until: { store.quota(for: .codex).state == .unavailable && !store.isAnyRefreshing })
 
-    store.handleSignal(.quotaExceeded(kind: .codex, model: "gpt-5.2", detail: exceeded()))
+    store.handleSignal(
+      .quotaExceeded(kind: .codex, model: "gpt-5.2", sessionModelHints: nil, detail: exceeded()))
 
     XCTAssertNotEqual(store.quota(for: .codex).state, .loaded, "存在しない枠を作らない")
     XCTAssertTrue(store.quota(for: .codex).pools.isEmpty)
@@ -110,7 +113,9 @@ extension HarnessUsageStoreTests {
     let untyped = HarnessACPClaudeRateLimit(
       rateLimitType: nil, status: .exceeded, utilization: 1, resetsAt: nil)
     store.handleSignal(
-      .quotaExceeded(kind: .claude, model: "claude-opus-4-7", detail: exceeded(rateLimit: untyped)))
+      .quotaExceeded(
+        kind: .claude, model: "claude-opus-4-7", sessionModelHints: nil,
+        detail: exceeded(rateLimit: untyped)))
     XCTAssertEqual(store.quota(for: .claude).state, .unavailable, "未接続の claude は取り直さず書き換えない")
     XCTAssertTrue(store.quota(for: .claude).pools.isEmpty)
   }
@@ -130,7 +135,8 @@ extension HarnessUsageStoreTests {
 
     store.handleSignal(
       .quotaExceeded(
-        kind: .codex, model: "gpt-5.2[high]", detail: exceeded(meterId: "secondary")))
+        kind: .codex, model: "gpt-5.2[high]", sessionModelHints: nil,
+        detail: exceeded(meterId: "secondary")))
 
     let pools = store.quota(for: .codex).pools
     XCTAssertEqual(pools.first { $0.id == "codex" }, before.first { $0.id == "codex" })
@@ -160,9 +166,13 @@ extension HarnessUsageStoreTests {
     let overage = HarnessACPClaudeRateLimit(
       rateLimitType: "overage", status: .exceeded, utilization: 1, resetsAt: nil)
     store.handleSignal(
-      .quotaExceeded(kind: .claude, model: "claude-opus-4-7", detail: exceeded(rateLimit: overage)))
+      .quotaExceeded(
+        kind: .claude, model: "claude-opus-4-7", sessionModelHints: nil,
+        detail: exceeded(rateLimit: overage)))
     store.handleSignal(
-      .quotaExceeded(kind: .codex, model: "gpt-5.2", detail: exceeded(poolId: "credits")))
+      .quotaExceeded(
+        kind: .codex, model: "gpt-5.2", sessionModelHints: nil,
+        detail: exceeded(poolId: "credits")))
 
     XCTAssertEqual(store.quota(for: .claude).pools, claudePools)
     XCTAssertEqual(store.quota(for: .claude).overage?.poolId, "extra_usage")
@@ -188,15 +198,19 @@ extension HarnessUsageStoreTests {
     pumpMain(until: { stale.hasEntered })
 
     store.handleSignal(
-      .quotaExceeded(kind: .codex, model: "gpt-5.2", detail: exceeded(poolId: "credits")))
+      .quotaExceeded(
+        kind: .codex, model: "gpt-5.2", sessionModelHints: nil,
+        detail: exceeded(poolId: "credits")))
 
     XCTAssertTrue(stale.wasCancelled, "拒否より前に始めた取得は取り消す")
     let quota = store.quota(for: .codex)
     XCTAssertEqual(quota.overage?.runtimeRejection?.scopedPoolIds, ["codex"])
-    XCTAssertTrue(quota.isRuntimeOverageRejectionActive(forModel: "gpt-5.2", at: wallClock))
+    XCTAssertTrue(
+      quota.isRuntimeOverageRejectionActive(forModel: "gpt-5.2", hints: .empty, at: wallClock))
     XCTAssertFalse(
       quota.isRuntimeOverageRejectionActive(
         forModel: "gpt-5.2",
+        hints: .empty,
         at: try XCTUnwrap(quota.overage?.runtimeRejection?.expiresAt)),
       "失効時刻を過ぎた証跡は効かない")
   }
@@ -210,7 +224,9 @@ extension HarnessUsageStoreTests {
     let overage = HarnessACPClaudeRateLimit(
       rateLimitType: "overage", status: .exceeded, utilization: 1, resetsAt: nil)
     store.handleSignal(
-      .quotaExceeded(kind: .claude, model: "claude-opus-4-7", detail: exceeded(rateLimit: overage)))
+      .quotaExceeded(
+        kind: .claude, model: "claude-opus-4-7", sessionModelHints: nil,
+        detail: exceeded(rateLimit: overage)))
     let rejection = try XCTUnwrap(store.quota(for: .claude).overage?.runtimeRejection)
 
     store.handleSignal(
@@ -251,7 +267,9 @@ extension HarnessUsageStoreTests {
     let fetchesBeforeRejection = liveFetches
 
     store.handleSignal(
-      .quotaExceeded(kind: .codex, model: "gpt-5.2", detail: exceeded(poolId: "credits")))
+      .quotaExceeded(
+        kind: .codex, model: "gpt-5.2", sessionModelHints: nil,
+        detail: exceeded(poolId: "credits")))
     XCTAssertNotNil(store.quota(for: .codex).overage?.runtimeRejection)
 
     pumpMain(until: { !store.isAnyRefreshing })
@@ -307,7 +325,8 @@ extension HarnessUsageStoreTests {
     provider.outcomes.set([.agy: .loaded(pools: [pool("gemini", used: 1)], overage: nil)])
     let store = makeStore(provider)
     finish(store.refresh(kinds: [.agy]))
-    XCTAssertTrue(store.quota(for: .agy).exhaustionSummary(forModel: nil).isExhausted)
+    XCTAssertTrue(
+      store.quota(for: .agy).exhaustionSummary(forModel: nil, hints: .empty).isExhausted)
 
     provider.outcomes.set([.agy: .failed])
     XCTAssertEqual(try value(verify(store, model: nil)), .inconclusive, "取り直しの失敗")

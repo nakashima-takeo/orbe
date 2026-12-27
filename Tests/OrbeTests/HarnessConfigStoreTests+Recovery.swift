@@ -55,7 +55,13 @@ extension HarnessConfigStoreTests {
       (
         "duplicate-candidate",
         "INSERT INTO global_fallback_priority VALUES "
-          + "(1, '[{\"agent\":\"codex\",\"model\":\"m\"},{\"agent\":\"codex\",\"model\":\"m\"}]', 1)"
+          + "(1, '[{\"agent\":\"codex\",\"model\":\"m\"},"
+          + "{\"agent\":\"codex\",\"model\":\"m\",\"note\":\"n\"}]', 1)"
+      ),
+      (
+        "bidi-note",
+        "INSERT INTO global_fallback_priority VALUES "
+          + "(1, '[{\"agent\":\"claude\",\"model\":\"m\",\"note\":\"a\u{202E}b\"}]', 1)"
       ),
       (
         "billing-pool-id",

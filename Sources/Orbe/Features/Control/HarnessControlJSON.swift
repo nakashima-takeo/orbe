@@ -192,7 +192,11 @@ enum HarnessControlJSON {
   }
 
   private static func candidates(_ chain: [HarnessFallbackCandidate]) -> [[String: Any]] {
-    chain.map { ["cli": $0.kind.rawValue, "model": $0.model] }
+    chain.map { candidate in
+      var json: [String: Any] = ["cli": candidate.kind.rawValue, "model": candidate.model]
+      json["note"] = candidate.note
+      return json
+    }
   }
 
   static func priorityList(_ chain: [HarnessFallbackCandidate]) -> [String: Any] {

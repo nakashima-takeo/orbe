@@ -12,7 +12,7 @@ final class WorktreePaletteDataProvider {
   let viewer: GitHubViewer
   var openListsRoot: String?
 
-  var branchPRFetches: [String: BranchPRState] = [:]
+  var branchPRFetches: [GitHubBranchRef: BranchPRFetchState] = [:]
   var worktreeStatuses: [String: WorktreeStatusState] = [:]
   var statusGeneration = 0
   var cleanProbes: [String: WorktreeCleanPostPruneProbe]?
@@ -123,7 +123,7 @@ final class WorktreePaletteDataProvider {
   }
 
   private var baseFacts: WorktreeBaseFacts {
-    let known = Set((facts.localBranches + facts.remoteBranches).map(\.name))
+    let known = Set(facts.localBranches.map(\.name)).union(facts.remoteBranches.map(\.name))
     return WorktreeBaseFacts(
       previous: previousBase.flatMap { known.contains($0) ? $0 : nil },
       defaultBranch: facts.defaultBranchName,

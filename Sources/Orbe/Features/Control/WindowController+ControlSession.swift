@@ -2,7 +2,8 @@ import AppKit
 import OrbeSessionLog
 
 extension WindowController {
-  func controlRestoreSessions(sessionIds: [String]) -> Result<Any, ControlError> {
+  func controlRestoreSessions(sessionIds: [String], openedByJob: Bool) -> Result<Any, ControlError>
+  {
     guard !isTerminatingHarness else {
       return .failure(ControlServer.applicationTerminating)
     }
@@ -25,7 +26,7 @@ extension WindowController {
           TabState(
             cwd: last.cwd,
             agent: AgentSession(command: last.agent.command, sessionId: last.agent.sessionId),
-            explicitTitle: nil),
+            openedByJob: openedByJob, explicitTitle: nil),
           intoWorkspaceAt: index)
       else {
         return .failure(ControlServer.applicationTerminating)

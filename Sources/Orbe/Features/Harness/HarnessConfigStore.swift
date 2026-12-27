@@ -3,6 +3,7 @@ import Observation
 
 enum HarnessConfigChangeKind: Equatable, Sendable {
   case fallbackPriorities
+  case fallbackPriorityNotes
   case reservedPools
   case manualSelection
   case trust

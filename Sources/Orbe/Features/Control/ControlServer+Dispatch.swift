@@ -128,7 +128,9 @@ extension ControlServer {
       return conn.respond(id: id, result: .failure(error))
     }
     launchAgent(id: id, conn: conn, timeoutMs: timeoutMs) {
-      $0.controlSpawnAgent(command: command, workspaceId: workspaceId, cwd: cwd, prompt: prompt)
+      $0.controlSpawnAgent(
+        command: command, workspaceId: workspaceId, cwd: cwd, prompt: prompt,
+        openedByJob: p.fromJob)
     }
   }
 
@@ -150,7 +152,8 @@ extension ControlServer {
     }
     launchAgent(id: id, conn: conn, timeoutMs: timeoutMs) {
       $0.controlResumeAgent(
-        command: command, sessionId: sessionId, workspaceId: workspaceId, cwd: cwd)
+        command: command, sessionId: sessionId, workspaceId: workspaceId, cwd: cwd,
+        openedByJob: p.fromJob)
     }
   }
 
@@ -161,7 +164,7 @@ extension ControlServer {
     guard !ids.isEmpty, ids.count <= SessionLogLimits.restoreMaxIds,
       ids.allSatisfy(AgentSessionId.isSafe)
     else { throw p.invalid("sessionIds") }
-    return target.controlRestoreSessions(sessionIds: ids)
+    return target.controlRestoreSessions(sessionIds: ids, openedByJob: p.fromJob)
   }
 
   static func configList(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
@@ -185,7 +188,7 @@ extension ControlServer {
   {
     let name = try p.string("name")
     return target.controlCreateWorkspace(
-      name: name, rootPath: try p.optionalAbsolutePath("rootPath"))
+      name: name, rootPath: try p.optionalAbsolutePath("rootPath"), openedByJob: p.fromJob)
   }
 
   static func renameWorkspace(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)

@@ -27,8 +27,16 @@ extension WindowController {
       if self.model.overlay == .none {
         self.focusSelection()
       } else {
-        self.model.focusCurrentOverlayField()
+        self.focusCurrentOverlay()
       }
+    }
+  }
+
+  private func focusCurrentOverlay() {
+    if model.overlay == .updateChanges {
+      window.makeFirstResponder(nil)
+    } else {
+      model.focusCurrentOverlayField()
     }
   }
 
@@ -88,10 +96,7 @@ extension WindowController {
     p.onDismiss = { [weak self] in self?.dismissPalette() }
     model.workspacePalette = p
     model.overlay = .workspacePalette
-    reloadPalette()
-    p.selectActiveRow()
-    p.focus()
-    reconfirmFocusNextTick()
+    reloadPalette(resetToActive: true)
   }
 
   func showWorkspaceCreate(name: String?) {
@@ -110,7 +115,7 @@ extension WindowController {
     reconfirmFocusNextTick()
   }
 
-  func reloadPalette() {
+  func reloadPalette(resetToActive: Bool = false) {
     let items = workspaces.enumerated().map { entry in
       WorkspacePaletteModel.Item(
         index: entry.offset, name: entry.element.name,
@@ -129,7 +134,7 @@ extension WindowController {
       if ta != tb { return ta > tb }
       return a.offset < b.offset
     }
-    model.workspacePalette?.setItems(order.map { items[$0.offset] })
+    model.workspacePalette?.setItems(order.map { items[$0.offset] }, resetToActive: resetToActive)
     if model.overlay == .workspacePalette { reconfirmFocusNextTick() }
   }
 
@@ -193,7 +198,7 @@ extension WindowController {
     if model.overlay == .none {
       focusSelection()
     } else {
-      model.focusCurrentOverlayField()
+      focusCurrentOverlay()
     }
   }
 

@@ -47,16 +47,44 @@ extension WindowController {
   }
 
   func controlHarnessPrioritySet(chain: [HarnessFallbackCandidate]) -> Result<Any, ControlError> {
+    harnessPriorityWrite { _ in .success(chain) }
+  }
+
+  func controlHarnessPriorityNoteSet(key: HarnessFallbackCandidateKey, note: String?)
+    -> Result<Any, ControlError>
+  {
+    harnessPriorityWrite { stored in
+      guard let index = stored.firstIndex(where: { $0.key == key }) else {
+        return .failure(
+          ControlError(
+            code: -32004,
+            message: "candidate not found in priority list: \(key.kind.rawValue):\(key.model)"))
+      }
+      var chain = stored
+      chain[index] = HarnessFallbackCandidate(kind: key.kind, model: key.model, note: note)
+      return .success(chain)
+    }
+  }
+
+  private func harnessPriorityWrite(
+    _ update:
+      @MainActor ([HarnessFallbackCandidate])
+      -> Result<[HarnessFallbackCandidate], ControlError>
+  ) -> Result<Any, ControlError> {
     guard !isTerminatingHarness else { return .failure(ControlServer.applicationTerminating) }
     return MainActor.assumeIsolated {
       let store = harnessConfigStore
       guard store.isAvailable else { return .failure(Self.harnessConfigUnavailable(store)) }
-      do {
-        try store.setGlobalFallbackPriority(chain)
-      } catch {
-        return .failure(Self.harnessConfigFailure(error, store))
+      switch update(store.snapshot().globalFallbackPriority) {
+      case .failure(let error): return .failure(error)
+      case .success(let chain):
+        do {
+          try store.setGlobalFallbackPriority(chain)
+        } catch {
+          return .failure(Self.harnessConfigFailure(error, store))
+        }
+        return .success(HarnessControlJSON.prioritySet(store.snapshot().globalFallbackPriority))
       }
-      return .success(HarnessControlJSON.prioritySet(chain))
     }
   }
 

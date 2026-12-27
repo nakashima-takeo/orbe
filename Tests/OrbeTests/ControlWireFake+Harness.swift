@@ -9,6 +9,7 @@ enum FakeHarnessCall: Equatable {
   case roleList(workspaceId: UUID?, dir: String?)
   case priorityList
   case prioritySet(chain: [HarnessFallbackCandidate])
+  case priorityNoteSet(key: HarnessFallbackCandidateKey, note: String?)
   case trustList
   case trustRevoke(path: String, kind: HarnessRepositoryScopeKind?)
 }
@@ -43,6 +44,13 @@ extension FakeControlTarget {
 
   func controlHarnessPrioritySet(chain: [HarnessFallbackCandidate]) -> Result<Any, ControlError> {
     harnessCalls.append(.prioritySet(chain: chain))
+    return outcome(["ok": true, "chain": [Any]()])
+  }
+
+  func controlHarnessPriorityNoteSet(key: HarnessFallbackCandidateKey, note: String?)
+    -> Result<Any, ControlError>
+  {
+    harnessCalls.append(.priorityNoteSet(key: key, note: note))
     return outcome(["ok": true, "chain": [Any]()])
   }
 

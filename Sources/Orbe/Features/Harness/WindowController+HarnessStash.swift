@@ -37,29 +37,4 @@ extension WindowController {
       popover.commitEditing()
     }
   }
-
-  func unsavedStashCount(in tabs: [WorkspaceTab]) -> Int {
-    MainActor.assumeIsolated {
-      tabs.compactMap(\.harnessBody).reduce(0) {
-        $0
-          + harnessConversationStore.unsavedStashCount(
-            conversationId: $1.conversationId.uuidString)
-      }
-    }
-  }
-
-  func confirmDiscardStash(
-    count: Int, then proceed: @escaping () -> Void, onCancel: @escaping () -> Void
-  ) {
-    MainActor.assumeIsolated {
-      HarnessCloseGate.stashAlert(count: count, language: localization.language)
-        .beginSheetModal(for: window) { response in
-          if HarnessCloseGate.shouldProceed(response) {
-            proceed()
-          } else {
-            onCancel()
-          }
-        }
-    }
-  }
 }

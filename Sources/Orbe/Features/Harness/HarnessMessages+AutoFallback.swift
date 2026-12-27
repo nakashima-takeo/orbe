@@ -37,6 +37,7 @@ extension HarnessMessages {
   static let fallbackDisabledUnavailableReason =
     "指定された CLI・モデルが利用枠の上限に達しているか利用できないため、子セッションを開始できませんでした。"
   static let autoFallbackSwitchFailedReason = "自動引き継ぎの切り替えに失敗しました。"
+  static let requiredModelMismatch = "指定したモデルが適用されていません。"
 
   static func autoFallbackModelNotInOptions(_ model: String) -> String {
     "モデル \(model) は CLI のモデル一覧にありません。"

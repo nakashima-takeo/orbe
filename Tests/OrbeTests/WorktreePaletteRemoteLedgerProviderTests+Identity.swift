@@ -63,7 +63,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
 
     XCTAssertEqual(provider.branchPRStates["a"], .failed, "確かめられない remote へ push する行")
     XCTAssertEqual(provider.branchPRStates["u"], .failed, "URL の remote へ push する行")
-    XCTAssertEqual(calls("H"), ["b"], "確かめられない行は問い合わせない")
+    XCTAssertEqual(calls("H"), ["me:b"], "push 先を確認できたブランチのみ取得")
     XCTAssertEqual(
       provider.branchPRStates["b"],
       .loaded([

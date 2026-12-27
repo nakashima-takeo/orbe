@@ -29,6 +29,9 @@ struct HarnessPromptPreviewSummaryCard: View {
         summaryRow(
           label: l10n.string(.settingsHarnessPreviewLayerOrbe),
           value: repositoryExtensionsStatus)
+        summaryRow(
+          label: l10n.string(.settingsHarnessPreviewLayerModelPriority),
+          value: modelPriorityStatus)
       }
 
       Rectangle()
@@ -129,6 +132,14 @@ struct HarnessPromptPreviewSummaryCard: View {
     case .trustedAsWorkspace, .trusted: l10n.string(.settingsHarnessExtTrusted)
     case .untrusted: l10n.string(.settingsHarnessPreviewOrbeUntrusted)
     }
+  }
+
+  private var modelPriorityStatus: String {
+    let count = model.preview.modelPriorityNoteCount
+    guard count > 0 else { return l10n.string(.settingsHarnessPreviewUnset) }
+    return l10n.plural(
+      count, one: .settingsHarnessPreviewModelNotesOne,
+      other: .settingsHarnessPreviewModelNotesOther)
   }
 
   private var catalogSummaryLine: some View {

@@ -24,9 +24,7 @@ final class SurfaceStackGlideTests: EngineTestCase {
     let b = try openForStack(lines, wraps: !longLine)
     let lead = BoxZone(height: 100)
     let mid = BoxZone(height: 100)
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
-    stack.place.reduceMotion = false
-    stack.view.appearance = NSAppearance(named: .darkAqua)
+    let stack = makeSurfaceStack()
     stack.viewStateDidChange(
       size: CGSize(width: 800, height: 600), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)

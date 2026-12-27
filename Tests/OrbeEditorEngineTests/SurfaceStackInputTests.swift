@@ -144,7 +144,7 @@ final class SurfaceStackInputTests: EngineTestCase {
       }
     }
 
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let stack = makeSurfaceStack()
     let zone = SwappableZone()
     zone.redraw = { stack.redrawZone($0) }
     let window = PointerWindow(

@@ -68,7 +68,7 @@ extension HarnessModelCatalogTests {
     XCTAssertEqual(fallbackCache.options.map(\.value), ["cached-claude"])
   }
 
-  func testResolveOptionsPrioritizesCurrentHubChildAndMostRecentlyUpdatedActiveHub() throws {
+  func testResolveOptionsPrioritizesCurrentHubChildThenLatestModelObservation() throws {
     try Support.stageBundledOrbeMcp()
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -80,10 +80,6 @@ extension HarnessModelCatalogTests {
       registry: registry, kind: .codex, script: customScript, modelId: "older-codex")
     let newerCodexHub = try openCatalogHub(
       registry: registry, kind: .codex, script: customScript, modelId: "newer-codex")
-    newerCodexHub.submitHuman("bump-newer")
-    Support.waitForOutcomes(in: newerCodexHub, sessionId: "s1", atLeast: 1)
-    XCTAssertGreaterThan(newerCodexHub.updatedAt, olderCodexHub.updatedAt)
-
     let currentClaudeHub = try openClaudeHubWithCodexWorker(
       registry: registry, codexScript: customScript, codexModelId: "child-codex")
 
@@ -97,7 +93,7 @@ extension HarnessModelCatalogTests {
     XCTAssertGreaterThan(olderCodexHub.updatedAt, newerCodexHub.updatedAt)
     let afterBump = HarnessModelCatalog.resolveOptions(
       for: .codex, hubRegistry: registry, currentHub: currentClaudeHub)
-    XCTAssertEqual(afterBump.options.map(\.value), ["older-codex"])
+    XCTAssertEqual(afterBump.options.map(\.value), ["newer-codex"])
 
     let spawnLine = try Support.toolLine(
       "Agent", ["role": "codex-worker", "prompt": "hold-permission"])

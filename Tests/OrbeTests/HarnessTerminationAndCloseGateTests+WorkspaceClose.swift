@@ -60,27 +60,32 @@ extension HarnessTerminationAndCloseGateTests {
     let ws2 = wc.workspaces[1]
     let (hub2, _) = try attachBusyHub(
       to: ws2.tabs[0], in: wc, workspace: ws2, permissionTitle: "c-ws")
-    let ws2Idx = try XCTUnwrap(wc.workspaces.firstIndex { $0 === ws2 })
-    wc.closeWorkspace(ws2Idx, origin: .gesture)
+    wc.showWorkspacePalette()
+    nextTurn()
+    try wc.requestWorkspaceCloseFromPalette(ws2.name)
     let wsSheet = try XCTUnwrap(wc.window.attachedSheet)
     wc.window.endSheet(wsSheet, returnCode: .alertSecondButtonReturn)
+    try wc.assertWorkspacePaletteRefocused()
+    try wc.assertCloseSelected(for: ws2.name)
     XCTAssertFalse(wc.isConfirmingClose)
     XCTAssertFalse(hub2.isClosing, "キャンセル時はハブを停止しない")
     XCTAssertTrue(wc.workspaces.contains { $0 === ws2 }, "キャンセル時は WS が残る")
 
-    wc.closeWorkspace(ws2Idx, origin: .gesture)
+    try XCTUnwrap(wc.model.workspacePalette).render.onActivate()
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
     XCTAssertFalse(wc.workspaces.contains { $0 === ws2 }, "再削除できる")
   }
 
   func testGestureCloseWorkspaceTwoStageDoesNotSaveDiscardedDocumentAndSavesSecond() throws {
     try repo.write("b.txt", "orig-b\n")
-    let wc = try restoreWorkspaces([
-      WorkspaceState(name: "keep", rootPath: repo.root, activeTab: 0, tabs: []),
-      WorkspaceState(
-        name: "target", rootPath: repo.root, activeTab: 0,
-        tabs: [.harness(cwd: repo.root, conversationId: UUID())]),
-    ])
+    let wc = try restoreWorkspaces(
+      [
+        WorkspaceState(name: "origin", rootPath: repo.root, activeTab: 0, tabs: []),
+        WorkspaceState(
+          name: "target", rootPath: repo.root, activeTab: 0,
+          tabs: [.harness(cwd: repo.root, conversationId: UUID())]),
+        WorkspaceState(name: "keep", rootPath: repo.root, activeTab: 0, tabs: []),
+      ], active: 2)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
@@ -92,19 +97,25 @@ extension HarnessTerminationAndCloseGateTests {
     let docA = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
     edit(docA, "DISCARD-")
 
-    wc.closeWorkspace(1, origin: .gesture)
+    wc.showWorkspacePalette()
+    nextTurn()
+    try wc.requestWorkspaceCloseFromPalette(target.name)
+    try wc.assertCloseSelected(for: target.name)
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
     let busySheet = try XCTUnwrap(wc.window.attachedSheet, "WS 削除でも 2 枚目ハーネス確認が出る")
+    try wc.assertCloseSelected(for: target.name)
     let docB = try tab.group.editor.open(repo.url("b.txt"), as: .pinned)
     edit(docB, "SAVE-")
     wc.window.endSheet(busySheet, returnCode: .alertFirstButtonReturn)
 
     let reconfirm = try XCTUnwrap(wc.window.attachedSheet, "新規未保存文書 B の再確認シートが出る")
+    try wc.assertCloseSelected(for: target.name)
     wc.window.endSheet(reconfirm, returnCode: .alertFirstButtonReturn)
 
     XCTAssertEqual(try String(contentsOf: repo.url("a.txt"), encoding: .utf8), "one\n")
     XCTAssertEqual(try String(contentsOf: repo.url("b.txt"), encoding: .utf8), "SAVE-orig-b\n")
     XCTAssertFalse(wc.workspaces.contains { $0 === target })
+    try wc.assertActiveWorkspaceSelected()
   }
 
   func testGestureCloseWorkspaceReconfirmsAfterSaveAndAfterDiscardEdits() throws {

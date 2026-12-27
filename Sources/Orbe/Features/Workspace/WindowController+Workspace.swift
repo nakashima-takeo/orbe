@@ -21,11 +21,11 @@ extension WindowController {
   }
 
   @discardableResult
-  func createWorkspace(name: String, rootPath: String) -> UUID? {
+  func createWorkspace(name: String, rootPath: String, openedByJob: Bool = false) -> UUID? {
     let trimmed = name.trimmingCharacters(in: .whitespaces)
     guard !trimmed.isEmpty else { return nil }
     store.createWorkspace(name: trimmed, rootPath: rootPath)
-    openTab(workspaceIndex: activeWorkspace, cwd: current.rootPath)
+    openTab(workspaceIndex: activeWorkspace, cwd: current.rootPath, openedByJob: openedByJob)
     applyActiveWorkspaceConfig()
     return store.current.id
   }
@@ -69,7 +69,7 @@ extension WindowController {
           else { return nil }
           let unsaved = self.store.groups(in: workspace).flatMap { $0.unsavedDocuments() }
           return GestureCloseState(
-            unsaved: unsaved, unsavedStashCount: self.unsavedStashCount(in: workspace.tabs),
+            unsaved: unsaved,
             busyHarnessCount: self.activeOrWaitingHarnessCount(in: workspace),
             jobs: self.jobsToConfirm?(workspace.id) ?? HarnessCloseGate.WorkspaceJobs())
         },
@@ -79,7 +79,7 @@ extension WindowController {
           else { return }
           self.performCloseWorkspace(currentIndex, origin: .gesture)
         }
-      ), closing: workspace.tabs)
+      ))
   }
 
   private func performCloseWorkspace(_ index: Int, origin: TabCloseOrigin) {
@@ -105,7 +105,7 @@ extension WindowController {
     case .backgroundChanged:
       refreshChrome()
     }
-    reloadPalette()
+    reloadPalette(resetToActive: origin == .gesture)
     scheduleSave()
     collectCustomSoundGarbage()
   }

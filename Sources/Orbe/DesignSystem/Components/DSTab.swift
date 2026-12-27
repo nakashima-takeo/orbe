@@ -7,6 +7,7 @@ struct DSTab: View {
   var stateGlyph: AgentStateIcon.Kind?
   var stateSymbol: String?
   var mark: MarkGlyphKind?
+  var trailingMark: MarkGlyphKind?
   var padX: CGFloat = Theme.Space.step
   var action: () -> Void = {}
   var onMiddleClick: () -> Void = {}
@@ -25,7 +26,8 @@ struct DSTab: View {
   @FocusState private var focused: Bool
   @State private var didFocus = false
 
-  private let glyphSize: CGFloat = 12
+  static let glyphSize: CGFloat = 12
+  static let trailingMarkSize: CGFloat = 10
 
   private var selected: Bool { active || editing }
   private var inverted: Bool { selected && !receded }
@@ -36,6 +38,10 @@ struct DSTab: View {
   private var titleColor: Color {
     selected ? selectedText : receded ? Color.theme.textMuted : Color.theme.textSecondary
   }
+  private var trailingMarkColor: Color {
+    guard selected else { return titleColor }
+    return receded ? Color.theme.textSecondary : Color.theme.textSecondaryInverse
+  }
 
   var body: some View {
     HStack(spacing: Theme.Space.note) {
@@ -44,7 +50,7 @@ struct DSTab: View {
       }
       if let stateGlyph {
         StatusGlyphView(
-          kind: stateGlyph, size: glyphSize, workingStroke: 1.6,
+          kind: stateGlyph, size: Self.glyphSize, workingStroke: 1.6,
           color: inverted ? stateGlyph.inverseColor : nil,
           checkStroke: inverted ? Color.theme.textPrimary : nil,
           symbol: stateSymbol)
@@ -57,6 +63,9 @@ struct DSTab: View {
           .foregroundStyle(titleColor)
           .lineLimit(1)
           .truncationMode(.tail)
+      }
+      if let trailingMark {
+        MarkGlyph(kind: trailingMark, width: Self.trailingMarkSize, color: trailingMarkColor)
       }
     }
     .padding(.horizontal, padX)

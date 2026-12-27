@@ -16,12 +16,15 @@ struct HarnessLocalPathReference: Equatable, Sendable {
     {
       return (String(text[..<hash]), lines)
     }
-    return splitColonSuffix(text) ?? (text, nil)
+    if let split = splitColonSuffix(text) {
+      return (split.path, split.lines)
+    }
+    return (text, nil)
   }
 
-  private static func splitColonSuffix(
+  static func splitColonSuffix(
     _ text: String
-  ) -> (path: String, lines: UntrustedLink.LineTarget?)? {
+  ) -> (path: String, lines: UntrustedLink.LineTarget)? {
     guard let colon = text.lastIndex(of: ":"), colon > text.startIndex else { return nil }
     var path = text[..<colon]
     var start = text[text.index(after: colon)...]
