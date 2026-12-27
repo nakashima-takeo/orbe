@@ -356,6 +356,7 @@ extension HarnessMarkdownLinkTests {
       ("file:///tmp/（旧：1）/etc/hosts", ["file:///tmp/（旧：1）/etc/hosts → /tmp/（旧：1）/etc/hosts"]),
       ("file://（例：file:///tmp/a.txt）", ["file:///tmp/a.txt → /tmp/a.txt"]),
       ("file://の利用例「file:///tmp/a.txt」", ["file:///tmp/a.txt → /tmp/a.txt"]),
+      ("file://の利用例「file://server」「file:///tmp/a.txt」", ["file:///tmp/a.txt → /tmp/a.txt"]),
       ("file://（例:file:///tmp/a.txt）", ["file:///tmp/a.txt → /tmp/a.txt"]),
       ("file:///tmp/（A、B）%09x.txt", []),
       (
@@ -376,12 +377,15 @@ extension HarnessMarkdownLinkTests {
       XCTAssertEqual(localPaths(in: text), expected, text)
     }
 
+    let nestedWebNote = "file://の例「file://localhost」と「https://example.org」"
+    XCTAssertEqual(webLinks(in: nestedWebNote), ["https://example.org → https://example.org"])
+    XCTAssertEqual(localPaths(in: nestedWebNote), [])
+
     let remoteBracketCases = [
       "file://remote（検証）/etc/hosts",
       "file://（ホスト名）/etc/hosts",
       "file://remote（検証）/docs/a.html?next=https://example.org",
       "file://test\u{0D4E}/（A、B）/etc/hosts",
-      "file://remote（file://server）/etc/hosts",
     ]
     for text in remoteBracketCases {
       XCTAssertEqual(localPaths(in: text), [], text)

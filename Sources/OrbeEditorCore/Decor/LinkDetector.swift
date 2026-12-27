@@ -55,11 +55,6 @@ public enum LinkDetector {
     return false
   }
 
-  private enum BodyScanResult {
-    case end(String.Index)
-    case resumeAt(String.Index)
-  }
-
   public static func links(in line: String, schemes: Schemes) -> [Link] {
     guard !schemes.isEmpty else { return [] }
     var result: [Link] = []
@@ -69,24 +64,20 @@ public enum LinkDetector {
         index = line.index(after: index)
         continue
       }
-      switch scanBodyEnd(in: line, from: matched.body, kind: matched.kind, schemes: schemes) {
-      case .resumeAt(let next):
-        index = next
-      case .end(let end):
-        guard end > matched.body else {
-          index = line.index(after: index)
-          continue
-        }
-        if let candidate = validatedCandidate(
-          line[index..<end], bodyStart: matched.body, kind: matched.kind)
-        {
-          let raw = String(candidate)
-          let start = line.utf16.distance(from: line.startIndex, to: candidate.startIndex)
-          result.append(
-            Link(range: NSRange(location: start, length: candidate.utf16.count), raw: raw))
-        }
-        index = end
+      let end = scanBodyEnd(in: line, from: matched.body, kind: matched.kind, schemes: schemes)
+      guard end > matched.body else {
+        index = line.index(after: index)
+        continue
       }
+      if let candidate = validatedCandidate(
+        line[index..<end], bodyStart: matched.body, kind: matched.kind)
+      {
+        let raw = String(candidate)
+        let start = line.utf16.distance(from: line.startIndex, to: candidate.startIndex)
+        result.append(
+          Link(range: NSRange(location: start, length: candidate.utf16.count), raw: raw))
+      }
+      index = end
     }
     return result
   }
@@ -137,19 +128,17 @@ public enum LinkDetector {
 
   private static func scanBodyEnd(
     in text: String, from start: String.Index, kind: SchemeKind, schemes: Schemes
-  ) -> BodyScanResult {
+  ) -> String.Index {
     if kind == .mailto {
-      return .end(scanMailtoBodyEnd(in: text, from: start, schemes: schemes))
+      return scanMailtoBodyEnd(in: text, from: start, schemes: schemes)
     }
     enum FileSection { case authority, path, suffix }
     var end = start
     var brackets = BracketDepths()
     var section: FileSection = kind == .file ? .authority : .suffix
     while end < text.endIndex {
-      if section == .authority,
-        let next = nestedSchemeResumeTarget(in: text, at: end, schemes: schemes)
-      {
-        return .resumeAt(next)
+      if section == .authority, schemeEnd(text, at: end, schemes: schemes) != nil {
+        break
       }
       let character = text[end]
       guard
@@ -173,7 +162,7 @@ public enum LinkDetector {
       }
       end = text.index(after: end)
     }
-    return .end(end)
+    return end
   }
 
   private static func validatedCandidate(
@@ -214,6 +203,31 @@ public enum LinkDetector {
     return matchScheme(line, at: index, firstByte: firstByte, schemes: schemes)
   }
 
+  private static func matchScheme(
+    _ line: String, at index: String.Index, firstByte: UInt8, schemes: Schemes
+  ) -> (body: String.Index, kind: SchemeKind)? {
+    let rest = line[index...]
+    switch firstByte {
+    case 0x48, 0x68:
+      guard schemes.contains(.web) else { return nil }
+      if let body = matchASCIIPrefix("https://", in: rest) { return (body, .web) }
+      if let body = matchASCIIPrefix("http://", in: rest) { return (body, .web) }
+    case 0x4D, 0x6D:
+      guard schemes.contains(.mailto), let body = matchASCIIPrefix("mailto:", in: rest) else {
+        return nil
+      }
+      return (body, .mailto)
+    case 0x66:
+      guard schemes.contains(.file), rest.hasPrefix("file://") else { return nil }
+      let body = line.index(index, offsetBy: 7)
+      if body == line.endIndex || !line.unicodeScalars[body].properties.isGraphemeExtend {
+        return (body, .file)
+      }
+    default: break
+    }
+    return nil
+  }
+
   private static func matchASCIIPrefix(
     _ lowerPrefix: StaticString, in text: Substring
   ) -> String.Index? {
@@ -241,78 +255,4 @@ public enum LinkDetector {
   }
 
   private static let closers: [Character: Character] = [")": "(", "]": "[", "}": "{"]
-}
-
-extension LinkDetector {
-  private static func matchScheme(
-    _ line: String, at index: String.Index, firstByte: UInt8, schemes: Schemes
-  ) -> (body: String.Index, kind: SchemeKind)? {
-    let rest = line[index...]
-    switch firstByte {
-    case 0x48, 0x68:
-      guard schemes.contains(.web) else { return nil }
-      if let body = matchASCIIPrefix("https://", in: rest) { return (body, .web) }
-      if let body = matchASCIIPrefix("http://", in: rest) { return (body, .web) }
-    case 0x4D, 0x6D:
-      guard schemes.contains(.mailto), let body = matchASCIIPrefix("mailto:", in: rest) else {
-        return nil
-      }
-      return (body, .mailto)
-    case 0x66:
-      guard schemes.contains(.file), rest.hasPrefix("file://") else { return nil }
-      let body = line.index(index, offsetBy: 7)
-      if body == line.endIndex || !line.unicodeScalars[body].properties.isGraphemeExtend {
-        return (body, .file)
-      }
-    default: break
-    }
-    return nil
-  }
-
-  private static func nestedSchemeResumeTarget(
-    in text: String, at position: String.Index, schemes: Schemes
-  ) -> String.Index? {
-    guard let nested = schemeEnd(text, at: position, schemes: schemes) else { return nil }
-    if nested.kind != .file {
-      return position
-    }
-    return nextValidSchemeInAuthority(
-      in: text, nestedStart: position, nestedBody: nested.body, schemes: schemes)
-  }
-
-  private static func nextValidSchemeInAuthority(
-    in text: String, nestedStart: String.Index, nestedBody: String.Index, schemes: Schemes
-  ) -> String.Index? {
-    var candidateStart = nestedStart
-    var cursor = nestedBody
-    var brackets = BracketDepths()
-    while cursor < text.endIndex {
-      if let deeper = schemeEnd(text, at: cursor, schemes: schemes) {
-        if deeper.kind != .file {
-          return cursor
-        }
-        candidateStart = cursor
-        cursor = deeper.body
-        brackets = BracketDepths()
-        continue
-      }
-      let character = text[cursor]
-      guard
-        brackets.advance(
-          character, allowsNonASCIIBrackets: true, allowsNonASCIIPunctuationInBrackets: false)
-      else {
-        return nil
-      }
-      for scalar in character.unicodeScalars {
-        if scalar == "?" || scalar == "#" {
-          return nil
-        }
-        if scalar == "/" {
-          return candidateStart
-        }
-      }
-      cursor = text.index(after: cursor)
-    }
-    return nil
-  }
 }

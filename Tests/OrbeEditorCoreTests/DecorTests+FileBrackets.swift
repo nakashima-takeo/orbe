@@ -113,11 +113,10 @@ extension DecorTests {
       ("file://の利用例「file:///tmp/a.txt」", ["file:///tmp/a.txt"]),
       ("file://（例:file:///tmp/a.txt）", ["file:///tmp/a.txt"]),
       ("file://（例:file://localhost/tmp/a.txt）", ["file://localhost/tmp/a.txt"]),
-      ("file://remote（file://server）/etc/hosts", ["file://remote（file://server）/etc/hosts"]),
-      (
-        "file://remote（file://a（file://b））/etc/hosts",
-        ["file://remote（file://a（file://b））/etc/hosts"]
-      ),
+      ("file://（例:file://server、https://example.org）", ["https://example.org"]),
+      ("file://の例「file://localhost」と「https://example.org」", ["https://example.org"]),
+      ("file://の利用例「file://server」「file:///tmp/a.txt」", ["file:///tmp/a.txt"]),
+      ("file://の利用例「file://remote（検証）/etc/hosts」", ["file://remote（検証）/etc/hosts"]),
       ("file://（例:file://利用例「file:///tmp/a.txt」）", ["file:///tmp/a.txt"]),
       ("file://の説明https://example.org", ["https://example.org"]),
       ("file://file:///tmp/a.txt", ["file:///tmp/a.txt"]),
@@ -131,10 +130,6 @@ extension DecorTests {
 
     let repeatedOpenSchemes = String(repeating: "file://（", count: 2_000) + "/tmp/a.txt"
     XCTAssertEqual(urls(repeatedOpenSchemes, schemes: allSchemes), ["file://（/tmp/a.txt"])
-
-    let repeatedInvalidNested =
-      String(repeating: "file://remote（file://server）", count: 2_000) + "/etc/hosts"
-    XCTAssertEqual(urls(repeatedInvalidNested, schemes: allSchemes), [repeatedInvalidNested])
   }
 
   func testRegionalIndicatorAuthorityScalesLinearly() {
