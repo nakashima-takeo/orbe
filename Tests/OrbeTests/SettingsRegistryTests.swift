@@ -97,9 +97,9 @@ final class SettingsRegistryTests: OrbeTestCase {
   }
 
   func testNotificationSoundDomainIncludesCustom() {
-    guard case .enumeration(let values, _) = SettingsRegistry.descriptor(.notificationSound).domain
+    guard case .enumeration(let values) = SettingsRegistry.descriptor(.notificationSound).domain
     else { return XCTFail("notification-sound の domain は enumeration") }
-    XCTAssertEqual(values(), NotificationSound.allCases.map(\.rawValue) + ["custom"])
+    XCTAssertEqual(values, NotificationSound.allCases.map(\.rawValue) + ["custom"])
     XCTAssertNil(
       SettingsRegistry.descriptor(.notificationSound).domain.validate("no-such-sound"),
       "値域外は拒否する")
@@ -120,11 +120,11 @@ final class SettingsRegistryTests: OrbeTestCase {
         }
       case .drillIn:
         switch d.domain {
-        case .enumeration, .stringMap, .pathTemplate, .launchCommand, .intChoices: break
-        default:
-          return XCTFail(
-            "\(d.id): activation=drillIn は domain=enumeration|stringMap|pathTemplate|launchCommand|intChoices 必須"
-          )
+        case .enumeration, .fontFamily, .openEnumeration, .stringMap, .customSoundSource,
+          .pathTemplate, .launchCommand, .intChoices:
+          break
+        case .intRange, .toggle:
+          return XCTFail("\(d.id) の drillIn と \(d.domain) の不一致")
         }
       }
     }

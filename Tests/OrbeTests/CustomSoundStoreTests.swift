@@ -28,8 +28,8 @@ final class CustomSoundStoreTests: OrbeTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: dir.path), "参照時に作られる")
   }
 
-  func testUrlRejectsPathEscapes() {
-    for bad in ["", "..", "../evil.wav", "sub/evil.wav"] {
+  func testUrlRejectsInvalidFileNames() {
+    for bad in ["", "  ", ".", "..", "../evil.wav", "sub/evil.wav", "/\u{301}a", "a\n.wav", "a\0"] {
       XCTAssertNil(CustomSoundStore.url(for: bad), bad)
     }
   }
