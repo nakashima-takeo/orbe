@@ -373,5 +373,16 @@ extension HarnessMarkdownLinkTests {
     for (text, expected) in cases {
       XCTAssertEqual(localPaths(in: text), expected, text)
     }
+
+    let remoteBracketCases = [
+      "file://remote（検証）/etc/hosts",
+      "file://（ホスト名）/etc/hosts",
+      "file://remote（検証）/docs/a.html?next=https://example.org",
+      "file://test\u{0D4E}/（A、B）/etc/hosts",
+    ]
+    for text in remoteBracketCases {
+      XCTAssertEqual(localPaths(in: text), [], text)
+      XCTAssertEqual(webLinks(in: text), [], text)
+    }
   }
 }

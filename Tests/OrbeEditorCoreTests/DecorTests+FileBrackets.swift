@@ -3,9 +3,15 @@ import XCTest
 @testable import OrbeEditorCore
 
 extension DecorTests {
-  func testFileURLBalancesFullwidthBracketsInPathOnlyWhileWebAndMailtoStop() {
+  func testFileURLBalancesFullwidthBracketsBeforeSuffixWhileWebAndMailtoStop() {
     let balancedCases: [(String, [String])] = [
       ("file:///tmp/（…）/etc/hosts", ["file:///tmp/（…）/etc/hosts"]),
+      ("file://remote（検証）/etc/hosts", ["file://remote（検証）/etc/hosts"]),
+      ("file://（ホスト名）/etc/hosts", ["file://（ホスト名）/etc/hosts"]),
+      (
+        "file://remote（検証）/docs/a.html?next=https://example.org",
+        ["file://remote（検証）/docs/a.html?next=https://example.org"]
+      ),
       ("file:///tmp/「省略」/etc/hosts", ["file:///tmp/「省略」/etc/hosts"]),
       ("file:///tmp/dir（1）/etc/hosts", ["file:///tmp/dir（1）/etc/hosts"]),
       ("file:///Users/me/資料（確定）.pdf", ["file:///Users/me/資料（確定）.pdf"]),
@@ -57,7 +63,10 @@ extension DecorTests {
       ("file://localhost/tmp/（A、B）/etc/hosts", ["file://localhost/tmp/（A、B）/etc/hosts"]),
       ("file:///tmp/(A、B)/etc/hosts", ["file:///tmp/(A、B)/etc/hosts"]),
       ("file:///tmp/（旧：1）/etc/hosts", ["file:///tmp/（旧：1）/etc/hosts"]),
+      ("file://test\u{0D4E}/（A、B）.txt", ["file://test\u{0D4E}/（A、B）.txt"]),
+      ("file://test\u{0D4E}/（A、B）/etc/hosts", ["file://test\u{0D4E}/（A、B）/etc/hosts"]),
       ("file://（例：file:///tmp/a.txt）", ["file:///tmp/a.txt"]),
+      ("file://（例、file:///tmp/a.txt）", ["file:///tmp/a.txt"]),
       (
         "file:///tmp/(x#\u{20E3}、https://example.org",
         ["file:///tmp/(x#\u{20E3}", "https://example.org"]

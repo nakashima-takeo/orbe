@@ -138,23 +138,24 @@ public enum LinkDetector {
     var section: FileSection = kind == .file ? .authority : .suffix
     while end < text.endIndex {
       let character = text[end]
-      guard brackets.advance(character, allowsNonASCIIBrackets: section == .path) else {
+      guard
+        brackets.advance(
+          character,
+          allowsNonASCIIBrackets: section != .suffix,
+          allowsNonASCIIPunctuationInBrackets: section == .path)
+      else {
         break
       }
-      let firstScalar = character.unicodeScalars.first
-      switch section {
-      case .authority:
-        if firstScalar == "/" {
-          section = .path
-        } else if firstScalar == "?" || firstScalar == "#" {
-          section = .suffix
+      if section != .suffix {
+        for scalar in character.unicodeScalars {
+          if scalar == "?" || scalar == "#" {
+            section = .suffix
+            break
+          }
+          if scalar == "/", section == .authority {
+            section = .path
+          }
         }
-      case .path:
-        if firstScalar == "?" || firstScalar == "#" {
-          section = .suffix
-        }
-      case .suffix:
-        break
       }
       end = text.index(after: end)
     }
@@ -260,7 +261,11 @@ extension LinkDetector {
       paren > 0 || square > 0 || curly > 0 || openNonASCII > 0
     }
 
-    mutating func advance(_ character: Character, allowsNonASCIIBrackets: Bool) -> Bool {
+    mutating func advance(
+      _ character: Character,
+      allowsNonASCIIBrackets: Bool,
+      allowsNonASCIIPunctuationInBrackets: Bool
+    ) -> Bool {
       var scalars = character.unicodeScalars.makeIterator()
       guard let scalar = scalars.next(), scalars.next() == nil else {
         return !character.isWhitespace
@@ -268,7 +273,10 @@ extension LinkDetector {
       if scalar.value < 0x80 {
         return advanceASCII(scalar.value)
       }
-      return advanceNonASCII(scalar, allowsBrackets: allowsNonASCIIBrackets)
+      return advanceNonASCII(
+        scalar,
+        allowsBrackets: allowsNonASCIIBrackets,
+        allowsPunctuationInBrackets: allowsNonASCIIPunctuationInBrackets)
     }
 
     private mutating func advanceASCII(_ value: UInt32) -> Bool {
@@ -291,12 +299,16 @@ extension LinkDetector {
       return true
     }
 
-    private mutating func advanceNonASCII(_ scalar: Unicode.Scalar, allowsBrackets: Bool) -> Bool {
+    private mutating func advanceNonASCII(
+      _ scalar: Unicode.Scalar,
+      allowsBrackets: Bool,
+      allowsPunctuationInBrackets: Bool
+    ) -> Bool {
       if scalar.properties.isWhitespace || Self.nonASCIIQuoteTerminators.contains(scalar) {
         return false
       }
       if Self.nonASCIIPunctuation.contains(scalar) {
-        return allowsBrackets && hasOpenBracket
+        return allowsPunctuationInBrackets && hasOpenBracket
       }
       if let closer = Self.nonASCIIBracketOpeners[scalar] {
         guard allowsBrackets else { return false }

@@ -90,7 +90,10 @@ extension LinkDetector {
           return .suffix
         }
       }
-      guard brackets.advance(character, allowsNonASCIIBrackets: false) else {
+      guard
+        brackets.advance(
+          character, allowsNonASCIIBrackets: false, allowsNonASCIIPunctuationInBrackets: false)
+      else {
         return .end
       }
       if abortOnInvalid,
@@ -109,7 +112,10 @@ extension LinkDetector {
     var end = start
     var brackets = brackets
     while end < text.endIndex {
-      guard brackets.advance(text[end], allowsNonASCIIBrackets: false) else { break }
+      guard
+        brackets.advance(
+          text[end], allowsNonASCIIBrackets: false, allowsNonASCIIPunctuationInBrackets: false)
+      else { break }
       end = text.index(after: end)
     }
     return end
