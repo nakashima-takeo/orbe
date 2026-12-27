@@ -59,6 +59,73 @@ extension HarnessStreamNavigationAndKeyTests {
     try assertExpandingViewportShrinkDoesNotForceFollow()
   }
 
+  func testBottomConvergenceStopsImmediatelyWhenContinuationBecomesDisallowed() {
+    let document = FlippedLatchDocumentView(frame: NSRect(x: 0, y: 0, width: 100, height: 1_000))
+    let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 100, height: 400))
+    scrollView.documentView = document
+    let latch = BottomReachLatch()
+    latch.attachScrollView(scrollView)
+    var canContinue = true
+    var moves = 0
+    var settled: [Bool] = []
+    latch.convergeToBottom(
+      canContinue: { canContinue },
+      move: {
+        moves += 1
+        scrollView.contentView.scroll(
+          to: NSPoint(x: 0, y: document.frame.height - scrollView.contentView.bounds.height))
+        document.setFrameSize(NSSize(width: 100, height: document.frame.height + 500))
+      },
+      onSettled: { settled.append($0) })
+
+    nextTurn()
+    XCTAssertEqual(moves, 1, "前提: 収束中であり 1 回目の追従移動が走った")
+    XCTAssertTrue(latch.isConvergingToBottom)
+    XCTAssertTrue(latch.isSuppressingUnpinReport)
+
+    canContinue = false
+    nextTurn()
+    XCTAssertFalse(latch.isConvergingToBottom, "継続条件が偽になれば収束を即時打ち切る")
+    XCTAssertFalse(latch.isSuppressingUnpinReport, "打ち切り後は離脱報告の抑止を解除する")
+    XCTAssertEqual(moves, 1, "打ち切り後は追加移動しない")
+    XCTAssertEqual(settled, [], "打ち切り時は onSettled を呼ばない")
+    nextTurn()
+    XCTAssertEqual(moves, 1)
+    XCTAssertEqual(settled, [])
+  }
+
+  func testBottomConvergenceResetsStabilityWhenLayoutGeometryChanges() {
+    let document = FlippedLatchDocumentView(frame: NSRect(x: 0, y: 0, width: 100, height: 1_000))
+    let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 100, height: 400))
+    scrollView.documentView = document
+    scrollView.contentView.scroll(to: NSPoint(x: 0, y: 600))
+    let latch = BottomReachLatch()
+    latch.attachScrollView(scrollView)
+    var moves = 0
+    var settled: [Bool] = []
+    latch.convergeToBottom(
+      move: {
+        moves += 1
+        scrollView.contentView.scroll(
+          to: NSPoint(x: 0, y: document.frame.height - scrollView.contentView.bounds.height))
+      },
+      onSettled: { settled.append($0) })
+
+    for _ in 0..<5 {
+      latch.layoutGeometryDidChange()
+      nextTurn()
+    }
+    XCTAssertTrue(latch.isConvergingToBottom, "レイアウト寸法が変わり続ける間は早計に収束確定しない")
+    XCTAssertEqual(settled, [])
+
+    scrollView.setFrameSize(NSSize(width: 100, height: 200))
+    latch.layoutGeometryDidChange()
+    pumpMain(until: { !latch.isConvergingToBottom }, timeout: Support.timeout)
+    XCTAssertGreaterThanOrEqual(moves, 1, "収束継続中のビューポート縮小で下端へ再追従する")
+    XCTAssertTrue(isAtBottom(scrollView))
+    XCTAssertEqual(settled, [true])
+  }
+
   private func assertFreshConnectingFollowsBottomAndFirstTurnKeepsFollowing(
     model: HarnessStreamModel,
     presentation: HarnessDraftPresentation,
@@ -304,4 +371,8 @@ extension HarnessStreamNavigationAndKeyTests {
     find(hosting)
     return (window, try XCTUnwrap(found))
   }
+}
+
+private final class FlippedLatchDocumentView: NSView {
+  override var isFlipped: Bool { true }
 }
