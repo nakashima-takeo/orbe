@@ -390,20 +390,37 @@ class BuildReportTests(unittest.TestCase):
             )
         ]
 
-        report = REPORT.build_report("o/r", "ci.yml", None, runs, attempts)
+        report = REPORT.build_report("o/r", "ci.yml", "feat|branch", runs, attempts)
 
         self.assertNotIn("\x1b", report)
         self.assertNotIn("\x85", report)
-        self.assertIn("<code>feat/&#96;pipe&#124;branch</code>", report)
+        self.assertIn("- ブランチ絞り込み: `feat|branch`", report)
+        self.assertIn("| ``feat/`pipe\\|branch`` |", report)
         self.assertIn("Optional&lt;Int&gt; &#124; &lt;/details&gt; `code`", report)
         self.assertIn("a" * 94 + "&#124;…", report)
+
+    def test_format_code_cell_uses_dynamic_commonmark_code_spans(self) -> None:
+        self.assertEqual(REPORT.format_code_cell(""), "")
+        self.assertEqual(REPORT.format_code_cell(" \t\n\x1b[31m "), "")
+        self.assertEqual(REPORT.format_code_cell("OrbeTests.A.testOk"), "`OrbeTests.A.testOk`")
+        self.assertEqual(REPORT.format_code_cell("feat/`a`"), "`` feat/`a` ``")
+        self.assertEqual(REPORT.format_code_cell("`lead"), "`` `lead ``")
+        self.assertEqual(REPORT.format_code_cell("a``b"), "```a``b```")
+        self.assertEqual(REPORT.format_code_cell("``edge``"), "``` ``edge`` ```")
+        self.assertEqual(REPORT.format_code_cell("a|b"), "`a\\|b`")
+        self.assertEqual(REPORT.format_code_cell("a\\|b"), "`a\\\\|b`")
+        self.assertEqual(REPORT.format_code_cell("a|b", in_table=False), "`a|b`")
         self.assertEqual(
-            REPORT.format_code_cell("feat/`a`"),
-            "<code>feat/&#96;a&#96;</code>",
+            REPORT.format_code_cell(
+                "t|[link](https://example.com) www.example.com user@example.com _x_ *y* ~z~\\"
+            ),
+            "`t\\|[link](https://example.com) www.example.com user@example.com _x_ *y* ~z~\\`",
         )
         self.assertEqual(
-            REPORT.format_code_cell("t|[link](https://example.com)_x_*y*~z~\\"),
-            "<code>t&#124;&#91;link&#93;(https://example.com)&#95;x&#95;&#42;y&#42;&#126;z&#126;&#92;</code>",
+            REPORT.format_code_cell(
+                "`https://example.com` www.example.com user@example.com | _x_ *y*"
+            ),
+            "`` `https://example.com` www.example.com user@example.com \\| _x_ *y* ``",
         )
 
 

@@ -147,26 +147,19 @@ def escape_markdown_cell(text: str) -> str:
     return html.escape(cleaned, quote=False).replace("|", "&#124;")
 
 
-CODE_CELL_MARKDOWN_ESCAPES = str.maketrans(
-    {
-        "|": "&#124;",
-        "`": "&#96;",
-        "[": "&#91;",
-        "]": "&#93;",
-        "*": "&#42;",
-        "_": "&#95;",
-        "~": "&#126;",
-        "\\": "&#92;",
-    }
-)
+BACKTICK_RUN = re.compile(r"`+")
 
 
-def format_code_cell(text: str) -> str:
+def format_code_cell(text: str, *, in_table: bool = True) -> str:
     cleaned = " ".join(strip_terminal_controls(text).split())
-    if "`" in cleaned or "|" in cleaned:
-        escaped = html.escape(cleaned, quote=False).translate(CODE_CELL_MARKDOWN_ESCAPES)
-        return f"<code>{escaped}</code>"
-    return f"`{cleaned}`"
+    if not cleaned:
+        return ""
+    body = cleaned.replace("|", "\\|") if in_table else cleaned
+    max_ticks = max((len(m.group(0)) for m in BACKTICK_RUN.finditer(body)), default=0)
+    fence = "`" * (max_ticks + 1)
+    if body.startswith("`") or body.endswith("`"):
+        return f"{fence} {body} {fence}"
+    return f"{fence}{body}{fence}"
 
 
 def extract_fail_summary(lines: List[str]) -> str:
@@ -545,10 +538,10 @@ def build_report(
     out: List[str] = ["# CI flaky レポート", ""]
     out.append("## 1. 集計概要")
     out.append("")
-    out.append(f"- リポジトリ: {format_code_cell(repo)}")
-    out.append(f"- ワークフロー: {format_code_cell(workflow)}")
+    out.append(f"- リポジトリ: {format_code_cell(repo, in_table=False)}")
+    out.append(f"- ワークフロー: {format_code_cell(workflow, in_table=False)}")
     if branch:
-        out.append(f"- ブランチ絞り込み: {format_code_cell(branch)}")
+        out.append(f"- ブランチ絞り込み: {format_code_cell(branch, in_table=False)}")
     out.append(f"- 対象完了 run 数: **{len(runs)}**（再実行あり: {sum(1 for r in runs if int(r.get('run_attempt') or 1) > 1)}）")
     out.append(f"- 分析試行数: **{len(attempts)}**")
     out.append("")
