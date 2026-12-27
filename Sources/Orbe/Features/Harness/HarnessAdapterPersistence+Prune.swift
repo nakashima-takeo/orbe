@@ -8,68 +8,136 @@ extension HarnessAdapterPersistence {
     let stale: [String]
   }
 
+  private enum PrunePhase1 {
+    case skip
+    case noKind
+    case plan(PrunePlan)
+  }
+
+  private struct PrunePhase2 {
+    let trashes: [String]
+    let shouldCleanupStaging: Bool
+  }
+
   static func pruneUnusedGenerations(
     for kind: HarnessAgentKind,
     in root: RootLocation,
     isKindInUse: @escaping @MainActor @Sendable (HarnessAgentKind) -> Bool
   ) async {
-    guard !Task.isCancelled,
-      let rootFD = (try? openAdaptersRoot(root, createIfMissing: false)) ?? nil
-    else { return }
+    guard !Task.isCancelled else { return }
+    let phase1 = withReadLock(for: kind) {
+      prunePhase1(for: kind, in: root)
+    }
+    let plan: PrunePlan
+    switch phase1 {
+    case .skip:
+      return
+    case .noKind:
+      cleanupOrphanStaging(for: kind, in: root, checkCancellation: true)
+      return
+    case .plan(let inspected):
+      plan = inspected
+    }
+
+    let needsUsageCheck = !plan.stale.isEmpty || plan.activeGeneration == nil
+    if needsUsageCheck {
+      let inUse = await MainActor.run { isKindInUse(kind) }
+      if inUse || Task.isCancelled { return }
+    }
+
+    let phase2 = withWriteLock(for: kind) {
+      prunePhase2(for: kind, in: root, checkedNotInUse: needsUsageCheck)
+    }
+    removePrunedTrashes(phase2.trashes, for: kind, in: root)
+    if phase2.shouldCleanupStaging, !Task.isCancelled {
+      cleanupOrphanStaging(for: kind, in: root, checkCancellation: true)
+    }
+  }
+
+  private static func prunePhase1(
+    for kind: HarnessAgentKind,
+    in root: RootLocation
+  ) -> PrunePhase1 {
+    guard let rootFD = (try? openAdaptersRoot(root, createIfMissing: false)) ?? nil else {
+      return .skip
+    }
     defer { Darwin.close(rootFD) }
-    guard let realRoot = HarnessPOSIXConfinement.resolvedPath(forFD: rootFD) else { return }
+    guard let realRoot = HarnessPOSIXConfinement.resolvedPath(forFD: rootFD) else { return .skip }
     do {
       try assertOptionalRealSubdir(parentFD: rootFD, name: stagingDirectoryName)
     } catch {
       NSLog("%@", "[harness] skip prune for \(kind.rawValue): \(error)")
-      return
+      return .skip
     }
 
     let kindFD: Int32
     do {
       guard let opened = try openOptionalKindDir(rootFD: rootFD, kind: kind) else {
-        cleanupOrphanStaging(for: kind, inRootFD: rootFD, checkCancellation: true)
-        return
+        return .noKind
       }
       kindFD = opened
     } catch {
       NSLog("%@", "[harness] skip prune for \(kind.rawValue): \(error)")
-      return
+      return .skip
     }
     defer { Darwin.close(kindFD) }
 
     guard let plan = inspectPrunePlan(kindFD: kindFD, realRoot: realRoot, kind: kind) else {
-      return
+      return .skip
     }
-    if !plan.stale.isEmpty || plan.activeGeneration == nil {
-      let inUse = await MainActor.run { isKindInUse(kind) }
-      if inUse || Task.isCancelled { return }
-    }
-    finishPrune(plan: plan, kindFD: kindFD, rootFD: rootFD, kind: kind)
+    return .plan(plan)
   }
 
-  private static func finishPrune(
-    plan: PrunePlan,
-    kindFD: Int32,
-    rootFD: Int32,
-    kind: HarnessAgentKind
-  ) {
-    if !plan.stale.isEmpty {
-      evictStaleGenerations(plan.stale, kindFD: kindFD, rootFD: rootFD, kind: kind)
+  private static func prunePhase2(
+    for kind: HarnessAgentKind,
+    in root: RootLocation,
+    checkedNotInUse: Bool
+  ) -> PrunePhase2 {
+    guard !Task.isCancelled,
+      let rootFD = (try? openAdaptersRoot(root, createIfMissing: false)) ?? nil
+    else { return PrunePhase2(trashes: [], shouldCleanupStaging: false) }
+    defer { Darwin.close(rootFD) }
+    guard let realRoot = HarnessPOSIXConfinement.resolvedPath(forFD: rootFD) else {
+      return PrunePhase2(trashes: [], shouldCleanupStaging: false)
     }
-    guard !Task.isCancelled else { return }
-    if let names = try? HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD) {
-      unlinkTempFilesBestEffort(names.filter(isCurrentTempFile), in: kindFD, kind: kind)
-      if names.contains(where: { $0.utf8.elementsEqual(dsStoreFileName.utf8) }),
-        case .regularFile = inspectDSStore(in: kindFD)
-      {
-        unlinkDSStoreBestEffort(in: kindFD, kind: kind)
-      }
+    do {
+      try assertOptionalRealSubdir(parentFD: rootFD, name: stagingDirectoryName)
+    } catch {
+      return PrunePhase2(trashes: [], shouldCleanupStaging: false)
     }
-    cleanupOrphanStaging(for: kind, inRootFD: rootFD, checkCancellation: true)
-    if plan.activeGeneration == nil, !Task.isCancelled {
+    guard let kindFD = (try? openOptionalKindDir(rootFD: rootFD, kind: kind)) ?? nil else {
+      return PrunePhase2(trashes: [], shouldCleanupStaging: true)
+    }
+    defer { Darwin.close(kindFD) }
+    guard let plan = inspectPrunePlan(kindFD: kindFD, realRoot: realRoot, kind: kind) else {
+      return PrunePhase2(trashes: [], shouldCleanupStaging: false)
+    }
+
+    var trashes: [String] = []
+    if checkedNotInUse, !plan.stale.isEmpty {
+      trashes = evictStaleGenerationsToStaging(
+        plan.stale, kindFD: kindFD, rootFD: rootFD, kind: kind)
+    }
+    guard !Task.isCancelled else {
+      return PrunePhase2(trashes: trashes, shouldCleanupStaging: false)
+    }
+    unlinkKindJunkBestEffort(in: kindFD, kind: kind)
+    if checkedNotInUse, plan.activeGeneration == nil, !Task.isCancelled {
       if plan.hasVersions { _ = unlinkat(kindFD, versionsDirectoryName, AT_REMOVEDIR) }
       _ = unlinkat(rootFD, kind.rawValue, AT_REMOVEDIR)
+    }
+    return PrunePhase2(trashes: trashes, shouldCleanupStaging: true)
+  }
+
+  private static func unlinkKindJunkBestEffort(in kindFD: Int32, kind: HarnessAgentKind) {
+    guard let names = try? HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD) else {
+      return
+    }
+    unlinkTempFilesBestEffort(names.filter(isCurrentTempFile), in: kindFD, kind: kind)
+    if names.contains(where: { $0.utf8.elementsEqual(dsStoreFileName.utf8) }),
+      case .regularFile = inspectDSStore(in: kindFD)
+    {
+      unlinkDSStoreBestEffort(in: kindFD, kind: kind)
     }
   }
 
@@ -133,30 +201,48 @@ extension HarnessAdapterPersistence {
     return PrunePlan(activeGeneration: activeGeneration, hasVersions: true, stale: stale)
   }
 
-  private static func evictStaleGenerations(
+  private static func evictStaleGenerationsToStaging(
     _ stale: [String],
     kindFD: Int32,
     rootFD: Int32,
     kind: HarnessAgentKind
-  ) {
+  ) -> [String] {
     guard let versionsFD = (try? openOptionalVersionsDir(kindFD: kindFD, kind: kind)) ?? nil else {
-      return
+      return []
     }
     defer { Darwin.close(versionsFD) }
     guard let stagingFD = try? openOrCreateSubdir(parentFD: rootFD, name: stagingDirectoryName)
-    else { return }
+    else { return [] }
     defer { Darwin.close(stagingFD) }
 
+    var trashes: [String] = []
     for name in stale {
-      if Task.isCancelled { return }
-      let trashName = "trash-\(kind.rawValue)-\(UUID().uuidString)"
-      guard renameat(versionsFD, name, stagingFD, trashName) == 0 else {
-        let msg = String(cString: strerror(errno))
-        NSLog("%@", "[harness] failed to evict stale generation for \(kind.rawValue): \(msg)")
-        continue
+      if Task.isCancelled { break }
+      if let trash = evictToStagingBestEffort(
+        parentFD: versionsFD, name: name, stagingFD: stagingFD, kind: kind,
+        label: "stale generation")
+      {
+        trashes.append(trash)
       }
+    }
+    return trashes
+  }
+
+  private static func removePrunedTrashes(
+    _ trashes: [String],
+    for kind: HarnessAgentKind,
+    in root: RootLocation
+  ) {
+    guard !trashes.isEmpty else { return }
+    guard let rootFD = (try? openAdaptersRoot(root, createIfMissing: false)) ?? nil else { return }
+    defer { Darwin.close(rootFD) }
+    guard let stagingFD = try? openExistingSubdir(parentFD: rootFD, name: stagingDirectoryName)
+    else { return }
+    defer { Darwin.close(stagingFD) }
+    for trash in trashes {
+      if Task.isCancelled { return }
       do {
-        try removeTreeRelative(parentFD: stagingFD, name: trashName, checkCancellation: true)
+        try removeTreeRelative(parentFD: stagingFD, name: trash, checkCancellation: true)
       } catch HarnessAdapterError.cancelled {
         return
       } catch {

@@ -19,11 +19,18 @@ extension HarnessAdapterPersistence {
 
   static func cleanupOrphanStaging(
     for kind: HarnessAgentKind,
-    in root: RootLocation
+    in root: RootLocation,
+    excluding: Set<String> = [],
+    checkCancellation: Bool = false
   ) {
     guard let rootFD = (try? openAdaptersRoot(root, createIfMissing: false)) ?? nil else { return }
     defer { Darwin.close(rootFD) }
-    cleanupOrphanStaging(for: kind, inRootFD: rootFD)
+    guard let stagingFD = try? openExistingSubdir(parentFD: rootFD, name: stagingDirectoryName)
+    else { return }
+    defer { Darwin.close(stagingFD) }
+    cleanupOrphanStaging(
+      for: kind, inStagingFD: stagingFD, excluding: excluding,
+      checkCancellation: checkCancellation)
   }
 
   static func cleanupOrphanStaging(
@@ -100,19 +107,20 @@ extension HarnessAdapterPersistence {
     }
   }
 
-  static func cleanupUnexpectedKindEntriesBestEffort(
+  static func evictUnexpectedKindEntriesToStaging(
     kindFD: Int32,
     versionsFD: Int32,
     stagingFD: Int32,
     kind: HarnessAgentKind,
     currentPointerID: HarnessPOSIXFileID? = nil
-  ) {
+  ) -> [String] {
     guard let names = try? HarnessAdapterPathValidator.listDirectoryNames(dirFD: kindFD) else {
-      return
+      return []
     }
     var versionsStat = stat()
     let versionsID =
       fstat(versionsFD, &versionsStat) == 0 ? HarnessPOSIXFileID(versionsStat) : nil
+    var trashes: [String] = []
     for name in names
     where !name.utf8.elementsEqual(currentPointerFileName.utf8)
       && !name.utf8.elementsEqual(versionsDirectoryName.utf8)
@@ -123,27 +131,94 @@ extension HarnessAdapterPersistence {
       if let versionsID, entryID == versionsID { continue }
       if let currentPointerID, entryID == currentPointerID { continue }
       if (st.st_mode & S_IFMT) == S_IFDIR {
-        evictAndRemoveBestEffort(
+        if let trash = evictToStagingBestEffort(
           parentFD: kindFD, name: name, stagingFD: stagingFD, kind: kind, label: "leftover dir")
+        {
+          trashes.append(trash)
+        }
       } else if unlinkat(kindFD, name, 0) != 0, errno != ENOENT {
         let msg = String(cString: strerror(errno))
         NSLog("%@", "[harness] failed to remove leftover file for \(kind.rawValue): \(msg)")
       }
     }
+    return trashes
   }
 
-  static func pruneOtherGenerationsBestEffort(
+  static func cleanupUnexpectedKindEntriesBestEffort(
+    kindFD: Int32,
+    versionsFD: Int32,
+    stagingFD: Int32,
+    kind: HarnessAgentKind,
+    currentPointerID: HarnessPOSIXFileID? = nil
+  ) {
+    let trashes = evictUnexpectedKindEntriesToStaging(
+      kindFD: kindFD,
+      versionsFD: versionsFD,
+      stagingFD: stagingFD,
+      kind: kind,
+      currentPointerID: currentPointerID
+    )
+    removeTrashesBestEffort(
+      trashes, inStagingFD: stagingFD, context: "remove leftover dir for \(kind.rawValue)")
+  }
+
+  static func evictOtherGenerationsToStaging(
     versionsFD: Int32,
     stagingFD: Int32,
     kind: HarnessAgentKind,
     keeping activeGeneration: String
-  ) {
+  ) -> [String] {
     guard let names = try? HarnessAdapterPathValidator.listDirectoryNames(dirFD: versionsFD) else {
-      return
+      return []
     }
+    var trashes: [String] = []
     for name in names where !name.utf8.elementsEqual(activeGeneration.utf8) {
-      evictAndRemoveBestEffort(
+      if let trash = evictToStagingBestEffort(
         parentFD: versionsFD, name: name, stagingFD: stagingFD, kind: kind, label: "old generation")
+      {
+        trashes.append(trash)
+      }
+    }
+    return trashes
+  }
+
+  static func evictToStagingBestEffort(
+    parentFD: Int32,
+    name: String,
+    stagingFD: Int32,
+    kind: HarnessAgentKind,
+    label: String
+  ) -> String? {
+    let trashName = "trash-\(kind.rawValue)-\(UUID().uuidString)"
+    guard renameat(parentFD, name, stagingFD, trashName) == 0 else {
+      let msg = String(cString: strerror(errno))
+      NSLog("%@", "[harness] failed to evict \(label) for \(kind.rawValue): \(msg)")
+      return nil
+    }
+    return trashName
+  }
+
+  static func removeTrashesBestEffort(
+    _ trashes: [String],
+    in root: RootLocation,
+    context: String
+  ) {
+    guard !trashes.isEmpty else { return }
+    guard let rootFD = (try? openAdaptersRoot(root, createIfMissing: false)) ?? nil else { return }
+    defer { Darwin.close(rootFD) }
+    guard let stagingFD = try? openExistingSubdir(parentFD: rootFD, name: stagingDirectoryName)
+    else { return }
+    defer { Darwin.close(stagingFD) }
+    removeTrashesBestEffort(trashes, inStagingFD: stagingFD, context: context)
+  }
+
+  static func removeTrashesBestEffort(
+    _ trashes: [String],
+    inStagingFD stagingFD: Int32,
+    context: String
+  ) {
+    for trash in trashes {
+      removeTreeBestEffort(parentFD: stagingFD, name: trash, context: context)
     }
   }
 
@@ -171,23 +246,6 @@ extension HarnessAdapterPersistence {
     } catch {
       NSLog("%@", "[harness] failed to \(context): \(error)")
     }
-  }
-
-  private static func evictAndRemoveBestEffort(
-    parentFD: Int32,
-    name: String,
-    stagingFD: Int32,
-    kind: HarnessAgentKind,
-    label: String
-  ) {
-    let trashName = "trash-\(kind.rawValue)-\(UUID().uuidString)"
-    guard renameat(parentFD, name, stagingFD, trashName) == 0 else {
-      let msg = String(cString: strerror(errno))
-      NSLog("%@", "[harness] failed to evict \(label) for \(kind.rawValue): \(msg)")
-      return
-    }
-    removeTreeBestEffort(
-      parentFD: stagingFD, name: trashName, context: "remove \(label) for \(kind.rawValue)")
   }
 
   private static func openDirRecoveringPermission(parentFD: Int32, name: String) throws -> Int32? {
