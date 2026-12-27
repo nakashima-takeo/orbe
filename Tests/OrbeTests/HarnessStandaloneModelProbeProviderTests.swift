@@ -87,6 +87,41 @@ final class HarnessStandaloneModelProbeProviderTests: OrbeTestCase {
         origin: .acp))
   }
 
+  func testFetchedModelsCarryTheirEffortsAndTheCLISettingIsReadPerModel() throws {
+    let provider = HarnessStandaloneModelProbeProvider(
+      adapterResolver: HarnessAdapterResolver(
+        adaptersFolder: { nil }, pathProvider: { "/usr/bin:/bin" }),
+      pathProvider: { "/usr/bin:/bin" },
+      timeout: 10)
+    for kind in [HarnessAgentKind.claude, .codex] {
+      let command =
+        "'\(HarnessTestSupport.fakeACPPath)' --cli-style \(kind.rawValue) --cli-effort high"
+        + " --efforts-json '\(HarnessEffortTestCase.bothModels)'"
+      let query = HarnessCLIEffortQuery(
+        kind: kind, model: "fake-large", cwd: TestScratch.caseDir.path,
+        options: [HarnessEffortOption(value: "high", detail: nil)], recommended: nil)
+
+      let (outcome, setting) = try HarnessTestSupport.awaitResult {
+        (
+          await provider.fetchModels(for: kind, customAdapterCommand: command),
+          await provider.fetchCLIEffort(query, customAdapterCommand: command)
+        )
+      }
+
+      guard case .fetched(_, _, let efforts) = outcome else {
+        return XCTFail("\(kind): \(outcome)")
+      }
+      XCTAssertEqual(
+        efforts.mapValues { $0.options.map(\.value) },
+        [
+          "fake-small": ["low", "medium", "high", "xhigh"],
+          "fake-large": ["low", "medium", "high"],
+        ])
+      XCTAssertEqual(efforts["fake-large"]?.recommended, "medium")
+      XCTAssertEqual(setting, "high")
+    }
+  }
+
   func testAgyModelsCollapsesEffortVariantsAndKeepsUnknownSuffixes() {
     let output = """
       gemini-3-pro-high\tGemini 3 Pro (high)
@@ -96,12 +131,20 @@ final class HarnessStandaloneModelProbeProviderTests: OrbeTestCase {
       header-without-tab
       """
 
+    let listing = HarnessAgyModelsParse.parse(Data(output.utf8))
+
     XCTAssertEqual(
-      HarnessAgyModelsParse.parse(Data(output.utf8))?.options,
+      listing?.options,
       [
         HarnessACPSelectOption(value: "gemini-3-pro", name: "Gemini 3 Pro"),
         HarnessACPSelectOption(value: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)"),
         HarnessACPSelectOption(value: "claude-sonnet-4-6", name: "Claude Sonnet 4.6"),
+      ])
+    XCTAssertEqual(
+      listing?.efforts.mapValues { $0.options.map(\.value) },
+      [
+        "gemini-3-pro": ["low", "high"], "gemini-pro-orchestrator-neon": [],
+        "claude-sonnet-4-6": [],
       ])
   }
 }

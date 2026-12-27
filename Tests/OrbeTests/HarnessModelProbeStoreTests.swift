@@ -8,9 +8,9 @@ import XCTest
 final class HarnessModelProbeStoreTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
 
-  private let provider = StubHarnessModelProbeProvider()
+  let provider = StubHarnessModelProbeProvider()
 
-  private func openRuntime() -> HarnessRuntime {
+  func openRuntime() -> HarnessRuntime {
     HarnessModelProbeProviderFactory.makeOverride = { [provider] in provider }
     return HarnessRuntime.open(for: .absentOrEmpty)
   }
