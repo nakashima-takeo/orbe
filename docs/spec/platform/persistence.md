@@ -1,7 +1,7 @@
 ---
 title: workspace 永続
 description: state ディレクトリの専有（同時に使う GUI プロセスを 1 つに保つ）、構成（workspace・タブ・cwd・エージェントセッション・連ごとのエディター）の JSON 保存と起動時復元・エージェント resume・デバウンス保存、state の SQLite DB の共通規律（確定のトランザクション・版と移行・排他・運転中の破損）、ハーネス会話・ハーネス設定・ジョブの DB、壊れた原本の退避
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # workspace 永続
@@ -153,7 +153,7 @@ workspace の未設定項目はグローバル設定を継承し、両方で未�
 - **選択肢**　`theme`・`emoji-font`・`notification-sound`・`default-agent`・`harness-approval-policy`・`harness-fallback-overage`・`job-default-approval-policy`・`job-default-interaction-policy` は閉じた列挙で、候補外の値は未設定とする。`default-agent` は PATH の検出状況にかかわらず `claude`・`codex`・`agy`・`harness` の 4 種類を認める。`harness-fallback-threshold` は `100`・`95`・`90`・`85` のいずれかに限り、候補外の整数は未設定とする。
 - **数値範囲と真偽値**　`font-size`・`background-opacity`・`notification-sound-volume`・`menubar-notification-duration`・`job-default-interaction-timeout` の範囲外の整数は、大小の意図を保つため最寄りの端へ丸める。真偽値は JSON の `true` と `false` に限る。
 - **フォント名**　`font-family` と `tab-title-font-family` は、空文字、空白だけの文字列、制御文字（U+0000〜U+001F、U+007F〜U+009F）を含む文字列を未設定とする。前後の空白は保持する。環境が変わっても設定を保てるよう、読出時は導入済みフォントとの照合を行わない。
-- **カスタム音源**　`notification-sound-custom-done` と `notification-sound-custom-waiting` は文字列のマップで、`file` と `duration` が必須。`file` と `name` にはフォント名と同じ非空・単一行の条件を適用する。`file` が `.` または `..` の場合や `/` を含む場合は無効とする。`name` は省略時に `file` を補う。`duration` は有限の秒数をミリ秒単位に丸め、0 秒超 10 秒以下なら小数点以下 3 桁の文字列で保持する。未知のフィールドは除外する。不正なレコードは音源単位で未設定とする。
+- **カスタム音源**　`notification-sound-custom-done` と `notification-sound-custom-waiting` は文字列のマップで、`file` と `duration` が必須。`file` はフォント名と同じ非空・単一行の条件を満たし、`.`・`..` 以外で `/` を含まないものに限る。`duration` は有限の秒数をミリ秒単位に丸め、0 秒超 10 秒以下なら小数点以下 3 桁の文字列で保持する。`file` と丸め後の `duration` が有効なら音源の参照を保持し、どちらかが無効ならその音源を未設定とする。表示名 `name` が制御文字を含む場合や空白のみの場合は、[取り込み](../agent/sound.md#カスタム音源取り込み)と同じ規則で単一行に補正する。`name` が省略された場合や補正後も非空・単一行の条件を満たさない場合は、保存先のファイル名 `file` を使う。未知のフィールドは除外する。
 - **状態アイコン**　`agent-state-icons` は未知の状態名や任意の SF Symbol 名を含む文字列マップを保持する。空のマップも明示的な上書きとなる。
 - **パスとコマンド**　`worktree-dir` は[パステンプレート](../palette/worktree.md)の規則を満たす場合に保持する。`agent-command-*` と `harness-adapter-command-*` は前後の ASCII スペースを除去し、同期の字句検査を通過した値を保持する。読出時に `/bin/sh -n` は実行しない。
 
