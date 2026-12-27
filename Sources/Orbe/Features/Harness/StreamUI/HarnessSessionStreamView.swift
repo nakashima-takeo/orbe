@@ -150,15 +150,13 @@ private struct HarnessSessionScrollContentView: View {
       followBottomAnchor(proxy, canContinue: canContinueAutoFollow)
       return
     }
-    if newMetrics.contentHeight != oldMetrics.contentHeight {
+    let contentHeightChanged = newMetrics.contentHeight != oldMetrics.contentHeight
+    let viewportHeightChanged = newMetrics.viewportHeight != oldMetrics.viewportHeight
+    if contentHeightChanged || viewportHeightChanged {
       bottomReach.layoutGeometryDidChange()
-      guard
-        newMetrics.atBottom != oldMetrics.atBottom
-          || newMetrics.viewportHeight != oldMetrics.viewportHeight
-      else { return }
     }
-    if newMetrics.viewportHeight != oldMetrics.viewportHeight {
-      bottomReach.layoutGeometryDidChange()
+    if contentHeightChanged, !viewportHeightChanged, newMetrics.atBottom == oldMetrics.atBottom {
+      return
     }
     let latest = bottomReach.latest ?? newMetrics.atBottom
     if latest {
