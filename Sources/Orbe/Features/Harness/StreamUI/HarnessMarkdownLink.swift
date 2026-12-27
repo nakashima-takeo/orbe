@@ -73,10 +73,8 @@ enum HarnessMarkdownLink: Sendable, Equatable {
   }
 
   private static func fileURLReference(_ url: URL) -> HarnessLocalPathReference? {
-    let encodedPath = url.path(percentEncoded: true)
     guard ["", "localhost"].contains((url.host ?? "").lowercased()),
-      url.query(percentEncoded: true) == nil,
-      !UntrustedLink.containsPercentEncodedNUL(encodedPath)
+      url.query(percentEncoded: true) == nil
     else { return nil }
     if let fragment = url.fragment(percentEncoded: true) {
       guard
@@ -86,7 +84,7 @@ enum HarnessMarkdownLink: Sendable, Equatable {
       else { return nil }
       return HarnessLocalPathReference(path: path, position: .pointed(.file(lines)))
     }
-    if let split = HarnessLocalPathReference.splitColonSuffix(encodedPath) {
+    if let split = HarnessLocalPathReference.splitColonSuffix(url.path(percentEncoded: true)) {
       guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
         return nil
       }
