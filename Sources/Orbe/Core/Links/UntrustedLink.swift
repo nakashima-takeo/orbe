@@ -95,7 +95,7 @@ struct UntrustedLink {
       return .blocked(.unsafeCharacters)
     }
 
-    let url = URL(string: raw)
+    let url = Self.parseURL(raw)
     if let url, let scheme = url.scheme?.lowercased(), !scheme.isEmpty {
       return .url(url, scheme: scheme)
     }
@@ -132,7 +132,7 @@ struct UntrustedLink {
   var visibleString: String { Self.visualized(raw) }
 
   var copyString: String {
-    guard let url = URL(string: raw), url.isFileURL else { return visibleString }
+    guard let url = Self.parseURL(raw), url.isFileURL else { return visibleString }
     return Self.visualized((Self.canonicalFileURL(url) ?? url.standardizedFileURL).path)
   }
 

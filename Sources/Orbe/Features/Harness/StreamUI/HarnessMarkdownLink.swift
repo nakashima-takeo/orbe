@@ -7,7 +7,7 @@ enum HarnessMarkdownLink: Sendable, Equatable {
 
   static func destination(_ text: String) -> HarnessMarkdownLink? {
     if let url = UntrustedLink(text, localHosts: []).webURL { return .web(url) }
-    if let url = URL(string: text), url.scheme?.lowercased() == "file" {
+    if let url = UntrustedLink.parseURL(text), url.scheme?.lowercased() == "file" {
       return fileURLReference(url).map(Self.localPath)
     }
     guard let written = destinationReference(text), !hasScheme(written.path) else {
@@ -21,7 +21,7 @@ enum HarnessMarkdownLink: Sendable, Equatable {
 
   static func inlineCode(_ code: String) -> HarnessMarkdownLink? {
     if code.hasPrefix(filePrefix) {
-      return URL(string: code).flatMap(fileURLReference).map(Self.localPath)
+      return UntrustedLink.parseURL(code).flatMap(fileURLReference).map(Self.localPath)
     }
     return pathReference(code).map(Self.localPath)
   }
@@ -34,25 +34,13 @@ enum HarnessMarkdownLink: Sendable, Equatable {
     guard LinkDetector.mayContainLinks(text.utf16, schemes: Self.detectedSchemes) else {
       return scanner.matches(in: text.startIndex..<text.endIndex)
     }
-    let detected: [(range: Range<String.Index>, raw: String)] =
-      LinkDetector.links(in: text, schemes: Self.detectedSchemes).compactMap { url in
-        Range(url.range, in: text).map { ($0, url.raw) }
-      }
-    var fragmentScanner = FileFragmentScanner(
-      text: text, linkStarts: Set(detected.map(\.range.lowerBound)))
     var result: [(range: Range<String.Index>, link: HarnessMarkdownLink)] = []
     var location = text.startIndex
-    for item in detected {
-      guard item.range.lowerBound >= location else { continue }
-      result += scanner.matches(in: location..<item.range.lowerBound)
-      if item.raw.hasPrefix(Self.filePrefix),
-        let skippedEnd = fragmentScanner.skippedEnd(after: item.range)
-      {
-        location = skippedEnd
-        continue
-      }
-      if let link = detectedURL(item.raw) { result.append((item.range, link)) }
-      location = item.range.upperBound
+    for url in LinkDetector.links(in: text, schemes: Self.detectedSchemes) {
+      guard let range = Range(url.range, in: text) else { continue }
+      result += scanner.matches(in: location..<range.lowerBound)
+      if let link = detectedURL(url.raw) { result.append((range, link)) }
+      location = range.upperBound
     }
     return result + scanner.matches(in: location..<text.endIndex)
   }
@@ -66,7 +54,7 @@ enum HarnessMarkdownLink: Sendable, Equatable {
 
   private static func detectedURL(_ raw: String) -> HarnessMarkdownLink? {
     if raw.hasPrefix(filePrefix) {
-      return URL(string: raw).flatMap(fileURLReference).map(Self.localPath)
+      return UntrustedLink.parseURL(raw).flatMap(fileURLReference).map(Self.localPath)
     }
     return UntrustedLink(raw, localHosts: []).webURL.map(Self.web)
   }
