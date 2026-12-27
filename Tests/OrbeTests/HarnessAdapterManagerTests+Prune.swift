@@ -252,4 +252,64 @@ extension HarnessAdapterManagerTests {
       fm.fileExists(atPath: claudeOrphan.path),
       "他種別の孤立 .staging は掃除されない")
   }
+
+  func testUninstallPhase2FailsClosedWhenKindTurnsIntoSymlinkAndSkipsStagingWhenAbsent() throws {
+    let adaptersDir = try harnessAdaptersFolder()
+    let root = HarnessAdapterPersistence.RootLocation(
+      url: adaptersDir, checkParentHarnessDir: false)
+    let fm = FileManager.default
+
+    // Case 1: isKindInUse 待機中に kind がシンボリックリンクへ差し替わった場合、
+    // evictInactiveUninstallPhase2 は fail-closed で拒否しリンクを撤去しない。
+    try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
+    let claudeDir = adaptersDir.appendingPathComponent("claude", isDirectory: true)
+    let externalClaude = TestScratch.caseDir.appendingPathComponent(
+      "ext-uninstall-claude-\(UUID().uuidString)", isDirectory: true)
+    var checkedClaude = false
+    var thrownError: Error?
+    HarnessEngineTestSupport.awaitMainVoid {
+      do {
+        _ = try await HarnessAdapterPersistence.uninstall(
+          kind: .claude, in: root,
+          isKindInUse: { _ in
+            checkedClaude = true
+            try? fm.moveItem(at: claudeDir, to: externalClaude)
+            try? fm.createSymbolicLink(at: claudeDir, withDestinationURL: externalClaude)
+            return false
+          })
+      } catch {
+        thrownError = error
+      }
+    }
+    XCTAssertTrue(checkedClaude, "前提: phase1 を通過して isKindInUse に入った")
+    guard case .unsafeManagedPath = thrownError as? HarnessAdapterError else {
+      return XCTFail("unsafeManagedPath を送出するはずが \(String(describing: thrownError)) だった")
+    }
+    XCTAssertEqual(
+      try fm.destinationOfSymbolicLink(atPath: claudeDir.path), externalClaude.path,
+      "fail-closed で拒否しシンボリックリンクを撤去しない")
+    XCTAssertEqual(
+      try fm.contentsOfDirectory(atPath: externalClaude.appendingPathComponent("versions").path)
+        .count,
+      1, "リンク先の実体ディレクトリには触れない")
+
+    // Case 2: 対照として、同じ窓で kind が既に削除され不在になった場合は .staging を不要作成せず戻る。
+    try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .codex, version: "1.0.0"))
+    let codexDir = adaptersDir.appendingPathComponent("codex", isDirectory: true)
+    let stagingDir = adaptersDir.appendingPathComponent(".staging", isDirectory: true)
+    if fm.fileExists(atPath: stagingDir.path) { try fm.removeItem(at: stagingDir) }
+    var checkedCodex = false
+    let removed = try HarnessEngineTestSupport.awaitMain {
+      try await HarnessAdapterPersistence.uninstall(
+        kind: .codex, in: root,
+        isKindInUse: { _ in
+          checkedCodex = true
+          try? fm.removeItem(at: codexDir)
+          return false
+        })
+    }
+    XCTAssertTrue(checkedCodex)
+    XCTAssertTrue(removed)
+    XCTAssertFalse(fm.fileExists(atPath: stagingDir.path), "kind 不在時は .staging を不要作成しない")
+  }
 }

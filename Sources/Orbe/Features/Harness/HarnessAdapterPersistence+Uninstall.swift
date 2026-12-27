@@ -122,6 +122,18 @@ private extension HarnessAdapterPersistence {
         cleanupOrphanStaging: false)
     }
     defer { Darwin.close(rootFD) }
+    try assertOptionalRealSubdir(parentFD: rootFD, name: stagingDirectoryName)
+    guard let kindFD = try openOptionalKindDir(rootFD: rootFD, kind: kind) else {
+      return InactiveUninstallOutcome(
+        removed: state.hadCurrent || !state.unexpected.isEmpty, trashes: evicted,
+        cleanupOrphanStaging: true)
+    }
+    do {
+      defer { Darwin.close(kindFD) }
+      try assertOptionalRealSubdir(
+        parentFD: kindFD, name: versionsDirectoryName,
+        label: "\(kind.rawValue)/\(versionsDirectoryName)")
+    }
     let stagingFD = try openOrCreateSubdir(parentFD: rootFD, name: stagingDirectoryName)
     defer { Darwin.close(stagingFD) }
 
