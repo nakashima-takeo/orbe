@@ -45,8 +45,8 @@ extension HarnessHub {
   func setEffort(_ value: String) async -> HarnessSetEffortResult {
     if let blocker = effortChangeBlocker { return .rejected(blocker.message) }
     let root = rootSession
-    guard let conn = root.connection,
-      conn.reportedConfig().effort?.options.option(value) != nil
+    guard let conn = root.connection, let reported = conn.reportedConfig().effort,
+      reported.options.option(value) != nil
     else {
       let safeValue =
         HarnessTextSanitizer.sanitizeOptionalTitle(
@@ -56,7 +56,7 @@ extension HarnessHub {
     guard root.turn == nil, !root.hasPendingTurnContinuation, !root.hasStartingInbox,
       root.recoveryWait == nil
     else {
-      root.desiredEffort = value
+      root.desiredEffort = value == reported.value ? conn.lastSentEffort : value
       flushDatabaseIfReady()
       notify(.sessionsChanged)
       return .changed
