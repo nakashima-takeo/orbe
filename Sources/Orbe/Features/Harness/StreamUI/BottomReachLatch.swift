@@ -24,6 +24,7 @@ final class BottomReachLatch {
     let goal: ConvergenceGoal
     var remainingMoves = Self.moveLimit
     var stableTurns = 0
+    let canContinue: @MainActor () -> Bool
     let hasArrived: @MainActor (Bool) -> Bool
     let move: @MainActor () -> Bool
     let onSettled: @MainActor (Bool) -> Void
@@ -137,12 +138,13 @@ final class BottomReachLatch {
   }
 
   func convergeToBottom(
+    canContinue: @escaping @MainActor () -> Bool = { true },
     move: @escaping @MainActor () -> Void,
     onSettled: @escaping @MainActor (Bool) -> Void
   ) {
     cancelPendingMove()
     convergence = Convergence(
-      goal: .bottom, hasArrived: { $0 },
+      goal: .bottom, canContinue: canContinue, hasArrived: { $0 },
       move: {
         move()
         return false
@@ -159,6 +161,7 @@ final class BottomReachLatch {
     var approach = HarnessSearchItemApproach()
     convergence = Convergence(
       goal: .searchMatch,
+      canContinue: { true },
       hasArrived: { [self] _ in search.current == nil || showsCurrentMatch(of: search) },
       move: { [self] in
         if let location = currentMatchLocation(of: search) {
@@ -202,7 +205,7 @@ final class BottomReachLatch {
     }
   }
 
-  func contentHeightDidChange() {
+  func layoutGeometryDidChange() {
     guard isConvergingToBottom else { return }
     convergence?.stableTurns = 0
   }
@@ -232,6 +235,10 @@ final class BottomReachLatch {
 
   private func advanceConvergence(atBottom: Bool) {
     guard var current = convergence else { return }
+    guard current.canContinue() else {
+      cancelPendingMove()
+      return
+    }
     let hasArrived = current.hasArrived(atBottom)
     current.stableTurns = hasArrived ? current.stableTurns + 1 : 0
     guard current.stableTurns < Self.convergenceStableTurns,

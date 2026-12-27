@@ -197,8 +197,7 @@ extension HarnessStreamNavigationAndKeyTests {
         return scrollView.bounds.height <= expectedMaxHeight && self.isAtBottom(scrollView)
       },
       timeout: Support.timeout, "\(reason) で下端へ追従する")
-    flush(window)
-    nextTurn()
+    awaitBottomConvergence(window, model)
     flush(window)
     nextTurn()
     XCTAssertTrue(isAtBottom(scrollView), "\(reason) 後も最下端にいる")

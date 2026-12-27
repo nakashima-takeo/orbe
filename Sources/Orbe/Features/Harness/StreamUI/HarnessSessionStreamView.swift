@@ -144,17 +144,18 @@ private struct HarnessSessionScrollContentView: View {
     if newMetrics.textMetrics != oldMetrics.textMetrics, !bottomReach.isUserScrolling,
       data.canAutoFollowBottom()
     {
-      bottomReach.beginIntent(.autoFollowBottom)
-      bottomReach.scrollToBottom(proxy)
-      convergeToBottomAnchor(proxy)
+      autoFollowConvergeToBottom(proxy)
       return
     }
     if newMetrics.contentHeight != oldMetrics.contentHeight {
-      bottomReach.contentHeightDidChange()
+      bottomReach.layoutGeometryDidChange()
       guard
         newMetrics.atBottom != oldMetrics.atBottom
           || newMetrics.viewportHeight != oldMetrics.viewportHeight
       else { return }
+    }
+    if newMetrics.viewportHeight != oldMetrics.viewportHeight {
+      bottomReach.layoutGeometryDidChange()
     }
     let latest = bottomReach.latest ?? newMetrics.atBottom
     let viewportShrank =
@@ -162,7 +163,7 @@ private struct HarnessSessionScrollContentView: View {
       && newMetrics.viewportHeight > 0
       && newMetrics.viewportHeight < oldMetrics.viewportHeight
     if viewportShrank, !bottomReach.isUserScrolling, data.canAutoFollowBottom() {
-      followBottomAnchorAfterViewportShrink(proxy)
+      autoFollowConvergeToBottom(proxy)
       return
     }
     if latest {
@@ -213,6 +214,15 @@ private struct HarnessSessionScrollContentView: View {
       followBottomAnchor(proxy)
       convergeToBottomAnchor(proxy)
     }
+  }
+
+  private func autoFollowConvergeToBottom(_ proxy: ScrollViewProxy) {
+    bottomReach.beginIntent(.autoFollowBottom)
+    bottomReach.scrollToBottom(proxy)
+    bottomReach.convergeToBottom(
+      canContinue: { !bottomReach.isUserScrolling && data.canAutoFollowBottom() },
+      move: { bottomReach.scrollToBottom(proxy) },
+      onSettled: data.onNearBottomChange)
   }
 
   private func convergeToBottomAnchor(_ proxy: ScrollViewProxy) {
@@ -286,27 +296,6 @@ private struct HarnessSessionScrollContentView: View {
       }
       let atBottom = bottomReach.isUserScrolling ? nil : bottomReach.latest
       data.onLayoutSettled(serial, atBottom)
-    }
-  }
-
-  private func followBottomAnchorAfterViewportShrink(_ proxy: ScrollViewProxy) {
-    bottomReach.isSettlingBottomFollow = true
-    bottomReach.settleGeneration &+= 1
-    let generation = bottomReach.settleGeneration
-    bottomReach.scrollToBottom(proxy)
-    DispatchQueue.main.async {
-      guard !bottomReach.isDisposed,
-        bottomReach.settleGeneration == generation,
-        bottomReach.isSettlingBottomFollow
-      else { return }
-      guard !bottomReach.isUserScrolling, data.canAutoFollowBottom() else {
-        bottomReach.isSettlingBottomFollow = false
-        if !bottomReach.isSuppressingUnpinReport, let latest = bottomReach.latest {
-          data.onNearBottomChange(latest)
-        }
-        return
-      }
-      followBottomAnchor(proxy)
     }
   }
 
