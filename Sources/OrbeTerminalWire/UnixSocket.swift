@@ -6,7 +6,7 @@ public enum UnixSocket {
   public static func listen(at path: String) throws(POSIXError) -> Int32 {
     let descriptor = try open()
     do throws(POSIXError) {
-      // 受け付けたソケットにも引き継がれる。相手が先に閉じると、受け付けた後には設定できない。
+      // 受け付けたソケットにも引き継がれる。
       try prepare(descriptor)
       try check(withAddress(of: path) { bind(descriptor, $0, $1) })
       // listen の前は誰もつなげないので、権限を絞る前につながれることは無い。
@@ -22,8 +22,8 @@ public enum UnixSocket {
   public static func connect(to path: String) throws(POSIXError) -> Int32 {
     let descriptor = try open()
     do throws(POSIXError) {
-      try check(withAddress(of: path) { Darwin.connect(descriptor, $0, $1) })
       try prepare(descriptor)
+      try check(withAddress(of: path) { Darwin.connect(descriptor, $0, $1) })
     } catch {
       close(descriptor)
       throw error
@@ -56,6 +56,7 @@ public enum UnixSocket {
     return descriptor
   }
 
+  // 相手が先に閉じると、つながった後には設定できない。
   private static func prepare(_ descriptor: Int32) throws(POSIXError) {
     try set(SO_NOSIGPIPE, to: 1, on: descriptor)
     try set(SO_SNDBUF, to: sendBufferSize, on: descriptor)
