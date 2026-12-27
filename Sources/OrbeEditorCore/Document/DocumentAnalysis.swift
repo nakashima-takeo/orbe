@@ -55,8 +55,7 @@ final class AnalysisInbox: Sendable {
 
   func deposit(_ put: @Sendable (inout Contents) -> Void) {
     let shouldWake = state.withLock { state in
-      var contents = state.contents ?? Contents()
-      state.contents = nil
+      var contents = state.contents.take() ?? Contents()
       put(&contents)
       state.contents = contents
       return state.claimWake()
@@ -66,11 +65,7 @@ final class AnalysisInbox: Sendable {
   }
 
   func take() -> Contents {
-    state.withLock { state in
-      let contents = state.contents ?? Contents()
-      state.contents = nil
-      return contents
-    }
+    state.withLock { $0.contents.take() ?? Contents() }
   }
 
   func wait(until deadline: DispatchTime) -> Bool {
