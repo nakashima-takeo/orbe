@@ -116,6 +116,62 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
     XCTAssertEqual(localPaths(in: "mailto:user@example.com\u{200B}"), [])
   }
 
+  func testFileURLFragmentSuppressionAndValidDelimiters() {
+    let cases: [(String, [String])] = [
+      ("file:///tmp/（…）/etc/hosts", []),
+      ("file:///tmp/（…）", []),
+      ("file:///tmp/「省略」/etc/hosts", []),
+      ("file:///tmp/dir（1）/etc/hosts", []),
+      ("file:///tmp/dir（1）.swift", []),
+      ("file:///tmp/dir（1）（2）/etc/hosts", []),
+      ("file:///tmp/（…）/設計（1）/etc/hosts", []),
+      ("file:///tmp/（…）/dir（2）/etc/hosts", []),
+      ("file:///tmp/（未閉鎖/etc/hosts", []),
+      ("参照（file:///tmp/（…）/etc/hosts）。", []),
+      ("file://localhost/tmp/（…）/etc/hosts", []),
+      ("file:///tmp/＂省略＂/etc/hosts", []),
+      ("参照（file:///tmp/a.swift）。", ["file:///tmp/a.swift → /tmp/a.swift"]),
+      ("参照（file:///tmp/）。", ["file:///tmp/ → /tmp/"]),
+      ("＂file:///tmp/a.swift＂", ["file:///tmp/a.swift → /tmp/a.swift"]),
+      ("file:///tmp/a.swift（メモ）", ["file:///tmp/a.swift → /tmp/a.swift"]),
+      ("file:///tmp/a.swift（メモ）。", ["file:///tmp/a.swift → /tmp/a.swift"]),
+      ("file:///tmp/a.swift（メモ）.", ["file:///tmp/a.swift → /tmp/a.swift"]),
+      (
+        "file:///tmp/a.swift（メモ）、/etc/hosts",
+        ["file:///tmp/a.swift → /tmp/a.swift", "/etc/hosts → /etc/hosts"]
+      ),
+      (
+        "file:///tmp/a.swift、/etc/hosts",
+        ["file:///tmp/a.swift → /tmp/a.swift", "/etc/hosts → /etc/hosts"]
+      ),
+      ("file:///tmp/a.swift#L10-L20", ["file:///tmp/a.swift#L10-L20 → /tmp/a.swift L10-L20"]),
+      ("file:///tmp/（…）、/etc/hosts", ["/etc/hosts → /etc/hosts"]),
+      ("file:///tmp/（…）/etc/hosts、/var/log/a.log", ["/var/log/a.log → /var/log/a.log"]),
+      (
+        "file:///tmp/a.swift（参照: file:///var/b.swift）",
+        ["file:///tmp/a.swift → /tmp/a.swift", "file:///var/b.swift → /var/b.swift"]
+      ),
+    ]
+    for (text, expected) in cases {
+      XCTAssertEqual(localPaths(in: text), expected, text)
+    }
+
+    let mixed = "https://example.org/a、file:///tmp/a.swift"
+    XCTAssertEqual(webLinks(in: mixed), ["https://example.org/a → https://example.org/a"])
+    XCTAssertEqual(localPaths(in: mixed), ["file:///tmp/a.swift → /tmp/a.swift"])
+
+    let trailingWeb = "file:///tmp/（…）/etc/hostsとhttps://example.org/a"
+    XCTAssertEqual(webLinks(in: trailingWeb), ["https://example.org/a → https://example.org/a"])
+    XCTAssertEqual(localPaths(in: trailingWeb), [])
+
+    let notedWeb = "file:///tmp/a.swift（参照: https://example.org/a）"
+    XCTAssertEqual(webLinks(in: notedWeb), ["https://example.org/a → https://example.org/a"])
+    XCTAssertEqual(localPaths(in: notedWeb), ["file:///tmp/a.swift → /tmp/a.swift"])
+
+    let manyUnclosed = String(repeating: "file:///tmp/a.swift（", count: 2_000) + "）"
+    XCTAssertEqual(localPaths(in: manyUnclosed).count, 2_000)
+  }
+
   private func webLinks(in markdown: String) -> [String] {
     guard case .paragraph(let runs)? = HarnessMarkdown.blocks(markdown).first else { return [] }
     return runs.compactMap { run in
