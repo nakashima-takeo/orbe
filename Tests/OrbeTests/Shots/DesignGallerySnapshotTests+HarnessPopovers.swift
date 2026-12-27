@@ -10,6 +10,7 @@ extension DesignGallerySnapshotTests {
     try renderHarnessUsageSnapshots(size: size, dir: dir)
     try renderHarnessModelPopoverSnapshots(size: size, dir: dir)
     try renderHarnessDefaultEffortSnapshots(size: size, dir: dir)
+    try renderHarnessConversationEffortSnapshots(size: size, dir: dir)
     try renderHarnessOtherPopoverSnapshots(size: size, dir: dir)
     try renderHarnessStashSnapshots(size: size, dir: dir)
     try renderHarnessHandoffSnapshots(size: size, dir: dir)

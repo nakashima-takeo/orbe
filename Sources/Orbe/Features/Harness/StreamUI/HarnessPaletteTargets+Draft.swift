@@ -51,9 +51,14 @@ extension HarnessModelPaletteTarget {
       modelProbeStore: runtime.modelProbeStore,
       previewNow: nil,
       isDraft: true,
-      efforts: stream.boundBody.map {
-        HarnessDefaultEffortSource(runtime: runtime, folder: $0.cwd)
+      confirmCurrent: .sync { [weak stream] in
+        guard let body = stream?.boundBody, composableDraft(stream) != nil else {
+          return .rejected(HarnessParentHandoffBlocker.closing.message)
+        }
+        body.updateFreshDraft { $0.discardEffort() }
+        return .kept
       },
+      efforts: stream.efforts,
       policy: stream.fallbackPolicy
     )
   }
@@ -78,6 +83,40 @@ extension HarnessApprovalPolicyPaletteTarget {
         body.updateFreshDraft { $0.selectApprovalPolicy(policy) }
         return .switched(policy)
       }
+    )
+  }
+}
+
+extension HarnessEffortPaletteTarget {
+  static func draft(stream: HarnessStreamModel, efforts: HarnessDefaultEffortSource)
+    -> HarnessEffortPaletteTarget
+  {
+    HarnessEffortPaletteTarget(
+      readState: { [weak stream] in
+        guard let draft = composableDraft(stream), let kind = draft.kind, let model = draft.model,
+          let effort = draft.effort(from: efforts)
+        else { return nil }
+        let candidates = efforts.catalog.candidates(for: kind, model: model)
+        let current: String? = if case .value(let value) = effort { value } else { nil }
+        return HarnessEffortTargetState(
+          kind: kind,
+          model: model,
+          current: current,
+          options: candidates?.options.including(current),
+          recommended: candidates?.recommended,
+          blocker: nil
+        )
+      },
+      applyEffort: .sync { [weak stream] value in
+        guard let body = stream?.boundBody, let draft = composableDraft(stream),
+          let kind = draft.kind, let model = draft.model
+        else { return .rejected(HarnessEffortChangeBlocker.closing.message) }
+        body.updateFreshDraft {
+          $0.selectEffort(HarnessEffortChoice(kind: kind, model: model, effort: value))
+        }
+        return .changed
+      },
+      efforts: efforts
     )
   }
 }

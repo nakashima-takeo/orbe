@@ -30,7 +30,7 @@ final class HarnessEffortCatalog {
       openingEfforts[kind] = effort
     case .reported(let kind, let model, let effort):
       guard HarnessIdentifier.isValidModelName(model) else { return }
-      let options = (effort?.options ?? []).filter { kind != .claude || $0.value != "default" }
+      let options = effort?.selectableOptions(for: kind) ?? []
       let recommended = candidates[kind]?[model]?.recommended
       save([model: HarnessEffortCandidates(options: options, recommended: recommended)], for: kind)
     }

@@ -143,7 +143,8 @@ extension L10n {
     .harnessStatusModelSwitching: ("切替中…", "Switching…"),
     .harnessStatusModelUnset: ("既定", "Default"),
     .harnessStatusSessionCount: ("%lld セッション", "%lld sessions"),
-    .harnessStatusApprovalNextTurn: ("%@ · 次ターン反映", "%@ · Next turn"),
+    .harnessStatusNextTurn: ("%@ · 次ターン反映", "%@ · Next turn"),
+    .harnessStatusEffortUnset: ("effort 未設定", "effort not set"),
     .harnessStatusApprovalNextTurnHelp: (
       "進行中のターンは Allow all のまま継続しています。即座に止めるには中断してください。",
       "An active turn is still running with Allow all. Stop the conversation to interrupt immediately."
@@ -253,8 +254,10 @@ extension L10n {
     ),
     .harnessModelPopoverBlockedChildren: ("子稼働中は切替不可", "Unavailable while subagents run"),
     .harnessEffortDefaultHeading: ("既定の effort", "Default effort"),
+    .harnessEffortConversationHeading: ("この会話の effort", "Effort for this conversation"),
     .harnessEffortUnset: ("未設定", "Not set"),
     .harnessEffortCLISetting: ("CLI の設定: %@", "CLI setting: %@"),
+    .harnessEffortDefault: ("既定", "Default"),
     .harnessEffortRecommended: ("推奨", "Recommended"),
     .harnessEffortFetching: ("effort の候補を取得中…", "Loading effort options…"),
     .harnessEffortUnavailable: (
@@ -265,6 +268,24 @@ extension L10n {
       "このモデルでは effort を変更できません。",
       "Effort cannot be changed for this model."
     ),
+    .harnessEffortErrorFallback: ("effort の変更に失敗しました。", "Failed to change the effort."),
+    .harnessEffortBlockerClosing: (
+      "会話が終了処理中のため effort を変更できません。",
+      "Cannot change effort while the conversation is closing."
+    ),
+    .harnessEffortBlockerNotReady: (
+      "親セッションが接続完了状態ではないため effort を変更できません。",
+      "Cannot change effort while the parent session is not ready."
+    ),
+    .harnessEffortBlockerModelSwitching: (
+      "モデル切替の実行中は effort を変更できません。",
+      "Cannot change effort while switching models."
+    ),
+    .harnessEffortBlockerApprovalSwitching: (
+      "承認ポリシーの切替中は effort を変更できません。",
+      "Cannot change effort while switching approval policy."
+    ),
+    .harnessEffortBlockerChanging: ("effort を変更しています…", "Changing effort…"),
     .harnessUsageContextHeading: ("コンテキスト", "Context"),
     .harnessUsageQuotaHeading: ("CLI 使用量", "CLI Usage"),
     .harnessUsageReservedLabel: ("温存", "Reserved"),

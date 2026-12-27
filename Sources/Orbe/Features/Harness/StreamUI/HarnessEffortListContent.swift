@@ -21,12 +21,6 @@ struct HarnessEffortListContent: Equatable {
   let notice: Notice?
 }
 
-enum HarnessEffortFetchState: Equatable {
-  case running
-  case failed(String)
-  case finished
-}
-
 extension HarnessEffortListContent {
   static func defaultEffort(
     candidates: HarnessEffortCandidates?,
@@ -35,15 +29,11 @@ extension HarnessEffortListContent {
     fetch: HarnessEffortFetchState,
     localization: LocalizationStore
   ) -> Self {
-    var options = candidates?.options ?? []
-    if let saved, options.option(saved) == nil {
-      options.append(HarnessEffortOption(value: saved, detail: nil))
-    }
     let unset = HarnessEffortListRow(
       value: nil, label: localization.string(.harnessEffortUnset), detail: nil,
       note: cliSetting.map { localization.format(.harnessEffortCLISetting, $0) },
       isCurrent: saved == nil)
-    let rows = options.map { option in
+    let rows = (candidates?.options ?? []).including(saved).map { option in
       HarnessEffortListRow(
         option: option,
         note: option.value == candidates?.recommended
@@ -52,17 +42,38 @@ extension HarnessEffortListContent {
     }
     return Self(
       rows: [unset] + rows,
-      notice: notice(candidates: candidates, fetch: fetch, localization: localization))
+      notice: notice(options: candidates?.options, fetch: fetch, localization: localization))
+  }
+
+  static func conversation(
+    state: HarnessEffortTargetState,
+    defaultValue: String?,
+    fetch: HarnessEffortFetchState,
+    localization: LocalizationStore
+  ) -> Self {
+    let rows = (state.options ?? []).map { option in
+      let note: L10nKey? =
+        switch option.value {
+        case defaultValue: .harnessEffortDefault
+        case state.recommended: .harnessEffortRecommended
+        default: nil
+        }
+      return HarnessEffortListRow(
+        option: option, note: note.map { localization.string($0) },
+        isCurrent: option.value == state.current)
+    }
+    return Self(
+      rows: rows,
+      notice: notice(options: state.options, fetch: fetch, localization: localization))
   }
 
   private static func notice(
-    candidates: HarnessEffortCandidates?,
+    options: [HarnessEffortOption]?,
     fetch: HarnessEffortFetchState,
     localization: LocalizationStore
   ) -> Notice? {
-    if let candidates {
-      return candidates.options.isEmpty
-        ? .info(localization.string(.harnessEffortUnsupported)) : nil
+    if let options {
+      return options.isEmpty ? .info(localization.string(.harnessEffortUnsupported)) : nil
     }
     return switch fetch {
     case .running: .progress(localization.string(.harnessEffortFetching))
@@ -110,4 +121,6 @@ struct HarnessEffortListSelection {
   mutating func hover(_ id: String) { selection.hoverSelect(id) }
 
   mutating func select(_ id: String?) { selection.value = id }
+
+  mutating func restore(_ id: String?) { selection.restore(id) }
 }

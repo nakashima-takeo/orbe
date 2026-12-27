@@ -112,6 +112,7 @@ extension HarnessStreamModel {
       transientHandoffError = nil
     }
     syncApprovalPolicyRuntimeFlags()
+    syncEffort()
     inquiryDock.sync(inquiries: isLive ? inquiries : [])
     composer.sync(
       cwd: resolvedCwdPath(), canCompose: canCompose,

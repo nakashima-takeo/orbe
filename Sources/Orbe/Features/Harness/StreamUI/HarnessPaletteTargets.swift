@@ -53,6 +53,22 @@ struct HarnessApprovalPolicyPaletteTarget {
   let applyPolicy: HarnessTargetApply<HarnessApprovalPolicy, HarnessSetApprovalPolicyResult>
 }
 
+struct HarnessEffortTargetState: Equatable, Sendable {
+  let kind: HarnessAgentKind
+  let model: String
+  let current: String?
+  let options: [HarnessEffortOption]?
+  let recommended: String?
+  var blocker: HarnessEffortChangeBlocker?
+}
+
+@MainActor
+struct HarnessEffortPaletteTarget {
+  let readState: () -> HarnessEffortTargetState?
+  let applyEffort: HarnessTargetApply<String, HarnessSetEffortResult>
+  let efforts: HarnessDefaultEffortSource
+}
+
 struct HarnessUsageTargetState: Equatable, Sendable {
   let activeKind: HarnessAgentKind?
   let activeModel: String?

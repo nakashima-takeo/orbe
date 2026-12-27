@@ -42,6 +42,48 @@ extension DesignGallerySnapshotTests {
       size: size, dir: dir)
   }
 
+  func renderHarnessConversationEffortSnapshots(size: NSSize, dir: URL) throws {
+    let narrow = try HarnessEffortScene()
+    narrow.report(kind: .agy, model: "gemini-4-neon-experimental", effort: "medium")
+    try writePNG(
+      harnessStage(narrow.stream), size: NSSize(width: 420, height: 420),
+      name: "harness_toolbar_effort_narrow.png", dir: dir)
+
+    let rejected = try HarnessEffortScene()
+    let rejectedPalette = rejected.makeConversationPalette(
+      applyEffort: .sync { _ in .rejected("effort「low」は現在の選択肢に存在しません。") })
+    rejectedPalette.tap("low")
+    try writeEffortPopover(
+      rejected, rejectedPalette, name: "harness_popover_effort_rejected", size: size, dir: dir)
+
+    let submitting = try HarnessEffortScene()
+    let gate = AsyncGate()
+    let submittingPalette = submitting.makeConversationPalette(
+      applyEffort: .async { _ in
+        _ = await gate.wait()
+        return .changed
+      })
+    submittingPalette.tap("low")
+    try writeEffortPopover(
+      submitting, submittingPalette, name: "harness_popover_effort_submitting",
+      size: size, dir: dir)
+    gate.release()
+  }
+
+  private func writeEffortPopover(
+    _ scene: HarnessEffortScene, _ palette: HarnessEffortPaletteModel, name: String,
+    size: NSSize, dir: URL
+  ) throws {
+    let anchor = HarnessPopoverShotAnchor(stream: scene.stream, kind: .effort)
+    try writePNG(
+      HarnessPopoverShotStage(
+        stream: scene.stream, anchor: anchor, preferredWidth: palette.preferredWidth
+      ) {
+        HarnessEffortPopoverCard(model: palette, maxHeight: $0)
+      },
+      size: size, name: "\(name).png", dir: dir, until: { anchor.isShown })
+  }
+
   private func openEfforts(in scene: HarnessEffortScene, of rowId: String)
     -> HarnessModelPaletteModel
   {

@@ -64,6 +64,30 @@ extension WindowController {
       settings: settings, openAdapterSettings: openAdapterSettings)
   }
 
+  func showHarnessEffortPalette(for tab: WorkspaceTab) {
+    guard let stream = harnessPopoverStream(for: tab) else { return }
+    let palette: HarnessEffortPaletteModel? = MainActor.assumeIsolated {
+      guard stream.canCompose, !stream.hasActiveInquiry, let efforts = stream.efforts else {
+        return nil
+      }
+      let target: HarnessEffortPaletteTarget =
+        stream.liveHub.map { .live(stream: stream, hub: $0, efforts: efforts) }
+        ?? .draft(stream: stream, efforts: efforts)
+      guard
+        let p = HarnessEffortPaletteModel(
+          workspaceId: current.id, tabId: tab.id, target: target, localization: localization)
+      else { return nil }
+      p.onDismiss = { [weak self, weak p] in
+        guard let self, let p, self.model.harnessEffortPalette === p else { return }
+        self.dismissPalette()
+      }
+      return p
+    }
+    guard let palette else { return }
+    model.harnessEffortPalette = palette
+    presentHarnessPopover(.harnessEffortPalette, stream: stream) { palette.focus() }
+  }
+
   func showHarnessApprovalPolicyPalette(for tab: WorkspaceTab) {
     guard let stream = harnessPopoverStream(for: tab) else { return }
     let palette: HarnessApprovalPolicyPaletteModel? = MainActor.assumeIsolated {
@@ -165,7 +189,8 @@ extension WindowController {
     let shouldDismissForDockPrompt = MainActor.assumeIsolated {
       guard let stream else { return false }
       return switch model.overlay {
-      case .harnessModelPalette, .harnessApprovalPolicyPalette, .harnessSessionsPalette:
+      case .harnessModelPalette, .harnessEffortPalette, .harnessApprovalPolicyPalette,
+        .harnessSessionsPalette:
         stream.hasDockPrompt
       case .harnessStashPopover: stream.asksTrust
       default: false
@@ -179,6 +204,8 @@ extension WindowController {
       switch model.overlay {
       case .harnessModelPalette:
         model.harnessModelPalette?.sync()
+      case .harnessEffortPalette:
+        model.harnessEffortPalette?.sync()
       case .harnessApprovalPolicyPalette:
         model.harnessApprovalPolicyPalette?.sync()
       case .harnessSessionsPalette:
@@ -230,6 +257,8 @@ extension WindowController {
       switch model.overlay {
       case .harnessModelPalette:
         ids = model.harnessModelPalette.map { ($0.workspaceId, $0.tabId) }
+      case .harnessEffortPalette:
+        ids = model.harnessEffortPalette.map { ($0.workspaceId, $0.tabId) }
       case .harnessApprovalPolicyPalette:
         ids = model.harnessApprovalPolicyPalette.map { ($0.workspaceId, $0.tabId) }
       case .harnessSessionsPalette:

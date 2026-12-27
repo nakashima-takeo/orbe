@@ -12,6 +12,8 @@ enum HarnessEffortChangeBlocker: Equatable, Sendable {
   case approvalPolicySwitching
   case effortChanging
 
+  var isChangingConfig: Bool { self == .modelSwitching || self == .effortChanging }
+
   var message: String {
     switch self {
     case .closing: "会話は終了しています。"

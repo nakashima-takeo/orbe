@@ -11,7 +11,7 @@ struct HarnessDefaultEffortSource {
   let configStore: HarnessConfigStore
   let catalog: HarnessEffortCatalog
   let probeStore: HarnessModelProbeStore
-  let folder: String
+  let folder: @MainActor () -> String
   var customAdapterCommand: @MainActor (HarnessAgentKind) -> String?? = { _ in nil }
 
   func current(kind: HarnessAgentKind, model: String) -> HarnessDefaultEffort? {
@@ -21,7 +21,7 @@ struct HarnessDefaultEffortSource {
 }
 
 extension HarnessDefaultEffortSource {
-  init(runtime: HarnessRuntime, folder: String) {
+  init(runtime: HarnessRuntime, folder: @escaping @MainActor () -> String) {
     self.init(
       configStore: runtime.configStore, catalog: runtime.effortCatalog,
       probeStore: runtime.modelProbeStore, folder: folder)
@@ -34,12 +34,10 @@ final class HarnessDefaultEffortEditor {
   let kind: HarnessAgentKind
   let model: String
   private(set) var saveError: String?
-  private var fetch: HarnessEffortFetchState
-  private var cliSetting: String?
 
   @ObservationIgnored private let source: HarnessDefaultEffortSource
   @ObservationIgnored private let localization: LocalizationStore
-  @ObservationIgnored private var loadTask: Task<Void, Never>?
+  @ObservationIgnored private let loader: HarnessEffortLoader
 
   init(
     kind: HarnessAgentKind,
@@ -51,12 +49,10 @@ final class HarnessDefaultEffortEditor {
     self.model = model
     self.source = source
     self.localization = localization
-    fetch = source.catalog.candidates(for: kind, model: model) == nil ? .running : .finished
-    loadTask = makeLoadTask()
-  }
-
-  deinit {
-    loadTask?.cancel()
+    loader = HarnessEffortLoader(
+      kind: kind, model: model, source: source,
+      needsCandidates: source.catalog.candidates(for: kind, model: model) == nil,
+      localization: localization)
   }
 
   var savedValue: String? { source.configStore.defaultEffort(kind: kind, model: model) }
@@ -64,7 +60,7 @@ final class HarnessDefaultEffortEditor {
   var content: HarnessEffortListContent {
     .defaultEffort(
       candidates: source.catalog.candidates(for: kind, model: model), saved: savedValue,
-      cliSetting: cliSetting, fetch: fetch, localization: localization)
+      cliSetting: loader.cliSetting, fetch: loader.fetch, localization: localization)
   }
 
   func save(_ value: String?) -> Bool {
@@ -75,33 +71,6 @@ final class HarnessDefaultEffortEditor {
     } catch {
       saveError = HarnessSettingsContext.sanitizedStoreError(error, l10n: localization)
       return false
-    }
-  }
-
-  private func makeLoadTask() -> Task<Void, Never> {
-    let needsFetch = fetch == .running
-    return Task { [weak self, source, kind, model] in
-      let command = source.customAdapterCommand(kind)
-      if needsFetch {
-        let result = await source.probeStore.fetchModelsAfterInstall(
-          for: kind, customAdapterCommand: command, condition: .effortsMissing(model: model))
-        guard !Task.isCancelled else { return }
-        self?.finishFetch(result)
-      }
-      let value = await source.probeStore.fetchCLIEffort(
-        for: kind, model: model, folder: source.folder, customAdapterCommand: command)
-      guard !Task.isCancelled else { return }
-      self?.cliSetting = value
-    }
-  }
-
-  private func finishFetch(_ result: HarnessModelProbeResult) {
-    if case .failed(let reason) = result {
-      fetch = .failed(
-        HarnessTextSanitizer.sanitizeErrorMessage(
-          reason, fallback: localization.string(.harnessEffortUnavailable)))
-    } else {
-      fetch = .finished
     }
   }
 }

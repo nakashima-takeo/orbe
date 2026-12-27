@@ -33,6 +33,7 @@ extension HarnessStreamModel {
     isLive: Bool? = nil,
     hasRunningTurn: Bool = false,
     isModelSwitching: Bool = false,
+    pendingEffort: String? = nil,
     approvalPolicy: HarnessApprovalPolicy? = nil,
     isApprovalPolicySwitching: Bool = false,
     hasUnappliedStrictApprovalDowngrade: Bool = false,
@@ -42,6 +43,7 @@ extension HarnessStreamModel {
     source.isLiveOverride = isLive
     source.hasRunningTurn = hasRunningTurn
     source.isModelSwitching = isModelSwitching
+    source.pendingEffort = pendingEffort
     if let approvalPolicy { source.approvalPolicy = approvalPolicy }
     source.isApprovalPolicySwitching = isApprovalPolicySwitching
     source.hasUnappliedStrictApprovalDowngrade = hasUnappliedStrictApprovalDowngrade

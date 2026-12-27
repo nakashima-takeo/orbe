@@ -38,7 +38,9 @@ final class HarnessEffortScene {
       ? HarnessConfigStore.open(
         folder: TestScratch.caseDir.appendingPathComponent(UUID().uuidString, isDirectory: true))
       : HarnessConfigStore(opening: .refused("read only"))
-    stream = DesignSceneFixtures.harnessUsageStreamModel(usageStore: usageStore)
+    stream = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), usageStore: usageStore,
+      actions: .none, localization: LocalizationStore(language: .ja))
     probeStore = HarnessModelProbeStore(provider: provider)
     probeStore.effortCatalog = catalog
     probeStore.canLaunchCLI = { _ in true }
@@ -66,12 +68,67 @@ final class HarnessEffortScene {
         try configStore.setDefaultEffort(effort, kind: kind, model: model)
       }
     }
+    stream.efforts = efforts
+    report(model: "opus", effort: "high")
   }
 
   var efforts: HarnessDefaultEffortSource {
     HarnessDefaultEffortSource(
       configStore: configStore, catalog: catalog, probeStore: probeStore,
-      folder: "/Users/demo/github/orbe")
+      folder: { "/Users/demo/github/orbe" })
+  }
+
+  func report(
+    kind: HarnessAgentKind = .claude, model: String, effort: String?, pending: String? = nil,
+    hasRunningTurn: Bool = false
+  ) {
+    var source = HarnessStreamModel.PreviewSource(
+      screenMode: .stream(banner: nil), cwd: "/Users/demo/github/orbe",
+      sessions: [
+        HarnessStreamSessionSummary(
+          id: "s1", seq: 1, kind: kind, parentId: nil, role: nil, roleSource: nil, model: model,
+          effort: effort, state: hasRunningTurn ? .working : .idle)
+      ],
+      entriesBySession: [
+        "s1": [
+          .delivered(items: [
+            HarnessDeliveredItem(
+              kind: .human, summary: "復元の競合を直してください", shown: "復元の競合を直してください")
+          ]),
+          .message(text: "スクロール位置の保存を 1 か所にまとめ、復元との競合を解消しました。"),
+          .outcome(
+            .completed(
+              waits: [], reportedTo: nil, held: false,
+              meta: HarnessTurnMeta(kind: kind, model: model, effort: effort, durationMs: 48_300))),
+        ]
+      ],
+      pendingBySession: [:], activeGroupsByParent: [:], inquiries: [], waitsBySession: [:])
+    source.isLiveOverride = true
+    source.hasRunningTurn = hasRunningTurn
+    source.pendingEffort = pending
+    source.previewNow = DesignSceneFixtures.designOpenedAt
+    source.previewTurnStartedAt = DesignSceneFixtures.harnessPreviewTurnStartedAt
+    source.workingLocation = DesignSceneFixtures.harnessWorkingLocation()
+    stream.previewSource = source
+    stream.reloadAll()
+  }
+
+  func makeConversationPalette(
+    blocker: HarnessEffortChangeBlocker? = nil,
+    applyEffort: HarnessTargetApply<String, HarnessSetEffortResult> = .sync { _ in .changed }
+  ) -> HarnessEffortPaletteModel {
+    HarnessEffortPaletteModel(
+      workspaceId: UUID(), tabId: 1,
+      target: HarnessEffortPaletteTarget(
+        readState: { [stream, catalog] in
+          guard let root = stream.rootSummary, let model = root.model else { return nil }
+          let candidates = catalog.candidates(for: root.kind, model: model)
+          return HarnessEffortTargetState(
+            kind: root.kind, model: model, current: root.effort, options: candidates?.options,
+            recommended: candidates?.recommended, blocker: blocker)
+        },
+        applyEffort: applyEffort, efforts: efforts),
+      localization: LocalizationStore(language: .ja))!
   }
 
   func makePalette() -> HarnessModelPaletteModel {

@@ -19,18 +19,7 @@ extension WindowController {
       }
     }
 
-    let actions = makeHarnessStreamActions(for: tab)
-    let streamModel = MainActor.assumeIsolated {
-      let model = HarnessStreamModel(
-        body: body, actions: actions, localization: localization,
-        usageStore: harnessRuntime.usageStore)
-      model.fallbackPolicy = makeHarnessFallbackPolicyReader()
-      model.focusCoordinator.allowsActiveFocus = { [weak self, weak tab] in
-        guard let self, let tab else { return false }
-        return self.exposedHarnessTab === tab
-      }
-      return model
-    }
+    let streamModel = MainActor.assumeIsolated { makeHarnessStreamModel(for: tab, body: body) }
     body.onChange = { [weak self, weak streamModel] change in
       MainActor.assumeIsolated {
         streamModel?.handleBodyChange(change)
@@ -63,6 +52,24 @@ extension WindowController {
         .environment(\.harnessTextZoom, harnessTextZoom)
     )
     body.hostView.setContent(hostingView)
+  }
+
+  @MainActor
+  private func makeHarnessStreamModel(
+    for tab: WorkspaceTab, body: HarnessTabBody
+  ) -> HarnessStreamModel {
+    let model = HarnessStreamModel(
+      body: body, actions: makeHarnessStreamActions(for: tab), localization: localization,
+      usageStore: harnessRuntime.usageStore)
+    model.fallbackPolicy = makeHarnessFallbackPolicyReader()
+    model.efforts = HarnessDefaultEffortSource(runtime: harnessRuntime) { [weak model] in
+      model?.resolvedCwdPath() ?? ""
+    }
+    model.focusCoordinator.allowsActiveFocus = { [weak self, weak tab] in
+      guard let self, let tab else { return false }
+      return self.exposedHarnessTab === tab
+    }
+    return model
   }
 
   func syncActiveHarnessFocus(firstResponder: NSResponder?) {

@@ -7,6 +7,11 @@ extension [HarnessEffortOption] {
   func option(_ value: String) -> HarnessEffortOption? {
     first { $0.value == value }
   }
+
+  func including(_ value: String?) -> Self {
+    guard let value, option(value) == nil else { return self }
+    return self + [HarnessEffortOption(value: value, detail: nil)]
+  }
 }
 
 struct HarnessEffortCandidates: Equatable, Sendable {
@@ -37,6 +42,10 @@ struct HarnessReportedEffort: Equatable, Sendable {
     self.options = options.map {
       HarnessEffortOption(value: $0.value, detail: option.descriptions[$0.value])
     }
+  }
+
+  func selectableOptions(for kind: HarnessAgentKind) -> [HarnessEffortOption] {
+    options.filter { kind != .claude || $0.value != "default" }
   }
 }
 

@@ -14,6 +14,7 @@ final class HarnessStreamModel {
   let stash: HarnessStash
   let usageStore: HarnessUsageStore?
   @ObservationIgnored var fallbackPolicy = HarnessFallbackPolicyReader()
+  @ObservationIgnored var efforts: HarnessDefaultEffortSource?
   let turnSpine = HarnessTurnSpineModel()
   let search = HarnessStreamSearchModel()
 
@@ -39,6 +40,7 @@ final class HarnessStreamModel {
   var hasRunningTurn = false
   var queuesHumanInput = false
   var isModelSwitching = false
+  var conversationEffort: HarnessEffortDisplay?
   var approvalPolicy: HarnessApprovalPolicy = .auto
   var isApprovalPolicySwitching = false
   var hasUnappliedStrictApprovalDowngrade = false

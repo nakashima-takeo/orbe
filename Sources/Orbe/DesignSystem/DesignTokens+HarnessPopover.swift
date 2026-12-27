@@ -57,6 +57,8 @@ extension Theme.Typography {
 extension Theme.Layout {
   static let harnessPopoverRadius: CGFloat = 11
   static let harnessPopoverModelWidth: CGFloat = 356
+  static let harnessPopoverEffortWidth: CGFloat = 220
+  static let harnessPopoverEffortDetailWidth: CGFloat = 356
   static let harnessPopoverApprovalWidth: CGFloat = 278
   static let harnessPopoverSessionsWidth: CGFloat = 288
   static let harnessPopoverUsageWidth: CGFloat = 326
@@ -79,6 +81,8 @@ extension Theme.Layout {
   static let harnessEffortArrowGlyph: CGFloat = 8
   static let harnessEffortArrowGap: CGFloat = 6
   static let harnessEffortBackGlyph: CGFloat = 9
+  static let harnessEffortHeadingPadX: CGFloat = 13
+  static let harnessEffortHeadingPadBottom: CGFloat = 1
   static let harnessPopoverSectionPadTop: CGFloat = 7
   static let harnessPopoverSectionPadBottom: CGFloat = 3
   static let harnessPopoverPoolPadLeading: CGFloat = 26

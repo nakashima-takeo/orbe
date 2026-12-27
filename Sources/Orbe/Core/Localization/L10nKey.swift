@@ -1631,7 +1631,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessStatusModelSwitching
   case harnessStatusModelUnset
   case harnessStatusSessionCount
-  case harnessStatusApprovalNextTurn
+  case harnessStatusNextTurn
+  case harnessStatusEffortUnset
   case harnessStatusApprovalNextTurnHelp
   case harnessModelPaletteEmpty
   case harnessModelPaletteNoMatch
@@ -1684,12 +1685,20 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelPopoverBlockedInquiries
   case harnessModelPopoverBlockedChildren
   case harnessEffortDefaultHeading
+  case harnessEffortConversationHeading
   case harnessEffortUnset
   case harnessEffortCLISetting
+  case harnessEffortDefault
   case harnessEffortRecommended
   case harnessEffortFetching
   case harnessEffortUnavailable
   case harnessEffortUnsupported
+  case harnessEffortErrorFallback
+  case harnessEffortBlockerClosing
+  case harnessEffortBlockerNotReady
+  case harnessEffortBlockerModelSwitching
+  case harnessEffortBlockerApprovalSwitching
+  case harnessEffortBlockerChanging
   case harnessUsageContextHeading
   case harnessUsageQuotaHeading
   case harnessUsageReservedLabel
