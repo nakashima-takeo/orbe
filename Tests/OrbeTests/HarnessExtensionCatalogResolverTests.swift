@@ -74,6 +74,13 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
     try Fixture.skill(in: orbe, "x", description: "リポジトリ版")
     try Fixture.write("---\nname: y\n---\n", to: orbe.appendingPathComponent("skills/y/SKILL.md"))
     try Fixture.agent(in: orbe, "r", description: "リポジトリ版")
+    try Fixture.write(
+      "---\nname: r\ntools: [Read}\ndescription: 確認\n---\n",
+      to: orbe.appendingPathComponent("agents/a/r.md"))
+    try Fixture.write(
+      "---\nname: ''\ndescription: 確認\n---\n", to: orbe.appendingPathComponent("agents/b/r.md"))
+    try Fixture.symlink(
+      orbe.appendingPathComponent("agents/c/r.md"), to: home.appendingPathComponent("missing.md"))
     try Fixture.agent(in: orbe, "q", description: "")
 
     let catalog = loadExtensionCatalog(
@@ -84,6 +91,9 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
     XCTAssertEqual(runtime.resolveSkill(name: "y").value?.description, "ユーザー版", "壊れたリポジトリ定義は上書きしない")
     XCTAssertEqual(runtime.resolveAgentForStart(name: "r").value?.description, "リポジトリ版")
     XCTAssertEqual(runtime.resolveAgentForStart(name: "q").value?.description, "ユーザー版")
+    XCTAssertEqual(runtime.agents.map(\.name.rawValue), ["q", "r"])
+    XCTAssertEqual(
+      catalog.full.userStandalone.agents.filter(\.isActive).map(\.agent.name.rawValue), ["q"])
     let repositorySkills = statuses(catalog.full.repositoryStandalone?.skills ?? [])
     let userSkills = statuses(catalog.full.userStandalone.skills)
     XCTAssertEqual(repositorySkills["x"], "overridesUser/active")

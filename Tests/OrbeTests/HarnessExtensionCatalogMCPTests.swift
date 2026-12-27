@@ -229,11 +229,13 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     XCTAssertEqual(codes["escape"], [.symlinkEscape])
   }
 
-  func testMCPRemainsAvailableWhenAgentsExhaustBudget() throws {
+  func testAgentBudgetExhaustionPreservesMCPAndHooksAndTruncatesSkills() throws {
     for index in 0...64 {
       try Fixture.sparseMaxSizeFile(at: home.appendingPathComponent("agents/r\(index).md"))
     }
     try Fixture.mcp(in: home, #"{"mcpServers": {"node": {"command": "node"}}}"#)
+    try Fixture.hooks(in: home, #"{"hooks":{"Stop":[{"command":"notify"}]}}"#)
+    try Fixture.skill(in: home, "review")
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
@@ -241,8 +243,10 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     let standalone = catalog.full.userStandalone
     XCTAssertTrue(standalone.agentsIncomplete)
     XCTAssertFalse(standalone.mcpIncomplete)
-    XCTAssertEqual(standalone.mcpServers.count, 1)
-    XCTAssertEqual(catalog.runtime.mcpServers.count, 1)
+    XCTAssertEqual(catalog.runtime.mcpServers.map(\.name), ["node"])
+    XCTAssertEqual(catalog.runtime.hooks(for: .stop).count, 1)
+    XCTAssertTrue(standalone.skillsIncomplete)
+    XCTAssertTrue(catalog.runtime.skills.isEmpty)
     XCTAssertEqual(
       standalone.diagnostics.filter { $0.section == .agents }.map(\.diagnostic.code),
       [.layerReadLimitExceeded])

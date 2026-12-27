@@ -75,20 +75,38 @@ extension HarnessExtensionCatalogLoaderTests {
 
   func testReadsOnlyFirst512AgentsInPathOrder() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    let names = (0...maxCandidates).map { String(format: "r%03d", $0) }
-    for name in names.dropLast() { try Fixture.agent(in: home, name) }
+    let names = (0..<maxCandidates).map { String(format: "r%03d", $0) }
+    for name in names { try Fixture.agent(in: home, "z/\(name)") }
     let atLimit = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
     XCTAssertFalse(atLimit.full.userStandalone.agentsIncomplete, "512 件ちょうどは打ち切らない")
 
-    try Fixture.agent(in: home, names[maxCandidates])
+    // z.md は z/ 配下のどのファイルよりも相対パス順で先になる。
+    try Fixture.agent(in: home, "z")
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
     let standalone = catalog.full.userStandalone
-    XCTAssertEqual(standalone.agents.map(\.agent.name.rawValue), Array(names.dropLast()))
+    XCTAssertEqual(standalone.agents.map(\.agent.name.rawValue), Array(names.dropLast()) + ["z"])
     XCTAssertTrue(standalone.agentsIncomplete)
     XCTAssertEqual(standalone.diagnostics.map(\.diagnostic.code), [.entryLimitExceeded])
+  }
+
+  func testRepositoryAgentAtDepth64RemainsAvailableWhenDeeperFilesAreSkipped() throws {
+    let repo = TestScratch.caseDir.appendingPathComponent("repo")
+    let orbe = repo.appendingPathComponent(".orbe")
+    let path = String(repeating: "d/", count: 62)
+    try Fixture.agent(in: orbe, path + "inside")
+    try Fixture.agent(in: orbe, path + "d/outside")
+
+    let catalog = loadExtensionCatalog(
+      userRoot: TestScratch.caseDir.appendingPathComponent("home"), repository: repo,
+      policy: Fixture.policy(trusted: true))
+
+    XCTAssertEqual(catalog.runtime.agents.map(\.name.rawValue), ["inside"])
+    XCTAssertEqual(catalog.full.repositoryStandalone?.agentsIncomplete, true)
+    XCTAssertEqual(
+      catalog.full.repositoryStandalone?.diagnostics.map(\.diagnostic.code), [.symlinkLoop])
   }
 
   private func createEmptyFile(_ url: URL) {

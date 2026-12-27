@@ -39,6 +39,10 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
     try Fixture.write(
       #"{"name": "tools", "version": "1.0.0"}"#, to: tools.appendingPathComponent("plugin.json"))
     try Fixture.skill(in: tools, "t-skill")
+    for root in [home, orbe, kit, tools] {
+      try Fixture.write(
+        #"{"extra":{"description":"追加定義"}}"#, to: root.appendingPathComponent("roles.json"))
+    }
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: repo, policy: Fixture.policy(trusted: true))
@@ -108,10 +112,47 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
     XCTAssertEqual(agents["Upper"]?.first?.diagnostics.map(\.code), [.invalidAgentName("Upper")])
     XCTAssertEqual(
       agents["missing"]?.first?.diagnostics.map(\.code), [.missingRequiredKey("description")])
-    XCTAssertEqual(
-      agents["shared"]?.compactMap { $0.diagnostics.last?.code },
-      [.agentNameCollision("shared"), .agentNameCollision("shared")])
+    let shared = try XCTUnwrap(agents["shared"])
+    XCTAssertEqual(shared.map(\.relativePath), ["agents/one/shared.md", "agents/two/other.md"])
+    for agent in shared {
+      XCTAssertEqual(agent.validity, .invalid)
+      XCTAssertTrue(agent.diagnostics.contains { $0.code == .agentNameCollision("shared") })
+    }
     XCTAssertFalse(catalog.full.userStandalone.agentsIncomplete)
+  }
+
+  func testPluginAgentIgnoresForeignSettingsWithoutChangingTheCatalog() throws {
+    let home = TestScratch.caseDir.appendingPathComponent("home")
+    let kit = home.appendingPathComponent("plugins/kit")
+    func load() -> HarnessExtensionCatalog {
+      loadExtensionCatalog(userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
+    }
+    try Fixture.agent(in: kit, "review/check", description: "確認", body: "変更を確認します。")
+    let plain = load()
+    XCTAssertEqual(
+      plain.runtime.resolveAgentForStart(name: "kit:check").value?.instructions, "変更を確認します。")
+
+    try Fixture.write(
+      """
+      ---
+      model: sonnet
+      permissionMode: bypassPermissions
+      hooks:
+        SessionStart:
+          - command: /usr/bin/true
+      mcpServers: {
+        docs: {command: "node", args: ["}", "]"]}
+      }
+      initialPrompt: |
+        初回の指示
+      tools:
+      - Read
+      description: 確認
+      ---
+      変更を確認します。
+      """, to: kit.appendingPathComponent("agents/review/check.md"))
+
+    XCTAssertEqual(load(), plain)
   }
 
   func testInvalidAgentsDirectoryLeavesSkillsOfSamePackage() throws {

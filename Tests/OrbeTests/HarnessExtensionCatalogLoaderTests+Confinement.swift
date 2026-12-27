@@ -10,13 +10,15 @@ extension HarnessExtensionCatalogLoaderTests {
     let orbe = repo.appendingPathComponent(".orbe")
     let outside = TestScratch.caseDir.appendingPathComponent("outside")
     try Fixture.skill(in: outside, "linked")
-    try Fixture.write("外部", to: outside.appendingPathComponent("secret.md"))
-    try Fixture.write("外部", to: repo.appendingPathComponent("outside.md"))
+    let externalAgent = "---\ndescription: 外部\n---\n外部の指示"
+    try Fixture.write(externalAgent, to: outside.appendingPathComponent("secret.md"))
+    try Fixture.write(externalAgent, to: repo.appendingPathComponent("outside.md"))
     try Fixture.write(
       "---\ndescription: d\n---\n内部", to: orbe.appendingPathComponent("prompts/inner.md"))
     try Fixture.symlink(
       orbe.appendingPathComponent("skills/linked"),
       to: outside.appendingPathComponent("skills/linked"))
+    try Fixture.symlink(orbe.appendingPathComponent("agents/sub/shared"), to: outside)
     try Fixture.symlink(
       orbe.appendingPathComponent("agents/absolute-link.md"),
       to: outside.appendingPathComponent("secret.md"))
@@ -39,15 +41,18 @@ extension HarnessExtensionCatalogLoaderTests {
       uniqueKeysWithValues: (catalog.full.repositoryStandalone?.agents ?? []).map {
         ($0.agent.name.rawValue, $0.agent)
       })
-    XCTAssertEqual(agents["parent"]?.validity, .invalid, "`..` で .orbe の外へ出られない")
-    XCTAssertEqual(agents["absolute-link"]?.validity, .invalid, "境界外を指すリンクを辿らない")
+    XCTAssertEqual(agents["parent"]?.diagnostics.map(\.code), [.symlinkEscape])
+    XCTAssertEqual(agents["absolute-link"]?.diagnostics.map(\.code), [.symlinkEscape])
+    XCTAssertEqual(
+      catalog.full.repositoryStandalone?.diagnostics.filter { $0.section == .agents }
+        .map(\.diagnostic.code), [.symlinkRejected])
     XCTAssertEqual(
       catalog.runtime.resolveAgentForStart(name: "relative-link").value?.instructions, "内部",
       "境界内を指すリンクは辿る")
     XCTAssertEqual(catalog.runtime.agents.map(\.name.rawValue), ["relative-link"])
   }
 
-  func testUserLayerFollowsDotfilesSymlinksAndReportsBrokenLinks() throws {
+  func testUserLayerFollowsDotfilesOnceAndReportsCyclesAndBrokenLinks() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     let dotfiles = TestScratch.caseDir.appendingPathComponent("dotfiles")
     let kit = dotfiles.appendingPathComponent("kit")
@@ -56,6 +61,8 @@ extension HarnessExtensionCatalogLoaderTests {
     try Fixture.symlink(
       kit.appendingPathComponent("agents/shared"),
       to: dotfiles.appendingPathComponent("agents"))
+    try Fixture.symlink(
+      dotfiles.appendingPathComponent("agents/back"), to: kit.appendingPathComponent("agents"))
     try Fixture.symlink(
       kit.appendingPathComponent("agents/broken.md"),
       to: dotfiles.appendingPathComponent("missing.md"))
@@ -71,16 +78,16 @@ extension HarnessExtensionCatalogLoaderTests {
     let runtime = catalog.runtime
     XCTAssertEqual(runtime.skills.map(\.name.rawValue), ["kit:k-skill", "solo"])
     XCTAssertEqual(runtime.resolveAgentForStart(name: "kit:r").value?.instructions, "共有指示")
-    let broken = catalog.plugin("kit", .user)?.plugin.package?.agents.first {
-      $0.name.localName == "broken"
-    }
-    XCTAssertEqual(broken?.diagnostics.map(\.code), [.brokenSymlink])
+    let package = try XCTUnwrap(catalog.plugin("kit", .user)?.plugin.package)
+    XCTAssertTrue(package.agentsIncomplete)
+    XCTAssertEqual(package.diagnostics.map(\.diagnostic.code), [.symlinkLoop])
+    XCTAssertEqual(package.agents.map(\.relativePath), ["agents/broken.md", "agents/shared/r.md"])
+    XCTAssertEqual(package.agents.first?.diagnostics.map(\.code), [.brokenSymlink])
     let paths = [
       catalog.plugin("kit", .user)?.plugin.resolvedRootPath,
       runtime.resolveSkill(name: "kit:k-skill").value?.directoryPath,
       runtime.resolveSkill(name: "solo").value?.directoryPath,
-      catalog.plugin("kit", .user)?.plugin.package?.agents.first { $0.name.localName == "r" }?
-        .filePath,
+      package.agents.last?.filePath,
     ]
     XCTAssertEqual(
       paths,
