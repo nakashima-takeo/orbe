@@ -2,6 +2,7 @@ import AppKit
 import OrbePaths
 import OrbeTestSupport
 import XCTest
+import os
 
 @testable import Orbe
 
@@ -52,6 +53,14 @@ extension OrbeTestCase {
 }
 
 enum TestIsolation {
+  private struct SystemRequests {
+    var beepCount = 0
+  }
+
+  private static let requests = OSAllocatedUnfairLock(initialState: SystemRequests())
+
+  static var beepCount: Int { requests.withLock { $0.beepCount } }
+
   private(set) nonisolated(unsafe) static var stateDir: URL!
 
   static let maxRootPathBytes = 90
@@ -201,6 +210,13 @@ enum TestIsolation {
         "dev.orbe.tests.\(stateDir.lastPathComponent).\(dir.lastPathComponent)"))
     Ghostty.pasteboard = pasteboard
     AppPasteboard.current = pasteboard
+
+    isolateSystemRequests()
+  }
+
+  private static func isolateSystemRequests() {
+    requests.withLock { $0 = SystemRequests() }
+    SystemBeep.current = { requests.withLock { $0.beepCount += 1 } }
 
     openedInBrowser = []
     DefaultBrowser.current = { file, _ in openedInBrowser.append(file) }

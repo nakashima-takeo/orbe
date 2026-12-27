@@ -101,7 +101,7 @@ final class PrReviewPopup: EditorPopupOwner {
     switch event.specialKey {
     case .carriageReturn?, .enter?, .newline?:
       if event.isARepeat { return true }
-      if !submit() { NSSound.beep() }
+      if !submit() { SystemBeep.ring() }
       return true
     default:
       return false

@@ -91,6 +91,15 @@ custom_rules:
     message: "環境変数の配列を直接書き換えない。テストは TestEnvironment.set で変え、アプリは Sources/Orbe/main.swift で libghostty の初期化より前に変える"
     severity: error
 
+  system_beep_seam:
+    name: "警告音は SystemBeep 経由"
+    included: ".*/(Sources|Tests)/.*\\.swift"
+    excluded: ".*/Sources/Orbe/Core/SystemBeep\\.swift"
+    regex: "\\bNSSound\\b|\\bNSBeep\\s*\\(|\\bAudioServicesPlay(?:Alert|System)Sound(?:WithCompletion)?\\b"
+    match_kinds: [identifier, typeidentifier]
+    message: "警告音には SystemBeep.ring() を使用してください"
+    severity: error
+
   nslog_literal_format:
     name: "NSLog の書式は補間の無い文字列リテラル"
     included: ".*/Sources/.*\\.swift"

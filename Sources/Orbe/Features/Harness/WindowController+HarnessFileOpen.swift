@@ -6,7 +6,7 @@ extension WindowController {
   @MainActor
   func openHarnessFile(_ request: HarnessFileOpenRequest, cwd: String, from tab: WorkspaceTab) {
     guard let path = HarnessLocalPathReference.absolutePath(request.path, cwd: cwd) else {
-      NSSound.beep()
+      SystemBeep.ring()
       return
     }
     let link = UntrustedLink(localPath: path)
@@ -27,7 +27,7 @@ extension WindowController {
         }
       }
     case .missing:
-      NSSound.beep()
+      SystemBeep.ring()
     case .block(let reason):
       UntrustedLinkAlert.block(
         reason, display: link.displayString(for: decision), copy: link.copyString,
@@ -45,7 +45,7 @@ extension WindowController {
       do {
         document = try tab.group.openFile(url, countsAsOpened: true)
       } catch {
-        NSSound.beep()
+        SystemBeep.ring()
         return
       }
       let documentTarget = harnessDocumentTarget(at: position, in: document.text)
