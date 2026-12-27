@@ -114,6 +114,7 @@ extension HarnessSession {
       arguments: command.arguments,
       cwd: host.cwd,
       environment: command.environment,
+      addedEnvironment: host.originEnvironment,
       systemPrompt: systemPrompt,
       mcpServers: mcp.servers,
       initialModel: request.initialModel,

@@ -96,6 +96,7 @@ struct HarnessACPStartOptions {
   let arguments: [String]
   let cwd: String
   let environment: [String: String]?
+  let addedEnvironment: [String: String]
   let systemPrompt: String
   let mcpServers: [HarnessACPMCPServer]
   let initialModel: String?
@@ -113,6 +114,7 @@ struct HarnessACPStartOptions {
     arguments: [String] = [],
     cwd: String,
     environment: [String: String]? = nil,
+    addedEnvironment: [String: String] = [:],
     systemPrompt: String = "",
     mcpServers: [HarnessACPMCPServer] = [],
     initialModel: String? = nil,
@@ -129,6 +131,7 @@ struct HarnessACPStartOptions {
     self.arguments = arguments
     self.cwd = cwd
     self.environment = environment
+    self.addedEnvironment = addedEnvironment
     self.systemPrompt = systemPrompt
     self.mcpServers = mcpServers
     self.initialModel = initialModel

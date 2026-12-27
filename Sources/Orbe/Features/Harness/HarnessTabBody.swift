@@ -11,6 +11,7 @@ final class HarnessTabBody {
   }
 
   let conversationId: UUID
+  let origin: HarnessConversationOrigin
   var storageScope: HarnessConversationScope
   var pendingDraftRestoration: Set<DraftField> = []
   private(set) var cwd: String {
@@ -68,6 +69,7 @@ final class HarnessTabBody {
 
   init(
     conversationId: UUID,
+    origin: HarnessConversationOrigin = .manual,
     cwd: String,
     hostView: HarnessTabHostView,
     binding: HarnessTabBinding,
@@ -76,6 +78,7 @@ final class HarnessTabBody {
     rebind: Rebind? = nil
   ) {
     self.conversationId = conversationId
+    self.origin = origin
     self.storageScope = storageScope ?? .conversation(conversationId)
     self.cwd = cwd
     self.hostView = hostView

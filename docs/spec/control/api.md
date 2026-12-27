@@ -21,7 +21,7 @@ Unix domain socket `control.sock`（workspaces.json と並置・パーミッシ�
 - `-32700` 行が JSON テキストとして読めない（壊れた JSON・不正 UTF-8・最上位スカラ）。`id` は null。
 - `-32600` JSON だがリクエストオブジェクトでない（配列・`method` 欠落）。`id` は取れれば返す。
 - `-32601` 未知の method。method 名だけで決まり、ウィンドウの有無を見ない——「その動詞が無い」と「今は実行できない」をクライアントが状態に依らず区別できるように。
-- `-32602` params の欠落・型不一致・値域外と、動詞が受けない引数の鍵（入れ子のオブジェクトの欄を含む）・オブジェクトでない params・封筒の知らない鍵。
+- `-32602` params の欠落・型不一致・値域外と、動詞が受けない引数の鍵（入れ子のオブジェクトの欄を含む）・オブジェクトでない params・封筒の知らない鍵・真偽値でない `fromJob`。
 - `-32004` 宛先（tab / workspace / ジョブ / 優先順の候補など）が見つからない。宛先 ID を解決へ直に渡すメソッド（`get_tab_text` / `send_text` / `send_key` / `report_agent` / `completion_accept`）は `tabId` の欠落もここに落ちる（型の違う `tabId` は、ほかの引数と同じく `-32602`）。
 - `-32009` 書き換えの元にした版が、今の版と違うか、書き換えるものが無い。何も変えず、文言に今の版か、無いことを添える（対処は、読み直して、直して、送り直す。引数の誤りの `-32602` とも、今の状態ではできない `-32000` とも分ける）。
 - `-32006` `wait_for_event` の `after` が履歴の保持範囲より古い（対処は seq を取り直す。呼び出し側のバグである `-32602` と分ける）。
@@ -31,13 +31,21 @@ Unix domain socket `control.sock`（workspaces.json と並置・パーミッシ�
 
 ### 引数の照らし
 
-どの動詞も、受ける引数の鍵と型を 1 つの表（動詞の表）に持つ。受け口は method を表で引き（無い method は封筒と params の形によらず `-32601`）、封筒が `jsonrpc`・`id`・`method`・`params` のほかに鍵を持たないこと（`unknown <鍵>`。書き損じた `params` を省略と読むと引数が黙って消える）、`params` がオブジェクトであること（省けば引数なし。配列・数・文字列・真偽値・`null` は `invalid params`）、表に無い鍵が無いこと（`unknown <鍵>`）を照らしてから動詞に渡す。動詞は引数を全部読んで型を確かめてから宛先を解き値を確かめるので、知らない鍵と型の違う値の拒否（`invalid <鍵>`）は、宛先が見つからない・値の不正より先に返る。型の違う値を省略と同じに読む動詞は無い——書き損じた鍵や型違いの値が黙って既定に倒れると、AI は指定が効いたと思ったまま別のことが起きる（ホームでタブが開くなど）。入れ子のオブジェクトは読む動詞が自分の欄で照らし、拒否のエラーは場所を示す（`unknown chain[0].effort`）。
+どの動詞も、受ける引数の鍵と型を 1 つの表（動詞の表）に持つ。受け口は method を表で引き（無い method は封筒と params の形によらず `-32601`）、封筒が `jsonrpc`・`id`・`method`・`params`・[`fromJob`](#ジョブからの要求) のほかに鍵を持たないこと（`unknown <鍵>`。書き損じた `params` を省略と読むと引数が黙って消える）、`params` がオブジェクトであること（省けば引数なし。配列・数・文字列・真偽値・`null` は `invalid params`）、表に無い鍵が無いこと（`unknown <鍵>`）を照らしてから動詞に渡す。動詞は引数を全部読んで型を確かめてから宛先を解き値を確かめるので、知らない鍵と型の違う値の拒否（`invalid <鍵>`）は、宛先が見つからない・値の不正より先に返る。型の違う値を省略と同じに読む動詞は無い——書き損じた鍵や型違いの値が黙って既定に倒れると、AI は指定が効いたと思ったまま別のことが起きる（ホームでタブが開くなど）。入れ子のオブジェクトは読む動詞が自分の欄で照らし、拒否のエラーは場所を示す（`unknown chain[0].effort`）。
 
 ジョブの定義のような JSON の値は、数を書き換えずに読む。制御 API のほかの引数の読み方では、`9136.7` のような小数が、近い別の値になることがあるため。入れ子が深すぎる値と、読めない大きさの数を含む要求は、`-32602 invalid params: <理由>` で拒否する。
 
 `cwd` と `rootPath` は絶対パスだけを受ける。相対パス・`~` 始まり・空・制御文字を含む文字列は、型の違う値と同じ段階で拒否する（`-32602 invalid <鍵>: must be an absolute path`）。要求には呼び出し元の cwd が載らず、相対パスを受けると指定と違う場所でタブが開くため。相対パスと `~` は送る側が絶対パスへ直す（`orb` の規則は [cli](cli.md#共通)）。
 
 `cwd` と `rootPath` は、実在するフォルダを指さなければならない（シンボリックリンクは辿った先で見る）。型と字句を確かめた後、宛先の workspace を探す前に実在を確かめ、実在しないパスか、ファイルを指すパスなら `-32602 invalid <鍵>: not an existing directory: <パス>` で拒否して、何も変えない。libghostty は、渡された作業フォルダを開けなくても失敗せず、別の場所で端末を起動する。確かめずに渡すと、呼び出し側が気付けないまま、指定と違うフォルダでタブやエージェントが動く。`resume_agent` は、その会話が既に開いていて `cwd` を使わない場合も拒否する。渡した値の正しさが、会話が開いているかどうかで変わらないようにするため。確かめるのは渡された値の実在だけで、省略したときに使うフォルダは確かめない。開く権限の無いフォルダを渡した要求は成功し、端末は別の場所で起動する。
+
+### ジョブからの要求
+
+封筒の `fromJob`（真偽値。省略は false）は、ジョブのコマンドか、ジョブの会話からの要求であることを示す。真偽値以外は、どの動詞でも `-32602 invalid fromJob`。
+
+タブを開く動詞——`spawn`・`spawn_agent`・`resume_agent`・`restore_sessions`・`create_workspace`——は、これを読んで、開いたタブを[ジョブのタブ](../chrome/chrome.md#ジョブのタブ)にする。`resume_agent` と `restore_sessions` が、既に開いているタブを返すときは、そのタブを変えない。ほかの動詞は読まない。
+
+動詞の引数にしないのは、開き方の指定ではなく、送り手の申告だから。`orb` と `orbe-mcp` が、環境変数 `ORBE_JOB_WORKSPACE` があるときに、すべての要求へ自動で付ける。MCP のツールの引数にも出さない。タブを開く動詞を足すときは、`fromJob` をタブへ渡す。
 
 ## 宛先 ID
 
@@ -92,7 +100,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 - `close_tab {tabId}` … GUI（Cmd+W）と同一のカスケード——アクティブ workspace の最後のタブを閉じても、0 タブの空状態でアクティブに残る（ウィンドウは閉じない）。連の最後のタブを閉じるときは、その連のエディターの未保存の文書を確認せず黙って捨てる（無人の操作に確認は出せない → [editor/shell](../editor/shell.md)。連にほかのタブが残るなら、エディターは残る）。ハーネスタブでは [Stash](../agent/harness-stream.md#stash) の編集を確定する。ジョブが保持する会話はタブだけを閉じ、ジョブの実行を継続する。ほかの会話は同期して閉鎖を記録した後、停止処理を開始する。発言済みの会話とジョブが保持する会話には Stash と入力欄の書きかけを残し、未発言の通常のタブでは両方を削除する。`remove_workspace` でも[同じ保存規則](../platform/persistence.md#送信前の文)を適用する。応答の `seq` より前にタブが消える（応答直後の `list_tabs` に出ない）。未知 tab は `-32004`。終了確定直後に `ControlServer` を即時停止（新規受付停止・既存接続切断・`target` 解除）し、`target` 層でも終了確定後は `-32000 "application is terminating"` で拒否する。socket 専用。
 - `report_agent {tabId, agent, state, sessionId?, message?, messageSource?, reason?}` … エージェント hook の状態報告を発信元タブへ適用する（[agent/notify](../agent/notify.md)）。`sessionId` が渡された場合は `resume_agent` と同じ字句規則（非空・先頭が `-` でない・文字/数字/`-`/`_`/`.` のみ）を検証し、違反は `-32602` で拒否する。`reason` は hook が渡す終了理由で、`state=="clear"` のとき[寿命ログ](../platform/session-log.md)の `closed` に載る（表示には出ない）。`messageSource` は文言の出所で、ツール由来かどうかだけが上書き可否を決める（表示には出ない）。`state=="clear"` で状態/コマンド/セッション ID/文言/状態変化時刻を消し、それ以外は state/command を立て、sessionId は新値があれば更新・無ければ同じ CLI からの報告のあいだだけ引き継ぎ（command が変われば捨てる）、文言は state の遷移と出所で上書き可否が決まる（状態変化時刻は state が実際に変わったときだけ進む）。**未消費（休眠）の復元タブ宛の報告・clear は破棄する**（[agent/notify](../agent/notify.md)）。
 - `session_log {since?, until?, limit?, sessionId?}` → `{events:[…], truncated}` … [寿命ログ](../platform/session-log.md)の生イベント列を時刻昇順で返す。各要素は `ts`（UTC・ミリ秒・`Z`）・`event`（`opened` / `closed`）・`workspace{name, rootPath}`・`cwd`・`agent{command, sessionId}`、`closed` はさらに `origin`（`agent` / `gesture` / `process` / `controlAPI` / `unresolved`）と任意の `reason`・`title`。`since` / `until` は閉区間の ISO 8601、`limit` は既定 1000・上限 10000 で、超えた分は**古い側を落として** `truncated: true`。派生（閉じたまま戻っていないもの・時刻 T に生きていた集合）はこの API では作らず呼び出し側が組む——「戻っていない」は `sessionId` ごとの最後のイベントが `closed` で `list_tabs` の `agentSessionId` に無いもの。ウィンドウ未接続でも答え、ファイル不在は空の成功。型違い・ISO として読めない値・値域外・JSON の真偽値を数として渡した `limit` は `-32602`。
-- `restore_sessions {sessionIds}` → `{results:[{sessionId, status, workspaceId?, tabId?}]}` … 閉じたセッションを休眠チケットとして戻す（[寿命ログ](../platform/session-log.md)）。id ごとにログの最後のイベントを引き、無ければ `unknown`、既に同じ id のタブ（live／休眠）があれば `already-present`、それ以外は所属 workspace（rootPath 照合。無ければログの名前・rootPath で作る）にチケットを足して `restored`（位置は新規タブと同じ規則——同じ worktree の連の右端、無ければ末尾）。起動も選択も前面化もしない——起床は [layout](../chrome/layout.md) の mount 規律に従う（アクティブ workspace に足した分は次の選択操作で他の未 mount タブと順次、背景 workspace の分はその workspace のアクティブ化で）。ただしアクティブ workspace が空表示だったときだけは、見えないタブを作らないよう、足したタブを選んで見せる（そのタブはそこで起きる）。部分成功は成功、冪等。`sessionIds` は非空・上限 100・各 id は `resume_agent` と同じ字句規則（非空・先頭が `-` でない・文字/数字/`-`/`_`/`.` のみ）で、違反は `-32602`。多数を一度に戻す入口はこれ（GUI の ⇧⌘T は 1 件ずつ）。終了確定後は `-32000 "application is terminating"` で拒否する。
+- `restore_sessions {sessionIds}` → `{results:[{sessionId, status, workspaceId?, tabId?}]}` … 閉じたセッションを休眠チケットとして戻す（[寿命ログ](../platform/session-log.md)）。id ごとにログの最後のイベントを引き、無ければ `unknown`、既に同じ id のタブ（live／休眠）があれば `already-present`、それ以外は所属 workspace（rootPath 照合。無ければログの名前・rootPath で作る）にチケットを足して `restored`（位置は[新しいタブと同じ](../chrome/chrome.md#タブの並びと新しいタブの位置)）。起動も選択も前面化もしない——起床は [layout](../chrome/layout.md) の mount 規律に従う（アクティブ workspace に足した分は次の選択操作で他の未 mount タブと順次、背景 workspace の分はその workspace のアクティブ化で）。ただしアクティブ workspace が空表示だったときだけは、見えないタブを作らないよう、足したタブを選んで見せる（そのタブはそこで起きる）。部分成功は成功、冪等。`sessionIds` は非空・上限 100・各 id は `resume_agent` と同じ字句規則（非空・先頭が `-` でない・文字/数字/`-`/`_`/`.` のみ）で、違反は `-32602`。多数を一度に戻す入口はこれ（GUI の ⇧⌘T は 1 件ずつ）。終了確定後は `-32000 "application is terminating"` で拒否する。
 - `prompt_agent {tabId, text, timeoutMs?}` → `{state, message?, seq}` / `{timedOut:true, seq}` … エージェントに問うて答えを待つ高水準動詞。テキストを送って enter を押し、**その送信より後**で最初にターンが止まる `agent_state`（`done` / `waiting` / `clear`）で返す。`message` はその遷移の文言（done なら最終応答・waiting なら質問文。無ければキー欠落）、`seq` はそのイベントの seq。利用側は seq を扱わない——送信が引き起こす遷移は制御キューの FIFO により待機より後に積まれるので、送信直後に済んだ遷移も取りこぼさない。
   - **入力欄が空いている状態にだけ届く動詞**。対象が `working` / `waiting` なら `-32000 "agent busy"` で何も送らない——`waiting`（permission ダイアログ・質問〔claude の AskUserQuestion・agy の ask_question〕）へ text＋enter を打つと既定選択の確定＝ツール実行の承認を副作用として起こすため。waiting への応答は `send_key` が担う。このガードが効くのは報告される待ち（[agent/plugin-package](../agent/plugin-package.md)）だけで、報告経路の無いタブでは承認確定を防げない。agy が報告する待ちは質問だけで、コマンド実行などの確認の待ちは報告されない（Orbe が起動する agy は確認を出さない——[agent/launch](../agent/launch.md#起動形態)）。報告の無いタブへは送れる（codex / agy は起動時に報告しない）。起こした直後の codex のタブ（`spawn_agent`・`resume_agent` のどちらで起こしたものも）へ送ると、起動時の画面（更新の案内など）の既定の選択肢を Enter が確定することがある——`spawn_agent` で起こす codex への最初の入力は `prompt` で渡す。
   - 未 mount（surface 無し）は `-32000 "tab not mounted"`——send が no-op なので黙って時間切れまで待つ形を作らない。未知 tab は `-32004`。待機中にそのタブが消えたら `-32004 "tab closed"`（タブ消滅はエージェントの状態ではないので `state` に混ぜない）。`timeoutMs` 既定 1 時間・上限 24 時間・不正は送る前に `-32602`。
@@ -218,7 +226,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 端末タブには `ORBE_MCP_BIN` でその絶対パスが注入される。配布プラグインの MCP 定義が起こすシムが、自分のチャネルの Orbe のタブではこれへ exec し、それ以外ではツール 0 個の空サーバーとして応答する（[agent/plugin-package](../agent/plugin-package.md)）。したがって Orbe のタブで起こした claude / codex / agy には、利用者が何も設定しなくても Orbe のツールが出て（codex はデーモンを使わずに動くものだけ。デーモン経由の codex には出ない——[agent/plugin-package](../agent/plugin-package.md#デーモン経由の呼び出しの判定)）、ブリッジはタブの `ORBE_SOCK` でそのタブの Orbe にだけつながる。PATH から探さないのは、利用者の rc が PATH を並べ替えると別の `orbe-mcp` を掴むため。
 
-ハーネスの会話では、ACP のセッションへ送る MCP サーバーの 1 つ `orbecontrol` として、同梱の `orbe-mcp` の絶対パスと、その会話を動かしている Orbe の `ORBE_SOCK` を渡す（[agent/harness](../agent/harness.md#orbe-の操作orbecontrol)）。プラグインの有無やチャネルに左右されない。引数を渡さないので、codex のデーモンの判定も掛からない。
+ハーネスの会話では、ACP のセッションへ送る MCP サーバーの 1 つ `orbecontrol` として、同梱の `orbe-mcp` の絶対パスと、その会話を動かしている Orbe の `ORBE_SOCK`、ジョブが作った会話なら `ORBE_JOB_WORKSPACE` を渡す（[agent/harness](../agent/harness.md#orbe-の操作orbecontrol)）。プラグインの有無やチャネルに左右されない。引数を渡さないので、codex のデーモンの判定も掛からない。
 
 [`scripts/orbe-mcp.sh`](../../../scripts/orbe-mcp.sh) は開発用の道具で、Orbe を再起動せずにツールを試すためにある。MCP クライアントへこの絶対パスを stdio サーバーの起動コマンドとして登録すると、毎回 `swift build` を通してから exec する（stale バイナリが別チャネルの socket を掴まないため・[channel](../platform/channel.md)）。接続先 control.sock は app と同じ規則で `ORBE_STATE_DIR` を honor するため、隔離インスタンスと bridge を同じ `ORBE_STATE_DIR` で起こせば、その隔離インスタンスを MCP で駆動できる。
 

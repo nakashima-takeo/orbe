@@ -42,6 +42,19 @@ extension SessionStoreTabGroupTests {
     XCTAssertEqual(keys(store.current), ["a", "z", "b"])
   }
 
+  func testRegroupKeepsTabsOnTheirOwnSide() {
+    let store = makeStore(["d", "a", "a", "a", "job:a", "job:b", "job:b", "job:b"])
+    let (left, right) = (store.current.tabs[2], store.current.tabs[6])
+    left.group = TabGroup(key: "b")
+    right.group = TabGroup(key: "d")
+
+    store.regroup(left)
+    store.regroup(right)
+
+    XCTAssertEqual(
+      keys(store.current), ["d", "a", "a", "b", "job:a", "job:b", "job:b", "job:d"])
+  }
+
   func testRegroupKeepsActiveOnSameTabWhenAnotherTabMoves() {
     let store = makeStore(["a", "a", "a", "b"], active: 2)
     let viewed = activeTab(store.current)

@@ -144,6 +144,7 @@ extension WindowController {
     weak var weakTab: WorkspaceTab?
     let tab = WorkspaceTab(
       harnessConversationId: conversationId,
+      origin: origin(of: conversationId),
       cwd: cwd,
       group: group,
       translucency: chromeTranslucency,
@@ -158,6 +159,13 @@ extension WindowController {
       self?.isUsedByJobRun(conversationId) == true
     }
     return wire(tab)
+  }
+
+  private func origin(of conversation: UUID) -> HarnessConversationOrigin {
+    MainActor.assumeIsolated {
+      harnessHubRegistry.activeHub(for: conversation.uuidString)?.origin
+        ?? (harnessConversationStore.isJobConversation(conversation) ? .job : .manual)
+    }
   }
 
   @MainActor

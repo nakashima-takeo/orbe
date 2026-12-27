@@ -7,7 +7,7 @@ struct TabState: Codable, Equatable {
   }
 
   enum Payload: Equatable {
-    case terminal(agent: AgentSession?)
+    case terminal(agent: AgentSession?, openedByJob: Bool)
     case harness(conversationId: UUID)
   }
 
@@ -25,7 +25,7 @@ struct TabState: Codable, Equatable {
   }
 
   var agent: AgentSession? {
-    if case .terminal(let agent) = payload { return agent }
+    if case .terminal(let agent, _) = payload { return agent }
     return nil
   }
 
@@ -35,7 +35,7 @@ struct TabState: Codable, Equatable {
   }
 
   enum CodingKeys: String, CodingKey, CaseIterable {
-    case kind, cwd, agent, conversationId, explicitTitle
+    case kind, cwd, agent, openedByJob, conversationId, explicitTitle
   }
 
   init(cwd: String, payload: Payload, explicitTitle: String? = nil) {
@@ -44,14 +44,16 @@ struct TabState: Codable, Equatable {
     self.explicitTitle = explicitTitle
   }
 
-  init(cwd: String, agent: AgentSession?, explicitTitle: String?) {
-    self.init(cwd: cwd, payload: .terminal(agent: agent), explicitTitle: explicitTitle)
+  init(cwd: String, agent: AgentSession?, openedByJob: Bool = false, explicitTitle: String?) {
+    self.init(
+      cwd: cwd, payload: .terminal(agent: agent, openedByJob: openedByJob),
+      explicitTitle: explicitTitle)
   }
 
-  static func terminal(cwd: String, agent: AgentSession? = nil, explicitTitle: String? = nil)
-    -> TabState
-  {
-    TabState(cwd: cwd, payload: .terminal(agent: agent), explicitTitle: explicitTitle)
+  static func terminal(
+    cwd: String, agent: AgentSession? = nil, openedByJob: Bool = false, explicitTitle: String? = nil
+  ) -> TabState {
+    TabState(cwd: cwd, agent: agent, openedByJob: openedByJob, explicitTitle: explicitTitle)
   }
 
   static func harness(cwd: String, conversationId: UUID, explicitTitle: String? = nil)
@@ -76,7 +78,7 @@ struct TabState: Codable, Equatable {
           forKey: .conversationId, in: c,
           debugDescription: "v4 tab must not contain conversationId")
       }
-      payload = .terminal(agent: try c.decodeIfPresent(AgentSession.self, forKey: .agent))
+      payload = try Self.terminalPayload(from: c)
       return
     }
     let kind = try c.decode(Kind.self, forKey: .kind)
@@ -87,11 +89,16 @@ struct TabState: Codable, Equatable {
           forKey: .conversationId, in: c,
           debugDescription: "terminal tab must not contain conversationId")
       }
-      payload = .terminal(agent: try c.decodeIfPresent(AgentSession.self, forKey: .agent))
+      payload = try Self.terminalPayload(from: c)
     case .harness:
       guard !c.contains(.agent) else {
         throw DecodingError.dataCorruptedError(
           forKey: .agent, in: c, debugDescription: "harness tab must not contain agent")
+      }
+      guard !c.contains(.openedByJob) else {
+        throw DecodingError.dataCorruptedError(
+          forKey: .openedByJob, in: c,
+          debugDescription: "harness tab must not contain openedByJob")
       }
       let rawId = try c.decode(String.self, forKey: .conversationId)
       guard let conversationId = UUID(uuidString: rawId) else {
@@ -102,13 +109,22 @@ struct TabState: Codable, Equatable {
     }
   }
 
+  private static func terminalPayload(
+    from c: KeyedDecodingContainer<CodingKeys>
+  ) throws -> Payload {
+    .terminal(
+      agent: try c.decodeIfPresent(AgentSession.self, forKey: .agent),
+      openedByJob: try c.decodeIfPresent(Bool.self, forKey: .openedByJob) ?? false)
+  }
+
   func encode(to encoder: Encoder) throws {
     var c = encoder.container(keyedBy: CodingKeys.self)
     try c.encode(kind, forKey: .kind)
     try c.encode(cwd, forKey: .cwd)
     switch payload {
-    case .terminal(let agent):
+    case .terminal(let agent, let openedByJob):
       try c.encodeIfPresent(agent, forKey: .agent)
+      if openedByJob { try c.encode(true, forKey: .openedByJob) }
     case .harness(let conversationId):
       try c.encode(conversationId.uuidString, forKey: .conversationId)
     }

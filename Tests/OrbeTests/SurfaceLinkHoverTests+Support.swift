@@ -130,7 +130,7 @@ extension SurfaceLinkHoverTests {
       """
     try script.write(to: scriptURL, atomically: true, encoding: .utf8)
     let tabId = try controller.controlSpawn(
-      workspaceId: nil, cwd: nil, command: "/usr/bin/python3 \(scriptURL.path)"
+      workspaceId: nil, cwd: nil, command: "/usr/bin/python3 \(scriptURL.path)", openedByJob: false
     ).get()
     let tab = try XCTUnwrap(controller.controlResolveTab(tabId))
     let surface = try XCTUnwrap(tab.surface)
