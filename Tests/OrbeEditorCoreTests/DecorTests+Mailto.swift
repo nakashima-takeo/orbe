@@ -51,4 +51,52 @@ extension DecorTests {
     let repeated = String(repeating: "mailto:", count: 2_000) + "a@example.com"
     XCTAssertEqual(urls(repeated, schemes: schemes), ["mailto:a@example.com"])
   }
+
+  func testMailtoRewindsOpenBracketsBeforeNestedSchemeAndPreservesMailtoDomains() {
+    let schemes: LinkDetector.Schemes = [.web, .file, .mailto]
+    let cases: [(String, [String])] = [
+      (
+        "mailto:help@example.org(https://example.org/help)",
+        ["mailto:help@example.org", "https://example.org/help"]
+      ),
+      (
+        "mailto:help@example.org[https://example.org/help]",
+        ["mailto:help@example.org", "https://example.org/help"]
+      ),
+      (
+        "mailto:help@example.org((https://example.org/help))",
+        ["mailto:help@example.org", "https://example.org/help"]
+      ),
+      (
+        "mailto:a@example.org,b@example.org(https://example.org/help)",
+        ["mailto:a@example.org,b@example.org", "https://example.org/help"]
+      ),
+      (
+        "mailto:a@example.org,(https://example.org/help)",
+        ["mailto:a@example.org", "https://example.org/help"]
+      ),
+      ("mailto:(https://example.org/help)", ["https://example.org/help"]),
+      (
+        "mailto:a@example.org,https://example.org/help",
+        ["mailto:a@example.org", "https://example.org/help"]
+      ),
+      (
+        "mailto:a@example.org,x=https://example.org/help",
+        ["mailto:a@example.org", "https://example.org/help"]
+      ),
+      ("mailto:admin@mailto: 詳細", ["mailto:admin@mailto"]),
+      ("mailto:a@example.org,admin@mailto: 詳細", ["mailto:a@example.org,admin@mailto"]),
+      ("(mailto:admin@mailto:)", ["mailto:admin@mailto"]),
+      ("mailto:info@[mailto:relay]", ["mailto:info@[mailto:relay]"]),
+      ("mailto:a@example.org,info@[mailto:relay]", ["mailto:a@example.org,info@[mailto:relay]"]),
+      ("mailto:info@%5Bmailto:relay%5D", ["mailto:info@%5Bmailto:relay%5D"]),
+      (
+        "mailto:help@example.org(mailto:other@example.org)",
+        ["mailto:help@example.org", "mailto:other@example.org"]
+      ),
+    ]
+    for (input, expected) in cases {
+      XCTAssertEqual(urls(input, schemes: schemes), expected, input)
+    }
+  }
 }

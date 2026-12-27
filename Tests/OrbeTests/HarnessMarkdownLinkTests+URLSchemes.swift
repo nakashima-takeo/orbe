@@ -64,6 +64,21 @@ extension HarnessMarkdownLinkTests {
     XCTAssertEqual(localPaths(in: "mailto:a@example.org,b@example.org: 詳細"), [])
   }
 
+  func testMailtoRewindsOpenBracketsAndPreservesMailtoDomain() {
+    XCTAssertEqual(
+      webLinks(in: "mailto:help@example.org(https://example.org/help)"),
+      [
+        "mailto:help@example.org → mailto:help@example.org",
+        "https://example.org/help → https://example.org/help",
+      ])
+    XCTAssertEqual(localPaths(in: "mailto:help@example.org(https://example.org/help)"), [])
+
+    XCTAssertEqual(
+      webLinks(in: "mailto:a@example.org,admin@mailto: 詳細"),
+      ["mailto:a@example.org,admin@mailto → mailto:a@example.org,admin@mailto"])
+    XCTAssertEqual(localPaths(in: "mailto:a@example.org,admin@mailto: 詳細"), [])
+  }
+
   func testMailtoPrefixNoteStopsBeforeFollowingScheme() {
     let webNote = "mailto:の説明はhttps://example.org/docs"
     XCTAssertEqual(
@@ -147,6 +162,10 @@ extension HarnessMarkdownLinkTests {
     let nestedWebNote = "file://の例「file://localhost」と「https://example.org」"
     XCTAssertEqual(webLinks(in: nestedWebNote), ["https://example.org → https://example.org"])
     XCTAssertEqual(localPaths(in: nestedWebNote), [])
+
+    let hostColonNote = "file://（例：/tmp/a）と「https://example.org」"
+    XCTAssertEqual(webLinks(in: hostColonNote), ["https://example.org → https://example.org"])
+    XCTAssertEqual(localPaths(in: hostColonNote), ["/tmp/a → /tmp/a"])
 
     let remoteBracketCases = [
       "file://remote（検証）/etc/hosts",

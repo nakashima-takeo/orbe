@@ -73,6 +73,8 @@ extension DecorTests {
       ("file://test\u{0D4E}/（A、B）/etc/hosts", ["file://test\u{0D4E}/（A、B）/etc/hosts"]),
       ("file://（例：file:///tmp/a.txt）", ["file:///tmp/a.txt"]),
       ("file://（例、file:///tmp/a.txt）", ["file:///tmp/a.txt"]),
+      ("file://（例：/tmp/a）と「https://example.org」", ["https://example.org"]),
+      ("file://（質問？/tmp/a）と「https://example.org」", ["https://example.org"]),
       (
         "file:///tmp/(x#\u{20E3}、https://example.org",
         ["file:///tmp/(x#\u{20E3}", "https://example.org"]

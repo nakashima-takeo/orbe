@@ -336,6 +336,27 @@ extension UpdateNotesTests {
         ExpectedRun("mailto:の説明は"),
         ExpectedRun("https://example.org/docs", url: "https://example.org/docs"),
       ])
+    try assertRuns(
+      "mailto:help@example.org(https://example.org/help)",
+      [
+        ExpectedRun("mailto:help@example.org", url: "mailto:help@example.org"),
+        ExpectedRun("("),
+        ExpectedRun("https://example.org/help", url: "https://example.org/help"),
+        ExpectedRun(")"),
+      ])
+    try assertRuns(
+      "file://（例：/tmp/a）と「https://example.org」",
+      [
+        ExpectedRun("file://（例：/tmp/a）と「"),
+        ExpectedRun("https://example.org", url: "https://example.org"),
+        ExpectedRun("」"),
+      ])
+    try assertRuns(
+      "mailto:a@example.org,admin@mailto: 詳細",
+      [
+        ExpectedRun("mailto:a@example.org,admin@mailto", url: "mailto:a@example.org,admin@mailto"),
+        ExpectedRun(": 詳細"),
+      ])
   }
 
   private func paragraphRuns(

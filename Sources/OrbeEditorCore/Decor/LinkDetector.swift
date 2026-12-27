@@ -132,26 +132,25 @@ public enum LinkDetector {
     if kind == .mailto {
       return scanMailtoBodyEnd(in: text, from: start, schemes: schemes)
     }
-    enum FileSection { case authority, path, suffix }
     var end = start
     var brackets = BracketDepths()
-    var section: FileSection = kind == .file ? .authority : .suffix
+    var mode: NonASCIIBracketMode = kind == .file ? .host : .none
     while end < text.endIndex {
-      if section == .authority, schemeEnd(text, at: end, schemes: schemes) != nil {
+      if mode == .host, schemeEnd(text, at: end, schemes: schemes) != nil {
         break
       }
       let character = text[end]
-      guard brackets.advance(character, allowsNonASCIIBrackets: section != .suffix) else {
+      guard brackets.advance(character, nonASCIIBrackets: mode) else {
         break
       }
-      if section != .suffix {
+      if mode != .none {
         for scalar in character.unicodeScalars {
           if scalar == "?" || scalar == "#" {
-            section = .suffix
+            mode = .none
             break
           }
-          if scalar == "/", section == .authority {
-            section = .path
+          if scalar == "/", mode == .host {
+            mode = .path
           }
         }
       }
