@@ -52,7 +52,7 @@ extension JobRunnerTests {
     let repo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
     var leave: (() -> Void)?
     var isRemoved: Bool?
-    GitWorktreeQueue.enter(repo.commonDir, handle: .init()) { _, done in
+    GitWorktreeQueue.enter(repo.worktreeQueueKey, handle: .init()) { _, done in
       isRemoved = !FileManager.default.fileExists(atPath: path)
       leave = done
     }
@@ -275,10 +275,10 @@ extension JobRunnerTests {
     let id = try start("job")
     pumpMain(until: { runner.runs[id]?.directory != nil }, timeout: 20)
     let path = try worktree(of: id).path
-    let common = try XCTUnwrap(try gitResult { GitRepo.open(cwd: repo.root, completion: $0) })
-      .commonDir
+    let queueKey = try XCTUnwrap(try gitResult { GitRepo.open(cwd: repo.root, completion: $0) })
+      .worktreeQueueKey
     var leave: (() -> Void)?
-    GitWorktreeQueue.enter(common, handle: .init()) { _, done in leave = done }
+    GitWorktreeQueue.enter(queueKey, handle: .init()) { _, done in leave = done }
     try gate.open()
     _ = try ended(id)
     XCTAssertTrue(holds(for: 0.5) { (try? worktree(of: id))?.state == .ready })

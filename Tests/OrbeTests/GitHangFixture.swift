@@ -158,14 +158,11 @@ final class GitHangFixture {
     file: StaticString, line: UInt
   ) {
     var hasAdvanced = false
-    var graceAdvanced = false
     let isSettled = waitUntil(30) {
       if hasAdvanced {
         if settled() { return true }
-        if advanceGrace, !graceAdvanced,
-          clock.advance(ifNextDeadlineIsAfter: GitRunner.terminationGrace) != nil
-        {
-          graceAdvanced = true
+        if advanceGrace {
+          _ = clock.advance(ifNextDeadlineIsAfter: GitRunner.terminationGrace)
         }
         return false
       }

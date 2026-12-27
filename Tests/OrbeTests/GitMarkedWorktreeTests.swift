@@ -177,4 +177,45 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     XCTAssertNil(mark.createFolder(at: path))
     XCTAssertEqual(try discard(path, in: fixture), .discarded)
   }
+
+  func testPreAddFailuresDoNotRemoveExistingWorktreeOrLostRegistration() throws {
+    let fixture = try TempGitRepo()
+    let lostPath = fixture.addWorktree("lost", branch: "taken")
+    try FileManager.default.removeItem(atPath: lostPath)
+
+    XCTAssertEqual(
+      try add("taken", at: lostPath, in: fixture),
+      .reason("a branch named 'taken' already exists"))
+    XCTAssertTrue(
+      fixture.git(["worktree", "list", "--porcelain"]).stdoutText.contains(lostPath),
+      "createBranch 失敗で既存の欠損 worktree 管理フォルダを誤削除しない")
+
+    let existingPath = fixture.root + "-same-mark"
+    XCTAssertNil(try add("first", at: existingPath, in: fixture))
+    XCTAssertEqual(
+      try add("second", at: existingPath, in: fixture),
+      .reason("\(existingPath): File exists"))
+    XCTAssertEqual(
+      GitWorktreeCondition(ofWorktreeAt: existingPath), .intact,
+      "createFolder 失敗で同一マークの既存 worktree を誤削除しない")
+  }
+
+  func testCancelledHandleSkipsAppendingWorktreeExclude() throws {
+    let fixture = try TempGitRepo()
+    let repo = try fixture.open()
+    let entry = try XCTUnwrap(
+      GitWorktreeExclude.entry(
+        worktreePath: "\(fixture.root)/.worktrees/a", worktreeRoot: fixture.root, parentIsNew: true
+      ))
+    let handle = GitRunner.Handle()
+    handle.cancel()
+    let done = expectation(description: "applyWorktreeExclude")
+    repo.applyWorktreeExclude(entry, worktreeRoot: fixture.root, handle: handle) {
+      done.fulfill()
+    }
+    wait(for: [done], timeout: 10)
+    let exclude =
+      (try? String(contentsOfFile: fixture.root + "/.git/info/exclude", encoding: .utf8)) ?? ""
+    XCTAssertFalse(exclude.contains("/.worktrees/"))
+  }
 }

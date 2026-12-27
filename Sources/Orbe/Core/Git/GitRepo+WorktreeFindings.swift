@@ -109,25 +109,17 @@ extension GitRepo {
     completion: @escaping ([String]?) -> Void
   ) {
     let worktrees = (commonDir as NSString).appendingPathComponent("worktrees")
-    let scan = { (finish: @escaping ([String]?) -> Void) in
-      DispatchQueue.global(qos: .userInitiated).async {
-        let found = Self.gitDirs(ofLostWorktreeAt: path, in: worktrees, inside: inside)
-        DispatchQueue.main.async { finish(found) }
-      }
-    }
-    if let lease {
-      precondition(lease.repository == GitWorktreeRoot.normalizedPath(commonDir))
-      scan(completion)
-      return
-    }
-    GitWorktreeQueue.read(commonDir) { lease, leave in
-      guard lease != nil else {
+    GitWorktreeQueue.read(worktreeQueueKey, holding: lease) { acquired, leave in
+      guard acquired else {
         leave()
         return completion(nil)
       }
-      scan { found in
-        leave()
-        completion(found)
+      DispatchQueue.global(qos: .userInitiated).async {
+        let found = Self.gitDirs(ofLostWorktreeAt: path, in: worktrees, inside: inside)
+        DispatchQueue.main.async {
+          leave()
+          completion(found)
+        }
       }
     }
   }

@@ -55,34 +55,29 @@ final class JobWorktrees {
     let marked = GitMarkedWorktree(
       path: worktree.path, branch: worktree.branch, commit: worktree.commit,
       mainWorktree: worktree.repository, mark: .job(run: plan.run))
-    var entered = false
-    var failureToThrow: Failure?
-    let creationFailure = await Self.value { completion in
-      plan.repo.createWorktree(
-        at: worktree.path, mainWorktree: worktree.repository, handle: handle, completion: completion
-      ) { lease, done in
-        entered = true
-        plan.repo.populateMarkedWorktree(marked, handle: handle) { failure in
+    let result: GitWorktreeCreation<Failure?> = await Self.value { completion in
+      plan.repo.addWorktree(
+        marked, handle: handle,
+        settle: { failure, lease, finish in
           let reason = Self.creationFailureReason(
             of: worktree, failure: failure, cancelled: handle.isCancelled)
-          guard let reason else { return done(nil) }
+          guard let reason else { return finish(nil) }
           Task { @MainActor in
             let left = await self.discard(worktree, of: plan.run, in: plan.repo, holding: lease)
-            failureToThrow = Failure(reason: reason, left: left)
-            done(failure ?? .reason(reason))
+            finish(Failure(reason: reason, left: left))
           }
-        }
+        },
+        completion: completion)
+    }
+    switch result {
+    case .cancelled:
+      throw Failure(reason: "stopped")
+    case .finished(let failure):
+      if let failure { throw failure }
+      if handle.isCancelled {
+        let left = await discard(worktree, of: plan.run, in: plan.repo)
+        throw Failure(reason: "stopped", left: left)
       }
-    }
-    if let failureToThrow { throw failureToThrow }
-    if handle.isCancelled {
-      let left = entered ? await discard(worktree, of: plan.run, in: plan.repo) : []
-      throw Failure(reason: "stopped", left: left)
-    }
-    if let creationFailure {
-      let left = entered ? await discard(worktree, of: plan.run, in: plan.repo) : []
-      throw Failure(
-        reason: "could not create the worktree: \(Self.text(creationFailure))", left: left)
     }
   }
 

@@ -19,27 +19,45 @@ extension GitRepo {
     _ new: GitMarkedWorktree, handle: GitRunner.Handle,
     completion: @escaping (GitFailure?) -> Void
   ) {
-    createWorktree(
-      at: new.path, mainWorktree: new.mainWorktree, handle: handle, completion: completion
-    ) { lease, done in
-      self.populateMarkedWorktree(new, handle: handle) { failure in
-        guard let failure else { return done(nil) }
-        self.removeUnfinished(
-          new.path, mark: new.mark, gitHasWritten: false, holding: lease
-        ) { _ in done(failure) }
-      }
-    }
+    addWorktree(
+      new, handle: handle,
+      settle: { failure, _, finish in finish(failure) },
+      completion: { (result: GitWorktreeCreation<GitFailure?>) in
+        switch result {
+        case .cancelled: completion(.reason(""))
+        case .finished(let failure): completion(failure)
+        }
+      })
   }
 
-  func populateMarkedWorktree(
+  func addWorktree<Outcome>(
     _ new: GitMarkedWorktree, handle: GitRunner.Handle,
-    completion: @escaping (GitFailure?) -> Void
+    settle:
+      @escaping (
+        _ failure: GitFailure?, _ lease: GitWorktreeQueue.Lease,
+        _ finish: @escaping (Outcome) -> Void
+      ) -> Void,
+    completion: @escaping (GitWorktreeCreation<Outcome>) -> Void
   ) {
-    createBranch(new, handle: handle) { failure in
-      if let failure = failure ?? new.mark.createFolder(at: new.path) { return completion(failure) }
-      self.runWorktreeAdd(
-        path: new.path, base: new.branch, newBranch: nil, handle: handle, completion: completion)
-    }
+    createWorktree(
+      at: (new.path, new.mainWorktree), handle: handle,
+      by: { lease, done in
+        self.createBranch(new, handle: handle) { failure in
+          if let failure { return done(failure) }
+          guard !handle.isCancelled else { return done(.reason("")) }
+          if let failure = new.mark.createFolder(at: new.path) { return done(failure) }
+          self.runWorktreeAdd(
+            path: new.path, base: new.branch, newBranch: nil, handle: handle
+          ) { failure in
+            guard let failure else { return done(nil) }
+            self.removeUnfinished(
+              new.path, mark: new.mark, gitHasWritten: false, holding: lease
+            ) { _ in done(failure) }
+          }
+        }
+      },
+      settle: settle,
+      completion: completion)
   }
 
   private func createBranch(
@@ -75,29 +93,14 @@ extension GitRepo {
     holding lease: GitWorktreeQueue.Lease? = nil,
     completion: @escaping (GitWorktreeDiscard) -> Void
   ) {
-    if let lease {
-      precondition(lease.repository == GitWorktreeRoot.normalizedPath(commonDir))
-      guard !mark.isOn(folder: path) else {
-        return removeUnfinished(
-          path, mark: mark, gitHasWritten: gitHasWritten, holding: lease, completion: completion)
-      }
-      isRegistered(path, holding: lease) { isRegistered in
-        guard isRegistered == false else {
-          return self.removeUnfinished(
-            path, mark: mark, gitHasWritten: gitHasWritten, holding: lease, completion: completion)
-        }
-        completion(Self.isOccupied(path) ? .foreign : .discarded)
-      }
-      return
-    }
     let discard = {
-      GitWorktreeQueue.enter(self.commonDir, handle: .init()) { lease, leave in
-        guard let lease else {
+      GitWorktreeQueue.enter(self.worktreeQueueKey, holding: lease) { activeLease, leave in
+        guard let activeLease else {
           leave()
           return completion(.failed)
         }
         self.removeUnfinished(
-          path, mark: mark, gitHasWritten: gitHasWritten, holding: lease
+          path, mark: mark, gitHasWritten: gitHasWritten, holding: activeLease
         ) { result in
           leave()
           completion(result)
@@ -105,7 +108,7 @@ extension GitRepo {
       }
     }
     guard !mark.isOn(folder: path) else { return discard() }
-    isRegistered(path, holding: nil) { isRegistered in
+    isRegistered(path, holding: lease) { isRegistered in
       guard isRegistered == false else { return discard() }
       completion(Self.isOccupied(path) ? .foreign : .discarded)
     }

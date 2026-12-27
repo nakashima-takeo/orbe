@@ -50,8 +50,8 @@ extension JobRunnerTests {
 
   func testOrbeIsNotSlowedWhileAWorktreeIsMade() throws {
     let fixture = try openHangingRepository(isTimed: true)
-    let common = try XCTUnwrap(try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
-      .commonDir
+    let queueKey = try XCTUnwrap(try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
+      .worktreeQueueKey
     let gate = try CommandGate()
     try register("job", Self.location(), steps: [Self.shell("a", gate.wait)])
     let id = try start("job")
@@ -68,7 +68,7 @@ extension JobRunnerTests {
     XCTAssertNotNil(activity, "ステップが動いている")
 
     var leave: (() -> Void)?
-    GitWorktreeQueue.enter(common, handle: .init()) { _, done in leave = done }
+    GitWorktreeQueue.enter(queueKey, handle: .init()) { _, done in leave = done }
     try gate.open()
     XCTAssertEqual(try ended(id).status, .succeeded)
     XCTAssertEqual(try worktree(of: id).state, .ready, "前提: 片付けが残っている")

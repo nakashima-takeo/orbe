@@ -1,17 +1,44 @@
 import Foundation
 
 enum GitWorktreeQueue {
-  struct Lease {
-    let repository: String
+  struct Key: Hashable {
+    let rawValue: String
 
-    fileprivate init(repository: String) {
+    init(commonDir: String) {
+      rawValue = GitWorktreeRoot.normalizedPath(commonDir)
+    }
+  }
+
+  struct Lease {
+    fileprivate let repository: Key
+
+    fileprivate init(repository: Key) {
       self.repository = repository
     }
   }
 
-  private enum Mode {
-    case read
-    case write
+  private enum TurnBody {
+    case write((Lease?, @escaping () -> Void) -> Void)
+    case read((Bool, @escaping () -> Void) -> Void)
+
+    var isRead: Bool {
+      if case .read = self { return true }
+      return false
+    }
+
+    func start(repository: Key, leave: @escaping () -> Void) {
+      switch self {
+      case .write(let body): body(Lease(repository: repository), leave)
+      case .read(let body): body(true, leave)
+      }
+    }
+
+    func cancel() {
+      switch self {
+      case .write(let body): body(nil) {}
+      case .read(let body): body(false) {}
+      }
+    }
   }
 
   private enum Active {
@@ -25,75 +52,88 @@ enum GitWorktreeQueue {
     var pending: [Turn] = []
   }
 
-  private static var queues: [String: Queue] = [:]
+  private static var queues: [Key: Queue] = [:]
 
   static func enter(
-    _ commonDir: String, handle: GitRunner.Handle,
+    _ key: Key, handle: GitRunner.Handle = .init(),
+    holding lease: Lease? = nil,
     body: @escaping (_ lease: Lease?, _ leave: @escaping () -> Void) -> Void
   ) {
-    enqueue(commonDir, mode: .write, handle: handle, body: body)
+    if let lease {
+      precondition(lease.repository == key)
+      return body(handle.isCancelled ? nil : lease) {}
+    }
+    enqueue(key, handle: handle, body: .write(body))
   }
 
   static func read(
-    _ commonDir: String, handle: GitRunner.Handle = .init(),
-    body: @escaping (_ lease: Lease?, _ leave: @escaping () -> Void) -> Void
+    _ key: Key, handle: GitRunner.Handle = .init(),
+    holding lease: Lease? = nil,
+    body: @escaping (_ acquired: Bool, _ leave: @escaping () -> Void) -> Void
   ) {
-    enqueue(commonDir, mode: .read, handle: handle, body: body)
+    if let lease {
+      precondition(lease.repository == key)
+      return body(!handle.isCancelled) {}
+    }
+    enqueue(key, handle: handle, body: .read(body))
   }
 
-  private static func enqueue(
-    _ commonDir: String, mode: Mode, handle: GitRunner.Handle,
-    body: @escaping (_ lease: Lease?, _ leave: @escaping () -> Void) -> Void
-  ) {
-    let repository = GitWorktreeRoot.normalizedPath(commonDir)
-    let turn = Turn(repository: repository, mode: mode, handle: handle, body: body)
-    guard handle.attach(turn) else { return body(nil) {} }
+  private static func enqueue(_ repository: Key, handle: GitRunner.Handle, body: TurnBody) {
+    let turn = Turn(repository: repository, handle: handle, body: body)
+    guard handle.attach(turn) else { return body.cancel() }
     var queue = queues[repository] ?? Queue()
     queue.pending.append(turn)
     queues[repository] = queue
     drain(repository)
   }
 
-  private static func drain(_ repository: String) {
+  private static func drain(_ repository: Key) {
     guard var queue = queues[repository] else { return }
+    if case .writing = queue.active { return }
+    var cancelled: [Turn] = []
     var toStart: [Turn] = []
-    switch queue.active {
-    case .writing:
-      return
-    case .idle:
-      guard let first = queue.pending.first else {
-        queues[repository] = nil
-        return
-      }
-      switch first.mode {
-      case .write:
+
+    while let first = queue.pending.first {
+      if first.handle.isCancelled {
         queue.pending.removeFirst()
-        queue.active = .writing(first)
-        toStart = [first]
-      case .read:
-        while let next = queue.pending.first, next.mode == .read {
-          queue.pending.removeFirst()
-          toStart.append(next)
-        }
-        queue.active = .reading(toStart)
+        cancelled.append(first)
+        continue
       }
-    case .reading(var readers):
-      while let next = queue.pending.first, next.mode == .read {
+      switch queue.active {
+      case .writing:
+        break
+      case .idle:
         queue.pending.removeFirst()
-        readers.append(next)
-        toStart.append(next)
+        toStart.append(first)
+        queue.active = first.body.isRead ? .reading([first]) : .writing(first)
+        continue
+      case .reading(var readers) where first.body.isRead:
+        queue.pending.removeFirst()
+        readers.append(first)
+        toStart.append(first)
+        queue.active = .reading(readers)
+        continue
+      case .reading:
+        break
       }
-      guard !toStart.isEmpty else { return }
-      queue.active = .reading(readers)
+      break
     }
-    queues[repository] = queue
+
+    if case .idle = queue.active, queue.pending.isEmpty {
+      queues[repository] = nil
+    } else {
+      queues[repository] = queue
+    }
+    for turn in cancelled {
+      turn.handle.detach(turn)
+      turn.body.cancel()
+    }
     for turn in toStart { begin(turn) }
   }
 
   private static func begin(_ turn: Turn) {
     turn.handle.detach(turn)
-    let lease = Lease(repository: turn.repository)
-    turn.body(lease) { leave(turn) }
+    turn.body.start(repository: turn.repository) { leave(turn) }
   }
 
   private static func leave(_ turn: Turn) {
@@ -119,25 +159,24 @@ enum GitWorktreeQueue {
       let index = queue.pending.firstIndex(where: { $0 === turn })
     else { return }
     queue.pending.remove(at: index)
-    queues[turn.repository] = queue
+    if case .idle = queue.active, queue.pending.isEmpty {
+      queues[turn.repository] = nil
+    } else {
+      queues[turn.repository] = queue
+    }
     turn.handle.detach(turn)
-    turn.body(nil) {}
+    turn.body.cancel()
     drain(turn.repository)
   }
 
   private final class Turn: GitCancellable {
-    let repository: String
-    let mode: Mode
+    let repository: Key
     let handle: GitRunner.Handle
-    let body: (Lease?, @escaping () -> Void) -> Void
+    let body: TurnBody
     var left = false
 
-    init(
-      repository: String, mode: Mode, handle: GitRunner.Handle,
-      body: @escaping (Lease?, @escaping () -> Void) -> Void
-    ) {
+    init(repository: Key, handle: GitRunner.Handle, body: TurnBody) {
       self.repository = repository
-      self.mode = mode
       self.handle = handle
       self.body = body
     }

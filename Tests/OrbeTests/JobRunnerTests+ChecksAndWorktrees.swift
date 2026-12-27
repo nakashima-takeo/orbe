@@ -15,8 +15,8 @@ extension JobRunnerTests {
   func testTheJobIsNotStartedAgainByMakingAndRemovingItsWorktree() throws {
     var now = Self.at("08:00")
     let repo = try openRepository { now }
-    let common = try XCTUnwrap(try gitResult { GitRepo.open(cwd: repo.root, completion: $0) })
-      .commonDir
+    let queueKey = try XCTUnwrap(try gitResult { GitRepo.open(cwd: repo.root, completion: $0) })
+      .worktreeQueueKey
     for way in Way.allCases {
       let job = way.rawValue
       let gate = try CommandGate("\(job)-gate")
@@ -39,7 +39,7 @@ extension JobRunnerTests {
       pumpMain(until: { runner.worktrees.values.contains { $0.state == .ready } }, timeout: 20)
       let run = try XCTUnwrap(runner.worktrees.keys.first)
       var leave: (() -> Void)?
-      GitWorktreeQueue.enter(common, handle: .init()) { _, done in leave = done }
+      GitWorktreeQueue.enter(queueKey, handle: .init()) { _, done in leave = done }
       try gate.open()
       XCTAssertEqual(try settledRuns(of: job).map(\.status), [.succeeded], job)
 
@@ -111,7 +111,7 @@ extension JobRunnerTests {
     XCTAssertTrue(repo.git(["commit", "-qm", "sub"]).isSuccess)
     folders[Self.workspace] = repo.root
     openRunner(isTimed: true) { now }
-    let common = try repo.open().commonDir
+    let queueKey = try repo.open().worktreeQueueKey
     for obstacle in Obstacle.allCases {
       let job = "\(obstacle)".lowercased()
       let gate = try CommandGate("\(job)-gate")
@@ -134,7 +134,7 @@ extension JobRunnerTests {
             + " WHEN NEW.worktree_state = 'removing' BEGIN SELECT RAISE(ABORT, 'full'); END")
       }
       var leave: (() -> Void)?
-      GitWorktreeQueue.enter(common, handle: .init()) { _, done in leave = done }
+      GitWorktreeQueue.enter(queueKey, handle: .init()) { _, done in leave = done }
       try gate.open()
       _ = try ended(run)
       try write("3", to: job)
