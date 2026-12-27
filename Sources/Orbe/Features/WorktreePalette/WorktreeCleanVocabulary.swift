@@ -136,6 +136,13 @@ struct WorktreeCleanPR: Equatable {
   let base: String
 }
 
+enum BranchPRFetchState: Equatable {
+  case fetching
+  case loaded([GitHubBranchPR])
+  case truncated
+  case failed
+}
+
 enum BranchPRState: Equatable {
   case fetching
   case loaded([GitHubBranchPR])

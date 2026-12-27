@@ -52,17 +52,71 @@ final class GitHubCLI {
     }
   }
 
-  static func branchPRArguments(head: String, repository: GitHubRepoName? = nil) -> [String] {
-    (repository.map { ["-R", "github.com/\($0.value)"] } ?? [])
-      + [
-        "pr", "list", "--state", "all", "--head", head, "--limit", "100", "--json",
-        "number,headRefName,state,baseRefName,headRepository,headRepositoryOwner,url,createdAt",
-      ]
+  static let branchPullRequestLimit = 100
+
+  enum PullRequestQueryState: String {
+    case all, open
+  }
+
+  static func branchPRArguments(
+    head: GitHubBranchRef, repository: GitHubRepoName? = nil,
+    state: PullRequestQueryState = .all
+  ) -> [String] {
+    var args = ["api"]
+    if repository != nil { args += ["--hostname", "github.com"] }
+    let path = repository.map { "repos/\($0.value)/pulls" } ?? "repos/{owner}/{repo}/pulls"
+    args += [
+      "-X", "GET", path,
+      "-f", "head=\(head.repo.owner):\(head.branch)",
+      "-f", "state=\(state.rawValue)",
+      "-f", "sort=created",
+      "-f", "direction=desc",
+      "-f", "per_page=\(branchPullRequestLimit)",
+    ]
+    return args
+  }
+
+  static func decodeBranchPullRequests(from stdout: Data) -> [GitHubBranchPR]? {
+    try? JSONDecoder().decode([RESTBranchPullRequest].self, from: stdout).map(\.pullRequest)
+  }
+
+  static func combineBranchPullRequests(
+    all: [GitHubBranchPR], open: [GitHubBranchPR], headedBy ref: GitHubBranchRef
+  ) -> [GitHubBranchPR] {
+    let openNumbers = Set(open.map(\.number))
+    let settled = all.filter { $0.state != "OPEN" && !openNumbers.contains($0.number) }
+    let combined = (open + settled).sorted { ($0.createdAt ?? "") > ($1.createdAt ?? "") }
+    return GitHubBranchPR.filter(combined, headedBy: ref)
+  }
+
+  private func fetchBranchPullRequests(
+    _ query: GitHubBranchPRQuery, gh: String, cwd: String
+  ) -> GitHubBranchPRFetch {
+    func page(_ state: PullRequestQueryState) throws(GitHubFailure) -> [GitHubBranchPR] {
+      let args = Self.branchPRArguments(
+        head: query.head, repository: query.repository, state: state)
+      let out = runSync(gh, args, cwd: cwd)
+      if let failure = out.failure { throw failure }
+      guard let prs = Self.decodeBranchPullRequests(from: out.stdout) else { throw .reason("") }
+      return prs
+    }
+
+    do throws(GitHubFailure) {
+      let all = try page(.all)
+      if all.count < Self.branchPullRequestLimit {
+        return .loaded(GitHubBranchPR.filter(all, headedBy: query.head))
+      }
+      let open = try page(.open)
+      guard open.count < Self.branchPullRequestLimit else { return .truncated }
+      return .loaded(Self.combineBranchPullRequests(all: all, open: open, headedBy: query.head))
+    } catch {
+      return .failed(error)
+    }
   }
 
   func branchPullRequests(
-    cwd: String, heads: [String],
-    each: @escaping (String, Result<[GitHubBranchPR], GitHubFailure>) -> Void
+    cwd: String, heads: [GitHubBranchRef],
+    each: @escaping (GitHubBranchRef, GitHubBranchPRFetch) -> Void
   ) {
     branchPullRequests(
       cwd: cwd, queries: heads.map { GitHubBranchPRQuery(head: $0, repository: nil) }
@@ -71,7 +125,7 @@ final class GitHubCLI {
 
   func branchPullRequests(
     cwd: String, queries: [GitHubBranchPRQuery],
-    each: @escaping (GitHubBranchPRQuery, Result<[GitHubBranchPR], GitHubFailure>) -> Void
+    each: @escaping (GitHubBranchPRQuery, GitHubBranchPRFetch) -> Void
   ) {
     let lanes = min(Self.branchFetchConcurrency, queries.count)
     guard lanes > 0 else { return }
@@ -79,13 +133,12 @@ final class GitHubCLI {
       let mine = queries.enumerated().filter { $0.offset % lanes == lane }.map(\.element)
       branchQueue.async {
         guard let gh = self.resolveGh() else {
-          DispatchQueue.main.async { for query in mine { each(query, .failure(.reason(""))) } }
+          DispatchQueue.main.async { for query in mine { each(query, .failed(.reason(""))) } }
           return
         }
         for query in mine {
-          let decoded: Result<[GitHubBranchPR], GitHubFailure> = self.decodeSync(
-            gh, Self.branchPRArguments(head: query.head, repository: query.repository), cwd: cwd)
-          DispatchQueue.main.async { each(query, decoded) }
+          let fetched = self.fetchBranchPullRequests(query, gh: gh, cwd: cwd)
+          DispatchQueue.main.async { each(query, fetched) }
         }
       }
     }
@@ -231,6 +284,51 @@ final class GitHubCLI {
       cachedGh = found
       return found
     }
+  }
+}
+
+private struct RESTBranchPullRequest: Decodable {
+  enum State: String, Decodable {
+    case open, closed
+  }
+
+  struct Base: Decodable { let ref: String }
+  struct Head: Decodable {
+    let ref: String
+    let repo: Repository?
+  }
+  struct Repository: Decodable {
+    let name: String?
+    let owner: Owner?
+  }
+  struct Owner: Decodable { let login: String? }
+
+  let number: Int
+  let head: Head
+  let base: Base
+  let state: State
+  let mergedAt: String?
+  let htmlURL: String?
+  let createdAt: String?
+
+  private enum CodingKeys: String, CodingKey {
+    case number, head, base, state
+    case mergedAt = "merged_at"
+    case htmlURL = "html_url"
+    case createdAt = "created_at"
+  }
+
+  var pullRequest: GitHubBranchPR {
+    let status =
+      switch state {
+      case .open: "OPEN"
+      case .closed: mergedAt == nil ? "CLOSED" : "MERGED"
+      }
+    return GitHubBranchPR(
+      number: number, headRefName: head.ref, state: status, baseRefName: base.ref,
+      headRepository: GitHubRepoName(
+        owner: head.repo?.owner?.login ?? "", name: head.repo?.name ?? ""),
+      url: htmlURL, createdAt: createdAt)
   }
 }
 

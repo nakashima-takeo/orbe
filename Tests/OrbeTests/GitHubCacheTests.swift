@@ -6,38 +6,40 @@ import XCTest
 @MainActor
 final class GitHubCacheTests: OrbeTestCase {
 
-  func testBranchPRFetchNamesTheBranchAcrossAllStates() {
-    let arguments = GitHubCLI.branchPRArguments(head: "refactor/phase2-2b")
-    let pairs = zip(arguments, arguments.dropFirst())
-
-    XCTAssertTrue(pairs.contains { $0 == ("--head", "refactor/phase2-2b") }, "ブランチを名指しする")
-    XCTAssertTrue(pairs.contains { $0 == ("--state", "all") }, "閉じた PR も引く")
-    XCTAssertTrue(pairs.contains { $0 == ("--limit", "100") }, "gh の上限まで引く")
-    let named = GitHubCLI.branchPRArguments(
-      head: "feat", repository: GitHubRepoName(nameWithOwner: "o/r"))
-    XCTAssertTrue(
-      zip(named, named.dropFirst()).contains { $0 == ("-R", "github.com/o/r") },
-      "名指しするリポジトリはホストも付ける（GH_HOST に左右されない）")
+  func testBranchPRFetchUsesThePushOwnerAndBranchForBothRepositories() {
+    let head = GitHubBranchRef(
+      repo: GitHubRepoName(nameWithOwner: "me/r"), branch: "refactor/phase2-2b")
+    let order = ["-f", "sort=created", "-f", "direction=desc", "-f", "per_page=100"]
+    XCTAssertEqual(
+      GitHubCLI.branchPRArguments(head: head),
+      [
+        "api", "-X", "GET", "repos/{owner}/{repo}/pulls",
+        "-f", "head=me:refactor/phase2-2b", "-f", "state=all",
+      ] + order)
+    XCTAssertEqual(
+      GitHubCLI.branchPRArguments(
+        head: head, repository: GitHubRepoName(nameWithOwner: "up/r"), state: .open),
+      [
+        "api", "--hostname", "github.com", "-X", "GET", "repos/up/r/pulls",
+        "-f", "head=me:refactor/phase2-2b", "-f", "state=open",
+      ] + order)
   }
 
-  func testBranchPRFetchRequestsEveryFieldThePullRequestIsReadFrom() throws {
-    let arguments = GitHubCLI.branchPRArguments(head: "feat")
-    let fields = try XCTUnwrap(arguments.firstIndex(of: "--json")) + 1
-    let requested = Set(arguments[fields].split(separator: ",").map(String.init))
-    let output: [String: Any] = [
-      "number": 7, "headRefName": "feat", "state": "OPEN", "baseRefName": "main",
-      "headRepository": ["name": "r"], "headRepositoryOwner": ["login": "o"],
-      "url": "https://github.com/o/r/pull/7", "createdAt": "2026-01-01T00:00:00Z",
-    ]
-
-    let pr = try JSONDecoder().decode(
-      GitHubBranchPR.self,
-      from: JSONSerialization.data(withJSONObject: output.filter { requested.contains($0.key) }))
-
+  func testBranchPRDecodesTheHeadAndWebURL() throws {
+    let output = """
+      [{"number":7,"state":"open","base":{"ref":"main"},
+        "head":{"ref":"feat","repo":{"name":"r","owner":{"login":"o"}}},
+        "url":"https://api.github.com/repos/o/r/pulls/7",
+        "html_url":"https://github.com/o/r/pull/7","created_at":"2026-01-01T00:00:00Z"}]
+      """
+    let pr = try XCTUnwrap(GitHubCLI.decodeBranchPullRequests(from: Data(output.utf8))?.first)
     XCTAssertEqual(
       pr.head, GitHubBranchRef(repo: GitHubRepoName(nameWithOwner: "o/r"), branch: "feat"))
+    XCTAssertEqual(pr.number, 7)
+    XCTAssertEqual(pr.state, "OPEN")
+    XCTAssertEqual(pr.baseRefName, "main")
     XCTAssertEqual(pr.url, "https://github.com/o/r/pull/7")
-    XCTAssertEqual(pr.createdAt, "2026-01-01T00:00:00Z", "fork と親の PR を並べる作成日時")
+    XCTAssertEqual(pr.createdAt, "2026-01-01T00:00:00Z")
   }
 
   func testWorktreeBranchesTargetNonMainWorktreeBranchesOnly() {

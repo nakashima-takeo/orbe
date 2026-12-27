@@ -44,7 +44,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       return XCTFail("GitHub のブランチと決まり、PR の一覧が返る: \(String(describing: found.branches["feat"]))")
     }
     XCTAssertEqual(pullRequests.map(\.number), [8, 7])
-    XCTAssertEqual(calls("P"), ["me/r feat"])
+    XCTAssertEqual(calls("P"), ["me/r me:feat"])
   }
 
   func testANonGitHubRepositoryIsNotGitHub() throws {
@@ -118,7 +118,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
 
     let found = try lookup(["feat"])
 
-    XCTAssertEqual(Set(calls("P")), ["me/r feat", "up/r feat"])
+    XCTAssertEqual(Set(calls("P")), ["me/r me:feat", "up/r me:feat"])
     guard case .gitHub(_, .success(let pullRequests))? = found.branches["feat"] else {
       return XCTFail("PR の一覧が返る: \(String(describing: found.branches["feat"]))")
     }
@@ -138,11 +138,12 @@ extension WorktreePaletteRemoteLedgerProviderTests {
         number: 4, headRefName: "feat", state: "OPEN", baseRefName: "main", headRepository: mine,
         url: "https://github.com/me/r/pull/4")
     ]
-    cache.setBranchPullRequests(cleans, head: "feat", for: commonDir)
+    let head = GitHubBranchRef(repo: mine, branch: "feat")
+    cache.setBranchPullRequests(cleans, head: head, for: commonDir)
 
     _ = try lookup(["feat"], cache: cache)
 
-    XCTAssertEqual(cache.entry(for: commonDir)?.branchPullRequests, ["feat": cleans])
+    XCTAssertEqual(cache.entry(for: commonDir)?.branchPullRequests, [head: cleans])
   }
 
   func testAFailedQueryOnEitherSideFailsTheForkBranch() throws {

@@ -12,9 +12,9 @@ extension WorktreePaletteDataProvider {
   func loadBranchPullRequests(_ repo: GitRepo) {
     guard facts.githubReady, case .settled(let resolved) = facts.remoteLedger else { return }
     let identities = GitHubBranchIdentities(resolved: resolved, localBranches: facts.localBranches)
-    let heads = Self.worktreeBranches(of: facts.worktrees).filter { branch in
-      if case .ref = identities.local(branch) { return true }
-      return false
+    let heads: [GitHubBranchRef] = Self.worktreeBranches(of: facts.worktrees).compactMap { branch in
+      guard case .ref(let ref) = identities.local(branch) else { return nil }
+      return ref
     }
     let seen = Set(heads)
     branchPRFetches = branchPRFetches.filter { seen.contains($0.key) }
@@ -22,11 +22,14 @@ extension WorktreePaletteDataProvider {
     guard !pending.isEmpty else { return }
     for head in pending { branchPRFetches[head] = .fetching }
     gitHub.branchPullRequests(cwd: repo.root, heads: pending) { [weak self] head, fetched in
-      let prs = try? fetched.get()
-      if let prs {
+      switch fetched {
+      case .loaded(let prs):
         GitHubCache.shared.setBranchPullRequests(prs, head: head, for: repo.commonDir)
+      case .truncated:
+        GitHubCache.shared.removeBranchPullRequests(head: head, for: repo.commonDir)
+      case .failed: break
       }
-      self?.applyFetchedBranchPRs(head: head, prs)
+      self?.applyFetchedBranchPRs(head: head, fetched)
     }
   }
 
@@ -39,9 +42,10 @@ extension WorktreePaletteDataProvider {
     guard probed == .ready else { return all(.loaded([])) }
     guard case .settled(let resolved) = facts.remoteLedger else { return all(.fetching) }
     let identities = GitHubBranchIdentities(resolved: resolved, localBranches: facts.localBranches)
-    let cached =
-      facts.repo.flatMap { GitHubCache.shared.entry(for: $0.commonDir)?.branchPullRequests }
-      ?? [:]
+    func cached(_ ref: GitHubBranchRef) -> BranchPRState? {
+      facts.repo.flatMap { GitHubCache.shared.entry(for: $0.commonDir)?.branchPullRequests[ref] }
+        .map(BranchPRState.loaded)
+    }
     let states = branches.map { branch -> (String, BranchPRState) in
       let ref: GitHubBranchRef
       switch identities.local(branch) {
@@ -49,14 +53,12 @@ extension WorktreePaletteDataProvider {
       case .notGitHub: return (branch, .loaded([]))
       case .ref(let identity): ref = identity
       }
-      let fetched: BranchPRState
-      switch branchPRFetches[ref.branch] {
-      case .loaded(let prs): fetched = .loaded(prs)
-      case .failed: fetched = cached[ref.branch].map(BranchPRState.loaded) ?? .failed
-      case .fetching, nil: fetched = cached[ref.branch].map(BranchPRState.loaded) ?? .fetching
+      switch branchPRFetches[ref] {
+      case .loaded(let prs): return (branch, .loaded(prs))
+      case .truncated: return (branch, .failed)
+      case .failed: return (branch, cached(ref) ?? .failed)
+      case .fetching, nil: return (branch, cached(ref) ?? .fetching)
       }
-      guard case .loaded(let prs) = fetched else { return (branch, fetched) }
-      return (branch, .loaded(GitHubBranchPR.filter(prs, headedBy: ref)))
     }
     return Dictionary(uniqueKeysWithValues: states)
   }
@@ -73,9 +75,13 @@ extension WorktreePaletteDataProvider {
     return worktrees.filter { !$0.isMain }.compactMap(\.branch).filter { seen.insert($0).inserted }
   }
 
-  func applyFetchedBranchPRs(head: String, _ fetched: [GitHubBranchPR]?) {
+  func applyFetchedBranchPRs(head: GitHubBranchRef, _ fetched: GitHubBranchPRFetch) {
     guard branchPRFetches[head] == .fetching else { return }
-    branchPRFetches[head] = fetched.map(BranchPRState.loaded) ?? .failed
+    switch fetched {
+    case .loaded(let prs): branchPRFetches[head] = .loaded(prs)
+    case .truncated: branchPRFetches[head] = .truncated
+    case .failed: branchPRFetches[head] = .failed
+    }
     if let repo = facts.repo { startCleanProbe(repo, .changedTargets) }
     rebuild()
   }

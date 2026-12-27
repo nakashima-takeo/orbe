@@ -120,25 +120,20 @@ final class GitHubBranchPullRequestLookup {
   ) {
     guard !refs.isEmpty else { return completion([:]) }
     let parents = Self.parents(cache.entry(for: repo.commonDir)?.repositoryNames ?? [:])
-    var targets: [String: [GitHubRepoName]] = [:]
-    for (branch, ref) in refs {
-      targets[branch] = [ref.repo] + (parents[ref.repo].map { [$0] } ?? [])
+    let targets = refs.mapValues { ref in
+      let repositories = [ref.repo] + (parents[ref.repo].map { [$0] } ?? [])
+      return repositories.map { GitHubBranchPRQuery(head: ref, repository: $0) }
     }
-    let queries = refs.keys.sorted().flatMap { branch in
-      (targets[branch] ?? []).map { GitHubBranchPRQuery(head: branch, repository: $0) }
-    }
-    var fetched: [GitHubBranchPRQuery: Result<[GitHubBranchPR], GitHubFailure>] = [:]
+    let queries = targets.sorted { $0.key < $1.key }.flatMap(\.value)
+    var fetched: [GitHubBranchPRQuery: GitHubBranchPRFetch] = [:]
     var landed: [String: Result<[GitHubBranchPR], GitHubFailure>] = [:]
     gitHub.branchPullRequests(cwd: repo.root, queries: queries) { query, result in
-      let branch = query.head
-      guard let ref = refs[branch], let repositories = targets[branch] else { return }
+      let branch = query.head.branch
+      guard let targets = targets[branch] else { return }
       fetched[query] = result
-      let results = repositories.compactMap {
-        fetched[GitHubBranchPRQuery(head: branch, repository: $0)]
-      }
-      guard results.count == repositories.count else { return }
-      let merged = Self.merge(results)
-      landed[branch] = merged.map { GitHubBranchPR.filter($0, headedBy: ref) }
+      let results = targets.compactMap { fetched[$0] }
+      guard results.count == targets.count else { return }
+      landed[branch] = Self.merge(results)
       if landed.count == refs.count { completion(landed) }
     }
   }
@@ -151,14 +146,15 @@ final class GitHubBranchPullRequestLookup {
     return parents
   }
 
-  private static func merge(_ results: [Result<[GitHubBranchPR], GitHubFailure>])
+  private static func merge(_ results: [GitHubBranchPRFetch])
     -> Result<[GitHubBranchPR], GitHubFailure>
   {
     var all: [[GitHubBranchPR]] = []
     for result in results {
       switch result {
-      case .failure(let failure): return .failure(failure)
-      case .success(let pullRequests): all.append(pullRequests)
+      case .failed(let failure): return .failure(failure)
+      case .truncated: return .failure(.reason(""))
+      case .loaded(let pullRequests): all.append(pullRequests)
       }
     }
     return .success(all.joined().sorted { ($0.createdAt ?? "") > ($1.createdAt ?? "") })

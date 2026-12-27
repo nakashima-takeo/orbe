@@ -4,7 +4,7 @@ final class GitHubCache {
   static let shared = GitHubCache()
 
   struct Entry {
-    var branchPullRequests: [String: [GitHubBranchPR]] = [:]
+    var branchPullRequests: [GitHubBranchRef: [GitHubBranchPR]] = [:]
     var repositoryNames: [GitHubRepoName: GitHubRepositoryResolution] = [:]
   }
 
@@ -18,7 +18,13 @@ final class GitHubCache {
     entries[key, default: Entry()].repositoryNames[name] = resolution
   }
 
-  func setBranchPullRequests(_ pullRequests: [GitHubBranchPR], head: String, for key: String) {
+  func setBranchPullRequests(
+    _ pullRequests: [GitHubBranchPR], head: GitHubBranchRef, for key: String
+  ) {
     entries[key, default: Entry()].branchPullRequests[head] = pullRequests
+  }
+
+  func removeBranchPullRequests(head: GitHubBranchRef, for key: String) {
+    entries[key]?.branchPullRequests.removeValue(forKey: head)
   }
 }

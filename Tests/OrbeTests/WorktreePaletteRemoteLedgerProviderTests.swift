@@ -142,10 +142,8 @@ final class WorktreePaletteRemoteLedgerProviderTests: OrbeTestCase {
     XCTAssertTrue(run(["branch", "-q", "--set-upstream-to=origin/main"], in: worktree).isSuccess)
     try serveBranchPullRequests(
       "feat",
-      #"[{"number":6,"headRefName":"feat","state":"OPEN","baseRefName":"main","#
-        + #""headRepositoryOwner":{"login":"x"},"headRepository":{"name":"r"}},"#
-        + #"{"number":5,"headRefName":"feat","state":"MERGED","baseRefName":"develop","#
-        + #""headRepositoryOwner":{"login":"me"},"headRepository":{"name":"r"}}]"#)
+      "[\(branchPR(6, head: "feat", state: "OPEN", from: "x/r")),"
+        + "\(branchPR(5, head: "feat", state: "MERGED", from: "me/r", base: "develop"))]")
     let (model, provider) = makeProvider()
 
     provider.load()
@@ -155,7 +153,7 @@ final class WorktreePaletteRemoteLedgerProviderTests: OrbeTestCase {
         return model.classification != nil
       })
 
-    XCTAssertEqual(calls("H"), ["feat"], "追跡先の main ではなくローカル名 feat で問う")
+    XCTAssertEqual(calls("H"), ["me:feat"], "push 先のオーナーとローカルブランチ名で取得")
     XCTAssertEqual(
       provider.branchPRStates["feat"],
       .loaded([

@@ -16,11 +16,18 @@ final class GitHubCLIBranchFetchTests: OrbeTestCase {
     try FileManager.default.createDirectory(at: gate, withIntermediateDirectories: true)
     let script = """
       #!/bin/sh
-      head=""
+      [ "$1 $2 $3 $4" = "api -X GET repos/{owner}/{repo}/pulls" ] || exit 1
+      shift 4
+      head=""; state=""
       while [ $# -gt 0 ]; do
-        if [ "$1" = "--head" ]; then head="$2"; fi
-        shift
+        [ "$1" = "-f" ] || exit 1
+        case "$2" in
+          head=o:*) head="${2#head=o:}" ;;
+          state=*) state="${2#state=}" ;;
+        esac
+        shift 2
       done
+      [ -n "$head" ] && [ "$state" = "all" ] || exit 1
       printf 'S\\n' >> "\(log!)"
       end=$(( $(date +%s) + 60 ))
       while [ -d "\(gate.path)" ]; do
@@ -31,8 +38,8 @@ final class GitHubCLIBranchFetchTests: OrbeTestCase {
       case "$head" in
         bad/*) exit 1 ;;
       esac
-      printf '[{"number":1,"headRefName":"%s","state":"OPEN","baseRefName":"main",' "$head"
-      printf '"headRepositoryOwner":{"login":"o"},"headRepository":{"name":"r"}}]'
+      printf '[{"number":1,"state":"open","base":{"ref":"main"},'
+      printf '"head":{"ref":"%s","repo":{"owner":{"login":"o"},"name":"r"}}}]' "$head"
       """
     let gh = dir.appendingPathComponent("gh").path
     try script.write(toFile: gh, atomically: true, encoding: .utf8)
@@ -42,8 +49,11 @@ final class GitHubCLIBranchFetchTests: OrbeTestCase {
   }
 
   func testEachHeadLandsSeparatelyAndFailuresStayLocal() throws {
-    let heads = (0..<9).map { $0 == 3 ? "bad/x" : "feat/\($0)" }
-    var landed: [String: Result<[GitHubBranchPR], GitHubFailure>] = [:]
+    let repo = GitHubRepoName(nameWithOwner: "o/r")
+    let heads = (0..<9).map {
+      GitHubBranchRef(repo: repo, branch: $0 == 3 ? "bad/x" : "feat/\($0)")
+    }
+    var landed: [GitHubBranchRef: GitHubBranchPRFetch] = [:]
     let done = expectation(description: "branchPullRequests")
     done.expectedFulfillmentCount = heads.count
     GitHubCLI().branchPullRequests(cwd: dir.path, heads: heads) { head, prs in
@@ -55,13 +65,15 @@ final class GitHubCLIBranchFetchTests: OrbeTestCase {
     try FileManager.default.removeItem(at: gate)
     wait(for: [done], timeout: 30)
 
-    XCTAssertEqual(Set(landed.keys), Set(heads), "head ごとに 1 回ずつ返る")
-    XCTAssertEqual(
-      try landed["feat/0"]?.get().first?.headRefName, "feat/0", "取れた head は自分の結果を受ける")
-    XCTAssertEqual(landed["bad/x"], .failure(.reason("")), "落ちた head だけが失敗")
-    XCTAssertEqual(
-      landed.values.filter { (try? $0.get()) != nil }.count, heads.count - 1,
-      "1 本の失敗が他を巻き込まない")
+    XCTAssertEqual(Set(landed.keys), Set(heads))
+    for head in heads {
+      if head.branch == "bad/x" {
+        XCTAssertEqual(landed[head], .failed(.reason("")))
+      } else {
+        guard case .loaded(let prs) = landed[head] else { return XCTFail(head.branch) }
+        XCTAssertEqual(prs.map(\.head), [head])
+      }
+    }
     XCTAssertLessThanOrEqual(maxOverlap(), 4, "同時実行は上限（4）を超えない")
     XCTAssertGreaterThan(maxOverlap(), 1, "直列に積み上がっていない")
   }

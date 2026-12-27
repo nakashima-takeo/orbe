@@ -40,24 +40,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       D="\(d)"
       wait_gate() { while [ -e "$D/$1.gate" ]; do sleep 0.05; done; }
       if [ "$1" = "auth" ]; then wait_gate auth; echo token; exit 0; fi
-      if [ "$1" = "pr" ] || [ "$1" = "-R" ]; then
-        head=""; repo=""
-        while [ $# -gt 0 ]; do
-          [ "$1" = "--head" ] && head="$2"
-          [ "$1" = "-R" ] && repo="${2#github.com/}"
-          shift
-        done
-        echo "H $head" >> "$D/calls.log"
-        [ -n "$repo" ] && echo "P $repo $head" >> "$D/calls.log"
-        wait_gate branch
-        f="$D/branch/$(echo "$head" | tr / _)"
-        r="$D/branch/$(echo "$repo" | sed 's|/|__|')__$(echo "$head" | tr / _)"
-        [ -n "$repo" ] && [ -e "$r" ] && f="$r"
-        if [ -e "$f" ]; then cat "$f"; else printf '[]'; fi
-        [ -e "$f.stderr" ] && cat "$f.stderr" >&2
-        [ -e "$f.exit" ] && exit "$(cat "$f.exit")"
-        exit 0
-      fi
+      \(Self.branchPullRequestsScript)
       query=""; o=""; n=""
       while [ $# -gt 0 ]; do
         case "$1" in
@@ -87,6 +70,42 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     ShellPATH.shared = ShellPATH(probe: { "\(path):/usr/bin:/bin" })
   }
 
+  private static let branchPullRequestsScript = """
+    if [ "$1" = "api" ] && [ "$2" != "graphql" ]; then
+      head=""; repo=""; state=""
+      shift
+      if [ "$1 $2" = "--hostname github.com" ]; then
+        shift 2
+        repo="${3#repos/}"; repo="${repo%/pulls}"
+      else
+        [ "$3" = "repos/{owner}/{repo}/pulls" ] || exit 1
+      fi
+      [ "$1 $2" = "-X GET" ] || exit 1
+      shift 3
+      while [ $# -gt 0 ]; do
+        [ "$1" = "-f" ] || exit 1
+        case "$2" in
+          head=*:* ) head="${2#head=}" ;;
+          state=*) state="${2#state=}" ;;
+        esac
+        shift 2
+      done
+      [ -n "$head" ] || exit 1
+      echo "H $head" >> "$D/calls.log"
+      [ -n "$repo" ] && echo "P $repo $head" >> "$D/calls.log"
+      wait_gate branch
+      branch=$(echo "${head#*:}" | tr / _)
+      f="$D/branch/$branch"
+      r="$D/branch/$(echo "$repo" | sed 's|/|__|')__$branch"
+      [ -n "$repo" ] && [ -e "$r" ] && f="$r"
+      case "$state" in all) ;; open) f="$f.open" ;; *) exit 1 ;; esac
+      if [ -e "$f" ]; then cat "$f"; else printf '[]'; fi
+      [ -e "$f.stderr" ] && cat "$f.stderr" >&2
+      [ -e "$f.exit" ] && exit "$(cat "$f.exit")"
+      exit 0
+    fi
+    """
+
   func answer(_ name: String, found canonical: String, parent: String? = nil) throws {
     let parentField = parent.map { #","parent":{"nameWithOwner":"\#($0)"}"# } ?? ""
     try write(
@@ -106,13 +125,18 @@ extension WorktreePaletteRemoteLedgerProviderTests {
   }
 
   func branchPR(
-    _ number: Int, head: String, state: String, from repository: String, createdAt: String? = nil
+    _ number: Int, head: String, state: String, from repository: String, base: String = "main",
+    createdAt: String? = nil
   ) -> String {
-    let parts = repository.split(separator: "/").map(String.init)
-    return #"{"number":\#(number),"headRefName":"\#(head)","state":"\#(state)","#
-      + #""baseRefName":"main","headRepositoryOwner":{"login":"\#(parts[0])"},"#
-      + #""headRepository":{"name":"\#(parts[1])"}"#
-      + (createdAt.map { #","createdAt":"\#($0)""# } ?? "") + "}"
+    let repo = GitHubRepoName(nameWithOwner: repository)
+    let status = state == "MERGED" ? "closed" : state.lowercased()
+    let mergedAt = state == "MERGED" ? #""2026-04-01T00:00:00Z""# : "null"
+    let created = createdAt.map { #","created_at":"\#($0)""# } ?? ""
+    return """
+      {"number":\(number),"state":"\(status)","base":{"ref":"\(base)"},
+       "head":{"ref":"\(head)","repo":{"name":"\(repo.name)","owner":{"login":"\(repo.owner)"}}},
+       "merged_at":\(mergedAt)\(created)}
+      """
   }
 
   func serveBranchPullRequests(_ head: String, in repository: String, _ json: String) throws {
