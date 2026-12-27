@@ -35,7 +35,7 @@ extension HarnessSelectionAndCopyTests {
     }
   }
 
-  func testResponseCopyOverhangDoesNotStealClicksFromFollowingRow() throws {
+  func testResponseCopyButtonStaysClearOfFollowingRow() throws {
     enableSwiftUIAccessibility()
     let raw = "直後に右端まで届く作業まとめ行が続く回答です。"
     let longTitle =
@@ -60,12 +60,12 @@ extension HarnessSelectionAndCopyTests {
         model, zoom: HarnessTextZoom(percent: percent), size: NSSize(width: 720, height: 480))
       defer { window.contentView = nil }
 
-      try assertFollowingRowOverlapPriority(
+      try assertCopyButtonStaysClearOfFollowingRow(
         model: model, groupId: groupId, raw: raw, percent: percent, in: window)
     }
   }
 
-  private func assertFollowingRowOverlapPriority(
+  private func assertCopyButtonStaysClearOfFollowingRow(
     model: HarnessStreamModel, groupId: String, raw: String,
     percent: Int, in window: OrbeWindowFake
   ) throws {
@@ -79,47 +79,34 @@ extension HarnessSelectionAndCopyTests {
           && [$0.label, $0.title].compactMap { $0 }.joined(separator: " ")
             .contains("swift test --filter")
       })
-    let overlap = copyFrame.intersection(rowButton.frame)
-    XCTAssertFalse(overlap.isNull, "\(percent)% コピーボタン下端と直後行上端が重なる")
-    XCTAssertGreaterThan(overlap.width, 1, "\(percent)% コピーボタンと直後行が横方向に重なる")
-    XCTAssertGreaterThan(overlap.height, 0.5, "\(percent)% コピーボタンと直後行が縦方向に重なる")
+    XCTAssertGreaterThan(
+      min(copyFrame.maxX, rowButton.frame.maxX), max(copyFrame.minX, rowButton.frame.minX),
+      "前提: \(percent)% 直後の行がコピーボタンの真下まで届く")
+    XCTAssertGreaterThanOrEqual(
+      copyFrame.minY, rowButton.frame.maxY - 0.5, "\(percent)% コピーボタンは直後の行に重ならない")
 
-    let overlapPoint = window.convertPoint(
-      fromScreen: NSPoint(x: overlap.midX, y: overlap.midY))
-    let copyOnlyPoint = window.convertPoint(
-      fromScreen: NSPoint(x: copyFrame.midX, y: (overlap.maxY + copyFrame.maxY) / 2))
-
-    AppPasteboard.current.clearContents()
-    moveStreamPointer(to: insideAnswer, in: window)
-    deliverClick(at: overlapPoint, in: window)
-    flush(window)
-    XCTAssertTrue(
-      model.isLogExpanded(groupId), "\(percent)% ホバー中の重なりクリックは前面の直後行を展開する")
-    XCTAssertNil(
-      AppPasteboard.current.string(forType: .string),
-      "\(percent)% ホバー中の重なりクリックで回答コピーが誤発火しない")
+    let copyPoint = window.convertPoint(
+      fromScreen: NSPoint(x: copyFrame.midX, y: copyFrame.minY + 2))
+    let rowPoint = window.convertPoint(
+      fromScreen: NSPoint(x: copyFrame.midX, y: rowButton.frame.maxY - 2))
 
     AppPasteboard.current.clearContents()
     moveStreamPointer(to: insideAnswer, in: window)
-    moveStreamPointer(to: copyOnlyPoint, in: window)
-    deliverClick(at: copyOnlyPoint, in: window)
+    moveStreamPointer(to: copyPoint, in: window)
+    deliverClick(at: copyPoint, in: window)
     flush(window)
     XCTAssertEqual(
       AppPasteboard.current.string(forType: .string), raw,
-      "\(percent)% 重ならないコピーボタン側のクリックで原文がコピーされる")
-    let copiedTitle = L10n.string(.harnessMarkdownCopied, .ja)
-    XCTAssertNotNil(
-      findButton(titled: copiedTitle, in: try accessibilityNodes(in: window)),
-      "\(percent)% コピー直後はコピー済みボタンが表示されたまま残る")
+      "\(percent)% 直後の行に接する位置でもコピーボタンで原文がコピーされる")
+    XCTAssertFalse(model.isLogExpanded(groupId), "\(percent)% コピーで直後の行は開かない")
 
     AppPasteboard.current.clearContents()
-    deliverClick(at: overlapPoint, in: window)
+    deliverClick(at: rowPoint, in: window)
     flush(window)
-    XCTAssertFalse(
-      model.isLogExpanded(groupId), "\(percent)% コピー直後の重なりクリックでも前面の直後行を折りたためる")
+    XCTAssertTrue(
+      model.isLogExpanded(groupId), "\(percent)% コピー済み表示中でも直後の行の上端を押すと展開する")
     XCTAssertNil(
-      AppPasteboard.current.string(forType: .string),
-      "\(percent)% コピー直後の重なりクリックで回答コピーが誤発火しない")
+      AppPasteboard.current.string(forType: .string), "\(percent)% 行のクリックでコピーしない")
   }
 
   func testTrailingCommittedResponseCopyButtonIsNotClippedAtMaxZoom() throws {

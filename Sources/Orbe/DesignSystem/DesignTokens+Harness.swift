@@ -106,7 +106,6 @@ extension Theme.Layout {
   static let harnessStreamPadX: CGFloat = 24
   static let harnessStreamPadTop: CGFloat = 24
   static let harnessStreamPadBottom: CGFloat = 18
-  static let harnessAssistantCopyOverhang: CGFloat = 10
   static let harnessUserCardRadius: CGFloat = 9
   static let harnessUserCardPadX: CGFloat = 12
   static let harnessUserCardPadY: CGFloat = 8

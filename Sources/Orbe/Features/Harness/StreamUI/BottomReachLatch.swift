@@ -33,10 +33,8 @@ final class BottomReachLatch {
 
   var latest: Bool?
   var isUserScrolling = false
-  var isSettlingBottomFollow = false
   var awaitsLiveInlineAppear = false
   var liveInlineHeight: CGFloat = 0
-  var settleGeneration: UInt64 = 0
   var layoutSettleGeneration: UInt64 = 0
   private(set) var isDisposed = false
   private(set) var userScrollEndDeterminesPin = true
@@ -50,7 +48,7 @@ final class BottomReachLatch {
   var isConvergingToBottom: Bool { convergence?.goal == .bottom }
 
   var isSuppressingUnpinReport: Bool {
-    isSettlingBottomFollow || awaitsLiveInlineAppear || isConvergingToBottom
+    awaitsLiveInlineAppear || isConvergingToBottom
   }
 
   func attachScrollView(_ scrollView: NSScrollView) {
@@ -68,7 +66,7 @@ final class BottomReachLatch {
   func dispose() {
     isDisposed = true
     isUserScrolling = false
-    cancelFollowWait()
+    awaitsLiveInlineAppear = false
     cancelLayoutSettleWait()
     cancelKeyboardSettleWait()
     cancelPendingMove()
@@ -86,14 +84,14 @@ final class BottomReachLatch {
     }
     switch intent {
     case .userScrollStart, .keyboardPage, .jumpToTop, .jumpToTarget, .jumpToBottom(animated: true):
-      cancelFollowWait()
+      awaitsLiveInlineAppear = false
       cancelLayoutSettleWait()
       cancelPendingMove()
     case .jumpToBottom(animated: false):
       cancelLayoutSettleWait()
       cancelPendingMove()
     case .layoutSettle(.expand):
-      cancelFollowWait()
+      awaitsLiveInlineAppear = false
       cancelPendingMove()
     case .autoFollowBottom, .layoutSettle(.collapse):
       break
@@ -246,12 +244,6 @@ final class BottomReachLatch {
     }
     convergence = current
     scheduleConvergenceCheck()
-  }
-
-  private func cancelFollowWait() {
-    isSettlingBottomFollow = false
-    awaitsLiveInlineAppear = false
-    settleGeneration &+= 1
   }
 
   private func cancelLayoutSettleWait() {

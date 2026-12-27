@@ -5,62 +5,38 @@ import XCTest
 @testable import Orbe
 
 extension HarnessStreamSpacingTests {
-  func testListPromotesUniformBlockGapsWhenAnyItemHasWideInnerBreak() {
+  func testTightListWidensOnlyAroundItemsHoldingMoreThanText() {
     let paragraph = block("段落")
     let code = block("```\nlet x = 1\n```")
-    let heading3 = block("### 見出し")
     let paragraphGap = gap(after: paragraph, before: paragraph)
     let textItem = listItem([paragraph])
-    let tightGap = listItemTopGaps(of: bulletList(isTight: true, [textItem, textItem]))[1]
+    let tightGap = listItemGaps(of: bulletList(isTight: true, [textItem, textItem]))[0]
 
-    let nestedTextEnding = listItem([
-      paragraph,
-      .list(bulletList(isTight: true, [textItem, textItem])),
-    ])
-    let compactWithNestedAndFrame = HarnessMarkdownList(
-      kind: .ordered(start: 1), isTight: true,
-      items: [nestedTextEnding, listItem([paragraph, code]), textItem])
-    XCTAssertEqual(
-      listItemTopGaps(of: compactWithNestedAndFrame), [0, tightGap, paragraphGap],
-      "文＋詰めた入れ子 → 文＋コード → 文は 1→2 が詰めた間隔、2→3 が段落間になる")
-
-    let nonTrailingChildFrame = listItem([
-      paragraph,
-      .list(bulletList(isTight: true, [listItem([paragraph, code]), textItem])),
+    let nestedTextItem = listItem([
+      paragraph, .list(bulletList(isTight: true, [textItem, textItem])),
     ])
     XCTAssertEqual(
-      listItemTopGaps(of: bulletList(isTight: true, [nonTrailingChildFrame, textItem, textItem])),
-      [0, paragraphGap, paragraphGap],
-      "非末尾の子項目が枠で終わるリストを含むときは外側リスト全体を段落間に揃える")
-
-    let looseNested = listItem([
-      paragraph,
-      .list(bulletList(isTight: false, [textItem, textItem])),
-    ])
-    XCTAssertEqual(
-      listItemTopGaps(of: bulletList(isTight: true, [textItem, looseNested, textItem])),
-      [0, paragraphGap, paragraphGap],
-      "外側が詰めていても内側に間を空けた子リストがあるときは外側リスト全体を段落間に揃える")
+      listItemGaps(of: bulletList(isTight: true, [textItem, nestedTextItem, textItem])),
+      [tightGap, tightGap],
+      "文だけの詰めた入れ子を持つ項目は詰めたまま")
 
     let wideItems = [
       listItem([paragraph, code, paragraph]),
       listItem([paragraph, paragraph]),
-      listItem([paragraph, heading3]),
+      listItem([paragraph, block("### 見出し")]),
       listItem([paragraph, block("---")]),
+      listItem([paragraph, .list(bulletList(isTight: false, [textItem, textItem]))]),
       listItem([
         paragraph,
-        .list(bulletList(isTight: true, [listItem([paragraph, code, paragraph])])),
+        .list(bulletList(isTight: true, [listItem([paragraph, code]), textItem])),
       ]),
     ]
     for wideItem in wideItems {
       XCTAssertEqual(
-        listItemTopGaps(of: bulletList(isTight: true, [textItem, wideItem])),
-        [0, paragraphGap],
-        "末尾項目であっても詰めた項目間を超える内部切れ目があればリスト全体を段落間に揃える")
-      XCTAssertEqual(
-        listItemTopGaps(of: bulletList(isTight: true, [wideItem, textItem, textItem])),
-        [0, paragraphGap, paragraphGap],
-        "詰めた項目間を超える内部切れ目を含むリストは全項目間を均一に段落間とする")
+        listItemGaps(
+          of: bulletList(isTight: true, [textItem, textItem, wideItem, textItem, textItem])),
+        [tightGap, paragraphGap, paragraphGap, tightGap],
+        "文と詰めた入れ子のほかを含む項目は前後だけを段落間と同じに広げる")
     }
   }
 
