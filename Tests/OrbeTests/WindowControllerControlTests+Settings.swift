@@ -140,7 +140,7 @@ extension WindowControllerControlTests {
     XCTAssertEqual(SettingsPersistence.loadGlobal()[SettingKeys.tabTitleFontFamily], name)
   }
 
-  func testCustomSoundsRejectInvalidRecordFieldsOnWriteAndDecode() throws {
+  func testCustomSoundsRejectInvalidFileAndDurationOnWriteAndDecode() throws {
     let controller = try restore(activeWorkspace: 0, [tabbed("main", tabs: [])])
     for key in ["notification-sound-custom-done", "notification-sound-custom-waiting"] {
       for file in ["", "  ", ".", "..", "a/b.wav", "/\u{301}a", "a\n.wav", "\0a", "a\u{80}"] {
@@ -150,12 +150,21 @@ extension WindowControllerControlTests {
         try assertInvalidSetting(
           controller, key: key, value: ["file": "a.wav", "duration": duration])
       }
-      for name in ["", "  ", "\u{3000}", "a\nb", "a\tb", "a\u{7F}", "\u{9F}b"] {
-        try assertInvalidSetting(
-          controller, key: key, value: ["file": "a.wav", "duration": "1", "name": name])
-      }
       try assertInvalidSetting(controller, key: key, value: ["duration": "1"])
       try assertInvalidSetting(controller, key: key, value: ["file": "a.wav"])
+    }
+  }
+
+  func testConfigSetRejectsInvalidCustomSoundDisplayNames() throws {
+    let controller = try restore(activeWorkspace: 0, [tabbed("main", tabs: [])])
+    for key in SettingKeys.customSoundSources {
+      for name in ["", "  ", "\u{3000}", "a\nb", "a\tb", "a\u{7F}", "\u{9F}b"] {
+        let value = ["file": "a.wav", "duration": "1", "name": name]
+        let result = controller.controlConfigSet(
+          key: SettingsRegistry.confKey(key.id), value: value, scope: "global", workspaceId: nil)
+        XCTAssertEqual(failure(result)?.code, -32602, "\(key.id) \(value)")
+      }
+      XCTAssertNil(SettingsPersistence.loadGlobal()[key])
     }
   }
 

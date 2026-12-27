@@ -82,8 +82,8 @@ final class WorkspaceOverridePersistenceTests: OrbeTestCase {
     global[SettingKeys.notificationSoundCustomDone] = done
     global[SettingKeys.notificationSoundCustomWaiting] = waiting
     let mixed = #"""
-      {"notification-sound-custom-done":{"file":"d.wav","name":"  ","duration":"1"},
-       "notification-sound-custom-waiting":{"file":"w.wav","duration":"10.001"},"font-size":16}
+      {"notification-sound-custom-done":{"file":"../d.wav","duration":"1"},
+       "notification-sound-custom-waiting":{"file":"w.wav","duration":"10.0006"},"font-size":16}
       """#
     try writeOverrideJSON(mixed)
     let loaded = try XCTUnwrap(WorkspacePersistence.load())

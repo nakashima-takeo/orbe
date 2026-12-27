@@ -107,6 +107,22 @@ final class SettingsRegistryTests: OrbeTestCase {
       SettingsRegistry.descriptor(.notificationSound).domain.validate("custom"), .string("custom"))
   }
 
+  func testCustomSoundDisplayNamesAreRepairedOnlyOnDecode() throws {
+    for key in SettingKeys.customSoundSources {
+      let domain = SettingsRegistry.descriptor(key.id).domain
+      for (name, expected) in [
+        ("bell\t\nclip.wav", "bell clip.wav"), ("a\u{7F}b", "ab"), ("\u{9F}", "a.wav"),
+        ("", "a.wav"), ("  ", "a.wav"), ("\u{3000}", "a.wav"),
+      ] {
+        let raw = SettingValue.stringMap(["file": "a.wav", "name": name, "duration": "0.1"])
+        XCTAssertNil(CustomSoundSource(settingValue: raw))
+        let value = try XCTUnwrap(domain.normalizeForDecode(raw))
+        XCTAssertEqual(value, .stringMap(["file": "a.wav", "name": expected, "duration": "0.100"]))
+        XCTAssertEqual(CustomSoundSource(settingValue: value)?.settingValue, value)
+      }
+    }
+  }
+
   func testActivationAndDomainAgreeForEverySetting() {
     for d in SettingsRegistry.all {
       switch d.activation {
