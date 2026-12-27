@@ -9,7 +9,7 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
 
   private func add(
     _ branch: String, at path: String, commit: String = "main", in fixture: TempGitRepo
-  ) throws -> GitFailure? {
+  ) throws -> GitMarkedWorktreeFailure<Never>? {
     let repo = try fixture.open()
     return try gitResult {
       repo.addWorktree(
@@ -78,12 +78,13 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     XCTAssertTrue(fixture.git(["branch", "taken"]).isSuccess)
     XCTAssertEqual(
       try add("taken", at: path, in: fixture),
-      .reason("a branch named 'taken' already exists"))
+      .failed(.reason("a branch named 'taken' already exists")))
     XCTAssertFalse(FileManager.default.fileExists(atPath: path))
     XCTAssertFalse(try hasMark(mark, "taken", in: fixture))
 
     try fixture.write("mine.txt", "mine\n", in: path)
-    XCTAssertEqual(try add("topic", at: path, in: fixture), .reason("\(path): File exists"))
+    XCTAssertEqual(
+      try add("topic", at: path, in: fixture), .failed(.reason("\(path): File exists")))
     XCTAssertEqual(try discard(path, in: fixture), .foreign)
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: path), ["mine.txt"])
   }
@@ -97,7 +98,7 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
       ("locked", "locked.lock': File exists"), ("bad..name", "bad name"),
       ("parent/child", "'refs/heads/parent' exists"),
     ] {
-      guard case .reason(let reason) = try add(branch, at: path, in: fixture) else {
+      guard case .failed(.reason(let reason)) = try add(branch, at: path, in: fixture) else {
         return XCTFail("\(branch): 作れた")
       }
       XCTAssertTrue(reason.contains(cause), reason)
@@ -185,7 +186,7 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
 
     XCTAssertEqual(
       try add("taken", at: lostPath, in: fixture),
-      .reason("a branch named 'taken' already exists"))
+      .failed(.reason("a branch named 'taken' already exists")))
     XCTAssertTrue(
       fixture.git(["worktree", "list", "--porcelain"]).stdoutText.contains(lostPath),
       "createBranch 失敗で既存の欠損 worktree 管理フォルダを誤削除しない")
@@ -194,7 +195,7 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     XCTAssertNil(try add("first", at: existingPath, in: fixture))
     XCTAssertEqual(
       try add("second", at: existingPath, in: fixture),
-      .reason("\(existingPath): File exists"))
+      .failed(.reason("\(existingPath): File exists")))
     XCTAssertEqual(
       GitWorktreeCondition(ofWorktreeAt: existingPath), .intact,
       "createFolder 失敗で同一マークの既存 worktree を誤削除しない")
@@ -249,5 +250,24 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     XCTAssertFalse(
       excludeAfterInFlightCancel.contains("/.worktrees/"),
       "check-ignore 実行中キャンセルでは .git/info/exclude へ追記しない")
+  }
+}
+
+extension GitRepo {
+  func addWorktree(
+    _ new: GitMarkedWorktree, handle: GitRunner.Handle = .init(),
+    completion: @escaping (GitMarkedWorktreeFailure<Never>?) -> Void
+  ) {
+    addWorktree(
+      new, handle: handle,
+      validate: { () -> Never? in nil },
+      onAbort: { abort, finish in finish(abort.failure) },
+      completion: { result in
+        switch result {
+        case .added: completion(nil)
+        case .cancelledBeforeEnter: completion(.cancelled)
+        case .aborted(let failure): completion(failure)
+        }
+      })
   }
 }

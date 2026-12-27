@@ -20,6 +20,8 @@ enum GitMarkedWorktreeFailure<Rejection> {
   case rejected(Rejection)
 }
 
+extension GitMarkedWorktreeFailure: Equatable where Rejection: Equatable {}
+
 struct GitMarkedWorktreeAbort<Rejection> {
   let failure: GitMarkedWorktreeFailure<Rejection>
   let folderDiscard: GitWorktreeDiscard
@@ -33,32 +35,9 @@ enum GitMarkedWorktreeResult<Failure> {
 }
 
 extension GitRepo {
-  func addWorktree(
-    _ new: GitMarkedWorktree, handle: GitRunner.Handle,
-    completion: @escaping (GitFailure?) -> Void
-  ) {
-    addWorktree(
-      new, handle: handle,
-      validate: { () -> Never? in nil },
-      onAbort: { abort, finish in
-        switch abort.failure {
-        case .cancelled: finish(GitFailure.reason("stopped"))
-        case .failed(let failure): finish(failure)
-        case .rejected(let never): switch never {}
-        }
-      },
-      completion: { result in
-        switch result {
-        case .added: completion(nil)
-        case .cancelledBeforeEnter: completion(.reason("stopped"))
-        case .aborted(let failure): completion(failure)
-        }
-      })
-  }
-
   func addWorktree<Rejection, Failure>(
     _ new: GitMarkedWorktree, handle: GitRunner.Handle,
-    validate: @escaping () -> Rejection? = { nil },
+    validate: @escaping () -> Rejection?,
     onAbort: @escaping (GitMarkedWorktreeAbort<Rejection>, @escaping (Failure) -> Void) -> Void,
     completion: @escaping (GitMarkedWorktreeResult<Failure>) -> Void
   ) {

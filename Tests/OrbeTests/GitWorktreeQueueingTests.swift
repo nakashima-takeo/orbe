@@ -40,7 +40,7 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
       try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
     let handle = GitRunner.Handle()
     let mark = GitCreationMark(creator: "test")
-    var failure: GitFailure?
+    var failure: GitMarkedWorktreeFailure<Never>?
     repo.addWorktree(
       GitMarkedWorktree(
         path: fixture.worktreePath, branch: "created", commit: "main", mainWorktree: fixture.root,
@@ -50,6 +50,7 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
     XCTAssertTrue(fixture.pumpUntilHung())
     handle.cancel()
     pumpMain(until: { failure != nil })
+    XCTAssertEqual(failure, .cancelled)
     XCTAssertEqual(
       try gitResult {
         repo.discardWorktree(

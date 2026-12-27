@@ -236,18 +236,17 @@ extension JobWorktrees {
 
   func discard(
     _ worktree: JobWorktree, of run: UUID, in repo: GitRepo,
-    holding lease: GitWorktreeQueue.Lease? = nil,
     after failure: GitWorktreeCleanFailure? = nil
   ) async -> [String] {
     let path = worktree.path
     let result = await Self.value {
       repo.discardWorktree(
         path: path, mark: .job(run: run),
-        gitHasWritten: failure != nil || worktree.state == .removing, holding: lease,
+        gitHasWritten: failure != nil || worktree.state == .removing,
         completion: $0)
     }
     let folder = Self.leftFolderNote(for: result, path: path, after: failure)
-    let branchLeft = await deleteUnusedBranch(of: worktree, run, in: repo, holding: lease)
+    let branchLeft = await deleteUnusedBranch(of: worktree, run, in: repo)
     return [folder, branchLeft].compactMap(\.self)
   }
 

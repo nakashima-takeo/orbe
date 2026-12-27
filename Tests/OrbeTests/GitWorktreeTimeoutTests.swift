@@ -150,6 +150,11 @@ final class GitWorktreeTimeoutTests: OrbeTestCase {
       },
       timeout: 20, "前提: worktree add 完了後の applyWorktreeExclude (check-ignore) が FIFO を開いて待機している")
 
+    // 開き済みの check-ignore は旧 FIFO inode で待機させつつ、後続の破棄 git 操作が通るよう空ファイルへ差し替える
+    let empty = fifo + "-empty"
+    FileManager.default.createFile(atPath: empty, contents: nil)
+    XCTAssertEqual(rename(empty, fifo), 0)
+
     var nextLeave: (() -> Void)?
     var cleanBeforeNextTurn: (folderMissing: Bool, branchMissing: Bool)?
     GitWorktreeQueue.enter(repo.worktreeQueueKey) { _, leave in
@@ -162,10 +167,6 @@ final class GitWorktreeTimeoutTests: OrbeTestCase {
     defer { nextLeave?() }
     XCTAssertNil(nextLeave, "前提: applyWorktreeExclude 実行中も排他ターンを保持している")
 
-    // 開き済みの check-ignore は旧 FIFO inode で待機させつつ、後続の破棄 git 操作が通るよう空ファイルへ差し替える
-    let empty = fifo + "-empty"
-    FileManager.default.createFile(atPath: empty, contents: nil)
-    XCTAssertEqual(rename(empty, fifo), 0)
     handle.cancel()
 
     pumpMain(until: { failure != nil && cleanBeforeNextTurn != nil }, timeout: 20)

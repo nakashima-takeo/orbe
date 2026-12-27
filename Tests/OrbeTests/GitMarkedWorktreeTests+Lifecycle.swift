@@ -17,7 +17,7 @@ extension GitMarkedWorktreeTests {
 
     let path = "\(repo.mainWorktree)/.worktrees/simple-cancel"
     let handle = GitRunner.Handle()
-    var result: GitFailure??
+    var result: GitMarkedWorktreeFailure<Never>??
     repo.addWorktree(
       GitMarkedWorktree(
         path: path, branch: "simple-cancel", commit: "main", mainWorktree: repo.mainWorktree,
@@ -39,7 +39,7 @@ extension GitMarkedWorktreeTests {
     handle.cancel()
 
     pumpMain(until: { result != nil }, timeout: 10)
-    XCTAssertEqual(result, .some(.reason("stopped")))
+    XCTAssertEqual(result, .some(.cancelled))
     XCTAssertFalse(FileManager.default.fileExists(atPath: path))
     XCTAssertFalse(fixture.git(["worktree", "list", "--porcelain"]).stdoutText.contains(path))
     let exclude =
