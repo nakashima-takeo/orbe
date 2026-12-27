@@ -58,9 +58,6 @@ import Observation
   var onShowChanges: () -> Void = {}
   var onCloseChanges: () -> Void = {}
 
-  var changesFocusToken = 0
-  func focusChanges() { changesFocusToken &+= 1 }
-
   init(currentVersion: String) {
     self.currentVersion = currentVersion
   }

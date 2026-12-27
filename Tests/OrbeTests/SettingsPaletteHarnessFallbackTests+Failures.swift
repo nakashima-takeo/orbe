@@ -77,7 +77,8 @@ extension SettingsPaletteHarnessFallbackTests {
   func testReplacePickerReturnsToSameCandidateRowOnEscAndCommit() throws {
     let store = HarnessConfigStore.open()
     defer { store.close() }
-    try store.setGlobalFallbackPriority([opus, gpt])
+    let notedOpus = HarnessFallbackCandidate(kind: opus.kind, model: opus.model, note: "設計")
+    try store.setGlobalFallbackPriority([notedOpus, gpt])
     let palette = open(context: makeContext(store: store))
     let selectedLabel = { palette.render.rows[palette.render.selected].label }
 
@@ -85,15 +86,17 @@ extension SettingsPaletteHarnessFallbackTests {
     palette.render.onActivate()
     XCTAssertEqual(palette.render.placeholder, pickerPlaceholder)
     palette.render.onEscape()
-    XCTAssertEqual(store.snapshot().fallback.globalChain, [opus, gpt])
+    XCTAssertEqual(store.snapshot().fallback.globalChain, [notedOpus, gpt])
     XCTAssertEqual(selectedLabel(), "claude-opus-4-6 (claude)")
 
     palette.render.onActivate()
     palette.render.query = "claude claude-sonnet-4-5"
     palette.render.onQueryChange()
     palette.render.onActivate()
-    let sonnet = HarnessFallbackCandidate(kind: .claude, model: "claude-sonnet-4-5")
-    XCTAssertEqual(store.snapshot().fallback.globalChain, [sonnet, gpt], "同じ位置を置き換える")
+    let sonnet = HarnessFallbackCandidate(
+      kind: .claude, model: "claude-sonnet-4-5", note: "設計")
+    XCTAssertEqual(
+      store.snapshot().fallback.globalChain, [sonnet, gpt], "同じ位置で置き換え、用途メモを引き継ぐ")
     XCTAssertEqual(selectedLabel(), "claude-sonnet-4-5 (claude)")
   }
 

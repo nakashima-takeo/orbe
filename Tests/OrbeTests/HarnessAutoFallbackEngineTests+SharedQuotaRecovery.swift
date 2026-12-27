@@ -185,9 +185,9 @@ extension HarnessAutoFallbackEngineTests {
     pumpMain(until: { hub.rootSession.pumpTask == nil }, "割り込み後の再予約")
     let candidate = Support.fake(.claude, "default")
     let wait = try XCTUnwrap(hub.rootSession.recoveryWait)
-    XCTAssertEqual(wait.baselineUsable[candidate], false)
-    XCTAssertFalse(wait.excludedUntilTimer.contains(candidate))
-    XCTAssertEqual(wait.excludedFromUsageProbeUntilTimer, [candidate])
+    XCTAssertEqual(wait.baselineUsable[candidate.key], false)
+    XCTAssertFalse(wait.excludedUntilTimer.contains(candidate.key))
+    XCTAssertEqual(wait.excludedFromUsageProbeUntilTimer, [candidate.key])
     let recovery = world.now.addingTimeInterval(900)
     XCTAssertEqual(
       wait.detail.candidates.first?.reason,

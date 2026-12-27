@@ -159,16 +159,18 @@ extension HarnessHub {
       let resolution = HarnessFallbackEvaluator.resolve(
         chain: plan.untried(in: session.fallbackCycle, including: candidate),
         policy: plan.policy, verified: (candidate, model))
-      if resolution.selected == candidate { return .verified }
-      guard let index = resolution.chain.firstIndex(of: candidate) else { return .notSelected }
+      if resolution.selected?.key == candidate.key { return .verified }
+      guard let index = resolution.chain.firstIndex(where: { $0.key == candidate.key }) else {
+        return .notSelected
+      }
       let evaluation = resolution.evaluations[index]
       if !evaluation.isLaunchable {
         session.fallbackCycle.recordUnavailability(
-          of: candidate, evaluation: evaluation, threshold: plan.policy.threshold)
-      } else if session.fallbackCycle.yieldedCandidates.insert(candidate).inserted {
-        session.fallbackCycle.triedCandidates.remove(candidate)
+          of: candidate.key, evaluation: evaluation, threshold: plan.policy.threshold)
+      } else if session.fallbackCycle.yieldedCandidates.insert(candidate.key).inserted {
+        session.fallbackCycle.triedCandidates.remove(candidate.key)
       } else {
-        session.fallbackCycle.failureReasons[candidate] =
+        session.fallbackCycle.failureReasons[candidate.key] =
           HarnessFallbackExhaustedCandidateReason(
             evaluation: evaluation, threshold: plan.policy.threshold)
           ?? .switchFailed(detail: HarnessMessages.higherPriorityPlanSelected)

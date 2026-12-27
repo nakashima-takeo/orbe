@@ -12,7 +12,7 @@ extension HarnessHub {
     var interrupted = false
     defer { finishRecoveryProbe(session, generation: generation, interrupted: interrupted) }
     session.fallbackCycle = FallbackCycleLedger()
-    let suppressedCandidates: Set<HarnessFallbackCandidate>
+    let suppressedCandidates: Set<HarnessFallbackCandidateKey>
     switch trigger {
     case .timer:
       suppressedCandidates = []
@@ -96,7 +96,7 @@ extension HarnessHub {
       wait.detail = HarnessFallbackExhaustedDetail(
         candidates: wait.detail.candidates.map { item in
           guard let model = item.model,
-            let reason = failures[HarnessFallbackCandidate(kind: item.kind, model: model)]
+            let reason = failures[HarnessFallbackCandidateKey(kind: item.kind, model: model)]
           else { return item }
           return HarnessFallbackExhaustedCandidate(kind: item.kind, model: model, reason: reason)
         })
@@ -122,7 +122,7 @@ extension HarnessHub {
   private func rescheduleRecoveryWait(
     _ session: HarnessSession, detail: HarnessFallbackExhaustedDetail,
     trigger: RecoveryProbeTrigger,
-    suppressedCandidates: Set<HarnessFallbackCandidate>
+    suppressedCandidates: Set<HarnessFallbackCandidateKey>
   ) {
     guard var wait = session.recoveryWait, let plan = fallbackPlan(for: session) else {
       return
@@ -132,15 +132,15 @@ extension HarnessHub {
     for candidate in plan.chain {
       let unconfirmed = session.fallbackCycle.isRuntimeExceeded(candidate)
       guard
-        unconfirmed || wait.excludedFromUsageProbeUntilTimer.contains(candidate)
-          || suppressedCandidates.contains(candidate)
+        unconfirmed || wait.excludedFromUsageProbeUntilTimer.contains(candidate.key)
+          || suppressedCandidates.contains(candidate.key)
       else { continue }
-      baseline.usable[candidate] = false
-      baseline.launchable.remove(candidate)
+      baseline.usable[candidate.key] = false
+      baseline.launchable.remove(candidate.key)
       if unconfirmed, case .policyChange(let changes) = trigger, changes.hasUsageTrigger,
         !wait.usageSuppressionReleasedDuringProbe.contains(candidate.kind)
       {
-        wait.excludedFromUsageProbeUntilTimer.insert(candidate)
+        wait.excludedFromUsageProbeUntilTimer.insert(candidate.key)
       }
     }
     wait.detail = detail
@@ -211,22 +211,22 @@ extension HarnessHub {
       .evaluations
     var opened = false
     for (candidate, evaluation) in zip(plan.chain, evaluations) {
-      guard changes.evaluates(candidate) else { continue }
+      guard changes.evaluates(candidate.key) else { continue }
       guard evaluation.isLaunchable else {
-        wait.baselineUsable[candidate] = false
-        wait.excludedUntilTimer.remove(candidate)
+        wait.baselineUsable[candidate.key] = false
+        wait.excludedUntilTimer.remove(candidate.key)
         continue
       }
-      if changes.preservesSuppression(of: candidate),
-        wait.excludedFromUsageProbeUntilTimer.contains(candidate)
+      if changes.preservesSuppression(of: candidate.key),
+        wait.excludedFromUsageProbeUntilTimer.contains(candidate.key)
       {
         continue
       }
       if changes.adapterChangedKinds.contains(candidate.kind) {
-        wait.excludedUntilTimer.remove(candidate)
+        wait.excludedUntilTimer.remove(candidate.key)
         opened = true
-      } else if wait.baselineUsable[candidate] != true,
-        !wait.excludedUntilTimer.contains(candidate)
+      } else if wait.baselineUsable[candidate.key] != true,
+        !wait.excludedUntilTimer.contains(candidate.key)
       {
         opened = true
       }
@@ -243,7 +243,7 @@ extension HarnessHub {
     if wait.isProbing || wait.pendingProbe != nil {
       if case .usage(_, isManual: false) = reason { return }
       if case .modelOptions(.claude) = reason,
-        fallbackPlan(for: session)?.chain.contains(where: \.isClaudeDefault) != true
+        fallbackPlan(for: session)?.chain.contains(where: \.key.isClaudeDefault) != true
       {
         return
       }
@@ -277,10 +277,10 @@ extension HarnessHub {
       return
     }
     wait.detail = detail
-    wait.excludedUntilTimer.formIntersection(plan.chain)
+    wait.excludedUntilTimer.formIntersection(plan.chain.map(\.key))
     var nextBaselineUsable = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy).usable
-    for candidate in plan.chain where !changes.evaluates(candidate) {
-      nextBaselineUsable[candidate] = wait.baselineUsable[candidate]
+    for candidate in plan.chain where !changes.evaluates(candidate.key) {
+      nextBaselineUsable[candidate.key] = wait.baselineUsable[candidate.key]
     }
     for candidate in wait.excludedFromUsageProbeUntilTimer {
       nextBaselineUsable[candidate] = false

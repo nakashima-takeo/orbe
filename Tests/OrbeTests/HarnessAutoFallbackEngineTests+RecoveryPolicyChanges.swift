@@ -15,7 +15,8 @@ extension HarnessAutoFallbackEngineTests {
       runtime.notifyFallbackPolicyChanged(.usage(.agy))
       pumpMain(until: { gate.hasEntered }, "agy の起動")
       XCTAssertTrue(hub.rootSession.fallbackCycle.hasTried(candidate))
-      XCTAssertEqual(hub.rootSession.recoveryWait?.excludedFromUsageProbeUntilTimer, [candidate])
+      XCTAssertEqual(
+        hub.rootSession.recoveryWait?.excludedFromUsageProbeUntilTimer, [candidate.key])
       runtime.notifyFallbackPolicyChanged(.usage(.claude, isManual: true))
       XCTAssertEqual(hub.rootSession.recoveryWait?.excludedFromUsageProbeUntilTimer, [])
       _ = hub.addObserver { [weak hub] event in
@@ -23,8 +24,8 @@ extension HarnessAutoFallbackEngineTests {
           wait.deferredPolicyChange != nil, case .switchFailed = wait.detail.candidates.last?.reason
         else { return }
         rescheduled = true
-        XCTAssertEqual(wait.baselineUsable[candidate], false)
-        XCTAssertFalse(wait.excludedUntilTimer.contains(candidate))
+        XCTAssertEqual(wait.baselineUsable[candidate.key], false)
+        XCTAssertFalse(wait.excludedUntilTimer.contains(candidate.key))
       }
       gate.release()
     }
@@ -79,11 +80,11 @@ extension HarnessAutoFallbackEngineTests {
       } else {
         return XCTFail("再確認の契機が失われました。 \(reasons)")
       }
-      XCTAssertTrue(changes.evaluates(sonnet), "\(reasons)")
-      XCTAssertEqual(changes.preservesSuppression(of: sonnet), manual, "\(reasons)")
+      XCTAssertTrue(changes.evaluates(sonnet.key), "\(reasons)")
+      XCTAssertEqual(changes.preservesSuppression(of: sonnet.key), manual, "\(reasons)")
       XCTAssertEqual(changes.hasUsageTrigger, !isRunning || manual, "\(reasons)")
-      XCTAssertEqual(wait.excludedFromUsageProbeUntilTimer.contains(sonnet), !manual)
-      XCTAssertEqual(wait.baselineUsable[sonnet], false)
+      XCTAssertEqual(wait.excludedFromUsageProbeUntilTimer.contains(sonnet.key), !manual)
+      XCTAssertEqual(wait.baselineUsable[sonnet.key], false)
       gate.release()
     }
     XCTAssertEqual(gate.hasEntered, isRunning, "\(reasons)")
@@ -98,7 +99,7 @@ extension HarnessAutoFallbackEngineTests {
     world.recover(.codex)
     hub.handleFallbackPolicyChange(.modelOptions(.claude))
     XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
-    XCTAssertEqual(hub.rootSession.recoveryWait?.baselineUsable[codex], false)
+    XCTAssertEqual(hub.rootSession.recoveryWait?.baselineUsable[codex.key], false)
     hub.handleFallbackPolicyChange(.usage(.codex))
     pumpMain(until: { hub.rootSession.pumpTask == nil }, "Codex の回復確認")
     XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.codex])
@@ -133,12 +134,12 @@ extension HarnessAutoFallbackEngineTests {
       XCTAssertEqual(launches, index + 1)
       XCTAssertEqual(
         hub.rootSession.recoveryWait?.excludedFromUsageProbeUntilTimer,
-        batch.contains(.usage(.claude)) ? [candidate] : [])
+        batch.contains(.usage(.claude)) ? [candidate.key] : [])
     }
     world.recover(.claude)
     hub.handleFallbackPolicyChange(.usage(.claude))
     XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
-    XCTAssertEqual(hub.rootSession.recoveryWait?.baselineUsable[candidate], false)
+    XCTAssertEqual(hub.rootSession.recoveryWait?.baselineUsable[candidate.key], false)
     XCTAssertEqual(world.pendingTimers.count, 1)
   }
 }

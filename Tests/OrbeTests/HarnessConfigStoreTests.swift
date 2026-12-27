@@ -105,7 +105,10 @@ final class HarnessConfigStoreTests: OrbeTestCase {
       .invalidDigest("short"))
 
     let valid = HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")
-    assertStoreError(try store.setGlobalFallbackPriority([valid, valid]), .invalidFallbackChain)
+    let sameModelWithNote = HarnessFallbackCandidate(
+      kind: valid.kind, model: valid.model, note: "設計")
+    assertStoreError(
+      try store.setGlobalFallbackPriority([valid, sameModelWithNote]), .invalidFallbackChain)
     let tooLong = (0...HarnessFallbackCandidate.maxChainCount).map {
       HarnessFallbackCandidate(kind: .codex, model: "m\($0)")
     }
@@ -123,6 +126,16 @@ final class HarnessConfigStoreTests: OrbeTestCase {
         .invalidModel(badModel))
       assertStoreError(
         try store.recordManualSelection(kind: .claude, model: badModel), .invalidModel(badModel))
+    }
+    let badNotes: [(String, HarnessFallbackCandidate.NoteValidationError)] = [
+      ("a\u{202E}b", .containsForbiddenCharacter),
+      (String(repeating: "あ", count: 201), .tooLong(maxScalars: 200)),
+    ]
+    for (badNote, reason) in badNotes {
+      assertStoreError(
+        try store.setGlobalFallbackPriority(
+          [HarnessFallbackCandidate(kind: .claude, model: "m", note: badNote)]),
+        .invalidFallbackNote(reason))
     }
     for badPool in ["", " plan", "extra_usage", "credits", "a\u{200B}b"] {
       assertStoreError(

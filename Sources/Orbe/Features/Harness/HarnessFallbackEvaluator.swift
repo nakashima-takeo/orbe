@@ -176,7 +176,7 @@ enum HarnessFallbackEvaluator {
     verified: (candidate: HarnessFallbackCandidate, model: String?)? = nil
   ) -> HarnessChainResolution {
     let evaluations = chain.map { candidate in
-      let model = verified?.candidate == candidate ? verified?.model : candidate.model
+      let model = verified?.candidate.key == candidate.key ? verified?.model : candidate.model
       return evaluate(kind: candidate.kind, model: model, policy: policy)
     }
     return HarnessChainResolution(

@@ -6,7 +6,7 @@ final class HarnessFallbackChainEditor {
   let context: HarnessSettingsContext
   let host: SettingsSubpaletteHost
 
-  var pickerMode: HarnessFallbackPickerRows.Mode?
+  var activeSubView = ActiveSubView.list
   var writeError: String?
   var onDatabaseBroken: (String) -> Void = { _ in }
 
@@ -17,6 +17,12 @@ final class HarnessFallbackChainEditor {
   var pendingClearQuery = false
   private(set) var isObserving = false
   var fetchTasks: [HarnessAgentKind: Task<Void, Never>] = [:]
+
+  enum ActiveSubView {
+    case list
+    case picker(HarnessFallbackPickerRows.Mode)
+    case note(HarnessFallbackNoteEditorModel)
+  }
 
   enum PickerSelection {
     case initial
@@ -73,6 +79,7 @@ final class HarnessFallbackChainEditor {
         chain: storedChain,
         policy: policy,
         l10n: host.localization,
+        onEditNote: { [weak self] index in self?.openNoteEditor(at: index) },
         onMove: { [weak self] index, delta in self?.move(index, by: delta) },
         onRemove: { [weak self] index in self?.remove(index) }))
   }
@@ -80,6 +87,52 @@ final class HarnessFallbackChainEditor {
   func takePendingListRow() -> HarnessFallbackPriorityRows.RowKind? {
     defer { pendingListRow = nil }
     return pendingListRow
+  }
+
+  func beginRender(into palette: PaletteModel) {
+    if !isActiveSubViewValid {
+      dismissSubView()
+      palette.focus()
+    }
+    if pendingClearQuery {
+      pendingClearQuery = false
+      palette.query = ""
+    }
+  }
+
+  private var isActiveSubViewValid: Bool {
+    let isAvailable = context.configStore.isAvailable
+    return switch activeSubView {
+    case .list: true
+    case .picker(.add): isAvailable
+    case .picker(.replace(let index)): isAvailable && storedChain.indices.contains(index)
+    case .note(let model): isAvailable && storedChain.contains { $0.key == model.targetKey }
+    }
+  }
+
+  func closeSubView() {
+    if case .list = activeSubView { return }
+    dismissSubView()
+    host.requestRebuild(refocus: true)
+  }
+
+  private func dismissSubView() {
+    let chain = storedChain
+    let origin: Int?
+    switch activeSubView {
+    case .list: return
+    case .picker(.add): origin = nil
+    case .picker(.replace(let index)): origin = index
+    case .note(let model): origin = chain.firstIndex { $0.key == model.targetKey } ?? chain.count
+    }
+    activeSubView = .list
+    pickerError = nil
+    pendingClearQuery = true
+    if let origin, !chain.isEmpty {
+      pendingListRow = .candidate(min(origin, chain.count - 1))
+    } else {
+      pendingListRow = .add
+    }
   }
 
   func activate(_ row: HarnessFallbackPriorityRows.RowKind) {
@@ -133,14 +186,19 @@ final class HarnessFallbackChainEditor {
       return true
     } catch {
       let message = HarnessSettingsContext.sanitizedStoreError(error, l10n: host.localization)
-      if !context.configStore.isAvailable {
-        pickerMode = nil
+      guard context.configStore.isAvailable else {
+        activeSubView = .list
         onDatabaseBroken(message)
-      } else if pickerMode != nil {
-        pickerError = message
-      } else {
+        return false
+      }
+      switch activeSubView {
+      case .list:
         writeError = message
         pendingListRow = origin
+      case .picker:
+        pickerError = message
+      case .note(let model):
+        model.submitError = message
       }
       return false
     }

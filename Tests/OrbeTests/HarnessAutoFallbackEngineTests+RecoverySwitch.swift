@@ -129,8 +129,8 @@ extension HarnessAutoFallbackEngineTests {
     world.exhaust(.claude)
     hub.submitHuman("!say 待機")
     pumpMain(until: { Probe.isWaitingRecovery(hub) }, "Codex 起動失敗後の回復待ち")
-    XCTAssertEqual(hub.rootSession.recoveryWait?.baselineUsable[codex], true)
-    XCTAssertEqual(hub.rootSession.recoveryWait?.excludedUntilTimer, [codex])
+    XCTAssertEqual(hub.rootSession.recoveryWait?.baselineUsable[codex.key], true)
+    XCTAssertEqual(hub.rootSession.recoveryWait?.excludedUntilTimer, [codex.key])
     world.recover(.claude)
     if fromUsage {
       hub.handleFallbackPolicyChange(.usage(.claude))

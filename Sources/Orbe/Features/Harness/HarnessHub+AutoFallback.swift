@@ -9,7 +9,9 @@ struct HarnessSessionFallbackPlan {
   func untried(
     in ledger: FallbackCycleLedger, including candidate: HarnessFallbackCandidate? = nil
   ) -> [HarnessFallbackCandidate] {
-    chain.filter { $0 == candidate || (!ledger.hasTried($0) && !ledger.isRuntimeExceeded($0)) }
+    chain.filter {
+      $0.key == candidate?.key || (!ledger.hasTried($0) && !ledger.isRuntimeExceeded($0))
+    }
   }
 }
 
@@ -76,7 +78,8 @@ extension HarnessHub {
       {
         return .stayCurrent
       }
-      return .candidate(candidate, rank: (plan.chain.firstIndex(of: candidate) ?? index) + 1)
+      let rank = (plan.chain.firstIndex { $0.key == candidate.key } ?? index) + 1
+      return .candidate(candidate, rank: rank)
     }
     if let index = resolution.selectedIndex, resolution.evaluations[index].isUsable {
       return pick(index)
@@ -216,7 +219,7 @@ extension HarnessHub {
         case .notSelected:
           continue
         case .failed(let message):
-          session.fallbackCycle.failureReasons[candidate] = .switchFailed(
+          session.fallbackCycle.failureReasons[candidate.key] = .switchFailed(
             detail:
               HarnessTextSanitizer.sanitizeErrorMessage(
                 message, fallback: HarnessMessages.autoFallbackSwitchFailedReason))
@@ -238,7 +241,7 @@ extension HarnessHub {
       let evaluation = HarnessFallbackEvaluator.evaluate(
         kind: candidate.kind, model: candidate.model, policy: policy)
       let resolved: HarnessFallbackExhaustedCandidateReason
-      if let failure = ledger.failureReasons[candidate] {
+      if let failure = ledger.failureReasons[candidate.key] {
         resolved = failure
       } else if !evaluation.isLaunchable,
         let fromEvaluation = HarnessFallbackExhaustedCandidateReason(

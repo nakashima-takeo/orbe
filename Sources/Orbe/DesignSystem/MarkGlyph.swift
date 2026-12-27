@@ -33,10 +33,11 @@ enum MarkGlyphKind: Equatable {
   case stashSave
   case home
   case job
+  case pencil
 
   fileprivate var box: CGSize {
     switch self {
-    case .success, .failure, .paused: CGSize(width: 10, height: 10)
+    case .success, .failure, .paused, .pencil: CGSize(width: 10, height: 10)
     case .openOut: CGSize(width: 9, height: 9)
     case .arrowLeft, .arrowRight: CGSize(width: 10, height: 8)
     case .arrowUp, .arrowDown: CGSize(width: 8, height: 10)
@@ -52,7 +53,7 @@ enum MarkGlyphKind: Equatable {
   var lineWidth: CGFloat {
     switch self {
     case .success, .failure, .paused: 1.6
-    case .search: 1.3
+    case .search, .pencil: 1.3
     case .warning, .errorCircle, .gear, .job: 1.25
     case .stash: 1.35
     case .openOut, .arrowLeft, .arrowRight, .arrowUp, .arrowDown: 1.2
@@ -106,6 +107,11 @@ enum MarkGlyphKind: Equatable {
         [p(1, 6), p(6, 1.4), p(11, 6)],
         [p(2.4, 5), p(2.4, 10.6), p(9.6, 10.6), p(9.6, 5)],
         [p(4.9, 10.6), p(4.9, 7.4), p(7.1, 7.4), p(7.1, 10.6)],
+      ]
+    case .pencil:
+      return [
+        [p(1.2, 8.8), p(1.8, 6.4), p(6.8, 1.4), p(8.6, 3.2), p(3.6, 8.2), p(1.2, 8.8)],
+        [p(5.5, 2.7), p(7.3, 4.5)],
       ]
     case .warning, .errorCircle, .branch, .issue, .pullRequest, .folder, .gear, .history, .search,
       .refresh, .copy, .stash, .stashSave, .job:

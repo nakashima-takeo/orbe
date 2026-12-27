@@ -229,6 +229,21 @@ final class MessageTextView: NSTextView {
     super.insertParagraphSeparator(sender)
   }
 
+  override func insertTab(_ sender: Any?) {
+    guard allowsNewlines else { return }
+    super.insertTab(sender)
+  }
+
+  override func insertTabIgnoringFieldEditor(_ sender: Any?) {
+    guard allowsNewlines else { return }
+    super.insertTabIgnoringFieldEditor(sender)
+  }
+
+  override func insertBacktab(_ sender: Any?) {
+    guard allowsNewlines else { return }
+    super.insertBacktab(sender)
+  }
+
   override var string: String {
     get { super.string }
     set {

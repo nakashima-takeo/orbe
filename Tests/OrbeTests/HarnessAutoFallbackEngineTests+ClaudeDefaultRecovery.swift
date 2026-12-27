@@ -263,8 +263,8 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(wait.detail.earliestRecoveryAt, opusReset)
     XCTAssertEqual(wait.nextProbeAt, opusReset.addingTimeInterval(5))
     XCTAssertEqual(world.pendingTimers.map(\.fireAt), [opusReset.addingTimeInterval(5)])
-    XCTAssertEqual(wait.baselineUsable[Support.fake(.claude, "default")], false)
-    XCTAssertFalse(wait.excludedUntilTimer.contains(Support.fake(.claude, "default")))
+    XCTAssertEqual(wait.baselineUsable[Support.fake(.claude, "default").key], false)
+    XCTAssertFalse(wait.excludedUntilTimer.contains(Support.fake(.claude, "default").key))
     let changes: [HarnessFallbackPolicyChangeReason] = [
       .usage(.codex), .settings, .adapterConfiguration([.codex]), .usage(.codex), .settings,
     ]

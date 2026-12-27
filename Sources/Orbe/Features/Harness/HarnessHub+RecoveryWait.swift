@@ -58,13 +58,13 @@ extension HarnessHub {
 
   static func recoveryBaseline(
     chain: [HarnessFallbackCandidate], policy: HarnessFallbackPolicyContext
-  ) -> (usable: [HarnessFallbackCandidate: Bool], launchable: Set<HarnessFallbackCandidate>) {
+  ) -> (usable: [HarnessFallbackCandidateKey: Bool], launchable: Set<HarnessFallbackCandidateKey>) {
     let evaluations = HarnessFallbackEvaluator.resolve(chain: chain, policy: policy).evaluations
-    var usable: [HarnessFallbackCandidate: Bool] = [:]
-    var launchable = Set<HarnessFallbackCandidate>()
+    var usable: [HarnessFallbackCandidateKey: Bool] = [:]
+    var launchable = Set<HarnessFallbackCandidateKey>()
     for (candidate, evaluation) in zip(chain, evaluations) {
-      usable[candidate] = evaluation.isLaunchable
-      if evaluation.isLaunchable { launchable.insert(candidate) }
+      usable[candidate.key] = evaluation.isLaunchable
+      if evaluation.isLaunchable { launchable.insert(candidate.key) }
     }
     return (usable, launchable)
   }

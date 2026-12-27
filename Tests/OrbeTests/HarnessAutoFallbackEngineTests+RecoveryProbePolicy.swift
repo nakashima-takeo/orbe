@@ -371,7 +371,7 @@ extension HarnessAutoFallbackEngineTests {
     hub.handleFallbackPolicyChange(.settings)
     let combined = try XCTUnwrap(hub.rootSession.recoveryWait?.deferredPolicyChange)
     XCTAssertTrue(combined.hasUsageTrigger)
-    XCTAssertFalse(combined.preservesSuppression(of: Support.fake(.agy)))
+    XCTAssertFalse(combined.preservesSuppression(of: Support.fake(.agy).key))
     hub.handleFallbackPolicyChange(.adapterConfiguration([.codex]))
     XCTAssertEqual(
       hub.rootSession.recoveryWait?.deferredPolicyChange?.adapterChangedKinds, [.codex])

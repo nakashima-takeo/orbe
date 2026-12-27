@@ -37,10 +37,10 @@ extension HarnessAutoFallbackEngineTests {
             if kind == .codex {
               if attempts.count == 2 {
                 let ledger = try XCTUnwrap(session?.fallbackCycle)
-                XCTAssertEqual(ledger.yieldedCandidates, [candidate])
+                XCTAssertEqual(ledger.yieldedCandidates, [candidate.key])
                 XCTAssertFalse(ledger.hasTried(candidate))
                 XCTAssertFalse(ledger.isRuntimeExceeded(candidate))
-                XCTAssertNil(ledger.failureReasons[candidate])
+                XCTAssertNil(ledger.failureReasons[candidate.key])
               }
               throw HarnessAdapterError.adapterNotInstalled(kind)
             }

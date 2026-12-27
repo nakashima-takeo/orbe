@@ -81,6 +81,10 @@ private struct PickerBuilder {
     return input.chain[index]
   }
 
+  private func isAdded(_ candidate: HarnessFallbackCandidate) -> Bool {
+    input.chain.contains { $0.key == candidate.key }
+  }
+
   private func matches(_ kind: HarnessAgentKind, _ text: String) -> Bool {
     query.listsWholeSection(kind) || text.lowercased().contains(query.term)
   }
@@ -159,9 +163,9 @@ private struct PickerBuilder {
     let title =
       HarnessModelPairParts.displayModelName(kind: kind, model: option.value, limit: 120)
       ?? option.displayValue
-    if candidate == currentCandidate {
+    if candidate.key == currentCandidate?.key {
       result.append(.current, optionRow(title: title, isCurrent: true, trailing: nil))
-    } else if input.chain.contains(candidate) {
+    } else if isAdded(candidate) {
       result.append(
         .info,
         optionRow(
@@ -180,11 +184,11 @@ private struct PickerBuilder {
     let title = l10n.format(
       .settingsHarnessFallbackPickerCreate, kind.rawValue,
       HarnessTextSanitizer.sanitizeTitle(query.rawTerm, limit: 120))
-    if candidate == currentCandidate {
+    if candidate.key == currentCandidate?.key {
       result.append(.current, optionRow(title: title, isCurrent: true, trailing: nil))
       return
     }
-    let isAdded = input.chain.contains(candidate)
+    let isAdded = isAdded(candidate)
     let content = HarnessPickerRowView(
       title: title, isMono: false, isCurrent: false, leadingGlyph: .plus,
       trailing: isAdded ? l10n.string(.settingsHarnessFallbackPickerAdded) : nil,

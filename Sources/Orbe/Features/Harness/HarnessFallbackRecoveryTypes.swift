@@ -9,37 +9,38 @@ struct ActiveTurnBudget: Equatable {
 }
 
 struct FallbackCycleLedger: Equatable {
-  var triedCandidates: Set<HarnessFallbackCandidate> = []
-  var yieldedCandidates: Set<HarnessFallbackCandidate> = []
-  var runtimeExceededCandidates: Set<HarnessFallbackCandidate> = []
+  var triedCandidates: Set<HarnessFallbackCandidateKey> = []
+  var yieldedCandidates: Set<HarnessFallbackCandidateKey> = []
+  var runtimeExceededCandidates: Set<HarnessFallbackCandidateKey> = []
   var runtimeExceededKinds: Set<HarnessAgentKind> = []
-  var failureReasons: [HarnessFallbackCandidate: HarnessFallbackExhaustedCandidateReason] = [:]
+  var failureReasons: [HarnessFallbackCandidateKey: HarnessFallbackExhaustedCandidateReason] = [:]
 
   func hasTried(_ candidate: HarnessFallbackCandidate) -> Bool {
-    triedCandidates.contains(candidate)
+    triedCandidates.contains(candidate.key)
   }
 
   mutating func markTried(kind: HarnessAgentKind, model: String?) {
     if let model {
-      triedCandidates.insert(HarnessFallbackCandidate(kind: kind, model: model))
+      triedCandidates.insert(HarnessFallbackCandidateKey(kind: kind, model: model))
     }
   }
 
   mutating func markRuntimeExceeded(kind: HarnessAgentKind, model: String?) {
     markTried(kind: kind, model: model)
     if let model {
-      runtimeExceededCandidates.insert(HarnessFallbackCandidate(kind: kind, model: model))
+      runtimeExceededCandidates.insert(HarnessFallbackCandidateKey(kind: kind, model: model))
     } else {
       runtimeExceededKinds.insert(kind)
     }
   }
 
   func isRuntimeExceeded(_ candidate: HarnessFallbackCandidate) -> Bool {
-    runtimeExceededCandidates.contains(candidate) || runtimeExceededKinds.contains(candidate.kind)
+    runtimeExceededCandidates.contains(candidate.key)
+      || runtimeExceededKinds.contains(candidate.kind)
   }
 
   mutating func recordUnavailability(
-    of candidate: HarnessFallbackCandidate, evaluation: HarnessCandidateEvaluation,
+    of candidate: HarnessFallbackCandidateKey, evaluation: HarnessCandidateEvaluation,
     threshold: HarnessFallbackThreshold
   ) {
     guard
@@ -53,7 +54,7 @@ struct FallbackCycleLedger: Equatable {
   }
 }
 
-extension HarnessFallbackCandidate {
+extension HarnessFallbackCandidateKey {
   var isClaudeDefault: Bool { kind == .claude && model == "default" }
 }
 
@@ -89,11 +90,11 @@ struct RecoveryPolicyChangeSet: Equatable, Sendable {
     hasUsageTrigger = hasUsageTrigger || other.hasUsageTrigger
   }
 
-  func evaluates(_ candidate: HarnessFallbackCandidate) -> Bool {
+  func evaluates(_ candidate: HarnessFallbackCandidateKey) -> Bool {
     evaluatesNonClaudeDefault || candidate.isClaudeDefault
   }
 
-  func preservesSuppression(of candidate: HarnessFallbackCandidate) -> Bool {
+  func preservesSuppression(of candidate: HarnessFallbackCandidateKey) -> Bool {
     !bypassesAllUsageSuppression && !(bypassesClaudeDefaultSuppression && candidate.isClaudeDefault)
   }
 }
@@ -159,9 +160,9 @@ struct HarnessSessionRecoveryWait {
   var detail: HarnessFallbackExhaustedDetail
   var nextProbeAt: Date
   var backoffStep = 0
-  var baselineUsable: [HarnessFallbackCandidate: Bool]
-  var excludedUntilTimer: Set<HarnessFallbackCandidate>
-  var excludedFromUsageProbeUntilTimer: Set<HarnessFallbackCandidate> = []
+  var baselineUsable: [HarnessFallbackCandidateKey: Bool]
+  var excludedUntilTimer: Set<HarnessFallbackCandidateKey>
+  var excludedFromUsageProbeUntilTimer: Set<HarnessFallbackCandidateKey> = []
   var usageSuppressionReleasedDuringProbe: Set<HarnessAgentKind> = []
   var pendingProbe: RecoveryProbeTrigger?
   var isProbing = false

@@ -33,7 +33,8 @@ extension HarnessAutoFallbackEngineTests {
     world.recover(.claude)
     world.fireLatestTimer()
     pumpMain(until: { FileManager.default.fileExists(atPath: request.path) }, "Claude の利用枠取得")
-    guard case .switchFailed(let error) = hub.rootSession.fallbackCycle.failureReasons[codex] else {
+    guard case .switchFailed(let error) = hub.rootSession.fallbackCycle.failureReasons[codex.key]
+    else {
       return XCTFail("Codex の切替失敗が記録されていません。")
     }
     world.availableAdapters = [.codex, .agy]
@@ -91,7 +92,8 @@ extension HarnessAutoFallbackEngineTests {
     if trigger != nil {
       hub.handleFallbackPolicyChange(.usage(.claude))
       pumpMain(until: { hub.rootSession.pumpTask == nil }, "Claude の未回復確認")
-      XCTAssertEqual(hub.rootSession.recoveryWait?.excludedFromUsageProbeUntilTimer, [candidate])
+      XCTAssertEqual(
+        hub.rootSession.recoveryWait?.excludedFromUsageProbeUntilTimer, [candidate.key])
       world.recover(.claude)
       world.recover(.codex)
       hub.handleFallbackPolicyChange(.usage(.codex))
@@ -102,7 +104,7 @@ extension HarnessAutoFallbackEngineTests {
     pumpMain(until: { launch.hasEntered }, "Codex の起動")
     if trigger == nil {
       XCTAssertEqual(
-        hub.rootSession.fallbackCycle.failureReasons[candidate]?.isRecoverableQuota, true)
+        hub.rootSession.fallbackCycle.failureReasons[candidate.key]?.isRecoverableQuota, true)
       world.recover(.claude)
     }
     world.availableAdapters = [.claude, .agy]
@@ -111,9 +113,9 @@ extension HarnessAutoFallbackEngineTests {
     pumpMain(until: { hub.rootSession.pumpTask == nil }, "Codex の構成変更後の再判定")
     if let trigger {
       let wait = try XCTUnwrap(hub.rootSession.recoveryWait)
-      XCTAssertEqual(wait.baselineUsable[candidate], false)
-      XCTAssertEqual(wait.excludedFromUsageProbeUntilTimer, [candidate])
-      XCTAssertFalse(wait.excludedUntilTimer.contains(candidate))
+      XCTAssertEqual(wait.baselineUsable[candidate.key], false)
+      XCTAssertEqual(wait.excludedFromUsageProbeUntilTimer, [candidate.key])
+      XCTAssertFalse(wait.excludedUntilTimer.contains(candidate.key))
       XCTAssertEqual(world.pendingTimers.count, 1)
       hub.handleFallbackPolicyChange(trigger)
       pumpMain(until: { hub.rootSession.pumpTask == nil }, "Claude の再確認")
