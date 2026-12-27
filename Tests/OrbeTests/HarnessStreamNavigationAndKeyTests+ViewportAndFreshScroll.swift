@@ -12,14 +12,10 @@ private struct ResizableStreamHost: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      if layout.topInsetHeight > 0 {
-        Color.clear.frame(height: layout.topInsetHeight)
-      }
+      if layout.topInsetHeight > 0 { Color.clear.frame(height: layout.topInsetHeight) }
       HarnessSessionStreamView(data: model.makeSessionStreamData(), liveStream: model)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-      if layout.bottomInsetHeight > 0 {
-        Color.clear.frame(height: layout.bottomInsetHeight)
-      }
+      if layout.bottomInsetHeight > 0 { Color.clear.frame(height: layout.bottomInsetHeight) }
     }
     .frame(width: 420, height: layout.totalHeight)
   }
@@ -31,10 +27,7 @@ private final class ResizableStreamLayout {
   var totalHeight: CGFloat
   var topInsetHeight: CGFloat = 0
   var bottomInsetHeight: CGFloat = 0
-
-  init(totalHeight: CGFloat) {
-    self.totalHeight = totalHeight
-  }
+  init(totalHeight: CGFloat) { self.totalHeight = totalHeight }
 }
 
 extension HarnessStreamNavigationAndKeyTests {
@@ -343,10 +336,22 @@ extension HarnessStreamNavigationAndKeyTests {
           && model.scrollTracker(for: "s1").isNearBottom == true
       },
       timeout: Support.timeout, "最下部ピンを確立する")
+    awaitBottomConvergence(window, model)
+    flush(window)
+
+    // ビューポート縮小収束中にログ展開が始まれば、レイアウト再描画を待たず継続条件喪失で即打ち切る
+    layout.totalHeight = 220
+    window.setContentSize(NSSize(width: 420, height: 220))
+    flush(window)
+    let latch = try XCTUnwrap(model.scrollTracker(for: "s1").scrollLatch)
+    XCTAssertTrue(latch.isConvergingToBottom, "前提: ビューポート縮小で下端収束中")
 
     let groupId = try XCTUnwrap(model.displayedItems.workGroups.last?.id)
     model.toggleLogExpanded(groupId)
     XCTAssertFalse(model.canAutoFollowBottom(in: "s1"), "展開精算中は自動追従をブロックする")
+    nextTurn()
+    XCTAssertFalse(latch.isConvergingToBottom, "継続条件の喪失で縮小収束を即時打ち切る")
+
     layout.topInsetHeight = 44
     pumpMain(
       until: {
