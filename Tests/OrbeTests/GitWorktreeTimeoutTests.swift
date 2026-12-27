@@ -91,7 +91,9 @@ final class GitWorktreeTimeoutTests: OrbeTestCase {
     let removals: [(@escaping (Bool) -> Void) -> Void] = [
       { [repo] done in
         repo?.removeWorktree(
-          path: path, unless: { (verdict: @escaping (Never?) -> Void) in verdict(nil) },
+          path: path,
+          unless: { (_: GitWorktreeQueue.Lease, verdict: @escaping (Never?) -> Void) in verdict(nil)
+          },
           completion: { if case .removed = $0 { done(true) } else { done(false) } })
       },
       { [repo] done in

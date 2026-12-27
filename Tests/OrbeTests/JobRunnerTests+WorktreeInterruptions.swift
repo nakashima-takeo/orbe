@@ -52,9 +52,9 @@ extension JobRunnerTests {
     let repo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
     var leave: (() -> Void)?
     var isRemoved: Bool?
-    GitWorktreeQueue.enter(repo.commonDir, handle: .init()) {
+    GitWorktreeQueue.enter(repo.commonDir, handle: .init()) { _, done in
       isRemoved = !FileManager.default.fileExists(atPath: path)
-      leave = $0
+      leave = done
     }
     defer { leave?() }
     XCTAssertNil(leave, "前提: 作成の後ろに並んでいる")
@@ -234,7 +234,9 @@ extension JobRunnerTests {
       git.addWorktree(path: path, base: "HEAD", newBranch: nil, mainWorktree: repo.root) {
         XCTAssertNil($0)
         git.removeWorktree(
-          path: path, unless: { (verdict: @escaping (Never?) -> Void) in verdict(nil) },
+          path: path,
+          unless: { (_: GitWorktreeQueue.Lease, verdict: @escaping (Never?) -> Void) in verdict(nil)
+          },
           completion: { if case .removed = $0 { removed += 1 } })
       }
     }
@@ -276,7 +278,7 @@ extension JobRunnerTests {
     let common = try XCTUnwrap(try gitResult { GitRepo.open(cwd: repo.root, completion: $0) })
       .commonDir
     var leave: (() -> Void)?
-    GitWorktreeQueue.enter(common, handle: .init()) { leave = $0 }
+    GitWorktreeQueue.enter(common, handle: .init()) { _, done in leave = done }
     try gate.open()
     _ = try ended(id)
     XCTAssertTrue(holds(for: 0.5) { (try? worktree(of: id))?.state == .ready })

@@ -39,7 +39,7 @@ extension JobRunnerTests {
       pumpMain(until: { runner.worktrees.values.contains { $0.state == .ready } }, timeout: 20)
       let run = try XCTUnwrap(runner.worktrees.keys.first)
       var leave: (() -> Void)?
-      GitWorktreeQueue.enter(common, handle: .init()) { leave = $0 }
+      GitWorktreeQueue.enter(common, handle: .init()) { _, done in leave = done }
       try gate.open()
       XCTAssertEqual(try settledRuns(of: job).map(\.status), [.succeeded], job)
 
@@ -134,7 +134,7 @@ extension JobRunnerTests {
             + " WHEN NEW.worktree_state = 'removing' BEGIN SELECT RAISE(ABORT, 'full'); END")
       }
       var leave: (() -> Void)?
-      GitWorktreeQueue.enter(common, handle: .init()) { leave = $0 }
+      GitWorktreeQueue.enter(common, handle: .init()) { _, done in leave = done }
       try gate.open()
       _ = try ended(run)
       try write("3", to: job)

@@ -68,7 +68,7 @@ extension JobRunnerTests {
     XCTAssertNotNil(activity, "ステップが動いている")
 
     var leave: (() -> Void)?
-    GitWorktreeQueue.enter(common, handle: .init()) { leave = $0 }
+    GitWorktreeQueue.enter(common, handle: .init()) { _, done in leave = done }
     try gate.open()
     XCTAssertEqual(try ended(id).status, .succeeded)
     XCTAssertEqual(try worktree(of: id).state, .ready, "前提: 片付けが残っている")

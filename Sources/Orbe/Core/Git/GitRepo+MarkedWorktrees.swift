@@ -21,16 +21,24 @@ extension GitRepo {
   ) {
     createWorktree(
       at: new.path, mainWorktree: new.mainWorktree, handle: handle, completion: completion
-    ) { done in
-      self.createBranch(new, handle: handle) { failure in
-        if let failure = failure ?? new.mark.createFolder(at: new.path) { return done(failure) }
-        self.runWorktreeAdd(path: new.path, base: new.branch, newBranch: nil, handle: handle) {
-          guard let failure = $0 else { return done(nil) }
-          self.removeUnfinished(new.path, mark: new.mark, gitHasWritten: false) { _ in
-            done(failure)
-          }
-        }
+    ) { lease, done in
+      self.populateMarkedWorktree(new, handle: handle) { failure in
+        guard let failure else { return done(nil) }
+        self.removeUnfinished(
+          new.path, mark: new.mark, gitHasWritten: false, holding: lease
+        ) { _ in done(failure) }
       }
+    }
+  }
+
+  func populateMarkedWorktree(
+    _ new: GitMarkedWorktree, handle: GitRunner.Handle,
+    completion: @escaping (GitFailure?) -> Void
+  ) {
+    createBranch(new, handle: handle) { failure in
+      if let failure = failure ?? new.mark.createFolder(at: new.path) { return completion(failure) }
+      self.runWorktreeAdd(
+        path: new.path, base: new.branch, newBranch: nil, handle: handle, completion: completion)
     }
   }
 
@@ -64,18 +72,40 @@ extension GitRepo {
 
   func discardWorktree(
     path: String, mark: GitCreationMark, gitHasWritten: Bool,
+    holding lease: GitWorktreeQueue.Lease? = nil,
     completion: @escaping (GitWorktreeDiscard) -> Void
   ) {
+    if let lease {
+      precondition(lease.repository == GitWorktreeRoot.normalizedPath(commonDir))
+      guard !mark.isOn(folder: path) else {
+        return removeUnfinished(
+          path, mark: mark, gitHasWritten: gitHasWritten, holding: lease, completion: completion)
+      }
+      isRegistered(path, holding: lease) { isRegistered in
+        guard isRegistered == false else {
+          return self.removeUnfinished(
+            path, mark: mark, gitHasWritten: gitHasWritten, holding: lease, completion: completion)
+        }
+        completion(Self.isOccupied(path) ? .foreign : .discarded)
+      }
+      return
+    }
     let discard = {
-      GitWorktreeQueue.enter(self.commonDir, handle: .init()) { leave in
-        self.removeUnfinished(path, mark: mark, gitHasWritten: gitHasWritten) { result in
+      GitWorktreeQueue.enter(self.commonDir, handle: .init()) { lease, leave in
+        guard let lease else {
+          leave()
+          return completion(.failed)
+        }
+        self.removeUnfinished(
+          path, mark: mark, gitHasWritten: gitHasWritten, holding: lease
+        ) { result in
           leave()
           completion(result)
         }
       }
     }
     guard !mark.isOn(folder: path) else { return discard() }
-    isRegistered(path) { isRegistered in
+    isRegistered(path, holding: nil) { isRegistered in
       guard isRegistered == false else { return discard() }
       completion(Self.isOccupied(path) ? .foreign : .discarded)
     }
@@ -83,6 +113,7 @@ extension GitRepo {
 
   private func removeUnfinished(
     _ path: String, mark: GitCreationMark, gitHasWritten: Bool,
+    holding lease: GitWorktreeQueue.Lease,
     completion: @escaping (GitWorktreeDiscard) -> Void
   ) {
     let finish = {
@@ -92,7 +123,8 @@ extension GitRepo {
     guard mark.isOn(folder: path) || !Self.isOccupied(path) else { return finish() }
     removeUnlocking(path) {
       guard mark.isOn(folder: path) else { return finish() }
-      self.removeDetachedFolder(at: path, gitHasWritten: gitHasWritten, completion: finish)
+      self.removeDetachedFolder(
+        at: path, gitHasWritten: gitHasWritten, holding: lease, completion: finish)
     }
   }
 
@@ -100,8 +132,10 @@ extension GitRepo {
     (try? FileManager.default.attributesOfItem(atPath: path)) != nil
   }
 
-  private func isRegistered(_ path: String, completion: @escaping (Bool?) -> Void) {
-    worktrees { worktrees in
+  private func isRegistered(
+    _ path: String, holding lease: GitWorktreeQueue.Lease?, completion: @escaping (Bool?) -> Void
+  ) {
+    worktrees(holding: lease) { worktrees in
       let folder = GitWorktreeRoot.normalizedPath(evenIfMissing: path)
       completion(
         worktrees.isEmpty
@@ -119,9 +153,10 @@ extension GitRepo {
   }
 
   private func removeDetachedFolder(
-    at path: String, gitHasWritten: Bool, completion: @escaping () -> Void
+    at path: String, gitHasWritten: Bool, holding lease: GitWorktreeQueue.Lease,
+    completion: @escaping () -> Void
   ) {
-    isRegistered(path) { isRegistered in
+    isRegistered(path, holding: lease) { isRegistered in
       guard gitHasWritten || isRegistered == true else {
         rmdir(path)
         return completion()

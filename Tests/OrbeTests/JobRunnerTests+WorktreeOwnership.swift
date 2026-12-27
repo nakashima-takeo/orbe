@@ -51,7 +51,7 @@ extension JobRunnerTests {
 
   func occupyQueue(of repo: TempGitRepo) throws -> () -> Void {
     var leave: (() -> Void)?
-    GitWorktreeQueue.enter(try repo.open().commonDir, handle: .init()) { leave = $0 }
+    GitWorktreeQueue.enter(try repo.open().commonDir, handle: .init()) { _, done in leave = done }
     return try XCTUnwrap(leave)
   }
 
