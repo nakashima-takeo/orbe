@@ -38,23 +38,40 @@ extension JobStoreTests {
     XCTAssertEqual(try openStore().jobs().map(\.key.workspace), [kept])
   }
 
-  func testAnUnreadableDefinitionAffectsOnlyItselfAndCanBeReplaced() throws {
+  func testV1MigrationPreservesJobsAndRunSnapshotsAndIsolatesUnreadableDefinitions() throws {
     let store = openStore()
+    let ratio = NSDecimalNumber(string: "0.1234567890123456789")
     let good = try Self.define(
-      "good", steps: [JobRunnerTests.agent("a", "確認", ["agent": "reviewer"])])
+      "good", ["params": ["ratio": ["type": "number", "default": ratio]]],
+      steps: [
+        Self.command("prepare", ["env": ["role": "local"]]),
+        JobRunnerTests.agent("a", "確認", ["agent": "reviewer"]),
+        JobRunnerTests.agent("b", "記録", ["agent": "writer"]),
+      ])
     let bad = try Self.define("bad")
-    for job in [good, bad] { try register(job, in: store) }
+    let unchanged = """
+      {"id": "plain", "steps": [{"kind": "command", "id": "a", "shell": "true"}]}
+      """
+    for job in [good, bad, try JobDefinition(json: Data(unchanged.utf8))] {
+      try register(job, in: store)
+    }
     _ = try store.setCalendar(Self.calendar("jp"), basedOn: nil, now: Self.base)
     var runner = StoredJobRunner(store, now: Self.base)
     let savedRun = try runner.start(good)
+    let updated = try Self.define(
+      "good", steps: [JobRunnerTests.agent("a", "再確認", ["agent": "editor"])])
     let run = try runner.start(bad)
     try runner.finish(run, "a", StepAttemptEnd(succeeded: false, reason: "exit 1"))
     store.close()
     let broken = "{"
+    let updatedV1 = """
+      {"id":"good","steps":[{"id":"a","kind":"harness","prompt":"再確認","role":"editor"}]}
+      """
     try rewriteDatabase(
       """
       PRAGMA user_version = 1;
-      UPDATE jobs SET definition_json = replace(definition_json, '"agent"', '"role"');
+      UPDATE jobs SET definition_json = '\(updatedV1)' WHERE id = 'good';
+      UPDATE jobs SET definition_json = '\(unchanged)' WHERE id = 'plain';
       UPDATE runs SET definition_json = replace(definition_json, '"agent"', '"role"');
       UPDATE jobs SET definition_json = '\(broken)' WHERE id = 'bad';
       UPDATE runs SET definition_json = '\(broken)' WHERE job_id = 'bad';
@@ -64,10 +81,11 @@ extension JobStoreTests {
     let reopened = openStore()
 
     let jobs = try reopened.jobs()
-    XCTAssertEqual(jobs.map(\.key.id), ["bad", "good"])
+    XCTAssertEqual(jobs.map(\.key.id), ["bad", "good", "plain"])
+    XCTAssertEqual(jobs.last?.json, unchanged)
     XCTAssertThrowsError(try jobs[0].definition.get())
     XCTAssertEqual(jobs[0].json, broken)
-    XCTAssertEqual(jobs[1].definition, .success(good))
+    XCTAssertEqual(jobs[1].definition, .success(updated))
     XCTAssertEqual(try XCTUnwrap(reopened.run(savedRun)).run.get().definition, good)
     XCTAssertThrowsError(try XCTUnwrap(reopened.calendars().first).definition.get())
     let ended = try XCTUnwrap(reopened.run(run))
