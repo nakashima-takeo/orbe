@@ -176,7 +176,8 @@ extension ControlWireTests {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
     let key = HarnessFallbackCandidateKey(kind: .claude, model: "opus")
-    let notes: [Any] = [" 設計 ", NSNull()]
+    let noteAtLimit = String(repeating: "👍🏽", count: 100)
+    let notes: [Any] = [" \(noteAtLimit) ", NSNull()]
     for (index, note) in notes.enumerated() {
       _ = wire.request(
         id: index, method: "harness_priority_note_set",
@@ -184,7 +185,7 @@ extension ControlWireTests {
     }
     XCTAssertEqual(
       fake.harnessCalls,
-      [.priorityNoteSet(key: key, note: "設計"), .priorityNoteSet(key: key, note: nil)])
+      [.priorityNoteSet(key: key, note: noteAtLimit), .priorityNoteSet(key: key, note: nil)])
 
     let refused: [([String: Any], String)] = [
       (["cli": "gemini", "model": "opus", "note": ""], "invalid cli: pass claude, codex, or agy"),
@@ -198,7 +199,7 @@ extension ControlWireTests {
         "invalid note: contains unsupported control or hidden characters"
       ),
       (
-        ["cli": "claude", "model": "opus", "note": String(repeating: "a", count: 201)],
+        ["cli": "claude", "model": "opus", "note": noteAtLimit + "a"],
         "invalid note: must be at most 200 Unicode scalars"
       ),
     ]

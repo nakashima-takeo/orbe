@@ -45,13 +45,17 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       run(["priority", "set", "claude:opus", "codex:gpt-5"]), "ok: claude:opus,codex:gpt-5")
     XCTAssertEqual(
       run(["priority", "note", "claude:opus", "--text", "設計・調査"]), "ok: claude:opus\t設計・調査")
+    let beforeNote = run(["priority", "list"])
+    XCTAssertEqual(beforeNote, "1\tclaude\topus\t設計・調査\n2\tcodex\tgpt-5\t-")
+    let noteFromStdin = ["harness", "priority", "note", "codex:gpt-5", "--stdin"]
     XCTAssertEqual(
-      run(["priority", "list"]), "1\tclaude\topus\t設計・調査\n2\tcodex\tgpt-5\t-")
+      control.orb(noteFromStdin, stdin: "- 実装\n").stdout, "ok: codex:gpt-5\t- 実装\n",
+      "標準入力の末尾の改行はメモに含めない")
+    let cleared = control.orb(noteFromStdin, stdin: "")
+    XCTAssertEqual(cleared.status, 0, cleared.stderr)
+    XCTAssertEqual(cleared.stdout, "cleared: codex:gpt-5\n")
+    XCTAssertEqual(run(["priority", "list"]), beforeNote, "空の標準入力で対象のメモだけを削除する")
     XCTAssertEqual(run(["priority", "note", "claude:opus", "--clear"]), "cleared: claude:opus")
-    XCTAssertEqual(
-      control.orb(
-        ["harness", "priority", "note", "codex:gpt-5", "--stdin"], stdin: "- 実装\n"
-      ).stdout, "ok: codex:gpt-5\t- 実装\n", "標準入力の末尾の改行はメモに含めない")
     let document = TestScratch.caseDir.appendingPathComponent("priority.json")
     try Data(#"[{"cli": "agy", "model": "gemini", "note": "大規模コード読解"}]"#.utf8).write(to: document)
     XCTAssertEqual(run(["priority", "set", "--file", document.path]), "ok: agy:gemini")
