@@ -7,7 +7,7 @@ struct UpdateChangesCard: View {
 
   let state: UpdateState
   let maxHeight: CGFloat
-  var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+  var openURL: (URL) -> Void = { ExternalOpener.open($0) }
   @Environment(\.localization) private var l10n
   @State private var notesContentHeight: CGFloat = 0
 

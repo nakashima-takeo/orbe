@@ -24,7 +24,7 @@ final class HarnessLinkHoverController {
   var onApplyOverlay: ((_ url: String, _ windowPoint: NSPoint) -> Bool)?
   var onHideOverlay: (() -> Void)?
   var onSyncOverlayFrame: (() -> Void)?
-  var openURLHandler: (URL) -> Void = { NSWorkspace.shared.open($0) }
+  var openURLHandler: (URL) -> Void = { ExternalOpener.open($0) }
 
   private var scrollObservers: [NSObjectProtocol] = []
   private var anchorObserver: NSObjectProtocol?

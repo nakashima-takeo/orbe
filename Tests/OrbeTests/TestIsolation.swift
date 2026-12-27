@@ -53,13 +53,22 @@ extension OrbeTestCase {
 }
 
 enum TestIsolation {
+  struct OpenedInEditor: Equatable {
+    let path: String
+    let editor: String
+  }
+
   private struct SystemRequests {
     var beepCount = 0
+    var openedExternally: [ExternalOpener.Target] = []
+    var openedInEditor: [OpenedInEditor] = []
   }
 
   private static let requests = OSAllocatedUnfairLock(initialState: SystemRequests())
 
   static var beepCount: Int { requests.withLock { $0.beepCount } }
+  static var openedExternally: [ExternalOpener.Target] { requests.withLock { $0.openedExternally } }
+  static var openedInEditor: [OpenedInEditor] { requests.withLock { $0.openedInEditor } }
 
   private(set) nonisolated(unsafe) static var stateDir: URL!
 
@@ -94,7 +103,7 @@ enum TestIsolation {
       "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
     ])
     TestEnvironment.setBaseline(["SSH_ASKPASS": nil])
-    TestEnvironment.setBaseline(["GIT_EDITOR": nil])
+    TestEnvironment.setBaseline(["GIT_EDITOR": nil, "VISUAL": nil, "EDITOR": nil])
     TestEnvironment.setBaseline([
       "GH_TOKEN": nil, "GITHUB_TOKEN": nil, "GH_ENTERPRISE_TOKEN": nil,
       "GITHUB_ENTERPRISE_TOKEN": nil, "GH_HOST": nil,
@@ -217,6 +226,15 @@ enum TestIsolation {
   private static func isolateSystemRequests() {
     requests.withLock { $0 = SystemRequests() }
     SystemBeep.current = { requests.withLock { $0.beepCount += 1 } }
+    ExternalOpener.current = { target in
+      requests.withLock { $0.openedExternally.append(target) }
+      return true
+    }
+    EditorLauncher.shared = EditorLauncher(
+      resolve: { nil },
+      open: { path, editor in
+        requests.withLock { $0.openedInEditor.append(OpenedInEditor(path: path, editor: editor)) }
+      })
 
     openedInBrowser = []
     DefaultBrowser.current = { file, _ in openedInBrowser.append(file) }

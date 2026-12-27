@@ -37,7 +37,7 @@ final class PrPanel {
   @ObservationIgnored var onListStateChange: () -> Void = {}
   @ObservationIgnored var filesAsTree: () -> Bool = { true }
   @ObservationIgnored var onViewAsTree: (Bool) -> Void = { _ in }
-  @ObservationIgnored var onOpenURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+  @ObservationIgnored var onOpenURL: (URL) -> Void = { ExternalOpener.open($0) }
   @ObservationIgnored let navigation = RowNavigationThrottle()
   @ObservationIgnored private var builtFilesFrom: FilesLayoutKey?
   @ObservationIgnored private var builtCommitsFrom: CommitLayoutKey?

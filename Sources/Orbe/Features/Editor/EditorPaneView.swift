@@ -73,7 +73,7 @@ final class EditorPaneView: NSView {
   }
   var itemButtonFrame: CGRect?
   var barChipFrames: [EditorScreen: CGRect] = [:]
-  var onOpenURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+  var onOpenURL: (URL) -> Void = { ExternalOpener.open($0) }
   let popup: EditorPopup
   private(set) lazy var dockHost = EditorDockHost(rootView: dockRoot())
   var popupReturn = FocusPlace.body

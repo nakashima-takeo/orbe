@@ -1,15 +1,35 @@
 import Foundation
 
-enum EditorLauncher {
+final class EditorLauncher {
+  nonisolated(unsafe) static var shared = EditorLauncher()
+
   private static let guiEditors = ["code", "cursor", "windsurf", "zed", "subl"]
 
-  private static var cached: String?
+  private let resolver: () -> String?
+  private let opener: (String, String) -> Void
+  private var cached: String?
 
-  static func resolve() -> String? {
+  init(
+    resolve: @escaping () -> String? = { EditorLauncher.resolveUncached() },
+    open: @escaping (String, String) -> Void = { EditorLauncher.launch($0, editor: $1) }
+  ) {
+    resolver = resolve
+    opener = open
+  }
+
+  static func resolve() -> String? { shared.resolve() }
+
+  static func open(_ path: String, editor: String) { shared.open(path, editor: editor) }
+
+  func resolve() -> String? {
     if let cached { return cached }
-    let result = resolveUncached()
+    let result = resolver()
     cached = result
     return result
+  }
+
+  func open(_ path: String, editor: String) {
+    opener(path, editor)
   }
 
   private static func resolveUncached() -> String? {
@@ -42,7 +62,7 @@ enum EditorLauncher {
     return nil
   }
 
-  static func open(_ path: String, editor: String) {
+  private static func launch(_ path: String, editor: String) {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: editor)
     process.arguments = [path]

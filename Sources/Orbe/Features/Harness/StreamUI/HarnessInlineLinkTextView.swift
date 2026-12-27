@@ -276,7 +276,7 @@ final class HarnessInlineLinkTextView: HarnessSelectableTextView {
       if let controller = linkHoverController {
         controller.openURL(url)
       } else {
-        NSWorkspace.shared.open(url)
+        ExternalOpener.open(url)
       }
     case .file(let path, let position):
       fileLinks?.open(HarnessFileOpenRequest(path: path, position: position))

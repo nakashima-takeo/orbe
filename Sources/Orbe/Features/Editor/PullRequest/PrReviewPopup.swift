@@ -8,7 +8,7 @@ final class PrReviewPopup: EditorPopupOwner {
   private(set) var openedState: PullRequestState?
   var composition = ""
   @ObservationIgnored var onReveal: (PullRequestState.PendingComment) -> Void = { _ in }
-  @ObservationIgnored var onOpenURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+  @ObservationIgnored var onOpenURL: (URL) -> Void = { ExternalOpener.open($0) }
   @ObservationIgnored weak var field: MessageTextView?
   @ObservationIgnored private var wantsFocus = false
 

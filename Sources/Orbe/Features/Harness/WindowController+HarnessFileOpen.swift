@@ -23,7 +23,7 @@ extension WindowController {
         guard let self, let tab, store.workspaceIndex(of: tab) != nil else { return }
         switch confirmation.subject {
         case .target(let target): openHarnessTarget(target, position: request.position, in: tab)
-        case .unclassified(let url): NSWorkspace.shared.open(url)
+        case .unclassified(let url): ExternalOpener.open(url)
         }
       }
     case .missing:
@@ -88,16 +88,17 @@ extension WindowController {
   }
 
   private func harnessHandlerName(for subject: HarnessFileConfirmation.Subject) -> String? {
-    let workspace = NSWorkspace.shared
     let app: URL?
     switch subject {
     case .target(.text): return "Orbe"
     case .target(.folder): return "Finder"
     case .target(.typed(_, let type)):
-      guard let handler = workspace.urlForApplication(toOpen: type) else { return "Finder" }
+      guard let handler = NSWorkspace.shared.urlForApplication(toOpen: type) else {
+        return "Finder"
+      }
       app = handler
     case .target(.url(let url)), .unclassified(let url):
-      app = workspace.urlForApplication(toOpen: url)
+      app = NSWorkspace.shared.urlForApplication(toOpen: url)
     }
     return app?.deletingPathExtension().lastPathComponent
   }
