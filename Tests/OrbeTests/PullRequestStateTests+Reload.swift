@@ -63,7 +63,9 @@ extension PullRequestStateTests {
     state.attach(repo: try repo.open(), fetchRemote: "origin", headRemote: "origin")
     state.beginWatching()
     addTeardownBlock { @MainActor in state.endWatching() }
-    pumpMain(until: { state.content != nil }, "前提: 中身が読める")
+    pumpMain(
+      until: { state.content != nil && files.status != nil },
+      "前提: 中身が読め、根のサービスの監視と初回取得が終わる")
     gitHub.answersAtOnce = false
     pumpMain(
       until: { !state.trackedRefs.contains(where: state.tracking.lacks) },
@@ -87,7 +89,6 @@ private struct TrackedState {
   func move(_ ref: String, to commit: String) {
     let before = recorder.moves
     XCTAssertTrue(repo.git(["update-ref", ref, commit]).isSuccess)
-    waitUntil(10) { recorder.moves != before }
-    XCTAssertGreaterThan(recorder.moves, before, "前提: リモート追跡の ref が動いたと知らせる")
+    pumpMain(until: { recorder.moves > before }, "前提: リモート追跡の ref が動いたと知らせる")
   }
 }

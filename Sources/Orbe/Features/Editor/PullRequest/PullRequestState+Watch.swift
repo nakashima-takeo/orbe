@@ -44,6 +44,11 @@ extension PullRequestState {
 extension PullRequestState: RootFilesObserver {
   func rootFiles(_ files: RootFiles, filesDidChange change: RootFiles.Change) {}
 
+  func rootFilesDidResolve(_ files: RootFiles) {
+    guard isWatched else { return }
+    tracking.check { [weak self] in self?.reload() }
+  }
+
   func rootFilesStatusDidChange(_ files: RootFiles) {}
 
   func rootFiles(_ files: RootFiles, versionDidChange version: RootFiles.Version) {}
