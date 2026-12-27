@@ -43,6 +43,17 @@ extension SessionStoreTabGroupTests {
     XCTAssertTrue(store.current.tabs.elementsEqual([t[2], t[0], t[1]], by: ===), "[b, a, a]")
   }
 
+  func testMoveSegmentStaysOnItsOwnSide() {
+    let store = makeStore(["a", "b", "job:a", "job:c"])
+
+    for (from, to) in [(0, 3), (0, 4), (3, 0), (3, 1)] {
+      XCTAssertFalse(store.moveSegment(containing: from, to: to), "\(from) → \(to)")
+    }
+    XCTAssertTrue(store.moveSegment(containing: 0, to: 2))
+    XCTAssertTrue(store.moveSegment(containing: 3, to: 2))
+    XCTAssertEqual(keys(store.current), ["b", "a", "job:c", "job:a"])
+  }
+
   func testMoveSegmentRejectsNonBoundaryDestination() {
     let store = makeStore(["a", "b", "b", "c"])
     let before = store.current.tabs
