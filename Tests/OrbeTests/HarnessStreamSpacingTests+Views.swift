@@ -20,14 +20,13 @@ extension HarnessStreamSpacingTests {
           human("コードの後の発話"),
         ]
       ])
-    let window = mountStream(model, zoom: zoom, size: NSSize(width: 680, height: 5_400))
+    let window = mountStream(model, zoom: zoom, size: NSSize(width: 680, height: 7_200))
     defer { window.contentView = nil }
 
     for percent in stride(from: 80, through: 200, by: 10) {
       while zoom.percent < percent { zoom.adjust(.increase) }
       flush(window)
       try assertRenderedHierarchyAndRatio(in: window, percent: percent)
-      try assertPreSnapTightMargins(in: window, percent: percent)
     }
   }
 
@@ -112,13 +111,31 @@ extension HarnessStreamSpacingTests {
 
     #### H4段落後
 
+    ```
+    code_before_h4
+    ```
+
+    #### H4コード後
+
     H5の前の段落
 
     ##### H5段落後
 
+    ```
+    code_before_h5
+    ```
+
+    ##### H5コード後
+
     H6の前の段落
 
     ###### H6段落後
+
+    ```
+    code_before_h6
+    ```
+
+    ###### H6コード後
 
     ```
     code_before_h3
@@ -144,6 +161,12 @@ extension HarnessStreamSpacingTests {
 
     # H1段落後
 
+    ```
+    code_before_h1
+    ```
+
+    # H1コード後
+
     末尾の本文段落
     """
 
@@ -153,22 +176,20 @@ extension HarnessStreamSpacingTests {
     let paragraphGap = try textGap(from: "1つ目の本文段落", to: "2つ目の本文段落", in: window)
     let listInnerParaGap = try textGap(from: "間を空けた項目1の段落1", to: "間を空けた項目1の段落2", in: window)
     let looseListGap = try textGap(from: "間を空けた項目1の段落2", to: "間を空けた項目2", in: window)
-    let frameEndingListGap =
-      try codeFrameBottomY(containing: "code_in_list", in: window)
-      - (try emTopY(of: "枠で終わる項目2", in: window))
+    let frameEndingListGap = try codeGap(from: "code_in_list", to: "枠で終わる項目2", in: window)
 
     let h4AfterPara = try textGap(from: "H4の前の段落", to: "H4段落後", in: window)
     let h5AfterPara = try textGap(from: "H5の前の段落", to: "H5段落後", in: window)
     let h6AfterPara = try textGap(from: "H6の前の段落", to: "H6段落後", in: window)
-    let h3AfterCode =
-      try codeFrameBottomY(containing: "code_before_h3", in: window)
-      - (try emTopY(of: "H3コード後", in: window))
+    let h4AfterCode = try codeGap(from: "code_before_h4", to: "H4コード後", in: window)
+    let h5AfterCode = try codeGap(from: "code_before_h5", to: "H5コード後", in: window)
+    let h6AfterCode = try codeGap(from: "code_before_h6", to: "H6コード後", in: window)
+    let h3AfterCode = try codeGap(from: "code_before_h3", to: "H3コード後", in: window)
     let h3AfterPara = try textGap(from: "H3の後の段落", to: "H3段落後", in: window)
-    let h2AfterCode =
-      try codeFrameBottomY(containing: "code_before_h2", in: window)
-      - (try emTopY(of: "H2コード後", in: window))
+    let h2AfterCode = try codeGap(from: "code_before_h2", to: "H2コード後", in: window)
     let h2AfterPara = try textGap(from: "H2の後の段落", to: "H2段落後", in: window)
     let h1AfterPara = try textGap(from: "H1の前の段落", to: "H1段落後", in: window)
+    let h1AfterCode = try codeGap(from: "code_before_h1", to: "H1コード後", in: window)
     let turnAfterPara =
       try emBottomY(of: "末尾の本文段落", in: window)
       - (try userCardTopY(of: "段落の後の発話", in: window))
@@ -186,9 +207,13 @@ extension HarnessStreamSpacingTests {
     XCTAssertLessThan(paragraphGap, h4AfterPara, "\(tag) 段落間 < H4(段落後)")
     XCTAssertLessThan(paragraphGap, h5AfterPara, "\(tag) 段落間 < H5(段落後)")
     XCTAssertLessThan(paragraphGap, h6AfterPara, "\(tag) 段落間 < H6(段落後)")
+    XCTAssertLessThan(paragraphGap, h4AfterCode, "\(tag) 段落間 < H4(コード後)")
+    XCTAssertLessThan(paragraphGap, h5AfterCode, "\(tag) 段落間 < H5(コード後)")
+    XCTAssertLessThan(paragraphGap, h6AfterCode, "\(tag) 段落間 < H6(コード後)")
     XCTAssertLessThan(paragraphGap, h3AfterCode, "\(tag) 段落間 < H3(コード後)")
     XCTAssertLessThan(looseListGap, h3AfterCode, "\(tag) 間を空けた項目間 < H3(コード後)")
     XCTAssertLessThan(h3AfterPara, h2AfterCode, "\(tag) H3(段落後) < H2(コード後)")
+    XCTAssertLessThan(h2AfterPara, h1AfterCode, "\(tag) H2(段落後) < H1(コード後)")
     XCTAssertLessThan(h2AfterPara, turnAfterCode, "\(tag) H2(段落後) < 発話(コード後)")
     XCTAssertLessThan(h1AfterPara, turnAfterCode, "\(tag) H1(段落後) < 発話(コード後)")
     XCTAssertLessThan(turnAfterCode, turnAfterPara, "\(tag) 発話(コード後) < 発話(段落後)")
@@ -198,63 +223,13 @@ extension HarnessStreamSpacingTests {
     XCTAssertLessThanOrEqual(ratio, 4.5, "\(tag) 段落間/行間比の上限: \(ratio)")
   }
 
-  private func assertPreSnapTightMargins(in window: NSWindow, percent: Int) throws {
-    let metrics = HarnessTextMetrics(percent: percent)
-    let paragraph = HarnessMarkdown.blocks("段落")[0]
-    let code = HarnessMarkdown.blocks("```\ncode\n```")[0]
-
-    let paraLeading = try singleLineLeading(of: "1つ目の本文段落", in: window)
-    let paragraphGap =
-      paraLeading.bottom
-      + HarnessMarkdownSpacing.gap(
-        after: paragraph, before: paragraph, inListItem: false, textMetrics: metrics)
-      + paraLeading.top
-
-    let headingChecks: [(level: Int, needle: String)] = [
-      (4, "H4段落後"), (5, "H5段落後"), (6, "H6段落後"),
-    ]
-    let tag = "\(percent)%"
-    for check in headingChecks {
-      let heading = HarnessMarkdown.blocks("\(String(repeating: "#", count: check.level)) H")[0]
-      let headingTop = try singleLineLeading(of: check.needle, in: window).top
-      let afterCode =
-        HarnessMarkdownSpacing.gap(
-          after: code, before: heading, inListItem: false, textMetrics: metrics) + headingTop
-      XCTAssertLessThan(
-        paragraphGap, afterCode, "\(tag) スナップ前 ceil 実測: 段落間 < H\(check.level)(コード後)")
-    }
-
-    let h2 = HarnessMarkdown.blocks("## H2")[0]
-    let h1 = HarnessMarkdown.blocks("# H1")[0]
-    let h2AfterPara =
-      paraLeading.bottom
-      + HarnessMarkdownSpacing.gap(
-        after: paragraph, before: h2, inListItem: false, textMetrics: metrics)
-      + (try singleLineLeading(of: "H2段落後", in: window).top)
-    let h1AfterCode =
-      HarnessMarkdownSpacing.gap(
-        after: code, before: h1, inListItem: false, textMetrics: metrics)
-      + (try singleLineLeading(of: "H1段落後", in: window).top)
-    XCTAssertLessThan(h2AfterPara, h1AfterCode, "\(tag) スナップ前 ceil 実測: H2(段落後) < H1(コード後)")
-  }
-
-  private func singleLineLeading(of needle: String, in window: NSWindow) throws -> (
-    top: CGFloat, bottom: CGFloat
-  ) {
-    let view = try textView(containing: needle, in: window)
-    let container = try XCTUnwrap(view.textContainer)
-    let layout = view.harnessLayoutManager
-    layout.ensureLayout(for: container)
-    let line = layout.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
-    let fontSize = view.configuredBaseFont.pointSize
-    let top = line.midY - fontSize / 2
-    let bottom = view.logicalBounds.height - (line.midY + fontSize / 2)
-    return (top: top, bottom: bottom)
-  }
-
   private func textGap(from upper: String, to lower: String, in window: NSWindow) throws -> CGFloat
   {
     try emBottomY(of: upper, in: window) - (try emTopY(of: lower, in: window))
+  }
+
+  private func codeGap(from code: String, to lower: String, in window: NSWindow) throws -> CGFloat {
+    try codeFrameBottomY(containing: code, in: window) - (try emTopY(of: lower, in: window))
   }
 
   private func measureHeight(_ view: some View, percent: Int) -> CGFloat {

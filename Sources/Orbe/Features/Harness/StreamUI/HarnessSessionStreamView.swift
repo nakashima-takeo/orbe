@@ -102,7 +102,7 @@ private struct HarnessSessionScrollContentView: View {
         onShowsInlineChange: { handleLiveInlineVisibilityChange($0) }
       )
       Color.clear
-        .frame(height: HarnessStreamSpacing.bottomPad(textMetrics: textMetrics))
+        .frame(height: Theme.Layout.harnessStreamPadBottom)
         .id(HarnessSessionStreamView.bottomAnchorId)
     }
     .padding(.horizontal, Theme.Layout.harnessStreamPadX)
