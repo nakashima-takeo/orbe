@@ -1,7 +1,7 @@
 import OrbeTerminalCore
 
 public enum HostMessage: Equatable, Sendable {
-  case hello(ghosttyCommit: String?)
+  case hello(ghosttyCommit: String?, executable: String?)
   case unsupported(kind: UInt8)
   case attached
   case refused(Refusal)
@@ -57,7 +57,8 @@ extension HostMessage {
 
   public var frames: [Frame] {
     switch self {
-    case .hello(let commit): [Self.frame(.hello, WireHello(ghosttyCommit: commit))]
+    case .hello(let commit, let executable):
+      [Self.frame(.hello, WireHello(ghosttyCommit: commit, executable: executable))]
     case .unsupported(let kind): [Self.frame(.unsupported, WireUnsupported(kind: kind))]
     case .attached: [Frame(kind: Kind.attached.rawValue, payload: [])]
     case .refused(let refusal): [Self.frame(.refused, WireRefusal(value: refusal))]
@@ -84,7 +85,10 @@ extension HostMessage {
     }
     let message: Self? =
       switch Kind(rawValue: frame.kind) {
-      case .hello: content(WireHello.self).map { .hello(ghosttyCommit: $0.ghosttyCommit) }
+      case .hello:
+        content(WireHello.self).map {
+          .hello(ghosttyCommit: $0.ghosttyCommit, executable: $0.executable)
+        }
       case .unsupported: content(WireUnsupported.self).map { .unsupported(kind: $0.kind) }
       case .attached: .attached
       case .refused: content(WireRefusal.self).map { .refused($0.value) }

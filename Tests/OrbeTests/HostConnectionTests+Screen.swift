@@ -15,7 +15,9 @@ extension HostConnectionTests {
 
     pumpMain(until: { !peer.messages.isEmpty }, "名乗りが届く")
 
-    XCTAssertEqual(peer.messages, [.hello(ghosttyCommit: commit)])
+    XCTAssertEqual(
+      peer.messages,
+      [.hello(ghosttyCommit: commit, executable: ExecutableIdentity.ofThisProcess())])
   }
 
   func testAReconnectedScreenContinuesWithoutGapsOrRepeats() throws {

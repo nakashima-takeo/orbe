@@ -125,17 +125,21 @@ struct WireVisibility: Codable {
 
 struct WireHello: Codable {
   var ghosttyCommit: String?
+  var executable: String?
 
   private enum CodingKeys: CodingKey {
-    case ghosttyCommit
+    case ghosttyCommit, executable
   }
 
-  init(ghosttyCommit: String?) {
+  init(ghosttyCommit: String?, executable: String?) {
     self.ghosttyCommit = ghosttyCommit
+    self.executable = executable
   }
 
   init(from decoder: any Decoder) throws {
-    ghosttyCommit = try decoder.container(keyedBy: CodingKeys.self).value(.ghosttyCommit, or: nil)
+    let content = try decoder.container(keyedBy: CodingKeys.self)
+    ghosttyCommit = content.value(.ghosttyCommit, or: nil)
+    executable = content.value(.executable, or: nil)
   }
 }
 

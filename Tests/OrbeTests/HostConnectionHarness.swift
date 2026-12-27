@@ -179,7 +179,9 @@ final class HostRelay: @unchecked Sendable {
   private func passFromHost(_ frame: Frame, commit: String?) {
     var frames = [frame, Self.unknownMessage]
     let message = HostMessage(frame)
-    if case .hello = message { frames[0] = HostMessage.hello(ghosttyCommit: commit).frames[0] }
+    if case .hello(_, let executable) = message {
+      frames[0] = HostMessage.hello(ghosttyCommit: commit, executable: executable).frames[0]
+    }
     if held == nil { toScreen.send(frames) } else { held? += frames }
     if case .exited = message { passedExit.set(true) }
   }

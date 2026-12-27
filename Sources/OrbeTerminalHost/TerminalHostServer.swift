@@ -17,6 +17,8 @@ public final class TerminalHostServer: @unchecked Sendable {
     self.allowedUser = allowedUser
   }
 
+  var executable: String? { instance.executable }
+
   public func start(_ lifetime: HostLifetime) {
     self.lifetime = lifetime
     let acceptor = DispatchSource.makeReadSource(fileDescriptor: instance.listener, queue: queue)

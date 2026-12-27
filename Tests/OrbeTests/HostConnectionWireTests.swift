@@ -193,7 +193,9 @@ extension HostConnectionWireTests {
       title: "題名", workingDirectory: "/usr", isReadingPassword: true, snapshotFollows: true)
     let runtime = Duration.milliseconds(1500)
     return [
-      Published(.hello(ghosttyCommit: "bbafa6036"), 129, #"{"ghosttyCommit":"bbafa6036"}"#),
+      Published(
+        .hello(ghosttyCommit: "bbafa6036", executable: "0a1b"), 129,
+        #"{"ghosttyCommit":"bbafa6036","executable":"0a1b"}"#),
       Published(.unsupported(kind: 11), 130, #"{"kind":11}"#),
       Published(.attached, 131),
       Published(.refused(.idInUse), 132, #"{"reason":"idInUse"}"#),

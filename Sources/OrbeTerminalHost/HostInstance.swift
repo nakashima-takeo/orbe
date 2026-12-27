@@ -12,21 +12,26 @@ public final class HostInstance: Sendable {
   private static let retryInterval: useconds_t = 10_000
 
   public let listener: Int32
+  let executable: String?
   private let socket: String
   private let lock: StateDirLock
 
-  private init(listener: Int32, socket: String, lock: StateDirLock) {
+  private init(listener: Int32, executable: String?, socket: String, lock: StateDirLock) {
     self.listener = listener
+    self.executable = executable
     self.socket = socket
     self.lock = lock
   }
 
   public static func start(at paths: TerminalHostPaths) throws(StartFailure) -> HostInstance {
+    // ロックを待つ間に実行ファイルが置き換わると、動いているものと違う値になるので、待つ前に読む。
+    let executable = ExecutableIdentity.ofThisProcess()
     let lock = try waitForLock(in: paths.stateDirectory)
     unlink(paths.socket)
     do {
       return HostInstance(
-        listener: try UnixSocket.listen(at: paths.socket), socket: paths.socket, lock: lock)
+        listener: try UnixSocket.listen(at: paths.socket), executable: executable,
+        socket: paths.socket, lock: lock)
     } catch {
       throw .unavailable(
         "listen \(paths.socket): \(String(cString: strerror(error.code.rawValue)))")

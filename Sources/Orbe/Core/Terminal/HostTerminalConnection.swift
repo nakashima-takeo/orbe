@@ -125,7 +125,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   private func receive(_ frame: Frame) {
     guard let message = HostMessage(frame) else { return }
     switch message {
-    case .hello(let commit):
+    case .hello(let commit, _):
       if let commit, commit == TerminalSettings.ghosttyCommit {
         lock.withLock { readableEncoding = .snapshot }
       }

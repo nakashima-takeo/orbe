@@ -42,7 +42,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
           terminal = nil
           lifetime.connectionClosed()
         })
-      reply(.hello(ghosttyCommit: Self.ghosttyCommit))
+      reply(.hello(ghosttyCommit: Self.ghosttyCommit, executable: server.executable))
     }
   }
 
