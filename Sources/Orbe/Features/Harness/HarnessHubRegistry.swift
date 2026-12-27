@@ -13,15 +13,19 @@ final class HarnessHubRegistry {
   private let userRoot: () -> URL
   var entries: [String: Entry] = [:]
   var orphanedStoppingHubs: [ObjectIdentifier: (hub: HarnessHub, task: Task<Void, Never>)] = [:]
+  private var modelChoiceObservationSeq: UInt64 = 0
   private var modelCaches: [HarnessAgentKind: HarnessModelChoice] = [:]
+  var lastObservedQuotaModelHints = QuotaModelHintsObservation(global: .empty, byHub: [:])
   var shutdownAllCount = 0
   private(set) var isTerminating = false
   var onUsageSignal: ((HarnessUsageSignal) -> Void)?
   var agyQuotaVerifier: (@MainActor (String?) async -> HarnessAgyExhaustionVerification)?
   var onModelCacheUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
+  var onQuotaModelHintsChanged: (@MainActor (HarnessAgentKind, Set<ObjectIdentifier>) -> Void)?
   var listModelsProvider:
     (@MainActor (HarnessListModelsInput, UUID, HarnessHub) async throws -> String)?
-  var fallbackLaunchContextProvider: (@MainActor (UUID) -> HarnessFallbackLaunchContext?)?
+  var fallbackLaunchContextProvider:
+    (@MainActor (UUID, HarnessHub?) -> HarnessFallbackLaunchContext?)?
   var agentModelOptionsProbe:
     (@MainActor (HarnessAgentKind, UUID) async -> HarnessAgentModelProbeOutcome)?
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
@@ -50,6 +54,7 @@ final class HarnessHubRegistry {
         modelCaches[kind] = record.choice
       }
     }
+    lastObservedQuotaModelHints = captureQuotaModelHintsObservation()
   }
 
   var activeHubs: [HarnessHub] {
@@ -70,36 +75,6 @@ final class HarnessHubRegistry {
     }
     if case .active(let hub) = entries[canonical] { return hub }
     return nil
-  }
-
-  func broadcastFallbackPolicyChange(_ reason: HarnessFallbackPolicyChangeReason) {
-    for hub in activeHubs {
-      hub.handleFallbackPolicyChange(reason)
-    }
-  }
-
-  func cachedModelChoice(for kind: HarnessAgentKind) -> HarnessModelChoice? {
-    modelCaches[kind]
-  }
-
-  @discardableResult
-  func commitModelCache(
-    kind: HarnessAgentKind,
-    choice: HarnessModelChoice,
-    origin: HarnessModelCacheOrigin
-  ) -> HarnessModelCacheCommitResult {
-    guard !choice.configId.isEmpty else { return .failed }
-    if origin == .cliModels, let existing = modelCaches[kind], existing.isAuthoritative {
-      return .preservedAuthoritative
-    }
-    guard store?.updateModelCache(kind: kind, choice: choice) != false else { return .failed }
-    modelCaches[kind] = choice
-    return .saved
-  }
-
-  func recordSessionModelChoice(_ choice: HarnessModelChoice, for kind: HarnessAgentKind) {
-    modelCaches[kind] = choice
-    onModelCacheUpdated?(kind, choice)
   }
 
   func openNew(_ options: HarnessHubOptions) async throws -> HarnessHub {
@@ -235,6 +210,7 @@ final class HarnessHubRegistry {
       throw HarnessHubError.hubClosed
     }
     entries[id] = .active(hub)
+    emitQuotaModelHintsChangeIfNeeded()
     hub.emitRootQuotaConnectedSignalIfSupported()
     hub.emitHook(.sessionStart(resumed: resumed), for: hub.rootSession)
     return hub
@@ -247,6 +223,7 @@ final class HarnessHubRegistry {
       case .starting(let current) where current === hub,
         .active(let current) where current === hub:
         self.entries[id] = .stopping(hub: hub, task: task)
+        if !self.isShuttingDown { self.emitQuotaModelHintsChangeIfNeeded() }
       case .stopping(let current, _) where current === hub:
         return
       default:
@@ -300,6 +277,62 @@ final class HarnessHubRegistry {
 }
 
 extension HarnessHubRegistry {
+  func clearVerifiedModelChoicesIfNeeded(for reason: HarnessFallbackPolicyChangeReason) {
+    guard case .adapterConfiguration(let changedKinds) = reason else { return }
+    for hub in activeHubs {
+      for kind in changedKinds { hub.clearVerifiedModelChoice(for: kind) }
+    }
+    lastObservedQuotaModelHints = captureQuotaModelHintsObservation()
+  }
+
+  func broadcastFallbackPolicyChange(
+    _ reason: HarnessFallbackPolicyChangeReason, targetHubIds: Set<ObjectIdentifier>? = nil
+  ) {
+    clearVerifiedModelChoicesIfNeeded(for: reason)
+    for hub in activeHubs {
+      if case .modelOptions = reason, let targetHubIds,
+        !targetHubIds.contains(ObjectIdentifier(hub))
+      {
+        continue
+      }
+      hub.handleFallbackPolicyChange(reason)
+    }
+  }
+
+  func cachedModelChoice(for kind: HarnessAgentKind) -> HarnessModelChoice? {
+    modelCaches[kind]
+  }
+
+  @discardableResult
+  func commitModelCache(
+    kind: HarnessAgentKind,
+    choice: HarnessModelChoice,
+    origin: HarnessModelCacheOrigin
+  ) -> HarnessModelCacheCommitResult {
+    guard !choice.configId.isEmpty else { return .failed }
+    if origin == .cliModels, let existing = modelCaches[kind], existing.isAuthoritative {
+      return .preservedAuthoritative
+    }
+    guard store?.updateModelCache(kind: kind, choice: choice) != false else { return .failed }
+    modelCaches[kind] = choice
+    if origin == .acp, liveModelChoice(for: kind) == nil {
+      for hub in activeHubs { hub.clearVerifiedModelChoice(for: kind) }
+    }
+    if kind == .claude { emitQuotaModelHintsChangeIfNeeded() }
+    return .saved
+  }
+
+  func nextModelChoiceObservationSeq() -> UInt64 {
+    modelChoiceObservationSeq &+= 1
+    return modelChoiceObservationSeq
+  }
+
+  func recordSessionModelChoice(_ choice: HarnessModelChoice, for kind: HarnessAgentKind) {
+    modelCaches[kind] = choice
+    onModelCacheUpdated?(kind, choice)
+    if kind == .claude { emitQuotaModelHintsChangeIfNeeded() }
+  }
+
   func applyClosureIfNeeded(
     id: String,
     hub: HarnessHub,

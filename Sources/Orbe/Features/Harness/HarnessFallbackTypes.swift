@@ -59,11 +59,70 @@ extension HarnessOveragePolicy: SettingConvertible {
   var settingValue: SettingValue { .string(rawValue) }
 }
 
-struct HarnessFallbackCandidate: Equatable, Hashable, Sendable {
+struct HarnessFallbackCandidateKey: Equatable, Hashable, Sendable {
   let kind: HarnessAgentKind
   let model: String
+}
+
+struct HarnessFallbackCandidate: Equatable, Sendable {
+  let kind: HarnessAgentKind
+  let model: String
+  let note: String?
 
   static let maxChainCount = 64
+  static let maxNoteScalars = TextSanitizer.defaultTitleLimit
+
+  init(kind: HarnessAgentKind, model: String, note: String? = nil) {
+    self.kind = kind
+    self.model = model
+    self.note = note
+  }
+
+  var key: HarnessFallbackCandidateKey { HarnessFallbackCandidateKey(kind: kind, model: model) }
+}
+
+extension HarnessFallbackCandidate {
+  enum NoteValidationError: Error, LocalizedError, Equatable, Sendable {
+    case containsNewline
+    case containsForbiddenCharacter
+    case tooLong(maxScalars: Int)
+
+    var errorDescription: String? {
+      switch self {
+      case .containsNewline: "用途メモに改行は使用できません。"
+      case .containsForbiddenCharacter: "用途メモに制御文字や不可視文字は使用できません。"
+      case .tooLong(let maxScalars): "用途メモは \(maxScalars) 文字以内で指定してください。"
+      }
+    }
+  }
+
+  static func normalizeNote(_ raw: String) -> Result<String?, NoteValidationError> {
+    for scalar in raw.unicodeScalars {
+      if isNewline(scalar) { return .failure(.containsNewline) }
+      if scalar.properties.generalCategory == .control
+        || TextSanitizer.isDocumentHiddenScalar(scalar)
+      {
+        return .failure(.containsForbiddenCharacter)
+      }
+    }
+    let trimmed = HarnessInstructionText.trimUnicodeWhitespace(raw)
+    guard !trimmed.isEmpty else { return .success(nil) }
+    guard trimmed.unicodeScalars.count <= maxNoteScalars else {
+      return .failure(.tooLong(maxScalars: maxNoteScalars))
+    }
+    return .success(trimmed)
+  }
+
+  static func isValidStoredNote(_ note: String) -> Bool {
+    normalizeNote(note) == .success(note)
+  }
+
+  private static func isNewline(_ scalar: UnicodeScalar) -> Bool {
+    switch scalar.value {
+    case 0x0A, 0x0D, 0x85, 0x2028, 0x2029: true
+    default: false
+    }
+  }
 }
 
 struct HarnessQuotaPoolKey: Equatable, Hashable, Sendable {
@@ -106,9 +165,10 @@ struct HarnessManualSelection: Equatable, Sendable {
 
 enum HarnessFallbackPolicyChangeReason: Equatable, Sendable {
   case config(HarnessConfigChangeKind)
-  case usage(HarnessAgentKind)
+  case usage(HarnessAgentKind, isManual: Bool = false)
   case settings
   case adapterConfiguration(Set<HarnessAgentKind>)
+  case modelOptions(HarnessAgentKind)
 }
 
 @MainActor

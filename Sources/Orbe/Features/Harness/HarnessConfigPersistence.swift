@@ -1,7 +1,7 @@
 import Foundation
 
 enum HarnessConfigPersistence {
-  static let version: Int32 = 5
+  static let version: Int32 = 6
   static let migrations: [StateDatabase.Migration] = [
     StateDatabase.Migration(from: 1) { db in
       try db.exec(
@@ -33,7 +33,8 @@ enum HarnessConfigPersistence {
         DROP TABLE workspace_role_fallback_priorities;
         """)
     },
-    StateDatabase.Migration(from: 4) { db in
+    StateDatabase.Migration(from: 4) { _ in },
+    StateDatabase.Migration(from: 5) { db in
       try db.exec(HarnessConfigDatabase.defaultEffortsSchema)
     },
   ]
@@ -355,43 +356,5 @@ struct HarnessFallbackConfigState: Equatable, Sendable {
 
   var lastManualSelection: HarnessManualSelection? {
     lastManualAgent.map { HarnessManualSelection(kind: $0, model: lastManualCLIModels[$0]) }
-  }
-}
-
-enum HarnessConfigStoreError: Error, LocalizedError, Equatable {
-  case databaseUnavailable(String)
-  case invalidPluginName(String)
-  case invalidDigest(String)
-  case invalidModel(String)
-  case invalidEffort(String)
-  case invalidPoolId(String)
-  case invalidFallbackChain
-  case instructionTooLarge(maxBytes: Int)
-  case invalidInstructionContent(String)
-  case operationFailed(String)
-
-  var errorDescription: String? {
-    switch self {
-    case .databaseUnavailable(let reason):
-      "設定データベースを利用できません: \(reason)"
-    case .invalidPluginName(let name):
-      "プラグイン名が不正です: \(HarnessExtensionDiagnostic.safeLabel(name))"
-    case .invalidDigest:
-      "SHA-256 ダイジェストの形式が不正です。"
-    case .invalidModel:
-      "モデル名の形式が不正です。"
-    case .invalidEffort:
-      "effort の値の形式が不正です。"
-    case .invalidPoolId(let poolId):
-      "利用枠 ID が不正です: \(HarnessExtensionDiagnostic.safeLabel(poolId))"
-    case .invalidFallbackChain:
-      "フォールバック優先順が不正です（重複または上限超過）。"
-    case .instructionTooLarge(let maxBytes):
-      "指示本文のサイズが上限（\(maxBytes) バイト）を超えています。"
-    case .invalidInstructionContent(let detail):
-      "指示本文の内容が不正です: \(detail)"
-    case .operationFailed(let detail):
-      "設定データベースの操作に失敗しました: \(detail)"
-    }
   }
 }

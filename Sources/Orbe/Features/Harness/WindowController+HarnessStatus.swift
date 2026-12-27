@@ -12,14 +12,22 @@ extension WindowController {
       guard let self, let tab else { return }
       self.handleHarnessProjectionChange(change, for: tab)
     }
-    let conversationId = body.conversationId.uuidString
-    MainActor.assumeIsolated {
-      body.stash.onChange = { [weak conversationStore = harnessConversationStore] items in
-        conversationStore?.saveStash(items, conversationId: conversationId)
+    let actions = makeHarnessStreamActions(for: tab)
+    let streamModel = MainActor.assumeIsolated {
+      let model = HarnessStreamModel(
+        body: body, actions: actions, localization: localization,
+        usageStore: harnessRuntime.usageStore)
+      wireHarnessDraftPersistence(body, composer: model.composer)
+      model.fallbackPolicy = makeHarnessFallbackPolicyReader(for: tab)
+      model.efforts = HarnessDefaultEffortSource(runtime: harnessRuntime) { [weak model] in
+        model?.resolvedCwdPath() ?? ""
       }
+      model.focusCoordinator.allowsActiveFocus = { [weak self, weak tab] in
+        guard let self, let tab else { return false }
+        return self.exposedHarnessTab === tab
+      }
+      return model
     }
-
-    let streamModel = MainActor.assumeIsolated { makeHarnessStreamModel(for: tab, body: body) }
     body.onChange = { [weak self, weak streamModel] change in
       MainActor.assumeIsolated {
         streamModel?.handleBodyChange(change)
@@ -55,21 +63,23 @@ extension WindowController {
   }
 
   @MainActor
-  private func makeHarnessStreamModel(
-    for tab: WorkspaceTab, body: HarnessTabBody
-  ) -> HarnessStreamModel {
-    let model = HarnessStreamModel(
-      body: body, actions: makeHarnessStreamActions(for: tab), localization: localization,
-      usageStore: harnessRuntime.usageStore)
-    model.fallbackPolicy = makeHarnessFallbackPolicyReader()
-    model.efforts = HarnessDefaultEffortSource(runtime: harnessRuntime) { [weak model] in
-      model?.resolvedCwdPath() ?? ""
+  private func wireHarnessDraftPersistence(_ body: HarnessTabBody, composer: HarnessComposerModel) {
+    let conversationStore = harnessConversationStore
+    body.stash.onChange = { [weak body, weak conversationStore] items in
+      guard let body, !body.pendingDraftRestoration.contains(.stash) else { return }
+      conversationStore?.saveStash(items, scope: body.storageScope)
     }
-    model.focusCoordinator.allowsActiveFocus = { [weak self, weak tab] in
-      guard let self, let tab else { return false }
-      return self.exposedHarnessTab === tab
+    body.stash.moveFromComposer = { [weak body, weak conversationStore] items in
+      guard let body, let conversationStore, conversationStore.isAvailable else { return true }
+      guard !body.pendingDraftRestoration.contains(.stash) else { return false }
+      return conversationStore.moveComposerDraftToStash(
+        items, scope: body.storageScope,
+        clearDraft: !body.pendingDraftRestoration.contains(.composer))
     }
-    return model
+    composer.onPersistableDraftChange = { [weak body, weak conversationStore] text in
+      guard let body, !body.pendingDraftRestoration.contains(.composer) else { return }
+      conversationStore?.scheduleComposerDraftSave(text, scope: body.storageScope)
+    }
   }
 
   func syncActiveHarnessFocus(firstResponder: NSResponder?) {
@@ -112,7 +122,9 @@ extension WindowController {
     }
     window.onKeyDown = { [weak self] event in
       guard let self else { return false }
-      if self.handleOverlayKey(event) || self.handleHarnessStashPopoverKeyDown(event) {
+      if self.handleUpdateChangesKeyDown(event) || self.handleOverlayKey(event)
+        || self.handleHarnessStashPopoverKeyDown(event)
+      {
         return true
       }
       guard self.activeHarnessOwnsKeyRouting else { return false }
@@ -163,7 +175,16 @@ extension WindowController {
   }
 
   @MainActor
-  func makeHarnessFallbackPolicyReader() -> HarnessFallbackPolicyReader {
+  func harnessQuotaModelHints(for tab: WorkspaceTab?) -> HarnessQuotaModelHints {
+    guard case .live(let hub) = tab?.harnessBody?.binding else {
+      return harnessHubRegistry.quotaModelHints()
+    }
+    return harnessHubRegistry.quotaModelHints(preferredHub: hub)
+  }
+
+  @MainActor
+  func makeHarnessFallbackPolicyReader(for tab: WorkspaceTab? = nil) -> HarnessFallbackPolicyReader
+  {
     let configStore = harnessConfigStore
     return HarnessFallbackPolicyReader(
       signals: harnessRuntime.policySignals,
@@ -175,6 +196,9 @@ extension WindowController {
           overagePolicy: settings.harnessFallbackOverage)
       },
       reservedPools: { [weak configStore] in configStore?.reservedPools ?? [] },
+      modelHints: { [weak self, weak tab] in
+        self?.harnessQuotaModelHints(for: tab) ?? .empty
+      },
       canEditReserve: { [weak configStore] in configStore?.isAvailable ?? false },
       setReserved: { [weak configStore] reserved, pool in
         try? configStore?.setPoolReserved(reserved, kind: pool.kind, poolId: pool.poolId)

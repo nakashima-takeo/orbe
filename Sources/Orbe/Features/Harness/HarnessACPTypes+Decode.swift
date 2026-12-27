@@ -77,22 +77,12 @@ enum HarnessACPDecode {
     }
     let name = obj["name"]?.stringValue ?? id
     let category = obj["category"]?.stringValue
-    let entries = selectOptions(rawOptions)
-    var descriptions: [String: String] = [:]
-    for entry in entries {
-      guard let value = entry["value"]?.stringValue,
-        let description = entry["description"]?.stringValue
-      else { continue }
-      let sanitized = HarnessTextSanitizer.sanitizeTitle(description)
-      if !sanitized.isEmpty { descriptions[value] = sanitized }
-    }
     return HarnessACPConfigOption(
       id: id,
       name: name,
       category: category,
       currentValue: currentValue,
-      options: entries.compactMap(decodeSelectOption),
-      descriptions: descriptions
+      options: selectOptions(rawOptions).compactMap(decodeSelectOption)
     )
   }
 
@@ -107,7 +97,8 @@ enum HarnessACPDecode {
     else {
       return nil
     }
-    return HarnessACPSelectOption(value: optionValue, name: name)
+    return HarnessACPSelectOption(
+      value: optionValue, name: name, description: nonEmptyString(obj["description"]))
   }
 
   static let maxAvailableCommands = 500

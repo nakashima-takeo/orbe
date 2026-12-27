@@ -112,7 +112,7 @@ final class HarnessExtensionSummarySession {
       if hasStarted, context.configStore.snapshot().extensions != lastObservedExtensions {
         scheduleScan()
       }
-    case .fallbackPriorities:
+    case .fallbackPriorities, .fallbackPriorityNotes:
       notifyListeners(kind)
       onChange()
     case .reservedPools, .manualSelection, .defaultEfforts:

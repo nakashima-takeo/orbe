@@ -26,7 +26,6 @@ extension HarnessAutoFallbackEngineTests {
     world.refreshedQuotas = [
       [.claude: HarnessFallbackWorld.quota(.claude, percent: 10, resetsIn: 600)]
     ]
-    world.liveVerifiedKinds = [.claude]
     world.fireLatestTimer()
     Support.waitForOutcomes(in: hub, atLeast: 2)
 
@@ -50,7 +49,6 @@ extension HarnessAutoFallbackEngineTests {
     pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
 
     world.recover(.claude)
-    world.liveVerifiedKinds = [.claude]
     world.fireLatestTimer()
     pumpMain(until: { log.texts.count == 2 }, timeout: Support.timeout, "回復後のプロンプトが CLI に届く")
     Support.waitForOutcomes(in: hub, atLeast: 1)
@@ -114,6 +112,40 @@ extension HarnessAutoFallbackEngineTests {
     guard case .completed = Probe.outcomes(hub).last else {
       return XCTFail("再開したターンは完了する: \(Probe.outcomes(hub))")
     }
+  }
+
+  func testUsageNotesDoNotExtendTheCycleOrReleaseTheRecoveryWait() throws {
+    let models = ["fake-small", "fake-large"]
+    func chain(note: String) -> [HarnessFallbackCandidate] {
+      models.map { HarnessFallbackCandidate(kind: .claude, model: $0, note: note) }
+    }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer {
+      Support.shutdownAll(runtime.hubRegistry)
+      runtime.finalizeForTermination()
+    }
+    let store = runtime.configStore
+    try store.setGlobalFallbackPriority(chain(note: "設計"))
+    let hub = try Support.awaitMain {
+      try await runtime.hubRegistry.openNew(
+        Support.makeOptions(kind: .claude, model: "fake-small"))
+    }
+    hub.fallbackLaunchContextProvider = {
+      .init(config: store.snapshot(), policy: HarnessFallbackFixtures.policy())
+    }
+    hub.submitHuman("!prompt-error -32003 {}")
+    pumpMain(until: { Probe.isWaitingRecovery(hub) }, timeout: Support.timeout, "回復待ちへの移行")
+    XCTAssertEqual(Probe.modelSwitches(hub).count, 1, "用途メモがあっても優先順は 1 周まで")
+
+    let generation = try XCTUnwrap(hub.rootSession.recoveryWait?.generation)
+    try store.setGlobalFallbackPriority(chain(note: "実装"))
+    XCTAssertEqual(hub.rootSession.recoveryWait?.generation, generation)
+    XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
+
+    try store.setGlobalFallbackPriority(chain(note: "実装") + [Support.fake(.codex)])
+    XCTAssertEqual(
+      hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.init(.config(.fallbackPriorities)))
+    )
   }
 
   func testClaudeHandoffFromRecoveryIsVerifiedAndAbandonedWhenStillExhausted() throws {

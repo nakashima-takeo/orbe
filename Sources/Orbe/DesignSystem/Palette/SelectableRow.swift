@@ -10,34 +10,35 @@ struct SelectableRow<Content: View>: View {
   @State private var isHovered = false
 
   private static var horizontalPadding: CGFloat { Theme.Space.step + Theme.Space.hair }
+  private static var verticalPadding: CGFloat { 5 }
 
   var body: some View {
-    HStack(spacing: 0) {
-      content()
-        .padding(.vertical, 5)
-        .padding(.leading, Self.horizontalPadding)
-        .padding(.trailing, showsTrailingActions ? 0 : Self.horizontalPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: action)
-      if showsTrailingActions, let trailingHoverActions {
-        trailingHoverActions
-          .padding(.trailing, Self.horizontalPadding)
+    content()
+      .padding(.vertical, Self.verticalPadding)
+      .padding(.horizontal, Self.horizontalPadding)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .contentShape(Rectangle())
+      .onTapGesture(perform: action)
+      .overlay(alignment: .topTrailing) {
+        if isHovered, let trailingHoverActions {
+          trailingHoverActions
+            .contentShape(Rectangle())
+            .onTapGesture {}
+            .padding(.top, Self.verticalPadding)
+            .padding(.trailing, Self.horizontalPadding)
+        }
       }
-    }
-    .environment(\.paletteRowSelected, selected)
-    .environment(\.paletteRowHovered, isHovered)
-    .background(
-      RoundedRectangle(cornerRadius: Theme.Radius.row)
-        .fill(rowFill)
-    )
-    .onHover { hovering in
-      isHovered = hovering
-      if hovering { onHoverEnter() }
-    }
+      .environment(\.paletteRowSelected, selected)
+      .environment(\.paletteRowHovered, isHovered)
+      .background(
+        RoundedRectangle(cornerRadius: Theme.Radius.row)
+          .fill(rowFill)
+      )
+      .onHover { hovering in
+        isHovered = hovering
+        if hovering { onHoverEnter() }
+      }
   }
-
-  private var showsTrailingActions: Bool { isHovered && trailingHoverActions != nil }
 
   private var rowFill: Color {
     selected ? Color.theme.selectionFill : .clear

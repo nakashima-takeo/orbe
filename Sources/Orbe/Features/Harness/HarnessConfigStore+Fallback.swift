@@ -5,22 +5,23 @@ extension HarnessConfigStore {
     _ candidates: [HarnessFallbackCandidate], at now: Date = Date()
   ) throws {
     let database = try requireDatabase()
-    try Self.validate(candidates)
+    let chain = try Self.validateAndNormalize(candidates)
+    let keysChanged = fallbackState.globalChain.map(\.key) != chain.map(\.key)
     let storedAt = HarnessConfigPersistence.storedInstant(now)
     do {
       try database.transaction {
-        if candidates.isEmpty {
+        if chain.isEmpty {
           try database.deleteGlobalFallbackPriority()
         } else {
-          try database.upsertGlobalFallbackPriority(candidates, updatedAt: storedAt)
+          try database.upsertGlobalFallbackPriority(chain, updatedAt: storedAt)
         }
       }
-      fallbackState.globalChain = candidates
+      fallbackState.globalChain = chain
     } catch {
       faultIfBroken(error)
       throw mapError(error)
     }
-    notifyChange(.fallbackPriorities)
+    notifyChange(keysChanged ? .fallbackPriorities : .fallbackPriorityNotes)
   }
 
   func recordManualSelection(kind: HarnessAgentKind, model: String?, at: Date = Date()) throws {
@@ -92,12 +93,23 @@ extension HarnessConfigStore {
     Set(reservedPools.filter { $0.kind == kind }.map(\.poolId))
   }
 
-  private static func validate(_ chain: [HarnessFallbackCandidate]) throws {
+  private static func validateAndNormalize(
+    _ chain: [HarnessFallbackCandidate]
+  ) throws -> [HarnessFallbackCandidate] {
     guard chain.count <= HarnessFallbackCandidate.maxChainCount,
-      Set(chain).count == chain.count
+      Set(chain.map(\.key)).count == chain.count
     else { throw HarnessConfigStoreError.invalidFallbackChain }
-    if let invalid = chain.first(where: { !HarnessIdentifier.isValidModelName($0.model) }) {
-      throw HarnessConfigStoreError.invalidModel(invalid.model)
+    return try chain.map { candidate in
+      guard HarnessIdentifier.isValidModelName(candidate.model) else {
+        throw HarnessConfigStoreError.invalidModel(candidate.model)
+      }
+      guard let raw = candidate.note else { return candidate }
+      switch HarnessFallbackCandidate.normalizeNote(raw) {
+      case .success(let note):
+        return HarnessFallbackCandidate(kind: candidate.kind, model: candidate.model, note: note)
+      case .failure(let error):
+        throw HarnessConfigStoreError.invalidFallbackNote(error)
+      }
     }
   }
 }

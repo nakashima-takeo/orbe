@@ -6,6 +6,8 @@ struct HarnessModelSwitchCommand {
   let choice: HarnessModelChoice
   let model: String
   let trigger: HarnessHandoffTrigger?
+
+  func accepts(_ actual: String) -> Bool { trigger == nil || actual == model }
 }
 
 enum HarnessConfigChangeOutcome<Value> {
@@ -88,11 +90,13 @@ extension HarnessHub {
     }
     switch outcome {
     case .applied(let applied):
-      let updated = HarnessModelChoice(
-        configId: command.choice.configId, currentValue: applied.model,
-        options: conn.modelChoice()?.options ?? command.choice.options)
+      let updated = command.choice.applying(applied.model, response: conn.modelChoice())
       withDatabaseBatch {
         session.applyModelSwitch(actual: applied.model, choice: updated, effort: applied.effort)
+        guard command.accepts(applied.model) else {
+          session.currentModelRevision &+= 1
+          return
+        }
         session.appendCommitted(
           .model(
             HarnessModelEntry(

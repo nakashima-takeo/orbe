@@ -1,16 +1,18 @@
 import SwiftUI
 
 extension StatusRowView {
-  func tabWidths(
-    _ strip: TabStrip, available: CGFloat, accessories: StatusTabLayout.Accessories
-  ) -> [CGFloat] {
+  func tabWidths(_ strip: TabStrip, in row: StatusTabLayout.Row) -> [CGFloat] {
+    let fixed = strip.segments.flatMap { segment in
+      segment.cells.map { fixedWidth(hasGlyph: $0.glyph != nil, isJob: segment.isJob) }
+    }
     var widths = StatusTabLayout.widths(
-      naturals: strip.cells.map(naturalWidth(of:)), segments: strip.ranges, available: available,
-      accessories: accessories)
+      zip(strip.cells, fixed).map { cell, fixed in
+        StatusTabLayout.CellSize(
+          natural: textWidth(displayTitle(cell)) + fixed, floor: max(fixed, Chrome.tabMinWidth))
+      }, in: row)
     if let e = model.editingIndex, widths.indices.contains(e) {
-      let glyph = strip.cells[e].glyph
       widths[e] = min(
-        Chrome.tabMaxWidth, max(editingNaturalWidth(hasGlyph: glyph != nil), Chrome.tabEditFloor))
+        Chrome.tabMaxWidth, max(textWidth(editingMeasureText()) + fixed[e], Chrome.tabEditFloor))
     }
     return widths
   }
@@ -19,23 +21,15 @@ extension StatusRowView {
     cell.title.isEmpty ? TabTitle.fallback : cell.title
   }
 
-  func naturalWidth(of cell: TabStrip.Cell) -> CGFloat {
-    naturalWidth(text: displayTitle(cell), hasGlyph: cell.glyph != nil)
-  }
-
   func homeCellWidth(_ name: String) -> CGFloat {
-    let textW = fontResolver.width(name, base: fontResolver.tabTitleFont)
     let natural =
-      ceil(textW) + Theme.Layout.homeCellGlyph + Theme.Space.note + Theme.Layout.homeCellPadX * 2
+      textWidth(name) + Theme.Layout.homeCellGlyph + Theme.Space.note
+      + Theme.Layout.homeCellPadX * 2
     return min(max(natural, Chrome.tabMinWidth), Chrome.tabMaxWidth)
   }
 
   func editingMeasureText() -> String {
     model.editingText.isEmpty ? model.editingPlaceholder : model.editingText
-  }
-
-  func editingNaturalWidth(hasGlyph: Bool) -> CGFloat {
-    naturalWidth(text: editingMeasureText(), hasGlyph: hasGlyph)
   }
 
   static let worktreeButtonLabel = "worktree"
@@ -48,9 +42,13 @@ extension StatusRowView {
       + (Theme.Space.step + Theme.Stroke.hairline) * 2
   }
 
-  private func naturalWidth(text: String, hasGlyph: Bool) -> CGFloat {
-    let textW = fontResolver.width(text, base: fontResolver.tabTitleFont)
-    let indicatorW: CGFloat = hasGlyph ? 12 + Theme.Space.note : 0
-    return ceil(textW) + indicatorW + Theme.Space.step * 2
+  private func textWidth(_ text: String) -> CGFloat {
+    ceil(fontResolver.width(text, base: fontResolver.tabTitleFont))
+  }
+
+  private func fixedWidth(hasGlyph: Bool, isJob: Bool) -> CGFloat {
+    let glyph = hasGlyph ? DSTab.glyphSize + Theme.Space.note : 0
+    let mark = isJob ? DSTab.trailingMarkSize + Theme.Space.note : 0
+    return Theme.Space.step * 2 + glyph + mark
   }
 }

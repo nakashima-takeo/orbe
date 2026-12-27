@@ -211,6 +211,7 @@ extension HarnessSession {
         host.onSessionTurnEnded(
           self, result: .failed(.general(HarnessMessages.turnConnectionLostError)))
       }
+      if kind == .claude { host.onQuotaModelHintsSourceChanged?() }
       host.onSessionStateChanged(self)
     } else {
       transcript.resetConnectionToolTracking()

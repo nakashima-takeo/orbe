@@ -19,7 +19,7 @@ extension HarnessUsageStore {
   }
 
   enum RefreshPolicy: Equatable {
-    case manualForce
+    case forced
     case staleAuto
     case liveOnly(cooldown: TimeInterval)
     case standaloneCooldowned(cooldown: TimeInterval)
@@ -74,7 +74,7 @@ extension HarnessUsageStore {
       }
       let isFreshLoaded = quota.state == .loaded && !quota.hasExpiredWindow(at: now)
       switch policy {
-      case .manualForce:
+      case .forced:
         return true
       case .staleAuto:
         if let failedAt = failed[kind], failedAt >= (confirmed[kind] ?? -.infinity) {

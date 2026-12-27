@@ -19,16 +19,7 @@ extension HarnessConversationStoreTests {
       before = try store.loadConversation(id: id)
       store.close()
     }
-    do {
-      let raw = try rawDatabase()
-      try raw.exec(
-        """
-        ALTER TABLE sessions DROP COLUMN effort;
-        DROP TABLE effort_candidates;
-        DROP TABLE cli_commands;
-        PRAGMA user_version = 6;
-        """)
-    }
+    try replaceWithV5Database(thenMigrateTo: 6)
 
     let migrated = openStore()
     XCTAssertEqual(try quarantinedNames(), [], "v6 からの移行で退避が発生しない")
@@ -42,6 +33,70 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(reopened.loadCLICommands(kind: .claude, cwd: "/repo"), Self.commands)
     XCTAssertEqual(reopened.loadCLICommands(kind: .codex, cwd: "/repo"), [])
     XCTAssertEqual(reopened.loadCLICommands(kind: .claude, cwd: "/repo/wt"), [])
+  }
+
+  func testV7MigrationPreservesCLICommandsAndStashesAndAllowsUnstartedDrafts() throws {
+    let id = UUID()
+    let items = [HarnessStashItem(seq: 9, text: "既存の文")]
+    let store = openStore()
+    _ = seedConversation(in: store, id: id.uuidString)
+    store.saveStash(items, scope: .conversation(id))
+    store.close()
+    try replaceWithV5Database(thenMigrateTo: 7)
+    try HarnessConversationDatabase(rawDatabase()).upsertCLICommands(
+      Self.commands, kind: .claude, cwd: "/repo", updatedAt: Self.baseTime, limit: 1)
+
+    let migrated = openStore()
+    defer { migrated.close() }
+    let db = try migrated.requireDatabase().db
+    XCTAssertEqual(try quarantinedNames(), [])
+    XCTAssertEqual(try db.select("PRAGMA user_version", []) { $0.int(at: 0) }, [9])
+    XCTAssertEqual(migrated.loadCLICommands(kind: .claude, cwd: "/repo"), Self.commands)
+    XCTAssertEqual(try migrated.loadStash(scope: .conversation(id)), items)
+    for scope in [HarnessConversationScope.home, .conversation(UUID())] {
+      migrated.saveStash(items, scope: scope)
+      migrated.scheduleComposerDraftSave("書きかけ", scope: scope)
+      migrated.flushPendingComposerDrafts()
+      XCTAssertEqual(try migrated.loadStash(scope: scope), items)
+      XCTAssertEqual(try migrated.requireDatabase().loadComposerDraft(scope: scope), "書きかけ")
+    }
+  }
+
+  func testOrphanedStashAbortsMigrationFromV5() throws {
+    try assertOrphanedStashAbortsMigration(from: 5)
+  }
+
+  func testOrphanedStashAbortsMigrationFromV6() throws {
+    try assertOrphanedStashAbortsMigration(from: 6)
+  }
+
+  func testOrphanedStashAbortsMigrationFromV7() throws {
+    try assertOrphanedStashAbortsMigration(from: 7)
+  }
+
+  private func assertOrphanedStashAbortsMigration(from version: Int32) throws {
+    openStore().close()
+    try replaceWithV5Database(thenMigrateTo: version)
+    let id = UUID()
+    do {
+      let raw = try rawDatabase()
+      try raw.exec("PRAGMA foreign_keys = OFF")
+      try raw.run("INSERT INTO stashes VALUES (?, 5, '原本')", [.uuid(id)])
+    }
+
+    let refused = openStore()
+    XCTAssertFalse(refused.isAvailable)
+    XCTAssertTrue(refused.unavailableReason?.contains("foreign_key_check") == true)
+    refused.close()
+    XCTAssertEqual(try quarantinedNames(), [])
+    let raw = try rawDatabase()
+    XCTAssertEqual(try raw.select("PRAGMA user_version", []) { $0.int(at: 0) }, [Int(version)])
+    XCTAssertEqual(try raw.select("PRAGMA foreign_key_check(stashes)", []) { _ in 1 }, [1])
+    XCTAssertEqual(
+      try raw.select("SELECT text FROM stashes WHERE conversation_id = ? AND seq = 5", [.uuid(id)])
+      {
+        $0.text(at: 0)
+      }, ["原本"])
   }
 
   func testBrokenCLICommandsRowIsTreatedAsMissingUntilOverwritten() throws {

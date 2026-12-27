@@ -131,8 +131,7 @@ extension EngineTestCase {
   ) throws -> Stacked {
     let a = try openForStack(a, wraps: wraps, style: style)
     let b = try openForStack(b, wraps: wraps, style: style)
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
-    stack.view.appearance = NSAppearance(named: .darkAqua)
+    let stack = makeSurfaceStack()
     stack.viewStateDidChange(
       size: CGSize(width: 800, height: height), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)
@@ -152,8 +151,7 @@ extension EngineTestCase {
   {
     left.leaveDocumentStack()
     right.leaveDocumentStack()
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
-    stack.view.appearance = NSAppearance(named: .darkAqua)
+    let stack = makeSurfaceStack()
     stack.viewStateDidChange(
       size: CGSize(width: size.width * 2 + 1, height: size.height), scale: 2,
       space: FrameMaterial.defaultSpace, visible: false)

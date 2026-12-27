@@ -107,7 +107,7 @@ import SwiftUI
     case .attentionPalette: attentionPalette?.focus()
     case .closedAgentsPalette: closedAgentsPalette?.focus()
     case .onboarding: onboarding?.focus()
-    case .updateChanges: update?.focusChanges()
+    case .updateChanges: break
     case .help: help?.focus()
     case .tabAddMenu: tabAddMenu?.focus()
     case .harnessModelPalette: MainActor.assumeIsolated { harnessModelPalette?.focus() }
@@ -171,7 +171,7 @@ struct AppShell: View {
 
   private var tabAddMenuHeading: String {
     let status = model.statusModel
-    return status.strip.segmentIndex(of: status.selection).map { status.strip.segments[$0].name }
+    return status.strip.plusSegment(for: status.selection).map { status.strip.segments[$0].name }
       ?? ""
   }
 

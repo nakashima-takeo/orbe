@@ -152,6 +152,10 @@ public enum JobEnvironmentName: String, CaseIterable, Sendable {
   case output = "ORBE_JOB_OUTPUT"
   case artifacts = "ORBE_JOB_ARTIFACTS"
   case workspace = "ORBE_JOB_WORKSPACE"
+
+  public static func workspaceId(in environment: [String: String]) -> UUID? {
+    environment[workspace.rawValue].flatMap(UUID.init(uuidString:))
+  }
 }
 
 private struct ShellArguments {

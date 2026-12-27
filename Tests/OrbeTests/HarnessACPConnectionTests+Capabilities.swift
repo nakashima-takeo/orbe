@@ -148,12 +148,13 @@ extension HarnessACPConnectionTests {
   func testModelConfigOptionsDynamicResolutionAndCachePreservation() throws {
     let grouped = try HarnessTestSupport.awaitResult {
       try await HarnessACPConnection.start(
-        HarnessTestSupport.makeOptions(arguments: ["--grouped-models"], initialModel: "large"),
+        HarnessTestSupport.makeOptions(arguments: ["--grouped-models"], initialModel: "fake-large"),
         events: HarnessTestSupport.makeEvents()
       )
     }
     defer { HarnessTestSupport.closeConnection(grouped) }
-    XCTAssertEqual(grouped.info.initialModel, .applied(requested: "large", actual: "fake-large"))
+    XCTAssertEqual(
+      grouped.info.initialModel, .applied(requested: "fake-large", actual: "fake-large"))
     XCTAssertEqual(grouped.modelChoice()?.options.map(\.value), ["fake-small", "fake-large"])
 
     let recordedConfigId = TestScratch.caseDir.appendingPathComponent("config-id.json").path

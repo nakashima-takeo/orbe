@@ -1,7 +1,7 @@
 ---
 title: 全体構成
 description: 実行体と制御チャネル・state dir・Sources/ モジュール構成の一望図
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # 全体構成
@@ -26,7 +26,7 @@ flowchart LR
 
 | 実行体 | 役割 | 依存 | spec |
 |---|---|---|---|
-| `Orbe.app` | ターミナル本体。libghostty を静的リンクし Metal 描画 | GhosttyKit・swift-markdown・swift-cmark・WebKit・Sparkle | [terminal/core](spec/terminal/core.md) |
+| `Orbe.app` | ターミナル本体。libghostty を静的リンクし Metal 描画 | GhosttyKit・swift-cmark・WebKit・Sparkle | [terminal/core](spec/terminal/core.md) |
 | `orb` | Orbe 自身を操作する CLI（config / ws / tab / agent / session / harness / wait / job / calendar） | Foundation・OrbeJobCore | [control/cli](spec/control/cli.md) |
 | `orbe-report` | エージェント CLI の hook から状態を報告 | Foundation のみ | [agent/notify](spec/agent/notify.md) |
 | `orbe-mcp` | MCP（stdio）を制御チャネルへ転送するブリッジ | Foundation・OrbeJobCore | [control/api](spec/control/api.md) |
@@ -60,7 +60,7 @@ Sources/
       Terminal/          libghostty 埋め込み（SurfaceView・入力・描画）
       Git/               git 実行層（AppKit 非依存）
       Localization/      日英 2 言語 i18n コア
-      Markdown/          Markdown の HTML 化と脚注の前処理（AppKit 非依存）
+      Markdown/          Markdown の AST 解析・HTML 化・脚注の前処理（AppKit 非依存）
       Shell/             ログインシェル由来の PATH 解決・GUI エディタ起動・
                          画面を持たないコマンドの実行と、残ったプロセスの停止
     Features/            機能単位（Agent / Attention / Chrome / Completion /
@@ -103,8 +103,7 @@ Orbe が**読む**もの（利用者・スクリプトが立てる）:
 ## 外部依存
 
 - **libghostty** — ghostty の fork（`nakashima-takeo/ghostty`）が固定 SHA で焼いた配布物（fork の Release）を、url と checksum の `binaryTarget` で取り込む。外部契約は [terminal/libghostty](spec/terminal/libghostty.md)。
-- **swift-markdown**（Apache-2.0） — リリースノート（appcast description）の markdown 描画。
-- **swift-cmark** — エディターの整形表示・PR のコメント・ハーネスの本文の Markdown の解析（GFM の拡張を含む）。
+- **swift-cmark** — リリースノート・エディターの整形表示・PR のコメント・ハーネスの本文の Markdown の解析（GFM の拡張を含む）。
 - **WebKit** — エディターの整形表示の描画だけに使う（[editor/rendered](spec/editor/rendered.md)）。Web の閲覧には使わない。
 - **Sparkle**（MIT） — アプリ内アップデート（[platform/update](spec/platform/update.md)）。
 - **git / gh** — サブプロセスとして実行。gh は無くても劣化動作（[palette/worktree](spec/palette/worktree.md)）。

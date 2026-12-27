@@ -40,7 +40,8 @@ struct HarnessReportedEffort: Equatable, Sendable {
     configId = option.id
     value = option.currentValue
     self.options = options.map {
-      HarnessEffortOption(value: $0.value, detail: option.descriptions[$0.value])
+      HarnessEffortOption(
+        value: $0.value, detail: HarnessTextSanitizer.sanitizeOptionalTitle($0.description))
     }
   }
 

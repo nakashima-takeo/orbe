@@ -4,23 +4,35 @@ import XCTest
 @testable import Orbe
 
 extension BranchPullRequestTests {
+  func testAnInitialLookupFailureDoesNotOfferPullRequestCreation() {
+    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
+    answers["feat"] = .gitHub(
+      GitHubBranchRef(repo: me, branch: "feat"), pullRequests: .failure(.reason("")))
+
+    let pullRequest = watch()
+    settled(pullRequest)
+
+    XCTAssertEqual(pullRequest.answer, .unavailable(.failed(.reason(""))))
+    XCTAssertTrue(publishedChecks.isEmpty)
+  }
+
   func testAFailedLookUpKeepsThePullRequestAndHoldsTheReason() throws {
     let pullRequest = try watchAnOpenPullRequest()
     pumpMain(until: { pullRequest.state?.content != nil }, "前提: PR の中身が届く")
     let state = try XCTUnwrap(pullRequest.state)
     let opened = answers["feat"]
+    let ref = GitHubBranchRef(repo: me, branch: "feat")
 
     let failures: [(GitHubBranchPullRequests.Branch, BranchPullRequest.Unavailable)] = [
-      (
-        .gitHub(GitHubBranchRef(repo: me, branch: "feat"), pullRequests: .failure(.rateLimited)),
-        .failed(.rateLimited)
-      ),
+      (.gitHub(ref, pullRequests: .failure(.rateLimited)), .failed(.rateLimited)),
+      (.gitHub(ref, pullRequests: .failure(.reason(""))), .failed(.reason(""))),
       (.unavailable(.unverified), .unverified),
     ]
     for (answer, reason) in failures {
       answers["feat"] = answer
       pullRequest.reload()
       pumpMain(until: { pullRequest.lookupFailure == reason }, "\(reason) を理由に持つ")
+      XCTAssertTrue(pullRequest.isReadingFailed)
       XCTAssertEqual(pullRequest.answer, .pullRequest(state), "\(reason): PR を保つ")
       XCTAssertTrue(state.isWatched, "\(reason): PR の状態を見続ける")
     }

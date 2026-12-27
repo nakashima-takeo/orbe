@@ -161,6 +161,11 @@ extension DesignGallerySnapshotTests {
       paletteSnapshot(preview.render, canvas: stage).environment(\.localization, l10n),
       size: stage,
       name: "palette_settings_harness_prompt_preview.png", dir: dir)
+    let fullStage = NSSize(width: 540, height: 3000)
+    try writePNG(
+      paletteSnapshot(preview.render, canvas: fullStage).environment(\.localization, l10n),
+      size: fullStage,
+      name: "palette_settings_harness_prompt_preview_full.png", dir: dir)
   }
 
   private func seedHarnessGalleryConfig(
@@ -177,6 +182,12 @@ extension DesignGallerySnapshotTests {
       .orbeAppend, file: .claudeMd, agent: .claude, scope: .global)
     try store.setSharedInstructionPolicy(
       .orbeAppend, file: .agentsMd, agent: .claude, scope: .global)
+    try store.setGlobalFallbackPriority(
+      [
+        HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-7", note: "設計・複雑な調査"),
+        HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4"),
+        HarnessFallbackCandidate(kind: .agy, model: "gemini-4-neon", note: "大規模コード読解"),
+      ])
     let initial = HarnessSharedInstructionLoader.loadAll(
       target: repoTarget, config: store.snapshot())
     if let claudeDigest = initial.entries.first(where: { $0.file == .claudeMd })?.digestSHA256 {

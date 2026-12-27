@@ -87,9 +87,9 @@ enum HarnessModelCatalog {
     for option in rawOptions {
       guard HarnessIdentifier.isValidModelName(option.value) else { continue }
       guard seen.insert(option.value).inserted else { continue }
-      let safeValue = HarnessTextSanitizer.sanitizeTitle(option.value, limit: 120)
+      let safeValue = TextSanitizer.sanitizeTitle(option.value, limit: 120)
       guard !safeValue.isEmpty else { continue }
-      let safeName = HarnessTextSanitizer.sanitizeTitle(option.name, limit: 120)
+      let safeName = TextSanitizer.sanitizeTitle(option.name, limit: 120)
       let displayName = safeName.isEmpty ? safeValue : safeName
       result.append(
         HarnessModelCatalogOption(
@@ -122,7 +122,7 @@ enum HarnessModelCatalog {
       return live
     }
 
-    for hub in otherActiveHubs(in: hubRegistry, excluding: activeCurrentHub) {
+    for hub in hubRegistry.orderedActiveHubs(for: kind, excluding: activeCurrentHub) {
       if let live = firstLiveOptions(in: hub, kind: kind, rootFirst: true) {
         return live
       }
@@ -145,24 +145,10 @@ enum HarnessModelCatalog {
     }
     if let live = firstLiveOptions(in: hub, kind: kind, rootFirst: true) { return live.options }
     guard let hubRegistry else { return [] }
-    for other in otherActiveHubs(in: hubRegistry, excluding: hub) {
+    for other in hubRegistry.orderedActiveHubs(for: kind, excluding: hub) {
       if let live = firstLiveOptions(in: other, kind: kind, rootFirst: true) { return live.options }
     }
     return sanitizeOptions(from: hubRegistry.cachedModelChoice(for: kind))
-  }
-
-  @MainActor
-  private static func otherActiveHubs(
-    in hubRegistry: HarnessHubRegistry, excluding excluded: HarnessHub?
-  ) -> [HarnessHub] {
-    hubRegistry.activeHubs
-      .filter { !$0.closing && $0 !== excluded }
-      .sorted { lhs, rhs in
-        if lhs.updatedAt != rhs.updatedAt {
-          return lhs.updatedAt > rhs.updatedAt
-        }
-        return lhs.conversationId < rhs.conversationId
-      }
   }
 
   static func snapshot(

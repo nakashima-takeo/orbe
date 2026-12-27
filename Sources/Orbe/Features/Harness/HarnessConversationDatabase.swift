@@ -213,9 +213,10 @@ final class HarnessConversationDatabase {
 
   func deleteConversation(id: String) throws {
     try db.run("DELETE FROM conversations WHERE id = ?", [.text(id)])
+    try deleteConversationDraftData(conversationId: id)
   }
 
-  func pruneClosedConversations(holding: Set<String>, limit: Int) throws -> Int {
+  func pruneClosedConversations(holding: Set<String>, limit: Int) throws -> [UUID] {
     let cap = max(0, limit)
     let closedIds = try db.select(
       """
@@ -224,11 +225,14 @@ final class HarnessConversationDatabase {
       ORDER BY closed_at DESC, updated_at DESC, id DESC
       """,
       [.text(HarnessConversationOrigin.manual.rawValue)]
-    ) { $0.text(at: 0) ?? "" }
+    ) { row in
+      guard let id = row.uuid(at: 0) else { throw Self.corrupt("invalid conversation id") }
+      return id
+    }
 
     var kept = 0
-    var toDelete: [String] = []
-    for id in closedIds where !holding.contains(id) {
+    var toDelete: [UUID] = []
+    for id in closedIds where !holding.contains(id.uuidString) {
       if kept < cap {
         kept += 1
       } else {
@@ -236,9 +240,9 @@ final class HarnessConversationDatabase {
       }
     }
     for id in toDelete {
-      try db.run("DELETE FROM conversations WHERE id = ?", [.text(id)])
+      try deleteConversation(id: id.uuidString)
     }
-    return toDelete.count
+    return toDelete
   }
 
   func appendInputHistory(cwd: String, text: String, createdAt: Date, limit: Int) throws -> Bool {

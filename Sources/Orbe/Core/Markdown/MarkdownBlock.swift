@@ -119,9 +119,6 @@ protocol MarkdownLinkResolver {
 extension MarkdownLinkResolver {
   mutating func beginInlineContainer() {}
   mutating func resolveInlineCode(_ code: String) -> Link? { nil }
-  mutating func detectLinks(
-    in text: String, continuesBefore: Bool, continuesAfter: Bool
-  ) -> [(range: Range<String.Index>, link: Link)] { [] }
 }
 
 enum MarkdownParser {

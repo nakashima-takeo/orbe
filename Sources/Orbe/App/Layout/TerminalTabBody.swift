@@ -3,6 +3,7 @@ import OrbeSessionLog
 
 final class TerminalTabBody {
   let tabId: Int
+  let openedByJob: Bool
   let terminal: SurfaceScrollView
   var surface: SurfaceView { terminal.surfaceView }
 
@@ -29,8 +30,11 @@ final class TerminalTabBody {
 
   private let resumeSpawn: WorkspaceTab.ResumeSpawn?
 
-  init(tabId: Int, cwd: String, command: String? = nil, env: [String: String] = [:]) {
+  init(
+    tabId: Int, cwd: String, command: String? = nil, env: [String: String] = [:], openedByJob: Bool
+  ) {
     self.tabId = tabId
+    self.openedByJob = openedByJob
     resumeSpawn = nil
     terminal = SurfaceScrollView(surfaceView: SurfaceView(frame: .zero, cwd: cwd))
     surface.initialCommand = command
@@ -38,9 +42,11 @@ final class TerminalTabBody {
   }
 
   init(
-    tabId: Int, cwd: String, agent: AgentSession?, resumeSpawn: @escaping WorkspaceTab.ResumeSpawn
+    tabId: Int, cwd: String, agent: AgentSession?, openedByJob: Bool,
+    resumeSpawn: @escaping WorkspaceTab.ResumeSpawn
   ) {
     self.tabId = tabId
+    self.openedByJob = openedByJob
     self.resumeSpawn = resumeSpawn
     terminal = SurfaceScrollView(surfaceView: SurfaceView(frame: .zero, cwd: cwd))
     if let agent, agent.sessionId != nil { agentSlot = .dormant(agent) }
@@ -123,7 +129,7 @@ final class TerminalTabBody {
     .terminal(
       cwd: cwd,
       agent: agentSlot.session.flatMap { $0.sessionId != nil ? $0 : nil },
-      explicitTitle: explicitTitle)
+      openedByJob: openedByJob, explicitTitle: explicitTitle)
   }
 
   private func identity(of slot: AgentSlot) -> SessionEvent.Agent? {

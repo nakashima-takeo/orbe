@@ -33,6 +33,31 @@ extension HarnessACPConnectionTests {
     pumpMain(until: { conn.latestQuotaStatus == status })
   }
 
+  func testInitialClaudeRateLimitsKeepLatestValueInTypeOrderUntilCommit() throws {
+    let conn = try HarnessTestSupport.awaitResult {
+      try await HarnessACPConnection.start(
+        HarnessTestSupport.makeOptions(), events: HarnessTestSupport.makeEvents())
+    }
+    defer { HarnessTestSupport.closeConnection(conn) }
+    _ = try HarnessTestSupport.awaitResult {
+      try await conn.prompt(
+        """
+        !claude-rate-limit seven_day_opus 0.2 1900000000
+        !claude-rate-limit five_hour 0.3 1900000000
+        !claude-rate-limit seven_day_opus 0.9 1900000000
+        """)
+    }
+    let signals = conn.initialQuotaSignals(for: .claude, committing: false)
+    let limits = signals.compactMap { signal -> HarnessACPClaudeRateLimit? in
+      guard case .claudeRateLimitReceived(let limit) = signal else { return nil }
+      return limit
+    }
+    XCTAssertEqual(limits.map(\.rateLimitType), ["five_hour", "seven_day_opus"])
+    XCTAssertEqual(limits.map(\.utilization), [0.3, 0.9])
+    XCTAssertEqual(conn.initialQuotaSignals(for: .claude, committing: true), signals)
+    XCTAssertTrue(conn.initialQuotaSignals(for: .claude, committing: false).isEmpty)
+  }
+
   func testQuotaStatusUpdateNotificationIsDeliveredAndRetained() throws {
     let received = LockedBox<[HarnessACPQuotaStatus]>([])
     let conn = try HarnessTestSupport.awaitResult {

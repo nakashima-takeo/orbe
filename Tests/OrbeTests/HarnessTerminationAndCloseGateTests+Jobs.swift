@@ -35,9 +35,9 @@ extension HarnessTerminationAndCloseGateTests {
 
   func testRemovingAWorkspaceRightAfterLaunchWaitsUntilItsJobsAreKnown() throws {
     let wc = try restoreWorkspaces(
-      ["kept", "target"].map {
+      ["target", "kept"].map {
         WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
-      })
+      }, active: 1)
     defer { wc.finalizeHarnessForTermination() }
     let index = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "target" })
     let target = wc.workspaces[index].id
@@ -49,19 +49,48 @@ extension HarnessTerminationAndCloseGateTests {
     }
     pumpMain(until: { isRegistered }, "前提: ジョブを登録できている")
     before.close()
+    wc.showWorkspacePalette()
+    nextTurn()
     let runner = launchJobRunner(wc)
     defer { runner.close() }
     wc.connectJobs(runner)
 
     XCTAssertEqual(runner.phase, .preparing, "前提: ジョブの数がまだ分からない")
-    wc.closeWorkspace(index, origin: .gesture)
+    try wc.requestWorkspaceCloseFromPalette("target")
+    try wc.assertCloseSelected(for: "target")
 
     pumpMain(until: { wc.window.attachedSheet != nil }, "確認が出ない")
+    try wc.assertCloseSelected(for: "target")
     XCTAssertEqual(runner.jobCount(in: target), 1, "確認するまで、ジョブを消さない")
     wc.window.endSheet(
       try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
     XCTAssertFalse(wc.workspaces.contains { $0.id == target })
     XCTAssertEqual(runner.jobCount(in: target), 0)
+    try wc.assertActiveWorkspaceSelected()
+  }
+
+  func testConfirmingAnExternallyRemovedWorkspaceRefocusesTheListWithoutRemovingAnother() throws {
+    let wc = try restoreWorkspaces(
+      ["main", "target", "other"].map {
+        WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
+      })
+    defer { wc.finalizeHarnessForTermination() }
+    let target = wc.workspaces[1].id
+    wc.jobsToConfirm = { _ in .init(registered: 1) }
+    wc.showWorkspacePalette()
+    try wc.requestWorkspaceCloseFromPalette("target")
+    let sheet = try XCTUnwrap(wc.window.attachedSheet)
+
+    _ = try wc.controlRemoveWorkspace(workspaceId: target).get()
+    nextTurn()
+    let render = try XCTUnwrap(wc.model.workspacePalette?.render)
+    XCTAssertNil(render.breadcrumb)
+    wc.window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+
+    try wc.assertWorkspacePaletteRefocused()
+    XCTAssertTrue(render.fieldVisible)
+    XCTAssertNil(render.breadcrumb)
+    XCTAssertEqual(wc.regularWorkspaces.map(\.name), ["main", "other"])
   }
 
   func testAnAgentOfAJobIsConfirmedOnceAndStopsWithItsWorkspace() throws {

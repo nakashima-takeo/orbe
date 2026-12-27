@@ -1,0 +1,134 @@
+import AppKit
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+extension HarnessStreamSpacingTests {
+  func testTightListWidensOnlyAroundItemsHoldingMoreThanText() {
+    let paragraph = block("段落")
+    let code = block("```\nlet x = 1\n```")
+    let paragraphGap = gap(after: paragraph, before: paragraph)
+    let textItem = listItem([paragraph])
+    let tightGap = listItemGaps(of: bulletList(isTight: true, [textItem, textItem]))[0]
+
+    let nestedTextItem = listItem([
+      paragraph, .list(bulletList(isTight: true, [textItem, textItem])),
+    ])
+    XCTAssertEqual(
+      listItemGaps(of: bulletList(isTight: true, [textItem, nestedTextItem, textItem])),
+      [tightGap, tightGap],
+      "文だけの詰めた入れ子を持つ項目は詰めたまま")
+
+    let wideItems = [
+      listItem([paragraph, code, paragraph]),
+      listItem([paragraph, paragraph]),
+      listItem([paragraph, block("### 見出し")]),
+      listItem([paragraph, block("---")]),
+      listItem([paragraph, .list(bulletList(isTight: false, [textItem, textItem]))]),
+      listItem([
+        paragraph,
+        .list(bulletList(isTight: true, [listItem([paragraph, code]), textItem])),
+      ]),
+    ]
+    for wideItem in wideItems {
+      XCTAssertEqual(
+        listItemGaps(
+          of: bulletList(isTight: true, [textItem, textItem, wideItem, textItem, textItem])),
+        [tightGap, paragraphGap, paragraphGap, tightGap],
+        "文と詰めた入れ子のほかを含む項目は前後だけを段落間と同じに広げる")
+    }
+  }
+
+  func testTurnJumpLandsOnTurnCardBodyAndVisibilityExcludesSeparatorGap() throws {
+    enableSwiftUIAccessibility()
+    let filler = (0..<12).map { "長い本文の段落 \($0) です。" }.joined(separator: "\n\n")
+    let entries: [HarnessEntry] = [
+      human("ジャンプ元の発話"),
+      .message(text: filler),
+      human("ジャンプ先の発話"),
+      .message(text: filler),
+      human("最後の予備発話"),
+      .message(text: filler),
+    ]
+
+    for percent in [100, 200] {
+      let model = HarnessStreamModel.preview(
+        screenMode: .stream(banner: nil),
+        sessions: [DesignSceneFixtures.harnessLiveSession("s1", seq: 1, state: .idle)],
+        entriesBySession: ["s1": entries])
+      let window = mountStream(
+        model, zoom: HarnessTextZoom(percent: percent), size: NSSize(width: 680, height: 360),
+        reduceMotion: true, offscreen: true)
+      defer { window.contentView = nil }
+
+      let scrollView = try XCTUnwrap(
+        allSubviews(NSScrollView.self, in: window.contentView).first {
+          $0.enclosingScrollView == nil
+        })
+      let viewportTopY = scrollView.convert(scrollView.bounds, to: nil).maxY
+
+      model.jumpToTurn(index: 1)
+      pumpMain(
+        until: {
+          window.contentView?.layoutSubtreeIfNeeded()
+          return model.sessionStates["s1"]?.scrollRequest == nil
+            && self.userCardTopYIfPresent(of: "ジャンプ先の発話", in: window) != nil
+        },
+        timeout: 2.0,
+        "\(percent)% ジャンプ先の発話カードが実体化される")
+      for _ in 0..<4 { flush(window) }
+
+      let cardTopY = try userCardTopY(of: "ジャンプ先の発話", in: window)
+      XCTAssertEqual(
+        viewportTopY - cardTopY, 0, accuracy: 4,
+        "\(percent)% ターンジャンプは区切り余白を含めず発話カード本体の上端に着地する")
+      if percent == 200 {
+        try assertVisibilityExcludesSeparatorGap(
+          in: model, cardTopY: cardTopY, scrollView: scrollView, window: window)
+      }
+    }
+  }
+
+  private func assertVisibilityExcludesSeparatorGap(
+    in model: HarnessStreamModel,
+    cardTopY: CGFloat,
+    scrollView: NSScrollView,
+    window: NSWindow
+  ) throws {
+    let previousAnswerId = model.displayedItems[1].id
+    let turnId = model.displayedTurnAnchorIDs[1]
+    let tracker = model.scrollTracker(for: "s1")
+    let document = try XCTUnwrap(scrollView.documentView)
+    let cardTopInDocument = document.convert(NSPoint(x: 0, y: cardTopY), from: nil).y
+    let clipView = scrollView.contentView
+    let viewportHeight = clipView.bounds.height
+
+    let insideGapOnlyY = cardTopInDocument - viewportHeight - 30
+    XCTAssertTrue(
+      tracker.visibleItemIDs.contains(turnId),
+      "前提: ターンジャンプ直後は対象発話項目が可視")
+    clipView.scroll(to: NSPoint(x: 0, y: max(0, insideGapOnlyY)))
+    scrollView.reflectScrolledClipView(clipView)
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return !tracker.visibleItemIDs.contains(turnId)
+          && tracker.visibleItemIDs.contains(previousAnswerId)
+      },
+      timeout: 1.5,
+      "200% 区切り余白だけが画面下端に入った状態では次発話項目を可視にせず前の回答は可視を保つ")
+
+    let previousBodyExitedY = cardTopInDocument - 40
+    clipView.scroll(to: NSPoint(x: 0, y: max(0, previousBodyExitedY)))
+    scrollView.reflectScrolledClipView(clipView)
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return !tracker.visibleItemIDs.contains(previousAnswerId)
+          && tracker.visibleItemIDs.contains(turnId)
+      },
+      timeout: 1.5,
+      "200% 前の回答の下余白だけが画面上端に残っても前の回答を可視にせず、次発話本体を可視にする")
+  }
+}

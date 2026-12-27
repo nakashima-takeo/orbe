@@ -58,7 +58,7 @@ final class DecorTests: XCTestCase {
     XCTAssertEqual(WhitespaceRuns.runs(in: "a  b \r".utf16), [1..<3, 4..<5])
   }
 
-  private func urls(_ line: String, schemes: LinkDetector.Schemes = .all) -> [String] {
+  func urls(_ line: String, schemes: LinkDetector.Schemes = .all) -> [String] {
     LinkDetector.links(in: line, schemes: schemes).map(\.raw)
   }
 
@@ -133,6 +133,18 @@ final class DecorTests: XCTestCase {
     XCTAssertEqual(urls("https://a.b/c?x=1;"), ["https://a.b/c?x=1"])
     XCTAssertEqual(urls("'https://a.b/c'"), ["https://a.b/c"])
     XCTAssertEqual(urls("https://a.b/c!?:,"), ["https://a.b/c"])
+    XCTAssertEqual(
+      urls(
+        "https://a.b/c)https://d.e/f http://[::1]:8080/a https://example.org/search?a[0]=1"),
+      [
+        "https://a.b/c", "https://d.e/f", "http://[::1]:8080/a",
+        "https://example.org/search?a[0]=1",
+      ],
+      "未対応の閉じ括弧で走査を打ち切り後続 URL を分離し、均衡した角括弧は保持する")
+    XCTAssertEqual(
+      urls("https://a.b/c_d_ https://a.b/c* https://a.b/c~ https://a.b/c&gt;"),
+      ["https://a.b/c_d_", "https://a.b/c*", "https://a.b/c~", "https://a.b/c&gt"],
+      "エディター面の links は Markdown デリミタや HTML 実体参照名を削らない")
   }
 
   func testLinkRangesAreUTF16OffsetsWithinTheLine() {
@@ -142,5 +154,176 @@ final class DecorTests: XCTestCase {
     XCTAssertEqual(
       urls("https://例.jp/パス"), ["https://例.jp/パス"],
       "非 ASCII 文字も符号化せず元記述文字列のまま返す")
+  }
+
+  func testJapaneseDelimitersCaseInsensitiveSchemesAndMailto() {
+    let japanese =
+      "参照（https://example.org/path）。「https://example.org/q」"
+      + "とhttps://example.org/a、https://example.org/b（補足）"
+    XCTAssertEqual(
+      urls(japanese),
+      [
+        "https://example.org/path", "https://example.org/q",
+        "https://example.org/a", "https://example.org/b",
+      ])
+    XCTAssertEqual(
+      urls("https://ja.wikipedia.org/wiki/日本語 と (https://en.wikipedia.org/wiki/Foo_(bar))"),
+      [
+        "https://ja.wikipedia.org/wiki/日本語", "https://en.wikipedia.org/wiki/Foo_(bar)",
+      ])
+    let mixedSchemes =
+      "HTTPS://example.org/path MAILTO:support@example.com "
+      + "mailto:a@b.jp?subject=hi support@example.com "
+      + "mailto:foo mailto:@b.com mailto:a@ mailto:?subject=a@b.com x-mailto:a@b.com"
+    XCTAssertEqual(
+      urls(mixedSchemes, schemes: [.web, .mailto]),
+      [
+        "HTTPS://example.org/path", "MAILTO:support@example.com", "mailto:a@b.jp?subject=hi",
+      ])
+    XCTAssertEqual(
+      urls("FILE:///tmp/a.txt https://\u{0301}a file://\u{0301}/a", schemes: .all), [],
+      "file:// は小文字固定とし、スキーム直後に結合文字が続く場合は検出しない")
+    XCTAssertEqual(
+      urls("mailto:support@example.com", schemes: .all), [],
+      ".all 単独では既存の契約通り mailto: を検出しない")
+    XCTAssertTrue(LinkDetector.mayContainLinks("MAILTO:a@b.com".utf16, schemes: [.web, .mailto]))
+    XCTAssertTrue(LinkDetector.mayContainLinks("mmailto:a@b.com".utf16, schemes: .mailto))
+    XCTAssertFalse(LinkDetector.mayContainLinks("http://example.org".utf16, schemes: .mailto))
+    XCTAssertFalse(LinkDetector.mayContainLinks("mailto:a@b.com".utf16, schemes: .all))
+    XCTAssertFalse(LinkDetector.mayContainLinks("https://example.org".utf16, schemes: []))
+  }
+
+  func testMailtoRecipientCommaSeparatesFollowingURLs() {
+    let schemes: LinkDetector.Schemes = [.web, .file, .mailto]
+    XCTAssertEqual(
+      urls("mailto:help@example.com,https://example.org/a", schemes: schemes),
+      ["mailto:help@example.com", "https://example.org/a"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com,b@example.com", schemes: schemes),
+      ["mailto:a@example.com,b@example.com"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com,b@example.com.", schemes: schemes),
+      ["mailto:a@example.com,b@example.com"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com,b@example.com?subject=a;b", schemes: schemes),
+      ["mailto:a@example.com,b@example.com?subject=a;b"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com?body=https://example.org/a", schemes: schemes),
+      ["mailto:a@example.com?body=https://example.org/a"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com?body=x,https://example.org/a", schemes: schemes),
+      ["mailto:a@example.com?body=x,https://example.org/a"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com,mailto:b@example.com", schemes: schemes),
+      ["mailto:a@example.com", "mailto:b@example.com"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com,b@example.com,https://example.org/a", schemes: schemes),
+      ["mailto:a@example.com,b@example.com", "https://example.org/a"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com,file:///tmp/a.txt", schemes: schemes),
+      ["mailto:a@example.com", "file:///tmp/a.txt"])
+  }
+}
+
+extension DecorTests {
+  func testMailtoRecipientBoundariesAndLinearScaling() {
+    let schemes: LinkDetector.Schemes = [.web, .file, .mailto]
+    XCTAssertEqual(
+      urls("mailto:help@example.org,./docs/help.md", schemes: schemes),
+      ["mailto:help@example.org"])
+    XCTAssertEqual(
+      urls("mailto:help@example.org;https://example.org/help", schemes: schemes),
+      ["mailto:help@example.org", "https://example.org/help"])
+    XCTAssertEqual(
+      urls("mailto:help@example.org;./docs/help.md", schemes: schemes),
+      ["mailto:help@example.org"])
+    XCTAssertEqual(
+      urls("mailto:help@example.org,https://user@example.org/a", schemes: schemes),
+      ["mailto:help@example.org", "https://user@example.org/a"])
+    XCTAssertEqual(
+      urls("mailto:help@example.org,a@b.swift:12", schemes: schemes),
+      ["mailto:help@example.org"])
+    XCTAssertEqual(
+      urls("mailto:help@example.org,", schemes: schemes),
+      ["mailto:help@example.org"])
+    XCTAssertEqual(
+      urls(
+        "mailto:a@b/c mailto:a@b@c mailto:a@b\\c mailto:a@b:12 mailto:,a@b.com",
+        schemes: schemes),
+      [])
+
+    let manyRecipients =
+      "mailto:" + Array(repeating: "a@example.com", count: 5_000).joined(separator: ",")
+    XCTAssertEqual(urls(manyRecipients, schemes: schemes), [manyRecipients])
+  }
+
+  func testMailtoDomainLiteralsAndTrailingPunctuationLookahead() {
+    let schemes: LinkDetector.Schemes = [.web, .file, .mailto]
+    XCTAssertEqual(
+      urls("mailto:user@%5BIPv6:2001:db8::1%5D", schemes: schemes),
+      ["mailto:user@%5BIPv6:2001:db8::1%5D"])
+    XCTAssertEqual(
+      urls("mailto:user@[IPv6:2001:db8::1]", schemes: schemes),
+      ["mailto:user@[IPv6:2001:db8::1]"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com,user@%5BIPv6:2001:db8::1%5D?subject=hi", schemes: schemes),
+      ["mailto:a@example.com,user@%5BIPv6:2001:db8::1%5D?subject=hi"])
+    XCTAssertEqual(
+      urls("mailto:user@%5bIPv6:2001:db8::1%5d", schemes: schemes),
+      ["mailto:user@%5bIPv6:2001:db8::1%5d"])
+    XCTAssertEqual(
+      urls(
+        "mailto:user@%5B%5D mailto:user@[] mailto:user@[IPv6:2001:db8::1]:12"
+          + " mailto:user@%5BIPv6:2001:db8::1%5D:12",
+        schemes: schemes),
+      [])
+    XCTAssertEqual(
+      urls("mailto:help@example.org,bad@addr:?subject=hello", schemes: schemes),
+      ["mailto:help@example.org"])
+    XCTAssertEqual(
+      urls("mailto:help@example.org,bad@addr:,foo", schemes: schemes),
+      ["mailto:help@example.org,bad@addr"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com,b@example.com.", schemes: schemes),
+      ["mailto:a@example.com,b@example.com"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com,b@example.com;https://example.org/a", schemes: schemes),
+      ["mailto:a@example.com,b@example.com", "https://example.org/a"])
+  }
+
+  func testMailtoSinglePassBoundariesAndAdversarialScaling() {
+    let schemes: LinkDetector.Schemes = [.web, .file, .mailto]
+    let trailingCases: [(String, [String])] = [
+      ("'mailto:a@example.org,b@[127.0.0.1]', 次の項目", ["mailto:a@example.org,b@[127.0.0.1]"]),
+      (
+        "'mailto:a@example.org,b@[127.0.0.1]',c@example.org", ["mailto:a@example.org,b@[127.0.0.1]"]
+      ),
+      (
+        "mailto:help@example.org,b@.,https://example.org",
+        ["mailto:help@example.org", "https://example.org"]
+      ),
+      ("mailto:help@example.org,b@.,c@example.org", ["mailto:help@example.org"]),
+      ("mailto:a@.", []),
+      (
+        "mailto:a@example.com,b@example.com.,https://example.org",
+        ["mailto:a@example.com,b@example.com", "https://example.org"]
+      ),
+      (
+        "mailto:a@example.com,b@example.com.,c@example.com",
+        ["mailto:a@example.com,b@example.com.,c@example.com"]
+      ),
+      ("mailto:a@example.org,b@[127.0.0.1].,", ["mailto:a@example.org,b@[127.0.0.1]"]),
+      ("mailto:a@example.org,b@example.org'?,next", ["mailto:a@example.org,b@example.org'?,next"]),
+      ("mailto:a@(b,c@[127.0.0.1])", ["mailto:a@(b"]),
+    ]
+    for (input, expected) in trailingCases {
+      XCTAssertEqual(urls(input, schemes: schemes), expected, input)
+    }
+
+    let expectedMany = Array(repeating: "mailto:a@b.com", count: 2_000)
+    for separator in [",=", ",(", ",x@["] {
+      let adversarial = expectedMany.joined(separator: separator)
+      XCTAssertEqual(urls(adversarial, schemes: schemes), expectedMany, separator)
+    }
   }
 }

@@ -10,11 +10,13 @@ enum HarnessProcessState: Equatable, Sendable {
 struct HarnessInboxItem: Equatable, Sendable {
   let delivery: HarnessDelivery
   var startsTurn: Bool
+  var recoveredConnectionToken: UInt64?
 }
 
 @MainActor
 protocol HarnessSessionHost: AnyObject {
   var isClosing: Bool { get }
+  var onQuotaModelHintsSourceChanged: (@MainActor () -> Void)? { get }
   var cwd: String { get }
   var approvalPolicy: HarnessApprovalPolicy { get }
   var approvalPolicyRevision: UInt64 { get }
@@ -24,6 +26,7 @@ protocol HarnessSessionHost: AnyObject {
   var contextProvider: HarnessContextProvider { get }
   var relayBinaryPath: String? { get }
   var processTiming: HarnessProcess.Timing { get }
+  var originEnvironment: [String: String] { get }
   var processRecorder: HarnessProcessRecorder? { get }
   var now: () -> Date { get }
   var monotonicNow: () -> TimeInterval { get }
@@ -60,55 +63,6 @@ protocol HarnessSessionHost: AnyObject {
 
 @MainActor
 final class HarnessSession {
-  struct Config {
-    let id: String
-    let seq: Int
-    let kind: HarnessAgentKind
-    let parent: HarnessSession?
-    let roleIdentity: HarnessRoleIdentity?
-    let requestedInitialModel: String?
-    let requestedInitialModelMode: HarnessACPInitialModelMode
-    let restoredModel: String?
-    let resumedModelMode: HarnessACPInitialModelMode
-    let restoredAgentSessionId: String?
-    let restoredEntries: [HarnessEntry]
-    let effort: HarnessEffortChoice?
-    let initialRoleDefinition: HarnessRoleDefinition?
-    let autoFallbackDisabled: Bool
-
-    init(
-      id: String,
-      seq: Int,
-      kind: HarnessAgentKind,
-      parent: HarnessSession?,
-      roleIdentity: HarnessRoleIdentity?,
-      requestedInitialModel: String?,
-      requestedInitialModelMode: HarnessACPInitialModelMode = .required,
-      restoredModel: String?,
-      resumedModelMode: HarnessACPInitialModelMode = .fallbackToCurrent,
-      restoredAgentSessionId: String?,
-      restoredEntries: [HarnessEntry],
-      effort: HarnessEffortChoice? = nil,
-      initialRoleDefinition: HarnessRoleDefinition?,
-      autoFallbackDisabled: Bool = false
-    ) {
-      self.id = id
-      self.seq = seq
-      self.kind = kind
-      self.parent = parent
-      self.roleIdentity = roleIdentity
-      self.requestedInitialModel = requestedInitialModel
-      self.requestedInitialModelMode = requestedInitialModelMode
-      self.restoredModel = restoredModel
-      self.resumedModelMode = resumedModelMode
-      self.restoredAgentSessionId = restoredAgentSessionId
-      self.restoredEntries = restoredEntries
-      self.effort = effort
-      self.initialRoleDefinition = initialRoleDefinition
-      self.autoFallbackDisabled = autoFallbackDisabled
-    }
-  }
-
   let id: String
   let seq: Int
   var kind: HarnessAgentKind
@@ -125,7 +79,10 @@ final class HarnessSession {
   let requestedInitialModelMode: HarnessACPInitialModelMode
   let resumedModelMode: HarnessACPInitialModelMode
   var initialRoleDefinition: HarnessRoleDefinition?
-  var currentModel: String?
+  var currentModel: String? {
+    didSet { if oldValue != currentModel { currentModelRevision &+= 1 } }
+  }
+  var currentModelRevision: UInt64 = 0
   let initialEffort: HarnessEffortChoice?
   var desiredEffort: String?
   var agentSessionId: String?
@@ -217,7 +174,13 @@ final class HarnessSession {
   var currentTranscriptExcludedTools: Set<String> {
     mcpServer?.transcriptExcludedToolNameSet ?? []
   }
-  var currentModelChoice: HarnessModelChoice? { connection?.modelChoice() ?? latestModelChoice }
+  var currentModelChoice: HarnessModelChoice? {
+    guard let choice = connection?.modelChoice(), choice.isAuthoritative else {
+      return latestModelChoice
+    }
+    return choice
+  }
+
   var cliCommands: [HarnessCLICommand] {
     kind.cliCommands(
       from: connection?.latestAvailableCommands ?? host?.storedCommands(for: kind) ?? [])

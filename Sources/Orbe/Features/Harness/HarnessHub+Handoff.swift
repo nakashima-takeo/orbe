@@ -10,12 +10,13 @@ struct SessionHandoffSpec {
   let contextEntryLimit: Int?
   let inProgressTurnHint: Bool
   let recoveryGeneration: UInt64?
-  let verifyQuota: HarnessQuotaVerifier?
+  let quotaVerifier: HarnessQuotaVerifier?
 }
 
 enum SessionHandoffOutcome: Equatable {
   case switched(kind: HarnessAgentKind, model: String?)
-  case quotaStillExhausted
+  case notSelected
+  case aborted
   case rejected(String)
 }
 
@@ -73,7 +74,7 @@ extension HarnessHub {
         session: root, targetKind: targetKind, initialModel: initialModel,
         initialModelMode: initialModelMode, trigger: .manual, reasonMeta: nil,
         contextEntryLimit: nil, inProgressTurnHint: false, recoveryGeneration: nil,
-        verifyQuota: nil))
+        quotaVerifier: nil))
     switch outcome {
     case .switched(let kind, let model):
       if origin == .manual {
@@ -83,7 +84,7 @@ extension HarnessHub {
         }
       }
       return .switched(kind: kind, model: model)
-    case .quotaStillExhausted:
+    case .notSelected, .aborted:
       resumePausedRecoveryWait(root)
       return .rejected(Self.handoffCancelledMessage(root))
     case .rejected(let reason):
@@ -164,16 +165,16 @@ extension HarnessHub {
         await session.abandonHandoff(established)
         return settleRejectedHandoff(attempt, reason: Self.handoffCancelledMessage(session))
       }
-      if let verifyQuota = attempt.spec.verifyQuota {
-        let verified = await verifyQuota(established.connection)
+      if let quotaVerifier = attempt.spec.quotaVerifier {
+        let result = await quotaVerifier.verify(established.connection)
+        guard result == .verified else {
+          await session.abandonHandoff(established)
+          notify(.sessionsChanged)
+          return result == .aborted ? .aborted : .notSelected
+        }
         guard canCommitHandoff(attempt, established: established) else {
           await session.abandonHandoff(established)
           return settleRejectedHandoff(attempt, reason: Self.handoffCancelledMessage(session))
-        }
-        guard verified else {
-          await session.abandonHandoff(established)
-          notify(.sessionsChanged)
-          return .quotaStillExhausted
         }
       }
       return commitHandoff(attempt, established: established)
@@ -202,6 +203,7 @@ extension HarnessHub {
       && session.connection === attempt.oldConn && session.connectionToken == attempt.oldToken
       && attempt.oldConn?.hasExited != true && !established.connection.hasExited
       && approvalPolicyRevision == established.prepared.approvalPolicyRevision
+      && attempt.spec.quotaVerifier?.isCurrent() != false
       && attempt.spec.recoveryGeneration.map { session.recoveryWait?.generation == $0 } ?? true
   }
 
@@ -244,6 +246,7 @@ extension HarnessHub {
     }
     recordModelChoice(committed.choice, for: session.kind)
     recordOpeningEffort(of: session)
+    if attempt.fromKind == .claude { onQuotaModelHintsSourceChanged?() }
     recordAvailableCommands(of: session)
     notify(.contextUsageChanged(sessionId: session.id, usage: nil))
     if newConn.info.supportsQuota {
@@ -275,6 +278,7 @@ extension HarnessHub {
     }
     notify(.sessionsChanged)
     session.reconcile()
+    if attempt.spec.quotaVerifier?.isCurrent() == false { return .aborted }
     return .rejected(reason)
   }
 }

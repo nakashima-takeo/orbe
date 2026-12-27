@@ -270,9 +270,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
       XCTAssertNotEqual(wsOne.messageText, wsMany.messageText)
       XCTAssertTrue(wsMany.messageText.contains("2"), "複数件は %lld が展開される: \(wsMany.messageText)")
       XCTAssertFalse(wsMany.messageText.contains("%lld"), "未展開書式を残さない")
-      let stash = HarnessCloseGate.stashAlert(count: 3, language: language)
-      XCTAssertTrue(stash.messageText.contains("3"), "失う件数を示す: \(stash.messageText)")
-      for alert in [tabAlert, wsOne, wsMany, stash] {
+      for alert in [tabAlert, wsOne, wsMany] {
         XCTAssertEqual(alert.buttons.count, 2)
         XCTAssertTrue(alert.buttons[0].hasDestructiveAction)
         XCTAssertEqual(alert.buttons[1].keyEquivalent, "\u{1b}", "Esc はキャンセル")

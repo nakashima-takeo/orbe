@@ -322,6 +322,12 @@ extension HarnessStreamModel {
     submit(.composer(composer.draft))
   }
 
+  @discardableResult
+  func flushComposerDraftForPersistence() -> String? {
+    focusCoordinator.composerTextView?.confirmComposition()
+    return composer.flushPendingDraftForPersistence()
+  }
+
   func canSubmit(hasText: Bool, text: @autoclosure () -> String) -> Bool {
     canCompose && hasText
       && !(hasActiveInquiry && HarnessSlashCommandParser.parseModelCommand(text()) != nil)
