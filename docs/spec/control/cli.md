@@ -71,7 +71,7 @@ updated: 2026-12-27
 - `orb harness priority list [--json]` … アプリ全体の優先順を、1 行 1 候補の `順位 CLI モデル 用途メモ` のタブ区切りで出す（メモが無ければ `-`）。未設定なら何も出さない。
 - `orb harness priority set <cli>:<model>... [--json]` … 優先順を、渡した候補の並びへ置き換える。候補は最初の `:` で CLI 名とモデル名に分ける。候補はメモなしになる。
 - `orb harness priority set (--file <path> | --stdin) [--json]` … 優先順を、JSON の配列 `[{"cli", "model", "note"?}]` で置き換える。空の配列は解除（`unset: priority`）。候補の引数・`--file`・`--stdin` のどれか 1 つだけを渡す。どれも無い・2 つ以上・読めない・配列でないは usage エラー（exit 2）、要素の誤りは制御 API の拒否（exit 1）。
-- `orb harness priority note <cli>:<model> (--text <note> | --stdin | --clear) [--json]` … 優先順にある候補 1 つの用途メモを書き換える（`--clear` は消す）。`--text`・`--stdin`・`--clear` のちょうど 1 つを渡す（違えば exit 2）。`--stdin` は末尾の改行を 1 つだけ除く（`echo` の出力をそのまま渡せるように）。残った改行は制御 API が拒否する。保存した値を `ok: <cli>:<model>` とメモのタブ区切りで、メモが無くなれば `cleared: <cli>:<model>` を出す。
+- `orb harness priority note <cli>:<model> (--text <note> | --stdin | --clear) [--json]` … 優先順にある候補 1 つの用途メモを書き換える。`--text`・`--stdin`・`--clear` のうち 1 つだけを指定する（違反時は exit 2）。`--stdin` は末尾の改行（`\r\n` または `\n`）を最大 1 つ除き、残った改行は制御 API が拒否する。0 バイト・改行 1 つのみ・空白のみの標準入力は `--clear` と同じくメモを削除し、`cleared: <cli>:<model>` を出力する（exit 0）。保存時は `ok: <cli>:<model>` と保存したメモをタブ区切りで出力する。
 - `orb harness priority unset [--json]` … 優先順を消す。
 - `orb harness trust list [--json]` … 信頼の記録を `種別 パス 信頼した時刻` のタブ区切りで出す。workspace の場所を根拠にした信頼は含めない。
 - `orb harness trust revoke <absPath> [--kind <git|directory>] [--json]` … 信頼を取り消す。`trust list` のパスも、削除済みのリポジトリのディレクトリも渡せる。渡したディレクトリに信頼がなお効いていれば（`stillTrustedScope`）、人間向け出力に、そのスコープを 1 行添える。別種のスコープの記録が残っているときは、それを取り消すコマンドも示す。[workspace の場所](../platform/workspace.md#信頼の根拠)を根拠に信頼が続いているときは、取り消せないので、workspace の場所であることを示す。信頼を記録できるのは信頼の確認カードと設定パレットだけで、`orb` からはできない。
@@ -148,7 +148,7 @@ kind の語彙と値域の検証は control が持つ（未知 kind は CLI を�
 値必須フラグ（`--workspace <id>` / `--dir <path>` / `--cmd "…"` / `--text <text>` / `--key <key>` / `--kind <kind>` / `--value <value>` / `--after <seq>` / `--timeout-ms <ms>` / `--file <path>` / `--version <n>` / `--days <n>` / `--capacity <n>` / `--param <name>=<value>` / `--trigger <id>` / `--at <time>` / `--to <time>` / `--step <id>` / `--before <cursor>` / `--limit <n>` / `--attempt <n>` / `--tail-bytes <n>` / `--payload <json>`）の値は `-` 始まりも空（空白だけの形も含む）も取らない（usage エラー、exit 2）。`orb tab new --dir "$DIR" --cmd "$CMD"` の `$DIR` が空になる形が両方ここで落ちる——引用符が無ければトークンごと消えて `--cmd` が cwd に化け、引用符があれば空文字が今いる場所に解決されてしまうため。
 `<path>` を取る 5 つの入口（`ws new` / `tab new` / `agent spawn` / `agent resume` の `--dir` と、`ws dir` の位置引数）は相対パスも受け、`orb` が呼び出し元の cwd を基準に絶対パスへ直して送る（`.` は今いる場所。`-` 始まりのディレクトリは `./-foo` の形で渡す）。`orb` が直すのは、制御 API が呼び出し元の cwd を知らず、絶対パスしか受けないため（[api](api.md#引数の照らし)）。`~` 始まりも `orb` がホームへ展開する（引用符の中の `~` はシェルが展開しない）。フォルダが実在するかを確かめるのは制御 API で、実在しないパスと、ファイルを指すパスは拒否される（exit 1。タブも workspace も作らず、root も変えない）。`--file` のパスも、`orb` が同じ規則で解決する。`<absPath>` と書く harness のパスは、相対パスも `~` 始まりも受けない。
 
-この規約が禁じる形のテキスト——`-` 始まり・空・空白だけ——をタブへ送りたいときは `tab send --stdin` を使う（`agent prompt`・`agent spawn` の文面も同じく `--stdin` で渡す）。標準入力は席ではないので規約の対象外で、0 バイトだけを usage エラーにする。`printf '%s' "$PROMPT" | orb tab send --stdin` の `$PROMPT` 未設定が 0 バイトとして現れる形は規約が守ろうとしているものと同じだが、ファイルや heredoc の中身が空白・改行だけであることは正当にあり得るためこの線を引く。
+`tab send`・`agent prompt`・`agent spawn` の `--stdin` は、`-` で始まるテキストや空白・改行だけのテキストも受け付ける。これらのコマンドでは、0 バイトの標準入力は usage エラー（exit 2）となる。
 
 ## 文脈解決
 

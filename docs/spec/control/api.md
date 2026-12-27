@@ -119,7 +119,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 `harness_plugin_set` の `scope` は `global` / `workspace`。`workspace` は `workspaceId` 省略でアクティブ WS、`global` に `workspaceId` を添えると `-32602`。
 
-`note` は前後の空白を除いて保存する。改行・制御文字・不可視の書式文字を含むか、200 文字を超えれば `-32602`（理由と場所を示す。`invalid chain[0].note: must be a single line without newlines`）。
+`note` は前後の空白を除いて保存する。改行・制御文字・不可視の書式文字を含むか、200 スカラー（Unicode スカラー）を超えれば `-32602`（理由と場所を示す。`invalid chain[0].note: must be a single line without newlines`）。
 
 `incomplete` は読込の欠け（ユーザー層・リポジトリ層それぞれの、実行用と点検用）を示す。カタログに無いプラグインへの DB の設定の `catalogStatus` は、ユーザー層と調べたディレクトリ（`dir`、省略時はその workspace の rootPath）のリポジトリ層の範囲で、該当する一覧や定義の読込に欠けや破損が無く、リポジトリも解決したうえで見当たらなければ `orphaned`、そうでなければ不在を確かめられない `unknown` とする。DB の設定は名前で全リポジトリに効くため、他リポジトリや別 worktree で使われている可能性は `orphaned` の判定範囲外。
 
