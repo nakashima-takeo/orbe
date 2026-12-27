@@ -1,5 +1,12 @@
 import Foundation
 
+enum BranchPRFetchState: Equatable {
+  case fetching
+  case loaded([GitHubBranchPR])
+  case truncated
+  case failed
+}
+
 extension WorktreePaletteDataProvider {
   func applyResolvedRepository() {
     if let repo = facts.repo {
@@ -20,17 +27,43 @@ extension WorktreePaletteDataProvider {
     branchPRFetches = branchPRFetches.filter { seen.contains($0.key) }
     let pending = heads.filter { branchPRFetches[$0] == nil }
     guard !pending.isEmpty else { return }
-    for head in pending { branchPRFetches[head] = .fetching }
-    gitHub.branchPullRequests(cwd: repo.root, heads: pending) { [weak self] head, fetched in
+    let cache = GitHubCache.shared
+    let key = repo.commonDir
+    let generations = Dictionary(
+      uniqueKeysWithValues: pending.map { head in
+        branchPRFetches[head] = .fetching
+        return (head, cache.beginBranchPullRequestsFetch(head: head, for: key))
+      })
+    let batch = GitHubBranchPRBatch(
+      heads: pending, repositoryNames: facts.cachedRepositoryNames, mode: .allWithOpenFallback)
+    batch.fetch(cwd: repo.root, using: gitHub) { [weak self] head, results in
+      guard let generation = generations[head] else { return }
+      let fetched = Self.merge(results)
       switch fetched {
       case .loaded(let prs):
-        GitHubCache.shared.setBranchPullRequests(prs, head: head, for: repo.commonDir)
+        cache.setBranchPullRequests(prs, head: head, for: key, generation: generation)
       case .truncated:
-        GitHubCache.shared.removeBranchPullRequests(head: head, for: repo.commonDir)
+        cache.removeBranchPullRequests(head: head, for: key, generation: generation)
       case .failed: break
       }
       self?.applyFetchedBranchPRs(head: head, fetched)
     }
+  }
+
+  private static func merge(_ results: [GitHubBranchPRFetch]) -> GitHubBranchPRFetch {
+    if results.contains(.truncated) { return .truncated }
+    var prs: [GitHubBranchPR] = []
+    for result in results {
+      guard case .loaded(let loaded) = result else { return result }
+      prs.append(contentsOf: loaded)
+    }
+    prs.sort { ($0.createdAt ?? "") > ($1.createdAt ?? "") }
+    let open = Set(prs.filter { $0.state == "OPEN" }.map(\.number))
+    var seen: Set<Int> = []
+    return .loaded(
+      prs.filter {
+        ($0.state == "OPEN" || !open.contains($0.number)) && seen.insert($0.number).inserted
+      })
   }
 
   var branchPRStates: [String: BranchPRState] {

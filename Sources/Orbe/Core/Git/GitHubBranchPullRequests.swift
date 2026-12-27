@@ -26,6 +26,32 @@ struct GitHubBranchPullRequests: Equatable {
   let branches: [String: Branch]
 }
 
+struct GitHubBranchPRBatch {
+  let heads: [GitHubBranchRef]
+  let repositoryNames: [GitHubRepoName: GitHubRepositoryResolution]
+  let mode: GitHubBranchPRQuery.FetchMode
+
+  func fetch(
+    cwd: String, using gitHub: GitHubCLI,
+    each: @escaping (GitHubBranchRef, [GitHubBranchPRFetch]) -> Void
+  ) {
+    var parents: [GitHubRepoName: GitHubRepoName] = [:]
+    for case .found(let name, let parent?) in repositoryNames.values { parents[name] = parent }
+    let queries = heads.flatMap { head in
+      let repositories = [head.repo] + (parents[head.repo].map { [$0] } ?? [])
+      return repositories.map { GitHubBranchPRQuery(head: head, repository: $0, mode: mode) }
+    }
+    let targets = Dictionary(grouping: queries, by: \.head)
+    var fetched: [GitHubBranchPRQuery: GitHubBranchPRFetch] = [:]
+    gitHub.branchPullRequests(cwd: cwd, queries: queries) { query, result in
+      guard let targets = targets[query.head] else { return }
+      fetched[query] = result
+      let results = targets.compactMap { fetched[$0] }
+      if results.count == targets.count { each(query.head, results) }
+    }
+  }
+}
+
 final class GitHubBranchPullRequestLookup {
   private let gitHub: GitHubCLI
   private let cache: GitHubCache
@@ -119,31 +145,14 @@ final class GitHubBranchPullRequestLookup {
     completion: @escaping ([String: Result<[GitHubBranchPR], GitHubFailure>]) -> Void
   ) {
     guard !refs.isEmpty else { return completion([:]) }
-    let parents = Self.parents(cache.entry(for: repo.commonDir)?.repositoryNames ?? [:])
-    let targets = refs.mapValues { ref in
-      let repositories = [ref.repo] + (parents[ref.repo].map { [$0] } ?? [])
-      return repositories.map { GitHubBranchPRQuery(head: ref, repository: $0) }
-    }
-    let queries = targets.sorted { $0.key < $1.key }.flatMap(\.value)
-    var fetched: [GitHubBranchPRQuery: GitHubBranchPRFetch] = [:]
+    let batch = GitHubBranchPRBatch(
+      heads: refs.values.sorted { $0.branch < $1.branch },
+      repositoryNames: cache.entry(for: repo.commonDir)?.repositoryNames ?? [:], mode: .openOnly)
     var landed: [String: Result<[GitHubBranchPR], GitHubFailure>] = [:]
-    gitHub.branchPullRequests(cwd: repo.root, queries: queries) { query, result in
-      let branch = query.head.branch
-      guard let targets = targets[branch] else { return }
-      fetched[query] = result
-      let results = targets.compactMap { fetched[$0] }
-      guard results.count == targets.count else { return }
-      landed[branch] = Self.merge(results)
+    batch.fetch(cwd: repo.root, using: gitHub) { head, results in
+      landed[head.branch] = Self.merge(results)
       if landed.count == refs.count { completion(landed) }
     }
-  }
-
-  private static func parents(_ answers: [GitHubRepoName: GitHubRepositoryResolution])
-    -> [GitHubRepoName: GitHubRepoName]
-  {
-    var parents: [GitHubRepoName: GitHubRepoName] = [:]
-    for case .found(let name, let parent?) in answers.values { parents[name] = parent }
-    return parents
   }
 
   private static func merge(_ results: [GitHubBranchPRFetch])

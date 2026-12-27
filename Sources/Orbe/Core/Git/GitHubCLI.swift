@@ -59,28 +59,23 @@ final class GitHubCLI {
   }
 
   static func branchPRArguments(
-    head: GitHubBranchRef, repository: GitHubRepoName? = nil,
-    state: PullRequestQueryState = .all
+    head: GitHubBranchRef, repository: GitHubRepoName, state: PullRequestQueryState
   ) -> [String] {
-    var args = ["api"]
-    if repository != nil { args += ["--hostname", "github.com"] }
-    let path = repository.map { "repos/\($0.value)/pulls" } ?? "repos/{owner}/{repo}/pulls"
-    args += [
-      "-X", "GET", path,
+    [
+      "api", "--hostname", "github.com", "-X", "GET", "repos/\(repository.value)/pulls",
       "-f", "head=\(head.repo.owner):\(head.branch)",
       "-f", "state=\(state.rawValue)",
       "-f", "sort=created",
       "-f", "direction=desc",
       "-f", "per_page=\(branchPullRequestLimit)",
     ]
-    return args
   }
 
   static func decodeBranchPullRequests(from stdout: Data) -> [GitHubBranchPR]? {
     try? JSONDecoder().decode([RESTBranchPullRequest].self, from: stdout).map(\.pullRequest)
   }
 
-  static func combineBranchPullRequests(
+  private static func combineBranchPullRequests(
     all: [GitHubBranchPR], open: [GitHubBranchPR], headedBy ref: GitHubBranchRef
   ) -> [GitHubBranchPR] {
     let openNumbers = Set(open.map(\.number))
@@ -102,25 +97,17 @@ final class GitHubCLI {
     }
 
     do throws(GitHubFailure) {
-      let all = try page(.all)
-      if all.count < Self.branchPullRequestLimit {
-        return .loaded(GitHubBranchPR.filter(all, headedBy: query.head))
+      let first = try page(query.mode == .openOnly ? .open : .all)
+      if first.count < Self.branchPullRequestLimit {
+        return .loaded(GitHubBranchPR.filter(first, headedBy: query.head))
       }
+      guard query.mode == .allWithOpenFallback else { return .truncated }
       let open = try page(.open)
       guard open.count < Self.branchPullRequestLimit else { return .truncated }
-      return .loaded(Self.combineBranchPullRequests(all: all, open: open, headedBy: query.head))
+      return .loaded(Self.combineBranchPullRequests(all: first, open: open, headedBy: query.head))
     } catch {
       return .failed(error)
     }
-  }
-
-  func branchPullRequests(
-    cwd: String, heads: [GitHubBranchRef],
-    each: @escaping (GitHubBranchRef, GitHubBranchPRFetch) -> Void
-  ) {
-    branchPullRequests(
-      cwd: cwd, queries: heads.map { GitHubBranchPRQuery(head: $0, repository: nil) }
-    ) { query, fetched in each(query.head, fetched) }
   }
 
   func branchPullRequests(

@@ -191,8 +191,14 @@ struct GitHubPage<Node: Decodable>: Decodable {
 }
 
 struct GitHubBranchPRQuery: Hashable {
+  enum FetchMode: Hashable {
+    case openOnly
+    case allWithOpenFallback
+  }
+
   let head: GitHubBranchRef
-  let repository: GitHubRepoName?
+  let repository: GitHubRepoName
+  let mode: FetchMode
 }
 
 enum GitHubBranchPRFetch: Equatable {
