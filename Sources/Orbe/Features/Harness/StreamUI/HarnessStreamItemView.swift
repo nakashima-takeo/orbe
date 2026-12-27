@@ -2,7 +2,6 @@ import SwiftUI
 
 struct HarnessStreamItemView: View {
   let item: HarnessStreamItem
-  let topGap: CGFloat
   let showsStreamingCaret: Bool
   let data: HarnessSessionStreamData
 
@@ -10,7 +9,6 @@ struct HarnessStreamItemView: View {
 
   var body: some View {
     content
-      .padding(.top, topGap)
       .environment(
         \.harnessSearchScope,
         HarnessSearchScope(

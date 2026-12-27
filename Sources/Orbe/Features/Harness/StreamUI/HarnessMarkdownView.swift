@@ -189,17 +189,13 @@ private struct HarnessMarkdownListView: View {
   }
 
   var body: some View {
+    let topGaps = HarnessMarkdownSpacing.listItemTopGaps(of: list, textMetrics: textMetrics)
     VStack(alignment: .leading, spacing: 0) {
       ForEach(list.items.indices, id: \.self) { index in
         let item = list.items[index]
-        let topGap =
-          index > 0
-          ? HarnessMarkdownSpacing.listItemGap(
-            after: list.items[index - 1], isTight: list.isTight, textMetrics: textMetrics)
-          : 0
         let itemCaret = index == list.items.count - 1 ? caret : nil
         listItemRow(item: item, index: index, caret: itemCaret)
-          .padding(.top, topGap)
+          .padding(.top, topGaps[index])
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)

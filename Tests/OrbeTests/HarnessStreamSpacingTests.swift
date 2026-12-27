@@ -54,34 +54,31 @@ final class HarnessStreamSpacingTests: OrbeTestCase {
 
     let paragraphGap = gap(after: paragraph, before: paragraph)
     let textItem = listItem([paragraph])
-    let tightGap = listItemGap(after: textItem, isTight: true)
-    let looseGap = listItemGap(after: textItem, isTight: false)
+    let tightGaps = listItemTopGaps(of: bulletList(isTight: true, [textItem, textItem]))
+    let looseGaps = listItemTopGaps(of: bulletList(isTight: false, [textItem, textItem]))
+    let tightGap = tightGaps[1]
+    let looseGap = looseGaps[1]
+    XCTAssertEqual(tightGaps[0], 0, "先頭項目の上余白は 0")
+    XCTAssertEqual(looseGaps[0], 0, "間を空けた箇条書きでも先頭項目の上余白は 0")
     XCTAssertLessThan(tightGap, paragraphGap, "詰めた箇条書きの項目間は段落間より狭い")
     XCTAssertEqual(looseGap, paragraphGap, "間を空けた箇条書きの項目間は段落間と同じ")
 
     for frame in [code, table, quote] {
       let frameEnding = listItem([paragraph, frame])
       XCTAssertEqual(
-        listItemGap(after: frameEnding, isTight: true), paragraphGap,
-        "枠で終わる項目の後ろは詰めた箇条書きでも段落間と同じに広げる")
+        listItemTopGaps(of: bulletList(isTight: true, [textItem, frameEnding, textItem])),
+        [0, tightGap, paragraphGap],
+        "密な箇条書きでは枠で終わる項目の後ろだけを段落間と同じに広げる")
     }
 
     let nestedFrameEnding = listItem([
       paragraph,
-      .list(
-        HarnessMarkdownList(kind: .bullet, isTight: true, items: [listItem([paragraph, code])])),
+      .list(bulletList(isTight: true, [textItem, listItem([paragraph, code])])),
     ])
     XCTAssertEqual(
-      listItemGap(after: nestedFrameEnding, isTight: true), paragraphGap,
-      "入れ子箇条書きの末尾が枠で終わる項目も後ろを広げる")
-
-    let nestedTextEnding = listItem([
-      paragraph,
-      .list(HarnessMarkdownList(kind: .bullet, isTight: true, items: [textItem])),
-    ])
-    XCTAssertEqual(
-      listItemGap(after: nestedTextEnding, isTight: true), tightGap,
-      "入れ子箇条書きの末尾が文で終わる項目は詰めた間隔を保つ")
+      listItemTopGaps(of: bulletList(isTight: true, [textItem, nestedFrameEnding, textItem])),
+      [0, tightGap, paragraphGap],
+      "入れ子箇条書きの末尾が枠で終わる項目は、手前は詰めたまま後ろを広げる")
 
     let itemParaGap = gap(after: paragraph, before: paragraph, inListItem: true)
     XCTAssertLessThan(gap(after: paragraph, before: list, inListItem: true), itemParaGap)
@@ -113,23 +110,23 @@ final class HarnessStreamSpacingTests: OrbeTestCase {
       human("通常の発話"),
     ])
 
-    let gaps = HarnessStreamSpacing.topGaps(of: items, textMetrics: .standard)
-    let first = gaps[items[0].id]!
-    let userToAnswer = gaps[items[1].id]!
-    let answerToAnswer = gaps[items[2].id]!
-    let frameAnswerToRow = gaps[items[4].id]!
-    let workToNormalLog = gaps[items[5].id]!
-    let normalLogToWarning = gaps[items[6].id]!
-    let warningToWork = gaps[items[7].id]!
-    let rowToAnswer = gaps[items[8].id]!
-    let textAnswerToMeta = gaps[items[9].id]!
-    let metaToLog = gaps[items[10].id]!
-    let logToHandoff = gaps[items[11].id]!
-    let handoffToUser = gaps[items[12].id]!
-    let userToWork = gaps[items[13].id]!
-    let workToUser = gaps[items[14].id]!
+    let gaps = HarnessStreamSpacing.bottomGaps(of: items, textMetrics: .standard)
+    let userToAnswer = gaps[items[0].id]!
+    let answerToAnswer = gaps[items[1].id]!
+    let frameAnswerToRow = gaps[items[3].id]!
+    let workToNormalLog = gaps[items[4].id]!
+    let normalLogToWarning = gaps[items[5].id]!
+    let warningToWork = gaps[items[6].id]!
+    let rowToAnswer = gaps[items[7].id]!
+    let textAnswerToMeta = gaps[items[8].id]!
+    let metaToLog = gaps[items[9].id]!
+    let logToHandoff = gaps[items[10].id]!
+    let handoffToUser = gaps[items[11].id]!
+    let userToWork = gaps[items[12].id]!
+    let workToUser = gaps[items[13].id]!
+    let last = gaps[items[14].id]!
 
-    XCTAssertEqual(first, 0, "先頭項目の上余白は 0")
+    XCTAssertEqual(last, 0, "末尾項目の下余白は 0")
     XCTAssertEqual(HarnessStreamSpacing.liveStatusTopGap(after: nil, textMetrics: .standard), 0)
     XCTAssertEqual(userToAnswer, userToWork, "発話の後ろは回答でも作業行でも同じだけ空ける")
     XCTAssertEqual(
@@ -160,6 +157,7 @@ final class HarnessStreamSpacingTests: OrbeTestCase {
     let paragraph = block("段落")
     let heading = block("## 見出し")
     let item = listItem([paragraph])
+    let list = HarnessMarkdownList(kind: .bullet, isTight: true, items: [item, item])
     let stream = streamItems([
       human("1 つ目"),
       .message(text: "回答"),
@@ -171,9 +169,8 @@ final class HarnessStreamSpacingTests: OrbeTestCase {
 
     let baseMd = HarnessMarkdownSpacing.gap(
       after: paragraph, before: heading, inListItem: false, textMetrics: .standard)
-    let baseList = HarnessMarkdownSpacing.listItemGap(
-      after: item, isTight: true, textMetrics: .standard)
-    let baseStream = HarnessStreamSpacing.topGaps(of: stream, textMetrics: .standard)
+    let baseList = HarnessMarkdownSpacing.listItemTopGaps(of: list, textMetrics: .standard)[1]
+    let baseStream = HarnessStreamSpacing.bottomGaps(of: stream, textMetrics: .standard)
     let baseLive = HarnessStreamSpacing.liveStatusTopGap(
       after: stream[2], textMetrics: .standard)
 
@@ -185,16 +182,16 @@ final class HarnessStreamSpacingTests: OrbeTestCase {
           after: paragraph, before: heading, inListItem: false, textMetrics: metrics),
         baseMd * scale, accuracy: 0.001, "\(percent)% Markdown")
       XCTAssertEqual(
-        HarnessMarkdownSpacing.listItemGap(after: item, isTight: true, textMetrics: metrics),
+        HarnessMarkdownSpacing.listItemTopGaps(of: list, textMetrics: metrics)[1],
         baseList * scale, accuracy: 0.001, "\(percent)% List")
-      let scaledStream = HarnessStreamSpacing.topGaps(of: stream, textMetrics: metrics)
+      let scaledStream = HarnessStreamSpacing.bottomGaps(of: stream, textMetrics: metrics)
       for entry in stream {
         XCTAssertEqual(
           scaledStream[entry.id]!, baseStream[entry.id]! * scale, accuracy: 0.001,
           "\(percent)% \(entry.id)")
       }
-      XCTAssertEqual(scaledStream[stream[0].id], 0, "\(percent)% 先頭は 0 のまま")
-      XCTAssertEqual(scaledStream[stream[3].id], 0, "\(percent)% 通常行どうしは 0 のまま")
+      XCTAssertEqual(scaledStream[stream.last!.id], 0, "\(percent)% 末尾は 0 のまま")
+      XCTAssertEqual(scaledStream[stream[2].id], 0, "\(percent)% 通常行どうしは 0 のまま")
       XCTAssertEqual(
         HarnessStreamSpacing.liveStatusTopGap(after: stream[2], textMetrics: metrics),
         baseLive * scale, accuracy: 0.001, "\(percent)% Live")
@@ -215,11 +212,11 @@ final class HarnessStreamSpacingTests: OrbeTestCase {
       .message(text: "```\nlet a = 1\n```\n\n終わりの文"),
       workTool("n2"),
     ])
-    let nestedGaps = HarnessStreamSpacing.topGaps(of: nestedFrameAnswer, textMetrics: .standard)
-    let textTailGaps = HarnessStreamSpacing.topGaps(
+    let nestedGaps = HarnessStreamSpacing.bottomGaps(of: nestedFrameAnswer, textMetrics: .standard)
+    let textTailGaps = HarnessStreamSpacing.bottomGaps(
       of: frameThenTextAnswer, textMetrics: .standard)
-    XCTAssertEqual(nestedGaps[nestedFrameAnswer[1].id], frameAnswerGap, "入れ子箇条書き末尾の枠も枠補正する")
-    XCTAssertEqual(textTailGaps[frameThenTextAnswer[1].id], textAnswerGap, "末尾が文なら枠補正しない")
+    XCTAssertEqual(nestedGaps[nestedFrameAnswer[0].id], frameAnswerGap, "入れ子箇条書き末尾の枠も枠補正する")
+    XCTAssertEqual(textTailGaps[frameThenTextAnswer[0].id], textAnswerGap, "末尾が文なら枠補正しない")
 
     let liveAfterRow = HarnessStreamSpacing.liveStatusTopGap(
       after: nestedFrameAnswer[1], textMetrics: .standard)
@@ -238,15 +235,21 @@ final class HarnessStreamSpacingTests: OrbeTestCase {
       answerToAnswerGap, "完了メタ行の後ろの進行中行は段落間と同じ")
   }
 
-  private func block(_ markdown: String) -> HarnessMarkdownBlock {
+  func block(_ markdown: String) -> HarnessMarkdownBlock {
     HarnessMarkdown.blocks(markdown)[0]
   }
 
-  private func listItem(_ blocks: [HarnessMarkdownBlock]) -> HarnessMarkdownListItem {
+  func listItem(_ blocks: [HarnessMarkdownBlock]) -> HarnessMarkdownListItem {
     HarnessMarkdownListItem(task: nil, blocks: blocks)
   }
 
-  private func gap(
+  func bulletList(
+    isTight: Bool, _ items: [HarnessMarkdownListItem]
+  ) -> HarnessMarkdownList {
+    HarnessMarkdownList(kind: .bullet, isTight: isTight, items: items)
+  }
+
+  func gap(
     after previous: HarnessMarkdownBlock,
     before next: HarnessMarkdownBlock,
     inListItem: Bool = false
@@ -255,9 +258,8 @@ final class HarnessStreamSpacingTests: OrbeTestCase {
       after: previous, before: next, inListItem: inListItem, textMetrics: .standard)
   }
 
-  private func listItemGap(after previous: HarnessMarkdownListItem, isTight: Bool) -> CGFloat {
-    HarnessMarkdownSpacing.listItemGap(
-      after: previous, isTight: isTight, textMetrics: .standard)
+  func listItemTopGaps(of list: HarnessMarkdownList) -> [CGFloat] {
+    HarnessMarkdownSpacing.listItemTopGaps(of: list, textMetrics: .standard)
   }
 
   func streamItems(_ entries: [HarnessEntry]) -> [HarnessStreamItem] {

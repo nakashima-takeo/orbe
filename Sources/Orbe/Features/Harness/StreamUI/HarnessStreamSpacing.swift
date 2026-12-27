@@ -22,15 +22,16 @@ enum HarnessStreamSpacing {
     }
   }
 
-  static func topGaps(
+  static func bottomGaps(
     of items: [HarnessStreamItem], textMetrics: HarnessTextMetrics
   ) -> [String: CGFloat] {
     var gaps: [String: CGFloat] = [:]
-    var previous: Element?
-    for item in items {
-      let element = Element(item)
-      gaps[item.id] = gap(after: previous, before: element, textMetrics: textMetrics)
-      previous = element
+    gaps.reserveCapacity(items.count)
+    let elements = items.map(Element.init)
+    for index in items.indices {
+      let next = index + 1 < elements.count ? elements[index + 1] : nil
+      gaps[items[index].id] =
+        next.map { gap(after: elements[index], before: $0, textMetrics: textMetrics) } ?? 0
     }
     return gaps
   }
@@ -39,6 +40,12 @@ enum HarnessStreamSpacing {
     after last: HarnessStreamItem?, textMetrics: HarnessTextMetrics
   ) -> CGFloat {
     gap(after: last.map(Element.init), before: .caption, textMetrics: textMetrics)
+  }
+
+  static func bottomPad(textMetrics: HarnessTextMetrics) -> CGFloat {
+    max(
+      Theme.Layout.harnessStreamPadBottom,
+      textMetrics.length(Theme.Layout.harnessAssistantCopyOverhang))
   }
 
   private static func gap(

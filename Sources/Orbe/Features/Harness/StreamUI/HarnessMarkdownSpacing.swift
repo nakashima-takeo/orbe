@@ -41,18 +41,60 @@ enum HarnessMarkdownSpacing {
     textMetrics.length(standardGap(after: previous, before: next, inListItem: inListItem))
   }
 
-  static func listItemGap(
-    after previous: HarnessMarkdownListItem, isTight: Bool, textMetrics: HarnessTextMetrics
-  ) -> CGFloat {
-    let isCompact = isTight && !endsWithFrame(previous.blocks)
-    return textMetrics.length(
-      isCompact ? Theme.Layout.harnessMdListTightGap : Theme.Layout.harnessMdBlockGap)
+  static func listItemTopGaps(
+    of list: HarnessMarkdownList, textMetrics: HarnessTextMetrics
+  ) -> [CGFloat] {
+    guard !list.items.isEmpty else { return [] }
+    let isCompact = isCompactList(list)
+    return list.items.indices.map { index in
+      index > 0
+        ? textMetrics.length(
+          listItemStandardGap(after: list.items[index - 1], isCompact: isCompact))
+        : 0
+    }
   }
 
   static func endsWithFrame(_ blocks: [HarnessMarkdownBlock]) -> Bool {
     guard let last = blocks.last else { return false }
     if case .list(let list) = last { return endsWithFrame(list.items.last?.blocks ?? []) }
     return isFrame(last)
+  }
+
+  private static func isCompactList(_ list: HarnessMarkdownList) -> Bool {
+    list.isTight && !list.items.contains { hasWideInnerBreak(in: $0.blocks) }
+  }
+
+  private static func listItemStandardGap(
+    after previous: HarnessMarkdownListItem, isCompact: Bool
+  ) -> CGFloat {
+    isCompact && !endsWithFrame(previous.blocks)
+      ? Theme.Layout.harnessMdListTightGap
+      : Theme.Layout.harnessMdBlockGap
+  }
+
+  private static func hasWideInnerBreak(in blocks: [HarnessMarkdownBlock]) -> Bool {
+    for index in blocks.indices {
+      if index > 0,
+        standardGap(after: blocks[index - 1], before: blocks[index], inListItem: true)
+          > Theme.Layout.harnessMdListTightGap
+      {
+        return true
+      }
+      if case .list(let nested) = blocks[index], hasWideBreak(in: nested) {
+        return true
+      }
+    }
+    return false
+  }
+
+  private static func hasWideBreak(in list: HarnessMarkdownList) -> Bool {
+    if list.items.contains(where: { hasWideInnerBreak(in: $0.blocks) }) {
+      return true
+    }
+    guard list.items.count > 1 else { return false }
+    return list.items.dropLast().contains {
+      listItemStandardGap(after: $0, isCompact: list.isTight) > Theme.Layout.harnessMdListTightGap
+    }
   }
 
   private static func standardGap(

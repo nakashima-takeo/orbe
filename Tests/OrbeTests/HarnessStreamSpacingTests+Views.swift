@@ -42,6 +42,11 @@ extension HarnessStreamSpacingTests {
           blocks: blocks, copySource: markdown, highlightStore: store,
           showsStreamingCaret: false, isStaticPreview: true),
         percent: percent)
+      let streaming = measureHeight(
+        HarnessAssistantMessageView(
+          blocks: blocks, copySource: nil, highlightStore: store,
+          showsStreamingCaret: true, isStaticPreview: true),
+        percent: percent)
       let bare = measureHeight(
         HarnessMarkdownView(blocks: blocks, highlightStore: store, isStaticPreview: true)
           .padding(.horizontal, Theme.Layout.harnessStreamBodyInset),
@@ -49,6 +54,9 @@ extension HarnessStreamSpacingTests {
       XCTAssertEqual(
         wrapped, bare, accuracy: 0.5,
         "\(percent)% コピーボタンのはみ出しで回答の高さが増えない")
+      XCTAssertEqual(
+        streaming, bare, accuracy: 0.5,
+        "\(percent)% 生成中回答も余分なはみ出しを持たず素の Markdown と同じ高さ")
     }
 
     let model = HarnessStreamModel.preview(
@@ -273,19 +281,22 @@ extension HarnessStreamSpacingTests {
     ).fittingSize.height
   }
 
-  private func mountStream(
-    _ model: HarnessStreamModel, zoom: HarnessTextZoom, size: NSSize
+  func mountStream(
+    _ model: HarnessStreamModel, zoom: HarnessTextZoom, size: NSSize,
+    reduceMotion: Bool = false, offscreen: Bool = false
   ) -> OrbeWindowFake {
     let window = holdUntilTestEnds(
       OrbeWindowFake(
         contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
         backing: .buffered, defer: false))
     window.contentView = NSHostingView(
-      rootView: HarnessSessionStreamView(data: model.makeSessionStreamData(), liveStream: model)
+      rootView: ObservedSessionStreamHost(model: model)
         .frame(width: size.width, height: size.height)
         .environment(\.localization, LocalizationStore(language: .ja))
         .environment(\.chromeFontResolver, ChromeFontResolver())
-        .environment(\.harnessTextZoom, zoom))
+        .environment(\.harnessTextZoom, zoom)
+        .environment(\._accessibilityReduceMotion, reduceMotion))
+    if offscreen { placeOffscreen(window) }
     flush(window)
     return window
   }
@@ -336,13 +347,17 @@ extension HarnessStreamSpacingTests {
     return scroll.convert(scroll.bounds, to: nil).minY
   }
 
-  private func userCardTopY(of text: String, in window: NSWindow) throws -> CGFloat {
-    let nodes = try accessibilityNodes(in: window)
-    let label = try XCTUnwrap(
-      nodes.first {
+  func userCardTopYIfPresent(of text: String, in window: NSWindow) -> CGFloat? {
+    guard let nodes = try? accessibilityNodes(in: window),
+      let label = nodes.first(where: {
         $0.role == .staticText && ($0.stringValue == text || $0.title == text)
-      }, "発話テキストが見つからない: \(text)")
+      })
+    else { return nil }
     return window.convertFromScreen(label.frame).maxY + Theme.Layout.harnessUserCardPadY
+  }
+
+  func userCardTopY(of text: String, in window: NSWindow) throws -> CGFloat {
+    try XCTUnwrap(userCardTopYIfPresent(of: text, in: window), "発話テキストが見つからない: \(text)")
   }
 
   private func handoffRowBottomY(in window: NSWindow) throws -> CGFloat {
@@ -365,7 +380,7 @@ extension HarnessStreamSpacingTests {
     return window.convertFromScreen(node.frame).midY
   }
 
-  private func allSubviews<V: NSView>(_ type: V.Type, in root: NSView?) -> [V] {
+  func allSubviews<V: NSView>(_ type: V.Type, in root: NSView?) -> [V] {
     guard let root else { return [] }
     return ([root as? V].compactMap { $0 })
       + root.subviews.flatMap { allSubviews(type, in: $0) }

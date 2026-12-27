@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTestSupport
 import SwiftUI
 import XCTest
 
@@ -74,6 +75,60 @@ extension HarnessSelectionAndCopyTests {
 
     XCTAssertTrue(model.isLogExpanded(groupId), "回答直後の作業まとめ行をクリックして展開できる")
     XCTAssertNil(AppPasteboard.current.string(forType: .string), "次の行のクリックで回答コピーが誤発火しない")
+  }
+
+  func testTrailingCommittedResponseCopyButtonIsNotClippedAtMaxZoom() throws {
+    enableSwiftUIAccessibility()
+    let raw = "ストリーム末尾の確定回答です。\n\n```\nswift test\n```"
+    let filler = (0..<6).map { "上のやり取り \($0) です。" }.joined(separator: "\n\n")
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), cwd: "/Users/demo",
+      sessions: [DesignSceneFixtures.harnessLiveSession("s1", seq: 1, state: .idle)],
+      entriesBySession: [
+        "s1": [
+          .message(text: filler),
+          .message(text: raw),
+        ]
+      ])
+    let window = mountStreamOffscreen(
+      model, zoom: HarnessTextZoom(percent: 200), size: NSSize(width: 720, height: 320))
+    defer { window.contentView = nil }
+
+    let scrollView = try XCTUnwrap(outerScrollView(in: window))
+    model.jumpToBottom(animated: false)
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard model.sessionStates["s1"]?.scrollRequest == nil,
+          model.scrollTracker(for: "s1").scrollLatch?.isConvergingToBottom == false,
+          let document = scrollView.documentView,
+          (document.bounds.height - scrollView.documentVisibleRect.maxY) <= 1
+        else { return false }
+        return self.streamTextViews(in: window).contains { $0.string.contains("swift test") }
+      },
+      timeout: 5.0, "200% で末尾確定回答まで収束する")
+    flush(window)
+
+    let buttons = try responseCopyButtonFrames(in: window)
+    let trailingButton = try XCTUnwrap(buttons.last)
+    let scrollFrame = window.convertToScreen(scrollView.convert(scrollView.bounds, to: nil))
+    XCTAssertGreaterThanOrEqual(
+      trailingButton.minY, scrollFrame.minY - 0.5,
+      "200% でも末尾確定回答のコピーボタン下端が ScrollView でクリップされない")
+
+    try assertOverhangingCopy(
+      CopyEndingCase(label: "trailing-200", anchor: "swift test", markdown: raw),
+      buttonFrame: trailingButton, percent: 200, in: window)
+  }
+
+  private func outerScrollView(in window: NSWindow) -> NSScrollView? {
+    var queue = [window.contentView].compactMap { $0 }
+    while !queue.isEmpty {
+      let view = queue.removeFirst()
+      if let scroll = view as? NSScrollView, scroll.enclosingScrollView == nil { return scroll }
+      queue.append(contentsOf: view.subviews)
+    }
+    return nil
   }
 
   private static let responseCopyCases: [CopyEndingCase] = [
@@ -171,7 +226,7 @@ extension HarnessSelectionAndCopyTests {
         contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
         backing: .buffered, defer: false))
     window.contentView = NSHostingView(
-      rootView: HarnessSessionStreamView(data: model.makeSessionStreamData(), liveStream: model)
+      rootView: ObservedSessionStreamHost(model: model)
         .frame(width: size.width, height: size.height)
         .environment(\.localization, LocalizationStore(language: .ja))
         .environment(\.chromeFontResolver, ChromeFontResolver())

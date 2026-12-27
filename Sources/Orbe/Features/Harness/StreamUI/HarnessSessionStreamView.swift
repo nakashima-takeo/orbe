@@ -78,19 +78,19 @@ private struct HarnessSessionScrollContentView: View {
               .padding(.top, Theme.Space.step)
           }
         } else {
-          let topGaps = HarnessStreamSpacing.topGaps(of: data.items, textMetrics: textMetrics)
+          let bottomGaps = HarnessStreamSpacing.bottomGaps(of: data.items, textMetrics: textMetrics)
           ForEach(data.items) { item in
             HarnessStreamItemView(
-              item: item, topGap: topGaps[item.id, default: 0],
+              item: item,
               showsStreamingCaret: item.id == data.streamingCaretItemId, data: data
             )
-            .id(item.id)
             .onScrollVisibilityChange(threshold: 0.01) { visible in
               data.onItemVisibilityChange(item.id, visible)
             }
             .onDisappear {
               data.onItemVisibilityChange(item.id, false)
             }
+            .padding(.bottom, bottomGaps[item.id, default: 0])
           }
         }
       }
@@ -102,7 +102,7 @@ private struct HarnessSessionScrollContentView: View {
         onShowsInlineChange: { handleLiveInlineVisibilityChange($0) }
       )
       Color.clear
-        .frame(height: Theme.Layout.harnessStreamPadBottom)
+        .frame(height: HarnessStreamSpacing.bottomPad(textMetrics: textMetrics))
         .id(HarnessSessionStreamView.bottomAnchorId)
     }
     .padding(.horizontal, Theme.Layout.harnessStreamPadX)
