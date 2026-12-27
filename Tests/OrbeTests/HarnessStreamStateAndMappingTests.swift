@@ -72,7 +72,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
       workspaceRootPath: dir, title: "再開対象", createdAt: stamp, updatedAt: stamp, closure: nil,
       sessions: [
         HarnessSavedSession(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: "claude-opus-4-6", agentSessionId: "a1", entries: [.message(text: "過去")])
       ])
     body.applySavedConversation(saved, failure: .other("temporary failure"))
@@ -165,7 +165,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
       approvalPolicy: .ask,
       sessions: [
         HarnessSavedSession(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: "claude-opus-4-6", agentSessionId: "a1", entries: [.message(text: "過去ログ")])
       ])
 

@@ -129,7 +129,7 @@ final class HarnessCLIProcessTests: OrbeTestCase {
   func testSyntaxErrorsExitTwoWithoutTheServer() {
     let refused: [[String]] = [
       ["status", "--workspace", "main"],
-      ["role", "list", "--dir", "repo"],
+      ["agent", "list", "--dir", "repo"],
       ["plugin", "list", "--dir", "~/repo"],
       ["plugin", "enable"],
       ["priority", "set"],
@@ -154,17 +154,18 @@ final class HarnessCLIProcessTests: OrbeTestCase {
 
   func testHumanOutputKeepsRowsAndColumnsAgainstUntrustedText() throws {
     let repo = TestScratch.caseDir.appendingPathComponent("repo")
-    try ExtensionCatalogFixture.roles(
-      in: repo.appendingPathComponent(".orbe"),
-      #"{"writer": {"description": "a\nreview\torphaned\tforged"}}"#)
+    try ExtensionCatalogFixture.agent(
+      in: repo.appendingPathComponent(".orbe"), "writer", description: "a\nreview\torphaned\tforged"
+    )
     let control = try startControlProcess()
 
-    let outcome = control.orb(["harness", "role", "list", "--dir", repo.path])
+    let outcome = control.orb(["harness", "agent", "list", "--dir", repo.path])
     XCTAssertEqual(outcome.status, 0, outcome.stderr)
     let lines = outcome.stdout.split(separator: "\n", omittingEmptySubsequences: false)
     XCTAssertEqual(lines.count, 2, "1 行と末尾の改行だけ: \(outcome.stdout.debugDescription)")
     let cells = lines[0].split(separator: "\t", omittingEmptySubsequences: false)
-    XCTAssertEqual(cells.count, 5, outcome.stdout.debugDescription)
+    XCTAssertEqual(cells.count, 6, outcome.stdout.debugDescription)
+    XCTAssertEqual(cells[4], "agents/writer.md")
     XCTAssertEqual(cells.first, "writer")
     XCTAssertTrue(
       cells.last?.hasPrefix("a review orphaned forged") == true, String(cells.last ?? ""))

@@ -189,7 +189,7 @@ extension HarnessPalettesTests {
         approvalPolicy: .ask,
         sessions: [
           HarnessSavedSession(
-            id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+            id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
             model: "m1", agentSessionId: "a1", entries: [])
         ]))
     wc.showHarnessApprovalPolicyPalette(for: tab)

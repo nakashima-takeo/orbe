@@ -22,11 +22,11 @@ extension HarnessEngineTests {
         rejectModeOnCall: ["default": 1]))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "good", source: .user), instructions: "g"))
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "bad", source: .user), instructions: "b"))
 
     let hub = try openHub(
@@ -51,8 +51,8 @@ extension HarnessEngineTests {
 
     let goodSnap = try XCTUnwrap(hub.sessionSnapshot(id: "s2"))
     let badSnap = try XCTUnwrap(hub.sessionSnapshot(id: "s3"))
-    XCTAssertTrue(goodSnap.isConnected, "ロールバック成功子は接続と稼働を維持する")
-    XCTAssertFalse(badSnap.isConnected, "ロールバック失敗子は旧モード不整合を防ぐため隔離・解放される")
+    XCTAssertTrue(goodSnap.isConnected, "エージェントバック成功子は接続と稼働を維持する")
+    XCTAssertFalse(badSnap.isConnected, "エージェントバック失敗子は旧モード不整合を防ぐため隔離・解放される")
     XCTAssertTrue(
       hub.entries(forSession: "s3").contains {
         if case .approvalPolicy(let e) = $0 { return e.result == .rejected }
@@ -76,11 +76,11 @@ extension HarnessEngineTests {
         permLogPath: permLog))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "mid", source: .user), instructions: "m"))
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "leaf", source: .user), instructions: "l"))
 
     let hub = try openHub(
@@ -123,8 +123,8 @@ extension HarnessEngineTests {
         promptLogPath: childPromptLog))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "sync-fail", source: .user), instructions: "f"))
 
     let hub = try openHub(
@@ -228,8 +228,8 @@ extension HarnessEngineTests {
         promptLogPath: childPromptLog))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "delayed", source: .user), instructions: "d"))
 
     let hub = try openHub(
@@ -284,8 +284,8 @@ extension HarnessEngineTests {
         modeLogPath: childModeLog, promptLogPath: childPromptLog))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "sync-child", source: .user), instructions: "s"))
 
     let hub = try openHub(

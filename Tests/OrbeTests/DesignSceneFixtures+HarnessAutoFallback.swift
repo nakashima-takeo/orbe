@@ -48,8 +48,8 @@ extension DesignSceneFixtures {
       resumableChildren: withChildren
         ? [
           HarnessHandoffResumableChild(
-            id: "s2", role: "implementer", kind: .codex, model: "gpt-5.4"),
-          HarnessHandoffResumableChild(id: "s3", role: nil, kind: .codex, model: "gpt-5.4"),
+            id: "s2", agent: "implementer", kind: .codex, model: "gpt-5.4"),
+          HarnessHandoffResumableChild(id: "s3", agent: nil, kind: .codex, model: "gpt-5.4"),
         ] : [],
       totalResumableChildCount: withChildren ? 2 : 0
     )
@@ -90,11 +90,11 @@ extension DesignSceneFixtures {
     let childWaiting = scene == .childWaiting
     let sessions = [
       HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .codex, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .codex, parentId: nil, agent: nil, agentSource: nil,
         model: "gpt-5.4", state: rootWaiting ? .waitingRecovery : .idle,
         recoveryWait: rootWaiting ? waitSnapshot : nil),
       HarnessStreamSessionSummary(
-        id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "implementer", roleSource: .user,
+        id: "s2", seq: 2, kind: .codex, parentId: "s1", agent: "implementer", agentSource: .user,
         model: "gpt-5.4", state: childWaiting ? .waitingRecovery : .idle,
         recoveryWait: childWaiting ? waitSnapshot : nil),
     ]

@@ -10,15 +10,10 @@ final class HarnessStandaloneSubpaletteTests: OrbeTestCase {
 
   private func makeEnv(corruptible: Bool = false) throws -> HarnessPluginsTestEnv {
     try HarnessPluginsTestEnv.make(corruptible: corruptible) { userRoot, orbe in
-      try Fixture.roles(
-        in: userRoot,
-        #"""
-        {"reviewer": {"description": "個人のレビュー担当"},
-         "writer": {"description": "文書担当", "instructions": "簡潔に書く"}}
-        """#)
-      try Fixture.roles(
-        in: orbe,
-        #"{"reviewer": {"description": "チームのレビュー担当"}, "triage": {"description": "切り分け"}}"#)
+      try ExtensionCatalogFixture.agent(in: userRoot, "reviewer", description: "個人のレビュー担当")
+      try ExtensionCatalogFixture.agent(in: userRoot, "writer", description: "文書担当", body: "簡潔に書く")
+      try Fixture.agent(in: orbe, "reviewer", description: "チームのレビュー担当")
+      try Fixture.agent(in: orbe, "triage", description: "切り分け")
       try Fixture.hooks(in: orbe, #"{"hooks": {"SessionStart": [{"command": "/usr/bin/true"}]}}"#)
     }
   }

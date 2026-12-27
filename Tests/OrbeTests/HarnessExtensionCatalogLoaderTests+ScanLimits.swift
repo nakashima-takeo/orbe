@@ -73,24 +73,21 @@ extension HarnessExtensionCatalogLoaderTests {
     XCTAssertFalse(catalog.runtime.userRuntimeIncomplete)
   }
 
-  func testRolesManifestReadsOnlyFirst512RolesInNameOrder() throws {
+  func testReadsOnlyFirst512AgentsInPathOrder() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     let names = (0...maxCandidates).map { String(format: "r%03d", $0) }
-    let manifest = { (names: ArraySlice<String>) in
-      "{" + names.map { #""\#($0)": {"description": "d"}"# }.joined(separator: ",") + "}"
-    }
-    try Fixture.roles(in: home, manifest(names.dropLast()))
+    for name in names.dropLast() { try Fixture.agent(in: home, name) }
     let atLimit = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
-    XCTAssertFalse(atLimit.full.userStandalone.rolesIncomplete, "512 件ちょうどは打ち切らない")
+    XCTAssertFalse(atLimit.full.userStandalone.agentsIncomplete, "512 件ちょうどは打ち切らない")
 
-    try Fixture.roles(in: home, manifest(names[...]))
+    try Fixture.agent(in: home, names[maxCandidates])
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
     let standalone = catalog.full.userStandalone
-    XCTAssertEqual(standalone.roles.map(\.role.name.rawValue), Array(names.dropLast()))
-    XCTAssertTrue(standalone.rolesIncomplete)
+    XCTAssertEqual(standalone.agents.map(\.agent.name.rawValue), Array(names.dropLast()))
+    XCTAssertTrue(standalone.agentsIncomplete)
     XCTAssertEqual(standalone.diagnostics.map(\.diagnostic.code), [.entryLimitExceeded])
   }
 

@@ -40,18 +40,24 @@ extension JobStoreTests {
 
   func testAnUnreadableDefinitionAffectsOnlyItselfAndCanBeReplaced() throws {
     let store = openStore()
-    let (good, bad) = (try Self.define("good"), try Self.define("bad"))
+    let good = try Self.define(
+      "good", steps: [JobRunnerTests.agent("a", "確認", ["agent": "reviewer"])])
+    let bad = try Self.define("bad")
     for job in [good, bad] { try register(job, in: store) }
     _ = try store.setCalendar(Self.calendar("jp"), basedOn: nil, now: Self.base)
     var runner = StoredJobRunner(store, now: Self.base)
+    let savedRun = try runner.start(good)
     let run = try runner.start(bad)
     try runner.finish(run, "a", StepAttemptEnd(succeeded: false, reason: "exit 1"))
     store.close()
-    let broken = #"{"id":"bad","unknown":1}"#
+    let broken = "{"
     try rewriteDatabase(
       """
+      PRAGMA user_version = 1;
+      UPDATE jobs SET definition_json = replace(definition_json, '"agent"', '"role"');
+      UPDATE runs SET definition_json = replace(definition_json, '"agent"', '"role"');
       UPDATE jobs SET definition_json = '\(broken)' WHERE id = 'bad';
-      UPDATE runs SET definition_json = '\(broken)';
+      UPDATE runs SET definition_json = '\(broken)' WHERE job_id = 'bad';
       UPDATE calendars SET definition_json = '\(broken)';
       """)
 
@@ -62,6 +68,7 @@ extension JobStoreTests {
     XCTAssertThrowsError(try jobs[0].definition.get())
     XCTAssertEqual(jobs[0].json, broken)
     XCTAssertEqual(jobs[1].definition, .success(good))
+    XCTAssertEqual(try XCTUnwrap(reopened.run(savedRun)).run.get().definition, good)
     XCTAssertThrowsError(try XCTUnwrap(reopened.calendars().first).definition.get())
     let ended = try XCTUnwrap(reopened.run(run))
     XCTAssertThrowsError(try ended.run.get())

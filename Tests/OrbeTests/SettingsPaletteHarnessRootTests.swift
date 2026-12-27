@@ -164,7 +164,8 @@ final class SettingsPaletteHarnessRootTests: OrbeTestCase {
       .appendingPathComponent(".orbe", isDirectory: true)
     try ExtensionCatalogFixture.write(
       #"{"name":"lint"}"#, to: orbe.appendingPathComponent("plugins/lint/plugin.json"))
-    try ExtensionCatalogFixture.roles(in: orbe, #"{"triage": {}}"#)
+    try ExtensionCatalogFixture.write(
+      "---\n---\n", to: orbe.appendingPathComponent("agents/triage.md"))
     let palette = makePalette(harnessContext: context)
     let trustIndex = try XCTUnwrap(palette.rootRowIndex(for: .subpalette(.harnessRepositoryTrust)))
     let pluginsIndex = try XCTUnwrap(palette.rootRowIndex(for: .subpalette(.harnessPlugins)))

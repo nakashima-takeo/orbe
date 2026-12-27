@@ -229,26 +229,22 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     XCTAssertEqual(codes["escape"], [.symlinkEscape])
   }
 
-  func testManifestAfterRolesExhaustBudgetIsIncomplete() throws {
-    try Fixture.write("指示", to: home.appendingPathComponent("r.md"))
-    let instructionsFile = Self.dotPrefixedPath("r.md")
-    let roles = (0..<Self.countExhaustingBudget(componentsPerPath: Self.dotComponents + 1)).map {
-      String(
-        format: #""r%03d": {"description": "d", "instructionsFile": "%@"}"#, $0, instructionsFile)
+  func testMCPRemainsAvailableWhenAgentsExhaustBudget() throws {
+    for index in 0...64 {
+      try Fixture.sparseMaxSizeFile(at: home.appendingPathComponent("agents/r\(index).md"))
     }
-    try Fixture.roles(in: home, "{" + roles.joined(separator: ",") + "}")
     try Fixture.mcp(in: home, #"{"mcpServers": {"node": {"command": "node"}}}"#)
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
     let standalone = catalog.full.userStandalone
-    XCTAssertTrue(standalone.rolesIncomplete, "前提: roles.json で予算を使い切る")
-    XCTAssertTrue(standalone.mcpIncomplete)
-    XCTAssertTrue(standalone.mcpServers.isEmpty)
-    XCTAssertTrue(catalog.runtime.mcpServers.isEmpty)
+    XCTAssertTrue(standalone.agentsIncomplete)
+    XCTAssertFalse(standalone.mcpIncomplete)
+    XCTAssertEqual(standalone.mcpServers.count, 1)
+    XCTAssertEqual(catalog.runtime.mcpServers.count, 1)
     XCTAssertEqual(
-      standalone.diagnostics.filter { $0.section == .mcp }.map(\.diagnostic.code),
+      standalone.diagnostics.filter { $0.section == .agents }.map(\.diagnostic.code),
       [.layerReadLimitExceeded])
   }
 

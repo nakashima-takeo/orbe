@@ -130,7 +130,7 @@ extension DesignGallerySnapshotTests {
       harnessStage(DesignSceneFixtures.harnessBreadcrumbDuplicateModel()),
       size: size, name: "harness_breadcrumb_duplicate.png", dir: dir)
     try writePNG(
-      harnessStage(DesignSceneFixtures.harnessBreadcrumbDuplicateModel(longRoles: true)),
+      harnessStage(DesignSceneFixtures.harnessBreadcrumbDuplicateModel(longAgents: true)),
       size: NSSize(width: 470, height: 680), name: "harness_breadcrumb_duplicate_narrow.png",
       dir: dir)
   }
@@ -223,7 +223,7 @@ extension DesignGallerySnapshotTests {
       }
     }
     if let delegated = expanded.displayedItems.workGroups.first(where: {
-      !$0.delegatedRoles.isEmpty
+      !$0.delegatedAgents.isEmpty
     }) {
       expanded.toggleLogExpanded(delegated.id)
     }

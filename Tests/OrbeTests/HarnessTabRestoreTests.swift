@@ -47,7 +47,7 @@ final class HarnessTabRestoreTests: OrbeTestCase {
         clearClosure: false,
         sessions: [
           .init(
-            id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+            id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
             model: "fake-small", agentSessionId: "agent-s1", startSeq: 0, newEntries: entries)
         ]
       ))

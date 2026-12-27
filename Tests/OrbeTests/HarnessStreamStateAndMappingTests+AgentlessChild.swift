@@ -5,11 +5,11 @@ import XCTest
 
 extension HarnessStreamStateAndMappingTests {
   private func summary(
-    id: String, kind: HarnessAgentKind, role: String?, model: String?
+    id: String, kind: HarnessAgentKind, agent: String?, model: String?
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
-      id: id, seq: Int(id.dropFirst()) ?? 0, kind: kind, parentId: "s1", role: role,
-      roleSource: role == nil ? nil : .user, model: model, state: .idle)
+      id: id, seq: Int(id.dropFirst()) ?? 0, kind: kind, parentId: "s1", agent: agent,
+      agentSource: agent == nil ? nil : .user, model: model, state: .idle)
   }
 
   private func detailLines(_ log: HarnessStreamLogItem) -> [HarnessDisplayText] {
@@ -19,12 +19,12 @@ extension HarnessStreamStateAndMappingTests {
     }
   }
 
-  func testRolelessSpecifiedChildLogShowsSessionIdModelPairAndAssignment() throws {
+  func testAgentlessSpecifiedChildLogShowsSessionIdModelPairAndAssignment() throws {
     let context = makeMapperContext(
-      sessions: [summary(id: "s3", kind: .codex, role: nil, model: "gpt-5.4")])
+      sessions: [summary(id: "s3", kind: .codex, agent: nil, model: "gpt-5.4")])
     let entry = HarnessEntry.agentStarted(
       .init(
-        child: "s3", childKind: .codex, role: nil, roleSource: nil, skill: nil, group: nil,
+        child: "s3", childKind: .codex, agent: nil, agentSource: nil, skill: nil, group: nil,
         model: "gpt-5.4", assigned: true, explicitlySpecified: true))
 
     let log = try XCTUnwrap(
@@ -36,7 +36,7 @@ extension HarnessStreamStateAndMappingTests {
     XCTAssertEqual(
       detailLines(log).first,
       .formatKey(.harnessLogDetailAssignment, .harnessLogDetailAssignmentSoftExplicit),
-      "役割の層の行を持たず、割り当ての行から始まる")
+      "エージェントの層の行を持たず、割り当ての行から始まる")
   }
 
   func testAssignmentDetailDistinguishesHowTheLaunchTargetWasChosen() {
@@ -57,10 +57,10 @@ extension HarnessStreamStateAndMappingTests {
 
   func testChildLogDoesNotPairHandedOffModelWithRecordedCli() throws {
     let context = makeMapperContext(
-      sessions: [summary(id: "s2", kind: .codex, role: "implementer", model: "gpt-5.4")])
+      sessions: [summary(id: "s2", kind: .codex, agent: "implementer", model: "gpt-5.4")])
     let started = HarnessEntry.agentStarted(
       .init(
-        child: "s2", childKind: .claude, role: "implementer", roleSource: .user, skill: nil,
+        child: "s2", childKind: .claude, agent: "implementer", agentSource: .user, skill: nil,
         group: nil, model: nil, assigned: false))
     let resumed = HarnessEntry.agentResumed(child: "s2", childKind: .claude, group: nil)
 
@@ -83,16 +83,16 @@ extension HarnessStreamStateAndMappingTests {
     }
   }
 
-  func testDelegationExpandedModelPairAndRolelessReportQuestionDelegatedRoles() throws {
+  func testDelegationExpandedModelPairAndAgentlessReportQuestionDelegatedAgents() throws {
     let context = makeMapperContext(
       sessions: [
-        summary(id: "s2", kind: .claude, role: "plan", model: "claude-opus-4-6"),
-        summary(id: "s3", kind: .codex, role: nil, model: "codex-gpt-5.4"),
+        summary(id: "s2", kind: .claude, agent: "plan", model: "claude-opus-4-6"),
+        summary(id: "s3", kind: .codex, agent: nil, model: "codex-gpt-5.4"),
       ])
 
     let started = HarnessEntry.agentStarted(
       .init(
-        child: "s2", childKind: .claude, role: "plan", roleSource: .user, skill: nil, group: nil,
+        child: "s2", childKind: .claude, agent: "plan", agentSource: .user, skill: nil, group: nil,
         model: "claude-opus-4-6", assigned: true))
     let resumed = HarnessEntry.agentResumed(child: "s3", childKind: .codex, group: nil)
     let logs = HarnessStreamEntryMapper.mapCommitted([started, resumed], context: context).items
@@ -122,13 +122,13 @@ extension HarnessStreamStateAndMappingTests {
         [.delivered(items: [.init(kind: .childDone, summary: "s3 完了", shown: "完了報告")])],
         context: context
       ).items.first)
-    XCTAssertEqual(reportGroup.delegatedRoles, ["s3"])
+    XCTAssertEqual(reportGroup.delegatedAgents, ["s3"])
 
     let questionGroup = try unwrapWorkGroup(
       HarnessStreamEntryMapper.mapCommitted(
         [.delivered(items: [.init(kind: .childQuestion, summary: "s3 質問", shown: "確認")])],
         context: context
       ).items.first)
-    XCTAssertEqual(questionGroup.delegatedRoles, ["s3"])
+    XCTAssertEqual(questionGroup.delegatedAgents, ["s3"])
   }
 }

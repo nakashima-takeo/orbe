@@ -216,17 +216,17 @@ extension HarnessTranscriptTests {
 
   func testMessagesSanitizeHeadersSeparateFailureReasonAndFrameDeliveries() {
     let done = HarnessMessages.childDone(
-      childId: "s2", role: "rev\n\u{202E}iew", body: "body", group: "g\n1")
-    XCTAssertTrue(done.text.hasPrefix("[Orbe] 子セッション s2（役割: rev iew / グループ: g 1）が完了しました。"))
-    let roleless = HarnessMessages.childDone(childId: "s3", role: nil, body: "body", group: nil)
-    XCTAssertTrue(roleless.text.hasPrefix("[Orbe] 子セッション s3 が完了しました。"))
-    XCTAssertEqual(roleless.summary, "s3 完了")
-    XCTAssertEqual(HarnessMessages.extractLeadingSessionId(from: roleless.summary), "s3")
+      childId: "s2", agent: "rev\n\u{202E}iew", body: "body", group: "g\n1")
+    XCTAssertTrue(done.text.hasPrefix("[Orbe] 子セッション s2（エージェント: rev iew / グループ: g 1）が完了しました。"))
+    let agentless = HarnessMessages.childDone(childId: "s3", agent: nil, body: "body", group: nil)
+    XCTAssertTrue(agentless.text.hasPrefix("[Orbe] 子セッション s3 が完了しました。"))
+    XCTAssertEqual(agentless.summary, "s3 完了")
+    XCTAssertEqual(HarnessMessages.extractLeadingSessionId(from: agentless.summary), "s3")
 
     let failed = HarnessMessages.childFailed(
-      childId: "s2", role: "w\nk", reason: "\u{1B}[31mline1\r\n\t\u{202E}line2\u{1B}[0m",
+      childId: "s2", agent: "w\nk", reason: "\u{1B}[31mline1\r\n\t\u{202E}line2\u{1B}[0m",
       lastMessage: "last", group: nil)
-    XCTAssertTrue(failed.text.contains("（役割: w k）が失敗しました。\n理由:\nline1\n\tline2\n\n最終発言:\nlast"))
+    XCTAssertTrue(failed.text.contains("（エージェント: w k）が失敗しました。\n理由:\nline1\n\tline2\n\n最終発言:\nlast"))
     XCTAssertEqual(failed.shown, "line1\n\tline2\n\nlast")
 
     let answered = HarnessMessages.userAnswer(

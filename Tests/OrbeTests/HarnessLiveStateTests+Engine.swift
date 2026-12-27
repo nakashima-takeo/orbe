@@ -9,9 +9,9 @@ extension HarnessLiveStateTests {
     let store = HarnessConversationStore.open(pruneOnOpen: false)
     defer { store.close() }
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
-        identity: HarnessRoleIdentity(name: "worker", source: .user),
+    provider.registerAgent(
+      HarnessAgentDefinition(
+        identity: HarnessAgentIdentity(name: "worker", source: .user),
         instructions: "work"))
     let registry = HarnessHubRegistry(store: store)
     defer { Support.shutdownAll(registry) }
@@ -46,7 +46,8 @@ extension HarnessLiveStateTests {
       childTick += 0.5
       return childTick
     }
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "!say child-meta"]))
+    hub.submitHuman(
+      try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say child-meta"]))
     Support.waitForOutcomes(in: hub, sessionId: "s2", atLeast: 1)
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 4)
 
@@ -61,9 +62,9 @@ extension HarnessLiveStateTests {
     let script = try makeLiveProgressScript(
       named: "live_phases.py", gate1Path: gate1, gate2Path: gate2)
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
-        identity: HarnessRoleIdentity(name: "worker", source: .user),
+    provider.registerAgent(
+      HarnessAgentDefinition(
+        identity: HarnessAgentIdentity(name: "worker", source: .user),
         instructions: "work"))
 
     let registry = HarnessHubRegistry()
@@ -126,7 +127,7 @@ extension HarnessLiveStateTests {
       }
     }
 
-    let startChild = try Support.toolLine("Agent", ["role": "scripted", "prompt": "MULTI_CHUNK"])
+    let startChild = try Support.toolLine("Agent", ["agent": "scripted", "prompt": "MULTI_CHUNK"])
     hub.submitHuman(startChild)
     Support.waitForOutcomes(in: hub, sessionId: "s2", atLeast: 1)
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
@@ -261,7 +262,7 @@ extension HarnessLiveStateTests {
     var clock = Date(timeIntervalSince1970: 4_000)
     hub2.now = { clock }
 
-    let hangChild = try Support.toolLine("Agent", ["role": "worker", "prompt": "!say hi\n!hang"])
+    let hangChild = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say hi\n!hang"])
     hub2.submitHuman(hangChild)
     pumpMain(until: { hub2.sessionSnapshot(id: "s1")?.state == .waitingChild }, "親 waitingChild")
     let parentProgress = try XCTUnwrap(hub2.liveProgress(forSession: "s1"))
@@ -313,7 +314,7 @@ extension HarnessLiveStateTests {
       HarnessSessionLiveProgress(sessionId: "s1", phase: .idle, tool: nil, turnStartedAt: nil))
 
     let askParent = try Support.toolLine("AskParent", ["question": "help"])
-    let startParentWaiter = try Support.toolLine("Agent", ["role": "worker", "prompt": askParent])
+    let startParentWaiter = try Support.toolLine("Agent", ["agent": "worker", "prompt": askParent])
     hub.submitHuman(startParentWaiter)
     pumpMain(until: { !hub.deadlockedChildIds.isEmpty }, "waitingParent 膠着成立")
     let waitingChildId = try XCTUnwrap(hub.deadlockedChildIds.first)

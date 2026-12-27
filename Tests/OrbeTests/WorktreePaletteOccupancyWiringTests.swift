@@ -140,7 +140,7 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
           title: "正本会話", createdAt: now, updatedAt: now, clearClosure: false,
           sessions: [
             .init(
-              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
               model: nil, agentSessionId: "agent-s1", startSeq: 0,
               newEntries: [.message(text: "hello")])
           ])))
@@ -165,7 +165,7 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
           clearClosure: false,
           sessions: [
             .init(
-              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
               model: nil, agentSessionId: "agent-s1", startSeq: 0, newEntries: [])
           ])))
     seed.close()

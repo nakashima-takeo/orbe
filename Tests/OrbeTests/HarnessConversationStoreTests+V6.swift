@@ -17,7 +17,7 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(try StoredContents(of: migrated, ids: ids), before)
     XCTAssertEqual(try quarantinedNames(), [])
     let db = try XCTUnwrap(migrated.database?.db)
-    XCTAssertEqual(try db.select("PRAGMA user_version", []) { $0.int(at: 0) }, [8])
+    XCTAssertEqual(try db.select("PRAGMA user_version", []) { $0.int(at: 0) }, [9])
     XCTAssertTrue(try db.select("PRAGMA foreign_key_list(stashes)", []) { _ in true }.isEmpty)
   }
 
@@ -39,14 +39,14 @@ extension HarnessConversationStoreTests {
       try StoredContents(of: migrated, ids: before.conversations.map(\.id)), before)
   }
 
-  func testMigratedDatabaseStoresJobConversationWithRoleAndPinnedRoot() throws {
+  func testMigratedDatabaseStoresJobConversationWithAgentAndPinnedRoot() throws {
     let id = UUID().uuidString
     openStore().close()
     try replaceWithV5Database()
     do {
       let store = openStore()
       let root = HarnessConversationStore.SessionSyncItem(
-        id: "s1", seq: 1, kind: .codex, parentId: nil, role: "worker", roleSource: .repository,
+        id: "s1", seq: 1, kind: .codex, parentId: nil, agent: "worker", agentSource: .repository,
         model: "fake-large", agentSessionId: "agent-s1", autoFallbackDisabled: true, startSeq: 0,
         newEntries: [.message(text: "hello")])
       XCTAssertTrue(
@@ -64,8 +64,8 @@ extension HarnessConversationStoreTests {
     let saved = try reopened.loadConversation(id: id)
     XCTAssertEqual(saved.origin, .job)
     let root = try XCTUnwrap(saved.sessions.first)
-    XCTAssertEqual(root.role, "worker")
-    XCTAssertEqual(root.roleSource, .repository)
+    XCTAssertEqual(root.agent, "worker")
+    XCTAssertEqual(root.agentSource, .repository)
     XCTAssertTrue(root.autoFallbackDisabled)
   }
 
@@ -96,7 +96,7 @@ extension HarnessConversationStoreTests {
       children: [
         makeChildItem(entries: [.message(text: "子の 1 件目")]),
         .init(
-          id: "s3", seq: 3, kind: .agy, parentId: "s2", role: nil, roleSource: nil, model: nil,
+          id: "s3", seq: 3, kind: .agy, parentId: "s2", agent: nil, agentSource: nil, model: nil,
           agentSessionId: "agent-s3", autoFallbackDisabled: true, startSeq: 0,
           newEntries: [.message(text: "孫の 1 件目"), .message(text: "孫の 2 件目")]),
       ])

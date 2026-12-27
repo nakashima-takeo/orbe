@@ -35,8 +35,8 @@ extension HarnessConversationStoreTests {
       let loaded = try store.loadConversation(id: id)
       XCTAssertEqual(loaded.title, "v3既存会話")
       XCTAssertEqual(loaded.sessions.map(\.kind), [.claude, .codex])
-      XCTAssertEqual(loaded.sessions.map(\.role), [nil, "worker"])
-      XCTAssertEqual(loaded.sessions.map(\.roleSource), [nil, .repository])
+      XCTAssertEqual(loaded.sessions.map(\.agent), [nil, "worker"])
+      XCTAssertEqual(loaded.sessions.map(\.agentSource), [nil, .repository])
       XCTAssertEqual(loaded.sessions.map(\.autoFallbackDisabled), [false, false])
       XCTAssertEqual(loaded.sessions.first?.entries, [.message(text: "hello")])
       XCTAssertTrue(
@@ -53,32 +53,32 @@ extension HarnessConversationStoreTests {
         "移行後も孫セッションを保存できる")
     }
     let raw = try rawDatabase()
-    XCTAssertEqual(try raw.select("PRAGMA user_version;", []) { $0.int64(at: 0) }, [8])
+    XCTAssertEqual(try raw.select("PRAGMA user_version;", []) { $0.int64(at: 0) }, [9])
     XCTAssertEqual(
       Set(try raw.select("PRAGMA foreign_key_list(sessions);", []) { $0.text(at: 2) ?? "" }),
       ["conversations", "sessions"])
   }
 
-  func testV4StoresRolelessChildAndAutoFallbackDisabled() throws {
+  func testV4StoresAgentlessChildAndAutoFallbackDisabled() throws {
     let store = openStore()
     defer { store.close() }
     let child = HarnessConversationStore.SessionSyncItem(
-      id: "s2", seq: 2, kind: .codex, parentId: "s1", role: nil, roleSource: nil,
+      id: "s2", seq: 2, kind: .codex, parentId: "s1", agent: nil, agentSource: nil,
       model: "fake-large", agentSessionId: "agent-s2", autoFallbackDisabled: true, startSeq: 0,
       newEntries: [])
     let id = seedConversation(in: store, children: [child])
 
     let loaded = try store.loadConversation(id: id)
-    XCTAssertEqual(loaded.sessions.map(\.role), [nil, nil])
+    XCTAssertEqual(loaded.sessions.map(\.agent), [nil, nil])
     XCTAssertEqual(loaded.sessions.map(\.autoFallbackDisabled), [false, true])
 
     let raw = try rawDatabase()
     for sessionId in ["s1", "s2"] {
       XCTAssertThrowsError(
         try raw.run(
-          "UPDATE sessions SET role = 'worker' WHERE conversation_id = ? AND id = ?;",
+          "UPDATE sessions SET agent = 'worker' WHERE conversation_id = ? AND id = ?;",
           [.text(id), .text(sessionId)]),
-        "役割だけで所属層の無いセッションは保存できない: \(sessionId)")
+        "エージェントだけで所属層の無いセッションは保存できない: \(sessionId)")
     }
   }
 
@@ -144,23 +144,23 @@ extension HarnessConversationStoreTests {
       """)
   }
 
-  func testAgentStartedEntryCodesRolelessChildAndLaunchFlags() throws {
+  func testAgentStartedEntryCodesAgentlessChildAndLaunchFlags() throws {
     let encoder = JSONEncoder()
     let decoder = JSONDecoder()
     let pinned = HarnessEntry.agentStarted(
       .init(
-        child: "s3", childKind: .codex, role: nil, roleSource: nil, skill: nil, group: nil,
+        child: "s3", childKind: .codex, agent: nil, agentSource: nil, skill: nil, group: nil,
         model: "gpt-5.4", assigned: true, autoFallbackDisabled: true))
     let pinnedData = try encoder.encode(pinned)
     let pinnedJSON = try XCTUnwrap(String(data: pinnedData, encoding: .utf8))
-    XCTAssertFalse(pinnedJSON.contains("\"role"), pinnedJSON)
+    XCTAssertFalse(pinnedJSON.contains("\"agent\""), pinnedJSON)
     XCTAssertTrue(pinnedJSON.contains("\"autoFallbackDisabled\":true"), pinnedJSON)
     XCTAssertFalse(pinnedJSON.contains("explicitlySpecified"), pinnedJSON)
     XCTAssertEqual(try decoder.decode(HarnessEntry.self, from: pinnedData), pinned)
 
     let specified = HarnessEntry.agentStarted(
       .init(
-        child: "s3", childKind: .codex, role: nil, roleSource: nil, skill: nil, group: nil,
+        child: "s3", childKind: .codex, agent: nil, agentSource: nil, skill: nil, group: nil,
         model: "gpt-5.4", assigned: true, explicitlySpecified: true))
     let specifiedData = try encoder.encode(specified)
     let specifiedJSON = try XCTUnwrap(String(data: specifiedData, encoding: .utf8))
@@ -168,28 +168,28 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(try decoder.decode(HarnessEntry.self, from: specifiedData), specified)
 
     let existing = """
-      {"type":"agent-started","child":"s2","childKind":"claude","role":"worker",\
-      "roleSource":"user","assigned":false}
+      {"type":"agent-started","child":"s2","childKind":"claude","agent":"worker",\
+      "agentSource":"user","assigned":false}
       """
     XCTAssertEqual(
       try decoder.decode(HarnessEntry.self, from: Data(existing.utf8)),
       .agentStarted(
         .init(
-          child: "s2", childKind: .claude, role: "worker", roleSource: .user, skill: nil,
+          child: "s2", childKind: .claude, agent: "worker", agentSource: .user, skill: nil,
           group: nil, model: nil, assigned: false)))
 
-    for halfRole in [
-      #"{"type":"agent-started","child":"s2","childKind":"claude","role":"worker","assigned":false}"#,
-      #"{"type":"agent-started","child":"s2","childKind":"claude","roleSource":"user","assigned":false}"#,
+    for halfAgent in [
+      #"{"type":"agent-started","child":"s2","childKind":"claude","agent":"worker","assigned":false}"#,
+      #"{"type":"agent-started","child":"s2","childKind":"claude","agentSource":"user","assigned":false}"#,
     ] {
-      XCTAssertThrowsError(try decoder.decode(HarnessEntry.self, from: Data(halfRole.utf8)))
+      XCTAssertThrowsError(try decoder.decode(HarnessEntry.self, from: Data(halfAgent.utf8)))
     }
   }
 
-  func testLegacyConnectedAllowListsAndRoleSkillRejectReasonDecode() throws {
+  func testV8MigrationPreservesConnectedAgentAndNormalizesRejectReason() throws {
     let connected = HarnessEntry.connected(
       .init(
-        resumed: false, agent: "fake", version: "0.1", role: "worker", roleSource: .user,
+        resumed: false, acpAgent: "fake", version: "0.1", agent: "worker", agentSource: .user,
         systemPromptDelivery: .standard, tools: ["Skill", "Agent"], model: "fake-small"))
     let rejected = HarnessEntry.toolRejected(
       tool: "Agent", error: "不可", reason: .skillUnavailable)
@@ -200,6 +200,7 @@ extension HarnessConversationStoreTests {
       store.close()
     }
 
+    try replaceWithV5Database(thenMigrateTo: 8)
     do {
       let raw = try rawDatabase()
       let payloads = try raw.select(
@@ -208,12 +209,14 @@ extension HarnessConversationStoreTests {
       ) { (Int($0.int64(at: 0)), $0.text(at: 1) ?? "") }
       XCTAssertEqual(payloads.count, 2)
       let legacyPatches: [[String: Any]] = [
-        ["allowedSkills": ["s"], "allowedRoles": ["r"]],
+        ["agent": "fake", "role": "worker", "roleSource": "user"],
         ["reason": "role-skill-unavailable"],
       ]
       for ((seq, json), patch) in zip(payloads, legacyPatches) {
         var object = try XCTUnwrap(
           try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        object.removeValue(forKey: "acpAgent")
+        object.removeValue(forKey: "agentSource")
         object.merge(patch) { _, legacy in legacy }
         let legacy = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
         try raw.run(

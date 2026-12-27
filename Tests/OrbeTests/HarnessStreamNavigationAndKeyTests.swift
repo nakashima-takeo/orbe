@@ -80,7 +80,7 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
       .init(index: 0, id: "t0"))
   }
 
-  func testTurnAnchorsFollowParentVsChildRoleAndManualScrollClearsRapidCursor() throws {
+  func testTurnAnchorsFollowParentVsChildAgentAndManualScrollClearsRapidCursor() throws {
     let model = makeMultiSessionTurnModel()
 
     XCTAssertEqual(model.displayedTurnAnchorIDs.count, 2, "親 s1 のターン起点は human + skill の 2 件")
@@ -214,9 +214,9 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     let registry = HarnessHubRegistry()
     defer { Support.shutdownAll(registry) }
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
-        identity: HarnessRoleIdentity(name: "worker", source: .user),
+    provider.registerAgent(
+      HarnessAgentDefinition(
+        identity: HarnessAgentIdentity(name: "worker", source: .user),
         instructions: "work"))
     let hub = try Support.awaitMain {
       try await registry.openNew(
@@ -229,7 +229,7 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
     defer { body.detachForClose() }
     body.attachHub(hub)
 
-    let call = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission pre-hold"])
+    let call = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!permission pre-hold"])
     hub.submitHuman(call)
     let inq = try Support.waitForPermission(in: hub, title: "pre-hold")
     pumpMain(until: { body.projectedStatus?.state == "waiting" }, "waiting 投影")
@@ -251,13 +251,13 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
   private func makeMultiSessionTurnModel() -> HarnessStreamModel {
     let sessions = [
       HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
         model: "claude-opus-4-6", state: .working),
       HarnessStreamSessionSummary(
-        id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "plan", roleSource: .repository,
+        id: "s2", seq: 2, kind: .codex, parentId: "s1", agent: "plan", agentSource: .repository,
         model: "gpt-5.4-codex", state: .working),
       HarnessStreamSessionSummary(
-        id: "s6", seq: 3, kind: .agy, parentId: "s2", role: "spec-check", roleSource: .user,
+        id: "s6", seq: 3, kind: .agy, parentId: "s2", agent: "spec-check", agentSource: .user,
         model: "gemini-3-pro", state: .done),
     ]
     let rootEntries: [HarnessEntry] = [

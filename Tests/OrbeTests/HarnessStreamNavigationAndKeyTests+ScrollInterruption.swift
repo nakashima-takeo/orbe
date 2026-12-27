@@ -8,7 +8,7 @@ extension HarnessStreamNavigationAndKeyTests {
   func testInteractingToAnimatingTurnJumpDoesNotRestoreBottomPin() throws {
     let sessions = [
       HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
         model: "claude-opus-4-6", state: .working)
     ]
     let model = HarnessStreamModel.preview(

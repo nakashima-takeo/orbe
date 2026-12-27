@@ -71,8 +71,7 @@ final class HarnessControlJSONTests: OrbeTestCase {
   func testStatusOmitsSecretValuesAndBodies() throws {
     try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
     try Fixture.skill(in: home, "notes", body: "SKILL-BODY-TEXT")
-    try Fixture.roles(
-      in: home, #"{"writer": {"description": "w", "instructions": "ROLE-INSTRUCTIONS"}}"#)
+    try Fixture.agent(in: home, "writer", description: "w", body: "AGENT-INSTRUCTIONS")
     try Fixture.mcp(
       in: home,
       #"""
@@ -91,7 +90,7 @@ final class HarnessControlJSONTests: OrbeTestCase {
     let text = try XCTUnwrap(
       String(bytes: try JSONSerialization.data(withJSONObject: json), encoding: .utf8))
     for secret in [
-      "ENV-SECRET-VALUE", "HEADER-SECRET-VALUE", "SKILL-BODY-TEXT", "ROLE-INSTRUCTIONS",
+      "ENV-SECRET-VALUE", "HEADER-SECRET-VALUE", "SKILL-BODY-TEXT", "AGENT-INSTRUCTIONS",
     ] {
       XCTAssertFalse(text.contains(secret), secret)
     }
@@ -102,8 +101,12 @@ final class HarnessControlJSONTests: OrbeTestCase {
       })
     XCTAssertEqual(servers["local"]?["envKeys"] as? [String], ["API_TOKEN"])
     XCTAssertEqual(servers["remote"]?["headerNames"] as? [String], ["Authorization"])
+    let agent = try XCTUnwrap((user["agents"] as? [[String: Any]])?.first)
+    XCTAssertEqual(agent["hasInstructions"] as? Bool, true)
+    XCTAssertEqual(agent["relativePath"] as? String, "agents/writer.md")
     XCTAssertEqual(
-      (user["roles"] as? [[String: Any]])?.first?["hasInstructions"] as? Bool, true)
+      agent["filePath"] as? String,
+      Fixture.canonicalPath(home.appendingPathComponent("agents/writer.md")))
     let repository = json["repository"] as? [String: Any]
     XCTAssertEqual(repository?["resolved"] as? Bool, true)
     XCTAssertEqual(repository?["trusted"] as? Bool, false)
