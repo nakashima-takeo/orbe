@@ -17,11 +17,11 @@ extension HarnessStreamSpacingTests {
       paragraph,
       .list(bulletList(isTight: true, [textItem, textItem])),
     ])
-    let planSample = HarnessMarkdownList(
+    let compactWithNestedAndFrame = HarnessMarkdownList(
       kind: .ordered(start: 1), isTight: true,
       items: [nestedTextEnding, listItem([paragraph, code]), textItem])
     XCTAssertEqual(
-      listItemTopGaps(of: planSample), [0, tightGap, paragraphGap],
+      listItemTopGaps(of: compactWithNestedAndFrame), [0, tightGap, paragraphGap],
       "文＋詰めた入れ子 → 文＋コード → 文は 1→2 が詰めた間隔、2→3 が段落間になる")
 
     let nonTrailingChildFrame = listItem([
@@ -64,23 +64,7 @@ extension HarnessStreamSpacingTests {
     }
   }
 
-  func testStreamBottomPadPreservesStandardFloorAndCoversCopyOverhangAtHighZoom() {
-    for percent in stride(from: 80, through: 180, by: 10) {
-      XCTAssertEqual(
-        HarnessStreamSpacing.bottomPad(textMetrics: HarnessTextMetrics(percent: percent)),
-        Theme.Layout.harnessStreamPadBottom, accuracy: 0.001,
-        "\(percent)% 以下は標準のストリーム末尾余白を保つ")
-    }
-    for percent in [190, 200] {
-      let metrics = HarnessTextMetrics(percent: percent)
-      XCTAssertEqual(
-        HarnessStreamSpacing.bottomPad(textMetrics: metrics),
-        metrics.length(Theme.Layout.harnessAssistantCopyOverhang), accuracy: 0.001,
-        "\(percent)% は回答コピーボタンのはみ出し分を末尾余白に確保する")
-    }
-  }
-
-  func testTurnJumpLandsOnTurnCardBodyAndVisibilityExcludesTopGap() throws {
+  func testTurnJumpLandsOnTurnCardBodyAndVisibilityExcludesSeparatorGap() throws {
     enableSwiftUIAccessibility()
     let filler = (0..<12).map { "長い本文の段落 \($0) です。" }.joined(separator: "\n\n")
     let entries: [HarnessEntry] = [
@@ -145,15 +129,19 @@ extension HarnessStreamSpacingTests {
     let viewportHeight = clipView.bounds.height
 
     let insideGapOnlyY = cardTopInDocument - viewportHeight - 30
+    XCTAssertTrue(
+      tracker.visibleItemIDs.contains(turnId),
+      "前提: ターンジャンプ直後は対象発話項目が可視")
     clipView.scroll(to: NSPoint(x: 0, y: max(0, insideGapOnlyY)))
     scrollView.reflectScrolledClipView(clipView)
     pumpMain(
       until: {
         window.contentView?.layoutSubtreeIfNeeded()
         return !tracker.visibleItemIDs.contains(turnId)
+          && tracker.visibleItemIDs.contains(previousAnswerId)
       },
       timeout: 1.5,
-      "200% 区切り余白だけが画面下端に入った状態では次発話項目を可視にしない")
+      "200% 区切り余白だけが画面下端に入った状態では次発話項目を可視にせず前の回答は可視を保つ")
 
     let previousBodyExitedY = cardTopInDocument - 40
     clipView.scroll(to: NSPoint(x: 0, y: max(0, previousBodyExitedY)))

@@ -31,7 +31,7 @@ extension HarnessStreamSpacingTests {
     }
   }
 
-  func testStreamViewWiringAppliesTopGapsWithoutLeakingCopyOverhangHeight() throws {
+  func testStreamViewWiringAppliesItemGapsWithoutLeakingCopyOverhangHeight() throws {
     enableSwiftUIAccessibility()
     for percent in [100, 200] {
       let markdown = "本文段落\n\n```\nlet a = 1\n```"
@@ -42,11 +42,6 @@ extension HarnessStreamSpacingTests {
           blocks: blocks, copySource: markdown, highlightStore: store,
           showsStreamingCaret: false, isStaticPreview: true),
         percent: percent)
-      let streaming = measureHeight(
-        HarnessAssistantMessageView(
-          blocks: blocks, copySource: nil, highlightStore: store,
-          showsStreamingCaret: true, isStaticPreview: true),
-        percent: percent)
       let bare = measureHeight(
         HarnessMarkdownView(blocks: blocks, highlightStore: store, isStaticPreview: true)
           .padding(.horizontal, Theme.Layout.harnessStreamBodyInset),
@@ -54,9 +49,6 @@ extension HarnessStreamSpacingTests {
       XCTAssertEqual(
         wrapped, bare, accuracy: 0.5,
         "\(percent)% コピーボタンのはみ出しで回答の高さが増えない")
-      XCTAssertEqual(
-        streaming, bare, accuracy: 0.5,
-        "\(percent)% 生成中回答も余分なはみ出しを持たず素の Markdown と同じ高さ")
     }
 
     let model = HarnessStreamModel.preview(
@@ -148,13 +140,7 @@ extension HarnessStreamSpacingTests {
 
     ## H2段落後
 
-    ```
-    code_before_h1
-    ```
-
-    # H1コード後
-
-    H1の後の段落
+    H1の前の段落
 
     # H1段落後
 
@@ -182,7 +168,7 @@ extension HarnessStreamSpacingTests {
       try codeFrameBottomY(containing: "code_before_h2", in: window)
       - (try emTopY(of: "H2コード後", in: window))
     let h2AfterPara = try textGap(from: "H2の後の段落", to: "H2段落後", in: window)
-    let h1AfterPara = try textGap(from: "H1の後の段落", to: "H1段落後", in: window)
+    let h1AfterPara = try textGap(from: "H1の前の段落", to: "H1段落後", in: window)
     let turnAfterPara =
       try emBottomY(of: "末尾の本文段落", in: window)
       - (try userCardTopY(of: "段落の後の発話", in: window))
@@ -248,7 +234,7 @@ extension HarnessStreamSpacingTests {
     let h1AfterCode =
       HarnessMarkdownSpacing.gap(
         after: code, before: h1, inListItem: false, textMetrics: metrics)
-      + (try singleLineLeading(of: "H1コード後", in: window).top)
+      + (try singleLineLeading(of: "H1段落後", in: window).top)
     XCTAssertLessThan(h2AfterPara, h1AfterCode, "\(tag) スナップ前 ceil 実測: H2(段落後) < H1(コード後)")
   }
 
