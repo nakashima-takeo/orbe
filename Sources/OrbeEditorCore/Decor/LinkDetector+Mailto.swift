@@ -1,0 +1,219 @@
+import Foundation
+
+extension LinkDetector {
+  private enum MailtoSegmentStop {
+    case comma
+    case suffix
+    case end
+    case invalid
+  }
+
+  private enum MailtoDomainLiteralState {
+    case beforeAt
+    case plainDomain
+    case bracketLiteral
+    case percentLiteral
+    case afterLiteral
+  }
+
+  static func scanMailtoBodyEnd(
+    in text: String, from start: String.Index, schemes: Schemes
+  ) -> String.Index {
+    var cursor = start
+    var brackets = BracketDepths()
+    var lastValidEnd: String.Index?
+    while cursor < text.endIndex {
+      let segStart = cursor
+      let stop = scanMailtoSegment(
+        in: text, cursor: &cursor, brackets: &brackets,
+        abortOnInvalid: lastValidEnd != nil, schemes: schemes)
+      let segment = text[segStart..<cursor]
+      switch stop {
+      case .invalid:
+        return lastValidEnd ?? cursor
+      case .suffix:
+        if let lastValidEnd, !isValidMailtoRecipient(segment.unicodeScalars) {
+          return lastValidEnd
+        }
+        return scanMailtoSuffixEnd(in: text, from: cursor, brackets: brackets)
+      case .comma:
+        let trimmed = trimmingTrailingASCIIPunctuation(segment)
+        let validAsEnd = isValidMailtoRecipient(trimmed.unicodeScalars)
+        if validAsEnd {
+          lastValidEnd = cursor
+        }
+        let canContinue =
+          trimmed.endIndex == segment.endIndex
+          ? validAsEnd
+          : isValidMailtoRecipient(segment.unicodeScalars)
+        guard canContinue else { return lastValidEnd ?? cursor }
+        cursor = text.index(after: cursor)
+      case .end:
+        let trimmed = trimmingTrailingASCIIPunctuation(segment)
+        return isValidMailtoRecipient(trimmed.unicodeScalars) ? cursor : (lastValidEnd ?? cursor)
+      }
+    }
+    return lastValidEnd ?? cursor
+  }
+
+  static func hasMailtoRecipient(_ body: Substring) -> Bool {
+    let scalars = body.unicodeScalars
+    let suffixStart = scalars.firstIndex { $0 == "?" || $0 == "#" } ?? scalars.endIndex
+    let recipients = scalars[..<suffixStart]
+    guard !recipients.isEmpty else { return false }
+    return recipients.split(separator: ",", omittingEmptySubsequences: false)
+      .allSatisfy(isValidMailtoRecipient)
+  }
+
+  private static func scanMailtoSegment(
+    in text: String,
+    cursor: inout String.Index,
+    brackets: inout BracketDepths,
+    abortOnInvalid: Bool,
+    schemes: Schemes
+  ) -> MailtoSegmentStop {
+    if abortOnInvalid, schemeEnd(text, at: cursor, schemes: schemes) != nil {
+      return .invalid
+    }
+    let segStart = cursor
+    var state: MailtoDomainLiteralState = .beforeAt
+    while cursor < text.endIndex {
+      let character = text[cursor]
+      switch character {
+      case ",": return .comma
+      case "?", "#": return .suffix
+      case ";": return .end
+      default: break
+      }
+      guard brackets.advance(character, allowsNonASCIIBrackets: false) else {
+        return .end
+      }
+      if abortOnInvalid,
+        !advanceMailtoSegmentState(&state, in: text, at: cursor, segStart: segStart)
+      {
+        return .invalid
+      }
+      cursor = text.index(after: cursor)
+    }
+    return .end
+  }
+
+  private static func scanMailtoSuffixEnd(
+    in text: String, from start: String.Index, brackets: BracketDepths
+  ) -> String.Index {
+    var end = start
+    var brackets = brackets
+    while end < text.endIndex {
+      guard brackets.advance(text[end], allowsNonASCIIBrackets: false) else { break }
+      end = text.index(after: end)
+    }
+    return end
+  }
+
+  private static func advanceMailtoSegmentState(
+    _ state: inout MailtoDomainLiteralState,
+    in text: String,
+    at cursor: String.Index,
+    segStart: String.Index
+  ) -> Bool {
+    let scalars = text.unicodeScalars
+    let nextCursor = text.index(after: cursor)
+    var scalarIndex = cursor
+    while scalarIndex < nextCursor {
+      let scalar = scalars[scalarIndex]
+      switch scalar {
+      case "/", "\\", ",", "?", "#": return false
+      case "@":
+        guard state == .beforeAt, scalarIndex > segStart else { return false }
+        state = mailtoDomainLiteralState(in: scalars, afterAt: scalars.index(after: scalarIndex))
+      case ":":
+        guard state == .bracketLiteral || state == .percentLiteral else { return false }
+      case "]":
+        if state == .bracketLiteral { state = .afterLiteral }
+      case "%":
+        if state == .percentLiteral,
+          isPercentEncodedBracket(scalars[scalarIndex...].prefix(3), closing: true)
+        {
+          state = .afterLiteral
+        }
+      default: break
+      }
+      scalarIndex = scalars.index(after: scalarIndex)
+    }
+    return true
+  }
+
+  private static func mailtoDomainLiteralState(
+    in scalars: String.UnicodeScalarView, afterAt index: String.UnicodeScalarView.Index
+  ) -> MailtoDomainLiteralState {
+    guard index < scalars.endIndex else { return .plainDomain }
+    if scalars[index] == "[" { return .bracketLiteral }
+    if isPercentEncodedBracket(scalars[index...].prefix(3), closing: false) {
+      return .percentLiteral
+    }
+    return .plainDomain
+  }
+
+  private static func isValidMailtoRecipient(
+    _ recipient: Substring.UnicodeScalarView
+  ) -> Bool {
+    var atIndex: String.UnicodeScalarView.Index?
+    for index in recipient.indices {
+      let scalar = recipient[index]
+      if scalar == "/" || scalar == "\\" { return false }
+      if scalar == "@" {
+        guard atIndex == nil else { return false }
+        atIndex = index
+      } else if atIndex == nil, scalar == ":" {
+        return false
+      }
+    }
+    guard let atIndex, atIndex > recipient.startIndex else { return false }
+    return isValidMailtoDomain(recipient[recipient.index(after: atIndex)...])
+  }
+
+  private static func isValidMailtoDomain(
+    _ domain: Substring.UnicodeScalarView
+  ) -> Bool {
+    guard !domain.isEmpty else { return false }
+    if domain.first == "[" {
+      guard domain.last == "]" else { return false }
+      let inner = domain.dropFirst().dropLast()
+      return !inner.isEmpty && !containsLiteralBracket(inner)
+    }
+    if isPercentEncodedBracket(domain.prefix(3), closing: false) {
+      let afterOpen = domain.dropFirst(3)
+      guard isPercentEncodedBracket(afterOpen.suffix(3), closing: true) else { return false }
+      let inner = afterOpen.dropLast(3)
+      return !inner.isEmpty && !containsLiteralBracket(inner)
+    }
+    return !domain.contains(":") && !trimmingTrailingPunctuation(Substring(domain)).isEmpty
+  }
+
+  private static func containsLiteralBracket(
+    _ scalars: Substring.UnicodeScalarView
+  ) -> Bool {
+    var index = scalars.startIndex
+    while index < scalars.endIndex {
+      let scalar = scalars[index]
+      if scalar == "[" || scalar == "]" { return true }
+      if scalar == "%", isPercentEncodedBracket(scalars[index...].prefix(3)) { return true }
+      index = scalars.index(after: index)
+    }
+    return false
+  }
+
+  private static func isPercentEncodedBracket(
+    _ scalars: Substring.UnicodeScalarView, closing: Bool? = nil
+  ) -> Bool {
+    var iterator = scalars.makeIterator()
+    guard iterator.next() == "%", iterator.next() == "5",
+      let third = iterator.next(), iterator.next() == nil
+    else { return false }
+    switch (closing, third) {
+    case (false, "B"), (false, "b"), (nil, "B"), (nil, "b"): return true
+    case (true, "D"), (true, "d"), (nil, "D"), (nil, "d"): return true
+    default: return false
+    }
+  }
+}

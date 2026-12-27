@@ -288,6 +288,19 @@ extension HarnessMarkdownLinkTests {
       ])
     XCTAssertEqual(
       localPaths(in: "mailto:a@example.com,user@%5BIPv6:2001:db8::1%5D?subject=hi"), [])
+
+    XCTAssertEqual(
+      webLinks(in: "'mailto:a@example.org,b@[127.0.0.1]', 次の項目"),
+      ["mailto:a@example.org,b@[127.0.0.1] → mailto:a@example.org,b@%5B127.0.0.1%5D"])
+    XCTAssertEqual(localPaths(in: "'mailto:a@example.org,b@[127.0.0.1]', 次の項目"), [])
+
+    XCTAssertEqual(
+      webLinks(in: "mailto:help@example.org,b@.,https://example.org"),
+      [
+        "mailto:help@example.org → mailto:help@example.org",
+        "https://example.org → https://example.org",
+      ])
+    XCTAssertEqual(localPaths(in: "mailto:help@example.org,b@.,https://example.org"), [])
   }
 
   func testFileURLFragmentNoteBracketsAndPercentDecodingConsistency() {

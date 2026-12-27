@@ -291,6 +291,42 @@ extension DecorTests {
       ["mailto:a@example.com,b@example.com", "https://example.org/a"])
   }
 
+  func testMailtoSinglePassBoundariesAndAdversarialScaling() {
+    let schemes: LinkDetector.Schemes = [.web, .file, .mailto]
+    let trailingCases: [(String, [String])] = [
+      ("'mailto:a@example.org,b@[127.0.0.1]', 次の項目", ["mailto:a@example.org,b@[127.0.0.1]"]),
+      (
+        "'mailto:a@example.org,b@[127.0.0.1]',c@example.org", ["mailto:a@example.org,b@[127.0.0.1]"]
+      ),
+      (
+        "mailto:help@example.org,b@.,https://example.org",
+        ["mailto:help@example.org", "https://example.org"]
+      ),
+      ("mailto:help@example.org,b@.,c@example.org", ["mailto:help@example.org"]),
+      ("mailto:a@.", []),
+      (
+        "mailto:a@example.com,b@example.com.,https://example.org",
+        ["mailto:a@example.com,b@example.com", "https://example.org"]
+      ),
+      (
+        "mailto:a@example.com,b@example.com.,c@example.com",
+        ["mailto:a@example.com,b@example.com.,c@example.com"]
+      ),
+      ("mailto:a@example.org,b@[127.0.0.1].,", ["mailto:a@example.org,b@[127.0.0.1]"]),
+      ("mailto:a@example.org,b@example.org'?,next", ["mailto:a@example.org,b@example.org'?,next"]),
+      ("mailto:a@(b,c@[127.0.0.1])", ["mailto:a@(b"]),
+    ]
+    for (input, expected) in trailingCases {
+      XCTAssertEqual(urls(input, schemes: schemes), expected, input)
+    }
+
+    let expectedMany = Array(repeating: "mailto:a@b.com", count: 2_000)
+    for separator in [",=", ",(", ",x@["] {
+      let adversarial = expectedMany.joined(separator: separator)
+      XCTAssertEqual(urls(adversarial, schemes: schemes), expectedMany, separator)
+    }
+  }
+
   func testFileURLBalancesFullwidthBracketsInPathOnlyWhileWebAndMailtoStop() {
     let balancedCases: [(String, [String])] = [
       ("file:///tmp/（…）/etc/hosts", ["file:///tmp/（…）/etc/hosts"]),
