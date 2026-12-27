@@ -121,10 +121,13 @@ final class GitWorktreeQueueTests: OrbeTestCase {
     XCTAssertEqual(
       turns.begun, ["r1", "r2", "w1", "r3", "w2", "r4", "r5"],
       "書込完了後は待機中の連続読取を一括再開し後続書込の手前で止まる")
+    XCTAssertEqual(turns.leased["r4"], true)
+    XCTAssertEqual(turns.leased["r5"], true)
     turns.leave("r4")
     XCTAssertEqual(turns.begun, ["r1", "r2", "w1", "r3", "w2", "r4", "r5"])
     turns.leave("r5")
     XCTAssertEqual(turns.begun, ["r1", "r2", "w1", "r3", "w2", "r4", "r5", "w3"])
+    XCTAssertEqual(turns.leased["w3"], true)
     turns.leave("w3")
   }
 

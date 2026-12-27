@@ -1,3 +1,4 @@
+import OrbeJobCore
 import OrbeTestSupport
 import XCTest
 
@@ -70,19 +71,110 @@ final class GitWorktreeTimeoutTests: OrbeTestCase {
 
   func testAMarkedCreationFailsWhenTheHookIsStopped() throws {
     try fixture.installHook("post-checkout", body: fixture.waitingBody)
-    var failure: GitFailure??
-    repo.addWorktree(
-      GitMarkedWorktree(
-        path: fixture.worktreePath, branch: "made", commit: "main", mainWorktree: fixture.root,
-        mark: GitCreationMark(creator: "test")),
-      handle: .init()
-    ) { failure = $0 }
+    let runId = UUID()
+    let branch = JobWorktree.branch(job: "job", run: runId)
+    let worktree = JobWorktree(
+      state: .creating, repository: repo.mainWorktree, path: fixture.worktreePath, branch: branch,
+      folder: "", commit: "main", fetchFailure: nil)
+    let plan = JobWorktrees.Plan(run: runId, repo: repo, worktree: worktree)
+    var failure: JobWorktrees.Failure?
+    var succeeded = false
+    Task { @MainActor in
+      do {
+        try await JobWorktrees().create(plan, handle: .init())
+        succeeded = true
+      } catch let err as JobWorktrees.Failure {
+        failure = err
+      } catch {
+        XCTFail("unexpected error: \(error)")
+      }
+    }
     XCTAssertTrue(fixture.pumpUntilHung())
-    fixture.expireIdleLimit(on: clock, until: { failure != nil })
-    XCTAssertEqual(failure, .hookTimedOut("post-checkout"))
+    var nextLeave: (() -> Void)?
+    var cleanBeforeNextTurn: (folderMissing: Bool, branchMissing: Bool)?
+    GitWorktreeQueue.enter(repo.worktreeQueueKey) { _, leave in
+      cleanBeforeNextTurn = (
+        !FileManager.default.fileExists(atPath: self.fixture.worktreePath),
+        !self.fixture.git(["rev-parse", "--verify", "--quiet", "refs/heads/\(branch)"]).isSuccess
+      )
+      nextLeave = leave
+    }
+    defer { nextLeave?() }
+    XCTAssertNil(nextLeave, "前提: 作成の排他ターンの後ろに並んでいる")
+
+    fixture.expireIdleLimit(on: clock, until: { failure != nil && cleanBeforeNextTurn != nil })
+    XCTAssertFalse(succeeded)
     XCTAssertEqual(
-      JobWorktrees.text(.hookTimedOut("post-checkout")),
-      "the post-checkout hook was stopped after printing nothing for 120 seconds")
+      failure,
+      JobWorktrees.Failure(
+        reason:
+          "could not create the worktree: the post-checkout hook was stopped after printing nothing"
+          + " for 120 seconds"))
+    XCTAssertEqual(cleanBeforeNextTurn?.folderMissing, true, "排他ターン解放前に worktree が破棄される")
+    XCTAssertEqual(cleanBeforeNextTurn?.branchMissing, true, "排他ターン解放前にブランチが破棄される")
+    XCTAssertEqual(GitWorktreeCondition(ofWorktreeAt: fixture.worktreePath), .missing)
+  }
+
+  func testCancellingDuringWorktreeExcludeDiscardsWithinTheExclusiveTurn() throws {
+    let fifo = fixture.dir.appendingPathComponent("excludes.fifo").path
+    XCTAssertEqual(mkfifo(fifo, 0o600), 0)
+    try fixture.installHook(
+      "post-checkout", body: "git config core.excludesfile \"\(fifo)\"\nexit 0")
+    let runId = UUID()
+    let branch = JobWorktree.branch(job: "job", run: runId)
+    let path = "\(repo.mainWorktree)/.worktrees/exclude-cancel"
+    let worktree = JobWorktree(
+      state: .creating, repository: repo.mainWorktree, path: path, branch: branch,
+      folder: "", commit: "main", fetchFailure: nil)
+    let plan = JobWorktrees.Plan(run: runId, repo: repo, worktree: worktree)
+    let handle = GitRunner.Handle()
+    var failure: JobWorktrees.Failure?
+    var succeeded = false
+    Task { @MainActor in
+      do {
+        try await JobWorktrees().create(plan, handle: handle)
+        succeeded = true
+      } catch let err as JobWorktrees.Failure {
+        failure = err
+      } catch {
+        XCTFail("unexpected error: \(error)")
+      }
+    }
+    var writer: Int32 = -1
+    defer { if writer >= 0 { close(writer) } }
+    pumpMain(
+      until: {
+        writer = open(fifo, O_WRONLY | O_NONBLOCK)
+        return writer >= 0
+      },
+      timeout: 20, "前提: worktree add 完了後の applyWorktreeExclude (check-ignore) が FIFO を開いて待機している")
+
+    var nextLeave: (() -> Void)?
+    var cleanBeforeNextTurn: (folderMissing: Bool, branchMissing: Bool)?
+    GitWorktreeQueue.enter(repo.worktreeQueueKey) { _, leave in
+      cleanBeforeNextTurn = (
+        !FileManager.default.fileExists(atPath: path),
+        !self.fixture.git(["rev-parse", "--verify", "--quiet", "refs/heads/\(branch)"]).isSuccess
+      )
+      nextLeave = leave
+    }
+    defer { nextLeave?() }
+    XCTAssertNil(nextLeave, "前提: applyWorktreeExclude 実行中も排他ターンを保持している")
+
+    // 後続の破棄 git 操作が FIFO を踏まないよう設定を外してから check-ignore をキャンセルする
+    XCTAssertTrue(fixture.git(["config", "--unset", "core.excludesfile"]).isSuccess)
+    handle.cancel()
+
+    pumpMain(until: { failure != nil && cleanBeforeNextTurn != nil }, timeout: 20)
+    XCTAssertFalse(succeeded)
+    XCTAssertEqual(failure, JobWorktrees.Failure(reason: "stopped"))
+    XCTAssertEqual(cleanBeforeNextTurn?.folderMissing, true, "排他ターン解放前に worktree が破棄される")
+    XCTAssertEqual(cleanBeforeNextTurn?.branchMissing, true, "排他ターン解放前にブランチが破棄される")
+    let exclude =
+      (try? String(contentsOfFile: fixture.root + "/.git/info/exclude", encoding: .utf8)) ?? ""
+    XCTAssertFalse(
+      exclude.contains("/.worktrees/"),
+      "applyWorktreeExclude 中のキャンセルでは .git/info/exclude へ追記しない")
   }
 
   func testRemovingIsNotStoppedHoweverLongItTakes() throws {

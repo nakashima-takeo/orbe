@@ -219,26 +219,38 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
   @MainActor
   func testHoldingLeaseDoesNotDependOnLiveSymlinkResolution() throws {
     let fixture = try TempGitRepo()
+    let otherDir = fixture.dir.appendingPathComponent("other-target").path
+    try FileManager.default.createDirectory(atPath: otherDir, withIntermediateDirectories: true)
     let linkPath = fixture.dir.appendingPathComponent("repo-link").path
     try FileManager.default.createSymbolicLink(atPath: linkPath, withDestinationPath: fixture.root)
     let repo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: linkPath, completion: $0) })
 
     var reentered = false
     var listed: [GitWorktree]?
+    var discarded: GitWorktreeDiscard?
     GitWorktreeQueue.enter(repo.worktreeQueueKey) { lease, leave in
       guard let lease else { return leave() }
+      // リンク削除・別先への差し替え後でも Lease 照合が再解決に依存せずクラッシュしない
       try? FileManager.default.removeItem(atPath: linkPath)
       GitWorktreeQueue.enter(repo.worktreeQueueKey, holding: lease) { nestedLease, nestedLeave in
         reentered = nestedLease != nil
         nestedLeave()
       }
+      try? FileManager.default.createSymbolicLink(atPath: linkPath, withDestinationPath: otherDir)
       repo.worktrees(holding: lease) { worktrees in
         listed = worktrees
-        leave()
+        repo.discardWorktree(
+          path: fixture.dir.appendingPathComponent("missing-wt").path,
+          mark: GitCreationMark(creator: "test"), gitHasWritten: false, holding: lease
+        ) { result in
+          discarded = result
+          leave()
+        }
       }
     }
-    pumpMain(until: { listed != nil }, timeout: 10)
+    pumpMain(until: { listed != nil && discarded != nil }, timeout: 10)
     XCTAssertTrue(reentered)
+    XCTAssertEqual(discarded, .discarded)
   }
 
   @MainActor

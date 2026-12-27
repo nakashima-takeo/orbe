@@ -48,12 +48,19 @@ extension JobRunnerTests {
     try register("job", Self.location(), steps: [Self.shell("a", "true")])
     let id = try start("job")
     XCTAssertTrue(fixture.pumpUntilHung())
-    let path = try worktree(of: id).path
+    let created = try worktree(of: id)
+    let path = created.path
+    let branch = created.branch
     let repo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
     var leave: (() -> Void)?
     var isRemoved: Bool?
+    var isBranchRemoved: Bool?
     GitWorktreeQueue.enter(repo.worktreeQueueKey, handle: .init()) { _, done in
       isRemoved = !FileManager.default.fileExists(atPath: path)
+      isBranchRemoved =
+        !GitRunner.shared.runSync(
+          ["rev-parse", "--verify", "--quiet", "refs/heads/\(branch)"], cwd: fixture.root
+        ).isSuccess
       leave = done
     }
     defer { leave?() }
@@ -63,6 +70,7 @@ extension JobRunnerTests {
 
     XCTAssertEqual(try ended(id).status, .cancelled)
     XCTAssertEqual(isRemoved, true)
+    XCTAssertEqual(isBranchRemoved, true)
     XCTAssertNil(try runner.store.worktree(of: id))
     assertOnlyMain(in: fixture.root)
   }
