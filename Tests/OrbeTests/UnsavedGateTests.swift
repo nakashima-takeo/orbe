@@ -1,5 +1,6 @@
 import AppKit
 import OrbeEditorCore
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -107,6 +108,7 @@ final class UnsavedGateTests: OrbeTestCase {
   }
 
   func testGestureCloseStaysWhenTheSaveFails() throws {
+    AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
     let wc = try restore([TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])
     let tab = try XCTUnwrap(wc.activeTab)
     let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
@@ -114,23 +116,40 @@ final class UnsavedGateTests: OrbeTestCase {
     try repo.write("a.txt", "outside\n")
 
     wc.closeTab(tab, origin: .gesture)
+    nextTurn()
+    XCTAssertEqual(wc.presentedOverlay, .none)
+    XCTAssertTrue(wc.window.makeFirstResponder(nil))
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
+    nextTurn()
+    XCTAssertTrue(wc.window.firstResponder === wc.window, "中止後も端末へフォーカスを移さない")
     XCTAssertEqual(wc.current.tabs.count, 1, "保存に失敗したので閉じない")
     XCTAssertTrue(document.isDiskChanged)
   }
 
-  func testClosingAWorkspaceAsksOnceForAllItsTabs() throws {
+  func testWorkspaceSaveFailureKeepsCloseSelectedForRetry() throws {
     let wc = try restore([TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])
     wc.createWorkspace(name: "other", rootPath: repo.root)
-    let index = wc.activeWorkspace
     let tab = try XCTUnwrap(wc.activeTab)
-    edit(try tab.group.editor.open(repo.url("a.txt"), as: .pinned))
+    let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    edit(document)
+    wc.showWorkspacePalette()
+    nextTurn()
 
-    wc.closeWorkspace(index, origin: .gesture)
-    XCTAssertEqual(wc.regularWorkspaces.count, 2)
+    try wc.requestWorkspaceCloseFromPalette("other")
+    try wc.assertCloseSelected(for: "other")
+    try repo.write("a.txt", "outside\n")
+    wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
+    XCTAssertTrue(document.isDiskChanged)
+    XCTAssertEqual(wc.regularWorkspaces.map(\.name), ["main", "other"])
+    try wc.assertWorkspacePaletteRefocused()
+    try wc.assertCloseSelected(for: "other")
+
+    try XCTUnwrap(wc.model.workspacePalette).render.onActivate()
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
-    XCTAssertEqual(wc.regularWorkspaces.count, 1, "保存しないで閉じる")
+    XCTAssertEqual(wc.regularWorkspaces.map(\.name), ["main"])
+    try wc.assertActiveWorkspaceSelected()
 
+    wc.dismissPalette()
     wc.createWorkspace(name: "third", rootPath: repo.root)
     edit(try XCTUnwrap(wc.activeTab).group.editor.open(repo.url("a.txt"), as: .pinned))
     wc.closeWorkspace(wc.activeWorkspace, origin: .controlAPI)

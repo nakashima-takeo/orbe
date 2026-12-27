@@ -269,12 +269,18 @@ enum WorkspacePersistence {
     return file
   }
 
-  static func save(_ file: WorkspacesFile) {
-    guard let url = fileURL, quarantine.permitsWrite(to: url) else { return }
+  @discardableResult
+  static func save(_ file: WorkspacesFile) -> Bool {
+    guard let url = fileURL, quarantine.permitsWrite(to: url) else { return false }
     let enc = JSONEncoder()
     enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-    guard let data = try? enc.encode(file) else { return }
-    try? data.write(to: url, options: .atomic)
+    do {
+      try enc.encode(file).write(to: url, options: .atomic)
+      return true
+    } catch {
+      NSLog("%@", "[state] failed to save workspaces: \(error)")
+      return false
+    }
   }
 }
 

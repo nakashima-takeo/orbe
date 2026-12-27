@@ -201,7 +201,7 @@ final class SurfaceBodyInteractAndScrollTests: EngineTestCase {
         showsMinimap: false, showsMarks: false, foldBand: foldBand, rowBands: [rowBand]),
       rows: SurfaceRows(
         insertions: [RowInsertion(line: 1, content: .rowBand(0))], folds: [3..<9]))
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let stack = makeSurfaceStack()
     let recorder = BodyInteractRecorder()
     stack.delegate = recorder
     let totalW = pairSize.width * 2 + 52

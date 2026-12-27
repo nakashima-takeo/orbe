@@ -167,8 +167,7 @@ extension FramePerfTests {
         ? StackSection(id: id, header: header, body: .surface(surfaces[index / every].surface))
         : StackSection(id: id, header: header, body: .space(estimatedHeight: 40))
     }
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
-    stack.view.appearance = NSAppearance(named: .darkAqua)
+    let stack = makeSurfaceStack()
     if let pointer {
       let window = PointerWindow(
         contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],

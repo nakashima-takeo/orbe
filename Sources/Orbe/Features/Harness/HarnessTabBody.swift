@@ -11,6 +11,8 @@ final class HarnessTabBody {
   }
 
   let conversationId: UUID
+  var storageScope: HarnessConversationScope
+  var pendingDraftRestoration: Set<DraftField> = []
   private(set) var cwd: String {
     didSet { if cwd != oldValue { markBodyChanged() } }
   }
@@ -69,13 +71,16 @@ final class HarnessTabBody {
     cwd: String,
     hostView: HarnessTabHostView,
     binding: HarnessTabBinding,
+    storageScope: HarnessConversationScope? = nil,
     conversationTitle: String? = nil,
     rebind: Rebind? = nil
   ) {
     self.conversationId = conversationId
+    self.storageScope = storageScope ?? .conversation(conversationId)
     self.cwd = cwd
     self.hostView = hostView
     self.binding = binding
+    if case .dormant = binding { pendingDraftRestoration = [.stash, .composer] }
     self.conversationTitle = Self.normalizeTitle(conversationTitle)
     self.rebind = rebind
   }
@@ -191,6 +196,8 @@ final class HarnessTabBody {
     onFocusInquiry = nil
     onProjectionChange = nil
     stash.onChange = nil
+    stash.moveFromComposer = nil
+    hostView.streamModel?.composer.onPersistableDraftChange = nil
     isClosed = true
     rebind = nil
     if case .failed(let reason, let snapshot) = binding, snapshot != nil {

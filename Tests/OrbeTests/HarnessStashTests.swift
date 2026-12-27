@@ -24,6 +24,31 @@ final class HarnessStashTests: OrbeTestCase {
     XCTAssertEqual(stash.items, handed)
   }
 
+  func testExhaustedSequenceRejectsAdditionWithoutChangingItems() {
+    let stash = HarnessStash()
+    stash.load([HarnessStashItem(seq: Int.max - 1, text: "既存")])
+    XCTAssertEqual(stash.add("最後")?.seq, Int.max)
+    let saved = stash.items
+    stash.load(saved)
+    stash.onChange = { _ in XCTFail("追加できない場合は保存しない") }
+    XCTAssertNil(stash.add("追加"))
+    XCTAssertEqual(stash.items, saved)
+  }
+
+  func testRestoringWithAdditionsPreservesOrderAndRejectsSequenceOverflow() {
+    let stash = HarnessStash()
+    stash.add("追加 1")
+    stash.add("追加 2")
+    let additions = stash.items
+    XCTAssertFalse(stash.restoreKeepingAdditions([.init(seq: Int.max, text: "既存")]))
+    XCTAssertEqual(stash.items, additions)
+
+    XCTAssertTrue(stash.restoreKeepingAdditions([.init(seq: 5, text: "既存")]))
+    XCTAssertEqual(stash.items.map(\.text), ["追加 2", "追加 1", "既存"])
+    XCTAssertEqual(stash.items.map(\.seq), [7, 6, 5])
+    XCTAssertEqual(stash.add("追加 3")?.seq, 8)
+  }
+
   func testAddAndUpdateStripNULBytesEvenWithCombiningMarks() throws {
     let stash = HarnessStash()
     let added = try XCTUnwrap(stash.add("a\0\u{0301}b\0\u{0308}c"))
