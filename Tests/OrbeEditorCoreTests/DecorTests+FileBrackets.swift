@@ -106,4 +106,20 @@ extension DecorTests {
     let repeatedOpens = String(repeating: "file:///tmp/（", count: 2_000) + "a.swift"
     XCTAssertEqual(urls(repeatedOpens), [repeatedOpens])
   }
+
+  func testFileURLAuthorityStopsAtNestedSchemeAndScalesLinearly() {
+    let allSchemes: LinkDetector.Schemes = [.web, .file, .mailto]
+    let cases: [(String, [String])] = [
+      ("file://の利用例「file:///tmp/a.txt」", ["file:///tmp/a.txt"]),
+      ("file://（例:file:///tmp/a.txt）", ["file:///tmp/a.txt"]),
+      ("file://の説明https://example.org", ["https://example.org"]),
+      ("file://file:///tmp/a.txt", ["file:///tmp/a.txt"]),
+    ]
+    for (input, expected) in cases {
+      XCTAssertEqual(urls(input, schemes: allSchemes), expected, input)
+    }
+
+    let repeatedSchemes = String(repeating: "file://", count: 2_000) + "/tmp/a.txt"
+    XCTAssertEqual(urls(repeatedSchemes, schemes: allSchemes), ["file:///tmp/a.txt"])
+  }
 }

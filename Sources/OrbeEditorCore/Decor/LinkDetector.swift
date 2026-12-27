@@ -137,6 +137,9 @@ public enum LinkDetector {
     var brackets = BracketDepths()
     var section: FileSection = kind == .file ? .authority : .suffix
     while end < text.endIndex {
+      if section == .authority, schemeEnd(text, at: end, schemes: schemes) != nil {
+        break
+      }
       let character = text[end]
       guard
         brackets.advance(

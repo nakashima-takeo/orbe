@@ -320,6 +320,13 @@ extension UpdateNotesTests {
         ExpectedRun("file:///tmp/a.txt と "),
         ExpectedRun("https://example.org/a", url: "https://example.org/a"),
       ])
+    try assertRuns(
+      "file://（例:https://example.org/a）",
+      [
+        ExpectedRun("file://（例:"),
+        ExpectedRun("https://example.org/a", url: "https://example.org/a"),
+        ExpectedRun("）"),
+      ])
   }
 
   private func paragraphRuns(

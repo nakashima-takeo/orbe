@@ -355,6 +355,8 @@ extension HarnessMarkdownLinkTests {
       ("file:///tmp/（A、B）/etc/hosts", ["file:///tmp/（A、B）/etc/hosts → /tmp/（A、B）/etc/hosts"]),
       ("file:///tmp/（旧：1）/etc/hosts", ["file:///tmp/（旧：1）/etc/hosts → /tmp/（旧：1）/etc/hosts"]),
       ("file://（例：file:///tmp/a.txt）", ["file:///tmp/a.txt → /tmp/a.txt"]),
+      ("file://の利用例「file:///tmp/a.txt」", ["file:///tmp/a.txt → /tmp/a.txt"]),
+      ("file://（例:file:///tmp/a.txt）", ["file:///tmp/a.txt → /tmp/a.txt"]),
       ("file:///tmp/（A、B）%09x.txt", []),
       (
         "file:///tmp/（A、B）/etc/hosts、/var/log/a.log",
