@@ -182,4 +182,74 @@ extension HarnessAdapterManagerTests {
       atPath: codexDir.appendingPathComponent("VERSIONS").path)
     XCTAssertEqual(remaining.count, 2, "VERSIONS/ 表記不一致では prune をスキップする")
   }
+
+  func testPrunePhase2SkipsStagingCleanupWhenKindTurnsUnsafeAndCleansWhenAbsent() throws {
+    let adaptersDir = try harnessAdaptersFolder()
+    let root = HarnessAdapterPersistence.RootLocation(
+      url: adaptersDir, checkParentHarnessDir: false)
+    let fm = FileManager.default
+    let staging = adaptersDir.appendingPathComponent(".staging", isDirectory: true)
+
+    // Case 1: phase1 通過後（isKindInUse 判定中）に kind が symlink へ差し替わった場合、
+    // phase2 は異常を不在と混同せず fail-closed として .staging の孤立掃除をスキップする。
+    try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
+    let claudeDir = adaptersDir.appendingPathComponent("claude", isDirectory: true)
+    try fm.createDirectory(
+      at: claudeDir.appendingPathComponent("versions/\(UUID().uuidString)"),
+      withIntermediateDirectories: true)
+    let claudeOrphan = staging.appendingPathComponent(
+      "claude-\(UUID().uuidString)", isDirectory: true)
+    try fm.createDirectory(at: claudeOrphan, withIntermediateDirectories: true)
+    try Data("orphan".utf8).write(to: claudeOrphan.appendingPathComponent("f"))
+
+    let externalClaude = TestScratch.caseDir.appendingPathComponent(
+      "ext-claude-\(UUID().uuidString)", isDirectory: true)
+    var claudeCheckedInUse = false
+    HarnessEngineTestSupport.awaitMainVoid {
+      await HarnessAdapterPersistence.pruneUnusedGenerations(
+        for: .claude, in: root,
+        isKindInUse: { _ in
+          claudeCheckedInUse = true
+          try? fm.moveItem(at: claudeDir, to: externalClaude)
+          try? fm.createSymbolicLink(at: claudeDir, withDestinationURL: externalClaude)
+          return false
+        })
+    }
+    XCTAssertTrue(claudeCheckedInUse, "前提: phase1 を通過して phase2 直前の isKindInUse に入った")
+    XCTAssertTrue(
+      fm.fileExists(atPath: claudeOrphan.path),
+      "phase2 で kind が symlink 等の異常を投げたら fail-closed として .staging 掃除をスキップする")
+    let externalVersions = try fm.contentsOfDirectory(
+      atPath: externalClaude.appendingPathComponent("versions").path)
+    XCTAssertEqual(externalVersions.count, 2, "symlink 先の旧世代には一切触れない")
+
+    // Case 2: 対照として、同じ窓で kind が本当に削除され不在になった場合は .staging を掃除する。
+    try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .codex, version: "1.0.0"))
+    let codexDir = adaptersDir.appendingPathComponent("codex", isDirectory: true)
+    try fm.createDirectory(
+      at: codexDir.appendingPathComponent("versions/\(UUID().uuidString)"),
+      withIntermediateDirectories: true)
+    let codexOrphan = staging.appendingPathComponent(
+      "codex-\(UUID().uuidString)", isDirectory: true)
+    try fm.createDirectory(at: codexOrphan, withIntermediateDirectories: true)
+    try Data("orphan".utf8).write(to: codexOrphan.appendingPathComponent("f"))
+
+    var codexCheckedInUse = false
+    HarnessEngineTestSupport.awaitMainVoid {
+      await HarnessAdapterPersistence.pruneUnusedGenerations(
+        for: .codex, in: root,
+        isKindInUse: { _ in
+          codexCheckedInUse = true
+          try? fm.removeItem(at: codexDir)
+          return false
+        })
+    }
+    XCTAssertTrue(codexCheckedInUse, "前提: phase1 を通過して phase2 直前の isKindInUse に入った")
+    XCTAssertFalse(
+      fm.fileExists(atPath: codexOrphan.path),
+      "phase2 で kind が正常に不在なら .staging の孤立物を掃除する")
+    XCTAssertTrue(
+      fm.fileExists(atPath: claudeOrphan.path),
+      "他種別の孤立 .staging は掃除されない")
+  }
 }
