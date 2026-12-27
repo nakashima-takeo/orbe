@@ -101,10 +101,6 @@ final class HarnessEffortPaletteModel {
   func activate() {
     guard isEnabled, let value = content.rows.first(where: { $0.id == selection.id })?.value
     else { return }
-    guard value != state.current else {
-      onDismiss?()
-      return
-    }
     lastError = nil
     switch target.applyEffort {
     case .sync(let apply):

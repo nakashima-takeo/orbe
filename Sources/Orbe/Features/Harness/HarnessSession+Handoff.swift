@@ -157,7 +157,7 @@ extension HarnessSession {
     }
     let choice = newConn.modelChoice()
     latestModelChoice = choice
-    desiredEffort = newConn.info.effort
+    setDesiredEffort(newConn.info.effort)
     let modelFallback = applyInitialModel(newConn.info, choice: choice)
     appliedApprovalRevision = prepared.approvalPolicyRevision
     emitEffect(transcript.closeRunning())

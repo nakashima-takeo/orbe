@@ -7,10 +7,17 @@ enum HarnessConfigChange: Equatable, Sendable {
 
 extension HarnessSession {
   var pendingEffort: String? {
-    guard let desiredEffort, let connection, connection.lastSentEffort != desiredEffort,
-      connection.reportedConfig().effort != nil
+    guard effortAwaitsNextTurn, let desiredEffort,
+      let reported = connection?.reportedConfig().effort, reported.value != desiredEffort
     else { return nil }
     return desiredEffort
+  }
+
+  func sendEffortAwaitingTurn(on conn: HarnessACPConnection) async throws {
+    let effort = desiredEffort
+    if let pendingEffort { try await conn.sendEffortAcceptingRejection(pendingEffort) }
+    if desiredEffort == effort { setDesiredEffort(effort) }
+    host?.onSessionStateChanged(self)
   }
 
   var usedEffort: String? {

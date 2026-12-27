@@ -53,12 +53,11 @@ extension HarnessHub {
           value, limit: HarnessTextSanitizer.defaultTitleLimit) ?? "（空）"
       return .rejected("effort「\(safeValue)」は現在の選択肢に存在しません。")
     }
-    guard root.turn == nil, !root.hasPendingTurnContinuation, !root.hasStartingInbox,
-      root.recoveryWait == nil
-    else {
-      root.desiredEffort = value == reported.value ? conn.lastSentEffort : value
-      flushDatabaseIfReady()
-      notify(.sessionsChanged)
+    let awaitsNextTurn =
+      root.turn != nil || root.hasPendingTurnContinuation || root.hasStartingInbox
+      || root.recoveryWait != nil
+    guard !awaitsNextTurn, value != reported.value else {
+      saveDesiredEffort(value, awaitingNextTurn: awaitsNextTurn)
       return .changed
     }
     return await changeEffort(on: conn) {
@@ -80,7 +79,8 @@ extension HarnessHub {
     {
     case .keep:
       return .changed
-    case .send(let value) where value == root.desiredEffort && value == effort.value:
+    case .send(let value) where value == effort.value:
+      saveDesiredEffort(value)
       return .changed
     case .send, .sendCLISetting:
       return await changeEffort(on: conn) { try await root.applyEffortAfterModel(on: conn) }
@@ -100,15 +100,19 @@ extension HarnessHub {
     recordReportedEffort(of: session)
   }
 
+  private func saveDesiredEffort(_ effort: String?, awaitingNextTurn: Bool = false) {
+    rootSession.setDesiredEffort(effort, awaitingNextTurn: awaitingNextTurn)
+    flushDatabaseIfReady()
+    notify(.sessionsChanged)
+  }
+
   private func changeEffort(
     on conn: HarnessACPConnection, _ send: @MainActor () async throws -> String?
   ) async -> HarnessSetEffortResult {
     let root = rootSession
     switch await changeConfig(.effort, of: root, on: conn, send) {
     case .applied(let effort):
-      root.desiredEffort = effort
-      flushDatabaseIfReady()
-      notify(.sessionsChanged)
+      saveDesiredEffort(effort)
       root.reconcile()
       return .changed
     case .superseded:

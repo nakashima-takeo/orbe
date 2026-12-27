@@ -12,8 +12,6 @@ extension HarnessACPConnection {
       model: Self.resolveModelChoice(from: options), effort: HarnessReportedEffort(options))
   }
 
-  var lastSentEffort: String? { ioQueue.sync { sentEffort } }
-
   func applyEffort(
     _ rule: HarnessEffortRule,
     awaitingQuery: @Sendable (Task<String?, Never>) async -> String? = { await $0.value }
@@ -29,7 +27,8 @@ extension HarnessACPConnection {
     case .sendCLISetting:
       let setting = await cliSetting(
         reported, recommended: rule.policy.recommended[kind] ?? [:], awaitingQuery: awaitingQuery)
-      value = setting ?? reportedConfig().effort?.value ?? effort.value
+      guard let setting else { return reportedConfig().effort?.value ?? effort.value }
+      value = setting
     }
     try await sendEffortAcceptingRejection(value)
     return value
@@ -44,7 +43,7 @@ extension HarnessACPConnection {
         throw error
       case .executableNotFound, .spawnFailed, .unsupportedProtocolVersion, .unsupportedCapability,
         .invalidResponse, .modelOptionUnavailable, .approvalModeUnavailable, .rpcError:
-        ioQueue.sync { sentEffort = value }
+        break
       }
     }
   }
@@ -59,7 +58,6 @@ extension HarnessACPConnection {
         "value": .string(value),
       ]
     )
-    ioQueue.sync { sentEffort = value }
   }
 
   private func cliSetting(

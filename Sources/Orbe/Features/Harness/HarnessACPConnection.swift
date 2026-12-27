@@ -36,7 +36,6 @@ final class HarnessACPConnection: @unchecked Sendable {
   var pendingPermissions: [HarnessJSONRPCID: PendingPermission] = [:]
   var nextPermissionToken: UInt64 = 1
   var configOptions: [HarnessACPConfigOption] = []
-  var sentEffort: String?
   var availableCommands: [HarnessACPAvailableCommand]?
   var lastKnownModeOption: HarnessACPConfigOption?
   var confirmedApprovalModeState: String?

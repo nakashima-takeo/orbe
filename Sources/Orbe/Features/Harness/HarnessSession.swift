@@ -84,7 +84,8 @@ final class HarnessSession {
   }
   var currentModelRevision: UInt64 = 0
   let initialEffort: HarnessEffortChoice?
-  var desiredEffort: String?
+  private(set) var desiredEffort: String?
+  private(set) var effortAwaitsNextTurn = false
   var agentSessionId: String?
   var process: HarnessProcessState = .none
   var inbox: [HarnessInboxItem] = []
@@ -312,7 +313,12 @@ final class HarnessSession {
   func applyModelSwitch(actual: String, choice: HarnessModelChoice, effort: String?) {
     currentModel = actual
     latestModelChoice = choice
+    setDesiredEffort(effort)
+  }
+
+  func setDesiredEffort(_ effort: String?, awaitingNextTurn: Bool = false) {
     desiredEffort = effort
+    effortAwaitsNextTurn = awaitingNextTurn
   }
 
   func cancelConnection() {

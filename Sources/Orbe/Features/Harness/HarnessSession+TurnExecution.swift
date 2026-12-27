@@ -168,9 +168,8 @@ extension HarnessSession {
     let prompt = HarnessMessages.turnPrompt(
       budget, continuation: continuation, cliCommands: cliCommands)
     do {
-      if let effort = pendingEffort {
-        try await conn.sendEffortAcceptingRejection(effort)
-        host.onSessionStateChanged(self)
+      if effortAwaitsNextTurn {
+        try await sendEffortAwaitingTurn(on: conn)
         if let result = resultBeforePrompt(turnState: turnState, token: token) { return result }
       }
       let stopReason = try await conn.prompt(prompt)
