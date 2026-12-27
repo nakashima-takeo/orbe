@@ -349,4 +349,27 @@ extension HarnessMarkdownLinkTests {
       XCTAssertEqual(localPaths(in: text), expected, text)
     }
   }
+
+  func testFileURLBracketPunctuationAndUnsafePercentDecoding() {
+    let cases: [(String, [String])] = [
+      ("file:///tmp/（A、B）/etc/hosts", ["file:///tmp/（A、B）/etc/hosts → /tmp/（A、B）/etc/hosts"]),
+      ("file:///tmp/（旧：1）/etc/hosts", ["file:///tmp/（旧：1）/etc/hosts → /tmp/（旧：1）/etc/hosts"]),
+      (
+        "file:///tmp/（A、B）/etc/hosts、/var/log/a.log",
+        [
+          "file:///tmp/（A、B）/etc/hosts → /tmp/（A、B）/etc/hosts",
+          "/var/log/a.log → /var/log/a.log",
+        ]
+      ),
+      ("file:///tmp/a%E2%80%AEb.txt", []),
+      ("file:///tmp/a%E2%80%AEb.txt:12", []),
+      ("file:///tmp/a%00.txt", []),
+      ("file:///tmp/a%00.txt:12", []),
+      ("file:///tmp/a%2500.txt", ["file:///tmp/a%2500.txt → /tmp/a%00.txt"]),
+      ("file:///tmp/a%2500.txt:12", ["file:///tmp/a%2500.txt:12 → /tmp/a%00.txt L12"]),
+    ]
+    for (text, expected) in cases {
+      XCTAssertEqual(localPaths(in: text), expected, text)
+    }
+  }
 }

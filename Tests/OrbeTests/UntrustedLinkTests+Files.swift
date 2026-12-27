@@ -240,6 +240,36 @@ extension UntrustedLinkTests {
       editorDecision("file://\(swiftFile.path)#L12（定義）"), .block(.malformed))
   }
 
+  func testFileURLBlocksPercentEncodedNULAndUnsafeCharactersWithoutAliasing() throws {
+    let nulNamed = try makeFile("設計 a%00.txt")
+    let bidiNamed = try makeFile("a\u{202E}b.txt")
+
+    func editorLink(_ raw: String) -> UntrustedLink {
+      UntrustedLink(raw, localHosts: [Self.localHost], allowsFileLineFragment: true)
+    }
+
+    let nulRaw = "file://\(dir.path)/設計%20a%00.txt"
+    let nulLink = editorLink(nulRaw)
+    XCTAssertEqual(nulLink.decision, .block(.unsafeCharacters))
+    XCTAssertEqual(nulLink.copyString, nulRaw)
+
+    let escapedPercentRaw = "file://\(dir.path)/設計%20a%2500.txt"
+    let escapedPercentLink = editorLink(escapedPercentRaw)
+    XCTAssertEqual(escapedPercentLink.decision, .allow(.text(canonical(nulNamed))))
+    XCTAssertEqual(escapedPercentLink.copyString, canonical(nulNamed).path)
+
+    let bidiRaw = "file://\(dir.path)/a%E2%80%AEb.txt"
+    let bidiLink = editorLink(bidiRaw)
+    XCTAssertEqual(bidiLink.decision, .block(.unsafeCharacters))
+    XCTAssertEqual(bidiLink.copyString, bidiRaw)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: bidiNamed.path))
+
+    let malformedRaw = "file://\(dir.path)/a%FFb.txt"
+    let malformedLink = editorLink(malformedRaw)
+    XCTAssertEqual(malformedLink.decision, .block(.malformed))
+    XCTAssertEqual(malformedLink.copyString, malformedRaw)
+  }
+
   private func detectedDecision(_ raw: String) -> UntrustedLink.Decision {
     UntrustedLink(
       raw, localHosts: [Self.localHost], allowsSchemelessPath: true, opensHTMLInBrowser: true

@@ -301,6 +301,24 @@ extension UpdateNotesTests {
     XCTAssertEqual(counts, [2_000, 2_000, 2_000, 2_000])
   }
 
+  func testBareFileURLsDoNotLeakEmbeddedWebOrMailtoLinks() throws {
+    try assertRuns(
+      "file:///tmp/mailto:team@example.com",
+      [ExpectedRun("file:///tmp/mailto:team@example.com")])
+    try assertRuns(
+      "file:///tmp/report.html?next=https://example.org",
+      [ExpectedRun("file:///tmp/report.html?next=https://example.org")])
+    try assertRuns(
+      "file://localhost?next=https://example.org",
+      [ExpectedRun("file://localhost?next=https://example.org")])
+    try assertRuns(
+      "file:///tmp/a.txt と https://example.org/a",
+      [
+        ExpectedRun("file:///tmp/a.txt と "),
+        ExpectedRun("https://example.org/a", url: "https://example.org/a"),
+      ])
+  }
+
   private func paragraphRuns(
     markdown: String,
     at index: Int = 0,

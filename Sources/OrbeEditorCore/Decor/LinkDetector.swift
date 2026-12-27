@@ -222,10 +222,13 @@ public enum LinkDetector {
   }
 
   private static let closers: [Character: Character] = [")": "(", "]": "[", "}": "{"]
+}
 
+extension LinkDetector {
   struct BracketDepths {
-    private static let unconditionalNonASCIITerminators = Set<Unicode.Scalar>(
-      ("、。，．！？：；｡､" + "＂＇＜＞｀“”‘’〝〞〟").unicodeScalars)
+    private static let nonASCIIPunctuation = Set<Unicode.Scalar>("、。，．！？：；｡､".unicodeScalars)
+    private static let nonASCIIQuoteTerminators = Set<Unicode.Scalar>(
+      "＂＇＜＞｀“”‘’〝〞〟".unicodeScalars)
 
     private static let nonASCIIBracketOpeners: [Unicode.Scalar: Unicode.Scalar] = [
       "（": "）", "「": "」", "『": "』", "【": "】", "〔": "〕", "〈": "〉",
@@ -237,7 +240,12 @@ public enum LinkDetector {
     private var paren = 0
     private var square = 0
     private var curly = 0
+    private var openNonASCII = 0
     private var nonASCII: [Unicode.Scalar: Int]?
+
+    private var hasOpenBracket: Bool {
+      paren > 0 || square > 0 || curly > 0 || openNonASCII > 0
+    }
 
     mutating func advance(_ character: Character, allowsNonASCIIBrackets: Bool) -> Bool {
       var scalars = character.unicodeScalars.makeIterator()
@@ -271,10 +279,11 @@ public enum LinkDetector {
     }
 
     private mutating func advanceNonASCII(_ scalar: Unicode.Scalar, allowsBrackets: Bool) -> Bool {
-      if scalar.properties.isWhitespace
-        || Self.unconditionalNonASCIITerminators.contains(scalar)
-      {
+      if scalar.properties.isWhitespace || Self.nonASCIIQuoteTerminators.contains(scalar) {
         return false
+      }
+      if Self.nonASCIIPunctuation.contains(scalar) {
+        return allowsBrackets && hasOpenBracket
       }
       if let closer = Self.nonASCIIBracketOpeners[scalar] {
         guard allowsBrackets else { return false }
@@ -283,11 +292,13 @@ public enum LinkDetector {
         } else {
           nonASCII?[closer, default: 0] += 1
         }
+        openNonASCII += 1
         return true
       }
       if Self.nonASCIIBracketClosers.contains(scalar) {
         guard allowsBrackets, let count = nonASCII?[scalar], count > 0 else { return false }
         nonASCII?[scalar] = count - 1
+        openNonASCII -= 1
         return true
       }
       return true
