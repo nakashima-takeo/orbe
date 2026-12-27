@@ -381,6 +381,7 @@ extension HarnessMarkdownLinkTests {
       "file://（ホスト名）/etc/hosts",
       "file://remote（検証）/docs/a.html?next=https://example.org",
       "file://test\u{0D4E}/（A、B）/etc/hosts",
+      "file://remote（file://server）/etc/hosts",
     ]
     for text in remoteBracketCases {
       XCTAssertEqual(localPaths(in: text), [], text)
