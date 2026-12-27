@@ -111,11 +111,11 @@ custom_rules:
       (?x)
       \bNSWorkspace\s*\.\s*shared (?!\s*\.\s*(?:accessibilityDisplayShouldReduceMotion|notificationCenter|urlForApplication)\b)
       | \bNSWorkspace\s*(?:\.\s*init\s*)?\(\s*\)
-      | \bextension\s+NSWorkspace\b
+      | \bextension\s+(?:AppKit\s*\.\s*)?NSWorkspace\b
       | \bLSOpen\w*\s*\(
       | @?\bEnvironment\s*\(\s*\\\.openURL\s*\)
       | \bLink\s*(?=\(
-          (?: [^()"] | "(?:[^"\\]|\\.)*" | \((?:[^()]|\([^()]*\))*\) )*
+          (?: [^()"] | "(?:[^"\\]|\\.)*" | \((?: [^()"] | "(?:[^"\\]|\\.)*" | \((?: [^()"] | "(?:[^"\\]|\\.)*" | \([^()]*\) )*\) )*\) )*
           \bdestination\s*:
         )
     match_kinds: [attribute.builtin, attribute.id, keyword, identifier, typeidentifier]
