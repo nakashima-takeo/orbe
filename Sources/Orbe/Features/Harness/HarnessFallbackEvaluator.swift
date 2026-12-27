@@ -172,9 +172,13 @@ enum HarnessFallbackEvaluator {
   }
 
   static func resolve(
-    chain: [HarnessFallbackCandidate], policy: HarnessFallbackPolicyContext
+    chain: [HarnessFallbackCandidate], policy: HarnessFallbackPolicyContext,
+    verified: (candidate: HarnessFallbackCandidate, model: String?)? = nil
   ) -> HarnessChainResolution {
-    let evaluations = chain.map { evaluate(kind: $0.kind, model: $0.model, policy: policy) }
+    let evaluations = chain.map { candidate in
+      let model = verified?.candidate == candidate ? verified?.model : candidate.model
+      return evaluate(kind: candidate.kind, model: model, policy: policy)
+    }
     return HarnessChainResolution(
       chain: chain, evaluations: evaluations,
       selectedIndex: evaluations.firstIndex(where: \.isUsable)

@@ -1,6 +1,7 @@
 import Foundation
 
 struct HarnessQuotaModelHints: Equatable, Sendable {
+  fileprivate static let claudeFamilies: Set<String> = ["opus", "sonnet", "haiku"]
   let claudeDefaultDescription: String?
   fileprivate let claudeDefaultModel: String?
 
@@ -11,8 +12,8 @@ struct HarnessQuotaModelHints: Equatable, Sendable {
     self.claudeDefaultDescription = description
     claudeDefaultModel = description.map { text in
       let lowered = text.lowercased()
-      let family = lowered.split { !$0.isLetter }.first {
-        $0 == "opus" || $0 == "sonnet" || $0 == "haiku"
+      let family = lowered.split { !($0.isASCII && $0.isLetter) }.first {
+        Self.claudeFamilies.contains(String($0))
       }
       return family.map(String.init) ?? lowered
     }
@@ -57,6 +58,9 @@ extension HarnessQuotaPool {
       if poolId == claudeBasePoolId { return true }
       guard let lowered, let suffix = claudeModelSuffix(of: poolId)?.lowercased() else {
         return false
+      }
+      if model == "default", HarnessQuotaModelHints.claudeFamilies.contains(suffix) {
+        return lowered == suffix
       }
       return lowered.contains(suffix)
     case .codex:

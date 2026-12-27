@@ -15,7 +15,7 @@ struct SessionHandoffSpec {
 
 enum SessionHandoffOutcome: Equatable {
   case switched(kind: HarnessAgentKind, model: String?)
-  case quotaStillExhausted
+  case notSelected
   case aborted
   case rejected(String)
 }
@@ -84,7 +84,7 @@ extension HarnessHub {
         }
       }
       return .switched(kind: kind, model: model)
-    case .quotaStillExhausted, .aborted:
+    case .notSelected, .aborted:
       resumePausedRecoveryWait(root)
       return .rejected(Self.handoffCancelledMessage(root))
     case .rejected(let reason):
@@ -170,7 +170,7 @@ extension HarnessHub {
         guard result == .verified else {
           await session.abandonHandoff(established)
           notify(.sessionsChanged)
-          return result == .aborted ? .aborted : .quotaStillExhausted
+          return result == .aborted ? .aborted : .notSelected
         }
         guard canCommitHandoff(attempt, established: established) else {
           await session.abandonHandoff(established)

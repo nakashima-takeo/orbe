@@ -55,6 +55,14 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
   let supportsQuota: Bool
   let excludedHTTPMCPServers: [String]
 
+  func effectiveModel(choice: HarnessModelChoice?, fallback: String? = nil) -> String? {
+    switch initialModel {
+    case .applied(_, let actual): actual
+    case .fallback(_, let actual, _): actual
+    case nil: choice?.currentValue ?? fallback
+    }
+  }
+
   init(
     name: String,
     version: String,

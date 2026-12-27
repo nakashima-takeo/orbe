@@ -54,7 +54,7 @@ extension HarnessHub {
         quotaVerifier: target.quotaVerifier)
       switch await executeSessionHandoff(spec) {
       case .switched: return .switched
-      case .quotaStillExhausted: return .quotaStillExhausted
+      case .notSelected: return .notSelected
       case .aborted: return .aborted
       case .rejected(let reason): return .failed(reason)
       }
@@ -133,9 +133,9 @@ extension HarnessHub {
     _ candidate: HarnessFallbackCandidate,
     for session: HarnessSession,
     recoveryGeneration: UInt64?,
-    adapterGeneration: UInt64,
-    requiresPlan: Bool
+    adapterGeneration: UInt64
   ) -> HarnessQuotaVerifier {
+    let priorAttempts = session.fallbackCycle
     let isCurrent: @MainActor () -> Bool = { [weak self, weak session] in
       guard let self, let session else { return false }
       return !Task.isCancelled && !self.closing && !session.stopped
@@ -146,22 +146,34 @@ extension HarnessHub {
       guard let self, let session, isCurrent() else { return .aborted }
       let outcome = await self.fetchRecoveryQuota(conn, for: session)
       guard isCurrent() else { return .aborted }
-      if case .failed = outcome { return .quotaStillExhausted }
+      if case .failed = outcome {
+        session.fallbackCycle.markRuntimeExceeded(kind: candidate.kind, model: candidate.model)
+        return .notSelected
+      }
+      let choice = conn.modelChoice()
       self.withSuppressedModelOptions(forSessionId: session.id) {
         self.recoveryServices.performBatchedPolicyUpdates {
-          if let choice = conn.modelChoice(), !choice.options.isEmpty {
+          if let choice, !choice.options.isEmpty {
             self.recordModelChoice(choice, for: candidate.kind, isRecoveryVerification: true)
           }
           if case .fetched(let status) = outcome {
             self.onUsageSignal?(.quotaStatusUpdated(kind: candidate.kind, status: status))
+          } else {
+            for signal in conn.initialQuotaSignals(for: candidate.kind, committing: false) {
+              self.onUsageSignal?(signal)
+            }
           }
         }
       }
-      guard let launch = self.fallbackLaunchContext() else { return .verified }
-      let evaluation = HarnessFallbackEvaluator.evaluate(
-        kind: candidate.kind, model: candidate.model, policy: launch.policy)
-      return evaluation.isUsable || (!requiresPlan && evaluation.canFallbackToOverage)
-        ? .verified : .quotaStillExhausted
+      guard isCurrent() else { return .aborted }
+      guard let plan = self.fallbackPlan(for: session) else { return .notSelected }
+      let model = conn.info.effectiveModel(choice: choice, fallback: candidate.model)
+      let resolution = HarnessFallbackEvaluator.resolve(
+        chain: plan.untried(in: priorAttempts), policy: plan.policy, verified: (candidate, model))
+      if resolution.selected == candidate { return .verified }
+      session.fallbackCycle.recordUnavailability(
+        of: candidate, in: resolution, threshold: plan.policy.threshold)
+      return .notSelected
     }
   }
 

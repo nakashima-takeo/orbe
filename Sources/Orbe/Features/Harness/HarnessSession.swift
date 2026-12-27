@@ -10,6 +10,7 @@ enum HarnessProcessState: Equatable, Sendable {
 struct HarnessInboxItem: Equatable, Sendable {
   let delivery: HarnessDelivery
   var startsTurn: Bool
+  var recoveredConnectionToken: UInt64?
 }
 
 @MainActor

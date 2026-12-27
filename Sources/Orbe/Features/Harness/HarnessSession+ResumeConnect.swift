@@ -2,7 +2,7 @@ import Foundation
 
 enum HarnessQuotaVerificationResult: Equatable, Sendable {
   case verified
-  case quotaStillExhausted
+  case notSelected
   case aborted
 }
 
@@ -13,7 +13,7 @@ struct HarnessQuotaVerifier {
 
 enum HarnessAutoSwitchResult: Equatable {
   case switched
-  case quotaStillExhausted
+  case notSelected
   case failed(String)
   case aborted
 }
@@ -75,7 +75,7 @@ extension HarnessSession {
         await abortEstablishedConnection(
           conn, server: prepared.server, token: token, error: HarnessHubError.hubClosed)
         host.onSessionStateChanged(self)
-        return result == .aborted ? .aborted : .quotaStillExhausted
+        return result == .aborted ? .aborted : .notSelected
       }
     }
     completeConnection(conn, prepared: prepared, resumed: true, host: host)

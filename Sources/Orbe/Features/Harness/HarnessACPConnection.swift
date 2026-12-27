@@ -29,6 +29,7 @@ final class HarnessACPConnection: @unchecked Sendable {
   var pendingRPC: [Int64: PendingRPC] = [:]
   var cancelledRequestIds: Set<Int64> = []
   var lastQuotaStatus: HarnessACPQuotaStatus?
+  var initialRateLimits: [String: HarnessACPClaudeRateLimit]? = [:]
   var pendingPermissions: [HarnessJSONRPCID: PendingPermission] = [:]
   var nextPermissionToken: UInt64 = 1
   var configOptions: [HarnessACPConfigOption] = []
@@ -143,7 +144,11 @@ final class HarnessACPConnection: @unchecked Sendable {
       )
     }
     let decoded = HarnessACPDecode.configOptions(rawOptions)
-    return Self.modelOption(from: decoded)?.currentValue ?? value
+    guard let actual = Self.modelOption(from: decoded)?.currentValue else {
+      throw HarnessACPError.invalidResponse(
+        method: "session/set_config_option", detail: "応答にモデルの現在値がありません。")
+    }
+    return actual
   }
 
   func cancel() {
@@ -242,6 +247,10 @@ final class HarnessACPConnection: @unchecked Sendable {
     switch mode {
     case .required:
       let actual = try await setModel(requested)
+      guard actual == requested else {
+        throw HarnessACPError.invalidResponse(
+          method: "session/set_config_option", detail: "指定したモデルが適用されていません。")
+      }
       return .applied(requested: requested, actual: actual)
     case .fallbackToCurrent:
       guard let choice else {

@@ -5,6 +5,10 @@ struct HarnessSessionFallbackPlan {
   let chain: [HarnessFallbackCandidate]
 
   var policy: HarnessFallbackPolicyContext { launch.policy }
+
+  func untried(in ledger: FallbackCycleLedger) -> [HarnessFallbackCandidate] {
+    chain.filter { !ledger.hasTried($0) && !ledger.isRuntimeExceeded($0) }
+  }
 }
 
 enum HarnessFallbackSelection: Equatable {
@@ -61,8 +65,7 @@ extension HarnessHub {
   func selectFallbackCandidate(
     _ session: HarnessSession, plan: HarnessSessionFallbackPlan, allowCurrent: Bool
   ) -> HarnessFallbackSelection {
-    let ledger = session.fallbackCycle
-    let untried = plan.chain.filter { !ledger.hasTried($0) && !ledger.isRuntimeExceeded($0) }
+    let untried = plan.untried(in: session.fallbackCycle)
     let resolution = HarnessFallbackEvaluator.resolve(chain: untried, policy: plan.policy)
     func pick(_ index: Int) -> HarnessFallbackSelection {
       let candidate = untried[index]
@@ -89,6 +92,11 @@ extension HarnessHub {
     }
     let current = evaluateCurrent(session, policy: launch.policy)
     if current.isUsable { return .proceed }
+    if current.isLaunchable,
+      session.inbox.first(where: \.startsTurn)?.recoveredConnectionToken == session.connectionToken
+    {
+      return .proceed
+    }
     if session.autoFallbackDisabled {
       guard !current.isLaunchable else { return .proceed }
       let reason =
@@ -179,8 +187,6 @@ extension HarnessHub {
             chain: plan.chain, policy: plan.policy, ledger: session.fallbackCycle,
             reason: reason, previous: cycle.recovery?.previous))
       case .candidate(let candidate, let rank):
-        let evaluation = HarnessFallbackEvaluator.evaluate(
-          kind: candidate.kind, model: candidate.model, policy: plan.policy)
         let needsVerify =
           candidate.kind == .claude && recovered
           && (candidate.kind != session.kind || session.process != .ready)
@@ -195,7 +201,7 @@ extension HarnessHub {
             quotaVerifier: needsVerify
               ? makeQuotaVerifier(
                 candidate, for: session, recoveryGeneration: cycle.recovery?.generation,
-                adapterGeneration: adapterGenBeforeSwitch, requiresPlan: evaluation.isUsable) : nil)
+                adapterGeneration: adapterGenBeforeSwitch) : nil)
         )
         if recovered, result != .switched,
           (adapterConfigurationGenerations[candidate.kind] ?? 0) != adapterGenBeforeSwitch
@@ -205,12 +211,13 @@ extension HarnessHub {
         switch result {
         case .switched:
           return .switched(candidate.kind == previousKind ? .modelSwitched : .handedOff)
-        case .quotaStillExhausted:
-          session.fallbackCycle.markRuntimeExceeded(kind: candidate.kind, model: candidate.model)
+        case .notSelected:
+          continue
         case .failed(let message):
-          session.fallbackCycle.switchFailuresByCandidate[candidate] =
-            HarnessTextSanitizer.sanitizeErrorMessage(
-              message, fallback: HarnessMessages.autoFallbackSwitchFailedReason)
+          session.fallbackCycle.failureReasons[candidate] = .switchFailed(
+            detail:
+              HarnessTextSanitizer.sanitizeErrorMessage(
+                message, fallback: HarnessMessages.autoFallbackSwitchFailedReason))
         case .aborted:
           return .aborted
         }
@@ -229,10 +236,11 @@ extension HarnessHub {
       let evaluation = HarnessFallbackEvaluator.evaluate(
         kind: candidate.kind, model: candidate.model, policy: policy)
       let resolved: HarnessFallbackExhaustedCandidateReason
-      if let message = ledger.switchFailuresByCandidate[candidate] {
-        resolved = .switchFailed(detail: message)
-      } else if let fromEvaluation = HarnessFallbackExhaustedCandidateReason(
-        evaluation: evaluation, threshold: policy.threshold)
+      if let failure = ledger.failureReasons[candidate] {
+        resolved = failure
+      } else if !evaluation.isLaunchable,
+        let fromEvaluation = HarnessFallbackExhaustedCandidateReason(
+          evaluation: evaluation, threshold: policy.threshold)
       {
         resolved = fromEvaluation
       } else if ledger.isRuntimeExceeded(candidate) {

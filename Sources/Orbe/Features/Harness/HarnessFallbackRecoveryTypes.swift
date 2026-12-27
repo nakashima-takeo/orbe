@@ -12,7 +12,7 @@ struct FallbackCycleLedger: Equatable {
   var triedCandidates: Set<HarnessFallbackCandidate> = []
   var runtimeExceededCandidates: Set<HarnessFallbackCandidate> = []
   var runtimeExceededKinds: Set<HarnessAgentKind> = []
-  var switchFailuresByCandidate: [HarnessFallbackCandidate: String] = [:]
+  var failureReasons: [HarnessFallbackCandidate: HarnessFallbackExhaustedCandidateReason] = [:]
 
   func hasTried(_ candidate: HarnessFallbackCandidate) -> Bool {
     triedCandidates.contains(candidate)
@@ -35,6 +35,22 @@ struct FallbackCycleLedger: Equatable {
 
   func isRuntimeExceeded(_ candidate: HarnessFallbackCandidate) -> Bool {
     runtimeExceededCandidates.contains(candidate) || runtimeExceededKinds.contains(candidate.kind)
+  }
+
+  mutating func recordUnavailability(
+    of candidate: HarnessFallbackCandidate, in resolution: HarnessChainResolution,
+    threshold: HarnessFallbackThreshold
+  ) {
+    guard let index = resolution.chain.firstIndex(of: candidate) else { return }
+    let evaluation = resolution.evaluations[index]
+    guard !evaluation.isLaunchable,
+      let reason = HarnessFallbackExhaustedCandidateReason(
+        evaluation: evaluation, threshold: threshold)
+    else { return }
+    failureReasons[candidate] = reason
+    if reason.isRecoverableQuota {
+      markRuntimeExceeded(kind: candidate.kind, model: candidate.model)
+    }
   }
 }
 
