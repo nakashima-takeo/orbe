@@ -116,10 +116,11 @@ final class GitWorktreeTimeoutTests: OrbeTestCase {
   }
 
   func testCancellingDuringWorktreeExcludeDiscardsWithinTheExclusiveTurn() throws {
-    let fifo = fixture.dir.appendingPathComponent("excludes.fifo").path
+    let fifo = fixture.dir.appendingPathComponent("include.fifo").path
     XCTAssertEqual(mkfifo(fifo, 0o600), 0)
     try fixture.installHook(
-      "post-checkout", body: "git config core.excludesfile \"\(fifo)\"\nexit 0")
+      "post-checkout",
+      body: "git config --file \"\(fixture.root)/.git/config\" include.path \"\(fifo)\"\nexit 0")
     let runId = UUID()
     let branch = JobWorktree.branch(job: "job", run: runId)
     let path = "\(repo.mainWorktree)/.worktrees/exclude-cancel"
@@ -161,8 +162,10 @@ final class GitWorktreeTimeoutTests: OrbeTestCase {
     defer { nextLeave?() }
     XCTAssertNil(nextLeave, "前提: applyWorktreeExclude 実行中も排他ターンを保持している")
 
-    // 後続の破棄 git 操作が FIFO を踏まないよう設定を外してから check-ignore をキャンセルする
-    XCTAssertTrue(fixture.git(["config", "--unset", "core.excludesfile"]).isSuccess)
+    // 開き済みの check-ignore は旧 FIFO inode で待機させつつ、後続の破棄 git 操作が通るよう空ファイルへ差し替える
+    let empty = fifo + "-empty"
+    FileManager.default.createFile(atPath: empty, contents: nil)
+    XCTAssertEqual(rename(empty, fifo), 0)
     handle.cancel()
 
     pumpMain(until: { failure != nil && cleanBeforeNextTurn != nil }, timeout: 20)

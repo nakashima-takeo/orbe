@@ -6,11 +6,6 @@ enum GitRemoteBranchFetch: Equatable {
   case failed(GitFailure)
 }
 
-enum GitWorktreeCreation<Outcome> {
-  case cancelled
-  case finished(Outcome)
-}
-
 extension GitRepo {
   var mainWorktree: String {
     let common =
@@ -215,53 +210,22 @@ extension GitRepo {
     path: String, base: String, newBranch: GitNewBranch?, mainWorktree: String,
     completion: @escaping (GitFailure?) -> Void
   ) {
-    createWorktree(
-      at: (path, mainWorktree), handle: .init(),
-      by: { _, done in
-        self.runWorktreeAdd(path: path, base: base, newBranch: newBranch, handle: .init()) {
-          if case .hookTimedOut = $0 { done(nil) } else { done($0) }
-        }
-      },
-      settle: { failure, _, finish in finish(failure) },
-      completion: { (result: GitWorktreeCreation<GitFailure?>) in
-        switch result {
-        case .cancelled: completion(.reason(""))
-        case .finished(let failure): completion(failure)
-        }
-      })
-  }
-
-  func createWorktree<Outcome>(
-    at target: (path: String, mainWorktree: String), handle: GitRunner.Handle,
-    by create:
-      @escaping (_ lease: GitWorktreeQueue.Lease, _ done: @escaping (GitFailure?) -> Void)
-      -> Void,
-    settle:
-      @escaping (
-        _ failure: GitFailure?, _ lease: GitWorktreeQueue.Lease,
-        _ finish: @escaping (Outcome) -> Void
-      ) -> Void,
-    completion: @escaping (GitWorktreeCreation<Outcome>) -> Void
-  ) {
-    GitWorktreeQueue.enter(worktreeQueueKey, handle: handle) { lease, leave in
-      guard let lease, !handle.isCancelled else {
-        leave()
-        return completion(.cancelled)
-      }
+    GitWorktreeQueue.enter(worktreeQueueKey, handle: .init()) { _, leave in
       let exclusion = GitWorktreeExclude.entry(
-        worktreePath: target.path, worktreeRoot: target.mainWorktree,
+        worktreePath: path, worktreeRoot: mainWorktree,
         parentIsNew: !FileManager.default.fileExists(
-          atPath: (target.path as NSString).deletingLastPathComponent))
-      create(lease) { failure in
-        let finish = {
-          settle(failure, lease) { outcome in
-            leave()
-            completion(.finished(outcome))
-          }
+          atPath: (path as NSString).deletingLastPathComponent))
+      self.runWorktreeAdd(
+        path: path, base: base, newBranch: newBranch, handle: .init()
+      ) { rawFailure in
+        let failure: GitFailure? = if case .hookTimedOut = rawFailure { nil } else { rawFailure }
+        guard failure == nil else {
+          leave()
+          return completion(failure)
         }
-        guard failure == nil, !handle.isCancelled else { return finish() }
-        self.applyWorktreeExclude(exclusion, worktreeRoot: target.mainWorktree, handle: handle) {
-          finish()
+        self.applyWorktreeExclude(exclusion, worktreeRoot: mainWorktree) {
+          leave()
+          completion(nil)
         }
       }
     }

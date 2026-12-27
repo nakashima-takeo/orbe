@@ -55,25 +55,30 @@ final class JobWorktrees {
     let marked = GitMarkedWorktree(
       path: worktree.path, branch: worktree.branch, commit: worktree.commit,
       mainWorktree: worktree.repository, mark: .job(run: plan.run))
-    let result: GitWorktreeCreation<Failure?> = await Self.value { completion in
+    let result: GitMarkedWorktreeResult<Failure> = await Self.value { completion in
       plan.repo.addWorktree(
         marked, handle: handle,
-        settle: { failure, lease, finish in
-          let reason = Self.creationFailureReason(
-            of: worktree, failure: failure, cancelled: handle.isCancelled)
-          guard let reason else { return finish(nil) }
+        validate: {
+          (try? JobCommand.requireFolder(worktree.directory)) == nil
+            ? "commit \(worktree.commit) has no folder \"\(worktree.folder)\"" : nil
+        },
+        onAbort: { abort, finish in
+          let reason = Self.creationFailureReason(from: abort.failure)
+          let folderLeft = Self.leftFolderNote(for: abort.folderDiscard, path: worktree.path)
           Task { @MainActor in
-            let left = await self.discard(worktree, of: plan.run, in: plan.repo, holding: lease)
-            finish(Failure(reason: reason, left: left))
+            let branchLeft = await self.deleteUnusedBranch(
+              of: worktree, plan.run, in: plan.repo, holding: abort.lease)
+            finish(Failure(reason: reason, left: [folderLeft, branchLeft].compactMap(\.self)))
           }
         },
         completion: completion)
     }
     switch result {
-    case .cancelled:
+    case .cancelledBeforeEnter:
       throw Failure(reason: "stopped")
-    case .finished(let failure):
-      if let failure { throw failure }
+    case .aborted(let failure):
+      throw failure
+    case .added:
       if handle.isCancelled {
         let left = await discard(worktree, of: plan.run, in: plan.repo)
         throw Failure(reason: "stopped", left: left)
@@ -81,15 +86,25 @@ final class JobWorktrees {
     }
   }
 
-  private static func creationFailureReason(
-    of worktree: JobWorktree, failure: GitFailure?, cancelled: Bool
-  ) -> String? {
-    if cancelled { return "stopped" }
-    if let failure { return "could not create the worktree: \(Self.text(failure))" }
-    if (try? JobCommand.requireFolder(worktree.directory)) == nil {
-      return "commit \(worktree.commit) has no folder \"\(worktree.folder)\""
+  private nonisolated static func creationFailureReason(
+    from failure: GitMarkedWorktreeFailure<String>
+  ) -> String {
+    switch failure {
+    case .cancelled: "stopped"
+    case .failed(let failure): "could not create the worktree: \(Self.text(failure))"
+    case .rejected(let reason): reason
     }
-    return nil
+  }
+
+  private nonisolated static func leftFolderNote(
+    for result: GitWorktreeDiscard, path: String, after failure: GitWorktreeCleanFailure? = nil
+  ) -> String? {
+    switch result {
+    case .discarded: nil
+    case .foreign: "\(path) is left: \(Self.unproven)"
+    case .failed:
+      ["could not remove \(path)", failure?.text].compactMap(\.self).joined(separator: ": ")
+    }
   }
 
   func repository(of worktree: JobWorktree) async -> GitRepo? {
@@ -231,18 +246,12 @@ extension JobWorktrees {
         gitHasWritten: failure != nil || worktree.state == .removing, holding: lease,
         completion: $0)
     }
-    let folder: String? =
-      switch result {
-      case .discarded: nil
-      case .foreign: "\(path) is left: \(Self.unproven)"
-      case .failed:
-        ["could not remove \(path)", failure?.text].compactMap(\.self).joined(separator: ": ")
-      }
+    let folder = Self.leftFolderNote(for: result, path: path, after: failure)
     let branchLeft = await deleteUnusedBranch(of: worktree, run, in: repo, holding: lease)
     return [folder, branchLeft].compactMap(\.self)
   }
 
-  private static let unproven = "it is not known to have been made by this run"
+  private nonisolated static let unproven = "it is not known to have been made by this run"
 
   func deleteUnusedBranch(
     of worktree: JobWorktree, _ run: UUID, in repo: GitRepo,

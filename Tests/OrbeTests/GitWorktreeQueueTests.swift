@@ -7,29 +7,35 @@ final class GitWorktreeQueueTests: OrbeTestCase {
   private final class Turns {
     private(set) var begun: [String] = []
     private(set) var leased: [String: Bool] = [:]
+    private var leases: [String: GitWorktreeQueue.Lease] = [:]
     private var leaves: [String: () -> Void] = [:]
 
     func enter(
-      _ name: String, _ repository: String = "/repo/.git", handle: GitRunner.Handle = .init()
+      _ name: String, _ repository: String = "/repo/.git", handle: GitRunner.Handle = .init(),
+      holding lease: GitWorktreeQueue.Lease? = nil
     ) {
       let key = GitWorktreeQueue.Key(commonDir: repository)
-      GitWorktreeQueue.enter(key, handle: handle) { lease, leave in
+      GitWorktreeQueue.enter(key, handle: handle, holding: lease) { acquiredLease, leave in
         self.begun.append(name)
-        self.leased[name] = lease != nil
+        self.leased[name] = acquiredLease != nil
+        self.leases[name] = acquiredLease
         self.leaves[name] = leave
       }
     }
 
     func read(
-      _ name: String, _ repository: String = "/repo/.git", handle: GitRunner.Handle = .init()
+      _ name: String, _ repository: String = "/repo/.git", handle: GitRunner.Handle = .init(),
+      holding lease: GitWorktreeQueue.Lease? = nil
     ) {
       let key = GitWorktreeQueue.Key(commonDir: repository)
-      GitWorktreeQueue.read(key, handle: handle) { acquired, leave in
+      GitWorktreeQueue.read(key, handle: handle, holding: lease) { acquired, leave in
         self.begun.append(name)
         self.leased[name] = acquired
         self.leaves[name] = leave
       }
     }
+
+    func lease(for name: String) -> GitWorktreeQueue.Lease? { leases[name] }
 
     func leave(_ name: String) { leaves.removeValue(forKey: name)?() }
 
@@ -153,13 +159,13 @@ final class GitWorktreeQueueTests: OrbeTestCase {
     turns.leave("after")
   }
 
-  func testReadCancellationYieldsNilLeaseAndOtherRepositoriesDoNotWait() {
+  func testReadCancellationIsNotAcquiredAndOtherRepositoriesDoNotWait() {
     let turns = Turns()
     let preCancelled = GitRunner.Handle()
     preCancelled.cancel()
     turns.read("pre", handle: preCancelled)
     XCTAssertEqual(turns.begun, ["pre"])
-    XCTAssertEqual(turns.leased["pre"], false, "事前キャンセル済みの読取には Lease を渡さない")
+    XCTAssertEqual(turns.leased["pre"], false, "事前キャンセル済みの読取を許可しない")
 
     turns.enter("w1")
     turns.read("other", "/other/.git")
@@ -183,5 +189,39 @@ final class GitWorktreeQueueTests: OrbeTestCase {
     XCTAssertEqual(turns.leased["w2"], true)
     turns.leave("w2")
     turns.leave("other")
+  }
+
+  func testHoldingLeaseReentersImmediatelyAndRespectsCancellation() throws {
+    let turns = Turns()
+    turns.enter("outer")
+    let outerLease = try XCTUnwrap(turns.lease(for: "outer"))
+    turns.enter("waiting")
+    XCTAssertEqual(turns.begun, ["outer"], "前提: 後続待機者が並んでいる")
+
+    turns.enter("reenter-write", holding: outerLease)
+    XCTAssertEqual(turns.begun, ["outer", "reenter-write"], "後続待機者があっても Lease 再入は即時開始する")
+    XCTAssertEqual(turns.leased["reenter-write"], true)
+    turns.leave("reenter-write")
+    XCTAssertEqual(turns.begun, ["outer", "reenter-write"], "内側 leave 後も外側排他ターンは維持される")
+
+    turns.read("reenter-read", holding: outerLease)
+    XCTAssertEqual(turns.begun, ["outer", "reenter-write", "reenter-read"])
+    XCTAssertEqual(turns.leased["reenter-read"], true)
+    turns.leave("reenter-read")
+    XCTAssertEqual(turns.begun, ["outer", "reenter-write", "reenter-read"])
+
+    let cancelled = GitRunner.Handle()
+    cancelled.cancel()
+    turns.enter("reenter-write-cancelled", handle: cancelled, holding: outerLease)
+    turns.read("reenter-read-cancelled", handle: cancelled, holding: outerLease)
+    XCTAssertEqual(turns.leased["reenter-write-cancelled"], false, "事前キャンセル済みでは Lease を渡さない")
+    XCTAssertEqual(turns.leased["reenter-read-cancelled"], false, "事前キャンセル済みでは読取を許可しない")
+    turns.leave("reenter-write-cancelled")
+    turns.leave("reenter-read-cancelled")
+    XCTAssertFalse(turns.begun.contains("waiting"), "キャンセル再入後も外側排他ターンを解放しない")
+
+    turns.leave("outer")
+    XCTAssertEqual(turns.begun.last, "waiting", "外側 leave 後に後続待機者が開始する")
+    turns.leave("waiting")
   }
 }

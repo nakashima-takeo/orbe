@@ -4,7 +4,7 @@ import XCTest
 @testable import Orbe
 
 final class GitMarkedWorktreeTests: OrbeTestCase {
-  private let mark = GitCreationMark(creator: "test 1")
+  let mark = GitCreationMark(creator: "test 1")
   private let other = GitCreationMark(creator: "test 10")
 
   private func add(
@@ -220,9 +220,12 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     XCTAssertFalse(excludeAfterPreCancel.contains("/.worktrees/"))
 
     // check-ignore 実行中にキャンセルされても .git/info/exclude へ追記しない
-    let fifo = fixture.dir.appendingPathComponent("excludes.fifo").path
+    let fifo = fixture.dir.appendingPathComponent("include.fifo").path
     XCTAssertEqual(mkfifo(fifo, 0o600), 0)
-    XCTAssertTrue(fixture.git(["config", "core.excludesfile", fifo]).isSuccess)
+    XCTAssertTrue(
+      GitRunner.shared.runSync(
+        ["config", "--file", fixture.root + "/.git/config", "include.path", fifo], cwd: "/"
+      ).isSuccess)
     let inFlight = GitRunner.Handle()
     var inFlightDone = false
     repo.applyWorktreeExclude(entry, worktreeRoot: fixture.root, handle: inFlight) {
@@ -236,6 +239,9 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
         return writer >= 0
       },
       timeout: 10, "前提: git check-ignore が FIFO を開いて実行中で待機している")
+    let empty = fifo + "-empty"
+    FileManager.default.createFile(atPath: empty, contents: nil)
+    XCTAssertEqual(rename(empty, fifo), 0)
     inFlight.cancel()
     pumpMain(until: { inFlightDone }, timeout: 10)
     let excludeAfterInFlightCancel =
