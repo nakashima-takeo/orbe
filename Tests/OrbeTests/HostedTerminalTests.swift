@@ -6,6 +6,11 @@ import XCTest
 @testable import Orbe
 
 final class HostedTerminalTests: OrbeTestCase {
+  override func setUpWithError() throws {
+    try super.setUpWithError()
+    _ = Ghostty.shared
+  }
+
   func testTheEndOfAShellIsReportedOnceAfterItsLastOutput() throws {
     struct Ending {
       let name: String
