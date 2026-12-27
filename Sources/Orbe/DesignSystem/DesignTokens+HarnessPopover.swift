@@ -130,7 +130,7 @@ extension Theme.Layout {
   static let harnessReserveToggleKnobInset: CGFloat = 3
   static let harnessReserveLabelGap: CGFloat = 7
   static let harnessComposerOuterPadBottomWithFooter: CGFloat = 12
-  static let harnessHandoffGap: CGFloat = 7
+  static let harnessHandoffGap: CGFloat = 21
   static let harnessHandoffLabelPadX: CGFloat = 7
   static let harnessHandoffLabelPadY: CGFloat = 2
   static let harnessHandoffArrowSize: CGFloat = 8

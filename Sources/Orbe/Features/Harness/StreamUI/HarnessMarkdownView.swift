@@ -14,7 +14,6 @@ struct HarnessMarkdownView: View {
       highlightStore: highlightStore,
       baseTextColor: Theme.Color.textPrimary,
       bulletDepth: 0,
-      inTightList: false,
       inListItem: false,
       isStaticPreview: isStaticPreview,
       caret: caret
@@ -28,7 +27,6 @@ private struct HarnessMarkdownBlockListView: View {
   let highlightStore: HarnessCodeHighlightStore
   let baseTextColor: NSColor
   let bulletDepth: Int
-  let inTightList: Bool
   let inListItem: Bool
   let isStaticPreview: Bool
   let caret: HarnessStreamingCaret?
@@ -47,7 +45,7 @@ private struct HarnessMarkdownBlockListView: View {
             index > 0
             ? HarnessMarkdownSpacing.gap(
               after: blocks[index - 1], before: blocks[index],
-              inTightList: inTightList, inListItem: inListItem, textMetrics: textMetrics)
+              inListItem: inListItem, textMetrics: textMetrics)
             : 0
           let blockCaret = index == blocks.count - 1 ? caret : nil
           blockView(blocks[index], caret: blockCaret)
@@ -136,7 +134,6 @@ private struct HarnessMarkdownBlockListView: View {
       highlightStore: highlightStore,
       baseTextColor: Theme.Color.textSecondary,
       bulletDepth: bulletDepth,
-      inTightList: false,
       inListItem: false,
       isStaticPreview: isStaticPreview,
       caret: blockCaret
@@ -177,11 +174,6 @@ private struct HarnessMarkdownListView: View {
   @Environment(\.localization) private var localization
   @Environment(\.harnessTextMetrics) private var textMetrics
 
-  private var itemGap: CGFloat {
-    textMetrics.length(
-      list.isTight ? Theme.Layout.harnessMdListTightGap : Theme.Layout.harnessMdListLooseGap)
-  }
-
   private var firstLineCenterY: CGFloat {
     textMetrics.length(
       Theme.Typography.harnessMdBody.pointSize * Theme.Typography.harnessMdBodyLineHeight) / 2
@@ -197,11 +189,13 @@ private struct HarnessMarkdownListView: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: itemGap) {
+    let topGaps = HarnessMarkdownSpacing.listItemTopGaps(of: list, textMetrics: textMetrics)
+    VStack(alignment: .leading, spacing: 0) {
       ForEach(list.items.indices, id: \.self) { index in
         let item = list.items[index]
         let itemCaret = index == list.items.count - 1 ? caret : nil
         listItemRow(item: item, index: index, caret: itemCaret)
+          .padding(.top, topGaps[index])
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -228,7 +222,6 @@ private struct HarnessMarkdownListView: View {
         highlightStore: highlightStore,
         baseTextColor: itemTextColor,
         bulletDepth: nextBulletDepth,
-        inTightList: list.isTight,
         inListItem: true,
         isStaticPreview: isStaticPreview,
         caret: itemCaret

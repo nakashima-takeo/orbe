@@ -31,7 +31,7 @@ extension Theme.Color {
 extension Theme.Typography {
   static let harnessMdBody = NSFont.systemFont(ofSize: 14, weight: .regular)
   static let harnessMdBodyStrong = NSFont.systemFont(ofSize: 14, weight: .semibold)
-  static let harnessMdBodyLineHeight: CGFloat = 1.68
+  static let harnessMdBodyLineHeight: CGFloat = 1.5
   static let harnessMdH1 = NSFont.systemFont(ofSize: 19, weight: .semibold)
   static let harnessMdH2 = NSFont.systemFont(ofSize: 16.5, weight: .semibold)
   static let harnessMdH3 = NSFont.systemFont(ofSize: 14.5, weight: .semibold)
@@ -42,7 +42,7 @@ extension Theme.Typography {
   static let harnessMdHeadingTrackingEm: CGFloat = -0.01
   static let harnessMdInlineCode = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
   static let harnessMdCode = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
-  static let harnessMdCodeLineHeight: CGFloat = 1.54
+  static let harnessMdCodeLineHeight: CGFloat = 1.45
   static let harnessMdCodeHeader = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   static let harnessMdCopyButton = NSFont.systemFont(ofSize: 11, weight: .regular)
   static let harnessMdTable = NSFont.systemFont(ofSize: 13, weight: .regular)
@@ -52,25 +52,26 @@ extension Theme.Typography {
 }
 
 extension Theme.Layout {
-  static let harnessMdH1Top: CGFloat = 28
-  static let harnessMdH1Bottom: CGFloat = 11
+  static let harnessMdH1Top: CGFloat = 42
+  static let harnessMdH1Bottom: CGFloat = 10
   static let harnessMdH1RulePadBottom: CGFloat = 6
-  static let harnessMdH2Top: CGFloat = 26
+  static let harnessMdH2Top: CGFloat = 38
   static let harnessMdH2Bottom: CGFloat = 9
   static let harnessMdH2RulePadBottom: CGFloat = 5
-  static let harnessMdH3Top: CGFloat = 18
-  static let harnessMdH3Bottom: CGFloat = 7
-  static let harnessMdH4Top: CGFloat = 14
+  static let harnessMdH3Top: CGFloat = 30
+  static let harnessMdH3Bottom: CGFloat = 6
+  static let harnessMdH4Top: CGFloat = 27
   static let harnessMdH4Bottom: CGFloat = 5
-  static let harnessMdH5Top: CGFloat = 12
-  static let harnessMdH5Bottom: CGFloat = 4
-  static let harnessMdH6Top: CGFloat = 12
-  static let harnessMdH6Bottom: CGFloat = 4
+  static let harnessMdH5Top: CGFloat = 27
+  static let harnessMdH5Bottom: CGFloat = 5
+  static let harnessMdH6Top: CGFloat = 27
+  static let harnessMdH6Bottom: CGFloat = 5
   static let harnessMdHeadingAdjacentTop: CGFloat = 10
-  static let harnessMdParaBottom: CGFloat = 14
-  static let harnessMdBlockTop: CGFloat = 12
-  static let harnessMdBlockBottom: CGFloat = 14
-  static let harnessMdHrGap: CGFloat = 22
+  static let harnessMdBlockGap: CGFloat = 21
+  static let harnessMdListLead: CGFloat = 10
+  static let harnessMdFrameLead: CGFloat = 12
+  static let harnessMdFrameOffset: CGFloat = 3
+  static let harnessMdHrGap: CGFloat = 21
   static let harnessMdInlineCodePadX: CGFloat = 3.5
   static let harnessMdInlineCodePadY: CGFloat = 1.5
   static let harnessMdInlineCodeRadius: CGFloat = 4.5
@@ -80,7 +81,7 @@ extension Theme.Layout {
   static let harnessMdCodeHeaderHeight: CGFloat = 28
   static let harnessMdCodeHeaderPadLeading: CGFloat = 13
   static let harnessMdCodeHeaderPadTrailing: CGFloat = 8
-  static let harnessMdCodePadY: CGFloat = 12
+  static let harnessMdCodePadY: CGFloat = 10
   static let harnessMdCodePadX: CGFloat = 14
   static let harnessMdCopyGlyphSize: CGFloat = 12
   static let harnessMdCopyButtonGap: CGFloat = 5
@@ -89,15 +90,13 @@ extension Theme.Layout {
   static let harnessMdCopyButtonRadius: CGFloat = 5
   static let harnessMdCopyFloatingInset: CGFloat = 7
   static let harnessMdTableRadius: CGFloat = 8
-  static let harnessMdTableCellPadY: CGFloat = 8
+  static let harnessMdTableCellPadY: CGFloat = 6
   static let harnessMdTableCellPadX: CGFloat = 12
   static let harnessMdTableColMinFloor: CGFloat = 84
   static let harnessMdTableHeaderCapWidth: CGFloat = 160
   static let harnessMdTableScrollColMax: CGFloat = 280
   static let harnessMdListTightGap: CGFloat = 6
-  static let harnessMdListLooseGap: CGFloat = 12
-  static let harnessMdNestedListTop: CGFloat = 6
-  static let harnessMdNestedListBottom: CGFloat = 2
+  static let harnessMdListItemBlockGap: CGFloat = 10
   static let harnessMdBulletLeadWidth: CGFloat = 14
   static let harnessMdBulletGap: CGFloat = 10
   static let harnessMdBulletSize: CGFloat = 4.5

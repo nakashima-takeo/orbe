@@ -7,6 +7,7 @@ struct HarnessAssistantMessageView: View {
   let showsStreamingCaret: Bool
   let isStaticPreview: Bool
 
+  @Environment(\.harnessTextMetrics) private var textMetrics
   @State private var feedback = HarnessCopyFeedback()
   @State private var isHovering = false
 
@@ -17,31 +18,38 @@ struct HarnessAssistantMessageView: View {
       : copySource.map {
         HarnessResponseCopy(markdown: $0, feedback: feedback)
       }
-    HarnessMarkdownView(
+    let markdown = HarnessMarkdownView(
       blocks: blocks,
       highlightStore: highlightStore,
       showsStreamingCaret: showsStreamingCaret,
       isStaticPreview: isStaticPreview
     )
     .environment(\.harnessResponseCopy, responseCopy)
-    .padding(.vertical, Theme.Layout.harnessAssistantGapY)
-    .overlay(alignment: .bottomTrailing) {
-      if let responseCopy {
-        let isVisible = isHovering || feedback.isCopied
-        HarnessCopyButton(
-          style: .floatingIcon, isCopied: feedback.isCopied, onCopy: responseCopy.perform
-        )
-        .opacity(isVisible ? 1 : 0)
-        .allowsHitTesting(isVisible)
-        .accessibilityHidden(false)
-      }
-    }
-    .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
-    .contentShape(Rectangle())
-    .onHover { isHovering = $0 }
-    .onDisappear {
-      feedback.reset()
-      isHovering = false
+
+    if let responseCopy {
+      let copyOverhang = textMetrics.length(Theme.Layout.harnessAssistantCopyOverhang)
+      markdown
+        .padding(.bottom, copyOverhang)
+        .overlay(alignment: .bottomTrailing) {
+          let isVisible = isHovering || feedback.isCopied
+          HarnessCopyButton(
+            style: .floatingIcon, isCopied: feedback.isCopied, onCopy: responseCopy.perform
+          )
+          .opacity(isVisible ? 1 : 0)
+          .allowsHitTesting(isVisible)
+          .accessibilityHidden(false)
+        }
+        .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
+        .contentShape(Rectangle())
+        .onHover { isHovering = $0 }
+        .padding(.bottom, -copyOverhang)
+        .onDisappear {
+          feedback.reset()
+          isHovering = false
+        }
+    } else {
+      markdown
+        .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
     }
   }
 }

@@ -4,7 +4,6 @@ struct HarnessUserTurnCardView: View {
   let itemId: String
   let skill: String?
   let text: String
-  let isFirst: Bool
   let spine: HarnessTurnSpineModel
   let isStaticPreview: Bool
 
@@ -63,8 +62,6 @@ struct HarnessUserTurnCardView: View {
     .overlay { landingHighlightView(shape, active: active) }
     .onAppear { syncHighlight(active) }
     .onChange(of: active) { _, next in syncHighlight(next) }
-    .padding(.top, isFirst ? 0 : Theme.Layout.harnessTurnTopGap)
-    .padding(.bottom, Theme.Layout.harnessTurnBottomGap)
   }
 
   @ViewBuilder

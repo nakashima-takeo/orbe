@@ -78,30 +78,31 @@ private struct HarnessSessionScrollContentView: View {
               .padding(.top, Theme.Space.step)
           }
         } else {
-          let firstId = data.items.first?.id
-          let afterHandoff = Self.idsFollowingHandoff(data.items)
+          let bottomGaps = HarnessStreamSpacing.bottomGaps(of: data.items, textMetrics: textMetrics)
           ForEach(data.items) { item in
             HarnessStreamItemView(
-              item: item, isFirst: item.id == firstId || afterHandoff.contains(item.id),
+              item: item,
               showsStreamingCaret: item.id == data.streamingCaretItemId, data: data
             )
-            .id(item.id)
             .onScrollVisibilityChange(threshold: 0.01) { visible in
               data.onItemVisibilityChange(item.id, visible)
             }
             .onDisappear {
               data.onItemVisibilityChange(item.id, false)
             }
+            .padding(.bottom, bottomGaps[item.id, default: 0])
           }
         }
       }
       HarnessStreamLiveInlineView(
         stream: liveStream,
+        topGap: HarnessStreamSpacing.liveStatusTopGap(
+          after: data.items.last, textMetrics: textMetrics),
         onHeightChange: { handleLiveInlineHeightChange($0, proxy: proxy) },
         onShowsInlineChange: { handleLiveInlineVisibilityChange($0) }
       )
       Color.clear
-        .frame(height: Theme.Layout.harnessStreamPadBottom)
+        .frame(height: HarnessStreamSpacing.bottomPad(textMetrics: textMetrics))
         .id(HarnessSessionStreamView.bottomAnchorId)
     }
     .padding(.horizontal, Theme.Layout.harnessStreamPadX)
@@ -327,15 +328,5 @@ private struct HarnessSessionScrollContentView: View {
         data.onNearBottomChange(latest)
       }
     }
-  }
-}
-
-extension HarnessSessionScrollContentView {
-  fileprivate static func idsFollowingHandoff(_ items: [HarnessStreamItem]) -> Set<String> {
-    Set(
-      zip(items, items.dropFirst()).compactMap { previous, next in
-        if case .parentHandoff = previous.kind { return next.id }
-        return nil
-      })
   }
 }

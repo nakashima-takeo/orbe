@@ -19,7 +19,6 @@ struct HarnessParentHandoffRowView: View {
       }
     }
     .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
-    .padding(.vertical, Theme.Layout.harnessHandoffGap)
   }
 
   private var divider: some View {
