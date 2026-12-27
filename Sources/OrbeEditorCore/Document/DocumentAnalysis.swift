@@ -31,41 +31,64 @@ final class AnalysisInbox: Sendable {
   }
 
   private struct State: Sendable {
-    var contents = Contents()
+    var contents: Contents?
     var wake: (@MainActor @Sendable () -> Void)?
     var wakeScheduled = false
+
+    mutating func claimWake() -> Bool {
+      guard contents != nil, wake != nil, !wakeScheduled else { return false }
+      wakeScheduled = true
+      return true
+    }
   }
 
   private let state = OSAllocatedUnfairLock(initialState: State())
   private let arrived = DispatchSemaphore(value: 0)
 
   func setWake(_ wake: @escaping @MainActor @Sendable () -> Void) {
-    state.withLock { $0.wake = wake }
+    let shouldWake = state.withLock { state in
+      state.wake = wake
+      return state.claimWake()
+    }
+    if shouldWake { scheduleWake() }
   }
 
   func deposit(_ put: @Sendable (inout Contents) -> Void) {
-    let wake = state.withLock { state -> (@MainActor @Sendable () -> Void)? in
-      put(&state.contents)
-      guard !state.wakeScheduled, let wake = state.wake else { return nil }
-      state.wakeScheduled = true
-      return wake
+    let shouldWake = state.withLock { state in
+      var contents = state.contents ?? Contents()
+      state.contents = nil
+      put(&contents)
+      state.contents = contents
+      return state.claimWake()
     }
     arrived.signal()
-    if let wake { DispatchQueue.main.async { MainActor.assumeIsolated { wake() } } }
+    if shouldWake { scheduleWake() }
   }
 
   func take() -> Contents {
     state.withLock { state in
-      defer {
-        state.contents = Contents()
-        state.wakeScheduled = false
-      }
-      return state.contents
+      let contents = state.contents ?? Contents()
+      state.contents = nil
+      return contents
     }
   }
 
   func wait(until deadline: DispatchTime) -> Bool {
     arrived.wait(timeout: deadline) == .success
+  }
+
+  private func scheduleWake() {
+    DispatchQueue.main.async { [weak self] in
+      MainActor.assumeIsolated { self?.fireWake() }
+    }
+  }
+
+  @MainActor private func fireWake() {
+    let wake = state.withLock { state in
+      state.wakeScheduled = false
+      return state.contents != nil ? state.wake : nil
+    }
+    wake?()
   }
 }
 
