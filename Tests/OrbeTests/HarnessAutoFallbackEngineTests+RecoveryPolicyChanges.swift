@@ -90,6 +90,60 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(gate.hasEntered, isRunning, "\(reasons)")
   }
 
+  func testPendingClaudeModelChangeSurvivesLaterCodexChanges() throws {
+    try assertClaudeModelChangeThenCodexChange(isRunning: false)
+  }
+
+  func testDeferredClaudeModelChangeSurvivesLaterCodexChanges() throws {
+    try assertClaudeModelChangeThenCodexChange(isRunning: true)
+  }
+
+  private func assertClaudeModelChangeThenCodexChange(isRunning: Bool) throws {
+    let laterChanges: [HarnessFallbackPolicyChangeReason] = [
+      .adapterConfiguration([.codex]), .usage(.codex, isManual: true),
+    ]
+    let candidate = Support.fake(.claude, "default")
+    for later in laterChanges {
+      let gate = AsyncGate()
+      try assertRecoveryAfterClaudeSuppression(failingAgy: gate) { runtime, hub, world in
+        world.recover(.claude)
+        if isRunning {
+          world.chain.append(Support.fake(.agy))
+          runtime.notifyFallbackPolicyChanged(.usage(.agy))
+          pumpMain(until: { gate.hasEntered }, "agy の起動")
+        }
+        runtime.notifyFallbackPolicyChanged(.modelOptions(.claude))
+        runtime.notifyFallbackPolicyChanged(later)
+        guard let wait = hub.rootSession.recoveryWait else { return XCTFail("回復待ちが解除されました。") }
+        let changes: RecoveryPolicyChangeSet
+        if isRunning, let deferred = wait.deferredPolicyChange {
+          changes = deferred
+        } else if !isRunning, case .policyChange(let pending) = wait.pendingProbe {
+          changes = pending
+        } else {
+          return XCTFail("再確認の契機が失われました。")
+        }
+        XCTAssertEqual(wait.excludedFromUsageProbeUntilTimer, [candidate.key])
+        XCTAssertFalse(changes.preservesSuppression(of: candidate.key))
+        XCTAssertTrue(
+          changes.preservesSuppression(of: Support.fake(.claude, "claude-sonnet-4-6").key))
+        XCTAssertTrue(changes.evaluates(Support.fake(.codex).key))
+        gate.release()
+      }
+    }
+  }
+
+  func testSettingsIncludeClaudeDefaultSuppressionBypassInEitherOrder() {
+    let settings = RecoveryPolicyChangeSet(.settings)
+    let models = RecoveryPolicyChangeSet(.modelOptions(.claude))
+    var first = settings
+    first.formUnion(models)
+    var second = models
+    second.formUnion(settings)
+    XCTAssertEqual(first, settings)
+    XCTAssertEqual(second, settings)
+  }
+
   func testClaudeModelChangeKeepsCodexBaselineUntilUsageArrives() throws {
     let codex = Support.fake(.codex)
     let (hub, world) = try startHub(

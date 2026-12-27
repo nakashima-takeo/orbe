@@ -49,14 +49,14 @@ extension HarnessAutoFallbackEngineTests {
              "meters": [opus_meter]}
           ]
         }
-        if behavior == "sonnet":
+        if behavior in ("sonnet", "sonnet-overage"):
           quota["pools"][1]["poolId"] = opus_meter["meterId"] = "seven_day_sonnet"
           quota["pools"][1]["label"] = "Sonnet"
-        if behavior == "overage":
+        if behavior in ("overage", "sonnet-overage", "default-only-overage"):
           quota["pools"].append({"poolId": "extra_usage", "state": "available", "meters": []})
         if behavior == "saved-sonnet":
           opts[1]["currentValue"] = "claude-sonnet-4-6"
-        if behavior == "default-only":
+        if behavior in ("default-only", "default-only-overage"):
           opts[1]["options"] = opts[1]["options"][:1]
         \(quotaAdapterRequests)
         """)
@@ -79,8 +79,11 @@ extension HarnessAutoFallbackEngineTests {
         send({"jsonrpc": "2.0", "id": mid,
               "result": {"sessionId": "s-cl", "configOptions": opts}})
       elif m == "session/set_config_option":
-        if behavior in ("overage", "sonnet") and msg["params"]["configId"] == "model":
-          opts[1]["currentValue"] = msg["params"]["value"]
+        if msg["params"]["configId"] == "model":
+          if behavior in ("overage", "sonnet", "sonnet-overage", "empty-choices"):
+            opts[1]["currentValue"] = msg["params"]["value"]
+          if behavior == "unexpected-model": opts[1]["currentValue"] = "claude-haiku-4-5"
+          if behavior == "empty-choices": opts[1]["options"] = []
         send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": opts}})
       elif m == "quota/status":
         if behavior == "early-unsupported":

@@ -6,13 +6,32 @@ import XCTest
 
 extension HarnessAutoFallbackEngineTests {
   func testInterruptedClaudeVerificationStopsAfterCodexSwitchFailure() throws {
+    try assertInterruptedClaudeVerification(.sameProbe)
+  }
+
+  func testInterruptedClaudeVerificationKeepsPreviousCodexFailureExcluded() throws {
+    try assertInterruptedClaudeVerification(.previousProbe)
+  }
+
+  func testInterruptedClaudeVerificationIncludesNewCodexFailure() throws {
+    try assertInterruptedClaudeVerification(.newCandidate)
+  }
+
+  private enum CodexFailure {
+    case sameProbe
+    case previousProbe
+    case newCandidate
+  }
+
+  private func assertInterruptedClaudeVerification(_ failure: CodexFailure) throws {
     let request = TestScratch.caseDir.appendingPathComponent("interrupted-quota")
     let script = try makeClaudeDefaultQuotaScript()
     let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
     var attempts: [HarnessAgentKind] = []
     let codex = Support.fake(.codex, "m1")
+    let claude = Support.fake(.claude, "default")
     let (hub, world) = try startHub(
-      kind: .agy, chain: [codex, Support.fake(.claude, "default")],
+      kind: .agy, chain: failure == .newCandidate ? [claude] : [codex, claude],
       launcher: { kind in
         if kind == .agy { return try await Support.fakeLauncher()(kind) }
         attempts.append(kind)
@@ -28,13 +47,29 @@ extension HarnessAutoFallbackEngineTests {
     let previous = try XCTUnwrap(hub.rootSession.recoveryWait?.detail)
     XCTAssertEqual(
       previous.candidates.map(\.reason.resetAtMs),
-      Array(repeating: world.now.addingTimeInterval(3_600).millisSince1970, count: 2))
+      Array(
+        repeating: world.now.addingTimeInterval(3_600).millisSince1970,
+        count: failure == .newCandidate ? 1 : 2))
     world.recover(.codex)
+    if failure == .previousProbe {
+      hub.handleFallbackPolicyChange(.usage(.codex))
+      pumpMain(until: { hub.rootSession.pumpTask == nil }, "Codex の切替失敗後の再予約")
+      XCTAssertEqual(hub.rootSession.recoveryWait?.excludedUntilTimer, [codex.key])
+    }
     world.recover(.claude)
-    world.fireLatestTimer()
+    switch failure {
+    case .sameProbe: world.fireLatestTimer()
+    case .previousProbe: hub.handleFallbackPolicyChange(.usage(.claude))
+    case .newCandidate:
+      world.chain.insert(codex, at: 0)
+      hub.handleFallbackPolicyChange(.config(.fallbackPriorities))
+    }
     pumpMain(until: { FileManager.default.fileExists(atPath: request.path) }, "Claude の利用枠取得")
-    guard case .switchFailed(let error) = hub.rootSession.fallbackCycle.failureReasons[codex.key]
-    else {
+    let reason =
+      failure == .previousProbe
+      ? hub.rootSession.recoveryWait?.detail.candidates.first?.reason
+      : hub.rootSession.fallbackCycle.failureReasons[codex.key]
+    guard case .switchFailed(let error) = reason else {
       return XCTFail("Codex の切替失敗が記録されていません。")
     }
     world.availableAdapters = [.codex, .agy]
@@ -122,6 +157,58 @@ extension HarnessAutoFallbackEngineTests {
     }
     XCTAssertEqual(attempts, [.claude, .codex, .claude])
     XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.claude])
+    XCTAssertFalse(Probe.isWaitingRecovery(hub))
+    XCTAssertTrue(world.pendingTimers.isEmpty)
+  }
+
+  func testReservationReleaseDuringFailedSwitchDefersStop() throws {
+    try assertReservationReleaseDuringFailedSwitch(remainingQuotaCandidate: false)
+  }
+
+  func testReservationReleaseDuringFailedSwitchReopensClaudeBeforeTimer() throws {
+    try assertReservationReleaseDuringFailedSwitch(remainingQuotaCandidate: true)
+  }
+
+  private func assertReservationReleaseDuringFailedSwitch(remainingQuotaCandidate: Bool) throws {
+    let gate = AsyncGate()
+    let claude = Support.fake(.claude, "default")
+    let codex = Support.fake(.codex, "m1")
+    let chain = [claude, codex] + (remainingQuotaCandidate ? [Support.fake(.agy)] : [])
+    let script = try makeClaudeDefaultQuotaScript()
+    let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
+    var attempts: [HarnessAgentKind] = []
+    let (hub, world) = try startHub(
+      kind: .agy, chain: chain,
+      launcher: { kind in
+        if kind == .agy { return try await Support.fakeLauncher()(kind) }
+        attempts.append(kind)
+        if kind == .codex {
+          _ = await gate.wait()
+          throw HarnessAdapterError.adapterNotInstalled(kind)
+        }
+        return HarnessAdapterCommand(executable: script, arguments: ["Opus 4.6", reset, "10"])
+      })
+    defer {
+      gate.release()
+      Support.shutdown(hub)
+    }
+    installRegistryWorld(world, on: hub, registry: HarnessHubRegistry())
+    enterWaitWithExhaustedQuotas(hub, world)
+    world.reserved = [.init(kind: .claude, poolId: "seven_day_opus")]
+    world.recover(.claude)
+    world.recover(.codex)
+    world.fireLatestTimer()
+    pumpMain(until: { gate.hasEntered }, "温存判定後の Codex 起動")
+    XCTAssertEqual(hub.rootSession.fallbackCycle.failureReasons[claude.key], .poolReserved)
+    world.reserved = []
+    hub.handleFallbackPolicyChange(.config(.reservedPools))
+    XCTAssertNotNil(hub.rootSession.recoveryWait?.deferredPolicyChange)
+    gate.release()
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, "温存解除後の再確認")
+    XCTAssertEqual(attempts, [.claude, .codex, .claude])
+    XCTAssertNil(hub.rootExhaustedStopBanner)
+    XCTAssertEqual(Probe.handoffs(hub).map(\.toModel), [claude.model])
+    XCTAssertEqual(Probe.deliveredCount(hub), 2)
     XCTAssertFalse(Probe.isWaitingRecovery(hub))
     XCTAssertTrue(world.pendingTimers.isEmpty)
   }

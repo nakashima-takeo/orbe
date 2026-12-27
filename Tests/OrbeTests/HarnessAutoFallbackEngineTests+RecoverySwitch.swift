@@ -98,7 +98,7 @@ extension HarnessAutoFallbackEngineTests {
     try assertUntriedCodexResumesAfterAdapterChanges(count: 2)
   }
 
-  func testInterruptedUsageProbeRetriesAlreadyLaunchableUntriedCodex() throws {
+  func testInterruptedUsageProbeKeepsInitialCodexFailureUntilTimer() throws {
     try assertUntriedCodexResumesAfterAdapterChanges(count: 1, fromUsage: true)
   }
 
@@ -145,10 +145,17 @@ extension HarnessAutoFallbackEngineTests {
       launch.release()
     }
     pumpMain(until: { hub.rootSession.pumpTask == nil }, "回復確認中断後の再評価")
+    if fromUsage {
+      XCTAssertEqual(attempts, [.codex, .claude])
+      XCTAssertEqual(hub.rootSession.recoveryWait?.excludedUntilTimer, [codex.key])
+      XCTAssertEqual(world.pendingTimers.count, 1)
+      world.fireLatestTimer()
+      pumpMain(until: { hub.rootSession.pumpTask == nil }, "定期確認での Codex 再試行")
+    }
     XCTAssertEqual(attempts, [.codex] + Array(repeating: .claude, count: count) + [.codex])
     XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.codex])
     XCTAssertEqual(Probe.outcomes(hub).count, 2)
-    XCTAssertEqual(world.refreshRequests.count, fromUsage ? 0 : 1)
+    XCTAssertEqual(world.refreshRequests.count, 1)
     XCTAssertTrue(world.pendingTimers.isEmpty)
   }
 

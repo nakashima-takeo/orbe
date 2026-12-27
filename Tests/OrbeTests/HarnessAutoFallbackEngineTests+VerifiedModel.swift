@@ -232,4 +232,112 @@ extension HarnessAutoFallbackEngineTests {
       1)
     XCTAssertTrue(world.pendingTimers.isEmpty)
   }
+
+  func testPreTurnMismatchCannotDeliverWhenOriginalModelIsReserved() throws {
+    try assertPreTurnMismatch(allowOverage: false)
+  }
+
+  func testPreTurnMismatchCannotInheritOriginalModelOverage() throws {
+    try assertPreTurnMismatch(allowOverage: true)
+  }
+
+  private func assertPreTurnMismatch(allowOverage: Bool) throws {
+    let script = try makeClaudeDefaultQuotaScript()
+    let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
+    let prompt = TestScratch.caseDir.appendingPathComponent("unexpected-haiku")
+    let hub = try Support.awaitMain {
+      try await HarnessHub.start(
+        Support.makeOptions(
+          kind: .claude, model: "default",
+          launcher: { _ in
+            HarnessAdapterCommand(
+              executable: script,
+              arguments: ["Opus 4.6", reset, "100", "", "unexpected-model", prompt.path])
+          }))
+    }
+    defer { Support.shutdown(hub) }
+    let sonnet = "claude-sonnet-4-6"
+    let world = HarnessFallbackWorld(chain: [Support.fake(.claude, sonnet)])
+    world.modelHints = HarnessQuotaModelHints(claudeDefaultDescription: "Opus 4.6")
+    world.quotas[.claude] = HarnessFallbackFixtures.quota(
+      .claude, pools: [HarnessFallbackFixtures.pool("seven_day_opus", weekly: 100)],
+      overage: HarnessFallbackFixtures.overage(.claude, availability: .available))
+    if allowOverage {
+      world.overagePolicy = .afterPlan
+    } else {
+      world.reserved = [.init(kind: .claude, poolId: "seven_day_opus")]
+    }
+    world.install(on: hub)
+    let initial = hub.evaluateCurrent(hub.rootSession, policy: world.context.policy)
+    XCTAssertEqual(initial.isLaunchable, allowOverage)
+    XCTAssertFalse(initial.isUsable)
+    hub.submitHuman("未配信の入力")
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, "ターン開始前のモデル不一致")
+    XCTAssertEqual(hub.rootSession.currentModel, "claude-haiku-4-5")
+    XCTAssertTrue(hub.evaluateCurrent(hub.rootSession, policy: world.context.policy).isUsable)
+    XCTAssertEqual(Probe.deliveredCount(hub), 0)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: prompt.path))
+    XCTAssertTrue(Probe.modelSwitches(hub).isEmpty)
+    XCTAssertEqual(
+      hub.rootExhaustedStopBanner?.candidates,
+      [
+        .init(
+          kind: .claude, model: sonnet,
+          reason: .switchFailed(detail: HarnessMessages.requiredModelMismatch))
+      ])
+  }
+
+  func testVerifiedMissingModelOverridesSavedModelRegardlessOfNote() {
+    let saved = Support.fake(.claude, "claude-sonnet-4-6")
+    let candidate = HarnessFallbackCandidate(kind: saved.kind, model: saved.model, note: "設計")
+    let policy = HarnessFallbackFixtures.policy(
+      reserved: [.init(kind: .claude, poolId: "seven_day_sonnet")])
+    let resolution = HarnessFallbackEvaluator.resolve(
+      chain: [candidate], policy: policy, verifiedModels: [saved.key: nil])
+    XCTAssertNil(resolution.evaluations[0].model)
+    XCTAssertEqual(resolution.selected, candidate)
+    XCTAssertNil(HarnessFallbackEvaluator.resolve(chain: [candidate], policy: policy).selected)
+  }
+
+  func testDormantChildYieldsUsingRestoredDefaultBeforeRetryingClaude() throws {
+    let script = try makeClaudeDefaultQuotaScript()
+    let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
+    let sonnet = Support.fake(.claude, "claude-sonnet-4-6")
+    let codex = Support.fake(.codex, "m1")
+    var attempts: [HarnessAgentKind] = []
+    let (hub, world) = try startHub(
+      kind: .agy, chain: [sonnet],
+      launcher: { kind in
+        guard kind != .agy else { return try await Support.fakeLauncher()(kind) }
+        attempts.append(kind)
+        guard kind == .claude else { throw HarnessAdapterError.adapterNotInstalled(kind) }
+        let args =
+          attempts.count == 1
+          ? ["Sonnet 4.6", reset, "10", "", "saved-sonnet"]
+          : ["Opus 4.6", reset, "100", "", "default-only-overage"]
+        return HarnessAdapterCommand(executable: script, arguments: args)
+      })
+    defer { Support.shutdown(hub) }
+    installRegistryWorld(world, on: hub, registry: HarnessHubRegistry())
+    hub.submitHuman(try Support.toolLine("Agent", ["cli": "claude", "prompt": "初回"]))
+    pumpMain(until: { Probe.isWaitingRecovery(hub, "s2") }, "子の回復待ち")
+    let child = try XCTUnwrap(hub.sessionById["s2"])
+    XCTAssertEqual(child.currentModel, sonnet.model)
+    try XCTUnwrap(child.connection).terminateSignalSync()
+    pumpMain(until: { child.process == .none }, "子の接続終了")
+    world.chain = [sonnet, codex]
+    world.overagePolicy = .afterPlan
+    world.recover(.codex)
+    world.recover(.claude)
+    world.fireLatestTimer()
+    pumpMain(until: { child.pumpTask == nil }, "既定モデルでの子の再開")
+    XCTAssertEqual(attempts, [.claude, .claude, .codex, .claude])
+    XCTAssertEqual(child.currentModel, "default")
+    XCTAssertFalse(Probe.isWaitingRecovery(hub, "s2"))
+    XCTAssertEqual(Probe.deliveredCount(hub, "s2"), 1)
+    XCTAssertTrue(world.pendingTimers.isEmpty)
+    guard case .completed = Probe.outcomes(hub, "s2").last else {
+      return XCTFail("子のターンが完了していません。")
+    }
+  }
 }

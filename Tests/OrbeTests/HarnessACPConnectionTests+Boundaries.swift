@@ -148,18 +148,20 @@ extension HarnessACPConnectionTests {
     }
   }
 
-  func testSetModelRejectsEmptyConfigOptions() throws {
+  func testSetModelRejectsEmptyConfigOptionsOrCurrentValue() throws {
     let script = try makeInitialModelScript(
       countPath: TestScratch.caseDir.appendingPathComponent("set-count.txt").path)
-    let conn = try HarnessTestSupport.awaitResult {
-      try await HarnessACPConnection.start(
-        HarnessTestSupport.makeOptions(executable: script, arguments: ["empty-options"]),
-        events: HarnessTestSupport.makeEvents())
-    }
-    defer { HarnessTestSupport.closeConnection(conn) }
-    XCTAssertThrowsError(try HarnessTestSupport.awaitResult { try await conn.setModel("m2") }) {
-      guard case HarnessACPError.invalidResponse(method: "session/set_config_option", _) = $0
-      else { return XCTFail("モデルの現在値がない応答のエラーが不正です。 \($0)") }
+    for behavior in ["empty-options", "empty-value"] {
+      let conn = try HarnessTestSupport.awaitResult {
+        try await HarnessACPConnection.start(
+          HarnessTestSupport.makeOptions(executable: script, arguments: [behavior]),
+          events: HarnessTestSupport.makeEvents())
+      }
+      defer { HarnessTestSupport.closeConnection(conn) }
+      XCTAssertThrowsError(try HarnessTestSupport.awaitResult { try await conn.setModel("m2") }) {
+        guard case HarnessACPError.invalidResponse(method: "session/set_config_option", _) = $0
+        else { return XCTFail("モデルの現在値がない応答のエラーが不正です。 \($0)") }
+      }
     }
   }
 
@@ -386,7 +388,7 @@ extension HarnessACPConnectionTests {
             elif mode == "empty-options":
               print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"configOptions":[]}}), flush=True)
             else:
-              opts[0]["currentValue"] = msg["params"]["value"]
+              opts[0]["currentValue"] = "" if mode == "empty-value" else msg["params"]["value"]
               print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"configOptions":opts}}), flush=True)
         """
     )
