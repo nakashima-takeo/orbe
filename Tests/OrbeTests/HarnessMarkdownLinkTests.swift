@@ -22,6 +22,13 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
       ("Sources/…/Foo.swift", []),
       ("docs/<name>.md", []),
       ("docs/... と docs/*強調*.md", []),
+      ("docs/<!-- note -->a.md", ["docs/a.md → docs/a.md"]),
+      ("docs/<!-- note -->", []),
+      ("**<!-- note -->/abs/a.swift**", []),
+      ("場所:<!-- note -->/abs/a.swift", ["/abs/a.swift → /abs/a.swift"]),
+      ("docs/<!-- note -->*強調* と *強調*<!-- note -->.md", []),
+      ("docs/`b` と `a`.md と docs/<!-- note -->`b`", []),
+      ("前 <span class=\"v1.0\">x</span> 後", []),
       ("12:30 と 16:9 と 3/4", []),
       ("GET /users と /home/", []),
       ("file://remote/a.md と file:///a.md?x=1", []),
@@ -29,6 +36,34 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
     for (text, expected) in cases {
       XCTAssertEqual(localPaths(in: text), expected, text)
     }
+  }
+
+  func testFormattedBoundaryPaths() throws {
+    let comments = String(repeating: "<!-- c -->", count: 2_000)
+    let cases: [(String, [String])] = [
+      ("**Sources/<!-- note -->**…/Foo.swift", []),
+      ("docs/…**<!-- note -->/etc/hosts**", []),
+      ("**Sources/<!-- note -->**…**<!-- note -->/etc/hosts**", []),
+      ("Sources/**[…]**/etc/hosts", []),
+      ("**file:**//etc/hosts", []),
+      ("See **docs/**. Next", ["docs/ → docs/"]),
+      ("**Sources/\(comments)**\(comments)…/Foo.swift", []),
+      ("docs/…\(comments)**\(comments)/etc/hosts**", []),
+    ]
+    for (text, expected) in cases {
+      XCTAssertEqual(localPaths(in: text), expected, text)
+    }
+
+    let url = try XCTUnwrap(URL(string: "https://example.com.jp/releases"))
+    XCTAssertEqual(
+      HarnessMarkdown.blocks("https://example.com<!-- note -->.jp/releases"),
+      [
+        .paragraph(runs: [
+          HarnessMarkdownInlineRun(
+            "https://example.com.jp/releases",
+            link: HarnessMarkdownLinkSpan(link: .web(url), id: 0))
+        ])
+      ])
   }
 
   func testInlineCodeAndExplicitDestinations() {
