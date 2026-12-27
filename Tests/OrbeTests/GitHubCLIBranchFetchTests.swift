@@ -57,8 +57,8 @@ final class GitHubCLIBranchFetchTests: OrbeTestCase {
   }
 
   private func pr(
-    _ number: Int, state: String = "open", repo: String = "r", created: Int? = nil,
-    merged: Bool = false
+    _ number: Int, state: String = "open", repo: String = "r", head: String = "feat",
+    created: Int? = nil, merged: Bool = false
   ) -> String {
     let seconds = created ?? number
     let time = String(format: "2026-01-01T00:%02d:%02dZ", seconds / 60, seconds % 60)
@@ -66,7 +66,7 @@ final class GitHubCLIBranchFetchTests: OrbeTestCase {
     return """
       {"number":\(number),"state":"\(state)","created_at":"\(time)","merged_at":\(mergedAt),
        "base":{"ref":"main"},
-       "head":{"ref":"feat","repo":{"owner":{"login":"o"},"name":"\(repo)"}}}
+       "head":{"ref":"\(head)","repo":{"owner":{"login":"o"},"name":"\(repo)"}}}
       """
   }
 
@@ -133,6 +133,19 @@ final class GitHubCLIBranchFetchTests: OrbeTestCase {
     try "error connecting to api.github.com".write(
       to: dir.appendingPathComponent("open.stderr"), atomically: true, encoding: .utf8)
     XCTAssertEqual(try fetch(all: history, open: []), .failed(.unreachable))
+  }
+
+  func testOpenQueryFailureReportsOnlyOpenPRsWithTheRequestedHead() throws {
+    let history = (1...98).reversed().map { pr($0, state: "closed") }
+    let otherRepo = pr(100, repo: "other")
+    let invalid = [pr(1, state: "unknown")]
+
+    XCTAssertEqual(
+      try fetch(all: [otherRepo, pr(99)] + history, open: invalid),
+      .failed(.reason(""), confirmedOpenPR: true))
+    XCTAssertEqual(
+      try fetch(all: [otherRepo, pr(99, head: "other")] + history, open: invalid),
+      .failed(.reason(""), confirmedOpenPR: false))
   }
 
   func testEachHeadLandsSeparatelyAndFailuresStayLocal() throws {
