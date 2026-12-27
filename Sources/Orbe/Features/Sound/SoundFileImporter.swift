@@ -22,7 +22,14 @@ enum SoundFileImporter {
     guard let file = write(processed.samples) else { return .failure(.storageFailed) }
     return .success(
       CustomSoundSource(
-        file: file, name: url.lastPathComponent, duration: processed.duration))
+        file: file, name: displayName(for: url, fallback: file), duration: processed.duration))
+  }
+
+  private static func displayName(for url: URL, fallback file: String) -> String {
+    let raw = url.lastPathComponent
+    if SettingDomain.isNonEmptySingleLine(raw) { return raw }
+    let sanitized = TextSanitizer.sanitizeTitle(raw)
+    return SettingDomain.isNonEmptySingleLine(sanitized) ? sanitized : file
   }
 
   private static func write(_ samples: [Float]) -> String? {
