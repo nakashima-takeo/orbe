@@ -131,10 +131,13 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
       ("file:///tmp/「省略」/etc/hosts", []),
       ("file:///tmp/dir（1）/etc/hosts", []),
       ("file:///tmp/dir（1）.swift", []),
+      ("file:///tmp/a（1）.txt", []),
       ("file:///tmp/dir（1）（2）/etc/hosts", []),
       ("file:///tmp/（…）/設計（1）/etc/hosts", []),
+      ("file:///tmp/（…）/日本語/etc/hosts", []),
       ("file:///tmp/（…）/dir（2）/etc/hosts", []),
       ("file:///tmp/（未閉鎖/etc/hosts", []),
+      ("file:///tmp/（…）README.md", ["README.md → README.md"]),
       ("参照（file:///tmp/（…）/etc/hosts）。", []),
       ("file://localhost/tmp/（…）/etc/hosts", []),
       ("file:///tmp/＂省略＂/etc/hosts", []),
@@ -163,7 +166,9 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
     for (text, expected) in cases {
       XCTAssertEqual(localPaths(in: text), expected, text)
     }
+  }
 
+  func testFileURLNoteBracketsAndFollowingLinks() {
     let mixed = "https://example.org/a、file:///tmp/a.swift"
     XCTAssertEqual(webLinks(in: mixed), ["https://example.org/a → https://example.org/a"])
     XCTAssertEqual(localPaths(in: mixed), ["file:///tmp/a.swift → /tmp/a.swift"])
@@ -175,6 +180,30 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
     let notedWeb = "file:///tmp/a.swift（参照: https://example.org/a）"
     XCTAssertEqual(webLinks(in: notedWeb), ["https://example.org/a → https://example.org/a"])
     XCTAssertEqual(localPaths(in: notedWeb), ["file:///tmp/a.swift → /tmp/a.swift"])
+
+    let notedDirWeb = "file:///tmp/（参照: https://example.org/a）"
+    XCTAssertEqual(webLinks(in: notedDirWeb), ["https://example.org/a → https://example.org/a"])
+    XCTAssertEqual(localPaths(in: notedDirWeb), ["file:///tmp/ → /tmp/"])
+
+    let unclosedNotedDirWeb = "file:///tmp/（参照: https://example.org/a"
+    XCTAssertEqual(
+      webLinks(in: unclosedNotedDirWeb), ["https://example.org/a → https://example.org/a"])
+    XCTAssertEqual(localPaths(in: unclosedNotedDirWeb), ["file:///tmp/ → /tmp/"])
+
+    let unclosedImmediateWeb = "file:///tmp/（https://example.org/a"
+    XCTAssertEqual(
+      webLinks(in: unclosedImmediateWeb), ["https://example.org/a → https://example.org/a"])
+    XCTAssertEqual(localPaths(in: unclosedImmediateWeb), ["file:///tmp/ → /tmp/"])
+
+    let parenFollowedWeb = "file:///etc/hosts（メモ）(https://example.org/a)"
+    XCTAssertEqual(
+      webLinks(in: parenFollowedWeb), ["https://example.org/a → https://example.org/a"])
+    XCTAssertEqual(localPaths(in: parenFollowedWeb), ["file:///etc/hosts → /etc/hosts"])
+
+    let periodParenWeb = "file:///etc/hosts（メモ）.(https://example.org/a)"
+    XCTAssertEqual(
+      webLinks(in: periodParenWeb), ["https://example.org/a → https://example.org/a"])
+    XCTAssertEqual(localPaths(in: periodParenWeb), ["file:///etc/hosts → /etc/hosts"])
 
     let manyUnclosed = String(repeating: "file:///tmp/a.swift（", count: 2_000) + "）"
     XCTAssertEqual(localPaths(in: manyUnclosed).count, 2_000)
