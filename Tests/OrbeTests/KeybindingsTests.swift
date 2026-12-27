@@ -77,29 +77,25 @@ final class KeybindingsTests: OrbeTestCase {
       return true
     }
 
-    XCTAssertTrue(view.performKeyEquivalent(with: .key("t")), "⌘T（新しいタブ）は横取りして処理する")
-    XCTAssertEqual(handled, [.newTab], "⌘T でハンドラが .newTab で1回呼ばれる")
-
-    XCTAssertTrue(
-      view.performKeyEquivalent(with: .key("X", [.command, .shift])), "⌘⇧X（worktree パレット）は横取りして処理する"
-    )
-    XCTAssertEqual(
-      handled, [.newTab, .showWorktreePalette], "⌘⇧X でハンドラが .showWorktreePalette で1回呼ばれる")
-
-    XCTAssertTrue(
-      view.performKeyEquivalent(with: .key("E", [.command, .shift])), "⌘⇧E（GUI エディタで開く）は横取りして処理する")
-    XCTAssertEqual(
-      handled, [.newTab, .showWorktreePalette, .openEditor], "⌘⇧E でハンドラが .openEditor で1回呼ばれる")
+    let shortcuts: [(NSEvent, WindowCommand)] = [
+      (.key("t"), .newTab),
+      (.key("X", [.command, .shift]), .showWorktreePalette),
+      (.key("E", [.command, .shift]), .openEditor),
+      (.key("e"), .toggleEditorFace),
+      (.key("F", [.command, .shift]), .findInProject),
+    ]
+    for (event, command) in shortcuts {
+      XCTAssertTrue(command.availableWithoutTabs, "\(command)")
+      XCTAssertTrue(view.performKeyEquivalent(with: event), "\(command)")
+      XCTAssertEqual(handled, [command])
+      handled.removeAll()
+    }
 
     _ = view.performKeyEquivalent(with: .key("w"))
-    XCTAssertEqual(
-      handled, [.newTab, .showWorktreePalette, .openEditor],
-      "⌘W（closeTab・surface 操作系）は横取りせずハンドラを呼ばない")
+    XCTAssertTrue(handled.isEmpty, "⌘W はタブ依存のコマンド")
 
     _ = view.performKeyEquivalent(with: .key("r"))
-    XCTAssertEqual(
-      handled, [.newTab, .showWorktreePalette, .openEditor],
-      "⌘R（renameTab・content 依存）は横取りせず subtree へ流す")
+    XCTAssertTrue(handled.isEmpty, "⌘R はタブ依存のコマンド")
   }
 
   private static let shiftedSymbols: [String: String] = [
