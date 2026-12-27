@@ -80,7 +80,7 @@ final class HarnessModelFetchScene {
           resetsAt: designOpenedAt.addingTimeInterval(42 * Self.minute))))
     usageStore.handleSignal(
       .quotaExceeded(
-        kind: .agy, model: "claude-sonnet-4-6",
+        kind: .agy, model: "claude-sonnet-4-6", sessionModelHints: nil,
         detail: HarnessTurnQuotaExceeded(
           poolId: "claude-gpt", meterId: nil,
           resetsAt: designOpenedAt.addingTimeInterval(Self.hour + 12 * Self.minute),

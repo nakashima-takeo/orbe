@@ -10,11 +10,13 @@ enum HarnessProcessState: Equatable, Sendable {
 struct HarnessInboxItem: Equatable, Sendable {
   let delivery: HarnessDelivery
   var startsTurn: Bool
+  var recoveredConnectionToken: UInt64?
 }
 
 @MainActor
 protocol HarnessSessionHost: AnyObject {
   var isClosing: Bool { get }
+  var onQuotaModelHintsSourceChanged: (@MainActor () -> Void)? { get }
   var cwd: String { get }
   var approvalPolicy: HarnessApprovalPolicy { get }
   var approvalPolicyRevision: UInt64 { get }
@@ -121,7 +123,10 @@ final class HarnessSession {
   let requestedInitialModelMode: HarnessACPInitialModelMode
   let resumedModelMode: HarnessACPInitialModelMode
   var initialRoleDefinition: HarnessRoleDefinition?
-  var currentModel: String?
+  var currentModel: String? {
+    didSet { if oldValue != currentModel { currentModelRevision &+= 1 } }
+  }
+  var currentModelRevision: UInt64 = 0
   var agentSessionId: String?
   var process: HarnessProcessState = .none
   var inbox: [HarnessInboxItem] = []
@@ -208,7 +213,13 @@ final class HarnessSession {
   var currentTranscriptExcludedTools: Set<String> {
     mcpServer?.transcriptExcludedToolNameSet ?? []
   }
-  var currentModelChoice: HarnessModelChoice? { connection?.modelChoice() ?? latestModelChoice }
+  var currentModelChoice: HarnessModelChoice? {
+    guard let choice = connection?.modelChoice(), choice.isAuthoritative else {
+      return latestModelChoice
+    }
+    return choice
+  }
+
   var cliCommands: [HarnessCLICommand] {
     kind.cliCommands(
       from: connection?.latestAvailableCommands ?? host?.storedCommands(for: kind) ?? [])

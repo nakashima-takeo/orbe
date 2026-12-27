@@ -50,6 +50,43 @@ final class HarnessStandaloneModelProbeProviderTests: OrbeTestCase {
         origin: .acp))
   }
 
+  func testSessionOptionsPreservesOptionDescriptionsAndNormalizesEmpty() throws {
+    let command = try writeScript(
+      "options-desc.sh",
+      #"""
+      read -r _line
+      printf '%s%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,' \
+        '"agentCapabilities":{"sessionCapabilities":{"options":{}}}}}'
+      read -r _line
+      printf '%s%s%s%s\n' '{"jsonrpc":"2.0","id":2,"result":{"configOptions":[{"id":"model","name":"Model",' \
+        '"category":"model","type":"select","currentValue":"default","options":[' \
+        '{"value":"default","name":"Default","description":"Opus 4.6 · Most capable"},' \
+        '{"value":"sonnet","name":"Sonnet","description":""}]}]}}'
+      read -r _line
+      """#)
+    let provider = HarnessStandaloneModelProbeProvider(
+      adapterResolver: HarnessAdapterResolver(
+        adaptersFolder: { nil }, pathProvider: { "/usr/bin:/bin" }),
+      pathProvider: { "/usr/bin:/bin" },
+      timeout: 10)
+
+    let outcome = try HarnessTestSupport.awaitResult {
+      await provider.fetchModels(for: .claude, customAdapterCommand: command)
+    }
+
+    XCTAssertEqual(
+      outcome,
+      .fetched(
+        choice: HarnessModelChoice(
+          configId: "model", currentValue: "default",
+          options: [
+            HarnessACPSelectOption(
+              value: "default", name: "Default", description: "Opus 4.6 · Most capable"),
+            HarnessACPSelectOption(value: "sonnet", name: "Sonnet", description: nil),
+          ]),
+        origin: .acp))
+  }
+
   func testAgyModelsCollapsesEffortVariantsAndKeepsUnknownSuffixes() {
     let output = """
       gemini-3-pro-high\tGemini 3 Pro (high)

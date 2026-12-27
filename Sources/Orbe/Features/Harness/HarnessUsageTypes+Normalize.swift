@@ -263,11 +263,13 @@ extension HarnessCLIQuota {
   func applyingRuntimeExceeded(
     _ detail: HarnessTurnQuotaExceeded,
     model: String?,
+    hints: HarnessQuotaModelHints,
     at now: Date
   ) -> (pools: [HarnessQuotaPool], overage: HarnessOverageQuota?)? {
     let base = state == .loaded ? pools : []
     if var patched = HarnessOverageQuota.applyingRuntimeExceeded(detail, kind: kind, to: overage) {
-      patched.runtimeRejection = runtimeRejection(forModel: model, overage: patched, at: now)
+      patched.runtimeRejection = runtimeRejection(
+        forModel: model, hints: hints, overage: patched, at: now)
       return (base, patched)
     }
     let identifiesPool =
@@ -284,7 +286,7 @@ extension HarnessCLIQuota {
     {
       return (HarnessQuotaPool.replacing(in: base, descriptor: descriptor, window: window), overage)
     }
-    let target = runtimeExceededTarget(detail, model: model, base: base, at: now)
+    let target = runtimeExceededTarget(detail, model: model, hints: hints, base: base, at: now)
     let existing = base.first { $0.id == target.poolId }
     let existingWindow: HarnessQuotaWindow? =
       switch target.meter {
@@ -300,9 +302,12 @@ extension HarnessCLIQuota {
   }
 
   private func runtimeRejection(
-    forModel model: String?, overage: HarnessOverageQuota, at now: Date
+    forModel model: String?,
+    hints: HarnessQuotaModelHints,
+    overage: HarnessOverageQuota,
+    at now: Date
   ) -> HarnessOverageRuntimeRejection {
-    let prePruned = applicablePools(forModel: model, at: nil)
+    let prePruned = applicablePools(forModel: model, hints: hints, at: nil)
     let windows = prePruned.flatMap { [$0.fiveHour, $0.weekly, $0.weeklyOverageIncluded] }
     let resets = windows.compactMap { $0?.resetsAt } + overage.meters.compactMap(\.resetsAt)
     let expiresAt =
@@ -315,6 +320,7 @@ extension HarnessCLIQuota {
   private func runtimeExceededTarget(
     _ detail: HarnessTurnQuotaExceeded,
     model: String?,
+    hints: HarnessQuotaModelHints,
     base: [HarnessQuotaPool],
     at now: Date
   ) -> HarnessQuotaPool.PoolDescriptor {
@@ -334,7 +340,7 @@ extension HarnessCLIQuota {
       return .init(poolId: poolId, label: nil, meter: slot(poolId))
     case .codex, .agy:
       let poolId =
-        detail.poolId ?? applicablePools(forModel: model, at: now).first?.id
+        detail.poolId ?? applicablePools(forModel: model, hints: hints, at: now).first?.id
         ?? HarnessQuotaPool.codexBasePoolId
       let label = base.first { $0.id == poolId }?.label
       let meter: HarnessQuotaPool.Meter =

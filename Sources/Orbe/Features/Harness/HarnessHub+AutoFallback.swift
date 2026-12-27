@@ -5,6 +5,38 @@ struct HarnessSessionFallbackPlan {
   let chain: [HarnessFallbackCandidate]
 
   var policy: HarnessFallbackPolicyContext { launch.policy }
+
+  func untried(
+    in ledger: FallbackCycleLedger, including candidate: HarnessFallbackCandidate? = nil
+  ) -> [HarnessFallbackCandidate] {
+    chain.filter {
+      $0.key == candidate?.key || (!ledger.hasTried($0) && !ledger.isRuntimeExceeded($0))
+    }
+  }
+
+  func verify(
+    _ candidate: HarnessFallbackCandidate, model: String?, ledger: inout FallbackCycleLedger
+  ) -> HarnessQuotaVerificationResult {
+    var verifiedModels = ledger.verifiedModels
+    verifiedModels.updateValue(model, forKey: candidate.key)
+    let resolution = HarnessFallbackEvaluator.resolve(
+      chain: untried(in: ledger, including: candidate),
+      policy: policy, verifiedModels: verifiedModels)
+    if resolution.selected?.key == candidate.key { return .verified }
+    guard let index = resolution.chain.firstIndex(where: { $0.key == candidate.key }) else {
+      return .notSelected
+    }
+    let evaluation = resolution.evaluations[index]
+    if evaluation.isLaunchable, let preferred = resolution.selected {
+      if ledger.recordYield(from: candidate.key, to: preferred.key, model: model) {
+        return .notSelected
+      }
+      if evaluation.isUsable { return .verified }
+    }
+    ledger.recordUnavailability(
+      of: candidate.key, evaluation: evaluation, threshold: policy.threshold)
+    return .notSelected
+  }
 }
 
 enum HarnessFallbackSelection: Equatable {
@@ -24,19 +56,33 @@ enum HarnessAutoFallbackRun: Equatable {
 struct HarnessAutoFallbackCycle {
   let reason: HarnessAutoFallbackReason
   let budget: ActiveTurnBudget?
-  let allowCurrent: Bool
+  let allowedCurrent: AllowedCurrent?
+  let initialModelRevision: UInt64
   var recovery: Recovery?
+
+  struct AllowedCurrent: Equatable {
+    let kind: HarnessAgentKind
+    let model: String?
+  }
 
   struct Recovery {
     let generation: UInt64
     let previous: HarnessFallbackExhaustedDetail?
-    let claudeVerified: Bool
   }
 }
 
 extension HarnessHub {
+  func fallbackLaunchContext() -> HarnessFallbackLaunchContext? {
+    guard let launch = fallbackLaunchContextProvider?() else { return nil }
+    guard let verified = verifiedModelChoice(for: .claude), !verified.options.isEmpty else {
+      return launch
+    }
+    return HarnessFallbackLaunchContext(
+      config: launch.config, policy: launch.policy.overridingClaudeChoice(verified))
+  }
+
   func fallbackPlan(for session: HarnessSession) -> HarnessSessionFallbackPlan? {
-    guard !session.autoFallbackDisabled, let launch = fallbackLaunchContextProvider?() else {
+    guard !session.autoFallbackDisabled, let launch = fallbackLaunchContext() else {
       return nil
     }
     let chain = launch.config.globalFallbackPriority
@@ -51,14 +97,15 @@ extension HarnessHub {
   }
 
   func selectFallbackCandidate(
-    _ session: HarnessSession, plan: HarnessSessionFallbackPlan, allowCurrent: Bool
+    _ session: HarnessSession, plan: HarnessSessionFallbackPlan, cycle: HarnessAutoFallbackCycle
   ) -> HarnessFallbackSelection {
-    let ledger = session.fallbackCycle
-    let untried = plan.chain.filter { !ledger.hasTried($0) && !ledger.isRuntimeExceeded($0) }
-    let resolution = HarnessFallbackEvaluator.resolve(chain: untried, policy: plan.policy)
+    let untried = plan.untried(in: session.fallbackCycle)
+    let resolution = HarnessFallbackEvaluator.resolve(
+      chain: untried, policy: plan.policy, verifiedModels: session.fallbackCycle.verifiedModels)
     func pick(_ index: Int) -> HarnessFallbackSelection {
       let candidate = untried[index]
-      if session.process == .ready, candidate.kind == session.kind,
+      if session.currentModelRevision == cycle.initialModelRevision,
+        session.process == .ready, candidate.kind == session.kind,
         candidate.model == session.currentModel
       {
         return .stayCurrent
@@ -69,7 +116,11 @@ extension HarnessHub {
     if let index = resolution.selectedIndex, resolution.evaluations[index].isUsable {
       return pick(index)
     }
-    if allowCurrent, evaluateCurrent(session, policy: plan.policy).isLaunchable {
+    if session.currentModelRevision == cycle.initialModelRevision,
+      let allowed = cycle.allowedCurrent, session.kind == allowed.kind,
+      session.currentModel == allowed.model,
+      evaluateCurrent(session, policy: plan.policy).isLaunchable
+    {
       return .stayCurrent
     }
     if let index = resolution.selectedIndex { return pick(index) }
@@ -77,11 +128,16 @@ extension HarnessHub {
   }
 
   func autoFallbackBeforeTurn(_ session: HarnessSession) async -> HarnessPreTurnFallbackOutcome {
-    guard !closing, !session.stopped, let launch = fallbackLaunchContextProvider?() else {
+    guard !closing, !session.stopped, let launch = fallbackLaunchContext() else {
       return .proceed
     }
     let current = evaluateCurrent(session, policy: launch.policy)
     if current.isUsable { return .proceed }
+    if current.isLaunchable,
+      session.inbox.first(where: \.startsTurn)?.recoveredConnectionToken == session.connectionToken
+    {
+      return .proceed
+    }
     if session.autoFallbackDisabled {
       guard !current.isLaunchable else { return .proceed }
       let reason =
@@ -99,8 +155,15 @@ extension HarnessHub {
     }
     guard let plan = fallbackPlan(for: session) else { return .proceed }
     let reason = HarnessAutoFallbackReason(evaluation: current, threshold: plan.policy.threshold)
+    let allowedCurrent =
+      current.isLaunchable
+      ? HarnessAutoFallbackCycle.AllowedCurrent(kind: session.kind, model: session.currentModel)
+      : nil
     let run = await runAutoFallbackCycle(
-      session, HarnessAutoFallbackCycle(reason: reason, budget: nil, allowCurrent: true),
+      session,
+      HarnessAutoFallbackCycle(
+        reason: reason, budget: nil, allowedCurrent: allowedCurrent,
+        initialModelRevision: session.currentModelRevision),
       isValid: { session.hasStartingInbox })
     switch run {
     case .switched:
@@ -128,7 +191,10 @@ extension HarnessHub {
     session.fallbackCycle.markRuntimeExceeded(kind: session.kind, model: session.currentModel)
     let turnState = session.turn
     let run = await runAutoFallbackCycle(
-      session, HarnessAutoFallbackCycle(reason: reason, budget: budget, allowCurrent: false),
+      session,
+      HarnessAutoFallbackCycle(
+        reason: reason, budget: budget, allowedCurrent: nil,
+        initialModelRevision: session.currentModelRevision),
       isValid: { turnState?.cancelled == nil && turnState?.forcedFailureReason == nil })
     switch run {
     case .switched(let continuation):
@@ -163,7 +229,7 @@ extension HarnessHub {
         continue
       }
       guard let plan = fallbackPlan(for: session) else { return .unavailable }
-      switch selectFallbackCandidate(session, plan: plan, allowCurrent: cycle.allowCurrent) {
+      switch selectFallbackCandidate(session, plan: plan, cycle: cycle) {
       case .stayCurrent:
         return .stayCurrent
       case .exhausted:
@@ -172,29 +238,37 @@ extension HarnessHub {
             chain: plan.chain, policy: plan.policy, ledger: session.fallbackCycle,
             reason: reason, previous: cycle.recovery?.previous))
       case .candidate(let candidate, let rank):
-        let evaluation = HarnessFallbackEvaluator.evaluate(
-          kind: candidate.kind, model: candidate.model, policy: plan.policy)
         let needsVerify =
-          candidate.kind == .claude && cycle.recovery?.claudeVerified == false
+          candidate.kind == .claude && recovered
           && (candidate.kind != session.kind || session.process != .ready)
         let previousKind = session.kind
+        let adapterGenBeforeSwitch = adapterConfigurationGenerations[candidate.kind] ?? 0
         let result = await switchSession(
           session,
           to: AutoSwitchTarget(
             candidate: candidate, trigger: reason.trigger,
             meta: reason.meta(recoveredFromWait: recovered, candidateRank: rank),
             budget: cycle.budget, recoveryGeneration: cycle.recovery?.generation,
-            verifyQuota: needsVerify
-              ? makeQuotaVerifier(candidate, requiresPlan: evaluation.isUsable) : nil))
+            quotaVerifier: needsVerify
+              ? makeQuotaVerifier(
+                candidate, for: session, recoveryGeneration: cycle.recovery?.generation,
+                adapterGeneration: adapterGenBeforeSwitch) : nil)
+        )
+        if recovered, result != .switched,
+          (adapterConfigurationGenerations[candidate.kind] ?? 0) != adapterGenBeforeSwitch
+        {
+          return .aborted
+        }
         switch result {
         case .switched:
           return .switched(candidate.kind == previousKind ? .modelSwitched : .handedOff)
-        case .quotaStillExhausted:
-          session.fallbackCycle.markRuntimeExceeded(kind: candidate.kind, model: candidate.model)
+        case .notSelected:
+          continue
         case .failed(let message):
-          session.fallbackCycle.switchFailuresByCandidate[candidate.key] =
-            HarnessTextSanitizer.sanitizeErrorMessage(
-              message, fallback: HarnessMessages.autoFallbackSwitchFailedReason)
+          session.fallbackCycle.failureReasons[candidate.key] = .switchFailed(
+            detail:
+              HarnessTextSanitizer.sanitizeErrorMessage(
+                message, fallback: HarnessMessages.autoFallbackSwitchFailedReason))
         case .aborted:
           return .aborted
         }
@@ -209,14 +283,16 @@ extension HarnessHub {
     reason: HarnessAutoFallbackReason?,
     previous: HarnessFallbackExhaustedDetail?
   ) -> HarnessFallbackExhaustedDetail {
-    let candidates = chain.map { candidate in
-      let evaluation = HarnessFallbackEvaluator.evaluate(
-        kind: candidate.kind, model: candidate.model, policy: policy)
+    let evaluations = HarnessFallbackEvaluator.resolve(
+      chain: chain, policy: policy, verifiedModels: ledger.verifiedModels
+    ).evaluations
+    let candidates = zip(chain, evaluations).map { candidate, evaluation in
       let resolved: HarnessFallbackExhaustedCandidateReason
-      if let message = ledger.switchFailuresByCandidate[candidate.key] {
-        resolved = .switchFailed(detail: message)
-      } else if let fromEvaluation = HarnessFallbackExhaustedCandidateReason(
-        evaluation: evaluation, threshold: policy.threshold)
+      if let failure = ledger.failureReasons[candidate.key] {
+        resolved = failure
+      } else if !evaluation.isLaunchable,
+        let fromEvaluation = HarnessFallbackExhaustedCandidateReason(
+          evaluation: evaluation, threshold: policy.threshold)
       {
         resolved = fromEvaluation
       } else if ledger.isRuntimeExceeded(candidate) {
