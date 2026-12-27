@@ -12,10 +12,8 @@ extension HarnessHub {
     var interrupted = false
     defer { finishRecoveryProbe(session, generation: generation, interrupted: interrupted) }
     session.fallbackCycle = FallbackCycleLedger()
-    let suppressedCandidates: Set<HarnessFallbackCandidateKey>
     switch trigger {
     case .timer:
-      suppressedCandidates = []
       session.recoveryWait?.baselineUsable.removeAll()
       session.recoveryWait?.excludedUntilTimer.removeAll()
       session.recoveryWait?.excludedFromUsageProbeUntilTimer.removeAll()
@@ -27,7 +25,7 @@ extension HarnessHub {
       else { return }
       session.recoveryWait?.activeProbeCanceller = nil
     case .policyChange(let changes):
-      suppressedCandidates = wait.excludedFromUsageProbeUntilTimer.filter {
+      let suppressedCandidates = wait.excludedFromUsageProbeUntilTimer.filter {
         changes.preservesSuppression(of: $0)
       }
       session.fallbackCycle.triedCandidates.formUnion(wait.excludedUntilTimer)
@@ -35,7 +33,7 @@ extension HarnessHub {
     }
 
     let cycle = HarnessAutoFallbackCycle(
-      reason: wait.reason, budget: wait.inProgressTurn, allowCurrent: false,
+      reason: wait.reason, budget: wait.inProgressTurn, allowedCurrent: nil,
       recovery: .init(generation: generation, previous: wait.detail))
     let run = await runAutoFallbackCycle(
       session, cycle, isValid: { isRecoveryWaitCurrent(session, generation: generation) })
@@ -49,8 +47,9 @@ extension HarnessHub {
       resumeFromRecoveryWait(session, continuation: .recovered)
     case .exhausted(let detail):
       if detail.hasRecoverableQuotaCandidate {
-        rescheduleRecoveryWait(
-          session, detail: detail, trigger: trigger, suppressedCandidates: suppressedCandidates)
+        rescheduleRecoveryWait(session, detail: detail, trigger: trigger)
+      } else if session.recoveryWait?.deferredPolicyChange != nil {
+        interrupted = true
       } else {
         stopRecoveryWaitExhausted(session, detail: detail)
       }
@@ -83,23 +82,15 @@ extension HarnessHub {
     wait.usageSuppressionReleasedDuringProbe.removeAll()
     let deferred = wait.deferredPolicyChange
     wait.deferredPolicyChange = nil
-    if interrupted, let deferred, !deferred.adapterChangedKinds.isEmpty {
+    if interrupted, let deferred {
       wait.baselineUsable.removeAll()
-      let failures = session.fallbackCycle.failureReasons.filter {
-        !deferred.adapterChangedKinds.contains($0.key.kind)
-      }
-      wait.excludedUntilTimer = Set(
-        failures.compactMap { candidate, reason in
-          if case .switchFailed = reason { return candidate }
-          return nil
-        })
-      wait.detail = HarnessFallbackExhaustedDetail(
-        candidates: wait.detail.candidates.map { item in
-          guard let model = item.model,
-            let reason = failures[HarnessFallbackCandidateKey(kind: item.kind, model: model)]
-          else { return item }
-          return HarnessFallbackExhaustedCandidate(kind: item.kind, model: model, reason: reason)
-        })
+      let changed = deferred.adapterChangedKinds
+      wait.excludedUntilTimer = wait.excludedUntilTimer
+        .union(session.fallbackCycle.switchFailedCandidates)
+        .filter { !changed.contains($0.kind) }
+      let failures = session.fallbackCycle.failureReasons.filter { !changed.contains($0.key.kind) }
+      wait.detail = wait.detail.updatingFailures(
+        failures, chain: fallbackPlan(for: session)?.chain ?? [])
     }
     session.recoveryWait = wait
     if let deferred {
@@ -121,31 +112,36 @@ extension HarnessHub {
 
   private func rescheduleRecoveryWait(
     _ session: HarnessSession, detail: HarnessFallbackExhaustedDetail,
-    trigger: RecoveryProbeTrigger,
-    suppressedCandidates: Set<HarnessFallbackCandidateKey>
+    trigger: RecoveryProbeTrigger
   ) {
     guard var wait = session.recoveryWait, let plan = fallbackPlan(for: session) else {
       return
     }
     var baseline = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy)
-    if trigger == .timer { wait.backoffStep += 1 }
-    for candidate in plan.chain {
-      let unconfirmed = session.fallbackCycle.isRuntimeExceeded(candidate)
-      guard
-        unconfirmed || wait.excludedFromUsageProbeUntilTimer.contains(candidate.key)
-          || suppressedCandidates.contains(candidate.key)
-      else { continue }
-      baseline.usable[candidate.key] = false
-      baseline.launchable.remove(candidate.key)
-      if unconfirmed, case .policyChange(let changes) = trigger, changes.hasUsageTrigger,
-        !wait.usageSuppressionReleasedDuringProbe.contains(candidate.kind)
-      {
-        wait.excludedFromUsageProbeUntilTimer.insert(candidate.key)
+    let changed: Set<HarnessAgentKind>
+    switch trigger {
+    case .timer:
+      wait.backoffStep += 1
+      changed = []
+    case .policyChange(let changes):
+      changed = changes.adapterChangedKinds
+      if changes.hasUsageTrigger {
+        for candidate in plan.chain
+        where session.fallbackCycle.isRuntimeExceeded(candidate)
+          && !wait.usageSuppressionReleasedDuringProbe.contains(candidate.kind)
+        {
+          wait.excludedFromUsageProbeUntilTimer.insert(candidate.key)
+        }
       }
+    }
+    let retained = wait.excludedUntilTimer.filter { !changed.contains($0.kind) }
+    wait.excludedUntilTimer = retained.union(session.fallbackCycle.switchFailedCandidates)
+      .intersection(baseline.launchable)
+    for key in baseline.launchable where !wait.excludedUntilTimer.contains(key) {
+      baseline.usable[key] = false
     }
     wait.detail = detail
     wait.baselineUsable = baseline.usable
-    wait.excludedUntilTimer = baseline.launchable
     wait.nextProbeAt = recoveryServices.timing.nextProbeDate(
       recoveryDates: Self.recoveryDates(detail), backoffStep: max(0, wait.backoffStep - 1),
       isInitial: wait.backoffStep == 0, now: now())
@@ -309,6 +305,32 @@ extension HarnessHub {
     wait.pendingProbe = .policyChange(changes)
     session.recoveryWait = wait
     session.reconcile()
+  }
+}
+
+private extension HarnessFallbackExhaustedDetail {
+  func updatingFailures(
+    _ failures: [HarnessFallbackCandidateKey: HarnessFallbackExhaustedCandidateReason],
+    chain: [HarnessFallbackCandidate]
+  ) -> Self {
+    var remaining = failures
+    var updated = candidates.map { item in
+      guard let model = item.model,
+        let reason = remaining.removeValue(forKey: .init(kind: item.kind, model: model))
+      else { return item }
+      return HarnessFallbackExhaustedCandidate(kind: item.kind, model: model, reason: reason)
+    }
+    func appendFailure(_ key: HarnessFallbackCandidateKey) {
+      guard let reason = remaining.removeValue(forKey: key) else { return }
+      updated.append(.init(kind: key.kind, model: key.model, reason: reason))
+    }
+    for candidate in chain { appendFailure(candidate.key) }
+    for key in remaining.keys.sorted(by: {
+      ($0.kind.rawValue, $0.model) < ($1.kind.rawValue, $1.model)
+    }) {
+      appendFailure(key)
+    }
+    return Self(candidates: updated)
   }
 }
 

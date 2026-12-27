@@ -13,6 +13,30 @@ struct HarnessSessionFallbackPlan {
       $0.key == candidate?.key || (!ledger.hasTried($0) && !ledger.isRuntimeExceeded($0))
     }
   }
+
+  func verify(
+    _ candidate: HarnessFallbackCandidate, model: String?, ledger: inout FallbackCycleLedger
+  ) -> HarnessQuotaVerificationResult {
+    var verifiedModels = ledger.verifiedModels
+    verifiedModels.updateValue(model, forKey: candidate.key)
+    let resolution = HarnessFallbackEvaluator.resolve(
+      chain: untried(in: ledger, including: candidate),
+      policy: policy, verifiedModels: verifiedModels)
+    if resolution.selected?.key == candidate.key { return .verified }
+    guard let index = resolution.chain.firstIndex(where: { $0.key == candidate.key }) else {
+      return .notSelected
+    }
+    let evaluation = resolution.evaluations[index]
+    if evaluation.isLaunchable, let preferred = resolution.selected {
+      if ledger.recordYield(from: candidate.key, to: preferred.key, model: model) {
+        return .notSelected
+      }
+      if evaluation.isUsable { return .verified }
+    }
+    ledger.recordUnavailability(
+      of: candidate.key, evaluation: evaluation, threshold: policy.threshold)
+    return .notSelected
+  }
 }
 
 enum HarnessFallbackSelection: Equatable {
@@ -32,8 +56,13 @@ enum HarnessAutoFallbackRun: Equatable {
 struct HarnessAutoFallbackCycle {
   let reason: HarnessAutoFallbackReason
   let budget: ActiveTurnBudget?
-  let allowCurrent: Bool
+  let allowedCurrent: AllowedCurrent?
   var recovery: Recovery?
+
+  struct AllowedCurrent: Equatable {
+    let kind: HarnessAgentKind
+    let model: String?
+  }
 
   struct Recovery {
     let generation: UInt64
@@ -67,10 +96,11 @@ extension HarnessHub {
   }
 
   func selectFallbackCandidate(
-    _ session: HarnessSession, plan: HarnessSessionFallbackPlan, allowCurrent: Bool
+    _ session: HarnessSession, plan: HarnessSessionFallbackPlan, cycle: HarnessAutoFallbackCycle
   ) -> HarnessFallbackSelection {
     let untried = plan.untried(in: session.fallbackCycle)
-    let resolution = HarnessFallbackEvaluator.resolve(chain: untried, policy: plan.policy)
+    let resolution = HarnessFallbackEvaluator.resolve(
+      chain: untried, policy: plan.policy, verifiedModels: session.fallbackCycle.verifiedModels)
     func pick(_ index: Int) -> HarnessFallbackSelection {
       let candidate = untried[index]
       if session.process == .ready, candidate.kind == session.kind,
@@ -84,7 +114,10 @@ extension HarnessHub {
     if let index = resolution.selectedIndex, resolution.evaluations[index].isUsable {
       return pick(index)
     }
-    if allowCurrent, evaluateCurrent(session, policy: plan.policy).isLaunchable {
+    if let allowed = cycle.allowedCurrent, session.kind == allowed.kind,
+      session.currentModel == allowed.model,
+      evaluateCurrent(session, policy: plan.policy).isLaunchable
+    {
       return .stayCurrent
     }
     if let index = resolution.selectedIndex { return pick(index) }
@@ -119,8 +152,13 @@ extension HarnessHub {
     }
     guard let plan = fallbackPlan(for: session) else { return .proceed }
     let reason = HarnessAutoFallbackReason(evaluation: current, threshold: plan.policy.threshold)
+    let allowedCurrent =
+      current.isLaunchable
+      ? HarnessAutoFallbackCycle.AllowedCurrent(kind: session.kind, model: session.currentModel)
+      : nil
     let run = await runAutoFallbackCycle(
-      session, HarnessAutoFallbackCycle(reason: reason, budget: nil, allowCurrent: true),
+      session,
+      HarnessAutoFallbackCycle(reason: reason, budget: nil, allowedCurrent: allowedCurrent),
       isValid: { session.hasStartingInbox })
     switch run {
     case .switched:
@@ -148,7 +186,7 @@ extension HarnessHub {
     session.fallbackCycle.markRuntimeExceeded(kind: session.kind, model: session.currentModel)
     let turnState = session.turn
     let run = await runAutoFallbackCycle(
-      session, HarnessAutoFallbackCycle(reason: reason, budget: budget, allowCurrent: false),
+      session, HarnessAutoFallbackCycle(reason: reason, budget: budget, allowedCurrent: nil),
       isValid: { turnState?.cancelled == nil && turnState?.forcedFailureReason == nil })
     switch run {
     case .switched(let continuation):
@@ -183,7 +221,7 @@ extension HarnessHub {
         continue
       }
       guard let plan = fallbackPlan(for: session) else { return .unavailable }
-      switch selectFallbackCandidate(session, plan: plan, allowCurrent: cycle.allowCurrent) {
+      switch selectFallbackCandidate(session, plan: plan, cycle: cycle) {
       case .stayCurrent:
         return .stayCurrent
       case .exhausted:

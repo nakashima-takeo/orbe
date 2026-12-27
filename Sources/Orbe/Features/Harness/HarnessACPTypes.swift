@@ -242,6 +242,12 @@ struct HarnessModelChoice: Equatable, Sendable {
   let options: [HarnessACPSelectOption]
 
   var isAuthoritative: Bool { !currentValue.isEmpty && !options.isEmpty }
+
+  func applying(_ actual: String, response: HarnessModelChoice?) -> Self {
+    let received = response?.options ?? []
+    return Self(
+      configId: configId, currentValue: actual, options: received.isEmpty ? options : received)
+  }
 }
 
 struct HarnessACPAvailableCommand: Codable, Equatable, Sendable {

@@ -257,13 +257,15 @@ extension HarnessHub {
     _ choice: HarnessModelChoice?, for kind: HarnessAgentKind, isRecoveryVerification: Bool = false
   ) {
     guard !closing, let choice else { return }
-    if !choice.options.isEmpty {
-      if isRecoveryVerification {
-        if hasActiveRecoveryWaitOrExhaustedBanner { verifiedModelChoices[kind] = choice }
-      } else {
-        modelChoiceObservationSeqByKind[kind] = nextModelChoiceObservationSeq?()
-        clearVerifiedModelChoice(for: kind)
-      }
+    guard !choice.options.isEmpty else {
+      if kind == .claude { onQuotaModelHintsSourceChanged?() }
+      return
+    }
+    if isRecoveryVerification {
+      if hasActiveRecoveryWaitOrExhaustedBanner { verifiedModelChoices[kind] = choice }
+    } else {
+      modelChoiceObservationSeqByKind[kind] = nextModelChoiceObservationSeq?()
+      clearVerifiedModelChoice(for: kind)
     }
     guard store?.updateModelCache(kind: kind, choice: choice) != false else {
       if kind == .claude { onQuotaModelHintsSourceChanged?() }

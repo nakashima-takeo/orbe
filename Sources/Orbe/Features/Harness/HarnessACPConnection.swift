@@ -144,7 +144,7 @@ final class HarnessACPConnection: @unchecked Sendable {
       )
     }
     let decoded = HarnessACPDecode.configOptions(rawOptions)
-    guard let actual = Self.modelOption(from: decoded)?.currentValue else {
+    guard let actual = Self.modelOption(from: decoded)?.currentValue, !actual.isEmpty else {
       throw HarnessACPError.invalidResponse(
         method: "session/set_config_option", detail: "応答にモデルの現在値がありません。")
     }

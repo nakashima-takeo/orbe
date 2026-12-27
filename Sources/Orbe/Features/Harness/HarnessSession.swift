@@ -210,7 +210,13 @@ final class HarnessSession {
   var currentTranscriptExcludedTools: Set<String> {
     mcpServer?.transcriptExcludedToolNameSet ?? []
   }
-  var currentModelChoice: HarnessModelChoice? { connection?.modelChoice() ?? latestModelChoice }
+  var currentModelChoice: HarnessModelChoice? {
+    guard let choice = connection?.modelChoice(), choice.isAuthoritative else {
+      return latestModelChoice
+    }
+    return choice
+  }
+
   var cliCommands: [HarnessCLICommand] {
     kind.cliCommands(
       from: connection?.latestAvailableCommands ?? host?.storedCommands(for: kind) ?? [])

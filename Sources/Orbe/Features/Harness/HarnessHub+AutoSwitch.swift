@@ -104,9 +104,7 @@ extension HarnessHub {
     else { return .aborted }
     switch outcome {
     case .success(let actual):
-      let updated = HarnessModelChoice(
-        configId: choice.configId, currentValue: actual,
-        options: conn.modelChoice()?.options ?? choice.options)
+      let updated = choice.applying(actual, response: conn.modelChoice())
       let result: HarnessAutoSwitchResult = withDatabaseBatch {
         session.applyModelSwitch(actual: actual, choice: updated)
         guard actual == model else { return .failed(HarnessMessages.requiredModelMismatch) }
@@ -156,26 +154,7 @@ extension HarnessHub {
       guard isCurrent() else { return .aborted }
       guard let plan = self.fallbackPlan(for: session) else { return .notSelected }
       let model = conn.info.effectiveModel(choice: choice, fallback: candidate.model)
-      let resolution = HarnessFallbackEvaluator.resolve(
-        chain: plan.untried(in: session.fallbackCycle, including: candidate),
-        policy: plan.policy, verified: (candidate, model))
-      if resolution.selected?.key == candidate.key { return .verified }
-      guard let index = resolution.chain.firstIndex(where: { $0.key == candidate.key }) else {
-        return .notSelected
-      }
-      let evaluation = resolution.evaluations[index]
-      if !evaluation.isLaunchable {
-        session.fallbackCycle.recordUnavailability(
-          of: candidate.key, evaluation: evaluation, threshold: plan.policy.threshold)
-      } else if session.fallbackCycle.yieldedCandidates.insert(candidate.key).inserted {
-        session.fallbackCycle.triedCandidates.remove(candidate.key)
-      } else {
-        session.fallbackCycle.failureReasons[candidate.key] =
-          HarnessFallbackExhaustedCandidateReason(
-            evaluation: evaluation, threshold: plan.policy.threshold)
-          ?? .switchFailed(detail: HarnessMessages.higherPriorityPlanSelected)
-      }
-      return .notSelected
+      return plan.verify(candidate, model: model, ledger: &session.fallbackCycle)
     }
   }
 

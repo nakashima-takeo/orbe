@@ -8,12 +8,26 @@ struct ActiveTurnBudget: Equatable {
   var hasProgress: Bool
 }
 
+struct CandidateYieldPair: Hashable {
+  let from: HarnessFallbackCandidateKey
+  let to: HarnessFallbackCandidateKey
+}
+
 struct FallbackCycleLedger: Equatable {
   var triedCandidates: Set<HarnessFallbackCandidateKey> = []
-  var yieldedCandidates: Set<HarnessFallbackCandidateKey> = []
+  var yieldedPairs: Set<CandidateYieldPair> = []
+  var verifiedModels: [HarnessFallbackCandidateKey: String?] = [:]
   var runtimeExceededCandidates: Set<HarnessFallbackCandidateKey> = []
   var runtimeExceededKinds: Set<HarnessAgentKind> = []
   var failureReasons: [HarnessFallbackCandidateKey: HarnessFallbackExhaustedCandidateReason] = [:]
+
+  var switchFailedCandidates: Set<HarnessFallbackCandidateKey> {
+    Set(
+      failureReasons.compactMap { key, reason in
+        if case .switchFailed = reason { return key }
+        return nil
+      })
+  }
 
   func hasTried(_ candidate: HarnessFallbackCandidate) -> Bool {
     triedCandidates.contains(candidate.key)
@@ -39,6 +53,19 @@ struct FallbackCycleLedger: Equatable {
       || runtimeExceededKinds.contains(candidate.kind)
   }
 
+  mutating func recordYield(
+    from candidate: HarnessFallbackCandidateKey, to preferred: HarnessFallbackCandidateKey,
+    model: String?
+  ) -> Bool {
+    let forward = CandidateYieldPair(from: candidate, to: preferred)
+    let reverse = CandidateYieldPair(from: preferred, to: candidate)
+    guard !yieldedPairs.contains(forward), !yieldedPairs.contains(reverse) else { return false }
+    yieldedPairs.insert(forward)
+    verifiedModels.updateValue(model, forKey: candidate)
+    triedCandidates.remove(candidate)
+    return true
+  }
+
   mutating func recordUnavailability(
     of candidate: HarnessFallbackCandidateKey, evaluation: HarnessCandidateEvaluation,
     threshold: HarnessFallbackThreshold
@@ -61,9 +88,16 @@ extension HarnessFallbackCandidateKey {
 struct RecoveryPolicyChangeSet: Equatable, Sendable {
   private(set) var adapterChangedKinds: Set<HarnessAgentKind> = []
   private var evaluatesNonClaudeDefault = false
-  private var bypassesAllUsageSuppression = false
-  private var bypassesClaudeDefaultSuppression = false
+  private var suppressionBypass: SuppressionBypass = .none
   private(set) var hasUsageTrigger = false
+
+  private enum SuppressionBypass: Int, Comparable, Equatable, Sendable {
+    case none = 0
+    case claudeDefault = 1
+    case all = 2
+
+    static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+  }
 
   init(_ reason: HarnessFallbackPolicyChangeReason) {
     switch reason {
@@ -74,19 +108,17 @@ struct RecoveryPolicyChangeSet: Equatable, Sendable {
       adapterChangedKinds = kinds
       evaluatesNonClaudeDefault = true
     case .modelOptions(.claude):
-      bypassesClaudeDefaultSuppression = true
+      suppressionBypass = .claudeDefault
     case .modelOptions, .settings, .config:
       evaluatesNonClaudeDefault = true
-      bypassesAllUsageSuppression = true
+      suppressionBypass = .all
     }
   }
 
   mutating func formUnion(_ other: Self) {
     adapterChangedKinds.formUnion(other.adapterChangedKinds)
     evaluatesNonClaudeDefault = evaluatesNonClaudeDefault || other.evaluatesNonClaudeDefault
-    bypassesAllUsageSuppression = bypassesAllUsageSuppression || other.bypassesAllUsageSuppression
-    bypassesClaudeDefaultSuppression =
-      bypassesClaudeDefaultSuppression || other.bypassesClaudeDefaultSuppression
+    suppressionBypass = max(suppressionBypass, other.suppressionBypass)
     hasUsageTrigger = hasUsageTrigger || other.hasUsageTrigger
   }
 
@@ -95,7 +127,7 @@ struct RecoveryPolicyChangeSet: Equatable, Sendable {
   }
 
   func preservesSuppression(of candidate: HarnessFallbackCandidateKey) -> Bool {
-    !bypassesAllUsageSuppression && !(bypassesClaudeDefaultSuppression && candidate.isClaudeDefault)
+    suppressionBypass < (candidate.isClaudeDefault ? .claudeDefault : .all)
   }
 }
 
