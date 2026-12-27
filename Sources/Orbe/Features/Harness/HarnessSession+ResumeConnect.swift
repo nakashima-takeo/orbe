@@ -1,10 +1,19 @@
 import Foundation
 
-typealias HarnessQuotaVerifier = @MainActor (HarnessACPConnection) async -> Bool
+enum HarnessQuotaVerificationResult: Equatable, Sendable {
+  case verified
+  case notSelected
+  case aborted
+}
+
+struct HarnessQuotaVerifier {
+  let isCurrent: @MainActor () -> Bool
+  let verify: @MainActor (HarnessACPConnection) async -> HarnessQuotaVerificationResult
+}
 
 enum HarnessAutoSwitchResult: Equatable {
   case switched
-  case quotaStillExhausted
+  case notSelected
   case failed(String)
   case aborted
 }
@@ -12,7 +21,7 @@ enum HarnessAutoSwitchResult: Equatable {
 extension HarnessSession {
   func attemptResumeConnection(
     modelOverride: String?,
-    verifyQuota: HarnessQuotaVerifier?
+    quotaVerifier: HarnessQuotaVerifier?
   ) async -> HarnessAutoSwitchResult {
     guard let host, !stopped, !host.isClosing, !isRoot, process == .none, agentSessionId != nil
     else { return .aborted }
@@ -22,7 +31,11 @@ extension HarnessSession {
     let token = connectionToken
     let established: EstablishedConnection
     do {
-      established = try await task.value
+      established = try await withTaskCancellationHandler {
+        try await task.value
+      } onCancel: {
+        task.cancel()
+      }
       if connectTask == task { connectTask = nil }
     } catch {
       if connectTask == task { connectTask = nil }
@@ -33,7 +46,7 @@ extension HarnessSession {
     }
     return await confirmResumeConnection(
       established.connection, prepared: established.prepared, token: token, host: host,
-      verifyQuota: verifyQuota)
+      quotaVerifier: quotaVerifier)
   }
 
   private func confirmResumeConnection(
@@ -41,26 +54,28 @@ extension HarnessSession {
     prepared: PreparedConnection,
     token: UInt64,
     host: HarnessSessionHost,
-    verifyQuota: HarnessQuotaVerifier?
+    quotaVerifier: HarnessQuotaVerifier?
   ) async -> HarnessAutoSwitchResult {
-    func isCurrent() -> Bool { !stopped && !host.isClosing && connectionToken == token }
+    func isCurrent() -> Bool {
+      !stopped && !host.isClosing && connectionToken == token && quotaVerifier?.isCurrent() != false
+    }
     guard isCurrent() else {
       await abortEstablishedConnection(
         conn, server: prepared.server, token: token, error: HarnessHubError.hubClosed)
       return .aborted
     }
-    if let verifyQuota {
-      let verified = await verifyQuota(conn)
+    if let quotaVerifier {
+      let result = await quotaVerifier.verify(conn)
       guard isCurrent() else {
         await abortEstablishedConnection(
           conn, server: prepared.server, token: token, error: HarnessHubError.hubClosed)
         return .aborted
       }
-      guard verified else {
+      guard result == .verified else {
         await abortEstablishedConnection(
           conn, server: prepared.server, token: token, error: HarnessHubError.hubClosed)
         host.onSessionStateChanged(self)
-        return .quotaStillExhausted
+        return result == .aborted ? .aborted : .notSelected
       }
     }
     completeConnection(conn, prepared: prepared, resumed: true, host: host)

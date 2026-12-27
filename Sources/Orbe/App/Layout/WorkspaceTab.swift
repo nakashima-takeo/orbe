@@ -35,6 +35,11 @@ struct TabAgentStatus: Equatable {
   }
 }
 
+struct TabSegmentKey: Hashable {
+  let isJobTab: Bool
+  let groupKey: String
+}
+
 final class WorkspaceTab {
   enum Body {
     case terminal(TerminalTabBody)
@@ -129,6 +134,15 @@ final class WorkspaceTab {
 
   var groupKey: String { group.key }
 
+  var isJobTab: Bool {
+    switch body {
+    case .terminal(let b): b.openedByJob
+    case .harness(let b): b.origin == .job
+    }
+  }
+
+  var segmentKey: TabSegmentKey { TabSegmentKey(isJobTab: isJobTab, groupKey: groupKey) }
+
   func displayTitle(workspaceRoot: String?) -> String {
     if let e = explicitTitle, !e.isEmpty { return e }
     return derivedTitle(workspaceRoot: workspaceRoot)
@@ -147,12 +161,12 @@ final class WorkspaceTab {
 
   init(
     id: Int, cwd: String, group: TabGroup, terminal: any TabTerminal, command: String? = nil,
-    env: [String: String] = [:]
+    env: [String: String] = [:], openedByJob: Bool = false
   ) {
     self.id = id
     let terminalBody = TerminalTabBody(
       tabId: id, terminal: terminal,
-      launch: TerminalLaunch(cwd: cwd, command: command, env: env))
+      launch: TerminalLaunch(cwd: cwd, command: command, env: env), openedByJob: openedByJob)
     self.body = .terminal(terminalBody)
     self.group = group
     wire(terminalBody)
@@ -162,6 +176,7 @@ final class WorkspaceTab {
     id: Int,
     restoringTerminalCwd cwd: String,
     agent: AgentSession?,
+    openedByJob: Bool = false,
     explicitTitle: String?,
     group: TabGroup,
     terminal: any TabTerminal,
@@ -170,7 +185,7 @@ final class WorkspaceTab {
     self.id = id
     let terminalBody = TerminalTabBody(
       tabId: id, terminal: terminal, launch: TerminalLaunch(cwd: cwd), agent: agent,
-      resumeSpawn: resumeSpawn)
+      openedByJob: openedByJob, resumeSpawn: resumeSpawn)
     self.body = .terminal(terminalBody)
     self.group = group
     self.explicitTitle = explicitTitle
@@ -186,10 +201,12 @@ final class WorkspaceTab {
   init(
     id: Int,
     harnessConversationId conversationId: UUID,
+    origin: HarnessConversationOrigin = .manual,
     cwd: String,
     group: TabGroup,
     translucency: ChromeTranslucency = ChromeTranslucency(),
     binding: HarnessTabBinding,
+    storageScope: HarnessConversationScope? = nil,
     explicitTitle: String? = nil,
     conversationTitle: String? = nil,
     rebind: HarnessTabBody.Rebind? = nil
@@ -198,9 +215,11 @@ final class WorkspaceTab {
     let hostView = HarnessTabHostView(translucency: translucency)
     let harnessBody = HarnessTabBody(
       conversationId: conversationId,
+      origin: origin,
       cwd: cwd,
       hostView: hostView,
       binding: binding,
+      storageScope: storageScope,
       conversationTitle: conversationTitle,
       rebind: rebind
     )

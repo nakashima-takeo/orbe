@@ -100,16 +100,30 @@ final class HarnessControlTests: OrbeTestCase {
     let wc = try makeController(rootPath: repo.root)
     defer { wc.finalizeHarnessForTermination() }
     let chain = [
-      HarnessFallbackCandidate(kind: .claude, model: "opus"),
+      HarnessFallbackCandidate(kind: .claude, model: "opus", note: "設計"),
       HarnessFallbackCandidate(kind: .codex, model: "gpt-5"),
     ]
-    let expected = [["cli": "claude", "model": "opus"], ["cli": "codex", "model": "gpt-5"]]
+    let expected = [
+      ["cli": "claude", "model": "opus", "note": "設計"], ["cli": "codex", "model": "gpt-5"],
+    ]
 
     let set = success(wc.controlHarnessPrioritySet(chain: chain))
     XCTAssertEqual(set["ok"] as? Bool, true)
     XCTAssertEqual(set["chain"] as? [[String: String]], expected)
     XCTAssertEqual(
       success(wc.controlHarnessPriorityList())["chain"] as? [[String: String]], expected)
+
+    let noted = success(wc.controlHarnessPriorityNoteSet(key: chain[1].key, note: "実装"))
+    let notedChain = [
+      expected[0], ["cli": "codex", "model": "gpt-5", "note": "実装"],
+    ]
+    XCTAssertEqual(noted["chain"] as? [[String: String]], notedChain)
+    XCTAssertEqual(
+      success(wc.controlHarnessPriorityList())["chain"] as? [[String: String]], notedChain)
+    let absent = HarnessFallbackCandidateKey(kind: .agy, model: "gemini")
+    let refused = failure(wc.controlHarnessPriorityNoteSet(key: absent, note: "x"))
+    XCTAssertEqual(refused?.code, -32004)
+    XCTAssertEqual(refused?.message, "candidate not found in priority list: agy:gemini")
 
     _ = success(wc.controlHarnessPrioritySet(chain: []))
     XCTAssertEqual((success(wc.controlHarnessPriorityList())["chain"] as? [Any])?.count, 0)
@@ -126,6 +140,7 @@ final class HarnessControlTests: OrbeTestCase {
     XCTAssertEqual((config as? [String: Any])?["available"] as? Bool, false)
     XCTAssertEqual((config as? [String: Any])?["unavailableReason"] as? String, "database closed")
 
+    let candidate = HarnessFallbackCandidate(kind: .claude, model: "opus")
     let refused: [(String, Result<Any, ControlError>)] = [
       ("plugin_list", wc.controlHarnessPluginList(workspaceId: nil, dir: nil)),
       ("role_list", wc.controlHarnessRoleList(workspaceId: nil, dir: nil)),
@@ -133,6 +148,7 @@ final class HarnessControlTests: OrbeTestCase {
       ("trust_list", wc.controlHarnessTrustList()),
       ("plugin_set", wc.controlHarnessPluginSet(plugin: "kit", enabled: .clear, scope: .global)),
       ("priority_set", wc.controlHarnessPrioritySet(chain: [])),
+      ("priority_note_set", wc.controlHarnessPriorityNoteSet(key: candidate.key, note: nil)),
       ("trust_revoke", wc.controlHarnessTrustRevoke(path: repo.root, kind: nil)),
     ]
     for (verb, result) in refused {
@@ -158,6 +174,7 @@ final class HarnessControlTests: OrbeTestCase {
         wc.controlHarnessPluginSet(plugin: "kit", enabled: .set(false), scope: .global)
       ),
       ("priority_set", wc.controlHarnessPrioritySet(chain: chain)),
+      ("priority_note_set", wc.controlHarnessPriorityNoteSet(key: chain[0].key, note: "設計")),
       ("trust_revoke", wc.controlHarnessTrustRevoke(path: "/gone/project", kind: nil)),
     ]
     for (verb, result) in writes {

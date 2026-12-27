@@ -17,12 +17,19 @@ extension HarnessPalettesTests {
     let pressControlS = { self.deliverKeyDown(.key("s", .control), to: env.window) }
 
     stream.composer.updateDraftFromUser("一")
+    let store = wc.harnessConversationStore
+    let database = try store.requireDatabase()
+    let scope = body.storageScope
+    store.flushPendingComposerDrafts()
+    XCTAssertEqual(try database.loadComposerDraft(scope: scope), "一")
     pressControlS()
+    XCTAssertNil(try database.loadComposerDraft(scope: scope))
+    XCTAssertTrue(store.pendingComposerDrafts.isEmpty)
     XCTAssertEqual(body.stash.items.map(\.text), ["一"])
     XCTAssertEqual(stream.composer.draft, "")
     XCTAssertEqual(wc.model.overlay, .none)
     XCTAssertEqual(
-      try wc.harnessConversationStore.loadStash(conversationId: body.conversationId.uuidString),
+      try wc.harnessConversationStore.loadStash(scope: .conversation(body.conversationId)),
       body.stash.items)
 
     pressControlS()
@@ -42,6 +49,43 @@ extension HarnessPalettesTests {
     XCTAssertEqual(wc.model.overlay, .none)
   }
 
+  func testFailedComposerMovePreservesBothDraftAndStashUntilRetry() throws {
+    let env = try makeLivePaletteWindow("ws-stash-rollback")
+    let (wc, body, stream) = (env.wc, env.body, env.stream)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let store = wc.harnessConversationStore
+    let database = try store.requireDatabase()
+    let scope = body.storageScope
+    body.stash.add("既存")
+    stream.composer.updateDraftFromUser("書きかけ")
+    store.flushPendingComposerDrafts()
+    for operation in ["INSERT ON stashes", "DELETE ON composer_drafts"] {
+      try database.db.exec(
+        """
+        CREATE TEMP TRIGGER reject_move BEFORE \(operation)
+        BEGIN SELECT RAISE(ABORT, '移動失敗'); END;
+        """)
+      stream.stashComposer()
+      try database.db.exec("DROP TRIGGER reject_move")
+      store.flushPendingComposerDrafts()
+
+      XCTAssertEqual(try database.loadStash(scope: scope).map(\.text), ["既存"])
+      XCTAssertEqual(try database.loadComposerDraft(scope: scope), "書きかけ")
+      XCTAssertEqual(body.stash.items.map(\.text), ["既存"])
+      XCTAssertEqual(stream.composer.draft, "書きかけ")
+    }
+
+    stream.composer.updateDraftFromUser("改稿")
+    stream.stashComposer()
+    XCTAssertTrue(store.pendingComposerDrafts.isEmpty)
+    store.flushPendingComposerDrafts()
+    XCTAssertNil(try database.loadComposerDraft(scope: scope))
+    XCTAssertEqual(try database.loadStash(scope: scope).map(\.text), ["改稿", "既存"])
+  }
+
   func testControlSLeavesCompositionAloneAndIgnoresRepeat() throws {
     let env = try makeLivePaletteWindow("ws-stash-ime")
     let (wc, window, body, stream) = (env.wc, env.window, env.body, env.stream)
@@ -53,19 +97,28 @@ extension HarnessPalettesTests {
       self.deliverKeyDown(.key("s", .control, isRepeat: isRepeat), to: window)
     }
     let composer = try mountedComposer(of: stream)
+    let store = wc.harnessConversationStore
+    let scope = HarnessConversationScope.conversation(body.conversationId)
     window.makeFirstResponder(composer)
     composer.setMarkedText(
       "へんかん", selectedRange: NSRange(location: 4, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
+    composer.didChangeText()
+    XCTAssertEqual(stream.composer.draft, "へんかん")
     press(false)
     XCTAssertEqual(body.stash.items, [], "変換中は保存しない")
+    XCTAssertNil(try store.loadComposerDraft(scope: scope))
     XCTAssertEqual(wc.model.overlay, .none, "変換中は開かない")
 
     composer.confirmComposition()
+    store.flushPendingComposerDrafts()
+    XCTAssertEqual(try store.loadComposerDraft(scope: scope), "へんかん")
     press(true)
     XCTAssertEqual(body.stash.items, [], "リピートでは保存しない")
     press(false)
     XCTAssertEqual(body.stash.items.map(\.text), ["へんかん"])
+    store.flushPendingComposerDrafts()
+    XCTAssertNil(try store.loadComposerDraft(scope: scope))
     press(false)
     XCTAssertEqual(wc.model.overlay, .harnessStashPopover)
     press(true)

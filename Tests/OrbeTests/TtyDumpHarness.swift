@@ -70,7 +70,7 @@ final class TtyDumpTab {
     try Self.script.write(to: scriptURL, atomically: true, encoding: .utf8)
     let tabId = try controller.controlSpawn(
       workspaceId: nil, cwd: nil,
-      command: "/usr/bin/python3 \(scriptURL.path) \(mode.rawValue)"
+      command: "/usr/bin/python3 \(scriptURL.path) \(mode.rawValue)", openedByJob: false
     ).get()
     tab = try XCTUnwrap(controller.controlResolveTab(tabId), file: file, line: line)
     let ready = waitUntil(ControlProcess.tabSettleTimeout) {

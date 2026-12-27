@@ -41,10 +41,9 @@ extension SurfaceMouseTests {
     let opened = try open(text, size: size, placed: false)
     opened.surface.setPresentation(
       SurfacePresentation(showsMinimap: false, showsMarks: false), rows: SurfaceRows())
-    let stack1 = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
-    let stack2 = MetalSurfaceStack(style: Self.style(), overview: .document)
+    let stack1 = makeSurfaceStack()
+    let stack2 = makeSurfaceStack(overview: .document)
     for stack in [stack1, stack2] {
-      stack.view.appearance = NSAppearance(named: .darkAqua)
       stack.viewStateDidChange(
         size: size, scale: 2, space: FrameMaterial.defaultSpace, visible: false)
     }

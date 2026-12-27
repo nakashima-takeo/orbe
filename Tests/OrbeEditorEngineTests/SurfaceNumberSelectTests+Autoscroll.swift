@@ -93,7 +93,7 @@ extension SurfaceNumberSelectTests {
       spans: [LineSpan(line: 0, style: 0, numberSelectGroup: 1)], numberSelectTarget: recorder)
     first.surface.setPresentation(makePresentation(), rows: rows)
     second.surface.setPresentation(makePresentation(), rows: rows)
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let stack = makeSurfaceStack()
     let window = NSWindow(
       contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered,
       defer: false)

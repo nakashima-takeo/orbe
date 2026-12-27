@@ -191,11 +191,23 @@ struct GitHubPage<Node: Decodable>: Decodable {
 }
 
 struct GitHubBranchPRQuery: Hashable {
-  let head: String
-  let repository: GitHubRepoName?
+  enum FetchMode: Hashable {
+    case openOnly
+    case allWithOpenFallback
+  }
+
+  let head: GitHubBranchRef
+  let repository: GitHubRepoName
+  let mode: FetchMode
 }
 
-struct GitHubBranchPR: Decodable, Equatable {
+enum GitHubBranchPRFetch: Equatable {
+  case loaded([GitHubBranchPR])
+  case truncated
+  case failed(GitHubFailure, confirmedOpenPR: Bool = false)
+}
+
+struct GitHubBranchPR: Equatable {
   let number: Int
   let headRefName: String
   let state: String
@@ -212,24 +224,6 @@ struct GitHubBranchPR: Decodable, Equatable {
     -> [GitHubBranchPR]
   {
     pullRequests.filter { $0.head == ref }
-  }
-}
-
-extension GitHubBranchPR {
-  init(from decoder: Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.init(
-      number: try container.decode(Int.self, forKey: .number),
-      headRefName: try container.decode(String.self, forKey: .headRefName),
-      state: try container.decode(String.self, forKey: .state),
-      baseRefName: try container.decode(String.self, forKey: .baseRefName),
-      headRepository: try PullRequestHeadRepository(from: decoder).name,
-      url: try container.decodeIfPresent(String.self, forKey: .url),
-      createdAt: try container.decodeIfPresent(String.self, forKey: .createdAt))
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case number, headRefName, state, baseRefName, url, createdAt
   }
 }
 

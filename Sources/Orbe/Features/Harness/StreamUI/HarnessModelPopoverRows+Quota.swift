@@ -72,7 +72,7 @@ extension HarnessModelPopoverRows {
     }
 
     private func groupPool(forModel modelId: String) -> HarnessQuotaPool? {
-      quota.applicablePools(forModel: modelId, at: now).first
+      quota.applicablePools(forModel: modelId, hints: policy.modelHints, at: now).first
     }
 
     private func shownPoolId(forModel modelId: String) -> String? {

@@ -97,8 +97,11 @@ extension HarnessComposerAndInterruptTests {
     textView.unmarkText()
     XCTAssertFalse(stream.composer.isComposing)
 
-    stream.composer.replaceDraftProgrammatically("1", discardUndo: true)
+    XCTAssertTrue(textView.undoManager?.canUndo == true)
+    stream.composer.loadPersistedDraft("復元した文")
     flush(window)
+    XCTAssertEqual(textView.string, "復元した文")
+    XCTAssertFalse(textView.undoManager?.canUndo ?? true)
     let h1 = hosting.fittingSize.height
     stream.composer.replaceDraftProgrammatically(
       (1...6).map { "L\($0)" }.joined(separator: "\n"), discardUndo: true)

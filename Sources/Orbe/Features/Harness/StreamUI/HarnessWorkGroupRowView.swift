@@ -36,7 +36,6 @@ struct HarnessWorkGroupRowView: View {
       }
     }
     .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
-    .padding(.vertical, Theme.Layout.harnessWorkGroupGapY)
   }
 
   private func summaryRow(isOpen: Bool, openRequest: HarnessFileOpenRequest?) -> some View {
@@ -149,7 +148,7 @@ struct HarnessWorkGroupRowView: View {
   }
 
   private var stepTree: some View {
-    VStack(alignment: .leading, spacing: Theme.Space.hair) {
+    VStack(alignment: .leading, spacing: 0) {
       ForEach(group.steps) { step in
         HarnessWorkStepRowView(
           step: step,

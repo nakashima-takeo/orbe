@@ -32,7 +32,7 @@ final class HarnessWorkspaceInspectionTests: OrbeTestCase {
         threshold: effective[SettingKeys.harnessFallbackThreshold],
         overagePolicy: effective[SettingKeys.harnessFallbackOverage], reservedPools: [],
         quotasByKind: Dictionary(uniqueKeysWithValues: quotas.map { ($0.kind, $0) }),
-        adapterStatuses: statuses, now: Fixture.now))
+        adapterStatuses: statuses, modelHints: .empty, now: Fixture.now))
   }
 
   private static func unavailable(

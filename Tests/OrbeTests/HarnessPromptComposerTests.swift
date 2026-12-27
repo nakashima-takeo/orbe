@@ -29,7 +29,7 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       [
         .baseTemplate, .globalInstruction, .sharedInstruction(.claudeMd),
         .sharedInstruction(.agentsMd), .repositoryInstruction, .workspaceInstruction,
-        .skills, .roles,
+        .skills, .roles, .modelPriorityNotes,
       ])
     XCTAssertTrue(rootRuntime.text.hasSuffix("\n"))
     XCTAssertEqual(fx.store.instruction(scope: .global), "  g1\r\ng2  ", "DB 原本は無改変")
@@ -343,6 +343,8 @@ extension HarnessPromptComposerTests {
         scope: target.scope, file: entry.file,
         digestSHA256: try XCTUnwrap(entry.digestSHA256))
     }
+    try store.setGlobalFallbackPriority(
+      [HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-7", note: "設計・調査")])
     return FullFixture(base: base, userRoot: userRoot, repo: repo, store: store)
   }
 

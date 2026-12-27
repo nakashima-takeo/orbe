@@ -29,7 +29,8 @@ extension HarnessRuntimeAndTerminationTests {
     XCTAssertNil(wc.openTab(workspaceIndex: 0, cwd: repo.root))
     XCTAssertNil(
       wc.openResumedTab(
-        AgentSession(command: "claude", sessionId: "sess-1"), workspaceIndex: 0, cwd: repo.root))
+        AgentSession(command: "claude", sessionId: "sess-1"), workspaceIndex: 0, cwd: repo.root,
+        openedByJob: false))
 
     wc.showWorktreePalette()
     let palette = try XCTUnwrap(wc.model.worktreePalette)
@@ -179,7 +180,7 @@ extension HarnessRuntimeAndTerminationTests {
       "終了ガード中は restoreDormantTab が nil を返す")
     XCTAssertTrue(wc.workspaces[0].tabs.isEmpty)
 
-    let restoreResult = wc.controlRestoreSessions(sessionIds: ["term-guard-1"])
+    let restoreResult = wc.controlRestoreSessions(sessionIds: ["term-guard-1"], openedByJob: false)
     if case .failure(let error) = restoreResult {
       XCTAssertEqual(error.code, ControlServer.applicationTerminating.code)
       XCTAssertEqual(error.message, ControlServer.applicationTerminating.message)

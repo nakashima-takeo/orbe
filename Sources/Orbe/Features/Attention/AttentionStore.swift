@@ -14,7 +14,7 @@ import Observation
   }
 
   struct Transient {
-    let content: TransientContent
+    var content: TransientContent
     let arrivedAt: Date
     let arrivedCount: Int
     var expiresAt: Date
@@ -41,8 +41,12 @@ import Observation
   func apply(rows newRows: [AttentionRow]) {
     rows = newRows
     guard let transient, !transient.retracted, let row = transient.row else { return }
-    let projected = listRows.contains { $0.tabId == row.tabId && $0.state == row.state }
-    if !projected { self.transient?.retracted = true }
+    guard let matched = listRows.first(where: { $0.tabId == row.tabId && $0.state == row.state })
+    else {
+      self.transient?.retracted = true
+      return
+    }
+    if matched != row { self.transient?.content = .tab(matched) }
   }
 
   func transientClicked() { transient?.expiresAt = Date() }

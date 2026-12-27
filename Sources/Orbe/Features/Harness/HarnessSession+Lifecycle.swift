@@ -178,6 +178,7 @@ extension HarnessSession {
       arguments: command.arguments,
       cwd: host.cwd,
       environment: command.environment,
+      addedEnvironment: host.originEnvironment,
       systemPrompt: systemPrompt,
       mcpServers: mcp.servers,
       initialModel: initialModel,
@@ -201,7 +202,8 @@ extension HarnessSession {
     harnessServer: HarnessMCPServer,
     command: HarnessAdapterCommand
   ) -> HarnessResolvedMCPServers {
-    let control = HarnessControlMCPServer.spec(bridgeBinaryPath: harnessServer.bridgeBinaryPath)
+    let control = HarnessControlMCPServer.spec(
+      bridgeBinaryPath: harnessServer.bridgeBinaryPath, originEnvironment: host.originEnvironment)
     let external = host.contextProvider.resolveMCPServers(
       searchPATH: command.environment?["PATH"])
     return HarnessResolvedMCPServers(
@@ -259,7 +261,8 @@ extension HarnessSession {
     agentSessionId = conn.sessionId
     let choice = conn.modelChoice()
     latestModelChoice = choice
-    let fallbackEntry = resolveInitialModelOutcome(conn.info.initialModel, choice: choice)
+    let fallbackEntry = applyInitialModel(
+      conn.info, choice: choice, fallback: currentModel ?? requestedInitialModel)
     let approvalFallbackEntry: HarnessApprovalPolicyEntry?
     if let downgrade = conn.info.approvalPolicyDowngrade {
       host.onRootApprovalPolicyDowngraded(to: downgrade.policy)
@@ -302,28 +305,16 @@ extension HarnessSession {
     host.onSessionStateChanged(self)
   }
 
-  private func resolveInitialModelOutcome(
-    _ outcome: HarnessACPInitialModelOutcome?,
-    choice: HarnessModelChoice?
+  func applyInitialModel(
+    _ info: HarnessACPConnectionInfo, choice: HarnessModelChoice?, fallback: String? = nil
   ) -> HarnessModelEntry? {
-    switch outcome {
-    case .applied(_, let actual):
-      currentModel = actual
-      return nil
-    case .fallback(let requested, let actual, let reason):
-      currentModel = actual
-      let message = Self.formatFallbackReason(requested: requested, actual: actual, reason: reason)
-      return HarnessModelEntry(
-        result: .fallback,
-        requested: requested,
-        current: actual,
-        options: choice?.options ?? [],
-        error: message
-      )
-    case nil:
-      currentModel = choice?.currentValue ?? currentModel ?? requestedInitialModel
+    currentModel = info.effectiveModel(choice: choice, fallback: fallback)
+    guard case .fallback(let requested, let actual, let reason) = info.initialModel else {
       return nil
     }
+    return HarnessModelEntry(
+      result: .fallback, requested: requested, current: actual, options: choice?.options ?? [],
+      error: Self.formatFallbackReason(requested: requested, actual: actual, reason: reason))
   }
 
   static func formatFallbackReason(

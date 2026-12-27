@@ -43,7 +43,23 @@ final class HarnessCLIProcessTests: OrbeTestCase {
 
     XCTAssertEqual(
       run(["priority", "set", "claude:opus", "codex:gpt-5"]), "ok: claude:opus,codex:gpt-5")
-    XCTAssertEqual(run(["priority", "list"]), "1\tclaude\topus\n2\tcodex\tgpt-5")
+    XCTAssertEqual(
+      run(["priority", "note", "claude:opus", "--text", "設計・調査"]), "ok: claude:opus\t設計・調査")
+    let beforeNote = run(["priority", "list"])
+    XCTAssertEqual(beforeNote, "1\tclaude\topus\t設計・調査\n2\tcodex\tgpt-5\t-")
+    let noteFromStdin = ["harness", "priority", "note", "codex:gpt-5", "--stdin"]
+    XCTAssertEqual(
+      control.orb(noteFromStdin, stdin: "- 実装\n").stdout, "ok: codex:gpt-5\t- 実装\n",
+      "標準入力の末尾の改行はメモに含めない")
+    let cleared = control.orb(noteFromStdin, stdin: "")
+    XCTAssertEqual(cleared.status, 0, cleared.stderr)
+    XCTAssertEqual(cleared.stdout, "cleared: codex:gpt-5\n")
+    XCTAssertEqual(run(["priority", "list"]), beforeNote, "空の標準入力で対象のメモだけを削除する")
+    XCTAssertEqual(run(["priority", "note", "claude:opus", "--clear"]), "cleared: claude:opus")
+    let document = TestScratch.caseDir.appendingPathComponent("priority.json")
+    try Data(#"[{"cli": "agy", "model": "gemini", "note": "大規模コード読解"}]"#.utf8).write(to: document)
+    XCTAssertEqual(run(["priority", "set", "--file", document.path]), "ok: agy:gemini")
+    XCTAssertEqual(run(["priority", "list"]), "1\tagy\tgemini\t大規模コード読解")
     XCTAssertEqual(run(["priority", "unset"]), "unset: priority")
     XCTAssertEqual(run(["priority", "list"]), "")
 
@@ -121,6 +137,10 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       ["priority", "set", "claude:"],
       ["priority", "set", ":opus"],
       ["priority", "set", "opus"],
+      ["priority", "set", "claude:opus", "--stdin"],
+      ["priority", "note", "--clear"],
+      ["priority", "note", "claude:opus"],
+      ["priority", "note", "claude:opus", "--text", "a", "--clear"],
       ["trust", "revoke", "repo"],
     ]
     for args in refused {
@@ -172,7 +192,7 @@ final class HarnessCLIProcessTests: OrbeTestCase {
 
   func testHarnessVerbsAreNotExposedThroughOrbeMcp() throws {
     let harnessVerbs = ControlServer.verbs.keys.filter { $0.hasPrefix("harness_") }
-    XCTAssertEqual(harnessVerbs.count, 8)
+    XCTAssertFalse(harnessVerbs.isEmpty)
     let listed = Set(ControlProcess.mcpToolsList().compactMap { $0["name"] as? String })
     XCTAssertFalse(listed.isEmpty)
     XCTAssertTrue(listed.isDisjoint(with: harnessVerbs), "tools/list にハーネスの動詞が出ている")

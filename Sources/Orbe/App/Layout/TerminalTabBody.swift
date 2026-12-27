@@ -3,6 +3,7 @@ import OrbeSessionLog
 
 final class TerminalTabBody {
   let tabId: Int
+  let openedByJob: Bool
   let terminal: any TabTerminal
   private(set) var face: SurfaceScrollView?
   var surfaceView: SurfaceView? { face?.surfaceView }
@@ -39,9 +40,10 @@ final class TerminalTabBody {
 
   init(
     tabId: Int, terminal: any TabTerminal, launch: TerminalLaunch, agent: AgentSession? = nil,
-    resumeSpawn: WorkspaceTab.ResumeSpawn? = nil
+    openedByJob: Bool, resumeSpawn: WorkspaceTab.ResumeSpawn? = nil
   ) {
     self.tabId = tabId
+    self.openedByJob = openedByJob
     self.terminal = terminal
     self.launch = launch
     self.resumeSpawn = resumeSpawn
@@ -145,6 +147,7 @@ final class TerminalTabBody {
     .terminal(
       cwd: cwd,
       agent: agentSlot.session.flatMap { $0.sessionId != nil ? $0 : nil },
+      openedByJob: openedByJob,
       explicitTitle: explicitTitle,
       id: tabId)
   }

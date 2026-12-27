@@ -2,7 +2,6 @@ import SwiftUI
 
 struct HarnessStreamItemView: View {
   let item: HarnessStreamItem
-  let isFirst: Bool
   let showsStreamingCaret: Bool
   let data: HarnessSessionStreamData
 
@@ -21,8 +20,8 @@ struct HarnessStreamItemView: View {
     switch item.kind {
     case .userTurn(let skill, let text):
       HarnessUserTurnCardView(
-        itemId: item.id, skill: skill, text: text, isFirst: isFirst,
-        spine: data.turnSpine, isStaticPreview: data.isStaticPreview)
+        itemId: item.id, skill: skill, text: text, spine: data.turnSpine,
+        isStaticPreview: data.isStaticPreview)
     case .assistantMessage(let blocks, let copySource):
       HarnessAssistantMessageView(
         blocks: blocks, copySource: copySource, highlightStore: data.highlightStore,
@@ -80,6 +79,5 @@ struct HarnessStreamItemView: View {
     .foregroundStyle(color)
     .textSelection(.enabled)
     .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
-    .padding(.top, Theme.Layout.harnessTurnMetaTopGap)
   }
 }

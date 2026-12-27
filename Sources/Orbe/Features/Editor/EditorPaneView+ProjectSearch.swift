@@ -44,6 +44,7 @@ extension EditorPaneView {
   }
 
   func showProjectSearch(seed: String?) {
+    commitMarkedText()
     showSearchPanel()
     if let seed { projectSearch.seed(seed) }
     projectSearch.requestFocus(.field)

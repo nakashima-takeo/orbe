@@ -19,7 +19,8 @@ final class SurfaceTerminalTests: OrbeTestCase {
       workspaces: [WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [])])
     try JSONEncoder().encode(file).write(to: workspacesFile())
     let wc = WindowController()
-    let tabId = try wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil).get()
+    let tabId = try wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil, openedByJob: false)
+      .get()
     let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
     pumpMain(
       until: {

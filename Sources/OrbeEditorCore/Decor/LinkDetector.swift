@@ -6,7 +6,14 @@ public enum LinkDetector {
     public init(rawValue: UInt8) { self.rawValue = rawValue }
     public static let web = Schemes(rawValue: 1 << 0)
     public static let file = Schemes(rawValue: 1 << 1)
+    public static let mailto = Schemes(rawValue: 1 << 2)
     public static let all: Schemes = [.web, .file]
+  }
+
+  enum SchemeKind {
+    case web
+    case file
+    case mailto
   }
 
   public struct Link: Equatable, Sendable {
@@ -14,14 +21,35 @@ public enum LinkDetector {
     public let raw: String
   }
 
-  @inlinable public static func mayContainLinks(_ line: some Sequence<UInt16>) -> Bool {
-    var matched = 0
+  @inlinable public static func mayContainLinks(
+    _ line: some Sequence<UInt16>, schemes: Schemes = .all
+  ) -> Bool {
+    let checksAuthority = schemes.contains(.web) || schemes.contains(.file)
+    let checksMailto = schemes.contains(.mailto)
+    guard checksAuthority || checksMailto else { return false }
+    var authorityState = 0
+    var mailtoState = 0
     for unit in line {
-      switch (matched, unit) {
-      case (_, 0x3A): matched = 1
-      case (1, 0x2F): matched = 2
-      case (2, 0x2F): return true
-      default: matched = 0
+      if checksAuthority {
+        switch (authorityState, unit) {
+        case (_, 0x3A): authorityState = 1
+        case (1, 0x2F): authorityState = 2
+        case (2, 0x2F): return true
+        default: authorityState = 0
+        }
+      }
+      if checksMailto {
+        let lower = (unit >= 0x41 && unit <= 0x5A) ? (unit + 0x20) : unit
+        switch (mailtoState, lower) {
+        case (_, 0x6D): mailtoState = 1
+        case (1, 0x61): mailtoState = 2
+        case (2, 0x69): mailtoState = 3
+        case (3, 0x6C): mailtoState = 4
+        case (4, 0x74): mailtoState = 5
+        case (5, 0x6F): mailtoState = 6
+        case (6, 0x3A): return true
+        default: mailtoState = 0
+        }
       }
     }
     return false
@@ -36,65 +64,23 @@ public enum LinkDetector {
         index = line.index(after: index)
         continue
       }
-      var end = matched.body
-      while end < line.endIndex, !isTerminator(line[end]) { end = line.index(after: end) }
+      let end = scanBodyEnd(in: line, from: matched.body, kind: matched.kind, schemes: schemes)
       guard end > matched.body else {
         index = line.index(after: index)
         continue
       }
-      let candidate = trimmingTrailingPunctuation(line[index..<end])
-      if candidate.endIndex > matched.body,
-        !matched.isFile || hasFilePathStart(candidate[matched.body...])
+      if let candidate = validatedCandidate(
+        line[index..<end], bodyStart: matched.body, kind: matched.kind)
       {
         let raw = String(candidate)
-        if URL(string: raw, encodingInvalidCharacters: true) != nil {
-          let start = line.utf16.distance(from: line.startIndex, to: candidate.startIndex)
-          result.append(
-            Link(range: NSRange(location: start, length: candidate.utf16.count), raw: raw))
-        }
+        let start = line.utf16.distance(from: line.startIndex, to: candidate.startIndex)
+        result.append(
+          Link(range: NSRange(location: start, length: candidate.utf16.count), raw: raw))
       }
       index = end
     }
     return result
   }
-
-  private static func schemeEnd(
-    _ line: String, at index: String.Index, schemes: Schemes
-  ) -> (body: String.Index, isFile: Bool)? {
-    if index > line.startIndex, isSchemeCharacter(line[line.index(before: index)]) {
-      return nil
-    }
-    let rest = line[index...]
-    if schemes.contains(.web) {
-      for scheme in ["https://", "http://"] where rest.hasPrefix(scheme) {
-        return (line.index(index, offsetBy: scheme.count), false)
-      }
-    }
-    if schemes.contains(.file), rest.hasPrefix("file://") {
-      return (line.index(index, offsetBy: 7), true)
-    }
-    return nil
-  }
-
-  private static func hasFilePathStart(_ body: Substring) -> Bool {
-    let scalars = body.unicodeScalars
-    let suffixStart = scalars.firstIndex { $0 == "?" || $0 == "#" } ?? scalars.endIndex
-    return scalars[..<suffixStart].contains("/")
-  }
-
-  private static func isSchemeCharacter(_ character: Character) -> Bool {
-    guard let ascii = character.asciiValue else { return false }
-    return (ascii >= 0x41 && ascii <= 0x5A) || (ascii >= 0x61 && ascii <= 0x7A)
-      || (ascii >= 0x30 && ascii <= 0x39) || ascii == 0x2B || ascii == 0x2D || ascii == 0x2E
-  }
-
-  private static func isTerminator(_ character: Character) -> Bool {
-    character.isWhitespace || character == "<" || character == ">" || character == "\""
-      || character == "`"
-  }
-
-  private static let punctuation: Set<Character> = [".", ",", ";", ":", "!", "?", "'"]
-  private static let closers: [Character: Character] = [")": "(", "]": "[", "}": "{"]
 
   public static func trimmingTrailingPunctuation(_ text: Substring) -> Substring {
     var candidate = text
@@ -103,7 +89,9 @@ public enum LinkDetector {
       unmatched[closer] = candidate.reduce(0) { $0 + ($1 == closer ? 1 : $1 == opener ? -1 : 0) }
     }
     while let last = candidate.last {
-      if punctuation.contains(last) {
+      if last.unicodeScalars.count == 1,
+        isTrailingPunctuation(last.unicodeScalars.first!)
+      {
         candidate.removeLast()
       } else if let count = unmatched[last], count > 0 {
         unmatched[last] = count - 1
@@ -114,4 +102,151 @@ public enum LinkDetector {
     }
     return candidate
   }
+
+  private static func isSchemeByte(_ byte: UInt8) -> Bool {
+    (byte >= 0x41 && byte <= 0x5A) || (byte >= 0x61 && byte <= 0x7A)
+      || (byte >= 0x30 && byte <= 0x39) || byte == 0x2B || byte == 0x2D || byte == 0x2E
+  }
+
+  static func isTrailingPunctuation(_ scalar: Unicode.Scalar) -> Bool {
+    switch scalar.value {
+    case 0x21, 0x27, 0x2C, 0x2E, 0x3A, 0x3B, 0x3F: return true
+    default: return false
+    }
+  }
+
+  static func trimmingTrailingASCIIPunctuation(_ text: Substring) -> Substring {
+    var candidate = text
+    while let last = candidate.last,
+      last.unicodeScalars.count == 1,
+      isTrailingPunctuation(last.unicodeScalars.first!)
+    {
+      candidate.removeLast()
+    }
+    return candidate
+  }
+
+  private static func scanBodyEnd(
+    in text: String, from start: String.Index, kind: SchemeKind, schemes: Schemes
+  ) -> String.Index {
+    if kind == .mailto {
+      return scanMailtoBodyEnd(in: text, from: start, schemes: schemes)
+    }
+    var end = start
+    var brackets = BracketDepths()
+    var mode: NonASCIIBracketMode = kind == .file ? .host : .none
+    while end < text.endIndex {
+      if mode == .host, schemeEnd(text, at: end, schemes: schemes) != nil {
+        break
+      }
+      let character = text[end]
+      guard brackets.advance(character, nonASCIIBrackets: mode) else {
+        break
+      }
+      if mode != .none {
+        for scalar in character.unicodeScalars {
+          if scalar == "?" || scalar == "#" {
+            mode = .none
+            break
+          }
+          if scalar == "/", mode == .host {
+            mode = .path
+          }
+        }
+      }
+      end = text.index(after: end)
+    }
+    return end
+  }
+
+  private static func validatedCandidate(
+    _ rawCandidate: Substring,
+    bodyStart: String.Index,
+    kind: SchemeKind
+  ) -> Substring? {
+    let candidate = trimmingTrailingPunctuation(rawCandidate)
+    guard candidate.endIndex > bodyStart,
+      isValidBody(candidate[bodyStart...], kind: kind),
+      URL(string: String(candidate), encodingInvalidCharacters: true) != nil
+    else { return nil }
+    return candidate
+  }
+
+  private static func isValidBody(_ body: Substring, kind: SchemeKind) -> Bool {
+    guard !body.isEmpty else { return false }
+    switch kind {
+    case .web: return true
+    case .file: return hasFilePathStart(body)
+    case .mailto: return hasMailtoRecipient(body)
+    }
+  }
+
+  static func schemeEnd(
+    _ line: String, at index: String.Index, schemes: Schemes
+  ) -> (body: String.Index, kind: SchemeKind)? {
+    let utf8 = line.utf8
+    guard index < utf8.endIndex else { return nil }
+    let firstByte = utf8[index]
+    switch firstByte {
+    case 0x48, 0x68, 0x66, 0x4D, 0x6D: break
+    default: return nil
+    }
+    if index > utf8.startIndex, isSchemeByte(utf8[utf8.index(before: index)]) {
+      return nil
+    }
+    return matchScheme(line, at: index, firstByte: firstByte, schemes: schemes)
+  }
+
+  private static func matchScheme(
+    _ line: String, at index: String.Index, firstByte: UInt8, schemes: Schemes
+  ) -> (body: String.Index, kind: SchemeKind)? {
+    let rest = line[index...]
+    switch firstByte {
+    case 0x48, 0x68:
+      guard schemes.contains(.web) else { return nil }
+      if let body = matchASCIIPrefix("https://", in: rest) { return (body, .web) }
+      if let body = matchASCIIPrefix("http://", in: rest) { return (body, .web) }
+    case 0x4D, 0x6D:
+      guard schemes.contains(.mailto), let body = matchASCIIPrefix("mailto:", in: rest) else {
+        return nil
+      }
+      return (body, .mailto)
+    case 0x66:
+      guard schemes.contains(.file), rest.hasPrefix("file://") else { return nil }
+      let body = line.index(index, offsetBy: 7)
+      if body == line.endIndex || !line.unicodeScalars[body].properties.isGraphemeExtend {
+        return (body, .file)
+      }
+    default: break
+    }
+    return nil
+  }
+
+  private static func matchASCIIPrefix(
+    _ lowerPrefix: StaticString, in text: Substring
+  ) -> String.Index? {
+    let utf8 = text.utf8
+    var cursor = utf8.startIndex
+    let end: String.Index? = lowerPrefix.withUTF8Buffer { expected in
+      for expectedByte in expected {
+        guard cursor < utf8.endIndex else { return nil }
+        let byte = utf8[cursor]
+        let lowered = (byte >= 0x41 && byte <= 0x5A) ? (byte + 0x20) : byte
+        guard lowered == expectedByte else { return nil }
+        cursor = utf8.index(after: cursor)
+      }
+      return cursor
+    }
+    guard let end else { return nil }
+    if end < text.endIndex, text.unicodeScalars[end].properties.isGraphemeExtend { return nil }
+    return end
+  }
+
+  private static func hasFilePathStart(_ body: Substring) -> Bool {
+    let scalars = body.unicodeScalars
+    let suffixStart = scalars.firstIndex { $0 == "?" || $0 == "#" } ?? scalars.endIndex
+    return scalars[..<suffixStart].contains("/")
+  }
+
+  private static let closers: [Character: Character] = [")": "(", "]": "[", "}": "{"]
 }

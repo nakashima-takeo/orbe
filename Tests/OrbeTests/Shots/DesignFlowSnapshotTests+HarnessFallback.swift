@@ -26,6 +26,9 @@ extension DesignFlowSnapshotTests {
         ("picker", { self.activateFallbackRow("候補を追加", in: settings) }),
         ("picker_query", { self.typeFallbackQuery("gpt", in: settings) }),
         ("picker_closed", { settings.render.onEscape() }),
+        ("note_editor", { self.openFallbackNoteEditor("claude-opus-4-7", in: settings) }),
+        ("note_editor_error", { self.overflowFallbackNote(in: settings) }),
+        ("note_editor_closed", { settings.render.onEscape() }),
         ("threshold_cycled", { self.activateFallbackRow("退避しきい値", in: settings) }),
         ("hover_actions", { shown = .hoverActions }),
         (
@@ -71,6 +74,25 @@ extension DesignFlowSnapshotTests {
     }
     settings.render.selected = idx
     settings.render.onActivate()
+  }
+
+  private func openFallbackNoteEditor(_ label: String, in settings: SettingsPaletteModel) {
+    guard let idx = settings.render.rows.firstIndex(where: { $0.label.hasPrefix(label) }) else {
+      XCTFail("行「\(label)」が見つからない")
+      return
+    }
+    settings.render.selected = idx
+    XCTAssertTrue(settings.render.onRight())
+  }
+
+  private func overflowFallbackNote(in settings: SettingsPaletteModel) {
+    guard let controller = settings.activeSubpalette as? HarnessFallbackSubpaletteController,
+      case .note(let model) = controller.editor.activeSubView
+    else {
+      XCTFail("用途メモの編集面が開いていない")
+      return
+    }
+    model.draft = String(repeating: "設計と調査。", count: 40)
   }
 
   private func typeFallbackQuery(_ query: String, in settings: SettingsPaletteModel) {
@@ -133,9 +155,11 @@ extension DesignFlowSnapshotTests {
     let configStore = HarnessConfigStore.open(folder: dbDir)
     try configStore.setGlobalFallbackPriority(
       [
-        HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-7"),
+        HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-7", note: "設計・複雑な調査"),
         HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4"),
-        HarnessFallbackCandidate(kind: .agy, model: "gemini-4-neon"),
+        HarnessFallbackCandidate(
+          kind: .agy, model: "gemini-4-neon",
+          note: "大規模コード読解。リポジトリ全体の構造把握と、複数モジュールにまたがる依存関係の洗い出しで使う"),
       ])
     try configStore.setPoolReserved(true, kind: .agy, poolId: "gemini")
     return FallbackFlowEnv(
@@ -147,14 +171,22 @@ extension DesignFlowSnapshotTests {
 private struct HarnessFallbackHoverActionsShot: View {
   let l10n: LocalizationStore
 
+  private static let note = "設計方針の検討と複雑な調査。広い範囲のコードを読み解いて根本原因を特定する場面で使う"
+
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       row(
-        number: 1, candidate: .init(kind: .claude, model: "claude-opus-4-7"),
+        number: 1, candidate: .init(kind: .claude, model: "claude-opus-4-7", note: Self.note),
         status: HarnessFallbackStatusText(text: "上限 (42m)", tone: .danger), hovered: true)
       row(
-        number: 2, candidate: .init(kind: .codex, model: "gpt-5.4"),
-        status: HarnessFallbackStatusText(text: "5h 12%", tone: .subtle), hovered: false)
+        number: 2, candidate: .init(kind: .claude, model: "claude-sonnet-4-6", note: Self.note),
+        status: HarnessFallbackStatusText(text: "5h 34%", tone: .subtle), hovered: false)
+      row(
+        number: 3, candidate: .init(kind: .codex, model: "gpt-5.4"),
+        status: HarnessFallbackStatusText(text: "5h 12%", tone: .subtle), hovered: true)
+      row(
+        number: 4, candidate: .init(kind: .agy, model: "gemini-4-neon"),
+        status: HarnessFallbackStatusText(text: "温存", tone: .subtle), hovered: false)
     }
     .padding(Theme.Space.step)
     .background(
@@ -169,18 +201,22 @@ private struct HarnessFallbackHoverActionsShot: View {
     number: Int, candidate: HarnessFallbackCandidate, status: HarnessFallbackStatusText,
     hovered: Bool
   ) -> some View {
-    HStack(spacing: Theme.Space.step) {
-      HarnessPriorityRowView(
-        number: number, candidate: candidate, isLive: !hovered, isUsable: !hovered,
-        status: status)
+    HarnessPriorityRowView(
+      number: number, candidate: candidate, isLive: number == 2, isUsable: number != 1,
+      status: status
+    )
+    .padding(.vertical, 5)
+    .padding(.horizontal, Theme.Space.step + Theme.Space.hair)
+    .overlay(alignment: .topTrailing) {
       if hovered {
         HarnessPriorityRowActions(
-          canMoveUp: false, canMoveDown: true, l10n: l10n,
-          onMoveUp: {}, onMoveDown: {}, onRemove: {})
+          canMoveUp: number > 1, canMoveDown: true, l10n: l10n,
+          onEditNote: {}, onMoveUp: {}, onMoveDown: {}, onRemove: {}
+        )
+        .padding(.top, 5)
+        .padding(.trailing, Theme.Space.step + Theme.Space.hair)
       }
     }
-    .padding(.horizontal, Theme.Space.span)
-    .padding(.vertical, Theme.Space.tick)
     .background(
       RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
         .fill(hovered ? Color.theme.selectionFill : .clear)

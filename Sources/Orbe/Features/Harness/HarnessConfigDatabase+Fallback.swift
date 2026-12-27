@@ -125,7 +125,11 @@ extension HarnessConfigDatabase {
   }
 
   static func encodeChain(_ chain: [HarnessFallbackCandidate]) -> String {
-    let array = chain.map { ["agent": $0.kind.rawValue, "model": $0.model] }
+    let array = chain.map { candidate in
+      var object = ["agent": candidate.kind.rawValue, "model": candidate.model]
+      object["note"] = candidate.note
+      return object
+    }
     guard
       let data = try? JSONSerialization.data(withJSONObject: array, options: [.sortedKeys])
     else { return "[]" }
@@ -138,15 +142,22 @@ extension HarnessConfigDatabase {
       let array = try? JSONSerialization.jsonObject(with: data) as? [Any],
       array.count <= HarnessFallbackCandidate.maxChainCount
     else { return nil }
-    var seen: Set<HarnessFallbackCandidate> = []
+    var seen: Set<HarnessFallbackCandidateKey> = []
     var chain: [HarnessFallbackCandidate] = []
     for element in array {
-      guard let object = element as? [String: Any], Set(object.keys) == ["agent", "model"],
+      guard let object = element as? [String: Any],
+        Set(object.keys).subtracting(["note"]) == ["agent", "model"],
         let agent = (object["agent"] as? String).flatMap(HarnessAgentKind.init(rawValue:)),
         let model = object["model"] as? String, HarnessIdentifier.isValidModelName(model)
       else { return nil }
-      let candidate = HarnessFallbackCandidate(kind: agent, model: model)
-      guard seen.insert(candidate).inserted else { return nil }
+      var note: String?
+      if let rawNote = object["note"] {
+        guard let stored = rawNote as? String, HarnessFallbackCandidate.isValidStoredNote(stored)
+        else { return nil }
+        note = stored
+      }
+      let candidate = HarnessFallbackCandidate(kind: agent, model: model, note: note)
+      guard seen.insert(candidate.key).inserted else { return nil }
       chain.append(candidate)
     }
     return chain

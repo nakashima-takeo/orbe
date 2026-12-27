@@ -65,12 +65,14 @@ enum HarnessFallbackFixtures {
     overage: HarnessOveragePolicy = .never,
     reserved: Set<HarnessQuotaPoolKey> = [],
     quotas: [HarnessCLIQuota] = [],
-    available: Set<HarnessAgentKind>? = Set(HarnessAgentKind.allCases)
+    available: Set<HarnessAgentKind>? = Set(HarnessAgentKind.allCases),
+    modelHints: HarnessQuotaModelHints = .empty
   ) -> HarnessFallbackPolicyContext {
     HarnessFallbackPolicyContext(
       threshold: threshold, overagePolicy: overage, reservedPools: reserved,
       quotasByKind: Dictionary(uniqueKeysWithValues: quotas.map { ($0.kind, $0) }),
-      adapterStatuses: available.map { statuses(available: $0) }, now: now)
+      adapterStatuses: available.map { statuses(available: $0) },
+      modelHints: modelHints, now: now)
   }
 
   static func candidate(_ kind: HarnessAgentKind, _ model: String) -> HarnessFallbackCandidate {
