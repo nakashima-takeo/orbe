@@ -93,7 +93,7 @@ final class RootFilesWriteStopTests: OrbeTestCase {
 
     let smudging = fixture.dir.appendingPathComponent("smudging").path
     let smudge = try fixture.installScript(
-      "smudge.sh", body: ": > \"\(smudging)\"\nsleep 30")
+      "smudge.sh", body: fixture.waitingBody(marking: smudging))
     XCTAssertTrue(fixture.git(["config", "filter.slow.smudge", smudge]).isSuccess)
     try "*.txt filter=slow\n".write(
       toFile: root + "/.gitattributes", atomically: true, encoding: .utf8)
@@ -101,7 +101,7 @@ final class RootFilesWriteStopTests: OrbeTestCase {
     files.repo?.version(of: "a.txt", atCommit: "HEAD") { version = $0 }
     pumpMain(
       until: { FileManager.default.fileExists(atPath: smudging) }, "前提: 観測が smudge で止まっている")
-    fixture.expireIdleLimit(on: clock, until: { version != nil })
+    fixture.expireIdleLimitAndGrace(on: clock, until: { version != nil })
     XCTAssertEqual(version, .failed, "観測は打ち切られて返る")
     XCTAssertTrue(clock.isAsleep(writing), "打ち切りの上限を過ぎても、書き込みの待ち手は眠ったまま")
 

@@ -11,6 +11,7 @@ final class BottomReachLatch {
     case jumpToTarget
     case autoFollowBottom
     case layoutSettle(HarnessLayoutSettleRequest.Kind)
+    case streamReset
   }
 
   private enum ConvergenceGoal {
@@ -77,13 +78,14 @@ final class BottomReachLatch {
     switch intent {
     case .jumpToTop, .jumpToTarget:
       userScrollEndDeterminesPin = false
-    case .userScrollStart, .keyboardPage, .jumpToBottom:
+    case .userScrollStart, .keyboardPage, .jumpToBottom, .streamReset:
       userScrollEndDeterminesPin = true
     case .autoFollowBottom, .layoutSettle:
       break
     }
     switch intent {
-    case .userScrollStart, .keyboardPage, .jumpToTop, .jumpToTarget, .jumpToBottom(animated: true):
+    case .userScrollStart, .keyboardPage, .jumpToTop, .jumpToTarget,
+      .jumpToBottom(animated: true), .streamReset:
       awaitsLiveInlineAppear = false
       cancelLayoutSettleWait()
       cancelPendingMove()
@@ -200,7 +202,7 @@ final class BottomReachLatch {
     }
   }
 
-  func contentHeightDidChange() {
+  func layoutGeometryDidChange() {
     guard isConvergingToBottom else { return }
     convergence?.stableTurns = 0
   }
