@@ -37,14 +37,12 @@ final class WorktreeCleanFreshnessTests: OrbeTestCase {
     XCTAssertNil(model.classification, "前提: まだ prune が着地していない")
 
     provider.facts.probedGitHubState = .ready
-    provider.branchPRFetches = ["feat/x": .fetching]
-    provider.applyFetchedBranchPRs(
-      head: "feat/x",
-      [
-        GitHubBranchPR(
-          number: 5, headRefName: "feat/x", state: "MERGED", baseRefName: "develop",
-          headRepository: Self.repository)
-      ])
+    let head = GitHubBranchRef(repo: Self.repository, branch: "feat/x")
+    provider.branchPRFetches = [head: .fetching]
+    let pr = GitHubBranchPR(
+      number: 5, headRefName: head.branch, state: "MERGED", baseRefName: "develop",
+      headRepository: head.repo)
+    provider.applyFetchedBranchPRs(head: head, .loaded([pr]))
     XCTAssertTrue(provider.probingPaths.isEmpty, "gh 着地は prune 前にプローブを撃たない")
     XCTAssertNil(model.classification)
 
@@ -95,18 +93,20 @@ final class WorktreeCleanFreshnessTests: OrbeTestCase {
 
     provider.facts.probedGitHubState = .ready
     settleRemoteLedger(provider, repo)
-    provider.branchPRFetches = ["feat/x": .fetching, "feat/y": .fetching]
+    let x = GitHubBranchRef(repo: Self.repository, branch: "feat/x")
+    let y = GitHubBranchRef(repo: Self.repository, branch: "feat/y")
+    provider.branchPRFetches = [x: .fetching, y: .fetching]
     let pr = GitHubBranchPR(
       number: 9, headRefName: "feat/x", state: "OPEN", baseRefName: "main",
       headRepository: Self.repository)
-    provider.applyFetchedBranchPRs(head: "feat/x", [pr])
-    provider.applyFetchedBranchPRs(head: "feat/y", nil)
+    provider.applyFetchedBranchPRs(head: x, .loaded([pr]))
+    provider.applyFetchedBranchPRs(head: y, .failed(allowCache: true))
 
     XCTAssertEqual(provider.branchPRStates["feat/x"], .loaded([pr]))
     XCTAssertEqual(provider.branchPRStates["feat/y"], .failed, "落ちた head だけが失敗として残る")
     XCTAssertEqual(provider.landedBranchPRs, ["feat/x": [pr]], "着地した事実は失敗に巻き込まれない")
 
-    GitHubCache.shared.setBranchPullRequests([], head: "feat/y", for: repo.commonDir)
+    GitHubCache.shared.setBranchPullRequests([], head: y, for: repo.commonDir)
     XCTAssertEqual(
       provider.branchPRStates["feat/y"], .loaded([]), "前回セッションの結果があればそれで確定させる")
 
