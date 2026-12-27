@@ -127,6 +127,7 @@ extension HarnessStreamModel {
       onSettled: { [weak self] atBottom in
         if !atBottom {
           tracker.isPinnedToBottom = false
+          self?.clearPendingAutoFollowRequest(in: sid)
         } else if direction == .next {
           tracker.isPinnedToBottom = true
         }
@@ -190,6 +191,8 @@ extension HarnessStreamModel {
     tracker.isPinnedToBottom = pinned
     if pinned {
       tracker.awaitsInitialBottomMeasurement = false
+    } else {
+      clearPendingAutoFollowRequest(in: sessionId)
     }
     clearLayoutSettleRequest(in: sessionId)
   }
@@ -251,6 +254,12 @@ extension HarnessStreamModel {
   func clearLayoutSettleRequest(in sessionId: String) {
     if sessionStates[sessionId]?.layoutSettleRequest != nil {
       sessionStates[sessionId]?.layoutSettleRequest = nil
+    }
+  }
+
+  private func clearPendingAutoFollowRequest(in sessionId: String) {
+    if sessionStates[sessionId]?.scrollRequest?.origin == .autoFollow {
+      sessionStates[sessionId]?.scrollRequest = nil
     }
   }
 

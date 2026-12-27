@@ -197,7 +197,7 @@ private struct HarnessSessionScrollContentView: View {
   private func moveToBottom(origin: HarnessScrollRequest.Origin, proxy: ScrollViewProxy) {
     switch origin {
     case .autoFollow:
-      guard !bottomReach.isUserScrolling else { return }
+      guard !bottomReach.isUserScrolling, data.canAutoFollowBottom() else { return }
       bottomReach.beginIntent(.autoFollowBottom)
       followBottomAnchor(proxy)
     case .userJump, .searchMatch:
