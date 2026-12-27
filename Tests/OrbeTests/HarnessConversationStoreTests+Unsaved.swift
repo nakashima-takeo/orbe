@@ -41,6 +41,7 @@ extension HarnessConversationStoreTests {
         id: id, closure: .init(closedAt: baseTime + seconds, origin: .gesture), onlyIfOpen: true)
     }
 
+    @MainActor
     func passRetryInterval() { clock.advance(by: HarnessConversationStore.saveRetryInterval) }
 
     @MainActor
@@ -81,6 +82,8 @@ extension HarnessConversationStoreTests {
     let unsaved = Unsaved(in: self)
     let (store, id) = (unsaved.store, UUID())
     defer { store.close() }
+    let scope = HarnessConversationScope.conversation(id)
+    store.saveStash([.init(seq: 1, text: "控え")], scope: scope)
 
     try withFullDisk(in: harnessConversationsFolder()) {
       XCTAssertTrue(unsaved.sync("only", at: 0, origin: .job, id: id.uuidString))
@@ -93,11 +96,15 @@ extension HarnessConversationStoreTests {
       XCTAssertEqual(store.readOnlyCanonicalCwd(for: id.uuidString), "/repo/wt")
       XCTAssertTrue(store.isJobConversation(id))
     }
+    store.scheduleComposerDraftSave("書きかけ", scope: scope)
+    store.finalizeTabClose(conversationId: id, isHeldByJob: false)
+    XCTAssertEqual(try store.requireDatabase().loadComposerDraft(scope: scope), "書きかけ")
     unsaved.passRetryInterval()
 
     let saved = try store.database?.loadConversation(id: id.uuidString)
     XCTAssertEqual(texts(saved), ["only"])
     XCTAssertEqual(saved?.closure?.closedAt, Self.baseTime)
+    XCTAssertEqual(try store.loadStash(scope: scope).map(\.text), ["控え"])
   }
 
   func testAConversationIsNotMarkedClosedBeforeItsContentsAreSaved() throws {
@@ -177,6 +184,11 @@ extension HarnessConversationStoreTests {
     ]
     for (index, (origin, delete)) in deletions.enumerated() {
       let unsaved = Unsaved(origin: origin, in: self)
+      let scope = HarnessConversationScope.conversation(try XCTUnwrap(UUID(canonical: unsaved.id)))
+      unsaved.store.saveStash([.init(seq: 1, text: "stash")], scope: scope)
+      unsaved.store.scheduleComposerDraftSave("draft", scope: scope)
+      unsaved.store.flushPendingComposerDrafts()
+      XCTAssertEqual(try unsaved.store.loadComposerDraft(scope: scope), "draft")
       let unwritten = UUID().uuidString
       try withFullDisk(in: harnessConversationsFolder()) {
         XCTAssertTrue(unsaved.sync("second", origin: origin))
@@ -184,10 +196,13 @@ extension HarnessConversationStoreTests {
         XCTAssertTrue(unsaved.sync("only", at: 0, origin: .job, id: unwritten))
       }
 
+      unsaved.store.scheduleComposerDraftSave("modified", scope: scope)
       try delete(unsaved)
       unsaved.passRetryInterval()
 
       XCTAssertNil(try unsaved.saved, "\(index)")
+      XCTAssertEqual(try unsaved.store.loadStash(scope: scope), [])
+      XCTAssertNil(try unsaved.store.loadComposerDraft(scope: scope))
       XCTAssertEqual(
         try unsaved.store.listConversations().map(\.id), origin == .job ? [] : [unwritten],
         "\(index)")

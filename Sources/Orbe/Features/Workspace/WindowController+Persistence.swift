@@ -132,12 +132,14 @@ extension WindowController {
     }
   }
 
-  func flushSave() {
+  @discardableResult
+  func flushSave() -> Bool {
     MainActor.assumeIsolated { saveDelay.cancel() }
-    saveNow()
+    return saveNow()
   }
 
-  private func saveNow() {
+  @discardableResult
+  private func saveNow() -> Bool {
     WorkspacePersistence.save(snapshotFile())
   }
 

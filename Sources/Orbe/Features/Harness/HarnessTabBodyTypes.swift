@@ -1,6 +1,11 @@
 import Foundation
 
 extension HarnessTabBody {
+  enum DraftField {
+    case stash
+    case composer
+  }
+
   enum Change {
     case bodyChanged(recoveredUnsentFirstInput: HarnessHumanInput? = nil)
     case hubEvent(HarnessHubEvent)

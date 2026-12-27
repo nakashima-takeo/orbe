@@ -49,14 +49,22 @@ extension WindowControllerClosedAgentsTests {
     let opened = try XCTUnwrap(
       wc.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "!say closed-msg"))
     let originalTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
-    let convId = try XCTUnwrap(originalTab.harnessBody?.conversationId)
+    let original = try XCTUnwrap(originalTab.harnessBody)
+    let convId = original.conversationId
     pumpMain(
       until: {
         guard case .live(let hub) = originalTab.harnessBody?.binding else { return false }
         return Support.outcomeCount(in: hub) >= 1
       },
       "会話の永続化完了")
+    let item = try XCTUnwrap(original.stash.add("控え"))
+    let composer = try XCTUnwrap(original.hostView.streamModel?.composer)
+    composer.setComposing(true)
+    composer.updateDraftFromUser("変換中")
+
     wc.closeTab(originalTab, origin: .gesture)
+    let database = try wc.harnessConversationStore.requireDatabase()
+    XCTAssertEqual(try database.loadComposerDraft(scope: .conversation(convId)), "変換中")
     pumpMain(until: { !wc.hasAnyLiveHarnessEntries }, "閉鎖完了")
 
     let restoreRes = try XCTUnwrap(
@@ -75,6 +83,8 @@ extension WindowControllerClosedAgentsTests {
     XCTAssertEqual(wc.current.tabs[1].harnessBody?.conversationId, convId, "同じ worktree 連の右端に戻る")
     XCTAssertEqual(wc.current.selectedTabIndex, 1)
     let restoredTab = wc.current.tabs[1]
+    XCTAssertEqual(restoredTab.harnessBody?.stash.items, [item])
+    XCTAssertEqual(restoredTab.harnessBody?.hostView.streamModel?.composer.draft, "変換中")
     pumpMain(
       until: {
         if case .live = restoredTab.harnessBody?.binding { return true }

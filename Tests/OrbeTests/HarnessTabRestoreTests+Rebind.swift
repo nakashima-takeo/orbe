@@ -97,6 +97,8 @@ extension HarnessTabRestoreTests {
       let store = HarnessConversationStore.open(pruneOnOpen: false)
       defer { store.close() }
       seedConversation(in: store, id: corruptId, cwd: dir, title: "壊れ会話")
+      store.saveStash([.init(seq: 2, text: "stash")], scope: .conversation(missingId))
+      store.scheduleComposerDraftSave("/model", scope: .conversation(missingId))
     }
     let dbURL = try harnessConversationsFolder().appendingPathComponent("db.sqlite")
     try SQLiteDatabase(url: dbURL).run(
@@ -119,6 +121,18 @@ extension HarnessTabRestoreTests {
       guard case .fresh = wc.current.tabs[1].harnessBody?.binding else {
         return XCTFail("未発見会話は .fresh になる")
       }
+      let body = try XCTUnwrap(wc.current.tabs[1].harnessBody)
+      XCTAssertEqual(body.stash.items, [.init(seq: 2, text: "stash")])
+      let composer = try XCTUnwrap(body.hostView.streamModel?.composer)
+      composer.setComposerFocused(true)
+      XCTAssertEqual(composer.draft, "/model")
+      XCTAssertFalse(composer.isSlashPopupOpen)
+      composer.updateDraftFromUser(" \0\n\t")
+      wc.harnessConversationStore.flushPendingComposerDrafts()
+      XCTAssertNil(
+        try wc.harnessConversationStore.loadComposerDraft(scope: .conversation(missingId)))
+      composer.updateDraftFromUser("/model")
+      XCTAssertTrue(composer.isSlashPopupOpen)
 
       wc.select(2)
       guard case .unavailable(.corruptConversation) = wc.current.tabs[2].harnessBody?.binding
