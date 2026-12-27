@@ -5,7 +5,6 @@ import importlib.util
 from pathlib import Path
 import sys
 import threading
-import time
 import unittest
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
@@ -126,6 +125,10 @@ class ParseTestLogTests(unittest.TestCase):
             "\x1bP1$r0m\x1b\\"
             "\x1b_APC\x1b\\"
             "\x1b(B"
+            "\x1b(0"
+            "\x1b#8"
+            "\x1b7"
+            "\x1b8"
             "\x1bc"
             "safe\x85\x9b31mText\x00\x07\x7f\x9f"
         )
@@ -360,7 +363,7 @@ class BuildReportTests(unittest.TestCase):
     def test_build_report_escapes_markdown_html_and_terminal_controls_after_truncation(self) -> None:
         long_summary = "a" * 94 + "|</details><span class='x'>\x1b]52;c;xx\x07"
         truncated = REPORT.truncate_summary(long_summary)
-        self.assertFalse(truncated.endswith("\\"))
+        self.assertEqual(truncated, "a" * 94 + "|…")
         runs = [{"id": 1, "conclusion": "failure", "run_attempt": 1}]
         attempts = [
             REPORT.AttemptRecord(
@@ -377,7 +380,12 @@ class BuildReportTests(unittest.TestCase):
                         REPORT.truncate_summary(
                             "expected Optional<Int> | </details> \x1b[?25l`code`"
                         ),
-                    )
+                    ),
+                    REPORT.TestFailureEvent(
+                        "OrbeTests.Y.testTruncated",
+                        "fail",
+                        truncated,
+                    ),
                 ],
             )
         ]
@@ -386,8 +394,29 @@ class BuildReportTests(unittest.TestCase):
 
         self.assertNotIn("\x1b", report)
         self.assertNotIn("\x85", report)
-        self.assertIn("<code>feat/`pipe&#124;branch</code>", report)
+        self.assertIn("<code>feat/&#96;pipe&#124;branch</code>", report)
         self.assertIn("Optional&lt;Int&gt; &#124; &lt;/details&gt; `code`", report)
+        self.assertIn("a" * 94 + "&#124;…", report)
+        self.assertEqual(
+            REPORT.format_code_cell("feat/`a`"),
+            "<code>feat/&#96;a&#96;</code>",
+        )
+        self.assertEqual(
+            REPORT.format_code_cell("t|[link](https://example.com)_x_*y*~z~\\"),
+            "<code>t&#124;&#91;link&#93;(https://example.com)&#95;x&#95;&#42;y&#42;&#126;z&#126;&#92;</code>",
+        )
+
+
+class _GatedExecutor(REPORT.ThreadPoolExecutor):
+    def __init__(self, gate: threading.Event, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._gate = gate
+
+    def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
+        super().shutdown(wait=False, cancel_futures=cancel_futures)
+        self._gate.set()
+        if wait:
+            super().shutdown(wait=True, cancel_futures=cancel_futures)
 
 
 class PaginationAndConcurrencyTests(unittest.TestCase):
@@ -397,7 +426,7 @@ class PaginationAndConcurrencyTests(unittest.TestCase):
         base_runs = [{"id": i} for i in range(1000, 750, -1)]
         shifted_runs = [{"id": 1002}, {"id": 1001}] + base_runs
 
-        for limit in (105, 150):
+        for limit in (105, 150, 200):
             requested_per_pages = []
 
             def fake_gh_api_json(endpoint: str):
@@ -424,26 +453,34 @@ class PaginationAndConcurrencyTests(unittest.TestCase):
             for i in range(1, 7)
         ]
         started_details = []
+        detail_gate = threading.Event()
 
         def failing_detail(repo: str, run, attempt: int):
             run_id = int(run["id"])
             started_details.append(run_id)
             if run_id == 1:
                 raise REPORT.GitHubAPIError("rate limited", status_code=429)
-            time.sleep(0.05)
+            detail_gate.wait(timeout=5)
             return (run_id, attempt, "failure", "2026-12-27T01:00:00Z", [])
 
         args = REPORT.parse_args(["--repo", "o/r", "--limit", "6", "--workers", "1"])
         with mock.patch.object(REPORT, "fetch_completed_runs", return_value=runs):
-            with mock.patch.object(REPORT, "fetch_attempt_detail", side_effect=failing_detail):
-                with self.assertRaises(REPORT.GitHubAPIError):
-                    REPORT.analyze(args)
+            with mock.patch.object(
+                REPORT,
+                "ThreadPoolExecutor",
+                side_effect=lambda *a, **kw: _GatedExecutor(detail_gate, *a, **kw),
+            ):
+                with mock.patch.object(REPORT, "fetch_attempt_detail", side_effect=failing_detail):
+                    with self.assertRaises(REPORT.GitHubAPIError):
+                        REPORT.analyze(args)
         self.assertLessEqual(
             len(started_details), 2, "試行詳細取得のエラー後は未着手の後続 future をキャンセルする"
         )
 
         # ログ並列取得プールでもエラー発生時に未着手の後続 future をキャンセルする
         started_logs = []
+        log_gate = threading.Event()
+        log_pool_gates = iter([threading.Event(), log_gate])
 
         def ok_detail(repo: str, run, attempt: int):
             run_id = int(run["id"])
@@ -464,14 +501,19 @@ class PaginationAndConcurrencyTests(unittest.TestCase):
             started_logs.append(job_id)
             if job_id == 101:
                 raise REPORT.GitHubAPIError("rate limited", status_code=429)
-            time.sleep(0.05)
+            log_gate.wait(timeout=5)
             return (job_id, "")
 
         with mock.patch.object(REPORT, "fetch_completed_runs", return_value=runs):
-            with mock.patch.object(REPORT, "fetch_attempt_detail", side_effect=ok_detail):
-                with mock.patch.object(REPORT, "fetch_job_log", side_effect=failing_log):
-                    with self.assertRaises(REPORT.GitHubAPIError):
-                        REPORT.analyze(args)
+            with mock.patch.object(
+                REPORT,
+                "ThreadPoolExecutor",
+                side_effect=lambda *a, **kw: _GatedExecutor(next(log_pool_gates), *a, **kw),
+            ):
+                with mock.patch.object(REPORT, "fetch_attempt_detail", side_effect=ok_detail):
+                    with mock.patch.object(REPORT, "fetch_job_log", side_effect=failing_log):
+                        with self.assertRaises(REPORT.GitHubAPIError):
+                            REPORT.analyze(args)
         self.assertLessEqual(
             len(started_logs), 2, "ログ取得のエラー後は未着手の後続 future をキャンセルする"
         )

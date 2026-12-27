@@ -24,26 +24,28 @@ import json
 import re
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, TypeVar
 from urllib.parse import quote
+
+T = TypeVar("T")
 
 TIMESTAMP_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s?")
 TERMINAL_CONTROL_SEQUENCE = re.compile(
     r"(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)?"
     r"|(?:\x1b[PX^_]|[\x90\x98\x9e\x9f])[^\x1b\x9c]*(?:\x1b\\|\x9c)?"
     r"|(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
-    r"|\x1b[ -/]*[@-~]"
+    r"|\x1b[ -/]*[0-~]"
 )
 CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
-CASE_START = re.compile(r"Test Case '-\[(\S+)\.(\S+) (\S+)\]' started\.")
+CASE_START = re.compile(r"Test Case '-\[([^\s.]+)\.(\S+) (\S+)\]' started\.")
 CASE_END = re.compile(
-    r"Test Case '-\[(\S+)\.(\S+) (\S+)\]' (passed|failed|skipped) \(([\d.]+) seconds\)"
+    r"Test Case '-\[([^\s.]+)\.(\S+) (\S+)\]' (passed|failed|skipped) \(([\d.]+) seconds\)"
 )
 BUNDLE_START = re.compile(r"Test Suite '(?:All tests|Selected tests)' started at")
 BUNDLE_END = re.compile(r"Test Suite '(?:All tests|Selected tests)' (?:passed|failed) at")
-EXECUTED = re.compile(r"Executed (\d+) tests?, .* in ([\d.]+) \(([\d.]+)\) seconds")
+EXECUTED = re.compile(r"^Executed (\d+) tests?, .* in ([\d.]+) \(([\d.]+)\) seconds")
 STALL_LINE = re.compile(
-    r"(?:##\[error\]|::error::)(.*?)最後に始まったテスト:\s*(?:-\[(\S+)\.(\S+) (\S+)\]|([^。\s]+))"
+    r"^(?:##\[error\]|::error::)(.*?)最後に始まったテスト:\s*(?:-\[([^\s.]+)\.(\S+) (\S+)\]|([^。\s]+))"
 )
 XCTEST_ERROR_DETAIL = re.compile(r"error:\s*-\[[^\]]+\]\s*:\s*(.+)$")
 CRASH_SIGNAL = re.compile(r"([Ee]xited with (?:unexpected )?signal code \d+.*)")
@@ -145,10 +147,24 @@ def escape_markdown_cell(text: str) -> str:
     return html.escape(cleaned, quote=False).replace("|", "&#124;")
 
 
+CODE_CELL_MARKDOWN_ESCAPES = str.maketrans(
+    {
+        "|": "&#124;",
+        "`": "&#96;",
+        "[": "&#91;",
+        "]": "&#93;",
+        "*": "&#42;",
+        "_": "&#95;",
+        "~": "&#126;",
+        "\\": "&#92;",
+    }
+)
+
+
 def format_code_cell(text: str) -> str:
     cleaned = " ".join(strip_terminal_controls(text).split())
     if "`" in cleaned or "|" in cleaned:
-        escaped = html.escape(cleaned, quote=False).replace("|", "&#124;")
+        escaped = html.escape(cleaned, quote=False).translate(CODE_CELL_MARKDOWN_ESCAPES)
         return f"<code>{escaped}</code>"
     return f"`{cleaned}`"
 
@@ -231,11 +247,12 @@ def parse_test_log(text: str) -> List[TestFailureEvent]:
             closing = True
             continue
 
-        m_exec = EXECUTED.search(line)
-        if m_exec and closing and bundle is not None:
-            bundle.executed = int(m_exec.group(1))
-            closing = False
-            continue
+        if closing and bundle is not None:
+            m_exec = EXECUTED.search(line)
+            if m_exec:
+                bundle.executed = int(m_exec.group(1))
+                closing = False
+                continue
 
         if bundle is not None and bundle.unfinished is not None:
             bundle.unfinished_lines.append(line)
@@ -635,6 +652,24 @@ def parse_args(argv: List[str]) -> argparse.Namespace:
     return args
 
 
+def _run_parallel(
+    workers: int, fn: Callable[..., T], arg_tuples: Sequence[Tuple[Any, ...]]
+) -> List[T]:
+    if not arg_tuples:
+        return []
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(fn, *args) for args in arg_tuples]
+        try:
+            for fut in as_completed(futures):
+                fut.result()
+        except BaseException:
+            for fut in futures:
+                fut.cancel()
+            raise
+        # 完了順の揺れを排し、投入順で決定論的に回収する
+        return [fut.result() for fut in futures]
+
+
 def analyze(args: argparse.Namespace) -> str:
     repo = resolve_repo(args.repo)
     runs = fetch_completed_runs(repo, args.workflow, args.limit, args.branch)
@@ -647,20 +682,11 @@ def analyze(args: argparse.Namespace) -> str:
     targets = collect_target_attempts(runs)
     run_by_id = {int(r["id"]): r for r in runs}
 
-    details: List[Tuple[int, int, str, str, List[Dict[str, Any]]]] = []
-    if targets:
-        with ThreadPoolExecutor(max_workers=args.workers) as pool:
-            futures = [
-                pool.submit(fetch_attempt_detail, repo, run, attempt) for run, attempt in targets
-            ]
-            try:
-                for fut in as_completed(futures):
-                    fut.result()
-            except BaseException:
-                for fut in futures:
-                    fut.cancel()
-                raise
-            details = [fut.result() for fut in futures]
+    details = _run_parallel(
+        args.workers,
+        fetch_attempt_detail,
+        [(repo, run, attempt) for run, attempt in targets],
+    )
 
     # 同一 run の後続試行で成功したかを判定するため、全試行の結論マップを組む
     attempt_conclusions: Dict[Tuple[int, int], str] = {}
@@ -697,21 +723,14 @@ def analyze(args: argparse.Namespace) -> str:
         )
 
     test_job_records = [a for a in attempts if a.category == "test_failure" and a.test_job_id is not None]
-    logs_by_job: Dict[int, Optional[str]] = {}
-    if test_job_records:
-        unique_job_ids = sorted({a.test_job_id for a in test_job_records if a.test_job_id is not None})
-        with ThreadPoolExecutor(max_workers=args.workers) as pool:
-            futures = [pool.submit(fetch_job_log, repo, job_id) for job_id in unique_job_ids]
-            try:
-                for fut in as_completed(futures):
-                    fut.result()
-            except BaseException:
-                for fut in futures:
-                    fut.cancel()
-                raise
-            for fut in futures:
-                job_id, text = fut.result()
-                logs_by_job[job_id] = text
+    unique_job_ids = sorted({a.test_job_id for a in test_job_records if a.test_job_id is not None})
+    logs_by_job: Dict[int, Optional[str]] = dict(
+        _run_parallel(
+            args.workers,
+            fetch_job_log,
+            [(repo, job_id) for job_id in unique_job_ids],
+        )
+    )
 
     for record in attempts:
         if record.category != "test_failure":
