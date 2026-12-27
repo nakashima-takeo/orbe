@@ -245,8 +245,11 @@ extension HarnessAutoFallbackEngineTests {
     let initial = hub.evaluateCurrent(hub.rootSession, policy: world.context.policy)
     XCTAssertTrue(initial.isLaunchable)
     XCTAssertFalse(initial.isUsable)
+    var updates: [String] = []
+    hub.onModelChoiceUpdated = { _, choice in updates.append(choice.currentValue) }
     hub.submitHuman("従量課金枠での継続")
     pumpMain(until: { hub.rootSession.pumpTask == nil }, "切替失敗後の配信")
+    XCTAssertEqual(updates, ["default"])
     XCTAssertEqual(try requestedModels(), [sonnet.model])
     XCTAssertEqual(hub.rootSession.currentModel, "default")
     XCTAssertTrue(Probe.modelSwitches(hub).isEmpty)

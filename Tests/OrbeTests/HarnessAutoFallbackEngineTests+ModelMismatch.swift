@@ -103,22 +103,93 @@ extension HarnessAutoFallbackEngineTests {
     guard case .completed = Probe.outcomes(hub).last else { return XCTFail("引き継ぎ後のターンが未完了") }
   }
 
-  func testTwoMismatchesCannotRestoreOriginalOveragePermission() throws {
+  func testPreTurnMismatchDeliversOnOverageAfterHandoff() throws {
+    try assertOverageDeliveryAfterMismatch(to: Support.fake(.codex))
+  }
+
+  func testPreTurnMismatchDeliversOnOverageAfterModelSwitch() throws {
+    try assertOverageDeliveryAfterMismatch(to: haiku)
+  }
+
+  private func assertOverageDeliveryAfterMismatch(to next: HarnessFallbackCandidate) throws {
+    let sameCLI = next.kind == .claude
+    let chain = sameCLI ? [sonnet, next, Support.fake(.codex)] : [sonnet, next]
+    let (hub, world) = try startClaudeModelSwitch(behavior: "next-model", chain: chain)
+    defer { Support.shutdown(hub) }
+    hub.submitHuman("初回")
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    world.reserved = [.init(kind: .claude, poolId: "seven_day_opus")]
+    world.overagePolicy = .afterPlan
+    let pools: [HarnessAgentKind: String] = [
+      .claude: "seven_day_haiku", .codex: HarnessQuotaPool.codexBasePoolId,
+    ]
+    for (kind, pool) in pools {
+      world.quotas[kind] = HarnessFallbackFixtures.quota(
+        kind, pools: [HarnessFallbackFixtures.pool(pool, weekly: 100)],
+        overage: HarnessFallbackFixtures.overage(kind, availability: .available))
+    }
+    hub.submitHuman("!say 従量課金枠での配信")
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, "従量課金枠への切替後のターン完了")
+    XCTAssertEqual(hub.rootSession.kind, next.kind)
+    XCTAssertEqual(hub.rootSession.currentModel, next.model)
+    let current = hub.evaluateCurrent(hub.rootSession, policy: world.context.policy)
+    XCTAssertFalse(current.isUsable)
+    XCTAssertTrue(current.isLaunchable)
+    XCTAssertEqual(try requestedModels(), sameCLI ? [sonnet.model, next.model] : [sonnet.model])
+    XCTAssertEqual(Probe.modelSwitches(hub).map(\.requested), sameCLI ? [next.model] : [])
+    XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), sameCLI ? [] : [.codex])
+    XCTAssertEqual(Probe.deliveredCount(hub), 2)
+    XCTAssertEqual(Probe.outcomes(hub).count, 2)
+    XCTAssertTrue(Probe.exhaustedLogs(hub).isEmpty)
+    XCTAssertFalse(Probe.isWaitingRecovery(hub))
+    XCTAssertTrue(world.pendingTimers.isEmpty)
+    guard case .completed = Probe.outcomes(hub).last else { return XCTFail("ターンが未完了") }
+  }
+
+  func testPreTurnModelUpdateBeforeRPCFailureVerifiesNextModel() throws {
     let (hub, world) = try startClaudeModelSwitch(
-      behavior: "return-default", chain: [sonnet, haiku])
+      behavior: "notify-next-model", chain: [sonnet, haiku])
+    defer { Support.shutdown(hub) }
+    world.reserved = [.init(kind: .claude, poolId: "seven_day_opus")]
+    var updates: [String] = []
+    hub.onModelChoiceUpdated = { _, choice in updates.append(choice.currentValue) }
+    hub.submitHuman("通知後の切替確認")
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, "切替失敗後の再検証")
+    XCTAssertEqual(updates, [haiku.model, haiku.model])
+    XCTAssertEqual(try requestedModels(), [sonnet.model, haiku.model])
+    XCTAssertEqual(Probe.modelSwitches(hub).map(\.requested), [haiku.model])
+    XCTAssertEqual(hub.rootSession.currentModel, haiku.model)
+    XCTAssertEqual(Probe.deliveredCount(hub), 1)
+    guard case .completed = Probe.outcomes(hub).last else { return XCTFail("ターンが未完了") }
+  }
+
+  func testMismatchReturningOriginalModelCannotKeepOveragePermission() throws {
+    try assertOverageRejectedAfterMismatch(behavior: "mismatch", chain: [sonnet])
+  }
+
+  func testTwoMismatchesCannotRestoreOriginalOveragePermission() throws {
+    try assertOverageRejectedAfterMismatch(behavior: "return-default", chain: [sonnet, haiku])
+  }
+
+  private func assertOverageRejectedAfterMismatch(
+    behavior: String, chain: [HarnessFallbackCandidate]
+  ) throws {
+    let (hub, world) = try startClaudeModelSwitch(behavior: behavior, chain: chain)
     defer { Support.shutdown(hub) }
     world.overagePolicy = .afterPlan
     world.quotas[.claude] = HarnessFallbackFixtures.quota(
       .claude, pools: [HarnessFallbackFixtures.pool("seven_day_opus", weekly: 100)],
       overage: HarnessFallbackFixtures.overage(.claude, availability: .available))
     hub.submitHuman("未配信の入力")
-    pumpMain(until: { hub.rootSession.pumpTask == nil }, "連続するモデル不一致の判定")
-    XCTAssertEqual(try requestedModels(), [sonnet.model, haiku.model])
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, "モデル不一致後の従量課金枠の判定")
+    XCTAssertEqual(try requestedModels(), chain.map(\.model))
     XCTAssertEqual(hub.rootSession.currentModel, "default")
     XCTAssertEqual(Probe.deliveredCount(hub), 0)
     XCTAssertTrue(Probe.modelSwitches(hub).isEmpty)
     XCTAssertEqual(
       hub.rootExhaustedStopBanner?.candidates.map(\.reason),
-      Array(repeating: .switchFailed(detail: HarnessMessages.requiredModelMismatch), count: 2))
+      Array(
+        repeating: .switchFailed(detail: HarnessMessages.requiredModelMismatch), count: chain.count)
+    )
   }
 }

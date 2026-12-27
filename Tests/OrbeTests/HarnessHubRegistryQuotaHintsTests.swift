@@ -142,6 +142,40 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
       registry.quotaModelHints(preferredHub: hub).claudeDefaultDescription, "Sonnet 4.6")
   }
 
+  func testInvalidEmptyModelUpdatePreservesVerifiedChoiceAndObservationOrder() throws {
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    let registry = HarnessHubRegistry(store: store)
+    defer { Support.shutdownAll(registry) }
+    let script = try makeHintACPAdapterScript()
+    let hub = try openHub(in: registry, script: script, args: ["Sonnet 4.6"])
+    let session = hub.rootSession
+    let initial = try XCTUnwrap(session.latestModelChoice)
+    let sequence = try XCTUnwrap(hub.modelChoiceObservationSeqByKind[.claude])
+    hub.showRootExhaustedStopBanner(
+      .init(candidates: [.init(kind: .claude, model: "default", reason: .poolReserved)]))
+    let verified = claudeDefaultChoice("Haiku 4.5")
+    hub.recordModelChoice(verified, for: .claude, isRecoveryVerification: true)
+    let newer = try openHub(in: registry, script: script, args: ["Opus 4.6"])
+    let latest = try XCTUnwrap(newer.modelChoice())
+    var changes = 0
+    let observer = hub.addObserver { event in
+      if case .sessionsChanged = event { changes += 1 }
+    }
+    defer { hub.removeObserver(observer) }
+    session.makeACPEvents(token: session.connectionToken).onUpdate(
+      .configOptionUpdate([
+        .init(id: "model", name: "Model", category: "model", currentValue: "", options: [])
+      ]))
+    XCTAssertEqual(changes, 0)
+    XCTAssertEqual(session.latestModelChoice, initial)
+    XCTAssertEqual(hub.verifiedModelChoices[.claude], verified)
+    XCTAssertEqual(hub.modelChoiceObservationSeqByKind[.claude], sequence)
+    XCTAssertEqual(registry.liveModelChoice(for: .claude), latest)
+    XCTAssertEqual(registry.cachedModelChoice(for: .claude), latest)
+    XCTAssertEqual(store.modelChoice(for: .claude), latest)
+  }
+
   func testSpeakingInOlderConversationPreservesLatestModelObservation() throws {
     let registry = HarnessHubRegistry()
     defer { Support.shutdownAll(registry) }

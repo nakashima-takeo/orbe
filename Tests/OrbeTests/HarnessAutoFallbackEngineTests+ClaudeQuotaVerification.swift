@@ -58,7 +58,7 @@ extension HarnessAutoFallbackEngineTests {
           opts[1]["currentValue"] = "claude-sonnet-4-6"
         if behavior in ("default-only", "default-only-overage"):
           opts[1]["options"] = opts[1]["options"][:1]
-        if behavior in ("next-model", "quota-next-model", "return-default"):
+        if behavior in ("next-model", "quota-next-model", "return-default", "notify-next-model"):
           opts[1]["options"].append({"value": "claude-haiku-4-5", "name": "Haiku 4.5"})
         \(quotaAdapterRequests)
         """)
@@ -85,7 +85,12 @@ extension HarnessAutoFallbackEngineTests {
           value = msg["params"]["value"]
           if len(sys.argv) > 7:
             with open(sys.argv[7], "a") as log: print(value, file=log)
-          if behavior == "reject-model":
+          if behavior in ("reject-model", "notify-next-model") and value == "claude-sonnet-4-6":
+            if behavior == "notify-next-model":
+              opts[1]["currentValue"] = "claude-haiku-4-5"
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {
+                  "sessionId": "s-cl", "update": {"sessionUpdate": "config_option_update",
+                  "configOptions": [opts[0], dict(opts[1], options=[])]}}})
             send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "model"}})
             continue
           if behavior in ("overage", "sonnet", "sonnet-overage", "empty-choices"):

@@ -5,6 +5,30 @@ import XCTest
 @testable import Orbe
 
 extension HarnessAutoFallbackEngineTests {
+  func testReaddedSuppressedClaudeDefaultTriggersRecoveryProbe() throws {
+    try withSuppressedDefault(expectedAttempts: [.claude, .claude]) { runtime, hub, _ in
+      let store = runtime.configStore
+      let claude = Support.fake(.claude, "default")
+      let codex = Support.fake(.codex)
+      try store.setGlobalFallbackPriority([codex])
+      let removed = try XCTUnwrap(hub.rootSession.recoveryWait)
+      XCTAssertFalse(removed.excludedFromUsageProbeUntilTimer.contains(claude.key))
+      XCTAssertNil(removed.baselineUsable[claude.key])
+      XCTAssertEqual(removed.detail.candidates.map(\.kind), [.codex])
+
+      try store.setGlobalFallbackPriority([codex, claude])
+      let pending = hub.rootSession.recoveryWait?.pendingProbe
+      XCTAssertEqual(pending, .policyChange(.init(.config(.fallbackPriorities))))
+      pumpMain(until: { hub.rootSession.pumpTask == nil }, "再追加した候補の前倒し再確認")
+      let wait = try XCTUnwrap(hub.rootSession.recoveryWait)
+      let candidate = try XCTUnwrap(wait.detail.candidates.first { $0.kind == .claude })
+      XCTAssertEqual(candidate.model, claude.model)
+      guard case .switchFailed = candidate.reason else {
+        return XCTFail("再追加後の切替失敗が未反映です。\(candidate.reason)")
+      }
+    }
+  }
+
   func testPriorityChangesKeepSuppressedClaudeDefault() throws {
     try withSuppressedDefault(expectedAttempts: [.claude, .agy]) { runtime, hub, gate in
       let store = runtime.configStore
