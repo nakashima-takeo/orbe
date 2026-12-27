@@ -11,10 +11,13 @@ enum CustomSoundStore {
     return url
   }
 
+  static func isValidFileName(_ file: String) -> Bool {
+    SettingDomain.isNonEmptySingleLine(file) && !file.unicodeScalars.contains("/")
+      && file != "." && file != ".."
+  }
+
   static func url(for file: String) -> URL? {
-    guard !file.isEmpty, !file.contains("/"), file != "..", let dir = directoryURL() else {
-      return nil
-    }
+    guard isValidFileName(file), let dir = directoryURL() else { return nil }
     return dir.appendingPathComponent(file)
   }
 

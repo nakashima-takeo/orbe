@@ -1,4 +1,5 @@
 import Foundation
+import OrbeSound
 
 struct CustomSoundSource: Equatable {
   let file: String
@@ -13,12 +14,18 @@ struct CustomSoundSource: Equatable {
 }
 
 extension CustomSoundSource: SettingConvertible {
+  static let jsonKeys = ["file", "name", "duration"]
+  static let jsonKeySet = Set(jsonKeys)
+
   init?(settingValue: SettingValue) {
     guard case .stringMap(let map) = settingValue,
-      let file = map["file"], !file.isEmpty, !file.contains("/"), file != "..",
-      let duration = map["duration"].flatMap(Double.init), duration > 0, duration.isFinite
+      let file = map["file"], CustomSoundStore.isValidFileName(file),
+      let rawDuration = map["duration"].flatMap(Double.init), rawDuration.isFinite
     else { return nil }
-    self.init(file: file, name: map["name"] ?? file, duration: duration)
+    let name = map["name"] ?? file
+    guard SettingDomain.isNonEmptySingleLine(name) else { return nil }
+    self.init(file: file, name: name, duration: rawDuration)
+    guard duration.isFinite, duration > 0, duration <= SoundImport.maxDuration else { return nil }
   }
 
   var settingValue: SettingValue {
