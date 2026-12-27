@@ -92,7 +92,7 @@ extension ControlWireTests {
     XCTAssertEqual(
       errorCode(wire.request(id: 99, method: "restore_sessions", params: ["sessionIds": "s-1"])),
       -32602, "配列でない sessionIds は欠落と同じ")
-    XCTAssertTrue(fake.restoredSessionIds.isEmpty, "弾いた要求は target へ届かない")
+    XCTAssertTrue(fake.restoredSessions.isEmpty, "弾いた要求は target へ届かない")
   }
 
   func testRestoreSessionsReachesTarget() {
@@ -101,7 +101,7 @@ extension ControlWireTests {
 
     let response = wire.request(
       id: 1, method: "restore_sessions", params: ["sessionIds": ["s-1", "s-2"]])
-    XCTAssertEqual(fake.restoredSessionIds, [["s-1", "s-2"]])
+    XCTAssertEqual(fake.restoredSessions.map(\.sessionIds), [["s-1", "s-2"]])
     XCTAssertEqual(
       ((response?["result"] as? [String: Any])?["results"] as? [[String: Any]])?.count, 2)
   }

@@ -152,6 +152,55 @@ extension ControlWireTests {
     XCTAssertTrue(fake.spawns.isEmpty)
   }
 
+  func testEnvelopeFromJobReachesTabOpeningVerbs() {
+    struct TabOpener {
+      let method: String
+      let params: [String: Any]
+      let values: () -> [Bool]
+    }
+    let fake = FakeControlTarget()
+    let wire = startWire(target: fake)
+    let tabOpeners = [
+      TabOpener(method: "spawn", params: [:], values: { fake.spawns.map(\.openedByJob) }),
+      TabOpener(
+        method: "spawn_agent", params: ["command": "codex"],
+        values: { fake.agentSpawns.map(\.openedByJob) }),
+      TabOpener(
+        method: "resume_agent", params: ["command": "codex", "sessionId": "sess-1"],
+        values: { fake.agentSpawns.map(\.openedByJob) }),
+      TabOpener(
+        method: "restore_sessions", params: ["sessionIds": ["sess-1"]],
+        values: { fake.restoredSessions.map(\.openedByJob) }),
+      TabOpener(
+        method: "create_workspace", params: ["name": "wsp"],
+        values: { fake.createdWorkspaces.map(\.openedByJob) }),
+    ]
+    var id = 0
+
+    for entry in tabOpeners {
+      let before = entry.values().count
+      for fromJob in [nil, false, true] as [Bool?] {
+        id += 1
+        var envelope: [String: Any] = [
+          "jsonrpc": "2.0", "id": id, "method": entry.method, "params": entry.params,
+        ]
+        if let fromJob { envelope["fromJob"] = fromJob }
+        wire.send(envelope)
+        let response = wire.nextResponse()
+        XCTAssertNil(
+          response?["error"],
+          "\(entry.method) fromJob=\(fromJob.map(String.init) ?? "omitted")")
+      }
+      XCTAssertEqual(Array(entry.values().dropFirst(before)), [false, false, true], entry.method)
+    }
+
+    for fromJob in [false, true] {
+      id += 1
+      wire.send(["jsonrpc": "2.0", "id": id, "method": "list_workspaces", "fromJob": fromJob])
+      XCTAssertNil(wire.nextResponse()?["error"], "list_workspaces fromJob=\(fromJob)")
+    }
+  }
+
   func testAWrongTypeIsRefusedBeforeAnInvalidValue() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
