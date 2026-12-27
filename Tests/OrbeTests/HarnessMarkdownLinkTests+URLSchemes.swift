@@ -90,6 +90,16 @@ extension HarnessMarkdownLinkTests {
       webLinks(in: "mailto:help@example.org!mailto: 詳細"),
       ["mailto:help@example.org → mailto:help@example.org"])
     XCTAssertEqual(localPaths(in: "mailto:help@example.org!mailto: 詳細"), [])
+
+    XCTAssertEqual(
+      webLinks(in: "mailto:a@example.org,admin@mailto:! 詳細"),
+      ["mailto:a@example.org,admin@mailto → mailto:a@example.org,admin@mailto"])
+    XCTAssertEqual(localPaths(in: "mailto:a@example.org,admin@mailto:! 詳細"), [])
+
+    XCTAssertEqual(
+      webLinks(in: "mailto:admin@社内mailto: 詳細"),
+      ["mailto:admin@社内mailto → mailto:admin@%E7%A4%BE%E5%86%85mailto"])
+    XCTAssertEqual(localPaths(in: "mailto:admin@社内mailto: 詳細"), [])
   }
 
   func testMailtoPrefixNoteStopsBeforeFollowingScheme() {

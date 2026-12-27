@@ -119,6 +119,11 @@ extension DecorTests {
         ["mailto:admin@mailto", "https://example.org/help"]
       ),
       ("mailto:admin@mailto:!ops@example.org", ["mailto:!ops@example.org"]),
+      ("mailto:a@example.org,admin@mailto:! 詳細", ["mailto:a@example.org,admin@mailto"]),
+      ("mailto:admin@mailto:.", ["mailto:admin@mailto"]),
+      ("mailto:admin@社内mailto: 詳細", ["mailto:admin@社内mailto"]),
+      ("mailto:admin@社内mailto:! 詳細", ["mailto:admin@社内mailto"]),
+      ("mailto:の説明はmailto:a@example.com", ["mailto:a@example.com"]),
     ]
     for (input, expected) in cases {
       XCTAssertEqual(urls(input, schemes: schemes), expected, input)

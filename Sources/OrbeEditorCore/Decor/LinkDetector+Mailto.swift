@@ -122,17 +122,43 @@ extension LinkDetector {
   ) -> Bool {
     guard nested.kind == .mailto else { return true }
     guard !state.isInDomainLiteral else { return false }
-    guard cursor > segStart, text.utf8[text.utf8.index(before: cursor)] == 0x40 else {
+    guard isMailtoDomainContinuation(in: text, at: cursor, segStart: segStart, state: state) else {
       return true
     }
     return hasStandaloneMailtoBody(in: text, at: nested.body)
   }
 
+  private static func isMailtoDomainContinuation(
+    in text: String,
+    at cursor: String.Index,
+    segStart: String.Index,
+    state: MailtoDomainLiteralState
+  ) -> Bool {
+    guard state == .plainDomain, cursor > segStart else { return false }
+    let prevByte = text.utf8[text.utf8.index(before: cursor)]
+    if prevByte == 0x40 { return true }
+    guard prevByte >= 0x80 else { return false }
+    let prevChar = text[text.index(before: cursor)]
+    return prevChar.isLetter || prevChar.isNumber
+  }
+
   private static func hasStandaloneMailtoBody(
     in text: String, at body: String.Index
   ) -> Bool {
-    guard body < text.endIndex else { return false }
-    let character = text[body]
+    var cursor = body
+    while cursor < text.endIndex {
+      let character = text[cursor]
+      guard character.unicodeScalars.count == 1,
+        let firstScalar = character.unicodeScalars.first,
+        isTrailingPunctuation(firstScalar),
+        firstScalar != ",", firstScalar != ";", firstScalar != "?", firstScalar != "#"
+      else {
+        break
+      }
+      cursor = text.index(after: cursor)
+    }
+    guard cursor < text.endIndex else { return false }
+    let character = text[cursor]
     switch character {
     case ",", ";": return false
     default:
