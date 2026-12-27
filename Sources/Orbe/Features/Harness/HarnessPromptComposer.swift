@@ -262,7 +262,9 @@ extension HarnessPromptComposer {
     }
     let body = """
       `Agent` で子エージェントを新規起動する際のモデル優先順と用途メモです。\
-      `cli` と `model` は記載の原本の値を指定してください。
+      以下の `cli` と `model` の組はそのまま指定できます。`ListModels` による事前確認は不要です。\
+      利用枠の不足やアダプタの未導入で起動できない場合は、Orbe が優先順に従って起動先を自動で切り替えます。\
+      一覧にないモデルを指定する場合や利用枠を確認する場合は、`ListModels` を使用してください。
 
       \(lines.joined(separator: "\n"))
       """
