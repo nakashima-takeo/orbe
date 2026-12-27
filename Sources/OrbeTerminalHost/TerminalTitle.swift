@@ -3,7 +3,7 @@ import Foundation
 struct TerminalTitle {
   private static let byteLimit = 256
 
-  private var isSetByProgram = false
+  private(set) var isSetByProgram = false
 
   mutating func report(title: [UInt8], workingDirectory: [UInt8]) -> String? {
     guard let shown = Self.shown(title) else { return nil }

@@ -13,7 +13,8 @@ final class TerminalScreen {
     let result: GhosttyResult
   }
 
-  private static let unfinishedSequenceLimit = 1024 * 1024
+  static let unfinishedSequenceLimit = 1024 * 1024
+  private static let synchronizedOutput = ghostty_mode_new(2026, false)
 
   let terminal: GhosttyTerminal
   var onEvent: ((Event) -> Void)?
@@ -22,37 +23,46 @@ final class TerminalScreen {
   }
   var receiving = Receiving.text
   private(set) var size: TerminalSize
+  let launchSettings: TerminalLaunchSettings
   private(set) var settings: TerminalSettings
   var versionReply: HeapString?
-  private var title = TerminalTitle()
+  var title = TerminalTitle()
 
-  init(
+  convenience init(
     size: TerminalSize, launchSettings: TerminalLaunchSettings, settings: TerminalSettings,
     workingDirectory: String?
   ) throws(Failure) {
     var created: GhosttyTerminal?
     let result = ghostty_terminal_new(nil, &created, size.columns, size.rows)
     guard result == GHOSTTY_SUCCESS, let created else { throw Failure(result: result) }
-    terminal = created
+    self.init(created, size: size, launchSettings: launchSettings, settings: settings)
+    apply(launchSettings)
+    applyAppearance(settings)
+    set(GHOSTTY_TERMINAL_OPT_PROMPT_REDRAW, to: GHOSTTY_TERMINAL_PROMPT_REDRAW_FULL)
+    set(GHOSTTY_TERMINAL_OPT_CONTINUATION_MAX_BYTES, to: Self.unfinishedSequenceLimit)
+    if let workingDirectory { setWorkingDirectory(workingDirectory) }
+    try resize(size)
+  }
+
+  // ここで設定するのは、ghostty の snapshot に入らないものだけ。入るものまで設定し直すと、引き継いだ端末で、プログラムが変えた状態が消える。
+  init(
+    _ terminal: GhosttyTerminal, size: TerminalSize, launchSettings: TerminalLaunchSettings,
+    settings: TerminalSettings
+  ) {
+    self.terminal = terminal
     self.size = size
+    self.launchSettings = launchSettings
     self.settings = settings
     ghostty_terminal_set(
       terminal, GHOSTTY_TERMINAL_OPT_USERDATA, Unmanaged.passUnretained(self).toOpaque())
     observeOutput()
     answerQueries()
-    apply(launchSettings)
-    apply(settings)
+    applyPermissions(settings)
     set(GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE, to: true)
     set(GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM, to: true)
-    set(GHOSTTY_TERMINAL_OPT_PROMPT_REDRAW, to: GHOSTTY_TERMINAL_PROMPT_REDRAW_FULL)
     set(GHOSTTY_TERMINAL_OPT_PWD_LOCAL_ONLY, to: true)
     set(GHOSTTY_TERMINAL_OPT_CLIPBOARD_EXTERNAL, to: true)
-    set(GHOSTTY_TERMINAL_OPT_CONTINUATION_MAX_BYTES, to: Self.unfinishedSequenceLimit)
-    if let url = workingDirectory.flatMap(WorkingDirectoryURL.make) {
-      set(GHOSTTY_TERMINAL_OPT_PWD, toText: url)
-    }
     setVisible(false)
-    try resize(size)
   }
 
   deinit {
@@ -68,6 +78,11 @@ final class TerminalScreen {
 
   func apply(_ settings: TerminalSettings) {
     self.settings = settings
+    applyAppearance(settings)
+    applyPermissions(settings)
+  }
+
+  private func applyAppearance(_ settings: TerminalSettings) {
     set(GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, to: GhosttyColorRgb(settings.foreground))
     set(GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, to: GhosttyColorRgb(settings.background))
     set(GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, to: settings.cursorColor.map(GhosttyColorRgb.init))
@@ -78,6 +93,9 @@ final class TerminalScreen {
       GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE,
       to: GhosttyTerminalCursorStyle(settings.cursorStyle))
     set(GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, to: settings.cursorBlink != .steady)
+  }
+
+  func applyPermissions(_ settings: TerminalSettings) {
     set(GHOSTTY_TERMINAL_OPT_CURSOR_BLINK_IGNORE_MODE, to: settings.cursorBlink != .unset)
     set(GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, to: settings.imageStorageLimit)
     set(
@@ -99,10 +117,21 @@ final class TerminalScreen {
     ghostty_terminal_reset(terminal)
   }
 
+  var isSynchronizingOutput: Bool {
+    var mode = GhosttyTerminalModeConfig(mode: Self.synchronizedOutput, value: false)
+    ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_MODE, &mode)
+    return mode.value
+  }
+
   func endSynchronizedOutput() {
     set(
       GHOSTTY_TERMINAL_OPT_MODE,
-      to: GhosttyTerminalModeConfig(mode: ghostty_mode_new(2026, false), value: false))
+      to: GhosttyTerminalModeConfig(mode: Self.synchronizedOutput, value: false))
+  }
+
+  func setWorkingDirectory(_ path: String) {
+    guard let url = WorkingDirectoryURL.make(path: path) else { return }
+    set(GHOSTTY_TERMINAL_OPT_PWD, toText: url)
   }
 
   static func from(_ userdata: UnsafeMutableRawPointer?) -> TerminalScreen {

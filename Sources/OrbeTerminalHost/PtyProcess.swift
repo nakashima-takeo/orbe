@@ -3,9 +3,16 @@ import OrbeHostPosix
 import OrbeTerminalCore
 
 struct RunningShell {
+  struct Unwritten {
+    var bytes: ArraySlice<UInt8>
+    let isReply: Bool
+  }
+
   let pty: Int32
   let pid: pid_t
-  let startedAt: SuspendingClock.Instant
+  let startedAt: DispatchTime
+  var unwritten: [Unwritten]
+  var isStopping = false
 
   static func launch(_ launch: ShellLaunch, size: TerminalSize) throws(POSIXError) -> RunningShell {
     let hasNul =
@@ -14,14 +21,16 @@ struct RunningShell {
     guard !launch.arguments.isEmpty, !hasNul else { throw POSIXError(.EINVAL) }
     var size = winsize(size)
     var pty: Int32 = -1
-    let startedAt = SuspendingClock.now
+    let startedAt = DispatchTime.now()
     let (pid, failure) = withCStrings(launch.arguments) { arguments in
       withCStrings(launch.environment) { environment in
         (orbe_pty_spawn(&size, arguments, environment, launch.workingDirectory, &pty), errno)
       }
     }
     guard pid > 0 else { throw POSIXError(POSIXErrorCode(rawValue: failure) ?? .EIO) }
-    return RunningShell(pty: pty, pid: pid, startedAt: startedAt)
+    let input = Unwritten(bytes: launch.input[...], isReply: false)
+    return RunningShell(
+      pty: pty, pid: pid, startedAt: startedAt, unwritten: launch.input.isEmpty ? [] : [input])
   }
 
   private static func withCStrings<Result>(
@@ -36,26 +45,19 @@ struct RunningShell {
 }
 
 final class PtyProcess: @unchecked Sendable {
-  private struct Unwritten {
-    var bytes: ArraySlice<UInt8>
-    let isReply: Bool
-  }
-
   private static let retryInterval = DispatchTimeInterval.milliseconds(10)
   private static let readSize = 64 * 1024
   private static let unwrittenReplyLimit = 1024 * 1024
 
-  private let shell: RunningShell
+  private var shell: RunningShell
   private let queue: DispatchQueue
   private let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: readSize, alignment: 1)
   private let openSources = DispatchGroup()
   private var reader: DispatchSourceRead?
   private var writer: DispatchSourceWrite?
   private var watcher: DispatchSourceProcess?
-  private var unwritten: [Unwritten] = []
-  private var unwrittenReplySize = 0
+  private var unwrittenReplySize: Int
   private var isHoldingWrites = false
-  private var isStopping = false
   private var shellExit: ShellExit?
   private var onOutput: ((UnsafeRawBufferPointer) -> Void)?
   private var onExit: ((ShellExit) -> Void)?
@@ -63,6 +65,9 @@ final class PtyProcess: @unchecked Sendable {
   init(_ shell: RunningShell, queue: DispatchQueue) {
     self.shell = shell
     self.queue = queue
+    unwrittenReplySize = shell.unwritten.reduce(0) { $0 + ($1.isReply ? $1.bytes.count : 0) }
+    // 前の版から引き継いだ PTY は、渡すために FD_CLOEXEC が外れている。
+    _ = fcntl(shell.pty, F_SETFD, FD_CLOEXEC)
     _ = fcntl(shell.pty, F_SETFL, fcntl(shell.pty, F_GETFL) | O_NONBLOCK)
   }
 
@@ -76,6 +81,7 @@ final class PtyProcess: @unchecked Sendable {
   ) {
     self.onOutput = onOutput
     self.onExit = onExit
+    flush()
     let reader = DispatchSource.makeReadSource(fileDescriptor: shell.pty, queue: queue)
     self.reader = reader
     observePty(reader) { [self] in readOutput() }
@@ -84,7 +90,10 @@ final class PtyProcess: @unchecked Sendable {
     self.watcher = watcher
     watcher.setEventHandler { [self] in waitUntilReaped() }
     watcher.resume()
+    if shell.isStopping { hangUp() }
   }
+
+  var runningShell: RunningShell? { shellExit == nil ? shell : nil }
 
   var isReadingPassword: Bool {
     var attributes = termios()
@@ -117,8 +126,8 @@ final class PtyProcess: @unchecked Sendable {
   }
 
   func stop() {
-    guard !isStopping else { return }
-    isStopping = true
+    guard !shell.isStopping else { return }
+    shell.isStopping = true
     hangUp()
   }
 
@@ -151,17 +160,17 @@ final class PtyProcess: @unchecked Sendable {
 
   private func enqueue(_ bytes: [UInt8], isReply: Bool) {
     guard shellExit == nil, !bytes.isEmpty else { return }
-    if unwritten.last?.isReply == isReply {
-      unwritten[unwritten.endIndex - 1].bytes += bytes
+    if shell.unwritten.last?.isReply == isReply {
+      shell.unwritten[shell.unwritten.endIndex - 1].bytes += bytes
     } else {
-      unwritten.append(Unwritten(bytes: bytes[...], isReply: isReply))
+      shell.unwritten.append(.init(bytes: bytes[...], isReply: isReply))
     }
     if isReply { unwrittenReplySize += bytes.count }
     if writer == nil, !isHoldingWrites { flush() }
   }
 
   private func flush() {
-    while let next = unwritten.first {
+    while let next = shell.unwritten.first {
       let result = next.bytes.withUnsafeBytes { Darwin.write(shell.pty, $0.baseAddress, $0.count) }
       if result > 0 {
         removeWritten(result)
@@ -175,9 +184,9 @@ final class PtyProcess: @unchecked Sendable {
   }
 
   private func removeWritten(_ count: Int) {
-    if unwritten[0].isReply { unwrittenReplySize -= count }
-    unwritten[0].bytes.removeFirst(count)
-    if unwritten[0].bytes.isEmpty { unwritten.removeFirst() }
+    if shell.unwritten[0].isReply { unwrittenReplySize -= count }
+    shell.unwritten[0].bytes.removeFirst(count)
+    if shell.unwritten[0].bytes.isEmpty { shell.unwritten.removeFirst() }
   }
 
   private func waitUntilWritable() {
@@ -188,7 +197,7 @@ final class PtyProcess: @unchecked Sendable {
   }
 
   private func endWriting() {
-    unwritten = []
+    shell.unwritten = []
     unwrittenReplySize = 0
     writer?.cancel()
     writer = nil
@@ -216,8 +225,9 @@ final class PtyProcess: @unchecked Sendable {
   private func reap() {
     var status: Int32 = 0
     guard shellExit == nil, waitpid(shell.pid, &status, WNOHANG) == shell.pid else { return }
+    let runtime = DispatchTime.now().uptimeNanoseconds &- shell.startedAt.uptimeNanoseconds
     shellExit = ShellExit(
-      status: .init(waitStatus: status), runtime: shell.startedAt.duration(to: .now))
+      status: .init(waitStatus: status), runtime: .nanoseconds(Int64(bitPattern: runtime)))
     watcher?.cancel()
     watcher = nil
     endWriting()

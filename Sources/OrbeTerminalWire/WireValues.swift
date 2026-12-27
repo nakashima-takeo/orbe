@@ -1,8 +1,8 @@
 import Foundation
 import OrbeTerminalCore
 
-enum WireJSON {
-  static func encode(_ content: some Encodable) -> [UInt8] {
+package enum WireJSON {
+  package static func encode(_ content: some Encodable) -> [UInt8] {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     do {
@@ -12,13 +12,15 @@ enum WireJSON {
     }
   }
 
-  static func decode<Content: Decodable>(_ type: Content.Type, from bytes: [UInt8]) -> Content? {
+  package static func decode<Content: Decodable>(_ type: Content.Type, from bytes: [UInt8])
+    -> Content?
+  {
     try? JSONDecoder().decode(type, from: Data(bytes))
   }
 }
 
 extension KeyedDecodingContainer {
-  func value<Value: Decodable>(_ key: Key, or fallback: Value) -> Value {
+  package func value<Value: Decodable>(_ key: Key, or fallback: Value) -> Value {
     (try? decode(Value.self, forKey: key)) ?? fallback
   }
 
@@ -32,20 +34,20 @@ protocol WireNamed: CaseIterable {
   var wireName: String { get }
 }
 
-struct WireSize: Codable {
+package struct WireSize: Codable {
   var columns: UInt16
   var rows: UInt16
   var cellWidth: UInt32
   var cellHeight: UInt32
 
-  init(_ size: TerminalSize) {
+  package init(_ size: TerminalSize) {
     columns = size.columns
     rows = size.rows
     cellWidth = size.cellWidth
     cellHeight = size.cellHeight
   }
 
-  var value: TerminalSize {
+  package var value: TerminalSize {
     TerminalSize(columns: columns, rows: rows, cellWidth: cellWidth, cellHeight: cellHeight)
   }
 }
@@ -275,7 +277,7 @@ struct WireExit: Codable {
 }
 
 extension ScreenEncoding: WireNamed {
-  var wireName: String {
+  package var wireName: String {
     switch self {
     case .snapshot: "snapshot"
     case .vt: "vt"

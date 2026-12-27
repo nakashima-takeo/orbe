@@ -1,4 +1,4 @@
-import Dispatch
+import Foundation
 import OrbeTerminalCore
 import OrbeTerminalWire
 
@@ -45,23 +45,35 @@ public final class HostedTerminal: @unchecked Sendable {
       workingDirectory: launch.workingDirectory)
     let shell = try RunningShell.launch(launch, size: size)
     return HostedTerminal(
-      shell: shell, screen: screen, input: launch.input,
-      workingDirectory: launch.workingDirectory ?? "", onEvent: onEvent)
+      shell: shell, screen: screen, title: nil, workingDirectory: launch.workingDirectory ?? "",
+      onEvent: onEvent)
   }
 
-  init(
-    shell: RunningShell, screen: TerminalScreen, input: [UInt8], workingDirectory: String,
+  static func resume(
+    _ handover: TerminalHandover, onEvent: @escaping @Sendable (Event) -> Void
+  ) throws -> HostedTerminal {
+    var withoutScreen = handover
+    withoutScreen.screen = nil
+    let screen =
+      try (try? TerminalScreen(restoring: handover)) ?? TerminalScreen(restoring: withoutScreen)
+    return HostedTerminal(
+      shell: handover.shell, screen: screen, title: handover.title,
+      workingDirectory: handover.workingDirectory, onEvent: onEvent)
+  }
+
+  private init(
+    shell: RunningShell, screen: TerminalScreen, title: String?, workingDirectory: String,
     onEvent: @escaping @Sendable (Event) -> Void
   ) {
     self.screen = screen
     self.onEvent = onEvent
     state = TerminalState(
-      title: nil, workingDirectory: workingDirectory, isReadingPassword: false,
+      title: title, workingDirectory: workingDirectory, isReadingPassword: false,
       snapshotFollows: false)
     process = PtyProcess(shell, queue: queue)
     screen.onEvent = { [unowned self] in handle($0) }
     queue.async { [self] in
-      process.write(input)
+      limitSynchronizedOutput(self.screen.isSynchronizingOutput)
       process.begin(
         onOutput: { [self] in receive($0) },
         onExit: { [self] in finish($0) })
@@ -245,5 +257,44 @@ public final class HostedTerminal: @unchecked Sendable {
     stopCheckingPassword()
     sendRequestedScreen()
     report(.exited(exit))
+  }
+}
+
+extension HostedTerminal {
+  struct ScreenUnavailable: Error {}
+
+  struct Suspended: Sendable {
+    fileprivate let terminal: HostedTerminal
+
+    func handover(
+      _ id: TerminalID, as encoding: ScreenEncoding?
+    ) throws(ScreenUnavailable) -> TerminalHandover? {
+      try terminal.handover(id, as: encoding)
+    }
+
+    func resume() {
+      terminal.queue.resume()
+    }
+  }
+
+  func suspend() -> Suspended {
+    queue.sync { queue.suspend() }
+    return Suspended(terminal: self)
+  }
+
+  private func handover(
+    _ id: TerminalID, as encoding: ScreenEncoding?
+  ) throws(ScreenUnavailable) -> TerminalHandover? {
+    guard let shell = process.runningShell else { return nil }
+    var copy: TerminalHandover.Screen?
+    if let encoding {
+      guard let bytes = screen.encoded(as: encoding) else { throw ScreenUnavailable() }
+      copy = .copied(encoding, Data(bytes))
+    }
+    return TerminalHandover(
+      id: id, shell: shell, size: screen.size, launchSettings: screen.launchSettings,
+      settings: screen.settings, title: state.title,
+      isTitleSetByProgram: screen.title.isSetByProgram,
+      workingDirectory: state.workingDirectory, screen: copy)
   }
 }
