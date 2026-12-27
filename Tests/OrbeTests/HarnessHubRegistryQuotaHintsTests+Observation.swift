@@ -17,6 +17,7 @@ extension HarnessHubRegistryQuotaHintsTests {
     for description in [
       "Opus 4.6", "opus 4.6", "Claude Opus 4.6 · Most capable", "claude-opus-4-6",
       "Opus 4.7 · Alternative to Sonnet",
+      "Opus", "Opusを使用", "Opus", "Opusを使用（Sonnet との比較）",
     ] {
       XCTAssertEqual(
         registry.commitModelCache(

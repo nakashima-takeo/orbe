@@ -15,6 +15,7 @@ final class HarnessFallbackWorld {
 
   var chain: [HarnessFallbackCandidate]
   var quotas: [HarnessAgentKind: HarnessCLIQuota] = [:]
+  var overagePolicy: HarnessOveragePolicy = .never
   var reserved: Set<HarnessQuotaPoolKey> = []
   var availableAdapters: Set<HarnessAgentKind>?
   var modelHints: HarnessQuotaModelHints = .empty
@@ -36,7 +37,7 @@ final class HarnessFallbackWorld {
       config: HarnessConfigSnapshot(
         isAvailable: true, unavailableReason: nil, fallback: state),
       policy: HarnessFallbackPolicyContext(
-        threshold: .limitOnly, overagePolicy: .never, reservedPools: reserved,
+        threshold: .limitOnly, overagePolicy: overagePolicy, reservedPools: reserved,
         quotasByKind: quotas,
         adapterStatuses: availableAdapters.map { Fixture.statuses(available: $0) },
         modelHints: modelHints, now: now))

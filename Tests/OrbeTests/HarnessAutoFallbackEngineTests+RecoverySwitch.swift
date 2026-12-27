@@ -98,7 +98,13 @@ extension HarnessAutoFallbackEngineTests {
     try assertUntriedCodexResumesAfterAdapterChanges(count: 2)
   }
 
-  private func assertUntriedCodexResumesAfterAdapterChanges(count: Int) throws {
+  func testInterruptedUsageProbeRetriesAlreadyLaunchableUntriedCodex() throws {
+    try assertUntriedCodexResumesAfterAdapterChanges(count: 1, fromUsage: true)
+  }
+
+  private func assertUntriedCodexResumesAfterAdapterChanges(
+    count: Int, fromUsage: Bool = false
+  ) throws {
     let launches = (0..<count).map { _ in AsyncGate() }
     var nextLaunch = launches.makeIterator()
     var attempts: [HarnessAgentKind] = []
@@ -126,24 +132,78 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(hub.rootSession.recoveryWait?.baselineUsable[codex], true)
     XCTAssertEqual(hub.rootSession.recoveryWait?.excludedUntilTimer, [codex])
     world.recover(.claude)
-    world.fireLatestTimer()
+    if fromUsage {
+      hub.handleFallbackPolicyChange(.usage(.claude))
+    } else {
+      world.fireLatestTimer()
+    }
     for (index, launch) in launches.enumerated() {
-      pumpMain(until: { launch.hasEntered }, "定期確認での Claude 起動")
+      pumpMain(until: { launch.hasEntered }, "回復確認での Claude 起動")
       if index == count - 1 { world.availableAdapters = [.codex, .agy] }
       hub.handleFallbackPolicyChange(.adapterConfiguration([.claude]))
       XCTAssertTrue(launch.wasCancelled)
       launch.release()
     }
-    pumpMain(until: { hub.rootSession.pumpTask == nil }, "定期確認中断後の再評価")
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, "回復確認中断後の再評価")
     XCTAssertEqual(attempts, [.codex] + Array(repeating: .claude, count: count) + [.codex])
     XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.codex])
     XCTAssertEqual(Probe.outcomes(hub).count, 2)
-    XCTAssertEqual(world.refreshRequests.count, 1)
+    XCTAssertEqual(world.refreshRequests.count, fromUsage ? 0 : 1)
     XCTAssertTrue(world.pendingTimers.isEmpty)
   }
 
   func testDormantClaudeChildCancelsLaunchingAdapterOnConfigurationChange() throws {
     try assertDormantChildRestartsClaude(returnsLaunchError: false)
+  }
+
+  func testDormantChildRejectsApprovalChangeDuringRecoveryConnection() throws {
+    let launch = AsyncGate()
+    let provider = StubHarnessContextProvider()
+    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    let script = try makeClaudeDefaultQuotaScript()
+    let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
+    var launches = 0
+    let hub = try Support.awaitMain {
+      try await HarnessHub.start(
+        Support.makeOptions(
+          kind: .codex, model: "fake-small", approvalPolicy: .auto,
+          launcher: { kind in
+            guard kind == .claude else { return try await Support.fakeLauncher()(kind) }
+            launches += 1
+            if launches == 2 { _ = await launch.wait() }
+            return HarnessAdapterCommand(executable: script, arguments: ["Opus 4.6", reset, "10"])
+          }, contextProvider: provider))
+    }
+    defer {
+      launch.release()
+      Support.shutdown(hub)
+    }
+    let world = HarnessFallbackWorld(chain: [Support.fake(.claude, "default")])
+    world.install(on: hub)
+    let child = try startDormantClaudeChild(in: hub)
+    let revision = hub.approvalPolicyRevision
+    var appliedMode: String?
+    _ = hub.addObserver { [weak child] _ in
+      if let connection = child?.connection { appliedMode = connection.confirmedApprovalMode }
+    }
+    world.exhaust(.claude)
+    hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": "再開"]))
+    pumpMain(until: { Probe.isWaitingRecovery(hub, "s2") }, "休止中の子の回復待ち")
+    world.recover(.claude)
+    world.fireLatestTimer()
+    pumpMain(until: { launch.hasEntered }, "再接続の起動保留")
+    XCTAssertFalse(child.isHandoffInProgress)
+    XCTAssertNotNil(child.connectTask)
+    let result = try Support.awaitMain { await hub.setApprovalPolicy(.never) }
+    guard case .rejected = result else { return XCTFail("再接続中に承認変更が受理されました。") }
+    XCTAssertEqual(hub.approvalPolicyRevision, revision)
+    launch.release()
+    Support.waitForOutcomes(in: hub, sessionId: "s2", atLeast: 2)
+    XCTAssertEqual(hub.approvalPolicy, .auto)
+    XCTAssertEqual(hub.approvalPolicyRevision, revision)
+    XCTAssertEqual(child.appliedApprovalRevision, revision)
+    XCTAssertEqual(appliedMode, "auto")
+    XCTAssertEqual(Probe.deliveredCount(hub, "s2"), 2)
   }
 
   func testDormantClaudeChildRetriesNewConfigurationBeforeAgyAfterLaunchError() throws {

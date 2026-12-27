@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 extension HarnessAutoFallbackEngineTests {
-  private func openLiveSonnet(
+  func openLiveSonnet(
     in runtime: HarnessRuntime, script: String, exhausted: Bool = false
   ) throws {
     let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
@@ -26,7 +26,7 @@ extension HarnessAutoFallbackEngineTests {
       runtime.hubRegistry.liveModelChoice(for: .claude), claudeDefaultChoice("Sonnet 4.6"))
   }
 
-  private func deliveredCodexWait(
+  func deliveredCodexWait(
     in runtime: HarnessRuntime,
     launchClaude: @escaping @MainActor () async throws -> HarnessAdapterCommand
   ) throws -> (HarnessHub, HarnessFallbackWorld) {
@@ -188,6 +188,13 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(wait.baselineUsable[candidate], false)
     XCTAssertFalse(wait.excludedUntilTimer.contains(candidate))
     XCTAssertEqual(wait.excludedFromUsageProbeUntilTimer, [candidate])
+    let recovery = world.now.addingTimeInterval(900)
+    XCTAssertEqual(
+      wait.detail.candidates.first?.reason,
+      .quotaExhausted(poolLabel: "Opus 7d", resetAtMs: recovery.millisSince1970))
+    XCTAssertEqual(wait.earliestRecoveryAt, recovery)
+    XCTAssertEqual(wait.nextProbeAt, recovery.addingTimeInterval(5))
+    XCTAssertEqual(world.pendingTimers.map(\.fireAt), [recovery.addingTimeInterval(5)])
     Support.awaitMainVoid {
       await runtime.usageStore.refresh(kinds: [.claude], isManual: true).value
     }

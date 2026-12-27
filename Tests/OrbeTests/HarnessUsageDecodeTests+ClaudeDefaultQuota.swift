@@ -80,6 +80,23 @@ extension HarnessUsageDecodeTests {
       .empty, "非空選択肢で default に description が無ければ古いヒントを消す")
   }
 
+  func testJapaneseDescriptionUsesFirstFamilyForWeeklyQuotaAndReservation() {
+    let hints = HarnessQuotaModelHints(claudeDefaultDescription: "Opusを使用（Sonnet との比較）")
+    let pools = ["seven_day_sonnet", "seven_day_opus"].map {
+      HarnessFallbackFixtures.pool($0, weekly: 10)
+    }
+    let quota = HarnessFallbackFixtures.quota(.claude, pools: pools)
+    XCTAssertEqual(
+      quota.applicablePools(forModel: "default", hints: hints).map(\.id), ["seven_day_opus"])
+    XCTAssertEqual(
+      HarnessQuotaPool.reservedPoolIdsForModel(
+        kind: .claude, model: "default", hints: hints, applicablePools: [],
+        reservedPools: Set(pools.map { HarnessQuotaPoolKey(kind: .claude, poolId: $0.id) })),
+      ["seven_day_opus"])
+    let other = HarnessQuotaModelHints(claudeDefaultDescription: "myopusを使用")
+    XCTAssertTrue(quota.applicablePools(forModel: "default", hints: other).isEmpty)
+  }
+
   func testClaudeDefaultMatchesModelWeeklyPoolAcrossQuotaAPIs() throws {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let hints = HarnessQuotaModelHints(claudeDefaultDescription: "Opus 4.6 · Most capable")

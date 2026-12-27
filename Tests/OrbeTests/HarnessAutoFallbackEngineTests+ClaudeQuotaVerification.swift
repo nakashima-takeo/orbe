@@ -52,6 +52,12 @@ extension HarnessAutoFallbackEngineTests {
         if behavior == "sonnet":
           quota["pools"][1]["poolId"] = opus_meter["meterId"] = "seven_day_sonnet"
           quota["pools"][1]["label"] = "Sonnet"
+        if behavior == "overage":
+          quota["pools"].append({"poolId": "extra_usage", "state": "available", "meters": []})
+        if behavior == "saved-sonnet":
+          opts[1]["currentValue"] = "claude-sonnet-4-6"
+        if behavior == "default-only":
+          opts[1]["options"] = opts[1]["options"][:1]
         \(quotaAdapterRequests)
         """)
   }
@@ -73,8 +79,17 @@ extension HarnessAutoFallbackEngineTests {
         send({"jsonrpc": "2.0", "id": mid,
               "result": {"sessionId": "s-cl", "configOptions": opts}})
       elif m == "session/set_config_option":
+        if behavior == "overage" and msg["params"]["configId"] == "model":
+          opts[1]["currentValue"] = msg["params"]["value"]
         send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": opts}})
       elif m == "quota/status":
+        if behavior == "early-unsupported":
+          send({"jsonrpc": "2.0", "method": "quota/status_update", "params": quota})
+        if behavior == "limit-unsupported":
+          limit = {"rateLimitType": "seven_day_opus", "status": "rejected", "utilization": 1}
+          send({"jsonrpc": "2.0", "method": "session/update", "params": {
+                "sessionId": "s-cl", "update": {
+                  "sessionUpdate": "usage_update", "_meta": {"_claude/rateLimit": limit}}}})
         if behavior in ("early", "early-stale"):
           opts[1]["currentValue"] = "claude-sonnet-4-6"
           send({"jsonrpc": "2.0", "method": "quota/status_update", "params": quota})
@@ -82,12 +97,16 @@ extension HarnessAutoFallbackEngineTests {
                 "sessionId": "s-cl", "update": {
                   "sessionUpdate": "config_option_update", "configOptions": opts}}})
         if behavior != "hold-close": pause()
-        if behavior in ("unsupported", "early"):
-          code = -32601 if behavior == "unsupported" else -32603
+        if behavior.endswith("unsupported") or behavior == "early":
+          code = -32603 if behavior == "early" else -32601
           send({"jsonrpc": "2.0", "id": mid, "error": {"code": code, "message": "quota"}})
         else:
           send({"jsonrpc": "2.0", "id": mid, "result": quota})
       elif m == "session/prompt":
+        if len(sys.argv) > 6: Path(sys.argv[6]).touch()
+        if behavior == "saved-sonnet":
+          send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32003, "message": "quota"}})
+          continue
         send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
     """
   }
