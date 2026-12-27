@@ -9,6 +9,7 @@ extension DecorTests {
       ("mailto:a@example.org,b@example.org: 詳細", ["mailto:a@example.org,b@example.org"]),
       ("mailto:a@example.org,b@example.org:", ["mailto:a@example.org,b@example.org"]),
       ("mailto:a@example.org,b@example.org:! ", ["mailto:a@example.org,b@example.org"]),
+      ("mailto:a@example.org,b@example.org:!? 詳細", ["mailto:a@example.org,b@example.org"]),
       ("mailto:a@example.org,b@example.org:,foo", ["mailto:a@example.org,b@example.org"]),
       ("mailto:a@example.org,b@example.org:12", ["mailto:a@example.org"]),
       ("mailto:a@example.org,b@example.org:?subject=hello", ["mailto:a@example.org"]),
@@ -23,6 +24,7 @@ extension DecorTests {
       ),
       ("mailto:a@example.org,b@)", ["mailto:a@example.org"]),
       ("mailto:a@(x,b@)", ["mailto:a@(x"]),
+      ("mailto:a@(x,b@example.org:?)", ["mailto:a@(x"]),
     ]
     for (input, expected) in cases {
       XCTAssertEqual(urls(input, schemes: schemes), expected, input)
@@ -123,6 +125,18 @@ extension DecorTests {
       ("mailto:admin@mailto:.", ["mailto:admin@mailto"]),
       ("mailto:admin@社内mailto: 詳細", ["mailto:admin@社内mailto"]),
       ("mailto:admin@社内mailto:! 詳細", ["mailto:admin@社内mailto"]),
+      ("mailto:info@例え.テストmailto:?subject=hi", ["mailto:info@例え.テスト"]),
+      ("mailto:info@例え.テストmailto:#frag", ["mailto:info@例え.テスト"]),
+      ("mailto:info@例え.テストmailto:?,foo", ["mailto:info@例え.テスト"]),
+      (
+        "mailto:a@example.org,admin@社内mailto:!? 詳細",
+        ["mailto:a@example.org,admin@社内mailto"]
+      ),
+      (
+        "(mailto:a@example.org,admin@社内mailto:?)",
+        ["mailto:a@example.org,admin@社内mailto"]
+      ),
+      ("mailto:a@example.org,admin@mailto:?subject=hi", ["mailto:a@example.org"]),
       ("mailto:の説明はmailto:a@example.com", ["mailto:a@example.com"]),
     ]
     for (input, expected) in cases {

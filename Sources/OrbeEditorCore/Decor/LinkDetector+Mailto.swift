@@ -38,10 +38,15 @@ extension LinkDetector {
       case .invalid:
         return lastValidEnd ?? cursor
       case .suffix:
+        let suffixEnd = scanMailtoSuffixEnd(in: text, from: cursor, brackets: brackets)
         if let lastValidEnd, !isValidMailtoRecipient(segment.unicodeScalars) {
+          let trimmed = trimmingTrailingASCIIPunctuation(text[segStart..<suffixEnd])
+          if trimmed.endIndex <= cursor, isValidMailtoRecipient(trimmed.unicodeScalars) {
+            return suffixEnd
+          }
           return lastValidEnd
         }
-        return scanMailtoSuffixEnd(in: text, from: cursor, brackets: brackets)
+        return suffixEnd
       case .comma:
         let trimmed = trimmingTrailingASCIIPunctuation(segment)
         let validAsEnd = isValidMailtoRecipient(trimmed.unicodeScalars)
@@ -83,7 +88,7 @@ extension LinkDetector {
     while cursor < text.endIndex {
       if let nested = schemeEnd(text, at: cursor, schemes: schemes),
         shouldStopMailto(
-          at: nested, cursor: cursor, segStart: segStart, in: text, state: state)
+          at: nested, cursor: cursor, in: text, state: state, brackets: brackets)
       {
         rewindOpenASCIIBrackets(in: text, from: segStart, cursor: &cursor, brackets: &brackets)
         return .end
@@ -116,25 +121,24 @@ extension LinkDetector {
   private static func shouldStopMailto(
     at nested: (body: String.Index, kind: SchemeKind),
     cursor: String.Index,
-    segStart: String.Index,
     in text: String,
-    state: MailtoDomainLiteralState
+    state: MailtoDomainLiteralState,
+    brackets: BracketDepths
   ) -> Bool {
     guard nested.kind == .mailto else { return true }
     guard !state.isInDomainLiteral else { return false }
-    guard isMailtoDomainContinuation(in: text, at: cursor, segStart: segStart, state: state) else {
+    guard isMailtoDomainContinuation(in: text, at: cursor, state: state) else {
       return true
     }
-    return hasStandaloneMailtoBody(in: text, at: nested.body)
+    return hasStandaloneMailtoBody(in: text, at: nested.body, brackets: brackets)
   }
 
   private static func isMailtoDomainContinuation(
     in text: String,
     at cursor: String.Index,
-    segStart: String.Index,
     state: MailtoDomainLiteralState
   ) -> Bool {
-    guard state == .plainDomain, cursor > segStart else { return false }
+    guard state == .plainDomain, cursor > text.startIndex else { return false }
     let prevByte = text.utf8[text.utf8.index(before: cursor)]
     if prevByte == 0x40 { return true }
     guard prevByte >= 0x80 else { return false }
@@ -143,33 +147,27 @@ extension LinkDetector {
   }
 
   private static func hasStandaloneMailtoBody(
-    in text: String, at body: String.Index
+    in text: String, at body: String.Index, brackets: BracketDepths
   ) -> Bool {
     var cursor = body
+    var sawQuery = false
     while cursor < text.endIndex {
       let character = text[cursor]
       guard character.unicodeScalars.count == 1,
         let firstScalar = character.unicodeScalars.first,
-        isTrailingPunctuation(firstScalar),
-        firstScalar != ",", firstScalar != ";", firstScalar != "?", firstScalar != "#"
+        isTrailingPunctuation(firstScalar)
       else {
         break
+      }
+      if !sawQuery {
+        if firstScalar == "," || firstScalar == ";" { return false }
+        if firstScalar == "?" { sawQuery = true }
       }
       cursor = text.index(after: cursor)
     }
     guard cursor < text.endIndex else { return false }
-    let character = text[cursor]
-    switch character {
-    case ",", ";": return false
-    default:
-      if let firstScalar = character.unicodeScalars.first,
-        firstScalar == "?" || firstScalar == "#"
-      {
-        return false
-      }
-    }
-    var probe = BracketDepths()
-    return probe.advance(character, nonASCIIBrackets: .none)
+    var probe = brackets
+    return probe.advance(text[cursor], nonASCIIBrackets: .none)
   }
 
   private static func rewindOpenASCIIBrackets(
