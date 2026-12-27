@@ -147,7 +147,7 @@ private struct HarnessSessionScrollContentView: View {
       !bottomReach.isUserScrolling, data.canAutoFollowBottom()
     {
       bottomReach.beginIntent(.autoFollowBottom)
-      followBottomAnchor(proxy, canContinue: canContinueAutoFollow)
+      followBottomAnchor(proxy)
       return
     }
     let contentHeightChanged = newMetrics.contentHeight != oldMetrics.contentHeight
@@ -199,7 +199,7 @@ private struct HarnessSessionScrollContentView: View {
     case .autoFollow:
       guard !bottomReach.isUserScrolling else { return }
       bottomReach.beginIntent(.autoFollowBottom)
-      followBottomAnchor(proxy, canContinue: canContinueAutoFollow)
+      followBottomAnchor(proxy)
     case .userJump, .searchMatch:
       bottomReach.beginIntent(.jumpToBottom(animated: false))
       followBottomAnchor(proxy)
@@ -274,20 +274,12 @@ private struct HarnessSessionScrollContentView: View {
     }
   }
 
-  private func canContinueAutoFollow() -> Bool {
-    !bottomReach.isUserScrolling && data.canAutoFollowBottom()
-  }
-
-  private func followBottomAnchor(
-    _ proxy: ScrollViewProxy,
-    canContinue: @escaping @MainActor () -> Bool = { true }
-  ) {
+  private func followBottomAnchor(_ proxy: ScrollViewProxy) {
     if liveStream.liveActivity.showsInline, bottomReach.liveInlineHeight <= 0 {
       bottomReach.awaitsLiveInlineAppear = true
     }
     bottomReach.scrollToBottom(proxy)
     bottomReach.convergeToBottom(
-      canContinue: canContinue,
       move: { bottomReach.scrollToBottom(proxy) },
       onSettled: data.onNearBottomChange)
   }

@@ -54,17 +54,16 @@ extension HarnessStreamNavigationAndKeyTests {
     try assertExpandingViewportShrinkDoesNotForceFollow()
   }
 
-  func testBottomConvergenceStopsImmediatelyWhenContinuationBecomesDisallowed() {
+  func testBottomConvergenceStopsImmediatelyOnStreamReset() {
     let document = FlippedLatchDocumentView(frame: NSRect(x: 0, y: 0, width: 100, height: 1_000))
     let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 100, height: 400))
     scrollView.documentView = document
     let latch = BottomReachLatch()
     latch.attachScrollView(scrollView)
-    var canContinue = true
+    latch.awaitsLiveInlineAppear = true
     var moves = 0
     var settled: [Bool] = []
     latch.convergeToBottom(
-      canContinue: { canContinue },
       move: {
         moves += 1
         scrollView.contentView.scroll(
@@ -76,17 +75,16 @@ extension HarnessStreamNavigationAndKeyTests {
     nextTurn()
     XCTAssertEqual(moves, 1, "前提: 収束中であり 1 回目の追従移動が走った")
     XCTAssertTrue(latch.isConvergingToBottom)
+    XCTAssertTrue(latch.awaitsLiveInlineAppear)
     XCTAssertTrue(latch.isSuppressingUnpinReport)
 
-    canContinue = false
-    nextTurn()
-    XCTAssertFalse(latch.isConvergingToBottom, "継続条件が偽になれば収束を即時打ち切る")
+    latch.beginIntent(.streamReset)
+    XCTAssertFalse(latch.isConvergingToBottom, "streamReset 調停で下端収束を同期的に即時打ち切る")
+    XCTAssertFalse(latch.awaitsLiveInlineAppear, "streamReset 調停で進行中表示の出現待ちも即時解除する")
     XCTAssertFalse(latch.isSuppressingUnpinReport, "打ち切り後は離脱報告の抑止を解除する")
+    nextTurn()
     XCTAssertEqual(moves, 1, "打ち切り後は追加移動しない")
     XCTAssertEqual(settled, [], "打ち切り時は onSettled を呼ばない")
-    nextTurn()
-    XCTAssertEqual(moves, 1)
-    XCTAssertEqual(settled, [])
   }
 
   func testBottomConvergenceResetsStabilityWhenLayoutGeometryChanges() {
@@ -339,18 +337,24 @@ extension HarnessStreamNavigationAndKeyTests {
     awaitBottomConvergence(window, model)
     flush(window)
 
-    // ビューポート縮小収束中にログ展開が始まれば、レイアウト再描画を待たず継続条件喪失で即打ち切る
+    // ビューポート縮小収束中にログ展開が始まれば、調停により同期的に即打ち切る
+    let latch = try XCTUnwrap(model.scrollTracker(for: "s1").scrollLatch)
     layout.totalHeight = 220
     window.setContentSize(NSSize(width: 420, height: 220))
-    flush(window)
-    let latch = try XCTUnwrap(model.scrollTracker(for: "s1").scrollLatch)
-    XCTAssertTrue(latch.isConvergingToBottom, "前提: ビューポート縮小で下端収束中")
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return latch.isConvergingToBottom
+      },
+      timeout: Support.timeout, "前提: ビューポート縮小で下端収束中")
 
     let groupId = try XCTUnwrap(model.displayedItems.workGroups.last?.id)
     model.toggleLogExpanded(groupId)
     XCTAssertFalse(model.canAutoFollowBottom(in: "s1"), "展開精算中は自動追従をブロックする")
-    nextTurn()
-    XCTAssertFalse(latch.isConvergingToBottom, "継続条件の喪失で縮小収束を即時打ち切る")
+    XCTAssertFalse(latch.isConvergingToBottom, "ログ展開開始で縮小収束を同期的に即時打ち切る")
+    XCTAssertEqual(
+      model.sessionStates["s1"]?.layoutSettleRequest?.kind, .expand,
+      "展開精算待ちの状態を維持したままビューポート縮小へ進む")
 
     layout.topInsetHeight = 44
     pumpMain(

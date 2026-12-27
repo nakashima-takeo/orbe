@@ -1,5 +1,6 @@
 import SwiftUI
 
+@MainActor
 final class HarnessSessionScrollTracker {
   var visibleItemIDs: Set<String> = []
   var lastJumpedTurnIndex: Int?
@@ -9,12 +10,14 @@ final class HarnessSessionScrollTracker {
   weak var scrollLatch: BottomReachLatch?
 
   func resetForSessionSwitch() {
+    scrollLatch?.beginIntent(.streamReset)
     lastJumpedTurnIndex = nil
     isNearBottom = nil
     awaitsInitialBottomMeasurement = true
   }
 
   func resetForStreamClear() {
+    scrollLatch?.beginIntent(.streamReset)
     isPinnedToBottom = true
     lastJumpedTurnIndex = nil
     isNearBottom = nil
