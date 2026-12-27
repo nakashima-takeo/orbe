@@ -38,15 +38,17 @@ extension LinkDetector {
       case .invalid:
         return lastValidEnd ?? cursor
       case .suffix:
-        let suffixEnd = scanMailtoSuffixEnd(in: text, from: cursor, brackets: brackets)
         if let lastValidEnd, !isValidMailtoRecipient(segment.unicodeScalars) {
-          let trimmed = trimmingTrailingASCIIPunctuation(text[segStart..<suffixEnd])
-          if trimmed.endIndex <= cursor, isValidMailtoRecipient(trimmed.unicodeScalars) {
-            return suffixEnd
+          let trimmed = trimmingTrailingASCIIPunctuation(segment)
+          guard isValidMailtoRecipient(trimmed.unicodeScalars),
+            let suffixEnd = trailingPunctuationOnlySuffixEnd(
+              in: text, from: cursor, brackets: brackets)
+          else {
+            return lastValidEnd
           }
-          return lastValidEnd
+          return suffixEnd
         }
-        return suffixEnd
+        return scanMailtoSuffixEnd(in: text, from: cursor, brackets: brackets)
       case .comma:
         let trimmed = trimmingTrailingASCIIPunctuation(segment)
         let validAsEnd = isValidMailtoRecipient(trimmed.unicodeScalars)
@@ -190,6 +192,24 @@ extension LinkDetector {
     var brackets = brackets
     while end < text.endIndex {
       guard brackets.advance(text[end], nonASCIIBrackets: .none) else { break }
+      end = text.index(after: end)
+    }
+    return end
+  }
+
+  private static func trailingPunctuationOnlySuffixEnd(
+    in text: String, from start: String.Index, brackets: BracketDepths
+  ) -> String.Index? {
+    var end = start
+    while end < text.endIndex {
+      let character = text[end]
+      guard character.unicodeScalars.count == 1,
+        let firstScalar = character.unicodeScalars.first,
+        isTrailingPunctuation(firstScalar)
+      else {
+        var probe = brackets
+        return probe.advance(character, nonASCIIBrackets: .none) ? nil : end
+      }
       end = text.index(after: end)
     }
     return end

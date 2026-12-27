@@ -143,4 +143,16 @@ extension DecorTests {
       XCTAssertEqual(urls(input, schemes: schemes), expected, input)
     }
   }
+
+  func testMailtoInvalidSubsequentRecipientSuffixScalesLinearly() {
+    let schemes: LinkDetector.Schemes = [.web, .file, .mailto]
+    let repeated = String(repeating: "mailto:a@b.com,b@c:?", count: 2_000)
+    let expected = Array(repeating: "mailto:a@b.com", count: 1_999) + ["mailto:a@b.com,b@c"]
+    var detected: [String] = []
+    let elapsed = ContinuousClock().measure {
+      detected = urls(repeated, schemes: schemes)
+    }
+    XCTAssertEqual(detected, expected)
+    XCTAssertLessThan(elapsed, .seconds(1))
+  }
 }
