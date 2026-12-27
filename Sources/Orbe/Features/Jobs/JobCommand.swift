@@ -72,11 +72,8 @@ extension JobCommand {
     "\(JobEnvironmentName.artifacts.rawValue)=\(artifacts)"
   }
 
-  static func conversationEnvironment(artifacts: String, workspace: UUID) -> [String: String] {
-    [
-      JobEnvironmentName.artifacts.rawValue: artifacts,
-      JobEnvironmentName.workspace.rawValue: workspace.uuidString,
-    ]
+  static func conversationEnvironment(artifacts: String) -> [String: String] {
+    [JobEnvironmentName.artifacts.rawValue: artifacts]
   }
 
   func spec(outputFile: URL) throws(Unlaunchable) -> BackgroundProcess.Spec {

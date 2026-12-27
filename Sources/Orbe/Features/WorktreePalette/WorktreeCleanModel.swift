@@ -10,6 +10,7 @@ import Foundation
   private(set) var run: CleanRun?
   private(set) var runToken: CleanRunToken?
   private var settled: Set<String> = []
+  private var manuallyToggled: Set<String> = []
   private var retryFailureAnchor: (path: String, previous: Int)?
 
   var selectableRows: [CleanRow] { rows.filter { $0.group != .inUse && $0.isReady } }
@@ -28,9 +29,13 @@ import Foundation
     checked.formIntersection(ids)
     branchChoice = branchChoice.filter { ids.contains($0.key) }
     settled.formIntersection(ids)
-    for row in rows where row.isReady && !settled.contains(row.id) {
-      settled.insert(row.id)
-      if row.group == .safe { checked.insert(row.id) }
+    manuallyToggled.formIntersection(ids)
+    for row in rows where row.isReady {
+      if settled.insert(row.id).inserted && row.group == .safe {
+        checked.insert(row.id)
+      } else if row.group != .safe && !manuallyToggled.contains(row.id) {
+        checked.remove(row.id)
+      }
     }
     restoreCursor(anchor: anchor, previous: previous)
   }
@@ -262,6 +267,7 @@ import Foundation
   }
 
   private func setChecked(_ isOn: Bool, at rowID: String) {
+    manuallyToggled.insert(rowID)
     if isOn {
       checked.insert(rowID)
     } else {

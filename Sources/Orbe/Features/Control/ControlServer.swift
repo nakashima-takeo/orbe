@@ -223,7 +223,8 @@ final class ControlServer {
     let cwd = try p.optionalAbsolutePath("cwd")
     let command = try p.optionalString("command")
     return target.controlSpawn(
-      workspaceId: workspaceId, cwd: cwd, command: command, selects: selects
+      workspaceId: workspaceId, cwd: cwd, command: command, selects: selects,
+      openedByJob: p.fromJob
     ).map { ["tabId": $0] }
   }
 

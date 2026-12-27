@@ -87,7 +87,8 @@ final class AgentHookPathTests: OrbeTestCase {
         """.utf8
       ).write(to: script)
       let tabId = try control.target.controlSpawn(
-        workspaceId: nil, cwd: nil, command: "/bin/sh \(ShellWord.quoted(script.path))"
+        workspaceId: nil, cwd: nil, command: "/bin/sh \(ShellWord.quoted(script.path))",
+        openedByJob: false
       ).get()
       let tab = try XCTUnwrap(control.target.controlResolveTab(tabId))
 

@@ -14,7 +14,7 @@ extension UntrustedLink {
     return percentEncodedNonAuthority(raw).flatMap { URL(string: $0) }
   }
 
-  static func containsPercentEncodedNUL(_ encodedPath: String) -> Bool {
+  private static func containsPercentEncodedNUL(_ encodedPath: String) -> Bool {
     let bytes = Array(encodedPath.utf8)
     var index = 0
     while index < bytes.count {

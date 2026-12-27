@@ -15,6 +15,11 @@ extension LinkDetector {
     case percentLiteral
     case afterLiteral
     case trailingPunctuationAfterColon
+    case invalid
+
+    var isInDomainLiteral: Bool {
+      self == .bracketLiteral || self == .percentLiteral
+    }
   }
 
   static func scanMailtoBodyEnd(
@@ -34,7 +39,14 @@ extension LinkDetector {
         return lastValidEnd ?? cursor
       case .suffix:
         if let lastValidEnd, !isValidMailtoRecipient(segment.unicodeScalars) {
-          return lastValidEnd
+          let trimmed = trimmingTrailingASCIIPunctuation(segment)
+          guard isValidMailtoRecipient(trimmed.unicodeScalars),
+            let suffixEnd = trailingPunctuationOnlySuffixEnd(
+              in: text, from: cursor, brackets: brackets)
+          else {
+            return lastValidEnd
+          }
+          return suffixEnd
         }
         return scanMailtoSuffixEnd(in: text, from: cursor, brackets: brackets)
       case .comma:
@@ -73,12 +85,16 @@ extension LinkDetector {
     abortOnInvalid: Bool,
     schemes: Schemes
   ) -> MailtoSegmentStop {
-    if abortOnInvalid, schemeEnd(text, at: cursor, schemes: schemes) != nil {
-      return .invalid
-    }
     let segStart = cursor
     var state: MailtoDomainLiteralState = .beforeAt
     while cursor < text.endIndex {
+      if let nested = schemeEnd(text, at: cursor, schemes: schemes),
+        shouldStopMailto(
+          at: nested, cursor: cursor, in: text, state: state, brackets: brackets)
+      {
+        rewindOpenASCIIBrackets(in: text, from: segStart, cursor: &cursor, brackets: &brackets)
+        return .end
+      }
       let character = text[cursor]
       switch character {
       case ",": return .comma
@@ -90,20 +106,83 @@ extension LinkDetector {
           return .suffix
         }
       }
-      guard
-        brackets.advance(
-          character, allowsNonASCIIBrackets: false, allowsNonASCIIPunctuationInBrackets: false)
-      else {
+      guard brackets.advance(character, nonASCIIBrackets: .none) else {
         return .end
       }
-      if abortOnInvalid,
-        !advanceMailtoSegmentState(&state, in: text, at: cursor, segStart: segStart)
-      {
-        return .invalid
+      if !advanceMailtoSegmentState(&state, in: text, at: cursor, segStart: segStart) {
+        if abortOnInvalid {
+          return .invalid
+        }
+        state = .invalid
       }
       cursor = text.index(after: cursor)
     }
     return .end
+  }
+
+  private static func shouldStopMailto(
+    at nested: (body: String.Index, kind: SchemeKind),
+    cursor: String.Index,
+    in text: String,
+    state: MailtoDomainLiteralState,
+    brackets: BracketDepths
+  ) -> Bool {
+    guard nested.kind == .mailto else { return true }
+    guard !state.isInDomainLiteral else { return false }
+    guard isMailtoDomainContinuation(in: text, at: cursor, state: state) else {
+      return true
+    }
+    return hasStandaloneMailtoBody(in: text, at: nested.body, brackets: brackets)
+  }
+
+  private static func isMailtoDomainContinuation(
+    in text: String,
+    at cursor: String.Index,
+    state: MailtoDomainLiteralState
+  ) -> Bool {
+    guard state == .plainDomain, cursor > text.startIndex else { return false }
+    let prevByte = text.utf8[text.utf8.index(before: cursor)]
+    if prevByte == 0x40 { return true }
+    guard prevByte >= 0x80 else { return false }
+    let prevChar = text[text.index(before: cursor)]
+    return prevChar.isLetter || prevChar.isNumber
+  }
+
+  private static func hasStandaloneMailtoBody(
+    in text: String, at body: String.Index, brackets: BracketDepths
+  ) -> Bool {
+    var cursor = body
+    var sawQuery = false
+    while cursor < text.endIndex {
+      let character = text[cursor]
+      guard character.unicodeScalars.count == 1,
+        let firstScalar = character.unicodeScalars.first,
+        isTrailingPunctuation(firstScalar)
+      else {
+        break
+      }
+      if !sawQuery {
+        if firstScalar == "," || firstScalar == ";" { return false }
+        if firstScalar == "?" { sawQuery = true }
+      }
+      cursor = text.index(after: cursor)
+    }
+    guard cursor < text.endIndex else { return false }
+    var probe = brackets
+    return probe.advance(text[cursor], nonASCIIBrackets: .none)
+  }
+
+  private static func rewindOpenASCIIBrackets(
+    in text: String,
+    from segStart: String.Index,
+    cursor: inout String.Index,
+    brackets: inout BracketDepths
+  ) {
+    while cursor > segStart {
+      let previous = text.index(before: cursor)
+      guard brackets.rewindOpenASCIIBracket(text[previous]) else { break }
+      cursor = previous
+    }
   }
 
   private static func scanMailtoSuffixEnd(
@@ -112,10 +191,25 @@ extension LinkDetector {
     var end = start
     var brackets = brackets
     while end < text.endIndex {
-      guard
-        brackets.advance(
-          text[end], allowsNonASCIIBrackets: false, allowsNonASCIIPunctuationInBrackets: false)
-      else { break }
+      guard brackets.advance(text[end], nonASCIIBrackets: .none) else { break }
+      end = text.index(after: end)
+    }
+    return end
+  }
+
+  private static func trailingPunctuationOnlySuffixEnd(
+    in text: String, from start: String.Index, brackets: BracketDepths
+  ) -> String.Index? {
+    var end = start
+    while end < text.endIndex {
+      let character = text[end]
+      guard character.unicodeScalars.count == 1,
+        let firstScalar = character.unicodeScalars.first,
+        isTrailingPunctuation(firstScalar)
+      else {
+        var probe = brackets
+        return probe.advance(character, nonASCIIBrackets: .none) ? nil : end
+      }
       end = text.index(after: end)
     }
     return end
@@ -127,6 +221,7 @@ extension LinkDetector {
     at cursor: String.Index,
     segStart: String.Index
   ) -> Bool {
+    guard state != .invalid else { return false }
     let scalars = text.unicodeScalars
     let nextCursor = text.index(after: cursor)
     var scalarIndex = cursor
@@ -147,7 +242,7 @@ extension LinkDetector {
         state = mailtoDomainLiteralState(in: scalars, afterAt: scalars.index(after: scalarIndex))
       case ":":
         switch state {
-        case .beforeAt: return false
+        case .beforeAt, .invalid: return false
         case .bracketLiteral, .percentLiteral: break
         case .plainDomain, .afterLiteral: state = .trailingPunctuationAfterColon
         case .trailingPunctuationAfterColon: break

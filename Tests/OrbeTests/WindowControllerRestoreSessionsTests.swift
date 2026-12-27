@@ -43,7 +43,8 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
     wc.sessionLog.record(try closed("b-1", rootPath: "/tmp/bg", cwd: "/tmp/bg/src"))
     wc.sessionLog.record(try closed("m-1", rootPath: "/tmp/main"))
 
-    let rows = try results(wc.controlRestoreSessions(sessionIds: ["b-1", "m-1"]))
+    let rows = try results(
+      wc.controlRestoreSessions(sessionIds: ["b-1", "m-1"], openedByJob: false))
 
     XCTAssertEqual(rows.map { $0["status"] as? String }, ["restored", "restored"])
     XCTAssertEqual(workspaceUUID(rows[0]["workspaceId"]), wc.workspaces[1].id)
@@ -62,7 +63,7 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
     XCTAssertTrue(wc.model.contentIsEmpty, "前提: 前面 WS は空表示")
     wc.sessionLog.record(try closed("m-1", rootPath: "/tmp/main"))
 
-    _ = try results(wc.controlRestoreSessions(sessionIds: ["m-1"]))
+    _ = try results(wc.controlRestoreSessions(sessionIds: ["m-1"], openedByJob: false))
 
     let tab = try XCTUnwrap(wc.current.tabs.first)
     XCTAssertTrue(wc.current.selectedTab === tab)
@@ -77,7 +78,7 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
     let wc = try restore()
     wc.sessionLog.record(try closed("n-1", rootPath: "/tmp/new", name: "newws"))
 
-    let rows = try results(wc.controlRestoreSessions(sessionIds: ["n-1"]))
+    let rows = try results(wc.controlRestoreSessions(sessionIds: ["n-1"], openedByJob: false))
 
     XCTAssertEqual(wc.regularWorkspaces.count, 3)
     let created = try XCTUnwrap(wc.workspaces.last)
@@ -96,7 +97,7 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
       AgentHookReport(agent: "claude", state: "idle", sessionId: "live-1"))
 
     let rows = try results(
-      wc.controlRestoreSessions(sessionIds: ["m-1", "m-1", "live-1", "nope"]))
+      wc.controlRestoreSessions(sessionIds: ["m-1", "m-1", "live-1", "nope"], openedByJob: false))
 
     XCTAssertEqual(
       rows.map { $0["status"] as? String },
@@ -104,7 +105,8 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
       "同一リクエスト内の重複は 2 枚目が already-present・live の id も already-present・ログに無い id は unknown")
     XCTAssertEqual(wc.current.tabs.count, 2, "1 枚だけ足す")
     XCTAssertEqual(
-      try results(wc.controlRestoreSessions(sessionIds: ["m-1"])).first?["status"] as? String,
+      try results(wc.controlRestoreSessions(sessionIds: ["m-1"], openedByJob: false)).first?[
+        "status"] as? String,
       "already-present", "再実行は already-present（休眠チケットも present）")
   }
 }

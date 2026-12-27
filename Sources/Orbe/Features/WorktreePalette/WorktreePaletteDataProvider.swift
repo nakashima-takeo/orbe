@@ -12,7 +12,7 @@ final class WorktreePaletteDataProvider {
   let viewer: GitHubViewer
   var openListsRoot: String?
 
-  var branchPRFetches: [String: BranchPRState] = [:]
+  var branchPRFetches: [GitHubBranchRef: BranchPRFetchState] = [:]
   var worktreeStatuses: [String: WorktreeStatusState] = [:]
   var statusGeneration = 0
   var cleanProbes: [String: WorktreeCleanPostPruneProbe]?
