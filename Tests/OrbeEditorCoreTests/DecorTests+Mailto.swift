@@ -99,4 +99,29 @@ extension DecorTests {
       XCTAssertEqual(urls(input, schemes: schemes), expected, input)
     }
   }
+
+  func testMailtoSeparatesNestedMailtoOutsideDomainPositionAndAllowsPunctuationLocalStart() {
+    let schemes: LinkDetector.Schemes = [.web, .file, .mailto]
+    let cases: [(String, [String])] = [
+      (
+        "mailto:help@example.org:mailto:!ops@example.org",
+        ["mailto:help@example.org", "mailto:!ops@example.org"]
+      ),
+      (
+        "mailto:help@example.org(mailto:!ops@example.org)",
+        ["mailto:help@example.org", "mailto:!ops@example.org"]
+      ),
+      ("mailto:help@example.org:mailto:?subject=hi", ["mailto:help@example.org"]),
+      ("mailto:help@example.org!mailto: 詳細", ["mailto:help@example.org"]),
+      ("mailto:admin@mailto:,foo", ["mailto:admin@mailto"]),
+      (
+        "mailto:admin@mailto:;https://example.org/help",
+        ["mailto:admin@mailto", "https://example.org/help"]
+      ),
+      ("mailto:admin@mailto:!ops@example.org", ["mailto:!ops@example.org"]),
+    ]
+    for (input, expected) in cases {
+      XCTAssertEqual(urls(input, schemes: schemes), expected, input)
+    }
+  }
 }

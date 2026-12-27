@@ -77,6 +77,19 @@ extension HarnessMarkdownLinkTests {
       webLinks(in: "mailto:a@example.org,admin@mailto: 詳細"),
       ["mailto:a@example.org,admin@mailto → mailto:a@example.org,admin@mailto"])
     XCTAssertEqual(localPaths(in: "mailto:a@example.org,admin@mailto: 詳細"), [])
+
+    XCTAssertEqual(
+      webLinks(in: "mailto:help@example.org:mailto:!ops@example.org"),
+      [
+        "mailto:help@example.org → mailto:help@example.org",
+        "mailto:!ops@example.org → mailto:!ops@example.org",
+      ])
+    XCTAssertEqual(localPaths(in: "mailto:help@example.org:mailto:!ops@example.org"), [])
+
+    XCTAssertEqual(
+      webLinks(in: "mailto:help@example.org!mailto: 詳細"),
+      ["mailto:help@example.org → mailto:help@example.org"])
+    XCTAssertEqual(localPaths(in: "mailto:help@example.org!mailto: 詳細"), [])
   }
 
   func testMailtoPrefixNoteStopsBeforeFollowingScheme() {

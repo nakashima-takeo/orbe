@@ -82,7 +82,8 @@ extension LinkDetector {
     var state: MailtoDomainLiteralState = .beforeAt
     while cursor < text.endIndex {
       if let nested = schemeEnd(text, at: cursor, schemes: schemes),
-        shouldStopMailto(at: nested, in: text, state: state)
+        shouldStopMailto(
+          at: nested, cursor: cursor, segStart: segStart, in: text, state: state)
       {
         rewindOpenASCIIBrackets(in: text, from: segStart, cursor: &cursor, brackets: &brackets)
         return .end
@@ -114,11 +115,16 @@ extension LinkDetector {
 
   private static func shouldStopMailto(
     at nested: (body: String.Index, kind: SchemeKind),
+    cursor: String.Index,
+    segStart: String.Index,
     in text: String,
     state: MailtoDomainLiteralState
   ) -> Bool {
     guard nested.kind == .mailto else { return true }
     guard !state.isInDomainLiteral else { return false }
+    guard cursor > segStart, text.utf8[text.utf8.index(before: cursor)] == 0x40 else {
+      return true
+    }
     return hasStandaloneMailtoBody(in: text, at: nested.body)
   }
 
@@ -130,11 +136,10 @@ extension LinkDetector {
     switch character {
     case ",", ";": return false
     default:
-      if let firstScalar = character.unicodeScalars.first {
-        if firstScalar == "?" || firstScalar == "#" { return false }
-        if character.unicodeScalars.count == 1, isTrailingPunctuation(firstScalar) {
-          return false
-        }
+      if let firstScalar = character.unicodeScalars.first,
+        firstScalar == "?" || firstScalar == "#"
+      {
+        return false
       }
     }
     var probe = BracketDepths()
