@@ -322,6 +322,7 @@ extension HarnessDiffAndMarkdownTests {
       ])
     XCTAssertTrue(adjRuns.plainText.contains("https://example.org/a> "))
     try assertImageAltLinkNodeSuppression()
+    try assertNestedAutolinkSuppression()
   }
 
   private func assertImageAltLinkNodeSuppression() throws {
@@ -366,5 +367,20 @@ extension HarnessDiffAndMarkdownTests {
         ])
       ],
       "通常 HTML タグは終端として扱い URL と後続平文を一致させる")
+  }
+
+  private func assertNestedAutolinkSuppression() throws {
+    let outer = try XCTUnwrap(URL(string: "https://b.example"))
+    let span = HarnessMarkdownLinkSpan(link: .web(outer), id: 0)
+    func expect(_ markdown: String, _ text: String, _ link: HarnessMarkdownLinkSpan? = nil) {
+      let run = HarnessMarkdownInlineRun(text, link: link)
+      XCTAssertEqual(HarnessMarkdown.blocks(markdown), [.paragraph(runs: [run])], markdown)
+    }
+    expect("[<https://a.example>](https://b.example)", "https://a.example", span)
+    expect("[<https://a.example>](javascript:alert(1))", "https://a.example")
+    expect("[前 <https://a.example> 後](https://b.example)", "前 https://a.example 後", span)
+    expect("[前 <https://a.example> 後](javascript:alert(1))", "前 https://a.example 後")
+    expect("[<mailto:a@example.org>](https://b.example)", "mailto:a@example.org", span)
+    expect("[<mailto:a@example.org>](javascript:alert(1))", "mailto:a@example.org")
   }
 }
