@@ -61,8 +61,8 @@ struct FakeACPConfig {
   var efforts: [String: FakeModelEfforts] = [:]
   var cliEffort: String?
   var rejectedEffort: String?
-  var optionsDelay: TimeInterval = 0
-  var effortDelay: TimeInterval = 0
+  var optionsHang = false
+  var effortGatePath: String?
 
   static func parse(_ arguments: [String]) -> FakeACPConfig {
     var config = FakeACPConfig()
@@ -129,8 +129,8 @@ struct FakeACPConfig {
         } ?? [:]
     case "--cli-effort": cliEffort = nextValue()
     case "--reject-effort": rejectedEffort = nextValue()
-    case "--options-delay": optionsDelay = nextValue().flatMap(TimeInterval.init) ?? 0
-    case "--effort-delay": effortDelay = nextValue().flatMap(TimeInterval.init) ?? 0
+    case "--options-hang": optionsHang = true
+    case "--effort-gate": effortGatePath = nextValue()
     default: break
     }
   }

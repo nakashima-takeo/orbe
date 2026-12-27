@@ -1,0 +1,130 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+extension HarnessEffortTests {
+  func testManualSwitchStartsWithTheDefaultOfTheDestinationAndDropsThePendingEffort() throws {
+    for destination in [Support.fake(.claude, Self.large), Support.fake(.codex, Self.large)] {
+      try setDefault("medium", destination.kind, model: destination.model)
+      requests.clear()
+      let hub = try openConversation()
+      try whileRunningTurn(in: hub) { try select("low", in: hub) }
+
+      try switchManually(to: destination, in: hub)
+      runTurn(in: hub)
+
+      XCTAssertEqual(sentEfforts(), ["medium"], "\(destination)")
+      try verifyUsesDefault(of: destination, in: hub)
+    }
+  }
+
+  func testAutomaticHandoffStartsWithTheDefaultOfTheDestination() throws {
+    for destination in [Support.fake(.claude, Self.large), Support.fake(.codex, Self.large)] {
+      try setDefault("medium", destination.kind, model: destination.model)
+      requests.clear()
+      let hub = try openConversation()
+      HarnessFallbackWorld(chain: [Support.fake(.claude), destination]).install(on: hub)
+      try select("low", in: hub)
+
+      runTurn(in: hub, "!prompt-error-on claude/fake-small -32003 {}\n!say x")
+
+      XCTAssertEqual(sentEfforts(), ["low", "medium"], "\(destination)")
+      try verifyUsesDefault(of: destination, in: hub)
+    }
+  }
+
+  func testSwitchingToAModelWithoutDefaultReturnsToTheCLISetting() throws {
+    runtime.effortCatalog.recordFetched(
+      [
+        Self.large: HarnessEffortCandidates(
+          options: [HarnessEffortOption(value: "medium", detail: nil)], recommended: "medium")
+      ], for: .codex)
+    struct Case {
+      let kind: HarnessAgentKind
+      var arguments: [String] = []
+      var queries = 1
+      var restored = HarnessEffortTests.cliSetting
+    }
+    let cases = [
+      Case(kind: .claude), Case(kind: .codex),
+      Case(kind: .codex, arguments: ["--cli-effort", "xhigh"], restored: "medium"),
+      Case(kind: .agy, queries: 0),
+    ]
+    for item in cases {
+      let hub = try openConversation(item.kind, launcher: launcher(item.arguments))
+      runTurn(in: hub)
+      try select("low", in: hub)
+      requests.clear()
+
+      try switchModel(to: Self.large, in: hub)
+
+      let queries = requests.all.filter { $0["method"]?.stringValue == "session/options" }
+      XCTAssertEqual(queries.count, item.queries, "\(item)")
+      XCTAssertEqual(sentEfforts(), [item.restored], "\(item)")
+      XCTAssertEqual(try savedEffort(of: hub), item.restored, "\(item)")
+      if item.kind == .claude {
+        let options = queries.first?["params"]?["_meta"]?["claudeCode"]?["options"]
+        XCTAssertEqual(options?["model"]?.stringValue, Self.large, "切替先のモデルの設定を問い合わせる")
+      }
+    }
+  }
+
+  func testInterruptingTheCLISettingQueryKeepsTheReportedEffortAndCompletesTheSwitch() throws {
+    let hub = try openConversation(launcher: launcher(["--options-hang"]))
+    runTurn(in: hub)
+    try select("xhigh", in: hub)
+    var result: HarnessSetModelResult?
+    Task { @MainActor in result = await hub.setModel(Self.large, origin: .manual) }
+    pumpMain(until: { hub.hasRunningTurn }, timeout: Support.timeout, "中断できる状態")
+
+    _ = hub.interrupt()
+    pumpMain(until: { result != nil }, timeout: Support.timeout)
+
+    XCTAssertEqual(result, .switched(Self.large))
+    XCTAssertFalse(hub.hasRunningTurn)
+    XCTAssertEqual(sentEfforts(), ["xhigh"])
+    runTurn(in: hub)
+    XCTAssertEqual(usedEfforts(in: hub).last, "medium", "CLI が切替先のモデルに選んだ値で続ける")
+    XCTAssertEqual(try savedEffort(of: hub), "medium")
+  }
+
+  func testConfirmingTheCurrentModelReturnsToItsDefaultWithoutRecordingASwitch() throws {
+    try setDefault("medium")
+    let hub = try openConversation()
+    try whileRunningTurn(in: hub) { try select("low", in: hub) }
+
+    XCTAssertEqual(try Support.awaitMain { await hub.restoreDefaultEffort() }, .changed)
+    XCTAssertEqual(try savedEffort(of: hub), "medium")
+    XCTAssertEqual(sentEfforts(), ["medium"], "使用中の値が既定と同じなら送り直さない")
+
+    try select("low", in: hub)
+    XCTAssertEqual(try Support.awaitMain { await hub.restoreDefaultEffort() }, .changed)
+    runTurn(in: hub)
+    XCTAssertEqual(usedEfforts(in: hub).last, "medium")
+    XCTAssertFalse(
+      hub.entries(forSession: "s1").contains { if case .model = $0 { true } else { false } })
+  }
+
+  private func verifyUsesDefault(
+    of destination: HarnessFallbackCandidate, in hub: HarnessHub
+  ) throws {
+    let session = hub.sessionSnapshot(id: "s1")
+    XCTAssertEqual(session?.kind, destination.kind)
+    XCTAssertEqual(session?.model, destination.model)
+    XCTAssertEqual(usedEfforts(in: hub).last, "medium", "\(destination)")
+    XCTAssertEqual(try savedEffort(of: hub), "medium", "\(destination)")
+  }
+
+  private func switchManually(to destination: HarnessFallbackCandidate, in hub: HarnessHub) throws {
+    guard destination.kind != .claude else {
+      return try switchModel(to: destination.model, in: hub)
+    }
+    XCTAssertEqual(
+      try Support.awaitMain {
+        await hub.handoffRoot(
+          to: destination.kind, model: .explicit(destination.model), origin: .manual)
+      }, .switched(kind: destination.kind, model: destination.model))
+  }
+}

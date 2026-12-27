@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 struct FakeModelEfforts: Decodable {
@@ -83,9 +84,8 @@ extension FakeACPServer {
     if let effort = effortOfCLISettings(for: model) {
       options.append(effortOption(model: model, current: effort))
     }
-    respond(after: config.optionsDelay) { [self] in
-      sendResult(id: id, result: ["configOptions": options])
-    }
+    guard !config.optionsHang else { return }
+    sendResult(id: id, result: ["configOptions": options])
   }
 
   var supportsSessionOptions: Bool { !config.efforts.isEmpty && config.cliStyle != .agy }
@@ -127,7 +127,7 @@ extension FakeACPServer {
 
   private func setEffort(_ value: String, id: Any, session: FakeSession) {
     let values = effortValues(of: currentModel(of: session))
-    respond(after: config.effortDelay) { [self] in
+    afterEffortGate { [self] in
       guard values.contains(value), value != config.rejectedEffort else {
         sendError(id: id, code: -32602, message: "unknown effort: \(value)")
         return
@@ -140,9 +140,12 @@ extension FakeACPServer {
     }
   }
 
-  private func respond(after delay: TimeInterval, _ body: @escaping () -> Void) {
-    guard delay > 0 else { return body() }
-    DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: body)
+  private func afterEffortGate(_ body: @escaping () -> Void) {
+    guard let path = config.effortGatePath else { return body() }
+    DispatchQueue.global().async {
+      while access(path, F_OK) != 0 { usleep(2_000) }
+      body()
+    }
   }
 
   private func effortValues(of model: String) -> [String] {
