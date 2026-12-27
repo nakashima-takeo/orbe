@@ -7,20 +7,30 @@ enum StatusTabLayout {
 
   static func isGroup(_ range: Range<Int>) -> Bool { range.count >= 2 }
 
-  struct Accessories {
+  struct Row {
+    let segments: [Range<Int>]
+    let jobStart: Int
     let plusSegment: Int?
-    let trailingWidth: CGFloat
+    let worktreeWidth: CGFloat
+    let available: CGFloat
+
+    var cellsRoom: CGFloat {
+      let gaps = Chrome.tabGap * CGFloat(segments.count)
+      let bars = DSSegmentBar.width * CGFloat(segments.filter(StatusTabLayout.isGroup).count)
+      let plus = plusSegment == nil ? 0 : DSSegmentPlus.width
+      return available - gaps - worktreeWidth - bars - plus
+    }
   }
 
-  static func widths(
-    naturals: [CGFloat], segments: [Range<Int>], available: CGFloat, accessories: Accessories
-  ) -> [CGFloat] {
-    let capped = naturals.map { min(max($0, Chrome.tabMinWidth), Chrome.tabMaxWidth) }
+  struct CellSize {
+    let natural: CGFloat
+    let floor: CGFloat
+  }
+
+  static func widths(_ cells: [CellSize], in row: Row) -> [CGFloat] {
+    let capped = cells.map { min(max($0.natural, $0.floor), Chrome.tabMaxWidth) }
     guard !capped.isEmpty else { return [] }
-    let gaps = Chrome.tabGap * CGFloat(segments.count)
-    let bars = DSSegmentBar.width * CGFloat(segments.filter(isGroup).count)
-    let plus = accessories.plusSegment == nil ? 0 : DSSegmentPlus.width
-    let room = available - gaps - accessories.trailingWidth - bars - plus
+    let room = row.cellsRoom
     if capped.reduce(0, +) <= room { return capped }
 
     var result = capped
@@ -34,8 +44,8 @@ enum StatusTabLayout {
       var changed = false
       for i in result.indices where !frozen[i] {
         let w = capped[i] * scale
-        if w < Chrome.tabMinWidth {
-          result[i] = Chrome.tabMinWidth
+        if w < cells[i].floor {
+          result[i] = cells[i].floor
           frozen[i] = true
           changed = true
         } else {
@@ -67,21 +77,26 @@ enum StatusTabLayout {
   struct Geometry {
     let cells: [CellFrame]
     let segments: [SegmentFrame]
-    var rowEnd: CGFloat { segments.last?.maxX ?? 0 }
+    let jobStart: Int
+    let width: CGFloat
+    func side(ofSegment s: Int) -> ArraySlice<SegmentFrame> {
+      s < jobStart ? segments[..<jobStart] : segments[jobStart...]
+    }
     func segment(containing i: Int) -> SegmentFrame {
       guard let seg = segments.first(where: { $0.range.contains(i) }) else {
         preconditionFailure("cell \(i) belongs to no segment")
       }
       return seg
     }
-    var count: Int { cells.count }
   }
 
-  static func geometry(widths: [CGFloat], segments: [Range<Int>], plusSegment: Int?) -> Geometry {
+  static func geometry(widths: [CGFloat], in row: Row) -> Geometry {
+    let slack = row.cellsRoom - widths.reduce(0, +)
     var cells: [CellFrame] = []
     var segs: [SegmentFrame] = []
     var x: CGFloat = 0
-    for (s, r) in segments.enumerated() {
+    for (s, r) in row.segments.enumerated() {
+      if s == row.jobStart { x += row.worktreeWidth + max(0, slack) + Chrome.tabGap }
       let group = isGroup(r)
       let x0 = x
       if group { x += DSSegmentBar.width }
@@ -91,11 +106,13 @@ enum StatusTabLayout {
         x += w
       }
       let cellsMaxX = x
-      if s == plusSegment { x += DSSegmentPlus.width }
+      if s == row.plusSegment { x += DSSegmentPlus.width }
       segs.append(
         SegmentFrame(range: r, x: x0, width: x - x0, cellsMaxX: cellsMaxX, isGroup: group))
       x += Chrome.tabGap
     }
-    return Geometry(cells: cells, segments: segs)
+    return Geometry(
+      cells: cells, segments: segs, jobStart: row.jobStart,
+      width: row.available - min(0, slack))
   }
 }

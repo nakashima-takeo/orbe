@@ -1,4 +1,5 @@
 import Foundation
+import OrbeJobCore
 
 extension HarnessSessionState {
   var isWorkingState: Bool {
@@ -36,6 +37,13 @@ extension HarnessSessionState {
 }
 
 extension HarnessHub {
+  var originEnvironment: [String: String] {
+    switch origin {
+    case .manual: [:]
+    case .job: [JobEnvironmentName.workspace.rawValue: workspaceId.uuidString]
+    }
+  }
+
   var sessions: [HarnessSessionSnapshot] {
     sessionList.map { session in
       session.snapshot(hasPermission: inquiryQueue.hasPermission(forSession: session.id))

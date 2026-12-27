@@ -67,7 +67,9 @@ final class HarnessACPConnection: @unchecked Sendable {
       environment: options.environment,
       timing: options.timing,
       isSuspended: options.processRecorder != nil,
-      addedEnvironment: options.processRecorder?.environment ?? [:]
+      addedEnvironment: options.addedEnvironment.merging(
+        options.processRecorder?.environment ?? [:]
+      ) { $1 }
     )
     let process = try HarnessProcess.launch(spec, queue: ioQueue)
     let conn = HarnessACPConnection(

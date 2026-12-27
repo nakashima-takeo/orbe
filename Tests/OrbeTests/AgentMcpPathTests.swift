@@ -87,7 +87,7 @@ final class AgentMcpPathTests: OrbeTestCase {
     ).write(to: script)
     let tabId = try control.target.controlSpawn(
       workspaceId: background.id, cwd: nil, command: "/bin/sh \(ShellWord.quoted(script.path))",
-      selects: false
+      selects: false, openedByJob: false
     ).get()
     var injected: [String: String] = [:]
     OrbeRuntimeEnv.inject(into: &injected, tabId: tabId)

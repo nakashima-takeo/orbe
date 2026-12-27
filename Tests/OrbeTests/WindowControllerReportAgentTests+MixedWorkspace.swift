@@ -28,7 +28,9 @@ extension WindowControllerReportAgentTests {
     let wc = WindowController()
     let workspace = try XCTUnwrap(wc.workspaces.first { $0.name == "mixed" })
     workspace.lastUsedAt = Date(timeIntervalSinceReferenceDate: 9_000)
-    let tabId = try wc.controlSpawn(workspaceId: workspace.id, cwd: nil, command: nil).get()
+    let tabId = try wc.controlSpawn(
+      workspaceId: workspace.id, cwd: nil, command: nil, openedByJob: false
+    ).get()
     let live = try XCTUnwrap(wc.controlResolveTab(tabId))
 
     XCTAssertFalse(wc.current === workspace)
@@ -126,7 +128,8 @@ extension WindowControllerReportAgentTests {
     XCTAssertTrue(try live().dormant, "前提: 配下のタブを一度も起こしていない")
     wc.flushChrome()
 
-    _ = try wc.controlSpawn(workspaceId: sleeping.id, cwd: nil, command: nil).get()
+    _ = try wc.controlSpawn(workspaceId: sleeping.id, cwd: nil, command: nil, openedByJob: false)
+      .get()
     wc.flushChrome()
 
     XCTAssertFalse(try live().dormant, "素シェル 1 枚の起床で行の減光が解ける")

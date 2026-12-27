@@ -32,7 +32,7 @@ extension WindowControllerControlTests {
       [tabbed("main"), tabbed("mixed", tabs: [agentTab("sleeping")])])
     let mixedId = try XCTUnwrap(workspaceUUID(row(wc, name: "mixed")?["id"]))
 
-    _ = try wc.controlSpawn(workspaceId: mixedId, cwd: nil, command: nil).get()
+    _ = try wc.controlSpawn(workspaceId: mixedId, cwd: nil, command: nil, openedByJob: false).get()
 
     let mixed = try XCTUnwrap(row(wc, name: "mixed"))
     XCTAssertEqual(mixed["active"] as? Bool, false, "前面 workspace は奪わない")
