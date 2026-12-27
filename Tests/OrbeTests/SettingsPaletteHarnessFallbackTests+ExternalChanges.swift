@@ -69,7 +69,7 @@ extension SettingsPaletteHarnessFallbackTests {
     let gemini = HarnessFallbackCandidate(kind: .agy, model: "gemini", note: "調査")
 
     try store.setGlobalFallbackPriority([gemini])
-    XCTAssertFalse(render.onRight(), "右矢印は検索欄のカーソル移動に使用する")
+    XCTAssertFalse(render.onRight(), "任意 ID を追加する行からは effort の一覧を開かない")
     render.onActivate()
 
     XCTAssertEqual(render.query, "")
