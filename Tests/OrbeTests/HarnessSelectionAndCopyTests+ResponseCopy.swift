@@ -1,0 +1,232 @@
+import AppKit
+import SwiftUI
+import XCTest
+
+@testable import Orbe
+
+private struct CopyEndingCase {
+  let label: String
+  let anchor: String
+  let markdown: String
+}
+
+extension HarnessSelectionAndCopyTests {
+  func testOverhangingResponseCopyButtonCopiesRawMarkdownForAllEndingsAndZoom() throws {
+    enableSwiftUIAccessibility()
+    let cases = Self.responseCopyCases
+    let model = makeResponseCopyStreamModel(cases: cases)
+
+    for percent in [100, 150] {
+      let window = mountStreamOffscreen(
+        model, zoom: HarnessTextZoom(percent: percent), size: NSSize(width: 720, height: 960))
+      defer { window.contentView = nil }
+
+      let buttons = try responseCopyButtonFrames(in: window)
+      XCTAssertEqual(buttons.count, cases.count)
+      for (item, buttonFrame) in zip(cases, buttons) {
+        try assertOverhangingCopy(
+          item, buttonFrame: buttonFrame, percent: percent, in: window)
+      }
+      if percent == 100 {
+        try assertCodeBlockCopyDoesNotOverlapResponseCopy(
+          responseButtonFrame: buttons[1], in: window)
+      }
+    }
+  }
+
+  func testResponseCopyOverhangDoesNotStealClicksFromFollowingRow() throws {
+    enableSwiftUIAccessibility()
+    let raw = "直後に作業まとめ行が続く回答です。"
+    let model = HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), cwd: "/Users/demo",
+      sessions: [DesignSceneFixtures.harnessLiveSession("s1", seq: 1, state: .idle)],
+      entriesBySession: [
+        "s1": [
+          .message(text: raw),
+          .tool(
+            HarnessToolEntry(
+              id: "row-after", title: "swift test --filter Spacing", kind: "execute",
+              status: .completed, content: [], output: "Executed 4 tests")),
+        ]
+      ])
+    let groupId = try XCTUnwrap(model.displayedItems.workGroups.first?.id)
+    let window = mountStreamOffscreen(
+      model, zoom: HarnessTextZoom(), size: NSSize(width: 720, height: 480))
+    defer { window.contentView = nil }
+
+    let answerView = try XCTUnwrap(streamTextViews(in: window).first { $0.string.contains(raw) })
+    let insideAnswer = answerView.convert(
+      NSPoint(x: answerView.bounds.midX, y: answerView.bounds.midY), to: nil)
+    let rowButton = try XCTUnwrap(
+      try accessibilityNodes(in: window).first {
+        $0.role == .button
+          && [$0.label, $0.title].compactMap { $0 }.joined(separator: " ")
+            .contains("swift test --filter Spacing")
+      })
+    let rowPoint = window.convertPoint(
+      fromScreen: NSPoint(x: rowButton.frame.midX, y: rowButton.frame.midY))
+
+    AppPasteboard.current.clearContents()
+    moveStreamPointer(to: insideAnswer, in: window)
+    moveStreamPointer(to: rowPoint, in: window)
+    deliverClick(at: rowPoint, in: window)
+    flush(window)
+
+    XCTAssertTrue(model.isLogExpanded(groupId), "回答直後の作業まとめ行をクリックして展開できる")
+    XCTAssertNil(AppPasteboard.current.string(forType: .string), "次の行のクリックで回答コピーが誤発火しない")
+  }
+
+  private static let responseCopyCases: [CopyEndingCase] = [
+    CopyEndingCase(
+      label: "sentence", anchor: "最終行の文章です。",
+      markdown: "文で終わる回答です。\n\n最終行の文章です。"),
+    CopyEndingCase(
+      label: "code", anchor: "swift build",
+      markdown: "コードで終わる回答です。\n\n```\nswift build --build-tests\n```"),
+    CopyEndingCase(
+      label: "table", anchor: "128",
+      markdown:
+        "表で終わる回答です。\n\n| 項目 | 値 |\n| --- | ---: |\n| テスト | 12 |\n| 実行 | 128 |"),
+  ]
+
+  private func makeResponseCopyStreamModel(cases: [CopyEndingCase]) -> HarnessStreamModel {
+    HarnessStreamModel.preview(
+      screenMode: .stream(banner: nil), cwd: "/Users/demo",
+      sessions: [DesignSceneFixtures.harnessLiveSession("s1", seq: 1, state: .idle)],
+      entriesBySession: [
+        "s1": [
+          .message(text: cases[0].markdown),
+          .outcome(
+            .completed(
+              waits: [], reportedTo: nil, held: false,
+              meta: HarnessTurnMeta(kind: .claude, model: "claude-opus-4-6", durationMs: 12_000))),
+          .message(text: cases[1].markdown),
+          .tool(
+            HarnessToolEntry(
+              id: "c1", title: "swift test", kind: "execute", status: .completed, content: [],
+              output: "ok")),
+          .message(text: cases[2].markdown),
+          .model(
+            HarnessModelEntry(
+              result: .switched, requested: "claude-opus-4-6", current: "claude-opus-4-6",
+              options: [], error: nil)),
+        ]
+      ])
+  }
+
+  private func assertOverhangingCopy(
+    _ item: CopyEndingCase, buttonFrame: NSRect, percent: Int, in window: OrbeWindowFake
+  ) throws {
+    let anchorView = try XCTUnwrap(
+      streamTextViews(in: window).first { $0.string.contains(item.anchor) })
+    let insidePoint = anchorView.convert(
+      NSPoint(x: anchorView.bounds.midX, y: anchorView.bounds.midY), to: nil)
+    let overhangClick = window.convertPoint(
+      fromScreen: NSPoint(x: buttonFrame.midX, y: buttonFrame.minY + 2))
+    XCTAssertLessThan(
+      overhangClick.y, blockBottomY(of: anchorView),
+      "\(percent)% \(item.label): 回答の下端より外へはみ出した位置を押す")
+
+    AppPasteboard.current.clearContents()
+    moveStreamPointer(to: insidePoint, in: window)
+    moveStreamPointer(to: overhangClick, in: window)
+    deliverClick(at: overhangClick, in: window)
+    flush(window)
+    XCTAssertEqual(
+      AppPasteboard.current.string(forType: .string), item.markdown,
+      "\(percent)% \(item.label): はみ出したコピーボタン押下で原文がコピーされる")
+  }
+
+  private func assertCodeBlockCopyDoesNotOverlapResponseCopy(
+    responseButtonFrame: NSRect, in window: OrbeWindowFake
+  ) throws {
+    let codeView = try XCTUnwrap(
+      streamTextViews(in: window).first { $0.string.contains("swift build") })
+    let codeCopyButton = try XCTUnwrap(
+      findButton(
+        titled: L10n.string(.harnessMarkdownCopy, .ja),
+        in: try accessibilityNodes(in: window)))
+    XCTAssertFalse(
+      responseButtonFrame.intersects(codeCopyButton.frame),
+      "100% で 1 行コードのコピーボタンと回答のコピーボタンが重ならない")
+    let codeInside = codeView.convert(
+      NSPoint(x: codeView.bounds.midX, y: codeView.bounds.midY), to: nil)
+    let codeButtonCenter = window.convertPoint(
+      fromScreen: NSPoint(x: codeCopyButton.frame.midX, y: codeCopyButton.frame.midY))
+    AppPasteboard.current.clearContents()
+    moveStreamPointer(to: codeInside, in: window)
+    moveStreamPointer(to: codeButtonCenter, in: window)
+    deliverClick(at: codeButtonCenter, in: window)
+    flush(window)
+    XCTAssertEqual(
+      AppPasteboard.current.string(forType: .string), "swift build --build-tests",
+      "100% でコード自身のコピーボタンも独立して押せる")
+  }
+
+  private func mountStreamOffscreen(
+    _ model: HarnessStreamModel, zoom: HarnessTextZoom, size: NSSize
+  ) -> OrbeWindowFake {
+    let window = holdUntilTestEnds(
+      OrbeWindowFake(
+        contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
+        backing: .buffered, defer: false))
+    window.contentView = NSHostingView(
+      rootView: HarnessSessionStreamView(data: model.makeSessionStreamData(), liveStream: model)
+        .frame(width: size.width, height: size.height)
+        .environment(\.localization, LocalizationStore(language: .ja))
+        .environment(\.chromeFontResolver, ChromeFontResolver())
+        .environment(\.harnessTextZoom, zoom))
+    placeOffscreen(window)
+    flush(window)
+    return window
+  }
+
+  private func blockBottomY(of view: HarnessSelectableTextView) -> CGFloat {
+    if let scroll = view.enclosingScrollView, scroll.enclosingScrollView != nil {
+      return scroll.convert(scroll.bounds, to: nil).minY
+    }
+    return view.convert(view.logicalBounds, to: nil).minY
+  }
+
+  private func responseCopyButtonFrames(in window: NSWindow) throws -> [NSRect] {
+    let title = L10n.string(.harnessCopyResponse, .ja)
+    return try accessibilityNodes(in: window)
+      .filter { $0.role == .button && $0.label == title }
+      .map(\.frame)
+      .sorted { $0.midY > $1.midY }
+  }
+
+  private func streamTextViews(in window: NSWindow) -> [HarnessSelectableTextView] {
+    var result: [HarnessSelectableTextView] = []
+    var queue = [window.contentView].compactMap { $0 }
+    while !queue.isEmpty {
+      let view = queue.removeFirst()
+      if let matched = view as? HarnessSelectableTextView { result.append(matched) }
+      queue.append(contentsOf: view.subviews)
+    }
+    return result
+  }
+
+  private func moveStreamPointer(to windowPoint: NSPoint, in window: OrbeWindowFake) {
+    window.pointer = windowPoint
+    guard let content = window.contentView,
+      let event = NSEvent.mouseEvent(
+        with: .mouseMoved, location: windowPoint, modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        context: nil, eventNumber: 0, clickCount: 0, pressure: 0)
+    else {
+      return XCTFail("ポインタイベントを作れない")
+    }
+    var queue: [NSView] = [content]
+    while !queue.isEmpty {
+      let view = queue.removeFirst()
+      if String(describing: type(of: view)).hasPrefix("NSHostingView<") {
+        view.mouseExited(with: event)
+        view.mouseEntered(with: event)
+        view.mouseMoved(with: event)
+      }
+      queue.append(contentsOf: view.subviews)
+    }
+    flush(window)
+  }
+}
