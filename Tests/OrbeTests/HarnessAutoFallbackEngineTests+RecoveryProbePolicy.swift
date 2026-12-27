@@ -95,7 +95,7 @@ extension HarnessAutoFallbackEngineTests {
     arguments = ["Sonnet 4.6", resetText, "10", newRequest.path]
     registry.broadcastFallbackPolicyChange(.adapterConfiguration([.claude]))
     XCTAssertEqual(
-      hub.rootSession.recoveryWait?.deferredPolicyChange, .adapterConfiguration([.claude]))
+      hub.rootSession.recoveryWait?.deferredPolicyChange, .init(.adapterConfiguration([.claude])))
     pumpMain(
       until: {
         FileManager.default.fileExists(atPath: newRequest.path) || hub.rootSession.pumpTask == nil
@@ -244,7 +244,7 @@ extension HarnessAutoFallbackEngineTests {
     let script = try makeClaudeDefaultQuotaScript()
 
     var signalSeen = false
-    var deferredAtSignal: HarnessFallbackPolicyChangeReason?
+    var deferredAtSignal: RecoveryPolicyChangeSet?
     var probingAtSignal = false
     let (hub, world) = try setupWaitingCodexHub(
       in: registry, script: script, resetText: resetText, opusUsed: "100")
@@ -292,7 +292,7 @@ extension HarnessAutoFallbackEngineTests {
     var codexBroken = true
     var hubRef: HarnessHub?
     var hintSignals = 0
-    var deferredAfterHint: HarnessFallbackPolicyChangeReason?
+    var deferredAfterHint: RecoveryPolicyChangeSet?
     registry.onQuotaModelHintsChanged = { kind, ids in
       hintSignals += 1
       registry.broadcastFallbackPolicyChange(.modelOptions(kind), targetHubIds: ids)
@@ -333,7 +333,7 @@ extension HarnessAutoFallbackEngineTests {
     Support.waitForOutcomes(in: hub, atLeast: 2)
 
     XCTAssertEqual(hintSignals, 1)
-    XCTAssertEqual(deferredAfterHint, .adapterConfiguration([.codex]))
+    XCTAssertEqual(deferredAfterHint, .init(.adapterConfiguration([.codex])))
     XCTAssertEqual(hub.rootSession.kind, .codex)
     XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.codex])
     XCTAssertFalse(Probe.isWaitingRecovery(hub))
@@ -367,21 +367,24 @@ extension HarnessAutoFallbackEngineTests {
     hub.handleFallbackPolicyChange(.usage(.codex))
     XCTAssertNil(hub.rootSession.recoveryWait?.deferredPolicyChange)
     hub.handleFallbackPolicyChange(manual)
-    XCTAssertEqual(hub.rootSession.recoveryWait?.deferredPolicyChange, manual)
+    XCTAssertEqual(hub.rootSession.recoveryWait?.deferredPolicyChange, .init(manual))
     hub.handleFallbackPolicyChange(.settings)
-    XCTAssertEqual(hub.rootSession.recoveryWait?.deferredPolicyChange, .settings)
+    let combined = try XCTUnwrap(hub.rootSession.recoveryWait?.deferredPolicyChange)
+    XCTAssertTrue(combined.hasUsageTrigger)
+    XCTAssertFalse(combined.preservesSuppression(of: Support.fake(.agy)))
     hub.handleFallbackPolicyChange(.adapterConfiguration([.codex]))
     XCTAssertEqual(
-      hub.rootSession.recoveryWait?.deferredPolicyChange, .adapterConfiguration([.codex]))
+      hub.rootSession.recoveryWait?.deferredPolicyChange?.adapterChangedKinds, [.codex])
     hub.handleFallbackPolicyChange(.modelOptions(.claude))
     hub.handleFallbackPolicyChange(.settings)
     hub.handleFallbackPolicyChange(.config(.fallbackPriorities))
-    XCTAssertEqual(
-      hub.rootSession.recoveryWait?.deferredPolicyChange, .adapterConfiguration([.codex]))
+    var expected = combined
+    expected.formUnion(.init(.adapterConfiguration([.codex])))
+    XCTAssertEqual(hub.rootSession.recoveryWait?.deferredPolicyChange, expected)
     hub.handleFallbackPolicyChange(.adapterConfiguration([.claude]))
-    XCTAssertEqual(
-      hub.rootSession.recoveryWait?.deferredPolicyChange,
-      .adapterConfiguration([.codex, .claude]))
+    expected.formUnion(.init(.adapterConfiguration([.claude])))
+    XCTAssertEqual(hub.rootSession.recoveryWait?.deferredPolicyChange, expected)
+    XCTAssertEqual(expected.adapterChangedKinds, [.codex, .claude])
 
     world.releaseRefresh()
     Support.waitForOutcomes(in: hub, atLeast: 2)

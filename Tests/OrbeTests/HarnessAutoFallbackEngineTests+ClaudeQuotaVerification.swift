@@ -79,7 +79,7 @@ extension HarnessAutoFallbackEngineTests {
         send({"jsonrpc": "2.0", "id": mid,
               "result": {"sessionId": "s-cl", "configOptions": opts}})
       elif m == "session/set_config_option":
-        if behavior == "overage" and msg["params"]["configId"] == "model":
+        if behavior in ("overage", "sonnet") and msg["params"]["configId"] == "model":
           opts[1]["currentValue"] = msg["params"]["value"]
         send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": opts}})
       elif m == "quota/status":
@@ -103,6 +103,10 @@ extension HarnessAutoFallbackEngineTests {
         else:
           send({"jsonrpc": "2.0", "id": mid, "result": quota})
       elif m == "session/prompt":
+        if behavior == "quota-mismatch":
+          behavior = "mismatch"
+          send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32003, "message": "quota"}})
+          continue
         if len(sys.argv) > 6: Path(sys.argv[6]).touch()
         if behavior == "saved-sonnet":
           send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32003, "message": "quota"}})

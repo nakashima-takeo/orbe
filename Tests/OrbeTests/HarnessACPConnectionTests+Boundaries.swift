@@ -148,6 +148,21 @@ extension HarnessACPConnectionTests {
     }
   }
 
+  func testSetModelRejectsEmptyConfigOptions() throws {
+    let script = try makeInitialModelScript(
+      countPath: TestScratch.caseDir.appendingPathComponent("set-count.txt").path)
+    let conn = try HarnessTestSupport.awaitResult {
+      try await HarnessACPConnection.start(
+        HarnessTestSupport.makeOptions(executable: script, arguments: ["empty-options"]),
+        events: HarnessTestSupport.makeEvents())
+    }
+    defer { HarnessTestSupport.closeConnection(conn) }
+    XCTAssertThrowsError(try HarnessTestSupport.awaitResult { try await conn.setModel("m2") }) {
+      guard case HarnessACPError.invalidResponse(method: "session/set_config_option", _) = $0
+      else { return XCTFail("モデルの現在値がない応答のエラーが不正です。 \($0)") }
+    }
+  }
+
   func testDrainGraceReapsPipeHoldingGrandchildAndStdinBrokenSendsTermToGrandchild() throws {
     let clock = ManualClock()
     let timing = HarnessProcess.Timing(killGrace: 10, drainGrace: 30, exitWaitGrace: 30)
@@ -368,6 +383,8 @@ extension HarnessACPConnectionTests {
               print(json.dumps({"jsonrpc":"2.0","id":mid,"error":{"code":-32602,"message":"retired"}}), flush=True)
             elif mode == "bad-resp":
               print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"configOptions":"not-an-array"}}), flush=True)
+            elif mode == "empty-options":
+              print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"configOptions":[]}}), flush=True)
             else:
               opts[0]["currentValue"] = msg["params"]["value"]
               print(json.dumps({"jsonrpc":"2.0","id":mid,"result":{"configOptions":opts}}), flush=True)

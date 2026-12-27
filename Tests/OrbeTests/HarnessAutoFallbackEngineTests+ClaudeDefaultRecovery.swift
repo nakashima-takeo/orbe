@@ -244,7 +244,7 @@ extension HarnessAutoFallbackEngineTests {
       registry.commitModelCache(
         kind: .claude, choice: claudeDefaultChoice(description), origin: .acp), .saved)
     XCTAssertEqual(
-      hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.modelOptions(.claude)))
+      hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.init(.modelOptions(.claude))))
     Support.waitForOutcomes(in: hub, atLeast: 3)
     XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.claude])
     XCTAssertNil(hub.verifiedModelChoice(for: .claude))

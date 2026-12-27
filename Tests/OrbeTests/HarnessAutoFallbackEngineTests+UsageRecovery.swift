@@ -5,7 +5,8 @@ import XCTest
 @testable import Orbe
 
 extension HarnessAutoFallbackEngineTests {
-  private func assertRecoveryAfterClaudeSuppression(
+  func assertRecoveryAfterClaudeSuppression(
+    model: String = "default",
     isManual: Bool = false,
     expectedKind: HarnessAgentKind = .claude,
     overage: HarnessOveragePolicy = .never,
@@ -19,7 +20,7 @@ extension HarnessAutoFallbackEngineTests {
       Support.shutdownAll(registry)
       runtime.finalizeForTermination()
     }
-    let candidate = Support.fake(.claude, "default")
+    let candidate = Support.fake(.claude, model)
     let world = HarnessFallbackWorld(chain: [candidate, Support.fake(.codex)])
     world.overagePolicy = overage
     runtime.usageStore.now = { world.now }
@@ -37,8 +38,10 @@ extension HarnessAutoFallbackEngineTests {
             }
             guard kind == .claude else { return try await Support.fakeLauncher()(kind) }
             launches += 1
+            let behavior = model == "default" ? "" : "sonnet"
             return HarnessAdapterCommand(
-              executable: script, arguments: ["Opus 4.6", reset, launches == 1 ? "100" : "10"])
+              executable: script,
+              arguments: ["Opus 4.6", reset, launches == 1 ? "100" : "10", "", behavior])
           }))
     }
     installRegistryWorld(world, on: hub, registry: registry)
@@ -56,12 +59,11 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(hub.rootSession.recoveryWait?.baselineUsable[candidate], false)
 
     trigger(runtime, hub, world)
-    guard hub.rootSession.recoveryWait?.pendingProbe != nil else {
-      return XCTFail("回復候補の再確認が予約されていません。")
-    }
-    Support.waitForOutcomes(in: hub, atLeast: 2)
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, timeout: Support.timeout, "回復候補の再確認")
+    XCTAssertEqual(Probe.outcomes(hub).count, 2)
     XCTAssertEqual(launches, expectedKind == .claude ? 2 : 1)
     XCTAssertEqual(hub.rootSession.kind, expectedKind)
+    if expectedKind == .claude { XCTAssertEqual(hub.rootSession.currentModel, model) }
     if expectedKind == .codex {
       XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("待機"))
     }
@@ -78,7 +80,8 @@ extension HarnessAutoFallbackEngineTests {
       XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
       world.recover(.codex)
       runtime.notifyFallbackPolicyChanged(.usage(.codex))
-      XCTAssertEqual(hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.usage(.codex)))
+      XCTAssertEqual(
+        hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.init(.usage(.codex))))
     }
   }
 
@@ -96,7 +99,8 @@ extension HarnessAutoFallbackEngineTests {
       XCTAssertFalse(current.isUsable)
       XCTAssertTrue(current.canFallbackToOverage)
       runtime.notifyFallbackPolicyChanged(.usage(.codex))
-      XCTAssertEqual(hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.usage(.codex)))
+      XCTAssertEqual(
+        hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.init(.usage(.codex))))
     }
   }
 
@@ -108,8 +112,12 @@ extension HarnessAutoFallbackEngineTests {
         runtime.notifyFallbackPolicyChanged(.usage(.codex))
         runtime.notifyFallbackPolicyChanged(.modelOptions(.claude))
       }
-      XCTAssertEqual(
-        hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.modelOptions(.claude)))
+      guard case .policyChange(let changes) = hub.rootSession.recoveryWait?.pendingProbe else {
+        return XCTFail("使用量とモデル候補の変更による再確認が未予約")
+      }
+      XCTAssertTrue(changes.hasUsageTrigger)
+      XCTAssertTrue(changes.evaluates(Support.fake(.codex)))
+      XCTAssertFalse(changes.preservesSuppression(of: Support.fake(.claude, "default")))
     }
   }
 
@@ -159,7 +167,7 @@ extension HarnessAutoFallbackEngineTests {
         runtime.notifyFallbackPolicyChanged(.usage(.claude))
       }
       XCTAssertEqual(
-        hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.modelOptions(.claude)))
+        hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.init(.modelOptions(.claude))))
     }
   }
 
@@ -171,7 +179,7 @@ extension HarnessAutoFallbackEngineTests {
       XCTAssertEqual(
         hub.rootSession.recoveryWait?.baselineUsable[Support.fake(.claude, "default")], false)
       runtime.notifyFallbackSettingsChanged()
-      XCTAssertEqual(hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.settings))
+      XCTAssertEqual(hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.init(.settings)))
     }
   }
 
@@ -229,7 +237,8 @@ extension HarnessAutoFallbackEngineTests {
       XCTAssertNil(hub.rootSession.recoveryWait?.pendingProbe)
       runtime.usageStore.refresh(kinds: [.claude], isManual: true)
       XCTAssertEqual(
-        hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.usage(.claude, isManual: true)))
+        hub.rootSession.recoveryWait?.pendingProbe,
+        .policyChange(.init(.usage(.claude, isManual: true))))
     }
   }
 
@@ -263,7 +272,8 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(hub.rootSession.recoveryWait?.excludedFromUsageProbeUntilTimer, [])
     world.recover(.claude)
     runtime.notifyFallbackPolicyChanged(.usage(.claude))
-    XCTAssertEqual(hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.usage(.claude)))
+    XCTAssertEqual(
+      hub.rootSession.recoveryWait?.pendingProbe, .policyChange(.init(.usage(.claude))))
   }
 
   func testFailedStaleClaudeLaunchRetriesBeforeLowerPriorityCodex() throws {

@@ -13,7 +13,13 @@ extension HarnessAutoFallbackEngineTests {
     try assertClaudeSelectionAfterVerification(hasSonnetCandidate: true)
   }
 
-  private func assertClaudeSelectionAfterVerification(hasSonnetCandidate: Bool) throws {
+  func testVerifiedOpusOverageResumesAfterSonnetModelMismatch() throws {
+    try assertClaudeSelectionAfterVerification(hasSonnetCandidate: true, rejectsSonnet: true)
+  }
+
+  private func assertClaudeSelectionAfterVerification(
+    hasSonnetCandidate: Bool, rejectsSonnet: Bool = false
+  ) throws {
     let runtime = HarnessRuntime.open(for: .absentOrEmpty)
     defer {
       Support.shutdownAll(runtime.hubRegistry)
@@ -26,13 +32,14 @@ extension HarnessAutoFallbackEngineTests {
     var launches = 0
     let (hub, world) = try deliveredCodexWait(in: runtime) {
       launches += 1
+      let behavior = rejectsSonnet && launches == 2 ? "mismatch" : "overage"
       return HarnessAdapterCommand(
-        executable: script, arguments: ["Opus 4.6", reset, "100", "", "overage"])
+        executable: script, arguments: ["Opus 4.6", reset, "100", "", behavior])
     }
     world.overagePolicy = .afterPlan
     let sonnet = "claude-sonnet-4-6"
     if hasSonnetCandidate {
-      world.chain.append(Support.fake(.claude, sonnet))
+      world.chain = [Support.fake(.claude, "default"), Support.fake(.claude, sonnet)]
       let status = HarnessACPQuotaStatus(pools: [
         HarnessACPQuotaPool(
           poolId: "plan", label: nil, description: nil, state: .exhausted,
@@ -49,8 +56,9 @@ extension HarnessAutoFallbackEngineTests {
       Support.awaitMainVoid { await runtime.usageStore.refresh(kinds: [.claude]).value }
     }
     pumpMain(until: { hub.rootSession.pumpTask == nil }, "新しい接続での利用枠確認")
-    XCTAssertEqual(launches, hasSonnetCandidate ? 2 : 1)
-    let expected = hasSonnetCandidate ? sonnet : "default"
+    XCTAssertEqual(launches, rejectsSonnet ? 3 : (hasSonnetCandidate ? 2 : 1))
+    let expected = hasSonnetCandidate && !rejectsSonnet ? sonnet : "default"
+    XCTAssertNil(hub.rootExhaustedStopBanner)
     XCTAssertEqual(Probe.handoffs(hub).map(\.toModel), [expected])
     XCTAssertEqual(hub.rootSession.currentModel, expected)
     XCTAssertEqual(hub.rootSession.currentModelChoice?.options.first?.description, "Opus 4.6")
@@ -118,6 +126,66 @@ extension HarnessAutoFallbackEngineTests {
     }
   }
 
+  func testDeliveredTurnSkipsReservedOpusAfterAutoModelMismatch() throws {
+    try assertAutoModelMismatchHandsOff(delivered: true)
+  }
+
+  func testUndeliveredRecoverySkipsOpusOverageAfterAutoModelMismatch() throws {
+    try assertAutoModelMismatchHandsOff(delivered: false)
+  }
+
+  private func assertAutoModelMismatchHandsOff(delivered: Bool) throws {
+    let script = try makeClaudeDefaultQuotaScript()
+    let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
+    let prompt = TestScratch.caseDir.appendingPathComponent("unexpected-opus-prompt")
+    let behavior = delivered ? "quota-mismatch" : "mismatch"
+    let hub = try Support.awaitMain {
+      try await HarnessHub.start(
+        Support.makeOptions(
+          kind: .claude, model: "default",
+          launcher: { kind in
+            guard kind == .claude else { return try await Support.fakeLauncher()(kind) }
+            return HarnessAdapterCommand(
+              executable: script, arguments: ["Opus 4.6", reset, "100", "", behavior, prompt.path])
+          }))
+    }
+    defer { Support.shutdown(hub) }
+    let world = HarnessFallbackWorld(
+      chain: [Support.fake(.claude, "claude-sonnet-4-6"), Support.fake(.codex)])
+    world.modelHints = HarnessQuotaModelHints(claudeDefaultDescription: "Opus 4.6")
+    world.install(on: hub)
+    var choices: [String] = []
+    hub.onModelChoiceUpdated = { kind, choice in
+      if kind == .claude { choices.append(choice.currentValue) }
+    }
+    if delivered {
+      hub.onUsageSignal = { signal in
+        if case .quotaExceeded = signal {
+          world.reserved = [.init(kind: .claude, poolId: "seven_day_opus")]
+        }
+      }
+      hub.submitHuman("!say 引き継ぎ後")
+    } else {
+      enterWaitWithExhaustedQuotas(hub, world)
+      try FileManager.default.removeItem(at: prompt)
+      world.overagePolicy = .afterPlan
+      world.quotas[.claude] = HarnessFallbackFixtures.quota(
+        .claude, pools: [HarnessFallbackFixtures.pool("seven_day_opus", weekly: 100)],
+        overage: HarnessFallbackFixtures.overage(.claude, availability: .available))
+      world.recover(.codex)
+      hub.handleFallbackPolicyChange(.usage(.claude))
+    }
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, "モデル不一致後の引き継ぎ")
+    XCTAssertEqual(choices, ["default"])
+    XCTAssertTrue(Probe.modelSwitches(hub).isEmpty)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: prompt.path))
+    XCTAssertEqual(Probe.handoffs(hub).map(\.toKind), [.codex])
+    XCTAssertEqual(Probe.deliveredCount(hub), delivered ? 1 : 2)
+    XCTAssertFalse(Probe.isWaitingRecovery(hub))
+    XCTAssertTrue(world.pendingTimers.isEmpty)
+    guard case .completed = Probe.outcomes(hub).last else { return XCTFail("引き継ぎ後のターンが未完了") }
+  }
+
   func testDormantSonnetCannotResumeDeliveredTurnWithReservedDefaultOpus() throws {
     let script = try makeClaudeDefaultQuotaScript()
     let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
@@ -147,6 +215,11 @@ extension HarnessAutoFallbackEngineTests {
     world.fireLatestTimer()
     pumpMain(until: { child.pumpTask == nil }, "保存モデル消失後の温存判定")
     XCTAssertEqual(launches, 2)
+    XCTAssertFalse(Probe.isWaitingRecovery(hub, "s2"))
+    guard case .failed(_, _, let exhausted) = Probe.outcomes(hub, "s2").last else {
+      return XCTFail("温存中のモデルへの復帰が失敗として記録されていません。")
+    }
+    XCTAssertEqual(exhausted?.candidates.map(\.reason), [.poolReserved])
     XCTAssertEqual(child.currentModel, sonnet)
     XCTAssertNil(child.connection)
     XCTAssertFalse(FileManager.default.fileExists(atPath: prompt.path))
