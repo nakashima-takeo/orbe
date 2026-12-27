@@ -146,7 +146,7 @@ UI 言語 `preferredLanguage` は **nil＝未選択**（初回言語選択画面
 
 ### 設定層の読出
 
-`settings.json`（v1）の `values` と `workspaces.json`（v5）の `settingsOverride` は同じ規則で検証する。未知のキーは無視する。型が一致しない項目や正規化できない項目だけを未設定とし、同じ層の他の項目を保持する。読出時に原本は書き換えない。設定パレット・[制御 API](../control/api.md)・アプリは正規化した値を共有する。
+`settings.json`（v1）の `values` と `workspaces.json`（v4 / v5）の `settingsOverride` は同じ規則で検証する。未知のキーは無視する。型が一致しない項目や正規化できない項目だけを未設定とし、同じ層の他の項目を保持する。読出時に原本は書き換えない。設定パレット・[制御 API](../control/api.md)・アプリは正規化した値を共有する。
 
 workspace の未設定項目はグローバル設定を継承し、両方で未設定なら既定値を使う。上書き層が読めない場合や、有効な項目が残らない場合は上書きなしとする。アプリ全体専用の `harness-fallback-threshold` と `harness-fallback-overage` は workspace の上書きから除外し、次回の保存対象にも含めない。
 
@@ -157,4 +157,4 @@ workspace の未設定項目はグローバル設定を継承し、両方で未�
 - **状態アイコン**　`agent-state-icons` は未知の状態名や任意の SF Symbol 名を含む文字列マップを保持する。空のマップも明示的な上書きとなる。
 - **パスとコマンド**　`worktree-dir` は[パステンプレート](../palette/worktree.md)の規則を満たす場合に保持する。`agent-command-*` と `harness-adapter-command-*` は前後の ASCII スペースを除去し、同期の字句検査を通過した値を保持する。読出時に `/bin/sh -n` は実行しない。
 
-camelCase 形式のグローバル設定と version 2 / 3 の workspace 上書きは、それぞれ設定全体を復号できた場合に同じ規則で正規化する。移行時の `theme` は候補外なら `auto` とする。
+camelCase 形式のグローバル設定は、設定全体を復号できた場合に同じ規則で正規化する。version 2 / 3 の workspace 上書きは、camelCase 部分（全体の復号成功時に正規化）と kebab-case 部分（キー単位で復号・正規化）を、重複時は kebab-case 側を優先して重ねる。移行時の camelCase 側の `theme` は候補外なら `auto` とする。
