@@ -315,6 +315,9 @@ extension UpdateNotesTests {
       "file://remote（検証）/docs/a.html?next=https://example.org",
       [ExpectedRun("file://remote（検証）/docs/a.html?next=https://example.org")])
     try assertRuns(
+      "file://remote（東京、大阪）/a?next=https://example.org",
+      [ExpectedRun("file://remote（東京、大阪）/a?next=https://example.org")])
+    try assertRuns(
       "file:///tmp/a.txt と https://example.org/a",
       [
         ExpectedRun("file:///tmp/a.txt と "),
@@ -326,6 +329,12 @@ extension UpdateNotesTests {
         ExpectedRun("file://（例:"),
         ExpectedRun("https://example.org/a", url: "https://example.org/a"),
         ExpectedRun("）"),
+      ])
+    try assertRuns(
+      "mailto:の説明はhttps://example.org/docs",
+      [
+        ExpectedRun("mailto:の説明は"),
+        ExpectedRun("https://example.org/docs", url: "https://example.org/docs"),
       ])
   }
 

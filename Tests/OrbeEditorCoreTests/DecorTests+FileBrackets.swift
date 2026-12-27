@@ -56,11 +56,17 @@ extension DecorTests {
     }
   }
 
-  func testFileURLIncludesNonASCIIPunctuationInsideOpenPathBracketsOnly() {
+  func testFileURLIncludesNonASCIIPunctuationInsideOpenBracketsBeforeSuffix() {
     let allSchemes: LinkDetector.Schemes = [.web, .file, .mailto]
     let cases: [(String, [String])] = [
       ("file:///tmp/（A、B）/etc/hosts", ["file:///tmp/（A、B）/etc/hosts"]),
       ("file://localhost/tmp/（A、B）/etc/hosts", ["file://localhost/tmp/（A、B）/etc/hosts"]),
+      ("file://remote（東京、大阪）/etc/hosts", ["file://remote（東京、大阪）/etc/hosts"]),
+      (
+        "file://remote（東京、大阪）/a?next=https://example.org",
+        ["file://remote（東京、大阪）/a?next=https://example.org"]
+      ),
+      ("file://（未閉鎖。次の文はhttps://example.org", ["https://example.org"]),
       ("file:///tmp/(A、B)/etc/hosts", ["file:///tmp/(A、B)/etc/hosts"]),
       ("file:///tmp/（旧：1）/etc/hosts", ["file:///tmp/（旧：1）/etc/hosts"]),
       ("file://test\u{0D4E}/（A、B）.txt", ["file://test\u{0D4E}/（A、B）.txt"]),

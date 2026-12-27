@@ -141,12 +141,7 @@ public enum LinkDetector {
         break
       }
       let character = text[end]
-      guard
-        brackets.advance(
-          character,
-          allowsNonASCIIBrackets: section != .suffix,
-          allowsNonASCIIPunctuationInBrackets: section == .path)
-      else {
+      guard brackets.advance(character, allowsNonASCIIBrackets: section != .suffix) else {
         break
       }
       if section != .suffix {

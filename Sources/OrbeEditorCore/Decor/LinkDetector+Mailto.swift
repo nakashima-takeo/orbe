@@ -73,12 +73,12 @@ extension LinkDetector {
     abortOnInvalid: Bool,
     schemes: Schemes
   ) -> MailtoSegmentStop {
-    if abortOnInvalid, schemeEnd(text, at: cursor, schemes: schemes) != nil {
-      return .invalid
-    }
     let segStart = cursor
     var state: MailtoDomainLiteralState = .beforeAt
     while cursor < text.endIndex {
+      if schemeEnd(text, at: cursor, schemes: schemes) != nil {
+        return abortOnInvalid ? .invalid : .end
+      }
       let character = text[cursor]
       switch character {
       case ",": return .comma
@@ -90,10 +90,7 @@ extension LinkDetector {
           return .suffix
         }
       }
-      guard
-        brackets.advance(
-          character, allowsNonASCIIBrackets: false, allowsNonASCIIPunctuationInBrackets: false)
-      else {
+      guard brackets.advance(character, allowsNonASCIIBrackets: false) else {
         return .end
       }
       if abortOnInvalid,
@@ -112,10 +109,7 @@ extension LinkDetector {
     var end = start
     var brackets = brackets
     while end < text.endIndex {
-      guard
-        brackets.advance(
-          text[end], allowsNonASCIIBrackets: false, allowsNonASCIIPunctuationInBrackets: false)
-      else { break }
+      guard brackets.advance(text[end], allowsNonASCIIBrackets: false) else { break }
       end = text.index(after: end)
     }
     return end

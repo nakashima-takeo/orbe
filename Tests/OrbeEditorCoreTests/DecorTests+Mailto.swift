@@ -28,4 +28,27 @@ extension DecorTests {
       XCTAssertEqual(urls(input, schemes: schemes), expected, input)
     }
   }
+
+  func testMailtoFirstRecipientStopsAtNestedSchemeAndScalesLinearly() {
+    let schemes: LinkDetector.Schemes = [.web, .file, .mailto]
+    let cases: [(String, [String])] = [
+      ("mailto:の説明はhttps://example.org/docs", ["https://example.org/docs"]),
+      ("mailto:の例:file://remote（検証）/etc/hosts", ["file://remote（検証）/etc/hosts"]),
+      ("mailto:mailto:a@example.com", ["mailto:a@example.com"]),
+      (
+        "mailto:a@example.com:https://example.org/a",
+        ["mailto:a@example.com", "https://example.org/a"]
+      ),
+      (
+        "mailto:a@example.com?body=https://example.org/a",
+        ["mailto:a@example.com?body=https://example.org/a"]
+      ),
+    ]
+    for (input, expected) in cases {
+      XCTAssertEqual(urls(input, schemes: schemes), expected, input)
+    }
+
+    let repeated = String(repeating: "mailto:", count: 2_000) + "a@example.com"
+    XCTAssertEqual(urls(repeated, schemes: schemes), ["mailto:a@example.com"])
+  }
 }
