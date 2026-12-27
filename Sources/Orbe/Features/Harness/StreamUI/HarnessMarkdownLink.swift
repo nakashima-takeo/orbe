@@ -31,12 +31,12 @@ enum HarnessMarkdownLink: Sendable, Equatable {
   ) -> [(range: Range<String.Index>, link: HarnessMarkdownLink)] {
     let scanner = PathScanner(
       text: text, continuesBefore: continuesBefore, continuesAfter: continuesAfter)
-    guard LinkDetector.mayContainLinks(text.utf16) else {
+    guard LinkDetector.mayContainLinks(text.utf16, schemes: Self.detectedSchemes) else {
       return scanner.matches(in: text.startIndex..<text.endIndex)
     }
     var result: [(range: Range<String.Index>, link: HarnessMarkdownLink)] = []
     var location = text.startIndex
-    for url in LinkDetector.links(in: text, schemes: .all) {
+    for url in LinkDetector.links(in: text, schemes: Self.detectedSchemes) {
       guard let range = Range(url.range, in: text) else { continue }
       result += scanner.matches(in: location..<range.lowerBound)
       if let link = detectedURL(url.raw) { result.append((range, link)) }
@@ -50,6 +50,7 @@ enum HarnessMarkdownLink: Sendable, Equatable {
   }
 
   private static let filePrefix = "file://"
+  private static let detectedSchemes: LinkDetector.Schemes = [.web, .file, .mailto]
 
   private static func detectedURL(_ raw: String) -> HarnessMarkdownLink? {
     if raw.hasPrefix(filePrefix) {

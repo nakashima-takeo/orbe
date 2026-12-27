@@ -93,6 +93,37 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
     }
   }
 
+  func testBareMailtoDetectedAsWebLink() {
+    XCTAssertEqual(
+      webLinks(in: "https://example.org/a、mailto:user@example.com"),
+      [
+        "https://example.org/a → https://example.org/a",
+        "mailto:user@example.com → mailto:user@example.com",
+      ])
+    XCTAssertEqual(localPaths(in: "https://example.org/a、mailto:user@example.com"), [])
+
+    XCTAssertEqual(
+      webLinks(in: "mailto:user@example.com"),
+      ["mailto:user@example.com → mailto:user@example.com"])
+    XCTAssertEqual(localPaths(in: "mailto:user@example.com"), [])
+
+    XCTAssertEqual(
+      webLinks(in: "MAILTO:user@example.com?subject=hi"),
+      ["MAILTO:user@example.com?subject=hi → MAILTO:user@example.com?subject=hi"])
+    XCTAssertEqual(localPaths(in: "MAILTO:user@example.com?subject=hi"), [])
+
+    XCTAssertEqual(webLinks(in: "mailto:user@example.com\u{200B}"), [])
+    XCTAssertEqual(localPaths(in: "mailto:user@example.com\u{200B}"), [])
+  }
+
+  private func webLinks(in markdown: String) -> [String] {
+    guard case .paragraph(let runs)? = HarnessMarkdown.blocks(markdown).first else { return [] }
+    return runs.compactMap { run in
+      guard case .web(let url)? = run.link?.link else { return nil }
+      return "\(run.text) → \(url.absoluteString)"
+    }
+  }
+
   private func localPaths(in markdown: String) -> [String] {
     guard case .paragraph(let runs)? = HarnessMarkdown.blocks(markdown).first else { return [] }
     return runs.compactMap { run in
