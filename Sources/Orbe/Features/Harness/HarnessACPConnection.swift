@@ -249,7 +249,7 @@ final class HarnessACPConnection: @unchecked Sendable {
       let actual = try await setModel(requested)
       guard actual == requested else {
         throw HarnessACPError.invalidResponse(
-          method: "session/set_config_option", detail: "指定したモデルが適用されていません。")
+          method: "session/set_config_option", detail: HarnessMessages.requiredModelMismatch)
       }
       return .applied(requested: requested, actual: actual)
     case .fallbackToCurrent:

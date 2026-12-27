@@ -6,8 +6,10 @@ struct HarnessSessionFallbackPlan {
 
   var policy: HarnessFallbackPolicyContext { launch.policy }
 
-  func untried(in ledger: FallbackCycleLedger) -> [HarnessFallbackCandidate] {
-    chain.filter { !ledger.hasTried($0) && !ledger.isRuntimeExceeded($0) }
+  func untried(
+    in ledger: FallbackCycleLedger, including candidate: HarnessFallbackCandidate? = nil
+  ) -> [HarnessFallbackCandidate] {
+    chain.filter { $0 == candidate || (!ledger.hasTried($0) && !ledger.isRuntimeExceeded($0)) }
   }
 }
 

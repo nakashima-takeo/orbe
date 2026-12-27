@@ -10,6 +10,7 @@ struct ActiveTurnBudget: Equatable {
 
 struct FallbackCycleLedger: Equatable {
   var triedCandidates: Set<HarnessFallbackCandidate> = []
+  var yieldedCandidates: Set<HarnessFallbackCandidate> = []
   var runtimeExceededCandidates: Set<HarnessFallbackCandidate> = []
   var runtimeExceededKinds: Set<HarnessAgentKind> = []
   var failureReasons: [HarnessFallbackCandidate: HarnessFallbackExhaustedCandidateReason] = [:]
@@ -38,12 +39,10 @@ struct FallbackCycleLedger: Equatable {
   }
 
   mutating func recordUnavailability(
-    of candidate: HarnessFallbackCandidate, in resolution: HarnessChainResolution,
+    of candidate: HarnessFallbackCandidate, evaluation: HarnessCandidateEvaluation,
     threshold: HarnessFallbackThreshold
   ) {
-    guard let index = resolution.chain.firstIndex(of: candidate) else { return }
-    let evaluation = resolution.evaluations[index]
-    guard !evaluation.isLaunchable,
+    guard
       let reason = HarnessFallbackExhaustedCandidateReason(
         evaluation: evaluation, threshold: threshold)
     else { return }
@@ -54,9 +53,54 @@ struct FallbackCycleLedger: Equatable {
   }
 }
 
+extension HarnessFallbackCandidate {
+  var isClaudeDefault: Bool { kind == .claude && model == "default" }
+}
+
+struct RecoveryPolicyChangeSet: Equatable, Sendable {
+  private(set) var adapterChangedKinds: Set<HarnessAgentKind> = []
+  private var evaluatesNonClaudeDefault = false
+  private var bypassesAllUsageSuppression = false
+  private var bypassesClaudeDefaultSuppression = false
+  private(set) var hasUsageTrigger = false
+
+  init(_ reason: HarnessFallbackPolicyChangeReason) {
+    switch reason {
+    case .usage:
+      evaluatesNonClaudeDefault = true
+      hasUsageTrigger = true
+    case .adapterConfiguration(let kinds):
+      adapterChangedKinds = kinds
+      evaluatesNonClaudeDefault = true
+    case .modelOptions(.claude):
+      bypassesClaudeDefaultSuppression = true
+    case .modelOptions, .settings, .config:
+      evaluatesNonClaudeDefault = true
+      bypassesAllUsageSuppression = true
+    }
+  }
+
+  mutating func formUnion(_ other: Self) {
+    adapterChangedKinds.formUnion(other.adapterChangedKinds)
+    evaluatesNonClaudeDefault = evaluatesNonClaudeDefault || other.evaluatesNonClaudeDefault
+    bypassesAllUsageSuppression = bypassesAllUsageSuppression || other.bypassesAllUsageSuppression
+    bypassesClaudeDefaultSuppression =
+      bypassesClaudeDefaultSuppression || other.bypassesClaudeDefaultSuppression
+    hasUsageTrigger = hasUsageTrigger || other.hasUsageTrigger
+  }
+
+  func evaluates(_ candidate: HarnessFallbackCandidate) -> Bool {
+    evaluatesNonClaudeDefault || candidate.isClaudeDefault
+  }
+
+  func preservesSuppression(of candidate: HarnessFallbackCandidate) -> Bool {
+    !bypassesAllUsageSuppression && !(bypassesClaudeDefaultSuppression && candidate.isClaudeDefault)
+  }
+}
+
 enum RecoveryProbeTrigger: Equatable, Sendable {
   case timer
-  case policyChange(HarnessFallbackPolicyChangeReason)
+  case policyChange(RecoveryPolicyChangeSet)
 }
 
 struct HarnessRecoveryTiming: Equatable, Sendable {
@@ -122,7 +166,7 @@ struct HarnessSessionRecoveryWait {
   var pendingProbe: RecoveryProbeTrigger?
   var isProbing = false
   var isPausedForManualSwitch = false
-  var deferredPolicyChange: HarnessFallbackPolicyChangeReason?
+  var deferredPolicyChange: RecoveryPolicyChangeSet?
   var cancelTimer: (@MainActor () -> Void)?
   var activeProbeCanceller: (@MainActor () -> Void)?
   var activeVerifyKind: HarnessAgentKind?

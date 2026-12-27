@@ -13,7 +13,8 @@ extension HarnessACPConnection {
         signals.append(.quotaStatusUpdated(kind: kind, status: lastQuotaStatus))
       }
       if kind == .claude, let initialRateLimits {
-        signals += initialRateLimits.values.map(HarnessUsageSignal.claudeRateLimitReceived)
+        signals += initialRateLimits.keys.sorted().compactMap { initialRateLimits[$0] }
+          .map(HarnessUsageSignal.claudeRateLimitReceived)
       }
       return signals
     }
