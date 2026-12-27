@@ -3,8 +3,7 @@ import Foundation
 enum BranchPRFetchState: Equatable {
   case fetching
   case loaded([GitHubBranchPR])
-  case truncated
-  case failed
+  case failed(allowCache: Bool)
 }
 
 extension WorktreePaletteDataProvider {
@@ -39,31 +38,27 @@ extension WorktreePaletteDataProvider {
     batch.fetch(cwd: repo.root, using: gitHub) { [weak self] head, results in
       guard let generation = generations[head] else { return }
       let fetched = Self.merge(results)
-      switch fetched {
-      case .loaded(let prs):
+      if case .loaded(let prs) = fetched {
         cache.setBranchPullRequests(prs, head: head, for: key, generation: generation)
-      case .truncated:
+      } else if case .failed(allowCache: false) = fetched {
         cache.removeBranchPullRequests(head: head, for: key, generation: generation)
-      case .failed: break
       }
       self?.applyFetchedBranchPRs(head: head, fetched)
     }
   }
 
-  private static func merge(_ results: [GitHubBranchPRFetch]) -> GitHubBranchPRFetch {
-    if results.contains(.truncated) { return .truncated }
+  private static func merge(_ results: [GitHubBranchPRFetch]) -> BranchPRFetchState {
     var prs: [GitHubBranchPR] = []
+    var failed = false
     for result in results {
-      guard case .loaded(let loaded) = result else { return result }
-      prs.append(contentsOf: loaded)
+      switch result {
+      case .truncated: return .failed(allowCache: false)
+      case .failed: failed = true
+      case .loaded(let loaded): prs.append(contentsOf: loaded)
+      }
     }
-    prs.sort { ($0.createdAt ?? "") > ($1.createdAt ?? "") }
-    let open = Set(prs.filter { $0.state == "OPEN" }.map(\.number))
-    var seen: Set<Int> = []
-    return .loaded(
-      prs.filter {
-        ($0.state == "OPEN" || !open.contains($0.number)) && seen.insert($0.number).inserted
-      })
+    if failed { return .failed(allowCache: !prs.contains { $0.state == "OPEN" }) }
+    return .loaded(prs.sorted { ($0.createdAt ?? "") > ($1.createdAt ?? "") })
   }
 
   var branchPRStates: [String: BranchPRState] {
@@ -88,8 +83,7 @@ extension WorktreePaletteDataProvider {
       }
       switch branchPRFetches[ref] {
       case .loaded(let prs): return (branch, .loaded(prs))
-      case .truncated: return (branch, .failed)
-      case .failed: return (branch, cached(ref) ?? .failed)
+      case .failed(let allowCache): return (branch, allowCache ? (cached(ref) ?? .failed) : .failed)
       case .fetching, nil: return (branch, cached(ref) ?? .fetching)
       }
     }
@@ -108,13 +102,9 @@ extension WorktreePaletteDataProvider {
     return worktrees.filter { !$0.isMain }.compactMap(\.branch).filter { seen.insert($0).inserted }
   }
 
-  func applyFetchedBranchPRs(head: GitHubBranchRef, _ fetched: GitHubBranchPRFetch) {
+  func applyFetchedBranchPRs(head: GitHubBranchRef, _ fetched: BranchPRFetchState) {
     guard branchPRFetches[head] == .fetching else { return }
-    switch fetched {
-    case .loaded(let prs): branchPRFetches[head] = .loaded(prs)
-    case .truncated: branchPRFetches[head] = .truncated
-    case .failed: branchPRFetches[head] = .failed
-    }
+    branchPRFetches[head] = fetched
     if let repo = facts.repo { startCleanProbe(repo, .changedTargets) }
     rebuild()
   }
