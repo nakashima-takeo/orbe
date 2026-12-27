@@ -301,6 +301,11 @@ extension HarnessMarkdownLinkTests {
         "https://example.org → https://example.org",
       ])
     XCTAssertEqual(localPaths(in: "mailto:help@example.org,b@.,https://example.org"), [])
+
+    XCTAssertEqual(
+      webLinks(in: "mailto:a@example.org,b@example.org: 詳細"),
+      ["mailto:a@example.org,b@example.org → mailto:a@example.org,b@example.org"])
+    XCTAssertEqual(localPaths(in: "mailto:a@example.org,b@example.org: 詳細"), [])
   }
 
   func testFileURLFragmentNoteBracketsAndPercentDecodingConsistency() {

@@ -282,7 +282,7 @@ extension DecorTests {
       ["mailto:help@example.org"])
     XCTAssertEqual(
       urls("mailto:help@example.org,bad@addr:,foo", schemes: schemes),
-      ["mailto:help@example.org"])
+      ["mailto:help@example.org,bad@addr"])
     XCTAssertEqual(
       urls("mailto:a@example.com,b@example.com.", schemes: schemes),
       ["mailto:a@example.com,b@example.com"])

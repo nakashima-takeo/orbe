@@ -14,6 +14,7 @@ extension LinkDetector {
     case bracketLiteral
     case percentLiteral
     case afterLiteral
+    case trailingPunctuationAfterColon
   }
 
   static func scanMailtoBodyEnd(
@@ -81,9 +82,13 @@ extension LinkDetector {
       let character = text[cursor]
       switch character {
       case ",": return .comma
-      case "?", "#": return .suffix
       case ";": return .end
-      default: break
+      default:
+        if let firstScalar = character.unicodeScalars.first,
+          firstScalar == "?" || firstScalar == "#"
+        {
+          return .suffix
+        }
       }
       guard brackets.advance(character, allowsNonASCIIBrackets: false) else {
         return .end
@@ -123,11 +128,24 @@ extension LinkDetector {
       let scalar = scalars[scalarIndex]
       switch scalar {
       case "/", "\\", ",", "?", "#": return false
+      default: break
+      }
+      if state == .trailingPunctuationAfterColon {
+        guard isTrailingPunctuation(scalar) else { return false }
+        scalarIndex = scalars.index(after: scalarIndex)
+        continue
+      }
+      switch scalar {
       case "@":
         guard state == .beforeAt, scalarIndex > segStart else { return false }
         state = mailtoDomainLiteralState(in: scalars, afterAt: scalars.index(after: scalarIndex))
       case ":":
-        guard state == .bracketLiteral || state == .percentLiteral else { return false }
+        switch state {
+        case .beforeAt: return false
+        case .bracketLiteral, .percentLiteral: break
+        case .plainDomain, .afterLiteral: state = .trailingPunctuationAfterColon
+        case .trailingPunctuationAfterColon: break
+        }
       case "]":
         if state == .bracketLiteral { state = .afterLiteral }
       case "%":
@@ -187,7 +205,14 @@ extension LinkDetector {
       let inner = afterOpen.dropLast(3)
       return !inner.isEmpty && !containsLiteralBracket(inner)
     }
-    return !domain.contains(":") && !trimmingTrailingPunctuation(Substring(domain)).isEmpty
+    var hasNonPunctuation = false
+    for scalar in domain {
+      if scalar == ":" { return false }
+      if !isTrailingPunctuation(scalar), scalar != ")", scalar != "]", scalar != "}" {
+        hasNonPunctuation = true
+      }
+    }
+    return hasNonPunctuation
   }
 
   private static func containsLiteralBracket(

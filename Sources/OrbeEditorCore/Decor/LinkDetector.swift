@@ -108,7 +108,7 @@ public enum LinkDetector {
       || (byte >= 0x30 && byte <= 0x39) || byte == 0x2B || byte == 0x2D || byte == 0x2E
   }
 
-  private static func isTrailingPunctuation(_ scalar: Unicode.Scalar) -> Bool {
+  static func isTrailingPunctuation(_ scalar: Unicode.Scalar) -> Bool {
     switch scalar.value {
     case 0x21, 0x27, 0x2C, 0x2E, 0x3A, 0x3B, 0x3F: return true
     default: return false
