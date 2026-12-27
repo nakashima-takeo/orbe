@@ -54,7 +54,9 @@ extension HarnessStreamNavigationAndKeyTests {
   }
 
   func testBottomPinFollowsNonUserViewportShrinkWithoutFlickerAndGuardsUnpinned() throws {
-    try assertViewportShrinkFollowsBottomWithoutFlicker()
+    try assertViewportShrinkFollowsBottomWithoutFlicker(
+      entries: makeScrollBoundaryEntries(messageCount: 16))
+    try assertViewportShrinkFollowsBottomWithoutFlicker(entries: Self.mixedHeightEntries)
     try assertUnpinnedViewportShrinkPreservesReadingPosition()
     try assertExpandingViewportShrinkDoesNotForceFollow()
   }
@@ -204,11 +206,22 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertNil(model.sessionStates["s1"]?.scrollRequest)
   }
 
-  private func assertViewportShrinkFollowsBottomWithoutFlicker() throws {
+  private static let mixedHeightEntries: [HarnessEntry] = {
+    let bodies = [
+      "短い回答",
+      "折り返しで高さが増える長さの段落を置く。見積もりの高さと実際の高さを食い違わせるため、続けて書く。\n\n次の段落",
+      "コードの回答\n\n```\nlet a = 1\nlet b = 2\n```",
+      "- 項目 1\n- 項目 2\n- 項目 3",
+    ]
+    return [.delivered(items: [HarnessDeliveredItem(kind: .human, summary: "発話", shown: "発話")])]
+      + (0..<16).map { .message(text: "\($0) " + bodies[$0 % bodies.count]) }
+  }()
+
+  private func assertViewportShrinkFollowsBottomWithoutFlicker(entries: [HarnessEntry]) throws {
     let working = liveScrollSummary(state: .working)
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: [working],
-      entriesBySession: ["s1": makeScrollBoundaryEntries(messageCount: 16)],
+      entriesBySession: ["s1": entries],
       previewNow: Date(timeIntervalSince1970: 1_700_000_042))
     let layout = ResizableStreamLayout(totalHeight: 320)
     let mounted = try mountResizableStreamWindow(model: model, layout: layout)

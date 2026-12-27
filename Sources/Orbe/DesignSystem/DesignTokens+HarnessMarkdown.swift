@@ -68,9 +68,8 @@ extension Theme.Layout {
   static let harnessMdH6Bottom: CGFloat = 5
   static let harnessMdHeadingAdjacentTop: CGFloat = 10
   static let harnessMdBlockGap: CGFloat = 21
-  static let harnessMdListLead: CGFloat = 10
-  static let harnessMdFrameLead: CGFloat = 12
-  static let harnessMdFrameOffset: CGFloat = 3
+  static let harnessMdSubordinateLead: CGFloat = 10
+  static let harnessMdFramePadY: CGFloat = 3
   static let harnessMdHrGap: CGFloat = 21
   static let harnessMdInlineCodePadX: CGFloat = 3.5
   static let harnessMdInlineCodePadY: CGFloat = 1.5
