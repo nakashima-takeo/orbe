@@ -50,5 +50,14 @@ extension ChromeStatusRowTests {
       geo.segments.map(\.cellsMaxX), [bar + 110, second + 70], "セルの並びの右端は「＋」の手前")
     XCTAssertEqual(geo.segments.map(\.isGroup), [true, false], "グループは 2 枚以上の連だけ")
     XCTAssertEqual(geo.width, 800)
+
+    let crowded = StatusTabLayout.geometry(
+      widths: [50, 60, 70],
+      in: StatusTabLayout.Row(
+        segments: [0..<2, 2..<3], jobStart: 1, plusSegment: nil, worktreeWidth: trailing,
+        available: 200))
+    XCTAssertEqual(
+      crowded.segments[1].x, bar + 110 + gap + trailing + gap, "空きが無ければ worktree ボタンに続く")
+    XCTAssertEqual(crowded.width, crowded.segments[1].maxX, "最後のタブまでスクロールできる")
   }
 }
