@@ -128,7 +128,7 @@ extension ControlWireTests {
     XCTAssertEqual(errorCode(wire.nextResponse()), -32601, "method 名だけで決まる")
   }
 
-  func testTheEnvelopeRejectsKeysItDoesNotTake() {
+  func testTheEnvelopeRejectsWhatItDoesNotTake() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
 
@@ -142,6 +142,12 @@ extension ControlWireTests {
     XCTAssertEqual(message(wire.nextResponse()), "unknown select", "引数の省略と読んでタブを選ばない")
     wire.send(["jsonrpc": "2.0", "id": 3, "method": "no_such_verb", "param": [:]])
     XCTAssertEqual(errorCode(wire.nextResponse()), -32601)
+    for (id, fromJob) in [(4, 1), (5, "true"), (6, NSNull())] as [(Int, Any)] {
+      wire.send(["jsonrpc": "2.0", "id": id, "method": "spawn", "fromJob": fromJob])
+      let response = wire.nextResponse()
+      XCTAssertEqual(errorCode(response), -32602, "\(fromJob)")
+      XCTAssertEqual(message(response), "invalid fromJob", "\(fromJob)")
+    }
     XCTAssertTrue(fake.tabLists.isEmpty)
     XCTAssertTrue(fake.spawns.isEmpty)
   }
