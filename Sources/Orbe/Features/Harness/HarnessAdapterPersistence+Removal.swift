@@ -33,19 +33,7 @@ extension HarnessAdapterPersistence {
       checkCancellation: checkCancellation)
   }
 
-  static func cleanupOrphanStaging(
-    for kind: HarnessAgentKind,
-    inRootFD rootFD: Int32,
-    checkCancellation: Bool = false
-  ) {
-    guard let stagingFD = try? openExistingSubdir(parentFD: rootFD, name: stagingDirectoryName)
-    else { return }
-    defer { Darwin.close(stagingFD) }
-    cleanupOrphanStaging(
-      for: kind, inStagingFD: stagingFD, checkCancellation: checkCancellation)
-  }
-
-  static func cleanupOrphanStaging(
+  private static func cleanupOrphanStaging(
     for kind: HarnessAgentKind,
     inStagingFD stagingFD: Int32,
     excluding: Set<String> = [],
@@ -144,24 +132,6 @@ extension HarnessAdapterPersistence {
     return trashes
   }
 
-  static func cleanupUnexpectedKindEntriesBestEffort(
-    kindFD: Int32,
-    versionsFD: Int32,
-    stagingFD: Int32,
-    kind: HarnessAgentKind,
-    currentPointerID: HarnessPOSIXFileID? = nil
-  ) {
-    let trashes = evictUnexpectedKindEntriesToStaging(
-      kindFD: kindFD,
-      versionsFD: versionsFD,
-      stagingFD: stagingFD,
-      kind: kind,
-      currentPointerID: currentPointerID
-    )
-    removeTrashesBestEffort(
-      trashes, inStagingFD: stagingFD, context: "remove leftover dir for \(kind.rawValue)")
-  }
-
   static func evictOtherGenerationsToStaging(
     versionsFD: Int32,
     stagingFD: Int32,
@@ -201,24 +171,36 @@ extension HarnessAdapterPersistence {
   static func removeTrashesBestEffort(
     _ trashes: [String],
     in root: RootLocation,
-    context: String
+    context: String,
+    checkCancellation: Bool = false
   ) {
     guard !trashes.isEmpty else { return }
+    if checkCancellation, Task.isCancelled { return }
     guard let rootFD = (try? openAdaptersRoot(root, createIfMissing: false)) ?? nil else { return }
     defer { Darwin.close(rootFD) }
     guard let stagingFD = try? openExistingSubdir(parentFD: rootFD, name: stagingDirectoryName)
     else { return }
     defer { Darwin.close(stagingFD) }
-    removeTrashesBestEffort(trashes, inStagingFD: stagingFD, context: context)
+    removeTrashesBestEffort(
+      trashes, inStagingFD: stagingFD, context: context, checkCancellation: checkCancellation)
   }
 
-  static func removeTrashesBestEffort(
+  private static func removeTrashesBestEffort(
     _ trashes: [String],
     inStagingFD stagingFD: Int32,
-    context: String
+    context: String,
+    checkCancellation: Bool = false
   ) {
     for trash in trashes {
-      removeTreeBestEffort(parentFD: stagingFD, name: trash, context: context)
+      if checkCancellation, Task.isCancelled { return }
+      do {
+        try removeTreeRelative(
+          parentFD: stagingFD, name: trash, checkCancellation: checkCancellation)
+      } catch HarnessAdapterError.cancelled {
+        return
+      } catch {
+        NSLog("%@", "[harness] failed to \(context): \(error)")
+      }
     }
   }
 
@@ -240,7 +222,7 @@ extension HarnessAdapterPersistence {
     }
   }
 
-  static func removeTreeBestEffort(parentFD: Int32, name: String, context: String) {
+  private static func removeTreeBestEffort(parentFD: Int32, name: String, context: String) {
     do {
       try removeTreeRelative(parentFD: parentFD, name: name, checkCancellation: false)
     } catch {

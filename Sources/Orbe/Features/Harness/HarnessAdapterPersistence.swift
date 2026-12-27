@@ -102,29 +102,29 @@ enum HarnessAdapterPersistence {
     isKindInUse: @escaping @MainActor @Sendable (HarnessAgentKind) -> Bool
   ) async throws {
     try Task.checkCancellation()
-    var rollbackTrashes: [String] = []
-    let phase1: ActivationPhase1
+    var evictedTrashes: [String] = []
+    let newGeneration: String
     do {
-      phase1 = try withWriteLock(for: kind) {
+      newGeneration = try withWriteLock(for: kind) {
         try activateStagingPhase1(
-          job, for: kind, in: root, rollbackTrashes: &rollbackTrashes)
+          job, for: kind, in: root, evictedTrashes: &evictedTrashes)
       }
     } catch {
       removeTrashesBestEffort(
-        rollbackTrashes, in: root,
+        evictedTrashes, in: root,
         context: "remove rolled back staging artifacts for \(kind.rawValue)")
       throw error
     }
 
     removeTrashesBestEffort(
-      phase1.trashes + [job.jobName], in: root,
+      evictedTrashes + [job.jobName], in: root,
       context: "remove staging artifacts for \(kind.rawValue)")
 
     let inUse = await MainActor.run { isKindInUse(kind) }
     guard !inUse else { return }
 
     let oldTrashes = withWriteLock(for: kind) {
-      evictOtherGenerationsPhase2(for: kind, in: root, keeping: phase1.newGeneration)
+      evictOtherGenerationsPhase2(for: kind, in: root, keeping: newGeneration)
     }
     removeTrashesBestEffort(
       oldTrashes, in: root, context: "remove old generation for \(kind.rawValue)")
@@ -132,17 +132,12 @@ enum HarnessAdapterPersistence {
 }
 
 private extension HarnessAdapterPersistence {
-  struct ActivationPhase1 {
-    let newGeneration: String
-    let trashes: [String]
-  }
-
   static func activateStagingPhase1(
     _ job: StagingJob,
     for kind: HarnessAgentKind,
     in root: RootLocation,
-    rollbackTrashes: inout [String]
-  ) throws -> ActivationPhase1 {
+    evictedTrashes: inout [String]
+  ) throws -> String {
     guard let rootFD = try openAdaptersRoot(root, createIfMissing: false) else {
       throw HarnessAdapterError.ioFailure("adapters ルートが不在です")
     }
@@ -170,17 +165,16 @@ private extension HarnessAdapterPersistence {
         parentFD: versionsFD, name: newGeneration, stagingFD: stagingFD, kind: kind,
         label: "rolled back generation")
       {
-        rollbackTrashes.append(trash)
+        evictedTrashes.append(trash)
       }
       throw error
     }
     if let evicted = placed.evictedTrash {
-      rollbackTrashes.append(evicted)
+      evictedTrashes.append(evicted)
     }
     try normalizePlacedCurrentPointerCase(in: kindFD, expectedID: placed.pointerID)
 
-    var trashes = placed.evictedTrash.map { [$0] } ?? []
-    trashes.append(
+    evictedTrashes.append(
       contentsOf: evictUnexpectedKindEntriesToStaging(
         kindFD: kindFD,
         versionsFD: versionsFD,
@@ -188,7 +182,7 @@ private extension HarnessAdapterPersistence {
         kind: kind,
         currentPointerID: placed.pointerID
       ))
-    return ActivationPhase1(newGeneration: newGeneration, trashes: trashes)
+    return newGeneration
   }
 
   static func evictOtherGenerationsPhase2(
