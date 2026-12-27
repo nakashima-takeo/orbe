@@ -204,7 +204,7 @@ struct GitHubBranchPRQuery: Hashable {
 enum GitHubBranchPRFetch: Equatable {
   case loaded([GitHubBranchPR])
   case truncated
-  case failed(GitHubFailure)
+  case failed(GitHubFailure, confirmedOpenPR: Bool = false)
 }
 
 struct GitHubBranchPR: Equatable {

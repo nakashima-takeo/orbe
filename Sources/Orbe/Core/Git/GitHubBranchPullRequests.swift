@@ -161,7 +161,7 @@ final class GitHubBranchPullRequestLookup {
     var all: [[GitHubBranchPR]] = []
     for result in results {
       switch result {
-      case .failed(let failure): return .failure(failure)
+      case .failed(let failure, _): return .failure(failure)
       case .truncated: return .failure(.reason(""))
       case .loaded(let pullRequests): all.append(pullRequests)
       }

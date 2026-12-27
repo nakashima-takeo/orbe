@@ -96,17 +96,26 @@ final class GitHubCLI {
       return prs
     }
 
+    let first: [GitHubBranchPR]
     do throws(GitHubFailure) {
-      let first = try page(query.mode == .openOnly ? .open : .all)
-      if first.count < Self.branchPullRequestLimit {
-        return .loaded(GitHubBranchPR.filter(first, headedBy: query.head))
-      }
-      guard query.mode == .allWithOpenFallback else { return .truncated }
+      first = try page(query.mode == .openOnly ? .open : .all)
+    } catch {
+      return .failed(error)
+    }
+    if first.count < Self.branchPullRequestLimit {
+      return .loaded(GitHubBranchPR.filter(first, headedBy: query.head))
+    }
+    guard query.mode == .allWithOpenFallback else { return .truncated }
+
+    do throws(GitHubFailure) {
       let open = try page(.open)
       guard open.count < Self.branchPullRequestLimit else { return .truncated }
       return .loaded(Self.combineBranchPullRequests(all: first, open: open, headedBy: query.head))
     } catch {
-      return .failed(error)
+      let confirmedOpenPR = GitHubBranchPR.filter(first, headedBy: query.head).contains {
+        $0.state == "OPEN"
+      }
+      return .failed(error, confirmedOpenPR: confirmedOpenPR)
     }
   }
 

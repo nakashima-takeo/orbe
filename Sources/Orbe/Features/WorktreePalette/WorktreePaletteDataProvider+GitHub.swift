@@ -53,7 +53,9 @@ extension WorktreePaletteDataProvider {
     for result in results {
       switch result {
       case .truncated: return .failed(allowCache: false)
-      case .failed: failed = true
+      case .failed(_, let hadOpenPR):
+        if hadOpenPR { return .failed(allowCache: false) }
+        failed = true
       case .loaded(let loaded): prs.append(contentsOf: loaded)
       }
     }
