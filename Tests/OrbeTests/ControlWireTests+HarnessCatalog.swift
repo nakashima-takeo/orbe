@@ -199,7 +199,7 @@ extension ControlWireTests {
       ),
       (
         ["cli": "claude", "model": "opus", "note": String(repeating: "a", count: 201)],
-        "invalid note: must be at most 200 characters"
+        "invalid note: must be at most 200 Unicode scalars"
       ),
     ]
     for (index, entry) in refused.enumerated() {

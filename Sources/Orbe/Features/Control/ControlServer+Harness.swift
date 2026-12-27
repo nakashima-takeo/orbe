@@ -177,7 +177,7 @@ extension ControlParams {
     case .failure(.containsForbiddenCharacter):
       throw invalid("note", "contains unsupported control or hidden characters")
     case .failure(.tooLong(let maxScalars)):
-      throw invalid("note", "must be at most \(maxScalars) characters")
+      throw invalid("note", "must be at most \(maxScalars) Unicode scalars")
     }
   }
 }

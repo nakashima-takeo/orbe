@@ -34,8 +34,8 @@ let harnessUsage = """
   Candidates are <cli>:<model> with cli one of claude, codex, agy. set --file /
   --stdin reads a JSON array of {"cli", "model", "note"?}; candidates given as
   <cli>:<model> have no usage note. note writes or clears the usage note of one
-  candidate: a single line of at most 200 characters that agents with the Agent
-  tool read when they choose a model for a child agent.
+  candidate. The note is a single line of at most 200 Unicode scalars. Agents
+  with the Agent tool read it when they choose a model for a child agent.
   plugin list also shows settings stored for plugins that the catalog does not
   contain: orphaned (not found in the user layer or in the repository of the
   selected directory) or unknown (loading was incomplete). Settings apply by
@@ -195,7 +195,10 @@ private func harnessPriorityNote(_ args: [String]) -> Never {
 }
 
 private func readSingleLineStdin() -> String {
-  var text = readStdinText()
+  let data = FileHandle.standardInput.readDataToEndOfFile()
+  guard var text = String(data: data, encoding: .utf8) else {
+    usageDie("--stdin is not valid UTF-8")
+  }
   if text.hasSuffix("\n") || text.hasSuffix("\r\n") { text.removeLast() }
   return text
 }
