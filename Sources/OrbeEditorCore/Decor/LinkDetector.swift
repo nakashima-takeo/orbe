@@ -147,30 +147,6 @@ public enum LinkDetector {
     return end
   }
 
-  private static func hasFollowingMailtoRecipient(
-    in text: String,
-    from start: String.Index,
-    brackets: BracketDepths,
-    schemes: Schemes
-  ) -> Bool {
-    guard start < text.endIndex, schemeEnd(text, at: start, schemes: schemes) == nil else {
-      return false
-    }
-    var cursor = start
-    var lookahead = brackets
-    while cursor < text.endIndex {
-      let character = text[cursor]
-      if character == "," || character == ";" || character == "?" || character == "#" {
-        break
-      }
-      guard lookahead.advance(character, allowsNonASCIIBrackets: false) else {
-        break
-      }
-      cursor = text.index(after: cursor)
-    }
-    return isValidMailtoRecipient(trimmingTrailingPunctuation(text[start..<cursor]).unicodeScalars)
-  }
-
   private static func validatedCandidate(
     _ rawCandidate: Substring,
     bodyStart: String.Index,
@@ -244,6 +220,38 @@ public enum LinkDetector {
     return scalars[..<suffixStart].contains("/")
   }
 
+  private static let closers: [Character: Character] = [")": "(", "]": "[", "}": "{"]
+}
+
+extension LinkDetector {
+  private static func hasFollowingMailtoRecipient(
+    in text: String,
+    from start: String.Index,
+    brackets: BracketDepths,
+    schemes: Schemes
+  ) -> Bool {
+    guard start < text.endIndex, schemeEnd(text, at: start, schemes: schemes) == nil else {
+      return false
+    }
+    var cursor = start
+    var lookahead = brackets
+    var stopsURL = true
+    while cursor < text.endIndex {
+      let character = text[cursor]
+      if character == "," || character == "?" || character == "#" {
+        stopsURL = false
+        break
+      }
+      if character == ";" || !lookahead.advance(character, allowsNonASCIIBrackets: false) {
+        break
+      }
+      cursor = text.index(after: cursor)
+    }
+    let slice = text[start..<cursor]
+    let candidate = stopsURL ? trimmingTrailingPunctuation(slice) : slice
+    return isValidMailtoRecipient(candidate.unicodeScalars)
+  }
+
   private static func hasMailtoRecipient(_ body: Substring) -> Bool {
     let scalars = body.unicodeScalars
     let suffixStart = scalars.firstIndex { $0 == "?" || $0 == "#" } ?? scalars.endIndex
@@ -258,22 +266,63 @@ public enum LinkDetector {
   ) -> Bool {
     var atIndex: String.UnicodeScalarView.Index?
     for index in recipient.indices {
-      switch recipient[index] {
-      case "/", ":", "\\":
-        return false
-      case "@":
+      let scalar = recipient[index]
+      if scalar == "/" || scalar == "\\" { return false }
+      if scalar == "@" {
         guard atIndex == nil else { return false }
         atIndex = index
-      default:
-        break
+      } else if atIndex == nil, scalar == ":" {
+        return false
       }
     }
-    guard let atIndex else { return false }
-    return atIndex > recipient.startIndex
-      && recipient.index(after: atIndex) < recipient.endIndex
+    guard let atIndex, atIndex > recipient.startIndex else { return false }
+    return isValidMailtoDomain(recipient[recipient.index(after: atIndex)...])
   }
 
-  private static let closers: [Character: Character] = [")": "(", "]": "[", "}": "{"]
+  private static func isValidMailtoDomain(
+    _ domain: Substring.UnicodeScalarView
+  ) -> Bool {
+    guard !domain.isEmpty else { return false }
+    if domain.first == "[" {
+      guard domain.last == "]" else { return false }
+      let inner = domain.dropFirst().dropLast()
+      return !inner.isEmpty && !containsLiteralBracket(inner)
+    }
+    if isPercentEncodedBracket(domain.prefix(3), closing: false) {
+      let afterOpen = domain.dropFirst(3)
+      guard isPercentEncodedBracket(afterOpen.suffix(3), closing: true) else { return false }
+      let inner = afterOpen.dropLast(3)
+      return !inner.isEmpty && !containsLiteralBracket(inner)
+    }
+    return !domain.contains(":")
+  }
+
+  private static func containsLiteralBracket(
+    _ scalars: Substring.UnicodeScalarView
+  ) -> Bool {
+    var index = scalars.startIndex
+    while index < scalars.endIndex {
+      let scalar = scalars[index]
+      if scalar == "[" || scalar == "]" { return true }
+      if scalar == "%", isPercentEncodedBracket(scalars[index...].prefix(3)) { return true }
+      index = scalars.index(after: index)
+    }
+    return false
+  }
+
+  private static func isPercentEncodedBracket(
+    _ scalars: Substring.UnicodeScalarView, closing: Bool? = nil
+  ) -> Bool {
+    var iterator = scalars.makeIterator()
+    guard iterator.next() == "%", iterator.next() == "5",
+      let third = iterator.next(), iterator.next() == nil
+    else { return false }
+    switch (closing, third) {
+    case (false, "B"), (false, "b"), (nil, "B"), (nil, "b"): return true
+    case (true, "D"), (true, "d"), (nil, "D"), (nil, "d"): return true
+    default: return false
+    }
+  }
 }
 
 private struct BracketDepths {

@@ -73,15 +73,17 @@ enum HarnessMarkdownLink: Sendable, Equatable {
   }
 
   private static func fileURLReference(_ url: URL) -> HarnessLocalPathReference? {
+    let encodedPath = url.path(percentEncoded: true)
     guard ["", "localhost"].contains((url.host ?? "").lowercased()),
-      url.query(percentEncoded: true) == nil
+      url.query(percentEncoded: true) == nil,
+      !containsPercentEncodedNUL(encodedPath)
     else { return nil }
     if let fragment = url.fragment(percentEncoded: true) {
       let path = decodedFileURLPath(url)
       guard !path.isEmpty, let lines = UntrustedLink.LineTarget.parse(fragment) else { return nil }
       return safe(HarnessLocalPathReference(path: path, position: .pointed(.file(lines))))
     }
-    if let split = HarnessLocalPathReference.splitColonSuffix(url.path(percentEncoded: true)) {
+    if let split = HarnessLocalPathReference.splitColonSuffix(encodedPath) {
       guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
         return nil
       }
@@ -94,6 +96,28 @@ enum HarnessMarkdownLink: Sendable, Equatable {
     let path = decodedFileURLPath(url)
     guard !path.isEmpty else { return nil }
     return safe(HarnessLocalPathReference(path: path, position: nil))
+  }
+
+  private static func containsPercentEncodedNUL(_ encodedPath: String) -> Bool {
+    let bytes = Array(encodedPath.utf8)
+    var index = 0
+    while index < bytes.count {
+      if bytes[index] == 0x25, index + 2 < bytes.count,
+        isASCIIHex(bytes[index + 1]), isASCIIHex(bytes[index + 2])
+      {
+        if bytes[index + 1] == 0x30, bytes[index + 2] == 0x30 { return true }
+        index += 3
+      } else {
+        index += 1
+      }
+    }
+    return false
+  }
+
+  private static func isASCIIHex(_ byte: UInt8) -> Bool {
+    (byte >= 0x30 && byte <= 0x39)
+      || (byte >= 0x41 && byte <= 0x46)
+      || (byte >= 0x61 && byte <= 0x66)
   }
 
   private static func decodedFileURLPath(_ url: URL) -> String {

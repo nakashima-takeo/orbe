@@ -269,6 +269,25 @@ extension HarnessMarkdownLinkTests {
     XCTAssertEqual(
       localPaths(in: "mailto:help@example.org;./docs/help.md"),
       ["./docs/help.md → ./docs/help.md"])
+
+    XCTAssertEqual(
+      webLinks(in: "mailto:help@example.org,bad@addr:?subject=hello"),
+      ["mailto:help@example.org → mailto:help@example.org"])
+    XCTAssertEqual(localPaths(in: "mailto:help@example.org,bad@addr:?subject=hello"), [])
+
+    XCTAssertEqual(
+      webLinks(in: "mailto:user@%5BIPv6:2001:db8::1%5D"),
+      ["mailto:user@%5BIPv6:2001:db8::1%5D → mailto:user@%5BIPv6:2001:db8::1%5D"])
+    XCTAssertEqual(localPaths(in: "mailto:user@%5BIPv6:2001:db8::1%5D"), [])
+
+    XCTAssertEqual(
+      webLinks(in: "mailto:a@example.com,user@%5BIPv6:2001:db8::1%5D?subject=hi"),
+      [
+        "mailto:a@example.com,user@%5BIPv6:2001:db8::1%5D?subject=hi"
+          + " → mailto:a@example.com,user@%5BIPv6:2001:db8::1%5D?subject=hi"
+      ])
+    XCTAssertEqual(
+      localPaths(in: "mailto:a@example.com,user@%5BIPv6:2001:db8::1%5D?subject=hi"), [])
   }
 
   func testFileURLFragmentNoteBracketsAndPercentDecodingConsistency() {
@@ -298,6 +317,15 @@ extension HarnessMarkdownLinkTests {
       ("[資料](file:///tmp/資料%2Fnotes.txt)", ["資料 → /tmp/資料%2Fnotes.txt"]),
       ("[資料](file:///tmp/資料.txt:12)", ["資料 → /tmp/資料.txt L12"]),
       ("[不正](file:///tmp/a%FFb.txt)", []),
+      ("file:///tmp/a%00.txt", []),
+      ("file:///tmp/資料%00.txt", []),
+      ("file:///tmp/a%00.txt#L12", []),
+      ("file:///tmp/a%25%00.txt", []),
+      ("`file:///tmp/a%00.txt`", []),
+      ("[不正](file:///tmp/a%00.txt)", []),
+      ("file:///tmp/a%2500.txt", ["file:///tmp/a%2500.txt → /tmp/a%00.txt"]),
+      ("`file:///tmp/a%2500.txt`", ["file:///tmp/a%2500.txt → /tmp/a%00.txt"]),
+      ("[資料](file:///tmp/a%2500.txt)", ["資料 → /tmp/a%00.txt"]),
     ]
     for (text, expected) in cases {
       XCTAssertEqual(localPaths(in: text), expected, text)

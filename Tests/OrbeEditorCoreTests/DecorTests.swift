@@ -257,6 +257,40 @@ extension DecorTests {
     XCTAssertEqual(urls(manyRecipients, schemes: schemes), [manyRecipients])
   }
 
+  func testMailtoDomainLiteralsAndTrailingPunctuationLookahead() {
+    let schemes: LinkDetector.Schemes = [.web, .file, .mailto]
+    XCTAssertEqual(
+      urls("mailto:user@%5BIPv6:2001:db8::1%5D", schemes: schemes),
+      ["mailto:user@%5BIPv6:2001:db8::1%5D"])
+    XCTAssertEqual(
+      urls("mailto:user@[IPv6:2001:db8::1]", schemes: schemes),
+      ["mailto:user@[IPv6:2001:db8::1]"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com,user@%5BIPv6:2001:db8::1%5D?subject=hi", schemes: schemes),
+      ["mailto:a@example.com,user@%5BIPv6:2001:db8::1%5D?subject=hi"])
+    XCTAssertEqual(
+      urls("mailto:user@%5bIPv6:2001:db8::1%5d", schemes: schemes),
+      ["mailto:user@%5bIPv6:2001:db8::1%5d"])
+    XCTAssertEqual(
+      urls(
+        "mailto:user@%5B%5D mailto:user@[] mailto:user@[IPv6:2001:db8::1]:12"
+          + " mailto:user@%5BIPv6:2001:db8::1%5D:12",
+        schemes: schemes),
+      [])
+    XCTAssertEqual(
+      urls("mailto:help@example.org,bad@addr:?subject=hello", schemes: schemes),
+      ["mailto:help@example.org"])
+    XCTAssertEqual(
+      urls("mailto:help@example.org,bad@addr:,foo", schemes: schemes),
+      ["mailto:help@example.org"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com,b@example.com.", schemes: schemes),
+      ["mailto:a@example.com,b@example.com"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com,b@example.com;https://example.org/a", schemes: schemes),
+      ["mailto:a@example.com,b@example.com", "https://example.org/a"])
+  }
+
   func testFileURLBalancesFullwidthBracketsInPathOnlyWhileWebAndMailtoStop() {
     let balancedCases: [(String, [String])] = [
       ("file:///tmp/（…）/etc/hosts", ["file:///tmp/（…）/etc/hosts"]),
