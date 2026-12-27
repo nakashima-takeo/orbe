@@ -265,4 +265,122 @@ extension HarnessDiffAndMarkdownTests {
     return try accessibilityStaticTexts(in: window)
       + buttons.flatMap { [$0.label, $0.title].compactMap { $0 } }
   }
+
+  func assertNestedInvalidAndImageAltLinkSuppression() throws {
+    let imageAlt = HarnessMarkdown.blocks(
+      "![https://img.example/alt と Sources/a.swift と `Sources/b.swift`](https://img.example/a.png)"
+    )
+    guard case .paragraph(let altRuns)? = imageAlt.first else { return XCTFail("段落でない") }
+    XCTAssertTrue(
+      altRuns.allSatisfy { $0.link == nil },
+      "画像 alt 内の裸 URL・ローカルパス・インラインコードは自動リンク化しない")
+
+    let nested = HarnessMarkdown.blocks("[https://inner.example](https://outer.example)")
+    guard case .paragraph(let nestedRuns)? = nested.first else { return XCTFail("段落でない") }
+    let outer = try XCTUnwrap(URL(string: "https://outer.example"))
+    XCTAssertEqual(
+      nestedRuns,
+      [
+        HarnessMarkdownInlineRun(
+          "https://inner.example", link: HarnessMarkdownLinkSpan(link: .web(outer), id: 0))
+      ])
+
+    let invalidLink = HarnessMarkdown.blocks(
+      "[https://inner.example と Sources/a.swift と `Sources/b.swift`](javascript:alert(1))")
+    XCTAssertEqual(
+      invalidLink,
+      [
+        .paragraph(runs: [
+          HarnessMarkdownInlineRun("https://inner.example と Sources/a.swift と ", link: nil),
+          HarnessMarkdownInlineRun("Sources/b.swift", style: .code, link: nil),
+        ])
+      ],
+      "無効リンク内では本文の裸 URL・ローカルパスおよびインラインコードの自動リンク化を抑止する")
+
+    let adjacent = HarnessMarkdown.blocks(
+      "**https://example.org/p**を参照 https://example.org/docs[詳細](https://docs.example/guide) "
+        + "https://example.org/a\\_b https://example.org/a&#62; "
+        + "https://example.org/download?format=csv&download;")
+    guard case .paragraph(let adjRuns)? = adjacent.first else { return XCTFail("段落でない") }
+    let adjLinked = adjRuns.compactMap { run in
+      run.link?.link.webURLString.map { (run.text, run.style, $0) }
+    }
+    XCTAssertEqual(
+      adjLinked.map(\.0),
+      [
+        "https://example.org/p", "https://example.org/docs", "詳細",
+        "https://example.org/a_b", "https://example.org/a",
+        "https://example.org/download?format=csv&download",
+      ])
+    XCTAssertEqual(adjLinked.first?.1, [.strong])
+    XCTAssertEqual(
+      adjLinked.map(\.2),
+      [
+        "https://example.org/p", "https://example.org/docs", "https://docs.example/guide",
+        "https://example.org/a_b", "https://example.org/a",
+        "https://example.org/download?format=csv&download",
+      ])
+    XCTAssertTrue(adjRuns.plainText.contains("https://example.org/a> "))
+    try assertImageAltLinkNodeSuppression()
+    try assertNestedAutolinkSuppression()
+  }
+
+  private func assertImageAltLinkNodeSuppression() throws {
+    let outer = try XCTUnwrap(URL(string: "https://b.example"))
+    XCTAssertEqual(
+      HarnessMarkdown.blocks("[![<https://a.example>](img)](https://b.example)"),
+      [
+        .paragraph(runs: [
+          HarnessMarkdownInlineRun(
+            "![https://a.example](img)", link: HarnessMarkdownLinkSpan(link: .web(outer), id: 0))
+        ])
+      ],
+      "画像 alt 内の自動リンクは外側リンクを上書きせず同一リンク ID を維持する")
+    XCTAssertEqual(
+      HarnessMarkdown.blocks("![<https://a.example>](img)"),
+      [.paragraph(runs: [HarnessMarkdownInlineRun("![https://a.example](img)")])],
+      "画像 alt 内の自動リンクは平文のままリンク化しない")
+    XCTAssertEqual(
+      HarnessMarkdown.blocks("![[内側](https://a.example)](img)"),
+      [.paragraph(runs: [HarnessMarkdownInlineRun("![内側](img)")])],
+      "画像 alt 内の明示リンクも平文のままリンク化しない")
+
+    let merged = try XCTUnwrap(URL(string: "https://example.com.jp/releases"))
+    XCTAssertEqual(
+      HarnessMarkdown.blocks("https://example.com<!-- note -->.jp/releases"),
+      [
+        .paragraph(runs: [
+          HarnessMarkdownInlineRun(
+            "https://example.com.jp/releases",
+            link: HarnessMarkdownLinkSpan(link: .web(merged), id: 0))
+        ])
+      ],
+      "HTML コメント除去で分断された裸 URL は結合後の文字列から 1 つのリンクとして検出する")
+    let base = try XCTUnwrap(URL(string: "https://example.com"))
+    XCTAssertEqual(
+      HarnessMarkdown.blocks("https://example.com<b>.jp"),
+      [
+        .paragraph(runs: [
+          HarnessMarkdownInlineRun(
+            "https://example.com", link: HarnessMarkdownLinkSpan(link: .web(base), id: 0)),
+          HarnessMarkdownInlineRun("<b>.jp"),
+        ])
+      ],
+      "通常 HTML タグは終端として扱い URL と後続平文を一致させる")
+  }
+
+  private func assertNestedAutolinkSuppression() throws {
+    let outer = try XCTUnwrap(URL(string: "https://b.example"))
+    let span = HarnessMarkdownLinkSpan(link: .web(outer), id: 0)
+    func expect(_ markdown: String, _ text: String, _ link: HarnessMarkdownLinkSpan? = nil) {
+      let run = HarnessMarkdownInlineRun(text, link: link)
+      XCTAssertEqual(HarnessMarkdown.blocks(markdown), [.paragraph(runs: [run])], markdown)
+    }
+    expect("[<https://a.example>](https://b.example)", "https://a.example", span)
+    expect("[<https://a.example>](javascript:alert(1))", "https://a.example")
+    expect("[前 <https://a.example> 後](https://b.example)", "前 https://a.example 後", span)
+    expect("[前 <https://a.example> 後](javascript:alert(1))", "前 https://a.example 後")
+    expect("[<mailto:a@example.org>](https://b.example)", "mailto:a@example.org", span)
+    expect("[<mailto:a@example.org>](javascript:alert(1))", "mailto:a@example.org")
+  }
 }

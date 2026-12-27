@@ -219,8 +219,11 @@ extension WindowController {
   @MainActor
   func finalizeHarnessForTermination() {
     harnessRuntime.markTerminating()
+    settleHarnessStashEditing()
     for ref in store.allTabs() {
-      ref.tab.harnessBody?.cancelResumeTask()
+      guard let body = ref.tab.harnessBody else { continue }
+      body.hostView.streamModel?.flushComposerDraftForPersistence()
+      body.cancelResumeTask()
     }
     harnessRuntime.finalizeForTermination()
   }

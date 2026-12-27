@@ -10,9 +10,10 @@ final class HarnessComposerModel {
   }
 
   static let defaultInterruptArmDuration: TimeInterval = 1.5
-  private static let modelCommandName = "model"
 
   @ObservationIgnored fileprivate weak var stream: HarnessStreamModel?
+  @ObservationIgnored var onPersistableDraftChange: ((String?) -> Void)?
+  @ObservationIgnored private var lastNotifiedPersistedDraft: String?
 
   private(set) var draft = "" {
     didSet {
@@ -107,12 +108,14 @@ final class HarnessComposerModel {
       dismissedSlashToken = nil
     }
     refreshSlashState()
+    notifyPersistableDraftIfNeeded()
   }
 
   func setComposing(_ composing: Bool) {
     guard isComposing != composing else { return }
     isComposing = composing
     refreshSlashState()
+    notifyPersistableDraftIfNeeded()
   }
 
   func replaceDraftProgrammatically(_ newText: String, discardUndo: Bool) {
@@ -123,6 +126,44 @@ final class HarnessComposerModel {
       dismissedSlashToken = nil
     }
     refreshSlashState()
+    notifyPersistableDraftIfNeeded()
+  }
+
+  static func storableDraft(_ text: String) -> String? {
+    let stripped = text.replacingLiteral("\0", with: "")
+    return stripped.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : stripped
+  }
+
+  private func notifyPersistableDraftIfNeeded() {
+    guard !isComposing else { return }
+    flushPendingDraftForPersistence()
+  }
+
+  @discardableResult
+  func flushPendingDraftForPersistence() -> String? {
+    let next = Self.storableDraft(draft)
+    if next != lastNotifiedPersistedDraft {
+      lastNotifiedPersistedDraft = next
+      onPersistableDraftChange?(next)
+    }
+    return next
+  }
+
+  func loadPersistedDraft(_ text: String) {
+    historyIndex = nil
+    historyEntries = []
+    stashedDraft = nil
+    dismissedSlashToken = Self.isSlashToken(text) ? text : nil
+    lastNotifiedPersistedDraft = Self.storableDraft(text)
+    draft = text
+    programmaticDiscardUndo = true
+    programmaticTextSerial &+= 1
+    refreshSlashState()
+  }
+
+  func clearAfterStashing() {
+    lastNotifiedPersistedDraft = nil
+    clearAfterSubmit()
   }
 
   func clearAfterSubmit() {
@@ -178,7 +219,7 @@ final class HarnessComposerModel {
     historyIndex = nil
     historyEntries = []
     stashedDraft = nil
-    if candidate.kind == .command, candidate.name == Self.modelCommandName {
+    if candidate.kind == .command, candidate.name == HarnessSlashCandidate.modelCommandName {
       guard !hasInquiries else { return }
       switch trigger {
       case .tab:
@@ -340,39 +381,12 @@ extension HarnessComposerModel {
         && slashCandidates.indices.contains(slashSelectedIndex)
       ? slashCandidates[slashSelectedIndex].name : nil
 
-    let modelCommand =
-      hasInquiries
-      ? [] : [HarnessSlashCandidate(name: Self.modelCommandName, description: "", kind: .command)]
-    let cli = cliSlashCandidates(query: query)
-    let all = modelCommand + (loadedSlashSkills ?? []) + cli.listed
-    let filtered =
-      query.isEmpty
-      ? all
-      : {
-        let matching = all.filter { $0.name.lowercased().contains(query) }
-        return cli.hiddenWithFullName
-          + matching.filter { $0.name.lowercased().hasPrefix(query) }
-          + matching.filter { !$0.name.lowercased().hasPrefix(query) }
-      }()
+    let filtered = HarnessSlashCandidate.matching(
+      query: query, includesModel: !hasInquiries, skills: loadedSlashSkills,
+      source: loadedSlashSkills == nil ? nil : stream?.cliCommandSource)
     if slashCandidates != filtered { slashCandidates = filtered }
     slashSelectedIndex =
       previousName.flatMap { name in filtered.firstIndex { $0.name == name } } ?? 0
-  }
-
-  private func cliSlashCandidates(
-    query: String
-  ) -> (listed: [HarnessSlashCandidate], hiddenWithFullName: [HarnessSlashCandidate]) {
-    guard let loadedSlashSkills, let source = stream?.cliCommandSource else { return ([], []) }
-    let orbeNames = Set(loadedSlashSkills.map(\.name)).union([Self.modelCommandName])
-    let commands = source.commands.filter { !orbeNames.contains($0.name) }
-    let candidate = { (command: HarnessCLICommand) in
-      HarnessSlashCandidate(
-        name: command.name, description: command.description, kind: .cliCommand(source.kind))
-    }
-    return (
-      commands.filter { !$0.isHidden }.map(candidate),
-      commands.filter { $0.isHidden && $0.name.lowercased() == query }.map(candidate)
-    )
   }
 
   static func isSlashToken(_ text: String) -> Bool {

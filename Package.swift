@@ -5,7 +5,6 @@ let package = Package(
   name: "Orbe",
   platforms: [.macOS("15.7")],
   dependencies: [
-    .package(url: "https://github.com/apple/swift-markdown.git", from: "0.6.0"),
     .package(url: "https://github.com/swiftlang/swift-cmark.git", from: "0.8.0"),
     .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.11.1"),
     .package(url: "https://github.com/tree-sitter/tree-sitter", exact: "0.26.11"),
@@ -96,7 +95,6 @@ let package = Package(
         "OrbeJobCore",
         "OrbeEditorCore",
         "OrbeEditorEngine",
-        .product(name: "Markdown", package: "swift-markdown"),
         .product(name: "cmark-gfm", package: "swift-cmark"),
         .product(name: "cmark-gfm-extensions", package: "swift-cmark"),
         .product(name: "Sparkle", package: "Sparkle"),

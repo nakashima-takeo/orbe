@@ -78,7 +78,7 @@ final class HarnessRepoTrustSubpaletteController: SettingsSubpaletteController {
       errorMessage = nil
       (config, catalog) = summary.loadNow()
       host.requestRebuild(refocus: false)
-    case .fallbackPriorities, .reservedPools, .manualSelection:
+    case .fallbackPriorities, .fallbackPriorityNotes, .reservedPools, .manualSelection:
       break
     }
   }

@@ -1,4 +1,5 @@
 import Foundation
+import OrbeJobCore
 
 extension HarnessSessionState {
   var isWorkingState: Bool {
@@ -36,6 +37,24 @@ extension HarnessSessionState {
 }
 
 extension HarnessHub {
+  var originEnvironment: [String: String] {
+    switch origin {
+    case .manual: [:]
+    case .job: [JobEnvironmentName.workspace.rawValue: workspaceId.uuidString]
+    }
+  }
+
+  var sessions: [HarnessSessionSnapshot] {
+    sessionList.map { session in
+      session.snapshot(hasPermission: inquiryQueue.hasPermission(forSession: session.id))
+    }
+  }
+
+  func sessionSnapshot(id: String) -> HarnessSessionSnapshot? {
+    guard let session = sessionById[id] else { return nil }
+    return session.snapshot(hasPermission: inquiryQueue.hasPermission(forSession: id))
+  }
+
   var isModelSwitching: Bool { !closing && rootSession.isModelSwitching }
   var isApprovalPolicySwitching: Bool { !closing && approvalPolicySwitchTarget != nil }
 
@@ -59,7 +78,9 @@ extension HarnessHub {
     if closing { return .closing }
     if isApprovalPolicySwitching { return .switching }
     let root = rootSession
-    if sessionList.contains(where: { $0.isModelSwitching || $0.isHandoffInProgress }) {
+    if sessionList.contains(where: {
+      $0.isModelSwitching || $0.isHandoffInProgress || $0.recoveryWait?.activeVerifyKind != nil
+    }) {
       return .modelSwitching
     }
     if root.process != .ready || root.connection == nil { return .notReady }

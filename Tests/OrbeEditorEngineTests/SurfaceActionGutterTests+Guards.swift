@@ -34,8 +34,7 @@ extension SurfaceActionGutterTests {
     let firstH =
       headerH + CGFloat(first.surface.rows.totalHeight(lineCount: first.document.text.lineCount))
     let viewH = firstH + 12
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
-    stack.view.appearance = NSAppearance(named: .darkAqua)
+    let stack = makeSurfaceStack()
     stack.viewStateDidChange(
       size: CGSize(width: sectionSize.width, height: viewH), scale: 2,
       space: FrameMaterial.defaultSpace, visible: false)
@@ -169,7 +168,7 @@ extension SurfaceActionGutterTests {
     let divider = StackLayout.Divider(
       width: 52, color: yellow, hitWidth: 52,
       highlight: StackLayout.DividerHighlight(color: red, width: 1), style: .gutter)
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let stack = makeSurfaceStack()
     let totalW = pairSize.width * 2 + divider.width
     let window = PointerWindow(
       contentRect: NSRect(x: 0, y: 0, width: totalW, height: pairSize.height),
@@ -178,7 +177,6 @@ extension SurfaceActionGutterTests {
     window.answersAsKey = true
     window.contentView = stack.place.view
     addTeardownBlock { @MainActor in window.contentView = nil }
-    stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
       size: CGSize(width: totalW, height: pairSize.height), scale: 2,
       space: FrameMaterial.defaultSpace, visible: false)

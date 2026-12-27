@@ -163,16 +163,19 @@ extension L10n {
     .settingsHarnessPreviewCopy: ("コピー", "Copy"),
     .settingsHarnessPreviewCopied: ("コピー済み", "Copied"),
     .settingsHarnessPreviewDbUnavailable: (
-      "設定データベースを利用できないため、ローカル指示・チーム共有設定・リポジトリ信頼・プラグイン設定は"
-        + "反映されていません。",
-      "Settings database is unavailable; local instructions, team shared settings, repository "
-        + "trust, and plugin settings are not applied."
+      "設定データベースを利用できないため、ローカル指示・チーム共有設定・リポジトリ信頼・プラグイン設定・"
+        + "モデル使い分けは反映されていません。",
+      "The settings database is unavailable. Local instructions, team shared settings, "
+        + "repository trust, plugin settings, and model guidance are not applied."
     ),
     .settingsHarnessPreviewSummaryTitle: ("合成構成", "Composition"),
     .settingsHarnessPreviewLayerGlobal: ("グローバル指示", "Global instructions"),
     .settingsHarnessPreviewLayerShared: ("チーム共有補完", "Team shared supplement"),
     .settingsHarnessPreviewLayerRepo: ("リポジトリ共通指示", "Repository instructions"),
     .settingsHarnessPreviewLayerWorkspace: ("workspace 固有指示", "Workspace instructions"),
+    .settingsHarnessPreviewLayerModelPriority: ("モデル使い分け", "Model guidance"),
+    .settingsHarnessPreviewModelNotesOne: ("適用あり（%lld 件のメモ）", "Applied (%lld note)"),
+    .settingsHarnessPreviewModelNotesOther: ("適用あり（%lld 件のメモ）", "Applied (%lld notes)"),
     .settingsHarnessPreviewAppliedOne: ("適用あり（%lld 文字）", "Applied (%lld char)"),
     .settingsHarnessPreviewAppliedOther: ("適用あり（%lld 文字）", "Applied (%lld chars)"),
     .settingsHarnessPreviewUnset: ("未設定", "Unset"),

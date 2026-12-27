@@ -194,6 +194,7 @@ final class WorkspaceTab {
     group: TabGroup,
     translucency: ChromeTranslucency = ChromeTranslucency(),
     binding: HarnessTabBinding,
+    storageScope: HarnessConversationScope? = nil,
     explicitTitle: String? = nil,
     conversationTitle: String? = nil,
     rebind: HarnessTabBody.Rebind? = nil
@@ -205,6 +206,7 @@ final class WorkspaceTab {
       cwd: cwd,
       hostView: hostView,
       binding: binding,
+      storageScope: storageScope,
       conversationTitle: conversationTitle,
       rebind: rebind
     )

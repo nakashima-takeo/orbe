@@ -71,11 +71,53 @@ extension SurfaceClipboardTests {
     let drop = FakeDraggingInfo(
       at: view.convert(point(opened, row: 0, column: 1), to: nil), pasteboard: board,
       operations: .copy)
+    XCTAssertEqual(view.currentModifierFlags(), [])
+    XCTAssertEqual(view.draggingEntered(drop), .copy)
+    XCTAssertNil(opened.surface.drawn.drop)
     XCTAssertEqual(view.draggingUpdated(drop), .copy)
     XCTAssertNil(opened.surface.drawn.drop)
     XCTAssertTrue(view.performDragOperation(drop))
     XCTAssertEqual(hostSide.openedFiles, [[file]])
     XCTAssertEqual(text(opened.document), "abc\n")
+  }
+
+  func testFinderFileDropsFollowShiftDuringTheDragAndAtDrop() throws {
+    let files = [URL(fileURLWithPath: "/tmp/a.txt"), URL(fileURLWithPath: "/tmp/b c.md")]
+    let board = try dragBoard(string: nil)
+    board.writeObjects(files as [NSURL])
+    let released: NSEvent.ModifierFlags = []
+    let pressed: NSEvent.ModifierFlags = [.shift]
+    for (entered, updated, dropped) in [
+      (pressed, pressed, pressed),
+      (released, pressed, pressed),
+      (pressed, released, released),
+      (pressed, pressed, released),
+    ] {
+      let sequence = "\(entered) → \(updated) → \(dropped)"
+      let opened = try open("abc\n")
+      _ = host(opened)
+      let hostSide = RecordingHost()
+      hostSide.formatFilePaths = { urls in urls.map { "\"\($0.path)\"" }.joined(separator: " ") }
+      opened.surface.host = hostSide
+      let view = opened.surface.placed.view
+      var liveFlags = entered
+      view.currentModifierFlags = { liveFlags }
+      let drop = FakeDraggingInfo(
+        at: view.convert(point(opened, row: 0, column: 1), to: nil), pasteboard: board,
+        operations: .copy)
+
+      XCTAssertEqual(view.draggingEntered(drop), .copy, sequence)
+      XCTAssertEqual(opened.surface.drawn.drop, entered == pressed ? 1 : nil, sequence)
+      liveFlags = updated
+      XCTAssertEqual(view.draggingUpdated(drop), .copy, sequence)
+      XCTAssertEqual(opened.surface.drawn.drop, updated == pressed ? 1 : nil, sequence)
+      liveFlags = dropped
+      XCTAssertTrue(view.performDragOperation(drop), sequence)
+      XCTAssertNil(opened.surface.drawn.drop, sequence)
+      XCTAssertEqual(hostSide.openedFiles, dropped == pressed ? [] : [files], sequence)
+      let expected = dropped == pressed ? "a\"/tmp/a.txt\" \"/tmp/b c.md\"bc\n" : "abc\n"
+      XCTAssertEqual(text(opened.document), expected, sequence)
+    }
   }
 
   func testDropAutoscrollFromTheAppKitEntryAdvancesWithTheCurrentTime() throws {

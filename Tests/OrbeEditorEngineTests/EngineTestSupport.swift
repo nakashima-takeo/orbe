@@ -84,6 +84,16 @@ class EngineTestCase: XCTestCase {
     let stack: MetalSurfaceStack
   }
 
+  func makeSurfaceStack(
+    style: TextSurfaceStyle? = nil, overview: StackOverview = .thumbs
+  ) -> MetalSurfaceStack {
+    let stack = MetalSurfaceStack(style: style ?? Self.style(), overview: overview)
+    stack.place.reduceMotion = false
+    stack.view.appearance = NSAppearance(named: .darkAqua)
+    stack.place.view.currentModifierFlags = { [] }
+    return stack
+  }
+
   func open(
     _ text: String, name: String = "a.swift", size: CGSize = CGSize(width: 800, height: 600),
     scale: CGFloat = 2, style: TextSurfaceStyle? = nil, waitForColors: Bool = true,
@@ -100,9 +110,7 @@ class EngineTestCase: XCTestCase {
     let document = EditorDocument(
       url: url, contents: try EditorDocument.read(url), surface: surface,
       registry: Self.registry)
-    let stack = MetalSurfaceStack(style: style, overview: .document)
-    stack.place.reduceMotion = false
-    stack.view.appearance = NSAppearance(named: .darkAqua)
+    let stack = makeSurfaceStack(style: style, overview: .document)
     stack.viewStateDidChange(
       size: size, scale: scale, space: FrameMaterial.defaultSpace, visible: false)
     if placed {

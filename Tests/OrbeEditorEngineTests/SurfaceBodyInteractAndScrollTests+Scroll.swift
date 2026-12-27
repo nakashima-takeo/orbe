@@ -37,8 +37,7 @@ extension SurfaceBodyInteractAndScrollTests {
     stack.flush()
     XCTAssertEqual(stack.verticalPosition, maxY, accuracy: 0.001, "下端 limits.maximum.y にクランプ")
 
-    let spaceStack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
-    spaceStack.view.appearance = NSAppearance(named: .darkAqua)
+    let spaceStack = makeSurfaceStack()
     spaceStack.viewStateDidChange(
       size: CGSize(width: 300, height: 368), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)
@@ -61,8 +60,7 @@ extension SurfaceBodyInteractAndScrollTests {
   }
 
   func testAdjustScrollBeforeFlushDoesNotClampPendingPositionToStaleLimits() {
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
-    stack.view.appearance = NSAppearance(named: .darkAqua)
+    let stack = makeSurfaceStack()
     stack.viewStateDidChange(
       size: CGSize(width: 300, height: 400), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)
@@ -146,8 +144,7 @@ extension SurfaceBodyInteractAndScrollTests {
 
   func testAdjustScrollComposesMultipleCallsAndSameTurnAnchorShift() {
     let topZone = BoxZone(height: 500)
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
-    stack.view.appearance = NSAppearance(named: .darkAqua)
+    let stack = makeSurfaceStack()
     stack.viewStateDidChange(
       size: CGSize(width: 320, height: 300), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)
@@ -187,9 +184,7 @@ extension SurfaceBodyInteractAndScrollTests {
     let glide = ScrollGlide(
       duration: 0.24, control1: CGPoint(x: 0.2, y: 0), control2: CGPoint(x: 0, y: 1))
     let mid = BoxZone(height: 100)
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
-    stack.place.reduceMotion = false
-    stack.view.appearance = NSAppearance(named: .darkAqua)
+    let stack = makeSurfaceStack()
     stack.viewStateDidChange(
       size: CGSize(width: 400, height: 300), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)

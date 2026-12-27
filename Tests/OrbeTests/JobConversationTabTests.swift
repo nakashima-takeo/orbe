@@ -47,6 +47,8 @@ final class JobConversationTabTests: OrbeTestCase {
     let notice = try XCTUnwrap(transient.jobNotice)
     let conversation = try XCTUnwrap(notice.wait?.conversation)
     let others = wc.current.tabs
+    wc.harnessConversationStore.scheduleComposerDraftSave(
+      "draft", scope: .conversation(conversation))
     XCTAssertEqual(wc.attentionStore.rows, [])
 
     wc.openConversation(of: notice)
@@ -74,6 +76,9 @@ final class JobConversationTabTests: OrbeTestCase {
     let reopened = try XCTUnwrap(wc.visibleTab)
     XCTAssertEqual(reopened.id, response["tabId"] as? Int)
     let body = try XCTUnwrap(reopened.harnessBody)
+    let stream = try XCTUnwrap(body.hostView.streamModel)
+    XCTAssertEqual(stream.composer.draft, "draft")
+    XCTAssertTrue(stream.isComposerExpandedDuringInquiry)
     XCTAssertEqual(
       try inquiryDock(of: reopened).dock.questionDraft(for: inquiry, count: 2).items[0]
         .selectedOptionIndex, 1, "選びかけの答えが残る")

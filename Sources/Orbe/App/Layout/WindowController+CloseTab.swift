@@ -4,7 +4,6 @@ import OrbeEditorCore
 extension WindowController {
   struct GestureCloseState {
     let unsaved: [EditorDocument]
-    let unsavedStashCount: Int
     let busyHarnessCount: Int
     let jobs: HarnessCloseGate.WorkspaceJobs
   }
@@ -28,7 +27,7 @@ extension WindowController {
           guard let self, let tab, self.store.workspaceIndex(of: tab) != nil else { return nil }
           let unsaved = self.isLastOfGroup(tab) ? tab.group.unsavedDocuments() : []
           return GestureCloseState(
-            unsaved: unsaved, unsavedStashCount: self.unsavedStashCount(in: [tab]),
+            unsaved: unsaved,
             busyHarnessCount: self.hasActiveOrWaitingHarnessWork(tab) ? 1 : 0,
             jobs: HarnessCloseGate.WorkspaceJobs())
         },
@@ -36,19 +35,17 @@ extension WindowController {
           guard let self, let tab else { return }
           self.performClose(tab, origin: .gesture)
         }
-      ), closing: [tab])
+      ))
   }
 
-  func beginGestureClose(_ target: GestureCloseTarget, closing tabs: [WorkspaceTab]) {
+  func beginGestureClose(_ target: GestureCloseTarget) {
     guard !isConfirmingClose else { return }
     isConfirmingClose = true
-    settleHarnessStashEditing(in: tabs)
     continueGestureClose(target, confirmed: GestureCloseConfirmation())
   }
 
   private struct GestureCloseConfirmation {
     var discardVersions: [ObjectIdentifier: Int] = [:]
-    var stash = false
     var busy = false
 
     @MainActor
@@ -95,10 +92,6 @@ extension WindowController {
         },
         onCancel: abort
       )
-    } else if !confirmed.stash, state.unsavedStashCount > 0 {
-      next.stash = true
-      confirmDiscardStash(
-        count: state.unsavedStashCount, then: { proceed(next) }, onCancel: abort)
     } else if !confirmed.busy, state.busyHarnessCount > 0 || !state.jobs.isEmpty {
       next.busy = true
       confirmCloseBusy(
@@ -144,8 +137,10 @@ extension WindowController {
       for tab in tabs {
         guard let body = tab.harnessBody else { continue }
         let conversationId = body.conversationId.uuidString
+        body.hostView.streamModel?.flushComposerDraftForPersistence()
         body.detachForClose()
-        if !harnessHubRegistry.isHeldByJob(conversationId: conversationId) {
+        let heldByJob = harnessHubRegistry.isHeldByJob(conversationId: conversationId)
+        if !heldByJob {
           harnessHubRegistry.beginShutdown(
             conversationId: conversationId,
             closure: HarnessConversationClosure(
@@ -155,7 +150,8 @@ extension WindowController {
             matchingWorkspaceId: workspace.id
           )
         }
-        harnessConversationStore.discardUnsavedStash(conversationId: conversationId)
+        harnessConversationStore.finalizeTabClose(
+          conversationId: body.conversationId, isHeldByJob: heldByJob)
       }
       rescheduleFallbackRecoveryCheck()
     }

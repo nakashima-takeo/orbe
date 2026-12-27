@@ -132,6 +132,9 @@ extension WindowController {
           return HarnessModelCatalog.resolveOptions(
             for: kind, hubRegistry: self.harnessRuntime.hubRegistry)
         },
+        resolveQuotaModelHints: { [weak self] in
+          self?.harnessRuntime.hubRegistry.quotaModelHints(preferredHub: nil) ?? .empty
+        },
         usageStore: harnessRuntime.usageStore,
         modelProbeStore: harnessRuntime.modelProbeStore,
         policySignals: harnessRuntime.policySignals)

@@ -229,7 +229,7 @@ extension MetalTextView: NSDraggingSource {
         files: fileURLs(on: board), string: board.string(forType: .string),
         dragged: own ? draggedText?.range : nil,
         copying: !info.draggingSourceOperationMask.contains(.move),
-        shift: NSEvent.modifierFlags.contains(.shift),
+        shift: currentModifierFlags().contains(.shift),
         opensFiles: site.isBody && surface.host != nil, inserts: site.isEditable))
   }
 
