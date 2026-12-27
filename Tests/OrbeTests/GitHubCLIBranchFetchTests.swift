@@ -16,8 +16,8 @@ final class GitHubCLIBranchFetchTests: OrbeTestCase {
     try FileManager.default.createDirectory(at: gate, withIntermediateDirectories: true)
     let script = """
       #!/bin/sh
-      [ "$1 $2 $3 $4" = "api -X GET repos/{owner}/{repo}/pulls" ] || exit 1
-      shift 4
+      [ "$1 $2 $3 $4 $5 $6" = "api --hostname github.com -X GET repos/o/r/pulls" ] || exit 1
+      shift 6
       head=""; state=""
       while [ $# -gt 0 ]; do
         [ "$1" = "-f" ] || exit 1
@@ -85,7 +85,8 @@ final class GitHubCLIBranchFetchTests: OrbeTestCase {
     let head = GitHubBranchRef(repo: GitHubRepoName(nameWithOwner: "o/r"), branch: "feat")
     var result: GitHubBranchPRFetch?
     let done = expectation(description: "branchPullRequests")
-    GitHubCLI().branchPullRequests(cwd: dir.path, heads: [head]) { _, fetched in
+    let query = GitHubBranchPRQuery(head: head, repository: head.repo, mode: .allWithOpenFallback)
+    GitHubCLI().branchPullRequests(cwd: dir.path, queries: [query]) { _, fetched in
       result = fetched
       done.fulfill()
     }
@@ -142,8 +143,11 @@ final class GitHubCLIBranchFetchTests: OrbeTestCase {
     var landed: [GitHubBranchRef: GitHubBranchPRFetch] = [:]
     let done = expectation(description: "branchPullRequests")
     done.expectedFulfillmentCount = heads.count
-    GitHubCLI().branchPullRequests(cwd: dir.path, heads: heads) { head, prs in
-      landed[head] = prs
+    let queries = heads.map {
+      GitHubBranchPRQuery(head: $0, repository: repo, mode: .allWithOpenFallback)
+    }
+    GitHubCLI().branchPullRequests(cwd: dir.path, queries: queries) { query, prs in
+      landed[query.head] = prs
       done.fulfill()
     }
     pumpMain(until: { started() == 4 }, "上限の 4 本が同時に走る")

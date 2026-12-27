@@ -11,9 +11,9 @@ final class GitHubCacheTests: OrbeTestCase {
       repo: GitHubRepoName(nameWithOwner: "me/r"), branch: "refactor/phase2-2b")
     let order = ["-f", "sort=created", "-f", "direction=desc", "-f", "per_page=100"]
     XCTAssertEqual(
-      GitHubCLI.branchPRArguments(head: head),
+      GitHubCLI.branchPRArguments(head: head, repository: head.repo, state: .all),
       [
-        "api", "-X", "GET", "repos/{owner}/{repo}/pulls",
+        "api", "--hostname", "github.com", "-X", "GET", "repos/me/r/pulls",
         "-f", "head=me:refactor/phase2-2b", "-f", "state=all",
       ] + order)
     XCTAssertEqual(
@@ -23,6 +23,44 @@ final class GitHubCacheTests: OrbeTestCase {
         "api", "--hostname", "github.com", "-X", "GET", "repos/up/r/pulls",
         "-f", "head=me:refactor/phase2-2b", "-f", "state=open",
       ] + order)
+  }
+
+  func testBranchCacheRejectsOlderWritesAndRemovalsAfterApplyingANewerResult() {
+    let cache = GitHubCache()
+    let head = GitHubBranchRef(repo: GitHubRepoName(nameWithOwner: "me/r"), branch: "feat")
+    let first = cache.beginBranchPullRequestsFetch(head: head, for: "repo")
+    let second = cache.beginBranchPullRequestsFetch(head: head, for: "repo")
+    XCTAssertLessThan(first, second)
+
+    cache.setBranchPullRequests([], head: head, for: "repo", generation: first)
+    XCTAssertEqual(cache.entry(for: "repo")?.branchPullRequests[head], [])
+    cache.removeBranchPullRequests(head: head, for: "repo", generation: second)
+    cache.setBranchPullRequests([], head: head, for: "repo", generation: first)
+    XCTAssertNil(cache.entry(for: "repo")?.branchPullRequests[head])
+
+    let third = cache.beginBranchPullRequestsFetch(head: head, for: "repo")
+    XCTAssertLessThan(second, third)
+    cache.setBranchPullRequests([], head: head, for: "repo", generation: third)
+    cache.removeBranchPullRequests(head: head, for: "repo", generation: second)
+    XCTAssertEqual(cache.entry(for: "repo")?.branchPullRequests[head], [])
+  }
+
+  func testBranchCacheGenerationsAreIndependentPerRepositoryAndHead() {
+    let cache = GitHubCache()
+    let repo = GitHubRepoName(nameWithOwner: "me/r")
+    let head = GitHubBranchRef(repo: repo, branch: "feat")
+    let other = GitHubBranchRef(repo: repo, branch: "other")
+    let otherHead = cache.beginBranchPullRequestsFetch(head: other, for: "repo")
+    let otherRepo = cache.beginBranchPullRequestsFetch(head: head, for: "other")
+    _ = cache.beginBranchPullRequestsFetch(head: head, for: "repo")
+    let latest = cache.beginBranchPullRequestsFetch(head: head, for: "repo")
+    cache.removeBranchPullRequests(head: head, for: "repo", generation: latest)
+
+    cache.setBranchPullRequests([], head: other, for: "repo", generation: otherHead)
+    cache.setBranchPullRequests([], head: head, for: "other", generation: otherRepo)
+
+    XCTAssertEqual(cache.entry(for: "repo")?.branchPullRequests, [other: []])
+    XCTAssertEqual(cache.entry(for: "other")?.branchPullRequests, [head: []])
   }
 
   func testBranchPRDecodesTheHeadAndWebURL() throws {

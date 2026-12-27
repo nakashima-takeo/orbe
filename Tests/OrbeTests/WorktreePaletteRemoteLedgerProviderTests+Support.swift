@@ -29,7 +29,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
   }
 
   func stageGh() throws {
-    ghDir = dir.appendingPathComponent("gh")
+    ghDir = dir.appendingPathComponent("gh-\(UUID().uuidString)")
     for sub in ["resolve", "branch"] {
       try FileManager.default.createDirectory(
         at: ghDir.appendingPathComponent(sub), withIntermediateDirectories: true)
@@ -72,16 +72,10 @@ extension WorktreePaletteRemoteLedgerProviderTests {
 
   private static let branchPullRequestsScript = """
     if [ "$1" = "api" ] && [ "$2" != "graphql" ]; then
-      head=""; repo=""; state=""
-      shift
-      if [ "$1 $2" = "--hostname github.com" ]; then
-        shift 2
-        repo="${3#repos/}"; repo="${repo%/pulls}"
-      else
-        [ "$3" = "repos/{owner}/{repo}/pulls" ] || exit 1
-      fi
-      [ "$1 $2" = "-X GET" ] || exit 1
-      shift 3
+      [ "$2 $3 $4 $5" = "--hostname github.com -X GET" ] || exit 1
+      head=""; state=""
+      repo="${6#repos/}"; repo="${repo%/pulls}"
+      shift 6
       while [ $# -gt 0 ]; do
         [ "$1" = "-f" ] || exit 1
         case "$2" in
@@ -92,13 +86,10 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       done
       [ -n "$head" ] || exit 1
       echo "H $head" >> "$D/calls.log"
-      [ -n "$repo" ] && echo "P $repo $head" >> "$D/calls.log"
+      echo "P $repo $head $state" >> "$D/calls.log"
       wait_gate branch
       branch=$(echo "${head#*:}" | tr / _)
-      f="$D/branch/$branch"
-      r="$D/branch/$(echo "$repo" | sed 's|/|__|')__$branch"
-      [ -n "$repo" ] && [ -e "$r" ] && f="$r"
-      case "$state" in all) ;; open) f="$f.open" ;; *) exit 1 ;; esac
+      f="$D/branch/$(echo "$repo" | sed 's|/|__|')__$branch.$state"
       if [ -e "$f" ]; then cat "$f"; else printf '[]'; fi
       [ -e "$f.stderr" ] && cat "$f.stderr" >&2
       [ -e "$f.exit" ] && exit "$(cat "$f.exit")"
@@ -139,19 +130,25 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       """
   }
 
-  private func branchFile(_ head: String, in repository: String?) -> String {
-    let prefix = repository.map { $0.replacingLiteral("/", with: "__") + "__" } ?? ""
+  private func branchFile(
+    _ head: String, in repository: String?, state: GitHubCLI.PullRequestQueryState
+  ) -> String {
+    let repo = (repository ?? mine.value).replacingLiteral("/", with: "__")
     let branch = head.replacingLiteral("/", with: "_")
-    return ghDir.appendingPathComponent("branch/\(prefix)\(branch)").path
+    return ghDir.appendingPathComponent("branch/\(repo)__\(branch).\(state.rawValue)").path
   }
 
-  func serveBranchPullRequests(_ head: String, in repository: String? = nil, _ json: String) throws
-  {
-    try write(json, to: branchFile(head, in: repository))
+  func serveBranchPullRequests(
+    _ head: String, in repository: String? = nil,
+    state: GitHubCLI.PullRequestQueryState = .all, _ json: String
+  ) throws {
+    try write(json, to: branchFile(head, in: repository, state: state))
   }
 
-  func serveUnreachablePullRequests(_ head: String, in repository: String? = nil) throws {
-    let file = branchFile(head, in: repository)
+  func serveUnreachablePullRequests(
+    _ head: String, in repository: String? = nil, state: GitHubCLI.PullRequestQueryState = .all
+  ) throws {
+    let file = branchFile(head, in: repository, state: state)
     try write("", to: file)
     try write("error connecting to api.github.com\n", to: file + ".stderr")
     try write("1", to: file + ".exit")
@@ -162,17 +159,17 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       branchPR($0, head: head, state: "OPEN", from: mine.value)
     }
     let page = "[\(prs.joined(separator: ","))]"
-    let file = branchFile(head, in: repository)
-    try write(page, to: file)
-    try write(page, to: file + ".open")
+    try serveBranchPullRequests(head, in: repository, state: .all, page)
+    try serveBranchPullRequests(head, in: repository, state: .open, page)
   }
 
   func gate(_ kind: String) throws {
     try write("", to: ghDir.appendingPathComponent("\(kind).gate").path)
   }
 
-  func ungate(_ kind: String) throws {
-    try FileManager.default.removeItem(at: ghDir.appendingPathComponent("\(kind).gate"))
+  func ungate(_ kind: String, in directory: URL? = nil) throws {
+    try FileManager.default.removeItem(
+      at: (directory ?? ghDir).appendingPathComponent("\(kind).gate"))
   }
 
   func calls(_ kind: String) -> [String] {
