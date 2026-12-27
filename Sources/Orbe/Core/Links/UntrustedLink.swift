@@ -133,7 +133,7 @@ struct UntrustedLink {
 
   var copyString: String {
     guard let url = Self.parseURL(raw), url.isFileURL,
-      case .valid = Self.decodeFileURLPath(url, allowsEncodedTab: true)
+      case .valid = Self.decodeFileURLPath(url, allowsTrailingEncodedTab: true)
     else { return visibleString }
     return Self.visualized((Self.canonicalFileURL(url) ?? url.standardizedFileURL).path)
   }
@@ -165,7 +165,7 @@ struct UntrustedLink {
 
   private func fileDecision(_ url: URL) -> Decision {
     guard url.isFileURL else { return .block(.malformed) }
-    switch Self.decodeFileURLPath(url, allowsEncodedTab: true) {
+    switch Self.decodeFileURLPath(url, allowsTrailingEncodedTab: true) {
     case .valid: break
     case .unsafeCharacters: return .block(.unsafeCharacters)
     case .malformed: return .block(.malformed)

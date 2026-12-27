@@ -81,7 +81,7 @@ enum HarnessMarkdownLink: Sendable, Equatable {
     if let fragment = url.fragment(percentEncoded: true) {
       guard
         case .valid(let path) = UntrustedLink.decodeFileURLPath(
-          url, preservingDirectorySlash: true, allowsEncodedTab: false),
+          url, preservingDirectorySlash: true, allowsTrailingEncodedTab: false),
         let lines = UntrustedLink.LineTarget.parse(fragment)
       else { return nil }
       return HarnessLocalPathReference(path: path, position: .pointed(.file(lines)))
@@ -93,19 +93,20 @@ enum HarnessMarkdownLink: Sendable, Equatable {
       components.percentEncodedPath = split.path
       guard let strippedURL = components.url,
         case .valid(let path) = UntrustedLink.decodeFileURLPath(
-          strippedURL, preservingDirectorySlash: true, allowsEncodedTab: false)
+          strippedURL, preservingDirectorySlash: true, allowsTrailingEncodedTab: false)
       else { return nil }
       return HarnessLocalPathReference(path: path, position: .pointed(.file(split.lines)))
     }
     guard
       case .valid(let path) = UntrustedLink.decodeFileURLPath(
-        url, preservingDirectorySlash: true, allowsEncodedTab: false)
+        url, preservingDirectorySlash: true, allowsTrailingEncodedTab: false)
     else { return nil }
     return HarnessLocalPathReference(path: path, position: nil)
   }
 
   private static func pathReference(_ text: String) -> HarnessLocalPathReference? {
     guard let reference = HarnessLocalPathReference.parse(text),
+      !hasScheme(reference.path),
       reference.position != nil || reference.path.contains(where: { $0 == "/" || $0 == "." }),
       reference.path.contains(where: \.isLetter), !isRootLevel(reference.path)
     else { return nil }

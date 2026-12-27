@@ -243,6 +243,7 @@ extension UntrustedLinkTests {
   func testFileURLBlocksPercentEncodedNULAndUnsafeCharactersWithoutAliasing() throws {
     let nulNamed = try makeFile("設計 a%00.txt")
     let bidiNamed = try makeFile("a\u{202E}b.txt")
+    let tabNamed = try makeFile("（A、B）\tx.txt")
 
     func editorLink(_ raw: String) -> UntrustedLink {
       UntrustedLink(raw, localHosts: [Self.localHost], allowsFileLineFragment: true)
@@ -263,6 +264,12 @@ extension UntrustedLinkTests {
     XCTAssertEqual(bidiLink.decision, .block(.unsafeCharacters))
     XCTAssertEqual(bidiLink.copyString, bidiRaw)
     XCTAssertTrue(FileManager.default.fileExists(atPath: bidiNamed.path))
+
+    let tabRaw = "file://\(dir.path)/（A、B）%09x.txt"
+    let tabLink = editorLink(tabRaw)
+    XCTAssertEqual(tabLink.decision, .block(.unsafeCharacters))
+    XCTAssertEqual(tabLink.copyString, tabRaw)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: tabNamed.path))
 
     let malformedRaw = "file://\(dir.path)/a%FFb.txt"
     let malformedLink = editorLink(malformedRaw)

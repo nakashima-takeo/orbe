@@ -54,8 +54,14 @@ extension DecorTests {
     let allSchemes: LinkDetector.Schemes = [.web, .file, .mailto]
     let cases: [(String, [String])] = [
       ("file:///tmp/（A、B）/etc/hosts", ["file:///tmp/（A、B）/etc/hosts"]),
+      ("file://localhost/tmp/（A、B）/etc/hosts", ["file://localhost/tmp/（A、B）/etc/hosts"]),
       ("file:///tmp/(A、B)/etc/hosts", ["file:///tmp/(A、B)/etc/hosts"]),
       ("file:///tmp/（旧：1）/etc/hosts", ["file:///tmp/（旧：1）/etc/hosts"]),
+      ("file://（例：file:///tmp/a.txt）", ["file:///tmp/a.txt"]),
+      (
+        "file:///tmp/(x#\u{20E3}、https://example.org",
+        ["file:///tmp/(x#\u{20E3}", "https://example.org"]
+      ),
       (
         "file:///tmp/（A、B）.txt、file:///var/log/a.log",
         ["file:///tmp/（A、B）.txt", "file:///var/log/a.log"]

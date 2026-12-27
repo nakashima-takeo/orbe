@@ -33,18 +33,20 @@ extension UntrustedLink {
   static func decodeFileURLPath(
     _ url: URL,
     preservingDirectorySlash: Bool = false,
-    allowsEncodedTab: Bool = false
+    allowsTrailingEncodedTab: Bool = false
   ) -> DecodedFileURLPath {
     if containsPercentEncodedNUL(url.path(percentEncoded: true)) {
       return .unsafeCharacters
     }
     let rawPath = url.path
     guard !rawPath.isEmpty else { return .malformed }
-    if rawPath.unicodeScalars.contains(where: { scalar in
-      !(allowsEncodedTab && scalar == "\t") && isUnsafeCharacter(scalar)
-    }) {
-      return .unsafeCharacters
+    var checked = rawPath.unicodeScalars[...]
+    if allowsTrailingEncodedTab {
+      while checked.last == "\t" {
+        checked.removeLast()
+      }
     }
+    guard !checked.contains(where: isUnsafeCharacter) else { return .unsafeCharacters }
     let path =
       preservingDirectorySlash && url.hasDirectoryPath && !rawPath.hasSuffix("/")
       ? rawPath + "/"
