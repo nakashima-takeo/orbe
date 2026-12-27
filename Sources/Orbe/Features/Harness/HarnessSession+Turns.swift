@@ -62,12 +62,12 @@ extension HarnessSession {
     }
     let validCurrent =
       HarnessIdentifier.isValidModelName(choice.currentValue) ? choice.currentValue : nil
+    guard validCurrent != nil || !choice.options.isEmpty else { return }
     if let validCurrent { currentModel = validCurrent }
     let merged: HarnessModelChoice
     if let existing = latestModelChoice {
       merged = existing.applying(validCurrent ?? existing.currentValue, response: choice)
     } else {
-      guard validCurrent != nil || !choice.options.isEmpty else { return }
       merged = HarnessModelChoice(
         configId: choice.configId, currentValue: validCurrent ?? currentModel ?? "",
         options: choice.options)

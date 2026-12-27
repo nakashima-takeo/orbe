@@ -14,7 +14,6 @@ struct CandidateYieldPair: Hashable {
 }
 
 struct FallbackCycleLedger: Equatable {
-  var didMutateCurrentModel = false
   var triedCandidates: Set<HarnessFallbackCandidateKey> = []
   var yieldedPairs: Set<CandidateYieldPair> = []
   var verifiedModels: [HarnessFallbackCandidateKey: String?] = [:]

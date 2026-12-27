@@ -108,7 +108,7 @@ extension HarnessHub {
       let result: HarnessAutoSwitchResult = withDatabaseBatch {
         session.applyModelSwitch(actual: actual, choice: updated)
         guard actual == model else {
-          session.fallbackCycle.didMutateCurrentModel = true
+          session.currentModelRevision &+= 1
           return .failed(HarnessMessages.requiredModelMismatch)
         }
         session.appendCommitted(

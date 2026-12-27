@@ -34,6 +34,7 @@ extension HarnessHub {
 
     let cycle = HarnessAutoFallbackCycle(
       reason: wait.reason, budget: wait.inProgressTurn, allowedCurrent: nil,
+      initialModelRevision: session.currentModelRevision,
       recovery: .init(generation: generation, previous: wait.detail))
     let run = await runAutoFallbackCycle(
       session, cycle, isValid: { isRecoveryWaitCurrent(session, generation: generation) })
@@ -137,6 +138,8 @@ extension HarnessHub {
     let retained = wait.excludedUntilTimer.filter { !changed.contains($0.kind) }
     wait.excludedUntilTimer = retained.union(session.fallbackCycle.switchFailedCandidates)
       .intersection(baseline.launchable)
+    let currentKeys = Set(plan.chain.map(\.key))
+    wait.excludedFromUsageProbeUntilTimer.formIntersection(currentKeys)
     for key in baseline.launchable where !wait.excludedUntilTimer.contains(key) {
       baseline.usable[key] = false
     }
@@ -263,6 +266,9 @@ extension HarnessHub {
       requestRecoveryProbe(session, changes: changes)
       return
     }
+    let currentKeys = Set(plan.chain.map(\.key))
+    wait.excludedUntilTimer.formIntersection(currentKeys)
+    wait.excludedFromUsageProbeUntilTimer.formIntersection(currentKeys)
     let opened = Self.detectOpenedCandidate(in: &wait, plan: plan, changes: changes)
     let detail = Self.exhaustedDetail(
       chain: plan.chain, policy: plan.policy, ledger: FallbackCycleLedger(), reason: wait.reason,
@@ -273,7 +279,6 @@ extension HarnessHub {
       return
     }
     wait.detail = detail
-    wait.excludedUntilTimer.formIntersection(plan.chain.map(\.key))
     var nextBaselineUsable = Self.recoveryBaseline(chain: plan.chain, policy: plan.policy).usable
     for candidate in plan.chain where !changes.evaluates(candidate.key) {
       nextBaselineUsable[candidate.key] = wait.baselineUsable[candidate.key]

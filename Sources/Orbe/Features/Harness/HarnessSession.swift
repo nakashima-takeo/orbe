@@ -123,7 +123,10 @@ final class HarnessSession {
   let requestedInitialModelMode: HarnessACPInitialModelMode
   let resumedModelMode: HarnessACPInitialModelMode
   var initialRoleDefinition: HarnessRoleDefinition?
-  var currentModel: String?
+  var currentModel: String? {
+    didSet { if oldValue != currentModel { currentModelRevision &+= 1 } }
+  }
+  var currentModelRevision: UInt64 = 0
   var agentSessionId: String?
   var process: HarnessProcessState = .none
   var inbox: [HarnessInboxItem] = []

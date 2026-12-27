@@ -57,6 +57,7 @@ struct HarnessAutoFallbackCycle {
   let reason: HarnessAutoFallbackReason
   let budget: ActiveTurnBudget?
   let allowedCurrent: AllowedCurrent?
+  let initialModelRevision: UInt64
   var recovery: Recovery?
 
   struct AllowedCurrent: Equatable {
@@ -103,7 +104,7 @@ extension HarnessHub {
       chain: untried, policy: plan.policy, verifiedModels: session.fallbackCycle.verifiedModels)
     func pick(_ index: Int) -> HarnessFallbackSelection {
       let candidate = untried[index]
-      if !session.fallbackCycle.didMutateCurrentModel,
+      if session.currentModelRevision == cycle.initialModelRevision,
         session.process == .ready, candidate.kind == session.kind,
         candidate.model == session.currentModel
       {
@@ -115,7 +116,7 @@ extension HarnessHub {
     if let index = resolution.selectedIndex, resolution.evaluations[index].isUsable {
       return pick(index)
     }
-    if !session.fallbackCycle.didMutateCurrentModel,
+    if session.currentModelRevision == cycle.initialModelRevision,
       let allowed = cycle.allowedCurrent, session.kind == allowed.kind,
       session.currentModel == allowed.model,
       evaluateCurrent(session, policy: plan.policy).isLaunchable
@@ -160,7 +161,9 @@ extension HarnessHub {
       : nil
     let run = await runAutoFallbackCycle(
       session,
-      HarnessAutoFallbackCycle(reason: reason, budget: nil, allowedCurrent: allowedCurrent),
+      HarnessAutoFallbackCycle(
+        reason: reason, budget: nil, allowedCurrent: allowedCurrent,
+        initialModelRevision: session.currentModelRevision),
       isValid: { session.hasStartingInbox })
     switch run {
     case .switched:
@@ -188,7 +191,10 @@ extension HarnessHub {
     session.fallbackCycle.markRuntimeExceeded(kind: session.kind, model: session.currentModel)
     let turnState = session.turn
     let run = await runAutoFallbackCycle(
-      session, HarnessAutoFallbackCycle(reason: reason, budget: budget, allowedCurrent: nil),
+      session,
+      HarnessAutoFallbackCycle(
+        reason: reason, budget: budget, allowedCurrent: nil,
+        initialModelRevision: session.currentModelRevision),
       isValid: { turnState?.cancelled == nil && turnState?.forcedFailureReason == nil })
     switch run {
     case .switched(let continuation):
