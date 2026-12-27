@@ -16,7 +16,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     return try XCTUnwrap(found)
   }
 
-  private func openRepo() throws -> GitRepo {
+  func openRepo() throws -> GitRepo {
     var repo: GitRepo?
     GitRepo.open(cwd: root) { repo = $0 }
     XCTAssertTrue(waitUntil(20) { repo != nil })
@@ -191,7 +191,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
 }
 
 extension WorktreePaletteRemoteLedgerProviderTests {
-  private func addCachedGoneWorktree(_ head: GitHubBranchRef, key: String) throws {
+  func addCachedGoneWorktree(_ head: GitHubBranchRef, key: String) throws {
     let branch = head.branch
     _ = try addWorktree("wt-\(branch)", branch: branch)
     XCTAssertTrue(git(["config", "branch.\(branch).remote", "origin"]).isSuccess)
@@ -199,7 +199,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     GitHubCache.shared.setBranchPullRequests([], head: head, for: key)
   }
 
-  func testCleanMergesTheCanonicalForkAndParentAndKeepsOpenPRsOnNumberCollision() throws {
+  func testCleanKeepsBothOpenAndMergedPRsWithTheSameNumberAcrossForkAndParent() throws {
     addRemote("origin", "me/old")
     XCTAssertTrue(
       git(["remote", "add", "upstream", "https://github.company.com/private/r.git"]).isSuccess)
@@ -226,12 +226,12 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     XCTAssertEqual(calls("R"), ["me/old"])
     XCTAssertEqual(calls("P").sorted(), ["me/r me:feat all", "up/r me:feat all"])
     let prs = try XCTUnwrap(provider.landedBranchPRs["feat"])
-    XCTAssertEqual(prs.map(\.number), [9, 3, 1])
-    XCTAssertEqual(prs.map(\.state), ["MERGED", "OPEN", "CLOSED"])
+    XCTAssertEqual(prs.map(\.number), [3, 9, 3, 1])
+    XCTAssertEqual(prs.map(\.state), ["MERGED", "MERGED", "OPEN", "CLOSED"])
     let row = try XCTUnwrap(model.classification?.first { $0.branch == "feat" })
     XCTAssertEqual(row.group, .caution)
     XCTAssertTrue(row.vocabulary.contains(.openPR(3)))
-    XCTAssertTrue(row.vocabulary.contains(.mergedPR(9, base: "main")))
+    XCTAssertTrue(row.vocabulary.contains(.mergedPR(3, base: "main")))
   }
 
   func testCleanForkTruncationTakesPriorityOverFailureAndClearsTheCache() throws {
@@ -255,9 +255,9 @@ extension WorktreePaletteRemoteLedgerProviderTests {
         provider.branchPRFetches.count == 2 && !provider.branchPRFetches.values.contains(.fetching)
       })
 
-    XCTAssertEqual(provider.branchPRFetches[head], .truncated)
+    XCTAssertEqual(provider.branchPRFetches[head], .failed(allowCache: false))
     XCTAssertEqual(provider.branchPRStates["feat"], .failed)
-    XCTAssertEqual(provider.branchPRFetches[offline], .failed)
+    XCTAssertEqual(provider.branchPRFetches[offline], .failed(allowCache: true))
     XCTAssertEqual(provider.branchPRStates["offline"], .loaded([]))
     XCTAssertEqual(GitHubCache.shared.entry(for: key)?.branchPullRequests, [offline: []])
     XCTAssertEqual(
@@ -294,7 +294,7 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       number: 7, headRefName: "feat", state: "OPEN", baseRefName: "main", headRepository: mine)
     XCTAssertTrue(
       waitUntil(20) {
-        second.branchPRFetches == [truncated: .truncated, open: .loaded([pr])]
+        second.branchPRFetches == [truncated: .failed(allowCache: false), open: .loaded([pr])]
       })
     XCTAssertEqual(GitHubCache.shared.entry(for: key)?.branchPullRequests, [open: [pr]])
 
@@ -313,7 +313,9 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     XCTAssertEqual(third.branchPRStates["limit"], .fetching)
     XCTAssertEqual(third.branchPRStates["feat"], .loaded([pr]))
     try ungate("branch")
-    XCTAssertTrue(waitUntil(20) { third.branchPRFetches == [truncated: .failed, open: .failed] })
+    XCTAssertTrue(waitUntil(20) { !third.branchPRFetches.values.contains(.fetching) })
+    XCTAssertEqual(third.branchPRFetches[truncated], .failed(allowCache: true))
+    XCTAssertEqual(third.branchPRFetches[open], .failed(allowCache: true))
     XCTAssertEqual(third.branchPRStates["limit"], .failed)
     XCTAssertEqual(third.branchPRStates["feat"], .loaded([pr]))
   }

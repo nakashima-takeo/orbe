@@ -100,7 +100,7 @@ final class WorktreeCleanFreshnessTests: OrbeTestCase {
       number: 9, headRefName: "feat/x", state: "OPEN", baseRefName: "main",
       headRepository: Self.repository)
     provider.applyFetchedBranchPRs(head: x, .loaded([pr]))
-    provider.applyFetchedBranchPRs(head: y, .failed(.unreachable))
+    provider.applyFetchedBranchPRs(head: y, .failed(allowCache: true))
 
     XCTAssertEqual(provider.branchPRStates["feat/x"], .loaded([pr]))
     XCTAssertEqual(provider.branchPRStates["feat/y"], .failed, "落ちた head だけが失敗として残る")
