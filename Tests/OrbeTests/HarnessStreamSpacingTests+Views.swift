@@ -216,7 +216,7 @@ extension HarnessStreamSpacingTests {
     XCTAssertLessThan(h2AfterPara, h1AfterCode, "\(tag) H2(段落後) < H1(コード後)")
     XCTAssertLessThan(h2AfterPara, turnAfterCode, "\(tag) H2(段落後) < 発話(コード後)")
     XCTAssertLessThan(h1AfterPara, turnAfterCode, "\(tag) H1(段落後) < 発話(コード後)")
-    XCTAssertLessThan(turnAfterCode, turnAfterPara, "\(tag) 発話(コード後) < 発話(段落後)")
+    XCTAssertEqual(turnAfterCode, turnAfterPara, accuracy: 3.0, "\(tag) 発話(コード後) == 発話(段落後)")
 
     let ratio = paragraphGap / lineGap
     XCTAssertGreaterThanOrEqual(ratio, 3.5, "\(tag) 段落間/行間比の下限: \(ratio)")
