@@ -37,6 +37,31 @@ final class AnalysisInboxTests: XCTestCase {
 
       XCTAssertEqual(wakes, depositAgain ? 1 : 0)
       XCTAssertEqual(inbox.take().syntax.map(\.version), depositAgain ? [2] : [])
+
+      if !depositAgain {
+        inbox.depositSyntax(version: 3)
+        nextTurn()
+        XCTAssertEqual(wakes, 1)
+        XCTAssertEqual(inbox.take().syntax.map(\.version), [3])
+      }
+    }
+  }
+
+  func testDeallocatedInboxDoesNotRunPendingWake() {
+    for keepAlive in [false, true] {
+      var wakes = 0
+      var retained: AnalysisInbox?
+      weak var weakInbox: AnalysisInbox?
+      do {
+        let inbox = AnalysisInbox()
+        weakInbox = inbox
+        if keepAlive { retained = inbox }
+        inbox.depositSyntax(version: 1)
+        inbox.setWake { wakes += 1 }
+      }
+      XCTAssertEqual(weakInbox == nil, !keepAlive)
+      withExtendedLifetime(retained) { nextTurn() }
+      XCTAssertEqual(wakes, keepAlive ? 1 : 0)
     }
   }
 
@@ -96,6 +121,8 @@ final class AnalysisInboxTests: XCTestCase {
 
     for (version, inbox) in inboxes.enumerated() {
       DispatchQueue.global().async(group: deposits) { inbox.depositSyntax(version: version) }
+    }
+    for (version, inbox) in inboxes.enumerated() {
       inbox.setWake { wakes[version] += 1 }
     }
     XCTAssertEqual(deposits.wait(timeout: .now() + 5), .success)
