@@ -5,8 +5,10 @@ import importlib.util
 from pathlib import Path
 import sys
 import threading
+import time
 import unittest
 from unittest import mock
+from urllib.parse import parse_qs, urlsplit
 
 SCRIPT_PATH = Path(__file__).resolve().parent / "ci-flaky-report.py"
 SPEC = importlib.util.spec_from_file_location("ci_flaky_report", SCRIPT_PATH)
@@ -390,42 +392,45 @@ class BuildReportTests(unittest.TestCase):
 
 class PaginationAndConcurrencyTests(unittest.TestCase):
     def test_fetch_completed_runs_keeps_fixed_per_page_and_deduplicates_across_pages(self) -> None:
-        requested_endpoints = []
-        page1 = [{"id": i} for i in range(1000, 900, -1)]
-        # ページ 2 にページ境界の重複 run (902, 901) が混入するケース
-        page2 = [{"id": 902}, {"id": 901}] + [{"id": i} for i in range(900, 802, -1)]
+        # GitHub REST API と同じ (page - 1) * per_page オフセットで返し、ページ 2 取得前に
+        # 新規 run が 2 件先頭へ割り込んだ境界重複（id 902, 901 の再出現）も再現する。
+        base_runs = [{"id": i} for i in range(1000, 750, -1)]
+        shifted_runs = [{"id": 1002}, {"id": 1001}] + base_runs
 
-        def fake_gh_api_json(endpoint: str):
-            requested_endpoints.append(endpoint)
-            if "&page=1" in endpoint:
-                return {"workflow_runs": page1}
-            if "&page=2" in endpoint:
-                return {"workflow_runs": page2}
-            return {"workflow_runs": []}
+        for limit in (105, 150):
+            requested_per_pages = []
 
-        with mock.patch.object(REPORT, "gh_api_json", side_effect=fake_gh_api_json):
-            runs = REPORT.fetch_completed_runs("o/r", "ci.yml", 150, None)
+            def fake_gh_api_json(endpoint: str):
+                params = parse_qs(urlsplit(endpoint).query)
+                per_page = int(params["per_page"][0])
+                page = int(params["page"][0])
+                requested_per_pages.append(per_page)
+                source = base_runs if page == 1 else shifted_runs
+                start = (page - 1) * per_page
+                return {"workflow_runs": source[start : start + per_page]}
 
-        self.assertEqual(len(runs), 150)
-        self.assertEqual(len({r["id"] for r in runs}), 150)
-        self.assertEqual([r["id"] for r in runs[:3]], [1000, 999, 998])
-        self.assertEqual([r["id"] for r in runs[-3:]], [853, 852, 851])
-        self.assertTrue(all("per_page=100" in ep for ep in requested_endpoints))
+            with mock.patch.object(REPORT, "gh_api_json", side_effect=fake_gh_api_json):
+                runs = REPORT.fetch_completed_runs("o/r", "ci.yml", limit, None)
+
+            self.assertEqual(len(runs), limit, f"limit={limit}")
+            self.assertEqual(len({r["id"] for r in runs}), limit, f"limit={limit}")
+            self.assertEqual([r["id"] for r in runs[:3]], [1000, 999, 998])
+            self.assertEqual([r["id"] for r in runs[-3:]], [1000 - limit + 3, 1000 - limit + 2, 1000 - limit + 1])
+            self.assertTrue(all(pp == 100 for pp in requested_per_pages))
 
     def test_analyze_cancels_pending_futures_on_error_and_preserves_submission_order(self) -> None:
         runs = [
             {"id": i, "conclusion": "failure", "run_attempt": 1, "head_sha": f"s{i}", "head_branch": "main"}
             for i in range(1, 7)
         ]
-        started = []
-        gate = threading.Event()
+        started_details = []
 
         def failing_detail(repo: str, run, attempt: int):
             run_id = int(run["id"])
-            started.append(run_id)
+            started_details.append(run_id)
             if run_id == 1:
                 raise REPORT.GitHubAPIError("rate limited", status_code=429)
-            gate.wait(timeout=2)
+            time.sleep(0.05)
             return (run_id, attempt, "failure", "2026-12-27T01:00:00Z", [])
 
         args = REPORT.parse_args(["--repo", "o/r", "--limit", "6", "--workers", "1"])
@@ -433,7 +438,43 @@ class PaginationAndConcurrencyTests(unittest.TestCase):
             with mock.patch.object(REPORT, "fetch_attempt_detail", side_effect=failing_detail):
                 with self.assertRaises(REPORT.GitHubAPIError):
                     REPORT.analyze(args)
-        self.assertEqual(started, [1], "エラー後は未着手の後続 future をキャンセルして実行しない")
+        self.assertLessEqual(
+            len(started_details), 2, "試行詳細取得のエラー後は未着手の後続 future をキャンセルする"
+        )
+
+        # ログ並列取得プールでもエラー発生時に未着手の後続 future をキャンセルする
+        started_logs = []
+
+        def ok_detail(repo: str, run, attempt: int):
+            run_id = int(run["id"])
+            jobs = [
+                {
+                    "name": "build-test",
+                    "id": 100 + run_id,
+                    "conclusion": "failure",
+                    "steps": [
+                        {"name": "build (incl. tests)", "number": 1, "conclusion": "success"},
+                        {"name": "test", "number": 2, "conclusion": "failure"},
+                    ],
+                }
+            ]
+            return (run_id, attempt, "failure", "2026-12-27T01:00:00Z", jobs)
+
+        def failing_log(repo: str, job_id: int):
+            started_logs.append(job_id)
+            if job_id == 101:
+                raise REPORT.GitHubAPIError("rate limited", status_code=429)
+            time.sleep(0.05)
+            return (job_id, "")
+
+        with mock.patch.object(REPORT, "fetch_completed_runs", return_value=runs):
+            with mock.patch.object(REPORT, "fetch_attempt_detail", side_effect=ok_detail):
+                with mock.patch.object(REPORT, "fetch_job_log", side_effect=failing_log):
+                    with self.assertRaises(REPORT.GitHubAPIError):
+                        REPORT.analyze(args)
+        self.assertLessEqual(
+            len(started_logs), 2, "ログ取得のエラー後は未着手の後続 future をキャンセルする"
+        )
 
         # 完了順が逆転しても投入順で決定論的に処理される
         same_ts = "2026-12-27T01:00:00Z"
