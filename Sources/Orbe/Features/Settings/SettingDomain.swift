@@ -72,10 +72,15 @@ enum SettingDomain {
       guard case .stringMap = value else { return nil }
       return value
     case .customSoundSource:
-      guard case .stringMap(let map) = value,
-        mode == .decode || Set(map.keys).isSubset(of: CustomSoundSource.jsonKeySet)
-      else { return nil }
-      return CustomSoundSource(settingValue: value)?.settingValue
+      switch mode {
+      case .write:
+        guard case .stringMap(let map) = value,
+          Set(map.keys).isSubset(of: CustomSoundSource.jsonKeySet)
+        else { return nil }
+        return CustomSoundSource(settingValue: value)?.settingValue
+      case .decode:
+        return CustomSoundSource(decodingSettingValue: value)?.settingValue
+      }
     case .pathTemplate:
       guard case .string(let s) = value, WorktreePathTemplate.validate(s) == nil else { return nil }
       return value
