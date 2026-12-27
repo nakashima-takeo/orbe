@@ -74,7 +74,7 @@ final class HarnessEffortScene {
 
   var efforts: HarnessDefaultEffortSource {
     HarnessDefaultEffortSource(
-      configStore: configStore, catalog: catalog, probeStore: probeStore,
+      configStore: configStore, probeStore: probeStore,
       folder: { "/Users/demo/github/orbe" })
   }
 

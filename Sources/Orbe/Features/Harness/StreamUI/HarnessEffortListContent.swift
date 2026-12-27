@@ -15,6 +15,12 @@ struct HarnessEffortListContent: Equatable {
     case progress(String)
     case info(String)
     case failure(String)
+
+    var text: String {
+      switch self {
+      case .progress(let text), .info(let text), .failure(let text): text
+      }
+    }
   }
 
   let rows: [HarnessEffortListRow]

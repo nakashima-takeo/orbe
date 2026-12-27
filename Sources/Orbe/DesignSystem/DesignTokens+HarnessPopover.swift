@@ -33,6 +33,7 @@ extension Theme.Typography {
   static let harnessPopoverRow = NSFont.systemFont(ofSize: 12, weight: .regular)
   static let harnessPopoverRowMono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
   static let harnessPopoverRowSub = NSFont.systemFont(ofSize: 10.5, weight: .regular)
+  static let harnessPickerCrumbMono = NSFont.monospacedSystemFont(ofSize: 13, weight: .semibold)
   static let harnessPopoverRowSubMono = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   static let harnessPopoverRowAction = NSFont.systemFont(ofSize: 11.5, weight: .regular)
   static let harnessPopoverSection = NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold)

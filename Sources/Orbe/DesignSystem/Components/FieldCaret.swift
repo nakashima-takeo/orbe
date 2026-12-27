@@ -13,12 +13,13 @@ struct FieldCaretOnReturn<Focus: Equatable>: NSViewRepresentable {
   let focus: Focus?
   let card: Focus
   let field: Focus
+  var isEnabled = true
 
   func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
 
   func updateNSView(_ nsView: NSView, context: Context) {
     defer { context.coordinator.last = focus }
-    guard context.coordinator.last == card, focus == field else { return }
+    guard isEnabled, context.coordinator.last == card, focus == field else { return }
     (nsView.window?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
   }
 

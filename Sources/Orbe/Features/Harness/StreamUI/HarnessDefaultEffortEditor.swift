@@ -9,10 +9,11 @@ enum HarnessDefaultEffort: Equatable {
 @MainActor
 struct HarnessDefaultEffortSource {
   let configStore: HarnessConfigStore
-  let catalog: HarnessEffortCatalog
   let probeStore: HarnessModelProbeStore
   let folder: @MainActor () -> String
   var customAdapterCommand: @MainActor (HarnessAgentKind) -> String?? = { _ in nil }
+
+  var catalog: HarnessEffortCatalog { probeStore.effortCatalog }
 
   func current(kind: HarnessAgentKind, model: String) -> HarnessDefaultEffort? {
     guard catalog.candidates(for: kind, model: model)?.options.isEmpty != true else { return nil }
@@ -23,8 +24,7 @@ struct HarnessDefaultEffortSource {
 extension HarnessDefaultEffortSource {
   init(runtime: HarnessRuntime, folder: @escaping @MainActor () -> String) {
     self.init(
-      configStore: runtime.configStore, catalog: runtime.effortCatalog,
-      probeStore: runtime.modelProbeStore, folder: folder)
+      configStore: runtime.configStore, probeStore: runtime.modelProbeStore, folder: folder)
   }
 }
 

@@ -14,15 +14,20 @@ struct HarnessEffortListView: View {
       ScrollView(.vertical) {
         VStack(alignment: .leading, spacing: 1) {
           ForEach(content.rows) { row in
-            HarnessEffortListRowView(
-              row: row, isSelected: selection.id == row.id, isEnabled: isEnabled
-            )
-            .id(row.id)
-            .onHover { inside in if inside { onHover(row.id) } }
-            .onTapGesture { onTap(row.id) }
+            HarnessEffortRowContent(row: row, isSelected: selection.id == row.id)
+              .padding(.horizontal, Theme.Layout.harnessPopoverRowPadX)
+              .padding(.vertical, Theme.Layout.harnessPopoverRowPadY)
+              .harnessPopoverRowBackground(
+                isSelected: selection.id == row.id, isEnabled: isEnabled
+              )
+              .id(row.id)
+              .onHover { inside in if inside { onHover(row.id) } }
+              .onTapGesture { onTap(row.id) }
           }
           if let notice = content.notice {
-            HarnessEffortListNoticeView(notice: notice)
+            HarnessEffortNoticeContent(notice: notice)
+              .padding(.horizontal, Theme.Layout.harnessPopoverRowPadX)
+              .padding(.vertical, Theme.Layout.harnessPopoverRowPadY)
           }
         }
         .padding(Theme.Layout.harnessPopoverListPad)
@@ -45,10 +50,9 @@ struct HarnessEffortListView: View {
   }
 }
 
-private struct HarnessEffortListRowView: View {
+struct HarnessEffortRowContent: View {
   let row: HarnessEffortListRow
   let isSelected: Bool
-  let isEnabled: Bool
 
   var body: some View {
     HStack(alignment: .top, spacing: Theme.Layout.harnessPopoverRowGap) {
@@ -82,27 +86,22 @@ private struct HarnessEffortListRowView: View {
         }
       }
     }
-    .padding(.horizontal, Theme.Layout.harnessPopoverRowPadX)
-    .padding(.vertical, Theme.Layout.harnessPopoverRowPadY)
-    .harnessPopoverRowBackground(isSelected: isSelected, isEnabled: isEnabled)
   }
 }
 
-private struct HarnessEffortListNoticeView: View {
+struct HarnessEffortNoticeContent: View {
   let notice: HarnessEffortListContent.Notice
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: Theme.Layout.harnessPopoverRowGap) {
       glyph
         .frame(width: Theme.Layout.harnessPopoverCheckWidth)
-      Text(verbatim: message)
+      Text(verbatim: notice.text)
         .font(Font.theme.harnessPopoverRowSub)
         .foregroundStyle(isFailure ? Color.theme.danger : Color.theme.textMuted)
         .fixedSize(horizontal: false, vertical: true)
       Spacer(minLength: 0)
     }
-    .padding(.horizontal, Theme.Layout.harnessPopoverRowPadX)
-    .padding(.vertical, Theme.Layout.harnessPopoverRowPadY)
   }
 
   @ViewBuilder private var glyph: some View {
@@ -110,12 +109,6 @@ private struct HarnessEffortListNoticeView: View {
     case .progress: StatusGlyphView(kind: .working, size: 10)
     case .info: Color.clear.frame(height: 0)
     case .failure: MarkGlyph(kind: .warning, width: 11, color: Color.theme.danger)
-    }
-  }
-
-  private var message: String {
-    switch notice {
-    case .progress(let text), .info(let text), .failure(let text): text
     }
   }
 

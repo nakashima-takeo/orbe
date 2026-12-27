@@ -21,12 +21,14 @@ final class HarnessFallbackChainEditor {
   enum ActiveSubView {
     case list
     case picker(HarnessFallbackPickerRows.Mode)
+    case efforts(EffortList)
     case note(HarnessFallbackNoteEditorModel)
   }
 
   enum PickerSelection {
     case initial
     case firstEnabled
+    case candidate(HarnessFallbackCandidateKey)
   }
 
   init(context: HarnessSettingsContext, host: SettingsSubpaletteHost) {
@@ -58,6 +60,8 @@ final class HarnessFallbackChainEditor {
       _ = context.policySignals.revision
       _ = context.modelProbeStore?.statusByKind
       _ = context.modelProbeStore?.cacheRevision
+      _ = context.modelProbeStore?.effortCatalog.candidates
+      _ = context.configStore.defaultEfforts
     } onChange: { [weak self] in
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
@@ -78,6 +82,7 @@ final class HarnessFallbackChainEditor {
       HarnessFallbackPriorityRows.Input(
         chain: storedChain,
         policy: policy,
+        savedEffort: { [weak self] in self?.savedEffort(of: $0) },
         l10n: host.localization,
         onEditNote: { [weak self] index in self?.openNoteEditor(at: index) },
         onMove: { [weak self] index, delta in self?.move(index, by: delta) },
@@ -101,12 +106,20 @@ final class HarnessFallbackChainEditor {
   }
 
   private var isActiveSubViewValid: Bool {
-    let isAvailable = context.configStore.isAvailable
-    return switch activeSubView {
+    switch activeSubView {
     case .list: true
-    case .picker(.add): isAvailable
-    case .picker(.replace(let index)): isAvailable && storedChain.indices.contains(index)
-    case .note(let model): isAvailable && storedChain.contains { $0.key == model.targetKey }
+    case .picker(let mode): isPickerValid(mode)
+    case .efforts(let list): isPickerValid(list.pickerMode)
+    case .note(let model):
+      context.configStore.isAvailable && storedChain.contains { $0.key == model.targetKey }
+    }
+  }
+
+  private func isPickerValid(_ mode: HarnessFallbackPickerRows.Mode) -> Bool {
+    guard context.configStore.isAvailable else { return false }
+    return switch mode {
+    case .add: true
+    case .replace(let index): storedChain.indices.contains(index)
     }
   }
 
@@ -121,8 +134,8 @@ final class HarnessFallbackChainEditor {
     let origin: Int?
     switch activeSubView {
     case .list: return
-    case .picker(.add): origin = nil
-    case .picker(.replace(let index)): origin = index
+    case .picker(let mode): origin = mode.replacedIndex
+    case .efforts(let list): origin = list.pickerMode.replacedIndex
     case .note(let model): origin = chain.firstIndex { $0.key == model.targetKey } ?? chain.count
     }
     activeSubView = .list
@@ -187,20 +200,24 @@ final class HarnessFallbackChainEditor {
     } catch {
       let message = HarnessSettingsContext.sanitizedStoreError(error, l10n: host.localization)
       guard context.configStore.isAvailable else {
-        activeSubView = .list
-        onDatabaseBroken(message)
+        leaveForBrokenDatabase(message)
         return false
       }
       switch activeSubView {
       case .list:
         writeError = message
         pendingListRow = origin
-      case .picker:
+      case .picker, .efforts:
         pickerError = message
       case .note(let model):
         model.submitError = message
       }
       return false
     }
+  }
+
+  func leaveForBrokenDatabase(_ message: String) {
+    activeSubView = .list
+    onDatabaseBroken(message)
   }
 }

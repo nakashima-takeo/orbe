@@ -125,6 +125,7 @@ extension WindowController {
         workspaceId: openingWorkspace.id,
         workspaceName: openingWorkspace.name,
         repositoryTarget: target,
+        folder: activeCwd ?? openingWorkspace.rootPath,
         adapterResolver: harnessRuntime.adapterResolver,
         adapterCoordinator: harnessRuntime.adapterCoordinator,
         resolveModelOptions: { [weak self] kind in

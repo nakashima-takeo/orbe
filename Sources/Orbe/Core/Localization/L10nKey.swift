@@ -1202,6 +1202,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessFallbackPickerAdded
   case settingsHarnessFallbackPickerCreate
   case settingsHarnessFallbackPickerHint
+  case settingsHarnessFallbackEffortHint
   case settingsHarnessFallbackPickerNoMatch
   case settingsHarnessFallbackNoteCrumb
   case settingsHarnessFallbackNoteHint

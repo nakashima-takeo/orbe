@@ -10,6 +10,7 @@ enum HarnessFallbackPriorityRows {
   struct Input {
     let chain: [HarnessFallbackCandidate]
     let policy: HarnessFallbackPolicyContext
+    let savedEffort: (HarnessFallbackCandidate) -> String?
     let l10n: LocalizationStore
     let onEditNote: (Int) -> Void
     let onMove: (Int, Int) -> Void
@@ -57,8 +58,8 @@ enum HarnessFallbackPriorityRows {
     let status = HarnessFallbackStatusText.candidate(
       evaluation, policy: input.policy, l10n: input.l10n)
     let content = HarnessPriorityRowView(
-      number: index + 1, candidate: candidate, isLive: isSelected,
-      isUsable: evaluation.isLaunchable, status: status)
+      number: index + 1, candidate: candidate, effort: input.savedEffort(candidate),
+      isLive: isSelected, isUsable: evaluation.isLaunchable, status: status)
     let actions = HarnessPriorityRowActions(
       canMoveUp: index > 0, canMoveDown: index < input.chain.count - 1, l10n: input.l10n,
       onEditNote: { input.onEditNote(index) },
@@ -96,6 +97,7 @@ extension HarnessFallbackPriorityRows.BuildResult {
 struct HarnessPriorityRowView: View {
   let number: Int
   let candidate: HarnessFallbackCandidate
+  var effort: String?
   let isLive: Bool
   let isUsable: Bool
   let status: HarnessFallbackStatusText
@@ -139,7 +141,8 @@ struct HarnessPriorityRowView: View {
   private var modelLine: some View {
     HStack(spacing: Theme.Space.step) {
       HarnessModelPairView(
-        parts: HarnessModelPairParts.modelPair(kind: candidate.kind, model: candidate.model),
+        parts: HarnessModelPairParts.modelPair(
+          kind: candidate.kind, model: candidate.model, effort: effort),
         font: Theme.Typography.harnessPopoverRowMono,
         modelColor: isUsable ? Color.theme.textSecondary : Color.theme.harnessTextSubtle,
         cliColor: Color.theme.harnessTextSubtle)

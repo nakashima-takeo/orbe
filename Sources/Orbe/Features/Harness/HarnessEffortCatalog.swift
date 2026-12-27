@@ -3,7 +3,7 @@ import Observation
 @MainActor
 @Observable
 final class HarnessEffortCatalog {
-  private var candidates: [HarnessAgentKind: [String: HarnessEffortCandidates]]
+  private(set) var candidates: [HarnessAgentKind: [String: HarnessEffortCandidates]]
   private var openingEfforts: [HarnessAgentKind: String] = [:]
   @ObservationIgnored private let store: HarnessConversationStore?
 
