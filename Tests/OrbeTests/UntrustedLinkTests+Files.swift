@@ -211,6 +211,35 @@ extension UntrustedLinkTests {
       "https://xn--fsq.jp/%E3%83%91%E3%82%B9%20a")
   }
 
+  func testFileURLPercentEncodedSlashAndHashDoNotAliasExistingFiles() throws {
+    let docsDir = try makeDirectory("資料")
+    let nestedNotes = docsDir.appendingPathComponent("notes.txt")
+    try Self.textContent.write(to: nestedNotes)
+    let docFile = try makeFile("資料.txt")
+    let swiftFile = try makeFile("a.swift")
+
+    func editorDecision(_ raw: String) -> UntrustedLink.Decision {
+      UntrustedLink(raw, localHosts: [Self.localHost], allowsFileLineFragment: true).decision
+    }
+
+    XCTAssertEqual(
+      editorDecision("file://\(dir.path)/資料%2Fnotes.txt"), .block(.inaccessibleFile))
+    XCTAssertEqual(
+      editorDecision("file://\(nestedNotes.path)"), .allow(.text(canonical(nestedNotes))))
+    XCTAssertEqual(
+      editorDecision("file://\(dir.path)/資料.txt%23L12"), .block(.inaccessibleFile))
+    XCTAssertEqual(
+      editorDecision("file://\(dir.path)/資料.txt%3A12"), .block(.inaccessibleFile))
+    XCTAssertEqual(
+      editorDecision("file://\(docFile.path)#L12"),
+      .allow(.text(canonical(docFile), lines: .line(12))))
+    XCTAssertEqual(
+      editorDecision("file://\(swiftFile.path)#L12"),
+      .allow(.text(canonical(swiftFile), lines: .line(12))))
+    XCTAssertEqual(
+      editorDecision("file://\(swiftFile.path)#L12（定義）"), .block(.malformed))
+  }
+
   private func detectedDecision(_ raw: String) -> UntrustedLink.Decision {
     UntrustedLink(
       raw, localHosts: [Self.localHost], allowsSchemelessPath: true, opensHTMLInBrowser: true

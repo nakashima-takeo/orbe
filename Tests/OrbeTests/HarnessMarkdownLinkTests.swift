@@ -222,7 +222,7 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
     XCTAssertEqual(localPaths(in: manySeparated).count, 2_000)
   }
 
-  private func webLinks(in markdown: String) -> [String] {
+  func webLinks(in markdown: String) -> [String] {
     guard case .paragraph(let runs)? = HarnessMarkdown.blocks(markdown).first else { return [] }
     return runs.compactMap { run in
       guard case .web(let url)? = run.link?.link else { return nil }
@@ -230,7 +230,7 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
     }
   }
 
-  private func localPaths(in markdown: String) -> [String] {
+  func localPaths(in markdown: String) -> [String] {
     guard case .paragraph(let runs)? = HarnessMarkdown.blocks(markdown).first else { return [] }
     return runs.compactMap { run in
       guard case .localPath(let reference)? = run.link?.link else { return nil }
@@ -242,6 +242,65 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
         case let other?: " \(other)"
         }
       return "\(run.text) → \(reference.path)\(position)"
+    }
+  }
+}
+
+extension HarnessMarkdownLinkTests {
+  func testMailtoSeparatesFollowingLocalPathAndWebLink() {
+    XCTAssertEqual(
+      webLinks(in: "mailto:help@example.org,./docs/help.md"),
+      ["mailto:help@example.org → mailto:help@example.org"])
+    XCTAssertEqual(
+      localPaths(in: "mailto:help@example.org,./docs/help.md"),
+      ["./docs/help.md → ./docs/help.md"])
+
+    XCTAssertEqual(
+      webLinks(in: "mailto:help@example.org;https://example.org/help"),
+      [
+        "mailto:help@example.org → mailto:help@example.org",
+        "https://example.org/help → https://example.org/help",
+      ])
+    XCTAssertEqual(localPaths(in: "mailto:help@example.org;https://example.org/help"), [])
+
+    XCTAssertEqual(
+      webLinks(in: "mailto:help@example.org;./docs/help.md"),
+      ["mailto:help@example.org → mailto:help@example.org"])
+    XCTAssertEqual(
+      localPaths(in: "mailto:help@example.org;./docs/help.md"),
+      ["./docs/help.md → ./docs/help.md"])
+  }
+
+  func testFileURLFragmentNoteBracketsAndPercentDecodingConsistency() {
+    let cases: [(String, [String])] = [
+      ("file:///tmp/a.swift#L12（定義）", ["file:///tmp/a.swift#L12 → /tmp/a.swift L12"]),
+      (
+        "file:///tmp/a（1）.swift#L12（定義）",
+        ["file:///tmp/a（1）.swift#L12 → /tmp/a（1）.swift L12"]
+      ),
+      ("file:///tmp/資料.txt%23L12", ["file:///tmp/資料.txt%23L12 → /tmp/資料.txt#L12"]),
+      ("file:///tmp/a.txt%23L12", ["file:///tmp/a.txt%23L12 → /tmp/a.txt#L12"]),
+      ("file:///tmp/資料.txt%3A12", ["file:///tmp/資料.txt%3A12 → /tmp/資料.txt:12"]),
+      ("file:///tmp/資料.txt:12", ["file:///tmp/資料.txt:12 → /tmp/資料.txt L12"]),
+      ("file:///tmp/資料%2Fnotes.txt", ["file:///tmp/資料%2Fnotes.txt → /tmp/資料%2Fnotes.txt"]),
+      ("file:///tmp/a%2Fb.txt", ["file:///tmp/a%2Fb.txt → /tmp/a%2Fb.txt"]),
+      (
+        "file:///tmp/資料%2Fnotes.txt:12",
+        ["file:///tmp/資料%2Fnotes.txt:12 → /tmp/資料%2Fnotes.txt L12"]
+      ),
+      ("file:///tmp/a%FFb.txt", []),
+      ("`file:///tmp/資料.txt%23L12`", ["file:///tmp/資料.txt%23L12 → /tmp/資料.txt#L12"]),
+      (
+        "`file:///tmp/資料%2Fnotes.txt:12`",
+        ["file:///tmp/資料%2Fnotes.txt:12 → /tmp/資料%2Fnotes.txt L12"]
+      ),
+      ("[資料](file:///tmp/資料.txt%23L12)", ["資料 → /tmp/資料.txt#L12"]),
+      ("[資料](file:///tmp/資料%2Fnotes.txt)", ["資料 → /tmp/資料%2Fnotes.txt"]),
+      ("[資料](file:///tmp/資料.txt:12)", ["資料 → /tmp/資料.txt L12"]),
+      ("[不正](file:///tmp/a%FFb.txt)", []),
+    ]
+    for (text, expected) in cases {
+      XCTAssertEqual(localPaths(in: text), expected, text)
     }
   }
 }

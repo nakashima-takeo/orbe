@@ -58,7 +58,7 @@ final class DecorTests: XCTestCase {
     XCTAssertEqual(WhitespaceRuns.runs(in: "a  b \r".utf16), [1..<3, 4..<5])
   }
 
-  private func urls(_ line: String, schemes: LinkDetector.Schemes = .all) -> [String] {
+  func urls(_ line: String, schemes: LinkDetector.Schemes = .all) -> [String] {
     LinkDetector.links(in: line, schemes: schemes).map(\.raw)
   }
 
@@ -202,6 +202,12 @@ final class DecorTests: XCTestCase {
       urls("mailto:a@example.com,b@example.com", schemes: schemes),
       ["mailto:a@example.com,b@example.com"])
     XCTAssertEqual(
+      urls("mailto:a@example.com,b@example.com.", schemes: schemes),
+      ["mailto:a@example.com,b@example.com"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com,b@example.com?subject=a;b", schemes: schemes),
+      ["mailto:a@example.com,b@example.com?subject=a;b"])
+    XCTAssertEqual(
       urls("mailto:a@example.com?body=https://example.org/a", schemes: schemes),
       ["mailto:a@example.com?body=https://example.org/a"])
     XCTAssertEqual(
@@ -217,8 +223,41 @@ final class DecorTests: XCTestCase {
       urls("mailto:a@example.com,file:///tmp/a.txt", schemes: schemes),
       ["mailto:a@example.com", "file:///tmp/a.txt"])
   }
+}
 
-  func testFileURLBalancesFullwidthBracketsWhileWebAndMailtoStop() {
+extension DecorTests {
+  func testMailtoRecipientBoundariesAndLinearScaling() {
+    let schemes: LinkDetector.Schemes = [.web, .file, .mailto]
+    XCTAssertEqual(
+      urls("mailto:help@example.org,./docs/help.md", schemes: schemes),
+      ["mailto:help@example.org"])
+    XCTAssertEqual(
+      urls("mailto:help@example.org;https://example.org/help", schemes: schemes),
+      ["mailto:help@example.org", "https://example.org/help"])
+    XCTAssertEqual(
+      urls("mailto:help@example.org;./docs/help.md", schemes: schemes),
+      ["mailto:help@example.org"])
+    XCTAssertEqual(
+      urls("mailto:help@example.org,https://user@example.org/a", schemes: schemes),
+      ["mailto:help@example.org", "https://user@example.org/a"])
+    XCTAssertEqual(
+      urls("mailto:help@example.org,a@b.swift:12", schemes: schemes),
+      ["mailto:help@example.org"])
+    XCTAssertEqual(
+      urls("mailto:help@example.org,", schemes: schemes),
+      ["mailto:help@example.org"])
+    XCTAssertEqual(
+      urls(
+        "mailto:a@b/c mailto:a@b@c mailto:a@b\\c mailto:a@b:12 mailto:,a@b.com",
+        schemes: schemes),
+      [])
+
+    let manyRecipients =
+      "mailto:" + Array(repeating: "a@example.com", count: 5_000).joined(separator: ",")
+    XCTAssertEqual(urls(manyRecipients, schemes: schemes), [manyRecipients])
+  }
+
+  func testFileURLBalancesFullwidthBracketsInPathOnlyWhileWebAndMailtoStop() {
     let balancedCases: [(String, [String])] = [
       ("file:///tmp/（…）/etc/hosts", ["file:///tmp/（…）/etc/hosts"]),
       ("file:///tmp/「省略」/etc/hosts", ["file:///tmp/「省略」/etc/hosts"]),
@@ -226,6 +265,10 @@ final class DecorTests: XCTestCase {
       ("file:///Users/me/資料（確定）.pdf", ["file:///Users/me/資料（確定）.pdf"]),
       ("file:///etc/hosts（1）%2Ebak", ["file:///etc/hosts（1）%2Ebak"]),
       ("file:///etc/hosts（旧）#L12", ["file:///etc/hosts（旧）#L12"]),
+      ("file:///tmp/a.swift#L12（定義）", ["file:///tmp/a.swift#L12"]),
+      ("file:///tmp/a（1）.swift#L12（定義）", ["file:///tmp/a（1）.swift#L12"]),
+      ("file:///tmp/a.swift?x=1（注）", ["file:///tmp/a.swift?x=1"]),
+      ("参照（file:///tmp/a（1）.swift#L12）。", ["file:///tmp/a（1）.swift#L12"]),
       ("file:///tmp/dir（1）-tmp（2）/etc/hosts", ["file:///tmp/dir（1）-tmp（2）/etc/hosts"]),
       ("file:///tmp/（…", ["file:///tmp/（…"]),
       ("参照（file:///tmp/（…）/etc/hosts）。", ["file:///tmp/（…）/etc/hosts"]),

@@ -120,26 +120,55 @@ public enum LinkDetector {
   ) -> String.Index {
     var end = start
     var brackets = BracketDepths()
+    var inFilePath = kind == .file
     var inMailtoRecipients = kind == .mailto
-    let allowsNonASCIIBrackets = kind == .file
     while end < text.endIndex {
       let character = text[end]
-      guard brackets.advance(character, allowsNonASCIIBrackets: allowsNonASCIIBrackets) else {
+      guard brackets.advance(character, allowsNonASCIIBrackets: inFilePath) else {
         break
+      }
+      if inFilePath, character == "?" || character == "#" {
+        inFilePath = false
       }
       if inMailtoRecipients {
         if character == "?" || character == "#" {
           inMailtoRecipients = false
-        } else if character == "," {
-          let next = text.index(after: end)
-          if next < text.endIndex, schemeEnd(text, at: next, schemes: schemes) != nil {
-            break
-          }
+        } else if character == ";" {
+          break
+        } else if character == ",",
+          !hasFollowingMailtoRecipient(
+            in: text, from: text.index(after: end), brackets: brackets, schemes: schemes)
+        {
+          break
         }
       }
       end = text.index(after: end)
     }
     return end
+  }
+
+  private static func hasFollowingMailtoRecipient(
+    in text: String,
+    from start: String.Index,
+    brackets: BracketDepths,
+    schemes: Schemes
+  ) -> Bool {
+    guard start < text.endIndex, schemeEnd(text, at: start, schemes: schemes) == nil else {
+      return false
+    }
+    var cursor = start
+    var lookahead = brackets
+    while cursor < text.endIndex {
+      let character = text[cursor]
+      if character == "," || character == ";" || character == "?" || character == "#" {
+        break
+      }
+      guard lookahead.advance(character, allowsNonASCIIBrackets: false) else {
+        break
+      }
+      cursor = text.index(after: cursor)
+    }
+    return isValidMailtoRecipient(trimmingTrailingPunctuation(text[start..<cursor]).unicodeScalars)
   }
 
   private static func validatedCandidate(
@@ -218,10 +247,30 @@ public enum LinkDetector {
   private static func hasMailtoRecipient(_ body: Substring) -> Bool {
     let scalars = body.unicodeScalars
     let suffixStart = scalars.firstIndex { $0 == "?" || $0 == "#" } ?? scalars.endIndex
-    let path = scalars[..<suffixStart]
-    guard let at = path.firstIndex(of: "@") else { return false }
-    let afterAt = path.index(after: at)
-    return at > path.startIndex && afterAt < path.endIndex
+    let recipients = scalars[..<suffixStart]
+    guard !recipients.isEmpty else { return false }
+    return recipients.split(separator: ",", omittingEmptySubsequences: false)
+      .allSatisfy(isValidMailtoRecipient)
+  }
+
+  private static func isValidMailtoRecipient(
+    _ recipient: Substring.UnicodeScalarView
+  ) -> Bool {
+    var atIndex: String.UnicodeScalarView.Index?
+    for index in recipient.indices {
+      switch recipient[index] {
+      case "/", ":", "\\":
+        return false
+      case "@":
+        guard atIndex == nil else { return false }
+        atIndex = index
+      default:
+        break
+      }
+    }
+    guard let atIndex else { return false }
+    return atIndex > recipient.startIndex
+      && recipient.index(after: atIndex) < recipient.endIndex
   }
 
   private static let closers: [Character: Character] = [")": "(", "]": "[", "}": "{"]
