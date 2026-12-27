@@ -79,7 +79,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .reset: terminal?.reset()
     case .stop: terminal?.stop()
     case .stopHost: lifetime.stop()
-    case .launch, .open, nil:
+    case .launch, .open, .swapHost, nil:
       reply(.unsupported(kind: frame.kind))
     }
   }

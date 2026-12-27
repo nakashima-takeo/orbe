@@ -143,6 +143,26 @@ struct WireHello: Codable {
   }
 }
 
+struct WireSwapRequest: Codable {
+  var executable: String
+}
+
+struct WireSwapRefusal: Codable {
+  var reason: String
+
+  private enum CodingKeys: CodingKey {
+    case reason
+  }
+
+  init(reason: String) {
+    self.reason = reason
+  }
+
+  init(from decoder: any Decoder) throws {
+    reason = try decoder.container(keyedBy: CodingKeys.self).value(.reason, or: "")
+  }
+}
+
 struct WireUnsupported: Codable {
   var kind: UInt8
 }

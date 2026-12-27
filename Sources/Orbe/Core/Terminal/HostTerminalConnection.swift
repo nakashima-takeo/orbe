@@ -145,7 +145,7 @@ final class HostTerminalConnection: @unchecked Sendable {
       unshownExit = exit
       if !awaitsScreen { finish(with: exit) }
       return
-    case .snapshot, .output, .passwordInput: break
+    case .snapshot, .output, .passwordInput, .swapRefused: break
     }
     onScreenMessage?(message)
     if case .screenEnd = message, let unshownExit { finish(with: unshownExit) }
