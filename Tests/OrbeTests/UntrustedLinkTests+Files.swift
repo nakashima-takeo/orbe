@@ -162,6 +162,84 @@ extension UntrustedLinkTests {
       detectedDecision(shiftJIS.path), .allow(.typed(canonical(shiftJIS), .html)), "Shift_JIS")
   }
 
+  func testFileURLWithFullwidthBracketsAndPercentEscapesResolvesCleanly() throws {
+    let nestedDir = try makeDirectory("dir（1）")
+    let nestedFile = nestedDir.appendingPathComponent("notes.txt")
+    try Self.textContent.write(to: nestedFile)
+    let percentFile = try makeFile("hosts（1）.bak")
+    let lineFile = try makeFile("hosts（旧）.txt")
+    let pdfFile = try makeFile("資料（確定）.pdf", Self.binaryContent)
+
+    func editorLink(_ raw: String) -> UntrustedLink {
+      UntrustedLink(raw, localHosts: [Self.localHost], allowsFileLineFragment: true)
+    }
+
+    XCTAssertEqual(
+      editorLink("file://\(nestedFile.path)").decision, .allow(.text(canonical(nestedFile))))
+
+    let encodedDotRaw = "file://\(dir.path)/hosts（1）%2Ebak"
+    let encodedDotLink = editorLink(encodedDotRaw)
+    XCTAssertEqual(encodedDotLink.decision, .allow(.text(canonical(percentFile))))
+    XCTAssertEqual(encodedDotLink.copyString, canonical(percentFile).path)
+    XCTAssertEqual(
+      editorLink("\(encodedDotRaw)#L12").decision,
+      .allow(.text(canonical(percentFile), lines: .line(12))))
+
+    XCTAssertEqual(
+      editorLink("file://\(lineFile.path)#L12").decision,
+      .allow(.text(canonical(lineFile), lines: .line(12))))
+
+    guard
+      case .allow(.typed(let resolvedPDF, let type)) = editorLink("file://\(pdfFile.path)").decision
+    else {
+      XCTFail("全角括弧を含む PDF が型判定されない")
+      return
+    }
+    XCTAssertEqual(resolvedPDF, canonical(pdfFile))
+    XCTAssertTrue(type.conforms(to: .pdf))
+
+    let parsedDot = try XCTUnwrap(UntrustedLink.parseURL("file:///etc/hosts（1）%2Ebak#L12"))
+    XCTAssertEqual(parsedDot.absoluteString, "file:///etc/hosts%EF%BC%881%EF%BC%89%2Ebak#L12")
+    XCTAssertEqual(parsedDot.path(percentEncoded: false), "/etc/hosts（1）.bak")
+    XCTAssertEqual(parsedDot.fragment(percentEncoded: true), "L12")
+
+    let parsedMalformedPercent = try XCTUnwrap(UntrustedLink.parseURL("file:///etc/hosts（1）%ZZbak"))
+    XCTAssertEqual(parsedMalformedPercent.path(percentEncoded: false), "/etc/hosts（1）%ZZbak")
+
+    XCTAssertEqual(
+      UntrustedLink("https://例.jp/パス%20a", localHosts: []).webURL?.absoluteString,
+      "https://xn--fsq.jp/%E3%83%91%E3%82%B9%20a")
+  }
+
+  func testFileURLPercentEncodedSlashAndHashDoNotAliasExistingFiles() throws {
+    let docsDir = try makeDirectory("資料")
+    let nestedNotes = docsDir.appendingPathComponent("notes.txt")
+    try Self.textContent.write(to: nestedNotes)
+    let docFile = try makeFile("資料.txt")
+    let swiftFile = try makeFile("a.swift")
+
+    func editorDecision(_ raw: String) -> UntrustedLink.Decision {
+      UntrustedLink(raw, localHosts: [Self.localHost], allowsFileLineFragment: true).decision
+    }
+
+    XCTAssertEqual(
+      editorDecision("file://\(dir.path)/資料%2Fnotes.txt"), .block(.inaccessibleFile))
+    XCTAssertEqual(
+      editorDecision("file://\(nestedNotes.path)"), .allow(.text(canonical(nestedNotes))))
+    XCTAssertEqual(
+      editorDecision("file://\(dir.path)/資料.txt%23L12"), .block(.inaccessibleFile))
+    XCTAssertEqual(
+      editorDecision("file://\(dir.path)/資料.txt%3A12"), .block(.inaccessibleFile))
+    XCTAssertEqual(
+      editorDecision("file://\(docFile.path)#L12"),
+      .allow(.text(canonical(docFile), lines: .line(12))))
+    XCTAssertEqual(
+      editorDecision("file://\(swiftFile.path)#L12"),
+      .allow(.text(canonical(swiftFile), lines: .line(12))))
+    XCTAssertEqual(
+      editorDecision("file://\(swiftFile.path)#L12（定義）"), .block(.malformed))
+  }
+
   private func detectedDecision(_ raw: String) -> UntrustedLink.Decision {
     UntrustedLink(
       raw, localHosts: [Self.localHost], allowsSchemelessPath: true, opensHTMLInBrowser: true

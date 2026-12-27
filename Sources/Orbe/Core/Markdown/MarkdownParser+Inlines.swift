@@ -36,7 +36,7 @@ extension MarkdownParser.Converter {
 
   mutating func enterLink(_ node: MarkdownParser.Node) {
     flushPendingText()
-    if imageDepth > 0 {
+    if imageDepth > 0 || !links.isEmpty {
       links.append(links.last ?? ActiveLink(link: nil))
     } else {
       flushPendingRun()
@@ -48,7 +48,7 @@ extension MarkdownParser.Converter {
 
   mutating func exitLink() {
     flushPendingText()
-    if imageDepth == 0 { flushPendingRun() }
+    if imageDepth == 0, links.count == 1 { flushPendingRun() }
     if !links.isEmpty { links.removeLast() }
   }
 

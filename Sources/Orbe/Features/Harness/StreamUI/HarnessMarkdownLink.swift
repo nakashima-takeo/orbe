@@ -7,7 +7,7 @@ enum HarnessMarkdownLink: Sendable, Equatable {
 
   static func destination(_ text: String) -> HarnessMarkdownLink? {
     if let url = UntrustedLink(text, localHosts: []).webURL { return .web(url) }
-    if let url = URL(string: text), url.scheme?.lowercased() == "file" {
+    if let url = UntrustedLink.parseURL(text), url.scheme?.lowercased() == "file" {
       return fileURLReference(url).map(Self.localPath)
     }
     guard let written = destinationReference(text), !hasScheme(written.path) else {
@@ -21,7 +21,7 @@ enum HarnessMarkdownLink: Sendable, Equatable {
 
   static func inlineCode(_ code: String) -> HarnessMarkdownLink? {
     if code.hasPrefix(filePrefix) {
-      return URL(string: code).flatMap(fileURLReference).map(Self.localPath)
+      return UntrustedLink.parseURL(code).flatMap(fileURLReference).map(Self.localPath)
     }
     return pathReference(code).map(Self.localPath)
   }
@@ -31,12 +31,12 @@ enum HarnessMarkdownLink: Sendable, Equatable {
   ) -> [(range: Range<String.Index>, link: HarnessMarkdownLink)] {
     let scanner = PathScanner(
       text: text, continuesBefore: continuesBefore, continuesAfter: continuesAfter)
-    guard LinkDetector.mayContainLinks(text.utf16) else {
+    guard LinkDetector.mayContainLinks(text.utf16, schemes: Self.detectedSchemes) else {
       return scanner.matches(in: text.startIndex..<text.endIndex)
     }
     var result: [(range: Range<String.Index>, link: HarnessMarkdownLink)] = []
     var location = text.startIndex
-    for url in LinkDetector.links(in: text, schemes: .all) {
+    for url in LinkDetector.links(in: text, schemes: Self.detectedSchemes) {
       guard let range = Range(url.range, in: text) else { continue }
       result += scanner.matches(in: location..<range.lowerBound)
       if let link = detectedURL(url.raw) { result.append((range, link)) }
@@ -50,10 +50,11 @@ enum HarnessMarkdownLink: Sendable, Equatable {
   }
 
   private static let filePrefix = "file://"
+  private static let detectedSchemes: LinkDetector.Schemes = [.web, .file, .mailto]
 
   private static func detectedURL(_ raw: String) -> HarnessMarkdownLink? {
     if raw.hasPrefix(filePrefix) {
-      return URL(string: raw).flatMap(fileURLReference).map(Self.localPath)
+      return UntrustedLink.parseURL(raw).flatMap(fileURLReference).map(Self.localPath)
     }
     return UntrustedLink(raw, localHosts: []).webURL.map(Self.web)
   }
@@ -72,15 +73,57 @@ enum HarnessMarkdownLink: Sendable, Equatable {
   }
 
   private static func fileURLReference(_ url: URL) -> HarnessLocalPathReference? {
+    let encodedPath = url.path(percentEncoded: true)
     guard ["", "localhost"].contains((url.host ?? "").lowercased()),
-      url.query(percentEncoded: true) == nil
+      url.query(percentEncoded: true) == nil,
+      !containsPercentEncodedNUL(encodedPath)
     else { return nil }
-    let path = url.path(percentEncoded: false)
-    guard let fragment = url.fragment(percentEncoded: true) else {
-      return HarnessLocalPathReference.parse(path).flatMap(safe)
+    if let fragment = url.fragment(percentEncoded: true) {
+      let path = decodedFileURLPath(url)
+      guard !path.isEmpty, let lines = UntrustedLink.LineTarget.parse(fragment) else { return nil }
+      return safe(HarnessLocalPathReference(path: path, position: .pointed(.file(lines))))
     }
-    guard !path.isEmpty, let lines = UntrustedLink.LineTarget.parse(fragment) else { return nil }
-    return safe(HarnessLocalPathReference(path: path, position: .pointed(.file(lines))))
+    if let split = HarnessLocalPathReference.splitColonSuffix(encodedPath) {
+      guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+        return nil
+      }
+      components.percentEncodedPath = split.path
+      guard let strippedURL = components.url else { return nil }
+      let path = decodedFileURLPath(strippedURL)
+      guard !path.isEmpty else { return nil }
+      return safe(HarnessLocalPathReference(path: path, position: .pointed(.file(split.lines))))
+    }
+    let path = decodedFileURLPath(url)
+    guard !path.isEmpty else { return nil }
+    return safe(HarnessLocalPathReference(path: path, position: nil))
+  }
+
+  private static func containsPercentEncodedNUL(_ encodedPath: String) -> Bool {
+    let bytes = Array(encodedPath.utf8)
+    var index = 0
+    while index < bytes.count {
+      if bytes[index] == 0x25, index + 2 < bytes.count,
+        isASCIIHex(bytes[index + 1]), isASCIIHex(bytes[index + 2])
+      {
+        if bytes[index + 1] == 0x30, bytes[index + 2] == 0x30 { return true }
+        index += 3
+      } else {
+        index += 1
+      }
+    }
+    return false
+  }
+
+  private static func isASCIIHex(_ byte: UInt8) -> Bool {
+    (byte >= 0x30 && byte <= 0x39)
+      || (byte >= 0x41 && byte <= 0x46)
+      || (byte >= 0x61 && byte <= 0x66)
+  }
+
+  private static func decodedFileURLPath(_ url: URL) -> String {
+    let path = url.path
+    guard !path.isEmpty else { return "" }
+    return url.hasDirectoryPath && !path.hasSuffix("/") ? path + "/" : path
   }
 
   private static func pathReference(_ text: String) -> HarnessLocalPathReference? {
