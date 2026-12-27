@@ -53,7 +53,9 @@ static int allocate_pty(struct winsize *size, int *master, int *slave) {
   for (int retries = 0; result != 0 && errno == lost_race && retries < 3; retries++) {
     result = openpty(master, slave, NULL, NULL, size);
   }
+  int failure = errno;
   pthread_mutex_unlock(&turn);
+  errno = failure;
   return result;
 }
 
