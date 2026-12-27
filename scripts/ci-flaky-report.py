@@ -19,6 +19,7 @@ import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
+import html
 import json
 import re
 import subprocess
@@ -27,7 +28,13 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from urllib.parse import quote
 
 TIMESTAMP_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s?")
-ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+TERMINAL_CONTROL_SEQUENCE = re.compile(
+    r"(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)?"
+    r"|(?:\x1b[PX^_]|[\x90\x98\x9e\x9f])[^\x1b\x9c]*(?:\x1b\\|\x9c)?"
+    r"|(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
+    r"|\x1b[ -/]*[@-~]"
+)
+CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 CASE_START = re.compile(r"Test Case '-\[(\S+)\.(\S+) (\S+)\]' started\.")
 CASE_END = re.compile(
     r"Test Case '-\[(\S+)\.(\S+) (\S+)\]' (passed|failed|skipped) \(([\d.]+) seconds\)"
@@ -36,10 +43,10 @@ BUNDLE_START = re.compile(r"Test Suite '(?:All tests|Selected tests)' started at
 BUNDLE_END = re.compile(r"Test Suite '(?:All tests|Selected tests)' (?:passed|failed) at")
 EXECUTED = re.compile(r"Executed (\d+) tests?, .* in ([\d.]+) \(([\d.]+)\) seconds")
 STALL_LINE = re.compile(
-    r"(?:##\[error\]|::error::)(.*?最後に始まったテスト:\s*(?:-\[(\S+)\.(\S+) (\S+)\]|([^。\s]+)))"
+    r"(?:##\[error\]|::error::)(.*?)最後に始まったテスト:\s*(?:-\[(\S+)\.(\S+) (\S+)\]|([^。\s]+))"
 )
 XCTEST_ERROR_DETAIL = re.compile(r"error:\s*-\[[^\]]+\]\s*:\s*(.+)$")
-CRASH_SIGNAL = re.compile(r"(Exited with signal code \d+.*)")
+CRASH_SIGNAL = re.compile(r"([Ee]xited with (?:unexpected )?signal code \d+.*)")
 FATAL_LINE = re.compile(
     r"((?:Fatal error|Precondition failed|Assertion failed):.*)"
 )
@@ -48,10 +55,9 @@ FATAL_LINE = re.compile(
 class GitHubAPIError(RuntimeError):
     """`gh api` 呼び出し失敗。"""
 
-    def __init__(self, message: str, status_code: Optional[int] = None, rate_limited: bool = False):
+    def __init__(self, message: str, status_code: Optional[int] = None):
         super().__init__(message)
         self.status_code = status_code
-        self.rate_limited = rate_limited
 
 
 @dataclass(frozen=True)
@@ -66,7 +72,6 @@ class BundleState:
     unfinished: Optional[str] = None
     unfinished_lines: List[str] = field(default_factory=list)
     failed_cases: List[Tuple[str, str]] = field(default_factory=list)
-    ended: bool = False
     executed: Optional[int] = None
     stalled: List[Tuple[str, str]] = field(default_factory=list)
 
@@ -76,10 +81,7 @@ class AttemptRecord:
     run_id: int
     attempt: int
     branch: str
-    head_sha: str
     occurred_at: str
-    run_conclusion: str
-    attempt_conclusion: str
     category: str
     test_job_id: Optional[int] = None
     rerun_passed: bool = False
@@ -100,7 +102,6 @@ class TestAggregate:
     main_count: int = 0
     latest_at: str = ""
     latest_summary: str = ""
-    seen_attempts: Set[Tuple[int, int, str]] = field(default_factory=set)
 
     @property
     def total(self) -> int:
@@ -113,7 +114,6 @@ class TestAggregate:
             or self.same_sha_passed > 0
             or self.main_count > 0
             or len(self.branches) >= 2
-            or self.total >= 2
             or self.crash > 0
             or self.stall > 0
         )
@@ -124,17 +124,33 @@ class TestAggregate:
         return self.rerun_passed * 4 + self.main_count * 3 + self.same_sha_passed * 2 + multi_branch
 
 
+def strip_terminal_controls(text: str) -> str:
+    return CONTROL_CHARS.sub("", TERMINAL_CONTROL_SEQUENCE.sub("", text))
+
+
 def strip_log_prefix(line: str) -> str:
     cleaned = TIMESTAMP_PREFIX.sub("", line.rstrip("\r\n"))
-    return ANSI_ESCAPE.sub("", cleaned).strip()
+    return strip_terminal_controls(cleaned).strip()
 
 
 def truncate_summary(text: str, limit: int = 96) -> str:
-    compact = " ".join(text.split())
-    compact = compact.replace("|", "\\|").replace("`", "'")
+    compact = " ".join(strip_terminal_controls(text).split())
     if len(compact) <= limit:
         return compact
     return compact[: limit - 1] + "…"
+
+
+def escape_markdown_cell(text: str) -> str:
+    cleaned = " ".join(strip_terminal_controls(text).split())
+    return html.escape(cleaned, quote=False).replace("|", "&#124;")
+
+
+def format_code_cell(text: str) -> str:
+    cleaned = " ".join(strip_terminal_controls(text).split())
+    if "`" in cleaned or "|" in cleaned:
+        escaped = html.escape(cleaned, quote=False).replace("|", "&#124;")
+        return f"<code>{escaped}</code>"
+    return f"`{cleaned}`"
 
 
 def extract_fail_summary(lines: List[str]) -> str:
@@ -182,7 +198,7 @@ def parse_test_log(text: str) -> List[TestFailureEvent]:
                 test_name = f"{m_stall.group(2)}.{m_stall.group(3)}.{m_stall.group(4)}"
             else:
                 test_name = m_stall.group(5) or "(不明)"
-            reason = m_stall.group(1).split("。最後に始まったテスト:")[0].strip()
+            reason = m_stall.group(1).strip().rstrip("。").strip()
             entry = (test_name, truncate_summary(reason or "無出力または時間上限で打切り"))
             if bundle is not None:
                 bundle.stalled.append(entry)
@@ -212,7 +228,6 @@ def parse_test_log(text: str) -> List[TestFailureEvent]:
             continue
 
         if BUNDLE_END.search(line) and bundle is not None:
-            bundle.ended = True
             closing = True
             continue
 
@@ -269,7 +284,6 @@ def run_gh(args: List[str]) -> str:
         raise GitHubAPIError(
             f"GitHub API のレート制限に達しました（HTTP {status_code}）: {stderr}",
             status_code=status_code,
-            rate_limited=True,
         )
     raise GitHubAPIError(
         f"gh {' '.join(args[:3])} が失敗しました: {stderr}",
@@ -301,11 +315,12 @@ def fetch_completed_runs(
     repo: str, workflow: str, limit: int, branch: Optional[str]
 ) -> List[Dict[str, Any]]:
     runs: List[Dict[str, Any]] = []
+    seen_run_ids: Set[int] = set()
     page = 1
+    per_page = min(100, limit)
     encoded_workflow = quote(workflow, safe="")
     branch_query = f"&branch={quote(branch, safe='')}" if branch else ""
     while len(runs) < limit:
-        per_page = min(100, limit - len(runs))
         endpoint = (
             f"/repos/{repo}/actions/workflows/{encoded_workflow}/runs"
             f"?status=completed&per_page={per_page}&page={page}{branch_query}"
@@ -314,7 +329,14 @@ def fetch_completed_runs(
         batch = payload.get("workflow_runs") or []
         if not batch:
             break
-        runs.extend(batch)
+        for run in batch:
+            run_id = int(run["id"])
+            if run_id in seen_run_ids:
+                continue
+            seen_run_ids.add(run_id)
+            runs.append(run)
+            if len(runs) >= limit:
+                break
         if len(batch) < per_page:
             break
         page += 1
@@ -449,36 +471,27 @@ def build_report(
     test_failures = [a for a in attempts if a.category == "test_failure"]
     log_unavailable_count = sum(1 for a in test_failures if a.log_unavailable)
 
-    fail_events = 0
-    crash_events = 0
-    stall_events = 0
     unidentified_test_failures = 0
 
     aggregates: Dict[str, TestAggregate] = {}
+    seen_attempts: Set[Tuple[str, int, int, str]] = set()
     for record in test_failures:
         if record.log_unavailable:
             continue
         if not record.events:
             unidentified_test_failures += 1
             continue
-        per_attempt_kinds: Dict[str, Set[str]] = defaultdict(set)
+        seen_tests: Set[str] = set()
         for ev in record.events:
-            if ev.kind == "fail":
-                fail_events += 1
-            elif ev.kind == "crash":
-                crash_events += 1
-            elif ev.kind == "stall":
-                stall_events += 1
+            dedupe_key = (ev.test, record.run_id, record.attempt, ev.kind)
+            if dedupe_key in seen_attempts:
+                continue
+            seen_attempts.add(dedupe_key)
 
             agg = aggregates.get(ev.test)
             if agg is None:
                 agg = TestAggregate(test=ev.test)
                 aggregates[ev.test] = agg
-
-            dedupe_key = (record.run_id, record.attempt, ev.kind)
-            if dedupe_key in agg.seen_attempts:
-                continue
-            agg.seen_attempts.add(dedupe_key)
 
             if ev.kind == "fail":
                 agg.fail += 1
@@ -487,7 +500,7 @@ def build_report(
             elif ev.kind == "stall":
                 agg.stall += 1
 
-            if ev.test not in per_attempt_kinds:
+            if ev.test not in seen_tests:
                 if record.rerun_passed:
                     agg.rerun_passed += 1
                 if record.same_sha_passed:
@@ -496,11 +509,15 @@ def build_report(
                     agg.branches.add(record.branch)
                 if record.branch == "main":
                     agg.main_count += 1
-            per_attempt_kinds[ev.test].add(ev.kind)
+                seen_tests.add(ev.test)
 
             if record.occurred_at >= agg.latest_at:
                 agg.latest_at = record.occurred_at
                 agg.latest_summary = ev.summary
+
+    fail_events = sum(a.fail for a in aggregates.values())
+    crash_events = sum(a.crash for a in aggregates.values())
+    stall_events = sum(a.stall for a in aggregates.values())
 
     flaky = [a for a in aggregates.values() if a.is_flaky_candidate]
     single_pr = [a for a in aggregates.values() if not a.is_flaky_candidate]
@@ -511,10 +528,10 @@ def build_report(
     out: List[str] = ["# CI flaky レポート", ""]
     out.append("## 1. 集計概要")
     out.append("")
-    out.append(f"- リポジトリ: `{repo}`")
-    out.append(f"- ワークフロー: `{workflow}`")
+    out.append(f"- リポジトリ: {format_code_cell(repo)}")
+    out.append(f"- ワークフロー: {format_code_cell(workflow)}")
     if branch:
-        out.append(f"- ブランチ絞り込み: `{branch}`")
+        out.append(f"- ブランチ絞り込み: {format_code_cell(branch)}")
     out.append(f"- 対象完了 run 数: **{len(runs)}**（再実行あり: {sum(1 for r in runs if int(r.get('run_attempt') or 1) > 1)}）")
     out.append(f"- 分析試行数: **{len(attempts)}**")
     out.append("")
@@ -525,6 +542,10 @@ def build_report(
     out.append(f"| run 失敗／時間切れ | {run_conclusions['failure'] + run_conclusions['timed_out']} | 最終結果が `failure` または `timed_out` の run |")
     if attempt_categories["success"]:
         out.append(f"| 試行: 成功 | {attempt_categories['success']} | 再実行前に成功していた過去試行 |")
+    if attempt_categories["other_non_failure"]:
+        out.append(
+            f"| 試行: その他非失敗 | {attempt_categories['other_non_failure']} | `skipped` / `neutral` 等の過去試行 |"
+        )
     out.append(f"| 試行: キャンセル | {attempt_categories['cancelled']} | 試行または `test` ステップが `cancelled` |")
     out.append(f"| 試行: ランナー確保失敗 | {attempt_categories['runner_acquisition']} | `build-test` のステップ未実行（0 件）失敗 |")
     out.append(f"| 試行: lint-format 失敗 | {attempt_categories['lint_format']} | `lint-format` のみ失敗 |")
@@ -549,23 +570,25 @@ def build_report(
         for idx, agg in enumerate(flaky, 1):
             breakdown = f"{agg.fail}/{agg.crash}/{agg.stall}"
             out.append(
-                f"| {idx} | `{agg.test}` | {agg.total} | {breakdown} | "
+                f"| {idx} | {format_code_cell(agg.test)} | {agg.total} | {breakdown} | "
                 f"{agg.rerun_passed} | {agg.same_sha_passed} | {len(agg.branches)} | "
-                f"{agg.main_count} | {format_timestamp(agg.latest_at)} | {agg.latest_summary} |"
+                f"{agg.main_count} | {format_timestamp(agg.latest_at)} | "
+                f"{escape_markdown_cell(agg.latest_summary)} |"
             )
 
-    out += ["", "## 3. 単発 PR 失敗（参考）", ""]
+    out += ["", "## 3. 単一 PR 失敗（参考）", ""]
     if not single_pr:
-        out.append("該当する単発 PR 失敗はありません。")
+        out.append("該当する単一 PR 失敗はありません。")
     else:
-        out.append(f"<details><summary>単発 PR 失敗（{len(single_pr)} 件）</summary>")
+        out.append(f"<details><summary>単一 PR 失敗（{len(single_pr)} 件）</summary>")
         out.append("")
-        out.append("| テスト | ブランチ | 直近発生 | 要約 |")
-        out.append("|---|---|---|---|")
+        out.append("| テスト | 回数 | ブランチ | 直近発生 | 要約 |")
+        out.append("|---|---:|---|---|---|")
         for agg in single_pr:
             branch_name = next(iter(agg.branches), "-")
             out.append(
-                f"| `{agg.test}` | `{branch_name}` | {format_timestamp(agg.latest_at)} | {agg.latest_summary} |"
+                f"| {format_code_cell(agg.test)} | {agg.total} | {format_code_cell(branch_name)} | "
+                f"{format_timestamp(agg.latest_at)} | {escape_markdown_cell(agg.latest_summary)} |"
             )
         out.append("")
         out.append("</details>")
@@ -630,8 +653,14 @@ def analyze(args: argparse.Namespace) -> str:
             futures = [
                 pool.submit(fetch_attempt_detail, repo, run, attempt) for run, attempt in targets
             ]
-            for fut in as_completed(futures):
-                details.append(fut.result())
+            try:
+                for fut in as_completed(futures):
+                    fut.result()
+            except BaseException:
+                for fut in futures:
+                    fut.cancel()
+                raise
+            details = [fut.result() for fut in futures]
 
     # 同一 run の後続試行で成功したかを判定するため、全試行の結論マップを組む
     attempt_conclusions: Dict[Tuple[int, int], str] = {}
@@ -659,10 +688,7 @@ def analyze(args: argparse.Namespace) -> str:
                 run_id=run_id,
                 attempt=attempt,
                 branch=branch,
-                head_sha=head_sha,
                 occurred_at=occurred_at,
-                run_conclusion=str(run.get("conclusion") or ""),
-                attempt_conclusion=conclusion,
                 category=category,
                 test_job_id=test_job_id,
                 rerun_passed=rerun_passed,
@@ -676,7 +702,14 @@ def analyze(args: argparse.Namespace) -> str:
         unique_job_ids = sorted({a.test_job_id for a in test_job_records if a.test_job_id is not None})
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             futures = [pool.submit(fetch_job_log, repo, job_id) for job_id in unique_job_ids]
-            for fut in as_completed(futures):
+            try:
+                for fut in as_completed(futures):
+                    fut.result()
+            except BaseException:
+                for fut in futures:
+                    fut.cancel()
+                raise
+            for fut in futures:
                 job_id, text = fut.result()
                 logs_by_job[job_id] = text
 
