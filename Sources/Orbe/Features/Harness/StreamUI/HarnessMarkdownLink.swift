@@ -76,58 +76,37 @@ enum HarnessMarkdownLink: Sendable, Equatable {
     let encodedPath = url.path(percentEncoded: true)
     guard ["", "localhost"].contains((url.host ?? "").lowercased()),
       url.query(percentEncoded: true) == nil,
-      !containsPercentEncodedNUL(encodedPath)
+      !UntrustedLink.containsPercentEncodedNUL(encodedPath)
     else { return nil }
     if let fragment = url.fragment(percentEncoded: true) {
-      let path = decodedFileURLPath(url)
-      guard !path.isEmpty, let lines = UntrustedLink.LineTarget.parse(fragment) else { return nil }
-      return safe(HarnessLocalPathReference(path: path, position: .pointed(.file(lines))))
+      guard
+        case .valid(let path) = UntrustedLink.decodeFileURLPath(
+          url, preservingDirectorySlash: true, allowsTrailingEncodedTab: false),
+        let lines = UntrustedLink.LineTarget.parse(fragment)
+      else { return nil }
+      return HarnessLocalPathReference(path: path, position: .pointed(.file(lines)))
     }
     if let split = HarnessLocalPathReference.splitColonSuffix(encodedPath) {
       guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
         return nil
       }
       components.percentEncodedPath = split.path
-      guard let strippedURL = components.url else { return nil }
-      let path = decodedFileURLPath(strippedURL)
-      guard !path.isEmpty else { return nil }
-      return safe(HarnessLocalPathReference(path: path, position: .pointed(.file(split.lines))))
+      guard let strippedURL = components.url,
+        case .valid(let path) = UntrustedLink.decodeFileURLPath(
+          strippedURL, preservingDirectorySlash: true, allowsTrailingEncodedTab: false)
+      else { return nil }
+      return HarnessLocalPathReference(path: path, position: .pointed(.file(split.lines)))
     }
-    let path = decodedFileURLPath(url)
-    guard !path.isEmpty else { return nil }
-    return safe(HarnessLocalPathReference(path: path, position: nil))
-  }
-
-  private static func containsPercentEncodedNUL(_ encodedPath: String) -> Bool {
-    let bytes = Array(encodedPath.utf8)
-    var index = 0
-    while index < bytes.count {
-      if bytes[index] == 0x25, index + 2 < bytes.count,
-        isASCIIHex(bytes[index + 1]), isASCIIHex(bytes[index + 2])
-      {
-        if bytes[index + 1] == 0x30, bytes[index + 2] == 0x30 { return true }
-        index += 3
-      } else {
-        index += 1
-      }
-    }
-    return false
-  }
-
-  private static func isASCIIHex(_ byte: UInt8) -> Bool {
-    (byte >= 0x30 && byte <= 0x39)
-      || (byte >= 0x41 && byte <= 0x46)
-      || (byte >= 0x61 && byte <= 0x66)
-  }
-
-  private static func decodedFileURLPath(_ url: URL) -> String {
-    let path = url.path
-    guard !path.isEmpty else { return "" }
-    return url.hasDirectoryPath && !path.hasSuffix("/") ? path + "/" : path
+    guard
+      case .valid(let path) = UntrustedLink.decodeFileURLPath(
+        url, preservingDirectorySlash: true, allowsTrailingEncodedTab: false)
+    else { return nil }
+    return HarnessLocalPathReference(path: path, position: nil)
   }
 
   private static func pathReference(_ text: String) -> HarnessLocalPathReference? {
     guard let reference = HarnessLocalPathReference.parse(text),
+      !hasScheme(reference.path),
       reference.position != nil || reference.path.contains(where: { $0 == "/" || $0 == "." }),
       reference.path.contains(where: \.isLetter), !isRootLevel(reference.path)
     else { return nil }

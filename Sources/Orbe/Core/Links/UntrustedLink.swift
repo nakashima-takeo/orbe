@@ -132,7 +132,9 @@ struct UntrustedLink {
   var visibleString: String { Self.visualized(raw) }
 
   var copyString: String {
-    guard let url = Self.parseURL(raw), url.isFileURL else { return visibleString }
+    guard let url = Self.parseURL(raw), url.isFileURL,
+      case .valid = Self.decodeFileURLPath(url, allowsTrailingEncodedTab: true)
+    else { return visibleString }
     return Self.visualized((Self.canonicalFileURL(url) ?? url.standardizedFileURL).path)
   }
 
@@ -162,7 +164,13 @@ struct UntrustedLink {
   }
 
   private func fileDecision(_ url: URL) -> Decision {
-    guard url.isFileURL, url.query(percentEncoded: true) == nil else { return .block(.malformed) }
+    guard url.isFileURL else { return .block(.malformed) }
+    switch Self.decodeFileURLPath(url, allowsTrailingEncodedTab: true) {
+    case .valid: break
+    case .unsafeCharacters: return .block(.unsafeCharacters)
+    case .malformed: return .block(.malformed)
+    }
+    guard url.query(percentEncoded: true) == nil else { return .block(.malformed) }
     let fragment = url.fragment(percentEncoded: true)
     let lines = allowsFileLineFragment ? fragment.flatMap(LineTarget.parse) : nil
     guard fragment == nil || lines != nil || opensHTMLInBrowser else { return .block(.malformed) }

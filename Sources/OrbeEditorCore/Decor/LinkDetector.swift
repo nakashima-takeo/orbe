@@ -132,16 +132,33 @@ public enum LinkDetector {
     if kind == .mailto {
       return scanMailtoBodyEnd(in: text, from: start, schemes: schemes)
     }
+    enum FileSection { case authority, path, suffix }
     var end = start
     var brackets = BracketDepths()
-    var inFilePath = kind == .file
+    var section: FileSection = kind == .file ? .authority : .suffix
     while end < text.endIndex {
-      let character = text[end]
-      guard brackets.advance(character, allowsNonASCIIBrackets: inFilePath) else {
+      if section == .authority, schemeEnd(text, at: end, schemes: schemes) != nil {
         break
       }
-      if inFilePath, character == "?" || character == "#" {
-        inFilePath = false
+      let character = text[end]
+      guard
+        brackets.advance(
+          character,
+          allowsNonASCIIBrackets: section != .suffix,
+          allowsNonASCIIPunctuationInBrackets: section == .path)
+      else {
+        break
+      }
+      if section != .suffix {
+        for scalar in character.unicodeScalars {
+          if scalar == "?" || scalar == "#" {
+            section = .suffix
+            break
+          }
+          if scalar == "/", section == .authority {
+            section = .path
+          }
+        }
       }
       end = text.index(after: end)
     }
@@ -173,24 +190,40 @@ public enum LinkDetector {
   static func schemeEnd(
     _ line: String, at index: String.Index, schemes: Schemes
   ) -> (body: String.Index, kind: SchemeKind)? {
-    if index > line.startIndex, let ascii = line[line.index(before: index)].asciiValue,
-      isSchemeByte(ascii)
-    {
+    let utf8 = line.utf8
+    guard index < utf8.endIndex else { return nil }
+    let firstByte = utf8[index]
+    switch firstByte {
+    case 0x48, 0x68, 0x66, 0x4D, 0x6D: break
+    default: return nil
+    }
+    if index > utf8.startIndex, isSchemeByte(utf8[utf8.index(before: index)]) {
       return nil
     }
+    return matchScheme(line, at: index, firstByte: firstByte, schemes: schemes)
+  }
+
+  private static func matchScheme(
+    _ line: String, at index: String.Index, firstByte: UInt8, schemes: Schemes
+  ) -> (body: String.Index, kind: SchemeKind)? {
     let rest = line[index...]
-    if schemes.contains(.web) {
+    switch firstByte {
+    case 0x48, 0x68:
+      guard schemes.contains(.web) else { return nil }
       if let body = matchASCIIPrefix("https://", in: rest) { return (body, .web) }
       if let body = matchASCIIPrefix("http://", in: rest) { return (body, .web) }
-    }
-    if schemes.contains(.mailto), let body = matchASCIIPrefix("mailto:", in: rest) {
+    case 0x4D, 0x6D:
+      guard schemes.contains(.mailto), let body = matchASCIIPrefix("mailto:", in: rest) else {
+        return nil
+      }
       return (body, .mailto)
-    }
-    if schemes.contains(.file), rest.hasPrefix("file://") {
+    case 0x66:
+      guard schemes.contains(.file), rest.hasPrefix("file://") else { return nil }
       let body = line.index(index, offsetBy: 7)
       if body == line.endIndex || !line.unicodeScalars[body].properties.isGraphemeExtend {
         return (body, .file)
       }
+    default: break
     }
     return nil
   }
@@ -222,75 +255,4 @@ public enum LinkDetector {
   }
 
   private static let closers: [Character: Character] = [")": "(", "]": "[", "}": "{"]
-
-  struct BracketDepths {
-    private static let unconditionalNonASCIITerminators = Set<Unicode.Scalar>(
-      ("、。，．！？：；｡､" + "＂＇＜＞｀“”‘’〝〞〟").unicodeScalars)
-
-    private static let nonASCIIBracketOpeners: [Unicode.Scalar: Unicode.Scalar] = [
-      "（": "）", "「": "」", "『": "』", "【": "】", "〔": "〕", "〈": "〉",
-      "《": "》", "［": "］", "｛": "｝", "｟": "｠", "｢": "｣",
-    ]
-
-    private static let nonASCIIBracketClosers = Set<Unicode.Scalar>(nonASCIIBracketOpeners.values)
-
-    private var paren = 0
-    private var square = 0
-    private var curly = 0
-    private var nonASCII: [Unicode.Scalar: Int]?
-
-    mutating func advance(_ character: Character, allowsNonASCIIBrackets: Bool) -> Bool {
-      var scalars = character.unicodeScalars.makeIterator()
-      guard let scalar = scalars.next(), scalars.next() == nil else {
-        return !character.isWhitespace
-      }
-      if scalar.value < 0x80 {
-        return advanceASCII(scalar.value)
-      }
-      return advanceNonASCII(scalar, allowsBrackets: allowsNonASCIIBrackets)
-    }
-
-    private mutating func advanceASCII(_ value: UInt32) -> Bool {
-      switch value {
-      case 0x09...0x0D, 0x20, 0x22, 0x3C, 0x3E, 0x60: return false
-      case 0x28: paren += 1
-      case 0x29:
-        guard paren > 0 else { return false }
-        paren -= 1
-      case 0x5B: square += 1
-      case 0x5D:
-        guard square > 0 else { return false }
-        square -= 1
-      case 0x7B: curly += 1
-      case 0x7D:
-        guard curly > 0 else { return false }
-        curly -= 1
-      default: break
-      }
-      return true
-    }
-
-    private mutating func advanceNonASCII(_ scalar: Unicode.Scalar, allowsBrackets: Bool) -> Bool {
-      if scalar.properties.isWhitespace
-        || Self.unconditionalNonASCIITerminators.contains(scalar)
-      {
-        return false
-      }
-      if let closer = Self.nonASCIIBracketOpeners[scalar] {
-        guard allowsBrackets else { return false }
-        if nonASCII == nil {
-          nonASCII = [closer: 1]
-        } else {
-          nonASCII?[closer, default: 0] += 1
-        }
-        return true
-      }
-      if Self.nonASCIIBracketClosers.contains(scalar) {
-        guard allowsBrackets, let count = nonASCII?[scalar], count > 0 else { return false }
-        nonASCII?[scalar] = count - 1
-        return true
-      }
-      return true
-    }
-  }
 }

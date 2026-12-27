@@ -1,11 +1,57 @@
 import Foundation
 
 extension UntrustedLink {
+  enum DecodedFileURLPath: Equatable {
+    case valid(String)
+    case unsafeCharacters
+    case malformed
+  }
+
   static func parseURL(_ raw: String) -> URL? {
     if let strict = URL(string: raw, encodingInvalidCharacters: false) {
       return strict
     }
     return percentEncodedNonAuthority(raw).flatMap { URL(string: $0) }
+  }
+
+  static func containsPercentEncodedNUL(_ encodedPath: String) -> Bool {
+    let bytes = Array(encodedPath.utf8)
+    var index = 0
+    while index < bytes.count {
+      if bytes[index] == 0x25, index + 2 < bytes.count,
+        isASCIIHex(bytes[index + 1]), isASCIIHex(bytes[index + 2])
+      {
+        if bytes[index + 1] == 0x30, bytes[index + 2] == 0x30 { return true }
+        index += 3
+      } else {
+        index += 1
+      }
+    }
+    return false
+  }
+
+  static func decodeFileURLPath(
+    _ url: URL,
+    preservingDirectorySlash: Bool = false,
+    allowsTrailingEncodedTab: Bool = false
+  ) -> DecodedFileURLPath {
+    if containsPercentEncodedNUL(url.path(percentEncoded: true)) {
+      return .unsafeCharacters
+    }
+    let rawPath = url.path
+    guard !rawPath.isEmpty else { return .malformed }
+    var checked = rawPath.unicodeScalars[...]
+    if allowsTrailingEncodedTab {
+      while checked.last == "\t" {
+        checked.removeLast()
+      }
+    }
+    guard !checked.contains(where: isUnsafeCharacter) else { return .unsafeCharacters }
+    let path =
+      preservingDirectorySlash && url.hasDirectoryPath && !rawPath.hasSuffix("/")
+      ? rawPath + "/"
+      : rawPath
+    return .valid(path)
   }
 
   private static func percentEncodedNonAuthority(_ raw: String) -> String? {
