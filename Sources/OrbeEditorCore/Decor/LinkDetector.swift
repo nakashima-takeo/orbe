@@ -64,7 +64,7 @@ public enum LinkDetector {
         index = line.index(after: index)
         continue
       }
-      let end = scanBodyEnd(in: line, from: matched.body)
+      let end = scanBodyEnd(in: line, from: matched.body, kind: matched.kind, schemes: schemes)
       guard end > matched.body else {
         index = line.index(after: index)
         continue
@@ -125,11 +125,14 @@ public enum LinkDetector {
     }
   }
 
-  private static func scanBodyEnd(in text: String, from start: String.Index) -> String.Index {
+  private static func scanBodyEnd(
+    in text: String, from start: String.Index, kind: SchemeKind, schemes: Schemes
+  ) -> String.Index {
     var end = start
     var parenDepth = 0
     var squareDepth = 0
     var curlyDepth = 0
+    var inMailtoRecipients = kind == .mailto
     scan: while end < text.endIndex {
       let character = text[end]
       if isTerminator(character) { break }
@@ -146,6 +149,13 @@ public enum LinkDetector {
       case "}":
         guard curlyDepth > 0 else { break scan }
         curlyDepth -= 1
+      case "?", "#":
+        inMailtoRecipients = false
+      case "," where inMailtoRecipients:
+        let next = text.index(after: end)
+        if next < text.endIndex, schemeEnd(text, at: next, schemes: schemes) != nil {
+          break scan
+        }
       default: break
       }
       end = text.index(after: end)

@@ -114,6 +114,14 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
 
     XCTAssertEqual(webLinks(in: "mailto:user@example.com\u{200B}"), [])
     XCTAssertEqual(localPaths(in: "mailto:user@example.com\u{200B}"), [])
+
+    XCTAssertEqual(
+      webLinks(in: "mailto:help@example.com,https://example.org/a"),
+      [
+        "mailto:help@example.com → mailto:help@example.com",
+        "https://example.org/a → https://example.org/a",
+      ])
+    XCTAssertEqual(localPaths(in: "mailto:help@example.com,https://example.org/a"), [])
   }
 
   func testFileURLFragmentSuppressionAndValidDelimiters() {

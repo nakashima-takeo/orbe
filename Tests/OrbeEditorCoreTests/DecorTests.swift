@@ -192,4 +192,29 @@ final class DecorTests: XCTestCase {
     XCTAssertFalse(LinkDetector.mayContainLinks("mailto:a@b.com".utf16, schemes: .all))
     XCTAssertFalse(LinkDetector.mayContainLinks("https://example.org".utf16, schemes: []))
   }
+
+  func testMailtoRecipientCommaSeparatesFollowingURLs() {
+    let schemes: LinkDetector.Schemes = [.web, .file, .mailto]
+    XCTAssertEqual(
+      urls("mailto:help@example.com,https://example.org/a", schemes: schemes),
+      ["mailto:help@example.com", "https://example.org/a"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com,b@example.com", schemes: schemes),
+      ["mailto:a@example.com,b@example.com"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com?body=https://example.org/a", schemes: schemes),
+      ["mailto:a@example.com?body=https://example.org/a"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com?body=x,https://example.org/a", schemes: schemes),
+      ["mailto:a@example.com?body=x,https://example.org/a"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com,mailto:b@example.com", schemes: schemes),
+      ["mailto:a@example.com", "mailto:b@example.com"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com,b@example.com,https://example.org/a", schemes: schemes),
+      ["mailto:a@example.com,b@example.com", "https://example.org/a"])
+    XCTAssertEqual(
+      urls("mailto:a@example.com,file:///tmp/a.txt", schemes: schemes),
+      ["mailto:a@example.com", "file:///tmp/a.txt"])
+  }
 }
