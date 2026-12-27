@@ -68,6 +68,31 @@ final class HarnessControlJSONTests: OrbeTestCase {
       unknown.map { $0["catalogStatus"] as? String }, ["unknown", "unknown", "unknown"])
   }
 
+  func testAgentListKeepsCollidingPathsAndTheEffectiveUserDefinition() throws {
+    let orbe = repo.appendingPathComponent(".orbe")
+    try Fixture.agent(in: home, "personal/check")
+    try Fixture.agent(in: orbe, "b/check")
+    try Fixture.write("---\ndescription: 共有\n---\n", to: orbe.appendingPathComponent("shared.md"))
+    for folder in ["a", "c"] {
+      let parent = orbe.appendingPathComponent("agents/\(folder)")
+      try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+      try FileManager.default.createSymbolicLink(
+        atPath: parent.appendingPathComponent("check.md").path,
+        withDestinationPath: "../../shared.md")
+    }
+    let catalog = loadExtensionCatalog(
+      userRoot: home, repository: repo, policy: Fixture.policy(trusted: true))
+
+    let list = HarnessControlJSON.agentList(inspection(catalog))
+    let agents = try XCTUnwrap(list["agents"] as? [[String: Any]])
+    XCTAssertEqual(
+      agents.map { $0["relativePath"] as? String },
+      ["agents/b/check.md", "agents/a/check.md", "agents/c/check.md", "agents/personal/check.md"])
+    XCTAssertEqual(agents.map { $0["active"] as? Bool }, [false, false, false, true])
+    XCTAssertEqual(
+      agents.map { $0["validity"] as? String }, ["invalid", "invalid", "invalid", "valid"])
+  }
+
   func testStatusOmitsSecretValuesAndBodies() throws {
     try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
     try Fixture.skill(in: home, "notes", body: "SKILL-BODY-TEXT")

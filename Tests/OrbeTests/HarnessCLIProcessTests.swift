@@ -130,6 +130,7 @@ final class HarnessCLIProcessTests: OrbeTestCase {
     let refused: [[String]] = [
       ["status", "--workspace", "main"],
       ["agent", "list", "--dir", "repo"],
+      ["role", "list"],
       ["plugin", "list", "--dir", "~/repo"],
       ["plugin", "enable"],
       ["priority", "set"],
@@ -169,6 +170,30 @@ final class HarnessCLIProcessTests: OrbeTestCase {
     XCTAssertEqual(cells.first, "writer")
     XCTAssertTrue(
       cells.last?.hasPrefix("a review orphaned forged") == true, String(cells.last ?? ""))
+  }
+
+  func testStatusCountsOneAgentButIdentifiesEachCollidingFileAndDiagnostic() throws {
+    let repo = TestScratch.caseDir.appendingPathComponent("repo")
+    let kit = repo.appendingPathComponent(".orbe/plugins/kit")
+    try ExtensionCatalogFixture.agent(in: kit, "a/check")
+    try ExtensionCatalogFixture.agent(in: kit, "b/check")
+    let control = try startControlProcess()
+
+    let status = run(control, ["status", "--dir", repo.path])
+    let rows = status.components(separatedBy: "\n").map {
+      $0.trimmingCharacters(in: .whitespaces).components(separatedBy: "\t")
+    }
+    let counts = try XCTUnwrap(rows.first { $0.first == "kit" }?.last)
+    XCTAssertTrue(counts.split(separator: " ").contains("agents:1"))
+    XCTAssertTrue(counts.split(separator: " ").contains("diag:2"))
+    let agents = rows.filter { $0.first == "agent" }
+    XCTAssertEqual(
+      agents.map { Array($0.dropFirst(4)) },
+      [["agents/a/check.md", "-", "-"], ["agents/b/check.md", "-", "-"]])
+    let diagnostics = rows.filter { $0.dropLast().last == "agentNameCollision" }
+    XCTAssertEqual(
+      diagnostics.map { $0.last?.components(separatedBy: ": ").first },
+      ["kit:check (agents/a/check.md)", "kit:check (agents/b/check.md)"])
   }
 
   func testIncompleteCatalogShowsUnknownAndWarnsOnStderr() throws {
