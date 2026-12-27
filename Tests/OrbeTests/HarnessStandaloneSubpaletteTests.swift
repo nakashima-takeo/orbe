@@ -26,6 +26,8 @@ final class HarnessStandaloneSubpaletteTests: OrbeTestCase {
   func testUntrustedGuideTrustRoundTripRemovesGuide() throws {
     let env = try makeEnv()
     defer { env.store.close() }
+    let orbe = URL(fileURLWithPath: env.target.worktreeRoot).appendingPathComponent(".orbe")
+    try Fixture.agent(in: orbe, "sub/triage")
     let ctrl = try open(env)
     XCTAssertEqual(ctrl.rows, [.untrustedGuide])
     XCTAssertEqual(env.palette.render.rows.first?.label, "未信頼リポジトリの単発定義（3 件）— 確認して信頼")

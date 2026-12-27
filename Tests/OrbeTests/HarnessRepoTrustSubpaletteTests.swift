@@ -95,18 +95,23 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     XCTAssertTrue(model.containsHiddenCharacters)
   }
 
-  func testSectionShowsFiftyItemsAndStillScansOmittedOnes() throws {
+  func testSectionShowsFiftyNamesWithoutSplittingCollisionsAndScansOmittedGroups() throws {
     let env = try HarnessPluginsTestEnv.make { _, orbe in
       for index in 0...50 {
         let description = index == 50 ? "末尾\u{200B}" : "エージェント"
         try Fixture.agent(in: orbe, String(format: "r%02d", index), description: description)
       }
+      try Fixture.agent(in: orbe, "sub/r49")
     }
     defer { env.store.close() }
     let model = try controller(env).model
 
-    XCTAssertEqual(model.standalone.agents.items.count, 50)
-    XCTAssertEqual(model.standalone.agents.omitted, 1)
+    let agents = model.standalone.agents
+    XCTAssertEqual(agents.items.count, 51)
+    XCTAssertEqual(agents.displayCount, 51)
+    XCTAssertEqual(agents.omitted, 1)
+    XCTAssertEqual(
+      agents.items.suffix(2).map(\.location?.text), ["agents/r49.md", "agents/sub/r49.md"])
     XCTAssertTrue(model.hasTruncatedContent)
     XCTAssertTrue(model.containsHiddenCharacters, "表示しなかった 51 件目の不可視文字も警告する")
   }

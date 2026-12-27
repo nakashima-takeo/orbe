@@ -127,19 +127,23 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     XCTAssertEqual(model.repositoryState, .untrusted)
   }
 
-  func testGroupedLimitKeepsPairsTogetherAndScansOmittedGroups() throws {
+  func testGroupedLimitKeepsAllCollidingFilesWithTheirEffectiveUserDefinition() throws {
     let layers = try makeLayers()
     for index in 0...50 {
       let description = index == 50 ? "末尾\u{200B}" : "エージェント"
       try Fixture.agent(
         in: layers.userRoot, String(format: "r%02d", index), description: description)
     }
-    try Fixture.agent(in: layers.orbe, "r49", description: "上書き")
+    try Fixture.agent(in: layers.orbe, "a/r49")
+    try Fixture.agent(in: layers.orbe, "b/r49")
 
     let model = try makeModel(layers, trusted: true)
     let agents = model.items.agents
-    XCTAssertEqual(agents.items.count, 51, "50 組目の同名の組を分断せず 2 件とも表示する")
-    XCTAssertEqual(agents.items.suffix(2).map(\.name.text), ["r49", "r49"])
+    XCTAssertEqual(agents.items.count, 52)
+    XCTAssertEqual(
+      agents.items.suffix(3).map(\.location?.text),
+      ["agents/r49.md", "agents/a/r49.md", "agents/b/r49.md"])
+    XCTAssertEqual(agents.items.suffix(3).map(\.isInactive), [false, true, true])
     XCTAssertEqual(agents.omitted, 1)
     XCTAssertEqual(agents.displayCount, 51)
     XCTAssertTrue(model.hasTruncatedContent)
