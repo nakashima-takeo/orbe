@@ -57,6 +57,8 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertTrue(wc.visibleTab === tab)
     XCTAssertEqual(tab.agentState, "waiting", "タブ自身の印は出す")
     wc.flushChrome()
+    XCTAssertEqual(
+      wc.statusModel.strip.segments.map(\.isJob), [false, true], "ジョブのタブとして右端に並ぶ")
     XCTAssertEqual(wc.attentionStore.rows, [])
     XCTAssertEqual(AgentRollup.grandTotal(of: wc.workspaces), [:])
     let (dock, inquiry) = try inquiryDock(of: tab)
@@ -119,6 +121,10 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertEqual(try tabHub(of: body).owner, .tab)
     XCTAssertTrue(stream.canCompose)
     XCTAssertNil(stream.displayedBanner)
+    let environment = try HarnessTestSupport.readJSON(
+      atPath: TestScratch.caseDir.appendingPathComponent("agent-env.json").path)
+    XCTAssertEqual(environment["ORBE_JOB_WORKSPACE"], .string(wc.current.id.uuidString))
+    XCTAssertNil(environment["ORBE_JOB_ARTIFACTS"], "前提: 実行の後につないだ CLI")
   }
 
   func testARerunTakesTheConversationFromAnIdleTabOnly() throws {
