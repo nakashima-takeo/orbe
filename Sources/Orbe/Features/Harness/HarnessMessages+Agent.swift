@@ -3,16 +3,16 @@ import Foundation
 extension HarnessMessages {
   static let explicitModelListLimit = 30
 
-  static func childHeaderLabel(childId: String, role: String?, group: String?) -> String {
+  static func childHeaderLabel(childId: String, agent: String?, group: String?) -> String {
     let tags = [
-      HarnessTextSanitizer.sanitizeOptionalTitle(role).map { "役割: \($0)" },
+      HarnessTextSanitizer.sanitizeOptionalTitle(agent).map { "エージェント: \($0)" },
       HarnessTextSanitizer.sanitizeOptionalTitle(group).map { "グループ: \($0)" },
     ].compactMap { $0 }
     return tags.isEmpty ? "\(childId) " : "\(childId)（\(tags.joined(separator: " / "))）"
   }
 
-  static func childSummaryLabel(childId: String, role: String?) -> String {
-    HarnessTextSanitizer.sanitizeOptionalTitle(role).map { "\(childId)（\($0)）" } ?? "\(childId) "
+  static func childSummaryLabel(childId: String, agent: String?) -> String {
+    HarnessTextSanitizer.sanitizeOptionalTitle(agent).map { "\(childId)（\($0)）" } ?? "\(childId) "
   }
 
   static func launchTargetLabel(_ kind: HarnessAgentKind, _ model: String?) -> String {
@@ -21,10 +21,10 @@ extension HarnessMessages {
   }
 
   static func agentStartedResult(
-    childId: String, role: String?, group: String?, target: HarnessAgentLaunchTarget
+    childId: String, agent: String?, group: String?, target: HarnessAgentLaunchTarget
   ) -> String {
     let groupNote = group.map { "グループ「\($0)」の全員が完了した時点でまとめて届きます。" } ?? "完了または質問は次のメッセージで届きます。"
-    let label = childHeaderLabel(childId: childId, role: role, group: nil)
+    let label = childHeaderLabel(childId: childId, agent: agent, group: nil)
     let fallbackNote =
       target.fallbackFrom.map {
         "指定の \(launchTargetLabel($0.kind, $0.model)) は利用不可のためフォールバックしました。"
@@ -39,7 +39,7 @@ extension HarnessMessages {
   }
 
   static let agentResumeExclusiveError =
-    "\(toolReference("Agent")) の resume は role・cli・model・skill と同時に指定できません。"
+    "\(toolReference("Agent")) の resume は agent・cli・model・skill と同時に指定できません。"
 
   static func agentNestingDepthLimitError(maxDepth: Int) -> String {
     "ネスト深さの上限（\(maxDepth)）に達しているため、子エージェントを起動できません。"

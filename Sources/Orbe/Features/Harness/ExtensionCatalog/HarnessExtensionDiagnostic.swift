@@ -46,12 +46,10 @@ enum HarnessExtensionDiagnosticCode: Equatable, Sendable {
   case invalidPluginName(String)
   case invalidSkillName(String)
   case reservedSkillName(String)
-  case invalidRoleName(String)
+  case invalidAgentName(String)
+  case agentNameCollision(String)
   case pluginNameMismatch(expected: String, actual: String)
   case skillNameMismatch(expected: String, actual: String)
-  case conflictingRoleInstructions
-  case invalidInstructionsFile
-  case missingInstructionsFile
   case invalidMCPServerName(String)
   case reservedMCPServerName(String)
   case unsupportedMCPTransport(String)
@@ -109,12 +107,10 @@ extension HarnessExtensionDiagnosticCode {
     case .invalidPluginName: "invalidPluginName"
     case .invalidSkillName: "invalidSkillName"
     case .reservedSkillName: "reservedSkillName"
-    case .invalidRoleName: "invalidRoleName"
+    case .invalidAgentName: "invalidAgentName"
+    case .agentNameCollision: "agentNameCollision"
     case .pluginNameMismatch: "pluginNameMismatch"
     case .skillNameMismatch: "skillNameMismatch"
-    case .conflictingRoleInstructions: "conflictingRoleInstructions"
-    case .invalidInstructionsFile: "invalidInstructionsFile"
-    case .missingInstructionsFile: "missingInstructionsFile"
     case .invalidMCPServerName: "invalidMCPServerName"
     case .reservedMCPServerName: "reservedMCPServerName"
     case .unsupportedMCPTransport: "unsupportedMCPTransport"
@@ -210,13 +206,13 @@ enum HarnessExtensionSection: String, Equatable, Sendable {
   case root
   case plugins
   case skills
-  case roles
+  case agents
   case mcp
   case hooks
 }
 
 struct HarnessExtensionLayerDiagnostic: Equatable, Sendable {
-  let source: HarnessRoleSource
+  let source: HarnessExtensionSource
   let plugin: String?
   let section: HarnessExtensionSection
   let path: String

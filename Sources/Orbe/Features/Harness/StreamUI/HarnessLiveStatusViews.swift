@@ -46,7 +46,7 @@ struct HarnessLiveStatusPresentation: Equatable {
     case .waitingChildren(let children, let startedAt):
       let names = children.map {
         HarnessSessionPresentation.shortName(
-          id: $0.id, isRoot: $0.isRoot, role: $0.role, localization: localization)
+          id: $0.id, isRoot: $0.isRoot, agent: $0.agent, localization: localization)
       }
       return Self(
         phaseKey: .harnessLivePhaseWaitingChildren,
@@ -58,11 +58,11 @@ struct HarnessLiveStatusPresentation: Equatable {
     case .backgroundWorking(let sessions, let startedAt):
       let names = sessions.map {
         HarnessSessionPresentation.shortName(
-          id: $0.id, isRoot: $0.isRoot, role: $0.role, localization: localization)
+          id: $0.id, isRoot: $0.isRoot, agent: $0.agent, localization: localization)
       }
       let target = sessions.first.map { first in
         let rawName = HarnessSessionPresentation.shortName(
-          id: first.id, isRoot: first.isRoot, role: first.role, localization: localization)
+          id: first.id, isRoot: first.isRoot, agent: first.agent, localization: localization)
         let shortName = HarnessTextSanitizer.sanitizeTitle(rawName, limit: 28)
         return BackgroundTarget(id: first.id, isRoot: first.isRoot, shortName: shortName)
       }

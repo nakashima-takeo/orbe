@@ -14,7 +14,7 @@ extension HarnessStreamEntryMapper {
     let log: HarnessStreamLogItem
     let isAuxiliary: Bool
     let isFailed: Bool
-    var delegatedRole: String?
+    var delegatedAgent: String?
 
     var startSubIndex: Int? {
       if case .entrySub(_, let subIndex) = key { return subIndex }
@@ -90,10 +90,10 @@ extension HarnessStreamEntryMapper {
     context: Context
   ) -> RawWorkStep {
     let log = mapAgentStarted(info: info, cursor: cursor, context: context)
-    let role = HarnessTextSanitizer.sanitizeOptionalTitle(info.role) ?? info.child
+    let agent = HarnessTextSanitizer.sanitizeOptionalTitle(info.agent) ?? info.child
     return RawWorkStep(
       key: .entry(cursor.index), category: .delegate, log: log,
-      isAuxiliary: false, isFailed: false, delegatedRole: role)
+      isAuxiliary: false, isFailed: false, delegatedAgent: agent)
   }
 
   static func agentResumedStep(
@@ -105,10 +105,10 @@ extension HarnessStreamEntryMapper {
   ) -> RawWorkStep {
     let log = mapAgentResumed(
       child: child, childKind: childKind, group: group, cursor: cursor, context: context)
-    let role = context.sessionsById[child]?.role ?? child
+    let agent = context.sessionsById[child]?.agent ?? child
     return RawWorkStep(
       key: .entry(cursor.index), category: .delegate, log: log,
-      isAuxiliary: false, isFailed: false, delegatedRole: role)
+      isAuxiliary: false, isFailed: false, delegatedAgent: agent)
   }
 
   static func askParentStep(question: String, at index: Int) -> RawWorkStep {
@@ -228,8 +228,8 @@ extension HarnessStreamEntryMapper {
   static func makeWorkGroup(id: String, rawSteps: [RawWorkStep]) -> HarnessWorkGroup {
     var toolOccurrences: [String: Int] = [:]
     var thoughtOrdinal = 0
-    var seenRoles: Set<String> = []
-    var delegatedRoles: [String] = []
+    var seenAgents: Set<String> = []
+    var delegatedAgents: [String] = []
     let steps = rawSteps.map { raw in
       let stepId: String
       switch raw.key {
@@ -245,14 +245,14 @@ extension HarnessStreamEntryMapper {
       case .entrySub(let entryIndex, let subIndex):
         stepId = "\(id)-c-\(entryIndex)-\(subIndex)"
       }
-      if let role = raw.delegatedRole, !role.isEmpty, seenRoles.insert(role).inserted {
-        delegatedRoles.append(role)
+      if let agent = raw.delegatedAgent, !agent.isEmpty, seenAgents.insert(agent).inserted {
+        delegatedAgents.append(agent)
       }
       return HarnessWorkStep(
         id: stepId, category: raw.category, log: raw.log.withId(stepId),
         isAuxiliary: raw.isAuxiliary, isFailed: raw.isFailed)
     }
-    return HarnessWorkGroup(id: id, steps: steps, delegatedRoles: delegatedRoles)
+    return HarnessWorkGroup(id: id, steps: steps, delegatedAgents: delegatedAgents)
   }
 
   private static func workGroupLosesExpandedSubtree(

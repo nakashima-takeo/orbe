@@ -98,13 +98,13 @@ extension HarnessSession {
     token: UInt64
   ) throws -> PreparedHandoff {
     let targetKind = request.targetKind
-    let roleDef = try resolveRoleForConnect(host: host, resumed: true)
+    let agentDef = try resolveAgentForConnect(host: host, resumed: true)
     let context = request.extractContext()
     let exposure = host.makeToolExposure(for: self, token: token)
     let server = try HarnessMCPServer(exposure: exposure, relayBinaryPath: host.relayBinaryPath)
     let basePrompt = host.contextProvider.composeSystemPrompt(
       kind: targetKind,
-      session: .forSession(isRoot: isRoot, role: roleDef, canSpawnAgent: canSpawnChildByDepth))
+      session: .forSession(isRoot: isRoot, agent: agentDef, canSpawnAgent: canSpawnChildByDepth))
     let systemPrompt = Self.systemPrompt(basePrompt, handoffBlock: context?.promptBlock)
     let mcp = Self.resolveMCPServers(host: host, harnessServer: server, command: command)
     let approvalPolicy = host.approvalPolicy
@@ -163,15 +163,15 @@ extension HarnessSession {
     } else {
       oldServer?.close()
       process = .ready
-      initialRoleDefinition = nil
+      initialAgentDefinition = nil
     }
     clearInFlightHandoff()
     let connected = HarnessConnectedEntry(
       resumed: false,
-      agent: newConn.info.name,
+      acpAgent: newConn.info.name,
       version: newConn.info.version,
-      role: role,
-      roleSource: roleSource,
+      agent: agent,
+      agentSource: agentSource,
       systemPromptDelivery: newConn.info.systemPromptDelivery,
       tools: prepared.server.exposedToolNames,
       model: currentModel,

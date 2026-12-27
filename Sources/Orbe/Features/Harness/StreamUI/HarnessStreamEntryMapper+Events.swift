@@ -83,7 +83,7 @@ extension HarnessStreamEntryMapper {
     switch reason {
     case .interrupted: noteKey = .harnessLogRejectInterrupted
     case .skillUnavailable: noteKey = .harnessLogRejectSkillUnavailable
-    case .roleUnavailable: noteKey = .harnessLogRejectRoleUnavailable
+    case .agentUnavailable: noteKey = .harnessLogRejectAgentUnavailable
     case .fallbackExhausted: noteKey = .harnessLogRejectFallbackExhausted
     case nil: noteKey = .harnessLogRejectGeneric
     }
@@ -309,10 +309,10 @@ extension HarnessStreamEntryMapper {
       bodyBlocks: body.build())
   }
 
-  static func roleLayerDetail(_ source: HarnessRoleSource) -> HarnessDisplayText {
+  static func agentLayerDetail(_ source: HarnessExtensionSource) -> HarnessDisplayText {
     .formatKey(
-      .harnessLogDetailRoleLayer,
-      source == .user ? .harnessRoleSourceUser : .harnessRoleSourceRepository)
+      .harnessLogDetailAgentLayer,
+      source == .user ? .harnessExtensionSourceUser : .harnessExtensionSourceRepository)
   }
 
   static func assignmentDetail(

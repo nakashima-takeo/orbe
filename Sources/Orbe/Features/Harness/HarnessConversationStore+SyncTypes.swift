@@ -6,8 +6,8 @@ extension HarnessConversationStore {
     let seq: Int
     let kind: HarnessAgentKind
     let parentId: String?
-    let role: String?
-    let roleSource: HarnessRoleSource?
+    let agent: String?
+    let agentSource: HarnessExtensionSource?
     let model: String?
     let agentSessionId: String
     let autoFallbackDisabled: Bool
@@ -19,8 +19,8 @@ extension HarnessConversationStore {
       seq: Int,
       kind: HarnessAgentKind,
       parentId: String?,
-      role: String?,
-      roleSource: HarnessRoleSource?,
+      agent: String?,
+      agentSource: HarnessExtensionSource?,
       model: String?,
       agentSessionId: String,
       autoFallbackDisabled: Bool = false,
@@ -31,8 +31,8 @@ extension HarnessConversationStore {
       self.seq = seq
       self.kind = kind
       self.parentId = parentId
-      self.role = role
-      self.roleSource = roleSource
+      self.agent = agent
+      self.agentSource = agentSource
       self.model = model
       self.agentSessionId = agentSessionId
       self.autoFallbackDisabled = autoFallbackDisabled

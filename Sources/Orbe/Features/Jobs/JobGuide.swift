@@ -113,10 +113,10 @@ enum JobGuide {
     command と cwd に、~ で始まるパスは書けない。
     idleTimeoutSeconds は、標準出力にも標準エラーにも何も出ないまま、打ち切るまでの時間。
     retry の count は、最初の 1 回の後に試す回数。0 以外の終了コードと打ち切りを対象にする。
-    kind: harness は AI エージェント。prompt が必須。ほかに skill、role、cli（claude・codex・agy）、\#
+    kind: harness は AI エージェント。prompt が必須。ほかに skill、agent、cli（claude・codex・agy）、\#
     model（cli と一緒に）、approvalPolicy（ask・auto・never）、interactionPolicy（wait・fail）、\#
     interactionTimeoutSeconds、continueFrom。
-    continueFrom は、先行する harness のステップの ID。その会話を続ける。role・cli・model \#
+    continueFrom は、先行する harness のステップの ID。その会話を続ける。agent・cli・model \#
     とは併記できない。approvalPolicy は引き継がないので、続けるステップにも、ジョブの harness にも書ける。
     kind: subjob は同じ workspace のジョブを呼ぶ。job（必須）と params。
     subjob のステップから読めるのは status だけで、呼ばれるジョブの output と json は読めない。\#

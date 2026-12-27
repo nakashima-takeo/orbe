@@ -270,7 +270,7 @@ extension HarnessStreamModel {
       let label: HarnessDisplayText =
         isRoot
         ? .key(.harnessBreadcrumbRootLabel)
-        : .raw(HarnessSessionPresentation.nonRootDisplayName(id: node.id, role: node.role))
+        : .raw(HarnessSessionPresentation.nonRootDisplayName(id: node.id, agent: node.agent))
       return HarnessBreadcrumbCrumb(
         id: node.id,
         targetSessionId: isRoot ? nil : node.id,

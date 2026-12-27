@@ -64,14 +64,14 @@ final class HarnessSession {
     let seq: Int
     let kind: HarnessAgentKind
     let parent: HarnessSession?
-    let roleIdentity: HarnessRoleIdentity?
+    let agentIdentity: HarnessAgentIdentity?
     let requestedInitialModel: String?
     let requestedInitialModelMode: HarnessACPInitialModelMode
     let restoredModel: String?
     let resumedModelMode: HarnessACPInitialModelMode
     let restoredAgentSessionId: String?
     let restoredEntries: [HarnessEntry]
-    let initialRoleDefinition: HarnessRoleDefinition?
+    let initialAgentDefinition: HarnessAgentDefinition?
     let autoFallbackDisabled: Bool
 
     init(
@@ -79,28 +79,28 @@ final class HarnessSession {
       seq: Int,
       kind: HarnessAgentKind,
       parent: HarnessSession?,
-      roleIdentity: HarnessRoleIdentity?,
+      agentIdentity: HarnessAgentIdentity?,
       requestedInitialModel: String?,
       requestedInitialModelMode: HarnessACPInitialModelMode = .required,
       restoredModel: String?,
       resumedModelMode: HarnessACPInitialModelMode = .fallbackToCurrent,
       restoredAgentSessionId: String?,
       restoredEntries: [HarnessEntry],
-      initialRoleDefinition: HarnessRoleDefinition?,
+      initialAgentDefinition: HarnessAgentDefinition?,
       autoFallbackDisabled: Bool = false
     ) {
       self.id = id
       self.seq = seq
       self.kind = kind
       self.parent = parent
-      self.roleIdentity = roleIdentity
+      self.agentIdentity = agentIdentity
       self.requestedInitialModel = requestedInitialModel
       self.requestedInitialModelMode = requestedInitialModelMode
       self.restoredModel = restoredModel
       self.resumedModelMode = resumedModelMode
       self.restoredAgentSessionId = restoredAgentSessionId
       self.restoredEntries = restoredEntries
-      self.initialRoleDefinition = initialRoleDefinition
+      self.initialAgentDefinition = initialAgentDefinition
       self.autoFallbackDisabled = autoFallbackDisabled
     }
   }
@@ -109,7 +109,7 @@ final class HarnessSession {
   let seq: Int
   var kind: HarnessAgentKind
   weak var parent: HarnessSession?
-  let roleIdentity: HarnessRoleIdentity?
+  let agentIdentity: HarnessAgentIdentity?
   let transcript: HarnessTranscript
   let autoFallbackDisabled: Bool
   var recoveryWait: HarnessSessionRecoveryWait?
@@ -120,7 +120,7 @@ final class HarnessSession {
   var requestedInitialModel: String?
   let requestedInitialModelMode: HarnessACPInitialModelMode
   let resumedModelMode: HarnessACPInitialModelMode
-  var initialRoleDefinition: HarnessRoleDefinition?
+  var initialAgentDefinition: HarnessAgentDefinition?
   var currentModel: String?
   var agentSessionId: String?
   var process: HarnessProcessState = .none
@@ -162,11 +162,11 @@ final class HarnessSession {
     self.seq = config.seq
     self.kind = config.kind
     self.parent = config.parent
-    self.roleIdentity = config.roleIdentity
+    self.agentIdentity = config.agentIdentity
     self.requestedInitialModel = config.requestedInitialModel
     self.requestedInitialModelMode = config.requestedInitialModelMode
     self.resumedModelMode = config.resumedModelMode
-    self.initialRoleDefinition = config.initialRoleDefinition
+    self.initialAgentDefinition = config.initialAgentDefinition
     self.currentModel = config.restoredModel
     self.agentSessionId = config.restoredAgentSessionId
     self.transcript = HarnessTranscript(restored: config.restoredEntries)
@@ -175,8 +175,8 @@ final class HarnessSession {
   }
 
   var parentId: String? { parent?.id }
-  var role: String? { roleIdentity?.name }
-  var roleSource: HarnessRoleSource? { roleIdentity?.source }
+  var agent: String? { agentIdentity?.name }
+  var agentSource: HarnessExtensionSource? { agentIdentity?.source }
   var isRoot: Bool { parent == nil }
   nonisolated static let maxNestingDepth = 10
   var nestingDepth: Int {
@@ -259,8 +259,8 @@ final class HarnessSession {
       seq: seq,
       kind: kind,
       parentId: parentId,
-      role: role,
-      roleSource: roleSource,
+      agent: agent,
+      agentSource: agentSource,
       model: currentModel,
       agentSessionId: agentSessionId,
       state: state(hasPermission: hasPermission),

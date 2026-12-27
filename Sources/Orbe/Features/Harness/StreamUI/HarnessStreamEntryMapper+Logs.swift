@@ -72,7 +72,7 @@ extension HarnessStreamEntryMapper {
     return .workStep(
       RawWorkStep(
         key: .entrySub(entryIndex, subIndex), category: .report, log: log,
-        isAuxiliary: false, isFailed: false, delegatedRole: summary?.role ?? childId))
+        isAuxiliary: false, isFailed: false, delegatedAgent: summary?.agent ?? childId))
   }
 
   private static func mapChildQuestionElement(
@@ -90,7 +90,7 @@ extension HarnessStreamEntryMapper {
     return .workStep(
       RawWorkStep(
         key: .entrySub(entryIndex, subIndex), category: .question, log: log,
-        isAuxiliary: false, isFailed: false, delegatedRole: summary?.role ?? childId))
+        isAuxiliary: false, isFailed: false, delegatedAgent: summary?.agent ?? childId))
   }
 
   private struct DeliveredLogMeta {
@@ -184,7 +184,7 @@ extension HarnessStreamEntryMapper {
     let safeModel = HarnessTextSanitizer.sanitizeOptionalTitle(
       info.model ?? currentModel(of: summary, ifKind: info.childKind))
     let modelPair = HarnessModelPairParts.modelPair(kind: info.childKind, model: safeModel)
-    let main = HarnessTextSanitizer.sanitizeOptionalTitle(info.role) ?? info.child
+    let main = HarnessTextSanitizer.sanitizeOptionalTitle(info.agent) ?? info.child
     var noteParts: [HarnessDisplayText] = []
     if let group = info.group {
       noteParts.append(
@@ -192,8 +192,8 @@ extension HarnessStreamEntryMapper {
     }
 
     var body = BodyBuilder()
-    if let roleSource = info.roleSource {
-      body.appendDetailLine(roleLayerDetail(roleSource))
+    if let agentSource = info.agentSource {
+      body.appendDetailLine(agentLayerDetail(agentSource))
     }
     body.appendDetailLine(
       assignmentDetail(
@@ -234,8 +234,8 @@ extension HarnessStreamEntryMapper {
     let model = currentModel(of: summary, ifKind: childKind)
     let modelPair = HarnessModelPairParts.modelPair(kind: childKind, model: model)
     var body = BodyBuilder()
-    if let roleSource = summary?.roleSource {
-      body.appendDetailLine(roleLayerDetail(roleSource))
+    if let agentSource = summary?.agentSource {
+      body.appendDetailLine(agentLayerDetail(agentSource))
     }
     body.appendDetailLine(.formatString(.harnessLogDetailModel, modelPair.plainText))
     if let safeGroup = HarnessTextSanitizer.sanitizeOptionalTitle(group) {
@@ -248,7 +248,7 @@ extension HarnessStreamEntryMapper {
     }
     return makeLog(
       id: cursor.id, dot: .done, verb: .key(.harnessLogVerbDelegate),
-      main: .raw(summary?.role ?? child),
+      main: .raw(summary?.agent ?? child),
       modelPair: modelPair,
       note: .joined(separator: " · ", noteParts), openSessionId: openId, bodyBlocks: body.build())
   }

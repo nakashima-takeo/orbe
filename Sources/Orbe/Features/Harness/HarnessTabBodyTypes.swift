@@ -214,8 +214,8 @@ struct HarnessFrozenSession: Equatable, Sendable {
   let seq: Int
   let kind: HarnessAgentKind
   let parentId: String?
-  let role: String?
-  let roleSource: HarnessRoleSource?
+  let agent: String?
+  let agentSource: HarnessExtensionSource?
   let model: String?
   let entries: [HarnessEntry]
 }

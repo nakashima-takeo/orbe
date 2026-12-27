@@ -26,8 +26,8 @@ final class HarnessConversationDatabase {
     let seq: Int
     let kind: HarnessAgentKind
     let parentId: String?
-    let role: String?
-    let roleSource: HarnessRoleSource?
+    let agent: String?
+    let agentSource: HarnessExtensionSource?
     let model: String?
     let agentSessionId: String
     let autoFallbackDisabled: Bool
@@ -85,7 +85,7 @@ final class HarnessConversationDatabase {
     try db.run(
       """
       INSERT INTO sessions (
-        conversation_id, id, seq, kind, parent_id, role, role_source, model, agent_session_id,
+        conversation_id, id, seq, kind, parent_id, agent, agent_source, model, agent_session_id,
         auto_fallback_disabled
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -100,8 +100,8 @@ final class HarnessConversationDatabase {
         .integer(Int64(input.seq)),
         .text(input.kind.rawValue),
         .optional(input.parentId),
-        .optional(input.role),
-        .optional(input.roleSource?.rawValue),
+        .optional(input.agent),
+        .optional(input.agentSource?.rawValue),
         .optional(input.model),
         .text(input.agentSessionId),
         .integer(input.autoFallbackDisabled ? 1 : 0),

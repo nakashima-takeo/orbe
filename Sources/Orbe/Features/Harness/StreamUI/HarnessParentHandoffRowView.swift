@@ -144,8 +144,8 @@ struct HarnessParentHandoffRowView: View {
       HarnessSearchableText(string: child.id)
         .harnessSearchPart(.main)
         .font(textMetrics.font(Theme.Typography.harnessHandoffLabel))
-      if let role = child.role {
-        HarnessSearchableText(string: role)
+      if let agent = child.agent {
+        HarnessSearchableText(string: agent)
           .harnessSearchPart(.note)
       }
       HarnessModelPairView(

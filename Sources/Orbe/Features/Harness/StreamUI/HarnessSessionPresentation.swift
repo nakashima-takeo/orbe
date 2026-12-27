@@ -1,9 +1,9 @@
 import SwiftUI
 
 enum HarnessSessionPresentation {
-  static func nonRootDisplayName(id: String, role: String?) -> String {
-    if let role = HarnessTextSanitizer.sanitizeOptionalTitle(role), !role.isEmpty {
-      return role
+  static func nonRootDisplayName(id: String, agent: String?) -> String {
+    if let agent = HarnessTextSanitizer.sanitizeOptionalTitle(agent), !agent.isEmpty {
+      return agent
     }
     return id
   }
@@ -11,11 +11,11 @@ enum HarnessSessionPresentation {
   static func shortName(
     id: String,
     isRoot: Bool,
-    role: String?,
+    agent: String?,
     localization: LocalizationStore
   ) -> String {
     if isRoot { return localization.string(.harnessBreadcrumbRootLabel) }
-    return nonRootDisplayName(id: id, role: role)
+    return nonRootDisplayName(id: id, agent: agent)
   }
 
   static func disambiguationIds(
@@ -24,7 +24,7 @@ enum HarnessSessionPresentation {
     var resolved: [(id: String, name: String)] = []
     var counts: [String: Int] = [:]
     for session in sessions where !session.isRoot {
-      let name = nonRootDisplayName(id: session.id, role: session.role)
+      let name = nonRootDisplayName(id: session.id, agent: session.agent)
       resolved.append((session.id, name))
       counts[name, default: 0] += 1
     }

@@ -49,8 +49,8 @@ extension HarnessConversationDatabase {
       seq INTEGER NOT NULL CHECK (seq >= 1),
       kind TEXT NOT NULL CHECK (kind IN ('claude', 'codex', 'agy')),
       parent_id TEXT,
-      role TEXT,
-      role_source TEXT CHECK (role_source IN ('user', 'repository')),
+      agent TEXT,
+      agent_source TEXT CHECK (agent_source IN ('user', 'repository')),
       model TEXT,
       agent_session_id TEXT NOT NULL CHECK (length(agent_session_id) > 0),
       auto_fallback_disabled INTEGER NOT NULL DEFAULT 0 CHECK (auto_fallback_disabled IN (0, 1)),
@@ -61,8 +61,8 @@ extension HarnessConversationDatabase {
       CHECK ((id = 's1') = (parent_id IS NULL)),
       CHECK (parent_id IS NULL OR parent_id <> id),
       CHECK (
-        (role IS NULL AND role_source IS NULL)
-        OR (role IS NOT NULL AND length(role) > 0 AND role_source IS NOT NULL)
+        (agent IS NULL AND agent_source IS NULL)
+        OR (agent IS NOT NULL AND length(agent) > 0 AND agent_source IS NOT NULL)
       )
     );
 

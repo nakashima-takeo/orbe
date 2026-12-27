@@ -64,8 +64,8 @@ extension HarnessConversationDatabase {
     let id: String
     let seq: Int64
     let parentId: String?
-    let role: String?
-    let roleSourceRaw: String?
+    let agent: String?
+    let agentSourceRaw: String?
     let autoFallbackDisabled: Int64?
   }
 
@@ -75,7 +75,7 @@ extension HarnessConversationDatabase {
     private var lastSeq: Int64 = 0
 
     @discardableResult
-    mutating func append(_ row: SessionTreeRow) throws -> HarnessRoleSource? {
+    mutating func append(_ row: SessionTreeRow) throws -> HarnessExtensionSource? {
       guard row.seq >= 1, row.seq > lastSeq else {
         throw HarnessConversationDatabase.corrupt("invalid session seq")
       }
@@ -96,13 +96,15 @@ extension HarnessConversationDatabase {
       guard row.autoFallbackDisabled == 0 || row.autoFallbackDisabled == 1 else {
         throw HarnessConversationDatabase.corrupt("invalid session auto_fallback_disabled")
       }
-      return try Self.roleSource(role: row.role, raw: row.roleSourceRaw)
+      return try Self.agentSource(agent: row.agent, raw: row.agentSourceRaw)
     }
 
-    private static func roleSource(role: String?, raw: String?) throws -> HarnessRoleSource? {
-      if role == nil, raw == nil { return nil }
-      guard let role, !role.isEmpty, let raw, let source = HarnessRoleSource(rawValue: raw) else {
-        throw HarnessConversationDatabase.corrupt("invalid session role")
+    private static func agentSource(agent: String?, raw: String?) throws -> HarnessExtensionSource?
+    {
+      if agent == nil, raw == nil { return nil }
+      guard let agent, !agent.isEmpty, let raw, let source = HarnessExtensionSource(rawValue: raw)
+      else {
+        throw HarnessConversationDatabase.corrupt("invalid session agent")
       }
       return source
     }
@@ -114,7 +116,7 @@ extension HarnessConversationDatabase {
 
     _ = try db.select(
       """
-      SELECT conversation_id, id, seq, kind, parent_id, role, role_source, agent_session_id,
+      SELECT conversation_id, id, seq, kind, parent_id, agent, agent_source, agent_session_id,
         auto_fallback_disabled
       FROM sessions
       ORDER BY conversation_id ASC, seq ASC
@@ -134,8 +136,8 @@ extension HarnessConversationDatabase {
           id: id,
           seq: rawSeq,
           parentId: statement.text(at: 4),
-          role: statement.text(at: 5),
-          roleSourceRaw: statement.text(at: 6),
+          agent: statement.text(at: 5),
+          agentSourceRaw: statement.text(at: 6),
           autoFallbackDisabled: statement.optionalInt64(at: 8)
         ))
       validSessions.insert(SessionKey(conversationId: convId, sessionId: id))

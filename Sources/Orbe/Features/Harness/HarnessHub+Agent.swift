@@ -72,7 +72,7 @@ extension HarnessHub {
     probe: HarnessAgentModelProbeOutcome?
   ) throws -> AgentExecution {
     if let resumeId = input.resume {
-      guard input.role == nil, input.cli == nil, input.model == nil, input.skill == nil else {
+      guard input.agent == nil, input.cli == nil, input.model == nil, input.skill == nil else {
         throw Self.reject(HarnessMessages.agentResumeExclusiveError)
       }
       if let group = input.group {
@@ -87,26 +87,26 @@ extension HarnessHub {
     if let group = input.group {
       try groupTracker.assertOpen(parentId: parent.id, name: group)
     }
-    let (roleDef, skillDef) = try resolveAgentRoleAndSkill(input)
+    let (agentDef, skillDef) = try resolveAgentAndSkill(input)
     switch try resolveAgentTarget(input, parent: parent, probe: probe) {
     case .launch(let target):
       return .accepted(
         startChildAgent(
-          role: roleDef, skill: skillDef, target: target, input: input, parent: parent))
+          agent: agentDef, skill: skillDef, target: target, input: input, parent: parent))
     case .needsModelProbe(let kind):
       return .needsModelProbe(kind)
     }
   }
 
-  private func resolveAgentRoleAndSkill(
+  private func resolveAgentAndSkill(
     _ input: HarnessAgentInput
-  ) throws -> (HarnessRoleDefinition?, HarnessSkillDefinition?) {
-    if let roleName = input.role {
-      switch contextProvider.resolveRoleForStart(name: roleName, skillName: input.skill) {
-      case .available(let role, let skill):
-        return (role, skill)
-      case .roleUnavailable(let reason):
-        throw HarnessHubError.toolRejected(message: reason, reason: .roleUnavailable)
+  ) throws -> (HarnessAgentDefinition?, HarnessSkillDefinition?) {
+    if let agentName = input.agent {
+      switch contextProvider.resolveAgentForStart(name: agentName, skillName: input.skill) {
+      case .available(let agent, let skill):
+        return (agent, skill)
+      case .agentUnavailable(let reason):
+        throw HarnessHubError.toolRejected(message: reason, reason: .agentUnavailable)
       case .skillUnavailable(let reason):
         throw HarnessHubError.toolRejected(message: reason, reason: .skillUnavailable)
       }
@@ -173,7 +173,7 @@ extension HarnessHub {
   }
 
   private func startChildAgent(
-    role roleDef: HarnessRoleDefinition?,
+    agent agentDef: HarnessAgentDefinition?,
     skill skillDef: HarnessSkillDefinition?,
     target: HarnessAgentLaunchTarget,
     input: HarnessAgentInput,
@@ -183,10 +183,10 @@ extension HarnessHub {
     let childId = "s\(seq)"
     let child = HarnessSession(
       config: .init(
-        id: childId, seq: seq, kind: target.kind, parent: parent, roleIdentity: roleDef?.identity,
+        id: childId, seq: seq, kind: target.kind, parent: parent, agentIdentity: agentDef?.identity,
         requestedInitialModel: target.model, requestedInitialModelMode: target.initialModelMode,
         restoredModel: nil, restoredAgentSessionId: nil, restoredEntries: [],
-        initialRoleDefinition: roleDef),
+        initialAgentDefinition: agentDef),
       host: self)
     registerSession(child)
     parent.appendCommitted(
@@ -194,8 +194,8 @@ extension HarnessHub {
         HarnessAgentStartedEntry(
           child: childId,
           childKind: target.kind,
-          role: roleDef?.name,
-          roleSource: roleDef?.source,
+          agent: agentDef?.name,
+          agentSource: agentDef?.source,
           skill: skillDef?.name,
           group: input.group,
           model: target.model,
@@ -215,7 +215,7 @@ extension HarnessHub {
     )
     notify(.sessionsChanged)
     return HarnessMessages.agentStartedResult(
-      childId: childId, role: roleDef?.name, group: input.group, target: target)
+      childId: childId, agent: agentDef?.name, group: input.group, target: target)
   }
 
   private func resumeChildAgent(
@@ -229,7 +229,7 @@ extension HarnessHub {
     guard !child.isInitialConnectFailure else {
       throw Self.reject(HarnessMessages.initialConnectFailedChildError(childId: child.id))
     }
-    try verifyResumableRole(of: child)
+    try verifyResumableAgent(of: child)
     if input.group != nil, parent.waitsFor(.child(child.id)) {
       throw Self.reject(HarnessMessages.childStillWaitingGroupError(childId: child.id))
     }
@@ -251,18 +251,18 @@ extension HarnessHub {
     return HarnessMessages.agentResumedResult(childId: child.id, group: input.group)
   }
 
-  private func verifyResumableRole(of child: HarnessSession) throws {
-    guard let roleIdentity = child.roleIdentity else { return }
-    switch contextProvider.resolveRoleForResume(roleIdentity) {
-    case .available(let definition) where definition.identity == roleIdentity:
+  private func verifyResumableAgent(of child: HarnessSession) throws {
+    guard let agentIdentity = child.agentIdentity else { return }
+    switch contextProvider.resolveAgentForResume(agentIdentity) {
+    case .available(let definition) where definition.identity == agentIdentity:
       return
     case .available:
       throw Self.reject(
-        "役割「\(roleIdentity.name)」（\(roleIdentity.source.rawValue)）の所属層または名称が一致しません。",
-        reason: .roleUnavailable
+        "エージェント「\(agentIdentity.name)」（\(agentIdentity.source.rawValue)）の所属層または名称が一致しません。",
+        reason: .agentUnavailable
       )
     case .unavailable(let reason):
-      throw Self.reject(reason, reason: .roleUnavailable)
+      throw Self.reject(reason, reason: .agentUnavailable)
     }
   }
 }

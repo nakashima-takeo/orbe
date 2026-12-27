@@ -102,13 +102,13 @@ struct HarnessRepositoryTrustModel: Equatable {
   ) -> HarnessExtensionPackageItems {
     HarnessExtensionPackageItems(
       skills: builder.section(view.skills) { $0.skill($1.skill) },
-      roles: builder.section(view.roles) { $0.role($1.role) },
+      agents: builder.groupedSection(view.agentGroups) { $0.agent($1.agent) },
       mcpServers: builder.section(view.mcpServers) {
         $0.mcpServer($1.server, isConflicted: $1.isConflicted)
       },
       hooks: builder.section(view.hooks) { $0.hook($1.handler) },
       diagnostics: builder.layerDiagnostics(view.diagnostics),
-      incomplete: view.skillsIncomplete || view.rolesIncomplete || view.mcpIncomplete
+      incomplete: view.skillsIncomplete || view.agentsIncomplete || view.mcpIncomplete
         || view.hooksIncomplete)
   }
 }
