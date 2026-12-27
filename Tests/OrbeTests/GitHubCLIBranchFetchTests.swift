@@ -27,6 +27,14 @@ final class GitHubCLIBranchFetchTests: OrbeTestCase {
         esac
         shift 2
       done
+      if [ -f all.json ]; then
+        echo "$head $state" >> requests.log
+        if [ -f "$state.stderr" ]; then
+          /bin/cat "$state.stderr" >&2
+          exit 1
+        fi
+        exec /bin/cat "$state.json"
+      fi
       [ -n "$head" ] && [ "$state" = "all" ] || exit 1
       printf 'S\\n' >> "\(log!)"
       end=$(( $(date +%s) + 60 ))
@@ -46,6 +54,84 @@ final class GitHubCLIBranchFetchTests: OrbeTestCase {
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: gh)
     let path = dir.path
     ShellPATH.shared = ShellPATH(probe: { path })
+  }
+
+  private func pr(
+    _ number: Int, state: String = "open", repo: String = "r", created: Int? = nil,
+    merged: Bool = false
+  ) -> String {
+    let seconds = created ?? number
+    let time = String(format: "2026-01-01T00:%02d:%02dZ", seconds / 60, seconds % 60)
+    let mergedAt = merged ? #""2026-01-02T00:00:00Z""# : "null"
+    return """
+      {"number":\(number),"state":"\(state)","created_at":"\(time)","merged_at":\(mergedAt),
+       "base":{"ref":"main"},
+       "head":{"ref":"feat","repo":{"owner":{"login":"o"},"name":"\(repo)"}}}
+      """
+  }
+
+  private func fetch(
+    all: [String], open: [String]? = nil, file: StaticString = #filePath, line: UInt = #line
+  ) throws -> GitHubBranchPRFetch {
+    let log = dir.appendingPathComponent("requests.log")
+    try "".write(to: log, atomically: true, encoding: .utf8)
+    func write(_ page: [String], to name: String) throws {
+      try "[\(page.joined(separator: ","))]".write(
+        to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8)
+    }
+    try write(all, to: "all.json")
+    if let open { try write(open, to: "open.json") }
+
+    let head = GitHubBranchRef(repo: GitHubRepoName(nameWithOwner: "o/r"), branch: "feat")
+    var result: GitHubBranchPRFetch?
+    let done = expectation(description: "branchPullRequests")
+    GitHubCLI().branchPullRequests(cwd: dir.path, heads: [head]) { _, fetched in
+      result = fetched
+      done.fulfill()
+    }
+    wait(for: [done], timeout: 30)
+    let requests = try String(contentsOf: log, encoding: .utf8).split(separator: "\n")
+    XCTAssertEqual(
+      requests, open == nil ? ["feat all"] : ["feat all", "feat open"], file: file, line: line)
+    return try XCTUnwrap(result, file: file, line: line)
+  }
+
+  func testBothQueryLimitsUseTheCountBeforeHeadFiltering() throws {
+    let numbers = Array((1...99).reversed())
+    let open = numbers.map { pr($0) }
+    let full = [pr(100, repo: "other")] + open
+
+    for result in [try fetch(all: open), try fetch(all: full, open: open)] {
+      guard case .loaded(let prs) = result else { return XCTFail("\(result)") }
+      XCTAssertEqual(prs.map(\.number), numbers)
+    }
+    XCTAssertEqual(try fetch(all: full, open: full), .truncated)
+  }
+
+  func testOpenQueryReplacesOpenPRsAndMergesHistoryByCreationDate() throws {
+    let history = Array((6...100).reversed())
+    let all =
+      [
+        pr(104, state: "closed", created: 106, merged: true), pr(105, state: "closed"),
+        pr(103), pr(102), pr(101, state: "closed", repo: "other"),
+      ] + history.map { pr($0, state: "closed") }
+    let open = [pr(105), pr(102), pr(5, repo: "other"), pr(1)]
+
+    let result = try fetch(all: all, open: open)
+
+    guard case .loaded(let prs) = result else { return XCTFail("\(result)") }
+    XCTAssertEqual(prs.map(\.number), [104, 105, 102] + history + [1])
+    XCTAssertEqual(prs.first?.state, "MERGED")
+    XCTAssertEqual(prs.filter { $0.state == "OPEN" }.map(\.number), [105, 102, 1])
+  }
+
+  func testOpenQueryFailureDiscardsTheIncompleteHistory() throws {
+    let history = (1...100).reversed().map { pr($0, state: "closed") }
+    XCTAssertEqual(try fetch(all: history, open: [pr(1, state: "unknown")]), .failed(.reason("")))
+
+    try "error connecting to api.github.com".write(
+      to: dir.appendingPathComponent("open.stderr"), atomically: true, encoding: .utf8)
+    XCTAssertEqual(try fetch(all: history, open: []), .failed(.unreachable))
   }
 
   func testEachHeadLandsSeparatelyAndFailuresStayLocal() throws {

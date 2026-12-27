@@ -42,6 +42,21 @@ final class GitHubCacheTests: OrbeTestCase {
     XCTAssertEqual(pr.createdAt, "2026-01-01T00:00:00Z")
   }
 
+  func testBranchPRDecodingDistinguishesMergesAndRejectsUnknownStates() {
+    func decode(_ state: String) -> [GitHubBranchPR]? {
+      let output = """
+        [{"number":8,"state":"closed","merged_at":"2026-01-02T00:00:00Z",
+          "base":{"ref":"main"},"head":{"ref":"feat","repo":null}},
+         {"number":7,"state":"\(state)","merged_at":null,
+          "base":{"ref":"main"},"head":{"ref":"feat","repo":null}}]
+        """
+      return GitHubCLI.decodeBranchPullRequests(from: Data(output.utf8))
+    }
+
+    XCTAssertEqual(decode("closed")?.map(\.state), ["MERGED", "CLOSED"])
+    XCTAssertNil(decode("unknown"))
+  }
+
   func testWorktreeBranchesTargetNonMainWorktreeBranchesOnly() {
     let heads = WorktreePaletteDataProvider.worktreeBranches(of: [
       GitWorktree(path: "/repo", branch: "main", head: "a", isMain: true),

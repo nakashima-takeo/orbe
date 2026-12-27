@@ -139,20 +139,32 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       """
   }
 
-  func serveBranchPullRequests(_ head: String, in repository: String, _ json: String) throws {
-    try write(
-      json,
-      to: ghDir.appendingPathComponent(
-        "branch/\(repository.replacingOccurrences(of: "/", with: "__"))__"
-          + head.replacingOccurrences(of: "/", with: "_")
-      ).path)
+  private func branchFile(_ head: String, in repository: String?) -> String {
+    let prefix = repository.map { $0.replacingLiteral("/", with: "__") + "__" } ?? ""
+    let branch = head.replacingLiteral("/", with: "_")
+    return ghDir.appendingPathComponent("branch/\(prefix)\(branch)").path
   }
 
-  func serveBranchPullRequests(_ head: String, _ json: String) throws {
-    try write(
-      json,
-      to: ghDir.appendingPathComponent("branch/\(head.replacingOccurrences(of: "/", with: "_"))")
-        .path)
+  func serveBranchPullRequests(_ head: String, in repository: String? = nil, _ json: String) throws
+  {
+    try write(json, to: branchFile(head, in: repository))
+  }
+
+  func serveUnreachablePullRequests(_ head: String, in repository: String? = nil) throws {
+    let file = branchFile(head, in: repository)
+    try write("", to: file)
+    try write("error connecting to api.github.com\n", to: file + ".stderr")
+    try write("1", to: file + ".exit")
+  }
+
+  func serveTruncatedPullRequests(_ head: String, in repository: String? = nil) throws {
+    let prs = (1...100).reversed().map {
+      branchPR($0, head: head, state: "OPEN", from: mine.value)
+    }
+    let page = "[\(prs.joined(separator: ","))]"
+    let file = branchFile(head, in: repository)
+    try write(page, to: file)
+    try write(page, to: file + ".open")
   }
 
   func gate(_ kind: String) throws {
