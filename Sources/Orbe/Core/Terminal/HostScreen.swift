@@ -88,7 +88,9 @@ final class HostScreen {
       isReadingPassword = state.isReadingPassword
     case .snapshot(let bytes): snapshot += bytes
     case .screenEnd:
-      if snapshot.isEmpty ? isShownInItsSize() : restore(surface) {
+      let isSnapshot = !snapshot.isEmpty
+      if !isSnapshot { requestAgainOnceSized() }
+      if isSnapshot ? restore(surface) : isShownInItsSize {
         DispatchQueue.main.async { [weak self] in self?.onRestore?() }
       } else {
         requestScreenAgain()
@@ -118,10 +120,11 @@ final class HostScreen {
   }
 
   // VT 形式の書き出しは、端末ホストと違う大きさの surface が読むと、行とカーソルの位置がずれる。
-  private func isShownInItsSize() -> Bool {
+  private var isShownInItsSize: Bool { lock.withLock { !hasResizedSinceRequest } }
+
+  private func requestAgainOnceSized() {
     lock.withLock {
       if stage == .requested, size == nil { stage = .awaitingSize }
-      return !hasResizedSinceRequest
     }
   }
 
