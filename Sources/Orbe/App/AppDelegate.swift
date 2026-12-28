@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var localCmdTap: CmdDoubleTapMonitor?
   private var globalCmdTap: CmdDoubleTapMonitor?
   private(set) var terminationState: TerminationState = .idle
+  private var isUpdateQuitScheduled = false
   private var onUpdateQuitDecision: ((Bool) -> Void)?
 
   var confirmUnsaved: ([EditorDocument], Language) -> Bool = { unsaved, language in
@@ -133,9 +134,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
   func quitForUpdate(onDecision: @escaping (Bool) -> Void) {
-    guard terminationState == .idle else { return onDecision(false) }
+    guard terminationState == .idle, !isUpdateQuitScheduled else { return onDecision(false) }
+    isUpdateQuitScheduled = true
     // main の DispatchQueue の処理の中で終了を呼ぶと、終わるまで、main に積んだ処理が進まない。
     RunLoop.main.perform { [self] in
+      isUpdateQuitScheduled = false
+      guard terminationState == .idle else { return onDecision(false) }
       onUpdateQuitDecision = onDecision
       NSApp.terminate(nil)
       reportUpdateQuitDecision(false)
