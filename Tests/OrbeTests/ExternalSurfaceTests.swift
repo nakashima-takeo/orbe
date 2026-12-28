@@ -171,19 +171,7 @@ private final class ExternalSurface {
     ghostty_surface_text(surface, text, UInt(text.utf8.count))
   }
 
-  func screenText() -> String? {
-    let selection = ghostty_selection_s(
-      top_left: ghostty_point_s(
-        tag: GHOSTTY_POINT_SCREEN, coord: GHOSTTY_POINT_COORD_TOP_LEFT, x: 0, y: 0),
-      bottom_right: ghostty_point_s(
-        tag: GHOSTTY_POINT_SCREEN, coord: GHOSTTY_POINT_COORD_BOTTOM_RIGHT, x: 0, y: 0),
-      rectangle: false)
-    var text = ghostty_text_s()
-    guard ghostty_surface_read_text(surface, selection, &text) else { return nil }
-    defer { ghostty_surface_free_text(surface, &text) }
-    return String(
-      bytes: UnsafeRawBufferPointer(start: text.text, count: Int(text.text_len)), encoding: .utf8)
-  }
+  func screenText() -> String? { ghosttyText(of: surface, in: GHOSTTY_POINT_SCREEN) }
 
   @discardableResult
   private func handOver(

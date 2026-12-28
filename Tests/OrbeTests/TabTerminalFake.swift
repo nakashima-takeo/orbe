@@ -48,7 +48,7 @@ final class TabTerminalFake: TabTerminal {
 
   var isInWindow: Bool { view?.window != nil }
 
-  init(tabId: Int) { self.tabId = tabId }
+  init(tabId: Int = TestTabIds.next()) { self.tabId = tabId }
 
   func start(_ launch: TerminalLaunch) { launches.append(launch) }
 

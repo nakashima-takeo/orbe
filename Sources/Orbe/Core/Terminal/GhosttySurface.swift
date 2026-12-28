@@ -5,38 +5,12 @@ import OrbeTerminalCore
 final class GhosttySurface {
   private(set) var ptr: ghostty_surface_t?
   let view: SurfaceView
-  private let screen: HostScreen?
+  private let screen: HostScreen
   private(set) var isHandlingInput = false
   var onEvent: ((TerminalEvent) -> Void)?
 
   static func from(_ userdata: UnsafeMutableRawPointer) -> GhosttySurface {
     Unmanaged<GhosttySurface>.fromOpaque(userdata).takeUnretainedValue()
-  }
-
-  init?(_ launch: TerminalLaunch, in view: SurfaceView) {
-    self.view = view
-    screen = nil
-    var sc = configuration
-
-    var owned: [UnsafeMutablePointer<CChar>] = []
-    defer { owned.forEach { free($0) } }
-    func retain(_ s: String) -> UnsafePointer<CChar> {
-      let p = strdup(s)!
-      owned.append(p)
-      return UnsafePointer(p)
-    }
-    sc.working_directory = retain(launch.cwd)
-    if let command = launch.command { sc.command = retain(command) }
-    var envs = launch.env.map { ghostty_env_var_s(key: retain($0.key), value: retain($0.value)) }
-    let created: ghostty_surface_t? = envs.withUnsafeMutableBufferPointer { buf in
-      if let base = buf.baseAddress, buf.count > 0 {
-        sc.env_vars = base
-        sc.env_var_count = buf.count
-      }
-      return ghostty_surface_new(Ghostty.shared.app, &sc)
-    }
-    guard let created else { return nil }
-    register(created)
   }
 
   init?(_ screen: HostScreen, in view: SurfaceView) {
@@ -69,11 +43,6 @@ final class GhosttySurface {
     ghostty_surface_free(ptr)
   }
 
-  func reportFromOutput(_ event: TerminalEvent) {
-    // 端末ホストにつないだ端末では、同じ出力を読んだ端末ホストが伝える。
-    if screen == nil { onEvent?(event) }
-  }
-
   var gridSize: TerminalSize {
     let size = ghostty_surface_size(ptr)
     return TerminalSize(
@@ -86,7 +55,7 @@ final class GhosttySurface {
   func setVisible(_ isVisible: Bool) {
     guard let ptr else { return }
     ghostty_surface_set_occlusion(ptr, isVisible)
-    screen?.connection.setVisible(isVisible)
+    screen.connection.setVisible(isVisible)
   }
 
   func paste(_ text: String) {

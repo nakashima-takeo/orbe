@@ -70,7 +70,7 @@ final class InputMethodKeyEquivalentsTests: OrbeTestCase {
 
   func testTheRootOffersTheTerminalsCommandKeysToItsInputMethod() {
     let terminal = SurfaceView(
-      frame: NSRect(x: 0, y: 0, width: 200, height: 100), terminal: SurfaceTerminal())
+      frame: NSRect(x: 0, y: 0, width: 200, height: 100), terminal: TabTerminalFake())
     let context = FakeInputContext(client: terminal)
     terminal.textInputContext = context
     let root = root(firstResponder: terminal)
@@ -93,7 +93,7 @@ final class InputMethodKeyEquivalentsTests: OrbeTestCase {
 
   func testTheTerminalOffersOnlyWhileComposing() {
     let terminal = SurfaceView(
-      frame: NSRect(x: 0, y: 0, width: 200, height: 100), terminal: SurfaceTerminal())
+      frame: NSRect(x: 0, y: 0, width: 200, height: 100), terminal: TabTerminalFake())
     let context = FakeInputContext(client: terminal)
     terminal.textInputContext = context
     XCTAssertFalse(terminal.offerKeyEquivalentToInputMethod(.key("v")))

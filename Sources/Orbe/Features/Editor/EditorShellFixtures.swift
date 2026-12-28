@@ -347,9 +347,24 @@
     }
   }
 
+  private final class FixtureTerminal: TabTerminal {
+    var onEvent: ((TerminalEvent) -> Void)?
+    var onStatusChange: (() -> Void)?
+    let status = TerminalStatus.available
+    let acceptsInput = false
+
+    func start(_ launch: TerminalLaunch) {}
+    func paste(_ text: String) {}
+    func press(_ key: SurfaceKeyInput) {}
+    func readText(scrollback: Bool, completion: @escaping (String) -> Void) { completion("") }
+    func makeSurface(in view: SurfaceView) -> GhosttySurface? { nil }
+    func recover() {}
+    func close() {}
+  }
+
   extension TabGroup {
     @MainActor func showFixtureTab(cwd: String) -> WorkspaceTab {
-      let tab = WorkspaceTab(id: 1, cwd: cwd, group: self, terminal: SurfaceTerminal())
+      let tab = WorkspaceTab(id: 1, cwd: cwd, group: self, terminal: FixtureTerminal())
       tab.recordMaterializationStarted()
       tab.terminalBody!.makeFace()
       view.add(face: tab.tabFace!)

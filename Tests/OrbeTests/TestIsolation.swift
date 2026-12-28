@@ -224,6 +224,8 @@ enum TestIsolation {
     Ghostty.pasteboard = pasteboard
     AppPasteboard.current = pasteboard
 
+    TabTerminalsFactory.makeOverride = { SharedTerminalHost.makeTerminals() }
+
     openedInBrowser = []
     DefaultBrowser.current = { file, _ in openedInBrowser.append(file) }
 
@@ -232,6 +234,7 @@ enum TestIsolation {
   }
 
   static func endCase() {
+    SharedTerminalHost.closeTerminals()
     TestEnvironment.restore()
     Ghostty.pasteboard.releaseGlobally()
   }

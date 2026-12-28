@@ -226,7 +226,7 @@ final class ConnectedScreen {
     let frame = NSRect(x: 0, y: 0, width: 800, height: 600)
     let screen = HostScreen(connection, arguments: [], staysOpenAfterExit: false)
     let surface = try XCTUnwrap(
-      GhosttySurface(screen, in: SurfaceView(frame: frame, terminal: TabTerminalFake(tabId: 1))))
+      GhosttySurface(screen, in: SurfaceView(frame: frame, terminal: TabTerminalFake())))
     surface.onEvent = { [weak self] in self?.surfaceEvents.append($0) }
     self.surface = surface
     self.screen = screen

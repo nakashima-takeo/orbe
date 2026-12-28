@@ -70,7 +70,7 @@ final class WindowController: NSObject, NSWindowDelegate {
 
   init(
     window: OrbeWindow = OrbeWindow(), harnessResumeConnector: HarnessResumeConnector? = nil,
-    terminals: any TabTerminals = SurfaceTerminals()
+    terminals: any TabTerminals = TabTerminalsFactory.make()
   ) {
     self.window = window
     self.harnessResumeConnector = harnessResumeConnector
