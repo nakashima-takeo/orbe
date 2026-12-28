@@ -135,7 +135,7 @@ final class HarnessSession {
     self.initialRoleDefinition = config.initialRoleDefinition
     self.currentModel = config.restoredModel
     self.initialEffort = config.effort
-    self.desiredEffort = config.restoredAgentSessionId.flatMap { _ in config.effort?.effort }
+    self.desiredEffort = config.restoredAgentSessionId == nil ? nil : config.effort?.effort
     self.agentSessionId = config.restoredAgentSessionId
     self.transcript = HarnessTranscript(restored: config.restoredEntries)
     self.autoFallbackDisabled = config.autoFallbackDisabled
@@ -311,10 +311,10 @@ final class HarnessSession {
     emitEffect(effect)
   }
 
-  func applyModelSwitch(actual: String, choice: HarnessModelChoice, effort: String?) {
+  func applyModelSwitch(actual: String, choice: HarnessModelChoice, desiredEffort: String?) {
     currentModel = actual
     latestModelChoice = choice
-    setDesiredEffort(effort)
+    setDesiredEffort(desiredEffort)
   }
 
   func setDesiredEffort(_ effort: String?, awaitingNextTurn: Bool = false) {

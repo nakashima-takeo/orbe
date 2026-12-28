@@ -52,7 +52,7 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
   let initialModel: HarnessACPInitialModelOutcome?
   let initialApprovalMode: HarnessACPModeApplyOutcome?
   let approvalPolicyDowngrade: HarnessACPApprovalPolicyDowngrade?
-  let effort: String?
+  let desiredEffort: String?
   let supportsQuota: Bool
   let excludedHTTPMCPServers: [String]
 
@@ -71,7 +71,7 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
     initialModel: HarnessACPInitialModelOutcome?,
     initialApprovalMode: HarnessACPModeApplyOutcome?,
     approvalPolicyDowngrade: HarnessACPApprovalPolicyDowngrade?,
-    effort: String? = nil,
+    desiredEffort: String? = nil,
     supportsQuota: Bool = false,
     excludedHTTPMCPServers: [String] = []
   ) {
@@ -81,7 +81,7 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
     self.initialModel = initialModel
     self.initialApprovalMode = initialApprovalMode
     self.approvalPolicyDowngrade = approvalPolicyDowngrade
-    self.effort = effort
+    self.desiredEffort = desiredEffort
     self.supportsQuota = supportsQuota
     self.excludedHTTPMCPServers = excludedHTTPMCPServers
   }

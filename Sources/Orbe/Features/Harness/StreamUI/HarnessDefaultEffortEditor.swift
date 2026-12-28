@@ -55,7 +55,7 @@ final class HarnessDefaultEffortEditor {
       localization: localization)
   }
 
-  var savedValue: String? { source.configStore.defaultEffort(kind: kind, model: model) }
+  private var savedValue: String? { source.configStore.defaultEffort(kind: kind, model: model) }
 
   var content: HarnessEffortListContent {
     .defaultEffort(

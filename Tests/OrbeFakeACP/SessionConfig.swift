@@ -4,7 +4,6 @@ import Foundation
 struct FakeModelEfforts: Decodable {
   let values: [String]
   let recommended: String?
-  let descriptions: [String: String]?
 }
 
 extension FakeACPServer {
@@ -189,18 +188,13 @@ extension FakeACPServer {
   }
 
   private func effortOption(model: String, current: String) -> [String: Any] {
-    let descriptions = config.efforts[model]?.descriptions ?? [:]
     return [
       "id": config.cliStyle.effortConfigId,
       "name": "Effort",
       "category": "thought_level",
       "type": "select",
       "currentValue": current,
-      "options": effortValues(of: model).map { value -> [String: Any] in
-        var option: [String: Any] = ["value": value, "name": value.capitalized]
-        option["description"] = descriptions[value]
-        return option
-      },
+      "options": effortValues(of: model).map { ["value": $0, "name": $0.capitalized] },
     ]
   }
 }

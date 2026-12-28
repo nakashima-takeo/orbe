@@ -66,7 +66,7 @@ struct HarnessModelPairParts: Equatable, Sendable {
     HarnessModelPairParts(
       model: displayModelName(kind: kind, model: model) ?? unsetLabel,
       cli: kind.rawValue,
-      effort: HarnessTextSanitizer.sanitizeOptionalTitle(effort).flatMap { $0.isEmpty ? nil : $0 })
+      effort: HarnessTextSanitizer.sanitizeOptionalTitle(effort))
   }
 
   var namedModel: String? {

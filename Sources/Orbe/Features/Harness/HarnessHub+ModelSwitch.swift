@@ -87,13 +87,14 @@ extension HarnessHub {
     let choiceBeforeSwitch = conn.modelChoice()
     let outcome = await changeConfig(.model, of: session, on: conn) {
       let actual = try await conn.setModel(command.model)
-      return (model: actual, effort: try await session.applyEffortAfterModel(on: conn))
+      return (model: actual, desiredEffort: try await session.applyEffortAfterModel(on: conn))
     }
     switch outcome {
     case .applied(let applied):
       let updated = command.choice.applying(applied.model, response: conn.modelChoice())
       withDatabaseBatch {
-        session.applyModelSwitch(actual: applied.model, choice: updated, effort: applied.effort)
+        session.applyModelSwitch(
+          actual: applied.model, choice: updated, desiredEffort: applied.desiredEffort)
         guard command.accepts(applied.model) else {
           session.currentModelRevision &+= 1
           return

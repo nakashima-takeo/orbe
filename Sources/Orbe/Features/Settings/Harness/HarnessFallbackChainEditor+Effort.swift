@@ -19,7 +19,7 @@ extension HarnessFallbackChainEditor {
       self.target = target
       self.pickerMode = pickerMode
       self.editor = editor
-      pendingSelection = editor.savedValue ?? ""
+      pendingSelection = editor.content.rows.first(where: \.isCurrent)?.id
     }
 
     func rowId(at index: Int) -> String? {

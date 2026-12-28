@@ -264,7 +264,7 @@ extension HarnessSession {
     agentSessionId = conn.sessionId
     let choice = conn.modelChoice()
     latestModelChoice = choice
-    setDesiredEffort(conn.info.effort)
+    setDesiredEffort(conn.info.desiredEffort)
     let fallbackEntry = applyInitialModel(
       conn.info, choice: choice, fallback: currentModel ?? requestedInitialModel)
     let approvalFallbackEntry: HarnessApprovalPolicyEntry?

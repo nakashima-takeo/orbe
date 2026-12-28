@@ -15,7 +15,8 @@ extension HarnessModelPaletteModel {
     else { return }
     let editor = HarnessDefaultEffortEditor(
       kind: row.kind, model: model, source: source, localization: localization)
-    effortSelection = HarnessEffortListSelection(editor.savedValue ?? "")
+    effortSelection = HarnessEffortListSelection(
+      editor.content.rows.first(where: \.isCurrent)?.id)
     effortEditor = editor
     focus()
   }

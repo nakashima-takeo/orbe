@@ -229,7 +229,7 @@ final class HarnessACPConnection: @unchecked Sendable {
     } else {
       initialModel = nil
     }
-    let effort = try await applyEffort(options.effortRule)
+    let desiredEffort = try await applyEffort(options.effortRule)
     let (initialApprovalMode, approvalPolicyDowngrade) = try await applyInitialApprovalMode(
       preferredModes: options.preferredApprovalModes,
       fallbacks: options.fallbackApprovalModes
@@ -241,7 +241,7 @@ final class HarnessACPConnection: @unchecked Sendable {
       initialModel: initialModel,
       initialApprovalMode: initialApprovalMode,
       approvalPolicyDowngrade: approvalPolicyDowngrade,
-      effort: effort,
+      desiredEffort: desiredEffort,
       supportsQuota: initResult.supportsQuota,
       excludedHTTPMCPServers: excludedHTTP
     )
