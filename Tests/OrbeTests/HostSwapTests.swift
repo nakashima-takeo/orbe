@@ -99,6 +99,7 @@ final class HostSwapTests: OrbeTestCase {
     shells.forEach { $0.close() }
     let faults = [
       Fault("起動の直後に終わる", commit, "launch", tried: []),
+      Fault("名乗った後に終わる", commit, "greeted", tried: []),
       Fault(
         "引き継ぎを読めない", commit, "handover", tried: [["1": "snapshot", "2": "snapshot"]]),
       Fault(
@@ -119,7 +120,7 @@ final class HostSwapTests: OrbeTestCase {
     }
 
     let staying = try show(Self.other)
-    let version = try faults[3].write(to: scratch("version-staying"))
+    let version = try XCTUnwrap(faults.last).write(to: scratch("version-staying"))
     try requestSwap(to: version, from: requester)
     XCTAssertEqual(requester.refusedSwaps, faults.count + 1, "ほかの接続が残っている")
     XCTAssertEqual(try Fault.tried(by: version), [], "ほかの接続が残っている")
@@ -211,7 +212,7 @@ private struct Fault {
   func write(to file: URL) throws -> URL {
     let script = """
       #!/usr/bin/python3
-      import json, os, socket, sys
+      import json, os, socket, sys, time
       commit, fault = "\(commit)", "\(place)"
       arguments = dict(zip(sys.argv[1::2], sys.argv[2::2]))
       if "--check" not in arguments:
@@ -222,7 +223,8 @@ private struct Fault {
         peer, _ = listener.accept()
         greeting = json.dumps({"ghosttyCommit": commit}).encode()
         peer.sendall(bytes([129]) + len(greeting).to_bytes(4, "little") + greeting)
-        peer.recv(1)
+        if fault == "greeted": time.sleep(0.1)
+        else: peer.recv(1)
         sys.exit()
       handover = os.pread(int(arguments["--handover"]), 1 << 26, 0)
       length = int.from_bytes(handover[:8], "little")
