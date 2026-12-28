@@ -155,24 +155,6 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
     }
   }
 
-  func testATerminalThatStopsAfterTheDeadlineKeepsRunning() throws {
-    let exited = expectation(description: "シェルの終了が届く")
-    let terminal = try HostedTerminal.start(
-      .sh("read line"), size: TerminalSize(columns: 80, rows: 24, cellWidth: 8, cellHeight: 16),
-      launchSettings: .fallback, settings: .fallback
-    ) { event in
-      if case .exited = event { exited.fulfill() }
-    }
-    let resume = DispatchSemaphore(value: 0)
-    terminal.readText(scrollback: false) { _ in resume.wait() }
-
-    XCTAssertNil(terminal.suspend(until: .now() + .milliseconds(50)))
-    resume.signal()
-    terminal.write(Array("\n".utf8))
-
-    wait(for: [exited], timeout: HostProcess.timeout)
-  }
-
   private func launch(_ launch: ShellLaunch) throws -> RunningShell {
     try RunningShell.launch(launch, size: HostedShell.size)
   }

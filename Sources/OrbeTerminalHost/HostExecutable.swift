@@ -10,18 +10,19 @@ struct HostExecutable: Sendable {
   func start(
     _ launch: TerminalHostLaunch, passing files: [Int32] = []
   ) throws(HostSwap.Failure) -> ChildProcess {
-    ChildProcess(try spawn(launch, passing: files, flags: 0))
+    ChildProcess(try spawn(launch, passing: files, flags: 0, expecting: nil))
   }
 
   func replaceThisProcess(
-    _ launch: TerminalHostLaunch, passing files: [Int32]
+    _ launch: TerminalHostLaunch, passing files: [Int32], expecting identity: String
   ) throws(HostSwap.Failure) -> Never {
-    _ = try spawn(launch, passing: files, flags: POSIX_SPAWN_SETEXEC)
+    _ = try spawn(launch, passing: files, flags: POSIX_SPAWN_SETEXEC, expecting: identity)
     fatalError("POSIX_SPAWN_SETEXEC returned without an error")
   }
 
   private func spawn(
-    _ launch: TerminalHostLaunch, passing files: [Int32], flags: Int32
+    _ launch: TerminalHostLaunch, passing files: [Int32], flags: Int32,
+    expecting expectedIdentity: String?
   ) throws(HostSwap.Failure) -> pid_t {
     var attributes: posix_spawnattr_t?
     var actions: posix_spawn_file_actions_t?
@@ -47,11 +48,14 @@ struct HostExecutable: Sendable {
       _ = fcntl(file, F_SETFD, 0)
       posix_spawn_file_actions_addinherit_np(&actions, file)
     }
-    let arguments = ([path] + launch.arguments).map { strdup($0) }
+    let arguments = ([path] + launch.arguments).map { strdup($0) } + [nil]
     defer { arguments.forEach { free($0) } }
     var pid: pid_t = 0
-    let failure = posix_spawn(
-      &pid, path, &actions, &attributes, arguments + [nil], environ)
+    // 確かめてから起動するまでに置き換わると、試していない版が動く。間に、ほかの処理を挟まない。
+    if let expectedIdentity, identity != expectedIdentity {
+      throw HostSwap.Failure("the executable changed during the trial")
+    }
+    let failure = posix_spawn(&pid, path, &actions, &attributes, arguments, environ)
     guard failure == 0 else {
       throw HostSwap.Failure("spawn \(path): \(String(cString: strerror(failure)))")
     }
