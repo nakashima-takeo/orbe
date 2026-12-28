@@ -5,7 +5,6 @@ import OrbeTerminalWire
 final class HostTerminal: TabTerminal {
   private enum Stage {
     case idle
-    case awaitingView(TerminalLaunch)
     case awaitingHost(ShellLaunch)
     case launching(ShellLaunch)
     case running
@@ -24,29 +23,26 @@ final class HostTerminal: TabTerminal {
 
   private let id: TerminalID
   private let terminals: HostTerminals
+  private let connection = HostTerminalConnection()
   private var stage = Stage.idle
   private var screen: HostScreen?
   private var surface: GhosttySurface?
-  private weak var view: SurfaceView?
   private var unavailableSince: DispatchTime?
-  private var launchRequestedAt: DispatchTime?
+  private var requestedAt: DispatchTime?
 
   init(_ id: TerminalID, in terminals: HostTerminals) {
     self.id = id
     self.terminals = terminals
+    connection.onEvent = { [weak self] in self?.receive($0) }
   }
 
   deinit { close() }
 
   var acceptsInput: Bool {
     switch stage {
-    case .awaitingHost:
-      switch terminals.hostState {
-      case .connecting, .connected: true
-      case .stopped, .launchFailed, .ended: false
-      }
+    case .idle, .awaitingHost: surface != nil && terminals.canReachHost
     case .launching, .running: true
-    case .idle, .awaitingView, .disconnected, .lost, .ended, .launchFailed, .closed: false
+    case .disconnected, .lost, .ended, .launchFailed, .closed: false
     }
   }
 
@@ -61,8 +57,13 @@ final class HostTerminal: TabTerminal {
 
   func start(_ launch: TerminalLaunch) {
     guard case .idle = stage else { return }
-    stage = .awaitingView(launch)
-    view?.attachSurface()
+    let content = launch.withGhosttyLaunch(in: Ghostty.shared.app) {
+      (launch: ShellLaunch($0), title: $0.initialTitle)
+    }
+    guard let (launch, title) = content else { return enter(.launchFailed(.unreadableInput)) }
+    if let title = terminals.settings.title ?? title { reportLater(.title(title)) }
+    enter(.awaitingHost(launch))
+    connectLater()
   }
 
   func reconnect(to terminal: RunningTerminal) {}
@@ -82,31 +83,16 @@ final class HostTerminal: TabTerminal {
   }
 
   func makeSurface(in view: SurfaceView) -> GhosttySurface? {
-    self.view = view
-    guard case .awaitingView(let request) = stage else { return nil }
-    let content = request.withGhosttyLaunch(in: Ghostty.shared.app) {
-      (launch: ShellLaunch($0), title: $0.initialTitle)
-    }
-    guard let (launch, title) = content else {
-      enter(.launchFailed(.unreadableInput))
-      return nil
-    }
-    let settings = terminals.settings
-    let connection = HostTerminalConnection()
+    guard surface == nil, canShowScreen else { return nil }
     let screen = HostScreen(
-      connection, arguments: launch.arguments, staysOpenAfterExit: settings.staysOpenAfterExit)
+      connection, arguments: [], staysOpenAfterExit: terminals.settings.staysOpenAfterExit)
     guard let surface = GhosttySurface(screen, in: view) else { return nil }
-    connection.onEvent = { [weak self] in self?.receive($0) }
     surface.onEvent = { [weak self] in self?.onEvent?($0) }
     screen.start(surface)
     self.screen = screen
     self.surface = surface
-    if let title = settings.title ?? title { reportLater(.title(title)) }
-    unavailableSince = .now()
-    updateStatusLater(after: Self.noticeDelay)
-    enter(.awaitingHost(launch))
-    // 起動を頼む大きさは、この呼び出しから戻った後に、画面の部品が決める。
-    DispatchQueue.main.async { [weak self] in self?.requestLaunch() }
+    updateStatus()
+    connectLater()
     return surface
   }
 
@@ -115,39 +101,26 @@ final class HostTerminal: TabTerminal {
   func close() {
     guard !isClosed else { return }
     terminals.remove(self)
-    if let screen {
-      switch stage {
-      case .launching, .running: terminals.stopShell(over: screen.connection)
-      case .disconnected:
-        terminals.stopShell(id)
-        screen.connection.close()
-      default: screen.connection.close()
-      }
-      screen.stop()
+    switch stage {
+    case .launching, .running: terminals.stopShell(over: connection)
+    case .disconnected:
+      terminals.stopShell(id)
+      connection.close()
+    default: connection.close()
     }
+    screen?.stop()
     stage = .closed
     screen = nil
     surface = nil
   }
 
-  func requestLaunch() {
-    guard case .awaitingHost(let launch) = stage, let screen, let surface,
-      let socket = terminals.openSocket(orRetry: { [weak self] in self?.requestLaunch() })
-    else { return }
-    do throws(Refusal) {
-      try screen.connection.launch(
-        launch, as: id, size: surface.gridSize, settings: terminals.settings, over: socket)
-      launchRequestedAt = .now()
-      updateStatusLater(after: terminals.responseLimit)
-      enter(.launching(launch))
-    } catch {
-      enter(.launchFailed(.rejected(reason: error.reason)))
-    }
+  func connect() {
+    if case .awaitingHost(let launch) = stage { requestLaunch(launch) }
   }
 
   func loseHost() -> Bool {
     switch stage {
-    case .launching(let launch) where screen?.connection.abandonLaunch() == true:
+    case .launching(let launch) where connection.abandonLaunch():
       enter(.awaitingHost(launch))
       return false
     case .launching, .running, .disconnected:
@@ -159,19 +132,23 @@ final class HostTerminal: TabTerminal {
   }
 
   func freeze() {
-    guard screen != nil else { return }
     stopReceiving()
     enter(.ended)
   }
 
   func apply(_ settings: HostTerminalSettings, insteadOf previous: HostTerminalSettings) {
-    guard let screen else { return }
-    screen.connection.apply(settings.whileRunning)
+    switch stage {
+    case .idle, .closed: return
+    case .launching, .running: connection.apply(settings.whileRunning)
+    default: break
+    }
     if let title = settings.title, title != previous.title { reportLater(.title(title)) }
   }
 
   func updateStatus() {
+    trackWaiting()
     screen?.setAcceptsInput(acceptsInput)
+    surface?.inputHandling = inputHandling
     let current = currentStatus
     guard current != status else { return }
     status = current
@@ -182,50 +159,58 @@ final class HostTerminal: TabTerminal {
     if case .closed = stage { true } else { false }
   }
 
-  private var currentStatus: TerminalStatus {
+  private var canShowScreen: Bool {
     switch stage {
-    case .idle, .awaitingView, .running, .ended, .closed: .available
-    case .awaitingHost, .launching: statusBeforeRunning
-    case .disconnected: isNoticeDue ? .disconnected : .available
-    case .lost: .lost
-    case .launchFailed(let failure): .launchFailed(failure)
+    case .idle, .awaitingHost, .launching, .running, .disconnected: true
+    case .lost, .ended, .launchFailed, .closed: false
     }
   }
 
-  private var statusBeforeRunning: TerminalStatus {
-    switch terminals.hostState {
-    case .connecting(isUnresponsive: true): notResponding
-    case .connecting, .connected:
-      isResponseOverdue ? notResponding : isNoticeDue ? .preparing : .available
-    case .stopped: .hostStopped
-    case .launchFailed(let failure): .hostLaunchFailed(failure)
-    case .ended: .available
+  private var isWaiting: Bool {
+    switch stage {
+    case .idle, .awaitingHost, .launching: surface != nil
+    case .disconnected: true
+    case .running, .lost, .ended, .launchFailed, .closed: false
     }
   }
 
-  private var notResponding: TerminalStatus {
-    .notResponding(hasRunningShells: terminals.hasRunningShells)
-  }
-
-  private var isNoticeDue: Bool {
-    unavailableSince.map { .now() >= $0 + Self.noticeDelay } ?? false
-  }
-
-  private var isResponseOverdue: Bool {
-    launchRequestedAt.map { .now() >= $0 + terminals.responseLimit } ?? false
+  private var inputHandling: GhosttySurface.InputHandling {
+    switch stage {
+    case .idle, .awaitingHost: acceptsInput ? .hold : .discard
+    case .launching, .running, .disconnected, .ended: .pass
+    case .lost, .launchFailed, .closed: .discard
+    }
   }
 
   private func enter(_ next: Stage) {
     stage = next
     switch next {
-    case .awaitingHost: launchRequestedAt = nil
-    case .running: (unavailableSince, launchRequestedAt) = (nil, nil)
-    case .disconnected:
-      unavailableSince = .now()
-      updateStatusLater(after: Self.noticeDelay)
+    case .awaitingHost: requestedAt = nil
+    case .launching:
+      requestedAt = .now()
+      updateStatusLater(after: terminals.responseLimit)
     default: break
     }
     updateStatus()
+  }
+
+  // 起動を頼む大きさは、makeSurface から戻った後に、画面の部品が決める。
+  private func connectLater() {
+    DispatchQueue.main.async { [weak self] in self?.connect() }
+  }
+
+  private func requestLaunch(_ launch: ShellLaunch) {
+    guard let screen, let surface,
+      let socket = terminals.openSocket(orRetry: { [weak self] in self?.connect() })
+    else { return }
+    screen.setArguments(launch.arguments)
+    do throws(Refusal) {
+      try connection.launch(
+        launch, as: id, size: surface.gridSize, settings: terminals.settings, over: socket)
+      enter(.launching(launch))
+    } catch {
+      enter(.launchFailed(.rejected(reason: error.reason)))
+    }
   }
 
   private func receive(_ event: HostTerminalConnection.Event) {
@@ -234,9 +219,9 @@ final class HostTerminal: TabTerminal {
     // 終わる途中の端末ホストは、起動を ECANCELED で拒否する。
     case (.refused(.launchFailed(errno: ECANCELED)), .launching(let launch)),
       (.disconnected, .launching(let launch)):
-      _ = screen?.connection.abandonLaunch()
+      _ = connection.abandonLaunch()
       enter(.awaitingHost(launch))
-      terminals.retryLater { [weak self] in self?.requestLaunch() }
+      terminals.retryLater { [weak self] in self?.connect() }
     case (.refused(let refusal), _): enter(.launchFailed(.rejected(reason: refusal.reason)))
     case (.disconnected, _): enter(.disconnected)
     case (.exited, _): enter(.ended)
@@ -247,7 +232,7 @@ final class HostTerminal: TabTerminal {
   }
 
   private func stopReceiving() {
-    screen?.connection.close()
+    connection.close()
     screen?.stop()
   }
 
@@ -258,6 +243,50 @@ final class HostTerminal: TabTerminal {
 
   private func updateStatusLater(after delay: DispatchTimeInterval) {
     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.updateStatus() }
+  }
+}
+
+extension HostTerminal {
+  private var currentStatus: TerminalStatus {
+    switch stage {
+    case .lost: .lost
+    case .launchFailed(let failure): .launchFailed(failure)
+    case .idle, .awaitingHost, .launching: isWaiting ? statusBeforeRunning : .available
+    case .disconnected: isOverdue(unavailableSince, Self.noticeDelay) ? .disconnected : .available
+    case .running, .ended, .closed: .available
+    }
+  }
+
+  private var statusBeforeRunning: TerminalStatus {
+    switch terminals.hostState {
+    case .connecting(isUnresponsive: true): notResponding
+    case .connecting, .connected: statusWhileWaiting
+    case .stopped: .hostStopped
+    case .launchFailed(let failure): .hostLaunchFailed(failure)
+    case .ended: .available
+    }
+  }
+
+  private var statusWhileWaiting: TerminalStatus {
+    if isOverdue(requestedAt, terminals.responseLimit) { return notResponding }
+    return isOverdue(unavailableSince, Self.noticeDelay) ? .preparing : .available
+  }
+
+  private var notResponding: TerminalStatus {
+    .notResponding(hasRunningShells: terminals.hasRunningShells)
+  }
+
+  private func isOverdue(_ start: DispatchTime?, _ limit: DispatchTimeInterval) -> Bool {
+    start.map { .now() >= $0 + limit } ?? false
+  }
+
+  private func trackWaiting() {
+    if !isWaiting {
+      (unavailableSince, requestedAt) = (nil, nil)
+    } else if unavailableSince == nil {
+      unavailableSince = .now()
+      updateStatusLater(after: Self.noticeDelay)
+    }
   }
 }
 

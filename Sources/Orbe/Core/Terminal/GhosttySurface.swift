@@ -3,10 +3,26 @@ import GhosttyKit
 import OrbeTerminalCore
 
 final class GhosttySurface {
+  enum InputHandling {
+    case hold
+    case pass
+    case discard
+  }
+
+  private enum Input {
+    case text(String)
+    case key(SurfaceKeyInput, ghostty_input_action_e, composing: Bool)
+    case binding(String)
+  }
+
   private(set) var ptr: ghostty_surface_t?
   let view: SurfaceView
   private let screen: HostScreen
   private(set) var isHandlingInput = false
+  private var heldInputs: [Input] = []
+  var inputHandling = InputHandling.pass {
+    didSet { if inputHandling != .hold { releaseHeldInputs() } }
+  }
   var onEvent: ((TerminalEvent) -> Void)?
 
   static func from(_ userdata: UnsafeMutableRawPointer) -> GhosttySurface {
@@ -58,10 +74,7 @@ final class GhosttySurface {
     screen.connection.setVisible(isVisible)
   }
 
-  func paste(_ text: String) {
-    guard let ptr else { return }
-    text.withCString { ghostty_surface_text(ptr, $0, UInt(text.utf8.count)) }
-  }
+  func paste(_ text: String) { accept(.text(text)) }
 
   func press(_ input: SurfaceKeyInput) {
     for action in [GHOSTTY_ACTION_PRESS, GHOSTTY_ACTION_RELEASE] {
@@ -70,9 +83,44 @@ final class GhosttySurface {
   }
 
   func send(_ input: SurfaceKeyInput, action: ghostty_input_action_e, composing: Bool) {
+    accept(.key(input, action, composing: composing))
+  }
+
+  func performBinding(_ action: String) { accept(.binding(action)) }
+
+  // 打鍵と貼り付けの変換は端末の状態で変わるので、画面が戻るまでは変換する前の形で待たせる。
+  private func accept(_ input: Input) {
+    switch inputHandling {
+    case .hold: heldInputs.append(input)
+    case .pass: pass(input)
+    case .discard: break
+    }
+  }
+
+  private func releaseHeldInputs() {
+    let held = heldInputs
+    heldInputs = []
+    if inputHandling == .pass { held.forEach(pass) }
+  }
+
+  private func pass(_ input: Input) {
     guard let ptr else { return }
     isHandlingInput = true
     defer { isHandlingInput = false }
+    switch input {
+    case .text(let text):
+      text.withCString { ghostty_surface_text(ptr, $0, UInt(text.utf8.count)) }
+    case .key(let key, let action, let composing):
+      pass(key, action: action, composing: composing, to: ptr)
+    case .binding(let action):
+      action.withCString { _ = ghostty_surface_binding_action(ptr, $0, UInt(action.utf8.count)) }
+    }
+  }
+
+  private func pass(
+    _ input: SurfaceKeyInput, action: ghostty_input_action_e, composing: Bool,
+    to ptr: ghostty_surface_t
+  ) {
     var key = ghostty_input_key_s()
     key.action = action
     key.mods = input.mods
@@ -104,13 +152,6 @@ final class GhosttySurface {
     guard let text = out.text, out.text_len > 0 else { return "" }
     return String(
       bytes: UnsafeRawBufferPointer(start: text, count: Int(out.text_len)), encoding: .utf8) ?? ""
-  }
-
-  func performBinding(_ action: String) {
-    guard let ptr else { return }
-    isHandlingInput = true
-    defer { isHandlingInput = false }
-    action.withCString { _ = ghostty_surface_binding_action(ptr, $0, UInt(action.utf8.count)) }
   }
 
   private var configuration: ghostty_surface_config_s {

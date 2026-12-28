@@ -12,12 +12,12 @@ final class HostScreen {
   }
 
   let connection: HostTerminalConnection
-  private let arguments: [[UInt8]]
   private let staysOpenAfterExit: Bool
   private var surface: GhosttySurface?
   private var snapshot: [UInt8] = []
   private var isReadingPassword = false
   private let lock = NSLock()
+  private var arguments: [[UInt8]]
   private var stage = Stage.awaitingAttach
   private var size: TerminalSize?
   private var hasResizedSinceRequest = false
@@ -36,6 +36,7 @@ final class HostScreen {
     connection.startScreen { [self] in receive($0) }
   }
 
+  func setArguments(_ arguments: [[UInt8]]) { lock.withLock { self.arguments = arguments } }
   func setAcceptsInput(_ accepts: Bool) { lock.withLock { acceptsInput = accepts } }
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
@@ -122,7 +123,7 @@ final class HostScreen {
   }
 
   private func finish(_ surface: ghostty_surface_t, with exit: ShellExit) {
-    let copies = arguments.map { argument in
+    let copies = lock.withLock { arguments }.map { argument in
       (argument + [0]).withUnsafeBytes { strdup($0.bindMemory(to: CChar.self).baseAddress!) }
     }
     defer { copies.forEach { free($0) } }

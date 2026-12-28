@@ -68,6 +68,13 @@ final class HostTerminals: TabTerminals {
   }
   var terminals: [HostTerminal] { members.compactMap(\.terminal) }
 
+  var canReachHost: Bool {
+    switch hostState {
+    case .connecting, .connected: true
+    case .stopped, .launchFailed, .ended: false
+    }
+  }
+
   // 前から動いている端末ホストの一覧が届かない間は、動いているシェルがあるか分からない。
   private var awaitsRemainingHost: Bool {
     hostState == .connecting(isUnresponsive: true)
@@ -156,7 +163,7 @@ final class HostTerminals: TabTerminals {
   private func finishConnecting(as state: HostState) {
     hostState = state
     onListed?([])
-    terminals.forEach { $0.requestLaunch() }
+    terminals.forEach { $0.connect() }
   }
 
   private func reason(
