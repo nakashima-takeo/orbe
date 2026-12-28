@@ -6,6 +6,53 @@ import XCTest
 
 @testable import Orbe
 
+struct TtyDumpHexReader {
+  private var lines: [String] = []
+  private(set) var consumedHex = 0
+
+  mutating func update(_ screen: String) {
+    lines = screen.split(whereSeparator: \.isNewline).map {
+      $0.trimmingCharacters(in: .whitespaces)
+    }
+  }
+
+  var isReady: Bool { lines.contains("READY") }
+  var isArmed: Bool { lines.contains("ARMED") }
+  var hasUnexpected: Bool { lines.contains { payload(in: $0, prefix: "UNEXPECTED ") != nil } }
+
+  private func payload(in line: String, prefix: String) -> Substring? {
+    guard line.hasPrefix(prefix), line.hasSuffix(".") else { return nil }
+    let hex = line.dropFirst(prefix.count).dropLast()
+    guard !hex.isEmpty, hex.count.isMultiple(of: 2), hex.allSatisfy({ $0.isASCII && $0.isHexDigit })
+    else { return nil }
+    return hex
+  }
+
+  var unreadHex: Substring {
+    var hex = ""
+    for line in lines {
+      if let data = payload(in: line, prefix: "GOT ") { hex.append(contentsOf: data) }
+    }
+    return hex.dropFirst(consumedHex)
+  }
+
+  mutating func consume(bytes byteCount: Int) -> String? {
+    precondition(byteCount > 0)
+    let needed = byteCount * 2
+    let hex = unreadHex.prefix(needed)
+    guard hex.count == needed else { return nil }
+    consumedHex += needed
+    return String(hex)
+  }
+
+  mutating func consumeAvailable() -> String? {
+    let hex = unreadHex
+    guard !hex.isEmpty else { return nil }
+    consumedHex += hex.count
+    return String(hex)
+  }
+}
+
 final class TtyDumpStream {
   enum Mode: String {
     case legacy, paste, kitty, focusReport, mouseReport, osc52Read, osc52Write, kittyRead
@@ -66,8 +113,8 @@ final class TtyDumpStream {
 
     """
 
-  private let surface: SurfaceView
-  private var consumedHex = 0
+  let surface: SurfaceView
+  private var reader = TtyDumpHexReader()
 
   static func hex(_ bytes: String) -> String {
     bytes.utf8.map { String(format: "%02x", $0) }.joined()
@@ -84,7 +131,10 @@ final class TtyDumpStream {
     file: StaticString = #filePath, line: UInt = #line
   ) throws {
     self.surface = surface
-    let ready = waitUntil(ControlProcess.tabSettleTimeout) { self.hasLine("READY") }
+    let ready = waitUntil(ControlProcess.tabSettleTimeout) {
+      self.reader.update(self.screen())
+      return self.reader.isReady
+    }
     guard ready else {
       XCTFail("端末の起動待機中に READY を確認できませんでした。\n\(screen())", file: file, line: line)
       throw NotReady()
@@ -92,72 +142,42 @@ final class TtyDumpStream {
     guard mode == .focusReport else { return }
     surface.pasteText("!")
     let completed = waitUntil(ControlProcess.tabSettleTimeout) {
-      self.hasLine("ARMED") || self.hasUnexpectedLine()
+      self.reader.update(self.screen())
+      return self.reader.isArmed || self.reader.hasUnexpected
     }
-    guard completed, hasLine("ARMED") else {
+    guard completed, reader.isArmed, !reader.hasUnexpected else {
       XCTFail("フォーカス通知の有効化時に ARMED を確認できませんでした。\n\(screen())", file: file, line: line)
       throw NotReady()
     }
   }
 
-  func next(file: StaticString = #filePath, line: UInt = #line) -> String? {
-    var snapshot = ""
+  func next(
+    bytes byteCount: Int? = nil, file: StaticString = #filePath, line: UInt = #line
+  ) -> String? {
+    var result: String?
     let arrived = waitUntil(Self.keyTimeout) {
-      snapshot = self.hexStream()
-      return snapshot.count > self.consumedHex
+      self.reader.update(self.screen())
+      if let byteCount {
+        result = self.reader.consume(bytes: byteCount)
+      } else {
+        result = self.reader.consumeAvailable()
+      }
+      return result != nil
     }
-    guard arrived else {
+    if arrived { return result }
+    if let byteCount {
       XCTFail(
-        "\(Self.keyTimeout) 秒以内の新規受信なし（受信済み \(consumedHex / 2) バイト）\n\(screen())",
+        "\(byteCount) バイトの受信タイムアウト（\(Self.keyTimeout) 秒、受信データ \(reader.unreadHex)）\n\(screen())",
         file: file, line: line)
-      return nil
-    }
-    let delta = String(snapshot.dropFirst(consumedHex))
-    consumedHex = snapshot.count
-    return delta
-  }
-
-  func next(bytes byteCount: Int, file: StaticString = #filePath, line: UInt = #line) -> String? {
-    precondition(byteCount > 0)
-    let needed = byteCount * 2
-    var snapshot = ""
-    let arrived = waitUntil(Self.keyTimeout) {
-      snapshot = self.hexStream()
-      return snapshot.count - self.consumedHex >= needed
-    }
-    guard arrived else {
-      let partial = String(snapshot.dropFirst(consumedHex))
+    } else {
       XCTFail(
-        "\(byteCount) バイトの受信タイムアウト（\(Self.keyTimeout) 秒、受信データ \(partial)）\n\(screen())",
+        "\(Self.keyTimeout) 秒以内の新規受信なし（受信済み \(reader.consumedHex / 2) バイト）\n\(screen())",
         file: file, line: line)
-      return nil
     }
-    let bytes = String(snapshot.dropFirst(consumedHex).prefix(needed))
-    consumedHex += needed
-    return bytes
+    return nil
   }
 
   private func screen() -> String { surface.controlReadText(scrollback: true) ?? "" }
-
-  private func trimmedLines() -> [String] {
-    screen().split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-  }
-
-  private func hasLine(_ exact: String) -> Bool {
-    trimmedLines().contains(exact)
-  }
-
-  private func hasUnexpectedLine() -> Bool {
-    trimmedLines().contains { $0.hasPrefix("UNEXPECTED ") && $0.hasSuffix(".") }
-  }
-
-  private func hexStream() -> String {
-    var hex = ""
-    for line in trimmedLines() where line.hasPrefix("GOT ") && line.hasSuffix(".") {
-      hex.append(contentsOf: line.dropFirst(4).dropLast())
-    }
-    return hex
-  }
 }
 
 final class TtyDumpSurface {
@@ -187,14 +207,6 @@ final class TtyDumpSurface {
     MainActor.assumeIsolated {
       if window.contentView === surface { window.contentView = nil }
     }
-  }
-
-  func next(file: StaticString = #filePath, line: UInt = #line) -> String? {
-    stream.next(file: file, line: line)
-  }
-
-  func next(bytes byteCount: Int, file: StaticString = #filePath, line: UInt = #line) -> String? {
-    stream.next(bytes: byteCount, file: file, line: line)
   }
 }
 
