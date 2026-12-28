@@ -80,6 +80,7 @@ extension TerminalScreen {
     options.extra.modes = true
     options.extra.scrolling_region = true
     options.extra.tabstops = true
+    options.extra.pwd = true
     options.extra.keyboard = true
     options.extra.screen.cursor = true
     options.extra.screen.style = true
