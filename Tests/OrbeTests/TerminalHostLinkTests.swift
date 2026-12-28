@@ -16,8 +16,6 @@ final class TerminalHostLinkTests: OrbeTestCase {
     var losses = 0
   }
 
-  private static let connectAttempts = 3
-
   func testScreensStartingTogetherShareOneHostAndTheWaitingHostTakesOverAfterACrash() throws {
     let screens = [screen(), screen()]
 
@@ -48,7 +46,7 @@ final class TerminalHostLinkTests: OrbeTestCase {
     ending.resume()
     var next: TestTerminalHost?
     let link = TerminalHostLink(paths) { _ throws(Failure) in
-      do { next = try self.startTerminalHost() } catch { throw .launchFailed(error) }
+      do { next = try self.startTerminalHost() } catch { throw .launchRejected(error) }
       return getpid()
     }
 
@@ -89,11 +87,11 @@ final class TerminalHostLinkTests: OrbeTestCase {
       do {
         screen.hosts.append(try self.startHostProcess(arguments))
       } catch {
-        throw .launchFailed(error)
+        throw .launchRejected(error)
       }
       return screen.hosts[screen.hosts.count - 1].id
     }
-    screen.link.onLost = { screen.losses += 1 }
+    screen.link.onLost = { _ in screen.losses += 1 }
     addTeardownBlock { @MainActor in screen.link = nil }
     return screen
   }
@@ -101,12 +99,7 @@ final class TerminalHostLinkTests: OrbeTestCase {
   private func connect(_ screens: [Screen]) throws {
     try HarnessTestSupport.awaitResult(timeout: HostProcess.timeout) {
       let attempts = screens.map { screen in
-        Task { @MainActor in
-          for _ in 1..<Self.connectAttempts {
-            do { return try await screen.link.connect() } catch Failure.notResponding {}
-          }
-          try await screen.link.connect()
-        }
+        Task { @MainActor in try await screen.link.connect() }
       }
       for attempt in attempts { try await attempt.value }
     }

@@ -74,7 +74,7 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
       let name = "名乗り \(running ?? "無し")、答え \(answer)"
       let (link, host) = try link(to: "\(index)", running: running, answer: answer)
       var isLost = false
-      link.onLost = { isLost = true }
+      link.onLost = { _ in isLost = true }
 
       XCTAssertNoThrow(try connect(link), name)
 
@@ -88,14 +88,15 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
   func testAHostThatNeverAnswersTheSwapIsReportedAsNotResponding() throws {
     let (link, host) = try link(
       to: "host", running: "other", answer: .silence, swapLimit: .milliseconds(200))
+    var isUnresponsive = false
+    link.onUnresponsiveChange = { isUnresponsive = $0 }
 
-    XCTAssertThrowsError(try connect(link)) { error in
-      guard case TerminalHostLink.ConnectFailure.notResponding = error else {
-        return XCTFail("\(error)")
-      }
-    }
+    let connecting = Task { @MainActor in try await link.connect() }
+    pumpMain(until: { isUnresponsive }, "応答が無いことが届く")
 
     XCTAssertEqual(host.requests, [Self.bundled.path])
+    host.stop()
+    _ = try HarnessTestSupport.awaitResult { await connecting.result }
   }
 
   private func link(
