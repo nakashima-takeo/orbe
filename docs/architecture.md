@@ -6,7 +6,7 @@ updated: 2026-12-28
 
 # 全体構成
 
-Orbe は GUI 本体 1 つ・端末ホスト 1 つ・CLI 3 つの計 5 実行体からなる（ほかに配布しない dev CLI が 1 つ）。すべて 1 つの SwiftPM パッケージ（`Package.swift`）でビルドされ、Xcode プロジェクトは持たない。個々の仕様は [spec/](spec/README.md)、ビルド手順は [guides/build.md](guides/build.md) が持つ。
+Orbe は GUI 本体 1 つ・端末ホスト 1 つ・端末ホストを起動するプロセス 1 つ・CLI 3 つの計 6 実行体からなる（ほかに配布しない dev CLI が 1 つ）。すべて 1 つの SwiftPM パッケージ（`Package.swift`）でビルドされ、Xcode プロジェクトは持たない。個々の仕様は [spec/](spec/README.md)、ビルド手順は [guides/build.md](guides/build.md) が持つ。
 
 ## 実行体と接続
 
@@ -28,7 +28,8 @@ flowchart LR
 | 実行体 | 役割 | 依存 | spec |
 |---|---|---|---|
 | `Orbe.app` | ターミナル本体。libghostty を静的リンクし Metal 描画 | GhosttyKit・swift-cmark・WebKit・Sparkle | [terminal/core](spec/terminal/core.md) |
-| `OrbeTerminalHost.app` | 画面を持たずにシェルを動かし続ける端末ホスト。実行ファイルは `orbe-terminal-host`。タブはまだ使わない | AppKit・GhosttyVt・OrbeTerminalHost | [terminal/host-process](spec/terminal/host-process.md) |
+| `OrbeTerminalHost.app` | 画面を持たずにシェルを動かし続ける端末ホスト。実行ファイルは `orbe-terminal-host`。タブはまだ使わない | GhosttyVt・OrbeTerminalHost（AppKit 非依存） | [terminal/host-process](spec/terminal/host-process.md) |
+| `orbe-terminal-host-launcher` | Orbe に代わって端末ホストを起動し、プロセス番号を返して終わる | AppKit | 同上 |
 | `orb` | Orbe 自身を操作する CLI（config / ws / tab / agent / session / harness / wait / job / calendar） | Foundation・OrbeJobCore | [control/cli](spec/control/cli.md) |
 | `orbe-report` | エージェント CLI の hook から状態を報告 | Foundation のみ | [agent/notify](spec/agent/notify.md) |
 | `orbe-mcp` | MCP（stdio）を制御チャネルへ転送するブリッジ | Foundation・OrbeJobCore | [control/api](spec/control/api.md) |
@@ -87,7 +88,8 @@ Sources/
   orbe-cli/              orb 実行ターゲット
   orbe-mcp/              MCP ブリッジ実行ターゲット
   orbe-report/           状態報告実行ターゲット
-  orbe-terminal-host/    端末ホストの実行ターゲット（LaunchServices への登録と、終了の要求の受け取り）
+  orbe-terminal-host/    端末ホストの実行ターゲット（起動の引数の解釈と、終了の要求の受け取り。AppKit 非依存）
+  orbe-terminal-host-launcher/  端末ホストを起動するプロセスの実行ターゲット
   orbe-sound/            通知音の制作ループ CLI（dev 専用・非同梱）
 ```
 
