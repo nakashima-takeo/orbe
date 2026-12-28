@@ -50,4 +50,59 @@ final class HostTerminalConnectionTests: OrbeTestCase {
     XCTAssertEqual(shown.get().suffix(2), [.screenEnd, .exited(exit)])
     XCTAssertFalse(events.contains(.disconnected))
   }
+
+  func testOnlyTheLatestSettingsAreSentAndTheyComeFirst() throws {
+    let connection = HostTerminalConnection()
+    let (first, abandoned) = connectedPair()
+    try launch(connection, over: first)
+    connection.apply(settings(foreground: 1))
+    connection.setVisible(false)
+    XCTAssertTrue(connection.abandonLaunch())
+    let (second, launched) = connectedPair()
+    try launch(connection, over: second)
+    launched.send(.attached)
+    pumpMain(until: { launched.requests.contains(.setVisible(false)) }, "溜めた操作が届く")
+    XCTAssertFalse(
+      launched.requests.contains(.apply(settings(foreground: 1))), "起動の要求より古い設定に戻している")
+
+    let reopened = HostTerminalConnection()
+    let (third, opened) = connectedPair()
+    reopened.open(Self.id, settings: settings(foreground: 2), isVisible: true, over: third)
+    reopened.apply(settings(foreground: 3))
+    reopened.apply(settings(foreground: 4))
+    opened.send(.attached)
+    pumpMain(until: { opened.requests.contains(.setVisible(true)) }, "溜めた操作が届く")
+    reopened.apply(settings(foreground: 5))
+    pumpMain(until: { opened.requests.last == .apply(settings(foreground: 5)) }, "結び付いた後の設定")
+    XCTAssertEqual(
+      opened.requests,
+      [
+        .open(Self.id), .apply(settings(foreground: 4)), .setVisible(true),
+        .apply(settings(foreground: 5)),
+      ])
+    withExtendedLifetime(abandoned) {}
+  }
+
+  func testTheScreenIsRequestedAfterTheSettingsHoweverSoonTheHostAnswers() throws {
+    let settings = settings(foreground: 1)
+    let expected: [ScreenMessage] = [
+      .open(Self.id), .apply(settings), .setVisible(true),
+      .requestScreen(size: nil, encoding: .vt),
+    ]
+    for _ in 1...200 {
+      let connection = HostTerminalConnection()
+      connection.startScreen { [unowned connection] message in
+        if message == .attached { connection.requestScreen(size: nil) }
+      }
+      let (descriptor, host) = connectedPair()
+      host.send(.attached)
+      nextTurn()
+
+      connection.open(Self.id, settings: settings, isVisible: true, over: descriptor)
+
+      pumpMain(until: { host.requests.count == expected.count }, "\(host.requests)")
+      guard host.requests == expected else { return XCTFail("\(host.requests)") }
+      connection.close()
+    }
+  }
 }

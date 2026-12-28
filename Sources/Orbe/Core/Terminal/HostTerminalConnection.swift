@@ -44,6 +44,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   private var attempt = 0
   private var readableEncoding = ScreenEncoding.vt
   private var requestsBeforeAttach: [Request]? = []
+  private var settingsBeforeAttach: TerminalSettings?
   private var kept: Data?
   private var isKeptSent = false
   private var isShellAtPrompt = false
@@ -65,6 +66,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     }
     // 応答を待って送ると、その前に Orbe が落ちたときに、値の無いシェルが端末ホストに残る。
     let keptFrames = lock.withLock {
+      settingsBeforeAttach = nil
       isKeptSent = true
       return kept.map { ScreenMessage.keep($0).frames } ?? []
     }
@@ -75,22 +77,30 @@ final class HostTerminalConnection: @unchecked Sendable {
     _ id: TerminalID, settings: TerminalSettings, isVisible: Bool, over descriptor: Int32
   ) {
     lock.withLock {
-      requestsBeforeAttach = []
+      settingsBeforeAttach = settings
+      requestsBeforeAttach = [{ _ in .setVisible(isVisible) }]
       isKeptSent = false
     }
     connect(descriptor, sending: ScreenMessage.open(id).frames)
-    apply(settings)
-    setVisible(isVisible)
   }
 
   func write(_ input: [UInt8]) { send { _ in .input(input) } }
   func resize(_ size: TerminalSize) { send { _ in .resize(size) } }
-  func apply(_ settings: TerminalSettings) { send { _ in .apply(settings) } }
   func setVisible(_ isVisible: Bool) { send { _ in .setVisible(isVisible) } }
   func clear() { send { _ in .clear } }
   func reset() { send { _ in .reset } }
   func stop() { send { _ in .stop } }
   func readText(scrollback: Bool) { send { _ in .readText(scrollback: scrollback) } }
+
+  func apply(_ settings: TerminalSettings) {
+    lock.withLock {
+      if requestsBeforeAttach == nil {
+        socket?.send(ScreenMessage.apply(settings).frames)
+      } else {
+        settingsBeforeAttach = settings
+      }
+    }
+  }
 
   func keep(_ value: Data) {
     lock.withLock {
@@ -195,7 +205,10 @@ final class HostTerminalConnection: @unchecked Sendable {
     }
   }
 
+  // 設定は、画面を求める操作より先に送る。VT 形式の書き出しは、送る時点の設定との差で作られる。
   private func sendRequestsBeforeAttach() {
+    if let settingsBeforeAttach { socket?.send(ScreenMessage.apply(settingsBeforeAttach).frames) }
+    settingsBeforeAttach = nil
     requestsBeforeAttach?.forEach { socket?.send($0(readableEncoding).frames) }
     requestsBeforeAttach = nil
   }
