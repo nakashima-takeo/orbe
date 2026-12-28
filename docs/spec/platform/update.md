@@ -1,7 +1,7 @@
 ---
 title: アプリ内アップデート
 description: Sparkle 2 によるサイレント確認 → 自動DL＋署名検証 → 再起動待ちトースト → 終了時 or 即時適用。UI は自前 3 面で標準 Sparkle UI は不使用
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # アプリ内アップデート
@@ -48,8 +48,10 @@ App メニューに「更新を確認…」があり、設定の「今すぐ確�
 |---|---|
 | `PATH` の先頭、`ORBE_MCP_BIN`、`ORBE_REPORT_BIN` | `.app` の中の `Contents/Resources/bin/` という場所と、ファイル名 |
 | `ORBE_SOCK`、`ORBE_TAB`、`ORBE_SHELL_ID`、`ORBE_BUNDLE_ID` | `control.sock` と、同じフォルダーの `report.sock` の場所、変数の名前と意味 |
+| エージェントが読み込んだ hook と MCP サーバーの設定 | 起動引数の形 `orbe-report <agent> <state>` と `orbe-mcp [codex]`、それぞれの値の意味 |
 | 動いている `orbe-mcp` | 動詞・引数・応答の項目。消さず、名前を変えない。知らない引数は拒否するので、引数を消すと、前の版からの呼び出しが失敗する |
 | 読み込み済みの補完の関数 | `completion_update`・`completion_end`・`completion_accept` の引数と応答 |
+| zsh を通さずに起動したエージェントのタブの `ORBE_USER_ZDOTDIR` | 変数の名前と、利用者の `ZDOTDIR` という意味。タブの中で zsh を起動すると、新しい版の `.zshenv` が読む |
 | `ZDOTDIR`、`TERMINFO` など、`.app` の中を指すもの | `Contents/Resources/` の中の `zsh`・`terminfo`・`ghostty` の場所 |
 
 新しい版が増やした環境変数は、前の版で開いたタブには無い。無くても動くようにする。
