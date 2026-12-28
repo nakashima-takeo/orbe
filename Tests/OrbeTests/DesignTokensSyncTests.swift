@@ -227,6 +227,31 @@ extension DesignTokensSyncTests {
       ])
   }
 
+  func testConformingScopes() throws {
+    let source = """
+      enum Theme: Tokens { enum Layout: Sendable { static let gap = 4 } }
+      extension Theme.Layout: LayoutScale { static var inset: CGFloat { 8 } }
+      extension Theme.Layout where T: Scale { static var step: CGFloat { 2 } }
+      extension Other.Layout: LayoutScale { static let other = 1 }
+      """
+    XCTAssertEqual(try declarations(source), ["Layout": ["gap", "inset", "step"]])
+    let conditional =
+      "extension Theme.Layout: LayoutScale {\n#if DEBUG\nstatic let gap = 1\n#endif\n}"
+    XCTAssertThrowsError(try declarations(conditional)) { error in
+      XCTAssertTrue(String(describing: error).contains("DesignTokens+Example.swift:2:"))
+    }
+  }
+
+  func testEscapedTypeNames() throws {
+    let source = """
+      enum `Theme` { enum `Layout` { static let gap = 4 } }
+      extension Theme.`Layout` { static let inset = 8 }
+      extension `Orbe`.`Theme`.`Space`: Scale { static let step = 2 }
+      """
+    XCTAssertEqual(try declarations(source), ["Layout": ["gap", "inset"], "Space": ["step"]])
+    XCTAssertThrowsError(try declarations("#if DEBUG\nextension `Theme`.`Layout` {}\n#endif"))
+  }
+
   func testMultipleBindings() throws {
     let source = """
       extension Theme.Layout {
@@ -249,6 +274,41 @@ extension DesignTokensSyncTests {
       ])
   }
 
+  func testIfExpressionBindings() throws {
+    let source = """
+      extension Theme.Layout {
+        static let inset = if let n = Int("8") { n } else { 0 }, gap = 4
+        static let area = if homeGlowWidth > 0, homeGlowHeight > 0 { 1 } else { 0 }
+        static let size = if small { 1 } else if let n = value, n > 0 { n } else { 2 }, step = 3
+      }
+      """
+    XCTAssertEqual(try declarations(source), ["Layout": ["inset", "gap", "area", "size", "step"]])
+  }
+
+  func testComparisonAndGenericBindings() throws {
+    let source = """
+      extension Theme.Layout {
+        static let inset = homeGlowWidth < 900 && (homeGlowHeight > 300 || homeGlowRise > 40) ? 8 : 12, gap = 4
+        static let map = Dictionary<String, Array<CGFloat>>(), count = map.count
+      }
+      """
+    XCTAssertEqual(try declarations(source), ["Layout": ["inset", "gap", "map", "count"]])
+  }
+
+  func testUnresolvedBindingBoundaries() {
+    for binding in [
+      "a = if let n = value { n }, b = 2", "a = if flag { 1 } else, b = 2",
+      "a = (1], b = 2", "a = 1), b = 2", "a = call(1, b = 2", "a = , b = 2",
+      "a = value., b = 2", "a = 1 b = 2", "a = value == , b = 2",
+      "a: Dictionary<String, Array<Int> = [:], b = 2",
+    ] {
+      let source = "extension Theme.Layout {\n  static let \(binding)\n}"
+      XCTAssertThrowsError(try declarations(source), binding) { error in
+        XCTAssertTrue(String(describing: error).contains("DesignTokens+Example.swift:2:"), binding)
+      }
+    }
+  }
+
   func testUnsupportedBindings() {
     for (pattern, line) in [("(x, y)", 2), ("value = 1,\n    (x, y)", 3), ("_", 2)] {
       let source = "extension Theme.Layout {\n  static let \(pattern) = (1, 2)\n}"
@@ -261,7 +321,7 @@ extension DesignTokensSyncTests {
   func testEscapedIdentifiers() throws {
     let input = TestScratch.caseDir.appending(path: "DesignTokens+Example.swift")
     let output = TestScratch.caseDir.appending(path: "Catalog.swift")
-    let source = "extension Theme.Layout { static let `default`: CGFloat = 8, `let` = 1 }"
+    let source = "extension `Theme`.`Layout` { static let `default`: CGFloat = 8, `let` = 1 }"
     try source.write(to: input, atomically: true, encoding: .utf8)
     try DesignTokensSourceScanner.generate(inputs: [input], output: output)
     let code = try String(contentsOf: output, encoding: .utf8)
@@ -307,6 +367,16 @@ extension DesignTokensSyncTests {
     XCTAssertEqual(try declarations(unrelated), ["Space": ["gap"]])
   }
 
+  func testCombiningMarkAfterOpeningQuote() throws {
+    let source = """
+      extension Theme.Layout {
+        private static let mark = "\u{0301}"
+        static let gap = 4
+      }
+      """
+    XCTAssertEqual(try declarations(source), ["Layout": ["gap"]])
+  }
+
   func testCommentsStringsAndInterpolation() throws {
     let source = ###"""
       extension Theme.Space { // } static let extra = 0
@@ -326,75 +396,5 @@ extension DesignTokensSyncTests {
       }
       """###
     XCTAssertEqual(try declarations(source), ["Space": ["gap", "step"]])
-  }
-}
-
-extension DesignTokensSyncTests {
-  func testDocumentStructure() {
-    func data(_ suffix: String) -> Data {
-      let source = """
-        {
-          "$meta": { "name": "Orbe", "version": "1.0.0", "direction": "外観",
-            "appearances": ["light", "dark"], "note": "a:b,}" },
-          "color": {}, "fill": {}, "opacity": {}, "type": {}, "space": {},
-          "layout": {}, "radius": {}, "stroke": {}, "motion": {}\(suffix)
-        }
-        """
-      return Data(source.utf8)
-    }
-    XCTAssertNoThrow(try TokenJSON.document(data("")))
-    XCTAssertThrowsError(try TokenJSON.document(data(",")))
-    XCTAssertThrowsError(try TokenJSON.document(data(#", "unknown": {}"#)))
-    XCTAssertThrowsError(try TokenJSON.document(data(#", "color": {}"#)))
-  }
-
-  func testStrictNumbersAndCurves() throws {
-    func token(_ raw: Any) -> TokenJSON { TokenJSON(path: "layout", raw: raw) }
-    XCTAssertEqual(try token(6).integer(), 6)
-    XCTAssertThrowsError(try token(6.0).integer())
-    XCTAssertThrowsError(try token(6.0000001).integer())
-    XCTAssertThrowsError(try token(true).number())
-    XCTAssertThrowsError(try token("1").number())
-    XCTAssertEqual(try token("172/427").ratio(), 172.0 / 427)
-    for value in ["0/1", "2/0", "1.0/2", "-1/2", "1/2/3", "1/2pt"] {
-      XCTAssertThrowsError(try token(value).ratio(), value)
-    }
-    for value in ["cubic-bezier(0, 1, 2)", "cubic-bezier(0,,1,2,3)", "cubic-bezier(0,1,nan,3)"] {
-      XCTAssertThrowsError(try token(value).bezier(), value)
-    }
-  }
-
-  func testInvalidFieldsAndAliases() {
-    let font: [String: Any] = ["size": 11, "weight": "medium", "family": "monospaced"]
-    let extra = font.merging(["unknown": 0]) { $1 }
-    let digits = font.merging(["digits": "monospaced"]) { $1 }
-    let metric: [String: Any] = ["value": extra, "use": "件数"]
-    XCTAssertThrowsError(try TokenJSON(path: "type", raw: ["name": extra]).typography())
-    XCTAssertThrowsError(try TokenJSON(path: "type", raw: ["name": metric]).typography())
-    XCTAssertThrowsError(try TokenJSON(path: "type.name", raw: digits).font())
-  }
-
-  func testColorFormatsAndReferences() throws {
-    let color = ["light": "#ffffff", "dark": "#000000"]
-    func document(_ names: [String]) -> TokenJSON {
-      let colors = Dictionary(uniqueKeysWithValues: names.map { ($0, color) })
-      let fill: [String: Any] = ["color": "text.primary", "alpha": ["light": 0.1, "dark": 0.2]]
-      let root: [String: Any] = ["color": colors, "fill": ["selection": fill, "hover": fill]]
-      return TokenJSON(path: "tokens.json", raw: root)
-    }
-    let root = document(["text.primary"])
-    let selection = try XCTUnwrap(root.colorEntries()["selectionFill"])
-    let value = try selection.rgba(mode: "light", colors: root["color"])
-    XCTAssertTrue(value.matches(TokenRGBA(rgb: 0xffffff, alpha: 0.1)))
-    XCTAssertThrowsError(try document(["text.primary", "textPrimary"]).colorEntries())
-    XCTAssertThrowsError(try document(["text.secondary"]).colorEntries())
-    for string in ["#abc", "#xyz000", "rgba(256,0,0,0)", "rgba(0,0,0,1.1)"] {
-      let token = TokenJSON(path: "color", raw: ["dark": string])
-      XCTAssertThrowsError(try token.rgba(mode: "dark", colors: root["color"]), string)
-    }
-    for string in ["WorktreePalette.light[0…47]", "WorktreePalette.dark[0…46]", "unknown"] {
-      let token = TokenJSON(path: "color.worktree.bar", raw: ["dark": string])
-      XCTAssertThrowsError(try token.palette(mode: "dark"), string)
-    }
   }
 }

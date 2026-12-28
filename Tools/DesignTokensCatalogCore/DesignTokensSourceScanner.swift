@@ -23,7 +23,7 @@ public enum DesignTokensSourceScanner {
   }
 
   public static func declarations(in source: String, file: String) throws -> [String: [String]] {
-    var lexer = Lexer(input: source[...], file: file)
+    var lexer = Lexer(input: source.unicodeScalars[...], file: file)
     var tokens: [Substring] = []
     while let token = try lexer.next() { tokens.append(token) }
 
@@ -51,7 +51,8 @@ public enum DesignTokensSourceScanner {
         guard case .domain(let domain) = stack.last else { continue }
         let modifiers = Modifiers(before: prefix)
         if modifiers.isStatic && !modifiers.isPrivate {
-          result[domain, default: []] += try bindings(in: tokens[index...], file: file)
+          var parser = BindingParser(rest: tokens[(index + 1)...], declaration: token, file: file)
+          result[domain, default: []] += try parser.names()
         }
       default: break
       }
@@ -80,85 +81,27 @@ public enum DesignTokensSourceScanner {
     }
   }
 
+  private static func identifier(_ spelling: some StringProtocol) -> String {
+    spelling.first == "`" ? String(spelling.dropFirst().dropLast()) : String(spelling)
+  }
+
   private static func scope(for prefix: ArraySlice<Substring>, parent: Scope?) -> Scope {
-    let count: Int
-    let scope: Scope
-    if parent == nil, prefix.suffix(2) == ["enum", "Theme"] {
-      count = 2
-      scope = .theme
+    guard
+      let index = prefix.lastIndex(where: { ["enum", "extension", "{", "}", ";"].contains($0) }),
+      prefix[index] == "enum" || prefix[index] == "extension",
+      !Modifiers(before: prefix[..<index]).isPrivate
+    else { return .other }
+    let path = prefix[(index + 1)...].prefix { $0 != ":" && $0 != "where" }.map(identifier)
+    if prefix[index] == "enum" {
+      if parent == nil, path == ["Theme"] { return .theme }
+      guard case .theme = parent, path.count == 1 else { return .other }
     } else {
-      guard let name = prefix.last, domains.contains(String(name)) else { return .other }
-      switch parent {
-      case .theme where prefix.suffix(2) == ["enum", name]:
-        count = 2
-      case nil where prefix.suffix(4) == ["extension", "Theme", ".", name]:
-        count = 4
-      case nil where prefix.suffix(6) == ["extension", "Orbe", ".", "Theme", ".", name]:
-        count = 6
-      default: return .other
-      }
-      scope = .domain(String(name))
+      let qualifier = path.dropLast()
+      guard parent == nil, qualifier == ["Theme", "."] || qualifier == ["Orbe", ".", "Theme", "."]
+      else { return .other }
     }
-    return Modifiers(before: prefix.dropLast(count)).isPrivate ? .other : scope
-  }
-
-  private static func bindings(in declaration: ArraySlice<Substring>, file: String) throws
-    -> [String]
-  {
-    var rest = declaration
-    var names: [String] = []
-    while let separator = rest.popFirst() {
-      guard let name = rest.first, name != "_", let first = name.first,
-        first.isLetter || first == "_" || first == "`"
-      else {
-        throw Diagnostic(file, rest.first ?? separator, "デザイントークンの束縛には識別子を指定してください。")
-      }
-      names.append(String(name))
-      skipBindingValue(in: &rest)
-      if rest.first != "," { break }
-    }
-    return names
-  }
-
-  private static func skipBindingValue(in rest: inout ArraySlice<Substring>) {
-    var depth = 0
-    var previous = rest.removeFirst()
-    while let token = rest.first {
-      if depth == 0 {
-        switch token {
-        case ",", ";", "}": return
-        case "let", "var", "func", "typealias", "case", "enum", "struct", "class", "subscript",
-          "init":
-          if previous != "." { return }
-        case "<":
-          if let end = genericEnd(in: rest) {
-            rest = rest[end...]
-          }
-        default: break
-        }
-      }
-      switch token {
-      case "(", "[", "{": depth += 1
-      case ")", "]", "}": depth -= 1
-      default: break
-      }
-      previous = rest.removeFirst()
-    }
-  }
-
-  private static func genericEnd(in tokens: ArraySlice<Substring>) -> Int? {
-    var depth = 0
-    for index in tokens.indices {
-      switch tokens[index] {
-      case "<": depth += 1
-      case ">":
-        depth -= 1
-        if depth == 0 { return index }
-      case "=", ";", "{", "}", "let", "var": return nil
-      default: break
-      }
-    }
-    return nil
+    guard let name = path.last, domains.contains(name) else { return .other }
+    return .domain(name)
   }
 
   public static func generate(inputs: [URL], output: URL) throws {
@@ -178,7 +121,7 @@ public enum DesignTokensSourceScanner {
         calls.append("    entries.append(contentsOf: \(function)())")
         code += "  private static func \(function)() -> \(type) {\n    var entries: \(type) = []\n"
         for spelling in names {
-          let name = spelling.first == "`" ? String(spelling.dropFirst().dropLast()) : spelling
+          let name = identifier(spelling)
           let value = "\(domain)TokenValue.wrap(Theme.\(domain).\(spelling))"
           code += "    entries.append(DesignTokenCatalogEntry(name: \(String(reflecting: name)), "
           code += "file: \(String(reflecting: file.file)), value: \(value)))\n"
@@ -192,6 +135,156 @@ public enum DesignTokensSourceScanner {
   }
 }
 
+private struct BindingParser {
+  var rest: ArraySlice<Substring>
+  let declaration: Substring
+  let file: String
+
+  private var invalid: Diagnostic {
+    Diagnostic(file, declaration, "デザイントークンの束縛または初期化式の範囲を特定できません。")
+  }
+
+  private static let boundaries: Set<Substring> = [
+    ",", ";", "}", "let", "var", "func", "typealias", "case", "enum", "struct", "class",
+    "subscript", "init", "static", "private", "fileprivate", "internal", "public", "package",
+    "nonisolated", "@", "#if", "#elseif", "#else", "#endif",
+  ]
+
+  mutating func names() throws -> [String] {
+    var names: [String] = []
+    repeat {
+      guard let name = rest.first, name != "_", isIdentifier(name) else {
+        throw Diagnostic(file, rest.first ?? declaration, "デザイントークンの束縛には識別子を指定してください。")
+      }
+      let binding = rest
+      names.append(String(rest.removeFirst()))
+      let typed = consume(":")
+      if typed && !consumeType() { throw invalid }
+      if consume("=") {
+        try skipInitializer()
+      } else if typed, rest.first == "{" {
+        try advance()
+      } else if !typed {
+        throw invalid
+      }
+      guard let next = rest.first, Self.boundaries.contains(next) else { throw invalid }
+      if next != "," && next != ";" && next != "}" {
+        let end = binding[rest.startIndex - 1].endIndex
+        guard next.base[end..<next.startIndex].contains(where: \.isNewline) else { throw invalid }
+      }
+    } while consume(",")
+    return names
+  }
+
+  private func isIdentifier(_ token: Substring) -> Bool {
+    guard let first = token.unicodeScalars.first else { return false }
+    return first.properties.isXIDStart || first == "_" || first == "`"
+  }
+
+  private mutating func consume(_ token: Substring) -> Bool {
+    guard rest.first == token else { return false }
+    rest.removeFirst()
+    return true
+  }
+
+  private mutating func skipInitializer() throws {
+    if rest.first == "if" {
+      try skipIfExpression()
+      return
+    }
+    var previous: Substring?
+    while let token = rest.first {
+      let member = previous == "." && isIdentifier(token)
+      if !member && Self.boundaries.contains(token) { break }
+      if !member && (token == "if" || token == "else" || token == "=") { throw invalid }
+      previous = try advance()
+      if isIdentifier(token), let angle = rest.first, angle == "<",
+        token.endIndex == angle.startIndex
+      {
+        consumeSpecialization()
+      }
+    }
+    guard let previous, let first = previous.unicodeScalars.first,
+      isIdentifier(previous) || first.properties.numericType != nil
+        || first == "\"" || first == "#" || [")", "]", "}", "!"].contains(previous)
+    else { throw invalid }
+  }
+
+  private mutating func skipIfExpression() throws {
+    while consume("if") {
+      var previous: Substring?
+      while let token = rest.first, token != "{" {
+        guard ![";", "else", "static", "if"].contains(token) else { throw invalid }
+        if token == ",", previous == nil || previous == "," { throw invalid }
+        previous = try advance()
+      }
+      guard let previous, previous != ",", previous != "=", rest.first == "{" else { throw invalid }
+      try advance()
+      guard consume("else") else { throw invalid }
+    }
+    guard rest.first == "{" else { throw invalid }
+    try advance()
+  }
+
+  @discardableResult
+  private mutating func advance() throws -> Substring {
+    var closing: [Substring] = []
+    while let token = rest.popFirst() {
+      switch token {
+      case "(": closing.append(")")
+      case "[": closing.append("]")
+      case "{": closing.append("}")
+      case ")", "]", "}":
+        guard closing.popLast() == token else { throw invalid }
+      default: break
+      }
+      if closing.isEmpty { return token }
+    }
+    throw invalid
+  }
+
+  private mutating func consumeSpecialization() {
+    var candidate = self
+    guard candidate.consumeTypeArguments(), let next = candidate.rest.first,
+      [".", "(", "[", "{", "?", "!", ",", ";", "}"].contains(next)
+    else { return }
+    rest = candidate.rest
+  }
+
+  private mutating func consumeTypeArguments() -> Bool {
+    guard consume("<") else { return false }
+    repeat {
+      guard consumeType() else { return false }
+    } while consume(",")
+    return consume(">")
+  }
+
+  private mutating func consumeTupleElements() -> Bool {
+    if consume(")") { return true }
+    repeat {
+      if let label = rest.first, isIdentifier(label), rest.dropFirst().first == ":" {
+        rest.removeFirst(2)
+      }
+      guard consumeType() else { return false }
+    } while consume(",")
+    return consume(")")
+  }
+
+  private mutating func consumeType() -> Bool {
+    if consume("[") {
+      return consumeType() && (!consume(":") || consumeType()) && consume("]")
+    }
+    if consume("(") {
+      return consumeTupleElements() && (!consume("->") || consumeType())
+    }
+    repeat {
+      guard let name = rest.popFirst(), isIdentifier(name) else { return false }
+      if rest.first == "<" && !consumeTypeArguments() { return false }
+    } while consume(".")
+    return true
+  }
+}
+
 private struct Diagnostic: Error, CustomStringConvertible {
   let description: String
 
@@ -202,44 +295,49 @@ private struct Diagnostic: Error, CustomStringConvertible {
 }
 
 private struct Lexer {
-  var input: Substring
+  var input: String.UnicodeScalarView.SubSequence
   let file: String
 
   mutating func next() throws -> Substring? {
     while let first = input.first {
-      if first.isWhitespace {
+      if first.properties.isWhitespace {
         input.removeFirst()
       } else if consume("//") {
-        input = input.drop { !$0.isNewline }
+        input = input.drop { !CharacterSet.newlines.contains($0) }
       } else if consume("/*") {
-        skipBlockComment()
-      } else if first == "\"" || (first == "#" && input.drop(while: { $0 == "#" }).first == "\"") {
-        try skipString()
+        try skipBlockComment()
       } else {
-        let start = input.startIndex
-        if consume("`") {
-          input = input.drop { $0 != "`" && !$0.isNewline }
+        let start = input
+        if first == "\"" || (first == "#" && input.drop(while: { $0 == "#" }).first == "\"") {
+          try skipString()
+        } else if consume("`") {
+          input = input.drop { $0 != "`" && !CharacterSet.newlines.contains($0) }
           guard consume("`") else {
-            throw Diagnostic(file, input.base[start...], "識別子のバッククォートが閉じていません。")
+            throw Diagnostic(file, Substring(start), "識別子のバッククォートが閉じていません。")
           }
-        } else if !consume("->") {
+        } else if !consumeOperator() {
           if first == "#" { input.removeFirst() }
-          input = input.drop { $0 == "_" || $0.isLetter || $0.isNumber }
-          if input.startIndex == start { input.removeFirst() }
+          input = input.drop { $0.properties.isXIDContinue }
+          if input.startIndex == start.startIndex { input.removeFirst() }
         }
-        return input.base[start..<input.startIndex]
+        return Substring(start[..<input.startIndex])
       }
     }
     return nil
   }
 
   private mutating func consume(_ prefix: String) -> Bool {
-    guard input.hasPrefix(prefix) else { return false }
-    input = input.dropFirst(prefix.count)
+    guard input.starts(with: prefix.unicodeScalars) else { return false }
+    input = input.dropFirst(prefix.unicodeScalars.count)
     return true
   }
 
-  private mutating func skipBlockComment() {
+  private mutating func consumeOperator() -> Bool {
+    consume("->") || consume("==") || consume("!=") || consume("<=") || consume(">=")
+  }
+
+  private mutating func skipBlockComment() throws {
+    let start = input
     var depth = 1
     while !input.isEmpty && depth > 0 {
       if consume("/*") {
@@ -250,9 +348,11 @@ private struct Lexer {
         input.removeFirst()
       }
     }
+    if depth > 0 { throw Diagnostic(file, Substring(start), "ブロックコメントが閉じていません。") }
   }
 
   private mutating func skipString() throws {
+    let start = input
     let hashes = String(input.prefix { $0 == "#" })
     input = input.dropFirst(hashes.count)
     guard consume("\"") else { return }
@@ -270,6 +370,7 @@ private struct Lexer {
         input.removeFirst()
       }
     }
+    throw Diagnostic(file, Substring(start), "文字列リテラルが閉じていません。")
   }
 
   private mutating func skipInterpolation() throws {

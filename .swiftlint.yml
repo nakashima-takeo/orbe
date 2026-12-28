@@ -33,7 +33,7 @@ custom_rules:
     name: "デザイントークンの定義場所"
     included: ".*/Sources/.*\\.swift"
     excluded: ".*/Sources/Orbe/DesignSystem/DesignTokens(?:\\+(?!(?:Glass|SwiftUI|HarnessTextMetrics)\\.swift$)[^/]+)?\\.swift$"
-    regex: "\\bextension\\s+(?:Orbe\\s*\\.\\s*)?Theme\\s*\\.\\s*(?:Color|Typography|Opacity|Space|Radius|Layout|Stroke|Motion)\\b"
+    regex: "\\bextension\\s+(?:`?Orbe`?\\s*\\.\\s*)?`?Theme`?\\s*\\.\\s*`?(?:Color|Typography|Opacity|Space|Radius|Layout|Stroke|Motion)\\b`?"
     match_kinds: [keyword, identifier, typeidentifier]
     message: "Theme のトークンは Sources/Orbe/DesignSystem/ 内のカタログ対象の DesignTokens ファイルに定義してください。"
     severity: error
