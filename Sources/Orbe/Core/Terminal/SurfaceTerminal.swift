@@ -1,3 +1,15 @@
+import GhosttyKit
+
+final class SurfaceTerminals: TabTerminals {
+  var onLost: ((_ showsNotice: Bool) -> Void)?
+  var needsConfirmQuit: Bool { ghostty_app_needs_confirm_quit(Ghostty.shared.app) }
+
+  func makeTerminal(for tabId: Int) -> any TabTerminal { SurfaceTerminal() }
+
+  // シェルは Orbe が持つ PTY の上で動くので、Orbe の終了とともに終わる。
+  func stopAll() async {}
+}
+
 final class SurfaceTerminal: TabTerminal {
   private enum State {
     case idle
@@ -8,6 +20,8 @@ final class SurfaceTerminal: TabTerminal {
 
   private var state = State.idle
   var onEvent: ((TerminalEvent) -> Void)?
+  var onStatusChange: (() -> Void)?
+  let status = TerminalStatus.available
 
   private var surface: GhosttySurface? {
     if case .running(let surface) = state { return surface }
@@ -37,6 +51,8 @@ final class SurfaceTerminal: TabTerminal {
     state = .running(surface)
     return surface
   }
+
+  func recover() {}
 
   func close() { state = .closed }
 }

@@ -11,7 +11,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   let tabIds: TabIdSequence
   let harnessRuntime: HarnessRuntime
   let harnessResumeConnector: HarnessResumeConnector?
-  let makeTerminal: () -> any TabTerminal
+  let terminals: any TabTerminals
   weak var pendingAdapterRetryTab: WorkspaceTab?
   weak var lastExposedHarnessTab: WorkspaceTab?
   weak var shownHomeStream: HarnessStreamModel?
@@ -70,11 +70,11 @@ final class WindowController: NSObject, NSWindowDelegate {
 
   init(
     window: OrbeWindow = OrbeWindow(), harnessResumeConnector: HarnessResumeConnector? = nil,
-    makeTerminal: @escaping () -> any TabTerminal = { SurfaceTerminal() }
+    terminals: any TabTerminals = SurfaceTerminals()
   ) {
     self.window = window
     self.harnessResumeConnector = harnessResumeConnector
-    self.makeTerminal = makeTerminal
+    self.terminals = terminals
     let persistedOutcome = WorkspacePersistence.loadOutcome()
     tabIds = TabIdSequence(
       file: WorkspacePersistence.fileURL?.deletingLastPathComponent()

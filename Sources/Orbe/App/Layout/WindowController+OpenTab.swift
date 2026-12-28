@@ -20,9 +20,10 @@ extension WindowController {
     guard !isTerminatingHarness, workspaces.indices.contains(workspaceIndex) else { return nil }
     let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
     let group = group(for: initialCwd, in: workspaces[workspaceIndex])
+    let id = tabIds.next()
     let tab = wire(
       WorkspaceTab(
-        id: tabIds.next(), cwd: initialCwd, group: group, terminal: makeTerminal(),
+        id: id, cwd: initialCwd, group: group, terminal: terminals.makeTerminal(for: id),
         command: command, env: env, openedByJob: openedByJob))
     return place(tab, workspaceIndex: workspaceIndex, selection: selection)
   }
