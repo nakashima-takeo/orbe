@@ -1,7 +1,18 @@
 import Foundation
 
-final class ShellPATH {
-  nonisolated(unsafe) static var shared = ShellPATH()
+protocol ShellPATHProviding: AnyObject {
+  func start()
+  func value(wait: ShellPATH.Wait) -> String
+}
+
+extension ShellPATHProviding {
+  func value(wait: ShellPATH.Wait = .bounded) -> String {
+    value(wait: wait)
+  }
+}
+
+final class ShellPATH: ShellPATHProviding {
+  nonisolated(unsafe) static var shared: any ShellPATHProviding = ShellPATH()
 
   nonisolated(unsafe) static var knownPathsOverride: [String]?
 
@@ -34,21 +45,11 @@ final class ShellPATH {
 
   init(
     probe: @escaping () -> String? = { ShellPATH.probeLoginShell() },
-    clock: WaitClock = .wall,
-    stateFileURL: URL? = AppStatePersistence.fileURL
+    clock: WaitClock = .wall
   ) {
     self.probe = probe
     self.clock = clock
-    self.stateFileURL = stateFileURL
-  }
-
-  init(fixed loginPATH: String) {
-    self.probe = { loginPATH }
-    self.clock = .wall
-    self.stateFileURL = nil
-    self.loginPATH = Self.sanitize(loginPATH)
-    self.probeSettled = true
-    self.diskChecked = true
+    self.stateFileURL = AppStatePersistence.fileURL
   }
 
   func start() {

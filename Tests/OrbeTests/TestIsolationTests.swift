@@ -342,6 +342,9 @@ final class TestIsolationTests: OrbeTestCase {
 extension TestIsolationTests {
   func testDefaultShellPATHReturnsFixedValueWithoutTouchingAppState() throws {
     let url = try appStateFile()
+    XCTAssertTrue(
+      ShellPATH.shared is FixedShellPATH,
+      "ShellPATH は毎テストの固定実装へ差し替えられている")
     XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "前提: app-state.json は未作成")
 
     XCTAssertEqual(ShellPATH.shared.value(), "/usr/bin:/bin:/usr/sbin:/sbin")

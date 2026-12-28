@@ -193,7 +193,7 @@ enum TestIsolation {
     HomeFolder.urlOverride = dir.appendingPathComponent(
       "home", isDirectory: true)
 
-    ShellPATH.shared = ShellPATH(fixed: "/usr/bin:/bin")
+    ShellPATH.shared = FixedShellPATH("/usr/bin:/bin")
     ShellPATH.knownPathsOverride = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
     try? FileManager.default.removeItem(at: ghConfigDir)
     try? FileManager.default.createDirectory(at: ghConfigDir, withIntermediateDirectories: true)
@@ -313,5 +313,19 @@ final class FakeUpdateBackend: UpdateBackend {
 
   func checkForUpdates() {
     checkForUpdatesCount += 1
+  }
+}
+
+final class FixedShellPATH: ShellPATHProviding {
+  private let loginPATH: String?
+
+  init(_ loginPATH: String) {
+    self.loginPATH = ShellPATH.sanitize(loginPATH)
+  }
+
+  func start() {}
+
+  func value(wait: ShellPATH.Wait) -> String {
+    ShellPATH.compose(login: loginPATH)
   }
 }

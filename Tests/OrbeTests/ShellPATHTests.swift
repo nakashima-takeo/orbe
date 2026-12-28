@@ -103,6 +103,7 @@ final class ShellPATHTests: OrbeTestCase {
   func testDelayedProbeFromPreviousStateFileDoesNotOverwriteCurrentStateFile() {
     let previousURL = TestScratch.caseDir.appendingPathComponent("previous-app-state.json")
     let currentURL = AppStatePersistence.fileURL
+    let clock = ManualClock()
     let entered = DispatchSemaphore(value: 0)
     let release = DispatchSemaphore(value: 0)
     defer {
@@ -111,20 +112,28 @@ final class ShellPATHTests: OrbeTestCase {
     }
 
     AppStatePersistence.fileURLOverride = previousURL
-    let stale = ShellPATH(probe: {
-      entered.signal()
-      release.wait()
-      return "/opt/stale/bin:/usr/bin"
-    })
+    let stale = ShellPATH(
+      probe: {
+        entered.signal()
+        release.wait()
+        return "/opt/stale/bin:/usr/bin"
+      }, clock: clock.waits)
     stale.start()
     XCTAssertEqual(entered.wait(timeout: .now() + 5), .success, "前提: 旧ケースの probe が走っている")
 
     AppStatePersistence.fileURLOverride = currentURL
     AppStatePersistence.update { $0.cachedShellPath = "/opt/current/bin:/usr/bin" }
 
+    let settled = value(of: stale, wait: .settled)
+    XCTAssertTrue(
+      awaitSleeper(clock, clock.now + ShellPATH.probeTimeout),
+      "切り替わり前の ShellPATH は現在の app-state.json のキャッシュを読まずに probe 完了を待つ")
+    XCTAssertFalse(settled.isDone)
+
     release.signal()
+    pumpMain(until: { settled.isDone }, "前提: 旧インスタンスの probe 自体は完了している")
     XCTAssertEqual(
-      stale.value(wait: .settled),
+      settled.value,
       ShellPATH.compose(login: "/opt/stale/bin:/usr/bin"),
       "前提: 旧インスタンスの probe 自体は完了している")
     XCTAssertTrue(
