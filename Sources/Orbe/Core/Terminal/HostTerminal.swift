@@ -215,9 +215,9 @@ final class HostTerminal: TabTerminal {
   private var inputHandling: GhosttySurface.InputHandling {
     switch stage {
     case .idle, .awaitingHost: acceptsInput ? .hold : .discard
-    case .detached, .reattaching: .hold
+    case .launching, .detached, .reattaching: .hold
     case .running: needsScreen ? .hold : .pass
-    case .launching, .ended: .pass
+    case .ended: .pass
     case .lost, .launchFailed, .closed: .discard
     }
   }

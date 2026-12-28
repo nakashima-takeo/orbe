@@ -132,4 +132,37 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
 
     XCTAssertFalse(host.requests.contains(.stopHost), "後から始めた試みがつなぐ端末ホストを止めている")
   }
+
+  func testASecondCrashStopsUntilAskedWithoutRunningOldInput() throws {
+    let host = try fakeHost()
+    let screen = screen()
+    connect(screen)
+    let running = launchTerminal(1, in: screen)
+    pumpMain(until: { host.terminals.count == 1 }, "起動を頼む")
+    host.terminals[0].send(.attached)
+    pumpMain(until: { screen.terminals.hasRunningShells }, "起動の応答が届く")
+
+    host.crash()
+    pumpMain(until: { !screen.losses.isEmpty }, "端末が失われたことが届く")
+    XCTAssertEqual(running.status, .lost)
+    waitUntilConnected(screen)
+    let waiting = launchTerminal(2, in: screen)
+    pumpMain(until: { host.terminals.count == 2 }, "開き直した端末ホストに、起動を頼む")
+    waiting.paste("old\n")
+    host.crash()
+    pumpMain(until: { screen.terminals.hostState == .stopped }, "続けて落ちると、停止にとどまる")
+
+    XCTAssertEqual(waiting.status, .hostStopped)
+    XCTAssertEqual(screen.losses, [true], "起動の応答が無い端末を、失われたとみなしている")
+    XCTAssertEqual(screen.listings, 2, "つないでいないのに、一覧が届いたことにしている")
+
+    waiting.recover()
+    pumpMain(until: { host.terminals.count == 3 }, "開き直すと、起動を頼み直す")
+    let relaunched = host.terminals[2]
+    waiting.paste("new\n")
+    XCTAssertTrue(holds(for: 0.1) { relaunched.input.isEmpty }, "起動の応答より前に、入力を送っている")
+    relaunched.send(.attached)
+    pumpMain(until: { relaunched.input.contains("new") }, "開き直した後の入力が届く")
+    XCTAssertEqual(relaunched.input, "new\r", "停止する前の入力が実行される")
+  }
 }
