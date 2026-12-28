@@ -72,7 +72,7 @@ final class MetalSurfaceStack: SurfaceStack {
   var isClosed = false
   private(set) lazy var place = SurfacePlace(stack: self)
 
-  init(style: TextSurfaceStyle, overview: StackOverview, pasteboard: NSPasteboard = .general) {
+  init(style: TextSurfaceStyle, overview: StackOverview, pasteboard: NSPasteboard) {
     self.style = style
     self.overview = overview
     self.pasteboard = pasteboard

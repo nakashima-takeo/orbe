@@ -110,7 +110,7 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     return text.substring(NSRange(location: 0, length: text.length))
   }
 
-  private func clipboard(_ scene: Scene) -> String? {
+  private var clipboard: String? {
     AppPasteboard.current.string(forType: .string)
   }
 
@@ -125,7 +125,7 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
       site.editor.state.cursors.primary.selection, NSRange(location: 0, length: field.text.length),
       "⌘A は入力欄の文を全部選ぶ")
     XCTAssertTrue(try press("c", .command, scene))
-    XCTAssertEqual(clipboard(scene), reply, "⌘C は入力欄の選択を写す")
+    XCTAssertEqual(clipboard, reply, "⌘C は入力欄の選択を写す")
     XCTAssertTrue(try press("x", .command, scene))
     XCTAssertEqual(field.string, "", "⌘X は入力欄の選択を切り取る")
     XCTAssertTrue(try press("v", .command, scene))
@@ -154,12 +154,12 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     XCTAssertEqual(scene.surface.primary, .zoneText)
     XCTAssertTrue(try press("a", .command, scene))
     XCTAssertTrue(try press("c", .command, scene))
-    let copied = try XCTUnwrap(clipboard(scene))
+    let copied = try XCTUnwrap(clipboard)
     XCTAssertTrue(copied.hasPrefix("tail だけ見ると"), "⌘A ⌘C はコメントの本文全体を写す: \(copied)")
     XCTAssertTrue(copied.contains("merges(event)"))
     AppPasteboard.current.clearContents()
     XCTAssertEqual(try contextMenu(at: at, choose: .menuCopy, scene), true)
-    XCTAssertEqual(clipboard(scene), copied, "右クリックのコピーは選んだ文を写す")
+    XCTAssertEqual(clipboard, copied, "右クリックのコピーは選んだ文を写す")
     let reply = scene.thread.field.string
     XCTAssertFalse(try press("x", .command, scene))
     XCTAssertFalse(try press("v", .command, scene))
@@ -174,7 +174,7 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     XCTAssertEqual(scene.surface.primary, .body)
     XCTAssertTrue(try press("a", .command, scene))
     XCTAssertTrue(try press("c", .command, scene))
-    XCTAssertEqual(clipboard(scene), Self.source)
+    XCTAssertEqual(clipboard, Self.source)
     XCTAssertTrue(try press("x", .command, scene))
     XCTAssertEqual(documentText(scene), "")
     XCTAssertTrue(try press("v", .command, scene))
@@ -188,7 +188,7 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     let pasted = documentText(scene)
     XCTAssertTrue(try press("a", .command, scene))
     XCTAssertEqual(try contextMenu(at: nil, choose: .menuCopy, scene), true)
-    XCTAssertEqual(clipboard(scene), pasted, "右クリックのコピーは本文の選択を写す")
+    XCTAssertEqual(clipboard, pasted, "右クリックのコピーは本文の選択を写す")
     XCTAssertEqual(documentText(scene), pasted, "コピーは本文を変えない")
     XCTAssertEqual(try contextMenu(at: nil, choose: .menuCut, scene), true)
     XCTAssertEqual(documentText(scene), "", "右クリックのカットは本文の選択を切り取る")

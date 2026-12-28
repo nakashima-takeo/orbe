@@ -121,6 +121,11 @@ final class SurfaceStackTests: EngineTestCase {
     opened.surface.selectedRange = NSRange(location: 0, length: 5)
     opened.surface.placed.view.copy(nil)
     XCTAssertEqual(opened.stack.pasteboard.string(forType: .string), "hello")
+    let reused = privatePasteboard(opened)
+    XCTAssertTrue(
+      reused === opened.stack.pasteboard, "privatePasteboard は stack の隔離 pasteboard を再利用する")
+    XCTAssertTrue(reused === opened.surface.placed.view.pasteboard)
+    XCTAssertNil(reused.string(forType: .string), "再利用前に内容を消す")
   }
 
   private static func leftHalf(of shot: PixelShot, y: Range<Double>) -> [UInt8] {

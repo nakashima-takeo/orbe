@@ -104,8 +104,7 @@ final class SurfacePlace {
 
   var view: MetalTextView {
     if let loadedView { return loadedView }
-    let view = MetalTextView()
-    view.pasteboard = stack.pasteboard
+    let view = MetalTextView(pasteboard: stack.pasteboard)
     loadedView = view
     view.place = self
     return view

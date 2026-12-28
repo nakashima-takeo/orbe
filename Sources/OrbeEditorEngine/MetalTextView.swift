@@ -18,7 +18,7 @@ final class MetalTextView: TextSurfaceInputView {
     get { place?.keySurface?.bodySite.inputContext }
     set { place?.keySurface?.bodySite.inputContext = newValue }
   }
-  var pasteboard = NSPasteboard.general
+  var pasteboard: NSPasteboard
   var draggedText: (surface: MetalTextSurface, range: NSRange)?
   var dropScrollTime: CFTimeInterval?
   var shownDrop: Int?
@@ -33,7 +33,8 @@ final class MetalTextView: TextSurfaceInputView {
   private(set) var skipsFocuslessHit = false
   @MainActor private static var registeredServices = false
 
-  init() {
+  init(pasteboard: NSPasteboard) {
+    self.pasteboard = pasteboard
     super.init(frame: .zero)
     wantsLayer = true
     layerContentsRedrawPolicy = .never
