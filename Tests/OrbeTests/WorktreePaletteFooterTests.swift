@@ -42,32 +42,51 @@ final class WorktreePaletteFooterTests: OrbeTestCase {
     let cleanEmpty = DesignSceneFixtures.worktreeCleanEmptyModel()
     let cleanFailed = DesignSceneFixtures.worktreeCleanFailureModel()
 
-    let listMin = footerWidth(list, proposed: 1)
-    XCTAssertEqual(
-      footerWidth(cleanList, proposed: 1), listMin, accuracy: 0.5,
-      "選択画面（⌘↵ 付き）の削除ボタンも枠ごと畳まれ余分な間隔を残さない")
-    XCTAssertEqual(
-      footerWidth(cleanRail, proposed: 1), listMin, accuracy: 0.5,
-      "左レール操作中（キー表記なし）の削除ボタンも枠ごと畳まれる")
-    XCTAssertEqual(
-      footerWidth(cleanFailed, proposed: 1), listMin, accuracy: 0.5,
-      "一部失敗画面（↵ 付き）の再試行ボタンも枠ごと畳まれる")
+    for language in Language.allCases {
+      let close = PaletteKeyHint(
+        key: "esc", label: L10n.string(.worktreePaletteHintClose, language)
+      ).font(Font.theme.meta).fixedSize().padding(.horizontal, 14)
+      let closeWidth = NSHostingView(rootView: close).fittingSize.width
+      for model in [cleanList, cleanRail, cleanEmpty] {
+        XCTAssertEqual(
+          footerSize(model, width: 1, language: language).width, closeWidth, accuracy: 0.5,
+          "選択画面の最小幅は閉じる案内と左右の余白のみ")
+      }
+      let listMin = footerSize(list, width: 1, language: language).width
+      XCTAssertGreaterThan(listMin, closeWidth)
+      XCTAssertEqual(
+        footerSize(cleanFailed, width: 1, language: language).width, listMin, accuracy: 0.5,
+        "再試行ボタンを畳んだ一部失敗画面と一覧の最小幅が一致する")
+    }
     XCTAssertGreaterThan(
       naturalFooterSize(cleanList).width, naturalFooterSize(cleanEmpty).width,
       "前提: 十分な幅では削除ボタンが幅を持って表示される")
   }
 
-  func testFooterKeepsNaturalSingleLineHeightAcrossProposedHeights() {
+  func testFooterKeepsNaturalSingleLineHeightAcrossProposedHeights() throws {
+    let stopping = DesignSceneFixtures.worktreeCleanDeletingModel()
+    stopping.clean.cancelRun()
+    let last = DesignSceneFixtures.worktreeCleanFailureModel()
+    let path = try XCTUnwrap(last.clean.failureTargetPath)
+    last.retryClean()
+    last.clean.markRunning(path: path)
     for model in [
       DesignSceneFixtures.worktreePaletteModel(),
       DesignSceneFixtures.worktreeCleanModel(),
+      DesignSceneFixtures.worktreeCleanEmptyModel(),
+      DesignSceneFixtures.worktreeCleanRailModel(),
+      DesignSceneFixtures.worktreeCleanDeletingModel(),
+      stopping, last,
+      DesignSceneFixtures.worktreeCleanFailureModel(),
     ] {
       let natural = naturalFooterSize(model).height
-      XCTAssertGreaterThan(natural, 0)
+      XCTAssertEqual(natural, 33, accuracy: 0.01)
       for proposedHeight: CGFloat in [0, 400] {
-        XCTAssertEqual(
-          footerSize(model, width: 768, height: proposedHeight).height, natural, accuracy: 0.5,
-          "有限幅・提案高 \(proposedHeight) で 1 行の自然高を保つ")
+        for width: CGFloat in [1, 240, 388, 768] {
+          XCTAssertEqual(
+            footerSize(model, width: width, height: proposedHeight).height, 33, accuracy: 0.01,
+            "幅 \(width)・提案高 \(proposedHeight) で 1 行の自然高を保つ")
+        }
         let unconstrainedWidth = NSHostingController(
           rootView: WorktreePaletteFooter(model: model).fixedSize(horizontal: true, vertical: false)
         ).sizeThatFits(in: NSSize(width: 768, height: proposedHeight)).height
@@ -90,14 +109,14 @@ final class WorktreePaletteFooterTests: OrbeTestCase {
     }
   }
 
-  private func footerWidth(_ model: WorktreePaletteModel, proposed: CGFloat) -> CGFloat {
-    footerSize(model, width: proposed, height: 40).width
-  }
-
-  private func footerSize(
-    _ model: WorktreePaletteModel, width: CGFloat, height: CGFloat
+  func footerSize(
+    _ model: WorktreePaletteModel, width: CGFloat, height: CGFloat = 40,
+    language: Language = .systemDefault, displayScale: CGFloat = 1
   ) -> CGSize {
-    NSHostingController(rootView: WorktreePaletteFooter(model: model))
+    let footer = WorktreePaletteFooter(model: model)
+      .environment(\.localization, LocalizationStore(language: language))
+      .environment(\.displayScale, displayScale)
+    return NSHostingController(rootView: footer)
       .sizeThatFits(in: NSSize(width: width, height: height))
   }
 
