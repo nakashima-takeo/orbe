@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import OrbePaths
 import OrbeTerminalWire
 
@@ -6,7 +6,7 @@ import OrbeTerminalWire
 final class TerminalHostLink {
   enum ConnectFailure: Error {
     case notBundled
-    case launchFailed((any Error)?)
+    case launchFailed(reason: String?)
     case notResponding
   }
 
@@ -44,12 +44,12 @@ final class TerminalHostLink {
   }
 
   convenience init(_ paths: TerminalHostPaths, resources: URL?) {
-    let app = resources?.deletingLastPathComponent()
-      .appendingPathComponent("Helpers/OrbeTerminalHost.app", isDirectory: true)
-    let executable = app?.appendingPathComponent(
-      "Contents/MacOS/orbe-terminal-host", isDirectory: false)
+    let helpers = resources?.deletingLastPathComponent()
+      .appendingPathComponent("Helpers", isDirectory: true)
+    let executable = helpers?.appendingPathComponent(
+      "OrbeTerminalHost.app/Contents/MacOS/orbe-terminal-host", isDirectory: false)
     self.init(paths, executable: executable) { arguments throws(ConnectFailure) in
-      try await Self.open(app, arguments: arguments)
+      try await Self.runLauncher(in: helpers, arguments: arguments)
     }
   }
 
@@ -109,7 +109,7 @@ final class TerminalHostLink {
       guard SuspendingClock.now < deadline else { throw timeoutFailure }
       switch launchedHost {
       case nil:
-        guard launches < Self.launchLimit else { throw ConnectFailure.launchFailed(nil) }
+        guard launches < Self.launchLimit else { throw ConnectFailure.launchFailed(reason: nil) }
         launches += 1
         launchHost()
       case .failed(let failure): throw failure
@@ -120,7 +120,7 @@ final class TerminalHostLink {
   }
 
   private var timeoutFailure: ConnectFailure {
-    if case .launching = launchedHost { .launchFailed(nil) } else { .notResponding }
+    if case .launching = launchedHost { .launchFailed(reason: nil) } else { .notResponding }
   }
 
   private func adopt(_ connection: HostConnection) {
@@ -157,24 +157,35 @@ final class TerminalHostLink {
     source.resume()
   }
 
-  private static func open(
-    _ app: URL?, arguments: [String]
+  private static func runLauncher(
+    in helpers: URL?, arguments: [String]
   ) async throws(ConnectFailure) -> pid_t {
-    guard let app, FileManager.default.fileExists(atPath: app.path) else {
-      throw .notBundled
-    }
-    let configuration = NSWorkspace.OpenConfiguration()
-    configuration.arguments = arguments
-    configuration.createsNewApplicationInstance = true
-    configuration.activates = false
-    configuration.addsToRecentItems = false
-    configuration.promptsUserIfNeeded = false
+    let app = helpers?.appendingPathComponent("OrbeTerminalHost.app", isDirectory: true)
+    let launcher = helpers?.appendingPathComponent(
+      "orbe-terminal-host-launcher", isDirectory: false)
+    guard let app, let launcher,
+      [app, launcher].allSatisfy({ FileManager.default.fileExists(atPath: $0.path) })
+    else { throw .notBundled }
+    let process = Process()
+    process.executableURL = launcher
+    process.arguments = [app.path] + arguments
+    let output = Pipe()
+    process.standardOutput = output
     do {
-      return try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
-        .processIdentifier
+      try await withCheckedThrowingContinuation { continuation in
+        process.terminationHandler = { _ in continuation.resume() }
+        do { try process.run() } catch { continuation.resume(throwing: error) }
+      }
     } catch {
-      throw .launchFailed(error)
+      throw .launchFailed(reason: error.localizedDescription)
     }
+    let answer = String(
+      bytes: output.fileHandleForReading.availableData, encoding: .utf8)?
+      .trimmingCharacters(in: .newlines)
+    guard process.terminationStatus == 0, let host = answer.flatMap(pid_t.init) else {
+      throw .launchFailed(reason: answer)
+    }
+    return host
   }
 }
 
