@@ -5,7 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-final class SurfaceTerminalTests: OrbeTestCase {
+final class TabTerminalTests: OrbeTestCase {
   private static let secondsBeyondLaunchFailure = 0.5
 
   override func setUp() {
