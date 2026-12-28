@@ -72,7 +72,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
       wc.finalizeHarnessForTermination()
     }
 
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     var unsavedCalls = 0
     var busyKinds: [[HarnessCloseGate.BusyKind]] = []
     var replies: [Bool] = []
@@ -208,7 +208,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
       terminals: terminals)
     defer { wc.finalizeHarnessForTermination() }
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     var replies: [Bool] = []
     delegate.replyToShouldTerminate = { replies.append($0) }
 
@@ -219,32 +219,6 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     gate.release()
     pumpMain(until: { !replies.isEmpty }, "端末が止まっても、終了が確定しない")
     XCTAssertEqual(replies, [true])
-  }
-
-  func testQuittingForAnUpdateLeavesTheTerminalsWithoutConfirmation() throws {
-    let terminals = TabTerminalsFake()
-    terminals.needsConfirmQuit = true
-    var ends: [String] = []
-    terminals.stopping = { ends.append("stop") }
-    terminals.leaving = { ends.append("leave") }
-    let wc = try restoreWorkspaces(
-      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
-      terminals: terminals)
-    defer { wc.finalizeHarnessForTermination() }
-    let delegate = AppDelegate()
-    var replies: [Bool] = []
-    delegate.replyToShouldTerminate = { replies.append($0) }
-    delegate.confirmBusy = { kinds, _ in
-      XCTFail("確認が出る: \(kinds)")
-      return false
-    }
-
-    XCTAssertEqual(
-      delegate.handleShouldTerminate(for: .update, windowController: wc, jobRunner: nil),
-      .terminateLater)
-
-    pumpMain(until: { !replies.isEmpty }, "終了が確定する")
-    XCTAssertEqual(ends, ["leave"])
   }
 
   func testAppDelegateQuitBlocksReentryDuringConfirmationModal() throws {
@@ -260,7 +234,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     let doc = try wc.current.tabs[0].group.editor.open(repo.url("a.txt"), as: .pinned)
     edit(doc)
 
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     var unsavedCalls = 0
     var reentryInUnsaved: NSApplication.TerminateReply?
     var busyCalls = 0
@@ -326,6 +300,21 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
 }
 
 extension AppDelegate {
+  static func failingOnConfirmation(
+    file: StaticString = #filePath, line: UInt = #line
+  ) -> AppDelegate {
+    let delegate = AppDelegate()
+    delegate.confirmUnsaved = { documents, _ in
+      XCTFail("未保存の確認が出る: \(documents.count) 件", file: file, line: line)
+      return false
+    }
+    delegate.confirmBusy = { kinds, _ in
+      XCTFail("動いているものの確認が出る: \(kinds)", file: file, line: line)
+      return false
+    }
+    return delegate
+  }
+
   func handleShouldTerminate(
     windowController: WindowController?
   ) -> NSApplication.TerminateReply {

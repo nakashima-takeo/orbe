@@ -369,6 +369,22 @@ class SwapTests(unittest.TestCase):
         self.assertTrue(self.finish_detached().endswith("==> 完了\n"))
         self.assert_replaced()
 
+    def test_swap_finishes_while_the_display_is_suspended(self) -> None:
+        orbe = self.run_orbe()
+        front = self.start()
+        orbe.receive()
+        self.assertTrue(any("待機" in line for line in front.stdout))
+
+        front.send_signal(signal.SIGSTOP)
+        self.addCleanup(self.finish, front)
+        self.addCleanup(front.send_signal, signal.SIGCONT)
+
+        orbe.respond(result={"accepted": True})
+        orbe.quit()
+        self.assertTrue(self.finish_detached().endswith("==> 完了\n"))
+        self.assertIsNone(front.poll(), "表示の側が終わるまで、ロックが外れない")
+        self.assert_replaced()
+
     def test_interrupt_stops_only_the_display(self) -> None:
         orbe = self.run_orbe()
         front = self.start()

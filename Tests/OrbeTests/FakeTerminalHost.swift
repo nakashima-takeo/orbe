@@ -38,6 +38,11 @@ final class FakeTerminalHost: @unchecked Sendable {
 
   func crash() { peers.forEach { $0.close() } }
 
+  // 端末ごとの接続が閉じるより先に、画面側へ端末ホストの終了を伝える。
+  func closeListingConnections() {
+    peers.filter { $0.requests.first == .listTerminals }.forEach { $0.close() }
+  }
+
   func stop() {
     listening.cancel()
     crash()
@@ -63,9 +68,11 @@ final class FakeHostPeer: @unchecked Sendable {
   private(set) var isClosed = false
   var onRequest: ((ScreenMessage) -> Void)?
   private let connection: FramedConnection
+  private let sendQueue = DispatchQueue(label: "dev.orbe.tests.fake-host-peer.send")
 
   init(_ descriptor: Int32) {
-    connection = FramedConnection(descriptor: descriptor, receiveQueue: .main, sendQueue: .main)
+    connection = FramedConnection(
+      descriptor: descriptor, receiveQueue: .main, sendQueue: sendQueue)
     connection.begin(
       onFrame: { [weak self] frame in
         guard let self, let request = ScreenMessage(frame) else { return }
@@ -85,6 +92,9 @@ final class FakeHostPeer: @unchecked Sendable {
   }
 
   func send(_ messages: HostMessage...) { connection.send(messages.flatMap(\.frames)) }
+  func flush() { sendQueue.sync {} }
+  func suspendReceiving() { XCTAssertTrue(connection.suspendReceiving()) }
+  func resumeReceiving() { connection.resumeReceiving() }
   func close() { connection.close() }
 }
 

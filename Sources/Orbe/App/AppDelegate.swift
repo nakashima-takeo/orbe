@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case readyToTerminate
   }
 
-  private var windowController: WindowController!
+  var windowController: WindowController!
   private var menuBarController: MenuBarController?
   private var jobRunner: JobRunner?
   private var localCmdTap: CmdDoubleTapMonitor?
@@ -38,6 +38,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   var shutdownLimit: TimeInterval = 10
+
+  var terminateApp: () -> Void = { NSApp.terminate(nil) }
 
   var replyToShouldTerminate: (Bool) -> Void = { shouldTerminate in
     NSApp.reply(toApplicationShouldTerminate: shouldTerminate)
@@ -141,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       isUpdateQuitScheduled = false
       guard terminationState == .idle else { return onDecision(false) }
       onUpdateQuitDecision = onDecision
-      NSApp.terminate(nil)
+      terminateApp()
       reportUpdateQuitDecision(false)
     }
   }

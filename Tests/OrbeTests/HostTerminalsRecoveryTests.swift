@@ -155,7 +155,7 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     let waiting = launchTerminal(2, in: screen)
     pumpMain(until: { host.terminals.count == 2 }, "開き直した端末ホストに、起動を頼む")
     waiting.paste("old\n")
-    host.crash()
+    host.closeListingConnections()
     pumpMain(until: { screen.terminals.hostState == .stopped }, "続けて落ちると、停止にとどまる")
 
     XCTAssertEqual(waiting.status, .hostStopped)
@@ -164,12 +164,38 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
 
     waiting.recover()
     pumpMain(until: { host.terminals.count == 3 }, "開き直すと、起動を頼み直す")
-    let relaunched = host.terminals[2]
+    let relaunched = try XCTUnwrap(host.terminals.dropFirst(2).first)
     waiting.paste("new\n")
     XCTAssertTrue(holds(for: 0.1) { relaunched.input.isEmpty }, "起動の応答より前に、入力を送っている")
     relaunched.send(.attached)
     pumpMain(until: { relaunched.input.contains("new") }, "開き直した後の入力が届く")
     XCTAssertEqual(relaunched.input, "new\r", "停止する前の入力が実行される")
+  }
+
+  func testLeavingEndsWithoutReconnectingWhenTheHostCrashesMeanwhile() throws {
+    let host = try fakeHost()
+    let screen = screen()
+    connect(screen)
+    let terminal = launchTerminal(1, in: screen)
+    pumpMain(until: { host.terminals.count == 1 }, "起動を頼む")
+    let peer = host.terminals[0]
+    peer.send(.attached)
+    pumpMain(until: { screen.terminals.hasRunningShells }, "起動の応答が届く")
+    peer.suspendReceiving()
+    defer { peer.resumeReceiving() }
+    for _ in 1...4 { terminal.keep(Data(count: ScreenMessage.keptLimit)) }
+    var hasLeft = false
+    Task {
+      await screen.terminals.leaveAll()
+      hasLeft = true
+    }
+    XCTAssertTrue(holds(for: 0.1) { !hasLeft }, "前提: 端末ホストが受け取るのを待っている")
+
+    host.crash()
+
+    pumpMain(until: { hasLeft }, "端末ホストが落ちても、離れ終わる")
+    XCTAssertTrue(holds(for: 0.3) { screen.listings == 1 }, "離れた後に、つなぎ直している")
+    XCTAssertEqual(screen.losses, [])
   }
 
   func testInputHeldUntilTheShellEndsDoesNotCloseTheTerminal() throws {

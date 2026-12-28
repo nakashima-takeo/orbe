@@ -32,7 +32,7 @@ extension HarnessTerminationAndCloseGateTests {
     }
     workspace.tabs[0].harnessBody?.attachHub(hub)
     let child = try HarnessTestSupport.waitForPid(atPath: pidFile)
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     delegate.confirmBusy = { _, _ in true }
     delegate.shutdownLimit = 0
     var replies: [Bool] = []
