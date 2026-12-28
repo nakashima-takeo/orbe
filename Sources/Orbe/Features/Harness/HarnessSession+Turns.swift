@@ -35,7 +35,7 @@ extension HarnessSession {
     else { return }
     if case .configOptionUpdate(let options) = update {
       guard configChange != .model else { return }
-      applyModelChoiceUpdate(Self.resolveModelChoice(from: options), host: host)
+      applyReportedConfig(options)
       return
     }
     if case .availableCommandsUpdate = update {
@@ -55,15 +55,15 @@ extension HarnessSession {
     emitPostToolUseHooks(effect.completedTools, host: host)
   }
 
-  func applyReportedConfig(of conn: HarnessACPConnection) {
+  func applyReportedConfig(_ options: [HarnessACPConfigOption]) {
     guard let host else { return }
-    let reported = conn.reportedConfig()
+    let reported = HarnessReportedConfig(options)
     if desiredEffort != nil, let effort = reported.effort, let model = reported.model,
       model != currentModel
     {
       setDesiredEffort(effort.value)
     }
-    applyModelChoiceUpdate(conn.modelChoice(), host: host)
+    applyModelChoiceUpdate(HarnessACPConnection.resolveModelChoice(from: options), host: host)
   }
 
   private func applyModelChoiceUpdate(_ choice: HarnessModelChoice?, host: HarnessSessionHost) {
@@ -347,16 +347,5 @@ extension HarnessSession {
     case .rejected(let detail):
       return "\(prefix)の適用が拒否されたため、「\(actual)」へフォールバックしました（\(detail)）。"
     }
-  }
-
-  private static func resolveModelChoice(
-    from options: [HarnessACPConfigOption]
-  ) -> HarnessModelChoice? {
-    guard let option = options.first(where: { $0.category == "model" }) else { return nil }
-    return HarnessModelChoice(
-      configId: option.id,
-      currentValue: option.currentValue,
-      options: option.options
-    )
   }
 }

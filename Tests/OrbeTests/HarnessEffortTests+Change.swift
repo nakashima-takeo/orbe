@@ -59,6 +59,22 @@ extension HarnessEffortTests {
     XCTAssertEqual(usedEfforts(in: hub).last, "low", "保存済みの値と同じでも、使用中の値と違えば送る")
   }
 
+  func testModelChangedInsideTheCLIIsSavedWithTheEffortItReports() throws {
+    for (selected, reported) in [(nil, Self.cliSetting), ("xhigh", "medium")] {
+      let saved = [Self.large, selected == nil ? nil : reported]
+      let hub = try openConversation(.codex)
+      if let selected { try select(selected, in: hub) }
+
+      runTurn(in: hub, "!config-update \(Self.large)")
+      let session = hub.sessionSnapshot(id: "s1")
+      XCTAssertEqual([session?.model, session?.effort], [Self.large, reported])
+      XCTAssertEqual(try savedModelAndEffort(of: hub), saved)
+
+      runTurn(in: hub, "!effort-update low")
+      XCTAssertEqual(try savedModelAndEffort(of: hub), saved, "effort だけの変更では保存値を変えない")
+    }
+  }
+
   func testEffortTheCLIRejectsNeverFailsTheConversationAndIsSentAgainOnReconnect() throws {
     try setDefault("xhigh")
     let hub = try openConversation(launcher: launcher(["--reject-effort", "xhigh"]))

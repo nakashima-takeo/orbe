@@ -3,15 +3,21 @@ import Foundation
 struct HarnessReportedConfig: Equatable, Sendable {
   let model: String?
   let effort: HarnessReportedEffort?
+
+  init(_ options: [HarnessACPConfigOption]) {
+    let model = HarnessACPConnection.resolveModelChoice(from: options)?.currentValue
+    self.model = model.flatMap { HarnessIdentifier.isValidModelName($0) ? $0 : nil }
+    effort = HarnessReportedEffort(options)
+  }
 }
 
 extension HarnessACPConnection {
+  var latestConfigOptions: [HarnessACPConfigOption] {
+    ioQueue.sync { configOptions }
+  }
+
   func reportedConfig() -> HarnessReportedConfig {
-    let options = ioQueue.sync { configOptions }
-    let model = Self.resolveModelChoice(from: options)?.currentValue
-    return HarnessReportedConfig(
-      model: model.flatMap { HarnessIdentifier.isValidModelName($0) ? $0 : nil },
-      effort: HarnessReportedEffort(options))
+    HarnessReportedConfig(latestConfigOptions)
   }
 
   func applyEffort(

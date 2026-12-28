@@ -116,7 +116,7 @@ final class HarnessACPConnection: @unchecked Sendable {
   }
 
   func modelChoice() -> HarnessModelChoice? {
-    ioQueue.sync { Self.resolveModelChoice(from: configOptions) }
+    Self.resolveModelChoice(from: latestConfigOptions)
   }
 
   var latestAvailableCommands: [HarnessACPAvailableCommand]? {

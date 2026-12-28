@@ -113,7 +113,7 @@ extension HarnessHub {
     case .topSessionExited: return .topSessionExited
     case .failed(let error):
       if !conn.hasExited, conn.modelChoice() != choiceBeforeSwitch {
-        session.applyReportedConfig(of: conn)
+        session.applyReportedConfig(conn.latestConfigOptions)
       }
       return .failed(error)
     }
