@@ -31,7 +31,6 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     surface.setPresentation(
       SurfacePresentation(showsMinimap: false),
       rows: SurfaceRows(insertions: [RowInsertion(line: 2, content: .zone(thread))]))
-    surface.placed.view.pasteboard = NSPasteboard(name: .init("orbe-test-\(UUID().uuidString)"))
     window.makeFirstResponder(surface.placeView)
     surface.flush()
     return Scene(tab: tab, window: window, document: document, surface: surface, thread: thread)

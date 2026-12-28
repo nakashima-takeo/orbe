@@ -18,7 +18,7 @@ final class OrbeSoundProcessTests: XCTestCase {
     let process = Process()
     process.executableURL = binary
     process.arguments = args
-    process.environment = [:]
+    process.environment = ["TMPDIR": TestScratch.caseDir.path]
     let out = Pipe()
     let err = Pipe()
     process.standardOutput = out
@@ -93,7 +93,10 @@ final class OrbeSoundProcessTests: XCTestCase {
     let path = String(result.stdout.split(separator: " ").last ?? "")
       .trimmingCharacters(in: .whitespacesAndNewlines)
     defer { try? FileManager.default.removeItem(atPath: path) }
-    XCTAssertTrue(path.hasSuffix("orbe-sound-glass-done.wav"), path)
+    XCTAssertEqual(
+      URL(fileURLWithPath: path).standardizedFileURL.path,
+      TestScratch.caseDir.appendingPathComponent("orbe-sound-glass-done.wav").standardizedFileURL
+        .path)
     XCTAssertTrue(FileManager.default.fileExists(atPath: path), path)
   }
 

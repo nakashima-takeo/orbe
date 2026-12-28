@@ -84,7 +84,7 @@ final class SurfaceStackTests: EngineTestCase {
       NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1),
     ]
     func pictures(scale: CGFloat) -> MetalSurfaceStack {
-      let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+      let stack = makeSurfaceStack()
       stack.viewStateDidChange(
         size: size, scale: scale, space: FrameMaterial.defaultSpace, visible: false)
       stack.setSections(

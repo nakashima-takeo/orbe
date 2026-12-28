@@ -56,20 +56,20 @@ enum UntrustedLinkAlert {
     alert.addButton(withTitle: L10n.string(.linkCopy, language))
     present(alert, in: window) { response in
       guard response == .alertSecondButtonReturn else { return }
-      let pasteboard = NSPasteboard.general
-      pasteboard.clearContents()
-      pasteboard.setString(copy, forType: .string)
+      AppPasteboard.copy(copy)
     }
   }
 
   private static func present(
     _ alert: NSAlert, in window: NSWindow?,
-    completion: @escaping (NSApplication.ModalResponse) -> Void
+    completion: @escaping @MainActor (NSApplication.ModalResponse) -> Void
   ) {
     if let window {
-      alert.beginSheetModal(for: window, completionHandler: completion)
+      alert.beginSheetModal(for: window) { response in
+        MainActor.assumeIsolated { completion(response) }
+      }
     } else {
-      completion(alert.runAppModal())
+      MainActor.assumeIsolated { completion(alert.runAppModal()) }
     }
   }
 

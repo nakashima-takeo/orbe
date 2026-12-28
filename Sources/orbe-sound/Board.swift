@@ -45,8 +45,7 @@ func runBoard(_ rawArgs: [String]) {
 
   let dir =
     out.map { URL(fileURLWithPath: $0, isDirectory: true) }
-    ?? FileManager.default.temporaryDirectory.appendingPathComponent(
-      "orbe-sound-board", isDirectory: true)
+    ?? defaultTemporaryDirectory().appendingPathComponent("orbe-sound-board", isDirectory: true)
   do {
     let index = try generateBoard(to: dir, rate: rate, volume: volume)
     print(index.path)
