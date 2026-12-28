@@ -82,7 +82,7 @@ final class HostSwapTests: OrbeTestCase {
     pumpMain(
       until: { shown.allSatisfy { !$0.exits.isEmpty } }, timeout: HostProcess.timeout,
       "引き継いだシェルの終了が届く")
-    expectEveryLineOnce(on: shown[0])
+    try expectEveryLineOnce(on: shown[0])
     let exit = try XCTUnwrap(shown[0].exits.first)
     XCTAssertEqual(exit.status, .code(7))
     XCTAssertGreaterThan(exit.runtime, elapsed, "入れ替わる前からの実行時間")
@@ -145,7 +145,7 @@ final class HostSwapTests: OrbeTestCase {
     let shown = try show(Self.counted)
     try openGate()
     pumpMain(until: { !shown.exits.isEmpty }, timeout: HostProcess.timeout, "シェルの終了が届く")
-    expectEveryLineOnce(on: shown)
+    try expectEveryLineOnce(on: shown)
   }
 
   func testATerminalThatStopsAfterTheDeadlineKeepsRunning() throws {
@@ -237,9 +237,16 @@ final class HostSwapTests: OrbeTestCase {
 
   private func expectEveryLineOnce(
     on peer: HostPeer, file: StaticString = #filePath, line: UInt = #line
-  ) {
-    let lines = peer.text.matches(of: #/n(\d+);/#).compactMap { Int($0.1) }
-    let total = peer.text.firstMatch(of: #/total (\d+);/#).flatMap { Int($0.1) }
+  ) throws {
+    let screen = try TerminalScreen(
+      size: HostedShell.size,
+      launchSettings: TerminalLaunchSettings(
+        scrollbackByteLimit: nil, scrollbackLineLimit: nil, graphemeWidth: .unicode),
+      settings: .fallback, workingDirectory: nil)
+    peer.messages.output.withUnsafeBytes(screen.process)
+    let text = screen.text(scrollback: true)
+    let lines = text.matches(of: #/n(\d+);/#).compactMap { Int($0.1) }
+    let total = text.firstMatch(of: #/total (\d+);/#).flatMap { Int($0.1) }
     XCTAssertEqual(total, lines.count, file: file, line: line)
     XCTAssertTrue(lines == Array(lines.indices), "欠けたか重複した行がある", file: file, line: line)
   }
