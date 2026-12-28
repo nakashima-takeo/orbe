@@ -8,7 +8,7 @@ final class HarnessEffortPaletteModel {
   let target: HarnessEffortPaletteTarget
 
   private(set) var state: HarnessEffortTargetState
-  var selection = HarnessEffortListSelection(nil)
+  var selection: HarnessEffortListSelection
   private(set) var focusToken = 0
   private(set) var lastError: String?
   private(set) var isSubmitting = false
@@ -31,8 +31,8 @@ final class HarnessEffortPaletteModel {
     self.target = target
     self.localization = localization
     self.state = state
+    selection = HarnessEffortListSelection(state.current)
     loader = makeLoader()
-    reconcileSelection()
   }
 
   var content: HarnessEffortListContent {
@@ -71,13 +71,15 @@ final class HarnessEffortPaletteModel {
     } else {
       state = next
     }
-    if isSameModel {
-      selection.follow(from: previous, to: state.current)
-    } else {
-      selection.restore(nil)
+    guard isSameModel else {
+      selection.restore(state.current)
       loader = makeLoader()
+      return
     }
-    reconcileSelection()
+    selection.follow(from: previous, to: state.current)
+    if selection.id.flatMap({ state.options?.option($0) }) == nil {
+      selection.restore(state.current)
+    }
   }
 
   func move(_ direction: Int) {
@@ -117,7 +119,6 @@ final class HarnessEffortPaletteModel {
         let result = await apply(value)
         guard let self else { return }
         self.isSubmitting = false
-        if case .rejected = result { self.selection.restore(value) }
         self.applyResult(result)
       }
     }
@@ -131,7 +132,6 @@ final class HarnessEffortPaletteModel {
       lastError = HarnessTextSanitizer.sanitizeErrorMessage(
         reason, fallback: localization.string(.harnessEffortErrorFallback))
       sync()
-      reconcileSelection()
     }
   }
 
@@ -143,14 +143,6 @@ final class HarnessEffortPaletteModel {
       needsCLISetting: target.efforts.configStore.defaultEffort(
         kind: state.kind, model: state.model) == nil,
       localization: localization, onFetched: { [weak self] in self?.sync() })
-  }
-
-  private func reconcileSelection() {
-    if !isEnabled {
-      selection.restore(nil)
-    } else if selection.id == nil {
-      selection.restore(state.current)
-    }
   }
 
   private func blockerCaption(_ blocker: HarnessEffortChangeBlocker) -> String {

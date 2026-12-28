@@ -9,16 +9,18 @@ struct HarnessEffortListView: View {
   let onTap: (String) -> Void
   @State private var listHeight: CGFloat = 0
 
+  private var shownSelectionId: String? { isEnabled ? selection.id : nil }
+
   var body: some View {
     ScrollViewReader { proxy in
       ScrollView(.vertical) {
         VStack(alignment: .leading, spacing: 1) {
           ForEach(content.rows) { row in
-            HarnessEffortRowContent(row: row, isSelected: selection.id == row.id)
+            HarnessEffortRowContent(row: row, isSelected: shownSelectionId == row.id)
               .padding(.horizontal, Theme.Layout.harnessPopoverRowPadX)
               .padding(.vertical, Theme.Layout.harnessPopoverRowPadY)
               .harnessPopoverRowBackground(
-                isSelected: selection.id == row.id, isEnabled: isEnabled
+                isSelected: shownSelectionId == row.id, isEnabled: isEnabled
               )
               .id(row.id)
               .onHover { inside in if inside { onHover(row.id) } }
@@ -40,9 +42,9 @@ struct HarnessEffortListView: View {
       .scrollIndicators(.automatic)
       .frame(height: min(listHeight, Theme.Layout.harnessPopoverListMaxHeight, max(0, maxHeight)))
       .onAppear {
-        if let id = selection.id { proxy.scrollTo(id) }
+        if let id = shownSelectionId { proxy.scrollTo(id) }
       }
-      .onChange(of: selection.id) { _, id in
+      .onChange(of: shownSelectionId) { _, id in
         guard let id, selection.modality == .keyboard else { return }
         proxy.scrollTo(id)
       }

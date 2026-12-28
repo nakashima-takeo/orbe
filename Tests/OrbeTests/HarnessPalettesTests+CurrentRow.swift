@@ -67,6 +67,65 @@ extension HarnessPalettesTests {
     XCTAssertEqual(palette.selection.id, "xhigh", "モデルが替わったら、そのモデルの値へ置き直す")
   }
 
+  func testConversationEffortSelectionIsKeptWhileTheChangeIsBlocked() throws {
+    for blockedBy in [HarnessEffortChangeBlocker.effortChanging, .approvalPolicySwitching] {
+      for (steps, expected) in [(0, "low"), (1, "xhigh")] {
+        let scene = try HarnessEffortScene()
+        var blocker: HarnessEffortChangeBlocker?
+        var applied: [String] = []
+        let palette = scene.makeConversationPalette(
+          blocker: blocker,
+          applyEffort: .sync {
+            applied.append($0)
+            return .changed
+          })
+        for _ in 0..<steps { palette.move(1) }
+
+        blocker = blockedBy
+        scene.report(model: "opus", effort: "low")
+        palette.sync()
+        palette.move(1)
+        palette.activate()
+        XCTAssertEqual(applied, [], "止まっている間は操作を受け付けない")
+
+        blocker = nil
+        palette.sync()
+        palette.activate()
+        XCTAssertEqual(applied, [expected], "\(blockedBy)・移動 \(steps) 回")
+      }
+    }
+  }
+
+  func testConversationEffortSelectionReturnsToTheValueInUseWhenTheRowNoLongerApplies() throws {
+    let removeCandidate: (HarnessEffortScene) -> Void = {
+      let remaining = HarnessEffortScene.claudeEfforts.filter { $0.value != "max" }
+      $0.catalog.recordFetched(
+        ["opus": HarnessEffortCandidates(options: remaining, recommended: "medium")], for: .claude)
+    }
+    let replaceModel: (HarnessEffortScene) -> Void = {
+      $0.report(model: "sonnet", effort: "medium")
+    }
+    for (name, expected, change) in [
+      ("候補から無くなった", "high", removeCandidate), ("モデルが替わった", "medium", replaceModel),
+    ] {
+      for blockedBy in [nil, HarnessEffortChangeBlocker.modelSwitching] {
+        let scene = try HarnessEffortScene()
+        var blocker: HarnessEffortChangeBlocker?
+        let palette = scene.makeConversationPalette(blocker: blocker)
+        palette.jump(1)
+        XCTAssertEqual(palette.selection.id, "max")
+
+        blocker = blockedBy
+        change(scene)
+        palette.sync()
+        blocker = nil
+        palette.sync()
+
+        XCTAssertEqual(palette.selection.id, expected, "\(name)・\(String(describing: blockedBy))")
+      }
+    }
+  }
+
   private func targetState(
     _ kind: HarnessAgentKind, _ model: String, isBlocked: Bool
   ) -> HarnessModelTargetState {
