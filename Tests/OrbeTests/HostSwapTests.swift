@@ -6,6 +6,7 @@ import XCTest
 
 final class HostSwapTests: OrbeTestCase {
   private static let swapAttempts = 3
+  private static let swapKind: UInt8 = 14
   private static let laterKind: UInt8 = 99
   private static let counted = TerminalID(1)
   private static let other = TerminalID(2)
@@ -107,7 +108,7 @@ final class HostSwapTests: OrbeTestCase {
           ["1": "none", "2": "snapshot"],
         ]),
       Fault(
-        "ghostty が違い、中身を表す値を名乗らない", "other", "none", tried: [["1": "vt", "2": "vt"]]),
+        "ghostty のコミットが違い、中身を表す値を名乗らない", "other", "none", tried: [["1": "vt", "2": "vt"]]),
     ]
 
     for (index, fault) in faults.enumerated() {
@@ -122,8 +123,10 @@ final class HostSwapTests: OrbeTestCase {
     try requestSwap(to: version, from: requester)
     XCTAssertEqual(requester.refusedSwaps, faults.count + 1, "ほかの接続が残っている")
     XCTAssertEqual(try Fault.tried(by: version), [], "ほかの接続が残っている")
+    staying.send(.swapHost(executable: version.path))
     staying.type("typed\n")
     staying.waitForText("got typed")
+    XCTAssertEqual(staying.unsupportedKinds, [Self.swapKind], "端末に結び付いた接続からの要求")
     let shown = try show(Self.counted)
     try openGate()
     pumpMain(until: { !shown.exits.isEmpty }, timeout: HostProcess.timeout, "シェルの終了が届く")
@@ -170,7 +173,7 @@ final class HostSwapTests: OrbeTestCase {
     let lines = peer.text.matches(of: #/n(\d+);/#).compactMap { Int($0.1) }
     let total = peer.text.firstMatch(of: #/total (\d+);/#).flatMap { Int($0.1) }
     XCTAssertEqual(total, lines.count, file: file, line: line)
-    XCTAssertTrue(lines == Array(lines.indices), "欠けたか重なった行がある", file: file, line: line)
+    XCTAssertTrue(lines == Array(lines.indices), "欠けたか重複した行がある", file: file, line: line)
   }
 
   private func laterVersion(of executable: URL) throws -> URL {
