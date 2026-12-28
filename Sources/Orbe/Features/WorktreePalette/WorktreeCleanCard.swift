@@ -141,7 +141,7 @@ struct WorktreeCleanPreview: View {
           HStack(spacing: 5) {
             ForEach(row.chips + row.overflowNotes) { WorktreeCleanChip(chip: $0) }
           }
-          .fixedSize()
+          .layoutPriority(1)
         }
         if !row.lossNotes.isEmpty {
           Text(l10n.format(.worktreeCleanLossNote, lossNote(row)))

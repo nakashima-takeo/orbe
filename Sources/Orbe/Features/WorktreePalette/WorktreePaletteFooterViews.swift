@@ -36,12 +36,18 @@ struct WorktreePaletteFooter: View {
   @Bindable var model: WorktreePaletteModel
   @Environment(\.localization) private var l10n
 
+  private var showsTargets: Bool {
+    model.mode != .clean || model.clean.phase == .failed
+  }
+
   var body: some View {
     WorktreePaletteFooterLayout(spacing: 10) {
-      targets
-      Rectangle()
-        .fill(Color.theme.surface1)
-        .frame(width: Theme.Stroke.hairline, height: 14)
+      if showsTargets {
+        targets
+        Rectangle()
+          .fill(Color.theme.surface1)
+          .frame(width: Theme.Stroke.hairline, height: 14)
+      }
       center
         .font(Font.theme.meta)
         .lineLimit(1)
@@ -246,32 +252,38 @@ private struct WorktreeCleanActionButton: View {
   private var isHovered: Bool { hovering && enabled }
 
   var body: some View {
-    Button(action: action) {
-      TruncatingSlot(label) { text in
-        surface {
-          HStack(spacing: 4) {
-            if let key {
-              Text(key)
-                .foregroundStyle(Color.theme.accentBright)
-                .fixedSize()
-            }
-            labelText(text)
-          }
-        }
+    ViewThatFits(in: .horizontal) {
+      if let key {
+        actionButton(key: key)
       }
-      .font(Font.theme.meta)
-      .contentShape(Rectangle())
+      actionButton(key: nil)
+      Color.clear.frame(width: 0, height: 17)
+        .accessibilityHidden(true)
     }
-    .buttonStyle(WorktreeCleanPressedButtonStyle())
-    .focusable(false)
-    .disabled(!enabled)
+    .font(Font.theme.meta)
     .onHover { hovering = $0 }
     .onChange(of: enabled) { if !enabled { hovering = false } }
   }
 
-  private func labelText(_ text: String) -> some View {
-    Text(text)
-      .foregroundStyle(enabled ? Color.theme.textPrimary : Color.theme.textMuted)
+  private func actionButton(key: String?) -> some View {
+    Button(action: action) {
+      surface {
+        HStack(spacing: 4) {
+          if let key {
+            Text(key)
+              .foregroundStyle(Color.theme.accentBright)
+          }
+          Text(label)
+            .foregroundStyle(enabled ? Color.theme.textPrimary : Color.theme.textMuted)
+            .lineLimit(1)
+        }
+      }
+      .contentShape(RoundedRectangle(cornerRadius: 5))
+    }
+    .buttonStyle(WorktreeCleanPressedButtonStyle())
+    .fixedSize()
+    .focusable(false)
+    .disabled(!enabled)
   }
 
   private func surface<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
