@@ -115,7 +115,7 @@ final class TabTerminalTests: OrbeTestCase {
     let wc = try openWindow(appearance: .darkAqua)
     var isReloaded = false
     wc.pendingConfigReload?.notify(queue: .main) { isReloaded = true }
-    pumpMain(until: { isReloaded }, "前提: 開いた直後の設定の読み込み直しが済んでいる")
+    pumpMain(until: { isReloaded }, "前提: 開いた直後の設定の再読み込みが済んでいる")
 
     let tab = try openTab(command: "/bin/sleep \(Self.secondsBeyondLaunchFailure)", in: wc)
 
@@ -164,13 +164,14 @@ final class TabTerminalTests: OrbeTestCase {
       #"printf '\033]2;from the program\007\033]7;file://localhost\#(folder)\007'"#,
       inTab: tabId, of: wc)
 
-    pumpMain(until: { tab.cwd == folder }, "プログラムからの知らせが届く")
+    pumpMain(until: { tab.cwd == folder }, "プログラムからの通知が届く")
     XCTAssertEqual(tab.reportedTitle, "pinned")
 
     PhysicalKey.a.type(into: try XCTUnwrap(tab.surface))
 
     pumpMain(
-      until: { tab.reportedTitle == "given by key" }, "キー割り当てで付けたタイトルになる: \(tab.reportedTitle)")
+      until: { tab.reportedTitle == "given by key" },
+      "キー割り当てで付けたタイトルになる（タイトル: \(tab.reportedTitle)）")
   }
 
   func testATitleGivenByAKeyBindingIsReplacedByTheProgramsNextTitle() throws {
@@ -183,12 +184,12 @@ final class TabTerminalTests: OrbeTestCase {
     for (key, given) in [(PhysicalKey.a, "given to surface"), (.shiftA, "given to tab")] {
       key.type(into: try XCTUnwrap(tab.surface))
       pumpMain(
-        until: { tab.reportedTitle == given }, "キー割り当てで \(given) になる: \(tab.reportedTitle)")
+        until: { tab.reportedTitle == given }, "キー割り当てで \(given) になる（タイトル: \(tab.reportedTitle)）")
 
       let next = "after \(given)"
       try run(#"printf '\033]2;\#(next)\007'"#, inTab: tabId, of: wc)
       pumpMain(
-        until: { tab.reportedTitle == next }, "プログラムの次のタイトルになる: \(tab.reportedTitle)")
+        until: { tab.reportedTitle == next }, "プログラムの次のタイトルになる（タイトル: \(tab.reportedTitle)）")
     }
   }
 
@@ -220,7 +221,7 @@ final class TabTerminalTests: OrbeTestCase {
     PhysicalKey.a.type(into: try XCTUnwrap(tab.surface))
     try run("echo readable", inTab: tabId, of: wc)
 
-    pumpMain(until: { tab.screenText(scrollback: false).contains("readable") }, "初期化した後の出力が読める")
+    pumpMain(until: { tab.screenText(scrollback: false).contains("readable") }, "リセットした後の出力が読める")
   }
 
   func testQuittingNeedsConfirmationOnlyWhileACommandIsRunning() throws {
