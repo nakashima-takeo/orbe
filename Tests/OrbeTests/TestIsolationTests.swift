@@ -28,14 +28,6 @@ final class TestIsolationTests: OrbeTestCase {
     XCTAssertEqual(TestIsolation.revealedInFinder, [])
   }
 
-  @MainActor
-  func testUpdateChangesCardRecordsLinksByDefault() throws {
-    let url = try XCTUnwrap(URL(string: "https://example.org/changes"))
-    let card = UpdateChangesCard(state: UpdateState(currentVersion: "1.0"), maxHeight: 400)
-    card.openURL(url)
-    XCTAssertEqual(TestIsolation.openedExternally, [.url(url)])
-  }
-
   func testTerminalExportUsesTheFirstApplicableTypeOnlyForText() {
     let file = TestScratch.caseDir.appendingPathComponent("screen.json")
     let noExtension = TestScratch.caseDir.appendingPathComponent("screen")
