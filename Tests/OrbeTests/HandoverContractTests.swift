@@ -79,6 +79,23 @@ final class HandoverContractTests: OrbeTestCase {
     }
   }
 
+  func testAHandoverWithADamagedTerminalListOrScreenIsUnreadable() throws {
+    let published = try content(of: Data(Self.handover.utf8))
+
+    XCTAssertEqual(read(published.filter { $0.key != "terminals" })?.terminals.count, 0)
+    XCTAssertNil(read(published.merging(["terminals": Content()]) { $1 }), "配列でない terminals")
+    for name in ["encoding", "offset", "length"] {
+      for value in [nil, Content()] {
+        let changed = changingFirstTerminal(of: published) { terminal in
+          var screen = terminal["screen"] as? Content ?? [:]
+          screen[name] = value
+          terminal["screen"] = screen
+        }
+        XCTAssertNil(read(changed), "screen の \(name)")
+      }
+    }
+  }
+
   func testTheCheckReportsTheTerminalsWhoseScreensItCannotRead() throws {
     let content = try content(
       of: Data(
@@ -142,7 +159,6 @@ final class HandoverContractTests: OrbeTestCase {
 
   private func contents(of handover: Handover) throws -> (content: Content, screens: Data) {
     let file = try handover.write()
-    try file.seek(toOffset: 0)
     let length = try XCTUnwrap(file.read(upToCount: 8)).enumerated()
       .reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
     let content = try content(of: XCTUnwrap(file.read(upToCount: length)))

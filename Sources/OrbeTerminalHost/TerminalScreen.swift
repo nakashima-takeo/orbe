@@ -115,6 +115,7 @@ final class TerminalScreen {
 
   func reset() {
     ghostty_terminal_reset(terminal)
+    receiving = .text
   }
 
   var isSynchronizingOutput: Bool {

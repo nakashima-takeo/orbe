@@ -55,6 +55,9 @@ VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/
 #    Contents/Frameworks は bundle 型 nested（XPC・Updater.app・framework 本体）を含むため
 #    この flat 走査から除外し、下の bundle-aware パスで内側から署名する（flat に Mach-O 単位で
 #    署名すると bundle の CodeResources 封が作られず公証が Invalid で弾く）。
+#    Contents/Helpers/OrbeTerminalHost.app は、この走査で署名する。codesign は、bundle の主の実行ファイル
+#    （CFBundleExecutable）を渡されると、bundle 全体に署名して封も作る。中の Mach-O がこの 1 つだけなので、
+#    内側からの順も守られる。2 つ目を足すときは、Frameworks と同じ形で署名する。
 echo "==> Developer ID 署名 (hardened runtime)"
 while IFS= read -r bin; do
   echo "    sign: ${bin#"$APP/"}"
