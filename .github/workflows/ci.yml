@@ -32,8 +32,17 @@ jobs:
       ORBE_SKIP_LONG_FUZZ: ${{ github.event_name == 'pull_request' && '1' || '' }}
     steps:
       - uses: actions/checkout@v5
+      - name: cache SwiftPM dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm/repositories
+            ~/Library/Caches/org.swift.swiftpm/artifacts
+          key: swiftpm-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved', 'Package.swift') }}
+          restore-keys: |
+            swiftpm-deps-${{ runner.os }}-${{ runner.arch }}-
       - name: build (incl. tests)
-        run: swift build --build-tests
+        run: swift build --build-tests --disable-index-store --only-use-versions-from-resolved-file
       - name: test
         id: test
         # 出力を行ごとに出し、テストが固まれば sample を残して失敗で終える（scripts/ci-test.sh）。
