@@ -33,7 +33,7 @@ extension JobRunnerTests {
     let id = try start("job")
     awaitFile("pid")
     let command = try pid(in: "pid")
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     var asked: [[HarnessCloseGate.BusyKind]] = []
     var isConfirmed = false
     var isRunningAtReply: [Bool] = []
@@ -66,7 +66,7 @@ extension JobRunnerTests {
     for name in ["pid", "pid.ready"] { awaitFile(name) }
     let child = try pid(in: "pid")
     defer { kill(child, SIGKILL) }
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     var isRunningAtReply: [Bool] = []
     delegate.confirmBusy = { _, _ in true }
     delegate.replyToShouldTerminate = { _ in isRunningAtReply.append(kill(child, 0) == 0) }

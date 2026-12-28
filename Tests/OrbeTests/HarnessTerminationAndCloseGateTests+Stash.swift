@@ -80,7 +80,7 @@ extension HarnessTerminationAndCloseGateTests {
     body.stash.add("一")
     let popover = try write("二", in: .add, of: draft, in: wc)
 
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     delegate.confirmBusy = { kinds, _ in
       XCTAssertEqual(kinds, [.harness])
       return false

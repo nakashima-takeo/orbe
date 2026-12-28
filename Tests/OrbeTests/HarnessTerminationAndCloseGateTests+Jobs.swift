@@ -121,7 +121,7 @@ extension HarnessTerminationAndCloseGateTests {
     }
     pumpMain(until: isSaved, "前提: 会話が保存されている")
 
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     var asked: [[HarnessCloseGate.BusyKind]] = []
     delegate.confirmBusy = { kinds, _ in
       asked.append(kinds)

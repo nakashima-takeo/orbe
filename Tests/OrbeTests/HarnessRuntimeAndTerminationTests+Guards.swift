@@ -63,8 +63,7 @@ extension HarnessRuntimeAndTerminationTests {
     defer { ControlServer.shared.stop() }
     XCTAssertTrue(ControlServer.shared.target === wc)
 
-    let delegate = AppDelegate()
-    delegate.confirmUnsaved = { _, _ in true }
+    let delegate = AppDelegate.failingOnConfirmation()
     var replies: [Bool] = []
     delegate.replyToShouldTerminate = { replies.append($0) }
 
