@@ -123,7 +123,7 @@ extension JobRunner {
   func prepareForOperation(at time: Date) throws {
     try requireReady()
     if isUnsaved || runs.nextWaitDeadline.map({ $0 <= time }) == true { try advanceOrThrow() }
-    try launchDue(at: time)
+    if startsWork { try launchDue(at: time) }
   }
 
   func advanceOrThrow() throws {

@@ -17,6 +17,7 @@ extension JobRunnerTests {
     XCTAssertEqual(try history("planned"), [])
     let requested = try start("requested")
     XCTAssertEqual(try attempts(requested), [])
+    XCTAssertEqual(try history("planned"), [], "手動の起動が、予定の時刻を過ぎた実行も始めている")
 
     runner.isAwaitingTabs = false
 
