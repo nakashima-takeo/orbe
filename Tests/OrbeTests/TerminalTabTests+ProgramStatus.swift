@@ -1,0 +1,160 @@
+import XCTest
+
+@testable import Orbe
+
+extension TerminalTabTests {
+  private enum Input {
+    case hook(AgentHookReport)
+    case terminal(ProgramStatus)
+    case reset
+  }
+
+  private struct Step {
+    let input: Input
+    let state: String?
+    var shows: String?
+  }
+
+  private static let approval = "approve Bash: rm -rf build"
+  private static let question = "赤と青どちらが好きですか"
+  private static let notificationText = "Claude needs your permission"
+
+  private static let notification = hook(
+    "waiting", message: AgentMessage(text: notificationText, source: "notification"))
+  private static let approvalOpens = terminal(.blocked, kind: .permission, message: approval)
+
+  private static func hook(
+    _ state: String, agent: String = "claude", message: AgentMessage? = nil
+  ) -> Input {
+    .hook(AgentHookReport(agent: agent, state: state, message: message))
+  }
+
+  private static func terminal(
+    _ state: ProgramStatus.State, kind: ProgramStatus.Kind? = nil, id: String? = nil,
+    app: String? = "claude-code", message: String? = nil
+  ) -> Input {
+    .terminal(ProgramStatus(state: state, kind: kind, id: id, app: app, message: message))
+  }
+
+  private func play(
+    _ scene: String, _ steps: [Step], file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    for (index, step) in steps.enumerated() {
+      switch step.input {
+      case .hook(let report): tab.terminalBody!.applyReport(report)
+      case .terminal(let status): tab.terminalBody!.applyProgramStatus(status)
+      case .reset: tab.resetAgentState()
+      }
+      XCTAssertEqual(tab.agentState, step.state, "\(scene) \(index)", file: file, line: line)
+      XCTAssertEqual(
+        tab.terminalBody!.agentReport?.message?.text, step.shows, "\(scene) \(index)",
+        file: file, line: line)
+    }
+  }
+
+  func testAWaitLastsFromItsScreenUntilItsAnswer() {
+    play(
+      "承認待ちは、親の会話の終わり・別の作業の完了・遅れて届く Notification では消えず、承認で working に戻る",
+      [
+        Step(input: Self.hook("working"), state: "working"),
+        Step(input: Self.approvalOpens, state: "waiting", shows: Self.approval),
+        Step(input: Self.hook("done"), state: "waiting", shows: Self.approval),
+        Step(input: Self.hook("working"), state: "waiting", shows: Self.approval),
+        Step(input: Self.notification, state: "waiting", shows: Self.approval),
+        Step(input: Self.terminal(.working), state: "working"),
+        Step(
+          input: Self.hook("done", message: AgentMessage(text: "完了")), state: "done", shows: "完了"),
+        Step(input: Self.terminal(.idle), state: "done", shows: "完了"),
+      ])
+    play(
+      "拒否すると idle になる",
+      [
+        Step(input: Self.hook("working"), state: "working"),
+        Step(input: Self.approvalOpens, state: "waiting", shows: Self.approval),
+        Step(input: Self.terminal(.idle), state: "idle"),
+      ])
+    play(
+      "質問の間は質問文を示し、後ろに並んだ承認に移ると承認の文言になる",
+      [
+        Step(
+          input: Self.hook("waiting", message: AgentMessage(text: Self.question, source: "tool")),
+          state: "waiting", shows: Self.question),
+        Step(
+          input: Self.terminal(.blocked, kind: .question, message: "Claude has a question"),
+          state: "waiting", shows: Self.question),
+        Step(input: Self.approvalOpens, state: "waiting", shows: Self.approval),
+      ])
+  }
+
+  func testOnlyTheNotificationThatCrossedAnAnswerIsDiscarded() {
+    play(
+      "承認とすれ違った Notification は捨て、その次の Notification では waiting にする",
+      [
+        Step(input: Self.hook("working"), state: "working"),
+        Step(input: Self.approvalOpens, state: "waiting", shows: Self.approval),
+        Step(input: Self.terminal(.working), state: "working"),
+        Step(input: Self.notification, state: "working"),
+        Step(input: Self.notification, state: "waiting", shows: Self.notificationText),
+      ])
+    play(
+      "承認の後に別の報告を挟んで届いた Notification では waiting にする",
+      [
+        Step(input: Self.hook("working"), state: "working"),
+        Step(input: Self.approvalOpens, state: "waiting", shows: Self.approval),
+        Step(input: Self.terminal(.working), state: "working"),
+        Step(input: Self.hook("working"), state: "working"),
+        Step(input: Self.notification, state: "waiting", shows: Self.notificationText),
+      ])
+  }
+
+  func testAWaitEndsWhenTheConversationOrTheUserStartsOver() {
+    for (scene, restart, state) in [
+      ("会話が始め直される", Self.hook("idle"), "idle"),
+      ("会話が終わる", Self.hook("clear"), nil),
+      ("別の CLI に替わる", Self.hook("working", agent: "codex"), "working"),
+    ] {
+      play(
+        "\(scene)と待ちは終わり、次の報告から反映する",
+        [
+          Step(input: Self.hook("working"), state: "working"),
+          Step(input: Self.approvalOpens, state: "waiting", shows: Self.approval),
+          Step(input: restart, state: state),
+          Step(input: Self.hook("done"), state: "done"),
+        ])
+    }
+    play(
+      "利用者がリセットすると待ちは終わり、次の報告から反映する",
+      [
+        Step(input: Self.hook("working"), state: "working"),
+        Step(input: Self.approvalOpens, state: "waiting", shows: Self.approval),
+        Step(input: .reset, state: "idle", shows: Self.approval),
+        Step(input: Self.hook("working"), state: "working"),
+      ])
+  }
+
+  func testOnlyTheConversationStatusOfTheTabsOwnClaudeIsUsed() {
+    play(
+      "端末への通知だけではエージェントのタブにならない",
+      [Step(input: Self.approvalOpens, state: nil)])
+    play(
+      "会話の一部についての通知と、別のプログラムの通知は使わない",
+      [
+        Step(input: Self.hook("working"), state: "working"),
+        Step(input: Self.terminal(.blocked, id: "agent-1"), state: "working"),
+        Step(input: Self.terminal(.blocked, app: "terraform"), state: "working"),
+        Step(input: Self.approvalOpens, state: "waiting", shows: Self.approval),
+        Step(input: Self.terminal(.clear, id: "agent-1"), state: "waiting", shows: Self.approval),
+        Step(
+          input: Self.terminal(.working, app: "terraform"), state: "waiting", shows: Self.approval),
+      ])
+    for (agent, app) in [("codex", "codex"), ("agy", "antigravity")] {
+      play(
+        "\(agent) の通知は使わない",
+        [
+          Step(input: Self.hook("working", agent: agent), state: "working"),
+          Step(input: Self.terminal(.blocked, kind: .permission, app: app), state: "working"),
+        ])
+    }
+  }
+}
