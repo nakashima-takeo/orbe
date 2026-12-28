@@ -270,9 +270,17 @@ extension HostedTerminal {
     }
   }
 
-  func suspend() -> Suspended {
-    queue.sync { queue.suspend() }
-    return Suspended(terminal: self)
+  // 出力の処理が期限までに終わらなければ、止めずに nil を返す。
+  func suspend(until deadline: DispatchTime) -> Suspended? {
+    let suspended = Suspended(terminal: self)
+    let suspension = DispatchWorkItem { [queue] in queue.suspend() }
+    queue.async(execute: suspension)
+    guard suspension.wait(timeout: deadline) == .success else {
+      // 期限の後に順番が来ても、queue は止まる。
+      suspension.notify(queue: .global(qos: .userInitiated)) { suspended.resume() }
+      return nil
+    }
+    return suspended
   }
 
   private func handover(

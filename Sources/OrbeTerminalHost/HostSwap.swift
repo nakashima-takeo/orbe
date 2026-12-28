@@ -80,19 +80,24 @@ struct HostSwap {
   ) throws -> [StoppedTerminal] {
     while true {
       let stopped = terminals.map(\.self).concurrentMap { id, terminal in
-        let suspended = terminal.suspend()
+        let suspended = terminal.suspend(until: deadline)
         return (
           suspended,
           Result { () throws(HostedTerminal.ScreenUnavailable) in
-            try suspended.handover(id, as: encoding)
+            try suspended?.handover(id, as: encoding)
           }
         )
       }
       do {
-        return try stopped.map { StoppedTerminal(terminal: $0, handover: try $1.get()) }
+        return try stopped.map { terminal, handover in
+          guard let terminal else { throw Failure("a terminal does not stop") }
+          return StoppedTerminal(terminal: terminal, handover: try handover.get())
+        }
       } catch {
-        stopped.forEach { $0.0.resume() }
-        guard .now() < deadline else { throw Failure("a terminal stays in a long sequence") }
+        stopped.forEach { $0.0?.resume() }
+        guard .now() < deadline else {
+          throw error as? Failure ?? Failure("a terminal stays in a long sequence")
+        }
         usleep(retryInterval)
       }
     }
