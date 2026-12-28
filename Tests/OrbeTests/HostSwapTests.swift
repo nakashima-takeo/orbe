@@ -57,6 +57,8 @@ final class HostSwapTests: OrbeTestCase {
     pumpMain(
       until: { shells.allSatisfy { !$0.unsupportedKinds.isEmpty } }, timeout: HostProcess.timeout,
       "預ける値と入力が端末ホストに届く")
+    let report = Data(#"{"terminal":\#(Self.other.rawValue),"state":"waiting"}"#.utf8)
+    try HostReporter.send(report, to: scratch("report.sock").path)
     shells.forEach { $0.close() }
 
     for version in [later, current] {
@@ -80,6 +82,9 @@ final class HostSwapTests: OrbeTestCase {
     XCTAssertEqual(shown[0].state?.title, "counting")
     XCTAssertEqual(
       shown.map { $0.state?.workingDirectory }, ["/usr/bin", ""], "プログラムが知らせたフォルダーだけを伝える")
+    try HostReporter.send(report, to: scratch("report.sock").path)
+    pumpMain(until: { shown[1].reports.count > 1 }, timeout: HostProcess.timeout, "報告が届く")
+    XCTAssertEqual(shown[1].reports, [[report], [report]], "入れ替わる前の報告と、後の報告")
     let elapsed = launched.duration(to: .now)
     try openGate()
     pumpMain(

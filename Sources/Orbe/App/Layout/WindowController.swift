@@ -212,9 +212,13 @@ final class WindowController: NSObject, NSWindowDelegate {
         consumeVisibleTabDone()
         refreshChrome()
       }
-      body.onIdentityTransition = { [weak self, weak tab] transition in
+      body.onAgentNeedsAttention = { [weak self, weak tab] in
+        guard let self, let tab, let notification = agentNotification(for: tab) else { return }
+        deliver(notification)
+      }
+      body.onIdentityTransition = { [weak self, weak tab] transition, date in
         guard let self, let tab else { return }
-        self.recordSessionEvent(transition, of: tab)
+        self.recordSessionEvent(transition, at: date, of: tab)
         self.scheduleSave()
       }
     case .harness(let body):

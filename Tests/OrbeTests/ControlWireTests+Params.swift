@@ -35,14 +35,6 @@ extension ControlWireTests {
       ("close_tab", ["tabId": 9]),
       ("open_file", ["tabId": 8, "path": "/tmp/f.txt"]),
       ("open_diff", ["tabId": 8, "path": "/tmp/f.txt", "kind": "workingTree"]),
-      (
-        "report_agent",
-        [
-          "tabId": tab, "agent": "claude", "state": "waiting",
-          "sessionId": "sess-9", "message": "続けますか", "messageSource": "tool",
-          "reason": "other",
-        ]
-      ),
       ("completion_accept", ["tabId": tab]),
       ("session_log", ["since": "2026-01-01T00:00:00.000Z", "limit": 10]),
       ("restore_sessions", ["sessionIds": ["sess-1"]]),
@@ -71,9 +63,6 @@ extension ControlWireTests {
       RequiredParam(method: "prompt_agent", key: "text", code: -32602),
       RequiredParam(method: "resume_agent", key: "command", code: -32602),
       RequiredParam(method: "resume_agent", key: "sessionId", code: -32602),
-      RequiredParam(method: "report_agent", key: "tabId", code: -32004),
-      RequiredParam(method: "report_agent", key: "agent", code: -32602),
-      RequiredParam(method: "report_agent", key: "state", code: -32602),
       RequiredParam(method: "focus_tab", key: "tabId", code: -32602),
       RequiredParam(method: "close_tab", key: "tabId", code: -32602),
       RequiredParam(method: "open_file", key: "tabId", code: -32602),
@@ -213,30 +202,6 @@ extension ControlWireTests {
 
     XCTAssertNil(response?["error"], "value: null は解除として受理する（欠落扱いにしない）")
     XCTAssertTrue(fake.configSets.last?.value is NSNull, "null は NSNull のまま target へ届く")
-  }
-
-  func testReportAgentOptionalParamsReachTarget() {
-    let fake = FakeControlTarget()
-    let wire = startWire(target: fake)
-
-    _ = wire.request(
-      id: 1, method: "report_agent",
-      params: [
-        "tabId": fake.tabId, "agent": "claude", "state": "waiting",
-        "sessionId": "sess-9", "message": "続けますか", "messageSource": "tool", "reason": "other",
-      ])
-
-    let reported = fake.reportedAgents.last
-    XCTAssertEqual(reported?.tabId, fake.tabId, "tabId が指すタブへ適用する")
-    XCTAssertEqual(reported?.agent, "claude", "agent が名前どおり届く")
-    XCTAssertEqual(reported?.state, "waiting", "state が名前どおり届く")
-    XCTAssertEqual(reported?.sessionId, "sess-9", "sessionId が名前どおり届く")
-    XCTAssertEqual(reported?.messageText, "続けますか", "message は AgentMessage.text へ畳まれる")
-    XCTAssertEqual(
-      reported?.messageSource, "tool",
-      "messageSource は AgentMessage.source へ畳まれる。-32602 ガードが無く欠落しても目に見えないため、"
-        + "この経路以外にこの語を固定する手段が無い（#50 が名指しした穴）")
-    XCTAssertEqual(reported?.reason, "other", "reason が名前どおり届く（セッションログの closed に載る語）")
   }
 
   func testSpawnOptionalParamsReachTarget() {

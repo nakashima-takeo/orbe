@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -210,7 +211,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     }
 
     let termTab = try XCTUnwrap(wc.current.tabs.first)
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: termTab, report: AgentHookReport(agent: "claude", state: "working", sessionId: "t1"))
 
     let opened = try XCTUnwrap(

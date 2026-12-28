@@ -1,5 +1,6 @@
 import Foundation
 import OrbePaths
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -222,7 +223,7 @@ extension OrbeCliProcessTests {
     let sent = try XCTUnwrap(
       control.orbJSON(["tab", "send", "\(tab.id)", "--text", "x"])["seq"] as? Int,
       "tab send --json は {ok, seq} をそのまま出す")
-    control.target.controlReportAgent(
+    control.target.deliverReport(
       tab: tab, report: AgentHookReport(agent: "codex", state: "idle"))
 
     let filtered = control.orbJSON(["tab", "list", "--workspace", "\(activeId)"])

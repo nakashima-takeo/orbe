@@ -1,5 +1,6 @@
 import AppKit
 import OrbeSessionLog
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -38,7 +39,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
     let tab = try XCTUnwrap(wc.current.tabs.first)
     tab.report(.pwd("/tmp/root/src"))
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
     wc.closeTab(tab, origin: .gesture)
 
@@ -61,7 +62,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
 
     let named = try XCTUnwrap(wc.current.tabs.first)
     named.explicitTitle = "release notes"
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: named, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-2"))
     wc.closeTab(named, origin: .gesture)
     XCTAssertEqual(try fileEvents().last?.closeTitle, "release notes", "人が付けた名前はそのまま載る")
@@ -84,9 +85,9 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
   func testClosingATabWhoseIdentityAlreadyEndedWritesNothing() throws {
     let wc = try restore([plain("main", tabs: 2)])
     let tab = try XCTUnwrap(wc.current.tabs.first)
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "clear", sessionId: nil, message: nil, reason: "clear"))
@@ -103,7 +104,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
     var deadline: (@MainActor () -> Void)?
     wc.saveDelay.schedule = { _, fire in deadline = fire }
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: try XCTUnwrap(wc.current.tabs.first),
       report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
 
@@ -155,7 +156,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
     let wc = try restore([plain("main", tabs: 2)])
     let tab = try XCTUnwrap(wc.current.tabs.first)
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
     wc.closeTab(tab, origin: .gesture)
 

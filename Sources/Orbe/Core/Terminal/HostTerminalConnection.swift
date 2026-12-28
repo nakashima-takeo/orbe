@@ -8,13 +8,14 @@ final class HostTerminalConnection: @unchecked Sendable {
     case refused(Refusal)
     case title(String)
     case workingDirectory(String)
+    case reports([Data])
     case exited(ShellExit)
     case disconnected
 
     var isLast: Bool {
       switch self {
       case .refused, .exited, .disconnected: true
-      case .attached, .title, .workingDirectory: false
+      case .attached, .title, .workingDirectory, .reports: false
       }
     }
   }
@@ -91,6 +92,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   func reset() { send { _ in .reset } }
   func stop() { send { _ in .stop } }
   func readText(scrollback: Bool) { send { _ in .readText(scrollback: scrollback) } }
+  func confirmReports() { send { _ in .reportsApplied } }
 
   func apply(_ settings: TerminalSettings) {
     lock.withLock {
@@ -250,6 +252,7 @@ final class HostTerminalConnection: @unchecked Sendable {
       report(.workingDirectory(state.workingDirectory), in: attempt)
     case .title(let title): report(.title(title), in: attempt)
     case .workingDirectory(let path): report(.workingDirectory(path), in: attempt)
+    case .reports(let reports): report(.reports(reports), in: attempt)
     case .screenEnd: lock.withLock { awaitsScreen = false }
     case .exited(let exit):
       received.unshownExit = exit

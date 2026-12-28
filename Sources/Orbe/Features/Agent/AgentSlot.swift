@@ -1,4 +1,6 @@
 import Foundation
+import OrbeSessionLog
+import OrbeTerminalWire
 
 enum AgentSlot: Equatable {
   case none
@@ -23,24 +25,39 @@ extension AgentSlot {
     if case .dormant = self { return true }
     return false
   }
-}
 
-struct AgentHookReport: Equatable {
-  var agent: String
-  var state: String
-  var sessionId: String?
-  var message: AgentMessage?
-  var reason: String?
+  var identity: SessionEvent.Agent? {
+    guard let session, let sessionId = session.sessionId else { return nil }
+    return SessionEvent.Agent(command: session.command, sessionId: sessionId)
+  }
 
-  init(
-    agent: String, state: String, sessionId: String? = nil, message: AgentMessage? = nil,
-    reason: String? = nil
-  ) {
-    self.agent = agent
-    self.state = state
-    self.sessionId = sessionId
-    self.message = message
-    self.reason = reason
+  // 状態が変わったかを返す。
+  mutating func apply(_ hookReport: AgentHookReport, at date: Date) -> Bool {
+    if isDormant { return false }
+    if hookReport.state == AgentHookReport.clearedState {
+      let hadAgent = self != .none
+      self = .none
+      return hadAgent
+    }
+    let session =
+      session?.updated(command: hookReport.agent, sessionId: hookReport.sessionId)
+      ?? AgentSession(command: hookReport.agent, sessionId: hookReport.sessionId)
+    let message = hookReport.message.map {
+      AgentMessage(text: $0, source: hookReport.messageSource)
+    }
+    guard let prior = report, prior.state == hookReport.state else {
+      self = .live(
+        session: session,
+        report: AgentReport(state: hookReport.state, message: message, stateChangedAt: date))
+      return true
+    }
+    let keepsMessage = message?.source != "tool" && prior.message?.source == "tool"
+    self = .live(
+      session: session,
+      report: AgentReport(
+        state: prior.state, message: keepsMessage ? prior.message : message,
+        stateChangedAt: prior.stateChangedAt))
+    return false
   }
 }
 

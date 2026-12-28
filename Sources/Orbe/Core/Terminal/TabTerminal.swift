@@ -10,6 +10,7 @@ struct TerminalLaunch {
 enum TerminalEvent {
   case title(String)
   case pwd(String)
+  case agentReports([Data])
   case closeRequested
 }
 

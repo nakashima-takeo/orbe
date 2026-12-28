@@ -101,6 +101,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
       server.swap(to: HostExecutable(path: executable), requestedBy: self)
     case .screenShown: terminal?.screenShown(by: self)
     case .keep(let value): terminal?.keep(value, from: self)
+    case .reportsApplied: terminal?.removeAppliedReports(from: self)
     case .launch, .open, .swapHost, nil:
       reply(.unsupported(kind: frame.kind))
     }
@@ -154,6 +155,8 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .event(.passwordInput(let isReading)): append(.passwordInput(isReading))
     case .event(.atPrompt(let isAtPrompt)): append(.atPrompt(isAtPrompt))
     case .event(.exited(let exit)): self.exit = exit
+    case .reports(let reports):
+      unsent.append(HostMessage.reports(reports).frames, isBacklog: false)
     case .replaced: connection.close()
     }
     sendNext()

@@ -8,13 +8,13 @@ updated: 2026-12-28
 
 アプリを再起動しても作業の構成——workspace・タブ・cwd・エージェントセッション——が戻るための永続層。
 
-保存先は `~/Library/Application Support/<bundle-id>/` 直下。`<bundle-id>` はビルドチャネルごとに異なるため（[channel](channel.md)）、dev（Orbe Dev）と release は state を共有しない。環境変数 `ORBE_STATE_DIR`（非空）を設定するとその dir 直下へ移る——検証用の隔離インスタンス用途で、tab-ids.json・settings.json・ハーネス会話 DB のフォルダ `harness/conversations/`・ハーネス設定 DB のフォルダ `harness/config/`・ハーネス管理導入 ACP アダプタの非 DB フォルダ `harness/adapters/`（会話 DB・設定 DB の退避対象外。`<種別>/versions/<UUID>/` に不変世代を配置し `<種別>/current.json` の `renameat` で切り替え、稼働中は旧世代を保持して非稼働時に参照外世代を回収する → [agent/harness](../agent/harness.md#acp-アダプタの解決と公式-registry-管理)）・ジョブの DB と成果物のフォルダ `jobs/`・gui.conf・取り込んだ通知音の `sounds/`・[整形表示](../editor/rendered.md#整形の中身)の読み込みの規則をコンパイルした `rendered-rules/`・[制御 API](../control/api.md) の control.sock・端末ホストの host.sock・エージェントプラグインの実体化先（[plugin-package](../agent/plugin-package.md)）も同じ dir に同居する。[Home](workspace.md#home) のフォルダも隔離時だけはこの dir の `home/` に置く（通常起動では state の外のホームディレクトリ直下）。テスト用にファイル位置を差し替える seam を持つ。
+保存先は `~/Library/Application Support/<bundle-id>/` 直下。`<bundle-id>` はビルドチャネルごとに異なるため（[channel](channel.md)）、dev（Orbe Dev）と release は state を共有しない。環境変数 `ORBE_STATE_DIR`（非空）を設定するとその dir 直下へ移る——検証用の隔離インスタンス用途で、tab-ids.json・settings.json・ハーネス会話 DB のフォルダ `harness/conversations/`・ハーネス設定 DB のフォルダ `harness/config/`・ハーネス管理導入 ACP アダプタの非 DB フォルダ `harness/adapters/`（会話 DB・設定 DB の退避対象外。`<種別>/versions/<UUID>/` に不変世代を配置し `<種別>/current.json` の `renameat` で切り替え、稼働中は旧世代を保持して非稼働時に参照外世代を回収する → [agent/harness](../agent/harness.md#acp-アダプタの解決と公式-registry-管理)）・ジョブの DB と成果物のフォルダ `jobs/`・gui.conf・取り込んだ通知音の `sounds/`・[整形表示](../editor/rendered.md#整形の中身)の読み込みの規則をコンパイルした `rendered-rules/`・[制御 API](../control/api.md) の control.sock・端末ホストの host.sock と report.sock・エージェントプラグインの実体化先（[plugin-package](../agent/plugin-package.md)）も同じ dir に同居する。[Home](workspace.md#home) のフォルダも隔離時だけはこの dir の `home/` に置く（通常起動では state の外のホームディレクトリ直下）。テスト用にファイル位置を差し替える seam を持つ。
 
 ## state ディレクトリの専有
 
 1 つの state ディレクトリを使う GUI プロセスは同時に 1 つに保つ。2 つの Orbe が同じ state を使うと、JSON は後から書いた側の内容で丸ごと置き換わって構成が失われ、control.sock は後から起動した側のものになって、先に起動した Orbe に `orb`・MCP・hook が届かなくなる。起動の経路（Finder・`open -n`・実行ファイルの直接起動）によらず防ぐために、守る対象である state ディレクトリそのものを専有する。
 
-- 専有は state に触れる最初の処理より前に取り、プロセスの終了まで持つ。チャネルや `ORBE_STATE_DIR` で state ディレクトリが分かれていれば、互いに妨げず同時に起動できる。`orb`・`orbe-mcp`・`orbe-report` は control.sock 越しに操作するだけなので専有しない。
+- 専有は state に触れる最初の処理より前に取り、プロセスの終了まで持つ。チャネルや `ORBE_STATE_DIR` で state ディレクトリが分かれていれば、互いに妨げず同時に起動できる。`orb`・`orbe-mcp` は control.sock、`orbe-report` は端末ホストの `report.sock` 越しに操作するだけなので専有しない。
 - 別の Orbe が専有している state ディレクトリで起動した Orbe は、state に何も書かずに終了し、専有中の Orbe を前面に出す。前面に出す相手は、ロックファイルに書かれたプロセス番号で特定する——bundle ID では、同じ bundle ID の隔離インスタンスと常用の Orbe を取り違えるため。相手を特定できないとき（相手が起動の途中など）は、終了だけする。
 - 専有は OS のロックで持ち、プロセスが消えれば OS が外す。強制終了の後も次の起動を妨げない。ロックは子プロセスへ引き継がないので、Orbe が起動したプロセスが Orbe より長く残っても変わらない。
 - ロックが使えないとき（ロックファイルを作れない・ファイルシステムがロックに対応しないなど）は、ログを残して専有なしで起動を続ける。ターミナルが起動しない害の方が大きいため。

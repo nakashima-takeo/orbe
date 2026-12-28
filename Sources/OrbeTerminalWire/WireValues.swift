@@ -253,6 +253,22 @@ struct WirePrompt: Codable {
   var atPrompt: Bool
 }
 
+struct WireReports: Codable {
+  var reports: [Data]
+
+  private enum CodingKeys: CodingKey {
+    case reports
+  }
+
+  init(reports: [Data]) {
+    self.reports = reports
+  }
+
+  init(from decoder: any Decoder) throws {
+    reports = try decoder.container(keyedBy: CodingKeys.self).value(.reports, or: [])
+  }
+}
+
 struct WireRunningTerminal: Codable {
   var value: RunningTerminal
 

@@ -27,13 +27,13 @@ updated: 2026-12-28
 
 ## どこで決め、どこで書くか
 
-同一性の遷移を起こせるのは**タブだけ**。hook 報告の適用・休眠チケットの起床・store から外れる、の 3 つの入口で、タブが「何が始まり／終わったか（同一性・origin・reason）」を決めて上位へ通知する。タブが store から外れる経路——⌘W・プロセス死・`close_tab`・workspace 削除——はすべて store の 1 つの口を通り、その口が**配列から外す前に**タブへ origin を告げる。workspace 削除に固有の記録処理は無く、削除の経路が gesture / controlAPI を名乗って同じ口を通る。
+同一性の遷移を起こせるのは**タブだけ**。hook 報告の適用・休眠チケットの起床・store から外れる、の 3 つの入口で、タブが「何が始まり／終わったか（同一性・origin・reason・時刻）」を決めて上位へ通知する。タブが store から外れる経路——⌘W・プロセス死・`close_tab`・workspace 削除——はすべて store の 1 つの口を通り、その口が**配列から外す前に**タブへ origin を告げる。workspace 削除に固有の記録処理は無く、削除の経路が gesture / controlAPI を名乗って同じ口を通る。
 
-記録——時刻・所属 workspace の名前と rootPath・cwd・タイトルの付与とファイル追記——は window 側が担う。タブは上位（workspace）を知らない一方向参照を守るため。
+記録——所属 workspace の名前と rootPath・cwd・タイトルの付与とファイル追記——は window 側が担う。タブは上位（workspace）を知らない一方向参照を守るため。
 
 ## ファイル
 
-state dir（[persistence](persistence.md) と同じ場所。チャネル別・`ORBE_STATE_DIR` 追従）の `agent-sessions.jsonl`。1 行 1 イベントの JSON を追記のみで書き、時刻は UTC・ミリ秒精度の ISO 8601。行の形は制御 API の [`session_log`](../control/api.md) が返す 1 要素と同一で、`sessionId` は再開できるセッション ID の規則を満たす値に限られ、`origin` / `reason` / `title` は `closed` にだけ現れる（規則外の `sessionId` を持つ行や、`opened` にこれらが付いた行は読めない行として読み飛ばす）。
+state dir（[persistence](persistence.md) と同じ場所。チャネル別・`ORBE_STATE_DIR` 追従）の `agent-sessions.jsonl`。1 行 1 イベントの JSON を追記のみで書き、時刻は UTC・ミリ秒精度の ISO 8601。hook の報告で始まり・終わった行の時刻は、報告が持つ時刻（無ければ Orbe が受け取った時刻）で、ほかはタブが通知した時刻。Orbe が受け取れなかった間の報告は後からまとめて記録するので、行の並びは時刻の順とは限らない。行の形は制御 API の [`session_log`](../control/api.md) が返す 1 要素と同一で、`sessionId` は再開できるセッション ID の規則を満たす値に限られ、`origin` / `reason` / `title` は `closed` にだけ現れる（規則外の `sessionId` を持つ行や、`opened` にこれらが付いた行は読めない行として読み飛ばす）。
 
 保持は 30 日。起動時に古い行を落として原子的に書き直し、5MB を超える場合は古い側から落とす（変化が無ければ書き直さない）。書き込み失敗はタブ操作を止めない。Orbe プロセスが唯一の書き手で、起動時に読んだ結果に以後の追記を積んだものをメモリに保つ——⇧⌘T パレットと `restore_sessions` はメモリを読み、`session_log` はファイルを読む。同一プロセスが唯一の書き手なので両者は一致する。
 

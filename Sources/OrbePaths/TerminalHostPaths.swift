@@ -9,10 +9,18 @@ public struct TerminalHostPaths: Equatable, Sendable {
     self.stateDirectory = stateDirectory
   }
 
+  public init(controlSocket path: String) {
+    self.init(
+      stateDirectory: URL(fileURLWithPath: path, isDirectory: false).deletingLastPathComponent())
+  }
+
   public var launchArguments: [String] { [Self.stateDirectoryOption, stateDirectory.path] }
 
-  public var socket: String {
-    stateDirectory.appendingPathComponent("host.sock", isDirectory: false).path
+  public var socket: String { path(of: "host.sock") }
+  public var reportSocket: String { path(of: "report.sock") }
+
+  private func path(of name: String) -> String {
+    stateDirectory.appendingPathComponent(name, isDirectory: false).path
   }
 }
 

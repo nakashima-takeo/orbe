@@ -291,6 +291,11 @@ final class HostTerminal: TabTerminal {
     case (.title(let title), _):
       if terminals.settings.title == nil { onEvent?(.title(title)) }
     case (.workingDirectory(let path), _): onEvent?(.pwd(path))
+    case (.reports(let reports), _):
+      // 受け取る側がいないときに答えると、端末ホストが、反映されていない報告を消す。
+      guard let onEvent else { return }
+      onEvent(.agentReports(reports))
+      connection.confirmReports()
     }
   }
 
@@ -385,15 +390,6 @@ extension HostTerminal {
     } else if unavailableSince == nil {
       unavailableSince = .now()
       updateStatusLater(after: Self.noticeDelay)
-    }
-  }
-}
-
-extension Refusal {
-  fileprivate var reason: String {
-    switch self {
-    case .launchFailed(let code): String(cString: strerror(code))
-    case .idInUse, .terminalNotFound, .unknown: String(cString: strerror(EPROTO))
     }
   }
 }

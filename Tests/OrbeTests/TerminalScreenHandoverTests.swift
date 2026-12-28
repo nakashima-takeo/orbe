@@ -230,7 +230,7 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
     let bytes = try XCTUnwrap(screen.encoded(as: encoding))
     let terminal = handover(
       of: screen, as: .copied(encoding, Data(bytes)),
-      to: RunningShell(pty: -1, pid: -1, startedAt: .now(), unwritten: []))
+      to: RunningShell(id: nil, pty: -1, pid: -1, startedAt: .now(), unwritten: []))
     let file = try Handover(
       lock: -1, listener: -1, connection: nil, openFileLimit: nil, terminals: [terminal]
     ).write()
@@ -244,6 +244,6 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
     TerminalHandover(
       id: TerminalID(1), shell: shell, size: screen.size, launchSettings: screen.launchSettings,
       settings: screen.settings, title: nil, isTitleSetByProgram: false, workingDirectory: "/usr",
-      screen: copy)
+      reports: [], screen: copy)
   }
 }
