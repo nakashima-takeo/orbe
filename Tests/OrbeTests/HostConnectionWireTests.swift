@@ -309,6 +309,7 @@ extension HostConnectionWireTests {
       Published(.readText(scrollback: true), 11, #"{"scrollback":true}"#),
       Published(.listTerminals, 12), Published(.stopHost, 13),
       Published(.swapHost(executable: "/usr/host"), 14, #"{"executable":"/usr/host"}"#),
+      Published(.screenShown, 15),
       Published(.keep(Data([0x00, 0xFF])), 16, Data([0x00, 0xFF])),
       Published(.reportsApplied, 17),
     ]
