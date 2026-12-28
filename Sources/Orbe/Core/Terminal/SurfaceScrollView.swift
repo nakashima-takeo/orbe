@@ -85,8 +85,7 @@ final class SurfaceScrollView: NSView {
     scrollView.alphaValue = notice == nil ? 1 : 0
     guard let focused else { return }
     let target = focusTarget
-    // 表示で隠れた検索欄も、入力を受けたままにしない。
-    let left: NSView? = notice == nil ? previous : self
+    let left: NSView? = target === surfaceView ? previous : self
     if let left, focused.isDescendant(of: left) { window.makeFirstResponder(target) }
   }
 
