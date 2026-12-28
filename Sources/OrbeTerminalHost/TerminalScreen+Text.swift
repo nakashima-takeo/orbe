@@ -7,25 +7,32 @@ extension TerminalScreen {
     return withUnsafePointer(to: activeArea) { text(in: $0) }
   }
 
+  func formatted(_ options: GhosttyFormatterTerminalOptions) -> [UInt8]? {
+    var formatter: GhosttyFormatter?
+    guard ghostty_formatter_terminal_new(nil, &formatter, terminal, options) == GHOSTTY_SUCCESS
+    else { return nil }
+    defer { ghostty_formatter_free(formatter) }
+    return allocated { ghostty_formatter_format_alloc(formatter, nil, $0, $1) }
+  }
+
+  func allocated(
+    _ make: (UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>, UnsafeMutablePointer<Int>)
+      -> GhosttyResult
+  ) -> [UInt8]? {
+    var bytes: UnsafeMutablePointer<UInt8>?
+    var count = 0
+    guard make(&bytes, &count) == GHOSTTY_SUCCESS else { return nil }
+    defer { ghostty_free(nil, bytes, count) }
+    return Array(UnsafeBufferPointer(start: bytes, count: count))
+  }
+
   private func text(in selection: UnsafePointer<GhosttySelection>?) -> String {
-    var options = GhosttyFormatterTerminalOptions()
-    options.size = MemoryLayout<GhosttyFormatterTerminalOptions>.size
-    options.extra.size = MemoryLayout<GhosttyFormatterTerminalExtra>.size
-    options.extra.screen.size = MemoryLayout<GhosttyFormatterScreenExtra>.size
+    var options = GhosttyFormatterTerminalOptions.sized
     options.emit = GHOSTTY_FORMATTER_FORMAT_PLAIN
     options.unwrap = true
     options.trim = false
     options.selection = selection
-    var formatter: GhosttyFormatter?
-    guard ghostty_formatter_terminal_new(nil, &formatter, terminal, options) == GHOSTTY_SUCCESS
-    else { return "" }
-    defer { ghostty_formatter_free(formatter) }
-    var bytes: UnsafeMutablePointer<UInt8>?
-    var count = 0
-    guard ghostty_formatter_format_alloc(formatter, nil, &bytes, &count) == GHOSTTY_SUCCESS
-    else { return "" }
-    defer { ghostty_free(nil, bytes, count) }
-    return String(bytes: UnsafeBufferPointer(start: bytes, count: count), encoding: .utf8) ?? ""
+    return formatted(options).flatMap { String(bytes: $0, encoding: .utf8) } ?? ""
   }
 
   private var activeArea: GhosttySelection {
@@ -46,5 +53,15 @@ extension TerminalScreen {
     reference.size = MemoryLayout<GhosttyGridRef>.size
     ghostty_terminal_grid_ref(terminal, point, &reference)
     return reference
+  }
+}
+
+extension GhosttyFormatterTerminalOptions {
+  static var sized: Self {
+    var options = Self()
+    options.size = MemoryLayout<Self>.size
+    options.extra.size = MemoryLayout<GhosttyFormatterTerminalExtra>.size
+    options.extra.screen.size = MemoryLayout<GhosttyFormatterScreenExtra>.size
+    return options
   }
 }

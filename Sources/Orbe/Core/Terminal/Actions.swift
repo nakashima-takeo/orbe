@@ -16,9 +16,11 @@ extension Ghostty {
       guard let surf = surface(of: target), let cstr = action.action.set_title.title else {
         return true
       }
-      let title = String(cString: cstr)
+      let event = TerminalEvent.title(String(cString: cstr))
+      let isFromOutput = action.tag == GHOSTTY_ACTION_SET_TITLE
       DispatchQueue.main.async { [weak self] in
-        self?.surface(for: surf)?.onEvent?(.title(title))
+        guard let surface = self?.surface(for: surf) else { return }
+        if isFromOutput { surface.reportFromOutput(event) } else { surface.onEvent?(event) }
       }
       return true
 
@@ -26,7 +28,7 @@ extension Ghostty {
       guard let surf = surface(of: target), let cstr = action.action.pwd.pwd else { return true }
       let pwd = String(cString: cstr)
       DispatchQueue.main.async { [weak self] in
-        self?.surface(for: surf)?.onEvent?(.pwd(pwd))
+        self?.surface(for: surf)?.reportFromOutput(.pwd(pwd))
       }
       return true
 

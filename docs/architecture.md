@@ -58,7 +58,8 @@ Sources/
   Orbe/                  GUI 本体（実行ターゲット）
     App/                 起動・AppState・メニュー・state dir（AppDelegate.swift ほか）
     Core/
-      Terminal/          端末のインターフェース（TabTerminal）と libghostty 埋め込み（SurfaceView・入力・描画）
+      Terminal/          端末のインターフェース（TabTerminal）と libghostty 埋め込み（SurfaceView・入力・描画）・
+                         端末ホストへの接続
       Git/               git 実行層（AppKit 非依存）
       Localization/      日英 2 言語 i18n コア
       Markdown/          Markdown の AST 解析・HTML 化・脚注の前処理（AppKit 非依存）
@@ -72,9 +73,10 @@ Sources/
   OrbePaths/             state dir / control.sock 解決の共有土台（Foundation のみ）
   OrbeControlClient/     control.sock への接続と 1 往復（JSON を扱わない。Foundation のみ）
   OrbeJobCore/           ジョブの定義の検証・条件式の評価・予定の計算・実行の進み方の計算（今の時刻・画面・保存・外部プロセスに触れない。Foundation のみ）
-  OrbeTerminalCore/      画面側と端末ホストの両方が使う値の型（起動の内容・端末の設定。Foundation のみ）
-  OrbePtySpawn/          PTY を開いてシェルを起動する C の関数
-  OrbeTerminalHost/      画面を持たずにシェルを動かし、画面の内容を保つ端末（GhosttyVt をリンクする。AppKit 非依存）
+  OrbeTerminalCore/      画面側と端末ホストの両方が使う値の型（起動の内容・端末の番号と設定・シェルの終了。Foundation のみ）
+  OrbeTerminalWire/      画面側と端末ホストの間の通信の形と、ソケットの読み書き（Foundation のみ）
+  OrbeHostPosix/         PTY を開いてシェルを起動する関数と、共有メモリを開く関数（C）
+  OrbeTerminalHost/      画面を持たずにシェルを動かし、画面の内容を保つ端末と、画面側からの接続の受け付け（GhosttyVt をリンクする。AppKit 非依存）
   OrbeSound/             通知音の純 DSP 層（合成語彙・カタログ・レンダラ・取り込み・解析。Foundation のみ）
   orbe-cli/              orb 実行ターゲット
   orbe-mcp/              MCP ブリッジ実行ターゲット

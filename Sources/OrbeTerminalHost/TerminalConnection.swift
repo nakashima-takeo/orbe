@@ -1,0 +1,219 @@
+import Foundation
+import GhosttyVt
+import OrbeTerminalCore
+import OrbeTerminalWire
+
+final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
+  private static let backlogLimit = 64 * 1024 * 1024
+
+  private let server: TerminalHostServer
+  private let queue: DispatchQueue
+  private let connection: FramedConnection
+  private var terminal: HostedTerminal?
+  private var launch: (request: LaunchRequest, input: [UInt8])?
+  private var encoding: ScreenEncoding?
+  private var unsent = FrameQueue()
+  private var isSending = false
+  private var isLagging = false
+  private var awaitsTerminal = false
+  private var hasScreen = false
+  private var exit: ShellExit?
+  private var hasSentExit = false
+
+  init(descriptor: Int32, server: TerminalHostServer) {
+    self.server = server
+    queue = DispatchQueue(label: "dev.orbe.terminal-connection", qos: .userInitiated)
+    connection = FramedConnection(descriptor: descriptor, receiveQueue: queue, sendQueue: queue)
+  }
+
+  func begin() {
+    // 届いた要求も queue で処理するので、この処理の中で積む名乗りは、どの応答よりも先になる。
+    queue.async { [self] in
+      connection.begin(
+        onFrame: { [self] in handle($0) },
+        onDrain: { [self] in
+          isSending = false
+          sendNext()
+        },
+        onClose: { [self] in
+          terminal?.detach(self)
+          terminal = nil
+        })
+      reply(.hello(ghosttyCommit: Self.ghosttyCommit))
+    }
+  }
+
+  func receive(_ update: HostedTerminal.Update) {
+    queue.async { [self] in handle(update) }
+  }
+
+  private static var ghosttyCommit: String? {
+    var commit = GhosttyString()
+    guard ghostty_build_info(GHOSTTY_BUILD_INFO_VERSION_BUILD, &commit) == GHOSTTY_SUCCESS,
+      commit.len > 0
+    else { return nil }
+    return String(
+      bytes: UnsafeBufferPointer(start: commit.ptr, count: commit.len), encoding: .utf8)
+  }
+
+  private func handle(_ frame: Frame) {
+    switch ScreenMessage(frame) {
+    case .launch(let request) where terminal == nil && launch == nil:
+      launch = (request, [])
+      launchAfterInput()
+    case .open(let id) where terminal == nil && launch == nil:
+      bind { () throws(Refusal) in try server.terminal(id) }
+    case .requestScreen(let size, let encoding):
+      requestScreen(as: encoding, size: size)
+    case .input(let bytes):
+      terminal?.write(bytes)
+      launch?.input += bytes
+      launchAfterInput()
+    case .resize(let size): terminal?.resize(size)
+    case .apply(let settings): terminal?.apply(settings)
+    case .setVisible(let isVisible): terminal?.setVisible(isVisible)
+    case .clear: terminal?.clear()
+    case .reset: terminal?.reset()
+    case .stop: terminal?.stop()
+    case .launch, .open, nil:
+      reply(.unsupported(kind: frame.kind))
+    }
+  }
+
+  private func launchAfterInput() {
+    guard let launch, launch.input.count >= launch.request.inputLength else { return }
+    self.launch = nil
+    bind { () throws(Refusal) in try server.launch(launch.request, input: launch.input) }
+  }
+
+  private func bind(_ find: () throws(Refusal) -> HostedTerminal) {
+    do throws(Refusal) {
+      let terminal = try find()
+      self.terminal = terminal
+      reply(.attached)
+      terminal.attach(self)
+    } catch {
+      reply(.refused(error))
+    }
+  }
+
+  private func requestScreen(as encoding: ScreenEncoding, size: TerminalSize?) {
+    guard let terminal else { return }
+    self.encoding = encoding
+    awaitsTerminal = true
+    terminal.sendScreen(as: encoding, size: size, to: self)
+  }
+
+  private func handle(_ update: HostedTerminal.Update) {
+    switch update {
+    case .state(let state):
+      isLagging = false
+      if encoding == nil { awaitsTerminal = false }
+      append(.state(state))
+    case .screen(let state, let encoding, let bytes):
+      isLagging = false
+      awaitsTerminal = false
+      hasScreen = true
+      unsent.append(
+        HostMessage.state(state).frames + Self.frames(of: bytes, as: encoding), isBacklog: false)
+    case .output(let bytes): append(.output(bytes))
+    case .event(.title(let title)): append(.title(title))
+    case .event(.workingDirectory(let path)): append(.workingDirectory(path))
+    case .event(.passwordInput(let isReading)): append(.passwordInput(isReading))
+    case .event(.exited(let exit)): self.exit = exit
+    case .replaced: connection.close()
+    }
+    sendNext()
+  }
+
+  private static func frames(of screen: [UInt8], as encoding: ScreenEncoding) -> [Frame] {
+    let content: HostMessage =
+      switch encoding {
+      case .snapshot: .snapshot(screen)
+      case .vt: .output(screen)
+      }
+    return content.frames + HostMessage.screenEnd.frames
+  }
+
+  private func reply(_ message: HostMessage) {
+    unsent.append(message.frames, isBacklog: false)
+    sendNext()
+  }
+
+  private func append(_ message: HostMessage) {
+    guard !isLagging else { return }
+    unsent.append(message.frames, isBacklog: true)
+    if unsent.backlogSize > Self.backlogLimit {
+      unsent.dropBacklog()
+      isLagging = true
+    }
+  }
+
+  private func sendNext() {
+    guard !isSending else { return }
+    if let frame = unsent.popFirst() {
+      send([frame])
+    } else if awaitsTerminal {
+      return
+    } else if isLagging {
+      restoreLatest()
+    } else if let exit, !hasSentExit {
+      hasSentExit = true
+      send(HostMessage.exited(exit).frames)
+    } else if hasSentExit, hasScreen {
+      connection.close()
+    }
+  }
+
+  private func send(_ frames: [Frame]) {
+    isSending = true
+    connection.send(frames)
+  }
+
+  private func restoreLatest() {
+    if let encoding {
+      requestScreen(as: encoding, size: nil)
+    } else {
+      awaitsTerminal = true
+      terminal?.sendState(to: self)
+    }
+  }
+}
+
+struct FrameQueue {
+  private struct Element {
+    let frame: Frame
+    let isBacklog: Bool
+
+    var backlogSize: Int { isBacklog ? frame.payload.count + FrameQueue.frameOverhead : 0 }
+  }
+
+  // 中身の短い出力ばかりが溜まると、配列の管理に使うメモリのほうが中身より大きくなる。
+  private static let frameOverhead = 64
+
+  private var next: [Element] = []
+  private var appended: [Element] = []
+  private(set) var backlogSize = 0
+
+  mutating func append(_ frames: [Frame], isBacklog: Bool) {
+    let elements = frames.map { Element(frame: $0, isBacklog: isBacklog) }
+    appended += elements
+    backlogSize += elements.reduce(0) { $0 + $1.backlogSize }
+  }
+
+  mutating func popFirst() -> Frame? {
+    if next.isEmpty {
+      next = appended.reversed()
+      appended = []
+    }
+    guard let element = next.popLast() else { return nil }
+    backlogSize -= element.backlogSize
+    return element.frame
+  }
+
+  mutating func dropBacklog() {
+    next.removeAll(where: \.isBacklog)
+    appended.removeAll(where: \.isBacklog)
+    backlogSize = 0
+  }
+}

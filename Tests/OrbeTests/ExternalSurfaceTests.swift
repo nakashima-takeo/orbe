@@ -9,7 +9,8 @@ import XCTest
 final class ExternalSurfaceTests: OrbeTestCase {
   func testASurfaceContinuesFromTheSnapshotOfThePtyOwner() throws {
     let surface = try ExternalSurface()
-    let owner = try PtyOwnerTerminal(size: surface.size)
+    let owner = try PtyOwnerTerminal(
+      columns: surface.size.columns, rows: surface.size.rows)
     let history = (1...Int(surface.size.rows) + 3).map { "line \($0)" }
     owner.process("\u{1b}[?2004h" + history.joined(separator: "\r\n") + "\r\n日本語 \u{1b}[3")
 
@@ -24,7 +25,8 @@ final class ExternalSurfaceTests: OrbeTestCase {
 
   func testEachRequestInTheOutputIsAnsweredByOneSideOnly() throws {
     let surface = try ExternalSurface()
-    let owner = try PtyOwnerTerminal(size: surface.size)
+    let owner = try PtyOwnerTerminal(
+      columns: surface.size.columns, rows: surface.size.rows)
     let cursorPositionQuery = "\u{1b}[6n"
     let clipboardWrite =
       "\u{1b}]5522;type=write\u{1b}\\"
@@ -78,7 +80,7 @@ final class ExternalSurfaceTests: OrbeTestCase {
   }
 }
 
-private final class PtyOwnerTerminal {
+final class PtyOwnerTerminal {
   private static let longestUnfinishedSequence = 1 << 20
 
   private let terminal: GhosttyTerminal
@@ -86,12 +88,15 @@ private final class PtyOwnerTerminal {
 
   var written: String? { String(bytes: received, encoding: .utf8) }
 
-  init(size: ghostty_surface_size_s) throws {
+  init(columns: UInt16, rows: UInt16) throws {
     var created: GhosttyTerminal?
-    _ = ghostty_terminal_new(nil, &created, size.columns, size.rows)
+    _ = ghostty_terminal_new(nil, &created, columns, rows)
     terminal = try XCTUnwrap(created)
     var continuation = Self.longestUnfinishedSequence
     ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CONTINUATION_MAX_BYTES, &continuation)
+    var imageStorageLimit: UInt64 = 320_000_000
+    ghostty_terminal_set(
+      terminal, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &imageStorageLimit)
     var isClipboardExternal = true
     ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CLIPBOARD_EXTERNAL, &isClipboardExternal)
     ghostty_terminal_set(

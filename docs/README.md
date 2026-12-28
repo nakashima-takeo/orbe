@@ -25,6 +25,8 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 
 - [core](spec/terminal/core.md) — libghostty 埋め込みの土台（描画・入力・ライフサイクル）
 - [libghostty](spec/terminal/libghostty.md) — 埋め込むエンジンの外部契約（変えられない境界）
+- [host](spec/terminal/host.md) — 画面が無くてもシェルを動かし、画面の内容を保つ端末
+- [host-connection](spec/terminal/host-connection.md) — 画面と端末ホストの間の通信（画面の戻し方・送信の遅れ・終了の順序・互換）
 - [ime](spec/terminal/ime.md) — 日本語 IME 入力
 - [search](spec/terminal/search.md) — スクロールバック検索（⌘F）
 - [links](spec/terminal/links.md) — リンクを開く（⌘ ホバーのプレビュー・開く前の 3 段の安全判定・開き先）

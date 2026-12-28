@@ -1,0 +1,272 @@
+import AppKit
+import GhosttyKit
+import OrbeTerminalCore
+import OrbeTerminalHost
+import OrbeTerminalWire
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+final class TestTerminalHost {
+  let socketPath = TestScratch.caseDir.appendingPathComponent("host.sock").path
+  private let server: TerminalHostServer
+  private var ids: [TerminalID] = []
+
+  init(allowedUser: uid_t) throws {
+    server = TerminalHostServer(
+      listener: try UnixSocket.listen(at: socketPath), allowedUser: allowedUser)
+    server.start()
+  }
+
+  func newID() -> TerminalID {
+    ids.append(TerminalID(ids.count + 1))
+    return ids[ids.count - 1]
+  }
+
+  func connect() throws -> Int32 { try UnixSocket.connect(to: socketPath) }
+  func peer() throws -> HostPeer { HostPeer(try connect()) }
+
+  func isRunning(_ id: TerminalID) throws -> Bool {
+    let peer = try peer()
+    peer.send(.open(id))
+    pumpMain(until: { peer.isAttached || !peer.refusals.isEmpty }, "端末を開く要求への応答")
+    return peer.isAttached
+  }
+
+  func stopTerminals() throws {
+    for id in ids {
+      let peer = try peer()
+      peer.send(.open(id))
+      peer.send(.stop)
+      pumpMain(until: { !peer.refusals.isEmpty || !peer.exits.isEmpty }, "後片付け: シェルが終わる")
+    }
+  }
+}
+
+final class HostPeer {
+  private let connection: FramedConnection
+  private let receiveQueue = DispatchQueue(label: "dev.orbe.tests.host-peer.receive")
+  private let received = LockedBox<[HostMessage]>([])
+  private let closed = LockedBox(false)
+
+  init(_ descriptor: Int32) {
+    connection = FramedConnection(
+      descriptor: descriptor, receiveQueue: receiveQueue,
+      sendQueue: DispatchQueue(label: "dev.orbe.tests.host-peer.send"))
+    connection.begin(
+      onFrame: { [received] frame in
+        if let message = HostMessage(frame) { received.mutate { $0.append(message) } }
+      },
+      onClose: { [closed] in closed.set(true) })
+  }
+
+  deinit { connection.close() }
+
+  var messages: [HostMessage] { received.get() }
+  var isClosed: Bool { closed.get() }
+  var isAttached: Bool { messages.contains(.attached) }
+  var text: String { String(bytes: messages.output, encoding: .utf8) ?? "" }
+
+  var refusals: [Refusal] {
+    messages.compactMap { message in
+      if case .refused(let refusal) = message { return refusal }
+      return nil
+    }
+  }
+
+  var unsupportedKinds: [UInt8] {
+    messages.compactMap { message in
+      if case .unsupported(let kind) = message { return kind }
+      return nil
+    }
+  }
+
+  var exits: [ShellExit] {
+    messages.compactMap { message in
+      if case .exited(let exit) = message { return exit }
+      return nil
+    }
+  }
+
+  func send(_ message: ScreenMessage) { connection.send(message.frames) }
+  func send(_ frame: Frame) { connection.send([frame]) }
+  func type(_ text: String) { send(.input(Array(text.utf8))) }
+  func close() { connection.close() }
+  func stopReading() { receiveQueue.suspend() }
+  func startReading() { receiveQueue.resume() }
+}
+
+extension [HostMessage] {
+  var output: [UInt8] {
+    flatMap { message in
+      if case .output(let bytes) = message { return bytes }
+      return []
+    }
+  }
+}
+
+extension ScreenMessage {
+  static func launch(
+    _ launch: ShellLaunch, as id: TerminalID, inputLength: Int = 0
+  ) -> ScreenMessage {
+    .launch(
+      LaunchRequest(
+        id: id, arguments: launch.arguments, environment: launch.environment,
+        workingDirectory: launch.workingDirectory, size: HostedShell.size,
+        launchSettings: TerminalLaunchSettings(Ghostty.shared.config),
+        settings: HostedShell.settings(.dark), inputLength: inputLength))
+  }
+}
+
+final class HostRelay: @unchecked Sendable {
+  private static let unknownMessage = Frame(kind: 200, payload: [1])
+
+  let screenEnd: Int32
+  private let queue = DispatchQueue(label: "dev.orbe.tests.host-relay")
+  private let toScreen: FramedConnection
+  private let toHost: FramedConnection
+  private let requested = LockedBox<[ScreenMessage]>([])
+  private let passedExit = LockedBox(false)
+  private var held: [Frame]?
+  private var isHostGone = false
+
+  init(to host: TestTerminalHost, commit: String?) throws {
+    let path = TestScratch.caseDir.appendingPathComponent("relay.sock").path
+    let listener = try UnixSocket.listen(at: path)
+    defer {
+      Darwin.close(listener)
+      unlink(path)
+    }
+    screenEnd = try UnixSocket.connect(to: path)
+    toScreen = FramedConnection(
+      descriptor: try UnixSocket.accept(from: listener), receiveQueue: queue, sendQueue: queue)
+    toHost = FramedConnection(descriptor: try host.connect(), receiveQueue: queue, sendQueue: queue)
+    toHost.begin(
+      onFrame: { [self] in passFromHost($0, commit: commit) },
+      onClose: { [self] in
+        isHostGone = true
+        toScreen.send([Self.unknownMessage])
+      })
+    toScreen.begin(
+      onFrame: { [self] frame in
+        if let message = ScreenMessage(frame) { requested.mutate { $0.append(message) } }
+        toHost.send([frame])
+      },
+      onDrain: { [self] in if isHostGone, held == nil { toScreen.close() } },
+      onClose: { [self] in toHost.close() })
+  }
+
+  var requests: [ScreenMessage] { requested.get() }
+  var hasPassedExit: Bool { passedExit.get() }
+
+  func hold() { queue.sync { held = [] } }
+
+  func release() {
+    queue.sync {
+      toScreen.send(held ?? [])
+      held = nil
+    }
+  }
+
+  func close() { toScreen.close() }
+
+  private func passFromHost(_ frame: Frame, commit: String?) {
+    var frames = [frame, Self.unknownMessage]
+    let message = HostMessage(frame)
+    if case .hello = message { frames[0] = HostMessage.hello(ghosttyCommit: commit).frames[0] }
+    if held == nil { toScreen.send(frames) } else { held? += frames }
+    if case .exited = message { passedExit.set(true) }
+  }
+}
+
+final class ConnectedScreen {
+  private(set) var connection: HostTerminalConnection!
+  private(set) var surface: GhosttySurface?
+  private(set) var events: [HostTerminalConnection.Event] = []
+  private(set) var surfaceEvents: [TerminalEvent] = []
+  private(set) var textAtExit: String?
+  private var screen: HostScreen?
+
+  init(_ descriptor: Int32) {
+    connection = HostTerminalConnection(descriptor: descriptor) { [weak self] in self?.record($0) }
+  }
+
+  var text: String { surface?.readText(scrollback: true) ?? "" }
+
+  var exits: [ShellExit] {
+    events.compactMap { event in
+      if case .exited(let exit) = event { return exit }
+      return nil
+    }
+  }
+
+  func launch(_ launch: ShellLaunch, as id: TerminalID) throws {
+    try connection.launch(
+      launch, as: id, size: HostedShell.size,
+      launchSettings: TerminalLaunchSettings(Ghostty.shared.config),
+      settings: HostedShell.settings(.dark))
+  }
+
+  func open(_ id: TerminalID, settings: TerminalSettings = HostedShell.settings(.dark)) {
+    connection.open(id, settings: settings, isVisible: true)
+  }
+
+  func startSurface() throws {
+    let frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    let screen = HostScreen(connection, arguments: [], staysOpenAfterExit: false)
+    let surface = try XCTUnwrap(
+      GhosttySurface(screen, in: SurfaceView(frame: frame, terminal: TabTerminalFake())))
+    surface.onEvent = { [weak self] in self?.surfaceEvents.append($0) }
+    self.surface = surface
+    self.screen = screen
+    screen.start(surface)
+  }
+
+  func resize(width: UInt32 = 1600, height: UInt32 = 1200) {
+    ghostty_surface_set_size(surface?.ptr, width, height)
+  }
+
+  func show() throws {
+    try startSurface()
+    resize()
+  }
+
+  func type(_ text: String) { connection.write(Array(text.utf8)) }
+
+  func waitForText(_ expected: String, file: StaticString = #filePath, line: UInt = #line) {
+    pumpMain(until: { text.contains(expected) }, "画面: \(text.suffix(200))", file: file, line: line)
+  }
+
+  func close() {
+    screen?.stop()
+    screen = nil
+    surface = nil
+    connection.close()
+  }
+
+  private func record(_ event: HostTerminalConnection.Event) {
+    if case .exited = event { textAtExit = text }
+    events.append(event)
+  }
+}
+
+extension OrbeTestCase {
+  func startTerminalHost(allowedUser: uid_t = geteuid()) throws -> TestTerminalHost {
+    let host = try TestTerminalHost(allowedUser: allowedUser)
+    addTeardownBlock { try host.stopTerminals() }
+    return host
+  }
+
+  func connectedScreen(_ descriptor: Int32) -> ConnectedScreen {
+    let screen = ConnectedScreen(descriptor)
+    addTeardownBlock { screen.close() }
+    return screen
+  }
+
+  func relay(to host: TestTerminalHost, commit: String?) throws -> HostRelay {
+    let relay = try HostRelay(to: host, commit: commit)
+    addTeardownBlock { relay.close() }
+    return relay
+  }
+}

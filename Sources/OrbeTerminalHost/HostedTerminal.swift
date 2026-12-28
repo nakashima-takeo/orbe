@@ -1,5 +1,10 @@
 import Dispatch
 import OrbeTerminalCore
+import OrbeTerminalWire
+
+protocol TerminalReceiver: AnyObject, Sendable {
+  func receive(_ update: HostedTerminal.Update)
+}
 
 public final class HostedTerminal: @unchecked Sendable {
   public enum Event: Equatable, Sendable {
@@ -7,6 +12,14 @@ public final class HostedTerminal: @unchecked Sendable {
     case workingDirectory(String)
     case passwordInput(Bool)
     case exited(ShellExit)
+  }
+
+  enum Update: Sendable {
+    case state(TerminalState)
+    case screen(TerminalState, ScreenEncoding, [UInt8])
+    case output([UInt8])
+    case event(Event)
+    case replaced
   }
 
   private static let passwordCheckInterval = DispatchTimeInterval.milliseconds(200)
@@ -18,8 +31,10 @@ public final class HostedTerminal: @unchecked Sendable {
   private let onEvent: @Sendable (Event) -> Void
   private var passwordCheck: DispatchSourceTimer?
   private var synchronizedOutputTimeout: DispatchSourceTimer?
-  private var isReadingPassword = false
-  private var hasExited = false
+  private var state: TerminalState
+  private var exit: ShellExit?
+  private var receiver: (any TerminalReceiver)?
+  private var requestedEncoding: ScreenEncoding?
 
   public static func start(
     _ launch: ShellLaunch, size: TerminalSize, launchSettings: TerminalLaunchSettings,
@@ -29,21 +44,26 @@ public final class HostedTerminal: @unchecked Sendable {
       size: size, launchSettings: launchSettings, settings: settings,
       workingDirectory: launch.workingDirectory)
     let shell = try RunningShell.launch(launch, size: size)
-    return HostedTerminal(shell: shell, screen: screen, input: launch.input, onEvent: onEvent)
+    return HostedTerminal(
+      shell: shell, screen: screen, input: launch.input,
+      workingDirectory: launch.workingDirectory ?? "", onEvent: onEvent)
   }
 
   init(
-    shell: RunningShell, screen: TerminalScreen, input: [UInt8],
+    shell: RunningShell, screen: TerminalScreen, input: [UInt8], workingDirectory: String,
     onEvent: @escaping @Sendable (Event) -> Void
   ) {
     self.screen = screen
     self.onEvent = onEvent
+    state = TerminalState(
+      title: nil, workingDirectory: workingDirectory, isReadingPassword: false,
+      snapshotFollows: false)
     process = PtyProcess(shell, queue: queue)
     screen.onEvent = { [unowned self] in handle($0) }
     queue.async { [self] in
       process.write(input)
       process.begin(
-        onOutput: { [self] in self.screen.process($0) },
+        onOutput: { [self] in receive($0) },
         onExit: { [self] in finish($0) })
     }
   }
@@ -54,23 +74,19 @@ public final class HostedTerminal: @unchecked Sendable {
 
   public func resize(_ size: TerminalSize) {
     queue.async { [self] in
-      // 大きさの報告（mode 2048）は、画面のコピーの大きさを変える途中で出る。PTY の大きさが変わる前に届くと、シェルは古い大きさを読む。
-      try? process.holdingWrites {
-        try screen.resize(size)
-        process.resize(size)
-      }
+      if exit == nil { changeSize(size) }
     }
   }
 
   public func apply(_ settings: TerminalSettings) {
-    queue.async { [self] in screen.apply(settings) }
+    queue.async { [self] in
+      // 同じ設定でも、付け直すと、プログラムが変えたカーソルの点滅が既定に戻る。
+      if exit == nil, settings != screen.settings { screen.apply(settings) }
+    }
   }
 
   public func setVisible(_ isVisible: Bool) {
-    queue.async { [self] in
-      screen.setVisible(isVisible)
-      if isVisible { startCheckingPassword() } else { stopCheckingPassword() }
-    }
+    queue.async { [self] in changeVisibility(isVisible) }
   }
 
   public func clear() {
@@ -85,17 +101,109 @@ public final class HostedTerminal: @unchecked Sendable {
     queue.async { [self] in completion(screen.text(scrollback: scrollback)) }
   }
 
+  public func copyScreen(
+    as encoding: ScreenEncoding, completion: @escaping @Sendable ([UInt8]?) -> Void
+  ) {
+    queue.async { [self] in completion(screen.encoded(as: encoding)) }
+  }
+
   public func stop() {
     queue.async { [self] in process.stop() }
+  }
+
+  func attach(_ receiver: any TerminalReceiver) {
+    queue.async { [self] in
+      self.receiver?.receive(.replaced)
+      startSending(to: receiver)
+      receiver.receive(.state(state))
+      if let exit { receiver.receive(.event(.exited(exit))) }
+    }
+  }
+
+  func detach(_ receiver: any TerminalReceiver) {
+    queue.async { [self] in
+      if self.receiver === receiver { startSending(to: nil) }
+    }
+  }
+
+  func sendState(to receiver: any TerminalReceiver) {
+    queue.async { [self] in
+      if self.receiver === receiver { receiver.receive(.state(state)) }
+    }
+  }
+
+  func sendScreen(
+    as encoding: ScreenEncoding, size: TerminalSize?, to receiver: any TerminalReceiver
+  ) {
+    queue.async { [self] in
+      guard self.receiver === receiver else { return }
+      if let size { changeSize(size) }
+      requestedEncoding = encoding
+      sendRequestedScreen()
+    }
+  }
+
+  private func startSending(to receiver: (any TerminalReceiver)?) {
+    self.receiver = receiver
+    screen.onOutput = nil
+    requestedEncoding = nil
+    changeVisibility(false)
+  }
+
+  private func sendRequestedScreen() {
+    guard let encoding = requestedEncoding else { return }
+    var bytes = screen.encoded(as: encoding)
+    if bytes == nil, exit != nil {
+      cancelUnfinishedSequence()
+      bytes = screen.encoded(as: encoding)
+    }
+    guard let bytes else { return }
+    requestedEncoding = nil
+    var state = state
+    state.snapshotFollows = encoding == .snapshot
+    receiver?.receive(.screen(state, encoding, bytes))
+    screen.onOutput = { [unowned self] in receiver?.receive(.output(Array($0))) }
+  }
+
+  private func cancelUnfinishedSequence() {
+    let cancel: [UInt8] = [0x18]
+    cancel.withUnsafeBytes(screen.process)
+  }
+
+  private func receive(_ output: UnsafeRawBufferPointer) {
+    screen.process(output)
+    sendRequestedScreen()
+  }
+
+  private func changeSize(_ size: TerminalSize) {
+    // 大きさの報告（mode 2048）は、画面のコピーの大きさを変える途中で出る。PTY の大きさが変わる前に届くと、シェルは古い大きさを読む。
+    try? process.holdingWrites {
+      try screen.resize(size)
+      process.resize(size)
+    }
+  }
+
+  private func changeVisibility(_ isVisible: Bool) {
+    screen.setVisible(isVisible)
+    if isVisible { startCheckingPassword() } else { stopCheckingPassword() }
   }
 
   private func handle(_ event: TerminalScreen.Event) {
     switch event {
     case .reply(let bytes): process.reply(bytes)
-    case .title(let title): onEvent(.title(title))
-    case .workingDirectory(let path): onEvent(.workingDirectory(path))
+    case .title(let title):
+      state.title = title
+      report(.title(title))
+    case .workingDirectory(let path):
+      state.workingDirectory = path
+      report(.workingDirectory(path))
     case .synchronizedOutput(let isHeld): limitSynchronizedOutput(isHeld)
     }
+  }
+
+  private func report(_ event: Event) {
+    onEvent(event)
+    receiver?.receive(.event(event))
   }
 
   private func limitSynchronizedOutput(_ isHeld: Bool) {
@@ -113,7 +221,7 @@ public final class HostedTerminal: @unchecked Sendable {
   }
 
   private func startCheckingPassword() {
-    guard passwordCheck == nil, !hasExited else { return }
+    guard passwordCheck == nil, exit == nil else { return }
     let timer = DispatchSource.makeTimerSource(queue: queue)
     timer.setEventHandler { [weak self] in self?.checkPassword() }
     timer.schedule(deadline: .now(), repeating: Self.passwordCheckInterval)
@@ -127,14 +235,15 @@ public final class HostedTerminal: @unchecked Sendable {
   }
 
   private func checkPassword() {
-    guard process.isReadingPassword != isReadingPassword else { return }
-    isReadingPassword.toggle()
-    onEvent(.passwordInput(isReadingPassword))
+    guard process.isReadingPassword != state.isReadingPassword else { return }
+    state.isReadingPassword.toggle()
+    report(.passwordInput(state.isReadingPassword))
   }
 
   private func finish(_ exit: ShellExit) {
-    hasExited = true
+    self.exit = exit
     stopCheckingPassword()
-    onEvent(.exited(exit))
+    sendRequestedScreen()
+    report(.exited(exit))
   }
 }
