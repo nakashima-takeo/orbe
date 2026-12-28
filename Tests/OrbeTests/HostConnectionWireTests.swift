@@ -184,8 +184,11 @@ extension HostConnectionWireTests {
         .apply(settings(.dark, .hollowBlock, .unset)), 6,
         settingsJSON("dark", "hollowBlock", "unset")),
       Published(.setVisible(true), 7, #"{"visible":true}"#),
-      Published(.clear, 8), Published(.reset, 9), Published(.stop, 10), Published(.stopHost, 13),
+      Published(.clear, 8), Published(.reset, 9), Published(.stop, 10),
+      Published(.readText(scrollback: true), 11, #"{"scrollback":true}"#),
+      Published(.listTerminals, 12), Published(.stopHost, 13),
       Published(.swapHost(executable: "/usr/host"), 14, #"{"executable":"/usr/host"}"#),
+      Published(.keep(Data([0x00, 0xFF])), 16, Data([0x00, 0xFF])),
     ]
   }
 
@@ -193,6 +196,8 @@ extension HostConnectionWireTests {
     let state = TerminalState(
       title: "題名", workingDirectory: "/usr", isReadingPassword: true, isAtPrompt: false,
       snapshotFollows: true)
+    let running = RunningTerminal(
+      id: TerminalID(7), title: "題名", workingDirectory: "/usr", kept: Data([0x00, 0xFF]))
     let runtime = Duration.milliseconds(1500)
     return [
       Published(
@@ -219,7 +224,13 @@ extension HostConnectionWireTests {
       Published(
         .exited(ShellExit(status: .signal(9), runtime: runtime)), 140,
         #"{"signal":9,"runtimeNanoseconds":1500000000}"#),
+      Published(.text([0x00, 0xFF]), 141, Data([0x00, 0xFF])), Published(.textEnd, 141),
+      Published(
+        .listedTerminal(running), 142,
+        #"{"terminal":7,"title":"題名","workingDirectory":"/usr","kept":"AP8="}"#),
+      Published(.terminalListEnd, 142),
       Published(.swapRefused(reason: "理由"), 144, #"{"reason":"理由"}"#),
+      Published(.atPrompt(true), 145, #"{"atPrompt":true}"#),
     ]
   }
 
