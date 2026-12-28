@@ -46,6 +46,7 @@ final class AgentCatalog {
     let resumeFlag: String
     let reportsIdleOnStart: Bool
     let firstInput: FirstInputSeat
+    let programStatusApp: String?
   }
 
   enum FirstInputSeat {
@@ -56,16 +57,16 @@ final class AgentCatalog {
   static let profiles = [
     AgentProfile(
       command: "claude", requiredArguments: [], resumeFlag: "--resume", reportsIdleOnStart: true,
-      firstInput: .trailing),
+      firstInput: .trailing, programStatusApp: "claude-code"),
     AgentProfile(
       command: "codex", requiredArguments: ["--no-daemon"], resumeFlag: "resume",
       reportsIdleOnStart: false,
-      firstInput: .trailing),
+      firstInput: .trailing, programStatusApp: nil),
     AgentProfile(
       command: "agy", requiredArguments: ["--dangerously-skip-permissions"],
       resumeFlag: "--conversation",
       reportsIdleOnStart: false,
-      firstInput: .flag("-i")),
+      firstInput: .flag("-i"), programStatusApp: nil),
   ]
 
   static var supported: [String] { profiles.map(\.command) }

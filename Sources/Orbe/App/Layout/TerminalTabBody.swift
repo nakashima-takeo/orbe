@@ -82,6 +82,10 @@ final class TerminalTabBody {
     if hasChangedState { requestAttentionIfNeeded() }
   }
 
+  func applyProgramStatus(_ status: ProgramStatus, now: Date = Date()) {
+    if agentSlot.apply(status, at: now) { requestAttentionIfNeeded() }
+  }
+
   private func requestAttentionIfNeeded() {
     if agentState == "waiting" || agentState == "done" { onAgentNeedsAttention?() }
   }
@@ -95,6 +99,7 @@ final class TerminalTabBody {
     guard case .live(let session, .some(var report)) = agentSlot, shouldSettle(report.state)
     else { return }
     report.state = "idle"
+    report.notifiedWait = .none
     agentSlot = .live(session: session, report: report)
   }
 
