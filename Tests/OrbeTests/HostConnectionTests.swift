@@ -140,6 +140,30 @@ final class HostConnectionTests: OrbeTestCase {
     XCTAssertTrue(unshown.text.contains("LAST"), unshown.text)
   }
 
+  func testAScreenRequestedDuringALongSequenceArrivesOnceTheSequenceOrTheShellEnds() throws {
+    let host = try startTerminalHost()
+    let endings = ["制御シーケンスが終わる": "printf '\\007LAST'; read line", "シェルが終わる": "exit 7"]
+    for (name, ending) in endings {
+      let id = host.newID()
+      let written = TestScratch.caseDir.appendingPathComponent("written-\(id.rawValue)")
+      let peer = try host.peer()
+      peer.send(
+        .launch(
+          .sh(
+            """
+            stty -echo; echo FIRST; printf '\\033]2;'; head -c 1500000 /dev/zero | tr '\\0' a
+            touch '\(written.path)'; read line; \(ending)
+            """), as: id))
+      pumpMain(until: { FileManager.default.fileExists(atPath: written.path) }, timeout: 60, name)
+
+      peer.send(.requestScreen(size: nil, encoding: .vt))
+      peer.type("\n")
+
+      pumpMain(until: { peer.messages.contains(.screenEnd) }, "\(name): 画面が届く")
+      XCTAssertTrue(peer.text.contains("FIRST"), "\(name): \(peer.text.prefix(200))")
+    }
+  }
+
   func testAScreenThatFallsBehindGetsTheLatestScreenWithoutHoldingUpTheShell() throws {
     let host = try startTerminalHost()
     let started = TestScratch.caseDir.appendingPathComponent("started")
