@@ -62,8 +62,7 @@ final class HarnessModelProbeStore {
 
   @ObservationIgnored private let provider: any HarnessModelProbeProvider
   @ObservationIgnored private var runningProbes: [ProbeKey: RunningProbe] = [:]
-  @ObservationIgnored
-  private var waitingForInstall: [ProbeKey: Task<HarnessModelProbeResult, Never>] = [:]
+  @ObservationIgnored private var kindsWaitingForInstall: Set<HarnessAgentKind> = []
   @ObservationIgnored private var inFlight: [UInt64: Task<HarnessModelProbeResult, Never>] = [:]
   @ObservationIgnored private var effortQueries: [UInt64: EffortQuery] = [:]
   @ObservationIgnored private var nextSerial: UInt64 = 0
@@ -99,7 +98,7 @@ final class HarnessModelProbeStore {
       return .alreadyAvailable
     }
     guard !isAdapterMutating(kind) else {
-      if !waitingForInstall.keys.contains(where: { $0.kind == kind }) {
+      if !kindsWaitingForInstall.contains(kind) {
         statusByKind[kind] = .failed(HarnessMessages.modelProbeAdapterMutating)
       }
       return .failed(HarnessMessages.modelProbeAdapterMutating)
@@ -151,20 +150,15 @@ final class HarnessModelProbeStore {
         for: kind, customAdapterCommand: customAdapterCommand, condition: condition)
     }
     let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
-    let key = ProbeKey(kind: kind, customAdapterCommand: command)
-    if let waiting = waitingForInstall[key] {
-      return await waitRespectingCancellation(waiting)
-    }
+    kindsWaitingForInstall.insert(kind)
     statusByKind[kind] = .fetching
     let task = Task { @MainActor [weak self] () -> HarnessModelProbeResult in
       await install.value
       guard let self else { return .failed(HarnessMessages.modelProbeTerminating) }
-      self.waitingForInstall[key] = nil
-      self.statusByKind[kind] = .idle
+      if self.kindsWaitingForInstall.remove(kind) != nil { self.statusByKind[kind] = .idle }
       return await self.fetchModels(
         for: kind, customAdapterCommand: .some(command), condition: condition)
     }
-    waitingForInstall[key] = task
     return await waitRespectingCancellation(task)
   }
 

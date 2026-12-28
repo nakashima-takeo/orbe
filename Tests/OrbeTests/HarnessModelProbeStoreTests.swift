@@ -109,6 +109,42 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     XCTAssertEqual(commands.sorted(), ["", "ws-codex-acp"])
   }
 
+  func testFetchesWaitingForAnInstallFollowTheirOwnConditions() throws {
+    let runtime = openRuntime()
+    defer { runtime.finalizeForTermination() }
+    let store = runtime.modelProbeStore
+    let models = choice("a", ["a"])
+    runtime.hubRegistry.commitModelCache(kind: .codex, choice: models, origin: .acp)
+    provider.outcomes.set([.codex: .fetched(choice: models, origin: .acp)])
+    let (installGate, probeGate) = (AsyncGate(), AsyncGate())
+    provider.gates.set([probeGate])
+    let install = Task { _ = await installGate.wait() }
+    var waitingCount = 0
+    store.installTask = { _ in
+      waitingCount += 1
+      return install
+    }
+    let conditions: [HarnessModelProbeCondition] = [
+      .modelsMissing, .always, .effortsMissing(model: "a"),
+    ]
+    let fetches = conditions.map { condition in
+      Task { @MainActor in await store.fetchModelsAfterInstall(for: .codex, condition: condition) }
+    }
+    pumpMain(until: { waitingCount == conditions.count })
+    XCTAssertEqual(store.status(for: .codex), .fetching)
+    XCTAssertTrue(provider.calls.get().isEmpty)
+
+    installGate.release()
+    pumpMain(until: { probeGate.hasEntered })
+    XCTAssertEqual(store.status(for: .codex), .fetching)
+    probeGate.release()
+    let results = try fetches.map(value)
+
+    XCTAssertEqual(Array(results.dropFirst()), [.fetched(models), .fetched(models)])
+    XCTAssertEqual(provider.calls.get().count, 1)
+    XCTAssertEqual(store.status(for: .codex), .idle)
+  }
+
   func testProbingKindIsAdapterInUseUntilReclaimed() throws {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }
