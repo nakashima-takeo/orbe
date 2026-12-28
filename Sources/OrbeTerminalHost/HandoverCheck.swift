@@ -40,12 +40,16 @@ public enum HandoverCheck {
   static func readsEveryScreen(in file: FileHandle, reportingTo report: FileHandle) -> Bool {
     guard let terminals = Handover(readingFrom: file)?.terminals else { return false }
     let hasFailed = Atomic(false)
+    let report = Mutex(report)
+    @Sendable func tell(_ progress: HandoverProgress) throws {
+      try report.withLock { try $0.write(contentsOf: Data(progress.line.utf8)) }
+    }
     DispatchQueue.concurrentPerform(iterations: terminals.count) { index in
       let terminal = terminals[index]
       do {
-        try report.write(contentsOf: Data(HandoverProgress.begin(terminal.id).line.utf8))
+        try tell(.begin(terminal.id))
         _ = try TerminalScreen(restoring: terminal)
-        try report.write(contentsOf: Data(HandoverProgress.end(terminal.id).line.utf8))
+        try tell(.end(terminal.id))
       } catch {
         hasFailed.store(true, ordering: .relaxed)
       }

@@ -110,6 +110,17 @@ final class HostSwapTests: OrbeTestCase {
           ["1": "none", "2": "snapshot"],
         ]),
       Fault(
+        "読むたびに大量に書き、1 つの端末を読めない", commit, "verbose",
+        tried: [
+          ["1": "snapshot", "2": "snapshot"], ["1": "vt", "2": "snapshot"],
+          ["1": "none", "2": "snapshot"],
+        ]),
+      Fault(
+        "引き継ぎに無い端末を読めない", commit, "unknown", tried: [["1": "snapshot", "2": "snapshot"]]),
+      Fault(
+        "書き込み側を受け継いだ孫を残して終わる", commit, "orphan",
+        tried: [["1": "snapshot", "2": "snapshot"]]),
+      Fault(
         "ghostty のコミットが違い、中身を表す値を名乗らない", "other", "none", tried: [["1": "vt", "2": "vt"]]),
     ]
 
@@ -133,6 +144,25 @@ final class HostSwapTests: OrbeTestCase {
     try openGate()
     pumpMain(until: { !shown.exits.isEmpty }, timeout: HostProcess.timeout, "シェルの終了が届く")
     expectEveryLineOnce(on: shown)
+  }
+
+  func testAVersionReplacedWhileItIsBeingTriedIsRefused() throws {
+    let current = ControlProcess.executable("orbe-terminal-host")
+    let later = try codeHash(of: laterVersion(of: current))
+    _ = try startHost()
+    let requester = try requester()
+    let commit = try XCTUnwrap(requester.ghosttyCommit)
+    try show(Self.other, launching: .echo).close()
+    let version = try Fault("起動した後に置き換わる", commit, "replaced", greetingAs: later, tried: [])
+      .write(to: scratch("version"))
+    let signing = codesign(["--force", "--sign", "-", version.path])
+    XCTAssertEqual(signing.status, 0, signing.stderr)
+
+    try requestSwap(to: version, from: requester)
+
+    XCTAssertEqual(requester.refusedSwaps, 1)
+    XCTAssertEqual(try codeHash(of: version), later, "前提: 試しの途中で置き換わっている")
+    XCTAssertEqual(requester.version, try codeHash(of: current))
   }
 
   func testTheHostHasNoThreadThatABusyMacWouldLeaveUnscheduledAndStallTheSwap() throws {
@@ -218,27 +248,33 @@ private struct Fault {
   let tried: [[String: String]]
   private let commit: String
   private let place: String
+  private let executable: String
 
-  init(_ name: String, _ commit: String, _ place: String, tried: [[String: String]]) {
+  init(
+    _ name: String, _ commit: String, _ place: String, greetingAs executable: String = "",
+    tried: [[String: String]]
+  ) {
     self.name = name
     self.tried = tried
     self.commit = commit
     self.place = place
+    self.executable = executable
   }
 
   func write(to file: URL) throws -> URL {
     let script = """
       #!/usr/bin/python3
       import json, os, socket, sys, time
-      commit, fault = "\(commit)", "\(place)"
+      commit, fault, executable = "\(commit)", "\(place)", "\(executable)"
       arguments = dict(zip(sys.argv[1::2], sys.argv[2::2]))
       if "--check" not in arguments:
         if fault == "launch": sys.exit(1)
+        if fault == "replaced": os.rename(os.path.dirname(sys.argv[0]) + "/later", sys.argv[0])
         listener = socket.socket(socket.AF_UNIX)
         listener.bind(arguments["--state-dir"] + "/host.sock")
         listener.listen()
         peer, _ = listener.accept()
-        greeting = json.dumps({"ghosttyCommit": commit}).encode()
+        greeting = json.dumps({"ghosttyCommit": commit, "executable": executable or None}).encode()
         peer.sendall(bytes([129]) + len(greeting).to_bytes(4, "little") + greeting)
         if fault == "greeted": time.sleep(0.1)
         else: peer.recv(1)
@@ -248,12 +284,22 @@ private struct Fault {
       terminals = json.loads(handover[8:8 + length])["terminals"]
       screens = {t["terminal"]: t.get("screen", {}).get("encoding", "none") for t in terminals}
       with open(sys.argv[0] + ".tried", "a") as tried: print(json.dumps(screens), file=tried)
+      report = open(int(arguments["--check"]), "w", buffering=1)
       if fault == "handover": sys.exit(1)
+      if fault == "orphan":
+        if os.fork() == 0:
+          for _ in range(1200):
+            if not os.path.exists(os.path.dirname(sys.argv[0]) + "/gate"): time.sleep(0.1)
+        os._exit(1)
+      if fault == "unknown":
+        print("begin 99", file=report)
+        sys.exit(1)
+      if fault == "verbose": print("-\\n" * (1 << 17), file=report)
       for terminal in screens:
-        os.write(int(arguments["--check"]), f"begin {terminal}\\n".encode())
-        if fault == "terminal" and terminal == 1: continue
-        os.write(int(arguments["--check"]), f"end {terminal}\\n".encode())
-      sys.exit(fault == "terminal")
+        print("begin", terminal, file=report)
+        if fault in ("terminal", "verbose") and terminal == 1: continue
+        print("end", terminal, file=report)
+      sys.exit(fault in ("terminal", "verbose"))
       """
     try script.write(to: file, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)

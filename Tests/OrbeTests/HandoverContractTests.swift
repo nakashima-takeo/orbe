@@ -142,7 +142,6 @@ final class HandoverContractTests: OrbeTestCase {
 
   private func contents(of handover: Handover) throws -> (content: Content, screens: Data) {
     let file = try handover.write()
-    try file.seek(toOffset: 0)
     let length = try XCTUnwrap(file.read(upToCount: 8)).enumerated()
       .reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
     let content = try content(of: XCTUnwrap(file.read(upToCount: length)))

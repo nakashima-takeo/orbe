@@ -23,6 +23,8 @@ struct HostSwap {
   private static let otherConnectionsLimit = DispatchTimeInterval.seconds(1)
   private static let stopLimit = DispatchTimeInterval.seconds(10)
   private static let retryInterval: useconds_t = 100_000
+  // 知らせる行は、端末 1 つにつき 60 バイトに満たない。
+  private static let reportSizeLimit = 1024 * 1024
 
   let executable: HostExecutable
   let server: TerminalHostServer
@@ -48,7 +50,7 @@ struct HostSwap {
       trial.ghosttyCommit != nil && trial.ghosttyCommit == TerminalConnection.ghosttyCommit
     var stopped = try Self.stop(terminals, as: isSameGhostty ? .snapshot : .vt, until: deadline)
     defer { stopped.forEach { $0.terminal.resume() } }
-    while true {
+    while .now() < deadline {
       let handover = Handover(
         lock: server.instance.lock.fd, listener: server.instance.listener,
         connection: connection.descriptor, openFileLimit: OpenFileLimit.original,
@@ -58,7 +60,7 @@ struct HostSwap {
         in: file, of: handover, at: trial.paths, until: deadline)
       if unreadable.isEmpty {
         try trial.finish()
-        defer { handover.closeOnExec() }
+        try file.seek(toOffset: 0)
         try executable.replaceThisProcess(
           TerminalHostLaunch(
             paths: server.instance.paths, mode: .resume(handover: file.fileDescriptor)),
@@ -69,6 +71,7 @@ struct HostSwap {
         try Self.simplifyScreen(of: &stopped[index], id)
       }
     }
+    throw Failure("reading the handover took too long")
   }
 
   private static func stop(
@@ -118,21 +121,22 @@ struct HostSwap {
       passing: [file.fileDescriptor, writer.fileDescriptor])
     try writer.close()
     // 遅いのか、読めないのかを見分けられないので、時間切れでは画面の形を替えない。
-    guard let status = process.waitForExit(until: deadline) else {
-      throw Failure("reading the handover took too long")
-    }
-    let lines =
-      try report.fileHandleForReading.readToEnd().flatMap { String(bytes: $0, encoding: .utf8) }
-      ?? ""
+    guard
+      let (status, output) = try process.outputUntilExit(
+        report.fileHandleForReading, upTo: Self.reportSizeLimit, until: deadline)
+    else { throw Failure("reading the handover took too long") }
+    let ids = Set(handover.terminals.map(\.id))
     var begun = Set<TerminalID>()
     var ended = Set<TerminalID>()
+    let lines = String(bytes: output, encoding: .utf8) ?? ""
     for case let progress? in lines.split(separator: "\n").map(HandoverProgress.init) {
       switch progress {
-      case .begin(let id): begun.insert(id)
-      case .end(let id): ended.insert(id)
+      case .begin(let id) where ids.contains(id): begun.insert(id)
+      case .end(let id) where ids.contains(id): ended.insert(id)
+      case .begin, .end: break
       }
     }
-    if status == 0, ended == Set(handover.terminals.map(\.id)) { return [] }
+    if status == 0, ended == ids { return [] }
     let unreadable = begun.subtracting(ended)
     guard !unreadable.isEmpty else {
       throw Failure("the new version cannot read the handover (status \(status))")
