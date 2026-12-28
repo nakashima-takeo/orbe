@@ -317,7 +317,7 @@ extension HostConnectionTests {
     try screen.launch(
       .sh(
         """
-        stty -echo; for i in $(seq 100); do echo "行 $i"; done; printf '\033(0'
+        stty -echo; for i in $(seq 100); do echo "行 $i"; done; printf '\\033(0'
         while read line; do echo "$line"; done
         """), as: host.newID())
     try screen.show()
