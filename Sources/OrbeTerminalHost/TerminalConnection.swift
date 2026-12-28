@@ -27,17 +27,20 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   }
 
   func begin() {
-    connection.begin(
-      onFrame: { [self] in handle($0) },
-      onDrain: { [self] in
-        isSending = false
-        sendNext()
-      },
-      onClose: { [self] in
-        terminal?.detach(self)
-        terminal = nil
-      })
-    queue.async { [self] in reply(.hello(ghosttyCommit: Self.ghosttyCommit)) }
+    // 届いた要求も queue で処理するので、この処理の中で積む名乗りは、どの応答よりも先になる。
+    queue.async { [self] in
+      connection.begin(
+        onFrame: { [self] in handle($0) },
+        onDrain: { [self] in
+          isSending = false
+          sendNext()
+        },
+        onClose: { [self] in
+          terminal?.detach(self)
+          terminal = nil
+        })
+      reply(.hello(ghosttyCommit: Self.ghosttyCommit))
+    }
   }
 
   func receive(_ update: HostedTerminal.Update) {
