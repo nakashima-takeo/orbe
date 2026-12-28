@@ -32,27 +32,39 @@ jobs:
       ORBE_SKIP_LONG_FUZZ: ${{ github.event_name == 'pull_request' && '1' || '' }}
     steps:
       - uses: actions/checkout@v5
-      - name: cache SwiftPM dependencies
+      - name: cache SwiftPM repositories
         uses: actions/cache@v6
         with:
-          path: |
-            ~/Library/Caches/org.swift.swiftpm/repositories
-            ~/Library/Caches/org.swift.swiftpm/artifacts
-          key: swiftpm-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved', 'Package.swift') }}
+          path: ~/Library/Caches/org.swift.swiftpm/repositories
+          key: swiftpm-repos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}
           restore-keys: |
-            swiftpm-deps-${{ runner.os }}-${{ runner.arch }}-
+            swiftpm-repos-${{ runner.os }}-${{ runner.arch }}-
+      - name: cache SwiftPM artifacts
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm/artifacts
+          key: swiftpm-artifacts-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved', 'Package.swift') }}
       - name: build (incl. tests)
         run: swift build --build-tests --disable-index-store --only-use-versions-from-resolved-file
       - name: test
         id: test
-        # 出力を行ごとに出し、テストが固まれば sample を残して失敗で終える（scripts/ci-test.sh）。
+        # チャンク単位で並列に走らせ、完了ごとにログを連結し、テストが固まれば sample を残して失敗で終える（scripts/ci-test.sh）。
         run: scripts/ci-test.sh "$RUNNER_TEMP/test-logs"
       - name: test timing
         # 見張りがテストを止めたとき（stalled）は、ログが途中で終わっているので集計しない。止まった場所は test のステップが出す。
         if: ${{ !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') && steps.test.outputs.stalled != 'true' }}
+        env:
+          WALL_SECONDS: ${{ steps.test.outputs.wall_seconds }}
         run: |
           set -o pipefail
-          python3 scripts/test-timing.py "$RUNNER_TEMP/test-logs/swift-test.log" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ ! -s "${{ runner.temp }}/test-logs/swift-test.log" ]; then
+            exit 0
+          fi
+          if [ -n "$WALL_SECONDS" ]; then
+            python3 scripts/test-timing.py --wall-seconds "$WALL_SECONDS" "${{ runner.temp }}/test-logs/swift-test.log" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            python3 scripts/test-timing.py "${{ runner.temp }}/test-logs/swift-test.log" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - name: upload test logs
         if: ${{ always() && steps.test.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
