@@ -38,6 +38,11 @@ final class FakeTerminalHost: @unchecked Sendable {
 
   func crash() { peers.forEach { $0.close() } }
 
+  // 端末ごとの接続が閉じるより先に、画面側へ端末ホストの終了を伝える。
+  func closeListingConnections() {
+    peers.filter { $0.requests.first == .listTerminals }.forEach { $0.close() }
+  }
+
   func stop() {
     listening.cancel()
     crash()

@@ -155,7 +155,7 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     let waiting = launchTerminal(2, in: screen)
     pumpMain(until: { host.terminals.count == 2 }, "開き直した端末ホストに、起動を頼む")
     waiting.paste("old\n")
-    host.crash()
+    host.closeListingConnections()
     pumpMain(until: { screen.terminals.hostState == .stopped }, "続けて落ちると、停止にとどまる")
 
     XCTAssertEqual(waiting.status, .hostStopped)
@@ -164,7 +164,7 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
 
     waiting.recover()
     pumpMain(until: { host.terminals.count == 3 }, "開き直すと、起動を頼み直す")
-    let relaunched = host.terminals[2]
+    let relaunched = try XCTUnwrap(host.terminals.dropFirst(2).first)
     waiting.paste("new\n")
     XCTAssertTrue(holds(for: 0.1) { relaunched.input.isEmpty }, "起動の応答より前に、入力を送っている")
     relaunched.send(.attached)
