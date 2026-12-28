@@ -198,6 +198,7 @@ extension TokenJSON {
       let properties = try entry.object()
       if let value = properties["value"] {
         try entry.require(["value", "use"])
+        _ = try value.number()
         tokens[name] = value
         continue
       }

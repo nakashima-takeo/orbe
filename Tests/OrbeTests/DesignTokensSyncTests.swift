@@ -1,6 +1,7 @@
 import AppKit
 import DesignTokensCatalogCore
 import OrbeEditorCore
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -176,7 +177,11 @@ extension DesignTokensSyncTests {
     }
   }
 
-  func testScopesAndAccess() {
+  private func declarations(_ source: String) throws -> [String: [String]] {
+    try DesignTokensSourceScanner.declarations(in: source, file: "DesignTokens+Example.swift")
+  }
+
+  func testScopesAndAccess() throws {
     let source = """
       enum Theme {
         enum Layout {
@@ -195,7 +200,18 @@ extension DesignTokensSyncTests {
         }
         enum Glass { static let blur = 1 }
       }
-      extension Theme.Layout { static var offset: CGFloat { 0 } }
+      private typealias Spacing = Theme.Space
+      extension Theme.Layout {
+        private typealias Length = CGFloat
+        internal static let inset: CGFloat = Length(Spacing.step)
+        static internal let margin = 2
+        static private let access = Access.private
+        static
+        internal
+        private(set) var padding = 3
+        fileprivate typealias Unit = CGFloat; static var offset: CGFloat { Unit.zero }
+      }
+      private typealias Accent = Theme.Color
       extension Orbe
         .Theme
         .Color { static let accent = makeColor() }
@@ -204,11 +220,94 @@ extension DesignTokensSyncTests {
       private extension Theme.Layout { static let detail = 0 }
       """
     XCTAssertEqual(
-      DesignTokensSourceScanner.declarations(in: source),
-      ["Layout": ["visible", "width", "height", "offset"], "Color": ["accent"]])
+      try declarations(source),
+      [
+        "Layout": ["visible", "width", "height", "inset", "margin", "padding", "offset"],
+        "Color": ["accent"],
+      ])
   }
 
-  func testCommentsStringsAndInterpolation() {
+  func testMultipleBindings() throws {
+    let source = """
+      extension Theme.Layout {
+        static let width: CGFloat = 1, height: CGFloat = 2
+        static var first = make(1, 2), second = [1, 2],
+          third = { let (x, y) = (1, 2); return x + y }()
+        static let pair: (Int, Int) = (1, 2), value = pair.0
+        static let map: Dictionary<String, Result<Int, Error>> = [:],
+          point = Pair<Int, Int>.init(1, 2), last = 3
+        static let minimum = width < height ? width : height, maximum = max(width, height)
+        private static let hidden = 0, local = 1
+        static var offset: CGFloat { max(width, height) }
+      }
+      """
+    XCTAssertEqual(
+      try declarations(source)["Layout"],
+      [
+        "width", "height", "first", "second", "third", "pair", "value", "map", "point", "last",
+        "minimum", "maximum", "offset",
+      ])
+  }
+
+  func testUnsupportedBindings() {
+    for (pattern, line) in [("(x, y)", 2), ("value = 1,\n    (x, y)", 3), ("_", 2)] {
+      let source = "extension Theme.Layout {\n  static let \(pattern) = (1, 2)\n}"
+      XCTAssertThrowsError(try declarations(source), pattern) { error in
+        XCTAssertTrue(String(describing: error).contains("DesignTokens+Example.swift:\(line):"))
+      }
+    }
+  }
+
+  func testEscapedIdentifiers() throws {
+    let input = TestScratch.caseDir.appending(path: "DesignTokens+Example.swift")
+    let output = TestScratch.caseDir.appending(path: "Catalog.swift")
+    let source = "extension Theme.Layout { static let `default`: CGFloat = 8, `let` = 1 }"
+    try source.write(to: input, atomically: true, encoding: .utf8)
+    try DesignTokensSourceScanner.generate(inputs: [input], output: output)
+    let code = try String(contentsOf: output, encoding: .utf8)
+    for name in ["default", "let"] {
+      XCTAssertTrue(code.contains("name: \"\(name)\""))
+      XCTAssertTrue(code.contains("Theme.Layout.`\(name)`"))
+    }
+
+    let unfinished = "extension Theme.Space {\n  static let `default = 1\n}"
+    XCTAssertThrowsError(try declarations(unfinished)) { error in
+      XCTAssertTrue(String(describing: error).contains("DesignTokens+Example.swift:2:"))
+    }
+  }
+
+  func testConditionalCompilation() throws {
+    for directive in ["#if DEBUG", "#elseif DEBUG", "#else", "#endif"] {
+      let source = "extension Theme.Layout {\n  \(directive)\n  static let inset = 1\n}"
+      XCTAssertThrowsError(try declarations(source), directive) { error in
+        let message = String(describing: error)
+        XCTAssertTrue(message.contains("DesignTokens+Example.swift:2:"))
+        XCTAssertTrue(message.contains("無条件の宣言のみ"))
+      }
+    }
+    let source = """
+      enum Theme {
+        enum Space {
+          #if DEBUG
+          static let gap = 1
+          #else
+          static let gap = 2
+          #endif
+        }
+      }
+      """
+    XCTAssertThrowsError(try declarations(source))
+    XCTAssertThrowsError(try declarations("#if DEBUG\nextension Theme.Space {}\n#endif"))
+    let unrelated = ###"""
+      #if DEBUG
+      struct Helper {}
+      #endif
+      extension Theme.Space { static let gap = measure(#"#if DEBUG, #endif"#) }
+      """###
+    XCTAssertEqual(try declarations(unrelated), ["Space": ["gap"]])
+  }
+
+  func testCommentsStringsAndInterpolation() throws {
     let source = ###"""
       extension Theme.Space { // } static let extra = 0
         static /* } /* { */ static let extra */ let gap = 1
@@ -226,7 +325,7 @@ extension DesignTokensSyncTests {
         static var step: CGFloat { gap * 2 }
       }
       """###
-    XCTAssertEqual(DesignTokensSourceScanner.declarations(in: source), ["Space": ["gap", "step"]])
+    XCTAssertEqual(try declarations(source), ["Space": ["gap", "step"]])
   }
 }
 
@@ -269,7 +368,9 @@ extension DesignTokensSyncTests {
     let font: [String: Any] = ["size": 11, "weight": "medium", "family": "monospaced"]
     let extra = font.merging(["unknown": 0]) { $1 }
     let digits = font.merging(["digits": "monospaced"]) { $1 }
+    let metric: [String: Any] = ["value": extra, "use": "件数"]
     XCTAssertThrowsError(try TokenJSON(path: "type", raw: ["name": extra]).typography())
+    XCTAssertThrowsError(try TokenJSON(path: "type", raw: ["name": metric]).typography())
     XCTAssertThrowsError(try TokenJSON(path: "type.name", raw: digits).font())
   }
 

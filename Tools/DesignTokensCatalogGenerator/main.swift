@@ -9,4 +9,9 @@ else {
   FileHandle.standardError.write(Data("出力先とデザイントークンの定義ファイルを指定してください。\n".utf8))
   exit(EXIT_FAILURE)
 }
-try DesignTokensSourceScanner.generate(inputs: inputs, output: URL(fileURLWithPath: output))
+do {
+  try DesignTokensSourceScanner.generate(inputs: inputs, output: URL(fileURLWithPath: output))
+} catch {
+  FileHandle.standardError.write(Data("\(error)\n".utf8))
+  exit(EXIT_FAILURE)
+}
