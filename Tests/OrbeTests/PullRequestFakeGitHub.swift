@@ -1,3 +1,5 @@
+import XCTest
+
 @testable import Orbe
 
 @MainActor
@@ -57,11 +59,17 @@ final class PullRequestFakeGitHub {
       })
   }
 
-  func answerResults() {
+  func answerResults(file: StaticString = #filePath, line: UInt = #line) {
+    guard !resultsRequests.isEmpty else {
+      return XCTFail("未回答の results 要求が無い", file: file, line: line)
+    }
     resultsRequests.removeFirst()(results)
   }
 
-  func answerReview() {
+  func answerReview(file: StaticString = #filePath, line: UInt = #line) {
+    guard !reviewRequests.isEmpty else {
+      return XCTFail("未回答の review 要求が無い", file: file, line: line)
+    }
     reviewRequests.removeFirst()(reviewAnswer)
   }
 
@@ -73,22 +81,49 @@ final class PullRequestFakeGitHub {
           pendingReview: nil, threads: []))
   }
 
-  func finishReviewWrite(pendingReview: String?? = .none, failure: GitHubFailure? = nil) {
+  func finishReviewWrite(
+    pendingReview: String?? = .none, failure: GitHubFailure? = nil,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    guard !reviewWrites.isEmpty else {
+      return XCTFail("未完了の review 書き込み要求が無い", file: file, line: line)
+    }
     let write = reviewWrites.removeFirst()
     write.done(pendingReview ?? write.pendingReview, failure)
   }
 
-  func finishReply(_ outcome: GitHubReplyResult.Outcome, pendingReview: String?? = .none) {
+  func finishReply(
+    _ outcome: GitHubReplyResult.Outcome, pendingReview: String?? = .none,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    guard !reviewWrites.isEmpty else {
+      return XCTFail("未完了の返信要求が無い", file: file, line: line)
+    }
     let write = reviewWrites.removeFirst()
-    guard let done = write.doneReplying else { preconditionFailure("最初の書き込みが返信でない") }
+    guard let done = write.doneReplying else {
+      return XCTFail("最初の書き込みが返信でない", file: file, line: line)
+    }
     done(pendingReview ?? write.pendingReview, outcome)
   }
 
-  func answerContent(at index: Int = 0) {
+  func answerContent(at index: Int = 0, file: StaticString = #filePath, line: UInt = #line) {
+    guard contentRequests.indices.contains(index) else {
+      return XCTFail(
+        "未回答の content 要求の添字 \(index) が範囲外（件数: \(contentRequests.count)）",
+        file: file, line: line)
+    }
     contentRequests.remove(at: index)(content)
   }
 
-  func finishWrite(_ index: Int = 0, written: Set<String>? = nil, failure: GitHubFailure? = nil) {
+  func finishWrite(
+    _ index: Int = 0, written: Set<String>? = nil, failure: GitHubFailure? = nil,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    guard writes.indices.contains(index) else {
+      return XCTFail(
+        "未完了の viewed 書き込み要求の添字 \(index) が範囲外（件数: \(writes.count)）",
+        file: file, line: line)
+    }
     let write = writes.remove(at: index)
     write.done(GitHubViewedWrite(written: written ?? write.paths, failure: failure))
   }

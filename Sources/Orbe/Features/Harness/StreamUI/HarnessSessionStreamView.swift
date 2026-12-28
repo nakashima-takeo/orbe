@@ -150,12 +150,13 @@ private struct HarnessSessionScrollContentView: View {
       followBottomAnchor(proxy)
       return
     }
-    if newMetrics.contentHeight != oldMetrics.contentHeight {
-      bottomReach.contentHeightDidChange()
-      guard
-        newMetrics.atBottom != oldMetrics.atBottom
-          || newMetrics.viewportHeight != oldMetrics.viewportHeight
-      else { return }
+    let contentHeightChanged = newMetrics.contentHeight != oldMetrics.contentHeight
+    let viewportHeightChanged = newMetrics.viewportHeight != oldMetrics.viewportHeight
+    if contentHeightChanged || viewportHeightChanged {
+      bottomReach.layoutGeometryDidChange()
+    }
+    if contentHeightChanged, !viewportHeightChanged, newMetrics.atBottom == oldMetrics.atBottom {
+      return
     }
     let latest = bottomReach.latest ?? newMetrics.atBottom
     if latest {
@@ -196,12 +197,13 @@ private struct HarnessSessionScrollContentView: View {
   private func moveToBottom(origin: HarnessScrollRequest.Origin, proxy: ScrollViewProxy) {
     switch origin {
     case .autoFollow:
-      guard !bottomReach.isUserScrolling else { return }
+      guard !bottomReach.isUserScrolling, data.canAutoFollowBottom() else { return }
       bottomReach.beginIntent(.autoFollowBottom)
+      followBottomAnchor(proxy)
     case .userJump, .searchMatch:
       bottomReach.beginIntent(.jumpToBottom(animated: false))
+      followBottomAnchor(proxy)
     }
-    followBottomAnchor(proxy)
   }
 
   private func moveToTop(_ proxy: ScrollViewProxy) {

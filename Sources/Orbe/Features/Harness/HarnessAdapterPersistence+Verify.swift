@@ -12,44 +12,46 @@ extension HarnessAdapterPersistence {
     for kind: HarnessAgentKind,
     in root: RootLocation
   ) -> ManagedLookup {
-    let rootFD: Int32
-    do {
-      guard let opened = try openAdaptersRoot(root, createIfMissing: false) else {
-        return .notInstalled
-      }
-      rootFD = opened
-    } catch let error as HarnessAdapterError {
-      return .corrupt(error)
-    } catch {
-      return .corrupt(.ioFailure(error.localizedDescription))
-    }
-    defer { Darwin.close(rootFD) }
-
-    guard let realRoot = HarnessPOSIXConfinement.resolvedPath(forFD: rootFD) else {
-      return .corrupt(.ioFailure("adapters ルートの実体パスを解決できません"))
-    }
-
-    for _ in 0..<2 {
-      let outcome = attemptLoadManagedAdapter(rootFD: rootFD, realRoot: realRoot, kind: kind)
-      switch outcome {
-      case .resolved(let lookup):
-        return lookup
-      case .retry:
-        continue
-      case .failedGeneration(let generation, let error):
-        switch recheckAfterGenerationFailure(
-          rootFD: rootFD, kind: kind, previousGeneration: generation)
-        {
-        case .notInstalled:
+    withReadLock(for: kind) {
+      let rootFD: Int32
+      do {
+        guard let opened = try openAdaptersRoot(root, createIfMissing: false) else {
           return .notInstalled
+        }
+        rootFD = opened
+      } catch let error as HarnessAdapterError {
+        return .corrupt(error)
+      } catch {
+        return .corrupt(.ioFailure(error.localizedDescription))
+      }
+      defer { Darwin.close(rootFD) }
+
+      guard let realRoot = HarnessPOSIXConfinement.resolvedPath(forFD: rootFD) else {
+        return .corrupt(.ioFailure("adapters ルートの実体パスを解決できません"))
+      }
+
+      for _ in 0..<2 {
+        let outcome = attemptLoadManagedAdapter(rootFD: rootFD, realRoot: realRoot, kind: kind)
+        switch outcome {
+        case .resolved(let lookup):
+          return lookup
         case .retry:
           continue
-        case .confirmFailure:
-          return .corrupt(error)
+        case .failedGeneration(let generation, let error):
+          switch recheckAfterGenerationFailure(
+            rootFD: rootFD, kind: kind, previousGeneration: generation)
+          {
+          case .notInstalled:
+            return .notInstalled
+          case .retry:
+            continue
+          case .confirmFailure:
+            return .corrupt(error)
+          }
         }
       }
+      return .corrupt(.ioFailure("current.json の読込が並行更新により確定できませんでした"))
     }
-    return .corrupt(.ioFailure("current.json の読込が並行更新により確定できませんでした"))
   }
 
   static func verifyAdapterDirectory(
