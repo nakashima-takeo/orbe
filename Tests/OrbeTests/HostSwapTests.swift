@@ -336,9 +336,9 @@ private struct Fault {
       if fault == "unknown":
         print("begin 99", file=report)
         sys.exit(1)
-      lines = {"verbose": 1 << 17, "excessive": 1 << 20}.get(fault, 0)
-      print("-\\n" * lines, file=report)
-      is_unreadable = lines > 0 or fault == "terminal"
+      kibibytes = {"verbose": 256, "excessive": 2048}.get(fault, 0)
+      print(("-" * 1023 + "\\n") * kibibytes, file=report)
+      is_unreadable = kibibytes > 0 or fault == "terminal"
       for terminal in screens:
         print("begin", terminal, file=report)
         if is_unreadable and terminal == 1: continue
