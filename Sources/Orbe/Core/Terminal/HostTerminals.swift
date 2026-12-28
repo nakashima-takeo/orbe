@@ -130,7 +130,12 @@ final class HostTerminals: TabTerminals {
     Task { @MainActor [weak self, link] in
       if stoppingCurrent { await link.stopHost() }
       guard self?.attempt == attempt else { return }
-      let result = await Result { try await link.connect() }
+      let result: Result<Void, any Error>
+      do {
+        result = .success(try await link.connect())
+      } catch {
+        result = .failure(error)
+      }
       guard let self, self.attempt == attempt else { return }
       switch result {
       case .success:
