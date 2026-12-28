@@ -40,12 +40,28 @@ struct CleanFailure: Equatable {
   let log: String
 }
 
+enum CleanCancelState: Equatable {
+  case available
+  case accepted
+  case unavailable
+}
+
 struct CleanRun: Equatable {
   var requests: [CleanDeleteRequest]
   var states: [CleanRunState]
+  var queuedIndices: Set<Int> = []
+  var cancelRequested = false
   var hasLanded = false
 
-  var isSettled: Bool { !states.contains(.running) && !states.contains(.pending) }
+  var isSettled: Bool {
+    !states.contains(.running) && !states.contains(.pending) && queuedIndices.isEmpty
+  }
+
+  var cancelState: CleanCancelState {
+    guard !hasLanded else { return .unavailable }
+    if cancelRequested { return .accepted }
+    return queuedIndices.isEmpty ? .unavailable : .available
+  }
 }
 
 enum CleanPhase: Equatable {

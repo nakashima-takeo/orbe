@@ -110,7 +110,7 @@ extension EditorPaneView {
 
   private static func openInBrowser(_ url: URL) {
     DefaultBrowser.open(url) { error in
-      NSSound.beep()
+      SystemBeep.ring()
       NSLog("%@", "[editor] open in browser failed: \(error)")
     }
   }

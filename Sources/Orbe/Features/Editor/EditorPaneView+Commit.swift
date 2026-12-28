@@ -46,7 +46,7 @@ extension EditorPaneView {
     do {
       _ = try showCommitList(oid: oid, origin: origin)
     } catch {
-      NSSound.beep()
+      SystemBeep.ring()
       return
     }
     commitDetails.load(oid)
@@ -73,7 +73,7 @@ extension EditorPaneView {
     do {
       try group.editor.openDiff(key, returnTo: .dynamic(keeping: .commit(oid: oid, origin: origin)))
     } catch {
-      NSSound.beep()
+      SystemBeep.ring()
       return
     }
     diffAwaitingRow = nil
@@ -84,7 +84,7 @@ extension EditorPaneView {
   func openUnpushedCommit(_ oid: String) {
     guard let group else { return }
     guard (try? showCommitList(oid: oid, origin: .changes)) != nil else {
-      NSSound.beep()
+      SystemBeep.ring()
       return
     }
     commitDetails.load(oid)

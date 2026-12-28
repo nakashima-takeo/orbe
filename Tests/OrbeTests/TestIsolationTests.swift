@@ -1,10 +1,175 @@
 import AppKit
 import OrbeTestSupport
+import UniformTypeIdentifiers
 import XCTest
 
 @testable import Orbe
 
 final class TestIsolationTests: OrbeTestCase {
+
+  func testSystemBeepCountsEachRequest() {
+    XCTAssertEqual(TestIsolation.beepCount, 0)
+    SystemBeep.ring()
+    SystemBeep.ring()
+    XCTAssertEqual(TestIsolation.beepCount, 2)
+  }
+
+  func testExternalLinksRecordTheURLFileTypeAndFolderInOrder() throws {
+    let web = try XCTUnwrap(URL(string: "https://example.org/docs"))
+    let folder = TestScratch.caseDir
+    let file = folder.appendingPathComponent("document.pdf")
+
+    UntrustedLink.Target.url(web).open()
+    UntrustedLink.Target.typed(file, .pdf).open()
+    UntrustedLink.Target.folder(folder).open()
+
+    XCTAssertEqual(
+      TestIsolation.openedExternally, [.url(web), .typed(file, .pdf), .folder(folder)])
+    XCTAssertEqual(TestIsolation.revealedInFinder, [])
+  }
+
+  func testTerminalExportUsesTheFirstApplicableTypeOnlyForText() {
+    let file = TestScratch.caseDir.appendingPathComponent("screen.json")
+    let noExtension = TestScratch.caseDir.appendingPathComponent("screen")
+    let page = TestScratch.caseDir.appendingPathComponent("screen.html")
+
+    OpenURL.open(kind: .text, url: file)
+    OpenURL.open(kind: .text, url: noExtension)
+    OpenURL.open(kind: .html, url: page)
+
+    XCTAssertEqual(
+      TestIsolation.openedExternally,
+      [.typed(file, .json), .typed(noExtension, .plainText), .url(page)])
+  }
+
+  func testTerminalTextExportStopsAtThePlainTextApplication() {
+    let file = TestScratch.caseDir.appendingPathComponent("screen.json")
+    var attempts: [ExternalOpener.Target] = []
+    ExternalOpener.current = { target in
+      attempts.append(target)
+      return target == .typed(file, .plainText)
+    }
+
+    OpenURL.open(kind: .text, url: file)
+
+    XCTAssertEqual(attempts, [.typed(file, .json), .typed(file, .plainText)])
+  }
+
+  func testTerminalTextExportFallsBackToTheFileDefaultAfterTryingEachTypeOnce() {
+    let file = TestScratch.caseDir.appendingPathComponent("screen.json")
+    let plain = TestScratch.caseDir.appendingPathComponent("screen.txt")
+    var attempts: [ExternalOpener.Target] = []
+    ExternalOpener.current = { target in
+      attempts.append(target)
+      return false
+    }
+
+    OpenURL.open(kind: .text, url: file)
+    OpenURL.open(kind: .text, url: plain)
+
+    XCTAssertEqual(
+      attempts,
+      [
+        .typed(file, .json), .typed(file, .plainText), .url(file),
+        .typed(plain, .plainText), .url(plain),
+      ])
+    XCTAssertEqual(TestIsolation.revealedInFinder, [])
+  }
+
+  func testTextLinksUsePlainTextWhenNoEditorIsConfigured() {
+    let environment = ProcessInfo.processInfo.environment
+    XCTAssertNil(environment["VISUAL"])
+    XCTAssertNil(environment["EDITOR"])
+    XCTAssertNil(EditorLauncher.resolve())
+
+    let file = TestScratch.caseDir.appendingPathComponent("script.sh")
+    UntrustedLink.Target.text(file).open()
+
+    XCTAssertEqual(
+      TestIsolation.openedExternally, [.typed(file, .plainText)],
+      "型指定の起動は同期的に記録する。非同期化する場合は "
+        + "testEditorLauncherCachesOnlySuccessfulResolutionsPerInstance の確認時点も見直す")
+    XCTAssertEqual(TestIsolation.openedInEditor, [])
+    XCTAssertEqual(TestIsolation.revealedInFinder, [])
+  }
+
+  func testLinksWithoutAnApplicationForTheirTypeRevealTheFileInFinder() {
+    let pdf = TestScratch.caseDir.appendingPathComponent("document.pdf")
+    let script = TestScratch.caseDir.appendingPathComponent("script.sh")
+    var attempts: [ExternalOpener.Target] = []
+    ExternalOpener.current = { target in
+      attempts.append(target)
+      return false
+    }
+
+    UntrustedLink.Target.typed(pdf, .pdf).open()
+    UntrustedLink.Target.text(script).open()
+
+    XCTAssertEqual(attempts, [.typed(pdf, .pdf), .typed(script, .plainText)])
+    XCTAssertEqual(
+      TestIsolation.revealedInFinder, [pdf, script],
+      "Finder での選択は同期的に記録する。非同期化する場合は "
+        + "testExternalLinksRecordTheURLFileTypeAndFolderInOrder、"
+        + "testTextLinksUsePlainTextWhenNoEditorIsConfigured、"
+        + "testEditorLauncherCachesOnlySuccessfulResolutionsPerInstance の確認時点も見直す")
+    XCTAssertEqual(TestIsolation.openedInEditor, [])
+  }
+
+  func testEditorLauncherCachesOnlySuccessfulResolutionsPerInstance() {
+    let file = TestScratch.caseDir.appendingPathComponent("notes.txt")
+    let recorder = EditorLauncher.shared
+    var candidate: String?
+    EditorLauncher.shared = EditorLauncher(resolve: { candidate }, open: recorder.open)
+    XCTAssertNil(EditorLauncher.resolve())
+    candidate = "/tools/code"
+    XCTAssertEqual(EditorLauncher.resolve(), candidate)
+
+    candidate = "/tools/zed"
+    UntrustedLink.Target.text(file).open()
+    EditorLauncher.shared = EditorLauncher(resolve: { candidate }, open: recorder.open)
+    UntrustedLink.Target.text(file).open()
+
+    XCTAssertEqual(
+      TestIsolation.openedInEditor,
+      [
+        .init(path: file.path, editor: "/tools/code"),
+        .init(path: file.path, editor: "/tools/zed"),
+      ],
+      "外部エディタの起動は同期的に記録する。非同期化する場合は "
+        + "testTextLinksUsePlainTextWhenNoEditorIsConfigured、"
+        + "testLinksWithoutAnApplicationForTheirTypeRevealTheFileInFinder の確認時点も見直す")
+    XCTAssertEqual(TestIsolation.openedExternally, [])
+    XCTAssertEqual(TestIsolation.revealedInFinder, [])
+  }
+
+  func testBeginCaseClearsRequestsAndRestoresTheRecordingHandlers() {
+    let file = TestScratch.caseDir.appendingPathComponent("notes.txt")
+    SystemBeep.ring()
+    ExternalOpener.open(file)
+    EditorLauncher.open(file.path, editor: "/tools/code")
+    XCTAssertEqual(TestIsolation.beepCount, 1)
+    XCTAssertEqual(TestIsolation.openedExternally, [.url(file)])
+    XCTAssertEqual(TestIsolation.openedInEditor, [.init(path: file.path, editor: "/tools/code")])
+
+    SystemBeep.current = {}
+    ExternalOpener.current = { _ in false }
+    EditorLauncher.shared = EditorLauncher(resolve: { "/tools/zed" }, open: { _, _ in })
+    XCTAssertEqual(EditorLauncher.resolve(), "/tools/zed")
+    TestIsolation.endCase()
+    TestIsolation.beginCase()
+
+    XCTAssertEqual(TestIsolation.beepCount, 0)
+    XCTAssertEqual(TestIsolation.openedExternally, [])
+    XCTAssertEqual(TestIsolation.openedInEditor, [])
+    XCTAssertNil(EditorLauncher.resolve())
+
+    SystemBeep.ring()
+    XCTAssertTrue(ExternalOpener.open(file, for: .plainText))
+    EditorLauncher.open(file.path, editor: "/tools/zed")
+    XCTAssertEqual(TestIsolation.beepCount, 1)
+    XCTAssertEqual(TestIsolation.openedExternally, [.typed(file, .plainText)])
+    XCTAssertEqual(TestIsolation.openedInEditor, [.init(path: file.path, editor: "/tools/zed")])
+  }
 
   @MainActor
   func testTerminalPasteboardIsNotTheGeneralPasteboard() {

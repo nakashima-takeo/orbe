@@ -20,6 +20,8 @@ import Foundation
     return run.isSettled && run.hasLanded ? .failed : .deleting
   }
 
+  var cancelState: CleanCancelState { run?.cancelState ?? .unavailable }
+
   func apply(rows: [CleanRow]) {
     guard phase == .selecting else { return }
     let anchor = cursorRow?.id
@@ -136,7 +138,9 @@ import Foundation
   @discardableResult
   func beginRun(_ requests: [CleanDeleteRequest]) -> CleanRunToken {
     let token = CleanRunToken()
-    run = CleanRun(requests: requests, states: Array(repeating: .pending, count: requests.count))
+    run = CleanRun(
+      requests: requests, states: Array(repeating: .pending, count: requests.count),
+      queuedIndices: Set(requests.indices))
     runToken = token
     failureCursor = 0
     retryFailureAnchor = nil
@@ -154,8 +158,10 @@ import Foundation
   }
 
   func cancelRun() {
-    guard phase == .deleting, var run else { return }
+    guard phase == .deleting, var run, run.cancelState == .available else { return }
     runToken?.cancel()
+    run.cancelRequested = true
+    run.queuedIndices.removeAll()
     for index in run.states.indices where run.states[index] == .pending {
       run.states[index] = .skipped
     }
@@ -187,6 +193,7 @@ import Foundation
       if let path, run.requests[index].path != path { continue }
       guard case .failed(let failure) = run.states[index] else { continue }
       if failure.step == .branch { run.requests[index].worktreeAlreadyRemoved = true }
+      run.queuedIndices.insert(index)
       out.append(run.requests[index])
     }
     guard !out.isEmpty else { return [] }
@@ -196,6 +203,7 @@ import Foundation
     } else {
       retryFailureAnchor = nil
     }
+    run.cancelRequested = false
     run.hasLanded = false
     self.run = run
     runToken = CleanRunToken()
@@ -277,6 +285,7 @@ import Foundation
 
   private func setState(_ state: CleanRunState, at path: String) {
     guard var run, let index = run.requests.firstIndex(where: { $0.path == path }) else { return }
+    run.queuedIndices.remove(index)
     run.states[index] = state
     self.run = run
   }

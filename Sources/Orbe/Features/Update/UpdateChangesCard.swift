@@ -7,7 +7,7 @@ struct UpdateChangesCard: View {
 
   let state: UpdateState
   let maxHeight: CGFloat
-  var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+  var openURL: ((URL) -> Void)?
   @Environment(\.localization) private var l10n
   @State private var notesContentHeight: CGFloat = 0
 
@@ -28,6 +28,7 @@ struct UpdateChangesCard: View {
   private func notesScroll(_ markdown: String) -> some View {
     ScrollView {
       UpdateNotesView(markdown: markdown, availableWidth: Self.notesWidth)
+        .environment(\.openUpdateNotesURL, openURL.map(UpdateNotesLinks.action))
         .padding(.top, Theme.Space.bar - 2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
@@ -37,16 +38,6 @@ struct UpdateChangesCard: View {
     }
     .frame(maxHeight: notesContentHeight)
     .scrollIndicators(.automatic)
-    .environment(
-      \.openURL,
-      OpenURLAction { url in
-        guard let safeURL = UntrustedLink(url.absoluteString, localHosts: []).webURL else {
-          return .discarded
-        }
-        openURL(safeURL)
-        return .handled
-      }
-    )
     .onPreferenceChange(UpdateNotesHeightKey.self) { notesContentHeight = $0 }
   }
 

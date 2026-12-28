@@ -108,12 +108,12 @@ extension EditorPaneView {
           try target.save(force: true)
           next(target)
         } catch {
-          NSSound.beep()
+          SystemBeep.ring()
           NSLog("%@", "[editor] forced save failed: \(error)")
         }
       }
     } catch {
-      NSSound.beep()
+      SystemBeep.ring()
       NSLog("%@", "[editor] save failed: \(error)")
     }
   }

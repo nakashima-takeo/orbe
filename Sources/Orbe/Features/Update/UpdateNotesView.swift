@@ -31,7 +31,7 @@ struct UpdateNotesView: View {
         }
       }
     }
-    .tint(Color.theme.accentPrimary)
+    .modifier(UpdateNotesLinks())
   }
 }
 

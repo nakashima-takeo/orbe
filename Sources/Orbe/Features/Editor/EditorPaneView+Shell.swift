@@ -135,7 +135,7 @@ extension EditorPaneView {
     do {
       document = try group.editor.open(url, as: mode, form: form, countsAsOpened: true)
     } catch {
-      NSSound.beep()
+      SystemBeep.ring()
       return
     }
     group.editor.selectScreen(.files)
@@ -218,13 +218,13 @@ extension EditorPaneView {
   }
 
   func beginNew(isDirectory: Bool, in directory: String) {
-    guard tree.canRead(directory) else { return NSSound.beep() }
+    guard tree.canRead(directory) else { return SystemBeep.ring() }
     window?.makeFirstResponder(self)
     tree.beginNew(isDirectory: isDirectory, in: directory)
   }
 
   func beginRename(_ path: String, isDirectory: Bool) {
-    guard tree.canRead(FileTree.parent(of: path)) else { return NSSound.beep() }
+    guard tree.canRead(FileTree.parent(of: path)) else { return SystemBeep.ring() }
     window?.makeFirstResponder(self)
     tree.beginRename(path, isDirectory: isDirectory)
   }

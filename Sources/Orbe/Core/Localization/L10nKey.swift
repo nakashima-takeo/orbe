@@ -92,8 +92,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanBranchDelete
   case worktreeCleanLossNote
   case worktreeCleanProgress
+  case worktreeCleanIrreversibleNote
   case worktreeCleanCollapsedNote
-  case worktreeCleanCancelHint
+  case worktreeCleanCancel
+  case worktreeCleanCancelling
   case worktreeCleanRowRemoved
   case worktreeCleanRowRemovedWithBranch
   case worktreeCleanRowPruned

@@ -63,7 +63,7 @@ extension WindowController {
         let url = URL(
           string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
       else { return }
-      NSWorkspace.shared.open(url)
+      ExternalOpener.open(url)
     }
     p.onSelectLanguage = { [weak self] language in
       guard let self else { return }
