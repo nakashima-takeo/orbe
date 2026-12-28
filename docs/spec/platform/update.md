@@ -47,7 +47,7 @@ App メニューに「更新を確認…」があり、設定の「今すぐ確�
 | タブに残るもの | 変えないもの |
 |---|---|
 | `PATH` の先頭、`ORBE_MCP_BIN`、`ORBE_REPORT_BIN` | `.app` の中の `Contents/Resources/bin/` という場所と、ファイル名 |
-| `ORBE_SOCK`、`ORBE_TAB`、`ORBE_BUNDLE_ID` | ソケットの場所、変数の名前と意味 |
+| `ORBE_SOCK`、`ORBE_TAB`、`ORBE_SHELL_ID`、`ORBE_BUNDLE_ID` | `control.sock` と、同じフォルダーの `report.sock` の場所、変数の名前と意味 |
 | 動いている `orbe-mcp` | 動詞・引数・応答の項目。消さず、名前を変えない。知らない引数は拒否するので、引数を消すと、前の版からの呼び出しが失敗する |
 | 読み込み済みの補完の関数 | `completion_update`・`completion_end`・`completion_accept` の引数と応答 |
 | `ZDOTDIR`、`TERMINFO` など、`.app` の中を指すもの | `Contents/Resources/` の中の `zsh`・`terminfo`・`ghostty` の場所 |
