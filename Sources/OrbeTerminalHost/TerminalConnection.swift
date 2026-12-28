@@ -193,7 +193,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
       return
     } else if isLagging {
       restoreLatest()
-    } else if let exit, !hasSentExit {
+    } else if let exit, !hasSentExit, !lifetime.isEnding {
       hasSentExit = true
       send(HostMessage.exited(exit).frames)
     } else if hasSentExit, hasScreen {
