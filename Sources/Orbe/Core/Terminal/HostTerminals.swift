@@ -61,7 +61,8 @@ final class HostTerminals: TabTerminals {
   }
 
   var needsConfirmQuit: Bool {
-    awaitsRemainingHost || terminals.contains(where: \.needsConfirmQuit)
+    (awaitsRemainingHost && settings.closeConfirmation != .never)
+      || terminals.contains(where: \.needsConfirmQuit)
   }
   var hasRunningShells: Bool {
     awaitsRemainingHost || terminals.contains(where: \.hasRunningShell)
@@ -75,10 +76,9 @@ final class HostTerminals: TabTerminals {
     }
   }
 
-  // 前から動いている端末ホストの一覧が届かない間は、動いているシェルがあるか分からない。
+  // 前から動いている端末ホストの一覧が届くまでは、動いているシェルがあるか分からない。
   private var awaitsRemainingHost: Bool {
-    hostState == .connecting(isUnresponsive: true)
-      && MainActor.assumeIsolated { link.isWaitingForRemainingHost }
+    isListing && MainActor.assumeIsolated { link.mayReachRemainingHost }
   }
 
   func start() { reachHost(isReopening: false, stoppingCurrent: false) }
@@ -145,8 +145,11 @@ final class HostTerminals: TabTerminals {
     let attempt = attempt
     hostState = .connecting(isUnresponsive: false)
     Task { @MainActor [weak self, link] in
-      if stoppingCurrent { await link.stopHost() }
       guard self?.attempt == attempt else { return }
+      if stoppingCurrent {
+        await link.stopHost()
+        guard self?.attempt == attempt else { return }
+      }
       let result: Result<[RunningTerminal], any Error>
       do {
         result = .success(try await link.connect())
@@ -191,7 +194,7 @@ final class HostTerminals: TabTerminals {
       end == .crashed && reopenedAt.map { SuspendingClock.now - $0 < repeatLimit } ?? false
     if hasCrashedAgain {
       attempt += 1
-      finishConnecting(as: .stopped)
+      hostState = .stopped
     } else {
       reachHost(isReopening: end == .crashed, stoppingCurrent: false)
     }

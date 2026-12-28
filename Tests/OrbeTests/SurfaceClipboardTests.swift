@@ -93,6 +93,19 @@ final class SurfaceClipboardTests: OrbeTestCase {
     XCTAssertEqual(dump.next(), TtyDumpTab.hex("middle-click paste"))
   }
 
+  func testMiddleClickPastesNothingUntilTheScreenIsRestored() throws {
+    let dump = try dump(.paste)
+    setClipboard("first\nsecond")
+    let view = try XCTUnwrap(dump.tab.surface)
+
+    view.surface?.inputHandling = .hold
+    try Self.middleClick(into: view)
+    view.surface?.inputHandling = .pass
+    PhysicalKey.a.type(into: view)
+
+    XCTAssertEqual(dump.next(), TtyDumpTab.hex("a"))
+  }
+
   func testCommandShiftVPastesClipboardText() throws {
     let dump = try dump(.legacy)
     setClipboard("selection paste")

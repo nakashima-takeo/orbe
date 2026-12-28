@@ -133,6 +133,9 @@ extension WindowControllerTerminalReplacementTests {
     let front = try XCTUnwrap(wc.window.firstResponder as? TerminalStatusFront)
     front.keyDown(with: try key("a"))
     front.keyDown(with: try key("\r", isARepeat: true))
+    for modifier in [NSEvent.ModifierFlags.shift, .control, .option, .command] {
+      front.keyDown(with: try key("\r", modifier))
+    }
     XCTAssertEqual(terminal.recoveries, 0)
     front.keyDown(with: try key("\r"))
     XCTAssertEqual(terminal.recoveries, 1)
@@ -151,6 +154,25 @@ extension WindowControllerTerminalReplacementTests {
     terminal.status = .disconnected
     wc.window.firstResponder?.keyDown(with: try key("w", .command))
     pumpMain(until: { wc.current.tabs.count == 1 }, "⌘W でタブが閉じない")
+  }
+
+  func testTheSearchFieldHiddenByTheStatusReceivesNoKeys() throws {
+    let wc = try restore(tabCounts: [1], window: OrbeWindowFake())
+    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
+    let surface = try XCTUnwrap(wc.current.tabs[0].terminalBody?.surfaceView)
+    surface.perform(.find)
+    let bar = try XCTUnwrap(surface.searchBar)
+    pumpMain(until: { bar.fieldFocusRestorer() != nil }, "前提: 検索欄が入力を受けている")
+
+    terminals[0].status = .preparing
+
+    XCTAssertTrue(wc.window.firstResponder === surface, "見えない検索欄が、入力を受けたままになっている")
+    surface.perform(.find)
+    XCTAssertTrue(
+      holds(for: 0.2) { wc.window.firstResponder === surface }, "見えない検索欄へ、入力が移っている")
+    terminals[0].status = .available
+    surface.perform(.find)
+    pumpMain(until: { bar.fieldFocusRestorer() != nil }, "表示が消えた後の検索")
   }
 
   func testATerminalFailingWhileEnteringTheWindowShowsItsStatusAndReceivesKeysThere() throws {

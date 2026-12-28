@@ -64,7 +64,7 @@ final class TerminalHostLink {
     }
   }
 
-  var isWaitingForRemainingHost: Bool { connecting != nil && launchedHost == nil }
+  var mayReachRemainingHost: Bool { stopping == nil && launchedHost == nil }
 
   @discardableResult
   func connect() async throws -> [RunningTerminal] {
@@ -318,9 +318,9 @@ private final class HostConnection {
 
   func wait(for answer: KeyPath<HostConnection, Bool>) async {
     await withTaskCancellationHandler {
-      while !self[keyPath: answer], !isClosed { await nextChange() }
-    } onCancel: { [connection] in
-      connection.close()
+      while !self[keyPath: answer], !isClosed, !Task.isCancelled { await nextChange() }
+    } onCancel: {
+      Task { @MainActor [weak self] in self?.notifyWaiters() }
     }
   }
 
