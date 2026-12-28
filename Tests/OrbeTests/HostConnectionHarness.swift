@@ -17,7 +17,9 @@ final class TestTerminalHost {
   init(allowedUser: uid_t) throws {
     let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
     socketPath = paths.socket
-    server = TerminalHostServer(try HostInstance.start(at: paths), allowedUser: allowedUser)
+    server = TerminalHostServer(
+      try HostInstance.start(at: paths, executable: ExecutableIdentity.ofThisProcess()),
+      allowedUser: allowedUser)
     let lifetime = HostLifetime(onStop: {}, onEnd: {})
     // 接続も端末も無い時間が続くと、新しい接続を受け付けなくなる。テストの間は、使われているものとして数える。
     _ = lifetime.admitConnection()
@@ -39,7 +41,8 @@ final class TestTerminalHost {
     return peer.isAttached
   }
 
-  func stopTerminals() throws {
+  func stop() throws {
+    defer { server.stop() }
     for id in ids {
       let peer = try peer()
       peer.send(.open(id))
@@ -125,6 +128,7 @@ extension ScreenMessage {
 }
 
 final class HostRelay: @unchecked Sendable {
+  static let titleAfterExit = "after exit"
   private static let unknownMessage = Frame(kind: 200, payload: [1])
 
   let screenEnd: Int32
@@ -132,11 +136,10 @@ final class HostRelay: @unchecked Sendable {
   private let toScreen: FramedConnection
   private let toHost: FramedConnection
   private let requested = LockedBox<[ScreenMessage]>([])
-  private let passedExit = LockedBox(false)
   private var held: [Frame]?
   private var isHostGone = false
 
-  init(to host: TestTerminalHost, commit: String?) throws {
+  init(to host: TestTerminalHost, commit: String?, breaksSnapshots: Bool) throws {
     let path = TestScratch.caseDir.appendingPathComponent("relay.sock").path
     let listener = try UnixSocket.listen(at: path)
     defer {
@@ -148,7 +151,7 @@ final class HostRelay: @unchecked Sendable {
       descriptor: try UnixSocket.accept(from: listener), receiveQueue: queue, sendQueue: queue)
     toHost = FramedConnection(descriptor: try host.connect(), receiveQueue: queue, sendQueue: queue)
     toHost.begin(
-      onFrame: { [self] in passFromHost($0, commit: commit) },
+      onFrame: { [self] in passFromHost($0, commit: commit, breaksSnapshots: breaksSnapshots) },
       onClose: { [self] in
         isHostGone = true
         toScreen.send([Self.unknownMessage])
@@ -163,7 +166,6 @@ final class HostRelay: @unchecked Sendable {
   }
 
   var requests: [ScreenMessage] { requested.get() }
-  var hasPassedExit: Bool { passedExit.get() }
 
   func hold() { queue.sync { held = [] } }
 
@@ -176,12 +178,16 @@ final class HostRelay: @unchecked Sendable {
 
   func close() { toScreen.close() }
 
-  private func passFromHost(_ frame: Frame, commit: String?) {
+  private func passFromHost(_ frame: Frame, commit: String?, breaksSnapshots: Bool) {
     var frames = [frame, Self.unknownMessage]
-    let message = HostMessage(frame)
-    if case .hello = message { frames[0] = HostMessage.hello(ghosttyCommit: commit).frames[0] }
+    switch HostMessage(frame) {
+    case .hello(_, let executable):
+      frames[0] = HostMessage.hello(ghosttyCommit: commit, executable: executable).frames[0]
+    case .snapshot where breaksSnapshots: frames[0] = HostMessage.snapshot([0]).frames[0]
+    case .exited: frames += HostMessage.title(Self.titleAfterExit).frames
+    default: break
+    }
     if held == nil { toScreen.send(frames) } else { held? += frames }
-    if case .exited = message { passedExit.set(true) }
   }
 }
 
@@ -205,6 +211,8 @@ final class ConnectedScreen {
       return nil
     }
   }
+
+  var hasReceivedExit: Bool { events.contains(.title(HostRelay.titleAfterExit)) }
 
   func launch(_ launch: ShellLaunch, as id: TerminalID) throws {
     try connection.launch(
@@ -237,6 +245,8 @@ final class ConnectedScreen {
     resize()
   }
 
+  func stopScreen() { screen?.stop() }
+
   func type(_ text: String) { connection.write(Array(text.utf8)) }
 
   func waitForText(_ expected: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -259,7 +269,7 @@ final class ConnectedScreen {
 extension OrbeTestCase {
   func startTerminalHost(allowedUser: uid_t = geteuid()) throws -> TestTerminalHost {
     let host = try TestTerminalHost(allowedUser: allowedUser)
-    addTeardownBlock { try host.stopTerminals() }
+    addTeardownBlock { try host.stop() }
     return host
   }
 
@@ -269,8 +279,10 @@ extension OrbeTestCase {
     return screen
   }
 
-  func relay(to host: TestTerminalHost, commit: String?) throws -> HostRelay {
-    let relay = try HostRelay(to: host, commit: commit)
+  func relay(
+    to host: TestTerminalHost, commit: String?, breaksSnapshots: Bool = false
+  ) throws -> HostRelay {
+    let relay = try HostRelay(to: host, commit: commit, breaksSnapshots: breaksSnapshots)
     addTeardownBlock { relay.close() }
     return relay
   }

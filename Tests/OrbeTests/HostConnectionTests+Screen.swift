@@ -15,7 +15,9 @@ extension HostConnectionTests {
 
     pumpMain(until: { !peer.messages.isEmpty }, "名乗りが届く")
 
-    XCTAssertEqual(peer.messages, [.hello(ghosttyCommit: commit)])
+    XCTAssertEqual(
+      peer.messages,
+      [.hello(ghosttyCommit: commit, executable: ExecutableIdentity.ofThisProcess())])
   }
 
   func testAReconnectedScreenContinuesWithoutGapsOrRepeats() throws {
@@ -69,6 +71,21 @@ extension HostConnectionTests {
       screen.surface?.paste("pasted")
       expectShown(lines + ["last red", "^[[200~pasted^[[201~"])
     }
+  }
+
+  func testAScreenWhoseSnapshotCannotBeReadIsShownFromAnotherForm() throws {
+    let host = try startTerminalHost()
+    let relay = try relay(
+      to: host, commit: TerminalSettings.ghosttyCommit, breaksSnapshots: true)
+    let screen = connectedScreen(relay.screenEnd)
+    try screen.launch(
+      .sh("stty -echo; echo line1; echo line2; printf '\\033]2;ready\\007'; read line"),
+      as: host.newID())
+    pumpMain(until: { screen.events.contains(.title("ready")) }, "前提: 画面を求める前に出力し終える")
+
+    try screen.show()
+
+    pumpMain(until: { screen.text == "line1\nline2" }, "画面: \(screen.text.debugDescription)")
   }
 
   func testAScreenIsNotShiftedByTheSizeItIsShownIn() throws {
@@ -192,9 +209,9 @@ extension HostConnectionTests {
 
     let relay = try relay(to: host, commit: TerminalSettings.ghosttyCommit)
     let waiting = connectedScreen(relay.screenEnd)
-    try waiting.launch(endsAtOnce, as: host.newID())
     try waiting.startSurface()
-    pumpMain(until: { relay.hasPassedExit }, "大きさの決まる前に終わる")
+    try waiting.launch(endsAtOnce, as: host.newID())
+    pumpMain(until: { waiting.hasReceivedExit }, "大きさの決まる前に終わる")
     waiting.resize()
     pumpMain(until: { !waiting.exits.isEmpty }, "後から求めた画面の終了")
     XCTAssertTrue(
@@ -202,17 +219,25 @@ extension HostConnectionTests {
 
     let lostRelay = try self.relay(to: host, commit: TerminalSettings.ghosttyCommit)
     let lost = connectedScreen(lostRelay.screenEnd)
-    try lost.launch(endsAtOnce, as: host.newID())
     try lost.startSurface()
-    pumpMain(until: { lostRelay.hasPassedExit }, "画面の届く前に終わる")
+    try lost.launch(endsAtOnce, as: host.newID())
+    pumpMain(until: { lost.hasReceivedExit }, "画面の届く前に終わる")
     lostRelay.close()
     pumpMain(until: { !lost.exits.isEmpty }, "画面の届かない終了")
+
+    let hidden = connectedScreen(
+      try self.relay(to: host, commit: TerminalSettings.ghosttyCommit).screenEnd)
+    try hidden.startSurface()
+    try hidden.launch(endsAtOnce, as: host.newID())
+    pumpMain(until: { hidden.hasReceivedExit }, "表示をやめる前に終わる")
+    hidden.stopScreen()
+    pumpMain(until: { !hidden.exits.isEmpty }, "表示をやめた端末の終了")
 
     let unshown = connectedScreen(try host.connect())
     try unshown.launch(endsAtOnce, as: host.newID())
     pumpMain(until: { !unshown.exits.isEmpty }, "画面を表示しない端末の終了")
 
-    for screen in [shown, waiting, lost, unshown] {
+    for screen in [shown, waiting, lost, hidden, unshown] {
       XCTAssertEqual(screen.exits.map(\.status), [.code(7)])
       XCTAssertFalse(screen.events.contains(.disconnected))
     }

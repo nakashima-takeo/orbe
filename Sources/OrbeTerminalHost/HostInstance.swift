@@ -12,21 +12,36 @@ public final class HostInstance: Sendable {
   private static let retryInterval: useconds_t = 10_000
 
   public let listener: Int32
-  private let socket: String
-  private let lock: StateDirLock
+  let executable: String?
+  let paths: TerminalHostPaths
+  let lock: StateDirLock
 
-  private init(listener: Int32, socket: String, lock: StateDirLock) {
+  private init(
+    listener: Int32, executable: String?, paths: TerminalHostPaths, lock: StateDirLock
+  ) {
     self.listener = listener
-    self.socket = socket
+    self.executable = executable
+    self.paths = paths
     self.lock = lock
   }
 
-  public static func start(at paths: TerminalHostPaths) throws(StartFailure) -> HostInstance {
+  public convenience init(
+    resuming handover: Handover, at paths: TerminalHostPaths, executable: String?
+  ) {
+    self.init(
+      listener: handover.listener, executable: executable, paths: paths,
+      lock: StateDirLock(fd: handover.lock))
+  }
+
+  public static func start(
+    at paths: TerminalHostPaths, executable: String?
+  ) throws(StartFailure) -> HostInstance {
     let lock = try waitForLock(in: paths.stateDirectory)
     unlink(paths.socket)
     do {
       return HostInstance(
-        listener: try UnixSocket.listen(at: paths.socket), socket: paths.socket, lock: lock)
+        listener: try UnixSocket.listen(at: paths.socket), executable: executable, paths: paths,
+        lock: lock)
     } catch {
       throw .unavailable(
         "listen \(paths.socket): \(String(cString: strerror(error.code.rawValue)))")
@@ -35,7 +50,7 @@ public final class HostInstance: Sendable {
 
   public func close() {
     // ロックはここで外さず、プロセスの終了に任せる。先に外すと、次の端末ホストが開いたソケットを消すことがある。
-    unlink(socket)
+    unlink(paths.socket)
     Darwin.close(listener)
   }
 

@@ -1,7 +1,7 @@
 import OrbeTerminalCore
 
 public enum HostMessage: Equatable, Sendable {
-  case hello(ghosttyCommit: String?)
+  case hello(ghosttyCommit: String?, executable: String?)
   case unsupported(kind: UInt8)
   case attached
   case refused(Refusal)
@@ -13,6 +13,7 @@ public enum HostMessage: Equatable, Sendable {
   case workingDirectory(String)
   case passwordInput(Bool)
   case exited(ShellExit)
+  case swapRefused(reason: String)
 }
 
 public enum Refusal: Error, Equatable, Sendable {
@@ -26,20 +27,17 @@ public struct TerminalState: Equatable, Sendable {
   public var title: String?
   public var workingDirectory: String
   public var isReadingPassword: Bool
-  public var snapshotFollows: Bool
 
-  public init(
-    title: String?, workingDirectory: String, isReadingPassword: Bool, snapshotFollows: Bool
-  ) {
+  public init(title: String?, workingDirectory: String, isReadingPassword: Bool) {
     self.title = title
     self.workingDirectory = workingDirectory
     self.isReadingPassword = isReadingPassword
-    self.snapshotFollows = snapshotFollows
   }
 }
 
 extension HostMessage {
-  // 141 は文字の読み取り、142 は動いている端末の一覧、144 は入れ替えの答えに割り当て済み。
+  // 141 は文字の読み取り、142 は動いている端末の一覧に割り当て済み。
+  // 143 は、返事の無い種別 13 に対応する番号なので使わない。
   private enum Kind: UInt8 {
     case hello = 129
     case unsupported = 130
@@ -53,11 +51,13 @@ extension HostMessage {
     case workingDirectory = 138
     case passwordInput = 139
     case exited = 140
+    case swapRefused = 144
   }
 
   public var frames: [Frame] {
     switch self {
-    case .hello(let commit): [Self.frame(.hello, WireHello(ghosttyCommit: commit))]
+    case .hello(let commit, let executable):
+      [Self.frame(.hello, WireHello(ghosttyCommit: commit, executable: executable))]
     case .unsupported(let kind): [Self.frame(.unsupported, WireUnsupported(kind: kind))]
     case .attached: [Frame(kind: Kind.attached.rawValue, payload: [])]
     case .refused(let refusal): [Self.frame(.refused, WireRefusal(value: refusal))]
@@ -71,6 +71,7 @@ extension HostMessage {
     case .passwordInput(let isReading):
       [Self.frame(.passwordInput, WirePasswordInput(passwordInput: isReading))]
     case .exited(let exit): [Self.frame(.exited, WireExit(value: exit))]
+    case .swapRefused(let reason): [Self.frame(.swapRefused, WireSwapRefusal(reason: reason))]
     }
   }
 
@@ -84,7 +85,10 @@ extension HostMessage {
     }
     let message: Self? =
       switch Kind(rawValue: frame.kind) {
-      case .hello: content(WireHello.self).map { .hello(ghosttyCommit: $0.ghosttyCommit) }
+      case .hello:
+        content(WireHello.self).map {
+          .hello(ghosttyCommit: $0.ghosttyCommit, executable: $0.executable)
+        }
       case .unsupported: content(WireUnsupported.self).map { .unsupported(kind: $0.kind) }
       case .attached: .attached
       case .refused: content(WireRefusal.self).map { .refused($0.value) }
@@ -98,6 +102,7 @@ extension HostMessage {
       case .passwordInput:
         content(WirePasswordInput.self).map { .passwordInput($0.passwordInput) }
       case .exited: content(WireExit.self).map { .exited($0.value) }
+      case .swapRefused: content(WireSwapRefusal.self).map { .swapRefused(reason: $0.reason) }
       case nil: nil
       }
     guard let message else { return nil }

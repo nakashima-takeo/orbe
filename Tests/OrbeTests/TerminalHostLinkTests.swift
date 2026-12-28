@@ -48,7 +48,7 @@ final class TerminalHostLinkTests: OrbeTestCase {
     ending.resume()
     var next: TestTerminalHost?
     let link = TerminalHostLink(paths) { _ throws(Failure) in
-      do { next = try self.startTerminalHost() } catch { throw .launchFailed(error) }
+      do { next = try self.startTerminalHost() } catch { throw .launchFailed(reason: "\(error)") }
       return getpid()
     }
 
@@ -89,7 +89,7 @@ final class TerminalHostLinkTests: OrbeTestCase {
       do {
         screen.hosts.append(try self.startHostProcess(arguments))
       } catch {
-        throw .launchFailed(error)
+        throw .launchFailed(reason: "\(error)")
       }
       return screen.hosts[screen.hosts.count - 1].id
     }

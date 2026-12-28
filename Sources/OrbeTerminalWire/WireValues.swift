@@ -1,8 +1,8 @@
 import Foundation
 import OrbeTerminalCore
 
-enum WireJSON {
-  static func encode(_ content: some Encodable) -> [UInt8] {
+package enum WireJSON {
+  package static func encode(_ content: some Encodable) -> [UInt8] {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     do {
@@ -12,13 +12,15 @@ enum WireJSON {
     }
   }
 
-  static func decode<Content: Decodable>(_ type: Content.Type, from bytes: [UInt8]) -> Content? {
+  package static func decode<Content: Decodable>(_ type: Content.Type, from bytes: [UInt8])
+    -> Content?
+  {
     try? JSONDecoder().decode(type, from: Data(bytes))
   }
 }
 
 extension KeyedDecodingContainer {
-  func value<Value: Decodable>(_ key: Key, or fallback: Value) -> Value {
+  package func value<Value: Decodable>(_ key: Key, or fallback: Value) -> Value {
     (try? decode(Value.self, forKey: key)) ?? fallback
   }
 
@@ -32,20 +34,20 @@ protocol WireNamed: CaseIterable {
   var wireName: String { get }
 }
 
-struct WireSize: Codable {
+package struct WireSize: Codable {
   var columns: UInt16
   var rows: UInt16
   var cellWidth: UInt32
   var cellHeight: UInt32
 
-  init(_ size: TerminalSize) {
+  package init(_ size: TerminalSize) {
     columns = size.columns
     rows = size.rows
     cellWidth = size.cellWidth
     cellHeight = size.cellHeight
   }
 
-  var value: TerminalSize {
+  package var value: TerminalSize {
     TerminalSize(columns: columns, rows: rows, cellWidth: cellWidth, cellHeight: cellHeight)
   }
 }
@@ -125,17 +127,41 @@ struct WireVisibility: Codable {
 
 struct WireHello: Codable {
   var ghosttyCommit: String?
+  var executable: String?
 
   private enum CodingKeys: CodingKey {
-    case ghosttyCommit
+    case ghosttyCommit, executable
   }
 
-  init(ghosttyCommit: String?) {
+  init(ghosttyCommit: String?, executable: String?) {
     self.ghosttyCommit = ghosttyCommit
+    self.executable = executable
   }
 
   init(from decoder: any Decoder) throws {
-    ghosttyCommit = try decoder.container(keyedBy: CodingKeys.self).value(.ghosttyCommit, or: nil)
+    let content = try decoder.container(keyedBy: CodingKeys.self)
+    ghosttyCommit = content.value(.ghosttyCommit, or: nil)
+    executable = content.value(.executable, or: nil)
+  }
+}
+
+struct WireSwapRequest: Codable {
+  var executable: String
+}
+
+struct WireSwapRefusal: Codable {
+  var reason: String
+
+  private enum CodingKeys: CodingKey {
+    case reason
+  }
+
+  init(reason: String) {
+    self.reason = reason
+  }
+
+  init(from decoder: any Decoder) throws {
+    reason = try decoder.container(keyedBy: CodingKeys.self).value(.reason, or: "")
   }
 }
 
@@ -182,7 +208,7 @@ struct WireState: Codable {
   var value: TerminalState
 
   private enum CodingKeys: CodingKey {
-    case title, workingDirectory, passwordInput, snapshotFollows
+    case title, workingDirectory, passwordInput
   }
 
   init(value: TerminalState) {
@@ -194,8 +220,7 @@ struct WireState: Codable {
     value = TerminalState(
       title: content.value(.title, or: nil),
       workingDirectory: content.value(.workingDirectory, or: ""),
-      isReadingPassword: content.value(.passwordInput, or: false),
-      snapshotFollows: content.value(.snapshotFollows, or: false))
+      isReadingPassword: content.value(.passwordInput, or: false))
   }
 
   func encode(to encoder: any Encoder) throws {
@@ -203,7 +228,6 @@ struct WireState: Codable {
     try content.encodeIfPresent(value.title, forKey: .title)
     try content.encode(value.workingDirectory, forKey: .workingDirectory)
     try content.encode(value.isReadingPassword, forKey: .passwordInput)
-    try content.encode(value.snapshotFollows, forKey: .snapshotFollows)
   }
 }
 
@@ -251,7 +275,7 @@ struct WireExit: Codable {
 }
 
 extension ScreenEncoding: WireNamed {
-  var wireName: String {
+  package var wireName: String {
     switch self {
     case .snapshot: "snapshot"
     case .vt: "vt"

@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import OrbePaths
 import OrbeTerminalWire
 
@@ -6,7 +6,7 @@ import OrbeTerminalWire
 final class TerminalHostLink {
   enum ConnectFailure: Error {
     case notBundled
-    case launchFailed((any Error)?)
+    case launchFailed(reason: String?)
     case notResponding
   }
 
@@ -26,21 +26,30 @@ final class TerminalHostLink {
   var onLost: (() -> Void)?
 
   private let paths: TerminalHostPaths
+  private let executable: URL?
+  private let swapLimit: Duration
   private let launch: Launch
   private var connection: HostConnection?
   private var connecting: Task<Void, any Error>?
   private var launchedHost: LaunchedHost?
 
-  init(_ paths: TerminalHostPaths, launch: @escaping Launch) {
+  init(
+    _ paths: TerminalHostPaths, executable: URL? = nil, swapLimit: Duration = .seconds(60),
+    launch: @escaping Launch
+  ) {
     self.paths = paths
+    self.executable = executable
+    self.swapLimit = swapLimit
     self.launch = launch
   }
 
   convenience init(_ paths: TerminalHostPaths, resources: URL?) {
-    let app = resources?.deletingLastPathComponent()
-      .appendingPathComponent("Helpers/OrbeTerminalHost.app", isDirectory: true)
-    self.init(paths) { arguments throws(ConnectFailure) in
-      try await Self.open(app, arguments: arguments)
+    let helpers = resources?.deletingLastPathComponent()
+      .appendingPathComponent("Helpers", isDirectory: true)
+    let executable = helpers?.appendingPathComponent(
+      "OrbeTerminalHost.app/Contents/MacOS/orbe-terminal-host", isDirectory: false)
+    self.init(paths, executable: executable) { arguments throws(ConnectFailure) in
+      try await Self.runLauncher(in: helpers, arguments: arguments)
     }
   }
 
@@ -71,21 +80,36 @@ final class TerminalHostLink {
   }
 
   private func establish() async throws {
+    let connection = try await reachHost()
+    guard let executable, !isRunning(executable, on: connection) else { return adopt(connection) }
+    let deadline = SuspendingClock.now + swapLimit
+    connection.send(.swapHost(executable: executable.path))
+    await connection.wait(for: \.hasSwapAnswer, until: deadline)
+    try Task.checkCancellation()
+    if !connection.isClosed { return adopt(connection) }
+    guard SuspendingClock.now < deadline else { throw ConnectFailure.notResponding }
+    adopt(try await reachHost())
+  }
+
+  private func isRunning(_ executable: URL, on connection: HostConnection) -> Bool {
+    guard let running = connection.executable else { return false }
+    return running == ExecutableIdentity.of(executable)
+  }
+
+  private func reachHost() async throws -> HostConnection {
     let deadline = SuspendingClock.now + Self.connectLimit
     var launches = 0
     if case .failed = launchedHost { launchedHost = nil }
     while true {
       if let connection = HostConnection(to: paths.socket) {
-        await connection.waitForGreeting(until: deadline)
-        if connection.hasGreeted, !connection.isClosed, !Task.isCancelled {
-          return adopt(connection)
-        }
+        await connection.wait(for: \.hasGreeted, until: deadline)
+        if connection.hasGreeted, !connection.isClosed, !Task.isCancelled { return connection }
       }
       try Task.checkCancellation()
       guard SuspendingClock.now < deadline else { throw timeoutFailure }
       switch launchedHost {
       case nil:
-        guard launches < Self.launchLimit else { throw ConnectFailure.launchFailed(nil) }
+        guard launches < Self.launchLimit else { throw ConnectFailure.launchFailed(reason: nil) }
         launches += 1
         launchHost()
       case .failed(let failure): throw failure
@@ -96,7 +120,7 @@ final class TerminalHostLink {
   }
 
   private var timeoutFailure: ConnectFailure {
-    if case .launching = launchedHost { .launchFailed(nil) } else { .notResponding }
+    if case .launching = launchedHost { .launchFailed(reason: nil) } else { .notResponding }
   }
 
   private func adopt(_ connection: HostConnection) {
@@ -133,30 +157,43 @@ final class TerminalHostLink {
     source.resume()
   }
 
-  private static func open(
-    _ app: URL?, arguments: [String]
+  private static func runLauncher(
+    in helpers: URL?, arguments: [String]
   ) async throws(ConnectFailure) -> pid_t {
-    guard let app, FileManager.default.fileExists(atPath: app.path) else {
-      throw .notBundled
-    }
-    let configuration = NSWorkspace.OpenConfiguration()
-    configuration.arguments = arguments
-    configuration.createsNewApplicationInstance = true
-    configuration.activates = false
-    configuration.addsToRecentItems = false
-    configuration.promptsUserIfNeeded = false
+    let app = helpers?.appendingPathComponent("OrbeTerminalHost.app", isDirectory: true)
+    let launcher = helpers?.appendingPathComponent(
+      "orbe-terminal-host-launcher", isDirectory: false)
+    guard let app, let launcher,
+      [app, launcher].allSatisfy({ FileManager.default.fileExists(atPath: $0.path) })
+    else { throw .notBundled }
+    let process = Process()
+    process.executableURL = launcher
+    process.arguments = [app.path] + arguments
+    let output = Pipe()
+    process.standardOutput = output
     do {
-      return try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
-        .processIdentifier
+      try await withCheckedThrowingContinuation { continuation in
+        process.terminationHandler = { _ in continuation.resume() }
+        do { try process.run() } catch { continuation.resume(throwing: error) }
+      }
     } catch {
-      throw .launchFailed(error)
+      throw .launchFailed(reason: error.localizedDescription)
     }
+    let answer = String(
+      bytes: output.fileHandleForReading.availableData, encoding: .utf8)?
+      .trimmingCharacters(in: .newlines)
+    guard process.terminationStatus == 0, let host = answer.flatMap(pid_t.init) else {
+      throw .launchFailed(reason: answer)
+    }
+    return host
   }
 }
 
 @MainActor
 private final class HostConnection {
   private(set) var hasGreeted = false
+  private(set) var hasSwapAnswer = false
+  private(set) var executable: String?
   private(set) var isClosed = false
   var onClose: (() -> Void)?
 
@@ -181,13 +218,15 @@ private final class HostConnection {
     connection.send(message.frames)
   }
 
-  func waitForGreeting(until deadline: SuspendingClock.Instant) async {
+  func wait(
+    for answer: KeyPath<HostConnection, Bool>, until deadline: SuspendingClock.Instant
+  ) async {
     let limit = Task {
       try await Task.sleep(until: deadline, clock: .suspending)
-      if !hasGreeted { connection.close() }
+      if !self[keyPath: answer] { connection.close() }
     }
     await withTaskCancellationHandler {
-      while !hasGreeted, !isClosed { await nextChange() }
+      while !self[keyPath: answer], !isClosed { await nextChange() }
     } onCancel: { [connection] in
       connection.close()
     }
@@ -208,8 +247,16 @@ private final class HostConnection {
   }
 
   private func receive(_ frame: Frame) {
-    guard case .hello = HostMessage(frame) else { return }
-    hasGreeted = true
+    switch HostMessage(frame) {
+    case .hello(_, let executable):
+      hasSwapAnswer = hasGreeted
+      hasGreeted = true
+      self.executable = executable
+    case .swapRefused(let reason):
+      hasSwapAnswer = true
+      NSLog("%@", "[terminal] terminal host not swapped: \(reason)")
+    default: return
+    }
     notifyWaiters()
   }
 

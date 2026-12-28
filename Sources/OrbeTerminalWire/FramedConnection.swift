@@ -64,6 +64,17 @@ public final class FramedConnection: @unchecked Sendable {
     }
   }
 
+  // receiveQueue の上で呼ぶ。止めている間は、相手が閉じても、こちらは閉じない。
+  public func suspendReceiving() -> Bool {
+    guard let reader, !reader.isCancelled else { return false }
+    reader.suspend()
+    return true
+  }
+
+  public func resumeReceiving() {
+    reader?.resume()
+  }
+
   private func receive() {
     let count = frameReader.fill(from: descriptor)
     guard count > 0 else {

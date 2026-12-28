@@ -55,6 +55,9 @@ VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/
 #    Contents/Frameworks は bundle 型 nested（XPC・Updater.app・framework 本体）を含むため
 #    この flat 走査から除外し、下の bundle-aware パスで内側から署名する（flat に Mach-O 単位で
 #    署名すると bundle の CodeResources 封が作られず公証が Invalid で弾く）。
+#    Contents/Helpers/OrbeTerminalHost.app は、この走査で署名する。codesign は、bundle の主の実行ファイル
+#    （CFBundleExecutable）を渡されると、bundle 全体に署名して封も作る。中の Mach-O がこの 1 つだけなので、
+#    内側からの順も守られる。2 つ目を足すときは、Frameworks と同じ形で署名する。
 echo "==> Developer ID 署名 (hardened runtime)"
 while IFS= read -r bin; do
   echo "    sign: ${bin#"$APP/"}"
@@ -118,8 +121,9 @@ assert_signed() {
 }
 echo "==> 提出前アサーション ($SIGN_ID + Team ID + runtime + timestamp)"
 assert_signed "$APP"
-# 下の走査は、入っているものだけを見る。端末ホストの入れ忘れは、名指しで見ないと通ってしまう。
+# 下の走査は、入っているものだけを見る。端末ホストと、それを起動するプロセスの入れ忘れは、名指しで見ないと通ってしまう。
 assert_signed "$APP/Contents/Helpers/OrbeTerminalHost.app"
+assert_signed "$APP/Contents/Helpers/orbe-terminal-host-launcher"
 while IFS= read -r t; do assert_signed "$t"; done < <(
   find "$APP/Contents/Frameworks" \( -name "*.framework" -o -name "*.app" -o -name "*.xpc" \) -type d
   find "$APP/Contents" -type f -perm +111 \

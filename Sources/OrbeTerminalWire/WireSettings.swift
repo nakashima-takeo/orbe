@@ -1,17 +1,17 @@
 import OrbeTerminalCore
 
-struct WireLaunchSettings: Codable {
-  var value: TerminalLaunchSettings
+package struct WireLaunchSettings: Codable {
+  package var value: TerminalLaunchSettings
 
   private enum CodingKeys: CodingKey {
     case scrollbackByteLimit, scrollbackLineLimit, graphemeWidth
   }
 
-  init(value: TerminalLaunchSettings) {
+  package init(value: TerminalLaunchSettings) {
     self.value = value
   }
 
-  init(from decoder: any Decoder) throws {
+  package init(from decoder: any Decoder) throws {
     let content = try decoder.container(keyedBy: CodingKeys.self)
     let fallback = TerminalLaunchSettings.fallback
     value = TerminalLaunchSettings(
@@ -20,7 +20,7 @@ struct WireLaunchSettings: Codable {
       graphemeWidth: content.named(.graphemeWidth, or: fallback.graphemeWidth))
   }
 
-  func encode(to encoder: any Encoder) throws {
+  package func encode(to encoder: any Encoder) throws {
     var content = encoder.container(keyedBy: CodingKeys.self)
     // 上限が無いことは null で表す。項目が無いときは既定の上限になる。
     try content.encode(value.scrollbackByteLimit, forKey: .scrollbackByteLimit)
@@ -29,8 +29,8 @@ struct WireLaunchSettings: Codable {
   }
 }
 
-struct WireSettings: Codable {
-  var value: TerminalSettings
+package struct WireSettings: Codable {
+  package var value: TerminalSettings
 
   private enum CodingKeys: CodingKey {
     case colorScheme, foreground, background, cursorColor, palette, cursorStyle, cursorBlink
@@ -38,11 +38,11 @@ struct WireSettings: Codable {
     case checksumExtension, allowsClipboardWrite, ghosttyVersion
   }
 
-  init(value: TerminalSettings) {
+  package init(value: TerminalSettings) {
     self.value = value
   }
 
-  init(from decoder: any Decoder) throws {
+  package init(from decoder: any Decoder) throws {
     let content = try decoder.container(keyedBy: CodingKeys.self)
     let fallback = TerminalSettings.fallback
     func color(_ key: CodingKeys, or fallback: TerminalSettings.Color) -> TerminalSettings.Color {
@@ -69,7 +69,7 @@ struct WireSettings: Codable {
       ghosttyVersion: content.value(.ghosttyVersion, or: fallback.ghosttyVersion))
   }
 
-  func encode(to encoder: any Encoder) throws {
+  package func encode(to encoder: any Encoder) throws {
     var content = encoder.container(keyedBy: CodingKeys.self)
     try content.encode(value.colorScheme.wireName, forKey: .colorScheme)
     try content.encode(WireColor(value: value.foreground), forKey: .foreground)
@@ -122,12 +122,12 @@ extension TerminalSettings.Color {
 }
 
 extension TerminalLaunchSettings {
-  static let fallback = TerminalLaunchSettings(
+  package static let fallback = TerminalLaunchSettings(
     scrollbackByteLimit: 50_000_000, scrollbackLineLimit: nil, graphemeWidth: .unicode)
 }
 
 extension TerminalSettings {
-  static let fallback = TerminalSettings(
+  package static let fallback = TerminalSettings(
     colorScheme: .dark, foreground: Color(0xffffff), background: Color(0x282c34),
     cursorColor: nil, palette: fallbackPalette, cursorStyle: .block, cursorBlink: .unset,
     imageStorageLimit: 320_000_000, imageTemporaryDirectory: "/tmp", reportsTitle: false,

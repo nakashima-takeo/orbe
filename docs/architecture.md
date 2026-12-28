@@ -6,7 +6,7 @@ updated: 2026-12-28
 
 # 全体構成
 
-Orbe は GUI 本体 1 つ・端末ホスト 1 つ・CLI 3 つの計 5 実行体からなる（ほかに配布しない dev CLI が 1 つ）。すべて 1 つの SwiftPM パッケージ（`Package.swift`）でビルドされ、Xcode プロジェクトは持たない。個々の仕様は [spec/](spec/README.md)、ビルド手順は [guides/build.md](guides/build.md) が持つ。
+Orbe は GUI 本体 1 つ・端末ホスト 1 つ・端末ホストを起動するプロセス 1 つ・CLI 3 つの計 6 実行体からなる（ほかに配布しない dev CLI が 1 つ）。すべて 1 つの SwiftPM パッケージ（`Package.swift`）でビルドされ、Xcode プロジェクトは持たない。個々の仕様は [spec/](spec/README.md)、ビルド手順は [guides/build.md](guides/build.md) が持つ。
 
 ## 実行体と接続
 
@@ -28,13 +28,16 @@ flowchart LR
 | 実行体 | 役割 | 依存 | spec |
 |---|---|---|---|
 | `Orbe.app` | ターミナル本体。libghostty を静的リンクし Metal 描画 | GhosttyKit・swift-cmark・WebKit・Sparkle | [terminal/core](spec/terminal/core.md) |
-| `OrbeTerminalHost.app` | 画面を持たずにシェルを動かし続ける端末ホスト。実行ファイルは `orbe-terminal-host`。タブはまだ使わない | AppKit・GhosttyVt・OrbeTerminalHost | [terminal/host-process](spec/terminal/host-process.md) |
+| `OrbeTerminalHost.app` | 画面を持たずにシェルを動かし続ける端末ホスト。実行ファイルは `orbe-terminal-host`。タブはまだ使わない | GhosttyVt・OrbeTerminalHost（AppKit 非依存） | [terminal/host-process](spec/terminal/host-process.md) |
+| `orbe-terminal-host-launcher` | Orbe に代わって端末ホストを起動し、プロセス番号を返して終わる | AppKit | 同上 |
 | `orb` | Orbe 自身を操作する CLI（config / ws / tab / agent / session / harness / wait / job / calendar） | Foundation・OrbeJobCore | [control/cli](spec/control/cli.md) |
 | `orbe-report` | エージェント CLI の hook から状態を報告 | Foundation のみ | [agent/notify](spec/agent/notify.md) |
 | `orbe-mcp` | MCP（stdio）を制御チャネルへ転送するブリッジ | Foundation・OrbeJobCore | [control/api](spec/control/api.md) |
 | `orbe-sound` | 通知音の制作ループ CLI（dev 専用・`.app` 非同梱・制御チャネルに繋がない） | Foundation・OrbeSound | [agent/sound](spec/agent/sound.md) |
 
 GUI 本体・`orb`・`orbe-mcp`・端末ホストは `OrbePaths`（`Sources/OrbePaths/`）を共有する。state dir と control.sock の解決規則を 1 箇所に閉じ、同じチャネルでビルドされた GUI と CLI が必ず同じ socket を見ることを構造で保証する薄い土台で、state dir を専有するファイルのロックも持つ。`orb`・`orbe-mcp`・`orbe-report` は、制御チャネルへつなぐ `OrbeControlClient`（`Sources/OrbeControlClient/`）を共有する。1 つの要求を 1 つの接続で送って応答の 1 行を受け取り、接続が切れてもプロセスは終わらず、理由を返す。JSON の中身は扱わない。`orb` と `orbe-mcp` は、ジョブの値を `OrbeJobCore` の `JSONValue` で読み書きし、小数を書き換えずに渡す。GUI 本体と `orbe-sound` は `OrbeSound`（`Sources/OrbeSound/`）を共有し、通知音は両者で同じ合成定義から鳴る。
+
+端末ホストは、`Orbe.app` を更新しても前の版のまま動き続ける。更新した Orbe がつなぐと、シェルを止めずに、同梱の新しい版へ入れ替わる（[terminal/host-process](spec/terminal/host-process.md#新しい版への入れ替え)）。
 
 **制御チャネル**が外部→Orbe の唯一の操作面で、Unix socket 上の改行区切り JSON-RPC 2.0（[control/api](spec/control/api.md)）。エージェント状態報告・`orb` の全サブコマンド・MCP ツール・コマンド補完（[palette/completion](spec/palette/completion.md)）がすべてここに集約される。
 
@@ -78,14 +81,15 @@ Sources/
   OrbeControlClient/     control.sock への接続と 1 往復（JSON を扱わない。Foundation のみ）
   OrbeJobCore/           ジョブの定義の検証・条件式の評価・予定の計算・実行の進み方の計算（今の時刻・画面・保存・外部プロセスに触れない。Foundation のみ）
   OrbeTerminalCore/      画面側と端末ホストの両方が使う値の型（起動の内容・端末の番号と設定・シェルの終了。Foundation のみ）
-  OrbeTerminalWire/      画面側と端末ホストの間の通信の形と、ソケットの読み書き（Foundation のみ）
+  OrbeTerminalWire/      画面側と端末ホストの間の通信の形・ソケットの読み書き・実行ファイルの識別子（Foundation・Security のみ）
   OrbeHostPosix/         PTY を開いてシェルを起動する関数と、共有メモリを開く関数（C）
-  OrbeTerminalHost/      画面を持たずにシェルを動かし、画面の内容を保つ端末と、画面側からの接続の受け付け・専有・終わる判断（GhosttyVt をリンクする。AppKit 非依存）
+  OrbeTerminalHost/      画面を持たずにシェルを動かし、画面の内容を保つ端末と、画面側からの接続の受け付け・専有・終わるかの判断・新しい版への入れ替え（GhosttyVt をリンクする。AppKit 非依存）
   OrbeSound/             通知音の純 DSP 層（合成語彙・カタログ・レンダラ・取り込み・解析。Foundation のみ）
   orbe-cli/              orb 実行ターゲット
   orbe-mcp/              MCP ブリッジ実行ターゲット
   orbe-report/           状態報告実行ターゲット
-  orbe-terminal-host/    端末ホストの実行ターゲット（LaunchServices への登録と、終了の要求の受け取り）
+  orbe-terminal-host/    端末ホストの実行ターゲット（起動の引数の解釈と、終了の要求の受け取り。AppKit 非依存）
+  orbe-terminal-host-launcher/  端末ホストを起動するプロセスの実行ターゲット
   orbe-sound/            通知音の制作ループ CLI（dev 専用・非同梱）
 ```
 

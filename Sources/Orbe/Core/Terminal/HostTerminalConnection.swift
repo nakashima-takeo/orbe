@@ -125,7 +125,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   private func receive(_ frame: Frame) {
     guard let message = HostMessage(frame) else { return }
     switch message {
-    case .hello(let commit):
+    case .hello(let commit, _):
       if let commit, commit == TerminalSettings.ghosttyCommit {
         lock.withLock { readableEncoding = .snapshot }
       }
@@ -145,7 +145,7 @@ final class HostTerminalConnection: @unchecked Sendable {
       unshownExit = exit
       if !awaitsScreen { finish(with: exit) }
       return
-    case .snapshot, .output, .passwordInput: break
+    case .snapshot, .output, .passwordInput, .swapRefused: break
     }
     onScreenMessage?(message)
     if case .screenEnd = message, let unshownExit { finish(with: unshownExit) }

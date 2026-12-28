@@ -73,7 +73,7 @@ final class HostScreen {
       }
     case .passwordInput(let isReading): ghostty_surface_set_password_input(surface, isReading)
     case .exited(let exit): finish(surface, with: exit)
-    case .hello, .unsupported, .attached, .refused, .title, .workingDirectory: break
+    case .hello, .unsupported, .attached, .refused, .title, .workingDirectory, .swapRefused: break
     }
   }
 

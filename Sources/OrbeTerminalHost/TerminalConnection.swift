@@ -6,6 +6,7 @@ import OrbeTerminalWire
 final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   private static let backlogLimit = 64 * 1024 * 1024
 
+  let descriptor: Int32
   private let server: TerminalHostServer
   private let lifetime: HostLifetime
   private let queue: DispatchQueue
@@ -22,6 +23,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   private var hasSentExit = false
 
   init(descriptor: Int32, server: TerminalHostServer, lifetime: HostLifetime) {
+    self.descriptor = descriptor
     self.server = server
     self.lifetime = lifetime
     queue = DispatchQueue(label: "dev.orbe.terminal-connection", qos: .userInitiated)
@@ -42,7 +44,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
           terminal = nil
           lifetime.connectionClosed()
         })
-      reply(.hello(ghosttyCommit: Self.ghosttyCommit))
+      reply(.hello(ghosttyCommit: Self.ghosttyCommit, executable: server.executable))
     }
   }
 
@@ -50,7 +52,20 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     queue.async { [self] in handle(update) }
   }
 
-  private static var ghosttyCommit: String? {
+  // 頼まれた後に相手が切れても、接続を開いたまま引き継げるよう、読み取りだけを止める。
+  func suspend() -> Bool {
+    queue.sync { terminal == nil && launch == nil && connection.suspendReceiving() }
+  }
+
+  func resume() {
+    connection.resumeReceiving()
+  }
+
+  func refuseSwap(_ failure: HostSwap.Failure) {
+    queue.async { [self] in reply(.swapRefused(reason: failure.reason)) }
+  }
+
+  static var ghosttyCommit: String? {
     var commit = GhosttyString()
     guard ghostty_build_info(GHOSTTY_BUILD_INFO_VERSION_BUILD, &commit) == GHOSTTY_SUCCESS,
       commit.len > 0
@@ -79,7 +94,9 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .reset: terminal?.reset()
     case .stop: terminal?.stop()
     case .stopHost: lifetime.stop()
-    case .launch, .open, nil:
+    case .swapHost(let executable) where terminal == nil && launch == nil:
+      server.swap(to: HostExecutable(path: executable), requestedBy: self)
+    case .launch, .open, .swapHost, nil:
       reply(.unsupported(kind: frame.kind))
     }
   }

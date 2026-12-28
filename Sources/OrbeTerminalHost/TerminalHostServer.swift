@@ -3,7 +3,9 @@ import OrbeTerminalCore
 import OrbeTerminalWire
 
 public final class TerminalHostServer: @unchecked Sendable {
-  private let instance: HostInstance
+  private static let connectionCheckInterval: useconds_t = 10_000
+
+  let instance: HostInstance
   private let allowedUser: uid_t
   private let queue = DispatchQueue(label: "dev.orbe.terminal-host", qos: .userInitiated)
   private let openListener = DispatchGroup()
@@ -11,14 +13,18 @@ public final class TerminalHostServer: @unchecked Sendable {
   private var lifetime: HostLifetime?
   private let lock = NSLock()
   private var terminals: [TerminalID: HostedTerminal] = [:]
+  private var isSwapping = false
 
   public init(_ instance: HostInstance, allowedUser: uid_t = geteuid()) {
     self.instance = instance
     self.allowedUser = allowedUser
   }
 
-  public func start(_ lifetime: HostLifetime) {
+  var executable: String? { instance.executable }
+
+  public func start(_ lifetime: HostLifetime, resuming handover: Handover? = nil) {
     self.lifetime = lifetime
+    let connection = handover.flatMap { resume($0, lifetime) }
     let acceptor = DispatchSource.makeReadSource(fileDescriptor: instance.listener, queue: queue)
     self.acceptor = acceptor
     openListener.enter()
@@ -28,10 +34,13 @@ public final class TerminalHostServer: @unchecked Sendable {
       openListener.leave()
     }
     acceptor.resume()
+    // 引き継いだ接続からは、すぐに停止が届くことがある。受け付けを始める前に届くと、ソケットを消さずに終わる。
+    connection?.begin()
   }
 
   public func stop() {
     acceptor?.cancel()
+    acceptor = nil
     // 戻った直後にプロセスが終わることがあるので、ソケットを消し終えるまで待つ。
     openListener.wait()
     lock.withLock { terminals }.values.forEach { $0.stop() }
@@ -51,9 +60,7 @@ public final class TerminalHostServer: @unchecked Sendable {
       let terminal = try HostedTerminal.start(
         launch, size: request.size, launchSettings: request.launchSettings,
         settings: request.settings
-      ) { [weak self] event in
-        if case .exited = event { self?.remove(request.id) }
-      }
+      ) { [weak self] in self?.removeIfExited(request.id, $0) }
       terminals[request.id] = terminal
       return terminal
     } catch {
@@ -67,7 +74,77 @@ public final class TerminalHostServer: @unchecked Sendable {
     return terminal
   }
 
-  private func remove(_ id: TerminalID) {
+  func swap(to executable: HostExecutable, requestedBy connection: TerminalConnection) {
+    let isFirst = lock.withLock {
+      defer { isSwapping = true }
+      return !isSwapping
+    }
+    guard isFirst else { return connection.refuseSwap(HostSwap.Failure("already swapping")) }
+    DispatchQueue.global(qos: .userInitiated).async { [self] in
+      let failure = HostSwap(executable: executable, server: self, connection: connection).run()
+      lock.withLock { isSwapping = false }
+      connection.refuseSwap(failure)
+    }
+  }
+
+  // body の間、残る接続は、読み取りを止めた connection だけになる。新しい接続も終了の指示も届かず、接続が残っているので終了の要求にも従わない。
+  func withOnlyConnection(
+    _ connection: TerminalConnection, until deadline: DispatchTime,
+    _ body: ([TerminalID: HostedTerminal]) throws -> Never
+  ) throws -> Never {
+    try queue.sync {
+      guard let lifetime, connection.suspend() else {
+        throw HostSwap.Failure("the requesting connection is closed")
+      }
+      defer { connection.resume() }
+      try Self.waitUntilReady(lifetime, until: deadline)
+      try body(lock.withLock { terminals })
+    }
+  }
+
+  private static func waitUntilReady(
+    _ lifetime: HostLifetime, until deadline: DispatchTime
+  ) throws(HostSwap.Failure) {
+    while true {
+      switch lifetime.swapReadiness {
+      case .ready: return
+      case .ending: throw HostSwap.Failure("the terminal host is ending")
+      case .otherConnections:
+        guard .now() < deadline else { throw HostSwap.Failure("other connections remain") }
+        usleep(connectionCheckInterval)
+      }
+    }
+  }
+
+  private func resume(_ handover: Handover, _ lifetime: HostLifetime) -> TerminalConnection? {
+    handover.closeOnExec()
+    if let limit = handover.openFileLimit { OpenFileLimit.original = limit }
+    let connection = handover.connection.flatMap { descriptor in
+      lifetime.admitConnection()
+        ? TerminalConnection(descriptor: descriptor, server: self, lifetime: lifetime) : nil
+    }
+    lock.withLock {
+      let resumed = handover.terminals.concurrentMap { ($0.id, resume($0, lifetime)) }
+      for (id, terminal) in resumed { terminals[id] = terminal }
+    }
+    return connection
+  }
+
+  private func resume(_ handover: TerminalHandover, _ lifetime: HostLifetime) -> HostedTerminal? {
+    guard lifetime.admitTerminal() else { return nil }
+    let id = handover.id
+    if let terminal = try? HostedTerminal.resume(
+      handover, onEvent: { [weak self] in self?.removeIfExited(id, $0) })
+    {
+      return terminal
+    }
+    close(handover.shell.pty)
+    lifetime.terminalEnded()
+    return nil
+  }
+
+  private func removeIfExited(_ id: TerminalID, _ event: HostedTerminal.Event) {
+    guard case .exited = event else { return }
     lock.withLock { terminals[id] = nil }
     lifetime?.terminalEnded()
   }

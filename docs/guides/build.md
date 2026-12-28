@@ -70,7 +70,7 @@ open build/Orbe.app
 
 `build-app.sh` は `swift build -c release` の後、SwiftPM が `GhosttyKit.zip` を展開した先（`.build/artifacts/<作業場のディレクトリ名の小文字>/GhosttyKit/`）から share とフォントを Orbe.app に同梱する。見つからなければ止まる。
 
-`Orbe.app/Contents/Helpers/OrbeTerminalHost.app` は、[端末ホスト](../spec/terminal/host-process.md)のアプリ。`build-app.sh` が、実行ターゲット `orbe-terminal-host` と `app/terminal-host/` の Info.plist・日英の `InfoPlist.strings` から組み立て、`Orbe.app` と一緒に署名する。公開用の署名をする `release-app.sh` は、端末ホストが入っていないか、署名に誤りがあれば止まる。
+`Orbe.app/Contents/Helpers/OrbeTerminalHost.app` は、[端末ホスト](../spec/terminal/host-process.md)のアプリ。`build-app.sh` が、実行ターゲット `orbe-terminal-host` と `app/terminal-host/` の Info.plist・日英の `InfoPlist.strings` から組み立て、`Orbe.app` と一緒に署名する。隣の `orbe-terminal-host-launcher` は、Orbe が端末ホストを起動するときに実行する。公開用の署名をする `release-app.sh` は、どちらかが入っていないか、署名に誤りがあれば止まる。
 
 ### ビルドチャネル（ORBE_CHANNEL）
 
