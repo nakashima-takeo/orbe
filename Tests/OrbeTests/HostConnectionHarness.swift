@@ -14,13 +14,16 @@ final class TestTerminalHost {
   private let server: TerminalHostServer
   private var ids: [TerminalID] = []
 
-  init(at stateDirectory: URL = TestScratch.caseDir, allowedUser: uid_t = geteuid()) throws {
+  init(
+    at stateDirectory: URL = TestScratch.caseDir, allowedUser: uid_t = geteuid(),
+    onStop: @escaping @Sendable () -> Void = {}
+  ) throws {
     let paths = TerminalHostPaths(stateDirectory: stateDirectory)
     socketPath = paths.socket
     server = TerminalHostServer(
       try HostInstance.start(at: paths, executable: ExecutableIdentity.ofThisProcess()),
       allowedUser: allowedUser)
-    let lifetime = HostLifetime(onStop: {}, onEnd: {})
+    let lifetime = HostLifetime(onStop: onStop, onEnd: {})
     // 接続も端末も無い時間が続くと、新しい接続を受け付けなくなる。テストの間は、使われているものとして数える。
     _ = lifetime.admitConnection()
     server.start(lifetime)
