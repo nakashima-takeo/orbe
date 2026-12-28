@@ -109,15 +109,19 @@ custom_rules:
       - ".*/Sources/Orbe/Core/FinderReveal\\.swift"
     regex: |-
       (?x)
-      \bNSWorkspace\s*\.\s*shared (?!\s*\.\s*(?:accessibilityDisplayShouldReduceMotion|notificationCenter|urlForApplication)\b)
-      | \bNSWorkspace\s*(?:\.\s*init\s*)?\(\s*\)
+      \bNSWorkspace\s*(?:=\s*)?\.\s*(?:
+          shared\b (?!\s*\.\s*(?:
+              (?:accessibilityDisplayShouldReduceMotion|frontmostApplication|notificationCenter|runningApplications|urlForApplication)\b
+            | icon\s*\(\s*forFile\s*:
+          ))
+        | init\s*\(
+      )
+      | \bNSWorkspace\s*\(\s*\)
       | \bextension\s+(?:AppKit\s*\.\s*)?NSWorkspace\b
       | \bLSOpen\w*\s*\(
       | @?\bEnvironment\s*\(\s*\\\.openURL\s*\)
-      | \bLink\s*(?=\(
-          (?: [^()"] | "(?:[^"\\]|\\.)*" | \((?: [^()"] | "(?:[^"\\]|\\.)*" | \((?: [^()"] | "(?:[^"\\]|\\.)*" | \([^()]*\) )*\) )*\) )*
-          \bdestination\s*:
-        )
+      | \bLink\s*(?:\.\s*init\s*)?\(
+        (?: (?=\s*`?destination`?\s*:) | (?!\s*(?:`?\w+`?\s*:|\))) )
     match_kinds: [attribute.builtin, attribute.id, keyword, identifier, typeidentifier]
     message: "外部起動には ExternalOpener、既定ブラウザには DefaultBrowser、Finder での項目の選択には FinderReveal を使用してください"
     severity: error
