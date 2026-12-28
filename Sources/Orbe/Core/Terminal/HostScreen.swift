@@ -24,8 +24,6 @@ final class HostScreen {
   private var size: TerminalSize?
   private var hasResizedSinceRequest = false
   private var acceptsInput = true
-  private var hasExited = false
-  private let inputEnd = UUID().uuidString
   private var onInputEnd: (() -> Void)?
 
   init(
@@ -47,7 +45,6 @@ final class HostScreen {
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
   func write(_ input: [UInt8]) {
-    if input.elementsEqual(inputEnd.utf8) { return endInput() }
     if lock.withLock({ acceptsInput || onInputEnd != nil }) { connection.write(input) }
   }
 
@@ -83,14 +80,20 @@ final class HostScreen {
     }
   }
 
-  // surface は、受けた入力を自分のスレッドで順に書き出す。印が書き出されたら、それより前の入力は、接続に渡し終えている。
+  // surface は、受けた入力を、自分のスレッドで後から write に渡す。
   private func finishInput(completion: @escaping () -> Void) {
     guard let surface else { return completion() }
-    let isWriting = lock.withLock {
-      if !hasExited { onInputEnd = completion }
-      return !hasExited
+    lock.withLock { onInputEnd = completion }
+    surface.flushInput()
+  }
+
+  // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
+  func endInput() {
+    let onInputEnd = lock.withLock {
+      defer { self.onInputEnd = nil }
+      return self.onInputEnd
     }
-    if isWriting { surface.markInputEnd(with: inputEnd) } else { completion() }
+    if let onInputEnd { DispatchQueue.main.async(execute: onInputEnd) }
   }
 
   // 起動の応答より前の大きさは伝えない。伝えると、シェルが起動した直後に、古い大きさで描き直す。
@@ -161,14 +164,6 @@ final class HostScreen {
     }
   }
 
-  private func endInput() {
-    let onInputEnd = lock.withLock {
-      defer { self.onInputEnd = nil }
-      return self.onInputEnd
-    }
-    if let onInputEnd { DispatchQueue.main.async(execute: onInputEnd) }
-  }
-
   private func finish(_ surface: ghostty_surface_t, with exit: ShellExit) {
     let copies = lock.withLock { arguments }.map { argument in
       (argument + [0]).withUnsafeBytes { strdup($0.bindMemory(to: CChar.self).baseAddress!) }
@@ -177,9 +172,6 @@ final class HostScreen {
     ghostty_surface_process_exit(
       surface, exit.status.exitCode, UInt64(max(0, exit.runtime / .milliseconds(1))),
       copies.map { UnsafePointer($0) } + [nil], staysOpenAfterExit)
-    // surface は、終わった後の入力を書き出さない。
-    lock.withLock { hasExited = true }
-    endInput()
   }
 }
 
