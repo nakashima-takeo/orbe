@@ -2,51 +2,112 @@ import AppKit
 import OrbePaths
 import Sparkle
 
+protocol UpdateBackend: AnyObject {
+  var automaticallyChecksForUpdates: Bool { get set }
+  var automaticallyDownloadsUpdates: Bool { get set }
+  var canCheckForUpdates: Bool { get }
+  var lastUpdateCheckDate: Date? { get }
+  func observeCanCheckForUpdates(_ onChange: @escaping () -> Void) -> AnyObject
+  func start() throws
+  func checkForUpdates()
+}
+
+final class SparkleUpdateBackend: UpdateBackend {
+  private let updater: SPUUpdater
+
+  init(userDriver: UpdateUserDriver, delegate: any SPUUpdaterDelegate) {
+    updater = SPUUpdater(
+      hostBundle: .main, applicationBundle: .main, userDriver: userDriver, delegate: delegate)
+  }
+
+  var automaticallyChecksForUpdates: Bool {
+    get { updater.automaticallyChecksForUpdates }
+    set { updater.automaticallyChecksForUpdates = newValue }
+  }
+
+  var automaticallyDownloadsUpdates: Bool {
+    get { updater.automaticallyDownloadsUpdates }
+    set { updater.automaticallyDownloadsUpdates = newValue }
+  }
+
+  var canCheckForUpdates: Bool { updater.canCheckForUpdates }
+
+  var lastUpdateCheckDate: Date? { updater.lastUpdateCheckDate }
+
+  func observeCanCheckForUpdates(_ onChange: @escaping () -> Void) -> AnyObject {
+    updater.observe(\.canCheckForUpdates, options: [.initial, .new]) { _, _ in
+      onChange()
+    }
+  }
+
+  func start() throws {
+    try updater.start()
+  }
+
+  func checkForUpdates() {
+    updater.checkForUpdates()
+  }
+}
+
+enum UpdateBackendFactory {
+  nonisolated(unsafe) static var makeOverride:
+    ((UpdateUserDriver, any SPUUpdaterDelegate) -> any UpdateBackend)?
+
+  static func make(
+    userDriver: UpdateUserDriver, delegate: any SPUUpdaterDelegate
+  ) -> any UpdateBackend {
+    makeOverride?(userDriver, delegate)
+      ?? SparkleUpdateBackend(userDriver: userDriver, delegate: delegate)
+  }
+}
+
 final class UpdaterService: NSObject {
   let state: UpdateState
   let driver: UpdateUserDriver
-  private var updater: SPUUpdater!
+  private let preferences: any PreferenceStoring
+  private var backend: (any UpdateBackend)!
   private(set) var started = false
   private var immediateInstallHandler: (() -> Void)?
-  private var canCheckObservation: NSKeyValueObservation?
+  private var canCheckObservation: AnyObject?
   var pendingRestart = false
 
   private static let autoInstallOnQuitKey = "OrbeUpdateAutoInstallOnQuit"
   private static let autoDownloadKey = "OrbeUpdateAutoDownload"
 
-  override init() {
+  init(
+    preferences: any PreferenceStoring = AppPreferences.current,
+    makeBackend: (UpdateUserDriver, any SPUUpdaterDelegate) -> any UpdateBackend =
+      UpdateBackendFactory.make
+  ) {
+    self.preferences = preferences
     let state = UpdateState(
       currentVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
         as? String ?? "0")
     self.state = state
     driver = UpdateUserDriver(state: state)
     super.init()
-    updater = SPUUpdater(
-      hostBundle: .main, applicationBundle: .main, userDriver: driver, delegate: self)
+    backend = makeBackend(driver, self)
 
-    let defaults = UserDefaults.standard
-    state.autoCheck = updater.automaticallyChecksForUpdates
-    state.autoDownload = defaults.object(forKey: Self.autoDownloadKey) as? Bool ?? true
-    state.autoInstallOnQuit = defaults.object(forKey: Self.autoInstallOnQuitKey) as? Bool ?? true
+    state.autoCheck = backend.automaticallyChecksForUpdates
+    state.autoDownload = preferences.bool(forKey: Self.autoDownloadKey) ?? true
+    state.autoInstallOnQuit = preferences.bool(forKey: Self.autoInstallOnQuitKey) ?? true
     syncAutomaticDownloads()
 
     state.onAutoCheckChange = { [weak self] on in
-      self?.updater.automaticallyChecksForUpdates = on
+      self?.backend.automaticallyChecksForUpdates = on
     }
     state.onAutoDownloadChange = { [weak self] on in
-      UserDefaults.standard.set(on, forKey: Self.autoDownloadKey)
+      self?.preferences.set(on, forKey: Self.autoDownloadKey)
       self?.syncAutomaticDownloads()
     }
     state.onAutoInstallChange = { [weak self] on in
-      UserDefaults.standard.set(on, forKey: Self.autoInstallOnQuitKey)
+      self?.preferences.set(on, forKey: Self.autoInstallOnQuitKey)
       self?.syncAutomaticDownloads()
     }
     state.onCheckNow = { [weak self] in self?.checkForUpdates() }
     state.onRestartNow = { [weak self] in self?.installAndRelaunch() }
 
-    canCheckObservation = updater.observe(
-      \.canCheckForUpdates, options: [.initial, .new]
-    ) { [weak self] _, _ in
+    canCheckObservation = backend.observeCanCheckForUpdates { [weak self] in
       DispatchQueue.main.async { self?.updaterAvailabilityDidChange() }
     }
   }
@@ -57,7 +118,7 @@ final class UpdaterService: NSObject {
   }
 
   private var currentAvailability: UpdateState.CheckAvailability {
-    .resolve(started: started, updaterCanCheck: updater.canCheckForUpdates)
+    .resolve(started: started, updaterCanCheck: backend.canCheckForUpdates)
   }
 
   private func syncCanCheckNow() {
@@ -71,19 +132,19 @@ final class UpdaterService: NSObject {
   }
 
   private func syncAutomaticDownloads() {
-    updater.automaticallyDownloadsUpdates = state.autoDownload && state.autoInstallOnQuit
+    backend.automaticallyDownloadsUpdates = state.autoDownload && state.autoInstallOnQuit
   }
 
   func startIfPermitted() {
     defer { syncCanCheckNow() }
     guard Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil else { return }
     if OrbePaths.channel == .dev {
-      guard UserDefaults.standard.string(forKey: "SUFeedURL") != nil else { return }
+      guard preferences.string(forKey: "SUFeedURL") != nil else { return }
     }
     do {
-      try updater.start()
+      try backend.start()
       started = true
-      state.seedLastCheck(updater.lastUpdateCheckDate)
+      state.seedLastCheck(backend.lastUpdateCheckDate)
     } catch {
       state.fail(message: error.localizedDescription)
     }
@@ -91,7 +152,7 @@ final class UpdaterService: NSObject {
 
   func checkForUpdates() {
     guard currentAvailability == .available else { return }
-    updater.checkForUpdates()
+    backend.checkForUpdates()
   }
 
   func installAndRelaunch() {
@@ -109,7 +170,7 @@ final class UpdaterService: NSObject {
       driver.consumePendingInstallReply()
     case .resumeCheck:
       driver.installRequested = true
-      updater.checkForUpdates()
+      backend.checkForUpdates()
     case .hold:
       pendingRestart = true
     case .inactive:

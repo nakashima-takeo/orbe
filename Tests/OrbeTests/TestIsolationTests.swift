@@ -86,8 +86,26 @@ final class TestIsolationTests: OrbeTestCase {
       HarnessModelProbeProviderFactory.make(adapterResolver: .init())
         is BlockedHarnessModelProbeProvider,
       "モデル候補の未接続時取得は毎テスト遮断 seam へ差し替えられている")
+    XCTAssertTrue(
+      AppPreferences.current is InMemoryPreferences,
+      "UserDefaults は毎テストのインメモリ実装へ差し替えられている")
+    let updaterService = UpdaterService()
+    XCTAssertTrue(
+      UpdateBackendFactory.make(userDriver: updaterService.driver, delegate: updaterService)
+        is FakeUpdateBackend,
+      "Sparkle 更新バックエンドは毎テストの Fake へ差し替えられている")
     let ghosttyUser = try XCTUnwrap(Config.userFileURLOverride)
     XCTAssertFalse(FileManager.default.fileExists(atPath: ghosttyUser.path), "user 層は不在＝読まれない")
+  }
+
+  func testPreferencesIsolationWritesOnlyToInMemoryStore() throws {
+    let prefs = try XCTUnwrap(AppPreferences.current as? InMemoryPreferences)
+    XCTAssertNil(prefs.bool(forKey: "OrbeUpdateAutoDownload"))
+    XCTAssertNil(prefs.string(forKey: "AppleInterfaceStyle"))
+    prefs.set(false, forKey: "OrbeUpdateAutoDownload")
+    prefs.set("Dark", forKey: "AppleInterfaceStyle")
+    XCTAssertEqual(AppPreferences.current.bool(forKey: "OrbeUpdateAutoDownload"), false)
+    XCTAssertEqual(AppPreferences.current.string(forKey: "AppleInterfaceStyle"), "Dark")
   }
 
   func testOnlyAGhThatATestPlacesIsResolved() throws {

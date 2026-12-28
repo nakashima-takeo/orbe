@@ -202,6 +202,17 @@ custom_rules:
     message: "presentsOnScreen を宣言するのは、画面に出して人が見る・計測する道具だけ（通常のテストは画面と前面の隔離の対象）"
     severity: error
 
+  user_defaults_seam:
+    name: "UserDefaults.standard は AppPreferences に閉じる"
+    included: ".*/(Sources|Tests)/.*\\.swift"
+    excluded: ".*/Sources/Orbe/Core/AppPreferences\\.swift"
+    # `UserDefaults.standard` は cfprefsd 経由で実ホームの plist を読み書きし、並列テスト間で競合する。
+    # `\s*` は swift format の折返しを許すため。
+    regex: "\\bUserDefaults\\s*\\.\\s*standard\\b"
+    match_kinds: [identifier, typeidentifier]
+    message: "UserDefaults.standard を直接参照しない。Sources/Orbe/Core/AppPreferences.swift（PreferenceStoring / AppPreferences.current）を経由する"
+    severity: error
+
 identifier_name:
   min_length: 1 # 座標 (x, y, w, h)・ループ変数等の短い局所名は本リポジトリのイディオム
 
