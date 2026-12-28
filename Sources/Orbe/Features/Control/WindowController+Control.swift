@@ -63,6 +63,10 @@ extension WindowController: ControlTarget {
   func controlPromptAgent(tab: WorkspaceTab, terminal body: TerminalTabBody, text: String)
     -> ControlError?
   {
+    guard !body.terminal.isCatchingUp else {
+      return ControlError(
+        code: -32000, message: "tab reconnecting (agent state not up to date; retry in a moment)")
+    }
     if let state = body.agentState, state == "working" || state == "waiting" {
       return ControlError(
         code: -32000,

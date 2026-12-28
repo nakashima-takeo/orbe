@@ -9,13 +9,14 @@ final class HostTerminalConnection: @unchecked Sendable {
     case title(String)
     case workingDirectory(String)
     case reports([Data])
+    case caughtUp
     case exited(ShellExit)
     case disconnected
 
     var isLast: Bool {
       switch self {
       case .refused, .exited, .disconnected: true
-      case .attached, .title, .workingDirectory, .reports: false
+      case .attached, .title, .workingDirectory, .reports, .caughtUp: false
       }
     }
   }
@@ -264,6 +265,7 @@ final class HostTerminalConnection: @unchecked Sendable {
       }
       if let title = state.title { report(.title(title), in: attempt) }
       report(.workingDirectory(state.workingDirectory), in: attempt)
+      report(.caughtUp, in: attempt)
     case .title(let title): report(.title(title), in: attempt)
     case .workingDirectory(let path): report(.workingDirectory(path), in: attempt)
     case .reports(let reports): report(.reports(reports), in: attempt)

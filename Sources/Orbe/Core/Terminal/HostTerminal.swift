@@ -27,6 +27,7 @@ final class HostTerminal: TabTerminal {
   private var screen: HostScreen?
   private var surface: GhosttySurface?
   private var needsScreen = false
+  private var awaitsState = false
   private var wait = HostWait()
   private var textRequests: [(scrollback: Bool, completion: (String) -> Void)] = []
 
@@ -54,6 +55,8 @@ final class HostTerminal: TabTerminal {
     default: false
     }
   }
+
+  var isCatchingUp: Bool { hasRunningShell && awaitsState }
 
   var needsConfirmQuit: Bool {
     guard hasRunningShell else { return false }
@@ -232,6 +235,8 @@ final class HostTerminal: TabTerminal {
 
   private func enter(_ next: Stage) {
     stage = next
+    if case .detached = next { awaitsState = true }
+    terminals.checkCaughtUp()
     switch next {
     case .awaitingHost, .detached: wait.requestedAt = nil
     case .launching, .reattaching: awaitResponse()
@@ -299,6 +304,9 @@ final class HostTerminal: TabTerminal {
       guard let onEvent else { return }
       onEvent(.agentReports(reports))
       connection.confirmReports()
+    case (.caughtUp, _):
+      awaitsState = false
+      terminals.checkCaughtUp()
     }
   }
 
@@ -338,7 +346,9 @@ final class HostTerminal: TabTerminal {
     textRequests = []
     requests.forEach { $0.completion(surface?.readText(scrollback: $0.scrollback) ?? "") }
   }
+}
 
+extension HostTerminal {
   private func answerTextRequest(with text: String) {
     if !textRequests.isEmpty { textRequests.removeFirst().completion(text) }
   }
@@ -351,9 +361,7 @@ final class HostTerminal: TabTerminal {
   private func updateStatusLater(after delay: DispatchTimeInterval) {
     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.updateStatus() }
   }
-}
 
-extension HostTerminal {
   private var currentStatus: TerminalStatus {
     switch stage {
     case .lost: .lost

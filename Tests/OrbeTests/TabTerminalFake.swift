@@ -22,6 +22,8 @@ final class TabTerminalsFake: TabTerminals {
     return terminal
   }
 
+  func whenCaughtUp(_ body: @escaping () -> Void) { body() }
+
   func finishListing(_ running: [RunningTerminal] = []) {
     isListing = false
     onListed?(running)
@@ -50,6 +52,7 @@ final class TabTerminalFake: TabTerminal {
   var onStatusChange: (() -> Void)?
   var status = TerminalStatus.available { didSet { onStatusChange?() } }
   let acceptsInput = true
+  var isCatchingUp = false
   private(set) var inputs: [Input] = []
   private(set) var launches: [TerminalLaunch] = []
   private(set) var reconnections: [RunningTerminal] = []

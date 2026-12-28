@@ -41,6 +41,8 @@ protocol TabTerminal: AnyObject {
   var onStatusChange: (() -> Void)? { get set }
   var status: TerminalStatus { get }
   var acceptsInput: Bool { get }
+  // つなぎ直しの途中で、エージェントの状態が古いかもしれない。
+  var isCatchingUp: Bool { get }
 
   func start(_ launch: TerminalLaunch)
   func reconnect(to terminal: RunningTerminal)
@@ -60,6 +62,8 @@ protocol TabTerminals: AnyObject {
   var needsConfirmQuit: Bool { get }
 
   func makeTerminal(for tabId: Int) -> any TabTerminal
+  // つなぎ直した端末がすべて追いついたときか、待つ時間の上限で、1 回だけ呼ぶ。
+  func whenCaughtUp(_ body: @escaping () -> Void)
   @MainActor func stopAll() async
   @MainActor func leaveAll() async
 }

@@ -34,6 +34,7 @@ final class HostTerminals: TabTerminals {
   private var members: [WeakTerminal] = []
   private var stopping: [HostTerminalConnection] = []
   private var settingsObserver: (any NSObjectProtocol)?
+  private var onCaughtUp: (() -> Void)?
 
   init(
     _ paths: TerminalHostPaths, link: TerminalHostLink,
@@ -91,6 +92,31 @@ final class HostTerminals: TabTerminals {
 
   func remove(_ terminal: HostTerminal) {
     members.removeAll { $0.terminal == nil || $0.terminal === terminal }
+    checkCaughtUp()
+  }
+
+  func whenCaughtUp(_ body: @escaping () -> Void) {
+    guard terminals.contains(where: \.isCatchingUp) else { return body() }
+    onCaughtUp = body
+    // 端末ごとに計ると、接続が切れるたびに計り直すので、切れ続ける端末があると終わらない。
+    DispatchQueue.main.asyncAfter(deadline: .now() + responseLimit) { [weak self] in
+      self?.finishCatchingUp()
+    }
+  }
+
+  func checkCaughtUp() {
+    guard onCaughtUp != nil else { return }
+    // 端末の段階を変える処理の途中で呼ばれるので、その処理が済んでから確かめる。
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !terminals.contains(where: \.isCatchingUp) else { return }
+      finishCatchingUp()
+    }
+  }
+
+  private func finishCatchingUp() {
+    let body = onCaughtUp
+    onCaughtUp = nil
+    body?()
   }
 
   func recover(from status: TerminalStatus) {
