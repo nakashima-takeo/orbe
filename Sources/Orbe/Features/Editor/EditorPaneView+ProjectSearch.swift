@@ -69,7 +69,7 @@ extension EditorPaneView {
       document = try group.editor.open(
         url, as: opening.mode, form: .code, countsAsOpened: true)
     } catch {
-      NSSound.beep()
+      SystemBeep.ring()
       return
     }
     group.editor.selectScreen(.files)

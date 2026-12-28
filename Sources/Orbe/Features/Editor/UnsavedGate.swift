@@ -26,7 +26,7 @@ enum UnsavedGate {
         do {
           try document.save()
         } catch {
-          NSSound.beep()
+          SystemBeep.ring()
           NSLog("%@", "[editor] save before discard failed: \(error)")
           return false
         }

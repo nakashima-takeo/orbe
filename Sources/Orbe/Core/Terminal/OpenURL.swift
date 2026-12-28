@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import GhosttyKit
 import UniformTypeIdentifiers
 
@@ -19,30 +19,11 @@ enum OpenURL {
   }
 
   static func open(kind: Kind, url: URL) {
-    if kind == .text,
-      let editor = NSWorkspace.shared.defaultApplicationURL(forExtension: url.pathExtension)
-        ?? NSWorkspace.shared.defaultTextEditor
-    {
-      NSWorkspace.shared.open(
-        [url], withApplicationAt: editor, configuration: NSWorkspace.OpenConfiguration())
-      return
+    if kind == .text {
+      let extType = url.pathExtension.isEmpty ? nil : UTType(filenameExtension: url.pathExtension)
+      if let extType, ExternalOpener.open(url, for: extType) { return }
+      if extType != .plainText, ExternalOpener.open(url, for: .plainText) { return }
     }
-    NSWorkspace.shared.open(url)
-  }
-}
-
-extension NSWorkspace {
-  fileprivate var defaultTextEditor: URL? {
-    defaultApplicationURL(forContentType: UTType.plainText.identifier)
-  }
-
-  fileprivate func defaultApplicationURL(forContentType contentType: String) -> URL? {
-    LSCopyDefaultApplicationURLForContentType(contentType as CFString, .all, nil)?
-      .takeRetainedValue() as? URL
-  }
-
-  fileprivate func defaultApplicationURL(forExtension ext: String) -> URL? {
-    guard let uti = UTType(filenameExtension: ext) else { return nil }
-    return defaultApplicationURL(forContentType: uti.identifier)
+    ExternalOpener.open(url)
   }
 }
