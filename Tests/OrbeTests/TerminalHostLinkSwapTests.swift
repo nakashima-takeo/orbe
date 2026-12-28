@@ -81,7 +81,7 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
       XCTAssertEqual(host.requests, running == current ? [] : [Self.bundled.path], name)
       XCTAssertFalse(isLost, name)
       host.stop()
-      pumpMain(until: { isLost }, "\(name): つないだホストが終わったことが届く")
+      pumpMain(until: { isLost }, "\(name): つないだ端末ホストが終わったことが届く")
     }
   }
 
