@@ -4,16 +4,17 @@ import OrbeTerminalWire
 
 final class HostTerminalConnection: @unchecked Sendable {
   enum Event: Equatable {
+    case attached
     case refused(Refusal)
     case title(String)
     case workingDirectory(String)
     case exited(ShellExit)
     case disconnected
 
-    fileprivate var isLast: Bool {
+    var isLast: Bool {
       switch self {
       case .refused, .exited, .disconnected: true
-      case .title, .workingDirectory: false
+      case .attached, .title, .workingDirectory: false
       }
     }
   }
@@ -22,49 +23,40 @@ final class HostTerminalConnection: @unchecked Sendable {
 
   private let receiveQueue = DispatchQueue(
     label: "dev.orbe.host-terminal.receive", qos: .userInitiated)
-  private let connection: FramedConnection
-  private let onEvent: (Event) -> Void
+  var onEvent: ((Event) -> Void)?
   private var hasEnded = false
   private var isAttached = false
   private var onScreenMessage: ((HostMessage) -> Void)?
   private var awaitsScreen = false
   private var unshownExit: ShellExit?
   private let lock = NSLock()
+  private var socket: FramedConnection?
+  private var attempt = 0
   private var readableEncoding = ScreenEncoding.vt
   private var requestsBeforeAttach: [Request]? = []
 
-  init(descriptor: Int32, onEvent: @escaping (Event) -> Void) {
-    self.onEvent = onEvent
-    connection = FramedConnection(
-      descriptor: descriptor, receiveQueue: receiveQueue,
-      sendQueue: DispatchQueue(label: "dev.orbe.host-terminal.send", qos: .userInitiated))
-    connection.begin(
-      onFrame: { [weak self] in self?.receive($0) },
-      onClose: { [weak self] in self?.receiveEnd() })
-  }
-
-  deinit {
-    sendRequestsBeforeAttach()
-    connection.close()
-  }
+  deinit { closeSocket() }
 
   func launch(
-    _ launch: ShellLaunch, as id: TerminalID, size: TerminalSize,
-    launchSettings: TerminalLaunchSettings, settings: TerminalSettings
-  ) throws {
+    _ launch: ShellLaunch, as id: TerminalID, size: TerminalSize, settings: HostTerminalSettings,
+    over descriptor: Int32
+  ) throws(Refusal) {
     let request = LaunchRequest(
       id: id, arguments: launch.arguments, environment: launch.environment,
-      workingDirectory: launch.workingDirectory, size: size, launchSettings: launchSettings,
-      settings: settings, inputLength: launch.input.count)
+      workingDirectory: launch.workingDirectory, size: size, launchSettings: settings.atLaunch,
+      settings: settings.whileRunning, inputLength: launch.input.count)
     let frames = ScreenMessage.launch(request).frames + ScreenMessage.input(launch.input).frames
     guard frames.allSatisfy({ $0.payload.count <= Frame.payloadLimit }) else {
-      throw Refusal.launchFailed(errno: E2BIG)
+      Darwin.close(descriptor)
+      throw .launchFailed(errno: E2BIG)
     }
-    connection.send(frames)
+    connect(descriptor, sending: frames)
   }
 
-  func open(_ id: TerminalID, settings: TerminalSettings, isVisible: Bool) {
-    connection.send(ScreenMessage.open(id).frames)
+  func open(
+    _ id: TerminalID, settings: TerminalSettings, isVisible: Bool, over descriptor: Int32
+  ) {
+    connect(descriptor, sending: ScreenMessage.open(id).frames)
     apply(settings)
     setVisible(isVisible)
   }
@@ -77,17 +69,28 @@ final class HostTerminalConnection: @unchecked Sendable {
   func reset() { send { _ in .reset } }
   func stop() { send { _ in .stop } }
 
+  // 溜めた操作は、次に起動を頼む接続へ送るために残す。
+  // 起動の応答は、main に届く前に溜めた操作を送り出す。その後は、頼み直すとコマンドを 2 度実行する。
+  func abandonLaunch() -> Bool {
+    dispatchPrecondition(condition: .onQueue(.main))
+    return lock.withLock {
+      guard requestsBeforeAttach != nil else { return false }
+      _ = replaceSocket(with: nil)
+      return true
+    }
+  }
+
   func close() {
     dispatchPrecondition(condition: .onQueue(.main))
     hasEnded = true
-    sendRequestsBeforeAttach()
-    connection.close()
+    closeSocket()
   }
 
   func startScreen(onMessage: @escaping (HostMessage) -> Void) {
     receiveQueue.async { [self] in
       onScreenMessage = onMessage
       awaitsScreen = true
+      if isAttached { onMessage(.attached) }
     }
   }
 
@@ -100,15 +103,44 @@ final class HostTerminalConnection: @unchecked Sendable {
     receiveQueue.async { [self] in
       onScreenMessage = nil
       awaitsScreen = false
-      if let unshownExit { finish(with: unshownExit) }
+      if let unshownExit { finish(with: unshownExit, in: lock.withLock { attempt }) }
       DispatchQueue.main.async(execute: completion)
+    }
+  }
+
+  private func connect(_ descriptor: Int32, sending frames: [Frame]) {
+    dispatchPrecondition(condition: .onQueue(.main))
+    let socket = FramedConnection(
+      descriptor: descriptor, receiveQueue: receiveQueue,
+      sendQueue: DispatchQueue(label: "dev.orbe.host-terminal.send", qos: .userInitiated))
+    let attempt = lock.withLock { replaceSocket(with: socket) }
+    hasEnded = false
+    socket.begin(
+      onFrame: { [weak self] in self?.receive($0, in: attempt) },
+      onClose: { [weak self] in self?.receiveEnd(of: attempt) })
+    socket.send(frames)
+  }
+
+  private func replaceSocket(with next: FramedConnection?) -> Int {
+    socket?.close()
+    socket = next
+    attempt += 1
+    return attempt
+  }
+
+  private func isCurrent(_ attempt: Int) -> Bool { lock.withLock { attempt == self.attempt } }
+
+  private func closeSocket() {
+    lock.withLock {
+      sendRequestsBeforeAttach()
+      socket?.close()
     }
   }
 
   private func send(_ request: @escaping Request) {
     lock.withLock {
       if requestsBeforeAttach == nil {
-        connection.send(request(readableEncoding).frames)
+        socket?.send(request(readableEncoding).frames)
       } else {
         requestsBeforeAttach?.append(request)
       }
@@ -116,58 +148,68 @@ final class HostTerminalConnection: @unchecked Sendable {
   }
 
   private func sendRequestsBeforeAttach() {
+    requestsBeforeAttach?.forEach { socket?.send($0(readableEncoding).frames) }
+    requestsBeforeAttach = nil
+  }
+
+  private func attach(in attempt: Int) -> Bool {
     lock.withLock {
-      requestsBeforeAttach?.forEach { connection.send($0(readableEncoding).frames) }
-      requestsBeforeAttach = nil
+      guard attempt == self.attempt else { return false }
+      sendRequestsBeforeAttach()
+      return true
     }
   }
 
-  private func receive(_ frame: Frame) {
-    guard let message = HostMessage(frame) else { return }
+  private func receive(_ frame: Frame, in attempt: Int) {
+    guard isCurrent(attempt), let message = HostMessage(frame) else { return }
     switch message {
     case .hello(let commit, _):
-      if let commit, commit == TerminalSettings.ghosttyCommit {
-        lock.withLock { readableEncoding = .snapshot }
-      }
+      let isSameCommit = commit != nil && commit == TerminalSettings.ghosttyCommit
+      lock.withLock { readableEncoding = isSameCommit ? .snapshot : .vt }
     case .attached:
+      guard attach(in: attempt) else { return }
       isAttached = true
-      sendRequestsBeforeAttach()
-    case .refused(let refusal): report(.refused(refusal))
+      report(.attached, in: attempt)
+    case .refused(let refusal): report(.refused(refusal), in: attempt)
     case .unsupported:
-      if !isAttached { report(.refused(.unknown)) }
+      if !isAttached { report(.refused(.unknown), in: attempt) }
     case .state(let state):
-      if let title = state.title { report(.title(title)) }
-      report(.workingDirectory(state.workingDirectory))
-    case .title(let title): report(.title(title))
-    case .workingDirectory(let path): report(.workingDirectory(path))
+      if let title = state.title { report(.title(title), in: attempt) }
+      report(.workingDirectory(state.workingDirectory), in: attempt)
+    case .title(let title): report(.title(title), in: attempt)
+    case .workingDirectory(let path): report(.workingDirectory(path), in: attempt)
     case .screenEnd: awaitsScreen = false
     case .exited(let exit):
       unshownExit = exit
-      if !awaitsScreen { finish(with: exit) }
+      if !awaitsScreen { finish(with: exit, in: attempt) }
       return
     case .snapshot, .output, .passwordInput, .swapRefused: break
     }
     onScreenMessage?(message)
-    if case .screenEnd = message, let unshownExit { finish(with: unshownExit) }
+    if case .screenEnd = message, let unshownExit { finish(with: unshownExit, in: attempt) }
   }
 
-  private func receiveEnd() {
-    if let unshownExit { finish(with: unshownExit) } else { report(.disconnected) }
+  private func receiveEnd(of attempt: Int) {
+    if let unshownExit {
+      finish(with: unshownExit, in: attempt)
+    } else {
+      report(.disconnected, in: attempt)
+    }
   }
 
-  private func finish(with exit: ShellExit) {
+  private func finish(with exit: ShellExit, in attempt: Int) {
     if let onScreenMessage {
       unshownExit = nil
       onScreenMessage(.exited(exit))
     }
-    report(.exited(exit))
+    report(.exited(exit), in: attempt)
   }
 
-  private func report(_ event: Event) {
+  private func report(_ event: Event, in attempt: Int) {
     DispatchQueue.main.async { [self] in
-      guard !hasEnded else { return }
+      guard !hasEnded, isCurrent(attempt) else { return }
       hasEnded = event.isLast
-      onEvent(event)
+      onEvent?(event)
     }
   }
 }

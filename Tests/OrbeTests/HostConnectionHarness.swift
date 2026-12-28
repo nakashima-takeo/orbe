@@ -190,15 +190,17 @@ final class HostRelay: @unchecked Sendable {
 }
 
 final class ConnectedScreen {
-  private(set) var connection: HostTerminalConnection!
+  let connection = HostTerminalConnection()
   private(set) var surface: GhosttySurface?
   private(set) var events: [HostTerminalConnection.Event] = []
   private(set) var surfaceEvents: [TerminalEvent] = []
   private(set) var textAtExit: String?
+  private let descriptor: Int32
   private var screen: HostScreen?
 
   init(_ descriptor: Int32) {
-    connection = HostTerminalConnection(descriptor: descriptor) { [weak self] in self?.record($0) }
+    self.descriptor = descriptor
+    connection.onEvent = { [weak self] in self?.record($0) }
   }
 
   var text: String { surface?.readText(scrollback: true) ?? "" }
@@ -213,12 +215,11 @@ final class ConnectedScreen {
   func launch(_ launch: ShellLaunch, as id: TerminalID) throws {
     try connection.launch(
       launch, as: id, size: HostedShell.size,
-      launchSettings: TerminalLaunchSettings(Ghostty.shared.config),
-      settings: HostedShell.settings(.dark))
+      settings: HostTerminalSettings(Ghostty.shared.config, colorScheme: .dark), over: descriptor)
   }
 
   func open(_ id: TerminalID, settings: TerminalSettings = HostedShell.settings(.dark)) {
-    connection.open(id, settings: settings, isVisible: true)
+    connection.open(id, settings: settings, isVisible: true, over: descriptor)
   }
 
   func startSurface() throws {

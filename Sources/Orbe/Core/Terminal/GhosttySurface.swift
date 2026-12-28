@@ -44,7 +44,7 @@ final class GhosttySurface {
     var external = ghostty_surface_external_s()
     external.userdata = Unmanaged.passUnretained(screen).toOpaque()
     external.write_cb = { userdata, bytes, count in
-      HostScreen.from(userdata!).connection.write(
+      HostScreen.from(userdata!).write(
         Array(UnsafeRawBufferPointer(start: bytes, count: Int(count))))
     }
     external.resize_cb = { userdata, columns, rows, cellWidth, cellHeight in
