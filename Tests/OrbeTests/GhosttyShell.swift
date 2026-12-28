@@ -129,20 +129,28 @@ private final class StandaloneGhostty {
   }
 
   private func handle(_ action: ghostty_action_s, for target: ghostty_target_s) -> Bool {
-    guard target.tag == GHOSTTY_TARGET_SURFACE, let surface = target.target.surface,
-      let userdata = ghostty_surface_userdata(surface)
+    guard target.tag == GHOSTTY_TARGET_SURFACE, let surface = target.target.surface
     else { return false }
-    let shell = Unmanaged<GhosttyShell>.fromOpaque(userdata).takeUnretainedValue()
     switch action.tag {
     case GHOSTTY_ACTION_SET_TITLE:
-      shell.record(.title(String(cString: action.action.set_title.title)))
+      guard let title = action.action.set_title.title else { return true }
+      shell(of: surface)?.record(.title(String(cString: title)))
     case GHOSTTY_ACTION_PWD:
-      shell.record(.workingDirectory(String(cString: action.action.pwd.pwd)))
+      guard let folder = action.action.pwd.pwd else { return true }
+      shell(of: surface)?.record(.workingDirectory(String(cString: folder)))
     case GHOSTTY_ACTION_RELOAD_CONFIG:
       ghostty_surface_update_config(surface, Ghostty.shared.config)
     default: return false
     }
     return true
+  }
+
+  // surface の解放は GhosttyShell の deinit の中で終わりを待つので、描画のスレッドから呼ぶと、解放中のものを取り出す。
+  private func shell(of surface: ghostty_surface_t) -> GhosttyShell? {
+    dispatchPrecondition(condition: .onQueue(.main))
+    return ghostty_surface_userdata(surface).map {
+      Unmanaged<GhosttyShell>.fromOpaque($0).takeUnretainedValue()
+    }
   }
 }
 

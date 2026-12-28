@@ -111,4 +111,28 @@ final class HostTerminalConnectionTests: OrbeTestCase {
       connection.close()
     }
   }
+
+  func testAScreenReplacedBeforeItIsShownIsNotReportedAsShown() {
+    let connection = HostTerminalConnection()
+    defer { connection.close() }
+    var events: [HostTerminalConnection.Event] = []
+    connection.onEvent = { events.append($0) }
+    let (descriptor, host) = connectedPair()
+    connection.open(Self.id, settings: settings(foreground: 1), isVisible: true, over: descriptor)
+    var next = TerminalState.blank
+    next.title = "next"
+    host.send(.attached, .state(.blank), .screenEnd, .state(next))
+    pumpMain(until: { events.contains(.title("next")) }, "次の画面が届き始める")
+
+    let later = HostTerminalConnection()
+    defer { later.close() }
+    let (laterDescriptor, laterHost) = connectedPair()
+    later.open(Self.id, settings: settings(foreground: 1), isVisible: true, over: laterDescriptor)
+    laterHost.send(.attached, .state(.blank), .screenEnd)
+    pumpMain(until: { laterHost.requests.contains(.screenShown) }, "後から届いた、別の接続の画面を映し終える")
+
+    XCTAssertFalse(host.requests.contains(.screenShown), "次の画面に替わったのに、前の画面を映し終えたと伝えた")
+    host.send(.screenEnd)
+    pumpMain(until: { host.requests.contains(.screenShown) }, "次の画面を映し終える")
+  }
 }

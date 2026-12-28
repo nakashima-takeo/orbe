@@ -82,12 +82,17 @@ final class HostConnectionWireTests: OrbeTestCase {
       Published(.refused(.unknown), 132, #"{"reason":"later"}"#),
       Published(.refused(.launchFailed(errno: 0)), 132, #"{"reason":"launchFailed"}"#),
       Published(.exited(ShellExit(status: .code(0), runtime: .zero)), 140, #"{"code":"later"}"#),
+      Published(
+        .listedTerminal(
+          RunningTerminal(id: TerminalID(7), title: nil, workingDirectory: "", kept: nil)),
+        142, #"{"terminal":7,"title":1,"workingDirectory":1,"kept":1}"#),
       Published(.swapRefused(reason: ""), 144, #"{"reason":1}"#),
     ]
     for item in messages {
       let frame = Frame(kind: item.kind, payload: Array(item.payload))
       XCTAssertEqual(HostMessage(frame), item.message, "種別 \(item.kind)")
     }
+    XCTAssertNil(HostMessage(Frame(kind: 142, payload: Array("{}".utf8))), "番号の無い端末")
 
     let json = #"{"title":1,"workingDirectory":1,"passwordInput":1,"atPrompt":1}"#
     guard case .state(let state)? = HostMessage(Frame(kind: 133, payload: Array(json.utf8))) else {
@@ -104,7 +109,7 @@ final class HostConnectionWireTests: OrbeTestCase {
     arc4random_buf(&content, content.count)
     let messages: [(name: String, frames: ([UInt8]) -> [Frame])] = [
       ("入力", { ScreenMessage.input($0).frames }), ("画面", { HostMessage.snapshot($0).frames }),
-      ("出力", { HostMessage.output($0).frames }),
+      ("出力", { HostMessage.output($0).frames }), ("文字", { HostMessage.text($0).frames }),
     ]
     for (name, frames) in messages {
       XCTAssertEqual(frames([]), [], "空の\(name)")
@@ -276,6 +281,7 @@ extension HostConnectionWireTests {
       Published(.readText(scrollback: true), 11, #"{"scrollback":true}"#),
       Published(.listTerminals, 12), Published(.stopHost, 13),
       Published(.swapHost(executable: "/usr/host"), 14, #"{"executable":"/usr/host"}"#),
+      Published(.screenShown, 15),
       Published(.keep(Data([0x00, 0xFF])), 16, Data([0x00, 0xFF])),
     ]
   }

@@ -32,12 +32,14 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
   }
 
   private func screen(
-    responseLimit: DispatchTimeInterval = .seconds(10),
+    responseLimit: DispatchTimeInterval = .seconds(10), repeatLimit: Duration = .seconds(60),
     launch: @escaping TerminalHostLink.Launch = { _ throws(Failure) in throw .notBundled }
   ) -> Screen {
     let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
     let link = TerminalHostLink(paths, launch: launch)
-    return Screen(link, HostTerminals(paths, link: link, responseLimit: responseLimit))
+    return Screen(
+      link,
+      HostTerminals(paths, link: link, responseLimit: responseLimit, repeatLimit: repeatLimit))
   }
 
   private func connect(_ screen: Screen) {
@@ -194,6 +196,17 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     pumpMain(until: { closeRequests > 0 }, "終わった後に押したキーで閉じない")
   }
 
+  func testACrashLongAfterTheLastOneIsReopenedAgain() throws {
+    let host = try fakeHost()
+    let screen = screen(repeatLimit: .zero)
+    connect(screen)
+
+    for listings in 2...3 {
+      host.crash()
+      pumpMain(until: { screen.listings == listings }, "\(screen.terminals.hostState)")
+    }
+  }
+
   func testTheResponseLimitStartsOverWhenTheTerminalIsAttached() throws {
     let host = try fakeHost()
     let screen = screen(responseLimit: .milliseconds(300))
@@ -202,6 +215,7 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     terminal.reconnect(
       to: RunningTerminal(id: TerminalID(1), title: nil, workingDirectory: "/usr", kept: nil))
     show(terminal)
+    pumpMain(until: { host.terminals.count == 1 }, "つなぎ直しを頼む")
     let notResponding = TerminalStatus.notResponding(hasRunningShells: true)
     pumpMain(until: { terminal.status == notResponding }, "結び付くのを待つ期限が過ぎる")
 

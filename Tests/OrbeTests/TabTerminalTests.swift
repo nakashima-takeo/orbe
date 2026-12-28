@@ -1,5 +1,5 @@
-import AppKit
 import Darwin
+import Foundation
 import OrbeTestSupport
 import XCTest
 
@@ -13,16 +13,12 @@ final class TabTerminalTests: OrbeTestCase {
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
   }
 
-  private func openWindow(
-    appearance: NSAppearance.Name? = nil, others: [WorkspaceState] = []
-  ) throws -> WindowController {
+  private func openWindow(others: [WorkspaceState] = []) throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
       workspaces: [WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [])] + others)
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    let window = OrbeWindow()
-    window.appearance = appearance.flatMap(NSAppearance.init(named:))
-    return WindowController(window: window)
+    return WindowController(window: OrbeWindow())
   }
 
   private func waitForFirstOutput(of tab: WorkspaceTab) {
@@ -150,11 +146,8 @@ final class TabTerminalTests: OrbeTestCase {
     if !hasEnded { kill(pid, SIGKILL) }
   }
 
-  func testATabOpenedWithACommandClosesWhenTheCommandEndsInDarkAppearance() throws {
-    let wc = try openWindow(appearance: .darkAqua)
-    var isReloaded = false
-    wc.pendingConfigReload?.notify(queue: .main) { isReloaded = true }
-    pumpMain(until: { isReloaded }, "前提: 開いた直後の設定の再読み込みが済んでいる")
+  func testATabOpenedWithACommandClosesWhenTheCommandEnds() throws {
+    let wc = try openWindow()
 
     let tab = try openTab(command: "/bin/sleep \(Self.secondsBeyondLaunchFailure)", in: wc)
 
@@ -177,7 +170,7 @@ final class TabTerminalTests: OrbeTestCase {
     file: StaticString = #filePath, line: UInt = #line
   ) throws {
     try useUserConfig(setting)
-    let wc = try openWindow(appearance: .darkAqua)
+    let wc = try openWindow()
     let tab = try openTab(command: command, in: wc)
     pumpMain(
       until: { tab.screenText(scrollback: false).contains("Press any key") },

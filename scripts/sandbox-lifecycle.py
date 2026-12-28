@@ -197,10 +197,16 @@ def open_app(state_dir, log):
     """コピーを起動し、coalition を記録して pid を返す。"""
     app = os.path.join(state_dir, ".sandbox", "Orbe.app")
     session = boot_session()
-    if matching(lambda pid: executable(pid) == f"{copy_path(state_dir)}Contents/MacOS/Orbe"):
+
+    def running():
+        return matching(lambda pid: executable(pid) == f"{copy_path(state_dir)}Contents/MacOS/Orbe")
+
+    if running():
         raise RuntimeError("このインスタンスは、まだ動いている")
     run("open", "-n", "--stdout", log, "--stderr", log, app)
-    pid = int(run("pgrep", "-of", f"{app}/Contents/MacOS/"))
+    pid = next(iter(running()), None)
+    if pid is None:
+        raise RuntimeError("起動したプロセスが見つからない")
     target = coalition(pid)
     if target in (None, coalition(os.getpid())):
         with contextlib.suppress(ProcessLookupError):
@@ -212,6 +218,7 @@ def open_app(state_dir, log):
 
 
 def launch(state_dir, log, deadline=None):
+    state_dir, log = os.path.abspath(state_dir), os.path.abspath(log)
     held = lock(state_dir)
     reader, writer = os.pipe()
     if os.fork():
