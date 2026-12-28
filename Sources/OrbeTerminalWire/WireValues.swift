@@ -259,7 +259,7 @@ struct WireRunningTerminal: Codable {
   var value: RunningTerminal
 
   private enum CodingKeys: CodingKey {
-    case terminal, title, workingDirectory
+    case terminal, title, workingDirectory, kept
   }
 
   init(value: RunningTerminal) {
@@ -271,7 +271,8 @@ struct WireRunningTerminal: Codable {
     value = RunningTerminal(
       id: TerminalID(try content.decode(Int.self, forKey: .terminal)),
       title: content.value(.title, or: nil),
-      workingDirectory: content.value(.workingDirectory, or: ""))
+      workingDirectory: content.value(.workingDirectory, or: ""),
+      kept: content.value(.kept, or: nil))
   }
 
   func encode(to encoder: any Encoder) throws {
@@ -279,6 +280,7 @@ struct WireRunningTerminal: Codable {
     try content.encode(value.id.rawValue, forKey: .terminal)
     try content.encodeIfPresent(value.title, forKey: .title)
     try content.encode(value.workingDirectory, forKey: .workingDirectory)
+    try content.encodeIfPresent(value.kept, forKey: .kept)
   }
 }
 

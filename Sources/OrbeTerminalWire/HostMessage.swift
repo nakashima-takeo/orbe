@@ -1,3 +1,4 @@
+import Foundation
 import OrbeTerminalCore
 
 public enum HostMessage: Equatable, Sendable {
@@ -51,11 +52,13 @@ public struct RunningTerminal: Equatable, Sendable {
   public var id: TerminalID
   public var title: String?
   public var workingDirectory: String
+  public var kept: Data?
 
-  public init(id: TerminalID, title: String?, workingDirectory: String) {
+  public init(id: TerminalID, title: String?, workingDirectory: String, kept: Data?) {
     self.id = id
     self.title = title
     self.workingDirectory = workingDirectory
+    self.kept = kept
   }
 }
 

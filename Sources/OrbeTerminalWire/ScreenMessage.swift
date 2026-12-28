@@ -1,3 +1,4 @@
+import Foundation
 import OrbeTerminalCore
 
 public enum ScreenMessage: Equatable, Sendable {
@@ -15,6 +16,10 @@ public enum ScreenMessage: Equatable, Sendable {
   case listTerminals
   case stopHost
   case swapHost(executable: String)
+  case keep(Data)
+
+  // 一覧の 1 通に base64 で入るので、1 通の上限より小さくする。
+  public static let keptLimit = 1024 * 1024
 }
 
 public struct LaunchRequest: Equatable, Sendable {
@@ -59,6 +64,7 @@ extension ScreenMessage {
     case listTerminals = 12
     case stopHost = 13
     case swapHost = 14
+    case keep = 16
   }
 
   public var frames: [Frame] {
@@ -84,6 +90,7 @@ extension ScreenMessage {
     case .stopHost: [Frame(kind: Kind.stopHost.rawValue, payload: [])]
     case .swapHost(let executable):
       [Self.frame(.swapHost, WireSwapRequest(executable: executable))]
+    case .keep(let value): [Frame(kind: Kind.keep.rawValue, payload: Array(value))]
     }
   }
 
@@ -114,6 +121,7 @@ extension ScreenMessage {
       case .listTerminals: .listTerminals
       case .stopHost: .stopHost
       case .swapHost: content(WireSwapRequest.self).map { .swapHost(executable: $0.executable) }
+      case .keep: frame.payload.count <= Self.keptLimit ? .keep(Data(frame.payload)) : nil
       case nil: nil
       }
     guard let message else { return nil }

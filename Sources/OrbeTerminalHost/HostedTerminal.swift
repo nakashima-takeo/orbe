@@ -33,6 +33,7 @@ public final class HostedTerminal: @unchecked Sendable {
   private var passwordCheck: DispatchSourceTimer?
   private var synchronizedOutputTimeout: DispatchSourceTimer?
   private var state: TerminalState
+  private var kept: Data?
   private var exit: ShellExit?
   private var receiver: (any TerminalReceiver)?
   private var requestedEncoding: ScreenEncoding?
@@ -47,7 +48,7 @@ public final class HostedTerminal: @unchecked Sendable {
     let shell = try RunningShell.launch(launch, size: size)
     return HostedTerminal(
       shell: shell, screen: screen, title: nil, workingDirectory: launch.workingDirectory ?? "",
-      onEvent: onEvent)
+      kept: nil, onEvent: onEvent)
   }
 
   static func resume(
@@ -59,14 +60,15 @@ public final class HostedTerminal: @unchecked Sendable {
       try (try? TerminalScreen(restoring: handover)) ?? TerminalScreen(restoring: withoutScreen)
     return HostedTerminal(
       shell: handover.shell, screen: screen, title: handover.title,
-      workingDirectory: handover.workingDirectory, onEvent: onEvent)
+      workingDirectory: handover.workingDirectory, kept: handover.kept, onEvent: onEvent)
   }
 
   private init(
     shell: RunningShell, screen: TerminalScreen, title: String?, workingDirectory: String,
-    onEvent: @escaping @Sendable (Event) -> Void
+    kept: Data?, onEvent: @escaping @Sendable (Event) -> Void
   ) {
     self.screen = screen
+    self.kept = kept
     self.onEvent = onEvent
     state = TerminalState(
       title: title, workingDirectory: workingDirectory, isReadingPassword: false,
@@ -134,7 +136,14 @@ public final class HostedTerminal: @unchecked Sendable {
     queue.sync {
       guard process.isRunning else { return nil }
       return RunningTerminal(
-        id: id, title: state.title, workingDirectory: state.workingDirectory)
+        id: id, title: state.title, workingDirectory: state.workingDirectory, kept: kept)
+    }
+  }
+
+  func keep(_ value: Data, from receiver: any TerminalReceiver) {
+    queue.async { [self] in
+      // 引き継がれた接続から遅れて届いた値で、新しい画面側の値を置き換えない。
+      if self.receiver === receiver { kept = value }
     }
   }
 
@@ -318,6 +327,6 @@ extension HostedTerminal {
       id: id, shell: shell, size: screen.size, launchSettings: screen.launchSettings,
       settings: screen.settings, title: state.title,
       isTitleSetByProgram: screen.title.isSetByProgram,
-      workingDirectory: state.workingDirectory, screen: copy)
+      workingDirectory: state.workingDirectory, kept: kept, screen: copy)
   }
 }
