@@ -161,6 +161,9 @@ extension HostedTerminalTests {
       var replyEnd: String?
     }
     let image = "i=31,s=1,v=1,a=q,f=24"
+    let png =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    let cursor = "\u{1b}[?12$p\u{1b}P$q q\u{1b}\\"
     let questions = [
       Question(name: "端末の種類", output: "\u{1b}[c\u{1b}[>c"),
       Question(name: "端末の版と名前", output: "\u{1b}[>q\u{1b}P+q544e\u{1b}\\"),
@@ -171,9 +174,13 @@ extension HostedTerminalTests {
       Question(name: "表示の有無", output: "\u{1b}[?998n", replyEnd: "n"),
       Question(name: "文字幅の数え方", output: "\u{1b}[?2027$p"),
       Question(name: "カーソルの形", output: "\u{1b}P$q q\u{1b}\\"),
+      Question(name: "カーソルの点滅", output: "\u{1b}[?12l\(cursor)\u{1b}[?12h\(cursor)"),
       Question(name: "タイトル", output: "\u{1b}]2;title\u{7}\u{1b}[21t", replyEnd: "\u{1b}\\"),
       Question(name: "画面のチェックサム", output: "\u{1b}[H\u{1b}[1mA\u{1b}[m\u{1b}[1;1;1;1;1;2*y"),
       Question(name: "画像の受け取り", output: "\u{1b}_G\(image);AAAA\u{1b}\\"),
+      Question(name: "PNG の受け取り", output: "\u{1b}_Gi=32,a=q,f=100;\(png)\u{1b}\\"),
+      Question(
+        name: "途中で切れた PNG", output: "\u{1b}_Gi=33,a=q,f=100;\(png.prefix(64))\u{1b}\\"),
     ]
     for question in questions {
       let answers = try pair.ask(question.output, until: question.replyEnd)
