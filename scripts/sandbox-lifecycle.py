@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """隔離インスタンスの起動・期限・片付け。sandbox-run.sh が呼ぶ。
 
-  sandbox-lifecycle.py launch <state_dir> <log> <期限の epoch 秒>
+  sandbox-lifecycle.py launch <state_dir> <log> [<期限の epoch 秒>]
       <state_dir>/.sandbox/Orbe.app を起動して pid を出す。起動・記録・期限の監視は、呼び出し元から切り離した
       1 つのプロセスが続けて行う。`open` に依頼した起動は取り消せないので、呼び出し元がどこで中断されても、
-      起動したインスタンスには必ず記録と期限が付く。
+      起動したインスタンスには必ず記録と期限が付く。同じ state dir で開き直すときは期限を渡さない。最初の起動の
+      期限の監視が、state dir がある間は続いている。
   sandbox-lifecycle.py stop <state_dir>
       インスタンスと、そこから起動したプロセスを終わらせ、state dir を消す。終わらないプロセスがあれば、
       pid を示して非 0 で返し、state dir は残す。
 
 終わらせる範囲は次の 3 つ。
 - 起動したインスタンスの coalition に属するプロセス。coalition には LaunchServices の起動ごとに番号が付き、
-  子孫は setsid や二重 fork で切り離されても、アプリが終わった後も、同じ番号に属する。
+  子孫は setsid や二重 fork で切り離されても、アプリが終わった後も、同じ番号に属する。開き直すたびに番号が替わるので、
+  すべて記録しておく。
 - 端末ホストの coalition に属するプロセス。端末ホストは LaunchServices から起動されるので、画面側とは別の番号になる。
   先に終わると番号を調べられなくなるので、動いているうちに記録しておく。
 - コピーの中の実行ファイルで動いているプロセス。人が終了して開き直したインスタンスは、別の coalition になる。
@@ -105,13 +107,13 @@ def end(belongs):
 
 
 def end_processes(state_dir):
-    copy, app = copy_path(state_dir), recorded_coalition(state_dir)
+    copy, apps = copy_path(state_dir), recorded_coalitions(record_path(state_dir))
 
     def of_host(pid):
         return executable(pid) == copy + HOST or coalition(pid) in hosts
 
     def belongs(pid):
-        return of_host(pid) or executable(pid).startswith(copy) or (app is not None and coalition(pid) == app)
+        return of_host(pid) or executable(pid).startswith(copy) or coalition(pid) in apps
 
     # 端末ホストは、画面側がつながっている間の SIGTERM を無視する。先に画面側を終わらせる。
     hosts = record_hosts(state_dir)
@@ -134,22 +136,18 @@ def record_path(state_dir):
     return os.path.join(state_dir, ".sandbox", "coalition")
 
 
-def recorded_coalition(state_dir):
-    """起動したインスタンスの coalition。起動の前に中断したときと、番号が振り直される Mac の再起動の後は None。"""
-    if not os.path.exists(record_path(state_dir)):
-        return None
-    with open(record_path(state_dir)) as record:
-        session, target = record.read().split()
-    return int(target) if session == boot_session() else None
+def recorded_coalitions(path):
+    """記録した coalition。番号は Mac の再起動で振り直されるので、再起動の前の記録は除く。"""
+    if not os.path.exists(path):
+        return set()
+    with open(path) as record:
+        return {int(target) for session, target in map(str.split, record) if session == boot_session()}
 
 
 def record_hosts(state_dir):
     """動いている端末ホストの coalition を記録に足し、記録した番号をすべて返す。"""
     path, host = os.path.join(state_dir, ".sandbox", "host-coalitions"), copy_path(state_dir) + HOST
-    recorded = set()
-    if os.path.exists(path):
-        with open(path) as record:
-            recorded = {int(target) for session, target in map(str.split, record) if session == boot_session()}
+    recorded = recorded_coalitions(path)
     # コピーの中の端末ホストのうち、直接起動されたものは、常用の Orbe など、起動した側の coalition に入るので、記録しない。
     running = {coalition(pid) for pid in processes() if executable(pid) == host and is_launched_app(pid)}
     found = running - recorded - {None, coalition(os.getpid())}
@@ -199,6 +197,8 @@ def open_app(state_dir, log):
     """コピーを起動し、coalition を記録して pid を返す。"""
     app = os.path.join(state_dir, ".sandbox", "Orbe.app")
     session = boot_session()
+    if matching(lambda pid: executable(pid) == f"{copy_path(state_dir)}Contents/MacOS/Orbe"):
+        raise RuntimeError("このインスタンスは、まだ動いている")
     run("open", "-n", "--stdout", log, "--stderr", log, app)
     pid = int(run("pgrep", "-of", f"{app}/Contents/MacOS/"))
     target = coalition(pid)
@@ -206,12 +206,12 @@ def open_app(state_dir, log):
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGKILL)
         raise RuntimeError("起動したプロセスの coalition が、呼び出し元と分かれていない")
-    with open(record_path(state_dir), "w") as record:
-        record.write(f"{session} {target}")
+    with open(record_path(state_dir), "a") as record:
+        record.write(f"{session} {target}\n")
     return pid
 
 
-def launch(state_dir, log, deadline):
+def launch(state_dir, log, deadline=None):
     held = lock(state_dir)
     reader, writer = os.pipe()
     if os.fork():
@@ -237,7 +237,7 @@ def launch(state_dir, log, deadline):
     with contextlib.suppress(BrokenPipeError):
         os.write(writer, reply.encode())
     os.close(writer)
-    if not reply.isdigit():
+    if not reply.isdigit() or deadline is None:
         return
 
     # 絶対時刻で待つので、Mac がスリープしても期限がずれない。
@@ -253,6 +253,6 @@ def launch(state_dir, log, deadline):
 if __name__ == "__main__":
     command, *arguments = sys.argv[1:]
     if command == "launch":
-        launch(arguments[0], arguments[1], int(arguments[2]))
+        launch(arguments[0], arguments[1], *map(int, arguments[2:]))
     else:
         stop(*arguments)
