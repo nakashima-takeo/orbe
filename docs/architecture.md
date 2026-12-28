@@ -17,12 +17,12 @@ flowchart LR
         CS["ControlServer<br>control.sock"]
     end
     ORB["orb<br>（.app 同梱・全タブ PATH）"] -->|JSON-RPC| CS
-    REP["orbe-report<br>（.app 同梱・agent hook が exec）"] -->|JSON-RPC| CS
     MCP["orbe-mcp<br>（.app 同梱・agent プラグインの MCP シムが exec）"] -->|JSON-RPC 転送| CS
     AI["MCP クライアント<br>（エージェント）"] -->|stdio| MCP
     ZSH["zsh zle フック<br>（補完）"] -->|JSON-RPC| CS
-    HOST["端末ホスト<br>（.app 同梱の別のアプリ・タブのシェルを動かす）<br>host.sock"]
-    app -->|シェルの入出力| HOST
+    HOST["端末ホスト<br>（.app 同梱の別のアプリ・タブのシェルを動かす）<br>host.sock / report.sock"]
+    app -->|シェルの入出力・状態の報告| HOST
+    REP["orbe-report<br>（.app 同梱・agent hook が exec）"] -->|状態の報告| HOST
     app --- STATE[("state dir<br>workspaces.json / settings.json<br>app-state.json / gui.conf")]
 ```
 
@@ -31,15 +31,15 @@ flowchart LR
 | `Orbe.app` | ターミナル本体。libghostty を静的リンクし Metal 描画 | GhosttyKit・swift-cmark・WebKit・Sparkle | [terminal/core](spec/terminal/core.md) |
 | `OrbeTerminalHost.app` | 画面を持たずに、タブのシェルを動かし続ける端末ホスト。実行ファイルは `orbe-terminal-host` | AppKit・GhosttyVt・OrbeTerminalHost | [terminal/host-process](spec/terminal/host-process.md) |
 | `orb` | Orbe 自身を操作する CLI（config / ws / tab / agent / session / harness / wait / job / calendar） | Foundation・OrbeJobCore | [control/cli](spec/control/cli.md) |
-| `orbe-report` | エージェント CLI の hook から状態を報告 | Foundation のみ | [agent/notify](spec/agent/notify.md) |
+| `orbe-report` | エージェント CLI の hook から、端末ホストへ状態を報告 | Foundation・OrbeTerminalWire | [agent/notify](spec/agent/notify.md) |
 | `orbe-mcp` | MCP（stdio）を制御チャネルへ転送するブリッジ | Foundation・OrbeJobCore | [control/api](spec/control/api.md) |
 | `orbe-sound` | 通知音の制作ループ CLI（dev 専用・`.app` 非同梱・制御チャネルに繋がない） | Foundation・OrbeSound | [agent/sound](spec/agent/sound.md) |
 
-GUI 本体・`orb`・`orbe-mcp`・端末ホストは `OrbePaths`（`Sources/OrbePaths/`）を共有する。state dir と control.sock の解決規則を 1 箇所に閉じ、同じチャネルでビルドされた GUI と CLI が必ず同じ socket を見ることを構造で保証する薄い土台で、state dir を専有するファイルのロックも持つ。`orb`・`orbe-mcp`・`orbe-report` は、制御チャネルへつなぐ `OrbeControlClient`（`Sources/OrbeControlClient/`）を共有する。1 つの要求を 1 つの接続で送って応答の 1 行を受け取り、接続が切れてもプロセスは終わらず、理由を返す。JSON の中身は扱わない。`orb` と `orbe-mcp` は、ジョブの値を `OrbeJobCore` の `JSONValue` で読み書きし、小数を書き換えずに渡す。GUI 本体と `orbe-sound` は `OrbeSound`（`Sources/OrbeSound/`）を共有し、通知音は両者で同じ合成定義から鳴る。
+GUI 本体・`orb`・`orbe-mcp`・`orbe-report`・端末ホストは `OrbePaths`（`Sources/OrbePaths/`）を共有する。state dir とソケットの解決規則を 1 箇所に閉じ、同じチャネルでビルドされた GUI と CLI が必ず同じ socket を見ることを構造で保証する薄い土台で、state dir を専有するファイルのロックも持つ。`orb`・`orbe-mcp` は、制御チャネルへつなぐ `OrbeControlClient`（`Sources/OrbeControlClient/`）を共有する。1 つの要求を 1 つの接続で送って応答の 1 行を受け取り、接続が切れてもプロセスは終わらず、理由を返す。JSON の中身は扱わない。`orb` と `orbe-mcp` は、ジョブの値を `OrbeJobCore` の `JSONValue` で読み書きし、小数を書き換えずに渡す。GUI 本体と `orbe-sound` は `OrbeSound`（`Sources/OrbeSound/`）を共有し、通知音は両者で同じ合成定義から鳴る。
 
 端末ホストは、`Orbe.app` を更新しても前の版のまま動き続ける。更新した Orbe がつなぐと、シェルを止めずに、同梱の新しい版へ入れ替わる（[terminal/host-process](spec/terminal/host-process.md#新しい版への入れ替え)）。
 
-**制御チャネル**が外部→Orbe の唯一の操作面で、Unix socket 上の改行区切り JSON-RPC 2.0（[control/api](spec/control/api.md)）。エージェント状態報告・`orb` の全サブコマンド・MCP ツール・コマンド補完（[palette/completion](spec/palette/completion.md)）がすべてここに集約される。
+**制御チャネル**が外部→Orbe の操作面で、Unix socket 上の改行区切り JSON-RPC 2.0（[control/api](spec/control/api.md)）。`orb` の全サブコマンド・MCP ツール・コマンド補完（[palette/completion](spec/palette/completion.md)）がすべてここに集約される。エージェントの状態の報告だけは端末ホストが受け取り、Orbe が動いていない間の報告も持ち続ける（[agent/notify](spec/agent/notify.md)）。
 
 ## state dir
 
@@ -105,6 +105,7 @@ Orbe が**タブへ注入する**もの（外部契約。CLI・hook・補完が�
 | `ORBE_SOCK` | このインスタンスの control.sock 絶対パス。ハーネスの会話の CLI にも渡す | 同上 |
 | `ORBE_REPORT_BIN` | 同梱 `orbe-report` の絶対パス | 同上 |
 | `ORBE_BUNDLE_ID` | チャネル identity（dev/release 判別） | 同上 |
+| `ORBE_SHELL_ID` | 端末ホストがシェルを起動するたびに作る識別子 | [terminal/host](spec/terminal/host.md) |
 | `ZDOTDIR` | zsh shim（補完の自動有効化） | [palette/completion](spec/palette/completion.md) |
 
 Orbe が**読む**もの（利用者・スクリプトが立てる）:

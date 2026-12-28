@@ -1,12 +1,12 @@
 ---
 title: エージェントプラグイン（配布物）
 description: claude / codex / agy へ届けるプラグインパッケージ app/agent-plugin/ の構造（claude・agy が共有するディレクトリと codex 専用のディレクトリ）・各 CLI の導入契約・codex の hook の承認・チャネル別のプラグイン名・デーモン経由の呼び出しの判定・MCP サーバー・.app 同梱と毎起動の実体化・CLI ごとの指紋記録による登録と入れ直し
-updated: 2026-12-26
+updated: 2026-12-28
 ---
 
 # エージェントプラグイン（配布物）
 
-`app/agent-plugin/` は claude / codex / agy へ届けるプラグインパッケージ。2 つのものを各 CLI へ届ける。1 つは状態追跡の hook で、Orbe の状態報告シムを呼び、[notify](notify.md) の制御ソケット経路に乗せる。もう 1 つは MCP サーバーで、Orbe のタブで起こした agent に Orbe の MCP ツール（[api](../control/api.md) の MCP ブリッジ）を出す。利用者は何も設定しない。ただし codex は、人が codex の画面で hook を一度承認するまで hook を走らせない（→ [codex の hook の承認](#codex-の-hook-の承認)）。プラグインには binary を入れず純テキストのまま保つ（シムが `.app` 同梱の `orbe-report` / `orbe-mcp` を env パスで指す）。パッケージルートには各 CLI の marketplace 定義と、各 CLI へ冪等導入する `install.sh` を置く。
+`app/agent-plugin/` は claude / codex / agy へ届けるプラグインパッケージ。2 つのものを各 CLI へ届ける。1 つは状態追跡の hook で、Orbe の状態報告シムを呼び、[notify](notify.md) の経路で端末ホストへ報告する。もう 1 つは MCP サーバーで、Orbe のタブで起こした agent に Orbe の MCP ツール（[api](../control/api.md) の MCP ブリッジ）を出す。利用者は何も設定しない。ただし codex は、人が codex の画面で hook を一度承認するまで hook を走らせない（→ [codex の hook の承認](#codex-の-hook-の承認)）。プラグインには binary を入れず純テキストのまま保つ（シムが `.app` 同梱の `orbe-report` / `orbe-mcp` を env パスで指す）。パッケージルートには各 CLI の marketplace 定義と、各 CLI へ冪等導入する `install.sh` を置く。
 
 プラグイン本体は 2 つのディレクトリに分かれる。
 
@@ -84,6 +84,16 @@ MCP シムは、`ORBE_MCP_BIN` が実行可能でチャネル判定に通れば�
 - **claude**: SessionStart(startup|resume|clear|fork)→idle / UserPromptSubmit→working / Notification(permission_prompt|worker_permission_prompt)→waiting / Notification(quota_auto_resume_disabled)→done / PreToolUse(AskUserQuestion|ExitPlanMode)→waiting / PostToolUse(AskUserQuestion|ExitPlanMode)→working / PostToolBatch→working / Stop→done / StopFailure(rate_limit 以外の種別)→done / SessionEnd→clear。SessionStart は matcher で会話が始まる・切り替わる source に絞る——compact も SessionStart を発火し、自動 compact はターンの途中で走るので、絞らないと作業中の agent を idle と誤認する。StopFailure（API エラーで終わったターン。Stop の代わりに発火する）もターンの終わりとして done に対応づける——対応づけないと、終わったのに working が残る。ただし usage limit（`rate_limit`）は matcher で外す：claude はその場でリセットを待って自分で続けるので、これを終わりとすると、まだ続くターンが done に見える。リセット待ちが続きなしに終わったこと（Notification の `quota_auto_resume_disabled`）を終わりとする。作業中のターンを Esc で中断すると hook は何も呼ばれない（claude に中断のイベントが無い）ので、次の入力まで working が残る。確認の待ち（permission・AskUserQuestion）の間に Esc を押したときに残る状態は確かめていない。matcher は `rate_limit` 以外の種別を列挙するので、claude が新しい種別を足すとその種別のターンは working のまま残る。Notification は matcher で permission 待ちの notification_type に絞る——絞らないと idle（無操作）等でも発火し waiting を誤認するため（matcher に外れた通知はフックコマンド自体が走らない）。待ちの解除は種類ごとに経路が分かれる——ツールの待ち（AskUserQuestion / ExitPlanMode）は待つツールが事前に確定するので同じ matcher の PostToolUse が応答の瞬間に解除し（matcher 無しにすると並列に走る無関係なツールの完了でも発火し waiting が潰れる）、permission の待ちはどのツールが承認されるか事前に分からないのでバッチ解決（PostToolBatch・matcher の概念を持たないイベント）で解除する。
 - **codex**: UserPromptSubmit→working / PermissionRequest→waiting / Stop→done / Interrupt→idle。turn を中断（Esc）すると Stop は出ず Interrupt だけが出るので、これを受けないと中断後も working が残る。中断は人が目の前で止めた操作で応答を終えたのではないので、done（通知音が鳴る）でなく idle に写す。取れない状態: 起動直後の idle は、codex の SessionStart は、起動時ではなく、最初の入力でターンが始まった時点で呼ばれるので配線しない。API のエラーで終わったターンでは Stop も Interrupt も呼ばれないので、次の入力まで working が残る。承認の時点で呼ばれる hook は無いので、承認したツールが終わるまで waiting が残る。ツールが終わった後は、次のモデルへの要求の前に呼ばれる hook（PreModelRequest）があるが配線していないので、次の報告（ターンの終わりなど）まで waiting が残る。
 - **agy**: PreInvocation→working / PreToolUse(ask_question)→waiting / PostToolUse(ask_question)→working / Stop→done。質問の待ちは claude の AskUserQuestion と同じく待つツールが事前に確定する待ちで、同じ matcher の PreToolUse が立て、PostToolUse が解く。matcher を絞るのも claude と同じ理由で、並列に走る無関係なツールの完了で waiting が潰れないため。人を待つツールとして観測できたのは `ask_question` だけ。質問をスキップ（Esc）しても PostToolUse が出るので、答えたときと同じ経路で解ける。Stop は、バックグラウンドの作業が残っていれば working に読み替える（[notify](notify.md)）。計画モードの計画の承認は、計画を書き出したターンの終わり（Stop）の後に待つので done として見える。取れない状態と理由: 起動直後の idle は、agy の SessionStart が新しい会話の最初の入力の後に呼ばれ、起動時・再開時には呼ばれないので配線しない。コマンド実行などの確認の待ちは、PreToolUse が確認の前に呼ばれ、確認の有無で変わらないので取れない（Orbe は確認を出させない引数で agy を起動する → [launch](launch.md#起動形態)）。Esc での中断は hook が何も出ず、working が残る。終了時の hook は無いので clear は報告されない。最初の入力を添えない起動では、[フォルダの信頼](launch.md#agy-のフォルダの信頼)の確認の画面の間も hook は出ない。
+
+### hook の打ち切り
+
+CLI は、hook が終わるまで会話の処理を止めて待ち、時間を過ぎると打ち切る。短いのは次の 3 つ。`orbe-report` が待つ時間の上限（[notify](notify.md#orbe-report-agent-state-の契約)）は、最も短い codex の中断に合わせて決める。
+
+| CLI | 打ち切るまで |
+|---|---|
+| claude | 会話の終わり（`SessionEnd`）は 1.5 秒で、プラグインの hook 定義では延ばせない（[資料](https://code.claude.com/docs/en/hooks)） |
+| codex | 中断（`Interrupt`）は 1 秒（[資料](https://learn.chatgpt.com/docs/hooks.md)） |
+| agy | すべての hook に、hook 定義で 5 秒を指定している |
 
 ## `.app` 同梱と実体化
 
