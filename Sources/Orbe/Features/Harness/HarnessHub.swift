@@ -30,8 +30,12 @@ final class HarnessHub: HarnessSessionHost {
   var fallbackLaunchContextProvider: (@MainActor () -> HarnessFallbackLaunchContext?)?
   var agentModelOptionsProvider:
     (@MainActor (HarnessAgentKind, HarnessSession) -> [HarnessModelCatalogOption])?
+  var effortCandidatesProvider: (@MainActor (HarnessAgentKind, String) -> HarnessEffortCandidates?)?
   var agentModelOptionsProbe:
-    (@MainActor (HarnessAgentKind) async -> HarnessAgentModelProbeOutcome)?
+    (
+      @MainActor (HarnessAgentKind, HarnessModelProbeCondition) async ->
+        HarnessAgentModelProbeOutcome
+    )?
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
   var effortPolicyProvider: (@MainActor () -> HarnessEffortPolicy)?
   var onEffortObserved: (@MainActor (HarnessEffortObservation) -> Void)?

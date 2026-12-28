@@ -201,7 +201,7 @@ extension JobConversations {
       case .needsModelProbe(let kind):
         if await waitForInstall(of: kind, inspection) { continue }
         probe =
-          await runtime.hubRegistry.agentModelOptionsProbe?(kind, workspace)
+          await runtime.hubRegistry.agentModelOptionsProbe?(kind, .modelsMissing, workspace)
           ?? .failed("the models cannot be read")
       case .allFallbackCandidatesUnavailable(let resolution):
         return try candidateToRecover(in: resolution)

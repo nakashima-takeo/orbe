@@ -181,12 +181,12 @@ final class HarnessRuntime {
       guard let self else { throw HarnessHubError.hubClosed }
       return try await self.listModels(input, workspaceId: workspaceId, currentHub: hub)
     }
-    hubRegistry.agentModelOptionsProbe = { [weak self] kind, workspaceId in
+    hubRegistry.agentModelOptionsProbe = { [weak self] kind, condition, workspaceId in
       guard let self else { return .failed(HarnessMessages.modelProbeTerminating) }
       let command = self.effectiveSettingsForWorkspace(workspaceId)[
         SettingKeys.harnessAdapterCommand(for: kind)]
       let result = await self.modelProbeStore.fetchModels(
-        for: kind, customAdapterCommand: .some(command), condition: .modelsMissing)
+        for: kind, customAdapterCommand: .some(command), condition: condition)
       if case .failed(let message) = result { return .failed(message) }
       return .available
     }
@@ -319,6 +319,9 @@ extension HarnessRuntime {
       HarnessEffortPolicy(
         defaults: configStore?.defaultEfforts ?? [:],
         recommended: effortCatalog?.recommendedEfforts ?? [:])
+    }
+    hubRegistry.effortCandidatesProvider = { [weak effortCatalog] kind, model in
+      effortCatalog?.candidates(for: kind, model: model)
     }
     hubRegistry.onEffortObserved = { [weak effortCatalog] observation in
       effortCatalog?.record(observation)

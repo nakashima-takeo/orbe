@@ -78,6 +78,19 @@ struct HarnessEffortChoice: Equatable, Sendable {
     return HarnessUnavailableEffort(
       kind: kind, model: model, effort: effort, selectable: options?.map(\.value))
   }
+
+  func launchCheck(
+    in options: [HarnessEffortOption]?, didProbe: Bool
+  ) -> HarnessEffortLaunchCheck {
+    guard let unavailable = unavailability(in: options) else { return .usable }
+    return didProbe || !kind.isSelectableEffort(effort) ? .unavailable(unavailable) : .needsProbe
+  }
+}
+
+enum HarnessEffortLaunchCheck: Equatable, Sendable {
+  case usable
+  case needsProbe
+  case unavailable(HarnessUnavailableEffort)
 }
 
 struct HarnessUnavailableEffort: Equatable, Sendable {

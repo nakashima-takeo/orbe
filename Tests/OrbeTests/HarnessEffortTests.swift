@@ -203,7 +203,7 @@ final class HarnessEffortTests: HarnessEffortTestCase {
     XCTAssertEqual(try savedEffort(of: hub), "low")
   }
 
-  private func waitForChildOutcomes(_ count: Int, in hub: HarnessHub) {
+  func waitForChildOutcomes(_ count: Int, in hub: HarnessHub) {
     pumpMain(
       until: {
         Support.outcomeCount(in: hub, sessionId: "s2") >= count

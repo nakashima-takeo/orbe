@@ -17,41 +17,63 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
   private func request(
     cli: HarnessAgentKind? = nil,
     model: String? = nil,
+    effort: String? = nil,
     chain: [HarnessFallbackCandidate] = [],
     lastManualModel: String? = nil,
     policy: HarnessFallbackPolicyContext = Fixture.policy()
   ) -> HarnessAgentLaunchRequest {
     HarnessAgentLaunchRequest(
-      explicitKind: cli, explicitModel: model, globalChain: chain, callerKind: .claude,
-      callerModel: "claude-opus-4-6", lastManualModel: lastManualModel, policy: policy)
+      explicitKind: cli, explicitModel: model, explicitEffort: effort, globalChain: chain,
+      callerKind: .claude, callerModel: "claude-opus-4-6", lastManualModel: lastManualModel,
+      policy: policy)
   }
 
   private func resolve(
     _ request: HarnessAgentLaunchRequest,
     options: [HarnessAgentKind: [String]] = [:],
+    fetchedEfforts: [String: [String]] = [:],
     didProbe: Bool = false
   ) -> HarnessAgentLaunchResolution {
     HarnessFallbackResolver.resolveAgentLaunch(
-      request, modelOptions: { options[$0] ?? [] }, didProbeModelOptions: didProbe)
+      request, modelOptions: { options[$0] ?? [] },
+      effortCandidates: { _, model in
+        fetchedEfforts[model].map { values in
+          HarnessEffortCandidates(
+            options: values.map { HarnessEffortOption(value: $0, detail: nil) },
+            recommended: nil, isFetched: true)
+        }
+      },
+      didProbe: didProbe)
+  }
+
+  private func choice(
+    _ effort: String, for candidate: HarnessFallbackCandidate
+  ) -> HarnessEffortChoice {
+    HarnessEffortChoice(
+      kind: candidate.kind, model: candidate.model, effort: effort, isRequired: true)
   }
 
   private func specified(
-    _ kind: HarnessAgentKind, _ model: String?, mode: HarnessACPInitialModelMode = .required
+    _ kind: HarnessAgentKind, _ model: String?, mode: HarnessACPInitialModelMode = .required,
+    effort: HarnessEffortChoice? = nil
   ) -> HarnessAgentLaunchResolution {
     .launch(
       HarnessAgentLaunchTarget(
-        kind: kind, model: model, initialModelMode: mode, assigned: true,
+        kind: kind, model: model, initialModelMode: mode, effort: effort, assigned: true,
         explicitlySpecified: true, fallbackFrom: nil))
   }
 
   private func fallback(
-    to candidate: HarnessFallbackCandidate, from preferred: (HarnessAgentKind, String?)? = nil
+    to candidate: HarnessFallbackCandidate, from preferred: (HarnessAgentKind, String?)? = nil,
+    unusedEffort: HarnessEffortChoice? = nil
   ) -> HarnessAgentLaunchResolution {
     .launch(
       HarnessAgentLaunchTarget(
         kind: candidate.kind, model: candidate.model, initialModelMode: .required, assigned: true,
         explicitlySpecified: false,
-        fallbackFrom: preferred.map { HarnessAgentPreferredTarget(kind: $0.0, model: $0.1) }))
+        fallbackFrom: preferred.map {
+          HarnessAgentPreferredTarget(kind: $0.0, model: $0.1, effort: unusedEffort)
+        }))
   }
 
   func testUsableSpecifiedTargetPrecedesGlobalPriority() {
@@ -141,7 +163,7 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
 
   func testUncachedOptionsRequireProbeUnlessModelIsInPriority() {
     let uncached = request(cli: .agy, model: "gemini-3-pro")
-    XCTAssertEqual(resolve(uncached), .needsModelProbe(kind: .agy))
+    XCTAssertEqual(resolve(uncached), .needsModelProbe(kind: .agy, condition: .modelsMissing))
     XCTAssertEqual(
       resolve(uncached, options: [.agy: ["gemini-3-pro"]], didProbe: true),
       specified(.agy, "gemini-3-pro"))
@@ -168,6 +190,83 @@ final class HarnessAgentLaunchResolverTests: OrbeTestCase {
     else { return XCTFail("取得失敗と優先順の不可をまとめて示す: \(blocked)") }
     XCTAssertEqual(evaluations.map(\.kind), [.codex])
     XCTAssertEqual(probeFailure, HarnessAgentPreferredTarget(kind: .agy, model: model))
+  }
+
+  func testEffortOutsideCandidatesIsFetchedAgainBeforeItIsRejected() {
+    let options: [HarnessAgentKind: [String]] = [.codex: ["gpt-5.4"]]
+    func resolve(
+      _ effort: String, known: [String]?, didProbe: Bool = false
+    ) -> HarnessAgentLaunchResolution {
+      self.resolve(
+        request(cli: .codex, model: "gpt-5.4", effort: effort, chain: [opus]), options: options,
+        fetchedEfforts: known.map { ["gpt-5.4": $0] } ?? [:], didProbe: didProbe)
+    }
+    func unavailable(_ effort: String, selectable: [String]) -> HarnessAgentLaunchResolution {
+      .explicitEffortUnavailable(
+        HarnessUnavailableEffort(
+          kind: .codex, model: "gpt-5.4", effort: effort, selectable: selectable))
+    }
+    let fetchAgain = HarnessAgentLaunchResolution.needsModelProbe(kind: .codex, condition: .always)
+    let launched = specified(.codex, "gpt-5.4", effort: choice("max", for: gpt))
+
+    XCTAssertEqual(resolve("max", known: ["low", "max"]), launched)
+    XCTAssertEqual(resolve("max", known: nil), launched, "候補が未取得なら接続後の確認に任せる")
+    XCTAssertEqual(resolve("max", known: ["low"]), fetchAgain)
+    XCTAssertEqual(resolve("max", known: []), fetchAgain)
+    XCTAssertEqual(resolve("max", known: ["low", "max"], didProbe: true), launched)
+    XCTAssertEqual(resolve("max", known: nil, didProbe: true), launched)
+    XCTAssertEqual(
+      resolve("max", known: ["low"], didProbe: true), unavailable("max", selectable: ["low"]))
+    XCTAssertEqual(
+      resolve("max", known: [], didProbe: true), unavailable("max", selectable: []))
+  }
+
+  func testClaudeDefaultEffortIsRejectedWithoutFetching() {
+    func resolve(
+      known: [String: [String]], policy: HarnessFallbackPolicyContext
+    ) -> HarnessAgentLaunchResolution {
+      self.resolve(
+        request(
+          cli: .claude, model: "claude-opus-4-6", effort: "default", chain: [opus, gpt],
+          policy: policy),
+        fetchedEfforts: known)
+    }
+    func unavailable(selectable: [String]?) -> HarnessAgentLaunchResolution {
+      .explicitEffortUnavailable(
+        HarnessUnavailableEffort(
+          kind: .claude, model: "claude-opus-4-6", effort: "default", selectable: selectable))
+    }
+
+    XCTAssertEqual(
+      resolve(known: ["claude-opus-4-6": ["low"]], policy: Fixture.policy()),
+      unavailable(selectable: ["low"]))
+    XCTAssertEqual(resolve(known: [:], policy: Fixture.policy()), unavailable(selectable: nil))
+    XCTAssertEqual(
+      resolve(known: ["claude-opus-4-6": ["low"]], policy: Fixture.policy(available: [.codex])),
+      unavailable(selectable: nil), "使えない CLI の候補は使わない")
+  }
+
+  func testEffortIsCheckedBeforeQuotaAndDroppedWhenAnotherTargetIsUsed() {
+    let exhausted = Fixture.policy(quotas: [codexExhausted])
+    func resolve(_ effort: String, policy: HarnessFallbackPolicyContext)
+      -> HarnessAgentLaunchResolution
+    {
+      self.resolve(
+        request(
+          cli: .codex, model: "gpt-5.4", effort: effort, chain: [gpt, opus], policy: policy),
+        fetchedEfforts: ["gpt-5.4": ["low"]])
+    }
+
+    XCTAssertEqual(
+      resolve("max", policy: exhausted), .needsModelProbe(kind: .codex, condition: .always),
+      "利用枠の上限に達していても、優先順にあるモデルでも、effort を確かめる")
+    XCTAssertEqual(
+      resolve("low", policy: exhausted),
+      fallback(to: opus, from: (.codex, "gpt-5.4"), unusedEffort: choice("low", for: gpt)))
+    XCTAssertEqual(
+      resolve("max", policy: Fixture.policy(available: [.claude])),
+      fallback(to: opus, from: (.codex, "gpt-5.4"), unusedEffort: choice("max", for: gpt)),
+      "使えない CLI の effort は候補と照合しない")
   }
 
   func testCLIOnlyResolvesPriorityThenLastManualThenDefault() {

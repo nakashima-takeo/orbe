@@ -26,8 +26,12 @@ final class HarnessHubRegistry {
     (@MainActor (HarnessListModelsInput, UUID, HarnessHub) async throws -> String)?
   var fallbackLaunchContextProvider:
     (@MainActor (UUID, HarnessHub?) -> HarnessFallbackLaunchContext?)?
+  var effortCandidatesProvider: (@MainActor (HarnessAgentKind, String) -> HarnessEffortCandidates?)?
   var agentModelOptionsProbe:
-    (@MainActor (HarnessAgentKind, UUID) async -> HarnessAgentModelProbeOutcome)?
+    (
+      @MainActor (HarnessAgentKind, HarnessModelProbeCondition, UUID) async ->
+        HarnessAgentModelProbeOutcome
+    )?
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
   var effortPolicyProvider: (@MainActor () -> HarnessEffortPolicy)?
   var onEffortObserved: (@MainActor (HarnessEffortObservation) -> Void)?
