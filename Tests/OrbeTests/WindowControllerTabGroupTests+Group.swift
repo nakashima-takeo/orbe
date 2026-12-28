@@ -71,7 +71,7 @@ extension WindowControllerTabGroupTests {
       ])
     try JSONEncoder().encode(file).write(to: workspacesFile())
     _ = try stageFakeAgent("claude")
-    let wc = WindowController()
+    let wc = WindowController(terminals: TabTerminalsFake())
     let (a, dormant) = (wc.current.tabs[0], wc.current.tabs[1])
 
     XCTAssertTrue(a.group.view.superview === wc.model.content, "前提: 連の器が載っている")
@@ -224,7 +224,7 @@ extension WindowControllerTabGroupTests {
           ]),
       ])
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    let wc = WindowController()
+    let wc = WindowController(terminals: TabTerminalsFake())
     let (a, b) = (wc.current.tabs[0], wc.current.tabs[1])
     pumpMain(until: { b.activated }, "隠れた兄弟が起きる")
     wc.switchWorkspace(to: 0)
