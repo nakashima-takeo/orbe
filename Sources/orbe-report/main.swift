@@ -30,7 +30,8 @@ let report = AgentHookReport(
   messageSource: message?.source, reason: endReason(from: hookObj), reportedAt: Date())
 
 // 送り終えた報告は、このプロセスが先に終わっても、端末ホストに届く。
-DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.5) { exit(0) }
+// メインスレッドが動いている間に exit を呼ぶと、終了処理と競合して異常終了することがある。
+DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.5) { _exit(0) }
 
 let reportSocket = TerminalHostPaths(controlSocket: socketPath).reportSocket
 guard let descriptor = try? UnixSocket.connect(to: reportSocket) else { exit(0) }
