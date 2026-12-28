@@ -149,7 +149,7 @@ final class SessionStore {
 
   private func insert(_ tab: WorkspaceTab, intoWorkspaceAt i: Int) -> Int {
     let ws = workspaces[i]
-    let dest = Self.insertionIndex(forKey: tab.groupKey, in: ws.tabs)
+    let dest = Self.insertionIndex(forKey: tab.segmentKey, in: ws.tabs)
     ws.tabs.insert(tab, at: dest)
     return dest
   }

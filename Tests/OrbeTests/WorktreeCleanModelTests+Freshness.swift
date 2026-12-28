@@ -34,6 +34,32 @@ extension WorktreeCleanModelTests {
     XCTAssertTrue(m.checked.isEmpty, "確定済みの行のチェックは以後動かない")
   }
 
+  func testManualChoiceSurvivesReclassificationUntilTheRowDisappears() {
+    let model = WorktreeCleanModel()
+    let path = "/wt/safe-a"
+    let safe = rows(readyPaths: [path], paths: [path])
+    let caution = WorktreeCleanClassifier.classify([
+      WorktreeCleanFacts(path: path, openPR: .open(7))
+    ])
+    let inUse = WorktreeCleanClassifier.classify([
+      WorktreeCleanFacts(path: path, openPR: .none, occupancy: .job(path: path))
+    ])
+
+    model.apply(rows: caution)
+    model.toggle(at: path)
+    model.apply(rows: safe)
+    model.apply(rows: caution)
+    XCTAssertEqual(model.requests().map(\.path), [path])
+
+    model.apply(rows: [])
+    model.apply(rows: safe)
+    XCTAssertEqual(model.checked, [path])
+    model.apply(rows: inUse)
+    XCTAssertTrue(model.checked.isEmpty)
+    model.apply(rows: safe)
+    XCTAssertTrue(model.checked.isEmpty)
+  }
+
   func testCursorFollowsTheSameWorktreeAcrossLandings() {
     let m = WorktreeCleanModel()
     m.apply(rows: rows(readyPaths: ["/wt/caution"]))

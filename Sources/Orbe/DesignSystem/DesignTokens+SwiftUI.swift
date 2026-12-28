@@ -14,6 +14,7 @@ struct ThemeColors {
   let createDashBorder = Color(nsColor: Theme.Color.createDashBorder)
   let textPrimary = Color(nsColor: Theme.Color.textPrimary)
   let textSecondary = Color(nsColor: Theme.Color.textSecondary)
+  let textSecondaryInverse = Color(nsColor: Theme.Color.textSecondaryInverse)
   let textTertiary = Color(nsColor: Theme.Color.textTertiary)
   let textMuted = Color(nsColor: Theme.Color.textMuted)
   let textMutedInactive = Color(nsColor: Theme.Color.textMutedInactive)

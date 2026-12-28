@@ -16,7 +16,9 @@ enum Theme {
     static let textPrimary = dyn(
       light: OrbePalette.Chrome.foregroundLight,
       dark: OrbePalette.Chrome.foregroundDark)
-    static let textSecondary = dyn(light: 0x5f5678, dark: 0xb8afc4)
+    static let textSecondary = dyn(light: TextHue.secondaryLight, dark: TextHue.secondaryDark)
+    static let textSecondaryInverse = dyn(
+      light: TextHue.secondaryDark, dark: TextHue.secondaryLight)
     static let textMuted = dyn(light: 0x8d85a3, dark: 0x8b8397)
     static let textTertiary = textMuted
     static let textMutedInactive = dyn(light: 0xa49cb5, dark: 0x6f6880)
@@ -228,6 +230,11 @@ enum Theme {
     static let eqStagger: Double = 0.15
     static let windowPinFlash: Double = 0.58
   }
+}
+
+private enum TextHue {
+  static let secondaryLight = 0x5f5678
+  static let secondaryDark = 0xb8afc4
 }
 
 private enum StateHue {

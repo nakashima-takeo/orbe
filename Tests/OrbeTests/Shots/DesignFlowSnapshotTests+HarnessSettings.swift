@@ -147,6 +147,12 @@ extension DesignFlowSnapshotTests {
       try fixture.store.setInstruction("最小差分で実装する。", scope: .repository(commonDir))
     }
     try fixture.store.setInstruction("日本語で応答する。", scope: .global)
+    try fixture.store.setGlobalFallbackPriority(
+      [
+        HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-7", note: "設計・複雑な調査"),
+        HarnessFallbackCandidate(kind: .codex, model: "gpt-5.4"),
+        HarnessFallbackCandidate(kind: .agy, model: "gemini-4-neon", note: "大規模コード読解"),
+      ])
 
     let settings = makeHarnessFlowPalette(context: fixture.context)
     let stage = NSSize(width: 540, height: 600)

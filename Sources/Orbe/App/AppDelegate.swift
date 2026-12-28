@@ -24,13 +24,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  var confirmUnsavedStash: (Int, Language) -> Bool = { count, language in
-    MainActor.assumeIsolated {
-      HarnessCloseGate.shouldProceed(
-        HarnessCloseGate.stashAlert(count: count, language: language).runAppModal())
-    }
-  }
-
   var confirmBusy: ([HarnessCloseGate.BusyKind], Language) -> Bool = { kinds, language in
     MainActor.assumeIsolated {
       HarnessCloseGate.shouldProceed(
@@ -197,13 +190,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let language = target?.localization.language ?? .systemDefault
     if let unsaved = target?.unsavedDocuments(), !unsaved.isEmpty {
       guard confirmUnsaved(unsaved, language) else { return false }
-    }
-    target?.settleHarnessStashEditing()
-    let unsavedStashCount = MainActor.assumeIsolated {
-      target?.harnessConversationStore.unsavedStashCount ?? 0
-    }
-    if unsavedStashCount > 0 {
-      guard confirmUnsavedStash(unsavedStashCount, language) else { return false }
     }
     let busyKinds = HarnessCloseGate.busyKinds(
       hasTerminal: hasTerminalProcessForQuit(),

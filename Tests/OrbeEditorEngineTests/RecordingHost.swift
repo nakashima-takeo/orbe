@@ -16,9 +16,11 @@ final class RecordingHost: TextSurfaceHost {
 
   func openFiles(_ urls: [URL]) { openedFiles.append(urls) }
 
-  func insertionText(forFiles urls: [URL]) -> String {
+  var formatFilePaths: ([URL]) -> String = { urls in
     urls.map(\.lastPathComponent).joined(separator: " ")
   }
+
+  func insertionText(forFiles urls: [URL]) -> String { formatFilePaths(urls) }
 
   func contextMenu(for target: SurfaceMenuTarget, on surface: (any TextSurface)?) -> NSMenu {
     menus += 1

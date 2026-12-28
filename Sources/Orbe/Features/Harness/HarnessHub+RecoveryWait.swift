@@ -48,7 +48,7 @@ extension HarnessHub {
     session.fallbackCycle = FallbackCycleLedger()
     session.recoveryWait = HarnessSessionRecoveryWait(
       generation: lastRecoveryWaitGeneration, inProgressTurn: budget, reason: reason,
-      detail: detail, nextProbeAt: nextProbeAt, baselineChain: plan.chain,
+      detail: detail, nextProbeAt: nextProbeAt,
       baselineUsable: baseline.usable, excludedUntilTimer: baseline.launchable)
     session.appendCommitted(.fallbackExhausted(.init(mode: .waitingRecovery, detail: detail)))
     scheduleRecoveryTimer(session)
@@ -58,13 +58,13 @@ extension HarnessHub {
 
   static func recoveryBaseline(
     chain: [HarnessFallbackCandidate], policy: HarnessFallbackPolicyContext
-  ) -> (usable: [HarnessFallbackCandidate: Bool], launchable: Set<HarnessFallbackCandidate>) {
+  ) -> (usable: [HarnessFallbackCandidateKey: Bool], launchable: Set<HarnessFallbackCandidateKey>) {
     let evaluations = HarnessFallbackEvaluator.resolve(chain: chain, policy: policy).evaluations
-    var usable: [HarnessFallbackCandidate: Bool] = [:]
-    var launchable = Set<HarnessFallbackCandidate>()
+    var usable: [HarnessFallbackCandidateKey: Bool] = [:]
+    var launchable = Set<HarnessFallbackCandidateKey>()
     for (candidate, evaluation) in zip(chain, evaluations) {
-      usable[candidate] = evaluation.isLaunchable
-      if evaluation.isLaunchable { launchable.insert(candidate) }
+      usable[candidate.key] = evaluation.isLaunchable
+      if evaluation.isLaunchable { launchable.insert(candidate.key) }
     }
     return (usable, launchable)
   }
@@ -93,13 +93,17 @@ extension HarnessHub {
   }
 
   @discardableResult
-  func releaseRecoveryWait(_ session: HarnessSession) -> HarnessSessionRecoveryWait? {
+  func releaseRecoveryWait(
+    _ session: HarnessSession, preserveVerifiedChoices: Bool = false
+  ) -> HarnessSessionRecoveryWait? {
     guard let wait = session.recoveryWait else { return nil }
     wait.cancelTimer?()
     wait.activeProbeCanceller?()
+    wait.activeVerifyCanceller?()
     session.recoveryWait = nil
     session.pendingTurnContinuation = nil
     session.fallbackCycle = FallbackCycleLedger()
+    if !preserveVerifiedChoices { pruneVerifiedModelChoicesIfInactive() }
     return wait
   }
 
@@ -137,6 +141,7 @@ extension HarnessHub {
   func releaseRootRecoveryWaitForNewInput() {
     let root = rootSession
     rootExhaustedStopBanner = nil
+    pruneVerifiedModelChoicesIfInactive()
     guard let wait = releaseRecoveryWait(root) else { return }
     if wait.isProbing { root.cancelInFlightHandoff() }
     if wait.inProgressTurn != nil {
@@ -152,6 +157,7 @@ extension HarnessHub {
   func dismissRootExhaustedStopBanner() {
     guard rootExhaustedStopBanner != nil else { return }
     rootExhaustedStopBanner = nil
+    pruneVerifiedModelChoicesIfInactive()
     notify(.sessionsChanged)
   }
 }

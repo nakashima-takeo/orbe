@@ -55,7 +55,7 @@ extension WindowControllerAgentLaunchCommandTests {
     let wc = try launch(wsBOverride: wsBOverride)
 
     if case .failure(let err) = wc.controlSpawnAgent(
-      command: nil, workspaceId: wsAId, cwd: nil, prompt: nil)
+      command: nil, workspaceId: wsAId, cwd: nil, prompt: nil, openedByJob: false)
     {
       XCTAssertEqual(err.code, -32000, "利用可能エージェントがゼロの WS は -32000")
     } else {
@@ -63,7 +63,7 @@ extension WindowControllerAgentLaunchCommandTests {
     }
 
     let spawned = try wc.controlSpawnAgent(
-      command: nil, workspaceId: wsBId, cwd: nil, prompt: "最初の入力"
+      command: nil, workspaceId: wsBId, cwd: nil, prompt: "最初の入力", openedByJob: false
     ).get()
     XCTAssertEqual(spawned.workspaceId, wsBId)
     XCTAssertEqual(spawned.agent?.command, "codex")
@@ -77,7 +77,7 @@ extension WindowControllerAgentLaunchCommandTests {
     wc.controlReportAgent(
       tab: spawnedTab, report: AgentHookReport(agent: "codex", state: "idle", sessionId: "s-guard"))
     if case .failure(let err) = wc.controlResumeAgent(
-      command: "codex", sessionId: "s-guard", workspaceId: UUID(), cwd: nil)
+      command: "codex", sessionId: "s-guard", workspaceId: UUID(), cwd: nil, openedByJob: false)
     {
       XCTAssertEqual(err.code, -32004, "既存ライブタブがあっても未知 workspaceId は -32004")
     } else {
@@ -85,7 +85,7 @@ extension WindowControllerAgentLaunchCommandTests {
     }
 
     if case .failure(let err) = wc.controlResumeAgent(
-      command: "codex", sessionId: "s-fresh", workspaceId: wsAId, cwd: nil)
+      command: "codex", sessionId: "s-fresh", workspaceId: wsAId, cwd: nil, openedByJob: false)
     {
       XCTAssertEqual(err.code, -32602, "未設定 WS への新規 resume_agent は -32602")
     } else {
@@ -93,7 +93,7 @@ extension WindowControllerAgentLaunchCommandTests {
     }
 
     let resumed = try wc.controlResumeAgent(
-      command: "codex", sessionId: "s-fresh", workspaceId: wsBId, cwd: nil
+      command: "codex", sessionId: "s-fresh", workspaceId: wsBId, cwd: nil, openedByJob: false
     ).get()
     XCTAssertEqual(resumed.workspaceId, wsBId)
     XCTAssertEqual(resumed.agent?.customCommand, "WSB=1 my-codex --no-daemon")
@@ -159,12 +159,12 @@ extension WindowControllerAgentLaunchCommandTests {
     }
 
     let spawned = try wc.controlSpawnAgent(
-      command: nil, workspaceId: wsBId, cwd: nil, prompt: nil
+      command: nil, workspaceId: wsBId, cwd: nil, prompt: nil, openedByJob: false
     ).get()
     XCTAssertEqual(spawned.agent?.command, "codex")
 
     if case .failure(let err) = wc.controlSpawnAgent(
-      command: "harness", workspaceId: wsBId, cwd: nil, prompt: nil)
+      command: "harness", workspaceId: wsBId, cwd: nil, prompt: nil, openedByJob: false)
     {
       XCTAssertEqual(err.code, -32602, "spawn_agent の明示 harness 指定は拒否する")
     } else {

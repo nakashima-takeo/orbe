@@ -55,6 +55,7 @@ extension WorkspacePersistenceTests {
       savedText.contains("\"\(expectedId.uuidString)\""),
       "保存時は正規大文字 36 文字 UUID で書く")
     XCTAssertFalse(savedText.contains("\"\(lower)\""), "小文字 UUID のまま保存しない")
+    XCTAssertFalse(savedText.contains("openedByJob"), "ジョブが開いた端末でなければ openedByJob を書かない")
     XCTAssertEqual(WorkspacePersistence.load(), loaded)
   }
 
@@ -74,6 +75,14 @@ extension WorkspacePersistenceTests {
       (
         "terminal の agent.sessionId が非文字列",
         #"{"kind":"terminal","cwd":"/repo","agent":{"command":"claude","sessionId":123}}"#
+      ),
+      (
+        "terminal の openedByJob が真偽値でない",
+        #"{"kind":"terminal","cwd":"/repo","openedByJob":1}"#
+      ),
+      (
+        "harness に openedByJob",
+        #"{"kind":"harness","cwd":"/repo","conversationId":"\#(validId)","openedByJob":true}"#
       ),
       (
         "harness に agent 値",

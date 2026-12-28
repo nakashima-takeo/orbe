@@ -142,10 +142,8 @@ final class WorktreePaletteRemoteLedgerProviderTests: OrbeTestCase {
     XCTAssertTrue(run(["branch", "-q", "--set-upstream-to=origin/main"], in: worktree).isSuccess)
     try serveBranchPullRequests(
       "feat",
-      #"[{"number":6,"headRefName":"feat","state":"OPEN","baseRefName":"main","#
-        + #""headRepositoryOwner":{"login":"x"},"headRepository":{"name":"r"}},"#
-        + #"{"number":5,"headRefName":"feat","state":"MERGED","baseRefName":"develop","#
-        + #""headRepositoryOwner":{"login":"me"},"headRepository":{"name":"r"}}]"#)
+      "[\(branchPR(6, head: "feat", state: "OPEN", from: "x/r")),"
+        + "\(branchPR(5, head: "feat", state: "MERGED", from: "me/r", base: "develop"))]")
     let (model, provider) = makeProvider()
 
     provider.load()
@@ -155,7 +153,7 @@ final class WorktreePaletteRemoteLedgerProviderTests: OrbeTestCase {
         return model.classification != nil
       })
 
-    XCTAssertEqual(calls("H"), ["feat"], "追跡先の main ではなくローカル名 feat で問う")
+    XCTAssertEqual(calls("H"), ["me:feat"], "push 先のオーナーとローカルブランチ名で取得")
     XCTAssertEqual(
       provider.branchPRStates["feat"],
       .loaded([
@@ -167,6 +165,58 @@ final class WorktreePaletteRemoteLedgerProviderTests: OrbeTestCase {
     XCTAssertTrue(row.vocabulary.contains(.mergedPR(5, base: "develop")), "自分の merged PR は事実になる")
     XCTAssertFalse(row.vocabulary.contains(.openPR(6)), "他人の fork のレビュー中 PR は事実にしない")
     XCTAssertEqual(calls("U"), [], "open な Issue・PR の一覧を問い合わせない")
+  }
+
+  func testCleanDiscardsCachedPRsOnOpenQueryFailureOnlyForAMatchingOpenPR() throws {
+    addRemote("origin", "me/r")
+    try answer("me/r", found: "me/r")
+    let key = try openRepo().commonDir
+    let cache = GitHubCache.shared
+    let matching = GitHubBranchRef(repo: mine, branch: "feat")
+    let unrelated = GitHubBranchRef(repo: mine, branch: "other")
+    func merged(_ head: GitHubBranchRef) -> GitHubBranchPR {
+      GitHubBranchPR(
+        number: 1, headRefName: head.branch, state: "MERGED", baseRefName: "main",
+        headRepository: mine)
+    }
+    for (head, source) in [(matching, mine.value), (unrelated, "me/other")] {
+      _ = try addWorktree("wt-\(head.branch)", branch: head.branch)
+      cache.setBranchPullRequests([merged(head)], head: head, for: key)
+      let open = branchPR(100, head: head.branch, state: "OPEN", from: source)
+      let history = (1...99).reversed().map {
+        branchPR($0, head: head.branch, state: "MERGED", from: mine.value)
+      }
+      try serveBranchPullRequests(head.branch, "[\(open),\(history.joined(separator: ","))]")
+      try serveUnreachablePullRequests(head.branch, state: .open)
+    }
+    try gate("branch")
+    let (model, provider) = makeProvider()
+
+    provider.load()
+    XCTAssertTrue(
+      waitUntil(20) {
+        self.calls("P").count == 2 && model.classification != nil && !model.classificationPending
+      })
+    XCTAssertEqual(model.clean.checkedRows.compactMap(\.branch).sorted(), ["feat", "other"])
+
+    try ungate("branch")
+    XCTAssertTrue(waitUntil(20) { !provider.branchPRFetches.values.contains(.fetching) })
+    XCTAssertEqual(
+      calls("P").sorted(),
+      ["me/r me:feat all", "me/r me:feat open", "me/r me:other all", "me/r me:other open"])
+    XCTAssertEqual(cache.entry(for: key)?.branchPullRequests, [unrelated: [merged(unrelated)]])
+    XCTAssertEqual(provider.branchPRStates["feat"], .failed)
+    let row = try XCTUnwrap(model.clean.rows.first { $0.branch == matching.branch })
+    XCTAssertEqual(row.group, .caution)
+    XCTAssertTrue(row.chips.contains(.unverified))
+    XCTAssertFalse(model.clean.isChecked(row))
+    XCTAssertEqual(provider.branchPRStates["other"], .loaded([merged(unrelated)]))
+    XCTAssertEqual(model.clean.requests().compactMap(\.branch), ["other"])
+
+    cache.setBranchPullRequests([merged(matching)], head: matching, for: key)
+    provider.rebuild()
+    XCTAssertEqual(provider.branchPRStates["feat"], .failed)
+    XCTAssertFalse(model.clean.isChecked(row))
   }
 
   func testCleanStopsWaitingWhenGitHubTurnsOutReadyLast() throws {

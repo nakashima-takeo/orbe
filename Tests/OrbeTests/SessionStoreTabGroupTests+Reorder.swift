@@ -5,11 +5,13 @@ import XCTest
 extension SessionStoreTabGroupTests {
 
   func testMoveTabRejectsDestinationOutsideItsSegment() {
-    let store = makeStore(["a", "a", "b", "b"])
+    let store = makeStore(["a", "a", "b", "b", "job:b", "job:b"])
     let before = store.current.tabs
 
     XCTAssertFalse(store.moveTab(from: 0, to: 4), "a を b の連の後ろへ → false")
     XCTAssertFalse(store.moveTab(from: 3, to: 1), "b を a の連の中へ → false")
+    XCTAssertFalse(store.moveTab(from: 3, to: 5), "b を同 worktree のジョブ側へ → false")
+    XCTAssertFalse(store.moveTab(from: 4, to: 3), "job:b を同 worktree の通常側へ → false")
     XCTAssertTrue(store.current.tabs.elementsEqual(before, by: ===), "配列は不変")
   }
 
@@ -41,6 +43,25 @@ extension SessionStoreTabGroupTests {
 
     XCTAssertTrue(store.moveSegment(containing: 0, to: 3))
     XCTAssertTrue(store.current.tabs.elementsEqual([t[2], t[0], t[1]], by: ===), "[b, a, a]")
+  }
+
+  func testMoveSegmentStaysOnItsOwnSide() {
+    let store = makeStore(["b", "a", "job:a", "job:c"])
+
+    for (from, to) in [(0, 3), (0, 4), (1, 3), (2, 1), (3, 0), (3, 1)] {
+      XCTAssertFalse(store.moveSegment(containing: from, to: to), "\(from) → \(to)")
+    }
+    XCTAssertTrue(store.moveSegment(containing: 0, to: 2))
+    XCTAssertTrue(store.moveSegment(containing: 3, to: 2))
+    XCTAssertEqual(keys(store.current), ["a", "b", "job:c", "job:a"])
+
+    let leftAdjacent = makeStore(["b", "a", "job:a", "job:c"])
+    XCTAssertTrue(leftAdjacent.moveSegment(containing: 1, to: 0))
+    XCTAssertEqual(keys(leftAdjacent.current), ["a", "b", "job:a", "job:c"])
+
+    let rightAdjacent = makeStore(["b", "a", "job:a", "job:c"])
+    XCTAssertTrue(rightAdjacent.moveSegment(containing: 2, to: 4))
+    XCTAssertEqual(keys(rightAdjacent.current), ["b", "a", "job:c", "job:a"])
   }
 
   func testMoveSegmentRejectsNonBoundaryDestination() {

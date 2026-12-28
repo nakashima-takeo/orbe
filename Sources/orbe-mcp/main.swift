@@ -10,6 +10,7 @@ if CommandLine.arguments.dropFirst().first == "--relay" {
 }
 
 let socketPath: String = OrbePaths.controlSocketPath() ?? ""
+let jobWorkspaceId = JobEnvironmentName.workspaceId(in: ProcessInfo.processInfo.environment)
 
 let servesTools =
   CommandLine.arguments.dropFirst().first.map {
@@ -24,12 +25,14 @@ enum ControlResult {
 }
 
 func controlRequest(method: String, params: JSONValue) -> ControlResult {
-  let request = JSONValue.object([
+  var request: [String: JSONValue] = [
     "jsonrpc": .string("2.0"), "id": .number(1), "method": .string(method), "params": params,
-  ])
+  ]
+  if jobWorkspaceId != nil { request["fromJob"] = .bool(true) }
   let line: Data
   do {
-    line = try ControlClient.exchange(Data(request.compactText.utf8), withSocketAt: socketPath)
+    line = try ControlClient.exchange(
+      Data(JSONValue.object(request).compactText.utf8), withSocketAt: socketPath)
   } catch { return .err(error.message) }
   guard let response = try? JSONValue(json: line, outerNest: JSONValue.messageNest) else {
     return .err("invalid response")

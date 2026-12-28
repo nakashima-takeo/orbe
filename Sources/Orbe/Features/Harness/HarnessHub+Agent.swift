@@ -130,7 +130,7 @@ extension HarnessHub {
     parent: HarnessSession,
     probe: HarnessAgentModelProbeOutcome?
   ) throws -> AgentTargetDecision {
-    let launch = fallbackLaunchContextProvider?()
+    let launch = fallbackLaunchContext()
     let request = HarnessAgentLaunchRequest(
       explicitKind: input.cli, explicitModel: input.model,
       globalChain: launch?.config.globalFallbackPriority ?? [],

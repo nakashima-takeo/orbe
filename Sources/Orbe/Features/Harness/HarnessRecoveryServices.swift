@@ -1,17 +1,16 @@
 import Foundation
 
 struct HarnessRecoveryServices {
+  var performBatchedPolicyUpdates: @MainActor (@MainActor () -> Void) -> Void = { $0() }
   var timing: HarnessRecoveryTiming
   var scheduleTimer: HarnessRecoveryTimerScheduler
-  var refreshUsage: @MainActor ([HarnessAgentKind]) async -> Set<HarnessAgentKind>
-  var hasLiveQuotaConnection: @MainActor (HarnessAgentKind) -> Bool
+  var refreshUsage: @MainActor ([HarnessAgentKind]) async -> Void
 
   static var standalone: Self {
     Self(
       timing: .default,
       scheduleTimer: wallClockTimer,
-      refreshUsage: { _ in [] },
-      hasLiveQuotaConnection: { _ in false })
+      refreshUsage: { _ in })
   }
 
   static let wallClockTimer: HarnessRecoveryTimerScheduler = { fireAt, onFire in

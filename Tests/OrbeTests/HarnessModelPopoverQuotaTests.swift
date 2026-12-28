@@ -69,7 +69,7 @@ final class HarnessModelPopoverQuotaTests: PaletteCardWindowTestCase {
         policy: HarnessFallbackPolicyContext(
           threshold: .limitOnly, overagePolicy: .never, reservedPools: [],
           quotasByKind: scene.usageStore.quotasByKind, adapterStatuses: nil,
-          now: DesignSceneFixtures.designOpenedAt)),
+          modelHints: .empty, now: DesignSceneFixtures.designOpenedAt)),
       localization: LocalizationStore(language: .ja))
     XCTAssertEqual(section(uncached, .agy)?.headerPool?.id, "gemini")
   }

@@ -20,7 +20,10 @@ extension HarnessConversationStore {
   func deleteJobConversations(_ ids: [UUID]) throws {
     do {
       let jobs = try read { database in try ids.filter { try database.isJobConversation($0) } }
-      for id in jobs { unsavedChanges[id.uuidString] = nil }
+      for id in jobs {
+        unsavedChanges[id.uuidString] = nil
+        removePendingComposerDraft(scope: .conversation(id))
+      }
       try save(jobs.map(\.uuidString)) { for id in jobs { try $0.deleteJobConversation(id) } }
     } catch {
       faultIfBroken(error)
@@ -51,5 +54,6 @@ extension HarnessConversationDatabase {
     try db.run(
       "DELETE FROM conversations WHERE id = ? AND origin = ?",
       [.uuid(id), .text(HarnessConversationOrigin.job.rawValue)])
+    try deleteConversationDraftData(conversationId: id.uuidString)
   }
 }

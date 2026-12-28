@@ -5,7 +5,8 @@ extension SessionStore {
   static func segments(of tabs: [WorkspaceTab]) -> [Range<Int>] {
     var out: [Range<Int>] = []
     var start = 0
-    for i in tabs.indices where i + 1 == tabs.count || tabs[i + 1].groupKey != tabs[i].groupKey {
+    for i in tabs.indices
+    where i + 1 == tabs.count || tabs[i + 1].segmentKey != tabs[i].segmentKey {
       out.append(start..<(i + 1))
       start = i + 1
     }
@@ -13,26 +14,33 @@ extension SessionStore {
   }
 
   static func segment(containing i: Int, in tabs: [WorkspaceTab]) -> Range<Int> {
-    let key = tabs[i].groupKey
+    let key = tabs[i].segmentKey
     var lo = i
     var hi = i + 1
-    while lo > 0, tabs[lo - 1].groupKey == key { lo -= 1 }
-    while hi < tabs.count, tabs[hi].groupKey == key { hi += 1 }
+    while lo > 0, tabs[lo - 1].segmentKey == key { lo -= 1 }
+    while hi < tabs.count, tabs[hi].segmentKey == key { hi += 1 }
     return lo..<hi
   }
 
-  static func insertionIndex(forKey key: String, in tabs: [WorkspaceTab]) -> Int {
-    tabs.lastIndex { $0.groupKey == key }.map { $0 + 1 } ?? tabs.count
+  private static func side(ofJobTabs isJobTab: Bool, in tabs: [WorkspaceTab]) -> Range<Int> {
+    let jobStart = tabs.firstIndex(where: \.isJobTab) ?? tabs.count
+    return isJobTab ? jobStart..<tabs.count : 0..<jobStart
+  }
+
+  static func insertionIndex(forKey key: TabSegmentKey, in tabs: [WorkspaceTab]) -> Int {
+    tabs.lastIndex { $0.segmentKey == key }.map { $0 + 1 }
+      ?? side(ofJobTabs: key.isJobTab, in: tabs).upperBound
   }
 
   static func grouped(_ tabs: [WorkspaceTab]) -> [WorkspaceTab] {
-    var order: [String] = []
-    var buckets: [String: [WorkspaceTab]] = [:]
+    var order: [TabSegmentKey] = []
+    var buckets: [TabSegmentKey: [WorkspaceTab]] = [:]
     for tab in tabs {
-      if buckets[tab.groupKey] == nil { order.append(tab.groupKey) }
-      buckets[tab.groupKey, default: []].append(tab)
+      if buckets[tab.segmentKey] == nil { order.append(tab.segmentKey) }
+      buckets[tab.segmentKey, default: []].append(tab)
     }
-    return order.flatMap { buckets[$0] ?? [] }
+    return (order.filter { !$0.isJobTab } + order.filter(\.isJobTab))
+      .flatMap { buckets[$0] ?? [] }
   }
 
   @discardableResult func regroup(_ tab: WorkspaceTab) -> Int? {
@@ -41,12 +49,12 @@ extension SessionStore {
     else { return nil }
     let ws = workspaces[wsIndex]
     guard let idx = ws.tabs.firstIndex(where: { $0 === tab }) else { return nil }
-    let key = tab.groupKey
-    let left = idx > 0 ? ws.tabs[idx - 1] : nil
-    let right = idx + 1 < ws.tabs.count ? ws.tabs[idx + 1] : nil
-    let attached = left?.groupKey == key || right?.groupKey == key
-    let strayPeer = !attached && ws.tabs.contains { $0 !== tab && $0.groupKey == key }
-    let splitting = !attached && left != nil && right != nil && left?.groupKey == right?.groupKey
+    let key = tab.segmentKey
+    let left = idx > 0 ? ws.tabs[idx - 1].segmentKey : nil
+    let right = idx + 1 < ws.tabs.count ? ws.tabs[idx + 1].segmentKey : nil
+    let attached = left == key || right == key
+    let strayPeer = !attached && ws.tabs.contains { $0 !== tab && $0.segmentKey == key }
+    let splitting = !attached && left != nil && left == right
     guard strayPeer || splitting else { return nil }
     ws.tabs.remove(at: idx)
     let dest =
@@ -59,11 +67,13 @@ extension SessionStore {
 
   @discardableResult func moveSegment(containing from: Int, to: Int) -> Bool {
     let tabs = current.tabs
-    guard tabs.indices.contains(from), (0...tabs.count).contains(to) else { return false }
+    guard tabs.indices.contains(from) else { return false }
+    let side = Self.side(ofJobTabs: tabs[from].isJobTab, in: tabs)
+    guard (side.lowerBound...side.upperBound).contains(to) else { return false }
     let r = Self.segment(containing: from, in: tabs)
-    guard to == 0 || Self.segments(of: tabs).contains(where: { $0.upperBound == to }) else {
-      return false
-    }
+    guard
+      to == side.lowerBound || Self.segments(of: tabs).contains(where: { $0.upperBound == to })
+    else { return false }
     guard to != r.lowerBound, to != r.upperBound else { return false }
     let dest = to > r.upperBound ? to - r.count : to
     let ws = current

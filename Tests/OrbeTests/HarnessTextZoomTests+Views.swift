@@ -156,7 +156,7 @@ extension HarnessTextZoomTests {
     func height(percent: Int, skill: String?) -> CGFloat {
       let hosting = NSHostingView(
         rootView: HarnessUserTurnCardView(
-          itemId: "u1", skill: skill, text: "1 行目\n2 行目\n3 行目\n4 行目", isFirst: true,
+          itemId: "u1", skill: skill, text: "1 行目\n2 行目\n3 行目\n4 行目",
           spine: HarnessTurnSpineModel(), isStaticPreview: true
         )
         .environment(\.chromeFontResolver, ChromeFontResolver())
@@ -164,7 +164,7 @@ extension HarnessTextZoomTests {
         .frame(width: 600))
       return hosting.fittingSize.height
     }
-    let padding = Theme.Layout.harnessUserCardPadY * 2 + Theme.Layout.harnessTurnBottomGap
+    let padding = Theme.Layout.harnessUserCardPadY * 2
     for skill in [nil, "/review"] {
       let standard = height(percent: 100, skill: skill) - padding
       let doubled = height(percent: 200, skill: skill) - padding

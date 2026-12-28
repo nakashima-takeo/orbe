@@ -7,7 +7,27 @@ import XCTest
 extension HarnessEngineTests {
   private typealias Support = HarnessEngineTestSupport
 
-  func testAConversationOfAJobRecordsEveryProcessAndIsNotCountedAsATab() throws {
+  @MainActor private struct Connection {
+    let session = TestScratch.caseDir.appendingPathComponent("session.json")
+    let environment = TestScratch.caseDir.appendingPathComponent("env.json")
+
+    var launcher: HarnessAdapterLauncher {
+      Support.fakeLauncher(
+        defaultArgs: ["--dump-session", session.path, "--dump-env", environment.path])
+    }
+
+    func takeJobWorkspaces() throws -> [HarnessJSONValue?] {
+      let name = "ORBE_JOB_WORKSPACE"
+      let servers = try HarnessTestSupport.readJSON(atPath: session.path)["params"]?["mcpServers"]
+      let control = servers?.arrayValue?.first { $0["name"] == .string("orbecontrol") }
+      let given = control?["env"]?.arrayValue?.first { $0["name"] == .string(name) }
+      let environment = try HarnessTestSupport.readJSON(atPath: environment.path)
+      for file in [session, self.environment] { try FileManager.default.removeItem(at: file) }
+      return [environment[name], given?["value"]]
+    }
+  }
+
+  func testEveryConnectionOfAJobIsRecordedAndGivenItsWorkspaceButNotCountedAsATab() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let registry = HarnessHubRegistry(store: store)
@@ -21,16 +41,21 @@ extension HarnessEngineTests {
       recorded.append($0)
       XCTAssertNotNil(record($0).time, "番号を保存する前に、記録が無い")
     }
+    let connection = Connection()
+    let workspace = HarnessJSONValue.string(Support.defaultWorkspaceId.uuidString)
     let hub = try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(
-          conversationId: id, origin: .job, owner: .job, processRecorder: recorder))
+          conversationId: id, origin: .job, launcher: connection.launcher, owner: .job,
+          processRecorder: recorder))
     }
     XCTAssertEqual(recorded.count, 1, "親")
+    XCTAssertEqual(try connection.takeJobWorkspaces(), [workspace, workspace], "親")
 
     hub.submitHuman(try Support.toolLine("Agent", ["prompt": "!say done"]))
     Support.waitForOutcomes(in: hub, sessionId: "s2", atLeast: 1)
     XCTAssertEqual(recorded.count, 2, "子")
+    XCTAssertEqual(try connection.takeJobWorkspaces(), [workspace, workspace], "子")
     Support.waitForOutcomes(in: hub, atLeast: 2)
 
     pumpMain(
@@ -39,6 +64,7 @@ extension HarnessEngineTests {
     let handoff = try Support.awaitMain { await hub.handoffRoot(to: .codex) }
     guard case .switched = handoff else { return XCTFail("\(handoff)") }
     XCTAssertEqual(recorded.count, 3, "引き継ぎ先")
+    XCTAssertEqual(try connection.takeJobWorkspaces(), [workspace, workspace], "引き継ぎ先")
 
     hub.submitHuman("!permission deploy")
     _ = try Support.waitForPermission(in: hub, title: "deploy")
@@ -52,9 +78,17 @@ extension HarnessEngineTests {
     let saved = try store.loadConversation(id: id)
     _ = try Support.awaitMain {
       try await registry.openResumed(
-        saved: saved, options: Support.makeResumeOptions(owner: .job, processRecorder: recorder))
+        saved: saved,
+        options: Support.makeResumeOptions(
+          launcher: connection.launcher, owner: .job, processRecorder: recorder))
     }
     XCTAssertTrue(registry.isHeldByJob(conversationId: id))
     XCTAssertEqual(Set(recorded).count, 4, "開き直し")
+    XCTAssertEqual(try connection.takeJobWorkspaces(), [workspace, workspace], "開き直し")
+
+    _ = try Support.awaitMain {
+      try await registry.openNew(Support.makeOptions(launcher: connection.launcher))
+    }
+    XCTAssertEqual(try connection.takeJobWorkspaces(), [nil, nil], "利用者の会話")
   }
 }

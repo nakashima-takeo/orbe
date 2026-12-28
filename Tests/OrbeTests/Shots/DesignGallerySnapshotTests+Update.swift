@@ -30,6 +30,10 @@ extension DesignGallerySnapshotTests {
       ("update_changes_long.png", DesignSceneFixtures.updateLongSampleNotes),
       ("update_changes_fix_only.png", DesignSceneFixtures.updateFixOnlyNotes),
       ("update_changes_neutral.png", DesignSceneFixtures.updateNeutralNotes),
+      ("update_changes_nested.png", DesignSceneFixtures.updateNestedSampleNotes),
+      ("update_changes_nested_deep.png", DesignSceneFixtures.updateNestedDeepNotes),
+      ("update_changes_markdown_blocks.png", DesignSceneFixtures.updateMarkdownBlocksNotes),
+      ("update_changes_markdown_table.png", DesignSceneFixtures.updateMarkdownTableNotes),
     ]
     for (name, notes) in noteCases {
       try writePNG(

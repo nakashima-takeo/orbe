@@ -190,7 +190,11 @@ extension HarnessACPConnection {
         updateModeObservation(from: options)
       case .availableCommandsUpdate(let commands):
         availableCommands = commands
-      case .agentMessageChunk, .agentThoughtChunk, .toolCall, .toolCallUpdate, .usageUpdate:
+      case .usageUpdate(let usage):
+        if let limit = usage.claudeRateLimit, let type = limit.rateLimitType {
+          initialRateLimits?[type] = limit
+        }
+      case .agentMessageChunk, .agentThoughtChunk, .toolCall, .toolCallUpdate:
         break
       }
       guard established else { return }
@@ -199,6 +203,7 @@ extension HarnessACPConnection {
     case "quota/status_update":
       guard !closing, !exited, let status = HarnessACPDecode.quotaStatus(params) else { return }
       lastQuotaStatus = status
+      initialRateLimits?.removeAll()
       guard established else { return }
       let handler = events.onQuotaStatusUpdate
       deliveryQueue.async { handler(status) }

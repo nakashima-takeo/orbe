@@ -19,7 +19,6 @@ struct HarnessStreamLogRowView: View {
       }
     }
     .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
-    .padding(.vertical, Theme.Space.hair)
   }
 
   private var headerRow: some View {

@@ -99,8 +99,14 @@ extension HarnessSession {
         return
       }
       if case .quotaExceeded(let detail) = failure.kind, detail.source == .acpError {
+        let hints =
+          kind == .claude
+          ? currentModelChoice.flatMap {
+            $0.options.isEmpty ? nil : HarnessQuotaModelHints(claudeChoice: $0)
+          }
+          : nil
         host.onSessionUsageSignal(
-          .quotaExceeded(kind: kind, model: currentModel, detail: detail))
+          .quotaExceeded(kind: kind, model: currentModel, sessionModelHints: hints, detail: detail))
       }
       budget.hasProgress =
         budget.hasProgress || transcript.hasProgress(since: budget.turnStartCommittedCount)
@@ -139,7 +145,6 @@ extension HarnessSession {
       return true
     }
     if let cause = turnState.cancelled {
-      recoveryWait = nil
       finishTurn(.cancelled(cause), host: host)
       return true
     }

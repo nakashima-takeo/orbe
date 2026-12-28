@@ -14,7 +14,7 @@ struct LineDecor: Sendable {
       : (runs.flatMap { source.map.shown(ofColumns: $0, in: .whole) } + source.insertedWhitespace)
         .sorted { $0.lowerBound < $1.lowerBound }
     links =
-      !schemes.isEmpty && LinkDetector.mayContainLinks(line)
+      !schemes.isEmpty && LinkDetector.mayContainLinks(line, schemes: schemes)
       ? LinkDetector.links(in: String(decoding: line, as: UTF16.self), schemes: schemes).map {
         source.map.shown(
           ofColumn: $0.range.location)..<source.map.shown(

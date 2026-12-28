@@ -170,7 +170,9 @@ final class TabShell: ShellTerminal {
       workspaces: [WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [])])
     try JSONEncoder().encode(file).write(to: XCTUnwrap(WorkspacePersistence.fileURL))
     controller = WindowController(window: OrbeWindow())
-    let id = try controller.controlSpawn(workspaceId: nil, cwd: folder, command: command).get()
+    let id = try controller.controlSpawn(
+      workspaceId: nil, cwd: folder, command: command, openedByJob: false
+    ).get()
     tab = try XCTUnwrap(controller.controlResolveTab(id))
     let terminal = try XCTUnwrap(tab.terminalBody).terminal
     let deliver = terminal.onEvent

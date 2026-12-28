@@ -109,10 +109,16 @@ final class ChromeStatusRowTests: OrbeTestCase {
   private let trailing = Chrome.tabHeight
   private let minW = Chrome.tabMinWidth
 
+  func cells(_ naturals: [CGFloat]) -> [StatusTabLayout.CellSize] {
+    naturals.map { StatusTabLayout.CellSize(natural: $0, floor: minW) }
+  }
+
   private func widths(_ naturals: [CGFloat], available: CGFloat) -> [CGFloat] {
     StatusTabLayout.widths(
-      naturals: naturals, segments: StatusTabLayout.singletons(count: naturals.count),
-      available: available, accessories: .init(plusSegment: nil, trailingWidth: trailing))
+      cells(naturals),
+      in: StatusTabLayout.Row(
+        segments: StatusTabLayout.singletons(count: naturals.count), jobStart: naturals.count,
+        plusSegment: nil, worktreeWidth: trailing, available: available))
   }
 
   func testOverflowShrinksProportionallyAndRedistributes() {

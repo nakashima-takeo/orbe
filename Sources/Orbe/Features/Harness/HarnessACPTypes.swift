@@ -55,6 +55,14 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
   let supportsQuota: Bool
   let excludedHTTPMCPServers: [String]
 
+  func effectiveModel(choice: HarnessModelChoice?, fallback: String? = nil) -> String? {
+    switch initialModel {
+    case .applied(_, let actual): actual
+    case .fallback(_, let actual, _): actual
+    case nil: choice?.currentValue ?? fallback
+    }
+  }
+
   init(
     name: String,
     version: String,
@@ -88,6 +96,7 @@ struct HarnessACPStartOptions {
   let arguments: [String]
   let cwd: String
   let environment: [String: String]?
+  let addedEnvironment: [String: String]
   let systemPrompt: String
   let mcpServers: [HarnessACPMCPServer]
   let initialModel: String?
@@ -105,6 +114,7 @@ struct HarnessACPStartOptions {
     arguments: [String] = [],
     cwd: String,
     environment: [String: String]? = nil,
+    addedEnvironment: [String: String] = [:],
     systemPrompt: String = "",
     mcpServers: [HarnessACPMCPServer] = [],
     initialModel: String? = nil,
@@ -121,6 +131,7 @@ struct HarnessACPStartOptions {
     self.arguments = arguments
     self.cwd = cwd
     self.environment = environment
+    self.addedEnvironment = addedEnvironment
     self.systemPrompt = systemPrompt
     self.mcpServers = mcpServers
     self.initialModel = initialModel
@@ -211,6 +222,13 @@ typealias HarnessACPToolCallUpdate = HarnessACPToolCallInfo
 struct HarnessACPSelectOption: Codable, Equatable, Sendable {
   let value: String
   let name: String
+  let description: String?
+
+  init(value: String, name: String, description: String? = nil) {
+    self.value = value
+    self.name = name
+    self.description = description
+  }
 }
 
 struct HarnessACPConfigOption: Equatable, Sendable {
@@ -226,7 +244,15 @@ struct HarnessModelChoice: Equatable, Sendable {
   let currentValue: String
   let options: [HarnessACPSelectOption]
 
-  var isAuthoritative: Bool { !currentValue.isEmpty && !options.isEmpty }
+  var isAuthoritative: Bool {
+    HarnessIdentifier.isValidModelName(currentValue) && !options.isEmpty
+  }
+
+  func applying(_ actual: String, response: HarnessModelChoice?) -> Self {
+    let received = response?.options ?? []
+    return Self(
+      configId: configId, currentValue: actual, options: received.isEmpty ? options : received)
+  }
 }
 
 struct HarnessACPAvailableCommand: Codable, Equatable, Sendable {

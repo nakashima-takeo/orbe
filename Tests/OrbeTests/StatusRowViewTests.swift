@@ -8,19 +8,25 @@ final class StatusRowViewTests: OrbeTestCase {
 
   private let gap = Chrome.tabGap
   private let bar = DSSegmentBar.width
+  private let rowWidth: CGFloat = 800
 
-  private func geometry(plusSegment: Int? = nil) -> StatusTabLayout.Geometry {
+  private func geometry(
+    plusSegment: Int? = nil, jobStart: Int = 3
+  ) -> StatusTabLayout.Geometry {
     StatusTabLayout.geometry(
-      widths: Array(repeating: 100, count: 6), segments: [0..<3, 3..<4, 4..<6],
-      plusSegment: plusSegment)
+      widths: Array(repeating: 100, count: 6),
+      in: StatusTabLayout.Row(
+        segments: [0..<3, 3..<4, 4..<6], jobStart: jobStart, plusSegment: plusSegment,
+        worktreeWidth: 80, available: rowWidth))
   }
 
   private func session(
     _ source: Orbe.DragSession.Source, translation: CGFloat = 0, dropIndex: Int = 0,
-    plusSegment: Int? = nil
+    plusSegment: Int? = nil, jobStart: Int = 3
   ) -> Orbe.DragSession {
     Orbe.DragSession(
-      source: source, start: .zero, geometry: geometry(plusSegment: plusSegment),
+      source: source, start: .zero,
+      geometry: geometry(plusSegment: plusSegment, jobStart: jobStart),
       translation: translation, dropIndex: dropIndex)
   }
 
@@ -32,11 +38,13 @@ final class StatusRowViewTests: OrbeTestCase {
   }
 
   func testPlusSegmentIsTheSegmentOfTheSelectedTab() {
-    let strip = TabStrip(titles: ["a", "b", "c"], segments: [0..<2, 2..<3])
-    XCTAssertEqual(strip.segmentIndex(of: .tab(1)), 0)
-    XCTAssertEqual(strip.segmentIndex(of: .tab(2)), 1, "1 枚の連")
-    XCTAssertNil(strip.segmentIndex(of: .empty))
-    XCTAssertNil(strip.segmentIndex(of: .tab(3)))
+    let strip = TabStrip(
+      titles: ["a", "b", "c", "d"], segments: [0..<2, 2..<3, 3..<4], jobStart: 2)
+    XCTAssertEqual(strip.plusSegment(for: .tab(1)), 0)
+    XCTAssertEqual(strip.plusSegment(for: .tab(2)), 1, "1 枚の連")
+    XCTAssertNil(strip.plusSegment(for: .tab(3)), "ジョブのタブ")
+    XCTAssertNil(strip.plusSegment(for: .empty))
+    XCTAssertNil(strip.plusSegment(for: .tab(4)))
   }
 
   func testCellDropIndexUsesPreRemovalIndexing() {
@@ -112,6 +120,25 @@ final class StatusRowViewTests: OrbeTestCase {
       "隣の中心を越えた＝その後ろ")
     XCTAssertEqual(StatusRowView.dropIndex(session(.segment(0), translation: 1000)), 6, "末尾 = タブ総数")
     XCTAssertEqual(StatusRowView.dropIndex(session(.segment(2), translation: -1000)), 0, "先頭")
+  }
+
+  func testSegmentDragStaysOnItsOwnSide() {
+    func dropIndex(_ segment: Int, _ translation: CGFloat) -> Int {
+      StatusRowView.dropIndex(session(.segment(segment), translation: translation, jobStart: 1))
+    }
+    func caretX(_ segment: Int, dropIndex: Int) -> CGFloat {
+      StatusRowView.insertionCaretX(session(.segment(segment), dropIndex: dropIndex, jobStart: 1))
+    }
+    let leftEnd = bar + 300
+    let jobStart = rowWidth - (bar + 200) - gap - 100
+
+    XCTAssertEqual(dropIndex(0, 1000), 3, "左の並びの末尾で止まる")
+    XCTAssertEqual(dropIndex(2, -1000), 3, "右端の並びの先頭で止まる")
+    XCTAssertEqual(dropIndex(1, 1000), 6)
+    XCTAssertEqual(caretX(0, dropIndex: 3), leftEnd + gap / 2 - 1)
+    XCTAssertEqual(caretX(2, dropIndex: 3), jobStart - gap / 2 - 1)
+    XCTAssertEqual(
+      caretX(1, dropIndex: 6), rowWidth - StatusRowView.caretWidth, "行の右端の内側に収まる")
   }
 
   func testSegmentCaretSitsInGapCenter() {

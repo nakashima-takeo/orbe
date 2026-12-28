@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 extension HarnessConversationStoreTests {
-  func replaceWithV5Database() throws {
+  func replaceWithV5Database(thenMigrateTo version: Int32 = 5) throws {
     let file = try harnessConversationsFolder().appendingPathComponent("db.sqlite")
     let source = file.deletingLastPathComponent().appendingPathComponent("source.sqlite")
     try FileManager.default.moveItem(at: file, to: source)
@@ -17,7 +17,15 @@ extension HarnessConversationStoreTests {
         try raw.exec(
           "INSERT INTO main.\(table) (\(columns)) SELECT \(columns) FROM source.\(table);")
       }
-      try raw.exec("DETACH DATABASE source; PRAGMA user_version = 5;")
+      try raw.exec("DETACH DATABASE source; PRAGMA foreign_keys = OFF;")
+      try raw.transaction {
+        for from in 5..<version {
+          let migration = try XCTUnwrap(
+            HarnessConversationPersistence.migrations.first { $0.from == from })
+          try migration.run(raw)
+        }
+        try raw.exec("PRAGMA user_version = \(version);")
+      }
     }
     try FileManager.default.removeItem(at: source)
   }

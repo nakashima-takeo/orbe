@@ -10,8 +10,8 @@ extension HarnessStreamModel {
 
   func stashComposer() {
     focusCoordinator.composerTextView?.confirmComposition()
-    guard canStashComposer, stash.add(composer.draft) != nil else { return }
-    composer.clearAfterSubmit()
+    guard canStashComposer, stash.add(composer.draft, fromComposer: true) != nil else { return }
+    composer.clearAfterStashing()
     let focus = focusCoordinator.activeFocus
     if focus == .dock || focus == .dockOther {
       collapseEmptyComposerIfNeeded(movingToOther: focus == .dockOther)

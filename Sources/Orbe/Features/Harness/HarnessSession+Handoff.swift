@@ -114,6 +114,7 @@ extension HarnessSession {
       arguments: command.arguments,
       cwd: host.cwd,
       environment: command.environment,
+      addedEnvironment: host.originEnvironment,
       systemPrompt: systemPrompt,
       mcpServers: mcp.servers,
       initialModel: request.initialModel,
@@ -150,12 +151,12 @@ extension HarnessSession {
     agentSessionId = newConn.sessionId
     requestedInitialModel = nil
     contextUsage = nil
-    if let latest = newConn.latestQuotaStatus {
-      host?.onSessionUsageSignal(.quotaStatusUpdated(kind: kind, status: latest))
+    for signal in newConn.initialQuotaSignals(for: kind, committing: true) {
+      host?.onSessionUsageSignal(signal)
     }
     let choice = newConn.modelChoice()
     latestModelChoice = choice
-    let modelFallback = resolveHandoffModelOutcome(newConn.info.initialModel, choice: choice)
+    let modelFallback = applyInitialModel(newConn.info, choice: choice)
     appliedApprovalRevision = prepared.approvalPolicyRevision
     emitEffect(transcript.closeRunning())
     if let oldConn {
@@ -228,26 +229,4 @@ extension HarnessSession {
     }
   }
 
-  private func resolveHandoffModelOutcome(
-    _ outcome: HarnessACPInitialModelOutcome?,
-    choice: HarnessModelChoice?
-  ) -> HarnessModelEntry? {
-    switch outcome {
-    case .applied(_, let actual):
-      currentModel = actual
-      return nil
-    case .fallback(let requested, let actual, let reason):
-      currentModel = actual
-      return HarnessModelEntry(
-        result: .fallback,
-        requested: requested,
-        current: actual,
-        options: choice?.options ?? [],
-        error: Self.formatFallbackReason(requested: requested, actual: actual, reason: reason)
-      )
-    case nil:
-      currentModel = choice?.currentValue
-      return nil
-    }
-  }
 }

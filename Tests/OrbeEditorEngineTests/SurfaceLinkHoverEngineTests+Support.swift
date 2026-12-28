@@ -102,7 +102,7 @@ extension SurfaceLinkHoverEngineTests {
       return ZonePicture.single(
         height: 40, texts: [ZoneText.laid("title", styled, origin: CGPoint(x: 10, y: 24))])
     }
-    let stack = MetalSurfaceStack(style: style, overview: .thumbs)
+    let stack = makeSurfaceStack(style: style)
     stack.host = host
     let window = makePointerWindow(hosting: stack.view, width: 640, height: 320)
     window.contentView?.layoutSubtreeIfNeeded()
@@ -126,7 +126,7 @@ extension SurfaceLinkHoverEngineTests {
 
   func makePullRequestZonesFixture() -> PullRequestZonesFixture {
     let host = RecordingHost()
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let stack = makeSurfaceStack()
     stack.host = host
     let window = makePointerWindow(hosting: stack.view, width: 500, height: 320)
 
@@ -185,7 +185,7 @@ extension SurfaceLinkHoverEngineTests {
   func makeCodeDocument(text: String, host: RecordingHost) -> CodeFixture {
     let style = Self.style()
     let made = makeSurface(text: text, host: host, style: style)
-    let stack = MetalSurfaceStack(style: style, overview: .document)
+    let stack = makeSurfaceStack(style: style, overview: .document)
     stack.host = host
     stack.setSections(
       [StackSection(id: "doc", header: nil, body: .surface(made.surface))], layout: .init())

@@ -267,7 +267,7 @@ final class SurfaceRowBandTests: EngineTestCase {
     right.surface.setPresentation(presentation, rows: rows)
 
     let totalWidth = pairSize.width * 2 + 1
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let stack = makeSurfaceStack()
     let window = PointerWindow(
       contentRect: NSRect(x: 0, y: 0, width: totalWidth, height: pairSize.height),
       styleMask: [.borderless], backing: .buffered, defer: false)
@@ -281,7 +281,6 @@ final class SurfaceRowBandTests: EngineTestCase {
       divider: StackLayout.Divider(
         width: 1, color: green, hitWidth: 8,
         highlight: StackLayout.DividerHighlight(color: red, width: 3)))
-    stack.view.appearance = NSAppearance(named: .darkAqua)
     stack.viewStateDidChange(
       size: CGSize(width: totalWidth, height: pairSize.height), scale: 2,
       space: FrameMaterial.defaultSpace, visible: false)

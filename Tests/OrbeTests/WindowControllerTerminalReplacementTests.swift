@@ -42,7 +42,8 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
 
   func testControlInputReachesTheTabsTerminalInOrder() throws {
     let wc = try restore(tabCounts: [0])
-    let tab = try wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil).get()
+    let tab = try wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil, openedByJob: false)
+      .get()
     let wire = connect(to: wc)
     defer { wire.teardown() }
 
@@ -64,7 +65,8 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
 
   func testTabTextIsReturnedWhenTheTerminalAnswersLater() throws {
     let wc = try restore(tabCounts: [0])
-    let tab = try wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil).get()
+    let tab = try wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil, openedByJob: false)
+      .get()
     let wire = connect(to: wc)
     defer { wire.teardown() }
 
