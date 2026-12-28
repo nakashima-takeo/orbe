@@ -105,7 +105,7 @@ TEAM_ID="$(codesign -dvv "$APP" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
 assert_signed() {
   local target="$1" out rel="${1#"$APP/"}"
   out="$(codesign -dvv "$target" 2>&1)" \
-    || { echo "NG 署名検査に失敗: $rel" >&2; exit 1; }
+    || { echo "NG 署名を読めない（入っていないか、署名されていない）: $rel" >&2; exit 1; }
   printf '%s\n' "$out" | grep -q "^Authority=$SIGN_ID" \
     || { echo "NG '$SIGN_ID' の署名なし: $rel" >&2; exit 1; }
   printf '%s\n' "$out" | grep -qx "TeamIdentifier=$TEAM_ID" \
@@ -118,6 +118,8 @@ assert_signed() {
 }
 echo "==> 提出前アサーション ($SIGN_ID + Team ID + runtime + timestamp)"
 assert_signed "$APP"
+# 下の走査は、入っているものだけを見る。端末ホストの入れ忘れは、名指しで見ないと通ってしまう。
+assert_signed "$APP/Contents/Helpers/OrbeTerminalHost.app"
 while IFS= read -r t; do assert_signed "$t"; done < <(
   find "$APP/Contents/Frameworks" \( -name "*.framework" -o -name "*.app" -o -name "*.xpc" \) -type d
   find "$APP/Contents" -type f -perm +111 \
