@@ -56,6 +56,7 @@ GUI 本体・`orb`・`orbe-mcp`・端末ホストは `OrbePaths`（`Sources/Orbe
 | `control.sock` | 制御チャネルの Unix socket | [control/api](spec/control/api.md) |
 | `instance.lock` | state dir の専有（同時に使う GUI プロセスを 1 つに保つ） | [platform/persistence](spec/platform/persistence.md#state-ディレクトリの専有) |
 | `host.sock` | 端末ホストの Unix socket | [terminal/host-connection](spec/terminal/host-connection.md) |
+| `report.sock` | エージェントの状態の報告を受け取る、端末ホストの Unix socket | [terminal/host-connection](spec/terminal/host-connection.md#エージェントの状態の報告) |
 | `terminal-host.lock` | 端末ホストの専有（同時に動く端末ホストを 1 つに保つ） | [terminal/host-process](spec/terminal/host-process.md#1-つの-state-ディレクトリに-1-つ) |
 
 ## Sources/ モジュール構成
