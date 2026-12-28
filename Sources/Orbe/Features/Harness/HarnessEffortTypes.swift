@@ -17,9 +17,11 @@ extension [HarnessEffortOption] {
 struct HarnessEffortCandidates: Equatable, Sendable {
   let options: [HarnessEffortOption]
   let recommended: String?
+  let isFetched: Bool
 
-  init(options: [HarnessEffortOption], recommended: String?) {
+  init(options: [HarnessEffortOption], recommended: String?, isFetched: Bool = false) {
     self.options = options
+    self.isFetched = isFetched
     self.recommended = recommended.flatMap { options.option($0)?.value }
   }
 }

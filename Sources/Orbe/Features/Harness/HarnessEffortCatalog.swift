@@ -31,8 +31,10 @@ final class HarnessEffortCatalog {
     case .reported(let kind, let model, let effort):
       guard HarnessIdentifier.isValidModelName(model) else { return }
       let options = effort?.selectableOptions(for: kind) ?? []
-      let recommended = candidates[kind]?[model]?.recommended
-      save([model: HarnessEffortCandidates(options: options, recommended: recommended)], for: kind)
+      let known = candidates[kind]?[model]
+      let updated = HarnessEffortCandidates(
+        options: options, recommended: known?.recommended, isFetched: known?.isFetched ?? false)
+      save([model: updated], for: kind)
     }
   }
 
@@ -43,7 +45,8 @@ final class HarnessEffortCatalog {
       let options = latest.options.map {
         HarnessEffortOption(value: $0.value, detail: $0.detail ?? known.option($0.value)?.detail)
       }
-      updates[model] = HarnessEffortCandidates(options: options, recommended: latest.recommended)
+      updates[model] = HarnessEffortCandidates(
+        options: options, recommended: latest.recommended, isFetched: true)
     }
     save(updates, for: kind)
   }

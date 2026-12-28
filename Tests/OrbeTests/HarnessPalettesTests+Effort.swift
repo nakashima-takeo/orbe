@@ -87,6 +87,41 @@ extension HarnessPalettesTests {
     XCTAssertEqual(applied.count, 2)
   }
 
+  func testEffortListsFetchTheRecommendationOfAModelKnownOnlyFromTheConnection() throws {
+    func makeScene() throws -> HarnessEffortScene {
+      let scene = try HarnessEffortScene()
+      let effort = HarnessReportedEffort([
+        HarnessACPConfigOption(
+          id: "effort", name: "effort", category: "thought_level", currentValue: "high",
+          options: ["low", "medium", "high"].map { HarnessACPSelectOption(value: $0, name: $0) })
+      ])
+      scene.catalog.record(.reported(kind: .claude, model: "fable", effort: effort))
+      scene.report(model: "fable", effort: "high")
+      let fetched = HarnessEffortCandidates(
+        options: HarnessEffortScene.claudeEfforts, recommended: "medium")
+      scene.provider.outcomes.set([
+        .claude: .fetched(
+          choice: HarnessModelChoice(configId: "model", currentValue: "opus", options: []),
+          origin: .acp, efforts: ["fable": fetched])
+      ])
+      return scene
+    }
+    func verify(_ name: String, _ content: @escaping () -> HarnessEffortListContent?) {
+      let recommended = {
+        content()?.rows.first { $0.note == L10n.string(.harnessEffortRecommended, .ja) }?.value
+      }
+      XCTAssertEqual(content()?.rows.contains { $0.value == "low" }, true, "\(name): 取得を待たずに選べる")
+      XCTAssertNil(recommended(), name)
+      pumpMain(until: { recommended() == "medium" }, "\(name): 推奨値の取得")
+    }
+
+    let models = try makeScene().makePalette()
+    try openEfforts(of: "fable", in: models)
+    verify("既定の effort") { models.effortEditor?.content }
+    let conversation = try makeScene().makeConversationPalette()
+    verify("この会話の effort") { conversation.content }
+  }
+
   func testDefaultEffortIsEditableForUnconnectedModelsAndWhileSwitchingIsBlocked() throws {
     let scene = try HarnessEffortScene()
     let fetched = HarnessEffortCandidates(

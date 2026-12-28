@@ -25,7 +25,9 @@ extension HarnessConversationStoreTests {
       try v8.upsertComposerDraft("Home の書きかけ", scope: .home)
     }
 
-    let efforts = ["fake-large": HarnessEffortCandidates(options: [], recommended: nil)]
+    let efforts = [
+      "fake-large": HarnessEffortCandidates(options: [], recommended: nil, isFetched: true)
+    ]
     do {
       let migrated = openStore()
       defer { migrated.close() }

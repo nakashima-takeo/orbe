@@ -51,7 +51,7 @@ final class HarnessDefaultEffortEditor {
     self.localization = localization
     loader = HarnessEffortLoader(
       kind: kind, model: model, source: source,
-      needsCandidates: source.catalog.candidates(for: kind, model: model) == nil,
+      needsCandidates: source.catalog.candidates(for: kind, model: model)?.isFetched != true,
       localization: localization)
   }
 

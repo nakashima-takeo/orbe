@@ -163,6 +163,7 @@ enum HarnessConversationPersistence {
           model TEXT NOT NULL CHECK (length(model) > 0),
           options_json TEXT NOT NULL,
           recommended TEXT,
+          is_fetched INTEGER NOT NULL CHECK (is_fetched IN (0, 1)),
           updated_at INTEGER NOT NULL,
           PRIMARY KEY (kind, model)
         );

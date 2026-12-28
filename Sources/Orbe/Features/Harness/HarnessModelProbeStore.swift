@@ -127,7 +127,9 @@ final class HarnessModelProbeStore {
     let cached = cachedModelChoice(kind).flatMap { $0.options.isEmpty ? nil : $0 }
     switch condition {
     case .effortsMissing(let model):
-      guard effortCatalog.candidates(for: kind, model: model) != nil else { return nil }
+      guard effortCatalog.candidates(for: kind, model: model)?.isFetched == true else {
+        return nil
+      }
       clearFailure(for: kind)
       return .alreadyAvailable
     case .modelsMissing where live != nil || cached != nil:

@@ -33,7 +33,7 @@ extension HarnessModelProbeStoreTests {
     catalog.record(
       .reported(kind: .claude, model: "c", effort: reported([("default", nil), ("high", nil)])))
     XCTAssertEqual(
-      catalog.candidates(for: .claude, model: "c"), candidates(["high"]),
+      catalog.candidates(for: .claude, model: "c"), candidates(["high"], isFetched: false),
       "claude の default は送っても CLI の設定へ戻らないので選ばせない")
 
     XCTAssertEqual(
@@ -83,10 +83,11 @@ extension HarnessModelProbeStoreTests {
   }
 
   private func candidates(
-    _ values: [String], details: [String: String] = [:], recommended: String? = nil
+    _ values: [String], details: [String: String] = [:], recommended: String? = nil,
+    isFetched: Bool = true
   ) -> HarnessEffortCandidates {
     HarnessEffortCandidates(
       options: values.map { HarnessEffortOption(value: $0, detail: details[$0]) },
-      recommended: recommended)
+      recommended: recommended, isFetched: isFetched)
   }
 }

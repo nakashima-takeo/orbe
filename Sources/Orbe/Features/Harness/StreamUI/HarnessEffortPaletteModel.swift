@@ -134,7 +134,8 @@ final class HarnessEffortPaletteModel {
   private func makeLoader() -> HarnessEffortLoader {
     HarnessEffortLoader(
       kind: state.kind, model: state.model, source: target.efforts,
-      needsCandidates: state.options == nil,
+      needsCandidates: target.efforts.catalog.candidates(
+        for: state.kind, model: state.model)?.isFetched != true,
       needsCLISetting: target.efforts.configStore.defaultEffort(
         kind: state.kind, model: state.model) == nil,
       localization: localization, onFetched: { [weak self] in self?.sync() })
