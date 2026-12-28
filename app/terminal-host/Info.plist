@@ -14,7 +14,5 @@
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Commands running in Orbe tabs connect to devices on your local network.</string>
-	<key>NSPrincipalClass</key>
-	<string>NSApplication</string>
 </dict>
 </plist>

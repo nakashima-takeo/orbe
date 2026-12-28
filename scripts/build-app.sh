@@ -164,6 +164,7 @@ derive_host_info CFBundleVersion
 derive_host_info LSMinimumSystemVersion
 copy_info_strings "$ROOT/app/terminal-host" "$HOST/Contents/Resources"
 cp "$APP/Contents/Resources/Orbe.icns" "$HOST/Contents/Resources/Orbe.icns"  # 許可の画面に出る
+cp "$ROOT/.build/release/orbe-terminal-host-launcher" "$APP/Contents/Helpers/orbe-terminal-host-launcher"  # Orbe が端末ホストを起動するときに実行する（署名対象）
 cp -R "$GHOSTTYKIT/share/ghostty" "$APP/Contents/Resources/ghostty"
 # themes は ghostty stock を同梱せず Orbe 自前の 2枚のみ（テーマは Auto/Dark/Light の外観スイッチで、
 # 端末色はこのペアに固定。ghostty の named theme 解決はこのディレクトリを見るため 2 枚は必須）。

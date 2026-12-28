@@ -64,7 +64,7 @@ workspace の ID を読む動詞は、どれも同じ規則で `workspaceId` を
 
 全イベントに、kind やタブを問わず **1 本の単調増加 `seq`**（1 始まり・プロセス内のみ・永続しない）を振り、直近の一定件数を履歴として保持する。列を 1 本にするのは、待機のフィルタが kind とタブを自由に組み合わせるため——列が分かれると「この位置より後」を 1 つの数で言えない。
 
-イベントの形は `{kind, tabId, seq, value?, message?, sessionId?}`。`value` は kind 固有（`agent_state` は状態語で、報告が消えたときは `clear`。`title` はタイトル、`pwd` は path。`tab_closed` は持たない）。`message` / `sessionId` は `agent_state` だけが持ち、その遷移の時点でタブが持っていた文言と session id（無ければキー欠落）——配信時にタブを読み直す形にしないのは、done→idle の消費や次の遷移と競合するため。
+イベントの形は `{kind, tabId, seq, value?, message?, sessionId?}`。`value` は kind 固有（`agent_state` は状態語で、報告が消えたときは `clear`。`title` はタイトル、`pwd` は path。`tab_closed` は持たない）。`message` / `sessionId` は `agent_state` だけが持ち、その遷移の時点でタブが持っていた文言と session id（無ければキー欠落）——配信時にタブを読み直す形にしないのは、done→idle の消費や次の遷移と競合するため。端末ホストが落ちて[開き直した](../terminal/core.md#端末ホストが終わったとき)タブは、`tab_closed` を出さず、状態の報告が無かったタブでも `clear` を 1 回出す——エージェントが消えたことを、待っている側に伝えるため。
 
 **成功応答の最上位には常に `seq`** が載る——その操作の時点での履歴位置で、これより大きい seq のイベントはその操作より後に起きたもの。`send_text` や `spawn_agent` の応答の `seq` をそのまま次の待機の `after` に渡せる。イベントで完結する応答（`wait_for_event` の一致・`prompt_agent` の結果・spawn / resume の ready）の `seq` は**そのイベントの seq**であって応答時点の最新ではない——履歴から返した場合に、そのイベントと応答の間のイベントを次の `after` で取りこぼさないため。エラー応答には載らない。
 
@@ -104,7 +104,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 - `quit_for_update {}` → `{accepted}` … [更新のための終了](../platform/update.md#更新のための終了)を頼む。確認があれば、人が答えてから応答する。`accepted` は、終了へ進むとき `true`、取り消されたとき `false`。ほかの終了の確認か処理が進んでいるときは、すぐ `false` を返す。応答が無いまま接続が切れたら、ほかの終了が先に確定している。
 - `prompt_agent {tabId, text, timeoutMs?}` → `{state, message?, seq}` / `{timedOut:true, seq}` … エージェントに問うて答えを待つ高水準動詞。テキストを送って enter を押し、**その送信より後**で最初にターンが止まる `agent_state`（`done` / `waiting` / `clear`）で返す。`message` はその遷移の文言（done なら最終応答・waiting なら質問文。無ければキー欠落）、`seq` はそのイベントの seq。利用側は seq を扱わない——送信が引き起こす遷移は制御キューの FIFO により待機より後に積まれるので、送信直後に済んだ遷移も取りこぼさない。
   - **入力欄が空いている状態にだけ届く動詞**。対象が `working` / `waiting` なら `-32000 "agent busy"` で何も送らない——`waiting`（permission ダイアログ・質問〔claude の AskUserQuestion・agy の ask_question〕）へ text＋enter を打つと既定選択の確定＝ツール実行の承認を副作用として起こすため。waiting への応答は `send_key` が担う。このガードが効くのは報告される待ち（[agent/plugin-package](../agent/plugin-package.md)）だけで、報告経路の無いタブでは承認確定を防げない。agy が報告する待ちは質問だけで、コマンド実行などの確認の待ちは報告されない（Orbe が起動する agy は確認を出さない——[agent/launch](../agent/launch.md#起動形態)）。報告の無いタブへは送れる（codex / agy は起動時に報告しない）。起こした直後の codex のタブ（`spawn_agent`・`resume_agent` のどちらで起こしたものも）へ送ると、起動時の画面（更新の案内など）の既定の選択肢を Enter が確定することがある——`spawn_agent` で起こす codex への最初の入力は `prompt` で渡す。
-  - 未 mount（surface 無し）は `-32000 "tab not mounted"`——send が no-op なので黙って時間切れまで待つ形を作らない。未知 tab は `-32004`。待機中にそのタブが消えたら `-32004 "tab closed"`（タブ消滅はエージェントの状態ではないので `state` に混ぜない）。`timeoutMs` 既定 1 時間・上限 24 時間・不正は送る前に `-32602`。
+  - 入力を受けない端末（未 mount・[入力を受けない状態](../terminal/core.md#端末の状態)・シェルが終わった後）は `-32000 "tab not mounted"`——send が no-op なので黙って時間切れまで待つ形を作らない。未知 tab は `-32004`。待機中にそのタブが消えたら `-32004 "tab closed"`（タブ消滅はエージェントの状態ではないので `state` に混ぜない）。`timeoutMs` 既定 1 時間・上限 24 時間・不正は送る前に `-32602`。
 - `wait_for_event {tabId?, kinds?, value?, after?, timeoutMs?}` → `{event, seq}` / `{timedOut:true, seq}` … 状態変化を待つ低水準の口。`kinds` ⊆ {agent_state, title, pwd, tab_closed}、`value` は kind 固有値の完全一致、`after` は「この seq より後」（0 可）。`after` を渡すと保持中の履歴を seq 昇順に見て、フィルタ一致が既にあれば**待たずにそのイベント**（最初の一致）で返し、無ければ待つ——`list_tabs` や書き込み応答の `seq` を `after` に渡せば、snapshot と待機の隙間に済んだ変化を取りこぼさず、前ターンの古いイベントも掴まない。`after` を省くと登録後のイベントだけで起きる。1 接続に複数の待機を張れ、応答は各リクエストの `id` で返る。**params は待機を張る前に検証する**——未知 kind・空 kinds・型違いの tabId / after / value・値域外の timeoutMs は `-32602`、`after` が保持範囲より古ければ `-32006`、最新 seq より大きければ `-32602`（観測しえない値＝呼び出し側のバグ）。黙って通すと「永久に一致せずただ時間切れ」「絞り込みが外れて別タブのイベントを掴む」という、呼び出し側から何も起きなかったのと区別できない形になるため。timeoutMs に上限を置くのも同じ理由で、際限なく大きな値は待機の期限が事実上訪れなくなる。
 - `completion_update` / `completion_end` / `completion_accept` … コマンド補完用（[completion](../palette/completion.md)）。前 2 つは**無応答**で、宛先不在でも、拒否すべき要求でも応答を出さない（打鍵ごとの update が accept fd に行を積まない）。`completion_accept` はウィンドウを問わず、タブが解けなければ `-32004`。読めない行にはエラー行を返すため、accept fd から読める行が accept 応答だけとは限らない——クライアントは `id` で自分の応答を選ぶ（[completion](../palette/completion.md)）。socket 専用。
 
@@ -200,7 +200,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 ## 境界
 
-- get_tab_text / send_text / send_key は **mount 済み（surface 生存）タブにのみ作用**する。条件は surface が生きていることであって、そのタブが見えていることではない。未 mount タブは get_tab_text が空・send 系は no-op。
+- get_tab_text / send_text / send_key は **mount 済み（surface 生存）タブにのみ作用**する。条件は surface が生きていることであって、そのタブが見えていることではない。未 mount タブは get_tab_text が空・send 系は no-op。mount した後、シェルが起動する前に送った入力は、溜めて、起動した後に届ける。端末が[入力を受けない状態](../terminal/core.md#端末の状態)か、シェルが終わった後なら、send 系は no-op。
 - **制御 API がタブを作るとき（`spawn` / `spawn_agent` / `resume_agent`）は、対象が背景 workspace でもその場で surface を起こす**——前面化はせず、実サイズで起こす。作れと言われた 1 枚をすぐ駆動できないと、返した tabId が「読めず届かない ID」になるため。前面化したいときは `focus_tab` / `activate_workspace` が明示的に担う。
 - `select: false` の `spawn` が開くタブも同じくその場で surface を起こすが、**前面の workspace でも選ばない**（隠れタブとして起こす）——人が見ているタブを、裏の検証などで奪わないため（[workspace](../platform/workspace.md)）。
 - 背景workspaceで明示的に作成したタブは、その1枚だけをactivatedにするため、owner workspaceのcomputedな `activated` もtrueになる。ただし `activeWorkspace`・表示タブ・focus・MRUは変えず、同じworkspaceの既存復元タブは未materializeのまま残る。作成したタブの状態報告はAttention一覧・メニューバーのピル・通知音へ即時に出る一方、未activatedタブへ直接注入された報告は注意喚起とlive集計へ出さない。`wait_for_event` は表示集合に関係なくイベント自体を扱う。

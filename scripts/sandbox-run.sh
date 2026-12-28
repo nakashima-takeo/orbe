@@ -5,6 +5,8 @@
 #                                                     （--seed: 起動する前に <dir> の中身を state dir へコピーする）
 #   sandbox-run.sh rpc <state_dir> <method> [<params-json>] [<timeout-sec>]
 #                                                     隔離インスタンスの control.sock へ JSON-RPC を 1 本投げ result を出す
+#   sandbox-run.sh reopen <state_dir>                 終わったインスタンスを同じ state dir で開き直し → 制御 API の応答を待つ → pid を出す
+#                                                     （消える時刻は start のときのまま）
 #   sandbox-run.sh stop <state_dir>                   インスタンスと、そこから起動したプロセスを終わらせ、state dir を消す
 #
 # 本物の Orbe（常用の workspaces・control.sock・OS 側の設定）には一切触れない:
@@ -27,7 +29,7 @@ LIFECYCLE="$ROOT/scripts/sandbox-lifecycle.py"
 TTL_SEC=3600  # 片付けが走らなかったときの期限（残った GUI が CPU を使い続けないため）
 
 usage() {
-  sed -n '2,9p' "$0" >&2
+  sed -n '2,11p' "$0" >&2
   exit 2
 }
 
@@ -66,6 +68,33 @@ make_copy() {
   codesign --force --sign - --preserve-metadata=flags,runtime --entitlements "$entitlements" "$copy"
 }
 
+# コピーを起動して pid を出す。引数は sandbox-lifecycle.py の launch に渡す。
+launch_copy() {
+  local scrub=(env
+    -u ORBE_STATE_DIR -u ORBE_SOCK -u ORBE_TAB
+    -u ORBE_REPORT_BIN -u ORBE_BUNDLE_ID -u ORBE_USER_ZDOTDIR
+    -u GHOSTTY_RESOURCES_DIR -u GHOSTTY_BIN_DIR -u GHOSTTY_SURFACE_ID
+    -u GHOSTTY_SHELL_FEATURES -u GHOSTTY_ZSH_ZDOTDIR -u TERMINFO
+  )
+  # ORBE_USER_ZDOTDIR は親 GUI（CompletionShim）が据えたユーザー本来の ZDOTDIR。あれば復元し、
+  # 無くても親 Orbe 内（ORBE_BUNDLE_ID あり）なら親 shim を指す ZDOTDIR を消す。Orbe 外からの起動ではユーザーの値を保つ。
+  if [ -n "${ORBE_USER_ZDOTDIR:-}" ]; then
+    scrub+=(ZDOTDIR="$ORBE_USER_ZDOTDIR")
+  elif [ -n "${ORBE_BUNDLE_ID:-}" ]; then
+    scrub+=(-u ZDOTDIR)
+  fi
+  "${scrub[@]}" python3 "$LIFECYCLE" launch "$@"
+}
+
+# ウィンドウが制御 API に繋がるまで待つ。10 秒で繋がらなければ非 0。
+wait_window() {
+  for _ in $(seq 1 40); do
+    rpc_call "$1" list_workspaces >/dev/null 2>&1 && return
+    sleep 0.25
+  done
+  return 1
+}
+
 do_start() {
   local app="" seed=""
   while [ $# -gt 0 ]; do
@@ -102,23 +131,9 @@ do_start() {
   [ -z "$seed" ] || rsync -rl --exclude=/.sandbox "$seed/" "$state_dir/" >&2
   make_copy "$app" "$state_dir"
 
-  local scrub=(env
-    -u ORBE_STATE_DIR -u ORBE_SOCK -u ORBE_TAB
-    -u ORBE_REPORT_BIN -u ORBE_BUNDLE_ID -u ORBE_USER_ZDOTDIR
-    -u GHOSTTY_RESOURCES_DIR -u GHOSTTY_BIN_DIR -u GHOSTTY_SURFACE_ID
-    -u GHOSTTY_SHELL_FEATURES -u GHOSTTY_ZSH_ZDOTDIR -u TERMINFO
-  )
-  # ORBE_USER_ZDOTDIR は親 GUI（CompletionShim）が据えたユーザー本来の ZDOTDIR。あれば復元し、
-  # 無くても親 Orbe 内（ORBE_BUNDLE_ID あり）なら親 shim を指す ZDOTDIR を消す。Orbe 外からの起動ではユーザーの値を保つ。
-  if [ -n "${ORBE_USER_ZDOTDIR:-}" ]; then
-    scrub+=(ZDOTDIR="$ORBE_USER_ZDOTDIR")
-  elif [ -n "${ORBE_BUNDLE_ID:-}" ]; then
-    scrub+=(-u ZDOTDIR)
-  fi
-
   local deadline pid
   deadline=$(($(date +%s) + TTL_SEC))
-  pid="$("${scrub[@]}" python3 "$LIFECYCLE" launch "$state_dir" "$log" "$deadline")" || fail "起動できない"
+  pid="$(launch_copy "$state_dir" "$log" "$deadline")" || fail "起動できない"
 
   # GUI の起動から ControlServer が bind するまでには実時間がある。待たずに叩くと健全なバンドルを不合格にする。
   for _ in $(seq 1 40); do [ -S "$sock" ] && break; sleep 0.25; done
@@ -131,12 +146,7 @@ do_start() {
   # 目印をコマンド行の中で 2 つのリテラルに割り、シェルが引用符除去を行った出力にしか現れない連結形を待つ
   # （入力行のエコーバックでは合格にならない）。シェルは設定ファイルを読ませずに起動する。確かめるのは起動経路と制御 API で、
   # 利用者の設定を読むと、目印の行が利用者のシェルの履歴に残る。
-  local ready=""
-  for _ in $(seq 1 40); do
-    rpc_call "$sock" list_workspaces >/dev/null 2>&1 && { ready=1; break; }
-    sleep 0.25
-  done
-  [ -n "$ready" ] || fail "ウィンドウが 10 秒で制御 API に繋がらない"
+  wait_window "$sock" || fail "ウィンドウが 10 秒で制御 API に繋がらない"
   local tab
   tab="$(rpc_call "$sock" spawn '{"select":false,"command":"/bin/zsh -f -i"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["tabId"])')" \
     || fail "spawn に失敗"
@@ -174,6 +184,13 @@ case "$cmd" in
     sock="$state_dir/control.sock"
     [ -S "$sock" ] || { echo "エラー: $sock が無い" >&2; exit 1; }
     rpc_call "$sock" "$@"
+    ;;
+  reopen)
+    [ $# -eq 1 ] || usage
+    [ -d "$1/.sandbox" ] || { echo "エラー: $1 は隔離インスタンスの state dir ではない" >&2; exit 1; }
+    pid="$(launch_copy "$1" "$1/orbe.log")"
+    echo "pid=$pid"
+    wait_window "$1/control.sock" || { echo "エラー: ウィンドウが 10 秒で制御 API に繋がらない（インスタンスは動いている）" >&2; exit 1; }
     ;;
   stop)
     [ $# -eq 1 ] || usage

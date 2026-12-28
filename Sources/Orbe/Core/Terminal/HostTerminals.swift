@@ -191,7 +191,7 @@ final class HostTerminals: TabTerminals {
   ) -> TerminalStatus.HostLaunchFailure {
     switch failure {
     case .notBundled: .notBundled
-    case .launchRejected(let error): .rejected(reason: error.localizedDescription)
+    case .launchRejected(let reason): .rejected(reason: reason)
     case .exitedAtLaunch: .endsAtLaunch(stateDirectory: paths.stateDirectory)
     }
   }

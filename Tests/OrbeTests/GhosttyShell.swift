@@ -11,7 +11,7 @@ final class GhosttyShell: ShellTerminal {
   let launch: TerminalLaunch
   private(set) var reported: [HostedTerminal.Event] = []
   private let view = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
-  private var surface: ghostty_surface_t?
+  private(set) var surface: ghostty_surface_t?
 
   init(_ command: String, in folder: String) throws {
     let terminal = TabTerminalFake()
