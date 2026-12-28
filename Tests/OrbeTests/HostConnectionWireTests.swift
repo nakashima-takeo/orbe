@@ -185,6 +185,7 @@ extension HostConnectionWireTests {
         settingsJSON("dark", "hollowBlock", "unset")),
       Published(.setVisible(true), 7, #"{"visible":true}"#),
       Published(.clear, 8), Published(.reset, 9), Published(.stop, 10),
+      Published(.swapHost(executable: "/usr/host"), 14, #"{"executable":"/usr/host"}"#),
     ]
   }
 
@@ -217,6 +218,7 @@ extension HostConnectionWireTests {
       Published(
         .exited(ShellExit(status: .signal(9), runtime: runtime)), 140,
         #"{"signal":9,"runtimeNanoseconds":1500000000}"#),
+      Published(.swapRefused(reason: "理由"), 144, #"{"reason":"理由"}"#),
     ]
   }
 
