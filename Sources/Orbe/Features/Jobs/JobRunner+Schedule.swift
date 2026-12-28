@@ -47,7 +47,7 @@ extension JobRunner {
 
   func tick() {
     advance()
-    guard phase == .ready, !isUnsaved, !isQuitting else { return }
+    guard phase == .ready, !isUnsaved, startsWork else { return }
     do { try launchDue(at: currentTime()) } catch {
       guard phase == .ready else { return }
       NSLog("%@", "[jobs] failed to start due jobs, retrying: \(error)")
