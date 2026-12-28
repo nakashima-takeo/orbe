@@ -430,7 +430,7 @@ Orbe は AI コーディングエージェントのためのネイティブ macO
 | token | 値 | 用途 |
 |---|---|---|
 | `type.trackingLabel` / `type.trackingStatus` / `type.trackingKey` | 1・0.3・1pt | 見出し・ステータス・キーの字間 |
-| `type.lineBody` / `type.lineTerminal` | 1.6・1.55 | 本文・端末の行高倍率 |
+| `type.lineBody` / `type.lineTerminal` | 1.6・1.55 | 本文の行高倍率／Attention のメッセージと展開ログのコード表示の行高倍率 |
 | `type.editorLineHeight` | 18pt | エディターのコードの固定行高 |
 | `type.harnessModelPairCliScale` | 0.92 | モデル名に対する CLI 名の文字サイズの倍率 |
 | `type.harnessMdHeadingLineHeight` | 1.35 | Markdown 見出しの行高倍率 |
