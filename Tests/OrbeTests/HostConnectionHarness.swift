@@ -2,12 +2,12 @@ import AppKit
 import GhosttyKit
 import OrbePaths
 import OrbeTerminalCore
-import OrbeTerminalHost
 import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
+@testable import OrbeTerminalHost
 
 final class TestTerminalHost {
   let socketPath: String
@@ -46,14 +46,13 @@ final class TestTerminalHost {
     return peer.isAttached
   }
 
-  func stop() throws {
-    defer { server.stop() }
-    for id in ids {
-      let peer = try peer()
-      peer.send(.open(id))
-      peer.send(.stop)
-      pumpMain(until: { !peer.refusals.isEmpty || !peer.exits.isEmpty }, "後片付け: シェルが終わる")
-    }
+  // 端末につながって止めると、同じ端末を止めている画面側と接続を奪い合う。
+  func stop() {
+    pumpMain(
+      until: {
+        server.stop()
+        return ids.allSatisfy { (try? server.terminal($0)) == nil }
+      }, "後片付け: シェルが終わる")
   }
 }
 
@@ -335,7 +334,7 @@ final class ConnectedScreen {
 extension OrbeTestCase {
   func startTerminalHost(allowedUser: uid_t = geteuid()) throws -> TestTerminalHost {
     let host = try TestTerminalHost(allowedUser: allowedUser)
-    addTeardownBlock { try host.stop() }
+    addTeardownBlock { host.stop() }
     return host
   }
 
