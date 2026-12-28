@@ -13,6 +13,8 @@ public enum HostMessage: Equatable, Sendable {
   case workingDirectory(String)
   case passwordInput(Bool)
   case exited(ShellExit)
+  case text([UInt8])
+  case textEnd
   case swapRefused(reason: String)
 }
 
@@ -40,7 +42,7 @@ public struct TerminalState: Equatable, Sendable {
 }
 
 extension HostMessage {
-  // 141 は文字の読み取り、142 は動いている端末の一覧に割り当て済み。
+  // 142 は動いている端末の一覧に割り当て済み。
   private enum Kind: UInt8 {
     case hello = 129
     case unsupported = 130
@@ -54,6 +56,7 @@ extension HostMessage {
     case workingDirectory = 138
     case passwordInput = 139
     case exited = 140
+    case text = 141
     case swapRefused = 144
   }
 
@@ -74,6 +77,8 @@ extension HostMessage {
     case .passwordInput(let isReading):
       [Self.frame(.passwordInput, WirePasswordInput(passwordInput: isReading))]
     case .exited(let exit): [Self.frame(.exited, WireExit(value: exit))]
+    case .text(let bytes): Frame.chunks(kind: Kind.text.rawValue, bytes)
+    case .textEnd: [Frame(kind: Kind.text.rawValue, payload: [])]
     case .swapRefused(let reason): [Self.frame(.swapRefused, WireSwapRefusal(reason: reason))]
     }
   }
@@ -105,6 +110,7 @@ extension HostMessage {
       case .passwordInput:
         content(WirePasswordInput.self).map { .passwordInput($0.passwordInput) }
       case .exited: content(WireExit.self).map { .exited($0.value) }
+      case .text: frame.payload.isEmpty ? .textEnd : .text(frame.payload)
       case .swapRefused: content(WireSwapRefusal.self).map { .swapRefused(reason: $0.reason) }
       case nil: nil
       }

@@ -11,6 +11,7 @@ public enum ScreenMessage: Equatable, Sendable {
   case clear
   case reset
   case stop
+  case readText(scrollback: Bool)
   case stopHost
   case swapHost(executable: String)
 }
@@ -42,7 +43,7 @@ public struct LaunchRequest: Equatable, Sendable {
 }
 
 extension ScreenMessage {
-  // 11 は文字の読み取り、12 は動いている端末の一覧に割り当て済み。
+  // 12 は動いている端末の一覧に割り当て済み。
   private enum Kind: UInt8 {
     case launch = 1
     case open = 2
@@ -54,6 +55,7 @@ extension ScreenMessage {
     case clear = 8
     case reset = 9
     case stop = 10
+    case readText = 11
     case stopHost = 13
     case swapHost = 14
   }
@@ -75,6 +77,8 @@ extension ScreenMessage {
     case .clear: [Frame(kind: Kind.clear.rawValue, payload: [])]
     case .reset: [Frame(kind: Kind.reset.rawValue, payload: [])]
     case .stop: [Frame(kind: Kind.stop.rawValue, payload: [])]
+    case .readText(let scrollback):
+      [Self.frame(.readText, WireTextRequest(scrollback: scrollback))]
     case .stopHost: [Frame(kind: Kind.stopHost.rawValue, payload: [])]
     case .swapHost(let executable):
       [Self.frame(.swapHost, WireSwapRequest(executable: executable))]
@@ -104,6 +108,7 @@ extension ScreenMessage {
       case .clear: .clear
       case .reset: .reset
       case .stop: .stop
+      case .readText: content(WireTextRequest.self).map { .readText(scrollback: $0.scrollback) }
       case .stopHost: .stopHost
       case .swapHost: content(WireSwapRequest.self).map { .swapHost(executable: $0.executable) }
       case nil: nil

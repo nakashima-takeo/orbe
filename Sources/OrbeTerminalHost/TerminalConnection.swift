@@ -93,6 +93,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .clear: terminal?.clear()
     case .reset: terminal?.reset()
     case .stop: terminal?.stop()
+    case .readText(let scrollback): readText(scrollback: scrollback)
     case .stopHost: lifetime.stop()
     case .swapHost(let executable) where terminal == nil && launch == nil:
       server.swap(to: HostExecutable(path: executable), requestedBy: self)
@@ -115,6 +116,12 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
       terminal.attach(self)
     } catch {
       reply(.refused(error))
+    }
+  }
+
+  private func readText(scrollback: Bool) {
+    terminal?.readText(scrollback: scrollback) { [self] text in
+      queue.async { [self] in reply([.text(Array(text.utf8)), .textEnd]) }
     }
   }
 
@@ -157,7 +164,11 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   }
 
   private func reply(_ message: HostMessage) {
-    unsent.append(message.frames, isBacklog: false)
+    reply([message])
+  }
+
+  private func reply(_ messages: [HostMessage]) {
+    unsent.append(messages.flatMap(\.frames), isBacklog: false)
     sendNext()
   }
 

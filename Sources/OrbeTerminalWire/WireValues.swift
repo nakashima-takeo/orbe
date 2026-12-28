@@ -125,6 +125,10 @@ struct WireVisibility: Codable {
   var visible: Bool
 }
 
+struct WireTextRequest: Codable {
+  var scrollback: Bool
+}
+
 struct WireHello: Codable {
   var ghosttyCommit: String?
   var executable: String?
