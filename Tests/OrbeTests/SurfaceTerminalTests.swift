@@ -111,6 +111,19 @@ final class SurfaceTerminalTests: OrbeTestCase {
     if !hasEnded { kill(pid, SIGKILL) }
   }
 
+  func testATabOpenedWithACommandClosesWhenTheCommandEndsInDarkAppearance() throws {
+    let wc = try openWindow(appearance: .darkAqua)
+    var isReloaded = false
+    wc.pendingConfigReload?.notify(queue: .main) { isReloaded = true }
+    pumpMain(until: { isReloaded }, "前提: 開いた直後の設定の読み込み直しが済んでいる")
+
+    let tab = try openTab(command: "/bin/sleep \(Self.secondsBeyondLaunchFailure)", in: wc)
+
+    pumpMain(
+      until: { wc.controlResolveTab(tab.id) == nil }, timeout: ControlProcess.tabSettleTimeout,
+      "コマンドが終了したタブが閉じる")
+  }
+
   func testATabWhoseCommandEndedStaysUntilAKeyIsPressed() throws {
     let untilTimeout = Int(ControlProcess.tabSettleTimeout * 1000)
     try assertStaysUntilAKeyIsPressed(
