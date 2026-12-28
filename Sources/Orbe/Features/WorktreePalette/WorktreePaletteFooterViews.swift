@@ -140,7 +140,7 @@ struct WorktreePaletteFooter: View {
 
   @ViewBuilder private var escape: some View {
     if model.mode == .clean, model.clean.phase == .deleting {
-      WorktreeCleanCancelButton(label: l10n.string(.worktreeCleanCancelHint)) {
+      WorktreeCleanCancelButton(state: model.clean.cancelState) {
         model.clean.cancelRun()
       }
     } else {
@@ -298,32 +298,47 @@ private struct WorktreeCleanActionButton: View {
 }
 
 private struct WorktreeCleanCancelButton: View {
-  let label: String
+  let state: CleanCancelState
   let action: () -> Void
+  @Environment(\.localization) private var l10n
   @State private var hovering = false
+
+  private var isEnabled: Bool { state == .available }
+  private var isHovered: Bool { hovering && isEnabled }
+
+  private var borderColor: Color {
+    guard isEnabled else { return Color.theme.surface1 }
+    return isHovered ? Color.theme.borderInk.opacity(0.35) : Color.theme.surface2
+  }
 
   var body: some View {
     Button(action: action) {
-      Text(label)
-        .font(Font.theme.meta)
-        .foregroundStyle(hovering ? Color.theme.textPrimary : Color.theme.textMuted)
-        .lineLimit(1)
-        .fixedSize()
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2)
-        .background(
-          RoundedRectangle(cornerRadius: 5).fill(hovering ? Color.theme.plainPillFill : .clear)
-        )
-        .overlay(
-          RoundedRectangle(cornerRadius: 5)
-            .strokeBorder(
-              hovering ? Color.theme.borderInk.opacity(0.35) : Color.theme.surface2,
-              lineWidth: Theme.Stroke.hairline)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 5))
+      HStack(spacing: Theme.Space.tick) {
+        if isEnabled {
+          Text("esc").foregroundStyle(Color.theme.textPrimary)
+        }
+        Text(l10n.string(state == .accepted ? .worktreeCleanCancelling : .worktreeCleanCancel))
+          .foregroundStyle(isHovered ? Color.theme.textPrimary : Color.theme.textMuted)
+      }
+      .font(Font.theme.meta)
+      .lineLimit(1)
+      .fixedSize()
+      .padding(.horizontal, 7)
+      .padding(.vertical, 2)
+      .background(
+        RoundedRectangle(cornerRadius: 5).fill(isHovered ? Color.theme.plainPillFill : .clear)
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 5)
+          .strokeBorder(borderColor, lineWidth: Theme.Stroke.hairline)
+      )
+      .opacity(isEnabled ? 1 : Theme.Opacity.disabled)
+      .contentShape(RoundedRectangle(cornerRadius: 5))
     }
     .buttonStyle(WorktreeCleanPressedButtonStyle())
     .focusable(false)
-    .onHover { hovering = $0 }
+    .disabled(!isEnabled)
+    .onHover { hovering = isEnabled && $0 }
+    .onChange(of: isEnabled) { if !isEnabled { hovering = false } }
   }
 }

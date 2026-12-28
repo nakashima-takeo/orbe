@@ -95,6 +95,7 @@ struct WorktreeCleanFooterCenter: View {
     case .deleting:
       Text(
         l10n.format(.worktreeCleanProgress, model.settledCount, model.totalCount) + " · "
+          + l10n.string(.worktreeCleanIrreversibleNote) + " · "
           + l10n.string(.worktreeCleanCollapsedNote)
       )
       .foregroundStyle(Color.theme.textMuted)
