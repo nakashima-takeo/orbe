@@ -70,21 +70,24 @@ extension WindowController {
   ) -> WorkspaceTab {
     switch state.payload {
     case .terminal(let agent, let openedByJob):
-      let resume: WorkspaceTab.ResumeSpawn = { [weak self, weak workspace] session in
-        guard let self else { return nil }
-        let custom = self.settingsStore.effective(override: workspace?.settingsOverride)
-          .agentLaunchCommand(for: session.command)
-        return self.agentLauncher.resumeSpawn(for: session, customCommand: custom)
-      }
       return wire(
         WorkspaceTab(
           id: id, restoringTerminalCwd: state.cwd, agent: agent, openedByJob: openedByJob,
           explicitTitle: state.explicitTitle, group: group,
-          terminal: terminals.makeTerminal(for: id), resumeSpawn: resume))
+          terminal: terminals.makeTerminal(for: id), resumeSpawn: resumeSpawn(in: workspace)))
     case .harness(let conversationId):
       return makeDormantHarnessTab(
         id: id, conversationId: conversationId, cwd: state.cwd,
         explicitTitle: state.explicitTitle, group: group, in: workspace)
+    }
+  }
+
+  func resumeSpawn(in workspace: Workspace) -> WorkspaceTab.ResumeSpawn {
+    { [weak self, weak workspace] session in
+      guard let self else { return nil }
+      let custom = settingsStore.effective(override: workspace?.settingsOverride)
+        .agentLaunchCommand(for: session.command)
+      return agentLauncher.resumeSpawn(for: session, customCommand: custom)
     }
   }
 

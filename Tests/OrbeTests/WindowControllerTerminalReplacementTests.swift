@@ -5,8 +5,8 @@ import XCTest
 @testable import Orbe
 
 final class WindowControllerTerminalReplacementTests: OrbeTestCase {
-  private var tabTerminals = TabTerminalsFake()
-  private var terminals: [TabTerminalFake] { tabTerminals.made }
+  private(set) var tabTerminals = TabTerminalsFake()
+  var terminals: [TabTerminalFake] { tabTerminals.made }
 
   override func setUp() {
     super.setUp()
@@ -18,7 +18,7 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
     super.tearDown()
   }
 
-  private func restore(tabCounts: [Int]) throws -> WindowController {
+  func restore(tabCounts: [Int], window: OrbeWindow = OrbeWindow()) throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
       workspaces: tabCounts.enumerated().map { index, count in
@@ -28,10 +28,10 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
             repeating: TabState(cwd: "/tmp", agent: nil, explicitTitle: nil), count: count))
       })
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    return WindowController(terminals: tabTerminals)
+    return WindowController(window: window, terminals: tabTerminals)
   }
 
-  private func connect(to wc: WindowController) -> ControlWire {
+  func connect(to wc: WindowController) -> ControlWire {
     let wire = ControlWire(target: nil)
     ControlServer.shared.target = wc
     return wire

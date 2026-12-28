@@ -24,7 +24,8 @@ extension WindowController {
     let tab = wire(
       WorkspaceTab(
         id: id, cwd: initialCwd, group: group, terminal: terminals.makeTerminal(for: id),
-        command: command, env: env, openedByJob: openedByJob))
+        command: command, env: env, openedByJob: openedByJob,
+        resumeSpawn: resumeSpawn(in: workspaces[workspaceIndex])))
     return place(tab, workspaceIndex: workspaceIndex, selection: selection)
   }
 

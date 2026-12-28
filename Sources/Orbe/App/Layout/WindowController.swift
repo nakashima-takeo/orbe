@@ -92,9 +92,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     store = SessionStore()
     optionHold = OptionHoldMonitor(window: window)
     super.init()
-    wireOptionHold()
-    wireHarnessWindowEvents()
-    wireHarnessRuntime()
+    wireComponents()
 
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
@@ -179,6 +177,13 @@ final class WindowController: NSObject, NSWindowDelegate {
         self?.activeTab?.terminalBody?.surfaceView?.clearHoveredLink()
       }
     }
+  }
+
+  private func wireComponents() {
+    wireOptionHold()
+    wireHarnessWindowEvents()
+    wireHarnessRuntime()
+    wireTerminals()
   }
 
   private func wireOptionHold() {

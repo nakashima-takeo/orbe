@@ -4,7 +4,7 @@ import OrbeSessionLog
 final class TerminalTabBody {
   let tabId: Int
   let openedByJob: Bool
-  let terminal: any TabTerminal
+  private(set) var terminal: any TabTerminal
   private(set) var face: SurfaceScrollView?
   var surfaceView: SurfaceView? { face?.surfaceView }
 
@@ -22,12 +22,7 @@ final class TerminalTabBody {
 
   private(set) var agentSlot: AgentSlot = .none {
     didSet {
-      if agentState != oldValue.report?.state {
-        ControlServer.shared.emit(
-          .agentState(
-            tabId: tabId, state: agentState, message: agentReport?.message?.text,
-            sessionId: agentSlot.session?.sessionId))
-      }
+      if agentState != oldValue.report?.state { emitAgentState() }
       if agentSlot != oldValue { onAgentStateChange?() }
     }
   }
@@ -48,14 +43,52 @@ final class TerminalTabBody {
     self.launch = launch
     self.resumeSpawn = resumeSpawn
     if let agent, agent.sessionId != nil { agentSlot = .dormant(agent) }
+    wireTerminal()
+  }
+
+  private func wireTerminal() {
     terminal.onEvent = { [weak self] event in self?.receive(event) }
+    terminal.onStatusChange = { [weak self] in
+      guard let self else { return }
+      face?.show(terminal.status)
+    }
   }
 
   func makeFace() {
     guard face == nil else { return }
     let surfaceView = SurfaceView(frame: .zero, terminal: terminal)
     surfaceView.onWindowCommand = { [weak self] command in self?.onWindowCommand?(command) }
-    face = SurfaceScrollView(surfaceView: surfaceView)
+    let face = SurfaceScrollView(surfaceView: surfaceView)
+    face.onRecover = { [weak self] in self?.terminal.recover() }
+    face.show(terminal.status)
+    self.face = face
+  }
+
+  func returnToDormant(with replacement: any TabTerminal) -> any TabTerminal {
+    let ended = terminal
+    ended.onEvent = nil
+    ended.onStatusChange = nil
+    terminal = replacement
+    wireTerminal()
+    face = nil
+    launch = TerminalLaunch(cwd: cwd)
+    reportedCwd = nil
+    title = ""
+    let hadState = agentState != nil
+    if let session = agentSlot.session, session.sessionId != nil {
+      agentSlot = .dormant(session)
+    } else {
+      agentSlot = .none
+    }
+    if !hadState { emitAgentState() }
+    return ended
+  }
+
+  private func emitAgentState() {
+    ControlServer.shared.emit(
+      .agentState(
+        tabId: tabId, state: agentState, message: agentReport?.message?.text,
+        sessionId: agentSlot.session?.sessionId))
   }
 
   private func receive(_ event: TerminalEvent) {
