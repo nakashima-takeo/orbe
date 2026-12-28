@@ -97,6 +97,39 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
     XCTAssertEqual(restored.answers(to: "\u{1b}_Ga=p,i=1\u{1b}\\"), accepted)
   }
 
+  func testAnImageFileIsReadOnlyByTheHostEvenIfTheScreenConnectsDuringTheCommand() throws {
+    var settings = settings(.unset)
+    settings.imageTemporaryDirectory = TestScratch.caseDir.path
+    let image = TestScratch.caseDir.appendingPathComponent("tty-graphics-protocol-image")
+    let path = Data(image.path.utf8).base64EncodedString()
+    let control = "\u{1b}_Ga=t,f=24,s=1,v=1,i=1,t=t"
+    let command = "\(control);\(path)\u{1b}\\"
+    let beginnings = [
+      "コマンドの前": "", "指定の途中": String(control.dropLast(4)), "パスの途中": "\(control);\(path.prefix(8))",
+    ]
+    for (name, beginning) in beginnings {
+      for encoding in [ScreenEncoding.snapshot, .vt] {
+        let name = "\(name)につながる、\(encoding)"
+        try Data(count: 3).write(to: image)
+        let host = try screen(settings, in: nil)
+        host.process(Array(beginning.utf8))
+        let shown = try handOver(host.screen, as: encoding)
+        var sent: [UInt8] = []
+        host.screen.onOutput = { sent += $0 }
+        host.process(Array(command.utf8.dropFirst(beginning.utf8.count)))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: image.path), "前提: 読んだ側がファイルを消す")
+        try Data(count: 3).write(to: image)
+
+        shown.process(sent)
+
+        XCTAssertTrue(
+          FileManager.default.fileExists(atPath: image.path), "\(name): 画面側が、作り直されたファイルを消した")
+        XCTAssertEqual(
+          shown.answers(to: "\u{1b}_Ga=p,i=1\u{1b}\\"), "\u{1b}_Gi=1;OK\u{1b}\\", name)
+      }
+    }
+  }
+
   private func settings(_ blink: TerminalSettings.CursorBlink) -> TerminalSettings {
     var settings = TerminalSettings.fallback
     settings.cursorStyle = .underline
