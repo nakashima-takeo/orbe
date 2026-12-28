@@ -2,6 +2,7 @@ import AppKit
 
 extension WindowController {
   func wireTerminals() {
+    terminals.onListed = { [weak self] in self?.reconcile(with: $0) }
     terminals.onLost = { [weak self] showsNotice in
       self?.reopenLostTerminals(showsNotice: showsNotice)
     }

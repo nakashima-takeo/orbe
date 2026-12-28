@@ -1,5 +1,6 @@
 import AppKit
 import OrbeSessionLog
+import OrbeTerminalWire
 
 final class TerminalTabBody {
   let tabId: Int
@@ -147,6 +148,13 @@ final class TerminalTabBody {
     }
     OrbeRuntimeEnv.inject(into: &launch.env, tabId: tabId)
     terminal.start(launch)
+  }
+
+  func reconnect(to running: RunningTerminal, agent: AgentSlot) {
+    agentSlot = agent
+    receive(.title(running.title ?? ""))
+    receive(.pwd(running.workingDirectory))
+    terminal.reconnect(to: running)
   }
 
   @discardableResult
