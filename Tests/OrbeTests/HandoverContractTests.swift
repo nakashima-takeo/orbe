@@ -15,7 +15,7 @@ final class HandoverContractTests: OrbeTestCase {
     {"terminal":7,"pty":8,"process":900,"startedAtNanoseconds":1000000000,"stopping":true,\
     "size":{"columns":100,"rows":30,"cellWidth":9,"cellHeight":18},\
     "launchSettings":{"scrollbackLineLimit":1000},"settings":{"cursorStyle":"bar"},\
-    "title":"題名","titleSetByProgram":true,"workingDirectory":"/usr",\
+    "title":"題名","titleSetByProgram":true,"workingDirectory":"/usr","kept":"AP8=",\
     "unwritten":[{"bytes":"dHlwZWQ=","reply":false},{"bytes":"G1swbg==","reply":true}],\
     "screen":{"encoding":"vt","offset":0,"length":2}},\
     {"terminal":9,"pty":10,"process":901,\
@@ -70,7 +70,7 @@ final class HandoverContractTests: OrbeTestCase {
     }
     for name in [
       "startedAtNanoseconds", "stopping", "size", "launchSettings", "settings", "title",
-      "titleSetByProgram", "workingDirectory", "unwritten",
+      "titleSetByProgram", "workingDirectory", "kept", "unwritten",
     ] {
       for value in [nil, Content()] {
         try expectFallback(
