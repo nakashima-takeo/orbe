@@ -27,8 +27,8 @@ extension WindowControllerTerminalReplacementTests {
     let background = wc.workspaces[1].tabs[0]
     wc.mountTab(background, in: wc.workspaces[1])
     pumpMain(until: { terminals.allSatisfy { !$0.launches.isEmpty } }, "前提: どの端末も起動している")
-    let (restored, job, opened) = (wc.current.tabs[0], wc.current.tabs[1], wc.current.tabs[2])
-    let agents = [(restored, "s-1"), (opened, "s-2")]
+    let job = try XCTUnwrap(wc.current.tabs.first(where: \.isJobTab))
+    let agents = zip(wc.current.tabs.filter { !$0.isJobTab }, ["s-1", "s-2"])
     for (tab, sessionId) in agents { setReportedState(tab, "working", sessionId: sessionId) }
     terminal(of: job)?.onEvent?(.pwd("/private/tmp"))
     terminal(of: job)?.onEvent?(.title("make"))
