@@ -92,7 +92,7 @@ final class TerminalScreen {
     set(
       GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE,
       to: GhosttyTerminalCursorStyle(settings.cursorStyle))
-    set(GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, to: settings.cursorBlink != .steady)
+    set(GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, to: settings.blinksCursor)
   }
 
   func applyPermissions(_ settings: TerminalSettings) {
@@ -207,6 +207,10 @@ final class TerminalScreen {
     ghostty_terminal_get(terminal, data, &value)
     return Array(UnsafeBufferPointer(start: value.ptr, count: value.len))
   }
+}
+
+extension TerminalSettings {
+  var blinksCursor: Bool { cursorBlink != .steady }
 }
 
 extension GhosttyColorRgb {

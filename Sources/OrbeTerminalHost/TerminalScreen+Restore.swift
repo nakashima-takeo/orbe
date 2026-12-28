@@ -87,11 +87,44 @@ extension TerminalScreen {
     options.extra.screen.protection = true
     options.extra.screen.kitty_keyboard = true
     options.extra.screen.charsets = true
-    guard let screen = formatted(options) else { return nil }
-    return Array("\u{1b}c".utf8) + screen + unfinished
+    guard let screen = formatted(options), let cursorStyle = cursorStyleSequence else { return nil }
+    return Array("\u{1b}c".utf8) + screen + cursorStyle + unfinished
+  }
+
+  private var cursorStyleSequence: [UInt8]? {
+    var state: GhosttyRenderState?
+    guard ghostty_render_state_new(nil, &state) == GHOSTTY_SUCCESS else { return nil }
+    defer { ghostty_render_state_free(state) }
+    guard ghostty_render_state_update(state, terminal) == GHOSTTY_SUCCESS else { return nil }
+    var style = GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BLOCK
+    var isBlinking = false
+    ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_CURSOR_VISUAL_STYLE, &style)
+    ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_CURSOR_BLINKING, &isBlinking)
+    // 既定の形まで指定すると、後から設定を変えても、画面側のカーソルが変わらなくなる。
+    if style == .init(settings.cursorStyle), isBlinking == settings.blinksCursor { return [] }
+    let steady: Int? =
+      switch style {
+      case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BLOCK: 2
+      case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_UNDERLINE: 4
+      case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BAR: 6
+      default: nil
+      }
+    return steady.map { Array("\u{1b}[\(isBlinking ? $0 - 1 : $0) q".utf8) } ?? []
   }
 
   var unfinishedSequence: [UInt8]? {
     allocated { ghostty_terminal_continuation_alloc(terminal, nil, $0, $1) }
+  }
+}
+
+extension GhosttyRenderStateCursorVisualStyle {
+  fileprivate init(_ style: TerminalSettings.CursorStyle) {
+    self =
+      switch style {
+      case .bar: GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BAR
+      case .block: GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BLOCK
+      case .underline: GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_UNDERLINE
+      case .hollowBlock: GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BLOCK_HOLLOW
+      }
   }
 }
