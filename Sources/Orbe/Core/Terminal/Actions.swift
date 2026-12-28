@@ -48,6 +48,12 @@ extension Ghostty {
       }
       return true
 
+    case GHOSTTY_ACTION_CONFIG_CHANGE:
+      if target.tag == GHOSTTY_TARGET_APP, let changed = action.action.config_change.config {
+        settingsDidChange(changed)
+      }
+      return true
+
     case GHOSTTY_ACTION_SEARCH_TOTAL, GHOSTTY_ACTION_SEARCH_SELECTED:
       return handleSearchCount(action, target: target)
 
