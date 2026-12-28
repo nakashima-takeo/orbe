@@ -264,13 +264,15 @@ extension MetalTextSurface {
   func keepFirstVisibleLine(
     from before: RowLayout, lineCount: Int, partner: PartnerRows?, shown: StackShownCache
   ) {
-    let shiftsPending = stack?.hasPendingAbsolutePosition == true
-    let view = surfaceView(in: shown, applyingPendingPlace: shiftsPending)
+    guard let stack else { return }
+    let shiftsPending = stack.hasPendingAbsolutePosition
+    let view = stack.firstVisibleSurfaceView(
+      of: self, in: shown, applyingPendingPlace: shiftsPending)
     let top = view.limits.clampedY(view.position)
     guard view.limits.viewport.y > 0, top > 0 else { return }
     let dy = rowShift(at: top, from: before, lineCount: lineCount, partner: partner)
     guard dy != 0 else { return }
-    if shiftsPending, let stack {
+    if shiftsPending {
       stack.shiftPendingPosition(
         by: dy, from: self, beforeHeight: before.totalHeight(lineCount: lineCount))
     } else {
@@ -282,7 +284,38 @@ extension MetalTextSurface {
     -> Double
   {
     let row = before.lineRow(of: before.position(atY: top, lineCount: lineCount))
-    var now = rows.unit(ofLineRow: row)
+    return rowShift(of: row, from: before, partner: partner).dy
+  }
+
+  func shift(of anchor: inout RevealedAnchor, from before: RowLayout, partner: PartnerRows?)
+    -> Double
+  {
+    guard case .surface(var surface) = anchor else { return 0 }
+    let row: LineRow
+    switch surface.target {
+    case .row(let current):
+      row = current
+    case .zone(let id):
+      guard let previous = before.block(ofZoneOrGap: id) else { return 0 }
+      if let block = rows.block(ofZoneOrGap: id) {
+        return rows.top(ofBlock: block) - before.top(ofBlock: previous)
+      }
+      guard let fallback = before.lineRowAbove(block: previous) else {
+        anchor = .top
+        return 0
+      }
+      row = fallback
+    }
+    let (dy, next) = rowShift(of: row, from: before, partner: partner)
+    surface.target = .row(next)
+    anchor = .surface(surface)
+    return dy
+  }
+
+  private func rowShift(of row: LineRow, from before: RowLayout, partner: PartnerRows?)
+    -> (dy: Double, next: LineRow)
+  {
+    var next = row
     if row.segment > 0 {
       let item = LineRow(line: row.line, offset: row.offset)
       var segment = row.segment
@@ -298,9 +331,9 @@ extension MetalTextSurface {
         let head = old.map.target(at: wrap.start(of: row.segment))
         segment = new.wrap?.segment(at: new.map.shown(of: head)) ?? 0
       }
-      now = rows.unit(ofLineRow: LineRow(line: row.line, offset: row.offset, segment: segment))
+      next = LineRow(line: row.line, offset: row.offset, segment: segment)
     }
-    return (now - before.unit(ofLineRow: row)) * rows.lineHeight
+    return ((rows.unit(ofLineRow: next) - before.unit(ofLineRow: row)) * rows.lineHeight, next)
   }
 
   func gapHeight(_ zone: ObjectIdentifier) -> Double {

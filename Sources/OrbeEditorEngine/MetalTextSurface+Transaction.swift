@@ -110,8 +110,9 @@ extension MetalTextSurface {
     let reshaped = layout != pointerLayout
     pointerLayout = layout
     let p = position(after: finished, span: span, text: text, shown: shown)
-    if span != nil, finished.revealsRange {
-      stack?.reveal(at: p, from: self, glide: finished.glide)
+    if let span, finished.revealsRange {
+      let target = revealTarget(finished, span: span, lineCount: lineCount)
+      stack?.reveal(at: p, from: self, target: target, glide: finished.glide)
     } else if let p {
       stack?.place(p, from: self)
     }
@@ -129,6 +130,20 @@ extension MetalTextSurface {
       selectionChanged: selectionChanged,
       composing: composing || primarySite?.editor.isComposing == true,
       bodyInteracted: finished.bodyInteracted, reshaped: reshaped)
+  }
+
+  private func revealTarget(_ finished: Transaction, span: Range<Double>, lineCount: Int)
+    -> SurfaceAnchor.Target
+  {
+    if let zone = finished.revealingZone { return .zone(zone.zone) }
+    let y = span.lowerBound * rows.lineHeight
+    if case .block(let block) = rows.item(atY: y) {
+      switch rows.contents[block] {
+      case .zone(let id), .gap(let id): return .zone(id)
+      case .lines, .rowBand: break
+      }
+    }
+    return .row(rows.lineRow(atY: y, lineCount: lineCount))
   }
 
   private func bodyWrite(
@@ -227,8 +242,8 @@ extension MetalTextSurface {
   ) {
     if let before = finished.anchor ?? rewrapped, finished.scrollTo.y == nil {
       keepFirstVisibleLine(from: before, lineCount: lineCount, partner: partner, shown: shown)
-      stack?.shiftDestination(from: self) { offset in
-        rowShift(at: offset, from: before, lineCount: lineCount, partner: partner)
+      stack?.shiftRevealed(from: self) { anchor in
+        shift(of: &anchor, from: before, partner: partner)
       }
     }
     guard rows.version != writtenRows else { return }

@@ -181,14 +181,15 @@ final class SurfacePlace {
 
   func scroll(_ input: ScrollInput) {
     inputScope {
-      if stack.pendingPosition != nil || stack.pendingScrollDeltaY != 0 || stack.isDirty
+      if stack.pendingPosition != nil || stack.pendingScrollDeltaY != 0
+        || stack.pendingRevealedShift != 0 || stack.isDirty
         || surfaces.contains(where: { $0.pending.limits != nil })
       {
         flush()
       }
       guard scroll.apply(input) else { return }
       scrollRevision += 1
-      stack.revealed = nil
+      stack.clearRevealed()
       wake()
       let shown = syncAfterPositionChange()
       if inputDepth == 1 { pendingInputShown = shown }
