@@ -6,6 +6,8 @@ import OrbeTerminalWire
 // 端末を動かしたまま、このプロセスの中身を、別の版の実行ファイルに入れ替える。
 struct HostSwap {
   struct Failure: Error {
+    static let readingTimedOut = Failure("reading the handover took too long")
+
     let reason: String
 
     init(_ reason: String) {
@@ -72,7 +74,7 @@ struct HostSwap {
         try Self.simplifyScreen(of: &stopped[index], id)
       }
     }
-    throw Failure("reading the handover took too long")
+    throw Failure.readingTimedOut
   }
 
   private static func stop(
@@ -130,7 +132,7 @@ struct HostSwap {
     guard
       let (status, output) = try process.outputUntilExit(
         report.fileHandleForReading, upTo: Self.reportSizeLimit, until: deadline)
-    else { throw Failure("reading the handover took too long") }
+    else { throw Failure.readingTimedOut }
     let ids = Set(handover.terminals.map(\.id))
     var begun = Set<TerminalID>()
     var ended = Set<TerminalID>()
