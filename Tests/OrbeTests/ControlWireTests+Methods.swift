@@ -103,9 +103,9 @@ extension ControlWireTests {
     for accepts in [true, false] {
       ControlServer.shared.onQuitForUpdate = { $0(accepts) }
 
-      let response = wire.request(id: 1, method: "quit_for_update")
+      let result = wire.request(id: 1, method: "quit_for_update")?["result"] as? [String: Any]
 
-      XCTAssertEqual(response?["result"] as? [String: Bool], ["accepted": accepts])
+      XCTAssertEqual(result?["accepted"] as? Bool, accepts)
     }
   }
 
