@@ -68,13 +68,17 @@ fi
 BUILD_ID="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 git -C "$ROOT" diff --quiet 2>/dev/null || BUILD_ID="$BUILD_ID+"
 /usr/libexec/PlistBuddy -c "Add :OrbeBuildID string $BUILD_ID" "$APP/Contents/Info.plist"
-# TCC が OS 言語でマイク使用理由を読むため、日英の InfoPlist.strings を同梱して構文を検証する。
-for lang in en ja; do
-  cp -R "$ROOT/app/${lang}.lproj" "$APP/Contents/Resources/"
-  strings_file="$APP/Contents/Resources/${lang}.lproj/InfoPlist.strings"
-  [ -f "$strings_file" ] || { echo "エラー: ${lang}.lproj/InfoPlist.strings が見つからない" >&2; exit 1; }
-  plutil -lint -s "$strings_file" >&2 || { echo "エラー: ${lang}.lproj/InfoPlist.strings の構文が不正" >&2; exit 1; }
-done
+# macOS が許可の理由の文を OS の言語で読むため、日英の InfoPlist.strings を同梱して構文を検証する。
+copy_info_strings() {
+  local source="$1" resources="$2" lang strings_file
+  for lang in en ja; do
+    cp -R "$source/${lang}.lproj" "$resources/"
+    strings_file="$resources/${lang}.lproj/InfoPlist.strings"
+    [ -f "$strings_file" ] || { echo "エラー: $source/${lang}.lproj/InfoPlist.strings が見つからない" >&2; exit 1; }
+    plutil -lint -s "$strings_file" >&2 || { echo "エラー: $source/${lang}.lproj/InfoPlist.strings の構文が不正" >&2; exit 1; }
+  done
+}
+copy_info_strings "$ROOT/app" "$APP/Contents/Resources"
 cp "$ROOT/app/orbe-defaults.conf" "$APP/Contents/Resources/orbe-defaults.conf"
 cp -R "$ROOT/app/zsh" "$APP/Contents/Resources/zsh"  # zsh 補完の ZDOTDIR shim（.zshenv + orbe-completion.zsh。GUI が ZDOTDIR をここへ向ける・署名対象）
 cp "$ROOT/app/completion-engine.js" "$APP/Contents/Resources/completion-engine.js"  # JSC 補完エンジン（inshellisense runtime + curated withfig spec の prebuilt バンドル・署名対象）
@@ -141,6 +145,25 @@ xcrun actool "$ICON_SRC" \
   --output-partial-info-plist "$(mktemp -d)/orbe-icon-partial.plist" \
   --platform macosx --minimum-deployment-target 15.7 \
   --errors --warnings --output-format human-readable-text >/dev/null
+# 端末ホスト。Orbe が終わっても残り、許可の判定も続くよう、独立したアプリとして同梱する。
+# ID・表示名・版は、チャネルの上書きが済んだ Orbe の Info.plist から導く。
+HOST="$APP/Contents/Helpers/OrbeTerminalHost.app"
+mkdir -p "$HOST/Contents/MacOS" "$HOST/Contents/Resources"
+cp "$ROOT/.build/release/orbe-terminal-host" "$HOST/Contents/MacOS/orbe-terminal-host"
+cp "$ROOT/app/terminal-host/Info.plist" "$HOST/Contents/Info.plist"
+derive_host_info() {
+  local key="$1" suffix="${2:-}" value
+  value="$(/usr/libexec/PlistBuddy -c "Print :$key" "$APP/Contents/Info.plist")"
+  /usr/libexec/PlistBuddy -c "Add :$key string $value$suffix" "$HOST/Contents/Info.plist"
+}
+derive_host_info CFBundleIdentifier .terminal-host
+derive_host_info CFBundleName " Terminal Host"
+derive_host_info CFBundleDisplayName " Terminal Host"
+derive_host_info CFBundleShortVersionString
+derive_host_info CFBundleVersion
+derive_host_info LSMinimumSystemVersion
+copy_info_strings "$ROOT/app/terminal-host" "$HOST/Contents/Resources"
+cp "$APP/Contents/Resources/Orbe.icns" "$HOST/Contents/Resources/Orbe.icns"  # 許可の画面に出る
 cp -R "$GHOSTTYKIT/share/ghostty" "$APP/Contents/Resources/ghostty"
 # themes は ghostty stock を同梱せず Orbe 自前の 2枚のみ（テーマは Auto/Dark/Light の外観スイッチで、
 # 端末色はこのペアに固定。ghostty の named theme 解決はこのディレクトリを見るため 2 枚は必須）。

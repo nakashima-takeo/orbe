@@ -49,6 +49,13 @@ public enum UnixSocket {
     return getpeereid(descriptor, &user, &group) == 0 ? user : nil
   }
 
+  public static func peerProcess(of descriptor: Int32) -> pid_t? {
+    var process: pid_t = 0
+    var size = socklen_t(MemoryLayout<pid_t>.size)
+    let result = getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERPID, &process, &size)
+    return result == 0 && process > 0 ? process : nil
+  }
+
   private static func open() throws(POSIXError) -> Int32 {
     let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
     try check(descriptor)

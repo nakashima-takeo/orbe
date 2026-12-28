@@ -79,7 +79,9 @@ let package = Package(
     ),
     .target(
       name: "OrbeTerminalHost",
-      dependencies: ["GhosttyVt", "OrbeHostPosix", "OrbeTerminalCore", "OrbeTerminalWire"],
+      dependencies: [
+        "GhosttyVt", "OrbeHostPosix", "OrbePaths", "OrbeTerminalCore", "OrbeTerminalWire",
+      ],
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(
@@ -156,6 +158,11 @@ let package = Package(
       name: "orbe-report",
       dependencies: ["OrbeControlClient", "OrbeProcess", "OrbeSessionLog"],
       swiftSettings: [.swiftLanguageMode(.v5)]
+    ),
+    .executableTarget(
+      name: "orbe-terminal-host",
+      dependencies: ["OrbePaths", "OrbeTerminalHost"],
+      swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .executableTarget(
       name: "orbe-sound",

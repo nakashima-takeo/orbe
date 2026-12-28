@@ -1,0 +1,92 @@
+import Foundation
+
+public final class HostLifetime: @unchecked Sendable {
+  private enum Phase {
+    case running, stopping, ended
+  }
+
+  private static let idleLimit = DispatchTimeInterval.seconds(10)
+  private static let stopLimit = DispatchTimeInterval.seconds(5)
+
+  private let onStop: @Sendable () -> Void
+  private let onEnd: @Sendable () -> Void
+  private let queue = DispatchQueue(label: "dev.orbe.terminal-host.lifetime", qos: .userInitiated)
+  private let lock = NSLock()
+  private var phase = Phase.running
+  private var terminals = 0
+  private var connections = 0
+  private var limit: DispatchWorkItem?
+
+  public init(onStop: @escaping @Sendable () -> Void, onEnd: @escaping @Sendable () -> Void) {
+    self.onStop = onStop
+    self.onEnd = onEnd
+    lock.withLock { limitTime(to: Self.idleLimit) }
+  }
+
+  public func admitConnection() -> Bool { admit(\.connections) }
+  public func admitTerminal() -> Bool { admit(\.terminals) }
+  public func connectionClosed() { release(\.connections) }
+  public func terminalEnded() { release(\.terminals) }
+
+  public func quitRequested() {
+    lock.withLock {
+      if connections == 0 { beginStopping() }
+    }
+  }
+
+  public func stop() {
+    lock.withLock { beginStopping() }
+  }
+
+  private var isIdle: Bool { terminals == 0 && connections == 0 }
+
+  private func admit(_ count: ReferenceWritableKeyPath<HostLifetime, Int>) -> Bool {
+    lock.withLock {
+      guard phase == .running else { return false }
+      limit?.cancel()
+      self[keyPath: count] += 1
+      return true
+    }
+  }
+
+  private func release(_ count: ReferenceWritableKeyPath<HostLifetime, Int>) {
+    lock.withLock {
+      self[keyPath: count] -= 1
+      switch phase {
+      case .running: if isIdle { limitTime(to: Self.idleLimit) }
+      case .stopping: if terminals == 0 { end() }
+      case .ended: break
+      }
+    }
+  }
+
+  private func beginStopping() {
+    guard phase == .running else { return }
+    phase = .stopping
+    queue.async(execute: onStop)
+    if terminals == 0 { end() } else { limitTime(to: Self.stopLimit) }
+  }
+
+  private func end() {
+    phase = .ended
+    limit?.cancel()
+    queue.async(execute: onEnd)
+  }
+
+  private func limitTime(to interval: DispatchTimeInterval) {
+    limit?.cancel()
+    let limit = DispatchWorkItem { [self] in expire() }
+    self.limit = limit
+    queue.asyncAfter(deadline: .now() + interval, execute: limit)
+  }
+
+  private func expire() {
+    lock.withLock {
+      switch phase {
+      case .running: if isIdle { beginStopping() }
+      case .stopping: end()
+      case .ended: break
+      }
+    }
+  }
+}

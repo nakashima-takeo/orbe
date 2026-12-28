@@ -9,9 +9,11 @@
       インスタンスと、そこから起動したプロセスを終わらせ、state dir を消す。終わらないプロセスがあれば、
       pid を示して非 0 で返し、state dir は残す。
 
-終わらせる範囲は次の 2 つ。
+終わらせる範囲は次の 3 つ。
 - 起動したインスタンスの coalition に属するプロセス。coalition には LaunchServices の起動ごとに番号が付き、
   子孫は setsid や二重 fork で切り離されても、アプリが終わった後も、同じ番号に属する。
+- 端末ホストの coalition に属するプロセス。端末ホストは LaunchServices から起動されるので、画面側とは別の番号になる。
+  先に終わると番号を調べられなくなるので、動いているうちに記録しておく。
 - コピーの中の実行ファイルで動いているプロセス。人が終了して開き直したインスタンスは、別の coalition になる。
   その coalition 全体には広げない。コピーの中の実行ファイルを常用の Orbe のタブから起動すると、そのプロセスは
   常用の Orbe の coalition に属し、広げると常用の Orbe ごと終わるため。
@@ -20,6 +22,7 @@
 import contextlib
 import ctypes
 import fcntl
+import functools
 import os
 import shutil
 import signal
@@ -28,6 +31,7 @@ import sys
 import time
 
 GRACE_SEC = 5
+HOST = "Contents/Helpers/OrbeTerminalHost.app/Contents/MacOS/orbe-terminal-host"  # コピーの中での相対パス
 
 libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
 
@@ -54,21 +58,39 @@ def executable(pid):
     return os.fsdecode(path.value)
 
 
-def members(target, copy):
-    def belongs(pid):
-        return (target is not None and coalition(pid) == target) or executable(pid).startswith(copy)
+def versions(pid):
+    """プロセスの版番号と、起動した親の版番号。版番号は使い回されず、親が先に終わっても替わらない。"""
+    # 種別 17 は非公開の PROC_PIDUNIQIDENTIFIERINFO。struct proc_uniqidentifierinfo の p_idversion と p_orig_ppidversion。
+    info = (ctypes.c_uint32 * 14)()
+    size = libproc.proc_pidinfo(pid, 17, ctypes.c_uint64(0), info, ctypes.sizeof(info))
+    return (info[8], info[9]) if size == ctypes.sizeof(info) else (None, None)
 
+
+def is_launched_app(pid):
+    """LaunchServices が起動したアプリか。LaunchServices は、アプリの起動を launchd に任せる。"""
+    launchd, _ = versions(1)
+    _, parent = versions(pid)
+    return launchd is not None and parent == launchd
+
+
+def processes():
+    pids = (ctypes.c_int * 65536)()
+    return pids[: libproc.proc_listallpids(pids, ctypes.sizeof(pids))]
+
+
+def matching(belongs):
     def scan():
-        return [pid for pid in map(int, run("ps", "-axo", "pid=").split()) if belongs(pid)]
+        return [pid for pid in processes() if belongs(pid)]
 
     # 走査が 1 回だけだと、走査の間に子を起動して終了したプロセスがあれば、その子が漏れる。
     return scan() or scan()
 
 
-def end_processes(target, copy):
+def end(belongs):
+    """belongs に当てはまるプロセスを終わらせ、残ったものを返す。"""
     for sig in (signal.SIGTERM, signal.SIGKILL):
         signaled, limit = set(), time.monotonic() + GRACE_SEC
-        while alive := members(target, copy):
+        while alive := matching(belongs):
             if time.monotonic() > limit:
                 break
             for pid in set(alive) - signaled:
@@ -78,12 +100,34 @@ def end_processes(target, copy):
             signaled.update(alive)
             time.sleep(0.1)
         else:
-            return
-    sys.exit(f"エラー: 終わらないプロセスが残っている（state dir は残す）: {' '.join(map(str, alive))}")
+            return []
+    return alive
 
 
+def end_processes(state_dir):
+    copy, app = copy_path(state_dir), recorded_coalition(state_dir)
+
+    def of_host(pid):
+        return executable(pid) == copy + HOST or coalition(pid) in hosts
+
+    def belongs(pid):
+        return of_host(pid) or executable(pid).startswith(copy) or (app is not None and coalition(pid) == app)
+
+    # 端末ホストは、画面側がつながっている間の SIGTERM を無視する。先に画面側を終わらせる。
+    hosts = record_hosts(state_dir)
+    end(lambda pid: belongs(pid) and not of_host(pid))
+    hosts = record_hosts(state_dir)
+    if alive := end(belongs):
+        sys.exit(f"エラー: 終わらないプロセスが残っている（state dir は残す）: {' '.join(map(str, alive))}")
+
+
+@functools.cache
 def boot_session():
     return run("sysctl", "-n", "kern.bootsessionuuid")
+
+
+def copy_path(state_dir):
+    return os.path.join(os.path.realpath(state_dir), ".sandbox", "Orbe.app", "")
 
 
 def record_path(state_dir):
@@ -97,6 +141,22 @@ def recorded_coalition(state_dir):
     with open(record_path(state_dir)) as record:
         session, target = record.read().split()
     return int(target) if session == boot_session() else None
+
+
+def record_hosts(state_dir):
+    """動いている端末ホストの coalition を記録に足し、記録した番号をすべて返す。"""
+    path, host = os.path.join(state_dir, ".sandbox", "host-coalitions"), copy_path(state_dir) + HOST
+    recorded = set()
+    if os.path.exists(path):
+        with open(path) as record:
+            recorded = {int(target) for session, target in map(str.split, record) if session == boot_session()}
+    # コピーの中の端末ホストのうち、直接起動されたものは、常用の Orbe など、起動した側の coalition に入るので、記録しない。
+    running = {coalition(pid) for pid in processes() if executable(pid) == host and is_launched_app(pid)}
+    found = running - recorded - {None, coalition(os.getpid())}
+    if found:
+        with open(path, "a") as record:
+            record.writelines(f"{boot_session()} {target}\n" for target in found)
+    return recorded | found
 
 
 def remove(state_dir):
@@ -124,8 +184,7 @@ def stop(state_dir):
         print(f"==> 既に片付いている: {state_dir}")
         return
     if os.path.isdir(os.path.join(state_dir, ".sandbox")):
-        copy = os.path.join(os.path.realpath(state_dir), ".sandbox", "Orbe.app", "")
-        end_processes(recorded_coalition(state_dir), copy)
+        end_processes(state_dir)
         remove(state_dir)
     else:
         # .sandbox を作る前に中断した state dir は空なので、rmdir で消える。
@@ -186,6 +245,8 @@ def launch(state_dir, log, deadline):
         if time.time() >= deadline:
             stop(state_dir)
             return
+        with contextlib.suppress(FileNotFoundError):
+            record_hosts(state_dir)
         time.sleep(1)
 
 

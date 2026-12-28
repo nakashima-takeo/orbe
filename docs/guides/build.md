@@ -1,7 +1,7 @@
 ---
 title: ビルド手順
 description: Orbe.app の生成・起動まで。前提ツール・ghostty の pin と改造・チャネル・lint / format
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # ビルド手順
@@ -69,6 +69,8 @@ open build/Orbe.app
 `build/Orbe.app` と `/Applications/Orbe Dev.app` は同じ bundle id なので、state も control.sock も共有する。1 つの state ディレクトリを使える Orbe は同時に 1 つなので（[persistence](../spec/platform/persistence.md#state-ディレクトリの専有)）、常用の Orbe Dev を起動したまま新ビルドを起動すると、`open` でも実行ファイルの直接起動（`.build/debug/Orbe` を含む）でも、常用の Orbe Dev が前面に出るだけで、新ビルドのウィンドウは開かない（症状は「新ビルドにしたのに直っていない」という遠い形で出る）。入れ替えるには先に常用を quit するか、本物に触らず確かめるなら `ORBE_STATE_DIR` で隔離する（`scripts/sandbox-run.sh start`。手順は `.claude/skills/sandbox-run`）。
 
 `build-app.sh` は `swift build -c release` の後、SwiftPM が `GhosttyKit.zip` を展開した先（`.build/artifacts/<作業場のディレクトリ名の小文字>/GhosttyKit/`）から share とフォントを Orbe.app に同梱する。見つからなければ止まる。
+
+`Orbe.app/Contents/Helpers/OrbeTerminalHost.app` は、[端末ホスト](../spec/terminal/host-process.md)のアプリ。`build-app.sh` が、実行ターゲット `orbe-terminal-host` と `app/terminal-host/` の Info.plist・日英の `InfoPlist.strings` から組み立て、`Orbe.app` と一緒に署名する。公開用の署名をする `release-app.sh` は、端末ホストが入っていないか、署名に誤りがあれば止まる。
 
 ### ビルドチャネル（ORBE_CHANNEL）
 

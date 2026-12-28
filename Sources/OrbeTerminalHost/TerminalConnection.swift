@@ -7,6 +7,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   private static let backlogLimit = 64 * 1024 * 1024
 
   private let server: TerminalHostServer
+  private let lifetime: HostLifetime
   private let queue: DispatchQueue
   private let connection: FramedConnection
   private var terminal: HostedTerminal?
@@ -20,8 +21,9 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   private var exit: ShellExit?
   private var hasSentExit = false
 
-  init(descriptor: Int32, server: TerminalHostServer) {
+  init(descriptor: Int32, server: TerminalHostServer, lifetime: HostLifetime) {
     self.server = server
+    self.lifetime = lifetime
     queue = DispatchQueue(label: "dev.orbe.terminal-connection", qos: .userInitiated)
     connection = FramedConnection(descriptor: descriptor, receiveQueue: queue, sendQueue: queue)
   }
@@ -38,6 +40,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
         onClose: { [self] in
           terminal?.detach(self)
           terminal = nil
+          lifetime.connectionClosed()
         })
       reply(.hello(ghosttyCommit: Self.ghosttyCommit))
     }
@@ -75,6 +78,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .clear: terminal?.clear()
     case .reset: terminal?.reset()
     case .stop: terminal?.stop()
+    case .stopHost: lifetime.stop()
     case .launch, .open, nil:
       reply(.unsupported(kind: frame.kind))
     }

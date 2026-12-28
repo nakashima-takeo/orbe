@@ -2,9 +2,9 @@ import Foundation
 import OrbeTestSupport
 import XCTest
 
-@testable import Orbe
+@testable import OrbePaths
 
-final class StateDirLockTests: OrbeTestCase {
+final class StateDirLockTests: XCTestCase {
   private var directory: URL { TestScratch.caseDir }
   private var lockFile: URL { directory.appendingPathComponent("instance.lock") }
 
@@ -14,7 +14,7 @@ final class StateDirLockTests: OrbeTestCase {
     let other = try XCTUnwrap(lockAsAnotherVersion())
     defer { close(other) }
 
-    guard case .held(let holder) = StateDirLock.acquire(in: directory) else {
+    guard case .held(let holder) = StateDirLock.acquire(.instance, in: directory) else {
       return XCTFail("版の違う Orbe の専有が見えない")
     }
 
@@ -44,12 +44,12 @@ final class StateDirLockTests: OrbeTestCase {
 
   func testDirectoryThatCannotBeLockedIsNotReportedAsHeld() {
     let missing = directory.appendingPathComponent("missing", isDirectory: true)
-    guard case .unavailable = StateDirLock.acquire(in: missing) else {
+    guard case .unavailable = StateDirLock.acquire(.instance, in: missing) else {
       return XCTFail("ロックファイルを作れないことが分からない")
     }
 
     XCTAssertEqual(mkfifo(lockFile.path, 0o600), 0)
-    guard case .unavailable = StateDirLock.acquire(in: directory) else {
+    guard case .unavailable = StateDirLock.acquire(.instance, in: directory) else {
       return XCTFail("ロックに対応しないことが分からない")
     }
   }
@@ -59,7 +59,7 @@ final class StateDirLockTests: OrbeTestCase {
   }
 
   private func acquire() throws -> StateDirLock {
-    let result = StateDirLock.acquire(in: directory)
+    let result = StateDirLock.acquire(.instance, in: directory)
     guard case .acquired(let lock) = result else { throw NotAcquired(result: result) }
     return lock
   }

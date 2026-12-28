@@ -1,5 +1,6 @@
 import AppKit
 import GhosttyKit
+import OrbePaths
 import OrbeTerminalCore
 import OrbeTerminalHost
 import OrbeTerminalWire
@@ -9,14 +10,18 @@ import XCTest
 @testable import Orbe
 
 final class TestTerminalHost {
-  let socketPath = TestScratch.caseDir.appendingPathComponent("host.sock").path
+  let socketPath: String
   private let server: TerminalHostServer
   private var ids: [TerminalID] = []
 
   init(allowedUser: uid_t) throws {
-    server = TerminalHostServer(
-      listener: try UnixSocket.listen(at: socketPath), allowedUser: allowedUser)
-    server.start()
+    let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
+    socketPath = paths.socket
+    server = TerminalHostServer(try HostInstance.start(at: paths), allowedUser: allowedUser)
+    let lifetime = HostLifetime(onStop: {}, onEnd: {})
+    // 接続も端末も無い時間が続くと、新しい接続を受け付けなくなる。テストの間は、使われているものとして数える。
+    _ = lifetime.admitConnection()
+    server.start(lifetime)
   }
 
   func newID() -> TerminalID {

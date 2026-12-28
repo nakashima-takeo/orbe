@@ -20,8 +20,10 @@ Terminal engine (Contents/MacOS/Orbe, Contents/Resources/{ghostty,terminfo})
 --------------------------------------------------------------------------------
 
 * libghostty (Ghostty) — MIT License
-  Orbe's terminal engine, statically linked into Contents/MacOS/Orbe. Parts of
-  Orbe's Swift code are ported from Ghostty's macOS sources. Ghostty's
+  Orbe's terminal engine, statically linked into Contents/MacOS/Orbe. Its
+  part that runs without a screen, libghostty-vt, is also statically linked
+  into Contents/Helpers/OrbeTerminalHost.app. Parts of Orbe's Swift code are
+  ported from Ghostty's macOS sources. Ghostty's
   terminfo database and shell integration scripts are bundled under
   Contents/Resources. The shell integration scripts follow the license stated
   in each file's header; some are derived from kitty and are under
