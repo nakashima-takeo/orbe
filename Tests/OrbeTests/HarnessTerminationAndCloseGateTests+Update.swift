@@ -1,4 +1,6 @@
 import AppKit
+import OrbeTerminalCore
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -29,6 +31,41 @@ extension HarnessTerminationAndCloseGateTests {
     pumpMain(until: { !replies.isEmpty }, "終了が確定する")
     XCTAssertEqual(ends, ["leave"])
     XCTAssertEqual(decisions, [true])
+  }
+
+  func testWorkWaitingForTheTabsDoesNotBeginWhenTheyAreLeftForAnUpdate() throws {
+    let host = try FakeTerminalHost()
+    addTeardownBlock { host.stop() }
+    host.answersList = false
+    let link = MainActor.assumeIsolated {
+      TerminalHostLink(host.paths) { _ throws(TerminalHostLink.ConnectFailure) in
+        throw .notBundled
+      }
+    }
+    let terminals = HostTerminals(host.paths, link: link)
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
+      terminals: terminals)
+    defer { wc.finalizeHarnessForTermination() }
+    var hasBegun = false
+    wc.whenListed { hasBegun = true }
+    terminals.start()
+    pumpMain(until: { host.requests.contains(.listTerminals) }, "一覧を求める")
+    let running = RunningTerminal(
+      id: TerminalID(1), title: nil, workingDirectory: repo.root, kept: nil)
+    host.peers.last?.send(.listedTerminal(running), .terminalListEnd)
+    pumpMain(until: { host.terminals.count == 1 }, "つなぎ直しを頼む")
+    XCTAssertFalse(hasBegun, "タブが追いつく前に始めている")
+    let delegate = AppDelegate.failingOnConfirmation()
+    delegate.replyToShouldTerminate = { _ in }
+
+    XCTAssertEqual(
+      delegate.handleShouldTerminate(for: .update, windowController: wc, jobRunner: nil),
+      .terminateLater)
+    pumpMain(until: { delegate.terminationState == .readyToTerminate }, "端末から離れ終わる")
+    nextTurn()
+
+    XCTAssertFalse(hasBegun)
   }
 
   func testOnlyOneQuitForAnUpdateIsAskedAtATimeAndItCanBeAskedAgain() throws {

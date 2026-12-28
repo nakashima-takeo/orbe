@@ -13,6 +13,7 @@ final class TabTerminalsFake: TabTerminals {
   var statusOnEnteringWindow: TerminalStatus?
   var showsScreen = false
   private(set) var made: [TabTerminalFake] = []
+  private var onCaughtUp: (() -> Void)?
 
   func makeTerminal(for tabId: Int) -> any TabTerminal {
     let terminal = TabTerminalFake(tabId: tabId)
@@ -22,7 +23,13 @@ final class TabTerminalsFake: TabTerminals {
     return terminal
   }
 
-  func whenCaughtUp(_ body: @escaping () -> Void) { body() }
+  func whenCaughtUp(_ body: @escaping () -> Void) { onCaughtUp = body }
+
+  func finishCatchingUp() {
+    let body = onCaughtUp
+    onCaughtUp = nil
+    body?()
+  }
 
   func finishListing(_ running: [RunningTerminal] = []) {
     isListing = false

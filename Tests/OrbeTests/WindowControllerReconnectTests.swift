@@ -295,27 +295,56 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     XCTAssertTrue(terminal(2)?.view === view)
   }
 
-  func testWorkWaitingForTheListBeginsOnce() throws {
+  func testOnlyAPromptIsRefusedUntilTheTabCatchesUp() throws {
+    let wc = try open([.terminal(cwd: "/tmp", id: 1)])
+    tabTerminals.finishListing([try running(1)])
+    let terminal = try XCTUnwrap(terminal(1))
+    let wire = ControlWire(target: nil)
+    ControlServer.shared.target = wc
+    defer { wire.teardown() }
+    let prompt: [String: Any] = ["tabId": 1, "text": "hi", "timeoutMs": 10]
+    let enter = TabTerminalFake.Input.key(ControlKey.enter)
+
+    terminal.isCatchingUp = true
+    let refusal = wire.request(id: 1, method: "prompt_agent", params: prompt)?["error"]
+    _ = wire.request(id: 2, method: "send_text", params: ["tabId": 1, "text": "ls"])
+    _ = wire.request(id: 3, method: "send_key", params: ["tabId": 1, "key": "enter"])
+    XCTAssertEqual((refusal as? [String: Any])?["code"] as? Int, -32000)
+    XCTAssertEqual(terminal.inputs, [.text("ls"), enter])
+
+    terminal.isCatchingUp = false
+    _ = wire.request(id: 4, method: "prompt_agent", params: prompt)
+    XCTAssertEqual(terminal.inputs.dropFirst(2), [.text("hi"), enter])
+  }
+
+  func testWorkWaitingForTheListBeginsOnceTheTabsCatchUp() throws {
     let wc = try open([.terminal(cwd: "/tmp", id: 1)])
     var begun: [Int] = []
     wc.whenListed { begun.append(self.tabTerminals.made[0].reconnections.count) }
     XCTAssertEqual(begun, [])
 
     tabTerminals.finishListing([try running(1)])
+    XCTAssertEqual(begun, [], "タブが追いつく前に始めている")
+    tabTerminals.finishCatchingUp()
     tabTerminals.finishListing()
+    tabTerminals.finishCatchingUp()
 
     XCTAssertEqual(begun, [1], "つなぎ直しを頼んだ後に、1 回だけ始める")
   }
 
   func testWorkWaitingForTheListDoesNotBeginAfterQuittingStarts() throws {
-    let wc = try open([.terminal(cwd: "/tmp", id: 1)])
-    var hasBegun = false
-    wc.whenListed { hasBegun = true }
+    for isListed in [false, true] {
+      let wc = try open([.terminal(cwd: "/tmp", id: 1)])
+      var hasBegun = false
+      wc.whenListed { hasBegun = true }
 
-    wc.beginTerminationGuard()
-    tabTerminals.finishListing()
+      if isListed { tabTerminals.finishListing() }
+      wc.beginTerminationGuard()
+      if !isListed { tabTerminals.finishListing() }
+      tabTerminals.finishCatchingUp()
 
-    XCTAssertFalse(hasBegun)
+      XCTAssertFalse(hasBegun, "一覧が届いた後に終了を始める: \(isListed)")
+    }
   }
 }
 
