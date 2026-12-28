@@ -31,12 +31,14 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
   }
 
   private func screen(
-    responseLimit: DispatchTimeInterval = .seconds(10),
+    responseLimit: DispatchTimeInterval = .seconds(10), repeatLimit: Duration = .seconds(60),
     launch: @escaping TerminalHostLink.Launch = { _ throws(Failure) in throw .notBundled }
   ) -> Screen {
     let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
     let link = TerminalHostLink(paths, launch: launch)
-    return Screen(link, HostTerminals(paths, link: link, responseLimit: responseLimit))
+    return Screen(
+      link,
+      HostTerminals(paths, link: link, responseLimit: responseLimit, repeatLimit: repeatLimit))
   }
 
   private func connect(_ screen: Screen) {
@@ -164,6 +166,17 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     relaunched.send(.attached)
     pumpMain(until: { relaunched.input.contains("new") }, "開き直した後の入力が届く")
     XCTAssertEqual(relaunched.input, "new\r", "停止する前の入力が実行される")
+  }
+
+  func testACrashLongAfterTheLastOneIsReopenedAgain() throws {
+    let host = try fakeHost()
+    let screen = screen(repeatLimit: .zero)
+    connect(screen)
+
+    for listings in 2...3 {
+      host.crash()
+      pumpMain(until: { screen.listings == listings }, "\(screen.terminals.hostState)")
+    }
   }
 
   func testTheResponseLimitStartsOverWhenTheTerminalIsAttached() throws {

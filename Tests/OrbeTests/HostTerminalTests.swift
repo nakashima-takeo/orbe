@@ -83,6 +83,29 @@ final class HostTerminalTests: OrbeTestCase {
     XCTAssertEqual(lines, "started\ntyped\n")
   }
 
+  func testTheHostLearnsWhichTabAShellBelongsToWithoutAnsweringTheLaunch() throws {
+    let host = try FakeTerminalHost()
+    addTeardownBlock { host.stop() }
+    let tab = TabState.terminal(cwd: "/tmp", id: 1)
+    let file = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: 0,
+      workspaces: [WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [tab])])
+    try JSONEncoder().encode(file).write(to: workspacesFile())
+
+    let wc = WindowController(window: OrbeWindowFake(), terminals: terminals())
+
+    var kept: [Data] = []
+    pumpMain(
+      until: {
+        kept = host.terminals.flatMap(\.requests).compactMap { request in
+          if case .keep(let value) = request { return value }
+          return nil
+        }
+        return !kept.isEmpty
+      }, "起動の応答を待たずに、どのタブのシェルかを表す値が届く")
+    XCTAssertEqual(kept.map { KeptTab($0).tabId }, [wc.current.selectedTab?.id])
+  }
+
   func testClosingATerminalBeforeItReconnectsEndsItsShell() throws {
     let host = try startTerminalHost()
     let id = host.newID()
