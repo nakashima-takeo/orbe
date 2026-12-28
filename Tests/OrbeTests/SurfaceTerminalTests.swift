@@ -1,5 +1,5 @@
+import AppKit
 import Darwin
-import Foundation
 import OrbeTestSupport
 import XCTest
 
@@ -13,21 +13,39 @@ final class SurfaceTerminalTests: OrbeTestCase {
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
   }
 
-  private func openShell() throws -> (controller: WindowController, tabId: Int) {
+  private func openWindow(appearance: NSAppearance.Name? = nil) throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
       workspaces: [WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [])])
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    let wc = WindowController()
-    let tabId = try wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil, openedByJob: false)
-      .get()
-    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let window = OrbeWindow()
+    window.appearance = appearance.flatMap(NSAppearance.init(named:))
+    return WindowController(window: window)
+  }
+
+  private func openTab(command: String? = nil, in wc: WindowController) throws -> WorkspaceTab {
+    let tabId = try wc.controlSpawn(
+      workspaceId: nil, cwd: nil, command: command, openedByJob: false
+    ).get()
+    return try XCTUnwrap(wc.controlResolveTab(tabId))
+  }
+
+  private func openShell(in wc: WindowController) throws -> WorkspaceTab {
+    let tab = try openTab(in: wc)
     pumpMain(
-      until: {
-        !tab.screenText(scrollback: false)
-          .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      }, timeout: ControlProcess.tabSettleTimeout, "シェルがプロンプトを出す")
-    return (wc, tabId)
+      until: { !lastLine(of: tab).isEmpty }, timeout: ControlProcess.tabSettleTimeout,
+      "シェルがプロンプトを出す")
+    return tab
+  }
+
+  private func openShell() throws -> (controller: WindowController, tabId: Int) {
+    let wc = try openWindow()
+    return (wc, try openShell(in: wc).id)
+  }
+
+  private func lastLine(of tab: WorkspaceTab) -> String {
+    tab.screenText(scrollback: true).split(whereSeparator: \.isNewline)
+      .map { $0.trimmingCharacters(in: .whitespaces) }.last { !$0.isEmpty } ?? ""
   }
 
   private func run(_ command: String, inTab tabId: Int, of wc: WindowController) throws {
@@ -91,5 +109,104 @@ final class SurfaceTerminalTests: OrbeTestCase {
     let hasEnded = waitUntil(ControlProcess.tabSettleTimeout) { kill(pid, 0) != 0 }
     XCTAssertTrue(hasEnded, "タブを閉じた後に、シェルが残っている")
     if !hasEnded { kill(pid, SIGKILL) }
+  }
+
+  func testATabWhoseCommandEndedStaysUntilAKeyIsPressed() throws {
+    let untilTimeout = Int(ControlProcess.tabSettleTimeout * 1000)
+    try assertStaysUntilAKeyIsPressed(
+      afterRunning: "/usr/bin/true", under: "abnormal-command-exit-runtime = \(untilTimeout)")
+    try assertStaysUntilAKeyIsPressed(
+      afterRunning: "/bin/sleep \(Self.secondsBeyondLaunchFailure)",
+      under: "wait-after-command = true")
+  }
+
+  private func assertStaysUntilAKeyIsPressed(
+    afterRunning command: String, under setting: String,
+    file: StaticString = #filePath, line: UInt = #line
+  ) throws {
+    try useUserConfig(setting)
+    let wc = try openWindow(appearance: .darkAqua)
+    let tab = try openTab(command: command, in: wc)
+    pumpMain(
+      until: { tab.screenText(scrollback: false).contains("Press any key") },
+      timeout: ControlProcess.tabSettleTimeout, "\(setting): 終了の案内が出る", file: file, line: line)
+    nextTurn()
+    XCTAssertNotNil(
+      wc.controlResolveTab(tab.id), "\(setting): 打鍵の前にタブが閉じた", file: file, line: line)
+
+    PhysicalKey.a.type(into: try XCTUnwrap(tab.surface))
+
+    pumpMain(
+      until: { wc.controlResolveTab(tab.id) == nil }, "\(setting): 打鍵でタブが閉じる",
+      file: file, line: line)
+  }
+
+  func testATitleInTheSettingsIsKeptOverTheProgramsTitleUntilAKeyBindingGivesAnother() throws {
+    try useUserConfig("title = pinned\nkeybind = a=set_surface_title:given by key\n")
+    let (wc, tabId) = try openShell()
+    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let folder = TestScratch.caseDir.path
+
+    try run(
+      #"printf '\033]2;from the program\007\033]7;file://localhost\#(folder)\007'"#,
+      inTab: tabId, of: wc)
+
+    pumpMain(until: { tab.cwd == folder }, "プログラムからの知らせが届く")
+    XCTAssertEqual(tab.reportedTitle, "pinned")
+
+    PhysicalKey.a.type(into: try XCTUnwrap(tab.surface))
+
+    pumpMain(
+      until: { tab.reportedTitle == "given by key" }, "キー割り当てで付けたタイトルになる: \(tab.reportedTitle)")
+  }
+
+  func testATitleGivenByAKeyBindingIsReplacedByTheProgramsNextTitle() throws {
+    try useUserConfig(
+      "keybind = a=set_surface_title:given to surface\nkeybind = shift+a=set_tab_title:given to tab\n"
+    )
+    let (wc, tabId) = try openShell()
+    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+
+    for (key, given) in [(PhysicalKey.a, "given to surface"), (.shiftA, "given to tab")] {
+      key.type(into: try XCTUnwrap(tab.surface))
+      pumpMain(
+        until: { tab.reportedTitle == given }, "キー割り当てで \(given) になる: \(tab.reportedTitle)")
+
+      let next = "after \(given)"
+      try run(#"printf '\033]2;\#(next)\007'"#, inTab: tabId, of: wc)
+      pumpMain(
+        until: { tab.reportedTitle == next }, "プログラムの次のタイトルになる: \(tab.reportedTitle)")
+    }
+  }
+
+  func testClearingTheScreenByShortcutAlsoDiscardsTheHistory() throws {
+    let (wc, tabId) = try openShell()
+    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let prompt = lastLine(of: tab)
+    try run(
+      #"i=0; while [ $i -lt 200 ]; do echo "old $i"; i=$((i+1)); done"#, inTab: tabId, of: wc)
+    pumpMain(
+      until: {
+        tab.screenText(scrollback: true).contains("old 199") && lastLine(of: tab) == prompt
+      }, "行を出し終える")
+    XCTAssertTrue(tab.screenText(scrollback: true).contains("old 0"), "前提: 流れた行が履歴に残っている")
+
+    PhysicalKey.commandK.type(into: try XCTUnwrap(tab.surface))
+
+    pumpMain(until: { !tab.screenText(scrollback: true).contains("old") }, "履歴ごと消える")
+  }
+
+  func testResettingTheTerminalMakesGarbledOutputReadableAgain() throws {
+    try useUserConfig("keybind = a=reset")
+    let (wc, tabId) = try openShell()
+    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+    try run(#"printf '\033(0'"#, inTab: tabId, of: wc)
+    try run("echo a", inTab: tabId, of: wc)
+    pumpMain(until: { tab.screenText(scrollback: false).contains("▒") }, "前提: 文字が罫線素片に化ける")
+
+    PhysicalKey.a.type(into: try XCTUnwrap(tab.surface))
+    try run("echo readable", inTab: tabId, of: wc)
+
+    pumpMain(until: { tab.screenText(scrollback: false).contains("readable") }, "初期化した後の出力が読める")
   }
 }
