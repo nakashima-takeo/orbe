@@ -1,0 +1,260 @@
+import Foundation
+import OrbePtySpawn
+import OrbeTerminalCore
+
+public struct ShellExit: Equatable, Sendable {
+  public enum Status: Equatable, Sendable {
+    case code(Int32)
+    case signal(Int32)
+
+    init(waitStatus: Int32) {
+      let signal = waitStatus & 0x7f
+      self = signal == 0 ? .code((waitStatus >> 8) & 0xff) : .signal(signal)
+    }
+  }
+
+  public let status: Status
+  public let runtime: Duration
+}
+
+struct RunningShell {
+  let pty: Int32
+  let pid: pid_t
+  let startedAt: SuspendingClock.Instant
+
+  static func launch(_ launch: ShellLaunch, size: TerminalSize) throws(POSIXError) -> RunningShell {
+    let hasNul =
+      (launch.arguments + launch.environment).contains { $0.contains(0) }
+      || launch.workingDirectory?.utf8.contains(0) == true
+    guard !launch.arguments.isEmpty, !hasNul else { throw POSIXError(.EINVAL) }
+    var size = winsize(size)
+    var pty: Int32 = -1
+    let startedAt = SuspendingClock.now
+    let (pid, failure) = withCStrings(launch.arguments) { arguments in
+      withCStrings(launch.environment) { environment in
+        (orbe_pty_spawn(&size, arguments, environment, launch.workingDirectory, &pty), errno)
+      }
+    }
+    guard pid > 0 else { throw POSIXError(POSIXErrorCode(rawValue: failure) ?? .EIO) }
+    return RunningShell(pty: pty, pid: pid, startedAt: startedAt)
+  }
+
+  private static func withCStrings<Result>(
+    _ strings: [[UInt8]], _ body: (UnsafePointer<UnsafeMutablePointer<CChar>?>) -> Result
+  ) -> Result {
+    let copies = strings.map { bytes in
+      (bytes + [0]).withUnsafeBytes { strdup($0.bindMemory(to: CChar.self).baseAddress!) }
+    }
+    defer { copies.forEach { free($0) } }
+    return body(copies + [nil])
+  }
+}
+
+final class PtyProcess: @unchecked Sendable {
+  private struct Unwritten {
+    var bytes: ArraySlice<UInt8>
+    let isReply: Bool
+  }
+
+  private static let retryInterval = DispatchTimeInterval.milliseconds(10)
+  private static let readSize = 64 * 1024
+  private static let unwrittenReplyLimit = 1024 * 1024
+
+  private let shell: RunningShell
+  private let queue: DispatchQueue
+  private let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: readSize, alignment: 1)
+  private let openSources = DispatchGroup()
+  private var reader: DispatchSourceRead?
+  private var writer: DispatchSourceWrite?
+  private var watcher: DispatchSourceProcess?
+  private var unwritten: [Unwritten] = []
+  private var unwrittenReplySize = 0
+  private var isHoldingWrites = false
+  private var isStopping = false
+  private var shellExit: ShellExit?
+  private var onOutput: ((UnsafeRawBufferPointer) -> Void)?
+  private var onExit: ((ShellExit) -> Void)?
+
+  init(_ shell: RunningShell, queue: DispatchQueue) {
+    self.shell = shell
+    self.queue = queue
+    _ = fcntl(shell.pty, F_SETFL, fcntl(shell.pty, F_GETFL) | O_NONBLOCK)
+  }
+
+  deinit {
+    buffer.deallocate()
+  }
+
+  func begin(
+    onOutput: @escaping (UnsafeRawBufferPointer) -> Void,
+    onExit: @escaping (ShellExit) -> Void
+  ) {
+    self.onOutput = onOutput
+    self.onExit = onExit
+    let reader = DispatchSource.makeReadSource(fileDescriptor: shell.pty, queue: queue)
+    self.reader = reader
+    observePty(reader) { [self] in readOutput() }
+    let watcher = DispatchSource.makeProcessSource(
+      identifier: shell.pid, eventMask: .exit, queue: queue)
+    self.watcher = watcher
+    watcher.setEventHandler { [self] in waitUntilReaped() }
+    watcher.resume()
+  }
+
+  var isReadingPassword: Bool {
+    var attributes = termios()
+    guard shellExit == nil, tcgetattr(shell.pty, &attributes) == 0 else { return false }
+    return attributes.c_lflag & tcflag_t(ICANON) != 0 && attributes.c_lflag & tcflag_t(ECHO) == 0
+  }
+
+  func resize(_ size: TerminalSize) {
+    guard shellExit == nil else { return }
+    var size = winsize(size)
+    _ = ioctl(shell.pty, TIOCSWINSZ, &size)
+  }
+
+  func holdingWrites(_ body: () throws -> Void) rethrows {
+    isHoldingWrites = true
+    defer {
+      isHoldingWrites = false
+      if writer == nil { flush() }
+    }
+    try body()
+  }
+
+  func write(_ input: [UInt8]) {
+    enqueue(input, isReply: false)
+  }
+
+  func reply(_ reply: [UInt8]) {
+    guard unwrittenReplySize + reply.count <= Self.unwrittenReplyLimit else { return }
+    enqueue(reply, isReply: true)
+  }
+
+  func stop() {
+    guard !isStopping else { return }
+    isStopping = true
+    hangUp()
+  }
+
+  private func observePty(_ source: any DispatchSourceProtocol, _ handler: @escaping () -> Void) {
+    openSources.enter()
+    source.setEventHandler(handler: handler)
+    source.setCancelHandler { [openSources] in openSources.leave() }
+    source.resume()
+  }
+
+  private func readOutput() {
+    var count = 0
+    var hasEnded = false
+    while count < buffer.count {
+      let result = read(shell.pty, buffer.baseAddress! + count, buffer.count - count)
+      if result > 0 {
+        count += result
+      } else if result == 0 || errno != EINTR {
+        hasEnded = result == 0 || errno != EAGAIN
+        break
+      }
+    }
+    if count > 0 { onOutput?(UnsafeRawBufferPointer(rebasing: buffer[..<count])) }
+    if hasEnded {
+      reader?.cancel()
+      reader = nil
+      finishIfEnded()
+    }
+  }
+
+  private func enqueue(_ bytes: [UInt8], isReply: Bool) {
+    guard shellExit == nil, !bytes.isEmpty else { return }
+    if unwritten.last?.isReply == isReply {
+      unwritten[unwritten.endIndex - 1].bytes += bytes
+    } else {
+      unwritten.append(Unwritten(bytes: bytes[...], isReply: isReply))
+    }
+    if isReply { unwrittenReplySize += bytes.count }
+    if writer == nil, !isHoldingWrites { flush() }
+  }
+
+  private func flush() {
+    while let next = unwritten.first {
+      let result = next.bytes.withUnsafeBytes { Darwin.write(shell.pty, $0.baseAddress, $0.count) }
+      if result > 0 {
+        removeWritten(result)
+      } else if errno == EAGAIN {
+        return waitUntilWritable()
+      } else if errno != EINTR {
+        break
+      }
+    }
+    endWriting()
+  }
+
+  private func removeWritten(_ count: Int) {
+    if unwritten[0].isReply { unwrittenReplySize -= count }
+    unwritten[0].bytes.removeFirst(count)
+    if unwritten[0].bytes.isEmpty { unwritten.removeFirst() }
+  }
+
+  private func waitUntilWritable() {
+    guard writer == nil else { return }
+    let writer = DispatchSource.makeWriteSource(fileDescriptor: shell.pty, queue: queue)
+    self.writer = writer
+    observePty(writer) { [self] in flush() }
+  }
+
+  private func endWriting() {
+    unwritten = []
+    unwrittenReplySize = 0
+    writer?.cancel()
+    writer = nil
+  }
+
+  private func hangUp() {
+    guard shellExit == nil else { return }
+    let group = getpgid(shell.pid)
+    // setsid を呼ぶ前の子は、このプロセスと同じグループにいる。
+    if group > 0, group != getpgrp() { killpg(group, SIGHUP) }
+    reap()
+    retry { [self] in hangUp() }
+  }
+
+  private func waitUntilReaped() {
+    reap()
+    retry { [self] in waitUntilReaped() }
+  }
+
+  private func retry(_ body: @escaping @Sendable () -> Void) {
+    guard shellExit == nil else { return }
+    queue.asyncAfter(deadline: .now() + Self.retryInterval, execute: body)
+  }
+
+  private func reap() {
+    var status: Int32 = 0
+    guard shellExit == nil, waitpid(shell.pid, &status, WNOHANG) == shell.pid else { return }
+    shellExit = ShellExit(
+      status: .init(waitStatus: status), runtime: shell.startedAt.duration(to: .now))
+    watcher?.cancel()
+    watcher = nil
+    endWriting()
+    finishIfEnded()
+  }
+
+  private func finishIfEnded() {
+    guard let shellExit, reader == nil else { return }
+    openSources.notify(queue: queue) { [self] in
+      close(shell.pty)
+      onExit?(shellExit)
+      onOutput = nil
+      onExit = nil
+    }
+  }
+}
+
+extension winsize {
+  fileprivate init(_ size: TerminalSize) {
+    self.init(
+      ws_row: size.rows, ws_col: size.columns,
+      ws_xpixel: UInt16(clamping: UInt64(size.columns) * UInt64(size.cellWidth)),
+      ws_ypixel: UInt16(clamping: UInt64(size.rows) * UInt64(size.cellHeight)))
+  }
+}

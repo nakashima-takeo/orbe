@@ -36,7 +36,7 @@ sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
 - libghostty は alpha・API 非安定のため、**main 追従ではなく固定 SHA で pin**。アップグレード時はヘッダの型差分を確認。
 - 配布物は、1 回のビルドから作る 2 つの zip（ReleaseFast・arm64）。どちらも配布物自身の帰属表記（`NOTICE`・`licenses/`）を持つ。焼き方は fork の `orbe/build.sh` が持つ。
   - `GhosttyKit.zip`: `GhosttyKit.xcframework`、`share/{ghostty,terminfo}`、`fonts/`（JetBrains Mono Nerd Font 4 本）。`Orbe` 本体がリンクし、`.app` に同梱する。
-  - `GhosttyVt.zip`: `GhosttyVt.xcframework`。`OrbeTests` だけがリンクする。
+  - `GhosttyVt.zip`: `GhosttyVt.xcframework`。`OrbeTerminalHost` と `OrbeTests` がリンクする。
 - 改造は、元にした上流の版ごとのブランチ（上流 1.4.0 なら `external-pty/1.4.0`）に、機能ごとのコミットで積む。fork の `main` には改造を入れない。`main` が上流と違うのは、配布物を作る仕組み（`orbe/` と workflow）だけ。
 - `Package.swift` は、配布物の checksum（手元の zip なら path）を、全ターゲットのコンパイル引数に入れる——直接 import しないターゲットも配布物のモジュールを読むので、1 つでも抜けると、pin を変えた後に前の配布物のヘッダーで動き、メモリを壊すことがあるため。
 - pin を進める:
