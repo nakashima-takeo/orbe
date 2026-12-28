@@ -127,10 +127,11 @@ enum HarnessPromptTemplate {
   private static let listModelsSection = """
     ## ListModels
 
-    各 CLI（`claude`・`codex`・`agy`）の利用可否、選べるモデル ID、利用枠の残量と温存状態、フォールバックの切替条件を JSON で返します。
+    各 CLI（`claude`・`codex`・`agy`）の利用可否、選べるモデル ID、モデルごとに選べる effort（推論の深さ）、利用枠の残量と温存状態、フォールバックの切替条件を JSON で返します。
 
     - `cli` を指定すると 1 つの CLI に絞ります。
-    - `refresh` に `true` を指定するとモデル一覧と利用枠を取り直します。省略時は未取得のモデル一覧と期限切れの利用枠だけを取得します。
+    - モデルの `efforts` は選べる effort の値です。空の配列は effort を変えられないモデルであることを、項目がないことは候補が未取得であることを示します。
+    - `refresh` に `true` を指定するとモデル一覧・effort の候補・利用枠を取り直します。省略時は未取得のモデル一覧・effort の候補と期限切れの利用枠だけを取得します。
     - `Agent` で優先したい `cli` や `model` を指定する前の確認に使用してください。
     """
 

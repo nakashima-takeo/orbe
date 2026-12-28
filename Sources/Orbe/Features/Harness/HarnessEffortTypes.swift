@@ -30,6 +30,8 @@ struct HarnessEffortCandidates: Equatable, Sendable {
     self.isFetched = isFetched
     self.recommended = recommended.flatMap { options.option($0)?.value }
   }
+
+  var fetchedOptions: [HarnessEffortOption]? { isFetched ? options : nil }
 }
 
 struct HarnessReportedEffort: Equatable, Sendable {

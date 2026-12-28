@@ -11,6 +11,7 @@ enum HarnessModelProbeCondition: Equatable, Sendable {
   case always
   case modelsMissing
   case effortsMissing(model: String)
+  case modelsOrEffortsMissing
 }
 
 enum HarnessModelProbeResult: Equatable, Sendable {
@@ -130,6 +131,9 @@ final class HarnessModelProbeStore {
       !hasLiveModels(kind) && cachedModelChoice(kind)?.options.isEmpty != false
     case .effortsMissing(let model):
       effortCatalog.candidates(for: kind, model: model)?.isFetched != true
+    case .modelsOrEffortsMissing:
+      needsProbe(for: kind, condition: .modelsMissing)
+        || !effortCatalog.hasFetchedCandidates(for: kind)
     }
   }
 

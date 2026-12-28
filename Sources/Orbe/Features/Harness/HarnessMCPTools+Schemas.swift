@@ -75,8 +75,9 @@ extension HarnessMCPToolRegistry {
     .object([
       "name": .string(listModelsToolName),
       "description": .string(
-        "各 CLI（claude・codex・agy）の利用可否・選べるモデル・利用枠の残量を JSON で返します。"
-          + "モデル一覧が未取得の CLI は取得してから返します。"
+        "各 CLI（claude・codex・agy）の利用可否・選べるモデル・モデルごとに選べる effort・利用枠の残量を JSON で返します。"
+          + "モデル一覧か effort の候補が未取得の CLI については、取得してから返します。"
+          + "モデルの efforts は選べる effort の値です。空の配列は effort を変えられないモデルであることを、項目がないことは候補が未取得であることを示します。"
       ),
       "inputSchema": .object([
         "type": .string("object"),
@@ -85,7 +86,7 @@ extension HarnessMCPToolRegistry {
           "refresh": .object([
             "type": .string("boolean"),
             "description": .string(
-              "true ならモデル一覧と利用枠を取り直します。省略時は未取得のモデル一覧と期限切れの利用枠だけを取得します。"
+              "true ならモデル一覧・effort の候補・利用枠を取り直します。省略時は未取得のモデル一覧・effort の候補と期限切れの利用枠だけを取得します。"
             ),
           ]),
         ]),

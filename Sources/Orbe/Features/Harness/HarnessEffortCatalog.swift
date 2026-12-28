@@ -17,6 +17,10 @@ final class HarnessEffortCatalog {
     candidates[kind]?[model]
   }
 
+  func hasFetchedCandidates(for kind: HarnessAgentKind) -> Bool {
+    candidates[kind]?.values.contains(where: \.isFetched) ?? false
+  }
+
   func openingEffort(for kind: HarnessAgentKind) -> String? {
     openingEfforts[kind]
   }
