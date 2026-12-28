@@ -13,7 +13,8 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
   func makeContext(
     store: HarnessConfigStore,
     resolveModelOptions:
-      @escaping (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions = { _ in .empty }
+      @escaping (HarnessAgentKind) -> HarnessModelCatalogResolvedOptions = { _ in .empty },
+    modelProbeStore: HarnessModelProbeStore? = nil
   ) -> HarnessSettingsContext {
     HarnessSettingsContext(
       configStore: store,
@@ -23,7 +24,7 @@ final class SettingsPaletteHarnessFallbackTests: OrbeTestCase {
       userRoot: TestScratch.caseDir.appendingPathComponent("fallback-user", isDirectory: true),
       scheduleDebounce: { _, _ in {} },
       copyToClipboard: { _ in },
-      resolveModelOptions: resolveModelOptions)
+      resolveModelOptions: resolveModelOptions, modelProbeStore: modelProbeStore)
   }
 
   func makePalette(

@@ -58,7 +58,9 @@ extension SettingsPaletteHarnessFallbackTests {
     let store = HarnessConfigStore.open()
     defer { store.close() }
     try store.setGlobalFallbackPriority([opus, gpt])
-    let context = makeContext(store: store)
+    let context = makeContext(
+      store: store,
+      modelProbeStore: HarnessModelProbeStore(provider: StubHarnessModelProbeProvider()))
     wirePolicySignals(store, context)
     let palette = open(context: context)
     let render = palette.render
