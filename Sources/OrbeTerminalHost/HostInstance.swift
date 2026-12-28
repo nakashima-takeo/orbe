@@ -12,14 +12,17 @@ public final class HostInstance: Sendable {
   private static let retryInterval: useconds_t = 10_000
 
   public let listener: Int32
+  let reportListener: Int32?
   let executable: String?
   let paths: TerminalHostPaths
   let lock: StateDirLock
 
   private init(
-    listener: Int32, executable: String?, paths: TerminalHostPaths, lock: StateDirLock
+    listener: Int32, reportListener: Int32?, executable: String?, paths: TerminalHostPaths,
+    lock: StateDirLock
   ) {
     self.listener = listener
+    self.reportListener = reportListener
     self.executable = executable
     self.paths = paths
     self.lock = lock
@@ -29,29 +32,51 @@ public final class HostInstance: Sendable {
     resuming handover: Handover, at paths: TerminalHostPaths, executable: String?
   ) {
     self.init(
-      listener: handover.listener, executable: executable, paths: paths,
-      lock: StateDirLock(fd: handover.lock))
+      listener: handover.listener,
+      reportListener: handover.reportListener ?? Self.openMissingReportListener(at: paths),
+      executable: executable, paths: paths, lock: StateDirLock(fd: handover.lock))
   }
 
   public static func start(
     at paths: TerminalHostPaths, executable: String?
   ) throws(StartFailure) -> HostInstance {
     let lock = try waitForLock(in: paths.stateDirectory)
-    unlink(paths.socket)
-    do {
-      return HostInstance(
-        listener: try UnixSocket.listen(at: paths.socket), executable: executable, paths: paths,
-        lock: lock)
-    } catch {
-      throw .unavailable(
-        "listen \(paths.socket): \(String(cString: strerror(error.code.rawValue)))")
-    }
+    // host.sock は最後に開く。画面側は、つながった時点で、端末ホストの準備が済んだとみなす。
+    let reportListener = try listen(at: paths.reportSocket)
+    return HostInstance(
+      listener: try listen(at: paths.socket), reportListener: reportListener,
+      executable: executable, paths: paths, lock: lock)
   }
 
   public func close() {
     // ロックはここで外さず、プロセスの終了に任せる。先に外すと、次の端末ホストが開いたソケットを消すことがある。
     unlink(paths.socket)
     Darwin.close(listener)
+  }
+
+  func closeReportListener() {
+    guard let reportListener else { return }
+    unlink(paths.reportSocket)
+    Darwin.close(reportListener)
+  }
+
+  private static func listen(at path: String) throws(StartFailure) -> Int32 {
+    unlink(path)
+    do {
+      return try UnixSocket.listen(at: path)
+    } catch {
+      throw .unavailable("listen \(path): \(String(cString: strerror(error.code.rawValue)))")
+    }
+  }
+
+  // 入れ替わった後に終わると、すべてのシェルが止まるので、開けなくても続ける。
+  private static func openMissingReportListener(at paths: TerminalHostPaths) -> Int32? {
+    do {
+      return try listen(at: paths.reportSocket)
+    } catch {
+      NSLog("%@", "[terminal-host] agent reports are unavailable: \(error)")
+      return nil
+    }
   }
 
   private static func waitForLock(in directory: URL) throws(StartFailure) -> StateDirLock {

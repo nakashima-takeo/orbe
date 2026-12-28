@@ -28,6 +28,14 @@ final class HostConnectionTests: OrbeTestCase {
     XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o600)
   }
 
+  func testAHostOfAnotherUserIsNotConnectedTo() {
+    let socketOfSystemUser = "/var/run/mDNSResponder"
+
+    XCTAssertThrowsError(try UnixSocket.connect(to: socketOfSystemUser)) { error in
+      XCTAssertEqual((error as? POSIXError)?.code, .EPERM)
+    }
+  }
+
   func testARequestTheHostCannotReadIsAnsweredAndTheConnectionContinues() throws {
     let host = try startTerminalHost()
     let id = host.newID()
@@ -80,6 +88,37 @@ final class HostConnectionTests: OrbeTestCase {
       second.refusals, [.idInUse, .launchFailed(errno: EINVAL), .terminalNotFound])
     pumpMain(until: { first.isClosed }, "引き継がれた接続が閉じる")
     XCTAssertEqual(first.exits, [])
+  }
+
+  func testAValueGivenBeforeTheLaunchStaysWithTheShellWhenTheScreenIsLostBeforeTheReply() throws {
+    let host = try startTerminalHost()
+    let relay = try relay(to: host, commit: nil)
+    let screen = connectedScreen(relay.screenEnd)
+    let value = Data("value".utf8)
+    relay.hold()
+    screen.connection.keep(value)
+    try screen.launch(.sh("exec cat"), as: host.newID())
+    pumpMain(until: { relay.requests.contains(.keep(value)) }, "起動の応答を待たずに、値を送る")
+    XCTAssertEqual(screen.events, [], "前提: 起動の応答が届いていない")
+
+    relay.close()
+
+    var terminals: [RunningTerminal] = []
+    let isKept = try waitUntil {
+      terminals = try runningTerminals(of: host)
+      return terminals.map(\.kept) == [value]
+    }
+    XCTAssertTrue(isKept, "動いている端末: \(terminals)")
+  }
+
+  private func runningTerminals(of host: TestTerminalHost) throws -> [RunningTerminal] {
+    let peer = try host.peer()
+    peer.send(.listTerminals)
+    pumpMain(until: { peer.messages.contains(.terminalListEnd) }, "動いている端末の一覧が届く")
+    return peer.messages.compactMap { message in
+      if case .listedTerminal(let terminal) = message { return terminal }
+      return nil
+    }
   }
 
   func testTheShellStartsOnceAllOfTheLaunchInputHasArrived() throws {
@@ -138,6 +177,30 @@ final class HostConnectionTests: OrbeTestCase {
     XCTAssertEqual(unshown.exits.map(\.status), [.code(7)])
     XCTAssertEqual(unshown.messages.last, .screenEnd)
     XCTAssertTrue(unshown.text.contains("LAST"), unshown.text)
+  }
+
+  func testAScreenRequestedDuringALongSequenceArrivesOnceTheSequenceOrTheShellEnds() throws {
+    let host = try startTerminalHost()
+    let endings = ["制御シーケンスが終わる": "printf '\\007LAST'; read line", "シェルが終わる": "exit 7"]
+    for (name, ending) in endings {
+      let id = host.newID()
+      let written = TestScratch.caseDir.appendingPathComponent("written-\(id.rawValue)")
+      let peer = try host.peer()
+      peer.send(
+        .launch(
+          .sh(
+            """
+            stty -echo; echo FIRST; printf '\\033]2;'; head -c 1500000 /dev/zero | tr '\\0' a
+            touch '\(written.path)'; read line; \(ending)
+            """), as: id))
+      pumpMain(until: { FileManager.default.fileExists(atPath: written.path) }, timeout: 60, name)
+
+      peer.send(.requestScreen(size: nil, encoding: .vt))
+      peer.type("\n")
+
+      pumpMain(until: { peer.messages.contains(.screenEnd) }, "\(name): 画面が届く")
+      XCTAssertTrue(peer.text.contains("FIRST"), "\(name): \(peer.text.prefix(200))")
+    }
   }
 
   func testAScreenThatFallsBehindGetsTheLatestScreenWithoutHoldingUpTheShell() throws {

@@ -1,3 +1,4 @@
+import Foundation
 import OrbeTerminalCore
 import OrbeTerminalWire
 import OrbeTestSupport
@@ -38,6 +39,10 @@ final class HostConnectionWireTests: OrbeTestCase {
   func testAnUnreadableItemFallsBackWithoutAffectingTheRest() throws {
     let launch = try content(of: Data(Self.launch.utf8))
     let original = try XCTUnwrap(launchMessage(launch))
+    let malformed: Content = [
+      "graphemeWidth": "later", "colorScheme": "later", "cursorStyle": "later",
+      "cursorBlink": "later", "foreground": "#123", "palette": ["#000000"],
+    ]
     var extended = launch
     extended["added"] = ["later": 1]
     XCTAssertEqual(launchMessage(extended), original, "知らない項目")
@@ -45,13 +50,15 @@ final class HostConnectionWireTests: OrbeTestCase {
     for section in ["launchSettings", "settings"] {
       let items = try XCTUnwrap(launch[section] as? Content)
       for name in items.keys {
-        var unreadable = launch
-        unreadable[section] = items.merging([name: Content()]) { $1 }
         var missing = launch
         missing[section] = items.filter { $0.key != name }
 
-        let message = try XCTUnwrap(launchMessage(unreadable), name)
-        XCTAssertEqual(launchMessage(missing), message, "\(name): 読めない場合と、欠けた場合")
+        let message = try XCTUnwrap(launchMessage(missing), name)
+        for value in [Content(), malformed[name] ?? Content()] {
+          var unreadable = launch
+          unreadable[section] = items.merging([name: value]) { $1 }
+          XCTAssertEqual(launchMessage(unreadable), message, "\(name): \(value)")
+        }
         let written = try content(of: Data(message.frames[0].payload))
         let kept = try XCTUnwrap(written[section] as? Content, name)
         let changed = items.keys.filter { !includes(kept[$0], items[$0]) }
@@ -59,16 +66,95 @@ final class HostConnectionWireTests: OrbeTestCase {
       }
     }
     for name in ["workingDirectory", "launchSettings", "settings"] {
-      XCTAssertNotNil(launchMessage(launch.filter { $0.key != name }), name)
+      let message = try XCTUnwrap(launchMessage(launch.filter { $0.key != name }), name)
+      XCTAssertEqual(launchMessage(launch.merging([name: 1]) { $1 }), message, name)
     }
     for name in ["terminal", "arguments", "environment", "size", "inputLength"] {
       XCTAssertNil(launchMessage(launch.filter { $0.key != name }), name)
     }
+    let request = Frame(kind: 3, payload: Array(#"{"size":{},"encoding":"later"}"#.utf8))
+    XCTAssertEqual(ScreenMessage(request), .requestScreen(size: nil, encoding: .vt))
+  }
 
-    let laterRefusal = Frame(kind: 132, payload: Array(#"{"reason":"later"}"#.utf8))
-    XCTAssertEqual(HostMessage(laterRefusal), .refused(.unknown))
-    let laterEncoding = Frame(kind: 3, payload: Array(#"{"encoding":"later"}"#.utf8))
-    XCTAssertEqual(ScreenMessage(laterEncoding), .requestScreen(size: nil, encoding: .vt))
+  func testAMessageFromTheHostIsReadEvenIfItsItemsCannotBe() throws {
+    let messages: [Published<HostMessage>] = [
+      Published(
+        .hello(ghosttyCommit: nil, executable: nil), 129, #"{"ghosttyCommit":1,"executable":1}"#),
+      Published(.refused(.unknown), 132, #"{"reason":"later"}"#),
+      Published(.refused(.launchFailed(errno: 0)), 132, #"{"reason":"launchFailed"}"#),
+      Published(.exited(ShellExit(status: .code(0), runtime: .zero)), 140, #"{"code":"later"}"#),
+      Published(.swapRefused(reason: ""), 144, #"{"reason":1}"#),
+    ]
+    for item in messages {
+      let frame = Frame(kind: item.kind, payload: Array(item.payload))
+      XCTAssertEqual(HostMessage(frame), item.message, "種別 \(item.kind)")
+    }
+
+    let json = #"{"title":1,"workingDirectory":1,"passwordInput":1,"atPrompt":1}"#
+    guard case .state(let state)? = HostMessage(Frame(kind: 133, payload: Array(json.utf8))) else {
+      return XCTFail(json)
+    }
+    XCTAssertNil(state.title)
+    XCTAssertEqual(state.workingDirectory, "")
+    XCTAssertFalse(state.isReadingPassword)
+    XCTAssertFalse(state.isAtPrompt)
+  }
+
+  func testContentLongerThanAFrameArrivesInOrder() throws {
+    var content = [UInt8](repeating: 0, count: Frame.payloadLimit + 1)
+    arc4random_buf(&content, content.count)
+    let messages: [(name: String, frames: ([UInt8]) -> [Frame])] = [
+      ("入力", { ScreenMessage.input($0).frames }), ("画面", { HostMessage.snapshot($0).frames }),
+      ("出力", { HostMessage.output($0).frames }),
+    ]
+    for (name, frames) in messages {
+      XCTAssertEqual(frames([]), [], "空の\(name)")
+
+      let received = try pass(frames(content))
+
+      XCTAssertEqual(Set(received.map(\.kind)).count, 1, name)
+      XCTAssertTrue(Data(received.flatMap(\.payload)) == Data(content), "届いた\(name)が、送ったものと違う")
+    }
+  }
+
+  func testAFrameCutInItsHeaderIsReadOnceTheRestArrives() throws {
+    let inputs = [[1], [UInt8](repeating: 5, count: 300_000)]
+    let messages = inputs.map { Published(ScreenMessage.input($0), 4, Data($0)) }
+    let (first, second) = (messages[0].bytes, messages[1].bytes)
+
+    let received = try receive(first + second.prefix(2), second.dropFirst(2))
+
+    XCTAssertTrue(
+      received.map(ScreenMessage.init) == messages.map(\.message),
+      "届いた中身: \(received.map(\.payload.count)) バイト")
+  }
+
+  func testAnAgentReportKeepsThePublishedFormAndLosesOnlyTheItemsItCannotRead() throws {
+    let published = try content(
+      of: Data(
+        """
+        {"terminal":7,"shellId":"shell-1","agent":"claude","state":"waiting","sessionId":"s-1",\
+        "message":"続けますか","messageSource":"tool","reason":"logout","reportedAt":1000.5}
+        """.utf8))
+    let report = AgentHookReport(
+      terminal: TerminalID(7), shellId: "shell-1", agent: "claude", state: "waiting",
+      sessionId: "s-1", message: "続けますか", messageSource: "tool", reason: "logout",
+      reportedAt: Date(timeIntervalSince1970: 1000.5))
+    XCTAssertEqual(agentReport(published.merging(["added": ["later": 1]]) { $1 }), report)
+    XCTAssertEqual(try content(of: report.bytes) as NSDictionary, published as NSDictionary)
+
+    for name in published.keys {
+      let missing = published.filter { $0.key != name }
+      for changed in [missing, published.merging([name: Content()]) { $1 }] {
+        let read = agentReport(changed)
+        if ["terminal", "agent", "state"].contains(name) {
+          XCTAssertNil(read, name)
+        } else {
+          let kept = try content(of: XCTUnwrap(read, name).bytes)
+          XCTAssertEqual(kept as NSDictionary, missing as NSDictionary, name)
+        }
+      }
+    }
   }
 
   private func assertPublishedForm<Message: Equatable>(
@@ -95,7 +181,24 @@ final class HostConnectionWireTests: OrbeTestCase {
     }
   }
 
-  private func receive(_ bytes: Data) throws -> [Frame] {
+  private func pass(_ frames: [Frame]) throws -> [Frame] {
+    let (near, far) = try connectedSockets()
+    let received = LockedBox<[Frame]>([])
+    let queue = DispatchQueue(label: "dev.orbe.tests.wire")
+    let sender = FramedConnection(descriptor: near, receiveQueue: queue, sendQueue: queue)
+    let receiver = FramedConnection(descriptor: far, receiveQueue: queue, sendQueue: queue)
+    sender.begin(onFrame: { _ in }, onClose: {})
+    receiver.begin(onFrame: { frame in received.mutate { $0.append(frame) } }, onClose: {})
+    defer {
+      sender.close()
+      receiver.close()
+    }
+    sender.send(frames)
+    pumpMain(until: { received.get().count >= frames.count }, "受け取り終える")
+    return received.get()
+  }
+
+  private func receive(_ parts: Data...) throws -> [Frame] {
     let (near, far) = try connectedSockets()
     let received = LockedBox<[Frame]>([])
     let closed = LockedBox(false)
@@ -104,7 +207,10 @@ final class HostConnectionWireTests: OrbeTestCase {
     connection.begin(
       onFrame: { frame in received.mutate { $0.append(frame) } }, onClose: { closed.set(true) })
     let writer = FileHandle(fileDescriptor: far, closeOnDealloc: true)
-    try writer.write(contentsOf: bytes)
+    for (count, part) in parts.enumerated() {
+      pumpMain(until: { received.get().count >= count }, "前の分を読む")
+      try writer.write(contentsOf: part)
+    }
     try writer.close()
     pumpMain(until: { closed.get() }, "受け取り終える")
     return received.get()
@@ -136,6 +242,10 @@ final class HostConnectionWireTests: OrbeTestCase {
     return ScreenMessage(Frame(kind: 1, payload: Array(payload)))
   }
 
+  private func agentReport(_ content: Content) -> AgentHookReport? {
+    (try? JSONSerialization.data(withJSONObject: content)).flatMap(AgentHookReport.init)
+  }
+
   private func content(of payload: Data) throws -> Content {
     try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? Content)
   }
@@ -153,12 +263,16 @@ extension HostConnectionWireTests {
   private static let size = TerminalSize(columns: 80, rows: 24, cellWidth: 9, cellHeight: 18)
   private static let sizeJSON = #"{"columns":80,"rows":24,"cellWidth":9,"cellHeight":18}"#
 
-  private static let launch = """
+  private static let launch = launchJSON(
+    #"{"scrollbackByteLimit":null,"scrollbackLineLimit":1000,"graphemeWidth":"legacy"}"#)
+
+  private static func launchJSON(_ launchSettings: String) -> String {
+    """
     {"terminal":7,"arguments":["L2Jpbi9zaA==","/w=="],"environment":["QT0x"],\
-    "workingDirectory":"/usr","size":\(sizeJSON),"launchSettings":{"scrollbackByteLimit":null,\
-    "scrollbackLineLimit":1000,"graphemeWidth":"legacy"},\
+    "workingDirectory":"/usr","size":\(sizeJSON),"launchSettings":\(launchSettings),\
     "settings":\(settingsJSON("light", "bar", "blinking")),"inputLength":3}
     """
+  }
 
   private static var screenMessages: [Published<ScreenMessage>] {
     let request = LaunchRequest(
@@ -167,8 +281,15 @@ extension HostConnectionWireTests {
       launchSettings: TerminalLaunchSettings(
         scrollbackByteLimit: nil, scrollbackLineLimit: 1000, graphemeWidth: .legacy),
       settings: settings(.light, .bar, .blinking), inputLength: 3)
+    var limitedInBytes = request
+    limitedInBytes.launchSettings = TerminalLaunchSettings(
+      scrollbackByteLimit: 1000, scrollbackLineLimit: nil, graphemeWidth: .unicode)
     return [
       Published(.launch(request), 1, launch),
+      Published(
+        .launch(limitedInBytes), 1,
+        launchJSON(
+          #"{"scrollbackByteLimit":1000,"scrollbackLineLimit":null,"graphemeWidth":"unicode"}"#)),
       Published(.open(TerminalID(7)), 2, #"{"terminal":7}"#),
       Published(
         .requestScreen(size: size, encoding: .snapshot), 3,
@@ -184,15 +305,21 @@ extension HostConnectionWireTests {
         .apply(settings(.dark, .hollowBlock, .unset)), 6,
         settingsJSON("dark", "hollowBlock", "unset")),
       Published(.setVisible(true), 7, #"{"visible":true}"#),
-      Published(.clear, 8), Published(.reset, 9), Published(.stop, 10), Published(.stopHost, 13),
+      Published(.clear, 8), Published(.reset, 9), Published(.stop, 10),
+      Published(.readText(scrollback: true), 11, #"{"scrollback":true}"#),
+      Published(.listTerminals, 12), Published(.stopHost, 13),
       Published(.swapHost(executable: "/usr/host"), 14, #"{"executable":"/usr/host"}"#),
+      Published(.screenShown, 15),
+      Published(.keep(Data([0x00, 0xFF])), 16, Data([0x00, 0xFF])),
+      Published(.reportsApplied, 17),
     ]
   }
 
   private static var hostMessages: [Published<HostMessage>] {
     let state = TerminalState(
-      title: "題名", workingDirectory: "/usr", isReadingPassword: true, isAtPrompt: false,
-      snapshotFollows: true)
+      title: "題名", workingDirectory: "/usr", isReadingPassword: true, isAtPrompt: true)
+    let running = RunningTerminal(
+      id: TerminalID(7), title: "題名", workingDirectory: "/usr", kept: Data([0x00, 0xFF]))
     let runtime = Duration.milliseconds(1500)
     return [
       Published(
@@ -206,7 +333,7 @@ extension HostConnectionWireTests {
         .refused(.launchFailed(errno: E2BIG)), 132, #"{"reason":"launchFailed","errno":7}"#),
       Published(
         .state(state), 133,
-        #"{"title":"題名","workingDirectory":"/usr","passwordInput":true,"snapshotFollows":true}"#),
+        #"{"title":"題名","workingDirectory":"/usr","passwordInput":true,"atPrompt":true}"#),
       Published(.snapshot([0x00, 0xFF]), 134, Data([0x00, 0xFF])),
       Published(.screenEnd, 135),
       Published(.output([0x1B, 0xFF]), 136, Data([0x1B, 0xFF])),
@@ -219,7 +346,15 @@ extension HostConnectionWireTests {
       Published(
         .exited(ShellExit(status: .signal(9), runtime: runtime)), 140,
         #"{"signal":9,"runtimeNanoseconds":1500000000}"#),
+      Published(.text([0x00, 0xFF]), 141, Data([0x00, 0xFF])), Published(.textEnd, 141),
+      Published(
+        .listedTerminal(running), 142,
+        #"{"terminal":7,"title":"題名","workingDirectory":"/usr","kept":"AP8="}"#),
+      Published(.terminalListEnd, 142),
       Published(.swapRefused(reason: "理由"), 144, #"{"reason":"理由"}"#),
+      Published(.atPrompt(true), 145, #"{"atPrompt":true}"#),
+      Published(
+        .reports([Data("{}".utf8), Data([0xFF])]), 146, #"{"reports":["e30=","/w=="]}"#),
     ]
   }
 

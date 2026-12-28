@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 

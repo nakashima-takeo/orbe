@@ -1,4 +1,5 @@
 import Foundation
+import OrbeTerminalWire
 
 enum OrbeRuntimeEnv {
   enum Marker: String, CaseIterable {
@@ -9,7 +10,9 @@ enum OrbeRuntimeEnv {
     case sock = "ORBE_SOCK"
   }
 
-  static var markerNames: [String] { Marker.allCases.map(\.rawValue) }
+  static var markerNames: [String] {
+    Marker.allCases.map(\.rawValue) + [AgentHookReport.shellIdVariable]
+  }
 
   static let inheritedSessionMarkers = [
     "CLAUDECODE",

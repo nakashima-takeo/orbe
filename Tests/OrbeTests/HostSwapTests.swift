@@ -4,6 +4,8 @@ import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
+@testable import OrbeTerminalHost
+
 final class HostSwapTests: OrbeTestCase {
   private static let swapAttempts = 3
   private static let swapKind: UInt8 = 14
@@ -53,6 +55,8 @@ final class HostSwapTests: OrbeTestCase {
     pumpMain(
       until: { !shells[1].unsupportedKinds.isEmpty }, timeout: HostProcess.timeout,
       "入力が端末ホストに届く")
+    let report = Data(#"{"terminal":\#(Self.other.rawValue),"state":"waiting"}"#.utf8)
+    try HostReporter.send(report, to: scratch("report.sock").path)
     shells.forEach { $0.close() }
 
     for version in [later, current] {
@@ -72,15 +76,18 @@ final class HostSwapTests: OrbeTestCase {
       .waitForText("limit \(HostProcess.openFileLimit);")
 
     let shown = try [Self.counted, Self.other].map { try show($0) }
-    let state = try XCTUnwrap(shown[0].state)
-    XCTAssertEqual(state.title, "counting")
-    XCTAssertEqual(state.workingDirectory, "/usr/bin")
+    XCTAssertEqual(shown[0].state?.title, "counting")
+    XCTAssertEqual(
+      shown.map { $0.state?.workingDirectory }, ["/usr/bin", ""], "プログラムが知らせたフォルダーだけを伝える")
+    try HostReporter.send(report, to: scratch("report.sock").path)
+    pumpMain(until: { shown[1].reports.count > 1 }, timeout: HostProcess.timeout, "報告が届く")
+    XCTAssertEqual(shown[1].reports, [[report], [report]], "入れ替わる前の報告と、後の報告")
     let elapsed = launched.duration(to: .now)
     try openGate()
     pumpMain(
       until: { shown.allSatisfy { !$0.exits.isEmpty } }, timeout: HostProcess.timeout,
       "引き継いだシェルの終了が届く")
-    expectEveryLineOnce(on: shown[0])
+    try expectEveryLineOnce(on: shown[0])
     let exit = try XCTUnwrap(shown[0].exits.first)
     XCTAssertEqual(exit.status, .code(7))
     XCTAssertGreaterThan(exit.runtime, elapsed, "入れ替わる前からの実行時間")
@@ -99,17 +106,31 @@ final class HostSwapTests: OrbeTestCase {
     shells[0].waitForText("n0;")
     shells.forEach { $0.close() }
     let faults = [
-      Fault("起動の直後に終わる", commit, "launch", tried: []),
-      Fault("名乗った後に終わる", commit, "greeted", tried: []),
-      Fault(
+      HostSwapFault("起動の直後に終わる", commit, "launch", tried: []),
+      HostSwapFault("名乗った後に終わる", commit, "greeted", tried: []),
+      HostSwapFault(
         "引き継ぎを読めない", commit, "handover", tried: [["1": "snapshot", "2": "snapshot"]]),
-      Fault(
+      HostSwapFault(
         "1 つの端末を読めない", commit, "terminal",
         tried: [
           ["1": "snapshot", "2": "snapshot"], ["1": "vt", "2": "snapshot"],
           ["1": "none", "2": "snapshot"],
         ]),
-      Fault(
+      HostSwapFault(
+        "読むたびに大量に書き、1 つの端末を読めない", commit, "verbose",
+        tried: [
+          ["1": "snapshot", "2": "snapshot"], ["1": "vt", "2": "snapshot"],
+          ["1": "none", "2": "snapshot"],
+        ]),
+      HostSwapFault(
+        "上限を超えて書き、1 つの端末を読めない", commit, "excessive",
+        tried: [["1": "snapshot", "2": "snapshot"]]),
+      HostSwapFault(
+        "引き継ぎに無い端末を読めない", commit, "unknown", tried: [["1": "snapshot", "2": "snapshot"]]),
+      HostSwapFault(
+        "書き込み側を受け継いだ孫を残して終わる", commit, "orphan",
+        tried: [["1": "snapshot", "2": "snapshot"]]),
+      HostSwapFault(
         "ghostty のコミットが違い、中身を表す値を名乗らない", "other", "none", tried: [["1": "vt", "2": "vt"]]),
     ]
 
@@ -117,14 +138,14 @@ final class HostSwapTests: OrbeTestCase {
       let version = try fault.write(to: scratch("version-\(index)"))
       try requestSwap(to: version, from: requester)
       XCTAssertEqual(requester.refusedSwaps, index + 1, fault.name)
-      XCTAssertEqual(try Fault.tried(by: version), fault.tried, fault.name)
+      XCTAssertEqual(try HostSwapFault.tried(by: version), fault.tried, fault.name)
     }
 
     let staying = try show(Self.other)
     let version = try XCTUnwrap(faults.last).write(to: scratch("version-staying"))
     try requestSwap(to: version, from: requester)
     XCTAssertEqual(requester.refusedSwaps, faults.count + 1, "ほかの接続が残っている")
-    XCTAssertEqual(try Fault.tried(by: version), [], "ほかの接続が残っている")
+    XCTAssertEqual(try HostSwapFault.tried(by: version), [], "ほかの接続が残っている")
     staying.send(.swapHost(executable: version.path))
     staying.type("typed\n")
     staying.waitForText("got typed")
@@ -132,7 +153,54 @@ final class HostSwapTests: OrbeTestCase {
     let shown = try show(Self.counted)
     try openGate()
     pumpMain(until: { !shown.exits.isEmpty }, timeout: HostProcess.timeout, "シェルの終了が届く")
-    expectEveryLineOnce(on: shown)
+    try expectEveryLineOnce(on: shown)
+  }
+
+  func testATerminalThatStopsAfterTheDeadlineKeepsRunning() throws {
+    let exited = expectation(description: "シェルの終了が届く")
+    let terminal = try HostedTerminal.start(
+      .sh("read line"), size: TerminalSize(columns: 80, rows: 24, cellWidth: 8, cellHeight: 16),
+      launchSettings: .fallback, settings: .fallback
+    ) { event in
+      if case .exited = event { exited.fulfill() }
+    }
+    let resume = DispatchSemaphore(value: 0)
+    terminal.readText(scrollback: false) { _ in resume.wait() }
+
+    XCTAssertNil(terminal.suspend(until: .now() + .milliseconds(50)))
+    resume.signal()
+    terminal.write(Array("\n".utf8))
+
+    wait(for: [exited], timeout: HostProcess.timeout)
+  }
+
+  func testAVersionReplacedWhileItIsBeingTriedIsRefused() throws {
+    let current = ControlProcess.executable("orbe-terminal-host")
+    _ = try startHost()
+    let requester = try requester()
+    let commit = try XCTUnwrap(requester.ghosttyCommit)
+    try show(Self.other, launching: .echo).close()
+    let faults = [
+      HostSwapFault("起動した直後に置き換わる", commit, "replaced", tried: []),
+      HostSwapFault(
+        "試しを終わらせた直後に置き換わる", commit, "replacedAfterTrial", tried: [["2": "snapshot"]]),
+    ]
+
+    for (index, fault) in faults.enumerated() {
+      let later = try codeHash(of: laterVersion(of: current))
+      let version = try fault.write(to: scratch("version-\(index)"))
+      let signing = codesign(["--force", "--sign", "-", version.path])
+      XCTAssertEqual(signing.status, 0, signing.stderr)
+      try Data(codeHash(of: version).utf8).write(to: version.appendingPathExtension("hash"))
+      try Data(later.utf8).write(to: scratch("later.hash"))
+
+      try requestSwap(to: version, from: requester)
+
+      XCTAssertEqual(requester.refusedSwaps, index + 1, fault.name)
+      XCTAssertEqual(try HostSwapFault.tried(by: version), fault.tried, fault.name)
+      XCTAssertEqual(try codeHash(of: version), later, "前提: \(fault.name)")
+      XCTAssertEqual(requester.version, try codeHash(of: current), fault.name)
+    }
   }
 
   func testTheHostHasNoThreadThatABusyMacWouldLeaveUnscheduledAndStallTheSwap() throws {
@@ -140,7 +208,7 @@ final class HostSwapTests: OrbeTestCase {
     let requester = try requester()
     try show(Self.other, launching: .echo).close()
     let commit = try XCTUnwrap(requester.ghosttyCommit)
-    let version = try Fault("引き継ぎを読めない", commit, "handover", tried: [])
+    let version = try HostSwapFault("引き継ぎを読めない", commit, "handover", tried: [])
       .write(to: scratch("version"))
 
     try requestSwap(to: version, from: requester)
@@ -187,9 +255,16 @@ final class HostSwapTests: OrbeTestCase {
 
   private func expectEveryLineOnce(
     on peer: HostPeer, file: StaticString = #filePath, line: UInt = #line
-  ) {
-    let lines = peer.text.matches(of: #/n(\d+);/#).compactMap { Int($0.1) }
-    let total = peer.text.firstMatch(of: #/total (\d+);/#).flatMap { Int($0.1) }
+  ) throws {
+    let screen = try TerminalScreen(
+      size: HostedShell.size,
+      launchSettings: TerminalLaunchSettings(
+        scrollbackByteLimit: nil, scrollbackLineLimit: nil, graphemeWidth: .unicode),
+      settings: .fallback, workingDirectory: nil)
+    peer.messages.output.withUnsafeBytes(screen.process)
+    let text = screen.text(scrollback: true)
+    let lines = text.matches(of: #/n(\d+);/#).compactMap { Int($0.1) }
+    let total = text.firstMatch(of: #/total (\d+);/#).flatMap { Int($0.1) }
     XCTAssertEqual(total, lines.count, file: file, line: line)
     XCTAssertTrue(lines == Array(lines.indices), "欠けたか重複した行がある", file: file, line: line)
   }
@@ -210,62 +285,6 @@ final class HostSwapTests: OrbeTestCase {
   private func codesign(_ arguments: [String]) -> ControlProcess.Outcome {
     ControlProcess.run(
       URL(fileURLWithPath: "/usr/bin/codesign"), arguments, env: ControlProcess.childEnv())
-  }
-}
-
-private struct Fault {
-  let name: String
-  let tried: [[String: String]]
-  private let commit: String
-  private let place: String
-
-  init(_ name: String, _ commit: String, _ place: String, tried: [[String: String]]) {
-    self.name = name
-    self.tried = tried
-    self.commit = commit
-    self.place = place
-  }
-
-  func write(to file: URL) throws -> URL {
-    let script = """
-      #!/usr/bin/python3
-      import json, os, socket, sys, time
-      commit, fault = "\(commit)", "\(place)"
-      arguments = dict(zip(sys.argv[1::2], sys.argv[2::2]))
-      if "--check" not in arguments:
-        if fault == "launch": sys.exit(1)
-        listener = socket.socket(socket.AF_UNIX)
-        listener.bind(arguments["--state-dir"] + "/host.sock")
-        listener.listen()
-        peer, _ = listener.accept()
-        greeting = json.dumps({"ghosttyCommit": commit}).encode()
-        peer.sendall(bytes([129]) + len(greeting).to_bytes(4, "little") + greeting)
-        if fault == "greeted": time.sleep(0.1)
-        else: peer.recv(1)
-        sys.exit()
-      handover = os.pread(int(arguments["--handover"]), 1 << 26, 0)
-      length = int.from_bytes(handover[:8], "little")
-      terminals = json.loads(handover[8:8 + length])["terminals"]
-      screens = {t["terminal"]: t.get("screen", {}).get("encoding", "none") for t in terminals}
-      with open(sys.argv[0] + ".tried", "a") as tried: print(json.dumps(screens), file=tried)
-      if fault == "handover": sys.exit(1)
-      for terminal in screens:
-        os.write(int(arguments["--check"]), f"begin {terminal}\\n".encode())
-        if fault == "terminal" and terminal == 1: continue
-        os.write(int(arguments["--check"]), f"end {terminal}\\n".encode())
-      sys.exit(fault == "terminal")
-      """
-    try script.write(to: file, atomically: true, encoding: .utf8)
-    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
-    return file
-  }
-
-  static func tried(by executable: URL) throws -> [[String: String]] {
-    let file = executable.appendingPathExtension("tried")
-    guard FileManager.default.fileExists(atPath: file.path) else { return [] }
-    return try String(contentsOf: file, encoding: .utf8).split(separator: "\n").map {
-      try JSONDecoder().decode([String: String].self, from: Data($0.utf8))
-    }
   }
 }
 

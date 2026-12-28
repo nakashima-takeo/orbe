@@ -1,3 +1,4 @@
+import OrbePaths
 import OrbeTerminalCore
 import OrbeTerminalWire
 import OrbeTestSupport
@@ -14,9 +15,9 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     super.tearDown()
   }
 
-  private func open(_ frontTabs: [TabState], back backTabs: [TabState] = []) throws
-    -> WindowController
-  {
+  private func open(
+    _ frontTabs: [TabState], back backTabs: [TabState] = [], terminals: HostTerminals? = nil
+  ) throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
       workspaces: [
@@ -26,7 +27,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     try JSONEncoder().encode(file).write(to: workspacesFile())
     tabTerminals = TabTerminalsFake()
     tabTerminals.isListing = true
-    return WindowController(window: OrbeWindowFake(), terminals: tabTerminals)
+    return WindowController(window: OrbeWindowFake(), terminals: terminals ?? tabTerminals)
   }
 
   private func running(_ id: Int, kept: KeptTab? = nil) throws -> RunningTerminal {
@@ -68,9 +69,10 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     let job = try before.controlSpawn(
       workspaceId: back, cwd: "/tmp", command: nil, openedByJob: true
     ).get()
+    let reportedAt = Date(timeIntervalSinceNow: -60)
     for (id, state) in [(1, "working"), (job, "waiting")] {
       setReportedState(
-        try XCTUnwrap(before.controlResolveTab(id)), state, at: Date(timeIntervalSince1970: 1.1),
+        try XCTUnwrap(before.controlResolveTab(id)), state, at: reportedAt,
         message: AgentMessage(text: "続けますか", source: "tool"), sessionId: "s-\(id)")
     }
     let slots = [1, job].map { before.controlResolveTab($0)?.terminalBody?.agentSlot }
@@ -101,6 +103,58 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     XCTAssertEqual(wc.sessionLog.events, events, "つなぎ直しを、セッションログに書いている")
   }
 
+  func testReportsAreAppliedToTheKeptStateAndAnsweredOnceTheResultIsKept() throws {
+    let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
+    let listener = try UnixSocket.listen(at: paths.socket)
+    defer { close(listener) }
+    let link = MainActor.assumeIsolated {
+      TerminalHostLink(paths) { _ throws(TerminalHostLink.ConnectFailure) in throw .notBundled }
+    }
+    let terminals = HostTerminals(paths, link: link, hostState: .connected)
+    let wc = try open([], terminals: terminals)
+    let session = AgentSession(command: "claude", sessionId: "s-1")
+    let kept = KeptTab(
+      tabId: 7, workspaceId: back, agent: session,
+      report: AgentReport(
+        state: "working", message: nil, stateChangedAt: Date(timeIntervalSince1970: 1)))
+    terminals.onListed?([try running(7, kept: kept)])
+    nextTurn()
+    let requests = LockedBox<[ScreenMessage]>([])
+    let host = FramedConnection(
+      descriptor: try UnixSocket.accept(from: listener), receiveQueue: .main, sendQueue: .main)
+    host.begin(
+      onFrame: { frame in
+        if let request = ScreenMessage(frame) { requests.mutate { $0.append(request) } }
+      }, onClose: {})
+    let question = AgentMessage(text: "続けますか", source: "tool")
+    var waiting = AgentHookReport(agent: "claude", state: "waiting", message: question)
+    waiting.reportedAt = Date(timeIntervalSince1970: 2)
+    let unsafe = AgentHookReport(agent: "claude", state: "clear", sessionId: "--unsafe")
+
+    host.send(
+      HostMessage.attached.frames + HostMessage.reports([unsafe.bytes, waiting.bytes]).frames
+        + HostMessage.reports([unsafe.bytes]).frames)
+    pumpMain(until: { requests.get().count { $0 == .reportsApplied } == 2 }, "1 通ごとに答える")
+
+    XCTAssertEqual(
+      wc.controlResolveTab(7)?.terminalBody?.agentSlot,
+      .live(
+        session: session,
+        report: AgentReport(
+          state: "waiting", message: question, stateChangedAt: Date(timeIntervalSince1970: 2))),
+      "会話の ID が規則を満たさない報告だけを反映しない")
+    let order = requests.get().compactMap { request in
+      switch request {
+      case .keep(let value): KeptTab(value).report?.state
+      case .reportsApplied: "applied"
+      default: nil
+      }
+    }
+    XCTAssertEqual(order, ["working", "waiting", "applied", "applied"])
+    host.send(HostMessage.exited(ShellExit(status: .code(0), runtime: .zero)).frames)
+    pumpMain(until: { wc.controlResolveTab(7) == nil }, "後片付け: タブが閉じる")
+  }
+
   func testAKeptValueIsReadFieldByField() throws {
     let wc = try open([.terminal(cwd: "/tmp", id: 1)])
     let kept =
@@ -110,12 +164,13 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     tabTerminals.finishListing(
       [(7, kept), (8, "unreadable")].map { id, kept in
         RunningTerminal(
-          id: TerminalID(id), title: nil, workingDirectory: "/tmp", kept: Data(kept.utf8))
+          id: TerminalID(id), title: nil, workingDirectory: "", kept: Data(kept.utf8))
       })
 
     XCTAssertEqual(wc.regularWorkspaces.map { $0.tabs.map(\.id) }, [[1, 8], [7]])
     let tab = try XCTUnwrap(wc.controlResolveTab(7))
     XCTAssertTrue(tab.isJobTab)
+    XCTAssertEqual(tab.cwd, "/tmp", "フォルダーが分からないタブは、workspace のフォルダーで戻す")
     XCTAssertEqual(
       tab.terminalBody?.agentSlot,
       .live(
@@ -123,6 +178,25 @@ final class WindowControllerReconnectTests: OrbeTestCase {
         report: AgentReport(
           state: "working", message: nil, stateChangedAt: Date(timeIntervalSinceReferenceDate: 60)))
     )
+  }
+
+  func testReconnectedTabsKeepTheirFoldersWhenNoProgramReportedOne() throws {
+    let before = try open([
+      .terminal(cwd: "/missing/1", id: 1), .terminal(cwd: "/missing/2", id: 2),
+    ])
+    tabTerminals.finishListing()
+    pumpMain(until: { before.current.tabs.allSatisfy(\.activated) }, "選んでいないタブが起動しない")
+    let running = try [1, 2].map { id in
+      RunningTerminal(
+        id: TerminalID(id), title: nil, workingDirectory: "",
+        kept: try XCTUnwrap(terminal(id)?.kept))
+    }
+
+    let wc = try open([.terminal(cwd: "/missing/1", id: 1)])
+    tabTerminals.finishListing(running)
+
+    XCTAssertEqual(
+      wc.current.tabs.map(\.cwd), ["/missing/1", "/missing/2"], "ファイルにあるタブと、預けた値から作るタブ")
   }
 
   func testATabWithoutAKeptAgentLosesTheConversationInTheFile() throws {

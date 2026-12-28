@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -127,7 +128,7 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
       command: "claude", workspaceId: wsBId, cwd: nil, prompt: nil, openedByJob: false
     ).get()
     let liveTab = try XCTUnwrap(wc.controlResolveTab(spawned.tabId))
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: liveTab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-live"))
 
     let reused = try wc.controlResumeAgent(

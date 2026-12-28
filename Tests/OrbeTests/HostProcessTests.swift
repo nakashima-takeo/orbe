@@ -53,6 +53,20 @@ final class HostProcessTests: OrbeTestCase {
     let end = host.waitForExit()
     XCTAssertEqual(end.reason, .exit)
     XCTAssertEqual(end.status, 0)
+    let socket = folder.appendingPathComponent("host.sock")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: socket.path), "終わった端末ホストのソケット")
+  }
+
+  func testALaunchThatFailsIsAnsweredWithItsReason() {
+    let missing = TestScratch.caseDir.appendingPathComponent("missing.app")
+
+    let launch = ControlProcess.run(
+      ControlProcess.executable("orbe-terminal-host-launcher"),
+      [missing.path, "--state-dir", TestScratch.caseDir.path], env: ControlProcess.childEnv())
+
+    let answer = launch.stdout.trimmingCharacters(in: .newlines)
+    XCTAssertFalse(answer.isEmpty, "起動できない理由が無い")
+    XCTAssertNil(pid_t(answer), "起動していないのに、プロセス番号を答えた")
   }
 
   func testTheHostOpensMoreFilesThanItsLimitAtLaunchAndLeavesShellsThatLimit() throws {

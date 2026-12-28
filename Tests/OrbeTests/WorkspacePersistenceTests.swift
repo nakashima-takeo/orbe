@@ -120,7 +120,7 @@ final class WorkspacePersistenceTests: OrbeTestCase {
         spawnCalled = true
         return ("agy --conversation bad", [:])
       })
-    plain.terminalBody!.onIdentityTransition = { transitions.append($0) }
+    plain.terminalBody!.onIdentityTransition = { transition, _ in transitions.append(transition) }
     XCTAssertEqual(plain.terminalBody!.agentSlot, .none, "sessionId 無しの復元タブは最初から素のシェル")
     XCTAssertFalse(plain.isDormantAgent, "休眠エージェント数に含めない")
     XCTAssertNil(plain.tabState().agent, "次回保存で不正記録を落とす")

@@ -1,5 +1,6 @@
 import Foundation
 import OrbeSessionLog
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -116,7 +117,7 @@ final class OrbeCliProcessTests: OrbeTestCase {
     step(control, ["tab", "focus", "\(openedTab)"], expect: "focused tab \(openedTab)")
     step(control, ["tab", "close", "\(secondTab)"], expect: "closed tab \(secondTab)")
     let openedTerminal = try XCTUnwrap(control.target.controlResolveTab(openedTab))
-    control.target.controlReportAgent(
+    control.target.deliverReport(
       tab: openedTerminal,
       report: AgentHookReport(agent: "claude", state: "idle", sessionId: "l4-sess-1"))
     step(

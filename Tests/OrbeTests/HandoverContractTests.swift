@@ -11,11 +11,13 @@ final class HandoverContractTests: OrbeTestCase {
 
   private static let screens = Data("vtcopy".utf8)
   private static let handover = """
-    {"lock":3,"listener":4,"connection":5,"openFileLimit":256,"terminals":[\
-    {"terminal":7,"pty":8,"process":900,"startedAtNanoseconds":1000000000,"stopping":true,\
+    {"lock":3,"listener":4,"reportListener":6,"connection":5,"openFileLimit":256,"terminals":[\
+    {"terminal":7,"shellId":"shell-1","pty":8,"process":900,\
+    "startedAtNanoseconds":1000000000,"stopping":true,\
     "size":{"columns":100,"rows":30,"cellWidth":9,"cellHeight":18},\
     "launchSettings":{"scrollbackLineLimit":1000},"settings":{"cursorStyle":"bar"},\
-    "title":"題名","titleSetByProgram":true,"workingDirectory":"/usr",\
+    "title":"題名","titleSetByProgram":true,"workingDirectory":"/usr","kept":"AP8=",\
+    "reports":["e30=","/w=="],\
     "unwritten":[{"bytes":"dHlwZWQ=","reply":false},{"bytes":"G1swbg==","reply":true}],\
     "screen":{"encoding":"vt","offset":0,"length":2}},\
     {"terminal":9,"pty":10,"process":901,\
@@ -61,7 +63,7 @@ final class HandoverContractTests: OrbeTestCase {
     for name in ["lock", "listener"] {
       XCTAssertNil(read(published.filter { $0.key != name }), name)
     }
-    for name in ["connection", "openFileLimit"] {
+    for name in ["reportListener", "connection", "openFileLimit"] {
       try expectFallback(published.filter { $0.key != name }, of: name, in: published)
       try expectFallback(published.merging([name: Content()]) { $1 }, of: name, in: published)
     }
@@ -69,12 +71,29 @@ final class HandoverContractTests: OrbeTestCase {
       XCTAssertNil(read(changingFirstTerminal(of: published) { $0[name] = nil }), name)
     }
     for name in [
-      "startedAtNanoseconds", "stopping", "size", "launchSettings", "settings", "title",
-      "titleSetByProgram", "workingDirectory", "unwritten",
+      "shellId", "startedAtNanoseconds", "stopping", "size", "launchSettings", "settings",
+      "title", "titleSetByProgram", "workingDirectory", "kept", "reports", "unwritten",
     ] {
       for value in [nil, Content()] {
         try expectFallback(
           changingFirstTerminal(of: published) { $0[name] = value }, of: name, in: published)
+      }
+    }
+  }
+
+  func testAHandoverWithADamagedTerminalListOrScreenIsUnreadable() throws {
+    let published = try content(of: Data(Self.handover.utf8))
+
+    XCTAssertEqual(read(published.filter { $0.key != "terminals" })?.terminals.count, 0)
+    XCTAssertNil(read(published.merging(["terminals": Content()]) { $1 }), "配列でない terminals")
+    for name in ["encoding", "offset", "length"] {
+      for value in [nil, Content()] {
+        let changed = changingFirstTerminal(of: published) { terminal in
+          var screen = terminal["screen"] as? Content ?? [:]
+          screen[name] = value
+          terminal["screen"] = screen
+        }
+        XCTAssertNil(read(changed), "screen の \(name)")
       }
     }
   }
@@ -142,7 +161,6 @@ final class HandoverContractTests: OrbeTestCase {
 
   private func contents(of handover: Handover) throws -> (content: Content, screens: Data) {
     let file = try handover.write()
-    try file.seek(toOffset: 0)
     let length = try XCTUnwrap(file.read(upToCount: 8)).enumerated()
       .reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
     let content = try content(of: XCTUnwrap(file.read(upToCount: length)))

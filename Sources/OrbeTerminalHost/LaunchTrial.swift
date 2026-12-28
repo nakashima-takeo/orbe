@@ -15,16 +15,16 @@ final class LaunchTrial {
   private static let retryInterval: useconds_t = 10_000
 
   let paths: TerminalHostPaths
-  private let executable: HostExecutable
+  private let identity: String?
   private let directory: TemporaryDirectory
   private let process: ChildProcess
   private let connection: FramedConnection
   private let greeting: Greeting
 
   init(_ executable: HostExecutable, until deadline: DispatchTime) throws {
-    self.executable = executable
     directory = try TemporaryDirectory()
     paths = TerminalHostPaths(stateDirectory: directory.url)
+    identity = executable.identity
     process = try executable.start(TerminalHostLaunch(paths: paths, mode: .start))
     let greetingDeadline = deadline - Self.steadyPeriod
     do {
@@ -41,14 +41,16 @@ final class LaunchTrial {
 
   var ghosttyCommit: String? { greeting.ghosttyCommit }
 
-  func finish() throws(HostSwap.Failure) {
+  // 試した版の cdhash を返す。
+  func finish() throws(HostSwap.Failure) -> String {
     guard process.exitStatus == nil else { throw HostSwap.Failure("the new version exited") }
-    // 試してから入れ替えるまでの間に、ファイルが置き換わることがある。
-    guard let identity = greeting.executable, identity == executable.identity else {
-      throw HostSwap.Failure("the executable changed during the trial")
-    }
     process.kill()
     directory.remove()
+    // 名乗りの値は、起動した後のファイルから読まれる。違えば、起動の前後で置き換わっている。
+    guard let identity, greeting.executable == identity else {
+      throw HostSwap.Failure("the executable changed during the trial")
+    }
+    return identity
   }
 
   deinit {

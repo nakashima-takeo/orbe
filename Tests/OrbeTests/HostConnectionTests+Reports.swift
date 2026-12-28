@@ -1,0 +1,138 @@
+import Foundation
+import OrbeTerminalCore
+import OrbeTerminalWire
+import OrbeTestSupport
+import XCTest
+
+extension HostConnectionTests {
+  func testReportsAreHandedOverInOrderUntilAScreenAnswersThatTheyAreApplied() throws {
+    let host = try startTerminalHost()
+    let id = host.newID()
+    let launching = try host.peer()
+    launching.send(.launch(.echo, as: id))
+    pumpMain(until: { launching.isAttached }, "起動する")
+    launching.close()
+    let waiting = try ["working", "waiting"].map { try report($0, to: id) }
+    for report in waiting { try HostReporter.send(report, to: host.reportSocket) }
+
+    let unanswering = try screen(of: id, on: host)
+    XCTAssertEqual(unanswering.reports, [waiting], "画面側がいない間の報告")
+    let live = try report("done", to: id)
+    try HostReporter.send(live, to: host.reportSocket)
+    pumpMain(until: { unanswering.reports.count == 2 }, "つながっている画面側に届く")
+    XCTAssertEqual(unanswering.reports, [waiting, [live]])
+
+    let answering = try screen(of: id, on: host)
+    XCTAssertEqual(answering.reports, [waiting + [live]], "前の画面側が答えていない報告")
+    let last = try report("idle", to: id)
+    try HostReporter.send(last, to: host.reportSocket)
+    pumpMain(until: { answering.reports.count == 2 }, "つながっている画面側に届く")
+    answering.send(.reportsApplied)
+    waitUntilHandled(by: answering)
+
+    XCTAssertEqual(try screen(of: id, on: host).reports, [[last]], "答えた 1 通の分だけが消える")
+  }
+
+  func testReportsAreReadOneAtATimeInTheOrderTheirSendersConnected() throws {
+    let host = try startTerminalHost()
+    let id = host.newID()
+    let peer = try host.peer()
+    peer.send(.launch(.echo, as: id))
+    pumpMain(until: { peer.isAttached }, "起動する")
+    let reports = try ["working", "waiting", "done", "idle"].map { try report($0, to: id) }
+
+    let slow = try HostReporter(to: host.reportSocket)
+    try slow.write(reports[0].prefix(10))
+    let next = try HostReporter(to: host.reportSocket)
+    try next.write(reports[1])
+    next.finish()
+    try slow.write(reports[0].dropFirst(10))
+    slow.finish()
+    let unfinished = try HostReporter(to: host.reportSocket)
+    try unfinished.write(reports[2].prefix(10))
+    try HostReporter.send(reports[3], to: host.reportSocket)
+    pumpMain(until: { peer.reports.count == 3 }, "届いた報告: \(peer.reports.count) 件")
+
+    XCTAssertEqual(peer.reports, [reports[0], reports[1], reports[3]].map { [$0] })
+    withExtendedLifetime(unfinished) {}
+  }
+
+  func testOnlyAClearFromAnotherShellIsLeftOut() throws {
+    let host = try startTerminalHost()
+    let id = host.newID()
+    let screens = try [id, host.newID()].map { id in
+      var launch = ShellLaunch.sh("echo \"id $ORBE_SHELL_ID;\"; exec cat")
+      launch.environment.append(Array("ORBE_SHELL_ID=given".utf8))
+      return try screen(of: id, on: host, launching: launch)
+    }
+    let shells = try screens.map { screen in
+      pumpMain(until: { screen.shellId != nil }, "画面: \(screen.text)")
+      return try XCTUnwrap(screen.shellId)
+    }
+    XCTAssertEqual(Set(shells + ["given"]).count, 3, "起動ごとに違う識別子: \(shells)")
+
+    try HostReporter.send(report("clear", to: id, from: shells[1]), to: host.reportSocket)
+    let accepted = try [
+      report("clear", to: id, from: shells[0]), report("working", to: id, from: shells[1]),
+      report("clear", to: id),
+    ]
+    for report in accepted { try HostReporter.send(report, to: host.reportSocket) }
+    waitUntilHandled(by: screens[0])
+
+    XCTAssertEqual(screens[0].reports, accepted.map { [$0] })
+  }
+
+  func testTheLastReportPrecedesTheEndUnlessTheShellWasAskedToStop() throws {
+    let host = try startTerminalHost()
+    for isStopped in [false, true] {
+      let id = host.newID()
+      let gate = TestScratch.caseDir.appendingPathComponent("gate-\(id.rawValue)")
+      let wait = "trap '' HUP; echo ready; until [ -e '\(gate.path)' ]; do sleep 0.05; done"
+      let screen = try screen(of: id, on: host, launching: .sh(wait))
+      pumpMain(until: { screen.text.contains("ready") }, "画面: \(screen.text)")
+      if isStopped {
+        screen.send(.stop)
+        waitUntilHandled(by: screen)
+      }
+
+      let last = try report("clear", to: id)
+      try HostReporter.send(last, to: host.reportSocket)
+      try Data().write(to: gate)
+      pumpMain(until: { !screen.exits.isEmpty }, "シェルの終了が届く")
+
+      let messages = screen.messages
+      let end = try XCTUnwrap(screen.exits.first.flatMap { messages.firstIndex(of: .exited($0)) })
+      XCTAssertEqual(
+        Array(messages[..<end]).reports, isStopped ? [] : [[last]], "停止を頼んだ: \(isStopped)")
+    }
+  }
+
+  private func report(
+    _ state: String, to id: TerminalID, from shell: String? = nil
+  ) throws -> Data {
+    var content: [String: Any] = ["terminal": id.rawValue, "state": state, "added": ["later": 1]]
+    content["shellId"] = shell
+    return try JSONSerialization.data(withJSONObject: content)
+  }
+
+  private func screen(
+    of id: TerminalID, on host: TestTerminalHost, launching launch: ShellLaunch? = nil
+  ) throws -> HostPeer {
+    let peer = try host.peer()
+    peer.send(launch.map { .launch($0, as: id) } ?? .open(id))
+    peer.send(.requestScreen(size: nil, encoding: .vt))
+    waitUntilHandled(by: peer)
+    return peer
+  }
+
+  private func waitUntilHandled(by peer: HostPeer) {
+    let answered = peer.messages.count { $0 == .textEnd }
+    peer.send(.readText(scrollback: false))
+    pumpMain(
+      until: { peer.messages.count { $0 == .textEnd } > answered }, "それまでの要求と報告を、端末が処理する")
+  }
+}
+
+extension HostPeer {
+  fileprivate var shellId: String? { text.firstMatch(of: #/id (\S+);/#).map { String($0.1) } }
+}

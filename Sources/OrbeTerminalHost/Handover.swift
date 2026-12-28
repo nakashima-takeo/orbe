@@ -5,6 +5,7 @@ import OrbeTerminalWire
 public struct Handover {
   var lock: Int32
   var listener: Int32
+  var reportListener: Int32?
   var connection: Int32?
   var openFileLimit: UInt64?
   var terminals: [TerminalHandover]
@@ -25,6 +26,7 @@ struct TerminalHandover {
   var isTitleSetByProgram: Bool
   var workingDirectory: String
   var kept: Data?
+  var reports: [Data]
   var screen: Screen?
 }
 
@@ -32,10 +34,11 @@ extension Handover {
   private static let lengthSize = MemoryLayout<UInt64>.size
 
   var descriptors: [Int32] {
-    [lock, listener] + [connection].compactMap(\.self) + terminals.map(\.shell.pty)
+    [lock, listener] + [reportListener, connection].compactMap(\.self)
+      + terminals.map(\.shell.pty)
   }
 
-  // 入れ替えに渡すファイルは FD_CLOEXEC を外すので、渡した後も、渡せなかったときも付け直す。
+  // 入れ替えで受け取ったファイルは、FD_CLOEXEC が外れている。
   func closeOnExec() {
     descriptors.forEach { _ = fcntl($0, F_SETFD, FD_CLOEXEC) }
   }
@@ -48,6 +51,8 @@ extension Handover {
     }
     try file.write(contentsOf: Data(contents))
     for case .copied(_, let bytes) in terminals.map(\.screen) { try file.write(contentsOf: bytes) }
+    // 読む版が、今の位置から読む形でも読めるようにする。
+    try file.seek(toOffset: 0)
     return file
   }
 
@@ -85,7 +90,7 @@ extension Handover {
 // 違う版の端末ホストが読むので、公開した後は、項目を足すことしかできない。
 private struct WireHandover: Codable {
   private enum CodingKeys: CodingKey {
-    case lock, listener, connection, openFileLimit, terminals
+    case lock, listener, reportListener, connection, openFileLimit, terminals
   }
 
   private var handover: Handover
@@ -110,6 +115,7 @@ private struct WireHandover: Codable {
     handover = Handover(
       lock: try content.decode(Int32.self, forKey: .lock),
       listener: try content.decode(Int32.self, forKey: .listener),
+      reportListener: content.value(.reportListener, or: nil),
       connection: content.value(.connection, or: nil),
       openFileLimit: content.value(.openFileLimit, or: nil), terminals: [])
     // 端末を 1 つでも読み落とすと、そのシェルが止まる。試しの読み込みで見つかるよう、全体を失敗にする。
@@ -120,6 +126,7 @@ private struct WireHandover: Codable {
     var content = encoder.container(keyedBy: CodingKeys.self)
     try content.encode(handover.lock, forKey: .lock)
     try content.encode(handover.listener, forKey: .listener)
+    try content.encodeIfPresent(handover.reportListener, forKey: .reportListener)
     try content.encodeIfPresent(handover.connection, forKey: .connection)
     try content.encodeIfPresent(handover.openFileLimit, forKey: .openFileLimit)
     try content.encode(terminals, forKey: .terminals)
@@ -138,8 +145,9 @@ private struct WireHandover: Codable {
 
 private struct WireTerminalHandover: Codable {
   private enum CodingKeys: CodingKey {
-    case terminal, pty, process, startedAtNanoseconds, stopping, size, launchSettings, settings
-    case title, titleSetByProgram, workingDirectory, kept, unwritten, screen
+    case terminal, shellId, pty, process, startedAtNanoseconds, stopping, size
+    case launchSettings, settings, title, titleSetByProgram, workingDirectory, kept, reports
+    case unwritten, screen
   }
 
   let value: TerminalHandover
@@ -155,6 +163,7 @@ private struct WireTerminalHandover: Codable {
     let unwritten = content.value(.unwritten, or: [WireUnwritten]())
     let startedAt: UInt64? = content.value(.startedAtNanoseconds, or: nil)
     let shell = RunningShell(
+      id: content.value(.shellId, or: nil),
       pty: try content.decode(Int32.self, forKey: .pty),
       pid: try content.decode(pid_t.self, forKey: .process),
       startedAt: startedAt.map(DispatchTime.init(uptimeNanoseconds:)) ?? .now(),
@@ -169,13 +178,14 @@ private struct WireTerminalHandover: Codable {
       title: content.value(.title, or: nil),
       isTitleSetByProgram: content.value(.titleSetByProgram, or: false),
       workingDirectory: content.value(.workingDirectory, or: ""),
-      kept: content.value(.kept, or: nil), screen: nil)
+      kept: content.value(.kept, or: nil), reports: content.value(.reports, or: []), screen: nil)
     screen = try content.decodeIfPresent(WireScreenCopy.self, forKey: .screen)
   }
 
   func encode(to encoder: any Encoder) throws {
     var content = encoder.container(keyedBy: CodingKeys.self)
     try content.encode(value.id.rawValue, forKey: .terminal)
+    try content.encodeIfPresent(value.shell.id, forKey: .shellId)
     try content.encode(value.shell.pty, forKey: .pty)
     try content.encode(value.shell.pid, forKey: .process)
     try content.encode(
@@ -188,6 +198,7 @@ private struct WireTerminalHandover: Codable {
     try content.encode(value.isTitleSetByProgram, forKey: .titleSetByProgram)
     try content.encode(value.workingDirectory, forKey: .workingDirectory)
     try content.encodeIfPresent(value.kept, forKey: .kept)
+    try content.encode(value.reports, forKey: .reports)
     try content.encode(value.shell.unwritten.map(WireUnwritten.init), forKey: .unwritten)
     try content.encodeIfPresent(screen, forKey: .screen)
   }

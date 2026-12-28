@@ -11,11 +11,13 @@ final class TabTerminalsFake: TabTerminals {
   var stopping: @MainActor () async -> Void = {}
   var leaving: @MainActor () async -> Void = {}
   var statusOnEnteringWindow: TerminalStatus?
+  var showsScreen = false
   private(set) var made: [TabTerminalFake] = []
 
   func makeTerminal(for tabId: Int) -> any TabTerminal {
     let terminal = TabTerminalFake(tabId: tabId)
     terminal.statusOnEnteringWindow = statusOnEnteringWindow
+    terminal.showsScreen = showsScreen
     made.append(terminal)
     return terminal
   }
@@ -55,8 +57,10 @@ final class TabTerminalFake: TabTerminal {
   private(set) var recoveries = 0
   var statusAfterRecovery: TerminalStatus?
   var statusOnEnteringWindow: TerminalStatus?
+  var showsScreen = false
   private(set) var ending: Ending?
   private(set) weak var view: SurfaceView?
+  private var surface: GhosttySurface?
 
   var isInWindow: Bool { view?.window != nil }
 
@@ -79,7 +83,11 @@ final class TabTerminalFake: TabTerminal {
   func makeSurface(in view: SurfaceView) -> GhosttySurface? {
     self.view = view
     if let statusOnEnteringWindow { status = statusOnEnteringWindow }
-    return nil
+    if showsScreen {
+      surface = GhosttySurface(
+        HostScreen(HostTerminalConnection(), arguments: [], staysOpenAfterExit: false), in: view)
+    }
+    return surface
   }
 
   func recover() {
@@ -87,5 +95,8 @@ final class TabTerminalFake: TabTerminal {
     if let statusAfterRecovery { status = statusAfterRecovery }
   }
 
-  func close() { ending = isInWindow ? .inWindow : .outOfWindow }
+  func close() {
+    ending = isInWindow ? .inWindow : .outOfWindow
+    surface = nil
+  }
 }

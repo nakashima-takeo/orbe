@@ -5,11 +5,12 @@ struct KeptTab: Encodable, Equatable {
   private enum CodingKeys: String, CodingKey {
     case tabId = "tab"
     case workspaceId = "workspace"
-    case openedByJob, agent, report
+    case cwd, openedByJob, agent, report
   }
 
   var tabId: Int?
   var workspaceId: UUID?
+  var cwd: String?
   var openedByJob: Bool?
   var agent: AgentSession?
   var report: AgentReport?
@@ -40,6 +41,7 @@ extension KeptTab: Decodable {
     tabId = (try? values.decode(Int.self, forKey: .tabId))
       .flatMap { TabIdSequence.validIds.contains($0) ? $0 : nil }
     workspaceId = try? values.decode(UUID.self, forKey: .workspaceId)
+    cwd = try? values.decode(String.self, forKey: .cwd)
     openedByJob = try? values.decode(Bool.self, forKey: .openedByJob)
     agent = try? values.decode(AgentSession.self, forKey: .agent)
     report = try? values.decode(AgentReport.self, forKey: .report)
@@ -74,7 +76,8 @@ extension WindowController {
     guard tab.activated, let body = tab.terminalBody, let index = store.workspaceIndex(of: tab)
     else { return }
     var kept = KeptTab(
-      tabId: tab.id, workspaceId: workspaces[index].id, openedByJob: tab.isJobTab ? true : nil)
+      tabId: tab.id, workspaceId: workspaces[index].id, cwd: tab.cwd,
+      openedByJob: tab.isJobTab ? true : nil)
     if case .live(let session, let report) = body.agentSlot {
       (kept.agent, kept.report) = (session, report)
     }
@@ -117,10 +120,11 @@ extension WindowController {
     for running: RunningTerminal, keptAs kept: KeptTab, id: Int
   ) -> WorkspaceTab {
     let index = workspaces.firstIndex { $0.id == kept.workspaceId } ?? activeWorkspace
-    let state = TabState(
-      cwd: running.workingDirectory, agent: nil, openedByJob: kept.openedByJob ?? false,
-      explicitTitle: nil)
     let ws = workspaces[index]
+    let reported = running.workingDirectory
+    let state = TabState(
+      cwd: reported.isEmpty ? kept.cwd ?? ws.rootPath : reported, agent: nil,
+      openedByJob: kept.openedByJob ?? false, explicitTitle: nil)
     let tab = makeTab(id: id, from: state, group: group(for: state.cwd, in: ws), in: ws)
     _ = store.insertTabUnselected(tab, intoWorkspaceAt: index)
     return tab

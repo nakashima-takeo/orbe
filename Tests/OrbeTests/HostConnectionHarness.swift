@@ -11,12 +11,14 @@ import XCTest
 
 final class TestTerminalHost {
   let socketPath: String
+  let reportSocket: String
   private let server: TerminalHostServer
   private var ids: [TerminalID] = []
 
   init(at stateDirectory: URL = TestScratch.caseDir, allowedUser: uid_t = geteuid()) throws {
     let paths = TerminalHostPaths(stateDirectory: stateDirectory)
     socketPath = paths.socket
+    reportSocket = paths.reportSocket
     server = TerminalHostServer(
       try HostInstance.start(at: paths, executable: ExecutableIdentity.ofThisProcess()),
       allowedUser: allowedUser)
@@ -41,7 +43,8 @@ final class TestTerminalHost {
     return peer.isAttached
   }
 
-  func stopTerminals() throws {
+  func stop() throws {
+    defer { server.stop() }
     for id in ids {
       let peer = try peer()
       peer.send(.open(id))
@@ -96,6 +99,8 @@ final class HostPeer {
     }
   }
 
+  var reports: [[Data]] { messages.reports }
+
   func send(_ message: ScreenMessage) { connection.send(message.frames) }
   func send(_ frame: Frame) { connection.send([frame]) }
   func type(_ text: String) { send(.input(Array(text.utf8))) }
@@ -110,6 +115,42 @@ extension [HostMessage] {
       if case .output(let bytes) = message { return bytes }
       return []
     }
+  }
+
+  var reports: [[Data]] {
+    compactMap { message in
+      if case .reports(let reports) = message { return reports }
+      return nil
+    }
+  }
+}
+
+final class HostReporter {
+  private let connection: FileHandle
+
+  init(to socket: String) throws {
+    connection = FileHandle(
+      fileDescriptor: try UnixSocket.connect(to: socket), closeOnDealloc: true)
+  }
+
+  static func send(
+    _ report: Data, to socket: String, file: StaticString = #filePath, line: UInt = #line
+  ) throws {
+    let reporter = try HostReporter(to: socket)
+    try reporter.write(report)
+    reporter.finish()
+    reporter.waitUntilTaken(file: file, line: line)
+  }
+
+  func write(_ bytes: Data) throws { try connection.write(contentsOf: bytes) }
+
+  func finish() { shutdown(connection.fileDescriptor, SHUT_WR) }
+
+  private func waitUntilTaken(file: StaticString, line: UInt) {
+    var byte: UInt8 = 0
+    pumpMain(
+      until: { recv(connection.fileDescriptor, &byte, 1, MSG_DONTWAIT) == 0 }, "端末ホストが報告を受け取る",
+      file: file, line: line)
   }
 }
 
@@ -127,6 +168,7 @@ extension ScreenMessage {
 }
 
 final class HostRelay: @unchecked Sendable {
+  static let titleAfterExit = "after exit"
   private static let unknownMessage = Frame(kind: 200, payload: [1])
 
   let screenEnd: Int32
@@ -134,11 +176,10 @@ final class HostRelay: @unchecked Sendable {
   private let toScreen: FramedConnection
   private let toHost: FramedConnection
   private let requested = LockedBox<[ScreenMessage]>([])
-  private let passedExit = LockedBox(false)
   private var held: [Frame]?
   private var isHostGone = false
 
-  init(to host: TestTerminalHost, commit: String?) throws {
+  init(to host: TestTerminalHost, commit: String?, breaksSnapshots: Bool) throws {
     let path = TestScratch.caseDir.appendingPathComponent("relay.sock").path
     let listener = try UnixSocket.listen(at: path)
     defer {
@@ -150,7 +191,7 @@ final class HostRelay: @unchecked Sendable {
       descriptor: try UnixSocket.accept(from: listener), receiveQueue: queue, sendQueue: queue)
     toHost = FramedConnection(descriptor: try host.connect(), receiveQueue: queue, sendQueue: queue)
     toHost.begin(
-      onFrame: { [self] in passFromHost($0, commit: commit) },
+      onFrame: { [self] in passFromHost($0, commit: commit, breaksSnapshots: breaksSnapshots) },
       onClose: { [self] in
         isHostGone = true
         toScreen.send([Self.unknownMessage])
@@ -165,7 +206,6 @@ final class HostRelay: @unchecked Sendable {
   }
 
   var requests: [ScreenMessage] { requested.get() }
-  var hasPassedExit: Bool { passedExit.get() }
 
   func hold() { queue.sync { held = [] } }
 
@@ -178,14 +218,16 @@ final class HostRelay: @unchecked Sendable {
 
   func close() { toScreen.close() }
 
-  private func passFromHost(_ frame: Frame, commit: String?) {
+  private func passFromHost(_ frame: Frame, commit: String?, breaksSnapshots: Bool) {
     var frames = [frame, Self.unknownMessage]
-    let message = HostMessage(frame)
-    if case .hello(_, let executable) = message {
+    switch HostMessage(frame) {
+    case .hello(_, let executable):
       frames[0] = HostMessage.hello(ghosttyCommit: commit, executable: executable).frames[0]
+    case .snapshot where breaksSnapshots: frames[0] = HostMessage.snapshot([0]).frames[0]
+    case .exited: frames += HostMessage.title(Self.titleAfterExit).frames
+    default: break
     }
     if held == nil { toScreen.send(frames) } else { held? += frames }
-    if case .exited = message { passedExit.set(true) }
   }
 }
 
@@ -211,6 +253,8 @@ final class ConnectedScreen {
       return nil
     }
   }
+
+  var hasReceivedExit: Bool { events.contains(.title(HostRelay.titleAfterExit)) }
 
   func launch(_ launch: ShellLaunch, as id: TerminalID) throws {
     try connection.launch(
@@ -242,6 +286,8 @@ final class ConnectedScreen {
     resize()
   }
 
+  func stopScreen() { screen?.stop() }
+
   func type(_ text: String) { connection.write(Array(text.utf8)) }
 
   func waitForText(_ expected: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -264,7 +310,7 @@ final class ConnectedScreen {
 extension OrbeTestCase {
   func startTerminalHost(allowedUser: uid_t = geteuid()) throws -> TestTerminalHost {
     let host = try TestTerminalHost(allowedUser: allowedUser)
-    addTeardownBlock { try host.stopTerminals() }
+    addTeardownBlock { try host.stop() }
     return host
   }
 
@@ -274,8 +320,10 @@ extension OrbeTestCase {
     return screen
   }
 
-  func relay(to host: TestTerminalHost, commit: String?) throws -> HostRelay {
-    let relay = try HostRelay(to: host, commit: commit)
+  func relay(
+    to host: TestTerminalHost, commit: String?, breaksSnapshots: Bool = false
+  ) throws -> HostRelay {
+    let relay = try HostRelay(to: host, commit: commit, breaksSnapshots: breaksSnapshots)
     addTeardownBlock { relay.close() }
     return relay
   }

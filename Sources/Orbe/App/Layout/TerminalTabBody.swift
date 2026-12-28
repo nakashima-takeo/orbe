@@ -15,7 +15,8 @@ final class TerminalTabBody {
   var onWindowCommand: ((WindowCommand) -> Void)?
   var onCloseRequest: (() -> Void)?
   var onAgentStateChange: (() -> Void)?
-  var onIdentityTransition: ((WorkspaceTab.IdentityTransition) -> Void)?
+  var onAgentNeedsAttention: (() -> Void)?
+  var onIdentityTransition: ((WorkspaceTab.IdentityTransition, _ date: Date) -> Void)?
 
   private(set) var launch: TerminalLaunch
   private(set) var title = ""
@@ -122,10 +123,13 @@ final class TerminalTabBody {
       title = reported
       onTitleChange?()
     case .pwd(let reported):
-      guard reported != reportedCwd else { return }
+      // 空は「分からない」を表す。
+      guard !reported.isEmpty, reported != reportedCwd else { return }
       reportedCwd = reported
       ControlServer.shared.emit(.pwd(tabId: tabId, path: reported))
       onPwdChange?()
+    case .agentReports(let reports):
+      applyReports(reports.compactMap(AgentHookReport.init))
     case .closeRequested:
       onCloseRequest?()
     }
@@ -133,16 +137,16 @@ final class TerminalTabBody {
 
   func materialize() {
     if case .dormant(let session) = agentSlot {
-      let identity = identity(of: agentSlot)
+      let identity = agentSlot.identity
       if let spawn = resumeSpawn?(session) {
         launch.command = spawn.command
         launch.env = spawn.env
         agentSlot = .live(session: session, report: nil)
-        if let identity { onIdentityTransition?(.opened(identity)) }
+        if let identity { onIdentityTransition?(.opened(identity), Date()) }
       } else {
         agentSlot = .none
         if let identity {
-          onIdentityTransition?(.closed(identity, origin: .unresolved, reason: nil))
+          onIdentityTransition?(.closed(identity, origin: .unresolved, reason: nil), Date())
         }
       }
     }
@@ -157,47 +161,34 @@ final class TerminalTabBody {
     terminal.reconnect(to: running)
   }
 
-  @discardableResult
-  func applyReport(_ report: AgentHookReport, now: Date = Date()) -> Bool {
-    let before = identity(of: agentSlot)
-    var changed = false
-    switch agentSlot {
-    case .dormant:
-      break
-    case .live where report.state == "clear":
-      agentSlot = .none
-      changed = true
-    case .none where report.state == "clear":
-      break
-    case .none, .live:
-      let session =
-        agentSlot.session?.updated(command: report.agent, sessionId: report.sessionId)
-        ?? AgentSession(command: report.agent, sessionId: report.sessionId)
-      if let prior = agentReport, prior.state == report.state {
-        let keep = report.message?.source != "tool" && prior.message?.source == "tool"
-        agentSlot = .live(
-          session: session,
-          report: AgentReport(
-            state: report.state, message: keep ? prior.message : report.message,
-            stateChangedAt: prior.stateChangedAt))
-      } else {
-        agentSlot = .live(
-          session: session,
-          report: AgentReport(state: report.state, message: report.message, stateChangedAt: now))
-        changed = true
+  // 途中の状態を 1 つずつ入れると、開き直した直後に、過ぎた状態の通知とイベントが続けて出る。
+  func applyReports(_ reports: [AgentHookReport], receivedAt: Date = Date()) {
+    var slot = agentSlot
+    var hasChangedState = false
+    var transitions: [(WorkspaceTab.IdentityTransition, at: Date)] = []
+    // report.sock には、orbe-report 以外のプログラムも書ける。会話の ID は、再開のコマンドに入る。
+    for report in reports where report.sessionId.map(AgentSessionId.isSafe) ?? true {
+      let date = report.reportedAt ?? receivedAt
+      let before = slot.identity
+      if slot.apply(report, at: date) { hasChangedState = true }
+      let after = slot.identity
+      guard before != after else { continue }
+      if let before {
+        transitions.append((.closed(before, origin: .agent, reason: report.reason), date))
       }
+      if let after { transitions.append((.opened(after), date)) }
     }
-    let after = identity(of: agentSlot)
-    if let before, before != after {
-      onIdentityTransition?(.closed(before, origin: .agent, reason: report.reason))
+    agentSlot = slot
+    for (transition, date) in transitions { onIdentityTransition?(transition, date) }
+    if hasChangedState, let state = slot.report?.state, state == "waiting" || state == "done" {
+      onAgentNeedsAttention?()
     }
-    if let after, before != after { onIdentityTransition?(.opened(after)) }
-    return changed
   }
 
   func recordDetached(origin: TabCloseOrigin) {
-    guard let identity = identity(of: agentSlot) else { return }
-    onIdentityTransition?(.closed(identity, origin: origin.sessionLogOrigin, reason: nil))
+    guard let identity = agentSlot.identity else { return }
+    onIdentityTransition?(
+      .closed(identity, origin: origin.sessionLogOrigin, reason: nil), Date())
   }
 
   func settleReport(toIdleWhere shouldSettle: (String) -> Bool) {
@@ -214,10 +205,5 @@ final class TerminalTabBody {
       openedByJob: openedByJob,
       explicitTitle: explicitTitle,
       id: tabId)
-  }
-
-  private func identity(of slot: AgentSlot) -> SessionEvent.Agent? {
-    guard let session = slot.session, let sessionId = session.sessionId else { return nil }
-    return SessionEvent.Agent(command: session.command, sessionId: sessionId)
   }
 }

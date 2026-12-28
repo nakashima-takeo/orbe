@@ -72,7 +72,9 @@ extension TerminalScreen {
     _ terminator: Slice<UnsafeRawBufferPointer>, sendingTo send: FileImage.Send
   ) {
     let image = unfinishedSequence.flatMap(FileImage.init)
-    let file = image?.open()
+    // 画像が無効なときと、指示が取り消されたときは、ghostty も開かない。
+    let isExecuted = settings.imageStorageLimit > 0 && terminator.allSatisfy(Self.isTerminator)
+    let file = isExecuted ? image?.open() : nil
     let generation = imageGeneration
     let (stop, events) = holdingEvents {
       write(terminator, until: GHOSTTY_TERMINAL_BOUNDARY_APC_END)
@@ -116,9 +118,16 @@ extension TerminalScreen {
     return stop
   }
 
+  // 0x98・0x9E・0x9F は、ほかの制御シーケンスの途中では新しい文字列を始めるが、APC の途中では読み飛ばされる。
   private static func isContent(_ byte: UInt8) -> Bool {
-    byte < 0x80 && byte != 0x18 && byte != 0x1A && byte != 0x1B
+    switch byte {
+    case 0x98, 0x9E, 0x9F: true
+    case 0x18, 0x1A, 0x1B, 0x80...0x9F: false
+    default: true
+    }
   }
+
+  private static func isTerminator(_ byte: UInt8) -> Bool { byte == 0x1B || byte == 0x9C }
 
   private var imageGeneration: UInt64 {
     var generation: UInt64 = 0

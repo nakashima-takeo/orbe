@@ -8,8 +8,8 @@ public final class TerminalHostServer: @unchecked Sendable {
   let instance: HostInstance
   private let allowedUser: uid_t
   private let queue = DispatchQueue(label: "dev.orbe.terminal-host", qos: .userInitiated)
-  private let openListener = DispatchGroup()
-  private var acceptor: DispatchSourceRead?
+  private let openListeners = DispatchGroup()
+  private var acceptors: [any DispatchSourceRead] = []
   private var lifetime: HostLifetime?
   private let lock = NSLock()
   private var terminals: [TerminalID: HostedTerminal] = [:]
@@ -24,22 +24,28 @@ public final class TerminalHostServer: @unchecked Sendable {
 
   public func start(_ lifetime: HostLifetime, resuming handover: Handover? = nil) {
     self.lifetime = lifetime
-    if let handover { resume(handover, lifetime) }
-    let acceptor = DispatchSource.makeReadSource(fileDescriptor: instance.listener, queue: queue)
-    self.acceptor = acceptor
-    openListener.enter()
-    acceptor.setEventHandler { [self] in accept() }
-    acceptor.setCancelHandler { [self] in
-      instance.close()
-      openListener.leave()
+    let connection = handover.flatMap { resume($0, lifetime) }
+    acceptors = [
+      makeAcceptor(
+        on: instance.listener, onConnection: { [self] in accept() },
+        onCancel: { [self] in instance.close() })
+    ]
+    if let reportListener = instance.reportListener {
+      acceptors.append(
+        makeAcceptor(
+          on: reportListener, onConnection: { [self] in receiveReport(from: reportListener) },
+          onCancel: { [self] in instance.closeReportListener() }))
     }
-    acceptor.resume()
+    acceptors.forEach { $0.resume() }
+    // 引き継いだ接続からは、すぐに停止が届くことがある。受け付けを始める前に届くと、ソケットを消さずに終わる。
+    connection?.begin()
   }
 
   public func stop() {
-    acceptor?.cancel()
+    acceptors.forEach { $0.cancel() }
+    acceptors = []
     // 戻った直後にプロセスが終わることがあるので、ソケットを消し終えるまで待つ。
-    openListener.wait()
+    openListeners.wait()
     lock.withLock { terminals }.values.forEach { $0.stop() }
   }
 
@@ -118,7 +124,7 @@ public final class TerminalHostServer: @unchecked Sendable {
     }
   }
 
-  private func resume(_ handover: Handover, _ lifetime: HostLifetime) {
+  private func resume(_ handover: Handover, _ lifetime: HostLifetime) -> TerminalConnection? {
     handover.closeOnExec()
     if let limit = handover.openFileLimit { OpenFileLimit.original = limit }
     let connection = handover.connection.flatMap { descriptor in
@@ -129,7 +135,7 @@ public final class TerminalHostServer: @unchecked Sendable {
       let resumed = handover.terminals.concurrentMap { ($0.id, resume($0, lifetime)) }
       for (id, terminal) in resumed { terminals[id] = terminal }
     }
-    connection?.begin()
+    return connection
   }
 
   private func resume(_ handover: TerminalHandover, _ lifetime: HostLifetime) -> HostedTerminal? {
@@ -149,6 +155,32 @@ public final class TerminalHostServer: @unchecked Sendable {
     guard case .exited = event else { return }
     lock.withLock { terminals[id] = nil }
     lifetime?.terminalEnded()
+  }
+
+  private func makeAcceptor(
+    on listener: Int32, onConnection: @escaping @Sendable () -> Void,
+    onCancel: @escaping @Sendable () -> Void
+  ) -> any DispatchSourceRead {
+    let acceptor = DispatchSource.makeReadSource(fileDescriptor: listener, queue: queue)
+    openListeners.enter()
+    acceptor.setEventHandler(handler: onConnection)
+    acceptor.setCancelHandler { [openListeners] in
+      onCancel()
+      openListeners.leave()
+    }
+    return acceptor
+  }
+
+  // 1 件を読み切るまで次を受け付けない。並行して読むと、後の報告が先に端末へ渡ることがある。
+  private func receiveReport(from listener: Int32) {
+    guard let descriptor = try? UnixSocket.accept(from: listener) else { return }
+    // 報告した側は、閉じられると、受け取られたとみなす。端末に渡すまで閉じない。
+    defer { close(descriptor) }
+    guard UnixSocket.peerUser(of: descriptor) == allowedUser,
+      let report = ReportReader.read(from: descriptor),
+      let header = AgentHookReport.header(in: report)
+    else { return }
+    lock.withLock { terminals[header.terminal] }?.addReport(report, header)
   }
 
   private func accept() {

@@ -60,14 +60,6 @@ extension WindowController: ControlTarget {
     return nil
   }
 
-  func controlReportAgent(tab: WorkspaceTab, terminal: TerminalTabBody, report: AgentHookReport) {
-    let changed = terminal.applyReport(report)
-    guard changed, report.state == "waiting" || report.state == "done",
-      let notification = agentNotification(for: tab)
-    else { return }
-    deliver(notification)
-  }
-
   func controlPromptAgent(tab: WorkspaceTab, terminal body: TerminalTabBody, text: String)
     -> ControlError?
   {
