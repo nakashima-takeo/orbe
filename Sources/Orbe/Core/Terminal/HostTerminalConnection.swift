@@ -22,6 +22,12 @@ final class HostTerminalConnection: @unchecked Sendable {
 
   private typealias Request = (ScreenEncoding) -> ScreenMessage
 
+  private struct Received {
+    var isAttached = false
+    var text: [UInt8] = []
+    var unshownExit: ShellExit?
+  }
+
   private static let shownDelay = DispatchTimeInterval.seconds(1)
 
   private let receiveQueue = DispatchQueue(
@@ -30,10 +36,8 @@ final class HostTerminalConnection: @unchecked Sendable {
   var onText: ((String) -> Void)?
   var onClose: (() -> Void)?
   private var hasEnded = false
-  private var isAttached = false
   private var onScreenMessage: ((HostMessage) -> Void)?
-  private var text: [UInt8] = []
-  private var unshownExit: ShellExit?
+  private var received = Received()
   private let lock = NSLock()
   private var awaitsScreen = false
   private var screenRevision = 0
@@ -41,6 +45,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   private var attempt = 0
   private var readableEncoding = ScreenEncoding.vt
   private var requestsBeforeAttach: [Request]? = []
+  private var settingsBeforeAttach: TerminalSettings?
   private var kept: Data?
   private var isKeptSent = false
   private var isShellAtPrompt = false
@@ -62,6 +67,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     }
     // 応答を待って送ると、その前に Orbe が落ちたときに、値の無いシェルが端末ホストに残る。
     let keptFrames = lock.withLock {
+      settingsBeforeAttach = nil
       isKeptSent = true
       return kept.map { ScreenMessage.keep($0).frames } ?? []
     }
@@ -72,23 +78,31 @@ final class HostTerminalConnection: @unchecked Sendable {
     _ id: TerminalID, settings: TerminalSettings, isVisible: Bool, over descriptor: Int32
   ) {
     lock.withLock {
-      requestsBeforeAttach = []
+      settingsBeforeAttach = settings
+      requestsBeforeAttach = [{ _ in .setVisible(isVisible) }]
       isKeptSent = false
     }
     connect(descriptor, sending: ScreenMessage.open(id).frames)
-    apply(settings)
-    setVisible(isVisible)
   }
 
   func write(_ input: [UInt8]) { send { _ in .input(input) } }
   func resize(_ size: TerminalSize) { send { _ in .resize(size) } }
-  func apply(_ settings: TerminalSettings) { send { _ in .apply(settings) } }
   func setVisible(_ isVisible: Bool) { send { _ in .setVisible(isVisible) } }
   func clear() { send { _ in .clear } }
   func reset() { send { _ in .reset } }
   func stop() { send { _ in .stop } }
   func readText(scrollback: Bool) { send { _ in .readText(scrollback: scrollback) } }
   func confirmReports() { send { _ in .reportsApplied } }
+
+  func apply(_ settings: TerminalSettings) {
+    lock.withLock {
+      if requestsBeforeAttach == nil {
+        socket?.send(ScreenMessage.apply(settings).frames)
+      } else {
+        settingsBeforeAttach = settings
+      }
+    }
+  }
 
   func keep(_ value: Data) {
     lock.withLock {
@@ -132,9 +146,9 @@ final class HostTerminalConnection: @unchecked Sendable {
     receiveQueue.async { [self] in
       onScreenMessage = onMessage
       lock.withLock { awaitsScreen = true }
-      if isAttached {
+      if received.isAttached {
         onMessage(.attached)
-      } else if let unshownExit {
+      } else if let unshownExit = received.unshownExit {
         finish(with: unshownExit, in: lock.withLock { attempt })
       }
     }
@@ -154,7 +168,9 @@ final class HostTerminalConnection: @unchecked Sendable {
     receiveQueue.async { [self] in
       onScreenMessage = nil
       lock.withLock { awaitsScreen = false }
-      if let unshownExit { finish(with: unshownExit, in: lock.withLock { attempt }) }
+      if let unshownExit = received.unshownExit {
+        finish(with: unshownExit, in: lock.withLock { attempt })
+      }
       DispatchQueue.main.async(execute: completion)
     }
   }
@@ -168,7 +184,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     hasEnded = false
     receiveQueue.async { [self] in
       lock.withLock { awaitsScreen = onScreenMessage != nil }
-      text = []
+      received = Received()
     }
     socket.begin(
       onFrame: { [weak self] in self?.receive($0, in: attempt) },
@@ -204,8 +220,11 @@ final class HostTerminalConnection: @unchecked Sendable {
     }
   }
 
+  // 設定は、画面を求める操作より先に送る。VT 形式の書き出しは、送る時点の設定との差で作られる。
   private func sendRequestsBeforeAttach() {
     guard let requests = requestsBeforeAttach else { return }
+    if let settingsBeforeAttach { socket?.send(ScreenMessage.apply(settingsBeforeAttach).frames) }
+    settingsBeforeAttach = nil
     requests.forEach { socket?.send($0(readableEncoding).frames) }
     requestsBeforeAttach = nil
     sendKept()
@@ -233,11 +252,11 @@ final class HostTerminalConnection: @unchecked Sendable {
       lock.withLock { readableEncoding = isSameCommit ? .snapshot : .vt }
     case .attached:
       guard attach(in: attempt) else { return }
-      isAttached = true
+      received.isAttached = true
       report(.attached, in: attempt)
     case .refused(let refusal): report(.refused(refusal), in: attempt)
     case .unsupported:
-      if !isAttached { report(.refused(.unknown), in: attempt) }
+      if !received.isAttached { report(.refused(.unknown), in: attempt) }
     case .state(let state):
       lock.withLock {
         screenRevision += 1
@@ -250,11 +269,11 @@ final class HostTerminalConnection: @unchecked Sendable {
     case .reports(let reports): report(.reports(reports), in: attempt)
     case .screenEnd: lock.withLock { awaitsScreen = false }
     case .exited(let exit):
-      unshownExit = exit
+      received.unshownExit = exit
       if !isAwaitingScreen { finish(with: exit, in: attempt) }
       return
     case .atPrompt(let isAtPrompt): lock.withLock { isShellAtPrompt = isAtPrompt }
-    case .text(let bytes): text += bytes
+    case .text(let bytes): received.text += bytes
     case .textEnd: reportText(in: attempt)
     case .snapshot, .output, .passwordInput, .listedTerminal, .terminalListEnd, .swapRefused:
       break
@@ -262,7 +281,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     onScreenMessage?(message)
     if case .screenEnd = message, !isAwaitingScreen {
       confirmScreenLater(in: attempt)
-      if let unshownExit { finish(with: unshownExit, in: attempt) }
+      if let unshownExit = received.unshownExit { finish(with: unshownExit, in: attempt) }
     }
   }
 
@@ -277,8 +296,9 @@ final class HostTerminalConnection: @unchecked Sendable {
   }
 
   private func receiveEnd(of attempt: Int) {
-    if isCurrent(attempt) { isAttached = false }
-    if let unshownExit {
+    guard isCurrent(attempt) else { return }
+    received.isAttached = false
+    if let unshownExit = received.unshownExit {
       finish(with: unshownExit, in: attempt)
     } else {
       report(.disconnected, in: attempt)
@@ -290,15 +310,15 @@ final class HostTerminalConnection: @unchecked Sendable {
 
   private func finish(with exit: ShellExit, in attempt: Int) {
     if let onScreenMessage {
-      unshownExit = nil
+      received.unshownExit = nil
       onScreenMessage(.exited(exit))
     }
     report(.exited(exit), in: attempt)
   }
 
   private func reportText(in attempt: Int) {
-    let read = String(bytes: text, encoding: .utf8) ?? ""
-    text = []
+    let read = String(bytes: received.text, encoding: .utf8) ?? ""
+    received.text = []
     DispatchQueue.main.async { [self] in
       if isCurrent(attempt) { onText?(read) }
     }

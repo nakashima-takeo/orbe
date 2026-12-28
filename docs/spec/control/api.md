@@ -199,7 +199,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 ## 境界
 
-- get_tab_text / send_text / send_key は **mount 済み（surface 生存）のタブと、動いている端末に[つなぎ直した](../platform/persistence.md#動いている端末との照合)タブにのみ作用**する。そのタブが見えていることは条件ではなく、つなぎ直したタブは、まだ 1 度も開いていなくてもよい。どちらでもないタブは get_tab_text が空・send 系は no-op。シェルが起動する前か、つなぎ直した端末の画面が戻る前に送った入力は、待たせて、起動したか画面が戻った後に届ける。端末が[入力を受けない状態](../terminal/core.md#端末の状態)か、シェルが終わった後なら、send 系は no-op。
+- get_tab_text / send_text / send_key は **mount 済み（surface 生存）のタブと、動いている端末に[つなぎ直した](../platform/persistence.md#動いている端末との照合)タブにのみ作用**する。そのタブが見えていることは条件ではなく、つなぎ直したタブは、まだ 1 度も開いていなくてもよい。どちらでもないタブは get_tab_text が空・send 系は no-op。シェルが起動する前か、つなぎ直した端末の画面が戻る前に送った入力は、待たせて、起動したか画面が戻った後に届ける。端末が[入力を受けない状態](../terminal/core.md#端末の状態)のとき、シェルを失ってからタブが[開き直る](../terminal/core.md#端末ホストが終わったとき)まで、シェルが終わった後は、send 系は no-op。
 - **制御 API がタブを作るとき（`spawn` / `spawn_agent` / `resume_agent`）は、対象が背景 workspace でもその場で surface を起こす**——前面化はせず、実サイズで起こす。作れと言われた 1 枚をすぐ駆動できないと、返した tabId が「読めず届かない ID」になるため。前面化したいときは `focus_tab` / `activate_workspace` が明示的に担う。
 - `select: false` の `spawn` が開くタブも同じくその場で surface を起こすが、**前面の workspace でも選ばない**（隠れタブとして起こす）——人が見ているタブを、裏の検証などで奪わないため（[workspace](../platform/workspace.md)）。
 - 背景workspaceで明示的に作成したタブは、その1枚だけをactivatedにするため、owner workspaceのcomputedな `activated` もtrueになる。ただし `activeWorkspace`・表示タブ・focus・MRUは変えず、同じworkspaceの既存復元タブは未materializeのまま残る。作成したタブの状態報告はAttention一覧・メニューバーのピル・通知音へ即時に出る一方、未activatedタブへ直接注入された報告は注意喚起とlive集計へ出さない。`wait_for_event` は表示集合に関係なくイベント自体を扱う。

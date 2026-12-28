@@ -17,6 +17,7 @@ extension JobRunnerTests {
     XCTAssertEqual(try history("planned"), [])
     let requested = try start("requested")
     XCTAssertEqual(try attempts(requested), [])
+    XCTAssertEqual(try history("planned"), [], "手動の起動が、予定の時刻を過ぎた実行も始めている")
 
     runner.isAwaitingTabs = false
 
@@ -35,6 +36,7 @@ extension JobRunnerTests {
     try gate.open()
     XCTAssertEqual(try ended(id).status, .succeeded)
     XCTAssertEqual(runner.reclaimingRepositories, [], "作業場を片付け始めている")
+    XCTAssertEqual(try worktree(of: id).state, .ready)
 
     runner.isAwaitingTabs = false
 

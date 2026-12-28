@@ -1,0 +1,106 @@
+import Foundation
+import OrbePaths
+import OrbeTerminalCore
+import OrbeTerminalWire
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+/// 届いた要求を記録し、決めた返事だけを返す端末ホスト。本物の端末ホストでは決められない順番と時機で返事を返す。
+final class FakeTerminalHost: @unchecked Sendable {
+  let paths: TerminalHostPaths
+  var answersList = true
+  private(set) var peers: [FakeHostPeer] = []
+  private let listening: any DispatchSourceRead
+
+  init(at stateDirectory: URL = TestScratch.caseDir) throws {
+    paths = TerminalHostPaths(stateDirectory: stateDirectory)
+    let listener = try UnixSocket.listen(at: paths.socket)
+    listening = DispatchSource.makeReadSource(fileDescriptor: listener, queue: .main)
+    listening.setEventHandler { [unowned self] in
+      if let descriptor = try? UnixSocket.accept(from: listener) { accept(descriptor) }
+    }
+    listening.setCancelHandler { close(listener) }
+    listening.resume()
+  }
+
+  var requests: [ScreenMessage] { peers.flatMap(\.requests) }
+
+  var terminals: [FakeHostPeer] {
+    peers.filter { peer in
+      switch peer.requests.first {
+      case .launch, .open: true
+      default: false
+      }
+    }
+  }
+
+  func crash() { peers.forEach { $0.close() } }
+
+  func stop() {
+    listening.cancel()
+    crash()
+  }
+
+  private func accept(_ descriptor: Int32) {
+    let peer = FakeHostPeer(descriptor)
+    peers.append(peer)
+    peer.onRequest = { [unowned self, unowned peer] request in
+      switch request {
+      case .listTerminals: if answersList { peer.send(.terminalListEnd) }
+      // 閉じないと、画面側は相手のプロセス、つまりテストのプロセスを強制終了する。
+      case .stopHost: crash()
+      default: break
+      }
+    }
+    peer.send(.hello(ghosttyCommit: nil, executable: nil))
+  }
+}
+
+final class FakeHostPeer: @unchecked Sendable {
+  private(set) var requests: [ScreenMessage] = []
+  private(set) var isClosed = false
+  var onRequest: ((ScreenMessage) -> Void)?
+  private let connection: FramedConnection
+
+  init(_ descriptor: Int32) {
+    connection = FramedConnection(descriptor: descriptor, receiveQueue: .main, sendQueue: .main)
+    connection.begin(
+      onFrame: { [weak self] frame in
+        guard let self, let request = ScreenMessage(frame) else { return }
+        requests.append(request)
+        onRequest?(request)
+      }, onClose: { [weak self] in self?.isClosed = true })
+  }
+
+  deinit { connection.close() }
+
+  var input: String {
+    let bytes = requests.flatMap { request in
+      if case .input(let bytes) = request { return bytes }
+      return []
+    }
+    return String(bytes: bytes, encoding: .utf8) ?? ""
+  }
+
+  func send(_ messages: HostMessage...) { connection.send(messages.flatMap(\.frames)) }
+  func close() { connection.close() }
+}
+
+extension TerminalState {
+  static let blank = TerminalState(
+    title: nil, workingDirectory: "", isReadingPassword: false, isAtPrompt: false)
+}
+
+extension OrbeTestCase {
+  func connectedPair() -> (screen: Int32, host: FakeHostPeer) {
+    var ends: [Int32] = [0, 0]
+    XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends), 0)
+    var isOn: Int32 = 1
+    for end in ends {
+      setsockopt(end, SOL_SOCKET, SO_NOSIGPIPE, &isOn, socklen_t(MemoryLayout<Int32>.size))
+    }
+    return (ends[0], FakeHostPeer(ends[1]))
+  }
+}

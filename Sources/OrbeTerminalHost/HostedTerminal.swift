@@ -28,7 +28,7 @@ public final class HostedTerminal: @unchecked Sendable {
   private static let synchronizedOutputLimit = DispatchTimeInterval.seconds(1)
 
   private let queue = DispatchQueue(label: "dev.orbe.terminal", qos: .userInitiated)
-  private let screen: TerminalScreen
+  private var screen: TerminalScreen
   private let process: PtyProcess
   private let onEvent: @Sendable (Event) -> Void
   private var passwordCheck: DispatchSourceTimer?
@@ -39,6 +39,7 @@ public final class HostedTerminal: @unchecked Sendable {
   private var exit: ShellExit?
   private var receiver: (any TerminalReceiver)?
   private var requestedEncoding: ScreenEncoding?
+  private var awaitsScreenShown = false
 
   public static func start(
     _ launch: ShellLaunch, size: TerminalSize, launchSettings: TerminalLaunchSettings,
@@ -192,7 +193,15 @@ public final class HostedTerminal: @unchecked Sendable {
     }
   }
 
+  func screenShown(by receiver: any TerminalReceiver) {
+    queue.async { [self] in
+      if self.receiver === receiver { awaitsScreenShown = false }
+    }
+  }
+
   private func startSending(to receiver: (any TerminalReceiver)?) {
+    if awaitsScreenShown { discardContent() }
+    awaitsScreenShown = false
     self.receiver = receiver
     reports.forgetDeliveries()
     screen.onOutput = nil
@@ -219,9 +228,21 @@ public final class HostedTerminal: @unchecked Sendable {
       bytes = screen.encoded(as: encoding)
     }
     guard let bytes else { return }
+    awaitsScreenShown = true
     requestedEncoding = nil
     receiver?.receive(.screen(state, encoding, bytes))
     screen.onOutput = { [unowned self] in receiver?.receive(.output(Array($0))) }
+  }
+
+  // 映し終える前に相手がいなくなったら、画面の中身が原因で落ちたとみなす。残すと、つなぎ直すたびに落ちる。
+  private func discardContent() {
+    guard process.isRunning,
+      let screen = screen.withoutContent(
+        shownTitle: state.title, workingDirectory: state.workingDirectory)
+    else { return }
+    screen.onEvent = self.screen.onEvent
+    self.screen = screen
+    checkPrompt()
   }
 
   private func cancelUnfinishedSequence() {

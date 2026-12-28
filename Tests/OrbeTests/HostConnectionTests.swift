@@ -10,6 +10,8 @@ final class HostConnectionTests: OrbeTestCase {
   private static let launchKind: UInt8 = 1
   private static let openKind: UInt8 = 2
   private static let resizeKind: UInt8 = 5
+  private static let keepKind: UInt8 = 16
+  private static let laterKind: UInt8 = 99
   private static let newSize = TerminalSize(columns: 100, rows: 30, cellWidth: 8, cellHeight: 16)
 
   override func setUpWithError() throws {
@@ -40,7 +42,7 @@ final class HostConnectionTests: OrbeTestCase {
     let host = try startTerminalHost()
     let id = host.newID()
     let peer = try host.peer()
-    let later: UInt8 = 99
+    let later = Self.laterKind
 
     peer.send(Frame(kind: later, payload: [1]))
     peer.send(Frame(kind: Self.launchKind, payload: Array("{}".utf8)))
@@ -105,20 +107,68 @@ final class HostConnectionTests: OrbeTestCase {
 
     var terminals: [RunningTerminal] = []
     let isKept = try waitUntil {
-      terminals = try runningTerminals(of: host)
+      terminals = try host.peer().runningTerminals()
       return terminals.map(\.kept) == [value]
     }
     XCTAssertTrue(isKept, "動いている端末: \(terminals)")
   }
 
-  private func runningTerminals(of host: TestTerminalHost) throws -> [RunningTerminal] {
+  func testALaunchIsNotRepeatedOnceItsReplyHasArrived() throws {
+    let host = try startTerminalHost()
+    let received = TestScratch.caseDir.appendingPathComponent("received")
+    let screen = connectedScreen(try host.connect())
+    try screen.launch(
+      .sh("read line; touch '\(received.path)'; read line"), as: host.newID())
+    screen.type("\n")
+    XCTAssertTrue(
+      sleepUntil(10) { FileManager.default.fileExists(atPath: received.path) },
+      "前提: 起動の応答の後に送る入力が、シェルに届く")
+    XCTAssertEqual(screen.events, [], "前提: 起動の応答が main に届いていない")
+
+    XCTAssertFalse(screen.connection.abandonLaunch())
+  }
+
+  func testTheHostListsTheLatestValueWithinTheLimit() throws {
+    let host = try startTerminalHost()
+    let id = host.newID()
     let peer = try host.peer()
-    peer.send(.listTerminals)
-    pumpMain(until: { peer.messages.contains(.terminalListEnd) }, "動いている端末の一覧が届く")
-    return peer.messages.compactMap { message in
-      if case .listedTerminal(let terminal) = message { return terminal }
-      return nil
+    let longest = Data(count: ScreenMessage.keptLimit)
+    let screen = connectedScreen(try host.connect())
+    try screen.launch(.sh("read line"), as: id)
+    pumpMain(until: { !screen.events.isEmpty }, "起動する")
+    func expectKept(_ value: Data, _ name: String) {
+      XCTAssertTrue(
+        waitUntil { peer.runningTerminals().map(\.kept) == [value] }, "\(name)が、一覧に載らない")
     }
+
+    screen.connection.keep(Data("running".utf8))
+    expectKept(Data("running".utf8), "起動した後の値")
+
+    let reopened = connectedScreen(try host.connect())
+    reopened.connection.keep(longest)
+    reopened.open(id)
+    expectKept(longest, "開き直すときに持っていた、上限ちょうどの値")
+
+    let writer = try host.peer()
+    writer.send(.open(id))
+    writer.send(Frame(kind: Self.keepKind, payload: [UInt8](longest) + [0]))
+    pumpMain(until: { writer.unsupportedKinds == [Self.keepKind] }, "上限を超えた値への応答")
+    expectKept(longest, "上限を超えた値を断る前の値")
+  }
+
+  func testShellsEndingWithTheWholeHostAreNotReportedAsEnded() throws {
+    let host = try startTerminalHost()
+    let peer = try host.peer()
+    peer.send(.launch(.sh("read line"), as: TerminalID(1)))
+    pumpMain(until: { peer.isAttached }, "起動する")
+
+    peer.send(.stopHost)
+    peer.type("\n")
+
+    pumpMain(until: { peer.runningTerminals().isEmpty }, "シェルが終わる")
+    peer.send(Frame(kind: Self.laterKind, payload: []))
+    pumpMain(until: { !peer.unsupportedKinds.isEmpty }, "終わった後の要求への応答")
+    XCTAssertEqual(peer.exits, [])
   }
 
   func testTheShellStartsOnceAllOfTheLaunchInputHasArrived() throws {

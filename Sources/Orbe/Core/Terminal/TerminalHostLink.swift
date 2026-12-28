@@ -23,7 +23,6 @@ final class TerminalHostLink {
     case failed(ConnectFailure)
   }
 
-  private static let answerLimit = Duration.seconds(10)
   private static let retryInterval = Duration.milliseconds(10)
   private static let launchLimit = 3
   private static let stopLimit = Duration.seconds(7)
@@ -33,6 +32,7 @@ final class TerminalHostLink {
 
   private let paths: TerminalHostPaths
   private let executable: URL?
+  private let answerLimit: Duration
   private let swapLimit: Duration
   private let launch: Launch
   private var connection: HostConnection?
@@ -45,11 +45,12 @@ final class TerminalHostLink {
   }
 
   init(
-    _ paths: TerminalHostPaths, executable: URL? = nil, swapLimit: Duration = .seconds(60),
-    launch: @escaping Launch
+    _ paths: TerminalHostPaths, executable: URL? = nil, answerLimit: Duration = .seconds(10),
+    swapLimit: Duration = .seconds(60), launch: @escaping Launch
   ) {
     self.paths = paths
     self.executable = executable
+    self.answerLimit = answerLimit
     self.swapLimit = swapLimit
     self.launch = launch
   }
@@ -64,7 +65,7 @@ final class TerminalHostLink {
     }
   }
 
-  var isWaitingForRemainingHost: Bool { connecting != nil && launchedHost == nil }
+  var mayReachRemainingHost: Bool { stopping == nil && launchedHost == nil }
 
   @discardableResult
   func connect() async throws -> [RunningTerminal] {
@@ -137,7 +138,7 @@ final class TerminalHostLink {
     on connection: HostConnection
   ) async throws -> [RunningTerminal]? {
     connection.requestTerminals()
-    startResponseLimit(Self.answerLimit)
+    startResponseLimit(answerLimit)
     await connection.wait(for: \.hasTerminalList)
     endResponseLimit()
     try Task.checkCancellation()
@@ -163,7 +164,7 @@ final class TerminalHostLink {
   private func reachHost(launches: inout Int) async throws -> HostConnection {
     while true {
       if let connection = HostConnection(to: paths.socket) {
-        startResponseLimit(Self.answerLimit)
+        startResponseLimit(answerLimit)
         await connection.wait(for: \.hasGreeted)
         if connection.hasGreeted, !connection.isClosed, !Task.isCancelled {
           endResponseLimit()
@@ -179,7 +180,7 @@ final class TerminalHostLink {
         launchHost()
       case .failed(let failure): throw failure
       case .launching: endResponseLimit()
-      case .running: startResponseLimit(Self.answerLimit)
+      case .running: startResponseLimit(answerLimit)
       }
       try await Task.sleep(for: Self.retryInterval, clock: .suspending)
     }
@@ -318,9 +319,9 @@ private final class HostConnection {
 
   func wait(for answer: KeyPath<HostConnection, Bool>) async {
     await withTaskCancellationHandler {
-      while !self[keyPath: answer], !isClosed { await nextChange() }
-    } onCancel: { [connection] in
-      connection.close()
+      while !self[keyPath: answer], !isClosed, !Task.isCancelled { await nextChange() }
+    } onCancel: {
+      Task { @MainActor [weak self] in self?.notifyWaiters() }
     }
   }
 

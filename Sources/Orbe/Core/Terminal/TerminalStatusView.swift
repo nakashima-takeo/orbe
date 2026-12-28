@@ -148,6 +148,7 @@ final class TerminalStatusFront: SurfaceFrontView<TerminalStatusView> {
       return
     }
     guard rootView.notice.recovery != nil, !event.isARepeat,
+      event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
       event.specialKey == .carriageReturn || event.specialKey == .enter
     else { return }
     rootView.onRecover()
