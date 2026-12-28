@@ -188,6 +188,7 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     terminal.reconnect(
       to: RunningTerminal(id: TerminalID(1), title: nil, workingDirectory: "/usr", kept: nil))
     show(terminal)
+    pumpMain(until: { host.terminals.count == 1 }, "つなぎ直しを頼む")
     let notResponding = TerminalStatus.notResponding(hasRunningShells: true)
     pumpMain(until: { terminal.status == notResponding }, "結び付くのを待つ期限が過ぎる")
 
