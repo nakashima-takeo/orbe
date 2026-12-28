@@ -45,6 +45,16 @@ def _wait_for_condition(predicate, timeout: float = 5.0) -> None:
         time.sleep(0.01)
 
 
+def _atomic_write_snippet() -> str:
+    """子プロセス側で空読みレースを防ぐ原子的ファイル書き出し関数定義。"""
+    return (
+        "def _write_atomic(path, text):\n"
+        "    tmp = path.with_suffix(path.suffix + '.tmp')\n"
+        "    tmp.write_text(text, encoding='utf-8')\n"
+        "    os.replace(tmp, path)\n"
+    )
+
+
 class DiscoveryAndChunkingTests(unittest.TestCase):
     def test_parse_test_list_ignores_progress_lines_and_deduplicates(self) -> None:
         raw = "\n".join(
@@ -198,6 +208,8 @@ class DiscoveryAndChunkingTests(unittest.TestCase):
             t2 = sb_dir / "OrbePathsTests.xctest"
             t1.mkdir()
             t2.mkdir()
+            # PackageTests バンドルが併存してもターゲット名一致バンドルを優先する
+            (sb_dir / "OrbePackageTests.xctest").mkdir()
             resolved_sb = RUNNER.resolve_bundles(sb_dir, ["OrbeTests", "OrbePathsTests"])
             self.assertEqual(resolved_sb, {"OrbeTests": t1, "OrbePathsTests": t2})
 
@@ -215,13 +227,19 @@ class DiscoveryAndChunkingTests(unittest.TestCase):
 
     def test_build_chunks_isolates_targets_respects_limits_and_is_deterministic(self) -> None:
         shared_bundle = Path("/fake/OrbePackageTests.xctest")
+        # OrbePathsTests は小クラス 9 個で合計 360 本（最大クラス 40 本）。
+        # OrbeTests.MediumB + SmallB は合計 310 本だが最大クラス 250 本のため先に並ぶこと。
+        path_selections = [
+            RUNNER.ClassSelection("OrbePathsTests", f"PathTests{i}", (f"OrbePathsTests.PathTests{i}",), 40)
+            for i in range(9)
+        ]
         selections = [
             RUNNER.ClassSelection("OrbeTests", "HugeClass", ("OrbeTests.HugeClass",), 520),
             RUNNER.ClassSelection("OrbeTests", "MediumA", ("OrbeTests.MediumA",), 300),
             RUNNER.ClassSelection("OrbeTests", "MediumB", ("OrbeTests.MediumB",), 250),
             RUNNER.ClassSelection("OrbeTests", "SmallA", ("OrbeTests.SmallA",), 140),
             RUNNER.ClassSelection("OrbeTests", "SmallB", ("OrbeTests.SmallB",), 60),
-            RUNNER.ClassSelection("OrbePathsTests", "PathTests", ("OrbePathsTests.PathTests",), 40),
+            *path_selections,
             RUNNER.ClassSelection("OrbeSoundTests", "SoundTests", ("OrbeSoundTests.SoundTests",), 30),
         ]
         bundles = {s.target: shared_bundle for s in selections}
@@ -241,33 +259,53 @@ class DiscoveryAndChunkingTests(unittest.TestCase):
         self.assertEqual(sorted(seen_specs), sorted(s.specifiers[0] for s in selections))
         self.assertEqual(sum(c.test_count for c in chunks_a), sum(s.test_count for s in selections))
 
-        # 520 本の上限超クラスは単独かつ先頭へ配置
+        # 520 本の上限超クラスは単独かつ先頭へ配置し、以降は最大クラス本数降順で並ぶ
         self.assertEqual(chunks_a[0].specifiers, ("OrbeTests.HugeClass",))
         self.assertEqual(chunks_a[0].test_count, 520)
         for chunk in chunks_a[1:]:
             self.assertLessEqual(chunk.test_count, 450)
+        max_classes = [c.max_class_tests for c in chunks_a]
+        self.assertEqual(max_classes, sorted(max_classes, reverse=True))
+        medium_b_pos = next(i for i, c in enumerate(chunks_a) if "OrbeTests.MediumB" in c.specifiers)
+        paths_pos = next(i for i, c in enumerate(chunks_a) if c.target == "OrbePathsTests")
+        self.assertLess(
+            medium_b_pos,
+            paths_pos,
+            "合計本数が多い小クラス群（360 本）より最大クラスが大きいチャンク（250 本）を先頭側へ並べる",
+        )
 
     def test_build_chunks_splits_by_max_arg_bytes_including_partial_class(self) -> None:
         bundle = Path("/fake/OrbeTests.xctest")
         methods = tuple(f"OrbeTests.PartialClass/testMethodNumber{i:03d}" for i in range(20))
+        # open_buckets 側の複数クラスでも、合計本数が上限以内なのに引数バイト数上限を超えるケースを含める
+        packed_classes = [
+            RUNNER.ClassSelection(
+                "OrbeTests",
+                f"LongNamedClassNumber{i:02d}",
+                (f"OrbeTests.LongNamedClassNumber{i:02d}",),
+                2,
+            )
+            for i in range(10)
+        ]
         selections = [
             RUNNER.ClassSelection("OrbeTests", "PartialClass", methods, len(methods)),
-            RUNNER.ClassSelection("OrbeTests", "OtherA", ("OrbeTests.OtherA",), 2),
-            RUNNER.ClassSelection("OrbeTests", "OtherB", ("OrbeTests.OtherB",), 2),
+            *packed_classes,
         ]
         chunks = RUNNER.build_chunks(
             selections,
             {"OrbeTests": bundle},
             max_chunk_tests=450,
-            max_arg_bytes=200,
+            max_arg_bytes=120,
         )
-        self.assertGreater(len(chunks), 3)
+        packed_chunks = [c for c in chunks if any("LongNamedClassNumber" in s for s in c.specifiers)]
+        self.assertGreater(len(packed_chunks), 1, "複数クラス結合でも max_arg_bytes 超過時は別チャンクへ分ける")
         all_specs = []
         for chunk in chunks:
             joined = ",".join(chunk.specifiers)
-            self.assertLessEqual(len(joined.encode("utf-8")), 200)
+            self.assertLessEqual(len(joined.encode("utf-8")), 120)
             all_specs.extend(chunk.specifiers)
-        self.assertEqual(sorted(all_specs), sorted(list(methods) + ["OrbeTests.OtherA", "OrbeTests.OtherB"]))
+        expected = list(methods) + [s.specifiers[0] for s in packed_classes]
+        self.assertEqual(sorted(all_specs), sorted(expected))
 
 
 class ExecutionAndParserContractTests(unittest.TestCase):
@@ -285,30 +323,37 @@ class ExecutionAndParserContractTests(unittest.TestCase):
                 f"""
 import os, sys, time
 from pathlib import Path
-
+{_atomic_write_snippet()}
 spec_arg = sys.argv[2]
 specs = spec_arg.split(",")
 overlap_dir = Path({str(overlap_dir)!r})
-marker = overlap_dir / f"{{os.getpid()}}.started"
-marker.write_text(spec_arg, encoding="utf-8")
-deadline = time.monotonic() + 2.0
-while len(list(overlap_dir.glob("*.started"))) < 2 and time.monotonic() < deadline:
-    time.sleep(0.01)
+overlapped = overlap_dir / "overlapped.ok"
+active_marker = overlap_dir / f"{{os.getpid()}}.active"
+_write_atomic(active_marker, spec_arg)
+try:
+    deadline = time.monotonic() + 5.0
+    while not overlapped.exists() and time.monotonic() < deadline:
+        if len(list(overlap_dir.glob("*.active"))) >= 2:
+            _write_atomic(overlapped, "yes")
+            break
+        time.sleep(0.01)
 
-print("Test Suite 'Selected tests' started at 2026-12-28 00:00:00.000.", flush=True)
-for idx, spec in enumerate(specs):
-    target_cls = spec.split("/", 1)[0]
-    method = spec.split("/", 1)[1] if "/" in spec else f"testCase{{idx}}"
-    print(f"Test Case '-[{{target_cls}} {{method}}]' started.", flush=True)
-    print(f"Test Case '-[{{target_cls}} {{method}}]' passed (0.125 seconds).", flush=True)
-total_s = 0.125 * len(specs)
-print("Test Suite 'Selected tests' passed at 2026-12-28 00:00:01.000.", flush=True)
-# 故意に末尾改行を省いて連結時の改行補完も検証する
-sys.stdout.write(
-    f"\\t Executed {{len(specs)}} tests, with 0 failures (0 unexpected) "
-    f"in {{total_s:.3f}} ({{total_s + 0.010:.3f}}) seconds"
-)
-sys.stdout.flush()
+    print("Test Suite 'Selected tests' started at 2026-12-28 00:00:00.000.", flush=True)
+    for idx, spec in enumerate(specs):
+        target_cls = spec.split("/", 1)[0]
+        method = spec.split("/", 1)[1] if "/" in spec else f"testCase{{idx}}"
+        print(f"Test Case '-[{{target_cls}} {{method}}]' started.", flush=True)
+        print(f"Test Case '-[{{target_cls}} {{method}}]' passed (0.125 seconds).", flush=True)
+    total_s = 0.125 * len(specs)
+    print("Test Suite 'Selected tests' passed at 2026-12-28 00:00:01.000.", flush=True)
+    # 故意に末尾改行を省いて連結時の改行補完も検証する
+    sys.stdout.write(
+        f"\\t Executed {{len(specs)}} tests, with 0 failures (0 unexpected) "
+        f"in {{total_s:.3f}} ({{total_s + 0.010:.3f}}) seconds"
+    )
+    sys.stdout.flush()
+finally:
+    active_marker.unlink(missing_ok=True)
 """,
             )
             chunks = [
@@ -328,7 +373,10 @@ sys.stdout.flush()
             )
 
             self.assertEqual(rc, 0)
-            self.assertGreaterEqual(len(list(overlap_dir.glob("*.started"))), 2)
+            self.assertTrue(
+                (overlap_dir / "overlapped.ok").exists(),
+                "2 ワーカーが同一時点で実際に同時稼働した証拠が残る",
+            )
             combined_path = out_dir / "swift-test.log"
             self.assertTrue(combined_path.exists())
 
@@ -422,18 +470,18 @@ else:
                 f"""
 import os, signal, sys, time
 from pathlib import Path
-
+{_atomic_write_snippet()}
 spec = sys.argv[2]
 sync_dir = Path({str(sync_dir)!r})
 print("Test Suite 'Selected tests' started at 2026-12-28 00:00:00.000.", flush=True)
 if "HangClass" in spec:
     print("Test Case '-[OrbeTests.HangClass testStuck]' started.", flush=True)
-    (sync_dir / "hang.pid").write_text(str(os.getpid()), encoding="utf-8")
+    _write_atomic(sync_dir / "hang.pid", str(os.getpid()))
     while True:
         time.sleep(10)
 else:
     print("Test Case '-[OrbeTests.BusyClass testProgress]' started.", flush=True)
-    (sync_dir / "busy.pid").write_text(str(os.getpid()), encoding="utf-8")
+    _write_atomic(sync_dir / "busy.pid", str(os.getpid()))
     # 仮想時計の刻みごとに親が合図を書いたら出力を伸ばし、こちらはストールしないことを保証する。
     tick = sync_dir / "grow.tick"
     seen = ""
@@ -513,6 +561,8 @@ else:
             self.assertEqual(sampled_pids, [hang_pid], "sample はストールした xctest 本体 PID のみ対象")
             self.assertNotIn(busy_pid, sampled_pids)
             self.assertEqual(gh_output.read_text(encoding="utf-8"), "stalled=true\n")
+            _wait_for_condition(lambda: not RUNNER._pid_alive(hang_pid))
+            _wait_for_condition(lambda: not RUNNER._pid_alive(busy_pid))
 
             for source_text in ((out_dir / "swift-test.log").read_text(encoding="utf-8"), stdout_buf.getvalue()):
                 events = FLAKY.parse_test_log(source_text)
@@ -536,16 +586,16 @@ else:
                 f"""
 import os, sys, time
 from pathlib import Path
-
+{_atomic_write_snippet()}
 spec = sys.argv[2]
 sync_dir = Path({str(sync_dir)!r})
 print("Test Suite 'Selected tests' started at 2026-12-28 00:00:00.000.", flush=True)
 if "SlowA" in spec:
     print("Test Case '-[OrbeTests.SlowA testAlpha]' started.", flush=True)
-    (sync_dir / "a.pid").write_text(str(os.getpid()), encoding="utf-8")
+    _write_atomic(sync_dir / "a.pid", str(os.getpid()))
 else:
     print("Test Case '-[OrbePathsTests.SlowB testBeta]' started.", flush=True)
-    (sync_dir / "b.pid").write_text(str(os.getpid()), encoding="utf-8")
+    _write_atomic(sync_dir / "b.pid", str(os.getpid()))
 while True:
     time.sleep(10)
 """,
@@ -606,6 +656,8 @@ while True:
             pid_b = int((sync_dir / "b.pid").read_text(encoding="utf-8"))
             self.assertEqual(sampled_pids, [pid_a, pid_b])
             self.assertEqual(gh_output.read_text(encoding="utf-8"), "stalled=true\n")
+            _wait_for_condition(lambda: not RUNNER._pid_alive(pid_a))
+            _wait_for_condition(lambda: not RUNNER._pid_alive(pid_b))
 
             for source_text in ((out_dir / "swift-test.log").read_text(encoding="utf-8"), stdout_buf.getvalue()):
                 events = FLAKY.parse_test_log(source_text)
@@ -624,19 +676,19 @@ while True:
             sync_dir = root / "sync"
             sync_dir.mkdir()
 
-            # 子プロセス 1: SIGTERM を受けて後始末ファイルを書いてから正常終了（TestScratch watchdog 相当の保護確認）
+            # 子プロセス 1: SIGTERM を受けて後始末ファイルを書いてから正常終了（猶予確認）
             graceful = _write_fake_xctest(
                 root,
                 f"""
-import signal, sys, time
+import os, signal, sys, time
 from pathlib import Path
-
+{_atomic_write_snippet()}
 sync_dir = Path({str(sync_dir)!r})
 def on_term(_sig, _frame):
-    (sync_dir / "graceful.cleaned").write_text("ok", encoding="utf-8")
+    _write_atomic(sync_dir / "graceful.cleaned", "ok")
     sys.exit(0)
 signal.signal(signal.SIGTERM, on_term)
-(sync_dir / "graceful.ready").write_text("1", encoding="utf-8")
+_write_atomic(sync_dir / "graceful.ready", "1")
 while True:
     time.sleep(10)
 """,
@@ -649,18 +701,19 @@ while True:
                 f"""
 import os, signal, subprocess, sys, time
 from pathlib import Path
-
+{_atomic_write_snippet()}
 sync_dir = Path({str(sync_dir)!r})
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
 grandchild = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"])
-(sync_dir / "grandchild.pid").write_text(str(grandchild.pid), encoding="utf-8")
-(sync_dir / "stubborn.ready").write_text("1", encoding="utf-8")
+_write_atomic(sync_dir / "grandchild.pid", str(grandchild.pid))
+_write_atomic(sync_dir / "stubborn.ready", "1")
 while True:
     time.sleep(10)
 """,
             )
             p1 = subprocess.Popen([str(graceful)], start_new_session=True)
             p2 = subprocess.Popen([str(stubborn)], start_new_session=True)
+            grandchild_pid = None
             try:
                 _wait_for_condition(
                     lambda: (sync_dir / "graceful.ready").exists()
@@ -674,12 +727,24 @@ while True:
                     RUNNER.ActiveWorker(2, dummy_chunk, p2, root / "2.log", 0.0, 0.0),
                 ]
                 descendants, pgids = RUNNER._snapshot_worker_trees(workers)
+
+                clock = [0.0]
+
+                def fake_sleep(dt: float) -> None:
+                    # 壁時計の競争を避け、graceful 側の後始末完了を条件待ちしてから仮想時計を猶予超過へ進める。
+                    _wait_for_condition(
+                        lambda: p1.poll() is not None and (sync_dir / "graceful.cleaned").exists()
+                    )
+                    clock[0] += 35.0
+
                 RUNNER.terminate_workers(
                     workers,
                     descendants,
                     pgids,
-                    term_grace_seconds=0.3,
-                    watchdog_settle_seconds=0.05,
+                    term_grace_seconds=30.0,
+                    watchdog_settle_seconds=2.0,
+                    monotonic=lambda: clock[0],
+                    sleep=fake_sleep,
                 )
 
                 self.assertTrue((sync_dir / "graceful.cleaned").exists(), "SIGTERM 猶予で後始末できる")
@@ -691,6 +756,83 @@ while True:
                     if p.poll() is None:
                         p.kill()
                         p.wait()
+                if grandchild_pid is not None and RUNNER._pid_alive(grandchild_pid):
+                    RUNNER._safe_kill(grandchild_pid, signal.SIGKILL)
+
+    def test_terminate_workers_allows_watchdog_child_to_finish_after_worker_exits(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sync_dir = root / "sync"
+            sync_dir.mkdir()
+
+            # TestScratch の /bin/sh watchdog と同じく、親終了によるパイプ EOF を受けてから後始末して終了する子。
+            worker_script = _write_fake_xctest(
+                root,
+                f"""
+import os, subprocess, sys, time
+from pathlib import Path
+{_atomic_write_snippet()}
+sync_dir = Path({str(sync_dir)!r})
+watchdog_code = (
+    "import os, sys, time; from pathlib import Path; "
+    "sys.stdin.read(); "
+    "d = Path({str(sync_dir)!r}); "
+    "deadline = time.monotonic() + 5.0; "
+    "\\nwhile not (d / 'allow.finish').exists() and time.monotonic() < deadline: time.sleep(0.01)\\n"
+    "t = d / 'watchdog.done.tmp'; t.write_text('ok', encoding='utf-8'); os.replace(t, d / 'watchdog.done')"
+)
+watchdog = subprocess.Popen([sys.executable, "-c", watchdog_code], stdin=subprocess.PIPE)
+_write_atomic(sync_dir / "watchdog.pid", str(watchdog.pid))
+_write_atomic(sync_dir / "worker.ready", "1")
+while True:
+    time.sleep(10)
+""",
+            )
+            proc = subprocess.Popen([str(worker_script)], start_new_session=True)
+            watchdog_pid = None
+            try:
+                _wait_for_condition(
+                    lambda: (sync_dir / "worker.ready").exists()
+                    and (sync_dir / "watchdog.pid").exists()
+                )
+                watchdog_pid = int((sync_dir / "watchdog.pid").read_text(encoding="utf-8"))
+                dummy_chunk = RUNNER.TestChunk(1, root / "X.xctest", "T", ("T.C",), 1, 1)
+                workers = [RUNNER.ActiveWorker(1, dummy_chunk, proc, root / "1.log", 0.0, 0.0)]
+                descendants, pgids = RUNNER._snapshot_worker_trees(workers)
+                self.assertIn(watchdog_pid, descendants[proc.pid])
+
+                clock = [0.0]
+
+                def fake_sleep(dt: float) -> None:
+                    if proc.poll() is None:
+                        _wait_for_condition(lambda: proc.poll() is not None)
+                        return
+                    # 親終了後の watchdog 猶予ループへ入ったことを確認してから後始末完了を許可する。
+                    (sync_dir / "allow.finish").write_text("1", encoding="utf-8")
+                    _wait_for_condition(lambda: not RUNNER._pid_alive(watchdog_pid))
+                    clock[0] += dt
+
+                RUNNER.terminate_workers(
+                    workers,
+                    descendants,
+                    pgids,
+                    term_grace_seconds=30.0,
+                    watchdog_settle_seconds=2.0,
+                    monotonic=lambda: clock[0],
+                    sleep=fake_sleep,
+                )
+
+                self.assertTrue(
+                    (sync_dir / "watchdog.done").exists(),
+                    "親の SIGTERM 終了後に watchdog 子プロセスが後始末を終える猶予がある",
+                )
+                _wait_for_condition(lambda: not RUNNER._pid_alive(watchdog_pid))
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+                if watchdog_pid is not None and RUNNER._pid_alive(watchdog_pid):
+                    RUNNER._safe_kill(watchdog_pid, signal.SIGKILL)
 
     def test_parent_sigterm_cleans_up_workers_and_exits_143(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -704,11 +846,11 @@ while True:
                 f"""
 import os, subprocess, sys, time
 from pathlib import Path
-
+{_atomic_write_snippet()}
 sync_dir = Path({str(sync_dir)!r})
 child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-(sync_dir / "worker.pid").write_text(str(os.getpid()), encoding="utf-8")
-(sync_dir / "child.pid").write_text(str(child.pid), encoding="utf-8")
+_write_atomic(sync_dir / "worker.pid", str(os.getpid()))
+_write_atomic(sync_dir / "child.pid", str(child.pid))
 while True:
     time.sleep(10)
 """,
