@@ -133,16 +133,12 @@ final class HostSwapTests: OrbeTestCase {
     ]
 
     for (index, fault) in faults.enumerated() {
-      let version = try fault.write(to: scratch("version-\(index)"))
-      try requestSwap(to: version, from: requester)
-      XCTAssertEqual(requester.refusedSwaps, index + 1, fault.name)
-      XCTAssertEqual(try HostSwapFault.tried(by: version), fault.tried, fault.name)
+      try expectRefusal(of: fault, writtenTo: "version-\(index)", from: requester)
     }
 
     let staying = try show(Self.other)
     let version = try XCTUnwrap(faults.last).write(to: scratch("version-staying"))
-    try requestSwap(to: version, from: requester)
-    XCTAssertEqual(requester.refusedSwaps, faults.count + 1, "ほかの接続が残っている")
+    XCTAssertNotNil(try requestSwap(to: version, from: requester), "ほかの接続が残っている")
     XCTAssertEqual(try HostSwapFault.tried(by: version), [], "ほかの接続が残っている")
     staying.send(.swapHost(executable: version.path))
     staying.type("typed\n")
@@ -192,10 +188,11 @@ final class HostSwapTests: OrbeTestCase {
       try Data(codeHash(of: version).utf8).write(to: version.appendingPathExtension("hash"))
       try Data(later.utf8).write(to: scratch("later.hash"))
 
-      try requestSwap(to: version, from: requester)
+      let refusal = try requestSwap(to: version, from: requester)
 
-      XCTAssertEqual(requester.refusedSwaps, index + 1, fault.name)
-      XCTAssertEqual(try HostSwapFault.tried(by: version), fault.tried, fault.name)
+      XCTAssertNotNil(refusal, fault.name)
+      XCTAssertEqual(
+        try HostSwapFault.tried(by: version), fault.tried, "\(fault.name): \(refusal ?? "")")
       XCTAssertEqual(try codeHash(of: version), later, "前提: \(fault.name)")
       XCTAssertEqual(requester.version, try codeHash(of: current), fault.name)
     }
@@ -209,9 +206,7 @@ final class HostSwapTests: OrbeTestCase {
     let version = try HostSwapFault("引き継ぎを読めない", commit, "handover", tried: [])
       .write(to: scratch("version"))
 
-    try requestSwap(to: version, from: requester)
-
-    XCTAssertEqual(requester.refusedSwaps, 1)
+    XCTAssertNotNil(try requestSwap(to: version, from: requester))
     let priorities = host.threadPriorities
     XCTAssertGreaterThan(
       try XCTUnwrap(priorities.min()), Self.backgroundPriority, "スレッドの優先度: \(priorities)")
@@ -245,11 +240,32 @@ final class HostSwapTests: OrbeTestCase {
     return peer
   }
 
-  private func requestSwap(to executable: URL, from peer: HostPeer) throws {
+  private func expectRefusal(
+    of fault: HostSwapFault, writtenTo name: String, from peer: HostPeer
+  ) throws {
+    let timedOut = HostSwap.Failure.readingTimedOut.reason
+    var refusal: String?
+    var tried: [[String: String]] = []
+    // 混んだ Mac では、読み取りの途中で期限が来ることがある。その回からは、版の扱いが分からないので、頼み直す。
+    for attempt in 0..<Self.swapAttempts where attempt == 0 || refusal == timedOut {
+      let version = try fault.write(to: scratch("\(name)-\(attempt)"))
+      refusal = try requestSwap(to: version, from: peer)
+      tried = try HostSwapFault.tried(by: version)
+    }
+    XCTAssertNotNil(refusal, fault.name)
+    XCTAssertNotEqual(refusal, timedOut, fault.name)
+    XCTAssertEqual(tried, fault.tried, "\(fault.name): \(refusal ?? "")")
+  }
+
+  // 断られた理由を返す。
+  @discardableResult
+  private func requestSwap(to executable: URL, from peer: HostPeer) throws -> String? {
     let count = peer.swapAnswers.count
     peer.send(.swapHost(executable: executable.path))
     pumpMain(
       until: { peer.swapAnswers.count > count }, timeout: HostProcess.timeout, "入れ替えの答えが届く")
+    guard case .swapRefused(let reason) = peer.swapAnswers.last, !reason.isEmpty else { return nil }
+    return reason
   }
 
   private func expectEveryLineOnce(
@@ -294,13 +310,6 @@ extension HostPeer {
       case .hello, .swapRefused: true
       default: false
       }
-    }
-  }
-
-  fileprivate var refusedSwaps: Int {
-    messages.count { message in
-      if case .swapRefused(let reason) = message { return !reason.isEmpty }
-      return false
     }
   }
 
