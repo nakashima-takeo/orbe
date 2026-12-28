@@ -64,6 +64,24 @@ extension HarnessPalettesTests {
     XCTAssertEqual(row(listed, "claude/option/claude-sonnet-4-6")?.isCurrent, true)
   }
 
+  func testDraftSelectionFollowsTheModelChosenAgainAndKeepsTheFilteredRow() throws {
+    for (query, expected) in [
+      ("", "codex/option/gpt-5.4"), ("opus", "claude/option/claude-opus-4-7"),
+    ] {
+      let stub = draftStub(kind: .claude, model: "claude-opus-4-7")
+      let palette = stub.makePalette()
+      palette.query = query
+      XCTAssertEqual(palette.selectedId, "claude/option/claude-opus-4-7")
+
+      stub.state = HarnessModelTargetState(
+        currentKind: .codex, currentModel: "gpt-5.4", modelSwitchBlocker: nil,
+        parentHandoffBlocker: nil)
+      palette.sync()
+
+      XCTAssertEqual(palette.selectedId, expected, query)
+    }
+  }
+
   func testDraftSelectionAppliesSynchronouslyAndDismisses() throws {
     let stub = draftStub(kind: .agy, model: nil)
     let palette = stub.makePalette()

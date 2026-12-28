@@ -152,6 +152,8 @@ final class HarnessModelPaletteModel {
 
   private var selectableIds: [String] { selectableRows.map(\.id) }
 
+  private var currentRowId: String? { content.rows.first(where: \.isCurrent)?.id }
+
   func move(_ direction: Int) {
     if let effortEditor {
       effortSelection.move(direction, in: effortEditor.content.rows)
@@ -252,7 +254,7 @@ final class HarnessModelPaletteModel {
   }
 
   private func rebuild(_ mode: PlacementMode) {
-    let anchor = selection.value
+    let previousCurrent = currentRowId
     content = HarnessModelPopoverRows.build(
       .init(
         catalog: catalog, state: state, query: query, isDraft: target.isDraft,
@@ -264,17 +266,17 @@ final class HarnessModelPaletteModel {
     let confirmableAuto = selectable.first { $0.isEnabled && $0.isAutoSelectable }?.id
     let firstAuto = confirmableAuto ?? selectable.first(where: \.isAutoSelectable)?.id
     let restingSelection =
-      selectable.first(where: \.isCurrent)?.id ?? (target.isDraft ? nil : confirmableAuto)
+      selectable.first(where: \.isCurrent)?.id
+      ?? (target.isDraft && query.isEmpty ? nil : confirmableAuto)
     switch mode {
     case .initial:
       selection.value = restingSelection
     case .queryChange:
       selection.value = query.isEmpty ? restingSelection : firstAuto
     case .preserve:
-      let keepsAnchor = isSubmitting ? content.rows : selectable
-      if let anchor, keepsAnchor.contains(where: { $0.id == anchor }) {
-        selection.restore(anchor)
-      } else {
+      selection.follow(from: previousCurrent, to: currentRowId)
+      let keepsSelection = isSubmitting ? content.rows : selectable
+      if !keepsSelection.contains(where: { $0.id == selection.value }) {
         selection.restore(restingSelection)
       }
     }

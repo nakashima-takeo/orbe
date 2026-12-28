@@ -65,12 +65,15 @@ final class HarnessEffortPaletteModel {
     }
     guard next != state else { return }
     let isSameModel = next.kind == state.kind && next.model == state.model
+    let previous = state.current
     if next.blocker?.isChangingConfig == true, isSameModel {
       state.blocker = next.blocker
     } else {
       state = next
     }
-    if !isSameModel {
+    if isSameModel {
+      selection.follow(from: previous, to: state.current)
+    } else {
       selection.restore(nil)
       loader = makeLoader()
     }

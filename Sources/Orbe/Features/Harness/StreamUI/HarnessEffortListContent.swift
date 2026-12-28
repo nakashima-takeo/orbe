@@ -129,4 +129,8 @@ struct HarnessEffortListSelection {
   mutating func select(_ id: String?) { selection.value = id }
 
   mutating func restore(_ id: String?) { selection.restore(id) }
+
+  mutating func follow(from previous: String?, to next: String?) {
+    selection.follow(from: previous, to: next)
+  }
 }
