@@ -212,13 +212,16 @@ case "$cmd" in
     [ $# -eq 2 ] || usage
     require_sandbox "$1"
     require_app "$2"
-    staging="$(mktemp -d "$1/.sandbox/swap.XXXXXX")"
-    make_copy "$2" "$1" "$staging/Orbe.app"
-    python3 "$ROOT/scripts/swap-app.py" "$staging/Orbe.app" "$1/.sandbox/Orbe.app"
+    # 新しいコピーにも、動いているコピーと同じ綴りの場所を書く。swap-app.py は、場所の綴りが違うと入れ替えない。
+    state_dir="$(/usr/libexec/PlistBuddy -c 'Print :LSEnvironment:ORBE_STATE_DIR' "$1/.sandbox/Orbe.app/Contents/Info.plist")"
+    staging="$(mktemp -d "$state_dir/.sandbox/swap.XXXXXX")"
+    make_copy "$2" "$state_dir" "$staging/Orbe.app"
+    python3 "$ROOT/scripts/swap-app.py" "$staging/Orbe.app" "$state_dir/.sandbox/Orbe.app"
     rm -rf "$staging"
-    wait_reopened "$1"
-    echo "pid=$(pgrep -of "$1/.sandbox/Orbe.app/Contents/MacOS/")"
-    echo "build_id=$(build_id "$1/.sandbox/Orbe.app")"
+    wait_reopened "$state_dir"
+    pid="$(python3 "$LIFECYCLE" pid "$state_dir")"
+    echo "pid=$pid"
+    echo "build_id=$(build_id "$state_dir/.sandbox/Orbe.app")"
     ;;
   stop)
     [ $# -eq 1 ] || usage

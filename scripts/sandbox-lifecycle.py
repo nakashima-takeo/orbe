@@ -6,6 +6,8 @@
       1 つのプロセスが続けて行う。`open` に依頼した起動は取り消せないので、呼び出し元がどこで中断されても、
       起動したインスタンスには必ず記録と期限が付く。同じ state dir で開き直すときは期限を渡さない。最初の起動の
       期限の監視が、state dir がある間は続いている。
+  sandbox-lifecycle.py pid <state_dir>
+      動いているインスタンスの pid を出す。動いていなければ非 0 で返す。
   sandbox-lifecycle.py stop <state_dir>
       インスタンスと、そこから起動したプロセスを終わらせ、state dir を消す。終わらないプロセスがあれば、
       pid を示して非 0 で返し、state dir は残す。
@@ -196,18 +198,19 @@ def stop(state_dir):
     print(f"==> 片付け完了: {state_dir}")
 
 
+def running(state_dir):
+    """動いているインスタンスの pid。動いていなければ None。"""
+    return next(iter(matching(lambda pid: executable(pid) == copy_path(state_dir) + APP)), None)
+
+
 def open_app(state_dir, log):
     """コピーを起動し、coalition を記録して pid を返す。"""
     app = os.path.join(state_dir, ".sandbox", "Orbe.app")
     session = boot_session()
-
-    def running():
-        return matching(lambda pid: executable(pid) == copy_path(state_dir) + APP)
-
-    if running():
+    if running(state_dir):
         raise RuntimeError("このインスタンスは、まだ動いている")
     run("open", "-n", "--stdout", log, "--stderr", log, app)
-    pid = next(iter(running()), None)
+    pid = running(state_dir)
     if pid is None:
         raise RuntimeError("起動したプロセスが見つからない")
     target = coalition(pid)
@@ -265,5 +268,7 @@ if __name__ == "__main__":
     command, *arguments = sys.argv[1:]
     if command == "launch":
         launch(arguments[0], arguments[1], *map(int, arguments[2:]))
+    elif command == "pid":
+        print(running(*arguments) or sys.exit("エラー: インスタンスが動いていない"))
     else:
         stop(*arguments)
