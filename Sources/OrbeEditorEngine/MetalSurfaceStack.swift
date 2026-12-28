@@ -116,7 +116,10 @@ final class MetalSurfaceStack: SurfaceStack {
   }
 
   func userDidInput() {
-    if !isGliding { clearRevealed() }
+    if !isGliding {
+      if case .destination = pendingPosition { placePosition(shownPosition) }
+      clearRevealed()
+    }
     delegate?.stackDidReceiveUserInput(self)
   }
 

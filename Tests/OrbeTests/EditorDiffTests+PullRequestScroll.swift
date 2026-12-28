@@ -31,19 +31,88 @@ extension EditorDiffTests {
     XCTAssertNotEqual(zone.pictureHeight, height)
   }
 
-  func testTheFirstChangeInASinglePullRequestDiffStaysInPlaceWhenRepliesArrive() throws {
+  private func initialLineShiftsAfterReplies(on line: Int) throws -> (
+    context: Double, change: Double
+  ) {
     let remote = Remote()
-    remote.threads = [earlierThread(line: 1, comments: 1)]
+    remote.threads = [earlierThread(line: line, comments: 1)]
     let (diff, surface) = try commentedDiff(remote)
     let layer = try XCTUnwrap(diff.comments)
     pumpMain(
       until: { diff.placement == .placed && layer.zone(thread: "earlier")?.isTypesetting == false },
-      "最初の変更行を表示し、先行スレッドの組版が完了する")
+      "最初の変更区間を表示し、先行スレッドの組版が完了する")
     surface.flush()
-    let top = surface.rows.y(ofLine: 2) - surface.scrollPosition.y
+    let context = surface.rows.y(ofLine: 1) - surface.scrollPosition.y
+    let change = surface.rows.y(ofLine: 2) - surface.scrollPosition.y
     try reloadEarlierThread(remote, in: layer, count: 4)
     surface.flush()
-    XCTAssertEqual(surface.rows.y(ofLine: 2) - surface.scrollPosition.y, top, accuracy: 0.001)
+    return (
+      surface.rows.y(ofLine: 1) - surface.scrollPosition.y - context,
+      surface.rows.y(ofLine: 2) - surface.scrollPosition.y - change
+    )
+  }
+
+  func testRepliesAboveTheInitialContextKeepBothContextAndFirstChangeInPlace() throws {
+    let shifts = try initialLineShiftsAfterReplies(on: 1)
+    XCTAssertEqual(shifts.context, 0, accuracy: 0.001)
+    XCTAssertEqual(shifts.change, 0, accuracy: 0.001)
+  }
+
+  func testRepliesOnTheInitialContextKeepItInPlaceAndMoveTheFirstChangeDown() throws {
+    let shifts = try initialLineShiftsAfterReplies(on: 2)
+    XCTAssertEqual(shifts.context, 0, accuracy: 0.001)
+    XCTAssertGreaterThan(shifts.change, 0)
+  }
+
+  func testWideningTheWindowKeepsTheLastRevealedCommentOfALongThreadVisible() throws {
+    let remote = Remote()
+    let body = String(repeating: "先行するコメントの本文です。", count: 24)
+    remote.threads = [
+      GitHubPullRequestReview.Thread(
+        id: "target", path: "a.txt", lines: .at(.new, 100), isResolved: false, canReply: true,
+        canResolve: true, canUnresolve: false,
+        comments: (1...16).map {
+          .init(
+            id: "C\($0)", author: "you", body: $0 == 16 ? "末尾のコメント" : body,
+            createdAt: Date(timeIntervalSince1970: Double($0)), isPending: $0 == 16)
+        })
+    ]
+    let opened = try longCommentedTab(remote)
+    let pane = opened.tab.group.view.editor
+    let window = try XCTUnwrap(pane.window)
+    let pending = try XCTUnwrap(pane.pullRequest.state?.pendingComments.first)
+    pane.reviewPopup.onOpenURL = { XCTFail("スレッドの移動先がブラウザです。\($0)") }
+    pane.showOverview()
+    let diff = try overviewDiff("a.txt", in: pane)
+    let stack = try XCTUnwrap(pane.diffList?.stack as? MetalSurfaceStack)
+    pumpMain(until: { diff.placement == .placed }, "差分の初回配置が完了する")
+    openAllFolds(diff)
+    pane.reviewPopup.press(pending)
+    pumpMain(
+      until: {
+        diff.comments?.zone(thread: "target")?.isTypesetting == false
+          && !diff.hasPendingReveal && !stack.isGliding
+      }, "末尾のコメントへの移動とスレッドの組版が完了する")
+    let surface = try engine(diff.newSurface)
+    let zone = try XCTUnwrap(diff.comments?.zone(thread: "target"))
+    func checkVisibility() throws {
+      surface.flush()
+      let block = try XCTUnwrap(surface.rows.block(ofZone: ObjectIdentifier(zone)))
+      let top = surface.rows.top(ofBlock: block) - surface.scrollPosition.y
+      let span = try XCTUnwrap(zone.commentSpans[pending.id])
+      let height = Double(surface.viewportLines.visible) * surface.rows.lineHeight
+      XCTAssertLessThan(top, 0)
+      XCTAssertGreaterThanOrEqual(top + Double(span.lowerBound), -0.5)
+      XCTAssertLessThanOrEqual(top + Double(span.upperBound), height + 0.5)
+    }
+    try checkVisibility()
+    let height = zone.pictureHeight
+    resize(window, width: 1180)
+    pumpMain(
+      until: { !zone.isTypesetting && zone.pictureHeight < height },
+      "幅の拡大による再組版でスレッドが縮む")
+    XCTAssertGreaterThan(height - zone.pictureHeight, stack.size.height)
+    try checkVisibility()
   }
 
   func testShowingAnOldSideThreadFromTheOverviewKeepsItsTopAcrossReloadsAndModeChanges() throws {

@@ -146,7 +146,11 @@ extension MetalSurfaceStack {
   func stopGlide() {
     let now = CACurrentMediaTime()
     let hadPending = hasPendingGlide
-    if hadPending { pendingPosition = nil }
+    if hadPending {
+      pendingPosition = nil
+    } else if case .destination = pendingPosition {
+      placePosition(shownPosition)
+    }
     clearRevealed()
     let stopped = place.stopGlide(at: now)
     if stopped { place.wake() }
@@ -207,26 +211,39 @@ extension MetalSurfaceStack {
     pendingPosition = .absolute(position)
   }
 
-  func shiftRevealed(from surface: MetalTextSurface, shift: (inout RevealedAnchor) -> Double) {
+  func shiftRevealed(
+    from surface: MetalTextSurface, shift: (inout RevealedAnchor, Double) -> Double
+  ) {
     guard let index = indexBySurface[ObjectIdentifier(surface)] else { return }
     let id = sectionIDs[index]
     if case .destination(var pending) = pendingPosition, pending.id == id,
       case .surface(let anchor) = pending.anchor, anchor.surfaceID == surface.id
     {
-      let dy = shift(&pending.anchor)
+      let dy = shift(&pending.anchor, pending.offset)
       pending.offset += dy
       pendingPosition = .destination(pending)
     }
     guard var current = revealed, current.id == id,
       case .surface(let anchor) = current.anchor, anchor.surfaceID == surface.id
     else { return }
-    let dy = shift(&current.anchor)
+    let visibleTopY = current.target?.offset ?? visibleTopOfRevealedSection(at: index)
+    let dy = shift(&current.anchor, visibleTopY)
     current.target?.offset += dy
     revealed = current
     if dy != 0 {
       pendingRevealedShift += dy
       place.flushLater()
     }
+  }
+
+  private func visibleTopOfRevealedSection(at index: Int) -> Double {
+    let now = geometry
+    let oldSectionTop =
+      committed.flatMap { previous in
+        previous.revealed.map { previous.geometry.top($0, now: now) }
+      } ?? now.top(index)
+    return place.scroll.peek(at: CACurrentMediaTime()).position.y - oldSectionTop
+      + pendingRevealedShift
   }
 
   func pruneStaleRevealedAnchors() {

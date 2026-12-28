@@ -9,7 +9,7 @@ import XCTest
 final class SurfaceStackRevealedTests: EngineTestCase {
   private let glide = SurfaceStackRevealedTests.glide(0.24)
 
-  private static func glide(_ duration: Double) -> ScrollGlide {
+  static func glide(_ duration: Double) -> ScrollGlide {
     ScrollGlide(
       duration: duration, control1: CGPoint(x: 0.2, y: 0), control2: CGPoint(x: 0, y: 1))
   }
@@ -191,6 +191,35 @@ final class SurfaceStackRevealedTests: EngineTestCase {
       XCTAssertEqual(
         try scene.top(of: "b") + middle, 300, accuracy: 0.001, "視差効果を減らす \(reduceMotion)")
     }
+  }
+
+  func testUserInputBeforeFlushReleasesAnInstantRevealOfAVisibleRow() throws {
+    let earlier = BoxZone(height: 36)
+    let opened = try singleSurface([RowInsertion(line: 4, content: .zone(earlier))])
+    let (stack, surface) = (opened.stack, opened.surface)
+    surface.reveal(from: RowPosition(line: 8), to: RowPosition(line: 9), policy: .minimal)
+    XCTAssertEqual(stack.shownPosition.y, 0)
+    stack.userDidInput()
+    stack.flush()
+
+    earlier.height += 54
+    surface.redrawZone(earlier)
+    stack.flush()
+    XCTAssertNil(stack.revealed)
+    XCTAssertEqual(stack.position.y, 0)
+    XCTAssertEqual(surface.viewport.top, RowPosition(line: 0))
+  }
+
+  func testStoppingBeforeFlushKeepsTheAdjustedInstantPositionWithoutItsAnchor() throws {
+    let opened = try singleSurface([])
+    let (stack, surface) = (opened.stack, opened.surface)
+    surface.reveal(from: RowPosition(line: 40), to: RowPosition(line: 41), policy: .center)
+    let position = stack.shownPosition.y
+    stack.adjustScroll(by: 18)
+    stack.stopGlide()
+    stack.flush()
+    XCTAssertEqual(stack.position.y, position + 18, accuracy: 0.001)
+    XCTAssertNil(stack.revealed)
   }
 
   func testUserInputReturnsTheAnchorToTheFirstVisibleSection() throws {

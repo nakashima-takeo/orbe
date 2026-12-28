@@ -12,11 +12,9 @@ extension SurfaceStackRevealedTests {
     return Stacked(stack: stack, a: left, b: right)
   }
 
-  func testTheLeftZoneAndItsGapFollowTheSameResizeOnce() throws {
+  private func pairedStack(earlier: BoxZone, target: BoxZone) throws -> Stacked {
     let pair = try pairedStack()
     let (stack, left, right) = (pair.stack, pair.a.surface, pair.b.surface)
-    let earlier = BoxZone(height: 36)
-    let target = BoxZone(height: 36)
     transactMetalTextSurfaces {
       left.setRows(
         SurfaceRows(insertions: [
@@ -30,6 +28,43 @@ extension SurfaceStackRevealedTests {
         ]))
     }
     stack.flush()
+    return pair
+  }
+
+  func testRevealingALeftZoneWithAnEarlierResizeMatchesSeparateTransactions() throws {
+    func position(together: Bool) throws -> Double {
+      let earlier = BoxZone(height: 36)
+      let target = BoxZone(height: 36)
+      let pair = try pairedStack(earlier: earlier, target: target)
+      let resize = {
+        earlier.height = 90
+        pair.b.surface.redrawZone(earlier)
+      }
+      let reveal = { pair.a.surface.reveal(target, from: 0, to: 36, policy: .center) }
+      if together {
+        transactMetalTextSurfaces {
+          resize()
+          reveal()
+        }
+      } else {
+        resize()
+        pair.stack.flush()
+        reveal()
+      }
+      pair.stack.flush()
+      return pair.stack.position.y
+    }
+
+    let separate = try position(together: false)
+    XCTAssertEqual(separate, 639, accuracy: 0.001)
+    XCTAssertEqual(try position(together: true), separate, accuracy: 0.001)
+  }
+
+  func testTheLeftZoneAndItsGapFollowTheSameResizeOnce() throws {
+    let earlier = BoxZone(height: 36)
+    let target = BoxZone(height: 36)
+    let pair = try pairedStack(earlier: earlier, target: target)
+    let (stack, left, right) = (pair.stack, pair.a.surface, pair.b.surface)
     left.reveal(target, from: 0, to: 36, policy: .center)
     stack.flush()
     let position = stack.position.y
