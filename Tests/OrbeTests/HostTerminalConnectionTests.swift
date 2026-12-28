@@ -101,7 +101,7 @@ final class HostTerminalConnectionTests: OrbeTestCase {
       let (descriptor, host) = connectedPair()
       // 要求より先に送っておくと、最も早く届いた応答と同じになる。
       host.send(.attached)
-      nextTurn()
+      host.flush()
 
       connection.open(Self.id, settings: settings, isVisible: true, over: descriptor)
 

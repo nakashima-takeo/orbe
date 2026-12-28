@@ -63,9 +63,11 @@ final class FakeHostPeer: @unchecked Sendable {
   private(set) var isClosed = false
   var onRequest: ((ScreenMessage) -> Void)?
   private let connection: FramedConnection
+  private let sendQueue = DispatchQueue(label: "dev.orbe.tests.fake-host-peer.send")
 
   init(_ descriptor: Int32) {
-    connection = FramedConnection(descriptor: descriptor, receiveQueue: .main, sendQueue: .main)
+    connection = FramedConnection(
+      descriptor: descriptor, receiveQueue: .main, sendQueue: sendQueue)
     connection.begin(
       onFrame: { [weak self] frame in
         guard let self, let request = ScreenMessage(frame) else { return }
@@ -85,6 +87,7 @@ final class FakeHostPeer: @unchecked Sendable {
   }
 
   func send(_ messages: HostMessage...) { connection.send(messages.flatMap(\.frames)) }
+  func flush() { sendQueue.sync {} }
   func close() { connection.close() }
 }
 
