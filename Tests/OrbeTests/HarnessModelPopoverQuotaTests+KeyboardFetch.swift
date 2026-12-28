@@ -171,7 +171,8 @@ extension HarnessModelPopoverQuotaTests {
     store: HarnessModelProbeStore,
     currentKind: HarnessAgentKind? = nil,
     modelSwitchBlocker: HarnessModelSwitchBlocker? = nil,
-    applySelection: HarnessModelTargetApply = .sync { .switched(kind: $0.kind, model: nil) }
+    applySelection: HarnessTargetApply<HarnessModelTargetSelection, HarnessModelTargetResult> =
+      .sync { .switched(kind: $0.kind, model: nil) }
   ) -> HarnessModelPaletteModel {
     let state = HarnessModelTargetState(
       currentKind: currentKind,

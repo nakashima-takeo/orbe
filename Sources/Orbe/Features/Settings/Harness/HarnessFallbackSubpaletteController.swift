@@ -35,6 +35,8 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
       return renderList(into: palette)
     case .picker(let mode):
       return editor.renderPicker(mode, into: palette)
+    case .efforts(let list):
+      return editor.renderEfforts(list, into: palette)
     case .note(let model):
       editor.renderNoteEditor(model, into: palette)
       return nil
@@ -105,6 +107,7 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
     switch editor.activeSubView {
     case .list: activateListRow()
     case .picker: editor.activatePicker(at: host.selectedIndex)
+    case .efforts(let list): editor.saveEffort(at: host.selectedIndex, in: list)
     case .note: editor.commitNote()
     }
   }
@@ -119,7 +122,14 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
   }
 
   func handleRight() -> Bool {
-    guard case .list = editor.activeSubView else { return false }
+    switch editor.activeSubView {
+    case .list: openListRow()
+    case .picker: editor.openEfforts(at: host.selectedIndex)
+    case .efforts, .note: false
+    }
+  }
+
+  private func openListRow() -> Bool {
     switch selectedRow {
     case .chain(.info), .header, .banner, nil:
       return false
@@ -133,13 +143,19 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
   }
 
   func handleLeft() {
-    guard case .list = editor.activeSubView else { return }
-    host.returnToRoot()
+    switch editor.activeSubView {
+    case .list: host.returnToRoot()
+    case .efforts(let list): editor.closeEfforts(list)
+    case .picker, .note: break
+    }
   }
 
   func handleEscape() -> Bool {
     switch editor.activeSubView {
     case .list: return false
+    case .efforts(let list):
+      editor.closeEfforts(list)
+      return true
     case .picker, .note:
       editor.closeSubView()
       return true
@@ -148,7 +164,7 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
 
   func handleTab(forward: Bool) -> Bool {
     switch editor.activeSubView {
-    case .list, .picker: false
+    case .list, .picker, .efforts: false
     case .note: true
     }
   }
@@ -166,7 +182,7 @@ final class HarnessFallbackSubpaletteController: SettingsSubpaletteController {
 
   func handleQueryChange() {
     switch editor.activeSubView {
-    case .list, .note: break
+    case .list, .efforts, .note: break
     case .picker: editor.pickerQueryChanged()
     }
   }

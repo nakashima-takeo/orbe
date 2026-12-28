@@ -195,6 +195,7 @@ extension WindowController {
         workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
         kind: target.kind,
         model: target.model,
+        effort: draft.effort,
         approvalPolicy: draft.approvalPolicy,
         adapterLauncher: makeHarnessAdapterLauncher(for: workspace)
       )

@@ -9,6 +9,7 @@ extension HarnessConversationStore {
     let role: String?
     let roleSource: HarnessRoleSource?
     let model: String?
+    let effort: String?
     let agentSessionId: String
     let autoFallbackDisabled: Bool
     let startSeq: Int
@@ -22,6 +23,7 @@ extension HarnessConversationStore {
       role: String?,
       roleSource: HarnessRoleSource?,
       model: String?,
+      effort: String? = nil,
       agentSessionId: String,
       autoFallbackDisabled: Bool = false,
       startSeq: Int,
@@ -34,6 +36,7 @@ extension HarnessConversationStore {
       self.role = role
       self.roleSource = roleSource
       self.model = model
+      self.effort = effort
       self.agentSessionId = agentSessionId
       self.autoFallbackDisabled = autoFallbackDisabled
       self.startSeq = startSeq

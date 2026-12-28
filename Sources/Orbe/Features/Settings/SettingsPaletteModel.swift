@@ -201,6 +201,8 @@ import SwiftUI
     render.customBody = nil
     render.customBodyFocusesCard = false
     render.headerPills = []
+    render.breadcrumbContent = nil
+    render.rightArrowNeedsCaretAtEnd = false
     switch mode {
     case .root: rebuildRoot()
     case .font: rebuildFont()

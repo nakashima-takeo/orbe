@@ -62,6 +62,7 @@ extension WindowController {
       }
     }
     actions.onOpenModelPalette = opening { $0.showHarnessModelPalette(for: $1) }
+    actions.onOpenEffortPalette = opening { $0.showHarnessEffortPalette(for: $1) }
     actions.onOpenApprovalPolicyPalette = opening { $0.showHarnessApprovalPolicyPalette(for: $1) }
     actions.onOpenSessionsPalette = opening { $0.showHarnessSessionsPalette(for: $1) }
     actions.onOpenUsagePopover = opening { $0.showHarnessUsagePopover(for: $1) }

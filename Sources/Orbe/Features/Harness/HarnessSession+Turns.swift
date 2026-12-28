@@ -34,7 +34,8 @@ extension HarnessSession {
       let host, !host.isClosing
     else { return }
     if case .configOptionUpdate(let options) = update {
-      applyModelChoiceUpdate(Self.resolveModelChoice(from: options), host: host)
+      guard configChange != .model else { return }
+      applyReportedConfig(options)
       return
     }
     if case .availableCommandsUpdate = update {
@@ -52,6 +53,17 @@ extension HarnessSession {
       update, kind: kind, excludedTools: currentTranscriptExcludedTools)
     emitEffect(effect)
     emitPostToolUseHooks(effect.completedTools, host: host)
+  }
+
+  func applyReportedConfig(_ options: [HarnessACPConfigOption]) {
+    guard let host else { return }
+    let reported = HarnessReportedConfig(options)
+    if desiredEffort != nil, let effort = reported.effort, let model = reported.model,
+      model != currentModel
+    {
+      setDesiredEffort(effort.value)
+    }
+    applyModelChoiceUpdate(HarnessACPConnection.resolveModelChoice(from: options), host: host)
   }
 
   private func applyModelChoiceUpdate(_ choice: HarnessModelChoice?, host: HarnessSessionHost) {
@@ -211,7 +223,7 @@ extension HarnessSession {
 
   func syncApprovalPolicyBeforeTurnIfNeeded() async -> Bool {
     while !isRoot, let host, appliedApprovalRevision != host.approvalPolicyRevision {
-      guard !stopped, !host.isClosing, !host.isApprovalPolicySwitching, !isModelSwitching,
+      guard !stopped, !host.isClosing, !host.isApprovalPolicySwitching, configChange == nil,
         hasStartingInbox, process == .ready, let conn = connection, !conn.hasExited
       else { return false }
       let targetPolicy = host.approvalPolicy
@@ -237,7 +249,7 @@ extension HarnessSession {
         return false
       }
     }
-    guard let host, !stopped, !host.isClosing, !host.isApprovalPolicySwitching, !isModelSwitching,
+    guard let host, !stopped, !host.isClosing, !host.isApprovalPolicySwitching, configChange == nil,
       !isHandoffInProgress, hasStartingInbox, process == .ready, connection != nil
     else { return false }
     return true
@@ -335,16 +347,5 @@ extension HarnessSession {
     case .rejected(let detail):
       return "\(prefix)の適用が拒否されたため、「\(actual)」へフォールバックしました（\(detail)）。"
     }
-  }
-
-  private static func resolveModelChoice(
-    from options: [HarnessACPConfigOption]
-  ) -> HarnessModelChoice? {
-    guard let option = options.first(where: { $0.category == "model" }) else { return nil }
-    return HarnessModelChoice(
-      configId: option.id,
-      currentValue: option.currentValue,
-      options: option.options
-    )
   }
 }

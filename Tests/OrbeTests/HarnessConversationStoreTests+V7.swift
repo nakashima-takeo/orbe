@@ -50,7 +50,7 @@ extension HarnessConversationStoreTests {
     defer { migrated.close() }
     let db = try migrated.requireDatabase().db
     XCTAssertEqual(try quarantinedNames(), [])
-    XCTAssertEqual(try db.select("PRAGMA user_version", []) { $0.int(at: 0) }, [8])
+    XCTAssertEqual(try db.select("PRAGMA user_version", []) { $0.int(at: 0) }, [9])
     XCTAssertEqual(migrated.loadCLICommands(kind: .claude, cwd: "/repo"), Self.commands)
     XCTAssertEqual(try migrated.loadStash(scope: .conversation(id)), items)
     for scope in [HarnessConversationScope.home, .conversation(UUID())] {

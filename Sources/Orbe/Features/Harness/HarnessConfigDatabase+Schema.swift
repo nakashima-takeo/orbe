@@ -3,6 +3,7 @@ import Foundation
 extension HarnessConfigDatabase {
   static let schema = [
     baseTablesSchema, sharedInstructionTrustSchema, fallbackTablesSchema, extensionTablesSchema,
+    defaultEffortsSchema,
   ].joined(separator: "\n")
 
   private static let baseTablesSchema = """
@@ -100,6 +101,16 @@ extension HarnessConfigDatabase {
       enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
       updated_at INTEGER NOT NULL,
       PRIMARY KEY (workspace_id, plugin_name)
+    ) STRICT;
+    """
+
+  static let defaultEffortsSchema = """
+    CREATE TABLE default_efforts (
+      agent TEXT NOT NULL CHECK (agent IN ('claude', 'codex', 'agy')),
+      model TEXT NOT NULL CHECK (length(model) > 0),
+      effort TEXT NOT NULL CHECK (length(effort) > 0),
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (agent, model)
     ) STRICT;
     """
 }

@@ -133,6 +133,7 @@ extension HarnessSession {
 
   func cancelPendingTurnWork() {
     agyVerifyTask?.cancel()
+    cancelEffortQuery()
     guard !activeAsyncToolCancellers.isEmpty else { return }
     let cancellers = activeAsyncToolCancellers.values
     activeAsyncToolCancellers.removeAll()

@@ -3,6 +3,7 @@ import Foundation
 struct HarnessDraftPresentation: Equatable, Sendable {
   let kind: HarnessAgentKind?
   let model: String?
+  let effort: HarnessEffortChoice?
   let connectingTarget: HarnessConnectTarget?
   let approvalPolicy: HarnessApprovalPolicy
   let adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]
@@ -15,6 +16,7 @@ struct HarnessDraftPresentation: Equatable, Sendable {
   ) {
     kind = draft.kind
     model = draft.model
+    effort = draft.effort
     self.connectingTarget = connectingTarget
     approvalPolicy = draft.approvalPolicy
     adapterStatuses = environment.adapterStatuses

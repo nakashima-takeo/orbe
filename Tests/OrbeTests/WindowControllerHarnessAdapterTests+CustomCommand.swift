@@ -80,7 +80,7 @@ extension WindowControllerHarnessAdapterTests {
     let probeStore = wc.harnessRuntime.modelProbeStore
     let task = Task { @MainActor in
       await probeStore.fetchModels(
-        for: .codex, customAdapterCommand: .some("background-old-adapter"), force: true)
+        for: .codex, customAdapterCommand: .some("background-old-adapter"), condition: .always)
     }
     pumpMain(until: { gate.hasEntered })
 

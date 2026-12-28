@@ -9,16 +9,21 @@ struct HarnessComposerToolbar: View {
 
   private enum Control: Hashable {
     case model
+    case effort
     case approvalPolicy
     case sessions
     case stash
-    case action
   }
 
   var body: some View {
     HStack(spacing: Theme.Space.step) {
       HStack(spacing: Theme.Layout.harnessComposerToolbarGap) {
         modelButton
+        if let effort = stream.displayedEffort {
+          effortButton(effort)
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(2)
+        }
         approvalPolicyButton
           .fixedSize(horizontal: true, vertical: false)
           .layoutPriority(2)
@@ -58,8 +63,7 @@ struct HarnessComposerToolbar: View {
       }
       return .pair(.modelPair(kind: kind, model: draft.activeModel, unsetLabel: unset))
     }
-    let root = stream.sessions.first { $0.id == stream.rootSessionId } ?? stream.sessions.first
-    guard let root else { return .text("—") }
+    guard let root = stream.rootSummary else { return .text("—") }
     return .pair(.modelPair(kind: root.kind, model: root.model, unsetLabel: unset))
   }
 
@@ -89,20 +93,47 @@ struct HarnessComposerToolbar: View {
             .foregroundStyle(Color.theme.stateWorking)
             .fixedSize()
         }
-        MarkGlyph(
-          kind: .chevronDown,
-          width: Theme.Layout.harnessComposerToolbarChevronSize,
-          color: foreground
-        )
-        .fixedSize()
+        chevron(color: foreground)
       }
       .foregroundStyle(foreground)
-      .modifier(GhostButtonChrome(isHovered: isHovered, isOpen: stream.activePopoverKind == .model))
+      .modifier(
+        HarnessToolbarGhostChrome(
+          isHovered: isHovered, isOpen: stream.activePopoverKind == .model))
     }
     .buttonStyle(.plain)
     .disabled(!showsEnabledControls)
     .harnessPopoverAnchor(.model, in: stream.popoverAnchorHost)
     .onHover { hovered = $0 ? .model : (hovered == .model ? nil : hovered) }
+  }
+
+  private func effortButton(_ effort: HarnessEffortDisplay) -> some View {
+    let isHovered = stream.canCompose && hovered == .effort
+    let foreground = ghostForeground(isHovered: isHovered, base: Color.theme.textSecondary)
+    return Button {
+      stream.openEffortPalette()
+    } label: {
+      HStack(spacing: Theme.Space.tick) {
+        Text(verbatim: effort.label(localization))
+          .font(Font.theme.harnessToolbarMono)
+          .lineLimit(1)
+        chevron(color: foreground)
+      }
+      .foregroundStyle(foreground)
+      .modifier(
+        HarnessToolbarGhostChrome(
+          isHovered: isHovered, isOpen: stream.activePopoverKind == .effort))
+    }
+    .buttonStyle(.plain)
+    .disabled(!showsEnabledControls)
+    .harnessPopoverAnchor(.effort, in: stream.popoverAnchorHost)
+    .onHover { hovered = $0 ? .effort : (hovered == .effort ? nil : hovered) }
+  }
+
+  private func chevron(color: Color) -> some View {
+    MarkGlyph(
+      kind: .chevronDown, width: Theme.Layout.harnessComposerToolbarChevronSize, color: color
+    )
+    .fixedSize()
   }
 
   private var approvalPolicyButton: some View {
@@ -116,7 +147,7 @@ struct HarnessComposerToolbar: View {
       HStack(spacing: Theme.Space.tick) {
         if isNextTurnWarning {
           HarnessToolbarAmberPill(
-            text: localization.format(.harnessStatusApprovalNextTurn, label),
+            text: localization.format(.harnessStatusNextTurn, label),
             isOpen: stream.activePopoverKind == .approvalPolicy
           )
           .opacity(isHovered ? Theme.Opacity.pressed : 1)
@@ -135,7 +166,7 @@ struct HarnessComposerToolbar: View {
             }
           }
           .modifier(
-            GhostButtonChrome(
+            HarnessToolbarGhostChrome(
               isHovered: isHovered, isOpen: stream.activePopoverKind == .approvalPolicy))
         }
         if stream.isApprovalPolicySwitching {
@@ -173,7 +204,8 @@ struct HarnessComposerToolbar: View {
       }
       .foregroundStyle(ghostForeground(isHovered: isHovered, base: Color.theme.textMuted))
       .modifier(
-        GhostButtonChrome(isHovered: isHovered, isOpen: stream.activePopoverKind == .sessions))
+        HarnessToolbarGhostChrome(
+          isHovered: isHovered, isOpen: stream.activePopoverKind == .sessions))
     }
     .buttonStyle(.plain)
     .harnessPopoverAnchor(.sessions, in: stream.popoverAnchorHost)
@@ -193,7 +225,7 @@ struct HarnessComposerToolbar: View {
           .font(Font.theme.harnessToolbar)
       }
       .foregroundStyle(foreground)
-      .modifier(GhostButtonChrome(isHovered: isHovered, isOpen: isOpen))
+      .modifier(HarnessToolbarGhostChrome(isHovered: isHovered, isOpen: isOpen))
     }
     .buttonStyle(.plain)
     .help(
@@ -216,161 +248,12 @@ struct HarnessComposerToolbar: View {
       if stream.canStashComposer {
         HarnessStashSaveButton { stream.stashComposer() }
       }
-      if stream.canStop {
-        stopButton
-      } else {
-        sendButton
-      }
+      HarnessComposerActionButton(composer: composer, stream: stream)
     }
-  }
-
-  private var stopButton: some View {
-    let isHovered = hovered == .action
-    return Button {
-      stream.interruptConversation()
-    } label: {
-      HStack(spacing: Theme.Space.tick) {
-        RoundedRectangle(cornerRadius: Theme.Layout.harnessComposerStopSquareRadius)
-          .fill(Color.theme.danger)
-          .frame(
-            width: Theme.Layout.harnessComposerStopSquareSize,
-            height: Theme.Layout.harnessComposerStopSquareSize
-          )
-        Text(localization.string(.harnessComposerStop))
-          .font(Font.theme.harnessToolbarBadge)
-          .foregroundStyle(Color.theme.danger)
-      }
-      .padding(.horizontal, Theme.Layout.harnessComposerStopPadX)
-      .frame(height: Theme.Layout.harnessComposerActionButtonSize)
-      .background(
-        isHovered
-          ? Color.theme.danger.opacity(Theme.Opacity.harnessStopHover) : Color.theme.tintRed
-      )
-      .overlay(
-        RoundedRectangle(cornerRadius: Theme.Layout.harnessComposerActionButtonRadius)
-          .strokeBorder(
-            Color.theme.danger.opacity(Theme.Opacity.harnessStopBorder),
-            lineWidth: Theme.Stroke.hairline)
-      )
-      .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessComposerActionButtonRadius))
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .help(localization.string(.harnessComposerStopHelp))
-    .onHover { hovered = $0 ? .action : (hovered == .action ? nil : hovered) }
-  }
-
-  private var sendButton: some View {
-    let isReady = stream.canSubmit(
-      hasText: composer.hasSubmittableText, text: composer.draft)
-    let isHovered = isReady && hovered == .action
-    return Button {
-      stream.submitComposer()
-    } label: {
-      MarkGlyph(
-        kind: .arrowUp,
-        width: Theme.Layout.harnessComposerSendGlyphSize,
-        color: isReady ? Color.theme.onAccent : Color.theme.harnessSendIdleFg
-      )
-      .frame(
-        width: Theme.Layout.harnessComposerActionButtonSize,
-        height: Theme.Layout.harnessComposerActionButtonSize
-      )
-      .background(
-        isReady
-          ? Color.theme.accentPrimary.opacity(isHovered ? Theme.Opacity.pressed : 1)
-          : Color.theme.harnessSendIdleBg
-      )
-      .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessComposerActionButtonRadius))
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .disabled(!isReady)
-    .help(localization.string(.harnessComposerSendHelp))
-    .accessibilityLabel(localization.string(.harnessComposerSendHelp))
-    .onHover { hovered = $0 ? .action : (hovered == .action ? nil : hovered) }
   }
 
   private func ghostForeground(isHovered: Bool, base: Color) -> Color {
     guard showsEnabledControls else { return Color.theme.harnessTextSubtle }
     return isHovered ? Color.theme.textPrimary : base
-  }
-}
-
-private struct HarnessStashSaveButton: View {
-  let action: () -> Void
-  @Environment(\.localization) private var localization
-  @State private var isHovered = false
-
-  var body: some View {
-    let shape = RoundedRectangle(cornerRadius: Theme.Layout.harnessComposerActionButtonRadius)
-    Button(action: action) {
-      MarkGlyph(
-        kind: .stashSave, width: Theme.Layout.harnessStashActionGlyph,
-        color: isHovered ? Color.theme.textPrimary : Color.theme.textSecondary
-      )
-      .frame(
-        width: Theme.Layout.harnessComposerActionButtonSize,
-        height: Theme.Layout.harnessComposerActionButtonSize
-      )
-      .background(
-        shape.fill(
-          isHovered ? Color.theme.harnessStashSaveBgHover : Color.theme.harnessStashSaveBg)
-      )
-      .overlay(
-        shape.strokeBorder(
-          isHovered
-            ? Color.theme.harnessStashSaveBorderHover : Color.theme.harnessStashSaveBorder,
-          lineWidth: Theme.Stroke.hairline)
-      )
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .help(localization.string(.harnessStashSaveComposerHelp))
-    .accessibilityLabel(localization.string(.harnessStashSaveComposer))
-    .onHover { isHovered = $0 }
-  }
-}
-
-private struct GhostButtonChrome: ViewModifier {
-  let isHovered: Bool
-  var isOpen = false
-
-  func body(content: Content) -> some View {
-    let opacity: CGFloat =
-      isOpen
-      ? Theme.Opacity.harnessGhostOpen : (isHovered ? Theme.Opacity.harnessGhostHover : 0)
-    content
-      .padding(.horizontal, Theme.Layout.harnessComposerToolbarButtonPadX)
-      .frame(height: Theme.Layout.harnessComposerToolbarButtonHeight)
-      .background(Color.theme.surfaceInk.opacity(opacity))
-      .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessComposerToolbarButtonRadius))
-      .contentShape(Rectangle())
-  }
-}
-
-private struct HarnessToolbarAmberPill: View {
-  let text: String
-  let isOpen: Bool
-
-  var body: some View {
-    HStack(spacing: Theme.Space.tick) {
-      MarkGlyph(
-        kind: .warning, width: Theme.Layout.harnessLogGlyphSize, color: Color.theme.stateWaiting)
-      Text(verbatim: text)
-        .font(Font.theme.harnessToolbarPill)
-        .foregroundStyle(Color.theme.stateWaiting)
-    }
-    .padding(.horizontal, Theme.Layout.harnessComposerToolbarButtonPadX)
-    .frame(height: Theme.Layout.harnessComposerToolbarPillHeight)
-    .background(Color.theme.surfaceInk.opacity(isOpen ? Theme.Opacity.harnessGhostOpen : 0))
-    .background(Color.theme.harnessBannerWarningBg)
-    .overlay(
-      RoundedRectangle(cornerRadius: Theme.Layout.harnessComposerToolbarButtonRadius)
-        .strokeBorder(
-          Color.theme.stateWaiting.opacity(Theme.Opacity.harnessDangerWarningBorder),
-          lineWidth: Theme.Stroke.hairline)
-    )
-    .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.harnessComposerToolbarButtonRadius))
   }
 }

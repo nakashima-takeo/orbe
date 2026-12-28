@@ -29,6 +29,18 @@ struct HarnessModelPairView: View {
           .lineLimit(1)
           .fixedSize(horizontal: true, vertical: false)
       }
+      if let effort = parts.effort {
+        Text(verbatim: "·")
+          .font(Font(font as CTFont))
+          .foregroundStyle(modelColor)
+          .fixedSize()
+        HarnessSearchableText(string: effort)
+          .harnessSearchPart(.effort)
+          .font(Font(font as CTFont))
+          .foregroundStyle(modelColor)
+          .lineLimit(1)
+          .fixedSize(horizontal: true, vertical: false)
+      }
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(parts.plainText)
@@ -39,8 +51,7 @@ struct HarnessModelPairView: View {
   }
 
   static func cliFont(for font: NSFont) -> NSFont {
-    NSFont(
-      descriptor: font.fontDescriptor,
-      size: font.pointSize * Theme.Typography.harnessModelPairCliScale) ?? font
+    NSFont.monospacedSystemFont(
+      ofSize: font.pointSize * Theme.Typography.harnessModelPairCliScale, weight: .regular)
   }
 }

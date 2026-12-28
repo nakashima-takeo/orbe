@@ -33,6 +33,7 @@ extension Theme.Typography {
   static let harnessPopoverRow = NSFont.systemFont(ofSize: 12, weight: .regular)
   static let harnessPopoverRowMono = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
   static let harnessPopoverRowSub = NSFont.systemFont(ofSize: 10.5, weight: .regular)
+  static let harnessPickerCrumbMono = NSFont.monospacedSystemFont(ofSize: 13, weight: .semibold)
   static let harnessPopoverRowSubMono = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
   static let harnessPopoverRowAction = NSFont.systemFont(ofSize: 11.5, weight: .regular)
   static let harnessPopoverSection = NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold)
@@ -57,6 +58,8 @@ extension Theme.Typography {
 extension Theme.Layout {
   static let harnessPopoverRadius: CGFloat = 11
   static let harnessPopoverModelWidth: CGFloat = 356
+  static let harnessPopoverEffortWidth: CGFloat = 220
+  static let harnessPopoverEffortDetailWidth: CGFloat = 356
   static let harnessPopoverApprovalWidth: CGFloat = 278
   static let harnessPopoverSessionsWidth: CGFloat = 288
   static let harnessPopoverUsageWidth: CGFloat = 326
@@ -75,6 +78,12 @@ extension Theme.Layout {
   static let harnessPopoverCheckWidth: CGFloat = 12
   static let harnessPopoverCheckGlyph: CGFloat = 11
   static let harnessPopoverActionGlyph: CGFloat = 10.5
+  static let harnessEffortRowLineHeight: CGFloat = 15
+  static let harnessEffortArrowGlyph: CGFloat = 9
+  static let harnessEffortArrowGap: CGFloat = 5
+  static let harnessEffortBackGlyph: CGFloat = 10
+  static let harnessEffortHeadingPadX: CGFloat = 13
+  static let harnessEffortHeadingPadBottom: CGFloat = 1
   static let harnessPopoverSectionPadTop: CGFloat = 7
   static let harnessPopoverSectionPadBottom: CGFloat = 3
   static let harnessPopoverPoolPadLeading: CGFloat = 26

@@ -5,8 +5,8 @@ import SwiftUI
   enum Overlay {
     case none, languageSelect, workspacePalette, workspaceCreate, agentPalette, worktreePalette,
       settingsPalette, onboarding, updateChanges, attentionPalette,
-      closedAgentsPalette, help, tabAddMenu, harnessModelPalette, harnessApprovalPolicyPalette,
-      harnessSessionsPalette, harnessUsagePopover, harnessStashPopover
+      closedAgentsPalette, help, tabAddMenu, harnessModelPalette, harnessEffortPalette,
+      harnessApprovalPolicyPalette, harnessSessionsPalette, harnessUsagePopover, harnessStashPopover
 
     var isModal: Bool {
       switch self {
@@ -14,8 +14,8 @@ import SwiftUI
         true
       case .none, .workspacePalette, .workspaceCreate, .agentPalette, .worktreePalette,
         .settingsPalette, .attentionPalette, .closedAgentsPalette, .help, .tabAddMenu,
-        .harnessModelPalette, .harnessApprovalPolicyPalette, .harnessSessionsPalette,
-        .harnessUsagePopover, .harnessStashPopover:
+        .harnessModelPalette, .harnessEffortPalette, .harnessApprovalPolicyPalette,
+        .harnessSessionsPalette, .harnessUsagePopover, .harnessStashPopover:
         false
       }
     }
@@ -23,6 +23,7 @@ import SwiftUI
     var harnessPopoverKind: HarnessPopoverAnchorKind? {
       switch self {
       case .harnessModelPalette: .model
+      case .harnessEffortPalette: .effort
       case .harnessApprovalPolicyPalette: .approvalPolicy
       case .harnessSessionsPalette: .sessions
       case .harnessUsagePopover: .usage
@@ -43,6 +44,7 @@ import SwiftUI
     didSet {
       if overlay != .tabAddMenu { tabAddMenu = nil }
       if overlay != .harnessModelPalette { harnessModelPalette = nil }
+      if overlay != .harnessEffortPalette { harnessEffortPalette = nil }
       if overlay != .harnessApprovalPolicyPalette { harnessApprovalPolicyPalette = nil }
       if overlay != .harnessSessionsPalette { harnessSessionsPalette = nil }
       if overlay != .harnessUsagePopover { harnessUsagePopover = nil }
@@ -71,6 +73,7 @@ import SwiftUI
   var help: HelpModel?
   var tabAddMenu: TabAddMenuModel?
   var harnessModelPalette: HarnessModelPaletteModel?
+  var harnessEffortPalette: HarnessEffortPaletteModel?
   var harnessApprovalPolicyPalette: HarnessApprovalPolicyPaletteModel?
   var harnessSessionsPalette: HarnessSessionsPaletteModel?
   var harnessUsagePopover: HarnessUsagePopoverModel?
@@ -108,6 +111,7 @@ import SwiftUI
     case .help: help?.focus()
     case .tabAddMenu: tabAddMenu?.focus()
     case .harnessModelPalette: MainActor.assumeIsolated { harnessModelPalette?.focus() }
+    case .harnessEffortPalette: MainActor.assumeIsolated { harnessEffortPalette?.focus() }
     case .harnessApprovalPolicyPalette:
       MainActor.assumeIsolated { harnessApprovalPolicyPalette?.focus() }
     case .harnessSessionsPalette: MainActor.assumeIsolated { harnessSessionsPalette?.focus() }
@@ -205,6 +209,12 @@ struct AppShell: View {
           .model, onDismiss: { palette.onDismiss?() },
           content: { HarnessModelPopoverCard(model: palette, maxHeight: $0) })
       }
+    case .harnessEffortPalette:
+      if let palette = model.harnessEffortPalette {
+        harnessPopover(
+          .effort, preferredWidth: palette.preferredWidth, onDismiss: { palette.onDismiss?() },
+          content: { HarnessEffortPopoverCard(model: palette, maxHeight: $0) })
+      }
     case .harnessApprovalPolicyPalette:
       if let palette = model.harnessApprovalPolicyPalette {
         harnessPopover(
@@ -234,11 +244,12 @@ struct AppShell: View {
 
   private func harnessPopover<Content: View>(
     _ kind: HarnessPopoverAnchorKind,
+    preferredWidth: CGFloat? = nil,
     onDismiss: @escaping () -> Void,
     @ViewBuilder content: @escaping (CGFloat) -> Content
   ) -> some View {
     HarnessAnchoredPopoverOverlay(
-      kind: kind, anchor: model.harnessPopoverAnchor,
+      kind: kind, preferredWidth: preferredWidth, anchor: model.harnessPopoverAnchor,
       topSafeInset: Chrome.barHeight + Theme.Space.step,
       fallbackPlacement: model.harnessPopoverFallbackPlacement,
       onDismiss: onDismiss, content: content)

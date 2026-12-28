@@ -71,6 +71,10 @@ extension HarnessConfigStoreTests {
         "bidi-manual-model",
         "INSERT INTO last_manual_cli_models VALUES ('codex', 'g\u{202E}pt', 1)"
       ),
+      (
+        "bidi-default-effort",
+        "INSERT INTO default_efforts VALUES ('claude', 'm', 'hi\u{202E}gh', 1)"
+      ),
     ]
   }
 

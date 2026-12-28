@@ -147,7 +147,7 @@ struct WorktreePaletteCard: View {
       )
       .onSubmitIgnoringKeyRepeat { model.submit() }
       .onKeyPress { WorktreePaletteFieldKeys.handle(KeyInput($0), model: model) }
-      .background(WorktreePaletteFieldCaretOnReturn(focus: focus))
+      .background(FieldCaretOnReturn(focus: focus, card: .card, field: .field))
   }
 
   private var queryBinding: Binding<String> {
