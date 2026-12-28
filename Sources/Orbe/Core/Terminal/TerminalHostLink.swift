@@ -64,7 +64,7 @@ final class TerminalHostLink {
     }
   }
 
-  var isWaitingForRemainingHost: Bool { connecting != nil && launchedHost == nil }
+  var mayReachRemainingHost: Bool { stopping == nil && launchedHost == nil }
 
   @discardableResult
   func connect() async throws -> [RunningTerminal] {

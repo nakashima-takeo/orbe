@@ -61,7 +61,8 @@ final class HostTerminals: TabTerminals {
   }
 
   var needsConfirmQuit: Bool {
-    awaitsRemainingHost || terminals.contains(where: \.needsConfirmQuit)
+    (awaitsRemainingHost && settings.closeConfirmation != .never)
+      || terminals.contains(where: \.needsConfirmQuit)
   }
   var hasRunningShells: Bool {
     awaitsRemainingHost || terminals.contains(where: \.hasRunningShell)
@@ -75,10 +76,9 @@ final class HostTerminals: TabTerminals {
     }
   }
 
-  // 前から動いている端末ホストの一覧が届かない間は、動いているシェルがあるか分からない。
+  // 前から動いている端末ホストの一覧が届くまでは、動いているシェルがあるか分からない。
   private var awaitsRemainingHost: Bool {
-    hostState == .connecting(isUnresponsive: true)
-      && MainActor.assumeIsolated { link.isWaitingForRemainingHost }
+    isListing && MainActor.assumeIsolated { link.mayReachRemainingHost }
   }
 
   func start() { reachHost(isReopening: false, stoppingCurrent: false) }
