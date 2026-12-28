@@ -13,10 +13,12 @@ final class TabTerminalTests: OrbeTestCase {
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
   }
 
-  private func openWindow(appearance: NSAppearance.Name? = nil) throws -> WindowController {
+  private func openWindow(
+    appearance: NSAppearance.Name? = nil, others: [WorkspaceState] = []
+  ) throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [])])
+      workspaces: [WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [])] + others)
     try JSONEncoder().encode(file).write(to: workspacesFile())
     let window = OrbeWindow()
     window.appearance = appearance.flatMap(NSAppearance.init(named:))
@@ -91,6 +93,20 @@ final class TabTerminalTests: OrbeTestCase {
 
     pumpMain(until: { tab.cwd != missing }, "プログラムの知らせが届く")
     XCTAssertEqual(tab.cwd, try String(contentsOf: record, encoding: .utf8))
+  }
+
+  func testATabNotOpenedYetHasEmptyText() throws {
+    let other = WorkspaceState(
+      name: "other", rootPath: "/tmp", activeTab: 0, tabs: [.terminal(cwd: "/tmp", id: 1)])
+    let wc = try openWindow(others: [other])
+    let wire = ControlWire(target: nil)
+    ControlServer.shared.target = wc
+    defer { wire.teardown() }
+
+    let response = wire.request(id: 1, method: "get_tab_text", params: ["tabId": 1])
+
+    XCTAssertEqual(wc.controlResolveTab(1)?.activated, false, "前提: 開いていない")
+    XCTAssertEqual((response?["result"] as? [String: Any])?["text"] as? String, "")
   }
 
   func testTheTabClosesWhenItsShellExits() throws {
