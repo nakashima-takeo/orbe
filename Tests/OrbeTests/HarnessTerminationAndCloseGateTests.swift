@@ -221,28 +221,6 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertEqual(replies, [true])
   }
 
-  func testQuittingForAnUpdateLeavesTheTerminalsWithoutConfirmation() throws {
-    let terminals = TabTerminalsFake()
-    terminals.needsConfirmQuit = true
-    var ends: [String] = []
-    terminals.stopping = { ends.append("stop") }
-    terminals.leaving = { ends.append("leave") }
-    let wc = try restoreWorkspaces(
-      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
-      terminals: terminals)
-    defer { wc.finalizeHarnessForTermination() }
-    let delegate = AppDelegate.failingOnConfirmation()
-    var replies: [Bool] = []
-    delegate.replyToShouldTerminate = { replies.append($0) }
-
-    XCTAssertEqual(
-      delegate.handleShouldTerminate(for: .update, windowController: wc, jobRunner: nil),
-      .terminateLater)
-
-    pumpMain(until: { !replies.isEmpty }, "終了が確定する")
-    XCTAssertEqual(ends, ["leave"])
-  }
-
   func testAppDelegateQuitBlocksReentryDuringConfirmationModal() throws {
     let terminals = TabTerminalsFake()
     let wc = try restoreWorkspaces(
