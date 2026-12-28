@@ -33,8 +33,6 @@ enum SettingsRegistry {
     return ""
   }
 
-  private static let customSoundKeys = ["file", "name", "duration"]
-
   private static func customSoundLabel(_ v: SettingValue, _ store: LocalizationStore) -> String {
     CustomSoundSource(settingValue: v)?.name ?? store.string(.settingsSoundCustomUnset)
   }
@@ -49,7 +47,7 @@ enum SettingsRegistry {
         unsetPlaceholderKey: nil),
       SettingDescriptor(
         id: .fontFamily, key: "font-family", labelKey: .settingsFontFamily, activation: .drillIn,
-        defaultValue: { nil }, domain: .enumeration(values: { FontCatalog.names() }),
+        defaultValue: { nil }, domain: .fontFamily,
         guiConf: {
           $0.layer[SettingKeys.fontFamily].map {
             "font-family = \"\"\nfont-family = \($0)"
@@ -60,14 +58,14 @@ enum SettingsRegistry {
       SettingDescriptor(
         id: .tabTitleFontFamily, key: "tab-title-font-family", labelKey: .settingsTabTitleFont,
         activation: .drillIn,
-        defaultValue: { nil }, domain: .enumeration(values: { [] }),
+        defaultValue: { nil }, domain: .openEnumeration,
         guiConf: nil,
         display: { v, _ in if case .string(let s) = v { return s } else { return "" } },
         unsetPlaceholderKey: nil),
       SettingDescriptor(
         id: .emojiFont, key: "emoji-font", labelKey: .settingsEmojiFont, activation: .drillIn,
         defaultValue: { .string(EmojiFontMode.noto.rawValue) },
-        domain: .enumeration(values: { EmojiFontMode.allCases.map(\.rawValue) }),
+        domain: .enumeration(EmojiFontMode.allCases.map(\.rawValue)),
         guiConf: { settings in
           switch settings[SettingKeys.emojiFont] {
           case .noto:
@@ -86,22 +84,17 @@ enum SettingsRegistry {
       SettingDescriptor(
         id: .theme, key: "theme", labelKey: .settingsTheme, activation: .drillIn,
         defaultValue: { .string(ThemeMode.auto.rawValue) },
-        domain: .enumeration(values: {
-          [ThemeMode.auto.rawValue, ThemeMode.light.rawValue, ThemeMode.dark.rawValue]
-        }),
+        domain: .enumeration([
+          ThemeMode.auto.rawValue, ThemeMode.light.rawValue, ThemeMode.dark.rawValue,
+        ]),
         guiConf: { _ in "theme = light:OrbeLight,dark:OrbeDark" },
-        display: { v, _ in
-          if case .string(let s) = v {
-            return ThemeMode(rawValue: s)?.label ?? s
-          } else {
-            return ""
-          }
-        },
+        display: { v, _ in ThemeMode(settingValue: v)?.label ?? "" },
         unsetPlaceholderKey: nil),
       SettingDescriptor(
         id: .defaultAgent, key: "default-agent", labelKey: .settingsDefaultAgent,
         activation: .drillIn,
-        defaultValue: { nil }, domain: .enumeration(values: { [] }),
+        defaultValue: { nil },
+        domain: .enumeration(AgentCatalog.supported + [AgentLaunchOption.harnessCommand]),
         guiConf: nil,
         display: { v, store in
           if case .string(let s) = v {
@@ -114,10 +107,7 @@ enum SettingsRegistry {
         id: .harnessApprovalPolicy, key: "harness-approval-policy",
         labelKey: .settingsHarnessApprovalPolicy, activation: .drillIn,
         defaultValue: { .string(HarnessApprovalPolicy.auto.rawValue) },
-        domain: .enumeration(
-          values: { HarnessApprovalPolicy.allCases.map(\.rawValue) },
-          dropsInvalidOnDecode: true
-        ),
+        domain: .enumeration(HarnessApprovalPolicy.allCases.map(\.rawValue)),
         guiConf: nil,
         display: { v, store in
           guard case .string(let raw) = v, let policy = HarnessApprovalPolicy(rawValue: raw) else {
@@ -140,10 +130,7 @@ enum SettingsRegistry {
         id: .harnessFallbackOverage, key: "harness-fallback-overage",
         labelKey: .settingsHarnessFallbackOverage, activation: .drillIn,
         defaultValue: { HarnessOveragePolicy.defaultValue.settingValue },
-        domain: .enumeration(
-          values: { HarnessOveragePolicy.allCases.map(\.rawValue) },
-          dropsInvalidOnDecode: true
-        ),
+        domain: .enumeration(HarnessOveragePolicy.allCases.map(\.rawValue)),
         guiConf: nil,
         display: { v, store in
           HarnessOveragePolicy(settingValue: v).map { store.string($0.labelKey) } ?? ""
@@ -175,7 +162,7 @@ enum SettingsRegistry {
         id: .agentStateIcons, key: "agent-state-icons", labelKey: .settingsAgentIcons,
         activation: .drillIn,
         defaultValue: { .stringMap([:]) },
-        domain: .stringMap(allowedKeys: { AgentStateIcon.Kind.allCases.map(\.state) }),
+        domain: .stringMap(allowedKeys: AgentStateIcon.Kind.allCases.map(\.state)),
         guiConf: nil,
         display: { v, store in
           if case .stringMap(let m) = v {
@@ -198,7 +185,7 @@ enum SettingsRegistry {
         id: .notificationSound, key: "notification-sound", labelKey: .settingsNotificationSound,
         activation: .drillIn,
         defaultValue: { AgentSoundChoice.default.settingValue },
-        domain: .enumeration(values: { AgentSoundChoice.allRawValues }),
+        domain: .enumeration(AgentSoundChoice.allRawValues),
         guiConf: nil,
         display: { v, store in
           guard case .string(let raw) = v, let choice = AgentSoundChoice(rawValue: raw) else {
@@ -224,14 +211,14 @@ enum SettingsRegistry {
         id: .notificationSoundCustomDone, key: "notification-sound-custom-done",
         labelKey: .settingsSoundCustomDoneRow, activation: .drillIn,
         defaultValue: { nil },
-        domain: .stringMap(allowedKeys: { customSoundKeys }),
+        domain: .customSoundSource,
         guiConf: nil,
         display: customSoundLabel, unsetPlaceholderKey: .settingsSoundCustomUnset),
       SettingDescriptor(
         id: .notificationSoundCustomWaiting, key: "notification-sound-custom-waiting",
         labelKey: .settingsSoundCustomWaitingRow, activation: .drillIn,
         defaultValue: { nil },
-        domain: .stringMap(allowedKeys: { customSoundKeys }),
+        domain: .customSoundSource,
         guiConf: nil,
         display: customSoundLabel, unsetPlaceholderKey: .settingsSoundCustomUnset),
       SettingDescriptor(

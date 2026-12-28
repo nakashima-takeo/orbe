@@ -80,6 +80,18 @@ final class GuiConfigTests: OrbeTestCase {
       try lines(withKey: "font-family"), ["font-family = \"\"", "font-family = SF Mono"])
   }
 
+  func testMultilineFontFamilyCannotAddDirectivesToGuiConf() throws {
+    let raw = #"""
+      {"version":1,"values":{"font-family":"Menlo\nbackground-blur = false","font-size":16}}
+      """#
+    try Data(raw.utf8).write(to: settingsFile())
+    GuiConfig.regenerate(from: EffectiveSettings(SettingsPersistence.loadGlobal()))
+
+    XCTAssertEqual(try lines(withKey: "font-family"), [])
+    XCTAssertEqual(try lines(withKey: "background-blur"), [])
+    XCTAssertEqual(try lines(withKey: "font-size"), ["font-size = 16"])
+  }
+
   func testOnlyTerminalAppearanceSettingsChangeGuiConf() throws {
     let terminalKeys: Set = [
       "font-size", "font-family", "theme", "emoji-font",
@@ -90,8 +102,8 @@ final class GuiConfigTests: OrbeTestCase {
 
     var changing: [String] = []
     for descriptor in SettingsRegistry.all {
-      GuiConfig.regenerate(
-        from: EffectiveSettings(SettingsLayer([descriptor.id: sampleValue(for: descriptor)])))
+      let sample = try sampleValue(for: descriptor)
+      GuiConfig.regenerate(from: EffectiveSettings(SettingsLayer([descriptor.id: sample])))
       if try content() != baseline { changing.append(descriptor.key) }
     }
     XCTAssertTrue(changing.contains("font-size"), "値を立てても何も変わらない＝検査が空振りしている")
@@ -121,15 +133,18 @@ final class GuiConfigTests: OrbeTestCase {
         cursorStyleBlink: cursorStyleBlink))
   }
 
-  private func sampleValue(for descriptor: SettingDescriptor) -> SettingValue {
+  private func sampleValue(for descriptor: SettingDescriptor) throws -> SettingValue {
     switch descriptor.domain {
     case .intRange(let range, _, _): return .int(range.lowerBound)
     case .toggle: return .bool(false)
-    case .enumeration(let values, _): return .string(values().last ?? "sample")
-    case .stringMap: return .stringMap(["file": "/tmp/sample.wav"])
+    case .enumeration(let values): return .string(try XCTUnwrap(values.last))
+    case .fontFamily, .openEnumeration: return .string("Menlo")
+    case .stringMap: return .stringMap(["working": "gearshape"])
+    case .customSoundSource:
+      return CustomSoundSource(file: "sample.wav", name: "sample.mp3", duration: 1).settingValue
     case .pathTemplate: return .string("~/worktrees/{slug}")
     case .launchCommand(let defaultCommand): return .string(defaultCommand)
-    case .intChoices(let values, _): return .int(values.last ?? 0)
+    case .intChoices(let values, _): return .int(try XCTUnwrap(values.last))
     }
   }
 
@@ -146,7 +161,9 @@ final class GuiConfigTests: OrbeTestCase {
     try content().split(separator: "\n").map(String.init).filter { $0.hasPrefix("\(key) =") }
   }
 
-  private func get<T: Numeric>(_ type: T.Type, _ key: String, _ cfg: ghostty_config_t) -> T? {
+  private func get<T: Numeric & BitwiseCopyable>(
+    _ type: T.Type, _ key: String, _ cfg: ghostty_config_t
+  ) -> T? {
     var value: T = 0
     let ok = key.withCString { ghostty_config_get(cfg, &value, $0, UInt(key.utf8.count)) }
     return ok ? value : nil

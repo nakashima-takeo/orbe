@@ -100,6 +100,23 @@ extension SettingsPaletteTests {
     XCTAssertEqual(p.render.selected, 2, "global 値 Light の行に乗る（WS 上書き Dark ではない）")
   }
 
+  func testInvalidWorkspaceThemeInheritsGlobalLabelMarkerAndSelection() throws {
+    let data = Data(#"{"theme":"unknown","font-size":18}"#.utf8)
+    let override = try JSONDecoder().decode(SettingsLayer.self, from: data)
+    let palette = model(theme: .light, override: override)
+    let theme = rootRow(.theme)
+    XCTAssertNil(palette.render.rows[theme].detail)
+
+    palette.render.selected = 0
+    palette.render.onActivate()
+    XCTAssertTrue(palette.render.rows[theme].inherited)
+    XCTAssertTrue(palette.render.rows[theme].label.contains("Light"))
+    palette.render.selected = theme
+    palette.render.onActivate()
+    XCTAssertEqual(palette.render.rows.map(\.label), ["  Auto", "  Dark", "● Light"])
+    XCTAssertEqual(palette.render.selected, 2)
+  }
+
   func testWorkspaceScopeShowsOverrideValuesAndInheritsTheRest() {
     let p = model(
       fontSize: 14, theme: .light, scope: .workspace,
