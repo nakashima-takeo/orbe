@@ -1,0 +1,232 @@
+import OrbeTerminalCore
+import OrbeTerminalWire
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+final class WindowControllerReconnectTests: OrbeTestCase {
+  private let (front, back) = (UUID(), UUID())
+  private var tabTerminals = TabTerminalsFake()
+
+  override func tearDown() {
+    tabTerminals = TabTerminalsFake()
+    super.tearDown()
+  }
+
+  private func open(_ frontTabs: [TabState], back backTabs: [TabState] = []) throws
+    -> WindowController
+  {
+    let file = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: 0,
+      workspaces: [
+        WorkspaceState(name: "front", rootPath: "/tmp", activeTab: 0, tabs: frontTabs, id: front),
+        WorkspaceState(name: "back", rootPath: "/tmp", activeTab: 0, tabs: backTabs, id: back),
+      ])
+    try JSONEncoder().encode(file).write(to: workspacesFile())
+    tabTerminals = TabTerminalsFake()
+    tabTerminals.isListing = true
+    return WindowController(window: OrbeWindowFake(), terminals: tabTerminals)
+  }
+
+  private func running(_ id: Int, kept: KeptTab? = nil) throws -> RunningTerminal {
+    let kept = try (kept ?? KeptTab(tabId: id, workspaceId: front)).encoded()
+    return RunningTerminal(id: TerminalID(id), title: nil, workingDirectory: "/tmp", kept: kept)
+  }
+
+  private func terminal(_ tabId: Int) -> TabTerminalFake? {
+    tabTerminals.made.last { $0.tabId == tabId }
+  }
+
+  func testNothingStartsUntilTheListArrives() throws {
+    let claude = AgentSession(command: "claude", sessionId: "s-1")
+    let wc = try open([
+      .terminal(cwd: "/tmp", agent: claude, id: 1), .terminal(cwd: "/tmp", id: 2),
+    ])
+    _ = try wc.controlConfigSet(
+      key: "agent-command-claude", value: "custom-claude", scope: "global", workspaceId: nil
+    ).get()
+    pumpMain(until: { terminal(1)?.isInWindow == true }, "選んでいるタブの画面が出ない")
+    nextTurn()
+    XCTAssertEqual(tabTerminals.made.map(\.launches.count), [0, 0])
+    XCTAssertNil(terminal(2)?.view, "選んでいないタブの画面を作っている")
+    XCTAssertFalse(wc.current.activated)
+    XCTAssertEqual(wc.sessionLog.events, [], "起動する前に、会話の始まりを記録している")
+
+    tabTerminals.finishListing()
+
+    XCTAssertEqual(terminal(1)?.launches.count, 1)
+    XCTAssertTrue(try XCTUnwrap(terminal(1)?.launches.first?.command).contains("s-1"))
+    pumpMain(until: { terminal(2)?.launches.count == 1 }, "選んでいないタブが起動しない")
+    XCTAssertEqual(terminal(1)?.launches.count, 1)
+  }
+
+  func testRunningTabsReturnWithTheStateTheyHadWithoutStartingAgain() throws {
+    let before = try open(
+      [.terminal(cwd: "/tmp", id: 1)], back: [.terminal(cwd: "/tmp", id: 2)])
+    tabTerminals.finishListing()
+    let job = try before.controlSpawn(
+      workspaceId: back, cwd: "/tmp", command: nil, openedByJob: true
+    ).get()
+    for (id, state) in [(1, "working"), (job, "waiting")] {
+      setReportedState(
+        try XCTUnwrap(before.controlResolveTab(id)), state, at: Date(timeIntervalSince1970: 1.1),
+        message: AgentMessage(text: "続けますか", source: "tool"), sessionId: "s-\(id)")
+    }
+    let slots = [1, job].map { before.controlResolveTab($0)?.terminalBody?.agentSlot }
+    let running = try [1, job].map { id in
+      RunningTerminal(
+        id: TerminalID(id), title: "title \(id)", workingDirectory: "/private/tmp",
+        kept: try XCTUnwrap(terminal(id)?.kept))
+    }
+    let events = before.sessionLog.events
+
+    let stale = AgentSession(command: "claude", sessionId: "stale")
+    let wc = try open(
+      [.terminal(cwd: "/tmp", agent: stale, explicitTitle: "名前", id: 1)],
+      back: [.terminal(cwd: "/tmp", id: 2)])
+    tabTerminals.finishListing(running)
+
+    let tabs = [1, job].map(wc.controlResolveTab)
+    XCTAssertEqual(tabs.map { $0?.terminalBody?.agentSlot }, slots)
+    XCTAssertEqual(tabs.map { $0?.reportedTitle }, ["title 1", "title \(job)"])
+    XCTAssertEqual(tabs.map { $0?.cwd }, ["/private/tmp", "/private/tmp"])
+    XCTAssertEqual(tabs.map { $0?.activated }, [true, true])
+    XCTAssertEqual(tabs[0]?.explicitTitle, "名前")
+    XCTAssertEqual(wc.regularWorkspaces.map { $0.tabs.map(\.id) }, [[1], [2, job]])
+    XCTAssertEqual(wc.regularWorkspaces[1].selectedTab?.id, 2, "選んでいるタブが変わっている")
+    XCTAssertEqual(tabs[1]?.isJobTab, true)
+    XCTAssertEqual([1, job].map { terminal($0)?.reconnections }, running.map { [$0] })
+    XCTAssertEqual(tabTerminals.made.map(\.launches.count), [0, 0, 0])
+    XCTAssertEqual(wc.sessionLog.events, events, "つなぎ直しを、セッションログに書いている")
+  }
+
+  func testAKeptValueIsReadFieldByField() throws {
+    let wc = try open([.terminal(cwd: "/tmp", id: 1)])
+    let kept =
+      #"{"tab":"unreadable","workspace":"\#(back)","openedByJob":true,"agent":{"command":"claude"},"#
+      + #""report":{"state":"working","message":3,"stateChangedAt":60}}"#
+
+    tabTerminals.finishListing(
+      [(7, kept), (8, "unreadable")].map { id, kept in
+        RunningTerminal(
+          id: TerminalID(id), title: nil, workingDirectory: "/tmp", kept: Data(kept.utf8))
+      })
+
+    XCTAssertEqual(wc.regularWorkspaces.map { $0.tabs.map(\.id) }, [[1, 8], [7]])
+    let tab = try XCTUnwrap(wc.controlResolveTab(7))
+    XCTAssertTrue(tab.isJobTab)
+    XCTAssertEqual(
+      tab.terminalBody?.agentSlot,
+      .live(
+        session: AgentSession(command: "claude", sessionId: nil),
+        report: AgentReport(
+          state: "working", message: nil, stateChangedAt: Date(timeIntervalSinceReferenceDate: 60)))
+    )
+  }
+
+  func testATabWithoutAKeptAgentLosesTheConversationInTheFile() throws {
+    let wc = try open([
+      .terminal(cwd: "/tmp", agent: AgentSession(command: "claude", sessionId: "s-1"), id: 1)
+    ])
+
+    tabTerminals.finishListing([try running(1)])
+
+    XCTAssertEqual(wc.controlResolveTab(1)?.terminalBody?.agentSlot, AgentSlot.none)
+  }
+
+  func testATerminalWhoseNumberIsTakenByHomeMovesToANewNumber() throws {
+    let wc = try open([.terminal(cwd: "/tmp", id: 1)])
+    let home = try XCTUnwrap(wc.store.home?.tab.id)
+    let latest = home + 100
+
+    tabTerminals.finishListing([
+      try running(home, kept: KeptTab(tabId: home, workspaceId: back)), try running(latest),
+    ])
+
+    let moved = try XCTUnwrap(wc.regularWorkspaces[1].tabs.first)
+    XCTAssertGreaterThan(moved.id, latest, "動いている端末の番号を、もう一度使っている")
+    XCTAssertEqual(terminal(moved.id)?.reconnections.map(\.id), [TerminalID(home)])
+    XCTAssertEqual(KeptTab(terminal(moved.id)?.kept).tabId, moved.id)
+  }
+
+  func testTabsClosedBeforeTheListArrivesStopTheirShellsWithoutReappearing() throws {
+    let wc = try open(
+      [.terminal(cwd: "/tmp", id: 1), .terminal(cwd: "/tmp", id: 2)],
+      back: [.terminal(cwd: "/tmp", id: 3)])
+    _ = try wc.controlCloseTab(tabId: 2).get()
+    _ = try wc.controlRemoveWorkspace(workspaceId: back).get()
+
+    tabTerminals.finishListing(try [2, 3].map { try running($0) })
+
+    XCTAssertEqual(wc.regularWorkspaces.map { $0.tabs.map(\.id) }, [[1]])
+    for id in [2, 3] {
+      XCTAssertEqual(terminal(id)?.reconnections.map(\.id), [TerminalID(id)])
+      XCTAssertNotNil(terminal(id)?.ending)
+    }
+  }
+
+  func testInputToAnUnopenedTabMakesItsScreenOutsideTheWindow() throws {
+    let wc = try open([.terminal(cwd: "/tmp", id: 1), .terminal(cwd: "/tmp", id: 2)])
+    tabTerminals.finishListing(try [1, 2].map { try running($0) })
+    nextTurn()
+    XCTAssertNil(terminal(2)?.view, "開いていないタブの画面を作っている")
+    let wire = ControlWire(target: nil)
+    ControlServer.shared.target = wc
+    defer { wire.teardown() }
+
+    XCTAssertNil(
+      wire.request(id: 1, method: "send_text", params: ["tabId": 2, "text": "ls"])?["error"])
+
+    XCTAssertEqual(terminal(2)?.inputs, [.text("ls")])
+    let view = try XCTUnwrap(terminal(2)?.view)
+    wc.reconcileContent()
+    XCTAssertEqual(wc.current.tabs[1].group.view.tabFaces.count, 1, "開いていないタブの画面を並べている")
+
+    wc.select(1)
+    pumpMain(until: { terminal(2)?.isInWindow == true }, "開いたタブの画面が出ない")
+    XCTAssertTrue(terminal(2)?.view === view)
+  }
+
+  func testWorkWaitingForTheListBeginsOnce() throws {
+    let wc = try open([.terminal(cwd: "/tmp", id: 1)])
+    var begun: [Int] = []
+    wc.whenListed { begun.append(self.tabTerminals.made[0].reconnections.count) }
+    XCTAssertEqual(begun, [])
+
+    tabTerminals.finishListing([try running(1)])
+    tabTerminals.finishListing()
+
+    XCTAssertEqual(begun, [1], "つなぎ直しを頼んだ後に、1 回だけ始める")
+  }
+
+  func testWorkWaitingForTheListDoesNotBeginAfterQuittingStarts() throws {
+    let wc = try open([.terminal(cwd: "/tmp", id: 1)])
+    var hasBegun = false
+    wc.whenListed { hasBegun = true }
+
+    wc.beginTerminationGuard()
+    tabTerminals.finishListing()
+
+    XCTAssertFalse(hasBegun)
+  }
+
+  func testALongMessageIsShortenedToFitTheKeptValue() throws {
+    let wc = try open([.terminal(cwd: "/tmp", id: 1)])
+    tabTerminals.finishListing()
+    let text = String(repeating: "あ\n", count: ScreenMessage.keptLimit / 3)
+
+    setReportedState(
+      try XCTUnwrap(wc.controlResolveTab(1)), "waiting",
+      message: AgentMessage(text: text, source: "tool"), sessionId: "s-1")
+
+    let data = try XCTUnwrap(terminal(1)?.kept)
+    XCTAssertLessThanOrEqual(data.count, ScreenMessage.keptLimit)
+    let kept = KeptTab(data)
+    XCTAssertEqual(kept.agent?.sessionId, "s-1")
+    let shortened = try XCTUnwrap(kept.report?.message)
+    XCTAssertFalse(shortened.text.isEmpty)
+    XCTAssertTrue(text.hasPrefix(shortened.text))
+    XCTAssertEqual(shortened.source, "tool")
+  }
+}

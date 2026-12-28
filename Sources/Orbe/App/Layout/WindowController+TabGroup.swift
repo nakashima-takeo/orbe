@@ -87,8 +87,8 @@ extension WindowController {
     for ws in workspaces {
       let tabs = store.allTabs(in: ws)
       for group in store.groups(in: ws) {
-        placements.append(
-          (group, tabs.filter { $0.group === group && $0.activated }.compactMap(\.tabFace)))
+        let shown = tabs.filter { $0.group === group && ($0.isTerminal || $0.activated) }
+        placements.append((group, shown.compactMap(\.tabFace)))
       }
     }
     for (group, faces) in placements {

@@ -51,6 +51,24 @@ extension WindowControllerTerminalReplacementTests {
     XCTAssertNil(wc.sessionLog.lastEvent(sessionId: "s-1")?.closeOrigin, "会話の終わりを記録している")
   }
 
+  func testLostTerminalsStartAgainOnlyAfterTheNextListArrives() throws {
+    let wc = try restore(tabCounts: [2])
+    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: どのタブの画面もウィンドウに載っている")
+
+    tabTerminals.isListing = true
+    lose(terminals)
+
+    pumpMain(
+      until: { terminal(of: wc.current.tabs[0])?.isInWindow == true }, "選んでいるタブの画面が出ない")
+    nextTurn()
+    XCTAssertEqual(terminals[2...].map(\.launches.count), [0, 0])
+
+    tabTerminals.finishListing()
+
+    pumpMain(
+      until: { terminals[2...].allSatisfy { $0.launches.count == 1 } }, "一覧の後に起動しない")
+  }
+
   func testATerminalWaitingToStartIsLeftAsItIs() throws {
     let wc = try restore(tabCounts: [2])
     pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: どのタブの画面もウィンドウに載っている")

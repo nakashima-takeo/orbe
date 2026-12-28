@@ -54,7 +54,7 @@ final class TabTerminalFake: TabTerminal {
   var statusAfterRecovery: TerminalStatus?
   var statusOnEnteringWindow: TerminalStatus?
   private(set) var ending: Ending?
-  private weak var view: SurfaceView?
+  private(set) weak var view: SurfaceView?
 
   var isInWindow: Bool { view?.window != nil }
 

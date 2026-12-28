@@ -55,7 +55,11 @@ extension WindowController {
 
   @discardableResult
   func wakeTab(_ tab: WorkspaceTab, in ws: Workspace) -> Bool {
-    guard store.recordMaterialization(of: tab, in: ws) else { return false }
+    if !tab.isTerminal || !terminals.isListing {
+      let starts = !tab.activated
+      guard store.recordMaterialization(of: tab, in: ws) else { return false }
+      if starts { keep(tab) }
+    }
     tab.terminalBody?.makeFace()
     return true
   }
@@ -66,13 +70,17 @@ extension WindowController {
   }
 
   func scheduleHiddenMounts(for ws: Workspace) {
-    guard ws.tabs.contains(where: { $0.isTerminal && $0.tabFace == nil }) else { return }
+    guard nextHiddenMount(in: ws) != nil else { return }
     DispatchQueue.main.async { [weak self, weak ws] in
-      guard let self, let ws, self.current === ws else { return }
-      guard let tab = ws.tabs.first(where: { $0.isTerminal && $0.tabFace == nil }) else { return }
+      guard let self, let ws, self.current === ws, let tab = self.nextHiddenMount(in: ws)
+      else { return }
       self.mountTab(tab, in: ws)
       self.scheduleHiddenMounts(for: ws)
     }
+  }
+
+  private func nextHiddenMount(in ws: Workspace) -> WorkspaceTab? {
+    terminals.isListing ? nil : ws.tabs.first { $0.isTerminal && !$0.activated }
   }
 
   func focusSelection() {
