@@ -14,41 +14,46 @@ final class HostTerminalConnectionTests: OrbeTestCase {
     return settings
   }
 
-  private func launch(_ connection: HostTerminalConnection, over descriptor: Int32) throws {
+  private func launch(
+    _ connection: HostTerminalConnection, _ script: String = "true", over descriptor: Int32
+  ) throws {
     try connection.launch(
-      .sh("true"), as: Self.id, size: HostedShell.size,
+      .sh(script), as: Self.id, size: HostedShell.size,
       settings: HostTerminalSettings(Ghostty.shared.config, colorScheme: .dark), over: descriptor)
   }
 
-  func testTheEndOfAnAbandonedConnectionDoesNotEndTheNextOne() throws {
+  func testTheLateEndOfAnAbandonedConnectionDoesNotEndTheNextOne() throws {
     let exit = ShellExit(status: .code(7), runtime: .zero)
     let connection = HostTerminalConnection()
     var events: [HostTerminalConnection.Event] = []
     connection.onEvent = { events.append($0) }
     let shown = LockedBox<[HostMessage]>([])
-    let release = DispatchSemaphore(value: 0)
-    connection.startScreen { message in
-      shown.mutate { $0.append(message) }
-      if case .hello = message { release.wait() }
-    }
-    let (first, abandoned) = connectedPair()
-    try launch(connection, over: first)
-    abandoned.send(.hello(ghosttyCommit: nil, executable: nil))
-    pumpMain(until: { shown.get().count == 1 }, "前の接続の受け取りが、名乗りの処理で止まる")
-
+    connection.startScreen { message in shown.mutate { $0.append(message) } }
+    let (first, abandoned) = socketPair()
+    try launch(connection, String(repeating: " ", count: 1024 * 1024), over: first)
+    stallSending(on: first, to: abandoned)
     XCTAssertTrue(connection.abandonLaunch())
+
     let (second, current) = connectedPair()
     try launch(connection, over: second)
-    current.send(.attached, .state(.blank), .exited(exit))
-    XCTAssertTrue(holds(for: 0.2) { shown.get().count == 1 }, "前提: 前の接続の終わりが、後から届く")
-    release.signal()
-    pumpMain(until: { shown.get().contains(.state(.blank)) }, "次の接続の状態が届く")
-    XCTAssertTrue(holds(for: 0.2) { !shown.get().contains(.exited(exit)) }, "画面より先に終了が届く")
+    current.send(.attached, .state(.blank), .exited(exit), .title("after the exit"))
+    pumpMain(until: { events.contains(.title("after the exit")) }, "次の接続の終了を受け取る")
+    close(abandoned)
+    XCTAssertTrue(holds(for: 0.3) { !shown.get().contains(.exited(exit)) }, "画面より先に終了が届く")
     current.send(.screenEnd)
 
     pumpMain(until: { events.last == .exited(exit) }, "シェルの終了が届く: \(events)")
     XCTAssertEqual(shown.get().suffix(2), [.screenEnd, .exited(exit)])
     XCTAssertFalse(events.contains(.disconnected))
+  }
+
+  // 接続の終わりは、送信が終わった後に届く。相手が読むまで書き込みが戻らない形にして、終わりを遅らせる。
+  private func stallSending(on screen: Int32, to host: Int32) {
+    XCTAssertEqual(fcntl(screen, F_SETFL, fcntl(screen, F_GETFL) & ~O_NONBLOCK), 0)
+    var bytes = [UInt8](repeating: 0, count: 64 * 1024)
+    XCTAssertGreaterThan(read(host, &bytes, bytes.count), 0)
+    pumpMain(
+      until: { recv(host, &bytes, 1, MSG_PEEK | MSG_DONTWAIT) == 1 }, "前提: 続きの書き込みが、相手を待っている")
   }
 
   func testOnlyTheLatestSettingsAreSentAndTheyComeFirst() throws {
