@@ -105,6 +105,24 @@ final class SurfaceStackTests: EngineTestCase {
     XCTAssertEqual(shot.bytes, fresh.bytes)
   }
 
+  func testSurfaceStackPropagatesInjectedPasteboardAndHarnessIsolatesIt() throws {
+    let custom = makeIsolatedPasteboard()
+    let injected = try XCTUnwrap(
+      makeMetalSurfaceStack(style: Self.style(), overview: .document, pasteboard: custom)
+        as? MetalSurfaceStack)
+    addTeardownBlock { @MainActor in injected.close() }
+    XCTAssertTrue(
+      injected.place.view.pasteboard === custom, "注入した pasteboard が MetalTextView へ伝播する")
+
+    let opened = try open("hello\n")
+    XCTAssertNotEqual(
+      opened.stack.place.view.pasteboard.name, NSPasteboard.general.name,
+      "テスト足場の MetalTextView は NSPasteboard.general を使わない")
+    opened.surface.selectedRange = NSRange(location: 0, length: 5)
+    opened.surface.placed.view.copy(nil)
+    XCTAssertEqual(opened.stack.pasteboard.string(forType: .string), "hello")
+  }
+
   private static func leftHalf(of shot: PixelShot, y: Range<Double>) -> [UInt8] {
     let rowBytes = shot.width * 4
     let rows = Int(y.lowerBound * 2)..<Int(y.upperBound * 2)

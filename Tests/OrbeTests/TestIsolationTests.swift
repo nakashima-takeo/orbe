@@ -98,14 +98,38 @@ final class TestIsolationTests: OrbeTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: ghosttyUser.path), "user 層は不在＝読まれない")
   }
 
-  func testPreferencesIsolationWritesOnlyToInMemoryStore() throws {
-    let prefs = try XCTUnwrap(AppPreferences.current as? InMemoryPreferences)
-    XCTAssertNil(prefs.bool(forKey: "OrbeUpdateAutoDownload"))
-    XCTAssertNil(prefs.string(forKey: "AppleInterfaceStyle"))
-    prefs.set(false, forKey: "OrbeUpdateAutoDownload")
-    prefs.set("Dark", forKey: "AppleInterfaceStyle")
-    XCTAssertEqual(AppPreferences.current.bool(forKey: "OrbeUpdateAutoDownload"), false)
-    XCTAssertEqual(AppPreferences.current.string(forKey: "AppleInterfaceStyle"), "Dark")
+  func testBeginCaseResetsPreferencesAndUpdateBackendToFreshIsolatedDefaults() throws {
+    let initial = try XCTUnwrap(AppPreferences.current as? InMemoryPreferences)
+    XCTAssertNil(initial.bool(forKey: "OrbeUpdateAutoDownload"))
+    XCTAssertNil(initial.string(forKey: "AppleInterfaceStyle"))
+    initial.set(false, forKey: "OrbeUpdateAutoDownload")
+    initial.set("Dark", forKey: "AppleInterfaceStyle")
+    let customBackend = FakeUpdateBackend(automaticallyChecksForUpdates: false)
+    UpdateBackendFactory.makeOverride = { _, _ in customBackend }
+
+    TestIsolation.endCase()
+    TestIsolation.beginCase()
+
+    let reset = try XCTUnwrap(AppPreferences.current as? InMemoryPreferences)
+    XCTAssertFalse(reset === initial, "beginCase ごとに新しいインメモリ設定へ差し替わる")
+    XCTAssertNil(reset.bool(forKey: "OrbeUpdateAutoDownload"))
+    XCTAssertNil(reset.string(forKey: "AppleInterfaceStyle"))
+    let service = UpdaterService()
+    let backend = try XCTUnwrap(
+      UpdateBackendFactory.make(userDriver: service.driver, delegate: service)
+        as? FakeUpdateBackend)
+    XCTAssertFalse(backend === customBackend, "beginCase ごとに既定の FakeUpdateBackend 生成へ戻る")
+    XCTAssertTrue(backend.automaticallyChecksForUpdates)
+  }
+
+  func testScratchRootIsCreatedByMkdtempWithinPathLimit() {
+    let root = TestScratch.root
+    var isDir: ObjCBool = false
+    XCTAssertTrue(FileManager.default.fileExists(atPath: root.path, isDirectory: &isDir))
+    XCTAssertTrue(isDir.boolValue)
+    XCTAssertTrue(root.lastPathComponent.hasPrefix("orbe-t-"), root.lastPathComponent)
+    XCTAssertNotEqual(root.lastPathComponent, "orbe-t-XXXXXX")
+    XCTAssertLessThanOrEqual(root.path.utf8.count, TestIsolation.maxRootPathBytes)
   }
 
   func testOnlyAGhThatATestPlacesIsResolved() throws {

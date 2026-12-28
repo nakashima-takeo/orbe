@@ -111,7 +111,7 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
   }
 
   private func clipboard(_ scene: Scene) -> String? {
-    scene.surface.placed.view.pasteboard.string(forType: .string)
+    AppPasteboard.current.string(forType: .string)
   }
 
   func testEditingKeysAndTheContextMenuWorkInTheReplyField() throws {
@@ -157,7 +157,7 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
     let copied = try XCTUnwrap(clipboard(scene))
     XCTAssertTrue(copied.hasPrefix("tail だけ見ると"), "⌘A ⌘C はコメントの本文全体を写す: \(copied)")
     XCTAssertTrue(copied.contains("merges(event)"))
-    scene.surface.placed.view.pasteboard.clearContents()
+    AppPasteboard.current.clearContents()
     XCTAssertEqual(try contextMenu(at: at, choose: .menuCopy, scene), true)
     XCTAssertEqual(clipboard(scene), copied, "右クリックのコピーは選んだ文を写す")
     let reply = scene.thread.field.string

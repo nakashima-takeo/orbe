@@ -216,8 +216,10 @@ final class UpdateDriverTests: OrbeTestCase {
     let backend = FakeUpdateBackend(lastUpdateCheckDate: Date(timeIntervalSince1970: 1000))
     let service = UpdaterService(makeBackend: { _, _ in backend })
     service.startIfPermitted()
+    service.checkForUpdates()
 
     XCTAssertEqual(backend.startCount, 0)
+    XCTAssertEqual(backend.checkForUpdatesCount, 0)
     XCTAssertEqual(service.state.checkAvailability, .unavailable)
     XCTAssertNil(service.state.lastCheck, "走っていない確認の記録をモデルが持たない")
   }

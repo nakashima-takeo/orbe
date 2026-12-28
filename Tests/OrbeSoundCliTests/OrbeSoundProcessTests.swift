@@ -124,6 +124,19 @@ final class OrbeSoundProcessTests: XCTestCase {
       result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("index.html"))
   }
 
+  func testBoardWithoutOutUsesTMPDIR() throws {
+    let result = try run(["board", "--rate", "8000"])
+    XCTAssertEqual(result.status, 0, result.stderr)
+    let path = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+    let expected = TestScratch.caseDir
+      .appendingPathComponent("orbe-sound-board", isDirectory: true)
+      .appendingPathComponent("index.html")
+    XCTAssertEqual(
+      URL(fileURLWithPath: path).standardizedFileURL.path,
+      expected.standardizedFileURL.path)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: path), path)
+  }
+
   func testSoundResolutionErrorsExitTwo() throws {
     let unknown = try run(["render", "nosuch", "done"])
     XCTAssertEqual(unknown.status, 2)
