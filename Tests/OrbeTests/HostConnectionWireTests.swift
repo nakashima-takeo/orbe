@@ -191,7 +191,8 @@ extension HostConnectionWireTests {
 
   private static var hostMessages: [Published<HostMessage>] {
     let state = TerminalState(
-      title: "題名", workingDirectory: "/usr", isReadingPassword: true, snapshotFollows: true)
+      title: "題名", workingDirectory: "/usr", isReadingPassword: true, isAtPrompt: false,
+      snapshotFollows: true)
     let runtime = Duration.milliseconds(1500)
     return [
       Published(

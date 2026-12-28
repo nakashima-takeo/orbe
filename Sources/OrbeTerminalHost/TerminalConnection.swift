@@ -148,6 +148,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .event(.title(let title)): append(.title(title))
     case .event(.workingDirectory(let path)): append(.workingDirectory(path))
     case .event(.passwordInput(let isReading)): append(.passwordInput(isReading))
+    case .event(.atPrompt(let isAtPrompt)): append(.atPrompt(isAtPrompt))
     case .event(.exited(let exit)): self.exit = exit
     case .replaced: connection.close()
     }

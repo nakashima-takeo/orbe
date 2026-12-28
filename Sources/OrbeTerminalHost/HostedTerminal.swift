@@ -11,6 +11,7 @@ public final class HostedTerminal: @unchecked Sendable {
     case title(String)
     case workingDirectory(String)
     case passwordInput(Bool)
+    case atPrompt(Bool)
     case exited(ShellExit)
   }
 
@@ -69,7 +70,7 @@ public final class HostedTerminal: @unchecked Sendable {
     self.onEvent = onEvent
     state = TerminalState(
       title: title, workingDirectory: workingDirectory, isReadingPassword: false,
-      snapshotFollows: false)
+      isAtPrompt: screen.isAtPrompt, snapshotFollows: false)
     process = PtyProcess(shell, queue: queue)
     screen.onEvent = { [unowned self] in handle($0) }
     queue.async { [self] in
@@ -102,11 +103,17 @@ public final class HostedTerminal: @unchecked Sendable {
   }
 
   public func clear() {
-    queue.async { [self] in screen.clear() }
+    queue.async { [self] in
+      screen.clear()
+      checkPrompt()
+    }
   }
 
   public func reset() {
-    queue.async { [self] in screen.reset() }
+    queue.async { [self] in
+      screen.reset()
+      checkPrompt()
+    }
   }
 
   public func readText(scrollback: Bool, completion: @escaping @Sendable (String) -> Void) {
@@ -184,6 +191,7 @@ public final class HostedTerminal: @unchecked Sendable {
 
   private func receive(_ output: UnsafeRawBufferPointer) {
     screen.process(output)
+    checkPrompt()
     sendRequestedScreen()
   }
 
@@ -193,6 +201,7 @@ public final class HostedTerminal: @unchecked Sendable {
       try screen.resize(size)
       process.resize(size)
     }
+    checkPrompt()
   }
 
   private func changeVisibility(_ isVisible: Bool) {
@@ -250,6 +259,12 @@ public final class HostedTerminal: @unchecked Sendable {
     guard process.isReadingPassword != state.isReadingPassword else { return }
     state.isReadingPassword.toggle()
     report(.passwordInput(state.isReadingPassword))
+  }
+
+  private func checkPrompt() {
+    guard exit == nil, screen.isAtPrompt != state.isAtPrompt else { return }
+    state.isAtPrompt.toggle()
+    report(.atPrompt(state.isAtPrompt))
   }
 
   private func finish(_ exit: ShellExit) {

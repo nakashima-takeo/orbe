@@ -123,6 +123,12 @@ final class TerminalScreen {
     return mode.value
   }
 
+  var isAtPrompt: Bool {
+    var isAtPrompt = false
+    ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_AT_PROMPT, &isAtPrompt)
+    return isAtPrompt
+  }
+
   func endSynchronizedOutput() {
     set(
       GHOSTTY_TERMINAL_OPT_MODE,

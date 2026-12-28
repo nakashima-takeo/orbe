@@ -212,7 +212,7 @@ struct WireState: Codable {
   var value: TerminalState
 
   private enum CodingKeys: CodingKey {
-    case title, workingDirectory, passwordInput, snapshotFollows
+    case title, workingDirectory, passwordInput, atPrompt, snapshotFollows
   }
 
   init(value: TerminalState) {
@@ -225,6 +225,7 @@ struct WireState: Codable {
       title: content.value(.title, or: nil),
       workingDirectory: content.value(.workingDirectory, or: ""),
       isReadingPassword: content.value(.passwordInput, or: false),
+      isAtPrompt: content.value(.atPrompt, or: false),
       snapshotFollows: content.value(.snapshotFollows, or: false))
   }
 
@@ -233,6 +234,7 @@ struct WireState: Codable {
     try content.encodeIfPresent(value.title, forKey: .title)
     try content.encode(value.workingDirectory, forKey: .workingDirectory)
     try content.encode(value.isReadingPassword, forKey: .passwordInput)
+    try content.encode(value.isAtPrompt, forKey: .atPrompt)
     try content.encode(value.snapshotFollows, forKey: .snapshotFollows)
   }
 }
@@ -247,6 +249,10 @@ struct WireWorkingDirectory: Codable {
 
 struct WirePasswordInput: Codable {
   var passwordInput: Bool
+}
+
+struct WirePrompt: Codable {
+  var atPrompt: Bool
 }
 
 struct WireExit: Codable {

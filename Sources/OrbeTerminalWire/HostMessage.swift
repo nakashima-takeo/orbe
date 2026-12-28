@@ -16,6 +16,7 @@ public enum HostMessage: Equatable, Sendable {
   case text([UInt8])
   case textEnd
   case swapRefused(reason: String)
+  case atPrompt(Bool)
 }
 
 public enum Refusal: Error, Equatable, Sendable {
@@ -29,14 +30,17 @@ public struct TerminalState: Equatable, Sendable {
   public var title: String?
   public var workingDirectory: String
   public var isReadingPassword: Bool
+  public var isAtPrompt: Bool
   public var snapshotFollows: Bool
 
   public init(
-    title: String?, workingDirectory: String, isReadingPassword: Bool, snapshotFollows: Bool
+    title: String?, workingDirectory: String, isReadingPassword: Bool, isAtPrompt: Bool,
+    snapshotFollows: Bool
   ) {
     self.title = title
     self.workingDirectory = workingDirectory
     self.isReadingPassword = isReadingPassword
+    self.isAtPrompt = isAtPrompt
     self.snapshotFollows = snapshotFollows
   }
 }
@@ -58,6 +62,7 @@ extension HostMessage {
     case exited = 140
     case text = 141
     case swapRefused = 144
+    case atPrompt = 145
   }
 
   public var frames: [Frame] {
@@ -80,6 +85,7 @@ extension HostMessage {
     case .text(let bytes): Frame.chunks(kind: Kind.text.rawValue, bytes)
     case .textEnd: [Frame(kind: Kind.text.rawValue, payload: [])]
     case .swapRefused(let reason): [Self.frame(.swapRefused, WireSwapRefusal(reason: reason))]
+    case .atPrompt(let isAtPrompt): [Self.frame(.atPrompt, WirePrompt(atPrompt: isAtPrompt))]
     }
   }
 
@@ -112,6 +118,7 @@ extension HostMessage {
       case .exited: content(WireExit.self).map { .exited($0.value) }
       case .text: frame.payload.isEmpty ? .textEnd : .text(frame.payload)
       case .swapRefused: content(WireSwapRefusal.self).map { .swapRefused(reason: $0.reason) }
+      case .atPrompt: content(WirePrompt.self).map { .atPrompt($0.atPrompt) }
       case nil: nil
       }
     guard let message else { return nil }
