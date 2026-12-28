@@ -1,0 +1,150 @@
+import AppKit
+import OrbePaths
+import OrbeTerminalCore
+import OrbeTerminalWire
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+final class HostTerminalTests: OrbeTestCase {
+  func testInputGivenBeforeTheScreenReturnsArrivesInTheFormTheProgramChose() throws {
+    let host = try startTerminalHost()
+    let id = host.newID()
+    let peer = try host.peer()
+    peer.send(
+      .launch(
+        .sh("stty raw -echo; printf '\\033[?2004hready'; head -c 18 | cat -v; read line"), as: id))
+    peer.send(.requestScreen(size: nil, encoding: .vt))
+    pumpMain(until: { peer.text.contains("ready") }, "前提: プログラムが貼り付けの形を選ぶ")
+    let terminal = terminal(id, in: terminals())
+    reconnect(terminal, to: id)
+    let surface = try makeSurface(of: terminal)
+
+    terminal.paste("pasted")
+
+    pumpMain(
+      until: { surface.readText(scrollback: true)?.contains("^[[200~pasted^[[201~") == true },
+      "画面: \(surface.readText(scrollback: true) ?? "")")
+  }
+
+  func testQuittingNeedsConfirmationUnlessAReconnectedShellWaitsAtItsPrompt() throws {
+    let host = try startTerminalHost()
+    let id = host.newID()
+    let gate = TestScratch.caseDir.appendingPathComponent("gate")
+    let peer = try host.peer()
+    peer.send(
+      .launch(
+        .sh(
+          """
+          printf '\\033]133;A\\007ready> \\033]133;B\\007'
+          until [ -e '\(gate.path)' ]; do sleep 0.1; done
+          printf '\\033]133;C\\007running\\n'; read line
+          """), as: id))
+    pumpMain(until: { peer.isAttached }, "前提: シェルが起動する")
+    let terminals = terminals()
+
+    reconnect(terminal(id, in: terminals), to: id)
+
+    XCTAssertTrue(terminals.needsConfirmQuit, "つながる前")
+    pumpMain(until: { !terminals.needsConfirmQuit }, "プロンプトで待っている")
+    try Data().write(to: gate)
+    pumpMain(until: { terminals.needsConfirmQuit }, "コマンドが動いている")
+  }
+
+  func testALaunchIsRepeatedUntilTheOldShellEndsAndItsInputArrivesOnce() throws {
+    let host = try startTerminalHost()
+    let id = host.newID()
+    let old = try host.peer()
+    old.send(.launch(.sh("read line"), as: id))
+    pumpMain(until: { old.isAttached }, "前提: 同じ番号のシェルが動いている")
+    let script = TestScratch.caseDir.appendingPathComponent("script")
+    let received = TestScratch.caseDir.appendingPathComponent("received")
+    try """
+    echo started >> '\(received.path)'
+    read line; echo "$line" >> '\(received.path)'
+    read line
+    """.write(to: script, atomically: true, encoding: .utf8)
+    let terminal = terminal(id, in: terminals())
+    terminal.start(TerminalLaunch(cwd: "/usr", command: "/bin/sh '\(script.path)'"))
+    _ = try makeSurface(of: terminal)
+    terminal.paste("typed")
+    terminal.press(ControlKey.enter)
+    pumpMain(until: { terminal.status == .preparing }, "前のシェルが終わるのを待つ")
+
+    old.type("\n")
+
+    var lines = ""
+    pumpMain(
+      until: {
+        lines = (try? String(contentsOf: received, encoding: .utf8)) ?? ""
+        return lines.contains("typed")
+      }, timeout: ControlProcess.tabSettleTimeout, "入力が新しいシェルに届く")
+    XCTAssertEqual(lines, "started\ntyped\n")
+  }
+
+  func testClosingATerminalBeforeItReconnectsEndsItsShell() throws {
+    let host = try startTerminalHost()
+    let id = host.newID()
+    let peer = try host.peer()
+    peer.send(.launch(.sh("read line"), as: id))
+    pumpMain(until: { peer.isAttached }, "前提: シェルが起動する")
+    let terminal = terminal(id, in: terminals())
+    reconnect(terminal, to: id)
+
+    terminal.close()
+
+    let observer = try host.peer()
+    pumpMain(until: { observer.runningTerminals().isEmpty }, "シェルが終わる")
+  }
+
+  func testARunningProgramIsToldTheAppearanceSwitchedLater() throws {
+    let application = NSApplication.shared
+    addTeardownBlock { application.appearance = nil }
+    application.appearance = NSAppearance(named: .aqua)
+    let host = try startTerminalHost()
+    let id = host.newID()
+    let probe = try TerminalProbe(named: "host")
+    let peer = try host.peer()
+    peer.send(.launch(.sh("exec \(probe.command)"), as: id))
+    try probe.waitUntilReady()
+    let terminal = terminal(id, in: terminals())
+    reconnect(terminal, to: id)
+    _ = try makeSurface(of: terminal)
+    func reply() throws -> String { try probe.ask("\u{1b}[?996n", typing: terminal.paste).reply }
+    XCTAssertEqual(try reply(), "\u{1b}[?997;2n\u{1b}[0n", "ライト")
+
+    application.appearance = NSAppearance(named: .darkAqua)
+
+    var latest = ""
+    let isDark = try waitUntil {
+      latest = try reply()
+      return latest == "\u{1b}[?997;1n\u{1b}[0n"
+    }
+    XCTAssertTrue(isDark, "ダークに切り替えた後の答え: \(latest.debugDescription)")
+  }
+
+  private func terminals() -> HostTerminals {
+    let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
+    let link = MainActor.assumeIsolated {
+      TerminalHostLink(paths) { _ throws(TerminalHostLink.ConnectFailure) in throw .notBundled }
+    }
+    return HostTerminals(paths, link: link, hostState: .connected)
+  }
+
+  private func terminal(_ id: TerminalID, in terminals: HostTerminals) -> any TabTerminal {
+    let terminal = terminals.makeTerminal(for: id.rawValue)
+    addTeardownBlock { terminal.close() }
+    return terminal
+  }
+
+  private func reconnect(_ terminal: any TabTerminal, to id: TerminalID) {
+    terminal.reconnect(
+      to: RunningTerminal(id: id, title: nil, workingDirectory: "/usr", kept: nil))
+  }
+
+  private func makeSurface(of terminal: any TabTerminal) throws -> GhosttySurface {
+    let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), terminal: terminal)
+    return try XCTUnwrap(terminal.makeSurface(in: view))
+  }
+}
