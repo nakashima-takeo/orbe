@@ -65,7 +65,7 @@ extension WindowControllerHarnessSettingsTests {
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
     let wc = WindowController(window: OrbeWindowFake())
     defer { wc.finalizeHarnessForTermination() }
-    try XCTUnwrap(wc.activeTab?.surface).currentPwd = ""
+    try XCTUnwrap(wc.activeTab).report(.pwd(""))
     let model = "claude-opus-4-6"
     wc.harnessHubRegistry.commitModelCache(
       kind: .claude,
