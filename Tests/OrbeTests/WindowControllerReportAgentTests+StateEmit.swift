@@ -5,7 +5,7 @@ import XCTest
 
 extension WindowControllerReportAgentTests {
 
-  private func armAgentStateWait(_ wire: ControlWire, id: Int, tabId: Int) {
+  func armAgentStateWait(_ wire: ControlWire, id: Int, tabId: Int) {
     wire.send([
       "jsonrpc": "2.0", "id": id, "method": "wait_for_event",
       "params": ["kinds": ["agent_state"], "tabId": tabId],
@@ -13,7 +13,7 @@ extension WindowControllerReportAgentTests {
     wire.barrier()
   }
 
-  private func stateEvent(_ response: [String: Any]?) -> [String: Any]? {
+  func stateEvent(_ response: [String: Any]?) -> [String: Any]? {
     (response?["result"] as? [String: Any])?["event"] as? [String: Any]
   }
 

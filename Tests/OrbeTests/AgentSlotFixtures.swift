@@ -45,10 +45,14 @@ extension TerminalTabBody {
 
 extension WindowController {
   func deliverReport(tab: WorkspaceTab, report: AgentHookReport) {
+    deliverReports([report], to: tab)
+  }
+
+  func deliverReports(_ reports: [AgentHookReport], to tab: WorkspaceTab) {
     precondition(workspaces.contains { $0.tabs.contains { $0 === tab } }, "このウィンドウのタブではない")
     guard let onEvent = tab.terminalBody?.terminal.onEvent else {
       preconditionFailure("報告を届ける端末が、タブにつながっていない")
     }
-    onEvent(.agentReports([report.bytes]))
+    onEvent(.agentReports(reports.map(\.bytes)))
   }
 }

@@ -1,3 +1,4 @@
+import OrbePaths
 import OrbeTerminalCore
 import OrbeTerminalWire
 import OrbeTestSupport
@@ -14,9 +15,9 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     super.tearDown()
   }
 
-  private func open(_ frontTabs: [TabState], back backTabs: [TabState] = []) throws
-    -> WindowController
-  {
+  private func open(
+    _ frontTabs: [TabState], back backTabs: [TabState] = [], terminals: HostTerminals? = nil
+  ) throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
       workspaces: [
@@ -26,7 +27,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     try JSONEncoder().encode(file).write(to: workspacesFile())
     tabTerminals = TabTerminalsFake()
     tabTerminals.isListing = true
-    return WindowController(window: OrbeWindowFake(), terminals: tabTerminals)
+    return WindowController(window: OrbeWindowFake(), terminals: terminals ?? tabTerminals)
   }
 
   private func running(_ id: Int, kept: KeptTab? = nil) throws -> RunningTerminal {
@@ -99,6 +100,58 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     XCTAssertEqual([1, job].map { terminal($0)?.reconnections }, running.map { [$0] })
     XCTAssertEqual(tabTerminals.made.map(\.launches.count), [0, 0, 0])
     XCTAssertEqual(wc.sessionLog.events, events, "つなぎ直しを、セッションログに書いている")
+  }
+
+  func testReportsAreAppliedToTheKeptStateAndAnsweredOnceTheResultIsKept() throws {
+    let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
+    let listener = try UnixSocket.listen(at: paths.socket)
+    defer { close(listener) }
+    let link = MainActor.assumeIsolated {
+      TerminalHostLink(paths) { _ throws(TerminalHostLink.ConnectFailure) in throw .notBundled }
+    }
+    let terminals = HostTerminals(paths, link: link, hostState: .connected)
+    let wc = try open([], terminals: terminals)
+    let session = AgentSession(command: "claude", sessionId: "s-1")
+    let kept = KeptTab(
+      tabId: 7, workspaceId: back, agent: session,
+      report: AgentReport(
+        state: "working", message: nil, stateChangedAt: Date(timeIntervalSince1970: 1)))
+    terminals.onListed?([try running(7, kept: kept)])
+    nextTurn()
+    let requests = LockedBox<[ScreenMessage]>([])
+    let host = FramedConnection(
+      descriptor: try UnixSocket.accept(from: listener), receiveQueue: .main, sendQueue: .main)
+    host.begin(
+      onFrame: { frame in
+        if let request = ScreenMessage(frame) { requests.mutate { $0.append(request) } }
+      }, onClose: {})
+    let question = AgentMessage(text: "続けますか", source: "tool")
+    var waiting = AgentHookReport(agent: "claude", state: "waiting", message: question)
+    waiting.reportedAt = Date(timeIntervalSince1970: 2)
+    let unsafe = AgentHookReport(agent: "claude", state: "clear", sessionId: "--unsafe")
+
+    host.send(
+      HostMessage.attached.frames + HostMessage.reports([unsafe.bytes, waiting.bytes]).frames
+        + HostMessage.reports([unsafe.bytes]).frames)
+    pumpMain(until: { requests.get().count { $0 == .reportsApplied } == 2 }, "1 通ごとに答える")
+
+    XCTAssertEqual(
+      wc.controlResolveTab(7)?.terminalBody?.agentSlot,
+      .live(
+        session: session,
+        report: AgentReport(
+          state: "waiting", message: question, stateChangedAt: Date(timeIntervalSince1970: 2))),
+      "会話の ID が規則を満たさない報告だけを反映しない")
+    let order = requests.get().compactMap { request in
+      switch request {
+      case .keep(let value): KeptTab(value).report?.state
+      case .reportsApplied: "applied"
+      default: nil
+      }
+    }
+    XCTAssertEqual(order, ["working", "waiting", "applied", "applied"])
+    host.send(HostMessage.exited(ShellExit(status: .code(0), runtime: .zero)).frames)
+    pumpMain(until: { wc.controlResolveTab(7) == nil }, "後片付け: タブが閉じる")
   }
 
   func testAKeptValueIsReadFieldByField() throws {
