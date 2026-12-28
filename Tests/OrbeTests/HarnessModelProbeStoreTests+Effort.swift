@@ -45,8 +45,13 @@ extension HarnessModelProbeStoreTests {
     defer { runtime.finalizeForTermination() }
     let store = runtime.modelProbeStore
     provider.cliEfforts.set(["m": "high", "none": "high"])
-    let trusted = TestScratch.caseDir.path
-    store.canLaunchCLI = { $0 == trusted }
+    let folders = try ["trusted", "untrusted"].map { name in
+      let folder = TestScratch.caseDir.appendingPathComponent(name, isDirectory: true)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      return folder.path
+    }
+    let (trusted, untrusted) = (folders[0], folders[1])
+    try HarnessEngineTestSupport.trust(trusted, in: runtime.configStore)
     for kind in HarnessAgentKind.allCases {
       runtime.effortCatalog.recordFetched(
         ["m": candidates(["low", "high"]), "none": candidates([])], for: kind)
@@ -60,11 +65,11 @@ extension HarnessModelProbeStoreTests {
     }
 
     XCTAssertEqual(try setting(.claude, in: trusted), "high")
-    XCTAssertNil(try setting(.claude, in: "/untrusted"))
+    XCTAssertNil(try setting(.claude, in: untrusted))
     XCTAssertNil(try setting(.claude, "none", in: trusted), "effort を変えられないモデル")
     XCTAssertNil(try setting(.agy, in: trusted), "agy は会話を開くまで分からない")
     runtime.effortCatalog.record(.opened(kind: .agy, effort: "low"))
-    XCTAssertEqual(try setting(.agy, in: "/untrusted"), "low", "agy では CLI を起動しない")
+    XCTAssertEqual(try setting(.agy, in: untrusted), "low", "agy では CLI を起動しない")
 
     store.isAdapterMutating = { $0 == .codex }
     XCTAssertNil(try setting(.codex, in: trusted), "アダプタの変更中")

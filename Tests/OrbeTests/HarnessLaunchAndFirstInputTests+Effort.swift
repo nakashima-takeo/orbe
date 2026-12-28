@@ -42,7 +42,7 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertEqual(stream.displayedEffort, .value("high"), "モデルを選び直すと既定へ戻る")
 
     try selectDraftEffort("low", in: wc)
-    XCTAssertEqual(requests.sent, [], "選択だけでは CLI を起動しない")
+    XCTAssertFalse(body.isConnecting, "選択だけでは CLI へ接続しない")
     stream.composer.updateDraftFromUser("!say x")
     stream.submitComposer()
     pumpMain(until: { requests.sent.contains("session/prompt") }, "初回の入力が CLI へ届く")
