@@ -12,6 +12,7 @@ final class HostScreen {
   }
 
   let connection: HostTerminalConnection
+  var onRestore: (() -> Void)?
   private let staysOpenAfterExit: Bool
   private var surface: GhosttySurface?
   private var snapshot: [UInt8] = []
@@ -19,6 +20,7 @@ final class HostScreen {
   private let lock = NSLock()
   private var arguments: [[UInt8]]
   private var stage = Stage.awaitingAttach
+  private var awaitsSize = true
   private var size: TerminalSize?
   private var hasResizedSinceRequest = false
   private var acceptsInput = true
@@ -31,8 +33,9 @@ final class HostScreen {
     self.staysOpenAfterExit = staysOpenAfterExit
   }
 
-  func start(_ surface: GhosttySurface) {
+  func start(_ surface: GhosttySurface, awaitsSize: Bool = true) {
     self.surface = surface
+    lock.withLock { self.awaitsSize = awaitsSize }
     connection.startScreen { [self] in receive($0) }
   }
 
@@ -66,8 +69,8 @@ final class HostScreen {
   // 起動の応答より前の大きさは伝えない。伝えると、シェルが起動した直後に、古い大きさで描き直す。
   private func requestFirstScreen() {
     lock.withLock {
-      guard stage == .awaitingAttach else { return }
-      if size == nil { stage = .awaitingSize } else { requestScreen() }
+      guard stage != .stopped else { return }
+      if size == nil, awaitsSize { stage = .awaitingSize } else { requestScreen() }
     }
   }
 
@@ -85,7 +88,11 @@ final class HostScreen {
       isReadingPassword = state.isReadingPassword
     case .snapshot(let bytes): snapshot += bytes
     case .screenEnd:
-      if snapshot.isEmpty { requestAgainIfResized() } else { restore(surface) }
+      if snapshot.isEmpty ? isShownInItsSize() : restore(surface) {
+        DispatchQueue.main.async { [weak self] in self?.onRestore?() }
+      } else {
+        requestScreenAgain()
+      }
       // VT 形式の書き出しの先頭にある端末の初期化は、surface のこの状態も消す。
       ghostty_surface_set_password_input(surface, isReadingPassword)
     case .output(let bytes):
@@ -102,18 +109,20 @@ final class HostScreen {
     }
   }
 
-  private func restore(_ surface: ghostty_surface_t) {
-    let isRestored = snapshot.withUnsafeBytes {
+  private func restore(_ surface: ghostty_surface_t) -> Bool {
+    defer { snapshot = [] }
+    return snapshot.withUnsafeBytes {
       ghostty_surface_restore_snapshot(
         surface, $0.bindMemory(to: CChar.self).baseAddress, UInt($0.count))
     }
-    snapshot = []
-    if !isRestored { requestScreenAgain() }
   }
 
   // VT 形式の書き出しは、端末ホストと違う大きさの surface が読むと、行とカーソルの位置がずれる。
-  private func requestAgainIfResized() {
-    if lock.withLock({ hasResizedSinceRequest }) { requestScreenAgain() }
+  private func isShownInItsSize() -> Bool {
+    lock.withLock {
+      if stage == .requested, size == nil { stage = .awaitingSize }
+      return !hasResizedSinceRequest
+    }
   }
 
   private func requestScreenAgain() {

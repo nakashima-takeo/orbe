@@ -19,6 +19,7 @@ final class GhosttySurface {
   let view: SurfaceView
   private let screen: HostScreen
   private(set) var isHandlingInput = false
+  private(set) var isVisible = false
   private var heldInputs: [Input] = []
   var inputHandling = InputHandling.pass {
     didSet { if inputHandling != .hold { releaseHeldInputs() } }
@@ -70,6 +71,7 @@ final class GhosttySurface {
 
   func setVisible(_ isVisible: Bool) {
     guard let ptr else { return }
+    self.isVisible = isVisible
     ghostty_surface_set_occlusion(ptr, isVisible)
     screen.connection.setVisible(isVisible)
   }

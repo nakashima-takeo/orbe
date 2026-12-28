@@ -125,10 +125,12 @@ final class HostTerminals: TabTerminals {
   }
 
   // すぐに閉じると、ソケットが詰まっているときに停止が届かないので、終了か切断が届くまで接続を保つ。
-  func stopShell(over connection: HostTerminalConnection) {
+  func stopShell(_ id: TerminalID, over connection: HostTerminalConnection) {
     stopping.append(connection)
     connection.onEvent = { [weak self, weak connection] event in
-      if event.isLast { self?.stopping.removeAll { $0 === connection } }
+      guard let self, event.isLast else { return }
+      stopping.removeAll { $0 === connection }
+      if event == .disconnected { retryLater { [weak self] in self?.stopShell(id) } }
     }
     connection.stop()
   }
@@ -137,7 +139,7 @@ final class HostTerminals: TabTerminals {
     guard let socket = openSocket(orRetry: { [weak self] in self?.stopShell(id) }) else { return }
     let connection = HostTerminalConnection()
     connection.open(id, settings: settings.whileRunning, isVisible: false, over: socket)
-    stopShell(over: connection)
+    stopShell(id, over: connection)
   }
 
   private func reachHost(isReopening: Bool, stoppingCurrent: Bool) {
