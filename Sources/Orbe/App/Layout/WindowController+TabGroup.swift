@@ -82,7 +82,7 @@ extension WindowController {
     if model.contentIsEmpty != empty { model.contentIsEmpty = empty }
   }
 
-  private func reconcileTabFaces() {
+  func reconcileTabFaces() {
     var placements: [(group: TabGroup, faces: [GroupFacesView.TabFace])] = []
     for ws in workspaces {
       let tabs = store.allTabs(in: ws)

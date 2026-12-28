@@ -2,6 +2,22 @@ import Foundation
 import GhosttyKit
 import OrbeTerminalCore
 
+struct HostTerminalSettings: Equatable {
+  let atLaunch: TerminalLaunchSettings
+  let whileRunning: TerminalSettings
+  let title: String?
+  let staysOpenAfterExit: Bool
+
+  init(_ config: ghostty_config_t, colorScheme: TerminalSettings.ColorScheme) {
+    atLaunch = TerminalLaunchSettings(config)
+    whileRunning = TerminalSettings(config, colorScheme: colorScheme)
+    let reader = ConfigReader(config)
+    let noTitle: UnsafePointer<CChar>? = nil
+    title = reader.value("title", noTitle)?.map { String(cString: $0) }
+    staysOpenAfterExit = reader.required("wait-after-command", false)
+  }
+}
+
 extension TerminalLaunchSettings {
   init(_ config: ghostty_config_t) {
     let config = ConfigReader(config)

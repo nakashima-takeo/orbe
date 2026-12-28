@@ -16,8 +16,6 @@ final class TerminalHostLinkTests: OrbeTestCase {
     var losses = 0
   }
 
-  private static let connectAttempts = 3
-
   func testScreensStartingTogetherShareOneHostAndTheWaitingHostTakesOverAfterACrash() throws {
     let screens = [screen(), screen()]
 
@@ -48,7 +46,7 @@ final class TerminalHostLinkTests: OrbeTestCase {
     ending.resume()
     var next: TestTerminalHost?
     let link = TerminalHostLink(paths) { _ throws(Failure) in
-      do { next = try self.startTerminalHost() } catch { throw .launchFailed(reason: "\(error)") }
+      do { next = try self.startTerminalHost() } catch { throw .launchRejected(reason: "\(error)") }
       return getpid()
     }
 
@@ -80,6 +78,43 @@ final class TerminalHostLinkTests: OrbeTestCase {
     XCTAssertEqual(screen.losses, 0, "頼んだ終了を、落ちたこととして伝えた")
   }
 
+  func testTheLaunchAnswerArrivesWhileTheLauncherIsStillEnding() throws {
+    let link = try link(launcher: "echo reason; while [ -e \"$0\" ]; do sleep 0.1; done")
+
+    XCTAssertThrowsError(try HarnessTestSupport.awaitResult { try await link.connect() }) { error in
+      guard case Failure.launchRejected("reason") = error else {
+        return XCTFail("起動役の答えが、そのまま届かない: \(error)")
+      }
+    }
+  }
+
+  func testALauncherEndingWithoutAnAnswerCountsAsAHostEndingAtLaunch() throws {
+    let link = try link(launcher: "echo >> \"$0.runs\"")
+
+    XCTAssertThrowsError(try HarnessTestSupport.awaitResult { try await link.connect() }) { error in
+      guard case Failure.exitedAtLaunch = error else {
+        return XCTFail("答えの無い起動を、すぐ終わったものとして扱わない: \(error)")
+      }
+    }
+    XCTAssertEqual(try Data(contentsOf: launcher.appendingPathExtension("runs")).count, 3, "起動の回数")
+  }
+
+  private var launcher: URL {
+    TestScratch.caseDir.appendingPathComponent("Contents/Helpers/orbe-terminal-host-launcher")
+  }
+
+  private func link(launcher script: String) throws -> TerminalHostLink {
+    let helpers = launcher.deletingLastPathComponent()
+    try FileManager.default.createDirectory(
+      at: helpers.appendingPathComponent("OrbeTerminalHost.app"), withIntermediateDirectories: true)
+    try Data("#!/bin/sh\n\(script)\n".utf8).write(to: launcher)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o755], ofItemAtPath: launcher.path)
+    return TerminalHostLink(
+      TerminalHostPaths(stateDirectory: TestScratch.caseDir),
+      resources: helpers.deletingLastPathComponent().appendingPathComponent("Resources"))
+  }
+
   private var socket: URL { TestScratch.caseDir.appendingPathComponent("host.sock") }
 
   private func screen() -> Screen {
@@ -89,11 +124,11 @@ final class TerminalHostLinkTests: OrbeTestCase {
       do {
         screen.hosts.append(try self.startHostProcess(arguments))
       } catch {
-        throw .launchFailed(reason: "\(error)")
+        throw .launchRejected(reason: "\(error)")
       }
       return screen.hosts[screen.hosts.count - 1].id
     }
-    screen.link.onLost = { screen.losses += 1 }
+    screen.link.onLost = { _ in screen.losses += 1 }
     addTeardownBlock { @MainActor in screen.link = nil }
     return screen
   }
@@ -101,12 +136,7 @@ final class TerminalHostLinkTests: OrbeTestCase {
   private func connect(_ screens: [Screen]) throws {
     try HarnessTestSupport.awaitResult(timeout: HostProcess.timeout) {
       let attempts = screens.map { screen in
-        Task { @MainActor in
-          for _ in 1..<Self.connectAttempts {
-            do { return try await screen.link.connect() } catch Failure.notResponding {}
-          }
-          try await screen.link.connect()
-        }
+        Task { @MainActor in try await screen.link.connect() }
       }
       for attempt in attempts { try await attempt.value }
     }

@@ -21,14 +21,15 @@ flowchart LR
     MCP["orbe-mcp<br>（.app 同梱・agent プラグインの MCP シムが exec）"] -->|JSON-RPC 転送| CS
     AI["MCP クライアント<br>（エージェント）"] -->|stdio| MCP
     ZSH["zsh zle フック<br>（補完）"] -->|JSON-RPC| CS
-    HOST["端末ホスト<br>（.app 同梱の別のアプリ・タブはまだ使わない）<br>host.sock"]
+    HOST["端末ホスト<br>（.app 同梱の別のアプリ・タブのシェルを動かす）<br>host.sock"]
+    app -->|シェルの入出力| HOST
     app --- STATE[("state dir<br>workspaces.json / settings.json<br>app-state.json / gui.conf")]
 ```
 
 | 実行体 | 役割 | 依存 | spec |
 |---|---|---|---|
 | `Orbe.app` | ターミナル本体。libghostty を静的リンクし Metal 描画 | GhosttyKit・swift-cmark・WebKit・Sparkle | [terminal/core](spec/terminal/core.md) |
-| `OrbeTerminalHost.app` | 画面を持たずにシェルを動かし続ける端末ホスト。実行ファイルは `orbe-terminal-host`。タブはまだ使わない | GhosttyVt・OrbeTerminalHost（AppKit 非依存） | [terminal/host-process](spec/terminal/host-process.md) |
+| `OrbeTerminalHost.app` | 画面を持たずに、タブのシェルを動かし続ける端末ホスト。実行ファイルは `orbe-terminal-host` | GhosttyVt・OrbeTerminalHost（AppKit 非依存） | [terminal/host-process](spec/terminal/host-process.md) |
 | `orbe-terminal-host-launcher` | Orbe に代わって端末ホストを起動し、プロセス番号を返して終わる | AppKit | 同上 |
 | `orb` | Orbe 自身を操作する CLI（config / ws / tab / agent / session / harness / wait / job / calendar） | Foundation・OrbeJobCore | [control/cli](spec/control/cli.md) |
 | `orbe-report` | エージェント CLI の hook から状態を報告 | Foundation のみ | [agent/notify](spec/agent/notify.md) |
@@ -37,7 +38,7 @@ flowchart LR
 
 GUI 本体・`orb`・`orbe-mcp`・端末ホストは `OrbePaths`（`Sources/OrbePaths/`）を共有する。state dir と control.sock の解決規則を 1 箇所に閉じ、同じチャネルでビルドされた GUI と CLI が必ず同じ socket を見ることを構造で保証する薄い土台で、state dir を専有するファイルのロックも持つ。`orb`・`orbe-mcp`・`orbe-report` は、制御チャネルへつなぐ `OrbeControlClient`（`Sources/OrbeControlClient/`）を共有する。1 つの要求を 1 つの接続で送って応答の 1 行を受け取り、接続が切れてもプロセスは終わらず、理由を返す。JSON の中身は扱わない。`orb` と `orbe-mcp` は、ジョブの値を `OrbeJobCore` の `JSONValue` で読み書きし、小数を書き換えずに渡す。GUI 本体と `orbe-sound` は `OrbeSound`（`Sources/OrbeSound/`）を共有し、通知音は両者で同じ合成定義から鳴る。
 
-端末ホストは、`Orbe.app` を更新しても前の版のまま動き続ける。更新した Orbe がつなぐと、シェルを止めずに、同梱の新しい版へ入れ替わる（[terminal/host-process](spec/terminal/host-process.md#新しい版への入れ替え)）。
+端末ホストは、Orbe の終了と一緒に終わる。Orbe だけが落ちると、シェルを動かしたまま残り、次に開いた Orbe が、終わらせてから同梱のものを起動する（[terminal/host-process](spec/terminal/host-process.md)）。
 
 **制御チャネル**が外部→Orbe の唯一の操作面で、Unix socket 上の改行区切り JSON-RPC 2.0（[control/api](spec/control/api.md)）。エージェント状態報告・`orb` の全サブコマンド・MCP ツール・コマンド補完（[palette/completion](spec/palette/completion.md)）がすべてここに集約される。
 
@@ -65,8 +66,8 @@ Sources/
   Orbe/                  GUI 本体（実行ターゲット）
     App/                 起動・AppState・メニュー・state dir（AppDelegate.swift ほか）
     Core/
-      Terminal/          端末のインターフェース（TabTerminal）と libghostty 埋め込み（SurfaceView・入力・描画）・
-                         端末ホストへの接続
+      Terminal/          端末のインターフェース（TabTerminals・TabTerminal）と、端末ホストで動くその実装・
+                         libghostty 埋め込み（SurfaceView・入力・描画）・端末ホストへの接続・端末の状態の表示
       Git/               git 実行層（AppKit 非依存）
       Localization/      日英 2 言語 i18n コア
       Markdown/          Markdown の AST 解析・HTML 化・脚注の前処理（AppKit 非依存）
@@ -113,7 +114,7 @@ Orbe が**読む**もの（利用者・スクリプトが立てる）:
 |---|---|---|
 | `ORBE_STATE_DIR` | state dir の隔離（検証用インスタンス） | [platform/persistence](spec/platform/persistence.md) |
 | `ORBE_CHANNEL` | ビルド時のチャネル選択（`build-app.sh` の入力） | [platform/channel](spec/platform/channel.md) |
-| `GHOSTTY_RESOURCES_DIR` | 非バンドル起動時のみ ghostty リソースの所在 | [guides/build.md](guides/build.md) |
+| `GHOSTTY_RESOURCES_DIR` | `.app` の外で動くとき（テスト）の ghostty リソースの所在 | [terminal/libghostty](spec/terminal/libghostty.md#性質) |
 
 ## 外部依存
 

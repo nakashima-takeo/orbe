@@ -114,13 +114,13 @@ final class SurfaceView: NSView {
 
   private func syncOcclusion() {
     dispatchPrecondition(condition: .onQueue(.main))
-    guard let surface = surfacePtr else { return }
+    guard let surface else { return }
     let desired = SurfaceOcclusionGate.derive(
       inWindow: window != nil,
       wantsRendering: wantsRendering,
       windowVisible: window?.occlusionState.contains(.visible) ?? false)
     guard occlusionGate.shouldSend(desired) else { return }
-    ghostty_surface_set_occlusion(surface, desired)
+    surface.setVisible(desired)
     if desired { updateSize() }
   }
 

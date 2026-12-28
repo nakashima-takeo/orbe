@@ -92,16 +92,13 @@ open build/Orbe.app
 
 > 静的ライブラリのため Package.swift で Metal/CoreText/AppKit 等のシステムフレームワークを明示リンクしている。
 
-### リソース解決（GHOSTTY_RESOURCES_DIR は不要）
+### リソース解決
 
 ghostty は shell-integration / themes / terminfo を**実行体からの相対**で自動検出する（`Contents/Resources/terminfo/78/xterm-ghostty` をセンチネルに climb）。`build-app.sh` がこれらを `Orbe.app/Contents/Resources/{ghostty,terminfo}` に同梱するため、`.app` は **環境変数なしで自己完結**する（ghostty 公式アプリと同じ方式）。
 
 エディターの色付け規則（tree-sitter の queries）は SwiftPM が文法ごとに `TreeSitter<Pkg>_TreeSitter<Target>.bundle` へ写す。`build-app.sh` がそれを `Contents/Resources/` 直下へ並べ（16 個揃わなければ落ちる）、`swift build` ではビルド成果物の隣（`.build/<config>/`）にあるので、どちらでも `LanguageRegistry` が実行体の隣から解く。テストは同梱物を持たない実行体なので `.build/debug` を明示注入する。
 
-`swift build` の **debug バイナリを単体起動する dev 時のみ**、リソースが実行体の隣に無いため env を渡す:
-```bash
-GHOSTTY_RESOURCES_DIR="$PWD/.build/artifacts/$(basename "$PWD" | tr '[:upper:]' '[:lower:]')/GhosttyKit/share/ghostty" .build/debug/Orbe
-```
+`swift build` で作った実行ファイル（`.build/debug/Orbe`）を直接起動しても、端末は開けない。シェルを動かす[端末ホスト](../spec/terminal/host-process.md)のアプリが、`Orbe.app` の中にしか無いため。動作を確かめるときは、`build-app.sh` で `.app` を作り、`scripts/sandbox-run.sh start` で起動する（手順は `.claude/skills/sandbox-run`）。
 
 ## ghostty を改造して試す
 

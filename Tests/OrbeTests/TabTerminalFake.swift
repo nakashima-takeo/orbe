@@ -2,6 +2,23 @@ import Foundation
 
 @testable import Orbe
 
+final class TabTerminalsFake: TabTerminals {
+  var onLost: ((_ showsNotice: Bool) -> Void)?
+  var needsConfirmQuit = false
+  var stopping: @MainActor () async -> Void = {}
+  var statusOnEnteringWindow: TerminalStatus?
+  private(set) var made: [TabTerminalFake] = []
+
+  func makeTerminal(for tabId: Int) -> any TabTerminal {
+    let terminal = TabTerminalFake(tabId: tabId)
+    terminal.statusOnEnteringWindow = statusOnEnteringWindow
+    made.append(terminal)
+    return terminal
+  }
+
+  func stopAll() async { await stopping() }
+}
+
 final class TabTerminalFake: TabTerminal {
   enum Input: Equatable {
     case text(String)
@@ -16,15 +33,24 @@ final class TabTerminalFake: TabTerminal {
   static let visibleText = "visible"
   static let wholeText = "history and visible"
 
+  let tabId: Int
   var onEvent: ((TerminalEvent) -> Void)?
+  var onStatusChange: (() -> Void)?
+  var status = TerminalStatus.available { didSet { onStatusChange?() } }
   let acceptsInput = true
   private(set) var inputs: [Input] = []
+  private(set) var launches: [TerminalLaunch] = []
+  private(set) var recoveries = 0
+  var statusAfterRecovery: TerminalStatus?
+  var statusOnEnteringWindow: TerminalStatus?
   private(set) var ending: Ending?
   private weak var view: SurfaceView?
 
   var isInWindow: Bool { view?.window != nil }
 
-  func start(_ launch: TerminalLaunch) {}
+  init(tabId: Int = TestTabIds.next()) { self.tabId = tabId }
+
+  func start(_ launch: TerminalLaunch) { launches.append(launch) }
 
   func paste(_ text: String) { inputs.append(.text(text)) }
 
@@ -36,7 +62,13 @@ final class TabTerminalFake: TabTerminal {
 
   func makeSurface(in view: SurfaceView) -> GhosttySurface? {
     self.view = view
+    if let statusOnEnteringWindow { status = statusOnEnteringWindow }
     return nil
+  }
+
+  func recover() {
+    recoveries += 1
+    if let statusAfterRecovery { status = statusAfterRecovery }
   }
 
   func close() { ending = isInWindow ? .inWindow : .outOfWindow }

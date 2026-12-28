@@ -158,72 +158,6 @@ extension [HostedTerminal.Event] {
   }
 }
 
-final class TabShell: ShellTerminal {
-  let tab: WorkspaceTab
-  private let controller: WindowController
-  private(set) var reported: [HostedTerminal.Event] = []
-
-  init(_ command: String, in folder: String) throws {
-    AppStatePersistence.save(AppStateFile(preferredLanguage: Language.ja.rawValue))
-    let file = WorkspacesFile(
-      version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [])])
-    try JSONEncoder().encode(file).write(to: XCTUnwrap(WorkspacePersistence.fileURL))
-    controller = WindowController(window: OrbeWindow())
-    let id = try controller.controlSpawn(
-      workspaceId: nil, cwd: folder, command: command, openedByJob: false
-    ).get()
-    tab = try XCTUnwrap(controller.controlResolveTab(id))
-    let terminal = try XCTUnwrap(tab.terminalBody).terminal
-    let deliver = terminal.onEvent
-    terminal.onEvent = { [unowned self] event in
-      record(event)
-      deliver?(event)
-    }
-  }
-
-  var size: TerminalSize {
-    let size = ghostty_surface_size(surface.ptr)
-    return TerminalSize(
-      columns: size.columns, rows: size.rows, cellWidth: size.cell_width_px,
-      cellHeight: size.cell_height_px)
-  }
-
-  func shellLaunch(running command: String) throws -> ShellLaunch {
-    var launch = try XCTUnwrap(tab.terminalBody).launch
-    launch.command = command
-    return try XCTUnwrap(launch.withGhosttyLaunch(in: Ghostty.shared.app) { ShellLaunch($0) })
-  }
-
-  func type(_ text: String) { surface.paste(text) }
-  func text(scrollback: Bool) -> String { surface.readText(scrollback: scrollback) ?? "" }
-  func clear() { surface.performBinding("clear_screen") }
-  func reset() { surface.performBinding("reset") }
-  func close() throws { _ = try controller.controlCloseTab(tabId: tab.id).get() }
-
-  func shrink() {
-    let size = ghostty_surface_size(surface.ptr)
-    ghostty_surface_set_size(surface.ptr, size.width_px / 2, size.height_px / 2)
-  }
-
-  func setVisible(_ isVisible: Bool) { ghostty_surface_set_occlusion(surface.ptr, isVisible) }
-
-  func setColorScheme(_ scheme: TerminalSettings.ColorScheme) {
-    ghostty_surface_set_color_scheme(
-      surface.ptr, scheme == .dark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT)
-  }
-
-  private var surface: GhosttySurface { tab.surface!.surface! }
-
-  private func record(_ event: TerminalEvent) {
-    switch event {
-    case .title(let title): reported.append(.title(title))
-    case .pwd(let path): reported.append(.workingDirectory(path))
-    case .closeRequested: break
-    }
-  }
-}
-
 final class HostedShell: ShellTerminal {
   typealias Start = (@escaping @Sendable (HostedTerminal.Event) -> Void) throws -> HostedTerminal
 
@@ -269,17 +203,17 @@ final class HostedShell: ShellTerminal {
   func release() { terminal = nil }
 }
 
-struct TabAndHost {
-  let tab: TabShell
+struct GhosttyAndHost {
+  let ghostty: GhosttyShell
   let host: HostedShell
-  let tabProbe: TerminalProbe
+  let ghosttyProbe: TerminalProbe
   let hostProbe: TerminalProbe
 
   func ask(_ output: String, until replyEnd: String? = nil) throws
-    -> (tab: TerminalProbe.Answer, host: TerminalProbe.Answer)
+    -> (ghostty: TerminalProbe.Answer, host: TerminalProbe.Answer)
   {
     (
-      try tabProbe.ask(output, until: replyEnd, typing: tab.type),
+      try ghosttyProbe.ask(output, until: replyEnd, typing: ghostty.type),
       try hostProbe.ask(output, until: replyEnd, typing: host.type)
     )
   }
@@ -328,15 +262,16 @@ extension OrbeTestCase {
   func openProbes(
     in folder: String = "/usr", readsLaunchInput: Bool = false,
     beforeHostStarts prepare: () throws -> Void = {}
-  ) throws -> TabAndHost {
-    let tabProbe = try TerminalProbe(named: "tab", readsLaunchInput: readsLaunchInput)
+  ) throws -> GhosttyAndHost {
+    let ghosttyProbe = try TerminalProbe(named: "ghostty", readsLaunchInput: readsLaunchInput)
     let hostProbe = try TerminalProbe(named: "host", readsLaunchInput: readsLaunchInput)
-    let tab = try TabShell(tabProbe.command, in: folder)
-    try tabProbe.waitUntilReady()
-    let launch = try tab.shellLaunch(running: hostProbe.command)
+    let ghostty = try GhosttyShell(ghosttyProbe.command, in: folder)
+    try ghosttyProbe.waitUntilReady()
+    let launch = try ghostty.shellLaunch(running: hostProbe.command)
     try prepare()
-    let host = try host(launch, size: tab.size)
+    let host = try host(launch, size: ghostty.size)
     try hostProbe.waitUntilReady()
-    return TabAndHost(tab: tab, host: host, tabProbe: tabProbe, hostProbe: hostProbe)
+    return GhosttyAndHost(
+      ghostty: ghostty, host: host, ghosttyProbe: ghosttyProbe, hostProbe: hostProbe)
   }
 }

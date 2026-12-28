@@ -151,6 +151,8 @@ struct PhysicalKey {
     keyCode: kVK_Delete, characters: "\u{7f}", unmodified: "\u{7f}", modifiers: .shift)
   static let optionBackspace = PhysicalKey(
     keyCode: kVK_Delete, characters: "\u{7f}", unmodified: "\u{7f}", modifiers: .option)
+  static let commandK = PhysicalKey(
+    keyCode: kVK_ANSI_K, characters: "k", unmodified: "k", modifiers: .command)
   static let commandS = PhysicalKey(
     keyCode: kVK_ANSI_S, characters: "s", unmodified: "s", modifiers: .command)
 

@@ -29,6 +29,10 @@ extension TerminalLaunch {
   }
 }
 
+extension ghostty_launch_s {
+  var initialTitle: String? { title.map { String(cString: $0) } }
+}
+
 extension ShellLaunch {
   init(_ launch: ghostty_launch_s) {
     self.init(

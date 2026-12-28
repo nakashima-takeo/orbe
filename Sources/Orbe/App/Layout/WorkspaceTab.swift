@@ -161,12 +161,13 @@ final class WorkspaceTab {
 
   init(
     id: Int, cwd: String, group: TabGroup, terminal: any TabTerminal, command: String? = nil,
-    env: [String: String] = [:], openedByJob: Bool = false
+    env: [String: String] = [:], openedByJob: Bool = false, resumeSpawn: ResumeSpawn? = nil
   ) {
     self.id = id
     let terminalBody = TerminalTabBody(
       tabId: id, terminal: terminal,
-      launch: TerminalLaunch(cwd: cwd, command: command, env: env), openedByJob: openedByJob)
+      launch: TerminalLaunch(cwd: cwd, command: command, env: env), openedByJob: openedByJob,
+      resumeSpawn: resumeSpawn)
     self.body = .terminal(terminalBody)
     self.group = group
     wire(terminalBody)
@@ -233,7 +234,7 @@ final class WorkspaceTab {
   func focus(in window: NSWindow) {
     switch body {
     case .terminal(let b):
-      window.makeFirstResponder(b.surfaceView)
+      window.makeFirstResponder(b.face?.focusTarget)
     case .harness(let b):
       b.hostView.focus(in: window)
     }
@@ -253,6 +254,12 @@ final class WorkspaceTab {
     case .harness(let b):
       b.materialize()
     }
+  }
+
+  func returnToDormant(with terminal: any TabTerminal) -> (any TabTerminal)? {
+    guard let terminalBody else { return nil }
+    activated = false
+    return terminalBody.returnToDormant(with: terminal)
   }
 
   func recordDetached(origin: TabCloseOrigin) {

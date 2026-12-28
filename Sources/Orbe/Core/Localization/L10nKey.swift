@@ -1755,4 +1755,24 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessBannerExhaustedStopDismissHelp
   case harnessActionStopConversation
   case harnessActionOpenNamedSession
+
+  case terminalStatusPreparingTitle
+  case terminalStatusNotRespondingTitle
+  case terminalStatusNotRespondingDetail
+  case terminalStatusForceQuitDetail
+  case terminalStatusForceQuitAction
+  case terminalStatusHostStoppedTitle
+  case terminalStatusHostStoppedDetail
+  case terminalStatusReopenAction
+  case terminalStatusHostLaunchFailedTitle
+  case terminalStatusHostNotBundledDetail
+  case terminalStatusHostEndsAtLaunchDetail
+  case terminalStatusRetryAction
+  case terminalStatusLaunchFailedTitle
+  case terminalStatusUnreadableInputDetail
+  case terminalStatusDisconnectedTitle
+  case terminalStatusDisconnectedDetail
+  case terminalsReopenedTitle
+  case terminalsReopenedMessage
+  case terminalsReopenedOK
 }

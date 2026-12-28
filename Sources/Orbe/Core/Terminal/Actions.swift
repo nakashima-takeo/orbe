@@ -13,24 +13,15 @@ extension Ghostty {
       return true
 
     case GHOSTTY_ACTION_SET_TITLE, GHOSTTY_ACTION_SET_TAB_TITLE:
-      guard let surf = surface(of: target), let cstr = action.action.set_title.title else {
-        return true
-      }
+      guard let surf = surface(of: target), let cstr = action.action.set_title.title,
+        action.tag == GHOSTTY_ACTION_SET_TAB_TITLE || isHandlingInput(surf)
+      else { return true }
       let event = TerminalEvent.title(String(cString: cstr))
-      let isFromOutput = action.tag == GHOSTTY_ACTION_SET_TITLE
-      DispatchQueue.main.async { [weak self] in
-        guard let surface = self?.surface(for: surf) else { return }
-        if isFromOutput { surface.reportFromOutput(event) } else { surface.onEvent?(event) }
-      }
+      DispatchQueue.main.async { [weak self] in self?.surface(for: surf)?.onEvent?(event) }
       return true
 
-    case GHOSTTY_ACTION_PWD:
-      guard let surf = surface(of: target), let cstr = action.action.pwd.pwd else { return true }
-      let pwd = String(cString: cstr)
-      DispatchQueue.main.async { [weak self] in
-        self?.surface(for: surf)?.reportFromOutput(.pwd(pwd))
-      }
-      return true
+    // 出力によるタイトルと作業フォルダーは、同じ出力を読んだ端末ホストが伝える。
+    case GHOSTTY_ACTION_PWD: return true
 
     case GHOSTTY_ACTION_RING_BELL:
       DispatchQueue.main.async { NSSound.beep() }
@@ -45,6 +36,12 @@ extension Ghostty {
         ghostty_surface_update_config(surf, config)
       } else if let app {
         ghostty_app_update_config(app, config)
+      }
+      return true
+
+    case GHOSTTY_ACTION_CONFIG_CHANGE:
+      if target.tag == GHOSTTY_TARGET_APP, let changed = action.action.config_change.config {
+        settingsDidChange(changed)
       }
       return true
 
@@ -69,6 +66,11 @@ extension Ghostty {
     default:
       return false
     }
+  }
+
+  // キー割り当て set_surface_title によるタイトルは打鍵の処理の中で、出力によるタイトルは ghostty_app_tick の中で届く。
+  private func isHandlingInput(_ surface: ghostty_surface_t) -> Bool {
+    Thread.isMainThread && self.surface(for: surface)?.isHandlingInput == true
   }
 
   private func handleSearchCount(_ action: ghostty_action_s, target: ghostty_target_s) -> Bool {

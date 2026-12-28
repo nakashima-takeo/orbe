@@ -123,7 +123,6 @@ extension HarnessTerminationAndCloseGateTests {
 
     let delegate = AppDelegate()
     var asked: [[HarnessCloseGate.BusyKind]] = []
-    delegate.hasTerminalProcessForQuit = { false }
     delegate.confirmBusy = { kinds, _ in
       asked.append(kinds)
       return false

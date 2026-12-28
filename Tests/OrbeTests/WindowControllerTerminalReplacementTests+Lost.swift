@@ -1,0 +1,155 @@
+import AppKit
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+extension WindowControllerTerminalReplacementTests {
+  private func lose(_ terminals: [TabTerminalFake], showsNotice: Bool = false) {
+    terminals.forEach { $0.status = .lost }
+    tabTerminals.onLost?(showsNotice)
+  }
+
+  private func terminal(of tab: WorkspaceTab) -> TabTerminalFake? {
+    tab.terminalBody?.terminal as? TabTerminalFake
+  }
+
+  func testLostTerminalsAreReopenedInTheSameTabs() throws {
+    let wc = try restore(tabCounts: [1, 1], window: OrbeWindowFake())
+    _ = try wc.controlConfigSet(
+      key: "agent-command-claude", value: "custom-claude", scope: "global", workspaceId: nil
+    ).get()
+    _ = try wc.controlSpawn(workspaceId: nil, cwd: nil, command: "make watch", openedByJob: true)
+      .get()
+    let background = wc.workspaces[1].tabs[0]
+    wc.mountTab(background, in: wc.workspaces[1])
+    pumpMain(until: { terminals.allSatisfy { !$0.launches.isEmpty } }, "前提: どの端末も起動している")
+    let (agent, job) = (wc.current.tabs[0], wc.current.tabs[1])
+    setReportedState(agent, "working", sessionId: "s-1")
+    terminal(of: job)?.onEvent?(.pwd("/private/tmp"))
+    terminal(of: job)?.onEvent?(.title("make"))
+    job.explicitTitle = "監視"
+    let ids = wc.workspaces.map { $0.tabs.map(\.id) }
+    let ended = terminals
+
+    lose(ended)
+
+    pumpMain(
+      until: { wc.current.tabs.allSatisfy { terminal(of: $0)?.isInWindow == true } },
+      "前面の workspace の端末が開き直らない")
+    XCTAssertEqual(wc.workspaces.map { $0.tabs.map(\.id) }, ids)
+    XCTAssertEqual(ended.map(\.ending), [.outOfWindow, .outOfWindow, .outOfWindow])
+    XCTAssertEqual(terminal(of: agent)?.launches.count, 1)
+    XCTAssertTrue(
+      try XCTUnwrap(terminal(of: agent)?.launches.first?.command).contains("s-1"), "会話を再開する")
+    XCTAssertEqual(terminal(of: job)?.launches.map(\.command), [nil], "指定したコマンドは実行し直さない")
+    XCTAssertEqual(terminal(of: job)?.launches.map(\.cwd), ["/private/tmp"])
+    XCTAssertEqual(job.explicitTitle, "監視")
+    XCTAssertEqual(job.reportedTitle, "")
+    XCTAssertTrue(job.isJobTab)
+    XCTAssertEqual(terminal(of: background)?.launches.count, 0, "背景の workspace は、選ぶまで起動しない")
+    XCTAssertNil(wc.sessionLog.lastEvent(sessionId: "s-1")?.closeOrigin, "会話の終わりを記録している")
+  }
+
+  func testATerminalWaitingToStartIsLeftAsItIs() throws {
+    let wc = try restore(tabCounts: [2])
+    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: どのタブの画面もウィンドウに載っている")
+    let waiting = terminals[1]
+    waiting.status = .preparing
+
+    lose([terminals[0]])
+
+    XCTAssertTrue(terminal(of: wc.current.tabs[1]) === waiting)
+    XCTAssertNil(waiting.ending)
+    XCTAssertTrue(waiting.isInWindow)
+  }
+
+  func testEveryReopenedTabReportsThatItsAgentStateIsGone() throws {
+    let wc = try restore(tabCounts: [2])
+    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: どのタブの画面もウィンドウに載っている")
+    setReportedState(wc.current.tabs[0], "working", sessionId: "s-1")
+    let wire = connect(to: wc)
+    defer { wire.teardown() }
+    let listed = wire.request(id: 1, method: "list_workspaces")
+    let before = (listed?["result"] as? [String: Any])?["seq"]
+
+    lose(terminals)
+
+    for (index, tab) in wc.current.tabs.enumerated() {
+      let response = wire.request(
+        id: 2 + index, method: "wait_for_event",
+        params: ["tabId": tab.id, "after": try XCTUnwrap(before), "timeoutMs": 1000])
+      let event = (response?["result"] as? [String: Any])?["event"] as? [String: Any]
+      XCTAssertEqual(event?["kind"] as? String, "agent_state", "タブ \(index)")
+      XCTAssertEqual(event?["value"] as? String, "clear", "タブ \(index)")
+    }
+  }
+
+  func testTheNoticeAppearsOnlyWhenAShellWasLostAndAllowsQuitting() throws {
+    let wc = try restore(tabCounts: [1], window: OrbeWindowFake())
+    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
+
+    lose([], showsNotice: true)
+    XCTAssertNil(wc.window.attachedSheet, "失われたシェルが無いのに知らせている")
+    lose(terminals, showsNotice: false)
+    XCTAssertNil(wc.window.attachedSheet)
+    lose([try XCTUnwrap(terminals.last)], showsNotice: true)
+
+    let sheet = try XCTUnwrap(wc.window.attachedSheet)
+    XCTAssertFalse(sheet.preventsApplicationTerminationWhenModal)
+  }
+
+  func testTheStatusReceivesKeysOnlyWhenTheTerminalCannotUseThem() throws {
+    let wc = try restore(tabCounts: [2], window: OrbeWindowFake())
+    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: どのタブの画面もウィンドウに載っている")
+    let terminal = terminals[0]
+    let surface = try XCTUnwrap(wc.current.tabs[0].terminalBody?.surfaceView)
+    XCTAssertTrue(wc.window.firstResponder === surface, "前提: 端末が入力を受けている")
+
+    for status in [TerminalStatus.preparing, .notResponding(hasRunningShells: true)] {
+      terminal.status = status
+      XCTAssertTrue(wc.window.firstResponder === surface, "\(status)")
+    }
+
+    terminal.status = .hostStopped
+    let front = try XCTUnwrap(wc.window.firstResponder as? TerminalStatusFront)
+    front.keyDown(with: try key("a"))
+    front.keyDown(with: try key("\r", isARepeat: true))
+    XCTAssertEqual(terminal.recoveries, 0)
+    front.keyDown(with: try key("\r"))
+    XCTAssertEqual(terminal.recoveries, 1)
+
+    terminal.status = .launchFailed(.unreadableInput)
+    front.keyDown(with: try key("\r"))
+    XCTAssertEqual(terminal.recoveries, 1, "操作の無い状態で Enter が働いている")
+
+    terminal.status = .hostLaunchFailed(.notBundled)
+    terminal.statusAfterRecovery = .available
+    front.keyDown(with: try key("\r"))
+    XCTAssertEqual(terminal.recoveries, 2)
+    XCTAssertTrue(wc.window.firstResponder === surface, "使えるようになっても、入力が端末へ戻らない")
+    XCTAssertNil(front.superview)
+
+    terminal.status = .disconnected
+    wc.window.firstResponder?.keyDown(with: try key("w", .command))
+    pumpMain(until: { wc.current.tabs.count == 1 }, "⌘W でタブが閉じない")
+  }
+
+  func testATerminalFailingWhileEnteringTheWindowShowsItsStatusAndReceivesKeysThere() throws {
+    tabTerminals.statusOnEnteringWindow = .launchFailed(.unreadableInput)
+    let wc = try restore(tabCounts: [1], window: OrbeWindowFake())
+    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
+
+    XCTAssertTrue(wc.window.firstResponder is TerminalStatusFront)
+  }
+
+  private func key(
+    _ characters: String, _ flags: NSEvent.ModifierFlags = [], isARepeat: Bool = false
+  ) throws -> NSEvent {
+    try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+        context: nil, characters: characters, charactersIgnoringModifiers: characters,
+        isARepeat: isARepeat, keyCode: 0))
+  }
+}
