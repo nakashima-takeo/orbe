@@ -149,7 +149,7 @@ final class HostTerminals: TabTerminals {
     Task { @MainActor [weak self, link] in
       if stoppingCurrent { await link.stopHost() }
       guard self?.attempt == attempt else { return }
-      let result: Result<Void, any Error>
+      let result: Result<[RunningTerminal], any Error>
       do {
         result = .success(try await link.connect())
       } catch {
