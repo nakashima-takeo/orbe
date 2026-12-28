@@ -1,6 +1,10 @@
 import Foundation
 
 public final class HostLifetime: @unchecked Sendable {
+  enum SwapReadiness {
+    case ready, otherConnections, ending
+  }
+
   private enum Phase {
     case running, stopping, ended
   }
@@ -36,6 +40,14 @@ public final class HostLifetime: @unchecked Sendable {
 
   public func stop() {
     lock.withLock { beginStopping() }
+  }
+
+  // 終わる途中で入れ替わると、ロックを持つのに、つなげない端末ホストが残る。
+  var swapReadiness: SwapReadiness {
+    lock.withLock {
+      guard phase == .running else { return .ending }
+      return connections == 1 ? .ready : .otherConnections
+    }
   }
 
   private var isIdle: Bool { terminals == 0 && connections == 0 }

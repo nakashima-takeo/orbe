@@ -3,7 +3,9 @@ import OrbeTerminalCore
 import OrbeTerminalWire
 
 public final class TerminalHostServer: @unchecked Sendable {
-  private let instance: HostInstance
+  private static let connectionCheckInterval: useconds_t = 10_000
+
+  let instance: HostInstance
   private let allowedUser: uid_t
   private let queue = DispatchQueue(label: "dev.orbe.terminal-host", qos: .userInitiated)
   private let openListener = DispatchGroup()
@@ -11,6 +13,7 @@ public final class TerminalHostServer: @unchecked Sendable {
   private var lifetime: HostLifetime?
   private let lock = NSLock()
   private var terminals: [TerminalID: HostedTerminal] = [:]
+  private var isSwapping = false
 
   public init(_ instance: HostInstance, allowedUser: uid_t = geteuid()) {
     self.instance = instance
@@ -66,6 +69,48 @@ public final class TerminalHostServer: @unchecked Sendable {
   func terminal(_ id: TerminalID) throws(Refusal) -> HostedTerminal {
     guard let terminal = lock.withLock({ terminals[id] }) else { throw .terminalNotFound }
     return terminal
+  }
+
+  func swap(to executable: HostExecutable, requestedBy connection: TerminalConnection) {
+    let isFirst = lock.withLock {
+      defer { isSwapping = true }
+      return !isSwapping
+    }
+    guard isFirst else { return connection.refuseSwap(HostSwap.Failure("already swapping")) }
+    DispatchQueue.global(qos: .userInitiated).async { [self] in
+      let failure = HostSwap(executable: executable, server: self, connection: connection).run()
+      lock.withLock { isSwapping = false }
+      connection.refuseSwap(failure)
+    }
+  }
+
+  // body の間、残る接続は、読み取りを止めた connection だけになる。新しい接続も終了の指示も届かず、接続が残っているので終了の要求にも従わない。
+  func withOnlyConnection(
+    _ connection: TerminalConnection, until deadline: DispatchTime,
+    _ body: ([TerminalID: HostedTerminal]) throws -> Never
+  ) throws -> Never {
+    try queue.sync {
+      guard let lifetime, connection.suspend() else {
+        throw HostSwap.Failure("the requesting connection is closed")
+      }
+      defer { connection.resume() }
+      try Self.waitUntilReady(lifetime, until: deadline)
+      try body(lock.withLock { terminals })
+    }
+  }
+
+  private static func waitUntilReady(
+    _ lifetime: HostLifetime, until deadline: DispatchTime
+  ) throws(HostSwap.Failure) {
+    while true {
+      switch lifetime.swapReadiness {
+      case .ready: return
+      case .ending: throw HostSwap.Failure("the terminal host is ending")
+      case .otherConnections:
+        guard .now() < deadline else { throw HostSwap.Failure("other connections remain") }
+        usleep(connectionCheckInterval)
+      }
+    }
   }
 
   private func resume(_ handover: Handover, _ lifetime: HostLifetime) {
