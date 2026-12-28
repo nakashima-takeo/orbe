@@ -89,7 +89,32 @@ extension TerminalScreen {
     options.extra.screen.kitty_keyboard = true
     options.extra.screen.charsets = true
     guard let screen = formatted(options), let cursorStyle = cursorStyleSequence else { return nil }
-    return Array("\u{1b}c".utf8) + screen + cursorStyle + unfinished
+    return Array("\u{1b}c".utf8) + colorSequences + screen + cursorStyle + unfinished
+  }
+
+  private var colorSequences: [UInt8] {
+    // 文字・背景・カーソルの色は、端末を初期化しても既定に戻らない。
+    let dynamicColors = [
+      (10, GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND, GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND_DEFAULT),
+      (11, GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND, GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND_DEFAULT),
+      (12, GHOSTTY_TERMINAL_DATA_COLOR_CURSOR, GHOSTTY_TERMINAL_DATA_COLOR_CURSOR_DEFAULT),
+    ].map { code, current, initial in
+      let color = colors(current, count: 1)
+      return color == colors(initial, count: 1) ? "1\(code)" : "\(code);\(color.joined())"
+    }
+    let palette = zip(
+      colors(GHOSTTY_TERMINAL_DATA_COLOR_PALETTE, count: TerminalSettings.paletteCount),
+      colors(GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, count: TerminalSettings.paletteCount)
+    ).enumerated().compactMap { index, color in
+      color.0 == color.1 ? nil : "4;\(index);\(color.0)"
+    }
+    return Array((dynamicColors + palette).map { "\u{1b}]\($0)\u{1b}\\" }.joined().utf8)
+  }
+
+  private func colors(_ data: GhosttyTerminalData, count: Int) -> [String] {
+    var colors = [GhosttyColorRgb](repeating: GhosttyColorRgb(), count: count)
+    guard ghostty_terminal_get(terminal, data, &colors) == GHOSTTY_SUCCESS else { return [] }
+    return colors.map { String(format: "#%02x%02x%02x", $0.r, $0.g, $0.b) }
   }
 
   private var cursorStyleSequence: [UInt8]? {
