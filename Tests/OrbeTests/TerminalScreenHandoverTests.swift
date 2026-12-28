@@ -81,6 +81,37 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
     }
   }
 
+  func testAScreenWithoutContentKeepsOnlyTheStateThatProgramsDependOn() throws {
+    let lines = (1...50).map { "line \($0)\r\n" }.joined()
+    let prompt = "\u{1b}]133;A\u{7}$ "
+    let scrollingRegion = "\u{1b}[5;10r"
+    let onlyTabStopAtColumn21 = "\u{1b}[3g\u{1b}[1;21H\u{1b}H"
+    let state = scrollingRegion + onlyTabStopAtColumn21 + "\u{1b}[7H"
+    let questions = "\u{1b}[?1049$p\u{1b}P$qr\u{1b}\\\u{1b}[6n\r\t\u{1b}[6n"
+    let answers = "\u{1b}P1$r5;10r\u{1b}\\\u{1b}[7;3R\u{1b}[7;21R"
+    for (name, output, modeAnswer, returnToMain) in [
+      ("主画面", lines + state + prompt, "\u{1b}[?1049;2$y", ""),
+      (
+        "代替画面", lines + prompt + "\u{1b}[?1049h" + state + "$ ", "\u{1b}[?1049;1$y",
+        "\u{1b}[?1049l"
+      ),
+    ] {
+      let original = try screen(settings(.unset), in: nil)
+      original.process(Array(output.utf8))
+
+      let emptied = RecordedScreen(
+        try XCTUnwrap(
+          original.screen.withoutContent(shownTitle: nil, workingDirectory: "/usr"), name))
+
+      XCTAssertEqual(emptied.screen.text(scrollback: true), "", name)
+      XCTAssertEqual(emptied.answers(to: questions), modeAnswer + answers, name)
+      for screen in [original, emptied] { screen.process(Array(returnToMain.utf8)) }
+      XCTAssertEqual(emptied.screen.text(scrollback: true), "", "\(name): 主画面")
+      XCTAssertTrue(original.screen.isAtPrompt, "\(name): 前提")
+      XCTAssertFalse(emptied.screen.isAtPrompt, name)
+    }
+  }
+
   func testImagesLargerThanTheDefaultLimitAreHandedOver() throws {
     let side = 2000
     let image = TestScratch.caseDir.appendingPathComponent("image")

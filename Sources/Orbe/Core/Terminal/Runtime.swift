@@ -45,6 +45,10 @@ final class Ghostty {
       else {
         return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED
       }
+      // 中クリックの貼り付けは、打鍵と違って待たせない。画面が戻る前に渡すと、複数行が 1 行ずつ実行される。
+      guard GhosttySurface.from(userdata).inputHandling == .pass else {
+        return GHOSTTY_CLIPBOARD_READ_UNAVAILABLE
+      }
       let wantsText = (0..<mimesLen).contains { i in
         mimes?[i].map { strcmp($0, "text/plain") == 0 } ?? false
       }
@@ -120,8 +124,10 @@ final class Ghostty {
   private func follow(_ appearance: NSAppearance) {
     let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     colorScheme = isDark ? .dark : .light
-    ghostty_app_set_color_scheme(
-      app, isDark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT)
+    let scheme = isDark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT
+    // アプリの明暗が変わると、各 surface は、そのときの自分の明暗を端末のプログラムへ知らせる。
+    registry.keys.forEach { ghostty_surface_set_color_scheme($0, scheme) }
+    ghostty_app_set_color_scheme(app, scheme)
   }
 
   private static func writeClipboard(

@@ -15,14 +15,17 @@ final class TestTerminalHost {
   private let server: TerminalHostServer
   private var ids: [TerminalID] = []
 
-  init(at stateDirectory: URL = TestScratch.caseDir, allowedUser: uid_t = geteuid()) throws {
+  init(
+    at stateDirectory: URL = TestScratch.caseDir, allowedUser: uid_t = geteuid(),
+    onStop: @escaping @Sendable () -> Void = {}
+  ) throws {
     let paths = TerminalHostPaths(stateDirectory: stateDirectory)
     socketPath = paths.socket
     reportSocket = paths.reportSocket
     server = TerminalHostServer(
       try HostInstance.start(at: paths, executable: ExecutableIdentity.ofThisProcess()),
       allowedUser: allowedUser)
-    let lifetime = HostLifetime(onStop: {}, onEnd: {})
+    let lifetime = HostLifetime(onStop: onStop, onEnd: {})
     // 接続も端末も無い時間が続くと、新しい接続を受け付けなくなる。テストの間は、使われているものとして数える。
     _ = lifetime.admitConnection()
     server.start(lifetime)
@@ -100,6 +103,18 @@ final class HostPeer {
   }
 
   var reports: [[Data]] { messages.reports }
+
+  func runningTerminals() -> [RunningTerminal] {
+    let start = messages.count
+    send(.listTerminals)
+    pumpMain(
+      until: { messages[start...].contains(.terminalListEnd) }, timeout: HostProcess.timeout,
+      "動いている端末の一覧が届く")
+    return messages[start...].compactMap { message in
+      if case .listedTerminal(let terminal) = message { return terminal }
+      return nil
+    }
+  }
 
   func send(_ message: ScreenMessage) { connection.send(message.frames) }
   func send(_ frame: Frame) { connection.send([frame]) }
@@ -207,6 +222,8 @@ final class HostRelay: @unchecked Sendable {
 
   var requests: [ScreenMessage] { requested.get() }
 
+  func reportScreenShown() { queue.sync { toHost.send(ScreenMessage.screenShown.frames) } }
+
   func hold() { queue.sync { held = [] } }
 
   func release() {
@@ -266,7 +283,7 @@ final class ConnectedScreen {
     connection.open(id, settings: settings, isVisible: true, over: descriptor)
   }
 
-  func startSurface() throws {
+  func startSurface(awaitsSize: Bool = true) throws {
     let frame = NSRect(x: 0, y: 0, width: 800, height: 600)
     let screen = HostScreen(connection, arguments: [], staysOpenAfterExit: false)
     let surface = try XCTUnwrap(
@@ -274,7 +291,7 @@ final class ConnectedScreen {
     surface.onEvent = { [weak self] in self?.surfaceEvents.append($0) }
     self.surface = surface
     self.screen = screen
-    screen.start(surface)
+    screen.start(surface, awaitsSize: awaitsSize)
   }
 
   func resize(width: UInt32 = 1600, height: UInt32 = 1200) {
@@ -289,6 +306,14 @@ final class ConnectedScreen {
   func stopScreen() { screen?.stop() }
 
   func type(_ text: String) { connection.write(Array(text.utf8)) }
+
+  func textInHost(scrollback: Bool) -> String {
+    var text: String?
+    connection.onText = { text = $0 }
+    connection.readText(scrollback: scrollback)
+    pumpMain(until: { text != nil }, "端末ホストから画面の文字が届く")
+    return text ?? ""
+  }
 
   func waitForText(_ expected: String, file: StaticString = #filePath, line: UInt = #line) {
     pumpMain(until: { text.contains(expected) }, "画面: \(text.suffix(200))", file: file, line: line)

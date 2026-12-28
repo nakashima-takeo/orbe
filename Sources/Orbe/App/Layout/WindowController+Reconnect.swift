@@ -18,14 +18,28 @@ struct KeptTab: Encodable, Equatable {
   var agentSlot: AgentSlot { agent.map { .live(session: $0, report: report) } ?? AgentSlot.none }
 
   func encoded(within limit: Int = ScreenMessage.keptLimit) throws -> Data {
-    let data = try JSONEncoder().encode(self)
-    guard data.count > limit, let message = report?.message, !message.text.isEmpty else {
-      return data
+    var fitting = self
+    while true {
+      let data = try JSONEncoder().encode(fitting)
+      guard data.count > limit, fitting.shorten() else { return data }
     }
-    var shortened = self
-    shortened.report?.message = AgentMessage(
-      text: String(message.text.prefix(message.text.count / 2)), source: message.source)
-    return try shortened.encoded(within: limit)
+  }
+
+  // 失うと困るものほど後に削る。会話の ID は、開き直したときの再開に使う。
+  private mutating func shorten() -> Bool {
+    if let message = report?.message {
+      let text = String(message.text.prefix(message.text.count / 2))
+      report?.message = text.isEmpty ? nil : AgentMessage(text: text, source: message.source)
+    } else if report != nil {
+      report = nil
+    } else if cwd != nil {
+      cwd = nil
+    } else if agent != nil {
+      agent = nil
+    } else {
+      return false
+    }
+    return true
   }
 }
 

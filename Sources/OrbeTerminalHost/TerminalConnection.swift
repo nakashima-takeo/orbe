@@ -99,7 +99,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .stopHost: lifetime.stop()
     case .swapHost(let executable) where terminal == nil && launch == nil:
       server.swap(to: HostExecutable(path: executable), requestedBy: self)
-    case .screenShown: break
+    case .screenShown: terminal?.screenShown(by: self)
     case .keep(let value): terminal?.keep(value, from: self)
     case .reportsApplied: terminal?.removeAppliedReports(from: self)
     case .launch, .open, .swapHost, nil:

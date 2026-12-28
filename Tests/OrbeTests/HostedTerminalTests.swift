@@ -1,11 +1,15 @@
 import OrbeTerminalCore
-import OrbeTerminalHost
 import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
+@testable import OrbeTerminalHost
 
 final class HostedTerminalTests: OrbeTestCase {
+  private final class SilentReceiver: TerminalReceiver {
+    func receive(_ update: HostedTerminal.Update) {}
+  }
+
   override func setUpWithError() throws {
     try super.setUpWithError()
     _ = Ghostty.shared
@@ -163,6 +167,58 @@ final class HostedTerminalTests: OrbeTestCase {
     shell.waitForText("hidden")
     XCTAssertTrue(
       holds(for: twoChecks) { shell.reported == expected }, "見えなくなった後: \(shell.reported)")
+  }
+
+  func testAScreenIsDiscardedHoweverItsConnectionIsLostBeforeItIsShown() throws {
+    let losses: [String: (HostedTerminal, SilentReceiver) -> Void] = [
+      "接続が切れる": { terminal, lost in terminal.detach(lost) },
+      "別の接続に引き継がれる": { terminal, _ in terminal.attach(SilentReceiver()) },
+      "映し終えた後に送り直した画面を、映し終える前に切れる": { terminal, lost in
+        terminal.screenShown(by: lost)
+        terminal.sendScreen(as: .vt, size: nil, to: lost)
+        terminal.detach(lost)
+      },
+    ]
+    for (name, lose) in losses {
+      let shell = try host(.sh("echo unshown; read line"))
+      shell.waitForText("unshown")
+      let receiver = SilentReceiver()
+      shell.terminal.attach(receiver)
+      shell.terminal.sendScreen(as: .vt, size: nil, to: receiver)
+      shell.waitForText("unshown")
+
+      lose(shell.terminal, receiver)
+
+      XCTAssertFalse(shell.text().contains("unshown"), "\(name): \(shell.text())")
+    }
+  }
+
+  func testAScreenKeptDuringALongSequenceIsNotDiscardedWithTheNextConnection() throws {
+    let written = TestScratch.caseDir.appendingPathComponent("written")
+    let shell = try host(
+      .sh(
+        """
+        stty -echo; echo FIRST; read line
+        printf '\\033]2;'; head -c 1500000 /dev/zero | tr '\\0' a; touch '\(written.path)'
+        read line; printf '\\007\\033]2;ended\\007'; read line
+        """))
+    shell.waitForText("FIRST")
+    let lost = SilentReceiver()
+    shell.terminal.attach(lost)
+    shell.terminal.sendScreen(as: .vt, size: nil, to: lost)
+    shell.type("\n")
+    pumpMain(
+      until: { FileManager.default.fileExists(atPath: written.path) }, timeout: 60,
+      "1MiB を超える制御シーケンスの途中になる")
+    shell.terminal.detach(lost)
+
+    let next = SilentReceiver()
+    shell.terminal.attach(next)
+    shell.type("\n")
+    pumpMain(until: { shell.reported.titles.contains("ended") }, "制御シーケンスが終わる")
+    shell.terminal.detach(next)
+
+    XCTAssertTrue(shell.text().contains("FIRST"), "画面を渡していない接続が切れた後: \(shell.text())")
   }
 
   func testFilesOpenedByTheHostDoNotReachTheShell() throws {

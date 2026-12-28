@@ -150,17 +150,16 @@ final class TabTerminalTests: OrbeTestCase {
     if !hasEnded { kill(pid, SIGKILL) }
   }
 
-  func testATabOpenedWithACommandClosesWhenTheCommandEndsInDarkAppearance() throws {
-    let wc = try openWindow(appearance: .darkAqua)
-    var isReloaded = false
-    wc.pendingConfigReload?.notify(queue: .main) { isReloaded = true }
-    pumpMain(until: { isReloaded }, "前提: 開いた直後の設定の再読み込みが済んでいる")
+  func testATabOpenedWithACommandClosesWhenTheCommandEndsInAnyAppearance() throws {
+    for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+      let wc = try openWindow(appearance: appearance)
 
-    let tab = try openTab(command: "/bin/sleep \(Self.secondsBeyondLaunchFailure)", in: wc)
+      let tab = try openTab(command: "/bin/sleep \(Self.secondsBeyondLaunchFailure)", in: wc)
 
-    pumpMain(
-      until: { wc.controlResolveTab(tab.id) == nil }, timeout: ControlProcess.tabSettleTimeout,
-      "コマンドが終了したタブが閉じる")
+      pumpMain(
+        until: { wc.controlResolveTab(tab.id) == nil }, timeout: ControlProcess.tabSettleTimeout,
+        "\(appearance.rawValue): コマンドが終了したタブが閉じる")
+    }
   }
 
   func testATabWhoseCommandEndedStaysUntilAKeyIsPressed() throws {
@@ -177,7 +176,7 @@ final class TabTerminalTests: OrbeTestCase {
     file: StaticString = #filePath, line: UInt = #line
   ) throws {
     try useUserConfig(setting)
-    let wc = try openWindow(appearance: .darkAqua)
+    let wc = try openWindow()
     let tab = try openTab(command: command, in: wc)
     pumpMain(
       until: { tab.screenText(scrollback: false).contains("Press any key") },

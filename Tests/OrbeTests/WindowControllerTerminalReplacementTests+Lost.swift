@@ -19,13 +19,17 @@ extension WindowControllerTerminalReplacementTests {
     _ = try wc.controlConfigSet(
       key: "agent-command-claude", value: "custom-claude", scope: "global", workspaceId: nil
     ).get()
-    _ = try wc.controlSpawn(workspaceId: nil, cwd: nil, command: "make watch", openedByJob: true)
-      .get()
+    for command in ["make watch", nil] {
+      _ = try wc.controlSpawn(
+        workspaceId: nil, cwd: nil, command: command, openedByJob: command != nil
+      ).get()
+    }
     let background = wc.workspaces[1].tabs[0]
     wc.mountTab(background, in: wc.workspaces[1])
     pumpMain(until: { terminals.allSatisfy { !$0.launches.isEmpty } }, "前提: どの端末も起動している")
-    let (agent, job) = (wc.current.tabs[0], wc.current.tabs[1])
-    setReportedState(agent, "working", sessionId: "s-1")
+    let (restored, job, opened) = (wc.current.tabs[0], wc.current.tabs[1], wc.current.tabs[2])
+    let agents = [(restored, "s-1"), (opened, "s-2")]
+    for (tab, sessionId) in agents { setReportedState(tab, "working", sessionId: sessionId) }
     terminal(of: job)?.onEvent?(.pwd("/private/tmp"))
     terminal(of: job)?.onEvent?(.title("make"))
     job.explicitTitle = "監視"
@@ -38,17 +42,20 @@ extension WindowControllerTerminalReplacementTests {
       until: { wc.current.tabs.allSatisfy { terminal(of: $0)?.isInWindow == true } },
       "前面の workspace の端末が開き直らない")
     XCTAssertEqual(wc.workspaces.map { $0.tabs.map(\.id) }, ids)
-    XCTAssertEqual(ended.map(\.ending), [.outOfWindow, .outOfWindow, .outOfWindow])
-    XCTAssertEqual(terminal(of: agent)?.launches.count, 1)
-    XCTAssertTrue(
-      try XCTUnwrap(terminal(of: agent)?.launches.first?.command).contains("s-1"), "会話を再開する")
+    XCTAssertEqual(ended.map(\.ending), Array(repeating: .outOfWindow, count: 4))
+    for (tab, sessionId) in agents {
+      XCTAssertEqual(terminal(of: tab)?.launches.count, 1)
+      XCTAssertTrue(
+        try XCTUnwrap(terminal(of: tab)?.launches.first?.command).contains(sessionId), "会話を再開する")
+      XCTAssertNil(
+        wc.sessionLog.lastEvent(sessionId: sessionId)?.closeOrigin, "会話の終わりを記録している")
+    }
     XCTAssertEqual(terminal(of: job)?.launches.map(\.command), [nil], "指定したコマンドは実行し直さない")
     XCTAssertEqual(terminal(of: job)?.launches.map(\.cwd), ["/private/tmp"])
     XCTAssertEqual(job.explicitTitle, "監視")
     XCTAssertEqual(job.reportedTitle, "")
     XCTAssertTrue(job.isJobTab)
     XCTAssertEqual(terminal(of: background)?.launches.count, 0, "背景の workspace は、選ぶまで起動しない")
-    XCTAssertNil(wc.sessionLog.lastEvent(sessionId: "s-1")?.closeOrigin, "会話の終わりを記録している")
   }
 
   func testLostTerminalsStartAgainOnlyAfterTheNextListArrives() throws {
@@ -133,6 +140,9 @@ extension WindowControllerTerminalReplacementTests {
     let front = try XCTUnwrap(wc.window.firstResponder as? TerminalStatusFront)
     front.keyDown(with: try key("a"))
     front.keyDown(with: try key("\r", isARepeat: true))
+    for modifier in [NSEvent.ModifierFlags.shift, .control, .option, .command] {
+      front.keyDown(with: try key("\r", modifier))
+    }
     XCTAssertEqual(terminal.recoveries, 0)
     front.keyDown(with: try key("\r"))
     XCTAssertEqual(terminal.recoveries, 1)
@@ -151,6 +161,25 @@ extension WindowControllerTerminalReplacementTests {
     terminal.status = .disconnected
     wc.window.firstResponder?.keyDown(with: try key("w", .command))
     pumpMain(until: { wc.current.tabs.count == 1 }, "⌘W でタブが閉じない")
+  }
+
+  func testTheSearchFieldHiddenByTheStatusReceivesNoKeys() throws {
+    let wc = try restore(tabCounts: [1], window: OrbeWindowFake())
+    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
+    let surface = try XCTUnwrap(wc.current.tabs[0].terminalBody?.surfaceView)
+    surface.perform(.find)
+    let bar = try XCTUnwrap(surface.searchBar)
+    pumpMain(until: { bar.fieldFocusRestorer() != nil }, "前提: 検索欄が入力を受けている")
+
+    terminals[0].status = .preparing
+
+    XCTAssertTrue(wc.window.firstResponder === surface, "見えない検索欄が、入力を受けたままになっている")
+    surface.perform(.find)
+    XCTAssertTrue(
+      holds(for: 0.2) { wc.window.firstResponder === surface }, "見えない検索欄へ、入力が移っている")
+    terminals[0].status = .available
+    surface.perform(.find)
+    pumpMain(until: { bar.fieldFocusRestorer() != nil }, "表示が消えた後の検索")
   }
 
   func testATerminalFailingWhileEnteringTheWindowShowsItsStatusAndReceivesKeysThere() throws {

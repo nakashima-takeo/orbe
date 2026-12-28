@@ -58,7 +58,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     return (hub, inquiry)
   }
 
-  func testAppDelegateQuitConfirmsOnceAndDefersOnlyWhenLiveHubExists() throws {
+  func testAppDelegateQuitConfirmsOnceAndWaitsForTheTerminalsAndHubsToEnd() throws {
     let convId = UUID()
     let terminals = TabTerminalsFake()
     let wc = try restoreWorkspaces(
