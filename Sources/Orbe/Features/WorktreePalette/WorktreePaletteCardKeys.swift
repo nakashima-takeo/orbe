@@ -42,7 +42,6 @@ enum WorktreePaletteCardKeys {
     case .downArrow: model.moveCategory(1)
     case .rightArrow: model.focusList()
     case .return where press.modifiers.isEmpty: model.focusList()
-    case .tab: model.cycleTarget()
     default: break
     }
     return .handled
@@ -74,8 +73,7 @@ enum WorktreePaletteCardKeys {
     case .return:
       if !press.isRepeat { model.confirmClean() }
     case .backtab: model.cycleCleanBranch()
-    case .tab: model.cycleTarget()
-    case .rightArrow, KeyEquivalent("o"): break
+    case .tab, .rightArrow, KeyEquivalent("o"): break
     default: return .ignored
     }
     return .handled

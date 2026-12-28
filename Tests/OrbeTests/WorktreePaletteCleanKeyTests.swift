@@ -59,6 +59,29 @@ final class WorktreePaletteCleanKeyTests: OrbeTestCase {
     XCTAssertEqual(model.clean.cursor, cursor, "行のカーソルは動いていない")
   }
 
+  func testTabCyclesTargetsOnlyWhereWorktreesCanOpenInTabs() {
+    for model in [
+      DesignSceneFixtures.worktreeCleanModel(),
+      DesignSceneFixtures.worktreeCleanRailModel(),
+      DesignSceneFixtures.worktreeCleanDeletingModel(),
+    ] {
+      model.chooseTarget(at: 1)
+      let pane = model.activePane
+      send(.tab, to: model)
+      XCTAssertEqual(model.selectedTargetIndex, 1)
+      XCTAssertEqual(model.activePane, pane)
+    }
+
+    let failed = DesignSceneFixtures.worktreeCleanFailureModel()
+    let list = DesignSceneFixtures.worktreePaletteModel()
+    for index in 1...list.targets.count {
+      send(.tab, to: failed)
+      XCTAssertEqual(WorktreePaletteFieldKeys.handle(KeyInput(.tab), model: list), .handled)
+      XCTAssertEqual(failed.selectedTargetIndex, index % failed.targets.count)
+      XCTAssertEqual(list.selectedTargetIndex, index % list.targets.count)
+    }
+  }
+
   func testDeletingAcceptsOnlyEscape() {
     let model = DesignSceneFixtures.worktreeCleanDeletingModel()
     var dismissed = 0
@@ -73,6 +96,9 @@ final class WorktreePaletteCleanKeyTests: OrbeTestCase {
 
     send(.escape, to: model)
     XCTAssertTrue(model.clean.runToken?.isCancelled == true)
+    XCTAssertEqual(model.clean.cancelState, .accepted)
+    send(.escape, to: model)
+    XCTAssertEqual(model.clean.cancelState, .accepted)
     XCTAssertEqual(dismissed, 0)
   }
 

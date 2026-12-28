@@ -19,6 +19,42 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     send(48, shift ? "\u{19}" : "\t", shift ? [.shift] : [], to: window)
   }
 
+  func testCleanShortcutsExecuteWhenTheFooterButtonsAreCollapsed() throws {
+    enableSwiftUIAccessibility()
+    let l10n = LocalizationStore(language: .ja)
+    for model in [
+      DesignSceneFixtures.worktreeCleanModel(),
+      DesignSceneFixtures.worktreeCleanMultiFailureModel(),
+    ] {
+      let selecting = model.clean.phase == .selecting
+      let width: CGFloat = selecting ? 240 : 388
+      let expected =
+        selecting
+        ? model.clean.requests().map(\.path)
+        : model.clean.failedIndices.compactMap { model.clean.run?.requests[$0].path }
+      let label =
+        selecting
+        ? WorktreeCleanFooterCenter.executeLabel(model: model.clean, l10n: l10n)
+        : l10n.string(.worktreeCleanRetryAll)
+      var executions: [[String]] = []
+      model.onCleanExecute = { requests, _ in executions.append(requests.map(\.path)) }
+      let card = WorktreePaletteCard(model: model, maxHeight: 580)
+        .frame(width: width)
+        .environment(\.localization, l10n)
+      let window = host(
+        NSHostingView(rootView: card), size: NSSize(width: width + 32, height: 580))
+      let nodes = try accessibilityNodes(in: window)
+      XCTAssertTrue(nodes.contains { $0.role == .staticText })
+      let buttons = nodes.filter { $0.role == .button }
+      XCTAssertFalse(
+        buttons.contains { $0.label?.contains(label) == true || $0.title?.contains(label) == true })
+      send(36, "\r", selecting ? .command : [], to: window)
+      XCTAssertFalse(expected.isEmpty)
+      XCTAssertEqual(executions, [expected])
+      XCTAssertEqual(model.clean.phase, .deleting)
+    }
+  }
+
   func testBasePickerFiltersInTheSameFieldAndReturnsWithThePickedBase() {
     let model = DesignSceneFixtures.worktreePaletteNewBranchModel()
     let window = mount(model)
