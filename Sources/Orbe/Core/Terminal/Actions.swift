@@ -17,7 +17,7 @@ extension Ghostty {
         return true
       }
       let event = TerminalEvent.title(String(cString: cstr))
-      let isFromOutput = action.tag == GHOSTTY_ACTION_SET_TITLE
+      let isFromOutput = action.tag == GHOSTTY_ACTION_SET_TITLE && !isHandlingInput(surf)
       DispatchQueue.main.async { [weak self] in
         guard let surface = self?.surface(for: surf) else { return }
         if isFromOutput { surface.reportFromOutput(event) } else { surface.onEvent?(event) }
@@ -75,6 +75,11 @@ extension Ghostty {
     default:
       return false
     }
+  }
+
+  // キー割り当て set_surface_title によるタイトルは打鍵の処理の中で、出力によるタイトルは ghostty_app_tick の中で届く。
+  private func isHandlingInput(_ surface: ghostty_surface_t) -> Bool {
+    Thread.isMainThread && self.surface(for: surface)?.isHandlingInput == true
   }
 
   private func handleSearchCount(_ action: ghostty_action_s, target: ghostty_target_s) -> Bool {

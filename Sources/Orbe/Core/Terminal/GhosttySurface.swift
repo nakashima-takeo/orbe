@@ -6,6 +6,7 @@ final class GhosttySurface {
   private(set) var ptr: ghostty_surface_t?
   let view: SurfaceView
   private let screen: HostScreen?
+  private(set) var isHandlingInput = false
   var onEvent: ((TerminalEvent) -> Void)?
 
   static func from(_ userdata: UnsafeMutableRawPointer) -> GhosttySurface {
@@ -86,6 +87,8 @@ final class GhosttySurface {
 
   func send(_ input: SurfaceKeyInput, action: ghostty_input_action_e, composing: Bool) {
     guard let ptr else { return }
+    isHandlingInput = true
+    defer { isHandlingInput = false }
     var key = ghostty_input_key_s()
     key.action = action
     key.mods = input.mods
@@ -121,6 +124,8 @@ final class GhosttySurface {
 
   func performBinding(_ action: String) {
     guard let ptr else { return }
+    isHandlingInput = true
+    defer { isHandlingInput = false }
     action.withCString { _ = ghostty_surface_binding_action(ptr, $0, UInt(action.utf8.count)) }
   }
 
