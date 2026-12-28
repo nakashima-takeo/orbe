@@ -59,12 +59,12 @@ struct HostSwap {
       let unreadable = try unreadableTerminals(
         in: file, of: handover, at: trial.paths, until: deadline)
       if unreadable.isEmpty {
-        try trial.finish()
+        let triedIdentity = try trial.finish()
         try file.seek(toOffset: 0)
         try executable.replaceThisProcess(
           TerminalHostLaunch(
             paths: server.instance.paths, mode: .resume(handover: file.fileDescriptor)),
-          passing: [file.fileDescriptor] + handover.descriptors)
+          passing: [file.fileDescriptor] + handover.descriptors, expecting: triedIdentity)
       }
       for index in stopped.indices {
         guard let id = stopped[index].handover?.id, unreadable.contains(id) else { continue }
