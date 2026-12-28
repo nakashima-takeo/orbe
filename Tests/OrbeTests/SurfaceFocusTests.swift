@@ -14,6 +14,11 @@ final class SurfaceFocusTests: OrbeTestCase {
     XCTAssertEqual(
       stream.next(bytes: expected.count / 2, file: file, line: line), expected, message,
       file: file, line: line)
+    let marker = "!"
+    stream.surface.pasteText(marker)
+    XCTAssertEqual(
+      stream.next(bytes: 1, file: file, line: line), TtyDumpStream.hex(marker),
+      "期待した受信データの直後に目印が必要です。", file: file, line: line)
   }
 
   func testTerminalHasFocusOnlyWhileFirstResponderOfTheKeyWindow() throws {
