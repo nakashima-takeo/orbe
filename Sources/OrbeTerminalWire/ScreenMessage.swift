@@ -16,6 +16,7 @@ public enum ScreenMessage: Equatable, Sendable {
   case listTerminals
   case stopHost
   case swapHost(executable: String)
+  case screenShown
   case keep(Data)
 
   // 一覧の 1 通に base64 で入るので、1 通の上限より小さくする。
@@ -64,6 +65,7 @@ extension ScreenMessage {
     case listTerminals = 12
     case stopHost = 13
     case swapHost = 14
+    case screenShown = 15
     case keep = 16
   }
 
@@ -90,6 +92,7 @@ extension ScreenMessage {
     case .stopHost: [Frame(kind: Kind.stopHost.rawValue, payload: [])]
     case .swapHost(let executable):
       [Self.frame(.swapHost, WireSwapRequest(executable: executable))]
+    case .screenShown: [Frame(kind: Kind.screenShown.rawValue, payload: [])]
     case .keep(let value): [Frame(kind: Kind.keep.rawValue, payload: Array(value))]
     }
   }
@@ -121,6 +124,7 @@ extension ScreenMessage {
       case .listTerminals: .listTerminals
       case .stopHost: .stopHost
       case .swapHost: content(WireSwapRequest.self).map { .swapHost(executable: $0.executable) }
+      case .screenShown: .screenShown
       case .keep: frame.payload.count <= Self.keptLimit ? .keep(Data(frame.payload)) : nil
       case nil: nil
       }
