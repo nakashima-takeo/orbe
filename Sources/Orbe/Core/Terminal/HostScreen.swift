@@ -12,16 +12,19 @@ final class HostScreen {
   }
 
   let connection: HostTerminalConnection
-  private let arguments: [[UInt8]]
+  var onRestore: (() -> Void)?
   private let staysOpenAfterExit: Bool
   private var surface: GhosttySurface?
   private var snapshot: [UInt8] = []
   private var isReadingPassword = false
   private let lock = NSLock()
+  private var arguments: [[UInt8]]
   private var stage = Stage.awaitingAttach
+  private var awaitsSize = true
   private var size: TerminalSize?
   private var hasResizedSinceRequest = false
   private var acceptsInput = true
+  private var hasEnded = false
 
   init(
     _ connection: HostTerminalConnection, arguments: [[UInt8]], staysOpenAfterExit: Bool
@@ -31,11 +34,16 @@ final class HostScreen {
     self.staysOpenAfterExit = staysOpenAfterExit
   }
 
-  func start(_ surface: GhosttySurface) {
+  func start(_ surface: GhosttySurface, awaitsSize: Bool = true) {
     self.surface = surface
+    lock.withLock { self.awaitsSize = awaitsSize }
     connection.startScreen { [self] in receive($0) }
   }
 
+  // surface が終了を知るより前に true になる。
+  var hasShellEnded: Bool { lock.withLock { hasEnded } }
+
+  func setArguments(_ arguments: [[UInt8]]) { lock.withLock { self.arguments = arguments } }
   func setAcceptsInput(_ accepts: Bool) { lock.withLock { acceptsInput = accepts } }
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
@@ -65,8 +73,8 @@ final class HostScreen {
   // 起動の応答より前の大きさは伝えない。伝えると、シェルが起動した直後に、古い大きさで描き直す。
   private func requestFirstScreen() {
     lock.withLock {
-      guard stage == .awaitingAttach else { return }
-      if size == nil { stage = .awaitingSize } else { requestScreen() }
+      guard stage != .stopped else { return }
+      if size == nil, awaitsSize { stage = .awaitingSize } else { requestScreen() }
     }
   }
 
@@ -84,7 +92,13 @@ final class HostScreen {
       isReadingPassword = state.isReadingPassword
     case .snapshot(let bytes): snapshot += bytes
     case .screenEnd:
-      if snapshot.isEmpty { requestAgainIfResized() } else { restore(surface) }
+      let isSnapshot = !snapshot.isEmpty
+      if !isSnapshot { requestAgainOnceSized() }
+      if isSnapshot ? restore(surface) : isShownInItsSize {
+        DispatchQueue.main.async { [weak self] in self?.onRestore?() }
+      } else {
+        requestScreenAgain()
+      }
       // VT 形式の書き出しの先頭にある端末の初期化は、surface のこの状態も消す。
       ghostty_surface_set_password_input(surface, isReadingPassword)
     case .output(let bytes):
@@ -95,22 +109,27 @@ final class HostScreen {
     case .passwordInput(let isReading): ghostty_surface_set_password_input(surface, isReading)
     case .exited(let exit): finish(surface, with: exit)
     case .attached: requestFirstScreen()
-    case .hello, .unsupported, .refused, .title, .workingDirectory, .swapRefused: break
+    case .hello, .unsupported, .refused, .title, .workingDirectory, .text, .textEnd,
+      .listedTerminal, .terminalListEnd, .swapRefused, .atPrompt:
+      break
     }
   }
 
-  private func restore(_ surface: ghostty_surface_t) {
-    let isRestored = snapshot.withUnsafeBytes {
+  private func restore(_ surface: ghostty_surface_t) -> Bool {
+    defer { snapshot = [] }
+    return snapshot.withUnsafeBytes {
       ghostty_surface_restore_snapshot(
         surface, $0.bindMemory(to: CChar.self).baseAddress, UInt($0.count))
     }
-    snapshot = []
-    if !isRestored { requestScreenAgain() }
   }
 
   // VT 形式の書き出しは、端末ホストと違う大きさの surface が読むと、行とカーソルの位置がずれる。
-  private func requestAgainIfResized() {
-    if lock.withLock({ hasResizedSinceRequest }) { requestScreenAgain() }
+  private var isShownInItsSize: Bool { lock.withLock { !hasResizedSinceRequest } }
+
+  private func requestAgainOnceSized() {
+    lock.withLock {
+      if stage == .requested, size == nil { stage = .awaitingSize }
+    }
   }
 
   private func requestScreenAgain() {
@@ -120,7 +139,8 @@ final class HostScreen {
   }
 
   private func finish(_ surface: ghostty_surface_t, with exit: ShellExit) {
-    let copies = arguments.map { argument in
+    lock.withLock { hasEnded = true }
+    let copies = lock.withLock { arguments }.map { argument in
       (argument + [0]).withUnsafeBytes { strdup($0.bindMemory(to: CChar.self).baseAddress!) }
     }
     defer { copies.forEach { free($0) } }

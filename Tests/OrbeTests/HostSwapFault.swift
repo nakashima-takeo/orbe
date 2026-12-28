@@ -2,70 +2,92 @@ import Foundation
 
 // 端末ホストの代わりに起動し、試しの途中で不具合を起こす版。
 struct HostSwapFault {
-  private static let behavior = """
-    import json, os, socket, stat, sys, time
-    arguments = dict(zip(sys.argv[1::2], sys.argv[2::2]))
-    running = os.path.dirname(sys.argv[0])
-    lock = os.stat(running + "/terminal-host.lock")
-    def record(content):
-      with open(sys.argv[0] + ".tried", "a") as tried: print(json.dumps(content), file=tried)
-    def is_taken(file):
-      try: status = os.fstat(file)
-      except OSError: return False
-      return os.isatty(file) or stat.S_ISSOCK(status.st_mode) or os.path.samestat(status, lock)
-    taken = [file for file in map(int, os.listdir("/dev/fd")) if is_taken(file)]
-    if taken: record({"本物のロック・ソケット・PTY": str(taken)})
-    if os.path.samefile(arguments["--state-dir"], running): record({"本物の state ディレクトリ": running})
-    if "--check" not in arguments:
-      if fault == "launch": sys.exit(1)
-      executable = sys.argv[0] + ".hash"
-      if fault == "replaced":
-        os.rename(running + "/later", sys.argv[0])
-        executable = running + "/later.hash"
-      if fault == "replacedAfterTrial":
+  // 起動の遅い言語で書くと、混んだ Mac では、続けて起動する 3 回の読み取りが、入れ替えの期限に収まりにくい。
+  private static let behavior = #"""
+    use strict;
+    use warnings;
+    use utf8;
+    use Fcntl ":mode";
+    use JSON::PP;
+    use POSIX ();
+    use Socket;
+    use Time::HiRes qw(sleep time);
+    my %arguments = @ARGV;
+    my $directory = $arguments{"--state-dir"};
+    my ($running) = $0 =~ m{(.*)/};
+    sub identity { join " ", @_[0, 1] }
+    sub record {
+      open my $tried, ">>", "$0.tried" or die;
+      print $tried encode_json($_[0]), "\n";
+    }
+    my $lock = identity(stat "$running/terminal-host.lock");
+    sub is_taken {
+      my @status = POSIX::fstat($_[0]) or return 0;
+      return POSIX::isatty($_[0]) || S_ISSOCK($status[2]) || identity(@status) eq $lock;
+    }
+    opendir my $files, "/dev/fd" or die;
+    my @taken = grep { is_taken($_) } readdir $files;
+    record({"本物のロック・ソケット・PTY" => "@taken"}) if @taken;
+    record({"本物の state ディレクトリ" => $running})
+      if identity(stat $directory) eq identity(stat $running);
+    if (!$arguments{"--check"}) {
+      exit 1 if $fault eq "launch";
+      my $executable = "$0.hash";
+      my $alive;
+      if ($fault eq "replaced") {
+        rename "$running/later", $0 or die;
+        $executable = "$running/later.hash";
+      }
+      if ($fault eq "replacedAfterTrial") {
         # 試しの後始末が終わる前に置き換わるよう、消すのに 1 秒ほどかかるフォルダーにする。
-        filled = time.monotonic() + 1
-        while time.monotonic() < filled: os.mkdir(f"{arguments['--state-dir']}/{time.monotonic_ns()}")
-        ended, alive = os.pipe()
-        if os.fork() == 0:
-          os.close(alive)
-          os.read(ended, 1)
-          os.rename(running + "/later", sys.argv[0])
-          os._exit(0)
-      listener = socket.socket(socket.AF_UNIX)
-      listener.bind(arguments["--state-dir"] + "/host.sock")
-      listener.listen()
-      peer, _ = listener.accept()
-      hash = open(executable).read() if os.path.exists(executable) else None
-      greeting = json.dumps({"ghosttyCommit": commit, "executable": hash}).encode()
-      peer.sendall(bytes([129]) + len(greeting).to_bytes(4, "little") + greeting)
-      if fault == "greeted": time.sleep(0.1)
-      else: peer.recv(1)
-      sys.exit()
-    handover = os.pread(int(arguments["--handover"]), 1 << 26, 0)
-    length = int.from_bytes(handover[:8], "little")
-    terminals = json.loads(handover[8:8 + length])["terminals"]
-    screens = {t["terminal"]: t.get("screen", {}).get("encoding", "none") for t in terminals}
-    record(screens)
-    report = open(int(arguments["--check"]), "w", buffering=1)
-    if fault == "handover": sys.exit(1)
-    if fault == "orphan":
-      if os.fork() == 0:
-        for _ in range(1200):
-          if not os.path.exists(os.path.dirname(sys.argv[0]) + "/gate"): time.sleep(0.1)
-      os._exit(1)
-    if fault == "unknown":
-      print("begin 99", file=report)
-      sys.exit(1)
-    kibibytes = {"verbose": 256, "excessive": 2048}.get(fault, 0)
-    print(("-" * 1023 + "\\n") * kibibytes, file=report)
-    is_unreadable = kibibytes > 0 or fault == "terminal"
-    for terminal in screens:
-      print("begin", terminal, file=report)
-      if is_unreadable and terminal == 1: continue
-      print("end", terminal, file=report)
-    sys.exit(is_unreadable)
-    """
+        my ($filled, $made) = (time() + 1, 0);
+        while (time() < $filled) { mkdir "$directory/" . $made++ or die }
+        pipe my $ended, $alive or die;
+        if (!fork) {
+          close $alive;
+          sysread $ended, my $end, 1;
+          rename "$running/later", $0;
+          exit;
+        }
+      }
+      socket my $listener, PF_UNIX, SOCK_STREAM, 0 or die;
+      bind $listener, pack_sockaddr_un("$directory/host.sock") or die;
+      listen $listener, 1 or die;
+      accept my $peer, $listener or die;
+      my $hash;
+      if (open my $saved, "<", $executable) { $hash = <$saved> }
+      my $greeting = encode_json({ghosttyCommit => $commit, executable => $hash});
+      syswrite $peer, pack("CV", 129, length $greeting) . $greeting;
+      if ($fault eq "greeted") { sleep 0.1 } else { sysread $peer, my $end, 1 }
+      exit;
+    }
+    open my $handover, "<&=", $arguments{"--handover"} or die;
+    seek $handover, 0, 0;
+    read $handover, my $length, 8;
+    read $handover, my $header, unpack("Q<", $length);
+    my %screens = map { $_->{terminal} => $_->{screen}{encoding} // "none" }
+      @{decode_json($header)->{terminals}};
+    record(\%screens);
+    open my $report, ">&=", $arguments{"--check"} or die;
+    $report->autoflush;
+    exit 1 if $fault eq "handover";
+    if ($fault eq "orphan") {
+      if (!fork) { for (1..1200) { sleep 0.1 if !-e "$running/gate" } }
+      exit 1;
+    }
+    if ($fault eq "unknown") {
+      print $report "begin 99\n";
+      exit 1;
+    }
+    my $kibibytes = {verbose => 256, excessive => 2048}->{$fault} // 0;
+    print $report (("-" x 1023 . "\n") x $kibibytes);
+    my $is_unreadable = $kibibytes > 0 || $fault eq "terminal";
+    for my $terminal (keys %screens) {
+      print $report "begin $terminal\n";
+      print $report "end $terminal\n" if !$is_unreadable || $terminal != 1;
+    }
+    exit($is_unreadable ? 1 : 0);
+    """#
 
   let name: String
   let tried: [[String: String]]
@@ -81,8 +103,8 @@ struct HostSwapFault {
 
   func write(to file: URL) throws -> URL {
     let script = """
-      #!/usr/bin/python3
-      commit, fault = "\(commit)", "\(place)"
+      #!/usr/bin/perl
+      my ($commit, $fault) = ("\(commit)", "\(place)");
       \(Self.behavior)
       """
     try script.write(to: file, atomically: true, encoding: .utf8)

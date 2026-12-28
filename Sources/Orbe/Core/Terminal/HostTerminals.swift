@@ -18,10 +18,11 @@ final class HostTerminals: TabTerminals {
 
   private static let retryInterval = DispatchTimeInterval.milliseconds(100)
 
+  var onListed: (([RunningTerminal]) -> Void)?
   var onLost: ((_ showsNotice: Bool) -> Void)?
   let responseLimit: DispatchTimeInterval
   private(set) var settings = Ghostty.shared.hostSettings
-  private(set) var hostState = HostState.connecting(isUnresponsive: false) {
+  private(set) var hostState: HostState {
     didSet { if hostState != oldValue { terminals.forEach { $0.updateStatus() } } }
   }
 
@@ -36,10 +37,12 @@ final class HostTerminals: TabTerminals {
 
   init(
     _ paths: TerminalHostPaths, link: TerminalHostLink,
+    hostState: HostState = .connecting(isUnresponsive: false),
     responseLimit: DispatchTimeInterval = .seconds(10), repeatLimit: Duration = .seconds(60)
   ) {
     self.paths = paths
     self.link = link
+    self.hostState = hostState
     self.responseLimit = responseLimit
     self.repeatLimit = repeatLimit
     settingsObserver = NotificationCenter.default.addObserver(
@@ -53,13 +56,32 @@ final class HostTerminals: TabTerminals {
 
   deinit { settingsObserver.map(NotificationCenter.default.removeObserver) }
 
-  var needsConfirmQuit: Bool { terminals.contains(where: \.needsConfirmQuit) }
-  var hasRunningShells: Bool { terminals.contains(where: \.hasRunningShell) }
+  var isListing: Bool {
+    if case .connecting = hostState { true } else { false }
+  }
+
+  var needsConfirmQuit: Bool {
+    (awaitsRemainingHost && settings.closeConfirmation != .never)
+      || terminals.contains(where: \.needsConfirmQuit)
+  }
+  var hasRunningShells: Bool {
+    awaitsRemainingHost || terminals.contains(where: \.hasRunningShell)
+  }
   var terminals: [HostTerminal] { members.compactMap(\.terminal) }
 
-  func start(stoppingRemainingHost: Bool) {
-    reachHost(isReopening: false, stoppingCurrent: stoppingRemainingHost)
+  var canReachHost: Bool {
+    switch hostState {
+    case .connecting, .connected: true
+    case .stopped, .launchFailed, .ended: false
+    }
   }
+
+  // 前から動いている端末ホストの一覧が届くまでは、動いているシェルがあるか分からない。
+  private var awaitsRemainingHost: Bool {
+    isListing && MainActor.assumeIsolated { link.mayReachRemainingHost }
+  }
+
+  func start() { reachHost(isReopening: false, stoppingCurrent: false) }
 
   func makeTerminal(for tabId: Int) -> any TabTerminal {
     let terminal = HostTerminal(TerminalID(tabId), in: self)
@@ -101,10 +123,12 @@ final class HostTerminals: TabTerminals {
   }
 
   // すぐに閉じると、ソケットが詰まっているときに停止が届かないので、終了か切断が届くまで接続を保つ。
-  func stopShell(over connection: HostTerminalConnection) {
+  func stopShell(_ id: TerminalID, over connection: HostTerminalConnection) {
     stopping.append(connection)
     connection.onEvent = { [weak self, weak connection] event in
-      if event.isLast { self?.stopping.removeAll { $0 === connection } }
+      guard let self, event.isLast else { return }
+      stopping.removeAll { $0 === connection }
+      if event == .disconnected { retryLater { [weak self] in self?.stopShell(id) } }
     }
     connection.stop()
   }
@@ -113,7 +137,7 @@ final class HostTerminals: TabTerminals {
     guard let socket = openSocket(orRetry: { [weak self] in self?.stopShell(id) }) else { return }
     let connection = HostTerminalConnection()
     connection.open(id, settings: settings.whileRunning, isVisible: false, over: socket)
-    stopShell(over: connection)
+    stopShell(id, over: connection)
   }
 
   private func reachHost(isReopening: Bool, stoppingCurrent: Bool) {
@@ -121,9 +145,12 @@ final class HostTerminals: TabTerminals {
     let attempt = attempt
     hostState = .connecting(isUnresponsive: false)
     Task { @MainActor [weak self, link] in
-      if stoppingCurrent { await link.stopHost() }
       guard self?.attempt == attempt else { return }
-      let result: Result<Void, any Error>
+      if stoppingCurrent {
+        await link.stopHost()
+        guard self?.attempt == attempt else { return }
+      }
+      let result: Result<[RunningTerminal], any Error>
       do {
         result = .success(try await link.connect())
       } catch {
@@ -131,15 +158,20 @@ final class HostTerminals: TabTerminals {
       }
       guard let self, self.attempt == attempt else { return }
       switch result {
-      case .success:
+      case .success(let running):
         if isReopening { reopenedAt = SuspendingClock.now }
-        hostState = .connected
-        terminals.forEach { $0.requestLaunch() }
+        finishConnecting(as: .connected, running)
       case .failure(let failure as TerminalHostLink.ConnectFailure):
-        hostState = .launchFailed(reason(of: failure))
+        finishConnecting(as: .launchFailed(reason(of: failure)))
       case .failure: break
       }
     }
+  }
+
+  private func finishConnecting(as state: HostState, _ running: [RunningTerminal] = []) {
+    hostState = state
+    onListed?(running)
+    terminals.forEach { $0.connect() }
   }
 
   private func reason(

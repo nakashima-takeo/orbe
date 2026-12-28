@@ -23,7 +23,7 @@ final class ChromeStatusRowTests: OrbeTestCase {
   }
 
   func testTitlebarIsNotShown() {
-    let wc = WindowController()
+    let wc = WindowController(terminals: TabTerminalsFake())
     XCTAssertEqual(wc.window.titleVisibility, .hidden, "タイトル文字列は描画されない")
     XCTAssertTrue(wc.window.titlebarAppearsTransparent, "タイトルバー背景は透明")
     XCTAssertTrue(
@@ -35,7 +35,7 @@ final class ChromeStatusRowTests: OrbeTestCase {
   }
 
   func testChromeRowIsVisibleEvenWithSingleTab() throws {
-    let wc = WindowController()
+    let wc = WindowController(terminals: TabTerminalsFake())
     let host = try rootHost(wc)
     host.layoutSubtreeIfNeeded()
 
@@ -51,7 +51,7 @@ final class ChromeStatusRowTests: OrbeTestCase {
   }
 
   func testWorkspaceNameTabsAndCwdCohabitTheRow() throws {
-    let wc = WindowController()
+    let wc = WindowController(terminals: TabTerminalsFake())
     _ = try rootHost(wc)
 
     wc.flushChrome()
@@ -71,7 +71,7 @@ final class ChromeStatusRowTests: OrbeTestCase {
   }
 
   func testRowWorkspaceNameFollowsActiveWorkspace() throws {
-    let wc = WindowController()
+    let wc = WindowController(terminals: TabTerminalsFake())
     wc.createWorkspace(name: "infra", rootPath: "/tmp/ws-infra")
     wc.flushChrome()
     XCTAssertEqual(wc.statusModel.workspace, "infra", "切替後の workspace 名が chrome に出る")
@@ -89,7 +89,7 @@ final class ChromeStatusRowTests: OrbeTestCase {
         workspaces: [
           WorkspaceState(name: "mixed", rootPath: "/tmp", activeTab: 0, tabs: [tab, tab])
         ]))
-    let wc = WindowController()
+    let wc = WindowController(terminals: TabTerminalsFake())
     XCTAssertEqual(wc.current.tabs.map(\.activated), [true, false], "hidden mount の最初の queue 前")
     let live = try XCTUnwrap(wc.current.tabs[0])
     let dormant = try XCTUnwrap(wc.current.tabs[1])

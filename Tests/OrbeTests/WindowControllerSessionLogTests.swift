@@ -13,7 +13,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
       version: WorkspacePersistence.version, activeWorkspace: activeWorkspace,
       workspaces: workspaces)
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    return WindowController()
+    return WindowController(terminals: TabTerminalsFake())
   }
 
   private func plain(_ name: String, rootPath: String = "/tmp", tabs: Int = 1) -> WorkspaceState {
@@ -95,6 +95,21 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
     wc.closeTab(tab, origin: .gesture)
     XCTAssertEqual(try fileEvents().count, 2, "終わった同一性のタブを閉じても行は増えない")
     XCTAssertEqual(try fileEvents().last?.closeReason, "clear", "hook の reason が載る")
+  }
+
+  @MainActor func testANewConversationIsSavedWithoutAnyOtherChange() throws {
+    let wc = try restore([plain("main")])
+    XCTAssertTrue(wc.flushSave())
+    var deadline: (@MainActor () -> Void)?
+    wc.saveDelay.schedule = { _, fire in deadline = fire }
+
+    wc.controlReportAgent(
+      tab: try XCTUnwrap(wc.current.tabs.first),
+      report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
+
+    try XCTUnwrap(deadline, "保存が予約されていない")()
+    XCTAssertEqual(
+      WorkspacePersistence.load()?.workspaces.first?.tabs.first?.agent?.sessionId, "s-1")
   }
 
   func testRestoringDormantTicketsWritesNothingUntilTheyWake() throws {

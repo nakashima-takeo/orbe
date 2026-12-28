@@ -1,19 +1,29 @@
 import Foundation
+import OrbeTerminalWire
 
 @testable import Orbe
 
 final class TabTerminalsFake: TabTerminals {
+  var isListing = false
+  var onListed: (([RunningTerminal]) -> Void)?
   var onLost: ((_ showsNotice: Bool) -> Void)?
   var needsConfirmQuit = false
   var stopping: @MainActor () async -> Void = {}
   var statusOnEnteringWindow: TerminalStatus?
+  var showsScreen = false
   private(set) var made: [TabTerminalFake] = []
 
   func makeTerminal(for tabId: Int) -> any TabTerminal {
     let terminal = TabTerminalFake(tabId: tabId)
     terminal.statusOnEnteringWindow = statusOnEnteringWindow
+    terminal.showsScreen = showsScreen
     made.append(terminal)
     return terminal
+  }
+
+  func finishListing(_ running: [RunningTerminal] = []) {
+    isListing = false
+    onListed?(running)
   }
 
   func stopAll() async { await stopping() }
@@ -40,17 +50,25 @@ final class TabTerminalFake: TabTerminal {
   let acceptsInput = true
   private(set) var inputs: [Input] = []
   private(set) var launches: [TerminalLaunch] = []
+  private(set) var reconnections: [RunningTerminal] = []
+  private(set) var kept: Data?
   private(set) var recoveries = 0
   var statusAfterRecovery: TerminalStatus?
   var statusOnEnteringWindow: TerminalStatus?
+  var showsScreen = false
   private(set) var ending: Ending?
-  private weak var view: SurfaceView?
+  private(set) weak var view: SurfaceView?
+  private var surface: GhosttySurface?
 
   var isInWindow: Bool { view?.window != nil }
 
   init(tabId: Int = TestTabIds.next()) { self.tabId = tabId }
 
   func start(_ launch: TerminalLaunch) { launches.append(launch) }
+
+  func reconnect(to terminal: RunningTerminal) { reconnections.append(terminal) }
+
+  func keep(_ value: Data) { kept = value }
 
   func paste(_ text: String) { inputs.append(.text(text)) }
 
@@ -63,7 +81,11 @@ final class TabTerminalFake: TabTerminal {
   func makeSurface(in view: SurfaceView) -> GhosttySurface? {
     self.view = view
     if let statusOnEnteringWindow { status = statusOnEnteringWindow }
-    return nil
+    if showsScreen {
+      surface = GhosttySurface(
+        HostScreen(HostTerminalConnection(), arguments: [], staysOpenAfterExit: false), in: view)
+    }
+    return surface
   }
 
   func recover() {
@@ -71,5 +93,8 @@ final class TabTerminalFake: TabTerminal {
     if let statusAfterRecovery { status = statusAfterRecovery }
   }
 
-  func close() { ending = isInWindow ? .inWindow : .outOfWindow }
+  func close() {
+    ending = isInWindow ? .inWindow : .outOfWindow
+    surface = nil
+  }
 }

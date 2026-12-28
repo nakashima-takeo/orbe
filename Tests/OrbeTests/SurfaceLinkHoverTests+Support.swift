@@ -75,7 +75,9 @@ extension SurfaceLinkHoverTests {
 
     let window = OrbeWindowFake()
     window.setContentSize(NSSize(width: 800, height: 500))
-    let controller = WindowController(window: window)
+    let terminals = TabTerminalsFake()
+    terminals.showsScreen = true
+    let controller = WindowController(window: window, terminals: terminals)
     holdUntilTestEnds(window)
     addTeardownBlock {
       MainActor.assumeIsolated {
@@ -84,6 +86,7 @@ extension SurfaceLinkHoverTests {
           window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
         }
         _ = controller
+        terminals.made.forEach { $0.close() }
       }
     }
     window.isKey = true

@@ -24,6 +24,13 @@ final class TabIdSequence {
     return last
   }
 
+  func skip(past ids: [Int]) {
+    let highest = ids.filter(Self.validIds.contains).max() ?? 0
+    guard last < highest else { return }
+    last = highest
+    record()
+  }
+
   private static func recordedLast(in file: URL?) -> Int? {
     guard let file, let data = try? Data(contentsOf: file),
       let record = try? JSONDecoder().decode(Record.self, from: data),

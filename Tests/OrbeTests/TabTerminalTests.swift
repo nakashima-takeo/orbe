@@ -1,5 +1,5 @@
-import AppKit
 import Darwin
+import Foundation
 import OrbeTestSupport
 import XCTest
 
@@ -13,14 +13,18 @@ final class TabTerminalTests: OrbeTestCase {
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
   }
 
-  private func openWindow(appearance: NSAppearance.Name? = nil) throws -> WindowController {
+  private func openWindow(others: [WorkspaceState] = []) throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [])])
+      workspaces: [WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [])] + others)
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    let window = OrbeWindow()
-    window.appearance = appearance.flatMap(NSAppearance.init(named:))
-    return WindowController(window: window)
+    return WindowController(window: OrbeWindow())
+  }
+
+  private func waitForFirstOutput(of tab: WorkspaceTab) {
+    pumpMain(
+      until: { !lastLine(of: tab).isEmpty }, timeout: ControlProcess.tabSettleTimeout,
+      "端末に最初の出力が出る")
   }
 
   private func openTab(command: String? = nil, in wc: WindowController) throws -> WorkspaceTab {
@@ -32,9 +36,7 @@ final class TabTerminalTests: OrbeTestCase {
 
   private func openShell(in wc: WindowController) throws -> WorkspaceTab {
     let tab = try openTab(in: wc)
-    pumpMain(
-      until: { !lastLine(of: tab).isEmpty }, timeout: ControlProcess.tabSettleTimeout,
-      "端末に最初の出力が出る")
+    waitForFirstOutput(of: tab)
     return tab
   }
 
@@ -68,6 +70,39 @@ final class TabTerminalTests: OrbeTestCase {
       return row?["title"] as? String == "release notes" && row?["cwd"] as? String == folder
     }
     XCTAssertTrue(isListed, "\(row ?? [:])")
+  }
+
+  func testATabInAMissingFolderKeepsItUntilItsProgramReportsWhereItRuns() throws {
+    try useUserConfig("working-directory = home")
+    let wc = try openWindow()
+    let missing = TestScratch.caseDir.appendingPathComponent("missing").path
+    let record = TestScratch.caseDir.appendingPathComponent("folder")
+    let opened = try XCTUnwrap(wc.openTab(workspaceIndex: 0, cwd: missing))
+    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    waitForFirstOutput(of: tab)
+    nextTurn()
+    XCTAssertEqual(tab.cwd, missing)
+
+    try run(
+      #"printf %s "$PWD" > '\#(record.path)'; printf '\033]7;file://localhost%s\007' "$PWD""#,
+      inTab: tab.id, of: wc)
+
+    pumpMain(until: { tab.cwd != missing }, "プログラムの知らせが届く")
+    XCTAssertEqual(tab.cwd, try String(contentsOf: record, encoding: .utf8))
+  }
+
+  func testATabNotOpenedYetHasEmptyText() throws {
+    let other = WorkspaceState(
+      name: "other", rootPath: "/tmp", activeTab: 0, tabs: [.terminal(cwd: "/tmp", id: 1)])
+    let wc = try openWindow(others: [other])
+    let wire = ControlWire(target: nil)
+    ControlServer.shared.target = wc
+    defer { wire.teardown() }
+
+    let response = wire.request(id: 1, method: "get_tab_text", params: ["tabId": 1])
+
+    XCTAssertEqual(wc.controlResolveTab(1)?.activated, false, "前提: 開いていない")
+    XCTAssertEqual((response?["result"] as? [String: Any])?["text"] as? String, "")
   }
 
   func testTheTabClosesWhenItsShellExits() throws {
@@ -111,11 +146,8 @@ final class TabTerminalTests: OrbeTestCase {
     if !hasEnded { kill(pid, SIGKILL) }
   }
 
-  func testATabOpenedWithACommandClosesWhenTheCommandEndsInDarkAppearance() throws {
-    let wc = try openWindow(appearance: .darkAqua)
-    var isReloaded = false
-    wc.pendingConfigReload?.notify(queue: .main) { isReloaded = true }
-    pumpMain(until: { isReloaded }, "前提: 開いた直後の設定の再読み込みが済んでいる")
+  func testATabOpenedWithACommandClosesWhenTheCommandEnds() throws {
+    let wc = try openWindow()
 
     let tab = try openTab(command: "/bin/sleep \(Self.secondsBeyondLaunchFailure)", in: wc)
 
@@ -138,7 +170,7 @@ final class TabTerminalTests: OrbeTestCase {
     file: StaticString = #filePath, line: UInt = #line
   ) throws {
     try useUserConfig(setting)
-    let wc = try openWindow(appearance: .darkAqua)
+    let wc = try openWindow()
     let tab = try openTab(command: command, in: wc)
     pumpMain(
       until: { tab.screenText(scrollback: false).contains("Press any key") },

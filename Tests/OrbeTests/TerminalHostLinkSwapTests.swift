@@ -15,16 +15,25 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
     case silence
   }
 
+  private enum Reply: CaseIterable {
+    case greeting
+    case swapAnswer
+    case terminalList
+  }
+
   private final class StandInHost {
     private(set) var requests: [String] = []
     private let running: String?
     private let answer: Answer
+    private var withheld: Reply?
+    private var sendWithheld: (() -> Void)?
     private let listening: DispatchSourceRead
     private var connections: [FramedConnection] = []
 
-    init(at socket: String, running: String?, answer: Answer) throws {
+    init(at socket: String, running: String?, answer: Answer, withholding withheld: Reply?) throws {
       self.running = running
       self.answer = answer
+      self.withheld = withheld
       let listener = try UnixSocket.listen(at: socket)
       listening = DispatchSource.makeReadSource(fileDescriptor: listener, queue: .main)
       listening.setEventHandler { [unowned self] in
@@ -32,6 +41,11 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
       }
       listening.setCancelHandler { close(listener) }
       listening.resume()
+    }
+
+    func sendWithheldReply() {
+      withheld = nil
+      sendWithheld?()
     }
 
     func stop() {
@@ -45,14 +59,25 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
       connections.append(connection)
       connection.begin(
         onFrame: { [unowned self, unowned connection] frame in
-          guard case .swapHost(let executable) = ScreenMessage(frame) else { return }
-          requests.append(executable)
-          reply(on: connection)
+          switch ScreenMessage(frame) {
+          case .swapHost(let executable):
+            requests.append(executable)
+            send(.swapAnswer) { [unowned self] in answerSwap(on: connection) }
+          case .listTerminals:
+            send(.terminalList) { connection.send(HostMessage.terminalListEnd.frames) }
+          default: break
+          }
         }, onClose: {})
-      connection.send(HostMessage.hello(ghosttyCommit: nil, executable: running).frames)
+      send(.greeting) { [running] in
+        connection.send(HostMessage.hello(ghosttyCommit: nil, executable: running).frames)
+      }
     }
 
-    private func reply(on connection: FramedConnection) {
+    private func send(_ reply: Reply, _ send: @escaping () -> Void) {
+      if reply == withheld { sendWithheld = send } else { send() }
+    }
+
+    private func answerSwap(on connection: FramedConnection) {
       switch answer {
       case .refusal: connection.send(HostMessage.swapRefused(reason: "理由").frames)
       case .newVersion:
@@ -85,33 +110,39 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
     }
   }
 
-  func testAHostThatNeverAnswersTheSwapIsReportedAsNotResponding() throws {
-    let (link, host) = try link(
-      to: "host", running: "other", answer: .silence, swapLimit: .milliseconds(200))
-    var isUnresponsive = false
-    link.onUnresponsiveChange = { isUnresponsive = $0 }
+  func testAHostThatDoesNotReplyIsReportedAsNotRespondingUntilItReplies() throws {
+    for reply in Reply.allCases {
+      let (link, host) = try link(
+        to: "\(reply)", running: "other", answer: .newVersion, withholding: reply,
+        limit: .milliseconds(200))
+      var isUnresponsive = false
+      link.onUnresponsiveChange = { isUnresponsive = $0 }
+      let connecting = Task { @MainActor in try await link.connect() }
+      pumpMain(until: { isUnresponsive }, "\(reply): 応答が無いことが届く")
 
-    let connecting = Task { @MainActor in try await link.connect() }
-    pumpMain(until: { isUnresponsive }, "応答が無いことが届く")
+      host.sendWithheldReply()
 
-    XCTAssertEqual(host.requests, [Self.bundled.path])
-    host.stop()
-    _ = try HarnessTestSupport.awaitResult { await connecting.result }
+      XCTAssertNoThrow(
+        try HarnessTestSupport.awaitResult { try await connecting.value }, "\(reply)")
+      XCTAssertFalse(isUnresponsive, "\(reply): 応答した後")
+    }
   }
 
   private func link(
-    to folder: String, running: String?, answer: Answer, swapLimit: Duration = .seconds(60)
+    to folder: String, running: String?, answer: Answer, withholding withheld: Reply? = nil,
+    limit: Duration = .seconds(60)
   ) throws -> (TerminalHostLink, StandInHost) {
     let folder = TestScratch.caseDir.appendingPathComponent(folder, isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let paths = TerminalHostPaths(stateDirectory: folder)
-    let host = try StandInHost(at: paths.socket, running: running, answer: answer)
+    let host = try StandInHost(
+      at: paths.socket, running: running, answer: answer, withholding: withheld)
     addTeardownBlock { @MainActor in host.stop() }
     let launch: TerminalHostLink.Launch = { _ throws(TerminalHostLink.ConnectFailure) in
       throw .notBundled
     }
     let link = TerminalHostLink(
-      paths, executable: Self.bundled, swapLimit: swapLimit, launch: launch)
+      paths, executable: Self.bundled, answerLimit: limit, swapLimit: limit, launch: launch)
     return (link, host)
   }
 

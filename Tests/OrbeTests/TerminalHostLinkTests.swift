@@ -13,7 +13,8 @@ final class TerminalHostLinkTests: OrbeTestCase {
   private final class Screen {
     var link: TerminalHostLink!
     var hosts: [HostProcess] = []
-    var losses = 0
+    var losses: [TerminalHostLink.HostEnd] = []
+    var stopsLaunchedHost = false
   }
 
   func testScreensStartingTogetherShareOneHostAndTheWaitingHostTakesOverAfterACrash() throws {
@@ -24,16 +25,58 @@ final class TerminalHostLinkTests: OrbeTestCase {
     let running = try runningHost()
     let crashed = try XCTUnwrap(screens.firstIndex { $0.hosts[0].id == running })
     screens[crashed].hosts[0].signal(SIGKILL)
-    pumpMain(until: { screens.map(\.losses) == [1, 1] }, "落ちたことが、両方の画面側に届く")
+    pumpMain(until: { screens.map(\.losses) == [[.crashed], [.crashed]] }, "落ちたことが、両方の画面側に届く")
 
     let other = screens[1 - crashed]
     try connect([other])
+    try connect([screens[crashed]])
     XCTAssertEqual(try runningHost(), other.hosts[0].id, "待っていた端末ホストが引き継ぐ")
     XCTAssertEqual(screens.map(\.hosts.count), [1, 1], "落ちた後に頼んだ起動")
+
+    try stopHost(other)
+    pumpMain(until: { screens[crashed].losses.count == 2 }, "終わったことが、頼んでいない画面側に届く")
+    XCTAssertEqual(screens[crashed].losses, [.crashed, .quit])
+    XCTAssertEqual(other.losses, [.crashed], "頼んだ終了を、落ちたこととして伝えた")
+  }
+
+  func testConnectingReturnsTheRunningTerminalsInTheOrderOfTheirNumbers() throws {
+    let host = try startTerminalHost()
+    let ids = (0..<4).map { _ in host.newID() }
+    let ending = try host.peer()
+    for id in ids.reversed() {
+      let peer = id == ids[1] ? ending : try host.peer()
+      peer.send(.launch(.sh("read line"), as: id))
+      pumpMain(until: { peer.isAttached }, "起動する")
+    }
+    ending.type("\n")
+    pumpMain(until: { !ending.exits.isEmpty }, "前提: 1 つが終わる")
+    let link = TerminalHostLink(paths) { _ throws(Failure) in throw .notBundled }
+
+    let running = try HarnessTestSupport.awaitResult { try await link.connect() }
+
+    XCTAssertEqual(running.map(\.id), [ids[0], ids[2], ids[3]])
+  }
+
+  func testAHostStuckBeforeListeningIsReportedAndReplacedOnceItIsEnded() throws {
+    let screen = screen(answerLimit: .milliseconds(200))
+    var isUnresponsive = false
+    screen.link.onUnresponsiveChange = { isUnresponsive = $0 }
+    screen.stopsLaunchedHost = true
+    let connecting = Task { @MainActor in try await screen.link.connect() }
+    pumpMain(until: { isUnresponsive }, timeout: HostProcess.timeout, "応答が無いことが届く")
+
+    try stopHost(screen)
+
+    XCTAssertEqual(screen.hosts[0].waitForExit().reason, .uncaughtSignal)
+    _ = try HarnessTestSupport.awaitResult { await connecting.result }
+    screen.stopsLaunchedHost = false
+    try connect([screen])
+    XCTAssertEqual(screen.hosts.count, 2)
+    XCTAssertEqual(try runningHost(), screen.hosts[1].id)
   }
 
   func testAHostThatClosesBeforeGreetingIsNotTakenAsConnected() throws {
-    let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
+    let paths = paths
     let listener = try UnixSocket.listen(at: paths.socket)
     let ending = DispatchSource.makeReadSource(fileDescriptor: listener, queue: .main)
     ending.setEventHandler {
@@ -75,7 +118,7 @@ final class TerminalHostLinkTests: OrbeTestCase {
 
     try connect([screen])
     XCTAssertEqual(screen.hosts.count, 3)
-    XCTAssertEqual(screen.losses, 0, "頼んだ終了を、落ちたこととして伝えた")
+    XCTAssertEqual(screen.losses, [], "頼んだ終了を、落ちたこととして伝えた")
   }
 
   func testTheLaunchAnswerArrivesWhileTheLauncherIsStillEnding() throws {
@@ -111,24 +154,25 @@ final class TerminalHostLinkTests: OrbeTestCase {
     try FileManager.default.setAttributes(
       [.posixPermissions: 0o755], ofItemAtPath: launcher.path)
     return TerminalHostLink(
-      TerminalHostPaths(stateDirectory: TestScratch.caseDir),
-      resources: helpers.deletingLastPathComponent().appendingPathComponent("Resources"))
+      paths, resources: helpers.deletingLastPathComponent().appendingPathComponent("Resources"))
   }
 
+  private var paths: TerminalHostPaths { TerminalHostPaths(stateDirectory: TestScratch.caseDir) }
   private var socket: URL { TestScratch.caseDir.appendingPathComponent("host.sock") }
 
-  private func screen() -> Screen {
+  private func screen(answerLimit: Duration = .seconds(10)) -> Screen {
     let screen = Screen()
-    let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
-    screen.link = TerminalHostLink(paths) { arguments throws(Failure) in
+    screen.link = TerminalHostLink(paths, answerLimit: answerLimit) { arguments throws(Failure) in
       do {
-        screen.hosts.append(try self.startHostProcess(arguments))
+        let host = try self.startHostProcess(arguments)
+        if screen.stopsLaunchedHost { host.signal(SIGSTOP) }
+        screen.hosts.append(host)
+        return host.id
       } catch {
         throw .launchRejected(reason: "\(error)")
       }
-      return screen.hosts[screen.hosts.count - 1].id
     }
-    screen.link.onLost = { _ in screen.losses += 1 }
+    screen.link.onLost = { screen.losses.append($0) }
     addTeardownBlock { @MainActor in screen.link = nil }
     return screen
   }

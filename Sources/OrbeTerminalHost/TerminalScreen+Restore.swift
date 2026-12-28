@@ -17,14 +17,31 @@ extension TerminalScreen {
     case nil: output = nil
     }
     try self.init(
-      size: handover.size, launchSettings: handover.launchSettings, settings: handover.settings,
-      workingDirectory: nil)
+      reading: output, size: handover.size, launchSettings: handover.launchSettings,
+      settings: handover.settings, shownTitle: handover.title,
+      isTitleSetByProgram: handover.isTitleSetByProgram,
+      workingDirectory: handover.workingDirectory)
+  }
+
+  private convenience init(
+    reading output: Data?, size: TerminalSize, launchSettings: TerminalLaunchSettings,
+    settings: TerminalSettings, shownTitle: String?, isTitleSetByProgram: Bool,
+    workingDirectory: String
+  ) throws(Failure) {
+    try self.init(
+      size: size, launchSettings: launchSettings, settings: settings, workingDirectory: nil)
     output?.withUnsafeBytes(process)
-    setWorkingDirectory(handover.workingDirectory)
-    if handover.isTitleSetByProgram, let title = handover.title {
-      set(GHOSTTY_TERMINAL_OPT_TITLE, toText: title)
-    }
-    title = TerminalTitle(isSetByProgram: handover.isTitleSetByProgram)
+    setWorkingDirectory(workingDirectory)
+    if isTitleSetByProgram, let shownTitle { set(GHOSTTY_TERMINAL_OPT_TITLE, toText: shownTitle) }
+    title = TerminalTitle(isSetByProgram: isTitleSetByProgram)
+  }
+
+  func withoutContent(shownTitle: String?, workingDirectory: String) -> TerminalScreen? {
+    guard let sequences = vtSequences(omitsContent: true) else { return nil }
+    return try? TerminalScreen(
+      reading: Data(sequences), size: size, launchSettings: launchSettings, settings: settings,
+      shownTitle: shownTitle, isTitleSetByProgram: title.isSetByProgram,
+      workingDirectory: workingDirectory)
   }
 
   private static func decode(
@@ -59,7 +76,7 @@ extension TerminalScreen {
   func encoded(as encoding: ScreenEncoding) -> [UInt8]? {
     switch encoding {
     case .snapshot: snapshot
-    case .vt: vtSequences
+    case .vt: vtSequences(omitsContent: false)
     }
   }
 
@@ -67,11 +84,12 @@ extension TerminalScreen {
     allocated { ghostty_snapshot_encode_alloc(terminal, nil, $0, $1) }
   }
 
-  private var vtSequences: [UInt8]? {
+  private func vtSequences(omitsContent: Bool) -> [UInt8]? {
     guard let unfinished = unfinishedSequence else { return nil }
     var options = GhosttyFormatterTerminalOptions.sized
     options.emit = GHOSTTY_FORMATTER_FORMAT_VT
     options.unwrap = true
+    options.omit_content = omitsContent
     options.extra.modes = true
     options.extra.scrolling_region = true
     options.extra.tabstops = true

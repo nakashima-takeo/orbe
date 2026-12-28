@@ -93,9 +93,14 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .clear: terminal?.clear()
     case .reset: terminal?.reset()
     case .stop: terminal?.stop()
+    case .readText(let scrollback): readText(scrollback: scrollback)
+    case .listTerminals:
+      reply(server.runningTerminals().map { .listedTerminal($0) } + [.terminalListEnd])
     case .stopHost: lifetime.stop()
     case .swapHost(let executable) where terminal == nil && launch == nil:
       server.swap(to: HostExecutable(path: executable), requestedBy: self)
+    case .screenShown: terminal?.screenShown(by: self)
+    case .keep(let value): terminal?.keep(value, from: self)
     case .launch, .open, .swapHost, nil:
       reply(.unsupported(kind: frame.kind))
     }
@@ -115,6 +120,12 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
       terminal.attach(self)
     } catch {
       reply(.refused(error))
+    }
+  }
+
+  private func readText(scrollback: Bool) {
+    terminal?.readText(scrollback: scrollback) { [self] text in
+      queue.async { [self] in reply([.text(Array(text.utf8)), .textEnd]) }
     }
   }
 
@@ -141,6 +152,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .event(.title(let title)): append(.title(title))
     case .event(.workingDirectory(let path)): append(.workingDirectory(path))
     case .event(.passwordInput(let isReading)): append(.passwordInput(isReading))
+    case .event(.atPrompt(let isAtPrompt)): append(.atPrompt(isAtPrompt))
     case .event(.exited(let exit)): self.exit = exit
     case .replaced: connection.close()
     }
@@ -157,7 +169,11 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   }
 
   private func reply(_ message: HostMessage) {
-    unsent.append(message.frames, isBacklog: false)
+    reply([message])
+  }
+
+  private func reply(_ messages: [HostMessage]) {
+    unsent.append(messages.flatMap(\.frames), isBacklog: false)
     sendNext()
   }
 
@@ -178,7 +194,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
       return
     } else if isLagging {
       restoreLatest()
-    } else if let exit, !hasSentExit {
+    } else if let exit, !hasSentExit, !lifetime.isEnding {
       hasSentExit = true
       send(HostMessage.exited(exit).frames)
     } else if hasSentExit, hasScreen {

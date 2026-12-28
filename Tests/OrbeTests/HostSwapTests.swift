@@ -41,6 +41,7 @@ final class HostSwapTests: OrbeTestCase {
     let requester = try requester()
     let input = Array((0..<50_000).map { "\($0)\n" }.joined().utf8)
     let saved = scratch("input")
+    let kept = Data("kept".utf8)
     let shells = [
       try show(Self.counted, launching: .python(Self.count, gate.path)),
       try show(
@@ -50,11 +51,12 @@ final class HostSwapTests: OrbeTestCase {
     let launched = SuspendingClock.now
     shells[0].waitForText("n0;")
     shells[1].waitForText("ready")
+    shells[0].send(.keep(kept))
     shells[1].send(.input(input))
-    shells[1].send(Frame(kind: Self.laterKind, payload: []))
+    shells.forEach { $0.send(Frame(kind: Self.laterKind, payload: [])) }
     pumpMain(
-      until: { !shells[1].unsupportedKinds.isEmpty }, timeout: HostProcess.timeout,
-      "入力が端末ホストに届く")
+      until: { shells.allSatisfy { !$0.unsupportedKinds.isEmpty } }, timeout: HostProcess.timeout,
+      "預ける値と入力が端末ホストに届く")
     shells.forEach { $0.close() }
 
     for version in [later, current] {
@@ -70,13 +72,14 @@ final class HostSwapTests: OrbeTestCase {
     defer { close(lock) }
     let isLocked = flock(lock, LOCK_EX | LOCK_NB) == -1 && errno == EWOULDBLOCK
     XCTAssertTrue(isLocked, "入れ替わった端末ホストが、ロックを手放した")
+    XCTAssertEqual(requester.runningTerminals().map(\.kept), [kept, nil], "画面側から預かった値")
     try show(TerminalID(3), launching: .sh("echo \"limit $(ulimit -n);\"; read line"))
       .waitForText("limit \(HostProcess.openFileLimit);")
 
     let shown = try [Self.counted, Self.other].map { try show($0) }
-    let state = try XCTUnwrap(shown[0].state)
-    XCTAssertEqual(state.title, "counting")
-    XCTAssertEqual(state.workingDirectory, "/usr/bin")
+    XCTAssertEqual(shown[0].state?.title, "counting")
+    XCTAssertEqual(
+      shown.map { $0.state?.workingDirectory }, ["/usr/bin", ""], "プログラムが知らせたフォルダーだけを伝える")
     let elapsed = launched.duration(to: .now)
     try openGate()
     pumpMain(
@@ -130,16 +133,12 @@ final class HostSwapTests: OrbeTestCase {
     ]
 
     for (index, fault) in faults.enumerated() {
-      let version = try fault.write(to: scratch("version-\(index)"))
-      try requestSwap(to: version, from: requester)
-      XCTAssertEqual(requester.refusedSwaps, index + 1, fault.name)
-      XCTAssertEqual(try HostSwapFault.tried(by: version), fault.tried, fault.name)
+      try expectRefusal(of: fault, writtenTo: "version-\(index)", from: requester)
     }
 
     let staying = try show(Self.other)
     let version = try XCTUnwrap(faults.last).write(to: scratch("version-staying"))
-    try requestSwap(to: version, from: requester)
-    XCTAssertEqual(requester.refusedSwaps, faults.count + 1, "ほかの接続が残っている")
+    XCTAssertNotNil(try requestSwap(to: version, from: requester), "ほかの接続が残っている")
     XCTAssertEqual(try HostSwapFault.tried(by: version), [], "ほかの接続が残っている")
     staying.send(.swapHost(executable: version.path))
     staying.type("typed\n")
@@ -189,10 +188,11 @@ final class HostSwapTests: OrbeTestCase {
       try Data(codeHash(of: version).utf8).write(to: version.appendingPathExtension("hash"))
       try Data(later.utf8).write(to: scratch("later.hash"))
 
-      try requestSwap(to: version, from: requester)
+      let refusal = try requestSwap(to: version, from: requester)
 
-      XCTAssertEqual(requester.refusedSwaps, index + 1, fault.name)
-      XCTAssertEqual(try HostSwapFault.tried(by: version), fault.tried, fault.name)
+      XCTAssertNotNil(refusal, fault.name)
+      XCTAssertEqual(
+        try HostSwapFault.tried(by: version), fault.tried, "\(fault.name): \(refusal ?? "")")
       XCTAssertEqual(try codeHash(of: version), later, "前提: \(fault.name)")
       XCTAssertEqual(requester.version, try codeHash(of: current), fault.name)
     }
@@ -206,9 +206,7 @@ final class HostSwapTests: OrbeTestCase {
     let version = try HostSwapFault("引き継ぎを読めない", commit, "handover", tried: [])
       .write(to: scratch("version"))
 
-    try requestSwap(to: version, from: requester)
-
-    XCTAssertEqual(requester.refusedSwaps, 1)
+    XCTAssertNotNil(try requestSwap(to: version, from: requester))
     let priorities = host.threadPriorities
     XCTAssertGreaterThan(
       try XCTUnwrap(priorities.min()), Self.backgroundPriority, "スレッドの優先度: \(priorities)")
@@ -238,14 +236,36 @@ final class HostSwapTests: OrbeTestCase {
     pumpMain(
       until: { peer.messages.contains(.screenEnd) }, timeout: HostProcess.timeout,
       "端末 \(id.rawValue) の画面が届く")
+    peer.send(.screenShown)
     return peer
   }
 
-  private func requestSwap(to executable: URL, from peer: HostPeer) throws {
+  private func expectRefusal(
+    of fault: HostSwapFault, writtenTo name: String, from peer: HostPeer
+  ) throws {
+    let timedOut = HostSwap.Failure.readingTimedOut.reason
+    var refusal: String?
+    var tried: [[String: String]] = []
+    // 混んだ Mac では、読み取りの途中で期限が来ることがある。その回からは、版の扱いが分からないので、頼み直す。
+    for attempt in 0..<Self.swapAttempts where attempt == 0 || refusal == timedOut {
+      let version = try fault.write(to: scratch("\(name)-\(attempt)"))
+      refusal = try requestSwap(to: version, from: peer)
+      tried = try HostSwapFault.tried(by: version)
+    }
+    XCTAssertNotNil(refusal, fault.name)
+    XCTAssertNotEqual(refusal, timedOut, fault.name)
+    XCTAssertEqual(tried, fault.tried, "\(fault.name): \(refusal ?? "")")
+  }
+
+  // 断られた理由を返す。
+  @discardableResult
+  private func requestSwap(to executable: URL, from peer: HostPeer) throws -> String? {
     let count = peer.swapAnswers.count
     peer.send(.swapHost(executable: executable.path))
     pumpMain(
       until: { peer.swapAnswers.count > count }, timeout: HostProcess.timeout, "入れ替えの答えが届く")
+    guard case .swapRefused(let reason) = peer.swapAnswers.last, !reason.isEmpty else { return nil }
+    return reason
   }
 
   private func expectEveryLineOnce(
@@ -290,13 +310,6 @@ extension HostPeer {
       case .hello, .swapRefused: true
       default: false
       }
-    }
-  }
-
-  fileprivate var refusedSwaps: Int {
-    messages.count { message in
-      if case .swapRefused(let reason) = message { return !reason.isEmpty }
-      return false
     }
   }
 

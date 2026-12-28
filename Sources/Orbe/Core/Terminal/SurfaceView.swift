@@ -31,6 +31,7 @@ final class SurfaceView: NSView {
   var onWindowCommand: ((WindowCommand) -> Void)?
 
   var surfacePtr: ghostty_surface_t? { surface?.ptr }
+  var isBehindStatus: Bool { terminal.flatMap { TerminalStatusNotice($0.status) } != nil }
 
   var scrollbar: ScrollbarState?
   var cellSize: CGSize = .zero
@@ -102,8 +103,8 @@ final class SurfaceView: NSView {
     ]
   }
 
-  private func attachSurface() {
-    guard let attached = terminal?.makeSurface(in: self) else { return }
+  func attachSurface() {
+    guard surface == nil, let attached = terminal?.makeSurface(in: self) else { return }
     surface = attached
     syncColorScheme()
     syncFocus()

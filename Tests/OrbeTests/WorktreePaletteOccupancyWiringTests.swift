@@ -24,7 +24,7 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
           ]),
       ])
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    return WindowController()
+    return WindowController(terminals: TabTerminalsFake())
   }
 
   @MainActor
@@ -92,7 +92,7 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
       ])
     try JSONEncoder().encode(file).write(to: workspacesFile())
 
-    let wc = WindowController(window: OrbeWindowFake())
+    let wc = WindowController(window: OrbeWindowFake(), terminals: TabTerminalsFake())
     defer { wc.finalizeHarnessForTermination() }
 
     let dormantCanonical = wc.current.tabs[1]

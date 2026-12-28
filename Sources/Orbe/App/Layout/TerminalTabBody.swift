@@ -1,11 +1,13 @@
 import AppKit
 import OrbeSessionLog
+import OrbeTerminalWire
 
 final class TerminalTabBody {
   let tabId: Int
   let openedByJob: Bool
   private(set) var terminal: any TabTerminal
   private(set) var face: SurfaceScrollView?
+  private var unshownFace: SurfaceScrollView?
   var surfaceView: SurfaceView? { face?.surfaceView }
 
   var onTitleChange: (() -> Void)?
@@ -56,12 +58,34 @@ final class TerminalTabBody {
 
   func makeFace() {
     guard face == nil else { return }
+    face = unshownFace ?? newFace()
+    unshownFace = nil
+    face?.show(terminal.status)
+  }
+
+  private func newFace() -> SurfaceScrollView {
     let surfaceView = SurfaceView(frame: .zero, terminal: terminal)
     surfaceView.onWindowCommand = { [weak self] command in self?.onWindowCommand?(command) }
     let face = SurfaceScrollView(surfaceView: surfaceView)
     face.onRecover = { [weak self] in self?.terminal.recover() }
-    face.show(terminal.status)
-    self.face = face
+    return face
+  }
+
+  func paste(_ text: String) {
+    prepareForInput()
+    terminal.paste(text)
+  }
+
+  func press(_ key: SurfaceKeyInput) {
+    prepareForInput()
+    terminal.press(key)
+  }
+
+  private func prepareForInput() {
+    guard terminal.acceptsInput, face == nil, unshownFace == nil else { return }
+    let face = newFace()
+    face.surfaceView.attachSurface()
+    unshownFace = face
   }
 
   func returnToDormant(with replacement: any TabTerminal) -> any TabTerminal {
@@ -70,7 +94,7 @@ final class TerminalTabBody {
     ended.onStatusChange = nil
     terminal = replacement
     wireTerminal()
-    face = nil
+    (face, unshownFace) = (nil, nil)
     launch = TerminalLaunch(cwd: cwd)
     reportedCwd = nil
     title = ""
@@ -98,7 +122,8 @@ final class TerminalTabBody {
       title = reported
       onTitleChange?()
     case .pwd(let reported):
-      guard reported != reportedCwd else { return }
+      // 空は「分からない」を表す。
+      guard !reported.isEmpty, reported != reportedCwd else { return }
       reportedCwd = reported
       ControlServer.shared.emit(.pwd(tabId: tabId, path: reported))
       onPwdChange?()
@@ -124,6 +149,13 @@ final class TerminalTabBody {
     }
     OrbeRuntimeEnv.inject(into: &launch.env, tabId: tabId)
     terminal.start(launch)
+  }
+
+  func reconnect(to running: RunningTerminal, agent: AgentSlot) {
+    agentSlot = agent
+    receive(.title(running.title ?? ""))
+    receive(.pwd(running.workingDirectory))
+    terminal.reconnect(to: running)
   }
 
   @discardableResult

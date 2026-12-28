@@ -29,7 +29,8 @@ extension HostConnectionTests {
       let id = host.newID()
       let name = commit ?? ""
       let readKey = "dd bs=1 count=1 of=/dev/null 2>/dev/null"
-      var screen = connectedScreen(try relay(to: host, commit: commit).screenEnd)
+      var relay = try relay(to: host, commit: commit)
+      var screen = connectedScreen(relay.screenEnd)
       try screen.launch(
         .sh(
           """
@@ -38,14 +39,16 @@ extension HostConnectionTests {
             [ $((i % \(linesPerRound))) = 0 ] && \(readKey)
             i=$((i + 1)); printf 'line %d\\r\\n' $i
           done
-          printf 'last \\033[3'; \(readKey); printf '1mred\\r\\n'
+          \(readKey); printf 'last \\033[3'; \(readKey); printf '1mred\\r\\n'
           head -c 18 | cat -v; \(readKey)
           """), as: id)
       try screen.show()
       screen.waitForText("ready")
       func reconnect(typing key: String, onceShown text: String) throws {
         let previous = screen
-        screen = connectedScreen(try relay(to: host, commit: commit).screenEnd)
+        relay.reportScreenShown()
+        relay = try self.relay(to: host, commit: commit)
+        screen = connectedScreen(relay.screenEnd)
         try screen.show()
         previous.type(key)
         previous.waitForText(text)
@@ -64,7 +67,7 @@ extension HostConnectionTests {
         try reconnect(typing: ".", onceShown: "line \((round - 1) * linesPerRound + 1)")
         expectShown(Array(lines.prefix(round * linesPerRound + 1)))
       }
-      try reconnect(typing: "", onceShown: "last")
+      try reconnect(typing: ".", onceShown: "last")
       screen.waitForText("last")
       screen.type(".")
       screen.waitForText("last red")
@@ -88,11 +91,51 @@ extension HostConnectionTests {
     pumpMain(until: { screen.text == "line1\nline2" }, "画面: \(screen.text.debugDescription)")
   }
 
+  func testOnlyAScreenThatWasShownIsGivenAgainToTheNextConnection() throws {
+    let host = try startTerminalHost()
+    let id = host.newID()
+    let readKey = "dd bs=1 count=1 of=/dev/null 2>/dev/null"
+    let unshown = try host.peer()
+    unshown.send(
+      .launch(
+        .sh(
+          """
+          stty raw -echo; printf '\\033[?2004h\\033]2;title\\007unshown\\r\\n'; \(readKey)
+          printf 'next\\r\\n'; head -c 18 | cat -v; printf '\\r\\n'; \(readKey)
+          printf 'last\\r\\n'; \(readKey)
+          """), as: id))
+    unshown.send(.requestScreen(size: nil, encoding: .vt))
+    unshown.waitForText("unshown")
+
+    let relay = try relay(to: host, commit: TerminalSettings.ghosttyCommit)
+    let shown = connectedScreen(relay.screenEnd)
+    shown.open(id)
+    pumpMain(until: { unshown.isClosed }, "映し終える前に、次の接続へ引き継がれる")
+    try shown.show()
+    shown.type(".")
+    shown.waitForText("next")
+    shown.surface?.paste("pasted")
+    shown.waitForText("^[[200~pasted^[[201~")
+    XCTAssertFalse(shown.text.contains("unshown"), "映し終える前に引き継がれた画面: \(shown.text)")
+    XCTAssertTrue(shown.events.contains(.title("title")), "\(shown.events)")
+    pumpMain(until: { relay.requests.contains(.screenShown) }, "映し終えたことを伝える")
+    shown.type(".")
+    shown.waitForText("last")
+    shown.close()
+
+    let reopened = connectedScreen(try host.connect())
+    reopened.open(id)
+    try reopened.show()
+    reopened.waitForText("last")
+    XCTAssertTrue(reopened.text.contains("next"), "映し終えた画面: \(reopened.text)")
+  }
+
   func testAScreenIsNotShiftedByTheSizeItIsShownIn() throws {
     let host = try startTerminalHost()
     for commit in [TerminalSettings.ghosttyCommit, Self.otherCommit] {
-      for isResizedWhileWaiting in [false, true] {
-        let name = "\(commit ?? "") 画面を待つ間の大きさの変更:\(isResizedWhileWaiting)"
+      for (awaitsSize, isResizedWhileWaiting) in [(true, false), (true, true), (false, true)] {
+        let name =
+          "\(commit ?? "") 大きさを待つ:\(awaitsSize) 画面を待つ間の大きさの変更:\(isResizedWhileWaiting)"
         let id = host.newID()
         let first = connectedScreen(try host.connect())
         try first.launch(
@@ -108,7 +151,8 @@ extension HostConnectionTests {
         screen.open(id)
         pumpMain(until: { !screen.events.isEmpty }, name)
         if isResizedWhileWaiting { relay.hold() }
-        try screen.show()
+        try screen.startSurface(awaitsSize: awaitsSize)
+        if awaitsSize { screen.resize() }
         if isResizedWhileWaiting {
           pumpMain(until: { relay.requests.last?.isScreenRequest == true }, "\(name): 画面を求める")
           screen.resize(width: 1000, height: 700)
@@ -178,7 +222,7 @@ extension HostConnectionTests {
 
     let screen = connectedScreen(try host.connect())
     screen.open(id)
-    let current: [HostTerminalConnection.Event] = [.title("before"), .workingDirectory(folder)]
+    let current: [HostTerminalConnection.Event] = [.title("before"), .workingDirectory("")]
     pumpMain(
       until: { current.allSatisfy(screen.events.contains) }, "画面を求める前: \(screen.events)")
     try screen.show()
@@ -265,6 +309,31 @@ extension HostConnectionTests {
     screen.close()
 
     pumpMain(until: { surface == nil }, "surface が解放される")
+  }
+
+  func testClearingAndResettingTheScreenAlsoChangeTheCopyInTheHost() throws {
+    let host = try startTerminalHost()
+    let screen = connectedScreen(try host.connect())
+    try screen.launch(
+      .sh(
+        """
+        stty -echo; for i in $(seq 100); do echo "行 $i"; done; printf '\\033(0'
+        while read line; do echo "$line"; done
+        """), as: host.newID())
+    try screen.show()
+    screen.waitForText("行 100")
+    let texts = [true, false].map(screen.textInHost)
+    XCTAssertEqual(texts.map { $0.contains("行 1\n") }, [true, false], "履歴を含むときと、含まないとき")
+
+    screen.surface?.performBinding("clear_screen")
+    pumpMain(until: { !screen.textInHost(scrollback: true).contains("行") }, "履歴ごと消える")
+
+    screen.type("a\n")
+    pumpMain(until: { screen.textInHost(scrollback: true).contains("▒") }, "前提: 文字が罫線素片に化ける")
+    screen.surface?.performBinding("reset")
+    pumpMain(until: { !screen.textInHost(scrollback: true).contains("▒") }, "リセットで消える")
+    screen.type("a\n")
+    pumpMain(until: { screen.textInHost(scrollback: true).contains("a") }, "リセットした後の出力が読める")
   }
 
   func testReopeningChangesTheTerminalOnlyWhenTheSettingsDiffer() throws {

@@ -23,7 +23,6 @@ final class TerminalHostLink {
     case failed(ConnectFailure)
   }
 
-  private static let greetingLimit = Duration.seconds(10)
   private static let retryInterval = Duration.milliseconds(10)
   private static let launchLimit = 3
   private static let stopLimit = Duration.seconds(7)
@@ -33,10 +32,11 @@ final class TerminalHostLink {
 
   private let paths: TerminalHostPaths
   private let executable: URL?
+  private let answerLimit: Duration
   private let swapLimit: Duration
   private let launch: Launch
   private var connection: HostConnection?
-  private var connecting: Task<Void, any Error>?
+  private var connecting: Task<[RunningTerminal], any Error>?
   private var stopping: Task<Void, Never>?
   private var launchedHost: LaunchedHost?
   private var responseLimit: Task<Void, any Error>?
@@ -45,11 +45,12 @@ final class TerminalHostLink {
   }
 
   init(
-    _ paths: TerminalHostPaths, executable: URL? = nil, swapLimit: Duration = .seconds(60),
-    launch: @escaping Launch
+    _ paths: TerminalHostPaths, executable: URL? = nil, answerLimit: Duration = .seconds(10),
+    swapLimit: Duration = .seconds(60), launch: @escaping Launch
   ) {
     self.paths = paths
     self.executable = executable
+    self.answerLimit = answerLimit
     self.swapLimit = swapLimit
     self.launch = launch
   }
@@ -64,17 +65,19 @@ final class TerminalHostLink {
     }
   }
 
-  func connect() async throws {
+  var mayReachRemainingHost: Bool { stopping == nil && launchedHost == nil }
+
+  @discardableResult
+  func connect() async throws -> [RunningTerminal] {
     while let stopping { await stopping.value }
-    guard connection == nil else { return }
     let connecting =
       connecting
       ?? Task {
         defer { self.connecting = nil }
-        try await establish()
+        return try await establish()
       }
     self.connecting = connecting
-    try await connecting.value
+    return try await connecting.value
   }
 
   func stopHost() async {
@@ -113,19 +116,44 @@ final class TerminalHostLink {
     }
   }
 
-  private func establish() async throws {
+  private func establish() async throws -> [RunningTerminal] {
     defer { endResponseLimit() }
+    if let connection, let terminals = try await runningTerminals(on: connection) {
+      return terminals
+    }
     if case .failed = launchedHost { launchedHost = nil }
     var launches = 0
+    var connection = try await reachCurrentHost(launches: &launches)
+    while true {
+      if let terminals = try await runningTerminals(on: connection) {
+        adopt(connection)
+        return terminals
+      }
+      try await Task.sleep(for: Self.retryInterval, clock: .suspending)
+      connection = try await reachHost(launches: &launches)
+    }
+  }
+
+  private func runningTerminals(
+    on connection: HostConnection
+  ) async throws -> [RunningTerminal]? {
+    connection.requestTerminals()
+    startResponseLimit(answerLimit)
+    await connection.wait(for: \.hasTerminalList)
+    endResponseLimit()
+    try Task.checkCancellation()
+    return connection.isClosed ? nil : connection.terminals
+  }
+
+  private func reachCurrentHost(launches: inout Int) async throws -> HostConnection {
     let connection = try await reachHost(launches: &launches)
-    guard let executable, !isRunning(executable, on: connection) else { return adopt(connection) }
+    guard let executable, !isRunning(executable, on: connection) else { return connection }
     connection.send(.swapHost(executable: executable.path))
     startResponseLimit(swapLimit)
     await connection.wait(for: \.hasSwapAnswer)
     endResponseLimit()
     try Task.checkCancellation()
-    if !connection.isClosed { return adopt(connection) }
-    adopt(try await reachHost(launches: &launches))
+    return connection.isClosed ? try await reachHost(launches: &launches) : connection
   }
 
   private func isRunning(_ executable: URL, on connection: HostConnection) -> Bool {
@@ -136,7 +164,7 @@ final class TerminalHostLink {
   private func reachHost(launches: inout Int) async throws -> HostConnection {
     while true {
       if let connection = HostConnection(to: paths.socket) {
-        startResponseLimit(Self.greetingLimit)
+        startResponseLimit(answerLimit)
         await connection.wait(for: \.hasGreeted)
         if connection.hasGreeted, !connection.isClosed, !Task.isCancelled {
           endResponseLimit()
@@ -152,7 +180,7 @@ final class TerminalHostLink {
         launchHost()
       case .failed(let failure): throw failure
       case .launching: endResponseLimit()
-      case .running: startResponseLimit(Self.greetingLimit)
+      case .running: startResponseLimit(answerLimit)
       }
       try await Task.sleep(for: Self.retryInterval, clock: .suspending)
     }
@@ -256,6 +284,8 @@ final class TerminalHostLink {
 private final class HostConnection {
   private(set) var hasGreeted = false
   private(set) var hasSwapAnswer = false
+  private(set) var hasTerminalList = false
+  private(set) var terminals: [RunningTerminal] = []
   private(set) var executable: String?
   private(set) var isClosed = false
   var onClose: (() -> Void)?
@@ -281,11 +311,17 @@ private final class HostConnection {
     connection.send(message.frames)
   }
 
+  func requestTerminals() {
+    hasTerminalList = false
+    terminals = []
+    send(.listTerminals)
+  }
+
   func wait(for answer: KeyPath<HostConnection, Bool>) async {
     await withTaskCancellationHandler {
-      while !self[keyPath: answer], !isClosed { await nextChange() }
-    } onCancel: { [connection] in
-      connection.close()
+      while !self[keyPath: answer], !isClosed, !Task.isCancelled { await nextChange() }
+    } onCancel: {
+      Task { @MainActor [weak self] in self?.notifyWaiters() }
     }
   }
 
@@ -311,6 +347,8 @@ private final class HostConnection {
     case .swapRefused(let reason):
       hasSwapAnswer = true
       NSLog("%@", "[terminal] terminal host not swapped: \(reason)")
+    case .listedTerminal(let terminal): terminals.append(terminal)
+    case .terminalListEnd: hasTerminalList = true
     default: return
     }
     notifyWaiters()

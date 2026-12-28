@@ -82,20 +82,26 @@ final class HostConnectionWireTests: OrbeTestCase {
       Published(.refused(.unknown), 132, #"{"reason":"later"}"#),
       Published(.refused(.launchFailed(errno: 0)), 132, #"{"reason":"launchFailed"}"#),
       Published(.exited(ShellExit(status: .code(0), runtime: .zero)), 140, #"{"code":"later"}"#),
+      Published(
+        .listedTerminal(
+          RunningTerminal(id: TerminalID(7), title: nil, workingDirectory: "", kept: nil)),
+        142, #"{"terminal":7,"title":1,"workingDirectory":1,"kept":1}"#),
       Published(.swapRefused(reason: ""), 144, #"{"reason":1}"#),
     ]
     for item in messages {
       let frame = Frame(kind: item.kind, payload: Array(item.payload))
       XCTAssertEqual(HostMessage(frame), item.message, "種別 \(item.kind)")
     }
+    XCTAssertNil(HostMessage(Frame(kind: 142, payload: Array("{}".utf8))), "番号の無い端末")
 
-    let json = #"{"title":1,"workingDirectory":1,"passwordInput":1}"#
+    let json = #"{"title":1,"workingDirectory":1,"passwordInput":1,"atPrompt":1}"#
     guard case .state(let state)? = HostMessage(Frame(kind: 133, payload: Array(json.utf8))) else {
       return XCTFail(json)
     }
     XCTAssertNil(state.title)
     XCTAssertEqual(state.workingDirectory, "")
     XCTAssertFalse(state.isReadingPassword)
+    XCTAssertFalse(state.isAtPrompt)
   }
 
   func testContentLongerThanAFrameArrivesInOrder() throws {
@@ -103,7 +109,7 @@ final class HostConnectionWireTests: OrbeTestCase {
     arc4random_buf(&content, content.count)
     let messages: [(name: String, frames: ([UInt8]) -> [Frame])] = [
       ("入力", { ScreenMessage.input($0).frames }), ("画面", { HostMessage.snapshot($0).frames }),
-      ("出力", { HostMessage.output($0).frames }),
+      ("出力", { HostMessage.output($0).frames }), ("文字", { HostMessage.text($0).frames }),
     ]
     for (name, frames) in messages {
       XCTAssertEqual(frames([]), [], "空の\(name)")
@@ -271,13 +277,20 @@ extension HostConnectionWireTests {
         .apply(settings(.dark, .hollowBlock, .unset)), 6,
         settingsJSON("dark", "hollowBlock", "unset")),
       Published(.setVisible(true), 7, #"{"visible":true}"#),
-      Published(.clear, 8), Published(.reset, 9), Published(.stop, 10), Published(.stopHost, 13),
+      Published(.clear, 8), Published(.reset, 9), Published(.stop, 10),
+      Published(.readText(scrollback: true), 11, #"{"scrollback":true}"#),
+      Published(.listTerminals, 12), Published(.stopHost, 13),
       Published(.swapHost(executable: "/usr/host"), 14, #"{"executable":"/usr/host"}"#),
+      Published(.screenShown, 15),
+      Published(.keep(Data([0x00, 0xFF])), 16, Data([0x00, 0xFF])),
     ]
   }
 
   private static var hostMessages: [Published<HostMessage>] {
-    let state = TerminalState(title: "題名", workingDirectory: "/usr", isReadingPassword: true)
+    let state = TerminalState(
+      title: "題名", workingDirectory: "/usr", isReadingPassword: true, isAtPrompt: true)
+    let running = RunningTerminal(
+      id: TerminalID(7), title: "題名", workingDirectory: "/usr", kept: Data([0x00, 0xFF]))
     let runtime = Duration.milliseconds(1500)
     return [
       Published(
@@ -291,7 +304,7 @@ extension HostConnectionWireTests {
         .refused(.launchFailed(errno: E2BIG)), 132, #"{"reason":"launchFailed","errno":7}"#),
       Published(
         .state(state), 133,
-        #"{"title":"題名","workingDirectory":"/usr","passwordInput":true}"#),
+        #"{"title":"題名","workingDirectory":"/usr","passwordInput":true,"atPrompt":true}"#),
       Published(.snapshot([0x00, 0xFF]), 134, Data([0x00, 0xFF])),
       Published(.screenEnd, 135),
       Published(.output([0x1B, 0xFF]), 136, Data([0x1B, 0xFF])),
@@ -304,7 +317,13 @@ extension HostConnectionWireTests {
       Published(
         .exited(ShellExit(status: .signal(9), runtime: runtime)), 140,
         #"{"signal":9,"runtimeNanoseconds":1500000000}"#),
+      Published(.text([0x00, 0xFF]), 141, Data([0x00, 0xFF])), Published(.textEnd, 141),
+      Published(
+        .listedTerminal(running), 142,
+        #"{"terminal":7,"title":"題名","workingDirectory":"/usr","kept":"AP8="}"#),
+      Published(.terminalListEnd, 142),
       Published(.swapRefused(reason: "理由"), 144, #"{"reason":"理由"}"#),
+      Published(.atPrompt(true), 145, #"{"atPrompt":true}"#),
     ]
   }
 

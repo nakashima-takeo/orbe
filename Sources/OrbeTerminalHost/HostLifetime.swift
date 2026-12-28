@@ -42,6 +42,8 @@ public final class HostLifetime: @unchecked Sendable {
     lock.withLock { beginStopping() }
   }
 
+  var isEnding: Bool { lock.withLock { phase != .running } }
+
   // 終わる途中で入れ替わると、ロックを持つのに、つなげない端末ホストが残る。
   var swapReadiness: SwapReadiness {
     lock.withLock {

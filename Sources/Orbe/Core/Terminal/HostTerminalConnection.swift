@@ -21,19 +21,33 @@ final class HostTerminalConnection: @unchecked Sendable {
 
   private typealias Request = (ScreenEncoding) -> ScreenMessage
 
+  private struct Received {
+    var isAttached = false
+    var text: [UInt8] = []
+    var unshownExit: ShellExit?
+  }
+
+  private static let shownDelay = DispatchTimeInterval.seconds(1)
+
   private let receiveQueue = DispatchQueue(
     label: "dev.orbe.host-terminal.receive", qos: .userInitiated)
   var onEvent: ((Event) -> Void)?
+  var onText: ((String) -> Void)?
+  var onClose: (() -> Void)?
   private var hasEnded = false
-  private var isAttached = false
   private var onScreenMessage: ((HostMessage) -> Void)?
-  private var awaitsScreen = false
-  private var unshownExit: ShellExit?
+  private var received = Received()
   private let lock = NSLock()
+  private var awaitsScreen = false
+  private var screenRevision = 0
   private var socket: FramedConnection?
   private var attempt = 0
   private var readableEncoding = ScreenEncoding.vt
   private var requestsBeforeAttach: [Request]? = []
+  private var settingsBeforeAttach: TerminalSettings?
+  private var kept: Data?
+  private var isKeptSent = false
+  private var isShellAtPrompt = false
 
   deinit { closeSocket() }
 
@@ -50,24 +64,53 @@ final class HostTerminalConnection: @unchecked Sendable {
       Darwin.close(descriptor)
       throw .launchFailed(errno: E2BIG)
     }
-    connect(descriptor, sending: frames)
+    // 応答を待って送ると、その前に Orbe が落ちたときに、値の無いシェルが端末ホストに残る。
+    let keptFrames = lock.withLock {
+      settingsBeforeAttach = nil
+      isKeptSent = true
+      return kept.map { ScreenMessage.keep($0).frames } ?? []
+    }
+    connect(descriptor, sending: frames + keptFrames)
   }
 
   func open(
     _ id: TerminalID, settings: TerminalSettings, isVisible: Bool, over descriptor: Int32
   ) {
+    lock.withLock {
+      settingsBeforeAttach = settings
+      requestsBeforeAttach = [{ _ in .setVisible(isVisible) }]
+      isKeptSent = false
+    }
     connect(descriptor, sending: ScreenMessage.open(id).frames)
-    apply(settings)
-    setVisible(isVisible)
   }
 
   func write(_ input: [UInt8]) { send { _ in .input(input) } }
   func resize(_ size: TerminalSize) { send { _ in .resize(size) } }
-  func apply(_ settings: TerminalSettings) { send { _ in .apply(settings) } }
   func setVisible(_ isVisible: Bool) { send { _ in .setVisible(isVisible) } }
   func clear() { send { _ in .clear } }
   func reset() { send { _ in .reset } }
   func stop() { send { _ in .stop } }
+  func readText(scrollback: Bool) { send { _ in .readText(scrollback: scrollback) } }
+
+  func apply(_ settings: TerminalSettings) {
+    lock.withLock {
+      if requestsBeforeAttach == nil {
+        socket?.send(ScreenMessage.apply(settings).frames)
+      } else {
+        settingsBeforeAttach = settings
+      }
+    }
+  }
+
+  func keep(_ value: Data) {
+    lock.withLock {
+      kept = value
+      isKeptSent = false
+      if requestsBeforeAttach == nil { sendKept() }
+    }
+  }
+
+  var isAtPrompt: Bool { lock.withLock { isShellAtPrompt } }
 
   // 溜めた操作は、次に起動を頼む接続へ送るために残す。
   // 起動の応答は、main に届く前に溜めた操作を送り出す。その後は、頼み直すとコマンドを 2 度実行する。
@@ -89,21 +132,30 @@ final class HostTerminalConnection: @unchecked Sendable {
   func startScreen(onMessage: @escaping (HostMessage) -> Void) {
     receiveQueue.async { [self] in
       onScreenMessage = onMessage
-      awaitsScreen = true
-      if isAttached { onMessage(.attached) }
+      lock.withLock { awaitsScreen = true }
+      if received.isAttached {
+        onMessage(.attached)
+      } else if let unshownExit = received.unshownExit {
+        finish(with: unshownExit, in: lock.withLock { attempt })
+      }
     }
   }
 
   func requestScreen(size: TerminalSize?, as encoding: ScreenEncoding? = nil) {
-    receiveQueue.async { [self] in awaitsScreen = true }
+    lock.withLock {
+      awaitsScreen = true
+      screenRevision += 1
+    }
     send { .requestScreen(size: size, encoding: encoding ?? $0) }
   }
 
   func stopScreen(completion: @escaping () -> Void) {
     receiveQueue.async { [self] in
       onScreenMessage = nil
-      awaitsScreen = false
-      if let unshownExit { finish(with: unshownExit, in: lock.withLock { attempt }) }
+      lock.withLock { awaitsScreen = false }
+      if let unshownExit = received.unshownExit {
+        finish(with: unshownExit, in: lock.withLock { attempt })
+      }
       DispatchQueue.main.async(execute: completion)
     }
   }
@@ -115,6 +167,10 @@ final class HostTerminalConnection: @unchecked Sendable {
       sendQueue: DispatchQueue(label: "dev.orbe.host-terminal.send", qos: .userInitiated))
     let attempt = lock.withLock { replaceSocket(with: socket) }
     hasEnded = false
+    receiveQueue.async { [self] in
+      lock.withLock { awaitsScreen = onScreenMessage != nil }
+      received = Received()
+    }
     socket.begin(
       onFrame: { [weak self] in self?.receive($0, in: attempt) },
       onClose: { [weak self] in self?.receiveEnd(of: attempt) })
@@ -127,6 +183,8 @@ final class HostTerminalConnection: @unchecked Sendable {
     attempt += 1
     return attempt
   }
+
+  private var isAwaitingScreen: Bool { lock.withLock { awaitsScreen } }
 
   private func isCurrent(_ attempt: Int) -> Bool { lock.withLock { attempt == self.attempt } }
 
@@ -147,15 +205,25 @@ final class HostTerminalConnection: @unchecked Sendable {
     }
   }
 
+  // 設定は、画面を求める操作より先に送る。VT 形式の書き出しは、送る時点の設定との差で作られる。
   private func sendRequestsBeforeAttach() {
+    if let settingsBeforeAttach { socket?.send(ScreenMessage.apply(settingsBeforeAttach).frames) }
+    settingsBeforeAttach = nil
     requestsBeforeAttach?.forEach { socket?.send($0(readableEncoding).frames) }
     requestsBeforeAttach = nil
+  }
+
+  private func sendKept() {
+    guard let kept, !isKeptSent else { return }
+    socket?.send(ScreenMessage.keep(kept).frames)
+    isKeptSent = true
   }
 
   private func attach(in attempt: Int) -> Bool {
     lock.withLock {
       guard attempt == self.attempt else { return false }
       sendRequestsBeforeAttach()
+      sendKept()
       return true
     }
   }
@@ -168,41 +236,75 @@ final class HostTerminalConnection: @unchecked Sendable {
       lock.withLock { readableEncoding = isSameCommit ? .snapshot : .vt }
     case .attached:
       guard attach(in: attempt) else { return }
-      isAttached = true
+      received.isAttached = true
       report(.attached, in: attempt)
     case .refused(let refusal): report(.refused(refusal), in: attempt)
     case .unsupported:
-      if !isAttached { report(.refused(.unknown), in: attempt) }
+      if !received.isAttached { report(.refused(.unknown), in: attempt) }
     case .state(let state):
+      lock.withLock {
+        screenRevision += 1
+        isShellAtPrompt = state.isAtPrompt
+      }
       if let title = state.title { report(.title(title), in: attempt) }
       report(.workingDirectory(state.workingDirectory), in: attempt)
     case .title(let title): report(.title(title), in: attempt)
     case .workingDirectory(let path): report(.workingDirectory(path), in: attempt)
-    case .screenEnd: awaitsScreen = false
+    case .screenEnd: lock.withLock { awaitsScreen = false }
     case .exited(let exit):
-      unshownExit = exit
-      if !awaitsScreen { finish(with: exit, in: attempt) }
+      received.unshownExit = exit
+      if !isAwaitingScreen { finish(with: exit, in: attempt) }
       return
-    case .snapshot, .output, .passwordInput, .swapRefused: break
+    case .atPrompt(let isAtPrompt): lock.withLock { isShellAtPrompt = isAtPrompt }
+    case .text(let bytes): received.text += bytes
+    case .textEnd: reportText(in: attempt)
+    case .snapshot, .output, .passwordInput, .listedTerminal, .terminalListEnd, .swapRefused:
+      break
     }
     onScreenMessage?(message)
-    if case .screenEnd = message, let unshownExit { finish(with: unshownExit, in: attempt) }
+    if case .screenEnd = message, !isAwaitingScreen {
+      confirmScreen(in: attempt)
+      if let unshownExit = received.unshownExit { finish(with: unshownExit, in: attempt) }
+    }
+  }
+
+  // 戻した直後の描画で落ちたときも、端末ホストから見て「映し終えていない」になるように待つ。
+  private func confirmScreen(in attempt: Int) {
+    let revision = lock.withLock { screenRevision }
+    receiveQueue.asyncAfter(deadline: .now() + Self.shownDelay) { [weak self] in
+      guard let self, lock.withLock({ revision == self.screenRevision }), isCurrent(attempt)
+      else { return }
+      send { _ in .screenShown }
+    }
   }
 
   private func receiveEnd(of attempt: Int) {
-    if let unshownExit {
+    guard isCurrent(attempt) else { return }
+    received.isAttached = false
+    if let unshownExit = received.unshownExit {
       finish(with: unshownExit, in: attempt)
     } else {
       report(.disconnected, in: attempt)
+    }
+    DispatchQueue.main.async { [self] in
+      if isCurrent(attempt) { onClose?() }
     }
   }
 
   private func finish(with exit: ShellExit, in attempt: Int) {
     if let onScreenMessage {
-      unshownExit = nil
+      received.unshownExit = nil
       onScreenMessage(.exited(exit))
     }
     report(.exited(exit), in: attempt)
+  }
+
+  private func reportText(in attempt: Int) {
+    let read = String(bytes: received.text, encoding: .utf8) ?? ""
+    received.text = []
+    DispatchQueue.main.async { [self] in
+      if isCurrent(attempt) { onText?(read) }
+    }
   }
 
   private func report(_ event: Event, in attempt: Int) {
