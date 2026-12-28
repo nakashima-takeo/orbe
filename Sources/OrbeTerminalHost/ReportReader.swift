@@ -17,7 +17,7 @@ enum ReportReader {
       if count == 0 { return report }
       if count > 0 {
         report += chunk[..<count]
-        guard report.count <= AgentReport.sizeLimit else { return nil }
+        guard report.count <= AgentHookReport.sizeLimit else { return nil }
       } else if errno == EAGAIN {
         guard !isLate else { return nil }
         waitUntilReadable(descriptor, until: deadline)

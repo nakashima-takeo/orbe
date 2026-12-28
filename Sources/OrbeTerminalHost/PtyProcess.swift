@@ -23,7 +23,7 @@ struct RunningShell {
       || launch.workingDirectory?.utf8.contains(0) == true
     guard !launch.arguments.isEmpty, !hasNul else { throw POSIXError(.EINVAL) }
     let id = UUID().uuidString
-    let idAssignment = Array("\(AgentReport.shellIdVariable)=".utf8)
+    let idAssignment = Array("\(AgentHookReport.shellIdVariable)=".utf8)
     let variables =
       launch.environment.filter { !$0.starts(with: idAssignment) } + [idAssignment + id.utf8]
     var size = winsize(size)

@@ -2,7 +2,7 @@ import Foundation
 import OrbeTerminalCore
 
 // 更新の前に書かれた報告を、更新の後の Orbe が読むので、公開した後は、項目を足すことしかできない。
-public struct AgentReport: Equatable, Sendable {
+public struct AgentHookReport: Equatable, Sendable {
   public struct Header: Equatable, Sendable {
     public var terminal: TerminalID
     public var shellId: String?
@@ -40,13 +40,13 @@ public struct AgentReport: Equatable, Sendable {
   }
 
   public init?(_ bytes: Data) {
-    guard let content = WireJSON.decode(WireAgentReport.self, from: Array(bytes)) else {
+    guard let content = WireJSON.decode(WireAgentHookReport.self, from: Array(bytes)) else {
       return nil
     }
     self = content.value
   }
 
-  public var bytes: Data { Data(WireJSON.encode(WireAgentReport(value: self))) }
+  public var bytes: Data { Data(WireJSON.encode(WireAgentHookReport(value: self))) }
 
   // 端末ホストは、受け取るかどうかを決める項目だけを読む。ほかの項目が読めない報告も、中身を変えずに画面側へ渡す。
   public static func header(in bytes: Data) -> Header? {
@@ -59,31 +59,31 @@ private struct WireReportHeader: Decodable {
     case terminal, shellId, state
   }
 
-  let value: AgentReport.Header
+  let value: AgentHookReport.Header
 
   init(from decoder: any Decoder) throws {
     let content = try decoder.container(keyedBy: CodingKeys.self)
-    value = AgentReport.Header(
+    value = AgentHookReport.Header(
       terminal: TerminalID(try content.decode(Int.self, forKey: .terminal)),
       shellId: content.value(.shellId, or: nil), state: content.value(.state, or: nil))
   }
 }
 
-private struct WireAgentReport: Codable {
-  var value: AgentReport
+private struct WireAgentHookReport: Codable {
+  var value: AgentHookReport
 
   private enum CodingKeys: CodingKey {
     case terminal, shellId, agent, state, sessionId, message, messageSource, reason, reportedAt
   }
 
-  init(value: AgentReport) {
+  init(value: AgentHookReport) {
     self.value = value
   }
 
   init(from decoder: any Decoder) throws {
     let content = try decoder.container(keyedBy: CodingKeys.self)
     let reportedAt: Double? = content.value(.reportedAt, or: nil)
-    value = AgentReport(
+    value = AgentHookReport(
       terminal: TerminalID(try content.decode(Int.self, forKey: .terminal)),
       shellId: content.value(.shellId, or: nil),
       agent: try content.decode(String.self, forKey: .agent),

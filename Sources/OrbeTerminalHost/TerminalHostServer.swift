@@ -175,7 +175,7 @@ public final class TerminalHostServer: @unchecked Sendable {
     defer { close(descriptor) }
     guard UnixSocket.peerUser(of: descriptor) == allowedUser,
       let report = ReportReader.read(from: descriptor),
-      let header = AgentReport.header(in: report)
+      let header = AgentHookReport.header(in: report)
     else { return }
     lock.withLock { terminals[header.terminal] }?.addReport(report, header)
   }
