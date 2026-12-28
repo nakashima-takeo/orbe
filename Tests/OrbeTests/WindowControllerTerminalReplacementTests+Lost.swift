@@ -133,6 +133,9 @@ extension WindowControllerTerminalReplacementTests {
     let front = try XCTUnwrap(wc.window.firstResponder as? TerminalStatusFront)
     front.keyDown(with: try key("a"))
     front.keyDown(with: try key("\r", isARepeat: true))
+    for modifier in [NSEvent.ModifierFlags.shift, .control, .option, .command] {
+      front.keyDown(with: try key("\r", modifier))
+    }
     XCTAssertEqual(terminal.recoveries, 0)
     front.keyDown(with: try key("\r"))
     XCTAssertEqual(terminal.recoveries, 1)
