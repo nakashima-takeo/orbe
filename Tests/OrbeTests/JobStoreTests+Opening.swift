@@ -38,6 +38,35 @@ extension JobStoreTests {
     XCTAssertEqual(try openStore().jobs().map(\.key.workspace), [kept])
   }
 
+  func testADatabaseWrittenBeforeStepsHadAnEffortKeepsItsJobsAndHistory() throws {
+    let store = openStore()
+    let job = try Self.define("job")
+    let key = try register(job, in: store)
+    var runner = StoredJobRunner(store, now: Self.base)
+    let run = try runner.start(job)
+    try runner.finish(run, "a", StepAttemptEnd(succeeded: false, reason: "exit 1"))
+    store.close()
+    try rewriteDatabase("PRAGMA user_version = 1")
+
+    let migrated = openStore()
+
+    XCTAssertEqual(try migrated.jobs().map(\.definition), [.success(job)])
+    XCTAssertEqual(try XCTUnwrap(migrated.run(run)).status, .failed)
+    XCTAssertEqual(
+      try migrated.attempts(of: StepAddress(run: run, step: "a")).map(\.reason), ["exit 1"])
+    let step: JobFields = [
+      "id": "a", "kind": "harness", "prompt": "x", "cli": "claude", "model": "opus",
+      "effort": "high",
+    ]
+    let updated = try Self.define("job", steps: [step])
+    let version = try XCTUnwrap(migrated.jobs().first).version
+    _ = try migrated.setJob(updated, in: key.workspace, basedOn: version, now: Self.base)
+    migrated.close()
+    XCTAssertEqual(try openStore().jobs().map(\.definition), [.success(updated)])
+    let db = try SQLiteDatabase(url: jobsFolder().appendingPathComponent("db.sqlite"))
+    XCTAssertEqual(try db.select("PRAGMA user_version", []) { $0.int(at: 0) }, [2])
+  }
+
   func testAnUnreadableDefinitionAffectsOnlyItselfAndCanBeReplaced() throws {
     let store = openStore()
     let (good, bad) = (try Self.define("good"), try Self.define("bad"))

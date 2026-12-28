@@ -3,6 +3,7 @@ import Foundation
 struct HarnessJobLaunchRequest: Equatable, Sendable {
   let explicitKind: HarnessAgentKind?
   let explicitModel: String?
+  let explicitEffort: String?
   let globalChain: [HarnessFallbackCandidate]
   let fallbackKind: HarnessAgentKind
   let fallbackModel: String?
@@ -14,15 +15,17 @@ struct HarnessJobLaunchTarget: Equatable, Sendable {
   let kind: HarnessAgentKind
   let model: String?
   let initialModelMode: HarnessACPInitialModelMode
+  var effort: HarnessEffortChoice?
   let autoFallbackDisabled: Bool
 }
 
 enum HarnessJobLaunchResolution: Equatable, Sendable {
   case launch(HarnessJobLaunchTarget)
-  case needsModelProbe(kind: HarnessAgentKind)
+  case needsModelProbe(kind: HarnessAgentKind, condition: HarnessModelProbeCondition)
   case allFallbackCandidatesUnavailable(HarnessChainResolution)
   case explicitModelInvalid(kind: HarnessAgentKind, requested: String, availableModels: [String])
   case explicitModelOptionsUnavailable(kind: HarnessAgentKind, requested: String)
+  case explicitEffortUnavailable(HarnessUnavailableEffort)
   case explicitTargetUnavailable(HarnessCandidateEvaluation)
 }
 
@@ -30,7 +33,8 @@ extension HarnessFallbackResolver {
   static func resolveJobLaunch(
     _ request: HarnessJobLaunchRequest,
     modelOptions: (HarnessAgentKind) -> [String],
-    didProbeModelOptions: Bool
+    effortCandidates: (HarnessAgentKind, String) -> HarnessEffortCandidates?,
+    didProbe: Bool
   ) -> HarnessJobLaunchResolution {
     guard let kind = request.explicitKind else { return resolveFromPriority(request) }
     let ranked = request.globalChain.first { $0.kind == kind }
@@ -39,18 +43,28 @@ extension HarnessFallbackResolver {
     let evaluation = HarnessFallbackEvaluator.evaluate(
       kind: kind, model: model, policy: request.policy)
     guard evaluation.isAdapterAvailable else { return .explicitTargetUnavailable(evaluation) }
+    var effort: HarnessEffortChoice?
     if let requested = request.explicitModel {
       let options = modelOptions(kind)
       guard HarnessIdentifier.isValidModelName(requested) else {
         return .explicitModelInvalid(kind: kind, requested: requested, availableModels: options)
       }
       if options.isEmpty {
-        return didProbeModelOptions
+        return didProbe
           ? .explicitModelOptionsUnavailable(kind: kind, requested: requested)
-          : .needsModelProbe(kind: kind)
+          : .needsModelProbe(kind: kind, condition: .modelsMissing)
       }
       guard options.contains(requested) else {
         return .explicitModelInvalid(kind: kind, requested: requested, availableModels: options)
+      }
+      effort = request.explicitEffort.map {
+        HarnessEffortChoice(kind: kind, model: requested, effort: $0, isRequired: true)
+      }
+      let candidates = effortCandidates(kind, requested)?.fetchedOptions
+      switch effort?.launchCheck(in: candidates, didProbe: didProbe) {
+      case .usable, nil: break
+      case .needsProbe: return .needsModelProbe(kind: kind, condition: .always)
+      case .unavailable(let unavailable): return .explicitEffortUnavailable(unavailable)
       }
     }
     guard evaluation.isLaunchable else { return .explicitTargetUnavailable(evaluation) }
@@ -58,7 +72,7 @@ extension HarnessFallbackResolver {
       HarnessJobLaunchTarget(
         kind: kind, model: model,
         initialModelMode: requiredModel != nil ? .required : .fallbackToCurrent,
-        autoFallbackDisabled: true))
+        effort: effort, autoFallbackDisabled: true))
   }
 
   private static func resolveFromPriority(

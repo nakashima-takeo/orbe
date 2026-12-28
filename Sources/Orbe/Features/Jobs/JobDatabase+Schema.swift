@@ -1,7 +1,9 @@
 import Foundation
 
 extension JobDatabase {
-  static let version: Int32 = 1
+  static let version: Int32 = 2
+
+  static let migrations = [StateDatabase.Migration(from: 1) { _ in }]
 
   static func recordHistoryStart(in db: SQLiteDatabase, now: Date) throws {
     try db.run(

@@ -16,17 +16,28 @@ final class HarnessJobLaunchResolverTests: OrbeTestCase {
   private func resolve(
     cli: HarnessAgentKind? = nil,
     model: String? = nil,
+    effort: String? = nil,
     chain: [HarnessFallbackCandidate] = [],
     lastManualModel: String? = nil,
     policy: HarnessFallbackPolicyContext = Fixture.policy(),
     options: [HarnessAgentKind: [String]] = [:],
+    fetchedEfforts: [String]? = nil,
     didProbe: Bool = false
   ) -> HarnessJobLaunchResolution {
     HarnessFallbackResolver.resolveJobLaunch(
       HarnessJobLaunchRequest(
-        explicitKind: cli, explicitModel: model, globalChain: chain, fallbackKind: .claude,
-        fallbackModel: "claude-opus-4-6", lastManualModel: lastManualModel, policy: policy),
-      modelOptions: { options[$0] ?? [] }, didProbeModelOptions: didProbe)
+        explicitKind: cli, explicitModel: model, explicitEffort: effort, globalChain: chain,
+        fallbackKind: .claude, fallbackModel: "claude-opus-4-6", lastManualModel: lastManualModel,
+        policy: policy),
+      modelOptions: { options[$0] ?? [] },
+      effortCandidates: { _, _ in
+        fetchedEfforts.map { values in
+          HarnessEffortCandidates(
+            options: values.map { HarnessEffortOption(value: $0, detail: nil) },
+            recommended: nil, isFetched: true)
+        }
+      },
+      didProbe: didProbe)
   }
 
   private func launch(
@@ -56,7 +67,8 @@ final class HarnessJobLaunchResolverTests: OrbeTestCase {
 
   func testUncachedOptionsRequireProbeAndFailClosedAfterProbe() {
     let model = "gemini-3-pro"
-    XCTAssertEqual(resolve(cli: .agy, model: model), .needsModelProbe(kind: .agy))
+    XCTAssertEqual(
+      resolve(cli: .agy, model: model), .needsModelProbe(kind: .agy, condition: .modelsMissing))
     XCTAssertEqual(
       resolve(cli: .agy, model: model, didProbe: true),
       .explicitModelOptionsUnavailable(kind: .agy, requested: model))
@@ -65,9 +77,38 @@ final class HarnessJobLaunchResolverTests: OrbeTestCase {
       launch(.agy, model))
   }
 
+  func testEffortOutsideCandidatesIsFetchedAgainBeforeItIsRejected() {
+    func resolve(
+      _ effort: String, known: [String]?, didProbe: Bool = false
+    ) -> HarnessJobLaunchResolution {
+      self.resolve(
+        cli: .codex, model: "gpt-5.4", effort: effort,
+        policy: Fixture.policy(quotas: effort == "max" ? [codexExhausted] : []),
+        options: [.codex: ["gpt-5.4"]], fetchedEfforts: known, didProbe: didProbe)
+    }
+    let launched = HarnessJobLaunchResolution.launch(
+      HarnessJobLaunchTarget(
+        kind: .codex, model: "gpt-5.4", initialModelMode: .required,
+        effort: HarnessEffortChoice(
+          kind: .codex, model: "gpt-5.4", effort: "low", isRequired: true),
+        autoFallbackDisabled: true))
+
+    XCTAssertEqual(resolve("low", known: ["low"]), launched)
+    XCTAssertEqual(resolve("low", known: nil), launched, "候補が未取得なら接続後の確認に任せる")
+    XCTAssertEqual(
+      resolve("max", known: ["low"]), .needsModelProbe(kind: .codex, condition: .always),
+      "利用枠の上限に達していても、先に effort を確かめる")
+    XCTAssertEqual(
+      resolve("max", known: ["low"], didProbe: true),
+      .explicitEffortUnavailable(
+        HarnessUnavailableEffort(
+          kind: .codex, model: "gpt-5.4", effort: "max", selectable: ["low"])))
+  }
+
   func testSpecifiedTargetWithUnavailableAdapterFailsBeforeProbe() {
     let resolution = resolve(
-      cli: .agy, model: "gemini-3-pro", policy: Fixture.policy(available: [.claude]))
+      cli: .agy, model: "gemini-3-pro", effort: "max", policy: Fixture.policy(available: [.claude]),
+      fetchedEfforts: ["low"])
     guard case .explicitTargetUnavailable(let evaluation) = resolution else {
       return XCTFail("アダプタ不可は取得前に失敗する: \(resolution)")
     }
