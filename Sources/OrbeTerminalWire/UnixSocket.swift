@@ -24,6 +24,7 @@ public enum UnixSocket {
     do throws(POSIXError) {
       try prepare(descriptor)
       try check(withAddress(of: path) { Darwin.connect(descriptor, $0, $1) })
+      guard peerUser(of: descriptor) == geteuid() else { throw POSIXError(.EPERM) }
     } catch {
       close(descriptor)
       throw error
