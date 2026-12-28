@@ -13,7 +13,7 @@ enum TabTerminalsFactory {
       TerminalHostLink(paths, resources: BundledResources.root)
     }
     let terminals = HostTerminals(paths, link: link)
-    terminals.start(stoppingRemainingHost: true)
+    terminals.start()
     return terminals
   }
 }

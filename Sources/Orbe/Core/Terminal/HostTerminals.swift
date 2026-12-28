@@ -81,9 +81,7 @@ final class HostTerminals: TabTerminals {
       && MainActor.assumeIsolated { link.isWaitingForRemainingHost }
   }
 
-  func start(stoppingRemainingHost: Bool) {
-    reachHost(isReopening: false, stoppingCurrent: stoppingRemainingHost)
-  }
+  func start() { reachHost(isReopening: false, stoppingCurrent: false) }
 
   func makeTerminal(for tabId: Int) -> any TabTerminal {
     let terminal = HostTerminal(TerminalID(tabId), in: self)
@@ -157,9 +155,9 @@ final class HostTerminals: TabTerminals {
       }
       guard let self, self.attempt == attempt else { return }
       switch result {
-      case .success:
+      case .success(let running):
         if isReopening { reopenedAt = SuspendingClock.now }
-        finishConnecting(as: .connected)
+        finishConnecting(as: .connected, running)
       case .failure(let failure as TerminalHostLink.ConnectFailure):
         finishConnecting(as: .launchFailed(reason(of: failure)))
       case .failure: break
@@ -167,9 +165,9 @@ final class HostTerminals: TabTerminals {
     }
   }
 
-  private func finishConnecting(as state: HostState) {
+  private func finishConnecting(as state: HostState, _ running: [RunningTerminal] = []) {
     hostState = state
-    onListed?([])
+    onListed?(running)
     terminals.forEach { $0.connect() }
   }
 
