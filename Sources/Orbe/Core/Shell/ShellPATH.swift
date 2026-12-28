@@ -6,8 +6,8 @@ protocol ShellPATHProviding: AnyObject {
 }
 
 extension ShellPATHProviding {
-  func value(wait: ShellPATH.Wait = .bounded) -> String {
-    value(wait: wait)
+  func value() -> String {
+    value(wait: .bounded)
   }
 }
 
@@ -61,7 +61,7 @@ final class ShellPATH: ShellPATHProviding {
     DispatchQueue.global(qos: .userInitiated).async { [self] in runProbe() }
   }
 
-  func value(wait: Wait = .bounded) -> String {
+  func value(wait: Wait) -> String {
     start()
     return Self.compose(login: resolvedLogin(wait: wait))
   }
