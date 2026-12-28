@@ -211,6 +211,7 @@ final class WindowController: NSObject, NSWindowDelegate {
       body.onIdentityTransition = { [weak self, weak tab] transition in
         guard let self, let tab else { return }
         self.recordSessionEvent(transition, of: tab)
+        self.scheduleSave()
       }
     case .harness(let body):
       wireHarnessBody(body, for: tab)

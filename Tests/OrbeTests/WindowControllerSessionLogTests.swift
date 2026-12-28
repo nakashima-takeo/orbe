@@ -97,6 +97,20 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
     XCTAssertEqual(try fileEvents().last?.closeReason, "clear", "hook の reason が載る")
   }
 
+  func testANewConversationIsSavedWithoutAnyOtherChange() throws {
+    let wc = try restore([plain("main")])
+    XCTAssertTrue(wc.flushSave())
+
+    wc.controlReportAgent(
+      tab: try XCTUnwrap(wc.current.tabs.first),
+      report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
+
+    pumpMain(
+      until: {
+        WorkspacePersistence.load()?.workspaces.first?.tabs.first?.agent?.sessionId == "s-1"
+      }, "会話の ID が保存されない")
+  }
+
   func testRestoringDormantTicketsWritesNothingUntilTheyWake() throws {
     let ticket = TabState(
       cwd: "/tmp", agent: AgentSession(command: "claude", sessionId: "d-1"), explicitTitle: nil)
