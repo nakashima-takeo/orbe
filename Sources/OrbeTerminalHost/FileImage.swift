@@ -9,6 +9,9 @@ struct FileImage {
   private static let sharedMemory = Unicode.Scalar("s").value
   private static let media = Set("fts".unicodeScalars.map(\.value))
   private static let valueLengthLimit = 11
+  // ghostty が受け付ける画像の上限と同じ。受け付けられた後で、ファイルが伸びることがある。
+  private static let sizeLimit = 400 * 1024 * 1024
+  // 途中の区切りの Base64 に詰め物（=）が入らないよう、3 の倍数にする。
   private static let chunkSize = 768 * 1024
 
   private let control: [ArraySlice<UInt8>]
@@ -16,7 +19,8 @@ struct FileImage {
   private let encodedPath: ArraySlice<UInt8>
 
   init?(sequence: [UInt8]) {
-    let content = sequence.dropFirst(2)
+    // ghostty は、SOS（ESC X）と PM（ESC ^）の中身も画像の指示として実行し、0x80 以上のバイトを中身から除く。
+    let content = sequence.dropFirst(2).filter { $0 < 0x80 }
     guard content.first == UInt8(ascii: "G") else { return nil }
     let parts = content.dropFirst().split(
       separator: UInt8(ascii: ";"), maxSplits: 1, omittingEmptySubsequences: false)
@@ -54,16 +58,35 @@ struct FileImage {
   }
 
   func sendContents(of file: FileHandle, to send: Send) {
-    withContents(of: file) { contents in
-      for start in stride(from: 0, to: contents.count, by: Self.chunkSize) {
-        let chunk = contents[start...].prefix(Self.chunkSize)
-        let more = chunk.endIndex < contents.count ? "m=1" : "m=0"
-        let head =
-          start == 0
-          ? instruction(adding: "t=d,\(more)") : Self.nextInstruction + Array("\(more);".utf8)
-        head.withUnsafeBytes(send)
-        Data(chunk).base64EncodedData().withUnsafeBytes(send)
-      }
+    guard let range = contentRange(of: file) else { return }
+    guard isInSharedMemory else {
+      sendChunks(of: range, to: send) { Self.read(file, in: $0) }
+      return
+    }
+    // 共有メモリは、read では読めない。
+    guard
+      let memory = mmap(nil, range.upperBound, PROT_READ, MAP_SHARED, file.fileDescriptor, 0),
+      memory != MAP_FAILED
+    else { return }
+    defer { munmap(memory, range.upperBound) }
+    sendChunks(of: range, to: send) { Data(bytes: memory + $0.lowerBound, count: $0.count) }
+  }
+
+  private func sendChunks(of range: Range<Int>, to send: Send, reading read: (Range<Int>) -> Data) {
+    var start = range.lowerBound
+    var isLast = range.isEmpty
+    while !isLast {
+      let wanted = start..<min(start + Self.chunkSize, range.upperBound)
+      let chunk = read(wanted)
+      // 読んでいる間にファイルが縮んでも、続きを待たせたまま終わらない。
+      isLast = wanted.upperBound == range.upperBound || chunk.count < wanted.count
+      let more = isLast ? "m=0" : "m=1"
+      let head =
+        start == range.lowerBound
+        ? instruction(adding: "t=d,\(more)") : Self.nextInstruction + Array("\(more);".utf8)
+      head.withUnsafeBytes(send)
+      chunk.base64EncodedData().withUnsafeBytes(send)
+      start = wanted.upperBound
     }
   }
 
@@ -82,25 +105,26 @@ struct FileImage {
     ]
   }
 
-  private func withContents(of file: FileHandle, _ body: Send) {
+  private func contentRange(of file: FileHandle) -> Range<Int>? {
+    var status = stat()
+    guard fstat(file.fileDescriptor, &status) == 0,
+      // 先に開いた後でパスが差し替わると、ghostty が受け付けたものと違い、読み終わりの無い装置などのことがある。
+      isInSharedMemory || status.st_mode & S_IFMT == S_IFREG
+    else { return nil }
+    let total = Int(status.st_size)
     let offset = Int(values["O"] ?? 0)
     let size = values["S"].flatMap { $0 > 0 ? Int($0) : nil }
-    guard isInSharedMemory else {
-      try? file.seek(toOffset: UInt64(offset))
-      let contents = try? size.map { try file.read(upToCount: $0) } ?? file.readToEnd()
-      contents?.withUnsafeBytes(body)
-      return
+    let count = size ?? (isInSharedMemory ? pixelBytes : nil) ?? total - offset
+    guard (0...Self.sizeLimit).contains(count), offset + count <= total else { return nil }
+    return offset..<offset + count
+  }
+
+  private static func read(_ file: FileHandle, in range: Range<Int>) -> Data {
+    var chunk = Data(count: range.count)
+    let count = chunk.withUnsafeMutableBytes {
+      pread(file.fileDescriptor, $0.baseAddress, range.count, off_t(range.lowerBound))
     }
-    var status = stat()
-    guard fstat(file.fileDescriptor, &status) == 0 else { return }
-    let total = Int(status.st_size)
-    let end = offset + (size ?? pixelBytes ?? total - offset)
-    guard offset <= end, end <= total,
-      let memory = mmap(nil, total, PROT_READ, MAP_SHARED, file.fileDescriptor, 0),
-      memory != MAP_FAILED
-    else { return }
-    defer { munmap(memory, total) }
-    body(UnsafeRawBufferPointer(start: memory + offset, count: end - offset))
+    return chunk.prefix(max(count, 0))
   }
 
   private static func value(_ text: ArraySlice<UInt8>, of key: Unicode.Scalar) -> UInt32? {
