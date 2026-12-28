@@ -165,6 +165,10 @@ let package = Package(
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .executableTarget(
+      name: "orbe-terminal-host-launcher",
+      swiftSettings: [.swiftLanguageMode(.v6)]
+    ),
+    .executableTarget(
       name: "orbe-sound",
       dependencies: ["OrbeSound"],
       swiftSettings: [.swiftLanguageMode(.v5)]

@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import OrbePaths
 import OrbeTerminalHost
 import OrbeTerminalWire
@@ -18,7 +18,5 @@ case .check(let file, let report): HandoverCheck.run(handover: file, report: rep
 }
 
 OpenFileLimit.raise()
-let app = NSApplication.shared
-let delegate = HostApplication(launch.paths, executable: executable, handover: handover)
-app.delegate = delegate
-app.run()
+let host = HostProcess(launch.paths, executable: executable, handover: handover)
+host.run()

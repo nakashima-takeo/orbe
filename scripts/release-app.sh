@@ -118,8 +118,9 @@ assert_signed() {
 }
 echo "==> 提出前アサーション ($SIGN_ID + Team ID + runtime + timestamp)"
 assert_signed "$APP"
-# 下の走査は、入っているものだけを見る。端末ホストの入れ忘れは、名指しで見ないと通ってしまう。
+# 下の走査は、入っているものだけを見る。端末ホストと、それを起動するプロセスの入れ忘れは、名指しで見ないと通ってしまう。
 assert_signed "$APP/Contents/Helpers/OrbeTerminalHost.app"
+assert_signed "$APP/Contents/Helpers/orbe-terminal-host-launcher"
 while IFS= read -r t; do assert_signed "$t"; done < <(
   find "$APP/Contents/Frameworks" \( -name "*.framework" -o -name "*.app" -o -name "*.xpc" \) -type d
   find "$APP/Contents" -type f -perm +111 \

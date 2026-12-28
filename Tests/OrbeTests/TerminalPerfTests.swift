@@ -119,7 +119,7 @@ final class TerminalPerfTests: OrbeTestCase {
         host = started
         return started.id
       } catch {
-        throw .launchRejected(error)
+        throw .launchRejected(reason: "\(error)")
       }
     }
     let terminals = HostTerminals(paths, link: link)
