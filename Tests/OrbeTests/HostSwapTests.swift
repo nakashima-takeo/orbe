@@ -72,9 +72,9 @@ final class HostSwapTests: OrbeTestCase {
       .waitForText("limit \(HostProcess.openFileLimit);")
 
     let shown = try [Self.counted, Self.other].map { try show($0) }
-    let state = try XCTUnwrap(shown[0].state)
-    XCTAssertEqual(state.title, "counting")
-    XCTAssertEqual(state.workingDirectory, "/usr/bin")
+    XCTAssertEqual(shown[0].state?.title, "counting")
+    XCTAssertEqual(
+      shown.map { $0.state?.workingDirectory }, ["/usr/bin", ""], "プログラムが知らせたフォルダーだけを伝える")
     let elapsed = launched.duration(to: .now)
     try openGate()
     pumpMain(

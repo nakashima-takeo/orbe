@@ -23,6 +23,12 @@ final class TabTerminalTests: OrbeTestCase {
     return WindowController(window: window)
   }
 
+  private func waitForFirstOutput(of tab: WorkspaceTab) {
+    pumpMain(
+      until: { !lastLine(of: tab).isEmpty }, timeout: ControlProcess.tabSettleTimeout,
+      "端末に最初の出力が出る")
+  }
+
   private func openTab(command: String? = nil, in wc: WindowController) throws -> WorkspaceTab {
     let tabId = try wc.controlSpawn(
       workspaceId: nil, cwd: nil, command: command, openedByJob: false
@@ -32,9 +38,7 @@ final class TabTerminalTests: OrbeTestCase {
 
   private func openShell(in wc: WindowController) throws -> WorkspaceTab {
     let tab = try openTab(in: wc)
-    pumpMain(
-      until: { !lastLine(of: tab).isEmpty }, timeout: ControlProcess.tabSettleTimeout,
-      "端末に最初の出力が出る")
+    waitForFirstOutput(of: tab)
     return tab
   }
 
@@ -68,6 +72,25 @@ final class TabTerminalTests: OrbeTestCase {
       return row?["title"] as? String == "release notes" && row?["cwd"] as? String == folder
     }
     XCTAssertTrue(isListed, "\(row ?? [:])")
+  }
+
+  func testATabInAMissingFolderKeepsItUntilItsProgramReportsWhereItRuns() throws {
+    try useUserConfig("working-directory = home")
+    let wc = try openWindow()
+    let missing = TestScratch.caseDir.appendingPathComponent("missing").path
+    let record = TestScratch.caseDir.appendingPathComponent("folder")
+    let opened = try XCTUnwrap(wc.openTab(workspaceIndex: 0, cwd: missing))
+    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    waitForFirstOutput(of: tab)
+    nextTurn()
+    XCTAssertEqual(tab.cwd, missing)
+
+    try run(
+      #"printf %s "$PWD" > '\#(record.path)'; printf '\033]7;file://localhost%s\007' "$PWD""#,
+      inTab: tab.id, of: wc)
+
+    pumpMain(until: { tab.cwd != missing }, "プログラムの知らせが届く")
+    XCTAssertEqual(tab.cwd, try String(contentsOf: record, encoding: .utf8))
   }
 
   func testTheTabClosesWhenItsShellExits() throws {

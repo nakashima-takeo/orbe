@@ -122,7 +122,8 @@ final class TerminalTabBody {
       title = reported
       onTitleChange?()
     case .pwd(let reported):
-      guard reported != reportedCwd else { return }
+      // 空は「分からない」を表す。
+      guard !reported.isEmpty, reported != reportedCwd else { return }
       reportedCwd = reported
       ControlServer.shared.emit(.pwd(tabId: tabId, path: reported))
       onPwdChange?()

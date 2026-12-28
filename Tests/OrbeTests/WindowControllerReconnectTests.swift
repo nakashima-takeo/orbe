@@ -110,12 +110,13 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     tabTerminals.finishListing(
       [(7, kept), (8, "unreadable")].map { id, kept in
         RunningTerminal(
-          id: TerminalID(id), title: nil, workingDirectory: "/tmp", kept: Data(kept.utf8))
+          id: TerminalID(id), title: nil, workingDirectory: "", kept: Data(kept.utf8))
       })
 
     XCTAssertEqual(wc.regularWorkspaces.map { $0.tabs.map(\.id) }, [[1, 8], [7]])
     let tab = try XCTUnwrap(wc.controlResolveTab(7))
     XCTAssertTrue(tab.isJobTab)
+    XCTAssertEqual(tab.cwd, "/tmp", "フォルダーが分からないタブは、workspace のフォルダーで戻す")
     XCTAssertEqual(
       tab.terminalBody?.agentSlot,
       .live(
@@ -123,6 +124,25 @@ final class WindowControllerReconnectTests: OrbeTestCase {
         report: AgentReport(
           state: "working", message: nil, stateChangedAt: Date(timeIntervalSinceReferenceDate: 60)))
     )
+  }
+
+  func testReconnectedTabsKeepTheirFoldersWhenNoProgramReportedOne() throws {
+    let before = try open([
+      .terminal(cwd: "/missing/1", id: 1), .terminal(cwd: "/missing/2", id: 2),
+    ])
+    tabTerminals.finishListing()
+    pumpMain(until: { before.current.tabs.allSatisfy(\.activated) }, "選んでいないタブが起動しない")
+    let running = try [1, 2].map { id in
+      RunningTerminal(
+        id: TerminalID(id), title: nil, workingDirectory: "",
+        kept: try XCTUnwrap(terminal(id)?.kept))
+    }
+
+    let wc = try open([.terminal(cwd: "/missing/1", id: 1)])
+    tabTerminals.finishListing(running)
+
+    XCTAssertEqual(
+      wc.current.tabs.map(\.cwd), ["/missing/1", "/missing/2"], "ファイルにあるタブと、預けた値から作るタブ")
   }
 
   func testATabWithoutAKeptAgentLosesTheConversationInTheFile() throws {

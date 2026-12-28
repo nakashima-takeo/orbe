@@ -47,8 +47,7 @@ public final class HostedTerminal: @unchecked Sendable {
       workingDirectory: launch.workingDirectory)
     let shell = try RunningShell.launch(launch, size: size)
     return HostedTerminal(
-      shell: shell, screen: screen, title: nil, workingDirectory: launch.workingDirectory ?? "",
-      kept: nil, onEvent: onEvent)
+      shell: shell, screen: screen, title: nil, workingDirectory: "", kept: nil, onEvent: onEvent)
   }
 
   static func resume(
