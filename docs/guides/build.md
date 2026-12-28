@@ -66,11 +66,19 @@ open build/Orbe.app
 
 `git worktree add` で切った作業場でも、何も準備せずに同じコマンドで動く。ghostty の配布物（合わせて約 42MB）は初回の `swift build` で取得され、ユーザー単位のキャッシュ（`~/Library/Caches/org.swift.swiftpm`）に残るので、2 つ目以降の作業場では再ダウンロードしない。展開先は作業場ごとの `.build`。
 
-`build/Orbe.app` と `/Applications/Orbe Dev.app` は同じ bundle id なので、state も control.sock も共有する。1 つの state ディレクトリを使える Orbe は同時に 1 つなので（[persistence](../spec/platform/persistence.md#state-ディレクトリの専有)）、常用の Orbe Dev を起動したまま新ビルドを起動すると、`open` でも実行ファイルの直接起動（`.build/debug/Orbe` を含む）でも、常用の Orbe Dev が前面に出るだけで、新ビルドのウィンドウは開かない（症状は「新ビルドにしたのに直っていない」という遠い形で出る）。入れ替えるには先に常用を quit するか、本物に触らず確かめるなら `ORBE_STATE_DIR` で隔離する（`scripts/sandbox-run.sh start`。手順は `.claude/skills/sandbox-run`）。
+`build/Orbe.app` と `/Applications/Orbe Dev.app` は同じ bundle id なので、state も control.sock も共有する。1 つの state ディレクトリを使える Orbe は同時に 1 つなので（[persistence](../spec/platform/persistence.md#state-ディレクトリの専有)）、常用の Orbe Dev を起動したまま新ビルドを起動すると、`open` でも実行ファイルの直接起動（`.build/debug/Orbe` を含む）でも、常用の Orbe Dev が前面に出るだけで、新ビルドのウィンドウは開かない（症状は「新ビルドにしたのに直っていない」という遠い形で出る）。常用を入れ替えるなら[開発版の入れ替え](#開発版の入れ替え)を使い、本物に触らず確かめるなら `ORBE_STATE_DIR` で隔離する（`scripts/sandbox-run.sh start`。手順は `.claude/skills/sandbox-run`）。
 
 `build-app.sh` は `swift build -c release` の後、SwiftPM が `GhosttyKit.zip` を展開した先（`.build/artifacts/<作業場のディレクトリ名の小文字>/GhosttyKit/`）から share とフォントを Orbe.app に同梱する。見つからなければ止まる。
 
 `Orbe.app/Contents/Helpers/OrbeTerminalHost.app` は、[端末ホスト](../spec/terminal/host-process.md)のアプリ。`build-app.sh` が、実行ターゲット `orbe-terminal-host` と `app/terminal-host/` の Info.plist・日英の `InfoPlist.strings` から組み立て、`Orbe.app` と一緒に署名する。隣の `orbe-terminal-host-launcher` は、Orbe が端末ホストを起動するときに実行する。公開用の署名をする `release-app.sh` は、どちらかが入っていないか、署名に誤りがあれば止まる。
+
+### 開発版の入れ替え
+
+`scripts/install.sh` は、ビルドしてから、`scripts/swap-app.py` で `/Applications/Orbe Dev.app` を入れ替えて開き直す。Orbe Dev だけが終わり、タブのシェルは動き続ける（[更新のための終了](../spec/platform/update.md#更新のための終了)）。
+
+- 未保存の文書や、動いているハーネス・ジョブがあると、Orbe Dev に確認の画面が出る。答えるまで、時間の上限なく待つ。取り消すと、何も変えずに失敗で終わる。
+- 入れ替えは実行元から切り離して行うので、Orbe Dev のタブ・ハーネス・ジョブのどこから実行しても最後まで進む。⌃C で止まるのは、経過の表示だけ。
+- 経過は、Orbe Dev の state ディレクトリの `swap.log` にも残る。
 
 ### ビルドチャネル（ORBE_CHANNEL）
 
@@ -83,7 +91,7 @@ open build/Orbe.app
 | CFBundleName / DisplayName | Orbe Dev | Orbe |
 | Swift 定義 | なし | `-Xswiftc -DORBE_RELEASE` |
 | アイコン背景 | アンバー | 白/紫 |
-| `install.sh` の据え先 | `/Applications/Orbe Dev.app` | （公開 DMG から手で置く） |
+| `install.sh` の入れ替え先 | `/Applications/Orbe Dev.app` | （公開 DMG から手で置く） |
 
 - dev と release は**別 identity のアプリとして共存する**。state dir・control.sock・UserDefaults は
   bundle id 由来なので自動で分かれる（[persistence](../spec/platform/persistence.md)）。成果物パスは両者とも `build/Orbe.app`。
