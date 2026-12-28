@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -74,7 +75,7 @@ extension WindowControllerAgentLaunchCommandTests {
       spawnCmd.contains("WSB=1 my-codex --no-daemon \"$@\"") && spawnCmd.contains("最初の入力"),
       "command 省略 spawn_agent が対象 WS B のカスタム起動コマンドと prompt を使う: \(spawnCmd)")
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: spawnedTab, report: AgentHookReport(agent: "codex", state: "idle", sessionId: "s-guard"))
     if case .failure(let err) = wc.controlResumeAgent(
       command: "codex", sessionId: "s-guard", workspaceId: UUID(), cwd: nil, openedByJob: false)

@@ -290,6 +290,11 @@ final class HostTerminal: TabTerminal {
     case (.title(let title), _):
       if terminals.settings.title == nil { onEvent?(.title(title)) }
     case (.workingDirectory(let path), _): onEvent?(.pwd(path))
+    case (.reports(let reports), _):
+      // 受け取る側がいないときに答えると、端末ホストが、反映されていない報告を消す。
+      guard let onEvent else { return }
+      onEvent(.agentReports(reports))
+      connection.confirmReports()
     }
   }
 

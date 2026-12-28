@@ -1,4 +1,6 @@
 import Foundation
+import OrbeTerminalCore
+import OrbeTerminalWire
 
 @testable import Orbe
 
@@ -24,11 +26,29 @@ func liveUnreportedTab(session: AgentSession, cwd: String = "/tmp") -> Workspace
   return tab
 }
 
+extension AgentHookReport {
+  init(
+    agent: String, state: String, sessionId: String? = nil, message: AgentMessage? = nil,
+    reason: String? = nil
+  ) {
+    self.init(
+      terminal: TerminalID(1), shellId: nil, agent: agent, state: state, sessionId: sessionId,
+      message: message?.text, messageSource: message?.source, reason: reason, reportedAt: nil)
+  }
+}
+
+extension TerminalTabBody {
+  func applyReport(_ report: AgentHookReport, now: Date = Date()) {
+    applyReports([report], receivedAt: now)
+  }
+}
+
 extension WindowController {
-  func controlReportAgent(tab: WorkspaceTab, report: AgentHookReport) {
-    guard let terminal = tab.terminalBody else {
-      preconditionFailure("controlReportAgent shortcut requires a terminal tab")
+  func deliverReport(tab: WorkspaceTab, report: AgentHookReport) {
+    precondition(workspaces.contains { $0.tabs.contains { $0 === tab } }, "このウィンドウのタブではない")
+    guard let onEvent = tab.terminalBody?.terminal.onEvent else {
+      preconditionFailure("報告を届ける端末が、タブにつながっていない")
     }
-    controlReportAgent(tab: tab, terminal: terminal, report: report)
+    onEvent(.agentReports([report.bytes]))
   }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import OrbeSessionLog
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -208,7 +209,7 @@ final class WindowControllerFacesTests: OrbeTestCase {
   func testCloseTabCommandClosesTheActiveTabAsAGesture() throws {
     let wc = try restore([TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)])
     let tab = try XCTUnwrap(wc.activeTab)
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
 
     wc.handleWindowCommand(.closeTab)

@@ -1,3 +1,4 @@
+import OrbeTerminalWire
 import XCTest
 
 @testable import Orbe
@@ -20,15 +21,15 @@ extension WindowControllerReportAgentTests {
     let (wc, tab) = try makeControllerAndTab()
     let wire = ControlWire(target: nil)
     defer { wire.teardown() }
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "working", sessionId: "s-1"))
     armAgentStateWait(wire, id: 1, tabId: tab.id)
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "working", sessionId: "s-2"))
     wire.barrier()
 
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "waiting"))
+    wc.deliverReport(tab: tab, report: AgentHookReport(agent: "claude", state: "waiting"))
     XCTAssertEqual(
       stateEvent(wire.nextResponse())?["value"] as? String, "waiting", "実変化では張った待機が起きる")
   }
@@ -37,10 +38,10 @@ extension WindowControllerReportAgentTests {
     let (wc, tab) = try makeControllerAndTab()
     let wire = ControlWire(target: nil)
     defer { wire.teardown() }
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
+    wc.deliverReport(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
     armAgentStateWait(wire, id: 1, tabId: tab.id)
 
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "clear"))
+    wc.deliverReport(tab: tab, report: AgentHookReport(agent: "claude", state: "clear"))
 
     let event = try XCTUnwrap(stateEvent(wire.nextResponse()))
     XCTAssertEqual(event["kind"] as? String, "agent_state")
@@ -62,7 +63,7 @@ extension WindowControllerReportAgentTests {
     }
     wire.barrier()
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))

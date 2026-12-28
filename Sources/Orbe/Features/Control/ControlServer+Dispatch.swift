@@ -99,36 +99,6 @@ extension ControlServer {
     return target.controlOpenDiff(tabId: tabId, path: path, kind: diffKind)
   }
 
-  static func reportAgent(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
-    -> Result<Any, ControlError>
-  {
-    let tabId = try p.optionalInt("tabId")
-    let report = try hookReport(p)
-    guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
-    guard let report else {
-      return .failure(ControlError(code: -32602, message: "missing agent/state"))
-    }
-    if let sessionId = report.sessionId, !AgentSessionId.isSafe(sessionId) {
-      throw p.invalid("sessionId")
-    }
-    guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
-    target.controlReportAgent(tab: tab, terminal: terminal, report: report)
-    return .success(["ok": true])
-  }
-
-  private static func hookReport(_ p: ControlParams) throws(ControlError) -> AgentHookReport? {
-    let agent = try p.optionalString("agent")
-    let state = try p.optionalString("state")
-    let sessionId = try p.optionalString("sessionId")
-    let message = try p.optionalString("message")
-    let source = try p.optionalString("messageSource")
-    let reason = try p.optionalString("reason")
-    guard let agent, let state else { return nil }
-    return AgentHookReport(
-      agent: agent, state: state, sessionId: sessionId,
-      message: message.map { AgentMessage(text: $0, source: source) }, reason: reason)
-  }
-
   func spawnAgent(id: Any?, params p: ControlParams, conn: Connection) {
     let timeoutMs: Int
     let command: String?
