@@ -38,6 +38,7 @@ extension ControlWireTests {
       ("completion_accept", ["tabId": tab]),
       ("session_log", ["since": "2026-01-01T00:00:00.000Z", "limit": 10]),
       ("restore_sessions", ["sessionIds": ["sess-1"]]),
+      ("quit_for_update", [:]),
     ] + harnessRequests + jobRequests + jobRunRequests
   }
 

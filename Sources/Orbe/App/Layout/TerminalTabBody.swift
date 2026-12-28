@@ -168,7 +168,7 @@ final class TerminalTabBody {
     var transitions: [(WorkspaceTab.IdentityTransition, at: Date)] = []
     // report.sock には、orbe-report 以外のプログラムも書ける。会話の ID は、再開のコマンドに入る。
     for report in reports where report.sessionId.map(AgentSessionId.isSafe) ?? true {
-      let date = report.reportedAt ?? receivedAt
+      let date = Self.time(of: report, receivedAt: receivedAt)
       let before = slot.identity
       if slot.apply(report, at: date) { hasChangedState = true }
       let after = slot.identity
@@ -183,6 +183,14 @@ final class TerminalTabBody {
     if hasChangedState, let state = slot.report?.state, state == "waiting" || state == "done" {
       onAgentNeedsAttention?()
     }
+  }
+
+  // 範囲を外れた時刻は、経過時間の計算を溢れさせ、読み返せない行を寿命ログに残す。
+  private static func time(of report: AgentHookReport, receivedAt: Date) -> Date {
+    guard let reportedAt = report.reportedAt, reportedAt.timeIntervalSince1970 >= 0,
+      reportedAt <= receivedAt
+    else { return receivedAt }
+    return reportedAt
   }
 
   func recordDetached(origin: TabCloseOrigin) {

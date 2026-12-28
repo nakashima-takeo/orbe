@@ -6,19 +6,19 @@
       1 つのプロセスが続けて行う。`open` に依頼した起動は取り消せないので、呼び出し元がどこで中断されても、
       起動したインスタンスには必ず記録と期限が付く。同じ state dir で開き直すときは期限を渡さない。最初の起動の
       期限の監視が、state dir がある間は続いている。
+  sandbox-lifecycle.py pid <state_dir>
+      動いているインスタンスの pid を出す。動いていなければ非 0 で返す。
   sandbox-lifecycle.py stop <state_dir>
       インスタンスと、そこから起動したプロセスを終わらせ、state dir を消す。終わらないプロセスがあれば、
       pid を示して非 0 で返し、state dir は残す。
 
 終わらせる範囲は次の 3 つ。
-- 起動したインスタンスの coalition に属するプロセス。coalition には LaunchServices の起動ごとに番号が付き、
-  子孫は setsid や二重 fork で切り離されても、アプリが終わった後も、同じ番号に属する。開き直すたびに番号が替わるので、
-  すべて記録しておく。
+- インスタンスの coalition に属するプロセス。coalition には LaunchServices の起動ごとに番号が付き、
+  子孫は setsid や二重 fork で切り離されても、アプリが終わった後も、同じ番号に属する。開き直すたびに番号が替わり、
+  終わった後は番号を調べられないので、動いているうちに、すべて記録しておく。
 - 端末ホストの coalition に属するプロセス。端末ホストは LaunchServices から起動されるので、画面側とは別の番号になる。
-  先に終わると番号を調べられなくなるので、動いているうちに記録しておく。
-- コピーの中の実行ファイルで動いているプロセス。人が終了して開き直したインスタンスは、別の coalition になる。
-  その coalition 全体には広げない。コピーの中の実行ファイルを常用の Orbe のタブから起動すると、そのプロセスは
-  常用の Orbe の coalition に属し、広げると常用の Orbe ごと終わるため。
+- コピーの中の実行ファイルで動いているプロセス。常用の Orbe のタブから直接起動されたものは、
+  常用の Orbe の coalition に属するので、そのプロセスだけを終わらせる。
 """
 
 import contextlib
@@ -33,7 +33,8 @@ import sys
 import time
 
 GRACE_SEC = 5
-HOST = "Contents/Helpers/OrbeTerminalHost.app/Contents/MacOS/orbe-terminal-host"  # コピーの中での相対パス
+APP = "Contents/MacOS/Orbe"  # コピーの中での相対パス
+HOST = "Contents/Helpers/OrbeTerminalHost.app/Contents/MacOS/orbe-terminal-host"
 
 libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
 
@@ -107,7 +108,7 @@ def end(belongs):
 
 
 def end_processes(state_dir):
-    copy, apps = copy_path(state_dir), recorded_coalitions(record_path(state_dir))
+    copy, apps = copy_path(state_dir), record_running(state_dir, APP)
 
     def of_host(pid):
         return executable(pid) == copy + HOST or coalition(pid) in hosts
@@ -116,9 +117,9 @@ def end_processes(state_dir):
         return of_host(pid) or executable(pid).startswith(copy) or coalition(pid) in apps
 
     # 端末ホストは、画面側がつながっている間の SIGTERM を無視する。先に画面側を終わらせる。
-    hosts = record_hosts(state_dir)
+    hosts = record_running(state_dir, HOST)
     end(lambda pid: belongs(pid) and not of_host(pid))
-    hosts = record_hosts(state_dir)
+    hosts = record_running(state_dir, HOST)
     if alive := end(belongs):
         sys.exit(f"エラー: 終わらないプロセスが残っている（state dir は残す）: {' '.join(map(str, alive))}")
 
@@ -132,8 +133,8 @@ def copy_path(state_dir):
     return os.path.join(os.path.realpath(state_dir), ".sandbox", "Orbe.app", "")
 
 
-def record_path(state_dir):
-    return os.path.join(state_dir, ".sandbox", "coalition")
+def record_path(state_dir, binary):
+    return os.path.join(state_dir, ".sandbox", f"{os.path.basename(binary)}-coalitions")
 
 
 def recorded_coalitions(path):
@@ -144,12 +145,12 @@ def recorded_coalitions(path):
         return {int(target) for session, target in map(str.split, record) if session == boot_session()}
 
 
-def record_hosts(state_dir):
-    """動いている端末ホストの coalition を記録に足し、記録した番号をすべて返す。"""
-    path, host = os.path.join(state_dir, ".sandbox", "host-coalitions"), copy_path(state_dir) + HOST
+def record_running(state_dir, binary):
+    """コピーの中の binary で動いているアプリの coalition を記録に足し、記録した番号をすべて返す。"""
+    path, app = record_path(state_dir, binary), copy_path(state_dir) + binary
     recorded = recorded_coalitions(path)
-    # コピーの中の端末ホストのうち、直接起動されたものは、常用の Orbe など、起動した側の coalition に入るので、記録しない。
-    running = {coalition(pid) for pid in processes() if executable(pid) == host and is_launched_app(pid)}
+    # 直接起動されたものは、常用の Orbe など、起動した側の coalition に入るので、記録しない。
+    running = {coalition(pid) for pid in processes() if executable(pid) == app and is_launched_app(pid)}
     found = running - recorded - {None, coalition(os.getpid())}
     if found:
         with open(path, "a") as record:
@@ -183,6 +184,10 @@ def stop(state_dir):
         return
     if os.path.isdir(os.path.join(state_dir, ".sandbox")):
         end_processes(state_dir)
+        # 入れ替え（swap-app.py）の途中だと、終了を待っていた入れ替えが、新しい版を開き直す。
+        with contextlib.suppress(FileNotFoundError), open(os.path.join(state_dir, "swap.log")) as swap_log:
+            fcntl.flock(swap_log, fcntl.LOCK_EX)
+            end_processes(state_dir)
         remove(state_dir)
     else:
         # .sandbox を作る前に中断した state dir は空なので、rmdir で消える。
@@ -193,18 +198,19 @@ def stop(state_dir):
     print(f"==> 片付け完了: {state_dir}")
 
 
+def running(state_dir):
+    """動いているインスタンスの pid。動いていなければ None。"""
+    return next(iter(matching(lambda pid: executable(pid) == copy_path(state_dir) + APP)), None)
+
+
 def open_app(state_dir, log):
     """コピーを起動し、coalition を記録して pid を返す。"""
     app = os.path.join(state_dir, ".sandbox", "Orbe.app")
     session = boot_session()
-
-    def running():
-        return matching(lambda pid: executable(pid) == f"{copy_path(state_dir)}Contents/MacOS/Orbe")
-
-    if running():
+    if running(state_dir):
         raise RuntimeError("このインスタンスは、まだ動いている")
     run("open", "-n", "--stdout", log, "--stderr", log, app)
-    pid = next(iter(running()), None)
+    pid = running(state_dir)
     if pid is None:
         raise RuntimeError("起動したプロセスが見つからない")
     target = coalition(pid)
@@ -212,7 +218,7 @@ def open_app(state_dir, log):
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGKILL)
         raise RuntimeError("起動したプロセスの coalition が、呼び出し元と分かれていない")
-    with open(record_path(state_dir), "a") as record:
+    with open(record_path(state_dir, APP), "a") as record:
         record.write(f"{session} {target}\n")
     return pid
 
@@ -253,7 +259,8 @@ def launch(state_dir, log, deadline=None):
             stop(state_dir)
             return
         with contextlib.suppress(FileNotFoundError):
-            record_hosts(state_dir)
+            for binary in (APP, HOST):
+                record_running(state_dir, binary)
         time.sleep(1)
 
 
@@ -261,5 +268,7 @@ if __name__ == "__main__":
     command, *arguments = sys.argv[1:]
     if command == "launch":
         launch(arguments[0], arguments[1], *map(int, arguments[2:]))
+    elif command == "pid":
+        print(running(*arguments) or sys.exit("エラー: インスタンスが動いていない"))
     else:
         stop(*arguments)

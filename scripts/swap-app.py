@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""開発版の Orbe を、端末を残したまま新しい .app に入れ替えて開き直す。
+
+使い方: swap-app.py <新しい .app> <入れ替え先の .app>
+"""
+
+import contextlib
+import ctypes
+import fcntl
+import os
+import plistlib
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+import control_rpc
+
+OPEN = ("open", "-n")
+REQUEST_LIMIT_SEC = 30
+EXIT_LIMIT_SEC = 20
+POLL_SEC = 0.1
+RENAME_SWAP = 2
+METHOD_NOT_FOUND = -32601
+SUCCEEDED = b"1"
+
+libc = ctypes.CDLL(None, use_errno=True)
+
+
+def identity(app):
+    with open(os.path.join(app, "Contents", "Info.plist"), "rb") as file:
+        info = plistlib.load(file)
+    bundle_id = info["CFBundleIdentifier"]
+    isolated = info.get("LSEnvironment", {}).get("ORBE_STATE_DIR")
+    return bundle_id, isolated or os.path.expanduser(f"~/Library/Application Support/{bundle_id}")
+
+
+def is_running(state_dir):
+    try:
+        fd = os.open(os.path.join(state_dir, "instance.lock"), os.O_RDONLY)
+    except FileNotFoundError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def request_quit(state_dir, name):
+    sock_path = os.path.join(state_dir, "control.sock")
+    for _ in range(round(REQUEST_LIMIT_SEC / POLL_SEC)):
+        if not is_running(state_dir):
+            return
+        try:
+            accepted = control_rpc.call(sock_path, "quit_for_update", {}, None)["accepted"]
+        except OSError:
+            time.sleep(POLL_SEC)
+            continue
+        except control_rpc.RPCError as error:
+            if error.code == METHOD_NOT_FOUND:
+                sys.exit(
+                    f"エラー: 起動中の {name} は、更新のための終了に対応していません。"
+                    f"⌘Q で終了し、{name} の外のターミナルから、もう一度実行してください。"
+                )
+            sys.exit(f"エラー: {name} が終了の要求を拒否しました: {error}")
+        if not accepted:
+            sys.exit(
+                f"エラー: {name} の終了が取り消されたか、ほかの終了の確認が出ているため、入れ替えていません。"
+                "確認の画面を閉じてから、もう一度実行してください。"
+            )
+        return
+    sys.exit(
+        f"エラー: {REQUEST_LIMIT_SEC} 秒の間、{name} に終了を頼めませんでした。"
+        f"{name} が応答するかを確かめて、もう一度実行してください。"
+    )
+
+
+def wait_for_exit(state_dir, name):
+    for _ in range(round(EXIT_LIMIT_SEC / POLL_SEC)):
+        if not is_running(state_dir):
+            return
+        time.sleep(POLL_SEC)
+    sys.exit(
+        f"エラー: {name} が {EXIT_LIMIT_SEC} 秒の間に終わらなかったため、入れ替えていません。"
+        "終わったことを確かめて、もう一度実行してください。"
+    )
+
+
+def exchange(staged, target):
+    if not os.path.lexists(target):
+        os.rename(staged, target)
+    elif libc.renamex_np(os.fsencode(staged), os.fsencode(target), RENAME_SWAP) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), target)
+
+
+def launch(app):
+    # open は自分の環境変数をアプリに渡す。実行元が Orbe のタブだと、その ORBE_STATE_DIR が別の state を開かせる。
+    return subprocess.run([*OPEN, app], env={}).returncode == 0
+
+
+def swap(new_app, target, state_dir):
+    name = os.path.splitext(os.path.basename(target))[0]
+    # 名前を .app で終わらせると、macOS が 2 つ目の Orbe として登録する。
+    staged = os.path.join(os.path.dirname(target), f".{os.path.basename(target)}.swap")
+    try:
+        print(f"==> 準備: {new_app}")
+        if os.path.lexists(staged):
+            shutil.rmtree(staged)
+        if subprocess.run(["cp", "-RHc", new_app, staged]).returncode != 0:
+            sys.exit(f"エラー: {new_app} を {os.path.dirname(target)} にコピーできませんでした。")
+        if is_running(state_dir):
+            print(f"==> {name} の終了を待機")
+            print(
+                f"{name} に確認の画面が出ていれば、答えてください。答えるまで待ちます。"
+                "入れ替えをやめるときは、その画面で取り消してください。⌃C で止まるのは、この表示だけです。"
+            )
+            request_quit(state_dir, name)
+            wait_for_exit(state_dir, name)
+        print(f"==> 入れ替え: {target}")
+        try:
+            exchange(staged, target)
+        except OSError as error:
+            reopened = ""
+            if os.path.lexists(target):
+                reopened = "前の版を開き直しました。" if launch(target) else "前の版も開けませんでした。"
+            sys.exit(f"エラー: 入れ替えに失敗しました。{reopened}{error}")
+    except BaseException:
+        shutil.rmtree(staged, ignore_errors=True)
+        raise
+    print("==> 起動")
+    replaced = os.path.lexists(staged)
+    if not launch(target):
+        kept = f"前の版は {staged} に残しています。" if replaced else ""
+        sys.exit(f"エラー: {target} を開けませんでした。{kept}")
+    if replaced:
+        try:
+            shutil.rmtree(staged)
+        except OSError as error:
+            print(f"警告: 前の版を削除できませんでした: {error}")
+    print("==> 完了")
+
+
+def detach(work, log):
+    done, report = os.pipe()
+    sys.stdout.flush()
+    if os.fork():
+        # 開いたままだと、表示が止まっている間、入れ替えが終わってもロックが外れない。
+        os.close(log)
+        os.close(report)
+        os.wait()
+        return done
+    os.setsid()
+    # 親を launchd に替える。親子関係をたどってプロセスを停止する実行元の、停止対象からも外れる。
+    if os.fork():
+        os._exit(0)
+    os.close(done)
+    null = os.open(os.devnull, os.O_RDONLY)
+    for source, fd in ((null, 0), (log, 1), (log, 2)):
+        os.dup2(source, fd)
+    sys.stdout.reconfigure(line_buffering=True)
+    work()
+    with contextlib.suppress(BrokenPipeError):
+        os.write(report, SUCCEEDED)
+    sys.exit()
+
+
+def follow(done, log):
+    offset, finished = 0, False
+    while True:
+        while chunk := os.pread(log, 65536, offset):
+            sys.stdout.buffer.write(chunk)
+            offset += len(chunk)
+        sys.stdout.flush()
+        if finished:
+            return os.read(done, 1) == SUCCEEDED
+        finished = bool(select.select([done], [], [], POLL_SEC)[0])
+
+
+def main(new_app, target):
+    new_app, target = os.path.abspath(new_app), os.path.abspath(target)
+    bundle_id, state_dir = identity(new_app)
+    if os.path.lexists(target) and identity(target) != (bundle_id, state_dir):
+        sys.exit("エラー: 新しい .app と入れ替え先とで、bundle ID か state の場所が違います。")
+    os.makedirs(state_dir, exist_ok=True)
+    log_path = os.path.join(state_dir, "swap.log")
+    log = os.open(log_path, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600)
+    try:
+        fcntl.flock(log, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit(f"エラー: {target} の入れ替えは、すでに実行中です。経過は {log_path} にあります。")
+    os.ftruncate(log, 0)
+    reader = os.open(log_path, os.O_RDONLY)
+    # 切り離しが済む前の ⌃C は、入れ替えの側にも届く。
+    interrupt = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    done = detach(lambda: swap(new_app, target, state_dir), log)
+    try:
+        signal.signal(signal.SIGINT, interrupt)
+        succeeded = follow(done, reader)
+    except KeyboardInterrupt:
+        sys.exit(f"表示を止めました。入れ替えは続いています。経過は {log_path} にあります。")
+    sys.exit(0 if succeeded else 1)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    main(*sys.argv[1:])

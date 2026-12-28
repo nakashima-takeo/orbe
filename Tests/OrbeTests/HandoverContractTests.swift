@@ -21,7 +21,8 @@ final class HandoverContractTests: OrbeTestCase {
     "unwritten":[{"bytes":"dHlwZWQ=","reply":false},{"bytes":"G1swbg==","reply":true}],\
     "screen":{"encoding":"vt","offset":0,"length":2}},\
     {"terminal":9,"pty":10,"process":901,\
-    "screen":{"encoding":"snapshot","offset":2,"length":4}}]}
+    "screen":{"encoding":"snapshot","offset":2,"length":4}}],\
+    "descriptors":[3,4,6,5,8,10]}
     """
 
   func testTheLaunchArgumentsKeepThePublishedForm() {
@@ -55,7 +56,8 @@ final class HandoverContractTests: OrbeTestCase {
   }
 
   func testAnUnreadableItemFallsBackUnlessAShellOrTheHostWouldBeLost() throws {
-    let published = try content(of: Data(Self.handover.utf8))
+    // ほかの項目から決まる一覧なので、項目を欠くと中身も変わる。
+    let published = try content(of: Data(Self.handover.utf8)).filter { $0.key != "descriptors" }
     var extended = changingFirstTerminal(of: published) { $0["added"] = ["later": 1] }
     extended["added"] = ["later": 1]
     XCTAssertNotNil(read(extended), "知らない項目")
@@ -78,6 +80,33 @@ final class HandoverContractTests: OrbeTestCase {
         try expectFallback(
           changingFirstTerminal(of: published) { $0[name] = value }, of: name, in: published)
       }
+    }
+  }
+
+  func testOnlyTheReceivedDescriptorsThatNoItemUsesAreClosedOnTakingOver() throws {
+    let lists: [(name: String, list: ([Int32]) -> Any?)] = [
+      ("一覧がある", { $0 }), ("一覧が無い", { _ in nil }), ("一覧の型が違う", { _ in Content() }),
+    ]
+    for (index, (name, list)) in lists.enumerated() {
+      let pipes = (0..<6).map { _ in pipe() }
+      let received = pipes.map(\.write)
+      var content: Content = [
+        "lock": received[0], "listener": received[1], "reportListener": received[2],
+        "connection": received[3],
+        "terminals": [["terminal": 7, "pty": received[4], "process": 900]],
+      ]
+      content["descriptors"] = list(received)
+      func closed() -> [Int] { pipes.indices.filter { isWriterClosed(of: pipes[$0].read) } }
+
+      _ = HandoverCheck.readsEveryScreen(
+        in: try file(content), reportingTo: FileHandle.nullDevice)
+      XCTAssertEqual(closed(), [], "\(name): 試しの読み込み")
+      try XCTUnwrap(read(content), name).takeDescriptors()
+
+      XCTAssertEqual(closed(), index == 0 ? [5] : [], name)
+      let open = Set(pipes.indices).subtracting(closed())
+      pipes.forEach { close($0.read) }
+      open.forEach { close(pipes[$0].write) }
     }
   }
 
@@ -121,6 +150,18 @@ final class HandoverContractTests: OrbeTestCase {
     XCTAssertEqual(
       String(bytes: lines, encoding: .utf8)?.components(separatedBy: "\n").sorted(),
       ["", "begin 10", "begin 7", "begin 8", "begin 9", "end 7", "end 8"])
+  }
+
+  private func pipe() -> (read: Int32, write: Int32) {
+    var ends: [Int32] = [0, 0]
+    XCTAssertEqual(Darwin.pipe(&ends), 0)
+    for end in ends { XCTAssertEqual(fcntl(end, F_SETFD, FD_CLOEXEC), 0) }
+    return (ends[0], ends[1])
+  }
+
+  private func isWriterClosed(of reader: Int32) -> Bool {
+    var target = pollfd(fd: reader, events: Int16(POLLIN), revents: 0)
+    return poll(&target, 1, 0) == 1
   }
 
   private func expectFallback(

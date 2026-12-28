@@ -11,6 +11,7 @@ public final class FramedConnection: @unchecked Sendable {
   private var unsent: [Frame] = []
   private var sending: ArraySlice<UInt8> = []
   private var canSend = true
+  private var closesWhenSent = false
   private var isClosed = false
   private var onFrame: (@Sendable (Frame) -> Void)?
   private var onDrain: (@Sendable () -> Void)?
@@ -64,6 +65,15 @@ public final class FramedConnection: @unchecked Sendable {
     }
   }
 
+  public func closeAfterSending(completion: @escaping @Sendable () -> Void) {
+    openEnds.notify(queue: receiveQueue, execute: completion)
+    sendQueue.async { [self] in
+      canSend = false
+      closesWhenSent = true
+      if writer == nil { close() }
+    }
+  }
+
   // receiveQueue の上で呼ぶ。止めている間は、相手が閉じても、こちらは閉じない。
   public func suspendReceiving() -> Bool {
     guard let reader, !reader.isCancelled else { return false }
@@ -103,7 +113,7 @@ public final class FramedConnection: @unchecked Sendable {
     }
     writer?.cancel()
     writer = nil
-    if canSend { onDrain?() }
+    if closesWhenSent { close() } else if canSend { onDrain?() }
   }
 
   private func takeNextFrame() -> Bool {

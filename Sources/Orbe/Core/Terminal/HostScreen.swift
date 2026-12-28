@@ -20,11 +20,13 @@ final class HostScreen {
   private let lock = NSLock()
   private var arguments: [[UInt8]]
   private var stage = Stage.awaitingAttach
+  private var hasRequestedScreen = false
   private var awaitsSize = true
   private var size: TerminalSize?
   private var hasResizedSinceRequest = false
   private var acceptsInput = true
   private var hasEnded = false
+  private var onInputEnd: (() -> Void)?
 
   init(
     _ connection: HostTerminalConnection, arguments: [[UInt8]], staysOpenAfterExit: Bool
@@ -48,7 +50,7 @@ final class HostScreen {
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
   func write(_ input: [UInt8]) {
-    if lock.withLock({ acceptsInput }) { connection.write(input) }
+    if lock.withLock({ acceptsInput || onInputEnd != nil }) { connection.write(input) }
   }
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
@@ -70,6 +72,34 @@ final class HostScreen {
     connection.stopScreen { [self] in surface = nil }
   }
 
+  func leave(completion: @escaping () -> Void) {
+    finishInput { [self] in
+      // 映し終えたと答えずに閉じると、端末ホストは、画面が原因で落ちたとみなし、その画面を捨てる。
+      lock.withLock {
+        if hasRequestedScreen { connection.confirmScreen() }
+        stage = .stopped
+      }
+      stop()
+      completion()
+    }
+  }
+
+  // surface は、受けた入力を、自分のスレッドで後から write に渡す。
+  private func finishInput(completion: @escaping () -> Void) {
+    guard let surface else { return completion() }
+    lock.withLock { onInputEnd = completion }
+    surface.flushInput()
+  }
+
+  // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
+  func endInput() {
+    let onInputEnd = lock.withLock {
+      defer { self.onInputEnd = nil }
+      return self.onInputEnd
+    }
+    if let onInputEnd { DispatchQueue.main.async(execute: onInputEnd) }
+  }
+
   // 起動の応答より前の大きさは伝えない。伝えると、シェルが起動した直後に、古い大きさで描き直す。
   private func requestFirstScreen() {
     lock.withLock {
@@ -80,6 +110,7 @@ final class HostScreen {
 
   private func requestScreen(as encoding: ScreenEncoding? = nil) {
     stage = .requested
+    hasRequestedScreen = true
     hasResizedSinceRequest = false
     connection.requestScreen(size: size, as: encoding)
   }

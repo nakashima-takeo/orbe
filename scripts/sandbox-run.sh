@@ -7,6 +7,8 @@
 #                                                     隔離インスタンスの control.sock へ JSON-RPC を 1 本投げ result を出す
 #   sandbox-run.sh reopen <state_dir>                 終わったインスタンスを同じ state dir で開き直し → 制御 API の応答を待つ → pid を出す
 #                                                     （消える時刻は start のときのまま）
+#   sandbox-run.sh swap <state_dir> <新しい.app>      端末を残したまま、新しい .app に入れ替えて開き直す（scripts/swap-app.py）
+#                                                     → 制御 API の応答を待つ → pid / build_id を出す（消える時刻は start のときのまま）
 #   sandbox-run.sh stop <state_dir>                   インスタンスと、そこから起動したプロセスを終わらせ、state dir を消す
 #
 # 本物の Orbe（常用の workspaces・control.sock・OS 側の設定）には一切触れない:
@@ -29,41 +31,30 @@ LIFECYCLE="$ROOT/scripts/sandbox-lifecycle.py"
 TTL_SEC=3600  # 片付けが走らなかったときの期限（残った GUI が CPU を使い続けないため）
 
 usage() {
-  sed -n '2,11p' "$0" >&2
+  sed -n '2,13p' "$0" >&2
   exit 2
 }
 
-# 隔離インスタンスの control.sock へ JSON-RPC を 1 本投げ、result を JSON で stdout に出す。
-# 応答の改行まで受信してから閉じる（ControlServer はクライアント側 EOF で接続を閉じるため、送信側が先に閉じると応答が取れない）。
 rpc_call() {
-  local sock="$1" method="$2" params="${3:-"{}"}" timeout="${4:-5}"
-  python3 - "$sock" "$method" "$params" "$timeout" <<'PY'
-import json
-import socket
-import sys
-
-sock_path, method, params, timeout = sys.argv[1], sys.argv[2], json.loads(sys.argv[3]), float(sys.argv[4])
-request = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
-with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-    sock.settimeout(timeout)
-    sock.connect(sock_path)
-    sock.sendall((json.dumps(request) + "\n").encode())
-    with sock.makefile("rb") as stream:
-        line = stream.readline()
-if not line.endswith(b"\n"):
-    sys.exit("control.sock: 応答の改行前に切断された")
-response = json.loads(line)
-if response.get("id") != request["id"]:
-    sys.exit("control.sock: 応答の id が一致しない")
-if "error" in response:
-    sys.exit(json.dumps(response["error"], ensure_ascii=False))
-print(json.dumps(response.get("result"), ensure_ascii=False))
-PY
+  python3 "$ROOT/scripts/control_rpc.py" "$1" "$2" "${3:-"{}"}" "${4:-5}"
 }
 
-# 渡された .app を、別 identity のアプリ（Orbe Sandbox）としてコピーする。
+require_app() {
+  [ -x "$1/Contents/MacOS/Orbe" ] || { echo "エラー: $1/Contents/MacOS/Orbe が無い。./scripts/build-app.sh でビルドするか、起こす .app を渡せ" >&2; exit 1; }
+}
+
+require_sandbox() {
+  [ -d "$1/.sandbox" ] || { echo "エラー: $1 は隔離インスタンスの state dir ではない" >&2; exit 1; }
+}
+
+build_id() {
+  /usr/libexec/PlistBuddy -c 'Print :OrbeBuildID' "$1/Contents/Info.plist" 2>/dev/null || echo unknown
+}
+
+# 渡された .app を、別 identity のアプリ（Orbe Sandbox）として <copy> にコピーする。
 make_copy() {
-  local app="$1" state_dir="$2" copy="$2/.sandbox/Orbe.app" entitlements="$2/.sandbox/entitlements.plist"
+  local app="$1" state_dir="$2" copy="$3" entitlements
+  entitlements="$(dirname "$copy")/entitlements.plist"
   # -H: シンボリックリンクを渡されても、実体をコピーする。リンクのままでは、以降の書き換えが元の .app に及ぶ。
   cp -RHc "$app" "$copy"
   # 署名し直したコピーに quarantine が残っていると、Gatekeeper が起動を止める。
@@ -110,13 +101,19 @@ launch_copy() {
   "${scrub[@]}" python3 "$LIFECYCLE" launch "$@"
 }
 
-# ウィンドウが制御 API に繋がるまで待つ。10 秒で繋がらなければ非 0。
+# ウィンドウが制御 API に繋がるまで待つ。<seconds> 秒で繋がらなければ非 0。
 wait_window() {
-  for _ in $(seq 1 40); do
-    rpc_call "$1" list_workspaces >/dev/null 2>&1 && return
+  local sock="$1" seconds="$2"
+  for _ in $(seq 1 $((seconds * 4))); do
+    rpc_call "$sock" list_workspaces >/dev/null 2>&1 && return
     sleep 0.25
   done
   return 1
+}
+
+# 開き直した Orbe の制御 API は、動いていた端末がつなぎ直されるのを待ってから始まる。
+wait_reopened() {
+  wait_window "$1/control.sock" 30 || { echo "エラー: ウィンドウが 30 秒で制御 API に繋がらない（インスタンスは動いている）" >&2; exit 1; }
 }
 
 do_start() {
@@ -129,10 +126,7 @@ do_start() {
   done
   app="${app:-$ROOT/build/Orbe.app}"
   [ -z "$seed" ] || [ -d "$seed" ] || { echo "エラー: --seed のディレクトリ $seed が無い" >&2; exit 1; }
-  local bin="$app/Contents/MacOS/Orbe"
-  [ -x "$bin" ] || { echo "エラー: $bin が無い。./scripts/build-app.sh でビルドするか、起こす .app を渡せ" >&2; exit 1; }
-  local build_id
-  build_id="$(/usr/libexec/PlistBuddy -c 'Print :OrbeBuildID' "$app/Contents/Info.plist" 2>/dev/null || echo unknown)"
+  require_app "$app"
 
   # 成功を返すまでは、失敗でも中断でも片付ける。シグナルにもトラップを置くのは、実行中のコマンドが終わってから
   # 片付けるため。無いと、コピーの書き込みと片付けが重なって state dir が残り、SIGINT は無視されることもある。
@@ -153,7 +147,7 @@ do_start() {
   # 見本の state（workspaces.json など）は起動する前に置く。起動時に読まれる。
   # 見本が以前の隔離インスタンスの state dir でも、その .app と記録は使わない。
   [ -z "$seed" ] || rsync -rl --exclude=/.sandbox "$seed/" "$state_dir/" >&2
-  make_copy "$app" "$state_dir"
+  make_copy "$app" "$state_dir" "$state_dir/.sandbox/Orbe.app"
 
   local deadline pid
   deadline=$(($(date +%s) + TTL_SEC))
@@ -170,7 +164,7 @@ do_start() {
   # 目印をコマンド行の中で 2 つのリテラルに割り、シェルが引用符除去を行った出力にしか現れない連結形を待つ
   # （入力行のエコーバックでは合格にならない）。シェルは設定ファイルを読ませずに起動する。確かめるのは起動経路と制御 API で、
   # 利用者の設定を読むと、目印の行が利用者のシェルの履歴に残る。
-  wait_window "$sock" || fail "ウィンドウが 10 秒で制御 API に繋がらない"
+  wait_window "$sock" 10 || fail "ウィンドウが 10 秒で制御 API に繋がらない"
   local tab
   tab="$(rpc_call "$sock" spawn '{"select":false,"command":"/bin/zsh -f -i"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["tabId"])')" \
     || fail "spawn に失敗"
@@ -190,7 +184,7 @@ do_start() {
 state_dir=$state_dir
 sock=$sock
 pid=$pid
-build_id=$build_id
+build_id=$(build_id "$state_dir/.sandbox/Orbe.app")
 expires_at=$(date -r "$deadline" '+%Y-%m-%d %H:%M')
 log=$log
 smoke=ok
@@ -211,10 +205,25 @@ case "$cmd" in
     ;;
   reopen)
     [ $# -eq 1 ] || usage
-    [ -d "$1/.sandbox" ] || { echo "エラー: $1 は隔離インスタンスの state dir ではない" >&2; exit 1; }
+    require_sandbox "$1"
     pid="$(launch_copy "$1" "$1/orbe.log")"
     echo "pid=$pid"
-    wait_window "$1/control.sock" || { echo "エラー: ウィンドウが 10 秒で制御 API に繋がらない（インスタンスは動いている）" >&2; exit 1; }
+    wait_reopened "$1"
+    ;;
+  swap)
+    [ $# -eq 2 ] || usage
+    require_sandbox "$1"
+    require_app "$2"
+    # 新しいコピーにも、動いているコピーと同じ綴りの場所を書く。swap-app.py は、場所の綴りが違うと入れ替えない。
+    state_dir="$(/usr/libexec/PlistBuddy -c 'Print :LSEnvironment:ORBE_STATE_DIR' "$1/.sandbox/Orbe.app/Contents/Info.plist")"
+    staging="$(mktemp -d "$state_dir/.sandbox/swap.XXXXXX")"
+    make_copy "$2" "$state_dir" "$staging/Orbe.app"
+    python3 "$ROOT/scripts/swap-app.py" "$staging/Orbe.app" "$state_dir/.sandbox/Orbe.app"
+    rm -rf "$staging"
+    wait_reopened "$state_dir"
+    pid="$(python3 "$LIFECYCLE" pid "$state_dir")"
+    echo "pid=$pid"
+    echo "build_id=$(build_id "$state_dir/.sandbox/Orbe.app")"
     ;;
   stop)
     [ $# -eq 1 ] || usage

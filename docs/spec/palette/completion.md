@@ -24,7 +24,7 @@ updated: 2026-12-28
 
 ## zsh 側（`orbe-completion.zsh`）
 
-`ORBE_SOCK`/`ORBE_TAB` 未設定なら widget を一切定義せず no-op。設定時は `zsocket` で `control.sock` へ接続を 1 本張り、タブ寿命中保持する（失敗は静かに無効化・次の行頭で再接続）。
+`ORBE_SOCK`/`ORBE_TAB` 未設定なら widget を一切定義せず no-op。設定時は `zsocket` で `control.sock` へ接続を 1 本張り、保持する。切れた接続に書いたときは、その場で再接続して送り直す——Orbe が入れ替わると接続は切れるが、その後の最初の打鍵から候補を出すため。接続できなければ何も表示せず、次に送るときに再び接続する。
 
 - 再描画フック: `$BUFFER`/`$CURSOR` が前回送信値から変化したときだけ `completion_update` を fire-and-forget で送る。
 - 確定（Tab / Enter）: `completion_accept` を送り 1 行応答を読む。`result.buffer` が非 null なら `$BUFFER`/`$CURSOR` を直書換する（改行は送らない）——Tab は末尾空白を補い次トークンへ進み、Enter は空白なしで確定して popup を閉じる（host が再表示を抑えるので次の Enter は accept 不可となりコマンド実行へ回る）。null/失敗時のフォールバックはキーごとに分かれ、Tab は退避した従来 Tab、Enter は `accept-line`（＝コマンド実行）へ。いずれもキー bind で自前 widget を挟む方式で、`accept-line` widget 自体は差し替えない。

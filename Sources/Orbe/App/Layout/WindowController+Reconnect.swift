@@ -81,9 +81,11 @@ extension WindowController {
     } else {
       renderSelection()
     }
-    let onFirstListed = onFirstListed
+    guard let onFirstListed else { return }
     self.onFirstListed = nil
-    onFirstListed?()
+    terminals.whenCaughtUp { [weak self] in
+      if self?.isTerminatingHarness == false { onFirstListed() }
+    }
   }
 
   func keep(_ tab: WorkspaceTab) {

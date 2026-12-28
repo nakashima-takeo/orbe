@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTerminalWire
 import XCTest
 
 @testable import Orbe
@@ -75,6 +76,26 @@ extension TerminalTabTests {
       let report = try XCTUnwrap(tab.terminalBody!.agentReport)
       XCTAssertEqual(report.message?.text, step.shows, "\(index): \(step.why)")
       XCTAssertEqual(report.stateChangedAt, changedAt, "\(index): \(step.why)")
+    }
+  }
+
+  func testAReportedTimeIsUsedOnlyFromTheEpochToItsArrival() {
+    let receivedAt = 1_000_000_000.0
+    let times: [(reported: Double?, used: Double)] = [
+      (0, 0), (receivedAt - 1, receivedAt - 1), (receivedAt, receivedAt),
+      (-1, receivedAt), (receivedAt + 1, receivedAt), (1e20, receivedAt), (-1e20, receivedAt),
+      (nil, receivedAt),
+    ]
+    for time in times {
+      let tab = WorkspaceTab.alone(cwd: "/tmp")
+      var report = AgentHookReport(agent: "claude", state: "working")
+      report.reportedAt = time.reported.map(Date.init(timeIntervalSince1970:))
+
+      tab.terminalBody?.applyReport(report, now: Date(timeIntervalSince1970: receivedAt))
+
+      XCTAssertEqual(
+        tab.terminalBody?.agentReport?.stateChangedAt, Date(timeIntervalSince1970: time.used),
+        "報告の時刻: \(String(describing: time.reported))")
     }
   }
 

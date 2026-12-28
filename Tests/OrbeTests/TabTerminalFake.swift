@@ -9,9 +9,11 @@ final class TabTerminalsFake: TabTerminals {
   var onLost: ((_ showsNotice: Bool) -> Void)?
   var needsConfirmQuit = false
   var stopping: @MainActor () async -> Void = {}
+  var leaving: @MainActor () async -> Void = {}
   var statusOnEnteringWindow: TerminalStatus?
   var showsScreen = false
   private(set) var made: [TabTerminalFake] = []
+  private var onCaughtUp: (() -> Void)?
 
   func makeTerminal(for tabId: Int) -> any TabTerminal {
     let terminal = TabTerminalFake(tabId: tabId)
@@ -21,12 +23,21 @@ final class TabTerminalsFake: TabTerminals {
     return terminal
   }
 
+  func whenCaughtUp(_ body: @escaping () -> Void) { onCaughtUp = body }
+
+  func finishCatchingUp() {
+    let body = onCaughtUp
+    onCaughtUp = nil
+    body?()
+  }
+
   func finishListing(_ running: [RunningTerminal] = []) {
     isListing = false
     onListed?(running)
   }
 
   func stopAll() async { await stopping() }
+  func leaveAll() async { await leaving() }
 }
 
 final class TabTerminalFake: TabTerminal {
@@ -48,6 +59,7 @@ final class TabTerminalFake: TabTerminal {
   var onStatusChange: (() -> Void)?
   var status = TerminalStatus.available { didSet { onStatusChange?() } }
   let acceptsInput = true
+  var isCatchingUp = false
   private(set) var inputs: [Input] = []
   private(set) var launches: [TerminalLaunch] = []
   private(set) var reconnections: [RunningTerminal] = []

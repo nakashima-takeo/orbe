@@ -118,7 +118,7 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     XCTAssertFalse(wc.hasAnyLiveHarnessEntries, "前提: 生存ハブは 0 件")
     XCTAssertTrue(wc.needsDeferredHarnessShutdown, "hasActiveTasks により遅延終了対象になる")
 
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     var busyPrompts = 0
     var replies: [Bool] = []
     delegate.confirmUnsaved = { _, _ in true }

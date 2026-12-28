@@ -121,15 +121,18 @@ extension HarnessTerminationAndCloseGateTests {
     }
     pumpMain(until: isSaved, "前提: 会話が保存されている")
 
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     var asked: [[HarnessCloseGate.BusyKind]] = []
     delegate.confirmBusy = { kinds, _ in
       asked.append(kinds)
       return false
     }
-    XCTAssertEqual(
-      delegate.handleShouldTerminate(windowController: wc, jobRunner: runner), .terminateCancel)
-    XCTAssertEqual(asked, [[.job]])
+    for reason in [QuitReason.quit, .update] {
+      XCTAssertEqual(
+        delegate.handleShouldTerminate(for: reason, windowController: wc, jobRunner: runner),
+        .terminateCancel)
+    }
+    XCTAssertEqual(asked, [[.job], [.job]])
 
     wc.closeWorkspace(index, origin: .gesture)
     wc.window.endSheet(

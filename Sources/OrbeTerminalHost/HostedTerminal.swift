@@ -164,8 +164,9 @@ public final class HostedTerminal: @unchecked Sendable {
     queue.async { [self] in
       self.receiver?.receive(.replaced)
       startSending(to: receiver)
-      receiver.receive(.state(state))
+      // 画面側は、状態が届いた時点で、残っていた報告をすべて受け取ったとみなす。
       deliverReports()
+      receiver.receive(.state(state))
       if let exit { receiver.receive(.event(.exited(exit))) }
     }
   }

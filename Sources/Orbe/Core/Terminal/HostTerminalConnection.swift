@@ -9,13 +9,14 @@ final class HostTerminalConnection: @unchecked Sendable {
     case title(String)
     case workingDirectory(String)
     case reports([Data])
+    case caughtUp
     case exited(ShellExit)
     case disconnected
 
     var isLast: Bool {
       switch self {
       case .refused, .exited, .disconnected: true
-      case .attached, .title, .workingDirectory, .reports: false
+      case .attached, .title, .workingDirectory, .reports, .caughtUp: false
       }
     }
   }
@@ -131,6 +132,17 @@ final class HostTerminalConnection: @unchecked Sendable {
     closeSocket()
   }
 
+  func closeAfterSending(completion: @escaping @Sendable () -> Void) {
+    dispatchPrecondition(condition: .onQueue(.main))
+    hasEnded = true
+    let socket = lock.withLock {
+      sendRequestsBeforeAttach()
+      defer { self.socket = nil }
+      return self.socket
+    }
+    if let socket { socket.closeAfterSending(completion: completion) } else { completion() }
+  }
+
   func startScreen(onMessage: @escaping (HostMessage) -> Void) {
     receiveQueue.async { [self] in
       onScreenMessage = onMessage
@@ -142,6 +154,8 @@ final class HostTerminalConnection: @unchecked Sendable {
       }
     }
   }
+
+  func confirmScreen() { send { _ in .screenShown } }
 
   func requestScreen(size: TerminalSize?, as encoding: ScreenEncoding? = nil) {
     lock.withLock {
@@ -209,10 +223,12 @@ final class HostTerminalConnection: @unchecked Sendable {
 
   // 設定は、画面を求める操作より先に送る。VT 形式の書き出しは、送る時点の設定との差で作られる。
   private func sendRequestsBeforeAttach() {
+    guard let requests = requestsBeforeAttach else { return }
     if let settingsBeforeAttach { socket?.send(ScreenMessage.apply(settingsBeforeAttach).frames) }
     settingsBeforeAttach = nil
-    requestsBeforeAttach?.forEach { socket?.send($0(readableEncoding).frames) }
+    requests.forEach { socket?.send($0(readableEncoding).frames) }
     requestsBeforeAttach = nil
+    sendKept()
   }
 
   private func sendKept() {
@@ -225,7 +241,6 @@ final class HostTerminalConnection: @unchecked Sendable {
     lock.withLock {
       guard attempt == self.attempt else { return false }
       sendRequestsBeforeAttach()
-      sendKept()
       return true
     }
   }
@@ -250,6 +265,7 @@ final class HostTerminalConnection: @unchecked Sendable {
       }
       if let title = state.title { report(.title(title), in: attempt) }
       report(.workingDirectory(state.workingDirectory), in: attempt)
+      report(.caughtUp, in: attempt)
     case .title(let title): report(.title(title), in: attempt)
     case .workingDirectory(let path): report(.workingDirectory(path), in: attempt)
     case .reports(let reports): report(.reports(reports), in: attempt)
@@ -266,18 +282,18 @@ final class HostTerminalConnection: @unchecked Sendable {
     }
     onScreenMessage?(message)
     if case .screenEnd = message, !isAwaitingScreen {
-      confirmScreen(in: attempt)
+      confirmScreenLater(in: attempt)
       if let unshownExit = received.unshownExit { finish(with: unshownExit, in: attempt) }
     }
   }
 
   // 戻した直後の描画で落ちたときも、端末ホストから見て「映し終えていない」になるように待つ。
-  private func confirmScreen(in attempt: Int) {
+  private func confirmScreenLater(in attempt: Int) {
     let revision = lock.withLock { screenRevision }
     receiveQueue.asyncAfter(deadline: .now() + Self.shownDelay) { [weak self] in
       guard let self, lock.withLock({ revision == self.screenRevision }), isCurrent(attempt)
       else { return }
-      send { _ in .screenShown }
+      confirmScreen()
     }
   }
 

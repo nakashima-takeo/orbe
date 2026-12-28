@@ -33,7 +33,7 @@ extension JobRunnerTests {
     let id = try start("job")
     awaitFile("pid")
     let command = try pid(in: "pid")
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     var asked: [[HarnessCloseGate.BusyKind]] = []
     var isConfirmed = false
     var isRunningAtReply: [Bool] = []
@@ -44,12 +44,14 @@ extension JobRunnerTests {
     delegate.replyToShouldTerminate = { _ in isRunningAtReply.append(kill(command, 0) == 0) }
 
     XCTAssertEqual(
-      delegate.handleShouldTerminate(windowController: nil, jobRunner: runner), .terminateCancel)
+      delegate.handleShouldTerminate(for: .quit, windowController: nil, jobRunner: runner),
+      .terminateCancel)
     XCTAssertFalse(try stored(id).cancelRequested, "取り消したのに、ジョブを止めている")
 
     isConfirmed = true
     XCTAssertEqual(
-      delegate.handleShouldTerminate(windowController: nil, jobRunner: runner), .terminateLater)
+      delegate.handleShouldTerminate(for: .quit, windowController: nil, jobRunner: runner),
+      .terminateLater)
     pumpMain(until: { !isRunningAtReply.isEmpty }, "終了が確定しない")
 
     XCTAssertEqual(isRunningAtReply, [false], "コマンドが止まる前に終了を確定している")
@@ -64,7 +66,7 @@ extension JobRunnerTests {
     for name in ["pid", "pid.ready"] { awaitFile(name) }
     let child = try pid(in: "pid")
     defer { kill(child, SIGKILL) }
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     var isRunningAtReply: [Bool] = []
     delegate.confirmBusy = { _, _ in true }
     delegate.replyToShouldTerminate = { _ in isRunningAtReply.append(kill(child, 0) == 0) }
@@ -72,7 +74,8 @@ extension JobRunnerTests {
     let began = clock.timerNow
 
     XCTAssertEqual(
-      delegate.handleShouldTerminate(windowController: nil, jobRunner: runner), .terminateLater)
+      delegate.handleShouldTerminate(for: .quit, windowController: nil, jobRunner: runner),
+      .terminateLater)
     try pass(JobCommand.grace.kill, "SIGKILL までの時間")
     pumpMain(until: { !isRunningAtReply.isEmpty }, "終了が確定しない")
 

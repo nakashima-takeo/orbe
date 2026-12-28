@@ -6,6 +6,7 @@ final class ControlServer {
 
   weak var target: ControlTarget?
   var jobs: JobRunner?
+  var onQuitForUpdate: (_ onDecision: @escaping (Bool) -> Void) -> Void = { $0(false) }
 
   private struct SocketID: Equatable {
     let dev: dev_t

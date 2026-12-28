@@ -78,6 +78,7 @@ extension ControlServer {
     "set_workspace_root": ControlVerb(
       ["workspaceId": .workspaceId, "rootPath": .absolutePath], .window(setWorkspaceRoot)),
     "remove_workspace": ControlVerb(["workspaceId": .workspaceId], .window(removeWorkspace)),
+    "quit_for_update": ControlVerb(.connection(quitForUpdate)),
     "completion_update": ControlVerb(
       ["tabId": .int, "buffer": .string, "cursor": .int], .silent(completionUpdate)),
     "completion_end": ControlVerb(["tabId": .int], .silent(completionEnd)),

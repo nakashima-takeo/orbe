@@ -13,10 +13,9 @@ final class HostTerminal: TabTerminal {
     case lost
     case ended
     case launchFailed(TerminalStatus.LaunchFailure)
+    case quitting
     case closed
   }
-
-  private static let noticeDelay = DispatchTimeInterval.seconds(1)
 
   var onEvent: ((TerminalEvent) -> Void)?
   var onStatusChange: (() -> Void)?
@@ -29,9 +28,8 @@ final class HostTerminal: TabTerminal {
   private var screen: HostScreen?
   private var surface: GhosttySurface?
   private var needsScreen = false
-  private var wasCut = false
-  private var unavailableSince: DispatchTime?
-  private var requestedAt: DispatchTime?
+  private var awaitsState = false
+  private var wait = HostWait()
   private var textRequests: [(scrollback: Bool, completion: (String) -> Void)] = []
 
   init(_ id: TerminalID, in terminals: HostTerminals) {
@@ -48,7 +46,7 @@ final class HostTerminal: TabTerminal {
     switch stage {
     case .idle, .awaitingHost: surface != nil && terminals.canReachHost
     case .launching, .detached, .reattaching, .running: true
-    case .lost, .ended, .launchFailed, .closed: false
+    case .lost, .ended, .launchFailed, .quitting, .closed: false
     }
   }
 
@@ -58,6 +56,8 @@ final class HostTerminal: TabTerminal {
     default: false
     }
   }
+
+  var isCatchingUp: Bool { hasRunningShell && awaitsState }
 
   var needsConfirmQuit: Bool {
     guard hasRunningShell else { return false }
@@ -130,7 +130,7 @@ final class HostTerminal: TabTerminal {
   func recover() { terminals.recover(from: status) }
 
   func close() {
-    guard !isClosed else { return }
+    if case .closed = stage { return }
     terminals.remove(self)
     switch stage {
     case .launching, .reattaching, .running: terminals.stopShell(id, over: connection)
@@ -170,7 +170,16 @@ final class HostTerminal: TabTerminal {
 
   func freeze() {
     stopReceiving()
-    enter(.ended)
+    enter(.quitting)
+  }
+
+  func leave(completion: @escaping @Sendable () -> Void) {
+    connection.onEvent = nil
+    let close = { [connection] in connection.closeAfterSending(completion: completion) }
+    // 先に状態を変えると、surface がまだ渡していない直前の入力を捨てることがある。
+    if let screen { screen.leave(completion: close) } else { close() }
+    leaveHostScreen()
+    enter(.quitting)
   }
 
   func apply(_ settings: HostTerminalSettings, insteadOf previous: HostTerminalSettings) {
@@ -192,10 +201,6 @@ final class HostTerminal: TabTerminal {
     onStatusChange?()
   }
 
-  private var isClosed: Bool {
-    if case .closed = stage { true } else { false }
-  }
-
   private var canShowScreen: Bool {
     switch stage {
     case .lost, .launchFailed, .closed: false
@@ -208,29 +213,21 @@ final class HostTerminal: TabTerminal {
     case .idle, .awaitingHost, .launching: surface != nil
     case .detached, .reattaching: true
     case .running: needsScreen && surface != nil
-    case .lost, .ended, .launchFailed, .closed: false
-    }
-  }
-
-  private var inputHandling: GhosttySurface.InputHandling {
-    switch stage {
-    case .idle, .awaitingHost: acceptsInput ? .hold : .discard
-    case .launching, .detached, .reattaching: .hold
-    case .running: needsScreen ? .hold : .pass
-    case .ended: .pass
-    case .lost, .launchFailed, .closed: .discard
+    case .lost, .ended, .launchFailed, .quitting, .closed: false
     }
   }
 
   private func awaitResponse() {
-    requestedAt = .now()
+    wait.requestedAt = .now()
     updateStatusLater(after: terminals.responseLimit)
   }
 
   private func enter(_ next: Stage) {
     stage = next
+    if case .detached = next { awaitsState = true }
+    terminals.checkCaughtUp()
     switch next {
-    case .awaitingHost, .detached: requestedAt = nil
+    case .awaitingHost, .detached: wait.requestedAt = nil
     case .launching, .reattaching: awaitResponse()
     case .running where isWaiting: awaitResponse()
     default: break
@@ -283,7 +280,7 @@ final class HostTerminal: TabTerminal {
       terminals.onLost?(false)
     case (.refused(let refusal), _): enter(.launchFailed(.rejected(reason: refusal.reason)))
     case (.disconnected, _):
-      if case .running = stage { wasCut = true }
+      if case .running = stage { wait.wasCut = true }
       needsScreen = true
       enter(.detached)
       terminals.retryLater { [weak self] in self?.connect() }
@@ -296,6 +293,9 @@ final class HostTerminal: TabTerminal {
       guard let onEvent else { return }
       onEvent(.agentReports(reports))
       connection.confirmReports()
+    case (.caughtUp, _):
+      awaitsState = false
+      terminals.checkCaughtUp()
     }
   }
 
@@ -351,6 +351,16 @@ final class HostTerminal: TabTerminal {
 }
 
 extension HostTerminal {
+  private var inputHandling: GhosttySurface.InputHandling {
+    switch stage {
+    case .idle, .awaitingHost: acceptsInput ? .hold : .discard
+    case .launching, .detached, .reattaching: .hold
+    case .running: needsScreen ? .hold : .pass
+    case .ended: .pass
+    case .lost, .launchFailed, .quitting, .closed: .discard
+    }
+  }
+
   private var currentStatus: TerminalStatus {
     switch stage {
     case .lost: .lost
@@ -371,25 +381,18 @@ extension HostTerminal {
   }
 
   private var statusWhileWaiting: TerminalStatus {
-    if isOverdue(requestedAt, terminals.responseLimit) { return notResponding }
-    guard isOverdue(unavailableSince, Self.noticeDelay) else { return .available }
-    return wasCut ? .disconnected : .preparing
+    wait.isUnanswered(after: terminals.responseLimit) ? notResponding : wait.status
   }
 
   private var notResponding: TerminalStatus {
     .notResponding(hasRunningShells: terminals.hasRunningShells)
   }
 
-  private func isOverdue(_ start: DispatchTime?, _ limit: DispatchTimeInterval) -> Bool {
-    start.map { .now() >= $0 + limit } ?? false
-  }
-
   private func trackWaiting() {
     if !isWaiting {
-      (unavailableSince, requestedAt, wasCut) = (nil, nil, false)
-    } else if unavailableSince == nil {
-      unavailableSince = .now()
-      updateStatusLater(after: Self.noticeDelay)
+      wait = HostWait()
+    } else if wait.begin() {
+      updateStatusLater(after: HostWait.noticeDelay)
     }
   }
 }

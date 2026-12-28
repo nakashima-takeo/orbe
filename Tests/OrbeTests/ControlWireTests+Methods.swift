@@ -97,6 +97,18 @@ extension ControlWireTests {
     XCTAssertEqual(result?["tabIds"] as? [Int], [11, 12], "mount したタブ一式を tabIds で返す")
   }
 
+  func testQuitForUpdateAnswersWhetherTheQuitIsAccepted() {
+    let wire = startWire(target: FakeControlTarget())
+
+    for accepts in [true, false] {
+      ControlServer.shared.onQuitForUpdate = { $0(accepts) }
+
+      let result = wire.request(id: 1, method: "quit_for_update")?["result"] as? [String: Any]
+
+      XCTAssertEqual(result?["accepted"] as? Bool, accepts)
+    }
+  }
+
   func testDestinationIdsReachTheirOwnDomainVerb() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
