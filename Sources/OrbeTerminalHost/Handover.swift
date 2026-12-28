@@ -2,9 +2,9 @@ import Foundation
 import OrbeTerminalCore
 import OrbeTerminalWire
 
-struct Handover {
-  var lock: Int32?
-  var listener: Int32?
+public struct Handover {
+  var lock: Int32
+  var listener: Int32
   var connection: Int32?
   var openFileLimit: UInt64?
   var terminals: [TerminalHandover]
@@ -30,6 +30,15 @@ struct TerminalHandover {
 extension Handover {
   private static let lengthSize = MemoryLayout<UInt64>.size
 
+  var descriptors: [Int32] {
+    [lock, listener] + [connection].compactMap(\.self) + terminals.map(\.shell.pty)
+  }
+
+  // 入れ替えに渡すファイルは FD_CLOEXEC を外すので、渡した後も、渡せなかったときも付け直す。
+  func closeOnExec() {
+    descriptors.forEach { _ = fcntl($0, F_SETFD, FD_CLOEXEC) }
+  }
+
   func write() throws -> FileHandle {
     let file = try Self.makeUnnamedFile()
     let contents = WireJSON.encode(WireHandover(value: self))
@@ -41,7 +50,7 @@ extension Handover {
     return file
   }
 
-  init?(readingFrom file: FileHandle) {
+  public init?(readingFrom file: FileHandle) {
     guard let bytes = Self.map(file.fileDescriptor), bytes.count >= Self.lengthSize else {
       return nil
     }
@@ -98,7 +107,8 @@ private struct WireHandover: Codable {
   init(from decoder: any Decoder) throws {
     let content = try decoder.container(keyedBy: CodingKeys.self)
     handover = Handover(
-      lock: content.value(.lock, or: nil), listener: content.value(.listener, or: nil),
+      lock: try content.decode(Int32.self, forKey: .lock),
+      listener: try content.decode(Int32.self, forKey: .listener),
       connection: content.value(.connection, or: nil),
       openFileLimit: content.value(.openFileLimit, or: nil), terminals: [])
     // 端末を 1 つでも読み落とすと、そのシェルが止まる。試しの読み込みで見つかるよう、全体を失敗にする。
@@ -107,8 +117,8 @@ private struct WireHandover: Codable {
 
   func encode(to encoder: any Encoder) throws {
     var content = encoder.container(keyedBy: CodingKeys.self)
-    try content.encodeIfPresent(handover.lock, forKey: .lock)
-    try content.encodeIfPresent(handover.listener, forKey: .listener)
+    try content.encode(handover.lock, forKey: .lock)
+    try content.encode(handover.listener, forKey: .listener)
     try content.encodeIfPresent(handover.connection, forKey: .connection)
     try content.encodeIfPresent(handover.openFileLimit, forKey: .openFileLimit)
     try content.encode(terminals, forKey: .terminals)

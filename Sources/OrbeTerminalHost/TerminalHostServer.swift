@@ -19,8 +19,9 @@ public final class TerminalHostServer: @unchecked Sendable {
 
   var executable: String? { instance.executable }
 
-  public func start(_ lifetime: HostLifetime) {
+  public func start(_ lifetime: HostLifetime, resuming handover: Handover? = nil) {
     self.lifetime = lifetime
+    if let handover { resume(handover, lifetime) }
     let acceptor = DispatchSource.makeReadSource(fileDescriptor: instance.listener, queue: queue)
     self.acceptor = acceptor
     openListener.enter()
@@ -53,9 +54,7 @@ public final class TerminalHostServer: @unchecked Sendable {
       let terminal = try HostedTerminal.start(
         launch, size: request.size, launchSettings: request.launchSettings,
         settings: request.settings
-      ) { [weak self] event in
-        if case .exited = event { self?.remove(request.id) }
-      }
+      ) { [weak self] in self?.removeIfExited(request.id, $0) }
       terminals[request.id] = terminal
       return terminal
     } catch {
@@ -69,7 +68,35 @@ public final class TerminalHostServer: @unchecked Sendable {
     return terminal
   }
 
-  private func remove(_ id: TerminalID) {
+  private func resume(_ handover: Handover, _ lifetime: HostLifetime) {
+    handover.closeOnExec()
+    if let limit = handover.openFileLimit { OpenFileLimit.original = limit }
+    let connection = handover.connection.flatMap { descriptor in
+      lifetime.admitConnection()
+        ? TerminalConnection(descriptor: descriptor, server: self, lifetime: lifetime) : nil
+    }
+    lock.withLock {
+      let resumed = handover.terminals.concurrentMap { ($0.id, resume($0, lifetime)) }
+      for (id, terminal) in resumed { terminals[id] = terminal }
+    }
+    connection?.begin()
+  }
+
+  private func resume(_ handover: TerminalHandover, _ lifetime: HostLifetime) -> HostedTerminal? {
+    guard lifetime.admitTerminal() else { return nil }
+    let id = handover.id
+    if let terminal = try? HostedTerminal.resume(
+      handover, onEvent: { [weak self] in self?.removeIfExited(id, $0) })
+    {
+      return terminal
+    }
+    close(handover.shell.pty)
+    lifetime.terminalEnded()
+    return nil
+  }
+
+  private func removeIfExited(_ id: TerminalID, _ event: HostedTerminal.Event) {
+    guard case .exited = event else { return }
     lock.withLock { terminals[id] = nil }
     lifetime?.terminalEnded()
   }

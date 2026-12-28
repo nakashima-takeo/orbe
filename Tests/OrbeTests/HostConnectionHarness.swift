@@ -17,7 +17,9 @@ final class TestTerminalHost {
   init(allowedUser: uid_t) throws {
     let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
     socketPath = paths.socket
-    server = TerminalHostServer(try HostInstance.start(at: paths), allowedUser: allowedUser)
+    server = TerminalHostServer(
+      try HostInstance.start(at: paths, executable: ExecutableIdentity.ofThisProcess()),
+      allowedUser: allowedUser)
     let lifetime = HostLifetime(onStop: {}, onEnd: {})
     // 接続も端末も無い時間が続くと、新しい接続を受け付けなくなる。テストの間は、使われているものとして数える。
     _ = lifetime.admitConnection()

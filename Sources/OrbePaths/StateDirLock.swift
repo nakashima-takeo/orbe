@@ -13,9 +13,9 @@ public final class StateDirLock: Sendable {
     case unavailable(String)
   }
 
-  private let fd: Int32
+  package let fd: Int32
 
-  private init(fd: Int32) {
+  package init(fd: Int32) {
     self.fd = fd
   }
 

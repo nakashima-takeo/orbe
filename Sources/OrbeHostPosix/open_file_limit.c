@@ -1,7 +1,6 @@
 #include "OrbeHostPosix.h"
 
 #include <stdbool.h>
-#include <sys/resource.h>
 
 static const rlim_t raised_limit = 10240;
 
@@ -18,4 +17,15 @@ void orbe_raise_open_file_limit(void) {
 
 void orbe_restore_open_file_limit(void) {
   if (is_raised) setrlimit(RLIMIT_NOFILE, &original);
+}
+
+rlim_t orbe_original_open_file_limit(void) {
+  if (!is_raised) getrlimit(RLIMIT_NOFILE, &original);
+  return original.rlim_cur;
+}
+
+void orbe_set_original_open_file_limit(rlim_t limit) {
+  if (getrlimit(RLIMIT_NOFILE, &original) != 0) return;
+  original.rlim_cur = limit;
+  is_raised = true;
 }

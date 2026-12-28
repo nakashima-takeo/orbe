@@ -66,8 +66,6 @@ final class PtyProcess: @unchecked Sendable {
     self.shell = shell
     self.queue = queue
     unwrittenReplySize = shell.unwritten.reduce(0) { $0 + ($1.isReply ? $1.bytes.count : 0) }
-    // 前の版から引き継いだ PTY は、渡すために FD_CLOEXEC が外れている。
-    _ = fcntl(shell.pty, F_SETFD, FD_CLOEXEC)
     _ = fcntl(shell.pty, F_SETFL, fcntl(shell.pty, F_GETFL) | O_NONBLOCK)
   }
 

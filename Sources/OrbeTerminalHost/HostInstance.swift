@@ -13,25 +13,35 @@ public final class HostInstance: Sendable {
 
   public let listener: Int32
   let executable: String?
-  private let socket: String
-  private let lock: StateDirLock
+  let paths: TerminalHostPaths
+  let lock: StateDirLock
 
-  private init(listener: Int32, executable: String?, socket: String, lock: StateDirLock) {
+  private init(
+    listener: Int32, executable: String?, paths: TerminalHostPaths, lock: StateDirLock
+  ) {
     self.listener = listener
     self.executable = executable
-    self.socket = socket
+    self.paths = paths
     self.lock = lock
   }
 
-  public static func start(at paths: TerminalHostPaths) throws(StartFailure) -> HostInstance {
-    // ロックを待つ間に実行ファイルが置き換わると、動いているものと違う値になるので、待つ前に読む。
-    let executable = ExecutableIdentity.ofThisProcess()
+  public convenience init(
+    resuming handover: Handover, at paths: TerminalHostPaths, executable: String?
+  ) {
+    self.init(
+      listener: handover.listener, executable: executable, paths: paths,
+      lock: StateDirLock(fd: handover.lock))
+  }
+
+  public static func start(
+    at paths: TerminalHostPaths, executable: String?
+  ) throws(StartFailure) -> HostInstance {
     let lock = try waitForLock(in: paths.stateDirectory)
     unlink(paths.socket)
     do {
       return HostInstance(
-        listener: try UnixSocket.listen(at: paths.socket), executable: executable,
-        socket: paths.socket, lock: lock)
+        listener: try UnixSocket.listen(at: paths.socket), executable: executable, paths: paths,
+        lock: lock)
     } catch {
       throw .unavailable(
         "listen \(paths.socket): \(String(cString: strerror(error.code.rawValue)))")
@@ -40,7 +50,7 @@ public final class HostInstance: Sendable {
 
   public func close() {
     // ロックはここで外さず、プロセスの終了に任せる。先に外すと、次の端末ホストが開いたソケットを消すことがある。
-    unlink(socket)
+    unlink(paths.socket)
     Darwin.close(listener)
   }
 

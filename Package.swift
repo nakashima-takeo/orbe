@@ -161,7 +161,7 @@ let package = Package(
     ),
     .executableTarget(
       name: "orbe-terminal-host",
-      dependencies: ["OrbePaths", "OrbeTerminalHost"],
+      dependencies: ["OrbePaths", "OrbeTerminalHost", "OrbeTerminalWire"],
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .executableTarget(
