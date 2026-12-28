@@ -95,7 +95,9 @@ struct FileImage {
   private var pixelBytes: Int? {
     let format = values["f"] ?? 32
     guard format != 100, values["o"] == nil else { return nil }
-    return Int(values["s"] ?? 0) * Int(values["v"] ?? 0) * (format == 24 ? 3 : 4)
+    let (bytes, overflows) = (Int(values["s"] ?? 0) * (format == 24 ? 3 : 4))
+      .multipliedReportingOverflow(by: Int(values["v"] ?? 0))
+    return overflows ? .max : bytes
   }
 
   private func instruction(adding keys: String) -> [UInt8] {

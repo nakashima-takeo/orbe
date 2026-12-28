@@ -61,6 +61,22 @@ final class FileImageTests: OrbeTestCase {
     XCTAssertEqual(sent, 0)
   }
 
+  func testAnImageWhoseSizeOverflowsIsNotRead() throws {
+    _ = try file(holding: Self.pixel)
+    let file = try FileHandle(
+      forReadingFrom: TestScratch.caseDir.appendingPathComponent("image"))
+    for (side, expected) in [(UInt32(0), 0), (1, 1), (.max, 0)] {
+      let image = try XCTUnwrap(
+        FileImage(sequence: Array("\u{1b}_Ga=t,f=24,s=\(side),v=\(side),i=1,t=s;AAAA".utf8)))
+      var sent = ""
+      image.sendContents(of: file) { sent += String(bytes: $0, encoding: .isoLatin1) ?? "" }
+
+      XCTAssertEqual(
+        sent.components(separatedBy: Self.pixel.base64EncodedString()).count - 1, expected,
+        "\(side) 画素四方")
+    }
+  }
+
   private func file(holding contents: Data) throws -> String {
     let file = TestScratch.caseDir.appendingPathComponent("image")
     try contents.write(to: file)
