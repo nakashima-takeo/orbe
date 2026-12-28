@@ -5,6 +5,7 @@ import OrbeTerminalWire
 public struct Handover {
   var lock: Int32
   var listener: Int32
+  var reportListener: Int32?
   var connection: Int32?
   var openFileLimit: UInt64?
   var terminals: [TerminalHandover]
@@ -33,7 +34,8 @@ extension Handover {
   private static let lengthSize = MemoryLayout<UInt64>.size
 
   var descriptors: [Int32] {
-    [lock, listener] + [connection].compactMap(\.self) + terminals.map(\.shell.pty)
+    [lock, listener] + [reportListener, connection].compactMap(\.self)
+      + terminals.map(\.shell.pty)
   }
 
   // 入れ替えに渡すファイルは FD_CLOEXEC を外すので、渡した後も、渡せなかったときも付け直す。
@@ -86,7 +88,7 @@ extension Handover {
 // 違う版の端末ホストが読むので、公開した後は、項目を足すことしかできない。
 private struct WireHandover: Codable {
   private enum CodingKeys: CodingKey {
-    case lock, listener, connection, openFileLimit, terminals
+    case lock, listener, reportListener, connection, openFileLimit, terminals
   }
 
   private var handover: Handover
@@ -111,6 +113,7 @@ private struct WireHandover: Codable {
     handover = Handover(
       lock: try content.decode(Int32.self, forKey: .lock),
       listener: try content.decode(Int32.self, forKey: .listener),
+      reportListener: content.value(.reportListener, or: nil),
       connection: content.value(.connection, or: nil),
       openFileLimit: content.value(.openFileLimit, or: nil), terminals: [])
     // 端末を 1 つでも読み落とすと、そのシェルが止まる。試しの読み込みで見つかるよう、全体を失敗にする。
@@ -121,6 +124,7 @@ private struct WireHandover: Codable {
     var content = encoder.container(keyedBy: CodingKeys.self)
     try content.encode(handover.lock, forKey: .lock)
     try content.encode(handover.listener, forKey: .listener)
+    try content.encodeIfPresent(handover.reportListener, forKey: .reportListener)
     try content.encodeIfPresent(handover.connection, forKey: .connection)
     try content.encodeIfPresent(handover.openFileLimit, forKey: .openFileLimit)
     try content.encode(terminals, forKey: .terminals)

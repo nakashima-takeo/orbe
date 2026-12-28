@@ -51,7 +51,8 @@ struct HostSwap {
     while true {
       let handover = Handover(
         lock: server.instance.lock.fd, listener: server.instance.listener,
-        connection: connection.descriptor, openFileLimit: OpenFileLimit.original,
+        reportListener: server.instance.reportListener, connection: connection.descriptor,
+        openFileLimit: OpenFileLimit.original,
         terminals: stopped.compactMap(\.handover))
       let file = try handover.write()
       let unreadable = try unreadableTerminals(
