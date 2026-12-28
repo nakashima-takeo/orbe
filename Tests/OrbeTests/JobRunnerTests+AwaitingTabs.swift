@@ -36,6 +36,7 @@ extension JobRunnerTests {
     try gate.open()
     XCTAssertEqual(try ended(id).status, .succeeded)
     XCTAssertEqual(runner.reclaimingRepositories, [], "作業場を片付け始めている")
+    XCTAssertEqual(try worktree(of: id).state, .ready)
 
     runner.isAwaitingTabs = false
 
