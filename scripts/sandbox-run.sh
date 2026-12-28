@@ -7,6 +7,8 @@
 #                                                     隔離インスタンスの control.sock へ JSON-RPC を 1 本投げ result を出す
 #   sandbox-run.sh reopen <state_dir>                 終わったインスタンスを同じ state dir で開き直し → 制御 API の応答を待つ → pid を出す
 #                                                     （消える時刻は start のときのまま）
+#   sandbox-run.sh swap <state_dir> <新しい.app>      端末を残したまま、新しい .app に入れ替えて開き直す（scripts/swap-app.py）
+#                                                     → 制御 API の応答を待つ → pid / build_id を出す（消える時刻は start のときのまま）
 #   sandbox-run.sh stop <state_dir>                   インスタンスと、そこから起動したプロセスを終わらせ、state dir を消す
 #
 # 本物の Orbe（常用の workspaces・control.sock・OS 側の設定）には一切触れない:
@@ -29,7 +31,7 @@ LIFECYCLE="$ROOT/scripts/sandbox-lifecycle.py"
 TTL_SEC=3600  # 片付けが走らなかったときの期限（残った GUI が CPU を使い続けないため）
 
 usage() {
-  sed -n '2,11p' "$0" >&2
+  sed -n '2,13p' "$0" >&2
   exit 2
 }
 
@@ -37,9 +39,21 @@ rpc_call() {
   python3 "$ROOT/scripts/control_rpc.py" "$1" "$2" "${3:-"{}"}" "${4:-5}"
 }
 
-# 渡された .app を、別 identity のアプリ（Orbe Sandbox）としてコピーする。
+require_app() {
+  [ -x "$1/Contents/MacOS/Orbe" ] || { echo "エラー: $1/Contents/MacOS/Orbe が無い。./scripts/build-app.sh でビルドするか、起こす .app を渡せ" >&2; exit 1; }
+}
+
+require_sandbox() {
+  [ -d "$1/.sandbox" ] || { echo "エラー: $1 は隔離インスタンスの state dir ではない" >&2; exit 1; }
+}
+
+build_id() {
+  /usr/libexec/PlistBuddy -c 'Print :OrbeBuildID' "$1/Contents/Info.plist" 2>/dev/null || echo unknown
+}
+
+# 渡された .app を、別 identity のアプリ（Orbe Sandbox）として <copy> にコピーする。
 make_copy() {
-  local app="$1" state_dir="$2" copy="$2/.sandbox/Orbe.app" entitlements="$2/.sandbox/entitlements.plist"
+  local app="$1" state_dir="$2" copy="$3" entitlements="$2/.sandbox/entitlements.plist"
   # -H: シンボリックリンクを渡されても、実体をコピーする。リンクのままでは、以降の書き換えが元の .app に及ぶ。
   cp -RHc "$app" "$copy"
   # 署名し直したコピーに quarantine が残っていると、Gatekeeper が起動を止める。
@@ -95,6 +109,10 @@ wait_window() {
   return 1
 }
 
+wait_reopened() {
+  wait_window "$1/control.sock" || { echo "エラー: ウィンドウが 10 秒で制御 API に繋がらない（インスタンスは動いている）" >&2; exit 1; }
+}
+
 do_start() {
   local app="" seed=""
   while [ $# -gt 0 ]; do
@@ -105,10 +123,7 @@ do_start() {
   done
   app="${app:-$ROOT/build/Orbe.app}"
   [ -z "$seed" ] || [ -d "$seed" ] || { echo "エラー: --seed のディレクトリ $seed が無い" >&2; exit 1; }
-  local bin="$app/Contents/MacOS/Orbe"
-  [ -x "$bin" ] || { echo "エラー: $bin が無い。./scripts/build-app.sh でビルドするか、起こす .app を渡せ" >&2; exit 1; }
-  local build_id
-  build_id="$(/usr/libexec/PlistBuddy -c 'Print :OrbeBuildID' "$app/Contents/Info.plist" 2>/dev/null || echo unknown)"
+  require_app "$app"
 
   # 成功を返すまでは、失敗でも中断でも片付ける。シグナルにもトラップを置くのは、実行中のコマンドが終わってから
   # 片付けるため。無いと、コピーの書き込みと片付けが重なって state dir が残り、SIGINT は無視されることもある。
@@ -129,7 +144,7 @@ do_start() {
   # 見本の state（workspaces.json など）は起動する前に置く。起動時に読まれる。
   # 見本が以前の隔離インスタンスの state dir でも、その .app と記録は使わない。
   [ -z "$seed" ] || rsync -rl --exclude=/.sandbox "$seed/" "$state_dir/" >&2
-  make_copy "$app" "$state_dir"
+  make_copy "$app" "$state_dir" "$state_dir/.sandbox/Orbe.app"
 
   local deadline pid
   deadline=$(($(date +%s) + TTL_SEC))
@@ -166,7 +181,7 @@ do_start() {
 state_dir=$state_dir
 sock=$sock
 pid=$pid
-build_id=$build_id
+build_id=$(build_id "$state_dir/.sandbox/Orbe.app")
 expires_at=$(date -r "$deadline" '+%Y-%m-%d %H:%M')
 log=$log
 smoke=ok
@@ -187,10 +202,22 @@ case "$cmd" in
     ;;
   reopen)
     [ $# -eq 1 ] || usage
-    [ -d "$1/.sandbox" ] || { echo "エラー: $1 は隔離インスタンスの state dir ではない" >&2; exit 1; }
+    require_sandbox "$1"
     pid="$(launch_copy "$1" "$1/orbe.log")"
     echo "pid=$pid"
-    wait_window "$1/control.sock" || { echo "エラー: ウィンドウが 10 秒で制御 API に繋がらない（インスタンスは動いている）" >&2; exit 1; }
+    wait_reopened "$1"
+    ;;
+  swap)
+    [ $# -eq 2 ] || usage
+    require_sandbox "$1"
+    require_app "$2"
+    staging="$(mktemp -d "$1/.sandbox/swap.XXXXXX")"
+    make_copy "$2" "$1" "$staging/Orbe.app"
+    python3 "$ROOT/scripts/swap-app.py" "$staging/Orbe.app" "$1/.sandbox/Orbe.app"
+    rm -rf "$staging"
+    wait_reopened "$1"
+    echo "pid=$(pgrep -of "$1/.sandbox/Orbe.app/Contents/MacOS/")"
+    echo "build_id=$(build_id "$1/.sandbox/Orbe.app")"
     ;;
   stop)
     [ $# -eq 1 ] || usage
