@@ -290,7 +290,7 @@ final class HarnessACPConnection: @unchecked Sendable {
             reason: .rejected(detail)
           )
         case .executableNotFound, .spawnFailed, .unsupportedProtocolVersion,
-          .unsupportedCapability, .invalidResponse, .approvalModeUnavailable,
+          .unsupportedCapability, .invalidResponse, .effortUnavailable, .approvalModeUnavailable,
           .processExited, .connectionClosed:
           throw acpError
         }

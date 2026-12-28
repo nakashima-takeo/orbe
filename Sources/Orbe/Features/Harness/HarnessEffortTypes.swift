@@ -56,7 +56,13 @@ struct HarnessReportedEffort: Equatable, Sendable {
   }
 
   func selectableOptions(for kind: HarnessAgentKind) -> [HarnessEffortOption] {
-    options.filter { kind != .claude || $0.value != "default" }
+    options.filter { kind.isSelectableEffort($0.value) }
+  }
+}
+
+extension HarnessAgentKind {
+  func isSelectableEffort(_ value: String) -> Bool {
+    self != .claude || value != "default"
   }
 }
 
@@ -64,6 +70,21 @@ struct HarnessEffortChoice: Equatable, Sendable {
   let kind: HarnessAgentKind
   let model: String
   let effort: String
+  var isRequired = false
+
+  func unavailability(in options: [HarnessEffortOption]?) -> HarnessUnavailableEffort? {
+    let isMissing = options.map { $0.option(effort) == nil } ?? false
+    guard isMissing || !kind.isSelectableEffort(effort) else { return nil }
+    return HarnessUnavailableEffort(
+      kind: kind, model: model, effort: effort, selectable: options?.map(\.value))
+  }
+}
+
+struct HarnessUnavailableEffort: Equatable, Sendable {
+  let kind: HarnessAgentKind
+  let model: String
+  let effort: String
+  let selectable: [String]?
 }
 
 enum HarnessEffortObservation: Equatable, Sendable {

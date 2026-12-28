@@ -65,6 +65,19 @@ extension HarnessMessages {
     return lines.joined(separator: "\n")
   }
 
+  static func effortUnavailable(_ unavailable: HarnessUnavailableEffort) -> String {
+    let effort = HarnessTextSanitizer.sanitizeTitle(unavailable.effort)
+    let target = launchTargetLabel(unavailable.kind, unavailable.model)
+    return "effort「\(effort)」は \(target) の選択肢にありません。" + selectableEfforts(of: unavailable)
+  }
+
+  static func selectableEfforts(of unavailable: HarnessUnavailableEffort) -> String {
+    guard let selectable = unavailable.selectable else { return "" }
+    guard !selectable.isEmpty else { return "このモデルは effort を変えられません。effort を省いてください。" }
+    let values = selectable.map { HarnessTextSanitizer.sanitizeTitle($0) }
+    return "選べる値: \(values.joined(separator: ", "))"
+  }
+
   static func agentExplicitModelOptionsUnavailableError(
     kind: HarnessAgentKind, requested: String, reason: String?
   ) -> String {

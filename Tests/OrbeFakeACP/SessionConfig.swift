@@ -137,7 +137,7 @@ extension FakeACPServer {
         return
       }
       stateLock.lock()
-      session.effort = value
+      session.effort = config.effortAppliedInstead ?? value
       session.isEffortExplicit = true
       stateLock.unlock()
       sendResult(id: id, result: ["configOptions": makeConfigOptions(for: session)])

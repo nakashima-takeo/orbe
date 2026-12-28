@@ -6,6 +6,7 @@ struct HarnessEffortPolicy: Equatable, Sendable {
 enum HarnessEffortDecision: Equatable, Sendable {
   case keep
   case send(String)
+  case sendRequired(HarnessEffortChoice)
   case sendCLISetting
 }
 
@@ -29,7 +30,7 @@ struct HarnessEffortRule: Equatable, Sendable {
   func decision(kind: HarnessAgentKind, model: String?) -> HarnessEffortDecision {
     switch scene {
     case .newSession(let choice?) where choice.kind == kind && choice.model == model:
-      return .send(choice.effort)
+      return choice.isRequired ? .sendRequired(choice) : .send(choice.effort)
     case .reconnect(let savedModel, let effort) where savedModel == model:
       return effort.map(HarnessEffortDecision.send) ?? .keep
     case .newSession, .reconnect, .modelSwitch:

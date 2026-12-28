@@ -82,7 +82,7 @@ extension HarnessHub {
     case .send(let value) where value == effort.value:
       saveDesiredEffort(value)
       return .changed
-    case .send, .sendCLISetting:
+    case .send, .sendRequired, .sendCLISetting:
       return await changeEffort(on: conn) { try await root.applyEffortAfterModel(on: conn) }
     }
   }

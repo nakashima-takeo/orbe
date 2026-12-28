@@ -61,6 +61,7 @@ struct FakeACPConfig {
   var efforts: [String: FakeModelEfforts] = [:]
   var cliEffort: String?
   var rejectedEffort: String?
+  var effortAppliedInstead: String?
   var optionsHang = false
   var effortGatePath: String?
   var announcesModelSwitch = false
@@ -131,6 +132,7 @@ struct FakeACPConfig {
         } ?? [:]
     case "--cli-effort": cliEffort = nextValue()
     case "--reject-effort": rejectedEffort = nextValue()
+    case "--apply-effort-instead": effortAppliedInstead = nextValue()
     case "--options-hang": optionsHang = true
     case "--effort-gate": effortGatePath = nextValue()
     case "--announce-model-switch": announcesModelSwitch = true
