@@ -106,6 +106,7 @@ struct UpdateNotesTableView: View {
     .overlay {
       shape.strokeBorder(Color.theme.surface1, lineWidth: Theme.Stroke.hairline)
     }
+    .modifier(UpdateNotesLinks())
   }
 
   private var headerRowBackground: some View {

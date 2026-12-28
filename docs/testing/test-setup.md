@@ -92,7 +92,12 @@ updated: 2026-12-28
 - **棄却**:
   - **レビューや口頭約束だけでテスト品質を維持する運用**: AI が大量にテストを書く開発体制では、機械的ゲートがない規律は数 PR で形骸化する（実際に `OrbeTests` 25 ファイルで `editor_engine_composition_seam` と同等の境界が破られていた）。
 - **要点**:
-  - `.swiftlint.yml` に新設・改定するカスタムルール:
+  - `.swiftlint.yml` のカスタムルール
+    - `system_beep_seam` は `Sources/` と `Tests/` で `NSSound`・`NSBeep`・Audio Services の警告音とシステム音の再生を検出する。`SystemBeep.swift` のみ対象外とする。
+    - `external_open_seam` は `Sources/` と `Tests/` で外部起動につながる記述を検出する。`ExternalOpener.swift`・`DefaultBrowser.swift`・`FinderReveal.swift` は対象外とする。
+      - `NSWorkspace.shared` の参照（別名への代入を含む）と `NSWorkspace` の生成・拡張。型注釈が `NSWorkspace` または `AppKit.NSWorkspace` の場合は、初期値や引数の既定値に指定した `.shared`・`.init()` も検出する。`NSWorkspace.shared` からの参照は `accessibilityDisplayShouldReduceMotion`・`frontmostApplication`・`icon(forFile:)`・`notificationCenter`・`runningApplications`・`urlForApplication` のみ許可する。
+      - `LSOpen*` の呼び出しと SwiftUI の `@Environment(\.openURL)`・`Environment(\.openURL)`。
+      - `Link(...)`・`Link.init(...)` のうち、先頭引数にラベルがない呼び出し、または先頭引数が `destination:` の呼び出し。`SwiftUI.Link` も同様に検出する。
     - 通常テストでの画面前面化・フォーカス奪取禁止（`setActivationPolicy`, `NSApp.activate`, `NSApplication.shared.activate`, `makeKeyAndOrderFront`, `orderFront`, `orderFrontRegardless` と、ウィンドウを並べる API（`orderBack`, `order(_:relativeTo:)`, `setIsVisible`, `showWindow`）を `Tests/` の全体で error にする）。除外するのは、ウィンドウを画面外へ並べるテスト支援のファイル（`OffscreenWindowPlacement.swift`）と、違反の後にアクティベーションポリシーを戻す隔離のファイル（`ScreenIsolation.swift`）と、画面に出す実機試用ランナー・性能計測のファイル（`EditorRowsTrialTests`・`EditorPresentPerfTests`）。実機試用ランナー・性能計測は、別ターゲットへ分離するまでの間、ファイル名で除外する。隔離がポリシーを戻すことを確かめるテスト（`ScreenIsolationTests`）は、ポリシーを変える 1 行だけを行単位で無効化する。別のルールが、`presentsOnScreen` の宣言を、基底クラスと、画面に出すクラスのファイルの外で error にする。
     - 通常テストでの固定待機禁止（`Thread.sleep`, `usleep`, `Task.sleep`, `RunLoop.*.run(…)` を、待ちのファイル `Tests/OrbeTestSupport/RunLoopWait.swift` の外で error にする。性能計測・実機試用・画像を撮る道具のファイル（`*PerfTests`・`EditorPerfTestSupport`・`EditorRowsTrialTests`・`Shots/`）は対象から外す。インライン無効化は使わない）。そのファイルの `holds(for:)`（否定条件を実時間で見張る）と `pumpMainOnce()`（ランループを 1 周回す）は、呼べるファイルを一覧で限る（`presentsOnScreen` のルールと同じ形）。`holds(for:)` の一覧は、時計を差し替える口が無い箇所と、処理の終わりを観測する口が無い箇所に分けて持つ。条件待ちを「成立しないこと」の確認に使う形（`XCTAssertFalse(waitUntil(…))`）と、反転した expectation（`isInverted`）も error にする。
     - 環境変数の配列を直接書き換える呼び出し（`setenv`, `unsetenv`, `putenv`）の禁止（`Sources/` と `Tests/` の全体で error にする。除外するのは、libghostty の初期化より前に環境変数を決めるアプリの起動処理 `Sources/Orbe/main.swift` だけ。テストは `TestEnvironment.set` を使う）。

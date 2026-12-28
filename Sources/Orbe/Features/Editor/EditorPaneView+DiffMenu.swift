@@ -94,7 +94,7 @@ extension EditorPaneView {
     case nil: break
     }
     let open = openFileItems(key.url) { [weak list] pane in
-      guard let list, pane.diffList === list else { return NSSound.beep() }
+      guard let list, pane.diffList === list else { return SystemBeep.ring() }
       list.headerDidPress(key, .openFile)
     }
     return ActionMenu.make([

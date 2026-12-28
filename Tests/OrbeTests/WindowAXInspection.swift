@@ -15,6 +15,7 @@ extension OrbeTestCase {
 
     var label: String? { readValue(forKey: "accessibilityLabel") as? String }
     var title: String? { readValue(forKey: "accessibilityTitle") as? String }
+    var help: String? { readValue(forKey: "accessibilityHelp") as? String }
     var stringValue: String? { readValue(forKey: "accessibilityValue") as? String }
     var frame: NSRect { (readValue(forKey: "accessibilityFrame") as? NSValue)?.rectValue ?? .zero }
     var children: [Any] { (readValue(forKey: "accessibilityChildren") as? [Any]) ?? [] }

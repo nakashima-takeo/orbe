@@ -30,6 +30,14 @@ struct SettingsLayer: Equatable {
       values.filter { id, _ in SettingsRegistry.descriptor(id).allowsWorkspaceOverride })
   }
 
+  func normalizedForDecode() -> SettingsLayer {
+    var normalized = SettingsLayer()
+    for (id, raw) in values {
+      normalized.values[id] = SettingsRegistry.descriptor(id).domain.normalizeForDecode(raw)
+    }
+    return normalized
+  }
+
   var isEmpty: Bool { values.isEmpty }
 }
 

@@ -44,7 +44,8 @@ struct WorktreePaletteCard: View {
           .frame(height: bodyHeight)
         }
         divider
-        footer
+        WorktreePaletteFooter(model: model)
+          .background(chromeProbe)
       }
     }
     .frame(maxHeight: maxHeight, alignment: .top)
@@ -311,30 +312,6 @@ struct WorktreePaletteCard: View {
     case .branches(let repository): "Branches · \(repository)"
     case .issues: "Issues"
     case .pullRequests: "Pull requests"
-    }
-  }
-}
-
-extension WorktreePaletteCard {
-  @ViewBuilder private var footer: some View {
-    switch model.mode {
-    case .list, .clean:
-      WorktreePaletteFooter(model: model)
-        .background(chromeProbe)
-    case .refresh:
-      if let refresh = model.refresh {
-        WorktreePaletteRefreshFooter(
-          model: refresh, targetName: model.selectedTargetDisplayName(l10n: l10n)
-        )
-        .background(chromeProbe)
-      }
-    case .basePicker:
-      if let picker = model.basePicker {
-        WorktreeBasePickerFooter(model: picker)
-          .padding(.horizontal, Theme.Space.bar)
-          .padding(.vertical, Theme.Space.step + Theme.Space.hair)
-          .background(chromeProbe)
-      }
     }
   }
 }

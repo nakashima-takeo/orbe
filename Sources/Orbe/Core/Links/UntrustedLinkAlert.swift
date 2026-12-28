@@ -19,13 +19,12 @@ enum UntrustedLinkAlert {
     _ url: URL, display: String, origin: Origin, language: Language, in window: NSWindow?,
     message: String? = nil, onConfirm: (() -> Void)? = nil
   ) {
-    let workspace = NSWorkspace.shared
     let alert = NSAlert()
     alert.messageText = L10n.string(origin.confirmTitleKey, language)
     if let message {
       alert.informativeText = message
     } else {
-      let handler = workspace.urlForApplication(toOpen: url)
+      let handler = NSWorkspace.shared.urlForApplication(toOpen: url)
         .map { $0.deletingPathExtension().lastPathComponent }
       alert.informativeText =
         handler.map { L10n.format(.linkConfirmMessage, language, $0) }
@@ -39,7 +38,7 @@ enum UntrustedLinkAlert {
       if let onConfirm {
         onConfirm()
       } else {
-        workspace.open(url)
+        ExternalOpener.open(url)
       }
     }
   }

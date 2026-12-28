@@ -200,7 +200,5 @@ struct WorktreePaletteRefreshFooter: View {
         .layoutPriority(1)
       }
     }
-    .padding(.horizontal, Theme.Space.bar)
-    .padding(.vertical, Theme.Space.step + Theme.Space.hair)
   }
 }

@@ -46,7 +46,7 @@ extension EditorPaneView {
     return bulkItems(.editorScmDiscardAll, \.discardable) { pane, files in
       let before = Dictionary(seen.map { ($0.path, $0) }, uniquingKeysWith: { $1 })
       let unchanged = files.filter { before[$0.path] == $0 }
-      guard !unchanged.isEmpty else { return NSSound.beep() }
+      guard !unchanged.isEmpty else { return SystemBeep.ring() }
       pane.confirmDiscard(unchanged)
     }
   }
@@ -61,7 +61,7 @@ extension EditorPaneView {
       scmItem(titled: L10n.string(title, localization.language)) { pane in
         let paths = Set(seen.map(\.path))
         let targets = pane.scm.changes[keyPath: files].filter { paths.contains($0.path) }
-        guard !targets.isEmpty else { return NSSound.beep() }
+        guard !targets.isEmpty else { return SystemBeep.ring() }
         action(pane, targets)
       }
     ]
@@ -76,7 +76,7 @@ extension EditorPaneView {
         let scm = pane.scm
         guard scm.changes.file(in: .changes, path: file.path)?.badge == .untracked,
           (try? RootFiles.shared(for: scm.root).appendToGitIgnore(line)) != nil
-        else { return NSSound.beep() }
+        else { return SystemBeep.ring() }
       }
     ]
   }
@@ -92,9 +92,9 @@ extension EditorPaneView {
       openCommitItems(commit, origin: origin) + [
         item(.editorMenuCopyHash) { _ in AppPasteboard.copy(oid) },
         item(.editorMenuCopyMessage) { _ in
-          guard let repo else { return NSSound.beep() }
+          guard let repo else { return SystemBeep.ring() }
           repo.commitMessage(oid) { message in
-            guard let message else { return NSSound.beep() }
+            guard let message else { return SystemBeep.ring() }
             AppPasteboard.copy(message)
           }
         },
@@ -127,7 +127,7 @@ extension EditorPaneView {
       return [
         item(.editorPrOpenOnGitHub) { pane in
           scm.gitHubRepository(of: oid) { [weak pane] repository in
-            guard let url = repository?.commitURL(oid) else { return NSSound.beep() }
+            guard let url = repository?.commitURL(oid) else { return SystemBeep.ring() }
             pane?.onOpenURL(url)
           }
         }
@@ -181,7 +181,7 @@ extension EditorPaneView {
   ) -> ActionMenu.Item {
     scmItem(titled: L10n.string(operation.scmKind.title, localization.language)) { pane in
       guard let file = pane.scm.changes.file(in: section, path: path), applies(file) else {
-        return NSSound.beep()
+        return SystemBeep.ring()
       }
       action(pane, file)
     }

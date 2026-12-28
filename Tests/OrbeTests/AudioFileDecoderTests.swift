@@ -51,6 +51,16 @@ final class AudioFileDecoderTests: OrbeTestCase {
     return abs(samples[samples.count - 1]) / peak
   }
 
+  private func assertImportedSoundIsRetained(_ imported: CustomSoundSource) throws {
+    XCTAssertEqual(CustomSoundSource(settingValue: imported.settingValue), imported)
+    let stored = try XCTUnwrap(CustomSoundStore.url(for: imported.file))
+    var layer = SettingsLayer()
+    layer[SettingKeys.notificationSoundCustomDone] = imported
+    let referenced = Set(SettingKeys.customSoundSources.compactMap { layer[$0]?.file })
+    CustomSoundStore.collectGarbage(referenced: referenced)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: stored.path))
+  }
+
   func testSameRateReadBackKeepsEveryFrame() throws {
     let written = sine(seconds: 3, sampleRate: storageRate)
     let url = try writeWAV(written, sampleRate: storageRate, named: "same-rate.wav")
@@ -96,6 +106,27 @@ final class AudioFileDecoderTests: OrbeTestCase {
       XCTAssertLessThan(
         tailRatio(read), 0.01, "\(rate) Hz の読み戻しで末尾のフェードが落ちている（クリックが鳴る）")
     }
+  }
+
+  func testImportNormalizesControlCharactersInDisplayName() throws {
+    let url = try writeWAV(
+      sine(seconds: 0.1, sampleRate: storageRate), sampleRate: storageRate,
+      named: "bell\t\nclip.wav")
+
+    let imported = try SoundFileImporter.importFile(at: url).get()
+    XCTAssertEqual(imported.name, "bell clip.wav")
+    try assertImportedSoundIsRetained(imported)
+  }
+
+  func testImportUsesStoredFileNameForWhitespaceOnlyName() throws {
+    let wav = try writeWAV(
+      sine(seconds: 0.1, sampleRate: storageRate), sampleRate: storageRate, named: "source.wav")
+    let url = TestScratch.caseDir.appendingPathComponent("   ")
+    try FileManager.default.copyItem(at: wav, to: url)
+
+    let imported = try SoundFileImporter.importFile(at: url).get()
+    XCTAssertEqual(imported.name, imported.file)
+    try assertImportedSoundIsRetained(imported)
   }
 
   func testTruncatedImportReadsBackWithItsFadeIntact() throws {

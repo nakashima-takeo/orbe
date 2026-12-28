@@ -45,7 +45,7 @@ extension WindowController {
         }
       }
     }
-    p.onOpenURL = { NSWorkspace.shared.open($0) }
+    p.onOpenURL = { ExternalOpener.open($0) }
     p.onCheckBranchName = { [weak self] name in
       self?.model.worktreePaletteProvider?.checkBranchName(name)
     }
