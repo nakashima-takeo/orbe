@@ -64,6 +64,14 @@ final class WorktreePaletteFooterTests: OrbeTestCase {
   }
 
   func testFooterKeepsNaturalSingleLineHeightAcrossProposedHeights() throws {
+    let refresh = DesignSceneFixtures.worktreePaletteRefreshModel()
+    let basePicker = DesignSceneFixtures.worktreePaletteBasePickerModel()
+    XCTAssertEqual(refresh.mode, .refresh)
+    XCTAssertEqual(basePicker.mode, .basePicker)
+    let emptyPicker = DesignSceneFixtures.worktreePaletteBasePickerModel()
+    let picker = try XCTUnwrap(emptyPicker.basePicker)
+    picker.query = "no-matching-base"
+    XCTAssertTrue(picker.items.isEmpty)
     let stopping = DesignSceneFixtures.worktreeCleanDeletingModel()
     stopping.clean.cancelRun()
     let last = DesignSceneFixtures.worktreeCleanFailureModel()
@@ -72,6 +80,8 @@ final class WorktreePaletteFooterTests: OrbeTestCase {
     last.clean.markRunning(path: path)
     for model in [
       DesignSceneFixtures.worktreePaletteModel(),
+      refresh, DesignSceneFixtures.worktreePaletteRefreshUpdatingModel(),
+      basePicker, emptyPicker,
       DesignSceneFixtures.worktreeCleanModel(),
       DesignSceneFixtures.worktreeCleanEmptyModel(),
       DesignSceneFixtures.worktreeCleanRailModel(),
@@ -80,12 +90,12 @@ final class WorktreePaletteFooterTests: OrbeTestCase {
       DesignSceneFixtures.worktreeCleanFailureModel(),
     ] {
       let natural = naturalFooterSize(model).height
-      XCTAssertEqual(natural, 33, accuracy: 0.01)
+      XCTAssertEqual(natural, 33, accuracy: 0.01, "\(model.mode)")
       for proposedHeight: CGFloat in [0, 400] {
         for width: CGFloat in [1, 240, 388, 768] {
           XCTAssertEqual(
             footerSize(model, width: width, height: proposedHeight).height, 33, accuracy: 0.01,
-            "幅 \(width)・提案高 \(proposedHeight) で 1 行の自然高を保つ")
+            "\(model.mode) の幅 \(width)・提案高 \(proposedHeight) で 1 行の自然高を保つ")
         }
         let unconstrainedWidth = NSHostingController(
           rootView: WorktreePaletteFooter(model: model).fixedSize(horizontal: true, vertical: false)

@@ -127,6 +127,7 @@ struct WorktreeCleanPreview: View {
 
   var body: some View {
     if let row = model.cursorRow {
+      let chips = row.chips + row.overflowNotes
       WorktreePalettePreviewFrame {
         HStack(spacing: 7) {
           (fontResolver.text(row.name, base: Theme.Typography.chrome)
@@ -139,12 +140,14 @@ struct WorktreeCleanPreview: View {
             .truncationMode(.tail)
           Spacer(minLength: Theme.Space.step)
           HStack(spacing: 5) {
-            ForEach(row.chips + row.overflowNotes) { WorktreeCleanChip(chip: $0) }
+            ForEach(chips) { WorktreeCleanChip(chip: $0) }
           }
+          .accessibilityElement(children: .combine)
+          .help(chipText(chips))
           .layoutPriority(1)
         }
         if !row.lossNotes.isEmpty {
-          Text(l10n.format(.worktreeCleanLossNote, lossNote(row)))
+          Text(l10n.format(.worktreeCleanLossNote, chipText(row.lossNotes)))
             .font(Font.theme.meta)
             .foregroundStyle(Color.theme.stateWaiting)
             .lineLimit(2)
@@ -156,8 +159,8 @@ struct WorktreeCleanPreview: View {
     }
   }
 
-  private func lossNote(_ row: CleanRow) -> String {
-    row.lossNotes.map { WorktreeCleanChip.text($0, l10n) }.joined(separator: " · ")
+  private func chipText(_ chips: [CleanChip]) -> String {
+    chips.map { WorktreeCleanChip.text($0, l10n) }.joined(separator: " · ")
   }
 
   private func branchChoice(_ row: CleanRow, _ branch: String) -> some View {

@@ -41,6 +41,26 @@ struct WorktreePaletteFooter: View {
   }
 
   var body: some View {
+    content
+      .lineLimit(1)
+      .frame(minHeight: 17)
+      .padding(.horizontal, model.subscreen == nil ? 14 : Theme.Space.bar)
+      .padding(.vertical, Theme.Space.step)
+  }
+
+  @ViewBuilder private var content: some View {
+    switch model.subscreen {
+    case .refresh(let refresh):
+      WorktreePaletteRefreshFooter(
+        model: refresh, targetName: model.selectedTargetDisplayName(l10n: l10n))
+    case .basePicker(let picker):
+      WorktreeBasePickerFooter(model: picker)
+    case nil:
+      listAndCleanFooter
+    }
+  }
+
+  private var listAndCleanFooter: some View {
     WorktreePaletteFooterLayout(spacing: 10) {
       if showsTargets {
         targets
@@ -50,7 +70,6 @@ struct WorktreePaletteFooter: View {
       }
       center
         .font(Font.theme.meta)
-        .lineLimit(1)
         .truncationMode(.tail)
         .frame(maxWidth: .infinity, alignment: .leading)
       if !model.isLocked {
@@ -59,8 +78,6 @@ struct WorktreePaletteFooter: View {
           .layoutPriority(2)
       }
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, Theme.Space.step)
   }
 
   private var targets: some View {
@@ -257,7 +274,7 @@ private struct WorktreeCleanActionButton: View {
         actionButton(key: key)
       }
       actionButton(key: nil)
-      Color.clear.frame(width: 0, height: 17)
+      Color.clear.frame(width: 0, height: 0)
         .accessibilityHidden(true)
     }
     .font(Font.theme.meta)

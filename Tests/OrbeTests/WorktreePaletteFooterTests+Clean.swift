@@ -65,7 +65,7 @@ extension WorktreePaletteFooterTests {
       let progress =
         language == .ja
         ? "2 / 4 件 · 実行済みは戻りません · 未選択の行は畳んで非表示"
-        : "2 / 4 · What's done stays done · Unselected rows are collapsed"
+        : "2 / 4 · Deletions cannot be undone · Unselected rows are collapsed"
       let nodes = try accessibilityNodes(in: window)
       let center = try XCTUnwrap(
         nodes.first {
@@ -139,6 +139,26 @@ extension WorktreePaletteFooterTests {
         _ = try button(empty, enabled: false, in: window)
       }
     }
+  }
+
+  func testVeryNarrowFooterCollapsesDeleteButtonWhenBranchCountIsAdded() throws {
+    let model = DesignSceneFixtures.worktreeCleanEmptyModel()
+    let window = mountFooter(model, language: .ja)
+    defer { window.contentView = nil }
+    window.setContentSize(NSSize(width: 268, height: 40))
+    let row = try XCTUnwrap(
+      model.clean.rows.first { $0.group == .safe && $0.deletesBranchImplicitly })
+    _ = try button("worktree 0 件を削除", enabled: false, in: window)
+
+    model.clean.toggle(at: row.id)
+    XCTAssertEqual(model.clean.selectedCount, 1)
+    XCTAssertEqual(model.clean.branchDeleteCount, 1)
+    XCTAssertFalse(try accessibilityNodes(in: window).contains { $0.role == .button })
+    let texts = try accessibilityStaticTexts(in: window)
+    XCTAssertEqual(Set(texts), ["space 選択", "esc", "閉じる"])
+
+    model.clean.toggle(at: row.id)
+    _ = try button("worktree 0 件を削除", enabled: false, in: window)
   }
 
   private func assertActionWidths(
