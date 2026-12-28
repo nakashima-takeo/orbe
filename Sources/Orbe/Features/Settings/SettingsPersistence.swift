@@ -32,7 +32,7 @@ private struct LegacySettingsFile: Codable {
     layer[SettingKeys.fontFamily] = fontFamily
     layer[SettingKeys.defaultAgent] = defaultAgent
     layer[SettingKeys.agentStateIcons] = agentStateIcons
-    return layer
+    return layer.normalizedForDecode()
   }
 
   func merge(into state: inout AppStateFile) {

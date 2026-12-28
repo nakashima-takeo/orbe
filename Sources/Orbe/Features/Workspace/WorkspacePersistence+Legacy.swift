@@ -89,7 +89,7 @@ private struct LegacyWorkspaceSettingsOverride: Decodable {
     layer[SettingKeys.fontFamily] = fontFamily
     layer[SettingKeys.cursorStyleBlink] = cursorStyleBlink
     layer[SettingKeys.agentStateIcons] = agentStateIcons
-    return layer
+    return layer.normalizedForDecode()
   }
 }
 
