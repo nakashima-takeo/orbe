@@ -11,12 +11,14 @@ import XCTest
 
 final class TestTerminalHost {
   let socketPath: String
+  let reportSocket: String
   private let server: TerminalHostServer
   private var ids: [TerminalID] = []
 
   init(at stateDirectory: URL = TestScratch.caseDir, allowedUser: uid_t = geteuid()) throws {
     let paths = TerminalHostPaths(stateDirectory: stateDirectory)
     socketPath = paths.socket
+    reportSocket = paths.reportSocket
     server = TerminalHostServer(
       try HostInstance.start(at: paths, executable: ExecutableIdentity.ofThisProcess()),
       allowedUser: allowedUser)
@@ -96,6 +98,8 @@ final class HostPeer {
     }
   }
 
+  var reports: [[Data]] { messages.reports }
+
   func send(_ message: ScreenMessage) { connection.send(message.frames) }
   func send(_ frame: Frame) { connection.send([frame]) }
   func type(_ text: String) { send(.input(Array(text.utf8))) }
@@ -110,6 +114,42 @@ extension [HostMessage] {
       if case .output(let bytes) = message { return bytes }
       return []
     }
+  }
+
+  var reports: [[Data]] {
+    compactMap { message in
+      if case .reports(let reports) = message { return reports }
+      return nil
+    }
+  }
+}
+
+final class HostReporter {
+  private let connection: FileHandle
+
+  init(to socket: String) throws {
+    connection = FileHandle(
+      fileDescriptor: try UnixSocket.connect(to: socket), closeOnDealloc: true)
+  }
+
+  static func send(
+    _ report: Data, to socket: String, file: StaticString = #filePath, line: UInt = #line
+  ) throws {
+    let reporter = try HostReporter(to: socket)
+    try reporter.write(report)
+    reporter.finish()
+    reporter.waitUntilTaken(file: file, line: line)
+  }
+
+  func write(_ bytes: Data) throws { try connection.write(contentsOf: bytes) }
+
+  func finish() { shutdown(connection.fileDescriptor, SHUT_WR) }
+
+  private func waitUntilTaken(file: StaticString, line: UInt) {
+    var byte: UInt8 = 0
+    pumpMain(
+      until: { recv(connection.fileDescriptor, &byte, 1, MSG_DONTWAIT) == 0 }, "端末ホストが報告を受け取る",
+      file: file, line: line)
   }
 }
 
