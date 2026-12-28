@@ -166,7 +166,13 @@ let package = Package(
     ),
     .executableTarget(
       name: "orbe-terminal-host-launcher",
-      swiftSettings: [.swiftLanguageMode(.v6)]
+      swiftSettings: [.swiftLanguageMode(.v6)],
+      linkerSettings: [
+        .unsafeFlags([
+          "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist",
+          "-Xlinker", "\(Context.packageDirectory)/app/terminal-host-launcher/Info.plist",
+        ])
+      ]
     ),
     .executableTarget(
       name: "orbe-sound",
