@@ -1,7 +1,7 @@
 ---
 title: テスト基盤の導入メモ
 description: 新テストアーキテクチャの実現手段・ツール選定・本番および既存テスト改修の要点と落とし穴
-updated: 2026-12-26
+updated: 2026-12-28
 ---
 
 # テスト基盤の導入メモ
@@ -33,7 +33,7 @@ updated: 2026-12-26
   - **Swift Testing `@Tag` のみによる層別実行**: `ST-0025`（`swift test --filter tag:...`）は Swift 6.5 での実装であり、現行の Swift 6.4.2 ツールチェーンには未搭載。当面の層別実行はターゲット名・スイート名規約に対する `--filter` / `--skip` 正規表現で行う。
 - **要点**:
   - テストターゲットを追加する前に `OrbeAppTestSupport` を抽出し、`.swiftlint.yml` の `test_isolation_harness` 対象パスを `OrbeApp` に依存する全テストターゲットへ拡張して隔離の穴を防ぐ。
-  - `Shots/` や `*PerfTests`・`*TrialTests` を別ターゲットへ移す際は、`scripts/preview-gallery.sh`・`preview-flows.sh`・`preview-editor-rows.sh`・`perf-editor*.sh`、`.claude/skills/visual-check/SKILL.md`、および `#filePath` / `Bundle(for:)` 相対パス参照（84 ファイル）を連動更新する。
+  - `Shots/` や `*PerfTests`・`*TrialTests` を別ターゲットへ移す際は、`scripts/preview-gallery.sh`・`preview-flows.sh`・`preview-editor-rows.sh`・`perf-editor*.sh`・`perf-terminal.sh`、`.claude/skills/visual-check/SKILL.md`、および `#filePath` / `Bundle(for:)` 相対パス参照（84 ファイル）を連動更新する。
   - SwiftPM の `.testTarget` は素の `swift test` で実行対象になるため、分離した画面キャプチャ・性能計測・長時間ファズターゲットは、既定でスキップする手段（環境変数ゲートまたは `--skip`、あるいは SwiftPM Package Traits の利用）と組み合わせる。
 
 ## 依存注入・隔離・時刻制御
@@ -43,7 +43,7 @@ updated: 2026-12-26
   - **`pointfreeco/swift-dependencies` + `swift-clocks` 導入**: 内部実装が `@TaskLocal` のため、Orbe 本体に 157 箇所ある `Task.detached` / `DispatchQueue` / `Timer` / `NotificationCenter` および `libghostty` C コールバックを跨ぐと依存の伝播が切れ、`withEscapedDependencies` の付け忘れが実環境汚染や失敗を招く。さらに本番バイナリへ 5 パッケージ（`swift-syntax` 含む）が連鎖導入され、`NOTICE` / `licenses/` 管理とビルド負荷が増える。
   - **現行 16 個の `static var *Override` による隔離方式の全面維持**: 共有可変状態を使うためプロセス内並列実行と原理的に両立しない。また、この方式には構造上の限界があり、`UserDefaults.standard` への書き込み（cfprefsd による実ホームへの出力）や、初回アクセス時にメモリへ固定化される `CompletionLearning.shared` のテスト間持ち越しを防げない。
 - **要点（本番コード側の主な設計変更）**:
-  - `WindowController.init()` へ、依存（永続化・設定・端末ファクトリ・エディターサーフェスファクトリ・通知音・Updater・クロック）を注入できるようにし、起動副作用（実 PTY spawn、Sparkle 初期化、バックグラウンド PATH 走査、SQLite オープン）をコンポジションルートへ分離する。
+  - `WindowController.init()` へ、依存（永続化・設定・端末の集合・エディターサーフェスファクトリ・通知音・Updater・クロック）を注入できるようにし、起動副作用（実 PTY spawn、Sparkle 初期化、バックグラウンド PATH 走査、SQLite オープン）をコンポジションルートへ分離する。
   - `extension WindowController` に同居する業務ロジック（`WorktreePalette` 配線）および `MenuBarController` の時間・判断ロジックを独立した型へ切り出す。
   - `ControlServer` をインスタンス生成可能にし、テストごとに独立した `EventHistory` と `target` を持てるようにする（`TerminalTabBody.agentSlot` からの `ControlServer.shared` 直呼びも注入へ移行）。
   - `UpdaterService` / `MenuBarController` / `StatusRowView` へ `UserDefaults`（またはストア抽象）を注入し、`UserDefaults.standard` 直参照を廃止する。

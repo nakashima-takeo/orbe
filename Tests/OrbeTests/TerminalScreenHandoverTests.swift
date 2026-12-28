@@ -45,8 +45,8 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
 
   func testAProgramGetsTheSameAnswersFromARestoredScreen() throws {
     let outputs = [
-      "何も変えない": "", "色と、点滅する棒のカーソル": Self.changes + Self.blinkingBar,
-      "色と、点滅しない棒のカーソル": Self.changes + Self.steadyBar,
+      "何も変えない": "", "色と、点滅するバーのカーソル": Self.changes + Self.blinkingBar,
+      "色と、点滅しないバーのカーソル": Self.changes + Self.steadyBar,
     ]
     let folder = "/usr/作業 100%"
     for blink in TerminalSettings.CursorBlink.allCases {

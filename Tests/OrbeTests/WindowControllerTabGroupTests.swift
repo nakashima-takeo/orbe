@@ -20,7 +20,7 @@ final class WindowControllerTabGroupTests: OrbeTestCase {
           tabs: cwds.map { TabState(cwd: $0, agent: nil, explicitTitle: nil) })
       ])
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    return WindowController()
+    return WindowController(terminals: TabTerminalsFake())
   }
 
   private func cwds(_ wc: WindowController) -> [String] { wc.current.tabs.map(\.cwd) }

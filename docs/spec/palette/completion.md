@@ -1,7 +1,7 @@
 ---
 title: コマンド補完
 description: zsh の zle フックが control.sock 経由で編集バッファを送り、JavaScriptCore 埋め込みの spec エンジンが候補を算出、カーソル位置のドロップダウンから $BUFFER を直接書き換える
-updated: 2026-12-26
+updated: 2026-12-28
 ---
 
 # コマンド補完
@@ -70,7 +70,7 @@ engine(JS) は純関数のまま、host が種別グループ化の直前に**�
 
 ## 自動有効化（ZDOTDIR interposition）
 
-ユーザのファイルには書き込まない。`.app` の `Resources/zsh/` に shim `.zshenv` と `orbe-completion.zsh` の 2 ファイルを同梱し、GUI 起動時（Ghostty 初期化前・バンドル有時のみ）にプロセス env へ `ZDOTDIR=<shim dir>` を据える。surface spawn の base env はプロセス env そのものなので全タブへ届く。注入点はプロセス env でなければならない——surface config の env_vars は ghostty の shell integration setup に後勝ちし、ghostty が立てた ZDOTDIR を上書きして integration（OSC 7 の cwd 報告）を壊すため。
+ユーザのファイルには書き込まない。`.app` の `Resources/zsh/` に shim `.zshenv` と `orbe-completion.zsh` の 2 ファイルを同梱し、GUI 起動時（Ghostty 初期化前・バンドル有時のみ）にプロセス env へ `ZDOTDIR=<shim dir>` を据える。シェルの環境変数は、Orbe のプロセス env を土台に組み立てて[端末ホスト](../terminal/host-process.md)へ渡すので、全タブへ届く。注入点はプロセス env でなければならない——起動の内容の env_vars は ghostty の shell integration setup に後勝ちし、ghostty が立てた ZDOTDIR を上書きして integration（OSC 7 の cwd 報告）を壊すため。
 
 **Orbe の shim dir** は `orbe-completion.zsh` を持つ dir で同定する（本番 / Dev / 旧版を区別しない）。GUI と shim が同じ述語を使う。
 

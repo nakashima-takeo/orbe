@@ -99,7 +99,7 @@ extension WindowControllerTerminalReplacementTests {
         params: ["tabId": tab.id, "after": try XCTUnwrap(before), "timeoutMs": 1000])
       let event = (response?["result"] as? [String: Any])?["event"] as? [String: Any]
       XCTAssertEqual(event?["kind"] as? String, "agent_state", "タブ \(index)")
-      XCTAssertTrue(event?["value"] == nil || event?["value"] is NSNull, "タブ \(index)")
+      XCTAssertEqual(event?["value"] as? String, "clear", "タブ \(index)")
     }
   }
 

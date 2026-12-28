@@ -1,7 +1,7 @@
 ---
 title: libghostty の外部契約
 description: 固定 SHA で焼いて取り込む ghostty のターミナルライブラリ（MIT）。Orbe の実装が乗る、変えられない境界
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # libghostty の外部契約
@@ -12,7 +12,7 @@ ghostty のターミナルライブラリ。MIT ライセンスで、Orbe は固
 
 層ごとに 1 つの xcframework があり、どちらも同じコミットから作る。
 
-- **surface 埋め込み API**（GhosttyKit、`include/ghostty.h`）: NSView を渡すと libghostty が Metal で GPU 描画し、PTY/shell 起動・VT パース・フォント整形・検索・リンク検出まで内部で行う。host が担うのは chrome（ウィンドウ/タブ/設定/action 処理）だけ。**Orbe のタブはこちらを使う。** surface には、シェルを自分で起動するものと、シェルを別のプロセスに任せるもの（[外部の端末画面](#外部の端末画面)）があり、Orbe のタブは前者。
+- **surface 埋め込み API**（GhosttyKit、`include/ghostty.h`）: NSView を渡すと libghostty が Metal で GPU 描画し、PTY/shell 起動・VT パース・フォント整形・検索・リンク検出まで内部で行う。host が担うのは chrome（ウィンドウ/タブ/設定/action 処理）だけ。**Orbe のタブはこちらを使う。** surface には、シェルを自分で起動するものと、シェルを別のプロセスに任せるもの（[外部の端末画面](#外部の端末画面)）があり、Orbe のタブは後者だけを使う。
 - **libghostty-vt**（GhosttyVt、`include/ghostty/vt/`）: 画面を持たない端末。出力を読んで画面の内容とモードを保ち、問い合わせへの応答を作り、状態を snapshot に書き出す。描画・PTY は持たない。リンクするのは [端末ホストの端末](host.md)（`OrbeTerminalHost`）とテスト（`OrbeTests`）で、`Orbe` 本体はリンクしない。
 
 GhosttyVt が公開するシンボルは、C API だけに絞ってある。2 つのライブラリは同じ関数を多く含むので、絞らないと、両方をリンクするときにシンボルの重複で失敗するため。
@@ -69,7 +69,7 @@ in-band の境界とは別に、host から能動的に画面テキストを取�
 - `ghostty_surface_read_selection`: 現在の選択範囲。返った `ghostty_text_s` は `ghostty_surface_free_text` で解放する。
 - 入力注入は `ghostty_surface_text`（テキスト。ペースト相当で自己実行しない）と `ghostty_surface_key`（keycode/mods/text のキーイベント）。
 
-帰結: 「画面/PTY は読み出せない」は誤り——可視範囲もスクロールバックも host から読める。Orbe の制御 API（[control/api](../control/api.md)）はこの 3 経路に乗っている。
+帰結: 「画面/PTY は読み出せない」は誤り——可視範囲もスクロールバックも host から読める。Orbe の制御 API（[control/api](../control/api.md)）はこの 3 経路に乗っている。例外は、画面が戻っていない端末の文字で、端末ホストから読む（→ [core](core.md#画面が戻るまでの入力と読み取り)）。
 
 ## 検索の件数
 

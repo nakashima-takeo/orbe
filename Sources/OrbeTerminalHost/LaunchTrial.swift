@@ -10,6 +10,8 @@ final class LaunchTrial {
     let executable: String?
   }
 
+  // 名乗った直後に終わる版へ入れ替わると、すべてのシェルが止まるので、動き続けることも見る。
+  private static let steadyPeriod = DispatchTimeInterval.seconds(1)
   private static let retryInterval: useconds_t = 10_000
 
   let paths: TerminalHostPaths
@@ -24,9 +26,13 @@ final class LaunchTrial {
     directory = try TemporaryDirectory()
     paths = TerminalHostPaths(stateDirectory: directory.url)
     process = try executable.start(TerminalHostLaunch(paths: paths, mode: .start))
+    let greetingDeadline = deadline - Self.steadyPeriod
     do {
-      connection = try Self.connect(to: paths, of: process, until: deadline)
-      greeting = try Self.waitForGreeting(on: connection, until: deadline)
+      connection = try Self.connect(to: paths, of: process, until: greetingDeadline)
+      greeting = try Self.waitForGreeting(on: connection, until: greetingDeadline)
+      guard process.waitForExit(until: .now() + Self.steadyPeriod) == nil else {
+        throw HostSwap.Failure("the new version exited after greeting")
+      }
     } catch {
       process.kill()
       throw error
