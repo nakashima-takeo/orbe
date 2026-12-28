@@ -36,6 +36,8 @@ flowchart LR
 
 GUI 本体・`orb`・`orbe-mcp`・端末ホストは `OrbePaths`（`Sources/OrbePaths/`）を共有する。state dir と control.sock の解決規則を 1 箇所に閉じ、同じチャネルでビルドされた GUI と CLI が必ず同じ socket を見ることを構造で保証する薄い土台で、state dir を専有するファイルのロックも持つ。`orb`・`orbe-mcp`・`orbe-report` は、制御チャネルへつなぐ `OrbeControlClient`（`Sources/OrbeControlClient/`）を共有する。1 つの要求を 1 つの接続で送って応答の 1 行を受け取り、接続が切れてもプロセスは終わらず、理由を返す。JSON の中身は扱わない。`orb` と `orbe-mcp` は、ジョブの値を `OrbeJobCore` の `JSONValue` で読み書きし、小数を書き換えずに渡す。GUI 本体と `orbe-sound` は `OrbeSound`（`Sources/OrbeSound/`）を共有し、通知音は両者で同じ合成定義から鳴る。
 
+端末ホストは、`Orbe.app` を更新しても前の版のまま動き続ける。更新した Orbe がつなぐと、シェルを止めずに、同梱の新しい版へ入れ替わる（[terminal/host-process](spec/terminal/host-process.md#新しい版への入れ替え)）。
+
 **制御チャネル**が外部→Orbe の唯一の操作面で、Unix socket 上の改行区切り JSON-RPC 2.0（[control/api](spec/control/api.md)）。エージェント状態報告・`orb` の全サブコマンド・MCP ツール・コマンド補完（[palette/completion](spec/palette/completion.md)）がすべてここに集約される。
 
 ## state dir
@@ -78,9 +80,9 @@ Sources/
   OrbeControlClient/     control.sock への接続と 1 往復（JSON を扱わない。Foundation のみ）
   OrbeJobCore/           ジョブの定義の検証・条件式の評価・予定の計算・実行の進み方の計算（今の時刻・画面・保存・外部プロセスに触れない。Foundation のみ）
   OrbeTerminalCore/      画面側と端末ホストの両方が使う値の型（起動の内容・端末の番号と設定・シェルの終了。Foundation のみ）
-  OrbeTerminalWire/      画面側と端末ホストの間の通信の形と、ソケットの読み書き（Foundation のみ）
+  OrbeTerminalWire/      画面側と端末ホストの間の通信の形・ソケットの読み書き・実行ファイルの識別子（Foundation・Security のみ）
   OrbeHostPosix/         PTY を開いてシェルを起動する関数と、共有メモリを開く関数（C）
-  OrbeTerminalHost/      画面を持たずにシェルを動かし、画面の内容を保つ端末と、画面側からの接続の受け付け・専有・終わる判断（GhosttyVt をリンクする。AppKit 非依存）
+  OrbeTerminalHost/      画面を持たずにシェルを動かし、画面の内容を保つ端末と、画面側からの接続の受け付け・専有・終わるかの判断・新しい版への入れ替え（GhosttyVt をリンクする。AppKit 非依存）
   OrbeSound/             通知音の純 DSP 層（合成語彙・カタログ・レンダラ・取り込み・解析。Foundation のみ）
   orbe-cli/              orb 実行ターゲット
   orbe-mcp/              MCP ブリッジ実行ターゲット
