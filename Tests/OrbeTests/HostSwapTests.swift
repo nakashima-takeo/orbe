@@ -291,9 +291,20 @@ private struct Fault {
   func write(to file: URL) throws -> URL {
     let script = """
       #!/usr/bin/python3
-      import json, os, socket, sys, time
+      import json, os, socket, stat, sys, time
       commit, fault, executable = "\(commit)", "\(place)", "\(executable)"
       arguments = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+      running = os.path.dirname(sys.argv[0])
+      lock = os.stat(running + "/terminal-host.lock")
+      def record(content):
+        with open(sys.argv[0] + ".tried", "a") as tried: print(json.dumps(content), file=tried)
+      def is_taken(file):
+        try: status = os.fstat(file)
+        except OSError: return False
+        return os.isatty(file) or stat.S_ISSOCK(status.st_mode) or os.path.samestat(status, lock)
+      taken = [file for file in map(int, os.listdir("/dev/fd")) if is_taken(file)]
+      if taken: record({"本物のロック・ソケット・PTY": str(taken)})
+      if os.path.samefile(arguments["--state-dir"], running): record({"本物の state ディレクトリ": running})
       if "--check" not in arguments:
         if fault == "launch": sys.exit(1)
         if fault == "replaced": os.rename(os.path.dirname(sys.argv[0]) + "/later", sys.argv[0])
@@ -310,7 +321,7 @@ private struct Fault {
       length = int.from_bytes(handover[:8], "little")
       terminals = json.loads(handover[8:8 + length])["terminals"]
       screens = {t["terminal"]: t.get("screen", {}).get("encoding", "none") for t in terminals}
-      with open(sys.argv[0] + ".tried", "a") as tried: print(json.dumps(screens), file=tried)
+      record(screens)
       report = open(int(arguments["--check"]), "w", buffering=1)
       if fault == "handover": sys.exit(1)
       if fault == "orphan":
