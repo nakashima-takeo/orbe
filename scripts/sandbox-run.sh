@@ -53,7 +53,8 @@ build_id() {
 
 # 渡された .app を、別 identity のアプリ（Orbe Sandbox）として <copy> にコピーする。
 make_copy() {
-  local app="$1" state_dir="$2" copy="$3" entitlements="$2/.sandbox/entitlements.plist"
+  local app="$1" state_dir="$2" copy="$3" entitlements
+  entitlements="$(dirname "$copy")/entitlements.plist"
   # -H: シンボリックリンクを渡されても、実体をコピーする。リンクのままでは、以降の書き換えが元の .app に及ぶ。
   cp -RHc "$app" "$copy"
   # 署名し直したコピーに quarantine が残っていると、Gatekeeper が起動を止める。
