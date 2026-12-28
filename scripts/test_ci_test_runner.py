@@ -37,7 +37,7 @@ def _write_fake_xctest(directory: Path, body: str) -> Path:
     return script
 
 
-def _wait_for_condition(predicate, timeout: float = 5.0) -> None:
+def _wait_for_condition(predicate, timeout: float = 10.0) -> None:
     deadline = time.monotonic() + timeout
     while not predicate():
         if time.monotonic() >= deadline:
@@ -49,10 +49,26 @@ def _atomic_write_snippet() -> str:
     """子プロセス側で空読みレースを防ぐ原子的ファイル書き出し関数定義。"""
     return (
         "def _write_atomic(path, text):\n"
-        "    tmp = path.with_suffix(path.suffix + '.tmp')\n"
+        "    tmp = path.with_name(f'{path.name}.{os.getpid()}.tmp')\n"
         "    tmp.write_text(text, encoding='utf-8')\n"
         "    os.replace(tmp, path)\n"
     )
+
+
+def _read_pid_if_exists(path: Path):
+    if not path.exists():
+        return None
+    try:
+        return int(path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _kill_recorded_pids(*paths: Path) -> None:
+    for path in paths:
+        pid = _read_pid_if_exists(path)
+        if pid is not None and RUNNER._pid_alive(pid):
+            RUNNER._safe_kill(pid, signal.SIGKILL)
 
 
 class DiscoveryAndChunkingTests(unittest.TestCase):
@@ -148,6 +164,8 @@ class DiscoveryAndChunkingTests(unittest.TestCase):
                 recorded_cmds.append(cmd)
                 if "build" in cmd:
                     return subprocess.CompletedProcess(cmd, 0, stdout=f"noise\n{bin_dir}\n", stderr="warning: x")
+                if "--disable-xctest" in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
                 return subprocess.CompletedProcess(
                     cmd, 0, stdout="OrbeTests.FooTests/testBar\n", stderr=""
                 )
@@ -158,6 +176,7 @@ class DiscoveryAndChunkingTests(unittest.TestCase):
 
             self.assertEqual(resolved, bin_dir)
             self.assertEqual(len(entries), 1)
+            self.assertEqual(len(recorded_cmds), 3)
             self.assertEqual(
                 recorded_cmds[0],
                 [
@@ -192,6 +211,79 @@ class DiscoveryAndChunkingTests(unittest.TestCase):
                     "/tmp/pkg",
                 ],
             )
+            self.assertEqual(
+                recorded_cmds[2],
+                [
+                    "swift",
+                    "test",
+                    "list",
+                    "--skip-build",
+                    "--disable-xctest",
+                    "--enable-swift-testing",
+                    "--build-system",
+                    "swiftbuild",
+                    "-c",
+                    "release",
+                    "--scratch-path",
+                    "/tmp/scratch",
+                    "--package-path",
+                    "/tmp/pkg",
+                ],
+            )
+
+    def test_parse_swift_testing_list_ignores_noise_and_extracts_tests(self) -> None:
+        raw = "\n".join(
+            [
+                "[0/1] Planning build",
+                "Build complete! (0.12s)",
+                "/path/to/File.swift:10: warning: something",
+                "warning: stray/noise",
+                "OrbePathsTests.PathSuite/testRoundTrip()",
+                "OrbePathsTests/freeFunctionTest()",
+                "OrbePathsTests.Outer.Inner/paramTest(_:)",
+                "OrbePathsTests.PathSuite/testRoundTrip()",
+            ]
+        )
+        self.assertEqual(
+            RUNNER.parse_swift_testing_list(raw),
+            [
+                "OrbePathsTests.PathSuite/testRoundTrip()",
+                "OrbePathsTests/freeFunctionTest()",
+                "OrbePathsTests.Outer.Inner/paramTest(_:)",
+            ],
+        )
+
+    def test_list_tests_rejects_swift_testing_and_tolerates_unsupported_option(self) -> None:
+        def fake_with_swift_testing(cmd, **_kwargs):
+            if "--disable-xctest" in cmd:
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0,
+                    stdout="OrbePathsTests.PathSuite/testNew()\n",
+                    stderr="",
+                )
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout="OrbeTests.FooTests/testBar\n", stderr=""
+            )
+
+        with mock.patch.object(subprocess, "run", side_effect=fake_with_swift_testing):
+            with self.assertRaises(RUNNER.RunnerError) as ctx:
+                RUNNER.list_tests([])
+        self.assertIn("Swift Testing", str(ctx.exception))
+        self.assertIn("OrbePathsTests.PathSuite/testNew()", str(ctx.exception))
+
+        def fake_old_swiftpm(cmd, **_kwargs):
+            if "--disable-xctest" in cmd:
+                return subprocess.CompletedProcess(
+                    cmd, 64, stdout="", stderr="error: Unknown option '--disable-xctest'\n"
+                )
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout="OrbeTests.FooTests/testBar\n", stderr=""
+            )
+
+        with mock.patch.object(subprocess, "run", side_effect=fake_old_swiftpm):
+            entries = RUNNER.list_tests([])
+        self.assertEqual([e.full_name for e in entries], ["OrbeTests.FooTests/testBar"])
 
     def test_resolve_bundles_handles_llbuild_swiftbuild_and_errors(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -317,12 +409,14 @@ class ExecutionAndParserContractTests(unittest.TestCase):
             out_dir = root / "logs"
             overlap_dir = root / "overlap"
             overlap_dir.mkdir()
+            gh_output = root / "github_output.txt"
             # 2 ワーカーが実際に同時稼働し、末尾改行なしチャンクも含めて正常連結されることを検証する。
             fake_xctest = _write_fake_xctest(
                 root,
                 f"""
 import os, sys, time
 from pathlib import Path
+assert os.environ.get("NSUnbufferedIO") == "YES"
 {_atomic_write_snippet()}
 spec_arg = sys.argv[2]
 specs = spec_arg.split(",")
@@ -369,10 +463,14 @@ finally:
                 workers=2,
                 poll_seconds=1.0,
                 stdout=stdout_buf,
+                github_output=str(gh_output),
                 install_signals=False,
             )
 
             self.assertEqual(rc, 0)
+            gh_text = gh_output.read_text(encoding="utf-8")
+            self.assertRegex(gh_text, r"^wall_seconds=\d+\.\d\n$")
+            self.assertNotIn("stalled=true", gh_text)
             self.assertTrue(
                 (overlap_dir / "overlapped.ok").exists(),
                 "2 ワーカーが同一時点で実際に同時稼働した証拠が残る",
@@ -385,6 +483,11 @@ finally:
             self.assertEqual(len(bundles), 3)
             self.assertEqual(TIMING.problems(bundles), [])
             self.assertEqual(sum(len(b.cases) for b in bundles), 4)
+            multi_summary = "\n".join(TIMING.summary(bundles))
+            self.assertIn("チャンク延べ実時間", multi_summary)
+            wall_val = float(gh_text.strip().split("=", 1)[1])
+            with_wall_summary = "\n".join(TIMING.summary(bundles, wall_seconds=wall_val))
+            self.assertIn(f"経過時間: **{wall_val:.1f} 秒**（チャンク延べ実時間", with_wall_summary)
 
             # 実 ci-flaky-report.py パーサの契約検証（失敗イベント 0 件）
             self.assertEqual(FLAKY.parse_test_log(combined_path.read_text(encoding="utf-8")), [])
@@ -473,19 +576,20 @@ from pathlib import Path
 {_atomic_write_snippet()}
 spec = sys.argv[2]
 sync_dir = Path({str(sync_dir)!r})
+end_at = time.monotonic() + 60.0
 print("Test Suite 'Selected tests' started at 2026-12-28 00:00:00.000.", flush=True)
 if "HangClass" in spec:
     print("Test Case '-[OrbeTests.HangClass testStuck]' started.", flush=True)
     _write_atomic(sync_dir / "hang.pid", str(os.getpid()))
-    while True:
-        time.sleep(10)
+    while time.monotonic() < end_at:
+        time.sleep(0.1)
 else:
     print("Test Case '-[OrbeTests.BusyClass testProgress]' started.", flush=True)
     _write_atomic(sync_dir / "busy.pid", str(os.getpid()))
     # 仮想時計の刻みごとに親が合図を書いたら出力を伸ばし、こちらはストールしないことを保証する。
     tick = sync_dir / "grow.tick"
     seen = ""
-    while True:
+    while time.monotonic() < end_at:
         if tick.exists():
             val = tick.read_text(encoding="utf-8")
             if val != seen:
@@ -536,40 +640,42 @@ else:
                 stdout.write(f"::group::sample {pid}\nsampled\n::endgroup::\n")
 
             stdout_buf = io.StringIO()
-            rc = RUNNER.run_chunks(
-                chunks,
-                out_dir,
-                str(fake_xctest),
-                workers=2,
-                stall_seconds=300.0,
-                limit_seconds=2400.0,
-                poll_seconds=5.0,
-                term_grace_seconds=2.0,
-                watchdog_settle_seconds=0.05,
-                reap_interval=5.0,
-                stdout=stdout_buf,
-                monotonic=fake_monotonic,
-                sleep=fake_sleep,
-                sample_fn=fake_sample,
-                github_output=str(gh_output),
-                install_signals=False,
-            )
+            try:
+                rc = RUNNER.run_chunks(
+                    chunks,
+                    out_dir,
+                    str(fake_xctest),
+                    workers=2,
+                    stall_seconds=300.0,
+                    limit_seconds=2400.0,
+                    poll_seconds=5.0,
+                    term_grace_seconds=2.0,
+                    watchdog_settle_seconds=0.05,
+                    stdout=stdout_buf,
+                    monotonic=fake_monotonic,
+                    sleep=fake_sleep,
+                    sample_fn=fake_sample,
+                    github_output=str(gh_output),
+                    install_signals=False,
+                )
 
-            self.assertEqual(rc, 1)
-            hang_pid = int((sync_dir / "hang.pid").read_text(encoding="utf-8"))
-            busy_pid = int((sync_dir / "busy.pid").read_text(encoding="utf-8"))
-            self.assertEqual(sampled_pids, [hang_pid], "sample はストールした xctest 本体 PID のみ対象")
-            self.assertNotIn(busy_pid, sampled_pids)
-            self.assertEqual(gh_output.read_text(encoding="utf-8"), "stalled=true\n")
-            _wait_for_condition(lambda: not RUNNER._pid_alive(hang_pid))
-            _wait_for_condition(lambda: not RUNNER._pid_alive(busy_pid))
+                self.assertEqual(rc, 1)
+                hang_pid = int((sync_dir / "hang.pid").read_text(encoding="utf-8"))
+                busy_pid = int((sync_dir / "busy.pid").read_text(encoding="utf-8"))
+                self.assertEqual(sampled_pids, [hang_pid], "sample はストールした xctest 本体 PID のみ対象")
+                self.assertNotIn(busy_pid, sampled_pids)
+                self.assertEqual(gh_output.read_text(encoding="utf-8"), "stalled=true\n")
+                _wait_for_condition(lambda: not RUNNER._pid_alive(hang_pid))
+                _wait_for_condition(lambda: not RUNNER._pid_alive(busy_pid))
 
-            for source_text in ((out_dir / "swift-test.log").read_text(encoding="utf-8"), stdout_buf.getvalue()):
-                events = FLAKY.parse_test_log(source_text)
-                self.assertEqual(len(events), 1, f"健全な兄弟ワーカーを偽 crash にしない: {events}")
-                self.assertEqual(events[0].test, "OrbeTests.HangClass.testStuck")
-                self.assertEqual(events[0].kind, "stall")
-                self.assertIn("伸びない", events[0].summary)
+                for source_text in ((out_dir / "swift-test.log").read_text(encoding="utf-8"), stdout_buf.getvalue()):
+                    events = FLAKY.parse_test_log(source_text)
+                    self.assertEqual(len(events), 1, f"健全な兄弟ワーカーを偽 crash にしない: {events}")
+                    self.assertEqual(events[0].test, "OrbeTests.HangClass.testStuck")
+                    self.assertEqual(events[0].kind, "stall")
+                    self.assertIn("伸びない", events[0].summary)
+            finally:
+                _kill_recorded_pids(sync_dir / "hang.pid", sync_dir / "busy.pid")
 
     def test_global_limit_exceeded_emits_one_pair_per_active_worker_with_zero_false_crashes(
         self,
@@ -589,6 +695,7 @@ from pathlib import Path
 {_atomic_write_snippet()}
 spec = sys.argv[2]
 sync_dir = Path({str(sync_dir)!r})
+end_at = time.monotonic() + 60.0
 print("Test Suite 'Selected tests' started at 2026-12-28 00:00:00.000.", flush=True)
 if "SlowA" in spec:
     print("Test Case '-[OrbeTests.SlowA testAlpha]' started.", flush=True)
@@ -596,8 +703,8 @@ if "SlowA" in spec:
 else:
     print("Test Case '-[OrbePathsTests.SlowB testBeta]' started.", flush=True)
     _write_atomic(sync_dir / "b.pid", str(os.getpid()))
-while True:
-    time.sleep(10)
+while time.monotonic() < end_at:
+    time.sleep(0.1)
 """,
             )
             chunks = [
@@ -632,41 +739,43 @@ while True:
                 stdout.write(f"::group::sample {pid}\nsampled\n::endgroup::\n")
 
             stdout_buf = io.StringIO()
-            rc = RUNNER.run_chunks(
-                chunks,
-                out_dir,
-                str(fake_xctest),
-                workers=2,
-                stall_seconds=300.0,
-                limit_seconds=100.0,
-                poll_seconds=5.0,
-                term_grace_seconds=2.0,
-                watchdog_settle_seconds=0.05,
-                reap_interval=5.0,
-                stdout=stdout_buf,
-                monotonic=fake_monotonic,
-                sleep=fake_sleep,
-                sample_fn=fake_sample,
-                github_output=str(gh_output),
-                install_signals=False,
-            )
-
-            self.assertEqual(rc, 1)
-            pid_a = int((sync_dir / "a.pid").read_text(encoding="utf-8"))
-            pid_b = int((sync_dir / "b.pid").read_text(encoding="utf-8"))
-            self.assertEqual(sampled_pids, [pid_a, pid_b])
-            self.assertEqual(gh_output.read_text(encoding="utf-8"), "stalled=true\n")
-            _wait_for_condition(lambda: not RUNNER._pid_alive(pid_a))
-            _wait_for_condition(lambda: not RUNNER._pid_alive(pid_b))
-
-            for source_text in ((out_dir / "swift-test.log").read_text(encoding="utf-8"), stdout_buf.getvalue()):
-                events = FLAKY.parse_test_log(source_text)
-                self.assertEqual(len(events), 2)
-                self.assertEqual([e.kind for e in events], ["stall", "stall"])
-                self.assertEqual(
-                    [e.test for e in events],
-                    ["OrbeTests.SlowA.testAlpha", "OrbePathsTests.SlowB.testBeta"],
+            try:
+                rc = RUNNER.run_chunks(
+                    chunks,
+                    out_dir,
+                    str(fake_xctest),
+                    workers=2,
+                    stall_seconds=300.0,
+                    limit_seconds=100.0,
+                    poll_seconds=5.0,
+                    term_grace_seconds=2.0,
+                    watchdog_settle_seconds=0.05,
+                    stdout=stdout_buf,
+                    monotonic=fake_monotonic,
+                    sleep=fake_sleep,
+                    sample_fn=fake_sample,
+                    github_output=str(gh_output),
+                    install_signals=False,
                 )
+
+                self.assertEqual(rc, 1)
+                pid_a = int((sync_dir / "a.pid").read_text(encoding="utf-8"))
+                pid_b = int((sync_dir / "b.pid").read_text(encoding="utf-8"))
+                self.assertEqual(sampled_pids, [pid_a, pid_b])
+                self.assertEqual(gh_output.read_text(encoding="utf-8"), "stalled=true\n")
+                _wait_for_condition(lambda: not RUNNER._pid_alive(pid_a))
+                _wait_for_condition(lambda: not RUNNER._pid_alive(pid_b))
+
+                for source_text in ((out_dir / "swift-test.log").read_text(encoding="utf-8"), stdout_buf.getvalue()):
+                    events = FLAKY.parse_test_log(source_text)
+                    self.assertEqual(len(events), 2)
+                    self.assertEqual([e.kind for e in events], ["stall", "stall"])
+                    self.assertEqual(
+                        [e.test for e in events],
+                        ["OrbeTests.SlowA.testAlpha", "OrbePathsTests.SlowB.testBeta"],
+                    )
+            finally:
+                _kill_recorded_pids(sync_dir / "a.pid", sync_dir / "b.pid")
 
     def test_terminate_workers_sends_sigterm_before_sigkill_and_kills_stubborn_descendants(
         self,
@@ -684,13 +793,14 @@ import os, signal, sys, time
 from pathlib import Path
 {_atomic_write_snippet()}
 sync_dir = Path({str(sync_dir)!r})
+end_at = time.monotonic() + 60.0
 def on_term(_sig, _frame):
     _write_atomic(sync_dir / "graceful.cleaned", "ok")
     sys.exit(0)
 signal.signal(signal.SIGTERM, on_term)
 _write_atomic(sync_dir / "graceful.ready", "1")
-while True:
-    time.sleep(10)
+while time.monotonic() < end_at:
+    time.sleep(0.1)
 """,
             )
             # 子プロセス 2: SIGTERM を無視し、孫プロセスを生む（猶予後に SIGKILL で親子とも回収されること）
@@ -703,12 +813,13 @@ import os, signal, subprocess, sys, time
 from pathlib import Path
 {_atomic_write_snippet()}
 sync_dir = Path({str(sync_dir)!r})
+end_at = time.monotonic() + 60.0
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
 grandchild = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"])
 _write_atomic(sync_dir / "grandchild.pid", str(grandchild.pid))
 _write_atomic(sync_dir / "stubborn.ready", "1")
-while True:
-    time.sleep(10)
+while time.monotonic() < end_at:
+    time.sleep(0.1)
 """,
             )
             p1 = subprocess.Popen([str(graceful)], start_new_session=True)
@@ -727,13 +838,15 @@ while True:
                     RUNNER.ActiveWorker(2, dummy_chunk, p2, root / "2.log", 0.0, 0.0),
                 ]
                 descendants, pgids = RUNNER._snapshot_worker_trees(workers)
+                self.assertIn(grandchild_pid, descendants[p2.pid])
 
                 clock = [0.0]
 
                 def fake_sleep(dt: float) -> None:
                     # 壁時計の競争を避け、graceful 側の後始末完了を条件待ちしてから仮想時計を猶予超過へ進める。
                     _wait_for_condition(
-                        lambda: p1.poll() is not None and (sync_dir / "graceful.cleaned").exists()
+                        lambda: RUNNER._worker_has_exited(p1)
+                        and (sync_dir / "graceful.cleaned").exists()
                     )
                     clock[0] += 35.0
 
@@ -749,7 +862,7 @@ while True:
 
                 self.assertTrue((sync_dir / "graceful.cleaned").exists(), "SIGTERM 猶予で後始末できる")
                 self.assertEqual(p1.poll(), 0)
-                self.assertIsNotNone(p2.poll())
+                self.assertEqual(p2.poll(), -int(signal.SIGKILL))
                 _wait_for_condition(lambda: not RUNNER._pid_alive(grandchild_pid))
             finally:
                 for p in (p1, p2):
@@ -769,23 +882,30 @@ while True:
             worker_script = _write_fake_xctest(
                 root,
                 f"""
-import os, subprocess, sys, time
+import os, signal, subprocess, sys, time
 from pathlib import Path
 {_atomic_write_snippet()}
 sync_dir = Path({str(sync_dir)!r})
+end_at = time.monotonic() + 60.0
+def on_term(_sig, _frame):
+    deadline = time.monotonic() + 10.0
+    while not (sync_dir / "allow.parent_exit").exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    sys.exit(0)
+signal.signal(signal.SIGTERM, on_term)
 watchdog_code = (
     "import os, sys, time; from pathlib import Path; "
     "sys.stdin.read(); "
     "d = Path({str(sync_dir)!r}); "
-    "deadline = time.monotonic() + 5.0; "
+    "deadline = time.monotonic() + 10.0; "
     "\\nwhile not (d / 'allow.finish').exists() and time.monotonic() < deadline: time.sleep(0.01)\\n"
-    "t = d / 'watchdog.done.tmp'; t.write_text('ok', encoding='utf-8'); os.replace(t, d / 'watchdog.done')"
+    "t = d / f'watchdog.done.{{os.getpid()}}.tmp'; t.write_text('ok', encoding='utf-8'); os.replace(t, d / 'watchdog.done')"
 )
 watchdog = subprocess.Popen([sys.executable, "-c", watchdog_code], stdin=subprocess.PIPE)
 _write_atomic(sync_dir / "watchdog.pid", str(watchdog.pid))
 _write_atomic(sync_dir / "worker.ready", "1")
-while True:
-    time.sleep(10)
+while time.monotonic() < end_at:
+    time.sleep(0.1)
 """,
             )
             proc = subprocess.Popen([str(worker_script)], start_new_session=True)
@@ -802,12 +922,19 @@ while True:
                 self.assertIn(watchdog_pid, descendants[proc.pid])
 
                 clock = [0.0]
+                sleep_calls = [0]
+                watchdog_settle_entered = [False]
 
                 def fake_sleep(dt: float) -> None:
-                    if proc.poll() is None:
-                        _wait_for_condition(lambda: proc.poll() is not None)
+                    sleep_calls[0] += 1
+                    if sleep_calls[0] == 1:
+                        # 親終了待ちループに入った時点で allow.parent_exit を書き、親の終了を確定させる。
+                        self.assertFalse(RUNNER._worker_has_exited(proc))
+                        (sync_dir / "allow.parent_exit").write_text("1", encoding="utf-8")
+                        _wait_for_condition(lambda: RUNNER._worker_has_exited(proc))
                         return
-                    # 親終了後の watchdog 猶予ループへ入ったことを確認してから後始末完了を許可する。
+                    # 2 回目以降は確実に親終了後の watchdog 猶予ループ内。
+                    watchdog_settle_entered[0] = True
                     (sync_dir / "allow.finish").write_text("1", encoding="utf-8")
                     _wait_for_condition(lambda: not RUNNER._pid_alive(watchdog_pid))
                     clock[0] += dt
@@ -823,9 +950,14 @@ while True:
                 )
 
                 self.assertTrue(
+                    watchdog_settle_entered[0],
+                    "親終了後に watchdog 猶予ループへ入ったことを確認できる",
+                )
+                self.assertTrue(
                     (sync_dir / "watchdog.done").exists(),
                     "親の SIGTERM 終了後に watchdog 子プロセスが後始末を終える猶予がある",
                 )
+                self.assertEqual(proc.poll(), 0)
                 _wait_for_condition(lambda: not RUNNER._pid_alive(watchdog_pid))
             finally:
                 if proc.poll() is None:
@@ -848,11 +980,15 @@ import os, subprocess, sys, time
 from pathlib import Path
 {_atomic_write_snippet()}
 sync_dir = Path({str(sync_dir)!r})
-child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+end_at = time.monotonic() + 60.0
+child = subprocess.Popen(
+    [sys.executable, "-c", "import time; time.sleep(60)"],
+    start_new_session=True,
+)
 _write_atomic(sync_dir / "worker.pid", str(os.getpid()))
 _write_atomic(sync_dir / "child.pid", str(child.pid))
-while True:
-    time.sleep(10)
+while time.monotonic() < end_at:
+    time.sleep(0.1)
 """,
             )
             driver_code = f"""
@@ -878,8 +1014,13 @@ sys.exit(mod.run_chunks([chunk], Path({str(out_dir)!r}), {str(fake_xctest)!r}, w
                     )
                     worker_pid = int((sync_dir / "worker.pid").read_text(encoding="utf-8"))
                     child_pid = int((sync_dir / "child.pid").read_text(encoding="utf-8"))
+                    self.assertNotEqual(
+                        os.getpgid(child_pid),
+                        os.getpgid(worker_pid),
+                        "子孫は別プロセスグループで起動し、precollected_descendants 経由の回収を検証する",
+                    )
                     parent.send_signal(signal.SIGTERM)
-                    rc = parent.wait(timeout=5)
+                    rc = parent.wait(timeout=15)
                     self.assertEqual(rc, 143)
                     _wait_for_condition(lambda: not RUNNER._pid_alive(worker_pid))
                     _wait_for_condition(lambda: not RUNNER._pid_alive(child_pid))
@@ -887,6 +1028,523 @@ sys.exit(mod.run_chunks([chunk], Path({str(out_dir)!r}), {str(fake_xctest)!r}, w
                     if parent.poll() is None:
                         parent.kill()
                         parent.wait()
+                    _kill_recorded_pids(sync_dir / "worker.pid", sync_dir / "child.pid")
+
+    def test_signal_termination_caps_term_grace_for_ci_cancel_window(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "logs"
+            sync_dir = root / "sync"
+            sync_dir.mkdir()
+
+            fake_xctest = _write_fake_xctest(
+                root,
+                f"""
+import os, time
+from pathlib import Path
+{_atomic_write_snippet()}
+sync_dir = Path({str(sync_dir)!r})
+end_at = time.monotonic() + 60.0
+_write_atomic(sync_dir / "worker.pid", str(os.getpid()))
+while time.monotonic() < end_at:
+    time.sleep(0.1)
+""",
+            )
+            chunks = [
+                RUNNER.TestChunk(1, root / "OrbeTests.xctest", "OrbeTests", ("OrbeTests.Wait",), 1, 1)
+            ]
+            signaled = [False]
+            captured_graces = []
+            orig_terminate = RUNNER.terminate_workers
+
+            def spy_terminate(*args, **kwargs):
+                captured_graces.append(kwargs.get("term_grace_seconds"))
+                return orig_terminate(*args, **kwargs)
+
+            def fake_sleep(dt: float) -> None:
+                if not signaled[0]:
+                    _wait_for_condition(lambda: (sync_dir / "worker.pid").exists())
+                    signaled[0] = True
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    return
+                time.sleep(min(dt, 0.01))
+
+            try:
+                with mock.patch.object(RUNNER, "terminate_workers", side_effect=spy_terminate):
+                    rc = RUNNER.run_chunks(
+                        chunks,
+                        out_dir,
+                        str(fake_xctest),
+                        workers=1,
+                        term_grace_seconds=30.0,
+                        watchdog_settle_seconds=0.05,
+                        stdout=io.StringIO(),
+                        sleep=fake_sleep,
+                        install_signals=True,
+                    )
+                self.assertEqual(rc, 143)
+                self.assertEqual(captured_graces, [RUNNER.SIGNAL_TERM_GRACE_CAP_SECONDS])
+                worker_pid = int((sync_dir / "worker.pid").read_text(encoding="utf-8"))
+                _wait_for_condition(lambda: not RUNNER._pid_alive(worker_pid))
+            finally:
+                _kill_recorded_pids(sync_dir / "worker.pid")
+
+    def test_limit_exceeded_reaps_finished_worker_without_launching_pending_chunk(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "logs"
+            sync_dir = root / "sync"
+            sync_dir.mkdir()
+            gh_output = root / "github_output.txt"
+
+            fake_xctest = _write_fake_xctest(
+                root,
+                f"""
+import os, sys, time
+from pathlib import Path
+{_atomic_write_snippet()}
+spec = sys.argv[2]
+sync_dir = Path({str(sync_dir)!r})
+end_at = time.monotonic() + 60.0
+if "ChunkTwo" in spec:
+    _write_atomic(sync_dir / "chunk2.started", str(os.getpid()))
+    sys.exit(0)
+print("Test Suite 'Selected tests' started at 2026-12-28 00:00:00.000.", flush=True)
+print("Test Case '-[OrbeTests.ChunkOne testDone]' started.", flush=True)
+_write_atomic(sync_dir / "chunk1.pid", str(os.getpid()))
+while not (sync_dir / "allow.exit").exists() and time.monotonic() < end_at:
+    time.sleep(0.01)
+print("Test Case '-[OrbeTests.ChunkOne testDone]' passed (0.100 seconds).", flush=True)
+print("Test Suite 'Selected tests' passed at 2026-12-28 00:00:00.100.", flush=True)
+print("\\t Executed 1 test, with 0 failures (0 unexpected) in 0.100 (0.105) seconds", flush=True)
+""",
+            )
+            chunks = [
+                RUNNER.TestChunk(1, root / "OrbeTests.xctest", "OrbeTests", ("OrbeTests.ChunkOne",), 1, 1),
+                RUNNER.TestChunk(2, root / "OrbeTests.xctest", "OrbeTests", ("OrbeTests.ChunkTwo",), 1, 1),
+            ]
+
+            clock = [0.0]
+            step = [0]
+            released = [False]
+
+            def fake_monotonic() -> float:
+                # 最初の poll 時刻（now >= next_poll_at）の直前（reap_finished 通過後）に chunk1 を完了させる。
+                if clock[0] >= 120.0 and not released[0]:
+                    released[0] = True
+                    chunk1_pid = int((sync_dir / "chunk1.pid").read_text(encoding="utf-8"))
+                    (sync_dir / "allow.exit").write_text("1", encoding="utf-8")
+                    if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
+                        _wait_for_condition(
+                            lambda: os.waitid(
+                                os.P_PID,
+                                chunk1_pid,
+                                os.WEXITED | os.WNOHANG | os.WNOWAIT,
+                            )
+                            is not None
+                        )
+                    else:
+                        _wait_for_condition(
+                            lambda: "Executed 1 test"
+                            in (out_dir / "chunks" / "chunk-001.log").read_text(encoding="utf-8")
+                        )
+                        time.sleep(0.05)
+                return clock[0]
+
+            def fake_sleep(dt: float) -> None:
+                step[0] += 1
+                if step[0] == 1:
+                    _wait_for_condition(lambda: (sync_dir / "chunk1.pid").exists())
+                    clock[0] += 120.0
+                else:
+                    time.sleep(min(dt, 0.01))
+                    clock[0] += dt
+
+            stdout_buf = io.StringIO()
+            try:
+                rc = RUNNER.run_chunks(
+                    chunks,
+                    out_dir,
+                    str(fake_xctest),
+                    workers=1,
+                    stall_seconds=300.0,
+                    limit_seconds=100.0,
+                    poll_seconds=5.0,
+                    term_grace_seconds=2.0,
+                    watchdog_settle_seconds=0.05,
+                    stdout=stdout_buf,
+                    monotonic=fake_monotonic,
+                    sleep=fake_sleep,
+                    github_output=str(gh_output),
+                    install_signals=False,
+                )
+
+                self.assertEqual(rc, 1)
+                self.assertFalse(
+                    (sync_dir / "chunk2.started").exists(),
+                    "上限超過時に pending 残があっても新規チャンクを起動しない",
+                )
+                self.assertEqual(gh_output.read_text(encoding="utf-8"), "stalled=true\n")
+                log_text = (out_dir / "swift-test.log").read_text(encoding="utf-8")
+                self.assertIn("最後に始まったテスト: 無し。", log_text)
+                self.assertIn("最後に始まったテスト: 無し。", stdout_buf.getvalue())
+                events = FLAKY.parse_test_log(log_text)
+                self.assertEqual(len(events), 1)
+                self.assertEqual(events[0].kind, "stall")
+                self.assertEqual(events[0].test, "無し")
+            finally:
+                _kill_recorded_pids(sync_dir / "chunk1.pid", sync_dir / "chunk2.started")
+
+    def test_stall_path_protects_io_errors_and_finally_reaps_workers_on_unexpected_exception(
+        self,
+    ) -> None:
+        class BrokenOnErrorStream:
+            def __init__(self) -> None:
+                self.chunks = []
+
+            def write(self, text: str) -> int:
+                if "::error::" in text:
+                    raise BrokenPipeError("broken pipe on stall annotation")
+                self.chunks.append(text)
+                return len(text)
+
+            def flush(self) -> None:
+                pass
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sync_dir = root / "sync"
+            sync_dir.mkdir()
+            unwritable_gh_out = root / "gh_out_dir"
+            unwritable_gh_out.mkdir()
+
+            fake_xctest = _write_fake_xctest(
+                root,
+                f"""
+import os, subprocess, sys, time
+from pathlib import Path
+{_atomic_write_snippet()}
+sync_dir = Path({str(sync_dir)!r})
+end_at = time.monotonic() + 60.0
+child = subprocess.Popen(
+    [sys.executable, "-c", "import time; time.sleep(60)"],
+    start_new_session=True,
+)
+print("Test Suite 'Selected tests' started at 2026-12-28 00:00:00.000.", flush=True)
+print("Test Case '-[OrbeTests.StallIo testWait]' started.", flush=True)
+_write_atomic(sync_dir / "worker.pid", str(os.getpid()))
+_write_atomic(sync_dir / "child.pid", str(child.pid))
+while time.monotonic() < end_at:
+    time.sleep(0.1)
+""",
+            )
+            chunks = [
+                RUNNER.TestChunk(1, root / "OrbeTests.xctest", "OrbeTests", ("OrbeTests.StallIo",), 1, 1)
+            ]
+
+            # (1) ストール経路内の OSError（GITHUB_OUTPUT 書込失敗・stdout BrokenPipeError）を保護して回収完了する。
+            clock = [0.0]
+            step = [0]
+
+            def fake_sleep_io(dt: float) -> None:
+                step[0] += 1
+                if step[0] == 1:
+                    _wait_for_condition(
+                        lambda: (sync_dir / "worker.pid").exists()
+                        and (sync_dir / "child.pid").exists()
+                        and "testWait" in (root / "logs-io" / "chunks" / "chunk-001.log").read_text(encoding="utf-8")
+                    )
+                    clock[0] += 5.0
+                elif step[0] == 2:
+                    clock[0] += 310.0
+                else:
+                    time.sleep(min(dt, 0.01))
+                    clock[0] += dt
+
+            try:
+                rc = RUNNER.run_chunks(
+                    chunks,
+                    root / "logs-io",
+                    str(fake_xctest),
+                    workers=1,
+                    stall_seconds=300.0,
+                    limit_seconds=2400.0,
+                    poll_seconds=5.0,
+                    term_grace_seconds=0.5,
+                    watchdog_settle_seconds=0.05,
+                    stdout=BrokenOnErrorStream(),
+                    monotonic=lambda: clock[0],
+                    sleep=fake_sleep_io,
+                    sample_fn=lambda *_args: None,
+                    github_output=str(unwritable_gh_out),
+                    install_signals=False,
+                )
+                self.assertEqual(rc, 1)
+                worker_pid = int((sync_dir / "worker.pid").read_text(encoding="utf-8"))
+                child_pid = int((sync_dir / "child.pid").read_text(encoding="utf-8"))
+                _wait_for_condition(lambda: not RUNNER._pid_alive(worker_pid))
+                _wait_for_condition(lambda: not RUNNER._pid_alive(child_pid))
+            finally:
+                _kill_recorded_pids(sync_dir / "worker.pid", sync_dir / "child.pid")
+
+            # (2) ストール経路内で通常例外（RuntimeError）が起きても finally が残存ワーカーと別 PGID 子孫を回収する。
+            (sync_dir / "worker.pid").unlink(missing_ok=True)
+            (sync_dir / "child.pid").unlink(missing_ok=True)
+            clock2 = [0.0]
+            step2 = [0]
+
+            def fake_sleep_exc(dt: float) -> None:
+                step2[0] += 1
+                if step2[0] == 1:
+                    _wait_for_condition(
+                        lambda: (sync_dir / "worker.pid").exists()
+                        and (sync_dir / "child.pid").exists()
+                        and "testWait" in (root / "logs-exc" / "chunks" / "chunk-001.log").read_text(encoding="utf-8")
+                    )
+                    clock2[0] += 5.0
+                elif step2[0] == 2:
+                    clock2[0] += 310.0
+                else:
+                    time.sleep(min(dt, 0.01))
+                    clock2[0] += dt
+
+            def exploding_sample(*_args) -> None:
+                raise RuntimeError("unexpected sample failure")
+
+            try:
+                with self.assertRaisesRegex(RuntimeError, "unexpected sample failure"):
+                    RUNNER.run_chunks(
+                        chunks,
+                        root / "logs-exc",
+                        str(fake_xctest),
+                        workers=1,
+                        stall_seconds=300.0,
+                        limit_seconds=2400.0,
+                        poll_seconds=5.0,
+                        term_grace_seconds=0.5,
+                        watchdog_settle_seconds=0.05,
+                        stdout=io.StringIO(),
+                        monotonic=lambda: clock2[0],
+                        sleep=fake_sleep_exc,
+                        sample_fn=exploding_sample,
+                        install_signals=False,
+                    )
+                worker_pid2 = int((sync_dir / "worker.pid").read_text(encoding="utf-8"))
+                child_pid2 = int((sync_dir / "child.pid").read_text(encoding="utf-8"))
+                _wait_for_condition(lambda: not RUNNER._pid_alive(worker_pid2))
+                _wait_for_condition(lambda: not RUNNER._pid_alive(child_pid2))
+            finally:
+                _kill_recorded_pids(sync_dir / "worker.pid", sync_dir / "child.pid")
+
+    def test_terminate_workers_recollects_descendants_spawned_during_sample(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "logs"
+            sync_dir = root / "sync"
+            sync_dir.mkdir()
+
+            fake_xctest = _write_fake_xctest(
+                root,
+                f"""
+import os, subprocess, sys, time
+from pathlib import Path
+{_atomic_write_snippet()}
+spec = sys.argv[2]
+sync_dir = Path({str(sync_dir)!r})
+end_at = time.monotonic() + 60.0
+print("Test Suite 'Selected tests' started at 2026-12-28 00:00:00.000.", flush=True)
+if "HangClass" in spec:
+    print("Test Case '-[OrbeTests.HangClass testStuck]' started.", flush=True)
+    _write_atomic(sync_dir / "hang.pid", str(os.getpid()))
+    while time.monotonic() < end_at:
+        time.sleep(0.1)
+else:
+    print("Test Case '-[OrbeTests.SiblingClass testActive]' started.", flush=True)
+    _write_atomic(sync_dir / "sibling.pid", str(os.getpid()))
+    tick = sync_dir / "grow.tick"
+    seen = ""
+    spawned = False
+    while time.monotonic() < end_at:
+        if tick.exists():
+            val = tick.read_text(encoding="utf-8")
+            if val != seen:
+                seen = val
+                print(f"progress {{val}}", flush=True)
+        if not spawned and (sync_dir / "spawn.late").exists():
+            spawned = True
+            late = subprocess.Popen(
+                [sys.executable, "-c", "import time; time.sleep(60)"],
+                start_new_session=True,
+            )
+            _write_atomic(sync_dir / "late_child.pid", str(late.pid))
+        time.sleep(0.01)
+""",
+            )
+            chunks = [
+                RUNNER.TestChunk(1, root / "OrbeTests.xctest", "OrbeTests", ("OrbeTests.HangClass",), 1, 1),
+                RUNNER.TestChunk(2, root / "OrbeTests.xctest", "OrbeTests", ("OrbeTests.SiblingClass",), 1, 1),
+            ]
+
+            clock = [0.0]
+            step = [0]
+
+            def fake_sleep(dt: float) -> None:
+                step[0] += 1
+                if step[0] == 1:
+                    _wait_for_condition(
+                        lambda: (sync_dir / "hang.pid").exists()
+                        and (sync_dir / "sibling.pid").exists()
+                    )
+                    clock[0] += 5.0
+                elif step[0] == 2:
+                    before = (out_dir / "chunks" / "chunk-002.log").stat().st_size
+                    (sync_dir / "grow.tick").write_text("1", encoding="utf-8")
+                    _wait_for_condition(
+                        lambda: (out_dir / "chunks" / "chunk-002.log").stat().st_size > before
+                    )
+                    clock[0] += 200.0
+                elif step[0] == 3:
+                    clock[0] += 105.0
+                else:
+                    time.sleep(min(dt, 0.01))
+                    clock[0] += dt
+
+            def fake_sample(pid: int, _out_dir: Path, stdout: io.StringIO) -> None:
+                # sample 採取中に兄弟ワーカーが別 PGID の子プロセスを新規起動した状況を再現する。
+                (sync_dir / "spawn.late").write_text("1", encoding="utf-8")
+                _wait_for_condition(lambda: (sync_dir / "late_child.pid").exists())
+                stdout.write(f"::group::sample {pid}\nsampled\n::endgroup::\n")
+
+            try:
+                rc = RUNNER.run_chunks(
+                    chunks,
+                    out_dir,
+                    str(fake_xctest),
+                    workers=2,
+                    stall_seconds=300.0,
+                    limit_seconds=2400.0,
+                    poll_seconds=5.0,
+                    term_grace_seconds=0.5,
+                    watchdog_settle_seconds=0.05,
+                    stdout=io.StringIO(),
+                    monotonic=lambda: clock[0],
+                    sleep=fake_sleep,
+                    sample_fn=fake_sample,
+                    install_signals=False,
+                )
+                self.assertEqual(rc, 1)
+                late_child_pid = int((sync_dir / "late_child.pid").read_text(encoding="utf-8"))
+                _wait_for_condition(lambda: not RUNNER._pid_alive(late_child_pid))
+            finally:
+                _kill_recorded_pids(
+                    sync_dir / "hang.pid",
+                    sync_dir / "sibling.pid",
+                    sync_dir / "late_child.pid",
+                )
+
+    def test_take_sample_emits_stderr_only_when_output_missing_and_always_closes_group(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp)
+
+            # (1) sample 成功で sample ファイル非空なら stderr ノイズを出さず中身だけ出す。
+            def fake_success(cmd, **_kwargs):
+                if cmd[0] == "ps":
+                    return subprocess.CompletedProcess(cmd, 0, stdout="xctest", stderr="")
+                sample_file = Path(cmd[-1])
+                sample_file.write_text("Call graph:\n  100 main\n", encoding="utf-8")
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="Sampling process...\n")
+
+            buf_ok = io.StringIO()
+            with mock.patch.object(subprocess, "run", side_effect=fake_success):
+                RUNNER.take_sample(12345, out_dir, buf_ok)
+            text_ok = buf_ok.getvalue()
+            self.assertIn("::group::sample 12345 xctest\n", text_ok)
+            self.assertIn("Call graph:\n", text_ok)
+            self.assertNotIn("Sampling process", text_ok)
+            self.assertTrue(text_ok.endswith("::endgroup::\n"))
+
+            # (2) sample / sudo -n sample とも失敗しファイル未生成なら stderr を ::group:: 内へ出力する。
+            def fake_fail(cmd, **_kwargs):
+                if cmd[0] == "ps":
+                    return subprocess.CompletedProcess(cmd, 0, stdout="xctest", stderr="")
+                if cmd[0] == "sample":
+                    return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="sample: cannot examine\n")
+                return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="sudo: a password is required\n")
+
+            buf_fail = io.StringIO()
+            with mock.patch.object(subprocess, "run", side_effect=fake_fail):
+                RUNNER.take_sample(54321, out_dir, buf_fail)
+            text_fail = buf_fail.getvalue()
+            self.assertIn("sample: cannot examine\n", text_fail)
+            self.assertIn("sudo: a password is required\n", text_fail)
+            self.assertTrue(text_fail.endswith("::endgroup::\n"))
+
+            # (3) OSError 発生時もエラー内容を出力して ::endgroup:: を閉じる。
+            def fake_oserror(cmd, **_kwargs):
+                if cmd[0] == "ps":
+                    return subprocess.CompletedProcess(cmd, 0, stdout="xctest", stderr="")
+                raise FileNotFoundError("sample not found")
+
+            buf_err = io.StringIO()
+            with mock.patch.object(subprocess, "run", side_effect=fake_oserror):
+                RUNNER.take_sample(99999, out_dir, buf_err)
+            text_err = buf_err.getvalue()
+            self.assertIn("sample 実行に失敗しました", text_err)
+            self.assertTrue(text_err.endswith("::endgroup::\n"))
+
+    def test_timing_wall_seconds_and_single_bundle_compatibility(self) -> None:
+        single_log_text = "\n".join(
+            [
+                "Test Suite 'Selected tests' started at 2026-12-28 00:00:00.000.",
+                "Test Case '-[OrbeTests.A testOne]' started.",
+                "Test Case '-[OrbeTests.A testOne]' passed (1.000 seconds).",
+                "Test Suite 'Selected tests' passed at 2026-12-28 00:00:01.050.",
+                "\t Executed 1 test, with 0 failures (0 unexpected) in 1.000 (1.050) seconds",
+            ]
+        ) + "\n"
+        multi_log_text = single_log_text + "\n".join(
+            [
+                "Test Suite 'Selected tests' started at 2026-12-28 00:00:00.000.",
+                "Test Case '-[OrbePathsTests.B testTwo]' started.",
+                "Test Case '-[OrbePathsTests.B testTwo]' passed (2.000 seconds).",
+                "Test Suite 'Selected tests' passed at 2026-12-28 00:00:02.100.",
+                "\t Executed 1 test, with 0 failures (0 unexpected) in 2.000 (2.100) seconds",
+            ]
+        ) + "\n"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            single_path = root / "single.log"
+            multi_path = root / "multi.log"
+            single_path.write_text(single_log_text, encoding="utf-8")
+            multi_path.write_text(multi_log_text, encoding="utf-8")
+
+            # 単一バンドル・--wall-seconds 未指定は従来表記と互換を保つ。
+            single_out = "\n".join(TIMING.summary(TIMING.parse(str(single_path))))
+            self.assertIn("実時間 1.050 秒）", single_out)
+            self.assertNotIn("チャンク延べ実時間", single_out)
+
+            # 複数バンドル連結・--wall-seconds 未指定は延べ実時間と明示する。
+            multi_out = "\n".join(TIMING.summary(TIMING.parse(str(multi_path))))
+            self.assertIn("チャンク延べ実時間 3.150 秒）", multi_out)
+
+            # --wall-seconds 指定時は実経過時間とチャンク延べ実時間を併記する。
+            cli_buf = io.StringIO()
+            with mock.patch.object(sys, "stdout", cli_buf):
+                rc = TIMING.main(["--wall-seconds", "1.7", str(multi_path)])
+            self.assertEqual(rc, 0)
+            self.assertIn("- 経過時間: **1.7 秒**（チャンク延べ実時間 3.150 秒）", cli_buf.getvalue())
+
+            # 不正値・比較モード併用は終了コード 2。
+            with mock.patch.object(sys, "stderr", io.StringIO()):
+                with self.assertRaises(SystemExit) as neg_ctx:
+                    TIMING.main(["--wall-seconds", "-1", str(single_path)])
+                self.assertEqual(neg_ctx.exception.code, 2)
+                with self.assertRaises(SystemExit) as cmp_ctx:
+                    TIMING.main(["--wall-seconds", "1.0", str(single_path), str(multi_path)])
+                self.assertEqual(cmp_ctx.exception.code, 2)
 
     def test_parse_args_respects_env_var_and_cli_override(self) -> None:
         with mock.patch.dict(os.environ, {"ORBE_CI_TEST_WORKERS": "3"}, clear=False):

@@ -4,11 +4,13 @@
   python3 scripts/ci-test-runner.py <出力ディレクトリ> [オプション...]
 
 - テスト一覧とバンドルは `swift build --show-bin-path` と
-  `swift test list --skip-build --disable-swift-testing` から毎回動的取得する。
+  `swift test list --skip-build --disable-swift-testing` から毎回動的取得する
+  （あわせて Swift Testing テストの有無を確認し、検出時は未対応エラーで終了する）。
 - `(bundle, target)` 単位でクラスをメソッド数降順・上限本数かつ引数長上限内にチャンク化し、
   `xctest` バイナリを既定 2 並列で直接起動して空きワーカーから消化する。
 - 各ワーカーのチャンクログをワーカー単位で無出力監視し、完了時に末尾改行を保証して
-  `<出力ディレクトリ>/swift-test.log` と標準出力へアトミック連結する。
+  `<出力ディレクトリ>/swift-test.log` と標準出力へアトミック連結する。全チャンク完了後は
+  `GITHUB_OUTPUT` へ `wall_seconds=<秒>` を記録する。
 - ストール（既定 300 秒無出力）または全体時間上限（既定 2400 秒）超過時は、対象ワーカーごとに
   途中ログと `::error::` 注釈を 1 対 1 で出力し、`GITHUB_OUTPUT` へ `stalled=true` を記録、
   `xctest` 本体 PID へ `sample` を採取して `SIGTERM` 猶予後に全子孫を回収し終了コード 1 で終える。
@@ -40,18 +42,18 @@ DEFAULT_STALL_SECONDS = 300.0
 DEFAULT_LIMIT_SECONDS = 2400.0
 DEFAULT_POLL_SECONDS = 5.0
 DEFAULT_TERM_GRACE_SECONDS = 30.0
+SIGNAL_TERM_GRACE_CAP_SECONDS = 5.0
 WATCHDOG_SETTLE_SECONDS = 2.0
 
 TEST_LINE_RE = re.compile(r"^([^.\s/]+)\.([^.\s/]+)/([^\s/]+)$")
+SWIFT_TESTING_LINE_RE = re.compile(
+    r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[^\s/:]+)*/(?:[^\s/]+|`[^`/]+`\([^/]*\))$"
+)
 LAST_STARTED_RE = re.compile(r"Test Case '([^']*)' started")
 
 
 class RunnerError(RuntimeError):
     """テスト検出・バンドル解決・起動の実行時エラー。"""
-
-
-class _SignalTerminated(BaseException):
-    """親プロセスへの終了シグナル受信通知。"""
 
 
 @dataclass(frozen=True)
@@ -157,6 +159,49 @@ def parse_test_list(stdout: str) -> List[TestEntry]:
     return entries
 
 
+def parse_swift_testing_list(stdout: str) -> List[str]:
+    tests: List[str] = []
+    seen: Set[str] = set()
+    for raw in stdout.splitlines():
+        line = raw.strip()
+        if not line or not SWIFT_TESTING_LINE_RE.match(line):
+            continue
+        if line in seen:
+            continue
+        seen.add(line)
+        tests.append(line)
+    return tests
+
+
+def check_no_swift_testing_tests(build_args: Sequence[str]) -> None:
+    cmd = [
+        "swift",
+        "test",
+        "list",
+        "--skip-build",
+        "--disable-xctest",
+        "--enable-swift-testing",
+        *build_args,
+    ]
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if proc.returncode != 0:
+        return
+    found = parse_swift_testing_list(proc.stdout)
+    if found:
+        sample = ", ".join(found[:3])
+        raise RunnerError(
+            f"Swift Testing のテストが {len(found)} 件検出されました（例: {sample}）。"
+            "ci-test-runner.py は XCTest 専用のため実行できません。"
+        )
+
+
 def list_tests(build_args: Sequence[str]) -> List[TestEntry]:
     cmd = ["swift", "test", "list", "--skip-build", "--disable-swift-testing", *build_args]
     proc = subprocess.run(
@@ -170,6 +215,7 @@ def list_tests(build_args: Sequence[str]) -> List[TestEntry]:
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout).strip()
         raise RunnerError(f"テスト一覧の取得に失敗しました: {detail}")
+    check_no_swift_testing_tests(build_args)
     return parse_test_list(proc.stdout)
 
 
@@ -373,9 +419,12 @@ def build_chunks(
 
 
 def read_chunk_log_normalized(path: Path) -> str:
-    if not path.exists():
+    try:
+        if not path.exists():
+            return ""
+        text = path.read_bytes().decode("utf-8", errors="replace")
+    except OSError:
         return ""
-    text = path.read_bytes().decode("utf-8", errors="replace")
     if text and not text.endswith("\n"):
         text += "\n"
     return text
@@ -444,31 +493,62 @@ def take_sample(pid: int, out_dir: Path, stdout: TextIO) -> None:
     sample_path = out_dir / f"sample-{pid}.txt"
     cmd_line = _process_command(pid)
     header = f"::group::sample {pid} {cmd_line}".rstrip()
-    stdout.write(header + "\n")
-    stdout.flush()
     try:
-        proc = subprocess.run(
-            ["sample", str(pid), "5", "-file", str(sample_path)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
-        if proc.returncode != 0:
-            subprocess.run(
-                ["sudo", "-n", "sample", str(pid), "5", "-file", str(sample_path)],
+        stdout.write(header + "\n")
+        stdout.flush()
+    except OSError:
+        return
+    stderr_parts: List[str] = []
+    try:
+        try:
+            proc = subprocess.run(
+                ["sample", str(pid), "5", "-file", str(sample_path)],
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
-    except OSError:
-        pass
-    if sample_path.exists():
+            if proc.stderr:
+                stderr_parts.append(proc.stderr)
+            if proc.returncode != 0:
+                fallback = subprocess.run(
+                    ["sudo", "-n", "sample", str(pid), "5", "-file", str(sample_path)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    check=False,
+                )
+                if fallback.stderr:
+                    stderr_parts.append(fallback.stderr)
+        except OSError as exc:
+            stderr_parts.append(f"sample 実行に失敗しました: {exc}\n")
+
         content = read_chunk_log_normalized(sample_path)
         if content:
-            stdout.write(content)
+            try:
+                stdout.write(content)
+                stdout.flush()
+            except OSError:
+                pass
+        elif stderr_parts:
+            err_text = "".join(stderr_parts)
+            if err_text and not err_text.endswith("\n"):
+                err_text += "\n"
+            try:
+                stdout.write(err_text)
+                stdout.flush()
+            except OSError:
+                pass
+    finally:
+        try:
+            stdout.write("::endgroup::\n")
             stdout.flush()
-    stdout.write("::endgroup::\n")
-    stdout.flush()
+        except OSError:
+            pass
 
 
 def _safe_kill(pid: int, sig: int) -> None:
@@ -485,6 +565,26 @@ def _safe_killpg(pgid: int, sig: int) -> None:
         pass
 
 
+def _worker_has_exited(proc: subprocess.Popen) -> bool:
+    if proc.returncode is not None:
+        return True
+    if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
+        try:
+            return (
+                os.waitid(
+                    os.P_PID,
+                    proc.pid,
+                    os.WEXITED | os.WNOHANG | os.WNOWAIT,
+                )
+                is not None
+            )
+        except ChildProcessError:
+            return True
+        except OSError:
+            return proc.poll() is not None
+    return proc.poll() is not None
+
+
 def terminate_workers(
     workers: Sequence[ActiveWorker],
     precollected_descendants: Dict[int, List[int]],
@@ -497,23 +597,52 @@ def terminate_workers(
     if not workers:
         return
 
+    # sample 採取中などに兄弟ワーカーが起動した別 PGID 子孫・watchdog を取りこぼさないよう再収集してマージする。
+    merged_descendants: Dict[int, List[int]] = {}
     for w in workers:
-        _safe_kill(w.proc.pid, signal.SIGTERM)
+        pid = w.proc.pid
+        merged = list(precollected_descendants.get(pid, ()))
+        seen = set(merged)
+        if not _worker_has_exited(w.proc):
+            for child in list_descendants(pid):
+                if child not in seen:
+                    seen.add(child)
+                    merged.append(child)
+        merged_descendants[pid] = merged
+
+    for w in workers:
+        if not _worker_has_exited(w.proc):
+            _safe_kill(w.proc.pid, signal.SIGTERM)
 
     deadline = monotonic() + max(0.0, term_grace_seconds)
-    while any(w.proc.poll() is None for w in workers):
+    while any(not _worker_has_exited(w.proc) for w in workers):
         remaining = deadline - monotonic()
         if remaining <= 0:
             break
         sleep(min(0.1, remaining))
 
     # xctest 終了直後に TestScratch の /bin/sh watchdog が一時領域を削除し終える猶予を短く取る。
-    if all(w.proc.poll() is not None for w in workers):
-        recorded_children = [
-            child for w in workers for child in precollected_descendants.get(w.proc.pid, ())
-        ]
+    dead_children: Set[int] = set()
+    if all(_worker_has_exited(w.proc) for w in workers):
+        recorded_children: List[int] = []
+        seen_children: Set[int] = set()
+        for w in workers:
+            for child in merged_descendants.get(w.proc.pid, ()):
+                if child not in seen_children:
+                    seen_children.add(child)
+                    recorded_children.append(child)
         settle_deadline = min(deadline, monotonic() + max(0.0, watchdog_settle_seconds))
-        while any(_pid_alive(c) for c in recorded_children):
+        while True:
+            alive_children: List[int] = []
+            for c in recorded_children:
+                if c in dead_children:
+                    continue
+                if _pid_alive(c):
+                    alive_children.append(c)
+                else:
+                    dead_children.add(c)
+            if not alive_children:
+                break
             remaining = settle_deadline - monotonic()
             if remaining <= 0:
                 break
@@ -521,15 +650,22 @@ def terminate_workers(
 
     for w in workers:
         pid = w.proc.pid
+        exited = _worker_has_exited(w.proc)
         pgid = precollected_pgids.get(pid, pid)
-        _safe_killpg(pgid, signal.SIGKILL)
-        for child in precollected_descendants.get(pid, ()):
-            _safe_kill(child, signal.SIGKILL)
-        for child in list_descendants(pid):
-            _safe_kill(child, signal.SIGKILL)
-        _safe_kill(pid, signal.SIGKILL)
+        if w.proc.returncode is None:
+            _safe_killpg(pgid, signal.SIGKILL)
+        for child in merged_descendants.get(pid, ()):
+            if child not in dead_children:
+                _safe_kill(child, signal.SIGKILL)
+        if not exited:
+            for child in list_descendants(pid):
+                if child not in dead_children:
+                    _safe_kill(child, signal.SIGKILL)
+            _safe_kill(pid, signal.SIGKILL)
 
     for w in workers:
+        if w.proc.returncode is not None:
+            continue
         try:
             w.proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
@@ -544,19 +680,28 @@ def _snapshot_worker_trees(
     pgids: Dict[int, int] = {}
     for w in workers:
         pid = w.proc.pid
-        descendants[pid] = list_descendants(pid)
-        try:
-            pgids[pid] = os.getpgid(pid)
-        except OSError:
+        if _worker_has_exited(w.proc):
+            descendants[pid] = []
+        else:
+            descendants[pid] = list_descendants(pid)
+        if w.proc.returncode is not None:
             pgids[pid] = pid
+        else:
+            try:
+                pgids[pid] = os.getpgid(pid)
+            except OSError:
+                pgids[pid] = pid
     return descendants, pgids
 
 
-def _write_github_output_stalled(github_output: Optional[str]) -> None:
+def _write_github_output(github_output: Optional[str], line: str) -> None:
     if not github_output:
         return
-    with open(github_output, "a", encoding="utf-8") as fh:
-        fh.write("stalled=true\n")
+    try:
+        with open(github_output, "a", encoding="utf-8") as fh:
+            fh.write(f"{line}\n")
+    except OSError:
+        pass
 
 
 def run_chunks(
@@ -570,7 +715,6 @@ def run_chunks(
     poll_seconds: float = DEFAULT_POLL_SECONDS,
     term_grace_seconds: float = DEFAULT_TERM_GRACE_SECONDS,
     watchdog_settle_seconds: float = WATCHDOG_SETTLE_SECONDS,
-    reap_interval: Optional[float] = None,
     env: Optional[Dict[str, str]] = None,
     stdout: Optional[TextIO] = None,
     monotonic: Callable[[], float] = time.monotonic,
@@ -591,7 +735,7 @@ def run_chunks(
 
     total_chunks = len(chunks)
     worker_count = max(1, min(workers, total_chunks)) if total_chunks > 0 else max(1, workers)
-    step_sleep = min(0.05, poll_seconds) if reap_interval is None else reap_interval
+    step_sleep = min(0.05, poll_seconds)
 
     pending: deque = deque(chunks)
     active: Dict[int, ActiveWorker] = {}
@@ -601,28 +745,40 @@ def run_chunks(
     next_poll_at = started_at + poll_seconds
 
     previous_handlers: Dict[int, object] = {}
-    cleaning_up = False
+    received_signal: Optional[int] = None
+    saved_descendants: Dict[int, List[int]] = {}
+    saved_pgids: Dict[int, int] = {}
 
     def _handle_signal(signum: int, _frame: object) -> None:
-        if not cleaning_up:
-            raise _SignalTerminated(signum)
+        nonlocal received_signal
+        if received_signal is None:
+            received_signal = signum
 
     can_install_signals = install_signals and threading.current_thread() is threading.main_thread()
-    if can_install_signals:
-        for sig in (signal.SIGTERM, signal.SIGINT):
-            previous_handlers[sig] = signal.getsignal(sig)
-            signal.signal(sig, _handle_signal)
 
     try:
+        if can_install_signals:
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                previous_handlers[sig] = signal.getsignal(sig)
+                signal.signal(sig, _handle_signal)
+
         with open(combined_log_path, "w", encoding="utf-8") as combined_log:
 
-            def emit_both(text: str) -> None:
+            def emit_both(text: str, *, ignore_os_error: bool = False) -> None:
                 if not text:
                     return
-                combined_log.write(text)
-                combined_log.flush()
-                out_stream.write(text)
-                out_stream.flush()
+                try:
+                    combined_log.write(text)
+                    combined_log.flush()
+                except OSError:
+                    if not ignore_os_error:
+                        raise
+                try:
+                    out_stream.write(text)
+                    out_stream.flush()
+                except OSError:
+                    if not ignore_os_error:
+                        raise
 
             def reap_finished() -> bool:
                 nonlocal failed_chunks
@@ -652,8 +808,18 @@ def run_chunks(
                         failed_chunks += 1
                 return reaped_any
 
+            def find_idle_workers(now: float) -> List[ActiveWorker]:
+                return [
+                    active[wid]
+                    for wid in sorted(active.keys())
+                    if (now - active[wid].grown_at) >= stall_seconds
+                ]
+
             while pending or active:
-                while pending and free_worker_ids:
+                if received_signal is not None:
+                    break
+
+                while pending and free_worker_ids and received_signal is None:
                     chunk = pending.popleft()
                     wid = free_worker_ids.pop(0)
                     log_path = chunks_dir / f"chunk-{chunk.index:03d}.log"
@@ -678,6 +844,9 @@ def run_chunks(
                         last_size=0,
                     )
 
+                if received_signal is not None:
+                    break
+
                 if reap_finished():
                     continue
                 if not active:
@@ -696,25 +865,26 @@ def run_chunks(
                             w.last_size = size
                             w.grown_at = now
 
-                    idle_workers = [
-                        active[wid]
-                        for wid in sorted(active.keys())
-                        if (now - active[wid].grown_at) >= stall_seconds
-                    ]
+                    idle_workers = find_idle_workers(now)
                     limit_exceeded = (now - started_at) >= limit_seconds
 
                     if idle_workers or limit_exceeded:
-                        # 判定直前に完了したワーカーがあれば先に回収し、誤検知を防ぐ。
+                        # 判定直前に完了したワーカーがあれば先に回収し、誤検知と新規チャンク誤起動を防ぐ。
                         if reap_finished():
+                            idle_workers = find_idle_workers(now)
+                        if not idle_workers and not limit_exceeded:
                             continue
                         if not active:
-                            break
+                            if not pending:
+                                break
+                            annotation = (
+                                f"::error::テストのステップが上限の {int(limit_seconds)} 秒を超えた。"
+                                "最後に始まったテスト: 無し。残りのチャンクを起動せず終わらせる。\n"
+                            )
+                            emit_both(annotation, ignore_os_error=True)
+                            _write_github_output(gh_out, "stalled=true")
+                            return 1
 
-                        idle_workers = [
-                            active[wid]
-                            for wid in sorted(active.keys())
-                            if (now - active[wid].grown_at) >= stall_seconds
-                        ]
                         if idle_workers:
                             stall_targets = [
                                 (
@@ -733,9 +903,10 @@ def run_chunks(
                                 for wid in sorted(active.keys())
                             ]
 
-                        cleaning_up = True
                         all_active = [active[wid] for wid in sorted(active.keys())]
                         descendants, pgids = _snapshot_worker_trees(all_active)
+                        saved_descendants = descendants
+                        saved_pgids = pgids
 
                         for w, reason in stall_targets:
                             partial = read_chunk_log_normalized(w.log_path)
@@ -744,37 +915,69 @@ def run_chunks(
                                 f"::error::{reason}。最後に始まったテスト: {last_case}。"
                                 "配下のプロセスに sample をかけて終わらせる。\n"
                             )
-                            emit_both(partial + annotation)
+                            emit_both(partial + annotation, ignore_os_error=True)
 
-                        _write_github_output_stalled(gh_out)
+                        _write_github_output(gh_out, "stalled=true")
 
                         for w, _ in stall_targets:
+                            if received_signal is not None:
+                                break
                             pid = w.proc.pid
-                            if w.proc.poll() is None and _pid_alive(pid):
+                            if not _worker_has_exited(w.proc) and _pid_alive(pid):
                                 sample_pids = [pid]
                             else:
                                 sample_pids = list(descendants.get(pid, ()))
                             for sample_pid in sample_pids:
-                                sample_fn(sample_pid, out_dir, out_stream)
+                                if received_signal is not None:
+                                    break
+                                try:
+                                    sample_fn(sample_pid, out_dir, out_stream)
+                                except OSError:
+                                    pass
 
+                        grace = (
+                            min(term_grace_seconds, SIGNAL_TERM_GRACE_CAP_SECONDS)
+                            if received_signal is not None
+                            else term_grace_seconds
+                        )
                         terminate_workers(
                             all_active,
                             descendants,
                             pgids,
-                            term_grace_seconds=term_grace_seconds,
+                            term_grace_seconds=grace,
                             watchdog_settle_seconds=watchdog_settle_seconds,
                             monotonic=monotonic,
                             sleep=sleep,
                         )
+                        active.clear()
                         return 1
+
+                if received_signal is not None:
+                    break
 
                 wait_for = min(step_sleep, max(0.0, next_poll_at - monotonic()))
                 if wait_for > 0:
                     sleep(wait_for)
-                else:
-                    sleep(step_sleep)
+
+        if received_signal is not None:
+            all_active = [active[wid] for wid in sorted(active.keys())]
+            descendants, pgids = _snapshot_worker_trees(all_active)
+            saved_descendants = descendants
+            saved_pgids = pgids
+            terminate_workers(
+                all_active,
+                descendants,
+                pgids,
+                term_grace_seconds=min(term_grace_seconds, SIGNAL_TERM_GRACE_CAP_SECONDS),
+                watchdog_settle_seconds=watchdog_settle_seconds,
+                monotonic=monotonic,
+                sleep=sleep,
+            )
+            active.clear()
+            return 143
 
         total_wall = max(0.0, monotonic() - started_at)
+        _write_github_output(gh_out, f"wall_seconds={total_wall:.1f}")
         total_tests = sum(c.test_count for c in chunks)
         out_stream.write(
             f"[ci-test] finished {total_chunks} chunks ({total_tests} tests, "
@@ -783,21 +986,52 @@ def run_chunks(
         out_stream.flush()
         return 1 if failed_chunks > 0 else 0
 
-    except _SignalTerminated:
-        cleaning_up = True
-        all_active = [active[wid] for wid in sorted(active.keys())]
-        descendants, pgids = _snapshot_worker_trees(all_active)
-        terminate_workers(
-            all_active,
-            descendants,
-            pgids,
-            term_grace_seconds=term_grace_seconds,
-            watchdog_settle_seconds=watchdog_settle_seconds,
-            monotonic=monotonic,
-            sleep=sleep,
-        )
-        return 143
     finally:
+        if active:
+            cleanup_workers = [active[wid] for wid in sorted(active.keys())]
+            active.clear()
+            try:
+                snap_desc, snap_pgids = _snapshot_worker_trees(cleanup_workers)
+                merged_desc: Dict[int, List[int]] = {}
+                merged_pgids: Dict[int, int] = {}
+                for w in cleanup_workers:
+                    pid = w.proc.pid
+                    combined = list(saved_descendants.get(pid, ()))
+                    seen = set(combined)
+                    for child in snap_desc.get(pid, ()):
+                        if child not in seen:
+                            seen.add(child)
+                            combined.append(child)
+                    merged_desc[pid] = combined
+                    merged_pgids[pid] = saved_pgids.get(pid, snap_pgids.get(pid, pid))
+                grace = (
+                    min(term_grace_seconds, SIGNAL_TERM_GRACE_CAP_SECONDS)
+                    if received_signal is not None
+                    else term_grace_seconds
+                )
+                terminate_workers(
+                    cleanup_workers,
+                    merged_desc,
+                    merged_pgids,
+                    term_grace_seconds=grace,
+                    watchdog_settle_seconds=watchdog_settle_seconds,
+                    monotonic=monotonic,
+                    sleep=sleep,
+                )
+            except BaseException:
+                for w in cleanup_workers:
+                    if w.proc.returncode is None:
+                        _safe_killpg(saved_pgids.get(w.proc.pid, w.proc.pid), signal.SIGKILL)
+                        _safe_kill(w.proc.pid, signal.SIGKILL)
+                    for child in saved_descendants.get(w.proc.pid, ()):
+                        _safe_kill(child, signal.SIGKILL)
+                for w in cleanup_workers:
+                    if w.proc.returncode is not None:
+                        continue
+                    try:
+                        w.proc.wait(timeout=5)
+                    except BaseException:
+                        pass
         if can_install_signals:
             for sig, prev in previous_handlers.items():
                 signal.signal(sig, prev)
