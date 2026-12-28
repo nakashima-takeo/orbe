@@ -57,13 +57,14 @@ jobs:
           WALL_SECONDS: ${{ steps.test.outputs.wall_seconds }}
         run: |
           set -o pipefail
-          if [ ! -s "${{ runner.temp }}/test-logs/swift-test.log" ]; then
+          log="$RUNNER_TEMP/test-logs/swift-test.log"
+          if [ ! -s "$log" ]; then
             exit 0
           fi
           if [ -n "$WALL_SECONDS" ]; then
-            python3 scripts/test-timing.py --wall-seconds "$WALL_SECONDS" "${{ runner.temp }}/test-logs/swift-test.log" | tee -a "$GITHUB_STEP_SUMMARY"
+            python3 scripts/test-timing.py --wall-seconds "$WALL_SECONDS" "$log" | tee -a "$GITHUB_STEP_SUMMARY"
           else
-            python3 scripts/test-timing.py "${{ runner.temp }}/test-logs/swift-test.log" | tee -a "$GITHUB_STEP_SUMMARY"
+            python3 scripts/test-timing.py "$log" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
       - name: upload test logs
         if: ${{ always() && steps.test.outcome != 'skipped' }}

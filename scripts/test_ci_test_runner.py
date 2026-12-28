@@ -64,6 +64,17 @@ def _read_pid_if_exists(path: Path):
         return None
 
 
+def _is_exited_or_zombie(pid: int) -> bool:
+    proc = subprocess.run(
+        ["ps", "-o", "stat=", "-p", str(pid)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    stat_text = proc.stdout.strip()
+    return proc.returncode != 0 or not stat_text or "Z" in stat_text
+
+
 def _kill_recorded_pids(*paths: Path) -> None:
     for path in paths:
         pid = _read_pid_if_exists(path)
@@ -126,7 +137,7 @@ class DiscoveryAndChunkingTests(unittest.TestCase):
         with self.assertRaises(RUNNER.RunnerError):
             RUNNER.select_classes(entries, filters=["[invalid"])
 
-    def test_build_args_relay_forwards_all_build_options_to_both_swift_commands(self) -> None:
+    def test_build_args_relay_forwards_all_build_options_to_all_swift_commands(self) -> None:
         args = RUNNER.parse_args(
             [
                 "/tmp/out",
@@ -238,9 +249,16 @@ class DiscoveryAndChunkingTests(unittest.TestCase):
                 "Build complete! (0.12s)",
                 "/path/to/File.swift:10: warning: something",
                 "warning: stray/noise",
+                "Sources/Foo.swift",
+                "build/debug",
+                "OrbeTests.FooTests/testBar",
                 "OrbePathsTests.PathSuite/testRoundTrip()",
-                "OrbePathsTests/freeFunctionTest()",
-                "OrbePathsTests.Outer.Inner/paramTest(_:)",
+                "OrbePathsTests.freeFunctionTest()",
+                "OrbePathsTests.Outer/Inner/paramTest(_:)",
+                "OrbePathsTests.`raw name`()",
+                "OrbePathsTests.`Spaced Suite`/test()",
+                "OrbePathsTests.`raw/with/slash`()",
+                "OrbePathsTests.dup()/FooTests.swift:12:3",
                 "OrbePathsTests.PathSuite/testRoundTrip()",
             ]
         )
@@ -248,12 +266,22 @@ class DiscoveryAndChunkingTests(unittest.TestCase):
             RUNNER.parse_swift_testing_list(raw),
             [
                 "OrbePathsTests.PathSuite/testRoundTrip()",
-                "OrbePathsTests/freeFunctionTest()",
-                "OrbePathsTests.Outer.Inner/paramTest(_:)",
+                "OrbePathsTests.freeFunctionTest()",
+                "OrbePathsTests.Outer/Inner/paramTest(_:)",
+                "OrbePathsTests.`raw name`()",
+                "OrbePathsTests.`Spaced Suite`/test()",
+                "OrbePathsTests.`raw/with/slash`()",
+                "OrbePathsTests.dup()/FooTests.swift:12:3",
             ],
         )
 
-    def test_list_tests_rejects_swift_testing_and_tolerates_unsupported_option(self) -> None:
+        # 長いドット区切り非マッチ行でバックトラッキング暴走しないことを検証する。
+        long_dotted = "a" + ".x" * 200 + " "
+        started = time.monotonic()
+        self.assertEqual(RUNNER.parse_swift_testing_list(long_dotted), [])
+        self.assertLess(time.monotonic() - started, 0.5)
+
+    def test_list_tests_rejects_swift_testing_and_fails_closed_on_probe_error(self) -> None:
         def fake_with_swift_testing(cmd, **_kwargs):
             if "--disable-xctest" in cmd:
                 return subprocess.CompletedProcess(
@@ -272,18 +300,19 @@ class DiscoveryAndChunkingTests(unittest.TestCase):
         self.assertIn("Swift Testing", str(ctx.exception))
         self.assertIn("OrbePathsTests.PathSuite/testNew()", str(ctx.exception))
 
-        def fake_old_swiftpm(cmd, **_kwargs):
+        def fake_swift_testing_probe_failure(cmd, **_kwargs):
             if "--disable-xctest" in cmd:
                 return subprocess.CompletedProcess(
-                    cmd, 64, stdout="", stderr="error: Unknown option '--disable-xctest'\n"
+                    cmd, 1, stdout="", stderr="error: swiftpm-testing-helper crashed\n"
                 )
             return subprocess.CompletedProcess(
                 cmd, 0, stdout="OrbeTests.FooTests/testBar\n", stderr=""
             )
 
-        with mock.patch.object(subprocess, "run", side_effect=fake_old_swiftpm):
-            entries = RUNNER.list_tests([])
-        self.assertEqual([e.full_name for e in entries], ["OrbeTests.FooTests/testBar"])
+        with mock.patch.object(subprocess, "run", side_effect=fake_swift_testing_probe_failure):
+            with self.assertRaises(RUNNER.RunnerError) as err_ctx:
+                RUNNER.list_tests([])
+        self.assertIn("swiftpm-testing-helper crashed", str(err_ctx.exception))
 
     def test_resolve_bundles_handles_llbuild_swiftbuild_and_errors(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -401,6 +430,13 @@ class DiscoveryAndChunkingTests(unittest.TestCase):
 
 
 class ExecutionAndParserContractTests(unittest.TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        env_patcher = mock.patch.dict(os.environ, {}, clear=False)
+        env_patcher.start()
+        self.addCleanup(env_patcher.stop)
+        os.environ.pop("GITHUB_OUTPUT", None)
+
     def test_parallel_success_concatenates_atomically_and_passes_real_timing_and_flaky_parsers(
         self,
     ) -> None:
@@ -539,6 +575,7 @@ else:
                 workers=1,
                 poll_seconds=1.0,
                 stdout=stdout_buf,
+                github_output="",
                 install_signals=False,
             )
 
@@ -999,7 +1036,7 @@ mod = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = mod
 spec.loader.exec_module(mod)
 chunk = mod.TestChunk(1, Path({str(root / 'OrbeTests.xctest')!r}), "OrbeTests", ("OrbeTests.Wait",), 1, 1)
-sys.exit(mod.run_chunks([chunk], Path({str(out_dir)!r}), {str(fake_xctest)!r}, workers=1, term_grace_seconds=0.5, watchdog_settle_seconds=0.05))
+sys.exit(mod.run_chunks([chunk], Path({str(out_dir)!r}), {str(fake_xctest)!r}, workers=1, term_grace_seconds=0.5, watchdog_settle_seconds=0.05, github_output=""))
 """
             with subprocess.Popen(
                 [sys.executable, "-c", driver_code],
@@ -1080,6 +1117,7 @@ while time.monotonic() < end_at:
                         watchdog_settle_seconds=0.05,
                         stdout=io.StringIO(),
                         sleep=fake_sleep,
+                        github_output="",
                         install_signals=True,
                     )
                 self.assertEqual(rc, 143)
@@ -1127,6 +1165,7 @@ print("\\t Executed 1 test, with 0 failures (0 unexpected) in 0.100 (0.105) seco
             clock = [0.0]
             step = [0]
             released = [False]
+            sampled_pids = []
 
             def fake_monotonic() -> float:
                 # 最初の poll 時刻（now >= next_poll_at）の直前（reap_finished 通過後）に chunk1 を完了させる。
@@ -1148,7 +1187,7 @@ print("\\t Executed 1 test, with 0 failures (0 unexpected) in 0.100 (0.105) seco
                             lambda: "Executed 1 test"
                             in (out_dir / "chunks" / "chunk-001.log").read_text(encoding="utf-8")
                         )
-                        time.sleep(0.05)
+                        _wait_for_condition(lambda: _is_exited_or_zombie(chunk1_pid))
                 return clock[0]
 
             def fake_sleep(dt: float) -> None:
@@ -1175,11 +1214,13 @@ print("\\t Executed 1 test, with 0 failures (0 unexpected) in 0.100 (0.105) seco
                     stdout=stdout_buf,
                     monotonic=fake_monotonic,
                     sleep=fake_sleep,
+                    sample_fn=lambda pid, *_: sampled_pids.append(pid),
                     github_output=str(gh_output),
                     install_signals=False,
                 )
 
                 self.assertEqual(rc, 1)
+                self.assertEqual(sampled_pids, [])
                 self.assertFalse(
                     (sync_dir / "chunk2.started").exists(),
                     "上限超過時に pending 残があっても新規チャンクを起動しない",
@@ -1327,6 +1368,7 @@ while time.monotonic() < end_at:
                         monotonic=lambda: clock2[0],
                         sleep=fake_sleep_exc,
                         sample_fn=exploding_sample,
+                        github_output="",
                         install_signals=False,
                     )
                 worker_pid2 = int((sync_dir / "worker.pid").read_text(encoding="utf-8"))
@@ -1430,6 +1472,7 @@ else:
                     monotonic=lambda: clock[0],
                     sleep=fake_sleep,
                     sample_fn=fake_sample,
+                    github_output="",
                     install_signals=False,
                 )
                 self.assertEqual(rc, 1)
@@ -1545,6 +1588,93 @@ else:
                 with self.assertRaises(SystemExit) as cmp_ctx:
                     TIMING.main(["--wall-seconds", "1.0", str(single_path), str(multi_path)])
                 self.assertEqual(cmp_ctx.exception.code, 2)
+
+    def test_worker_has_exited_ignores_cld_stopped_from_waitid(self) -> None:
+        if not (hasattr(os, "waitid") and hasattr(os, "WNOWAIT")):
+            self.skipTest("os.waitid が利用できない環境")
+
+        fake_proc = mock.Mock(spec=subprocess.Popen)
+        fake_proc.returncode = None
+        fake_proc.pid = 42424
+
+        stopped_code = getattr(os, "CLD_STOPPED", 5)
+        stopped_res = mock.Mock(si_code=stopped_code)
+        with mock.patch.object(os, "waitid", return_value=stopped_res):
+            self.assertFalse(RUNNER._worker_has_exited(fake_proc))
+
+        with mock.patch.object(os, "waitid", return_value=None):
+            self.assertFalse(RUNNER._worker_has_exited(fake_proc))
+
+        for name in ("CLD_EXITED", "CLD_KILLED", "CLD_DUMPED"):
+            code = getattr(os, name, None)
+            if code is None:
+                continue
+            with mock.patch.object(os, "waitid", return_value=mock.Mock(si_code=code)):
+                self.assertTrue(RUNNER._worker_has_exited(fake_proc))
+
+    def test_finally_kills_detached_descendants_even_on_secondary_exception_during_cleanup(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sync_dir = root / "sync"
+            sync_dir.mkdir()
+
+            fake_xctest = _write_fake_xctest(
+                root,
+                f"""
+import os, subprocess, sys, time
+from pathlib import Path
+{_atomic_write_snippet()}
+sync_dir = Path({str(sync_dir)!r})
+end_at = time.monotonic() + 60.0
+child = subprocess.Popen(
+    [sys.executable, "-c", "import time; time.sleep(60)"],
+    start_new_session=True,
+)
+_write_atomic(sync_dir / "worker.pid", str(os.getpid()))
+_write_atomic(sync_dir / "child.pid", str(child.pid))
+while time.monotonic() < end_at:
+    time.sleep(0.1)
+""",
+            )
+            chunks = [
+                RUNNER.TestChunk(1, root / "OrbeTests.xctest", "OrbeTests", ("OrbeTests.Cleanup",), 1, 1)
+            ]
+
+            def fail_in_loop(_dt: float) -> None:
+                _wait_for_condition(
+                    lambda: (sync_dir / "worker.pid").exists()
+                    and (sync_dir / "child.pid").exists()
+                )
+                raise RuntimeError("primary loop failure")
+
+            def fail_in_terminate(*_args, **_kwargs) -> None:
+                raise KeyboardInterrupt("secondary cleanup interrupt")
+
+            try:
+                with mock.patch.object(RUNNER, "terminate_workers", side_effect=fail_in_terminate):
+                    with self.assertRaisesRegex(RuntimeError, "primary loop failure"):
+                        RUNNER.run_chunks(
+                            chunks,
+                            root / "logs-double-exc",
+                            str(fake_xctest),
+                            workers=1,
+                            poll_seconds=5.0,
+                            term_grace_seconds=0.5,
+                            watchdog_settle_seconds=0.05,
+                            stdout=io.StringIO(),
+                            sleep=fail_in_loop,
+                            sample_fn=lambda *_args: None,
+                            github_output="",
+                            install_signals=False,
+                        )
+                worker_pid = int((sync_dir / "worker.pid").read_text(encoding="utf-8"))
+                child_pid = int((sync_dir / "child.pid").read_text(encoding="utf-8"))
+                _wait_for_condition(lambda: not RUNNER._pid_alive(worker_pid))
+                _wait_for_condition(lambda: not RUNNER._pid_alive(child_pid))
+            finally:
+                _kill_recorded_pids(sync_dir / "worker.pid", sync_dir / "child.pid")
 
     def test_parse_args_respects_env_var_and_cli_override(self) -> None:
         with mock.patch.dict(os.environ, {"ORBE_CI_TEST_WORKERS": "3"}, clear=False):

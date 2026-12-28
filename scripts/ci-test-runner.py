@@ -46,8 +46,10 @@ SIGNAL_TERM_GRACE_CAP_SECONDS = 5.0
 WATCHDOG_SETTLE_SECONDS = 2.0
 
 TEST_LINE_RE = re.compile(r"^([^.\s/]+)\.([^.\s/]+)/([^\s/]+)$")
+_SWIFT_TESTING_IDENT = r"(?:`[^`]+`|[^\s/:()`]+)"
 SWIFT_TESTING_LINE_RE = re.compile(
-    r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[^\s/:]+)*/(?:[^\s/]+|`[^`/]+`\([^/]*\))$"
+    rf"^(?:[^\W\d]\w*)\.(?:{_SWIFT_TESTING_IDENT}/)*{_SWIFT_TESTING_IDENT}"
+    rf"\((?:{_SWIFT_TESTING_IDENT}:)*\)(?:/[^\n/]+:\d+:\d+)?$"
 )
 LAST_STARTED_RE = re.compile(r"Test Case '([^']*)' started")
 
@@ -192,7 +194,8 @@ def check_no_swift_testing_tests(build_args: Sequence[str]) -> None:
         check=False,
     )
     if proc.returncode != 0:
-        return
+        detail = (proc.stderr or proc.stdout).strip()
+        raise RunnerError(f"Swift Testing テスト一覧の確認に失敗しました: {detail}")
     found = parse_swift_testing_list(proc.stdout)
     if found:
         sample = ", ".join(found[:3])
@@ -565,19 +568,28 @@ def _safe_killpg(pgid: int, sig: int) -> None:
         pass
 
 
+_WAITID_EXITED_CODES = tuple(
+    getattr(os, name)
+    for name in ("CLD_EXITED", "CLD_KILLED", "CLD_DUMPED")
+    if hasattr(os, name)
+)
+
+
 def _worker_has_exited(proc: subprocess.Popen) -> bool:
     if proc.returncode is not None:
         return True
     if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
         try:
-            return (
-                os.waitid(
-                    os.P_PID,
-                    proc.pid,
-                    os.WEXITED | os.WNOHANG | os.WNOWAIT,
-                )
-                is not None
+            res = os.waitid(
+                os.P_PID,
+                proc.pid,
+                os.WEXITED | os.WNOHANG | os.WNOWAIT,
             )
+            if res is None:
+                return False
+            if _WAITID_EXITED_CODES:
+                return res.si_code in _WAITID_EXITED_CODES
+            return True
         except ChildProcessError:
             return True
         except OSError:
@@ -935,21 +947,6 @@ def run_chunks(
                                 except OSError:
                                     pass
 
-                        grace = (
-                            min(term_grace_seconds, SIGNAL_TERM_GRACE_CAP_SECONDS)
-                            if received_signal is not None
-                            else term_grace_seconds
-                        )
-                        terminate_workers(
-                            all_active,
-                            descendants,
-                            pgids,
-                            term_grace_seconds=grace,
-                            watchdog_settle_seconds=watchdog_settle_seconds,
-                            monotonic=monotonic,
-                            sleep=sleep,
-                        )
-                        active.clear()
                         return 1
 
                 if received_signal is not None:
@@ -960,20 +957,6 @@ def run_chunks(
                     sleep(wait_for)
 
         if received_signal is not None:
-            all_active = [active[wid] for wid in sorted(active.keys())]
-            descendants, pgids = _snapshot_worker_trees(all_active)
-            saved_descendants = descendants
-            saved_pgids = pgids
-            terminate_workers(
-                all_active,
-                descendants,
-                pgids,
-                term_grace_seconds=min(term_grace_seconds, SIGNAL_TERM_GRACE_CAP_SECONDS),
-                watchdog_settle_seconds=watchdog_settle_seconds,
-                monotonic=monotonic,
-                sleep=sleep,
-            )
-            active.clear()
             return 143
 
         total_wall = max(0.0, monotonic() - started_at)
@@ -992,8 +975,6 @@ def run_chunks(
             active.clear()
             try:
                 snap_desc, snap_pgids = _snapshot_worker_trees(cleanup_workers)
-                merged_desc: Dict[int, List[int]] = {}
-                merged_pgids: Dict[int, int] = {}
                 for w in cleanup_workers:
                     pid = w.proc.pid
                     combined = list(saved_descendants.get(pid, ()))
@@ -1002,8 +983,8 @@ def run_chunks(
                         if child not in seen:
                             seen.add(child)
                             combined.append(child)
-                    merged_desc[pid] = combined
-                    merged_pgids[pid] = saved_pgids.get(pid, snap_pgids.get(pid, pid))
+                    saved_descendants[pid] = combined
+                    saved_pgids.setdefault(pid, snap_pgids.get(pid, pid))
                 grace = (
                     min(term_grace_seconds, SIGNAL_TERM_GRACE_CAP_SECONDS)
                     if received_signal is not None
@@ -1011,8 +992,8 @@ def run_chunks(
                 )
                 terminate_workers(
                     cleanup_workers,
-                    merged_desc,
-                    merged_pgids,
+                    saved_descendants,
+                    saved_pgids,
                     term_grace_seconds=grace,
                     watchdog_settle_seconds=watchdog_settle_seconds,
                     monotonic=monotonic,
