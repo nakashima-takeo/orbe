@@ -76,6 +76,7 @@ final class TerminalScreen {
       GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE,
       to: GhosttyTerminalCursorStyle(settings.cursorStyle))
     set(GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, to: settings.cursorBlink != .steady)
+    set(GHOSTTY_TERMINAL_OPT_CURSOR_BLINK_IGNORE_MODE, to: settings.cursorBlink != .unset)
     set(GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, to: settings.imageStorageLimit)
     set(
       GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE, toText: settings.imageTemporaryDirectory)

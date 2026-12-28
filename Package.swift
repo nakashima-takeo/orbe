@@ -2,7 +2,7 @@
 import PackageDescription
 
 let ghosttyRelease =
-  "https://github.com/nakashima-takeo/ghostty/releases/download/ghosttykit-bbafa60367365b4b54f812efb6659d30a64c4d85"
+  "https://github.com/nakashima-takeo/ghostty/releases/download/ghosttykit-b452940b3eb3f8195a155a0a775efca57b0475ee"
 
 let package = Package(
   name: "Orbe",
@@ -32,12 +32,12 @@ let package = Package(
     .binaryTarget(
       name: "GhosttyKit",
       url: "\(ghosttyRelease)/GhosttyKit.zip",
-      checksum: "77c07f2c51df7f3388532ca840b7589b173a99026b3ff42c488d560e8078ec9f"
+      checksum: "04e0fa55138276a6dff7af493afdf1d0c5b916c49ff465ac1c58b7a87e138379"
     ),
     .binaryTarget(
       name: "GhosttyVt",
       url: "\(ghosttyRelease)/GhosttyVt.zip",
-      checksum: "1f6f6208c81dcb06f558287cd50be444e4943c447e6d2fb1213c55fdbbf0bd2d"
+      checksum: "ab09e280f6d4d3a5165c16b50931c9de34465b19e17fd9586c5600e31aafc0b1"
     ),
     .target(
       name: "OrbePaths",
