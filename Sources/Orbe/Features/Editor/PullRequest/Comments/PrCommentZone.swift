@@ -201,7 +201,7 @@ final class PrCommentZone: SurfaceZone {
     case .pressed(let id):
       guard let control = id.base as? PrCommentControl else { return }
       if case .link(let comment, let index) = control {
-        if let url = links[comment]?[index] { NSWorkspace.shared.open(url) }
+        if let url = links[comment]?[index] { ExternalOpener.open(url) }
         return
       }
       onPress(self, control)

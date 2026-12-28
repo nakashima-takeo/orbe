@@ -102,6 +102,41 @@ custom_rules:
     message: "環境変数の配列を直接書き換えない。テストは TestEnvironment.set で変え、アプリは Sources/Orbe/main.swift で libghostty の初期化より前に変える"
     severity: error
 
+  system_beep_seam:
+    name: "警告音は SystemBeep 経由"
+    included: ".*/(Sources|Tests)/.*\\.swift"
+    excluded: ".*/Sources/Orbe/Core/SystemBeep\\.swift"
+    regex: "\\bNSSound\\b|\\bNSBeep\\s*\\(|\\bAudioServicesPlay(?:Alert|System)Sound(?:WithCompletion)?\\b"
+    match_kinds: [identifier, typeidentifier]
+    message: "警告音には SystemBeep.ring() を使用してください"
+    severity: error
+
+  external_open_seam:
+    name: "外部の URL・ファイル・アプリ起動は境界型経由"
+    included: ".*/(Sources|Tests)/.*\\.swift"
+    excluded:
+      - ".*/Sources/Orbe/Core/ExternalOpener\\.swift"
+      - ".*/Sources/Orbe/Core/DefaultBrowser\\.swift"
+      - ".*/Sources/Orbe/Core/FinderReveal\\.swift"
+    regex: |-
+      (?x)
+      \bNSWorkspace\s*(?:=\s*)?\.\s*(?:
+          shared\b (?!\s*\.\s*(?:
+              (?:accessibilityDisplayShouldReduceMotion|frontmostApplication|notificationCenter|runningApplications|urlForApplication)\b
+            | icon\s*\(\s*forFile\s*:
+          ))
+        | init\s*\(
+      )
+      | \bNSWorkspace\s*\(\s*\)
+      | \bextension\s+(?:AppKit\s*\.\s*)?NSWorkspace\b
+      | \bLSOpen\w*\s*\(
+      | @?\bEnvironment\s*\(\s*\\\.openURL\s*\)
+      | \bLink\s*(?:\.\s*init\s*)?\(
+        (?: (?=\s*`?destination`?\s*:) | (?!\s*(?:`?\w+`?\s*:|\))) )
+    match_kinds: [attribute.builtin, attribute.id, keyword, identifier, typeidentifier]
+    message: "外部起動には ExternalOpener、既定ブラウザには DefaultBrowser、Finder での項目の選択には FinderReveal を使用してください"
+    severity: error
+
   nslog_literal_format:
     name: "NSLog の書式は補間の無い文字列リテラル"
     included: ".*/Sources/.*\\.swift"

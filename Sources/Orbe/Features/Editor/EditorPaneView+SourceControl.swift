@@ -91,7 +91,7 @@ extension EditorPaneView {
         try group.editor.openDiff(key, returnTo: .dynamic(keeping: returnList(of: key)))
       }
     } catch {
-      NSSound.beep()
+      SystemBeep.ring()
       return
     }
     diffAwaitingRow = nil
@@ -104,7 +104,7 @@ extension EditorPaneView {
     do {
       try openDiff(key)
     } catch {
-      NSSound.beep()
+      SystemBeep.ring()
       return
     }
     group.editor.selectScreen(key.kind.screen)
@@ -116,7 +116,7 @@ extension EditorPaneView {
     do {
       try showScmList(id)
     } catch {
-      NSSound.beep()
+      SystemBeep.ring()
       return
     }
     revealListRow(id)
