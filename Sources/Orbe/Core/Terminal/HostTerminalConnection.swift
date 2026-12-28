@@ -41,6 +41,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   private var readableEncoding = ScreenEncoding.vt
   private var requestsBeforeAttach: [Request]? = []
   private var kept: Data?
+  private var isKeptSent = false
   private var isShellAtPrompt = false
 
   deinit { closeSocket() }
@@ -58,13 +59,21 @@ final class HostTerminalConnection: @unchecked Sendable {
       Darwin.close(descriptor)
       throw .launchFailed(errno: E2BIG)
     }
-    connect(descriptor, sending: frames)
+    // 応答を待って送ると、その前に Orbe が落ちたときに、値の無いシェルが端末ホストに残る。
+    let keptFrames = lock.withLock {
+      isKeptSent = true
+      return kept.map { ScreenMessage.keep($0).frames } ?? []
+    }
+    connect(descriptor, sending: frames + keptFrames)
   }
 
   func open(
     _ id: TerminalID, settings: TerminalSettings, isVisible: Bool, over descriptor: Int32
   ) {
-    lock.withLock { requestsBeforeAttach = [] }
+    lock.withLock {
+      requestsBeforeAttach = []
+      isKeptSent = false
+    }
     connect(descriptor, sending: ScreenMessage.open(id).frames)
     apply(settings)
     setVisible(isVisible)
@@ -82,6 +91,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   func keep(_ value: Data) {
     lock.withLock {
       kept = value
+      isKeptSent = false
       if requestsBeforeAttach == nil { sendKept() }
     }
   }
@@ -183,7 +193,9 @@ final class HostTerminalConnection: @unchecked Sendable {
   }
 
   private func sendKept() {
-    if let kept { socket?.send(ScreenMessage.keep(kept).frames) }
+    guard let kept, !isKeptSent else { return }
+    socket?.send(ScreenMessage.keep(kept).frames)
+    isKeptSent = true
   }
 
   private func attach(in attempt: Int) -> Bool {
