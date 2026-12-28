@@ -8,6 +8,7 @@ final class HostSwapTests: OrbeTestCase {
   private static let swapAttempts = 3
   private static let swapKind: UInt8 = 14
   private static let laterKind: UInt8 = 99
+  private static let backgroundPriority: Int32 = 4
   private static let counted = TerminalID(1)
   private static let other = TerminalID(2)
   private static let count = """
@@ -132,6 +133,22 @@ final class HostSwapTests: OrbeTestCase {
     try openGate()
     pumpMain(until: { !shown.exits.isEmpty }, timeout: HostProcess.timeout, "シェルの終了が届く")
     expectEveryLineOnce(on: shown)
+  }
+
+  func testTheHostHasNoThreadThatABusyMacWouldLeaveUnscheduledAndStallTheSwap() throws {
+    let host = try startHost()
+    let requester = try requester()
+    try show(Self.other, launching: .echo).close()
+    let commit = try XCTUnwrap(requester.ghosttyCommit)
+    let version = try Fault("引き継ぎを読めない", commit, "handover", tried: [])
+      .write(to: scratch("version"))
+
+    try requestSwap(to: version, from: requester)
+
+    XCTAssertEqual(requester.refusedSwaps, 1)
+    let priorities = host.threadPriorities
+    XCTAssertGreaterThan(
+      try XCTUnwrap(priorities.min()), Self.backgroundPriority, "スレッドの優先度: \(priorities)")
   }
 
   private var socket: URL { scratch("host.sock") }
