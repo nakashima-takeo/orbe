@@ -21,6 +21,8 @@ final class HostTerminalConnection: @unchecked Sendable {
 
   private typealias Request = (ScreenEncoding) -> ScreenMessage
 
+  private static let shownDelay = DispatchTimeInterval.seconds(1)
+
   private let receiveQueue = DispatchQueue(
     label: "dev.orbe.host-terminal.receive", qos: .userInitiated)
   var onEvent: ((Event) -> Void)?
@@ -28,6 +30,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   private var isAttached = false
   private var onScreenMessage: ((HostMessage) -> Void)?
   private var awaitsScreen = false
+  private var screenRevision = 0
   private var unshownExit: ShellExit?
   private let lock = NSLock()
   private var socket: FramedConnection?
@@ -95,7 +98,10 @@ final class HostTerminalConnection: @unchecked Sendable {
   }
 
   func requestScreen(size: TerminalSize?, as encoding: ScreenEncoding? = nil) {
-    receiveQueue.async { [self] in awaitsScreen = true }
+    receiveQueue.async { [self] in
+      awaitsScreen = true
+      screenRevision += 1
+    }
     send { .requestScreen(size: size, encoding: encoding ?? $0) }
   }
 
@@ -174,6 +180,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     case .unsupported:
       if !isAttached { report(.refused(.unknown), in: attempt) }
     case .state(let state):
+      screenRevision += 1
       if let title = state.title { report(.title(title), in: attempt) }
       report(.workingDirectory(state.workingDirectory), in: attempt)
     case .title(let title): report(.title(title), in: attempt)
@@ -188,7 +195,19 @@ final class HostTerminalConnection: @unchecked Sendable {
       break
     }
     onScreenMessage?(message)
-    if case .screenEnd = message, let unshownExit { finish(with: unshownExit, in: attempt) }
+    if case .screenEnd = message {
+      confirmScreen(in: attempt)
+      if let unshownExit { finish(with: unshownExit, in: attempt) }
+    }
+  }
+
+  // 戻した直後の描画で落ちたときも、端末ホストから見て「映し終えていない」になるように待つ。
+  private func confirmScreen(in attempt: Int) {
+    let revision = screenRevision
+    receiveQueue.asyncAfter(deadline: .now() + Self.shownDelay) { [weak self] in
+      guard let self, revision == screenRevision, isCurrent(attempt) else { return }
+      send { _ in .screenShown }
+    }
   }
 
   private func receiveEnd(of attempt: Int) {
