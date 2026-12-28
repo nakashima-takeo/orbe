@@ -19,7 +19,7 @@ public final class HostLifetime: @unchecked Sendable {
   private var phase = Phase.running
   private var terminals = 0
   private var connections = 0
-  private var limit: DispatchWorkItem?
+  private var limit = 0
 
   public init(onStop: @escaping @Sendable () -> Void, onEnd: @escaping @Sendable () -> Void) {
     self.onStop = onStop
@@ -57,7 +57,7 @@ public final class HostLifetime: @unchecked Sendable {
   private func admit(_ count: ReferenceWritableKeyPath<HostLifetime, Int>) -> Bool {
     lock.withLock {
       guard phase == .running else { return false }
-      limit?.cancel()
+      cancelLimit()
       self[keyPath: count] += 1
       return true
     }
@@ -83,21 +83,25 @@ public final class HostLifetime: @unchecked Sendable {
 
   private func end() {
     phase = .ended
-    limit?.cancel()
+    cancelLimit()
     queue.async(execute: onEnd)
   }
 
   private func limitTime(to interval: DispatchTimeInterval) {
-    limit?.cancel()
-    let limit = DispatchWorkItem { [self] in expire() }
-    self.limit = limit
-    queue.asyncAfter(deadline: .now() + interval, execute: limit)
+    cancelLimit()
+    queue.asyncAfter(deadline: .now() + interval) { [weak self, limit] in self?.expire(limit) }
   }
 
-  private func expire() {
+  private func cancelLimit() {
+    limit += 1
+  }
+
+  private func expire(_ limit: Int) {
     lock.withLock {
+      // 取り消した時限も、ロックを待っている間に取り消されたときは、ここまで来る。
+      guard limit == self.limit else { return }
       switch phase {
-      case .running: if isIdle { beginStopping() }
+      case .running: beginStopping()
       case .stopping: end()
       case .ended: break
       }

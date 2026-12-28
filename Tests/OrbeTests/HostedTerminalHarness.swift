@@ -159,16 +159,15 @@ extension [HostedTerminal.Event] {
 }
 
 final class HostedShell: ShellTerminal {
+  typealias Start = (@escaping @Sendable (HostedTerminal.Event) -> Void) throws -> HostedTerminal
+
   static let size = TerminalSize(columns: 80, rows: 24, cellWidth: 8, cellHeight: 16)
 
   private(set) var terminal: HostedTerminal!
   private let events = LockedBox<[HostedTerminal.Event]>([])
 
-  init(_ launch: ShellLaunch, size: TerminalSize = HostedShell.size) throws {
-    terminal = try HostedTerminal.start(
-      launch, size: size, launchSettings: TerminalLaunchSettings(Ghostty.shared.config),
-      settings: Self.settings(.dark)
-    ) { [events] event in events.mutate { $0.append(event) } }
+  init(_ start: Start) throws {
+    terminal = try start { [events] event in events.mutate { $0.append(event) } }
   }
 
   static func settings(_ scheme: TerminalSettings.ColorScheme) -> TerminalSettings {
@@ -244,7 +243,15 @@ extension OrbeTestCase {
   }
 
   func host(_ launch: ShellLaunch, size: TerminalSize = HostedShell.size) throws -> HostedShell {
-    let shell = try HostedShell(launch, size: size)
+    try host { onEvent in
+      try HostedTerminal.start(
+        launch, size: size, launchSettings: TerminalLaunchSettings(Ghostty.shared.config),
+        settings: HostedShell.settings(.dark), onEvent: onEvent)
+    }
+  }
+
+  func host(_ start: HostedShell.Start) throws -> HostedShell {
+    let shell = try HostedShell(start)
     addTeardownBlock { [weak terminal = shell.terminal] in
       terminal?.stop()
       pumpMain(until: { !shell.exits.isEmpty }, "後片付け: シェルが終わる")

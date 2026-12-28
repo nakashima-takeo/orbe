@@ -35,17 +35,14 @@ public struct TerminalState: Equatable, Sendable {
   public var workingDirectory: String
   public var isReadingPassword: Bool
   public var isAtPrompt: Bool
-  public var snapshotFollows: Bool
 
   public init(
-    title: String?, workingDirectory: String, isReadingPassword: Bool, isAtPrompt: Bool,
-    snapshotFollows: Bool
+    title: String?, workingDirectory: String, isReadingPassword: Bool, isAtPrompt: Bool
   ) {
     self.title = title
     self.workingDirectory = workingDirectory
     self.isReadingPassword = isReadingPassword
     self.isAtPrompt = isAtPrompt
-    self.snapshotFollows = snapshotFollows
   }
 }
 

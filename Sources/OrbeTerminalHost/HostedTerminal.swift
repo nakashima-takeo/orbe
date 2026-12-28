@@ -76,7 +76,7 @@ public final class HostedTerminal: @unchecked Sendable {
     self.onEvent = onEvent
     state = TerminalState(
       title: title, workingDirectory: workingDirectory, isReadingPassword: false,
-      isAtPrompt: screen.isAtPrompt, snapshotFollows: false)
+      isAtPrompt: screen.isAtPrompt)
     process = PtyProcess(shell, queue: queue)
     screen.onEvent = { [unowned self] in handle($0) }
     queue.async { [self] in
@@ -124,12 +124,6 @@ public final class HostedTerminal: @unchecked Sendable {
 
   public func readText(scrollback: Bool, completion: @escaping @Sendable (String) -> Void) {
     queue.async { [self] in completion(screen.text(scrollback: scrollback)) }
-  }
-
-  public func copyScreen(
-    as encoding: ScreenEncoding, completion: @escaping @Sendable ([UInt8]?) -> Void
-  ) {
-    queue.async { [self] in completion(screen.encoded(as: encoding)) }
   }
 
   public func stop() {
@@ -226,8 +220,6 @@ public final class HostedTerminal: @unchecked Sendable {
     }
     guard let bytes else { return }
     requestedEncoding = nil
-    var state = state
-    state.snapshotFollows = encoding == .snapshot
     receiver?.receive(.screen(state, encoding, bytes))
     screen.onOutput = { [unowned self] in receiver?.receive(.output(Array($0))) }
   }
@@ -244,6 +236,8 @@ public final class HostedTerminal: @unchecked Sendable {
   }
 
   private func changeSize(_ size: TerminalSize) {
+    // 同じ大きさでも、ghostty は大きさを報告し、プログラムが始めた同期出力を打ち切る。
+    guard size != screen.size else { return }
     // 大きさの報告（mode 2048）は、画面のコピーの大きさを変える途中で出る。PTY の大きさが変わる前に届くと、シェルは古い大きさを読む。
     try? process.holdingWrites {
       try screen.resize(size)
@@ -341,9 +335,17 @@ extension HostedTerminal {
     }
   }
 
-  func suspend() -> Suspended {
-    queue.sync { queue.suspend() }
-    return Suspended(terminal: self)
+  // 出力の処理が期限までに終わらなければ、止めずに nil を返す。
+  func suspend(until deadline: DispatchTime) -> Suspended? {
+    let suspended = Suspended(terminal: self)
+    let suspension = DispatchWorkItem { [queue] in queue.suspend() }
+    queue.async(execute: suspension)
+    guard suspension.wait(timeout: deadline) == .success else {
+      // 期限の後に順番が来ても、queue は止まる。
+      suspension.notify(queue: .global(qos: .userInitiated)) { suspended.resume() }
+      return nil
+    }
+    return suspended
   }
 
   private func handover(

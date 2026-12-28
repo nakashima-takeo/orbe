@@ -16,7 +16,7 @@ final class HandoverContractTests: OrbeTestCase {
     "startedAtNanoseconds":1000000000,"stopping":true,\
     "size":{"columns":100,"rows":30,"cellWidth":9,"cellHeight":18},\
     "launchSettings":{"scrollbackLineLimit":1000},"settings":{"cursorStyle":"bar"},\
-    "title":"題名","titleSetByProgram":true,"workingDirectory":"/usr",\
+    "title":"題名","titleSetByProgram":true,"workingDirectory":"/usr","kept":"AP8=",\
     "reports":["e30=","/w=="],\
     "unwritten":[{"bytes":"dHlwZWQ=","reply":false},{"bytes":"G1swbg==","reply":true}],\
     "screen":{"encoding":"vt","offset":0,"length":2}},\
@@ -72,11 +72,28 @@ final class HandoverContractTests: OrbeTestCase {
     }
     for name in [
       "shellId", "startedAtNanoseconds", "stopping", "size", "launchSettings", "settings",
-      "title", "titleSetByProgram", "workingDirectory", "reports", "unwritten",
+      "title", "titleSetByProgram", "workingDirectory", "kept", "reports", "unwritten",
     ] {
       for value in [nil, Content()] {
         try expectFallback(
           changingFirstTerminal(of: published) { $0[name] = value }, of: name, in: published)
+      }
+    }
+  }
+
+  func testAHandoverWithADamagedTerminalListOrScreenIsUnreadable() throws {
+    let published = try content(of: Data(Self.handover.utf8))
+
+    XCTAssertEqual(read(published.filter { $0.key != "terminals" })?.terminals.count, 0)
+    XCTAssertNil(read(published.merging(["terminals": Content()]) { $1 }), "配列でない terminals")
+    for name in ["encoding", "offset", "length"] {
+      for value in [nil, Content()] {
+        let changed = changingFirstTerminal(of: published) { terminal in
+          var screen = terminal["screen"] as? Content ?? [:]
+          screen[name] = value
+          terminal["screen"] = screen
+        }
+        XCTAssertNil(read(changed), "screen の \(name)")
       }
     }
   }
@@ -144,7 +161,6 @@ final class HandoverContractTests: OrbeTestCase {
 
   private func contents(of handover: Handover) throws -> (content: Content, screens: Data) {
     let file = try handover.write()
-    try file.seek(toOffset: 0)
     let length = try XCTUnwrap(file.read(upToCount: 8)).enumerated()
       .reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
     let content = try content(of: XCTUnwrap(file.read(upToCount: length)))

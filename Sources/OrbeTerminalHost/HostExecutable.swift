@@ -40,8 +40,10 @@ struct HostExecutable: Sendable {
     for file in [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO] {
       posix_spawn_file_actions_addinherit_np(&actions, file)
     }
+    // FD_CLOEXEC が付いたままだと、POSIX_SPAWN_SETEXEC での引き継ぎは EBADF で失敗する。
+    let descriptorFlags = files.map { fcntl($0, F_GETFD) }
+    defer { zip(files, descriptorFlags).forEach { _ = fcntl($0, F_SETFD, $1) } }
     for file in files {
-      // FD_CLOEXEC が付いたままだと、POSIX_SPAWN_SETEXEC での引き継ぎは EBADF で失敗する。
       _ = fcntl(file, F_SETFD, 0)
       posix_spawn_file_actions_addinherit_np(&actions, file)
     }
@@ -80,6 +82,27 @@ final class ChildProcess {
   func waitForExit(until deadline: DispatchTime) -> Int32? {
     while exitStatus == nil, .now() < deadline { usleep(Self.pollInterval) }
     return exitStatus
+  }
+
+  // 書き込み側を受け継いだ孫が残ると、読み終わりは来ない。子が終わるまでに書いた分だけを読む。
+  func outputUntilExit(
+    _ output: FileHandle, upTo limit: Int, until deadline: DispatchTime
+  ) throws(HostSwap.Failure) -> (status: Int32, output: Data)? {
+    _ = fcntl(output.fileDescriptor, F_SETFL, O_NONBLOCK)
+    var received = Data()
+    var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+    while true {
+      let status = exitStatus
+      while true {
+        let count = read(output.fileDescriptor, &buffer, buffer.count)
+        guard count > 0 else { break }
+        received += buffer.prefix(count)
+        guard received.count <= limit else { throw HostSwap.Failure("the output is too long") }
+      }
+      if let status { return (status, received) }
+      guard .now() < deadline else { return nil }
+      usleep(Self.pollInterval)
+    }
   }
 
   func kill() {

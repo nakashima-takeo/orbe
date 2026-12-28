@@ -212,7 +212,7 @@ struct WireState: Codable {
   var value: TerminalState
 
   private enum CodingKeys: CodingKey {
-    case title, workingDirectory, passwordInput, atPrompt, snapshotFollows
+    case title, workingDirectory, passwordInput, atPrompt
   }
 
   init(value: TerminalState) {
@@ -225,8 +225,7 @@ struct WireState: Codable {
       title: content.value(.title, or: nil),
       workingDirectory: content.value(.workingDirectory, or: ""),
       isReadingPassword: content.value(.passwordInput, or: false),
-      isAtPrompt: content.value(.atPrompt, or: false),
-      snapshotFollows: content.value(.snapshotFollows, or: false))
+      isAtPrompt: content.value(.atPrompt, or: false))
   }
 
   func encode(to encoder: any Encoder) throws {
@@ -235,7 +234,6 @@ struct WireState: Codable {
     try content.encode(value.workingDirectory, forKey: .workingDirectory)
     try content.encode(value.isReadingPassword, forKey: .passwordInput)
     try content.encode(value.isAtPrompt, forKey: .atPrompt)
-    try content.encode(value.snapshotFollows, forKey: .snapshotFollows)
   }
 }
 

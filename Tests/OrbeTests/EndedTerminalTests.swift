@@ -12,8 +12,7 @@ final class EndedTerminalTests: OrbeTestCase {
   private static let exit = ShellExit(status: .code(0), runtime: .seconds(1))
   private static let state = HostMessage.state(
     TerminalState(
-      title: nil, workingDirectory: "/tmp", isReadingPassword: false, isAtPrompt: false,
-      snapshotFollows: false))
+      title: nil, workingDirectory: "/tmp", isReadingPassword: false, isAtPrompt: false))
 
   func testReadingATerminalThatEndedWithoutAScreenIsAnsweredAfterItsConnectionIsLost() throws {
     let host = try FakeTerminalHost()

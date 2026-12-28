@@ -109,6 +109,18 @@ extension HostedTerminalTests {
     }
   }
 
+  func testTheSameSizeIsNotReportedAgain() throws {
+    let probe = try TerminalProbe(named: "host")
+    let shell = try host(.sh("exec \(probe.command)"))
+    try probe.waitUntilReady()
+    let report = try probe.ask("\u{1b}[?2048h", typing: shell.type).reply
+    XCTAssertTrue(report.hasPrefix("\u{1b}[48;"), "前提: 大きさを報告する \(report.debugDescription)")
+
+    shell.terminal.resize(HostedShell.size)
+
+    XCTAssertEqual(try probe.ask("", typing: shell.type).reply, "\u{1b}[0n")
+  }
+
   func testASizeReportArrivesAfterTheSizeChanges() throws {
     let shell = try host(
       .python(

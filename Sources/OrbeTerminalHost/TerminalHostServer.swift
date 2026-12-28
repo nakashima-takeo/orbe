@@ -24,7 +24,7 @@ public final class TerminalHostServer: @unchecked Sendable {
 
   public func start(_ lifetime: HostLifetime, resuming handover: Handover? = nil) {
     self.lifetime = lifetime
-    if let handover { resume(handover, lifetime) }
+    let connection = handover.flatMap { resume($0, lifetime) }
     acceptors = [
       makeAcceptor(
         on: instance.listener, onConnection: { [self] in accept() },
@@ -37,10 +37,13 @@ public final class TerminalHostServer: @unchecked Sendable {
           onCancel: { [self] in instance.closeReportListener() }))
     }
     acceptors.forEach { $0.resume() }
+    // 引き継いだ接続からは、すぐに停止が届くことがある。受け付けを始める前に届くと、ソケットを消さずに終わる。
+    connection?.begin()
   }
 
   public func stop() {
     acceptors.forEach { $0.cancel() }
+    acceptors = []
     // 戻った直後にプロセスが終わることがあるので、ソケットを消し終えるまで待つ。
     openListeners.wait()
     lock.withLock { terminals }.values.forEach { $0.stop() }
@@ -121,7 +124,7 @@ public final class TerminalHostServer: @unchecked Sendable {
     }
   }
 
-  private func resume(_ handover: Handover, _ lifetime: HostLifetime) {
+  private func resume(_ handover: Handover, _ lifetime: HostLifetime) -> TerminalConnection? {
     handover.closeOnExec()
     if let limit = handover.openFileLimit { OpenFileLimit.original = limit }
     let connection = handover.connection.flatMap { descriptor in
@@ -132,7 +135,7 @@ public final class TerminalHostServer: @unchecked Sendable {
       let resumed = handover.terminals.concurrentMap { ($0.id, resume($0, lifetime)) }
       for (id, terminal) in resumed { terminals[id] = terminal }
     }
-    connection?.begin()
+    return connection
   }
 
   private func resume(_ handover: TerminalHandover, _ lifetime: HostLifetime) -> HostedTerminal? {

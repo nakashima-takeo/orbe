@@ -16,6 +16,7 @@ final class LaunchTrial {
 
   let paths: TerminalHostPaths
   private let executable: HostExecutable
+  private let identity: String?
   private let directory: TemporaryDirectory
   private let process: ChildProcess
   private let connection: FramedConnection
@@ -25,6 +26,7 @@ final class LaunchTrial {
     self.executable = executable
     directory = try TemporaryDirectory()
     paths = TerminalHostPaths(stateDirectory: directory.url)
+    identity = executable.identity
     process = try executable.start(TerminalHostLaunch(paths: paths, mode: .start))
     let greetingDeadline = deadline - Self.steadyPeriod
     do {
@@ -43,8 +45,8 @@ final class LaunchTrial {
 
   func finish() throws(HostSwap.Failure) {
     guard process.exitStatus == nil else { throw HostSwap.Failure("the new version exited") }
-    // 試してから入れ替えるまでの間に、ファイルが置き換わることがある。
-    guard let identity = greeting.executable, identity == executable.identity else {
+    // 起動する直前から入れ替えるまでの間に、ファイルが置き換わることがある。名乗りの値は、起動した後のファイルから読まれる。
+    guard let identity, greeting.executable == identity, executable.identity == identity else {
       throw HostSwap.Failure("the executable changed during the trial")
     }
     process.kill()
