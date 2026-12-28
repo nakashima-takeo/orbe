@@ -98,7 +98,8 @@ extension HarnessEffortTests {
     var result: HarnessSetModelResult?
     Task { @MainActor in result = await hub.setModel(Self.large, origin: .manual) }
     pumpMain(
-      until: { self.requests.sent.contains("session/options") }, timeout: Support.timeout)
+      until: { hub.hasRunningTurn && self.requests.sent.contains("session/options") },
+      timeout: Support.timeout, "中断できる状態")
 
     XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.model, Self.small)
     XCTAssertEqual(try savedModelAndEffort(of: hub), [Self.small, "xhigh"])
