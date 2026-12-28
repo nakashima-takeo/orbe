@@ -184,7 +184,7 @@ final class HostTerminalConnection: @unchecked Sendable {
       if !awaitsScreen { finish(with: exit, in: attempt) }
       return
     case .snapshot, .output, .passwordInput, .text, .textEnd, .listedTerminal, .terminalListEnd,
-      .swapRefused, .atPrompt:
+      .swapRefused, .atPrompt, .reports:
       break
     }
     onScreenMessage?(message)

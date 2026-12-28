@@ -96,7 +96,7 @@ final class HostScreen {
     case .exited(let exit): finish(surface, with: exit)
     case .attached: requestFirstScreen()
     case .hello, .unsupported, .refused, .title, .workingDirectory, .text, .textEnd,
-      .listedTerminal, .terminalListEnd, .swapRefused, .atPrompt:
+      .listedTerminal, .terminalListEnd, .swapRefused, .atPrompt, .reports:
       break
     }
   }

@@ -126,7 +126,7 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
       id: TerminalID(1),
       shell: RunningShell(pty: -1, pid: -1, startedAt: .now(), unwritten: []), size: screen.size,
       launchSettings: screen.launchSettings, settings: screen.settings, title: nil,
-      isTitleSetByProgram: false, workingDirectory: "/usr",
+      isTitleSetByProgram: false, workingDirectory: "/usr", reports: [],
       screen: .copied(encoding, Data(bytes)))
     let file = try Handover(
       lock: -1, listener: -1, connection: nil, openFileLimit: nil, terminals: [terminal]

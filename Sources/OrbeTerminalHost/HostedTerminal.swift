@@ -20,6 +20,7 @@ public final class HostedTerminal: @unchecked Sendable {
     case screen(TerminalState, ScreenEncoding, [UInt8])
     case output([UInt8])
     case event(Event)
+    case reports([Data])
     case replaced
   }
 
@@ -34,6 +35,7 @@ public final class HostedTerminal: @unchecked Sendable {
   private var synchronizedOutputTimeout: DispatchSourceTimer?
   private var state: TerminalState
   private var kept: Data?
+  private var reports: UnappliedReports
   private var exit: ShellExit?
   private var receiver: (any TerminalReceiver)?
   private var requestedEncoding: ScreenEncoding?
@@ -48,7 +50,7 @@ public final class HostedTerminal: @unchecked Sendable {
     let shell = try RunningShell.launch(launch, size: size)
     return HostedTerminal(
       shell: shell, screen: screen, title: nil, workingDirectory: launch.workingDirectory ?? "",
-      kept: nil, onEvent: onEvent)
+      kept: nil, reports: [], onEvent: onEvent)
   }
 
   static func resume(
@@ -60,15 +62,17 @@ public final class HostedTerminal: @unchecked Sendable {
       try (try? TerminalScreen(restoring: handover)) ?? TerminalScreen(restoring: withoutScreen)
     return HostedTerminal(
       shell: handover.shell, screen: screen, title: handover.title,
-      workingDirectory: handover.workingDirectory, kept: handover.kept, onEvent: onEvent)
+      workingDirectory: handover.workingDirectory, kept: handover.kept,
+      reports: handover.reports, onEvent: onEvent)
   }
 
   private init(
     shell: RunningShell, screen: TerminalScreen, title: String?, workingDirectory: String,
-    kept: Data?, onEvent: @escaping @Sendable (Event) -> Void
+    kept: Data?, reports: [Data], onEvent: @escaping @Sendable (Event) -> Void
   ) {
     self.screen = screen
     self.kept = kept
+    self.reports = UnappliedReports(reports)
     self.onEvent = onEvent
     state = TerminalState(
       title: title, workingDirectory: workingDirectory, isReadingPassword: false,
@@ -147,11 +151,26 @@ public final class HostedTerminal: @unchecked Sendable {
     }
   }
 
+  func addReport(_ report: Data) {
+    queue.async { [self] in
+      guard process.isRunning else { return }
+      reports.append(report)
+      deliverReports()
+    }
+  }
+
+  func removeAppliedReports(from receiver: any TerminalReceiver) {
+    queue.async { [self] in
+      if self.receiver === receiver { reports.removeOldestDelivery() }
+    }
+  }
+
   func attach(_ receiver: any TerminalReceiver) {
     queue.async { [self] in
       self.receiver?.receive(.replaced)
       startSending(to: receiver)
       receiver.receive(.state(state))
+      deliverReports()
       if let exit { receiver.receive(.event(.exited(exit))) }
     }
   }
@@ -181,9 +200,16 @@ public final class HostedTerminal: @unchecked Sendable {
 
   private func startSending(to receiver: (any TerminalReceiver)?) {
     self.receiver = receiver
+    reports.forgetDeliveries()
     screen.onOutput = nil
     requestedEncoding = nil
     changeVisibility(false)
+  }
+
+  private func deliverReports() {
+    guard let receiver else { return }
+    let undelivered = reports.deliver()
+    if !undelivered.isEmpty { receiver.receive(.reports(undelivered)) }
   }
 
   private func sendRequestedScreen() {
@@ -286,6 +312,7 @@ public final class HostedTerminal: @unchecked Sendable {
 
   private func finish(_ exit: ShellExit) {
     self.exit = exit
+    reports = UnappliedReports()
     stopCheckingPassword()
     sendRequestedScreen()
     report(.exited(exit))
@@ -327,6 +354,7 @@ extension HostedTerminal {
       id: id, shell: shell, size: screen.size, launchSettings: screen.launchSettings,
       settings: screen.settings, title: state.title,
       isTitleSetByProgram: screen.title.isSetByProgram,
-      workingDirectory: state.workingDirectory, kept: kept, screen: copy)
+      workingDirectory: state.workingDirectory, kept: kept,
+      reports: reports.all, screen: copy)
   }
 }
