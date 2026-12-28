@@ -35,7 +35,7 @@ extension Handover {
     [lock, listener] + [connection].compactMap(\.self) + terminals.map(\.shell.pty)
   }
 
-  // 入れ替えに渡すファイルは FD_CLOEXEC を外すので、渡した後も、渡せなかったときも付け直す。
+  // 入れ替えで受け取ったファイルは、FD_CLOEXEC が外れている。
   func closeOnExec() {
     descriptors.forEach { _ = fcntl($0, F_SETFD, FD_CLOEXEC) }
   }
@@ -48,6 +48,8 @@ extension Handover {
     }
     try file.write(contentsOf: Data(contents))
     for case .copied(_, let bytes) in terminals.map(\.screen) { try file.write(contentsOf: bytes) }
+    // 読む版が、今の位置から読む形でも読めるようにする。
+    try file.seek(toOffset: 0)
     return file
   }
 
