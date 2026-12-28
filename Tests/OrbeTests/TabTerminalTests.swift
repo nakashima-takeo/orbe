@@ -222,4 +222,26 @@ final class TabTerminalTests: OrbeTestCase {
 
     pumpMain(until: { tab.screenText(scrollback: false).contains("readable") }, "初期化した後の出力が読める")
   }
+
+  func testQuittingNeedsConfirmationOnlyWhileACommandIsRunning() throws {
+    try useUserConfig("wait-after-command = true")
+    let wc = try openWindow()
+    let ended = try openTab(command: "/usr/bin/true", in: wc)
+    pumpMain(
+      until: { ended.screenText(scrollback: false).contains("Press any key") },
+      timeout: ControlProcess.tabSettleTimeout, "前提: コマンドが終了した端末が残っている")
+    let shell = try openShell(in: wc)
+    try run(#"PS1=$(printf '\033]133;A\007ready> \033]133;B\007')"#, inTab: shell.id, of: wc)
+    pumpMain(until: { lastLine(of: shell) == "ready>" }, "前提: プロンプトの印が付く")
+
+    XCTAssertFalse(wc.terminals.needsConfirmQuit, "プロンプト待ちのシェルと、コマンドが終了した端末だけがある")
+
+    try run(#"printf '\033]133;C\007running\n'; read _"#, inTab: shell.id, of: wc)
+    pumpMain(until: { lastLine(of: shell) == "running" }, "前提: コマンドが動く")
+    XCTAssertTrue(wc.terminals.needsConfirmQuit, "コマンドが動いている")
+
+    try run("", inTab: shell.id, of: wc)
+    pumpMain(until: { lastLine(of: shell) == "ready>" }, "前提: プロンプトへ戻る")
+    XCTAssertFalse(wc.terminals.needsConfirmQuit, "コマンドが終わり、プロンプトへ戻っている")
+  }
 }
