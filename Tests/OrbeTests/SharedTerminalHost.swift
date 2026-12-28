@@ -8,10 +8,14 @@ enum SharedTerminalHost {
     weak var terminals: HostTerminals?
   }
 
-  private static let host = Result { try TestTerminalHost(at: TestScratch.root) }
+  // 止めると、後のテストは端末を起動できない。止めた側も、相手であるテストのプロセスを強制終了する。
+  private static let host = Result {
+    try TestTerminalHost(
+      at: TestScratch.root,
+      onStop: { fatalError("すべてのテストで共有する端末ホストを止めた。止める動きは、代役の端末か、テストごとの端末ホストで確かめる") })
+  }
   private nonisolated(unsafe) static var made: [WeakTerminals] = []
 
-  // stopAll() は呼ばない。端末ホストを強制終了する処理が、テストのプロセスを終わらせる。
   static func makeTerminals() -> HostTerminals {
     if case .failure(let error) = host { fatalError("テスト用の端末ホストを始められない: \(error)") }
     let paths = TerminalHostPaths(stateDirectory: TestScratch.root)

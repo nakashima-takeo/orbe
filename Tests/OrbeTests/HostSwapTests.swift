@@ -41,6 +41,7 @@ final class HostSwapTests: OrbeTestCase {
     let requester = try requester()
     let input = Array((0..<50_000).map { "\($0)\n" }.joined().utf8)
     let saved = scratch("input")
+    let kept = Data("kept".utf8)
     let shells = [
       try show(Self.counted, launching: .python(Self.count, gate.path)),
       try show(
@@ -50,11 +51,12 @@ final class HostSwapTests: OrbeTestCase {
     let launched = SuspendingClock.now
     shells[0].waitForText("n0;")
     shells[1].waitForText("ready")
+    shells[0].send(.keep(kept))
     shells[1].send(.input(input))
-    shells[1].send(Frame(kind: Self.laterKind, payload: []))
+    shells.forEach { $0.send(Frame(kind: Self.laterKind, payload: [])) }
     pumpMain(
-      until: { !shells[1].unsupportedKinds.isEmpty }, timeout: HostProcess.timeout,
-      "入力が端末ホストに届く")
+      until: { shells.allSatisfy { !$0.unsupportedKinds.isEmpty } }, timeout: HostProcess.timeout,
+      "預ける値と入力が端末ホストに届く")
     shells.forEach { $0.close() }
 
     for version in [later, current] {
@@ -70,6 +72,7 @@ final class HostSwapTests: OrbeTestCase {
     defer { close(lock) }
     let isLocked = flock(lock, LOCK_EX | LOCK_NB) == -1 && errno == EWOULDBLOCK
     XCTAssertTrue(isLocked, "入れ替わった端末ホストが、ロックを手放した")
+    XCTAssertEqual(requester.runningTerminals().map(\.kept), [kept, nil], "画面側から預かった値")
     try show(TerminalID(3), launching: .sh("echo \"limit $(ulimit -n);\"; read line"))
       .waitForText("limit \(HostProcess.openFileLimit);")
 
