@@ -128,7 +128,8 @@ extension HarnessTerminationAndCloseGateTests {
       return false
     }
     XCTAssertEqual(
-      delegate.handleShouldTerminate(windowController: wc, jobRunner: runner), .terminateCancel)
+      delegate.handleShouldTerminate(for: .quit, windowController: wc, jobRunner: runner),
+      .terminateCancel)
     XCTAssertEqual(asked, [[.job]])
 
     wc.closeWorkspace(index, origin: .gesture)

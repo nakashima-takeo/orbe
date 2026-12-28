@@ -303,6 +303,6 @@ extension AppDelegate {
   func handleShouldTerminate(
     windowController: WindowController?
   ) -> NSApplication.TerminateReply {
-    handleShouldTerminate(windowController: windowController, jobRunner: nil)
+    handleShouldTerminate(for: .quit, windowController: windowController, jobRunner: nil)
   }
 }

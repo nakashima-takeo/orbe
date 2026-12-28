@@ -44,12 +44,14 @@ extension JobRunnerTests {
     delegate.replyToShouldTerminate = { _ in isRunningAtReply.append(kill(command, 0) == 0) }
 
     XCTAssertEqual(
-      delegate.handleShouldTerminate(windowController: nil, jobRunner: runner), .terminateCancel)
+      delegate.handleShouldTerminate(for: .quit, windowController: nil, jobRunner: runner),
+      .terminateCancel)
     XCTAssertFalse(try stored(id).cancelRequested, "取り消したのに、ジョブを止めている")
 
     isConfirmed = true
     XCTAssertEqual(
-      delegate.handleShouldTerminate(windowController: nil, jobRunner: runner), .terminateLater)
+      delegate.handleShouldTerminate(for: .quit, windowController: nil, jobRunner: runner),
+      .terminateLater)
     pumpMain(until: { !isRunningAtReply.isEmpty }, "終了が確定しない")
 
     XCTAssertEqual(isRunningAtReply, [false], "コマンドが止まる前に終了を確定している")
@@ -72,7 +74,8 @@ extension JobRunnerTests {
     let began = clock.timerNow
 
     XCTAssertEqual(
-      delegate.handleShouldTerminate(windowController: nil, jobRunner: runner), .terminateLater)
+      delegate.handleShouldTerminate(for: .quit, windowController: nil, jobRunner: runner),
+      .terminateLater)
     try pass(JobCommand.grace.kill, "SIGKILL までの時間")
     pumpMain(until: { !isRunningAtReply.isEmpty }, "終了が確定しない")
 
