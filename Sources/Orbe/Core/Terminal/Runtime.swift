@@ -45,6 +45,10 @@ final class Ghostty {
       else {
         return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED
       }
+      // 中クリックの貼り付けは、打鍵と違って待たせない。画面が戻る前に渡すと、複数行が 1 行ずつ実行される。
+      guard GhosttySurface.from(userdata).inputHandling == .pass else {
+        return GHOSTTY_CLIPBOARD_READ_UNAVAILABLE
+      }
       let wantsText = (0..<mimesLen).contains { i in
         mimes?[i].map { strcmp($0, "text/plain") == 0 } ?? false
       }
