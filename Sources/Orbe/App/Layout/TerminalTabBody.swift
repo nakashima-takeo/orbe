@@ -9,6 +9,7 @@ final class TerminalTabBody {
 
   var onPwdChange: (() -> Void)?
   var onAgentStateChange: (() -> Void)?
+  var onAgentNeedsAttention: (() -> Void)?
   var onIdentityTransition: ((WorkspaceTab.IdentityTransition) -> Void)?
 
   private(set) var agentSlot: AgentSlot = .none {
@@ -70,42 +71,19 @@ final class TerminalTabBody {
     OrbeRuntimeEnv.inject(into: &surface.initialEnv, tabId: tabId)
   }
 
-  @discardableResult
-  func applyReport(_ report: AgentHookReport, now: Date = Date()) -> Bool {
+  func applyReport(_ report: AgentHookReport, now: Date = Date()) {
     let before = identity(of: agentSlot)
-    var changed = false
-    switch agentSlot {
-    case .dormant:
-      break
-    case .live where report.state == "clear":
-      agentSlot = .none
-      changed = true
-    case .none where report.state == "clear":
-      break
-    case .none, .live:
-      let session =
-        agentSlot.session?.updated(command: report.agent, sessionId: report.sessionId)
-        ?? AgentSession(command: report.agent, sessionId: report.sessionId)
-      if let prior = agentReport, prior.state == report.state {
-        let keep = report.message?.source != "tool" && prior.message?.source == "tool"
-        agentSlot = .live(
-          session: session,
-          report: AgentReport(
-            state: report.state, message: keep ? prior.message : report.message,
-            stateChangedAt: prior.stateChangedAt))
-      } else {
-        agentSlot = .live(
-          session: session,
-          report: AgentReport(state: report.state, message: report.message, stateChangedAt: now))
-        changed = true
-      }
-    }
+    let hasChangedState = agentSlot.apply(report, at: now)
     let after = identity(of: agentSlot)
     if let before, before != after {
       onIdentityTransition?(.closed(before, origin: .agent, reason: report.reason))
     }
     if let after, before != after { onIdentityTransition?(.opened(after)) }
-    return changed
+    if hasChangedState { requestAttentionIfNeeded() }
+  }
+
+  private func requestAttentionIfNeeded() {
+    if agentState == "waiting" || agentState == "done" { onAgentNeedsAttention?() }
   }
 
   func recordDetached(origin: TabCloseOrigin) {

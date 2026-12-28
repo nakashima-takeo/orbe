@@ -73,26 +73,17 @@ final class TerminalTabIdentityTests: OrbeTestCase {
         cwd: "/tmp", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: nil),
       resumeSpawn: { _ in nil })
     let log = recording(tab)
-    XCTAssertFalse(
-      tab.terminalBody!.applyReport(
-        AgentHookReport(agent: "claude", state: "idle", sessionId: "s-9")))
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-9"))
     XCTAssertEqual(log(), [], "未消費チケット宛の報告は破棄＝同一性も動かない")
     XCTAssertTrue(tab.terminalBody!.isDormant)
   }
 
   func testReturnValueIsTheRealStateChange() {
-    let tab = WorkspaceTab.alone(cwd: "/tmp")
-    XCTAssertTrue(
-      tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "working")))
-    XCTAssertFalse(
-      tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "working")),
-      "同値の連続報告は実変化でない")
-    XCTAssertTrue(
-      tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "done")))
-    XCTAssertTrue(
-      tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "clear")))
-    XCTAssertFalse(
-      tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "clear")))
+    var slot = AgentSlot.none
+    let changes = ["working", "working", "done", "clear", "clear"].map { state in
+      slot.apply(AgentHookReport(agent: "claude", state: state), at: Date())
+    }
+    XCTAssertEqual(changes, [true, false, true, true, false], "同値の連続報告は実変化でない")
   }
 
   func testWakingResolvedTicketOpens() {

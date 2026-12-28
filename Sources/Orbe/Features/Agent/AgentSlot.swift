@@ -23,6 +23,32 @@ extension AgentSlot {
     if case .dormant = self { return true }
     return false
   }
+
+  mutating func apply(_ hookReport: AgentHookReport, at date: Date) -> Bool {
+    if isDormant { return false }
+    if hookReport.state == "clear" {
+      let hadAgent = self != .none
+      self = .none
+      return hadAgent
+    }
+    let session =
+      session?.updated(command: hookReport.agent, sessionId: hookReport.sessionId)
+      ?? AgentSession(command: hookReport.agent, sessionId: hookReport.sessionId)
+    guard let prior = report, prior.state == hookReport.state else {
+      self = .live(
+        session: session,
+        report: AgentReport(
+          state: hookReport.state, message: hookReport.message, stateChangedAt: date))
+      return true
+    }
+    let keepsMessage = hookReport.message?.source != "tool" && prior.message?.source == "tool"
+    self = .live(
+      session: session,
+      report: AgentReport(
+        state: prior.state, message: keepsMessage ? prior.message : hookReport.message,
+        stateChangedAt: prior.stateChangedAt))
+    return false
+  }
 }
 
 struct AgentHookReport: Equatable {
