@@ -59,7 +59,7 @@ extension HarnessEffortTests {
       [
         Self.large: HarnessEffortCandidates(
           options: [HarnessEffortOption(value: "medium", detail: nil)], recommended: "medium")
-      ], for: .codex)
+      ], for: .codex, startedAt: .now)
     struct Case {
       let kind: HarnessAgentKind
       var arguments: [String] = []

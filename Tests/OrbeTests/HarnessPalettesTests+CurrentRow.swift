@@ -100,7 +100,8 @@ extension HarnessPalettesTests {
     let removeCandidate: (HarnessEffortScene) -> Void = {
       let remaining = HarnessEffortScene.claudeEfforts.filter { $0.value != "max" }
       $0.catalog.recordFetched(
-        ["opus": HarnessEffortCandidates(options: remaining, recommended: "medium")], for: .claude)
+        ["opus": HarnessEffortCandidates(options: remaining, recommended: "medium")], for: .claude,
+        startedAt: .now)
     }
     let replaceModel: (HarnessEffortScene) -> Void = {
       $0.report(model: "sonnet", effort: "medium")

@@ -142,7 +142,7 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     XCTAssertEqual(runtime.modelProbeStore.status(for: .codex), .idle)
   }
 
-  func testAgyAuthoritativeCacheIsNotReplacedByCLIModels() throws {
+  func testForcedAgyFetchUpdatesEffortsButKeepsTheAuthoritativeModels() throws {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }
     let approx = choice("", ["gemini-3-pro", "gemini-3-flash"])
@@ -150,9 +150,15 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     XCTAssertEqual(try value(fetch(runtime, .agy, force: true)), .fetched(approx))
 
     let authoritative = choice("gemini-3-pro", ["gemini-3-pro"])
+    let efforts = HarnessEffortCandidates(
+      options: [HarnessEffortOption(value: "high", detail: nil)], recommended: nil, isFetched: true)
+    provider.outcomes.set([
+      .agy: .fetched(choice: approx, origin: .cliModels, efforts: ["gemini-3-pro": efforts])
+    ])
     runtime.hubRegistry.commitModelCache(kind: .agy, choice: authoritative, origin: .acp)
     XCTAssertEqual(try value(fetch(runtime, .agy, force: true)), .preservedAuthoritative)
-    XCTAssertEqual(provider.calls.get().count, 1, "正本があれば agy models を起動しない")
+    XCTAssertEqual(provider.calls.get().count, 2)
+    XCTAssertEqual(runtime.effortCatalog.candidates(for: .agy, model: "gemini-3-pro"), efforts)
     XCTAssertEqual(
       runtime.hubRegistry.commitModelCache(kind: .agy, choice: approx, origin: .cliModels),
       .preservedAuthoritative)

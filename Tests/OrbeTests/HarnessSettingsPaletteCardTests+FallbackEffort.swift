@@ -60,7 +60,7 @@ extension HarnessSettingsPaletteCardTests {
       [
         "claude-opus-4-6": efforts, "claude-sonnet-4-6": efforts, "claude-sonnet-4-5": efforts,
         "claude-haiku-4-5": HarnessEffortCandidates(options: [], recommended: nil),
-      ], for: .claude)
+      ], for: .claude, startedAt: .now)
     let options = DesignSceneFixtures.harnessCatalogOptions([
       "claude-opus-4-6", "claude-sonnet-4-6", "claude-sonnet-4-5", "claude-haiku-4-5",
     ])

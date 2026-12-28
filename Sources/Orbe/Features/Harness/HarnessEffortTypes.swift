@@ -8,6 +8,12 @@ extension [HarnessEffortOption] {
     first { $0.value == value }
   }
 
+  func fillingDetails(from other: Self) -> Self {
+    map {
+      HarnessEffortOption(value: $0.value, detail: $0.detail ?? other.option($0.value)?.detail)
+    }
+  }
+
   func including(_ value: String?) -> Self {
     guard let value, option(value) == nil else { return self }
     return self + [HarnessEffortOption(value: value, detail: nil)]
@@ -60,5 +66,7 @@ struct HarnessEffortChoice: Equatable, Sendable {
 
 enum HarnessEffortObservation: Equatable, Sendable {
   case opened(kind: HarnessAgentKind, effort: String?)
-  case reported(kind: HarnessAgentKind, model: String, effort: HarnessReportedEffort?)
+  case reported(
+    kind: HarnessAgentKind, model: String, effort: HarnessReportedEffort?,
+    connectedAt: ContinuousClock.Instant)
 }

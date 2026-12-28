@@ -17,6 +17,7 @@ final class HarnessACPConnection: @unchecked Sendable {
   let process: HarnessProcess
   let kind: HarnessAgentKind
   let cwd: String
+  let startedAt: ContinuousClock.Instant
   private(set) var info = HarnessACPConnectionInfo(
     name: "",
     version: "",
@@ -49,7 +50,8 @@ final class HarnessACPConnection: @unchecked Sendable {
     deliveryQueue: DispatchQueue,
     events: HarnessACPEvents,
     process: HarnessProcess,
-    options: HarnessACPStartOptions
+    options: HarnessACPStartOptions,
+    startedAt: ContinuousClock.Instant
   ) {
     self.ioQueue = ioQueue
     self.deliveryQueue = deliveryQueue
@@ -57,6 +59,7 @@ final class HarnessACPConnection: @unchecked Sendable {
     self.process = process
     self.kind = options.kind
     self.cwd = options.cwd
+    self.startedAt = startedAt
   }
 
   static func start(
@@ -77,13 +80,15 @@ final class HarnessACPConnection: @unchecked Sendable {
         options.processRecorder?.environment ?? [:]
       ) { $1 }
     )
+    let startedAt = ContinuousClock.now
     let process = try HarnessProcess.launch(spec, queue: ioQueue)
     let conn = HarnessACPConnection(
       ioQueue: ioQueue,
       deliveryQueue: delivery,
       events: events,
       process: process,
-      options: options
+      options: options,
+      startedAt: startedAt
     )
     process.start(
       onLine: { [weak conn] line in conn?.handleLine(line) },
@@ -303,7 +308,9 @@ final class HarnessACPConnection: @unchecked Sendable {
       established = true
     }
   }
+}
 
+extension HarnessACPConnection {
   private static func modelOption(
     from options: [HarnessACPConfigOption]
   ) -> HarnessACPConfigOption? {

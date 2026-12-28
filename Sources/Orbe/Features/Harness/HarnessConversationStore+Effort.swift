@@ -1,6 +1,7 @@
 import Foundation
 
 extension HarnessConversationStore {
+  @discardableResult
   func saveEffortCandidates(
     _ candidates: [String: HarnessEffortCandidates], kind: HarnessAgentKind, at now: Date = Date()
   ) -> Bool {

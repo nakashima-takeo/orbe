@@ -18,7 +18,7 @@ extension HarnessPalettesTests {
       [
         "fake-large": HarnessEffortCandidates(
           options: HarnessEffortScene.claudeEfforts, recommended: "medium")
-      ], for: .claude)
+      ], for: .claude, startedAt: .now)
     wc.showHarnessModelPalette(for: env.tab)
     let palette = try XCTUnwrap(wc.model.harnessModelPalette)
     let search = try awaitSearchField(in: env)
@@ -195,7 +195,8 @@ extension HarnessPalettesTests {
           id: "effort", name: "effort", category: "thought_level", currentValue: "high",
           options: ["low", "medium", "high"].map { HarnessACPSelectOption(value: $0, name: $0) })
       ])
-      scene.catalog.record(.reported(kind: .claude, model: "fable", effort: effort))
+      scene.catalog.record(
+        .reported(kind: .claude, model: "fable", effort: effort, connectedAt: .now))
       scene.report(model: "fable", effort: "high")
       let fetched = HarnessEffortCandidates(
         options: HarnessEffortScene.claudeEfforts, recommended: "medium")
