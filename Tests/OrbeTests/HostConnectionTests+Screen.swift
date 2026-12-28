@@ -91,8 +91,9 @@ extension HostConnectionTests {
   func testAScreenIsNotShiftedByTheSizeItIsShownIn() throws {
     let host = try startTerminalHost()
     for commit in [TerminalSettings.ghosttyCommit, Self.otherCommit] {
-      for isResizedWhileWaiting in [false, true] {
-        let name = "\(commit ?? "") 画面を待つ間の大きさの変更:\(isResizedWhileWaiting)"
+      for (awaitsSize, isResizedWhileWaiting) in [(true, false), (true, true), (false, true)] {
+        let name =
+          "\(commit ?? "") 大きさを待つ:\(awaitsSize) 画面を待つ間の大きさの変更:\(isResizedWhileWaiting)"
         let id = host.newID()
         let first = connectedScreen(try host.connect())
         try first.launch(
@@ -108,7 +109,8 @@ extension HostConnectionTests {
         screen.open(id)
         pumpMain(until: { !screen.events.isEmpty }, name)
         if isResizedWhileWaiting { relay.hold() }
-        try screen.show()
+        try screen.startSurface(awaitsSize: awaitsSize)
+        if awaitsSize { screen.resize() }
         if isResizedWhileWaiting {
           pumpMain(until: { relay.requests.last?.isScreenRequest == true }, "\(name): 画面を求める")
           screen.resize(width: 1000, height: 700)
@@ -265,6 +267,31 @@ extension HostConnectionTests {
     screen.close()
 
     pumpMain(until: { surface == nil }, "surface が解放される")
+  }
+
+  func testClearingAndResettingTheScreenAlsoChangeTheCopyInTheHost() throws {
+    let host = try startTerminalHost()
+    let screen = connectedScreen(try host.connect())
+    try screen.launch(
+      .sh(
+        """
+        stty -echo; for i in $(seq 100); do echo "行 $i"; done; printf '\033(0'
+        while read line; do echo "$line"; done
+        """), as: host.newID())
+    try screen.show()
+    screen.waitForText("行 100")
+    let texts = [true, false].map(screen.textInHost)
+    XCTAssertEqual(texts.map { $0.contains("行 1\n") }, [true, false], "履歴を含むときと、含まないとき")
+
+    screen.surface?.performBinding("clear_screen")
+    pumpMain(until: { !screen.textInHost(scrollback: true).contains("行") }, "履歴ごと消える")
+
+    screen.type("a\n")
+    pumpMain(until: { screen.textInHost(scrollback: true).contains("▒") }, "前提: 文字が罫線素片に化ける")
+    screen.surface?.performBinding("reset")
+    pumpMain(until: { !screen.textInHost(scrollback: true).contains("▒") }, "リセットで消える")
+    screen.type("a\n")
+    pumpMain(until: { screen.textInHost(scrollback: true).contains("a") }, "リセットした後の出力が読める")
   }
 
   func testReopeningChangesTheTerminalOnlyWhenTheSettingsDiffer() throws {
