@@ -50,7 +50,7 @@ tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タ�
 - `waiting` / `done` は表示用の文言と**その出所**も stdin から取り出して載せる（`waiting` は permission 通知の文言〔出所は通知〕、無ければ待っているツールの先頭質問文〔出所はツール。claude の AskUserQuestion・agy の ask_question のどちらの payload の形からも取る〕。`done` は最終アシスタント応答〔出所はツール〕）。出所は**どの payload フィールドから取ったか**そのもので、別途の判定を持たない。C0 制御文字（改行・タブ以外）を落とし、trim して空なら載せず、長文は切って[報告の大きさの上限](../terminal/host-connection.md#受け口)に収める——文言は `orb agent prompt` の stdout として端末へそのまま流れるので、入口で無害化する。当該フィールドを持たない CLI は自然に文言なし。
 - SessionEnd 相当の hook が終了理由（claude の `reason`: `clear` / `logout` / `prompt_input_exit` / `other` 等）を渡す CLI では、それを文言と同じ無害化（C0 制御文字除去・trim・長さ上限）を通して報告の `reason` に載せる。持たない CLI は自然に無し。
 - 報告を書き終えたら、端末ホストが受け取って接続を閉じるのを待つ——次の hook の報告やシェルの終了より先に、受け取られるようにするため。待つのは、つなぎ始めてから 0.5 秒まで。CLI が hook を打ち切るまでの時間が、最短で 1 秒（[plugin-package](plugin-package.md#hook-の打ち切り)）のため。待つのをやめても、書き終えた報告は、端末ホストが受け取れるようになったときに読まれる。待つのは端末ホストが受け取るまでで、Orbe が反映するまでではない。hook が終わった時点では、タブの状態がまだ変わっていないことがある。終了コードは報告の成否によらず 0。
-- Orbe を更新した直後の最初の 1 回は、1 秒で[打ち切る](plugin-package.md#hook-の打ち切り) hook（codex の中断）の報告が失われることがある。
+- Orbe を更新した直後の最初の 1 回は、短い時間で[打ち切られる](plugin-package.md#hook-の打ち切り) hook（claude の会話の終わり、codex の中断）の報告が失われることがある。
 
 ## 状態の保持と reset
 
