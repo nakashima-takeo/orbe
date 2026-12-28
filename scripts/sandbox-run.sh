@@ -31,32 +31,8 @@ usage() {
   exit 2
 }
 
-# 隔離インスタンスの control.sock へ JSON-RPC を 1 本投げ、result を JSON で stdout に出す。
-# 応答の改行まで受信してから閉じる（ControlServer はクライアント側 EOF で接続を閉じるため、送信側が先に閉じると応答が取れない）。
 rpc_call() {
-  local sock="$1" method="$2" params="${3:-"{}"}" timeout="${4:-5}"
-  python3 - "$sock" "$method" "$params" "$timeout" <<'PY'
-import json
-import socket
-import sys
-
-sock_path, method, params, timeout = sys.argv[1], sys.argv[2], json.loads(sys.argv[3]), float(sys.argv[4])
-request = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
-with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-    sock.settimeout(timeout)
-    sock.connect(sock_path)
-    sock.sendall((json.dumps(request) + "\n").encode())
-    with sock.makefile("rb") as stream:
-        line = stream.readline()
-if not line.endswith(b"\n"):
-    sys.exit("control.sock: 応答の改行前に切断された")
-response = json.loads(line)
-if response.get("id") != request["id"]:
-    sys.exit("control.sock: 応答の id が一致しない")
-if "error" in response:
-    sys.exit(json.dumps(response["error"], ensure_ascii=False))
-print(json.dumps(response.get("result"), ensure_ascii=False))
-PY
+  python3 "$ROOT/scripts/control_rpc.py" "$1" "$2" "${3:-"{}"}" "${4:-5}"
 }
 
 # 渡された .app を、別 identity のアプリ（Orbe Sandbox）としてコピーする。
