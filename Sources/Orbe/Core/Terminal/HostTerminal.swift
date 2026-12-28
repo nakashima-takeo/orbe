@@ -16,8 +16,6 @@ final class HostTerminal: TabTerminal {
     case closed
   }
 
-  private static let noticeDelay = DispatchTimeInterval.seconds(1)
-
   var onEvent: ((TerminalEvent) -> Void)?
   var onStatusChange: (() -> Void)?
   private(set) var status = TerminalStatus.available
@@ -29,9 +27,7 @@ final class HostTerminal: TabTerminal {
   private var screen: HostScreen?
   private var surface: GhosttySurface?
   private var needsScreen = false
-  private var wasCut = false
-  private var unavailableSince: DispatchTime?
-  private var requestedAt: DispatchTime?
+  private var wait = HostWait()
   private var textRequests: [(scrollback: Bool, completion: (String) -> Void)] = []
 
   init(_ id: TerminalID, in terminals: HostTerminals) {
@@ -230,14 +226,14 @@ final class HostTerminal: TabTerminal {
   }
 
   private func awaitResponse() {
-    requestedAt = .now()
+    wait.requestedAt = .now()
     updateStatusLater(after: terminals.responseLimit)
   }
 
   private func enter(_ next: Stage) {
     stage = next
     switch next {
-    case .awaitingHost, .detached: requestedAt = nil
+    case .awaitingHost, .detached: wait.requestedAt = nil
     case .launching, .reattaching: awaitResponse()
     default: break
     }
@@ -289,7 +285,7 @@ final class HostTerminal: TabTerminal {
       terminals.onLost?(false)
     case (.refused(let refusal), _): enter(.launchFailed(.rejected(reason: refusal.reason)))
     case (.disconnected, _):
-      if case .running = stage { wasCut = true }
+      if case .running = stage { wait.wasCut = true }
       needsScreen = true
       enter(.detached)
       terminals.retryLater { [weak self] in self?.connect() }
@@ -372,25 +368,18 @@ extension HostTerminal {
   }
 
   private var statusWhileWaiting: TerminalStatus {
-    if isOverdue(requestedAt, terminals.responseLimit) { return notResponding }
-    guard isOverdue(unavailableSince, Self.noticeDelay) else { return .available }
-    return wasCut ? .disconnected : .preparing
+    wait.isUnanswered(after: terminals.responseLimit) ? notResponding : wait.status
   }
 
   private var notResponding: TerminalStatus {
     .notResponding(hasRunningShells: terminals.hasRunningShells)
   }
 
-  private func isOverdue(_ start: DispatchTime?, _ limit: DispatchTimeInterval) -> Bool {
-    start.map { .now() >= $0 + limit } ?? false
-  }
-
   private func trackWaiting() {
     if !isWaiting {
-      (unavailableSince, requestedAt, wasCut) = (nil, nil, false)
-    } else if unavailableSince == nil {
-      unavailableSince = .now()
-      updateStatusLater(after: Self.noticeDelay)
+      wait = HostWait()
+    } else if wait.begin() {
+      updateStatusLater(after: HostWait.noticeDelay)
     }
   }
 }
