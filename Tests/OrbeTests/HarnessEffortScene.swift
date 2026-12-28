@@ -115,7 +115,7 @@ final class HarnessEffortScene {
   }
 
   func makeConversationPalette(
-    blocker: HarnessEffortChangeBlocker? = nil,
+    blocker: @escaping @autoclosure () -> HarnessEffortChangeBlocker? = nil,
     applyEffort: HarnessTargetApply<String, HarnessSetEffortResult> = .sync { _ in .changed }
   ) -> HarnessEffortPaletteModel {
     HarnessEffortPaletteModel(
@@ -126,7 +126,7 @@ final class HarnessEffortScene {
           let candidates = catalog.candidates(for: root.kind, model: model)
           return HarnessEffortTargetState(
             kind: root.kind, model: model, current: root.effort, options: candidates?.options,
-            recommended: candidates?.recommended, blocker: blocker)
+            recommended: candidates?.recommended, blocker: blocker())
         },
         applyEffort: applyEffort, efforts: efforts),
       localization: LocalizationStore(language: .ja))!

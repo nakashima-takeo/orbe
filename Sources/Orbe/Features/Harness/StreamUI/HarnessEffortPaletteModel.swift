@@ -114,6 +114,7 @@ final class HarnessEffortPaletteModel {
         let result = await apply(value)
         guard let self else { return }
         self.isSubmitting = false
+        if case .rejected = result { self.selection.restore(value) }
         self.applyResult(result)
       }
     }

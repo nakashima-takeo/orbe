@@ -242,7 +242,7 @@ final class HarnessModelPaletteModel {
   func applyExternalResult(_ result: HarnessModelTargetResult) {
     switch result {
     case .switched, .kept:
-      onDismiss?()
+      if effortEditor == nil { onDismiss?() }
     case .rejected(let reason):
       lastError = HarnessTextSanitizer.sanitizeErrorMessage(
         reason, fallback: localization.string(.harnessModelPaletteErrorFallback))
@@ -261,9 +261,10 @@ final class HarnessModelPaletteModel {
           quotasByKind: quotasByKind, now: target.previewNow ?? Date())),
       localization: localization)
     let selectable = selectableRows
-    let firstAuto = selectable.first(where: \.isAutoSelectable)?.id
+    let confirmableAuto = selectable.first { $0.isEnabled && $0.isAutoSelectable }?.id
+    let firstAuto = confirmableAuto ?? selectable.first(where: \.isAutoSelectable)?.id
     let restingSelection =
-      selectable.first(where: \.isCurrent)?.id ?? (target.isDraft ? nil : firstAuto)
+      selectable.first(where: \.isCurrent)?.id ?? (target.isDraft ? nil : confirmableAuto)
     switch mode {
     case .initial:
       selection.value = restingSelection

@@ -21,6 +21,7 @@ extension HarnessModelPaletteModel {
   }
 
   func tapEfforts(of rowId: String) {
+    guard !isSubmitting else { return }
     selection.value = rowId
     openEfforts()
   }
@@ -28,6 +29,7 @@ extension HarnessModelPaletteModel {
   func closeEfforts() {
     guard effortEditor != nil else { return }
     effortEditor = nil
+    modality = .keyboard
     focus()
   }
 

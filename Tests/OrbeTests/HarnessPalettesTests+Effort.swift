@@ -87,6 +87,29 @@ extension HarnessPalettesTests {
     XCTAssertEqual(applied.count, 2)
   }
 
+  func testEffortRefusedByTheCLIStaysSelected() throws {
+    let scene = try HarnessEffortScene()
+    var blocker: HarnessEffortChangeBlocker?
+    var applied: [String] = []
+    weak var opened: HarnessEffortPaletteModel?
+    let palette = scene.makeConversationPalette(
+      blocker: blocker,
+      applyEffort: .async {
+        applied.append($0)
+        blocker = .effortChanging
+        opened?.sync()
+        blocker = nil
+        return .rejected("CLI が拒否")
+      })
+    opened = palette
+    palette.tap(try XCTUnwrap(palette.content.rows.first { $0.value == "low" }).id)
+    pumpMain(until: { palette.statusBand == .failure("CLI が拒否") }, "拒否の表示")
+
+    palette.activate()
+    pumpMain(until: { applied.count == 2 && !palette.isSubmitting }, "再送信")
+    XCTAssertEqual(applied, ["low", "low"])
+  }
+
   func testEffortListsFetchTheRecommendationOfAModelKnownOnlyFromTheConnection() throws {
     func makeScene() throws -> HarnessEffortScene {
       let scene = try HarnessEffortScene()
@@ -120,6 +143,67 @@ extension HarnessPalettesTests {
     verify("既定の effort") { models.effortEditor?.content }
     let conversation = try makeScene().makeConversationPalette()
     verify("この会話の effort") { conversation.content }
+  }
+
+  func testAutomaticSelectionPrefersRowsThatCanBeConfirmed() throws {
+    let scene = try HarnessEffortScene()
+    let haiku = "claude-haiku-4-5-20251001"
+    scene.state = HarnessModelTargetState(
+      currentKind: .claude, currentModel: haiku, modelSwitchBlocker: .turnActive,
+      parentHandoffBlocker: .turnActive)
+    let palette = scene.makePalette()
+    XCTAssertNil(palette.selectedId, "今のモデルの effort を変えられなければ、切替不可の間は選択を置かない")
+
+    scene.state = HarnessModelTargetState(
+      currentKind: .claude, currentModel: haiku, modelSwitchBlocker: nil,
+      parentHandoffBlocker: nil)
+    palette.sync()
+    XCTAssertEqual(palette.selectedId, "claude/option/\(haiku)", "解除で今のモデルへ戻る")
+
+    scene.state = HarnessModelTargetState(
+      currentKind: .codex, currentModel: "gpt-6.3-astra", modelSwitchBlocker: nil,
+      parentHandoffBlocker: .activeChildrenOrWaits)
+    palette.sync()
+    palette.query = "u"
+    XCTAssertEqual(
+      palette.selectedId, "codex/option/gpt-5.6-luna", "effort だけ変えられる行より、切り替えられる行を先に選ぶ")
+  }
+
+  func testResultOfAnEarlierSwitchKeepsTheDefaultEffortListOpen() throws {
+    let palette = try HarnessEffortScene().makePalette()
+    var dismissed = 0
+    palette.onDismiss = { dismissed += 1 }
+    try openEfforts(of: "opus", in: palette)
+
+    palette.applyExternalResult(.switched(kind: .codex, model: nil))
+    XCTAssertEqual(dismissed, 0)
+    XCTAssertNotNil(palette.effortEditor)
+
+    palette.closeEfforts()
+    palette.applyExternalResult(.switched(kind: .codex, model: nil))
+    XCTAssertEqual(dismissed, 1)
+  }
+
+  func testRowUnderThePointerIsNotSelectedWhenTheEffortListCloses() throws {
+    let palette = try HarnessEffortScene().makePalette()
+    try openEfforts(of: "opus", in: palette)
+    palette.modality = .pointer
+
+    palette.closeEfforts()
+    palette.hover("claude/option/sonnet")
+
+    XCTAssertEqual(palette.selectedId, "claude/option/opus")
+  }
+
+  func testEffortOfAnotherRowDoesNotMoveTheSelectionWhileSwitching() throws {
+    let palette = try HarnessEffortScene().makePalette()
+    palette.tap("claude/option/sonnet")
+    XCTAssertTrue(palette.isSubmitting)
+
+    palette.tapEfforts(of: "claude/option/opus")
+
+    XCTAssertEqual(palette.selectedId, "claude/option/sonnet")
+    XCTAssertNil(palette.effortEditor)
   }
 
   func testDefaultEffortIsEditableForUnconnectedModelsAndWhileSwitchingIsBlocked() throws {
