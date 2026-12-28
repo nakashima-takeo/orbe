@@ -194,7 +194,7 @@ final class HostTerminals: TabTerminals {
       end == .crashed && reopenedAt.map { SuspendingClock.now - $0 < repeatLimit } ?? false
     if hasCrashedAgain {
       attempt += 1
-      finishConnecting(as: .stopped)
+      hostState = .stopped
     } else {
       reachHost(isReopening: end == .crashed, stoppingCurrent: false)
     }
