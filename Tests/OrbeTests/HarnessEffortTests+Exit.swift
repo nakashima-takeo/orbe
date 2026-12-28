@@ -39,7 +39,10 @@ extension HarnessEffortTests {
     requests.clear()
     var fatals = 0
     let hub = try openConversation(
-      scene.kind, launcher: launcher(["--options-hang", "--effort-gate", "/nonexistent/gate"]),
+      scene.kind,
+      launcher: launcher([
+        "--announce-model-switch", "--options-hang", "--effort-gate", "/nonexistent/gate",
+      ]),
       onFatal: { _ in fatals += 1 })
     try whileRunningTurn(in: hub) {
       if let selected = scene.selected { try select(selected, in: hub) }
@@ -58,6 +61,6 @@ extension HarnessEffortTests {
     }
     XCTAssertEqual(fatals, 1, scene.name)
     XCTAssertEqual(requests.sent.filter { $0 == "session/prompt" }.count, 1, scene.name)
-    XCTAssertEqual(try savedEffort(of: hub), scene.selected, scene.name)
+    XCTAssertEqual(try savedModelAndEffort(of: hub), [Self.small, scene.selected], scene.name)
   }
 }

@@ -12,16 +12,20 @@ func settingsUpdateCommand(
   default:
     server.setSessionModel(session, to: server.resolveModel(rest) ?? rest)
   }
-  server.sendUpdate(
-    sessionId: session.id,
-    update: [
-      "sessionUpdate": "config_option_update",
-      "configOptions": server.makeConfigOptions(for: session),
-    ]
-  )
+  server.sendConfigUpdate(for: session)
 }
 
 extension FakeACPServer {
+  func sendConfigUpdate(for session: FakeSession) {
+    sendUpdate(
+      sessionId: session.id,
+      update: [
+        "sessionUpdate": "config_option_update",
+        "configOptions": makeConfigOptions(for: session),
+      ]
+    )
+  }
+
   func sendAvailableCommands(sessionId: String, json: String) {
     guard
       let commands = try? JSONSerialization.jsonObject(

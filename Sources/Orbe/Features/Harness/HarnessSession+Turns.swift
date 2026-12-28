@@ -34,6 +34,7 @@ extension HarnessSession {
       let host, !host.isClosing
     else { return }
     if case .configOptionUpdate(let options) = update {
+      guard configChange != .model else { return }
       applyModelChoiceUpdate(Self.resolveModelChoice(from: options), host: host)
       return
     }
@@ -52,6 +53,17 @@ extension HarnessSession {
       update, kind: kind, excludedTools: currentTranscriptExcludedTools)
     emitEffect(effect)
     emitPostToolUseHooks(effect.completedTools, host: host)
+  }
+
+  func applyReportedConfig(of conn: HarnessACPConnection) {
+    guard let host else { return }
+    let reported = conn.reportedConfig()
+    if desiredEffort != nil, let effort = reported.effort, let model = reported.model,
+      model != currentModel
+    {
+      setDesiredEffort(effort.value)
+    }
+    applyModelChoiceUpdate(conn.modelChoice(), host: host)
   }
 
   private func applyModelChoiceUpdate(_ choice: HarnessModelChoice?, host: HarnessSessionHost) {

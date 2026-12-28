@@ -63,6 +63,8 @@ struct FakeACPConfig {
   var rejectedEffort: String?
   var optionsHang = false
   var effortGatePath: String?
+  var announcesModelSwitch = false
+  var modelRejectedAfterSwitch: String?
 
   static func parse(_ arguments: [String]) -> FakeACPConfig {
     var config = FakeACPConfig()
@@ -131,6 +133,8 @@ struct FakeACPConfig {
     case "--reject-effort": rejectedEffort = nextValue()
     case "--options-hang": optionsHang = true
     case "--effort-gate": effortGatePath = nextValue()
+    case "--announce-model-switch": announcesModelSwitch = true
+    case "--reject-model-after-switch": modelRejectedAfterSwitch = nextValue()
     default: break
     }
   }

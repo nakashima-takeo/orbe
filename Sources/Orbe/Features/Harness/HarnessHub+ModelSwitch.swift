@@ -84,6 +84,7 @@ extension HarnessHub {
   ) async -> HarnessConfigChangeOutcome<String> {
     let session = command.session
     let conn = command.connection
+    let choiceBeforeSwitch = conn.modelChoice()
     let outcome = await changeConfig(.model, of: session, on: conn) {
       let actual = try await conn.setModel(command.model)
       return (model: actual, effort: try await session.applyEffortAfterModel(on: conn))
@@ -109,7 +110,11 @@ extension HarnessHub {
       return .applied(applied.model)
     case .superseded: return .superseded
     case .topSessionExited: return .topSessionExited
-    case .failed(let error): return .failed(error)
+    case .failed(let error):
+      if !conn.hasExited, conn.modelChoice() != choiceBeforeSwitch {
+        session.applyReportedConfig(of: conn)
+      }
+      return .failed(error)
     }
   }
 

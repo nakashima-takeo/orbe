@@ -151,6 +151,11 @@ class HarnessEffortTestCase: OrbeTestCase {
   }
 
   func savedEffort(of hub: HarnessHub) throws -> String? {
-    try runtime.conversationStore.loadConversation(id: hub.conversationId).sessions[0].effort
+    try savedModelAndEffort(of: hub)[1]
+  }
+
+  func savedModelAndEffort(of hub: HarnessHub) throws -> [String?] {
+    let root = try runtime.conversationStore.loadConversation(id: hub.conversationId).sessions[0]
+    return [root.model, root.effort]
   }
 }

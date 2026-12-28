@@ -121,6 +121,11 @@ extension FakeACPServer {
         return
       }
       setSessionModel(session, to: resolved)
+      if config.announcesModelSwitch { sendConfigUpdate(for: session) }
+      guard resolved != config.modelRejectedAfterSwitch else {
+        sendError(id: id, code: -32603, message: "model switch failed: \(resolved)")
+        return
+      }
     }
     sendResult(id: id, result: ["configOptions": makeConfigOptions(for: session)])
   }

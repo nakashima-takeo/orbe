@@ -90,6 +90,46 @@ extension HarnessEffortTests {
     XCTAssertEqual(try savedEffort(of: hub), "medium")
   }
 
+  func testSwitchAnnouncedBeforeItsResponseConfirmsTheModelAndTheEffortTogether() throws {
+    let hub = try openConversation(
+      .codex, launcher: launcher(["--announce-model-switch", "--options-hang"]))
+    runTurn(in: hub)
+    try select("xhigh", in: hub)
+    var result: HarnessSetModelResult?
+    Task { @MainActor in result = await hub.setModel(Self.large, origin: .manual) }
+    pumpMain(
+      until: { self.requests.sent.contains("session/options") }, timeout: Support.timeout)
+
+    XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.model, Self.small)
+    XCTAssertEqual(try savedModelAndEffort(of: hub), [Self.small, "xhigh"])
+
+    _ = hub.interrupt()
+    pumpMain(until: { result != nil }, timeout: Support.timeout)
+    XCTAssertEqual(result, .switched(Self.large))
+    XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.model, Self.large)
+    XCTAssertEqual(try savedModelAndEffort(of: hub), [Self.large, "medium"])
+  }
+
+  func testFailedSwitchFollowsTheModelAndTheEffortTheCLIReports() throws {
+    for (selected, reported) in [(nil, Self.cliSetting), ("xhigh", "medium")] {
+      let hub = try openConversation(
+        .codex,
+        launcher: launcher(["--announce-model-switch", "--reject-model-after-switch", Self.large]))
+      runTurn(in: hub)
+      if let selected { try select(selected, in: hub) }
+
+      let result = try Support.awaitMain { await hub.setModel(Self.large, origin: .manual) }
+      guard case .rejected = result else { return XCTFail("CLI の失敗は理由を返す") }
+
+      let session = hub.sessionSnapshot(id: "s1")
+      XCTAssertEqual([session?.model, session?.effort], [Self.large, reported])
+      XCTAssertEqual(
+        try savedModelAndEffort(of: hub), [Self.large, selected == nil ? nil : reported])
+      runTurn(in: hub)
+      XCTAssertEqual(usedEfforts(in: hub).last, reported)
+    }
+  }
+
   func testConfirmingTheCurrentModelReturnsToItsDefaultWithoutRecordingASwitch() throws {
     try setDefault("medium")
     let hub = try openConversation()
