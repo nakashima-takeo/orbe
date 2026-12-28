@@ -73,8 +73,17 @@ make_copy() {
     -c "Set :CFBundleDisplayName Orbe Sandbox" \
     -c "Add :LSEnvironment:ORBE_STATE_DIR string $state_dir" \
     -c "Delete :SUFeedURL" "$copy/Contents/Info.plist"
+  # 端末ホストも別 identity にする。端末ホストを持たない版の .app も渡せるよう、あるときだけ行う。
+  local host="$copy/Contents/Helpers/OrbeTerminalHost.app"
+  if [ -d "$host" ]; then
+    /usr/libexec/PlistBuddy \
+      -c "Set :CFBundleIdentifier dev.orbe.app.sandbox.terminal-host" \
+      -c "Set :CFBundleName Orbe Sandbox Terminal Host" \
+      -c "Set :CFBundleDisplayName Orbe Sandbox Terminal Host" "$host/Contents/Info.plist"
+    codesign --force --sign - --preserve-metadata=flags,runtime "$host"
+  fi
   # 元の実行条件（hardened runtime・entitlements）を引き継ぐ。足す entitlement は、ad-hoc 署名の本体が
-  # Developer ID 署名の同梱 framework を読み込むために要る。同梱物の署名には触れない（--deep を付けない）。
+  # Developer ID 署名の同梱 framework を読み込むために要る。ほかの同梱物の署名には触れない（--deep を付けない）。
   codesign -d --entitlements - --xml "$app" >"$entitlements"
   [ -s "$entitlements" ] || echo '<plist version="1.0"><dict/></plist>' >"$entitlements"
   /usr/libexec/PlistBuddy -c "Add :com.apple.security.cs.disable-library-validation bool true" "$entitlements"
