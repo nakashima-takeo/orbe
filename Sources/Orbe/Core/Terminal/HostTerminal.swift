@@ -39,6 +39,7 @@ final class HostTerminal: TabTerminal {
     self.terminals = terminals
     connection.onEvent = { [weak self] in self?.receive($0) }
     connection.onText = { [weak self] in self?.answerTextRequest(with: $0) }
+    connection.onClose = { [weak self] in self?.connectionClosed() }
   }
 
   deinit { close() }
@@ -197,9 +198,8 @@ final class HostTerminal: TabTerminal {
 
   private var canShowScreen: Bool {
     switch stage {
-    case .idle, .awaitingHost, .launching, .detached, .reattaching, .running: true
-    case .ended: needsScreen
     case .lost, .launchFailed, .closed: false
+    default: true
     }
   }
 
@@ -305,6 +305,11 @@ final class HostTerminal: TabTerminal {
     } else if !terminals.settings.staysOpenAfterExit {
       onEvent?(.closeRequested)
     }
+  }
+
+  // 終わった端末は端末ホストに残らないので、接続が切れると、画面の文字はもう届かない。
+  private func connectionClosed() {
+    if case .ended = stage { leaveHostScreen() }
   }
 
   private func lose() {

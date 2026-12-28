@@ -27,6 +27,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     label: "dev.orbe.host-terminal.receive", qos: .userInitiated)
   var onEvent: ((Event) -> Void)?
   var onText: ((String) -> Void)?
+  var onClose: (() -> Void)?
   private var hasEnded = false
   private var isAttached = false
   private var onScreenMessage: ((HostMessage) -> Void)?
@@ -247,6 +248,9 @@ final class HostTerminalConnection: @unchecked Sendable {
       finish(with: unshownExit, in: attempt)
     } else {
       report(.disconnected, in: attempt)
+    }
+    DispatchQueue.main.async { [self] in
+      if isCurrent(attempt) { onClose?() }
     }
   }
 
