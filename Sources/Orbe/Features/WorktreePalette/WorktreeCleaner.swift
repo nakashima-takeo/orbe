@@ -48,9 +48,9 @@ struct WorktreeCleaner {
     var pruned = false
     repo.removeWorktree(
       path: request.path, waiting: waiting,
-      unless: { verdict in
+      unless: { lease, verdict in
         begin()
-        check(request) { failure in
+        check(request, holding: lease) { failure in
           pruned = hasLostWorktree(request)
           verdict(failure)
         }
@@ -70,7 +70,8 @@ struct WorktreeCleaner {
   }
 
   private func check(
-    _ request: CleanDeleteRequest, verdict: @escaping (CleanFailure?) -> Void
+    _ request: CleanDeleteRequest, holding lease: GitWorktreeQueue.Lease,
+    verdict: @escaping (CleanFailure?) -> Void
   ) {
     let isLost = hasLostWorktree(request)
     func checkOccupancy() -> CleanFailure? {
@@ -78,11 +79,13 @@ struct WorktreeCleaner {
     }
     func settle() {
       if let failure = checkOccupancy() { return verdict(failure) }
-      guard hasLostWorktree(request) == isLost else { return check(request, verdict: verdict) }
+      guard hasLostWorktree(request) == isLost else {
+        return check(request, holding: lease, verdict: verdict)
+      }
       verdict(nil)
     }
     func checkInnerWorktrees() {
-      repo.worktrees { worktrees in
+      repo.worktrees(holding: lease) { worktrees in
         let inner = WorktreeCleanClassifier.innerWorktrees(among: worktrees)[request.path]
         guard let inner, inner.isSubset(of: request.innerWorktrees) else {
           return verdict(CleanFailure(step: .innerWorktrees(inner?.count), log: ""))
@@ -99,11 +102,11 @@ struct WorktreeCleaner {
       }
     }
     func checkCommits() {
-      repo.unpushedSubmoduleCommitCount(at: request.path) { count in
+      repo.unpushedSubmoduleCommitCount(at: request.path, holding: lease) { count in
         guard let count, count <= request.submoduleCommits ?? 0 else {
           return verdict(CleanFailure(step: .submoduleCommits(count), log: ""))
         }
-        repo.unreferencedCommitCount(at: request.path) { count in
+        repo.unreferencedCommitCount(at: request.path, holding: lease) { count in
           guard let count, count <= request.unreferencedCommits ?? 0 else {
             return verdict(CleanFailure(step: .unreferencedCommits(count), log: ""))
           }

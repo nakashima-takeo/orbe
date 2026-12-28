@@ -185,15 +185,17 @@ extension GitRepo {
 
   func removeWorktree<Refusal>(
     path: String, waiting: GitRunner.Handle = .init(),
-    unless check: @escaping (_ verdict: @escaping (Refusal?) -> Void) -> Void,
+    unless check:
+      @escaping (_ lease: GitWorktreeQueue.Lease, _ verdict: @escaping (Refusal?) -> Void)
+      -> Void,
     completion: @escaping (GitWorktreeRemoval<Refusal>) -> Void
   ) {
-    GitWorktreeQueue.enter(commonDir, handle: waiting) { leave in
-      guard !waiting.isCancelled else {
+    GitWorktreeQueue.enter(worktreeQueueKey, handle: waiting) { lease, leave in
+      guard let lease, !waiting.isCancelled else {
         leave()
         return completion(.cancelled)
       }
-      check { refusal in
+      check(lease) { refusal in
         if let refusal {
           leave()
           return completion(.refused(refusal))

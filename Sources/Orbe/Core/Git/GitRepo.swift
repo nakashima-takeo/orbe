@@ -4,12 +4,14 @@ final class GitRepo {
   let root: String
   let gitDir: String
   let commonDir: String
+  let worktreeQueueKey: GitWorktreeQueue.Key
   let runner: GitRunner
 
   init(root: String, gitDir: String, commonDir: String, runner: GitRunner) {
     self.root = root
     self.gitDir = gitDir
     self.commonDir = commonDir
+    self.worktreeQueueKey = GitWorktreeQueue.Key(commonDir: commonDir)
     self.runner = runner
   }
 
