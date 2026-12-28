@@ -1,5 +1,4 @@
 import AppKit
-import GhosttyKit
 import OrbeEditorCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -32,10 +31,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   var shutdownLimit: TimeInterval = 10
-
-  var hasTerminalProcessForQuit: () -> Bool = {
-    ghostty_app_needs_confirm_quit(Ghostty.shared.app)
-  }
 
   var replyToShouldTerminate: (Bool) -> Void = { shouldTerminate in
     NSApp.reply(toApplicationShouldTerminate: shouldTerminate)
@@ -174,7 +169,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let harnesses = target.flatMap {
       $0.needsDeferredHarnessShutdown ? $0.beginShutdownAllHarnesses() : nil
     }
-    return [jobs, harnesses].compactMap { $0 }
+    let terminals = (target?.terminals).map { terminals in
+      Task { @MainActor in await terminals.stopAll() }
+    }
+    return [jobs, harnesses, terminals].compactMap { $0 }
   }
 
   @MainActor
@@ -192,7 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       guard confirmUnsaved(unsaved, language) else { return false }
     }
     let busyKinds = HarnessCloseGate.busyKinds(
-      hasTerminal: hasTerminalProcessForQuit(),
+      hasTerminal: target?.terminals.needsConfirmQuit ?? false,
       harnessCount: target?.activeOrWaitingHarnessConversationCount() ?? 0,
       jobCount: MainActor.assumeIsolated { jobRunner?.runsToConfirm(in: nil) } ?? 0)
     return busyKinds.isEmpty || confirmBusy(busyKinds, language)

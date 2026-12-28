@@ -37,7 +37,6 @@ extension JobRunnerTests {
     var asked: [[HarnessCloseGate.BusyKind]] = []
     var isConfirmed = false
     var isRunningAtReply: [Bool] = []
-    delegate.hasTerminalProcessForQuit = { false }
     delegate.confirmBusy = { kinds, _ in
       asked.append(kinds)
       return isConfirmed
@@ -67,7 +66,6 @@ extension JobRunnerTests {
     defer { kill(child, SIGKILL) }
     let delegate = AppDelegate()
     var isRunningAtReply: [Bool] = []
-    delegate.hasTerminalProcessForQuit = { false }
     delegate.confirmBusy = { _, _ in true }
     delegate.replyToShouldTerminate = { _ in isRunningAtReply.append(kill(child, 0) == 0) }
     try blockSaving()

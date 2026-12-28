@@ -81,7 +81,6 @@ extension HarnessTerminationAndCloseGateTests {
     let popover = try write("二", in: .add, of: draft, in: wc)
 
     let delegate = AppDelegate()
-    delegate.hasTerminalProcessForQuit = { false }
     delegate.confirmBusy = { kinds, _ in
       XCTAssertEqual(kinds, [.harness])
       return false
