@@ -1,0 +1,126 @@
+import OrbePaths
+import OrbeTerminalCore
+import OrbeTerminalWire
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+@MainActor
+final class TerminalHostLinkTests: OrbeTestCase {
+  private typealias Failure = TerminalHostLink.ConnectFailure
+
+  private final class Screen {
+    var link: TerminalHostLink!
+    var hosts: [HostProcess] = []
+    var losses = 0
+  }
+
+  private static let connectAttempts = 3
+
+  func testScreensStartingTogetherShareOneHostAndTheWaitingHostTakesOverAfterACrash() throws {
+    let screens = [screen(), screen()]
+
+    try connect(screens)
+    XCTAssertEqual(screens.map(\.hosts.count), [1, 1], "それぞれが頼んだ起動")
+    let running = try runningHost()
+    let crashed = try XCTUnwrap(screens.firstIndex { $0.hosts[0].id == running })
+    screens[crashed].hosts[0].signal(SIGKILL)
+    pumpMain(until: { screens.map(\.losses) == [1, 1] }, "落ちたことが、両方の画面側に届く")
+
+    let other = screens[1 - crashed]
+    try connect([other])
+    XCTAssertEqual(try runningHost(), other.hosts[0].id, "待っていた端末ホストが引き継ぐ")
+    XCTAssertEqual(screens.map(\.hosts.count), [1, 1], "落ちた後に頼んだ起動")
+  }
+
+  func testAHostThatClosesBeforeGreetingIsNotTakenAsConnected() throws {
+    let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
+    let listener = try UnixSocket.listen(at: paths.socket)
+    let ending = DispatchSource.makeReadSource(fileDescriptor: listener, queue: .main)
+    ending.setEventHandler {
+      let descriptor = try? UnixSocket.accept(from: listener)
+      unlink(paths.socket)
+      ending.cancel()
+      descriptor.map { _ = close($0) }
+    }
+    ending.setCancelHandler { close(listener) }
+    ending.resume()
+    var next: TestTerminalHost?
+    let link = TerminalHostLink(paths) { _ throws(Failure) in
+      do { next = try self.startTerminalHost() } catch { throw .launchFailed(error) }
+      return getpid()
+    }
+
+    try HarnessTestSupport.awaitResult { try await link.connect() }
+
+    XCTAssertNotNil(next, "終わる途中の端末ホストに、つながったとみなした")
+  }
+
+  func testEndingTheHostFreesItsPlaceEvenWhenTheHostIsStuck() throws {
+    let screen = screen()
+    try connect([screen])
+    let peer = try HostPeer.reaching(socket)
+    peer.send(.launch(.echo, as: TerminalID(1)))
+    pumpMain(until: { peer.isAttached }, timeout: HostProcess.timeout, "シェルが起動する")
+
+    try stopHost(screen)
+    let end = screen.hosts[0].waitForExit()
+    XCTAssertEqual(end.reason, .exit, "応じられる端末ホストは、自分で終わる")
+    XCTAssertEqual(end.status, 0)
+
+    try connect([screen])
+    XCTAssertEqual(screen.hosts.count, 2)
+    screen.hosts[1].signal(SIGSTOP)
+    try stopHost(screen)
+    XCTAssertEqual(screen.hosts[1].waitForExit().reason, .uncaughtSignal)
+
+    try connect([screen])
+    XCTAssertEqual(screen.hosts.count, 3)
+    XCTAssertEqual(screen.losses, 0, "頼んだ終了を、落ちたこととして伝えた")
+  }
+
+  private var socket: URL { TestScratch.caseDir.appendingPathComponent("host.sock") }
+
+  private func screen() -> Screen {
+    let screen = Screen()
+    let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
+    screen.link = TerminalHostLink(paths) { arguments throws(Failure) in
+      do {
+        screen.hosts.append(try self.startHostProcess(arguments))
+      } catch {
+        throw .launchFailed(error)
+      }
+      return screen.hosts[screen.hosts.count - 1].id
+    }
+    screen.link.onLost = { screen.losses += 1 }
+    addTeardownBlock { @MainActor in screen.link = nil }
+    return screen
+  }
+
+  private func connect(_ screens: [Screen]) throws {
+    try HarnessTestSupport.awaitResult(timeout: HostProcess.timeout) {
+      let attempts = screens.map { screen in
+        Task { @MainActor in
+          for _ in 1..<Self.connectAttempts {
+            do { return try await screen.link.connect() } catch Failure.notResponding {}
+          }
+          try await screen.link.connect()
+        }
+      }
+      for attempt in attempts { try await attempt.value }
+    }
+  }
+
+  private func stopHost(_ screen: Screen) throws {
+    try HarnessTestSupport.awaitResult(timeout: HostProcess.timeout) {
+      await screen.link.stopHost()
+    }
+  }
+
+  private func runningHost() throws -> pid_t? {
+    let descriptor = try UnixSocket.connect(to: socket.path)
+    defer { close(descriptor) }
+    return UnixSocket.peerProcess(of: descriptor)
+  }
+}
