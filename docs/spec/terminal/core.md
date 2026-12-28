@@ -145,7 +145,7 @@ libghostty が閉じるよう求めるのは、`close_surface` を割り当て�
 
 ## ビルド構成
 
-SwiftPM のみで構成する。GhosttyKit は `.binaryTarget`。画面を持たない端末用の GhosttyVt も `.binaryTarget` で、端末ホスト（実行ターゲット `orbe-terminal-host` → [端末ホストのプロセス](host-process.md)）とテストがリンクし、`Orbe` 本体はリンクしない（→ [libghostty](libghostty.md#api-は-2-層)）。ほかに、リリースノート（→ [update](../platform/update.md)）・エディターの整形表示（→ [editor/rendered](../editor/rendered.md)）・PR のコメント・ハーネス本文の Markdown 解析用に swift-cmark、エディターの整形表示用に WebKit を依存に持つ。`Sources/Orbe/` 配下が本体。実行ターゲット `orbe-mcp`／`orbe-report` は [control/api](../control/api.md)、`orbe-cli` は [control/cli](../control/cli.md) が持つ。`scripts/build-app.sh` が `.app` 生成と自己署名を行う。
+SwiftPM のみで構成する。GhosttyKit は `.binaryTarget`。画面を持たない端末用の GhosttyVt も `.binaryTarget` で、端末ホスト（実行ターゲット `orbe-terminal-host` → [端末ホストのプロセス](host-process.md)）とテストがリンクし、`Orbe` 本体はリンクしない（→ [libghostty](libghostty.md#api-は-2-層)）。ほかに、リリースノート（→ [update](../platform/update.md)）・エディターの整形表示（→ [editor/rendered](../editor/rendered.md)）・PR のコメント・ハーネス本文の Markdown 解析用に swift-cmark、エディターの整形表示用に WebKit を依存に持つ。`Sources/Orbe/` 配下が本体。実行ターゲット `orbe-mcp` は [control/api](../control/api.md)、`orbe-report` は [agent/notify](../agent/notify.md)、`orbe-cli` は [control/cli](../control/cli.md) が持つ。`scripts/build-app.sh` が `.app` 生成と自己署名を行う。
 
 端末テーマ `app/themes/OrbeDark・OrbeLight` は識別色 SSOT から生成してコミットする成果物で、`swift test` が ANSI ink スロットの背景に対する WCAG AA 4.5 と、SSOT からの drift を検証する。
 
