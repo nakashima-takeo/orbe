@@ -181,6 +181,7 @@ final class HostSwapTests: OrbeTestCase {
     try requestSwap(to: version, from: requester)
 
     XCTAssertEqual(requester.refusedSwaps, 1)
+    XCTAssertEqual(try Fault.tried(by: version), [])
     XCTAssertEqual(try codeHash(of: version), later, "前提: 試しの途中で置き換わっている")
     XCTAssertEqual(requester.version, try codeHash(of: current))
   }
