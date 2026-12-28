@@ -26,8 +26,10 @@ final class HostConnectionTests: OrbeTestCase {
 
     pumpMain(until: { peer.isClosed }, "届いたもの: \(peer.messages)")
     XCTAssertEqual(peer.messages, [])
-    let attributes = try FileManager.default.attributesOfItem(atPath: host.socketPath)
-    XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o600)
+    for socket in [host.socketPath, host.reportSocket] {
+      let attributes = try FileManager.default.attributesOfItem(atPath: socket)
+      XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o600, socket)
+    }
   }
 
   func testAHostOfAnotherUserIsNotConnectedTo() {
@@ -256,34 +258,43 @@ final class HostConnectionTests: OrbeTestCase {
   func testAScreenThatFallsBehindGetsTheLatestScreenWithoutHoldingUpTheShell() throws {
     let host = try startTerminalHost()
     let started = TestScratch.caseDir.appendingPathComponent("started")
-    let done = TestScratch.caseDir.appendingPathComponent("done")
+    let imageCounts = [5, 20]
+    let shown = imageCounts.map { TestScratch.caseDir.appendingPathComponent("shown-\($0)") }
     let image = TestScratch.caseDir.appendingPathComponent("image")
     let side = 1000
-    let imageCount = 25
     let imageSize = side * side * 3
     try Data(count: imageSize).write(to: image)
     let path = Data(image.path.utf8).base64EncodedString()
     let showImage = "\\033_Ga=t,q=2,f=24,s=\(side),v=\(side),i=1,t=f;\(path)\\033\\\\"
+    let id = host.newID()
+    let reports = try ["working", "waiting"].map { try report($0, to: id) }
     let peer = try host.peer()
     peer.send(
       .launch(
         .sh(
           """
+          skip() { dd bs=1 count=$1 of=/dev/null 2>/dev/null; }
+          show() {
+            skip 1; for i in $(seq $1); do printf '\(showImage)'; done
+            printf "shown $1\\033[5n"; skip 4; touch "$2"
+          }
           echo $$ > '\(started.path)'
-          stty raw -echo; echo ready; dd bs=1 count=1 of=/dev/null 2>/dev/null
-          for i in $(seq \(imageCount)); do printf '\(showImage)'; done
-          printf 'LAST\\033[5n'; dd bs=1 count=4 of=/dev/null 2>/dev/null; touch '\(done.path)'
+          stty raw -echo; echo ready
+          show \(imageCounts[0]) '\(shown[0].path)'; show \(imageCounts[1]) '\(shown[1].path)'
           dd bs=1 count=5 2>/dev/null; exit 7
-          """), as: host.newID()))
+          """), as: id))
     peer.send(.requestScreen(size: nil, encoding: .vt))
     pumpMain(until: { peer.text.contains("ready") }, "画面: \(peer.text)")
     let written = try String(contentsOf: started, encoding: .utf8)
     let shell = try XCTUnwrap(pid_t(written.trimmingCharacters(in: .whitespacesAndNewlines)))
 
     peer.stopReading()
-    peer.type("\n")
-    pumpMain(
-      until: { FileManager.default.fileExists(atPath: done.path) }, timeout: 60, "シェルが最後まで進む")
+    for (shown, report) in zip(shown, reports) {
+      peer.type("\n")
+      pumpMain(
+        until: { FileManager.default.fileExists(atPath: shown.path) }, timeout: 60, "シェルが先へ進む")
+      try HostReporter.send(report, to: host.reportSocket)
+    }
     peer.type("typed")
     pumpMain(until: { kill(shell, 0) != 0 }, "受け取りを止めている間に、シェルが終わる")
     peer.startReading()
@@ -292,12 +303,14 @@ final class HostConnectionTests: OrbeTestCase {
     let messages = peer.messages
     XCTAssertEqual(messages.last, peer.exits.first.map(HostMessage.exited))
     XCTAssertEqual(peer.exits.map(\.status), [.code(7)])
-    XCTAssertLessThan(messages.output.count, imageCount * imageSize, "捨てずに送った")
+    XCTAssertLessThan(
+      messages.output.count, imageCounts.reduce(0, +) * imageSize, "捨てずに送った")
+    XCTAssertEqual(peer.reports, reports.map { [$0] }, "画面の出力を捨てる前と後の報告")
     let latest = try XCTUnwrap(messages.lastIndex { if case .state = $0 { true } else { false } })
     let screen = messages[latest...]
     XCTAssertTrue(screen.contains(.screenEnd), "送り直した画面の終わりの印")
     let text = try XCTUnwrap(String(bytes: Array(screen).output, encoding: .utf8))
-    for expected in ["LAST", "typed"] {
+    for expected in ["shown \(imageCounts[1])", "typed"] {
       XCTAssertTrue(text.contains(expected), "送り直した画面の \(expected): \(text.suffix(200))")
     }
   }

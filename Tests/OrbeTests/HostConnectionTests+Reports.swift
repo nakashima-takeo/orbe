@@ -14,9 +14,16 @@ extension HostConnectionTests {
     launching.close()
     let waiting = try ["working", "waiting"].map { try report($0, to: id) }
     for report in waiting { try HostReporter.send(report, to: host.reportSocket) }
+    var tooLong = try report("idle", to: id)
+    tooLong += Data(repeating: 0x20, count: AgentHookReport.sizeLimit + 1 - tooLong.count)
+    // 混んだ Mac では、書き終える前に、読み取りの期限で閉じられることがある。
+    try? HostReporter.send(tooLong, to: host.reportSocket)
 
     let unanswering = try screen(of: id, on: host)
-    XCTAssertEqual(unanswering.reports, [waiting], "画面側がいない間の報告")
+    XCTAssertEqual(unanswering.reports, [waiting], "画面側がいない間の報告のうち、上限を超えないもの")
+    let state = try XCTUnwrap(
+      unanswering.messages.firstIndex { if case .state = $0 { true } else { false } })
+    XCTAssertEqual(Array(unanswering.messages[..<state]).reports, [waiting], "今の状態より先に届く")
     let live = try report("done", to: id)
     try HostReporter.send(live, to: host.reportSocket)
     pumpMain(until: { unanswering.reports.count == 2 }, "つながっている画面側に届く")
@@ -107,7 +114,7 @@ extension HostConnectionTests {
     }
   }
 
-  private func report(
+  func report(
     _ state: String, to id: TerminalID, from shell: String? = nil
   ) throws -> Data {
     var content: [String: Any] = ["terminal": id.rawValue, "state": state, "added": ["later": 1]]

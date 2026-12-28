@@ -53,8 +53,10 @@ final class HostProcessTests: OrbeTestCase {
     let end = host.waitForExit()
     XCTAssertEqual(end.reason, .exit)
     XCTAssertEqual(end.status, 0)
-    let socket = folder.appendingPathComponent("host.sock")
-    XCTAssertFalse(FileManager.default.fileExists(atPath: socket.path), "終わった端末ホストのソケット")
+    for name in ["host.sock", "report.sock"] {
+      let socket = folder.appendingPathComponent(name)
+      XCTAssertFalse(FileManager.default.fileExists(atPath: socket.path), name)
+    }
   }
 
   func testALaunchThatFailsIsAnsweredWithItsReason() {
