@@ -6,7 +6,9 @@ import XCTest
 
 final class HostSwapTests: OrbeTestCase {
   private static let swapAttempts = 3
+  private static let swapKind: UInt8 = 14
   private static let laterKind: UInt8 = 99
+  private static let backgroundPriority: Int32 = 4
   private static let counted = TerminalID(1)
   private static let other = TerminalID(2)
   private static let count = """
@@ -98,6 +100,7 @@ final class HostSwapTests: OrbeTestCase {
     shells.forEach { $0.close() }
     let faults = [
       Fault("起動の直後に終わる", commit, "launch", tried: []),
+      Fault("名乗った後に終わる", commit, "greeted", tried: []),
       Fault(
         "引き継ぎを読めない", commit, "handover", tried: [["1": "snapshot", "2": "snapshot"]]),
       Fault(
@@ -107,7 +110,7 @@ final class HostSwapTests: OrbeTestCase {
           ["1": "none", "2": "snapshot"],
         ]),
       Fault(
-        "ghostty が違い、中身を表す値を名乗らない", "other", "none", tried: [["1": "vt", "2": "vt"]]),
+        "ghostty のコミットが違い、中身を表す値を名乗らない", "other", "none", tried: [["1": "vt", "2": "vt"]]),
     ]
 
     for (index, fault) in faults.enumerated() {
@@ -118,16 +121,34 @@ final class HostSwapTests: OrbeTestCase {
     }
 
     let staying = try show(Self.other)
-    let version = try faults[3].write(to: scratch("version-staying"))
+    let version = try XCTUnwrap(faults.last).write(to: scratch("version-staying"))
     try requestSwap(to: version, from: requester)
     XCTAssertEqual(requester.refusedSwaps, faults.count + 1, "ほかの接続が残っている")
     XCTAssertEqual(try Fault.tried(by: version), [], "ほかの接続が残っている")
+    staying.send(.swapHost(executable: version.path))
     staying.type("typed\n")
     staying.waitForText("got typed")
+    XCTAssertEqual(staying.unsupportedKinds, [Self.swapKind], "端末に結び付いた接続からの要求")
     let shown = try show(Self.counted)
     try openGate()
     pumpMain(until: { !shown.exits.isEmpty }, timeout: HostProcess.timeout, "シェルの終了が届く")
     expectEveryLineOnce(on: shown)
+  }
+
+  func testTheHostHasNoThreadThatABusyMacWouldLeaveUnscheduledAndStallTheSwap() throws {
+    let host = try startHost()
+    let requester = try requester()
+    try show(Self.other, launching: .echo).close()
+    let commit = try XCTUnwrap(requester.ghosttyCommit)
+    let version = try Fault("引き継ぎを読めない", commit, "handover", tried: [])
+      .write(to: scratch("version"))
+
+    try requestSwap(to: version, from: requester)
+
+    XCTAssertEqual(requester.refusedSwaps, 1)
+    let priorities = host.threadPriorities
+    XCTAssertGreaterThan(
+      try XCTUnwrap(priorities.min()), Self.backgroundPriority, "スレッドの優先度: \(priorities)")
   }
 
   private var socket: URL { scratch("host.sock") }
@@ -170,7 +191,7 @@ final class HostSwapTests: OrbeTestCase {
     let lines = peer.text.matches(of: #/n(\d+);/#).compactMap { Int($0.1) }
     let total = peer.text.firstMatch(of: #/total (\d+);/#).flatMap { Int($0.1) }
     XCTAssertEqual(total, lines.count, file: file, line: line)
-    XCTAssertTrue(lines == Array(lines.indices), "欠けたか重なった行がある", file: file, line: line)
+    XCTAssertTrue(lines == Array(lines.indices), "欠けたか重複した行がある", file: file, line: line)
   }
 
   private func laterVersion(of executable: URL) throws -> URL {
@@ -208,7 +229,7 @@ private struct Fault {
   func write(to file: URL) throws -> URL {
     let script = """
       #!/usr/bin/python3
-      import json, os, socket, sys
+      import json, os, socket, sys, time
       commit, fault = "\(commit)", "\(place)"
       arguments = dict(zip(sys.argv[1::2], sys.argv[2::2]))
       if "--check" not in arguments:
@@ -219,7 +240,8 @@ private struct Fault {
         peer, _ = listener.accept()
         greeting = json.dumps({"ghosttyCommit": commit}).encode()
         peer.sendall(bytes([129]) + len(greeting).to_bytes(4, "little") + greeting)
-        peer.recv(1)
+        if fault == "greeted": time.sleep(0.1)
+        else: peer.recv(1)
         sys.exit()
       handover = os.pread(int(arguments["--handover"]), 1 << 26, 0)
       length = int.from_bytes(handover[:8], "little")

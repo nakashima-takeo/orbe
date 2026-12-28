@@ -34,7 +34,7 @@ final class TabTerminalTests: OrbeTestCase {
     let tab = try openTab(in: wc)
     pumpMain(
       until: { !lastLine(of: tab).isEmpty }, timeout: ControlProcess.tabSettleTimeout,
-      "シェルがプロンプトを出す")
+      "端末に最初の出力が出る")
     return tab
   }
 
@@ -196,13 +196,12 @@ final class TabTerminalTests: OrbeTestCase {
   func testClearingTheScreenByShortcutAlsoDiscardsTheHistory() throws {
     let (wc, tabId) = try openShell()
     let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
-    let prompt = lastLine(of: tab)
     try run(
-      #"i=0; while [ $i -lt 200 ]; do echo "old $i"; i=$((i+1)); done"#, inTab: tabId, of: wc)
+      #"i=0; while [ $i -lt 200 ]; do echo "old $i"; i=$((i+1)); done; echo fin"ished""#,
+      inTab: tabId, of: wc)
     pumpMain(
-      until: {
-        tab.screenText(scrollback: true).contains("old 199") && lastLine(of: tab) == prompt
-      }, "行を出し終える")
+      until: { tab.screenText(scrollback: true).contains("finished") },
+      "行を出し終える（最後の行: \(lastLine(of: tab))）")
     XCTAssertTrue(tab.screenText(scrollback: true).contains("old 0"), "前提: 流れた行が履歴に残っている")
 
     PhysicalKey.commandK.type(into: try XCTUnwrap(tab.surface))

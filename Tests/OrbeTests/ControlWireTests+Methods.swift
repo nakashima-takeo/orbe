@@ -67,8 +67,8 @@ extension ControlWireTests {
     }
 
     XCTAssertEqual(
-      result(1, "get_tab_text", ["tabId": tab])?["text"] as? String, "",
-      "get_tab_text は text で返す（surface 不在は空文字であってエラーではない）")
+      result(1, "get_tab_text", ["tabId": tab])?["text"] as? String, TabTerminalFake.visibleText,
+      "get_tab_text は text で返す")
     XCTAssertEqual(
       result(2, "send_text", ["tabId": tab, "text": "hi"])?["ok"] as? Bool, true,
       "send_text の成功は ok: true")

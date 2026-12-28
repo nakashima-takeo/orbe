@@ -25,6 +25,18 @@ final class HostProcess {
   var id: pid_t { process.processIdentifier }
   var isRunning: Bool { process.isRunning }
 
+  var threadPriorities: [Int32] {
+    var threads = [UInt64](repeating: 0, count: 256)
+    let size = Int32(threads.count * MemoryLayout<UInt64>.stride)
+    let filled = Int(proc_pidinfo(id, PROC_PIDLISTTHREADS, 0, &threads, size))
+    return threads.prefix(filled / MemoryLayout<UInt64>.stride).compactMap { thread in
+      var info = proc_threadinfo()
+      let size = Int32(MemoryLayout<proc_threadinfo>.stride)
+      return proc_pidinfo(id, PROC_PIDTHREADINFO, thread, &info, size) == size
+        ? info.pth_priority : nil
+    }
+  }
+
   func signal(_ number: Int32) {
     if process.isRunning { kill(id, number) }
   }
