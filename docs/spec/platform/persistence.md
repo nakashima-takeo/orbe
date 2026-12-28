@@ -1,14 +1,14 @@
 ---
 title: workspace 永続
 description: state ディレクトリの専有（同時に使う GUI プロセスを 1 つに保つ）、構成（workspace・タブ・cwd・エージェントセッション・連ごとのエディター）の JSON 保存と起動時復元・最後に使ったタブの番号の記録・エージェント resume・デバウンス保存、state の SQLite DB の共通規律（確定のトランザクション・版と移行・排他・運転中の破損）、ハーネス会話・ハーネス設定・ジョブの DB、壊れた原本の退避
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # workspace 永続
 
 アプリを再起動しても作業の構成——workspace・タブ・cwd・エージェントセッション——が戻るための永続層。
 
-保存先は `~/Library/Application Support/<bundle-id>/` 直下。`<bundle-id>` はビルドチャネルごとに異なるため（[channel](channel.md)）、dev（Orbe Dev）と release は state を共有しない。環境変数 `ORBE_STATE_DIR`（非空）を設定するとその dir 直下へ移る——検証用の隔離インスタンス用途で、tab-ids.json・settings.json・ハーネス会話 DB のフォルダ `harness/conversations/`・ハーネス設定 DB のフォルダ `harness/config/`・ハーネス管理導入 ACP アダプタの非 DB フォルダ `harness/adapters/`（会話 DB・設定 DB の退避対象外。`<種別>/versions/<UUID>/` に不変世代を配置し `<種別>/current.json` の `renameat` で切り替え、稼働中は旧世代を保持して非稼働時に参照外世代を回収する → [agent/harness](../agent/harness.md#acp-アダプタの解決と公式-registry-管理)）・ジョブの DB と成果物のフォルダ `jobs/`・gui.conf・取り込んだ通知音の `sounds/`・[整形表示](../editor/rendered.md#整形の中身)の読み込みの規則をコンパイルした `rendered-rules/`・[制御 API](../control/api.md) の control.sock・エージェントプラグインの実体化先（[plugin-package](../agent/plugin-package.md)）も同じ dir に同居する。[Home](workspace.md#home) のフォルダも隔離時だけはこの dir の `home/` に置く（通常起動では state の外のホームディレクトリ直下）。テスト用にファイル位置を差し替える seam を持つ。
+保存先は `~/Library/Application Support/<bundle-id>/` 直下。`<bundle-id>` はビルドチャネルごとに異なるため（[channel](channel.md)）、dev（Orbe Dev）と release は state を共有しない。環境変数 `ORBE_STATE_DIR`（非空）を設定するとその dir 直下へ移る——検証用の隔離インスタンス用途で、tab-ids.json・settings.json・ハーネス会話 DB のフォルダ `harness/conversations/`・ハーネス設定 DB のフォルダ `harness/config/`・ハーネス管理導入 ACP アダプタの非 DB フォルダ `harness/adapters/`（会話 DB・設定 DB の退避対象外。`<種別>/versions/<UUID>/` に不変世代を配置し `<種別>/current.json` の `renameat` で切り替え、稼働中は旧世代を保持して非稼働時に参照外世代を回収する → [agent/harness](../agent/harness.md#acp-アダプタの解決と公式-registry-管理)）・ジョブの DB と成果物のフォルダ `jobs/`・gui.conf・取り込んだ通知音の `sounds/`・[整形表示](../editor/rendered.md#整形の中身)の読み込みの規則をコンパイルした `rendered-rules/`・[制御 API](../control/api.md) の control.sock・端末ホストの host.sock・エージェントプラグインの実体化先（[plugin-package](../agent/plugin-package.md)）も同じ dir に同居する。[Home](workspace.md#home) のフォルダも隔離時だけはこの dir の `home/` に置く（通常起動では state の外のホームディレクトリ直下）。テスト用にファイル位置を差し替える seam を持つ。
 
 ## state ディレクトリの専有
 
@@ -19,6 +19,7 @@ updated: 2026-12-27
 - 専有は OS のロックで持ち、プロセスが消えれば OS が外す。強制終了の後も次の起動を妨げない。ロックは子プロセスへ引き継がないので、タブで起こしたプロセスが Orbe より長く残っても変わらない。
 - ロックが使えないとき（ロックファイルを作れない・ファイルシステムがロックに対応しないなど）は、ログを残して専有なしで起動を続ける。ターミナルが起動しない害の方が大きいため。
 - ロックファイルの名前 `instance.lock` と `flock` という方式は、版をまたぐ契約。変えると、版の違う Orbe どうしが互いの専有を見なくなる。
+- 端末ホストは、同じ方式の別のロックファイル `terminal-host.lock` で、端末ホストどうしの専有を取る（→ [端末ホストのプロセス](../terminal/host-process.md#1-つの-state-ディレクトリに-1-つ)）。Orbe が終わった後も端末ホストが動き続けられるように、ロックを分けている。
 
 ## workspaces.json — 構成の永続
 
