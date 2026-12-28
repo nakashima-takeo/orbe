@@ -69,9 +69,10 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     let job = try before.controlSpawn(
       workspaceId: back, cwd: "/tmp", command: nil, openedByJob: true
     ).get()
+    let reportedAt = Date(timeIntervalSinceNow: -60)
     for (id, state) in [(1, "working"), (job, "waiting")] {
       setReportedState(
-        try XCTUnwrap(before.controlResolveTab(id)), state, at: Date(timeIntervalSince1970: 1.1),
+        try XCTUnwrap(before.controlResolveTab(id)), state, at: reportedAt,
         message: AgentMessage(text: "続けますか", source: "tool"), sessionId: "s-\(id)")
     }
     let slots = [1, job].map { before.controlResolveTab($0)?.terminalBody?.agentSlot }
