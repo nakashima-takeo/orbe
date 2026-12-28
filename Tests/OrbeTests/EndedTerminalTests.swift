@@ -55,6 +55,31 @@ final class EndedTerminalTests: OrbeTestCase {
     XCTAssertTrue(surface.readText(scrollback: true)?.contains("LAST") == true, "最後の画面を表示する")
   }
 
+  func testReportsArrivingAsTheTerminalIsLeftAreNeitherAppliedNorAnswered() throws {
+    // 離れる処理は、画面があれば surface の入力を書き終えるのを待ってから、無ければすぐに、接続を閉じる。
+    for (name, showsScreen) in [("画面の無い端末", false), ("画面のある端末", true)] {
+      let host = try FakeTerminalHost()
+      let terminals = try terminals(on: host)
+      let terminal = try reconnectedTerminal(in: terminals, to: host)
+      var applied: [[Data]] = []
+      terminal.onEvent = { if case .agentReports(let reports) = $0 { applied.append(reports) } }
+      host.send(.attached, Self.state)
+      let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), terminal: terminal)
+      if showsScreen {
+        XCTAssertNotNil(terminal.makeSurface(in: view))
+        pumpMain(until: { host.screenRequestCount == 1 }, "前提: 画面を求める")
+      }
+      host.send(.reports([Data("{}".utf8)]), .atPrompt(true))
+      XCTAssertTrue(sleepUntil(10) { !terminals.needsConfirmQuit }, "前提: 報告が接続に届く")
+
+      terminals.terminals.forEach { $0.leave {} }
+
+      pumpMain(until: { host.isClosed }, "接続を閉じる")
+      XCTAssertEqual(applied, [], name)
+      XCTAssertFalse(host.requests.contains(.reportsApplied), name)
+    }
+  }
+
   func testTheEndWaitsForTheScreenRequestedAgain() throws {
     let host = try FakeTerminalHost()
     let connection = HostTerminalConnection()
@@ -119,13 +144,16 @@ private final class FakeTerminalHost {
   var onScreenRequest: ((_ count: Int) -> Void)?
   private let listener: Int32
   private var connection: FramedConnection?
-  private var screenRequestCount = 0
+  private(set) var requests: [ScreenMessage] = []
+  private(set) var screenRequestCount = 0
+  private(set) var isClosed = false
 
   init() throws { listener = try UnixSocket.listen(at: paths.socket) }
 
   deinit {
     connection?.close()
     Darwin.close(listener)
+    unlink(paths.socket)
   }
 
   func accept() throws {
@@ -135,14 +163,16 @@ private final class FakeTerminalHost {
     self.connection = connection
     connection.begin(
       onFrame: { [weak self] frame in
-        if case .requestScreen = ScreenMessage(frame) { self?.receiveScreenRequest() }
-      }, onClose: {})
+        if let request = ScreenMessage(frame) { self?.receive(request) }
+      }, onClose: { [weak self] in self?.isClosed = true })
   }
 
   func send(_ messages: HostMessage...) { connection?.send(messages.flatMap(\.frames)) }
   func close() { connection?.close() }
 
-  private func receiveScreenRequest() {
+  private func receive(_ request: ScreenMessage) {
+    requests.append(request)
+    guard case .requestScreen = request else { return }
     screenRequestCount += 1
     onScreenRequest?(screenRequestCount)
   }
