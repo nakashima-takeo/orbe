@@ -6,8 +6,11 @@ enum SettingDomain {
   case intRange(ClosedRange<Int>, step: Int, unit: String)
   case intChoices([Int], unit: String)
   case toggle
-  case enumeration(values: () -> [String], dropsInvalidOnDecode: Bool = false)
-  case stringMap(allowedKeys: () -> [String])
+  case enumeration([String])
+  case fontFamily
+  case openEnumeration
+  case stringMap(allowedKeys: [String])
+  case customSoundSource
   case pathTemplate
   case launchCommand(defaultCommand: String)
 
@@ -15,89 +18,116 @@ enum SettingDomain {
     switch self {
     case .intRange, .intChoices: return "int"
     case .toggle: return "bool"
-    case .enumeration: return "enum"
-    case .stringMap: return "map"
+    case .enumeration, .fontFamily, .openEnumeration: return "enum"
+    case .stringMap, .customSoundSource: return "map"
     case .pathTemplate, .launchCommand: return "string"
     }
   }
 
   func validate(_ jsonValue: Any) -> SettingValue? {
-    switch self {
-    case .intRange(let range, _, _):
-      guard let v = Self.integer(jsonValue), range.contains(v) else { return nil }
-      return .int(v)
-    case .intChoices(let values, _):
-      guard let v = Self.integer(jsonValue), values.contains(v) else { return nil }
-      return .int(v)
-    case .toggle:
-      guard let v = jsonValue as? Bool else { return nil }
-      return .bool(v)
-    case .enumeration(let values, _):
-      guard let s = jsonValue as? String else { return nil }
-      let allowed = values()
-      guard allowed.isEmpty || allowed.contains(s) else { return nil }
-      return .string(s)
-    case .stringMap:
-      guard let m = jsonValue as? [String: String] else { return nil }
-      return .stringMap(m)
-    case .pathTemplate:
-      guard let s = jsonValue as? String, WorktreePathTemplate.validate(s) == nil else {
-        return nil
-      }
-      return .string(s)
-    case .launchCommand:
-      guard let s = jsonValue as? String,
-        case .success(let normalized) = AgentLaunchCommand.validateForSave(s)
-      else { return nil }
-      return .string(normalized)
-    }
-  }
-
-  private static func integer(_ jsonValue: Any) -> Int? {
-    let isBool = (jsonValue as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() } ?? false
-    return isBool ? nil : jsonValue as? Int
+    decodeRaw(jsonValue).flatMap { normalize($0, mode: .write) }
   }
 
   func decodeValue<K: CodingKey>(from c: KeyedDecodingContainer<K>, forKey key: K) throws
     -> SettingValue
   {
+    let raw = try decodeRaw(from: c, forKey: key)
+    guard let value = normalizeForDecode(raw) else {
+      throw DecodingError.dataCorruptedError(
+        forKey: key, in: c, debugDescription: "invalid setting value")
+    }
+    return value
+  }
+
+  func normalizeForDecode(_ value: SettingValue) -> SettingValue? {
+    normalize(value, mode: .decode)
+  }
+
+  static func isNonEmptySingleLine(_ s: String) -> Bool {
+    !s.trimmingCharacters(in: .whitespaces).isEmpty
+      && !AgentLaunchCommand.containsControlCharacter(s)
+  }
+
+  private enum ValidationMode { case write, decode }
+
+  private func normalize(_ value: SettingValue, mode: ValidationMode) -> SettingValue? {
     switch self {
     case .intRange(let range, _, _):
-      let v = try c.decode(Int.self, forKey: key)
-      return .int(min(range.upperBound, max(range.lowerBound, v)))
+      guard case .int(let n) = value, mode == .decode || range.contains(n) else { return nil }
+      return .int(min(range.upperBound, max(range.lowerBound, n)))
     case .intChoices(let values, _):
-      let v = try c.decode(Int.self, forKey: key)
-      guard values.contains(v) else {
-        throw DecodingError.dataCorruptedError(
-          forKey: key, in: c, debugDescription: "invalid integer choice")
+      guard case .int(let n) = value, values.contains(n) else { return nil }
+      return value
+    case .toggle:
+      guard case .bool = value else { return nil }
+      return value
+    case .enumeration(let values):
+      guard case .string(let s) = value, values.contains(s) else { return nil }
+      return value
+    case .fontFamily, .openEnumeration:
+      guard case .string(let s) = value, Self.isNonEmptySingleLine(s) else { return nil }
+      if case .fontFamily = self, mode == .write, !FontCatalog.names().contains(s) { return nil }
+      return value
+    case .stringMap:
+      guard case .stringMap = value else { return nil }
+      return value
+    case .customSoundSource:
+      switch mode {
+      case .write:
+        guard case .stringMap(let map) = value,
+          Set(map.keys).isSubset(of: CustomSoundSource.jsonKeySet)
+        else { return nil }
+        return CustomSoundSource(settingValue: value)?.settingValue
+      case .decode:
+        return CustomSoundSource(decodingSettingValue: value)?.settingValue
       }
-      return .int(v)
-    case .toggle: return .bool(try c.decode(Bool.self, forKey: key))
-    case .enumeration(let values, let dropsInvalidOnDecode):
-      let raw = try c.decode(String.self, forKey: key)
-      if dropsInvalidOnDecode {
-        let allowed = values()
-        guard allowed.isEmpty || allowed.contains(raw) else {
-          throw DecodingError.dataCorruptedError(
-            forKey: key, in: c, debugDescription: "invalid enumeration value")
-        }
-      }
-      return .string(raw)
     case .pathTemplate:
-      let raw = try c.decode(String.self, forKey: key)
-      guard WorktreePathTemplate.validate(raw) == nil else {
-        throw DecodingError.dataCorruptedError(
-          forKey: key, in: c, debugDescription: "invalid worktree path template")
-      }
-      return .string(raw)
+      guard case .string(let s) = value, WorktreePathTemplate.validate(s) == nil else { return nil }
+      return value
     case .launchCommand:
-      let raw = try c.decode(String.self, forKey: key)
-      guard case .success(let normalized) = AgentLaunchCommand.normalizeAndCheckSyntax(raw) else {
-        throw DecodingError.dataCorruptedError(
-          forKey: key, in: c, debugDescription: "invalid agent launch command")
+      let validate =
+        mode == .write
+        ? AgentLaunchCommand.validateForSave : AgentLaunchCommand.normalizeAndCheckSyntax
+      guard case .string(let s) = value, case .success(let normalized) = validate(s) else {
+        return nil
       }
       return .string(normalized)
-    case .stringMap: return .stringMap(try c.decode([String: String].self, forKey: key))
     }
+  }
+
+  private func decodeRaw(_ jsonValue: Any) -> SettingValue? {
+    switch self {
+    case .intRange, .intChoices: return Self.integer(jsonValue).map(SettingValue.int)
+    case .toggle: return Self.boolean(jsonValue).map(SettingValue.bool)
+    case .enumeration, .fontFamily, .openEnumeration, .pathTemplate, .launchCommand:
+      return (jsonValue as? String).map(SettingValue.string)
+    case .stringMap, .customSoundSource:
+      return (jsonValue as? [String: String]).map(SettingValue.stringMap)
+    }
+  }
+
+  private func decodeRaw<K: CodingKey>(from c: KeyedDecodingContainer<K>, forKey key: K) throws
+    -> SettingValue
+  {
+    switch self {
+    case .intRange, .intChoices: return .int(try c.decode(Int.self, forKey: key))
+    case .toggle: return .bool(try c.decode(Bool.self, forKey: key))
+    case .enumeration, .fontFamily, .openEnumeration, .pathTemplate, .launchCommand:
+      return .string(try c.decode(String.self, forKey: key))
+    case .stringMap, .customSoundSource:
+      return .stringMap(try c.decode([String: String].self, forKey: key))
+    }
+  }
+
+  private static func isCFBoolean(_ value: Any) -> Bool {
+    (value as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() } ?? false
+  }
+
+  private static func integer(_ value: Any) -> Int? {
+    isCFBoolean(value) ? nil : value as? Int
+  }
+
+  private static func boolean(_ value: Any) -> Bool? {
+    isCFBoolean(value) ? value as? Bool : nil
   }
 }

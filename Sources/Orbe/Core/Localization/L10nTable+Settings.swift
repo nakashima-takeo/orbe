@@ -234,7 +234,11 @@ extension L10n {
     .settingsHarnessFallbackPickerAdded: ("追加済み", "Added"),
     .settingsHarnessFallbackPickerCreate: ("%1$@ に「%2$@」を追加", "Add \"%2$@\" to %1$@"),
     .settingsHarnessFallbackPickerHint: (
-      "↑↓ 選択   ↵ 決定   esc 戻る", "↑↓ Select   ↵ Choose   esc Back"
+      "↑↓ 選択   ↵ 決定   → effort   esc 戻る",
+      "↑↓ Select   ↵ Choose   → effort   esc Back"
+    ),
+    .settingsHarnessFallbackEffortHint: (
+      "↑↓ 選択   ↵ 決定   ←/esc 戻る", "↑↓ Select   ↵ Choose   ←/esc Back"
     ),
     .settingsHarnessFallbackPickerNoMatch: ("一致する候補はありません", "No matching candidates"),
     .settingsHarnessFallbackNoteCrumb: ("‹ 用途メモ", "‹ Usage Note"),

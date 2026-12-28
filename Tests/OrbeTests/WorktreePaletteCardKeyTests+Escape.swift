@@ -147,4 +147,25 @@ extension WorktreePaletteCardKeyTests {
     XCTAssertEqual(dismissed, 1, "押し直した esc で閉じる")
     XCTAssertEqual(window.leakedEscapes, 0)
   }
+
+  func testEscapeDuringLastDeletionAndWhileAwaitingRefreshIsConsumed() throws {
+    let model = DesignSceneFixtures.worktreeCleanModel()
+    let request = try XCTUnwrap(model.clean.requests().first)
+    let token = model.clean.beginRun([request])
+    model.clean.markRunning(path: request.path)
+    var dismissed = 0
+    model.onDismiss = { dismissed += 1 }
+    let window = mountEscapeProbe(model, awaitsField: false)
+
+    sendEscape(to: window)
+    XCTAssertEqual(model.clean.cancelState, .unavailable)
+    XCTAssertFalse(token.isCancelled)
+    model.clean.markFinished(path: request.path, outcome: .succeeded(branch: nil, pruned: false))
+    sendEscape(to: window)
+    XCTAssertEqual(model.clean.phase, .deleting)
+    XCTAssertEqual(model.clean.cancelState, .unavailable)
+    XCTAssertFalse(token.isCancelled)
+    XCTAssertEqual(dismissed, 0)
+    XCTAssertEqual(window.leakedEscapes, 0)
+  }
 }

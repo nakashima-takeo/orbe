@@ -70,6 +70,7 @@ import SwiftUI
     }
   }
   var breadcrumb: String?
+  var breadcrumbContent: AnyView?
   struct HeaderPill: Identifiable {
     var label: String
     var accent = false
@@ -114,6 +115,7 @@ import SwiftUI
 
   var fieldVisible = false
   var fieldIsFilter = false
+  var rightArrowNeedsCaretAtEnd = false
   var query = ""
   var placeholder = ""
   private(set) var focusToken = 0

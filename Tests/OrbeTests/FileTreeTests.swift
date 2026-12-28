@@ -197,10 +197,12 @@ final class FileTreeTests: OrbeTestCase {
     XCTAssertEqual(tree.input?.name, "main.swift", "弾かれても打ちかけは残る")
     XCTAssertFalse(commit(tree, " "), "空は無効")
     XCTAssertFalse(commit(tree, "nested/x.swift"), "`/` 入りは無効（中間ディレクトリは作らない）")
+    XCTAssertEqual(TestIsolation.beepCount, 3)
     XCTAssertFalse(FileManager.default.fileExists(atPath: repo.root + "/src/nested"))
     XCTAssertNotNil(tree.input)
 
     XCTAssertTrue(commit(tree, "fresh.swift"))
+    XCTAssertEqual(TestIsolation.beepCount, 3)
     XCTAssertNil(tree.input)
     XCTAssertTrue(FileManager.default.fileExists(atPath: repo.root + "/src/fresh.swift"))
     XCTAssertEqual(created, [repo.url("src/fresh.swift")], "ファイルは開く")

@@ -28,7 +28,7 @@ extension ScmPanel {
     } else if !andPush, snapshot.state.canCommit {
       snapshot.commit()
     } else {
-      NSSound.beep()
+      SystemBeep.ring()
     }
   }
 

@@ -47,22 +47,28 @@ final class SurfaceClipboardTests: OrbeTestCase {
 
   func testCommandVPastesClipboardTextInBracketedPaste() throws {
     let dump = try dump(.paste)
+    let surface = dump.stream.surface
     setClipboard("日本語\nsecond line")
 
-    Self.commandV.type(into: dump.tab.surface!)
+    Self.commandV.type(into: surface)
 
     let expected = TtyDumpTab.hex("\u{1b}[200~日本語\nsecond line\u{1b}[201~")
     XCTAssertEqual(dump.next(bytes: expected.count / 2), expected)
+    PhysicalKey.a.type(into: surface)
+    XCTAssertEqual(dump.next(bytes: 1), TtyDumpTab.hex("a"))
   }
 
   func testCommandVPastesMultiLineTextWithoutBracketedPaste() throws {
     let dump = try dump(.legacy)
+    let surface = dump.stream.surface
     setClipboard("日本語\nsecond line")
 
-    Self.commandV.type(into: dump.tab.surface!)
+    Self.commandV.type(into: surface)
 
     let expected = TtyDumpTab.hex("日本語\rsecond line")
     XCTAssertEqual(dump.next(bytes: expected.count / 2), expected)
+    PhysicalKey.a.type(into: surface)
+    XCTAssertEqual(dump.next(bytes: 1), TtyDumpTab.hex("a"))
   }
 
   func testCommandCCopiesSelectionToClipboard() throws {

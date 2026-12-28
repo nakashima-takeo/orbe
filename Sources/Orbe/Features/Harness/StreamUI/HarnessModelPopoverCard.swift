@@ -9,6 +9,43 @@ struct HarnessModelPopoverCard: View {
   @Environment(\.localization) private var l10n
 
   var body: some View {
+    let editor = model.effortEditor
+    VStack(spacing: 0) {
+      modelPane
+        .frame(height: editor == nil ? nil : 0, alignment: .top)
+        .clipped()
+        .allowsHitTesting(editor == nil)
+        .accessibilityHidden(editor != nil)
+      if let editor {
+        HarnessDefaultEffortPane(model: model, editor: editor, maxHeight: maxHeight)
+      }
+    }
+    .background(
+      MouseMovedDetector {
+        model.modality = .pointer
+        model.effortSelection.modality = .pointer
+      }
+    )
+    .focusable()
+    .focusEffectDisabled()
+    .focused($focus, equals: .card)
+    .harnessPopoverKeyCapture(
+      hasField: editor == nil,
+      onMove: { model.move($0) },
+      onJump: { model.jump($0) },
+      onActivate: { model.activate() },
+      onEscape: { model.escape() }
+    )
+    .simultaneousGesture(TapGesture().onEnded { model.focus() })
+    .onChange(of: model.focusToken, initial: true) {
+      focus = model.effortEditor == nil ? .field : .card
+    }
+    .onChange(of: model.target.policy.revision) { model.sync() }
+    .onChange(of: model.target.modelProbeStore?.statusByKind) { model.sync() }
+    .onChange(of: model.target.modelProbeStore?.cacheRevision) { model.sync() }
+  }
+
+  private var modelPane: some View {
     VStack(spacing: 0) {
       VStack(spacing: 0) {
         searchField
@@ -23,22 +60,6 @@ struct HarnessModelPopoverCard: View {
       }
       list
     }
-    .background(MouseMovedDetector { model.modality = .pointer })
-    .focusable()
-    .focusEffectDisabled()
-    .focused($focus, equals: .card)
-    .harnessPopoverKeyCapture(
-      hasField: true,
-      onMove: { model.move($0) },
-      onJump: { model.jump($0) },
-      onActivate: { model.activate() },
-      onEscape: { model.onDismiss?() }
-    )
-    .simultaneousGesture(TapGesture().onEnded { model.focus() })
-    .onChange(of: model.focusToken, initial: true) { focus = .field }
-    .onChange(of: model.target.policy.revision) { model.sync() }
-    .onChange(of: model.target.modelProbeStore?.statusByKind) { model.sync() }
-    .onChange(of: model.target.modelProbeStore?.cacheRevision) { model.sync() }
   }
 
   private var searchField: some View {
@@ -57,6 +78,7 @@ struct HarnessModelPopoverCard: View {
           color: Color.theme.textMuted
         )
         .onSubmitIgnoringKeyRepeat { model.activate() }
+        .background(FieldCaretOnReturn(focus: focus, card: .card, field: .field))
     }
     .padding(.horizontal, Theme.Layout.harnessPopoverSearchPadX)
     .padding(.vertical, Theme.Layout.harnessPopoverSearchPadY)
@@ -117,6 +139,24 @@ struct HarnessModelPopoverCard: View {
   private func rowView(_ row: HarnessModelPopoverRow) -> some View {
     let selected = model.selectedId == row.id
     return HStack(spacing: Theme.Layout.harnessPopoverRowGap) {
+      rowContent(row, selected: selected)
+        .opacity(row.dimsAsDisabled ? Theme.Opacity.harnessPopoverRowDisabled : 1)
+      if let effort = model.defaultEffort(of: row), selected || effort != .unset {
+        HarnessModelRowEffortView(effort: effort, isSelected: selected) {
+          model.tapEfforts(of: row.id)
+        }
+      }
+    }
+    .padding(.horizontal, Theme.Layout.harnessPopoverRowPadX)
+    .padding(.vertical, Theme.Layout.harnessPopoverRowPadY)
+    .harnessPopoverRowBackground(isSelected: selected)
+    .opacity(row.isUnavailable ? Theme.Opacity.harnessPopoverRowUnavailable : 1)
+    .onHover { inside in if inside { model.hover(row.id) } }
+    .onTapGesture { model.tap(row.id) }
+  }
+
+  private func rowContent(_ row: HarnessModelPopoverRow, selected: Bool) -> some View {
+    HStack(spacing: Theme.Layout.harnessPopoverRowGap) {
       leadingSlot(row)
       Text(row.label)
         .font(labelFont(row.style))
@@ -138,12 +178,6 @@ struct HarnessModelPopoverCard: View {
           .fixedSize()
       }
     }
-    .padding(.horizontal, Theme.Layout.harnessPopoverRowPadX)
-    .padding(.vertical, Theme.Layout.harnessPopoverRowPadY)
-    .harnessPopoverRowBackground(isSelected: selected, isEnabled: !row.dimsAsDisabled)
-    .opacity(row.isUnavailable ? Theme.Opacity.harnessPopoverRowUnavailable : 1)
-    .onHover { inside in if inside { model.hover(row.id) } }
-    .onTapGesture { model.tap(row.id) }
   }
 
   @ViewBuilder

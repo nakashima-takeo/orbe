@@ -77,7 +77,7 @@ extension FileTree {
       return true
     }
     guard !name.isEmpty, !name.contains("/"), perform(input, name: name) else {
-      NSSound.beep()
+      SystemBeep.ring()
       return false
     }
     return true

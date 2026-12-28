@@ -12,7 +12,9 @@ enum HarnessModelCacheCommitResult: Equatable, Sendable {
 }
 
 enum HarnessModelProbeOutcome: Equatable, Sendable {
-  case fetched(choice: HarnessModelChoice, origin: HarnessModelCacheOrigin)
+  case fetched(
+    choice: HarnessModelChoice, origin: HarnessModelCacheOrigin,
+    efforts: [String: HarnessEffortCandidates] = [:])
   case unavailable(String)
   case failed(String)
 }
@@ -22,6 +24,11 @@ protocol HarnessModelProbeProvider: Sendable {
     for kind: HarnessAgentKind,
     customAdapterCommand: String?
   ) async -> HarnessModelProbeOutcome
+
+  func fetchCLIEffort(
+    _ query: HarnessCLIEffortQuery,
+    customAdapterCommand: String?
+  ) async -> String?
 
   func signalImmediateStopAll()
 }
@@ -49,6 +56,13 @@ struct BlockedHarnessModelProbeProvider: HarnessModelProbeProvider {
     customAdapterCommand: String?
   ) async -> HarnessModelProbeOutcome {
     .unavailable("テスト環境では外部 CLI の起動を遮断しています。")
+  }
+
+  func fetchCLIEffort(
+    _ query: HarnessCLIEffortQuery,
+    customAdapterCommand: String?
+  ) async -> String? {
+    nil
   }
 
   func signalImmediateStopAll() {}

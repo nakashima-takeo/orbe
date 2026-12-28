@@ -103,13 +103,75 @@ final class UpdateChangesSheetTests: OrbeTestCase {
     XCTAssertEqual(restartCount(), initial + 2, "テンキー Enter で再起動が 1 回だけ発火する")
   }
 
-  func testCardLayoutFitsRichMarkdownCapsLongNotesScrollsWideTablesAndOpensLinks() throws {
+  func testStandaloneUpdateNotesOpenOnlyAllowedLinks() throws {
+    let url = try XCTUnwrap(URL(string: "https://example.org/notes"))
+    let notes = UpdateNotesView(markdown: "[詳細](\(url.absoluteString)) と [ファイル](file:///etc/hosts)")
+    try clickLinks(in: notes, expectedCount: 1)
+    XCTAssertEqual(TestIsolation.openedExternally, [.url(url)])
+  }
+
+  func testStandaloneUpdateNotesTableOpensOnlyAllowedLinks() throws {
+    let url = try XCTUnwrap(URL(string: "https://example.org/table"))
+    let file = URL(fileURLWithPath: "/etc/hosts")
+    let table = MarkdownTable<URL>(
+      alignments: [.leading], headers: [[.init("項目")]],
+      rows: [
+        [[.init("詳細", link: url)]],
+        [[.init("ファイル", link: file)]],
+      ])
+    try clickLinks(
+      in: UpdateNotesTableView(table: table, availableWidth: UpdateChangesCard.notesWidth),
+      expectedCount: 2)
+    XCTAssertEqual(TestIsolation.openedExternally, [.url(url)])
+  }
+
+  func testUpdateChangesCardRecordsLinksByDefault() throws {
+    let url = try XCTUnwrap(URL(string: "https://example.org/changes"))
+    let state = DesignSceneFixtures.updateReadyState(notes: "[詳細](\(url.absoluteString))")
+    try clickLinks(in: UpdateChangesCard(state: state, maxHeight: 400), expectedCount: 1)
+    XCTAssertEqual(
+      TestIsolation.openedExternally, [.url(url)],
+      "クリックの処理中に起動を記録する。非同期化する場合は "
+        + "testCardLayoutFitsRichMarkdownCapsLongNotesScrollsWideTablesAndOpensLinks の確認時点も見直す")
+  }
+
+  private func makeNotesWindow() -> OrbeWindowFake {
     enableSwiftUIAccessibility()
-    let en = LocalizationStore(language: .en)
-    let window = holdUntilTestEnds(
+    return holdUntilTestEnds(
       OrbeWindowFake(
         contentRect: NSRect(x: 0, y: 0, width: 640, height: 680),
         styleMask: [.borderless], backing: .buffered, defer: false))
+  }
+
+  private var unexpectedOpen: OpenURLAction {
+    OpenURLAction { url in
+      XCTFail("更新内容のリンクが外側の openURL に到達しました（\(url)）。")
+      return .discarded
+    }
+  }
+
+  private func clickLinks(in view: some View, expectedCount: Int) throws {
+    let window = makeNotesWindow()
+    defer { window.contentView = nil }
+    window.contentView = NSHostingView(rootView: view.environment(\.openURL, unexpectedOpen))
+    placeOffscreen(window)
+    flush(window)
+    clickLinks(try accessibilityNodes(in: window), in: window, expectedCount: expectedCount)
+  }
+
+  private func clickLinks(_ nodes: [AXNode], in window: NSWindow, expectedCount: Int) {
+    let links = nodes.filter { $0.role == .link }
+    XCTAssertEqual(links.count, expectedCount)
+    for link in links {
+      let rect = window.convertFromScreen(link.frame)
+      deliverClick(at: NSPoint(x: rect.midX, y: rect.midY), in: window)
+      flush(window)
+    }
+  }
+
+  func testCardLayoutFitsRichMarkdownCapsLongNotesScrollsWideTablesAndOpensLinks() throws {
+    let en = LocalizationStore(language: .en)
+    let window = makeNotesWindow()
     defer { window.contentView = nil }
 
     try assertCardHeightTasksAndLinkOpening(in: window, localization: en)
@@ -167,12 +229,13 @@ final class UpdateChangesSheetTests: OrbeTestCase {
     let richMaxHeight: CGFloat = 640
     let notes =
       DesignSceneFixtures.updateMarkdownBlocksNotes
-      + "\n\nソース: https://github.com/nakashima-takeo/orbe/tree/v0.9.0"
+      + "\n\n| ソース |\n| --- |\n| https://github.com/nakashima-takeo/orbe/tree/v0.9.0 |"
     let richState = DesignSceneFixtures.updateReadyState(notes: notes)
     let cardHost = NSHostingView(
       rootView: UpdateChangesCard(
         state: richState, maxHeight: richMaxHeight, openURL: { openedURLs.append($0) }
       )
+      .environment(\.openURL, unexpectedOpen)
       .environment(\.localization, localization))
     window.contentView = cardHost
     placeOffscreen(window)
@@ -186,13 +249,7 @@ final class UpdateChangesSheetTests: OrbeTestCase {
     XCTAssertTrue(labels.contains(L10n.string(.harnessMarkdownTaskChecked, .en)))
     XCTAssertTrue(labels.contains(L10n.string(.harnessMarkdownTaskUnchecked, .en)))
 
-    let linkNodes = nodes.filter { $0.role == .link }
-    XCTAssertEqual(linkNodes.count, 2, "明示リンクと裸 URL の 2 件がクリック可能リンクとして描画される")
-    for linkNode in linkNodes {
-      let winRect = window.convertFromScreen(linkNode.frame)
-      deliverClick(at: NSPoint(x: winRect.midX, y: winRect.midY), in: window)
-      flush(window)
-    }
+    clickLinks(nodes, in: window, expectedCount: 2)
     XCTAssertEqual(
       Set(openedURLs),
       Set([
@@ -200,11 +257,13 @@ final class UpdateChangesSheetTests: OrbeTestCase {
         try XCTUnwrap(URL(string: "https://github.com/nakashima-takeo/orbe/tree/v0.9.0")),
       ]),
       "明示リンクと裸 URL のクリックが OpenURLAction 経由で安全な Web URL を開く")
+    XCTAssertEqual(TestIsolation.openedExternally, [])
 
     let longState = DesignSceneFixtures.updateReadyState(
       notes: DesignSceneFixtures.updateNestedDeepNotes)
     let longMaxHeight: CGFloat = 280
     cardHost.rootView = UpdateChangesCard(state: longState, maxHeight: longMaxHeight)
+      .environment(\.openURL, unexpectedOpen)
       .environment(\.localization, localization)
     flush(window)
     XCTAssertEqual(

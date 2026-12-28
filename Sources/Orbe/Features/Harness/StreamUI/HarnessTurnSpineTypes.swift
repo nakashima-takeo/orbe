@@ -82,7 +82,7 @@ extension HarnessStreamEntryMapper {
       guard let meta else { return }
       let safeModel = HarnessTextSanitizer.sanitizeOptionalTitle(meta.model)
       records[last].completionMeta = HarnessTurnMeta(
-        kind: meta.kind, model: safeModel, durationMs: meta.durationMs)
+        kind: meta.kind, model: safeModel, effort: meta.effort, durationMs: meta.durationMs)
       if let kind = meta.kind {
         records[last].inferredKind = kind
         runningKind = kind

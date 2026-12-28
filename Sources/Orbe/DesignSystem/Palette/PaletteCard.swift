@@ -165,7 +165,11 @@ struct PaletteCard: View {
       Text("◐")
         .font(Font.theme.title)
         .foregroundStyle(Color.theme.glyphGradient)
-      if let breadcrumb = model.breadcrumb {
+      if let content = model.breadcrumbContent {
+        content
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.leading, Theme.Space.beat)
+      } else if let breadcrumb = model.breadcrumb {
         Text(breadcrumb)
           .font(Font.theme.title)
           .foregroundStyle(
@@ -214,13 +218,25 @@ struct PaletteCard: View {
       .font(Font.theme.title)
       .foregroundStyle(Color.theme.textPrimary)
       .focused($focus, equals: .field)
+      .background(
+        FieldCaretOnReturn(
+          focus: focus, card: .card, field: .field, isEnabled: model.rightArrowNeedsCaretAtEnd)
+      )
       .imePlaceholder(
         model.placeholder, showWhenEmpty: model.query.isEmpty, focused: focus == .field,
         font: Font.theme.title, color: Color.theme.textMuted
       )
       .frame(maxWidth: .infinity)
       .onSubmitIgnoringKeyRepeat { model.onActivate() }
-      .onKeyPress(.rightArrow) { model.onRight() ? .handled : .ignored }
+      .onKeyPress(keys: [.rightArrow]) { press in
+        if model.rightArrowNeedsCaretAtEnd {
+          let input = KeyInput(press)
+          guard input.modifiers.isEmpty, !input.isRepeat,
+            FieldCaret.isAtEnd(in: NSApp.currentEvent?.window)
+          else { return .ignored }
+        }
+        return model.onRight() ? .handled : .ignored
+      }
       .onKeyPress(.leftArrow) {
         guard model.fieldIsFilter else { return .ignored }
         model.onLeft()

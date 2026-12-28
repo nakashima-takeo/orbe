@@ -8,6 +8,7 @@ enum HarnessHandoffModelSelection: Equatable, Sendable {
 enum HarnessParentHandoffBlocker: Equatable, Sendable {
   case closing
   case switching
+  case effortChanging
   case approvalPolicySwitching
   case notReady
   case turnActive
@@ -18,6 +19,7 @@ enum HarnessParentHandoffBlocker: Equatable, Sendable {
     switch blocker {
     case .closing: self = .closing
     case .switching: self = .switching
+    case .effortChanging: self = .effortChanging
     case .approvalPolicySwitching: self = .approvalPolicySwitching
     case .notReady: self = .notReady
     case .turnActive: self = .turnActive
@@ -28,6 +30,7 @@ enum HarnessParentHandoffBlocker: Equatable, Sendable {
     switch self {
     case .closing: "会話は終了しています。"
     case .switching: "モデル切替または親 CLI の切り替えを実行中のため切り替えられません。"
+    case .effortChanging: "effort の変更を実行中のため親 CLI を切り替えられません。"
     case .approvalPolicySwitching: "承認ポリシーの切替を実行中のため親 CLI を切り替えられません。"
     case .notReady: "親セッションが接続完了状態ではないため親 CLI を切り替えられません。"
     case .turnActive: "親セッションのターン進行中または開始待ち中は親 CLI を切り替えられません。"

@@ -53,10 +53,10 @@ extension L10n {
     .worktreeCleanBranchDelete: ("削除", "Delete"),
     .worktreeCleanLossNote: ("%@ も消えます", "%@ will be lost too"),
     .worktreeCleanProgress: ("%lld / %lld 件", "%lld / %lld"),
+    .worktreeCleanIrreversibleNote: ("実行済みは戻りません", "Deletions cannot be undone"),
     .worktreeCleanCollapsedNote: ("未選択の行は畳んで非表示", "Unselected rows are collapsed"),
-    .worktreeCleanCancelHint: (
-      "esc 中断(実行済みは戻りません)", "esc Stop (what's done stays done)"
-    ),
+    .worktreeCleanCancel: ("中断", "Stop"),
+    .worktreeCleanCancelling: ("中断中…", "Stopping…"),
     .worktreeCleanRowRemoved: ("worktree を削除しました", "Removed the worktree"),
     .worktreeCleanRowRemovedWithBranch: (
       "worktree と %@ を削除しました", "Removed the worktree and %@"

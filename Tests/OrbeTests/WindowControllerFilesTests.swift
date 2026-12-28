@@ -186,7 +186,9 @@ final class WindowControllerFilesTests: OrbeTestCase {
       wc.moveToTrash(document.url)
     }
     wc.moveToTrash(goes.url)
-    pumpMain(until: { !editor(wc).documents.contains { $0 === goes } }, "移せたものは閉じる")
+    pumpMain(
+      until: { !editor(wc).documents.contains { $0 === goes } && TestIsolation.beepCount == 2 },
+      "移動した文書を閉じる処理と移動失敗 2 件の警告音")
     XCTAssertTrue(editor(wc).documents.elementsEqual([locked, inside], by: ===))
     XCTAssertEqual([inside, locked].map(\.url), [url("sealed/a.txt"), url("locked.txt")])
     XCTAssertEqual([try text("sealed/a.txt"), try text("locked.txt")], ["one\n", "one\n"])

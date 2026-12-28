@@ -182,6 +182,22 @@ let package = Package(
       swiftSettings: [.swiftLanguageMode(.v5)]
     ),
     .target(
+      name: "DesignTokensCatalogCore",
+      path: "Tools/DesignTokensCatalogCore",
+      swiftSettings: [.swiftLanguageMode(.v6)]
+    ),
+    .executableTarget(
+      name: "DesignTokensCatalogGenerator",
+      dependencies: ["DesignTokensCatalogCore"],
+      path: "Tools/DesignTokensCatalogGenerator",
+      swiftSettings: [.swiftLanguageMode(.v6)]
+    ),
+    .plugin(
+      name: "DesignTokensCatalogPlugin",
+      capability: .buildTool(),
+      dependencies: ["DesignTokensCatalogGenerator"]
+    ),
+    .target(
       name: "OrbeTestSupport",
       path: "Tests/OrbeTestSupport",
       swiftSettings: [.swiftLanguageMode(.v5)]
@@ -232,8 +248,10 @@ let package = Package(
       dependencies: [
         "Orbe", "OrbeEditorCore", "OrbeEditorEngine", "OrbeTerminalCore", "OrbeTerminalHost",
         "OrbeTerminalWire", "OrbeTestSupport", "orbe-fake-acp", "GhosttyVt",
+        "DesignTokensCatalogCore",
       ],
-      swiftSettings: [.swiftLanguageMode(.v5)]
+      swiftSettings: [.swiftLanguageMode(.v5)],
+      plugins: [.plugin(name: "DesignTokensCatalogPlugin")]
     ),
     .testTarget(
       name: "OrbeReportTests",

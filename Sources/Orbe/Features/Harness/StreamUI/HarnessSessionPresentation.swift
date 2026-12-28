@@ -39,6 +39,7 @@ enum HarnessSessionPresentation {
 struct HarnessModelPairParts: Equatable, Sendable {
   let model: String?
   let cli: String
+  var effort: String?
 
   static func displayModelName(
     kind: HarnessAgentKind,
@@ -59,11 +60,13 @@ struct HarnessModelPairParts: Equatable, Sendable {
   static func modelPair(
     kind: HarnessAgentKind,
     model: String?,
-    unsetLabel: String? = nil
+    unsetLabel: String? = nil,
+    effort: String? = nil
   ) -> HarnessModelPairParts {
     HarnessModelPairParts(
       model: displayModelName(kind: kind, model: model) ?? unsetLabel,
-      cli: kind.rawValue)
+      cli: kind.rawValue,
+      effort: HarnessTextSanitizer.sanitizeOptionalTitle(effort))
   }
 
   var namedModel: String? {
@@ -76,8 +79,8 @@ struct HarnessModelPairParts: Equatable, Sendable {
   }
 
   var plainText: String {
-    guard let namedModel else { return cli }
-    return "\(namedModel) \(cliLabel)"
+    let pair = namedModel.map { "\($0) \(cliLabel)" } ?? cli
+    return effort.map { "\(pair) · \($0)" } ?? pair
   }
 
   var shortDisplayLabel: String {

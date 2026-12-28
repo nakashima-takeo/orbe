@@ -24,7 +24,7 @@ extension Ghostty {
     case GHOSTTY_ACTION_PWD: return true
 
     case GHOSTTY_ACTION_RING_BELL:
-      DispatchQueue.main.async { NSSound.beep() }
+      DispatchQueue.main.async { SystemBeep.ring() }
       return true
 
     case GHOSTTY_ACTION_RELOAD_CONFIG:

@@ -1,6 +1,8 @@
 included:
   - Sources
   - Tests
+  - Plugins
+  - Tools
 excluded:
   - vendor
   - build
@@ -25,6 +27,15 @@ custom_rules:
     # `object` の後の `\s*` は swift format の折返し（100 桁超は `(` 直後で改行する）を許すため。
     regex: "Bundle\\.main\\.(?!bundleIdentifier\\b|infoDictionary\\b|object\\s*\\()"
     message: "同梱リソースの解決は BundledResources.root を通す（唯一の注入点）"
+    severity: error
+
+  design_tokens_location_seam:
+    name: "デザイントークンの定義場所"
+    included: ".*/Sources/.*\\.swift"
+    excluded: ".*/Sources/Orbe/DesignSystem/DesignTokens(?:\\+(?!(?:Glass|SwiftUI|HarnessTextMetrics)\\.swift$)[^/]+)?\\.swift$"
+    regex: "\\bextension\\s+(?:`?Orbe`?\\s*\\.\\s*)?`?Theme`?\\s*\\.\\s*`?(?:Color|Typography|Opacity|Space|Radius|Layout|Stroke|Motion)\\b`?"
+    match_kinds: [keyword, identifier, typeidentifier]
+    message: "Theme のトークンは Sources/Orbe/DesignSystem/ 内のカタログ対象の DesignTokens ファイルに定義してください。"
     severity: error
 
   editor_engine_composition_seam:
@@ -91,6 +102,43 @@ custom_rules:
     message: "環境変数の配列を直接書き換えない。テストは TestEnvironment.set で変え、アプリは Sources/Orbe/main.swift で libghostty の初期化より前に変える"
     severity: error
 
+  system_beep_seam:
+    name: "警告音は SystemBeep 経由"
+    included: ".*/(Sources|Tests)/.*\\.swift"
+    excluded: ".*/Sources/Orbe/Core/SystemBeep\\.swift"
+    regex: "\\bNSSound\\b|\\bNSBeep\\s*\\(|\\bAudioServicesPlay(?:Alert|System)Sound(?:WithCompletion)?\\b"
+    match_kinds: [identifier, typeidentifier]
+    message: "警告音には SystemBeep.ring() を使用してください"
+    severity: error
+
+  external_open_seam:
+    name: "外部の URL・ファイル・アプリ起動は境界型経由"
+    included: ".*/(Sources|Tests)/.*\\.swift"
+    excluded:
+      - ".*/Sources/Orbe/Core/ExternalOpener\\.swift"
+      - ".*/Sources/Orbe/Core/DefaultBrowser\\.swift"
+      - ".*/Sources/Orbe/Core/FinderReveal\\.swift"
+      # 端末ホストを起動する独立した実行ファイル。Orbe の境界型を参照できない。
+      - ".*/Sources/orbe-terminal-host-launcher/main\\.swift"
+    regex: |-
+      (?x)
+      \bNSWorkspace\s*(?:=\s*)?\.\s*(?:
+          shared\b (?!\s*\.\s*(?:
+              (?:accessibilityDisplayShouldReduceMotion|frontmostApplication|notificationCenter|runningApplications|urlForApplication)\b
+            | icon\s*\(\s*forFile\s*:
+          ))
+        | init\s*\(
+      )
+      | \bNSWorkspace\s*\(\s*\)
+      | \bextension\s+(?:AppKit\s*\.\s*)?NSWorkspace\b
+      | \bLSOpen\w*\s*\(
+      | @?\bEnvironment\s*\(\s*\\\.openURL\s*\)
+      | \bLink\s*(?:\.\s*init\s*)?\(
+        (?: (?=\s*`?destination`?\s*:) | (?!\s*(?:`?\w+`?\s*:|\))) )
+    match_kinds: [attribute.builtin, attribute.id, keyword, identifier, typeidentifier]
+    message: "外部起動には ExternalOpener、既定ブラウザには DefaultBrowser、Finder での項目の選択には FinderReveal を使用してください"
+    severity: error
+
   nslog_literal_format:
     name: "NSLog の書式は補間の無い文字列リテラル"
     included: ".*/Sources/.*\\.swift"
@@ -103,7 +151,7 @@ custom_rules:
 
   replacing_occurrences_seam:
     name: "文字列の固定置換は String.replacingLiteral 経由"
-    included: ".*/Sources/.*\\.swift"
+    included: ".*/(Sources|Tools|Plugins)/.*\\.swift"
     excluded: ".*/String\\+LiteralReplace\\.swift"
     # `replacingOccurrences` は options の省略や `.caseInsensitive` 単独指定で書記素クラスタ単位の照合となり、
     # 結合文字に隣接する記号の置換が抜ける。直接呼び出しを禁止し、`.literal` を固定した

@@ -17,7 +17,7 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(try StoredContents(of: migrated, ids: ids), before)
     XCTAssertEqual(try quarantinedNames(), [])
     let db = try XCTUnwrap(migrated.database?.db)
-    XCTAssertEqual(try db.select("PRAGMA user_version", []) { $0.int(at: 0) }, [8])
+    XCTAssertEqual(try db.select("PRAGMA user_version", []) { $0.int(at: 0) }, [9])
     XCTAssertTrue(try db.select("PRAGMA foreign_key_list(stashes)", []) { _ in true }.isEmpty)
   }
 

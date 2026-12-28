@@ -23,6 +23,7 @@ extension HarnessConversationDatabase {
     let role: String?
     let roleSource: HarnessRoleSource?
     let model: String?
+    let effort: String?
     let agentSessionId: String
     let autoFallbackDisabled: Bool
   }
@@ -139,6 +140,7 @@ extension HarnessConversationDatabase {
         role: meta.role,
         roleSource: meta.roleSource,
         model: meta.model,
+        effort: meta.effort,
         agentSessionId: meta.agentSessionId,
         autoFallbackDisabled: meta.autoFallbackDisabled,
         entries: entriesBySession[meta.id] ?? []
@@ -230,7 +232,7 @@ extension HarnessConversationDatabase {
     let rows = try db.select(
       """
       SELECT id, seq, kind, parent_id, role, role_source, model, agent_session_id,
-        auto_fallback_disabled
+        auto_fallback_disabled, effort
       FROM sessions WHERE conversation_id = ? ORDER BY seq ASC
       """,
       [.text(conversationId)]
@@ -263,6 +265,7 @@ extension HarnessConversationDatabase {
         role: role,
         roleSource: roleSource,
         model: statement.text(at: 6),
+        effort: statement.text(at: 9),
         agentSessionId: agentSessionId,
         autoFallbackDisabled: rawAutoFallbackDisabled == 1
       )

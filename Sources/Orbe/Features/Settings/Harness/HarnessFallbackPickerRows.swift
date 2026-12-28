@@ -4,6 +4,10 @@ enum HarnessFallbackPickerRows {
   enum Mode: Equatable {
     case add
     case replace(Int)
+
+    var replacedIndex: Int? {
+      if case .replace(let index) = self { index } else { nil }
+    }
   }
 
   enum RowKind: Equatable {
@@ -13,6 +17,10 @@ enum HarnessFallbackPickerRows {
     case current
     case fetch(HarnessAgentKind)
     case create(HarnessFallbackCandidate)
+
+    var optionKey: HarnessFallbackCandidateKey? {
+      if case .option(let candidate) = self { candidate.key } else { nil }
+    }
   }
 
   struct Input {
@@ -23,6 +31,8 @@ enum HarnessFallbackPickerRows {
     let probeStatuses: [HarnessAgentKind: HarnessModelProbeStatus]
     let canFetchModels: Bool
     let policy: HarnessFallbackPolicyContext
+    let defaultEffort: (HarnessFallbackCandidateKey) -> HarnessDefaultEffort?
+    let onOpenEfforts: (HarnessFallbackCandidateKey) -> Void
     let l10n: LocalizationStore
   }
 
@@ -164,15 +174,16 @@ private struct PickerBuilder {
       HarnessModelPairParts.displayModelName(kind: kind, model: option.value, limit: 120)
       ?? option.displayValue
     if candidate.key == currentCandidate?.key {
-      result.append(.current, optionRow(title: title, isCurrent: true, trailing: nil))
+      result.append(.current, optionRow(title: title, isCurrent: true, key: candidate.key))
     } else if isAdded(candidate) {
       result.append(
         .info,
         optionRow(
-          title: title, isCurrent: false,
+          title: title, isCurrent: false, key: nil,
           trailing: l10n.string(.settingsHarnessFallbackPickerAdded), enabled: false))
     } else {
-      result.append(.option(candidate), optionRow(title: title, isCurrent: false, trailing: nil))
+      result.append(
+        .option(candidate), optionRow(title: title, isCurrent: false, key: candidate.key))
     }
   }
 
@@ -185,7 +196,7 @@ private struct PickerBuilder {
       .settingsHarnessFallbackPickerCreate, kind.rawValue,
       HarnessTextSanitizer.sanitizeTitle(query.rawTerm, limit: 120))
     if candidate.key == currentCandidate?.key {
-      result.append(.current, optionRow(title: title, isCurrent: true, trailing: nil))
+      result.append(.current, optionRow(title: title, isCurrent: true, key: candidate.key))
       return
     }
     let isAdded = isAdded(candidate)
@@ -229,11 +240,17 @@ private struct PickerBuilder {
   }
 
   private func optionRow(
-    title: String, isCurrent: Bool, trailing: String?, enabled: Bool = true
+    title: String, isCurrent: Bool, key: HarnessFallbackCandidateKey?, trailing: String? = nil,
+    enabled: Bool = true
   ) -> PaletteModel.RowItem {
+    let effort = key.flatMap { key in
+      input.defaultEffort(key).map { effort in
+        HarnessPickerRowView.Effort(value: effort, onOpen: { input.onOpenEfforts(key) })
+      }
+    }
     let content = HarnessPickerRowView(
       title: title, isMono: true, isCurrent: isCurrent, leadingGlyph: nil, trailing: trailing,
-      isEnabled: enabled)
+      effort: effort, isEnabled: enabled)
     return PaletteModel.RowItem(label: title, enabled: enabled, customContent: AnyView(content))
   }
 
@@ -285,13 +302,21 @@ struct HarnessPickerHeaderView: View {
 }
 
 struct HarnessPickerRowView: View {
+  struct Effort {
+    let value: HarnessDefaultEffort
+    let onOpen: () -> Void
+  }
+
   let title: String
   let isMono: Bool
   let isCurrent: Bool
   let leadingGlyph: MarkGlyphKind?
   var showsSpinner = false
   let trailing: String?
+  var effort: Effort?
   let isEnabled: Bool
+
+  @Environment(\.paletteRowSelected) private var isSelected
 
   var body: some View {
     HStack(spacing: Theme.Layout.harnessPopoverRowGap) {
@@ -320,6 +345,10 @@ struct HarnessPickerRowView: View {
           .font(Font.theme.harnessPopoverRowSub)
           .foregroundStyle(Color.theme.harnessTextSubtle)
           .lineLimit(1)
+      }
+      if let effort, isSelected || effort.value != .unset {
+        HarnessModelRowEffortView(
+          effort: effort.value, isSelected: isSelected, onOpen: effort.onOpen)
       }
     }
     .opacity(isEnabled ? 1 : Theme.Opacity.harnessPopoverRowDisabled)

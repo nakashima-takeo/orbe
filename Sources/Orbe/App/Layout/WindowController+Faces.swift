@@ -89,7 +89,7 @@ extension WindowController {
 
   func enterReference(_ reference: FileReference) {
     guard let tab = editorShownTab, let body = tab.terminalBody else {
-      NSSound.beep()
+      SystemBeep.ring()
       return
     }
     select(.tab(tab))
