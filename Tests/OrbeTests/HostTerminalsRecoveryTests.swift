@@ -120,4 +120,16 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     XCTAssertTrue(host.requests.contains(.stopHost), "端末ホストを止めずに終わる")
     _ = try HarnessTestSupport.awaitResult { await listing.result }
   }
+
+  func testAReplacedAttemptDoesNotStopTheHost() throws {
+    let host = try fakeHost()
+    let screen = screen()
+    connect(screen)
+
+    screen.terminals.recover(from: .notResponding(hasRunningShells: true))
+    screen.link.onLost?(.crashed)
+    waitUntilConnected(screen)
+
+    XCTAssertFalse(host.requests.contains(.stopHost), "後から始めた試みがつなぐ端末ホストを止めている")
+  }
 }
