@@ -1,4 +1,5 @@
 import AppKit
+import OrbePaths
 import OrbeTerminalCore
 import OrbeTerminalWire
 import OrbeTestSupport
