@@ -9,6 +9,7 @@ public struct Handover {
   var connection: Int32?
   var openFileLimit: UInt64?
   var terminals: [TerminalHandover]
+  var received: [Int32] = []
 }
 
 struct TerminalHandover {
@@ -39,8 +40,10 @@ extension Handover {
   }
 
   // 入れ替えで受け取ったファイルは、FD_CLOEXEC が外れている。
-  func closeOnExec() {
+  // 前の版だけが使うソケットを開いたまま残すと、つないだ相手が、断られずに待ち続ける。
+  func takeDescriptors() {
     descriptors.forEach { _ = fcntl($0, F_SETFD, FD_CLOEXEC) }
+    Set(received).subtracting(descriptors).forEach { close($0) }
   }
 
   func write() throws -> FileHandle {
@@ -90,7 +93,7 @@ extension Handover {
 // 違う版の端末ホストが読むので、公開した後は、項目を足すことしかできない。
 private struct WireHandover: Codable {
   private enum CodingKeys: CodingKey {
-    case lock, listener, reportListener, connection, openFileLimit, terminals
+    case lock, listener, reportListener, connection, openFileLimit, terminals, descriptors
   }
 
   private var handover: Handover
@@ -117,7 +120,8 @@ private struct WireHandover: Codable {
       listener: try content.decode(Int32.self, forKey: .listener),
       reportListener: content.value(.reportListener, or: nil),
       connection: content.value(.connection, or: nil),
-      openFileLimit: content.value(.openFileLimit, or: nil), terminals: [])
+      openFileLimit: content.value(.openFileLimit, or: nil), terminals: [],
+      received: content.value(.descriptors, or: []))
     // 端末を 1 つでも読み落とすと、そのシェルが止まる。試しの読み込みで見つかるよう、全体を失敗にする。
     terminals = try content.decodeIfPresent([WireTerminalHandover].self, forKey: .terminals) ?? []
   }
@@ -130,6 +134,7 @@ private struct WireHandover: Codable {
     try content.encodeIfPresent(handover.connection, forKey: .connection)
     try content.encodeIfPresent(handover.openFileLimit, forKey: .openFileLimit)
     try content.encode(terminals, forKey: .terminals)
+    try content.encode(handover.descriptors, forKey: .descriptors)
   }
 
   func value(readingScreensFrom screens: Data) -> Handover {

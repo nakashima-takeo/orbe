@@ -125,7 +125,7 @@ public final class TerminalHostServer: @unchecked Sendable {
   }
 
   private func resume(_ handover: Handover, _ lifetime: HostLifetime) -> TerminalConnection? {
-    handover.closeOnExec()
+    handover.takeDescriptors()
     if let limit = handover.openFileLimit { OpenFileLimit.original = limit }
     let connection = handover.connection.flatMap { descriptor in
       lifetime.admitConnection()
