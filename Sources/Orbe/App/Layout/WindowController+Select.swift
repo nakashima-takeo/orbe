@@ -23,13 +23,12 @@ extension WindowController {
     _ selection: Workspace.Selection, inWorkspaceAt index: Int, inEditor: Bool = false
   ) {
     let switches = index != activeWorkspace
-    let inPlace = !switches && current.selection == selection
+    let changes = switches || current.selection != selection
     guard store.recordSelection(selection, inWorkspaceAt: index) else { return }
     editorShownTab = inEditor ? current.selectedTab : nil
-    renderSelection(animated: inPlace)
-    guard switches else { return }
-    applyActiveWorkspaceConfig()
-    scheduleSave()
+    renderSelection(animated: !changes)
+    if switches { applyActiveWorkspaceConfig() }
+    if changes { scheduleSave() }
   }
 
   func renderSelection(animated: Bool = false) {

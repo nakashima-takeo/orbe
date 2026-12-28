@@ -42,13 +42,14 @@ final class WindowControllerRestoreTests: OrbeTestCase {
   }
 
   private func launch(
-    activeWorkspace: Int, _ workspaces: [WorkspaceState], windowSize: WindowSize? = nil
+    activeWorkspace: Int, _ workspaces: [WorkspaceState], windowSize: WindowSize? = nil,
+    terminals: any TabTerminals = TabTerminalsFactory.make()
   ) -> WindowController {
     WorkspacePersistence.save(
       WorkspacesFile(
         version: WorkspacePersistence.version, activeWorkspace: activeWorkspace,
         workspaces: workspaces, windowSize: windowSize))
-    return WindowController()
+    return WindowController(terminals: terminals)
   }
 
   func testRoundTripForEmptyActiveWorkspaceAdvancesOnlyLastUsedAt() throws {
@@ -223,6 +224,21 @@ final class WindowControllerRestoreTests: OrbeTestCase {
 
     try XCTUnwrap(deadline, "保存が予約されていない")()
     XCTAssertTrue(FileManager.default.fileExists(atPath: saved.path), "締切を過ぎたら書く")
+  }
+
+  @MainActor func testSelectingAnotherTabInTheSameWorkspaceIsSaved() throws {
+    let wc = launch(
+      activeWorkspace: 0, [state("work", activeTab: 0, tabs: 2)], terminals: TabTerminalsFake())
+    wc.flushSave()
+    var deadline: (@MainActor () -> Void)?
+    wc.saveDelay.schedule = { _, fire in deadline = fire }
+
+    wc.select(0)
+    XCTAssertNil(deadline, "選択が変わらないのに保存を予約している")
+
+    wc.select(1)
+    try XCTUnwrap(deadline, "選択が変わったのに保存が予約されていない")()
+    XCTAssertEqual(try XCTUnwrap(WorkspacePersistence.load()).workspaces[0].activeTab, 1)
   }
 
   @MainActor func testFlushSaveCancelsPendingDebounce() throws {
