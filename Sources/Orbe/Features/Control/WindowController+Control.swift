@@ -79,8 +79,8 @@ extension WindowController: ControlTarget {
     guard body.terminal.acceptsInput else {
       return ControlError(code: -32000, message: "tab not mounted")
     }
-    body.terminal.paste(text)
-    body.terminal.press(ControlKey.enter)
+    body.paste(text)
+    body.press(ControlKey.enter)
     return nil
   }
 

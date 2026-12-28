@@ -93,7 +93,7 @@ extension WindowController {
       return
     }
     select(.tab(tab))
-    body.terminal.paste(reference.terminalInput(from: body.cwd))
+    body.paste(reference.terminalInput(from: body.cwd))
   }
 
   func findInProject() {
