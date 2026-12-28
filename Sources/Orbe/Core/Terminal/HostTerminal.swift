@@ -232,6 +232,7 @@ final class HostTerminal: TabTerminal {
     switch next {
     case .awaitingHost, .detached: requestedAt = nil
     case .launching, .reattaching: awaitResponse()
+    case .running where isWaiting: awaitResponse()
     default: break
     }
     updateStatus()

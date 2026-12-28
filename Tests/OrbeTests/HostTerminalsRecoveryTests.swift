@@ -165,4 +165,21 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     pumpMain(until: { relaunched.input.contains("new") }, "開き直した後の入力が届く")
     XCTAssertEqual(relaunched.input, "new\r", "停止する前の入力が実行される")
   }
+
+  func testTheResponseLimitStartsOverWhenTheTerminalIsAttached() throws {
+    let host = try fakeHost()
+    let screen = screen(responseLimit: .milliseconds(300))
+    connect(screen)
+    let terminal = screen.terminals.makeTerminal(for: 1)
+    terminal.reconnect(
+      to: RunningTerminal(id: TerminalID(1), title: nil, workingDirectory: "/usr", kept: nil))
+    show(terminal)
+    let notResponding = TerminalStatus.notResponding(hasRunningShells: true)
+    pumpMain(until: { terminal.status == notResponding }, "結び付くのを待つ期限が過ぎる")
+
+    host.terminals[0].send(.attached)
+
+    pumpMain(until: { terminal.status != notResponding }, "応答が届いても「応答なし」のまま")
+    pumpMain(until: { terminal.status == notResponding }, "画面を待つ期限が過ぎる")
+  }
 }
