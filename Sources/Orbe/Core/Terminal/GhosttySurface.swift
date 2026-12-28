@@ -104,10 +104,11 @@ final class GhosttySurface {
     }
   }
 
+  // シェルが終わった surface は、キーを受けると閉じるよう求める。待たせている間に終わったら捨てる。
   private func releaseHeldInputs() {
     let held = heldInputs
     heldInputs = []
-    if inputHandling == .pass { held.forEach(pass) }
+    if inputHandling == .pass, !screen.hasShellEnded { held.forEach(pass) }
   }
 
   private func pass(_ input: Input) {

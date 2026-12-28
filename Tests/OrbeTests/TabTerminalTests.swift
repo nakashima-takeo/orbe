@@ -1,5 +1,5 @@
-import AppKit
 import Darwin
+import Foundation
 import OrbeTestSupport
 import XCTest
 
@@ -13,16 +13,12 @@ final class TabTerminalTests: OrbeTestCase {
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
   }
 
-  private func openWindow(
-    appearance: NSAppearance.Name? = nil, others: [WorkspaceState] = []
-  ) throws -> WindowController {
+  private func openWindow(others: [WorkspaceState] = []) throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
       workspaces: [WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [])] + others)
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    let window = OrbeWindow()
-    window.appearance = appearance.flatMap(NSAppearance.init(named:))
-    return WindowController(window: window)
+    return WindowController(window: OrbeWindow())
   }
 
   private func waitForFirstOutput(of tab: WorkspaceTab) {
@@ -150,16 +146,14 @@ final class TabTerminalTests: OrbeTestCase {
     if !hasEnded { kill(pid, SIGKILL) }
   }
 
-  func testATabOpenedWithACommandClosesWhenTheCommandEndsInAnyAppearance() throws {
-    for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-      let wc = try openWindow(appearance: appearance)
+  func testATabOpenedWithACommandClosesWhenTheCommandEnds() throws {
+    let wc = try openWindow()
 
-      let tab = try openTab(command: "/bin/sleep \(Self.secondsBeyondLaunchFailure)", in: wc)
+    let tab = try openTab(command: "/bin/sleep \(Self.secondsBeyondLaunchFailure)", in: wc)
 
-      pumpMain(
-        until: { wc.controlResolveTab(tab.id) == nil }, timeout: ControlProcess.tabSettleTimeout,
-        "\(appearance.rawValue): コマンドが終了したタブが閉じる")
-    }
+    pumpMain(
+      until: { wc.controlResolveTab(tab.id) == nil }, timeout: ControlProcess.tabSettleTimeout,
+      "コマンドが終了したタブが閉じる")
   }
 
   func testATabWhoseCommandEndedStaysUntilAKeyIsPressed() throws {

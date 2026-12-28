@@ -94,13 +94,18 @@ extension TerminalState {
 }
 
 extension OrbeTestCase {
-  func connectedPair() -> (screen: Int32, host: FakeHostPeer) {
+  func socketPair() -> (screen: Int32, host: Int32) {
     var ends: [Int32] = [0, 0]
     XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends), 0)
     var isOn: Int32 = 1
     for end in ends {
       setsockopt(end, SOL_SOCKET, SO_NOSIGPIPE, &isOn, socklen_t(MemoryLayout<Int32>.size))
     }
-    return (ends[0], FakeHostPeer(ends[1]))
+    return (ends[0], ends[1])
+  }
+
+  func connectedPair() -> (screen: Int32, host: FakeHostPeer) {
+    let (screen, host) = socketPair()
+    return (screen, FakeHostPeer(host))
   }
 }
