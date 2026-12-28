@@ -49,10 +49,13 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     pumpMain(until: { screen.terminals.hostState == .connected }, "\(screen.terminals.hostState)")
   }
 
-  private func show(_ terminal: any TabTerminal) {
+  @discardableResult
+  private func show(_ terminal: any TabTerminal) -> GhosttySurface? {
     let frame = NSRect(x: 0, y: 0, width: 800, height: 600)
-    XCTAssertNotNil(terminal.makeSurface(in: SurfaceView(frame: frame, terminal: terminal)))
+    let surface = terminal.makeSurface(in: SurfaceView(frame: frame, terminal: terminal))
+    XCTAssertNotNil(surface)
     addTeardownBlock { terminal.close() }
+    return surface
   }
 
   private func launchTerminal(_ id: Int, in screen: Screen) -> any TabTerminal {
@@ -165,6 +168,30 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     relaunched.send(.attached)
     pumpMain(until: { relaunched.input.contains("new") }, "開き直した後の入力が届く")
     XCTAssertEqual(relaunched.input, "new\r", "停止する前の入力が実行される")
+  }
+
+  func testInputHeldUntilTheShellEndsDoesNotCloseTheTerminal() throws {
+    let host = try fakeHost()
+    let screen = screen()
+    connect(screen)
+    let terminal = screen.terminals.makeTerminal(for: 1)
+    var closeRequests = 0
+    terminal.onEvent = { if case .closeRequested = $0 { closeRequests += 1 } }
+    terminal.reconnect(
+      to: RunningTerminal(id: TerminalID(1), title: nil, workingDirectory: "/usr", kept: nil))
+    let surface = try XCTUnwrap(show(terminal))
+    pumpMain(until: { !host.terminals.isEmpty }, "つなぎ直しを頼む")
+    let connection = try XCTUnwrap(host.terminals.first)
+
+    terminal.press(.committedText("a"))
+    connection.send(
+      .attached, .state(.blank), .exited(ShellExit(status: .code(1), runtime: .zero)))
+    connection.close()
+
+    pumpMain(until: { !screen.terminals.hasRunningShells }, "シェルの終了が届く")
+    XCTAssertTrue(holds(for: 0.3) { closeRequests == 0 }, "待たせていたキーで、案内を見せる前に閉じている")
+    surface.press(.committedText("a"))
+    pumpMain(until: { closeRequests > 0 }, "終わった後に押したキーで閉じない")
   }
 
   func testTheResponseLimitStartsOverWhenTheTerminalIsAttached() throws {
