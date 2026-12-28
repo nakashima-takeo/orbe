@@ -265,6 +265,7 @@ let package = Package(
 let artifactSettings = package.targets.filter { $0.type == .binary }.map {
   CSetting.define("\($0.name.uppercased())_ARTIFACT", to: $0.checksum ?? $0.path)
 }
-for target in package.targets where target.type != .binary {
+let typesAcceptingCSettings: [Target.TargetType] = [.regular, .executable, .test, .macro]
+for target in package.targets where typesAcceptingCSettings.contains(target.type) {
   target.cSettings = (target.cSettings ?? []) + artifactSettings
 }
