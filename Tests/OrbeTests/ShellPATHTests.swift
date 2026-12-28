@@ -91,7 +91,6 @@ final class ShellPATHTests: OrbeTestCase {
   }
 
   func testFailedProbeKeepsDiskCache() {
-    nextTurn()
     AppStatePersistence.update { $0.cachedShellPath = "/opt/custom/bin:/usr/bin" }
     let sut = ShellPATH(probe: { nil })
     sut.start()
@@ -99,6 +98,43 @@ final class ShellPATHTests: OrbeTestCase {
     XCTAssertTrue(
       holds(for: 0.1) { AppStatePersistence.load()?.cachedShellPath == "/opt/custom/bin:/usr/bin" },
       "失敗した probe は保存を書き換えない")
+  }
+
+  func testDelayedProbeFromPreviousStateFileDoesNotOverwriteCurrentStateFile() {
+    let previousURL = TestScratch.caseDir.appendingPathComponent("previous-app-state.json")
+    let currentURL = AppStatePersistence.fileURL
+    let entered = DispatchSemaphore(value: 0)
+    let release = DispatchSemaphore(value: 0)
+    defer {
+      release.signal()
+      AppStatePersistence.fileURLOverride = currentURL
+    }
+
+    AppStatePersistence.fileURLOverride = previousURL
+    let stale = ShellPATH(probe: {
+      entered.signal()
+      release.wait()
+      return "/opt/stale/bin:/usr/bin"
+    })
+    stale.start()
+    XCTAssertEqual(entered.wait(timeout: .now() + 5), .success, "前提: 旧ケースの probe が走っている")
+
+    AppStatePersistence.fileURLOverride = currentURL
+    AppStatePersistence.update { $0.cachedShellPath = "/opt/current/bin:/usr/bin" }
+
+    release.signal()
+    XCTAssertEqual(
+      stale.value(wait: .settled),
+      ShellPATH.compose(login: "/opt/stale/bin:/usr/bin"),
+      "前提: 旧インスタンスの probe 自体は完了している")
+    XCTAssertTrue(
+      holds(for: 0.1) {
+        AppStatePersistence.load()?.cachedShellPath == "/opt/current/bin:/usr/bin"
+      },
+      "切り替わり前の ShellPATH の遅延保存は現在の app-state.json を上書きしない")
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: previousURL.path),
+      "切り替わり後は旧 app-state.json にも書き込まない")
   }
 
   func testSyncWaitBudgetIsSharedAcrossCalls() {
@@ -152,7 +188,6 @@ final class ShellPATHTests: OrbeTestCase {
   }
 
   func testUnchangedValueIsNotRewritten() throws {
-    nextTurn()
     AppStatePersistence.update { $0.cachedShellPath = "/opt/custom/bin:/usr/bin" }
     let url = try appStateFile()
     let before = try modificationDate(of: url)

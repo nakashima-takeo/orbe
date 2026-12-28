@@ -24,6 +24,7 @@ final class ShellPATH {
 
   private let probe: () -> String?
   private let clock: WaitClock
+  private let stateFileURL: URL?
   private let condition = NSCondition()
   private var loginPATH: String?
   private var probing = false
@@ -32,10 +33,13 @@ final class ShellPATH {
   private var syncWaitRemaining = ShellPATH.syncWaitBudget
 
   init(
-    probe: @escaping () -> String? = { ShellPATH.probeLoginShell() }, clock: WaitClock = .wall
+    probe: @escaping () -> String? = { ShellPATH.probeLoginShell() },
+    clock: WaitClock = .wall,
+    stateFileURL: URL? = AppStatePersistence.fileURL
   ) {
     self.probe = probe
     self.clock = clock
+    self.stateFileURL = stateFileURL
   }
 
   func start() {
@@ -58,7 +62,9 @@ final class ShellPATH {
     if let loginPATH { return loginPATH }
     if !diskChecked {
       diskChecked = true
-      if let cached = Self.sanitize(AppStatePersistence.load()?.cachedShellPath) {
+      if AppStatePersistence.fileURL == stateFileURL,
+        let cached = Self.sanitize(AppStatePersistence.load()?.cachedShellPath)
+      {
         loginPATH = cached
         return cached
       }
@@ -86,7 +92,9 @@ final class ShellPATH {
     condition.broadcast()
     condition.unlock()
     guard let resolved else { return }
+    let targetURL = stateFileURL
     DispatchQueue.main.async {
+      guard AppStatePersistence.fileURL == targetURL else { return }
       guard AppStatePersistence.load()?.cachedShellPath != resolved else { return }
       AppStatePersistence.update { $0.cachedShellPath = resolved }
     }
