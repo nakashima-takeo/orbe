@@ -16,9 +16,10 @@ configuration.activates = false
 configuration.addsToRecentItems = false
 configuration.promptsUserIfNeeded = false
 
-func finish(_ answer: String, status: Int32) -> Never {
-  print(answer)
-  exit(status)
+func finish(_ answer: String) -> Never {
+  let line = answer.split(whereSeparator: \.isNewline).joined(separator: " ") + "\n"
+  FileHandle.standardOutput.write(Data(line.utf8))
+  exit(0)
 }
 
 func processes(running executable: String?) -> Set<pid_t> {
@@ -56,7 +57,7 @@ NSWorkspace.shared.openApplication(at: app, configuration: configuration) { host
   let host = host?.processIdentifier ?? -1
   let failure = error?.localizedDescription
   DispatchQueue.main.async {
-    if let failure { finish(failure, status: 1) } else { finish("\(host)", status: 0) }
+    finish(failure ?? "\(host)")
   }
 }
 let search = DispatchSource.makeTimerSource(queue: .main)
@@ -64,7 +65,7 @@ search.schedule(deadline: .now(), repeating: .milliseconds(10))
 search.setEventHandler {
   let launched = processes(running: executable).subtracting(runningBefore)
     .first { arguments(of: $0).dropFirst().elementsEqual(configuration.arguments) }
-  if let launched { finish("\(launched)", status: 0) }
+  if let launched { finish("\(launched)") }
 }
 search.resume()
 dispatchMain()
