@@ -13,13 +13,6 @@ extension HarnessSession {
     return desiredEffort
   }
 
-  func sendEffortAwaitingTurn(on conn: HarnessACPConnection) async throws {
-    let effort = desiredEffort
-    if let pendingEffort { try await conn.sendEffortAcceptingRejection(pendingEffort) }
-    if desiredEffort == effort { setDesiredEffort(effort) }
-    host?.onSessionStateChanged(self)
-  }
-
   var usedEffort: String? {
     guard let connection else {
       return transcript.committed.lastUsedEffort(kind: kind, model: currentModel)

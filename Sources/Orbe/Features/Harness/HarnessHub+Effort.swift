@@ -87,6 +87,19 @@ extension HarnessHub {
     }
   }
 
+  func sendEffortBeforeTurn(_ session: HarnessSession) async {
+    guard session.effortAwaitsNextTurn, let conn = session.connection else { return }
+    let outcome = await changeConfig(.effort, of: session, on: conn) {
+      if let effort = session.pendingEffort {
+        try await conn.sendEffortAcceptingRejection(effort)
+      }
+    }
+    if case .applied = outcome {
+      session.setDesiredEffort(session.desiredEffort, awaitingNextTurn: false)
+    }
+    onSessionStateChanged(session)
+  }
+
   func recordReportedEffort(of session: HarnessSession) {
     guard !closing, let reported = session.connection?.reportedConfig(),
       let model = reported.model?.currentValue

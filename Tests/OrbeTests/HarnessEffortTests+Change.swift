@@ -73,34 +73,100 @@ extension HarnessEffortTests {
     XCTAssertEqual(sentEfforts(), ["xhigh"])
   }
 
-  func testInterruptingWhileSendingEffortSkipsThePrompt() throws {
+  func testInterruptingWhileSendingEffortReturnsTheInputWithoutDeliveringIt() throws {
     let gate = TestScratch.caseDir.appendingPathComponent("effort.gate")
     let hub = try openConversation(launcher: launcher(["--effort-gate", gate.path]))
     try whileRunningTurn(in: hub) { try select("low", in: hub) }
     hub.submitHuman("!say x")
     pumpMain(until: { self.sentEfforts() == ["low"] }, timeout: Support.timeout)
 
-    _ = hub.interrupt()
+    XCTAssertEqual(hub.queuedHumanInputs, ["!say x"])
+    XCTAssertEqual(hub.interrupt().map(\.shown), ["!say x"])
     try Data().write(to: gate)
-    Support.waitForOutcomes(in: hub, atLeast: 2)
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, timeout: Support.timeout)
 
+    XCTAssertEqual(HarnessAutoFallbackProbe.deliveredCount(hub), 1)
     XCTAssertEqual(requests.sent.filter { $0 == "session/prompt" }.count, 1)
-    XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.state, .cancelled)
+    runTurn(in: hub)
+    XCTAssertEqual(sentEfforts(), ["low"])
+    XCTAssertEqual(usedEfforts(in: hub), [Self.cliSetting, "low"])
   }
 
-  func testSelectionMadeWhileSendingIsUsedFromTheFollowingTurn() throws {
+  func testChildReportArrivingWhileSendingEffortSurvivesAnInterruptAndAnExit() throws {
+    for exits in [false, true] {
+      requests.clear()
+      let gate = TestScratch.caseDir.appendingPathComponent("effort-\(exits).gate")
+      let gated = launcher(["--effort-gate", gate.path])
+      var hub = try openConversation(launcher: gated)
+      Support.prioritize(hub, Support.fake(.claude))
+      let agent = try Support.toolLine(
+        "Agent", ["prompt": "!permission child\n!say 子の報告"])
+      hub.submitHuman("\(agent)\n!permission parent")
+      let child = try Support.waitForPermission(in: hub, title: "child")
+      let parent = try Support.waitForPermission(in: hub, title: "parent")
+      try select("low", in: hub)
+      try hub.answer(inquiryId: parent.id, with: .permission(optionId: "allow"))
+      Support.waitForOutcomes(in: hub, atLeast: 1)
+      try hub.answer(inquiryId: child.id, with: .permission(optionId: "allow"))
+      pumpMain(until: { self.sentEfforts() == ["low"] }, timeout: Support.timeout)
+
+      if exits { restartApp() } else { _ = hub.interrupt() }
+      try Data().write(to: gate)
+      if exits { hub = try reopen(hub.conversationId, launcher: gated) }
+      runTurn(in: hub)
+
+      let prompt = requests.all.last { $0["method"]?.stringValue == "session/prompt" }
+      let text = prompt?["params"]?["prompt"]?.arrayValue?.first?["text"]?.stringValue
+      XCTAssertEqual(text?.contains("子の報告"), true, exits ? "終了" : "中断")
+    }
+  }
+
+  func testEffortSelectedDuringARecoveryWaitIsSentBeforeTheTurnContinues() throws {
+    for interrupts in [false, true] {
+      requests.clear()
+      let gate = TestScratch.caseDir.appendingPathComponent("effort-\(interrupts).gate")
+      let hub = try openConversation(launcher: launcher(["--effort-gate", gate.path]))
+      let world = HarnessFallbackWorld(chain: [Support.fake(.claude)])
+      world.install(on: hub)
+      hub.submitHuman("!say 途中\n!prompt-error -32003 {}")
+      pumpMain(
+        until: { HarnessAutoFallbackProbe.isWaitingRecovery(hub) }, timeout: Support.timeout)
+      try select("low", in: hub)
+      world.recover(.claude)
+      world.fireLatestTimer()
+      pumpMain(until: { self.sentEfforts() == ["low"] }, timeout: Support.timeout)
+
+      if interrupts { _ = hub.interrupt() }
+      try Data().write(to: gate)
+      pumpMain(until: { hub.rootSession.pumpTask == nil }, timeout: Support.timeout)
+
+      XCTAssertEqual(HarnessAutoFallbackProbe.deliveredCount(hub), 1)
+      let session = hub.sessionSnapshot(id: "s1")
+      if interrupts {
+        XCTAssertEqual(requests.sent.last, "effort=low")
+        XCTAssertEqual(session?.state, .cancelled)
+      } else {
+        XCTAssertEqual(
+          requests.sent.suffix(3), ["session/prompt", "effort=low", "session/prompt"])
+        XCTAssertEqual(usedEfforts(in: hub), ["low"])
+      }
+    }
+  }
+
+  func testSelectionWhileSendingEffortIsRefused() throws {
     let gate = TestScratch.caseDir.appendingPathComponent("effort.gate")
     let hub = try openConversation(launcher: launcher(["--effort-gate", gate.path]))
     try whileRunningTurn(in: hub) { try select("low", in: hub) }
     hub.submitHuman("!say x")
     pumpMain(until: { self.sentEfforts() == ["low"] }, timeout: Support.timeout)
 
-    try select("medium", in: hub)
+    XCTAssertEqual(
+      try Support.awaitMain { await hub.setEffort("medium") },
+      .rejected(HarnessEffortChangeBlocker.effortChanging.message))
     try Data().write(to: gate)
     Support.waitForOutcomes(in: hub, atLeast: 2)
-    runTurn(in: hub)
 
-    XCTAssertEqual(usedEfforts(in: hub), [Self.cliSetting, "low", "medium"])
+    XCTAssertEqual(usedEfforts(in: hub), [Self.cliSetting, "low"])
   }
 
   private func showStream(of hub: HarnessHub) throws -> HarnessStreamModel {

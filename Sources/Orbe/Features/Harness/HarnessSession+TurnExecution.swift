@@ -168,10 +168,6 @@ extension HarnessSession {
     let prompt = HarnessMessages.turnPrompt(
       budget, continuation: continuation, cliCommands: cliCommands)
     do {
-      if effortAwaitsNextTurn {
-        try await sendEffortAwaitingTurn(on: conn)
-        if let result = resultBeforePrompt(turnState: turnState, token: token) { return result }
-      }
       let stopReason = try await conn.prompt(prompt)
       let reported = conn.reportedConfig()
       let agyExhaustion = await verifyAgyQuotaWarningIfNeeded(
@@ -185,16 +181,6 @@ extension HarnessSession {
     } catch {
       return resolveTurnError(error, turnState: turnState, token: token, host: host)
     }
-  }
-
-  private func resultBeforePrompt(
-    turnState: HarnessTurnState, token: UInt64
-  ) -> HarnessTurnResult? {
-    if let result = stoppedResult(turnState) { return result }
-    guard token == connectionToken, !stopped else {
-      return .failed(.general(HarnessMessages.turnConnectionLostError))
-    }
-    return nil
   }
 
   private func stoppedResult(_ turnState: HarnessTurnState) -> HarnessTurnResult? {

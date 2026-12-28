@@ -58,6 +58,7 @@ protocol HarnessSessionHost: AnyObject {
     _ session: HarnessSession, failure: HarnessTurnFailure, budget: ActiveTurnBudget
   ) async -> HarnessTurnQuotaHandling
   func processRecoveryProbe(for session: HarnessSession) async
+  func sendEffortBeforeTurn(_ session: HarnessSession) async
   func emitHook(_ notification: HarnessHookNotification, for session: HarnessSession)
 }
 
