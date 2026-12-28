@@ -229,6 +229,7 @@ final class HostSwapTests: OrbeTestCase {
     pumpMain(
       until: { peer.messages.contains(.screenEnd) }, timeout: HostProcess.timeout,
       "端末 \(id.rawValue) の画面が届く")
+    peer.send(.screenShown)
     return peer
   }
 

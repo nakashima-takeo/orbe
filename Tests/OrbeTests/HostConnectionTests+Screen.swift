@@ -29,7 +29,8 @@ extension HostConnectionTests {
       let id = host.newID()
       let name = commit ?? ""
       let readKey = "dd bs=1 count=1 of=/dev/null 2>/dev/null"
-      var screen = connectedScreen(try relay(to: host, commit: commit).screenEnd)
+      var relay = try relay(to: host, commit: commit)
+      var screen = connectedScreen(relay.screenEnd)
       try screen.launch(
         .sh(
           """
@@ -38,14 +39,16 @@ extension HostConnectionTests {
             [ $((i % \(linesPerRound))) = 0 ] && \(readKey)
             i=$((i + 1)); printf 'line %d\\r\\n' $i
           done
-          printf 'last \\033[3'; \(readKey); printf '1mred\\r\\n'
+          \(readKey); printf 'last \\033[3'; \(readKey); printf '1mred\\r\\n'
           head -c 18 | cat -v; \(readKey)
           """), as: id)
       try screen.show()
       screen.waitForText("ready")
       func reconnect(typing key: String, onceShown text: String) throws {
         let previous = screen
-        screen = connectedScreen(try relay(to: host, commit: commit).screenEnd)
+        relay.reportScreenShown()
+        relay = try self.relay(to: host, commit: commit)
+        screen = connectedScreen(relay.screenEnd)
         try screen.show()
         previous.type(key)
         previous.waitForText(text)
@@ -64,7 +67,7 @@ extension HostConnectionTests {
         try reconnect(typing: ".", onceShown: "line \((round - 1) * linesPerRound + 1)")
         expectShown(Array(lines.prefix(round * linesPerRound + 1)))
       }
-      try reconnect(typing: "", onceShown: "last")
+      try reconnect(typing: ".", onceShown: "last")
       screen.waitForText("last")
       screen.type(".")
       screen.waitForText("last red")
@@ -86,6 +89,45 @@ extension HostConnectionTests {
     try screen.show()
 
     pumpMain(until: { screen.text == "line1\nline2" }, "画面: \(screen.text.debugDescription)")
+  }
+
+  func testOnlyAScreenThatWasShownIsGivenAgainToTheNextConnection() throws {
+    let host = try startTerminalHost()
+    let id = host.newID()
+    let readKey = "dd bs=1 count=1 of=/dev/null 2>/dev/null"
+    let unshown = try host.peer()
+    unshown.send(
+      .launch(
+        .sh(
+          """
+          stty raw -echo; printf '\\033[?2004h\\033]2;title\\007unshown\\r\\n'; \(readKey)
+          printf 'next\\r\\n'; head -c 18 | cat -v; printf '\\r\\n'; \(readKey)
+          printf 'last\\r\\n'; \(readKey)
+          """), as: id))
+    unshown.send(.requestScreen(size: nil, encoding: .vt))
+    unshown.waitForText("unshown")
+
+    let relay = try relay(to: host, commit: TerminalSettings.ghosttyCommit)
+    let shown = connectedScreen(relay.screenEnd)
+    shown.open(id)
+    pumpMain(until: { unshown.isClosed }, "映し終える前に、次の接続へ引き継がれる")
+    try shown.show()
+    shown.type(".")
+    shown.waitForText("next")
+    shown.surface?.paste("pasted")
+    shown.waitForText("^[[200~pasted^[[201~")
+    XCTAssertFalse(shown.text.contains("unshown"), "映し終える前に引き継がれた画面: \(shown.text)")
+    XCTAssertTrue(shown.events.contains(.title("title")), "\(shown.events)")
+    pumpMain(until: { relay.requests.contains(.screenShown) }, "映し終えたことを伝える")
+    shown.type(".")
+    shown.waitForText("last")
+    shown.close()
+
+    let reopened = connectedScreen(try host.connect())
+    reopened.open(id)
+    try reopened.show()
+    reopened.waitForText("last")
+    XCTAssertTrue(reopened.text.contains("next"), "映し終えた画面: \(reopened.text)")
   }
 
   func testAScreenIsNotShiftedByTheSizeItIsShownIn() throws {

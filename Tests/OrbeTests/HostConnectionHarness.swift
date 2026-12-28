@@ -167,6 +167,8 @@ final class HostRelay: @unchecked Sendable {
 
   var requests: [ScreenMessage] { requested.get() }
 
+  func reportScreenShown() { queue.sync { toHost.send(ScreenMessage.screenShown.frames) } }
+
   func hold() { queue.sync { held = [] } }
 
   func release() {
