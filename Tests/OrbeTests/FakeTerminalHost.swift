@@ -93,6 +93,8 @@ final class FakeHostPeer: @unchecked Sendable {
 
   func send(_ messages: HostMessage...) { connection.send(messages.flatMap(\.frames)) }
   func flush() { sendQueue.sync {} }
+  func suspendReceiving() { XCTAssertTrue(connection.suspendReceiving()) }
+  func resumeReceiving() { connection.resumeReceiving() }
   func close() { connection.close() }
 }
 

@@ -172,6 +172,32 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     XCTAssertEqual(relaunched.input, "new\r", "停止する前の入力が実行される")
   }
 
+  func testLeavingEndsWithoutReconnectingWhenTheHostCrashesMeanwhile() throws {
+    let host = try fakeHost()
+    let screen = screen()
+    connect(screen)
+    let terminal = launchTerminal(1, in: screen)
+    pumpMain(until: { host.terminals.count == 1 }, "起動を頼む")
+    let peer = host.terminals[0]
+    peer.send(.attached)
+    pumpMain(until: { screen.terminals.hasRunningShells }, "起動の応答が届く")
+    peer.suspendReceiving()
+    defer { peer.resumeReceiving() }
+    for _ in 1...4 { terminal.keep(Data(count: ScreenMessage.keptLimit)) }
+    var hasLeft = false
+    Task {
+      await screen.terminals.leaveAll()
+      hasLeft = true
+    }
+    XCTAssertTrue(holds(for: 0.1) { !hasLeft }, "前提: 端末ホストが受け取るのを待っている")
+
+    host.crash()
+
+    pumpMain(until: { hasLeft }, "端末ホストが落ちても、離れ終わる")
+    XCTAssertTrue(holds(for: 0.3) { screen.listings == 1 }, "離れた後に、つなぎ直している")
+    XCTAssertEqual(screen.losses, [])
+  }
+
   func testInputHeldUntilTheShellEndsDoesNotCloseTheTerminal() throws {
     let host = try fakeHost()
     let screen = screen()
