@@ -34,7 +34,6 @@ GRACE_SEC = 5
 HOST = "Contents/Helpers/OrbeTerminalHost.app/Contents/MacOS/orbe-terminal-host"  # コピーの中での相対パス
 
 libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
-libsystem = ctypes.CDLL(None)
 
 
 def run(*argv):
@@ -59,17 +58,19 @@ def executable(pid):
     return os.fsdecode(path.value)
 
 
-def is_launched_app(pid):
-    """LaunchServices が起動したアプリか。
+def versions(pid):
+    """プロセスの版番号と、起動した親の版番号。版番号は使い回されず、親が先に終わっても替わらない。"""
+    # 種別 17 は非公開の PROC_PIDUNIQIDENTIFIERINFO。struct proc_uniqidentifierinfo の p_idversion と p_orig_ppidversion。
+    info = (ctypes.c_uint32 * 14)()
+    size = libproc.proc_pidinfo(pid, 17, ctypes.c_uint64(0), info, ctypes.sizeof(info))
+    return (info[8], info[9]) if size == ctypes.sizeof(info) else (None, None)
 
-    親が launchd で、macOS が許可の判定で責任を負わせる相手が自分自身なら、そうみなす。コマンドとして直接起動すると、
-    相手は起動元のアプリになる。起動元がアプリでなければ相手は自分自身になるが、親が launchd にならない。
-    """
-    # 種別 13 は PROC_PIDT_SHORTBSDINFO。struct proc_bsdshortinfo の 2 番目が親の pid。
-    info = (ctypes.c_uint32 * 16)()
-    size = libproc.proc_pidinfo(pid, 13, ctypes.c_uint64(0), info, ctypes.sizeof(info))
-    is_child_of_launchd = size == ctypes.sizeof(info) and info[1] == 1
-    return is_child_of_launchd and libsystem.responsibility_get_pid_responsible_for_pid(pid) == pid
+
+def is_launched_app(pid):
+    """LaunchServices が起動したアプリか。LaunchServices は、アプリの起動を launchd に任せる。"""
+    launchd, _ = versions(1)
+    _, parent = versions(pid)
+    return launchd is not None and parent == launchd
 
 
 def processes():
