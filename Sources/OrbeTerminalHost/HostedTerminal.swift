@@ -151,9 +151,9 @@ public final class HostedTerminal: @unchecked Sendable {
     }
   }
 
-  func addReport(_ report: Data) {
+  func addReport(_ report: Data, _ header: AgentReport.Header) {
     queue.async { [self] in
-      guard process.isRunning else { return }
+      guard process.isRunning, !isClearFromOtherShell(header) else { return }
       reports.append(report)
       deliverReports()
     }
@@ -210,6 +210,11 @@ public final class HostedTerminal: @unchecked Sendable {
     guard let receiver else { return }
     let undelivered = reports.deliver()
     if !undelivered.isEmpty { receiver.receive(.reports(undelivered)) }
+  }
+
+  // 前のシェルから遅れて届くと、再開した会話の ID を消す。ほかの状態は、シェルが替わっても動き続けるプログラムも報告する。
+  private func isClearFromOtherShell(_ header: AgentReport.Header) -> Bool {
+    header.state == AgentReport.clearedState && process.isOtherShell(header.shellId)
   }
 
   private func sendRequestedScreen() {

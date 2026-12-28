@@ -8,7 +8,7 @@ import XCTest
 extension HostedTerminalTests {
   func testAShellSeesTheSameSurroundingsAsOneLaunchedByGhostty() throws {
     let hostOnlyVariable = "ORBE_TEST_HOST_ONLY"
-    let randomPerSurface = "GHOSTTY_SURFACE_ID"
+    let randomPerShell: Set = ["GHOSTTY_SURFACE_ID", "ORBE_SHELL_ID"]
     try useUserConfig("input = raw:typed at launch\\n\n")
     let folder = try folderWithEscapedCharacters()
 
@@ -22,7 +22,7 @@ extension HostedTerminalTests {
     XCTAssertTrue(names.isSuperset(of: ["ORBE_TAB", "ZDOTDIR"]), "前提: タブに渡す環境変数が入っている")
     XCTAssertEqual(
       names.filter { ghostty.environment[$0] != host.environment[$0] }
-        .filter { $0 != randomPerSurface }.sorted(),
+        .filter { !randomPerShell.contains($0) }.sorted(),
       [], "値か有無が違う環境変数の名前")
     XCTAssertTrue(host.folder.hasSuffix("/作業 100% #1?"), host.folder)
     XCTAssertEqual(host.folder, ghostty.folder)

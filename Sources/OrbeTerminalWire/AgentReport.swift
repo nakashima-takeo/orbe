@@ -3,9 +3,19 @@ import OrbeTerminalCore
 
 // 更新の前に書かれた報告を、更新の後の Orbe が読むので、公開した後は、項目を足すことしかできない。
 public struct AgentReport: Equatable, Sendable {
+  public struct Header: Equatable, Sendable {
+    public var terminal: TerminalID
+    public var shellId: String?
+    public var state: String?
+  }
+
   public static let sizeLimit = 1024 * 1024
+  public static let shellIdVariable = "ORBE_SHELL_ID"
+  public static let clearedState = "clear"
 
   public var terminal: TerminalID
+  // 端末の番号は、開き直したシェルも使う。どのシェルから出た報告かは、この値で見分ける。
+  public var shellId: String?
   public var agent: String
   public var state: String
   public var sessionId: String?
@@ -15,10 +25,11 @@ public struct AgentReport: Equatable, Sendable {
   public var reportedAt: Date?
 
   public init(
-    terminal: TerminalID, agent: String, state: String, sessionId: String?, message: String?,
-    messageSource: String?, reason: String?, reportedAt: Date?
+    terminal: TerminalID, shellId: String?, agent: String, state: String, sessionId: String?,
+    message: String?, messageSource: String?, reason: String?, reportedAt: Date?
   ) {
     self.terminal = terminal
+    self.shellId = shellId
     self.agent = agent
     self.state = state
     self.sessionId = sessionId
@@ -37,21 +48,32 @@ public struct AgentReport: Equatable, Sendable {
 
   public var bytes: Data { Data(WireJSON.encode(WireAgentReport(value: self))) }
 
-  // 端末ホストは宛先だけを読む。ほかの項目が読めない報告も、中身を変えずに画面側へ渡す。
-  public static func terminal(in bytes: Data) -> TerminalID? {
-    WireJSON.decode(WireReportDestination.self, from: Array(bytes)).map { TerminalID($0.terminal) }
+  // 端末ホストは、受け取るかどうかを決める項目だけを読む。ほかの項目が読めない報告も、中身を変えずに画面側へ渡す。
+  public static func header(in bytes: Data) -> Header? {
+    WireJSON.decode(WireReportHeader.self, from: Array(bytes))?.value
   }
 }
 
-private struct WireReportDestination: Decodable {
-  var terminal: Int
+private struct WireReportHeader: Decodable {
+  private enum CodingKeys: CodingKey {
+    case terminal, shellId, state
+  }
+
+  let value: AgentReport.Header
+
+  init(from decoder: any Decoder) throws {
+    let content = try decoder.container(keyedBy: CodingKeys.self)
+    value = AgentReport.Header(
+      terminal: TerminalID(try content.decode(Int.self, forKey: .terminal)),
+      shellId: content.value(.shellId, or: nil), state: content.value(.state, or: nil))
+  }
 }
 
 private struct WireAgentReport: Codable {
   var value: AgentReport
 
   private enum CodingKeys: CodingKey {
-    case terminal, agent, state, sessionId, message, messageSource, reason, reportedAt
+    case terminal, shellId, agent, state, sessionId, message, messageSource, reason, reportedAt
   }
 
   init(value: AgentReport) {
@@ -63,6 +85,7 @@ private struct WireAgentReport: Codable {
     let reportedAt: Double? = content.value(.reportedAt, or: nil)
     value = AgentReport(
       terminal: TerminalID(try content.decode(Int.self, forKey: .terminal)),
+      shellId: content.value(.shellId, or: nil),
       agent: try content.decode(String.self, forKey: .agent),
       state: try content.decode(String.self, forKey: .state),
       sessionId: content.value(.sessionId, or: nil), message: content.value(.message, or: nil),
@@ -74,6 +97,7 @@ private struct WireAgentReport: Codable {
   func encode(to encoder: any Encoder) throws {
     var content = encoder.container(keyedBy: CodingKeys.self)
     try content.encode(value.terminal.rawValue, forKey: .terminal)
+    try content.encodeIfPresent(value.shellId, forKey: .shellId)
     try content.encode(value.agent, forKey: .agent)
     try content.encode(value.state, forKey: .state)
     try content.encodeIfPresent(value.sessionId, forKey: .sessionId)

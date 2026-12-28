@@ -174,9 +174,10 @@ public final class TerminalHostServer: @unchecked Sendable {
     // 報告した側は、閉じられると、受け取られたとみなす。端末に渡すまで閉じない。
     defer { close(descriptor) }
     guard UnixSocket.peerUser(of: descriptor) == allowedUser,
-      let report = ReportReader.read(from: descriptor), let id = AgentReport.terminal(in: report)
+      let report = ReportReader.read(from: descriptor),
+      let header = AgentReport.header(in: report)
     else { return }
-    lock.withLock { terminals[id] }?.addReport(report)
+    lock.withLock { terminals[header.terminal] }?.addReport(report, header)
   }
 
   private func accept() {

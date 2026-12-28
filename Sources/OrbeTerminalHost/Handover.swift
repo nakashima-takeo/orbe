@@ -143,8 +143,9 @@ private struct WireHandover: Codable {
 
 private struct WireTerminalHandover: Codable {
   private enum CodingKeys: CodingKey {
-    case terminal, pty, process, startedAtNanoseconds, stopping, size, launchSettings, settings
-    case title, titleSetByProgram, workingDirectory, kept, reports, unwritten, screen
+    case terminal, shellId, pty, process, startedAtNanoseconds, stopping, size
+    case launchSettings, settings, title, titleSetByProgram, workingDirectory, kept, reports
+    case unwritten, screen
   }
 
   let value: TerminalHandover
@@ -160,6 +161,7 @@ private struct WireTerminalHandover: Codable {
     let unwritten = content.value(.unwritten, or: [WireUnwritten]())
     let startedAt: UInt64? = content.value(.startedAtNanoseconds, or: nil)
     let shell = RunningShell(
+      id: content.value(.shellId, or: nil),
       pty: try content.decode(Int32.self, forKey: .pty),
       pid: try content.decode(pid_t.self, forKey: .process),
       startedAt: startedAt.map(DispatchTime.init(uptimeNanoseconds:)) ?? .now(),
@@ -181,6 +183,7 @@ private struct WireTerminalHandover: Codable {
   func encode(to encoder: any Encoder) throws {
     var content = encoder.container(keyedBy: CodingKeys.self)
     try content.encode(value.id.rawValue, forKey: .terminal)
+    try content.encodeIfPresent(value.shell.id, forKey: .shellId)
     try content.encode(value.shell.pty, forKey: .pty)
     try content.encode(value.shell.pid, forKey: .process)
     try content.encode(

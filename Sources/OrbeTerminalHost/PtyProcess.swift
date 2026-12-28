@@ -1,6 +1,7 @@
 import Foundation
 import OrbeHostPosix
 import OrbeTerminalCore
+import OrbeTerminalWire
 
 struct RunningShell {
   struct Unwritten {
@@ -8,6 +9,8 @@ struct RunningShell {
     let isReply: Bool
   }
 
+  // 識別子を渡さない版が起動したシェルには無い。
+  let id: String?
   let pty: Int32
   let pid: pid_t
   let startedAt: DispatchTime
@@ -19,18 +22,23 @@ struct RunningShell {
       (launch.arguments + launch.environment).contains { $0.contains(0) }
       || launch.workingDirectory?.utf8.contains(0) == true
     guard !launch.arguments.isEmpty, !hasNul else { throw POSIXError(.EINVAL) }
+    let id = UUID().uuidString
+    let idAssignment = Array("\(AgentReport.shellIdVariable)=".utf8)
+    let variables =
+      launch.environment.filter { !$0.starts(with: idAssignment) } + [idAssignment + id.utf8]
     var size = winsize(size)
     var pty: Int32 = -1
     let startedAt = DispatchTime.now()
     let (pid, failure) = withCStrings(launch.arguments) { arguments in
-      withCStrings(launch.environment) { environment in
+      withCStrings(variables) { environment in
         (orbe_pty_spawn(&size, arguments, environment, launch.workingDirectory, &pty), errno)
       }
     }
     guard pid > 0 else { throw POSIXError(POSIXErrorCode(rawValue: failure) ?? .EIO) }
     let input = Unwritten(bytes: launch.input[...], isReply: false)
     return RunningShell(
-      pty: pty, pid: pid, startedAt: startedAt, unwritten: launch.input.isEmpty ? [] : [input])
+      id: id, pty: pty, pid: pid, startedAt: startedAt,
+      unwritten: launch.input.isEmpty ? [] : [input])
   }
 
   private static func withCStrings<Result>(
@@ -94,6 +102,12 @@ final class PtyProcess: @unchecked Sendable {
   var runningShell: RunningShell? { shellExit == nil ? shell : nil }
 
   var isRunning: Bool { shellExit == nil && !shell.isStopping }
+
+  // どちらかの識別子が分からなければ、違うシェルとは言えない。
+  func isOtherShell(_ id: String?) -> Bool {
+    guard let id, let current = shell.id else { return false }
+    return id != current
+  }
 
   var isReadingPassword: Bool {
     var attributes = termios()
