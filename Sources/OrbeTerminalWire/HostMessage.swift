@@ -27,20 +27,17 @@ public struct TerminalState: Equatable, Sendable {
   public var title: String?
   public var workingDirectory: String
   public var isReadingPassword: Bool
-  public var snapshotFollows: Bool
 
-  public init(
-    title: String?, workingDirectory: String, isReadingPassword: Bool, snapshotFollows: Bool
-  ) {
+  public init(title: String?, workingDirectory: String, isReadingPassword: Bool) {
     self.title = title
     self.workingDirectory = workingDirectory
     self.isReadingPassword = isReadingPassword
-    self.snapshotFollows = snapshotFollows
   }
 }
 
 extension HostMessage {
   // 141 は文字の読み取り、142 は動いている端末の一覧に割り当て済み。
+  // 143 は、返事の無い種別 13 に対応する番号なので使わない。
   private enum Kind: UInt8 {
     case hello = 129
     case unsupported = 130

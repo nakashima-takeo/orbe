@@ -190,8 +190,7 @@ extension HostConnectionWireTests {
   }
 
   private static var hostMessages: [Published<HostMessage>] {
-    let state = TerminalState(
-      title: "題名", workingDirectory: "/usr", isReadingPassword: true, snapshotFollows: true)
+    let state = TerminalState(title: "題名", workingDirectory: "/usr", isReadingPassword: true)
     let runtime = Duration.milliseconds(1500)
     return [
       Published(
@@ -205,7 +204,7 @@ extension HostConnectionWireTests {
         .refused(.launchFailed(errno: E2BIG)), 132, #"{"reason":"launchFailed","errno":7}"#),
       Published(
         .state(state), 133,
-        #"{"title":"題名","workingDirectory":"/usr","passwordInput":true,"snapshotFollows":true}"#),
+        #"{"title":"題名","workingDirectory":"/usr","passwordInput":true}"#),
       Published(.snapshot([0x00, 0xFF]), 134, Data([0x00, 0xFF])),
       Published(.screenEnd, 135),
       Published(.output([0x1B, 0xFF]), 136, Data([0x1B, 0xFF])),

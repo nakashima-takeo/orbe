@@ -68,8 +68,7 @@ public final class HostedTerminal: @unchecked Sendable {
     self.screen = screen
     self.onEvent = onEvent
     state = TerminalState(
-      title: title, workingDirectory: workingDirectory, isReadingPassword: false,
-      snapshotFollows: false)
+      title: title, workingDirectory: workingDirectory, isReadingPassword: false)
     process = PtyProcess(shell, queue: queue)
     screen.onEvent = { [unowned self] in handle($0) }
     queue.async { [self] in
@@ -171,8 +170,6 @@ public final class HostedTerminal: @unchecked Sendable {
     }
     guard let bytes else { return }
     requestedEncoding = nil
-    var state = state
-    state.snapshotFollows = encoding == .snapshot
     receiver?.receive(.screen(state, encoding, bytes))
     screen.onOutput = { [unowned self] in receiver?.receive(.output(Array($0))) }
   }
