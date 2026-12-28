@@ -163,7 +163,7 @@ extension HostConnectionTests {
 
     let screen = connectedScreen(try host.connect())
     screen.open(id)
-    let current: [HostTerminalConnection.Event] = [.title("before"), .workingDirectory(folder)]
+    let current: [HostTerminalConnection.Event] = [.title("before"), .workingDirectory("")]
     pumpMain(
       until: { current.allSatisfy(screen.events.contains) }, "画面を求める前: \(screen.events)")
     try screen.show()

@@ -74,9 +74,9 @@ final class HostSwapTests: OrbeTestCase {
       .waitForText("limit \(HostProcess.openFileLimit);")
 
     let shown = try [Self.counted, Self.other].map { try show($0) }
-    let state = try XCTUnwrap(shown[0].state)
-    XCTAssertEqual(state.title, "counting")
-    XCTAssertEqual(state.workingDirectory, "/usr/bin")
+    XCTAssertEqual(shown[0].state?.title, "counting")
+    XCTAssertEqual(
+      shown.map { $0.state?.workingDirectory }, ["/usr/bin", ""], "プログラムが知らせたフォルダーだけを伝える")
     try HostReporter.send(report, to: scratch("report.sock").path)
     pumpMain(until: { shown[1].reports.count > 1 }, timeout: HostProcess.timeout, "報告が届く")
     XCTAssertEqual(shown[1].reports, [[report], [report]], "入れ替わる前の報告と、後の報告")

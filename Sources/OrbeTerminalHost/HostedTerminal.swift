@@ -49,7 +49,7 @@ public final class HostedTerminal: @unchecked Sendable {
       workingDirectory: launch.workingDirectory)
     let shell = try RunningShell.launch(launch, size: size)
     return HostedTerminal(
-      shell: shell, screen: screen, title: nil, workingDirectory: launch.workingDirectory ?? "",
+      shell: shell, screen: screen, title: nil, workingDirectory: "",
       kept: nil, reports: [], onEvent: onEvent)
   }
 

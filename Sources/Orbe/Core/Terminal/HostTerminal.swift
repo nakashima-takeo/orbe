@@ -305,10 +305,10 @@ final class HostTerminal: TabTerminal {
 
   private func end() {
     enter(.ended)
-    if surface != nil {
+    if surface == nil {
+      if !terminals.settings.staysOpenAfterExit { onEvent?(.closeRequested) }
+    } else if !needsScreen {
       leaveHostScreen()
-    } else if !terminals.settings.staysOpenAfterExit {
-      onEvent?(.closeRequested)
     }
   }
 

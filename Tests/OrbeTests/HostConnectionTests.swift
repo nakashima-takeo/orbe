@@ -28,6 +28,14 @@ final class HostConnectionTests: OrbeTestCase {
     XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o600)
   }
 
+  func testAHostOfAnotherUserIsNotConnectedTo() {
+    let socketOfSystemUser = "/var/run/mDNSResponder"
+
+    XCTAssertThrowsError(try UnixSocket.connect(to: socketOfSystemUser)) { error in
+      XCTAssertEqual((error as? POSIXError)?.code, .EPERM)
+    }
+  }
+
   func testARequestTheHostCannotReadIsAnsweredAndTheConnectionContinues() throws {
     let host = try startTerminalHost()
     let id = host.newID()

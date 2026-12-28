@@ -32,11 +32,11 @@ final class HostTerminalConnection: @unchecked Sendable {
   private var hasEnded = false
   private var isAttached = false
   private var onScreenMessage: ((HostMessage) -> Void)?
-  private var awaitsScreen = false
-  private var screenRevision = 0
   private var text: [UInt8] = []
   private var unshownExit: ShellExit?
   private let lock = NSLock()
+  private var awaitsScreen = false
+  private var screenRevision = 0
   private var socket: FramedConnection?
   private var attempt = 0
   private var readableEncoding = ScreenEncoding.vt
@@ -120,7 +120,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   func startScreen(onMessage: @escaping (HostMessage) -> Void) {
     receiveQueue.async { [self] in
       onScreenMessage = onMessage
-      awaitsScreen = true
+      lock.withLock { awaitsScreen = true }
       if isAttached {
         onMessage(.attached)
       } else if let unshownExit {
@@ -130,7 +130,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   }
 
   func requestScreen(size: TerminalSize?, as encoding: ScreenEncoding? = nil) {
-    receiveQueue.async { [self] in
+    lock.withLock {
       awaitsScreen = true
       screenRevision += 1
     }
@@ -140,7 +140,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   func stopScreen(completion: @escaping () -> Void) {
     receiveQueue.async { [self] in
       onScreenMessage = nil
-      awaitsScreen = false
+      lock.withLock { awaitsScreen = false }
       if let unshownExit { finish(with: unshownExit, in: lock.withLock { attempt }) }
       DispatchQueue.main.async(execute: completion)
     }
@@ -154,7 +154,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     let attempt = lock.withLock { replaceSocket(with: socket) }
     hasEnded = false
     receiveQueue.async { [self] in
-      awaitsScreen = onScreenMessage != nil
+      lock.withLock { awaitsScreen = onScreenMessage != nil }
       text = []
     }
     socket.begin(
@@ -169,6 +169,8 @@ final class HostTerminalConnection: @unchecked Sendable {
     attempt += 1
     return attempt
   }
+
+  private var isAwaitingScreen: Bool { lock.withLock { awaitsScreen } }
 
   private func isCurrent(_ attempt: Int) -> Bool { lock.withLock { attempt == self.attempt } }
 
@@ -223,17 +225,19 @@ final class HostTerminalConnection: @unchecked Sendable {
     case .unsupported:
       if !isAttached { report(.refused(.unknown), in: attempt) }
     case .state(let state):
-      screenRevision += 1
-      lock.withLock { isShellAtPrompt = state.isAtPrompt }
+      lock.withLock {
+        screenRevision += 1
+        isShellAtPrompt = state.isAtPrompt
+      }
       if let title = state.title { report(.title(title), in: attempt) }
       report(.workingDirectory(state.workingDirectory), in: attempt)
     case .title(let title): report(.title(title), in: attempt)
     case .workingDirectory(let path): report(.workingDirectory(path), in: attempt)
     case .reports(let reports): report(.reports(reports), in: attempt)
-    case .screenEnd: awaitsScreen = false
+    case .screenEnd: lock.withLock { awaitsScreen = false }
     case .exited(let exit):
       unshownExit = exit
-      if !awaitsScreen { finish(with: exit, in: attempt) }
+      if !isAwaitingScreen { finish(with: exit, in: attempt) }
       return
     case .atPrompt(let isAtPrompt): lock.withLock { isShellAtPrompt = isAtPrompt }
     case .text(let bytes): text += bytes
@@ -242,7 +246,7 @@ final class HostTerminalConnection: @unchecked Sendable {
       break
     }
     onScreenMessage?(message)
-    if case .screenEnd = message {
+    if case .screenEnd = message, !isAwaitingScreen {
       confirmScreen(in: attempt)
       if let unshownExit { finish(with: unshownExit, in: attempt) }
     }
@@ -250,9 +254,10 @@ final class HostTerminalConnection: @unchecked Sendable {
 
   // 戻した直後の描画で落ちたときも、端末ホストから見て「映し終えていない」になるように待つ。
   private func confirmScreen(in attempt: Int) {
-    let revision = screenRevision
+    let revision = lock.withLock { screenRevision }
     receiveQueue.asyncAfter(deadline: .now() + Self.shownDelay) { [weak self] in
-      guard let self, revision == screenRevision, isCurrent(attempt) else { return }
+      guard let self, lock.withLock({ revision == self.screenRevision }), isCurrent(attempt)
+      else { return }
       send { _ in .screenShown }
     }
   }
