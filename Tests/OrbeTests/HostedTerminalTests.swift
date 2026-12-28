@@ -173,6 +173,11 @@ final class HostedTerminalTests: OrbeTestCase {
     let losses: [String: (HostedTerminal, SilentReceiver) -> Void] = [
       "接続が切れる": { terminal, lost in terminal.detach(lost) },
       "別の接続に引き継がれる": { terminal, _ in terminal.attach(SilentReceiver()) },
+      "映し終えた後に送り直した画面を、映し終える前に切れる": { terminal, lost in
+        terminal.screenShown(by: lost)
+        terminal.sendScreen(as: .vt, size: nil, to: lost)
+        terminal.detach(lost)
+      },
     ]
     for (name, lose) in losses {
       let shell = try host(.sh("echo unshown; read line"))
