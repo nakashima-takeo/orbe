@@ -18,10 +18,11 @@ final class HostTerminals: TabTerminals {
 
   private static let retryInterval = DispatchTimeInterval.milliseconds(100)
 
+  var onListed: (([RunningTerminal]) -> Void)?
   var onLost: ((_ showsNotice: Bool) -> Void)?
   let responseLimit: DispatchTimeInterval
   private(set) var settings = Ghostty.shared.hostSettings
-  private(set) var hostState = HostState.connecting(isUnresponsive: false) {
+  private(set) var hostState: HostState {
     didSet { if hostState != oldValue { terminals.forEach { $0.updateStatus() } } }
   }
 
@@ -36,10 +37,12 @@ final class HostTerminals: TabTerminals {
 
   init(
     _ paths: TerminalHostPaths, link: TerminalHostLink,
+    hostState: HostState = .connecting(isUnresponsive: false),
     responseLimit: DispatchTimeInterval = .seconds(10), repeatLimit: Duration = .seconds(60)
   ) {
     self.paths = paths
     self.link = link
+    self.hostState = hostState
     self.responseLimit = responseLimit
     self.repeatLimit = repeatLimit
     settingsObserver = NotificationCenter.default.addObserver(
@@ -52,6 +55,10 @@ final class HostTerminals: TabTerminals {
   }
 
   deinit { settingsObserver.map(NotificationCenter.default.removeObserver) }
+
+  var isListing: Bool {
+    if case .connecting = hostState { true } else { false }
+  }
 
   var needsConfirmQuit: Bool { terminals.contains(where: \.needsConfirmQuit) }
   var hasRunningShells: Bool { terminals.contains(where: \.hasRunningShell) }
@@ -128,13 +135,18 @@ final class HostTerminals: TabTerminals {
       switch result {
       case .success:
         if isReopening { reopenedAt = SuspendingClock.now }
-        hostState = .connected
-        terminals.forEach { $0.requestLaunch() }
+        finishConnecting(as: .connected)
       case .failure(let failure as TerminalHostLink.ConnectFailure):
-        hostState = .launchFailed(reason(of: failure))
+        finishConnecting(as: .launchFailed(reason(of: failure)))
       case .failure: break
       }
     }
+  }
+
+  private func finishConnecting(as state: HostState) {
+    hostState = state
+    onListed?([])
+    terminals.forEach { $0.requestLaunch() }
   }
 
   private func reason(
@@ -157,7 +169,7 @@ final class HostTerminals: TabTerminals {
       end == .crashed && reopenedAt.map { SuspendingClock.now - $0 < repeatLimit } ?? false
     if hasCrashedAgain {
       attempt += 1
-      hostState = .stopped
+      finishConnecting(as: .stopped)
     } else {
       reachHost(isReopening: end == .crashed, stoppingCurrent: false)
     }

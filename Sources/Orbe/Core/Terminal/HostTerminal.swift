@@ -27,6 +27,7 @@ final class HostTerminal: TabTerminal {
   private var stage = Stage.idle
   private var screen: HostScreen?
   private var surface: GhosttySurface?
+  private weak var view: SurfaceView?
   private var unavailableSince: DispatchTime?
   private var launchRequestedAt: DispatchTime?
 
@@ -61,7 +62,12 @@ final class HostTerminal: TabTerminal {
   func start(_ launch: TerminalLaunch) {
     guard case .idle = stage else { return }
     stage = .awaitingView(launch)
+    view?.attachSurface()
   }
+
+  func reconnect(to terminal: RunningTerminal) {}
+
+  func keep(_ value: Data) {}
 
   func paste(_ text: String) {
     if acceptsInput { surface?.paste(text) }
@@ -76,6 +82,7 @@ final class HostTerminal: TabTerminal {
   }
 
   func makeSurface(in view: SurfaceView) -> GhosttySurface? {
+    self.view = view
     guard case .awaitingView(let request) = stage else { return nil }
     let content = request.withGhosttyLaunch(in: Ghostty.shared.app) {
       (launch: ShellLaunch($0), title: $0.initialTitle)

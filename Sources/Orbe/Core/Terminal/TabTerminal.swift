@@ -1,4 +1,5 @@
 import Foundation
+import OrbeTerminalWire
 
 struct TerminalLaunch {
   let cwd: String
@@ -41,6 +42,8 @@ protocol TabTerminal: AnyObject {
   var acceptsInput: Bool { get }
 
   func start(_ launch: TerminalLaunch)
+  func reconnect(to terminal: RunningTerminal)
+  func keep(_ value: Data)
   func paste(_ text: String)
   func press(_ key: SurfaceKeyInput)
   func readText(scrollback: Bool, completion: @escaping (String) -> Void)
@@ -50,6 +53,8 @@ protocol TabTerminal: AnyObject {
 }
 
 protocol TabTerminals: AnyObject {
+  var isListing: Bool { get }
+  var onListed: (([RunningTerminal]) -> Void)? { get set }
   var onLost: ((_ showsNotice: Bool) -> Void)? { get set }
   var needsConfirmQuit: Bool { get }
 

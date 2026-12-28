@@ -1,8 +1,11 @@
 import Foundation
+import OrbeTerminalWire
 
 @testable import Orbe
 
 final class TabTerminalsFake: TabTerminals {
+  var isListing = false
+  var onListed: (([RunningTerminal]) -> Void)?
   var onLost: ((_ showsNotice: Bool) -> Void)?
   var needsConfirmQuit = false
   var stopping: @MainActor () async -> Void = {}
@@ -14,6 +17,11 @@ final class TabTerminalsFake: TabTerminals {
     terminal.statusOnEnteringWindow = statusOnEnteringWindow
     made.append(terminal)
     return terminal
+  }
+
+  func finishListing(_ running: [RunningTerminal] = []) {
+    isListing = false
+    onListed?(running)
   }
 
   func stopAll() async { await stopping() }
@@ -40,6 +48,8 @@ final class TabTerminalFake: TabTerminal {
   let acceptsInput = true
   private(set) var inputs: [Input] = []
   private(set) var launches: [TerminalLaunch] = []
+  private(set) var reconnections: [RunningTerminal] = []
+  private(set) var kept: Data?
   private(set) var recoveries = 0
   var statusAfterRecovery: TerminalStatus?
   var statusOnEnteringWindow: TerminalStatus?
@@ -51,6 +61,10 @@ final class TabTerminalFake: TabTerminal {
   init(tabId: Int = TestTabIds.next()) { self.tabId = tabId }
 
   func start(_ launch: TerminalLaunch) { launches.append(launch) }
+
+  func reconnect(to terminal: RunningTerminal) { reconnections.append(terminal) }
+
+  func keep(_ value: Data) { kept = value }
 
   func paste(_ text: String) { inputs.append(.text(text)) }
 

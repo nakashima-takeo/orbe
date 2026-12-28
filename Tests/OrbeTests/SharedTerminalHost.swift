@@ -18,8 +18,7 @@ enum SharedTerminalHost {
     let link = MainActor.assumeIsolated {
       TerminalHostLink(paths) { _ throws(TerminalHostLink.ConnectFailure) in throw .notBundled }
     }
-    let terminals = HostTerminals(paths, link: link)
-    terminals.start(stoppingRemainingHost: false)
+    let terminals = HostTerminals(paths, link: link, hostState: .connected)
     made.append(WeakTerminals(terminals: terminals))
     return terminals
   }
