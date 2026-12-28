@@ -26,6 +26,7 @@ enum SharedTerminalHost {
 
   static func closeTerminals() {
     made.compactMap(\.terminals).flatMap(\.terminals).forEach { $0.close() }
-    made = []
+    // 解放されないウィンドウは、テストが終わった後にも端末を作りうる。次のテストの後片付けで閉じるために残す。
+    made.removeAll { $0.terminals == nil }
   }
 }
