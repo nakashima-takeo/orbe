@@ -130,6 +130,14 @@ public final class HostedTerminal: @unchecked Sendable {
     queue.async { [self] in process.stop() }
   }
 
+  func running(as id: TerminalID) -> RunningTerminal? {
+    queue.sync {
+      guard process.isRunning else { return nil }
+      return RunningTerminal(
+        id: id, title: state.title, workingDirectory: state.workingDirectory)
+    }
+  }
+
   func attach(_ receiver: any TerminalReceiver) {
     queue.async { [self] in
       self.receiver?.receive(.replaced)

@@ -93,6 +93,8 @@ final class PtyProcess: @unchecked Sendable {
 
   var runningShell: RunningShell? { shellExit == nil ? shell : nil }
 
+  var isRunning: Bool { shellExit == nil && !shell.isStopping }
+
   var isReadingPassword: Bool {
     var attributes = termios()
     guard shellExit == nil, tcgetattr(shell.pty, &attributes) == 0 else { return false }

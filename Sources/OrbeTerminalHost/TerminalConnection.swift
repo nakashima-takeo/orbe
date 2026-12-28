@@ -94,6 +94,8 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .reset: terminal?.reset()
     case .stop: terminal?.stop()
     case .readText(let scrollback): readText(scrollback: scrollback)
+    case .listTerminals:
+      reply(server.runningTerminals().map { .listedTerminal($0) } + [.terminalListEnd])
     case .stopHost: lifetime.stop()
     case .swapHost(let executable) where terminal == nil && launch == nil:
       server.swap(to: HostExecutable(path: executable), requestedBy: self)

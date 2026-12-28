@@ -255,6 +255,33 @@ struct WirePrompt: Codable {
   var atPrompt: Bool
 }
 
+struct WireRunningTerminal: Codable {
+  var value: RunningTerminal
+
+  private enum CodingKeys: CodingKey {
+    case terminal, title, workingDirectory
+  }
+
+  init(value: RunningTerminal) {
+    self.value = value
+  }
+
+  init(from decoder: any Decoder) throws {
+    let content = try decoder.container(keyedBy: CodingKeys.self)
+    value = RunningTerminal(
+      id: TerminalID(try content.decode(Int.self, forKey: .terminal)),
+      title: content.value(.title, or: nil),
+      workingDirectory: content.value(.workingDirectory, or: ""))
+  }
+
+  func encode(to encoder: any Encoder) throws {
+    var content = encoder.container(keyedBy: CodingKeys.self)
+    try content.encode(value.id.rawValue, forKey: .terminal)
+    try content.encodeIfPresent(value.title, forKey: .title)
+    try content.encode(value.workingDirectory, forKey: .workingDirectory)
+  }
+}
+
 struct WireExit: Codable {
   var value: ShellExit
 

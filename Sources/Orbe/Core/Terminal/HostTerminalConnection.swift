@@ -183,7 +183,8 @@ final class HostTerminalConnection: @unchecked Sendable {
       unshownExit = exit
       if !awaitsScreen { finish(with: exit, in: attempt) }
       return
-    case .snapshot, .output, .passwordInput, .text, .textEnd, .swapRefused, .atPrompt:
+    case .snapshot, .output, .passwordInput, .text, .textEnd, .listedTerminal, .terminalListEnd,
+      .swapRefused, .atPrompt:
       break
     }
     onScreenMessage?(message)
