@@ -21,6 +21,12 @@ final class HostTerminalConnection: @unchecked Sendable {
 
   private typealias Request = (ScreenEncoding) -> ScreenMessage
 
+  private struct Received {
+    var isAttached = false
+    var text: [UInt8] = []
+    var unshownExit: ShellExit?
+  }
+
   private static let shownDelay = DispatchTimeInterval.seconds(1)
 
   private let receiveQueue = DispatchQueue(
@@ -29,10 +35,8 @@ final class HostTerminalConnection: @unchecked Sendable {
   var onText: ((String) -> Void)?
   var onClose: (() -> Void)?
   private var hasEnded = false
-  private var isAttached = false
   private var onScreenMessage: ((HostMessage) -> Void)?
-  private var text: [UInt8] = []
-  private var unshownExit: ShellExit?
+  private var received = Received()
   private let lock = NSLock()
   private var awaitsScreen = false
   private var screenRevision = 0
@@ -119,9 +123,9 @@ final class HostTerminalConnection: @unchecked Sendable {
     receiveQueue.async { [self] in
       onScreenMessage = onMessage
       lock.withLock { awaitsScreen = true }
-      if isAttached {
+      if received.isAttached {
         onMessage(.attached)
-      } else if let unshownExit {
+      } else if let unshownExit = received.unshownExit {
         finish(with: unshownExit, in: lock.withLock { attempt })
       }
     }
@@ -139,7 +143,9 @@ final class HostTerminalConnection: @unchecked Sendable {
     receiveQueue.async { [self] in
       onScreenMessage = nil
       lock.withLock { awaitsScreen = false }
-      if let unshownExit { finish(with: unshownExit, in: lock.withLock { attempt }) }
+      if let unshownExit = received.unshownExit {
+        finish(with: unshownExit, in: lock.withLock { attempt })
+      }
       DispatchQueue.main.async(execute: completion)
     }
   }
@@ -153,7 +159,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     hasEnded = false
     receiveQueue.async { [self] in
       lock.withLock { awaitsScreen = onScreenMessage != nil }
-      text = []
+      received = Received()
     }
     socket.begin(
       onFrame: { [weak self] in self?.receive($0, in: attempt) },
@@ -217,11 +223,11 @@ final class HostTerminalConnection: @unchecked Sendable {
       lock.withLock { readableEncoding = isSameCommit ? .snapshot : .vt }
     case .attached:
       guard attach(in: attempt) else { return }
-      isAttached = true
+      received.isAttached = true
       report(.attached, in: attempt)
     case .refused(let refusal): report(.refused(refusal), in: attempt)
     case .unsupported:
-      if !isAttached { report(.refused(.unknown), in: attempt) }
+      if !received.isAttached { report(.refused(.unknown), in: attempt) }
     case .state(let state):
       lock.withLock {
         screenRevision += 1
@@ -233,11 +239,11 @@ final class HostTerminalConnection: @unchecked Sendable {
     case .workingDirectory(let path): report(.workingDirectory(path), in: attempt)
     case .screenEnd: lock.withLock { awaitsScreen = false }
     case .exited(let exit):
-      unshownExit = exit
+      received.unshownExit = exit
       if !isAwaitingScreen { finish(with: exit, in: attempt) }
       return
     case .atPrompt(let isAtPrompt): lock.withLock { isShellAtPrompt = isAtPrompt }
-    case .text(let bytes): text += bytes
+    case .text(let bytes): received.text += bytes
     case .textEnd: reportText(in: attempt)
     case .snapshot, .output, .passwordInput, .listedTerminal, .terminalListEnd, .swapRefused:
       break
@@ -245,7 +251,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     onScreenMessage?(message)
     if case .screenEnd = message, !isAwaitingScreen {
       confirmScreen(in: attempt)
-      if let unshownExit { finish(with: unshownExit, in: attempt) }
+      if let unshownExit = received.unshownExit { finish(with: unshownExit, in: attempt) }
     }
   }
 
@@ -260,8 +266,9 @@ final class HostTerminalConnection: @unchecked Sendable {
   }
 
   private func receiveEnd(of attempt: Int) {
-    if isCurrent(attempt) { isAttached = false }
-    if let unshownExit {
+    guard isCurrent(attempt) else { return }
+    received.isAttached = false
+    if let unshownExit = received.unshownExit {
       finish(with: unshownExit, in: attempt)
     } else {
       report(.disconnected, in: attempt)
@@ -273,15 +280,15 @@ final class HostTerminalConnection: @unchecked Sendable {
 
   private func finish(with exit: ShellExit, in attempt: Int) {
     if let onScreenMessage {
-      unshownExit = nil
+      received.unshownExit = nil
       onScreenMessage(.exited(exit))
     }
     report(.exited(exit), in: attempt)
   }
 
   private func reportText(in attempt: Int) {
-    let read = String(bytes: text, encoding: .utf8) ?? ""
-    text = []
+    let read = String(bytes: received.text, encoding: .utf8) ?? ""
+    received.text = []
     DispatchQueue.main.async { [self] in
       if isCurrent(attempt) { onText?(read) }
     }
