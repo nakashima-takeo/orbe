@@ -162,8 +162,7 @@ extension FramePerfTests {
   func stackSide(_ left: Opened, _ right: Opened, size: CGSize, pointer: CGPoint? = nil) {
     left.surface.leaveDocumentStack()
     right.surface.leaveDocumentStack()
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
-    stack.view.appearance = NSAppearance(named: .darkAqua)
+    let stack = makeSurfaceStack()
     let whole = CGSize(width: size.width * 2 + 1, height: size.height)
     if let pointer {
       let window = PointerWindow(

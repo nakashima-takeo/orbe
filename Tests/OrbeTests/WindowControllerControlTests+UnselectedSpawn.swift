@@ -9,7 +9,9 @@ extension WindowControllerControlTests {
     let wc = try restore(activeWorkspace: 0, [tabbed("main")])
     let shown = try XCTUnwrap(wc.activeTab)
 
-    let tabId = try wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil, selects: false).get()
+    let tabId = try wc.controlSpawn(
+      workspaceId: nil, cwd: nil, command: nil, selects: false, openedByJob: false
+    ).get()
 
     let opened = try XCTUnwrap(wc.controlResolveTab(tabId))
     XCTAssertTrue(waitUntil { opened.surface?.surfacePtr != nil }, "起こしたタブは起きる")
@@ -22,7 +24,9 @@ extension WindowControllerControlTests {
     let wc = try restore(activeWorkspace: 0, [tabbed("main", tabs: [])])
     XCTAssertNil(wc.activeTab, "前提: 選んでいるタブが無い")
 
-    let tabId = try wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil, selects: false).get()
+    let tabId = try wc.controlSpawn(
+      workspaceId: nil, cwd: nil, command: nil, selects: false, openedByJob: false
+    ).get()
 
     let shown = try XCTUnwrap(wc.activeTab, "起こしたタブが選ばれる")
     XCTAssertEqual(shown.id, tabId)

@@ -95,18 +95,6 @@ enum HarnessCloseGate {
     return alert
   }
 
-  @MainActor
-  static func stashAlert(count: Int, language: Language) -> NSAlert {
-    let alert = NSAlert()
-    alert.messageText = L10n.format(.harnessStashDiscardConfirmTitle, language, count)
-    alert.informativeText = L10n.string(.harnessStashDiscardConfirmMessage, language)
-    let confirm = alert.addButton(
-      withTitle: L10n.string(.harnessStashDiscardConfirmProceed, language))
-    confirm.hasDestructiveAction = true
-    alert.addButton(withTitle: L10n.string(.commonCancel, language)).keyEquivalent = "\u{1b}"
-    return alert
-  }
-
   static func shouldProceed(_ response: NSApplication.ModalResponse) -> Bool {
     response == .alertFirstButtonReturn
   }

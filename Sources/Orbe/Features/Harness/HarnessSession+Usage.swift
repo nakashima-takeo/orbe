@@ -25,13 +25,15 @@ extension HarnessSession {
   }
 
   func handleQuotaStatusUpdate(_ status: HarnessACPQuotaStatus, token: UInt64) {
-    guard isActiveConnection(token: token), let host, !host.isClosing else { return }
+    guard isActiveConnection(token: token), connection != nil, process == .ready,
+      let host, !host.isClosing
+    else { return }
     host.onSessionUsageSignal(.quotaStatusUpdated(kind: kind, status: status))
   }
 
   func publishConnectedQuota(_ conn: HarnessACPConnection, host: HarnessSessionHost) {
-    if let latest = conn.latestQuotaStatus {
-      host.onSessionUsageSignal(.quotaStatusUpdated(kind: kind, status: latest))
+    for signal in conn.initialQuotaSignals(for: kind, committing: true) {
+      host.onSessionUsageSignal(signal)
     }
     if !isRoot, conn.info.supportsQuota {
       host.onSessionUsageSignal(.quotaCapableSessionConnected(kind: kind))

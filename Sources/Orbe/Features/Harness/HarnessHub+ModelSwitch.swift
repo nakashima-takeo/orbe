@@ -65,11 +65,7 @@ extension HarnessHub {
     }
     switch outcome {
     case .success(let actual):
-      let updatedChoice = HarnessModelChoice(
-        configId: context.choice.configId,
-        currentValue: actual,
-        options: context.conn.modelChoice()?.options ?? context.choice.options
-      )
+      let updatedChoice = context.choice.applying(actual, response: context.conn.modelChoice())
       withDatabaseBatch {
         root.applyModelSwitch(actual: actual, choice: updatedChoice)
         root.appendCommitted(

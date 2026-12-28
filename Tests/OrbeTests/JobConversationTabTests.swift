@@ -47,6 +47,8 @@ final class JobConversationTabTests: OrbeTestCase {
     let notice = try XCTUnwrap(transient.jobNotice)
     let conversation = try XCTUnwrap(notice.wait?.conversation)
     let others = wc.current.tabs
+    wc.harnessConversationStore.scheduleComposerDraftSave(
+      "draft", scope: .conversation(conversation))
     XCTAssertEqual(wc.attentionStore.rows, [])
 
     wc.openConversation(of: notice)
@@ -57,6 +59,8 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertTrue(wc.visibleTab === tab)
     XCTAssertEqual(tab.agentState, "waiting", "タブ自身の印は出す")
     wc.flushChrome()
+    XCTAssertEqual(
+      wc.statusModel.strip.segments.map(\.isJob), [false, true], "ジョブのタブとして右端に並ぶ")
     XCTAssertEqual(wc.attentionStore.rows, [])
     XCTAssertEqual(AgentRollup.grandTotal(of: wc.workspaces), [:])
     let (dock, inquiry) = try inquiryDock(of: tab)
@@ -72,6 +76,9 @@ final class JobConversationTabTests: OrbeTestCase {
     let reopened = try XCTUnwrap(wc.visibleTab)
     XCTAssertEqual(reopened.id, response["tabId"] as? Int)
     let body = try XCTUnwrap(reopened.harnessBody)
+    let stream = try XCTUnwrap(body.hostView.streamModel)
+    XCTAssertEqual(stream.composer.draft, "draft")
+    XCTAssertTrue(stream.isComposerExpandedDuringInquiry)
     XCTAssertEqual(
       try inquiryDock(of: reopened).dock.questionDraft(for: inquiry, count: 2).items[0]
         .selectedOptionIndex, 1, "選びかけの答えが残る")
@@ -119,6 +126,10 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertEqual(try tabHub(of: body).owner, .tab)
     XCTAssertTrue(stream.canCompose)
     XCTAssertNil(stream.displayedBanner)
+    let environment = try HarnessTestSupport.readJSON(
+      atPath: TestScratch.caseDir.appendingPathComponent("agent-env.json").path)
+    XCTAssertEqual(environment["ORBE_JOB_WORKSPACE"], .string(wc.current.id.uuidString))
+    XCTAssertNil(environment["ORBE_JOB_ARTIFACTS"], "前提: 実行の後につないだ CLI")
   }
 
   func testARerunTakesTheConversationFromAnIdleTabOnly() throws {

@@ -82,12 +82,14 @@ extension HarnessLinkHoverTests {
       screenMode: .stream(banner: nil), cwd: "/w",
       previewNow: DesignSceneFixtures.designOpenedAt,
       fileReferenceStore: HarnessFileReferenceStore(fileExists: {
-        ["/w/Sources/Orbe", "/w/a.swift"].contains($0)
+        ["/w/Sources/Orbe", "/w/a.swift", "/tmp/（…"].contains($0)
       }))
     let links = HarnessFileLinkContext(model: model, scope: model.fileReferenceScope)
     for (text, isStreaming, expected) in [
       ("a.swift と Sources/Orbe", true, ["/w/a.swift"]),
       ("a.swift と (Sources/Orbe).", true, ["/w/a.swift"]),
+      ("a.swift と file:///tmp/（…", true, ["/w/a.swift"]),
+      ("a.swift と file:///tmp/（…", false, ["/w/a.swift", "/tmp/（…"]),
       ("a.swift と Sources/Orbe を", true, ["/w/a.swift", "/w/Sources/Orbe"]),
       ("a.swift と Sources/Orbe", false, ["/w/a.swift", "/w/Sources/Orbe"]),
     ] {

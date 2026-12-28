@@ -16,17 +16,17 @@ extension WindowControllerHarnessAdapterTests {
     }
     let (body, stream) = try launchDraft(in: wc)
     let store = wc.harnessConversationStore
-    let id = body.conversationId.uuidString
+    let scope = HarnessConversationScope.conversation(body.conversationId)
     body.stash.add("残る文")
     let sending = try XCTUnwrap(body.stash.add("!say from-stash"))
     stream.composer.updateDraftFromUser("書きかけ")
     XCTAssertEqual(try store.listConversations(), [], "未発言の会話は DB に作らない")
-    XCTAssertEqual(store.unsavedStashCount(conversationId: id), 2)
+    XCTAssertEqual(try store.loadStash(scope: scope), body.stash.items)
 
     XCTAssertTrue(stream.submit(.stash(sending)))
     XCTAssertTrue(body.isConnecting)
     XCTAssertEqual(stream.displayedStashItems.map(\.text), ["残る文"], "接続中の項目は表示しない")
-    XCTAssertEqual(store.unsavedStashCount(conversationId: id), 2, "接続中の項目も未保存に数える")
+    XCTAssertEqual(try store.loadStash(scope: scope).count, 2, "接続中の項目も保持する")
     XCTAssertEqual(stream.composer.draft, "書きかけ")
     pumpMain(
       until: {
@@ -38,8 +38,8 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("from-stash"))
     XCTAssertEqual(body.stash.items.map(\.text), ["残る文"])
     XCTAssertEqual(stream.composer.draft, "書きかけ")
-    XCTAssertEqual(store.unsavedStashCount, 0)
-    XCTAssertEqual(try store.loadStash(conversationId: id).map(\.text), ["残る文"])
+    XCTAssertEqual(try store.loadStash(scope: scope).map(\.text), ["残る文"])
+    XCTAssertEqual(try store.loadComposerDraft(scope: scope), "書きかけ")
 
     let restored = HarnessTabBody(
       conversationId: body.conversationId, cwd: repo.root, hostView: HarnessTabHostView(),

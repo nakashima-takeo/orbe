@@ -8,6 +8,39 @@ extension WindowControllerReportAgentTests {
     wc.flushChrome()
   }
 
+  func testWaitingReportsUpdateThePillWithoutAnotherNotification() throws {
+    let (wc, tab) = try makeControllerAndTab()
+    XCTAssertNil(wc.visibleTab)
+    let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
+
+    func report(_ message: AgentMessage?) throws -> AttentionStore.Transient {
+      wc.controlReportAgent(
+        tab: tab, report: AgentHookReport(agent: "claude", state: "waiting", message: message))
+      flushDelivered(wc)
+      XCTAssertEqual(sound.played.map(\.event), [.waiting])
+      return try XCTUnwrap(wc.attentionStore.transient)
+    }
+
+    let arrival = try report(nil)
+    XCTAssertEqual(arrival.row?.tabId, tab.id)
+    XCTAssertEqual(arrival.row?.state, "waiting")
+    XCTAssertNil(arrival.row?.message)
+
+    let first = AgentMessage(text: "計画の承認待ち", source: "notification")
+    let second = AgentMessage(text: "実行の承認待ち", source: "notification")
+    let question = AgentMessage(text: "どの環境を使用しますか", source: "tool")
+    for (message, expected) in [
+      (first, first), (second, second), (question, question), (first, question),
+    ] {
+      let pill = try report(message)
+      XCTAssertEqual(pill.row?.message, expected.text, message.text)
+      XCTAssertEqual(pill.row, wc.attentionStore.listRows.first, message.text)
+      XCTAssertFalse(pill.retracted, message.text)
+      XCTAssertEqual(pill.arrivedAt, arrival.arrivedAt, message.text)
+      XCTAssertEqual(pill.expiresAt, arrival.expiresAt, message.text)
+    }
+  }
+
   func testWaitingToIdleRetractsAttentionAndMovesTopBarWithoutNewNotification() throws {
     let (wc, tab) = try makeControllerAndTab()
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)

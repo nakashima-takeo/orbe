@@ -23,6 +23,7 @@ enum ClearableValue<Value> {
 }
 
 struct ControlParams {
+  let fromJob: Bool
   private let values: [String: Any]
   private let types: [String: ControlParamType]
   private let jsonValues: [String: JSONValue]
@@ -30,24 +31,29 @@ struct ControlParams {
 
   init(
     _ values: [String: Any], accepting types: [String: ControlParamType],
-    jsonValues: [String: JSONValue] = [:], prefix: String = ""
+    jsonValues: [String: JSONValue] = [:], prefix: String = "", fromJob: Bool = false
   ) throws(ControlError) {
     if let unknown = values.keys.sorted().first(where: { types[$0] == nil }) {
       throw ControlError(code: -32602, message: "unknown \(prefix)\(unknown)")
     }
+    self.fromJob = fromJob
     self.values = values
     self.types = types
     self.jsonValues = jsonValues
     self.prefix = prefix
   }
 
-  private static let envelopeKeys: Set = ["jsonrpc", "id", "method", "params"]
+  private static let fromJobKey = "fromJob"
+  private static let envelopeKeys: Set = ["jsonrpc", "id", "method", "params", fromJobKey]
 
   init(
     request: [String: Any], line: Data, accepting types: [String: ControlParamType]
   ) throws(ControlError) {
     if let unknown = request.keys.sorted().first(where: { !Self.envelopeKeys.contains($0) }) {
       throw ControlError(code: -32602, message: "unknown \(unknown)")
+    }
+    guard let fromJob = request[Self.fromJobKey].map(Self.asBool) ?? false else {
+      throw ControlError(code: -32602, message: "invalid \(Self.fromJobKey)")
     }
     let values: [String: Any]
     switch request["params"] {
@@ -57,7 +63,7 @@ struct ControlParams {
     }
     let readsJSON = types.values.contains { $0 == .json || $0 == .jsonObject }
     let jsonValues = readsJSON ? try Self.jsonValues(line) : [:]
-    try self.init(values, accepting: types, jsonValues: jsonValues)
+    try self.init(values, accepting: types, jsonValues: jsonValues, fromJob: fromJob)
   }
 
   private static func jsonValues(_ line: Data) throws(ControlError) -> [String: JSONValue] {
@@ -108,6 +114,10 @@ struct ControlParams {
   }
   func optionalString(_ key: String) throws(ControlError) -> String? {
     try read(key, .string) { $0 as? String }
+  }
+
+  func clearableString(_ key: String) throws(ControlError) -> ClearableValue<String>? {
+    try clearable(key, .string) { $0 as? String }
   }
 
   func strings(_ key: String) throws(ControlError) -> [String] {

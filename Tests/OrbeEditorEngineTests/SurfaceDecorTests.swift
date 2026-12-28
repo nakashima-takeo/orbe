@@ -189,4 +189,32 @@ final class SurfaceDecorTests: EngineTestCase {
     XCTAssertTrue(
       try pixelShot(opened).hasInk(x(opened, 10.5), y1), ".all 復帰後もキャッシュ混線せず file:// 下線が戻る")
   }
+
+  func testMailtoOnlyLineShowsUnderlineAndHitTestWhenMailtoSchemeIsEnabled() throws {
+    let opened = try focusedHost("see mailto:a@example.org ok\n", name: "a.txt")
+    let mailPoint = point(opened, row: 0, column: 10)
+    let y0 = underlineY(opened, row: 0)
+
+    hover(opened, at: mailPoint)
+    XCTAssertNil(opened.surface.link(at: mailPoint), "既定の .all では mailto: が非リンク")
+    XCTAssertFalse(
+      try pixelShot(opened).hasInk(x(opened, 10.5), y0), "既定の .all では mailto: に下線が無い")
+
+    opened.surface.setPresentation(
+      SurfacePresentation(showsMinimap: false, linkSchemes: [.web, .mailto]), rows: SurfaceRows())
+    hover(opened, at: mailPoint)
+    XCTAssertEqual(opened.surface.link(at: mailPoint)?.raw, "mailto:a@example.org")
+    let shot = try pixelShot(opened)
+    XCTAssertTrue(shot.hasInk(x(opened, 10.5), y0), "mailto: のみの行でも下線が描画される")
+    XCTAssertTrue(shot.hasInk(x(opened, 4.5), y0), "mailto: の左端から下線が出る")
+    XCTAssertFalse(shot.hasInk(x(opened, 3.5), y0), "mailto: の前には下線が無い")
+    XCTAssertFalse(shot.hasInk(x(opened, 24.5), y0), "mailto: の後には下線が無い")
+
+    opened.surface.setPresentation(
+      SurfacePresentation(showsMinimap: false, linkSchemes: .mailto), rows: SurfaceRows())
+    hover(opened, at: mailPoint)
+    XCTAssertEqual(opened.surface.link(at: mailPoint)?.raw, "mailto:a@example.org")
+    XCTAssertTrue(
+      try pixelShot(opened).hasInk(x(opened, 10.5), y0), ".mailto 単独指定でも下線が描画される")
+  }
 }

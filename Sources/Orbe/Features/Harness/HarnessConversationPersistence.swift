@@ -2,7 +2,7 @@ import Foundation
 @preconcurrency import OrbeSessionLog
 
 enum HarnessConversationPersistence {
-  static let version: Int32 = 7
+  static let version: Int32 = 8
   static let migrations: [StateDatabase.Migration] = [
     StateDatabase.Migration(from: 1) { db in
       try db.exec(
@@ -120,6 +120,39 @@ enum HarnessConversationPersistence {
         );
         """)
     },
+    StateDatabase.Migration(from: 7) { db in
+      if try db.prepare("PRAGMA foreign_key_check(stashes)").step() {
+        throw HarnessConversationDatabase.corrupt("foreign_key_check failed in stashes")
+      }
+      try db.exec(
+        """
+        CREATE TABLE stashes_v8 (
+          conversation_id TEXT NOT NULL,
+          seq INTEGER NOT NULL CHECK (seq >= 1),
+          text TEXT NOT NULL CHECK (length(text) > 0),
+          PRIMARY KEY (conversation_id, seq)
+        );
+        INSERT INTO stashes_v8 (conversation_id, seq, text)
+        SELECT conversation_id, seq, text FROM stashes;
+        DROP TABLE stashes;
+        ALTER TABLE stashes_v8 RENAME TO stashes;
+
+        CREATE TABLE home_stashes (
+          seq INTEGER NOT NULL PRIMARY KEY CHECK (seq >= 1),
+          text TEXT NOT NULL CHECK (length(text) > 0)
+        );
+
+        CREATE TABLE composer_drafts (
+          conversation_id TEXT PRIMARY KEY,
+          text TEXT NOT NULL CHECK (length(text) > 0)
+        );
+
+        CREATE TABLE home_composer_draft (
+          singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+          text TEXT NOT NULL CHECK (length(text) > 0)
+        );
+        """)
+    },
   ]
 
   struct Retention: Equatable, Sendable {
@@ -192,6 +225,11 @@ enum HarnessConversationPersistence {
   static func isCanonicalUUID(_ raw: String) -> Bool {
     UUID(canonical: raw) != nil
   }
+}
+
+enum HarnessConversationScope: Hashable, Sendable {
+  case conversation(UUID)
+  case home
 }
 
 enum HarnessConversationOrigin: String, Equatable, Sendable {

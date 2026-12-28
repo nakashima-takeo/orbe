@@ -124,14 +124,14 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     let wc = try launch(wsBOverride: wsBOverride)
 
     let spawned = try wc.controlSpawnAgent(
-      command: "claude", workspaceId: wsBId, cwd: nil, prompt: nil
+      command: "claude", workspaceId: wsBId, cwd: nil, prompt: nil, openedByJob: false
     ).get()
     let liveTab = try XCTUnwrap(wc.controlResolveTab(spawned.tabId))
     wc.controlReportAgent(
       tab: liveTab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-live"))
 
     let reused = try wc.controlResumeAgent(
-      command: "claude", sessionId: "s-live", workspaceId: nil, cwd: nil
+      command: "claude", sessionId: "s-live", workspaceId: nil, cwd: nil, openedByJob: false
     ).get()
     XCTAssertEqual(reused.tabId, spawned.tabId)
     XCTAssertEqual(reused.workspaceId, wsBId)
@@ -142,7 +142,7 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
       key: "agent-command-claude", value: NSNull(), scope: "workspace", workspaceId: wsBId
     ).get()
     let reusedUnresolved = try wc.controlResumeAgent(
-      command: "claude", sessionId: "s-live", workspaceId: nil, cwd: nil
+      command: "claude", sessionId: "s-live", workspaceId: nil, cwd: nil, openedByJob: false
     ).get()
     XCTAssertEqual(reusedUnresolved.tabId, spawned.tabId)
     let dict = reusedUnresolved.toDict(ready: true)

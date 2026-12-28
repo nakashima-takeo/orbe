@@ -65,16 +65,17 @@ enum GitWorktreeExclude {
 
 extension GitRepo {
   func applyWorktreeExclude(
-    _ entry: GitWorktreeExclude.Entry?, worktreeRoot: String, completion: @escaping () -> Void
+    _ entry: GitWorktreeExclude.Entry?, worktreeRoot: String,
+    handle: GitRunner.Handle = .init(), completion: @escaping () -> Void
   ) {
-    guard let entry else {
+    guard let entry, !handle.isCancelled else {
       completion()
       return
     }
     runner.run(
-      ["check-ignore", "-q", "--", entry.checkPath], cwd: worktreeRoot
+      ["check-ignore", "-q", "--", entry.checkPath], cwd: worktreeRoot, handle: handle
     ) { [commonDir] output in
-      if !output.isSuccess {
+      if !handle.isCancelled, !output.isSuccess {
         GitWorktreeExclude.append(entry, toCommonDir: commonDir)
       }
       completion()

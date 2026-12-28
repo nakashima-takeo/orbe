@@ -14,6 +14,7 @@ final class HarnessStash {
   private(set) var items: [HarnessStashItem] = []
   @ObservationIgnored private var lastSeq = 0
   @ObservationIgnored var onChange: (([HarnessStashItem]) -> Void)?
+  @ObservationIgnored var moveFromComposer: (([HarnessStashItem]) -> Bool)?
 
   nonisolated init() {}
 
@@ -22,12 +23,13 @@ final class HarnessStash {
   }
 
   @discardableResult
-  func add(_ text: String) -> HarnessStashItem? {
-    guard let text = Self.storable(text) else { return nil }
-    lastSeq += 1
-    let item = HarnessStashItem(seq: lastSeq, text: text)
+  func add(_ text: String, fromComposer: Bool = false) -> HarnessStashItem? {
+    guard lastSeq < Int.max, let text = Self.storable(text) else { return nil }
+    let item = HarnessStashItem(seq: lastSeq + 1, text: text)
+    if fromComposer, let moveFromComposer, !moveFromComposer([item] + items) { return nil }
+    lastSeq = item.seq
     items.insert(item, at: 0)
-    onChange?(items)
+    if !fromComposer { onChange?(items) }
     return item
   }
 
@@ -45,19 +47,26 @@ final class HarnessStash {
     onChange?(items)
   }
 
-  func move(to other: HarnessStash, except seq: Int?) {
-    let moved = items.filter { $0.seq != seq }
-    guard !moved.isEmpty else { return }
-    other.items = moved
+  func transfer(to other: HarnessStash, except seq: Int?) {
+    other.items = items.filter { $0.seq != seq }
     other.lastSeq = lastSeq
-    other.onChange?(moved)
     items.removeAll { $0.seq != seq }
-    onChange?(items)
   }
 
   func load(_ saved: [HarnessStashItem]) {
     items = saved
     lastSeq = saved.first?.seq ?? 0
+  }
+
+  func restoreKeepingAdditions(_ saved: [HarnessStashItem]) -> Bool {
+    let previousSeq = saved.first?.seq ?? 0
+    guard items.count <= Int.max - previousSeq else { return false }
+    let newestSeq = previousSeq + items.count
+    let additions = items.enumerated().map { offset, item in
+      HarnessStashItem(seq: newestSeq - offset, text: item.text)
+    }
+    load(additions + saved)
+    return true
   }
 
   private static func storable(_ text: String) -> String? {

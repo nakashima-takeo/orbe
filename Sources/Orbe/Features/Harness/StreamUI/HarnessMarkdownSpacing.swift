@@ -35,54 +35,58 @@ enum HarnessMarkdownSpacing {
   static func gap(
     after previous: HarnessMarkdownBlock,
     before next: HarnessMarkdownBlock,
-    inTightList: Bool,
     inListItem: Bool,
     textMetrics: HarnessTextMetrics
   ) -> CGFloat {
-    let prevBottom = bottomMargin(of: previous, inTightList: inTightList, inListItem: inListItem)
-    let nextTop = topMargin(of: next, after: previous, inListItem: inListItem)
-    return textMetrics.length(max(prevBottom, nextTop))
+    textMetrics.length(standardGap(after: previous, before: next, inListItem: inListItem))
   }
 
-  private static func topMargin(
-    of block: HarnessMarkdownBlock,
-    after previous: HarnessMarkdownBlock,
-    inListItem: Bool
+  static func listItemGap(
+    after previous: HarnessMarkdownListItem,
+    before next: HarnessMarkdownListItem,
+    isTight: Bool,
+    textMetrics: HarnessTextMetrics
   ) -> CGFloat {
-    switch block {
-    case .heading(let level, _):
-      if case .heading = previous {
-        return Theme.Layout.harnessMdHeadingAdjacentTop
+    textMetrics.length(
+      isTight && isTextOnly(previous) && isTextOnly(next)
+        ? Theme.Layout.harnessMdListTightGap : Theme.Layout.harnessMdBlockGap)
+  }
+
+  private static func isTextOnly(_ item: HarnessMarkdownListItem) -> Bool {
+    var hasParagraph = false
+    for block in item.blocks {
+      switch block {
+      case .paragraph:
+        guard !hasParagraph else { return false }
+        hasParagraph = true
+      case .list(let nested):
+        guard nested.isTight, nested.items.allSatisfy(isTextOnly) else { return false }
+      case .heading, .codeBlock, .table, .blockQuote, .thematicBreak:
+        return false
       }
-      return headingTopMargin(level: level)
-    case .paragraph:
-      return 0
-    case .list:
-      if case .heading = previous { return 0 }
-      return inListItem ? Theme.Layout.harnessMdNestedListTop : Theme.Layout.harnessMdBlockTop
-    case .codeBlock, .table, .blockQuote:
-      return Theme.Layout.harnessMdBlockTop
-    case .thematicBreak:
-      return Theme.Layout.harnessMdHrGap
     }
+    return true
   }
 
-  private static func bottomMargin(
-    of block: HarnessMarkdownBlock,
-    inTightList: Bool,
+  private static func standardGap(
+    after previous: HarnessMarkdownBlock,
+    before next: HarnessMarkdownBlock,
     inListItem: Bool
   ) -> CGFloat {
-    switch block {
-    case .heading(let level, _):
-      return headingBottomMargin(level: level)
-    case .paragraph:
-      return inTightList ? 0 : Theme.Layout.harnessMdParaBottom
-    case .list:
-      return inListItem ? Theme.Layout.harnessMdNestedListBottom : Theme.Layout.harnessMdBlockBottom
-    case .codeBlock, .table, .blockQuote:
-      return Theme.Layout.harnessMdBlockBottom
-    case .thematicBreak:
-      return Theme.Layout.harnessMdHrGap
+    switch (previous, next) {
+    case (.thematicBreak, _), (_, .thematicBreak):
+      Theme.Layout.harnessMdHrGap
+    case (.heading, .heading):
+      Theme.Layout.harnessMdHeadingAdjacentTop
+    case (.heading(let level, _), _):
+      headingBottomMargin(level: level)
+    case (_, .heading(let level, _)):
+      headingTopMargin(level: level)
+    case (.paragraph, .list), (.paragraph, .codeBlock), (.paragraph, .table),
+      (.paragraph, .blockQuote):
+      inListItem ? Theme.Layout.harnessMdListTightGap : Theme.Layout.harnessMdSubordinateLead
+    default:
+      inListItem ? Theme.Layout.harnessMdListItemBlockGap : Theme.Layout.harnessMdBlockGap
     }
   }
 

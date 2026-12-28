@@ -37,7 +37,26 @@ extension HarnessConfigStoreTests {
     ) STRICT;
     """
 
-  func testV3DatabaseMigratesToV4KeepingAppWideStateAndDroppingScopedPriorities() throws {
+  func testV4DatabaseMigratesToV5KeepingEveryRow() throws {
+    let folder = TestScratch.caseDir.appendingPathComponent("migrate-v4/config", isDirectory: true)
+    let seed = HarnessConfigStore.open(folder: folder)
+    try seed.setInstruction("ws-note", scope: .workspace(Self.wsA), at: Self.baseTime)
+    try seed.setGlobalFallbackPriority(
+      [HarnessFallbackCandidate(kind: .claude, model: "claude-opus-4-6")])
+    let before = seed.snapshot()
+    seed.close()
+    try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
+      .exec("PRAGMA user_version = 4")
+
+    let migrated = HarnessConfigStore.open(folder: folder)
+    XCTAssertTrue(migrated.isAvailable)
+    XCTAssertEqual(try quarantinedNames(for: folder), [], "v4 は退避せず移行する")
+    XCTAssertEqual(migrated.snapshot(), before)
+    migrated.close()
+    try assertV5Tables(folder: folder)
+  }
+
+  func testV3DatabaseMigratesToV5KeepingAppWideStateAndDroppingScopedPriorities() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("migrate-v3/config", isDirectory: true)
     let scope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/migrate/.git"))
 
@@ -59,7 +78,7 @@ extension HarnessConfigStoreTests {
     XCTAssertEqual(try quarantinedNames(for: folder), [], "v3 は退避せず移行する")
     XCTAssertEqual(migrated.snapshot(), before, "全体優先順・手動選択・温存・プラグイン状態・信頼・指示を保つ")
     migrated.close()
-    try assertV4Tables(folder: folder)
+    try assertV5Tables(folder: folder)
   }
 
   func testV3DatabaseMissingAPriorityTableIsLeftUntouchedAndUnused() throws {
@@ -87,7 +106,7 @@ extension HarnessConfigStoreTests {
     }
   }
 
-  func testV2DatabaseMigratesToV4CarryingOnlySharedInstructionTrust() throws {
+  func testV2DatabaseMigratesToV5CarryingOnlySharedInstructionTrust() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("migrate-v2/config", isDirectory: true)
     let scope = try XCTUnwrap(HarnessRepositoryScope.gitCommonDir("/tmp/migrate/.git"))
 
@@ -122,10 +141,10 @@ extension HarnessConfigStoreTests {
       ],
       "チーム共有ファイルの行だけをダイジェストと信頼時刻ごと引き継ぐ")
     migrated.close()
-    try assertV4Tables(folder: folder)
+    try assertV5Tables(folder: folder)
   }
 
-  func testV1DatabaseMigratesToV4KeepingExistingTables() throws {
+  func testV1DatabaseMigratesToV5KeepingExistingTables() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("migrate-v1/config", isDirectory: true)
     let dirScope = try XCTUnwrap(HarnessRepositoryScope.directory("/tmp/migrate"))
     let gitDir = try XCTUnwrap(HarnessGitCommonDir("/tmp/migrate/.git"))
@@ -155,10 +174,10 @@ extension HarnessConfigStoreTests {
       migrated.sharedInstructionTrustRecords().map(\.file), [.agentsMd, .claudeMd],
       "チーム共有ファイルの信頼記録を引き継ぐ")
     migrated.close()
-    try assertV4Tables(folder: folder)
+    try assertV5Tables(folder: folder)
   }
 
-  private func assertV4Tables(folder: URL) throws {
+  private func assertV5Tables(folder: URL) throws {
     let raw = try SQLiteDatabase(url: folder.appendingPathComponent("db.sqlite"))
     let tables = Set(
       try raw.select("SELECT name FROM sqlite_master WHERE type = 'table'", []) {
@@ -172,8 +191,8 @@ extension HarnessConfigStoreTests {
         "shared_instruction_trust", "trusted_repositories", "global_disabled_plugins",
         "workspace_plugin_states", "global_fallback_priority", "last_manual_selection",
         "last_manual_cli_models", "reserved_quota_pools",
-      ], "v4 の 13 表だけを持つ")
-    XCTAssertEqual(try raw.select("PRAGMA user_version", []) { $0.int(at: 0) }, [4])
+      ], "v5 の 13 表だけを持つ")
+    XCTAssertEqual(try raw.select("PRAGMA user_version", []) { $0.int(at: 0) }, [5])
   }
 
   private func downgradeToV3(folder: URL) throws {

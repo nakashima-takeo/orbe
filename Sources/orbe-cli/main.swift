@@ -1,9 +1,11 @@
 import Darwin
 import Foundation
 import OrbeControlClient
+import OrbeJobCore
 import OrbePaths
 
 let socketPath: String = OrbePaths.controlSocketPath() ?? ""
+let jobWorkspaceId = JobEnvironmentName.workspaceId(in: ProcessInfo.processInfo.environment)
 
 enum RPCResult<Value> {
   case ok(Value)
@@ -12,7 +14,8 @@ enum RPCResult<Value> {
 }
 
 func controlRequest(method: String, params: [String: Any]) -> RPCResult<Any> {
-  let req: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
+  var req: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
+  if jobWorkspaceId != nil { req["fromJob"] = true }
   guard let data = try? JSONSerialization.data(withJSONObject: req) else {
     return .transport("request encode failed")
   }

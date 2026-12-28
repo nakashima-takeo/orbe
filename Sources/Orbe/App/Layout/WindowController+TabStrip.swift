@@ -4,7 +4,7 @@ extension WindowController {
   func tabStrip(of ws: Workspace) -> TabStrip {
     TabStrip(
       segments: SessionStore.segments(of: ws.tabs).map { r in
-        let key = ws.tabs[r.lowerBound].groupKey
+        let key = ws.tabs[r.lowerBound].segmentKey
         return TabStrip.Segment(
           cells: r.map { i in
             let tab = ws.tabs[i]
@@ -14,7 +14,8 @@ extension WindowController {
               glyph: glyph, tabId: tab.id,
               canResetAgentState: tab.isTerminal && glyph != nil)
           },
-          colorIndex: WorktreeColor.index(forKey: key), name: Self.segmentName(key: key))
+          colorIndex: WorktreeColor.index(forKey: key.groupKey),
+          name: Self.segmentName(key: key.groupKey), isJob: key.isJobTab)
       })
   }
 

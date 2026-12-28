@@ -2,54 +2,16 @@ import SwiftUI
 
 @MainActor
 extension HarnessFallbackChainEditor {
-  var isPickerOpen: Bool {
-    guard let pickerMode, context.configStore.isAvailable else { return false }
-    if case .replace(let index) = pickerMode { return storedChain.indices.contains(index) }
-    return true
-  }
-
-  func beginRender(into palette: PaletteModel) -> Bool {
-    if pickerMode != nil, !isPickerOpen {
-      dismissPicker()
-      palette.focus()
-    }
-    if pendingClearQuery {
-      pendingClearQuery = false
-      palette.query = ""
-    }
-    return pickerMode != nil
-  }
-
   func openPicker(_ mode: HarnessFallbackPickerRows.Mode) {
     writeError = nil
     pickerError = nil
-    pickerMode = mode
+    activeSubView = .picker(mode)
     pendingClearQuery = true
     pendingPickerSelection = .initial
     host.requestRebuild(refocus: true)
   }
 
-  func closePicker() {
-    guard pickerMode != nil else { return }
-    dismissPicker()
-    host.requestRebuild(refocus: true)
-  }
-
-  private func dismissPicker() {
-    guard let mode = pickerMode else { return }
-    pickerMode = nil
-    pickerError = nil
-    pendingClearQuery = true
-    let chain = storedChain
-    switch mode {
-    case .replace(let index) where !chain.isEmpty:
-      pendingListRow = .candidate(min(index, chain.count - 1))
-    case .add, .replace:
-      pendingListRow = .add
-    }
-  }
-
-  func renderPicker(into palette: PaletteModel) -> Int? {
+  func renderPicker(_ mode: HarnessFallbackPickerRows.Mode, into palette: PaletteModel) -> Int? {
     let l10n = host.localization
     palette.fieldVisible = true
     palette.fieldIsFilter = false
@@ -66,7 +28,7 @@ extension HarnessFallbackChainEditor {
       HarnessFallbackPickerRows.Input(
         query: palette.query,
         chain: storedChain,
-        mode: pickerMode ?? .add,
+        mode: mode,
         catalog: context.modelCatalog(settings: host.effectiveWorkspaceSettings),
         probeStatuses: context.modelProbeStore?.statusByKind ?? [:],
         canFetchModels: context.modelProbeStore != nil,
@@ -89,12 +51,14 @@ extension HarnessFallbackChainEditor {
   }
 
   func activatePicker(at index: Int) {
-    guard let mode = pickerMode, pickerKinds.indices.contains(index) else { return }
+    guard case .picker(let mode) = activeSubView, pickerKinds.indices.contains(index) else {
+      return
+    }
     switch pickerKinds[index] {
     case .option(let candidate), .create(let candidate):
       commit(candidate, mode: mode)
     case .current:
-      closePicker()
+      closeSubView()
     case .fetch(let kind):
       fetchModels(for: kind)
     case .header, .info:
@@ -112,19 +76,23 @@ extension HarnessFallbackChainEditor {
     _ candidate: HarnessFallbackCandidate, mode: HarnessFallbackPickerRows.Mode
   ) {
     var chain = storedChain
-    guard !chain.contains(candidate) else { return }
+    if case .replace(let index) = mode, !chain.indices.contains(index) {
+      closeSubView()
+      return
+    }
+    guard !chain.contains(where: { $0.key == candidate.key }) else { return }
     let row: HarnessFallbackPriorityRows.RowKind
     switch mode {
     case .add:
       chain.append(candidate)
       row = .candidate(chain.count - 1)
     case .replace(let index):
-      guard chain.indices.contains(index) else { return }
-      chain[index] = candidate
+      chain[index] = HarnessFallbackCandidate(
+        kind: candidate.kind, model: candidate.model, note: chain[index].note)
       row = .candidate(index)
     }
     if save(chain, from: row, selecting: row) {
-      pickerMode = nil
+      activeSubView = .list
       pendingClearQuery = true
     }
     host.requestRebuild(refocus: true)

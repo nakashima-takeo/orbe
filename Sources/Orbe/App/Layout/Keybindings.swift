@@ -127,9 +127,9 @@ extension WindowCommand {
     switch self {
     case .showClosedAgentsPalette, .switchWorkspace,
       .launchDefaultAgent, .showAgentPalette, .showWorktreePalette, .newTab, .openEditor,
-      .showSettings, .toggleHelp, .toggleEditorFace, .toggleWindowPin:
+      .showSettings, .toggleHelp, .toggleEditorFace, .findInProject, .toggleWindowPin:
       return true
-    case .nextTab, .prevTab, .renameTab, .closeTab, .findInProject:
+    case .nextTab, .prevTab, .renameTab, .closeTab:
       return false
     }
   }

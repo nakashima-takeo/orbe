@@ -313,9 +313,15 @@ extension HarnessAdapterPersistenceVerifyTests {
       Darwin.close(verFD)
       Darwin.close(stagingFD)
     }
-    HarnessAdapterPersistence.cleanupUnexpectedKindEntriesBestEffort(
+    let trashes = HarnessAdapterPersistence.evictUnexpectedKindEntriesToStaging(
       kindFD: kindFD, versionsFD: verFD, stagingFD: stagingFD, kind: .claude,
       currentPointerID: .init(ptrStat))
+    XCTAssertEqual(trashes.count, 1)
+    let trashName = try XCTUnwrap(trashes.first)
+    XCTAssertTrue(trashName.hasPrefix("trash-claude-"))
+    XCTAssertTrue(
+      FileManager.default.fileExists(
+        atPath: stagingDir.appendingPathComponent(trashName).path))
 
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: upperVersions.appendingPathComponent("keep.txt").path),
@@ -325,6 +331,10 @@ extension HarnessAdapterPersistenceVerifyTests {
       "currentPointerID と同一 HarnessPOSIXFileID のファイルは誤削除されない")
     XCTAssertFalse(FileManager.default.fileExists(atPath: strayDir.path))
     XCTAssertFalse(FileManager.default.fileExists(atPath: strayFile.path))
+
+    HarnessAdapterPersistence.removeTrashesBestEffort(
+      trashes, in: root, context: "remove leftover dir for claude")
+    XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: stagingDir.path).isEmpty)
   }
 
   private func caseOnlyRename(in parent: URL, from oldName: String, to newName: String) throws {
