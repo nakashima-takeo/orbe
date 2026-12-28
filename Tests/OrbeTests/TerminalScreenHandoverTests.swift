@@ -130,6 +130,48 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
     }
   }
 
+  func testAShellContinuesEvenIfItsScreenCannotBeRead() throws {
+    for screen in [TerminalHandover.Screen.unreadable, .copied(.snapshot, Data("broken".utf8))] {
+      let shell = try resume(try launch(.echo), showing: screen)
+
+      shell.type("typed\n")
+
+      shell.waitForText("got typed")
+    }
+  }
+
+  func testAShellStoppedOrEndedBeforeTheHandoverIsReportedAsEnded() throws {
+    var stopping = try launch(.sh("read line"))
+    stopping.isStopping = true
+    let ended = try launch(.sh("exit 7"))
+    pumpMain(until: { hasEnded(ended) }, "前提: 引き継ぐ前に終わる")
+
+    for (shell, status) in [(stopping, ShellExit.Status.signal(SIGHUP)), (ended, .code(7))] {
+      let resumed = try resume(shell, showing: nil)
+
+      resumed.waitForExit()
+
+      XCTAssertEqual(resumed.exits.map(\.status), [status])
+    }
+  }
+
+  private func launch(_ launch: ShellLaunch) throws -> RunningShell {
+    try RunningShell.launch(launch, size: HostedShell.size)
+  }
+
+  private func hasEnded(_ shell: RunningShell) -> Bool {
+    var info = siginfo_t()
+    return waitid(P_PID, id_t(shell.pid), &info, WEXITED | WNOHANG | WNOWAIT) == 0
+      && info.si_pid == shell.pid
+  }
+
+  private func resume(
+    _ shell: RunningShell, showing copy: TerminalHandover.Screen?
+  ) throws -> HostedShell {
+    let handover = handover(of: try screen(settings(.unset), in: nil).screen, as: copy, to: shell)
+    return try host { onEvent in try HostedTerminal.resume(handover, onEvent: onEvent) }
+  }
+
   private func settings(_ blink: TerminalSettings.CursorBlink) -> TerminalSettings {
     var settings = TerminalSettings.fallback
     settings.cursorStyle = .underline
@@ -155,16 +197,22 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
     _ screen: TerminalScreen, as encoding: ScreenEncoding
   ) throws -> RecordedScreen {
     let bytes = try XCTUnwrap(screen.encoded(as: encoding))
-    let terminal = TerminalHandover(
-      id: TerminalID(1),
-      shell: RunningShell(pty: -1, pid: -1, startedAt: .now(), unwritten: []), size: screen.size,
-      launchSettings: screen.launchSettings, settings: screen.settings, title: nil,
-      isTitleSetByProgram: false, workingDirectory: "/usr",
-      screen: .copied(encoding, Data(bytes)))
+    let terminal = handover(
+      of: screen, as: .copied(encoding, Data(bytes)),
+      to: RunningShell(pty: -1, pid: -1, startedAt: .now(), unwritten: []))
     let file = try Handover(
       lock: -1, listener: -1, connection: nil, openFileLimit: nil, terminals: [terminal]
     ).write()
     let received = try XCTUnwrap(Handover(readingFrom: file)?.terminals.first)
     return RecordedScreen(try TerminalScreen(restoring: received))
+  }
+
+  private func handover(
+    of screen: TerminalScreen, as copy: TerminalHandover.Screen?, to shell: RunningShell
+  ) -> TerminalHandover {
+    TerminalHandover(
+      id: TerminalID(1), shell: shell, size: screen.size, launchSettings: screen.launchSettings,
+      settings: screen.settings, title: nil, isTitleSetByProgram: false, workingDirectory: "/usr",
+      screen: copy)
   }
 }
