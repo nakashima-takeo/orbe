@@ -21,19 +21,26 @@ final class HostTerminalConnection: @unchecked Sendable {
 
   private typealias Request = (ScreenEncoding) -> ScreenMessage
 
+  private static let shownDelay = DispatchTimeInterval.seconds(1)
+
   private let receiveQueue = DispatchQueue(
     label: "dev.orbe.host-terminal.receive", qos: .userInitiated)
   var onEvent: ((Event) -> Void)?
+  var onText: ((String) -> Void)?
   private var hasEnded = false
   private var isAttached = false
   private var onScreenMessage: ((HostMessage) -> Void)?
   private var awaitsScreen = false
+  private var screenRevision = 0
+  private var text: [UInt8] = []
   private var unshownExit: ShellExit?
   private let lock = NSLock()
   private var socket: FramedConnection?
   private var attempt = 0
   private var readableEncoding = ScreenEncoding.vt
   private var requestsBeforeAttach: [Request]? = []
+  private var kept: Data?
+  private var isShellAtPrompt = false
 
   deinit { closeSocket() }
 
@@ -56,6 +63,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   func open(
     _ id: TerminalID, settings: TerminalSettings, isVisible: Bool, over descriptor: Int32
   ) {
+    lock.withLock { requestsBeforeAttach = [] }
     connect(descriptor, sending: ScreenMessage.open(id).frames)
     apply(settings)
     setVisible(isVisible)
@@ -68,6 +76,16 @@ final class HostTerminalConnection: @unchecked Sendable {
   func clear() { send { _ in .clear } }
   func reset() { send { _ in .reset } }
   func stop() { send { _ in .stop } }
+  func readText(scrollback: Bool) { send { _ in .readText(scrollback: scrollback) } }
+
+  func keep(_ value: Data) {
+    lock.withLock {
+      kept = value
+      if requestsBeforeAttach == nil { sendKept() }
+    }
+  }
+
+  var isAtPrompt: Bool { lock.withLock { isShellAtPrompt } }
 
   // 溜めた操作は、次に起動を頼む接続へ送るために残す。
   // 起動の応答は、main に届く前に溜めた操作を送り出す。その後は、頼み直すとコマンドを 2 度実行する。
@@ -90,12 +108,19 @@ final class HostTerminalConnection: @unchecked Sendable {
     receiveQueue.async { [self] in
       onScreenMessage = onMessage
       awaitsScreen = true
-      if isAttached { onMessage(.attached) }
+      if isAttached {
+        onMessage(.attached)
+      } else if let unshownExit {
+        finish(with: unshownExit, in: lock.withLock { attempt })
+      }
     }
   }
 
   func requestScreen(size: TerminalSize?, as encoding: ScreenEncoding? = nil) {
-    receiveQueue.async { [self] in awaitsScreen = true }
+    receiveQueue.async { [self] in
+      awaitsScreen = true
+      screenRevision += 1
+    }
     send { .requestScreen(size: size, encoding: encoding ?? $0) }
   }
 
@@ -115,6 +140,10 @@ final class HostTerminalConnection: @unchecked Sendable {
       sendQueue: DispatchQueue(label: "dev.orbe.host-terminal.send", qos: .userInitiated))
     let attempt = lock.withLock { replaceSocket(with: socket) }
     hasEnded = false
+    receiveQueue.async { [self] in
+      awaitsScreen = onScreenMessage != nil
+      text = []
+    }
     socket.begin(
       onFrame: { [weak self] in self?.receive($0, in: attempt) },
       onClose: { [weak self] in self?.receiveEnd(of: attempt) })
@@ -152,10 +181,15 @@ final class HostTerminalConnection: @unchecked Sendable {
     requestsBeforeAttach = nil
   }
 
+  private func sendKept() {
+    if let kept { socket?.send(ScreenMessage.keep(kept).frames) }
+  }
+
   private func attach(in attempt: Int) -> Bool {
     lock.withLock {
       guard attempt == self.attempt else { return false }
       sendRequestsBeforeAttach()
+      sendKept()
       return true
     }
   }
@@ -174,6 +208,8 @@ final class HostTerminalConnection: @unchecked Sendable {
     case .unsupported:
       if !isAttached { report(.refused(.unknown), in: attempt) }
     case .state(let state):
+      screenRevision += 1
+      lock.withLock { isShellAtPrompt = state.isAtPrompt }
       if let title = state.title { report(.title(title), in: attempt) }
       report(.workingDirectory(state.workingDirectory), in: attempt)
     case .title(let title): report(.title(title), in: attempt)
@@ -183,15 +219,31 @@ final class HostTerminalConnection: @unchecked Sendable {
       unshownExit = exit
       if !awaitsScreen { finish(with: exit, in: attempt) }
       return
-    case .snapshot, .output, .passwordInput, .text, .textEnd, .listedTerminal, .terminalListEnd,
-      .swapRefused, .atPrompt, .reports:
+    case .atPrompt(let isAtPrompt): lock.withLock { isShellAtPrompt = isAtPrompt }
+    case .text(let bytes): text += bytes
+    case .textEnd: reportText(in: attempt)
+    case .snapshot, .output, .passwordInput, .listedTerminal, .terminalListEnd, .swapRefused,
+      .reports:
       break
     }
     onScreenMessage?(message)
-    if case .screenEnd = message, let unshownExit { finish(with: unshownExit, in: attempt) }
+    if case .screenEnd = message {
+      confirmScreen(in: attempt)
+      if let unshownExit { finish(with: unshownExit, in: attempt) }
+    }
+  }
+
+  // 戻した直後の描画で落ちたときも、端末ホストから見て「映し終えていない」になるように待つ。
+  private func confirmScreen(in attempt: Int) {
+    let revision = screenRevision
+    receiveQueue.asyncAfter(deadline: .now() + Self.shownDelay) { [weak self] in
+      guard let self, revision == screenRevision, isCurrent(attempt) else { return }
+      send { _ in .screenShown }
+    }
   }
 
   private func receiveEnd(of attempt: Int) {
+    if isCurrent(attempt) { isAttached = false }
     if let unshownExit {
       finish(with: unshownExit, in: attempt)
     } else {
@@ -205,6 +257,14 @@ final class HostTerminalConnection: @unchecked Sendable {
       onScreenMessage(.exited(exit))
     }
     report(.exited(exit), in: attempt)
+  }
+
+  private func reportText(in attempt: Int) {
+    let read = String(bytes: text, encoding: .utf8) ?? ""
+    text = []
+    DispatchQueue.main.async { [self] in
+      if isCurrent(attempt) { onText?(read) }
+    }
   }
 
   private func report(_ event: Event, in attempt: Int) {

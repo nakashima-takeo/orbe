@@ -45,9 +45,13 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
       connections.append(connection)
       connection.begin(
         onFrame: { [unowned self, unowned connection] frame in
-          guard case .swapHost(let executable) = ScreenMessage(frame) else { return }
-          requests.append(executable)
-          reply(on: connection)
+          switch ScreenMessage(frame) {
+          case .swapHost(let executable):
+            requests.append(executable)
+            reply(on: connection)
+          case .listTerminals: connection.send(HostMessage.terminalListEnd.frames)
+          default: break
+          }
         }, onClose: {})
       connection.send(HostMessage.hello(ghosttyCommit: nil, executable: running).frames)
     }

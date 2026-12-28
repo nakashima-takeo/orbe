@@ -102,8 +102,8 @@ final class SurfaceView: NSView {
     ]
   }
 
-  private func attachSurface() {
-    guard let attached = terminal?.makeSurface(in: self) else { return }
+  func attachSurface() {
+    guard surface == nil, let attached = terminal?.makeSurface(in: self) else { return }
     surface = attached
     syncColorScheme()
     syncFocus()

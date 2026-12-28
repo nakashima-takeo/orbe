@@ -12,6 +12,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   let harnessRuntime: HarnessRuntime
   let harnessResumeConnector: HarnessResumeConnector?
   let terminals: any TabTerminals
+  var onFirstListed: (() -> Void)?
+  var closedWhileListing: Set<Int> = []
   weak var pendingAdapterRetryTab: WorkspaceTab?
   weak var lastExposedHarnessTab: WorkspaceTab?
   weak var shownHomeStream: HarnessStreamModel?
@@ -204,13 +206,16 @@ final class WindowController: NSObject, NSWindowDelegate {
     switch tab.body {
     case .terminal(let body):
       body.onPwdChange = { [weak self, weak tab] in self?.tabDidReportPwd(tab) }
-      body.onAgentStateChange = { [weak self] in
-        self?.consumeVisibleTabDone()
-        self?.refreshChrome()
+      body.onAgentStateChange = { [weak self, weak tab] in
+        guard let self, let tab else { return }
+        keep(tab)
+        consumeVisibleTabDone()
+        refreshChrome()
       }
       body.onIdentityTransition = { [weak self, weak tab] transition in
         guard let self, let tab else { return }
         self.recordSessionEvent(transition, of: tab)
+        self.scheduleSave()
       }
     case .harness(let body):
       wireHarnessBody(body, for: tab)

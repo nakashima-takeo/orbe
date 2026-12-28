@@ -1,5 +1,6 @@
 import AppKit
 import OrbeSessionLog
+import OrbeTerminalWire
 
 struct TabAgentStatus: Equatable {
   enum Message: Equatable {
@@ -254,6 +255,11 @@ final class WorkspaceTab {
     case .harness(let b):
       b.materialize()
     }
+  }
+
+  func reconnect(to running: RunningTerminal, agent: AgentSlot) {
+    activated = true
+    terminalBody?.reconnect(to: running, agent: agent)
   }
 
   func returnToDormant(with terminal: any TabTerminal) -> (any TabTerminal)? {

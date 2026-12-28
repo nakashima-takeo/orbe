@@ -44,10 +44,19 @@ struct AgentHookReport: Equatable {
   }
 }
 
-struct AgentReport: Equatable {
+struct AgentReport: Encodable, Equatable {
   var state: String
   var message: AgentMessage?
   var stateChangedAt: Date
+}
+
+extension AgentReport: Decodable {
+  init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    state = try values.decode(String.self, forKey: .state)
+    message = try? values.decode(AgentMessage.self, forKey: .message)
+    stateChangedAt = try values.decode(Date.self, forKey: .stateChangedAt)
+  }
 }
 
 extension AgentSession {

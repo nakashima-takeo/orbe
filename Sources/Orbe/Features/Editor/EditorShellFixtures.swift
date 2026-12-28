@@ -1,6 +1,7 @@
 #if DEBUG
   import AppKit
   import OrbeEditorCore
+  import OrbeTerminalWire
   import SwiftUI
 
   enum EditorShellFixtures {
@@ -354,6 +355,8 @@
     let acceptsInput = false
 
     func start(_ launch: TerminalLaunch) {}
+    func reconnect(to terminal: RunningTerminal) {}
+    func keep(_ value: Data) {}
     func paste(_ text: String) {}
     func press(_ key: SurfaceKeyInput) {}
     func readText(scrollback: Bool, completion: @escaping (String) -> Void) { completion("") }

@@ -42,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     windowController.onLanguageChanged = { [weak self] in self?.installMainMenu() }
     installMainMenu()
     windowController.window.bringToFront()
-    ControlServer.shared.start(target: windowController)
+    windowController.whenListed { [weak self] in self?.startOutsideWork() }
     menuBarController = MenuBarController(
       store: windowController.attentionStore, windowController: windowController,
       localization: windowController.localization)
@@ -60,6 +60,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     windowController.pruneUnusedHarnessAdaptersOnLaunch()
   }
 
+  private func startOutsideWork() {
+    ControlServer.shared.start(target: windowController)
+    MainActor.assumeIsolated { jobRunner?.isAwaitingTabs = false }
+  }
+
   @MainActor
   private func startJobRunner() {
     let runner = JobRunner(
@@ -72,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       windowUsage: { [weak windowController] in
         windowController?.windowUsage() ?? WorktreeUsage()
       }, harness: JobConversations(windowController.harnessRuntime))
+    runner.isAwaitingTabs = true
     jobRunner = runner
     ControlServer.shared.jobs = runner
     windowController.connectJobs(runner)
