@@ -150,6 +150,8 @@ def detach(work, log):
     done, report = os.pipe()
     sys.stdout.flush()
     if os.fork():
+        # 開いたままだと、表示が止まっている間、入れ替えが終わってもロックが外れない。
+        os.close(log)
         os.close(report)
         os.wait()
         return done
@@ -193,12 +195,13 @@ def main(new_app, target):
     except BlockingIOError:
         sys.exit(f"エラー: {target} の入れ替えは、すでに実行中です。経過は {log_path} にあります。")
     os.ftruncate(log, 0)
+    reader = os.open(log_path, os.O_RDONLY)
     # 切り離しが済む前の ⌃C は、入れ替えの側にも届く。
     interrupt = signal.signal(signal.SIGINT, signal.SIG_IGN)
     done = detach(lambda: swap(new_app, target, state_dir), log)
     try:
         signal.signal(signal.SIGINT, interrupt)
-        succeeded = follow(done, log)
+        succeeded = follow(done, reader)
     except KeyboardInterrupt:
         sys.exit(f"表示を止めました。入れ替えは続いています。経過は {log_path} にあります。")
     sys.exit(0 if succeeded else 1)
