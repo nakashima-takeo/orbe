@@ -48,7 +48,7 @@ extension HarnessPalettesTests {
       state: DesignSceneFixtures.harnessModelTargetState(
         modelSwitchBlocker: .turnActive, parentHandoffBlocker: .turnActive))
     let palette = stub.makePalette()
-    XCTAssertNil(palette.selectedId, "切替不可の間は選択を置かない")
+    XCTAssertNil(palette.selectedId, "切替不可の間は、effort を変えられない現在モデルに選択を置かない")
     XCTAssertEqual(
       palette.statusBand,
       .blocked(LocalizationStore(language: .ja).string(.harnessModelBlockerTurnActive)))

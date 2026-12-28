@@ -81,10 +81,87 @@ extension HarnessPalettesTests {
     XCTAssertEqual(applied, ["low", "low"], "拒否された行をそのまま選び直せる")
     XCTAssertEqual(dismissed, 1)
 
-    let blocked = scene.makeConversationPalette(blocker: .modelSwitching)
+    let blocked = scene.makeConversationPalette(
+      blocker: .modelSwitching,
+      applyEffort: .sync {
+        applied.append($0)
+        return .changed
+      })
     blocked.tap(row.id)
     XCTAssertEqual(blocked.isEnabled, false)
     XCTAssertEqual(applied.count, 2)
+  }
+
+  func testLiveConversationEffortIsChangedFromTheListAndRestoredFromTheModelList() throws {
+    let env = try makeLivePaletteWindow(
+      "ws-live-effort",
+      launcher: Support.fakeLauncher(defaultArgs: [
+        "--efforts-json", HarnessEffortTestCase.bothModels,
+        "--cli-effort", HarnessEffortTestCase.cliSetting,
+      ]))
+    let (wc, stream, hub) = (env.wc, env.stream, env.hub)
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    func openList() throws -> HarnessEffortPaletteModel {
+      stream.openEffortPalette()
+      return try XCTUnwrap(wc.model.harnessEffortPalette)
+    }
+    func awaitClosed(_ reason: String) {
+      pumpMain(until: { wc.model.overlay == .none }, timeout: Support.timeout, reason)
+    }
+    func select(_ effort: String) throws {
+      let palette = try openList()
+      palette.tap(try XCTUnwrap(palette.content.rows.first { $0.value == effort }).id)
+      awaitClosed("確定で閉じる")
+    }
+
+    try select("low")
+    XCTAssertEqual(stream.displayedEffort, .value("low"))
+    stream.openModelPalette()
+    try XCTUnwrap(wc.model.harnessModelPalette).tap("claude/option/fake-small")
+    awaitClosed("現在モデルの確定で閉じる")
+    XCTAssertEqual(stream.displayedEffort, .value(HarnessEffortTestCase.cliSetting))
+
+    hub.submitHuman("!hang")
+    pumpMain(until: { hub.rootSession.turn != nil }, timeout: Support.timeout, "ターンの開始")
+    try select("medium")
+    XCTAssertEqual(stream.displayedEffort, .nextTurn("medium"))
+    XCTAssertEqual(try openList().content.rows.first(where: \.isCurrent)?.value, "medium")
+
+    _ = hub.interrupt()
+    hub.submitHuman("!permission confirm")
+    let confirmation = try Support.waitForPermission(in: hub, title: "confirm")
+    awaitClosed("確認待ちになると閉じる")
+    try hub.answer(inquiryId: confirmation.id, with: .permission(optionId: "allow"))
+    pumpMain(until: { !hub.hasRunningTurn }, timeout: Support.timeout, "ターンの完了")
+
+    _ = try openList()
+    env.body.binding = .failed("exited")
+    XCTAssertEqual(wc.model.overlay, .none, "接続が切れると閉じる")
+  }
+
+  func testConversationEffortListMarksTheDefaultAndTheRecommendedValue() throws {
+    let scene = try HarnessEffortScene()
+    let marked = L10n.string(.harnessEffortDefault, .ja)
+    let recommended = L10n.string(.harnessEffortRecommended, .ja)
+    func notes(_ palette: HarnessEffortPaletteModel) -> [String: String] {
+      palette.content.rows.reduce(into: [:]) { $0[$1.label] = $1.note }
+    }
+
+    XCTAssertEqual(
+      notes(scene.makeConversationPalette()), ["high": marked, "medium": recommended])
+
+    try scene.configStore.setDefaultEffort("medium", kind: .claude, model: "opus")
+    XCTAssertEqual(
+      notes(scene.makeConversationPalette()), ["medium": marked], "既定と推奨の両方に当たる値は「既定」だけにする")
+
+    try scene.configStore.setDefaultEffort(nil, kind: .claude, model: "opus")
+    let unset = scene.makeConversationPalette()
+    XCTAssertEqual(notes(unset), ["medium": recommended], "CLI の設定の値が届くまで「既定」を付けない")
+    pumpMain(until: { notes(unset).count == 2 }, "CLI の設定の値の取得")
+    XCTAssertEqual(notes(unset), ["xhigh": marked, "medium": recommended])
   }
 
   func testEffortRefusedByTheCLIStaysSelected() throws {
@@ -208,6 +285,11 @@ extension HarnessPalettesTests {
 
   func testDefaultEffortIsEditableForUnconnectedModelsAndWhileSwitchingIsBlocked() throws {
     let scene = try HarnessEffortScene()
+    let known = HarnessModelChoice(
+      configId: "model", currentValue: "opus",
+      options: ["opus", "fable"].map { HarnessACPSelectOption(value: $0, name: $0) })
+    scene.probeStore.liveModelChoice = { _ in known }
+    scene.probeStore.cachedModelChoice = { _ in known }
     let fetched = HarnessEffortCandidates(
       options: HarnessEffortScene.claudeEfforts, recommended: nil)
     scene.provider.outcomes.set([
@@ -220,7 +302,12 @@ extension HarnessPalettesTests {
       parentHandoffBlocker: .turnActive)
     let palette = scene.makePalette()
 
-    try openEfforts(of: "fable", in: palette)
+    XCTAssertEqual(selectedLabel(palette), "opus", "切替不可の間も、effort を変えられる現在モデルを選ぶ")
+    palette.move(1)
+    XCTAssertEqual(selectedLabel(palette), "fable")
+    palette.activate()
+    XCTAssertFalse(palette.isSubmitting, "切替不可の間はモデルを切り替えない")
+    palette.openEfforts()
     let findRow = { palette.effortEditor?.content.rows.first { $0.value == "max" } }
     pumpMain(until: { findRow() != nil }, "候補の取得")
     palette.tapEffort(try XCTUnwrap(findRow()).id)
