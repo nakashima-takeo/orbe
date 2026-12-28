@@ -21,14 +21,15 @@ flowchart LR
     MCP["orbe-mcp<br>（.app 同梱・agent プラグインの MCP シムが exec）"] -->|JSON-RPC 転送| CS
     AI["MCP クライアント<br>（エージェント）"] -->|stdio| MCP
     ZSH["zsh zle フック<br>（補完）"] -->|JSON-RPC| CS
-    HOST["端末ホスト<br>（.app 同梱の別のアプリ・タブはまだ使わない）<br>host.sock"]
+    HOST["端末ホスト<br>（.app 同梱の別のアプリ・タブのシェルを動かす）<br>host.sock"]
+    app -->|シェルの入出力| HOST
     app --- STATE[("state dir<br>workspaces.json / settings.json<br>app-state.json / gui.conf")]
 ```
 
 | 実行体 | 役割 | 依存 | spec |
 |---|---|---|---|
 | `Orbe.app` | ターミナル本体。libghostty を静的リンクし Metal 描画 | GhosttyKit・swift-cmark・WebKit・Sparkle | [terminal/core](spec/terminal/core.md) |
-| `OrbeTerminalHost.app` | 画面を持たずにシェルを動かし続ける端末ホスト。実行ファイルは `orbe-terminal-host`。タブはまだ使わない | AppKit・GhosttyVt・OrbeTerminalHost | [terminal/host-process](spec/terminal/host-process.md) |
+| `OrbeTerminalHost.app` | 画面を持たずに、タブのシェルを動かし続ける端末ホスト。実行ファイルは `orbe-terminal-host` | AppKit・GhosttyVt・OrbeTerminalHost | [terminal/host-process](spec/terminal/host-process.md) |
 | `orb` | Orbe 自身を操作する CLI（config / ws / tab / agent / session / harness / wait / job / calendar） | Foundation・OrbeJobCore | [control/cli](spec/control/cli.md) |
 | `orbe-report` | エージェント CLI の hook から状態を報告 | Foundation のみ | [agent/notify](spec/agent/notify.md) |
 | `orbe-mcp` | MCP（stdio）を制御チャネルへ転送するブリッジ | Foundation・OrbeJobCore | [control/api](spec/control/api.md) |
