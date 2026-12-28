@@ -74,6 +74,21 @@ final class GhosttySurface {
     if screen == nil { onEvent?(event) }
   }
 
+  var gridSize: TerminalSize {
+    let size = ghostty_surface_size(ptr)
+    return TerminalSize(
+      columns: size.columns, rows: size.rows, cellWidth: size.cell_width_px,
+      cellHeight: size.cell_height_px)
+  }
+
+  var needsConfirmQuit: Bool { ptr.map(ghostty_surface_needs_confirm_quit) ?? false }
+
+  func setVisible(_ isVisible: Bool) {
+    guard let ptr else { return }
+    ghostty_surface_set_occlusion(ptr, isVisible)
+    screen?.connection.setVisible(isVisible)
+  }
+
   func paste(_ text: String) {
     guard let ptr else { return }
     text.withCString { ghostty_surface_text(ptr, $0, UInt(text.utf8.count)) }

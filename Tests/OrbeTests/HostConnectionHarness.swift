@@ -14,8 +14,8 @@ final class TestTerminalHost {
   private let server: TerminalHostServer
   private var ids: [TerminalID] = []
 
-  init(allowedUser: uid_t) throws {
-    let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
+  init(at stateDirectory: URL = TestScratch.caseDir, allowedUser: uid_t = geteuid()) throws {
+    let paths = TerminalHostPaths(stateDirectory: stateDirectory)
     socketPath = paths.socket
     server = TerminalHostServer(
       try HostInstance.start(at: paths, executable: ExecutableIdentity.ofThisProcess()),

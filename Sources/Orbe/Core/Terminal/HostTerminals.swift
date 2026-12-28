@@ -1,0 +1,177 @@
+import Foundation
+import OrbePaths
+import OrbeTerminalCore
+import OrbeTerminalWire
+
+final class HostTerminals: TabTerminals {
+  enum HostState: Equatable {
+    case connecting(isUnresponsive: Bool)
+    case connected
+    case stopped
+    case launchFailed(TerminalStatus.HostLaunchFailure)
+    case ended
+  }
+
+  private struct WeakTerminal {
+    weak var terminal: HostTerminal?
+  }
+
+  private static let retryInterval = DispatchTimeInterval.milliseconds(100)
+
+  var onLost: ((_ showsNotice: Bool) -> Void)?
+  let responseLimit: DispatchTimeInterval
+  private(set) var settings = Ghostty.shared.hostSettings
+  private(set) var hostState = HostState.connecting(isUnresponsive: false) {
+    didSet { if hostState != oldValue { terminals.forEach { $0.updateStatus() } } }
+  }
+
+  private let paths: TerminalHostPaths
+  private let link: TerminalHostLink
+  private let repeatLimit: Duration
+  private var attempt = 0
+  private var reopenedAt: SuspendingClock.Instant?
+  private var members: [WeakTerminal] = []
+  private var stopping: [HostTerminalConnection] = []
+  private var settingsObserver: (any NSObjectProtocol)?
+
+  init(
+    _ paths: TerminalHostPaths, link: TerminalHostLink,
+    responseLimit: DispatchTimeInterval = .seconds(10), repeatLimit: Duration = .seconds(60)
+  ) {
+    self.paths = paths
+    self.link = link
+    self.responseLimit = responseLimit
+    self.repeatLimit = repeatLimit
+    settingsObserver = NotificationCenter.default.addObserver(
+      forName: Ghostty.hostSettingsDidChange, object: nil, queue: nil
+    ) { [weak self] _ in self?.applySettings() }
+    MainActor.assumeIsolated {
+      link.onLost = { [weak self] in self?.hostEnded($0) }
+      link.onUnresponsiveChange = { [weak self] in self?.hostResponsivenessChanged($0) }
+    }
+  }
+
+  deinit { settingsObserver.map(NotificationCenter.default.removeObserver) }
+
+  var needsConfirmQuit: Bool { terminals.contains(where: \.needsConfirmQuit) }
+  var hasRunningShells: Bool { terminals.contains(where: \.hasRunningShell) }
+  var terminals: [HostTerminal] { members.compactMap(\.terminal) }
+
+  func start(stoppingRemainingHost: Bool) {
+    reachHost(isReopening: false, stoppingCurrent: stoppingRemainingHost)
+  }
+
+  func makeTerminal(for tabId: Int) -> any TabTerminal {
+    let terminal = HostTerminal(TerminalID(tabId), in: self)
+    members.append(WeakTerminal(terminal: terminal))
+    return terminal
+  }
+
+  func remove(_ terminal: HostTerminal) {
+    members.removeAll { $0.terminal == nil || $0.terminal === terminal }
+  }
+
+  func recover(from status: TerminalStatus) {
+    switch status {
+    case .notResponding:
+      reachHost(isReopening: true, stoppingCurrent: true)
+      loseShells(showsNotice: false)
+    case .hostStopped: reachHost(isReopening: true, stoppingCurrent: false)
+    case .hostLaunchFailed: reachHost(isReopening: false, stoppingCurrent: false)
+    case .available, .preparing, .launchFailed, .disconnected, .lost: break
+    }
+  }
+
+  @MainActor func stopAll() async {
+    attempt += 1
+    hostState = .ended
+    terminals.forEach { $0.freeze() }
+    await link.stopHost()
+  }
+
+  func openSocket(orRetry retry: @escaping () -> Void) -> Int32? {
+    guard hostState == .connected else { return nil }
+    if let socket = try? UnixSocket.connect(to: paths.socket) { return socket }
+    retryLater(retry)
+    return nil
+  }
+
+  func retryLater(_ retry: @escaping () -> Void) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.retryInterval, execute: retry)
+  }
+
+  // すぐに閉じると、ソケットが詰まっているときに停止が届かないので、終了か切断が届くまで接続を保つ。
+  func stopShell(over connection: HostTerminalConnection) {
+    stopping.append(connection)
+    connection.onEvent = { [weak self, weak connection] event in
+      if event.isLast { self?.stopping.removeAll { $0 === connection } }
+    }
+    connection.stop()
+  }
+
+  func stopShell(_ id: TerminalID) {
+    guard let socket = openSocket(orRetry: { [weak self] in self?.stopShell(id) }) else { return }
+    let connection = HostTerminalConnection()
+    connection.open(id, settings: settings.whileRunning, isVisible: false, over: socket)
+    stopShell(over: connection)
+  }
+
+  private func reachHost(isReopening: Bool, stoppingCurrent: Bool) {
+    attempt += 1
+    let attempt = attempt
+    hostState = .connecting(isUnresponsive: false)
+    Task { @MainActor [weak self, link] in
+      if stoppingCurrent { await link.stopHost() }
+      guard self?.attempt == attempt else { return }
+      let result = await Result { try await link.connect() }
+      guard let self, self.attempt == attempt else { return }
+      switch result {
+      case .success:
+        if isReopening { reopenedAt = SuspendingClock.now }
+        hostState = .connected
+        terminals.forEach { $0.requestLaunch() }
+      case .failure(let failure as TerminalHostLink.ConnectFailure):
+        hostState = .launchFailed(reason(of: failure))
+      case .failure: break
+      }
+    }
+  }
+
+  private func reason(
+    of failure: TerminalHostLink.ConnectFailure
+  ) -> TerminalStatus.HostLaunchFailure {
+    switch failure {
+    case .notBundled: .notBundled
+    case .launchRejected(let error): .rejected(reason: error.localizedDescription)
+    case .exitedAtLaunch: .endsAtLaunch(stateDirectory: paths.stateDirectory)
+    }
+  }
+
+  private func hostResponsivenessChanged(_ isUnresponsive: Bool) {
+    if case .connecting = hostState { hostState = .connecting(isUnresponsive: isUnresponsive) }
+  }
+
+  private func hostEnded(_ end: TerminalHostLink.HostEnd) {
+    guard hostState != .ended else { return }
+    let hasCrashedAgain =
+      end == .crashed && reopenedAt.map { SuspendingClock.now - $0 < repeatLimit } ?? false
+    if hasCrashedAgain {
+      attempt += 1
+      hostState = .stopped
+    } else {
+      reachHost(isReopening: end == .crashed, stoppingCurrent: false)
+    }
+    loseShells(showsNotice: !hasCrashedAgain)
+  }
+
+  private func loseShells(showsNotice: Bool) {
+    let lost = terminals.filter { $0.loseHost() }
+    if !lost.isEmpty { onLost?(showsNotice) }
+  }
+
+  private func applySettings() {
+    let previous = settings
+    settings = Ghostty.shared.hostSettings
+    terminals.forEach { $0.apply(settings, insteadOf: previous) }
+  }
+}
