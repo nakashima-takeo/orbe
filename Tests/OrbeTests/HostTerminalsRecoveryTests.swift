@@ -105,4 +105,19 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     isEnding = true
     pumpMain(until: { screen.terminals.hostState == .launchFailed(.notBundled) }, "起動の失敗が届く")
   }
+
+  func testStoppingWhileTheListIsAwaitedReachesTheHost() throws {
+    let host = try fakeHost()
+    let screen = screen()
+    connect(screen)
+    host.answersList = false
+    let listing = Task { try await screen.link.connect() }
+    pumpMain(
+      until: { host.requests.filter { $0 == .listTerminals }.count == 2 }, "同じ接続で、一覧を求め直す")
+
+    try HarnessTestSupport.awaitResult { await screen.link.stopHost() }
+
+    XCTAssertTrue(host.requests.contains(.stopHost), "端末ホストを止めずに終わる")
+    _ = try HarnessTestSupport.awaitResult { await listing.result }
+  }
 }
