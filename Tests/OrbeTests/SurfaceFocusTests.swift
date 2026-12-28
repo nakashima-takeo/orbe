@@ -4,35 +4,43 @@ import XCTest
 @testable import Orbe
 
 final class SurfaceFocusTests: OrbeTestCase {
-  private static let focusIn = TtyDumpTab.hex("\u{1b}[I")
-  private static let focusOut = TtyDumpTab.hex("\u{1b}[O")
+  private static let focusIn = TtyDumpStream.hex("\u{1b}[I")
+  private static let focusOut = TtyDumpStream.hex("\u{1b}[O")
 
-  override func setUp() {
-    super.setUp()
-    AppStatePersistence.save(AppStateFile(preferredLanguage: Language.ja.rawValue))
+  private func expect(
+    _ expected: String, from stream: TtyDumpStream, _ message: String = "",
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertEqual(
+      stream.next(bytes: expected.count / 2, file: file, line: line), expected, message,
+      file: file, line: line)
   }
 
   func testTerminalHasFocusOnlyWhileFirstResponderOfTheKeyWindow() throws {
     let window = OrbeWindowFake()
-    let dump = try dump(.focusReport, window: window)
-    XCTAssertEqual(dump.next(), Self.focusOut, "前提: 有効にした時点のフォーカス（無し）が届く")
-    XCTAssertTrue(window.makeFirstResponder(dump.tab.surface))
-    PhysicalKey.a.type(into: dump.tab.surface!)
-    XCTAssertEqual(dump.next(), TtyDumpTab.hex("a"), "ウィンドウが key でない間は first responder でもフォーカスを得ない")
+    let dump = try TtyDumpSurface(in: window, mode: .focusReport)
+    expect(Self.focusOut, from: dump.stream, "通知の有効化時はフォーカスなし")
+    XCTAssertFalse(window.firstResponder === dump.surface, "初期状態では端末が first responder ではないこと")
+    XCTAssertTrue(window.makeFirstResponder(dump.surface))
+    PhysicalKey.a.type(into: dump.surface)
+    expect(
+      TtyDumpStream.hex("a"), from: dump.stream,
+      "キーウィンドウ以外では端末が first responder でもフォーカス取得通知なし")
 
     window.isKey = true
-    XCTAssertEqual(dump.next(), Self.focusIn)
+    expect(Self.focusIn, from: dump.stream)
 
     XCTAssertTrue(window.makeFirstResponder(nil))
-    XCTAssertEqual(dump.next(), Self.focusOut, "key のウィンドウの中でフォーカスが端末から外れると失う")
-    XCTAssertTrue(window.makeFirstResponder(dump.tab.surface))
-    XCTAssertEqual(dump.next(), Self.focusIn)
+    expect(Self.focusOut, from: dump.stream, "キーウィンドウでの first responder 解除時にフォーカス喪失")
+    XCTAssertTrue(window.makeFirstResponder(dump.surface))
+    expect(Self.focusIn, from: dump.stream)
 
     window.isKey = false
-    XCTAssertEqual(dump.next(), Self.focusOut)
+    expect(Self.focusOut, from: dump.stream)
   }
 
   func testTerminalDetachedByWorkspaceSwitchLosesFocusAndRegainsItOnReturn() throws {
+    AppStatePersistence.save(AppStateFile(preferredLanguage: Language.ja.rawValue))
     let fixture = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
       workspaces: [
@@ -44,15 +52,15 @@ final class SurfaceFocusTests: OrbeTestCase {
     let dump = try TtyDumpTab(in: WindowController(window: window), mode: .focusReport)
     let controller = dump.controller
     let other = try XCTUnwrap(controller.regularWorkspaces.last)
-    XCTAssertEqual(dump.next(), Self.focusOut, "前提: 有効にした時点のフォーカス（無し）が届く")
+    expect(Self.focusOut, from: dump.stream, "通知の有効化時はフォーカスなし")
+    XCTAssertTrue(window.firstResponder === dump.tab.surface, "初期状態では端末が first responder であること")
     window.isKey = true
-    XCTAssertTrue(window.makeFirstResponder(dump.tab.surface))
-    XCTAssertEqual(dump.next(), Self.focusIn, "前提: 端末がフォーカスを持つ")
+    expect(Self.focusIn, from: dump.stream, "ワークスペース切替前に端末がフォーカスを取得")
 
     XCTAssertNotNil(controller.controlActivateWorkspace(workspaceId: other.id))
-    XCTAssertEqual(dump.next(), Self.focusOut)
+    expect(Self.focusOut, from: dump.stream)
 
     _ = try controller.controlFocusTab(tabId: dump.tab.id).get()
-    XCTAssertEqual(dump.next(), Self.focusIn)
+    expect(Self.focusIn, from: dump.stream)
   }
 }

@@ -6,15 +6,16 @@ import XCTest
 
 @testable import Orbe
 
-final class TtyDumpTab {
+final class TtyDumpStream {
   enum Mode: String {
     case legacy, paste, kitty, focusReport, mouseReport, osc52Read, osc52Write, kittyRead
     case kittyReadPrimary, kittyWriteCharset, kittyWriteSpacedCharset, kittyWriteUTF16
   }
 
+  struct NotReady: Error {}
+
   static let osc52WrittenText = "osc52-written"
   static let kittyWrittenText = "kitty-written"
-
   static let keyTimeout: TimeInterval = 5
 
   private static let script = """
@@ -34,7 +35,7 @@ final class TtyDumpTab {
         "legacy": "",
         "paste": "\\x1b[?2004h",
         "kitty": "\\x1b[>1u",
-        "focusReport": "\\x1b[?1004h",
+        "focusReport": "",
         "mouseReport": "\\x1b[?1003h\\x1b[?1006h",
         "osc52Read": "\\x1b]52;c;?\\x07" + kitty_read,
         "osc52Write": "\\x1b]52;c;" + b64("\(osc52WrittenText)") + "\\x07" + kitty_read,
@@ -46,89 +47,195 @@ final class TtyDumpTab {
     }[mode]
     sys.stdout.write("\\x1b[H\\x1b[2J\\x1b[3J" + enter + "READY\\r\\n")
     sys.stdout.flush()
+    if mode == "focusReport":
+        signal = os.read(fd, 1)
+        if not signal:
+            sys.exit(0)
+        if signal != b"!":
+            sys.stdout.write("UNEXPECTED " + signal.hex() + ".\\r\\n")
+            sys.stdout.flush()
+            sys.exit(1)
+        sys.stdout.write("\\x1b[?1004hARMED\\r\\n")
+        sys.stdout.flush()
     while True:
         data = os.read(fd, 4096)
         if not data:
             break
-        sys.stdout.write("GOT " + data.hex() + "\\r\\n")
+        sys.stdout.write("GOT " + data.hex() + ".\\r\\n")
         sys.stdout.flush()
 
     """
 
-  let controller: WindowController
-  let tab: WorkspaceTab
-  private var consumed = 0
-
-  struct NotReady: Error {}
-
-  init(
-    in controller: WindowController, mode: Mode,
-    file: StaticString = #filePath, line: UInt = #line
-  ) throws {
-    self.controller = controller
-    let scriptURL = TestScratch.caseDir.appendingPathComponent("ttydump.py")
-    try Self.script.write(to: scriptURL, atomically: true, encoding: .utf8)
-    let tabId = try controller.controlSpawn(
-      workspaceId: nil, cwd: nil,
-      command: "/usr/bin/python3 \(scriptURL.path) \(mode.rawValue)", openedByJob: false
-    ).get()
-    tab = try XCTUnwrap(controller.controlResolveTab(tabId), file: file, line: line)
-    let ready = waitUntil(ControlProcess.tabSettleTimeout) {
-      self.screen().contains("READY")
-    }
-    guard ready else {
-      XCTFail("dump が READY にならない: \(screen())", file: file, line: line)
-      throw NotReady()
-    }
-  }
-
-  func next(file: StaticString = #filePath, line: UInt = #line) -> String? {
-    guard
-      waitUntil(Self.keyTimeout, { self.received().count > self.consumed })
-    else {
-      XCTFail(
-        "\(Self.keyTimeout) 秒で 1 バイトも届かない（受信済み \(consumed) 打）: \(screen())",
-        file: file, line: line)
-      return nil
-    }
-    defer { consumed += 1 }
-    return received()[consumed]
-  }
-
-  func next(bytes byteCount: Int, file: StaticString = #filePath, line: UInt = #line) -> String? {
-    var joined = ""
-    var taken = 0
-    let arrived = waitUntil(Self.keyTimeout) {
-      let pending = self.received().dropFirst(self.consumed)
-      joined = ""
-      taken = 0
-      for chunk in pending where joined.count < byteCount * 2 {
-        joined += chunk
-        taken += 1
-      }
-      return joined.count >= byteCount * 2
-    }
-    guard arrived else {
-      XCTFail(
-        "\(Self.keyTimeout) 秒で \(byteCount) バイト揃わない（届いたのは \(joined)）: \(screen())",
-        file: file, line: line)
-      return nil
-    }
-    consumed += taken
-    return joined
-  }
+  private let surface: SurfaceView
+  private var consumedHex = 0
 
   static func hex(_ bytes: String) -> String {
     bytes.utf8.map { String(format: "%02x", $0) }.joined()
   }
 
-  private func screen() -> String { tab.surface!.controlReadText(scrollback: true) ?? "" }
+  static func writeScript() throws -> URL {
+    let scriptURL = TestScratch.caseDir.appendingPathComponent("ttydump.py")
+    try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+    return scriptURL
+  }
 
-  private func received() -> [String] {
-    screen().split(separator: "\n").compactMap { line in
-      let trimmed = line.trimmingCharacters(in: .whitespaces)
-      return trimmed.hasPrefix("GOT ") ? String(trimmed.dropFirst(4)) : nil
+  init(
+    surface: SurfaceView, mode: Mode,
+    file: StaticString = #filePath, line: UInt = #line
+  ) throws {
+    self.surface = surface
+    let ready = waitUntil(ControlProcess.tabSettleTimeout) { self.hasLine("READY") }
+    guard ready else {
+      XCTFail("端末の起動待機中に READY を確認できませんでした。\n\(screen())", file: file, line: line)
+      throw NotReady()
     }
+    guard mode == .focusReport else { return }
+    surface.pasteText("!")
+    let completed = waitUntil(ControlProcess.tabSettleTimeout) {
+      self.hasLine("ARMED") || self.hasUnexpectedLine()
+    }
+    guard completed, hasLine("ARMED") else {
+      XCTFail("フォーカス通知の有効化時に ARMED を確認できませんでした。\n\(screen())", file: file, line: line)
+      throw NotReady()
+    }
+  }
+
+  func next(file: StaticString = #filePath, line: UInt = #line) -> String? {
+    var snapshot = ""
+    let arrived = waitUntil(Self.keyTimeout) {
+      snapshot = self.hexStream()
+      return snapshot.count > self.consumedHex
+    }
+    guard arrived else {
+      XCTFail(
+        "\(Self.keyTimeout) 秒以内の新規受信なし（受信済み \(consumedHex / 2) バイト）\n\(screen())",
+        file: file, line: line)
+      return nil
+    }
+    let delta = String(snapshot.dropFirst(consumedHex))
+    consumedHex = snapshot.count
+    return delta
+  }
+
+  func next(bytes byteCount: Int, file: StaticString = #filePath, line: UInt = #line) -> String? {
+    precondition(byteCount > 0)
+    let needed = byteCount * 2
+    var snapshot = ""
+    let arrived = waitUntil(Self.keyTimeout) {
+      snapshot = self.hexStream()
+      return snapshot.count - self.consumedHex >= needed
+    }
+    guard arrived else {
+      let partial = String(snapshot.dropFirst(consumedHex))
+      XCTFail(
+        "\(byteCount) バイトの受信タイムアウト（\(Self.keyTimeout) 秒、受信データ \(partial)）\n\(screen())",
+        file: file, line: line)
+      return nil
+    }
+    let bytes = String(snapshot.dropFirst(consumedHex).prefix(needed))
+    consumedHex += needed
+    return bytes
+  }
+
+  private func screen() -> String { surface.controlReadText(scrollback: true) ?? "" }
+
+  private func trimmedLines() -> [String] {
+    screen().split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+  }
+
+  private func hasLine(_ exact: String) -> Bool {
+    trimmedLines().contains(exact)
+  }
+
+  private func hasUnexpectedLine() -> Bool {
+    trimmedLines().contains { $0.hasPrefix("UNEXPECTED ") && $0.hasSuffix(".") }
+  }
+
+  private func hexStream() -> String {
+    var hex = ""
+    for line in trimmedLines() where line.hasPrefix("GOT ") && line.hasSuffix(".") {
+      hex.append(contentsOf: line.dropFirst(4).dropLast())
+    }
+    return hex
+  }
+}
+
+final class TtyDumpSurface {
+  let window: OrbeWindow
+  let surface: SurfaceView
+  let stream: TtyDumpStream
+
+  init(
+    in window: OrbeWindow = OrbeWindowFake(), mode: TtyDumpStream.Mode,
+    file: StaticString = #filePath, line: UInt = #line
+  ) throws {
+    let scriptURL = try TtyDumpStream.writeScript()
+    let surface = SurfaceView(frame: window.contentLayoutRect, cwd: TestScratch.caseDir.path)
+    surface.initialCommand = "/usr/bin/python3 \(scriptURL.path) \(mode.rawValue)"
+    self.window = window
+    self.surface = surface
+    window.contentView = surface
+    do {
+      stream = try TtyDumpStream(surface: surface, mode: mode, file: file, line: line)
+    } catch {
+      if window.contentView === surface { window.contentView = nil }
+      throw error
+    }
+  }
+
+  deinit {
+    MainActor.assumeIsolated {
+      if window.contentView === surface { window.contentView = nil }
+    }
+  }
+
+  func next(file: StaticString = #filePath, line: UInt = #line) -> String? {
+    stream.next(file: file, line: line)
+  }
+
+  func next(bytes byteCount: Int, file: StaticString = #filePath, line: UInt = #line) -> String? {
+    stream.next(bytes: byteCount, file: file, line: line)
+  }
+}
+
+final class TtyDumpTab {
+  typealias Mode = TtyDumpStream.Mode
+  typealias NotReady = TtyDumpStream.NotReady
+
+  static let osc52WrittenText = TtyDumpStream.osc52WrittenText
+  static let kittyWrittenText = TtyDumpStream.kittyWrittenText
+  static let keyTimeout = TtyDumpStream.keyTimeout
+
+  static func hex(_ bytes: String) -> String { TtyDumpStream.hex(bytes) }
+
+  let controller: WindowController
+  let tab: WorkspaceTab
+  let stream: TtyDumpStream
+
+  init(
+    in controller: WindowController, mode: Mode,
+    file: StaticString = #filePath, line: UInt = #line
+  ) throws {
+    XCTAssertEqual(
+      controller.presentedOverlay, .none, "端末起動の前提条件はオーバーレイの非表示", file: file, line: line)
+    self.controller = controller
+    let scriptURL = try TtyDumpStream.writeScript()
+    let tabId = try controller.controlSpawn(
+      workspaceId: nil, cwd: nil,
+      command: "/usr/bin/python3 \(scriptURL.path) \(mode.rawValue)", openedByJob: false
+    ).get()
+    let tab = try XCTUnwrap(controller.controlResolveTab(tabId), file: file, line: line)
+    self.tab = tab
+    let surface = try XCTUnwrap(tab.surface, file: file, line: line)
+    stream = try TtyDumpStream(surface: surface, mode: mode, file: file, line: line)
+  }
+
+  func next(file: StaticString = #filePath, line: UInt = #line) -> String? {
+    stream.next(file: file, line: line)
+  }
+
+  func next(bytes byteCount: Int, file: StaticString = #filePath, line: UInt = #line) -> String? {
+    stream.next(bytes: byteCount, file: file, line: line)
   }
 }
 
