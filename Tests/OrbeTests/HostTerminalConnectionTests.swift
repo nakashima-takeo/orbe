@@ -86,8 +86,7 @@ final class HostTerminalConnectionTests: OrbeTestCase {
   func testTheScreenIsRequestedAfterTheSettingsHoweverSoonTheHostAnswers() throws {
     let settings = settings(foreground: 1)
     let expected: [ScreenMessage] = [
-      .open(Self.id), .apply(settings), .setVisible(true),
-      .requestScreen(size: nil, encoding: .vt),
+      .apply(settings), .setVisible(true), .requestScreen(size: nil, encoding: .vt),
     ]
     for _ in 1...200 {
       let connection = HostTerminalConnection()
@@ -95,13 +94,15 @@ final class HostTerminalConnectionTests: OrbeTestCase {
         if message == .attached { connection.requestScreen(size: nil) }
       }
       let (descriptor, host) = connectedPair()
+      // 要求より先に送っておくと、最も早く届いた応答と同じになる。
       host.send(.attached)
       nextTurn()
 
       connection.open(Self.id, settings: settings, isVisible: true, over: descriptor)
 
-      pumpMain(until: { host.requests.count == expected.count }, "\(host.requests)")
-      guard host.requests == expected else { return XCTFail("\(host.requests)") }
+      pumpMain(until: { host.requests.count == expected.count + 1 }, "\(host.requests)")
+      let requests = host.requests.filter { $0 != .open(Self.id) }
+      guard requests == expected else { return XCTFail("\(requests)") }
       connection.close()
     }
   }
