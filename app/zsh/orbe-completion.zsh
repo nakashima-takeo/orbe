@@ -20,7 +20,7 @@ fi
 # control.sock へ AF_UNIX クライアント接続し fd を確保する（未接続時のみ）。失敗は静かに無効化。
 _orbe_connect() {
   [[ -n $_ORBE_FD ]] && return 0
-  if zsocket $ORBE_SOCK 2>/dev/null; then
+  if zsocket "$ORBE_SOCK" 2>/dev/null; then
     _ORBE_FD=$REPLY
     return 0
   fi

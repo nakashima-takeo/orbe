@@ -20,6 +20,7 @@ final class HostScreen {
   private let lock = NSLock()
   private var arguments: [[UInt8]]
   private var stage = Stage.awaitingAttach
+  private var hasRequestedScreen = false
   private var awaitsSize = true
   private var size: TerminalSize?
   private var hasResizedSinceRequest = false
@@ -72,11 +73,10 @@ final class HostScreen {
   }
 
   func leave(completion: @escaping () -> Void) {
-    connection.onEvent = nil
     finishInput { [self] in
       // 映し終えたと答えずに閉じると、端末ホストは、画面が原因で落ちたとみなし、その画面を捨てる。
       lock.withLock {
-        if stage == .requested { connection.confirmScreen() }
+        if hasRequestedScreen { connection.confirmScreen() }
         stage = .stopped
       }
       stop()
@@ -110,6 +110,7 @@ final class HostScreen {
 
   private func requestScreen(as encoding: ScreenEncoding? = nil) {
     stage = .requested
+    hasRequestedScreen = true
     hasResizedSinceRequest = false
     connection.requestScreen(size: size, as: encoding)
   }

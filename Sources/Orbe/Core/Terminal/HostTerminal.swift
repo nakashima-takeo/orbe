@@ -13,6 +13,7 @@ final class HostTerminal: TabTerminal {
     case lost
     case ended
     case launchFailed(TerminalStatus.LaunchFailure)
+    case quitting
     case closed
   }
 
@@ -45,7 +46,7 @@ final class HostTerminal: TabTerminal {
     switch stage {
     case .idle, .awaitingHost: surface != nil && terminals.canReachHost
     case .launching, .detached, .reattaching, .running: true
-    case .lost, .ended, .launchFailed, .closed: false
+    case .lost, .ended, .launchFailed, .quitting, .closed: false
     }
   }
 
@@ -129,7 +130,7 @@ final class HostTerminal: TabTerminal {
   func recover() { terminals.recover(from: status) }
 
   func close() {
-    guard !isClosed else { return }
+    if case .closed = stage { return }
     terminals.remove(self)
     switch stage {
     case .launching, .reattaching, .running: terminals.stopShell(id, over: connection)
@@ -169,14 +170,16 @@ final class HostTerminal: TabTerminal {
 
   func freeze() {
     stopReceiving()
-    enter(.ended)
+    enter(.quitting)
   }
 
   func leave(completion: @escaping @Sendable () -> Void) {
+    connection.onEvent = nil
     let close = { [connection] in connection.closeAfterSending(completion: completion) }
+    // 先に状態を変えると、surface がまだ渡していない直前の入力を捨てることがある。
     if let screen { screen.leave(completion: close) } else { close() }
     leaveHostScreen()
-    enter(.ended)
+    enter(.quitting)
   }
 
   func apply(_ settings: HostTerminalSettings, insteadOf previous: HostTerminalSettings) {
@@ -198,10 +201,6 @@ final class HostTerminal: TabTerminal {
     onStatusChange?()
   }
 
-  private var isClosed: Bool {
-    if case .closed = stage { true } else { false }
-  }
-
   private var canShowScreen: Bool {
     switch stage {
     case .lost, .launchFailed, .closed: false
@@ -214,17 +213,7 @@ final class HostTerminal: TabTerminal {
     case .idle, .awaitingHost, .launching: surface != nil
     case .detached, .reattaching: true
     case .running: needsScreen && surface != nil
-    case .lost, .ended, .launchFailed, .closed: false
-    }
-  }
-
-  private var inputHandling: GhosttySurface.InputHandling {
-    switch stage {
-    case .idle, .awaitingHost: acceptsInput ? .hold : .discard
-    case .launching, .detached, .reattaching: .hold
-    case .running: needsScreen ? .hold : .pass
-    case .ended: .pass
-    case .lost, .launchFailed, .closed: .discard
+    case .lost, .ended, .launchFailed, .quitting, .closed: false
     }
   }
 
@@ -346,9 +335,7 @@ final class HostTerminal: TabTerminal {
     textRequests = []
     requests.forEach { $0.completion(surface?.readText(scrollback: $0.scrollback) ?? "") }
   }
-}
 
-extension HostTerminal {
   private func answerTextRequest(with text: String) {
     if !textRequests.isEmpty { textRequests.removeFirst().completion(text) }
   }
@@ -360,6 +347,18 @@ extension HostTerminal {
 
   private func updateStatusLater(after delay: DispatchTimeInterval) {
     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.updateStatus() }
+  }
+}
+
+extension HostTerminal {
+  private var inputHandling: GhosttySurface.InputHandling {
+    switch stage {
+    case .idle, .awaitingHost: acceptsInput ? .hold : .discard
+    case .launching, .detached, .reattaching: .hold
+    case .running: needsScreen ? .hold : .pass
+    case .ended: .pass
+    case .lost, .launchFailed, .quitting, .closed: .discard
+    }
   }
 
   private var currentStatus: TerminalStatus {
