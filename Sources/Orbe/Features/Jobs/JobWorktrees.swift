@@ -33,9 +33,7 @@ final class JobWorktrees {
       throw Failure(
         reason: "the workspace folder is not in a git working tree: \(request.workspaceFolder)")
     }
-    guard let main = await Self.value(repo.worktrees).first(where: \.isMain)?.path else {
-      throw Failure(reason: "could not read the worktrees of the repository")
-    }
+    let main = repo.mainWorktree
     let (commit, fetchFailure) = try await commit(of: request.base, in: repo, handle: handle)
     let branch = JobWorktree.branch(job: request.run.definition.id, run: request.run.id)
     let path = WorktreePathTemplate.resolve(
@@ -54,24 +52,59 @@ final class JobWorktrees {
 
   func create(_ plan: Plan, handle: GitRunner.Handle) async throws {
     let worktree = plan.worktree
-    let failure = await Self.value { completion in
+    let marked = GitMarkedWorktree(
+      path: worktree.path, branch: worktree.branch, commit: worktree.commit,
+      mainWorktree: worktree.repository, mark: .job(run: plan.run))
+    let result: GitMarkedWorktreeResult<Failure> = await Self.value { completion in
       plan.repo.addWorktree(
-        GitMarkedWorktree(
-          path: worktree.path, branch: worktree.branch, commit: worktree.commit,
-          mainWorktree: worktree.repository, mark: .job(run: plan.run)),
-        handle: handle, completion: completion)
+        marked, handle: handle,
+        validate: {
+          (try? JobCommand.requireFolder(worktree.directory)) == nil
+            ? "commit \(worktree.commit) has no folder \"\(worktree.folder)\"" : nil
+        },
+        onAbort: { abort, finish in
+          let reason = Self.creationFailureReason(from: abort.failure)
+          let folderLeft = Self.leftFolderNote(for: abort.folderDiscard, path: worktree.path)
+          Task { @MainActor in
+            let branchLeft = await self.deleteUnusedBranch(
+              of: worktree, plan.run, in: plan.repo, holding: abort.lease)
+            finish(Failure(reason: reason, left: [folderLeft, branchLeft].compactMap(\.self)))
+          }
+        },
+        completion: completion)
     }
-    let reason: String
-    if handle.isCancelled {
-      reason = "stopped"
-    } else if let failure {
-      reason = "could not create the worktree: \(Self.text(failure))"
-    } else if (try? JobCommand.requireFolder(worktree.directory)) == nil {
-      reason = "commit \(worktree.commit) has no folder \"\(worktree.folder)\""
-    } else {
-      return
+    switch result {
+    case .cancelledBeforeEnter:
+      throw Failure(reason: "stopped")
+    case .aborted(let failure):
+      throw failure
+    case .added:
+      if handle.isCancelled {
+        let left = await discard(worktree, of: plan.run, in: plan.repo)
+        throw Failure(reason: "stopped", left: left)
+      }
     }
-    throw Failure(reason: reason, left: await discard(worktree, of: plan.run, in: plan.repo))
+  }
+
+  private nonisolated static func creationFailureReason(
+    from failure: GitMarkedWorktreeFailure<String>
+  ) -> String {
+    switch failure {
+    case .cancelled: "stopped"
+    case .failed(let failure): "could not create the worktree: \(Self.text(failure))"
+    case .rejected(let reason): reason
+    }
+  }
+
+  private nonisolated static func leftFolderNote(
+    for result: GitWorktreeDiscard, path: String, after failure: GitWorktreeCleanFailure? = nil
+  ) -> String? {
+    switch result {
+    case .discarded: nil
+    case .foreign: "\(path) is left: \(Self.unproven)"
+    case .failed:
+      ["could not remove \(path)", failure?.text].compactMap(\.self).joined(separator: ": ")
+    }
   }
 
   func repository(of worktree: JobWorktree) async -> GitRepo? {
@@ -156,16 +189,19 @@ extension JobWorktrees {
 }
 
 extension JobWorktrees {
-  func inspect(_ worktree: JobWorktree, in repo: GitRepo) async -> JobWorktreeFindings {
+  func inspect(
+    _ worktree: JobWorktree, in repo: GitRepo, holding lease: GitWorktreeQueue.Lease
+  ) async -> JobWorktreeFindings {
     let path = worktree.path
     let status = await Self.value { repo.worktreeStatusCounts(at: path, completion: $0) }
+    let worktrees = await Self.value { repo.worktrees(holding: lease, completion: $0) }
     return JobWorktreeFindings(
-      listing: Self.listing(of: path, in: await Self.value(repo.worktrees)),
+      listing: Self.listing(of: path, in: worktrees),
       unreferencedCommits: await Self.value {
-        repo.unreferencedCommitCount(at: path, completion: $0)
+        repo.unreferencedCommitCount(at: path, holding: lease, completion: $0)
       },
       submoduleCommits: await Self.value {
-        repo.unpushedSubmoduleCommitCount(at: path, completion: $0)
+        repo.unpushedSubmoduleCommitCount(at: path, holding: lease, completion: $0)
       },
       changes: status.map { .init(uncommitted: $0.modified, untracked: $0.untracked) },
       operation: Self.operation(at: path))
@@ -191,7 +227,9 @@ extension JobWorktrees {
 
   func remove<Refusal>(
     _ worktree: JobWorktree, in repo: GitRepo,
-    unless check: @escaping (_ verdict: @escaping (Refusal?) -> Void) -> Void
+    unless check:
+      @escaping (_ lease: GitWorktreeQueue.Lease, _ verdict: @escaping (Refusal?) -> Void)
+      -> Void
   ) async -> GitWorktreeRemoval<Refusal> {
     await Self.value { repo.removeWorktree(path: worktree.path, unless: check, completion: $0) }
   }
@@ -204,22 +242,19 @@ extension JobWorktrees {
     let result = await Self.value {
       repo.discardWorktree(
         path: path, mark: .job(run: run),
-        gitHasWritten: failure != nil || worktree.state == .removing, completion: $0)
+        gitHasWritten: failure != nil || worktree.state == .removing,
+        completion: $0)
     }
-    let folder: String? =
-      switch result {
-      case .discarded: nil
-      case .foreign: "\(path) is left: \(Self.unproven)"
-      case .failed:
-        ["could not remove \(path)", failure?.text].compactMap(\.self).joined(separator: ": ")
-      }
-    return [folder, await deleteUnusedBranch(of: worktree, run, in: repo)].compactMap(\.self)
+    let folder = Self.leftFolderNote(for: result, path: path, after: failure)
+    let branchLeft = await deleteUnusedBranch(of: worktree, run, in: repo)
+    return [folder, branchLeft].compactMap(\.self)
   }
 
-  private static let unproven = "it is not known to have been made by this run"
+  private nonisolated static let unproven = "it is not known to have been made by this run"
 
   func deleteUnusedBranch(
-    of worktree: JobWorktree, _ run: UUID, in repo: GitRepo
+    of worktree: JobWorktree, _ run: UUID, in repo: GitRepo,
+    holding lease: GitWorktreeQueue.Lease? = nil
   ) async -> String? {
     let branch = worktree.branch
     let tip = await Self.value { repo.commit(of: "refs/heads/\(branch)", completion: $0) }
@@ -233,7 +268,7 @@ extension JobWorktrees {
     guard added == 0 else {
       return "branch \(branch) is left with \(added == 1 ? "1 commit" : "\(added) commits")"
     }
-    let worktrees = await Self.value(repo.worktrees)
+    let worktrees = await Self.value { repo.worktrees(holding: lease, completion: $0) }
     guard !worktrees.isEmpty else {
       return "branch \(branch) is left: could not read the worktrees of the repository"
     }

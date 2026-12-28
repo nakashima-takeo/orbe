@@ -46,6 +46,28 @@ final class SettingsMigrationTests: OrbeTestCase {
     XCTAssertEqual(second[SettingKeys.agentStateIcons], ["done": "checkmark.seal"])
   }
 
+  func testMigrationNormalizesValuesBeforeSavingVersionOne() throws {
+    let legacy = #"""
+      {"fontSize":100000,"backgroundOpacity":0,"fontFamily":"Menlo\nfont-size = 1",
+       "defaultAgent":"unknown","backgroundBlur":false}
+      """#
+    try Data(legacy.utf8).write(to: settingsFile())
+    let expected = SettingsLayer([
+      .fontSize: .int(72), .backgroundOpacity: .int(20), .backgroundBlur: .bool(false),
+    ])
+    XCTAssertEqual(SettingsPersistence.loadGlobal(), expected)
+
+    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: settingsFile()))
+    let root = try XCTUnwrap(file as? [String: Any])
+    XCTAssertEqual(root["version"] as? Int, 1)
+    let values = try XCTUnwrap(root["values"] as? [String: Any])
+    XCTAssertEqual(values["font-size"] as? Int, 72)
+    XCTAssertEqual(values["background-opacity"] as? Int, 20)
+    XCTAssertNil(values["font-family"])
+    XCTAssertNil(values["default-agent"])
+    XCTAssertEqual(SettingsPersistence.loadGlobal(), expected)
+  }
+
   func testOutOfRangeThemeMigratesWithoutLosingOtherSettings() throws {
     try Data(#"{"defaultAgent":"claude","fontSize":16,"theme":"Dracula"}"#.utf8)
       .write(to: settingsFile())

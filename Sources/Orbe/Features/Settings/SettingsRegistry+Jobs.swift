@@ -7,8 +7,7 @@ extension SettingsRegistry {
       id: .jobDefaultApprovalPolicy, key: "job-default-approval-policy",
       labelKey: .settingsJobDefaultApprovalPolicy, activation: .drillIn,
       defaultValue: { HarnessApprovalPolicy.auto.settingValue },
-      domain: .enumeration(
-        values: { HarnessApprovalPolicy.allCases.map(\.rawValue) }, dropsInvalidOnDecode: true),
+      domain: .enumeration(HarnessApprovalPolicy.allCases.map(\.rawValue)),
       guiConf: nil,
       display: { v, store in
         HarnessApprovalPolicy(settingValue: v).map { store.string($0.labelKey) } ?? ""
@@ -18,9 +17,7 @@ extension SettingsRegistry {
       id: .jobDefaultInteractionPolicy, key: "job-default-interaction-policy",
       labelKey: .settingsJobDefaultInteractionPolicy, activation: .drillIn,
       defaultValue: { HarnessPolicies.Interaction.wait.settingValue },
-      domain: .enumeration(
-        values: { HarnessPolicies.Interaction.allCases.map(\.rawValue) },
-        dropsInvalidOnDecode: true),
+      domain: .enumeration(HarnessPolicies.Interaction.allCases.map(\.rawValue)),
       guiConf: nil,
       display: { v, _ in if case .string(let s) = v { s } else { "" } },
       unsetPlaceholderKey: nil),

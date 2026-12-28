@@ -190,7 +190,8 @@ final class GitWorktreeCleanIntegrationTests: OrbeTestCase {
     var failure: GitWorktreeCleanFailure?
     let done = expectation(description: "removeWorktree")
     repo.removeWorktree(
-      path: path, unless: { (verdict: (Never?) -> Void) in verdict(nil) },
+      path: path,
+      unless: { (_: GitWorktreeQueue.Lease, verdict: @escaping (Never?) -> Void) in verdict(nil) },
       completion: { removal in
         if case .failed(let reason) = removal { failure = reason }
         done.fulfill()

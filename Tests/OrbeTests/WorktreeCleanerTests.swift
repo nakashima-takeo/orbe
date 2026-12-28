@@ -259,7 +259,7 @@ final class WorktreeCleanerTests: OrbeTestCase {
   func testCancelStopsTheRequestWaitingForItsTurn() throws {
     let wt = try addWorktree("wt", branch: "feat/wait")
     var leave: (() -> Void)?
-    GitWorktreeQueue.enter(repo.commonDir, handle: .init()) { leave = $0 }
+    GitWorktreeQueue.enter(repo.worktreeQueueKey, handle: .init()) { _, done in leave = done }
     let token = CleanRunToken()
     var progress: [CleanProgress] = []
     var isDone = false

@@ -57,6 +57,8 @@ private struct HarnessMarkdownBlockListView: View {
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 
+  private var framePadY: CGFloat { textMetrics.length(Theme.Layout.harnessMdFramePadY) }
+
   @ViewBuilder
   private func blockView(
     _ block: HarnessMarkdownBlock, caret blockCaret: HarnessStreamingCaret?
@@ -81,8 +83,10 @@ private struct HarnessMarkdownBlockListView: View {
         isStaticPreview: isStaticPreview,
         caret: blockCaret
       )
+      .padding(.vertical, framePadY)
     case .table(let table):
       HarnessMarkdownTableView(table: table, baseTextColor: baseTextColor, caret: blockCaret)
+        .padding(.vertical, framePadY)
     case .list(let list):
       HarnessMarkdownListView(
         list: list,
@@ -94,6 +98,7 @@ private struct HarnessMarkdownBlockListView: View {
       )
     case .blockQuote(let innerBlocks):
       blockQuoteView(blocks: innerBlocks, caret: blockCaret)
+        .padding(.vertical, framePadY)
     case .thematicBreak:
       thematicBreakView(caret: blockCaret)
     }
@@ -189,13 +194,17 @@ private struct HarnessMarkdownListView: View {
   }
 
   var body: some View {
-    let topGaps = HarnessMarkdownSpacing.listItemTopGaps(of: list, textMetrics: textMetrics)
     VStack(alignment: .leading, spacing: 0) {
       ForEach(list.items.indices, id: \.self) { index in
         let item = list.items[index]
         let itemCaret = index == list.items.count - 1 ? caret : nil
         listItemRow(item: item, index: index, caret: itemCaret)
-          .padding(.top, topGaps[index])
+          .padding(
+            .top,
+            index > 0
+              ? HarnessMarkdownSpacing.listItemGap(
+                after: list.items[index - 1], before: item, isTight: list.isTight,
+                textMetrics: textMetrics) : 0)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)

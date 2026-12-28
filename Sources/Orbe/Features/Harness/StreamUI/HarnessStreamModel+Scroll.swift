@@ -1,5 +1,6 @@
 import SwiftUI
 
+@MainActor
 final class HarnessSessionScrollTracker {
   var visibleItemIDs: Set<String> = []
   var lastJumpedTurnIndex: Int?
@@ -9,12 +10,14 @@ final class HarnessSessionScrollTracker {
   weak var scrollLatch: BottomReachLatch?
 
   func resetForSessionSwitch() {
+    scrollLatch?.beginIntent(.streamReset)
     lastJumpedTurnIndex = nil
     isNearBottom = nil
     awaitsInitialBottomMeasurement = true
   }
 
   func resetForStreamClear() {
+    scrollLatch?.beginIntent(.streamReset)
     isPinnedToBottom = true
     lastJumpedTurnIndex = nil
     isNearBottom = nil
@@ -124,6 +127,7 @@ extension HarnessStreamModel {
       onSettled: { [weak self] atBottom in
         if !atBottom {
           tracker.isPinnedToBottom = false
+          self?.clearPendingAutoFollowRequest(in: sid)
         } else if direction == .next {
           tracker.isPinnedToBottom = true
         }
@@ -187,6 +191,8 @@ extension HarnessStreamModel {
     tracker.isPinnedToBottom = pinned
     if pinned {
       tracker.awaitsInitialBottomMeasurement = false
+    } else {
+      clearPendingAutoFollowRequest(in: sessionId)
     }
     clearLayoutSettleRequest(in: sessionId)
   }
@@ -248,6 +254,12 @@ extension HarnessStreamModel {
   func clearLayoutSettleRequest(in sessionId: String) {
     if sessionStates[sessionId]?.layoutSettleRequest != nil {
       sessionStates[sessionId]?.layoutSettleRequest = nil
+    }
+  }
+
+  private func clearPendingAutoFollowRequest(in sessionId: String) {
+    if sessionStates[sessionId]?.scrollRequest?.origin == .autoFollow {
+      sessionStates[sessionId]?.scrollRequest = nil
     }
   }
 
