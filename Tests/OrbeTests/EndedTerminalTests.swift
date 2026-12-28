@@ -15,7 +15,7 @@ final class EndedTerminalTests: OrbeTestCase {
       title: nil, workingDirectory: "/tmp", isReadingPassword: false, isAtPrompt: false))
 
   func testReadingATerminalThatEndedWithoutAScreenIsAnsweredAfterItsConnectionIsLost() throws {
-    let host = try FakeTerminalHost()
+    let host = try ScreenRequestCountingHost()
     let terminal = try reconnectedTerminal(in: try terminals(on: host), to: host)
     host.send(.attached, .exited(Self.exit))
     pumpMain(until: { !terminal.acceptsInput }, "前提: シェルの終了が届く")
@@ -32,7 +32,7 @@ final class EndedTerminalTests: OrbeTestCase {
   }
 
   func testReadingATerminalOpenedJustAsItEndsIsAnsweredWithItsLastScreen() throws {
-    let host = try FakeTerminalHost()
+    let host = try ScreenRequestCountingHost()
     let terminals = try terminals(on: host)
     let terminal = try reconnectedTerminal(in: terminals, to: host)
     host.onScreenRequest = { [unowned host] _ in
@@ -56,7 +56,7 @@ final class EndedTerminalTests: OrbeTestCase {
   }
 
   func testTheEndWaitsForTheScreenRequestedAgain() throws {
-    let host = try FakeTerminalHost()
+    let host = try ScreenRequestCountingHost()
     let connection = HostTerminalConnection()
     defer { connection.close() }
     let shown = LockedBox<[String]>([])
@@ -91,7 +91,7 @@ final class EndedTerminalTests: OrbeTestCase {
     XCTAssertEqual(shown.get(), ["最初", "求め直し", "終了"])
   }
 
-  private func terminals(on host: FakeTerminalHost) throws -> HostTerminals {
+  private func terminals(on host: ScreenRequestCountingHost) throws -> HostTerminals {
     try useUserConfig("wait-after-command = true")
     let link = MainActor.assumeIsolated {
       TerminalHostLink(host.paths) { _ throws(TerminalHostLink.ConnectFailure) in
@@ -102,7 +102,7 @@ final class EndedTerminalTests: OrbeTestCase {
   }
 
   private func reconnectedTerminal(
-    in terminals: HostTerminals, to host: FakeTerminalHost
+    in terminals: HostTerminals, to host: ScreenRequestCountingHost
   ) throws -> any TabTerminal {
     let terminal = terminals.makeTerminal(for: 1)
     addTeardownBlock { terminal.close() }
@@ -114,7 +114,7 @@ final class EndedTerminalTests: OrbeTestCase {
   }
 }
 
-private final class FakeTerminalHost {
+private final class ScreenRequestCountingHost {
   let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
   var onScreenRequest: ((_ count: Int) -> Void)?
   private let listener: Int32
@@ -131,7 +131,7 @@ private final class FakeTerminalHost {
   func accept() throws {
     let connection = FramedConnection(
       descriptor: try UnixSocket.accept(from: listener), receiveQueue: .main,
-      sendQueue: DispatchQueue(label: "dev.orbe.tests.fake-terminal-host.send"))
+      sendQueue: DispatchQueue(label: "dev.orbe.tests.screen-request-counting-host.send"))
     self.connection = connection
     connection.begin(
       onFrame: { [weak self] frame in
