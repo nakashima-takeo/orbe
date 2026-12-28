@@ -93,7 +93,10 @@ final class TestIsolationTests: OrbeTestCase {
     let file = TestScratch.caseDir.appendingPathComponent("script.sh")
     UntrustedLink.Target.text(file).open()
 
-    XCTAssertEqual(TestIsolation.openedExternally, [.typed(file, .plainText)])
+    XCTAssertEqual(
+      TestIsolation.openedExternally, [.typed(file, .plainText)],
+      "型指定の起動は同期的に記録する。非同期化する場合は "
+        + "testEditorLauncherCachesOnlySuccessfulResolutionsPerInstance の確認時点も見直す")
     XCTAssertEqual(TestIsolation.openedInEditor, [])
     XCTAssertEqual(TestIsolation.revealedInFinder, [])
   }
@@ -111,7 +114,12 @@ final class TestIsolationTests: OrbeTestCase {
     UntrustedLink.Target.text(script).open()
 
     XCTAssertEqual(attempts, [.typed(pdf, .pdf), .typed(script, .plainText)])
-    XCTAssertEqual(TestIsolation.revealedInFinder, [pdf, script])
+    XCTAssertEqual(
+      TestIsolation.revealedInFinder, [pdf, script],
+      "Finder での選択は同期的に記録する。非同期化する場合は "
+        + "testExternalLinksRecordTheURLFileTypeAndFolderInOrder、"
+        + "testTextLinksUsePlainTextWhenNoEditorIsConfigured、"
+        + "testEditorLauncherCachesOnlySuccessfulResolutionsPerInstance の確認時点も見直す")
     XCTAssertEqual(TestIsolation.openedInEditor, [])
   }
 
@@ -131,7 +139,13 @@ final class TestIsolationTests: OrbeTestCase {
 
     XCTAssertEqual(
       TestIsolation.openedInEditor,
-      [.init(path: file.path, editor: "/tools/code"), .init(path: file.path, editor: "/tools/zed")])
+      [
+        .init(path: file.path, editor: "/tools/code"),
+        .init(path: file.path, editor: "/tools/zed"),
+      ],
+      "外部エディタの起動は同期的に記録する。非同期化する場合は "
+        + "testTextLinksUsePlainTextWhenNoEditorIsConfigured、"
+        + "testLinksWithoutAnApplicationForTheirTypeRevealTheFileInFinder の確認時点も見直す")
     XCTAssertEqual(TestIsolation.openedExternally, [])
     XCTAssertEqual(TestIsolation.revealedInFinder, [])
   }

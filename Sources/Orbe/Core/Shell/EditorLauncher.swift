@@ -1,7 +1,7 @@
 import Foundation
 
 final class EditorLauncher {
-  nonisolated(unsafe) static var shared = EditorLauncher()
+  nonisolated(unsafe) static var shared = EditorLauncher(resolve: resolveUncached, open: launch)
 
   private static let guiEditors = ["code", "cursor", "windsurf", "zed", "subl"]
 
@@ -9,10 +9,7 @@ final class EditorLauncher {
   private let opener: (String, String) -> Void
   private var cached: String?
 
-  init(
-    resolve: @escaping () -> String? = { EditorLauncher.resolveUncached() },
-    open: @escaping (String, String) -> Void = { EditorLauncher.launch($0, editor: $1) }
-  ) {
+  init(resolve: @escaping () -> String?, open: @escaping (String, String) -> Void) {
     resolver = resolve
     opener = open
   }
