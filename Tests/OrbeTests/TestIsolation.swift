@@ -193,7 +193,7 @@ enum TestIsolation {
     HomeFolder.urlOverride = dir.appendingPathComponent(
       "home", isDirectory: true)
 
-    ShellPATH.shared = ShellPATH(probe: { "/usr/bin:/bin" })
+    ShellPATH.shared = ShellPATH(fixed: "/usr/bin:/bin")
     ShellPATH.knownPathsOverride = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
     try? FileManager.default.removeItem(at: ghConfigDir)
     try? FileManager.default.createDirectory(at: ghConfigDir, withIntermediateDirectories: true)

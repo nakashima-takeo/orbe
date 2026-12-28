@@ -42,6 +42,15 @@ final class ShellPATH {
     self.stateFileURL = stateFileURL
   }
 
+  init(fixed loginPATH: String) {
+    self.probe = { loginPATH }
+    self.clock = .wall
+    self.stateFileURL = nil
+    self.loginPATH = Self.sanitize(loginPATH)
+    self.probeSettled = true
+    self.diskChecked = true
+  }
+
   func start() {
     condition.lock()
     let shouldRun = !probing && !probeSettled

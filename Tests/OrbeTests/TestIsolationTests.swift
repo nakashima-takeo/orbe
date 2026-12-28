@@ -338,3 +338,26 @@ final class TestIsolationTests: OrbeTestCase {
     XCTAssertLessThanOrEqual(alloc.socketPath.utf8.count, HarnessSocketDirectory.maxSunPathBytes)
   }
 }
+
+extension TestIsolationTests {
+  func testDefaultShellPATHReturnsFixedValueWithoutTouchingAppState() throws {
+    let url = try appStateFile()
+    XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "前提: app-state.json は未作成")
+
+    XCTAssertEqual(ShellPATH.shared.value(), "/usr/bin:/bin:/usr/sbin:/sbin")
+    XCTAssertTrue(
+      holds(for: 0.1) { !FileManager.default.fileExists(atPath: url.path) },
+      "既定の ShellPATH.shared は未作成の app-state.json を作成しない")
+
+    TestIsolation.endCase()
+    TestIsolation.beginCase()
+
+    AppStatePersistence.update { $0.cachedShellPath = "/opt/custom/bin:/usr/bin" }
+    XCTAssertEqual(ShellPATH.shared.value(), "/usr/bin:/bin:/usr/sbin:/sbin")
+    XCTAssertTrue(
+      holds(for: 0.1) {
+        AppStatePersistence.load()?.cachedShellPath == "/opt/custom/bin:/usr/bin"
+      },
+      "既定の ShellPATH.shared は既存の cachedShellPath を上書きしない")
+  }
+}
