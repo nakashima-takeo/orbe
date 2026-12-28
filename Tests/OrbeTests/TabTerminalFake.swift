@@ -9,6 +9,7 @@ final class TabTerminalsFake: TabTerminals {
   var onLost: ((_ showsNotice: Bool) -> Void)?
   var needsConfirmQuit = false
   var stopping: @MainActor () async -> Void = {}
+  var leaving: @MainActor () async -> Void = {}
   var statusOnEnteringWindow: TerminalStatus?
   private(set) var made: [TabTerminalFake] = []
 
@@ -25,6 +26,7 @@ final class TabTerminalsFake: TabTerminals {
   }
 
   func stopAll() async { await stopping() }
+  func leaveAll() async { await leaving() }
 }
 
 final class TabTerminalFake: TabTerminal {

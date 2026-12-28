@@ -111,6 +111,21 @@ final class HostTerminals: TabTerminals {
     await link.stopHost()
   }
 
+  @MainActor func leaveAll() async {
+    attempt += 1
+    hostState = .ended
+    let leaving = DispatchGroup()
+    for terminal in terminals {
+      leaving.enter()
+      terminal.leave { leaving.leave() }
+    }
+    for connection in stopping {
+      leaving.enter()
+      connection.closeAfterSending { leaving.leave() }
+    }
+    await withCheckedContinuation { left in leaving.notify(queue: .main) { left.resume() } }
+  }
+
   func openSocket(orRetry retry: @escaping () -> Void) -> Int32? {
     guard hostState == .connected else { return nil }
     if let socket = try? UnixSocket.connect(to: paths.socket) { return socket }

@@ -60,4 +60,5 @@ protocol TabTerminals: AnyObject {
 
   func makeTerminal(for tabId: Int) -> any TabTerminal
   @MainActor func stopAll() async
+  @MainActor func leaveAll() async
 }

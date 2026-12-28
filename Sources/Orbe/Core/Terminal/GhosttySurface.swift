@@ -89,6 +89,7 @@ final class GhosttySurface {
   }
 
   func performBinding(_ action: String) { accept(.binding(action)) }
+  func markInputEnd(with mark: String) { pass(.binding("text:\(mark)")) }
 
   // 打鍵と貼り付けの変換は端末の状態で変わるので、画面が戻るまでは変換する前の形で待たせる。
   private func accept(_ input: Input) {

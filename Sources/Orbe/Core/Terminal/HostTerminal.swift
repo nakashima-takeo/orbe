@@ -172,6 +172,13 @@ final class HostTerminal: TabTerminal {
     enter(.ended)
   }
 
+  func leave(completion: @escaping @Sendable () -> Void) {
+    let close = { [connection] in connection.closeAfterSending(completion: completion) }
+    if let screen { screen.leave(completion: close) } else { close() }
+    leaveHostScreen()
+    enter(.ended)
+  }
+
   func apply(_ settings: HostTerminalSettings, insteadOf previous: HostTerminalSettings) {
     switch stage {
     case .idle, .closed: return

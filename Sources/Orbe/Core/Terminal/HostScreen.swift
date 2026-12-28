@@ -24,6 +24,9 @@ final class HostScreen {
   private var size: TerminalSize?
   private var hasResizedSinceRequest = false
   private var acceptsInput = true
+  private var hasExited = false
+  private let inputEnd = UUID().uuidString
+  private var onInputEnd: (() -> Void)?
 
   init(
     _ connection: HostTerminalConnection, arguments: [[UInt8]], staysOpenAfterExit: Bool
@@ -44,7 +47,8 @@ final class HostScreen {
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
   func write(_ input: [UInt8]) {
-    if lock.withLock({ acceptsInput }) { connection.write(input) }
+    if input.elementsEqual(inputEnd.utf8) { return endInput() }
+    if lock.withLock({ acceptsInput || onInputEnd != nil }) { connection.write(input) }
   }
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
@@ -64,6 +68,29 @@ final class HostScreen {
     lock.withLock { stage = .stopped }
     // surface の破棄は main で行う。受け取りが止まるのを main で待つと、main の処理を待っている surface とデッドロックする。
     connection.stopScreen { [self] in surface = nil }
+  }
+
+  func leave(completion: @escaping () -> Void) {
+    connection.onEvent = nil
+    finishInput { [self] in
+      // 映し終えたと答えずに閉じると、端末ホストは、画面が原因で落ちたとみなし、その画面を捨てる。
+      lock.withLock {
+        if stage == .requested { connection.confirmScreen() }
+        stage = .stopped
+      }
+      stop()
+      completion()
+    }
+  }
+
+  // surface は、受けた入力を自分のスレッドで順に書き出す。印が書き出されたら、それより前の入力は、接続に渡し終えている。
+  private func finishInput(completion: @escaping () -> Void) {
+    guard let surface else { return completion() }
+    let isWriting = lock.withLock {
+      if !hasExited { onInputEnd = completion }
+      return !hasExited
+    }
+    if isWriting { surface.markInputEnd(with: inputEnd) } else { completion() }
   }
 
   // 起動の応答より前の大きさは伝えない。伝えると、シェルが起動した直後に、古い大きさで描き直す。
@@ -131,6 +158,14 @@ final class HostScreen {
     }
   }
 
+  private func endInput() {
+    let onInputEnd = lock.withLock {
+      defer { self.onInputEnd = nil }
+      return self.onInputEnd
+    }
+    if let onInputEnd { DispatchQueue.main.async(execute: onInputEnd) }
+  }
+
   private func finish(_ surface: ghostty_surface_t, with exit: ShellExit) {
     let copies = lock.withLock { arguments }.map { argument in
       (argument + [0]).withUnsafeBytes { strdup($0.bindMemory(to: CChar.self).baseAddress!) }
@@ -139,6 +174,9 @@ final class HostScreen {
     ghostty_surface_process_exit(
       surface, exit.status.exitCode, UInt64(max(0, exit.runtime / .milliseconds(1))),
       copies.map { UnsafePointer($0) } + [nil], staysOpenAfterExit)
+    // surface は、終わった後の入力を書き出さない。
+    lock.withLock { hasExited = true }
+    endInput()
   }
 }
 

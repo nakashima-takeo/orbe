@@ -104,6 +104,17 @@ final class HostTerminalConnection: @unchecked Sendable {
     closeSocket()
   }
 
+  func closeAfterSending(completion: @escaping @Sendable () -> Void) {
+    dispatchPrecondition(condition: .onQueue(.main))
+    hasEnded = true
+    let socket = lock.withLock {
+      sendRequestsBeforeAttach()
+      defer { self.socket = nil }
+      return self.socket
+    }
+    if let socket { socket.closeAfterSending(completion: completion) } else { completion() }
+  }
+
   func startScreen(onMessage: @escaping (HostMessage) -> Void) {
     receiveQueue.async { [self] in
       onScreenMessage = onMessage
@@ -115,6 +126,8 @@ final class HostTerminalConnection: @unchecked Sendable {
       }
     }
   }
+
+  func confirmScreen() { send { _ in .screenShown } }
 
   func requestScreen(size: TerminalSize?, as encoding: ScreenEncoding? = nil) {
     receiveQueue.async { [self] in
@@ -177,8 +190,10 @@ final class HostTerminalConnection: @unchecked Sendable {
   }
 
   private func sendRequestsBeforeAttach() {
-    requestsBeforeAttach?.forEach { socket?.send($0(readableEncoding).frames) }
+    guard let requests = requestsBeforeAttach else { return }
+    requests.forEach { socket?.send($0(readableEncoding).frames) }
     requestsBeforeAttach = nil
+    sendKept()
   }
 
   private func sendKept() {
@@ -189,7 +204,6 @@ final class HostTerminalConnection: @unchecked Sendable {
     lock.withLock {
       guard attempt == self.attempt else { return false }
       sendRequestsBeforeAttach()
-      sendKept()
       return true
     }
   }
@@ -227,17 +241,17 @@ final class HostTerminalConnection: @unchecked Sendable {
     }
     onScreenMessage?(message)
     if case .screenEnd = message {
-      confirmScreen(in: attempt)
+      confirmScreenLater(in: attempt)
       if let unshownExit { finish(with: unshownExit, in: attempt) }
     }
   }
 
   // 戻した直後の描画で落ちたときも、端末ホストから見て「映し終えていない」になるように待つ。
-  private func confirmScreen(in attempt: Int) {
+  private func confirmScreenLater(in attempt: Int) {
     let revision = screenRevision
     receiveQueue.asyncAfter(deadline: .now() + Self.shownDelay) { [weak self] in
       guard let self, revision == screenRevision, isCurrent(attempt) else { return }
-      send { _ in .screenShown }
+      confirmScreen()
     }
   }
 
