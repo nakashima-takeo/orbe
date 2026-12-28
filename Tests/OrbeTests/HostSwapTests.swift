@@ -118,6 +118,9 @@ final class HostSwapTests: OrbeTestCase {
           ["1": "none", "2": "snapshot"],
         ]),
       Fault(
+        "上限を超えて書き、1 つの端末を読めない", commit, "excessive",
+        tried: [["1": "snapshot", "2": "snapshot"]]),
+      Fault(
         "引き継ぎに無い端末を読めない", commit, "unknown", tried: [["1": "snapshot", "2": "snapshot"]]),
       Fault(
         "書き込み側を受け継いだ孫を残して終わる", commit, "orphan",
@@ -333,12 +336,14 @@ private struct Fault {
       if fault == "unknown":
         print("begin 99", file=report)
         sys.exit(1)
-      if fault == "verbose": print("-\\n" * (1 << 17), file=report)
+      lines = {"verbose": 1 << 17, "excessive": 1 << 20}.get(fault, 0)
+      print("-\\n" * lines, file=report)
+      is_unreadable = lines > 0 or fault == "terminal"
       for terminal in screens:
         print("begin", terminal, file=report)
-        if fault in ("terminal", "verbose") and terminal == 1: continue
+        if is_unreadable and terminal == 1: continue
         print("end", terminal, file=report)
-      sys.exit(fault in ("terminal", "verbose"))
+      sys.exit(is_unreadable)
       """
     try script.write(to: file, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
