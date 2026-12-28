@@ -72,7 +72,6 @@ final class HostScreen {
   }
 
   func leave(completion: @escaping () -> Void) {
-    connection.onEvent = nil
     finishInput { [self] in
       // 映し終えたと答えずに閉じると、端末ホストは、画面が原因で落ちたとみなし、その画面を捨てる。
       lock.withLock {
