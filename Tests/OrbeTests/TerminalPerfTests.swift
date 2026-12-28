@@ -123,7 +123,7 @@ final class TerminalPerfTests: OrbeTestCase {
       }
     }
     let terminals = HostTerminals(paths, link: link)
-    terminals.start(stoppingRemainingHost: false)
+    terminals.start()
     pumpMain(
       until: { terminals.hostState == .connected }, timeout: HostProcess.timeout, "端末ホストにつながる")
     return (terminals, try XCTUnwrap(host))
