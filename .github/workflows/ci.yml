@@ -20,7 +20,7 @@ jobs:
       - name: lint (SwiftLint)
         run: mise exec -- swiftlint lint --strict --quiet
       - name: format (swift format)
-        run: mise exec -- swift format lint --strict --recursive Sources Tests Package.swift
+        run: mise exec -- swift format lint --strict --recursive Sources Tests Plugins Tools Package.swift
       - name: script tests (unittest)
         run: python3 -B -m unittest discover -s scripts -p 'test_*.py' -v
 

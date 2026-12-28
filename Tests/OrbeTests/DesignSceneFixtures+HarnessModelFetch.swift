@@ -7,6 +7,7 @@ final class StubHarnessModelProbeProvider: HarnessModelProbeProvider, @unchecked
   let outcomes = LockedBox<[HarnessAgentKind: HarnessModelProbeOutcome]>([:])
   let gates = LockedBox<[AsyncGate]>([])
   let calls = LockedBox<[(kind: HarnessAgentKind, command: String?)]>([])
+  let cliEfforts = LockedBox<[String: String]>([:])
 
   func fetchModels(
     for kind: HarnessAgentKind,
@@ -16,6 +17,13 @@ final class StubHarnessModelProbeProvider: HarnessModelProbeProvider, @unchecked
     let gate = gates.mutate { $0.isEmpty ? nil : $0.removeFirst() }
     if let gate, await !gate.wait() { return .failed("取得を取り消しました。") }
     return outcomes.get()[kind] ?? .unavailable("未対応です。")
+  }
+
+  func fetchCLIEffort(
+    _ query: HarnessCLIEffortQuery,
+    customAdapterCommand: String?
+  ) async -> String? {
+    cliEfforts.get()[query.model]
   }
 
   func signalImmediateStopAll() {}

@@ -160,6 +160,14 @@ struct HarnessBreadcrumbBar: View {
         .lineLimit(1)
         .fixedSize()
     }
+    if let effort = pair.effort {
+      Text(verbatim: "· \(effort)")
+        .font(Font.theme.harnessMeta)
+        .foregroundStyle(Color.theme.harnessTextSubtle)
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.leading, Theme.Layout.harnessModelPairGap)
+    }
   }
 
   @ViewBuilder

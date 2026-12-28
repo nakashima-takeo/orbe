@@ -4,6 +4,7 @@ struct HarnessStreamActions {
   var onRetryConnect: () -> Void = {}
   var onOpenAdapterSettings: (HarnessAgentKind?) -> Void = { _ in }
   var onOpenModelPalette: () -> Void = {}
+  var onOpenEffortPalette: () -> Void = {}
   var onOpenApprovalPolicyPalette: () -> Void = {}
   var onOpenSessionsPalette: () -> Void = {}
   var onOpenUsagePopover: () -> Void = {}

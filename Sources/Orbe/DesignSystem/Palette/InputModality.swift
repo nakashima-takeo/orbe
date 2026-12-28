@@ -24,6 +24,10 @@ struct ModalSelection<Value> {
   }
 
   mutating func restore(_ v: Value) { storage = v }
+
+  mutating func follow(from previous: Value, to next: Value) where Value: Equatable {
+    if storage == previous { storage = next }
+  }
 }
 
 struct MouseMovedDetector: NSViewRepresentable {

@@ -19,6 +19,9 @@ extension WindowController {
         usageStore: harnessRuntime.usageStore)
       wireHarnessDraftPersistence(body, composer: model.composer)
       model.fallbackPolicy = makeHarnessFallbackPolicyReader(for: tab)
+      model.efforts = HarnessDefaultEffortSource(runtime: harnessRuntime) { [weak model] in
+        model?.resolvedCwdPath() ?? ""
+      }
       model.focusCoordinator.allowsActiveFocus = { [weak self, weak tab] in
         guard let self, let tab else { return false }
         return self.exposedHarnessTab === tab
@@ -119,8 +122,11 @@ extension WindowController {
     }
     window.onKeyDown = { [weak self] event in
       guard let self else { return false }
-      if self.handleUpdateChangesKeyDown(event) { return true }
-      if self.handleHarnessStashPopoverKeyDown(event) { return true }
+      if self.handleUpdateChangesKeyDown(event) || self.handleOverlayKey(event)
+        || self.handleHarnessStashPopoverKeyDown(event)
+      {
+        return true
+      }
       guard self.activeHarnessOwnsKeyRouting else { return false }
       return self.activeTab?.harnessBody?.hostView.handleLocalKeyDown(event) ?? false
     }

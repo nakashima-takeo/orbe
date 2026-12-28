@@ -183,7 +183,7 @@ extension HarnessStreamEntryMapper {
     let summary = context.sessionsById[info.child]
     let safeModel = HarnessTextSanitizer.sanitizeOptionalTitle(
       info.model ?? currentModel(of: summary, ifKind: info.childKind))
-    let modelPair = HarnessModelPairParts.modelPair(kind: info.childKind, model: safeModel)
+    let modelPair = delegatedModelPair(of: summary, kind: info.childKind, model: safeModel)
     let main = HarnessTextSanitizer.sanitizeOptionalTitle(info.role) ?? info.child
     var noteParts: [HarnessDisplayText] = []
     if let group = info.group {
@@ -232,7 +232,7 @@ extension HarnessStreamEntryMapper {
     }
     noteParts.append(.key(.harnessLogNoteResumed))
     let model = currentModel(of: summary, ifKind: childKind)
-    let modelPair = HarnessModelPairParts.modelPair(kind: childKind, model: model)
+    let modelPair = delegatedModelPair(of: summary, kind: childKind, model: model)
     var body = BodyBuilder()
     if let roleSource = summary?.roleSource {
       body.appendDetailLine(roleLayerDetail(roleSource))
@@ -258,6 +258,13 @@ extension HarnessStreamEntryMapper {
   ) -> String? {
     guard let summary, summary.kind == kind else { return nil }
     return summary.model
+  }
+
+  private static func delegatedModelPair(
+    of summary: HarnessStreamSessionSummary?, kind: HarnessAgentKind, model: String?
+  ) -> HarnessModelPairParts {
+    let isCurrentPair = summary?.kind == kind && summary?.model == model
+    return .modelPair(kind: kind, model: model, effort: isCurrentPair ? summary?.effort : nil)
   }
 
   private struct ToolContentProjection {

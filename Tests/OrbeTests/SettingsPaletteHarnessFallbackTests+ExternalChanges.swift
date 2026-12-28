@@ -58,7 +58,9 @@ extension SettingsPaletteHarnessFallbackTests {
     let store = HarnessConfigStore.open()
     defer { store.close() }
     try store.setGlobalFallbackPriority([opus, gpt])
-    let context = makeContext(store: store)
+    let context = makeContext(
+      store: store,
+      modelProbeStore: HarnessModelProbeStore(provider: StubHarnessModelProbeProvider()))
     wirePolicySignals(store, context)
     let palette = open(context: context)
     let render = palette.render
@@ -69,7 +71,7 @@ extension SettingsPaletteHarnessFallbackTests {
     let gemini = HarnessFallbackCandidate(kind: .agy, model: "gemini", note: "調査")
 
     try store.setGlobalFallbackPriority([gemini])
-    XCTAssertFalse(render.onRight(), "右矢印は検索欄のカーソル移動に使用する")
+    XCTAssertFalse(render.onRight(), "任意 ID を追加する行からは effort の一覧を開かない")
     render.onActivate()
 
     XCTAssertEqual(render.query, "")

@@ -106,6 +106,7 @@ final class HarnessACPProbeExchange: @unchecked Sendable {
 
   static func run<T: Sendable>(
     command: HarnessAdapterCommand,
+    cwd: String = FileManager.default.temporaryDirectory.path,
     label: String,
     timeout: TimeInterval,
     stoppers: HarnessProbeStoppers,
@@ -118,7 +119,7 @@ final class HarnessACPProbeExchange: @unchecked Sendable {
         HarnessProcess.LaunchSpec(
           executable: command.executable,
           arguments: command.arguments,
-          cwd: FileManager.default.temporaryDirectory.path,
+          cwd: cwd,
           environment: command.environment,
           timing: .default),
         queue: queue)
@@ -163,13 +164,17 @@ final class HarnessACPProbeExchange: @unchecked Sendable {
     case failed
   }
 
-  func initialize() async -> Handshake {
+  func initialize(requestsModelEfforts: Bool = false) async -> Handshake {
+    var capabilities: [String: HarnessJSONValue] = [:]
+    if requestsModelEfforts {
+      capabilities["_meta"] = .object(["jetbrains": .object(["air": .object([:])])])
+    }
     let reply = await request(
       method: "initialize",
       params: [
         "protocolVersion": .int(1),
         "clientInfo": .object(["name": .string("orbe"), "version": .string("0.1.0")]),
-        "clientCapabilities": .object([:]),
+        "clientCapabilities": .object(capabilities),
       ])
     guard case .result(let info) = reply else { return .failed }
     guard info["protocolVersion"] == .int(1) else { return .unsupportedVersion }

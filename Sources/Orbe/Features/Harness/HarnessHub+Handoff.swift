@@ -245,6 +245,7 @@ extension HarnessHub {
       return committed
     }
     recordModelChoice(committed.choice, for: session.kind)
+    recordOpeningEffort(of: session)
     if attempt.fromKind == .claude { onQuotaModelHintsSourceChanged?() }
     recordAvailableCommands(of: session)
     notify(.contextUsageChanged(sessionId: session.id, usage: nil))

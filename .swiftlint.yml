@@ -1,6 +1,8 @@
 included:
   - Sources
   - Tests
+  - Plugins
+  - Tools
 excluded:
   - vendor
   - build
@@ -25,6 +27,15 @@ custom_rules:
     # `object` の後の `\s*` は swift format の折返し（100 桁超は `(` 直後で改行する）を許すため。
     regex: "Bundle\\.main\\.(?!bundleIdentifier\\b|infoDictionary\\b|object\\s*\\()"
     message: "同梱リソースの解決は BundledResources.root を通す（唯一の注入点）"
+    severity: error
+
+  design_tokens_location_seam:
+    name: "デザイントークンの定義場所"
+    included: ".*/Sources/.*\\.swift"
+    excluded: ".*/Sources/Orbe/DesignSystem/DesignTokens(?:\\+(?!(?:Glass|SwiftUI|HarnessTextMetrics)\\.swift$)[^/]+)?\\.swift$"
+    regex: "\\bextension\\s+(?:`?Orbe`?\\s*\\.\\s*)?`?Theme`?\\s*\\.\\s*`?(?:Color|Typography|Opacity|Space|Radius|Layout|Stroke|Motion)\\b`?"
+    match_kinds: [keyword, identifier, typeidentifier]
+    message: "Theme のトークンは Sources/Orbe/DesignSystem/ 内のカタログ対象の DesignTokens ファイルに定義してください。"
     severity: error
 
   editor_engine_composition_seam:
@@ -138,7 +149,7 @@ custom_rules:
 
   replacing_occurrences_seam:
     name: "文字列の固定置換は String.replacingLiteral 経由"
-    included: ".*/Sources/.*\\.swift"
+    included: ".*/(Sources|Tools|Plugins)/.*\\.swift"
     excluded: ".*/String\\+LiteralReplace\\.swift"
     # `replacingOccurrences` は options の省略や `.caseInsensitive` 単独指定で書記素クラスタ単位の照合となり、
     # 結合文字に隣接する記号の置換が抜ける。直接呼び出しを禁止し、`.literal` を固定した

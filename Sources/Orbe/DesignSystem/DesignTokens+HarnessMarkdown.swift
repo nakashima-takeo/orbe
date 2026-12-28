@@ -117,8 +117,6 @@ extension Theme.Layout {
 }
 
 extension ThemeColors {
-  var harnessMdInlineCodeBg: Color { Color(nsColor: Theme.Color.harnessMdInlineCodeBg) }
-  var harnessMdInlineCodeBorder: Color { Color(nsColor: Theme.Color.harnessMdInlineCodeBorder) }
   var harnessMdCodeBlockBg: Color { Color(nsColor: Theme.Color.harnessMdCodeBlockBg) }
   var harnessMdCodeBlockBorder: Color { Color(nsColor: Theme.Color.harnessMdCodeBlockBorder) }
   var harnessMdCodeHeaderBg: Color { Color(nsColor: Theme.Color.harnessMdCodeHeaderBg) }
@@ -126,7 +124,6 @@ extension ThemeColors {
   var harnessMdTableRowHover: Color { Color(nsColor: Theme.Color.harnessMdTableRowHover) }
   var harnessMdQuoteBar: Color { Color(nsColor: Theme.Color.harnessMdQuoteBar) }
   var harnessMdQuoteBg: Color { Color(nsColor: Theme.Color.harnessMdQuoteBg) }
-  var harnessMdLinkUnderline: Color { Color(nsColor: Theme.Color.harnessMdLinkUnderline) }
   var harnessMdCheckEmptyBg: Color { Color(nsColor: Theme.Color.harnessMdCheckEmptyBg) }
   var harnessMdCheckEmptyBorder: Color { Color(nsColor: Theme.Color.harnessMdCheckEmptyBorder) }
 }

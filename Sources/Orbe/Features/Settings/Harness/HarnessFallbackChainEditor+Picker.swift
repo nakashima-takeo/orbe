@@ -15,6 +15,7 @@ extension HarnessFallbackChainEditor {
     let l10n = host.localization
     palette.fieldVisible = true
     palette.fieldIsFilter = false
+    palette.rightArrowNeedsCaretAtEnd = true
     palette.placeholder = l10n.string(.settingsHarnessFallbackPickerPlaceholder)
     palette.breadcrumb = l10n.string(.settingsHarnessFallbackPickerCrumb)
     palette.headerPills = []
@@ -33,6 +34,8 @@ extension HarnessFallbackChainEditor {
         probeStatuses: context.modelProbeStore?.statusByKind ?? [:],
         canFetchModels: context.modelProbeStore != nil,
         policy: context.fallbackPolicy(conditions: conditions, adapterStatuses: nil),
+        defaultEffort: { [efforts] in efforts?.current(kind: $0.kind, model: $0.model) },
+        onOpenEfforts: { [weak self] in _ = self?.openEfforts(of: $0) },
         l10n: l10n))
     if let pickerError {
       result.kinds.insert(.info, at: 0)
@@ -46,6 +49,9 @@ extension HarnessFallbackChainEditor {
     switch pendingPickerSelection {
     case .initial: return HarnessFallbackPickerRows.initialSelection(result)
     case .firstEnabled: return result.items.firstIndex(where: \.enabled)
+    case .candidate(let key):
+      return result.kinds.firstIndex { $0.optionKey == key }
+        ?? HarnessFallbackPickerRows.initialSelection(result)
     case nil: return nil
     }
   }
@@ -103,7 +109,7 @@ extension HarnessFallbackChainEditor {
     let command = host.effectiveWorkspaceSettings[SettingKeys.harnessAdapterCommand(for: kind)]
     fetchTasks[kind] = Task { [weak self] in
       _ = await probeStore.fetchModelsAfterInstall(
-        for: kind, customAdapterCommand: .some(command), force: false)
+        for: kind, customAdapterCommand: .some(command), condition: .modelsMissing)
       guard let self else { return }
       self.fetchTasks[kind] = nil
       if self.isObserving { self.host.requestRebuild(refocus: false) }

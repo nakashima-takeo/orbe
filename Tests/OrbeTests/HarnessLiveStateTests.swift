@@ -18,11 +18,12 @@ final class HarnessLiveStateTests: OrbeTestCase {
   func testTurnMetaNonEmptyInvariantFlatJSONAndV2BackwardCompatibility() throws {
     XCTAssertNil(
       HarnessTurnMeta(kind: nil, model: nil, durationMs: nil),
-      "3 項目すべて nil なら空メタを作らず nil を返す")
+      "全項目が nil なら空メタを作らず nil を返す")
     let clamped = HarnessTurnMeta(kind: .claude, model: "claude-opus-4-6", durationMs: -50)
     XCTAssertEqual(clamped.durationMs, 0, "通常生成は負値を 0 にクランプする")
 
-    let full = HarnessTurnMeta(kind: .claude, model: "claude-opus-4-6", durationMs: 11_400)
+    let full = HarnessTurnMeta(
+      kind: .claude, model: "claude-opus-4-6", effort: "high", durationMs: 11_400)
     let fullEntry = HarnessEntry.outcome(
       .completed(waits: [], reportedTo: nil, held: false, meta: full))
     let encoder = JSONEncoder()
@@ -33,6 +34,7 @@ final class HarnessLiveStateTests: OrbeTestCase {
     XCTAssertNil(fullJSON["meta"], "ネストした meta キーを作らずフラットに書き出す")
     XCTAssertEqual(fullJSON["kind"] as? String, "claude")
     XCTAssertEqual(fullJSON["model"] as? String, "claude-opus-4-6")
+    XCTAssertEqual(fullJSON["effort"] as? String, "high")
     XCTAssertEqual(fullJSON["durationMs"] as? Int, 11_400)
     XCTAssertEqual(try JSONDecoder().decode(HarnessEntry.self, from: fullData), fullEntry)
 
@@ -44,6 +46,7 @@ final class HarnessLiveStateTests: OrbeTestCase {
       JSONSerialization.jsonObject(with: try encoder.encode(decodedLegacy)) as? [String: Any])
     XCTAssertNil(reencoded["kind"])
     XCTAssertNil(reencoded["model"])
+    XCTAssertNil(reencoded["effort"])
     XCTAssertNil(reencoded["durationMs"])
 
     let zeroPartialJSON =
