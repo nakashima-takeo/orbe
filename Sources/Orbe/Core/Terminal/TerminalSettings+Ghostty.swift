@@ -2,6 +2,35 @@ import Foundation
 import GhosttyKit
 import OrbeTerminalCore
 
+struct HostTerminalSettings: Equatable {
+  enum CloseConfirmation {
+    case never
+    case unlessAtPrompt
+    case always
+  }
+
+  let atLaunch: TerminalLaunchSettings
+  let whileRunning: TerminalSettings
+  let title: String?
+  let staysOpenAfterExit: Bool
+  let closeConfirmation: CloseConfirmation
+
+  init(_ config: ghostty_config_t, colorScheme: TerminalSettings.ColorScheme) {
+    atLaunch = TerminalLaunchSettings(config)
+    whileRunning = TerminalSettings(config, colorScheme: colorScheme)
+    let reader = ConfigReader(config)
+    let noTitle: UnsafePointer<CChar>? = nil
+    title = reader.value("title", noTitle)?.map { String(cString: $0) }
+    staysOpenAfterExit = reader.required("wait-after-command", false)
+    closeConfirmation =
+      switch reader.name("confirm-close-surface") {
+      case "false": .never
+      case "always": .always
+      default: .unlessAtPrompt
+      }
+  }
+}
+
 extension TerminalLaunchSettings {
   init(_ config: ghostty_config_t) {
     let config = ConfigReader(config)

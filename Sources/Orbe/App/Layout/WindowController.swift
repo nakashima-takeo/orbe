@@ -11,7 +11,9 @@ final class WindowController: NSObject, NSWindowDelegate {
   let tabIds: TabIdSequence
   let harnessRuntime: HarnessRuntime
   let harnessResumeConnector: HarnessResumeConnector?
-  let makeTerminal: () -> any TabTerminal
+  let terminals: any TabTerminals
+  var onFirstListed: (() -> Void)?
+  var closedWhileListing: Set<Int> = []
   weak var pendingAdapterRetryTab: WorkspaceTab?
   weak var lastExposedHarnessTab: WorkspaceTab?
   weak var shownHomeStream: HarnessStreamModel?
@@ -70,11 +72,11 @@ final class WindowController: NSObject, NSWindowDelegate {
 
   init(
     window: OrbeWindow = OrbeWindow(), harnessResumeConnector: HarnessResumeConnector? = nil,
-    makeTerminal: @escaping () -> any TabTerminal = { SurfaceTerminal() }
+    terminals: any TabTerminals = TabTerminalsFactory.make()
   ) {
     self.window = window
     self.harnessResumeConnector = harnessResumeConnector
-    self.makeTerminal = makeTerminal
+    self.terminals = terminals
     let persistedOutcome = WorkspacePersistence.loadOutcome()
     tabIds = TabIdSequence(
       file: WorkspacePersistence.fileURL?.deletingLastPathComponent()
@@ -92,9 +94,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     store = SessionStore()
     optionHold = OptionHoldMonitor(window: window)
     super.init()
-    wireOptionHold()
-    wireHarnessWindowEvents()
-    wireHarnessRuntime()
+    wireComponents()
 
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
@@ -181,6 +181,13 @@ final class WindowController: NSObject, NSWindowDelegate {
     }
   }
 
+  private func wireComponents() {
+    wireOptionHold()
+    wireHarnessWindowEvents()
+    wireHarnessRuntime()
+    wireTerminals()
+  }
+
   private func wireOptionHold() {
     optionHold.windowAllows = { [weak self] in self?.allowsPeek ?? false }
     optionHold.onChange = { [weak self] in self?.optionHoldDidChange() }
@@ -199,13 +206,16 @@ final class WindowController: NSObject, NSWindowDelegate {
     switch tab.body {
     case .terminal(let body):
       body.onPwdChange = { [weak self, weak tab] in self?.tabDidReportPwd(tab) }
-      body.onAgentStateChange = { [weak self] in
-        self?.consumeVisibleTabDone()
-        self?.refreshChrome()
+      body.onAgentStateChange = { [weak self, weak tab] in
+        guard let self, let tab else { return }
+        keep(tab)
+        consumeVisibleTabDone()
+        refreshChrome()
       }
       body.onIdentityTransition = { [weak self, weak tab] transition in
         guard let self, let tab else { return }
         self.recordSessionEvent(transition, of: tab)
+        self.scheduleSave()
       }
     case .harness(let body):
       wireHarnessBody(body, for: tab)

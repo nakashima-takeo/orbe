@@ -1,3 +1,4 @@
+import Foundation
 import OrbeTerminalCore
 
 public enum HostMessage: Equatable, Sendable {
@@ -13,7 +14,12 @@ public enum HostMessage: Equatable, Sendable {
   case workingDirectory(String)
   case passwordInput(Bool)
   case exited(ShellExit)
+  case text([UInt8])
+  case textEnd
+  case listedTerminal(RunningTerminal)
+  case terminalListEnd
   case swapRefused(reason: String)
+  case atPrompt(Bool)
 }
 
 public enum Refusal: Error, Equatable, Sendable {
@@ -27,20 +33,37 @@ public struct TerminalState: Equatable, Sendable {
   public var title: String?
   public var workingDirectory: String
   public var isReadingPassword: Bool
+  public var isAtPrompt: Bool
   public var snapshotFollows: Bool
 
   public init(
-    title: String?, workingDirectory: String, isReadingPassword: Bool, snapshotFollows: Bool
+    title: String?, workingDirectory: String, isReadingPassword: Bool, isAtPrompt: Bool,
+    snapshotFollows: Bool
   ) {
     self.title = title
     self.workingDirectory = workingDirectory
     self.isReadingPassword = isReadingPassword
+    self.isAtPrompt = isAtPrompt
     self.snapshotFollows = snapshotFollows
   }
 }
 
+public struct RunningTerminal: Equatable, Sendable {
+  public var id: TerminalID
+  public var title: String?
+  public var workingDirectory: String
+  public var kept: Data?
+
+  public init(id: TerminalID, title: String?, workingDirectory: String, kept: Data?) {
+    self.id = id
+    self.title = title
+    self.workingDirectory = workingDirectory
+    self.kept = kept
+  }
+}
+
 extension HostMessage {
-  // 141 は文字の読み取り、142 は動いている端末の一覧に割り当て済み。
+  // 143 は、返事の無い種別 13 に対応する番号なので使わない。
   private enum Kind: UInt8 {
     case hello = 129
     case unsupported = 130
@@ -54,7 +77,10 @@ extension HostMessage {
     case workingDirectory = 138
     case passwordInput = 139
     case exited = 140
+    case text = 141
+    case listedTerminal = 142
     case swapRefused = 144
+    case atPrompt = 145
   }
 
   public var frames: [Frame] {
@@ -74,7 +100,13 @@ extension HostMessage {
     case .passwordInput(let isReading):
       [Self.frame(.passwordInput, WirePasswordInput(passwordInput: isReading))]
     case .exited(let exit): [Self.frame(.exited, WireExit(value: exit))]
+    case .text(let bytes): Frame.chunks(kind: Kind.text.rawValue, bytes)
+    case .textEnd: [Frame(kind: Kind.text.rawValue, payload: [])]
+    case .listedTerminal(let terminal):
+      [Self.frame(.listedTerminal, WireRunningTerminal(value: terminal))]
+    case .terminalListEnd: [Frame(kind: Kind.listedTerminal.rawValue, payload: [])]
     case .swapRefused(let reason): [Self.frame(.swapRefused, WireSwapRefusal(reason: reason))]
+    case .atPrompt(let isAtPrompt): [Self.frame(.atPrompt, WirePrompt(atPrompt: isAtPrompt))]
     }
   }
 
@@ -105,7 +137,13 @@ extension HostMessage {
       case .passwordInput:
         content(WirePasswordInput.self).map { .passwordInput($0.passwordInput) }
       case .exited: content(WireExit.self).map { .exited($0.value) }
+      case .text: frame.payload.isEmpty ? .textEnd : .text(frame.payload)
+      case .listedTerminal:
+        frame.payload.isEmpty
+          ? .terminalListEnd
+          : content(WireRunningTerminal.self).map { .listedTerminal($0.value) }
       case .swapRefused: content(WireSwapRefusal.self).map { .swapRefused(reason: $0.reason) }
+      case .atPrompt: content(WirePrompt.self).map { .atPrompt($0.atPrompt) }
       case nil: nil
       }
     guard let message else { return nil }

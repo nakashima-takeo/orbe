@@ -1,3 +1,6 @@
+import Foundation
+import OrbeTerminalWire
+
 struct TerminalLaunch {
   let cwd: String
   var command: String?
@@ -10,14 +13,51 @@ enum TerminalEvent {
   case closeRequested
 }
 
+enum TerminalStatus: Equatable {
+  enum HostLaunchFailure: Equatable {
+    case notBundled
+    case rejected(reason: String)
+    case endsAtLaunch(stateDirectory: URL)
+  }
+
+  enum LaunchFailure: Equatable {
+    case rejected(reason: String)
+    case unreadableInput
+  }
+
+  case available
+  case preparing
+  case notResponding(hasRunningShells: Bool)
+  case hostStopped
+  case hostLaunchFailed(HostLaunchFailure)
+  case launchFailed(LaunchFailure)
+  case disconnected
+  case lost
+}
+
 protocol TabTerminal: AnyObject {
   var onEvent: ((TerminalEvent) -> Void)? { get set }
+  var onStatusChange: (() -> Void)? { get set }
+  var status: TerminalStatus { get }
   var acceptsInput: Bool { get }
 
   func start(_ launch: TerminalLaunch)
+  func reconnect(to terminal: RunningTerminal)
+  func keep(_ value: Data)
   func paste(_ text: String)
   func press(_ key: SurfaceKeyInput)
   func readText(scrollback: Bool, completion: @escaping (String) -> Void)
   func makeSurface(in view: SurfaceView) -> GhosttySurface?
+  func recover()
   func close()
+}
+
+protocol TabTerminals: AnyObject {
+  var isListing: Bool { get }
+  var onListed: (([RunningTerminal]) -> Void)? { get set }
+  var onLost: ((_ showsNotice: Bool) -> Void)? { get set }
+  var needsConfirmQuit: Bool { get }
+
+  func makeTerminal(for tabId: Int) -> any TabTerminal
+  @MainActor func stopAll() async
 }

@@ -1,0 +1,135 @@
+import AppKit
+import OrbeTerminalWire
+
+struct KeptTab: Encodable, Equatable {
+  private enum CodingKeys: String, CodingKey {
+    case tabId = "tab"
+    case workspaceId = "workspace"
+    case openedByJob, agent, report
+  }
+
+  var tabId: Int?
+  var workspaceId: UUID?
+  var openedByJob: Bool?
+  var agent: AgentSession?
+  var report: AgentReport?
+
+  var agentSlot: AgentSlot { agent.map { .live(session: $0, report: report) } ?? AgentSlot.none }
+
+  func encoded(within limit: Int = ScreenMessage.keptLimit) throws -> Data {
+    let data = try JSONEncoder().encode(self)
+    guard data.count > limit, let message = report?.message, !message.text.isEmpty else {
+      return data
+    }
+    var shortened = self
+    shortened.report?.message = AgentMessage(
+      text: String(message.text.prefix(message.text.count / 2)), source: message.source)
+    return try shortened.encoded(within: limit)
+  }
+}
+
+extension KeptTab {
+  init(_ data: Data?) {
+    self = data.flatMap { try? JSONDecoder().decode(Self.self, from: $0) } ?? KeptTab()
+  }
+}
+
+extension KeptTab: Decodable {
+  init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    tabId = (try? values.decode(Int.self, forKey: .tabId))
+      .flatMap { TabIdSequence.validIds.contains($0) ? $0 : nil }
+    workspaceId = try? values.decode(UUID.self, forKey: .workspaceId)
+    openedByJob = try? values.decode(Bool.self, forKey: .openedByJob)
+    agent = try? values.decode(AgentSession.self, forKey: .agent)
+    report = try? values.decode(AgentReport.self, forKey: .report)
+  }
+}
+
+extension WindowController {
+  func whenListed(_ body: @escaping () -> Void) {
+    if terminals.isListing { onFirstListed = body } else { body() }
+  }
+
+  func reconcile(with running: [RunningTerminal]) {
+    guard !isTerminatingHarness else { return }
+    let listed = running.map { (terminal: $0, kept: KeptTab($0.kept)) }
+    tabIds.skip(past: listed.map(\.terminal.id.rawValue) + listed.compactMap(\.kept.tabId))
+    let selected = current.selectedTab
+    for (terminal, kept) in listed { reconnect(to: terminal, keptAs: kept) }
+    closedWhileListing = []
+    startWaitingTabs()
+    if current.selectedTab === selected {
+      refreshChrome()
+      scheduleHiddenMounts(for: current)
+    } else {
+      renderSelection()
+    }
+    let onFirstListed = onFirstListed
+    self.onFirstListed = nil
+    onFirstListed?()
+  }
+
+  func keep(_ tab: WorkspaceTab) {
+    guard tab.activated, let body = tab.terminalBody, let index = store.workspaceIndex(of: tab)
+    else { return }
+    var kept = KeptTab(
+      tabId: tab.id, workspaceId: workspaces[index].id, openedByJob: tab.isJobTab ? true : nil)
+    if case .live(let session, let report) = body.agentSlot {
+      (kept.agent, kept.report) = (session, report)
+    }
+    do { body.terminal.keep(try kept.encoded()) } catch {
+      NSLog("%@", "[terminal] failed to encode the state of tab \(tab.id): \(error)")
+    }
+  }
+
+  func closeTerminals(of tabs: [WorkspaceTab]) {
+    for tab in tabs {
+      guard let terminal = tab.terminalBody?.terminal else { continue }
+      if terminals.isListing { closedWhileListing.insert(tab.id) }
+      terminal.close()
+    }
+  }
+
+  private func reconnect(to running: RunningTerminal, keptAs kept: KeptTab) {
+    let id = kept.tabId ?? running.id.rawValue
+    if closedWhileListing.contains(id) { return stop(running, id: id) }
+    let holder = store.allTabs().map(\.tab).first { $0.id == id }
+    let tab: WorkspaceTab
+    if let holder, holder.isTerminal, !holder.activated {
+      tab = holder
+    } else {
+      let isFree = holder == nil && TabIdSequence.validIds.contains(id)
+      tab = addTab(for: running, keptAs: kept, id: isFree ? id : tabIds.next())
+    }
+    tab.reconnect(to: running, agent: kept.agentSlot)
+    keep(tab)
+    scheduleSave()
+  }
+
+  private func stop(_ running: RunningTerminal, id: Int) {
+    let terminal = terminals.makeTerminal(for: id)
+    terminal.reconnect(to: running)
+    terminal.close()
+  }
+
+  private func addTab(
+    for running: RunningTerminal, keptAs kept: KeptTab, id: Int
+  ) -> WorkspaceTab {
+    let index = workspaces.firstIndex { $0.id == kept.workspaceId } ?? activeWorkspace
+    let state = TabState(
+      cwd: running.workingDirectory, agent: nil, openedByJob: kept.openedByJob ?? false,
+      explicitTitle: nil)
+    let ws = workspaces[index]
+    let tab = makeTab(id: id, from: state, group: group(for: state.cwd, in: ws), in: ws)
+    _ = store.insertTabUnselected(tab, intoWorkspaceAt: index)
+    return tab
+  }
+
+  private func startWaitingTabs() {
+    for ref in store.allTabs()
+    where ref.tab.isTerminal && ref.tab.tabFace != nil && !ref.tab.activated {
+      wakeTab(ref.tab, in: workspaces[ref.workspaceIndex])
+    }
+  }
+}

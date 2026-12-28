@@ -24,6 +24,10 @@ final class JobRunner {
 
   var phase = Phase.preparing
   var isQuitting = false
+  var isAwaitingTabs = false {
+    didSet { if oldValue, !isAwaitingTabs { tick() } }
+  }
+  var startsWork: Bool { !isQuitting && !isAwaitingTabs }
   var readyWaiters: [() -> Void] = []
   var idleWaiters: [() -> Void] = []
 
@@ -159,7 +163,7 @@ extension JobRunner {
     var next = changed
     var changes = changes
     var started: [StepAddress] = []
-    if !isQuitting {
+    if startsWork {
       let capacities = Dictionary(
         uniqueKeysWithValues: try store.resources().map { ($0.name, $0.capacity) })
       started = next.startReady(capacities: capacities, now: now())
@@ -244,7 +248,7 @@ extension JobRunner {
     syncActivity()
     timer?.cancel()
     timer = nil
-    guard phase == .ready, !isUnsaved, !isQuitting else { return }
+    guard phase == .ready, !isUnsaved, startsWork else { return }
     let time = currentTime()
     let launch = cancelLaunchRetry == nil ? nextLaunch(after: time) : nil
     let deadlines = [runs.nextWaitDeadline, launch, activityStart(after: time)]

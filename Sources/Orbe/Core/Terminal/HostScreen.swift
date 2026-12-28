@@ -4,16 +4,26 @@ import OrbeTerminalCore
 import OrbeTerminalWire
 
 final class HostScreen {
+  private enum Stage {
+    case awaitingAttach
+    case awaitingSize
+    case requested
+    case stopped
+  }
+
   let connection: HostTerminalConnection
-  private let arguments: [[UInt8]]
+  var onRestore: (() -> Void)?
   private let staysOpenAfterExit: Bool
   private var surface: GhosttySurface?
   private var snapshot: [UInt8] = []
   private var isReadingPassword = false
   private let lock = NSLock()
+  private var arguments: [[UInt8]]
+  private var stage = Stage.awaitingAttach
+  private var awaitsSize = true
   private var size: TerminalSize?
-  private var awaitsSize = false
   private var hasResizedSinceRequest = false
+  private var acceptsInput = true
 
   init(
     _ connection: HostTerminalConnection, arguments: [[UInt8]], staysOpenAfterExit: Bool
@@ -23,12 +33,18 @@ final class HostScreen {
     self.staysOpenAfterExit = staysOpenAfterExit
   }
 
-  func start(_ surface: GhosttySurface) {
+  func start(_ surface: GhosttySurface, awaitsSize: Bool = true) {
     self.surface = surface
+    lock.withLock { self.awaitsSize = awaitsSize }
     connection.startScreen { [self] in receive($0) }
-    lock.withLock {
-      if size == nil { awaitsSize = true } else { requestScreen() }
-    }
+  }
+
+  func setArguments(_ arguments: [[UInt8]]) { lock.withLock { self.arguments = arguments } }
+  func setAcceptsInput(_ accepts: Bool) { lock.withLock { acceptsInput = accepts } }
+
+  // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
+  func write(_ input: [UInt8]) {
+    if lock.withLock({ acceptsInput }) { connection.write(input) }
   }
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
@@ -36,21 +52,30 @@ final class HostScreen {
     lock.withLock {
       self.size = size
       hasResizedSinceRequest = true
-      connection.resize(size)
-      if awaitsSize {
-        awaitsSize = false
-        requestScreen()
+      switch stage {
+      case .awaitingSize: requestScreen()
+      case .requested: connection.resize(size)
+      case .awaitingAttach, .stopped: break
       }
     }
   }
 
   func stop() {
-    lock.withLock { awaitsSize = false }
+    lock.withLock { stage = .stopped }
     // surface の破棄は main で行う。受け取りが止まるのを main で待つと、main の処理を待っている surface とデッドロックする。
     connection.stopScreen { [self] in surface = nil }
   }
 
+  // 起動の応答より前の大きさは伝えない。伝えると、シェルが起動した直後に、古い大きさで描き直す。
+  private func requestFirstScreen() {
+    lock.withLock {
+      guard stage != .stopped else { return }
+      if size == nil, awaitsSize { stage = .awaitingSize } else { requestScreen() }
+    }
+  }
+
   private func requestScreen(as encoding: ScreenEncoding? = nil) {
+    stage = .requested
     hasResizedSinceRequest = false
     connection.requestScreen(size: size, as: encoding)
   }
@@ -63,7 +88,11 @@ final class HostScreen {
       isReadingPassword = state.isReadingPassword
     case .snapshot(let bytes): snapshot += bytes
     case .screenEnd:
-      if snapshot.isEmpty { requestAgainIfResized() } else { restore(surface) }
+      if snapshot.isEmpty ? isShownInItsSize() : restore(surface) {
+        DispatchQueue.main.async { [weak self] in self?.onRestore?() }
+      } else {
+        requestScreenAgain()
+      }
       // VT 形式の書き出しの先頭にある端末の初期化は、surface のこの状態も消す。
       ghostty_surface_set_password_input(surface, isReadingPassword)
     case .output(let bytes):
@@ -73,28 +102,37 @@ final class HostScreen {
       }
     case .passwordInput(let isReading): ghostty_surface_set_password_input(surface, isReading)
     case .exited(let exit): finish(surface, with: exit)
-    case .hello, .unsupported, .attached, .refused, .title, .workingDirectory, .swapRefused: break
+    case .attached: requestFirstScreen()
+    case .hello, .unsupported, .refused, .title, .workingDirectory, .text, .textEnd,
+      .listedTerminal, .terminalListEnd, .swapRefused, .atPrompt:
+      break
     }
   }
 
-  private func restore(_ surface: ghostty_surface_t) {
-    let isRestored = snapshot.withUnsafeBytes {
+  private func restore(_ surface: ghostty_surface_t) -> Bool {
+    defer { snapshot = [] }
+    return snapshot.withUnsafeBytes {
       ghostty_surface_restore_snapshot(
         surface, $0.bindMemory(to: CChar.self).baseAddress, UInt($0.count))
     }
-    snapshot = []
-    if !isRestored { lock.withLock { requestScreen(as: .vt) } }
   }
 
   // VT 形式の書き出しは、端末ホストと違う大きさの surface が読むと、行とカーソルの位置がずれる。
-  private func requestAgainIfResized() {
+  private func isShownInItsSize() -> Bool {
     lock.withLock {
-      if hasResizedSinceRequest { requestScreen(as: .vt) }
+      if stage == .requested, size == nil { stage = .awaitingSize }
+      return !hasResizedSinceRequest
+    }
+  }
+
+  private func requestScreenAgain() {
+    lock.withLock {
+      if stage == .requested { requestScreen(as: .vt) }
     }
   }
 
   private func finish(_ surface: ghostty_surface_t, with exit: ShellExit) {
-    let copies = arguments.map { argument in
+    let copies = lock.withLock { arguments }.map { argument in
       (argument + [0]).withUnsafeBytes { strdup($0.bindMemory(to: CChar.self).baseAddress!) }
     }
     defer { copies.forEach { free($0) } }

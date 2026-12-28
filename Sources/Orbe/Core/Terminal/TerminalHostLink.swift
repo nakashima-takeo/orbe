@@ -6,8 +6,13 @@ import OrbeTerminalWire
 final class TerminalHostLink {
   enum ConnectFailure: Error {
     case notBundled
-    case launchFailed((any Error)?)
-    case notResponding
+    case launchRejected(any Error)
+    case exitedAtLaunch
+  }
+
+  enum HostEnd {
+    case quit
+    case crashed
   }
 
   typealias Launch = @MainActor (_ arguments: [String]) async throws(ConnectFailure) -> pid_t
@@ -18,20 +23,26 @@ final class TerminalHostLink {
     case failed(ConnectFailure)
   }
 
-  private static let connectLimit = Duration.seconds(10)
+  private static let answerLimit = Duration.seconds(10)
   private static let retryInterval = Duration.milliseconds(10)
   private static let launchLimit = 3
   private static let stopLimit = Duration.seconds(7)
 
-  var onLost: (() -> Void)?
+  var onUnresponsiveChange: ((_ isUnresponsive: Bool) -> Void)?
+  var onLost: ((HostEnd) -> Void)?
 
   private let paths: TerminalHostPaths
   private let executable: URL?
   private let swapLimit: Duration
   private let launch: Launch
   private var connection: HostConnection?
-  private var connecting: Task<Void, any Error>?
+  private var connecting: Task<[RunningTerminal], any Error>?
+  private var stopping: Task<Void, Never>?
   private var launchedHost: LaunchedHost?
+  private var responseLimit: Task<Void, any Error>?
+  private var isUnresponsive = false {
+    didSet { if isUnresponsive != oldValue { onUnresponsiveChange?(isUnresponsive) } }
+  }
 
   init(
     _ paths: TerminalHostPaths, executable: URL? = nil, swapLimit: Duration = .seconds(60),
@@ -53,23 +64,40 @@ final class TerminalHostLink {
     }
   }
 
-  func connect() async throws {
-    guard connection == nil else { return }
+  var isWaitingForRemainingHost: Bool { connecting != nil && launchedHost == nil }
+
+  @discardableResult
+  func connect() async throws -> [RunningTerminal] {
+    while let stopping { await stopping.value }
     let connecting =
       connecting
       ?? Task {
         defer { self.connecting = nil }
-        try await establish()
+        return try await establish()
       }
     self.connecting = connecting
-    try await connecting.value
+    return try await connecting.value
   }
 
   func stopHost() async {
-    connecting?.cancel()
-    _ = await connecting?.result
-    guard let connection = connection ?? HostConnection(to: paths.socket) else { return }
-    self.connection = nil
+    if stopping == nil {
+      connecting?.cancel()
+      let connection = connection
+      self.connection = nil
+      stopping = Task {
+        defer { stopping = nil }
+        _ = await connecting?.result
+        if let connection = connection ?? HostConnection(to: paths.socket) {
+          await stopHost(on: connection)
+        } else {
+          await killLaunchedHost()
+        }
+      }
+    }
+    await stopping?.value
+  }
+
+  private func stopHost(on connection: HostConnection) async {
     connection.send(.stopHost)
     let limit = Task {
       try await Task.sleep(for: Self.stopLimit, clock: .suspending)
@@ -79,16 +107,52 @@ final class TerminalHostLink {
     limit.cancel()
   }
 
-  private func establish() async throws {
-    let connection = try await reachHost()
-    guard let executable, !isRunning(executable, on: connection) else { return adopt(connection) }
-    let deadline = SuspendingClock.now + swapLimit
-    connection.send(.swapHost(executable: executable.path))
-    await connection.wait(for: \.hasSwapAnswer, until: deadline)
+  private func killLaunchedHost() async {
+    guard case .running(let host) = launchedHost else { return }
+    kill(host.handle, SIGKILL)
+    while case .running = launchedHost {
+      try? await Task.sleep(for: Self.retryInterval, clock: .suspending)
+    }
+  }
+
+  private func establish() async throws -> [RunningTerminal] {
+    defer { endResponseLimit() }
+    if let connection, let terminals = try await runningTerminals(on: connection) {
+      return terminals
+    }
+    if case .failed = launchedHost { launchedHost = nil }
+    var launches = 0
+    var connection = try await reachCurrentHost(launches: &launches)
+    while true {
+      if let terminals = try await runningTerminals(on: connection) {
+        adopt(connection)
+        return terminals
+      }
+      try await Task.sleep(for: Self.retryInterval, clock: .suspending)
+      connection = try await reachHost(launches: &launches)
+    }
+  }
+
+  private func runningTerminals(
+    on connection: HostConnection
+  ) async throws -> [RunningTerminal]? {
+    connection.requestTerminals()
+    startResponseLimit(Self.answerLimit)
+    await connection.wait(for: \.hasTerminalList)
+    endResponseLimit()
     try Task.checkCancellation()
-    if !connection.isClosed { return adopt(connection) }
-    guard SuspendingClock.now < deadline else { throw ConnectFailure.notResponding }
-    adopt(try await reachHost())
+    return connection.isClosed ? nil : connection.terminals
+  }
+
+  private func reachCurrentHost(launches: inout Int) async throws -> HostConnection {
+    let connection = try await reachHost(launches: &launches)
+    guard let executable, !isRunning(executable, on: connection) else { return connection }
+    connection.send(.swapHost(executable: executable.path))
+    startResponseLimit(swapLimit)
+    await connection.wait(for: \.hasSwapAnswer)
+    endResponseLimit()
+    try Task.checkCancellation()
+    return connection.isClosed ? try await reachHost(launches: &launches) : connection
   }
 
   private func isRunning(_ executable: URL, on connection: HostConnection) -> Bool {
@@ -96,31 +160,44 @@ final class TerminalHostLink {
     return running == ExecutableIdentity.of(executable)
   }
 
-  private func reachHost() async throws -> HostConnection {
-    let deadline = SuspendingClock.now + Self.connectLimit
-    var launches = 0
-    if case .failed = launchedHost { launchedHost = nil }
+  private func reachHost(launches: inout Int) async throws -> HostConnection {
     while true {
       if let connection = HostConnection(to: paths.socket) {
-        await connection.wait(for: \.hasGreeted, until: deadline)
-        if connection.hasGreeted, !connection.isClosed, !Task.isCancelled { return connection }
+        startResponseLimit(Self.answerLimit)
+        await connection.wait(for: \.hasGreeted)
+        if connection.hasGreeted, !connection.isClosed, !Task.isCancelled {
+          endResponseLimit()
+          return connection
+        }
       }
       try Task.checkCancellation()
-      guard SuspendingClock.now < deadline else { throw timeoutFailure }
       switch launchedHost {
       case nil:
-        guard launches < Self.launchLimit else { throw ConnectFailure.launchFailed(nil) }
+        endResponseLimit()
+        guard launches < Self.launchLimit else { throw ConnectFailure.exitedAtLaunch }
         launches += 1
         launchHost()
       case .failed(let failure): throw failure
-      case .launching, .running: break
+      case .launching: endResponseLimit()
+      case .running: startResponseLimit(Self.answerLimit)
       }
       try await Task.sleep(for: Self.retryInterval, clock: .suspending)
     }
   }
 
-  private var timeoutFailure: ConnectFailure {
-    if case .launching = launchedHost { .launchFailed(nil) } else { .notResponding }
+  private func startResponseLimit(_ limit: Duration) {
+    guard responseLimit == nil else { return }
+    responseLimit = Task {
+      try await Task.sleep(for: limit, clock: .suspending)
+      try Task.checkCancellation()
+      isUnresponsive = true
+    }
+  }
+
+  private func endResponseLimit() {
+    responseLimit?.cancel()
+    responseLimit = nil
+    isUnresponsive = false
   }
 
   private func adopt(_ connection: HostConnection) {
@@ -128,7 +205,7 @@ final class TerminalHostLink {
     connection.onClose = { [weak self, weak connection] in
       guard let self, self.connection === connection else { return }
       self.connection = nil
-      onLost?()
+      onLost?(access(paths.socket, F_OK) == 0 ? .crashed : .quit)
     }
   }
 
@@ -173,7 +250,7 @@ final class TerminalHostLink {
       return try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
         .processIdentifier
     } catch {
-      throw .launchFailed(error)
+      throw .launchRejected(error)
     }
   }
 }
@@ -182,6 +259,8 @@ final class TerminalHostLink {
 private final class HostConnection {
   private(set) var hasGreeted = false
   private(set) var hasSwapAnswer = false
+  private(set) var hasTerminalList = false
+  private(set) var terminals: [RunningTerminal] = []
   private(set) var executable: String?
   private(set) var isClosed = false
   var onClose: (() -> Void)?
@@ -207,19 +286,18 @@ private final class HostConnection {
     connection.send(message.frames)
   }
 
-  func wait(
-    for answer: KeyPath<HostConnection, Bool>, until deadline: SuspendingClock.Instant
-  ) async {
-    let limit = Task {
-      try await Task.sleep(until: deadline, clock: .suspending)
-      if !self[keyPath: answer] { connection.close() }
-    }
+  func requestTerminals() {
+    hasTerminalList = false
+    terminals = []
+    send(.listTerminals)
+  }
+
+  func wait(for answer: KeyPath<HostConnection, Bool>) async {
     await withTaskCancellationHandler {
       while !self[keyPath: answer], !isClosed { await nextChange() }
     } onCancel: { [connection] in
       connection.close()
     }
-    limit.cancel()
   }
 
   func waitUntilClosed() async {
@@ -244,6 +322,8 @@ private final class HostConnection {
     case .swapRefused(let reason):
       hasSwapAnswer = true
       NSLog("%@", "[terminal] terminal host not swapped: \(reason)")
+    case .listedTerminal(let terminal): terminals.append(terminal)
+    case .terminalListEnd: hasTerminalList = true
     default: return
     }
     notifyWaiters()

@@ -6,7 +6,7 @@ import XCTest
 @testable import Orbe
 
 extension HostedTerminalTests {
-  func testAShellSeesTheSameSurroundingsAsInATab() throws {
+  func testAShellSeesTheSameSurroundingsAsOneLaunchedByGhostty() throws {
     let hostOnlyVariable = "ORBE_TEST_HOST_ONLY"
     let randomPerSurface = "GHOSTTY_SURFACE_ID"
     try useUserConfig("input = raw:typed at launch\\n\n")
@@ -15,31 +15,31 @@ extension HostedTerminalTests {
     let pair = try openProbes(in: folder, readsLaunchInput: true) {
       TestEnvironment.set([hostOnlyVariable: "1"])
     }
-    let tab = try pair.tabProbe.surroundings()
+    let ghostty = try pair.ghosttyProbe.surroundings()
     let host = try pair.hostProbe.surroundings()
 
-    let names = Set(tab.environment.keys).union(host.environment.keys)
+    let names = Set(ghostty.environment.keys).union(host.environment.keys)
     XCTAssertTrue(names.isSuperset(of: ["ORBE_TAB", "ZDOTDIR"]), "前提: タブに渡す環境変数が入っている")
     XCTAssertEqual(
-      names.filter { tab.environment[$0] != host.environment[$0] }
+      names.filter { ghostty.environment[$0] != host.environment[$0] }
         .filter { $0 != randomPerSurface }.sorted(),
       [], "値か有無が違う環境変数の名前")
     XCTAssertTrue(host.folder.hasSuffix("/作業 100% #1?"), host.folder)
-    XCTAssertEqual(host.folder, tab.folder)
+    XCTAssertEqual(host.folder, ghostty.folder)
     XCTAssertEqual(host.launchInput, "typed at launch\n")
-    XCTAssertEqual(host.launchInput, tab.launchInput)
-    XCTAssertTrue(tab.ownsTerminal && host.ownsTerminal, "制御端末を持ち、フォアグラウンドで動く")
-    XCTAssertEqual(host.terminalModes, tab.terminalModes)
-    XCTAssertEqual(host.openFiles, tab.openFiles)
-    XCTAssertEqual(host.ignoredSignals, tab.ignoredSignals)
-    XCTAssertEqual(host.blockedSignals, tab.blockedSignals)
+    XCTAssertEqual(host.launchInput, ghostty.launchInput)
+    XCTAssertTrue(ghostty.ownsTerminal && host.ownsTerminal, "制御端末を持ち、フォアグラウンドで動く")
+    XCTAssertEqual(host.terminalModes, ghostty.terminalModes)
+    XCTAssertEqual(host.openFiles, ghostty.openFiles)
+    XCTAssertEqual(host.ignoredSignals, ghostty.ignoredSignals)
+    XCTAssertEqual(host.blockedSignals, ghostty.blockedSignals)
   }
 
-  func testOutputLeavesTheSameScreenTitleAndFolderAsInATab() throws {
+  func testOutputLeavesTheSameScreenTitleAndFolderAsInGhostty() throws {
     try useUserConfig("scrollback-limit-lines = 100\n")
     let initialFolder = try folderWithEscapedCharacters()
     let pair = try openProbes(in: initialFolder)
-    let columns = Int(pair.tab.size.columns)
+    let columns = Int(pair.ghostty.size.columns)
     let folders = [
       "file://localhost/tmp/a%20b%23c%25d", "kitty-shell-cwd://localhost/tmp/e%20f#g?h i",
       "file://other.example/tmp/remote", "file://localhost/tmp/bad%zz", "",
@@ -62,12 +62,13 @@ extension HostedTerminalTests {
     XCTAssertTrue(
       history.contains("line 3000\n") && !history.contains("line 1\n"), "前提: 履歴の上限を超えている")
 
-    pair.tab.clear()
+    pair.ghostty.clear()
     pair.host.terminal.clear()
-    pumpMain(until: { !pair.tab.text(scrollback: true).contains("line 3000") }, "タブの消去が済む")
+    pumpMain(
+      until: { !pair.ghostty.text(scrollback: true).contains("line 3000") }, "ghostty の消去が済む")
     expectSameState(pair, "消去の後", lastTitle: "titled")
 
-    pair.tab.reset()
+    pair.ghostty.reset()
     pair.host.terminal.reset()
     _ = try pair.ask(
       "\u{1b}]7;file://localhost/tmp/after\u{7}\u{1b}]2;titled again\u{7}after reset")
@@ -76,7 +77,7 @@ extension HostedTerminalTests {
       pair.host.text().trimmingCharacters(in: .whitespacesAndNewlines), "after reset")
   }
 
-  func testQuestionsFromProgramsAreAnsweredAsInATab() throws {
+  func testQuestionsFromProgramsAreAnsweredAsInGhostty() throws {
     try stageCuratedDefaults()
     try useUserConfig(
       """
@@ -95,65 +96,66 @@ extension HostedTerminalTests {
 
       """)
     let pair = try openProbes()
-    pair.tab.setColorScheme(.dark)
-    pair.tab.setVisible(false)
+    pair.ghostty.setColorScheme(.dark)
+    pair.ghostty.setVisible(false)
     try expectSameAnswers(pair, "起動時の設定")
 
     try useUserConfig("title-report = true\n")
-    pair.tab.setColorScheme(.light)
+    pair.ghostty.reloadConfig()
+    pair.ghostty.setColorScheme(.light)
     pair.host.terminal.apply(HostedShell.settings(.light))
-    pair.tab.setVisible(true)
+    pair.ghostty.setVisible(true)
     pair.host.terminal.setVisible(true)
-    let original = pair.tab.size
-    pair.tab.shrink()
-    pumpMain(until: { pair.tab.size != original }, "タブの大きさが変わる")
-    pair.host.terminal.resize(pair.tab.size)
+    let original = pair.ghostty.size
+    pair.ghostty.shrink()
+    pumpMain(until: { pair.ghostty.size != original }, "ghostty の大きさが変わる")
+    pair.host.terminal.resize(pair.ghostty.size)
     pumpMain(
       until: {
-        (try? pair.tabProbe.ask("", typing: pair.tab.type))?.columns
-          == Int(pair.tab.size.columns)
-      }, "タブのシェルに新しい大きさが届く")
+        (try? pair.ghosttyProbe.ask("", typing: pair.ghostty.type))?.columns
+          == Int(pair.ghostty.size.columns)
+      }, "ghostty のシェルに新しい大きさが届く")
     try expectSameAnswers(pair, "設定・配色・表示の有無・大きさを変えた後")
   }
 
-  func testStoppingEndsTheSameProcessesAsClosingATab() throws {
-    let tabJobs = try JobSet(named: "tab")
+  func testStoppingEndsTheSameProcessesAsClosingAGhosttySurface() throws {
+    let ghosttyJobs = try JobSet(named: "ghostty")
     let hostJobs = try JobSet(named: "host")
-    let tab = try TabShell(tabJobs.command, in: "/usr")
-    let host = try host(tab.shellLaunch(running: hostJobs.command), size: tab.size)
-    try tabJobs.waitUntilStarted()
+    let ghostty = try GhosttyShell(ghosttyJobs.command, in: "/usr")
+    let host = try host(ghostty.shellLaunch(running: hostJobs.command), size: ghostty.size)
+    try ghosttyJobs.waitUntilStarted()
     try hostJobs.waitUntilStarted()
 
-    try tab.close()
+    ghostty.close()
     host.terminal.stop()
 
     host.waitForExit()
     XCTAssertEqual(host.exits.count, 1)
-    let afterTab = try tabJobs.survivors()
+    let afterGhostty = try ghosttyJobs.survivors()
     let afterHost = try hostJobs.survivors()
-    XCTAssertEqual(afterTab, ["background", "nohup", "session"], "タブ")
-    XCTAssertEqual(afterHost, afterTab, "端末ホスト")
+    XCTAssertEqual(afterGhostty, ["background", "nohup", "session"], "ghostty")
+    XCTAssertEqual(afterHost, afterGhostty, "端末ホスト")
   }
 
   private func expectSameState(
-    _ pair: TabAndHost, _ moment: String, lastTitle: String, file: StaticString = #filePath,
+    _ pair: GhosttyAndHost, _ moment: String, lastTitle: String, file: StaticString = #filePath,
     line: UInt = #line
   ) {
     pumpMain(
-      until: { pair.tab.reported.titles.last == lastTitle }, "\(moment): タブに最後の通知が届く",
+      until: { pair.ghostty.reported.titles.last == lastTitle }, "\(moment): ghostty から最後の通知が届く",
       file: file, line: line)
-    let (host, tab) = (pair.host.reported, pair.tab.reported)
-    XCTAssertEqual(host.titles, tab.titles, "\(moment): タイトル", file: file, line: line)
-    XCTAssertEqual(host.folders, tab.folders, "\(moment): 作業フォルダー", file: file, line: line)
+    let (host, ghostty) = (pair.host.reported, pair.ghostty.reported)
+    XCTAssertEqual(host.titles, ghostty.titles, "\(moment): タイトル", file: file, line: line)
+    XCTAssertEqual(host.folders, ghostty.folders, "\(moment): 作業フォルダー", file: file, line: line)
     for scrollback in [true, false] {
       XCTAssertEqual(
-        pair.host.text(scrollback: scrollback), pair.tab.text(scrollback: scrollback),
+        pair.host.text(scrollback: scrollback), pair.ghostty.text(scrollback: scrollback),
         "\(moment): \(scrollback ? "履歴全体" : "最新の画面")", file: file, line: line)
     }
   }
 
   private func expectSameAnswers(
-    _ pair: TabAndHost, _ moment: String, file: StaticString = #filePath, line: UInt = #line
+    _ pair: GhosttyAndHost, _ moment: String, file: StaticString = #filePath, line: UInt = #line
   ) throws {
     struct Question {
       let name: String
@@ -185,9 +187,9 @@ extension HostedTerminalTests {
     for question in questions {
       let answers = try pair.ask(question.output, until: question.replyEnd)
       let name = "\(moment): \(question.name)"
-      XCTAssertEqual(answers.host.reply, answers.tab.reply, name, file: file, line: line)
-      XCTAssertEqual(answers.host.columns, answers.tab.columns, name, file: file, line: line)
-      XCTAssertEqual(answers.host.rows, answers.tab.rows, name, file: file, line: line)
+      XCTAssertEqual(answers.host.reply, answers.ghostty.reply, name, file: file, line: line)
+      XCTAssertEqual(answers.host.columns, answers.ghostty.columns, name, file: file, line: line)
+      XCTAssertEqual(answers.host.rows, answers.ghostty.rows, name, file: file, line: line)
     }
     let area = try pair.hostProbe.ask("\u{1b}[14t", typing: pair.host.type)
     XCTAssertEqual(

@@ -56,7 +56,7 @@ final class SearchBarModelTests: OrbeTestCase {
   }
 
   func testTheTerminalReadsTheStopOfThePreviousSearchAsUnknownNotAsNoMatch() throws {
-    let terminal = SurfaceView(frame: .zero, terminal: SurfaceTerminal())
+    let terminal = SurfaceView(frame: .zero, terminal: TabTerminalFake())
     terminal.showSearch()
     let bar = try XCTUnwrap(terminal.searchBar)
     let model = bar.rootView.model

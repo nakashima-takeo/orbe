@@ -5,7 +5,8 @@ import XCTest
 @testable import Orbe
 
 final class WindowControllerTerminalReplacementTests: OrbeTestCase {
-  private var terminals: [TabTerminalFake] = []
+  private(set) var tabTerminals = TabTerminalsFake()
+  var terminals: [TabTerminalFake] { tabTerminals.made }
 
   override func setUp() {
     super.setUp()
@@ -13,11 +14,11 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
   }
 
   override func tearDown() {
-    terminals = []
+    tabTerminals = TabTerminalsFake()
     super.tearDown()
   }
 
-  private func restore(tabCounts: [Int]) throws -> WindowController {
+  func restore(tabCounts: [Int], window: OrbeWindow = OrbeWindow()) throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
       workspaces: tabCounts.enumerated().map { index, count in
@@ -27,17 +28,23 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
             repeating: TabState(cwd: "/tmp", agent: nil, explicitTitle: nil), count: count))
       })
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    return WindowController(makeTerminal: { [unowned self] in
-      let terminal = TabTerminalFake()
-      terminals.append(terminal)
-      return terminal
-    })
+    return WindowController(window: window, terminals: tabTerminals)
   }
 
-  private func connect(to wc: WindowController) -> ControlWire {
+  func connect(to wc: WindowController) -> ControlWire {
     let wire = ControlWire(target: nil)
     ControlServer.shared.target = wc
     return wire
+  }
+
+  func testEachTerminalIsMadeForTheIdOfItsTab() throws {
+    let wc = try restore(tabCounts: [2])
+    _ = try wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil, openedByJob: false).get()
+
+    let tabs = wc.current.tabs
+    XCTAssertEqual(tabs.count, 3, "前提: 復元したタブが 2 枚と、新しく開いたタブが 1 枚ある")
+    XCTAssertEqual(
+      tabs.map { ($0.terminalBody?.terminal as? TabTerminalFake)?.tabId }, tabs.map(\.id))
   }
 
   func testControlInputReachesTheTabsTerminalInOrder() throws {

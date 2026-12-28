@@ -125,6 +125,10 @@ struct WireVisibility: Codable {
   var visible: Bool
 }
 
+struct WireTextRequest: Codable {
+  var scrollback: Bool
+}
+
 struct WireHello: Codable {
   var ghosttyCommit: String?
   var executable: String?
@@ -208,7 +212,7 @@ struct WireState: Codable {
   var value: TerminalState
 
   private enum CodingKeys: CodingKey {
-    case title, workingDirectory, passwordInput, snapshotFollows
+    case title, workingDirectory, passwordInput, atPrompt, snapshotFollows
   }
 
   init(value: TerminalState) {
@@ -221,6 +225,7 @@ struct WireState: Codable {
       title: content.value(.title, or: nil),
       workingDirectory: content.value(.workingDirectory, or: ""),
       isReadingPassword: content.value(.passwordInput, or: false),
+      isAtPrompt: content.value(.atPrompt, or: false),
       snapshotFollows: content.value(.snapshotFollows, or: false))
   }
 
@@ -229,6 +234,7 @@ struct WireState: Codable {
     try content.encodeIfPresent(value.title, forKey: .title)
     try content.encode(value.workingDirectory, forKey: .workingDirectory)
     try content.encode(value.isReadingPassword, forKey: .passwordInput)
+    try content.encode(value.isAtPrompt, forKey: .atPrompt)
     try content.encode(value.snapshotFollows, forKey: .snapshotFollows)
   }
 }
@@ -243,6 +249,39 @@ struct WireWorkingDirectory: Codable {
 
 struct WirePasswordInput: Codable {
   var passwordInput: Bool
+}
+
+struct WirePrompt: Codable {
+  var atPrompt: Bool
+}
+
+struct WireRunningTerminal: Codable {
+  var value: RunningTerminal
+
+  private enum CodingKeys: CodingKey {
+    case terminal, title, workingDirectory, kept
+  }
+
+  init(value: RunningTerminal) {
+    self.value = value
+  }
+
+  init(from decoder: any Decoder) throws {
+    let content = try decoder.container(keyedBy: CodingKeys.self)
+    value = RunningTerminal(
+      id: TerminalID(try content.decode(Int.self, forKey: .terminal)),
+      title: content.value(.title, or: nil),
+      workingDirectory: content.value(.workingDirectory, or: ""),
+      kept: content.value(.kept, or: nil))
+  }
+
+  func encode(to encoder: any Encoder) throws {
+    var content = encoder.container(keyedBy: CodingKeys.self)
+    try content.encode(value.id.rawValue, forKey: .terminal)
+    try content.encodeIfPresent(value.title, forKey: .title)
+    try content.encode(value.workingDirectory, forKey: .workingDirectory)
+    try content.encodeIfPresent(value.kept, forKey: .kept)
+  }
 }
 
 struct WireExit: Codable {

@@ -38,8 +38,8 @@ extension ControlServer {
     let text = try p.optionalString("text")
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
     guard let text else { throw p.missing("text") }
-    guard let terminal = tab.terminalBody?.terminal else { return .failure(notATerminalTab) }
-    terminal.paste(text)
+    guard let body = tab.terminalBody else { return .failure(notATerminalTab) }
+    body.paste(text)
     return .success(["ok": true])
   }
 
@@ -50,8 +50,8 @@ extension ControlServer {
     let spec = try p.optionalString("key")
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
     guard let key = spec.flatMap(ControlKey.parse) else { throw p.invalid("key") }
-    guard let terminal = tab.terminalBody?.terminal else { return .failure(notATerminalTab) }
-    terminal.press(key)
+    guard let body = tab.terminalBody else { return .failure(notATerminalTab) }
+    body.press(key)
     return .success(["ok": true])
   }
 

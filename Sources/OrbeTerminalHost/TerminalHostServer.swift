@@ -71,6 +71,11 @@ public final class TerminalHostServer: @unchecked Sendable {
     return terminal
   }
 
+  func runningTerminals() -> [RunningTerminal] {
+    lock.withLock { terminals }.sorted { $0.key.rawValue < $1.key.rawValue }
+      .compactMap { id, terminal in terminal.running(as: id) }
+  }
+
   func swap(to executable: HostExecutable, requestedBy connection: TerminalConnection) {
     let isFirst = lock.withLock {
       defer { isSwapping = true }

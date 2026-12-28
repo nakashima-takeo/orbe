@@ -1,11 +1,13 @@
 import AppKit
 import OrbeSessionLog
+import OrbeTerminalWire
 
 final class TerminalTabBody {
   let tabId: Int
   let openedByJob: Bool
-  let terminal: any TabTerminal
+  private(set) var terminal: any TabTerminal
   private(set) var face: SurfaceScrollView?
+  private var unshownFace: SurfaceScrollView?
   var surfaceView: SurfaceView? { face?.surfaceView }
 
   var onTitleChange: (() -> Void)?
@@ -22,12 +24,7 @@ final class TerminalTabBody {
 
   private(set) var agentSlot: AgentSlot = .none {
     didSet {
-      if agentState != oldValue.report?.state {
-        ControlServer.shared.emit(
-          .agentState(
-            tabId: tabId, state: agentState, message: agentReport?.message?.text,
-            sessionId: agentSlot.session?.sessionId))
-      }
+      if agentState != oldValue.report?.state { emitAgentState() }
       if agentSlot != oldValue { onAgentStateChange?() }
     }
   }
@@ -48,14 +45,74 @@ final class TerminalTabBody {
     self.launch = launch
     self.resumeSpawn = resumeSpawn
     if let agent, agent.sessionId != nil { agentSlot = .dormant(agent) }
+    wireTerminal()
+  }
+
+  private func wireTerminal() {
     terminal.onEvent = { [weak self] event in self?.receive(event) }
+    terminal.onStatusChange = { [weak self] in
+      guard let self else { return }
+      face?.show(terminal.status)
+    }
   }
 
   func makeFace() {
     guard face == nil else { return }
+    face = unshownFace ?? newFace()
+    unshownFace = nil
+    face?.show(terminal.status)
+  }
+
+  private func newFace() -> SurfaceScrollView {
     let surfaceView = SurfaceView(frame: .zero, terminal: terminal)
     surfaceView.onWindowCommand = { [weak self] command in self?.onWindowCommand?(command) }
-    face = SurfaceScrollView(surfaceView: surfaceView)
+    let face = SurfaceScrollView(surfaceView: surfaceView)
+    face.onRecover = { [weak self] in self?.terminal.recover() }
+    return face
+  }
+
+  func paste(_ text: String) {
+    prepareForInput()
+    terminal.paste(text)
+  }
+
+  func press(_ key: SurfaceKeyInput) {
+    prepareForInput()
+    terminal.press(key)
+  }
+
+  private func prepareForInput() {
+    guard terminal.acceptsInput, face == nil, unshownFace == nil else { return }
+    let face = newFace()
+    face.surfaceView.attachSurface()
+    unshownFace = face
+  }
+
+  func returnToDormant(with replacement: any TabTerminal) -> any TabTerminal {
+    let ended = terminal
+    ended.onEvent = nil
+    ended.onStatusChange = nil
+    terminal = replacement
+    wireTerminal()
+    (face, unshownFace) = (nil, nil)
+    launch = TerminalLaunch(cwd: cwd)
+    reportedCwd = nil
+    title = ""
+    let hadState = agentState != nil
+    if let session = agentSlot.session, session.sessionId != nil {
+      agentSlot = .dormant(session)
+    } else {
+      agentSlot = .none
+    }
+    if !hadState { emitAgentState() }
+    return ended
+  }
+
+  private func emitAgentState() {
+    ControlServer.shared.emit(
+      .agentState(
+        tabId: tabId, state: agentState, message: agentReport?.message?.text,
+        sessionId: agentSlot.session?.sessionId))
   }
 
   private func receive(_ event: TerminalEvent) {
@@ -91,6 +148,13 @@ final class TerminalTabBody {
     }
     OrbeRuntimeEnv.inject(into: &launch.env, tabId: tabId)
     terminal.start(launch)
+  }
+
+  func reconnect(to running: RunningTerminal, agent: AgentSlot) {
+    agentSlot = agent
+    receive(.title(running.title ?? ""))
+    receive(.pwd(running.workingDirectory))
+    terminal.reconnect(to: running)
   }
 
   @discardableResult

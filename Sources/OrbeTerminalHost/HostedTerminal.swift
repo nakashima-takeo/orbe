@@ -11,6 +11,7 @@ public final class HostedTerminal: @unchecked Sendable {
     case title(String)
     case workingDirectory(String)
     case passwordInput(Bool)
+    case atPrompt(Bool)
     case exited(ShellExit)
   }
 
@@ -32,6 +33,7 @@ public final class HostedTerminal: @unchecked Sendable {
   private var passwordCheck: DispatchSourceTimer?
   private var synchronizedOutputTimeout: DispatchSourceTimer?
   private var state: TerminalState
+  private var kept: Data?
   private var exit: ShellExit?
   private var receiver: (any TerminalReceiver)?
   private var requestedEncoding: ScreenEncoding?
@@ -46,7 +48,7 @@ public final class HostedTerminal: @unchecked Sendable {
     let shell = try RunningShell.launch(launch, size: size)
     return HostedTerminal(
       shell: shell, screen: screen, title: nil, workingDirectory: launch.workingDirectory ?? "",
-      onEvent: onEvent)
+      kept: nil, onEvent: onEvent)
   }
 
   static func resume(
@@ -58,18 +60,19 @@ public final class HostedTerminal: @unchecked Sendable {
       try (try? TerminalScreen(restoring: handover)) ?? TerminalScreen(restoring: withoutScreen)
     return HostedTerminal(
       shell: handover.shell, screen: screen, title: handover.title,
-      workingDirectory: handover.workingDirectory, onEvent: onEvent)
+      workingDirectory: handover.workingDirectory, kept: handover.kept, onEvent: onEvent)
   }
 
   private init(
     shell: RunningShell, screen: TerminalScreen, title: String?, workingDirectory: String,
-    onEvent: @escaping @Sendable (Event) -> Void
+    kept: Data?, onEvent: @escaping @Sendable (Event) -> Void
   ) {
     self.screen = screen
+    self.kept = kept
     self.onEvent = onEvent
     state = TerminalState(
       title: title, workingDirectory: workingDirectory, isReadingPassword: false,
-      snapshotFollows: false)
+      isAtPrompt: screen.isAtPrompt, snapshotFollows: false)
     process = PtyProcess(shell, queue: queue)
     screen.onEvent = { [unowned self] in handle($0) }
     queue.async { [self] in
@@ -102,11 +105,17 @@ public final class HostedTerminal: @unchecked Sendable {
   }
 
   public func clear() {
-    queue.async { [self] in screen.clear() }
+    queue.async { [self] in
+      screen.clear()
+      checkPrompt()
+    }
   }
 
   public func reset() {
-    queue.async { [self] in screen.reset() }
+    queue.async { [self] in
+      screen.reset()
+      checkPrompt()
+    }
   }
 
   public func readText(scrollback: Bool, completion: @escaping @Sendable (String) -> Void) {
@@ -121,6 +130,21 @@ public final class HostedTerminal: @unchecked Sendable {
 
   public func stop() {
     queue.async { [self] in process.stop() }
+  }
+
+  func running(as id: TerminalID) -> RunningTerminal? {
+    queue.sync {
+      guard process.isRunning else { return nil }
+      return RunningTerminal(
+        id: id, title: state.title, workingDirectory: state.workingDirectory, kept: kept)
+    }
+  }
+
+  func keep(_ value: Data, from receiver: any TerminalReceiver) {
+    queue.async { [self] in
+      // 引き継がれた接続から遅れて届いた値で、新しい画面側の値を置き換えない。
+      if self.receiver === receiver { kept = value }
+    }
   }
 
   func attach(_ receiver: any TerminalReceiver) {
@@ -184,6 +208,7 @@ public final class HostedTerminal: @unchecked Sendable {
 
   private func receive(_ output: UnsafeRawBufferPointer) {
     screen.process(output)
+    checkPrompt()
     sendRequestedScreen()
   }
 
@@ -193,6 +218,7 @@ public final class HostedTerminal: @unchecked Sendable {
       try screen.resize(size)
       process.resize(size)
     }
+    checkPrompt()
   }
 
   private func changeVisibility(_ isVisible: Bool) {
@@ -252,6 +278,12 @@ public final class HostedTerminal: @unchecked Sendable {
     report(.passwordInput(state.isReadingPassword))
   }
 
+  private func checkPrompt() {
+    guard exit == nil, screen.isAtPrompt != state.isAtPrompt else { return }
+    state.isAtPrompt.toggle()
+    report(.atPrompt(state.isAtPrompt))
+  }
+
   private func finish(_ exit: ShellExit) {
     self.exit = exit
     stopCheckingPassword()
@@ -295,6 +327,6 @@ extension HostedTerminal {
       id: id, shell: shell, size: screen.size, launchSettings: screen.launchSettings,
       settings: screen.settings, title: state.title,
       isTitleSetByProgram: screen.title.isSetByProgram,
-      workingDirectory: state.workingDirectory, screen: copy)
+      workingDirectory: state.workingDirectory, kept: kept, screen: copy)
   }
 }

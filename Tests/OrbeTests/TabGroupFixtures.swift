@@ -38,7 +38,7 @@ extension WorkspaceTab {
   static func alone(cwd: String, editorSurfaces: EditorSurfaces = .shared) -> WorkspaceTab {
     let group = TabGroup(key: GitWorktreeRoot.root(of: cwd), editorSurfaces: editorSurfaces)
     let tab = WorkspaceTab(
-      id: TestTabIds.next(), cwd: cwd, group: group, terminal: SurfaceTerminal())
+      id: TestTabIds.next(), cwd: cwd, group: group, terminal: TabTerminalFake())
     tab.terminalBody!.makeFace()
     group.view.add(face: tab.tabFace!)
     group.view.show(face: tab.tabFace!)
@@ -75,7 +75,7 @@ extension WorkspaceTab {
       agent: state.agent,
       explicitTitle: state.explicitTitle,
       group: TabGroup(key: GitWorktreeRoot.root(of: state.cwd)),
-      terminal: SurfaceTerminal(),
+      terminal: TabTerminalFake(),
       resumeSpawn: resumeSpawn)
   }
 }

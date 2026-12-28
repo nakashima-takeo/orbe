@@ -1,5 +1,6 @@
 import AppKit
 import GhosttyKit
+import OrbeTerminalCore
 import UniformTypeIdentifiers
 
 final class Ghostty {
@@ -7,8 +8,14 @@ final class Ghostty {
 
   nonisolated(unsafe) static var pasteboard: NSPasteboard = .general
 
+  static let hostSettingsDidChange = Notification.Name("OrbeHostSettingsDidChange")
+
   let app: ghostty_app_t
   private(set) var config: ghostty_config_t
+
+  private var appearanceObservation: NSKeyValueObservation?
+  private var colorScheme = TerminalSettings.ColorScheme.light
+  private var latestHostSettings: HostTerminalSettings?
 
   private final class WeakSurface {
     weak var surface: GhosttySurface?
@@ -84,6 +91,37 @@ final class Ghostty {
     ghostty_app_update_config(app, new)
     ghostty_config_free(config)
     config = new
+  }
+
+  // 読み込んだままの config には、明暗のどちらの配色を使うかが入っていない。ghostty が知らせてくる設定を使う。
+  var hostSettings: HostTerminalSettings {
+    if appearanceObservation == nil { followSettings() }
+    guard let latestHostSettings else { preconditionFailure("ghostty が設定を知らせない") }
+    return latestHostSettings
+  }
+
+  func settingsDidChange(_ changed: ghostty_config_t) {
+    guard appearanceObservation != nil else { return }
+    let settings = HostTerminalSettings(changed, colorScheme: colorScheme)
+    guard settings != latestHostSettings else { return }
+    latestHostSettings = settings
+    NotificationCenter.default.post(name: Self.hostSettingsDidChange, object: nil)
+  }
+
+  private func followSettings() {
+    let application = NSApplication.shared
+    appearanceObservation = application.observe(\.effectiveAppearance) { [weak self] observed, _ in
+      self?.follow(observed.effectiveAppearance)
+    }
+    follow(application.effectiveAppearance)
+    if latestHostSettings == nil { ghostty_app_update_config(app, config) }
+  }
+
+  private func follow(_ appearance: NSAppearance) {
+    let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    colorScheme = isDark ? .dark : .light
+    ghostty_app_set_color_scheme(
+      app, isDark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT)
   }
 
   private static func writeClipboard(

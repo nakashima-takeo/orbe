@@ -10,7 +10,7 @@ final class SessionStoreTabGroupTests: OrbeTestCase {
     let isJob = key.hasPrefix(Self.jobPrefix)
     let group = TabGroup(key: isJob ? String(key.dropFirst(Self.jobPrefix.count)) : key)
     let tab = WorkspaceTab(
-      id: TestTabIds.next(), cwd: "/tmp", group: group, terminal: SurfaceTerminal(),
+      id: TestTabIds.next(), cwd: "/tmp", group: group, terminal: TabTerminalFake(),
       openedByJob: isJob)
     tab.explicitTitle = key
     return tab

@@ -1,3 +1,4 @@
+import Foundation
 import OrbeTerminalCore
 
 public enum ScreenMessage: Equatable, Sendable {
@@ -11,8 +12,15 @@ public enum ScreenMessage: Equatable, Sendable {
   case clear
   case reset
   case stop
+  case readText(scrollback: Bool)
+  case listTerminals
   case stopHost
   case swapHost(executable: String)
+  case screenShown
+  case keep(Data)
+
+  // 一覧の 1 通に base64 で入るので、1 通の上限より小さくする。
+  public static let keptLimit = 1024 * 1024
 }
 
 public struct LaunchRequest: Equatable, Sendable {
@@ -42,7 +50,6 @@ public struct LaunchRequest: Equatable, Sendable {
 }
 
 extension ScreenMessage {
-  // 11 は文字の読み取り、12 は動いている端末の一覧に割り当て済み。
   private enum Kind: UInt8 {
     case launch = 1
     case open = 2
@@ -54,8 +61,12 @@ extension ScreenMessage {
     case clear = 8
     case reset = 9
     case stop = 10
+    case readText = 11
+    case listTerminals = 12
     case stopHost = 13
     case swapHost = 14
+    case screenShown = 15
+    case keep = 16
   }
 
   public var frames: [Frame] {
@@ -75,9 +86,14 @@ extension ScreenMessage {
     case .clear: [Frame(kind: Kind.clear.rawValue, payload: [])]
     case .reset: [Frame(kind: Kind.reset.rawValue, payload: [])]
     case .stop: [Frame(kind: Kind.stop.rawValue, payload: [])]
+    case .readText(let scrollback):
+      [Self.frame(.readText, WireTextRequest(scrollback: scrollback))]
+    case .listTerminals: [Frame(kind: Kind.listTerminals.rawValue, payload: [])]
     case .stopHost: [Frame(kind: Kind.stopHost.rawValue, payload: [])]
     case .swapHost(let executable):
       [Self.frame(.swapHost, WireSwapRequest(executable: executable))]
+    case .screenShown: [Frame(kind: Kind.screenShown.rawValue, payload: [])]
+    case .keep(let value): [Frame(kind: Kind.keep.rawValue, payload: Array(value))]
     }
   }
 
@@ -104,8 +120,12 @@ extension ScreenMessage {
       case .clear: .clear
       case .reset: .reset
       case .stop: .stop
+      case .readText: content(WireTextRequest.self).map { .readText(scrollback: $0.scrollback) }
+      case .listTerminals: .listTerminals
       case .stopHost: .stopHost
       case .swapHost: content(WireSwapRequest.self).map { .swapHost(executable: $0.executable) }
+      case .screenShown: .screenShown
+      case .keep: frame.payload.count <= Self.keptLimit ? .keep(Data(frame.payload)) : nil
       case nil: nil
       }
     guard let message else { return nil }
