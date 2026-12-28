@@ -73,6 +73,20 @@ extension HarnessEffortTests {
     XCTAssertEqual(sentEfforts(), ["xhigh"])
   }
 
+  func testInvalidModelReportKeepsTheModelAndTheEffortInUse() throws {
+    let efforts = #"{"fake-small":{"values":["low","high"]}," ":{"values":["low","high"]}}"#
+    let hub = try openConversation(launcher: launcher(efforts: efforts))
+
+    runTurn(in: hub, "!config-update  \n!say x")
+
+    guard case .outcome(.completed(_, _, _, let meta)) = hub.entries(forSession: "s1").last else {
+      return XCTFail("ターンは完了する")
+    }
+    XCTAssertEqual([meta?.model, meta?.effort], [Self.small, Self.cliSetting])
+    let session = hub.sessionSnapshot(id: "s1")
+    XCTAssertEqual([session?.model, session?.effort], [Self.small, Self.cliSetting])
+  }
+
   func testInterruptingWhileSendingEffortReturnsTheInputWithoutDeliveringIt() throws {
     let gate = TestScratch.caseDir.appendingPathComponent("effort.gate")
     let hub = try openConversation(launcher: launcher(["--effort-gate", gate.path]))

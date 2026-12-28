@@ -18,7 +18,7 @@ extension HarnessSession {
       return transcript.committed.lastUsedEffort(kind: kind, model: currentModel)
     }
     let reported = connection.reportedConfig()
-    guard (reported.model?.currentValue ?? currentModel) == currentModel else { return nil }
+    guard (reported.model ?? currentModel) == currentModel else { return nil }
     return reported.effort?.value
   }
 

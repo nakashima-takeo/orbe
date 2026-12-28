@@ -75,7 +75,7 @@ extension HarnessHub {
     let reported = conn.reportedConfig()
     guard let effort = reported.effort else { return .changed }
     switch root.effortRule(.modelSwitch(effort: root.desiredEffort))
-      .decision(kind: root.kind, model: reported.model?.currentValue)
+      .decision(kind: root.kind, model: reported.model)
     {
     case .keep:
       return .changed
@@ -101,8 +101,7 @@ extension HarnessHub {
   }
 
   func recordReportedEffort(of session: HarnessSession) {
-    guard !closing, let reported = session.connection?.reportedConfig(),
-      let model = reported.model?.currentValue
+    guard !closing, let reported = session.connection?.reportedConfig(), let model = reported.model
     else { return }
     onEffortObserved?(.reported(kind: session.kind, model: model, effort: reported.effort))
   }

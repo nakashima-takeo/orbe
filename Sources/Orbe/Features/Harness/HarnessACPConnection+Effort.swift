@@ -1,15 +1,17 @@
 import Foundation
 
 struct HarnessReportedConfig: Equatable, Sendable {
-  let model: HarnessModelChoice?
+  let model: String?
   let effort: HarnessReportedEffort?
 }
 
 extension HarnessACPConnection {
   func reportedConfig() -> HarnessReportedConfig {
     let options = ioQueue.sync { configOptions }
+    let model = Self.resolveModelChoice(from: options)?.currentValue
     return HarnessReportedConfig(
-      model: Self.resolveModelChoice(from: options), effort: HarnessReportedEffort(options))
+      model: model.flatMap { HarnessIdentifier.isValidModelName($0) ? $0 : nil },
+      effort: HarnessReportedEffort(options))
   }
 
   func applyEffort(
@@ -19,7 +21,7 @@ extension HarnessACPConnection {
     let reported = reportedConfig()
     guard let effort = reported.effort else { return rule.currentEffort }
     let value: String
-    switch rule.decision(kind: kind, model: reported.model?.currentValue) {
+    switch rule.decision(kind: kind, model: reported.model) {
     case .keep:
       return rule.currentEffort
     case .send(let decided):
@@ -65,9 +67,7 @@ extension HarnessACPConnection {
     recommended: [String: String],
     awaitingQuery: @Sendable (Task<String?, Never>) async -> String?
   ) async -> String? {
-    guard let model = reported.model?.currentValue, let effort = reported.effort else {
-      return nil
-    }
+    guard let model = reported.model, let effort = reported.effort else { return nil }
     let query = HarnessCLIEffortQuery(
       kind: kind, model: model, cwd: cwd, options: effort.options, recommended: recommended[model])
     guard let params = query.params else { return query.value(atOpening: openingEffort) }

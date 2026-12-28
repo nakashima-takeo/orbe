@@ -231,7 +231,7 @@ extension HarnessSession {
       let elapsed = max(0, host.monotonicNow() - turnState.startedUptime)
       let durationMs = elapsed.isFinite ? Int((elapsed * 1000).rounded()) : 0
       let meta = HarnessTurnMeta(
-        kind: kind, model: reported.model?.currentValue ?? currentModel,
+        kind: kind, model: reported.model ?? currentModel,
         effort: reported.effort?.value, durationMs: durationMs)
       return .completed(meta)
     case .cancelled, .maxTokens, .maxTurnRequests, .refusal:
