@@ -1,3 +1,4 @@
+import Foundation
 import OrbeTerminalCore
 import OrbeTerminalWire
 import OrbeTestSupport
@@ -71,6 +72,34 @@ final class HostConnectionWireTests: OrbeTestCase {
     XCTAssertEqual(ScreenMessage(laterEncoding), .requestScreen(size: nil, encoding: .vt))
   }
 
+  func testAnAgentReportKeepsThePublishedFormAndLosesOnlyTheItemsItCannotRead() throws {
+    let published = try content(
+      of: Data(
+        """
+        {"terminal":7,"shellId":"shell-1","agent":"claude","state":"waiting","sessionId":"s-1",\
+        "message":"続けますか","messageSource":"tool","reason":"logout","reportedAt":1000.5}
+        """.utf8))
+    let report = AgentHookReport(
+      terminal: TerminalID(7), shellId: "shell-1", agent: "claude", state: "waiting",
+      sessionId: "s-1", message: "続けますか", messageSource: "tool", reason: "logout",
+      reportedAt: Date(timeIntervalSince1970: 1000.5))
+    XCTAssertEqual(agentReport(published.merging(["added": ["later": 1]]) { $1 }), report)
+    XCTAssertEqual(try content(of: report.bytes) as NSDictionary, published as NSDictionary)
+
+    for name in published.keys {
+      let missing = published.filter { $0.key != name }
+      for changed in [missing, published.merging([name: Content()]) { $1 }] {
+        let read = agentReport(changed)
+        if ["terminal", "agent", "state"].contains(name) {
+          XCTAssertNil(read, name)
+        } else {
+          let kept = try content(of: XCTUnwrap(read, name).bytes)
+          XCTAssertEqual(kept as NSDictionary, missing as NSDictionary, name)
+        }
+      }
+    }
+  }
+
   private func assertPublishedForm<Message: Equatable>(
     of published: [Published<Message>], frames: (Message) -> [Frame], read: (Frame) -> Message?
   ) throws {
@@ -136,6 +165,10 @@ final class HostConnectionWireTests: OrbeTestCase {
     return ScreenMessage(Frame(kind: 1, payload: Array(payload)))
   }
 
+  private func agentReport(_ content: Content) -> AgentHookReport? {
+    (try? JSONSerialization.data(withJSONObject: content)).flatMap(AgentHookReport.init)
+  }
+
   private func content(of payload: Data) throws -> Content {
     try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? Content)
   }
@@ -186,6 +219,7 @@ extension HostConnectionWireTests {
       Published(.setVisible(true), 7, #"{"visible":true}"#),
       Published(.clear, 8), Published(.reset, 9), Published(.stop, 10), Published(.stopHost, 13),
       Published(.swapHost(executable: "/usr/host"), 14, #"{"executable":"/usr/host"}"#),
+      Published(.reportsApplied, 17),
     ]
   }
 
@@ -220,6 +254,8 @@ extension HostConnectionWireTests {
         .exited(ShellExit(status: .signal(9), runtime: runtime)), 140,
         #"{"signal":9,"runtimeNanoseconds":1500000000}"#),
       Published(.swapRefused(reason: "理由"), 144, #"{"reason":"理由"}"#),
+      Published(
+        .reports([Data("{}".utf8), Data([0xFF])]), 146, #"{"reports":["e30=","/w=="]}"#),
     ]
   }
 
