@@ -78,7 +78,10 @@ extension HostConnectionTests {
     let relay = try relay(
       to: host, commit: TerminalSettings.ghosttyCommit, breaksSnapshots: true)
     let screen = connectedScreen(relay.screenEnd)
-    try screen.launch(.sh("stty -echo; echo line1; echo line2; read line"), as: host.newID())
+    try screen.launch(
+      .sh("stty -echo; echo line1; echo line2; printf '\\033]2;ready\\007'; read line"),
+      as: host.newID())
+    pumpMain(until: { screen.events.contains(.title("ready")) }, "前提: 画面を求める前に出力し終える")
 
     try screen.show()
 
