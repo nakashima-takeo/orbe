@@ -11,6 +11,7 @@ final class HarnessEffortTests: HarnessEffortTestCase {
     runTurn(in: hub)
     try switchModel(to: Self.large, in: hub)
     runTurn(in: hub)
+    XCTAssertEqual(try Support.awaitMain { await hub.restoreDefaultEffort() }, .changed)
 
     XCTAssertEqual(sentEfforts(), [])
     XCTAssertFalse(requests.sent.contains("session/options"))
@@ -87,16 +88,18 @@ final class HarnessEffortTests: HarnessEffortTestCase {
     }
   }
 
-  func testReopeningOnAnotherModelUsesTheDefaultOfThatModel() throws {
-    let hub = try openConversation(model: Self.large)
-    runTurn(in: hub)
-    try select("low", in: hub)
+  func testReopeningOnAnotherModelUsesItsDefaultOrTheCLISetting() throws {
+    for (saved, sent) in [(nil, Self.cliSetting), ("medium", "medium")] {
+      let hub = try openConversation(model: Self.large)
+      runTurn(in: hub)
+      try select("low", in: hub)
 
-    restartApp()
-    try setDefault("medium", model: Self.small)
-    _ = try reopen(hub.conversationId, launcher: launcher(["--reject-model", Self.large]))
+      restartApp()
+      try setDefault(saved, model: Self.small)
+      _ = try reopen(hub.conversationId, launcher: launcher(["--reject-model", Self.large]))
 
-    XCTAssertEqual(sentEfforts(), ["medium"])
+      XCTAssertEqual(sentEfforts(), [sent], "既定: \(saved ?? "未設定")")
+    }
   }
 
   func testModelWithoutEffortReceivesNoRequestAndKeepsTheConversationEffort() throws {

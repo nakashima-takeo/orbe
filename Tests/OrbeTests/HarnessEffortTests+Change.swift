@@ -89,6 +89,28 @@ extension HarnessEffortTests {
     XCTAssertEqual(sentEfforts(), ["xhigh"])
   }
 
+  func testInputWaitsAndOtherSwitchesAreRefusedUntilTheCLIAcceptsTheEffort() throws {
+    let gate = TestScratch.caseDir.appendingPathComponent("effort.gate")
+    let hub = try openConversation(launcher: launcher(["--effort-gate", gate.path]))
+    runTurn(in: hub)
+    var result: HarnessSetEffortResult?
+    Task { @MainActor in result = await hub.setEffort("low") }
+    pumpMain(until: { self.sentEfforts() == ["low"] }, timeout: Support.timeout)
+
+    let model = try Support.awaitMain { await hub.setModel(Self.large, origin: .manual) }
+    guard case .rejected = model else { return XCTFail("モデルの切替を拒否する: \(model)") }
+    let policy = try Support.awaitMain { await hub.setApprovalPolicy(.never) }
+    guard case .rejected = policy else { return XCTFail("承認ポリシーの切替を拒否する: \(policy)") }
+    hub.submitHuman("!say x")
+    XCTAssertEqual(hub.queuedHumanInputs, ["!say x"])
+    pumpMain(until: { hub.rootSession.pumpTask == nil }, timeout: Support.timeout)
+
+    try Data().write(to: gate)
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+    XCTAssertEqual(result, .changed)
+    XCTAssertEqual(usedEfforts(in: hub), [Self.cliSetting, "low"])
+  }
+
   func testInvalidModelReportKeepsTheModelAndTheEffortInUse() throws {
     let efforts = #"{"fake-small":{"values":["low","high"]}," ":{"values":["low","high"]}}"#
     let hub = try openConversation(launcher: launcher(efforts: efforts))

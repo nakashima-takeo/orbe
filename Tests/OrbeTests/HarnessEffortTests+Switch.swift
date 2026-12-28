@@ -20,6 +20,25 @@ extension HarnessEffortTests {
     }
   }
 
+  func testSwitchingToAnotherCLIWithoutDefaultSendsOnlyWhatTheUserSelectsThere() throws {
+    let hub = try openConversation()
+    runTurn(in: hub)
+    try select("low", in: hub)
+    requests.clear()
+
+    try switchManually(to: Support.fake(.codex, Self.large), in: hub)
+    XCTAssertEqual(sentEfforts(), [])
+    XCTAssertNil(try savedEffort(of: hub))
+
+    try select("low", in: hub)
+    restartApp()
+    try setDefault("medium", .codex, model: Self.large)
+    _ = try reopen(hub.conversationId)
+    XCTAssertFalse(
+      requests.sent.contains("session/resume"), "前提: 指示を送っていないセッションは新しく開く")
+    XCTAssertEqual(sentEfforts(), ["low"])
+  }
+
   func testAutomaticHandoffStartsWithTheDefaultOfTheDestination() throws {
     for destination in [Support.fake(.claude, Self.large), Support.fake(.codex, Self.large)] {
       try setDefault("medium", destination.kind, model: destination.model)
@@ -49,6 +68,7 @@ extension HarnessEffortTests {
     }
     let cases = [
       Case(kind: .claude), Case(kind: .codex),
+      Case(kind: .claude, arguments: ["--cli-effort", "default"], restored: "default"),
       Case(kind: .codex, arguments: ["--cli-effort", "xhigh"], restored: "medium"),
       Case(kind: .agy, queries: 0),
     ]
@@ -61,7 +81,9 @@ extension HarnessEffortTests {
       try switchModel(to: Self.large, in: hub)
 
       let queries = requests.all.filter { $0["method"]?.stringValue == "session/options" }
-      XCTAssertEqual(queries.count, item.queries, "\(item)")
+      XCTAssertEqual(
+        queries.map { $0["params"]?["cwd"]?.stringValue },
+        Array(repeating: hub.cwd, count: item.queries), "\(item)")
       XCTAssertEqual(sentEfforts(), [item.restored], "\(item)")
       XCTAssertEqual(try savedEffort(of: hub), item.restored, "\(item)")
       if item.kind == .claude {
@@ -78,6 +100,9 @@ extension HarnessEffortTests {
     var result: HarnessSetModelResult?
     Task { @MainActor in result = await hub.setModel(Self.large, origin: .manual) }
     pumpMain(until: { hub.hasRunningTurn }, timeout: Support.timeout, "中断できる状態")
+    guard case .rejected = try Support.awaitMain({ await hub.setEffort("low") }) else {
+      return XCTFail("モデルの切替中は effort の変更を拒否する")
+    }
 
     _ = hub.interrupt()
     pumpMain(until: { result != nil }, timeout: Support.timeout)
@@ -144,6 +169,12 @@ extension HarnessEffortTests {
     XCTAssertEqual(try Support.awaitMain { await hub.restoreDefaultEffort() }, .changed)
     runTurn(in: hub)
     XCTAssertEqual(usedEfforts(in: hub).last, "medium")
+
+    try setDefault(nil)
+    XCTAssertEqual(try Support.awaitMain { await hub.restoreDefaultEffort() }, .changed)
+    runTurn(in: hub)
+    XCTAssertEqual(usedEfforts(in: hub).last, Self.cliSetting, "既定が未設定なら CLI の設定へ戻す")
+    XCTAssertEqual(try savedEffort(of: hub), Self.cliSetting)
     XCTAssertFalse(
       hub.entries(forSession: "s1").contains { if case .model = $0 { true } else { false } })
   }

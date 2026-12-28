@@ -76,7 +76,7 @@ class HarnessEffortTestCase: OrbeTestCase {
   }
 
   func setDefault(
-    _ effort: String, _ kind: HarnessAgentKind = .claude, model: String = small
+    _ effort: String?, _ kind: HarnessAgentKind = .claude, model: String = small
   ) throws {
     try runtime.configStore.setDefaultEffort(effort, kind: kind, model: model)
   }
