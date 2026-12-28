@@ -12,14 +12,10 @@ private struct ResizableStreamHost: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      if layout.topInsetHeight > 0 {
-        Color.clear.frame(height: layout.topInsetHeight)
-      }
+      if layout.topInsetHeight > 0 { Color.clear.frame(height: layout.topInsetHeight) }
       HarnessSessionStreamView(data: model.makeSessionStreamData(), liveStream: model)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-      if layout.bottomInsetHeight > 0 {
-        Color.clear.frame(height: layout.bottomInsetHeight)
-      }
+      if layout.bottomInsetHeight > 0 { Color.clear.frame(height: layout.bottomInsetHeight) }
     }
     .frame(width: 420, height: layout.totalHeight)
   }
@@ -31,10 +27,7 @@ private final class ResizableStreamLayout {
   var totalHeight: CGFloat
   var topInsetHeight: CGFloat = 0
   var bottomInsetHeight: CGFloat = 0
-
-  init(totalHeight: CGFloat) {
-    self.totalHeight = totalHeight
-  }
+  init(totalHeight: CGFloat) { self.totalHeight = totalHeight }
 }
 
 extension HarnessStreamNavigationAndKeyTests {
@@ -54,9 +47,76 @@ extension HarnessStreamNavigationAndKeyTests {
   }
 
   func testBottomPinFollowsNonUserViewportShrinkWithoutFlickerAndGuardsUnpinned() throws {
-    try assertViewportShrinkFollowsBottomWithoutFlicker()
+    try assertViewportShrinkFollowsBottomWithoutFlicker(
+      entries: makeScrollBoundaryEntries(messageCount: 16))
+    try assertViewportShrinkFollowsBottomWithoutFlicker(entries: Self.mixedHeightEntries)
     try assertUnpinnedViewportShrinkPreservesReadingPosition()
     try assertExpandingViewportShrinkDoesNotForceFollow()
+  }
+
+  func testBottomConvergenceStopsImmediatelyOnStreamReset() {
+    let document = FlippedLatchDocumentView(frame: NSRect(x: 0, y: 0, width: 100, height: 1_000))
+    let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 100, height: 400))
+    scrollView.documentView = document
+    let latch = BottomReachLatch()
+    latch.attachScrollView(scrollView)
+    latch.awaitsLiveInlineAppear = true
+    var moves = 0
+    var settled: [Bool] = []
+    latch.convergeToBottom(
+      move: {
+        moves += 1
+        scrollView.contentView.scroll(
+          to: NSPoint(x: 0, y: document.frame.height - scrollView.contentView.bounds.height))
+        document.setFrameSize(NSSize(width: 100, height: document.frame.height + 500))
+      },
+      onSettled: { settled.append($0) })
+
+    nextTurn()
+    XCTAssertEqual(moves, 1, "前提: 収束中であり 1 回目の追従移動が走った")
+    XCTAssertTrue(latch.isConvergingToBottom)
+    XCTAssertTrue(latch.awaitsLiveInlineAppear)
+    XCTAssertTrue(latch.isSuppressingUnpinReport)
+
+    latch.beginIntent(.streamReset)
+    XCTAssertFalse(latch.isConvergingToBottom, "streamReset 調停で下端収束を同期的に即時打ち切る")
+    XCTAssertFalse(latch.awaitsLiveInlineAppear, "streamReset 調停で進行中表示の出現待ちも即時解除する")
+    XCTAssertFalse(latch.isSuppressingUnpinReport, "打ち切り後は離脱報告の抑止を解除する")
+    nextTurn()
+    XCTAssertEqual(moves, 1, "打ち切り後は追加移動しない")
+    XCTAssertEqual(settled, [], "打ち切り時は onSettled を呼ばない")
+  }
+
+  func testBottomConvergenceResetsStabilityWhenLayoutGeometryChanges() {
+    let document = FlippedLatchDocumentView(frame: NSRect(x: 0, y: 0, width: 100, height: 1_000))
+    let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 100, height: 400))
+    scrollView.documentView = document
+    scrollView.contentView.scroll(to: NSPoint(x: 0, y: 600))
+    let latch = BottomReachLatch()
+    latch.attachScrollView(scrollView)
+    var moves = 0
+    var settled: [Bool] = []
+    latch.convergeToBottom(
+      move: {
+        moves += 1
+        scrollView.contentView.scroll(
+          to: NSPoint(x: 0, y: document.frame.height - scrollView.contentView.bounds.height))
+      },
+      onSettled: { settled.append($0) })
+
+    for _ in 0..<5 {
+      latch.layoutGeometryDidChange()
+      nextTurn()
+    }
+    XCTAssertTrue(latch.isConvergingToBottom, "レイアウト寸法が変わり続ける間は早計に収束確定しない")
+    XCTAssertEqual(settled, [])
+
+    scrollView.setFrameSize(NSSize(width: 100, height: 200))
+    latch.layoutGeometryDidChange()
+    pumpMain(until: { !latch.isConvergingToBottom }, timeout: Support.timeout)
+    XCTAssertGreaterThanOrEqual(moves, 1, "収束継続中のビューポート縮小で下端へ再追従する")
+    XCTAssertTrue(isAtBottom(scrollView))
+    XCTAssertEqual(settled, [true])
   }
 
   private func assertFreshConnectingFollowsBottomAndFirstTurnKeepsFollowing(
@@ -137,11 +197,22 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertNil(model.sessionStates["s1"]?.scrollRequest)
   }
 
-  private func assertViewportShrinkFollowsBottomWithoutFlicker() throws {
+  private static let mixedHeightEntries: [HarnessEntry] = {
+    let bodies = [
+      "短い回答",
+      "折り返しで高さが増える長さの段落を置く。見積もりの高さと実際の高さを食い違わせるため、続けて書く。\n\n次の段落",
+      "コードの回答\n\n```\nlet a = 1\nlet b = 2\n```",
+      "- 項目 1\n- 項目 2\n- 項目 3",
+    ]
+    return [.delivered(items: [HarnessDeliveredItem(kind: .human, summary: "発話", shown: "発話")])]
+      + (0..<16).map { .message(text: "\($0) " + bodies[$0 % bodies.count]) }
+  }()
+
+  private func assertViewportShrinkFollowsBottomWithoutFlicker(entries: [HarnessEntry]) throws {
     let working = liveScrollSummary(state: .working)
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: [working],
-      entriesBySession: ["s1": makeScrollBoundaryEntries(messageCount: 16)],
+      entriesBySession: ["s1": entries],
       previewNow: Date(timeIntervalSince1970: 1_700_000_042))
     let layout = ResizableStreamLayout(totalHeight: 320)
     let mounted = try mountResizableStreamWindow(model: model, layout: layout)
@@ -197,8 +268,7 @@ extension HarnessStreamNavigationAndKeyTests {
         return scrollView.bounds.height <= expectedMaxHeight && self.isAtBottom(scrollView)
       },
       timeout: Support.timeout, "\(reason) で下端へ追従する")
-    flush(window)
-    nextTurn()
+    awaitBottomConvergence(window, model)
     flush(window)
     nextTurn()
     XCTAssertTrue(isAtBottom(scrollView), "\(reason) 後も最下端にいる")
@@ -264,10 +334,28 @@ extension HarnessStreamNavigationAndKeyTests {
           && model.scrollTracker(for: "s1").isNearBottom == true
       },
       timeout: Support.timeout, "最下部ピンを確立する")
+    awaitBottomConvergence(window, model)
+    flush(window)
+
+    // ビューポート縮小収束中にログ展開が始まれば、調停により同期的に即打ち切る
+    let latch = try XCTUnwrap(model.scrollTracker(for: "s1").scrollLatch)
+    layout.totalHeight = 220
+    window.setContentSize(NSSize(width: 420, height: 220))
+    pumpMain(
+      until: {
+        window.contentView?.layoutSubtreeIfNeeded()
+        return latch.isConvergingToBottom
+      },
+      timeout: Support.timeout, "前提: ビューポート縮小で下端収束中")
 
     let groupId = try XCTUnwrap(model.displayedItems.workGroups.last?.id)
     model.toggleLogExpanded(groupId)
     XCTAssertFalse(model.canAutoFollowBottom(in: "s1"), "展開精算中は自動追従をブロックする")
+    XCTAssertFalse(latch.isConvergingToBottom, "ログ展開開始で縮小収束を同期的に即時打ち切る")
+    XCTAssertEqual(
+      model.sessionStates["s1"]?.layoutSettleRequest?.kind, .expand,
+      "展開精算待ちの状態を維持したままビューポート縮小へ進む")
+
     layout.topInsetHeight = 44
     pumpMain(
       until: {
@@ -305,4 +393,8 @@ extension HarnessStreamNavigationAndKeyTests {
     find(hosting)
     return (window, try XCTUnwrap(found))
   }
+}
+
+private final class FlippedLatchDocumentView: NSView {
+  override var isFlipped: Bool { true }
 }

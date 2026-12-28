@@ -64,18 +64,24 @@ extension GitRepo {
     countCommits(["refs/heads/\(branch)", "--not", commit], completion: completion)
   }
 
-  func unreferencedCommitCount(at path: String, completion: @escaping (Int?) -> Void) {
+  func unreferencedCommitCount(
+    at path: String, holding lease: GitWorktreeQueue.Lease? = nil,
+    completion: @escaping (Int?) -> Void
+  ) {
     let revisions = ["--ignore-missing", "HEAD", "--not", "--branches", "--tags", "--remotes"]
     guard !Self.worktreeIsPresent(at: path) else {
       return countCommits(revisions, options: ["-C", path], completion: completion)
     }
-    gitDirs(ofLostWorktreeAt: path) {
+    gitDirs(ofLostWorktreeAt: path, holding: lease) {
       self.countCommits(revisions, inEach: $0, completion: completion)
     }
   }
 
-  func unpushedSubmoduleCommitCount(at path: String, completion: @escaping (Int?) -> Void) {
-    submoduleGitDirs(ofWorktreeAt: path) {
+  func unpushedSubmoduleCommitCount(
+    at path: String, holding lease: GitWorktreeQueue.Lease? = nil,
+    completion: @escaping (Int?) -> Void
+  ) {
+    submoduleGitDirs(ofWorktreeAt: path, holding: lease) {
       self.countCommits(
         ["HEAD", "--branches", "--glob=refs/stas[h]", "--not", "--remotes"], inEach: $0,
         completion: completion)
@@ -83,11 +89,13 @@ extension GitRepo {
   }
 
   private func submoduleGitDirs(
-    ofWorktreeAt path: String, completion: @escaping ([String]?) -> Void
+    ofWorktreeAt path: String, holding lease: GitWorktreeQueue.Lease?,
+    completion: @escaping ([String]?) -> Void
   ) {
     guard Self.worktreeIsPresent(at: path) else {
       return gitDirs(
-        ofLostWorktreeAt: path, inside: Self.submoduleGitDirs(in:), completion: completion)
+        ofLostWorktreeAt: path, holding: lease, inside: Self.submoduleGitDirs(in:),
+        completion: completion)
     }
     guard let gitDir = GitWorktreeOperationProbe.gitDir(worktreeAt: path) else {
       return completion(nil)
@@ -96,13 +104,23 @@ extension GitRepo {
   }
 
   private func gitDirs(
-    ofLostWorktreeAt path: String, inside: @escaping (String) -> [String]? = { [$0] },
+    ofLostWorktreeAt path: String, holding lease: GitWorktreeQueue.Lease?,
+    inside: @escaping (String) -> [String]? = { [$0] },
     completion: @escaping ([String]?) -> Void
   ) {
     let worktrees = (commonDir as NSString).appendingPathComponent("worktrees")
-    DispatchQueue.global(qos: .userInitiated).async {
-      let found = Self.gitDirs(ofLostWorktreeAt: path, in: worktrees, inside: inside)
-      DispatchQueue.main.async { completion(found) }
+    GitWorktreeQueue.read(worktreeQueueKey, holding: lease) { acquired, leave in
+      guard acquired else {
+        leave()
+        return completion(nil)
+      }
+      DispatchQueue.global(qos: .userInitiated).async {
+        let found = Self.gitDirs(ofLostWorktreeAt: path, in: worktrees, inside: inside)
+        DispatchQueue.main.async {
+          leave()
+          completion(found)
+        }
+      }
     }
   }
 

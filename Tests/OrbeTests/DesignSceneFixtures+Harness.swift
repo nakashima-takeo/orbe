@@ -318,6 +318,7 @@ extension DesignSceneFixtures {
         HarnessModelEntry(
           result: .switched, requested: "claude-opus-4-6", current: "claude-opus-4-6",
           options: [], error: nil)),
+      .deadlock(waitingChildren: ["s5"]),
     ]
   }
 

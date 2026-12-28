@@ -247,6 +247,7 @@ final class HarnessStreamModel {
     boundBody?.hostView.clearHoveredLink()
     evacuateOtherInStream()
     let previousId = activeDisplayedSessionId
+    scrollTracker(for: previousId).scrollLatch?.beginIntent(.streamReset)
     sessionStates[previousId]?.scrollRequest = nil
     clearLayoutSettleRequest(in: previousId)
     inspectedSessionId = normalized

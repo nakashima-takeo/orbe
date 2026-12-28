@@ -45,6 +45,26 @@ extension PullRequestStateTests {
     XCTAssertEqual(gitHub.contentRequests.count, 1, "戻ったら読み直す")
   }
 
+  func testResolvingRootFilesReloadsOnlyWhenATrackingRefMovedBeforeWatchingStarted() throws {
+    let tracked = try trackedState()
+    let files = RootFiles.shared(for: tracked.repo.root)
+    files.removeObserver(tracked.state)
+
+    tracked.state.rootFilesDidResolve(files)
+    XCTAssertTrue(
+      holds(for: 1) { self.gitHub.contentRequests.isEmpty },
+      "解決完了までに追跡 ref が動いていなければ問い合わせない")
+
+    tracked.move("refs/remotes/origin/feat", to: tracked.main)
+    XCTAssertTrue(gitHub.contentRequests.isEmpty, "前提: 監視経路外の移動だけではまだ読み直さない")
+
+    tracked.state.rootFilesDidResolve(files)
+    pumpMain(
+      until: { self.gitHub.contentRequests.count == 1 },
+      "解決完了時の照合で監視開始前の追跡 ref 移動を検知して読み直す")
+    gitHub.answerContent()
+  }
+
   private func trackedState() throws -> TrackedState {
     let repo = try TempGitRepo()
     repo.addOrigin()
@@ -63,7 +83,9 @@ extension PullRequestStateTests {
     state.attach(repo: try repo.open(), fetchRemote: "origin", headRemote: "origin")
     state.beginWatching()
     addTeardownBlock { @MainActor in state.endWatching() }
-    pumpMain(until: { state.content != nil }, "前提: 中身が読める")
+    pumpMain(
+      until: { state.content != nil && files.status != nil },
+      "前提: 中身が読め、根のサービスの監視と初回取得が終わる")
     gitHub.answersAtOnce = false
     pumpMain(
       until: { !state.trackedRefs.contains(where: state.tracking.lacks) },
@@ -87,7 +109,6 @@ private struct TrackedState {
   func move(_ ref: String, to commit: String) {
     let before = recorder.moves
     XCTAssertTrue(repo.git(["update-ref", ref, commit]).isSuccess)
-    waitUntil(10) { recorder.moves != before }
-    XCTAssertGreaterThan(recorder.moves, before, "前提: リモート追跡の ref が動いたと知らせる")
+    pumpMain(until: { recorder.moves > before }, "前提: リモート追跡の ref が動いたと知らせる")
   }
 }

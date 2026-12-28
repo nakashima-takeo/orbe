@@ -208,6 +208,66 @@ final class HarnessAdapterPersistenceVerifyTests: OrbeTestCase {
     XCTAssertNil(corruptSeen.get(), "並行更新・削除・再導入で .corrupt 誤報が出てはならない")
   }
 
+  @MainActor
+  func testWriterMainActorUsageCheckAllowsConcurrentLoadWithoutDeadlock() throws {
+    let root = try freshRoot("main-actor-lock")
+    let v1Zip = HarnessTestZipBuilder.build([
+      .file("bin/adapter", content: Data("#!/bin/sh\necho v1\n".utf8), mode: 0o755)
+    ])
+    let v2Zip = HarnessTestZipBuilder.build([
+      .file("bin/adapter", content: Data("#!/bin/sh\necho v2\n".utf8), mode: 0o755)
+    ])
+    let blobs = LockedBox([
+      "https://example.com/v1.zip": v1Zip,
+      "https://example.com/v2.zip": v2Zip,
+    ])
+    let observedLookups = LockedBox<[HarnessAdapterPersistence.ManagedLookup]>([])
+    let manager = Support.makeTestAdapterManager(
+      adaptersFolder: { root.url },
+      transport: StubHarnessAdapterHTTPTransport(download: { url, dest, _, _ in
+        let data = try XCTUnwrap(blobs.get()[url.absoluteString])
+        try data.write(to: dest)
+        return Int64(data.count)
+      }),
+      isKindInUse: { kind in
+        let lookup = HarnessAdapterPersistence.loadManagedAdapter(for: kind, in: root)
+        observedLookups.mutate { $0.append(lookup) }
+        return false
+      })
+    let e1 = Support.makeBinaryEntry(
+      kind: .claude, version: "1.0.0", archiveURL: "https://example.com/v1.zip",
+      sha256: Support.sha256Hex(v1Zip))
+    let e2 = Support.makeBinaryEntry(
+      kind: .claude, version: "2.0.0", archiveURL: "https://example.com/v2.zip",
+      sha256: Support.sha256Hex(v2Zip))
+
+    _ = try HarnessEngineTestSupport.awaitMain { try await manager.install(e1) }
+    observedLookups.set([])
+    _ = try HarnessEngineTestSupport.awaitMain { try await manager.update(using: e2) }
+    guard case .installed(let duringUpdate)? = observedLookups.get().last else {
+      return XCTFail("update の isKindInUse 中の同期読込が新世代 .installed を返すべき")
+    }
+    XCTAssertEqual(duringUpdate.manifest.version, e2.version)
+
+    let staleGen = root.url.appendingPathComponent(
+      "claude/versions/\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: staleGen, withIntermediateDirectories: true)
+    observedLookups.set([])
+    HarnessEngineTestSupport.awaitMainVoid { await manager.pruneUnusedGenerations(for: [.claude]) }
+    XCTAssertGreaterThanOrEqual(observedLookups.get().count, 2, "prune の事前・内部判定を通過する")
+    guard case .installed(let duringPrune)? = observedLookups.get().last else {
+      return XCTFail("prune の isKindInUse 中の同期読込が現行世代 .installed を返すべき")
+    }
+    XCTAssertEqual(duringPrune.manifest.version, e2.version)
+
+    observedLookups.set([])
+    XCTAssertTrue(
+      try HarnessEngineTestSupport.awaitMain { try await manager.uninstall(.claude) })
+    XCTAssertEqual(
+      observedLookups.get(), [.notInstalled],
+      "uninstall の isKindInUse 中の同期読込がデッドロックせず .notInstalled を返す")
+  }
+
   func freshRoot(_ name: String) throws -> HarnessAdapterPersistence.RootLocation {
     let url = TestScratch.caseDir.appendingPathComponent(name, isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
