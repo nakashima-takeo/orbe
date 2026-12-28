@@ -95,7 +95,7 @@ final class TerminalScreen {
     set(GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, to: settings.blinksCursor)
   }
 
-  func applyPermissions(_ settings: TerminalSettings) {
+  private func applyPermissions(_ settings: TerminalSettings) {
     set(GHOSTTY_TERMINAL_OPT_CURSOR_BLINK_IGNORE_MODE, to: settings.cursorBlink != .unset)
     set(GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, to: settings.imageStorageLimit)
     set(

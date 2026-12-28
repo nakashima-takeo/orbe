@@ -19,12 +19,7 @@ extension TerminalScreen {
     try self.init(
       size: handover.size, launchSettings: handover.launchSettings, settings: handover.settings,
       workingDirectory: nil)
-    if let output {
-      // 書き出しは、点滅していることを mode 12 で表す。無視する設定のまま読むと、プログラムが始めた点滅が戻らない。
-      set(GHOSTTY_TERMINAL_OPT_CURSOR_BLINK_IGNORE_MODE, to: false)
-      output.withUnsafeBytes(process)
-      applyPermissions(handover.settings)
-    }
+    output?.withUnsafeBytes(process)
     setWorkingDirectory(handover.workingDirectory)
     if handover.isTitleSetByProgram, let title = handover.title {
       set(GHOSTTY_TERMINAL_OPT_TITLE, toText: title)
