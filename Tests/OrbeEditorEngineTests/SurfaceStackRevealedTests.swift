@@ -127,6 +127,53 @@ final class SurfaceStackRevealedTests: EngineTestCase {
     XCTAssertEqual(try scene.top(of: "b"), before, accuracy: 0.001)
   }
 
+  func testTheRevealedZoneFollowsGrowthAboveAndInsideItsSectionThroughoutTheGlide() throws {
+    for growth in Growth.allCases {
+      let scene = try makeScene()
+      let (stack, surface) = (scene.stack, scene.b.surface)
+      let earlier = BoxZone(height: 36)
+      surface.setRows(
+        SurfaceRows(insertions: [
+          RowInsertion(line: 5, content: .zone(earlier)),
+          RowInsertion(line: 5, content: .zone(scene.inserted)),
+        ]))
+      stack.updateSections(
+        [StackSection(id: "tail", body: .picture(BoxZone(height: 800)))], layout: StackLayout())
+      stack.flush()
+      let motion = ScrollMotion.smooth(growth == .whileGliding ? Self.glide(30) : glide)
+      surface.reveal(
+        from: RowPosition(line: 4), to: RowPosition(line: 5), policy: .center, motion: motion)
+      let destination = stack.shownPosition.y
+      let offset = destination - (try XCTUnwrap(stack.top(of: surface)))
+      XCTAssertLessThan(offset, 0, "前提として区画の上端が画面内にある")
+      let block = try XCTUnwrap(surface.rows.block(ofZone: ObjectIdentifier(scene.inserted)))
+      let expected = surface.rows.top(ofBlock: block) - offset
+      surface.reveal(scene.inserted, from: 0, to: 60, policy: .minimal, motion: motion)
+      XCTAssertEqual(stack.shownPosition.y, destination, accuracy: 0.001)
+      XCTAssertTrue(stack.hasPendingGlide)
+      if growth != .beforeFlush { stack.flush() }
+      if growth == .whileGliding { XCTAssertTrue(stack.isGliding) }
+      if growth == .atLanding || growth == .afterLanding { scene.waitForLanding() }
+      if growth == .afterLanding { stack.flush() }
+
+      scene.growMid()
+      earlier.height += 71.5
+      surface.redrawZone(earlier)
+      stack.flush()
+      XCTAssertEqual(
+        try scene.top(of: "b") + surface.rows.top(ofBlock: block), expected, accuracy: 0.001,
+        "\(growth) で区画の上と区画内の伸びを反映する")
+      scene.inserted.height += 200
+      surface.redrawZone(scene.inserted)
+      earlier.height -= 90
+      surface.redrawZone(earlier)
+      stack.flush()
+      XCTAssertEqual(
+        try scene.top(of: "b") + surface.rows.top(ofBlock: block), expected, accuracy: 0.001,
+        "\(growth) で先行する差し込みの伸縮だけを反映する")
+    }
+  }
+
   func testRevealingAVisibleRangeKeepsThePendingDestination() throws {
     let motion = ScrollMotion.smooth(Self.glide(30))
     let middle = 60 + 7.5 * 18.0

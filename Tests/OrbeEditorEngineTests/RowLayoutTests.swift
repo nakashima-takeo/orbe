@@ -160,8 +160,27 @@ final class RowLayoutTests: XCTestCase {
       for offset in -5 ... -1 {
         let row = LineRow(line: 4, offset: offset)
         XCTAssertEqual(rows.lineRow(of: rows.position(ofLineRow: row)), row, "\(heights) \(row)")
+        let y = rows.unit(ofLineRow: row) * lineHeight
+        XCTAssertEqual(rows.lineRow(atY: y, lineCount: 10), row, "\(heights) \(row)")
       }
     }
+  }
+
+  func testLineRowAtYUsesTheFoldStartAndClampsToTheFirstAndLastSegments() {
+    let wrapped = WrappedLine(starts: [10, 20], indent: 0, ends: [11, 21])
+    var rows = RowLayout(lineHeight: lineHeight)
+    rows.setBandHeight(23)
+    rows.replace(
+      [.init(line: 1, content: .rowBand(0), height: 25)], spans: [], folds: [2..<4],
+      wrapping: RowLayout.Wrapping(
+        width: 100, tabWidth: 28, version: 0,
+        lines: LineWraps(lines: [nil, nil, nil, nil, wrapped]), inserted: LineWraps(lines: [])))
+    XCTAssertEqual(rows.lineRow(atY: -1, lineCount: 5), LineRow(line: 0))
+    XCTAssertEqual(rows.lineRow(atY: rows.top(ofBlock: 0), lineCount: 5), LineRow(line: 1))
+    XCTAssertEqual(rows.lineRow(atY: rows.top(ofBand: 0), lineCount: 5), LineRow(line: 2))
+    XCTAssertEqual(
+      rows.lineRow(atY: rows.y(ofSegment: 1, line: 4), lineCount: 5), LineRow(line: 4, segment: 1))
+    XCTAssertEqual(rows.lineRow(atY: 1000, lineCount: 5), LineRow(line: 4, segment: 2))
   }
 
   func testTheEndIsTheTopOfTheLastItem() {
@@ -227,6 +246,9 @@ final class RowLayoutTests: XCTestCase {
       return [found.line, found.segment]
     }
     XCTAssertEqual(at(top + 2.5 * lineHeight), [0, 2], "1 つ目の差し込んだ行の 3 段目")
+    XCTAssertEqual(
+      rows.lineRow(atY: top + 2 * lineHeight, lineCount: 10),
+      LineRow(line: 2, offset: -2, segment: 2))
     XCTAssertEqual(at(top + 3.5 * lineHeight), [1, 0])
     let extent = rows.extent(of: .inserted(block: 0, line: 0))
     XCTAssertEqual([extent.top, extent.bottom], [top, top + 3 * lineHeight], "行の全部の段")
