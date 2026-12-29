@@ -11,6 +11,7 @@ extension TerminalTabTests {
 
   private struct Step {
     let input: Input
+    var at: TimeInterval = 0
     let state: String?
     var shows: String?
   }
@@ -41,9 +42,10 @@ extension TerminalTabTests {
   ) {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     for (index, step) in steps.enumerated() {
+      let now = Date(timeIntervalSince1970: step.at)
       switch step.input {
-      case .hook(let report): tab.terminalBody!.applyReport(report)
-      case .terminal(let status): tab.terminalBody!.applyProgramStatus(status)
+      case .hook(let report): tab.terminalBody!.applyReport(report, now: now)
+      case .terminal(let status): tab.terminalBody!.applyProgramStatus(status, now: now)
       case .reset: tab.resetAgentState()
       }
       XCTAssertEqual(tab.agentState, step.state, "\(scene) \(index)", file: file, line: line)
@@ -88,23 +90,29 @@ extension TerminalTabTests {
   }
 
   func testOnlyTheNotificationThatCrossedAnAnswerIsDiscarded() {
+    let latestCrossing = 1.43
+    let earliestNextWait = 6.14
     play(
-      "承認とすれ違った Notification は捨て、その次の Notification では waiting にする",
+      "承認とすれ違った Notification は別の報告を挟んでも捨て、次の確認の Notification では waiting にする",
       [
         Step(input: Self.hook("working"), state: "working"),
         Step(input: Self.approvalOpens, state: "waiting", shows: Self.approval),
         Step(input: Self.terminal(.working), state: "working"),
-        Step(input: Self.notification, state: "working"),
-        Step(input: Self.notification, state: "waiting", shows: Self.notificationText),
+        Step(input: Self.hook("working"), state: "working"),
+        Step(input: Self.notification, at: latestCrossing, state: "working"),
+        Step(
+          input: Self.notification, at: earliestNextWait, state: "waiting",
+          shows: Self.notificationText),
       ])
     play(
-      "承認の後に別の報告を挟んで届いた Notification では waiting にする",
+      "承認の後に最初に届いた報告が次の確認の Notification であっても waiting にする",
       [
         Step(input: Self.hook("working"), state: "working"),
         Step(input: Self.approvalOpens, state: "waiting", shows: Self.approval),
         Step(input: Self.terminal(.working), state: "working"),
-        Step(input: Self.hook("working"), state: "working"),
-        Step(input: Self.notification, state: "waiting", shows: Self.notificationText),
+        Step(
+          input: Self.notification, at: earliestNextWait, state: "waiting",
+          shows: Self.notificationText),
       ])
   }
 
