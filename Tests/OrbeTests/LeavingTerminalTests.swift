@@ -82,7 +82,7 @@ final class LeavingTerminalTests: OrbeTestCase {
     for peer in host.terminals {
       XCTAssertEqual(peer.operations, [], "\(peer.requests)")
     }
-    XCTAssertEqual(host.terminals[0].requests.last, .screenShown)
+    XCTAssertEqual(host.terminals[0].requests.last, .leave)
   }
 
   func testOperationsBeforeLeavingArriveInOrderAndLaterOnesDoNot() throws {
@@ -106,7 +106,7 @@ final class LeavingTerminalTests: OrbeTestCase {
 
     pumpMain(until: { peer.isClosed }, "接続を閉じる")
     XCTAssertEqual(peer.operations, ["held", "before", "clear", "last"])
-    XCTAssertEqual(peer.requests.last, .screenShown)
+    XCTAssertEqual(peer.requests.last, .leave)
   }
 
   func testLeavingWaitsUntilEveryConnectionHasSentEverything() throws {

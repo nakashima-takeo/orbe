@@ -159,8 +159,11 @@ public final class HostedTerminal: @unchecked Sendable {
     }
   }
 
-  func detach(_ receiver: any TerminalReceiver) {
-    perform(for: receiver) { [self] in startSending(to: nil) }
+  func detach(_ receiver: any TerminalReceiver, keepsScreen: Bool = false) {
+    perform(for: receiver) { [self] in
+      if keepsScreen { awaitsScreenShown = false }
+      startSending(to: nil)
+    }
   }
 
   func sendState(to receiver: any TerminalReceiver) {

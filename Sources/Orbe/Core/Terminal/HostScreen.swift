@@ -84,9 +84,9 @@ final class HostScreen {
 
   func leave(completion: @escaping () -> Void) {
     finishInput { [self] in
-      // 映し終えたと答えずに閉じると、端末ホストは、画面が原因で落ちたとみなし、その画面を捨てる。
+      // 離れると伝えずに閉じると、端末ホストは、映し終えていない画面が原因で落ちたとみなし、その画面を捨てる。
       lock.withLock {
-        if stage != .stopped, hasRequestedScreen { connection.confirmScreen() }
+        if stage != .stopped, hasRequestedScreen { connection.leave() }
         stage = .stopped
       }
       stop()

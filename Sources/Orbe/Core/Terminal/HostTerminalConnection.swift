@@ -350,6 +350,7 @@ extension HostTerminalConnection {
   func stop() { send { _ in .stop } }
   func confirmScreen() { send { _ in .screenShown } }
   func confirmReports() { send { _ in .reportsApplied } }
+  func leave() { send { _ in .leave } }
 
   // 返答には、どの要求への返答かが載らない。同じ接続では、頼んだ順に届く。
   func readText(scrollback: Bool, completion: @escaping (String) -> Void) {

@@ -319,7 +319,7 @@ extension HostConnectionWireTests {
       Published(.swapHost(executable: "/usr/host"), 14, #"{"executable":"/usr/host"}"#),
       Published(.screenShown, 15),
       Published(.keep(Data([0x00, 0xFF])), 16, Data([0x00, 0xFF])),
-      Published(.reportsApplied, 17),
+      Published(.reportsApplied, 17), Published(.leave, 18),
     ]
   }
 
