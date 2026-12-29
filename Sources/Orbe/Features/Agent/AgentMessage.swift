@@ -1,6 +1,6 @@
 import Foundation
 
-struct AgentMessage: Codable, Equatable {
+struct AgentMessage: Equatable {
   let text: String
   let source: String?
 

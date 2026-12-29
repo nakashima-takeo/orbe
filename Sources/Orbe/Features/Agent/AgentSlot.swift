@@ -92,14 +92,10 @@ extension AgentSlot {
   }
 }
 
-struct AgentReport: Encodable, Equatable {
+struct AgentReport: Equatable {
   enum NotifiedWait: Equatable {
     case none, waiting
     case ended(at: Date)
-  }
-
-  private enum CodingKeys: CodingKey {
-    case state, message, stateChangedAt
   }
 
   var state: String
@@ -122,15 +118,6 @@ extension AgentReport.NotifiedWait {
     case .ended(let end):
       return isNotification && date.timeIntervalSince(end) <= Self.crossingWindow
     }
-  }
-}
-
-extension AgentReport: Decodable {
-  init(from decoder: any Decoder) throws {
-    let values = try decoder.container(keyedBy: CodingKeys.self)
-    state = try values.decode(String.self, forKey: .state)
-    message = try? values.decode(AgentMessage.self, forKey: .message)
-    stateChangedAt = try values.decode(Date.self, forKey: .stateChangedAt)
   }
 }
 

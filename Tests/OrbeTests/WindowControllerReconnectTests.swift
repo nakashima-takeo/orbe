@@ -178,7 +178,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
       .live(
         session: AgentSession(command: "claude", sessionId: nil),
         report: AgentReport(
-          state: "working", message: nil, stateChangedAt: Date(timeIntervalSinceReferenceDate: 60)))
+          state: "working", message: nil, stateChangedAt: Date(timeIntervalSince1970: 60)))
     )
   }
 

@@ -4,30 +4,98 @@ import XCTest
 @testable import Orbe
 
 final class KeptTabTests: OrbeTestCase {
-  func testOnlyThePartsThatBreakTheRulesOfAReportAreDropped() {
-    let receivedAt = Date(timeIntervalSinceReferenceDate: 1000)
-    func kept(
-      command: String = "claude", sessionId: String = "s-1", state: String = "working",
-      text: String = "text", changedAt: String = "60"
-    ) -> KeptTab {
-      let json = """
-        {"tab":7,"agent":{"command":"\(command)","sessionId":"\(sessionId)"},"report":\
-        {"state":"\(state)","message":{"text":"\(text)"},"stateChangedAt":\(changedAt)}}
-        """
-      return KeptTab(Data(json.utf8), receivedAt: receivedAt)
+  private typealias Content = [String: Any]
+
+  private static let receivedAt = Date(timeIntervalSince1970: 1000)
+  private static let workspace = "6F1B2C3D-0000-4000-8000-000000000001"
+  private static let published = """
+    {"tab":7,"workspace":"\(workspace)","cwd":"/usr/作業","openedByJob":true,\
+    "agent":{"command":"claude","sessionId":"s-1"},\
+    "report":{"state":"working","message":{"text":"文言","source":"tool"},"stateChangedAt":60.5}}
+    """
+
+  func testTheKeptValueKeepsThePublishedForm() throws {
+    let content = try content(of: Data(Self.published.utf8))
+    let kept = KeptTab(
+      tabId: 7, workspaceId: UUID(uuidString: Self.workspace), cwd: "/usr/作業", openedByJob: true,
+      agent: AgentSession(command: "claude", sessionId: "s-1"),
+      report: AgentReport(
+        state: "working", message: AgentMessage(text: "文言", source: "tool"),
+        stateChangedAt: Date(timeIntervalSince1970: 60.5)))
+
+    XCTAssertEqual(try read(content.merging(["added": ["later": 1]]) { $1 }), kept)
+    XCTAssertEqual(try self.content(of: kept.encoded()) as NSDictionary, content as NSDictionary)
+  }
+
+  func testAnUnreadableItemIsLeftOutWithoutAffectingTheRest() throws {
+    let content = try content(of: Data(Self.published.utf8))
+    let kept = try read(content)
+    let items: [(path: [String], expected: (inout KeptTab) -> Void)] = [
+      (["tab"], { $0.tabId = nil }), (["workspace"], { $0.workspaceId = nil }),
+      (["cwd"], { $0.cwd = nil }), (["openedByJob"], { $0.openedByJob = nil }),
+      (["agent"], { ($0.agent, $0.report) = (nil, nil) }),
+      (["agent", "command"], { ($0.agent, $0.report) = (nil, nil) }),
+      (["agent", "sessionId"], { $0.agent = AgentSession(command: "claude", sessionId: nil) }),
+      (["report"], { $0.report = nil }), (["report", "state"], { $0.report = nil }),
+      (["report", "message"], { $0.report?.message = nil }),
+      (["report", "message", "text"], { $0.report?.message = nil }),
+      (["report", "message", "source"], { $0.report?.message = AgentMessage(text: "文言") }),
+      (["report", "stateChangedAt"], { $0.report?.stateChangedAt = Self.receivedAt }),
+    ]
+    for (path, expect) in items {
+      var expected = kept
+      expect(&expected)
+      for value in [nil, [Any]()] as [Any?] {
+        XCTAssertEqual(
+          try read(replacing(path[...], in: content, with: value)), expected,
+          "\(path): \(value == nil ? "無い" : "型が違う")")
+      }
+    }
+  }
+
+  func testOnlyThePartsThatBreakTheRulesOfAReportAreDropped() throws {
+    let content = try content(of: Data(Self.published.utf8))
+    func kept(_ path: String..., as value: Any) throws -> KeptTab {
+      try read(replacing(path[...], in: content, with: value))
     }
 
-    XCTAssertEqual(kept(command: "").agentSlot, .none)
-    XCTAssertEqual(kept(command: "").tabId, 7)
+    XCTAssertEqual(try kept("agent", "command", as: "").agentSlot, .none)
+    XCTAssertEqual(try kept("agent", "command", as: "").tabId, 7)
+    let unsafe = try kept("agent", "sessionId", as: "--unsafe")
+    XCTAssertEqual(unsafe.agent, AgentSession(command: "claude", sessionId: nil))
+    XCTAssertEqual(unsafe.report?.state, "working")
+    XCTAssertEqual(try kept("report", "state", as: "busy").agent?.sessionId, "s-1")
+    XCTAssertNil(try kept("report", "state", as: "busy").report)
     XCTAssertEqual(
-      kept(sessionId: "--unsafe").agent, AgentSession(command: "claude", sessionId: nil))
-    XCTAssertEqual(kept(sessionId: "--unsafe").report?.state, "working")
-    XCTAssertEqual(kept(state: "busy").agent?.sessionId, "s-1")
-    XCTAssertNil(kept(state: "busy").report)
-    XCTAssertEqual(kept(text: #"a\u001b[2J"#).report?.message?.text, "a[2J")
-    XCTAssertEqual(kept().report?.stateChangedAt, Date(timeIntervalSinceReferenceDate: 60))
-    for outOfRange in ["-1e20", "1e20", "1001"] {
-      XCTAssertEqual(kept(changedAt: outOfRange).report?.stateChangedAt, receivedAt, outOfRange)
+      try kept("report", "message", "text", as: "a\u{1b}[2J").report?.message?.text, "a[2J")
+    for outOfRange in [-1e20, 1e20, 1001] {
+      XCTAssertEqual(
+        try kept("report", "stateChangedAt", as: outOfRange).report?.stateChangedAt,
+        Self.receivedAt, "\(outOfRange)")
     }
+    let longest = "/" + String(repeating: "a", count: 4095)
+    XCTAssertEqual(try kept("cwd", as: longest).cwd, longest)
+    for unusable in ["", "relative", "--option", "/usr\u{0}", "/usr\n", longest + "a"] {
+      XCTAssertNil(try kept("cwd", as: unusable).cwd, unusable.debugDescription)
+    }
+  }
+
+  private func read(_ content: Content) throws -> KeptTab {
+    KeptTab(try JSONSerialization.data(withJSONObject: content), receivedAt: Self.receivedAt)
+  }
+
+  private func content(of data: Data) throws -> Content {
+    try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? Content)
+  }
+
+  private func replacing(
+    _ path: ArraySlice<String>, in content: Content, with value: Any?
+  ) -> Content {
+    guard let name = path.first else { return content }
+    var content = content
+    content[name] =
+      path.count == 1
+      ? value : replacing(path.dropFirst(), in: content[name] as? Content ?? [:], with: value)
+    return content
   }
 }
