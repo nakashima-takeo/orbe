@@ -39,9 +39,9 @@ extension TerminalTabTests {
   }
 
   private func play(
-    _ scene: String, _ steps: [Step], file: StaticString = #filePath, line: UInt = #line
+    _ scene: String, on tab: WorkspaceTab = .alone(cwd: "/tmp"), _ steps: [Step],
+    file: StaticString = #filePath, line: UInt = #line
   ) {
-    let tab = WorkspaceTab.alone(cwd: "/tmp")
     for (index, step) in steps.enumerated() {
       let now = Date(timeIntervalSince1970: step.at)
       switch step.input {
@@ -146,9 +146,22 @@ extension TerminalTabTests {
   }
 
   func testOnlyTheConversationStatusOfTheTabsOwnClaudeIsUsed() {
-    play(
-      "端末への通知だけではエージェントのタブにならない",
-      [Step(input: Self.approvalOpens, state: nil)])
+    for (scene, tab) in [
+      ("素のタブ", WorkspaceTab.alone(cwd: "/tmp")),
+      (
+        "再開したタブ",
+        liveUnreportedTab(session: AgentSession(command: "claude", sessionId: "resume-1"))
+      ),
+    ] {
+      play(
+        "\(scene)では、最初の hook の報告が届くまで通知を使わない", on: tab,
+        [
+          Step(input: Self.terminal(.blocked), state: nil),
+          Step(input: Self.terminal(.clear, app: nil), state: nil),
+          Step(input: Self.hook("idle"), state: "idle"),
+          Step(input: Self.approvalOpens, state: "waiting", shows: Self.approval),
+        ])
+    }
     play(
       "会話の一部についての通知と、別のプログラムの通知は使わない",
       [
