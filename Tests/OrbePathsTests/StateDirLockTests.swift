@@ -54,6 +54,19 @@ final class StateDirLockTests: XCTestCase {
     }
   }
 
+  func testALinkInPlaceOfTheLockFileLeavesItsTargetUntouched() throws {
+    let target = directory.appendingPathComponent("target")
+    let content = Data("content".utf8)
+    try content.write(to: target)
+    try FileManager.default.createSymbolicLink(at: lockFile, withDestinationURL: target)
+
+    guard case .unavailable = StateDirLock.acquire(.instance, in: directory) else {
+      return XCTFail("リンク先を専有した")
+    }
+
+    XCTAssertEqual(try Data(contentsOf: target), content)
+  }
+
   private struct NotAcquired: Error {
     let result: StateDirLock.Acquisition
   }
