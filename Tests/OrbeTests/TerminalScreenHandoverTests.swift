@@ -82,6 +82,16 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
     }
   }
 
+  func testASequenceCutOffByTheVTFormIsNotRun() throws {
+    let original = try screen(settings(.unset), in: "/usr/sent")
+    let shown = try screen(settings(.unset), in: nil)
+    shown.process(Array("\u{1b}]7;file://localhost/usr/unfinished".utf8))
+
+    shown.process(try XCTUnwrap(original.screen.encoded(as: .vt)))
+
+    XCTAssertEqual(shown.folders, ["/usr/sent"])
+  }
+
   func testAScreenWithoutContentKeepsOnlyTheStateThatProgramsDependOn() throws {
     let lines = (1...50).map { "line \($0)\r\n" }.joined()
     let prompt = "\u{1b}]133;A\u{7}$ "
