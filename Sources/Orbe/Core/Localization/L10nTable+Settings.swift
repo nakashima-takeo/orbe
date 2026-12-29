@@ -172,9 +172,9 @@ extension L10n {
       "Invalid /bin/sh command syntax. Check the command."
     ),
     .settingsAgentCmdWarnNoDaemon: (
-      "--no-daemon が含まれていません。共有デーモン経由になると、Orbe の状態表示と MCP ツールが使えません（このまま確定できます）。",
-      "--no-daemon is missing. Via the shared daemon, Orbe's status indicator and MCP tools "
-        + "are unavailable (you can still confirm)."
+      "--no-daemon が含まれていません。共有デーモン経由になると、会話の復元・応答文の取得・Orbe の MCP ツールが使えません（このまま確定できます）。",
+      "--no-daemon is missing. Via the shared daemon, conversation restore, response text, "
+        + "and Orbe's MCP tools are unavailable (you can still confirm)."
     ),
     .settingsAgentCmdWarnSkipPerms: (
       "--dangerously-skip-permissions が含まれていません。1 手ごとの確認待ちが Orbe の状態表示に反映されないことがあります（このまま確定できます）。",
