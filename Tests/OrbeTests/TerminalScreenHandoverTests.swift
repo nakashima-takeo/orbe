@@ -1,4 +1,5 @@
 import Foundation
+import GhosttyVt
 import OrbeTerminalCore
 import OrbeTerminalWire
 import OrbeTestSupport
@@ -112,6 +113,34 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
     }
   }
 
+  func testAProgramContinuesWhereItLeftOffOnAScreenRestoredFromTheVTForm() throws {
+    let wrapped = String(repeating: "a", count: 100)
+    let outputs = [
+      "最後に指定したマウスの方式と形式": "\u{1b}[?1003h\u{1b}[?1000h\u{1b}[?1006h\u{1b}[?1015h",
+      "折り返した先の行頭の消去": "\(wrapped)\u{1b}[2;1H\u{1b}[5X\u{1b}[5;1H",
+      "右端まで埋めた行の、折り返した先が空": "\(wrapped.prefix(80)) \r\u{1b}[K",
+      "原点モードで、範囲の外にあるカーソル":
+        "\u{1b}[20;1Hbottom\u{1b}[?6h\u{1b}[20;80Hx\u{1b}7\u{1b}[5;10r\u{1b}8",
+      "入ったときと違うモードで、代替画面から戻る": "main\u{1b}[?1049halternate\u{1b}[?47l",
+    ]
+    for (name, output) in outputs {
+      let original = try screen(settings(.unset), in: nil)
+      original.process(Array(output.utf8))
+      let restored = try handOver(original.screen, as: .vt)
+
+      XCTAssertEqual(mouseReport(on: restored.screen), mouseReport(on: original.screen), name)
+      let screens = [original, restored].map { screen in
+        let position = screen.answers(to: "\u{1b}[6n")
+        screen.process(Array("next\u{1b}[?1049h".utf8))
+        let alternate = screen.screen.text(scrollback: true)
+        screen.process(Array("\u{1b}[?1049l".utf8))
+        return [position, alternate, screen.screen.text(scrollback: true)]
+      }
+
+      XCTAssertEqual(screens[1], screens[0], name)
+    }
+  }
+
   func testImagesLargerThanTheDefaultLimitAreHandedOver() throws {
     let side = 2000
     let image = TestScratch.caseDir.appendingPathComponent("image")
@@ -186,6 +215,24 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
     }
   }
 
+  func testAClearFromAnotherShellIsLeftOutOnlyWhereTheShellIsKnown() throws {
+    let clear = Data(#"{"terminal":1,"shellId":"other","state":"clear"}"#.utf8)
+    let header = try XCTUnwrap(AgentHookReport.header(in: clear))
+    for (id, expected) in [("shell-1", 0), (nil, 1)] {
+      let launched = try launch(.echo)
+      let shell = RunningShell(
+        id: id, pty: launched.pty, pid: launched.pid, startedAt: launched.startedAt, unwritten: [])
+      let resumed = try resume(shell, showing: nil)
+
+      resumed.terminal.addReport(clear, header)
+
+      let suspended = try XCTUnwrap(resumed.terminal.suspend(until: .now() + 20))
+      defer { suspended.resume() }
+      let kept = try XCTUnwrap(suspended.handover(TerminalID(1), as: nil))
+      XCTAssertEqual(kept.reports.count, expected, "引き継いだ識別子: \(id ?? "無し")")
+    }
+  }
+
   private func launch(_ launch: ShellLaunch) throws -> RunningShell {
     try RunningShell.launch(launch, size: HostedShell.size)
   }
@@ -222,6 +269,36 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
       try TerminalScreen(
         size: TerminalSize(columns: 80, rows: 24, cellWidth: 8, cellHeight: 16),
         launchSettings: launchSettings, settings: settings, workingDirectory: folder))
+  }
+
+  private func mouseReport(on screen: TerminalScreen) -> String {
+    var encoder: GhosttyMouseEncoder?
+    var event: GhosttyMouseEvent?
+    ghostty_mouse_encoder_new(nil, &encoder)
+    ghostty_mouse_event_new(nil, &event)
+    defer {
+      ghostty_mouse_encoder_free(encoder)
+      ghostty_mouse_event_free(event)
+    }
+    var size = GhosttyMouseEncoderSize()
+    size.size = MemoryLayout<GhosttyMouseEncoderSize>.size
+    (size.screen_width, size.screen_height) = (640, 384)
+    (size.cell_width, size.cell_height) = (8, 16)
+    ghostty_mouse_encoder_setopt(encoder, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size)
+    ghostty_mouse_encoder_setopt_from_terminal(encoder, screen.terminal)
+    ghostty_mouse_event_set_position(event, GhosttyMousePosition(x: 100, y: 100))
+    return [GHOSTTY_MOUSE_ACTION_PRESS, GHOSTTY_MOUSE_ACTION_MOTION].map { action in
+      ghostty_mouse_event_set_action(event, action)
+      if action == GHOSTTY_MOUSE_ACTION_PRESS {
+        ghostty_mouse_event_set_button(event, GHOSTTY_MOUSE_BUTTON_LEFT)
+      } else {
+        ghostty_mouse_event_clear_button(event)
+      }
+      var bytes = [CChar](repeating: 0, count: 64)
+      var count = 0
+      ghostty_mouse_encoder_encode(encoder, event, &bytes, bytes.count, &count)
+      return String(cString: bytes)
+    }.joined(separator: " ")
   }
 
   private func handOver(

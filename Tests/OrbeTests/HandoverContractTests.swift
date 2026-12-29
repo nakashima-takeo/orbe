@@ -1,6 +1,7 @@
 import Foundation
 import OrbePaths
 import OrbeTerminalCore
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -52,6 +53,7 @@ final class HandoverContractTests: OrbeTestCase {
     let written = try contents(of: handover)
 
     XCTAssertEqual(missing(from: written.content, of: published), [])
+    XCTAssertEqual(handover.terminals.map(\.shell.id), ["shell-1", nil])
     XCTAssertEqual(written.screens, Self.screens)
   }
 
@@ -137,7 +139,13 @@ final class HandoverContractTests: OrbeTestCase {
         {"terminal":9,"pty":10,"process":902,\
         "screen":{"encoding":"snapshot","offset":2,"length":4}},\
         {"terminal":10,"pty":11,"process":903,\
-        "screen":{"encoding":"later","offset":0,"length":2}}]}
+        "screen":{"encoding":"later","offset":0,"length":2}},\
+        {"terminal":11,"pty":12,"process":904,\
+        "screen":{"encoding":"vt","offset":-1,"length":2}},\
+        {"terminal":12,"pty":13,"process":905,\
+        "screen":{"encoding":"vt","offset":2,"length":-1}},\
+        {"terminal":13,"pty":14,"process":906,\
+        "screen":{"encoding":"vt","offset":5,"length":2}}]}
         """.utf8))
     let report = Pipe()
 
@@ -149,7 +157,21 @@ final class HandoverContractTests: OrbeTestCase {
     let lines = try XCTUnwrap(report.fileHandleForReading.readToEnd())
     XCTAssertEqual(
       String(bytes: lines, encoding: .utf8)?.components(separatedBy: "\n").sorted(),
-      ["", "begin 10", "begin 7", "begin 8", "begin 9", "end 7", "end 8"])
+      [
+        "", "begin 10", "begin 11", "begin 12", "begin 13", "begin 7", "begin 8", "begin 9",
+        "end 7", "end 8",
+      ])
+  }
+
+  func testAHandoverFromAVersionWithoutReportsOpensTheReportSocket() throws {
+    let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
+    let handover = Handover(
+      lock: -1, listener: -1, connection: nil, openFileLimit: nil, terminals: [])
+
+    let instance = HostInstance(resuming: handover, at: paths, executable: nil)
+    defer { instance.closeReportListener() }
+
+    close(try UnixSocket.connect(to: paths.reportSocket))
   }
 
   private func pipe() -> (read: Int32, write: Int32) {
