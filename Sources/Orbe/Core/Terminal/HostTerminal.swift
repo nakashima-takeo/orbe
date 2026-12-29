@@ -135,6 +135,7 @@ final class HostTerminal: TabTerminal {
   }
 
   func loseHost() -> Bool {
+    wait.hostWasReplaced()
     switch stage {
     case .launching(let launch) where connection.abandonLaunch():
       enter(.awaitingHost(launch))
@@ -243,12 +244,17 @@ final class HostTerminal: TabTerminal {
     case (.attached, _):
       textReader.sendAll()
       enter(.running)
-    // 終わる途中の端末ホストは、起動を ECANCELED で拒否する。同じ番号の前のシェルが終わるまでは、idInUse で拒否する。
+    // 同じ番号の前のシェルが動いている間は、idInUse で拒否する。止めても終わらないシェルもある。
+    case (.refused(.idInUse), .launching(let launch)):
+      if wait.isNumberInUse(beyond: terminals.responseLimit) {
+        enter(.launchFailed(.rejected(reason: Refusal.idInUse.reason)))
+      } else {
+        relaunchLater(launch)
+      }
+    // 終わる途中の端末ホストは、起動を ECANCELED で拒否する。
     case (.refused(.launchFailed(errno: ECANCELED)), .launching(let launch)),
-      (.refused(.idInUse), .launching(let launch)), (.disconnected, .launching(let launch)):
-      _ = connection.abandonLaunch()
-      enter(.awaitingHost(launch))
-      terminals.retryLater { [weak self] in self?.connect() }
+      (.disconnected, .launching(let launch)):
+      relaunchLater(launch)
     case (.refused, .reattaching):
       lose()
       terminals.onLost?(false)
@@ -271,6 +277,12 @@ final class HostTerminal: TabTerminal {
       awaitsState = false
       terminals.checkCaughtUp()
     }
+  }
+
+  private func relaunchLater(_ launch: ShellLaunch) {
+    _ = connection.abandonLaunch()
+    enter(.awaitingHost(launch))
+    terminals.retryLater { [weak self] in self?.connect() }
   }
 
   private func screenRestored(matchesSize: Bool) {

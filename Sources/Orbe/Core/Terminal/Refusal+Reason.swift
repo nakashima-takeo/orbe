@@ -5,7 +5,8 @@ extension Refusal {
   var reason: String {
     switch self {
     case .launchFailed(let code): String(cString: strerror(code))
-    case .idInUse, .terminalNotFound, .unknown: String(cString: strerror(EPROTO))
+    case .idInUse: String(cString: strerror(EBUSY))
+    case .terminalNotFound, .unknown: String(cString: strerror(EPROTO))
     }
   }
 }
