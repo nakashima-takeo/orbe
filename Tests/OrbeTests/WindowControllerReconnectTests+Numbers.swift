@@ -76,6 +76,22 @@ extension WindowControllerReconnectTests {
     XCTAssertEqual(terminal(6)?.launches.count, 0, "端末ホストが使っている番号で起動している")
   }
 
+  func testInputForAnEndedShellIsDiscardedOnlyWhenItsHostWasAlreadyRunning() throws {
+    for isRemainingHost in [true, false] {
+      let wc = try open([.terminal(cwd: "/tmp", id: 1), .terminal(cwd: "/tmp", id: 2)])
+      let new = try XCTUnwrap(wc.openTab(workspaceIndex: 0, cwd: "/tmp")).tabId
+      for tab in wc.current.tabs { tab.terminalBody?.paste("ls") }
+
+      tabTerminals.finishListing([try running(2)], isRemainingHost: isRemainingHost)
+
+      let held = [TabTerminalFake.Input.text("ls")]
+      XCTAssertEqual(
+        terminal(1)?.inputs, isRemainingHost ? [] : held, "前から動いている: \(isRemainingHost)")
+      XCTAssertEqual(terminal(2)?.inputs, held, "動いているシェルに宛てた入力を捨てている")
+      XCTAssertEqual(terminal(new)?.inputs, held, "新しいタブに宛てた入力を捨てている")
+    }
+  }
+
   func testClosingANewTabBeforeTheListArrivesLeavesTheTerminalWithItsNumberRunning() throws {
     let wc = try open([.terminal(cwd: "/tmp", id: 1)])
     let taken = try XCTUnwrap(wc.openTab(workspaceIndex: 0, cwd: "/tmp")).tabId

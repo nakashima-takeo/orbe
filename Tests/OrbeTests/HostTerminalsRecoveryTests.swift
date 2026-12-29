@@ -14,13 +14,14 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
   private final class Screen {
     let link: TerminalHostLink
     let terminals: HostTerminals
-    var listings = 0
+    var remainingHosts: [Bool] = []
+    var listings: Int { remainingHosts.count }
     var losses: [Bool] = []
 
     init(_ link: TerminalHostLink, _ terminals: HostTerminals) {
       self.link = link
       self.terminals = terminals
-      terminals.onListed = { [unowned self] _ in listings += 1 }
+      terminals.onListed = { [unowned self] in remainingHosts.append($1) }
       terminals.onLost = { [unowned self] in losses.append($0) }
     }
   }
@@ -149,6 +150,19 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
 
     host.closeListingConnections()
     pumpMain(until: { screen.terminals.hostState == .stopped }, "開き直した直後に落ちると、停止にとどまる")
+  }
+
+  func testTheListTellsWhetherItsHostWasAlreadyRunning() throws {
+    let launching = screen { [unowned self] _ throws(Failure) in
+      do { _ = try fakeHost() } catch { throw .launchRejected(reason: "\(error)") }
+      return getpid()
+    }
+    connect(launching)
+    let next = screen()
+    connect(next)
+
+    XCTAssertEqual(launching.remainingHosts, [false])
+    XCTAssertEqual(next.remainingHosts, [true])
   }
 
   func testInputForAnUnlistedShellIsDiscardedWhenItsHostIsReplaced() throws {

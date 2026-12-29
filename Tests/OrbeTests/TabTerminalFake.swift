@@ -7,7 +7,7 @@ final class TabTerminalsFake: TabTerminals {
   var isListing = false
   var isUnavailable = false
   var canStartTerminals: Bool { !isListing && !isUnavailable }
-  var onListed: (([RunningTerminal]) -> Void)?
+  var onListed: ((_ running: [RunningTerminal], _ isRemainingHost: Bool) -> Void)?
   var onUnavailable: (() -> Void)?
   var onLost: ((_ showsNotice: Bool) -> Void)?
   var needsConfirmQuit = false
@@ -36,10 +36,10 @@ final class TabTerminalsFake: TabTerminals {
     body?()
   }
 
-  func finishListing(_ running: [RunningTerminal] = []) {
+  func finishListing(_ running: [RunningTerminal] = [], isRemainingHost: Bool = false) {
     isListing = false
     isUnavailable = false
-    onListed?(running)
+    onListed?(running, isRemainingHost)
   }
 
   func failConnecting() {
@@ -107,6 +107,8 @@ final class TabTerminalFake: TabTerminal {
   func paste(_ text: String) { inputs.append(.text(text)) }
 
   func press(_ key: SurfaceKeyInput) { inputs.append(.key(key)) }
+
+  func discardHeldInputs() { inputs = [] }
 
   func readText(scrollback: Bool, completion: @escaping (String?) -> Void) {
     let text = isReadable ? (scrollback ? Self.wholeText : Self.visibleText) : nil

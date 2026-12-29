@@ -53,6 +53,7 @@ protocol TabTerminal: AnyObject {
   func keep(_ value: Data)
   func paste(_ text: String)
   func press(_ key: SurfaceKeyInput)
+  func discardHeldInputs()
   // 時間の上限までに読み取れなければ nil で答える。
   func readText(scrollback: Bool, completion: @escaping (String?) -> Void)
   func makeSurface(in view: SurfaceView) -> GhosttySurface?
@@ -63,7 +64,8 @@ protocol TabTerminal: AnyObject {
 protocol TabTerminals: AnyObject {
   var isListing: Bool { get }
   var canStartTerminals: Bool { get }
-  var onListed: (([RunningTerminal]) -> Void)? { get set }
+  // 前から動いている端末ホストの一覧かどうかも渡す。
+  var onListed: ((_ running: [RunningTerminal], _ isRemainingHost: Bool) -> Void)? { get set }
   // 端末ホストを使えず、一覧が届かないと決まったときに呼ぶ。
   var onUnavailable: (() -> Void)? { get set }
   var onLost: ((_ showsNotice: Bool) -> Void)? { get set }

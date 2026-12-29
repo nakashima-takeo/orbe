@@ -18,7 +18,7 @@ final class HostTerminals: TabTerminals {
 
   private static let retryInterval = DispatchTimeInterval.milliseconds(100)
 
-  var onListed: (([RunningTerminal]) -> Void)?
+  var onListed: ((_ running: [RunningTerminal], _ isRemainingHost: Bool) -> Void)?
   var onUnavailable: (() -> Void)?
   var onLost: ((_ showsNotice: Bool) -> Void)?
   let responseLimit: DispatchTimeInterval
@@ -221,7 +221,7 @@ final class HostTerminals: TabTerminals {
       case .success(let running):
         if isReopening { reopenedAt = SuspendingClock.now }
         hostState = .connected
-        onListed?(running)
+        onListed?(running, link.mayReachRemainingHost)
         terminals.forEach { $0.connect() }
       case .failure(let failure as TerminalHostLink.ConnectFailure):
         hostState = .launchFailed(reason(of: failure))

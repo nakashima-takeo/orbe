@@ -69,7 +69,7 @@ extension WindowController {
     if terminals.isListing { onFirstListed = body } else { body() }
   }
 
-  func reconcile(with running: [RunningTerminal]) {
+  func reconcile(with running: [RunningTerminal], isRemainingHost: Bool) {
     guard !isTerminatingHarness else { return }
     let receivedAt = Date()
     let listed = running.map {
@@ -79,6 +79,7 @@ extension WindowController {
     let selectedId = current.selectedTab?.id
     for (terminal, kept) in listed { reconnect(to: terminal, keptAs: kept) }
     closedBeforeConnecting = []
+    if isRemainingHost { discardInputsForEndedShells() }
     renumberWaitingTabs(avoiding: Set(running.map(\.id.rawValue)))
     startWaitingTabs()
     if current.selectedTab?.id == selectedId {
@@ -137,6 +138,14 @@ extension WindowController {
     tab.reconnect(to: running, agent: kept.agentSlot)
     keep(tab)
     scheduleSave()
+  }
+
+  // 一覧を待つ間の入力は、前のシェルに宛てたもので、開き直すシェルのものではない。
+  private func discardInputsForEndedShells() {
+    for tab in store.allTabs().map(\.tab) where !tab.activated {
+      guard let body = tab.terminalBody, body.mayHaveShell else { continue }
+      body.terminal.discardHeldInputs()
+    }
   }
 
   // 端末ホストは、動いている端末の番号での起動を拒否する。

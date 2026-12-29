@@ -118,7 +118,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
       tabId: 7, workspaceId: back, agent: session,
       report: AgentReport(
         state: "working", message: nil, stateChangedAt: Date(timeIntervalSince1970: 1)))
-    terminals.onListed?([try running(7, kept: kept)])
+    terminals.onListed?([try running(7, kept: kept)], false)
     nextTurn()
     let requests = LockedBox<[ScreenMessage]>([])
     let host = FramedConnection(

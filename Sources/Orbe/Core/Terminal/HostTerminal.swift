@@ -84,6 +84,8 @@ final class HostTerminal: TabTerminal {
     if acceptsInput { surface?.press(key) }
   }
 
+  func discardHeldInputs() { surface?.discardHeldInputs() }
+
   func readText(scrollback: Bool, completion: @escaping (String?) -> Void) {
     guard readsHostScreen else {
       return completion(surface?.readText(scrollback: scrollback) ?? "")
@@ -145,7 +147,7 @@ final class HostTerminal: TabTerminal {
     switch stage {
     // 一覧を待つ間の入力は、前から動いているシェルに宛てたもの。
     case .idle:
-      surface?.discardHeldInputs()
+      discardHeldInputs()
       return false
     case .launching(let launch) where terminals.canReachHost && connection.abandonLaunch():
       enter(.awaitingHost(launch))
