@@ -1,7 +1,7 @@
 ---
 title: worktree パレット
 description: ⌘⇧X とタブ行の `worktree` ボタン（左の並びの右）で開く、新しいタブの入口。左レールでカテゴリを選び、本体・ブランチ・worktree・open な Issue・PR を選ぶか新しいブランチ名を打ち、起動先を選んで Enter で「エージェントが起動した状態のタブ」を開く。Issue・PR から開くと、その Issue・PR を指す最初の入力を agent に渡す。左レールの「掃除」で要らなくなった worktree を消す
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # worktree パレット（⌘⇧X）
