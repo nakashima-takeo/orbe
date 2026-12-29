@@ -1,7 +1,7 @@
 ---
 title: 全体構成
 description: 実行体と制御チャネル・state dir・Sources/ モジュール構成の一望図
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # 全体構成
@@ -115,6 +115,7 @@ Orbe が**タブへ注入する**もの（外部契約。CLI・hook・補完が�
 | `ORBE_BUNDLE_ID` | チャネル identity（dev/release 判別） | 同上 |
 | `ORBE_SHELL_ID` | 端末ホストがシェルを起動するたびに作る識別子 | [terminal/host](spec/terminal/host.md) |
 | `ZDOTDIR` | zsh shim（補完の自動有効化） | [palette/completion](spec/palette/completion.md) |
+| `ORBE_USER_ZDOTDIR` | 利用者の `ZDOTDIR`。設定されているときだけ渡し、zsh shim が復元して消す | 同上 |
 
 Orbe が**読む**もの（利用者・スクリプトが立てる）:
 
