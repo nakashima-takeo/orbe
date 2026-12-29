@@ -48,9 +48,9 @@ App メニューに「更新を確認…」があり、設定の「今すぐ確�
 |---|---|
 | `PATH` の先頭、`ORBE_MCP_BIN`、`ORBE_REPORT_BIN` | `.app` の中の `Contents/Resources/bin/` という場所と、ファイル名 |
 | `ORBE_SOCK`、`ORBE_TAB`、`ORBE_SHELL_ID`、`ORBE_BUNDLE_ID` | `control.sock` と、同じフォルダーの `report.sock` の場所、変数の名前と意味 |
-| エージェントが読み込んだ hook と MCP サーバーの設定 | 起動引数の形 `orbe-report <agent> <state>` と `orbe-mcp [codex]`、それぞれの値の意味 |
-| 動いている `orbe-mcp` | 動詞・引数・応答の項目。消さず、名前を変えない。知らない引数は拒否するので、引数を消すと、前の版からの呼び出しが失敗する |
-| 読み込み済みの補完の関数 | `completion_update`・`completion_end`・`completion_accept` の引数と応答 |
+| エージェントが読み込んだ hook と MCP サーバーの設定 | [プラグイン](../agent/plugin-package.md)の名前と、その中のシムの場所 `hooks/orbe-agent-status.sh`・`mcp/orbe-mcp.sh`。claude が読む `agent-plugin/plugins/<プラグイン名>/` は、state ディレクトリの中の場所も変えない。シムがそのまま渡す起動引数の形 `orbe-report <agent> <state>` と `orbe-mcp [codex]`、それぞれの値の意味 |
+| 動いている `orbe-mcp`、読み込み済みの補完の関数 | [制御 API の動詞と形](../control/api.md#版の違う相手) |
+| 端末ホストが持つ、反映されていない報告 | [報告の項目](../terminal/host-connection.md#報告の形) |
 | zsh を通さずに起動したエージェントのタブの `ORBE_USER_ZDOTDIR` | 変数の名前と、利用者の `ZDOTDIR` という意味。タブの中で zsh を起動すると、新しい版の `.zshenv` が読む |
 | `ZDOTDIR`、`TERMINFO` など、`.app` の中を指すもの | `Contents/Resources/` の中の `zsh`・`terminfo`・`ghostty` の場所 |
 
