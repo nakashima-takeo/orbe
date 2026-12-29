@@ -61,6 +61,8 @@ extension HarnessRuntimeAndTerminationTests {
     ControlServer.shared.start(target: wc)
     ControlServer.shared.queue.sync {}
     defer { ControlServer.shared.stop() }
+    let path = ControlServer.shared.socketPath
+    XCTAssertFalse(path.isEmpty)
     XCTAssertTrue(ControlServer.shared.target === wc)
 
     let delegate = AppDelegate()
@@ -74,8 +76,8 @@ extension HarnessRuntimeAndTerminationTests {
     XCTAssertEqual(delegate.terminationState, .readyToTerminate)
     XCTAssertTrue(wc.isTerminatingHarness)
     XCTAssertNil(ControlServer.shared.target, ".terminateNow でも ControlServer を同期停止する")
-    ControlServer.shared.queue.sync {}
-    XCTAssertFalse(FileManager.default.fileExists(atPath: ControlServer.shared.socketPath))
+    XCTAssertTrue(ControlServer.shared.socketPath.isEmpty)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: path))
 
     Support.awaitMainVoid { await pruneTask.value }
     XCTAssertTrue(

@@ -123,7 +123,7 @@ enum TestIsolation {
     guard let expected = OrbePaths.listeningSocket(in: dir)?.path else {
       fatalError("隔離先のソケットパスが上限を超えています")
     }
-    let actual = ControlServer.shared.socketPath
+    let actual = ControlServer.shared.configuredSocketPath
     guard actual == expected else {
       fatalError(
         "ControlServer が隔離前に構築された（socketPath=\(actual) 期待=\(expected)）。"

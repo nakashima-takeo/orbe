@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    ControlServer.shared.prepareSocket()
     windowController = WindowController()
     MainActor.assumeIsolated { startJobRunner() }
     windowController.onLanguageChanged = { [weak self] in self?.installMainMenu() }

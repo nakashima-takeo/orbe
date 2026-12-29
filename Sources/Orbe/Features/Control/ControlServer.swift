@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import OrbePaths
+import os
 
 final class ControlServer {
   nonisolated(unsafe) static let shared = ControlServer(stateDir: StateDir.base())
@@ -11,15 +12,19 @@ final class ControlServer {
   let queue = DispatchQueue(label: "dev.orbe.control")
   private var listenFD: Int32 = -1
   private var acceptSource: DispatchSourceRead?
+  private let listenerClosed = DispatchGroup()
   private var ownedSocketID: OrbePaths.SocketFileID?
   private var connections: Set<Connection> = []
   private var history = EventHistory(capacity: EventHistory.retainedRecords)
   private let stateDir: URL?
   private let listeningSocket: OrbePaths.ControlSocket?
+  private let activeSocket = OSAllocatedUnfairLock<OrbePaths.ControlSocket?>(initialState: nil)
+
+  var configuredSocketPath: String { listeningSocket?.path ?? "" }
 
   var socketPath: String {
-    guard let listeningSocket, listeningSocket.isCurrent else { return "" }
-    return listeningSocket.path
+    guard let active = activeSocket.withLock({ $0 }), active.isCurrent else { return "" }
+    return active.path
   }
 
   init(stateDir: URL?) {
@@ -30,17 +35,29 @@ final class ControlServer {
     }
   }
 
+  func prepareSocket() {
+    queue.sync { self.bindAndListenIfNeeded() }
+  }
+
   func start(target: ControlTarget) {
     self.target = target
-    queue.async { self.openSocket() }
+    queue.async {
+      self.bindAndListenIfNeeded()
+      self.resumeAcceptIfNeeded()
+    }
   }
 
   func stop() {
     target = nil
     jobs = nil
     queue.sync {
-      acceptSource?.cancel()
-      acceptSource = nil
+      activeSocket.withLock { $0 = nil }
+      if let acceptSource {
+        acceptSource.cancel()
+        self.acceptSource = nil
+      } else if listenFD >= 0 {
+        Darwin.close(listenFD)
+      }
       connections.forEach { $0.close() }
       connections.removeAll()
       listenFD = -1
@@ -48,6 +65,7 @@ final class ControlServer {
       ownedSocketID = nil
       unlinkOwnedSocket(owned)
     }
+    listenerClosed.wait()
   }
 
   func emit(_ event: ControlEvent) {
@@ -67,8 +85,8 @@ final class ControlServer {
     return history.replay(after: after, where: matches)
   }
 
-  private func openSocket() {
-    guard let stateDir, let listeningSocket,
+  private func bindAndListenIfNeeded() {
+    guard listenFD < 0, let stateDir, let listeningSocket,
       OrbePaths.listeningSocket(in: stateDir) == listeningSocket
     else { return }
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -93,19 +111,32 @@ final class ControlServer {
       Darwin.close(fd)
       return
     }
-    let socketID = OrbePaths.SocketFileID(at: listeningSocket.physicalPath)
-    guard listen(fd, 8) == 0 else {
+    let path = listeningSocket.physicalPath
+    let modeSet = chmod(path, 0o600) == 0
+    let socketID = OrbePaths.SocketFileID(at: path)
+    guard modeSet, let socketID,
+      let identity = OrbePaths.recordSocketOwner(at: path, expected: socketID),
+      listen(fd, 8) == 0
+    else {
       Darwin.close(fd)
       unlinkOwnedSocket(socketID)
       return
     }
     ownedSocketID = socketID
-    chmod(listeningSocket.physicalPath, 0o600)
     listenFD = fd
+    activeSocket.withLock { $0 = listeningSocket.owning(identity) }
+  }
 
+  private func resumeAcceptIfNeeded() {
+    guard listenFD >= 0, acceptSource == nil else { return }
+    let fd = listenFD
     let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
     source.setEventHandler { [weak self] in self?.acceptOne() }
-    source.setCancelHandler { Darwin.close(fd) }
+    listenerClosed.enter()
+    source.setCancelHandler { [listenerClosed] in
+      Darwin.close(fd)
+      listenerClosed.leave()
+    }
     acceptSource = source
     source.resume()
   }

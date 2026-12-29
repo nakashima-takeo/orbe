@@ -27,8 +27,8 @@ let package = Package(
   targets: [
     .binaryTarget(
       name: "GhosttyKit",
-      url:
-        "https://github.com/nakashima-takeo/ghostty/releases/download/ghosttykit-38e627cd578762caf583c6bb166c7e010369ec09/GhosttyKit.zip",
+      url: "https://github.com/nakashima-takeo/ghostty/releases/download/"
+        + "ghosttykit-38e627cd578762caf583c6bb166c7e010369ec09/GhosttyKit.zip",
       checksum: "113e7d2e5d3a897c8d0478e1bb9da3c1994220eb0d119e8f2ae733528970c28b"
     ),
     .target(
@@ -203,7 +203,7 @@ let package = Package(
       name: "OrbeTests",
       dependencies: [
         "Orbe", "OrbeEditorCore", "OrbeEditorEngine", "OrbeTestSupport", "orbe-fake-acp",
-        "DesignTokensCatalogCore",
+        "DesignTokensCatalogCore", "OrbeControlClient",
       ],
       swiftSettings: [.swiftLanguageMode(.v5)],
       plugins: [.plugin(name: "DesignTokensCatalogPlugin")]

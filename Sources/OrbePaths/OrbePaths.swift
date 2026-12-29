@@ -19,30 +19,67 @@ public enum OrbePaths {
     }
   }
 
+  private static let socketOwnerAttribute = "dev.orbe.control.pid"
+
+  public struct SocketIdentity: Equatable, Sendable {
+    public let fileID: SocketFileID
+    public let ownerPID: pid_t?
+
+    fileprivate init(fileID: SocketFileID, ownerPID: pid_t?) {
+      self.fileID = fileID
+      self.ownerPID = ownerPID
+    }
+
+    public init?(at physicalPath: String) {
+      guard let before = SocketFileID(at: physicalPath) else { return nil }
+      var pid: pid_t = 0
+      let size = MemoryLayout<pid_t>.size
+      let count = getxattr(physicalPath, socketOwnerAttribute, &pid, size, 0, XATTR_NOFOLLOW)
+      guard SocketFileID(at: physicalPath) == before else { return nil }
+      self.init(fileID: before, ownerPID: count == size && pid > 0 ? pid : nil)
+    }
+  }
+
+  public static func recordSocketOwner(
+    at physicalPath: String, expected: SocketFileID
+  ) -> SocketIdentity? {
+    guard SocketFileID(at: physicalPath) == expected else { return nil }
+    var pid = getpid()
+    let recorded = setxattr(
+      physicalPath, socketOwnerAttribute, &pid, MemoryLayout<pid_t>.size, 0, XATTR_NOFOLLOW)
+    guard SocketFileID(at: physicalPath) == expected else { return nil }
+    return SocketIdentity(fileID: expected, ownerPID: recorded == 0 ? pid : nil)
+  }
+
   public struct ControlSocket: Equatable, Sendable {
     public let path: String
     public let physicalPath: String
     public let isEnclosingInstance: Bool
-    private let fileID: SocketFileID?
+    public let identity: SocketIdentity?
 
     public var isCurrent: Bool { resolvedForRequest() != nil }
 
     fileprivate init(
-      path: String, physicalPath: String, isEnclosingInstance: Bool, fileID: SocketFileID?
+      path: String, physicalPath: String, isEnclosingInstance: Bool, identity: SocketIdentity?
     ) {
       self.path = physicalPath.utf8.count < sunPathCapacity ? physicalPath : path
       self.physicalPath = physicalPath
       self.isEnclosingInstance = isEnclosingInstance
-      self.fileID = fileID
+      self.identity = identity
     }
 
-    public func resolvedForRequest() -> Self? {
-      guard canonicalPath(path) == physicalPath else { return nil }
-      let currentID = SocketFileID(at: physicalPath)
-      guard fileID == nil || fileID == currentID else { return nil }
-      return Self(
+    public func owning(_ identity: SocketIdentity) -> Self {
+      Self(
         path: path, physicalPath: physicalPath, isEnclosingInstance: isEnclosingInstance,
-        fileID: currentID)
+        identity: identity)
+    }
+
+    public func resolvedForRequest(matching expected: SocketIdentity? = nil) -> Self? {
+      guard canonicalPath(path) == physicalPath else { return nil }
+      let current = SocketIdentity(at: physicalPath)
+      if let identity, current != identity { return nil }
+      if let expected, current != expected { return nil }
+      return current.map(owning) ?? self
     }
   }
 
@@ -122,13 +159,13 @@ public enum OrbePaths {
     return ControlSocket(
       path: path, physicalPath: physical,
       isEnclosingInstance: resolved != nil && resolved == enclosingPath,
-      fileID: SocketFileID(at: physical))
+      identity: SocketIdentity(at: physical))
   }
 
   public static func listeningSocket(in dir: URL) -> ControlSocket? {
     guard let paths = socketPaths(in: dir) else { return nil }
     let socket = ControlSocket(
-      path: paths.original, physicalPath: paths.physical, isEnclosingInstance: false, fileID: nil)
+      path: paths.original, physicalPath: paths.physical, isEnclosingInstance: false, identity: nil)
     return socket.path.utf8.count < sunPathCapacity ? socket : nil
   }
 
@@ -179,7 +216,7 @@ public enum OrbePaths {
     return .resolved(String(cString: resolved))
   }
 
-  private static func canonicalPath(_ path: String) -> String? {
+  public static func canonicalPath(_ path: String) -> String? {
     let components = absolutePath(path).unicodeScalars.split(separator: "/").map(String.init)
       .filter { $0 != "." }
     var ancestor = components[...]

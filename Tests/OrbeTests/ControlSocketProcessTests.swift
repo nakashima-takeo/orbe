@@ -83,6 +83,7 @@ final class ControlSocketProcessTests: OrbeTestCase {
       server.queue.sync {}
       XCTAssertEqual(OrbePaths.SocketFileID(at: path), original)
     }
+    XCTAssertTrue(pending.socketPath.isEmpty)
     XCTAssertTrue(invalid.socketPath.isEmpty)
     let env = ControlProcess.childEnv(["ORBE_STATE_DIR": directory.path])
     let result = ControlProcess.run(
@@ -204,6 +205,7 @@ final class ControlSocketProcessTests: OrbeTestCase {
       replacement = start(in: directory)
     }
     let other = try XCTUnwrap(replacement)
+    XCTAssertTrue(first.server.socketPath.isEmpty)
     XCTAssertEqual(path, other.server.socketPath)
     XCTAssertEqual(result.status, 1, result.stderr)
     XCTAssertTrue(other.target.resolvedTabIds.isEmpty)
@@ -298,41 +300,52 @@ extension ControlSocketProcessTests {
     let path = first.server.socketPath
     first.server.stop()
 
-    let ready = root.appendingPathComponent("ready").path
-    let script = try HarnessTestSupport.makePythonScript(
-      named: "listener.py",
-      body: """
-        import json, socket, sys
-        with socket.socket(socket.AF_UNIX) as server:
-            server.bind(sys.argv[1])
-            server.listen()
-            open(sys.argv[2], "w").close()
-            for expected in (None, "spawn"):
-                with server.accept()[0] as client:
-                    line = client.makefile("rb").readline()
-                    if line:
-                        client.sendall(b'{"result":{}}\\n')
-                    if (json.loads(line)["method"] if line else None) != expected:
-                        sys.exit(1)
-        """)
-    let replacement = Process()
-    replacement.executableURL = URL(fileURLWithPath: script)
-    replacement.arguments = [path, ready]
-    replacement.environment = env
-    try replacement.run()
-    defer { if replacement.isRunning { replacement.terminate() } }
-    guard
-      waitUntil(ControlProcess.processTimeout, { FileManager.default.fileExists(atPath: ready) })
-    else { return XCTFail("別プロセスの待受開始を確認できませんでした") }
+    try withListener(at: path, expecting: ["spawn"]) {
+      let reply = try bridge.call("spawn")
+      XCTAssertTrue(reply.isError)
+      XCTAssertTrue(reply.text.contains("destination changed"), reply.text)
+      let fresh = try McpSession(env: env)
+      defer { fresh.stop() }
+      _ = try fresh.call("spawn").json()
+    }
+  }
 
-    XCTAssertTrue(try bridge.call("spawn").isError)
+  func testMcpPinsTheFirstSocketEvenWhenReplacedByTheSameProcess() throws {
+    let root = TestScratch.caseDir
+    let env = ControlProcess.childEnv(["ORBE_STATE_DIR": root.path])
+    let bridge = try McpSession(env: env)
+    defer { bridge.stop() }
+    _ = try bridge.awaitResult(of: bridge.send("ping"))
+
+    let first = start(in: root)
+    _ = try bridge.call("spawn").json()
+    XCTAssertEqual(first.target.spawns.count, 1)
+    let path = first.server.socketPath
+    let original = try XCTUnwrap(OrbePaths.SocketIdentity(at: path))
+
+    let other = start(in: root)
+    XCTAssertEqual(other.server.socketPath, path)
+    let replacement = try XCTUnwrap(OrbePaths.SocketIdentity(at: path))
+    XCTAssertEqual(original.ownerPID, getpid())
+    XCTAssertEqual(replacement.ownerPID, original.ownerPID)
+    XCTAssertNotEqual(replacement.fileID, original.fileID)
+    other.server.emit(.tabClosed(tabId: other.target.tabId))
+
+    let event = try bridge.sendCall("wait_for_event", ["after": .number(0)])
+    let job = try bridge.sendCall("job_run_wait", ["runId": .string(UUID().uuidString)])
+    let spawn = try bridge.sendCall("spawn")
+    for id in [spawn, event, job] {
+      let reply = try bridge.awaitReply(to: id)
+      XCTAssertTrue(reply.isError)
+      XCTAssertTrue(reply.text.contains("destination changed"), reply.text)
+    }
+    XCTAssertTrue(other.target.spawns.isEmpty)
+
     let fresh = try McpSession(env: env)
     defer { fresh.stop() }
     _ = try fresh.call("spawn").json()
-    guard waitUntil(ControlProcess.processTimeout, { !replacement.isRunning }) else {
-      return XCTFail("別プロセスの受信終了を確認できませんでした")
-    }
-    XCTAssertEqual(replacement.terminationStatus, 0)
+    _ = try fresh.call("wait_for_event", ["after": .number(0)]).json()
+    XCTAssertEqual(other.target.spawns.count, 1)
   }
 
   func testMcpKeepsThePhysicalDestinationAcrossCalls() throws {

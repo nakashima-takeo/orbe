@@ -76,7 +76,8 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     ControlServer.shared.start(target: wc)
     ControlServer.shared.queue.sync {}
     defer { ControlServer.shared.stop() }
-    assertControlServerAlive(for: wc)
+    let path = ControlServer.shared.socketPath
+    assertControlServerAlive(for: wc, at: path)
 
     let doc = try wc.current.tabs[0].group.editor.open(repo.url("a.txt"), as: .pinned)
     edit(doc)
@@ -91,7 +92,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertEqual(unsavedCalls, 1)
     XCTAssertTrue(busyKinds.isEmpty)
     XCTAssertEqual(delegate.terminationState, .idle)
-    assertControlServerAlive(for: wc)
+    assertControlServerAlive(for: wc, at: path)
 
     delegate.confirmUnsaved = { _, _ in true }
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
@@ -101,7 +102,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     delegate.hasTerminalProcessForQuit = { false }
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
     XCTAssertEqual(busyKinds, [[.terminal], [.terminal, .harness], [.harness]])
-    assertControlServerAlive(for: wc)
+    assertControlServerAlive(for: wc, at: path)
 
     try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
     Support.waitForOutcomes(in: hub, atLeast: 1)
@@ -110,7 +111,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateLater)
     XCTAssertTrue(busyKinds.isEmpty, ".idle 常駐親では確認を出さない")
     XCTAssertTrue(wc.isTerminatingHarness)
-    assertControlServerStoppedSynchronously()
+    assertControlServerStoppedSynchronously(at: path)
     XCTAssertEqual(delegate.terminationState, .shuttingDown)
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateLater)
     XCTAssertTrue(busyKinds.isEmpty)
@@ -134,19 +135,19 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
   }
 
   private func assertControlServerAlive(
-    for wc: WindowController, file: StaticString = #filePath, line: UInt = #line
+    for wc: WindowController, at path: String, file: StaticString = #filePath, line: UInt = #line
   ) {
     XCTAssertTrue(
       ControlServer.shared.target === wc, "確認キャンセル時は ControlServer を維持", file: file, line: line)
-    XCTAssertTrue(
-      FileManager.default.fileExists(atPath: ControlServer.shared.socketPath),
-      file: file, line: line)
+    XCTAssertFalse(path.isEmpty, file: file, line: line)
+    XCTAssertEqual(ControlServer.shared.socketPath, path, file: file, line: line)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: path), file: file, line: line)
   }
 
-  private func assertControlServerStoppedSynchronously() {
+  private func assertControlServerStoppedSynchronously(at path: String) {
     XCTAssertNil(ControlServer.shared.target, "終了確定直後に ControlServer を同期停止する")
-    ControlServer.shared.queue.sync {}
-    XCTAssertFalse(FileManager.default.fileExists(atPath: ControlServer.shared.socketPath))
+    XCTAssertTrue(ControlServer.shared.socketPath.isEmpty)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: path))
   }
 
   func testWindowControllerDeinitReleasesExclusiveDBLockAndSignalsLiveProcess() throws {
