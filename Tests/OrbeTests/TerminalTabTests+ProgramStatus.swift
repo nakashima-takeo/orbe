@@ -54,7 +54,7 @@ extension TerminalTabTests {
       let report = tab.terminalBody!.agentReport
       XCTAssertEqual(tab.agentState, step.state, "\(scene) \(index)", file: file, line: line)
       XCTAssertEqual(
-        report?.message?.text, step.shows, "\(scene) \(index)", file: file, line: line)
+        shownMessage(of: tab), step.shows, "\(scene) \(index)", file: file, line: line)
       XCTAssertEqual(
         report?.stateChangedAt, step.state.map { _ in Date(timeIntervalSince1970: step.since) },
         "\(scene) \(index)", file: file, line: line)
@@ -177,13 +177,5 @@ extension TerminalTabTests {
         Step(
           input: Self.terminal(.working, app: "terraform"), state: "waiting", shows: Self.approval),
       ])
-    for (agent, app) in [("codex", "codex"), ("agy", "antigravity")] {
-      play(
-        "\(agent) の通知は使わない",
-        [
-          Step(input: Self.hook("working", agent: agent), state: "working"),
-          Step(input: Self.terminal(.blocked, kind: .permission, app: app), state: "working"),
-        ])
-    }
   }
 }

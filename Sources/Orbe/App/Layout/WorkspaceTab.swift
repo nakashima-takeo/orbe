@@ -4,11 +4,15 @@ import OrbeSessionLog
 struct TabAgentStatus: Equatable {
   enum Message: Equatable {
     case text(String)
+    case turnFailed(detail: String?)
     case harness(HarnessProjectedMessage)
 
     func resolve(with localization: LocalizationStore) -> String {
       switch self {
       case .text(let value): value
+      case .turnFailed(let detail):
+        [localization.string(.attentionTurnFailed), detail].compactMap(\.self)
+          .joined(separator: ": ")
       case .harness(let message): message.resolve(with: localization)
       }
     }
@@ -32,6 +36,28 @@ struct TabAgentStatus: Equatable {
     self.stateChangedAt = stateChangedAt
     self.inquirySessionId = inquirySessionId
     self.inquiryCount = inquiryCount
+  }
+}
+
+extension TabAgentStatus {
+  init(_ report: AgentReport) {
+    self.init(
+      state: report.state, message: report.message.map(Message.init),
+      stateChangedAt: report.stateChangedAt)
+  }
+
+  var hasFailed: Bool {
+    if case .turnFailed? = message { return state == "done" }
+    return false
+  }
+}
+
+extension TabAgentStatus.Message {
+  init(_ message: AgentReport.Message) {
+    switch message {
+    case .text(let message): self = .text(message.text)
+    case .turnFailed(let detail): self = .turnFailed(detail: detail)
+    }
   }
 }
 
@@ -87,14 +113,8 @@ final class WorkspaceTab {
 
   var agentStatus: TabAgentStatus? {
     switch body {
-    case .terminal(let b):
-      guard let report = b.agentReport else { return nil }
-      return TabAgentStatus(
-        state: report.state,
-        message: report.message.map { .text($0.text) },
-        stateChangedAt: report.stateChangedAt)
-    case .harness(let b):
-      return b.projectedStatus
+    case .terminal(let b): b.agentStatus
+    case .harness(let b): b.projectedStatus
     }
   }
 

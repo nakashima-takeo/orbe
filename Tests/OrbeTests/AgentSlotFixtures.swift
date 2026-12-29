@@ -11,6 +11,10 @@ func setReportedState(
     now: date)
 }
 
+func shownMessage(of tab: WorkspaceTab) -> String? {
+  tab.agentStatus?.message?.resolve(with: LocalizationStore(language: .ja))
+}
+
 func clearAgentState(_ tab: WorkspaceTab) {
   tab.terminalBody?.applyReport(AgentHookReport(agent: "claude", state: "clear"))
 }

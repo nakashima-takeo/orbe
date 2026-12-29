@@ -25,7 +25,7 @@ enum WaitPurpose {
     case .promptOutcome(let tabId):
       if tabId != event.tabId { return false }
       switch event {
-      case .agentState(_, let state, _, _):
+      case .agentState(_, let state, _, _, _):
         return state == nil || state == "done" || state == "waiting"
       case .tabClosed:
         return true
@@ -35,7 +35,7 @@ enum WaitPurpose {
     case .agentReady(let tabId, _):
       if tabId != event.tabId { return false }
       switch event {
-      case .agentState(_, "idle"?, _, _), .tabClosed:
+      case .agentState(_, "idle"?, _, _, _), .tabClosed:
         return true
       default:
         return false
@@ -47,14 +47,15 @@ enum WaitPurpose {
     switch (self, record.event) {
     case (.event, _):
       return .success(["event": record.toDict()])
-    case (.promptOutcome, .agentState(_, _, let message, _)):
+    case (.promptOutcome, .agentState(_, _, let message, _, let failed)):
       var d: [String: Any] = [:]
       if let state = record.event.value { d["state"] = state }
       if let message { d["message"] = message }
+      if failed { d["failed"] = true }
       return .success(d)
     case (.promptOutcome, _):
       return .failure(ControlError(code: -32004, message: "tab closed"))
-    case (.agentReady(_, let launch), .agentState(_, _, _, let sessionId)):
+    case (.agentReady(_, let launch), .agentState(_, _, _, let sessionId, _)):
       var d = launch.toDict(ready: true)
       if let sessionId { d["agentSessionId"] = sessionId }
       return .success(d)

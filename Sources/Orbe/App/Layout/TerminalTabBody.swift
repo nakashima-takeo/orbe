@@ -5,6 +5,7 @@ final class TerminalTabBody {
   let tabId: Int
   let openedByJob: Bool
   let terminal: SurfaceScrollView
+  var localization = LocalizationStore(language: .systemDefault)
   var surface: SurfaceView { terminal.surfaceView }
 
   var onPwdChange: (() -> Void)?
@@ -17,14 +18,16 @@ final class TerminalTabBody {
       if agentState != oldValue.report?.state {
         ControlServer.shared.emit(
           .agentState(
-            tabId: tabId, state: agentState, message: agentReport?.message?.text,
-            sessionId: agentSlot.session?.sessionId))
+            tabId: tabId, state: agentState,
+            message: agentStatus?.message?.resolve(with: localization),
+            sessionId: agentSlot.session?.sessionId, failed: agentStatus?.hasFailed == true))
       }
       if agentSlot != oldValue { onAgentStateChange?() }
     }
   }
 
   var agentReport: AgentReport? { agentSlot.report }
+  var agentStatus: TabAgentStatus? { agentReport.map(TabAgentStatus.init) }
   var agentState: String? { agentReport?.state }
   var isDormant: Bool { agentSlot.isDormant }
   var cwd: String { surface.currentPwd ?? surface.initialCwd }
@@ -72,22 +75,24 @@ final class TerminalTabBody {
   }
 
   func applyReport(_ report: AgentHookReport, now: Date = Date()) {
-    let before = identity(of: agentSlot)
-    let hasChangedState = agentSlot.apply(report, at: now)
-    let after = identity(of: agentSlot)
-    if let before, before != after {
-      onIdentityTransition?(.closed(before, origin: .agent, reason: report.reason))
-    }
-    if let after, before != after { onIdentityTransition?(.opened(after)) }
-    if hasChangedState { requestAttentionIfNeeded() }
+    updateSlot(reason: report.reason) { $0.apply(report, at: now) }
   }
 
   func applyProgramStatus(_ status: ProgramStatus, now: Date = Date()) {
-    if agentSlot.apply(status, at: now) { requestAttentionIfNeeded() }
+    updateSlot(reason: nil) { $0.apply(status, at: now) }
   }
 
-  private func requestAttentionIfNeeded() {
-    if agentState == "waiting" || agentState == "done" { onAgentNeedsAttention?() }
+  private func updateSlot(reason: String?, _ apply: (inout AgentSlot) -> Bool) {
+    let before = identity(of: agentSlot)
+    let hasChangedState = apply(&agentSlot)
+    let after = identity(of: agentSlot)
+    if let before, before != after {
+      onIdentityTransition?(.closed(before, origin: .agent, reason: reason))
+    }
+    if let after, before != after { onIdentityTransition?(.opened(after)) }
+    if hasChangedState, agentState == "waiting" || agentState == "done" {
+      onAgentNeedsAttention?()
+    }
   }
 
   func recordDetached(origin: TabCloseOrigin) {
@@ -102,10 +107,7 @@ final class TerminalTabBody {
 
   func resetAgentState() {
     guard let agentState, AgentRollup.priorityOrder.contains(agentState) else { return }
-    updateReport {
-      $0.state = "idle"
-      $0.notifiedWait = .none
-    }
+    updateReport { $0.reset() }
   }
 
   private func updateReport(_ update: (inout AgentReport) -> Void) {

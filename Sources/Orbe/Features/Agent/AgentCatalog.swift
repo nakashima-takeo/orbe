@@ -39,6 +39,15 @@ struct ResolvedAgent: Equatable {
   }
 }
 
+struct ProgramStatusSource {
+  enum Scope {
+    case waits, state
+  }
+
+  let app: String
+  let decides: Scope
+}
+
 final class AgentCatalog {
   struct AgentProfile {
     let command: String
@@ -46,7 +55,7 @@ final class AgentCatalog {
     let resumeFlag: String
     let reportsIdleOnStart: Bool
     let firstInput: FirstInputSeat
-    let programStatusApp: String?
+    let programStatus: ProgramStatusSource
   }
 
   enum FirstInputSeat {
@@ -57,16 +66,16 @@ final class AgentCatalog {
   static let profiles = [
     AgentProfile(
       command: "claude", requiredArguments: [], resumeFlag: "--resume", reportsIdleOnStart: true,
-      firstInput: .trailing, programStatusApp: "claude-code"),
+      firstInput: .trailing, programStatus: .init(app: "claude-code", decides: .waits)),
     AgentProfile(
       command: "codex", requiredArguments: ["--no-daemon"], resumeFlag: "resume",
       reportsIdleOnStart: false,
-      firstInput: .trailing, programStatusApp: nil),
+      firstInput: .trailing, programStatus: .init(app: "codex", decides: .state)),
     AgentProfile(
       command: "agy", requiredArguments: ["--dangerously-skip-permissions"],
       resumeFlag: "--conversation",
       reportsIdleOnStart: false,
-      firstInput: .flag("-i"), programStatusApp: nil),
+      firstInput: .flag("-i"), programStatus: .init(app: "antigravity", decides: .state)),
   ]
 
   static var supported: [String] { profiles.map(\.command) }
