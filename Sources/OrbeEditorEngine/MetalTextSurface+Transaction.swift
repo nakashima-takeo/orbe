@@ -85,9 +85,9 @@ extension MetalTextSurface {
     return finished
   }
 
-  func settle(
+  func settleLayout(
     _ finished: Transaction, rewrapped: RowLayout?, partner: PartnerRows?, shown: StackShownCache
-  ) -> Announcement? {
+  ) -> SettledLayout? {
     guard let change = bodySite.change else { return nil }
     let span =
       finished.reveal == .none
@@ -95,27 +95,33 @@ extension MetalTextSurface {
       : finished.revealSite?.revealSpan(
         finished.revealing, upstream: finished.revealingUpstream, rows: finished.revealingRows,
         zone: finished.revealingZone)
-    bodySite.change = nil
     editor.noteTransaction(
       from: change.cursors, edited: change.edited, restored: change.restoresCursors)
-    let cursors = editor.state.cursors
-    let composing = editor.isComposing || change.composing
-    let text = change.content?.text ?? currentContent?.text
     if change.remeasure, let content = change.content { pending.remeasure = content.version }
-    let lineCount = text?.lineCount ?? 1
+    let lineCount = currentLineCount
     settleRows(
       finished, lineCount: lineCount, rewrapped: rewrapped, partner: partner, shown: shown)
     pending.limits = limits(lineCount: lineCount)
     let layout = PointerLayout(rows: rows.version, lineCount: lineCount, targets: pointerTargets)
     let reshaped = layout != pointerLayout
     pointerLayout = layout
-    let p = position(after: finished, span: span, text: text, shown: shown)
-    if span != nil, finished.revealsRange {
-      stack?.reveal(at: p, from: self, glide: finished.glide)
+    return SettledLayout(finished: finished, change: change, span: span, reshaped: reshaped)
+  }
+
+  func settleScrollAndWrites(_ settled: SettledLayout, shown: StackShownCache) -> Announcement {
+    let finished = settled.finished
+    let change = settled.change
+    let p = position(after: finished, span: settled.span, text: currentContent?.text, shown: shown)
+    if let span = settled.span, finished.revealsRange {
+      let target = revealTarget(finished, span: span, lineCount: currentLineCount)
+      stack?.reveal(at: p, from: self, target: target, glide: finished.glide)
     } else if let p {
       stack?.place(p, from: self)
     }
     if let content = change.content { pending.content = content }
+    bodySite.change = nil
+    let cursors = editor.state.cursors
+    let composing = editor.isComposing || change.composing
     let refocused = focused != finished.focused || primary != finished.primary
     let restarts =
       change.edited || cursors != change.cursors || composing || refocused
@@ -128,7 +134,24 @@ extension MetalTextSurface {
     return Announcement(
       selectionChanged: selectionChanged,
       composing: composing || primarySite?.editor.isComposing == true,
-      bodyInteracted: finished.bodyInteracted, reshaped: reshaped)
+      bodyInteracted: finished.bodyInteracted, reshaped: settled.reshaped)
+  }
+
+  private func revealTarget(_ finished: Transaction, span: Range<Double>, lineCount: Int)
+    -> SurfaceAnchor.Target
+  {
+    if let zone = finished.revealingZone { return .zone(zone.zone) }
+    let y = span.lowerBound * rows.lineHeight
+    if case .block(let block) = rows.item(atY: y) {
+      switch rows.contents[block] {
+      case .zone(let id), .gap(let id): return .zone(id)
+      case .lines, .rowBand: break
+      }
+    }
+    if let from = finished.revealingRows?.from, from.offset == .min || from.offset == .max {
+      return .position(from)
+    }
+    return .row(rows.lineRow(atY: y, lineCount: lineCount))
   }
 
   private func bodyWrite(
@@ -227,8 +250,10 @@ extension MetalTextSurface {
   ) {
     if let before = finished.anchor ?? rewrapped, finished.scrollTo.y == nil {
       keepFirstVisibleLine(from: before, lineCount: lineCount, partner: partner, shown: shown)
-      stack?.shiftDestination(from: self) { offset in
-        rowShift(at: offset, from: before, lineCount: lineCount, partner: partner)
+      stack?.shiftRevealed(from: self) { anchor, visibleTopY, viewportHeight in
+        shift(
+          of: &anchor, from: before, partner: partner, visibleTopY: visibleTopY,
+          viewportHeight: viewportHeight)
       }
     }
     guard rows.version != writtenRows else { return }
@@ -255,6 +280,13 @@ extension MetalTextSurface {
 struct PartnerRows {
   let before: RowLayout
   let now: RowLayout
+}
+
+struct SettledLayout {
+  let finished: Transaction
+  let change: SiteChange
+  let span: Range<Double>?
+  let reshaped: Bool
 }
 
 struct Announcement {

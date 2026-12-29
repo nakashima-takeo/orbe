@@ -145,6 +145,33 @@ final class SurfaceStackGlideTests: EngineTestCase {
       stack.place.scroll.peek(at: CACurrentMediaTime() + 1).position.y, 100, accuracy: 0.001)
   }
 
+  func testRevealingAVisibleRowDuringAGlideKeepsTheOriginalRowAsAnchor() throws {
+    let scene = try makeStack()
+    let (stack, surface) = (scene.stack, scene.b.surface)
+    let zone = BoxZone(height: 36)
+    surface.setRows(SurfaceRows(insertions: [RowInsertion(line: 25, content: .zone(zone))]))
+    stack.flush()
+    var slow = glide
+    slow.duration = 30
+    surface.reveal(
+      from: RowPosition(line: 30), to: RowPosition(line: 31), policy: .center,
+      motion: .smooth(slow))
+    let destination = stack.shownPosition.y
+    stack.flush()
+    XCTAssertTrue(stack.isGliding)
+    XCTAssertTrue(surface.viewport.lines.contains { $0.contains(0) })
+    surface.reveal(
+      from: RowPosition(line: 0), to: RowPosition(line: 1), policy: .minimal,
+      motion: .smooth(slow))
+    XCTAssertNil(stack.pendingPosition)
+    zone.height += 90
+    surface.redrawZone(zone)
+    stack.flush()
+    XCTAssertEqual(
+      stack.place.scroll.peek(at: CACurrentMediaTime() + 60).position.y, destination + 90,
+      accuracy: 0.001)
+  }
+
   func testUpwardGlideKeepsTheTargetWhenTheTargetSectionGrows() throws {
     let glided = try makeStack()
     let (stack, lead) = (glided.stack, glided.lead)

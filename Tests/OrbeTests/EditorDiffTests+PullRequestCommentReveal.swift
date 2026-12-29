@@ -241,7 +241,7 @@ extension EditorDiffTests {
     pumpMain(until: { self.shows(shown, line: 149) }, "置かれたスレッドの行が見える")
   }
 
-  private func longCommentedTab(_ remote: Remote, withSecondFile: Bool = false) throws -> (
+  func longCommentedTab(_ remote: Remote, withSecondFile: Bool = false) throws -> (
     diff: EditorDiff, tab: WorkspaceTab
   ) {
     var lines = (1...200).map { "line \($0)" }
@@ -257,7 +257,7 @@ extension EditorDiffTests {
     }
   }
 
-  private func overviewDiff(_ path: String, in pane: EditorPaneView) throws -> EditorDiff {
+  func overviewDiff(_ path: String, in pane: EditorPaneView) throws -> EditorDiff {
     let list = try XCTUnwrap(pane.diffList)
     let key = try XCTUnwrap(list.files.first { $0.path == path })
     pumpMain(until: { list.diff(of: key) != nil }, "前提: \(path) の区画を用意する")
