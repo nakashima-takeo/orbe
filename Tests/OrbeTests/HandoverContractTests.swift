@@ -1,6 +1,5 @@
 import Foundation
 import OrbePaths
-import OrbeTerminalCore
 import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest

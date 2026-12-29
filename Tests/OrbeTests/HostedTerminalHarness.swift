@@ -1,5 +1,4 @@
-import AppKit
-import GhosttyKit
+import Foundation
 import OrbeTerminalCore
 import OrbeTestSupport
 import XCTest
@@ -136,12 +135,6 @@ final class TerminalProbe {
   }
 }
 
-protocol ShellTerminal: AnyObject {
-  var reported: [HostedTerminal.Event] { get }
-  func type(_ text: String)
-  func text(scrollback: Bool) -> String
-}
-
 extension [HostedTerminal.Event] {
   var titles: [String] {
     compactMap { event in
@@ -158,7 +151,7 @@ extension [HostedTerminal.Event] {
   }
 }
 
-final class HostedShell: ShellTerminal {
+final class HostedShell {
   typealias Start = (@escaping @Sendable (HostedTerminal.Event) -> Void) throws -> HostedTerminal
 
   static let size = TerminalSize(columns: 80, rows: 24, cellWidth: 8, cellHeight: 16)
