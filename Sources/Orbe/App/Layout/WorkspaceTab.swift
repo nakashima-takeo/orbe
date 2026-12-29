@@ -152,7 +152,7 @@ final class WorkspaceTab {
   func derivedTitle(workspaceRoot: String?) -> String {
     switch body {
     case .terminal(let b):
-      if !b.title.isEmpty, b.title != b.reportedCwd { return b.title }
+      if !b.title.isEmpty, b.title != b.cwd { return b.title }
       return TabTitle.derive(pwd: b.cwd, root: workspaceRoot)
     case .harness(let b):
       if let title = b.conversationTitle, !title.isEmpty { return title }
