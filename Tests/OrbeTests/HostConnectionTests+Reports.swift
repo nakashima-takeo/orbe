@@ -140,7 +140,7 @@ extension HostConnectionTests {
     XCTAssertEqual(screens[0].reports, accepted.map { [.hook($0)] })
   }
 
-  func testTheLastReportPrecedesTheEndUnlessTheShellWasAskedToStop() throws {
+  func testTheRemainingReportsPrecedeTheEndTogetherUnlessTheShellWasAskedToStop() throws {
     let host = try startTerminalHost()
     for isStopped in [false, true] {
       let id = host.newID()
@@ -153,15 +153,17 @@ extension HostConnectionTests {
         waitUntilHandled(by: screen)
       }
 
-      let last = try report("clear", to: id)
-      try HostReporter.send(last, to: host.reportSocket)
+      let sent = try ["working", "waiting", "clear"].map { try report($0, to: id) }
+      for report in sent { try HostReporter.send(report, to: host.reportSocket) }
       try Data().write(to: gate)
       pumpMain(until: { !screen.exits.isEmpty }, "シェルの終了が届く")
 
       let messages = screen.messages
       let end = try XCTUnwrap(screen.exits.first.flatMap { messages.firstIndex(of: .exited($0)) })
       XCTAssertEqual(
-        Array(messages[..<end]).reports, isStopped ? [] : [[.hook(last)]], "停止を頼んだ: \(isStopped)")
+        Array(messages[..<end]).reports,
+        isStopped ? [] : [[.hook(sent[0])], sent.dropFirst().map(TerminalReport.hook)],
+        "停止を頼んだ: \(isStopped)")
     }
   }
 
