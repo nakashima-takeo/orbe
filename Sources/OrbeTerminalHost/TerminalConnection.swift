@@ -108,6 +108,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .screenShown: terminal?.screenShown(by: self)
     case .keep(let value): terminal?.keep(value, from: self)
     case .reportsApplied: terminal?.removeAppliedReports(from: self)
+    case .leave: terminal?.detach(self, keepsScreen: true)
     case .launch, .open, .swapHost, nil:
       reply(.unsupported(kind: frame.kind))
     }

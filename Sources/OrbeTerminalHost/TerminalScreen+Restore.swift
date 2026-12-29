@@ -108,7 +108,8 @@ extension TerminalScreen {
     options.extra.screen.kitty_keyboard = true
     options.extra.screen.charsets = true
     guard let screen = formatted(options), let cursorStyle = cursorStyleSequence else { return nil }
-    return Array("\u{1b}c".utf8) + colorSequences + screen + cursorStyle + unfinished
+    // 受け取る側が制御シーケンスの途中だと、ESC は、それを終わらせて実行させる。先に取り消す。
+    return Array("\u{18}\u{1b}c".utf8) + colorSequences + screen + cursorStyle + unfinished
   }
 
   private var colorSequences: [UInt8] {

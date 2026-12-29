@@ -5,13 +5,20 @@ public final class HostLifetime: @unchecked Sendable {
     case ready, otherConnections, ending
   }
 
+  public typealias Schedule =
+    @Sendable (_ delay: DispatchTimeInterval, _ fire: @escaping @Sendable () -> Void) -> Void
+
   private enum Phase {
     case running, stopping, ended
   }
 
   private static let idleLimit = DispatchTimeInterval.seconds(10)
   private static let stopLimit = DispatchTimeInterval.seconds(5)
+  // onStop と同じキューに置くと、onStop が詰まったときに、期限も来ない。
+  private static let limitQueue = DispatchQueue(
+    label: "dev.orbe.terminal-host.lifetime.limit", qos: .userInitiated)
 
+  private let schedule: Schedule
   private let onStop: @Sendable () -> Void
   private let onEnd: @Sendable () -> Void
   private let queue = DispatchQueue(label: "dev.orbe.terminal-host.lifetime", qos: .userInitiated)
@@ -21,7 +28,12 @@ public final class HostLifetime: @unchecked Sendable {
   private var connections = 0
   private var limit = 0
 
-  public init(onStop: @escaping @Sendable () -> Void, onEnd: @escaping @Sendable () -> Void) {
+  public init(
+    schedule: Schedule? = nil, onStop: @escaping @Sendable () -> Void,
+    onEnd: @escaping @Sendable () -> Void
+  ) {
+    self.schedule =
+      schedule ?? { Self.limitQueue.asyncAfter(deadline: .now() + $0, execute: $1) }
     self.onStop = onStop
     self.onEnd = onEnd
     lock.withLock { limitTime(to: Self.idleLimit) }
@@ -68,7 +80,7 @@ public final class HostLifetime: @unchecked Sendable {
       self[keyPath: count] -= 1
       switch phase {
       case .running: if isIdle { limitTime(to: Self.idleLimit) }
-      case .stopping: if terminals == 0 { end() }
+      case .stopping: if terminals == 0 { endAfterStopping() }
       case .ended: break
       }
     }
@@ -78,18 +90,26 @@ public final class HostLifetime: @unchecked Sendable {
     guard phase == .running else { return }
     phase = .stopping
     queue.async(execute: onStop)
-    if terminals == 0 { end() } else { limitTime(to: Self.stopLimit) }
+    limitTime(to: Self.stopLimit)
+    if terminals == 0 { endAfterStopping() }
+  }
+
+  private func endAfterStopping() {
+    queue.async { [self] in end() }
   }
 
   private func end() {
-    phase = .ended
-    cancelLimit()
-    queue.async(execute: onEnd)
+    let isFirst = lock.withLock {
+      guard phase == .stopping else { return false }
+      phase = .ended
+      return true
+    }
+    if isFirst { onEnd() }
   }
 
   private func limitTime(to interval: DispatchTimeInterval) {
     cancelLimit()
-    queue.asyncAfter(deadline: .now() + interval) { [weak self, limit] in self?.expire(limit) }
+    schedule(interval) { [weak self, limit] in self?.expire(limit) }
   }
 
   private func cancelLimit() {
@@ -97,14 +117,13 @@ public final class HostLifetime: @unchecked Sendable {
   }
 
   private func expire(_ limit: Int) {
-    lock.withLock {
+    let isStopOverdue = lock.withLock {
       // 取り消した時限も、ロックを待っている間に取り消されたときは、ここまで来る。
-      guard limit == self.limit else { return }
-      switch phase {
-      case .running: beginStopping()
-      case .stopping: end()
-      case .ended: break
-      }
+      guard limit == self.limit else { return false }
+      if phase == .stopping { return true }
+      beginStopping()
+      return false
     }
+    if isStopOverdue { end() }
   }
 }

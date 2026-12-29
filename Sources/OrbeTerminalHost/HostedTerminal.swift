@@ -1,16 +1,9 @@
 import Foundation
 import OrbeTerminalCore
 import OrbeTerminalWire
+import Synchronization
 
 public final class HostedTerminal: @unchecked Sendable {
-  public enum Event: Equatable, Sendable {
-    case title(String)
-    case workingDirectory(String)
-    case passwordInput(Bool)
-    case atPrompt(Bool)
-    case exited(ShellExit)
-  }
-
   private static let passwordCheckInterval = DispatchTimeInterval.milliseconds(200)
   private static let synchronizedOutputLimit = DispatchTimeInterval.seconds(1)
 
@@ -20,8 +13,10 @@ public final class HostedTerminal: @unchecked Sendable {
   private let onEvent: @Sendable (Event) -> Void
   private var passwordCheck: DispatchSourceTimer?
   private var synchronizedOutputTimeout: DispatchSourceTimer?
-  private var state: TerminalState
-  private var kept: Data?
+  private var state: TerminalState { didSet { updateListed() } }
+  private var kept: Data? { didSet { updateListed() } }
+  // 一覧は、この端末のキューが詰まっていても答える。
+  private let listed = Mutex<(state: TerminalState, kept: Data?)?>(nil)
   private var reports: UnappliedReports
   private var hasUnsentReports = false
   private var exit: ShellExit?
@@ -67,11 +62,13 @@ public final class HostedTerminal: @unchecked Sendable {
       title: title, workingDirectory: workingDirectory, isReadingPassword: false,
       isAtPrompt: screen.isAtPrompt)
     process = PtyProcess(shell, queue: queue)
+    updateListed()
     screen.onEvent = { [unowned self] in handle($0) }
     queue.async { [self] in
       limitSynchronizedOutput(self.screen.isSynchronizingOutput)
       process.begin(
         onOutput: { [self] in receive($0) },
+        onRunningEnd: { [self] in updateListed() },
         onExit: { [self] in finish($0) })
     }
   }
@@ -123,11 +120,9 @@ public final class HostedTerminal: @unchecked Sendable {
   }
 
   func running(as id: TerminalID) -> RunningTerminal? {
-    queue.sync {
-      guard process.isRunning else { return nil }
-      return RunningTerminal(
-        id: id, title: state.title, workingDirectory: state.workingDirectory, kept: kept)
-    }
+    guard let (state, kept) = listed.withLock({ $0 }) else { return nil }
+    return RunningTerminal(
+      id: id, title: state.title, workingDirectory: state.workingDirectory, kept: kept)
   }
 
   func keep(_ value: Data, from receiver: any TerminalReceiver) {
@@ -164,8 +159,11 @@ public final class HostedTerminal: @unchecked Sendable {
     }
   }
 
-  func detach(_ receiver: any TerminalReceiver) {
-    perform(for: receiver) { [self] in startSending(to: nil) }
+  func detach(_ receiver: any TerminalReceiver, keepsScreen: Bool = false) {
+    perform(for: receiver) { [self] in
+      if keepsScreen { awaitsScreenShown = false }
+      startSending(to: nil)
+    }
   }
 
   func sendState(to receiver: any TerminalReceiver) {
@@ -193,6 +191,11 @@ public final class HostedTerminal: @unchecked Sendable {
     queue.async { [self] in
       if sender == nil || sender === receiver { operation() }
     }
+  }
+
+  private func updateListed() {
+    let current = process.isRunning ? (state: state, kept: kept) : nil
+    listed.withLock { $0 = current }
   }
 
   private func startSending(to receiver: (any TerminalReceiver)?) {

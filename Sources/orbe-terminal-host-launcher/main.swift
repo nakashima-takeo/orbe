@@ -6,9 +6,10 @@ import AppKit
 //
 // 端末ホストは LaunchServices に登録しないので、起動の完了は、端末ホストが先に終わらない限り、約 30 秒たたないと返らない。
 // その間は、頼んだプロセスから、ほかのアプリも起動できない。そこで、Orbe とは別のプロセスから頼み、完了を待たずに、
-// 動いているプロセスの中から見つける。macOS は、隔離の印が付いたアプリを別の場所から起動することがあるので、実行ファイルの場所でなく、
-// state ディレクトリを含む引数で見分ける。同じ state ディレクトリの、終わる途中の端末ホストは、頼む前の一覧で除く。
+// 動いているプロセスの中から見つける。macOS は、隔離の印が付いたアプリを別の場所から起動することがあるので、実行ファイルのパスは
+// アプリの中の部分だけを比べ、state ディレクトリを含む引数と合わせて見分ける。同じ state ディレクトリの、終わる途中の端末ホストは、頼む前の一覧で除く。
 let app = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let executable = "/OrbeTerminalHost.app/Contents/MacOS/orbe-terminal-host"
 let configuration = NSWorkspace.OpenConfiguration()
 configuration.arguments = Array(CommandLine.arguments.dropFirst(2))
 configuration.createsNewApplicationInstance = true
@@ -34,20 +35,29 @@ func ownProcesses() -> Set<pid_t> {
 }
 
 // 引数の後ろには環境変数が続くので、引数の数だけを読む。
-func arguments(of process: pid_t) -> [String] {
+func launch(of process: pid_t) -> (path: String, arguments: [String])? {
   var name = [CTL_KERN, KERN_PROCARGS2, process]
   var size = 0
-  guard sysctl(&name, 3, nil, &size, nil, 0) == 0 else { return [] }
+  guard sysctl(&name, 3, nil, &size, nil, 0) == 0 else { return nil }
   var bytes = [UInt8](repeating: 0, count: size)
   let header = MemoryLayout<Int32>.size
-  guard sysctl(&name, 3, &bytes, &size, nil, 0) == 0, size > header else { return [] }
+  guard sysctl(&name, 3, &bytes, &size, nil, 0) == 0, size > header else { return nil }
   let count = bytes.withUnsafeBytes { $0.load(as: Int32.self) }
-  var rest = bytes[header..<size].drop { $0 != 0 }.drop { $0 == 0 }
-  return (0..<count).map { _ in
-    let argument = rest.prefix { $0 != 0 }
-    rest = rest.dropFirst(argument.count + 1)
-    return String(bytes: argument, encoding: .utf8) ?? ""
+  var rest = bytes[header..<size]
+  func next() -> String {
+    let text = rest.prefix { $0 != 0 }
+    rest = rest.dropFirst(text.count + 1)
+    return String(bytes: text, encoding: .utf8) ?? ""
   }
+  let path = next()
+  rest = rest.drop { $0 == 0 }
+  return (path, (0..<count).map { _ in next() })
+}
+
+@MainActor func isLaunchedHost(_ process: pid_t) -> Bool {
+  guard let (path, arguments) = launch(of: process) else { return false }
+  return path.hasSuffix(executable)
+    && arguments.dropFirst().elementsEqual(configuration.arguments)
 }
 
 let runningBefore = ownProcesses()
@@ -61,8 +71,7 @@ NSWorkspace.shared.openApplication(at: app, configuration: configuration) { host
 let search = DispatchSource.makeTimerSource(queue: .main)
 search.schedule(deadline: .now(), repeating: .milliseconds(10))
 search.setEventHandler {
-  let launched = ownProcesses().subtracting(runningBefore)
-    .first { arguments(of: $0).dropFirst().elementsEqual(configuration.arguments) }
+  let launched = ownProcesses().subtracting(runningBefore).first { isLaunchedHost($0) }
   if let launched { finish("\(launched)") }
 }
 search.resume()

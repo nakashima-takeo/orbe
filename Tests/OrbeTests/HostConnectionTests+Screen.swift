@@ -130,6 +130,26 @@ extension HostConnectionTests {
     XCTAssertTrue(reopened.text.contains("next"), "映し終えた画面: \(reopened.text)")
   }
 
+  func testAScreenNotShownYetIsKeptWhenTheScreenSideLeaves() throws {
+    let host = try startTerminalHost()
+    let id = host.newID()
+    let leaving = try host.peer()
+    leaving.send(.launch(.sh("echo unshown; read line"), as: id))
+    leaving.send(.requestScreen(size: nil, encoding: .vt))
+    leaving.waitForText("unshown")
+
+    leaving.send(.leave)
+    leaving.send(.requestScreen(size: nil, encoding: .vt))
+    leaving.send(.open(id))
+    pumpMain(until: { !leaving.unsupportedKinds.isEmpty }, "それまでの要求を、端末ホストが受け取る")
+    leaving.close()
+
+    let next = try host.peer()
+    next.send(.open(id))
+    next.send(.requestScreen(size: nil, encoding: .vt))
+    next.waitForText("unshown")
+  }
+
   func testAScreenIsNotShiftedByTheSizeItIsShownIn() throws {
     let host = try startTerminalHost()
     for commit in [TerminalSettings.ghosttyCommit, Self.otherCommit] {
