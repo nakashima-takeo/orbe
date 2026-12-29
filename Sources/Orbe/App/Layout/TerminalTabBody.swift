@@ -152,7 +152,7 @@ final class TerminalTabBody {
       ControlServer.shared.emit(.pwd(tabId: tabId, path: reported))
       onPwdChange?()
     case .agentReports(let reports):
-      applyReports(reports.compactMap(AgentHookReport.init))
+      applyReports(reports)
     case .closeRequested:
       onCloseRequest?()
     case .exitedStayingOpen:
@@ -189,33 +189,28 @@ final class TerminalTabBody {
   }
 
   // 途中の状態を 1 つずつ入れると、開き直した直後に、過ぎた状態の通知とイベントが続けて出る。
-  func applyReports(_ reports: [AgentHookReport], receivedAt: Date = Date()) {
+  func applyReports(_ reports: [TerminalReport], receivedAt: Date = Date()) {
     var slot = agentSlot
     var hasChangedState = false
     var transitions: [(WorkspaceTab.IdentityTransition, at: Date)] = []
-    for report in reports.compactMap(\.validated) {
-      let date = AgentReport.time(report.reportedAt, receivedAt: receivedAt)
+    for report in reports {
       let before = slot.identity
-      if slot.apply(report, at: date) { hasChangedState = true }
+      guard let applied = slot.apply(report, receivedAt: receivedAt) else { continue }
+      if applied.hasChangedState { hasChangedState = true }
       let after = slot.identity
       guard before != after else { continue }
       if let before {
-        transitions.append((.closed(before, origin: .agent, reason: report.reason), date))
+        transitions.append(
+          (.closed(before, origin: .agent, reason: applied.reason), applied.date))
       }
-      if let after { transitions.append((.opened(after), date)) }
+      if let after { transitions.append((.opened(after), applied.date)) }
     }
     // agentSlot を変えると、端末ホストに預ける。その後に落ちると、もう一度届いた報告では同一性が変わらず、記録が欠ける。
     for (transition, date) in transitions { onIdentityTransition?(transition, date) }
     agentSlot = slot
-    if hasChangedState { requestAttentionIfNeeded() }
-  }
-
-  func applyProgramStatus(_ status: ProgramStatus, now: Date = Date()) {
-    if agentSlot.apply(status, at: now) { requestAttentionIfNeeded() }
-  }
-
-  private func requestAttentionIfNeeded() {
-    if agentState == "waiting" || agentState == "done" { onAgentNeedsAttention?() }
+    if hasChangedState, agentState == "waiting" || agentState == "done" {
+      onAgentNeedsAttention?()
+    }
   }
 
   func recordDetached(origin: TabCloseOrigin) {

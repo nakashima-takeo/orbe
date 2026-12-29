@@ -27,7 +27,8 @@ struct TerminalHandover {
   var isTitleSetByProgram: Bool
   var workingDirectory: String
   var kept: Data?
-  var reports: [Data]
+  var reports: [TerminalReport]
+  var hasStatusToClear: Bool
   var screen: Screen?
 }
 
@@ -152,7 +153,7 @@ private struct WireTerminalHandover: Codable {
   private enum CodingKeys: CodingKey {
     case terminal, shellId, pty, process, startedAtNanoseconds, stopping, size
     case launchSettings, settings, title, titleSetByProgram, workingDirectory, kept, reports
-    case unwritten, screen
+    case programStatusToClear, unwritten, screen
   }
 
   let value: TerminalHandover
@@ -183,7 +184,10 @@ private struct WireTerminalHandover: Codable {
       title: content.value(.title, or: nil),
       isTitleSetByProgram: content.value(.titleSetByProgram, or: false),
       workingDirectory: content.value(.workingDirectory, or: ""),
-      kept: content.value(.kept, or: nil), reports: content.value(.reports, or: []), screen: nil)
+      kept: content.value(.kept, or: nil),
+      reports: content.value(.reports, or: [WireReport]()).compactMap(\.value),
+      hasStatusToClear: content.value(.programStatusToClear, or: false),
+      screen: nil)
     screen = try content.decodeIfPresent(WireScreenCopy.self, forKey: .screen)
   }
 
@@ -203,7 +207,8 @@ private struct WireTerminalHandover: Codable {
     try content.encode(value.isTitleSetByProgram, forKey: .titleSetByProgram)
     try content.encode(value.workingDirectory, forKey: .workingDirectory)
     try content.encodeIfPresent(value.kept, forKey: .kept)
-    try content.encode(value.reports, forKey: .reports)
+    try content.encode(value.reports.map(WireReport.init), forKey: .reports)
+    try content.encode(value.hasStatusToClear, forKey: .programStatusToClear)
     try content.encode(value.shell.unwritten.map(WireUnwritten.init), forKey: .unwritten)
     try content.encodeIfPresent(screen, forKey: .screen)
   }

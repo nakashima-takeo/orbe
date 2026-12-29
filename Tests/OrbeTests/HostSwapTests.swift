@@ -84,7 +84,7 @@ final class HostSwapTests: OrbeTestCase {
       shown.map { $0.state?.workingDirectory }, ["/usr/bin", ""], "プログラムが知らせたフォルダーだけを伝える")
     try HostReporter.send(report, to: scratch("report.sock").path)
     pumpMain(until: { shown[1].reports.count > 1 }, timeout: HostProcess.timeout, "報告が届く")
-    XCTAssertEqual(shown[1].reports, [[report], [report]], "入れ替わる前の報告と、後の報告")
+    XCTAssertEqual(shown[1].reports, [[.hook(report)], [.hook(report)]], "入れ替わる前の報告と、後の報告")
     let elapsed = launched.duration(to: .now)
     try openGate()
     pumpMain(
@@ -155,7 +155,7 @@ final class HostSwapTests: OrbeTestCase {
     let report = Data(#"{"terminal":\#(Self.counted.rawValue),"state":"waiting"}"#.utf8)
     try HostReporter.send(report, to: scratch("report.sock").path)
     pumpMain(
-      until: { shown.reports == [[report]] }, timeout: HostProcess.timeout, "断った後の報告が届く")
+      until: { shown.reports == [[.hook(report)]] }, timeout: HostProcess.timeout, "断った後の報告が届く")
     try openGate()
     pumpMain(until: { !shown.exits.isEmpty }, timeout: HostProcess.timeout, "シェルの終了が届く")
     try expectEveryLineOnce(on: shown)

@@ -8,7 +8,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     case refused(Refusal)
     case title(String)
     case workingDirectory(String)
-    case reports([Data])
+    case reports([TerminalReport])
     case caughtUp
     case exited(ShellExit)
     case disconnected

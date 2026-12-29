@@ -1,5 +1,6 @@
 import GhosttyVt
 import OrbeTerminalCore
+import OrbeTerminalWire
 
 final class TerminalScreen {
   enum Event: Equatable {
@@ -7,6 +8,7 @@ final class TerminalScreen {
     case title(String)
     case workingDirectory(String)
     case synchronizedOutput(Bool)
+    case programStatus(ProgramStatus)
   }
 
   struct Failure: Error {
@@ -190,6 +192,7 @@ final class TerminalScreen {
       TerminalScreen.from(userdata).workingDirectoryChanged()
     }
     set(GHOSTTY_TERMINAL_OPT_PWD_CHANGED, toFunction: workingDirectory)
+    observeProgramStatus()
   }
 
   private var workingDirectory: [UInt8]? {

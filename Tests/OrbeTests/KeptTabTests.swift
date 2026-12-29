@@ -11,7 +11,8 @@ final class KeptTabTests: OrbeTestCase {
   private static let published = """
     {"tab":7,"workspace":"\(workspace)","cwd":"/usr/作業","openedByJob":true,\
     "agent":{"command":"claude","sessionId":"s-1"},\
-    "report":{"state":"working","message":{"text":"文言","source":"tool"},"stateChangedAt":60.5}}
+    "report":{"state":"working","message":{"text":"文言","source":"tool"},"stateChangedAt":60.5,\
+    "notifiedWait":{"state":"ended","at":59.5}}}
     """
 
   func testTheKeptValueKeepsThePublishedForm() throws {
@@ -21,7 +22,8 @@ final class KeptTabTests: OrbeTestCase {
       agent: AgentSession(command: "claude", sessionId: "s-1"),
       report: AgentReport(
         state: "working", message: AgentMessage(text: "文言", source: "tool"),
-        stateChangedAt: Date(timeIntervalSince1970: 60.5)))
+        stateChangedAt: Date(timeIntervalSince1970: 60.5),
+        notifiedWait: .ended(at: Date(timeIntervalSince1970: 59.5))))
 
     XCTAssertEqual(try read(content.merging(["added": ["later": 1]]) { $1 }), kept)
     XCTAssertEqual(try self.content(of: kept.encoded()) as NSDictionary, content as NSDictionary)
@@ -41,6 +43,11 @@ final class KeptTabTests: OrbeTestCase {
       (["report", "message", "text"], { $0.report?.message = nil }),
       (["report", "message", "source"], { $0.report?.message = AgentMessage(text: "文言") }),
       (["report", "stateChangedAt"], { $0.report?.stateChangedAt = Self.receivedAt }),
+      (["report", "notifiedWait"], { $0.report?.notifiedWait = .none }),
+      (["report", "notifiedWait", "state"], { $0.report?.notifiedWait = .none }),
+      (
+        ["report", "notifiedWait", "at"], { $0.report?.notifiedWait = .ended(at: Self.receivedAt) }
+      ),
     ]
     for (path, expect) in items {
       var expected = kept
@@ -77,6 +84,26 @@ final class KeptTabTests: OrbeTestCase {
     XCTAssertEqual(try kept("cwd", as: longest).cwd, longest)
     for unusable in ["", "relative", "--option", "/usr\u{0}", "/usr\n", longest + "a"] {
       XCTAssertNil(try kept("cwd", as: unusable).cwd, unusable.debugDescription)
+    }
+  }
+
+  func testAWaitKnownFromAProgramStatusIsKeptOnlyWhileTheTabWaits() throws {
+    let end = Self.receivedAt - 1
+    func report(_ state: String, _ wait: AgentReport.NotifiedWait) -> AgentReport {
+      AgentReport(state: state, stateChangedAt: end, notifiedWait: wait)
+    }
+    for (report, read) in [
+      (report("waiting", .waiting), AgentReport.NotifiedWait.waiting),
+      (report("working", .waiting), .none), (report("waiting", .none), .none),
+      (report("working", .ended(at: end)), .ended(at: end)),
+      (report("done", .ended(at: Self.receivedAt + 1)), .ended(at: Self.receivedAt)),
+    ] {
+      let kept = KeptTab(
+        agent: AgentSession(command: "claude", sessionId: nil), report: report)
+
+      let returned = KeptTab(try kept.encoded(), receivedAt: Self.receivedAt)
+
+      XCTAssertEqual(returned.report?.notifiedWait, read, "\(report)")
     }
   }
 

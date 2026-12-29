@@ -31,8 +31,28 @@ extension AgentSlot {
     return SessionEvent.Agent(command: session.command, sessionId: sessionId)
   }
 
+  struct Applied {
+    var hasChangedState: Bool
+    var date: Date
+    var reason: String?
+  }
+
+  // 反映しない報告では nil を返す。
+  mutating func apply(_ report: TerminalReport, receivedAt: Date) -> Applied? {
+    switch report {
+    case .hook(let bytes):
+      guard let report = AgentHookReport(bytes)?.validated else { return nil }
+      let date = AgentReport.time(report.reportedAt, receivedAt: receivedAt)
+      return Applied(
+        hasChangedState: apply(report, at: date), date: date, reason: report.reason)
+    case .programStatus(let status, let reportedAt):
+      let date = AgentReport.time(reportedAt, receivedAt: receivedAt)
+      return Applied(hasChangedState: apply(status.validated, at: date), date: date)
+    }
+  }
+
   // 状態が変わったかを返す。
-  mutating func apply(_ hookReport: AgentHookReport, at date: Date) -> Bool {
+  private mutating func apply(_ hookReport: AgentHookReport, at date: Date) -> Bool {
     if isDormant { return false }
     if hookReport.state == AgentHookReport.clearedState {
       let hadAgent = self != .none
@@ -67,9 +87,9 @@ extension AgentSlot {
     return false
   }
 
-  mutating func apply(_ status: ProgramStatus, at date: Date) -> Bool {
+  private mutating func apply(_ status: ProgramStatus, at date: Date) -> Bool {
     // Claude Code は clear に app を付けない。
-    guard case .live(let session, let prior?) = self, status.id == nil,
+    guard case .live(let session, let prior?) = self,
       let app = AgentCatalog.profile(session.command)?.programStatusApp,
       status.app == app || status.state == .clear
     else { return false }

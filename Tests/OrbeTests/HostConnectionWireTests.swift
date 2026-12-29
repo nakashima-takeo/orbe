@@ -362,7 +362,7 @@ extension HostConnectionWireTests {
       Published(.swapRefused(reason: "理由"), 144, #"{"reason":"理由"}"#),
       Published(.atPrompt(true), 145, #"{"atPrompt":true}"#),
       Published(
-        .reports([Data("{}".utf8), Data([0xFF])]), 146, #"{"reports":["e30=","/w=="]}"#),
+        .reports([.hook(Data([0xFF]))]), 146, #"{"reports":[{"hook":"/w=="}]}"#),
       Published(.ending, 147),
     ]
   }

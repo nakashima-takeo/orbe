@@ -39,7 +39,11 @@ extension AgentHookReport {
 
 extension TerminalTabBody {
   func applyReport(_ report: AgentHookReport, now: Date = Date()) {
-    applyReports([report], receivedAt: now)
+    applyReports([.hook(report.bytes)], receivedAt: now)
+  }
+
+  func applyProgramStatus(_ status: ProgramStatus, now: Date = Date()) {
+    applyReports([.programStatus(status, receivedAt: now)], receivedAt: now)
   }
 }
 
@@ -49,10 +53,14 @@ extension WindowController {
   }
 
   func deliverReports(_ reports: [AgentHookReport], to tab: WorkspaceTab) {
+    deliverReports(reports.map { .hook($0.bytes) }, to: tab)
+  }
+
+  func deliverReports(_ reports: [TerminalReport], to tab: WorkspaceTab) {
     precondition(workspaces.contains { $0.tabs.contains { $0 === tab } }, "このウィンドウのタブではない")
     guard let onEvent = tab.terminalBody?.terminal.onEvent else {
       preconditionFailure("報告を届ける端末が、タブにつながっていない")
     }
-    onEvent(.agentReports(reports.map(\.bytes)))
+    onEvent(.agentReports(reports))
   }
 }

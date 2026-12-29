@@ -22,24 +22,29 @@ extension HostConnectionTests {
     try? HostReporter.send(tooLong, to: host.reportSocket)
 
     let unanswering = try screen(of: id, on: host)
-    XCTAssertEqual(unanswering.reports, [waiting], "画面側がいない間の報告のうち、上限を超えないもの")
+    XCTAssertEqual(
+      unanswering.reports, [waiting.map(TerminalReport.hook)], "画面側がいない間の報告のうち、上限を超えないもの")
     let state = try XCTUnwrap(
       unanswering.messages.firstIndex { if case .state = $0 { true } else { false } })
-    XCTAssertEqual(Array(unanswering.messages[..<state]).reports, [waiting], "今の状態より先に届く")
+    XCTAssertEqual(
+      Array(unanswering.messages[..<state]).reports, [waiting.map(TerminalReport.hook)],
+      "今の状態より先に届く")
     let live = try report("done", to: id)
     try HostReporter.send(live, to: host.reportSocket)
     pumpMain(until: { unanswering.reports.count == 2 }, "つながっている画面側に届く")
-    XCTAssertEqual(unanswering.reports, [waiting, [live]])
+    XCTAssertEqual(
+      unanswering.reports, [waiting, [live]].map { $0.map(TerminalReport.hook) })
 
     let answering = try screen(of: id, on: host)
-    XCTAssertEqual(answering.reports, [waiting + [live]], "前の画面側が答えていない報告")
+    XCTAssertEqual(
+      answering.reports, [(waiting + [live]).map(TerminalReport.hook)], "前の画面側が答えていない報告")
     let last = try report("idle", to: id)
     try HostReporter.send(last, to: host.reportSocket)
     pumpMain(until: { answering.reports.count == 2 }, "つながっている画面側に届く")
     answering.send(.reportsApplied)
     waitUntilHandled(by: answering)
 
-    XCTAssertEqual(try screen(of: id, on: host).reports, [[last]], "答えた 1 通の分だけが消える")
+    XCTAssertEqual(try screen(of: id, on: host).reports, [[.hook(last)]], "答えた 1 通の分だけが消える")
   }
 
   func testOnlyReportsFromTheUserOfTheHostAreTaken() throws {
@@ -74,7 +79,8 @@ extension HostConnectionTests {
     screen.stopReading()
     for report in reports { try HostReporter.send(report, to: host.reportSocket) }
     screen.startReading()
-    pumpMain(until: { screen.reports.last?.last == reports.last }, "最後の報告が届く")
+    pumpMain(
+      until: { screen.reports.last?.last == reports.last.map(TerminalReport.hook) }, "最後の報告が届く")
 
     XCTAssertLessThan(
       screen.reports.joined().count, reports.count, "上限を超えた古い報告まで、送信待ちに残した")
@@ -100,7 +106,7 @@ extension HostConnectionTests {
     try HostReporter.send(reports[3], to: host.reportSocket)
     pumpMain(until: { peer.reports.count == 3 }, "届いた報告: \(peer.reports.count) 件")
 
-    XCTAssertEqual(peer.reports, [reports[0], reports[1], reports[3]].map { [$0] })
+    XCTAssertEqual(peer.reports, [reports[0], reports[1], reports[3]].map { [.hook($0)] })
     withExtendedLifetime(unfinished) {}
   }
 
@@ -126,7 +132,7 @@ extension HostConnectionTests {
     for report in accepted { try HostReporter.send(report, to: host.reportSocket) }
     waitUntilHandled(by: screens[0])
 
-    XCTAssertEqual(screens[0].reports, accepted.map { [$0] })
+    XCTAssertEqual(screens[0].reports, accepted.map { [.hook($0)] })
   }
 
   func testTheLastReportPrecedesTheEndUnlessTheShellWasAskedToStop() throws {
@@ -150,7 +156,7 @@ extension HostConnectionTests {
       let messages = screen.messages
       let end = try XCTUnwrap(screen.exits.first.flatMap { messages.firstIndex(of: .exited($0)) })
       XCTAssertEqual(
-        Array(messages[..<end]).reports, isStopped ? [] : [[last]], "停止を頼んだ: \(isStopped)")
+        Array(messages[..<end]).reports, isStopped ? [] : [[.hook(last)]], "停止を頼んだ: \(isStopped)")
     }
   }
 

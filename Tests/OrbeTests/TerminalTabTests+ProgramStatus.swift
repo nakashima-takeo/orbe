@@ -34,10 +34,10 @@ extension TerminalTabTests {
   }
 
   private static func terminal(
-    _ state: ProgramStatus.State, kind: ProgramStatus.Kind? = nil, id: String? = nil,
+    _ state: ProgramStatus.State, kind: ProgramStatus.Kind? = nil,
     app: String? = "claude-code", message: String? = nil
   ) -> Input {
-    .terminal(ProgramStatus(state: state, kind: kind, id: id, app: app, message: message))
+    .terminal(ProgramStatus(state: state, kind: kind, app: app, message: message))
   }
 
   private func play(
@@ -168,13 +168,11 @@ extension TerminalTabTests {
         ])
     }
     play(
-      "会話の一部についての通知と、別のプログラムの通知は使わない",
+      "別のプログラムの通知は使わない",
       [
         Step(input: Self.hook("working"), state: "working"),
-        Step(input: Self.terminal(.blocked, id: "agent-1"), state: "working"),
         Step(input: Self.terminal(.blocked, app: "terraform"), state: "working"),
         Step(input: Self.approvalOpens, state: "waiting", shows: Self.approval),
-        Step(input: Self.terminal(.clear, id: "agent-1"), state: "waiting", shows: Self.approval),
         Step(
           input: Self.terminal(.working, app: "terraform"), state: "waiting", shows: Self.approval),
       ])

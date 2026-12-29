@@ -157,7 +157,21 @@ final class PtyProcess: @unchecked Sendable {
     source.resume()
   }
 
+  // PTY の終わりは、受信の処理に任せる。ここで扱うと、シェルが終わる直前の報告より先に、終わりが届く。
+  func readArrivedOutput() {
+    if reader != nil { _ = passOutput() }
+  }
+
   private func readOutput() {
+    if passOutput() {
+      reader?.cancel()
+      reader = nil
+      finishIfEnded()
+    }
+  }
+
+  // PTY の終わりに着いたかを返す。
+  private func passOutput() -> Bool {
     var count = 0
     var hasEnded = false
     while count < buffer.count {
@@ -170,11 +184,7 @@ final class PtyProcess: @unchecked Sendable {
       }
     }
     if count > 0 { onOutput?(UnsafeRawBufferPointer(rebasing: buffer[..<count])) }
-    if hasEnded {
-      reader?.cancel()
-      reader = nil
-      finishIfEnded()
-    }
+    return hasEnded
   }
 
   private func enqueue(_ bytes: [UInt8], isReply: Bool) {

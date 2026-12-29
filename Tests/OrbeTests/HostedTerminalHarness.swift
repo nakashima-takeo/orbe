@@ -1,5 +1,6 @@
 import Foundation
 import OrbeTerminalCore
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -185,6 +186,12 @@ final class HostedShell {
     return text.get() ?? ""
   }
 
+  func reports() throws -> [TerminalReport] {
+    let suspended = try XCTUnwrap(terminal.suspend(until: .now() + 20))
+    defer { suspended.resume() }
+    return try XCTUnwrap(suspended.handover(TerminalID(1), as: nil)).reports
+  }
+
   func waitForText(_ expected: String, file: StaticString = #filePath, line: UInt = #line) {
     pumpMain(until: { text().contains(expected) }, "画面: \(text())", file: file, line: line)
   }
@@ -194,6 +201,13 @@ final class HostedShell {
   }
 
   func release() { terminal = nil }
+}
+
+extension TerminalReport {
+  var status: ProgramStatus? {
+    if case .programStatus(let status, _) = self { return status }
+    return nil
+  }
 }
 
 struct GhosttyAndHost {

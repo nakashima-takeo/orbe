@@ -114,18 +114,20 @@ private struct WireAgent: Codable {
 
 private struct WireReport: Codable {
   private enum CodingKeys: String, CodingKey {
-    case state, message, stateChangedAt
+    case state, message, stateChangedAt, notifiedWait
   }
 
   let state: String
   let message: WireMessage?
   // 1970 年からの秒。
   let stateChangedAt: Double?
+  let notifiedWait: WireKeptWait?
 
   init(_ value: AgentReport) {
     state = value.state
     message = value.message.map { WireMessage(text: $0.text, source: $0.source) }
     stateChangedAt = value.stateChangedAt.timeIntervalSince1970
+    notifiedWait = WireKeptWait(value.notifiedWait)
   }
 
   init(from decoder: any Decoder) throws {
@@ -133,12 +135,14 @@ private struct WireReport: Codable {
     state = try content.decode(String.self, forKey: .state)
     message = content.value(.message, or: nil)
     stateChangedAt = content.value(.stateChangedAt, or: nil)
+    notifiedWait = content.value(.notifiedWait, or: nil)
   }
 
   func value(receivedAt: Date) -> AgentReport {
     AgentReport(
       state: state, message: message.map { AgentMessage(text: $0.text, source: $0.source) },
-      stateChangedAt: stateChangedAt.map(Date.init(timeIntervalSince1970:)) ?? receivedAt)
+      stateChangedAt: stateChangedAt.map(Date.init(timeIntervalSince1970:)) ?? receivedAt,
+      notifiedWait: notifiedWait?.value(receivedAt: receivedAt) ?? .none)
   }
 }
 
@@ -159,5 +163,44 @@ private struct WireMessage: Codable {
     let content = try decoder.container(keyedBy: CodingKeys.self)
     text = try content.decode(String.self, forKey: .text)
     source = content.value(.source, or: nil)
+  }
+}
+
+private struct WireKeptWait: Codable {
+  private enum CodingKeys: String, CodingKey {
+    case state, at
+  }
+
+  private enum State: String, Codable {
+    case waiting, ended
+  }
+
+  private let state: State
+  // 1970 年からの秒。
+  private let at: Double?
+
+  init?(_ value: AgentReport.NotifiedWait) {
+    switch value {
+    case .none: return nil
+    case .waiting:
+      state = .waiting
+      at = nil
+    case .ended(let end):
+      state = .ended
+      at = end.timeIntervalSince1970
+    }
+  }
+
+  init(from decoder: any Decoder) throws {
+    let content = try decoder.container(keyedBy: CodingKeys.self)
+    state = try content.decode(State.self, forKey: .state)
+    at = content.value(.at, or: nil)
+  }
+
+  func value(receivedAt: Date) -> AgentReport.NotifiedWait {
+    switch state {
+    case .waiting: .waiting
+    case .ended: .ended(at: at.map(Date.init(timeIntervalSince1970:)) ?? receivedAt)
+    }
   }
 }

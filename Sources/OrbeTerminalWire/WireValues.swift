@@ -259,14 +259,14 @@ struct WirePrompt: Codable {
 }
 
 struct WireReports: Codable {
-  var reports: [Data]
+  var reports: [WireReport]
 
   private enum CodingKeys: CodingKey {
     case reports
   }
 
-  init(reports: [Data]) {
-    self.reports = reports
+  init(reports: [TerminalReport]) {
+    self.reports = reports.map(WireReport.init)
   }
 
   init(from decoder: any Decoder) throws {

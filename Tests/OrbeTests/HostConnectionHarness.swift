@@ -109,7 +109,7 @@ final class HostPeer {
     }
   }
 
-  var reports: [[Data]] { messages.reports }
+  var reports: [[TerminalReport]] { messages.reports }
 
   func runningTerminals() -> [RunningTerminal] {
     let start = messages.count
@@ -147,7 +147,7 @@ extension [HostMessage] {
     }
   }
 
-  var reports: [[Data]] {
+  var reports: [[TerminalReport]] {
     compactMap { message in
       if case .reports(let reports) = message { return reports }
       return nil

@@ -134,8 +134,9 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     let unsafe = AgentHookReport(agent: "claude", state: "clear", sessionId: "--unsafe")
 
     host.send(
-      HostMessage.attached.frames + HostMessage.reports([unsafe.bytes, waiting.bytes]).frames
-        + HostMessage.reports([unsafe.bytes]).frames)
+      HostMessage.attached.frames
+        + HostMessage.reports([.hook(unsafe.bytes), .hook(waiting.bytes)]).frames
+        + HostMessage.reports([.hook(unsafe.bytes)]).frames)
     pumpMain(until: { requests.get().count { $0 == .reportsApplied } == 2 }, "1 通ごとに答える")
 
     XCTAssertEqual(

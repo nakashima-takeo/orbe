@@ -19,7 +19,7 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
         switch event {
         case .reply(let bytes): replies += bytes
         case .workingDirectory(let folder): folders.append(folder)
-        case .title, .synchronizedOutput: break
+        case .title, .synchronizedOutput, .programStatus: break
         }
       }
     }
@@ -332,6 +332,6 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
     TerminalHandover(
       id: TerminalID(1), shell: shell, size: screen.size, launchSettings: screen.launchSettings,
       settings: screen.settings, title: nil, isTitleSetByProgram: false, workingDirectory: "/usr",
-      reports: [], screen: copy)
+      reports: [], hasStatusToClear: false, screen: copy)
   }
 }
