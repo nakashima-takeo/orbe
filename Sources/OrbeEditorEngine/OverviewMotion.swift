@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import OrbeEditorCore
 
 struct OverviewInput: Equatable, Sendable {
   enum Drag: Equatable, Sendable {
@@ -48,9 +49,7 @@ final class OverviewMotion {
 
   private var lastState: ScrollState?
   private var lastBaselines = 0
-  private var lastChange = -Double.infinity
-  private var lastRelease = -Double.infinity
-  private var lastInput = OverviewInput()
+  private var visibility = ScrollbarVisibility()
   private(set) var thumb = Fade()
   private(set) var slider = Fade()
   private(set) var animating = false
@@ -68,20 +67,14 @@ final class OverviewMotion {
       lastBaselines = baselines
       lastState?.range = state.range
     }
-    if let lastState, lastState != state { lastChange = t }
+    if let lastState, lastState != state { visibility.noteChange(at: t) }
     lastState = state
-    let over = input.hovering
-    let dragging = input.drag == .vertical || input.drag == .horizontal
-    if (lastInput.hovering && !over) || (lastInput.drag != nil && input.drag == nil) {
-      lastRelease = t
-    }
-    lastInput = input
-    let delay = motion.hideDelay
-    let recent = lastChange > lastRelease && t < lastChange + delay
-    let shown = over || dragging || recent
+    visibility.hover(input.hovering, at: t)
+    visibility.drag(input.drag == .vertical || input.drag == .horizontal, at: t)
+    let display = visibility.display(at: t, hideDelay: motion.hideDelay)
     let (fadeIn, fadeOut) = durations(reduceMotion, motion, fadeOut: motion.fadeOut)
-    thumb.set(shown, at: t, fadeIn: fadeIn, fadeOut: fadeOut)
-    wakeAt = recent && !over && !dragging ? lastChange + delay : nil
+    thumb.set(display.isShown, at: t, fadeIn: fadeIn, fadeOut: fadeOut)
+    wakeAt = display.hidesAt
     animating = thumb.moving(at: t, fadeIn: fadeIn, fadeOut: fadeOut)
     return thumb.value(at: t, fadeIn: fadeIn, fadeOut: fadeOut)
   }

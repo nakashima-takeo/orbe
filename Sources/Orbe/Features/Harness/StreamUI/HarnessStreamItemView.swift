@@ -9,6 +9,7 @@ struct HarnessStreamItemView: View {
 
   var body: some View {
     content
+      .harnessStreamFocusScope(HarnessStreamFocusScope(itemId: item.id))
       .environment(
         \.harnessSearchScope,
         HarnessSearchScope(
@@ -78,6 +79,8 @@ struct HarnessStreamItemView: View {
     .font(textMetrics.font(Theme.Typography.harnessMeta))
     .foregroundStyle(color)
     .textSelection(.enabled)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .harnessStreamFocusAnchor()
     .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
   }
 }

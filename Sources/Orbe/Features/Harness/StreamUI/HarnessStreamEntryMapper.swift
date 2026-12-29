@@ -59,11 +59,12 @@ enum HarnessStreamEntryMapper {
   @MainActor
   static func mapCommitted(
     _ rawEntries: [HarnessEntry],
-    context: Context
+    context: Context,
+    previousBodies: [String: HarnessStreamLogItem.Body] = [:]
   ) -> CommittedProjection {
     let entries = HarnessTranscript.applyToolContents(rawEntries)
     let scan = scanEntries(entries, isRootSession: context.isRootSession)
-    var builder = CommittedItemsBuilder()
+    var builder = CommittedItemsBuilder(previousBodies: previousBodies)
     var openRun: OpenWorkRun?
     var turns = TurnRecordCollector(initialKind: scan.firstHandoffFromKind ?? context.sessionKind)
 
@@ -75,7 +76,7 @@ enum HarnessStreamEntryMapper {
       case .elements(let elements):
         if elements.isEmpty {
           if let run = openRun {
-            builder.append(run.closedPieces())
+            builder.append(run)
             openRun = nil
           }
           continue
@@ -93,7 +94,7 @@ enum HarnessStreamEntryMapper {
             openRun = run
           case .piece(let piece):
             if let run = openRun {
-              builder.append(run.closedPieces())
+              builder.append(run)
               openRun = nil
             }
             builder.append([piece])
@@ -103,7 +104,7 @@ enum HarnessStreamEntryMapper {
       }
     }
     if let run = openRun {
-      builder.append(run.closedPieces())
+      builder.append(run)
     }
     return CommittedProjection(
       items: builder.items,
@@ -230,9 +231,24 @@ enum HarnessStreamEntryMapper {
 
 extension HarnessStreamEntryMapper {
   fileprivate struct CommittedItemsBuilder {
+    let previousBodies: [String: HarnessStreamLogItem.Body]
     var items: [HarnessStreamItem] = []
     var turnAnchorIDs: [String] = []
     private var currentTurnIndex: Int?
+
+    init(previousBodies: [String: HarnessStreamLogItem.Body]) {
+      self.previousBodies = previousBodies
+    }
+
+    mutating func append(_ run: OpenWorkRun) {
+      guard run.hasPrimaryStep else {
+        append(run.rawSteps.map { .log($0.log) })
+        return
+      }
+      let group = makeWorkGroup(
+        id: run.groupId, rawSteps: run.rawSteps, previousBodies: previousBodies)
+      append([MappedPiece(id: group.id, isTurnAnchor: false, kind: .workGroup(group))])
+    }
 
     mutating func append(_ pieces: [MappedPiece]) {
       for piece in pieces {
@@ -240,12 +256,18 @@ extension HarnessStreamEntryMapper {
           currentTurnIndex = turnAnchorIDs.count
           turnAnchorIDs.append(piece.id)
         }
+        let kind: HarnessStreamItem.Kind
+        if case .log(let log) = piece.kind, let previous = previousBodies[log.id] {
+          kind = .log(log.identified(by: log.id, previous: previous))
+        } else {
+          kind = piece.kind
+        }
         items.append(
           HarnessStreamItem(
             id: piece.id,
             turnIndex: currentTurnIndex,
             isTurnAnchor: piece.isTurnAnchor,
-            kind: piece.kind
+            kind: kind
           )
         )
       }

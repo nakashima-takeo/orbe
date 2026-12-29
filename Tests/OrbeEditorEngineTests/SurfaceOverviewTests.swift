@@ -283,69 +283,89 @@ final class SurfaceOverviewTests: EngineTestCase {
 @MainActor
 final class OverviewMotionTests: XCTestCase {
   private let motion = SurfaceConfig.Overview(EngineTestCase.overviewStyle())
+  private let initial = OverviewMotion.ScrollState(
+    first: 0, visible: 20, contentLines: 100, x: 0, width: 500, range: 100)
 
-  private func state(_ first: CGFloat) -> OverviewMotion.ScrollState {
-    OverviewMotion.ScrollState(
-      first: first, visible: 20, contentLines: 100, x: 0, width: 500, range: 0)
+  private func thumb(
+    _ overview: OverviewMotion, at time: Double, state: OverviewMotion.ScrollState,
+    baselines: Int = 0, input: OverviewInput = .init()
+  ) -> Double {
+    overview.thumbOpacity(
+      at: time, state: state, baselines: baselines, input: input, motion: motion)
   }
 
   func testTheThumbAppearsOnScrollAndFadesAfterTheDelay() {
     let m = OverviewMotion()
-    let idle = OverviewInput()
-    XCTAssertEqual(
-      m.thumbOpacity(at: 0, state: state(0), baselines: 0, input: idle, motion: motion), 0,
-      "最初のコマは数えない")
-    XCTAssertEqual(
-      m.thumbOpacity(at: 1, state: state(5), baselines: 0, input: idle, motion: motion), 0,
-      "変わった刻みは 0 から")
-    XCTAssertEqual(
-      m.thumbOpacity(at: 1.05, state: state(5), baselines: 0, input: idle, motion: motion), 0.5,
-      accuracy: 1e-9)
-    XCTAssertEqual(m.wakeAt ?? 0, 1.5, accuracy: 1e-9, "止まって 500ms 後に起きる")
-    XCTAssertEqual(
-      m.thumbOpacity(at: 1.4, state: state(5), baselines: 0, input: idle, motion: motion), 1)
+    XCTAssertEqual(thumb(m, at: 0, state: initial), 0)
     XCTAssertFalse(m.animating)
-    XCTAssertEqual(
-      m.thumbOpacity(at: 1.5, state: state(5), baselines: 0, input: idle, motion: motion), 1, "消え始め"
-    )
-    XCTAssertEqual(
-      m.thumbOpacity(at: 1.9, state: state(5), baselines: 0, input: idle, motion: motion), 0.5,
-      accuracy: 1e-9)
+    XCTAssertNil(m.wakeAt, "初回描画では消去の予約なし")
+    var scrolled = initial
+    scrolled.first = 5
+    XCTAssertEqual(thumb(m, at: 1, state: scrolled), 0)
+    XCTAssertEqual(thumb(m, at: 1.05, state: scrolled), 0.5, accuracy: 1e-9)
+    XCTAssertEqual(m.wakeAt, 1.5)
+    XCTAssertEqual(thumb(m, at: 1.4, state: scrolled), 1)
+    XCTAssertFalse(m.animating)
+    XCTAssertFalse(m.due(at: 1.4))
+    XCTAssertTrue(m.due(at: 1.5))
+    XCTAssertEqual(thumb(m, at: 1.5, state: scrolled), 1)
+    XCTAssertEqual(thumb(m, at: 1.9, state: scrolled), 0.5, accuracy: 1e-9)
     XCTAssertTrue(m.animating)
-    XCTAssertEqual(
-      m.thumbOpacity(at: 2.3, state: state(5), baselines: 0, input: idle, motion: motion), 0)
-    XCTAssertFalse(m.animating, "消え終われば止まる")
-    XCTAssertNil(m.wakeAt, "消え終われば起きない")
+    XCTAssertEqual(thumb(m, at: 2.3, state: scrolled), 0)
+    XCTAssertFalse(m.animating)
+    XCTAssertNil(m.wakeAt)
   }
 
   func testARebasedRangeDoesNotShowTheThumb() {
     let m = OverviewMotion()
-    let idle = OverviewInput()
-    var wide = state(0)
-    _ = m.thumbOpacity(at: 0, state: state(0), baselines: 0, input: idle, motion: motion)
+    var wide = initial
+    _ = thumb(m, at: 0, state: initial)
     wide.range = 300
-    _ = m.thumbOpacity(at: 1, state: wide, baselines: 1, input: idle, motion: motion)
-    XCTAssertNil(m.wakeAt, "初めて測った範囲では出ない")
+    _ = thumb(m, at: 1, state: wide, baselines: 1)
+    XCTAssertFalse(m.animating)
+    XCTAssertNil(m.wakeAt, "横範囲の基準の再測定だけでは非表示")
     wide.range = 400
-    _ = m.thumbOpacity(at: 2, state: wide, baselines: 1, input: idle, motion: motion)
-    XCTAssertNotNil(m.wakeAt, "その後の範囲の変化では出る")
+    _ = thumb(m, at: 2, state: wide, baselines: 1)
+    XCTAssertEqual(m.wakeAt, 2.5, "同じ基準での横範囲の変化")
+    wide.range = 500
+    wide.width -= 100
+    _ = thumb(m, at: 2.25, state: wide, baselines: 2)
+    XCTAssertEqual(m.wakeAt, 2.75, "再測定と同時に起きた表示幅の変化")
   }
 
-  func testHoveringKeepsTheThumbAndLeavingHidesItAtOnce() {
+  func testLeavingOrReleasingEitherThumbOutsideStartsFadingImmediately() {
+    for input in [OverviewInput(hovering: true), .init(drag: .vertical), .init(drag: .horizontal)] {
+      let m = OverviewMotion()
+      var scrolled = initial
+      if input.drag == .horizontal { scrolled.x = 30 } else { scrolled.first = 3 }
+      _ = thumb(m, at: 0, state: initial, input: input)
+      XCTAssertEqual(thumb(m, at: 5, state: scrolled, input: input), 1, "\(input)")
+      XCTAssertNil(m.wakeAt)
+      XCTAssertEqual(thumb(m, at: 5.1, state: scrolled), 1)
+      XCTAssertNil(m.wakeAt, "\(input)")
+      XCTAssertEqual(thumb(m, at: 5.5, state: scrolled), 0.5, accuracy: 1e-9, "\(input)")
+    }
+  }
+
+  func testReleasingTheMinimapOutsideKeepsTheScrollDeadlineForTheThumb() {
     let m = OverviewMotion()
-    var input = OverviewInput()
-    input.hovering = true
-    _ = m.thumbOpacity(at: 0, state: state(0), baselines: 0, input: input, motion: motion)
-    XCTAssertEqual(
-      m.thumbOpacity(at: 5, state: state(3), baselines: 0, input: input, motion: motion), 1)
-    XCTAssertNil(m.wakeAt, "上にある間は消えない")
-    input.hovering = false
-    XCTAssertEqual(
-      m.thumbOpacity(at: 5.1, state: state(3), baselines: 0, input: input, motion: motion), 1,
-      "出た刻みから消え始める")
-    XCTAssertEqual(
-      m.thumbOpacity(at: 5.5, state: state(3), baselines: 0, input: input, motion: motion), 0.5,
-      accuracy: 1e-9)
+    let drag = OverviewInput(drag: .minimap)
+    _ = thumb(m, at: 0, state: initial, input: .init(hovering: true, drag: .minimap))
+    _ = m.sliderOpacity(at: 0, shown: true, motion: motion)
+    XCTAssertEqual(thumb(m, at: 0.125, state: initial, input: drag), 1)
+    XCTAssertEqual(thumb(m, at: 0.95, state: initial, input: drag), 0, "帯の保持だけでは非表示")
+    var scrolled = initial
+    scrolled.first = 3
+    XCTAssertEqual(thumb(m, at: 1, state: scrolled, input: drag), 0)
+    XCTAssertEqual(m.wakeAt, 1.5)
+    XCTAssertEqual(thumb(m, at: 1.25, state: scrolled), 1)
+    XCTAssertEqual(m.sliderOpacity(at: 1.25, shown: false, motion: motion), 1)
+    XCTAssertEqual(m.wakeAt, 1.5, "帯を離した後も最後のスクロールが起点")
+    XCTAssertEqual(thumb(m, at: 1.375, state: scrolled), 1)
+    XCTAssertEqual(m.sliderOpacity(at: 1.375, shown: false, motion: motion), 0)
+    XCTAssertEqual(thumb(m, at: 1.5, state: scrolled), 1)
+    XCTAssertNil(m.wakeAt)
+    XCTAssertEqual(thumb(m, at: 1.9, state: scrolled), 0.5, accuracy: 1e-9)
   }
 }
 

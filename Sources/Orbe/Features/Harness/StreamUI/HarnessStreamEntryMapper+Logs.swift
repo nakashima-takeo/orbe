@@ -310,7 +310,7 @@ extension HarnessStreamEntryMapper {
         body.appendCode(text)
       }
     }
-    body.appendCode(output)
+    body.appendToolOutput(output)
     let stats: HarnessDiffStats? =
       hasDiff && (totalAdded > 0 || totalRemoved > 0)
       ? HarnessDiffStats(added: totalAdded, removed: totalRemoved) : nil

@@ -37,7 +37,7 @@ extension HarnessStreamEntryMapper {
     }
 
     mutating func appendProse(_ raw: String) {
-      appendText(raw, isCode: false)
+      appendText(raw) { .prose($0) }
     }
 
     mutating func appendProse(
@@ -54,11 +54,15 @@ extension HarnessStreamEntryMapper {
         maxScanned: remainingScanScalars
       )
       build(&writer)
-      commitTextResult(writer.finish(), isCode: false)
+      commitTextResult(writer.finish()) { .prose($0) }
     }
 
     mutating func appendCode(_ raw: String) {
-      appendText(raw, isCode: true)
+      appendText(raw) { .code($0) }
+    }
+
+    mutating func appendToolOutput(_ raw: String) {
+      appendText(raw) { .toolOutput($0) }
     }
 
     mutating func appendDeliveryBody(kind: HarnessDeliveryKind, text: String) {
@@ -140,7 +144,9 @@ extension HarnessStreamEntryMapper {
       return blocks + [.detailLine(.key(.harnessLogBodyTruncated))]
     }
 
-    private mutating func appendText(_ raw: String, isCode: Bool) {
+    private mutating func appendText(
+      _ raw: String, block: (String) -> HarnessStreamLogItem.BodyBlock
+    ) {
       guard !raw.isEmpty else { return }
       guard canAcceptText else {
         isTextExhausted = true
@@ -153,12 +159,12 @@ extension HarnessStreamEntryMapper {
         maxLines: remainingTextLines,
         maxScanned: remainingScanScalars
       )
-      commitTextResult(result, isCode: isCode)
+      commitTextResult(result, block: block)
     }
 
     private mutating func commitTextResult(
       _ result: HarnessTextSanitizer.BoundedOutputResult,
-      isCode: Bool
+      block: (String) -> HarnessStreamLogItem.BodyBlock
     ) {
       usedScannedScalars += result.scanned
       if result.truncated {
@@ -170,7 +176,7 @@ extension HarnessStreamEntryMapper {
       guard !result.text.isEmpty else { return }
       usedTextBytes += result.bytes
       usedTextLines += result.lines
-      blocks.append(isCode ? .code(result.text) : .prose(result.text))
+      blocks.append(block(result.text))
     }
   }
 }
