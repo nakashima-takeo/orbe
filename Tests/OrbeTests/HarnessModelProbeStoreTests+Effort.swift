@@ -97,6 +97,8 @@ extension HarnessModelProbeStoreTests {
       HarnessEngineTestSupport.shutdownAll(runtime.hubRegistry)
       runtime.finalizeForTermination()
     }
+    let catalog = runtime.effortCatalog
+    let beforeConversation = ContinuousClock.now
     let hub = try HarnessEngineTestSupport.awaitMain {
       try await runtime.hubRegistry.openNew(
         HarnessEngineTestSupport.makeOptions(
@@ -115,6 +117,14 @@ extension HarnessModelProbeStoreTests {
         origin: .acp, efforts: [HarnessEffortTestCase.small: latest])
     ])
 
+    catalog.recordFetched(
+      [HarnessEffortTestCase.small: latest], for: .claude, startedAt: beforeConversation)
+    hub.submitHuman("!effort-update low")
+    HarnessEngineTestSupport.waitForOutcomes(in: hub, atLeast: 1)
+    XCTAssertEqual(
+      catalog.candidates(for: .claude, model: HarnessEffortTestCase.small)?.options.map(\.value),
+      ["low", "medium", "high", "xhigh"], "取得より後に始めた会話の報告は候補に反映される")
+
     let result = try HarnessEngineTestSupport.awaitMain {
       await runtime.modelProbeStore.fetchModels(for: .claude, condition: .always)
     }
@@ -123,9 +133,9 @@ extension HarnessModelProbeStoreTests {
     XCTAssertEqual(runtime.hubRegistry.cachedModelChoice(for: .claude), models)
 
     hub.submitHuman("!effort-update low")
-    HarnessEngineTestSupport.waitForOutcomes(in: hub, atLeast: 1)
+    HarnessEngineTestSupport.waitForOutcomes(in: hub, atLeast: 2)
     XCTAssertEqual(
-      runtime.effortCatalog.candidates(for: .claude, model: HarnessEffortTestCase.small), latest,
+      catalog.candidates(for: .claude, model: HarnessEffortTestCase.small), latest,
       "取得より前から動いている会話の報告では戻らない")
   }
 

@@ -132,7 +132,10 @@ extension HarnessEngineTests {
 
     hub.submitHuman(
       try Support.toolLine(
-        "Agent", ["cli": "claude", "model": "fake-large", "prompt": "!say substituted"]))
+        "Agent",
+        [
+          "cli": "claude", "model": "fake-large", "effort": "low", "prompt": "!say substituted",
+        ]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 1)
     pumpMain(
       until: { Support.messages(in: hub, sessionId: "s2").contains("substituted") },
@@ -145,7 +148,8 @@ extension HarnessEngineTests {
 
     let response = Support.messages(in: hub, sessionId: "s1")
     XCTAssertTrue(response.contains("codex/fake-small"), "実際の起動先を伝える: \(response)")
-    XCTAssertTrue(response.contains("claude/fake-large"), "使えなかった指定も伝える: \(response)")
+    XCTAssertTrue(
+      response.contains("claude/fake-large（effort: low）"), "使えなかった指定も伝える: \(response)")
   }
 
   func testExplicitModelOutsideOptionsIsRejectedWithCandidates() throws {
