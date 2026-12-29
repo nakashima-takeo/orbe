@@ -8,9 +8,9 @@ struct HostExecutable: Sendable {
   var identity: String? { ExecutableIdentity.of(URL(fileURLWithPath: path)) }
 
   func start(
-    _ launch: TerminalHostLaunch, passing files: [Int32] = []
+    _ launch: TerminalHostLaunch, passing files: [Int32] = [], expecting identity: String? = nil
   ) throws(HostSwap.Failure) -> ChildProcess {
-    ChildProcess(try spawn(launch, passing: files, flags: 0, expecting: nil))
+    ChildProcess(try spawn(launch, passing: files, flags: 0, expecting: identity))
   }
 
   func replaceThisProcess(

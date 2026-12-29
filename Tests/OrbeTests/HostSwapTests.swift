@@ -133,8 +133,9 @@ final class HostSwapTests: OrbeTestCase {
       HostSwapFault(
         "書き込み側を受け継いだ孫を残して終わる", commit, "orphan",
         tried: [["1": "snapshot", "2": "snapshot"]]),
+      HostSwapFault("中身を表す値を名乗らない", commit, "handover", isSigned: false, tried: []),
       HostSwapFault(
-        "ghostty のコミットが違い、中身を表す値を名乗らない", "other", "none", tried: [["1": "vt", "2": "vt"]]),
+        "ghostty のコミットが違い、引き継ぎを読めない", "other", "handover", tried: [["1": "vt", "2": "vt"]]),
     ]
 
     for (index, fault) in faults.enumerated() {
@@ -188,9 +189,6 @@ final class HostSwapTests: OrbeTestCase {
     for (index, fault) in faults.enumerated() {
       let later = try codeHash(of: laterVersion(of: current))
       let version = try fault.write(to: scratch("version-\(index)"))
-      let signing = codesign(["--force", "--sign", "-", version.path])
-      XCTAssertEqual(signing.status, 0, signing.stderr)
-      try Data(codeHash(of: version).utf8).write(to: version.appendingPathExtension("hash"))
       try Data(later.utf8).write(to: scratch("later.hash"))
 
       let refusal = try requestSwap(to: version, from: requester)
@@ -201,6 +199,24 @@ final class HostSwapTests: OrbeTestCase {
       XCTAssertEqual(try codeHash(of: version), later, "前提: \(fault.name)")
       XCTAssertEqual(requester.version, try codeHash(of: current), fault.name)
     }
+  }
+
+  func testTheTrialEndsAsSoonAsTheScreenThatAskedForItIsGone() throws {
+    _ = try startHost()
+    let requester = try requester()
+    let commit = try XCTUnwrap(requester.ghosttyCommit)
+    let version = try HostSwapFault("名乗らない", commit, "silent", tried: [])
+      .write(to: scratch("version"))
+    requester.send(.swapHost(executable: version.path))
+    pumpMain(
+      until: { (try? HostSwapFault.tried(by: version).isEmpty) == false },
+      timeout: HostProcess.timeout, "試しの起動が始まる")
+    let trial = try XCTUnwrap(
+      HostSwapFault.tried(by: version).first?["プロセス番号"].flatMap { pid_t($0) })
+
+    requester.close()
+
+    pumpMain(until: { kill(trial, 0) != 0 }, timeout: 5, "名乗りの期限を待たずに、試しの起動が終わる")
   }
 
   func testTheHostHasNoThreadThatABusyMacWouldLeaveUnscheduledAndStallTheSwap() throws {

@@ -34,7 +34,9 @@ struct HostSwap {
   // 成功すると、このプロセスは新しい版になり、戻らない。
   func run() -> Failure {
     do {
-      let trial = try LaunchTrial(executable, until: .now() + Self.launchLimit)
+      let trial = try LaunchTrial(executable, until: .now() + Self.launchLimit) {
+        server.isSwapRequested(by: connection)
+      }
       try server.withOnlyConnection(connection, until: .now() + Self.otherConnectionsLimit) {
         try replaceThisProcess($0, after: trial)
       }
@@ -59,14 +61,14 @@ struct HostSwap {
         terminals: stopped.compactMap(\.handover))
       let file = try handover.write()
       let unreadable = try unreadableTerminals(
-        in: file, of: handover, at: trial.paths, until: deadline)
+        in: file, of: handover, at: trial.paths, expecting: trial.identity, until: deadline)
       if unreadable.isEmpty {
-        let triedIdentity = try trial.finish()
+        try trial.finish()
         try file.seek(toOffset: 0)
         try executable.replaceThisProcess(
           TerminalHostLaunch(
             paths: server.instance.paths, mode: .resume(handover: file.fileDescriptor)),
-          passing: [file.fileDescriptor] + handover.descriptors, expecting: triedIdentity)
+          passing: [file.fileDescriptor] + handover.descriptors, expecting: trial.identity)
       }
       for index in stopped.indices {
         guard let id = stopped[index].handover?.id, unreadable.contains(id) else { continue }
@@ -117,7 +119,7 @@ struct HostSwap {
 
   private func unreadableTerminals(
     in file: FileHandle, of handover: Handover, at paths: TerminalHostPaths,
-    until deadline: DispatchTime
+    expecting identity: String, until deadline: DispatchTime
   ) throws -> Set<TerminalID> {
     let report = Pipe()
     let writer = report.fileHandleForWriting
@@ -125,7 +127,7 @@ struct HostSwap {
       TerminalHostLaunch(
         paths: paths,
         mode: .check(handover: file.fileDescriptor, report: writer.fileDescriptor)),
-      passing: [file.fileDescriptor, writer.fileDescriptor])
+      passing: [file.fileDescriptor, writer.fileDescriptor], expecting: identity)
     try writer.close()
     // 遅いのか、読めないのかを見分けられないので、時間切れでは画面の形を替えない。
     guard

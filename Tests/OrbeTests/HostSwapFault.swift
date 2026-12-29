@@ -1,4 +1,6 @@
 import Foundation
+import OrbeTerminalWire
+import XCTest
 
 // 端末ホストの代わりに起動し、試しの途中で不具合を起こす版。
 struct HostSwapFault {
@@ -54,6 +56,10 @@ struct HostSwapFault {
       bind $listener, pack_sockaddr_un("$directory/host.sock") or die;
       listen $listener, 1 or die;
       accept my $peer, $listener or die;
+      if ($fault eq "silent") {
+        record({"プロセス番号" => "$$"});
+        sleep 60;
+      }
       my $hash;
       if (open my $saved, "<", $executable) { $hash = <$saved> }
       my $greeting = encode_json({ghosttyCommit => $commit, executable => $hash});
@@ -93,12 +99,17 @@ struct HostSwapFault {
   let tried: [[String: String]]
   private let commit: String
   private let place: String
+  private let isSigned: Bool
 
-  init(_ name: String, _ commit: String, _ place: String, tried: [[String: String]]) {
+  init(
+    _ name: String, _ commit: String, _ place: String, isSigned: Bool = true,
+    tried: [[String: String]]
+  ) {
     self.name = name
     self.tried = tried
     self.commit = commit
     self.place = place
+    self.isSigned = isSigned
   }
 
   func write(to file: URL) throws -> URL {
@@ -109,6 +120,14 @@ struct HostSwapFault {
       """
     try script.write(to: file, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+    if isSigned {
+      let signing = ControlProcess.run(
+        URL(fileURLWithPath: "/usr/bin/codesign"), ["--force", "--sign", "-", file.path],
+        env: ControlProcess.childEnv())
+      XCTAssertEqual(signing.status, 0, signing.stderr)
+      let hash = try XCTUnwrap(ExecutableIdentity.of(file))
+      try Data(hash.utf8).write(to: file.appendingPathExtension("hash"))
+    }
     return file
   }
 

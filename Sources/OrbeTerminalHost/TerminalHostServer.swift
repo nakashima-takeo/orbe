@@ -104,6 +104,11 @@ public final class TerminalHostServer: @unchecked Sendable {
     }
   }
 
+  func isSwapRequested(by connection: TerminalConnection) -> Bool {
+    lock.withLock { connections[ObjectIdentifier(connection)] != nil }
+      && lifetime?.isEnding == false
+  }
+
   // body の間、残る接続は、読み取りを止めた connection だけになる。新しい接続も報告も終了の指示も届かず、接続が残っているので終了の要求にも従わない。
   func withOnlyConnection(
     _ connection: TerminalConnection, until deadline: DispatchTime,

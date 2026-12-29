@@ -12,45 +12,49 @@ final class LaunchTrial {
 
   // 名乗った直後に終わる版へ入れ替わると、すべてのシェルが止まるので、動き続けることも見る。
   private static let steadyPeriod = DispatchTimeInterval.seconds(1)
-  private static let retryInterval: useconds_t = 10_000
+  private static let checkInterval: useconds_t = 10_000
 
   let paths: TerminalHostPaths
-  private let identity: String?
+  let identity: String
+  let ghosttyCommit: String?
   private let directory: TemporaryDirectory
   private let process: ChildProcess
   private let connection: FramedConnection
-  private let greeting: Greeting
 
-  init(_ executable: HostExecutable, until deadline: DispatchTime) throws {
+  init(
+    _ executable: HostExecutable, until deadline: DispatchTime, while isRequested: () -> Bool
+  ) throws {
     directory = try TemporaryDirectory()
     paths = TerminalHostPaths(stateDirectory: directory.url)
-    identity = executable.identity
+    let identity = executable.identity
     process = try executable.start(TerminalHostLaunch(paths: paths, mode: .start))
     let greetingDeadline = deadline - Self.steadyPeriod
     do {
-      connection = try Self.connect(to: paths, of: process, until: greetingDeadline)
-      greeting = try Self.waitForGreeting(on: connection, until: greetingDeadline)
-      guard process.waitForExit(until: .now() + Self.steadyPeriod) == nil else {
-        throw HostSwap.Failure("the new version exited after greeting")
+      connection = try Self.connect(
+        to: paths, of: process, until: greetingDeadline, while: isRequested)
+      let greeting = try Self.waitForGreeting(
+        on: connection, until: greetingDeadline, while: isRequested)
+      // 名乗りの値は、起動した後のファイルから読まれる。違えば、起動の前後で置き換わっている。
+      guard let identity, greeting.executable == identity else {
+        throw HostSwap.Failure("the executable changed during the trial")
       }
+      self.identity = identity
+      ghosttyCommit = greeting.ghosttyCommit
+      let steadyEnd = DispatchTime.now() + Self.steadyPeriod
+      let exit = try Self.wait(until: steadyEnd, while: isRequested) { [process] in
+        process.exitStatus
+      }
+      guard exit == nil else { throw HostSwap.Failure("the new version exited after greeting") }
     } catch {
       process.kill()
       throw error
     }
   }
 
-  var ghosttyCommit: String? { greeting.ghosttyCommit }
-
-  // 試した版の cdhash を返す。
-  func finish() throws(HostSwap.Failure) -> String {
+  func finish() throws(HostSwap.Failure) {
     guard process.exitStatus == nil else { throw HostSwap.Failure("the new version exited") }
     process.kill()
     directory.remove()
-    // 名乗りの値は、起動した後のファイルから読まれる。違えば、起動の前後で置き換わっている。
-    guard let identity, greeting.executable == identity else {
-      throw HostSwap.Failure("the executable changed during the trial")
-    }
-    return identity
   }
 
   deinit {
@@ -59,37 +63,51 @@ final class LaunchTrial {
   }
 
   private static func connect(
-    to paths: TerminalHostPaths, of process: ChildProcess, until deadline: DispatchTime
+    to paths: TerminalHostPaths, of process: ChildProcess, until deadline: DispatchTime,
+    while isRequested: () -> Bool
   ) throws(HostSwap.Failure) -> FramedConnection {
-    while process.exitStatus == nil {
-      if let descriptor = try? UnixSocket.connect(to: paths.socket) {
-        let queue = DispatchQueue(label: "dev.orbe.terminal-host.trial", qos: .userInitiated)
-        return FramedConnection(descriptor: descriptor, receiveQueue: queue, sendQueue: queue)
+    let descriptor = try wait(until: deadline, while: isRequested) {
+      () throws(HostSwap.Failure) -> Int32? in
+      guard process.exitStatus == nil else {
+        throw HostSwap.Failure("the new version exited before listening")
       }
-      guard .now() < deadline else { throw HostSwap.Failure("the new version did not listen") }
-      usleep(retryInterval)
+      return try? UnixSocket.connect(to: paths.socket)
     }
-    throw HostSwap.Failure("the new version exited before listening")
+    guard let descriptor else { throw HostSwap.Failure("the new version did not listen") }
+    let queue = DispatchQueue(label: "dev.orbe.terminal-host.trial", qos: .userInitiated)
+    return FramedConnection(descriptor: descriptor, receiveQueue: queue, sendQueue: queue)
   }
 
   private static func waitForGreeting(
-    on connection: FramedConnection, until deadline: DispatchTime
+    on connection: FramedConnection, until deadline: DispatchTime, while isRequested: () -> Bool
   ) throws(HostSwap.Failure) -> Greeting {
-    let greeting = Mutex<Greeting?>(nil)
-    let settled = DispatchSemaphore(value: 0)
+    let answer = Mutex<Result<Greeting, HostSwap.Failure>?>(nil)
+    let failure = HostSwap.Failure("the new version did not greet")
     connection.begin(
       onFrame: { frame in
         guard case .hello(let ghosttyCommit, let executable) = HostMessage(frame) else { return }
-        greeting.withLock { $0 = Greeting(ghosttyCommit: ghosttyCommit, executable: executable) }
-        settled.signal()
+        let greeting = Greeting(ghosttyCommit: ghosttyCommit, executable: executable)
+        answer.withLock { $0 = .success(greeting) }
       },
-      onClose: { settled.signal() })
-    _ = settled.wait(timeout: deadline)
-    guard let greeting = greeting.withLock({ $0 }) else {
-      connection.close()
-      throw HostSwap.Failure("the new version did not greet")
+      onClose: { answer.withLock { $0 = $0 ?? .failure(failure) } })
+    let greeting = try wait(until: deadline, while: isRequested) {
+      () throws(HostSwap.Failure) -> Greeting? in
+      try answer.withLock { $0 }?.get()
     }
+    guard let greeting else { throw failure }
     return greeting
+  }
+
+  private static func wait<Value>(
+    until deadline: DispatchTime, while isRequested: () -> Bool,
+    for value: () throws(HostSwap.Failure) -> Value?
+  ) throws(HostSwap.Failure) -> Value? {
+    while .now() < deadline {
+      guard isRequested() else { throw HostSwap.Failure("the swap is no longer requested") }
+      if let value = try value() { return value }
+      usleep(checkInterval)
+    }
+    return nil
   }
 }
 
