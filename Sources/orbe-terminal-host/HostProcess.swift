@@ -27,14 +27,21 @@ final class HostProcess: NSObject {
 
   private func start() {
     // ロックを待つ間もメインスレッドを空けておく。ブロックすると、終了の要求に応じられない。
-    DispatchQueue.global(qos: .userInitiated).async { [self, paths, executable] in
-      do throws(HostInstance.StartFailure) {
-        let instance = try HostInstance.start(at: paths, executable: executable)
-        DispatchQueue.main.async { [self] in serve(instance) }
-      } catch {
-        NSLog("%@", "[terminal-host] cannot start: \(error)")
-        exit(1)
+    DispatchQueue.global(qos: .userInitiated).async { [self, paths] in
+      let lock = Result { () throws(HostInstance.StartFailure) in
+        try HostInstance.waitForLock(in: paths.stateDirectory)
       }
+      DispatchQueue.main.async { [self] in serve(holding: lock) }
+    }
+  }
+
+  // ソケットを開いてから受け付けるまでに、メインスレッドを手放さない。間に終了の要求が届くと、ソケットを消さずに終わる。
+  private func serve(holding lock: Result<StateDirLock, HostInstance.StartFailure>) {
+    do throws(HostInstance.StartFailure) {
+      serve(try .open(holding: lock.get(), at: paths, executable: executable))
+    } catch {
+      NSLog("%@", "[terminal-host] cannot start: \(error)")
+      exit(1)
     }
   }
 

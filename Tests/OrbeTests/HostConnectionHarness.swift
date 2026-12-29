@@ -22,8 +22,9 @@ final class TestTerminalHost {
     let paths = TerminalHostPaths(stateDirectory: stateDirectory)
     socketPath = paths.socket
     reportSocket = paths.reportSocket
+    let lock = try HostInstance.waitForLock(in: stateDirectory)
     server = TerminalHostServer(
-      try HostInstance.start(at: paths, executable: ExecutableIdentity.ofThisProcess()),
+      try .open(holding: lock, at: paths, executable: ExecutableIdentity.ofThisProcess()),
       allowedUser: allowedUser)
     let lifetime = HostLifetime(onStop: onStop, onEnd: {})
     // 接続も端末も無い時間が続くと、新しい接続を受け付けなくなる。テストの間は、使われているものとして数える。

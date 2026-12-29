@@ -37,15 +37,20 @@ public final class HostInstance: Sendable {
       executable: executable, paths: paths, lock: StateDirLock(fd: handover.lock))
   }
 
-  public static func start(
-    at paths: TerminalHostPaths, executable: String?
+  public static func open(
+    holding lock: StateDirLock, at paths: TerminalHostPaths, executable: String?
   ) throws(StartFailure) -> HostInstance {
-    let lock = try waitForLock(in: paths.stateDirectory)
     // host.sock は最後に開く。画面側は、つながった時点で、端末ホストの準備が済んだとみなす。
     let reportListener = try listen(at: paths.reportSocket)
-    return HostInstance(
-      listener: try listen(at: paths.socket), reportListener: reportListener,
-      executable: executable, paths: paths, lock: lock)
+    do {
+      return HostInstance(
+        listener: try listen(at: paths.socket), reportListener: reportListener,
+        executable: executable, paths: paths, lock: lock)
+    } catch {
+      unlink(paths.reportSocket)
+      Darwin.close(reportListener)
+      throw error
+    }
   }
 
   public func close() {
@@ -79,7 +84,7 @@ public final class HostInstance: Sendable {
     }
   }
 
-  private static func waitForLock(in directory: URL) throws(StartFailure) -> StateDirLock {
+  public static func waitForLock(in directory: URL) throws(StartFailure) -> StateDirLock {
     let deadline = SuspendingClock.now + lockLimit
     while true {
       switch StateDirLock.acquire(.terminalHost, in: directory) {
