@@ -95,11 +95,22 @@ final class TerminalTabBody {
     onIdentityTransition?(.closed(identity, origin: origin.sessionLogOrigin, reason: nil))
   }
 
-  func settleReport(toIdleWhere shouldSettle: (String) -> Bool) {
-    guard case .live(let session, .some(var report)) = agentSlot, shouldSettle(report.state)
-    else { return }
-    report.state = "idle"
-    report.notifiedWait = .none
+  func consumeDoneState() {
+    guard agentState == "done" else { return }
+    updateReport { $0.state = "idle" }
+  }
+
+  func resetAgentState() {
+    guard let agentState, AgentRollup.priorityOrder.contains(agentState) else { return }
+    updateReport {
+      $0.state = "idle"
+      $0.notifiedWait = .none
+    }
+  }
+
+  private func updateReport(_ update: (inout AgentReport) -> Void) {
+    guard case .live(let session, .some(var report)) = agentSlot else { return }
+    update(&report)
     agentSlot = .live(session: session, report: report)
   }
 
