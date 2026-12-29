@@ -1,10 +1,12 @@
 import AppKit
 import GhosttyKit
 import GhosttyVt
+import OrbeTerminalCore
 import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
+@testable import OrbeTerminalHost
 
 final class ExternalSurfaceTests: OrbeTestCase {
   func testASurfaceContinuesFromTheSnapshotOfThePtyOwner() throws {
@@ -41,6 +43,33 @@ final class ExternalSurfaceTests: OrbeTestCase {
     pumpMain(until: { surface.written?.hasSuffix(clipboardReply) == true }, "クリップボードの要求への応答")
     XCTAssertEqual(surface.written, clipboardReply, "端末画面")
     XCTAssertEqual(owner.written, "\u{1b}[1;1R", "PTY の持ち主")
+  }
+
+  func testAnImageKeptOutsideTheOutputIsLeftToThePtyOwner() throws {
+    let folder = TestScratch.caseDir
+    TestEnvironment.set(["TMPDIR": folder.path + "/"])
+    let surface = try ExternalSurface()
+    var settings = TerminalSettings.fallback
+    settings.imageTemporaryDirectory = folder.path
+    let owner = try TerminalScreen(
+      size: HostedShell.size, launchSettings: .fallback, settings: settings,
+      workingDirectory: nil)
+    let file = folder.appendingPathComponent("tty-graphics-protocol-image").path
+    let memory = try sharedMemory(holding: Data(count: 3))
+    XCTAssertTrue(FileManager.default.createFile(atPath: file, contents: Data(count: 3)))
+    func command(_ medium: String, _ path: String) -> String {
+      "\u{1b}_Ga=t,f=24,s=1,v=1,i=1,t=\(medium);\(Data(path.utf8).base64EncodedString())\u{1b}\\"
+    }
+    let temporary = command("t", file)
+
+    surface.process(temporary + command("s", memory) + "shown")
+
+    XCTAssertEqual(surface.screenText(), "shown")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file), "画面側が、一時ファイルを消した")
+    XCTAssertEqual(shm_unlink(memory), 0, "画面側が、共有メモリを消した")
+    Array(temporary.utf8).withUnsafeBytes(owner.process)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file), "前提: 持ち主が読むと、一時ファイルは消える")
+    XCTAssertEqual(surface.written, "")
   }
 
   func testEnvironmentGivenToALaunchDoesNotReachLaterLaunches() throws {

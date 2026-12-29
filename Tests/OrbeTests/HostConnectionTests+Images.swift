@@ -68,7 +68,23 @@ extension HostConnectionTests {
     pumpMain(until: { (try? isShown(31, by: peer)) == false }, "画面側でも古い画像を消す")
   }
 
-  private func sharedMemory(holding contents: Data) throws -> String {
+  private func command(for image: Image, id: Int) -> String {
+    let path = Data(image.path.utf8).base64EncodedString()
+    return "\u{1b}_Ga=t,\(image.keys),i=\(id),t=\(image.medium);\(path)\u{1b}\\"
+  }
+
+  private func display(_ id: Int) -> String { "\u{1b}_Ga=p,i=\(id)\u{1b}\\" }
+
+  private func isShown(_ id: Int, by peer: HostPeer) throws -> Bool {
+    let screen = try PtyOwnerTerminal(
+      columns: HostedShell.size.columns, rows: HostedShell.size.rows)
+    screen.process(peer.text + display(id))
+    return screen.written?.hasSuffix("\u{1b}_Gi=\(id);OK\u{1b}\\") == true
+  }
+}
+
+extension OrbeTestCase {
+  func sharedMemory(holding contents: Data) throws -> String {
     let name = "/orbe-\(UUID().uuidString.prefix(8))"
     let creator = try host(
       .python(
@@ -83,19 +99,5 @@ extension HostConnectionTests {
     addTeardownBlock { shm_unlink(name) }
     creator.waitForText("created")
     return name
-  }
-
-  private func command(for image: Image, id: Int) -> String {
-    let path = Data(image.path.utf8).base64EncodedString()
-    return "\u{1b}_Ga=t,\(image.keys),i=\(id),t=\(image.medium);\(path)\u{1b}\\"
-  }
-
-  private func display(_ id: Int) -> String { "\u{1b}_Ga=p,i=\(id)\u{1b}\\" }
-
-  private func isShown(_ id: Int, by peer: HostPeer) throws -> Bool {
-    let screen = try PtyOwnerTerminal(
-      columns: HostedShell.size.columns, rows: HostedShell.size.rows)
-    screen.process(peer.text + display(id))
-    return screen.written?.hasSuffix("\u{1b}_Gi=\(id);OK\u{1b}\\") == true
   }
 }
