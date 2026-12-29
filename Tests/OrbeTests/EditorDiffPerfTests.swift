@@ -97,7 +97,8 @@ final class EditorDiffPerfTests: OrbeTestCase {
     SurfaceLook(presentation: DiffStyle.side, rows: earlier.right).apply(to: right)
     document.comparisonPurpose = .diff
     let stack = try XCTUnwrap(
-      makeMetalSurfaceStack(style: style, overview: .thumbs) as? MetalSurfaceStack)
+      makeMetalSurfaceStack(style: style, overview: .thumbs, pasteboard: AppPasteboard.current)
+        as? MetalSurfaceStack)
     stack.viewStateDidChange(
       size: CGSize(width: 568 * 2 + 1, height: 700), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)

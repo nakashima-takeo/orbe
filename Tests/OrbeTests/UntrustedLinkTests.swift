@@ -1,3 +1,4 @@
+import AppKit
 import OrbeTestSupport
 import XCTest
 
@@ -214,6 +215,27 @@ final class UntrustedLinkTests: OrbeTestCase {
       XCTAssertEqual(web.displayString(for: web.decision), visualized)
       XCTAssertEqual(web.copyString, visualized)
     }
+  }
+
+  @MainActor
+  func testBlockAlertCopyButtonWritesOnlyToIsolatedPasteboard() throws {
+    let window = holdUntilTestEnds(OrbeWindowFake())
+    AppPasteboard.current.clearContents()
+
+    let copyText = "https://example.com/\\u{200B}spoof"
+    UntrustedLinkAlert.block(
+      .unsafeCharacters, display: copyText, copy: copyText, language: .ja, in: window)
+    _ = try dismissAlertSheet(
+      on: window, context: "OK で閉じる", returnCode: .alertFirstButtonReturn)
+    XCTAssertNil(AppPasteboard.current.string(forType: .string), "OK ではコピーしない")
+
+    UntrustedLinkAlert.block(
+      .unsafeCharacters, display: copyText, copy: copyText, language: .ja, in: window)
+    _ = try dismissAlertSheet(
+      on: window, context: "コピーで閉じる", returnCode: .alertSecondButtonReturn)
+    XCTAssertEqual(
+      AppPasteboard.current.string(forType: .string), copyText,
+      "コピーは隔離クリップボード AppPasteboard.current へ書き込む")
   }
 }
 

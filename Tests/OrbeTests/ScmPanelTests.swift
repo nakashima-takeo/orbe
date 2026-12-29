@@ -15,6 +15,8 @@ final class ScmPanelTests: OrbeTestCase {
   override func tearDown() {
     panel?.isShown = false
     panel?.isLive = false
+    panel = nil
+    repo = nil
     super.tearDown()
   }
 

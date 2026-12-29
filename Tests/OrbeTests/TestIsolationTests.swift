@@ -251,8 +251,50 @@ final class TestIsolationTests: OrbeTestCase {
       HarnessModelProbeProviderFactory.make(adapterResolver: .init())
         is BlockedHarnessModelProbeProvider,
       "モデル候補の未接続時取得は毎テスト遮断 seam へ差し替えられている")
+    XCTAssertTrue(
+      AppPreferences.current is InMemoryPreferences,
+      "UserDefaults は毎テストのインメモリ実装へ差し替えられている")
+    let updaterService = UpdaterService()
+    XCTAssertTrue(
+      UpdateBackendFactory.make(userDriver: updaterService.driver, delegate: updaterService)
+        is FakeUpdateBackend,
+      "Sparkle 更新バックエンドは毎テストの Fake へ差し替えられている")
     let ghosttyUser = try XCTUnwrap(Config.userFileURLOverride)
     XCTAssertFalse(FileManager.default.fileExists(atPath: ghosttyUser.path), "user 層は不在＝読まれない")
+  }
+
+  func testBeginCaseResetsPreferencesAndUpdateBackendToFreshIsolatedDefaults() throws {
+    let initial = try XCTUnwrap(AppPreferences.current as? InMemoryPreferences)
+    XCTAssertNil(initial.bool(forKey: "OrbeUpdateAutoDownload"))
+    XCTAssertNil(initial.string(forKey: "AppleInterfaceStyle"))
+    initial.set(false, forKey: "OrbeUpdateAutoDownload")
+    initial.set("Dark", forKey: "AppleInterfaceStyle")
+    let customBackend = FakeUpdateBackend(automaticallyChecksForUpdates: false)
+    UpdateBackendFactory.makeOverride = { _, _ in customBackend }
+
+    TestIsolation.endCase()
+    TestIsolation.beginCase()
+
+    let reset = try XCTUnwrap(AppPreferences.current as? InMemoryPreferences)
+    XCTAssertFalse(reset === initial, "beginCase ごとに新しいインメモリ設定へ差し替わる")
+    XCTAssertNil(reset.bool(forKey: "OrbeUpdateAutoDownload"))
+    XCTAssertNil(reset.string(forKey: "AppleInterfaceStyle"))
+    let service = UpdaterService()
+    let backend = try XCTUnwrap(
+      UpdateBackendFactory.make(userDriver: service.driver, delegate: service)
+        as? FakeUpdateBackend)
+    XCTAssertFalse(backend === customBackend, "beginCase ごとに既定の FakeUpdateBackend 生成へ戻る")
+    XCTAssertTrue(backend.automaticallyChecksForUpdates)
+  }
+
+  func testScratchRootIsCreatedByMkdtempWithinPathLimit() {
+    let root = TestScratch.root
+    var isDir: ObjCBool = false
+    XCTAssertTrue(FileManager.default.fileExists(atPath: root.path, isDirectory: &isDir))
+    XCTAssertTrue(isDir.boolValue)
+    XCTAssertTrue(root.lastPathComponent.hasPrefix("orbe-t-"), root.lastPathComponent)
+    XCTAssertNotEqual(root.lastPathComponent, "orbe-t-XXXXXX")
+    XCTAssertLessThanOrEqual(root.path.utf8.count, TestIsolation.maxRootPathBytes)
   }
 
   func testOnlyAGhThatATestPlacesIsResolved() throws {
@@ -294,5 +336,31 @@ final class TestIsolationTests: OrbeTestCase {
     XCTAssertEqual(
       URL(fileURLWithPath: alloc.socketPath).deletingLastPathComponent().path, base.path)
     XCTAssertLessThanOrEqual(alloc.socketPath.utf8.count, HarnessSocketDirectory.maxSunPathBytes)
+  }
+}
+
+extension TestIsolationTests {
+  func testDefaultShellPATHReturnsFixedValueWithoutTouchingAppState() throws {
+    let url = try appStateFile()
+    XCTAssertTrue(
+      ShellPATH.shared is FixedShellPATH,
+      "ShellPATH は毎テストの固定実装へ差し替えられている")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "前提: app-state.json は未作成")
+
+    XCTAssertEqual(ShellPATH.shared.value(), "/usr/bin:/bin:/usr/sbin:/sbin")
+    XCTAssertTrue(
+      holds(for: 0.1) { !FileManager.default.fileExists(atPath: url.path) },
+      "既定の ShellPATH.shared は未作成の app-state.json を作成しない")
+
+    TestIsolation.endCase()
+    TestIsolation.beginCase()
+
+    AppStatePersistence.update { $0.cachedShellPath = "/opt/custom/bin:/usr/bin" }
+    XCTAssertEqual(ShellPATH.shared.value(), "/usr/bin:/bin:/usr/sbin:/sbin")
+    XCTAssertTrue(
+      holds(for: 0.1) {
+        AppStatePersistence.load()?.cachedShellPath == "/opt/custom/bin:/usr/bin"
+      },
+      "既定の ShellPATH.shared は既存の cachedShellPath を上書きしない")
   }
 }

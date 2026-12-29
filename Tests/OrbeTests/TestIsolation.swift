@@ -205,6 +205,9 @@ enum TestIsolation {
 
     AgentSoundOutput.makeOverride = { SoundPlayerFake() }
 
+    AppPreferences.current = InMemoryPreferences()
+    UpdateBackendFactory.makeOverride = { _, _ in FakeUpdateBackend() }
+
     CustomSoundStore.directoryURLOverride = dir.appendingPathComponent("sounds", isDirectory: true)
 
     Trash.directoryOverride = dir.appendingPathComponent("trash", isDirectory: true)
@@ -212,7 +215,7 @@ enum TestIsolation {
     HomeFolder.urlOverride = dir.appendingPathComponent(
       "home", isDirectory: true)
 
-    ShellPATH.shared = ShellPATH(probe: { "/usr/bin:/bin" })
+    ShellPATH.shared = FixedShellPATH("/usr/bin:/bin")
     ShellPATH.knownPathsOverride = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
     try? FileManager.default.removeItem(at: ghConfigDir)
     try? FileManager.default.createDirectory(at: ghConfigDir, withIntermediateDirectories: true)
@@ -284,5 +287,70 @@ enum CursorVisibility {
     let shown: @convention(block) (AnyObject) -> Bool = { _ in false }
     method_setImplementation(method, imp_implementationWithBlock(shown))
     isPinned = true
+  }
+}
+
+final class InMemoryPreferences: PreferenceStoring {
+  private var bools: [String: Bool] = [:]
+  private var strings: [String: String] = [:]
+
+  func bool(forKey key: String) -> Bool? { bools[key] }
+
+  func set(_ value: Bool, forKey key: String) { bools[key] = value }
+
+  func string(forKey key: String) -> String? { strings[key] }
+
+  func set(_ value: String?, forKey key: String) { strings[key] = value }
+}
+
+final class FakeUpdateBackend: UpdateBackend {
+  private final class ObservationToken {}
+
+  var automaticallyChecksForUpdates: Bool
+  var automaticallyDownloadsUpdates: Bool
+  var canCheckForUpdates: Bool
+  var lastUpdateCheckDate: Date?
+  private(set) var startCount = 0
+  private(set) var checkForUpdatesCount = 0
+  var startError: Error?
+
+  init(
+    automaticallyChecksForUpdates: Bool = true,
+    automaticallyDownloadsUpdates: Bool = false,
+    canCheckForUpdates: Bool = false,
+    lastUpdateCheckDate: Date? = nil
+  ) {
+    self.automaticallyChecksForUpdates = automaticallyChecksForUpdates
+    self.automaticallyDownloadsUpdates = automaticallyDownloadsUpdates
+    self.canCheckForUpdates = canCheckForUpdates
+    self.lastUpdateCheckDate = lastUpdateCheckDate
+  }
+
+  func observeCanCheckForUpdates(_ onChange: @escaping () -> Void) -> AnyObject {
+    onChange()
+    return ObservationToken()
+  }
+
+  func start() throws {
+    if let startError { throw startError }
+    startCount += 1
+  }
+
+  func checkForUpdates() {
+    checkForUpdatesCount += 1
+  }
+}
+
+final class FixedShellPATH: ShellPATHProviding {
+  private let loginPATH: String?
+
+  init(_ loginPATH: String) {
+    self.loginPATH = ShellPATH.sanitize(loginPATH)
+  }
+
+  func start() {}
+
+  func value(wait: ShellPATH.Wait) -> String {
+    ShellPATH.compose(login: loginPATH)
   }
 }

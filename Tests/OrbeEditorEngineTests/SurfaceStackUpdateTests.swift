@@ -97,7 +97,7 @@ final class SurfaceStackUpdateTests: EngineTestCase {
   }
 
   private func makeStack() -> MetalSurfaceStack {
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let stack = makeSurfaceStack()
     stack.viewStateDidChange(
       size: CGSize(width: 800, height: 200), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)
