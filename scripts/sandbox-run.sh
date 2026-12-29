@@ -126,6 +126,14 @@ wait_reopened() {
   exit 1
 }
 
+# 失敗でも中断でも、EXIT のトラップで片付けてから終わる。シグナルにもトラップを置くのは、実行中のコマンドが終わってから
+# 片付けるため。無いと、コピーの書き込みと片付けが重なって消し残り、SIGINT は無視されることもある。
+clean_up_on_signals() {
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+}
+
 do_start() {
   local app="" seed=""
   while [ $# -gt 0 ]; do
@@ -138,13 +146,10 @@ do_start() {
   [ -z "$seed" ] || [ -d "$seed" ] || { echo "エラー: --seed のディレクトリ $seed が無い" >&2; exit 1; }
   require_app "$app"
 
-  # 成功を返すまでは、失敗でも中断でも片付ける。シグナルにもトラップを置くのは、実行中のコマンドが終わってから
-  # 片付けるため。無いと、コピーの書き込みと片付けが重なって state dir が残り、SIGINT は無視されることもある。
+  # 成功を返すまでは、state dir ごと片付ける。
   state_dir=""
   trap '[ -z "$state_dir" ] || python3 "$LIFECYCLE" stop "$state_dir" >&2' EXIT
-  trap 'exit 129' HUP
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
+  clean_up_on_signals
   state_dir="$(mktemp -d)"
   mkdir "$state_dir/.sandbox"  # 片付けてよい state dir の印。コピーと管理用の記録もここに置く
   local sock="$state_dir/control.sock" log="$state_dir/orbe.log"
@@ -226,10 +231,13 @@ case "$cmd" in
     require_app "$2"
     # 新しいコピーにも、動いているコピーと同じ綴りの場所を書く。swap-app.py は、場所の綴りが違うと入れ替えない。
     state_dir="$(/usr/libexec/PlistBuddy -c 'Print :LSEnvironment:ORBE_STATE_DIR' "$1/.sandbox/Orbe.app/Contents/Info.plist")"
-    staging="$(mktemp -d "$state_dir/.sandbox/swap.XXXXXX")"
+    # 片付け（stop と期限）と重ならないように、state dir の外でコピーを作る。
+    staging=""
+    trap '[ -z "$staging" ] || rm -rf "$staging"' EXIT
+    clean_up_on_signals
+    staging="$(mktemp -d)"
     make_copy "$2" "$state_dir" "$staging/Orbe.app"
-    python3 "$ROOT/scripts/swap-app.py" "$staging/Orbe.app" "$state_dir/.sandbox/Orbe.app"
-    rm -rf "$staging"
+    python3 "$LIFECYCLE" swap "$state_dir" "$staging/Orbe.app"
     pid="$(python3 "$LIFECYCLE" pid "$state_dir")"
     echo "pid=$pid"
     # 端末ホストの入れ替え（画面側の上限は 60 秒）と、つなぎ直した端末が追いつくまで（10 秒）を待てる長さ。

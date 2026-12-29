@@ -8,6 +8,8 @@
       期限の監視が、state dir がある間は続いている。
   sandbox-lifecycle.py pid <state_dir>
       動いているインスタンスの pid を出す。動いていなければ非 0 で返す。
+  sandbox-lifecycle.py swap <state_dir> <新しい .app>
+      <state_dir>/.sandbox/Orbe.app を、端末を残したまま入れ替えて開き直す（swap-app.py）。
   sandbox-lifecycle.py stop <state_dir>
       インスタンスと、そこから起動したプロセスを終わらせ、state dir を消す。終わらないプロセスがあれば、
       pid を示して非 0 で返し、state dir は残す。
@@ -25,6 +27,7 @@ import contextlib
 import ctypes
 import fcntl
 import functools
+import importlib
 import os
 import shutil
 import signal
@@ -35,6 +38,8 @@ import time
 GRACE_SEC = 5
 APP = "Contents/MacOS/Orbe"  # コピーの中での相対パス
 HOST = "Contents/Helpers/OrbeTerminalHost.app/Contents/MacOS/orbe-terminal-host"
+
+swap_app = importlib.import_module("swap-app")
 
 libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
 
@@ -170,7 +175,7 @@ def remove(state_dir):
 
 
 def lock(state_dir):
-    """起動と片付けを排他にする。片付けは起動の記録が済むのを待ち、片付けた後の起動は失敗する。"""
+    """起動・入れ替えの開始と、片付けを排他にする。片付けは起動の記録が済むのを待ち、片付けた後の起動は失敗する。"""
     fd = os.open(os.path.join(state_dir, ".sandbox"), os.O_RDONLY)
     fcntl.flock(fd, fcntl.LOCK_EX)
     return fd
@@ -185,10 +190,10 @@ def stop(state_dir):
     if os.path.isdir(os.path.join(state_dir, ".sandbox")):
         end_processes(state_dir)
         # 入れ替え（swap-app.py）の途中だと、終了を待っていた入れ替えが、新しい版を開き直す。
-        with contextlib.suppress(FileNotFoundError), open(os.path.join(state_dir, "swap.log")) as swap_log:
+        with open(swap_app.log_path(state_dir), "a") as swap_log:
             fcntl.flock(swap_log, fcntl.LOCK_EX)
             end_processes(state_dir)
-        remove(state_dir)
+            remove(state_dir)
     else:
         # .sandbox を作る前に中断した state dir は空なので、rmdir で消える。
         try:
@@ -221,6 +226,18 @@ def open_app(state_dir, log):
     with open(record_path(state_dir, APP), "a") as record:
         record.write(f"{session} {target}\n")
     return pid
+
+
+def swap(state_dir, new_app):
+    target = os.path.join(state_dir, ".sandbox", "Orbe.app")
+    with contextlib.suppress(FileNotFoundError):
+        held = lock(state_dir)
+    if not os.path.isdir(target):
+        sys.exit(f"エラー: 隔離インスタンスは片付いている: {state_dir}")
+    state_dir, log = swap_app.begin(new_app, target)
+    # 入れ替えは、終了の確認に答えるまで待つ。その間も片付けられるようにする。
+    os.close(held)
+    swap_app.run(new_app, target, state_dir, log)
 
 
 def launch(state_dir, log, deadline=None):
@@ -270,5 +287,7 @@ if __name__ == "__main__":
         launch(arguments[0], arguments[1], *map(int, arguments[2:]))
     elif command == "pid":
         print(running(*arguments) or sys.exit("エラー: インスタンスが動いていない"))
+    elif command == "swap":
+        swap(*map(os.path.abspath, arguments))
     else:
         stop(*arguments)

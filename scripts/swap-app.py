@@ -104,16 +104,23 @@ def launch(app):
     return subprocess.run([*OPEN, app], env={}).returncode == 0
 
 
-def swap(new_app, target, state_dir):
-    name = os.path.splitext(os.path.basename(target))[0]
+def stage(new_app, target):
     # 名前を .app で終わらせると、macOS が 2 つ目の Orbe として登録する。
     staged = os.path.join(os.path.dirname(target), f".{os.path.basename(target)}.swap")
+    if os.path.lexists(staged):
+        shutil.rmtree(staged)
     try:
-        print(f"==> 準備: {new_app}")
-        if os.path.lexists(staged):
-            shutil.rmtree(staged)
         if subprocess.run(["cp", "-RHc", new_app, staged]).returncode != 0:
             sys.exit(f"エラー: {new_app} を {os.path.dirname(target)} にコピーできませんでした。")
+    except BaseException:
+        shutil.rmtree(staged, ignore_errors=True)
+        raise
+    return staged
+
+
+def swap(staged, target, state_dir):
+    name = os.path.splitext(os.path.basename(target))[0]
+    try:
         if is_running(state_dir):
             print(f"==> {name} の終了を待機")
             print(
@@ -171,40 +178,57 @@ def detach(work, log):
 
 
 def follow(done, log):
-    offset, finished = 0, False
+    finished = False
     while True:
-        while chunk := os.pread(log, 65536, offset):
+        while chunk := os.read(log, 65536):
             sys.stdout.buffer.write(chunk)
-            offset += len(chunk)
         sys.stdout.flush()
         if finished:
             return os.read(done, 1) == SUCCEEDED
         finished = bool(select.select([done], [], [], POLL_SEC)[0])
 
 
-def main(new_app, target):
-    new_app, target = os.path.abspath(new_app), os.path.abspath(target)
+def log_path(state_dir):
+    return os.path.join(state_dir, "swap.log")
+
+
+def begin(new_app, target):
+    """ほかの入れ替えと排他にして、state の場所と、経過を書くファイルを返す。"""
     bundle_id, state_dir = identity(new_app)
     if os.path.lexists(target) and identity(target) != (bundle_id, state_dir):
         sys.exit("エラー: 新しい .app と入れ替え先とで、bundle ID か state の場所が違います。")
     os.makedirs(state_dir, exist_ok=True)
-    log_path = os.path.join(state_dir, "swap.log")
-    log = os.open(log_path, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600)
+    log = os.open(log_path(state_dir), os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600)
     try:
         fcntl.flock(log, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        sys.exit(f"エラー: {target} の入れ替えは、すでに実行中です。経過は {log_path} にあります。")
+        sys.exit(f"エラー: {target} の入れ替えは、すでに実行中です。経過は {log_path(state_dir)} にあります。")
     os.ftruncate(log, 0)
-    reader = os.open(log_path, os.O_RDONLY)
+    return state_dir, log
+
+
+def run(new_app, target, state_dir, log):
+    preparing = f"==> 準備: {new_app}\n"
+    os.write(log, preparing.encode())
+    print(preparing, end="", flush=True)
+    # 実行元は、この処理が終わると new_app を消すことがある。切り離した後は読まない。
+    staged = stage(new_app, target)
+    reader = os.open(log_path(state_dir), os.O_RDONLY)
+    os.lseek(reader, 0, os.SEEK_END)
     # 切り離しが済む前の ⌃C は、入れ替えの側にも届く。
     interrupt = signal.signal(signal.SIGINT, signal.SIG_IGN)
-    done = detach(lambda: swap(new_app, target, state_dir), log)
+    done = detach(lambda: swap(staged, target, state_dir), log)
     try:
         signal.signal(signal.SIGINT, interrupt)
         succeeded = follow(done, reader)
     except KeyboardInterrupt:
-        sys.exit(f"表示を止めました。入れ替えは続いています。経過は {log_path} にあります。")
+        sys.exit(f"表示を止めました。入れ替えは続いています。経過は {log_path(state_dir)} にあります。")
     sys.exit(0 if succeeded else 1)
+
+
+def main(new_app, target):
+    new_app, target = os.path.abspath(new_app), os.path.abspath(target)
+    run(new_app, target, *begin(new_app, target))
 
 
 if __name__ == "__main__":
