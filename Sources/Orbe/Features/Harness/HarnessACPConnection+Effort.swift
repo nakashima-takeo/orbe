@@ -9,6 +9,18 @@ struct HarnessReportedConfig: Equatable, Sendable {
     self.model = model.flatMap { HarnessIdentifier.isValidModelName($0) ? $0 : nil }
     effort = HarnessReportedEffort(options)
   }
+
+  func requireChoice(of rule: HarnessEffortRule) throws {
+    guard let choice = rule.requiredChoice else { return }
+    guard model == choice.model else {
+      throw HarnessACPError.invalidResponse(
+        method: "session/set_config_option", detail: HarnessMessages.requiredModelMismatch)
+    }
+    guard effort?.value == choice.effort else {
+      throw HarnessACPError.invalidResponse(
+        method: "session/set_config_option", detail: HarnessMessages.requiredEffortMismatch)
+    }
+  }
 }
 
 extension HarnessACPConnection {
@@ -25,14 +37,20 @@ extension HarnessACPConnection {
     awaitingQuery: @Sendable (Task<String?, Never>) async -> String? = { await $0.value }
   ) async throws -> String? {
     let reported = reportedConfig()
-    guard let effort = reported.effort else { return rule.currentEffort }
     let value: String
-    switch rule.decision(kind: kind, model: reported.model) {
-    case .keep:
+    switch (rule.decision(kind: kind, model: reported.model), reported.effort) {
+    case (.sendRequired(let choice), let effort):
+      let options = effort?.selectableOptions(for: kind) ?? []
+      if let unavailable = choice.unavailability(in: options) {
+        throw HarnessACPError.effortUnavailable(unavailable)
+      }
+      try await sendEffort(choice.effort)
+      return choice.effort
+    case (.keep, _), (_, nil):
       return rule.currentEffort
-    case .send(let decided):
+    case (.send(let decided), _):
       value = decided
-    case .sendCLISetting:
+    case (.sendCLISetting, let effort?):
       let setting = await cliSetting(
         reported, recommended: rule.policy.recommended[kind] ?? [:], awaitingQuery: awaitingQuery)
       guard let setting else { return reportedConfig().effort?.value ?? effort.value }
@@ -50,7 +68,8 @@ extension HarnessACPConnection {
       case .processExited, .connectionClosed:
         throw error
       case .executableNotFound, .spawnFailed, .unsupportedProtocolVersion, .unsupportedCapability,
-        .invalidResponse, .modelOptionUnavailable, .approvalModeUnavailable, .rpcError:
+        .invalidResponse, .modelOptionUnavailable, .effortUnavailable, .approvalModeUnavailable,
+        .rpcError:
         break
       }
     }

@@ -52,10 +52,14 @@ extension HarnessMCPToolRegistry {
           "model": stringProperty(
             "新規起動する子エージェントで優先するモデル ID（利用できない場合はフォールバック優先順の候補へ切り替え、選択肢にない場合は失敗を返す）",
             minLength: 1),
+          "effort": stringProperty(
+            "新規起動する子エージェントの effort（推論の深さ）。model と一緒に指定する（選べる値はモデルごとに違う）。"
+              + "選択肢にない値を指定すると失敗する。フォールバック優先順の候補へ切り替わった場合、指定した effort は使われない",
+            minLength: 1),
           "skill": stringProperty("新規起動する子エージェントへ渡すスキル名"),
           "group": stringProperty("報告をまとめて受け取るグループ名（空文字不可）", minLength: 1),
           "resume": stringProperty(
-            "続行メッセージを送る既存の子エージェント識別子（role・cli・model・skill と同時に指定不可）"),
+            "続行メッセージを送る既存の子エージェント識別子（role・cli・model・effort・skill と同時に指定不可）"),
         ]),
         "required": .array([.string("prompt")]),
         "additionalProperties": .bool(false),
@@ -75,8 +79,10 @@ extension HarnessMCPToolRegistry {
     .object([
       "name": .string(listModelsToolName),
       "description": .string(
-        "各 CLI（claude・codex・agy）の利用可否・選べるモデル・利用枠の残量を JSON で返します。"
-          + "モデル一覧が未取得の CLI は取得してから返します。"
+        "各 CLI（claude・codex・agy）の利用可否・選べるモデル・モデルごとに選べる effort・利用枠の残量を JSON で返します。"
+          + "モデル一覧か effort の候補が未取得の CLI については、取得してから返します。"
+          + "モデルの efforts は選べる effort の値です。空の配列は effort を変えられないモデルであることを、項目がないことは候補が未取得であることを示します。"
+          + "Agent で cli・model・effort を指定する前の確認に使用してください。"
       ),
       "inputSchema": .object([
         "type": .string("object"),
@@ -85,7 +91,7 @@ extension HarnessMCPToolRegistry {
           "refresh": .object([
             "type": .string("boolean"),
             "description": .string(
-              "true ならモデル一覧と利用枠を取り直します。省略時は未取得のモデル一覧と期限切れの利用枠だけを取得します。"
+              "true ならモデル一覧・effort の候補・利用枠を取り直します。省略時は未取得のモデル一覧・effort の候補と期限切れの利用枠だけを取得します。"
             ),
           ]),
         ]),

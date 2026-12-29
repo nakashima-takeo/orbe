@@ -204,6 +204,7 @@ public struct HarnessStep: Equatable, Sendable {
   public let role: String?
   public let cli: CLI?
   public let model: String?
+  public let effort: String?
   public let policies: HarnessPolicies
   public let continueFrom: String?
 
@@ -213,21 +214,28 @@ public struct HarnessStep: Equatable, Sendable {
     let role = fields.optional("role")
     let cli = fields.optional("cli")
     let model = fields.optional("model")
+    let effort = fields.optional("effort")
     let policies = HarnessPolicies.read(fields)
     let continueFrom = fields.optional("continueFrom")
     if continueFrom != nil {
-      for given in [role, cli, model].compactMap({ $0 }) {
+      for given in [role, cli, model, effort].compactMap({ $0 }) {
         fields.log.report(given.place, "is decided by the conversation that continueFrom continues")
       }
-    } else if let model, cli == nil {
-      fields.log.report(model.place, "needs cli (a model belongs to one CLI)")
+    } else {
+      if let model, cli == nil {
+        fields.log.report(model.place, "needs cli (a model belongs to one CLI)")
+      }
+      if let effort, model == nil {
+        fields.log.report(effort.place, "needs model (effort values depend on the model)")
+      }
     }
     let source = continueFrom?.identifier()
-    let (roleName, cliName, modelName) = (role?.text(), cli?.choice(CLI.self), model?.text())
+    let (roleName, cliName) = (role?.text(), cli?.choice(CLI.self))
+    let (modelName, effortName) = (model?.text(), effort?.text())
     return prompt.map {
       HarnessStep(
         prompt: $0, skill: skill, role: roleName, cli: cliName, model: modelName,
-        policies: policies, continueFrom: source)
+        effort: effortName, policies: policies, continueFrom: source)
     }
   }
 }

@@ -104,7 +104,8 @@ final class HarnessStandaloneModelProbeProviderTests: OrbeTestCase {
       let (outcome, setting) = try HarnessTestSupport.awaitResult {
         (
           await provider.fetchModels(for: kind, customAdapterCommand: command),
-          await provider.fetchCLIEffort(query, customAdapterCommand: command)
+          await provider.fetchCLIEffort(
+            query, customAdapterCommand: command, canLaunch: { true })
         )
       }
 

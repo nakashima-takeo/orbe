@@ -77,7 +77,7 @@ extension WindowControllerHarnessSettingsTests {
       [
         model: HarnessEffortCandidates(
           options: HarnessEffortScene.claudeEfforts, recommended: nil)
-      ], for: .claude)
+      ], for: .claude, startedAt: .now)
     var folders: [String] = []
     wc.harnessRuntime.modelProbeStore.canLaunchCLI = {
       folders.append($0)

@@ -10,6 +10,7 @@ struct HarnessAgentInput: Equatable, Sendable {
   let role: String?
   let cli: HarnessAgentKind?
   let model: String?
+  let effort: String?
   let skill: String?
   let group: String?
   let resume: String?
@@ -204,27 +205,23 @@ extension HarnessMCPToolRegistry {
   ) throws -> HarnessAgentInput {
     try rejectUnknownKeys(
       in: args,
-      allowed: ["prompt", "role", "cli", "model", "skill", "group", "resume"],
+      allowed: ["prompt", "role", "cli", "model", "effort", "skill", "group", "resume"],
       context: "Agent"
     )
     let prompt = try requiredString("prompt", in: args, context: "Agent")
     let role = try optionalString("role", in: args, context: "Agent")
     let cli = try optionalAgentKind("cli", in: args, context: "Agent")
-    let model = try optionalString("model", in: args, context: "Agent")
-    if let model, model.isEmpty {
-      throw HarnessMCPValidationError(message: "Agent.model は 1 文字以上である必要があります。")
-    }
+    let model = try optionalNonEmptyString("model", in: args, context: "Agent")
+    let effort = try optionalNonEmptyString("effort", in: args, context: "Agent")
     let skill = try optionalString("skill", in: args, context: "Agent")
-    let group = try optionalString("group", in: args, context: "Agent")
-    if let group, group.isEmpty {
-      throw HarnessMCPValidationError(message: "Agent.group は 1 文字以上である必要があります。")
-    }
+    let group = try optionalNonEmptyString("group", in: args, context: "Agent")
     let resume = try optionalString("resume", in: args, context: "Agent")
     return HarnessAgentInput(
       prompt: prompt,
       role: role,
       cli: cli,
       model: model,
+      effort: effort,
       skill: skill,
       group: group,
       resume: resume
@@ -352,6 +349,18 @@ extension HarnessMCPToolRegistry {
     guard let value = object[key] else { return nil }
     guard let string = value.stringValue else {
       throw HarnessMCPValidationError(message: "\(context).\(key) は文字列である必要があります。")
+    }
+    return string
+  }
+
+  private static func optionalNonEmptyString(
+    _ key: String,
+    in object: [String: HarnessJSONValue],
+    context: String
+  ) throws -> String? {
+    let string = try optionalString(key, in: object, context: context)
+    guard string?.isEmpty != true else {
+      throw HarnessMCPValidationError(message: "\(context).\(key) は 1 文字以上である必要があります。")
     }
     return string
   }
