@@ -75,6 +75,55 @@ final class TerminalHostLinkTests: OrbeTestCase {
     XCTAssertEqual(try runningHost(), screen.hosts[1].id)
   }
 
+  func testStoppingWhileTheHostIsBeingLaunchedAlsoEndsThatHost() throws {
+    let host = Process()
+    host.executableURL = URL(fileURLWithPath: "/bin/sleep")
+    host.arguments = ["60"]
+    try host.run()
+    addTeardownBlock { host.terminate() }
+    var isLaunching = false
+    var answers = false
+    let link = TerminalHostLink(paths) { _ async throws(Failure) in
+      isLaunching = true
+      while !answers { try? await Task.sleep(for: .milliseconds(5)) }
+      return host.processIdentifier
+    }
+    let connecting = Task { @MainActor in try await link.connect() }
+    pumpMain(until: { isLaunching }, "端末ホストの起動を頼む")
+    var hasStopped = false
+    Task {
+      await link.stopHost()
+      hasStopped = true
+    }
+    XCTAssertTrue(holds(for: 0.1) { !hasStopped }, "起動の途中の端末ホストを残して、止め終わっている")
+
+    answers = true
+
+    pumpMain(until: { hasStopped }, "止め終わる")
+    host.waitUntilExit()
+    XCTAssertEqual(host.terminationStatus, SIGKILL)
+    _ = try HarnessTestSupport.awaitResult { await connecting.result }
+  }
+
+  func testLeavingEndsTheAttemptAndTheWatchWithoutStoppingTheHost() throws {
+    let host = try FakeTerminalHost()
+    addTeardownBlock { host.stop() }
+    let link = TerminalHostLink(host.paths) { _ throws(Failure) in throw .notBundled }
+    var losses = 0
+    link.onLost = { _ in losses += 1 }
+    _ = try HarnessTestSupport.awaitResult { try await link.connect() }
+    host.answersList = false
+    let attempt = Task { @MainActor in try await link.connect() }
+    pumpMain(until: { host.requests.count == 2 }, "前提: 一覧を待っている")
+
+    link.leave()
+
+    pumpMain(until: { host.peers.allSatisfy(\.isClosed) }, "接続を閉じる")
+    XCTAssertThrowsError(try HarnessTestSupport.awaitResult { try await attempt.value })
+    XCTAssertFalse(host.requests.contains(.stopHost))
+    XCTAssertEqual(losses, 0)
+  }
+
   func testAHostThatClosesBeforeGreetingIsNotTakenAsConnected() throws {
     let paths = paths
     let listener = try UnixSocket.listen(at: paths.socket)
