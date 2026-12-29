@@ -25,6 +25,9 @@ public enum ScreenMessage: Equatable, Sendable {
 }
 
 public struct LaunchRequest: Equatable, Sendable {
+  // 端末ホストは、起動時の入力を、そろうまでメモリに溜める。
+  public static let inputLimit = 64 * 1024 * 1024
+
   public var id: TerminalID
   public var arguments: [[UInt8]]
   public var environment: [[UInt8]]

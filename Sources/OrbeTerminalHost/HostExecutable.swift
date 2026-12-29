@@ -83,11 +83,6 @@ final class ChildProcess {
     return self.status
   }
 
-  func waitForExit(until deadline: DispatchTime) -> Int32? {
-    while exitStatus == nil, .now() < deadline { usleep(Self.pollInterval) }
-    return exitStatus
-  }
-
   // 書き込み側を受け継いだ孫が残ると、読み終わりは来ない。子が終わるまでに書いた分だけを読む。
   func outputUntilExit(
     _ output: FileHandle, upTo limit: Int, until deadline: DispatchTime

@@ -63,7 +63,9 @@ final class HostTerminalConnection: @unchecked Sendable {
       workingDirectory: launch.workingDirectory, size: size, launchSettings: settings.atLaunch,
       settings: settings.whileRunning, inputLength: launch.input.count)
     let frames = ScreenMessage.launch(request).frames + ScreenMessage.input(launch.input).frames
-    guard frames.allSatisfy({ $0.payload.count <= Frame.payloadLimit }) else {
+    guard launch.input.count <= LaunchRequest.inputLimit,
+      frames.allSatisfy({ $0.payload.count <= Frame.payloadLimit })
+    else {
       Darwin.close(descriptor)
       throw .launchFailed(errno: E2BIG)
     }

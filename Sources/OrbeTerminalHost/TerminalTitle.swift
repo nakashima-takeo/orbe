@@ -28,7 +28,13 @@ enum WorkingDirectoryURL {
     }
   }
 
-  static func path(of url: [UInt8]) -> [UInt8] {
+  // NUL を含むパスは存在しない。渡すと、受け手によって、手前で切られて別の場所を指す。
+  static func path(of url: [UInt8]) -> [UInt8]? {
+    let path = decodedPath(of: url)
+    return path.contains(0) ? nil : path
+  }
+
+  private static func decodedPath(of url: [UInt8]) -> [UInt8] {
     let rawScheme = Array("kitty-shell-cwd://".utf8)
     let encodedScheme = Array("file://".utf8)
     if url.starts(with: rawScheme) { return Array(afterHost(url.dropFirst(rawScheme.count))) }

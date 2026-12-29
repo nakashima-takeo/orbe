@@ -24,21 +24,25 @@ final class LaunchTrial {
   init(
     _ executable: HostExecutable, until deadline: DispatchTime, while isRequested: () -> Bool
   ) throws {
+    guard let identity = executable.identity else {
+      throw HostSwap.Failure("cannot read the signature of the executable")
+    }
+    self.identity = identity
     directory = try TemporaryDirectory()
     paths = TerminalHostPaths(stateDirectory: directory.url)
-    let identity = executable.identity
     process = try executable.start(TerminalHostLaunch(paths: paths, mode: .start))
     let greetingDeadline = deadline - Self.steadyPeriod
+    var opened: FramedConnection?
     do {
       connection = try Self.connect(
         to: paths, of: process, until: greetingDeadline, while: isRequested)
+      opened = connection
       let greeting = try Self.waitForGreeting(
         on: connection, until: greetingDeadline, while: isRequested)
       // 名乗りの値は、起動した後のファイルから読まれる。違えば、起動の前後で置き換わっている。
-      guard let identity, greeting.executable == identity else {
+      guard greeting.executable == identity else {
         throw HostSwap.Failure("the executable changed during the trial")
       }
-      self.identity = identity
       ghosttyCommit = greeting.ghosttyCommit
       let steadyEnd = DispatchTime.now() + Self.steadyPeriod
       let exit = try Self.wait(until: steadyEnd, while: isRequested) { [process] in
@@ -46,6 +50,7 @@ final class LaunchTrial {
       }
       guard exit == nil else { throw HostSwap.Failure("the new version exited after greeting") }
     } catch {
+      opened?.close()
       process.kill()
       throw error
     }

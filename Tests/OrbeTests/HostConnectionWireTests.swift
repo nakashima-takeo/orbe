@@ -72,6 +72,9 @@ final class HostConnectionWireTests: OrbeTestCase {
     for name in ["terminal", "arguments", "environment", "size", "inputLength"] {
       XCTAssertNil(launchMessage(launch.filter { $0.key != name }), name)
     }
+    for length in [-1, LaunchRequest.inputLimit + 1] {
+      XCTAssertNil(launchMessage(launch.merging(["inputLength": length]) { $1 }), "\(length)")
+    }
     let request = Frame(kind: 3, payload: Array(#"{"size":{},"encoding":"later"}"#.utf8))
     XCTAssertEqual(ScreenMessage(request), .requestScreen(size: nil, encoding: .vt))
   }

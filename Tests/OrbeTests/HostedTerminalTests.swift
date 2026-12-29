@@ -166,6 +166,15 @@ final class HostedTerminalTests: OrbeTestCase {
     XCTAssertLessThan(caught, 20, "1 秒間に届いた SIGHUP")
   }
 
+  func testAWorkingDirectoryContainingANulIsNotReported() throws {
+    let folders = ["/tmp/a", "/tmp/a%00b"].map { #"\033]7;file://localhost\#($0)\007"# }
+    let shell = try host(.sh("printf '%b' '\(folders.joined())'; echo ready; read line"))
+
+    shell.waitForText("ready")
+
+    XCTAssertEqual(shell.reported.folders, ["/tmp/a"])
+  }
+
   func testAnOperationFromTheReplacedConnectionIsIgnored() throws {
     let shell = try host(.sh("read line; echo \"got $line;\"; read line"))
     let (replaced, current) = (SilentReceiver(), SilentReceiver())
