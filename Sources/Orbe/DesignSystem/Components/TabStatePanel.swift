@@ -3,6 +3,7 @@ import SwiftUI
 struct TabStateAction {
   let title: String
   var isDestructive = false
+  var isFocusable = true
   let perform: () -> Void
 }
 
@@ -30,14 +31,18 @@ struct TabStatePanel<Mark: View>: View {
           .fixedSize(horizontal: false, vertical: true)
       }
       if let action {
-        StatusActionButton(
-          title: action.title, isPrimary: !action.isDestructive,
-          isDestructive: action.isDestructive, action: action.perform)
+        if action.isFocusable { button(action) } else { button(action).focusable(false) }
       }
     }
     .padding(Theme.Space.phrase)
     .frame(maxWidth: Theme.Layout.harnessStatePanelMaxWidth)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+
+  private func button(_ action: TabStateAction) -> StatusActionButton {
+    StatusActionButton(
+      title: action.title, isPrimary: !action.isDestructive,
+      isDestructive: action.isDestructive, action: action.perform)
   }
 }
 

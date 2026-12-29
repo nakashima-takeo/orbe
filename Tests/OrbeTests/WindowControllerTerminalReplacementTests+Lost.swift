@@ -282,6 +282,12 @@ extension WindowControllerTerminalReplacementTests {
     {
       terminal.status = status
       XCTAssertTrue(wc.window.firstResponder === surface, "\(status)")
+      let front = try XCTUnwrap(
+        wc.current.tabs[0].terminalBody?.face?.subviews.lazy.compactMap {
+          $0 as? TerminalStatusFront
+        }.first)
+      front.keyDown(with: try key("\r"))
+      XCTAssertEqual(terminal.recoveries, 0, "表示の中の文字を選んだ後の Enter で、操作が働く: \(status)")
     }
 
     terminal.status = .hostStopped

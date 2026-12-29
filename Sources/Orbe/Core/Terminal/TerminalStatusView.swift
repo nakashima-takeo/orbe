@@ -119,7 +119,8 @@ struct TerminalStatusView: View {
   private var action: TabStateAction? {
     notice.recovery.map {
       TabStateAction(
-        title: localization.string($0.title), isDestructive: $0 == .forceQuit, perform: onRecover)
+        title: localization.string($0.title), isDestructive: $0 == .forceQuit,
+        isFocusable: notice.takesKeys, perform: onRecover)
     }
   }
 
@@ -153,7 +154,7 @@ final class TerminalStatusFront: SurfaceFrontView<TerminalStatusView> {
   }
 
   override func keyDown(with event: NSEvent) {
-    guard rootView.notice.recovery != nil, !event.isARepeat,
+    guard rootView.notice.takesKeys, rootView.notice.recovery != nil, !event.isARepeat,
       event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
       event.specialKey == .carriageReturn || event.specialKey == .enter
     else { return }
