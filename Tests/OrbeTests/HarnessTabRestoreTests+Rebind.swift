@@ -83,6 +83,60 @@ extension HarnessTabRestoreTests {
     XCTAssertEqual(harnessTab.harnessBody?.conversationTitle, "更新後")
   }
 
+  func testHarnessTitleEventsAndListTabsFollowTheDisplayedTitle() throws {
+    let cachedDir = try makeDir("cached")
+    let canonicalDir = try makeDir("canonical")
+    let convId = UUID()
+    do {
+      let store = HarnessConversationStore.open(pruneOnOpen: false)
+      defer { store.close() }
+      seedConversation(in: store, id: convId, cwd: canonicalDir, title: "")
+    }
+    try writeSingleWorkspace(
+      dir: TestScratch.caseDir.path,
+      tabs: [.terminal(cwd: cachedDir), .harness(cwd: cachedDir, conversationId: convId)])
+    let wc = WindowController(window: OrbeWindowFake())
+    defer { wc.finalizeHarnessForTermination() }
+    let tab = wc.current.tabs[1]
+    let body = try XCTUnwrap(tab.harnessBody)
+    let root = wc.current.rootPath
+
+    let w = ControlWire(target: nil)
+    wire = w
+    func assertTitleEvent(
+      id: Int, _ expected: String, _ why: String, line: UInt = #line, by change: () -> Void
+    ) throws {
+      w.send([
+        "jsonrpc": "2.0", "id": id, "method": "wait_for_event",
+        "params": ["kinds": ["title"], "tabId": tab.id],
+      ])
+      w.barrier()
+      change()
+      let event = (w.nextResponse()?["result"] as? [String: Any])?["event"] as? [String: Any]
+      XCTAssertEqual(event?["value"] as? String, expected, why, line: line)
+      let row = try wc.controlListTabs(workspaceId: nil).get()
+        .first { ($0["tabId"] as? Int) == tab.id }
+      XCTAssertEqual(row?["title"] as? String, expected, why, line: line)
+    }
+
+    let derived = TabTitle.derive(pwd: canonicalDir, root: root)
+    XCTAssertNotEqual(tab.displayTitle(workspaceRoot: root), derived, "前提: 保存時の cwd の派生名")
+    try assertTitleEvent(id: 1, derived, "会話名が無い会話は cwd の収束が表示名を変える") {
+      wc.select(.tab(tab))
+    }
+    try assertTitleEvent(id: 2, "設計メモ", "会話名が cwd 派生名より優先") {
+      body.syncConversationTitle("設計メモ")
+    }
+    try assertTitleEvent(id: 3, "固定名", "explicitTitle が会話名より優先") {
+      tab.explicitTitle = "固定名"
+    }
+    try assertTitleEvent(id: 4, "更新後", "explicitTitle の下での会話名の変化はイベントにならない") {
+      body.syncConversationTitle("更新後")
+      w.barrier()
+      tab.explicitTitle = nil
+    }
+  }
+
   func writeSingleWorkspace(dir: String, tabs: [TabState]) throws {
     try writeWorkspaces(
       WorkspacesFile(
