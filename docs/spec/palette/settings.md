@@ -1,12 +1,14 @@
 ---
 title: 設定パレット
 description: ⌘, または TopBar 歯車から開く設定パレット。セクション見出し付き root とドリルインのサブパレット（外観・エージェント・通知・ワークフロー・ハーネス〔リポジトリの信頼・プラグイン・ローカル単発・フォールバックを含む〕・アプリ）で設定を編集し、ライブ反映する
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # 設定パレット（⌘,）
 
-パレット 1 枚で設定を編集する面。`⌘,` または TopBar 右端の歯車アイコン（→ [chrome](../chrome/chrome.md#上段topbar)）で開く（既に開いていれば再フォーカスのみ。モーダルオーバーレイ表示中は開かない）。描画は WorkspacePalette／AgentPalette と同じ共有基盤（`PaletteCard`／`PaletteModel`・`AppShell` の `.overlay`）を再利用する。Esc / scrim タップで閉じ、閉じると見せているものへフォーカスが返る。
+設定パレットは `⌘,` または TopBar 右端の歯車アイコン（→ [chrome](../chrome/chrome.md#上段topbar)）で開く。既に開いている場合は設定パレットにフォーカスを戻す。描画は WorkspacePalette／AgentPalette と同じ共有基盤（`PaletteCard`／`PaletteModel`・`AppShell` の `.overlay`）を再利用する。Esc または暗幕のクリックで閉じ、表示中のタブ面やエディターにフォーカスを戻す。
+
+[外部操作で閉じない画面](../chrome/layout.md#オーバーレイの切り替え)の表示中は、メニューバーやハーネスからの操作を含めて設定を開かない。言語選択・オンボーディング・更新内容、clone 中の workspace 作成フォーム、作成・最新化・削除の処理中または ↵ の実行を保留している worktree パレットが対象となる。
 
 root 行は「スコープ行」「セクション見出し行」「設定行」「委譲サブパレット行」「アプリ固定行」としてモデル化され、`←→`/`Enter`/`⌫` の意味は行 index ではなくこの種別と設定レジストリ（root 型は stepper / toggle / drillIn の 3 種）から駆動する——行の並びが変わってもキー操作の意味が壊れないため。潜りからの戻り時の選択復元も、行 index ではなく意味的識別子（`RootRowIdentity`）で行う。
 
