@@ -1,7 +1,7 @@
 ---
 title: テスト基盤の導入メモ
 description: 新テストアーキテクチャの実現手段・ツール選定・本番および既存テスト改修の要点と落とし穴
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # テスト基盤の導入メモ
@@ -73,7 +73,7 @@ updated: 2026-12-29
     - マウス・ホイールのイベントを AppKit の配送で届けるテスト（`SidebarScrollbarTests` など）: タイトルバーの無いウィンドウに載せ、`placeOffscreen` を通る。ホイールでスクロールさせるテストは `OrbeWindowFake` に載せる（`OrbeWindow` のサブクラスなので、`OrbeWindow` が要る部品にもそのまま使える）。
   - 確認のシートは、本番コードが `NSAlert.beginSheetModal(for:)` で自分のウィンドウに出す形のまま変えない。`NSAlert` はウィンドウの公開のシートの API（`beginSheet`・`beginCriticalSheet`）を通るので、`OrbeWindowFake` がこの API を上書きし、シートを画面に出さずに応答待ちとして持つ。テストは `attachedSheet` で確認が出たことを読み、`endSheet(_:returnCode:)` で応答する。主ウィンドウに確認を出すテストは、`WindowController(window:)` に `OrbeWindowFake` を渡す。
   - `EditorPaneViewTests+TabClose` / `+Sidebar` / `EditorSearchTests+Ground` / `EditorLineMarksTests` の画素座標と RGB 値のハードコード（`c.x - 8` の位置での輝度差判定等）を廃止し、モデル状態・レイアウト矩形・`firstResponder`・アクセシビリティ要素で検証する。
-  - 条件待ちには `Tests/OrbeTestSupport/RunLoopWait.swift` の `waitUntil`・`pumpMain(until:)` を使う。メインスレッドを停止したまま待つ場合や別のスレッドから待つ場合は `sleepUntil` を使う。
+  - 条件待ちには `Tests/OrbeTestSupport/RunLoopWait.swift` の `waitUntil`・`pumpMain(until:)` を使う。メインスレッドを停止したまま待つ場合や別のスレッドから待つ場合は `sleepUntil` を使う。アプリモーダルの表示中など、既定以外のランループのモードで待つ場合は `mode` を指定する。
   - SwiftUI の操作後に呼ぶ `flush` は、メインキューに投入済みの処理を実行し、レイアウトで SwiftUI を 1 回更新する。直後に検証できるのは、同じホスト内でこの更新までに届く結果に限る。新たに表示したビューへのフォーカス移動は条件の成立を待つ。
   - 検索・ソース管理・PR のパネルでは、フォーカスを移す各経路が実行時にフォーカス要求の有無を確認する。フォーカスを奪わないことは、パネルの配置など要求が発生し得る処理の後に、要求が残っていないこととフォーカスの宛先で検証する。この前提をアサーションの失敗文言に書く。SwiftUI によるフォーカスの再適用など、要求を経ずに移動し、完了を観測できない場合は `holds(for:)` を使う。
 

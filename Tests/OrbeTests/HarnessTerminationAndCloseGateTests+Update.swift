@@ -77,8 +77,8 @@ extension HarnessTerminationAndCloseGateTests {
     var decisions: [Bool] = []
 
     delegate.quitForUpdate { decisions.append($0) }
-    RunLoop.main.run(mode: .modalPanel, before: Date(timeIntervalSinceNow: 1))
 
+    pumpMain(until: { !decisions.isEmpty }, mode: .modalPanel, "アプリモーダルの表示中に答える")
     XCTAssertEqual(decisions, [false])
   }
 
