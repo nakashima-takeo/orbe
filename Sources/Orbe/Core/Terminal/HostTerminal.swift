@@ -249,6 +249,7 @@ final class HostTerminal: TabTerminal {
     switch (event, stage) {
     case (.attached, _):
       textReader.sendAll()
+      wait.wasCut = false
       enter(.running)
     // 同じ番号の前のシェルが動いている間は、idInUse で拒否する。止めても終わらないシェルもある。
     case (.refused(.idInUse), .launching(let launch)):

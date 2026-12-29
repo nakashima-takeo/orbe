@@ -173,6 +173,24 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     XCTAssertEqual(host.terminals[0].input, "new", "前のシェルに宛てた入力が、別のシェルに届く")
   }
 
+  func testATerminalIsNoLongerShownAsDisconnectedOnceItIsAttachedAgain() throws {
+    let host = try fakeHost()
+    let screen = screen(responseLimit: .seconds(600))
+    connect(screen)
+    let terminal = launchTerminal(1, in: screen)
+    pumpMain(until: { host.terminals.count == 1 }, "起動を頼む")
+    host.terminals[0].send(.attached)
+    pumpMain(until: { screen.terminals.hasRunningShells }, "起動の応答が届く")
+    host.terminals[0].close()
+    pumpMain(until: { host.terminals.count == 2 }, "つなぎ直しを頼む")
+    pumpMain(until: { terminal.status == .disconnected }, "\(terminal.status)")
+
+    host.terminals[1].send(.attached)
+
+    pumpMain(until: { terminal.status != .disconnected }, "つなぎ直しても「切断」のまま")
+    XCTAssertEqual(terminal.status, .preparing, "画面が戻るのを待っている")
+  }
+
   func testAReplacedAttemptDoesNotStopTheHost() throws {
     let host = try fakeHost()
     let screen = screen()
