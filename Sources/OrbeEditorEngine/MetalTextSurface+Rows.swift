@@ -289,21 +289,30 @@ extension MetalTextSurface {
 
   func shift(
     of anchor: inout RevealedAnchor, from before: RowLayout, partner: PartnerRows?,
-    visibleTopY: Double
+    visibleTopY: Double, viewportHeight: Double
   ) -> Double {
     guard case .surface(var surface) = anchor else { return 0 }
     let row: LineRow
     switch surface.target {
     case .row(let current):
       row = current
+    case .position(let position):
+      let beforeLineCount = pending.content?.text.lineCount ?? committedLineCount
+      let previous = before.unit(of: position, lineCount: beforeLineCount)
+      return (rows.unit(of: position, lineCount: currentLineCount) - previous) * rows.lineHeight
     case .zone(let id):
       guard let previous = before.block(ofZoneOrGap: id) else { return 0 }
       if let block = rows.block(ofZoneOrGap: id) {
         let beforeTop = before.top(ofBlock: previous)
-        let dy = rows.top(ofBlock: block) - beforeTop
+        let afterTop = rows.top(ofBlock: block)
+        let dy = afterTop - beforeTop
         let dh = rows.heights[block] - before.heights[previous]
         if dh < 0, visibleTopY > beforeTop {
-          return dy + max(beforeTop - visibleTopY, dh)
+          let shiftedTop = visibleTopY + dy
+          let afterBottom = afterTop + rows.heights[block]
+          if afterBottom < shiftedTop + viewportHeight {
+            return max(afterTop, afterBottom - viewportHeight) - visibleTopY
+          }
         }
         return dy
       }

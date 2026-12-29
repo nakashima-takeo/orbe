@@ -91,6 +91,26 @@ extension SurfaceStackRevealedTests {
     XCTAssertEqual(stack.position.y, inside, accuracy: 0.001)
   }
 
+  func testShrinkingATallLastCommentKeepsItsStartUntilTheBottomEntersTheViewport() throws {
+    let zone = BoxZone(height: 2800)
+    let opened = try singleSurface([RowInsertion(line: 0, content: .zone(zone))], height: 504)
+    let (stack, surface) = (opened.stack, opened.surface)
+    surface.reveal(zone, from: 1200, to: 2800, policy: .minimal)
+    stack.flush()
+    XCTAssertEqual(stack.position.y, 1200, accuracy: 0.001)
+
+    zone.height = 2100
+    surface.redrawZone(zone)
+    XCTAssertEqual(stack.pendingRevealedShift, 0, accuracy: 0.001)
+    stack.flush()
+    XCTAssertEqual(stack.position.y, 1200, accuracy: 0.001)
+
+    zone.height = 1500
+    surface.redrawZone(zone)
+    stack.flush()
+    XCTAssertEqual(stack.position.y, 1000, accuracy: 0.001)
+  }
+
   func testShrinkingARevealedZoneKeepsItsBottomUntilItsTopIsVisible() throws {
     for (motion, flush) in [
       (ScrollMotion.instant, false), (.smooth(Self.glide(30)), true), (.instant, true),
@@ -128,7 +148,7 @@ extension SurfaceStackRevealedTests {
     stack.flush()
     let cache = StackShownCache()
     let before = cache.shown(of: stack)
-    stack.shiftRevealed(from: surface) { _, _ in 54 }
+    stack.shiftRevealed(from: surface) { _, _, _ in 54 }
     XCTAssertEqual(cache.shown(of: stack).position.y, before.position.y + 54, accuracy: 0.001)
     stack.place.scroll(
       ScrollInput(timestamp: CACurrentMediaTime(), delta: SIMD2(0, -1), precise: false))

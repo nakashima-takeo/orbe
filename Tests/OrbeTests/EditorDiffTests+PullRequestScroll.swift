@@ -7,6 +7,52 @@ import XCTest
 @testable import OrbeEditorEngine
 
 extension EditorDiffTests {
+  private func initialDiff(old: String, new: String, width: CGFloat) throws -> (
+    EditorDiff, MetalTextSurface
+  ) {
+    try repo.write("a.txt", old)
+    XCTAssertTrue(repo.git(["commit", "-qam", "差分の基準となる本文を設定する"]).isSuccess)
+    let (diff, surface) = try commentedDiff(Remote(), width: width) {
+      try self.repo.write("a.txt", new)
+    }
+    pumpMain(until: { diff.placement == .placed }, "個別の差分の初回配置が完了する")
+    surface.flush()
+    return (diff, surface)
+  }
+
+  func testSwitchingTheFirstReplacementToInlineKeepsTheFirstDeletionAtTheTop() throws {
+    let (diff, surface) = try initialDiff(
+      old: String(repeating: "AAAA\n", count: 40), new: String(repeating: "BBBB\n", count: 40),
+      width: Self.sideWidth)
+    XCTAssertEqual(diff.presented, .side)
+    XCTAssertEqual(surface.rows.y(ofLine: 0), 0)
+    XCTAssertEqual(surface.scrollPosition.y, 0)
+
+    resize(try XCTUnwrap(surface.placed.view.window), width: 900)
+    pumpMain(until: { diff.presented == .inline }, "インライン表示に切り替わる")
+    surface.flush()
+    XCTAssertEqual(removedLines(surface.rows), Array(0..<40))
+    XCTAssertEqual(surface.scrollPosition.y, 0)
+    XCTAssertEqual(surface.viewport.top, RowPosition(line: 0, offset: -40))
+  }
+
+  func testWrappingTheInitialContextKeepsItsLastSegmentAndTheChangeInPlace() throws {
+    let context = String(repeating: "word ", count: 18)
+    let (_, surface) = try initialDiff(
+      old: "\(context)\nold\n", new: "\(context)\nnew\n", width: 1180)
+    XCTAssertEqual(surface.rows.segments(ofLine: 0), 1)
+    let top = surface.rows.y(ofLine: 0) - surface.scrollPosition.y
+    let change = surface.rows.y(ofLine: 1) - surface.scrollPosition.y
+
+    resize(try XCTUnwrap(surface.placed.view.window), width: 700)
+    surface.flush()
+    let last = surface.rows.segments(ofLine: 0) - 1
+    XCTAssertGreaterThan(last, 0)
+    XCTAssertEqual(
+      surface.rows.y(ofSegment: last, line: 0) - surface.scrollPosition.y, top, accuracy: 0.001)
+    XCTAssertEqual(surface.rows.y(ofLine: 1) - surface.scrollPosition.y, change, accuracy: 0.001)
+  }
+
   private func earlierThread(line: Int, comments: Int) -> GitHubPullRequestReview.Thread {
     GitHubPullRequestReview.Thread(
       id: "earlier", path: "a.txt", lines: .at(.new, line), isResolved: false, canReply: true,
@@ -64,16 +110,24 @@ extension EditorDiffTests {
     XCTAssertGreaterThan(shifts.change, 0)
   }
 
-  func testWideningTheWindowKeepsTheLastRevealedCommentOfALongThreadVisible() throws {
+  private struct CommentPosition {
+    let offset: CGFloat
+    let top: Double
+    let bottom: Double
+    let viewportHeight: Double
+  }
+
+  private func widenThread(earlier: String, last: String) throws -> (
+    before: CommentPosition, after: CommentPosition
+  ) {
     let remote = Remote()
-    let body = String(repeating: "先行するコメントの本文です。", count: 24)
     remote.threads = [
       GitHubPullRequestReview.Thread(
         id: "target", path: "a.txt", lines: .at(.new, 100), isResolved: false, canReply: true,
         canResolve: true, canUnresolve: false,
         comments: (1...16).map {
           .init(
-            id: "C\($0)", author: "you", body: $0 == 16 ? "末尾のコメント" : body,
+            id: "C\($0)", author: "you", body: $0 == 16 ? last : earlier,
             createdAt: Date(timeIntervalSince1970: Double($0)), isPending: $0 == 16)
         })
     ]
@@ -95,24 +149,46 @@ extension EditorDiffTests {
       }, "末尾のコメントへの移動とスレッドの組版が完了する")
     let surface = try engine(diff.newSurface)
     let zone = try XCTUnwrap(diff.comments?.zone(thread: "target"))
-    func checkVisibility() throws {
+    func position() throws -> CommentPosition {
       surface.flush()
       let block = try XCTUnwrap(surface.rows.block(ofZone: ObjectIdentifier(zone)))
       let top = surface.rows.top(ofBlock: block) - surface.scrollPosition.y
       let span = try XCTUnwrap(zone.commentSpans[pending.id])
       let height = Double(surface.viewportLines.visible) * surface.rows.lineHeight
       XCTAssertLessThan(top, 0)
-      XCTAssertGreaterThanOrEqual(top + Double(span.lowerBound), -0.5)
-      XCTAssertLessThanOrEqual(top + Double(span.upperBound), height + 0.5)
+      return CommentPosition(
+        offset: span.lowerBound, top: top + Double(span.lowerBound),
+        bottom: top + Double(span.upperBound), viewportHeight: height)
     }
-    try checkVisibility()
+    let before = try position()
     let height = zone.pictureHeight
     resize(window, width: 1180)
     pumpMain(
       until: { !zone.isTypesetting && zone.pictureHeight < height },
       "幅の拡大による再組版でスレッドが縮む")
     XCTAssertGreaterThan(height - zone.pictureHeight, stack.size.height)
-    try checkVisibility()
+    return (before, try position())
+  }
+
+  func testWideningTheWindowKeepsTheLastRevealedCommentOfALongThreadVisible() throws {
+    let body = String(repeating: "先行するコメントの本文です。", count: 24)
+    let (before, after) = try widenThread(earlier: body, last: "末尾のコメント")
+    XCTAssertLessThan(after.offset, before.offset)
+    for position in [before, after] {
+      XCTAssertGreaterThanOrEqual(position.top, -0.5)
+      XCTAssertLessThanOrEqual(position.bottom, position.viewportHeight + 0.5)
+    }
+  }
+
+  func testWideningTheWindowKeepsTheStartOfATallLastCommentAtTheTop() throws {
+    let body = String(repeating: "末尾のコメントの本文です。", count: 260)
+    let (before, after) = try widenThread(earlier: "先行するコメント", last: body)
+    XCTAssertEqual(after.offset, before.offset)
+    XCTAssertGreaterThan(before.bottom - after.bottom, before.viewportHeight)
+    for position in [before, after] {
+      XCTAssertEqual(position.top, 0, accuracy: 0.5)
+      XCTAssertGreaterThan(position.bottom, position.viewportHeight)
+    }
   }
 
   func testShowingAnOldSideThreadFromTheOverviewKeepsItsTopAcrossReloadsAndModeChanges() throws {

@@ -148,6 +148,9 @@ extension MetalTextSurface {
       case .lines, .rowBand: break
       }
     }
+    if let from = finished.revealingRows?.from, from.offset == .min || from.offset == .max {
+      return .position(from)
+    }
     return .row(rows.lineRow(atY: y, lineCount: lineCount))
   }
 
@@ -247,8 +250,10 @@ extension MetalTextSurface {
   ) {
     if let before = finished.anchor ?? rewrapped, finished.scrollTo.y == nil {
       keepFirstVisibleLine(from: before, lineCount: lineCount, partner: partner, shown: shown)
-      stack?.shiftRevealed(from: self) { anchor, visibleTopY in
-        shift(of: &anchor, from: before, partner: partner, visibleTopY: visibleTopY)
+      stack?.shiftRevealed(from: self) { anchor, visibleTopY, viewportHeight in
+        shift(
+          of: &anchor, from: before, partner: partner, visibleTopY: visibleTopY,
+          viewportHeight: viewportHeight)
       }
     }
     guard rows.version != writtenRows else { return }

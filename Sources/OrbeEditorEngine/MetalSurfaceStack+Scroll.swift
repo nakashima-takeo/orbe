@@ -27,6 +27,7 @@ struct SurfaceAnchor: Equatable {
 
   enum Target: Equatable {
     case row(LineRow)
+    case position(RowPosition)
     case zone(ObjectIdentifier)
   }
 }
@@ -212,14 +213,15 @@ extension MetalSurfaceStack {
   }
 
   func shiftRevealed(
-    from surface: MetalTextSurface, shift: (inout RevealedAnchor, Double) -> Double
+    from surface: MetalTextSurface, shift: (inout RevealedAnchor, Double, Double) -> Double
   ) {
     guard let index = indexBySurface[ObjectIdentifier(surface)] else { return }
     let id = sectionIDs[index]
+    let viewportHeight = max(0, Double(size.height) - sections[index].band)
     if case .destination(var pending) = pendingPosition, pending.id == id,
       case .surface(let anchor) = pending.anchor, anchor.surfaceID == surface.id
     {
-      let dy = shift(&pending.anchor, pending.offset)
+      let dy = shift(&pending.anchor, pending.offset, viewportHeight)
       pending.offset += dy
       pendingPosition = .destination(pending)
     }
@@ -227,7 +229,7 @@ extension MetalSurfaceStack {
       case .surface(let anchor) = current.anchor, anchor.surfaceID == surface.id
     else { return }
     let visibleTopY = current.target?.offset ?? visibleTopOfRevealedSection(at: index)
-    let dy = shift(&current.anchor, visibleTopY)
+    let dy = shift(&current.anchor, visibleTopY, viewportHeight)
     current.target?.offset += dy
     revealed = current
     if dy != 0 {

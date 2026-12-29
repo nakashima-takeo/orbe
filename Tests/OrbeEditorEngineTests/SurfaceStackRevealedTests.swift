@@ -279,6 +279,28 @@ final class SurfaceStackRevealedTests: EngineTestCase {
     XCTAssertEqual(try scene.top(of: "tail"), top, accuracy: 0.001)
   }
 
+  func testUserInputReleasesAnInstantRevealThatReplacesAnActiveGlideBeforeFlush() throws {
+    let earlier = BoxZone(height: 36)
+    let opened = try singleSurface([RowInsertion(line: 4, content: .zone(earlier))])
+    let (stack, surface) = (opened.stack, opened.surface)
+    surface.reveal(
+      from: RowPosition(line: 50), to: RowPosition(line: 51), policy: .center,
+      motion: .smooth(Self.glide(30)))
+    stack.flush()
+    XCTAssertTrue(stack.isGliding)
+    surface.reveal(from: RowPosition(line: 8), to: RowPosition(line: 9), policy: .center)
+    XCTAssertEqual(stack.shownPosition.y, 9, accuracy: 0.001)
+    stack.userDidInput()
+    stack.flush()
+    XCTAssertFalse(stack.isGliding)
+    XCTAssertNil(stack.revealed)
+
+    earlier.height += 54
+    surface.redrawZone(earlier)
+    stack.flush()
+    XCTAssertEqual(stack.position.y, 9, accuracy: 0.001)
+  }
+
   private func hostedScene() throws -> Scene {
     let scene = try makeScene()
     let window = NSWindow(
