@@ -82,7 +82,7 @@ JSON のオブジェクト。正本は `KeptTab.swift` の `WireKeptTab`。**公
 | `openedByJob` | ジョブのタブか | ジョブのタブではない |
 | `agent.command` | CLI 名 | `agent` と `report` を無いものとする |
 | `agent.sessionId` | 会話の ID | 会話の ID だけを無いものとする |
-| `report.state` | 状態語 | `report` を無いものとする |
+| `report.state` | 状態語（`idle` / `working` / `waiting` / `done`） | `report` を無いものとする |
 | `report.message.text`・`report.message.source` | 文言と、その出所 | 文言が無ければ `message` を、出所なら出所だけを無いものとする |
 | `report.stateChangedAt` | 状態変化時刻 | 一覧を受け取った時刻にする |
 | `report.notifiedWait.state` | [通知による待ち](../agent/notify.md#端末への状態の通知)。続いていれば `waiting`、終わっていれば `ended` | 待ちは無いものとする。`report.state` が `waiting` でないのに `waiting` のときも同じ |
