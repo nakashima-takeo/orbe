@@ -104,7 +104,7 @@ extension HostConnectionTests {
     withExtendedLifetime(unfinished) {}
   }
 
-  func testOnlyAClearFromAnotherShellIsLeftOut() throws {
+  func testOnlyAClearFromAnotherShellAndAReportWithoutATerminalAreLeftOut() throws {
     let host = try startTerminalHost()
     let id = host.newID()
     let screens = try [id, host.newID()].map { id in
@@ -118,13 +118,21 @@ extension HostConnectionTests {
     }
     XCTAssertEqual(Set(shells + ["given"]).count, 3, "起動ごとに違う識別子: \(shells)")
 
-    try HostReporter.send(report("clear", to: id, from: shells[1]), to: host.reportSocket)
+    let leftOut = try [
+      report("clear", to: id, from: shells[1]), Data("{".utf8), Data(#"{"state":"working"}"#.utf8),
+      Data(#"{"terminal":"\#(id.rawValue)"}"#.utf8),
+    ]
     let accepted = try [
       report("clear", to: id, from: shells[0]), report("working", to: id, from: shells[1]),
       report("clear", to: id),
+      Data(#"{"terminal":\#(id.rawValue),"shellId":{},"state":{}}"#.utf8),
     ]
-    for report in accepted { try HostReporter.send(report, to: host.reportSocket) }
-    waitUntilHandled(by: screens[0])
+    for report in leftOut { try HostReporter.send(report, to: host.reportSocket) }
+    for (index, report) in accepted.enumerated() {
+      try HostReporter.send(report, to: host.reportSocket)
+      pumpMain(until: { screens[0].reports.count > index }, "\(index + 1) 件目が届く")
+      screens[0].send(.reportsApplied)
+    }
 
     XCTAssertEqual(screens[0].reports, accepted.map { [$0] })
   }
@@ -181,5 +189,5 @@ extension HostConnectionTests {
 }
 
 extension HostPeer {
-  fileprivate var shellId: String? { text.firstMatch(of: #/id (\S+);/#).map { String($0.1) } }
+  var shellId: String? { text.firstMatch(of: #/id (\S+);/#).map { String($0.1) } }
 }

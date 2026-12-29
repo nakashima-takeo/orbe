@@ -14,7 +14,7 @@ final class TerminalHostLinkTests: OrbeTestCase {
     var link: TerminalHostLink!
     var hosts: [HostProcess] = []
     var losses: [TerminalHostLink.HostEnd] = []
-    var stopsLaunchedHost = false
+    var stuckHost: Process?
   }
 
   func testScreensStartingTogetherShareOneHostAndTheWaitingHostTakesOverAfterACrash() throws {
@@ -65,26 +65,23 @@ final class TerminalHostLinkTests: OrbeTestCase {
     let screen = screen(answerLimit: .milliseconds(200))
     var isUnresponsive = false
     screen.link.onUnresponsiveChange = { isUnresponsive = $0 }
-    screen.stopsLaunchedHost = true
+    let stuck = try processThatNeverListens()
+    screen.stuckHost = stuck
     let connecting = Task { @MainActor in try await screen.link.connect() }
     pumpMain(until: { isUnresponsive }, timeout: HostProcess.timeout, "応答が無いことが届く")
 
     try stopHost(screen)
 
-    XCTAssertEqual(screen.hosts[0].waitForExit().reason, .uncaughtSignal)
+    stuck.waitUntilExit()
+    XCTAssertEqual(stuck.terminationStatus, SIGKILL)
     _ = try HarnessTestSupport.awaitResult { await connecting.result }
-    screen.stopsLaunchedHost = false
     try connect([screen])
-    XCTAssertEqual(screen.hosts.count, 2)
-    XCTAssertEqual(try runningHost(), screen.hosts[1].id)
+    XCTAssertEqual(screen.hosts.count, 1)
+    XCTAssertEqual(try runningHost(), screen.hosts[0].id)
   }
 
   func testStoppingWhileTheHostIsBeingLaunchedAlsoEndsThatHost() throws {
-    let host = Process()
-    host.executableURL = URL(fileURLWithPath: "/bin/sleep")
-    host.arguments = ["60"]
-    try host.run()
-    addTeardownBlock { host.terminate() }
+    let host = try processThatNeverListens()
     var isLaunching = false
     var answers = false
     let link = TerminalHostLink(paths) { _ async throws(Failure) in
@@ -247,12 +244,24 @@ final class TerminalHostLinkTests: OrbeTestCase {
   private var paths: TerminalHostPaths { TerminalHostPaths(stateDirectory: TestScratch.caseDir) }
   private var socket: URL { TestScratch.caseDir.appendingPathComponent("host.sock") }
 
+  private func processThatNeverListens() throws -> Process {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/sleep")
+    process.arguments = ["60"]
+    try process.run()
+    addTeardownBlock { process.terminate() }
+    return process
+  }
+
   private func screen(answerLimit: Duration = .seconds(10)) -> Screen {
     let screen = Screen()
     screen.link = TerminalHostLink(paths, answerLimit: answerLimit) { arguments throws(Failure) in
+      if let stuckHost = screen.stuckHost {
+        screen.stuckHost = nil
+        return stuckHost.processIdentifier
+      }
       do {
         let host = try self.startHostProcess(arguments)
-        if screen.stopsLaunchedHost { host.signal(SIGSTOP) }
         screen.hosts.append(host)
         return host.id
       } catch {

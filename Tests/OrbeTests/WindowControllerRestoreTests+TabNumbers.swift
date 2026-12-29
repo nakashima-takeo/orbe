@@ -19,7 +19,7 @@ extension WindowControllerRestoreTests {
     let closed: Int
     let unsaved: Int
     do {
-      let wc = WindowController()
+      let wc = WindowController(terminals: TabTerminalsFake())
       defer { wc.finalizeHarnessForTermination() }
       let tab = try openTab(wc)
       closed = tab.id
@@ -28,7 +28,8 @@ extension WindowControllerRestoreTests {
       unsaved = try openTab(wc).id
     }
 
-    let wc = WindowController()
+    let wc = WindowController(terminals: TabTerminalsFake())
+    defer { wc.finalizeHarnessForTermination() }
     XCTAssertEqual(wc.current.tabs.count, 1, "前提: 閉じたタブと、保存されないままアプリが終了したタブは戻らない")
     let given = [try homeTabId(wc), try openTab(wc).id]
 
@@ -39,7 +40,7 @@ extension WindowControllerRestoreTests {
   @MainActor func testATabSentFromHomeKeepsItsNumberAndNoLaterHomeTabTakesIt() throws {
     let sent: Int
     do {
-      let wc = WindowController()
+      let wc = WindowController(terminals: TabTerminalsFake())
       defer { wc.finalizeHarnessForTermination() }
       sent = try homeTabId(wc)
       wc.advanceHomeTab()
@@ -47,7 +48,7 @@ extension WindowControllerRestoreTests {
       wc.flushSave()
     }
 
-    let wc = WindowController()
+    let wc = WindowController(terminals: TabTerminalsFake())
     defer { wc.finalizeHarnessForTermination() }
     let home = wc.workspaces[try XCTUnwrap(wc.store.homeIndex)]
 
@@ -75,14 +76,14 @@ extension WindowControllerRestoreTests {
         try Data(#"{"last":\#(kept)}"#.utf8).write(to: recordFile)
       }
       do {
-        let wc = WindowController()
+        let wc = WindowController(terminals: TabTerminalsFake())
         defer { wc.finalizeHarnessForTermination() }
         given.append(try homeTabId(wc))
         wc.closeTab(wc.current.tabs.first { $0.id == closed }, origin: .controlAPI)
         wc.flushSave()
       }
 
-      let wc = WindowController()
+      let wc = WindowController(terminals: TabTerminalsFake())
       defer { wc.finalizeHarnessForTermination() }
       given += [try homeTabId(wc), try openTab(wc).id]
 
@@ -92,7 +93,7 @@ extension WindowControllerRestoreTests {
     }
   }
 
-  func testTabsWithoutAUsableNumberAreRestoredWithNumbersFollowingTheRecord() throws {
+  @MainActor func testTabsWithoutAUsableNumberAreRestoredWithNumbersFollowingTheRecord() throws {
     let kept = TestTabIds.next()
     let last = TestTabIds.next()
     let following = (0..<5).map { _ in TestTabIds.next() }
@@ -111,7 +112,9 @@ extension WindowControllerRestoreTests {
       """
     try Data(json.utf8).write(to: workspacesFile())
 
-    let ids = WindowController().workspaces.flatMap(\.tabs).map(\.id)
+    let wc = WindowController(terminals: TabTerminalsFake())
+    defer { wc.finalizeHarnessForTermination() }
+    let ids = wc.workspaces.flatMap(\.tabs).map(\.id)
 
     XCTAssertEqual(ids.first, kept, "使える番号は、先に並ぶタブが保つ")
     XCTAssertEqual(
