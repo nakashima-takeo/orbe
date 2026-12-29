@@ -7,12 +7,12 @@ import XCTest
 @testable import OrbeTerminalHost
 
 final class HostSwapTests: OrbeTestCase {
-  private static let swapAttempts = 3
+  static let swapAttempts = 3
   private static let swapKind: UInt8 = 14
   private static let laterKind: UInt8 = 99
   private static let backgroundPriority: Int32 = 4
-  private static let counted = TerminalID(1)
-  private static let other = TerminalID(2)
+  static let counted = TerminalID(1)
+  static let other = TerminalID(2)
   private static let count = """
     import os, sys, time
     print("\\x1b]2;counting\\x07\\x1b]7;file://localhost/usr/bin\\x07", end="")
@@ -161,24 +161,6 @@ final class HostSwapTests: OrbeTestCase {
     try expectEveryLineOnce(on: shown)
   }
 
-  func testATerminalThatStopsAfterTheDeadlineKeepsRunning() throws {
-    let exited = expectation(description: "シェルの終了が届く")
-    let terminal = try HostedTerminal.start(
-      .sh("read line"), size: TerminalSize(columns: 80, rows: 24, cellWidth: 8, cellHeight: 16),
-      launchSettings: .fallback, settings: .fallback
-    ) { event in
-      if case .exited = event { exited.fulfill() }
-    }
-    let resume = DispatchSemaphore(value: 0)
-    terminal.readText(scrollback: false) { _ in resume.wait() }
-
-    XCTAssertNil(terminal.suspend(until: .now() + .milliseconds(50)))
-    resume.signal()
-    terminal.write(Array("\n".utf8))
-
-    wait(for: [exited], timeout: HostProcess.timeout)
-  }
-
   func testAVersionReplacedWhileItIsBeingTriedIsRefused() throws {
     let current = ControlProcess.executable("orbe-terminal-host")
     _ = try startHost()
@@ -187,22 +169,24 @@ final class HostSwapTests: OrbeTestCase {
     try show(Self.other, launching: .echo).close()
     let faults = [
       HostSwapFault("起動した直後に置き換わる", commit, "replaced", tried: []),
+      HostSwapFault("名乗る直前に置き換わる", commit, "replacedBeforeGreeting", tried: []),
       HostSwapFault(
         "引き継ぎを読み終えたときに置き換わる", commit, "replacedAfterReading",
         tried: [["2": "snapshot"]]),
     ]
 
     for (index, fault) in faults.enumerated() {
-      let later = try codeHash(of: laterVersion(of: current))
+      let later = try HostSwapFault("置き換えた版", commit, "handover", tried: [])
+        .write(to: scratch("later"))
+      let identity = try XCTUnwrap(ExecutableIdentity.of(later))
       let version = try fault.write(to: scratch("version-\(index)"))
-      try Data(later.utf8).write(to: scratch("later.hash"))
 
       let refusal = try requestSwap(to: version, from: requester)
 
       XCTAssertNotNil(refusal, fault.name)
       XCTAssertEqual(
         try HostSwapFault.tried(by: version), fault.tried, "\(fault.name): \(refusal ?? "")")
-      XCTAssertEqual(try codeHash(of: version), later, "前提: \(fault.name)")
+      XCTAssertEqual(ExecutableIdentity.of(version), identity, "前提: \(fault.name)")
       XCTAssertEqual(requester.version, try codeHash(of: current), fault.name)
     }
   }
@@ -246,23 +230,23 @@ final class HostSwapTests: OrbeTestCase {
   }
 
   private var socket: URL { scratch("host.sock") }
-  private var gate: URL { scratch("gate") }
+  var gate: URL { scratch("gate") }
 
-  private func scratch(_ name: String) -> URL { TestScratch.caseDir.appendingPathComponent(name) }
+  func scratch(_ name: String) -> URL { TestScratch.caseDir.appendingPathComponent(name) }
 
-  private func openGate() throws { try Data().write(to: gate) }
+  func openGate() throws { try Data().write(to: gate) }
 
-  private func startHost() throws -> HostProcess {
+  func startHost() throws -> HostProcess {
     try startHostProcess(["--state-dir", TestScratch.caseDir.path])
   }
 
-  private func requester() throws -> HostPeer {
+  func requester() throws -> HostPeer {
     let peer = try HostPeer.reaching(socket)
     pumpMain(until: { !peer.swapAnswers.isEmpty }, timeout: HostProcess.timeout, "名乗りが届く")
     return peer
   }
 
-  private func show(_ id: TerminalID, launching launch: ShellLaunch? = nil) throws -> HostPeer {
+  func show(_ id: TerminalID, launching launch: ShellLaunch? = nil) throws -> HostPeer {
     let peer = try HostPeer.reaching(socket)
     peer.send(launch.map { .launch($0, as: id) } ?? .open(id))
     peer.send(.requestScreen(size: nil, encoding: .vt))
@@ -292,9 +276,20 @@ final class HostSwapTests: OrbeTestCase {
 
   // 断られた理由を返す。
   @discardableResult
-  private func requestSwap(to executable: URL, from peer: HostPeer) throws -> String? {
+  func requestSwap(
+    to executable: URL, from peer: HostPeer, whileReading body: (() throws -> Void)? = nil
+  ) throws -> String? {
     let count = peer.swapAnswers.count
     peer.send(.swapHost(executable: executable.path))
+    if let body {
+      pumpMain(
+        until: {
+          peer.swapAnswers.count > count
+            || (try? HostSwapFault.tried(by: executable).isEmpty) == false
+        }, timeout: HostProcess.timeout, "引き継ぎを読み始める")
+      try body()
+      try openGate()
+    }
     pumpMain(
       until: { peer.swapAnswers.count > count }, timeout: HostProcess.timeout, "入れ替えの答えが届く")
     guard case .swapRefused(let reason) = peer.swapAnswers.last, !reason.isEmpty else { return nil }
@@ -337,6 +332,24 @@ final class HostSwapTests: OrbeTestCase {
 }
 
 extension HostSwapTests {
+  func testATerminalThatStopsAfterTheDeadlineKeepsRunning() throws {
+    let exited = expectation(description: "シェルの終了が届く")
+    let terminal = try HostedTerminal.start(
+      .sh("read line"), size: TerminalSize(columns: 80, rows: 24, cellWidth: 8, cellHeight: 16),
+      launchSettings: .fallback, settings: .fallback
+    ) { event in
+      if case .exited = event { exited.fulfill() }
+    }
+    let resume = DispatchSemaphore(value: 0)
+    terminal.readText(scrollback: false) { _ in resume.wait() }
+
+    XCTAssertNil(terminal.suspend(until: .now() + .milliseconds(50)))
+    resume.signal()
+    terminal.write(Array("\n".utf8))
+
+    wait(for: [exited], timeout: HostProcess.timeout)
+  }
+
   func testATerminalThatCannotBeHandedOverInTimeCancelsTheSwapAndEveryTerminalContinues() throws {
     _ = try startHost()
     let requester = try requester()
