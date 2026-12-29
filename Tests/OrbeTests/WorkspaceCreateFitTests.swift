@@ -1,6 +1,5 @@
 import AppKit
 import OrbeTestSupport
-import SwiftUI
 import XCTest
 
 @testable import Orbe
@@ -136,26 +135,21 @@ final class WorkspaceCreateFitTests: PaletteCardWindowTestCase {
 
   func testHiddenSuggestionsLeaveFormKeysActiveAndResumeAtOneRow() throws {
     let path = TestScratch.caseDir.path
+    let candidates = suggestions(24)
     let keys: [(UInt16, String)] = [(36, "\r"), (48, "\t")]
     for (code, key) in keys {
       let model = WorkspaceCreateModel(path: path)
-      model.suggestions = suggestions(24)
+      model.suggestions = candidates
       var created: [String] = []
       model.onCreate = { path, _ in created.append(path) }
-      let window = mountForm(model, height: 360)
-      awaitFieldFocus(window)
-      let body = try bodyScroll(in: window)
-      let threshold = window.frame.height - body.bounds.height + SuggestionLayout.rowHeight
-      resize(window, height: threshold - 1)
-      XCTAssertNil(suggestionPopup(in: body))
-      assertEditorVisible(in: body, text: path)
+      let (window, threshold) = try mountWithHiddenSuggestions(model)
       send(125, "\u{F701}", to: window)
       XCTAssertEqual(model.highlighted, 0)
       send(code, key, to: window)
       XCTAssertEqual(model.path, path)
-      XCTAssertEqual(model.suggestions.count, 24)
+      XCTAssertEqual(model.suggestions, candidates)
       if key == "\t" {
-        assertEditorVisible(in: body, text: model.curName)
+        assertEditorVisible(in: try bodyScroll(in: window), text: model.curName)
         send(48, "\u{19}", [.shift], to: window)
       } else {
         XCTAssertEqual(created, [path])
@@ -163,16 +157,32 @@ final class WorkspaceCreateFitTests: PaletteCardWindowTestCase {
       }
       awaitCaretAtEnd(window, text: path)
       resize(window, height: threshold)
+      let body = try bodyScroll(in: window)
       let (popup, list) = try suggestionViews(in: body)
       XCTAssertEqual(list.bounds.height, SuggestionLayout.rowHeight, accuracy: 0.5)
       XCTAssertEqual(popup.bounds.height, list.bounds.height, accuracy: 0.5)
-      send(125, "\u{F701}", to: window)
-      XCTAssertEqual(model.highlighted, 1)
-      pumpMain(until: { self.visible(popup, in: body) }, "候補1行の表示")
+      send(126, "\u{F700}", to: window)
+      XCTAssertEqual(model.highlighted, candidates.count - 1)
+      pumpMain(
+        until: { self.atBottom(list) && self.visible(popup, in: body) },
+        "再表示した候補欄全体と末尾候補の表示")
       send(code, key, to: window)
-      XCTAssertEqual(model.path, "/dir1")
+      XCTAssertEqual(model.path, candidates.last?.fullPath)
       XCTAssertTrue(model.suggestions.isEmpty)
     }
+  }
+
+  func testEscapeDismissesFormAndPreservesSuggestionsBelowOneRow() throws {
+    let model = WorkspaceCreateModel(path: "~")
+    let candidates = suggestions(3)
+    model.suggestions = candidates
+    var dismissals = 0
+    model.onDismiss = { dismissals += 1 }
+    let window = try mountWithHiddenSuggestions(model).window
+    XCTAssertEqual(model.suggestions, candidates)
+    send(53, "\u{1B}", to: window)
+    XCTAssertEqual(dismissals, 1)
+    XCTAssertEqual(model.suggestions, candidates)
   }
 
   func testEscapeClosesSuggestionsBeforeDismissingTheVisibleForm() throws {
@@ -249,10 +259,27 @@ final class WorkspaceCreateFitTests: PaletteCardWindowTestCase {
 }
 
 private extension WorkspaceCreateFitTests {
+  func mountWithHiddenSuggestions(_ model: WorkspaceCreateModel) throws -> (
+    window: NSWindow, threshold: CGFloat
+  ) {
+    let window = mountForm(model, height: 360)
+    awaitFieldFocus(window)
+    let bodyHeight = try bodyScroll(in: window).bounds.height
+    let threshold = window.frame.height - bodyHeight + SuggestionLayout.rowHeight
+    resize(window, height: threshold - 1)
+    let body = try bodyScroll(in: window)
+    XCTAssertGreaterThan(body.bounds.height, 0)
+    XCTAssertLessThan(body.bounds.height, SuggestionLayout.rowHeight)
+    XCTAssertNil(suggestionPopup(in: body))
+    assertEditorVisible(in: body, text: model.path)
+    return (window, threshold)
+  }
+
   func checkCloneFailure(collapse: Bool) throws {
     let model = cloneModel()
     let window = mountForm(model, height: 320)
     awaitFieldFocus(window)
+    let initialHeight = try XCTUnwrap(bodyScroll(in: window).documentView).bounds.height
     var complete: ((GitFailure?) -> Void)?
     model.onClone = { _, _, done in complete = done }
     model.submit()
@@ -261,11 +288,16 @@ private extension WorkspaceCreateFitTests {
       resize(window, height: 160)
       XCTAssertTrue(views(NSScrollView.self, in: window.contentView).isEmpty)
     }
-    try XCTUnwrap(complete)(.reason(String(repeating: "取得失敗\n", count: 12)))
+    let reason = Array(repeating: "取得失敗", count: 20).joined(separator: "\n")
+    try XCTUnwrap(complete)(.reason(reason))
     flush(window)
     if collapse { resize(window, height: 320) }
-    awaitCaretAtEnd(window, text: model.cloneURL)
     let body = try bodyScroll(in: window)
+    let document = try XCTUnwrap(body.documentView)
+    pumpMain(
+      until: { document.bounds.height - initialHeight >= body.contentSize.height },
+      "clone 失敗理由による可視域1つ分以上の本文の伸長")
+    awaitCaretAtEnd(window, text: model.cloneURL)
     pumpMain(until: { self.atBottom(body) }, "エラー末尾の表示")
     flush(window)
     XCTAssertTrue(
@@ -309,86 +341,5 @@ private extension WorkspaceCreateFitTests {
     model.setSource(.clone)
     model.setCloneURL("git@example.com:owner/project.git")
     return model
-  }
-
-  @MainActor final class ChromeProbe {
-    var height: CGFloat = 0
-  }
-
-  func mountForm(
-    _ model: WorkspaceCreateModel, height: CGFloat, probe: ChromeProbe? = nil
-  ) -> NSWindow {
-    let content = NSHostingView(
-      rootView: WorkspaceCreateOverlay(model: model)
-        .onPreferenceChange(ChromeHeightKey.self) { probe?.height = $0 })
-    content.sizingOptions = []
-    let window = host(content, size: NSSize(width: 800, height: height))
-    flush(window)
-    return window
-  }
-
-  func resize(_ window: NSWindow, height: CGFloat) {
-    window.setContentSize(NSSize(width: 800, height: height))
-    flush(window)
-  }
-
-  func views<V: NSView>(_ type: V.Type, in root: NSView?) -> [V] {
-    guard let root else { return [] }
-    return ([root as? V].compactMap { $0 }) + root.subviews.flatMap { views(type, in: $0) }
-  }
-
-  func cardFrame(in window: NSWindow) throws -> NSRect {
-    let panels = views(NSVisualEffectView.self, in: window.contentView)
-    let card = try XCTUnwrap(
-      panels.first { $0.material == .hudWindow && $0.bounds.width == PaletteOverlay.cardWidth })
-    return card.convert(card.bounds, to: nil)
-  }
-
-  func bodyScroll(in window: NSWindow) throws -> NSScrollView {
-    let scrolls = views(NSScrollView.self, in: window.contentView)
-    return try XCTUnwrap(scrolls.first { $0.bounds.width == PaletteOverlay.cardWidth })
-  }
-
-  func suggestionPopup(in body: NSScrollView) -> NSVisualEffectView? {
-    views(NSVisualEffectView.self, in: body).first { $0.material == .menu }
-  }
-
-  func suggestionViews(in body: NSScrollView) throws -> (NSVisualEffectView, NSScrollView) {
-    let popup = try XCTUnwrap(suggestionPopup(in: body))
-    let scrolls = views(NSScrollView.self, in: body.documentView)
-    return (popup, try XCTUnwrap(scrolls.first { $0.bounds.width == popup.bounds.width }))
-  }
-
-  func visible(_ view: NSView, in body: NSScrollView) -> Bool {
-    let frame = view.convert(view.bounds, to: body)
-    return frame.minY >= body.bounds.minY - 1 && frame.maxY <= body.bounds.maxY + 1
-  }
-
-  func awaitCaretAtEnd(_ window: NSWindow, text: String) {
-    pumpMain(
-      until: {
-        guard let editor = window.firstResponder as? NSTextView else { return false }
-        return editor.string == text
-          && editor.selectedRange() == NSRange(location: text.utf16.count, length: 0)
-      }, "入力欄の末尾へのキャレット配置")
-    flush(window)
-  }
-
-  func assertEditorVisible(
-    in body: NSScrollView, text: String, file: StaticString = #filePath, line: UInt = #line
-  ) {
-    pumpMain(
-      until: {
-        guard let editor = body.window?.firstResponder as? NSTextView else { return false }
-        return editor.string == text && self.visible(editor, in: body)
-      }, "フォーカスのある入力欄の表示", file: file, line: line)
-  }
-
-  func atBottom(_ scroll: NSScrollView) -> Bool {
-    guard let document = scroll.documentView else { return false }
-    guard document.bounds.height > scroll.contentSize.height else { return false }
-    let visible = scroll.documentVisibleRect
-    return document.isFlipped
-      ? visible.maxY >= document.bounds.maxY - 1 : visible.minY <= document.bounds.minY + 1
   }
 }
