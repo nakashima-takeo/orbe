@@ -267,9 +267,12 @@ enum CursorVisibility {
 
 final class InMemoryPreferences: PreferenceStoring {
   private var bools: [String: Bool] = [:]
+  private var defaultBools: [String: Bool] = [:]
   private var strings: [String: String] = [:]
 
-  func bool(forKey key: String) -> Bool? { bools[key] }
+  func bool(forKey key: String) -> Bool? { bools[key] ?? defaultBools[key] }
+
+  func registerDefault(_ value: Bool, forKey key: String) { defaultBools[key] = value }
 
   func set(_ value: Bool, forKey key: String) { bools[key] = value }
 

@@ -27,34 +27,49 @@ extension JobRunnerTests {
   }
 
   func testQuittingAsksFirstAndWaitsForTheCommandToEnd() throws {
+    try assertQuitStopsCommand(launchMode: .interactive, expectsConfirmation: true)
+  }
+
+  func testBackgroundQuitStopsTheCommandWithoutConfirmation() throws {
+    try assertQuitStopsCommand(launchMode: .backgroundOnly, expectsConfirmation: false)
+  }
+
+  private func assertQuitStopsCommand(launchMode: AppLaunchMode, expectsConfirmation: Bool) throws {
     openRunner()
     let gate = try CommandGate()
     try register("job", steps: [Self.shell("a", "\(record("$$", in: "pid")); \(gate.wait)")])
     let id = try start("job")
     awaitFile("pid")
     let command = try pid(in: "pid")
-    let delegate = AppDelegate()
+    XCTAssertEqual(runner.runsToConfirm(in: nil), 1)
+    let delegate = AppDelegate(launchMode: launchMode)
     var asked: [[HarnessCloseGate.BusyKind]] = []
     var isConfirmed = false
-    var isRunningAtReply: [Bool] = []
+    var replies: [Bool] = []
     delegate.hasTerminalProcessForQuit = { false }
     delegate.confirmBusy = { kinds, _ in
       asked.append(kinds)
       return isConfirmed
     }
-    delegate.replyToShouldTerminate = { _ in isRunningAtReply.append(kill(command, 0) == 0) }
+    delegate.replyToShouldTerminate = { shouldTerminate in
+      XCTAssertTrue(kill(command, 0) == -1 && errno == ESRCH)
+      replies.append(shouldTerminate)
+    }
 
-    XCTAssertEqual(
-      delegate.handleShouldTerminate(windowController: nil, jobRunner: runner), .terminateCancel)
-    XCTAssertFalse(try stored(id).cancelRequested, "取り消したのに、ジョブを止めている")
+    if expectsConfirmation {
+      XCTAssertEqual(
+        delegate.handleShouldTerminate(windowController: nil, jobRunner: runner), .terminateCancel)
+      XCTAssertEqual(asked, [[.job]])
+      XCTAssertFalse(try stored(id).cancelRequested)
+      isConfirmed = true
+    }
 
-    isConfirmed = true
     XCTAssertEqual(
       delegate.handleShouldTerminate(windowController: nil, jobRunner: runner), .terminateLater)
-    pumpMain(until: { !isRunningAtReply.isEmpty }, "終了が確定しない")
+    XCTAssertEqual(asked, expectsConfirmation ? [[.job], [.job]] : [])
+    pumpMain(until: { delegate.terminationState == .readyToTerminate }, "ジョブ停止後の終了確定")
 
-    XCTAssertEqual(isRunningAtReply, [false], "コマンドが止まる前に終了を確定している")
-    XCTAssertEqual(asked, [[.job], [.job]])
+    XCTAssertEqual(replies, [true])
     XCTAssertEqual(try stored(id).status, .cancelled)
   }
 

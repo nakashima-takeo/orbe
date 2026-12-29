@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case readyToTerminate
   }
 
+  private let launchMode: AppLaunchMode
   private var windowController: WindowController!
   private var menuBarController: MenuBarController?
   private var jobRunner: JobRunner?
@@ -41,16 +42,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.reply(toApplicationShouldTerminate: shouldTerminate)
   }
 
+  init(launchMode: AppLaunchMode = .current) {
+    self.launchMode = launchMode
+    super.init()
+  }
+
   func applicationDidFinishLaunching(_ notification: Notification) {
-    windowController = WindowController()
+    windowController = WindowController(soundPlayer: launchMode.makeSoundPlayer())
     MainActor.assumeIsolated { startJobRunner() }
     windowController.onLanguageChanged = { [weak self] in self?.installMainMenu() }
     installMainMenu()
-    windowController.window.bringToFront()
     ControlServer.shared.start(target: windowController)
-    menuBarController = MenuBarController(
-      store: windowController.attentionStore, windowController: windowController,
-      localization: windowController.localization)
     localCmdTap = CmdDoubleTapMonitor(scope: .local) { [weak self] in
       guard let self else { return }
       if let menuBar = self.menuBarController, menuBar.isDropdownOpen {
@@ -59,9 +61,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       self.windowController.toggleAttentionPalette()
     }
-    syncGlobalCmdTapMonitor()
-    NSWorkspace.shared.notificationCenter.addObserver(
-      self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+    if launchMode.presentsUI {
+      windowController.window.bringToFront()
+      menuBarController = MenuBarController(
+        store: windowController.attentionStore, windowController: windowController,
+        localization: windowController.localization)
+      syncGlobalCmdTapMonitor()
+      NSWorkspace.shared.notificationCenter.addObserver(
+        self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+    }
     windowController.pruneUnusedHarnessAdaptersOnLaunch()
   }
 
@@ -83,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidBecomeActive(_ notification: Notification) {
+    guard launchMode.presentsUI else { return }
     syncGlobalCmdTapMonitor()
     remindOfJobs(isFrontmost: true)
   }
@@ -187,6 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func confirmQuitIfNeeded(
     windowController target: WindowController?, jobRunner: JobRunner?
   ) -> Bool {
+    guard launchMode.presentsUI else { return true }
     let language = target?.localization.language ?? .systemDefault
     if let unsaved = target?.unsavedDocuments(), !unsaved.isEmpty {
       guard confirmUnsaved(unsaved, language) else { return false }

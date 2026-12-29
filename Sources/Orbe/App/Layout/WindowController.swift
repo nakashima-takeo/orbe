@@ -54,7 +54,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   let agentLauncher = AgentLauncher()
   let updaterService = UpdaterService()
   let attentionStore = AttentionStore()
-  let soundPlayer: AgentSoundPlaying = AgentSoundOutput.make()
+  let soundPlayer: AgentSoundPlaying
   let sessionLog = AgentSessionLog()
   private(set) lazy var editorSurfaces = EditorSurfaces(
     registry: MainActor.assumeIsolated { AppSyntaxRegistry.current() },
@@ -66,9 +66,13 @@ final class WindowController: NSObject, NSWindowDelegate {
   var current: Workspace { store.current }
   var presentedOverlay: AppShellModel.Overlay { model.overlay }
 
-  init(window: OrbeWindow = OrbeWindow(), harnessResumeConnector: HarnessResumeConnector? = nil) {
+  init(
+    window: OrbeWindow = OrbeWindow(), harnessResumeConnector: HarnessResumeConnector? = nil,
+    soundPlayer: AgentSoundPlaying = AgentSoundOutput.make()
+  ) {
     self.window = window
     self.harnessResumeConnector = harnessResumeConnector
+    self.soundPlayer = soundPlayer
     let persistedOutcome = WorkspacePersistence.loadOutcome()
     harnessRuntime = MainActor.assumeIsolated { HarnessRuntime.open(for: persistedOutcome) }
     let statusModel = StatusRowModel()

@@ -21,6 +21,7 @@ import contextlib
 import ctypes
 import fcntl
 import os
+import plistlib
 import shutil
 import signal
 import subprocess
@@ -136,11 +137,20 @@ def stop(state_dir):
     print(f"==> 片付け完了: {state_dir}")
 
 
+def is_background_only(app):
+    with open(os.path.join(app, "Contents", "Info.plist"), "rb") as info:
+        value = plistlib.load(info).get("LSBackgroundOnly")
+    return value is True or (isinstance(value, str) and value.strip().lower() in ("1", "true", "yes"))
+
+
 def open_app(state_dir, log):
     """コピーを起動し、coalition を記録して pid を返す。"""
     app = os.path.join(state_dir, ".sandbox", "Orbe.app")
     session = boot_session()
-    run("open", "-n", "--stdout", log, "--stderr", log, app)
+    command = ["open", "-n"]
+    if is_background_only(app):
+        command.append("-g")
+    run(*command, "--stdout", log, "--stderr", log, app, "--args", "-ApplePersistenceIgnoreState", "YES")
     pid = int(run("pgrep", "-of", f"{app}/Contents/MacOS/"))
     target = coalition(pid)
     if target in (None, coalition(os.getpid())):

@@ -17,7 +17,8 @@ final class Ghostty {
   nonisolated(unsafe) private var registry: [UnsafeMutableRawPointer: WeakView] = [:]
 
   private init() {
-    if ghostty_init(UInt(CommandLine.argc), CommandLine.unsafeArgv) != GHOSTTY_SUCCESS {
+    let ghosttyArgc = UInt(min(CommandLine.argc, 1))
+    if ghostty_init(ghosttyArgc, CommandLine.unsafeArgv) != GHOSTTY_SUCCESS {
       fatalError("ghostty_init failed")
     }
 
