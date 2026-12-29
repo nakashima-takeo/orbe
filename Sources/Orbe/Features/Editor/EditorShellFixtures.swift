@@ -360,7 +360,7 @@
     func keep(_ value: Data) {}
     func paste(_ text: String) {}
     func press(_ key: SurfaceKeyInput) {}
-    func readText(scrollback: Bool, completion: @escaping (String) -> Void) { completion("") }
+    func readText(scrollback: Bool, completion: @escaping (String?) -> Void) { completion("") }
     func makeSurface(in view: SurfaceView) -> GhosttySurface? { nil }
     func recover() {}
     func close() {}

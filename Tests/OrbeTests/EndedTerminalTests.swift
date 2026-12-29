@@ -19,7 +19,7 @@ final class EndedTerminalTests: OrbeTestCase {
     let terminal = try reconnectedTerminal(in: try terminals(on: host), to: host)
     host.send(.attached, .exited(Self.exit))
     pumpMain(until: { !terminal.acceptsInput }, "前提: シェルの終了が届く")
-    var answers: [String] = []
+    var answers: [String?] = []
     terminal.readText(scrollback: true) { answers.append($0) }
     nextTurn()
     XCTAssertEqual(answers, [], "前提: 端末ホストの答えを待っている")
@@ -41,7 +41,7 @@ final class EndedTerminalTests: OrbeTestCase {
     }
     host.send(.attached, Self.state)
     pumpMain(until: { terminals.needsConfirmQuit }, "前提: つながる")
-    var answers: [String] = []
+    var answers: [String?] = []
     terminal.readText(scrollback: true) { answers.append($0) }
     host.send(.exited(Self.exit), .atPrompt(true))
     XCTAssertTrue(sleepUntil(10) { !terminals.needsConfirmQuit }, "前提: 終了が接続に届く")
@@ -51,7 +51,7 @@ final class EndedTerminalTests: OrbeTestCase {
     let surface = try XCTUnwrap(terminal.makeSurface(in: view))
 
     pumpMain(until: { !answers.isEmpty }, "待っている読み取りに答える")
-    XCTAssertTrue(answers.first?.contains("LAST") == true, "答え: \(answers)")
+    XCTAssertTrue(answers.first??.contains("LAST") == true, "答え: \(answers)")
     XCTAssertTrue(surface.readText(scrollback: true)?.contains("LAST") == true, "最後の画面を表示する")
   }
 

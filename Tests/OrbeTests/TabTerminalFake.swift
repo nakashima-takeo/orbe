@@ -86,7 +86,7 @@ final class TabTerminalFake: TabTerminal {
 
   func press(_ key: SurfaceKeyInput) { inputs.append(.key(key)) }
 
-  func readText(scrollback: Bool, completion: @escaping (String) -> Void) {
+  func readText(scrollback: Bool, completion: @escaping (String?) -> Void) {
     DispatchQueue.main.async { completion(scrollback ? Self.wholeText : Self.visibleText) }
   }
 
@@ -95,7 +95,7 @@ final class TabTerminalFake: TabTerminal {
     if let statusOnEnteringWindow { status = statusOnEnteringWindow }
     if showsScreen {
       surface = GhosttySurface(
-        HostScreen(HostTerminalConnection(), arguments: [], staysOpenAfterExit: false), in: view)
+        HostScreen(HostTerminalConnection(), staysOpenAfterExit: false), in: view)
     }
     return surface
   }

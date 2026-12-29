@@ -31,7 +31,7 @@ extension WorkspaceTab {
 
   func screenText(scrollback: Bool) -> String {
     var screen = ""
-    terminalBody!.terminal.readText(scrollback: scrollback) { screen = $0 }
+    terminalBody!.terminal.readText(scrollback: scrollback) { screen = $0 ?? "" }
     return screen
   }
 

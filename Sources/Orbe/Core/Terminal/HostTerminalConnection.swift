@@ -34,9 +34,9 @@ final class HostTerminalConnection: @unchecked Sendable {
   private let receiveQueue = DispatchQueue(
     label: "dev.orbe.host-terminal.receive", qos: .userInitiated)
   var onEvent: ((Event) -> Void)?
-  var onText: ((String) -> Void)?
   var onClose: (() -> Void)?
   private var hasEnded = false
+  private var textReaders: [(String) -> Void] = []
   private var onScreenMessage: ((HostMessage) -> Void)?
   private var received = Received()
   private let lock = NSLock()
@@ -85,15 +85,6 @@ final class HostTerminalConnection: @unchecked Sendable {
     }
     connect(descriptor, sending: ScreenMessage.open(id).frames)
   }
-
-  func write(_ input: [UInt8]) { send { _ in .input(input) } }
-  func resize(_ size: TerminalSize) { send { _ in .resize(size) } }
-  func setVisible(_ isVisible: Bool) { send { _ in .setVisible(isVisible) } }
-  func clear() { send { _ in .clear } }
-  func reset() { send { _ in .reset } }
-  func stop() { send { _ in .stop } }
-  func readText(scrollback: Bool) { send { _ in .readText(scrollback: scrollback) } }
-  func confirmReports() { send { _ in .reportsApplied } }
 
   func apply(_ settings: TerminalSettings) {
     lock.withLock {
@@ -155,8 +146,6 @@ final class HostTerminalConnection: @unchecked Sendable {
     }
   }
 
-  func confirmScreen() { send { _ in .screenShown } }
-
   func requestScreen(size: TerminalSize?, as encoding: ScreenEncoding? = nil) {
     lock.withLock {
       awaitsScreen = true
@@ -183,6 +172,7 @@ final class HostTerminalConnection: @unchecked Sendable {
       sendQueue: DispatchQueue(label: "dev.orbe.host-terminal.send", qos: .userInitiated))
     let attempt = lock.withLock { replaceSocket(with: socket) }
     hasEnded = false
+    textReaders = []
     receiveQueue.async { [self] in
       lock.withLock { awaitsScreen = onScreenMessage != nil }
       received = Received()
@@ -300,6 +290,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   private func receiveEnd(of attempt: Int) {
     guard isCurrent(attempt) else { return }
     received.isAttached = false
+    received.text = []
     if let unshownExit = received.unshownExit {
       finish(with: unshownExit, in: attempt)
     } else {
@@ -322,7 +313,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     let read = String(bytes: received.text, encoding: .utf8) ?? ""
     received.text = []
     DispatchQueue.main.async { [self] in
-      if isCurrent(attempt) { onText?(read) }
+      if isCurrent(attempt), !textReaders.isEmpty { textReaders.removeFirst()(read) }
     }
   }
 
@@ -332,5 +323,23 @@ final class HostTerminalConnection: @unchecked Sendable {
       hasEnded = event.isLast
       onEvent?(event)
     }
+  }
+}
+
+extension HostTerminalConnection {
+  func write(_ input: [UInt8]) { send { _ in .input(input) } }
+  func resize(_ size: TerminalSize) { send { _ in .resize(size) } }
+  func setVisible(_ isVisible: Bool) { send { _ in .setVisible(isVisible) } }
+  func clear() { send { _ in .clear } }
+  func reset() { send { _ in .reset } }
+  func stop() { send { _ in .stop } }
+  func confirmScreen() { send { _ in .screenShown } }
+  func confirmReports() { send { _ in .reportsApplied } }
+
+  // 返答には、どの要求への返答かが載らない。同じ接続では、頼んだ順に届く。
+  func readText(scrollback: Bool, completion: @escaping (String) -> Void) {
+    dispatchPrecondition(condition: .onQueue(.main))
+    textReaders.append(completion)
+    send { _ in .readText(scrollback: scrollback) }
   }
 }

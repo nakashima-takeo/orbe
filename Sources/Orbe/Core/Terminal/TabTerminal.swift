@@ -49,7 +49,8 @@ protocol TabTerminal: AnyObject {
   func keep(_ value: Data)
   func paste(_ text: String)
   func press(_ key: SurfaceKeyInput)
-  func readText(scrollback: Bool, completion: @escaping (String) -> Void)
+  // 時間の上限までに読み取れなければ nil で答える。
+  func readText(scrollback: Bool, completion: @escaping (String?) -> Void)
   func makeSurface(in view: SurfaceView) -> GhosttySurface?
   func recover()
   func close()

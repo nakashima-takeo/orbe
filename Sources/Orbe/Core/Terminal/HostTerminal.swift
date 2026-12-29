@@ -3,20 +3,6 @@ import OrbeTerminalCore
 import OrbeTerminalWire
 
 final class HostTerminal: TabTerminal {
-  private enum Stage {
-    case idle
-    case awaitingHost(ShellLaunch)
-    case launching(ShellLaunch)
-    case detached
-    case reattaching
-    case running
-    case lost
-    case ended
-    case launchFailed(TerminalStatus.LaunchFailure)
-    case quitting
-    case closed
-  }
-
   var onEvent: ((TerminalEvent) -> Void)?
   var onStatusChange: (() -> Void)?
   private(set) var status = TerminalStatus.available
@@ -27,16 +13,20 @@ final class HostTerminal: TabTerminal {
   private var stage = Stage.idle
   private var screen: HostScreen?
   private var surface: GhosttySurface?
-  private var needsScreen = false
+  private var needsScreen = false {
+    didSet { if needsScreen { readsHostScreen = true } }
+  }
+  // 大きさの決まらない surface に VT 形式で戻した画面は、行の位置が端末ホストと違う。
+  private var readsHostScreen = false
   private var awaitsState = false
   private var wait = HostWait()
-  private var textRequests: [(scrollback: Bool, completion: (String) -> Void)] = []
+  private let textReader: HostTextReader
 
   init(_ id: TerminalID, in terminals: HostTerminals) {
     self.id = id
     self.terminals = terminals
+    textReader = HostTextReader(connection, limit: terminals.responseLimit)
     connection.onEvent = { [weak self] in self?.receive($0) }
-    connection.onText = { [weak self] in self?.answerTextRequest(with: $0) }
     connection.onClose = { [weak self] in self?.connectionClosed() }
   }
 
@@ -50,18 +40,13 @@ final class HostTerminal: TabTerminal {
     }
   }
 
-  var hasRunningShell: Bool {
-    switch stage {
-    case .detached, .reattaching, .running: true
-    default: false
-    }
-  }
+  var hasRunningShell: Bool { stage.hasRunningShell }
 
   var isCatchingUp: Bool { hasRunningShell && awaitsState }
 
   var needsConfirmQuit: Bool {
     guard hasRunningShell else { return false }
-    guard needsScreen else { return surface?.needsConfirmQuit == true }
+    guard readsHostScreen else { return surface?.needsConfirmQuit == true }
     switch terminals.settings.closeConfirmation {
     case .never: return false
     case .unlessAtPrompt: return !connection.isAtPrompt
@@ -99,24 +84,19 @@ final class HostTerminal: TabTerminal {
     if acceptsInput { surface?.press(key) }
   }
 
-  func readText(scrollback: Bool, completion: @escaping (String) -> Void) {
-    guard needsScreen else {
+  func readText(scrollback: Bool, completion: @escaping (String?) -> Void) {
+    guard readsHostScreen else {
       return completion(surface?.readText(scrollback: scrollback) ?? "")
     }
-    textRequests.append((scrollback, completion))
-    switch stage {
-    case .running, .ended: connection.readText(scrollback: scrollback)
-    default: break
-    }
+    textReader.read(scrollback: scrollback, sendsNow: stage.isAttached, completion: completion)
   }
 
   func makeSurface(in view: SurfaceView) -> GhosttySurface? {
-    guard surface == nil, canShowScreen else { return nil }
-    let screen = HostScreen(
-      connection, arguments: [], staysOpenAfterExit: terminals.settings.staysOpenAfterExit)
+    guard surface == nil, stage.canShowScreen else { return nil }
+    let screen = HostScreen(connection, staysOpenAfterExit: terminals.settings.staysOpenAfterExit)
     guard let surface = GhosttySurface(screen, in: view) else { return nil }
     surface.onEvent = { [weak self] in self?.onEvent?($0) }
-    screen.onRestore = { [weak self] in self?.screenRestored() }
+    screen.onRestore = { [weak self] in self?.screenRestored(matchesSize: $0) }
     // ウィンドウに載せない画面は、大きさが決まらないまま使う。
     screen.start(surface, awaitsSize: view.window != nil)
     self.screen = screen
@@ -201,13 +181,6 @@ final class HostTerminal: TabTerminal {
     onStatusChange?()
   }
 
-  private var canShowScreen: Bool {
-    switch stage {
-    case .lost, .launchFailed, .closed: false
-    default: true
-    }
-  }
-
   private var isWaiting: Bool {
     switch stage {
     case .idle, .awaitingHost, .launching: surface != nil
@@ -254,6 +227,7 @@ final class HostTerminal: TabTerminal {
 
   private func reattach() {
     guard let socket = openSocket() else { return }
+    screen?.awaitAttach()
     connection.open(
       id, settings: terminals.settings.whileRunning, isVisible: surface?.isVisible ?? false,
       over: socket)
@@ -267,7 +241,7 @@ final class HostTerminal: TabTerminal {
   private func receive(_ event: HostTerminalConnection.Event) {
     switch (event, stage) {
     case (.attached, _):
-      textRequests.forEach { connection.readText(scrollback: $0.scrollback) }
+      textReader.sendAll()
       enter(.running)
     // 終わる途中の端末ホストは、起動を ECANCELED で拒否する。同じ番号の前のシェルが終わるまでは、idInUse で拒否する。
     case (.refused(.launchFailed(errno: ECANCELED)), .launching(let launch)),
@@ -299,8 +273,9 @@ final class HostTerminal: TabTerminal {
     }
   }
 
-  private func screenRestored() {
+  private func screenRestored(matchesSize: Bool) {
     needsScreen = false
+    if matchesSize { readsHostScreen = false }
     updateStatus()
   }
 
@@ -308,7 +283,7 @@ final class HostTerminal: TabTerminal {
     enter(.ended)
     if surface == nil {
       if !terminals.settings.staysOpenAfterExit { onEvent?(.closeRequested) }
-    } else if !needsScreen {
+    } else if !readsHostScreen {
       leaveHostScreen()
     }
   }
@@ -330,14 +305,8 @@ final class HostTerminal: TabTerminal {
   }
 
   private func leaveHostScreen() {
-    needsScreen = false
-    let requests = textRequests
-    textRequests = []
-    requests.forEach { $0.completion(surface?.readText(scrollback: $0.scrollback) ?? "") }
-  }
-
-  private func answerTextRequest(with text: String) {
-    if !textRequests.isEmpty { textRequests.removeFirst().completion(text) }
+    (needsScreen, readsHostScreen) = (false, false)
+    textReader.answerAll { surface?.readText(scrollback: $0) ?? "" }
   }
 
   // 知らせは、端末への呼び出しの外で届ける。
