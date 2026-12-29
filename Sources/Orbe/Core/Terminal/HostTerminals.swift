@@ -225,6 +225,7 @@ final class HostTerminals: TabTerminals {
         terminals.forEach { $0.connect() }
       case .failure(let failure as TerminalHostLink.ConnectFailure):
         hostState = .launchFailed(reason(of: failure))
+        loseShells(showsNotice: false)
         onUnavailable?()
       case .failure: break
       }

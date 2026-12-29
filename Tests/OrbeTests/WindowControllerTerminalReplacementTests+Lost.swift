@@ -110,20 +110,46 @@ extension WindowControllerTerminalReplacementTests {
     }
   }
 
-  func testATabThatCannotStartReportsThatItsAgentStateIsGone() throws {
-    let wc = try restore(tabCounts: [1])
+  func testATabThatStaysWithoutAShellEndsItsConversationOnce() throws {
+    let endings: [(name: String, end: (TabTerminalFake) -> Void)] = [
+      ("画面を残す終了", { $0.onEvent?(.exitedStayingOpen) }),
+      ("起動の失敗", { $0.status = .launchFailed(.unreadableInput) }),
+    ]
+    let wc = try restore(tabCounts: [endings.count * 2])
     pumpMain(until: { terminals.allSatisfy { !$0.launches.isEmpty } }, "前提: 起動している")
     let wire = connect(to: wc)
     defer { wire.teardown() }
 
-    for (id, status) in [TerminalStatus.launchFailed(.unreadableInput), .hostStopped].enumerated() {
-      terminals[0].status = status
-      let response = wire.request(
-        id: id, method: "wait_for_event",
-        params: ["tabId": wc.current.tabs[0].id, "timeoutMs": 1000])
-      let event = (response?["result"] as? [String: Any])?["event"] as? [String: Any]
-      XCTAssertEqual(event?["value"] as? String, "clear", "\(status)")
+    for (index, tab) in wc.current.tabs.enumerated() {
+      let (name, end) = endings[index / 2]
+      let sessionId = index % 2 == 0 ? "s-\(index)" : nil
+      if let sessionId { setReportedState(tab, "working", sessionId: sessionId) }
+      let listed = wire.request(id: 1, method: "list_workspaces")
+      let before = try XCTUnwrap((listed?["result"] as? [String: Any])?["seq"] as? Int)
+      let terminal = try XCTUnwrap(terminal(of: tab))
+
+      end(terminal)
+
+      let first = agentStateEvent(of: tab, after: before, timeoutMs: 5000, on: wire)
+      XCTAssertEqual(first?["value"] as? String, "clear", name)
+      let seq = try XCTUnwrap(first?["seq"] as? Int)
+      XCTAssertNil(agentStateEvent(of: tab, after: seq, timeoutMs: 50, on: wire), name)
+      guard let sessionId else { continue }
+      XCTAssertEqual(tab.terminalBody?.agentSlot, AgentSlot.none, name)
+      XCTAssertNil(KeptTab(terminal.kept).agent, "開き直すと会話が戻る: \(name)")
+      _ = try wc.controlCloseTab(tabId: tab.id).get()
+      let ends = wc.sessionLog.events.filter { $0.sessionId == sessionId }.map(\.closeOrigin)
+      XCTAssertEqual(ends, [nil, .process], name)
     }
+  }
+
+  private func agentStateEvent(
+    of tab: WorkspaceTab, after seq: Int, timeoutMs: Int, on wire: ControlWire
+  ) -> [String: Any]? {
+    let response = wire.request(
+      id: 2, method: "wait_for_event",
+      params: ["tabId": tab.id, "kinds": ["agent_state"], "after": seq, "timeoutMs": timeoutMs])
+    return (response?["result"] as? [String: Any])?["event"] as? [String: Any]
   }
 
   func testNoTabIsOpenedWhileTerminalsCannotStart() throws {

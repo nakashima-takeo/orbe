@@ -25,6 +25,7 @@ final class GhosttySurface {
     didSet { if inputHandling != .hold { releaseHeldInputs() } }
   }
   var onEvent: ((TerminalEvent) -> Void)?
+  var hasRequestedClose = false
 
   static func from(_ userdata: UnsafeMutableRawPointer) -> GhosttySurface {
     Unmanaged<GhosttySurface>.fromOpaque(userdata).takeUnretainedValue()

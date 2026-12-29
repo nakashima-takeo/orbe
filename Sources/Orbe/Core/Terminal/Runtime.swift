@@ -79,6 +79,7 @@ final class Ghostty {
     rt.close_surface_cb = { userdata, _ in
       guard let userdata else { return }
       let surface = GhosttySurface.from(userdata)
+      surface.hasRequestedClose = true
       DispatchQueue.main.async { [weak surface] in surface?.onEvent?(.closeRequested) }
     }
 

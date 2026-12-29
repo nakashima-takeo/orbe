@@ -89,6 +89,19 @@ final class WindowControllerUnavailableHostTests: OrbeTestCase {
     pumpMain(until: { host.terminals.count == 6 }, "開き直した後に、会話を再開しない")
   }
 
+  func testUnansweredLaunchesReturnToDormantWhenTheHostCrashesAgain() throws {
+    let host = try fakeHost()
+    let (wc, terminals) = try open()
+    terminals.start()
+    try waitUntilRunning(2, on: host, in: terminals)
+    host.crash()
+    pumpMain(until: { host.terminals.count == 4 }, "開き直した端末ホストに、起動を頼む")
+
+    host.crash()
+
+    try assertConversationsAreDormant(wc, .hostStopped)
+  }
+
   private func waitUntilRunning(
     _ count: Int, on host: FakeTerminalHost, in terminals: HostTerminals
   ) throws {

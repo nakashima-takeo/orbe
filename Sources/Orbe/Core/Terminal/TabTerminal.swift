@@ -12,6 +12,8 @@ enum TerminalEvent {
   case pwd(String)
   case agentReports([Data])
   case closeRequested
+  // シェルが終わったのに、閉じるよう求めず、最後の画面を残す。
+  case exitedStayingOpen
 }
 
 enum TerminalStatus: Equatable {
@@ -34,13 +36,6 @@ enum TerminalStatus: Equatable {
   case launchFailed(LaunchFailure)
   case disconnected
   case lost
-
-  var isStartFailure: Bool {
-    switch self {
-    case .hostStopped, .hostLaunchFailed, .launchFailed: true
-    case .available, .preparing, .notResponding, .disconnected, .lost: false
-    }
-  }
 }
 
 protocol TabTerminal: AnyObject {
