@@ -86,40 +86,34 @@ final class HarnessJobLaunchResolverTests: OrbeTestCase {
         policy: Fixture.policy(quotas: effort == "max" ? [codexExhausted] : []),
         options: [.codex: ["gpt-5.4"]], fetchedEfforts: known, probe: probe)
     }
-    let launched = HarnessJobLaunchResolution.launch(
-      HarnessJobLaunchTarget(
-        kind: .codex, model: "gpt-5.4", initialModelMode: .required,
-        effort: HarnessEffortChoice(
-          kind: .codex, model: "gpt-5.4", effort: "low", isRequired: true),
-        autoFallbackDisabled: true))
+    func launched(
+      _ kind: HarnessAgentKind, _ model: String, effort: String
+    ) -> HarnessJobLaunchResolution {
+      .launch(
+        HarnessJobLaunchTarget(
+          kind: kind, model: model, initialModelMode: .required,
+          effort: HarnessEffortChoice(kind: kind, model: model, effort: effort, isRequired: true),
+          autoFallbackDisabled: true))
+    }
 
-    XCTAssertEqual(resolve("low", known: ["low"]), launched)
-    XCTAssertEqual(resolve("low", known: nil), launched, "候補が未取得なら接続後の確認に任せる")
+    let low = launched(.codex, "gpt-5.4", effort: "low")
+    XCTAssertEqual(resolve("low", known: ["low"]), low)
+    XCTAssertEqual(resolve("low", known: nil), low, "候補が未取得なら接続後の確認に任せる")
     XCTAssertEqual(
       resolve("max", known: ["low"]), .needsModelProbe(kind: .codex, condition: .always),
       "利用枠の上限に達していても、先に effort を確かめる")
-    XCTAssertEqual(
-      resolve("low", known: ["medium"], probe: .failed("応答がありません。")), launched,
-      "取り直せなければ、手元の候補を根拠に拒否しない")
     XCTAssertEqual(
       resolve("max", known: ["low"], probe: .available),
       .explicitEffortUnavailable(
         HarnessUnavailableEffort(
           kind: .codex, model: "gpt-5.4", effort: "max", selectable: ["low"])))
-  }
-
-  func testEffortOfAgyWithACustomCommandIsLeftToTheConnection() {
-    let model = "gemini-3-pro"
     XCTAssertEqual(
-      resolve(
-        cli: .agy, model: model, effort: "max",
+      self.resolve(
+        cli: .agy, model: "gemini-3-pro", effort: "max",
         policy: Fixture.policy(sources: [.agy: .custom(command: "agy-next")]),
-        options: [.agy: [model]], fetchedEfforts: ["low"]),
-      .launch(
-        HarnessJobLaunchTarget(
-          kind: .agy, model: model, initialModelMode: .required,
-          effort: HarnessEffortChoice(kind: .agy, model: model, effort: "max", isRequired: true),
-          autoFallbackDisabled: true)))
+        options: [.agy: ["gemini-3-pro"]], fetchedEfforts: ["low"]),
+      launched(.agy, "gemini-3-pro", effort: "max"),
+      "agy のカスタムコマンドからは候補を取得できないので、接続後の確認に任せる")
   }
 
   func testSpecifiedTargetWithUnavailableAdapterFailsBeforeProbe() {

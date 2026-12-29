@@ -31,35 +31,30 @@ extension HarnessEffortTests {
     XCTAssertNil(hub.sessionSnapshot(id: "s3"))
   }
 
-  func testAgentLeavesTheEffortToTheCLIWhenTheEffortsCannotBeReadAgain() throws {
-    let provider = StubHarnessModelProbeProvider()
-    let hub = try openCaller(provider)
-    record(["low"])
-
-    provider.outcomes.set([.claude: .failed("応答がありません。")])
-    hub.submitHuman(try agentLine(effort: "medium"))
-    waitForChildOutcomes(1, in: hub)
-    Support.waitForOutcomes(in: hub, atLeast: 2)
-
-    XCTAssertEqual(provider.calls.get().count, 1)
-    XCTAssertEqual(rejections(in: hub), [])
-    XCTAssertEqual(usedEfforts(in: hub, sessionId: "s2"), ["medium"])
-  }
-
   func testAgentReportsAnEffortTheCLIDoesNotOfferAsAChildFailure() throws {
     let provider = StubHarnessModelProbeProvider()
     let hub = try openCaller(provider)
+    provider.outcomes.set([.claude: .failed("応答がありません。")])
+    let cases = [
+      (name: "候補が未取得", isFetched: false, fetches: 0),
+      (name: "候補の取り直しに失敗", isFetched: true, fetches: 1),
+    ]
+    for (index, item) in cases.enumerated() {
+      record(["low"])
+      if !item.isFetched { runtime.effortCatalog.markUnfetched(for: .claude) }
+      provider.calls.set([])
+      let count = Support.outcomeCount(in: hub)
+      hub.submitHuman(try agentLine(effort: "xhigh"))
+      Support.waitForOutcomes(in: hub, atLeast: count + 2)
 
-    hub.submitHuman(try agentLine(effort: "xhigh"))
-    Support.waitForOutcomes(in: hub, atLeast: 2)
-
-    let failure = try XCTUnwrap(
-      Support.deliveredItems(in: hub, sessionId: "s1").flatMap { $0 }.first {
-        $0.kind == .childFailed
-      })
-    XCTAssertTrue(failure.shown.contains("low, medium, high"), failure.shown)
-    XCTAssertTrue(usedEfforts(in: hub, sessionId: "s2").isEmpty)
-    XCTAssertTrue(provider.calls.get().isEmpty, "候補が未取得なら起動の前に取得しない")
+      let failures = Support.deliveredItems(in: hub, sessionId: "s1").flatMap { $0 }
+        .filter { $0.kind == .childFailed }.map(\.shown)
+      XCTAssertEqual(failures.count, index + 1, item.name)
+      XCTAssertEqual(
+        failures.last?.contains("low, medium, high"), true, "\(item.name): \(failures)")
+      XCTAssertTrue(usedEfforts(in: hub, sessionId: "s\(index + 2)").isEmpty, item.name)
+      XCTAssertEqual(provider.calls.get().count, item.fetches, item.name)
+    }
   }
 
   func testAgentRejectsAnEffortWithoutAModelOrWithResume() throws {

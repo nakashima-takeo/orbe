@@ -35,7 +35,7 @@ extension JobRunnerTests {
   func testAnAgentStepWithAnUnusableEffortFailsWithTheEffortsItCanUse() throws {
     let requests = HarnessRequestLog()
     let models = try openRunner(requests)
-    let known = fetched(["low", "medium", "high"])
+    let known = fetched(["low", "high"])
     struct Case {
       let effort: String
       var isFetched = true
@@ -47,7 +47,7 @@ extension JobRunnerTests {
       Case(
         effort: "max", outcome: .failed("応答がありません。"), fetches: 1,
         told: ["low, medium, high"]),
-      Case(effort: "max", outcome: known, fetches: 1, told: ["low, medium, high"]),
+      Case(effort: "max", outcome: known, fetches: 1, told: ["low, high"]),
       Case(effort: "default", isFetched: false, outcome: known, fetches: 0, told: []),
       Case(
         effort: "xhigh", isFetched: false, outcome: known, fetches: 0,
