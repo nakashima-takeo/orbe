@@ -22,7 +22,7 @@ final class TerminalTabBody {
 
   private(set) var launch: TerminalLaunch
   private(set) var title = ""
-  private(set) var reportedCwd: String?
+  private var reportedCwd: String?
   var cwd: String { reportedCwd ?? launch.cwd }
 
   private(set) var agentSlot: AgentSlot = .none {
