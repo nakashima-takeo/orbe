@@ -7,7 +7,7 @@ extension WindowController {
   }
 
   private func presentSettingsPalette(preservePendingAdapterRetry: Bool) {
-    guard !model.overlay.isModal else { return }
+    guard !model.overlayMustStayOpen else { return }
     if model.overlay == .settingsPalette {
       model.settingsPalette?.focus()
       return
@@ -98,14 +98,14 @@ extension WindowController {
     focusing kind: HarnessAgentKind?,
     sourceTab: WorkspaceTab? = nil
   ) {
-    guard !model.overlay.isModal else { return }
+    guard !model.overlayMustStayOpen else { return }
     pendingAdapterRetryTab = sourceTab
     presentSettingsPalette(preservePendingAdapterRetry: true)
     model.settingsPalette?.openHarnessAdapters(focusing: kind)
   }
 
   func openHarnessFallbackSettings() {
-    guard !model.overlay.isModal else { return }
+    guard !model.overlayMustStayOpen else { return }
     presentSettingsPalette(preservePendingAdapterRetry: false)
     model.settingsPalette?.openSubpalette(.harnessFallback)
   }
