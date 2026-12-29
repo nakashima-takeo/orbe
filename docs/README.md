@@ -58,7 +58,7 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 **agent/ — エージェント**
 
 - [launch](spec/agent/launch.md) — CLI 検出と起動（⌘⇧A / ⌘⇧C）
-- [notify](spec/agent/notify.md) — hook からの状態報告の配管
+- [notify](spec/agent/notify.md) — エージェントの状態報告の配管
 - [plugin-package](spec/agent/plugin-package.md) — 配布プラグインパッケージ
 - [sound](spec/agent/sound.md) — 入力待ち・完了の通知音とカスタム音源
 
@@ -93,7 +93,7 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 | mount / 休眠 | mount はタブの端末をウィンドウ階層へ載せること。休眠タブは構成を保持し、端末をまだ起動していない状態。表示から外れた起動済みタブとは異なる |
 | worktree パレット | worktree・ブランチを選ぶか新しいブランチ名を打ち、エージェントを起動したタブを開くパレット（⌘⇧X） |
 | Attention | 起動済みエージェントの working / waiting / done を横断集約する単一情報源とその表示面。メニューバーの要対応件数は waiting / done のみ |
-| エージェント状態 | タブ単位の `working / waiting / done / idle`。hook 報告で遷移する |
+| エージェント状態 | タブ単位の `working / waiting / done / idle`。エージェント報告で遷移する |
 | チャネル | dev / release のビルド identity。bundle ID から state まで全分離 |
 | state dir | インスタンスの永続一式（workspaces.json 等）と control.sock の置き場 |
 | gui.conf | 設定パレットが再生成する ghostty conf の最終層（user 設定より後勝ち） |

@@ -113,7 +113,18 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     wc.attentionStore.transient = nil
     wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "clear"))
     XCTAssertNil(wc.attentionStore.transient, "clear では立てない")
-    XCTAssertEqual(sound.played.map(\.event), [.waiting, .done], "音もピルと同じ変化でだけ鳴る")
+
+    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
+    tab.terminalBody!.applyProgramStatus(
+      ProgramStatus(state: .blocked, app: "claude-code", message: "approve"))
+    XCTAssertEqual(wc.attentionStore.transient?.row?.message, "approve", "端末への通知で始まる待ちでも立てる")
+    wc.controlReportAgent(
+      tab: tab,
+      report: AgentHookReport(
+        agent: "claude", state: "waiting", sessionId: nil,
+        message: AgentMessage(text: "q", source: "notification")))
+    XCTAssertEqual(
+      sound.played.map(\.event), [.waiting, .done, .waiting], "音もピルと同じ変化でだけ鳴る")
   }
 
   func testTransientSuppressedOnVisibleTab() throws {

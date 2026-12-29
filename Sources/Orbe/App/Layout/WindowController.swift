@@ -193,6 +193,10 @@ final class WindowController: NSObject, NSWindowDelegate {
         self?.consumeVisibleTabDone()
         self?.refreshChrome()
       }
+      body.onAgentNeedsAttention = { [weak self, weak tab] in
+        guard let self, let tab, let notification = agentNotification(for: tab) else { return }
+        deliver(notification)
+      }
       body.onIdentityTransition = { [weak self, weak tab] transition in
         guard let self, let tab else { return }
         self.recordSessionEvent(transition, of: tab)

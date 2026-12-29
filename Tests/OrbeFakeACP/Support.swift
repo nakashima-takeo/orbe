@@ -45,6 +45,7 @@ struct FakeACPConfig {
   var spawnGrandchildPidFile: String?
   var dumpEnvPath: String?
   var dumpSessionPath: String?
+  var dumpQuotaRequestsPath: String?
   var exitCode: Int32?
   var startupStderr: String?
   var cliStyle: CLIStyle = .claude
@@ -92,6 +93,7 @@ struct FakeACPConfig {
       case "--spawn-grandchild": config.spawnGrandchildPidFile = nextValue()
       case "--dump-env": config.dumpEnvPath = nextValue()
       case "--dump-session": config.dumpSessionPath = nextValue()
+      case "--dump-quota-requests": config.dumpQuotaRequestsPath = nextValue()
       case "--exit-code":
         if let raw = nextValue(), let code = Int32(raw) { config.exitCode = code }
       case "--stderr": config.startupStderr = nextValue()

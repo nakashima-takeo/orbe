@@ -23,6 +23,63 @@ extension AgentSlot {
     if case .dormant = self { return true }
     return false
   }
+
+  mutating func apply(_ hookReport: AgentHookReport, at date: Date) -> Bool {
+    if isDormant { return false }
+    if hookReport.state == "clear" {
+      let hadAgent = self != .none
+      self = .none
+      return hadAgent
+    }
+    let startsOver = hookReport.state == "idle" || hookReport.agent != session?.command
+    let wait: AgentReport.NotifiedWait = startsOver ? .none : report?.notifiedWait ?? .none
+    let session =
+      session?.updated(command: hookReport.agent, sessionId: hookReport.sessionId)
+      ?? AgentSession(command: hookReport.agent, sessionId: hookReport.sessionId)
+    if let prior = report, wait.outranks(hookReport, at: date) {
+      self = .live(session: session, report: prior)
+      return false
+    }
+    guard let prior = report, prior.state == hookReport.state else {
+      self = .live(
+        session: session,
+        report: AgentReport(
+          state: hookReport.state, message: hookReport.message, stateChangedAt: date,
+          notifiedWait: wait))
+      return true
+    }
+    let keepsMessage = hookReport.message?.source != "tool" && prior.message?.source == "tool"
+    self = .live(
+      session: session,
+      report: AgentReport(
+        state: prior.state, message: keepsMessage ? prior.message : hookReport.message,
+        stateChangedAt: prior.stateChangedAt, notifiedWait: wait))
+    return false
+  }
+
+  mutating func apply(_ status: ProgramStatus, at date: Date) -> Bool {
+    // Claude Code は clear に app を付けない。
+    guard case .live(let session, let prior?) = self, status.id == nil,
+      let app = AgentCatalog.profile(session.command)?.programStatusApp,
+      status.app == app || status.state == .clear
+    else { return false }
+    let next: AgentReport
+    if status.state == .blocked {
+      let ongoing = prior.state == "waiting" ? prior : nil
+      let keepsMessage = status.kind == .question && ongoing?.message?.source == "tool"
+      next = AgentReport(
+        state: "waiting",
+        message: keepsMessage ? ongoing?.message : status.message.map { AgentMessage(text: $0) },
+        stateChangedAt: ongoing?.stateChangedAt ?? date, notifiedWait: .waiting)
+    } else {
+      guard prior.notifiedWait == .waiting else { return false }
+      next = AgentReport(
+        state: status.state == .working ? "working" : "idle", stateChangedAt: date,
+        notifiedWait: .ended(at: date))
+    }
+    self = .live(session: session, report: next)
+    return next.state != prior.state
+  }
 }
 
 struct AgentHookReport: Equatable {
@@ -45,9 +102,32 @@ struct AgentHookReport: Equatable {
 }
 
 struct AgentReport: Equatable {
+  enum NotifiedWait: Equatable {
+    case none, waiting
+    case ended(at: Date)
+  }
+
   var state: String
   var message: AgentMessage?
   var stateChangedAt: Date
+  var notifiedWait = NotifiedWait.none
+}
+
+extension AgentReport.NotifiedWait {
+  // 待ちが終わってから、承認とすれ違った Notification フックは遅くて 1.43 秒、次の待ちの Notification フックは早くて 6.14 秒で届く（実測）。
+  private static let crossingWindow: TimeInterval = 5
+
+  fileprivate func outranks(_ hookReport: AgentHookReport, at date: Date) -> Bool {
+    let isNotification =
+      hookReport.state == "waiting" && hookReport.message?.source == "notification"
+    switch self {
+    case .none: return false
+    case .waiting:
+      return isNotification || hookReport.state == "working" || hookReport.state == "done"
+    case .ended(let end):
+      return isNotification && date.timeIntervalSince(end) <= Self.crossingWindow
+    }
+  }
 }
 
 extension AgentSession {

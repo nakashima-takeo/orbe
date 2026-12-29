@@ -6,13 +6,13 @@ extension WorkspaceTab {
   func consumeDoneState() {
     switch body {
     case .terminal(let b):
-      b.settleReport { $0 == "done" }
+      b.consumeDoneState()
     case .harness(let b):
       MainActor.assumeIsolated { b.consumeDoneState() }
     }
   }
 
   func resetAgentState() {
-    terminalBody?.settleReport { AgentRollup.priorityOrder.contains($0) }
+    terminalBody?.resetAgentState()
   }
 }
