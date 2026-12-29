@@ -27,6 +27,12 @@ struct HostSwapFault {
       my @status = POSIX::fstat($_[0]) or return 0;
       return POSIX::isatty($_[0]) || S_ISSOCK($status[2]) || identity(@status) eq $lock;
     }
+    sub stay {
+      for (1..1200) {
+        last if -e "$running/gate" || !-d $running;
+        sleep 0.1;
+      }
+    }
     opendir my $files, "/dev/fd" or die;
     my @taken = grep { is_taken($_) } readdir $files;
     record({"本物のロック・ソケット・PTY" => "@taken"}) if @taken;
@@ -45,7 +51,7 @@ struct HostSwapFault {
       accept my $peer, $listener or die;
       if ($fault eq "silent") {
         record({"プロセス番号" => "$$"});
-        sleep 60;
+        stay();
       }
       my $hash;
       if (open my $saved, "<", $executable) { $hash = <$saved> }
@@ -65,12 +71,7 @@ struct HostSwapFault {
     $report->autoflush;
     exit 1 if $fault eq "handover";
     if ($fault eq "orphan") {
-      if (!fork) {
-        for (1..1200) {
-          last if -e "$running/gate" || !-d $running;
-          sleep 0.1;
-        }
-      }
+      if (!fork) { stay() }
       exit 1;
     }
     if ($fault eq "unknown") {

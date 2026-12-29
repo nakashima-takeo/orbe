@@ -69,6 +69,36 @@ extension HostPeer {
   }
 }
 
+extension HostPeer {
+  var swapAnswers: [HostMessage] {
+    messages.filter { message in
+      switch message {
+      case .hello, .swapRefused: true
+      default: false
+      }
+    }
+  }
+
+  var ghosttyCommit: String? {
+    guard case .hello(let commit, _) = swapAnswers.first else { return nil }
+    return commit
+  }
+
+  var version: String? {
+    messages.reduce(nil) { version, message in
+      if case .hello(_, let executable) = message { return executable }
+      return version
+    }
+  }
+
+  var state: TerminalState? {
+    messages.lazy.compactMap { message in
+      if case .state(let state) = message { return state }
+      return nil
+    }.first
+  }
+}
+
 extension ShellLaunch {
   static let echo = sh("stty -echo; while read -t 300 line; do echo \"got $line\"; done")
 }

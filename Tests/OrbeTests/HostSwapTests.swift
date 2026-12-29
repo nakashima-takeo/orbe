@@ -203,8 +203,9 @@ final class HostSwapTests: OrbeTestCase {
   }
 
   func testTheTrialEndsAsSoonAsTheScreenThatAskedForItIsGone() throws {
+    let alreadySwapping = "already swapping"
     _ = try startHost()
-    let requester = try requester()
+    let (requester, other) = (try requester(), try requester())
     let commit = try XCTUnwrap(requester.ghosttyCommit)
     let version = try HostSwapFault("名乗らない", commit, "silent", tried: [])
       .write(to: scratch("version"))
@@ -214,10 +215,15 @@ final class HostSwapTests: OrbeTestCase {
       timeout: HostProcess.timeout, "試しの起動が始まる")
     let trial = try XCTUnwrap(
       HostSwapFault.tried(by: version).first?["プロセス番号"].flatMap { pid_t($0) })
+    XCTAssertEqual(try requestSwap(to: version, from: other), alreadySwapping)
 
     requester.close()
 
     pumpMain(until: { kill(trial, 0) != 0 }, timeout: 5, "名乗りの期限を待たずに、試しの起動が終わる")
+    // 試しの起動の一時フォルダーは、次の入れ替えを受け付ける前に消える。先に端末ホストを止めると、残る。
+    pumpMain(
+      until: { (try? requestSwap(to: scratch("missing"), from: other)) != alreadySwapping },
+      timeout: HostProcess.timeout, "次の入れ替えを受け付ける")
   }
 
   func testTheHostHasNoThreadThatABusyMacWouldLeaveUnscheduledAndStallTheSwap() throws {
@@ -365,35 +371,5 @@ extension HostSwapTests {
     try openGate()
     pumpMain(until: { !shown.exits.isEmpty }, timeout: HostProcess.timeout, "シェルの終了が届く")
     try expectEveryLineOnce(on: shown)
-  }
-}
-
-extension HostPeer {
-  fileprivate var swapAnswers: [HostMessage] {
-    messages.filter { message in
-      switch message {
-      case .hello, .swapRefused: true
-      default: false
-      }
-    }
-  }
-
-  fileprivate var ghosttyCommit: String? {
-    guard case .hello(let commit, _) = swapAnswers.first else { return nil }
-    return commit
-  }
-
-  fileprivate var version: String? {
-    messages.reduce(nil) { version, message in
-      if case .hello(_, let executable) = message { return executable }
-      return version
-    }
-  }
-
-  fileprivate var state: TerminalState? {
-    messages.lazy.compactMap { message in
-      if case .state(let state) = message { return state }
-      return nil
-    }.first
   }
 }
