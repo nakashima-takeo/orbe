@@ -198,7 +198,7 @@ extension JobConversations {
           runtime.modelCatalog(settings: settings).entry(for: kind).options.map(\.value)
         },
         effortCandidates: { runtime.effortCatalog.candidates(for: $0, model: $1) },
-        didProbe: probe != nil)
+        probe: probe)
       switch resolution {
       case .launch(let target):
         if await waitForInstall(of: target.kind, inspection) { continue }
@@ -219,11 +219,7 @@ extension JobConversations {
           reason: "could not read the models of \(kind.rawValue) to check \"\(requested)\"\(detail)"
         )
       case .explicitEffortUnavailable(let unavailable):
-        let detail =
-          if case .failed(let reason) = probe {
-            " (could not read the efforts again: \(reason))"
-          } else { "" }
-        throw Unavailable(reason: Self.reason(unavailable) + detail)
+        throw Unavailable(reason: Self.reason(unavailable))
       case .explicitTargetUnavailable(let evaluation):
         throw Unavailable(reason: reason([evaluation]))
       }

@@ -19,22 +19,31 @@ extension HarnessEffortTests {
     let response = Support.messages(in: hub, sessionId: "s1")
     XCTAssertTrue(response.contains("claude/fake-large（effort: medium）"), response)
 
-    let cases: [(outcome: HarnessModelProbeOutcome, told: [String])] = [
-      (fetched(["low", "high"]), ["low, high"]),
-      (.failed("応答がありません。"), ["low, high", "応答がありません。"]),
-    ]
-    for (index, item) in cases.enumerated() {
-      provider.outcomes.set([.claude: item.outcome])
-      provider.calls.set([])
-      try callAgent(agentLine(effort: "max"), in: hub)
-      let errors = rejections(in: hub)
-      XCTAssertEqual(errors.count, index + 1, "\(item)")
-      for part in ["max", "claude/fake-large"] + item.told {
-        XCTAssertEqual(errors.last?.contains(part), true, "\(part): \(errors)")
-      }
-      XCTAssertEqual(provider.calls.get().count, 1, "\(item)")
+    provider.outcomes.set([.claude: fetched(["low", "high"])])
+    provider.calls.set([])
+    try callAgent(agentLine(effort: "max"), in: hub)
+    let errors = rejections(in: hub)
+    XCTAssertEqual(errors.count, 1)
+    for part in ["max", "claude/fake-large", "low, high"] {
+      XCTAssertEqual(errors.last?.contains(part), true, "\(part): \(errors)")
     }
+    XCTAssertEqual(provider.calls.get().count, 1)
     XCTAssertNil(hub.sessionSnapshot(id: "s3"))
+  }
+
+  func testAgentLeavesTheEffortToTheCLIWhenTheEffortsCannotBeReadAgain() throws {
+    let provider = StubHarnessModelProbeProvider()
+    let hub = try openCaller(provider)
+    record(["low"])
+
+    provider.outcomes.set([.claude: .failed("応答がありません。")])
+    hub.submitHuman(try agentLine(effort: "medium"))
+    waitForChildOutcomes(1, in: hub)
+    Support.waitForOutcomes(in: hub, atLeast: 2)
+
+    XCTAssertEqual(provider.calls.get().count, 1)
+    XCTAssertEqual(rejections(in: hub), [])
+    XCTAssertEqual(usedEfforts(in: hub, sessionId: "s2"), ["medium"])
   }
 
   func testAgentReportsAnEffortTheCLIDoesNotOfferAsAChildFailure() throws {

@@ -169,6 +169,15 @@ final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unc
   }
 }
 
+extension HarnessAdapterStatus {
+  var answersModelProbe: Bool {
+    switch kind {
+    case .claude, .codex: isAvailable
+    case .agy: if case .shellPATH? = activeSource { true } else { false }
+    }
+  }
+}
+
 enum HarnessAgyModelsParse {
   struct Listing: Equatable {
     let options: [HarnessACPSelectOption]

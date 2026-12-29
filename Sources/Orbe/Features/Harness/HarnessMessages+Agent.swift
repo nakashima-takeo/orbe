@@ -89,18 +89,12 @@ extension HarnessMessages {
   }
 
   static func agentExplicitEffortUnavailableError(
-    _ unavailable: HarnessUnavailableEffort, probeFailure: String?
+    _ unavailable: HarnessUnavailableEffort
   ) -> String {
     let effort = HarnessTextSanitizer.sanitizeTitle(unavailable.effort)
     let target = launchTargetLabel(unavailable.kind, unavailable.model)
-    var lines = [
-      "effort「\(effort)」は \(target) の選択肢にないため、子エージェントを起動できません。",
-      selectableEfforts(of: unavailable),
-    ]
-    if let reason = HarnessTextSanitizer.sanitizeOptionalTitle(probeFailure) {
-      lines.append("effort の候補を取り直せなかったため、取得済みの候補で確認しました。理由: \(reason)")
-    }
-    return lines.joined(separator: "\n")
+    return "effort「\(effort)」は \(target) の選択肢にないため、子エージェントを起動できません。\n"
+      + selectableEfforts(of: unavailable)
   }
 
   static func effortUnavailable(_ unavailable: HarnessUnavailableEffort) -> String {

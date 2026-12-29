@@ -80,10 +80,19 @@ struct HarnessEffortChoice: Equatable, Sendable {
   }
 
   func launchCheck(
-    in options: [HarnessEffortOption]?, didProbe: Bool
+    candidates: HarnessEffortCandidates?,
+    adapterStatuses: [HarnessAgentKind: HarnessAdapterStatus]?,
+    probe: HarnessAgentModelProbeOutcome?
   ) -> HarnessEffortLaunchCheck {
+    let answersProbe = adapterStatuses.map { $0[kind]?.answersModelProbe == true } ?? true
+    let options = answersProbe ? candidates?.fetchedOptions : nil
     guard let unavailable = unavailability(in: options) else { return .usable }
-    return didProbe || !kind.isSelectableEffort(effort) ? .unavailable(unavailable) : .needsProbe
+    guard kind.isSelectableEffort(effort) else { return .unavailable(unavailable) }
+    return switch probe {
+    case nil: .needsProbe
+    case .available: .unavailable(unavailable)
+    case .failed: .usable
+    }
   }
 }
 

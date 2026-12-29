@@ -44,16 +44,16 @@ extension JobRunnerTests {
       let told: [String]
     }
     let cases = [
-      Case(effort: "max", outcome: known, fetches: 1, told: ["low, medium, high"]),
       Case(
         effort: "max", outcome: .failed("応答がありません。"), fetches: 1,
-        told: ["low, medium, high", "応答がありません。"]),
+        told: ["low, medium, high"]),
+      Case(effort: "max", outcome: known, fetches: 1, told: ["low, medium, high"]),
       Case(effort: "default", isFetched: false, outcome: known, fetches: 0, told: []),
       Case(
         effort: "xhigh", isFetched: false, outcome: known, fetches: 0,
         told: ["low, medium, high"]),
     ]
-    try readEfforts(["low", "medium", "high"], from: models)
+    try readEfforts(["low"], from: models)
     for (index, item) in cases.enumerated() {
       if !item.isFetched { harness.effortCatalog.markUnfetched(for: .claude) }
       models.outcomes.set([.claude: item.outcome])

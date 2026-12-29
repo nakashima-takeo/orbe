@@ -34,7 +34,7 @@ extension HarnessFallbackResolver {
     _ request: HarnessJobLaunchRequest,
     modelOptions: (HarnessAgentKind) -> [String],
     effortCandidates: (HarnessAgentKind, String) -> HarnessEffortCandidates?,
-    didProbe: Bool
+    probe: HarnessAgentModelProbeOutcome?
   ) -> HarnessJobLaunchResolution {
     guard let kind = request.explicitKind else { return resolveFromPriority(request) }
     let ranked = request.globalChain.first { $0.kind == kind }
@@ -50,9 +50,9 @@ extension HarnessFallbackResolver {
         return .explicitModelInvalid(kind: kind, requested: requested, availableModels: options)
       }
       if options.isEmpty {
-        return didProbe
-          ? .explicitModelOptionsUnavailable(kind: kind, requested: requested)
-          : .needsModelProbe(kind: kind, condition: .modelsMissing)
+        return probe == nil
+          ? .needsModelProbe(kind: kind, condition: .modelsMissing)
+          : .explicitModelOptionsUnavailable(kind: kind, requested: requested)
       }
       guard options.contains(requested) else {
         return .explicitModelInvalid(kind: kind, requested: requested, availableModels: options)
@@ -60,8 +60,10 @@ extension HarnessFallbackResolver {
       effort = request.explicitEffort.map {
         HarnessEffortChoice(kind: kind, model: requested, effort: $0, isRequired: true)
       }
-      let candidates = effortCandidates(kind, requested)?.fetchedOptions
-      switch effort?.launchCheck(in: candidates, didProbe: didProbe) {
+      let check = effort?.launchCheck(
+        candidates: effortCandidates(kind, requested),
+        adapterStatuses: request.policy.adapterStatuses, probe: probe)
+      switch check {
       case .usable, nil: break
       case .needsProbe: return .needsModelProbe(kind: kind, condition: .always)
       case .unavailable(let unavailable): return .explicitEffortUnavailable(unavailable)

@@ -145,7 +145,7 @@ extension HarnessHub {
       request,
       modelOptions: { agentModelOptions(for: $0, caller: parent).map(\.value) },
       effortCandidates: { effortCandidatesProvider?($0, $1) },
-      didProbe: probe != nil)
+      probe: probe)
     switch resolution {
     case .launch(let target):
       return .launch(target)
@@ -167,9 +167,7 @@ extension HarnessHub {
         HarnessMessages.agentExplicitModelOptionsUnavailableError(
           kind: kind, requested: requested, reason: probe?.failureReason))
     case .explicitEffortUnavailable(let unavailable):
-      throw Self.reject(
-        HarnessMessages.agentExplicitEffortUnavailableError(
-          unavailable, probeFailure: probe?.failureReason))
+      throw Self.reject(HarnessMessages.agentExplicitEffortUnavailableError(unavailable))
     }
   }
 

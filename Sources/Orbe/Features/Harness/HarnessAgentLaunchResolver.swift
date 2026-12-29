@@ -47,7 +47,7 @@ extension HarnessFallbackResolver {
     _ request: HarnessAgentLaunchRequest,
     modelOptions: (HarnessAgentKind) -> [String],
     effortCandidates: (HarnessAgentKind, String) -> HarnessEffortCandidates?,
-    didProbe: Bool
+    probe: HarnessAgentModelProbeOutcome?
   ) -> HarnessAgentLaunchResolution {
     guard let (preferred, mode) = preferredTarget(of: request) else {
       return resolveFromPriority(request)
@@ -70,9 +70,10 @@ extension HarnessFallbackResolver {
         kind: preferred.kind, requested: requested, availableModels: options)
     }
     if let effort = preferred.effort {
-      let candidates =
-        isAdapterAvailable ? effortCandidates(effort.kind, effort.model)?.fetchedOptions : nil
-      switch effort.launchCheck(in: candidates, didProbe: didProbe) {
+      let check = effort.launchCheck(
+        candidates: effortCandidates(effort.kind, effort.model),
+        adapterStatuses: request.policy?.adapterStatuses, probe: probe)
+      switch check {
       case .usable: break
       case .needsProbe: return .needsModelProbe(kind: effort.kind, condition: .always)
       case .unavailable(let unavailable): return .explicitEffortUnavailable(unavailable)
@@ -96,7 +97,7 @@ extension HarnessFallbackResolver {
       }
     }
     if let requested = unregisteredModel, options.isEmpty {
-      guard didProbe else {
+      guard probe != nil else {
         return .needsModelProbe(kind: preferred.kind, condition: .modelsMissing)
       }
       return resolveAfterProbeFailure(
