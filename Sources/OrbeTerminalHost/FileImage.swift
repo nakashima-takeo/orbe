@@ -49,7 +49,8 @@ struct FileImage {
     let name = path.map(CChar.init(bitPattern:)) + [0]
     let descriptor =
       isInSharedMemory
-      ? orbe_shared_memory_open(name) : Darwin.open(name, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+      ? orbe_shared_memory_open(name)
+      : Darwin.open(name, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC)
     return descriptor < 0 ? nil : FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
   }
 
