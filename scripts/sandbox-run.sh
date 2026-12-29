@@ -15,8 +15,9 @@
 # - state の隔離: ORBE_STATE_DIR を mktemp -d に向ける（workspaces・control.sock がその直下へ隔離される）。
 #   値はコピーの Info.plist（LSEnvironment）に書く。起動の引数で渡すと、終了して開き直したときに隔離が外れる。
 #   control.sock は AF_UNIX の sun_path 104 バイト上限を超えると警告なく無効化されるので、mktemp -d より深い場所は選ばない。
-# - 環境の隔離: 親 Orbe がタブへ注入した ORBE_SOCK / ORBE_TAB（親インスタンス）、ORBE_REPORT_BIN / ORBE_BUNDLE_ID /
-#   GHOSTTY_* / TERMINFO（親バンドル）、ZDOTDIR（親の補完 shim）を外す。ORBE_STATE_DIR は state しか隔離せず
+# - 環境の隔離: 親 Orbe がタブへ注入した ORBE_SOCK / ORBE_TAB / ORBE_SHELL_ID（親インスタンス）、ORBE_REPORT_BIN /
+#   ORBE_MCP_BIN / ORBE_BUNDLE_ID / GHOSTTY_* / TERMINFO（親バンドル）、ZDOTDIR（親の補完 shim）と、親のジョブの
+#   ORBE_JOB_*、親のエージェントのセッションの印（CLAUDECODE など）を外す。ORBE_STATE_DIR は state しか隔離せず
 #   プロセス環境は素通りするため、残すと隔離インスタンスが本物へ接続したり旧バンドルの資産を読んだりする。
 # - identity の隔離: 渡された .app そのものではなく、bundle ID を差し替えたコピー（Orbe Sandbox）を起動する。
 #   フォルダなどへのアクセスの許可・UserDefaults は OS が bundle ID で分けるので、同じ bundle ID では本物の設定に触れる。
@@ -86,8 +87,11 @@ make_copy() {
 # コピーを起動して pid を出す。引数は sandbox-lifecycle.py の launch に渡す。
 launch_copy() {
   local scrub=(env
-    -u ORBE_STATE_DIR -u ORBE_SOCK -u ORBE_TAB
-    -u ORBE_REPORT_BIN -u ORBE_BUNDLE_ID -u ORBE_USER_ZDOTDIR
+    -u ORBE_STATE_DIR -u ORBE_SOCK -u ORBE_TAB -u ORBE_SHELL_ID
+    -u ORBE_REPORT_BIN -u ORBE_MCP_BIN -u ORBE_BUNDLE_ID -u ORBE_USER_ZDOTDIR
+    -u ORBE_JOB_OUTPUT -u ORBE_JOB_ARTIFACTS -u ORBE_JOB_WORKSPACE
+    -u CLAUDECODE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CODE_SESSION_ID
+    -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_EFFORT -u AI_AGENT
     -u GHOSTTY_RESOURCES_DIR -u GHOSTTY_BIN_DIR -u GHOSTTY_SURFACE_ID
     -u GHOSTTY_SHELL_FEATURES -u GHOSTTY_ZSH_ZDOTDIR -u TERMINFO
   )
