@@ -337,3 +337,23 @@ final class RowListTests: OrbeTestCase {
     XCTAssertEqual(hosted.source.selected, [4], "リストの行を選ぶと源の選択")
   }
 }
+
+extension RowListTests {
+  func testTheThumbAppearsOnlyWhenThePositionChanges() {
+    let track = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
+    let thumb = RowListScrollbar()
+    track.addSubview(thumb)
+    var hitsThumb: Bool {
+      track.hitTest(NSPoint(x: thumb.frame.midX, y: thumb.frame.midY)) === thumb
+    }
+
+    thumb.reflect(.init(position: 40, total: 1000, visible: 100))
+    XCTAssertFalse(hitsThumb, "先頭以外での初回表示")
+    thumb.reflect(.init(position: 40, total: 1200, visible: 100))
+    XCTAssertFalse(hitsThumb, "全体の長さだけが変化")
+    thumb.reflect(.init(position: 40, total: 1200, visible: 200))
+    XCTAssertFalse(hitsThumb, "見えている長さだけが変化")
+    thumb.reflect(.init(position: 60, total: 1200, visible: 200))
+    XCTAssertTrue(hitsThumb, "位置の変化でつまみが操作可能")
+  }
+}
