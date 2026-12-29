@@ -128,6 +128,21 @@ final class TerminalHostLinkTests: OrbeTestCase {
     XCTAssertEqual(losses, 0)
   }
 
+  func testAHostWhoseSocketIsGoneIsStoppedOverTheConnectionAwaitingItsAnswer() throws {
+    let host = try FakeTerminalHost()
+    addTeardownBlock { host.stop() }
+    host.answersList = false
+    let link = TerminalHostLink(host.paths) { _ throws(Failure) in throw .notBundled }
+    let connecting = Task { @MainActor in try await link.connect() }
+    pumpMain(until: { host.requests == [.listTerminals] }, "前提: 一覧を待っている")
+    unlink(host.paths.socket)
+
+    try HarnessTestSupport.awaitResult { await link.stopHost() }
+
+    XCTAssertTrue(host.requests.contains(.stopHost), "応答しない端末ホストを残している")
+    _ = try HarnessTestSupport.awaitResult { await connecting.result }
+  }
+
   func testAHostThatClosesBeforeGreetingIsNotTakenAsConnected() throws {
     let paths = paths
     let listener = try UnixSocket.listen(at: paths.socket)

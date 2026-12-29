@@ -36,6 +36,7 @@ final class TerminalHostLink {
   private let swapLimit: Duration
   private let launch: Launch
   private var connection: HostConnection?
+  private var awaitedConnection: HostConnection?
   private var connecting: Task<[RunningTerminal], any Error>?
   private var stopping: Task<Void, Never>?
   private var launchedHost: LaunchedHost?
@@ -83,13 +84,15 @@ final class TerminalHostLink {
 
   func stopHost() async {
     if stopping == nil {
+      // つなぐ処理をやめると、応答を待っている接続は閉じる。ソケットのファイルが消えていると、もうつなげない。
+      let current = connection ?? awaitedConnection
       connecting?.cancel()
-      let connection = connection
-      self.connection = nil
+      connection = nil
       stopping = Task {
         defer { stopping = nil }
         _ = await connecting?.result
-        if let connection = connection ?? HostConnection(to: paths.socket) {
+        let isOpen = current?.isClosed == false
+        if let connection = isOpen ? current : HostConnection(to: paths.socket) {
           await stopHost(on: connection)
         } else {
           await killLaunchedHost()
@@ -129,7 +132,10 @@ final class TerminalHostLink {
   }
 
   private func establish() async throws -> [RunningTerminal] {
-    defer { endResponseLimit() }
+    defer {
+      endResponseLimit()
+      awaitedConnection = nil
+    }
     if let connection, let terminals = try await runningTerminals(on: connection) {
       return terminals
     }
@@ -176,6 +182,7 @@ final class TerminalHostLink {
   private func reachHost(launches: inout Int) async throws -> HostConnection {
     while true {
       if let connection = HostConnection(to: paths.socket) {
+        awaitedConnection = connection
         startResponseLimit(answerLimit)
         await connection.wait(for: \.hasGreeted)
         if connection.hasGreeted, !connection.isClosed, !Task.isCancelled {
