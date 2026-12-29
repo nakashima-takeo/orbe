@@ -17,7 +17,7 @@ updated: 2026-12-29
 - `opened` … タブが resume できる同一性を**得た瞬間**。新規起動なら hook の初回報告で session_id が付いた時、休眠チケットの起床なら resume を実行した時、`/clear` 等で session_id が切り替わった後の新 id。
 - `closed` … その同一性が**終わった時**。終わり方（`origin`）は 5 値。
   - `agent` — エージェント自身が終えた。hook の `clear` 報告、または同一タブ内での session_id の切替（旧 id に `closed(agent)`、新 id に `opened`）。hook が終了理由を渡す CLI では `reason`（claude の SessionEnd が渡す `clear` / `logout` / `prompt_input_exit` / `other` 等）を添える。
-  - `gesture` / `process` / `controlAPI` — 同一性を持ったままタブが外れた。人のジェスチャ（⌘W・タブ行の中クリック・workspace パレットからの workspace 削除）／プロセス終了（シェル exit・kill・クラッシュ）／制御 API（`close_tab`・`remove_workspace`）。休眠チケットのまま外れた場合も同じ。
+  - `gesture` / `process` / `controlAPI` — 同一性を持ったままタブが外れた。人のジェスチャ（⌘W・タブ行の中クリック・workspace パレットからの workspace 削除）／プロセス終了（シェル exit・kill・クラッシュ）／制御 API（`close_tab`・`remove_workspace`）。休眠チケットのまま外れた場合も同じ。`process` は、シェルが終わってタブが[残ったとき](../terminal/core.md#ライフサイクル)と、端末の[起動に失敗した](../terminal/core.md#端末の状態)ときにも付く。タブは会話を持たなくなるので、後で閉じても行は増えない。
   - `unresolved` — 休眠チケットの起床で resume を組み立てられず（未対応の CLI 名、または CLI 未検出かつカスタム起動コマンド未設定）、Orbe が素のシェルとして起こした。
 - `closed` だけが `title`（閉じた時点のタブ表示名。[chrome](../chrome/chrome.md) のタブバーと同じ導出）を持つ。人がセッションを見分ける手掛かりは閉じた時点の名前であり、`opened` の時点は既定名しか無いため。タイトルは同一性の属性ではなく閉じた時点の写しで、途中の変更履歴は持たない。
 
@@ -27,7 +27,7 @@ updated: 2026-12-29
 
 ## どこで決め、どこで書くか
 
-同一性の遷移を起こせるのは**タブだけ**。hook 報告の適用・休眠チケットの起床・store から外れる、の 3 つの入口で、タブが「何が始まり／終わったか（同一性・origin・reason・時刻）」を決めて上位へ通知する。タブが store から外れる経路——⌘W・プロセス死・`close_tab`・workspace 削除——はすべて store の 1 つの口を通り、その口が**配列から外す前に**タブへ origin を告げる。workspace 削除に固有の記録処理は無く、削除の経路が gesture / controlAPI を名乗って同じ口を通る。
+同一性の遷移を起こせるのは**タブだけ**。hook 報告の適用・休眠チケットの起床・シェルが無いままタブが残る（終了と起動の失敗）・store から外れる、の 4 つの入口で、タブが「何が始まり／終わったか（同一性・origin・reason・時刻）」を決めて上位へ通知する。タブが store から外れる経路——⌘W・プロセス死・`close_tab`・workspace 削除——はすべて store の 1 つの口を通り、その口が**配列から外す前に**タブへ origin を告げる。workspace 削除に固有の記録処理は無く、削除の経路が gesture / controlAPI を名乗って同じ口を通る。
 
 記録——所属 workspace の名前と rootPath・cwd・タイトルの付与とファイル追記——は window 側が担う。タブは上位（workspace）を知らない一方向参照を守るため。
 
