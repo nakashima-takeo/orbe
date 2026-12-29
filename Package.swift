@@ -28,8 +28,8 @@ let package = Package(
     .binaryTarget(
       name: "GhosttyKit",
       url:
-        "https://github.com/nakashima-takeo/ghostty/releases/download/ghosttykit-dd71464e9fe12aecd65c2237849f2766347bb382/GhosttyKit.zip",
-      checksum: "7f6aa8a20ca38da912a5996682203f7296c850c729b7083c3e6d2af963392b78"
+        "https://github.com/nakashima-takeo/ghostty/releases/download/ghosttykit-38e627cd578762caf583c6bb166c7e010369ec09/GhosttyKit.zip",
+      checksum: "113e7d2e5d3a897c8d0478e1bb9da3c1994220eb0d119e8f2ae733528970c28b"
     ),
     .target(
       name: "OrbePaths",
