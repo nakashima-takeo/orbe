@@ -51,6 +51,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   private var kept: Data?
   private var isKeptSent = false
   private var isShellAtPrompt = false
+  private var hasExited = false
 
   deinit { closeSocket() }
 
@@ -108,6 +109,9 @@ final class HostTerminalConnection: @unchecked Sendable {
   }
 
   var isAtPrompt: Bool { lock.withLock { isShellAtPrompt } }
+
+  // 最後の画面が届くのを待たずに、終了が届いた時点で true になる。
+  var hasShellEnded: Bool { lock.withLock { hasExited } }
 
   // 溜めた操作は、次に起動を頼む接続へ送るために残す。
   // 起動の応答は、main に届く前に溜めた操作を送り出す。その後は、頼み直すとコマンドを 2 度実行する。
@@ -180,7 +184,10 @@ final class HostTerminalConnection: @unchecked Sendable {
     hasEnded = false
     textReaders = []
     receiveQueue.async { [self] in
-      lock.withLock { awaitsScreen = onScreenMessage != nil }
+      lock.withLock {
+        awaitsScreen = onScreenMessage != nil
+        hasExited = false
+      }
       received = Received()
     }
     socket.begin(
@@ -271,6 +278,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     case .screenEnd: lock.withLock { awaitsScreen = false }
     case .exited(let exit):
       received.unshownExit = exit
+      lock.withLock { hasExited = true }
       if !isAwaitingScreen { finish(with: exit, in: attempt) }
       return
     case .atPrompt(let isAtPrompt): lock.withLock { isShellAtPrompt = isAtPrompt }
@@ -315,7 +323,9 @@ final class HostTerminalConnection: @unchecked Sendable {
       if isCurrent(attempt) { onClose?() }
     }
   }
+}
 
+extension HostTerminalConnection {
   private func finish(with exit: ShellExit, in attempt: Int) {
     if let onScreenMessage {
       received.unshownExit = nil

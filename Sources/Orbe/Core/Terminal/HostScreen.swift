@@ -25,7 +25,6 @@ final class HostScreen {
   private var size: TerminalSize?
   private var hasResizedSinceRequest = false
   private var acceptsInput = true
-  private var hasEnded = false
   private var onInputEnd: (() -> Void)?
 
   init(_ connection: HostTerminalConnection, staysOpenAfterExit: Bool) {
@@ -38,9 +37,6 @@ final class HostScreen {
     lock.withLock { self.awaitsSize = awaitsSize }
     connection.startScreen { [self] in receive($0) }
   }
-
-  // surface が終了を知るより前に true になる。
-  var hasShellEnded: Bool { lock.withLock { hasEnded } }
 
   func setArguments(_ arguments: [[UInt8]]) { lock.withLock { self.arguments = arguments } }
   func setAcceptsInput(_ accepts: Bool) { lock.withLock { acceptsInput = accepts } }
@@ -184,7 +180,6 @@ final class HostScreen {
 
   private func finish(_ surface: ghostty_surface_t, with exit: ShellExit) {
     snapshot = []
-    lock.withLock { hasEnded = true }
     let copies = lock.withLock { arguments }.map { argument in
       (argument + [0]).withUnsafeBytes { strdup($0.bindMemory(to: CChar.self).baseAddress!) }
     }

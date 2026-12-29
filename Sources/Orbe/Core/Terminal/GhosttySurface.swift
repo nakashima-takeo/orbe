@@ -108,7 +108,7 @@ final class GhosttySurface {
   private func releaseHeldInputs() {
     let held = heldInputs
     heldInputs = []
-    if inputHandling == .pass, !screen.hasShellEnded { held.forEach(pass) }
+    if inputHandling == .pass, !screen.connection.hasShellEnded { held.forEach(pass) }
   }
 
   private func pass(_ input: Input) {

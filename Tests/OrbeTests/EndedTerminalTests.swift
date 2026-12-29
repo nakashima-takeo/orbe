@@ -61,6 +61,7 @@ final class EndedTerminalTests: OrbeTestCase {
     defer { connection.close() }
     let shown = LockedBox<[String]>([])
     let hasRequestedAgain = LockedBox(false)
+    let hadEndedAtTheScreen = LockedBox(false)
     connection.startScreen { message in
       switch message {
       case .attached: connection.requestScreen(size: nil)
@@ -69,6 +70,7 @@ final class EndedTerminalTests: OrbeTestCase {
       case .screenEnd where !hasRequestedAgain.get():
         hasRequestedAgain.set(true)
         connection.requestScreen(size: nil, as: .vt)
+      case .screenEnd: hadEndedAtTheScreen.set(connection.hasShellEnded)
       case .exited: shown.mutate { $0.append("終了") }
       default: break
       }
@@ -89,6 +91,7 @@ final class EndedTerminalTests: OrbeTestCase {
 
     pumpMain(until: { shown.get().count == 3 }, "届いたもの: \(shown.get())")
     XCTAssertEqual(shown.get(), ["最初", "求め直し", "終了"])
+    XCTAssertTrue(hadEndedAtTheScreen.get(), "画面が戻った時点で、シェルが終わったことが分からない")
   }
 
   private func terminals(on host: ScreenRequestCountingHost) throws -> HostTerminals {
