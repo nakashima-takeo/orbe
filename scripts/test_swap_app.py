@@ -381,6 +381,21 @@ class SwapTests(unittest.TestCase):
         self.assertEqual(int(caller.read_text()), front.pid, "実行元が終わった後も、新しい .app を読んでいる")
         self.assert_replaced()
 
+    def test_interrupt_while_copying_leaves_no_copy(self) -> None:
+        tools = self.state_dir / "tools"
+        tools.mkdir()
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(number.name):
+                (tools / "cp").write_text(f'#!/bin/sh\n/bin/cp "$@"\nkill -{number.value} $PPID\n')
+                (tools / "cp").chmod(0o755)
+
+                with mock.patch.dict(os.environ, {"PATH": f"{tools}:{os.environ['PATH']}"}):
+                    front = self.start()
+
+                self.finish(front)
+                self.assertEqual(front.returncode, -number)
+                self.assert_untouched()
+
     def test_swap_continues_after_caller_is_killed(self) -> None:
         orbe = self.run_orbe()
         front = self.start()

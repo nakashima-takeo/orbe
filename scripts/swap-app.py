@@ -25,6 +25,7 @@ POLL_SEC = 0.1
 RENAME_SWAP = 2
 METHOD_NOT_FOUND = -32601
 SUCCEEDED = b"1"
+INTERRUPTS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 libc = ctypes.CDLL(None, use_errno=True)
 
@@ -211,15 +212,19 @@ def run(new_app, target, state_dir, log):
     preparing = f"==> 準備: {new_app}\n"
     os.write(log, preparing.encode())
     print(preparing, end="", flush=True)
+    # コピーの途中で終わると、作りかけを消せない。切り離しが済む前の中断は、入れ替えの側にも届く。
+    signal.pthread_sigmask(signal.SIG_BLOCK, INTERRUPTS)
     # 実行元は、この処理が終わると new_app を消すことがある。切り離した後は読まない。
     staged = stage(new_app, target)
+    if not signal.sigpending().isdisjoint(INTERRUPTS):
+        shutil.rmtree(staged)
+        # 保留していた中断が届き、ここで終わる。
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, INTERRUPTS)
     reader = os.open(log_path(state_dir), os.O_RDONLY)
     os.lseek(reader, 0, os.SEEK_END)
-    # 切り離しが済む前の ⌃C は、入れ替えの側にも届く。
-    interrupt = signal.signal(signal.SIGINT, signal.SIG_IGN)
     done = detach(lambda: swap(staged, target, state_dir), log)
     try:
-        signal.signal(signal.SIGINT, interrupt)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, INTERRUPTS)
         succeeded = follow(done, reader)
     except KeyboardInterrupt:
         sys.exit(f"表示を止めました。入れ替えは続いています。経過は {log_path(state_dir)} にあります。")
