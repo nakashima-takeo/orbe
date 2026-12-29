@@ -7,15 +7,15 @@ import XCTest
 @testable import Orbe
 
 final class WindowControllerReconnectTests: OrbeTestCase {
-  private let (front, back) = (UUID(), UUID())
-  private var tabTerminals = TabTerminalsFake()
+  let (front, back) = (UUID(), UUID())
+  private(set) var tabTerminals = TabTerminalsFake()
 
   override func tearDown() {
     tabTerminals = TabTerminalsFake()
     super.tearDown()
   }
 
-  private func open(
+  func open(
     _ frontTabs: [TabState], back backTabs: [TabState] = [], terminals: HostTerminals? = nil
   ) throws -> WindowController {
     let file = WorkspacesFile(
@@ -30,12 +30,12 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     return WindowController(window: OrbeWindowFake(), terminals: terminals ?? tabTerminals)
   }
 
-  private func running(_ id: Int, kept: KeptTab? = nil) throws -> RunningTerminal {
+  func running(_ id: Int, kept: KeptTab? = nil) throws -> RunningTerminal {
     let kept = try (kept ?? KeptTab(tabId: id, workspaceId: front)).encoded()
     return RunningTerminal(id: TerminalID(id), title: nil, workingDirectory: "/tmp", kept: kept)
   }
 
-  private func terminal(_ tabId: Int) -> TabTerminalFake? {
+  func terminal(_ tabId: Int) -> TabTerminalFake? {
     tabTerminals.made.last { $0.tabId == tabId }
   }
 
@@ -207,21 +207,6 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     tabTerminals.finishListing([try running(1)])
 
     XCTAssertEqual(wc.controlResolveTab(1)?.terminalBody?.agentSlot, AgentSlot.none)
-  }
-
-  func testATerminalWhoseNumberIsTakenByHomeMovesToANewNumber() throws {
-    let wc = try open([.terminal(cwd: "/tmp", id: 1)])
-    let home = try XCTUnwrap(wc.store.home?.tab.id)
-    let latest = home + 100
-
-    tabTerminals.finishListing([
-      try running(home, kept: KeptTab(tabId: home, workspaceId: back)), try running(latest),
-    ])
-
-    let moved = try XCTUnwrap(wc.regularWorkspaces[1].tabs.first)
-    XCTAssertGreaterThan(moved.id, latest, "動いている端末の番号を、もう一度使っている")
-    XCTAssertEqual(terminal(moved.id)?.reconnections.map(\.id), [TerminalID(home)])
-    XCTAssertEqual(KeptTab(terminal(moved.id)?.kept).tabId, moved.id)
   }
 
   func testTerminalsKeptWithTheSameNumberReturnToSeparateTabs() throws {

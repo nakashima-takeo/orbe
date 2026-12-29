@@ -3,7 +3,9 @@ import OrbeSessionLog
 import OrbeTerminalWire
 
 final class TerminalTabBody {
-  let tabId: Int
+  private(set) var tabId: Int
+  // この番号のシェルが、端末ホストで動いているかもしれない。
+  var mayHaveShell = false
   let openedByJob: Bool
   private(set) var terminal: any TabTerminal
   private(set) var face: SurfaceScrollView?
@@ -89,13 +91,26 @@ final class TerminalTabBody {
     unshownFace = face
   }
 
-  func returnToDormant(with replacement: any TabTerminal) -> any TabTerminal {
-    let ended = terminal
-    ended.onEvent = nil
-    ended.onStatusChange = nil
+  func renumber(_ id: Int, with replacement: any TabTerminal) -> any TabTerminal {
+    let hadFace = face != nil
+    let replaced = replaceTerminal(with: replacement)
+    tabId = id
+    if hadFace { makeFace() }
+    return replaced
+  }
+
+  private func replaceTerminal(with replacement: any TabTerminal) -> any TabTerminal {
+    let replaced = terminal
+    replaced.onEvent = nil
+    replaced.onStatusChange = nil
     terminal = replacement
     wireTerminal()
     (face, unshownFace) = (nil, nil)
+    return replaced
+  }
+
+  func returnToDormant(with replacement: any TabTerminal) -> any TabTerminal {
+    let ended = replaceTerminal(with: replacement)
     launch = TerminalLaunch(cwd: cwd)
     reportedCwd = nil
     title = ""
@@ -136,6 +151,7 @@ final class TerminalTabBody {
   }
 
   func materialize() {
+    mayHaveShell = true
     if case .dormant(let session) = agentSlot {
       let identity = agentSlot.identity
       if let spawn = resumeSpawn?(session) {
@@ -155,6 +171,7 @@ final class TerminalTabBody {
   }
 
   func reconnect(to running: RunningTerminal, agent: AgentSlot) {
+    mayHaveShell = true
     agentSlot = agent
     receive(.title(running.title ?? ""))
     receive(.pwd(running.workingDirectory))

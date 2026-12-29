@@ -71,11 +71,11 @@ extension WindowController {
     guard !isTerminatingHarness else { return }
     let listed = running.map { (terminal: $0, kept: KeptTab($0.kept)) }
     tabIds.skip(past: listed.map(\.terminal.id.rawValue) + listed.compactMap(\.kept.tabId))
-    let selected = current.selectedTab
+    let selectedId = current.selectedTab?.id
     for (terminal, kept) in listed { reconnect(to: terminal, keptAs: kept) }
     closedBeforeConnecting = []
     startWaitingTabs()
-    if current.selectedTab === selected {
+    if current.selectedTab?.id == selectedId {
       refreshChrome()
       scheduleHiddenMounts(for: current)
     } else {
@@ -108,7 +108,9 @@ extension WindowController {
 
   func closeTerminals(of tabs: [WorkspaceTab]) {
     for body in tabs.compactMap(\.terminalBody) {
-      if !terminals.canStartTerminals { closedBeforeConnecting.insert(body.tabId) }
+      if body.mayHaveShell, !terminals.canStartTerminals {
+        closedBeforeConnecting.insert(body.tabId)
+      }
       body.terminal.close()
     }
   }
@@ -117,16 +119,25 @@ extension WindowController {
     let id = kept.tabId ?? running.id.rawValue
     if closedBeforeConnecting.contains(id) { return stop(running, id: id) }
     let holder = store.allTabs().map(\.tab).first { $0.id == id }
+    let mayHaveShell = holder?.terminalBody?.mayHaveShell ?? false
     let tab: WorkspaceTab
-    if let holder, holder.isTerminal, !holder.activated {
+    if let holder, mayHaveShell, !holder.activated {
       tab = holder
     } else {
-      let isFree = holder == nil && TabIdSequence.validIds.contains(id)
+      if let holder, !mayHaveShell { renumber(holder) }
+      let isFree = !mayHaveShell && TabIdSequence.validIds.contains(id)
       tab = addTab(for: running, keptAs: kept, id: isFree ? id : tabIds.next())
     }
     tab.reconnect(to: running, agent: kept.agentSlot)
     keep(tab)
     scheduleSave()
+  }
+
+  private func renumber(_ tab: WorkspaceTab) {
+    let id = tabIds.next()
+    let replaced = tab.renumber(id, with: tab.isTerminal ? terminals.makeTerminal(for: id) : nil)
+    reconcileTabFaces()
+    replaced?.close()
   }
 
   private func stop(_ running: RunningTerminal, id: Int) {
