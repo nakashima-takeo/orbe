@@ -71,19 +71,20 @@ final class SurfaceScrollView: NSView {
   }
 
   private func syncStatusFront() {
-    guard let window else { return }
-    let focused = window.firstResponder as? NSView
+    let focused = window?.firstResponder as? NSView
     let previous = statusFront
     if let notice {
-      let front = statusFront ?? makeStatusFront(notice)
-      front.rootView.notice = notice
-      statusFront = front
+      if let statusFront {
+        statusFront.rootView.notice = notice
+      } else if window != nil {
+        statusFront = makeStatusFront(notice)
+      }
     } else {
       statusFront?.removeFromSuperview()
       statusFront = nil
     }
     scrollView.alphaValue = notice == nil ? 1 : 0
-    guard let focused else { return }
+    guard let window, let focused else { return }
     let target = focusTarget
     let left: NSView? = target === surfaceView ? previous : self
     if let left, focused.isDescendant(of: left) { window.makeFirstResponder(target) }
