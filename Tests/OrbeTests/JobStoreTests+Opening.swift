@@ -64,7 +64,8 @@ extension JobStoreTests {
     migrated.close()
     XCTAssertEqual(try openStore().jobs().map(\.definition), [.success(updated)])
     let db = try SQLiteDatabase(url: jobsFolder().appendingPathComponent("db.sqlite"))
-    XCTAssertEqual(try db.select("PRAGMA user_version", []) { $0.int(at: 0) }, [2])
+    let written = try XCTUnwrap(db.select("PRAGMA user_version", []) { $0.int(at: 0) }.first)
+    XCTAssertGreaterThan(written, 1, "effort を読めない版の Orbe には開かせない")
   }
 
   func testAnUnreadableDefinitionAffectsOnlyItselfAndCanBeReplaced() throws {
