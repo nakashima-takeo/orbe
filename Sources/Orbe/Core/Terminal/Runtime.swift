@@ -52,7 +52,10 @@ final class Ghostty {
       let wantsText = (0..<mimesLen).contains { i in
         mimes?[i].map { strcmp($0, "text/plain") == 0 } ?? false
       }
-      let text = Ghostty.pasteboard.string(forType: .string)
+      let text =
+        if let held = HeldClipboard.current { held.text } else {
+          Ghostty.pasteboard.string(forType: .string)
+        }
       guard (wantsText && text != nil) || list else { return GHOSTTY_CLIPBOARD_READ_UNAVAILABLE }
       Ghostty.completeClipboardRead(
         surface, state: state, text: wantsText ? text : nil, listsText: list && text != nil)
@@ -145,6 +148,7 @@ final class Ghostty {
       else { continue }
       pasteboard.clearContents()
       pasteboard.setString(text, forType: .string)
+      HeldClipboard.current?.text = text
       return
     }
   }

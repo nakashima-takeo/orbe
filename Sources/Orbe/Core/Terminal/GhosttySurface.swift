@@ -15,12 +15,17 @@ final class GhosttySurface {
     case binding(String)
   }
 
+  private struct HeldInput {
+    let input: Input
+    let clipboard: HeldClipboard?
+  }
+
   private(set) var ptr: ghostty_surface_t?
   let view: SurfaceView
   private let screen: HostScreen
   private(set) var isHandlingInput = false
   private(set) var isVisible = false
-  private var heldInputs: [Input] = []
+  private var heldInputs: [HeldInput] = []
   var inputHandling = InputHandling.pass {
     didSet { if inputHandling != .hold { releaseHeldInputs() } }
   }
@@ -101,17 +106,33 @@ final class GhosttySurface {
   // 打鍵と貼り付けの変換は端末の状態で変わるので、画面が戻るまでは変換する前の形で待たせる。
   private func accept(_ input: Input) {
     switch inputHandling {
-    case .hold: heldInputs.append(input)
+    case .hold: heldInputs.append(HeldInput(input: input, clipboard: clipboardToHold(for: input)))
     case .pass: pass(input)
     case .discard: break
     }
+  }
+
+  // どの操作になるかは、渡すまで分からない。クリップボードを読むことがあるのは、キー割り当てに当たるキーと、
+  // その後のキー。キー割り当ては、後に続くキーの割り当ても変える。
+  private func clipboardToHold(for input: Input) -> HeldClipboard? {
+    let last = heldInputs.last?.clipboard
+    guard case .key(let key, let action, let composing) = input, action != GHOSTTY_ACTION_RELEASE,
+      last != nil || isBinding(key, action: action, composing: composing)
+    else { return last }
+    if let last, last.isUpToDate { return last }
+    return HeldClipboard()
   }
 
   // シェルが終わった surface は、キーを受けると閉じるよう求める。待たせている間に終わったら捨てる。
   private func releaseHeldInputs() {
     let held = heldInputs
     heldInputs = []
-    if inputHandling == .pass, !screen.connection.hasShellEnded { held.forEach(pass) }
+    guard inputHandling == .pass, !screen.connection.hasShellEnded else { return }
+    defer { HeldClipboard.current = nil }
+    for held in held {
+      HeldClipboard.current = held.clipboard
+      pass(held.input)
+    }
   }
 
   private func pass(_ input: Input) {
@@ -122,16 +143,26 @@ final class GhosttySurface {
     case .text(let text):
       text.withCString { ghostty_surface_text(ptr, $0, UInt(text.utf8.count)) }
     case .key(let key, let action, let composing):
-      pass(key, action: action, composing: composing, to: ptr)
+      withKey(key, action: action, composing: composing) { _ = ghostty_surface_key(ptr, $0) }
     case .binding(let action):
       action.withCString { _ = ghostty_surface_binding_action(ptr, $0, UInt(action.utf8.count)) }
     }
   }
 
-  private func pass(
+  private func isBinding(
+    _ input: SurfaceKeyInput, action: ghostty_input_action_e, composing: Bool
+  ) -> Bool {
+    guard let ptr else { return false }
+    var flags = ghostty_binding_flags_e(0)
+    return withKey(input, action: action, composing: composing) {
+      ghostty_surface_key_is_binding(ptr, $0, &flags)
+    }
+  }
+
+  private func withKey<Result>(
     _ input: SurfaceKeyInput, action: ghostty_input_action_e, composing: Bool,
-    to ptr: ghostty_surface_t
-  ) {
+    _ body: (ghostty_input_key_s) -> Result
+  ) -> Result {
     var key = ghostty_input_key_s()
     key.action = action
     key.mods = input.mods
@@ -139,14 +170,10 @@ final class GhosttySurface {
     key.keycode = input.keycode
     key.unshifted_codepoint = input.unshiftedCodepoint
     key.composing = composing
-    if let text = input.text, SurfaceKeyInput.textCarriesToKey(text) {
-      text.withCString { tptr in
-        key.text = tptr
-        _ = ghostty_surface_key(ptr, key)
-      }
-    } else {
-      key.text = nil
-      _ = ghostty_surface_key(ptr, key)
+    guard let text = input.text, SurfaceKeyInput.textCarriesToKey(text) else { return body(key) }
+    return text.withCString {
+      key.text = $0
+      return body(key)
     }
   }
 

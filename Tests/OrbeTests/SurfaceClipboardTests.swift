@@ -112,6 +112,45 @@ final class SurfaceClipboardTests: OrbeTestCase {
     XCTAssertEqual(dump.next(), TtyDumpTab.hex("a"))
   }
 
+  func testAHeldPasteUsesTheClipboardOfWhenItsKeyWasPressed() throws {
+    try useUserConfig("keybind = ctrl+a>x=paste_from_clipboard\n")
+    let prefix = PhysicalKey(
+      keyCode: kVK_ANSI_A, characters: "\u{1}", unmodified: "a", modifiers: .control)
+    let x = PhysicalKey(keyCode: kVK_ANSI_X, characters: "x", unmodified: "x", modifiers: [])
+    for (name, start, paste) in [("⌘V", nil, Self.commandV), ("続けて押すキー", prefix, x)] {
+      let dump = try dump(.paste)
+      let view = try XCTUnwrap(dump.tab.surface)
+      setClipboard("before")
+
+      view.surface?.inputHandling = .hold
+      PhysicalKey.a.type(into: view)
+      start?.type(into: view)
+      setClipboard("1\n2")
+      paste.type(into: view)
+      PhysicalKey.a.type(into: view)
+      setClipboard("after")
+      view.surface?.inputHandling = .pass
+      Self.commandV.type(into: view)
+
+      let expected = TtyDumpTab.hex(
+        "a\u{1b}[200~1\n2\u{1b}[201~a\u{1b}[200~after\u{1b}[201~")
+      XCTAssertEqual(dump.next(bytes: expected.count / 2), expected, name)
+    }
+  }
+
+  func testAHeldPasteAfterAHeldCopyPastesTheCopiedText() throws {
+    let dump = try dump(.legacy)
+    let view = try XCTUnwrap(dump.tab.surface)
+    setClipboard("before copy")
+
+    view.surface?.inputHandling = .hold
+    Self.commandA.type(into: view)
+    Self.commandV.type(into: view)
+    view.surface?.inputHandling = .pass
+
+    XCTAssertEqual(dump.next(), TtyDumpTab.hex("READY"))
+  }
+
   func testCommandShiftVPastesClipboardText() throws {
     let dump = try dump(.legacy)
     setClipboard("selection paste")
