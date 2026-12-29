@@ -1,7 +1,7 @@
 ---
 title: テスト基盤の導入メモ
 description: 新テストアーキテクチャの実現手段・ツール選定・本番および既存テスト改修の要点と落とし穴
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # テスト基盤の導入メモ
@@ -121,7 +121,7 @@ updated: 2026-12-28
   - ジョブ構成（`lint-format` は `ubuntu-24.04`、ほかは `macos-26`）:
     - PR 必須: `lint-format` / `fast-tests`（独立ライブラリ群・ユニット・永続化・制御プロトコル契約・ヘッドレス UI） / `integration-tests`（厳選した実プロセス・実 git・実 PTY・オフスクリーン Metal 描画）。
     - `main` push / 夜間定期: 上記に加え `artifacts`（`build-app.sh` ＋ `.app` 静的検査）/ `long-fuzz`（長時間ファズ）/ `isolation-verify`（`verify-test-isolation.sh`）。
-  - キャッシュとビルド最適化（導入済み）: `build-test` では `actions/cache@v6` を 2 ステップに分け、`~/Library/Caches/org.swift.swiftpm/repositories` を `hashFiles('Package.resolved')` キー（`restore-keys` あり）で、`~/Library/Caches/org.swift.swiftpm/artifacts` を `hashFiles('Package.resolved', 'Package.swift')` キー（`restore-keys` なし、旧バイナリの単調蓄積を防止）で保持し、`swift build --build-tests --disable-index-store --only-use-versions-from-resolved-file` でインデックス生成とリモート探索を抑止する。テストステップは単一 `macos-26` ランナー内で `scripts/ci-test.sh`（実体 `scripts/ci-test-runner.py`）が `(bundle, target)` 分離の動的チャンクを既定 2 並列の `xctest` で実行し、`lint-format`（`ubuntu-24.04`）では `scripts/test_*.py` の単体テストを毎回実行する。
+  - キャッシュとビルド最適化（導入済み）: `build-test` では `actions/cache@v6` を 2 ステップに分け、`~/Library/Caches/org.swift.swiftpm/repositories` を `hashFiles('Package.resolved')` キー（`restore-keys` あり）で、`~/Library/Caches/org.swift.swiftpm/artifacts` を `hashFiles('Package.resolved', 'Package.swift')` キー（`restore-keys` なし、旧バイナリの単調蓄積を防止）で保持し、`swift build --build-tests --disable-index-store --only-use-versions-from-resolved-file` でインデックス生成とリモート探索を抑止する。テストステップは単一 `macos-26` ランナー内で `scripts/ci-test.sh`（実体 `scripts/ci-test-runner.py`）が `(bundle, target)` 分離の動的チャンクを既定 2 並列の `xctest` で実行し、`lint-format`（`ubuntu-24.04`）では `scripts/test_*.py` の単体テストを毎回実行する。そのうち `test_swap_app.py` は、入れ替えのテストが macOS でしか動かないので、`build-test` でも実行する。
   - XCTest の所要時間は、`scripts/ci-test.sh` が連結した `swift-test.log` と `wall_seconds` 出力を `scripts/test-timing.py --wall-seconds` へ渡して集計し、実経過時間とチャンク延べ実時間を併記してジョブの要約に出す（テストログ未生成時は集計をスキップする）。Swift Testing を導入したターゲットは、`--event-stream-output-path` で結果を出力する。遅いテストの上位を見て、再肥大化を防ぐ。
 
 ## 落とし穴
