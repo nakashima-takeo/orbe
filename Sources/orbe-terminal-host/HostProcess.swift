@@ -10,17 +10,15 @@ import OrbeTerminalHost
 final class HostProcess: NSObject {
   private let paths: TerminalHostPaths
   private let executable: String?
-  private let handover: Int32?
   private var lifetime: HostLifetime?
   private var terminationSignal: DispatchSourceSignal?
 
-  init(_ paths: TerminalHostPaths, executable: String?, handover: Int32?) {
+  init(_ paths: TerminalHostPaths, executable: String?) {
     self.paths = paths
     self.executable = executable
-    self.handover = handover
   }
 
-  func run() -> Never {
+  func run(resuming handover: Int32?) -> Never {
     receiveQuitRequests()
     if let handover { resume(from: handover) } else { start() }
     CFRunLoopRun()
@@ -88,7 +86,7 @@ final class HostProcess: NSObject {
   private func quitRequested() {
     if let lifetime {
       lifetime.quitRequested()
-    } else if handover == nil {
+    } else {
       exit(0)
     }
   }

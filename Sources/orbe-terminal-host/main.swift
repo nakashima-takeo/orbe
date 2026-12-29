@@ -18,5 +18,5 @@ case .check(let file, let report): HandoverCheck.run(handover: file, report: rep
 }
 
 OpenFileLimit.raise()
-let host = HostProcess(launch.paths, executable: executable, handover: handover)
-host.run()
+let host = HostProcess(launch.paths, executable: executable)
+host.run(resuming: handover)

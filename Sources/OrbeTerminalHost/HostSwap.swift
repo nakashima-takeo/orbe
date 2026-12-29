@@ -1,7 +1,6 @@
 import Foundation
 import OrbePaths
 import OrbeTerminalCore
-import OrbeTerminalWire
 
 // 端末を動かしたまま、このプロセスの中身を、別の版の実行ファイルに入れ替える。
 struct HostSwap {
