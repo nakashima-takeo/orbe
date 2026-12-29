@@ -75,6 +75,11 @@ struct HarnessDiffBlockView: View {
       HarnessSearchableText(string: displayPath)
         .foregroundStyle(Color.theme.textMuted)
         .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .harnessStreamFocusAnchor()
+        .transformEnvironment(\.harnessStreamFocusScope) { scope in
+          if case .body(let id)? = scope?.logPart { scope?.logPart = .path(id) }
+        }
     }
   }
 

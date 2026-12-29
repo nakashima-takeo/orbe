@@ -54,6 +54,7 @@ class HarnessSelectableTextView: NSTextView {
   private var constrainedCache: ConstrainedSizeCache?
   private var searched: (needle: String, revision: UInt64) = ("", 0)
   var searchFragment: HarnessSearchFragmentID?
+  var streamFocusScope: HarnessStreamFocusScope?
 
   init() {
     let storage = NSTextStorage()
@@ -338,6 +339,14 @@ class HarnessSelectableTextView: NSTextView {
 }
 
 extension HarnessSelectableTextView {
+  func applyStreamContext(
+    from environment: EnvironmentValues, searchHighlight: HarnessSearchHighlight?
+  ) {
+    streamFocusScope = environment.harnessStreamFocusScope
+    searchFragment = environment.harnessSearchScope?.fragment
+    applySearchHighlight(searchHighlight)
+  }
+
   func applySearchHighlight(_ highlight: HarnessSearchHighlight?) {
     let needle = highlight?.needle ?? ""
     let isStale = searched != (needle, contentRevision)

@@ -62,6 +62,7 @@ extension HarnessFocusCoordinator {
       let view = responder as? NSView,
       view.window === hostView.window
     else { return nil }
+    if streamFocusScope(of: view, in: hostView) != nil { return .stream }
     for region in ContentRegion.allCases {
       if let anchor = anchorView(for: region), view.isDescendant(of: anchor) {
         return region
@@ -169,15 +170,15 @@ extension HarnessFocusCoordinator {
   }
 
   func evacuateOtherInStream(
+    removing removal: HarnessStreamFocusRemoval,
     in hostView: HarnessTabHostView?,
     canCompose: Bool,
     hasDockPrompt: Bool,
     showsComposerInput: Bool
   ) {
     guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
-    guard shouldEvacuateOtherResponder(window.firstResponder, in: hostView, for: .stream) else {
-      return
-    }
+    guard shouldEvacuateStreamResponder(window.firstResponder, removing: removal, in: hostView)
+    else { return }
     let target = composeFocusTargetOrHost(
       in: hostView, canCompose: canCompose, hasDockPrompt: hasDockPrompt,
       showsComposerInput: showsComposerInput)
@@ -224,6 +225,20 @@ extension HarnessFocusCoordinator {
       classifyResponder(window.firstResponder, in: hostView) != .search
     else { return }
     evacuateResponder(to: hostView, fallback: hostView, in: window)
+  }
+
+  private func shouldEvacuateStreamResponder(
+    _ responder: NSResponder?,
+    removing removal: HarnessStreamFocusRemoval,
+    in hostView: HarnessTabHostView
+  ) -> Bool {
+    guard !removal.isEmpty, classifyResponder(responder, in: hostView) == .other else {
+      return false
+    }
+    if let scope = streamFocusScope(of: responder, in: hostView) {
+      return removal.removes(scope)
+    }
+    return shouldEvacuateOtherResponder(responder, in: hostView, for: .stream)
   }
 
   private func shouldEvacuateOtherResponder(
