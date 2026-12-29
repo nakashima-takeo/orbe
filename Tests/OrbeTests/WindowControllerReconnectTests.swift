@@ -111,6 +111,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
       TerminalHostLink(paths) { _ throws(TerminalHostLink.ConnectFailure) in throw .notBundled }
     }
     let terminals = HostTerminals(paths, link: link, hostState: .connected)
+    leaveAtTeardown(terminals)
     let wc = try open([], terminals: terminals)
     let session = AgentSession(command: "claude", sessionId: "s-1")
     let kept = KeptTab(
@@ -122,6 +123,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     let requests = LockedBox<[ScreenMessage]>([])
     let host = FramedConnection(
       descriptor: try UnixSocket.accept(from: listener), receiveQueue: .main, sendQueue: .main)
+    defer { host.close() }
     host.begin(
       onFrame: { frame in
         if let request = ScreenMessage(frame) { requests.mutate { $0.append(request) } }

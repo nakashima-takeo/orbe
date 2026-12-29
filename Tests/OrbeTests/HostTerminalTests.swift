@@ -92,7 +92,9 @@ final class HostTerminalTests: OrbeTestCase {
       workspaces: [WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [tab])])
     try JSONEncoder().encode(file).write(to: workspacesFile())
 
-    let wc = WindowController(window: OrbeWindowFake(), terminals: terminals())
+    let terminals = terminals()
+    leaveAtTeardown(terminals)
+    let wc = WindowController(window: OrbeWindowFake(), terminals: terminals)
 
     var kept: [Data] = []
     pumpMain(

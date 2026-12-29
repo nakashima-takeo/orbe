@@ -65,6 +65,7 @@ final class WindowControllerUnavailableHostTests: OrbeTestCase {
     XCTAssertEqual(begun, 1)
 
     let host = try fakeHost()
+    leaveAtTeardown(terminals)
     wc.current.selectedTab?.terminalBody?.terminal.recover()
     pumpMain(until: { host.terminals.count == 2 }, "つながった後に、会話を再開しない")
     XCTAssertEqual(wc.sessionLog.events.map(\.kind), [.opened, .opened])
@@ -74,6 +75,7 @@ final class WindowControllerUnavailableHostTests: OrbeTestCase {
   func testConversationsStayDormantAfterTheHostCrashesAgain() throws {
     let host = try fakeHost()
     let (wc, terminals) = try open()
+    leaveAtTeardown(terminals)
     terminals.start()
     try waitUntilRunning(2, on: host, in: terminals)
     host.crash()
