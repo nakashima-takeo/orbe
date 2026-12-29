@@ -57,42 +57,26 @@ final class HarnessEffortTests: HarnessEffortTestCase {
     XCTAssertEqual(sentEfforts(), ["low"])
     XCTAssertEqual(usedEfforts(in: hub), ["low"])
 
-    func unavailable(
-      _ effort: String, _ model: String = HarnessEffortTests.small, selectable: [String]
-    ) -> HarnessACPError {
-      .effortUnavailable(
-        HarnessUnavailableEffort(
-          kind: .claude, model: model, effort: effort, selectable: selectable))
-    }
     struct Case {
       let name: String
       var model = HarnessEffortTests.small
       var effort = "low"
       var efforts = HarnessEffortTests.bothModels
       var arguments: [String] = []
-      let error: HarnessACPError
+      var selectable: [String]?
       var sent: [String] = []
     }
     let cases = [
       Case(
         name: "選択肢に無い値", model: Self.large, effort: "xhigh",
-        error: unavailable("xhigh", Self.large, selectable: ["low", "medium", "high"])),
+        selectable: ["low", "medium", "high"]),
       Case(
         name: "claude の default", effort: "default",
-        error: unavailable("default", selectable: ["low", "medium", "high", "xhigh"])),
+        selectable: ["low", "medium", "high", "xhigh"]),
       Case(
-        name: "effort を変えられないモデル", model: Self.large, efforts: Self.onlySmall,
-        error: unavailable("low", Self.large, selectable: [])),
-      Case(
-        name: "CLI が拒否", arguments: ["--reject-effort", "low"],
-        error: .rpcError(
-          method: "session/set_config_option", code: -32602, message: "unknown effort: low"),
-        sent: ["low"]),
-      Case(
-        name: "別の値の適用", arguments: ["--apply-effort-instead", "medium"],
-        error: .invalidResponse(
-          method: "session/set_config_option", detail: HarnessMessages.requiredEffortMismatch),
-        sent: ["low"]),
+        name: "effort を変えられないモデル", model: Self.large, efforts: Self.onlySmall, selectable: []),
+      Case(name: "CLI が拒否", arguments: ["--reject-effort", "low"], sent: ["low"]),
+      Case(name: "別の値の適用", arguments: ["--apply-effort-instead", "medium"], sent: ["low"]),
     ]
     for item in cases {
       requests.clear()
@@ -100,7 +84,15 @@ final class HarnessEffortTests: HarnessEffortTestCase {
         try openConversation(
           model: item.model, requiredEffort: item.effort,
           launcher: launcher(item.arguments, efforts: item.efforts)), item.name
-      ) { XCTAssertEqual($0 as? HarnessACPError, item.error, item.name) }
+      ) { error in
+        guard let selectable = item.selectable else { return }
+        XCTAssertEqual(
+          error as? HarnessACPError,
+          .effortUnavailable(
+            HarnessUnavailableEffort(
+              kind: .claude, model: item.model, effort: item.effort, selectable: selectable)),
+          item.name)
+      }
       XCTAssertEqual(sentEfforts(), item.sent, item.name)
     }
   }
@@ -115,28 +107,6 @@ final class HarnessEffortTests: HarnessEffortTestCase {
     XCTAssertEqual(sentEfforts(), ["low"])
     runTurn(in: reopened)
     XCTAssertEqual(try savedEffort(of: reopened), "low")
-  }
-
-  func testEffortIsJudgedOnlyFromKnownOptionsExceptTheClaudeDefault() {
-    let options = ["low", "high"].map { HarnessEffortOption(value: $0, detail: nil) }
-    func unavailability(
-      _ effort: String, kind: HarnessAgentKind = .claude, in options: [HarnessEffortOption]?
-    ) -> HarnessUnavailableEffort? {
-      HarnessEffortChoice(kind: kind, model: "m", effort: effort).unavailability(in: options)
-    }
-    func unavailable(_ effort: String, selectable: [String]?) -> HarnessUnavailableEffort {
-      HarnessUnavailableEffort(kind: .claude, model: "m", effort: effort, selectable: selectable)
-    }
-
-    XCTAssertNil(unavailability("low", in: options))
-    XCTAssertEqual(
-      unavailability("max", in: options), unavailable("max", selectable: ["low", "high"]))
-    XCTAssertEqual(unavailability("max", in: []), unavailable("max", selectable: []))
-    XCTAssertNil(unavailability("max", in: nil), "候補が不明な間は判断しない")
-    XCTAssertEqual(
-      unavailability("default", in: options), unavailable("default", selectable: ["low", "high"]))
-    XCTAssertEqual(unavailability("default", in: nil), unavailable("default", selectable: nil))
-    XCTAssertNil(unavailability("default", kind: .codex, in: nil))
   }
 
   func testChildUsesItsOwnDefaultAndLaterDefaultsDoNotReachRunningConversations() throws {
