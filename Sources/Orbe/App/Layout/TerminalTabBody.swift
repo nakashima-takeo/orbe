@@ -102,11 +102,9 @@ final class TerminalTabBody {
   }
 
   func renumber(_ id: Int, with replacement: any TabTerminal) -> any TabTerminal {
-    let hadFace = face != nil
-    let replaced = replaceTerminal(with: replacement)
     tabId = id
-    if hadFace { makeFace() }
-    return replaced
+    mayHaveShell = false
+    return replaceTerminal(with: replacement)
   }
 
   private func replaceTerminal(with replacement: any TabTerminal) -> any TabTerminal {

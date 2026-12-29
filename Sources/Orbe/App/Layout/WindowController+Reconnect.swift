@@ -79,6 +79,7 @@ extension WindowController {
     let selectedId = current.selectedTab?.id
     for (terminal, kept) in listed { reconnect(to: terminal, keptAs: kept) }
     closedBeforeConnecting = []
+    renumberWaitingTabs(avoiding: Set(running.map(\.id.rawValue)))
     startWaitingTabs()
     if current.selectedTab?.id == selectedId {
       refreshChrome()
@@ -138,11 +139,20 @@ extension WindowController {
     scheduleSave()
   }
 
+  // 端末ホストは、動いている端末の番号での起動を拒否する。
+  private func renumberWaitingTabs(avoiding ids: Set<Int>) {
+    for tab in store.allTabs().map(\.tab)
+    where tab.isTerminal && !tab.activated && ids.contains(tab.id) {
+      renumber(tab)
+    }
+  }
+
   private func renumber(_ tab: WorkspaceTab) {
     let id = tabIds.next()
     let replaced = tab.renumber(id, with: tab.isTerminal ? terminals.makeTerminal(for: id) : nil)
     reconcileTabFaces()
     replaced?.close()
+    scheduleSave()
   }
 
   private func stop(_ running: RunningTerminal, id: Int) {
