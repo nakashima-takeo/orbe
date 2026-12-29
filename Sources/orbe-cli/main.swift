@@ -5,33 +5,22 @@ import OrbeJobCore
 import OrbePaths
 
 final class CommandContext {
-  private let socket: OrbePaths.ControlSocket?
-  private var usesCurrentTab = false
+  private let client = ControlClient(socket: OrbePaths.controlSocket())
   let jobWorkspaceId: UUID?
 
   init() {
-    socket = OrbePaths.controlSocket()
     jobWorkspaceId =
-      socket?.isEnclosingInstance == true
+      client.isEnclosingInstance
       ? JobEnvironmentName.workspaceId(in: ProcessInfo.processInfo.environment) : nil
   }
 
   func resolveCurrentTab() -> Int? {
-    guard socket?.isEnclosingInstance == true,
-      let tab = ProcessInfo.processInfo.environment["ORBE_TAB"].flatMap(Int.init)
-    else { return nil }
-    usesCurrentTab = true
-    return tab
+    guard client.isEnclosingInstance else { return nil }
+    return ProcessInfo.processInfo.environment["ORBE_TAB"].flatMap(Int.init)
   }
 
   func exchange(_ request: Data) throws(ControlConnectionError) -> Data {
-    let destination = socket?.resolvedForRequest()
-    if (usesCurrentTab || jobWorkspaceId != nil) && destination?.isEnclosingInstance != true {
-      transportDie("control socket no longer points to the calling Orbe instance")
-    }
-    return try ControlClient.exchange(request, withSocketAt: destination?.path ?? "") {
-      destination?.isCurrent == true
-    }
+    try client.exchange(request)
   }
 }
 

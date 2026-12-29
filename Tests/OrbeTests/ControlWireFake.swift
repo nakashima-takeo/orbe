@@ -77,6 +77,7 @@ final class FakeControlTarget: ControlTarget {
   private(set) var prompts: [Prompt] = []
   private(set) var configSets: [ConfigSet] = []
   private(set) var configLists: [UUID?] = []
+  private(set) var workspaceListCount = 0
   private(set) var tabLists: [UUID?] = []
   private(set) var agentLists: [UUID?] = []
   var customAgentLaunch: ((Int, String) -> AgentLaunch)?
@@ -116,7 +117,10 @@ final class FakeControlTarget: ControlTarget {
     return nil
   }
 
-  func controlListWorkspaces() -> [[String: Any]] { workspaces }
+  func controlListWorkspaces() -> [[String: Any]] {
+    workspaceListCount += 1
+    return workspaces
+  }
   func controlListTabs(workspaceId: UUID?) -> Result<[[String: Any]], ControlError> {
     tabLists.append(workspaceId)
     if let failure = domainFailure { return .failure(failure) }

@@ -8,17 +8,13 @@ final class ControlServer {
   weak var target: ControlTarget?
   var jobs: JobRunner?
 
-  private struct SocketID: Equatable {
-    let dev: dev_t
-    let ino: ino_t
-  }
-
   let queue = DispatchQueue(label: "dev.orbe.control")
   private var listenFD: Int32 = -1
   private var acceptSource: DispatchSourceRead?
-  private var ownedSocketID: SocketID?
+  private var ownedSocketID: OrbePaths.SocketFileID?
   private var connections: Set<Connection> = []
   private var history = EventHistory(capacity: EventHistory.retainedRecords)
+  private let stateDir: URL?
   private let listeningSocket: OrbePaths.ControlSocket?
 
   var socketPath: String {
@@ -27,9 +23,10 @@ final class ControlServer {
   }
 
   init(stateDir: URL?) {
+    self.stateDir = stateDir
     listeningSocket = stateDir.flatMap { OrbePaths.listeningSocket(in: $0) }
     if let stateDir, listeningSocket == nil {
-      NSLog("%@", "[control] socket path too long, control API disabled for \(stateDir.path)")
+      NSLog("%@", "[control] socket path unavailable, control API disabled for \(stateDir.path)")
     }
   }
 
@@ -71,7 +68,9 @@ final class ControlServer {
   }
 
   private func openSocket() {
-    guard let listeningSocket else { return }
+    guard let stateDir, let listeningSocket,
+      OrbePaths.listeningSocket(in: stateDir) == listeningSocket
+    else { return }
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { return }
     unlink(listeningSocket.physicalPath)
@@ -94,7 +93,7 @@ final class ControlServer {
       Darwin.close(fd)
       return
     }
-    let socketID = Self.socketFileID(at: listeningSocket.physicalPath)
+    let socketID = OrbePaths.SocketFileID(at: listeningSocket.physicalPath)
     guard listen(fd, 8) == 0 else {
       Darwin.close(fd)
       unlinkOwnedSocket(socketID)
@@ -111,15 +110,9 @@ final class ControlServer {
     source.resume()
   }
 
-  private static func socketFileID(at path: String) -> SocketID? {
-    var st = stat()
-    guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFSOCK else { return nil }
-    return SocketID(dev: st.st_dev, ino: st.st_ino)
-  }
-
-  private func unlinkOwnedSocket(_ expected: SocketID?) {
+  private func unlinkOwnedSocket(_ expected: OrbePaths.SocketFileID?) {
     guard let expected, let path = listeningSocket?.physicalPath,
-      Self.socketFileID(at: path) == expected
+      OrbePaths.SocketFileID(at: path) == expected
     else { return }
     unlink(path)
   }

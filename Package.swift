@@ -37,6 +37,7 @@ let package = Package(
     ),
     .target(
       name: "OrbeControlClient",
+      dependencies: ["OrbePaths"],
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(
