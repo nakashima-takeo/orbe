@@ -25,7 +25,7 @@ updated: 2026-12-29
 
 ### tab（タブ操作）
 
-タブ内は `ORBE_TAB` を現タブ既定に、外部は明示ターゲット必須。
+`close`・`text`・`send`・`key` は、[呼び出し元のタブを特定できるとき](#文脈解決)に限り `<tab>` を省略できる。別インスタンスの操作には、宛先の `orb tab list` に表示されるタブ ID を指定する。
 
 - `orb tab list [--workspace <id|current>] [--json]` … タブ一覧（`--json` は `list_tabs` の結果を透過出力し `tabId`/`workspaceId`/`workspaceName`/`kind`/`title`/`cwd`/`agentState`/`agentSessionId`/`active` を含む。`kind` は `--json` にだけ出力し、人間向けの TSV 列は `tabId`・`ws:<workspaceId>`・`title`・`cwd`・`agentState` で構成し、接続済みハーネスタブの `agentState` も同じ列へ出力する）。`--workspace` は `list_tabs` の `workspaceId` として渡り、今ある workspace のどれでもない ID は control が拒否する（exit 1）。人間向けの `*` は「前面 workspace で選択中」のタブ 1 枚に付く——`active` は背景 workspace でも true になりうるので、前面かは workspace 一覧と合わせて判定する。
 - `orb tab new [--workspace <id|current>] [--dir <path>] [--cmd "…"]` … 新タブを開く。新 tabId を返す。
@@ -106,7 +106,7 @@ updated: 2026-12-29
 
 **登録済みのものを直すときは、`get` で書き出した JSON を直し、stderr に出た版を `--version` に渡して `set` する。** `--version` を省いた `set` は新しい登録になり、同じ ID のものが既にあれば拒否される。`--json` の `get` と `export` は制御 API の結果をそのまま出すので、`set` と `import` には渡せない。
 
-`set`・`dry-run`・`import` は、`--workspace` を省けず、`current` も受けない。登録する先を取り違えると、別の workspace でジョブが動き出すため。`current` はアクティブ WS を指すので、背景のタブや、予定で動くジョブから呼ぶと、呼び出し元と違う workspace になる。渡すと usage エラー（exit 2）にし、呼び出し元の workspace の ID を文面で示す。
+`set`・`dry-run`・`import` には `--workspace <id>` が必須。`current` はアクティブな workspace を指し、呼び出し元と異なる場合があるため、指定すると usage エラー（exit 2）になる。[呼び出し元の workspace](#文脈解決) を特定できる場合はその ID を示し、それ以外は `orb ws list` を案内する。
 
 ファイルを JSON として読めなければ、送らずに usage エラー（exit 2）にする。定義の誤り・版の競合・使われているものの削除は、制御 API の拒否（exit 1）になる。注意は stderr に `warning: 場所: 理由` で出し、終了コードを変えない。無効のジョブの定義を `set` か `dry-run` に渡したときは、[無効のまま](../platform/jobs.md#登録と版)になることを stderr で知らせる。[止めたままのきっかけ](../platform/jobs.md#起動を繰り返したときの停止)があるときも、同じように知らせる。
 
@@ -152,9 +152,33 @@ kind の語彙と値域の検証は control が持つ（未知 kind は CLI を�
 
 ## 文脈解決
 
-control.sock の解決順は `ORBE_STATE_DIR`（非空の明示指定・最優先。`$ORBE_STATE_DIR/control.sock` を使い `ORBE_SOCK` は見ない）→ `ORBE_SOCK`（タブ注入の絶対パス）→ 既定の Application Support 直下（自ビルドのチャネルが焼いた bundle id・[channel](../platform/channel.md)）。tab は現タブ既定に `ORBE_TAB`（タブ注入の自 tab id）を読む。job で、既にあるジョブを指すとき、書き出すとき、イベントを送るときの workspace は、`--workspace` → `ORBE_TAB` のタブがある workspace → `ORBE_JOB_WORKSPACE`（[ジョブのコマンド](../platform/jobs.md#起動の内容)に渡される workspace の ID）の順に決め、どれも無ければ usage エラー（exit 2）。config/ws/harness/calendar はインスタンス/WS 単位なので `ORBE_TAB` を読まない。外部（`ORBE_TAB` 無し）で tab の対象を省略すると usage エラー（exit 2）。
+`orb` と `orbe-mcp` は、接続先の `control.sock` を次の優先順で決める。接続先のディレクトリは作成しない。
 
-`ORBE_JOB_WORKSPACE` に workspace の ID があれば、`orb` はすべての要求に、[ジョブからの要求](api.md#ジョブからの要求)であることを示す欄を付ける。ジョブのコマンドと会話で `orb tab new` などを実行すると、開いたタブは[タブ行の右端](../chrome/chrome.md#ジョブのタブ)に並ぶ。端末のタブにはこの変数を渡さないので、端末のタブで実行した `orb` は付けない。
+1. `ORBE_STATE_DIR` が非空なら、その直下の `control.sock`
+2. 親の Orbe が渡した `ORBE_SOCK` が非空なら、そのパス
+3. [ビルドチャネル](../platform/channel.md)に対応する Application Support 内の既定パス
+
+タブ番号や workspace の ID は、別のインスタンスでも同じ値を取り得る。`ORBE_TAB` と `ORBE_JOB_WORKSPACE` は、`ORBE_SOCK` が非空で、接続先と同じソケットを指すときに限り有効になる。別インスタンスを指定する場合は、親を識別する `ORBE_SOCK` を維持し、`ORBE_STATE_DIR` に宛先のディレクトリを指定する。
+
+`ORBE_STATE_DIR` の先頭の `~/` は[保存先](../platform/persistence.md)と同じくホームディレクトリに展開する。相対パスは作業ディレクトリを基準とする。ソケットが未作成でも、実在する部分のシンボリックリンクと `..` はファイルシステム上の順序で解決する。存在しないディレクトリに続く `..` はそのまま扱う。
+
+`orb` と `orbe-mcp` は、ソケットの実体パスが[長さの上限](api.md#トランスポート)に収まる場合、起動時にそのパスへ接続先を固定する。入力待ちや MCP の要求間にリンク先が変わっても、接続先は変わらない。
+
+実体パスが上限を超えて短い別名を使う場合は、要求ごとに宛先を解決し、起動時の `ORBE_SOCK` が指した実体と照合する。
+
+- `orb` は、親のタブ番号・workspace・ジョブの所属を使う要求で宛先が一致しなくなった場合、送信せずに終了する（exit 1）。
+- `orbe-mcp` は `tools/call` ごとにジョブの所属を判定し、別の宛先には `fromJob` を付けない。
+- どちらも接続中に別名の指す先が変わった場合は、その要求の送信を中止する。
+
+コマンドごとの対象の決め方は次のとおり。
+
+- `orb tab close`・`text`・`send`・`key` は、明示したタブ ID を優先し、省略時は `ORBE_TAB` を使う。どちらもなければ `no tab in context`（exit 2）。
+- `orb job` で `<job>` を指定する操作と `export`・`emit` は、`--workspace`、`ORBE_TAB` のタブが属する workspace、`ORBE_JOB_WORKSPACE` の順で対象を決める。どれもなければ `no workspace in context`（exit 2）。
+- `config`・`ws`・`harness`・`calendar` はインスタンスまたは workspace 単位の操作で、`ORBE_TAB` を参照しない。
+
+別インスタンス宛ての場合や `ORBE_SOCK` が未設定・空の場合、対象の省略によるこれらのエラーは接続前に返す。
+
+Orbe は [ジョブのコマンドや会話](../platform/jobs.md#起動の内容)に `ORBE_JOB_WORKSPACE` を渡す。端末タブには渡さない。この変数が有効なとき、`orb` と `orbe-mcp` は要求に [`fromJob: true`](api.md#ジョブからの要求) を付ける。その要求で開いたタブは[タブ行の右端](../chrome/chrome.md#ジョブのタブ)に並ぶ。
 
 ## 終了コード・エラー
 
@@ -165,7 +189,7 @@ control.sock の解決順は `ORBE_STATE_DIR`（非空の明示指定・最優�
 
 ## 配布・PATH
 
-ビルド成果物を `build-app.sh` が `.app/Contents/Resources/bin/orb` へ同梱し、ad-hoc 署名に含める。タブが materialize 開始時にこの bin dir をタブの `PATH` の先頭へ前置する（`ORBE_SOCK`/`ORBE_TAB`/`ORBE_REPORT_BIN` 注入と同じ機構）。CLI は GUI 本体と別名なので、**GUI 本体のディレクトリが PATH のどこに載っていても、`orb` は同梱 CLI に解決する**。これにより Orbe が生成した任意タブ（リポジトリ外 cwd を含む）で `orb` が当該インスタンスの socket に届く。ハーネスの会話の CLI と、ジョブのコマンド・監視コマンドにも、`PATH` への同じ前置を行い、`ORBE_SOCK` を渡す（`ORBE_TAB` は渡さない → [notify](../agent/notify.md#tab-identityenv-で運ぶ)）。global install や symlink は行わない。
+ビルド成果物を `build-app.sh` が `.app/Contents/Resources/bin/orb` へ同梱し、ad-hoc 署名に含める。タブが materialize 開始時にこの bin dir をタブの `PATH` の先頭へ前置する（`ORBE_SOCK`/`ORBE_TAB`/`ORBE_REPORT_BIN` 注入と同じ機構）。CLI は GUI 本体と別名なので、**GUI 本体のディレクトリが PATH のどこに載っていても、`orb` は同梱 CLI に解決する**。接続先は[文脈解決](#文脈解決)の規則に従う。ハーネスの会話の CLI と、ジョブのコマンド・監視コマンドにも、`PATH` への同じ前置を行い、`ORBE_SOCK` を渡す（`ORBE_TAB` は渡さない → [notify](../agent/notify.md#tab-identityenv-で運ぶ)）。global install や symlink は行わない。
 
 `.app` で起動した Orbe は、GUI 本体のディレクトリをタブの PATH に載せない。`orb` の打ち間違いの `orbe` が GUI 本体に解決され、2 つ目の Orbe の起動になるのを防ぐため。載る経路は 2 つあり、どちらも断つ。libghostty のシェル統合が足す分は Orbe の既定で止める（[config](../platform/config.md)）。別の Orbe のタブから起動した Orbe が継ぐ分は起動時に外す（[notify](../agent/notify.md#tab-identityenv-で運ぶ)）。利用者が `~/.config/ghostty` で `shell-integration-features` を `no-path` なしに指定した場合と、`swift run`（バンドル無し）で起動した場合は載るが、`orbe` と打っても、起動中の Orbe が前面に出るだけで済む（[state ディレクトリの専有](../platform/persistence.md#state-ディレクトリの専有)）。
 

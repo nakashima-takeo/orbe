@@ -10,7 +10,9 @@ updated: 2026-12-29
 
 ## トランスポート
 
-Unix domain socket `control.sock`（workspaces.json と並置・パーミッション 0600）。置き場は `StateDir` が一元解決し、`ORBE_STATE_DIR`（非空）設定時はその dir 直下（検証用の隔離インスタンス。[persistence](../platform/persistence.md) と同じ解決）。プロトコルは改行区切り JSON-RPC 2.0。プロセスに 1 つで、起動は `applicationDidFinishLaunching`・終了で socket を unlink する。accept/受信/行分割/応答/イベント配信/timeout は専用シリアルキュー 1 本上で直列実行し、domain 操作は main へ hop する（libghostty surface API と AppKit は main 規律）。AF_UNIX の sun_path 長上限を超えるパスでは無効化される。
+Unix ドメインソケット `control.sock`（パーミッション 0600）は [state ディレクトリ](../platform/persistence.md)直下に置く。Orbe はディレクトリの実体パスに `control.sock` を付けて待受先を決め、同じパスを子プロセスに `ORBE_SOCK` として渡す。実体パスが `sun_path` の上限（UTF-8 で終端を含めて 104 バイト）を超える場合は、指定した短い別名を使う。別名も上限を超える場合は制御 API を無効にする。別名が待受先を指さなくなった場合は、子プロセスに `ORBE_SOCK` を渡さない。
+
+プロトコルは改行区切りの JSON-RPC 2.0。プロセスごとに 1 つのソケットで起動時に待受を開始し、終了時に自分が作成したソケットを削除する。接続の受付・受信・行分割・応答・イベント配信・タイムアウトは専用キューで直列に処理し、libghostty の surface API と AppKit を使う操作はメインスレッドで実行する。
 
 接続 fd は accept 後に非ブロッキング化し、I/O がキューをブロックしない——詰まった 1 接続が accept・他接続・event 配信・timeout を巻き添えにしないため。送信は per-connection 出力バッファ経由で、書込不可は書込可能まで待機・EINTR はリトライ・EPIPE 等は切断。出力滞留が 8 MiB を超えた接続と、改行が来ないまま受信の 1 行が 8 MiB を超えた接続は切断する（メモリ枯渇防止）。受信の上限を送信に揃えるのは、大きな応答で受け取った内容を、そのまま要求に入れて送り返せるようにするため。
 
@@ -45,7 +47,7 @@ Unix domain socket `control.sock`（workspaces.json と並置・パーミッシ�
 
 タブを開く動詞——`spawn`・`spawn_agent`・`resume_agent`・`restore_sessions`・`create_workspace`——は、これを読んで、開いたタブを[ジョブのタブ](../chrome/chrome.md#ジョブのタブ)にする。`resume_agent` と `restore_sessions` が、既に開いているタブを返すときは、そのタブを変えない。ほかの動詞は読まない。
 
-動詞の引数にしないのは、開き方の指定ではなく、送り手の申告だから。`orb` と `orbe-mcp` が、環境変数 `ORBE_JOB_WORKSPACE` があるときに、すべての要求へ自動で付ける。MCP のツールの引数にも出さない。タブを開く動詞を足すときは、`fromJob` をタブへ渡す。
+`orb` と `orbe-mcp` は、`ORBE_JOB_WORKSPACE` が有効な UUID で、起動時に非空の `ORBE_SOCK` が指したソケットと[要求の接続先](cli.md#文脈解決)が一致する場合に限り、要求に `fromJob: true` を付ける。別インスタンスで開いたタブにジョブの所属を引き継がないためである。`fromJob` は送り手の申告なので、動詞や MCP ツールの引数には含めない。
 
 ## 宛先 ID
 
@@ -249,7 +251,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 `orbe-mcp` は `.app` に同梱し、端末タブのエージェントへはエージェントプラグインが、ハーネスの会話の CLI へは Orbe が直接渡す。
 
-端末タブには `ORBE_MCP_BIN` でその絶対パスが注入される。配布プラグインの MCP 定義が起こすシムが、自分のチャネルの Orbe のタブではこれへ exec し、それ以外ではツール 0 個の空サーバーとして応答する（[agent/plugin-package](../agent/plugin-package.md)）。したがって Orbe のタブで起こした claude / codex / agy には、利用者が何も設定しなくても Orbe のツールが出て（codex はデーモンを使わずに動くものだけ。デーモン経由の codex には出ない——[agent/plugin-package](../agent/plugin-package.md#デーモン経由の呼び出しの判定)）、ブリッジはタブの `ORBE_SOCK` でそのタブの Orbe にだけつながる。PATH から探さないのは、利用者の rc が PATH を並べ替えると別の `orbe-mcp` を掴むため。
+端末タブには `ORBE_MCP_BIN` で同梱の `orbe-mcp` の絶対パスを渡す。配布プラグインのシムは、同じチャネルの Orbe のタブではそのパスから起動し、それ以外ではツールを公開しない（[エージェントプラグイン](../agent/plugin-package.md)）。これにより、利用者の `PATH` の順序にかかわらず、claude・codex・agy はタブの Orbe に対応するブリッジを使用できる。[デーモン経由の codex](../agent/plugin-package.md#デーモン経由の呼び出しの判定) にはツールを公開しない。ブリッジは受け取った環境変数から [`orb` と同じ規則](cli.md#文脈解決)で接続先を決める。
 
 ハーネスの会話では、ACP のセッションへ送る MCP サーバーの 1 つ `orbecontrol` として、同梱の `orbe-mcp` の絶対パスと、その会話を動かしている Orbe の `ORBE_SOCK`、ジョブが作った会話なら `ORBE_JOB_WORKSPACE` を渡す（[agent/harness](../agent/harness.md#orbe-の操作orbecontrol)）。プラグインの有無やチャネルに左右されない。引数を渡さないので、codex のデーモンの判定も掛からない。
 

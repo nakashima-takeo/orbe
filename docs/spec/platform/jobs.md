@@ -680,7 +680,9 @@ cron 式は、`*`・数・範囲（`a-b`）・刻み（`/n`）・列挙（`,`）
 3. 定義の `env`。
 4. `ORBE_JOB_OUTPUT`・`ORBE_JOB_ARTIFACTS`・`ORBE_JOB_WORKSPACE`。
 
-`ORBE_JOB_WORKSPACE` は、実行の workspace の ID。コマンドの中の `orb` が、`--workspace` を省いたときに、同じ workspace のジョブを指すために使う（[cli](../control/cli.md#文脈解決)）。この変数があると、`orb` と `orbe-mcp` は、ジョブからの要求であることを Orbe に伝える。その要求で開いたタブは、[タブ行の右端](../chrome/chrome.md#ジョブのタブ)に並ぶ。監視コマンドが開いたタブも同じ。
+`ORBE_JOB_WORKSPACE` はジョブを実行する workspace の ID。`orb` と `orbe-mcp` は、起動時に非空の `ORBE_SOCK` が指したソケットと[要求の接続先](../control/cli.md#文脈解決)が一致する場合に限り、この ID を使う。`orb job` でジョブ ID を指定する操作と `export`・`emit` では、同じ条件で `--workspace` を省略すると、この workspace が対象になる。別の Orbe に接続する場合は、接続先の `orb ws list` で ID を確認し、`--workspace <id>` を指定する。
+
+両クライアントは[ジョブからの要求](../control/api.md#ジョブからの要求)に `fromJob: true` を付ける。その要求で開いたタブは、監視コマンドから開いたものも含めて[タブ行の右端](../chrome/chrome.md#ジョブのタブ)に並ぶ。
 
 `ORBE_TAB` は渡さない。ジョブはタブではないため。シェルの設定ファイルで定義した環境変数も、PATH のほかは渡らない。
 
@@ -723,7 +725,7 @@ cron 式は、`*`・数・範囲（`a-b`）・刻み（`/n`）・列挙（`,`）
 - 指示文は、入力履歴に残さない。
 - 埋め込みの結果が空白だけになった指示文は、送らずに失敗にする。
 
-エージェントのプロセスには、`ORBE_JOB_ARTIFACTS`（実行の成果物フォルダのパス）と `ORBE_JOB_WORKSPACE`（実行の workspace の ID）を渡す。意味は[コマンド](#起動の内容)と同じ。`ORBE_JOB_ARTIFACTS` はステップの間だけ渡し、`ORBE_JOB_WORKSPACE` は、実行が終わって利用者が続けている間も[渡す](../agent/harness.md#ジョブの会話のタブ)。ほかの環境変数は、利用者が始めた会話と[同じ](../agent/harness.md#acp-v1-接続契約)で、エージェントが実行する `orb` は、ジョブを動かしている Orbe につながる。結果は最終発言で受け取るので、`ORBE_JOB_OUTPUT` は渡さない。
+エージェントのプロセスには、`ORBE_JOB_ARTIFACTS`（実行の成果物フォルダのパス）と `ORBE_JOB_WORKSPACE`（実行の workspace の ID）を渡す。意味は[コマンド](#起動の内容)と同じ。`ORBE_JOB_ARTIFACTS` はステップの間だけ渡し、`ORBE_JOB_WORKSPACE` は、実行が終わって利用者が続けている間も[渡す](../agent/harness.md#ジョブの会話のタブ)。ほかの環境変数は、利用者が始めた会話と[同じ](../agent/harness.md#acp-v1-接続契約)で、エージェントが実行する `orb` の既定の接続先は、ジョブを実行する Orbe となる。結果は最終発言で受け取るので、`ORBE_JOB_OUTPUT` は渡さない。
 
 会話のエージェントは、[`orbecontrol`](../agent/harness.md#orbe-の操作orbecontrol) のツールで、ジョブの登録・起動・操作・参照もできる。呼び出しの承認は、ステップの承認ポリシーに従う。登録するジョブの内容は、[承認ポリシーでは制限しない](../agent/harness.md#orbe-の操作orbecontrol)。登録したジョブは、会話が終わった後も残り、きっかけで起動する。
 
