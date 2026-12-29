@@ -69,8 +69,8 @@ let tools: [[String: Any]] =
       (
         "description",
         "端末タブの画面テキストを平文で取得する（端末専用。ハーネスタブでは tab is not a terminal エラー）。"
-          + "scrollback=true で履歴全体、false で可視範囲のみ。端末から文字が届かなければ -32000 "
-          + "terminal not responding。空の画面とは区別できる。"
+          + "scrollback=true で履歴全体、false で可視範囲のみ。端末から文字が届かなければ "
+          + "terminal not responding エラー。空の画面とは区別できる。"
       ),
       (
         "inputSchema",
@@ -120,7 +120,7 @@ let tools: [[String: Any]] =
       (
         "description",
         "新しいタブを開く。command 省略時はシェル、指定時はそのコマンドを直接起動。戻り値は新タブ ID（tabId）。"
-          + "端末を起動できない間は、タブを開かずに -32000 terminal host not available。"
+          + "端末を起動できない間は、タブを開かずに terminal host not available エラー。"
       ),
       (
         "inputSchema",
@@ -145,8 +145,8 @@ let tools: [[String: Any]] =
           + "agent（claude）は準備できた（最初の idle）まで待ち ready:true と agentSessionId（実 session ID）を"
           + "返すので、続けて prompt_agent を送れる。ready:false は prompt を送れる保証が無い——codex / agy は"
           + "idle を報告できず即返り、時間切れ（timedOut:true）はタブは開いたが報告がまだ来ていない。"
-          + "端末を起動できない間は、タブを開かずに -32000 terminal host not available。待つ間に端末の起動に"
-          + "失敗すると -32000 agent exited。"
+          + "端末を起動できない間は、タブを開かずに terminal host not available エラー。待つ間に端末の起動に"
+          + "失敗すると agent exited エラー。"
           + "prompt は会話の最初の入力で、起動の引数として agent に渡る（claude / codex / agy のどれでも使える）。"
           + "prompt を渡すと agent はすぐその入力に取り掛かるので、ready は agent によらず false になる。"
           + "続けて prompt_agent を送らず、結果は wait_for_event で待つ: tabId を付け、kinds は agent_state と"
@@ -216,7 +216,8 @@ let tools: [[String: Any]] =
           + "生の入力（waiting への応答・シェルコマンド）に、wait_for_event は特殊な待ち（spawn_agent に"
           + "prompt を添えて起こした後の結果待ちなど）にだけ使う。"
           + "対象が working / waiting を報告していれば何も送らずエラー（waiting への応答は send_key で）。"
-          + "シェルが起動する前のタブにも送らず -32000 tab starting（少し待って呼び直す）。"
+          + "シェルが起動する前のタブ（tab starting エラー）と、つなぎ直しの途中でエージェントの状態が最新でない"
+          + "タブ（tab reconnecting エラー）にも送らない。どちらも少し待って呼び直す。"
           + "codex を起こした直後のタブ（spawn_agent・resume_agent のどちらで起こしたものも）へ text を送ると、起動時の画面"
           + "（更新の案内など）の既定の選択肢を enter が確定することがある。spawn_agent で起こす codex への最初の入力は、"
           + "ここで送らず spawn_agent の prompt で渡す（resume_agent には最初の入力を渡す口が無い）。"

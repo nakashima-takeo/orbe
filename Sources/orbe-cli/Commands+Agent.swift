@@ -49,7 +49,9 @@ let agentUsage = """
   (state waiting; answer with `orb tab key`), 4 when the session ends (state
   clear), 124 on timeout (default 3600000 ms). Without --json, stdout is the
   agent's message only (empty if none). A working or waiting agent, or a tab
-  whose shell has not started yet, is refused with -32000 and nothing is sent. --text / --stdin follow `orb tab send`.
+  whose shell has not started yet (tab starting) or that is still reconnecting
+  (tab reconnecting), is refused with -32000 and nothing is sent; retry the
+  last two in a moment. --text / --stdin follow `orb tab send`.
   """
 
 func runAgent(_ args: [String]) -> Never {
