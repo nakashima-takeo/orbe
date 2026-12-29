@@ -9,6 +9,18 @@ struct HarnessReportedConfig: Equatable, Sendable {
     self.model = model.flatMap { HarnessIdentifier.isValidModelName($0) ? $0 : nil }
     effort = HarnessReportedEffort(options)
   }
+
+  func requireChoice(of rule: HarnessEffortRule) throws {
+    guard let choice = rule.requiredChoice else { return }
+    guard model == choice.model else {
+      throw HarnessACPError.invalidResponse(
+        method: "session/set_config_option", detail: HarnessMessages.requiredModelMismatch)
+    }
+    guard effort?.value == choice.effort else {
+      throw HarnessACPError.invalidResponse(
+        method: "session/set_config_option", detail: HarnessMessages.requiredEffortMismatch)
+    }
+  }
 }
 
 extension HarnessACPConnection {
@@ -28,7 +40,11 @@ extension HarnessACPConnection {
     let value: String
     switch (rule.decision(kind: kind, model: reported.model), reported.effort) {
     case (.sendRequired(let choice), let effort):
-      try await sendRequiredEffort(choice, options: effort?.selectableOptions(for: kind) ?? [])
+      let options = effort?.selectableOptions(for: kind) ?? []
+      if let unavailable = choice.unavailability(in: options) {
+        throw HarnessACPError.effortUnavailable(unavailable)
+      }
+      try await sendEffort(choice.effort)
       return choice.effort
     case (.keep, _), (_, nil):
       return rule.currentEffort
@@ -42,19 +58,6 @@ extension HarnessACPConnection {
     }
     try await sendEffortAcceptingRejection(value)
     return value
-  }
-
-  private func sendRequiredEffort(
-    _ choice: HarnessEffortChoice, options: [HarnessEffortOption]
-  ) async throws {
-    if let unavailable = choice.unavailability(in: options) {
-      throw HarnessACPError.effortUnavailable(unavailable)
-    }
-    try await sendEffort(choice.effort)
-    guard reportedConfig().effort?.value == choice.effort else {
-      throw HarnessACPError.invalidResponse(
-        method: "session/set_config_option", detail: HarnessMessages.requiredEffortMismatch)
-    }
   }
 
   func sendEffortAcceptingRejection(_ value: String) async throws {

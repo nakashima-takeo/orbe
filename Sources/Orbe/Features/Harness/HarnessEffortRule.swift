@@ -27,6 +27,11 @@ struct HarnessEffortRule: Equatable, Sendable {
     }
   }
 
+  var requiredChoice: HarnessEffortChoice? {
+    guard case .newSession(let choice?) = scene, choice.isRequired else { return nil }
+    return choice
+  }
+
   func decision(kind: HarnessAgentKind, model: String?) -> HarnessEffortDecision {
     switch scene {
     case .newSession(let choice?) where choice.kind == kind && choice.model == model:

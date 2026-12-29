@@ -77,6 +77,12 @@ final class HarnessEffortTests: HarnessEffortTestCase {
         name: "effort を変えられないモデル", model: Self.large, efforts: Self.onlySmall, selectable: []),
       Case(name: "CLI が拒否", arguments: ["--reject-effort", "low"], sent: ["low"]),
       Case(name: "別の値の適用", arguments: ["--apply-effort-instead", "medium"], sent: ["low"]),
+      Case(
+        name: "承認モードの適用に伴う effort の変更", arguments: ["--effort-after-mode-switch", "medium"],
+        sent: ["low"]),
+      Case(
+        name: "承認モードの適用に伴うモデルの変更", arguments: ["--model-after-mode-switch", Self.large],
+        sent: ["low"]),
     ]
     for item in cases {
       requests.clear()
@@ -95,6 +101,10 @@ final class HarnessEffortTests: HarnessEffortTestCase {
       }
       XCTAssertEqual(sentEfforts(), item.sent, item.name)
     }
+    XCTAssertNoThrow(
+      try openConversation(
+        effort: "low", launcher: launcher(["--effort-after-mode-switch", "medium"])),
+      "必須でない effort は、変わっても会話を始める")
   }
 
   func testReopeningAConversationStartedWithRequiredEffortSurvivesARejection() throws {

@@ -250,7 +250,7 @@ final class HarnessACPConnection: @unchecked Sendable {
       supportsQuota: initResult.supportsQuota,
       excludedHTTPMCPServers: excludedHTTP
     )
-    try markEstablished()
+    try markEstablished(options.effortRule)
   }
 
   private func applyInitialModel(
@@ -298,13 +298,14 @@ final class HarnessACPConnection: @unchecked Sendable {
     }
   }
 
-  private func markEstablished() throws {
+  private func markEstablished(_ effortRule: HarnessEffortRule) throws {
     try ioQueue.sync {
       if exited, let reason = exitReason {
         throw HarnessACPError.processExited(reason)
       }
       if closing { throw HarnessACPError.connectionClosed }
       if Task.isCancelled { throw CancellationError() }
+      try HarnessReportedConfig(configOptions).requireChoice(of: effortRule)
       established = true
     }
   }

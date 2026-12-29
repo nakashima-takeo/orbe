@@ -107,6 +107,8 @@ extension FakeACPServer {
       stateLock.lock()
       session.mode = rawValue
       stateLock.unlock()
+      if let model = config.modelAfterModeSwitch { setSessionModel(session, to: model) }
+      if let effort = config.effortAfterModeSwitch { setSessionEffort(session, to: effort) }
     case config.cliStyle.effortConfigId:
       setEffort(rawValue, id: id, session: session)
       return
