@@ -47,10 +47,14 @@ class FakeOrbe:
             self.listener.listen()
 
     def receive(self) -> dict:
-        self.connection, _ = self.listener.accept()
-        with self.connection.makefile("rb") as stream:
-            self.request = json.loads(stream.readline())
-        return self.request
+        """応答するかを確かめる要求には答え、その次の要求を返す。"""
+        while True:
+            self.connection, _ = self.listener.accept()
+            with self.connection.makefile("rb") as stream:
+                self.request = json.loads(stream.readline())
+            if self.request["method"] != "list_workspaces":
+                return self.request
+            self.respond(result={"workspaces": []})
 
     def respond(self, **body) -> None:
         response = {"jsonrpc": "2.0", "id": self.request["id"], **body}
@@ -286,6 +290,21 @@ class SwapTests(unittest.TestCase):
         self.assertEqual(front.returncode, 0, output)
         self.assert_replaced()
 
+    def test_time_to_answer_the_confirmation_is_not_limited(self) -> None:
+        orbe = self.run_orbe()
+        front = self.start(REQUEST_LIMIT_SEC=2)
+        orbe.receive()
+        time.sleep(2.5)
+
+        orbe.disconnect()
+
+        orbe.receive()
+        orbe.respond(result={"accepted": True})
+        orbe.quit()
+        output = self.finish(front)
+        self.assertEqual(front.returncode, 0, output)
+        self.assert_replaced()
+
     def test_app_quitting_without_answer_is_replaced(self) -> None:
         orbe = self.run_orbe()
         front = self.start()
@@ -298,14 +317,17 @@ class SwapTests(unittest.TestCase):
         self.assertEqual(front.returncode, 0, output)
         self.assert_replaced()
 
-    def test_unreachable_app_is_left_untouched(self) -> None:
-        self.run_orbe(listens=False)
+    def test_app_that_does_not_respond_is_left_untouched(self) -> None:
+        for listens in (False, True):
+            with self.subTest(listens=listens):
+                orbe = self.run_orbe(listens)
 
-        front = self.start(REQUEST_LIMIT_SEC=0.5)
+                front = self.start(REQUEST_LIMIT_SEC=0.5)
 
-        self.assertIn("終了を頼めませんでした", self.finish(front))
-        self.assertEqual(front.returncode, 1)
-        self.assert_untouched()
+                self.assertIn("終了を頼めませんでした", self.finish(front))
+                self.assertEqual(front.returncode, 1)
+                self.assert_untouched()
+                orbe.quit()
 
     def test_app_that_does_not_exit_is_left_untouched(self) -> None:
         orbe = self.run_orbe()

@@ -54,11 +54,19 @@ def is_running(state_dir):
 
 def request_quit(state_dir, name):
     sock_path = os.path.join(state_dir, "control.sock")
-    for _ in range(round(REQUEST_LIMIT_SEC / POLL_SEC)):
+    deadline = time.monotonic() + REQUEST_LIMIT_SEC
+    while (remaining := deadline - time.monotonic()) > 0:
         if not is_running(state_dir):
             return
         try:
-            accepted = control_rpc.call(sock_path, "quit_for_update", {}, None)["accepted"]
+            # 終了の要求には、確認の画面に人が答えるまで応答が無い。固まっているかは、先に別の要求で確かめる。
+            with contextlib.suppress(control_rpc.RPCError):
+                control_rpc.call(sock_path, "list_workspaces", {}, remaining)
+            asked = time.monotonic()
+            try:
+                accepted = control_rpc.call(sock_path, "quit_for_update", {}, None)["accepted"]
+            finally:
+                deadline += time.monotonic() - asked
         except OSError:
             time.sleep(POLL_SEC)
             continue
