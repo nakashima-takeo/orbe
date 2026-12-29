@@ -59,26 +59,26 @@ extension AgentSlot {
 
   mutating func apply(_ status: ProgramStatus, at date: Date) -> Bool {
     // Claude Code は clear に app を付けない。
-    guard case .live(let session, let prior) = self, status.id == nil,
+    guard case .live(let session, let prior?) = self, status.id == nil,
       let app = AgentCatalog.profile(session.command)?.programStatusApp,
       status.app == app || status.state == .clear
     else { return false }
     let next: AgentReport
     if status.state == .blocked {
-      let ongoing = prior?.state == "waiting" ? prior : nil
+      let ongoing = prior.state == "waiting" ? prior : nil
       let keepsMessage = status.kind == .question && ongoing?.message?.source == "tool"
       next = AgentReport(
         state: "waiting",
         message: keepsMessage ? ongoing?.message : status.message.map { AgentMessage(text: $0) },
         stateChangedAt: ongoing?.stateChangedAt ?? date, notifiedWait: .waiting)
     } else {
-      guard prior?.notifiedWait == .waiting else { return false }
+      guard prior.notifiedWait == .waiting else { return false }
       next = AgentReport(
         state: status.state == .working ? "working" : "idle", stateChangedAt: date,
         notifiedWait: .ended(at: date))
     }
     self = .live(session: session, report: next)
-    return next.state != prior?.state
+    return next.state != prior.state
   }
 }
 
