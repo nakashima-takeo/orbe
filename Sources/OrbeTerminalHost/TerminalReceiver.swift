@@ -7,6 +7,14 @@ protocol TerminalReceiver: AnyObject, Sendable {
 }
 
 extension HostedTerminal {
+  public enum Event: Equatable, Sendable {
+    case title(String)
+    case workingDirectory(String)
+    case passwordInput(Bool)
+    case atPrompt(Bool)
+    case exited(ShellExit)
+  }
+
   enum Update: Sendable {
     case state(TerminalState)
     case screen(TerminalState, ScreenEncoding, [UInt8])

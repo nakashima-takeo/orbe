@@ -69,6 +69,7 @@ final class PtyProcess: @unchecked Sendable {
   private var isHoldingWrites = false
   private var shellExit: ShellExit?
   private var onOutput: ((UnsafeRawBufferPointer) -> Void)?
+  private var onRunningEnd: (() -> Void)?
   private var onExit: ((ShellExit) -> Void)?
 
   init(_ shell: RunningShell, queue: DispatchQueue) {
@@ -84,9 +85,11 @@ final class PtyProcess: @unchecked Sendable {
 
   func begin(
     onOutput: @escaping (UnsafeRawBufferPointer) -> Void,
+    onRunningEnd: @escaping () -> Void,
     onExit: @escaping (ShellExit) -> Void
   ) {
     self.onOutput = onOutput
+    self.onRunningEnd = onRunningEnd
     self.onExit = onExit
     flush()
     let reader = DispatchSource.makeReadSource(fileDescriptor: shell.pty, queue: queue)
@@ -143,6 +146,7 @@ final class PtyProcess: @unchecked Sendable {
   func stop() {
     guard !shell.isStopping else { return }
     shell.isStopping = true
+    onRunningEnd?()
     hangUp()
   }
 
@@ -245,6 +249,7 @@ final class PtyProcess: @unchecked Sendable {
     let runtime = DispatchTime.now().uptimeNanoseconds &- shell.startedAt.uptimeNanoseconds
     shellExit = ShellExit(
       status: .init(waitStatus: status), runtime: .nanoseconds(Int64(bitPattern: runtime)))
+    onRunningEnd?()
     watcher?.cancel()
     watcher = nil
     endWriting()
@@ -257,6 +262,7 @@ final class PtyProcess: @unchecked Sendable {
       close(shell.pty)
       onExit?(shellExit)
       onOutput = nil
+      onRunningEnd = nil
       onExit = nil
     }
   }

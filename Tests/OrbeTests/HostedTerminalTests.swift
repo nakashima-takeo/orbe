@@ -1,4 +1,5 @@
 import OrbeTerminalCore
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -266,6 +267,26 @@ final class HostedTerminalTests: OrbeTestCase {
     shell.terminal.detach(next)
 
     XCTAssertTrue(shell.text().contains("FIRST"), "画面を渡していない接続が切れた後: \(shell.text())")
+  }
+
+  func testTheListIsAnsweredWhileATerminalIsBusy() throws {
+    let id = TerminalID(1)
+    let shell = try host(.sh("printf '\\033]2;latest\\007'; read line"))
+    pumpMain(until: { shell.reported.titles.contains("latest") }, "前提: タイトルが変わる")
+    let resume = DispatchSemaphore(value: 0)
+    let listed = LockedBox<RunningTerminal?>(nil)
+    shell.terminal.readText(scrollback: true) { _ in resume.wait() }
+
+    DispatchQueue.global().async { [terminal = shell.terminal!] in
+      listed.set(terminal.running(as: id))
+    }
+
+    let isAnswered = sleepUntil(10) { listed.get() != nil }
+    resume.signal()
+    XCTAssertTrue(isAnswered, "端末のキューが空くのを待っている")
+    XCTAssertEqual(listed.get()?.title, "latest")
+    shell.terminal.stop()
+    pumpMain(until: { shell.terminal.running(as: id) == nil }, "停止を頼まれた端末が、一覧から消える")
   }
 
   func testFilesOpenedByTheHostDoNotReachTheShell() throws {
