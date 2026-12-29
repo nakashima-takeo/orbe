@@ -79,6 +79,7 @@ final class EndedTerminalTests: OrbeTestCase {
     pumpMain(
       until: { surface.readText(scrollback: true)?.contains("LAST") == true }, "最後の画面を表示する")
     XCTAssertTrue(holds(for: 0.3) { closeRequests == 0 }, "開いたタブが閉じる")
+    XCTAssertEqual(stays, 1, "終わったことを、開いたときにも知らせている")
   }
 
   func testTheEndWaitsForTheScreenRequestedAgain() throws {

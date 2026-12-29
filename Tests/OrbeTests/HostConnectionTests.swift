@@ -115,6 +115,26 @@ final class HostConnectionTests: OrbeTestCase {
     XCTAssertTrue(isKept, "動いている端末: \(terminals)")
   }
 
+  func testALongLaunchInputReachesTheShellWithTheValueGivenBeforeTheLaunch() throws {
+    let host = try startTerminalHost()
+    let screen = connectedScreen(try host.connect())
+    let received = TestScratch.caseDir.appendingPathComponent("received")
+    let input = (0..<200_000).map { "\($0)\n" }.joined()
+    XCTAssertGreaterThan(ScreenMessage.input(Array(input.utf8)).frames.count, 1, "前提: 分けて送る長さ")
+    var launch = ShellLaunch.sh(
+      "stty -echo; head -c \(input.utf8.count) > '\(received.path)'; exec cat")
+    launch.input = Array(input.utf8)
+    screen.connection.keep(Data("value".utf8))
+
+    try screen.launch(launch, as: host.newID())
+
+    pumpMain(
+      until: { (try? Data(contentsOf: received))?.count == input.utf8.count }, timeout: 60,
+      "すべての入力が、シェルに届く")
+    XCTAssertTrue(try Data(contentsOf: received) == Data(input.utf8), "届いた入力が、送ったものと違う")
+    XCTAssertEqual(try host.peer().runningTerminals().map(\.kept), [Data("value".utf8)])
+  }
+
   func testALaunchIsNotRepeatedOnceItsReplyHasArrived() throws {
     let host = try startTerminalHost()
     let received = TestScratch.caseDir.appendingPathComponent("received")
@@ -158,14 +178,18 @@ final class HostConnectionTests: OrbeTestCase {
     expectKept(longest, "上限を超えた値を断る前の値")
   }
 
-  func testShellsEndingWithTheWholeHostAreNotReportedAsEnded() throws {
+  func testAnEndingHostRefusesLaunchesAndDoesNotReportItsShellsAsEnded() throws {
     let host = try startTerminalHost()
     let id = host.newID()
-    let peer = try host.peer()
+    let (peer, late) = (try host.peer(), try host.peer())
     peer.send(.launch(.sh("read line"), as: id))
-    pumpMain(until: { peer.isAttached }, "起動する")
+    pumpMain(until: { peer.isAttached && !late.messages.isEmpty }, "起動する")
 
     peer.send(.stopHost)
+    waitUntilHandled(by: peer)
+    late.send(.launch(.sh("read line"), as: host.newID()))
+    pumpMain(until: { !late.refusals.isEmpty }, "終わる途中の起動を断る")
+    XCTAssertEqual(late.refusals, [.launchFailed(errno: ECANCELED)])
     peer.type("\n")
 
     pumpMain(until: { !host.hasTerminal(id) }, "シェルが終わる")
