@@ -134,11 +134,8 @@ extension HostConnectionTests {
       report("clear", to: id),
       Data(#"{"terminal":\#(id.rawValue),"shellId":{},"state":{}}"#.utf8),
     ]
-    for report in leftOut { try HostReporter.send(report, to: host.reportSocket) }
-    for (index, report) in accepted.enumerated() {
-      try HostReporter.send(report, to: host.reportSocket)
-      pumpMain(until: { screens[0].reports.count > index }, "\(index + 1) 件目が届く")
-    }
+    for report in leftOut + accepted { try HostReporter.send(report, to: host.reportSocket) }
+    pumpMain(until: { screens[0].reports.count == accepted.count }, "受け取る報告が届く")
 
     XCTAssertEqual(screens[0].reports, accepted.map { [.hook($0)] })
   }
