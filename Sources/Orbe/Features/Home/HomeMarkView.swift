@@ -12,9 +12,7 @@ struct HomeMarkView: View {
               colors: [glow, glow.opacity(0)], center: .center, startRadiusFraction: 0,
               endRadiusFraction: 0.5)
           )
-          .frame(
-            width: Theme.Layout.homeGlowSize.width, height: Theme.Layout.homeGlowSize.height
-          )
+          .frame(width: Theme.Layout.homeGlowWidth, height: Theme.Layout.homeGlowHeight)
           .drawingGroup(colorMode: .nonLinear)
           .offset(y: -Theme.Layout.homeGlowRise)
       }

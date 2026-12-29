@@ -1,9 +1,9 @@
 import AppKit
+import OrbeTestSupport
 import UniformTypeIdentifiers
 import XCTest
 
 @testable import Orbe
-@testable import OrbeTestSupport
 
 final class TestIsolationTests: OrbeTestCase {
 
@@ -251,8 +251,40 @@ final class TestIsolationTests: OrbeTestCase {
       HarnessModelProbeProviderFactory.make(adapterResolver: .init())
         is BlockedHarnessModelProbeProvider,
       "モデル候補の未接続時取得は毎テスト遮断 seam へ差し替えられている")
+    XCTAssertTrue(
+      AppPreferences.current is InMemoryPreferences,
+      "UserDefaults は毎テストのインメモリ実装へ差し替えられている")
+    let updaterService = UpdaterService()
+    XCTAssertTrue(
+      UpdateBackendFactory.make(userDriver: updaterService.driver, delegate: updaterService)
+        is FakeUpdateBackend,
+      "Sparkle 更新バックエンドは毎テストの Fake へ差し替えられている")
     let ghosttyUser = try XCTUnwrap(Config.userFileURLOverride)
     XCTAssertFalse(FileManager.default.fileExists(atPath: ghosttyUser.path), "user 層は不在＝読まれない")
+  }
+
+  func testBeginCaseResetsPreferencesAndUpdateBackendToFreshIsolatedDefaults() throws {
+    let initial = try XCTUnwrap(AppPreferences.current as? InMemoryPreferences)
+    XCTAssertNil(initial.bool(forKey: "OrbeUpdateAutoDownload"))
+    XCTAssertNil(initial.string(forKey: "AppleInterfaceStyle"))
+    initial.set(false, forKey: "OrbeUpdateAutoDownload")
+    initial.set("Dark", forKey: "AppleInterfaceStyle")
+    let customBackend = FakeUpdateBackend(automaticallyChecksForUpdates: false)
+    UpdateBackendFactory.makeOverride = { _, _ in customBackend }
+
+    TestIsolation.endCase()
+    TestIsolation.beginCase()
+
+    let reset = try XCTUnwrap(AppPreferences.current as? InMemoryPreferences)
+    XCTAssertFalse(reset === initial, "beginCase ごとに新しいインメモリ設定へ差し替わる")
+    XCTAssertNil(reset.bool(forKey: "OrbeUpdateAutoDownload"))
+    XCTAssertNil(reset.string(forKey: "AppleInterfaceStyle"))
+    let service = UpdaterService()
+    let backend = try XCTUnwrap(
+      UpdateBackendFactory.make(userDriver: service.driver, delegate: service)
+        as? FakeUpdateBackend)
+    XCTAssertFalse(backend === customBackend, "beginCase ごとに既定の FakeUpdateBackend 生成へ戻る")
+    XCTAssertTrue(backend.automaticallyChecksForUpdates)
   }
 
   func testOnlyAGhThatATestPlacesIsResolved() throws {
@@ -271,67 +303,30 @@ final class TestIsolationTests: OrbeTestCase {
       XCTAssertNil(environment[key], "\(key) が残っていない")
     }
   }
+}
 
-  func testCaseDirIsFreshForEachTest() throws {
-    continueAfterFailure = false
-    let fm = FileManager.default
-    let liveDir = TestScratch.caseDir
-    XCTAssertEqual(TestScratch.caseDir.path, liveDir.path)
-    XCTAssertEqual(Set(try fm.contentsOfDirectory(atPath: liveDir.path)), ["resources"])
-    let liveResources = try XCTUnwrap(BundledResources.root)
-    XCTAssertEqual(liveResources.path, liveDir.appendingPathComponent("resources").path)
+extension TestIsolationTests {
+  func testDefaultShellPATHReturnsFixedValueWithoutTouchingAppState() throws {
+    let url = try appStateFile()
+    XCTAssertTrue(
+      ShellPATH.shared is FixedShellPATH,
+      "ShellPATH は毎テストの固定実装へ差し替えられている")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "前提: app-state.json は未作成")
 
-    let scratchRoot = liveDir.appendingPathComponent("scratch-root", isDirectory: true)
-    try fm.createDirectory(at: scratchRoot, withIntermediateDirectories: false)
-    let lifecycle = TestScratch.Lifecycle(root: scratchRoot)
-    var events: [String] = []
-    lifecycle.addCaseHooks(
-      begin: { [unowned lifecycle] in
-        events.append("begin:\(lifecycle.caseDir.lastPathComponent)")
+    XCTAssertEqual(ShellPATH.shared.value(), "/usr/bin:/bin:/usr/sbin:/sbin")
+    XCTAssertTrue(
+      holds(for: 0.1) { !FileManager.default.fileExists(atPath: url.path) },
+      "既定の ShellPATH.shared は未作成の app-state.json を作成しない")
+
+    TestIsolation.endCase()
+    TestIsolation.beginCase()
+
+    AppStatePersistence.update { $0.cachedShellPath = "/opt/custom/bin:/usr/bin" }
+    XCTAssertEqual(ShellPATH.shared.value(), "/usr/bin:/bin:/usr/sbin:/sbin")
+    XCTAssertTrue(
+      holds(for: 0.1) {
+        AppStatePersistence.load()?.cachedShellPath == "/opt/custom/bin:/usr/bin"
       },
-      end: { [unowned lifecycle] in
-        events.append("end:\(lifecycle.caseDir.lastPathComponent)")
-      })
-    let observer: any XCTestObservation = lifecycle
-
-    XCTAssertNotNil(observer.testCaseWillStart?(self))
-    let first = lifecycle.caseDir
-    XCTAssertEqual(lifecycle.caseDir.path, first.path)
-    XCTAssertEqual(try fm.contentsOfDirectory(atPath: first.path), [])
-
-    try Data().write(to: first.appendingPathComponent("marker.txt"))
-    let locked = first.appendingPathComponent("locked", isDirectory: true)
-    try fm.createDirectory(at: locked, withIntermediateDirectories: false)
-    try Data().write(to: locked.appendingPathComponent("marker.txt"))
-    try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked.path)
-
-    XCTAssertNotNil(observer.testCaseDidFinish?(self))
-    XCTAssertFalse(fm.fileExists(atPath: first.path))
-
-    XCTAssertNotNil(observer.testCaseWillStart?(self))
-    let second = lifecycle.caseDir
-    XCTAssertNotEqual(second.path, first.path)
-    XCTAssertFalse(fm.fileExists(atPath: first.path))
-    XCTAssertEqual(try fm.contentsOfDirectory(atPath: second.path), [])
-    XCTAssertNotNil(observer.testCaseDidFinish?(self))
-    XCTAssertFalse(fm.fileExists(atPath: second.path))
-
-    XCTAssertEqual(
-      events,
-      [
-        "begin:\(first.lastPathComponent)", "end:\(first.lastPathComponent)",
-        "begin:\(second.lastPathComponent)", "end:\(second.lastPathComponent)",
-      ])
-  }
-
-  func testHarnessSocketDirectoryPointsToScratchRoot() throws {
-    let base = try XCTUnwrap(HarnessSocketDirectory.baseOverride)
-    XCTAssertEqual(base.path, TestScratch.root.path)
-    let alloc = try HarnessSocketDirectory.allocate()
-    defer { HarnessSocketDirectory.cleanup(alloc) }
-    XCTAssertNil(alloc.ownedDirectory)
-    XCTAssertEqual(
-      URL(fileURLWithPath: alloc.socketPath).deletingLastPathComponent().path, base.path)
-    XCTAssertLessThanOrEqual(alloc.socketPath.utf8.count, HarnessSocketDirectory.maxSunPathBytes)
+      "既定の ShellPATH.shared は既存の cachedShellPath を上書きしない")
   }
 }

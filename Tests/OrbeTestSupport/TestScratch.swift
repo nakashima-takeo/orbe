@@ -15,14 +15,33 @@ public enum TestScratch {
 
   private static func ignite() -> Lifecycle {
     if let shared { return shared }
-    let dir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-      .appendingPathComponent(String(format: "orbe-t-%08x", UInt32.random(in: 0...UInt32.max)))
-    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let dir = makeRootDirectory()
     let lifecycle = Lifecycle(root: dir, initiallyInsideCase: true)
     shared = lifecycle
     startWatchdog(removing: dir)
     XCTestObservationCenter.shared.addTestObserver(lifecycle)
     return lifecycle
+  }
+
+  private static func makeRootDirectory() -> URL {
+    let baseDir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+    try? FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
+    let template = baseDir.appendingPathComponent("orbe-t-XXXXXX").path
+    var buffer = Array(template.utf8CString)
+    var failureCode: Int32 = 0
+    let created: String? = buffer.withUnsafeMutableBufferPointer { pointer in
+      guard let base = pointer.baseAddress else { return nil }
+      guard mkdtemp(base) != nil else {
+        failureCode = errno
+        return nil
+      }
+      return String(cString: base)
+    }
+    guard let created else {
+      let reason = String(cString: strerror(failureCode))
+      preconditionFailure("テスト用作業ディレクトリの作成失敗（\(template)、\(reason)）")
+    }
+    return URL(fileURLWithPath: created, isDirectory: true)
   }
 
   private static func startWatchdog(removing dir: URL) {

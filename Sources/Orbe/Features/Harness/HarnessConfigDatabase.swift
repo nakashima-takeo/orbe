@@ -8,6 +8,7 @@ final class HarnessConfigDatabase {
     let extensions: HarnessExtensionConfigState
     let fallback: HarnessFallbackConfigState
     let instructions: HarnessConfigInstructionState
+    let defaultEfforts: [HarnessAgentKind: [String: String]]
   }
 
   struct Opened {
@@ -31,7 +32,8 @@ final class HarnessConfigDatabase {
       sharedInstructionTrust: try database.loadAndVerifySharedInstructionTrust(),
       extensions: try database.loadAndVerifyExtensionState(),
       fallback: try database.loadAndVerifyFallbackState(),
-      instructions: try database.loadAndVerifyInstructions())
+      instructions: try database.loadAndVerifyInstructions(),
+      defaultEfforts: try database.loadAndVerifyDefaultEfforts())
   }
 
   func upsertSharedInstructionTrust(_ record: HarnessSharedInstructionTrustRecord) throws {

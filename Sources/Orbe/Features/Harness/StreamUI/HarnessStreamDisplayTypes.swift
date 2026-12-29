@@ -70,6 +70,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
   let role: String?
   let roleSource: HarnessRoleSource?
   let model: String?
+  let effort: String?
   let state: HarnessSessionState
   let recoveryWait: HarnessRecoveryWaitSnapshot?
 
@@ -83,6 +84,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
     role: String?,
     roleSource: HarnessRoleSource?,
     model: String?,
+    effort: String? = nil,
     state: HarnessSessionState,
     recoveryWait: HarnessRecoveryWaitSnapshot? = nil
   ) {
@@ -93,6 +95,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
     self.role = HarnessTextSanitizer.sanitizeOptionalTitle(role)
     self.roleSource = roleSource
     self.model = HarnessTextSanitizer.sanitizeOptionalTitle(model)
+    self.effort = effort
     self.state = state
     self.recoveryWait = recoveryWait
   }
@@ -106,6 +109,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
       role: snapshot.role,
       roleSource: snapshot.roleSource,
       model: snapshot.model,
+      effort: snapshot.effort,
       state: snapshot.state,
       recoveryWait: snapshot.recoveryWait
     )
@@ -120,6 +124,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
       role: saved.role,
       roleSource: saved.roleSource,
       model: saved.model,
+      effort: saved.entries.lastUsedEffort(kind: saved.kind, model: saved.model),
       state: .idle
     )
   }
@@ -133,6 +138,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
       role: frozen.role,
       roleSource: frozen.roleSource,
       model: frozen.model,
+      effort: frozen.entries.lastUsedEffort(kind: frozen.kind, model: frozen.model),
       state: .idle
     )
   }

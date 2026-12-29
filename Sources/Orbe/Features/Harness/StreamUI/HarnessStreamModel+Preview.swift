@@ -13,6 +13,7 @@ extension HarnessStreamModel {
     var isLiveOverride: Bool?
     var hasRunningTurn = false
     var isModelSwitching = false
+    var pendingEffort: String?
     var approvalPolicy: HarnessApprovalPolicy = .auto
     var isApprovalPolicySwitching = false
     var hasUnappliedStrictApprovalDowngrade = false

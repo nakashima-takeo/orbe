@@ -4,35 +4,6 @@ import Foundation
 final class HarnessHub: HarnessSessionHost {
   nonisolated static let defaultCancelGrace: TimeInterval = 0.5
 
-  struct Metadata {
-    let conversationId: String
-    let cwd: String
-    let workspaceId: UUID
-    let workspaceRootPath: String
-    let title: String
-    let createdAt: Date
-    let updatedAt: Date
-    let isMaterialized: Bool
-    let recorderAttached: Bool
-    let sessionSeq: Int
-    let approvalPolicy: HarnessApprovalPolicy
-    let origin: HarnessConversationOrigin
-  }
-
-  struct RuntimeDependencies {
-    let adapterLauncher: HarnessAdapterLauncher
-    let contextProvider: HarnessContextProvider
-    let store: HarnessConversationStore?
-    let relayBinaryPath: String?
-    let processTiming: HarnessProcess.Timing
-    let cancelGrace: TimeInterval
-    let onModelChoiceUpdated: ((HarnessAgentKind, HarnessModelChoice) -> Void)?
-    let onFatal: ((String) -> Void)?
-    let onUsageSignal: ((HarnessUsageSignal) -> Void)?
-    let owner: HarnessConversationOwner
-    let processRecorder: HarnessProcessRecorder?
-  }
-
   let conversationId: String
   let cwd: String
   let workspaceId: UUID
@@ -62,6 +33,8 @@ final class HarnessHub: HarnessSessionHost {
   var agentModelOptionsProbe:
     (@MainActor (HarnessAgentKind) async -> HarnessAgentModelProbeOutcome)?
   var onManualModelSelection: (@MainActor (HarnessAgentKind, String?) -> Void)?
+  var effortPolicyProvider: (@MainActor () -> HarnessEffortPolicy)?
+  var onEffortObserved: (@MainActor (HarnessEffortObservation) -> Void)?
   var now: () -> Date = { Date() }
   var monotonicNow: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
   var recoveryServices = HarnessRecoveryServices.standalone
@@ -305,6 +278,7 @@ extension HarnessHub {
   func onSessionConnected(_ session: HarnessSession, modelChoice: HarnessModelChoice?) {
     guard !closing else { return }
     recordModelChoice(modelChoice, for: session.kind)
+    recordOpeningEffort(of: session)
     recordAvailableCommands(of: session)
     flushDatabaseIfReady()
   }
@@ -312,6 +286,7 @@ extension HarnessHub {
   func onSessionConfigUpdated(_ session: HarnessSession, modelChoice: HarnessModelChoice?) {
     guard !closing else { return }
     recordModelChoice(modelChoice, for: session.kind)
+    recordReportedEffort(of: session)
     if session.kind == .claude, modelChoice == nil { onQuotaModelHintsSourceChanged?() }
     flushDatabaseIfReady()
     notify(.sessionsChanged)
@@ -346,6 +321,7 @@ extension HarnessHub {
           role: session.role,
           roleSource: session.roleSource,
           model: session.currentModel,
+          effort: session.desiredEffort,
           agentSessionId: agentSessionId,
           autoFallbackDisabled: session.autoFallbackDisabled,
           startSeq: written,

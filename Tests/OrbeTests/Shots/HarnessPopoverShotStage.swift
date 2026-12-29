@@ -33,6 +33,7 @@ final class HarnessPopoverShotAnchor {
 
 struct HarnessPopoverShotStage<Ground: View, Card: View>: View {
   let anchor: HarnessPopoverShotAnchor
+  var preferredWidth: CGFloat?
   @ViewBuilder let ground: () -> Ground
   @ViewBuilder let card: (CGFloat) -> Card
 
@@ -41,8 +42,8 @@ struct HarnessPopoverShotStage<Ground: View, Card: View>: View {
       ground()
       if let geometry = anchor.geometry {
         HarnessAnchoredPopoverOverlay(
-          kind: anchor.kind, anchor: geometry, topSafeInset: Theme.Space.step, onDismiss: {},
-          content: card
+          kind: anchor.kind, preferredWidth: preferredWidth, anchor: geometry,
+          topSafeInset: Theme.Space.step, onDismiss: {}, content: card
         )
         .onAppear { anchor.markShown() }
       }
@@ -57,8 +58,11 @@ extension HarnessPopoverShotStage where Ground == HarnessTabScreenView {
   init(
     stream: HarnessStreamModel,
     anchor: HarnessPopoverShotAnchor,
+    preferredWidth: CGFloat? = nil,
     @ViewBuilder card: @escaping (CGFloat) -> Card
   ) {
-    self.init(anchor: anchor, ground: { HarnessTabScreenView(model: stream) }, card: card)
+    self.init(
+      anchor: anchor, preferredWidth: preferredWidth,
+      ground: { HarnessTabScreenView(model: stream) }, card: card)
   }
 }

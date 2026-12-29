@@ -10,6 +10,7 @@ final class HarnessRuntime {
   nonisolated let adapterCoordinator: HarnessAdapterCoordinator
   nonisolated let usageStore: HarnessUsageStore
   nonisolated let modelProbeStore: HarnessModelProbeStore
+  nonisolated let effortCatalog: HarnessEffortCatalog
   let hookRunner: HarnessHookRunner
   var effectiveSettingsForWorkspace: @MainActor (UUID) -> EffectiveSettings = { _ in
     EffectiveSettings(SettingsLayer())
@@ -53,11 +54,13 @@ final class HarnessRuntime {
       modelProbeStore
       ?? HarnessModelProbeStore(
         provider: HarnessModelProbeProviderFactory.make(adapterResolver: adapterResolver))
+    effortCatalog = HarnessEffortCatalog(store: conversationStore)
     self.hookRunner = hookRunner ?? HarnessHookRunner()
     hubRegistry.hookRunner = self.hookRunner
     wireUsageStore()
     wireModelProbeStore()
     wireFallbackPolicy()
+    wireEffort()
   }
 
   func invalidateAdapterConfiguration(for kind: HarnessAgentKind) {
@@ -96,7 +99,7 @@ final class HarnessRuntime {
         self?.notifyFallbackPolicyChanged(.config(kind))
       case .fallbackPriorityNotes:
         self?.policySignals.bump()
-      case .manualSelection, .trust, .pluginEnablement:
+      case .manualSelection, .defaultEfforts, .trust, .pluginEnablement:
         break
       }
     }
@@ -159,6 +162,11 @@ final class HarnessRuntime {
     modelProbeStore.commitModelCache = { [weak hubRegistry] kind, choice, origin in
       hubRegistry?.commitModelCache(kind: kind, choice: choice, origin: origin) ?? .failed
     }
+    modelProbeStore.effortCatalog = effortCatalog
+    modelProbeStore.canLaunchCLI = { [weak configStore] folder in
+      guard let config = configStore?.snapshot() else { return false }
+      return HarnessSession.launchBlocker(in: folder) { config.trustBasis(of: $0) != nil } == nil
+    }
     modelProbeStore.installTask = { [weak adapterCoordinator] kind in
       adapterCoordinator?.installTask(for: kind)
     }
@@ -178,7 +186,7 @@ final class HarnessRuntime {
       let command = self.effectiveSettingsForWorkspace(workspaceId)[
         SettingKeys.harnessAdapterCommand(for: kind)]
       let result = await self.modelProbeStore.fetchModels(
-        for: kind, customAdapterCommand: .some(command), force: false)
+        for: kind, customAdapterCommand: .some(command), condition: .modelsMissing)
       if case .failed(let message) = result { return .failed(message) }
       return .available
     }
@@ -246,19 +254,6 @@ final class HarnessRuntime {
       || modelProbeStore.hasActiveProbes || hookRunner.hasActiveRuns
   }
 
-  func modelCatalog(
-    settings: EffectiveSettings,
-    currentHub: HarnessHub? = nil
-  ) -> HarnessModelCatalogSnapshot {
-    HarnessModelCatalog.snapshot(
-      settings: settings,
-      adapterResolver: adapterResolver,
-      installingKinds: adapterCoordinator.installingKinds,
-      hubRegistry: hubRegistry,
-      currentHub: currentHub
-    )
-  }
-
   @discardableResult
   func pruneUnusedAdaptersOnLaunch() -> Task<Void, Never>? {
     guard !isTerminating, !didStartLaunchPrune,
@@ -319,6 +314,30 @@ final class HarnessRuntime {
 }
 
 extension HarnessRuntime {
+  private func wireEffort() {
+    hubRegistry.effortPolicyProvider = { [weak configStore, weak effortCatalog] in
+      HarnessEffortPolicy(
+        defaults: configStore?.defaultEfforts ?? [:],
+        recommended: effortCatalog?.recommendedEfforts ?? [:])
+    }
+    hubRegistry.onEffortObserved = { [weak effortCatalog] observation in
+      effortCatalog?.record(observation)
+    }
+  }
+
+  func modelCatalog(
+    settings: EffectiveSettings,
+    currentHub: HarnessHub? = nil
+  ) -> HarnessModelCatalogSnapshot {
+    HarnessModelCatalog.snapshot(
+      settings: settings,
+      adapterResolver: adapterResolver,
+      installingKinds: adapterCoordinator.installingKinds,
+      hubRegistry: hubRegistry,
+      currentHub: currentHub
+    )
+  }
+
   func listModels(
     _ input: HarnessListModelsInput,
     workspaceId: UUID,
@@ -346,7 +365,8 @@ extension HarnessRuntime {
         let command = commands[kind] ?? nil
         group.addTask { @MainActor in
           let result = await modelProbeStore.fetchModels(
-            for: kind, customAdapterCommand: .some(command), force: input.refresh)
+            for: kind, customAdapterCommand: .some(command),
+            condition: input.refresh ? .always : .modelsMissing)
           if case .failed(let message) = result { return (kind, message) }
           return (kind, nil)
         }

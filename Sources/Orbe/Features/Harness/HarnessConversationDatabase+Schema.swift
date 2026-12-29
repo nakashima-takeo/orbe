@@ -54,6 +54,7 @@ extension HarnessConversationDatabase {
       model TEXT,
       agent_session_id TEXT NOT NULL CHECK (length(agent_session_id) > 0),
       auto_fallback_disabled INTEGER NOT NULL DEFAULT 0 CHECK (auto_fallback_disabled IN (0, 1)),
+      effort TEXT CHECK (effort IS NULL OR length(effort) > 0),
       PRIMARY KEY (conversation_id, id),
       UNIQUE (conversation_id, seq),
       FOREIGN KEY (conversation_id, parent_id)
@@ -124,6 +125,16 @@ extension HarnessConversationDatabase {
       commands_json TEXT NOT NULL,
       updated_at INTEGER NOT NULL,
       PRIMARY KEY (kind, cwd)
+    );
+
+    CREATE TABLE effort_candidates (
+      kind TEXT NOT NULL CHECK (kind IN ('claude', 'codex', 'agy')),
+      model TEXT NOT NULL CHECK (length(model) > 0),
+      options_json TEXT NOT NULL,
+      recommended TEXT,
+      is_fetched INTEGER NOT NULL CHECK (is_fetched IN (0, 1)),
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (kind, model)
     );
     """
 }

@@ -36,15 +36,40 @@ struct WorktreePaletteFooter: View {
   @Bindable var model: WorktreePaletteModel
   @Environment(\.localization) private var l10n
 
+  private var showsTargets: Bool {
+    model.mode != .clean || model.clean.phase == .failed
+  }
+
   var body: some View {
+    content
+      .lineLimit(1)
+      .frame(minHeight: 17)
+      .padding(.horizontal, model.subscreen == nil ? 14 : Theme.Space.bar)
+      .padding(.vertical, Theme.Space.step)
+  }
+
+  @ViewBuilder private var content: some View {
+    switch model.subscreen {
+    case .refresh(let refresh):
+      WorktreePaletteRefreshFooter(
+        model: refresh, targetName: model.selectedTargetDisplayName(l10n: l10n))
+    case .basePicker(let picker):
+      WorktreeBasePickerFooter(model: picker)
+    case nil:
+      listAndCleanFooter
+    }
+  }
+
+  private var listAndCleanFooter: some View {
     WorktreePaletteFooterLayout(spacing: 10) {
-      targets
-      Rectangle()
-        .fill(Color.theme.surface1)
-        .frame(width: Theme.Stroke.hairline, height: 14)
+      if showsTargets {
+        targets
+        Rectangle()
+          .fill(Color.theme.surface1)
+          .frame(width: Theme.Stroke.hairline, height: 14)
+      }
       center
         .font(Font.theme.meta)
-        .lineLimit(1)
         .truncationMode(.tail)
         .frame(maxWidth: .infinity, alignment: .leading)
       if !model.isLocked {
@@ -53,8 +78,6 @@ struct WorktreePaletteFooter: View {
           .layoutPriority(2)
       }
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, Theme.Space.step)
   }
 
   private var targets: some View {
@@ -140,7 +163,7 @@ struct WorktreePaletteFooter: View {
 
   @ViewBuilder private var escape: some View {
     if model.mode == .clean, model.clean.phase == .deleting {
-      WorktreeCleanCancelButton(label: l10n.string(.worktreeCleanCancelHint)) {
+      WorktreeCleanCancelButton(state: model.clean.cancelState) {
         model.clean.cancelRun()
       }
     } else {
@@ -246,32 +269,38 @@ private struct WorktreeCleanActionButton: View {
   private var isHovered: Bool { hovering && enabled }
 
   var body: some View {
-    Button(action: action) {
-      TruncatingSlot(label) { text in
-        surface {
-          HStack(spacing: 4) {
-            if let key {
-              Text(key)
-                .foregroundStyle(Color.theme.accentBright)
-                .fixedSize()
-            }
-            labelText(text)
-          }
-        }
+    ViewThatFits(in: .horizontal) {
+      if let key {
+        actionButton(key: key)
       }
-      .font(Font.theme.meta)
-      .contentShape(Rectangle())
+      actionButton(key: nil)
+      Color.clear.frame(width: 0, height: 0)
+        .accessibilityHidden(true)
     }
-    .buttonStyle(WorktreeCleanPressedButtonStyle())
-    .focusable(false)
-    .disabled(!enabled)
+    .font(Font.theme.meta)
     .onHover { hovering = $0 }
     .onChange(of: enabled) { if !enabled { hovering = false } }
   }
 
-  private func labelText(_ text: String) -> some View {
-    Text(text)
-      .foregroundStyle(enabled ? Color.theme.textPrimary : Color.theme.textMuted)
+  private func actionButton(key: String?) -> some View {
+    Button(action: action) {
+      surface {
+        HStack(spacing: 4) {
+          if let key {
+            Text(key)
+              .foregroundStyle(Color.theme.accentBright)
+          }
+          Text(label)
+            .foregroundStyle(enabled ? Color.theme.textPrimary : Color.theme.textMuted)
+            .lineLimit(1)
+        }
+      }
+      .contentShape(RoundedRectangle(cornerRadius: 5))
+    }
+    .buttonStyle(WorktreeCleanPressedButtonStyle())
+    .fixedSize()
+    .focusable(false)
+    .disabled(!enabled)
   }
 
   private func surface<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -298,32 +327,47 @@ private struct WorktreeCleanActionButton: View {
 }
 
 private struct WorktreeCleanCancelButton: View {
-  let label: String
+  let state: CleanCancelState
   let action: () -> Void
+  @Environment(\.localization) private var l10n
   @State private var hovering = false
+
+  private var isEnabled: Bool { state == .available }
+  private var isHovered: Bool { hovering && isEnabled }
+
+  private var borderColor: Color {
+    guard isEnabled else { return Color.theme.surface1 }
+    return isHovered ? Color.theme.borderInk.opacity(0.35) : Color.theme.surface2
+  }
 
   var body: some View {
     Button(action: action) {
-      Text(label)
-        .font(Font.theme.meta)
-        .foregroundStyle(hovering ? Color.theme.textPrimary : Color.theme.textMuted)
-        .lineLimit(1)
-        .fixedSize()
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2)
-        .background(
-          RoundedRectangle(cornerRadius: 5).fill(hovering ? Color.theme.plainPillFill : .clear)
-        )
-        .overlay(
-          RoundedRectangle(cornerRadius: 5)
-            .strokeBorder(
-              hovering ? Color.theme.borderInk.opacity(0.35) : Color.theme.surface2,
-              lineWidth: Theme.Stroke.hairline)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 5))
+      HStack(spacing: Theme.Space.tick) {
+        if isEnabled {
+          Text("esc").foregroundStyle(Color.theme.textPrimary)
+        }
+        Text(l10n.string(state == .accepted ? .worktreeCleanCancelling : .worktreeCleanCancel))
+          .foregroundStyle(isHovered ? Color.theme.textPrimary : Color.theme.textMuted)
+      }
+      .font(Font.theme.meta)
+      .lineLimit(1)
+      .fixedSize()
+      .padding(.horizontal, 7)
+      .padding(.vertical, 2)
+      .background(
+        RoundedRectangle(cornerRadius: 5).fill(isHovered ? Color.theme.plainPillFill : .clear)
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 5)
+          .strokeBorder(borderColor, lineWidth: Theme.Stroke.hairline)
+      )
+      .opacity(isEnabled ? 1 : Theme.Opacity.disabled)
+      .contentShape(RoundedRectangle(cornerRadius: 5))
     }
     .buttonStyle(WorktreeCleanPressedButtonStyle())
     .focusable(false)
-    .onHover { hovering = $0 }
+    .disabled(!isEnabled)
+    .onHover { hovering = isEnabled && $0 }
+    .onChange(of: isEnabled) { if !isEnabled { hovering = false } }
   }
 }

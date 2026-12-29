@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HarnessAnchoredPopoverOverlay<Content: View>: View {
   let kind: HarnessPopoverAnchorKind
+  var preferredWidth: CGFloat?
   let anchor: HarnessPopoverAnchorGeometry?
   let topSafeInset: CGFloat
   var fallbackPlacement: HarnessPopoverPlacement = .above
@@ -14,7 +15,8 @@ struct HarnessAnchoredPopoverOverlay<Content: View>: View {
         anchor
         ?? HarnessPopoverLayout.fallbackAnchor(windowSize: proxy.size, placement: fallbackPlacement)
       let frame = HarnessPopoverLayout.compute(
-        kind: kind, anchor: geometry, windowSize: proxy.size, topSafeInset: topSafeInset)
+        kind: kind, preferredWidth: preferredWidth, anchor: geometry, windowSize: proxy.size,
+        topSafeInset: topSafeInset)
       ZStack(alignment: .topLeading) {
         Color.clear
           .contentShape(Rectangle())

@@ -1,7 +1,18 @@
 import Foundation
 
-final class ShellPATH {
-  nonisolated(unsafe) static var shared = ShellPATH()
+protocol ShellPATHProviding: AnyObject {
+  func start()
+  func value(wait: ShellPATH.Wait) -> String
+}
+
+extension ShellPATHProviding {
+  func value() -> String {
+    value(wait: .bounded)
+  }
+}
+
+final class ShellPATH: ShellPATHProviding {
+  nonisolated(unsafe) static var shared: any ShellPATHProviding = ShellPATH()
 
   nonisolated(unsafe) static var knownPathsOverride: [String]?
 
@@ -24,6 +35,7 @@ final class ShellPATH {
 
   private let probe: () -> String?
   private let clock: WaitClock
+  private let stateFileURL: URL?
   private let condition = NSCondition()
   private var loginPATH: String?
   private var probing = false
@@ -32,10 +44,12 @@ final class ShellPATH {
   private var syncWaitRemaining = ShellPATH.syncWaitBudget
 
   init(
-    probe: @escaping () -> String? = { ShellPATH.probeLoginShell() }, clock: WaitClock = .wall
+    probe: @escaping () -> String? = { ShellPATH.probeLoginShell() },
+    clock: WaitClock = .wall
   ) {
     self.probe = probe
     self.clock = clock
+    self.stateFileURL = AppStatePersistence.fileURL
   }
 
   func start() {
@@ -47,7 +61,7 @@ final class ShellPATH {
     DispatchQueue.global(qos: .userInitiated).async { [self] in runProbe() }
   }
 
-  func value(wait: Wait = .bounded) -> String {
+  func value(wait: Wait) -> String {
     start()
     return Self.compose(login: resolvedLogin(wait: wait))
   }
@@ -58,7 +72,9 @@ final class ShellPATH {
     if let loginPATH { return loginPATH }
     if !diskChecked {
       diskChecked = true
-      if let cached = Self.sanitize(AppStatePersistence.load()?.cachedShellPath) {
+      if AppStatePersistence.fileURL == stateFileURL,
+        let cached = Self.sanitize(AppStatePersistence.load()?.cachedShellPath)
+      {
         loginPATH = cached
         return cached
       }
@@ -86,7 +102,9 @@ final class ShellPATH {
     condition.broadcast()
     condition.unlock()
     guard let resolved else { return }
+    let targetURL = stateFileURL
     DispatchQueue.main.async {
+      guard AppStatePersistence.fileURL == targetURL else { return }
       guard AppStatePersistence.load()?.cachedShellPath != resolved else { return }
       AppStatePersistence.update { $0.cachedShellPath = resolved }
     }

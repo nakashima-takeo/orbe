@@ -1,0 +1,64 @@
+struct HarnessEffortOption: Codable, Equatable, Sendable {
+  let value: String
+  let detail: String?
+}
+
+extension [HarnessEffortOption] {
+  func option(_ value: String) -> HarnessEffortOption? {
+    first { $0.value == value }
+  }
+
+  func including(_ value: String?) -> Self {
+    guard let value, option(value) == nil else { return self }
+    return self + [HarnessEffortOption(value: value, detail: nil)]
+  }
+}
+
+struct HarnessEffortCandidates: Equatable, Sendable {
+  let options: [HarnessEffortOption]
+  let recommended: String?
+  let isFetched: Bool
+
+  init(options: [HarnessEffortOption], recommended: String?, isFetched: Bool = false) {
+    self.options = options
+    self.isFetched = isFetched
+    self.recommended = recommended.flatMap { options.option($0)?.value }
+  }
+}
+
+struct HarnessReportedEffort: Equatable, Sendable {
+  let configId: String
+  let value: String
+  let options: [HarnessEffortOption]
+
+  init?(_ configOptions: [HarnessACPConfigOption]) {
+    guard let option = configOptions.first(where: { $0.category == "thought_level" }) else {
+      return nil
+    }
+    let options = option.options.filter { HarnessIdentifier.isValidModelName($0.value) }
+    guard !options.isEmpty, HarnessIdentifier.isValidModelName(option.currentValue) else {
+      return nil
+    }
+    configId = option.id
+    value = option.currentValue
+    self.options = options.map {
+      HarnessEffortOption(
+        value: $0.value, detail: HarnessTextSanitizer.sanitizeOptionalTitle($0.description))
+    }
+  }
+
+  func selectableOptions(for kind: HarnessAgentKind) -> [HarnessEffortOption] {
+    options.filter { kind != .claude || $0.value != "default" }
+  }
+}
+
+struct HarnessEffortChoice: Equatable, Sendable {
+  let kind: HarnessAgentKind
+  let model: String
+  let effort: String
+}
+
+enum HarnessEffortObservation: Equatable, Sendable {
+  case opened(kind: HarnessAgentKind, effort: String?)
+  case reported(kind: HarnessAgentKind, model: String, effort: HarnessReportedEffort?)
+}

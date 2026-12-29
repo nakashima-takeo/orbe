@@ -21,6 +21,7 @@ protocol HarnessSessionHost: AnyObject {
   var approvalPolicy: HarnessApprovalPolicy { get }
   var approvalPolicyRevision: UInt64 { get }
   var isApprovalPolicySwitching: Bool { get }
+  var effortPolicy: HarnessEffortPolicy { get }
   var adapterLauncher: HarnessAdapterLauncher { get }
   var contextProvider: HarnessContextProvider { get }
   var relayBinaryPath: String? { get }
@@ -57,57 +58,12 @@ protocol HarnessSessionHost: AnyObject {
     _ session: HarnessSession, failure: HarnessTurnFailure, budget: ActiveTurnBudget
   ) async -> HarnessTurnQuotaHandling
   func processRecoveryProbe(for session: HarnessSession) async
+  func sendEffortBeforeTurn(_ session: HarnessSession) async
   func emitHook(_ notification: HarnessHookNotification, for session: HarnessSession)
 }
 
 @MainActor
 final class HarnessSession {
-  struct Config {
-    let id: String
-    let seq: Int
-    let kind: HarnessAgentKind
-    let parent: HarnessSession?
-    let roleIdentity: HarnessRoleIdentity?
-    let requestedInitialModel: String?
-    let requestedInitialModelMode: HarnessACPInitialModelMode
-    let restoredModel: String?
-    let resumedModelMode: HarnessACPInitialModelMode
-    let restoredAgentSessionId: String?
-    let restoredEntries: [HarnessEntry]
-    let initialRoleDefinition: HarnessRoleDefinition?
-    let autoFallbackDisabled: Bool
-
-    init(
-      id: String,
-      seq: Int,
-      kind: HarnessAgentKind,
-      parent: HarnessSession?,
-      roleIdentity: HarnessRoleIdentity?,
-      requestedInitialModel: String?,
-      requestedInitialModelMode: HarnessACPInitialModelMode = .required,
-      restoredModel: String?,
-      resumedModelMode: HarnessACPInitialModelMode = .fallbackToCurrent,
-      restoredAgentSessionId: String?,
-      restoredEntries: [HarnessEntry],
-      initialRoleDefinition: HarnessRoleDefinition?,
-      autoFallbackDisabled: Bool = false
-    ) {
-      self.id = id
-      self.seq = seq
-      self.kind = kind
-      self.parent = parent
-      self.roleIdentity = roleIdentity
-      self.requestedInitialModel = requestedInitialModel
-      self.requestedInitialModelMode = requestedInitialModelMode
-      self.restoredModel = restoredModel
-      self.resumedModelMode = resumedModelMode
-      self.restoredAgentSessionId = restoredAgentSessionId
-      self.restoredEntries = restoredEntries
-      self.initialRoleDefinition = initialRoleDefinition
-      self.autoFallbackDisabled = autoFallbackDisabled
-    }
-  }
-
   let id: String
   let seq: Int
   var kind: HarnessAgentKind
@@ -128,6 +84,9 @@ final class HarnessSession {
     didSet { if oldValue != currentModel { currentModelRevision &+= 1 } }
   }
   var currentModelRevision: UInt64 = 0
+  let initialEffort: HarnessEffortChoice?
+  private(set) var desiredEffort: String?
+  private(set) var effortAwaitsNextTurn = false
   var agentSessionId: String?
   var process: HarnessProcessState = .none
   var inbox: [HarnessInboxItem] = []
@@ -137,7 +96,8 @@ final class HarnessSession {
   var activityStartedAt: Date?
   var opening = false
   var openCancelled = false
-  var isModelSwitching = false
+  var configChange: HarnessConfigChange?
+  var effortQuery: Task<String?, Never>?
   var appliedApprovalRevision: UInt64 = 0
   var isPreTurnApprovalSyncing = false
   var preTurnApprovalSyncWaiters: [CheckedContinuation<Void, Never>] = []
@@ -174,6 +134,8 @@ final class HarnessSession {
     self.resumedModelMode = config.resumedModelMode
     self.initialRoleDefinition = config.initialRoleDefinition
     self.currentModel = config.restoredModel
+    self.initialEffort = config.effort
+    self.desiredEffort = config.restoredAgentSessionId == nil ? nil : config.effort?.effort
     self.agentSessionId = config.restoredAgentSessionId
     self.transcript = HarnessTranscript(restored: config.restoredEntries)
     self.autoFallbackDisabled = config.autoFallbackDisabled
@@ -274,6 +236,7 @@ final class HarnessSession {
       role: role,
       roleSource: roleSource,
       model: currentModel,
+      effort: usedEffort,
       agentSessionId: agentSessionId,
       state: state(hasPermission: hasPermission),
       waits: waits,
@@ -348,9 +311,15 @@ final class HarnessSession {
     emitEffect(effect)
   }
 
-  func applyModelSwitch(actual: String, choice: HarnessModelChoice) {
+  func applyModelSwitch(actual: String, choice: HarnessModelChoice, desiredEffort: String?) {
     currentModel = actual
     latestModelChoice = choice
+    setDesiredEffort(desiredEffort)
+  }
+
+  func setDesiredEffort(_ effort: String?, awaitingNextTurn: Bool = false) {
+    desiredEffort = effort
+    effortAwaitsNextTurn = awaitingNextTurn
   }
 
   func cancelConnection() {

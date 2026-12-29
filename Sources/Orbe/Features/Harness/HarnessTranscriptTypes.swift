@@ -245,18 +245,21 @@ struct HarnessApprovalPolicyEntry: Equatable, Sendable {
 struct HarnessTurnMeta: Equatable, Sendable {
   let kind: HarnessAgentKind?
   let model: String?
+  let effort: String?
   let durationMs: Int?
 
-  init(kind: HarnessAgentKind, model: String?, durationMs: Int) {
+  init(kind: HarnessAgentKind, model: String?, effort: String? = nil, durationMs: Int) {
     self.kind = kind
     self.model = model
+    self.effort = effort
     self.durationMs = max(0, durationMs)
   }
 
-  init?(kind: HarnessAgentKind?, model: String?, durationMs: Int?) {
+  init?(kind: HarnessAgentKind?, model: String?, effort: String? = nil, durationMs: Int?) {
     guard kind != nil || model != nil || durationMs != nil else { return nil }
     self.kind = kind
     self.model = model
+    self.effort = effort
     self.durationMs = durationMs
   }
 }

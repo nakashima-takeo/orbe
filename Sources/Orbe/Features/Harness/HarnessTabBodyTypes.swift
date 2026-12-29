@@ -27,6 +27,7 @@ struct HarnessDraftConfig: Equatable, Sendable {
   private(set) var kind: HarnessAgentKind?
   private(set) var model: String?
   private(set) var selectionIsFixed: Bool
+  private(set) var effort: HarnessEffortChoice?
   private(set) var approvalPolicy: HarnessApprovalPolicy
   private(set) var approvalPolicyIsExplicit: Bool
 
@@ -48,6 +49,15 @@ struct HarnessDraftConfig: Equatable, Sendable {
     kind = nextKind
     model = Self.normalized(nextModel)
     selectionIsFixed = true
+    effort = nil
+  }
+
+  mutating func selectEffort(_ choice: HarnessEffortChoice) {
+    effort = choice
+  }
+
+  mutating func discardEffort() {
+    effort = nil
   }
 
   mutating func fixSelection() {
