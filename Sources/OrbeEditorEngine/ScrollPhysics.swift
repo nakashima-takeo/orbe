@@ -138,7 +138,8 @@ struct ScrollPhysics: Sendable {
       return p
     case .gliding(let from, let to, let start, let glide):
       let fraction = glide.duration > 0 ? (t - start) / glide.duration : 1
-      return from + (to - from) * glide.progress(at: fraction)
+      let p = from + (to - from) * glide.progress(at: fraction)
+      return SIMD2(p.x, limits.clampedY(p))
     }
   }
 

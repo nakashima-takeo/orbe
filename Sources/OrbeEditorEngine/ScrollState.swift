@@ -18,8 +18,8 @@ struct ScrollState: Sendable {
     var version: Int
   }
 
-  mutating func syncLimits() {
-    if limits != physics.limits { physics.setLimits(limits) }
+  mutating func syncLimits(clamping: Bool = false) {
+    if clamping || limits != physics.limits { physics.setLimits(limits) }
   }
 
   mutating func moved() {
@@ -35,7 +35,7 @@ struct ScrollState: Sendable {
     }
     if commit.shift != 0 { physics.shift(by: commit.shift) }
     commit.limits?.apply(to: &limits)
-    syncLimits()
+    syncLimits(clamping: commit.shift != 0)
     if let p = commit.position {
       if let glide = commit.glide {
         physics.glide(to: p, glide, at: now)

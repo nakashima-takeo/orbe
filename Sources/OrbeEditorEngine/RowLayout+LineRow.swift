@@ -2,6 +2,41 @@ import Foundation
 import OrbeEditorCore
 
 extension RowLayout {
+  func lineRow(atY y: Double, lineCount: Int) -> LineRow {
+    switch item(atY: y) {
+    case .line(let line, let segment):
+      guard line >= 0 else { return LineRow(line: 0) }
+      let last = max(0, lineCount - 1)
+      guard line <= last else {
+        return LineRow(line: last, segment: max(0, height(ofLine: last) - 1))
+      }
+      return LineRow(line: line, segment: segment)
+    case .block(let block):
+      guard case .lines = contents[block] else { return LineRow(line: boundaries[block]) }
+      let found = inserted(atY: y, block: block)
+      return insertedLineRow(in: block, line: found.line, segment: found.segment)
+    case .band(let index):
+      return LineRow(line: folds.starts[index])
+    }
+  }
+
+  func lineRowAbove(block index: Int) -> LineRow? {
+    let boundary = boundaries[index]
+    for block in (blocks(above: boundary - 1)..<index).reversed() {
+      guard case .lines(let run) = contents[block], !run.isEmpty else { continue }
+      return insertedLineRow(in: block, line: run.count - 1, segment: 0)
+    }
+    return boundary > 0 ? LineRow(line: boundary - 1) : nil
+  }
+
+  private func insertedLineRow(in block: Int, line: Int, segment: Int) -> LineRow {
+    let boundary = boundaries[block]
+    let range = blocks(above: boundary - 1)..<blocks(above: boundary)
+    let before = insertedStarts[block] - insertedStarts[range.lowerBound]
+    let offset = before + line - insertedLines(in: range)
+    return LineRow(line: boundary, offset: offset, segment: segment)
+  }
+
   func lineRow(of position: RowPosition) -> LineRow {
     guard position.offset < 0 else {
       return LineRow(line: position.line, segment: position.offset)
