@@ -176,8 +176,7 @@ final class TerminalTabBody {
     var slot = agentSlot
     var hasChangedState = false
     var transitions: [(WorkspaceTab.IdentityTransition, at: Date)] = []
-    // report.sock には、orbe-report 以外のプログラムも書ける。会話の ID は、再開のコマンドに入る。
-    for report in reports where report.sessionId.map(AgentSessionId.isSafe) ?? true {
+    for report in reports.compactMap(\.validated) {
       let date = Self.time(of: report, receivedAt: receivedAt)
       let before = slot.identity
       if slot.apply(report, at: date) { hasChangedState = true }
