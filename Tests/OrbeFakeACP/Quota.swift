@@ -1,27 +1,35 @@
 import Foundation
 
-final class FakeDeferredQuotaRequests {
+final class FakeQuotaState {
   private let lock = NSLock()
-  private var ids: [Any] = []
+  private var receivedCount = 0
+  private var deferredIds: [Any] = []
 
-  func append(_ id: Any) {
-    lock.lock()
-    ids.append(id)
-    lock.unlock()
+  func recordReceived() -> Int {
+    lock.withLock {
+      receivedCount += 1
+      return receivedCount
+    }
   }
 
-  func drain() -> [Any] {
-    lock.lock()
-    defer {
-      ids.removeAll()
-      lock.unlock()
+  func deferRequest(_ id: Any) {
+    lock.withLock { deferredIds.append(id) }
+  }
+
+  func drainDeferred() -> [Any] {
+    lock.withLock {
+      defer { deferredIds.removeAll() }
+      return deferredIds
     }
-    return ids
   }
 }
 
 extension FakeACPServer {
   func handleQuotaStatus(id: Any) {
+    let count = quotaState.recordReceived()
+    if let path = config.dumpQuotaRequestsPath {
+      writeJSONFile(path: path, object: ["count": count])
+    }
     guard !config.quotaHangs else { return }
     if let code = config.quotaErrorCode {
       sendError(id: id, code: code, message: "quota error \(code)")
@@ -31,12 +39,12 @@ extension FakeACPServer {
       sendResult(id: id, result: quotaStatusBody())
       return
     }
-    deferredQuotaRequests.append(id)
+    quotaState.deferRequest(id)
     send(["jsonrpc": "2.0", "method": "quota/status_update", "params": quotaStatusBody()])
   }
 
   func releaseDeferredQuota() {
-    for id in deferredQuotaRequests.drain() {
+    for id in quotaState.drainDeferred() {
       sendResult(id: id, result: quotaStatusBody())
     }
   }
