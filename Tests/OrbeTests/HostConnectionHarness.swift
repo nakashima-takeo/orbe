@@ -47,12 +47,14 @@ final class TestTerminalHost {
     return peer.isAttached
   }
 
+  func hasTerminal(_ id: TerminalID) -> Bool { (try? server.terminal(id)) != nil }
+
   // 端末につながって止めると、同じ端末を止めている画面側と接続を奪い合う。
   func stop() {
     pumpMain(
       until: {
         server.stop()
-        return ids.allSatisfy { (try? server.terminal($0)) == nil }
+        return !ids.contains(where: hasTerminal)
       }, "後片付け: シェルが終わる")
   }
 }
@@ -62,6 +64,7 @@ final class HostPeer {
   private let receiveQueue = DispatchQueue(label: "dev.orbe.tests.host-peer.receive")
   private let received = LockedBox<[HostMessage]>([])
   private let closed = LockedBox(false)
+  private var isReading = true
 
   init(_ descriptor: Int32) {
     connection = FramedConnection(
@@ -74,7 +77,11 @@ final class HostPeer {
       onClose: { [closed] in closed.set(true) })
   }
 
-  deinit { connection.close() }
+  deinit {
+    // 止めたままだと、接続を閉じる処理が進まない。
+    startReading()
+    connection.close()
+  }
 
   var messages: [HostMessage] { received.get() }
   var isClosed: Bool { closed.get() }
@@ -120,8 +127,16 @@ final class HostPeer {
   func send(_ frame: Frame) { connection.send([frame]) }
   func type(_ text: String) { send(.input(Array(text.utf8))) }
   func close() { connection.close() }
-  func stopReading() { receiveQueue.suspend() }
-  func startReading() { receiveQueue.resume() }
+
+  func stopReading() {
+    receiveQueue.suspend()
+    isReading = false
+  }
+
+  func startReading() {
+    if !isReading { receiveQueue.resume() }
+    isReading = true
+  }
 }
 
 extension [HostMessage] {

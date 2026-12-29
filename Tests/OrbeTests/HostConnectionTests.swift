@@ -160,16 +160,16 @@ final class HostConnectionTests: OrbeTestCase {
 
   func testShellsEndingWithTheWholeHostAreNotReportedAsEnded() throws {
     let host = try startTerminalHost()
+    let id = host.newID()
     let peer = try host.peer()
-    peer.send(.launch(.sh("read line"), as: TerminalID(1)))
+    peer.send(.launch(.sh("read line"), as: id))
     pumpMain(until: { peer.isAttached }, "起動する")
 
     peer.send(.stopHost)
     peer.type("\n")
 
-    pumpMain(until: { peer.runningTerminals().isEmpty }, "シェルが終わる")
-    peer.send(Frame(kind: Self.laterKind, payload: []))
-    pumpMain(until: { !peer.unsupportedKinds.isEmpty }, "終わった後の要求への応答")
+    pumpMain(until: { !host.hasTerminal(id) }, "シェルが終わる")
+    waitUntilHandled(by: peer)
     XCTAssertEqual(peer.exits, [])
   }
 

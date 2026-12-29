@@ -183,7 +183,8 @@ final class HostSwapTests: OrbeTestCase {
     let faults = [
       HostSwapFault("起動した直後に置き換わる", commit, "replaced", tried: []),
       HostSwapFault(
-        "試しを終わらせた直後に置き換わる", commit, "replacedAfterTrial", tried: [["2": "snapshot"]]),
+        "引き継ぎを読み終えたときに置き換わる", commit, "replacedAfterReading",
+        tried: [["2": "snapshot"]]),
     ]
 
     for (index, fault) in faults.enumerated() {
