@@ -112,6 +112,23 @@ final class HostTerminalConnectionTests: OrbeTestCase {
     }
   }
 
+  func testOnlyTheRequestThatBindsTheConnectionIsRefusedAsUnsupported() {
+    let connection = HostTerminalConnection()
+    defer { connection.close() }
+    var events: [HostTerminalConnection.Event] = []
+    connection.onEvent = { events.append($0) }
+    let (descriptor, host) = connectedPair()
+    connection.open(Self.id, settings: settings(foreground: 1), isVisible: true, over: descriptor)
+
+    host.send(.unsupported(kind: 250), .title("next"))
+    pumpMain(until: { !events.isEmpty }, "次の知らせが届く")
+    XCTAssertEqual(events, [.title("next")], "ほかの要求への返答で、開く要求が拒否されたとみなした")
+    host.send(.unsupported(kind: ScreenMessage.open(Self.id).frames[0].kind))
+
+    pumpMain(until: { events.count == 2 }, "開く要求の拒否が届く")
+    XCTAssertEqual(events.last, .refused(.unknown))
+  }
+
   func testAScreenReplacedBeforeItIsShownIsNotReportedAsShown() {
     let connection = HostTerminalConnection()
     defer { connection.close() }

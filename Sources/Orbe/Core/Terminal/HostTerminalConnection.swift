@@ -44,6 +44,7 @@ final class HostTerminalConnection: @unchecked Sendable {
   private var screenRevision = 0
   private var socket: FramedConnection?
   private var attempt = 0
+  private var bindingKind: UInt8?
   private var readableEncoding = ScreenEncoding.vt
   private var requestsBeforeAttach: [Request]? = []
   private var settingsBeforeAttach: TerminalSettings?
@@ -170,7 +171,10 @@ final class HostTerminalConnection: @unchecked Sendable {
     let socket = FramedConnection(
       descriptor: descriptor, receiveQueue: receiveQueue,
       sendQueue: DispatchQueue(label: "dev.orbe.host-terminal.send", qos: .userInitiated))
-    let attempt = lock.withLock { replaceSocket(with: socket) }
+    let attempt = lock.withLock {
+      bindingKind = frames.first?.kind
+      return replaceSocket(with: socket)
+    }
     hasEnded = false
     textReaders = []
     receiveQueue.async { [self] in
@@ -198,6 +202,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     lock.withLock {
       sendRequestsBeforeAttach()
       socket?.close()
+      socket = nil
     }
   }
 
@@ -246,8 +251,10 @@ final class HostTerminalConnection: @unchecked Sendable {
       received.isAttached = true
       report(.attached, in: attempt)
     case .refused(let refusal): report(.refused(refusal), in: attempt)
-    case .unsupported:
-      if !received.isAttached { report(.refused(.unknown), in: attempt) }
+    case .unsupported(let kind):
+      if !received.isAttached, kind == lock.withLock({ bindingKind }) {
+        report(.refused(.unknown), in: attempt)
+      }
     case .state(let state):
       lock.withLock {
         screenRevision += 1
@@ -288,7 +295,12 @@ final class HostTerminalConnection: @unchecked Sendable {
   }
 
   private func receiveEnd(of attempt: Int) {
-    guard isCurrent(attempt) else { return }
+    let isCurrentEnd = lock.withLock {
+      guard attempt == self.attempt else { return false }
+      socket = nil
+      return true
+    }
+    guard isCurrentEnd else { return }
     received.isAttached = false
     received.text = []
     if let unshownExit = received.unshownExit {
