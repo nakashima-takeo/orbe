@@ -204,8 +204,9 @@ final class TerminalTabBody {
       }
       if let after { transitions.append((.opened(after), date)) }
     }
-    agentSlot = slot
+    // agentSlot を変えると、端末ホストに預ける。その後に落ちると、もう一度届いた報告では同一性が変わらず、記録が欠ける。
     for (transition, date) in transitions { onIdentityTransition?(transition, date) }
+    agentSlot = slot
     if hasChangedState, let state = slot.report?.state, state == "waiting" || state == "done" {
       onAgentNeedsAttention?()
     }

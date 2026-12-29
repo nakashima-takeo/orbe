@@ -68,6 +68,26 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
     XCTAssertEqual(try fileEvents().last?.closeTitle, "release notes", "人が付けた名前はそのまま載る")
   }
 
+  func testAConversationIsLoggedBeforeTheHostKeepsIt() throws {
+    let wc = try restore([plain("main")])
+    let tab = try XCTUnwrap(wc.current.tabs.first)
+    let terminal = try XCTUnwrap(tab.terminalBody?.terminal as? TabTerminalFake)
+    var kept: [String?] = []
+    var logged: [[String]] = []
+    terminal.onKeep = { value in
+      kept.append(KeptTab(value).agent?.sessionId)
+      logged.append(((try? self.fileEvents()) ?? []).map(\.sessionId))
+    }
+
+    for (state, sessionId) in [("idle", "s-1"), ("idle", "s-2"), ("clear", nil)] {
+      wc.deliverReport(
+        tab: tab, report: AgentHookReport(agent: "claude", state: state, sessionId: sessionId))
+    }
+
+    XCTAssertEqual(kept, ["s-1", "s-2", nil], "前提: 会話が替わるたびに預ける")
+    XCTAssertEqual(logged, [["s-1"], ["s-1", "s-1", "s-2"], ["s-1", "s-1", "s-2", "s-2"]])
+  }
+
   func testRemoveWorkspaceViaControlClosesAsControlAPI() throws {
     let wc = try restore([plain("main"), plain("doomed")])
     let tab = try XCTUnwrap(wc.workspaces[1].tabs.first)

@@ -76,6 +76,7 @@ final class TabTerminalFake: TabTerminal {
   private(set) var launches: [TerminalLaunch] = []
   private(set) var reconnections: [RunningTerminal] = []
   private(set) var kept: Data?
+  var onKeep: ((Data) -> Void)?
   private(set) var recoveries = 0
   var statusAfterRecovery: TerminalStatus?
   var statusOnEnteringWindow: TerminalStatus?
@@ -92,7 +93,10 @@ final class TabTerminalFake: TabTerminal {
 
   func reconnect(to terminal: RunningTerminal) { reconnections.append(terminal) }
 
-  func keep(_ value: Data) { kept = value }
+  func keep(_ value: Data) {
+    kept = value
+    onKeep?(value)
+  }
 
   func paste(_ text: String) { inputs.append(.text(text)) }
 
