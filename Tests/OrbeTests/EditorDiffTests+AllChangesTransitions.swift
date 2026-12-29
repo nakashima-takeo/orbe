@@ -181,14 +181,11 @@ extension EditorDiffTests {
     XCTAssertNil(diff.layeredRevisionsComputing, "dismiss で裏計算の受け取りを止める")
     presentationChanges = 0
 
-    var done = false
-    Task.detached(priority: .userInitiated) {
-      _ = DiffRows.comparison(old: TextRope(headText), new: TextRope(nextIndex))
-      _ = DiffRows.comparison(old: TextRope(nextIndex), new: TextRope(nextWork))
-      await MainActor.run { done = true }
-    }
-    pumpMain(until: { done }, "対照の裏計算が終わる")
-    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    XCTAssertTrue(
+      holds(for: 0.3) {
+        presentationChanges == 0 && diff.oldSurface == nil
+          && diff.newRevisionSurface === surfaceBeforeDismiss && diff.carried == nil
+      }, "非表示中に裏計算の完了結果が反映されない")
     XCTAssertEqual(presentationChanges, 0, "非表示中に onPresentationChange が誤発火しない")
     XCTAssertNil(diff.oldSurface, "非表示のまま古い側の面を生成しない")
     XCTAssertTrue(diff.newRevisionSurface === surfaceBeforeDismiss, "非表示のまま新しい側の面を作り直さない")
