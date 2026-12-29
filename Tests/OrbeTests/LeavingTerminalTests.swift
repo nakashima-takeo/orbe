@@ -61,6 +61,41 @@ final class LeavingTerminalTests: OrbeTestCase {
     }
   }
 
+  func testStoppingEverythingStopsTheHostWithoutClosingOrReopeningTheTerminals() throws {
+    let (host, terminals) = try connectedTerminals()
+    var (listings, losses) = (0, 0)
+    terminals.onListed = { _, _ in listings += 1 }
+    terminals.onLost = { _ in losses += 1 }
+    terminals.start()
+    pumpMain(until: { listings == 1 }, "前提: 端末ホストにつながる")
+    let ended = reopen(1, in: terminals)
+    let running = reopen(2, in: terminals)
+    var closeRequests = 0
+    for terminal in [ended, running] {
+      terminal.onEvent = { if case .closeRequested = $0 { closeRequests += 1 } }
+    }
+    pumpMain(until: { host.terminals.count == 2 }, "前提: 2 つの端末を開く")
+    host.terminals.forEach { $0.send(.attached, .state(.blank)) }
+    pumpMain(until: { host.terminals.map(\.requests.count) == [3, 3] }, "前提: 結び付く")
+    var answers: [String?] = []
+    running.readText(scrollback: false) { answers.append($0) }
+    pumpMain(until: { host.terminals[1].requests.count == 4 }, "前提: 読み取りの要求が届く")
+    host.terminals[1].send(.atPrompt(true))
+    let stopping = Task { await terminals.stopAll() }
+    host.terminals[0].send(.exited(ShellExit(status: .code(0), runtime: .zero)), .atPrompt(true))
+    XCTAssertTrue(sleepUntil(10) { !terminals.needsConfirmQuit }, "前提: 終了が接続に届く")
+    XCTAssertTrue(ended.hasRunningShell, "前提: main は終了をまだ受け取っていない")
+
+    try HarnessTestSupport.awaitResult { await stopping.value }
+
+    XCTAssertTrue(host.requests.contains(.stopHost))
+    XCTAssertEqual(answers, [nil], "待っている読み取りに答える")
+    XCTAssertFalse(running.acceptsInput)
+    XCTAssertTrue(holds(for: 0.3) { listings == 1 }, "止めた後に、つなぎ直している")
+    XCTAssertEqual(closeRequests, 0, "終わる途中で、タブを閉じている")
+    XCTAssertEqual(losses, 0)
+  }
+
   func testInputWaitingForTheShellOrTheScreenIsDiscarded() throws {
     let (host, terminals) = try connectedTerminals()
     let launched = terminals.makeTerminal(for: 2)
