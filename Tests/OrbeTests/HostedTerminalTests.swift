@@ -141,6 +141,19 @@ final class HostedTerminalTests: OrbeTestCase {
     XCTAssertTrue(stubborn.text().contains("ended"), stubborn.text())
   }
 
+  func testAnOperationFromTheReplacedConnectionIsIgnored() throws {
+    let shell = try host(.sh("read line; echo \"got $line;\"; read line"))
+    let (replaced, current) = (SilentReceiver(), SilentReceiver())
+    shell.terminal.attach(replaced)
+    shell.terminal.attach(current)
+
+    shell.terminal.write(Array("replaced".utf8), from: replaced)
+    shell.terminal.stop(from: replaced)
+    shell.terminal.write(Array("current\n".utf8), from: current)
+
+    shell.waitForText("got current;")
+  }
+
   func testPasswordInputIsReportedOnlyWhileTheTerminalIsVisible() throws {
     let shell = try host(
       .sh(

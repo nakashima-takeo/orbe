@@ -90,15 +90,15 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .requestScreen(let size, let encoding):
       requestScreen(as: encoding, size: size)
     case .input(let bytes):
-      terminal?.write(bytes)
+      terminal?.write(bytes, from: self)
       launch?.input += bytes
       launchAfterInput()
-    case .resize(let size): terminal?.resize(size)
-    case .apply(let settings): terminal?.apply(settings)
-    case .setVisible(let isVisible): terminal?.setVisible(isVisible)
-    case .clear: terminal?.clear()
-    case .reset: terminal?.reset()
-    case .stop: terminal?.stop()
+    case .resize(let size): terminal?.resize(size, from: self)
+    case .apply(let settings): terminal?.apply(settings, from: self)
+    case .setVisible(let isVisible): terminal?.setVisible(isVisible, from: self)
+    case .clear: terminal?.clear(from: self)
+    case .reset: terminal?.reset(from: self)
+    case .stop: terminal?.stop(from: self)
     case .readText(let scrollback): readText(scrollback: scrollback)
     case .listTerminals:
       reply(server.runningTerminals().map { .listedTerminal($0) } + [.terminalListEnd])
@@ -131,7 +131,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   }
 
   private func readText(scrollback: Bool) {
-    terminal?.readText(scrollback: scrollback) { [self] text in
+    terminal?.readText(scrollback: scrollback, from: self) { [self] text in
       queue.async { [self] in reply([.text(Array(text.utf8)), .textEnd]) }
     }
   }

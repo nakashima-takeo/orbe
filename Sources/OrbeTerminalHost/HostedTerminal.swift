@@ -88,47 +88,50 @@ public final class HostedTerminal: @unchecked Sendable {
     }
   }
 
-  public func write(_ input: [UInt8]) {
-    queue.async { [self] in process.write(input) }
+  func write(_ input: [UInt8], from sender: (any TerminalReceiver)? = nil) {
+    perform(for: sender) { [self] in process.write(input) }
   }
 
-  public func resize(_ size: TerminalSize) {
-    queue.async { [self] in
+  func resize(_ size: TerminalSize, from sender: (any TerminalReceiver)? = nil) {
+    perform(for: sender) { [self] in
       if exit == nil { changeSize(size) }
     }
   }
 
-  public func apply(_ settings: TerminalSettings) {
-    queue.async { [self] in
+  func apply(_ settings: TerminalSettings, from sender: (any TerminalReceiver)? = nil) {
+    perform(for: sender) { [self] in
       // 同じ設定でも、付け直すと、プログラムが変えたカーソルの点滅が既定に戻る。
       if exit == nil, settings != screen.settings { screen.apply(settings) }
     }
   }
 
-  public func setVisible(_ isVisible: Bool) {
-    queue.async { [self] in changeVisibility(isVisible) }
+  func setVisible(_ isVisible: Bool, from sender: (any TerminalReceiver)? = nil) {
+    perform(for: sender) { [self] in changeVisibility(isVisible) }
   }
 
-  public func clear() {
-    queue.async { [self] in
+  func clear(from sender: (any TerminalReceiver)? = nil) {
+    perform(for: sender) { [self] in
       screen.clear()
       checkPrompt()
     }
   }
 
-  public func reset() {
-    queue.async { [self] in
+  func reset(from sender: (any TerminalReceiver)? = nil) {
+    perform(for: sender) { [self] in
       screen.reset()
       checkPrompt()
     }
   }
 
-  public func readText(scrollback: Bool, completion: @escaping @Sendable (String) -> Void) {
-    queue.async { [self] in completion(screen.text(scrollback: scrollback)) }
+  func readText(
+    scrollback: Bool, from sender: (any TerminalReceiver)? = nil,
+    completion: @escaping @Sendable (String) -> Void
+  ) {
+    perform(for: sender) { [self] in completion(screen.text(scrollback: scrollback)) }
   }
 
-  public func stop() {
-    queue.async { [self] in process.stop() }
+  func stop(from sender: (any TerminalReceiver)? = nil) {
+    perform(for: sender) { [self] in process.stop() }
   }
 
   func running(as id: TerminalID) -> RunningTerminal? {
@@ -140,10 +143,7 @@ public final class HostedTerminal: @unchecked Sendable {
   }
 
   func keep(_ value: Data, from receiver: any TerminalReceiver) {
-    queue.async { [self] in
-      // 引き継がれた接続から遅れて届いた値で、新しい画面側の値を置き換えない。
-      if self.receiver === receiver { kept = value }
-    }
+    perform(for: receiver) { [self] in kept = value }
   }
 
   func addReport(_ report: Data, _ header: AgentHookReport.Header) {
@@ -155,9 +155,7 @@ public final class HostedTerminal: @unchecked Sendable {
   }
 
   func removeAppliedReports(from receiver: any TerminalReceiver) {
-    queue.async { [self] in
-      if self.receiver === receiver { reports.removeOldestDelivery() }
-    }
+    perform(for: receiver) { [self] in reports.removeOldestDelivery() }
   }
 
   func attach(_ receiver: any TerminalReceiver) {
@@ -172,22 +170,17 @@ public final class HostedTerminal: @unchecked Sendable {
   }
 
   func detach(_ receiver: any TerminalReceiver) {
-    queue.async { [self] in
-      if self.receiver === receiver { startSending(to: nil) }
-    }
+    perform(for: receiver) { [self] in startSending(to: nil) }
   }
 
   func sendState(to receiver: any TerminalReceiver) {
-    queue.async { [self] in
-      if self.receiver === receiver { receiver.receive(.state(state)) }
-    }
+    perform(for: receiver) { [self] in receiver.receive(.state(state)) }
   }
 
   func sendScreen(
     as encoding: ScreenEncoding, size: TerminalSize?, to receiver: any TerminalReceiver
   ) {
-    queue.async { [self] in
-      guard self.receiver === receiver else { return }
+    perform(for: receiver) { [self] in
       if let size { changeSize(size) }
       requestedEncoding = encoding
       sendRequestedScreen()
@@ -195,8 +188,15 @@ public final class HostedTerminal: @unchecked Sendable {
   }
 
   func screenShown(by receiver: any TerminalReceiver) {
+    perform(for: receiver) { [self] in awaitsScreenShown = false }
+  }
+
+  // 端末を新しい接続に引き継いだ後に、前の接続から遅れて届いた操作を捨てる。sender が無いのは、端末ホスト自身の操作。
+  private func perform(
+    for sender: (any TerminalReceiver)?, _ operation: @escaping @Sendable () -> Void
+  ) {
     queue.async { [self] in
-      if self.receiver === receiver { awaitsScreenShown = false }
+      if sender == nil || sender === receiver { operation() }
     }
   }
 

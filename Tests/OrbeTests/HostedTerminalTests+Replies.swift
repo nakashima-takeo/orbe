@@ -1,9 +1,9 @@
 import OrbeTerminalCore
-import OrbeTerminalHost
 import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
+@testable import OrbeTerminalHost
 
 extension HostedTerminalTests {
   func testRequestsForTheScreenSideAreLeftUnanswered() throws {

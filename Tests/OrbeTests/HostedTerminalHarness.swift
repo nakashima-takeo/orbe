@@ -1,11 +1,11 @@
 import AppKit
 import GhosttyKit
 import OrbeTerminalCore
-import OrbeTerminalHost
 import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
+@testable import OrbeTerminalHost
 
 final class TerminalProbe {
   struct Surroundings: Decodable {
