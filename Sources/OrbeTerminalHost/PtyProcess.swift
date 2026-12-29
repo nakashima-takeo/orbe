@@ -53,7 +53,8 @@ struct RunningShell {
 }
 
 final class PtyProcess: @unchecked Sendable {
-  private static let retryInterval = DispatchTimeInterval.milliseconds(10)
+  private static let retryInterval = 0.01
+  private static let hangUpIntervalLimit = 1.0
   private static let readSize = 64 * 1024
   private static let unwrittenReplyLimit = 1024 * 1024
 
@@ -217,23 +218,25 @@ final class PtyProcess: @unchecked Sendable {
     writer = nil
   }
 
-  private func hangUp() {
+  private func hangUp(retryingAfter interval: TimeInterval = retryInterval) {
     guard shellExit == nil else { return }
     let group = getpgid(shell.pid)
     // setsid を呼ぶ前の子は、このプロセスと同じグループにいる。
     if group > 0, group != getpgrp() { killpg(group, SIGHUP) }
     reap()
-    retry { [self] in hangUp() }
+    retry(after: interval) { [self] in
+      hangUp(retryingAfter: min(interval * 2, Self.hangUpIntervalLimit))
+    }
   }
 
   private func waitUntilReaped() {
     reap()
-    retry { [self] in waitUntilReaped() }
+    retry(after: Self.retryInterval) { [self] in waitUntilReaped() }
   }
 
-  private func retry(_ body: @escaping @Sendable () -> Void) {
+  private func retry(after interval: TimeInterval, _ body: @escaping @Sendable () -> Void) {
     guard shellExit == nil else { return }
-    queue.asyncAfter(deadline: .now() + Self.retryInterval, execute: body)
+    queue.asyncAfter(deadline: .now() + interval, execute: body)
   }
 
   private func reap() {

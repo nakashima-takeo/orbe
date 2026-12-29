@@ -141,6 +141,31 @@ final class HostedTerminalTests: OrbeTestCase {
     XCTAssertTrue(stubborn.text().contains("ended"), stubborn.text())
   }
 
+  func testAProgramThatCatchesTheHangUpIsNotFloodedWithIt() throws {
+    let count = """
+      import signal, sys, time
+      hangUps = 0
+      def caught(*_):
+        global hangUps
+        hangUps += 1
+      signal.signal(signal.SIGHUP, caught)
+      print("ready", flush=True)
+      while hangUps == 0: time.sleep(0.01)
+      end = time.monotonic() + 1
+      while time.monotonic() < end: time.sleep(0.01)
+      print(f"caught {hangUps};", flush=True)
+      """
+    let shell = try host(.python(count))
+    shell.waitForText("ready")
+
+    shell.terminal.stop()
+
+    shell.waitForExit()
+    let text = shell.text()
+    let caught = try XCTUnwrap(text.firstMatch(of: #/caught (\d+);/#).flatMap { Int($0.1) }, text)
+    XCTAssertLessThan(caught, 20, "1 秒間に届いた SIGHUP")
+  }
+
   func testAnOperationFromTheReplacedConnectionIsIgnored() throws {
     let shell = try host(.sh("read line; echo \"got $line;\"; read line"))
     let (replaced, current) = (SilentReceiver(), SilentReceiver())
