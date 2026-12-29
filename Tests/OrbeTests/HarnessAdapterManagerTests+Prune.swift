@@ -182,4 +182,202 @@ extension HarnessAdapterManagerTests {
       atPath: codexDir.appendingPathComponent("VERSIONS").path)
     XCTAssertEqual(remaining.count, 2, "VERSIONS/ 表記不一致では prune をスキップする")
   }
+
+  func testPrunePhase2SkipsStagingCleanupWhenKindTurnsUnsafeAndCleansWhenAbsent() throws {
+    let adaptersDir = try harnessAdaptersFolder()
+    let root = HarnessAdapterPersistence.RootLocation(
+      url: adaptersDir, checkParentHarnessDir: false)
+    let fm = FileManager.default
+    let staging = adaptersDir.appendingPathComponent(".staging", isDirectory: true)
+
+    // Case 1: phase1 通過後（isKindInUse 判定中）に kind が symlink へ差し替わった場合、
+    // phase2 は異常を不在と混同せず fail-closed として .staging の孤立掃除をスキップする。
+    try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
+    let claudeDir = adaptersDir.appendingPathComponent("claude", isDirectory: true)
+    try fm.createDirectory(
+      at: claudeDir.appendingPathComponent("versions/\(UUID().uuidString)"),
+      withIntermediateDirectories: true)
+    let claudeOrphan = staging.appendingPathComponent(
+      "claude-\(UUID().uuidString)", isDirectory: true)
+    try fm.createDirectory(at: claudeOrphan, withIntermediateDirectories: true)
+    try Data("orphan".utf8).write(to: claudeOrphan.appendingPathComponent("f"))
+
+    let externalClaude = TestScratch.caseDir.appendingPathComponent(
+      "ext-claude-\(UUID().uuidString)", isDirectory: true)
+    var claudeCheckedInUse = false
+    HarnessEngineTestSupport.awaitMainVoid {
+      await HarnessAdapterPersistence.pruneUnusedGenerations(
+        for: .claude, in: root,
+        isKindInUse: { _ in
+          claudeCheckedInUse = true
+          try? fm.moveItem(at: claudeDir, to: externalClaude)
+          try? fm.createSymbolicLink(at: claudeDir, withDestinationURL: externalClaude)
+          return false
+        })
+    }
+    XCTAssertTrue(claudeCheckedInUse, "前提: phase1 を通過して phase2 直前の isKindInUse に入った")
+    XCTAssertTrue(
+      fm.fileExists(atPath: claudeOrphan.path),
+      "phase2 で kind が symlink 等の異常を投げたら fail-closed として .staging 掃除をスキップする")
+    let externalVersions = try fm.contentsOfDirectory(
+      atPath: externalClaude.appendingPathComponent("versions").path)
+    XCTAssertEqual(externalVersions.count, 2, "symlink 先の旧世代には一切触れない")
+
+    // Case 2: 対照として、同じ窓で kind が本当に削除され不在になった場合は .staging を掃除する。
+    try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .codex, version: "1.0.0"))
+    let codexDir = adaptersDir.appendingPathComponent("codex", isDirectory: true)
+    try fm.createDirectory(
+      at: codexDir.appendingPathComponent("versions/\(UUID().uuidString)"),
+      withIntermediateDirectories: true)
+    let codexOrphan = staging.appendingPathComponent(
+      "codex-\(UUID().uuidString)", isDirectory: true)
+    try fm.createDirectory(at: codexOrphan, withIntermediateDirectories: true)
+    try Data("orphan".utf8).write(to: codexOrphan.appendingPathComponent("f"))
+
+    var codexCheckedInUse = false
+    HarnessEngineTestSupport.awaitMainVoid {
+      await HarnessAdapterPersistence.pruneUnusedGenerations(
+        for: .codex, in: root,
+        isKindInUse: { _ in
+          codexCheckedInUse = true
+          try? fm.removeItem(at: codexDir)
+          return false
+        })
+    }
+    XCTAssertTrue(codexCheckedInUse, "前提: phase1 を通過して phase2 直前の isKindInUse に入った")
+    XCTAssertFalse(
+      fm.fileExists(atPath: codexOrphan.path),
+      "phase2 で kind が正常に不在なら .staging の孤立物を掃除する")
+    XCTAssertTrue(
+      fm.fileExists(atPath: claudeOrphan.path),
+      "他種別の孤立 .staging は掃除されない")
+  }
+
+  func testUninstallPhase2FailsClosedWhenKindTurnsIntoSymlinkAndSkipsStagingWhenAbsent() throws {
+    let adaptersDir = try harnessAdaptersFolder()
+    let root = HarnessAdapterPersistence.RootLocation(
+      url: adaptersDir, checkParentHarnessDir: false)
+    let fm = FileManager.default
+
+    try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
+    let claudeDir = adaptersDir.appendingPathComponent("claude", isDirectory: true)
+    let externalClaude = TestScratch.caseDir.appendingPathComponent(
+      "ext-uninstall-claude-\(UUID().uuidString)", isDirectory: true)
+    try assertUninstallPhase2UnsafeManagedPath(kind: .claude, inUse: false, in: root) {
+      try? fm.moveItem(at: claudeDir, to: externalClaude)
+      try? fm.createSymbolicLink(at: claudeDir, withDestinationURL: externalClaude)
+    }
+    XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: claudeDir.path), externalClaude.path)
+    XCTAssertEqual(
+      try fm.contentsOfDirectory(atPath: externalClaude.appendingPathComponent("versions").path)
+        .count, 1)
+
+    try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .codex, version: "1.0.0"))
+    let codexDir = adaptersDir.appendingPathComponent("codex", isDirectory: true)
+    let stagingDir = adaptersDir.appendingPathComponent(".staging", isDirectory: true)
+    if fm.fileExists(atPath: stagingDir.path) { try fm.removeItem(at: stagingDir) }
+    var checkedCodex = false
+    let removed = try HarnessEngineTestSupport.awaitMain {
+      try await HarnessAdapterPersistence.uninstall(
+        kind: .codex, in: root,
+        isKindInUse: { _ in
+          checkedCodex = true
+          try? fm.removeItem(at: codexDir)
+          return false
+        })
+    }
+    XCTAssertTrue(checkedCodex)
+    XCTAssertTrue(removed)
+    XCTAssertFalse(fm.fileExists(atPath: stagingDir.path), "kind 不在時は .staging を不要作成しない")
+  }
+
+  func testUninstallPhase2RevalidatesVersionsAndStagingForBothInactiveAndActivePaths() throws {
+    let adaptersDir = try harnessAdaptersFolder()
+    let root = HarnessAdapterPersistence.RootLocation(
+      url: adaptersDir, checkParentHarnessDir: false)
+    let fm = FileManager.default
+    let stagingDir = adaptersDir.appendingPathComponent(".staging", isDirectory: true)
+
+    // 非稼働 Phase 2: kind/versions symlink 化で fail-closed、Phase 1 退避ゴミは catch で回収する
+    try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
+    let claudeDir = adaptersDir.appendingPathComponent("claude", isDirectory: true)
+    let claudeCurrent = claudeDir.appendingPathComponent("current.json")
+    try fm.removeItem(at: claudeCurrent)
+    try fm.createDirectory(at: claudeCurrent, withIntermediateDirectories: true)
+    let claudeVersions = claudeDir.appendingPathComponent("versions", isDirectory: true)
+    let extInactiveVersions = TestScratch.caseDir.appendingPathComponent(
+      "ext-inactive-ver-\(UUID().uuidString)", isDirectory: true)
+    try assertUninstallPhase2UnsafeManagedPath(kind: .claude, inUse: false, in: root) {
+      try? fm.moveItem(at: claudeVersions, to: extInactiveVersions)
+      try? fm.createSymbolicLink(at: claudeVersions, withDestinationURL: extInactiveVersions)
+    }
+    XCTAssertEqual(
+      try fm.destinationOfSymbolicLink(atPath: claudeVersions.path), extInactiveVersions.path)
+    XCTAssertEqual(try stagingEntries(in: adaptersDir), [], "Phase 2 失敗時に Phase 1 退避ゴミを回収する")
+
+    // 稼働中 Phase 2: kind/versions symlink 化で fail-closed（異常ディレクトリ無しでも拒否）
+    try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .codex, version: "1.0.0"))
+    let codexDir = adaptersDir.appendingPathComponent("codex", isDirectory: true)
+    let codexDS = codexDir.appendingPathComponent(".DS_Store")
+    try Data("ds".utf8).write(to: codexDS)
+    let codexVersions = codexDir.appendingPathComponent("versions", isDirectory: true)
+    let extActiveVersions = TestScratch.caseDir.appendingPathComponent(
+      "ext-active-ver-\(UUID().uuidString)", isDirectory: true)
+    try assertUninstallPhase2UnsafeManagedPath(kind: .codex, inUse: true, in: root) {
+      try? fm.moveItem(at: codexVersions, to: extActiveVersions)
+      try? fm.createSymbolicLink(at: codexVersions, withDestinationURL: extActiveVersions)
+    }
+    XCTAssertEqual(
+      try fm.destinationOfSymbolicLink(atPath: codexVersions.path), extActiveVersions.path)
+    XCTAssertTrue(fm.fileExists(atPath: codexDS.path), "fail-closed 拒否時は残存 .DS_Store を削除しない")
+
+    // 稼働中 Phase 2 および 非稼働 Phase 2（kind 不在）: .staging symlink 化で fail-closed
+    for (kind, inUse, removeKind) in [
+      (HarnessAgentKind.agy, true, false), (.agy, false, true),
+    ] {
+      try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: kind, version: "1.0.0"))
+      let kindDir = adaptersDir.appendingPathComponent(kind.rawValue, isDirectory: true)
+      if fm.fileExists(atPath: stagingDir.path) { try fm.removeItem(at: stagingDir) }
+      let extStaging = TestScratch.caseDir.appendingPathComponent(
+        "ext-staging-\(UUID().uuidString)", isDirectory: true)
+      try fm.createDirectory(at: extStaging, withIntermediateDirectories: true)
+      try assertUninstallPhase2UnsafeManagedPath(kind: kind, inUse: inUse, in: root) {
+        if removeKind { try? fm.removeItem(at: kindDir) }
+        try? fm.createSymbolicLink(at: stagingDir, withDestinationURL: extStaging)
+      }
+      XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: stagingDir.path), extStaging.path)
+      try fm.removeItem(at: stagingDir)
+    }
+  }
+
+  private func assertUninstallPhase2UnsafeManagedPath(
+    kind: HarnessAgentKind,
+    inUse: Bool,
+    in root: HarnessAdapterPersistence.RootLocation,
+    file: StaticString = #filePath,
+    line: UInt = #line,
+    mutate: @escaping @Sendable () -> Void
+  ) throws {
+    var entered = false
+    var thrownError: Error?
+    HarnessEngineTestSupport.awaitMainVoid {
+      do {
+        _ = try await HarnessAdapterPersistence.uninstall(
+          kind: kind, in: root,
+          isKindInUse: { _ in
+            entered = true
+            mutate()
+            return inUse
+          })
+      } catch {
+        thrownError = error
+      }
+    }
+    XCTAssertTrue(entered, "前提: phase1 を通過して isKindInUse に入った", file: file, line: line)
+    guard case .unsafeManagedPath = thrownError as? HarnessAdapterError else {
+      return XCTFail(
+        "unsafeManagedPath を送出するはずが \(String(describing: thrownError)) だった",
+        file: file, line: line)
+    }
+  }
 }

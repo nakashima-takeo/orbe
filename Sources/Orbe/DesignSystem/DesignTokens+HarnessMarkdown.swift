@@ -68,9 +68,8 @@ extension Theme.Layout {
   static let harnessMdH6Bottom: CGFloat = 5
   static let harnessMdHeadingAdjacentTop: CGFloat = 10
   static let harnessMdBlockGap: CGFloat = 21
-  static let harnessMdListLead: CGFloat = 10
-  static let harnessMdFrameLead: CGFloat = 12
-  static let harnessMdFrameOffset: CGFloat = 3
+  static let harnessMdSubordinateLead: CGFloat = 10
+  static let harnessMdFramePadY: CGFloat = 3
   static let harnessMdHrGap: CGFloat = 21
   static let harnessMdInlineCodePadX: CGFloat = 3.5
   static let harnessMdInlineCodePadY: CGFloat = 1.5
@@ -118,8 +117,6 @@ extension Theme.Layout {
 }
 
 extension ThemeColors {
-  var harnessMdInlineCodeBg: Color { Color(nsColor: Theme.Color.harnessMdInlineCodeBg) }
-  var harnessMdInlineCodeBorder: Color { Color(nsColor: Theme.Color.harnessMdInlineCodeBorder) }
   var harnessMdCodeBlockBg: Color { Color(nsColor: Theme.Color.harnessMdCodeBlockBg) }
   var harnessMdCodeBlockBorder: Color { Color(nsColor: Theme.Color.harnessMdCodeBlockBorder) }
   var harnessMdCodeHeaderBg: Color { Color(nsColor: Theme.Color.harnessMdCodeHeaderBg) }
@@ -127,7 +124,6 @@ extension ThemeColors {
   var harnessMdTableRowHover: Color { Color(nsColor: Theme.Color.harnessMdTableRowHover) }
   var harnessMdQuoteBar: Color { Color(nsColor: Theme.Color.harnessMdQuoteBar) }
   var harnessMdQuoteBg: Color { Color(nsColor: Theme.Color.harnessMdQuoteBg) }
-  var harnessMdLinkUnderline: Color { Color(nsColor: Theme.Color.harnessMdLinkUnderline) }
   var harnessMdCheckEmptyBg: Color { Color(nsColor: Theme.Color.harnessMdCheckEmptyBg) }
   var harnessMdCheckEmptyBorder: Color { Color(nsColor: Theme.Color.harnessMdCheckEmptyBorder) }
 }

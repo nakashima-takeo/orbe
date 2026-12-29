@@ -26,6 +26,7 @@ final class MetalSurfaceStack: SurfaceStack {
 
   let style: TextSurfaceStyle
   let overview: StackOverview
+  let pasteboard: NSPasteboard
   weak var delegate: SurfaceStackDelegate?
   weak var host: (any TextSurfaceHost)?
   var sections: [Section] = []
@@ -72,9 +73,10 @@ final class MetalSurfaceStack: SurfaceStack {
   var isClosed = false
   private(set) lazy var place = SurfacePlace(stack: self)
 
-  init(style: TextSurfaceStyle, overview: StackOverview) {
+  init(style: TextSurfaceStyle, overview: StackOverview, pasteboard: NSPasteboard) {
     self.style = style
     self.overview = overview
+    self.pasteboard = pasteboard
     _ = place
   }
 

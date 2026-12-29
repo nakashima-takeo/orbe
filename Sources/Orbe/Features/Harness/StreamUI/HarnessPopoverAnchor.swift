@@ -4,6 +4,7 @@ import SwiftUI
 enum HarnessPopoverAnchorSlot: Hashable, CaseIterable {
   case card
   case model
+  case effort
   case approvalPolicy
   case sessions
   case stash
@@ -12,6 +13,7 @@ enum HarnessPopoverAnchorSlot: Hashable, CaseIterable {
 
 enum HarnessPopoverAnchorKind: Equatable, Sendable {
   case model
+  case effort
   case approvalPolicy
   case sessions
   case usage
@@ -20,6 +22,7 @@ enum HarnessPopoverAnchorKind: Equatable, Sendable {
   var triggerSlot: HarnessPopoverAnchorSlot {
     switch self {
     case .model: .model
+    case .effort: .effort
     case .approvalPolicy: .approvalPolicy
     case .sessions: .sessions
     case .usage: .usageFooter
@@ -30,6 +33,7 @@ enum HarnessPopoverAnchorKind: Equatable, Sendable {
   var preferredWidth: CGFloat {
     switch self {
     case .model: Theme.Layout.harnessPopoverModelWidth
+    case .effort: Theme.Layout.harnessPopoverEffortWidth
     case .approvalPolicy: Theme.Layout.harnessPopoverApprovalWidth
     case .sessions: Theme.Layout.harnessPopoverSessionsWidth
     case .usage: Theme.Layout.harnessPopoverUsageWidth
@@ -158,6 +162,7 @@ struct HarnessPopoverFrame: Equatable {
 enum HarnessPopoverLayout {
   static func compute(
     kind: HarnessPopoverAnchorKind,
+    preferredWidth: CGFloat? = nil,
     anchor: HarnessPopoverAnchorGeometry,
     windowSize: CGSize,
     topSafeInset: CGFloat
@@ -168,7 +173,7 @@ enum HarnessPopoverLayout {
       kind == .usage ? Theme.Layout.harnessPopoverUsageInset : Theme.Layout.harnessPopoverCardInset
     let minWidth = Theme.Layout.harnessPopoverMinWidth
     let width = min(
-      kind.preferredWidth,
+      preferredWidth ?? kind.preferredWidth,
       max(minWidth, card.width - cardInset * 2),
       max(minWidth, windowSize.width - windowInset * 2))
 

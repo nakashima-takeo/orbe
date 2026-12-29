@@ -63,7 +63,7 @@ extension WindowController {
         let url = URL(
           string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
       else { return }
-      NSWorkspace.shared.open(url)
+      ExternalOpener.open(url)
     }
     p.onSelectLanguage = { [weak self] language in
       guard let self else { return }
@@ -117,14 +117,15 @@ extension WindowController {
   private func makeHarnessSettingsContext(for openingWorkspace: Workspace) -> HarnessSettingsContext
   {
     let activeCwd = activeTab.map { resolveControlLocation(for: $0).cwd }
-    let target = HarnessRepositoryTarget.resolve(
+    let folder = HarnessRepositoryTarget.effectivePath(
       tabCwd: activeCwd, workspaceRootPath: openingWorkspace.rootPath)
     return MainActor.assumeIsolated {
       HarnessSettingsContext(
         configStore: harnessRuntime.configStore,
         workspaceId: openingWorkspace.id,
         workspaceName: openingWorkspace.name,
-        repositoryTarget: target,
+        repositoryTarget: HarnessRepositoryTarget.resolve(path: folder),
+        folder: folder,
         adapterResolver: harnessRuntime.adapterResolver,
         adapterCoordinator: harnessRuntime.adapterCoordinator,
         resolveModelOptions: { [weak self] kind in

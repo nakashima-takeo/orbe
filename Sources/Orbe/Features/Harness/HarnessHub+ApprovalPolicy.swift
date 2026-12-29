@@ -172,6 +172,11 @@ extension HarnessHub {
         policy: newPolicy,
         reason: "モデル切替を実行中のため承認ポリシーを切り替えられません。"
       )
+    case .effortChanging:
+      return rejectApprovalPolicy(
+        policy: newPolicy,
+        reason: "effort の変更を実行中のため承認ポリシーを切り替えられません。"
+      )
     case .notReady:
       return rejectApprovalPolicy(
         policy: newPolicy,

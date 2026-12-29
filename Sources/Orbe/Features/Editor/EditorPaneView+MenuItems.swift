@@ -33,7 +33,7 @@ extension EditorPaneView {
     guard Self.isRegularFile(url) else { return [] }
     return [
       item(.editorMenuOpenFile) {
-        guard Self.isRegularFile(url) else { return NSSound.beep() }
+        guard Self.isRegularFile(url) else { return SystemBeep.ring() }
         open($0)
       }
     ]
@@ -60,7 +60,7 @@ extension EditorPaneView {
     guard Self.exists(url) else { return [] }
     return [
       item(.editorMenuRevealInFinder) { _ in
-        guard Self.exists(url) else { return NSSound.beep() }
+        guard Self.exists(url) else { return SystemBeep.ring() }
         FinderReveal.show(url)
       }
     ]
@@ -78,7 +78,7 @@ extension EditorPaneView {
       treeItem(.editorNewFile) { $0.beginNew(isDirectory: false, in: directory) },
       treeItem(.editorNewFolder) { $0.beginNew(isDirectory: true, in: directory) },
       item(.editorMenuOpenInNewTab) {
-        guard Self.canEnter(url) else { return NSSound.beep() }
+        guard Self.canEnter(url) else { return SystemBeep.ring() }
         $0.group?.onOpenTab?(url)
       },
     ]
@@ -88,11 +88,11 @@ extension EditorPaneView {
     let url = tree.url(of: path)
     return [
       treeItem(.editorMenuRename) {
-        guard Self.exists(url) else { return NSSound.beep() }
+        guard Self.exists(url) else { return SystemBeep.ring() }
         $0.beginRename(path, isDirectory: isDirectory)
       },
       treeItem(.editorMenuMoveToTrash) {
-        guard Self.exists(url) else { return NSSound.beep() }
+        guard Self.exists(url) else { return SystemBeep.ring() }
         $0.group?.onMoveToTrash?(url)
       },
     ]
@@ -102,7 +102,7 @@ extension EditorPaneView {
     -> ActionMenu.Item
   {
     item(title) { [weak tree = self.tree] pane in
-      guard pane.tree === tree else { return NSSound.beep() }
+      guard pane.tree === tree else { return SystemBeep.ring() }
       action(pane)
     }
   }
@@ -111,7 +111,7 @@ extension EditorPaneView {
     -> ActionMenu.Item
   {
     item(titled: title) { [weak scm = self.scm] pane in
-      guard pane.scm === scm else { return NSSound.beep() }
+      guard pane.scm === scm else { return SystemBeep.ring() }
       action(pane)
     }
   }

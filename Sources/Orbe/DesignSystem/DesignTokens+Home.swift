@@ -18,7 +18,8 @@ extension Theme.Layout {
 
   static let homeMarkSize: CGFloat = 48
   static let homeMarkBottomGap: CGFloat = 36
-  static let homeGlowSize = CGSize(width: 800, height: 360)
+  static let homeGlowWidth: CGFloat = 800
+  static let homeGlowHeight: CGFloat = 360
   static let homeGlowRise: CGFloat = 46
   static let homeTopSpaceShare: CGFloat = 172 / 427
 

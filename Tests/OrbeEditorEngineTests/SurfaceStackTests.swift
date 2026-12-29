@@ -84,7 +84,7 @@ final class SurfaceStackTests: EngineTestCase {
       NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1),
     ]
     func pictures(scale: CGFloat) -> MetalSurfaceStack {
-      let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+      let stack = makeSurfaceStack()
       stack.viewStateDidChange(
         size: size, scale: scale, space: FrameMaterial.defaultSpace, visible: false)
       stack.setSections(
@@ -103,6 +103,29 @@ final class SurfaceStackTests: EngineTestCase {
     let fresh = try pictures(scale: 1).pixelShot()
     XCTAssertEqual(shot.width, fresh.width)
     XCTAssertEqual(shot.bytes, fresh.bytes)
+  }
+
+  func testSurfaceStackPropagatesInjectedPasteboardAndHarnessIsolatesIt() throws {
+    let custom = makeIsolatedPasteboard()
+    let injected = try XCTUnwrap(
+      makeMetalSurfaceStack(style: Self.style(), overview: .document, pasteboard: custom)
+        as? MetalSurfaceStack)
+    addTeardownBlock { @MainActor in injected.close() }
+    XCTAssertTrue(
+      injected.place.view.pasteboard === custom, "注入した pasteboard が MetalTextView へ伝播する")
+
+    let opened = try open("hello\n")
+    XCTAssertNotEqual(
+      opened.stack.place.view.pasteboard.name, NSPasteboard.general.name,
+      "テスト足場の MetalTextView は NSPasteboard.general を使わない")
+    opened.surface.selectedRange = NSRange(location: 0, length: 5)
+    opened.surface.placed.view.copy(nil)
+    XCTAssertEqual(opened.stack.pasteboard.string(forType: .string), "hello")
+    let reused = privatePasteboard(opened)
+    XCTAssertTrue(
+      reused === opened.stack.pasteboard, "privatePasteboard は stack の隔離 pasteboard を再利用する")
+    XCTAssertTrue(reused === opened.surface.placed.view.pasteboard)
+    XCTAssertNil(reused.string(forType: .string), "再利用前に内容を消す")
   }
 
   private static func leftHalf(of shot: PixelShot, y: Range<Double>) -> [UInt8] {

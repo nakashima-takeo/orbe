@@ -131,7 +131,7 @@ extension HarnessEntry: Codable {
     case question, questions, answers, tool, error, reason
     case waitingFor, waitingChildren, children, result, requested, current, options
     case policy, requestedMode, appliedMode, appliesOnNextTurn
-    case outcome, waits, reportedTo, held, cause, durationMs
+    case outcome, waits, reportedTo, held, cause, durationMs, effort
     case trigger, reasonPoolLabel, reasonThresholdPercent, reasonResetAtMs, recoveredFromWait
     case candidateRank, mode, fallbackExhausted, explicitlySpecified, autoFallbackDisabled
     case excludedMCPServers
@@ -367,6 +367,7 @@ extension HarnessEntry: Codable {
       let meta = HarnessTurnMeta(
         kind: try c.decodeIfPresent(HarnessAgentKind.self, forKey: .kind),
         model: try c.decodeIfPresent(String.self, forKey: .model),
+        effort: try c.decodeIfPresent(String.self, forKey: .effort),
         durationMs: durationMs
       )
       return .completed(

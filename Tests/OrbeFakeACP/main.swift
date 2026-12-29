@@ -2,16 +2,14 @@ import Darwin
 import Foundation
 
 final class FakeACPServer {
-  static let models = ["fake-small", "fake-large"]
-  static let aliases = ["large": "fake-large"]
-
   let config: FakeACPConfig
-  private let stateLock = NSLock()
+  let stateLock = NSLock()
   private let writeLock = NSLock()
   private var sessions: [String: FakeSession] = [:]
   private var nextClientRequestId = 1
   private var pendingResponses: [Int: (NSCondition, [String: Any]?)] = [:]
   let deferredQuotaRequests = FakeDeferredQuotaRequests()
+  private(set) var clientDeclaresModelEfforts = false
 
   init(config: FakeACPConfig) {
     self.config = config
@@ -70,40 +68,6 @@ final class FakeACPServer {
     }
   }
 
-  func resolveModel(_ value: String) -> String? {
-    let resolved = Self.aliases[value] ?? value
-    return Self.models.contains(resolved) ? resolved : nil
-  }
-
-  func makeConfigOptions(currentModel: String, currentMode: String) -> [[String: Any]] {
-    let flat = Self.models.map { ["value": $0, "name": $0] }
-    let options: [[String: Any]]
-    if config.groupedModels {
-      options = [["group": "default", "name": "Default", "options": flat]]
-    } else {
-      options = flat
-    }
-    let modeOptions = config.cliStyle.modeOptions.map { ["value": $0, "name": $0] }
-    return [
-      [
-        "id": "mode",
-        "name": "Mode",
-        "category": "mode",
-        "type": "select",
-        "currentValue": currentMode,
-        "options": modeOptions,
-      ],
-      [
-        "id": "model",
-        "name": "Model",
-        "category": "model",
-        "type": "select",
-        "currentValue": currentModel,
-        "options": options,
-      ],
-    ]
-  }
-
   func handleLine(_ data: Data) {
     guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
       return
@@ -114,16 +78,19 @@ final class FakeACPServer {
     }
     let id = obj["id"]
     let params = obj["params"] as? [String: Any] ?? [:]
+    recordRequest(method: method, params: params)
     switch method {
     case "initialize":
+      clientDeclaresModelEfforts = Self.declaresModelEfforts(params)
       guard let id, !config.noConnect else { return }
       sendResult(id: id, result: buildInitializeResult())
-    case "session/new":
+    case "session/new", "session/resume":
       guard let id else { return }
-      handleSessionOpen(id: id, method: method, params: params, resumed: false)
-    case "session/resume":
+      handleSessionOpen(
+        id: id, method: method, params: params, resumed: method == "session/resume")
+    case "session/options":
       guard let id else { return }
-      handleSessionOpen(id: id, method: method, params: params, resumed: true)
+      handleSessionOptions(id: id, params: params)
     case "session/set_config_option":
       guard let id else { return }
       handleSetConfigOption(id: id, params: params)
@@ -157,8 +124,20 @@ final class FakeACPServer {
     condition.unlock()
   }
 
+  private func recordRequest(method: String, params: [String: Any]) {
+    guard let path = config.dumpRequestsPath else { return }
+    appendJSONLine(path: path, object: ["method": method, "params": params])
+  }
+
+  private static func declaresModelEfforts(_ params: [String: Any]) -> Bool {
+    let capabilities = params["clientCapabilities"] as? [String: Any]
+    let meta = capabilities?["_meta"] as? [String: Any]
+    return (meta?["jetbrains"] as? [String: Any])?["air"] != nil
+  }
+
   private func buildInitializeResult() -> [String: Any] {
     var sessionCaps: [String: Any] = [:]
+    if supportsSessionOptions { sessionCaps["options"] = [String: Any]() }
     if !config.noResume { sessionCaps["resume"] = [String: Any]() }
     var agentCaps: [String: Any] = [:]
     if !config.noSystemPrompt {
@@ -209,59 +188,17 @@ final class FakeACPServer {
       resumed: resumed,
       params: params,
       initialModel: Self.models[0],
-      initialMode: config.cliStyle.initialMode
+      initialMode: config.cliStyle.initialMode,
+      initialEffort: effortOfCLISettings(for: Self.models[0])
     )
     stateLock.lock()
     sessions[sessionId] = session
     stateLock.unlock()
 
-    var result: [String: Any] = [
-      "configOptions": makeConfigOptions(currentModel: session.model, currentMode: session.mode)
-    ]
+    var result: [String: Any] = ["configOptions": makeConfigOptions(for: session)]
     if !resumed { result["sessionId"] = sessionId }
     sendResult(id: id, result: result)
     if let json = config.commandsJSON { sendAvailableCommands(sessionId: sessionId, json: json) }
-  }
-
-  private func handleSetConfigOption(id: Any, params: [String: Any]) {
-    guard let sessionId = params["sessionId"] as? String,
-      let session = session(for: sessionId),
-      let rawValue = params["value"] as? String
-    else {
-      let requested = params["value"].map { String(describing: $0) } ?? "nil"
-      sendError(id: id, code: -32602, message: "invalid config option: \(requested)")
-      return
-    }
-    let configId = params["configId"] as? String ?? "model"
-    if configId == "mode" {
-      guard config.cliStyle.modeOptions.contains(rawValue) else {
-        sendError(id: id, code: -32602, message: "unknown mode: \(rawValue)")
-        return
-      }
-      stateLock.lock()
-      session.mode = rawValue
-      let model = session.model
-      stateLock.unlock()
-      sendResult(
-        id: id,
-        result: ["configOptions": makeConfigOptions(currentModel: model, currentMode: rawValue)])
-      return
-    }
-    guard let resolved = resolveModel(rawValue) else {
-      sendError(id: id, code: -32602, message: "unknown model: \(rawValue)")
-      return
-    }
-    guard resolved != config.rejectedModel else {
-      sendError(id: id, code: -32603, message: "model switch rejected: \(resolved)")
-      return
-    }
-    stateLock.lock()
-    session.model = resolved
-    let mode = session.mode
-    stateLock.unlock()
-    sendResult(
-      id: id,
-      result: ["configOptions": makeConfigOptions(currentModel: resolved, currentMode: mode)])
   }
 
   private func handlePrompt(id: Any, params: [String: Any]) {
@@ -288,25 +225,7 @@ final class FakeACPServer {
     }
   }
 
-  func currentModel(of session: FakeSession) -> String {
-    stateLock.lock()
-    defer { stateLock.unlock() }
-    return session.model
-  }
-
-  func currentMode(of session: FakeSession) -> String {
-    stateLock.lock()
-    defer { stateLock.unlock() }
-    return session.mode
-  }
-
-  func setSessionModel(_ session: FakeSession, to model: String) {
-    stateLock.lock()
-    session.model = model
-    stateLock.unlock()
-  }
-
-  private func session(for id: String) -> FakeSession? {
+  func session(for id: String) -> FakeSession? {
     stateLock.lock()
     defer { stateLock.unlock() }
     return sessions[id]

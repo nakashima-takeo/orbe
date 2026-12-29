@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import UniformTypeIdentifiers
 
 extension UntrustedLink.Target {
@@ -7,16 +7,15 @@ extension UntrustedLink.Target {
       Self.openInExternalEditor(url)
     }
   ) {
-    let workspace = NSWorkspace.shared
     switch self {
     case .url(let url):
-      workspace.open(url)
+      ExternalOpener.open(url)
     case .text(let url, let lines):
       openText(url, lines)
     case .typed(let url, let type):
       Self.open(url, withDefaultAppFor: type)
     case .folder(let url):
-      workspace.selectFile(nil, inFileViewerRootedAtPath: url.path)
+      ExternalOpener.openFolder(url)
     }
   }
 
@@ -29,11 +28,8 @@ extension UntrustedLink.Target {
   }
 
   private static func open(_ url: URL, withDefaultAppFor type: UTType) {
-    let workspace = NSWorkspace.shared
-    guard let app = workspace.urlForApplication(toOpen: type) else {
+    if !ExternalOpener.open(url, for: type) {
       FinderReveal.show(url)
-      return
     }
-    workspace.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
   }
 }

@@ -1,7 +1,7 @@
 ---
 title: テスト基盤の導入メモ
 description: 新テストアーキテクチャの実現手段・ツール選定・本番および既存テスト改修の要点と落とし穴
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 # テスト基盤の導入メモ
@@ -10,13 +10,13 @@ updated: 2026-12-23
 
 ## ランナーと並列化
 
-- **採用**: **XCTest と Swift Testing のターゲット単位ハイブリッド構成**（Swift 6.4.2 ツールチェーン同梱）。`Orbe` の実環境・共有状態からの隔離（`TestIsolation`）が要らない独立ライブラリテストターゲット（`OrbePathsTests`, `OrbeSessionLogTests`, `OrbeReportTests`, `OrbeSoundTests`, `OrbeEditorCoreTests` および新設する純ロジック・CLI/MCP コアテストターゲット）から Swift Testing（`import Testing`）を段階導入してプロセス内並列実行を効かせる。一方、`Orbe` 本体の実環境・プロセス全域の共有状態を隔離する必要がある結合テストターゲット（`OrbeTests`）は、テストメソッドごとの明示的な呼び出しなしに `OrbeTestCase` の継承だけで隔離ハーネスを自動起動する仕組みを維持するため XCTest 一本に留める。
+- **採用**: **XCTest と Swift Testing のターゲット単位ハイブリッド構成**（Swift 6.4.2 ツールチェーン同梱）。`Orbe` の実環境・共有状態からの隔離（`TestIsolation`）が要らない独立ライブラリテストターゲット（`OrbePathsTests`, `OrbeSessionLogTests`, `OrbeReportTests`, `OrbeSoundTests`, `OrbeEditorCoreTests` および新設する純ロジック・CLI/MCP コアテストターゲット）から Swift Testing（`import Testing`）を段階導入してプロセス内並列実行を効かせる。一方、`Orbe` 本体の実環境・プロセス全域の共有状態を隔離する必要がある結合テストターゲット（`OrbeTests`）は、テストメソッドごとの明示的な呼び出しなしに `OrbeTestCase` の継承だけで隔離ハーネスを自動起動する仕組みを維持するため XCTest 一本に留める。XCTest 全量の並列化としては、ビルド済みバンドルを `(bundle, target)` 単位の動的チャンクへ分割し、`scripts/ci-test.sh`（実体 `scripts/ci-test-runner.py`）から `xctest` を同一ランナー内で並列直接起動する構成（既定 2 並列）を導入済み。
 - **棄却**:
   - **Swift Testing への全面一括移行**: 既存 4,447 関数の一括変換リスクが高く、`XCTestObservationCenter` 相当の自動実行フックがないため `OrbeTests` で隔離漏れを招く。また `Orbe` 本体の `static var *Override` 16 箇所と、テストの環境変数の差し替え（`TestEnvironment.set`）を全廃するまでインプロセス並列化できない。
   - **XCTest のみの継続（`--parallel` 有効化）**: テストメソッドごとにプロセスを起動し、そのたびに 112 MB の `OrbeTests` を読み込むため重い。また、パラメータ化・`TestScoping`・ケース単位の繰り返し実行（`ST-0024`）・JSON Event Stream を使えない。
   - **同一ターゲット（`OrbeTests`）内での XCTest と Swift Testing の混在**: macOS の `swift test` は XCTest と Swift Testing を別プロセスで起動するため、Swift Testing 側で `OrbeTestCase.setUp()` が走らず実環境を汚染する。
 - **要点**:
-  - `.swiftlint.yml` の `xctest_only_runner` ルールの対象を、`Tests/` 全体への一律適用から「`TestIsolation` が必要なターゲット（`Tests/OrbeTests/` 等）限定」へ絞り、独立純ロジックターゲットで `import Testing` を許可する。
+  - `.swiftlint.yml` の `xctest_only_runner` ルールの対象を、`Tests/` 全体への一律適用から「`TestIsolation` が必要なターゲット（`Tests/OrbeTests/` 等）限定」へ絞り、独立純ロジックターゲットで `import Testing` を許可する。なお `scripts/ci-test-runner.py` は XCTest 専用であり Swift Testing テストを検出すると未対応エラーで失敗終了するため、Swift Testing を導入する際は同時に CI 側へ Swift Testing 実行経路を追加（または `ci-test-runner.py` を拡張）する。
   - `OrbeTestSupport` に `TestScratch` の Swift Testing 版（`ST-0007` `TestScoping` ＋ `@TaskLocal` によるケースごとの一時ディレクトリ作成、既存の外部 `/bin/sh` watchdog を共有）を併設する。
   - 共有アサーションヘルパの移行期は Swift 6.4 の `ST-0021`（`SWIFT_TESTING_XCTEST_INTEROP_MODE`）を補助に使う（`swift-tools-version: 6.0` のままでは既定が `limited` となり、Swift Testing のテストの中で呼んだ XCTest のアサート失敗がテスト失敗にならず警告止まりになるため（XCTest のテストの中の `#expect`・`Issue.record` の失敗はテスト失敗になる）、混在ヘルパを使う場合は `swift-tools-version` 引き上げまたは環境変数 `SWIFT_TESTING_XCTEST_INTEROP_MODE` の設定を行う）。
   - Swift Testing 導入済みターゲットでは、flaky 調査時に Swift 6.4 の `swift test --repeat-until fail --maximum-repetitions <N>` を活用する（CI の無条件リトライには使わない）。
@@ -41,15 +41,15 @@ updated: 2026-12-23
 - **採用**: **テスト用の外部依存ゼロの純 Swift コンストラクタ／クロージャ／プロトコル注入**を基本とする。テスト作業ディレクトリにのみ `@TaskLocal` + `TestScoping` を、プロセス全域・C コールバック境界にのみ既存の `TestIsolation`（テストごとの宣言なしに自動適用）を併用する。
 - **棄却**:
   - **`pointfreeco/swift-dependencies` + `swift-clocks` 導入**: 内部実装が `@TaskLocal` のため、Orbe 本体に 157 箇所ある `Task.detached` / `DispatchQueue` / `Timer` / `NotificationCenter` および `libghostty` C コールバックを跨ぐと依存の伝播が切れ、`withEscapedDependencies` の付け忘れが実環境汚染や失敗を招く。さらに本番バイナリへ 5 パッケージ（`swift-syntax` 含む）が連鎖導入され、`NOTICE` / `licenses/` 管理とビルド負荷が増える。
-  - **現行 16 個の `static var *Override` による隔離方式の全面維持**: 共有可変状態を使うためプロセス内並列実行と原理的に両立しない。また、この方式には構造上の限界があり、`UserDefaults.standard` への書き込み（cfprefsd による実ホームへの出力）や、初回アクセス時にメモリへ固定化される `CompletionLearning.shared` のテスト間持ち越しを防げない。
+  - **現行 16 個の `static var *Override` による隔離方式の全面維持**: 共有可変状態を使うためプロセス内並列実行と原理的に両立しない。また、この方式には構造上の限界があり、初回アクセス時にメモリへ固定化される `CompletionLearning.shared` のテスト間持ち越しを防げない。
 - **要点（本番コード側の主な設計変更）**:
   - `WindowController.init()` へ、依存（永続化・設定・端末ファクトリ・エディターサーフェスファクトリ・通知音・Updater・クロック）を注入できるようにし、起動副作用（実 PTY spawn、Sparkle 初期化、バックグラウンド PATH 走査、SQLite オープン）をコンポジションルートへ分離する。
   - `extension WindowController` に同居する業務ロジック（`WorktreePalette` 配線）および `MenuBarController` の時間・判断ロジックを独立した型へ切り出す。
   - `ControlServer` をインスタンス生成可能にし、テストごとに独立した `EventHistory` と `target` を持てるようにする（`TerminalTabBody.agentSlot` からの `ControlServer.shared` 直呼びも注入へ移行）。
-  - `UpdaterService` / `MenuBarController` / `StatusRowView` へ `UserDefaults`（またはストア抽象）を注入し、`UserDefaults.standard` 直参照を廃止する。
+  - `UpdaterService` / `MenuBarController` / `StatusRowView` の `UserDefaults.standard` 直参照は `AppPreferences`（`PreferenceStoring` / `SystemPreferences`）と `UpdateBackend`（`SparkleUpdateBackend` / `UpdateBackendFactory`）へ分離済み。`TestIsolation.beginCase()` が毎ケースで `InMemoryPreferences` と `FakeUpdateBackend` を差し替え、`.swiftlint.yml` の `user_defaults_seam` が `AppPreferences.swift` 以外での `UserDefaults`・`NSUserDefaults*`・`AppStorage` の直接参照を静的エラーにする。
   - `CompletionLearning`・`CompletionEngine` をインスタンス化・リセット可能にし（不可逆な `failed` 固着を廃止）、`TitleGlyphs.notoEmoji` の `static let` による固定化を `BundledResources.root` 連動へ改める。
   - エディター系の強参照静的レジストリ 4 種（`SourceControl`, `ScmAutoFetch`, `BranchPullRequest`, `PullRequestState`）および直呼びしている `RootFiles.shared` / `GitHubCache.shared` を、スコープ所有（ワークスペース／セッション寿命）へ移す。
-  - `TestIsolation` を補強し、`beginCase()` へ `MetalTextView.pasteboard` 隔離、`endCase()` へ `NSApp.appearance` 復元を追加する。あわせて、スコープ所有へ移し終えるまでの過渡期に残る `GitHubCache` 等の共有キャッシュも `beginCase()` で初期化する。
+  - クリップボードは `UntrustedLinkAlert` の `AppPasteboard.copy` 統一と、`MetalSurfaceStack` → `SurfacePlace` 経由での `MetalTextView.pasteboard` 注入により、`OrbeTests`（`AppPasteboard.current`）と `OrbeEditorEngineTests`（`EngineTestCase.makeSurfaceStack` の解放付き隔離クリップボード）の双方を隔離済み。あわせて `orbe-sound` は `TMPDIR` 優先の既定出力へ、`TestScratch` ルート生成は `mkdtemp` による原子的作成へ更新済み。残る過渡期対応として `TestIsolation.endCase()` への `NSApp.appearance` 復元と、スコープ所有へ移し終えるまでの共有キャッシュ（`GitHubCache` 等）の初期化を追加する。
   - `Date()` / `CACurrentMediaTime()` / `Timer` / `asyncAfter` 直呼び（`ScmAutoFetch`, `SidebarScrollbar`, `Renderer`, `MenuBarController`）を注入可能にする。
 
 ## 画面非表示化とヘッドレス UI テスト
@@ -92,14 +92,23 @@ updated: 2026-12-23
 - **棄却**:
   - **レビューや口頭約束だけでテスト品質を維持する運用**: AI が大量にテストを書く開発体制では、機械的ゲートがない規律は数 PR で形骸化する（実際に `OrbeTests` 25 ファイルで `editor_engine_composition_seam` と同等の境界が破られていた）。
 - **要点**:
-  - `.swiftlint.yml` に新設・改定するカスタムルール:
+  - `OrbeTests` のビルド時に `DesignTokensCatalogPlugin` が依存先の定義ファイルを収集し、`DesignTokensCatalogGenerator` が `DesignTokensCatalog.generated.swift` をビルド出力先に生成する。定義の抽出とカタログの生成は `DesignTokensCatalogCore` が担う。
+  - PR の `build-test` で `DesignTokensSyncTests` が `Theme` の 8 ドメインと `docs/design/tokens.json` のキーと値を双方向に検証する。定義ファイルの判定、宣言の抽出、JSON の書式も同じテストクラスで検証する。
+  - SwiftLint の `design_tokens_location_seam` は `Theme` のトークンの拡張先をカタログの対象ファイルに限定する。`lint-format` は `Sources/`・`Tests/`・`Plugins/`・`Tools/` を検査し、`swift format` は `Package.swift` も検査する。
+  - `.swiftlint.yml` のカスタムルール
+    - `system_beep_seam` は `Sources/` と `Tests/` で `NSSound`・`NSBeep`・Audio Services の警告音とシステム音の再生を検出する。`SystemBeep.swift` のみ対象外とする。
+    - `external_open_seam` は `Sources/` と `Tests/` で外部起動につながる記述を検出する。`ExternalOpener.swift`・`DefaultBrowser.swift`・`FinderReveal.swift` は対象外とする。
+      - `NSWorkspace.shared` の参照（別名への代入を含む）と `NSWorkspace` の生成・拡張。型注釈が `NSWorkspace` または `AppKit.NSWorkspace` の場合は、初期値や引数の既定値に指定した `.shared`・`.init()` も検出する。`NSWorkspace.shared` からの参照は `accessibilityDisplayShouldReduceMotion`・`frontmostApplication`・`icon(forFile:)`・`notificationCenter`・`runningApplications`・`urlForApplication` のみ許可する。
+      - `LSOpen*` の呼び出しと SwiftUI の `@Environment(\.openURL)`・`Environment(\.openURL)`。
+      - `Link(...)`・`Link.init(...)` のうち、先頭引数にラベルがない呼び出し、または先頭引数が `destination:` の呼び出し。`SwiftUI.Link` も同様に検出する。
     - 通常テストでの画面前面化・フォーカス奪取禁止（`setActivationPolicy`, `NSApp.activate`, `NSApplication.shared.activate`, `makeKeyAndOrderFront`, `orderFront`, `orderFrontRegardless` と、ウィンドウを並べる API（`orderBack`, `order(_:relativeTo:)`, `setIsVisible`, `showWindow`）を `Tests/` の全体で error にする）。除外するのは、ウィンドウを画面外へ並べるテスト支援のファイル（`OffscreenWindowPlacement.swift`）と、違反の後にアクティベーションポリシーを戻す隔離のファイル（`ScreenIsolation.swift`）と、画面に出す実機試用ランナー・性能計測のファイル（`EditorRowsTrialTests`・`EditorPresentPerfTests`）。実機試用ランナー・性能計測は、別ターゲットへ分離するまでの間、ファイル名で除外する。隔離がポリシーを戻すことを確かめるテスト（`ScreenIsolationTests`）は、ポリシーを変える 1 行だけを行単位で無効化する。別のルールが、`presentsOnScreen` の宣言を、基底クラスと、画面に出すクラスのファイルの外で error にする。
     - 通常テストでの固定待機禁止（`Thread.sleep`, `usleep`, `Task.sleep`, `RunLoop.*.run(…)` を、待ちのファイル `Tests/OrbeTestSupport/RunLoopWait.swift` の外で error にする。性能計測・実機試用・画像を撮る道具のファイル（`*PerfTests`・`EditorPerfTestSupport`・`EditorRowsTrialTests`・`Shots/`）は対象から外す。インライン無効化は使わない）。そのファイルの `holds(for:)`（否定条件を実時間で見張る）と `pumpMainOnce()`（ランループを 1 周回す）は、呼べるファイルを一覧で限る（`presentsOnScreen` のルールと同じ形）。`holds(for:)` の一覧は、時計を差し替える口が無い箇所と、処理の終わりを観測する口が無い箇所に分けて持つ。条件待ちを「成立しないこと」の確認に使う形（`XCTAssertFalse(waitUntil(…))`）と、反転した expectation（`isInverted`）も error にする。
     - 環境変数の配列を直接書き換える呼び出し（`setenv`, `unsetenv`, `putenv`）の禁止（`Sources/` と `Tests/` の全体で error にする。除外するのは、libghostty の初期化より前に環境変数を決めるアプリの起動処理 `Sources/Orbe/main.swift` だけ。テストは `TestEnvironment.set` を使う）。
+    - `UserDefaults`・`NSUserDefaults*`・`AppStorage` の直接参照禁止（`user_defaults_seam`、`Sources/` と `Tests/` の全体で error にし、`Sources/Orbe/Core/AppPreferences.swift` のみ除外。導入済み）。
     - `Tests/OrbeTests/` からの `import OrbeEditorEngine` 禁止（本番の `editor_engine_composition_seam` と同じ境界をテスト側にも張る）。
-    - `xctest_only_runner` の対象を `TestIsolation` が必要なターゲット限定に絞り、`test_isolation_harness` を `OrbeApp` 依存の全テストターゲットへ拡張。
-  - 生成物検査（`main` / 定期 CI）: `scripts/build-app.sh` で dev/release 各構成の `.app` を生成し、`codesign --verify --deep --strict` でのチェックと `PlistBuddy` での項目確認（`CFBundleIdentifier`, `CFBundleShortVersionString`, `CFBundleVersion`, `OrbeBuildID`）を行う。あわせて、同梱物の存在（`orb`, `orbe-report`, `orbe-mcp`, `Sparkle.framework`, `TreeSitter*.bundle` 16 個, `Orbe_OrbeEditorCore.bundle`, `ghostty`/`terminfo`, フォント, `agent-plugin`）、`docs/design/tokens.json` と `DesignTokens.swift` の過不足ない 1 対 1 一致、および L10n 日英網羅を検証する。
-  - `scripts/verify-test-isolation.sh`: 監視対象に `UserDefaults` のテスト実行バイナリ用ドメイン（`xctest` および `swiftpm-testing-helper` の各 plist）を加え、実行本数の判定が XCTest（`Executed N tests`）だけでなく Swift Testing（`Test run with N tests`）も数えるように更新する。
+    - `xctest_only_runner` の対象を `TestIsolation` が必要なターゲット限定に絞り（同時に `scripts/ci-test-runner.py` の拡張または CI への Swift Testing 実行経路追加を行う）、`test_isolation_harness` を `OrbeApp` 依存の全テストターゲットへ拡張。
+  - 生成物検査（`main` / 定期 CI）: `scripts/build-app.sh` で dev/release 各構成の `.app` を生成し、`codesign --verify --deep --strict` でのチェックと `PlistBuddy` での項目確認（`CFBundleIdentifier`, `CFBundleShortVersionString`, `CFBundleVersion`, `OrbeBuildID`）を行う。あわせて、同梱物の存在（`orb`, `orbe-report`, `orbe-mcp`, `Sparkle.framework`, `TreeSitter*.bundle` 16 個, `Orbe_OrbeEditorCore.bundle`, `ghostty`/`terminfo`, フォント, `agent-plugin`）と L10n の日英網羅を検証する。
+  - `scripts/verify-test-isolation.sh`: `UserDefaults` のテスト実行バイナリ用ドメインのうち `xctest.plist` と `com.apple.dt.xctest.tool.plist` は監視対象へ追加済み。Swift Testing 導入時に `swiftpm-testing-helper` の plist 監視と、実行本数判定の Swift Testing（`Test run with N tests`）対応を追加する。
 
 ## CI 構成と実行時間プロファイリング
 
@@ -112,8 +121,8 @@ updated: 2026-12-23
   - ジョブ構成（`lint-format` は `ubuntu-24.04`、ほかは `macos-26`）:
     - PR 必須: `lint-format` / `fast-tests`（独立ライブラリ群・ユニット・永続化・制御プロトコル契約・ヘッドレス UI） / `integration-tests`（厳選した実プロセス・実 git・実 PTY・オフスクリーン Metal 描画）。
     - `main` push / 夜間定期: 上記に加え `artifacts`（`build-app.sh` ＋ `.app` 静的検査）/ `long-fuzz`（長時間ファズ）/ `isolation-verify`（`verify-test-isolation.sh`）。
-  - キャッシュ対象として `~/Library/Caches/org.swift.swiftpm` および解決済み依存（`GhosttyKit.zip` 展開物・tree-sitter 15 リポジトリ）を `hashFiles('Package.resolved', 'Package.swift')` キーで保持し、`--disable-index-store` 併用でディスク消費（14 GB SSD 枠）とビルド負荷を抑える。
-  - XCTest の所要時間は、`swift test` の出力を `scripts/test-timing.py` が集計して、ジョブの要約に出す。直列実行の `swift test` は、XCTest の `--xunit-output` のファイルを生成しない。Swift Testing を導入したターゲットは、`--event-stream-output-path` で結果を出力する。遅いテストの上位を見て、再肥大化を防ぐ。
+  - キャッシュとビルド最適化（導入済み）: `build-test` では `actions/cache@v6` を 2 ステップに分け、`~/Library/Caches/org.swift.swiftpm/repositories` を `hashFiles('Package.resolved')` キー（`restore-keys` あり）で、`~/Library/Caches/org.swift.swiftpm/artifacts` を `hashFiles('Package.resolved', 'Package.swift')` キー（`restore-keys` なし、旧バイナリの単調蓄積を防止）で保持し、`swift build --build-tests --disable-index-store --only-use-versions-from-resolved-file` でインデックス生成とリモート探索を抑止する。テストステップは単一 `macos-26` ランナー内で `scripts/ci-test.sh`（実体 `scripts/ci-test-runner.py`）が `(bundle, target)` 分離の動的チャンクを既定 2 並列の `xctest` で実行し、`lint-format`（`ubuntu-24.04`）では `scripts/test_*.py` の単体テストを毎回実行する。
+  - XCTest の所要時間は、`scripts/ci-test.sh` が連結した `swift-test.log` と `wall_seconds` 出力を `scripts/test-timing.py --wall-seconds` へ渡して集計し、実経過時間とチャンク延べ実時間を併記してジョブの要約に出す（テストログ未生成時は集計をスキップする）。Swift Testing を導入したターゲットは、`--event-stream-output-path` で結果を出力する。遅いテストの上位を見て、再肥大化を防ぐ。
 
 ## 落とし穴
 

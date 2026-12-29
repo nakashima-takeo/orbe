@@ -93,4 +93,49 @@ final class StatusRowViewRenderTests: OrbeTestCase {
     XCTAssertEqual(tabs[count - 2].width, 50, accuracy: 0.5, "状態グリフとジョブの印の両方があるタブ")
     XCTAssertLessThan(tabs[count - 2].maxX, tabs[count - 1].minX, "隣のセルに重ならない")
   }
+
+  private final class DoubleClickRecordingWindow: NSWindow {
+    private(set) var miniaturizeCount = 0
+    private(set) var zoomCount = 0
+
+    override func miniaturize(_ sender: Any?) { miniaturizeCount += 1 }
+    override func zoom(_ sender: Any?) { zoomCount += 1 }
+  }
+
+  func testDoubleClickOnDragAreaReadsAppPreferences() throws {
+    let model = StatusRowModel()
+    model.update(snapshot(["alpha"], active: 0))
+    let window = holdUntilTestEnds(
+      DoubleClickRecordingWindow(
+        contentRect: NSRect(origin: Self.offscreenOrigin, size: NSSize(width: 800, height: 500)),
+        styleMask: [.borderless], backing: .buffered, defer: false))
+    let hosting = NSHostingView(rootView: StatusRowView(model: model))
+    hosting.frame = NSRect(x: 0, y: 0, width: 800, height: Chrome.barHeight)
+    window.contentView = hosting
+    hosting.layoutSubtreeIfNeeded()
+
+    let point = NSPoint(x: 400, y: Chrome.barHeight - Chrome.headerHeight / 2)
+    let dragView = try XCTUnwrap(hosting.hitTest(point), "ヘッダー空き領域にドラッグ領域がある")
+    let doubleClick = try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 2,
+        pressure: 1))
+    let prefs = try XCTUnwrap(AppPreferences.current as? InMemoryPreferences)
+
+    prefs.set("Minimize", forKey: "AppleActionOnDoubleClick")
+    dragView.mouseDown(with: doubleClick)
+    XCTAssertEqual(window.miniaturizeCount, 1)
+    XCTAssertEqual(window.zoomCount, 0)
+
+    prefs.set("None", forKey: "AppleActionOnDoubleClick")
+    dragView.mouseDown(with: doubleClick)
+    XCTAssertEqual(window.miniaturizeCount, 1)
+    XCTAssertEqual(window.zoomCount, 0)
+
+    prefs.set(nil, forKey: "AppleActionOnDoubleClick")
+    dragView.mouseDown(with: doubleClick)
+    XCTAssertEqual(window.miniaturizeCount, 1)
+    XCTAssertEqual(window.zoomCount, 1)
+  }
 }

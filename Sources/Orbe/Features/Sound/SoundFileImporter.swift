@@ -20,9 +20,8 @@ enum SoundFileImporter {
       let processed = try? SoundImport.process(decoded, sampleRate: storageSampleRate)
     else { return .failure(.silent) }
     guard let file = write(processed.samples) else { return .failure(.storageFailed) }
-    return .success(
-      CustomSoundSource(
-        file: file, name: url.lastPathComponent, duration: processed.duration))
+    let name = CustomSoundSource.sanitizedDisplayName(url.lastPathComponent, fallback: file)
+    return .success(CustomSoundSource(file: file, name: name, duration: processed.duration))
   }
 
   private static func write(_ samples: [Float]) -> String? {

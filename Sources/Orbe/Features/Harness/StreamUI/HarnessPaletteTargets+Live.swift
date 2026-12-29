@@ -71,6 +71,16 @@ extension HarnessModelPaletteTarget {
       modelProbeStore: runtime.modelProbeStore,
       previewNow: nil,
       isDraft: false,
+      confirmCurrent: .async { [weak stream, weak hub] in
+        guard let hub = boundLiveHub(stream, hub) else {
+          return .rejected(HarnessParentHandoffBlocker.closing.message)
+        }
+        return switch await hub.restoreDefaultEffort() {
+        case .changed: .kept
+        case .rejected(let reason): .rejected(reason)
+        }
+      },
+      efforts: stream.efforts,
       policy: stream.fallbackPolicy
     )
   }
@@ -118,6 +128,38 @@ extension HarnessApprovalPolicyPaletteTarget {
         }
         return await hub.setApprovalPolicy(policy)
       }
+    )
+  }
+}
+
+extension HarnessEffortPaletteTarget {
+  static func live(
+    stream: HarnessStreamModel, hub: HarnessHub, efforts: HarnessDefaultEffortSource
+  ) -> HarnessEffortPaletteTarget {
+    HarnessEffortPaletteTarget(
+      readState: { [weak stream, weak hub] in
+        guard let hub = boundLiveHub(stream, hub), stream?.hasActiveInquiry != true else {
+          return nil
+        }
+        let root = hub.rootSession
+        guard let model = root.currentModel, let effort = root.connection?.reportedConfig().effort
+        else { return nil }
+        return HarnessEffortTargetState(
+          kind: root.kind,
+          model: model,
+          current: root.pendingEffort ?? effort.value,
+          options: effort.selectableOptions(for: root.kind),
+          recommended: efforts.catalog.candidates(for: root.kind, model: model)?.recommended,
+          blocker: hub.effortChangeBlocker
+        )
+      },
+      applyEffort: .async { [weak stream, weak hub] value in
+        guard let hub = boundLiveHub(stream, hub) else {
+          return .rejected(HarnessEffortChangeBlocker.closing.message)
+        }
+        return await hub.setEffort(value)
+      },
+      efforts: efforts
     )
   }
 }

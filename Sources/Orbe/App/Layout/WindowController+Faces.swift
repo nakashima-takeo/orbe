@@ -63,9 +63,17 @@ extension WindowController {
     }
   }
 
+  @discardableResult
+  private func openRootEditorTab() -> WorkspaceTab? {
+    guard openTab(workspaceIndex: activeWorkspace, cwd: nil, selection: .editor) != nil else {
+      return nil
+    }
+    return activeTab
+  }
+
   func toggleEditorFace() {
     guard let tab = activeTab else {
-      openTab(workspaceIndex: activeWorkspace, cwd: nil, selection: .editor)
+      openRootEditorTab()
       return
     }
     editorShownTab = editorShownTab === tab ? nil : tab
@@ -81,7 +89,7 @@ extension WindowController {
 
   func enterReference(_ reference: FileReference) {
     guard let tab = editorShownTab, let terminal = tab.terminalBody else {
-      NSSound.beep()
+      SystemBeep.ring()
       return
     }
     select(.tab(tab))
@@ -89,10 +97,13 @@ extension WindowController {
   }
 
   func findInProject() {
-    guard let tab = activeTab else { return }
-    let pane = tab.group.view.editor
-    let seed = pane.projectSearchSeed()
-    showInEditor(tab)
-    pane.showProjectSearch(seed: seed)
+    if let tab = activeTab {
+      let pane = tab.group.view.editor
+      let seed = pane.projectSearchSeed()
+      showInEditor(tab)
+      pane.showProjectSearch(seed: seed)
+    } else if let tab = openRootEditorTab() {
+      tab.group.view.editor.showProjectSearch(seed: nil)
+    }
   }
 }

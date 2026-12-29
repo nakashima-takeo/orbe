@@ -258,10 +258,16 @@ extension WindowController: ControlTarget {
     case .intChoices(let values, let unit): return ["values": values, "unit": unit]
     case .toggle:
       return ["values": [true, false]]
-    case .enumeration(let values, _):
-      return ["values": d.id == .defaultAgent ? availableAgents : values()]
+    case .enumeration(let values):
+      return ["values": d.id == .defaultAgent ? availableAgents : values]
+    case .fontFamily:
+      return ["values": FontCatalog.names()]
+    case .openEnumeration:
+      return ["values": [String]()]
+    case .customSoundSource:
+      return ["keys": CustomSoundSource.jsonKeys]
     case .stringMap(let allowedKeys):
-      var json: [String: Any] = ["keys": allowedKeys()]
+      var json: [String: Any] = ["keys": allowedKeys]
       if d.id == .agentStateIcons {
         json["symbols"] = Dictionary(
           uniqueKeysWithValues: AgentStateIcon.curatedSymbols.map { ($0.key.state, $0.value) })

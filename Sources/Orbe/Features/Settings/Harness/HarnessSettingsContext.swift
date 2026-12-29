@@ -6,6 +6,7 @@ struct HarnessSettingsContext {
   let workspaceId: UUID
   let workspaceName: String
   let repositoryTarget: HarnessRepositoryTarget?
+  let folder: String
   let adapterResolver: HarnessAdapterResolver
   let adapterCoordinator: HarnessAdapterCoordinator
   let userRoot: URL
@@ -22,6 +23,7 @@ struct HarnessSettingsContext {
     workspaceId: UUID,
     workspaceName: String,
     repositoryTarget: HarnessRepositoryTarget?,
+    folder: String = "",
     adapterResolver: HarnessAdapterResolver = HarnessAdapterResolver(),
     adapterCoordinator: HarnessAdapterCoordinator? = nil,
     userRoot: URL = HomeFolder.url,
@@ -39,6 +41,7 @@ struct HarnessSettingsContext {
     self.workspaceId = workspaceId
     self.workspaceName = workspaceName
     self.repositoryTarget = repositoryTarget
+    self.folder = folder
     self.adapterResolver = adapterResolver
     self.adapterCoordinator =
       adapterCoordinator

@@ -13,6 +13,7 @@ extension DesignFlowSnapshotTests {
     ] {
       let rich = DesignSceneFixtures.harnessRichStreamModel()
       let handoff = DesignSceneFixtures.harnessHandoffStreamModel(expanded: true)
+      let effort = DesignSceneFixtures.harnessEffortStreamModel()
       var current = rich
       try flow(
         name, size: size, render: { modelPairStage(current) }, appearances: [true, false],
@@ -20,6 +21,8 @@ extension DesignFlowSnapshotTests {
           ("root", {}),
           ("grandchild", { rich.inspectSession("s6") }),
           ("handoff", { current = handoff }),
+          ("effort", { current = effort }),
+          ("effort_child", { effort.inspectSession("s2") }),
         ])
 
       let sessions = DesignSceneFixtures.harnessSessionsPopoverModel(

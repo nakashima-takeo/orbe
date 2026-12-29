@@ -70,13 +70,13 @@ extension EditorPaneView {
     case .path:
       switch key.kind {
       case .pullRequest, .commit:
-        if (try? openDiff(key)) == nil { NSSound.beep() }
+        if (try? openDiff(key)) == nil { SystemBeep.ring() }
       case .workingTree, .staged, .allChanges:
         let single = ScmBodyRules.singleKey(of: key, in: scm.changes)
         let target: EditorSession.DiffReturn =
           shownScmList.map(EditorSession.DiffReturn.fixed)
           ?? .dynamic(keeping: returnList(of: single))
-        if (try? openDiff(single, returnTo: target)) == nil { NSSound.beep() }
+        if (try? openDiff(single, returnTo: target)) == nil { SystemBeep.ring() }
       }
     case .stageFile:
       if let file = scm.changes.file(in: .changes, path: key.path), !file.isConflicted,
@@ -104,13 +104,13 @@ extension EditorPaneView {
     }
     switch id {
     case .allChanges, .section:
-      guard (try? showScmList(id)) != nil else { return NSSound.beep() }
+      guard (try? showScmList(id)) != nil else { return SystemBeep.ring() }
       revealListRow(id)
     case .pullRequestOverview(let state):
-      guard (try? showPullRequestOverviewList(of: state)) != nil else { return NSSound.beep() }
+      guard (try? showPullRequestOverviewList(of: state)) != nil else { return SystemBeep.ring() }
       revealListRow(id)
     case .commit(let oid, let origin):
-      guard (try? showCommitList(oid: oid, origin: origin)) != nil else { return NSSound.beep() }
+      guard (try? showCommitList(oid: oid, origin: origin)) != nil else { return SystemBeep.ring() }
       revealListRow(id)
     }
   }
@@ -129,7 +129,7 @@ extension EditorPaneView {
     guard !event.isARepeat else { return true }
     if place == .body { diffList?.stack.userDidInput() }
     if place == .list, !alignBodyWithListSelection() {
-      NSSound.beep()
+      SystemBeep.ring()
       return true
     }
     if let diff = self.diff { toggleViewed(diff.id) }
@@ -149,7 +149,7 @@ extension EditorPaneView {
     guard !event.isARepeat else { return true }
     diffList.stack.userDidInput()
     guard let range = commentRange(diff, on: surface), comments.openDraft(range) else {
-      NSSound.beep()
+      SystemBeep.ring()
       return true
     }
     swallowedRepeat = "c"

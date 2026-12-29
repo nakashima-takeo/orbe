@@ -129,6 +129,13 @@ func runList(_ args: [String]) {
   for entry in Scratch.entries { print("  \(entry.name)") }
 }
 
+func defaultTemporaryDirectory() -> URL {
+  if let tmpdir = ProcessInfo.processInfo.environment["TMPDIR"], !tmpdir.isEmpty {
+    return URL(fileURLWithPath: tmpdir, isDirectory: true)
+  }
+  return FileManager.default.temporaryDirectory
+}
+
 func renderWAV(_ sound: ResolvedSound, rate: Double, volume: Int, out: String?) -> URL {
   let samples = SoundRenderer.render(
     program: sound.program, volume: volume, sampleRate: rate, seedKey: sound.seedKey)
@@ -136,8 +143,7 @@ func renderWAV(_ sound: ResolvedSound, rate: Double, volume: Int, out: String?) 
     String.UnicodeScalarView(sound.name.unicodeScalars.map { $0 == "/" ? "-" : $0 }))
   let url =
     out.map { URL(fileURLWithPath: $0) }
-    ?? FileManager.default.temporaryDirectory.appendingPathComponent(
-      "orbe-sound-\(flattened).wav")
+    ?? defaultTemporaryDirectory().appendingPathComponent("orbe-sound-\(flattened).wav")
   do {
     try WAVWriter.write(samples: samples, sampleRate: rate, to: url)
   } catch {

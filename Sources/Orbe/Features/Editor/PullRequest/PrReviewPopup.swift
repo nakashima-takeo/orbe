@@ -8,7 +8,7 @@ final class PrReviewPopup: EditorPopupOwner {
   private(set) var openedState: PullRequestState?
   var composition = ""
   @ObservationIgnored var onReveal: (PullRequestState.PendingComment) -> Void = { _ in }
-  @ObservationIgnored var onOpenURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+  @ObservationIgnored var onOpenURL: (URL) -> Void = { ExternalOpener.open($0) }
   @ObservationIgnored weak var field: MessageTextView?
   @ObservationIgnored private var wantsFocus = false
 
@@ -101,7 +101,7 @@ final class PrReviewPopup: EditorPopupOwner {
     switch event.specialKey {
     case .carriageReturn?, .enter?, .newline?:
       if event.isARepeat { return true }
-      if !submit() { NSSound.beep() }
+      if !submit() { SystemBeep.ring() }
       return true
     default:
       return false

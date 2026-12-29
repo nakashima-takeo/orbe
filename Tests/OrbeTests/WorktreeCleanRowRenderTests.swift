@@ -31,6 +31,34 @@ final class WorktreeCleanRowRenderTests: SnapshotTestCase {
       message: "溢れた語が描かれていない")
   }
 
+  func testNarrowPreviewHelpIncludesMergedPRAndFullContainmentTarget() throws {
+    let target = "release/2026-12-long-term-support"
+    let facts = WorktreeCleanFacts(
+      path: "/wt/x", branch: "big/x", upstream: "origin/big/x", track: .gone,
+      closedPR: WorktreeCleanPR(number: 123, isMerged: true, base: "develop"),
+      openPR: .none, status: GitWorktreeStatusCounts(modified: 0, untracked: 0),
+      containment: .patchEquivalent(target: "origin/\(target)"), operation: .none,
+      submoduleCommits: 0, unreferencedCommits: 0)
+    let model = WorktreeCleanModel()
+    model.apply(rows: WorktreeCleanClassifier.classify([facts]))
+    XCTAssertEqual(model.cursorRow?.overflowNotes, [.mergedInto(target)])
+
+    enableSwiftUIAccessibility()
+    let width = 388 - WorktreePaletteRail.width - Theme.Stroke.hairline
+    let previewSize = NSSize(width: width, height: size.height)
+    let window = NSWindow(
+      contentRect: NSRect(origin: Self.offscreenOrigin, size: previewSize),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    let host = NSHostingView(rootView: WorktreeCleanPreview(model: model))
+    host.sizingOptions = []
+    window.contentView = host
+    defer { window.contentView = nil }
+    placeOffscreen(window)
+    let help = try accessibilityNodes(in: window).compactMap(\.help)
+    let expected = "PR #123 merged → develop · [gone] · merged → \(target)"
+    XCTAssertTrue(help.contains(expected), "プレビューのヘルプに「\(expected)」がありません。\(help)")
+  }
+
   func testRowDrawsTheChips() throws {
     try assertDraws(
       pick: { !$0.chips.isEmpty },

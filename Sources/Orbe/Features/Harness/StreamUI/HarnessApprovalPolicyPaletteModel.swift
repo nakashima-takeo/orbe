@@ -131,6 +131,7 @@ final class HarnessApprovalPolicyPaletteModel {
     case .closing: localization.string(.harnessApprovalBlockerClosing)
     case .switching: localization.string(.harnessApprovalBlockerSwitching)
     case .modelSwitching: localization.string(.harnessApprovalBlockerModelSwitching)
+    case .effortChanging: localization.string(.harnessApprovalBlockerEffortChanging)
     case .notReady: localization.string(.harnessApprovalBlockerNotReady)
     }
   }

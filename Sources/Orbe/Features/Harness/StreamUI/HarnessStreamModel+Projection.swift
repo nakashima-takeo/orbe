@@ -276,7 +276,8 @@ extension HarnessStreamModel {
         targetSessionId: isRoot ? nil : node.id,
         label: label,
         disambiguationId: disambiguationIds[node.id],
-        modelPair: isCurrent ? .modelPair(kind: node.kind, model: node.model) : nil,
+        modelPair: isCurrent
+          ? .modelPair(kind: node.kind, model: node.model, effort: node.effort) : nil,
         isCurrent: isCurrent
       )
     }
