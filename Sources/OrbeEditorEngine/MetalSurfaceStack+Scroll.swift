@@ -16,16 +16,34 @@ enum PendingPosition: Equatable {
   case destination(ScrollDestination)
 }
 
+enum RevealedAnchor: Equatable {
+  case top
+  case surface(SurfaceAnchor)
+}
+
+struct SurfaceAnchor: Equatable {
+  let surfaceID: Int
+  var target: Target
+
+  enum Target: Equatable {
+    case row(LineRow)
+    case position(RowPosition)
+    case zone(ObjectIdentifier)
+  }
+}
+
 struct ScrollDestination: Equatable {
   let x: Double
   let id: StackSectionID
   var offset: Double
   let glide: ScrollGlide?
+  var anchor: RevealedAnchor
 }
 
 struct RevealedSection {
   let id: StackSectionID
   var target: GlideTarget?
+  var anchor: RevealedAnchor
 }
 
 struct GlideTarget {
@@ -78,7 +96,8 @@ extension MetalSurfaceStack {
         return ResolvedScroll(
           position: SIMD2(destination.x, target.committedY), glide: destination.glide,
           revealed: RevealedSection(
-            id: destination.id, target: destination.glide == nil ? nil : target))
+            id: destination.id, target: destination.glide == nil ? nil : target,
+            anchor: destination.anchor))
       }
     case nil:
       break
@@ -95,9 +114,9 @@ extension MetalSurfaceStack {
     }
     revealed?.target = nil
     guard delta != 0 else { return ResolvedScroll(revealed: revealed) }
-    let base = place.scroll.peek(at: t, shift: shift, limits: nil, place: nil).position
+    let base = place.scroll.peek(at: t).position
     return ResolvedScroll(
-      position: SIMD2(base.x, limits.clampY(base.y + delta)), revealed: revealed)
+      position: SIMD2(base.x, limits.clampY(base.y + shift + delta)), revealed: revealed)
   }
 
   private func resolvedTarget(
@@ -128,8 +147,12 @@ extension MetalSurfaceStack {
   func stopGlide() {
     let now = CACurrentMediaTime()
     let hadPending = hasPendingGlide
-    if hadPending { pendingPosition = nil }
-    revealed = nil
+    if hadPending {
+      pendingPosition = nil
+    } else if case .destination = pendingPosition {
+      placePosition(shownPosition)
+    }
+    clearRevealed()
     let stopped = place.stopGlide(at: now)
     if stopped { place.wake() }
     if stopped || hadPending { place.syncAfterPositionChange() }
@@ -146,16 +169,32 @@ extension MetalSurfaceStack {
     placePosition(SIMD2(p.x, p.y + (top(of: surface) ?? 0)))
   }
 
-  func reveal(at p: SIMD2<Double>?, from surface: MetalTextSurface, glide: ScrollGlide?) {
+  func reveal(
+    at p: SIMD2<Double>?, from surface: MetalTextSurface, target: SurfaceAnchor.Target,
+    glide: ScrollGlide?
+  ) {
     guard let index = indexBySurface[ObjectIdentifier(surface)],
       p != nil || pendingPosition != nil || !isGliding
     else { return }
     let id = sectionIDs[index]
-    if p == nil, case .destination(let pending) = pendingPosition, pending.id == id { return }
+    let surfaceID: Int
+    if case .zone(let zone) = target, let primary = sections[index].anchorSurface,
+      primary.rows.block(ofZoneOrGap: zone) != nil
+    {
+      surfaceID = primary.id
+    } else {
+      surfaceID = surface.id
+    }
+    let anchor = RevealedAnchor.surface(SurfaceAnchor(surfaceID: surfaceID, target: target))
+    if p == nil, case .destination(var pending) = pendingPosition, pending.id == id {
+      pending.anchor = anchor
+      pendingPosition = .destination(pending)
+      return
+    }
     let glide = p != nil || hasPendingGlide ? glide : nil
     let shown = shownPosition
     let p = p ?? SIMD2(shown.x, shown.y - geometry.top(index))
-    placeDestination(ScrollDestination(x: p.x, id: id, offset: p.y, glide: glide))
+    placeDestination(ScrollDestination(x: p.x, id: id, offset: p.y, glide: glide, anchor: anchor))
   }
 
   func shiftPendingPosition(
@@ -173,18 +212,60 @@ extension MetalSurfaceStack {
     pendingPosition = .absolute(position)
   }
 
-  func shiftDestination(from surface: MetalTextSurface, shift: (Double) -> Double) {
-    guard let index = indexBySurface[ObjectIdentifier(surface)],
-      sections[index].anchorSurface === surface
-    else { return }
+  func shiftRevealed(
+    from surface: MetalTextSurface, shift: (inout RevealedAnchor, Double, Double) -> Double
+  ) {
+    guard let index = indexBySurface[ObjectIdentifier(surface)] else { return }
     let id = sectionIDs[index]
-    if case .destination(var pending) = pendingPosition, pending.id == id, pending.offset > 0 {
-      pending.offset = max(0, pending.offset + shift(pending.offset))
+    let viewportHeight = max(0, Double(size.height) - sections[index].band)
+    if case .destination(var pending) = pendingPosition, pending.id == id,
+      case .surface(let anchor) = pending.anchor, anchor.surfaceID == surface.id
+    {
+      let dy = shift(&pending.anchor, pending.offset, viewportHeight)
+      pending.offset += dy
       pendingPosition = .destination(pending)
     }
-    if revealed?.id == id, let offset = glideTarget?.offset, offset > 0 {
-      revealed?.target?.offset = max(0, offset + shift(offset))
+    guard var current = revealed, current.id == id,
+      case .surface(let anchor) = current.anchor, anchor.surfaceID == surface.id
+    else { return }
+    let visibleTopY = current.target?.offset ?? visibleTopOfRevealedSection(at: index)
+    let dy = shift(&current.anchor, visibleTopY, viewportHeight)
+    current.target?.offset += dy
+    revealed = current
+    if dy != 0 {
+      pendingRevealedShift += dy
+      place.flushLater()
     }
+  }
+
+  private func visibleTopOfRevealedSection(at index: Int) -> Double {
+    let now = geometry
+    let oldSectionTop =
+      committed.flatMap { previous in
+        previous.revealed.map { previous.geometry.top($0, now: now) }
+      } ?? now.top(index)
+    return place.scroll.peek(at: CACurrentMediaTime()).position.y - oldSectionTop
+      + pendingRevealedShift
+  }
+
+  func pruneStaleRevealedAnchors() {
+    if let current = revealed, case .surface = current.anchor,
+      !hasLiveSurfaceAnchor(current.anchor, at: indexByID[current.id])
+    {
+      revealed?.anchor = .top
+      pendingRevealedShift = 0
+    }
+    if case .destination(var pending) = pendingPosition, case .surface = pending.anchor,
+      !hasLiveSurfaceAnchor(pending.anchor, at: indexByID[pending.id])
+    {
+      pending.anchor = .top
+      pendingPosition = .destination(pending)
+    }
+  }
+
+  private func hasLiveSurfaceAnchor(_ anchor: RevealedAnchor, at index: Int?) -> Bool {
+    guard case .surface(let anchor) = anchor, let index else { return false }
+    return sections[index].surfaces.contains { $0.id == anchor.surfaceID }
   }
 
   func scrollPages(_ pages: Int) {
@@ -260,17 +341,21 @@ extension MetalSurfaceStack {
     return anchors
   }
 
-  func anchor(at t: Double, geometry now: StackGeometry) -> (
+  func anchor(at t: Double, geometry now: StackGeometry, usesRevealed: Bool = true) -> (
     shift: Double, surface: MetalTextSurface?
   ) {
     guard let committed, !committed.ids.isEmpty else { return (0, nil) }
     let y = place.scroll.peek(at: t, shift: 0, limits: nil, place: nil).position.y
     let old = committed.geometry
     let anchor = min(old.section(at: y, now: now), committed.ids.count - 1)
-    if let previous = committed.revealed, previous != anchor,
-      let index = revealed.flatMap({ indexByID[$0.id] })
+    if usesRevealed, let previous = committed.revealed, let revealed,
+      let index = indexByID[revealed.id]
     {
-      return (now.top(index) - old.top(previous, now: now), nil)
+      let shift = now.top(index) - old.top(previous, now: now)
+      if hasLiveSurfaceAnchor(revealed.anchor, at: index) {
+        return (shift + pendingRevealedShift, nil)
+      }
+      if previous != anchor { return (shift, nil) }
     }
     let same = committed.list == listRevision ? anchor : indexByID[committed.ids[anchor]]
     if let index = same {

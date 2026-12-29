@@ -18,6 +18,8 @@ struct StackShown {
     let pending: PendingPosition?
     let delta: Double
     let revealed: StackSectionID?
+    let revealedAnchor: RevealedAnchor?
+    let revealedShift: Double
     let anchor: MetalTextSurface?
     let anchorShift: Double
   }
@@ -30,8 +32,8 @@ struct SurfaceView {
 }
 
 extension MetalSurfaceStack {
-  func shown(at t: Double) -> StackShown {
-    let anchor = anchor(at: t, geometry: geometry)
+  func shown(at t: Double, usesRevealed: Bool = true) -> StackShown {
+    let anchor = anchor(at: t, geometry: geometry, usesRevealed: usesRevealed)
     let limits = limits()
     let placed = resolveScroll(at: t, shift: anchor.shift, limits: limits).position
     let peeked = place.scroll.peek(at: t, shift: anchor.shift, limits: limits, place: placed)
@@ -41,7 +43,8 @@ extension MetalSurfaceStack {
       stamp: StackShown.Stamp(
         geometry: geometryVersion, flushes: flushes, scrollRevision: place.scrollRevision,
         size: size, pending: pendingPosition,
-        delta: pendingScrollDeltaY, revealed: revealed?.id, anchor: anchor.surface,
+        delta: pendingScrollDeltaY, revealed: revealed?.id, revealedAnchor: revealed?.anchor,
+        revealedShift: pendingRevealedShift, anchor: anchor.surface,
         anchorShift: anchor.surface?.pending.shift ?? 0))
   }
 
@@ -51,7 +54,8 @@ extension MetalSurfaceStack {
     return stamp.geometry == geometryVersion && stamp.flushes == flushes
       && stamp.scrollRevision == place.scrollRevision && stamp.size == size
       && stamp.pending == pendingPosition && stamp.delta == pendingScrollDeltaY
-      && stamp.revealed == revealed?.id
+      && stamp.revealed == revealed?.id && stamp.revealedAnchor == revealed?.anchor
+      && stamp.revealedShift == pendingRevealedShift
       && (stamp.anchor?.pending.shift ?? 0) == stamp.anchorShift
   }
 
@@ -75,6 +79,13 @@ extension MetalSurfaceStack {
   }
 
   var shownPosition: SIMD2<Double> { currentShown().position }
+
+  func firstVisibleSurfaceView(
+    of surface: MetalTextSurface, in cache: StackShownCache, applyingPendingPlace: Bool
+  ) -> SurfaceView {
+    let view = revealed == nil ? cache.shown(of: self) : shown(at: cache.t, usesRevealed: false)
+    return surfaceView(of: surface, in: view, applyingPendingPlace: applyingPendingPlace)
+  }
 
   func surfaceView(
     of surface: MetalTextSurface, in shown: StackShown, applyingPendingPlace: Bool = true
@@ -126,7 +137,7 @@ extension MetalSurfaceStack {
 
 @MainActor
 final class StackShownCache {
-  private let t = CACurrentMediaTime()
+  let t = CACurrentMediaTime()
   private var shown: [ObjectIdentifier: StackShown] = [:]
 
   func shown(of stack: MetalSurfaceStack) -> StackShown {

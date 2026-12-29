@@ -50,6 +50,7 @@ final class MetalSurfaceStack: SurfaceStack {
   var pendingPosition: PendingPosition?
   var pendingScrollDeltaY: Double = 0
   var revealed: RevealedSection?
+  var pendingRevealedShift: Double = 0
   var shownScopeDepth = 0
   var scopedShown: StackShown?
   var activeGlide = false
@@ -117,8 +118,18 @@ final class MetalSurfaceStack: SurfaceStack {
   }
 
   func userDidInput() {
-    if !isGliding { revealed = nil }
+    if case .destination(let destination) = pendingPosition, destination.glide == nil {
+      placePosition(shownPosition)
+      clearRevealed()
+    } else if !isGliding {
+      clearRevealed()
+    }
     delegate?.stackDidReceiveUserInput(self)
+  }
+
+  func clearRevealed() {
+    revealed = nil
+    pendingRevealedShift = 0
   }
 
   func bodyDidInteract(on surface: MetalTextSurface) {
@@ -129,7 +140,7 @@ final class MetalSurfaceStack: SurfaceStack {
     guard !isClosed else { return }
     pendingPosition = nil
     pendingScrollDeltaY = 0
-    revealed = nil
+    clearRevealed()
     activeGlide = false
     setSections([], layout: layout)
     isClosed = true
@@ -184,6 +195,7 @@ final class MetalSurfaceStack: SurfaceStack {
     @Sendable (inout PlaceMaterial) -> Void
   )? {
     revealed = next
+    pendingRevealedShift = 0
     commitSections()
     committedLimits = limits
     flushes += 1

@@ -64,9 +64,10 @@ enum SurfaceTransactions {
     let rewrapped = surface.settleWraps(surface.currentContent)
     if finished.leftPartner, rewrapped == nil { surface.rows.resetItemHeights() }
     let shown = StackShownCache()
-    if let announcement = surface.settle(
+    if let layout = surface.settleLayout(
       finished, rewrapped: rewrapped, partner: nil, shown: shown)
     {
+      let announcement = surface.settleScrollAndWrites(layout, shown: shown)
       surface.announce(announcement, shown: shown)
     }
     return true
@@ -109,9 +110,12 @@ enum SurfaceTransactions {
     }
     pair(&closings)
     let shown = StackShownCache()
-    let announcements = closings.map { closing in
-      closing.surface.settle(
+    let layouts = closings.map { closing in
+      closing.surface.settleLayout(
         closing.finished, rewrapped: closing.rewrapped, partner: closing.partner, shown: shown)
+    }
+    let announcements = zip(closings, layouts).map { closing, layout in
+      layout.map { closing.surface.settleScrollAndWrites($0, shown: shown) }
     }
     for (closing, announcement) in zip(closings, announcements) {
       if let announcement { closing.surface.announce(announcement, shown: shown) }
