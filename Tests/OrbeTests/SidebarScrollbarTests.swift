@@ -1,46 +1,13 @@
 import AppKit
 import OrbeEditorCore
 import OrbeTestSupport
+import SwiftUI
 import XCTest
 
 @testable import Orbe
 
 @MainActor
 final class SidebarScrollbarTests: OrbeTestCase {
-  private typealias Visibility = SidebarScrollbar.Visibility
-
-  func testFirstPositionDoesNotShowAndAChangeShowsUntilTheDelay() {
-    var visibility = Visibility(hideDelay: 0.5)
-    visibility.scroll(to: 0, at: 10)
-    XCTAssertFalse(visibility.isShown(at: 10), "最初に受けた位置は変化に数えない")
-    visibility.scroll(to: 0, at: 11)
-    XCTAssertFalse(visibility.isShown(at: 11), "同じ位置は変化ではない")
-
-    visibility.scroll(to: 40, at: 12)
-    XCTAssertTrue(visibility.isShown(at: 12.4))
-    XCTAssertEqual(visibility.hidesAt(12.4), 12.5, "止まってから hideDelay 後に消え始める")
-    XCTAssertFalse(visibility.isShown(at: 12.5))
-    XCTAssertNil(visibility.hidesAt(12.5))
-  }
-
-  func testHoverAndDragKeepItShownAndReleaseStartsHidingAtOnce() {
-    var visibility = Visibility(hideDelay: 0.5)
-    visibility.scroll(to: 0, at: 0)
-    visibility.hover(true, at: 1)
-    XCTAssertTrue(visibility.isShown(at: 100), "ポインタが一覧の上にある間は見え続ける")
-    XCTAssertNil(visibility.hidesAt(100), "ポインタがある間は消え始める時刻を持たない")
-
-    visibility.scroll(to: 20, at: 100)
-    visibility.hover(false, at: 100.1)
-    XCTAssertFalse(visibility.isShown(at: 100.1), "出たらすぐ消え始める（直前のスクロールで見せ続けない）")
-
-    visibility.drag(true, at: 101)
-    visibility.scroll(to: 60, at: 101.2)
-    XCTAssertTrue(visibility.isShown(at: 200), "ドラッグ中は見え続ける")
-    visibility.drag(false, at: 200)
-    XCTAssertFalse(visibility.isShown(at: 200), "ドラッグを離したらすぐ消え始める")
-  }
-
   func testGeometryClampsThePositionDuringTheRubberBand() {
     let above = SidebarScrollbar.Metrics(position: -30, total: 1000, visible: 200).geometry
     XCTAssertEqual(above.sliderPosition, 0, "上へ弾んでもつまみは上端")
@@ -49,6 +16,7 @@ final class SidebarScrollbarTests: OrbeTestCase {
       below.sliderPosition + below.sliderLength, 200, "下へ弾んでもつまみは下端")
   }
 
+  @MainActor
   private struct Tree {
     let tab: WorkspaceTab
     let pane: EditorPaneView
@@ -112,20 +80,20 @@ final class SidebarScrollbarTests: OrbeTestCase {
   }
 
   private func thumbIsDrawn(_ tree: Tree) -> Bool {
-    guard let frame = treeThumbFrame(tree.pane), let probe = try? PaneProbe(tree.pane) else {
-      return false
-    }
+    (try? thumbIsDrawn(tree, in: PaneProbe(tree.pane))) == true
+  }
+
+  private func thumbIsDrawn(_ tree: Tree, in probe: PaneProbe) throws -> Bool {
+    let frame = try XCTUnwrap(treeThumbFrame(tree.pane))
     let track = tree.scroll.convert(tree.scroll.bounds, to: nil)
-    func differs(_ y: CGFloat) -> Bool? {
-      guard y > track.minY, y < track.maxY else { return nil }
+    func differs(_ y: CGFloat) throws -> Bool {
+      guard y > track.minY, y < track.maxY else { return false }
       let on = tree.pane.convert(NSPoint(x: frame.midX, y: y), from: nil)
       let beside = tree.pane.convert(NSPoint(x: frame.minX - 6, y: y), from: nil)
-      guard let a = try? probe.rgb(on.x, y: on.y), let b = try? probe.rgb(beside.x, y: beside.y)
-      else { return nil }
-      return !PaneProbe.same(a, b)
+      return try !PaneProbe.same(probe.rgb(on.x, y: on.y), probe.rgb(beside.x, y: beside.y))
     }
-    return differs(frame.minY + 2) == true && differs(frame.maxY - 2) == true
-      && differs(frame.minY - 3) != true && differs(frame.maxY + 3) != true
+    return try differs(frame.minY + 2) && differs(frame.maxY - 2)
+      && !differs(frame.minY - 3) && !differs(frame.maxY + 3)
   }
 
   private func hover(_ tree: Tree, _ point: NSPoint) {
@@ -136,6 +104,52 @@ final class SidebarScrollbarTests: OrbeTestCase {
   private func move(_ tree: Tree, to position: CGFloat) {
     tree.move(to: position)
     pumpMain(until: { thumbIsDrawn(tree) }, "つまみが、送った位置に描かれる")
+  }
+
+  func testTheTreeThumbAppearsOnlyAfterScrollingWithThePointerOutside() throws {
+    let tree = try hostTree()
+    let pane = tree.pane
+    let rowHeight = Theme.Layout.editorRow
+    let initialHeight = CGFloat(pane.tree.rows.count + 1) * rowHeight
+    let marker = "d05"
+    pane.tree.menuTarget = marker
+
+    func thumbAfterLayout(height: CGFloat, position: CGFloat) throws -> Bool {
+      pumpMain(
+        until: {
+          let visible = tree.scroll.documentVisibleRect
+          let rows = pane.explorerLayout.rows
+          return !visible.isEmpty && visible.minY == position
+            && tree.document.frame.height == height
+            && abs(rows.viewport.height - visible.height) < 1
+            && abs(rows.viewport.minY - rows.contentTop - position) < 1
+        }, "ツリーの内容の高さ \(height) と縦位置 \(position) の反映")
+      flush(tree.window)
+      pane.sideHost._renderForTest(interval: 0)
+      pane.sideHost._renderForTest(interval: Theme.Motion.editorSliderFadeIn)
+
+      let track = tree.scroll.convert(tree.scroll.bounds, to: pane)
+      let pointer = pane.convert(tree.window.mouseLocationOutsideOfEventStream, from: nil)
+      XCTAssertFalse(track.contains(pointer), "ポインタはツリーの外")
+      XCTAssertTrue(tree.geometry(at: position).isNeeded, "内容が表示領域を超過")
+      let index = try XCTUnwrap(pane.tree.rows.firstIndex { $0.id == marker })
+      let y = track.minY + (CGFloat(index) + 0.5) * rowHeight - position
+      let inset = Theme.Layout.editorTreeInset
+      let edge = track.minX + inset + Theme.Layout.editorMenuTargetStroke / 2
+      let image = try probe(pane) { image in
+        try !PaneProbe.same(image.rgb(edge, y: y), image.rgb(track.minX + inset / 2, y: y))
+      }
+      return try thumbIsDrawn(tree, in: image)
+    }
+
+    XCTAssertFalse(try thumbAfterLayout(height: initialHeight, position: 0), "初回表示")
+    _ = try caseFile("tree/d00/child.txt", "x")
+    pane.tree.expand("d00")
+    let expandedHeight = initialHeight + rowHeight
+    XCTAssertFalse(try thumbAfterLayout(height: expandedHeight, position: 0), "内容の高さだけが変化")
+    let position = 3 * rowHeight
+    tree.move(to: position)
+    XCTAssertTrue(try thumbAfterLayout(height: expandedHeight, position: position), "縦位置の変化で表示")
   }
 
   func testTheWheelOverTheTreeThumbScrollsTheTree() throws {
