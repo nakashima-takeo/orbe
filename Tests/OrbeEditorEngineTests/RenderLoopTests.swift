@@ -85,7 +85,7 @@ final class RenderLoopTests: EngineTestCase {
       ScrollInput(timestamp: CACurrentMediaTime(), delta: SIMD2(0, -1), precise: false))
     waitUntilPaused(surface)
     XCTAssertNotNil(blinkWake(surface), "前提: 面のつまみが消え始める時刻に起きるタイマー")
-    let thumbs = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let thumbs = makeSurfaceStack(overview: .thumbs)
     thumbs.viewStateDidChange(
       size: CGSize(width: 800, height: 600), scale: 2, space: FrameMaterial.defaultSpace,
       visible: true)

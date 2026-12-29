@@ -65,7 +65,6 @@ extension PullRequestCommitsPaneTests {
 
   private func rightClickFirstLine(_ list: EditorDiffList) throws -> NSMenu? {
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
-    stack.place.view.pasteboard = AppPasteboard.current
     stack.place.flush()
     let key = try XCTUnwrap(list.files.first)
     let surface = try XCTUnwrap(list.diff(of: key)?.newSurface as? MetalTextSurface)

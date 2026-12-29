@@ -164,7 +164,7 @@ extension SurfaceStackGlideTests {
     let size = CGSize(width: 800, height: 400)
     let first = try open(rows(200), size: size, placed: false)
     let second = try open(rows(200), size: size, placed: false)
-    let docStack = MetalSurfaceStack(style: Self.style(), overview: .document)
+    let docStack = makeSurfaceStack(overview: .document, loadView: false)
     docStack.viewStateDidChange(
       size: size, scale: 2, space: FrameMaterial.defaultSpace, visible: false)
 

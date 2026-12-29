@@ -101,7 +101,8 @@ extension EditorRowsTrialTests {
       return StackPane(
         name: name, surface: surface, document: document, editable: index % 2 == 0)
     }
-    let stack = MetalSurfaceStack(style: EditorStyle.make(), overview: .thumbs)
+    let stack = MetalSurfaceStack(
+      style: EditorStyle.make(), overview: .thumbs, pasteboard: AppPasteboard.current)
     let sections = StackSections(stack: stack, panes: panes)
     let window = OrbeWindow(
       contentRect: NSRect(x: 120, y: 120, width: 1200, height: 800),

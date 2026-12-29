@@ -189,6 +189,8 @@ custom_rules:
     included: ".*/Tests/.*\\.swift"
     # swift-testing は XCTest とは別プロセスで走るため `OrbeTestCase` の点火が届かず、
     # 隔離ゼロで開発者の実 state dir・実 ghostty 設定を読み書きする。
+    # 将来、独立ターゲットへ Swift Testing を段階導入する際は、`scripts/ci-test-runner.py` は
+    # XCTest 専用のため、CI への Swift Testing 実行経路追加（またはランナー拡張）を同時に行う。
     regex: "^[ \\t]*import Testing[ \\t]*$"
     message: "swift-testing は使わない（隔離ハーネスを通らない）。XCTest ＋ OrbeTestCase を使う"
     severity: error
@@ -246,6 +248,16 @@ custom_rules:
     regex: "\\bpresentsOnScreen\\b"
     match_kinds: [identifier]
     message: "presentsOnScreen を宣言するのは、画面に出して人が見る・計測する道具だけ（通常のテストは画面と前面の隔離の対象）"
+    severity: error
+
+  user_defaults_seam:
+    name: "UserDefaults・AppStorage は AppPreferences に閉じる"
+    included: ".*/(Sources|Tests)/.*\\.swift"
+    excluded: ".*/Sources/Orbe/Core/AppPreferences\\.swift"
+    # `UserDefaults`・`NSUserDefaults*`・`@AppStorage` は cfprefsd 経由で実ホームの plist を読み書きし、並列テスト間で競合する。
+    regex: "\\bUserDefaults\\b|\\bNSUserDefaults\\w*\\b|@?\\bAppStorage\\b"
+    match_kinds: [attribute.builtin, attribute.id, identifier, typeidentifier]
+    message: "UserDefaults・NSUserDefaults・AppStorage を直接参照しない。Sources/Orbe/Core/AppPreferences.swift（PreferenceStoring / AppPreferences.current）を経由する"
     severity: error
 
 identifier_name:

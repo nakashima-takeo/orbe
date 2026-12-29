@@ -157,7 +157,9 @@ struct EditorSurfaces {
         let label = EditorStyle.OmittedLabel(language: language(), locale: .current)
         return makeMetalTextSurface(style: style(), omittedLabel: { label($0) })
       },
-      makeStack: { makeMetalSurfaceStack(style: style(), overview: $0) },
+      makeStack: {
+        makeMetalSurfaceStack(style: style(), overview: $0, pasteboard: AppPasteboard.current)
+      },
       prepare: prepareMetalTextEngine, language: language, rendered: rendered,
       batch: { body, then in transactMetalTextSurfaces(body, then: then) })
   }

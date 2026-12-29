@@ -108,10 +108,10 @@ extension EngineTestCase {
     XCTAssertEqual(text(opened.document), last, "redo を尽くすと最後の本文", file: file, line: line)
   }
 
+  @discardableResult
   func privatePasteboard(_ opened: Opened) -> NSPasteboard {
-    let board = NSPasteboard(name: NSPasteboard.Name("dev.orbe.test.\(UUID().uuidString)"))
-    opened.surface.placed.view.pasteboard = board
-    addTeardownBlock { board.releaseGlobally() }
+    let board = opened.stack.pasteboard
+    board.clearContents()
     return board
   }
 }

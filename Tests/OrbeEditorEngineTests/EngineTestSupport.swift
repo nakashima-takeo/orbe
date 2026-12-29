@@ -84,13 +84,22 @@ class EngineTestCase: XCTestCase {
     let stack: MetalSurfaceStack
   }
 
+  func makeIsolatedPasteboard() -> NSPasteboard {
+    let board = NSPasteboard(name: NSPasteboard.Name("dev.orbe.test.\(UUID().uuidString)"))
+    addTeardownBlock { board.releaseGlobally() }
+    return board
+  }
+
   func makeSurfaceStack(
-    style: TextSurfaceStyle? = nil, overview: StackOverview = .thumbs
+    style: TextSurfaceStyle? = nil, overview: StackOverview = .thumbs, loadView: Bool = true
   ) -> MetalSurfaceStack {
-    let stack = MetalSurfaceStack(style: style ?? Self.style(), overview: overview)
+    let stack = MetalSurfaceStack(
+      style: style ?? Self.style(), overview: overview, pasteboard: makeIsolatedPasteboard())
     stack.place.reduceMotion = false
-    stack.view.appearance = NSAppearance(named: .darkAqua)
-    stack.place.view.currentModifierFlags = { [] }
+    if loadView {
+      stack.view.appearance = NSAppearance(named: .darkAqua)
+      stack.place.view.currentModifierFlags = { [] }
+    }
     return stack
   }
 
