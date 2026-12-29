@@ -1,5 +1,6 @@
 import Foundation
 import OrbePaths
+import OrbeTerminalCore
 import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
@@ -105,10 +106,15 @@ final class HandoverContractTests: OrbeTestCase {
       _ = HandoverCheck.readsEveryScreen(
         in: try file(content), reportingTo: FileHandle.nullDevice)
       XCTAssertEqual(closed(), [], "\(name): 試しの読み込み")
-      try XCTUnwrap(read(content), name).takeDescriptors()
+      let handover = try XCTUnwrap(read(content), name)
+      received.forEach { _ = fcntl($0, F_SETFD, 0) }
+      handover.takeDescriptors()
 
       XCTAssertEqual(closed(), index == 0 ? [5] : [], name)
       let open = Set(pipes.indices).subtracting(closed())
+      XCTAssertEqual(
+        received.prefix(5).map { fcntl($0, F_GETFD) }, Array(repeating: FD_CLOEXEC, count: 5),
+        "\(name): 使うファイルが、この後に起動するシェルへ渡る")
       pipes.forEach { close($0.read) }
       open.forEach { close(pipes[$0].write) }
     }
@@ -165,15 +171,49 @@ final class HandoverContractTests: OrbeTestCase {
       ])
   }
 
-  func testAHandoverFromAVersionWithoutReportsOpensTheReportSocket() throws {
-    let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
-    let handover = Handover(
-      lock: -1, listener: -1, connection: nil, openFileLimit: nil, terminals: [])
+  func testAHostTakesOverFromAVersionWithoutReportsEvenIfItCannotOpenTheReportSocket() throws {
+    for canOpen in [true, false] {
+      let folder = TestScratch.caseDir.appendingPathComponent("\(canOpen)", isDirectory: true)
+      let paths = TerminalHostPaths(stateDirectory: folder)
+      try FileManager.default.createDirectory(
+        atPath: canOpen ? folder.path : paths.reportSocket, withIntermediateDirectories: true)
+      let lock = Darwin.open(
+        folder.appendingPathComponent("terminal-host.lock").path, O_RDWR | O_CREAT | O_CLOEXEC,
+        0o600)
+      let listener = try UnixSocket.listen(at: paths.socket)
+      let shell = try RunningShell.launch(.echo, size: HostedShell.size)
+      let unknown = pipe()
+      let descriptors = [lock, listener, shell.pty, unknown.write]
+      let file = try file([
+        "lock": lock, "listener": listener, "descriptors": descriptors,
+        "terminals": [["terminal": 1, "pty": shell.pty, "process": shell.pid]],
+      ])
 
-    let instance = HostInstance(resuming: handover, at: paths, executable: nil)
-    defer { instance.closeReportListener() }
+      let host = try HostExecutable(path: ControlProcess.executable("orbe-terminal-host").path)
+        .start(
+          TerminalHostLaunch(paths: paths, mode: .resume(handover: file.fileDescriptor)),
+          passing: [file.fileDescriptor] + descriptors)
+      defer {
+        host.kill()
+        kill(shell.pid, SIGKILL)
+        waitpid(shell.pid, nil, 0)
+        close(unknown.read)
+      }
+      descriptors.forEach { close($0) }
 
-    close(try UnixSocket.connect(to: paths.reportSocket))
+      let peer = try HostPeer.reaching(URL(fileURLWithPath: paths.socket))
+      peer.send(.open(TerminalID(1)))
+      peer.send(.requestScreen(size: nil, encoding: .vt))
+      peer.type("typed\n")
+      peer.waitForText("got typed")
+      XCTAssertTrue(isWriterClosed(of: unknown.read), "使わないファイルを開いたままにしている")
+      if canOpen {
+        let report = Data(#"{"terminal":1,"state":"working"}"#.utf8)
+        try HostReporter.send(report, to: paths.reportSocket)
+        pumpMain(
+          until: { peer.reports == [[.hook(report)]] }, timeout: HostProcess.timeout, "報告が届く")
+      }
+    }
   }
 
   private func pipe() -> (read: Int32, write: Int32) {

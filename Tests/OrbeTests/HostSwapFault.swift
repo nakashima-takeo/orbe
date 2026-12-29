@@ -2,7 +2,7 @@ import Foundation
 import OrbeTerminalWire
 import XCTest
 
-// 端末ホストの代わりに起動し、試しの途中で不具合を起こす版。
+// 端末ホストの代わりに起動し、試しの途中で、不具合を起こすか、決めた時点で待つ版。入れ替わると、本物の端末ホストになる。
 struct HostSwapFault {
   // 起動の遅い言語で書くと、混んだ Mac では、続けて起動する 3 回の読み取りが、入れ替えの期限に収まりにくい。
   private static let behavior = #"""
@@ -15,6 +15,7 @@ struct HostSwapFault {
     use Socket;
     use Time::HiRes qw(sleep);
     my %arguments = @ARGV;
+    exec {$host} $host, @ARGV if $arguments{"--handover"} && !$arguments{"--check"};
     my $directory = $arguments{"--state-dir"};
     my ($running) = $0 =~ m{(.*)/};
     sub identity { join " ", @_[0, 1] }
@@ -55,6 +56,7 @@ struct HostSwapFault {
       }
       my $hash;
       if ($fault ne "unnamed" && open my $saved, "<", $executable) { $hash = <$saved> }
+      if ($fault eq "replacedBeforeGreeting") { rename "$running/later", $0 or die }
       my $greeting = encode_json({ghosttyCommit => $commit, executable => $hash});
       syswrite $peer, pack("CV", 129, length $greeting) . $greeting;
       if ($fault eq "greeted") { sleep 0.1 } else { sysread $peer, my $end, 1 }
@@ -70,6 +72,7 @@ struct HostSwapFault {
     open my $report, ">&=", $arguments{"--check"} or die;
     $report->autoflush;
     exit 1 if $fault eq "handover";
+    stay() if $fault eq "waiting";
     if ($fault eq "orphan") {
       if (!fork) { stay() }
       exit 1;
@@ -80,7 +83,8 @@ struct HostSwapFault {
     }
     my $kibibytes = {verbose => 256, excessive => 2048}->{$fault} // 0;
     print $report (("-" x 1023 . "\n") x $kibibytes);
-    my $is_unreadable = $kibibytes > 0 || $fault eq "terminal";
+    my $is_unreadable = $kibibytes > 0 || $fault eq "terminal"
+      || ($fault eq "snapshot" && $screens{1} eq "snapshot");
     for my $terminal (keys %screens) {
       print $report "begin $terminal\n";
       print $report "end $terminal\n" if !$is_unreadable || $terminal != 1;
@@ -110,6 +114,7 @@ struct HostSwapFault {
     let script = """
       #!/usr/bin/perl
       my ($commit, $fault) = ("\(commit)", "\(place)");
+      my $host = "\(ControlProcess.executable("orbe-terminal-host").path)";
       \(Self.behavior)
       """
     try script.write(to: file, atomically: true, encoding: .utf8)

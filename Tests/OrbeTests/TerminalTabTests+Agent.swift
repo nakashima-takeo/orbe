@@ -102,6 +102,21 @@ extension TerminalTabTests {
     XCTAssertNil(message?.source)
   }
 
+  func testTheTextOfAProgramStatusIsUsedOnlyWithinTheLimitsOfAReport() {
+    let long = "\u{1B}]0;x\u{9B}2J" + String(repeating: "e\u{0301}", count: 1000)
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "working"))
+    for (text, used) in [
+      (long, "]0;x2J" + String(repeating: "e\u{0301}", count: 497)), ("\u{1B} \n", nil),
+    ] {
+      tab.terminalBody!.applyProgramStatus(
+        ProgramStatus(state: .blocked, app: "claude-code", message: text))
+
+      XCTAssertEqual(tab.agentState, "waiting")
+      XCTAssertEqual(tab.terminalBody!.agentReport?.message?.text, used)
+    }
+  }
+
   func testAReportedTimeIsUsedOnlyFromTheEpochToItsArrival() {
     let receivedAt = 1_000_000_000.0
     let times: [(reported: Double?, used: Double)] = [

@@ -329,6 +329,22 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     }
   }
 
+  func testOnlyCrashesCountAsRepeatedWhenTheHostAlsoEndsByItself() throws {
+    let host = try fakeHost()
+    let screen = screen()
+    connect(screen)
+    for (index, isCrash) in [false, true, false].enumerated() {
+      if !isCrash { host.peers.last?.send(.ending) }
+      host.peers.last?.close()
+      pumpMain(
+        until: { screen.listings == index + 2 }, "\(index + 1) 回目: \(screen.terminals.hostState)")
+    }
+
+    host.crash()
+
+    pumpMain(until: { screen.terminals.hostState == .stopped }, "続けて落ちると、停止にとどまる")
+  }
+
   func testTheResponseLimitStartsOverWhenTheTerminalIsAttached() throws {
     let host = try fakeHost()
     let screen = screen(responseLimit: .milliseconds(300))

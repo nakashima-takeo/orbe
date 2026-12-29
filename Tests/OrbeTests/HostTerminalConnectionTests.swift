@@ -15,10 +15,13 @@ final class HostTerminalConnectionTests: OrbeTestCase {
   }
 
   private func launch(
-    _ connection: HostTerminalConnection, _ script: String = "true", over descriptor: Int32
+    _ connection: HostTerminalConnection, _ script: String = "true", input: [UInt8] = [],
+    over descriptor: Int32
   ) throws {
+    var launch = ShellLaunch.sh(script)
+    launch.input = input
     try connection.launch(
-      .sh(script), as: Self.id, size: HostedShell.size,
+      launch, as: Self.id, size: HostedShell.size,
       settings: HostTerminalSettings(Ghostty.shared.config, colorScheme: .dark), over: descriptor)
   }
 
@@ -57,18 +60,21 @@ final class HostTerminalConnectionTests: OrbeTestCase {
   }
 
   func testALaunchTooLargeForTheHostFailsWithoutBeingSent() {
-    let connection = HostTerminalConnection()
-    let (descriptor, host) = connectedPair()
+    let requests: [String: (script: String, input: [UInt8])] = [
+      "コマンド": (String(repeating: " ", count: Frame.payloadLimit), []),
+      "入力": ("true", [UInt8](repeating: 0x20, count: LaunchRequest.inputLimit + 1)),
+    ]
+    for (name, (script, input)) in requests {
+      let connection = HostTerminalConnection()
+      let (descriptor, host) = connectedPair()
 
-    XCTAssertThrowsError(
-      try launch(
-        connection, String(repeating: " ", count: Frame.payloadLimit), over: descriptor)
-    ) { error in
-      XCTAssertEqual(error as? Refusal, .launchFailed(errno: E2BIG))
+      XCTAssertThrowsError(try launch(connection, script, input: input, over: descriptor), name) {
+        XCTAssertEqual($0 as? Refusal, .launchFailed(errno: E2BIG), name)
+      }
+
+      pumpMain(until: { host.isClosed }, "\(name): 接続を閉じる")
+      XCTAssertTrue(host.requests.isEmpty, name)
     }
-
-    pumpMain(until: { host.isClosed }, "接続を閉じる")
-    XCTAssertEqual(host.requests, [])
   }
 
   func testOnlyTheLatestSettingsAreSentAndTheyComeFirst() throws {

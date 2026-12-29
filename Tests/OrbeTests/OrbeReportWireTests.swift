@@ -4,8 +4,6 @@ import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
-@testable import Orbe
-
 final class OrbeReportWireTests: OrbeTestCase {
   private static let tabId = 7
 

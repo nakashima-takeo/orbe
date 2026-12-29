@@ -110,7 +110,7 @@ extension HostConnectionTests {
     withExtendedLifetime(unfinished) {}
   }
 
-  func testOnlyAClearFromAnotherShellIsLeftOut() throws {
+  func testOnlyAClearFromAnotherShellAndAReportWithoutATerminalAreLeftOut() throws {
     let host = try startTerminalHost()
     let id = host.newID()
     let screens = try [id, host.newID()].map { id in
@@ -125,18 +125,22 @@ extension HostConnectionTests {
     XCTAssertEqual(Set(shells + ["given"]).count, 3, "起動ごとに違う識別子: \(shells)")
 
     screens[0].answerReports()
-    try HostReporter.send(report("clear", to: id, from: shells[1]), to: host.reportSocket)
+    let leftOut = try [
+      report("clear", to: id, from: shells[1]), Data("{".utf8), Data(#"{"state":"working"}"#.utf8),
+      Data(#"{"terminal":"\#(id.rawValue)"}"#.utf8),
+    ]
     let accepted = try [
       report("clear", to: id, from: shells[0]), report("working", to: id, from: shells[1]),
       report("clear", to: id),
+      Data(#"{"terminal":\#(id.rawValue),"shellId":{},"state":{}}"#.utf8),
     ]
-    for report in accepted { try HostReporter.send(report, to: host.reportSocket) }
+    for report in leftOut + accepted { try HostReporter.send(report, to: host.reportSocket) }
     pumpMain(until: { screens[0].reports.count == accepted.count }, "受け取る報告が届く")
 
     XCTAssertEqual(screens[0].reports, accepted.map { [.hook($0)] })
   }
 
-  func testTheLastReportPrecedesTheEndUnlessTheShellWasAskedToStop() throws {
+  func testTheRemainingReportsPrecedeTheEndTogetherUnlessTheShellWasAskedToStop() throws {
     let host = try startTerminalHost()
     for isStopped in [false, true] {
       let id = host.newID()
@@ -149,15 +153,17 @@ extension HostConnectionTests {
         waitUntilHandled(by: screen)
       }
 
-      let last = try report("clear", to: id)
-      try HostReporter.send(last, to: host.reportSocket)
+      let sent = try ["working", "waiting", "clear"].map { try report($0, to: id) }
+      for report in sent { try HostReporter.send(report, to: host.reportSocket) }
       try Data().write(to: gate)
       pumpMain(until: { !screen.exits.isEmpty }, "シェルの終了が届く")
 
       let messages = screen.messages
       let end = try XCTUnwrap(screen.exits.first.flatMap { messages.firstIndex(of: .exited($0)) })
       XCTAssertEqual(
-        Array(messages[..<end]).reports, isStopped ? [] : [[.hook(last)]], "停止を頼んだ: \(isStopped)")
+        Array(messages[..<end]).reports,
+        isStopped ? [] : [[.hook(sent[0])], sent.dropFirst().map(TerminalReport.hook)],
+        "停止を頼んだ: \(isStopped)")
     }
   }
 
@@ -188,5 +194,5 @@ extension HostConnectionTests {
 }
 
 extension HostPeer {
-  fileprivate var shellId: String? { text.firstMatch(of: #/id (\S+);/#).map { String($0.1) } }
+  var shellId: String? { text.firstMatch(of: #/id (\S+);/#).map { String($0.1) } }
 }

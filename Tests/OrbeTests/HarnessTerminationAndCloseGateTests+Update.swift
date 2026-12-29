@@ -37,6 +37,39 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(decisions, [true])
   }
 
+  func testAnOrdinaryQuitAfterACancelledUpdateAsksAndStopsTheTerminals() throws {
+    let terminals = TabTerminalsFake()
+    terminals.needsConfirmQuit = true
+    var ends: [String] = []
+    terminals.stopping = { ends.append("stop") }
+    terminals.leaving = { ends.append("leave") }
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
+      terminals: terminals)
+    defer { wc.finalizeHarnessForTermination() }
+    let delegate = AppDelegate.failingOnConfirmation()
+    delegate.windowController = wc
+    delegate.terminateApp = {}
+    var replies: [Bool] = []
+    delegate.replyToShouldTerminate = { replies.append($0) }
+    var decisions: [Bool] = []
+    delegate.quitForUpdate { decisions.append($0) }
+    pumpMain(until: { !decisions.isEmpty }, "終了が始まらなければ、断る")
+    XCTAssertEqual(decisions, [false])
+    var asked: [[HarnessCloseGate.BusyKind]] = []
+    delegate.confirmBusy = { kinds, _ in
+      asked.append(kinds)
+      return true
+    }
+
+    XCTAssertEqual(delegate.applicationShouldTerminate(NSApp), .terminateLater)
+
+    pumpMain(until: { !replies.isEmpty }, "終了が確定する")
+    XCTAssertEqual(asked, [[.terminal]])
+    XCTAssertEqual(ends, ["stop"], "更新のための終了と同じように、端末を残している")
+    XCTAssertEqual(decisions, [false])
+  }
+
   func testAQuitForAnUpdateIsRefusedWhileAnAppModalIsShown() {
     let delegate = AppDelegate.failingOnConfirmation()
     delegate.terminateApp = { XCTFail("閉じた後に、終了が始まる") }

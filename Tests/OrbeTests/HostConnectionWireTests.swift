@@ -91,6 +91,7 @@ final class HostConnectionWireTests: OrbeTestCase {
           RunningTerminal(id: TerminalID(7), title: nil, workingDirectory: "", kept: nil)),
         142, #"{"terminal":7,"title":1,"workingDirectory":1,"kept":1}"#),
       Published(.swapRefused(reason: ""), 144, #"{"reason":1}"#),
+      Published(.reports([]), 146, #"{"reports":1}"#),
     ]
     for item in messages {
       let frame = Frame(kind: item.kind, payload: Array(item.payload))

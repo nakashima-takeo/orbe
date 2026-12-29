@@ -1,6 +1,5 @@
 import AppKit
 import GhosttyKit
-import OrbePaths
 import OrbeTerminalCore
 import OrbeTerminalWire
 import OrbeTestSupport
@@ -71,6 +70,8 @@ final class HostTerminalReadingTests: OrbeTestCase {
       ("つなぎ直しを断られる", { peer, _ in peer.send(.refused(.terminalNotFound)) }),
       ("タブを閉じる", { _, terminal in terminal.close() }),
     ]
+    var losses: [Bool] = []
+    terminals.onLost = { losses.append($0) }
     for (index, (name, end)) in endings.enumerated() {
       _ = reopen(in: terminals)
       let terminal = try XCTUnwrap(terminals.terminals.last)
@@ -83,6 +84,7 @@ final class HostTerminalReadingTests: OrbeTestCase {
       pumpMain(until: { !answers.isEmpty }, "\(name): 待っている読み取りに答える")
       XCTAssertEqual(answers, [nil], name)
     }
+    XCTAssertEqual(losses, [false], "つなぎ直しを断られた端末を、知らせを出さずに開き直す")
   }
 
   func testTheHostIsReadUntilTheScreenIsRestoredInItsOwnSize() throws {
@@ -149,6 +151,35 @@ final class HostTerminalReadingTests: OrbeTestCase {
       TerminalID(1), settings: HostedShell.settings(.dark), isVisible: true, over: descriptor)
   }
 
+  func testALaunchAnEndingHostDidNotTakeIsAskedForAgain() throws {
+    let (host, terminals) = try connectedTerminals()
+    let terminal = launch(in: terminals)
+    terminal.paste("typed")
+    let answers: [(name: String, answer: (FakeHostPeer) -> Void)] = [
+      ("終わる途中の端末ホストが断る", { $0.send(.refused(.launchFailed(errno: ECANCELED))) }),
+      ("応答の前に切れる", { $0.close() }),
+    ]
+    for (index, (name, answer)) in answers.enumerated() {
+      pumpMain(until: { host.terminals.count == index + 1 }, "前提: 起動を頼む")
+
+      answer(try XCTUnwrap(host.terminals.last))
+
+      pumpMain(until: { host.terminals.count == index + 2 }, "\(name): 起動を頼み直す")
+    }
+    let peer = try XCTUnwrap(host.terminals.last)
+    peer.send(.attached)
+    pumpMain(until: { peer.input == "typed" }, "待たせた入力が、起動した端末に届く")
+    XCTAssertTrue(terminal.hasRunningShell)
+    XCTAssertEqual(host.terminals.map(\.input), ["", "", "typed"])
+
+    let missing = launch(2, in: terminals)
+    pumpMain(until: { host.terminals.count == 4 }, "前提: 起動を頼む")
+    let refusal = Refusal.launchFailed(errno: ENOENT)
+    try XCTUnwrap(host.terminals.last).send(.refused(refusal))
+    let failed = TerminalStatus.launchFailed(.rejected(reason: refusal.reason))
+    pumpMain(until: { missing.status == failed }, "ほかの理由では、起動の失敗になる: \(missing.status)")
+  }
+
   func testANumberThatStaysInUseFailsOnlyItsTerminalAtTheLimit() throws {
     let (host, terminals) = try connectedTerminals(responseLimit: .milliseconds(300))
     let terminal = terminals.makeTerminal(for: 1)
@@ -187,6 +218,15 @@ final class HostTerminalReadingTests: OrbeTestCase {
       HostTerminals(
         host.paths, link: link, hostState: .connected, responseLimit: responseLimit)
     )
+  }
+
+  private func launch(_ id: Int = 1, in terminals: HostTerminals) -> any TabTerminal {
+    let terminal = terminals.makeTerminal(for: id)
+    addTeardownBlock { terminal.close() }
+    terminal.start(TerminalLaunch(cwd: "/usr", command: "/bin/cat"))
+    let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), terminal: terminal)
+    XCTAssertNotNil(terminal.makeSurface(in: view))
+    return terminal
   }
 
   private func reopen(in terminals: HostTerminals) -> any TabTerminal {
