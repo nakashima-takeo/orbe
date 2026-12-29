@@ -69,7 +69,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     let job = try before.controlSpawn(
       workspaceId: back, cwd: "/tmp", command: nil, openedByJob: true
     ).get()
-    let reportedAt = Date(timeIntervalSinceNow: -60)
+    let reportedAt = Date(timeIntervalSince1970: 60)
     for (id, state) in [(1, "working"), (job, "waiting")] {
       setReportedState(
         try XCTUnwrap(before.controlResolveTab(id)), state, at: reportedAt,
