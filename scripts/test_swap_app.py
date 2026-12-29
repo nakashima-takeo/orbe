@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""scripts/swap-app.py の、入れ替えの順序・失敗したときの後始末・実行元からの切り離しの契約テスト。"""
+"""scripts/swap-app.py の、入れ替えの順序・失敗したときの後始末・実行元からの切り離しと、隔離インスタンスの片付けとの排他の契約テスト。"""
 
 import fcntl
-import importlib.util
+import importlib
 import json
 import os
 from pathlib import Path
@@ -18,12 +18,10 @@ import time
 import unittest
 from unittest import mock
 
-SCRIPT_PATH = Path(__file__).resolve().parent / "swap-app.py"
-SPEC = importlib.util.spec_from_file_location("swap_app", SCRIPT_PATH)
-assert SPEC is not None and SPEC.loader is not None
-SWAP = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = SWAP
-SPEC.loader.exec_module(SWAP)
+SCRIPTS = Path(__file__).resolve().parent
+LIFECYCLE_PATH = SCRIPTS / "sandbox-lifecycle.py"
+sys.path.insert(0, str(SCRIPTS))
+SWAP = importlib.import_module("swap-app")
 
 BUNDLE_ID = "dev.orbe.test"
 TIMEOUT_SEC = 30
@@ -39,6 +37,7 @@ swap.main(*sys.argv[2:])
 
 class FakeOrbe:
     def __init__(self, state_dir: Path, listens: bool = True) -> None:
+        self.connection = None
         self.lock = os.open(state_dir / "instance.lock", os.O_RDWR | os.O_CREAT)
         fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -63,6 +62,8 @@ class FakeOrbe:
 
     def quit(self) -> None:
         self.listener.close()
+        if self.connection is not None:
+            self.connection.close()
         if self.lock is not None:
             os.close(self.lock)
             self.lock = None
@@ -86,6 +87,7 @@ class SwapTests(unittest.TestCase):
     def setUp(self) -> None:
         self.state_dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.state_dir)
+        self.addCleanup(self.wait_for_detached)
         self.apps = self.state_dir / "apps"
         self.apps.mkdir()
         self.new = self.make_app("New.app", "new")
@@ -118,7 +120,7 @@ class SwapTests(unittest.TestCase):
         settings = json.dumps({"OPEN": [str(opener)], **limits})
         front = subprocess.Popen(
             [sys.executable, "-B", "-c", FRONT, settings, str(self.new), str(self.target)],
-            cwd=SCRIPT_PATH.parent,
+            cwd=SCRIPTS,
             env={**os.environ, "ORBE_STATE_DIR": "/実行元の state"},
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -126,11 +128,21 @@ class SwapTests(unittest.TestCase):
             start_new_session=True,
         )
         self.addCleanup(front.stdout.close)
+        self.addCleanup(self.kill, front)
         return front
+
+    def kill(self, front: subprocess.Popen) -> None:
+        if front.poll() is None:
+            os.killpg(front.pid, signal.SIGKILL)
+            front.wait(timeout=TIMEOUT_SEC)
 
     def finish(self, front: subprocess.Popen) -> str:
         output, _ = front.communicate(timeout=TIMEOUT_SEC)
         return output
+
+    def wait_for_detached(self) -> None:
+        if (self.state_dir / "swap.log").exists():
+            self.finish_detached()
 
     def finish_detached(self) -> str:
         limit = time.monotonic() + TIMEOUT_SEC
@@ -354,10 +366,26 @@ class SwapTests(unittest.TestCase):
         self.assertEqual(first.returncode, 0, output)
         self.assert_replaced()
 
+    def test_new_app_is_copied_before_detaching(self) -> None:
+        caller = self.state_dir / "copied-by"
+        tools = self.state_dir / "tools"
+        tools.mkdir()
+        (tools / "cp").write_text(f'#!/bin/sh\necho $PPID >"{caller}"\nexec /bin/cp "$@"\n')
+        (tools / "cp").chmod(0o755)
+
+        with mock.patch.dict(os.environ, {"PATH": f"{tools}:{os.environ['PATH']}"}):
+            front = self.start()
+
+        output = self.finish(front)
+        self.assertEqual(front.returncode, 0, output)
+        self.assertEqual(int(caller.read_text()), front.pid, "実行元が終わった後も、新しい .app を読んでいる")
+        self.assert_replaced()
+
     def test_swap_continues_after_caller_is_killed(self) -> None:
         orbe = self.run_orbe()
         front = self.start()
         orbe.receive()
+        self.assertTrue(any("待機" in line for line in front.stdout))
 
         children = subprocess.run(["pgrep", "-P", str(front.pid)], capture_output=True, text=True)
         os.killpg(front.pid, signal.SIGKILL)
@@ -399,6 +427,34 @@ class SwapTests(unittest.TestCase):
         orbe.quit()
         self.assertTrue(self.finish_detached().endswith("==> 完了\n"))
         self.assert_replaced()
+
+    def test_sandbox_removal_excludes_swap_until_state_is_gone(self) -> None:
+        (self.state_dir / ".sandbox").mkdir()
+        lifecycle = importlib.import_module("sandbox-lifecycle")
+
+        def remove(state_dir: str) -> None:
+            with self.assertRaisesRegex(SystemExit, "すでに実行中"):
+                SWAP.begin(str(self.new), str(self.target))
+
+        with (
+            mock.patch.object(lifecycle, "end_processes"),
+            mock.patch.object(lifecycle, "remove", side_effect=remove) as removed,
+        ):
+            lifecycle.stop(str(self.state_dir))
+
+        removed.assert_called_once()
+
+    def test_swap_after_sandbox_removal_does_not_recreate_state(self) -> None:
+        removed = self.state_dir / "removed"
+        new = self.make_app("Sandbox.app", "new", state_dir=removed)
+
+        done = subprocess.run(
+            [sys.executable, "-B", LIFECYCLE_PATH, "swap", removed, new], capture_output=True, text=True
+        )
+
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("片付いている", done.stderr)
+        self.assertFalse(removed.exists())
 
 
 if __name__ == "__main__":

@@ -106,7 +106,7 @@ updated: 2026-12-28
     - 環境変数の配列を直接書き換える呼び出し（`setenv`, `unsetenv`, `putenv`）の禁止（`Sources/` と `Tests/` の全体で error にする。除外するのは、libghostty の初期化より前に環境変数を決めるアプリの起動処理 `Sources/Orbe/main.swift` だけ。テストは `TestEnvironment.set` を使う）。
     - `Tests/OrbeTests/` からの `import OrbeEditorEngine` 禁止（本番の `editor_engine_composition_seam` と同じ境界をテスト側にも張る）。
     - `xctest_only_runner` の対象を `TestIsolation` が必要なターゲット限定に絞り、`test_isolation_harness` を `OrbeApp` 依存の全テストターゲットへ拡張。
-  - 生成物検査（`main` / 定期 CI）: `scripts/build-app.sh` で dev/release 各構成の `.app` を生成し、`codesign --verify --deep --strict` でのチェックと `PlistBuddy` での項目確認（`CFBundleIdentifier`, `CFBundleShortVersionString`, `CFBundleVersion`, `OrbeBuildID`）を行う。あわせて、同梱物の存在（`orb`, `orbe-report`, `orbe-mcp`, `Sparkle.framework`, `TreeSitter*.bundle` 16 個, `Orbe_OrbeEditorCore.bundle`, `ghostty`/`terminfo`, フォント, `agent-plugin`）と L10n の日英網羅を検証する。
+  - 生成物検査（`main` / 定期 CI）: `scripts/build-app.sh` で dev/release 各構成の `.app` を生成し、`codesign --verify --deep --strict` でのチェックと `PlistBuddy` での項目確認（`CFBundleIdentifier`, `CFBundleShortVersionString`, `CFBundleVersion`, `OrbeBuildID`）を行う。あわせて、同梱物の存在（`orb`, `orbe-report`, `orbe-mcp`, `Contents/Helpers/OrbeTerminalHost.app`, `Contents/Helpers/orbe-terminal-host-launcher`, `Sparkle.framework`, `TreeSitter*.bundle` 16 個, `Orbe_OrbeEditorCore.bundle`, `ghostty`/`terminfo`, フォント, `agent-plugin`）と L10n の日英網羅を検証する。
   - `scripts/verify-test-isolation.sh`: 監視対象に `UserDefaults` のテスト実行バイナリ用ドメイン（`xctest` および `swiftpm-testing-helper` の各 plist）を加え、実行本数の判定が XCTest（`Executed N tests`）だけでなく Swift Testing（`Test run with N tests`）も数えるように更新する。
 
 ## CI 構成と実行時間プロファイリング

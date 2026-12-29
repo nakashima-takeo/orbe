@@ -12,7 +12,7 @@ updated: 2026-12-29
 
 ## tab identity（env で運ぶ）
 
-tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タブに、materialize 開始時（surface 生成の前）に注入する。注入する変数は、どの Orbe に繋ぐかを表す接続情報と、どのタブかを表すタブの印に分かれる。
+tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タブに、materialize 開始時（端末ホストへシェルの起動を頼む前）に注入する。注入する変数は、どの Orbe に繋ぐかを表す接続情報と、どのタブかを表すタブの印に分かれる。
 
 接続情報:
 

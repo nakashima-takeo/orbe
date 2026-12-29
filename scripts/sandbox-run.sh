@@ -15,8 +15,9 @@
 # - state の隔離: ORBE_STATE_DIR を mktemp -d に向ける（workspaces・control.sock がその直下へ隔離される）。
 #   値はコピーの Info.plist（LSEnvironment）に書く。起動の引数で渡すと、終了して開き直したときに隔離が外れる。
 #   control.sock は AF_UNIX の sun_path 104 バイト上限を超えると警告なく無効化されるので、mktemp -d より深い場所は選ばない。
-# - 環境の隔離: 親 Orbe がタブへ注入した ORBE_SOCK / ORBE_TAB（親インスタンス）、ORBE_REPORT_BIN / ORBE_BUNDLE_ID /
-#   GHOSTTY_* / TERMINFO（親バンドル）、ZDOTDIR（親の補完 shim）を外す。ORBE_STATE_DIR は state しか隔離せず
+# - 環境の隔離: 親 Orbe がタブへ注入した ORBE_SOCK / ORBE_TAB / ORBE_SHELL_ID（親インスタンス）、ORBE_REPORT_BIN /
+#   ORBE_MCP_BIN / ORBE_BUNDLE_ID / GHOSTTY_* / TERMINFO（親バンドル）、ZDOTDIR（親の補完 shim）と、親のジョブの
+#   ORBE_JOB_*、親のエージェントのセッションの印（CLAUDECODE など）を外す。ORBE_STATE_DIR は state しか隔離せず
 #   プロセス環境は素通りするため、残すと隔離インスタンスが本物へ接続したり旧バンドルの資産を読んだりする。
 # - identity の隔離: 渡された .app そのものではなく、bundle ID を差し替えたコピー（Orbe Sandbox）を起動する。
 #   フォルダなどへのアクセスの許可・UserDefaults は OS が bundle ID で分けるので、同じ bundle ID では本物の設定に触れる。
@@ -86,8 +87,11 @@ make_copy() {
 # コピーを起動して pid を出す。引数は sandbox-lifecycle.py の launch に渡す。
 launch_copy() {
   local scrub=(env
-    -u ORBE_STATE_DIR -u ORBE_SOCK -u ORBE_TAB
-    -u ORBE_REPORT_BIN -u ORBE_BUNDLE_ID -u ORBE_USER_ZDOTDIR
+    -u ORBE_STATE_DIR -u ORBE_SOCK -u ORBE_TAB -u ORBE_SHELL_ID
+    -u ORBE_REPORT_BIN -u ORBE_MCP_BIN -u ORBE_BUNDLE_ID -u ORBE_USER_ZDOTDIR
+    -u ORBE_JOB_OUTPUT -u ORBE_JOB_ARTIFACTS -u ORBE_JOB_WORKSPACE
+    -u CLAUDECODE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CODE_SESSION_ID
+    -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_EFFORT -u AI_AGENT
     -u GHOSTTY_RESOURCES_DIR -u GHOSTTY_BIN_DIR -u GHOSTTY_SURFACE_ID
     -u GHOSTTY_SHELL_FEATURES -u GHOSTTY_ZSH_ZDOTDIR -u TERMINFO
   )
@@ -101,19 +105,33 @@ launch_copy() {
   "${scrub[@]}" python3 "$LIFECYCLE" launch "$@"
 }
 
-# ウィンドウが制御 API に繋がるまで待つ。<seconds> 秒で繋がらなければ非 0。
+# ウィンドウが制御 API に繋がるまで待つ。<seconds> 秒で繋がらないか、その前に <pid> が終われば非 0。
 wait_window() {
-  local sock="$1" seconds="$2"
-  for _ in $(seq 1 $((seconds * 4))); do
-    rpc_call "$sock" list_workspaces >/dev/null 2>&1 && return
+  local sock="$1" pid="$2" limit=$((SECONDS + $3))
+  until rpc_call "$sock" list_workspaces >/dev/null 2>&1; do
+    kill -0 "$pid" 2>/dev/null && [ "$SECONDS" -lt "$limit" ] || return 1
     sleep 0.25
   done
-  return 1
 }
 
 # 開き直した Orbe の制御 API は、動いていた端末がつなぎ直されるのを待ってから始まる。
 wait_reopened() {
-  wait_window "$1/control.sock" 30 || { echo "エラー: ウィンドウが 30 秒で制御 API に繋がらない（インスタンスは動いている）" >&2; exit 1; }
+  local state_dir="$1" pid="$2" seconds="$3"
+  wait_window "$state_dir/control.sock" "$pid" "$seconds" && return
+  if kill -0 "$pid" 2>/dev/null; then
+    echo "エラー: ウィンドウが $seconds 秒で制御 API に繋がらない（インスタンスは動いている）" >&2
+  else
+    echo "エラー: 開き直したインスタンスが、制御 API に繋がる前に終わった" >&2
+  fi
+  exit 1
+}
+
+# 失敗でも中断でも、EXIT のトラップで片付けてから終わる。シグナルにもトラップを置くのは、実行中のコマンドが終わってから
+# 片付けるため。無いと、コピーの書き込みと片付けが重なって消し残り、SIGINT は無視されることもある。
+clean_up_on_signals() {
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 }
 
 do_start() {
@@ -128,13 +146,10 @@ do_start() {
   [ -z "$seed" ] || [ -d "$seed" ] || { echo "エラー: --seed のディレクトリ $seed が無い" >&2; exit 1; }
   require_app "$app"
 
-  # 成功を返すまでは、失敗でも中断でも片付ける。シグナルにもトラップを置くのは、実行中のコマンドが終わってから
-  # 片付けるため。無いと、コピーの書き込みと片付けが重なって state dir が残り、SIGINT は無視されることもある。
+  # 成功を返すまでは、state dir ごと片付ける。
   state_dir=""
   trap '[ -z "$state_dir" ] || python3 "$LIFECYCLE" stop "$state_dir" >&2' EXIT
-  trap 'exit 129' HUP
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
+  clean_up_on_signals
   state_dir="$(mktemp -d)"
   mkdir "$state_dir/.sandbox"  # 片付けてよい state dir の印。コピーと管理用の記録もここに置く
   local sock="$state_dir/control.sock" log="$state_dir/orbe.log"
@@ -164,7 +179,7 @@ do_start() {
   # 目印をコマンド行の中で 2 つのリテラルに割り、シェルが引用符除去を行った出力にしか現れない連結形を待つ
   # （入力行のエコーバックでは合格にならない）。シェルは設定ファイルを読ませずに起動する。確かめるのは起動経路と制御 API で、
   # 利用者の設定を読むと、目印の行が利用者のシェルの履歴に残る。
-  wait_window "$sock" 10 || fail "ウィンドウが 10 秒で制御 API に繋がらない"
+  wait_window "$sock" "$pid" 10 || fail "ウィンドウが 10 秒で制御 API に繋がらないか、その前に終わった"
   local tab
   tab="$(rpc_call "$sock" spawn '{"select":false,"command":"/bin/zsh -f -i"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["tabId"])')" \
     || fail "spawn に失敗"
@@ -208,7 +223,7 @@ case "$cmd" in
     require_sandbox "$1"
     pid="$(launch_copy "$1" "$1/orbe.log")"
     echo "pid=$pid"
-    wait_reopened "$1"
+    wait_reopened "$1" "$pid" 30
     ;;
   swap)
     [ $# -eq 2 ] || usage
@@ -216,13 +231,17 @@ case "$cmd" in
     require_app "$2"
     # 新しいコピーにも、動いているコピーと同じ綴りの場所を書く。swap-app.py は、場所の綴りが違うと入れ替えない。
     state_dir="$(/usr/libexec/PlistBuddy -c 'Print :LSEnvironment:ORBE_STATE_DIR' "$1/.sandbox/Orbe.app/Contents/Info.plist")"
-    staging="$(mktemp -d "$state_dir/.sandbox/swap.XXXXXX")"
+    # 片付け（stop と期限）と重ならないように、state dir の外でコピーを作る。
+    staging=""
+    trap '[ -z "$staging" ] || rm -rf "$staging"' EXIT
+    clean_up_on_signals
+    staging="$(mktemp -d)"
     make_copy "$2" "$state_dir" "$staging/Orbe.app"
-    python3 "$ROOT/scripts/swap-app.py" "$staging/Orbe.app" "$state_dir/.sandbox/Orbe.app"
-    rm -rf "$staging"
-    wait_reopened "$state_dir"
+    python3 "$LIFECYCLE" swap "$state_dir" "$staging/Orbe.app"
     pid="$(python3 "$LIFECYCLE" pid "$state_dir")"
     echo "pid=$pid"
+    # 端末ホストの入れ替え（画面側の上限は 60 秒）と、つなぎ直した端末が追いつくまで（10 秒）を待てる長さ。
+    wait_reopened "$state_dir" "$pid" 75
     echo "build_id=$(build_id "$state_dir/.sandbox/Orbe.app")"
     ;;
   stop)

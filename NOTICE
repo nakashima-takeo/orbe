@@ -16,7 +16,8 @@ grant; files authored for Orbe under vendor/ are, like the rest of the
 repository, GPL-3.0-or-later.
 
 --------------------------------------------------------------------------------
-Terminal engine (Contents/MacOS/Orbe, Contents/Resources/{ghostty,terminfo})
+Terminal engine (Contents/MacOS/Orbe, Contents/Helpers/OrbeTerminalHost.app,
+Contents/Resources/{ghostty,terminfo})
 --------------------------------------------------------------------------------
 
 * libghostty (Ghostty) — MIT License
@@ -37,8 +38,9 @@ Terminal engine (Contents/MacOS/Orbe, Contents/Resources/{ghostty,terminfo})
   License: licenses/ghostty-LICENSE.txt, LICENSE (GPL-3.0 text)
 
   libghostty statically links the third-party components below, so they are
-  compiled into Contents/MacOS/Orbe as well. Copyright holders are as stated
-  in each component's license file.
+  compiled into Contents/MacOS/Orbe as well (and a subset of them into
+  Contents/Helpers/OrbeTerminalHost.app via libghostty-vt). Copyright holders
+  are as stated in each component's license file.
 
   - FreeType — FreeType License (FTL) OR GPL-2.0-or-later (used under FTL);
     its BDF and PCF drivers carry an X Window System-style license, as its
