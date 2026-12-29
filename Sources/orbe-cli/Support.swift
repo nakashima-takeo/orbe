@@ -236,16 +236,12 @@ func workspaceIdIfResolvable(_ token: String) -> String? {
   return nil
 }
 
-func resolveCurrentTab() -> Int? {
-  ProcessInfo.processInfo.environment["ORBE_TAB"].flatMap(Int.init)
-}
-
 func resolveTabArg(_ args: [String]) -> Int? {
   if let first = args.first {
     guard let id = Int(first) else { usageDie("invalid tab id: \(first)") }
     return id
   }
-  return resolveCurrentTab()
+  return context.resolveCurrentTab()
 }
 
 func tabContextDie() -> Never {

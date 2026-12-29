@@ -181,11 +181,11 @@ extension OrbeCliProcessTests {
     for workspace in [here, there] {
       output(control, ["job", "set", "--stdin", "--workspace", workspace], stdin: Self.job("job"))
     }
-    let isInTab = ["ORBE_TAB": try tabId(control, in: there), "ORBE_JOB_WORKSPACE": here]
+    let inTab = ControlProcess.enclosingEnv(tab: try tabId(control, in: there), jobWorkspace: here)
 
     for (args, env, expected) in [
-      (["--workspace", here], isInTab, here), ([], isInTab, there),
-      ([], ["ORBE_JOB_WORKSPACE": there], there),
+      (["--workspace", here], inTab, here), ([], inTab, there),
+      ([], ControlProcess.enclosingEnv(jobWorkspace: there), there),
     ] {
       let text = output(control, ["job", "get", "job", "--json"] + args, env: env)
       let job = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
@@ -203,8 +203,8 @@ extension OrbeCliProcessTests {
     let definition = try file("job.json", Self.job("job"))
 
     for env in [
-      ["ORBE_TAB": try tabId(control, in: there), "ORBE_JOB_WORKSPACE": here],
-      ["ORBE_JOB_WORKSPACE": there],
+      ControlProcess.enclosingEnv(tab: try tabId(control, in: there), jobWorkspace: here),
+      ControlProcess.enclosingEnv(jobWorkspace: there),
     ] {
       for action in ["set", "dry-run", "import"] {
         failure(
@@ -213,6 +213,28 @@ extension OrbeCliProcessTests {
       }
     }
     XCTAssertEqual(output(control, ["job", "list"]), "")
+  }
+
+  func testExplicitTargetsWorkWhenTabAndWorkspaceIdsCoincideAcrossInstances() throws {
+    let control = try startControlProcess(workspaces: ["main"])
+    _ = startJobs(on: control)
+    let workspace = try workspaceId(control, active: true)
+    let tab = try tabId(control, in: workspace)
+    let env = [
+      "ORBE_SOCK": ControlProcess.otherSocketPath, "ORBE_TAB": tab, "ORBE_JOB_WORKSPACE": workspace,
+    ]
+    let target = ["--workspace", workspace]
+    output(control, ["job", "set", "--stdin"] + target, stdin: Self.job("job"))
+
+    failure(
+      control.orb(["tab", "close"], env: env), code: 2, message: "no tab in context", "tab close")
+    output(control, ["tab", "text", tab], env: env)
+    failure(
+      control.orb(["job", "get", "job"], env: env), code: 2, message: "no workspace in context",
+      "job get")
+    let stored = output(control, ["job", "get", "job"] + target, env: env)
+    XCTAssertEqual(
+      try JSONValue(json: Data(stored.utf8)), try JSONValue(json: Data(Self.job("job").utf8)))
   }
 
   func testOrbInsideAJobOperatesOnTheWorkspaceOfThatJob() throws {
@@ -303,7 +325,7 @@ extension OrbeCliProcessTests {
     let valid = try file("job.json", Self.job("job"))
     let malformed = try file("malformed.json", #"{"id": "#)
     let workspace = ["--workspace", UUID().uuidString]
-    let inTab = ["ORBE_TAB": "1", "ORBE_JOB_WORKSPACE": UUID().uuidString]
+    let inTab = ControlProcess.enclosingEnv(tab: "1", jobWorkspace: UUID().uuidString)
     for action in ["set", "dry-run", "import"] {
       for (args, message) in [
         (["--file", valid], "requires --workspace"), (workspace, "requires --file or --stdin"),

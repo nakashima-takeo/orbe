@@ -199,6 +199,20 @@ final class OrbeMcpProcessTests: OrbeTestCase {
       full.count, visible.count, "scrollback:true の方が長い（両者が同じなら真偽が効いていない）")
   }
 
+  func testConnectingToAMissingStateDirectoryLeavesItAbsent() throws {
+    let parent = try XCTUnwrap(realpath(TestScratch.caseDir.path, nil))
+    defer { free(parent) }
+    let missing = String(cString: parent) + "/missing"
+    let env = ControlProcess.childEnv(["ORBE_STATE_DIR": missing])
+    let bridge = try McpSession(env: env)
+    defer { bridge.stop() }
+
+    let reply = try bridge.call("list_workspaces")
+    XCTAssertTrue(reply.isError)
+    XCTAssertTrue(reply.text.contains("cannot connect \(missing)/control.sock"), reply.text)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: missing))
+  }
+
   func testACutConnectionIsReportedAndTheBridgeKeepsAnswering() throws {
     let path = TestIsolation.stateDir.appendingPathComponent("control.sock").path
     let listener = try bindTemporaryUnixListener(at: path)

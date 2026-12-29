@@ -4,8 +4,38 @@ import OrbeControlClient
 import OrbeJobCore
 import OrbePaths
 
-let socketPath: String = OrbePaths.controlSocketPath() ?? ""
-let jobWorkspaceId = JobEnvironmentName.workspaceId(in: ProcessInfo.processInfo.environment)
+final class CommandContext {
+  private let socket: OrbePaths.ControlSocket?
+  private var usesCurrentTab = false
+  let jobWorkspaceId: UUID?
+
+  init() {
+    socket = OrbePaths.controlSocket()
+    jobWorkspaceId =
+      socket?.isEnclosingInstance == true
+      ? JobEnvironmentName.workspaceId(in: ProcessInfo.processInfo.environment) : nil
+  }
+
+  func resolveCurrentTab() -> Int? {
+    guard socket?.isEnclosingInstance == true,
+      let tab = ProcessInfo.processInfo.environment["ORBE_TAB"].flatMap(Int.init)
+    else { return nil }
+    usesCurrentTab = true
+    return tab
+  }
+
+  func exchange(_ request: Data) throws(ControlConnectionError) -> Data {
+    let destination = socket?.resolvedForRequest()
+    if (usesCurrentTab || jobWorkspaceId != nil) && destination?.isEnclosingInstance != true {
+      transportDie("control socket no longer points to the calling Orbe instance")
+    }
+    return try ControlClient.exchange(request, withSocketAt: destination?.path ?? "") {
+      destination?.isCurrent == true
+    }
+  }
+}
+
+let context = CommandContext()
 
 enum RPCResult<Value> {
   case ok(Value)
@@ -15,13 +45,13 @@ enum RPCResult<Value> {
 
 func controlRequest(method: String, params: [String: Any]) -> RPCResult<Any> {
   var req: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
-  if jobWorkspaceId != nil { req["fromJob"] = true }
+  if context.jobWorkspaceId != nil { req["fromJob"] = true }
   guard let data = try? JSONSerialization.data(withJSONObject: req) else {
     return .transport("request encode failed")
   }
   let line: Data
   do {
-    line = try ControlClient.exchange(data, withSocketAt: socketPath)
+    line = try context.exchange(data)
   } catch { return .transport(error.message) }
   guard let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else {
     return .transport("invalid response")

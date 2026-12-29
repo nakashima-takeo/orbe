@@ -123,7 +123,8 @@ final class OrbeCliAgentPromptProcessTests: OrbeTestCase {
       ["agent", "prompt", "--text", "x"], ["agent", "prompt", "1"],
       ["agent", "prompt", "1", "--text", "x", "--stdin"],
     ] {
-      let outcome = ControlProcess.orbWithoutServer(args, env: ["ORBE_TAB": "1"])
+      let outcome = ControlProcess.orbWithoutServer(
+        args, env: ControlProcess.enclosingEnv(tab: "1"))
       XCTAssertEqual(
         outcome.status, 2, "`\(args.joined(separator: " "))` は usage エラー: \(outcome.stderr)")
     }

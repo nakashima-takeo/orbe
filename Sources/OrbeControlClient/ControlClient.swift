@@ -40,12 +40,15 @@ public enum ControlClient {
   }
 
   public static func exchange(
-    _ request: Data, withSocketAt path: String
+    _ request: Data, withSocketAt path: String, verifyDestination: () -> Bool
   ) throws(ControlConnectionError) -> Data {
     guard let descriptor = connect(to: path) else {
       throw ControlConnectionError(message: "Orbe not running (cannot connect \(path))")
     }
     defer { close(descriptor) }
+    guard verifyDestination() else {
+      throw ControlConnectionError(message: "control socket destination changed during connection")
+    }
     return try exchange(request, over: descriptor)
   }
 

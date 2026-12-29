@@ -28,8 +28,9 @@ let tabUsage = """
   character). A modified key may be consumed by the terminal's own keybinds
   before it reaches the tab.
   new opens in the active workspace unless --workspace <id> is given.
-  <tab> defaults to the current tab (ORBE_TAB). Outside a Orbe tab, pass an
-  explicit id (see: orb tab list). focus always requires an explicit <tab>.
+  close, text, send and key default to ORBE_TAB only when ORBE_SOCK points
+  to the target instance. Otherwise pass a tab id from `orb tab list`.
+  focus always requires an explicit <tab>.
   text prints the captured screen verbatim (no trailing newline is added).
   send takes exactly one of --text / --stdin and does not press enter — follow
   it with `orb tab key --key enter` to run what you sent. Pass text that starts

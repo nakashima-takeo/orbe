@@ -1,8 +1,9 @@
 import Darwin
 import Foundation
+import OrbePaths
 
 final class ControlServer {
-  nonisolated(unsafe) static let shared = ControlServer()
+  nonisolated(unsafe) static let shared = ControlServer(stateDir: StateDir.base())
 
   weak var target: ControlTarget?
   var jobs: JobRunner?
@@ -18,21 +19,22 @@ final class ControlServer {
   private var ownedSocketID: SocketID?
   private var connections: Set<Connection> = []
   private var history = EventHistory(capacity: EventHistory.retainedRecords)
-  private(set) var socketPath = ""
+  private let listeningSocket: OrbePaths.ControlSocket?
 
-  private init() {
-    guard let dir = StateDir.base() else { return }
-    let path = dir.appendingPathComponent("control.sock").path
-    guard path.utf8.count < 104 else {
-      NSLog("%@", "[control] socket path too long, control API disabled: \(path)")
-      return
+  var socketPath: String {
+    guard let listeningSocket, listeningSocket.isCurrent else { return "" }
+    return listeningSocket.path
+  }
+
+  init(stateDir: URL?) {
+    listeningSocket = stateDir.flatMap { OrbePaths.listeningSocket(in: $0) }
+    if let stateDir, listeningSocket == nil {
+      NSLog("%@", "[control] socket path too long, control API disabled for \(stateDir.path)")
     }
-    socketPath = path
   }
 
   func start(target: ControlTarget) {
     self.target = target
-    guard !socketPath.isEmpty else { return }
     queue.async { self.openSocket() }
   }
 
@@ -69,19 +71,20 @@ final class ControlServer {
   }
 
   private func openSocket() {
+    guard let listeningSocket else { return }
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { return }
-    unlink(socketPath)
+    unlink(listeningSocket.physicalPath)
+    guard listeningSocket.isCurrent else {
+      Darwin.close(fd)
+      return
+    }
 
     var addr = sockaddr_un()
     addr.sun_family = sa_family_t(AF_UNIX)
-    let pathBytes = socketPath.utf8CString
-    withUnsafeMutablePointer(to: &addr.sun_path) { raw in
-      raw.withMemoryRebound(to: CChar.self, capacity: 104) { dst in
-        pathBytes.withUnsafeBufferPointer { src in
-          dst.update(from: src.baseAddress!, count: min(src.count, 104))
-        }
-      }
+    let pathBytes = listeningSocket.path.utf8CString
+    withUnsafeMutableBytes(of: &addr.sun_path) { destination in
+      pathBytes.withUnsafeBytes { destination.copyMemory(from: $0) }
     }
     let len = socklen_t(MemoryLayout<sockaddr_un>.size)
     let bound = withUnsafePointer(to: &addr) {
@@ -91,14 +94,14 @@ final class ControlServer {
       Darwin.close(fd)
       return
     }
-    let socketID = Self.socketFileID(at: socketPath)
+    let socketID = Self.socketFileID(at: listeningSocket.physicalPath)
     guard listen(fd, 8) == 0 else {
       Darwin.close(fd)
       unlinkOwnedSocket(socketID)
       return
     }
     ownedSocketID = socketID
-    chmod(socketPath, 0o600)
+    chmod(listeningSocket.physicalPath, 0o600)
     listenFD = fd
 
     let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
@@ -115,10 +118,10 @@ final class ControlServer {
   }
 
   private func unlinkOwnedSocket(_ expected: SocketID?) {
-    guard let expected, !socketPath.isEmpty, Self.socketFileID(at: socketPath) == expected else {
-      return
-    }
-    unlink(socketPath)
+    guard let expected, let path = listeningSocket?.physicalPath,
+      Self.socketFileID(at: path) == expected
+    else { return }
+    unlink(path)
   }
 
   private func acceptOne() {

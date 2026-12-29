@@ -121,7 +121,7 @@ final class OrbeCliProcessTests: OrbeTestCase {
       report: AgentHookReport(agent: "claude", state: "idle", sessionId: "l4-sess-1"))
     step(
       control, ["tab", "close"], expect: "closed tab \(openedTab)",
-      env: ["ORBE_TAB": "\(openedTab)"])
+      env: ControlProcess.enclosingEnv(tab: "\(openedTab)"))
 
     let tabsAfter = try XCTUnwrap(control.orbJSON(["tab", "list"])["tabs"] as? [[String: Any]])
     XCTAssertFalse(

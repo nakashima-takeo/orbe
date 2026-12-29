@@ -24,11 +24,13 @@ let topUsage = """
     --cmd "…"           command to run in the new tab (tab new)
 
   A workspace <id> is an id from `orb ws list` (letter case does not matter).
-  tab commands default to the current tab via ORBE_TAB. Outside a Orbe tab,
-  pass an explicit id (see: orb tab list). wait is not a tab command and never
-  falls back to ORBE_TAB — omitting <tab> watches every tab.
-  Resolves the target instance from ORBE_STATE_DIR / ORBE_SOCK. Run inside a
-  Orbe tab, or the control socket must be reachable; otherwise exits non-zero.
+  To select another instance, set ORBE_STATE_DIR to its state directory and
+  keep ORBE_SOCK as supplied by the parent Orbe instance. If ORBE_STATE_DIR
+  is unset or empty, orb uses ORBE_SOCK or the default socket for this build
+  channel when ORBE_SOCK is unset or empty.
+  ORBE_TAB and ORBE_JOB_WORKSPACE apply only when ORBE_SOCK points to the
+  target socket. Without a current tab, pass a tab id from `orb tab list` to
+  tab close, text, send or key. Omitting <tab> for wait watches every tab.
   Every --json result that comes straight from control carries seq, the
   event-history position at that moment; pass it to `orb wait --after` to catch
   events that happen right after. Two exceptions have no seq: `config get`

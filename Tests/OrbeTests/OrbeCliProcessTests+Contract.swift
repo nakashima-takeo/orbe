@@ -32,7 +32,8 @@ extension OrbeCliProcessTests {
       ControlProcess.orbWithoutServer(["tab", "close", "abc"]), code: 2,
       message: "invalid tab id: abc", "非数値 id")
     failure(
-      ControlProcess.orbWithoutServer(["tab", "close"]), code: 2,
+      ControlProcess.orbWithoutServer(["tab", "close"], env: ControlProcess.enclosingEnv()),
+      code: 2,
       message: "no tab in context", "ORBE_TAB 無しの tab 対象欠如")
     failure(
       ControlProcess.orbWithoutServer(["tab", "key", "5"]), code: 2,
@@ -80,6 +81,7 @@ extension OrbeCliProcessTests {
     let error = try XCTUnwrap(
       try json(structured.stdout)["error"] as? [String: Any], "--json は error を stdout へ載せる")
     XCTAssertEqual(error["code"] as? Int, -1, "接続エラーの code は -1（RPC の code と衝突しない）")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: missing))
   }
 
   func testJsonFlagRoutesOutputToStdoutAndIsPositionIndependent() throws {
@@ -286,8 +288,9 @@ extension OrbeCliProcessTests {
   func testTabAndWorkspaceTargetsResolveFromContext() throws {
     let control = try startControlProcess(workspaces: ["main"])
     let tab = try XCTUnwrap(control.target.current.tabs.first)
-    let sent = control.orb(["tab", "send", "--text", "x"], env: ["ORBE_TAB": "\(tab.id)"])
-    XCTAssertEqual(sent.status, 0, "ORBE_TAB があれば位置引数なしで送れる: \(sent.stderr)")
+    let sent = control.orb(
+      ["tab", "send", "--text", "x"], env: ControlProcess.enclosingEnv(tab: "\(tab.id)"))
+    XCTAssertEqual(sent.status, 0, sent.stderr)
     XCTAssertEqual(sent.stdout, "sent to tab \(tab.id)\n", "送信の宛先は ORBE_TAB のタブ")
 
     write(control, ["ws", "rename", "current", "l4-current"], "current 宛ての ws rename")
@@ -298,8 +301,41 @@ extension OrbeCliProcessTests {
 
   func testTabFocusDoesNotFallBackToOrbeTab() {
     failure(
-      ControlProcess.orbWithoutServer(["tab", "focus"], env: ["ORBE_TAB": "1"]), code: 2,
+      ControlProcess.orbWithoutServer(
+        ["tab", "focus"], env: ControlProcess.enclosingEnv(tab: "1")),
+      code: 2,
       message: "tab focus requires a <tab> id", "ORBE_TAB 付きの `tab focus`")
+  }
+
+  func testCurrentTabWorksWithTheParentSocketAndAnAliasForIt() throws {
+    let control = try startControlProcess(workspaces: ["main"])
+    let tab = try XCTUnwrap(control.target.current.tabs.first)
+    let env = ControlProcess.enclosingEnv(tab: "\(tab.id)")
+    let args = ["tab", "text"]
+    let direct = ControlProcess.run(ControlProcess.executable("orbe-cli"), args, env: env)
+    XCTAssertEqual(direct.status, 0, direct.stderr)
+
+    let alias = TestScratch.caseDir.appendingPathComponent("parent")
+    try FileManager.default.createSymbolicLink(
+      at: alias, withDestinationURL: TestIsolation.stateDir)
+    let isolated = control.orb(
+      args,
+      env: [
+        "ORBE_TAB": "\(tab.id)", "ORBE_SOCK": alias.appendingPathComponent("control.sock").path,
+      ])
+    XCTAssertEqual(isolated.status, 0, isolated.stderr)
+  }
+
+  func testTabCommandsRejectAnInheritedTabOutsideItsInstanceBeforeConnecting() {
+    for sock in [ControlProcess.otherSocketPath, nil, ""] as [String?] {
+      var env = ["ORBE_TAB": "1"]
+      env[OrbePaths.sockEnvVar] = sock
+      for args in [["close"], ["text"], ["send", "--text", "x"], ["key", "--key", "enter"]] {
+        failure(
+          ControlProcess.orbWithoutServer(["tab"] + args, env: env), code: 2,
+          message: "no tab in context", "tab \(args) \(env)")
+      }
+    }
   }
 
   func testUnknownCommandExitsTwo() {

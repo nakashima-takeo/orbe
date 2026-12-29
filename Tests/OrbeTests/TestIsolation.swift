@@ -120,7 +120,9 @@ enum TestIsolation {
     CompletionLearning.fileURLOverride = dir.appendingPathComponent("completion-learning.json")
     _ = CompletionLearning.shared
 
-    let expected = dir.appendingPathComponent("control.sock").path
+    guard let expected = OrbePaths.listeningSocket(in: dir)?.path else {
+      fatalError("隔離先のソケットパスが上限を超えています")
+    }
     let actual = ControlServer.shared.socketPath
     guard actual == expected else {
       fatalError(

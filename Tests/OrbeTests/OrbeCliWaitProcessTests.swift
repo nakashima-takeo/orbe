@@ -69,7 +69,7 @@ final class OrbeCliWaitProcessTests: OrbeTestCase {
 
     let outcome = control.orb(
       ["wait", "--kind", "agent_state", "--timeout-ms", "8000", "--json"],
-      env: ["ORBE_TAB": silentTab])
+      env: ControlProcess.enclosingEnv(tab: silentTab))
     XCTAssertEqual(
       outcome.status, 0,
       "<tab> 省略が ORBE_TAB に絞られている（全タブを見るのが契約）: \(outcome.stdout)\(outcome.stderr)")
@@ -118,7 +118,8 @@ final class OrbeCliWaitProcessTests: OrbeTestCase {
     for args in [
       ["wait", "--timeout-ms", "0"], ["wait", "--timeout-ms", "abc"], ["wait", "--timeout-ms"],
     ] {
-      let outcome = ControlProcess.orbWithoutServer(args, env: ["ORBE_TAB": "1"])
+      let outcome = ControlProcess.orbWithoutServer(
+        args, env: ControlProcess.enclosingEnv(tab: "1"))
       XCTAssertEqual(
         outcome.status, 2, "`\(args.joined(separator: " "))` は usage エラー: \(outcome.stderr)")
       XCTAssertTrue(

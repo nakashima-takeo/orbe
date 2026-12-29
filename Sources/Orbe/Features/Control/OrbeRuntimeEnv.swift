@@ -71,7 +71,7 @@ enum OrbeRuntimeEnv {
 
   static func injectConnection(into env: inout [String: String]) {
     prependBundledBin(to: &env)
-    if let sock = controlSocketPath { env[Marker.sock.rawValue] = sock }
+    env[Marker.sock.rawValue] = controlSocketPath
   }
 
   static var controlSocketPath: String? {

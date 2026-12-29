@@ -11,6 +11,22 @@ extension OrbeCliAgentProcessTests {
     return Set(segments.filter(\.isJob).flatMap(\.cells).map(\.tabId))
   }
 
+  func testOrbAndMcpOpenRegularTabsWithoutAMatchingJobSocket() throws {
+    let control = try startControlProcess(workspaces: ["main"])
+    for sock in [ControlProcess.otherSocketPath, nil, ""] as [String?] {
+      var env = ["ORBE_JOB_WORKSPACE": control.target.current.id.uuidString]
+      env["ORBE_SOCK"] = sock
+      let before = control.target.current.tabs.count
+      let outcome = control.orb(["tab", "new"], env: env)
+      XCTAssertEqual(outcome.status, 0, outcome.stderr)
+      let bridge = try McpSession(env: ControlProcess.childEnv(env))
+      defer { bridge.stop() }
+      _ = try bridge.call("spawn").json()
+      XCTAssertEqual(control.target.current.tabs.count, before + 2, "\(env)")
+      XCTAssertTrue(jobTabs(control).isEmpty, "\(env)")
+    }
+  }
+
   func testOnlyTabsOpenedFromAJobBecomeJobTabs() throws {
     _ = try stageFakeAgent("codex")
     let control = try startControlProcess(workspaces: ["main"])
@@ -21,7 +37,7 @@ extension OrbeCliAgentProcessTests {
         ts: Date(), kind: .closed(origin: .process, reason: nil, title: nil),
         workspace: .init(name: "main", rootPath: "/tmp"), cwd: "/tmp",
         agent: try XCTUnwrap(SessionEvent.Agent(command: "codex", sessionId: closed))))
-    let inJob = ["ORBE_JOB_WORKSPACE": control.target.current.id.uuidString]
+    let inJob = ControlProcess.enclosingEnv(jobWorkspace: control.target.current.id.uuidString)
 
     for args in [
       ["tab", "new"], ["agent", "spawn", "codex"],

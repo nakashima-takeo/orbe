@@ -86,6 +86,7 @@ final class FakeControlTarget: ControlTarget {
   private(set) var removedWorkspaceIds: [UUID] = []
   private(set) var activatedWorkspaceIds: [UUID] = []
   private(set) var focusedTabIds: [Int] = []
+  private(set) var resolvedTabIds: [Int] = []
   private(set) var openedFiles: [(tabId: Int, path: String)] = []
   struct OpenedDiff {
     let tabId: Int
@@ -109,6 +110,7 @@ final class FakeControlTarget: ControlTarget {
   var harnessTabId: Int { harnessTab.id }
 
   func controlResolveTab(_ id: Int) -> WorkspaceTab? {
+    resolvedTabIds.append(id)
     if id == tab.id { return tab }
     if let createdHarnessTab, id == createdHarnessTab.id { return createdHarnessTab }
     return nil

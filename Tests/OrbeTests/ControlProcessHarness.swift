@@ -75,14 +75,14 @@ final class ControlProcess {
 
   init(target: WindowController, file: StaticString = #filePath, line: UInt = #line) {
     self.target = target
-    let expected = TestIsolation.stateDir.appendingPathComponent("control.sock").path
+    let expected = OrbePaths.listeningSocket(in: TestIsolation.stateDir)?.path
     XCTAssertEqual(
       ControlServer.shared.socketPath, expected,
       "制御 socket が隔離根を指していない（隔離前に ControlServer が構築された）", file: file, line: line)
     ControlServer.shared.start(target: target)
     ControlServer.shared.queue.sync {}
     XCTAssertTrue(
-      FileManager.default.fileExists(atPath: expected),
+      FileManager.default.fileExists(atPath: ControlServer.shared.socketPath),
       "control.sock が bind されない（bind 失敗は無言なので、開き終えてから測る）", file: file, line: line)
   }
 
@@ -100,6 +100,17 @@ final class ControlProcess {
     var env = ["PATH": "/usr/bin:/bin", OrbePaths.stateDirEnvVar: TestIsolation.stateDir.path]
     for (key, value) in extra { env[key] = value }
     return env
+  }
+
+  static func enclosingEnv(tab: String? = nil, jobWorkspace: String? = nil) -> [String: String] {
+    var env = [OrbePaths.sockEnvVar: ControlServer.shared.socketPath]
+    env["ORBE_TAB"] = tab
+    env["ORBE_JOB_WORKSPACE"] = jobWorkspace
+    return env
+  }
+
+  static var otherSocketPath: String {
+    TestScratch.caseDir.appendingPathComponent("control.sock").path
   }
 
   static func run(
