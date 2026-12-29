@@ -90,6 +90,8 @@ final class GhosttySurface {
 
   func performBinding(_ action: String) { accept(.binding(action)) }
 
+  func discardHeldInputs() { heldInputs = [] }
+
   func flushInput() {
     ghostty_surface_flush_input(
       ptr, { HostScreen.from($0!).endInput() }, Unmanaged.passUnretained(screen).toOpaque())

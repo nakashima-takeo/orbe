@@ -151,6 +151,28 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     pumpMain(until: { screen.terminals.hostState == .stopped }, "開き直した直後に落ちると、停止にとどまる")
   }
 
+  func testInputForAnUnlistedShellIsDiscardedWhenItsHostIsReplaced() throws {
+    let host = try fakeHost()
+    host.answersList = false
+    let screen = screen()
+    screen.terminals.start()
+    let terminal = screen.terminals.makeTerminal(for: 1)
+    show(terminal)
+    pumpMain(until: { host.requests.contains(.listTerminals) }, "前提: 一覧を待っている")
+    terminal.paste("old")
+
+    screen.terminals.recover(from: .notResponding(hasRunningShells: true))
+
+    host.answersList = true
+    waitUntilConnected(screen)
+    terminal.start(TerminalLaunch(cwd: "/usr", command: "/bin/cat"))
+    pumpMain(until: { host.terminals.count == 1 }, "起動を頼む")
+    terminal.paste("new")
+    host.terminals[0].send(.attached)
+    pumpMain(until: { host.terminals[0].input.contains("new") }, "開き直した後の入力が届く")
+    XCTAssertEqual(host.terminals[0].input, "new", "前のシェルに宛てた入力が、別のシェルに届く")
+  }
+
   func testAReplacedAttemptDoesNotStopTheHost() throws {
     let host = try fakeHost()
     let screen = screen()

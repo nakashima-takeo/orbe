@@ -138,6 +138,10 @@ final class HostTerminal: TabTerminal {
   func loseHost() -> Bool {
     wait.hostWasReplaced()
     switch stage {
+    // 一覧を待つ間の入力は、前から動いているシェルに宛てたもの。
+    case .idle:
+      surface?.discardHeldInputs()
+      return false
     case .launching(let launch) where connection.abandonLaunch():
       enter(.awaitingHost(launch))
       return false
