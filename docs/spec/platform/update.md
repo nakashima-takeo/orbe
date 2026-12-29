@@ -50,7 +50,8 @@ App メニューに「更新を確認…」があり、設定の「今すぐ確�
 | `ORBE_SOCK`、`ORBE_TAB`、`ORBE_SHELL_ID`、`ORBE_BUNDLE_ID` | `control.sock` と、同じフォルダーの `report.sock` の場所、変数の名前と意味 |
 | エージェントが読み込んだ hook と MCP サーバーの設定 | [プラグイン](../agent/plugin-package.md)の名前と、その中のシムの場所 `hooks/orbe-agent-status.sh`・`mcp/orbe-mcp.sh`。claude が読む `agent-plugin/plugins/<プラグイン名>/` は、state ディレクトリの中の場所も変えない。シムがそのまま渡す起動引数の形 `orbe-report <agent> <state>` と `orbe-mcp [codex]`、それぞれの値の意味 |
 | 動いている `orbe-mcp`、読み込み済みの補完の関数 | [制御 API の動詞と形](../control/api.md#版の違う相手) |
-| 端末ホストが持つ、反映されていない報告 | [報告の項目](../terminal/host-connection.md#報告の形) |
+| 端末ホストが持つ、反映されていない報告と通知 | [報告の項目](../terminal/host-connection.md#報告の形)と、[渡すときの形](../terminal/host-connection.md#画面側へ渡す) |
+| 端末ホストに預けた、タブの番号やエージェントの状態 | [預ける値の形](persistence.md#預ける値の形) |
 | zsh を通さずに起動したエージェントのタブの `ORBE_USER_ZDOTDIR` | 変数の名前と、利用者の `ZDOTDIR` という意味。タブの中で zsh を起動すると、新しい版の `.zshenv` が読む |
 | `ZDOTDIR`、`TERMINFO` など、`.app` の中を指すもの | `Contents/Resources/` の中の `zsh`・`terminfo`・`ghostty` の場所 |
 
@@ -73,7 +74,7 @@ App メニューに「更新を確認…」があり、設定の「今すぐ確�
 
 - release ビルド: 常に update サイクルを開始する。
 - dev ビルド（`ORBE_RELEASE` 未定義）: defaults / 起動引数の `SUFeedURL` 上書きがあるときだけ開始する——開発ビルドが GitHub へ確認に行かないため。appcast は `http://127.0.0.1:<port>/` を指せばテストできる（IP 直指定の平文読み込みは ATS の対象外）。defaults で上書きする際のドメインは dev の bundle id `dev.orbe.app.dev`。
-- `.app` 以外（テスト・素の `swift build` バイナリ）: 常に不活性。
+- `.app` の外で動くとき（テスト）: 常に不活性。
 - 隔離起動（`sandbox-run`）のコピー: チャネルによらず常に不活性。Info.plist から `SUFeedURL` を除いてある。更新を適用すると、元の bundle ID の Orbe が隔離なしで起動し直し、常用の state を開くため。
 
 update サイクルを開始したときだけ、Sparkle の永続値から最終確認時刻を引き継ぐ。開始しなかったビルドは最終確認時刻を持たず、情報行の表示は「—」になる。

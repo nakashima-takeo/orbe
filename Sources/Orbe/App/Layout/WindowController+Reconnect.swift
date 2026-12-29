@@ -1,69 +1,6 @@
 import AppKit
 import OrbeTerminalWire
 
-struct KeptTab: Encodable, Equatable {
-  private enum CodingKeys: String, CodingKey {
-    case tabId = "tab"
-    case workspaceId = "workspace"
-    case cwd, openedByJob, agent, report
-  }
-
-  var tabId: Int?
-  var workspaceId: UUID?
-  var cwd: String?
-  var openedByJob: Bool?
-  var agent: AgentSession?
-  var report: AgentReport?
-
-  var agentSlot: AgentSlot { agent.map { .live(session: $0, report: report) } ?? AgentSlot.none }
-
-  func encoded(within limit: Int = ScreenMessage.keptLimit) throws -> Data {
-    var fitting = self
-    while true {
-      let data = try JSONEncoder().encode(fitting)
-      guard data.count > limit, fitting.shorten() else { return data }
-    }
-  }
-
-  // 失うと困るものほど後に削る。会話の ID は、開き直したときの再開に使う。
-  private mutating func shorten() -> Bool {
-    if let message = report?.message {
-      let text = String(message.text.prefix(message.text.count / 2))
-      report?.message = text.isEmpty ? nil : AgentMessage(text: text, source: message.source)
-    } else if report != nil {
-      report = nil
-    } else if cwd != nil {
-      cwd = nil
-    } else if agent != nil {
-      agent = nil
-    } else {
-      return false
-    }
-    return true
-  }
-}
-
-extension KeptTab {
-  init(_ data: Data?, receivedAt: Date = Date()) {
-    self = data.flatMap { try? JSONDecoder().decode(Self.self, from: $0) } ?? KeptTab()
-    agent = agent.flatMap { AgentSession.isValidCommand($0.command) ? $0 : nil }
-    report = report?.validated(receivedAt: receivedAt)
-  }
-}
-
-extension KeptTab: Decodable {
-  init(from decoder: any Decoder) throws {
-    let values = try decoder.container(keyedBy: CodingKeys.self)
-    tabId = (try? values.decode(Int.self, forKey: .tabId))
-      .flatMap { TabIdSequence.validIds.contains($0) ? $0 : nil }
-    workspaceId = try? values.decode(UUID.self, forKey: .workspaceId)
-    cwd = try? values.decode(String.self, forKey: .cwd)
-    openedByJob = try? values.decode(Bool.self, forKey: .openedByJob)
-    agent = try? values.decode(AgentSession.self, forKey: .agent)
-    report = try? values.decode(AgentReport.self, forKey: .report)
-  }
-}
-
 extension WindowController {
   func whenListed(_ body: @escaping () -> Void) {
     if terminals.isListing { onFirstListed = body } else { body() }

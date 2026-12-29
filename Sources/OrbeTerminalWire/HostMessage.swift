@@ -20,7 +20,7 @@ public enum HostMessage: Equatable, Sendable {
   case terminalListEnd
   case swapRefused(reason: String)
   case atPrompt(Bool)
-  case reports([Data])
+  case reports([TerminalReport])
   case ending
 }
 
@@ -147,7 +147,7 @@ extension HostMessage {
           : content(WireRunningTerminal.self).map { .listedTerminal($0.value) }
       case .swapRefused: content(WireSwapRefusal.self).map { .swapRefused(reason: $0.reason) }
       case .atPrompt: content(WirePrompt.self).map { .atPrompt($0.atPrompt) }
-      case .reports: content(WireReports.self).map { .reports($0.reports) }
+      case .reports: content(WireReports.self).map { .reports($0.reports.compactMap(\.value)) }
       case .ending: .ending
       case nil: nil
       }

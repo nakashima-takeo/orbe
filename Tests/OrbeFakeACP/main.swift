@@ -8,7 +8,7 @@ final class FakeACPServer {
   private var sessions: [String: FakeSession] = [:]
   private var nextClientRequestId = 1
   private var pendingResponses: [Int: (NSCondition, [String: Any]?)] = [:]
-  let deferredQuotaRequests = FakeDeferredQuotaRequests()
+  let quotaState = FakeQuotaState()
   private(set) var clientDeclaresModelEfforts = false
 
   init(config: FakeACPConfig) {

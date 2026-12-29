@@ -182,7 +182,12 @@ final class HostTerminalReadingTests: OrbeTestCase {
 
   func testANumberThatStaysInUseFailsOnlyItsTerminalAtTheLimit() throws {
     let (host, terminals) = try connectedTerminals(responseLimit: .milliseconds(300))
-    let terminal = launch(in: terminals)
+    let terminal = terminals.makeTerminal(for: 1)
+    addTeardownBlock { terminal.close() }
+    terminal.start(TerminalLaunch(cwd: "/usr", command: "/bin/cat"))
+    let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), terminal: terminal)
+    view.attachSurface()
+    XCTAssertNotNil(view.surface)
     var refused = 0
 
     pumpMain(
@@ -196,6 +201,7 @@ final class HostTerminalReadingTests: OrbeTestCase {
 
     XCTAssertGreaterThan(refused, 1, "番号が空くのを待たずに失敗している")
     pumpMain(until: { host.terminals.allSatisfy(\.isClosed) }, "断られた接続を閉じる")
+    pumpMain(until: { view.surface == nil }, "surface を破棄する")
     XCTAssertEqual(terminals.hostState, .connected)
   }
 

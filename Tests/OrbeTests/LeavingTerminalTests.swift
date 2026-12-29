@@ -48,7 +48,7 @@ final class LeavingTerminalTests: OrbeTestCase {
     pumpMain(
       until: { host.terminals.map(\.requests.count) == [3, 4] },
       "前提: どちらも結び付き、2 つ目だけが画面を求める: \(host.requests)")
-    host.terminals.forEach { $0.send(.reports([Data("{}".utf8)]), .atPrompt(true)) }
+    host.terminals.forEach { $0.send(.reports([.hook(Data("{}".utf8))]), .atPrompt(true)) }
     XCTAssertTrue(sleepUntil(10) { !terminals.needsConfirmQuit }, "前提: 報告が接続に届く")
     XCTAssertEqual(applied, [], "前提: main は報告をまだ受け取っていない")
 

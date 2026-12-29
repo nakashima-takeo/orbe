@@ -163,7 +163,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .event(.atPrompt(let isAtPrompt)): append(.atPrompt(isAtPrompt))
     case .event(.exited(let exit)): self.exit = exit
     case .reports(let reports):
-      unsent.append(HostMessage.reports(reports).frames, as: .reports)
+      unsent.append(HostMessage.reports(reports).frames, as: .reply)
     case .replaced: connection.close()
     }
     sendNext()
@@ -200,7 +200,6 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     guard !isSending else { return }
     if let next = unsent.popFirst() {
       send([next.frame])
-      if next.content == .reports { terminal?.reportsSent(by: self) }
     } else if awaitsTerminal {
       return
     } else if isLagging {
@@ -230,7 +229,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
 
 struct FrameQueue {
   enum Content {
-    case reply, backlog, reports
+    case reply, backlog
   }
 
   struct Element {

@@ -40,7 +40,7 @@ extension HostSwapTests {
     let (id, report) = try XCTUnwrap(swapped, "入れ替わらない: \(requester.swapAnswers)")
     let shown = try show(id)
     pumpMain(
-      until: { shown.reports == [[report]] }, timeout: HostProcess.timeout,
+      until: { shown.reports == [[.hook(report)]] }, timeout: HostProcess.timeout,
       "そのシェルの報告だけが届く: \(shown.reports)")
     XCTAssertFalse(
       FileManager.default.fileExists(atPath: scratch("report.sock").path), "ソケットを開き直している")

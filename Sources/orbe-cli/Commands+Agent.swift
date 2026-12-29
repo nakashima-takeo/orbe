@@ -34,24 +34,34 @@ let agentUsage = """
   confirm the default choice of a startup screen (an update notice, say); a
   codex tab opened by resume has the same risk. The agent starts on the input
   at once, so ready is false for every agent: do not follow with
-  `orb agent prompt`. Wait for the result with
-  `orb wait <tab> --kind agent_state --kind tab_closed --after <seq> --json`,
-  starting from the seq of `spawn --json`. The first event is working: pass
-  its seq as the next --after and repeat until agent_state is done, waiting or
-  clear, or tab_closed arrives. A timeout (exit 124) also prints a seq under
-  --json; wait again from it. Pass --timeout-ms for long work.
+  `orb agent prompt`. Wait for the result with `orb wait` (see WAITING),
+  starting from the seq of `spawn --json`.
   <session-id> also comes from `orb tab list --json` (agentSessionId).
   --timeout-ms defaults to 30000; timing out exits 124 with ready:false and
   timedOut:true — the tab is open, the agent just has not reported yet.
-  While terminals cannot start, both fail with -32000 and open no tab.
+  While terminals cannot start, both fail with -32000 and open no tab; resume
+  still returns the tab where the session is already running.
   prompt sends <text> plus enter to the agent in <tab> and blocks until the
-  agent stops: exit 0 when it finishes (state done), 3 when it asks something
-  (state waiting; answer with `orb tab key`), 4 when the session ends (state
-  clear), 124 on timeout (default 3600000 ms). Without --json, stdout is the
-  agent's message only (empty if none). A working or waiting agent, or a tab
-  whose shell has not started yet (tab starting) or that is still reconnecting
-  (tab reconnecting), is refused with -32000 and nothing is sent; retry the
-  last two in a moment. --text / --stdin follow `orb tab send`.
+  agent stops: exit 0 when it finishes (state done), 3 when it asks a question
+  or requests approval (state waiting; answer with `orb tab key`), 4 when the
+  session ends (state clear), 124 on timeout (default 3600000 ms). Without
+  --json, stdout is the agent's message only (empty if none). A working or
+  waiting agent, or a tab whose shell has not started yet (tab starting) or
+  that is still reconnecting (tab reconnecting), is refused with -32000 and
+  nothing is sent; retry the last two in a moment. --text / --stdin follow
+  `orb tab send`. After exit 3, get the final answer with `orb wait` (see
+  WAITING), starting from the seq of `prompt --json`, or of the
+  `orb tab key --json` that answered.
+
+  WAITING:
+  `orb wait <tab> --kind agent_state --kind tab_closed --after <seq> --json`
+  Skip working: pass the returned seq as the next --after and repeat until
+  agent_state is done (its message is the final answer), waiting (a question
+  or an approval request) or clear, or tab_closed arrives. idle also ends the
+  wait, without a final answer, but only after a working or waiting (the one
+  that ended prompt counts); skip an earlier idle, which is the startup
+  report. A timeout (exit 124) also prints a seq under --json; wait again from
+  it. Pass --timeout-ms for long work.
   """
 
 func runAgent(_ args: [String]) -> Never {

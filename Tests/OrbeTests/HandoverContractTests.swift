@@ -18,7 +18,9 @@ final class HandoverContractTests: OrbeTestCase {
     "size":{"columns":100,"rows":30,"cellWidth":9,"cellHeight":18},\
     "launchSettings":{"scrollbackLineLimit":1000},"settings":{"cursorStyle":"bar"},\
     "title":"題名","titleSetByProgram":true,"workingDirectory":"/usr","kept":"AP8=",\
-    "reports":["e30=","/w=="],\
+    "reports":[{"hook":"e30="},{"hook":"/w=="},\
+    {"programStatus":{"state":"blocked","kind":"permission","app":"claude-code",\
+    "message":"承認","receivedAt":1.5}}],"programStatusToClear":true,\
     "unwritten":[{"bytes":"dHlwZWQ=","reply":false},{"bytes":"G1swbg==","reply":true}],\
     "screen":{"encoding":"vt","offset":0,"length":2}},\
     {"terminal":9,"pty":10,"process":901,\
@@ -76,7 +78,8 @@ final class HandoverContractTests: OrbeTestCase {
     }
     for name in [
       "shellId", "startedAtNanoseconds", "stopping", "size", "launchSettings", "settings",
-      "title", "titleSetByProgram", "workingDirectory", "kept", "reports", "unwritten",
+      "title", "titleSetByProgram", "workingDirectory", "kept", "reports",
+      "programStatusToClear", "unwritten",
     ] {
       for value in [nil, Content()] {
         try expectFallback(
@@ -207,7 +210,8 @@ final class HandoverContractTests: OrbeTestCase {
       if canOpen {
         let report = Data(#"{"terminal":1,"state":"working"}"#.utf8)
         try HostReporter.send(report, to: paths.reportSocket)
-        pumpMain(until: { peer.reports == [[report]] }, timeout: HostProcess.timeout, "報告が届く")
+        pumpMain(
+          until: { peer.reports == [[.hook(report)]] }, timeout: HostProcess.timeout, "報告が届く")
       }
     }
   }

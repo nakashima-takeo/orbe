@@ -28,7 +28,7 @@ final class HostTerminalsCatchUpTests: OrbeTestCase {
       pumpMain(until: { host.terminals.count == 2 * index + 2 }, "前提: 2 つの端末を開く")
       let peers = Array(host.terminals.suffix(2))
 
-      peers[0].send(.attached, .reports([Data("{}".utf8)]))
+      peers[0].send(.attached, .reports([.hook(Data("{}".utf8))]))
       pumpMain(until: { !steps.isEmpty }, "\(name): 残っていた報告が届く")
       XCTAssertTrue(made[0].isCatchingUp, "\(name): 今の状態が届く前")
       peers[0].send(.state(.blank))

@@ -64,6 +64,7 @@ final class HostPeer {
   private let receiveQueue = DispatchQueue(label: "dev.orbe.tests.host-peer.receive")
   private let received = LockedBox<[HostMessage]>([])
   private let closed = LockedBox(false)
+  private let answersReports = LockedBox(false)
   private var isReading = true
 
   init(_ descriptor: Int32) {
@@ -71,8 +72,12 @@ final class HostPeer {
       descriptor: descriptor, receiveQueue: receiveQueue,
       sendQueue: DispatchQueue(label: "dev.orbe.tests.host-peer.send"))
     connection.begin(
-      onFrame: { [received] frame in
-        if let message = HostMessage(frame) { received.mutate { $0.append(message) } }
+      onFrame: { [received, answersReports, weak connection = self.connection] frame in
+        guard let message = HostMessage(frame) else { return }
+        received.mutate { $0.append(message) }
+        if case .reports = message, answersReports.get() {
+          connection?.send(ScreenMessage.reportsApplied.frames)
+        }
       },
       onClose: { [closed] in closed.set(true) })
   }
@@ -109,7 +114,7 @@ final class HostPeer {
     }
   }
 
-  var reports: [[Data]] { messages.reports }
+  var reports: [[TerminalReport]] { messages.reports }
 
   func runningTerminals() -> [RunningTerminal] {
     let start = messages.count
@@ -127,6 +132,7 @@ final class HostPeer {
   func send(_ frame: Frame) { connection.send([frame]) }
   func type(_ text: String) { send(.input(Array(text.utf8))) }
   func close() { connection.close() }
+  func answerReports() { answersReports.set(true) }
 
   func stopReading() {
     receiveQueue.suspend()
@@ -147,7 +153,7 @@ extension [HostMessage] {
     }
   }
 
-  var reports: [[Data]] {
+  var reports: [[TerminalReport]] {
     compactMap { message in
       if case .reports(let reports) = message { return reports }
       return nil

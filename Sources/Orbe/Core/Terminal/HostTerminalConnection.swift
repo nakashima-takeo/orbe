@@ -8,7 +8,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     case refused(Refusal)
     case title(String)
     case workingDirectory(String)
-    case reports([Data])
+    case reports([TerminalReport])
     case caughtUp
     case exited(ShellExit)
     case disconnected
@@ -358,7 +358,7 @@ extension HostTerminalConnection {
   func clear() { send { _ in .clear } }
   func reset() { send { _ in .reset } }
   func stop() { send { _ in .stop } }
-  func confirmScreen() { send { _ in .screenShown } }
+  private func confirmScreen() { send { _ in .screenShown } }
   func confirmReports() { send { _ in .reportsApplied } }
   func leave() { send { _ in .leave } }
 

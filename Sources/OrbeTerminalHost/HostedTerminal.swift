@@ -3,13 +3,13 @@ import OrbeTerminalCore
 import OrbeTerminalWire
 import Synchronization
 
-public final class HostedTerminal: @unchecked Sendable {
+final class HostedTerminal: @unchecked Sendable {
   private static let passwordCheckInterval = DispatchTimeInterval.milliseconds(200)
   private static let synchronizedOutputLimit = DispatchTimeInterval.seconds(1)
 
-  private let queue = DispatchQueue(label: "dev.orbe.terminal", qos: .userInitiated)
+  let queue = DispatchQueue(label: "dev.orbe.terminal", qos: .userInitiated)
   private var screen: TerminalScreen
-  private let process: PtyProcess
+  let process: PtyProcess
   private let onEvent: @Sendable (Event) -> Void
   private var passwordCheck: DispatchSourceTimer?
   private var synchronizedOutputTimeout: DispatchSourceTimer?
@@ -17,14 +17,13 @@ public final class HostedTerminal: @unchecked Sendable {
   private var kept: Data? { didSet { updateListed() } }
   // 一覧は、この端末のキューが詰まっていても答える。
   private let listed = Mutex<(state: TerminalState, kept: Data?)?>(nil)
-  private var reports: UnappliedReports
-  private var hasUnsentReports = false
+  var reports: UnappliedReports
   private var exit: ShellExit?
-  private var receiver: (any TerminalReceiver)?
+  private(set) var receiver: (any TerminalReceiver)?
   private var requestedEncoding: ScreenEncoding?
   private var awaitsScreenShown = false
 
-  public static func start(
+  static func start(
     _ launch: ShellLaunch, size: TerminalSize, launchSettings: TerminalLaunchSettings,
     settings: TerminalSettings, onEvent: @escaping @Sendable (Event) -> Void
   ) throws -> HostedTerminal {
@@ -34,7 +33,7 @@ public final class HostedTerminal: @unchecked Sendable {
     let shell = try RunningShell.launch(launch, size: size)
     return HostedTerminal(
       shell: shell, screen: screen, title: nil, workingDirectory: "",
-      kept: nil, reports: [], onEvent: onEvent)
+      kept: nil, reports: UnappliedReports(), onEvent: onEvent)
   }
 
   static func resume(
@@ -47,16 +46,18 @@ public final class HostedTerminal: @unchecked Sendable {
     return HostedTerminal(
       shell: handover.shell, screen: screen, title: handover.title,
       workingDirectory: handover.workingDirectory, kept: handover.kept,
-      reports: handover.reports, onEvent: onEvent)
+      reports: UnappliedReports(
+        handover.reports, hasStatusToClear: handover.hasStatusToClear),
+      onEvent: onEvent)
   }
 
   private init(
     shell: RunningShell, screen: TerminalScreen, title: String?, workingDirectory: String,
-    kept: Data?, reports: [Data], onEvent: @escaping @Sendable (Event) -> Void
+    kept: Data?, reports: UnappliedReports, onEvent: @escaping @Sendable (Event) -> Void
   ) {
     self.screen = screen
     self.kept = kept
-    self.reports = UnappliedReports(reports)
+    self.reports = reports
     self.onEvent = onEvent
     state = TerminalState(
       title: title, workingDirectory: workingDirectory, isReadingPassword: false,
@@ -129,25 +130,6 @@ public final class HostedTerminal: @unchecked Sendable {
     perform(for: receiver) { [self] in kept = value }
   }
 
-  func addReport(_ report: Data, _ header: AgentHookReport.Header) {
-    queue.async { [self] in
-      guard process.isRunning, !isClearFromOtherShell(header) else { return }
-      reports.append(report)
-      deliverNextReport()
-    }
-  }
-
-  func removeAppliedReports(from receiver: any TerminalReceiver) {
-    perform(for: receiver) { [self] in reports.removeOldestDelivery() }
-  }
-
-  func reportsSent(by receiver: any TerminalReceiver) {
-    perform(for: receiver) { [self] in
-      hasUnsentReports = false
-      deliverNextReport()
-    }
-  }
-
   func attach(_ receiver: any TerminalReceiver) {
     queue.async { [self] in
       self.receiver?.receive(.replaced)
@@ -185,7 +167,7 @@ public final class HostedTerminal: @unchecked Sendable {
   }
 
   // 端末を新しい接続に引き継いだ後に、前の接続から遅れて届いた操作を捨てる。sender が無いのは、端末ホスト自身の操作。
-  private func perform(
+  func perform(
     for sender: (any TerminalReceiver)?, _ operation: @escaping @Sendable () -> Void
   ) {
     queue.async { [self] in
@@ -202,27 +184,10 @@ public final class HostedTerminal: @unchecked Sendable {
     if awaitsScreenShown { discardContent() }
     awaitsScreenShown = false
     self.receiver = receiver
-    reports.forgetDeliveries()
-    hasUnsentReports = false
+    reports.forgetDelivery()
     screen.onOutput = nil
     requestedEncoding = nil
     changeVisibility(false)
-  }
-
-  // 画面側が受け取れない間に続けて届いても、送信待ちに積まない。
-  private func deliverNextReport() {
-    if receiver != nil, !hasUnsentReports { send(reports.deliver(upTo: 1)) }
-  }
-
-  private func send(_ reports: [Data]) {
-    guard !reports.isEmpty else { return }
-    hasUnsentReports = true
-    receiver?.receive(.reports(reports))
-  }
-
-  // 前のシェルから遅れて届くと、再開した会話の ID を消す。ほかの状態は、シェルが替わっても動き続けるプログラムも報告する。
-  private func isClearFromOtherShell(_ header: AgentHookReport.Header) -> Bool {
-    header.state == AgentHookReport.clearedState && process.isOtherShell(header.shellId)
   }
 
   private func sendRequestedScreen() {
@@ -287,6 +252,7 @@ public final class HostedTerminal: @unchecked Sendable {
       state.workingDirectory = path
       report(.workingDirectory(path))
     case .synchronizedOutput(let isHeld): limitSynchronizedOutput(isHeld)
+    case .programStatus(let status): add(.programStatus(status, receivedAt: Date()))
     }
   }
 
@@ -393,6 +359,6 @@ extension HostedTerminal {
       settings: screen.settings, title: state.title,
       isTitleSetByProgram: screen.title.isSetByProgram,
       workingDirectory: state.workingDirectory, kept: kept,
-      reports: reports.all, screen: copy)
+      reports: reports.all, hasStatusToClear: reports.hasStatusToClear, screen: copy)
   }
 }

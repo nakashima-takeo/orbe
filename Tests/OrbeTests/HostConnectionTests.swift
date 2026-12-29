@@ -329,7 +329,7 @@ final class HostConnectionTests: OrbeTestCase {
     XCTAssertEqual(peer.exits.map(\.status), [.code(7)])
     XCTAssertLessThan(
       messages.output.count, imageCounts.reduce(0, +) * imageSize, "捨てずに送った")
-    XCTAssertEqual(peer.reports, reports.map { [$0] }, "画面の出力を捨てる前と後の報告")
+    XCTAssertEqual(peer.reports, reports.map { [.hook($0)] }, "画面の出力を捨てる前と後の報告")
     let latest = try XCTUnwrap(messages.lastIndex { if case .state = $0 { true } else { false } })
     let screen = messages[latest...]
     XCTAssertTrue(screen.contains(.screenEnd), "送り直した画面の終わりの印")

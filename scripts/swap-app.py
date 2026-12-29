@@ -181,6 +181,8 @@ def detach(work, log):
         os.dup2(source, fd)
     sys.stdout.reconfigure(line_buffering=True)
     work()
+    # 知らせを受けた実行元は、すぐに次の入れ替えを始めることがある。
+    fcntl.flock(log, fcntl.LOCK_UN)
     with contextlib.suppress(BrokenPipeError):
         os.write(report, SUCCEEDED)
     sys.exit()

@@ -69,7 +69,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     let job = try before.controlSpawn(
       workspaceId: back, cwd: "/tmp", command: nil, openedByJob: true
     ).get()
-    let reportedAt = Date(timeIntervalSinceNow: -60)
+    let reportedAt = Date(timeIntervalSince1970: 60)
     for (id, state) in [(1, "working"), (job, "waiting")] {
       setReportedState(
         try XCTUnwrap(before.controlResolveTab(id)), state, at: reportedAt,
@@ -134,8 +134,9 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     let unsafe = AgentHookReport(agent: "claude", state: "clear", sessionId: "--unsafe")
 
     host.send(
-      HostMessage.attached.frames + HostMessage.reports([unsafe.bytes, waiting.bytes]).frames
-        + HostMessage.reports([unsafe.bytes]).frames)
+      HostMessage.attached.frames
+        + HostMessage.reports([.hook(unsafe.bytes), .hook(waiting.bytes)]).frames
+        + HostMessage.reports([.hook(unsafe.bytes)]).frames)
     pumpMain(until: { requests.get().count { $0 == .reportsApplied } == 2 }, "1 通ごとに答える")
 
     XCTAssertEqual(
@@ -178,7 +179,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
       .live(
         session: AgentSession(command: "claude", sessionId: nil),
         report: AgentReport(
-          state: "working", message: nil, stateChangedAt: Date(timeIntervalSinceReferenceDate: 60)))
+          state: "working", message: nil, stateChangedAt: Date(timeIntervalSince1970: 60)))
     )
   }
 

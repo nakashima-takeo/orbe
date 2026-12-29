@@ -17,6 +17,14 @@ extension AgentHookReport {
   }
 }
 
+extension ProgramStatus {
+  var validated: ProgramStatus {
+    var status = self
+    status.message = message.flatMap(AgentReportText.sanitized)
+    return status
+  }
+}
+
 extension AgentSession {
   private static let commandLimit = 64
 
@@ -33,7 +41,16 @@ extension AgentReport {
     guard Self.states.contains(state) else { return nil }
     return AgentReport(
       state: state, message: message?.validated,
-      stateChangedAt: Self.time(stateChangedAt, receivedAt: receivedAt))
+      stateChangedAt: Self.time(stateChangedAt, receivedAt: receivedAt),
+      notifiedWait: validatedWait(receivedAt: receivedAt))
+  }
+
+  private func validatedWait(receivedAt: Date) -> NotifiedWait {
+    switch notifiedWait {
+    case .none: .none
+    case .waiting: state == "waiting" ? .waiting : .none
+    case .ended(let end): .ended(at: Self.time(end, receivedAt: receivedAt))
+    }
   }
 
   // 範囲を外れた時刻は、経過時間の計算を溢れさせ、読み返せない行を寿命ログに残す。

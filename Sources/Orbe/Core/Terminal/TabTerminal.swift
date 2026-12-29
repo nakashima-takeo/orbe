@@ -10,7 +10,7 @@ struct TerminalLaunch {
 enum TerminalEvent {
   case title(String)
   case pwd(String)
-  case agentReports([Data])
+  case agentReports([TerminalReport])
   case closeRequested
   // シェルが終わったのに、閉じるよう求めず、最後の画面を残す。
   case exitedStayingOpen

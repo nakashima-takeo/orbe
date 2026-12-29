@@ -80,14 +80,6 @@ final class TerminalTabIdentityTests: OrbeTestCase {
     XCTAssertTrue(tab.terminalBody!.isDormant)
   }
 
-  func testReturnValueIsTheRealStateChange() {
-    var slot = AgentSlot.none
-    let changes = ["working", "working", "done", "clear", "clear"].map { state in
-      slot.apply(AgentHookReport(agent: "claude", state: state), at: Date())
-    }
-    XCTAssertEqual(changes, [true, false, true, true, false], "同値の連続報告は実変化でない")
-  }
-
   func testWakingResolvedTicketOpens() {
     let tab = WorkspaceTab.alone(
       restoring: TabState(
