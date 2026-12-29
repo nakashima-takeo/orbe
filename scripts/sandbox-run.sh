@@ -105,19 +105,25 @@ launch_copy() {
   "${scrub[@]}" python3 "$LIFECYCLE" launch "$@"
 }
 
-# ウィンドウが制御 API に繋がるまで待つ。<seconds> 秒で繋がらなければ非 0。
+# ウィンドウが制御 API に繋がるまで待つ。<seconds> 秒で繋がらないか、その前に <pid> が終われば非 0。
 wait_window() {
-  local sock="$1" seconds="$2"
-  for _ in $(seq 1 $((seconds * 4))); do
-    rpc_call "$sock" list_workspaces >/dev/null 2>&1 && return
+  local sock="$1" pid="$2" limit=$((SECONDS + $3))
+  until rpc_call "$sock" list_workspaces >/dev/null 2>&1; do
+    kill -0 "$pid" 2>/dev/null && [ "$SECONDS" -lt "$limit" ] || return 1
     sleep 0.25
   done
-  return 1
 }
 
 # 開き直した Orbe の制御 API は、動いていた端末がつなぎ直されるのを待ってから始まる。
 wait_reopened() {
-  wait_window "$1/control.sock" 30 || { echo "エラー: ウィンドウが 30 秒で制御 API に繋がらない（インスタンスは動いている）" >&2; exit 1; }
+  local state_dir="$1" pid="$2" seconds="$3"
+  wait_window "$state_dir/control.sock" "$pid" "$seconds" && return
+  if kill -0 "$pid" 2>/dev/null; then
+    echo "エラー: ウィンドウが $seconds 秒で制御 API に繋がらない（インスタンスは動いている）" >&2
+  else
+    echo "エラー: 開き直したインスタンスが、制御 API に繋がる前に終わった" >&2
+  fi
+  exit 1
 }
 
 do_start() {
@@ -168,7 +174,7 @@ do_start() {
   # 目印をコマンド行の中で 2 つのリテラルに割り、シェルが引用符除去を行った出力にしか現れない連結形を待つ
   # （入力行のエコーバックでは合格にならない）。シェルは設定ファイルを読ませずに起動する。確かめるのは起動経路と制御 API で、
   # 利用者の設定を読むと、目印の行が利用者のシェルの履歴に残る。
-  wait_window "$sock" 10 || fail "ウィンドウが 10 秒で制御 API に繋がらない"
+  wait_window "$sock" "$pid" 10 || fail "ウィンドウが 10 秒で制御 API に繋がらないか、その前に終わった"
   local tab
   tab="$(rpc_call "$sock" spawn '{"select":false,"command":"/bin/zsh -f -i"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["tabId"])')" \
     || fail "spawn に失敗"
@@ -212,7 +218,7 @@ case "$cmd" in
     require_sandbox "$1"
     pid="$(launch_copy "$1" "$1/orbe.log")"
     echo "pid=$pid"
-    wait_reopened "$1"
+    wait_reopened "$1" "$pid" 30
     ;;
   swap)
     [ $# -eq 2 ] || usage
@@ -224,9 +230,10 @@ case "$cmd" in
     make_copy "$2" "$state_dir" "$staging/Orbe.app"
     python3 "$ROOT/scripts/swap-app.py" "$staging/Orbe.app" "$state_dir/.sandbox/Orbe.app"
     rm -rf "$staging"
-    wait_reopened "$state_dir"
     pid="$(python3 "$LIFECYCLE" pid "$state_dir")"
     echo "pid=$pid"
+    # 端末ホストの入れ替え（画面側の上限は 60 秒）と、つなぎ直した端末が追いつくまで（10 秒）を待てる長さ。
+    wait_reopened "$state_dir" "$pid" 75
     echo "build_id=$(build_id "$state_dir/.sandbox/Orbe.app")"
     ;;
   stop)
