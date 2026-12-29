@@ -167,15 +167,17 @@ final class HostTerminals: TabTerminals {
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.retryInterval, execute: retry)
   }
 
-  // すぐに閉じると、ソケットが詰まっているときに停止が届かないので、終了か切断が届くまで接続を保つ。
+  // 画面を求めた接続には、シェルが終わるまで出力が届き続けるので、画面の無い接続に引き継ぐ。
+  // 引き継ぐ前に Orbe が終わっても停止が届くよう、元の接続でも止める。
+  func stopShell(_ id: TerminalID, takingOver connection: HostTerminalConnection) {
+    stop(over: connection) {}
+    stopShell(id)
+  }
+
   func stopShell(_ id: TerminalID, over connection: HostTerminalConnection) {
-    stopping.append(connection)
-    connection.onEvent = { [weak self, weak connection] event in
-      guard let self, event.isLast else { return }
-      stopping.removeAll { $0 === connection }
-      if event == .disconnected { retryLater { [weak self] in self?.stopShell(id) } }
+    stop(over: connection) { [weak self] in
+      self?.retryLater { [weak self] in self?.stopShell(id) }
     }
-    connection.stop()
   }
 
   func stopShell(_ id: TerminalID) {
@@ -183,6 +185,19 @@ final class HostTerminals: TabTerminals {
     let connection = HostTerminalConnection()
     connection.open(id, settings: settings.whileRunning, isVisible: false, over: socket)
     stopShell(id, over: connection)
+  }
+
+  // すぐに閉じると、ソケットが詰まっているときに停止が届かないので、終了か切断が届くまで接続を保つ。
+  private func stop(
+    over connection: HostTerminalConnection, onDisconnect: @escaping () -> Void
+  ) {
+    stopping.append(connection)
+    connection.onEvent = { [weak self, weak connection] event in
+      guard let self, event.isLast else { return }
+      stopping.removeAll { $0 === connection }
+      if event == .disconnected { onDisconnect() }
+    }
+    connection.stop()
   }
 
   private func reachHost(isReopening: Bool, stoppingCurrent: Bool) {

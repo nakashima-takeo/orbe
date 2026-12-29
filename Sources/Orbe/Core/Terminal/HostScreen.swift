@@ -69,6 +69,8 @@ final class HostScreen {
     connection.stopScreen { [self] in
       surface = nil
       snapshot = []
+      // 入力を渡し終える前に surface を破棄すると、渡し終えた知らせは届かない。
+      endInput()
     }
   }
 
@@ -84,7 +86,7 @@ final class HostScreen {
     finishInput { [self] in
       // 映し終えたと答えずに閉じると、端末ホストは、画面が原因で落ちたとみなし、その画面を捨てる。
       lock.withLock {
-        if hasRequestedScreen { connection.confirmScreen() }
+        if stage != .stopped, hasRequestedScreen { connection.confirmScreen() }
         stage = .stopped
       }
       stop()
@@ -94,7 +96,8 @@ final class HostScreen {
 
   // surface は、受けた入力を、自分のスレッドで後から write に渡す。
   private func finishInput(completion: @escaping () -> Void) {
-    guard let surface else { return completion() }
+    let isStopped = lock.withLock { stage == .stopped }
+    guard let surface, !isStopped else { return completion() }
     lock.withLock { onInputEnd = completion }
     surface.flushInput()
   }

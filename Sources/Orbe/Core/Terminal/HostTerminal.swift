@@ -59,7 +59,7 @@ final class HostTerminal: TabTerminal {
     let content = launch.withGhosttyLaunch(in: Ghostty.shared.app) {
       (launch: ShellLaunch($0), title: $0.initialTitle)
     }
-    guard let (launch, title) = content else { return enter(.launchFailed(.unreadableInput)) }
+    guard let (launch, title) = content else { return failLaunch(.unreadableInput) }
     if let title = terminals.settings.title ?? title { reportLater(.title(title)) }
     enter(.awaitingHost(launch))
     connectLater()
@@ -113,6 +113,7 @@ final class HostTerminal: TabTerminal {
     if case .closed = stage { return }
     terminals.remove(self)
     switch stage {
+    case .running where surface != nil: terminals.stopShell(id, takingOver: connection)
     case .launching, .reattaching, .running: terminals.stopShell(id, over: connection)
     case .detached:
       terminals.stopShell(id)
@@ -156,6 +157,7 @@ final class HostTerminal: TabTerminal {
 
   func leave(completion: @escaping @Sendable () -> Void) {
     connection.onEvent = nil
+    surface?.onEvent = nil
     let close = { [connection] in connection.closeAfterSending(completion: completion) }
     // 先に状態を変えると、surface がまだ渡していない直前の入力を捨てることがある。
     if let screen { screen.leave(completion: close) } else { close() }
@@ -222,7 +224,7 @@ final class HostTerminal: TabTerminal {
         launch, as: id, size: surface.gridSize, settings: terminals.settings, over: socket)
       enter(.launching(launch))
     } catch {
-      enter(.launchFailed(.rejected(reason: error.reason)))
+      failLaunch(.rejected(reason: error.reason))
     }
   }
 
@@ -247,7 +249,7 @@ final class HostTerminal: TabTerminal {
     // 同じ番号の前のシェルが動いている間は、idInUse で拒否する。止めても終わらないシェルもある。
     case (.refused(.idInUse), .launching(let launch)):
       if wait.isNumberInUse(beyond: terminals.responseLimit) {
-        enter(.launchFailed(.rejected(reason: Refusal.idInUse.reason)))
+        failLaunch(.rejected(reason: Refusal.idInUse.reason))
       } else {
         relaunchLater(launch)
       }
@@ -258,7 +260,7 @@ final class HostTerminal: TabTerminal {
     case (.refused, .reattaching):
       lose()
       terminals.onLost?(false)
-    case (.refused(let refusal), _): enter(.launchFailed(.rejected(reason: refusal.reason)))
+    case (.refused(let refusal), _): failLaunch(.rejected(reason: refusal.reason))
     case (.disconnected, _):
       if case .running = stage { wait.wasCut = true }
       needsScreen = true
@@ -308,6 +310,11 @@ final class HostTerminal: TabTerminal {
   private func lose() {
     stopReceiving()
     enter(.lost)
+  }
+
+  private func failLaunch(_ failure: TerminalStatus.LaunchFailure) {
+    stopReceiving()
+    enter(.launchFailed(failure))
   }
 
   private func stopReceiving() {

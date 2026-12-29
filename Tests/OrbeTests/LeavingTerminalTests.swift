@@ -142,6 +142,49 @@ final class LeavingTerminalTests: OrbeTestCase {
       XCTAssertEqual(Array(closed.requests.dropFirst(3)), sent + [.stop], "閉じた端末に届くもの")
     }
   }
+
+  func testLeavingEndsEvenIfTheScreenIsStopped() throws {
+    let (_, terminals) = try connectedTerminals()
+    let orders: [(name: String, stopsFirst: Bool)] = [("止めた後", true), ("入力を渡し終える前", false)]
+    for (index, (name, stopsFirst)) in orders.enumerated() {
+      _ = try show(reopen(index + 1, in: terminals))
+      let terminal = try XCTUnwrap(terminals.terminals.last)
+      let count = LockedBox(0)
+
+      if stopsFirst { terminal.freeze() }
+      terminal.leave { count.mutate { $0 += 1 } }
+      if stopsFirst { XCTAssertEqual(count.get(), 1, "\(name): surface の知らせを待っている") }
+      terminal.close()
+
+      pumpMain(until: { count.get() > 0 }, "\(name): 離れ終わる")
+      nextTurn()
+      XCTAssertEqual(count.get(), 1, name)
+    }
+  }
+
+  func testAClosedTerminalIsHandedToAConnectionThatReceivesNoOutput() throws {
+    let (host, terminals) = try connectedTerminals()
+    let terminal = reopen(1, in: terminals)
+    _ = try show(terminal)
+    pumpMain(until: { host.terminals.count == 1 }, "前提: 端末を開く")
+    let shown = host.terminals[0]
+    shown.send(.attached, .state(.blank))
+    pumpMain(until: { shown.requests.count == 4 }, "前提: 画面を求める: \(shown.requests)")
+
+    terminal.close()
+
+    pumpMain(until: { host.terminals.count == 2 }, "別の接続で開き直す")
+    let hidden = host.terminals[1]
+    hidden.send(.attached)
+    pumpMain(until: { hidden.requests.count == 4 }, "\(hidden.requests)")
+    XCTAssertEqual(
+      hidden.requests,
+      [.open(TerminalID(1)), .apply(terminals.settings.whileRunning), .setVisible(false), .stop])
+    pumpMain(until: { shown.requests.last == .stop }, "引き継ぐ前の接続でも止める")
+    shown.close()
+    XCTAssertTrue(holds(for: 0.3) { host.terminals.count == 2 }, "引き継いだ接続を奪い返している")
+    XCTAssertFalse(hidden.isClosed, "シェルが終わる前に閉じている")
+  }
 }
 
 extension FakeHostPeer {

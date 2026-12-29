@@ -67,6 +67,12 @@ final class TerminalTabTests: OrbeTestCase {
       "title == 報告された pwd（pwd フォールバック）は ② にせず ③ で圧縮")
   }
 
+  func testDisplayTitleIgnoresLaunchDirectoryTitleWhilePwdIsUnreported() {
+    let tab = WorkspaceTab.alone(cwd: "/Users/me/proj/src/app")
+    tab.report(.title("/Users/me/proj/src/app"))
+    XCTAssertEqual(tab.displayTitle(workspaceRoot: "/Users/me/proj"), "p/s/app")
+  }
+
   func testDisplayTitleKeepsAppTitleDifferingFromPwd() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     tab.report(.pwd("/Users/me/proj/src/app"))
