@@ -1,9 +1,9 @@
 import AppKit
-import OrbeTestSupport
 import UniformTypeIdentifiers
 import XCTest
 
 @testable import Orbe
+@testable import OrbeTestSupport
 
 final class TestIsolationTests: OrbeTestCase {
 
@@ -273,16 +273,55 @@ final class TestIsolationTests: OrbeTestCase {
   }
 
   func testCaseDirIsFreshForEachTest() throws {
-    let dir = TestScratch.caseDir
-    let previous = try XCTUnwrap(TestScratch.previousCaseDir, "直前のテストへ配った記録が無い")
-    XCTAssertNotEqual(dir.path, previous.path, "前のテストと同じディレクトリを使い回している")
-    XCTAssertFalse(
-      FileManager.default.fileExists(atPath: previous.path),
-      "前のテストのディレクトリが残っている＝後始末が効いていない")
+    continueAfterFailure = false
+    let fm = FileManager.default
+    let liveDir = TestScratch.caseDir
+    XCTAssertEqual(TestScratch.caseDir.path, liveDir.path)
+    XCTAssertEqual(Set(try fm.contentsOfDirectory(atPath: liveDir.path)), ["resources"])
+    let liveResources = try XCTUnwrap(BundledResources.root)
+    XCTAssertEqual(liveResources.path, liveDir.appendingPathComponent("resources").path)
+
+    let scratchRoot = liveDir.appendingPathComponent("scratch-root", isDirectory: true)
+    try fm.createDirectory(at: scratchRoot, withIntermediateDirectories: false)
+    let lifecycle = TestScratch.Lifecycle(root: scratchRoot)
+    var events: [String] = []
+    lifecycle.addCaseHooks(
+      begin: { [unowned lifecycle] in
+        events.append("begin:\(lifecycle.caseDir.lastPathComponent)")
+      },
+      end: { [unowned lifecycle] in
+        events.append("end:\(lifecycle.caseDir.lastPathComponent)")
+      })
+    let observer: any XCTestObservation = lifecycle
+
+    XCTAssertNotNil(observer.testCaseWillStart?(self))
+    let first = lifecycle.caseDir
+    XCTAssertEqual(lifecycle.caseDir.path, first.path)
+    XCTAssertEqual(try fm.contentsOfDirectory(atPath: first.path), [])
+
+    try Data().write(to: first.appendingPathComponent("marker.txt"))
+    let locked = first.appendingPathComponent("locked", isDirectory: true)
+    try fm.createDirectory(at: locked, withIntermediateDirectories: false)
+    try Data().write(to: locked.appendingPathComponent("marker.txt"))
+    try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked.path)
+
+    XCTAssertNotNil(observer.testCaseDidFinish?(self))
+    XCTAssertFalse(fm.fileExists(atPath: first.path))
+
+    XCTAssertNotNil(observer.testCaseWillStart?(self))
+    let second = lifecycle.caseDir
+    XCTAssertNotEqual(second.path, first.path)
+    XCTAssertFalse(fm.fileExists(atPath: first.path))
+    XCTAssertEqual(try fm.contentsOfDirectory(atPath: second.path), [])
+    XCTAssertNotNil(observer.testCaseDidFinish?(self))
+    XCTAssertFalse(fm.fileExists(atPath: second.path))
+
     XCTAssertEqual(
-      Set(try FileManager.default.contentsOfDirectory(atPath: dir.path)),
-      ["resources"],
-      "配られた直後のディレクトリは、ハーネスが用意する空の同梱リソース根だけを持つ")
+      events,
+      [
+        "begin:\(first.lastPathComponent)", "end:\(first.lastPathComponent)",
+        "begin:\(second.lastPathComponent)", "end:\(second.lastPathComponent)",
+      ])
   }
 
   func testHarnessSocketDirectoryPointsToScratchRoot() throws {
