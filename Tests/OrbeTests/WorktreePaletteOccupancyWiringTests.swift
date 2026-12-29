@@ -1,6 +1,8 @@
 import AppKit
 import Foundation
 import OrbeEditorCore
+import OrbeTerminalCore
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -59,6 +61,42 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     edit(saved)
     XCTAssertEqual(
       Set(provider.currentUsage().unsavedDocuments), [edited.url.path, saved.url.path])
+  }
+
+  @MainActor
+  func testCleaningIsNotOfferedUntilTheRunningTerminalsAreListed() throws {
+    let repo = try TempGitRepo()
+    let worktree = repo.root + "-wt"
+    XCTAssertTrue(repo.git(["worktree", "add", "-q", worktree, "-b", "feat/x"]).isSuccess)
+    let file = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: 0,
+      workspaces: [
+        WorkspaceState(
+          name: "main", rootPath: repo.root, activeTab: 0,
+          tabs: [.terminal(cwd: repo.root, id: 1)])
+      ])
+    try JSONEncoder().encode(file).write(to: workspacesFile())
+    let terminals = TabTerminalsFake()
+    terminals.isListing = true
+    let wc = WindowController(window: OrbeWindowFake(), terminals: terminals)
+    wc.showWorktreePalette()
+    defer { wc.dismissPalette() }
+    let palette = try XCTUnwrap(wc.model.worktreePalette)
+    let provider = try XCTUnwrap(wc.model.worktreePaletteProvider)
+    pumpMain(until: { provider.facts.remoteFetchLanded }, timeout: 30, "前提: git の情報が揃う")
+    XCTAssertTrue(holds(for: 0.3) { palette.classification == nil }, "動いているシェルの場所が分からないうちに分類する")
+    XCTAssertTrue(palette.classificationPending)
+
+    terminals.finishListing([
+      RunningTerminal(
+        id: TerminalID(1), title: nil, workingDirectory: worktree,
+        kept: try KeptTab(tabId: 1).encoded())
+    ])
+
+    pumpMain(until: { palette.classification != nil }, timeout: 30, "一覧が届いても分類しない")
+    XCTAssertEqual(
+      palette.classification?.first { $0.branch == "feat/x" }?.group, .inUse,
+      "動いているシェルの作業場を消せる")
   }
 
   @MainActor

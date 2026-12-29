@@ -14,7 +14,7 @@ extension WindowController {
       worktreeTemplate: settingsStore.effective(override: workspace.settingsOverride)[
         SettingKeys.worktreeDir],
       usage: { [weak self] in self?.worktreeUsage() ?? WorktreeUsage() },
-      previousBase: workspace.lastWorktreeBase, openLists: .shared)
+      awaitsTabs: terminals.isListing, previousBase: workspace.lastWorktreeBase, openLists: .shared)
     let guiAgents = resolveGUIAgentState(in: workspace)
     p.setTargets(agents: guiAgents.options, defaultCommand: guiAgents.defaultCommand)
     p.onDismiss = { [weak self] in self?.dismissPalette() }

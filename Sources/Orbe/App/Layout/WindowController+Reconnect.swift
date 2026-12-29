@@ -92,6 +92,7 @@ extension WindowController {
   }
 
   func beginAwaitingWork() {
+    model.worktreePaletteProvider?.tabsListed()
     guard let onFirstListed else { return }
     self.onFirstListed = nil
     terminals.whenCaughtUp { [weak self] in
