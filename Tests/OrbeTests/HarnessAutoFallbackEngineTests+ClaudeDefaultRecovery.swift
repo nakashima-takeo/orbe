@@ -345,7 +345,9 @@ extension HarnessAutoFallbackEngineTests {
     hub.handleFallbackPolicyChange(.usage(.codex))
     XCTAssertEqual(hub.rootExhaustedStopBanner, banner)
     let live = try XCTUnwrap(registry.liveModelChoice(for: .claude))
-    XCTAssertEqual(registry.commitModelCache(kind: .claude, choice: live, origin: .acp), .saved)
+    XCTAssertEqual(
+      registry.commitModelCache(kind: .claude, choice: live, origin: .acp),
+      .preservedAuthoritative)
     hub.handleFallbackPolicyChange(.settings)
     XCTAssertEqual(hub.rootExhaustedStopBanner, banner)
     world.reserved.remove(reserved)

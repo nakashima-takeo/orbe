@@ -111,7 +111,7 @@ private final class HarnessDraftFlowDriver {
       [
         "gpt-5.4": HarnessEffortCandidates(
           options: HarnessEffortScene.codexEfforts, recommended: "medium")
-      ], for: .codex)
+      ], for: .codex, startedAt: .now)
   }
 
   var actions: HarnessStreamActions {

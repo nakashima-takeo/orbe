@@ -144,9 +144,10 @@ extension DesignFlowSnapshotTests {
     let codexEfforts = HarnessEffortCandidates(
       options: HarnessEffortScene.codexEfforts, recommended: "medium")
     probeStore.effortCatalog.recordFetched(
-      ["claude-opus-4-7": claudeEfforts, "claude-sonnet-4-6": claudeEfforts], for: .claude)
+      ["claude-opus-4-7": claudeEfforts, "claude-sonnet-4-6": claudeEfforts], for: .claude,
+      startedAt: .now)
     probeStore.effortCatalog.recordFetched(
-      ["gpt-5.4": codexEfforts, "gpt-5.4-mini": codexEfforts], for: .codex)
+      ["gpt-5.4": codexEfforts, "gpt-5.4-mini": codexEfforts], for: .codex, startedAt: .now)
     return probeStore
   }
 
