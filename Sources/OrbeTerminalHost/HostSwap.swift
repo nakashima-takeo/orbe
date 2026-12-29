@@ -71,10 +71,12 @@ struct HostSwap {
       if unreadable.isEmpty {
         try trial.finish()
         try file.seek(toOffset: 0)
-        try executable.replaceThisProcess(
-          TerminalHostLaunch(
-            paths: server.instance.paths, mode: .resume(handover: file.fileDescriptor)),
-          passing: [file.fileDescriptor] + handover.descriptors, expecting: trial.identity)
+        try withExtendedLifetime(file) {
+          try executable.replaceThisProcess(
+            TerminalHostLaunch(
+              paths: server.instance.paths, mode: .resume(handover: file.fileDescriptor)),
+            passing: [file.fileDescriptor] + handover.descriptors, expecting: trial.identity)
+        }
       }
       for index in stopped.indices {
         guard let id = stopped[index].handover?.id, unreadable.contains(id) else { continue }
