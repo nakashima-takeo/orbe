@@ -1,7 +1,7 @@
 ---
 title: libghostty の外部契約
 description: 固定 SHA で焼いて取り込む ghostty のターミナルライブラリ（MIT）。Orbe の実装が乗る、変えられない境界
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # libghostty の外部契約
@@ -15,6 +15,7 @@ ghostty のターミナル描画ライブラリ。MIT ライセンスで、Orbe 
 
 ## 性質
 
+- **起動引数の範囲。** `ghostty_init` は受け取った `argv` から CLI アクションを検出する。Orbe は実行ファイルのパス `argv[0]` だけを渡し、AppKit 向けの設定を含むアプリの起動引数を検出対象から除外する。
 - **alpha・C API 非安定。** ヘッダ自身が「汎用 embedding 向けに安定化されていない／唯一の利用者は公式 macOS app」と明言している。union/struct タグがヘッダと `.a` で不一致だと、コンパイルが通っても実行時メモリ破壊を起こしうる。main 追従ではなく固定 SHA pin にしているのはこの性質への対処。
 - **リソース自動検出。** shell-integration / themes / terminfo を実行体からの相対で検出する（`Contents/Resources/terminfo/78/xterm-ghostty` をセンチネルに climb）。これが在れば `GHOSTTY_RESOURCES_DIR` は不要で、`.app` は自己完結する。
 - **`ghostty_init` の時点の環境変数の配列（`environ`）を、コピーを取らずに参照し続ける。** 設定の読み込み・テーマの探索・タブの起動は、この配列を読む。host は、`ghostty_init` の後に環境変数を変えない——libc が配列を再確保するか要素を詰めるので、libghostty が解放された領域や配列の外を読み、クラッシュしうる。典拠は pin した ghostty の `src/main_c.zig`・`src/global.zig`。
