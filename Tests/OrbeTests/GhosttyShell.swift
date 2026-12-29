@@ -1,10 +1,10 @@
 import AppKit
 import GhosttyKit
 import OrbeTerminalCore
-import OrbeTerminalHost
 import XCTest
 
 @testable import Orbe
+@testable import OrbeTerminalHost
 
 /// ghostty が自分でシェルを起動する端末。端末ホストの動きを比べる基準にする。
 final class GhosttyShell {

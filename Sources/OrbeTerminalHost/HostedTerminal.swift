@@ -3,7 +3,7 @@ import OrbeTerminalCore
 import OrbeTerminalWire
 import Synchronization
 
-public final class HostedTerminal: @unchecked Sendable {
+final class HostedTerminal: @unchecked Sendable {
   private static let passwordCheckInterval = DispatchTimeInterval.milliseconds(200)
   private static let synchronizedOutputLimit = DispatchTimeInterval.seconds(1)
 
@@ -23,7 +23,7 @@ public final class HostedTerminal: @unchecked Sendable {
   private var requestedEncoding: ScreenEncoding?
   private var awaitsScreenShown = false
 
-  public static func start(
+  static func start(
     _ launch: ShellLaunch, size: TerminalSize, launchSettings: TerminalLaunchSettings,
     settings: TerminalSettings, onEvent: @escaping @Sendable (Event) -> Void
   ) throws -> HostedTerminal {

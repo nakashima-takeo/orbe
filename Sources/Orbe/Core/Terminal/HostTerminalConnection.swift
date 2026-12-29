@@ -358,7 +358,7 @@ extension HostTerminalConnection {
   func clear() { send { _ in .clear } }
   func reset() { send { _ in .reset } }
   func stop() { send { _ in .stop } }
-  func confirmScreen() { send { _ in .screenShown } }
+  private func confirmScreen() { send { _ in .screenShown } }
   func confirmReports() { send { _ in .reportsApplied } }
   func leave() { send { _ in .leave } }
 

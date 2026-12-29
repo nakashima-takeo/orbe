@@ -7,7 +7,7 @@ protocol TerminalReceiver: AnyObject, Sendable {
 }
 
 extension HostedTerminal {
-  public enum Event: Equatable, Sendable {
+  enum Event: Equatable, Sendable {
     case title(String)
     case workingDirectory(String)
     case passwordInput(Bool)

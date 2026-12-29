@@ -155,7 +155,8 @@ final class HostTerminalReadingTests: OrbeTestCase {
     addTeardownBlock { terminal.close() }
     terminal.start(TerminalLaunch(cwd: "/usr", command: "/bin/cat"))
     let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), terminal: terminal)
-    XCTAssertNotNil(terminal.makeSurface(in: view))
+    view.attachSurface()
+    XCTAssertNotNil(view.surface)
     var refused = 0
 
     pumpMain(
@@ -169,6 +170,7 @@ final class HostTerminalReadingTests: OrbeTestCase {
 
     XCTAssertGreaterThan(refused, 1, "番号が空くのを待たずに失敗している")
     pumpMain(until: { host.terminals.allSatisfy(\.isClosed) }, "断られた接続を閉じる")
+    pumpMain(until: { view.surface == nil }, "surface を破棄する")
     XCTAssertEqual(terminals.hostState, .connected)
   }
 

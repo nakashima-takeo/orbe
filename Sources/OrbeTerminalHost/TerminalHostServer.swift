@@ -20,7 +20,9 @@ public final class TerminalHostServer: @unchecked Sendable {
   private var connections: [ObjectIdentifier: TerminalConnection] = [:]
   private var isSwapping = false
 
-  public init(_ instance: HostInstance, allowedUser: uid_t = geteuid()) {
+  public convenience init(_ instance: HostInstance) { self.init(instance, allowedUser: geteuid()) }
+
+  init(_ instance: HostInstance, allowedUser: uid_t) {
     self.instance = instance
     self.allowedUser = allowedUser
   }

@@ -11,7 +11,7 @@ public final class HostInstance: Sendable {
   private static let lockLimit = Duration.seconds(10)
   private static let retryInterval: useconds_t = 10_000
 
-  public let listener: Int32
+  let listener: Int32
   let reportListener: Int32?
   let executable: String?
   let paths: TerminalHostPaths
@@ -53,7 +53,7 @@ public final class HostInstance: Sendable {
     }
   }
 
-  public func close() {
+  func close() {
     // ロックはここで外さず、プロセスの終了に任せる。先に外すと、次の端末ホストが開いたソケットを消すことがある。
     unlink(paths.socket)
     Darwin.close(listener)
