@@ -141,6 +141,7 @@ final class HostTerminals: TabTerminals {
   }
 
   @MainActor func leaveAll() async {
+    link.leave()
     attempt += 1
     hostState = .ended
     let leaving = DispatchGroup()
