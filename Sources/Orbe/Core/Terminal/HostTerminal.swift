@@ -328,6 +328,7 @@ final class HostTerminal: TabTerminal {
   private func failLaunch(_ failure: TerminalStatus.LaunchFailure) {
     stopReceiving()
     enter(.launchFailed(failure))
+    (screen, surface) = (nil, nil)
   }
 
   private func stopReceiving() {
