@@ -37,8 +37,8 @@ final class ControlProcess {
 
   private static let sourcePluginPackage = repoRoot.appendingPathComponent("app/agent-plugin")
 
-  private static let assembleCodexPlugin = repoRoot.appendingPathComponent(
-    "scripts/assemble-codex-plugin.sh")
+  private static let assembleAgentPlugin = repoRoot.appendingPathComponent(
+    "scripts/assemble-agent-plugin.py")
 
   static func stagePlugin() throws -> URL {
     try stagePackage(root: "plugins")
@@ -51,14 +51,17 @@ final class ControlProcess {
   private static func stagePackage(root: String) throws -> URL {
     let resources = try XCTUnwrap(BundledResources.root, "同梱物の探索根がステージされていない")
     let bundled = resources.appendingPathComponent("agent-plugin", isDirectory: true)
-    try? FileManager.default.removeItem(at: bundled)
-    try FileManager.default.copyItem(at: sourcePluginPackage, to: bundled)
-    let name = try XCTUnwrap(
-      AgentPluginInstaller.pluginName(in: bundled), "プラグイン名を読めない（パッケージが壊れている）")
+    let channel = OrbePaths.channel == .release ? "release" : "dev"
     let assembled = run(
-      URL(fileURLWithPath: "/bin/sh"), [assembleCodexPlugin.path, bundled.path, name],
+      URL(fileURLWithPath: "/usr/bin/python3"),
+      [
+        "-B", assembleAgentPlugin.path, sourcePluginPackage.path, bundled.path,
+        "--channel", channel,
+      ],
       env: ["PATH": "/usr/bin:/bin"])
-    XCTAssertEqual(assembled.status, 0, "codex 専用のディレクトリを完成させられない: \(assembled.stderr)")
+    XCTAssertEqual(assembled.status, 0, "エージェントプラグインの組み立てに失敗しました。\(assembled.stderr)")
+    let name = try XCTUnwrap(
+      AgentPluginInstaller.pluginName(in: bundled), "プラグイン名を読み取れません。")
     let package = try XCTUnwrap(AgentPluginInstaller.materializeStablePlugin(), "実体化できない")
     return package.appendingPathComponent("\(root)/\(name)", isDirectory: true)
   }
