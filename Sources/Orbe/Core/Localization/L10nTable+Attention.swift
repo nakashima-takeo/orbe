@@ -6,6 +6,7 @@ extension L10n {
     .attentionHintSelect: ("選択", "Select"),
     .attentionHintClose: ("閉じる", "Close"),
     .attentionEmpty: ("対応するものはありません", "Nothing needs your attention"),
+    .attentionTurnFailed: ("ターンが失敗しました", "Turn failed"),
     .menubarWorkingSummary: ("%lld 実行中 — %@", "%lld working — %@"),
     .menubarClickToTab: ("クリックでそのタブへ", "Click to jump to the tab"),
     .menubarOpenOrbe: ("orbe を開く", "Open orbe"),

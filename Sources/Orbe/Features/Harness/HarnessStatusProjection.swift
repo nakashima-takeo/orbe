@@ -12,7 +12,7 @@ enum HarnessProjectedMessage: Equatable, Sendable {
     case .deadlock:
       localization.string(.harnessAttentionDeadlock)
     case .turnFailed:
-      localization.string(.harnessAttentionTurnFailed)
+      localization.string(.attentionTurnFailed)
     }
   }
 }

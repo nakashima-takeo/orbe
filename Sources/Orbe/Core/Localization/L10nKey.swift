@@ -1316,6 +1316,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case attentionHintSelect
   case attentionHintClose
   case attentionEmpty
+  case attentionTurnFailed
   case menubarWorkingSummary
   case menubarClickToTab
   case menubarOpenOrbe
@@ -1422,7 +1423,6 @@ enum L10nKey: String, CaseIterable, Sendable {
 
   case harnessAgentName
   case harnessAttentionDeadlock
-  case harnessAttentionTurnFailed
   case harnessAttentionInquiryCount
   case harnessCloseConfirmTabTitle
   case harnessCloseConfirmTabMessage

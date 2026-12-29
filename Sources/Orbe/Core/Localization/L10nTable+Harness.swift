@@ -12,7 +12,6 @@ extension L10n {
       "子セッションが親の応答待ちで停止しています",
       "Child sessions are waiting for parent response"
     ),
-    .harnessAttentionTurnFailed: ("ターンが失敗しました", "Turn failed"),
     .harnessAttentionInquiryCount: ("%lld 件", "%lld"),
     .quitConfirmHarnessTitle: (
       "実行中のハーネス会話があります",
