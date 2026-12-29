@@ -1,7 +1,7 @@
 ---
 title: コマンド補完
 description: zsh の zle フックが control.sock 経由で編集バッファを送り、JavaScriptCore 埋め込みの spec エンジンが候補を算出、カーソル位置のドロップダウンから $BUFFER を直接書き換える
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # コマンド補完
@@ -99,6 +99,6 @@ shim `.zshenv` は全 zsh 起動で読まれ、次の順で働く。
 - precmd 段で bind・keymap 切替をするプラグイン（zsh-vi-mode の既定 lazy init 等）には `^I` / `^M` を奪われる。Orbe のフックはユーザの `.zshrc` が積む precmd より先に走るため（zsh-vi-mode は `ZVM_INIT_MODE=sourcing` で回避できる）。ユーザ設定が `precmd_functions` を代入で丸ごと潰す場合も widget は入らない。
 - 同梱 spec は curated subset のみ（上流 600+ の全網羅・ユーザ提供 spec・上流 spec の自家 fork 運用は無い。`claude`/`codex`/`agy` の自家 spec は上流に無いコマンドの新規 spec であり fork ではない）。自家 spec が載せるのは、元にした版の root の `--help` に載るサブコマンドとオプションの、`--help` の先頭に出る正式な名前（オプションは短い名前も）で、別名は載せない——何も打っていないとき、エンジンは項目の名前のうち一番長いものを出すので、別名を載せると正式でない名前が出る。サブコマンドの中のサブコマンドとオプション・値の候補は持たない——`--help` に載るかどうかで決めるので、版が上がったときの直し方が 1 つに決まる。
 - generator のシェル実行は vendored curated spec のみが起点＝信頼境界内。任意のユーザ spec は受けない。
-- `swift run`（バンドル無し）では ZDOTDIR 未設定＝素の zsh 起動・engine 未ロードで候補非表示（クラッシュしない）。
+- 同梱物が無いとき（`.app` の外で動くテスト）は、シムが無ければ ZDOTDIR を設定せず、エンジンが無ければ候補を出さない。
 
 バンドルの再生成一式は `vendor/completion-engine/`（npm/esbuild・trim/改変した runtime・curated spec・上流 SHA pin）、由来表記はリポジトリ root の `NOTICE`。

@@ -10,7 +10,7 @@ updated: 2026-12-29
 
 ## トランスポート
 
-Unix domain socket `control.sock`（workspaces.json と並置・パーミッション 0600）。置き場は `StateDir` が一元解決し、`ORBE_STATE_DIR`（非空）設定時はその dir 直下（検証用の隔離インスタンス。[persistence](../platform/persistence.md) と同じ解決）。プロトコルは改行区切り JSON-RPC 2.0。プロセスに 1 つで、起動時に[動いている端末とタブの照合](../platform/persistence.md#動いている端末との照合)が済み、つなぎ直した端末が追いつくと待ち受けを始め（追いつかない端末があっても、一覧が届いてから 10 秒で始める）、終了で socket を unlink する。先に始めると、シェルが動いているタブが見つからないことや、エージェントの状態が古いことがあるため。10 秒を過ぎても追いつかない端末では、追いつくまで、`list_tabs` と `resume_agent` が見るエージェントの状態は古いことがある。accept/受信/行分割/応答/イベント配信/timeout は専用シリアルキュー 1 本上で直列実行し、domain 操作は main へ hop する（libghostty surface API と AppKit は main 規律）。AF_UNIX の sun_path 長上限を超えるパスでは無効化される。
+Unix domain socket `control.sock`（workspaces.json と並置・パーミッション 0600）。置き場は `StateDir` が一元解決し、`ORBE_STATE_DIR`（非空）設定時はその dir 直下（検証用の隔離インスタンス。[persistence](../platform/persistence.md) と同じ解決）。プロトコルは改行区切り JSON-RPC 2.0。プロセスに 1 つで、起動時に[動いている端末とタブの照合](../platform/persistence.md#動いている端末との照合)が済み、つなぎ直した端末が追いつくと待ち受けを始め、終了で socket を unlink する。追いつかない端末があるときと、端末ホストを使えないときの始め方も、そこが持つ。先に始めると、シェルが動いているタブが見つからないことや、エージェントの状態が古いことがあるため。追いつかないまま始めた端末では、追いつくまで、`list_tabs` と `resume_agent` が見るエージェントの状態は古いことがある。accept/受信/行分割/応答/イベント配信/timeout は専用シリアルキュー 1 本上で直列実行し、domain 操作は main へ hop する（libghostty surface API と AppKit は main 規律）。AF_UNIX の sun_path 長上限を超えるパスでは無効化される。
 
 接続 fd は accept 後に非ブロッキング化し、I/O がキューをブロックしない——詰まった 1 接続が accept・他接続・event 配信・timeout を巻き添えにしないため。送信は per-connection 出力バッファ経由で、書込不可は書込可能まで待機・EINTR はリトライ・EPIPE 等は切断。出力滞留が 8 MiB を超えた接続と、改行が来ないまま受信の 1 行が 8 MiB を超えた接続は切断する（メモリ枯渇防止）。受信の上限を送信に揃えるのは、大きな応答で受け取った内容を、そのまま要求に入れて送り返せるようにするため。
 
@@ -37,7 +37,7 @@ Unix domain socket `control.sock`（workspaces.json と並置・パーミッシ�
 
 `cwd` と `rootPath` は絶対パスだけを受ける。相対パス・`~` 始まり・空・制御文字を含む文字列は、型の違う値と同じ段階で拒否する（`-32602 invalid <鍵>: must be an absolute path`）。要求には呼び出し元の cwd が載らず、相対パスを受けると指定と違う場所でタブが開くため。相対パスと `~` は送る側が絶対パスへ直す（`orb` の規則は [cli](cli.md#共通)）。
 
-`cwd` と `rootPath` は、実在するフォルダを指さなければならない（シンボリックリンクは辿った先で見る）。型と字句を確かめた後、宛先の workspace を探す前に実在を確かめ、実在しないパスか、ファイルを指すパスなら `-32602 invalid <鍵>: not an existing directory: <パス>` で拒否して、何も変えない。libghostty は、渡された作業フォルダを開けなくても失敗せず、別の場所で端末を起動する。確かめずに渡すと、呼び出し側が気付けないまま、指定と違うフォルダでタブやエージェントが動く。`resume_agent` は、その会話が既に開いていて `cwd` を使わない場合も拒否する。渡した値の正しさが、会話が開いているかどうかで変わらないようにするため。確かめるのは渡された値の実在だけで、省略したときに使うフォルダは確かめない。開く権限の無いフォルダを渡した要求は成功し、端末は別の場所で起動する。
+`cwd` と `rootPath` は、実在するフォルダを指さなければならない（シンボリックリンクは辿った先で見る）。型と字句を確かめた後、宛先の workspace を探す前に実在を確かめ、実在しないパスか、ファイルを指すパスなら `-32602 invalid <鍵>: not an existing directory: <パス>` で拒否して、何も変えない。[端末ホスト](../terminal/host.md)は、渡された作業フォルダに移れなくても失敗せず、別の場所でシェルを起動する。確かめずに渡すと、呼び出し側が気付けないまま、指定と違うフォルダでタブやエージェントが動く。`resume_agent` は、その会話が既に開いていて `cwd` を使わない場合も拒否する。渡した値の正しさが、会話が開いているかどうかで変わらないようにするため。確かめるのは渡された値の実在だけで、省略したときに使うフォルダは確かめない。開く権限の無いフォルダを渡した要求は成功し、端末は別の場所で起動する。
 
 ### ジョブからの要求
 
@@ -225,7 +225,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 - get_tab_text / send_text / send_key は **mount 済み（surface 生存）のタブと、動いている端末に[つなぎ直した](../platform/persistence.md#動いている端末との照合)タブにのみ作用**する。そのタブが見えていることは条件ではなく、つなぎ直したタブは、まだ 1 度も開いていなくてもよい。どちらでもないタブは get_tab_text が空・send 系は no-op。シェルが起動する前か、つなぎ直した端末の画面が戻る前に送った入力は、待たせて、起動したか画面が戻った後に届ける。端末が[入力を受けない状態](../terminal/core.md#端末の状態)のとき、シェルを失ってからタブが[開き直る](../terminal/core.md#端末ホストが終わったとき)まで、シェルが終わった後は、send 系は no-op。
 - **制御 API がタブを作るとき（`spawn` / `spawn_agent` / `resume_agent`）は、対象が背景 workspace でもその場で surface を起こす**——前面化はせず、実サイズで起こす。作れと言われた 1 枚をすぐ駆動できないと、返した tabId が「読めず届かない ID」になるため。前面化したいときは `focus_tab` / `activate_workspace` が明示的に担う。
 - `select: false` の `spawn` が開くタブも同じくその場で surface を起こすが、**前面の workspace でも選ばない**（隠れタブとして起こす）——人が見ているタブを、裏の検証などで奪わないため（[workspace](../platform/workspace.md)）。
-- 背景workspaceで明示的に作成したタブは、その1枚だけをactivatedにするため、owner workspaceのcomputedな `activated` もtrueになる。ただし `activeWorkspace`・表示タブ・focus・MRUは変えず、同じworkspaceの休眠タブは休眠のまま残る。作成したタブの状態報告はAttention一覧・メニューバーのピル・通知音へ即時に出る一方、未activatedタブへ直接注入された報告は注意喚起とlive集計へ出さない。`wait_for_event` は表示集合に関係なくイベント自体を扱う。
+- 背景workspaceで明示的に作成したタブは、その1枚だけをactivatedにするため、owner workspaceのcomputedな `activated` もtrueになる。ただし `activeWorkspace`・表示タブ・focus・MRUは変えず、同じworkspaceの休眠タブは休眠のまま残る。作成したタブの状態報告はAttention一覧・メニューバーのピル・通知音へ即時に出る。`wait_for_event` は表示集合に関係なくイベント自体を扱う。
 - 既存タブの mount は workspace 単位の keep-alive 遅延（[workspace](../platform/workspace.md)）。永続復元直後はアクティブ workspace の選択中タブが即時 mount（ハーネスタブは会話 DB へ再結合）され、隠れ**端末**タブが順次 mount される（隠れハーネスタブは選択まで休眠を維持）。背景 workspace のタブは、動いている端末につなぎ直したものを除いて、ID を持つが休眠のままで、`activate_workspace` で前面化すれば選択中タブと隠れ端末タブが起きる。復元で休眠 workspace のシェルを一斉に起こさないための遅延であり、明示的に 1 枚作れという要求には及ばない。
 - 待てるのはイベント（上記 4 種）だけで、**生の PTY 出力は待てない**（エージェントの応答待ちは `prompt_agent`、シェルのコマンド完了待ちは get_tab_text ポーリングで代替する）。
 
