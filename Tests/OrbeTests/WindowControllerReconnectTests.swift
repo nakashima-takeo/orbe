@@ -136,8 +136,9 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     host.send(
       HostMessage.attached.frames
         + HostMessage.reports([.hook(unsafe.bytes), .hook(waiting.bytes)]).frames
-        + HostMessage.reports([.hook(unsafe.bytes)]).frames)
-    pumpMain(until: { requests.get().count { $0 == .reportsApplied } == 2 }, "1 通ごとに答える")
+        + HostMessage.reports([.hook(unsafe.bytes)]).frames
+        + [Frame(kind: 146, payload: Array(#"{"reports":[{"later":{}}]}"#.utf8))])
+    pumpMain(until: { requests.get().count { $0 == .reportsApplied } == 3 }, "1 通ごとに答える")
 
     XCTAssertEqual(
       wc.controlResolveTab(7)?.terminalBody?.agentSlot,
@@ -153,7 +154,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
       default: nil
       }
     }
-    XCTAssertEqual(order, ["working", "waiting", "applied", "applied"])
+    XCTAssertEqual(order, ["working", "waiting", "applied", "applied", "applied"])
     host.send(HostMessage.exited(ShellExit(status: .code(0), runtime: .zero)).frames)
     pumpMain(until: { wc.controlResolveTab(7) == nil }, "後片付け: タブが閉じる")
   }
