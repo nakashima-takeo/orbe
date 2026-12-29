@@ -207,9 +207,15 @@ final class TerminalTabBody {
     // agentSlot を変えると、端末ホストに預ける。その後に落ちると、もう一度届いた報告では同一性が変わらず、記録が欠ける。
     for (transition, date) in transitions { onIdentityTransition?(transition, date) }
     agentSlot = slot
-    if hasChangedState, let state = slot.report?.state, state == "waiting" || state == "done" {
-      onAgentNeedsAttention?()
-    }
+    if hasChangedState { requestAttentionIfNeeded() }
+  }
+
+  func applyProgramStatus(_ status: ProgramStatus, now: Date = Date()) {
+    if agentSlot.apply(status, at: now) { requestAttentionIfNeeded() }
+  }
+
+  private func requestAttentionIfNeeded() {
+    if agentState == "waiting" || agentState == "done" { onAgentNeedsAttention?() }
   }
 
   func recordDetached(origin: TabCloseOrigin) {
@@ -218,10 +224,22 @@ final class TerminalTabBody {
       .closed(identity, origin: origin.sessionLogOrigin, reason: nil), Date())
   }
 
-  func settleReport(toIdleWhere shouldSettle: (String) -> Bool) {
-    guard case .live(let session, .some(var report)) = agentSlot, shouldSettle(report.state)
-    else { return }
-    report.state = "idle"
+  func consumeDoneState() {
+    guard agentState == "done" else { return }
+    updateReport { $0.state = "idle" }
+  }
+
+  func resetAgentState() {
+    guard let agentState, AgentRollup.priorityOrder.contains(agentState) else { return }
+    updateReport {
+      $0.state = "idle"
+      $0.notifiedWait = .none
+    }
+  }
+
+  private func updateReport(_ update: (inout AgentReport) -> Void) {
+    guard case .live(let session, .some(var report)) = agentSlot else { return }
+    update(&report)
     agentSlot = .live(session: session, report: report)
   }
 

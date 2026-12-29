@@ -45,7 +45,20 @@ extension WorkspaceCreateCard {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Space.span)
         .padding(.bottom, Theme.Space.beat)
+        .id(WorkspaceCreateBodyAnchor.cloneError)
     }
+  }
+
+  var cloneWaiting: some View {
+    HStack(spacing: Theme.Space.beat) {
+      ProgressView().controlSize(.small)
+      Text(l10n.string(.wsCloning))
+        .font(Font.theme.label)
+        .foregroundStyle(Color.theme.textMuted)
+      Spacer(minLength: 0)
+    }
+    .padding(.horizontal, Theme.Space.span)
+    .padding(.vertical, Theme.Space.bar)
   }
 
   @ViewBuilder var cloneGuide: some View {
@@ -65,27 +78,42 @@ extension WorkspaceCreateCard {
 
 struct WorkspaceCreateCloneForm: View {
   @Bindable var model: WorkspaceCreateModel
+  let onRestoreURL: () -> Void
+  let onEdit: (WorkspaceCreateBodyAnchor) -> Void
   @Environment(\.localization) private var l10n
   private enum Field { case url, dir, name }
   @FocusState private var focus: Field?
   @State private var placement = FocusPlacement<Field>(order: [.url, .dir, .name])
+  @State private var restoringURL = true
 
   var body: some View {
-    Group {
-      if model.isCloning {
-        waiting
-      } else {
-        form
+    VStack(alignment: .leading, spacing: Theme.Space.bar) {
+      urlSection.id(WorkspaceCreateBodyAnchor.cloneURL)
+      destSection.id(WorkspaceCreateBodyAnchor.cloneDest)
+    }
+    .padding(.horizontal, Theme.Space.span)
+    .padding(.vertical, Theme.Space.bar)
+    .onChange(of: model.focusToken, initial: true) {
+      DispatchQueue.main.async {
+        let alreadyFocused = focus == .url
+        if !alreadyFocused { restoringURL = true }
+        placement.place(.url, focus: $focus, caretAtEnd: caretAtEnd)
+        if alreadyFocused { onRestoreURL() }
       }
     }
-    .onChange(of: model.focusToken, initial: true) {
-      DispatchQueue.main.async { place(.url) }
+    .onChange(of: focus) {
+      placement.focusDidChange(to: focus, caretAtEnd: caretAtEnd)
+      switch focus {
+      case .url where restoringURL: onRestoreURL()
+      case .url: onEdit(.cloneURL)
+      case .dir, .name: onEdit(.cloneDest)
+      case nil: return
+      }
+      restoringURL = false
     }
-    .onChange(of: focus) { placement.focusDidChange(to: focus, caretAtEnd: caretAtEnd) }
-  }
-
-  private func place(_ field: Field) {
-    placement.place(field, focus: $focus, caretAtEnd: caretAtEnd)
+    .onChange(of: model.cloneURL) { onEdit(.cloneURL) }
+    .onChange(of: model.cloneDir) { onEdit(.cloneDest) }
+    .onChange(of: model.name) { onEdit(.cloneDest) }
   }
 
   private func cycleFocus(forward: Bool) -> KeyPress.Result {
@@ -99,15 +127,6 @@ struct WorkspaceCreateCloneForm: View {
     case .dir: model.cloneDir
     case .name: nil
     }
-  }
-
-  private var form: some View {
-    VStack(alignment: .leading, spacing: Theme.Space.bar) {
-      urlSection
-      destSection
-    }
-    .padding(.horizontal, Theme.Space.span)
-    .padding(.vertical, Theme.Space.bar)
   }
 
   private var urlSection: some View {
@@ -189,18 +208,6 @@ struct WorkspaceCreateCloneForm: View {
           .onSubmit { model.submit() }
       }
     }
-  }
-
-  private var waiting: some View {
-    HStack(spacing: Theme.Space.beat) {
-      ProgressView().controlSize(.small)
-      Text(l10n.string(.wsCloning))
-        .font(Font.theme.label)
-        .foregroundStyle(Color.theme.textMuted)
-      Spacer(minLength: 0)
-    }
-    .padding(.horizontal, Theme.Space.span)
-    .padding(.vertical, Theme.Space.bar)
   }
 
   private func dismiss() {
