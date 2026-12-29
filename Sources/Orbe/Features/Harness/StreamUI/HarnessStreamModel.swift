@@ -196,7 +196,7 @@ final class HarnessStreamModel {
     var state = sessionStates[sid] ?? HarnessSessionViewState()
     let current = state.expandedOverrides[logId] ?? expandAllLogs
     if current, sid == activeDisplayedSessionId {
-      evacuateOtherInStream()
+      evacuateOtherInStream(removing: .expanded(logId))
     }
     let expanding = !current
     state.expandedOverrides[logId] = expanding
@@ -215,7 +215,7 @@ final class HarnessStreamModel {
     guard screenMode.isStream else { return }
     boundBody?.hostView.clearHoveredLink()
     if expandAllLogs {
-      evacuateOtherInStream()
+      evacuateOtherInStream(removing: .allExpanded)
     }
     expandAllLogs.toggle()
     for sid in sessionStates.keys {
@@ -247,7 +247,7 @@ final class HarnessStreamModel {
 
   private func applyDisplayedSessionSwitch(to normalized: String?) {
     boundBody?.hostView.clearHoveredLink()
-    evacuateOtherInStream()
+    evacuateOtherInStream(removing: .entireStream)
     let previousId = activeDisplayedSessionId
     scrollTracker(for: previousId).scrollLatch?.beginIntent(.streamReset)
     sessionStates[previousId]?.scrollRequest = nil
@@ -264,8 +264,9 @@ final class HarnessStreamModel {
     search.sessionDidSwitch()
   }
 
-  func evacuateOtherInStream() {
+  func evacuateOtherInStream(removing removal: HarnessStreamFocusRemoval) {
     focusCoordinator.evacuateOtherInStream(
+      removing: removal,
       in: boundBody?.hostView,
       canCompose: canCompose,
       hasDockPrompt: hasDockPrompt,
