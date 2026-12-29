@@ -193,18 +193,18 @@ final class TerminalScreen {
     set(GHOSTTY_TERMINAL_OPT_PWD_CHANGED, toFunction: workingDirectory)
   }
 
-  private var workingDirectory: [UInt8] {
+  private var workingDirectory: [UInt8]? {
     WorkingDirectoryURL.path(of: bytes(GHOSTTY_TERMINAL_DATA_PWD))
   }
 
   private func titleChanged() {
     let shown = title.report(
-      title: bytes(GHOSTTY_TERMINAL_DATA_TITLE), workingDirectory: workingDirectory)
+      title: bytes(GHOSTTY_TERMINAL_DATA_TITLE), workingDirectory: workingDirectory ?? [])
     if let shown { onEvent?(.title(shown)) }
   }
 
   private func workingDirectoryChanged() {
-    let path = workingDirectory
+    guard let path = workingDirectory else { return }
     onEvent?(.workingDirectory(String(repairing: path)))
     if let shown = title.report(workingDirectory: path) { onEvent?(.title(shown)) }
   }
