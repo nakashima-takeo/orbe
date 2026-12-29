@@ -2,10 +2,6 @@ import Foundation
 import OrbeTerminalCore
 import OrbeTerminalWire
 
-protocol TerminalReceiver: AnyObject, Sendable {
-  func receive(_ update: HostedTerminal.Update)
-}
-
 public final class HostedTerminal: @unchecked Sendable {
   public enum Event: Equatable, Sendable {
     case title(String)
@@ -13,15 +9,6 @@ public final class HostedTerminal: @unchecked Sendable {
     case passwordInput(Bool)
     case atPrompt(Bool)
     case exited(ShellExit)
-  }
-
-  enum Update: Sendable {
-    case state(TerminalState)
-    case screen(TerminalState, ScreenEncoding, [UInt8])
-    case output([UInt8])
-    case event(Event)
-    case reports([Data])
-    case replaced
   }
 
   private static let passwordCheckInterval = DispatchTimeInterval.milliseconds(200)
@@ -36,6 +23,7 @@ public final class HostedTerminal: @unchecked Sendable {
   private var state: TerminalState
   private var kept: Data?
   private var reports: UnappliedReports
+  private var hasUnsentReports = false
   private var exit: ShellExit?
   private var receiver: (any TerminalReceiver)?
   private var requestedEncoding: ScreenEncoding?
@@ -150,7 +138,7 @@ public final class HostedTerminal: @unchecked Sendable {
     queue.async { [self] in
       guard process.isRunning, !isClearFromOtherShell(header) else { return }
       reports.append(report)
-      deliverReports()
+      deliverNextReport()
     }
   }
 
@@ -158,12 +146,19 @@ public final class HostedTerminal: @unchecked Sendable {
     perform(for: receiver) { [self] in reports.removeOldestDelivery() }
   }
 
+  func reportsSent(by receiver: any TerminalReceiver) {
+    perform(for: receiver) { [self] in
+      hasUnsentReports = false
+      deliverNextReport()
+    }
+  }
+
   func attach(_ receiver: any TerminalReceiver) {
     queue.async { [self] in
       self.receiver?.receive(.replaced)
       startSending(to: receiver)
       // 画面側は、状態が届いた時点で、残っていた報告をすべて受け取ったとみなす。
-      deliverReports()
+      send(reports.deliver())
       receiver.receive(.state(state))
       if let exit { receiver.receive(.event(.exited(exit))) }
     }
@@ -205,15 +200,21 @@ public final class HostedTerminal: @unchecked Sendable {
     awaitsScreenShown = false
     self.receiver = receiver
     reports.forgetDeliveries()
+    hasUnsentReports = false
     screen.onOutput = nil
     requestedEncoding = nil
     changeVisibility(false)
   }
 
-  private func deliverReports() {
-    guard let receiver else { return }
-    let undelivered = reports.deliver()
-    if !undelivered.isEmpty { receiver.receive(.reports(undelivered)) }
+  // 画面側が受け取れない間に続けて届いても、送信待ちに積まない。
+  private func deliverNextReport() {
+    if receiver != nil, !hasUnsentReports { send(reports.deliver(upTo: 1)) }
+  }
+
+  private func send(_ reports: [Data]) {
+    guard !reports.isEmpty else { return }
+    hasUnsentReports = true
+    receiver?.receive(.reports(reports))
   }
 
   // 前のシェルから遅れて届くと、再開した会話の ID を消す。ほかの状態は、シェルが替わっても動き続けるプログラムも報告する。
@@ -333,6 +334,7 @@ public final class HostedTerminal: @unchecked Sendable {
 
   private func finish(_ exit: ShellExit) {
     self.exit = exit
+    send(reports.deliver())
     reports = UnappliedReports()
     stopCheckingPassword()
     sendRequestedScreen()

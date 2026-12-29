@@ -40,6 +40,23 @@ extension HostConnectionTests {
     XCTAssertEqual(try screen(of: id, on: host).reports, [[last]], "答えた 1 通の分だけが消える")
   }
 
+  func testReportsForAScreenThatDoesNotReadAreKeptOnlyUpToTheLimit() throws {
+    let host = try startTerminalHost()
+    let id = host.newID()
+    let screen = try screen(of: id, on: host, launching: .echo)
+    let reports = try (0..<8).map { index in
+      try report("working", to: id) + Data(repeating: 0x20, count: 900 * 1024 + index)
+    }
+
+    screen.stopReading()
+    for report in reports { try HostReporter.send(report, to: host.reportSocket) }
+    screen.startReading()
+    pumpMain(until: { screen.reports.last?.last == reports.last }, "最後の報告が届く")
+
+    XCTAssertLessThan(
+      screen.reports.joined().count, reports.count, "上限を超えた古い報告まで、送信待ちに残した")
+  }
+
   func testReportsAreReadOneAtATimeInTheOrderTheirSendersConnected() throws {
     let host = try startTerminalHost()
     let id = host.newID()

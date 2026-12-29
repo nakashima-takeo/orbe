@@ -154,7 +154,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
       awaitsTerminal = false
       hasScreen = true
       unsent.append(
-        HostMessage.state(state).frames + Self.frames(of: bytes, as: encoding), isBacklog: false)
+        HostMessage.state(state).frames + Self.frames(of: bytes, as: encoding), as: .reply)
     case .output(let bytes): append(.output(bytes))
     case .event(.title(let title)): append(.title(title))
     case .event(.workingDirectory(let path)): append(.workingDirectory(path))
@@ -162,7 +162,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
     case .event(.atPrompt(let isAtPrompt)): append(.atPrompt(isAtPrompt))
     case .event(.exited(let exit)): self.exit = exit
     case .reports(let reports):
-      unsent.append(HostMessage.reports(reports).frames, isBacklog: false)
+      unsent.append(HostMessage.reports(reports).frames, as: .reports)
     case .replaced: connection.close()
     }
     sendNext()
@@ -182,13 +182,13 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   }
 
   private func reply(_ messages: [HostMessage]) {
-    unsent.append(messages.flatMap(\.frames), isBacklog: false)
+    unsent.append(messages.flatMap(\.frames), as: .reply)
     sendNext()
   }
 
   private func append(_ message: HostMessage) {
     guard !isLagging else { return }
-    unsent.append(message.frames, isBacklog: true)
+    unsent.append(message.frames, as: .backlog)
     if unsent.backlogSize > Self.backlogLimit {
       unsent.dropBacklog()
       isLagging = true
@@ -197,8 +197,9 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
 
   private func sendNext() {
     guard !isSending else { return }
-    if let frame = unsent.popFirst() {
-      send([frame])
+    if let next = unsent.popFirst() {
+      send([next.frame])
+      if next.content == .reports { terminal?.reportsSent(by: self) }
     } else if awaitsTerminal {
       return
     } else if isLagging {
@@ -227,11 +228,17 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
 }
 
 struct FrameQueue {
-  private struct Element {
-    let frame: Frame
-    let isBacklog: Bool
+  enum Content {
+    case reply, backlog, reports
+  }
 
-    var backlogSize: Int { isBacklog ? frame.payload.count + FrameQueue.frameOverhead : 0 }
+  struct Element {
+    let frame: Frame
+    let content: Content
+
+    var backlogSize: Int {
+      content == .backlog ? frame.payload.count + FrameQueue.frameOverhead : 0
+    }
   }
 
   // 中身の短い出力ばかりが溜まると、配列の管理に使うメモリのほうが中身より大きくなる。
@@ -241,25 +248,25 @@ struct FrameQueue {
   private var appended: [Element] = []
   private(set) var backlogSize = 0
 
-  mutating func append(_ frames: [Frame], isBacklog: Bool) {
-    let elements = frames.map { Element(frame: $0, isBacklog: isBacklog) }
+  mutating func append(_ frames: [Frame], as content: Content) {
+    let elements = frames.map { Element(frame: $0, content: content) }
     appended += elements
     backlogSize += elements.reduce(0) { $0 + $1.backlogSize }
   }
 
-  mutating func popFirst() -> Frame? {
+  mutating func popFirst() -> Element? {
     if next.isEmpty {
       next = appended.reversed()
       appended = []
     }
     guard let element = next.popLast() else { return nil }
     backlogSize -= element.backlogSize
-    return element.frame
+    return element
   }
 
   mutating func dropBacklog() {
-    next.removeAll(where: \.isBacklog)
-    appended.removeAll(where: \.isBacklog)
+    next.removeAll { $0.content == .backlog }
+    appended.removeAll { $0.content == .backlog }
     backlogSize = 0
   }
 }

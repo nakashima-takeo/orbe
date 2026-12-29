@@ -20,11 +20,12 @@ struct UnappliedReports {
     while size > Self.sizeLimit { removeFirst(1) }
   }
 
-  mutating func deliver() -> [Data] {
+  mutating func deliver(upTo limit: Int = .max) -> [Data] {
     let deliveredCount = max(0, (deliveryEnds.last ?? removedCount) - removedCount)
-    guard deliveredCount < all.count else { return [] }
-    deliveryEnds.append(removedCount + all.count)
-    return Array(all.dropFirst(deliveredCount))
+    let undelivered = all.dropFirst(deliveredCount).prefix(limit)
+    guard !undelivered.isEmpty else { return [] }
+    deliveryEnds.append(removedCount + undelivered.endIndex)
+    return Array(undelivered)
   }
 
   mutating func removeOldestDelivery() {
