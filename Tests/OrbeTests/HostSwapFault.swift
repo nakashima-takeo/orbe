@@ -54,7 +54,7 @@ struct HostSwapFault {
         stay();
       }
       my $hash;
-      if (open my $saved, "<", $executable) { $hash = <$saved> }
+      if ($fault ne "unnamed" && open my $saved, "<", $executable) { $hash = <$saved> }
       my $greeting = encode_json({ghosttyCommit => $commit, executable => $hash});
       syswrite $peer, pack("CV", 129, length $greeting) . $greeting;
       if ($fault eq "greeted") { sleep 0.1 } else { sysread $peer, my $end, 1 }

@@ -134,6 +134,7 @@ final class HostSwapTests: OrbeTestCase {
         "書き込み側を受け継いだ孫を残して終わる", commit, "orphan",
         tried: [["1": "snapshot", "2": "snapshot"]]),
       HostSwapFault("署名を読めないのに起動された", commit, "silent", isSigned: false, tried: []),
+      HostSwapFault("中身を表す値を名乗らない", commit, "unnamed", tried: []),
       HostSwapFault(
         "ghostty のコミットが違い、引き継ぎを読めない", "other", "handover", tried: [["1": "vt", "2": "vt"]]),
     ]
@@ -151,6 +152,10 @@ final class HostSwapTests: OrbeTestCase {
     staying.waitForText("got typed")
     XCTAssertEqual(staying.unsupportedKinds, [Self.swapKind], "端末に結び付いた接続からの要求")
     let shown = try show(Self.counted)
+    let report = Data(#"{"terminal":\#(Self.counted.rawValue),"state":"waiting"}"#.utf8)
+    try HostReporter.send(report, to: scratch("report.sock").path)
+    pumpMain(
+      until: { shown.reports == [[report]] }, timeout: HostProcess.timeout, "断った後の報告が届く")
     try openGate()
     pumpMain(until: { !shown.exits.isEmpty }, timeout: HostProcess.timeout, "シェルの終了が届く")
     try expectEveryLineOnce(on: shown)
