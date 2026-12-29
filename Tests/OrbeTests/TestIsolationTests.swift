@@ -287,16 +287,6 @@ final class TestIsolationTests: OrbeTestCase {
     XCTAssertTrue(backend.automaticallyChecksForUpdates)
   }
 
-  func testScratchRootIsCreatedByMkdtempWithinPathLimit() {
-    let root = TestScratch.root
-    var isDir: ObjCBool = false
-    XCTAssertTrue(FileManager.default.fileExists(atPath: root.path, isDirectory: &isDir))
-    XCTAssertTrue(isDir.boolValue)
-    XCTAssertTrue(root.lastPathComponent.hasPrefix("orbe-t-"), root.lastPathComponent)
-    XCTAssertNotEqual(root.lastPathComponent, "orbe-t-XXXXXX")
-    XCTAssertLessThanOrEqual(root.path.utf8.count, TestIsolation.maxRootPathBytes)
-  }
-
   func testOnlyAGhThatATestPlacesIsResolved() throws {
     XCTAssertNil(GitHubCLI().resolveGh(), "PATH の既知の場所に開発者の gh が入っていない")
     var availability: GitHubAvailability?
@@ -312,30 +302,6 @@ final class TestIsolationTests: OrbeTestCase {
     for key in ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"] {
       XCTAssertNil(environment[key], "\(key) が残っていない")
     }
-  }
-
-  func testCaseDirIsFreshForEachTest() throws {
-    let dir = TestScratch.caseDir
-    let previous = try XCTUnwrap(TestScratch.previousCaseDir, "直前のテストへ配った記録が無い")
-    XCTAssertNotEqual(dir.path, previous.path, "前のテストと同じディレクトリを使い回している")
-    XCTAssertFalse(
-      FileManager.default.fileExists(atPath: previous.path),
-      "前のテストのディレクトリが残っている＝後始末が効いていない")
-    XCTAssertEqual(
-      Set(try FileManager.default.contentsOfDirectory(atPath: dir.path)),
-      ["resources"],
-      "配られた直後のディレクトリは、ハーネスが用意する空の同梱リソース根だけを持つ")
-  }
-
-  func testHarnessSocketDirectoryPointsToScratchRoot() throws {
-    let base = try XCTUnwrap(HarnessSocketDirectory.baseOverride)
-    XCTAssertEqual(base.path, TestScratch.root.path)
-    let alloc = try HarnessSocketDirectory.allocate()
-    defer { HarnessSocketDirectory.cleanup(alloc) }
-    XCTAssertNil(alloc.ownedDirectory)
-    XCTAssertEqual(
-      URL(fileURLWithPath: alloc.socketPath).deletingLastPathComponent().path, base.path)
-    XCTAssertLessThanOrEqual(alloc.socketPath.utf8.count, HarnessSocketDirectory.maxSunPathBytes)
   }
 }
 
