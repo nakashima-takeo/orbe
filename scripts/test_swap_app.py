@@ -388,6 +388,19 @@ class SwapTests(unittest.TestCase):
         self.assertEqual(first.returncode, 0, output)
         self.assert_replaced()
 
+    def test_next_run_can_start_as_soon_as_success_is_reported(self) -> None:
+        # ログを開いたままのプロセスを残し、入れ替えの側が終わるだけではロックが外れないようにする。
+        keeps_log_open = ["/bin/sh", "-c", 'sleep 5 & exec "$0" "$1"', str(self.state_dir / "open")]
+        first = self.start(OPEN=keeps_log_open)
+        output = self.finish(first)
+        self.assertEqual(first.returncode, 0, output)
+
+        second = self.start()
+
+        output = self.finish(second)
+        self.assertEqual(second.returncode, 0, output)
+        self.assertEqual(self.opened_versions(), ["new", "new"])
+
     def test_new_app_is_copied_before_detaching(self) -> None:
         caller = self.state_dir / "copied-by"
         tools = self.state_dir / "tools"
