@@ -129,14 +129,14 @@ extension AgentReport.NotifiedWait {
   private static let crossingWindow: TimeInterval = 5
 
   fileprivate func outranks(_ hookReport: AgentHookReport, at date: Date) -> Bool {
-    let isNotification =
-      hookReport.state == "waiting" && hookReport.messageSource == "notification"
-    switch self {
-    case .none: return false
-    case .waiting:
-      return isNotification || hookReport.state == "working" || hookReport.state == "done"
-    case .ended(let end):
-      return isNotification && date.timeIntervalSince(end) <= Self.crossingWindow
+    let isNotification = hookReport.messageSource == "notification"
+    switch (self, hookReport.state) {
+    case (.waiting, "working"), (.waiting, "done"): return true
+    case (.waiting, "waiting"): return isNotification || hookReport.message == nil
+    // CLI は、hook の報告が受け取られるのを待たずに、待ちの始まりと終わりを通知することがある。
+    case (.ended(let end), "waiting"):
+      return date <= end || isNotification && date.timeIntervalSince(end) <= Self.crossingWindow
+    default: return false
     }
   }
 }

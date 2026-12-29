@@ -96,6 +96,29 @@ extension TerminalTabTests {
       ])
   }
 
+  func testAWaitReportedBeforeANotificationButReceivedAfterItIsNotApplied() {
+    play(
+      "hook の報告が遅れて読まれ、承認待ちの通知の後に並んでも、承認の文言は消えない",
+      [
+        Step(input: Self.hook("working"), state: "working"),
+        Step(input: Self.approvalOpens, at: 2, state: "waiting", since: 2, shows: Self.approval),
+        Step(input: Self.hook("waiting"), at: 1, state: "waiting", since: 2, shows: Self.approval),
+      ])
+    for message in [nil, AgentMessage(text: Self.question, source: "tool")] {
+      play(
+        "hook の報告が遅れて読まれ、拒否の通知の後に並んでも、終わった待ちに戻らない",
+        [
+          Step(input: Self.hook("working"), state: "working"),
+          Step(input: Self.approvalOpens, at: 2, state: "waiting", since: 2, shows: Self.approval),
+          Step(input: Self.terminal(.idle), at: 3, state: "idle", since: 3),
+          Step(input: Self.hook("waiting", message: message), at: 1, state: "idle", since: 3),
+          Step(
+            input: Self.hook("waiting", message: message), at: 4, state: "waiting", since: 4,
+            shows: message?.text),
+        ])
+    }
+  }
+
   func testOnlyTheNotificationThatCrossedAnAnswerIsDiscarded() {
     let latestCrossing = 1.43
     let earliestNextWait = 6.14
