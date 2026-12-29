@@ -149,7 +149,7 @@ extension HostConnectionTests {
     return peer
   }
 
-  private func waitUntilHandled(by peer: HostPeer) {
+  func waitUntilHandled(by peer: HostPeer) {
     let answered = peer.messages.count { $0 == .textEnd }
     peer.send(.readText(scrollback: false))
     pumpMain(

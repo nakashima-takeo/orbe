@@ -77,6 +77,36 @@ final class FileImageTests: OrbeTestCase {
     }
   }
 
+  func testANamedPipeIsPassedOnAsUnreadableWithoutWaitingForItsWriter() throws {
+    let pipe = TestScratch.caseDir.appendingPathComponent("tty-graphics-protocol-pipe")
+    XCTAssertEqual(mkfifo(pipe.path, 0o600), 0)
+    let path = Data(pipe.path.utf8).base64EncodedString()
+    let screen = try SentScreen()
+    var settings = TerminalSettings.fallback
+    settings.imageTemporaryDirectory = TestScratch.caseDir.path
+    screen.screen.apply(settings)
+    for hasWriter in [false, true] {
+      let writer = hasWriter ? open(pipe.path, O_RDWR | O_CLOEXEC) : -1
+      defer { if hasWriter { close(writer) } }
+      for medium in ["f", "t"] {
+        let instruction = "\u{1b}_Ga=t,f=24,s=1,v=1,i=1,t=\(medium);\(path)\(Self.end)"
+        let processed = DispatchSemaphore(value: 0)
+
+        DispatchQueue.global().async {
+          screen.process(Array(instruction.utf8))
+          processed.signal()
+        }
+
+        let name = "t=\(medium)、書き手がいる: \(hasWriter)"
+        guard processed.wait(timeout: .now() + 20) == .success else {
+          return XCTFail("\(name): 端末が止まった")
+        }
+        XCTAssertFalse(screen.sent.contains("t=d"), name)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pipe.path), name)
+      }
+    }
+  }
+
   private func file(holding contents: Data) throws -> String {
     let file = TestScratch.caseDir.appendingPathComponent("image")
     try contents.write(to: file)

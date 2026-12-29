@@ -13,7 +13,7 @@ struct HostSwapFault {
     use JSON::PP;
     use POSIX ();
     use Socket;
-    use Time::HiRes qw(sleep time);
+    use Time::HiRes qw(sleep);
     my %arguments = @ARGV;
     my $directory = $arguments{"--state-dir"};
     my ($running) = $0 =~ m{(.*)/};
@@ -35,22 +35,9 @@ struct HostSwapFault {
     if (!$arguments{"--check"}) {
       exit 1 if $fault eq "launch";
       my $executable = "$0.hash";
-      my $alive;
       if ($fault eq "replaced") {
         rename "$running/later", $0 or die;
         $executable = "$running/later.hash";
-      }
-      if ($fault eq "replacedAfterTrial") {
-        # 試しの後始末が終わる前に置き換わるよう、消すのに 1 秒ほどかかるフォルダーにする。
-        my ($filled, $made) = (time() + 1, 0);
-        while (time() < $filled) { mkdir "$directory/" . $made++ or die }
-        pipe my $ended, $alive or die;
-        if (!fork) {
-          close $alive;
-          sysread $ended, my $end, 1;
-          rename "$running/later", $0;
-          exit;
-        }
       }
       socket my $listener, PF_UNIX, SOCK_STREAM, 0 or die;
       bind $listener, pack_sockaddr_un("$directory/host.sock") or die;
@@ -92,6 +79,7 @@ struct HostSwapFault {
       print $report "begin $terminal\n";
       print $report "end $terminal\n" if !$is_unreadable || $terminal != 1;
     }
+    if ($fault eq "replacedAfterReading") { rename "$running/later", $0 or die }
     exit($is_unreadable ? 1 : 0);
     """#
 

@@ -71,6 +71,7 @@ final class TabTerminalFake: TabTerminal {
   let acceptsInput = true
   var hasRunningShell: Bool { !launches.isEmpty || !reconnections.isEmpty }
   var isCatchingUp = false
+  var isReadable = true
   private(set) var inputs: [Input] = []
   private(set) var launches: [TerminalLaunch] = []
   private(set) var reconnections: [RunningTerminal] = []
@@ -98,7 +99,8 @@ final class TabTerminalFake: TabTerminal {
   func press(_ key: SurfaceKeyInput) { inputs.append(.key(key)) }
 
   func readText(scrollback: Bool, completion: @escaping (String?) -> Void) {
-    DispatchQueue.main.async { completion(scrollback ? Self.wholeText : Self.visibleText) }
+    let text = isReadable ? (scrollback ? Self.wholeText : Self.visibleText) : nil
+    DispatchQueue.main.async { completion(text) }
   }
 
   func makeSurface(in view: SurfaceView) -> GhosttySurface? {

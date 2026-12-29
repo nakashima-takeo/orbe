@@ -7,6 +7,10 @@ import XCTest
 @testable import Orbe
 
 extension HarnessTerminationAndCloseGateTests {
+  func testTheUpdaterIsFoundInTheSparkleThatIsBuiltIn() {
+    XCTAssertEqual(UpdateQuitEvent.updater, "org.sparkle-project.Sparkle.Updater")
+  }
+
   func testQuittingForAnUpdateLeavesTheTerminalsWithoutConfirmation() throws {
     let terminals = TabTerminalsFake()
     terminals.needsConfirmQuit = true
@@ -31,6 +35,28 @@ extension HarnessTerminationAndCloseGateTests {
     pumpMain(until: { !replies.isEmpty }, "終了が確定する")
     XCTAssertEqual(ends, ["leave"])
     XCTAssertEqual(decisions, [true])
+  }
+
+  func testTheAnswerToAQuitForAnUpdateArrivesBeforeTheControlServerStops() throws {
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
+      terminals: TabTerminalsFake())
+    defer { wc.finalizeHarnessForTermination() }
+    let delegate = AppDelegate.failingOnConfirmation()
+    delegate.windowController = wc
+    delegate.terminateApp = { [unowned delegate] in
+      _ = delegate.applicationShouldTerminate(NSApp)
+    }
+    delegate.replyToShouldTerminate = { _ in }
+    let wire = ControlWire(target: FakeControlTarget())
+    defer { wire.teardown() }
+    ControlServer.shared.onQuitForUpdate = { delegate.quitForUpdate(onDecision: $0) }
+
+    let response = wire.request(id: 1, method: "quit_for_update")
+
+    XCTAssertEqual((response?["result"] as? [String: Any])?["accepted"] as? Bool, true)
+    wire.waitForDisconnect()
+    pumpMain(until: { delegate.terminationState == .readyToTerminate }, "終了が確定する")
   }
 
   func testWorkWaitingForTheTabsDoesNotBeginWhenTheyAreLeftForAnUpdate() throws {

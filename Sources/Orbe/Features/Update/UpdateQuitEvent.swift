@@ -3,7 +3,7 @@ import Sparkle
 
 enum UpdateQuitEvent {
   // Sparkle は、別のプロセスの Updater.app から終了を頼む。
-  private static let updater = Bundle(
+  static let updater = Bundle(
     url: Bundle(for: SPUUpdater.self).bundleURL.appendingPathComponent(
       "Updater.app", isDirectory: true))?.bundleIdentifier
 

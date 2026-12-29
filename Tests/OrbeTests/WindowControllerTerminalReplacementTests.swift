@@ -85,6 +85,10 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
       (visible?["result"] as? [String: Any])?["text"] as? String, TabTerminalFake.visibleText)
     XCTAssertEqual(
       (whole?["result"] as? [String: Any])?["text"] as? String, TabTerminalFake.wholeText)
+
+    try XCTUnwrap(terminals.last).isReadable = false
+    let unread = wire.request(id: 3, method: "get_tab_text", params: ["tabId": tab])
+    XCTAssertEqual((unread?["error"] as? [String: Any])?["code"] as? Int, -32000, "読めない間の答え")
   }
 
   func testATerminalAskingToCloseClosesItsTabAsAProcessEndAndEndsAfterLeavingTheWindow() throws {

@@ -127,6 +127,30 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     _ = try HarnessTestSupport.awaitResult { await listing.result }
   }
 
+  func testReopeningAnUnresponsiveHostStopsItAndLosesOnlyTheRunningShells() throws {
+    let host = try fakeHost()
+    let screen = screen()
+    connect(screen)
+    let running = launchTerminal(1, in: screen)
+    pumpMain(until: { host.terminals.count == 1 }, "起動を頼む")
+    host.terminals[0].send(.attached)
+    pumpMain(until: { screen.terminals.hasRunningShells }, "起動の応答が届く")
+    let waiting = launchTerminal(2, in: screen)
+    pumpMain(until: { host.terminals.count == 2 }, "起動を頼む")
+
+    screen.terminals.recover(from: .notResponding(hasRunningShells: true))
+
+    XCTAssertEqual(screen.losses, [false], "開き直しを頼んだのに、落ちたと知らせている")
+    XCTAssertEqual(running.status, .lost)
+    waitUntilConnected(screen)
+    XCTAssertTrue(host.requests.contains(.stopHost), "応答しない端末ホストを残している")
+    pumpMain(until: { host.terminals.count == 3 }, "起動の応答が無かった端末を、頼み直す")
+    XCTAssertNotEqual(waiting.status, .lost)
+
+    host.closeListingConnections()
+    pumpMain(until: { screen.terminals.hostState == .stopped }, "開き直した直後に落ちると、停止にとどまる")
+  }
+
   func testAReplacedAttemptDoesNotStopTheHost() throws {
     let host = try fakeHost()
     let screen = screen()

@@ -12,6 +12,7 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
     case refusal
     case newVersion
     case disconnection
+    case unsupported
     case silence
   }
 
@@ -22,6 +23,7 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
   }
 
   private final class StandInHost {
+    private static let swapKind: UInt8 = 14
     private(set) var requests: [String] = []
     private let socket: String
     private let running: String?
@@ -91,6 +93,7 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
       case .newVersion:
         connection.send(HostMessage.hello(ghosttyCommit: nil, executable: "later").frames)
       case .disconnection: connection.close()
+      case .unsupported: connection.send(HostMessage.unsupported(kind: Self.swapKind).frames)
       case .silence: break
       }
     }
@@ -102,6 +105,7 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
     let current = try XCTUnwrap(ExecutableIdentity.of(Self.bundled))
     let cases: [(running: String?, answer: Answer)] = [
       (current, .silence), ("other", .refusal), (nil, .newVersion), ("other", .disconnection),
+      (nil, .unsupported),
     ]
     for (index, (running, answer)) in cases.enumerated() {
       let name = "名乗り \(running ?? "無し")、答え \(answer)"
