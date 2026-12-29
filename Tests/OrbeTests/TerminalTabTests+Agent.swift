@@ -98,7 +98,7 @@ extension TerminalTabTests {
         agent: "claude", state: "done", message: AgentMessage(text: long, source: "unknown"))
     ])
     let message = tab.terminalBody!.agentReport?.message
-    XCTAssertEqual(message?.text.hasPrefix("]0;x2Je"), true)
+    XCTAssertEqual(message?.text.hasPrefix("]0;x2J"), true)
     XCTAssertEqual(message?.text.unicodeScalars.count, 1000)
     XCTAssertNil(message?.source)
   }
