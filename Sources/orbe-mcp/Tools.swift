@@ -69,7 +69,8 @@ let tools: [[String: Any]] =
       (
         "description",
         "端末タブの画面テキストを平文で取得する（端末専用。ハーネスタブでは tab is not a terminal エラー）。"
-          + "scrollback=true で履歴全体、false で可視範囲のみ。"
+          + "scrollback=true で履歴全体、false で可視範囲のみ。端末から文字が届かなければ -32000 "
+          + "terminal not responding。空の画面とは区別できる。"
       ),
       (
         "inputSchema",
@@ -116,7 +117,11 @@ let tools: [[String: Any]] =
     ]),
     obj([
       ("name", "spawn"),
-      ("description", "新しいタブを開く。command 省略時はシェル、指定時はそのコマンドを直接起動。戻り値は新タブ ID（tabId）。"),
+      (
+        "description",
+        "新しいタブを開く。command 省略時はシェル、指定時はそのコマンドを直接起動。戻り値は新タブ ID（tabId）。"
+          + "端末を起動できない間は、タブを開かずに -32000 terminal host not available。"
+      ),
       (
         "inputSchema",
         schema([
@@ -140,6 +145,8 @@ let tools: [[String: Any]] =
           + "agent（claude）は準備できた（最初の idle）まで待ち ready:true と agentSessionId（実 session ID）を"
           + "返すので、続けて prompt_agent を送れる。ready:false は prompt を送れる保証が無い——codex / agy は"
           + "idle を報告できず即返り、時間切れ（timedOut:true）はタブは開いたが報告がまだ来ていない。"
+          + "端末を起動できない間は、タブを開かずに -32000 terminal host not available。待つ間に端末の起動に"
+          + "失敗すると -32000 agent exited。"
           + "prompt は会話の最初の入力で、起動の引数として agent に渡る（claude / codex / agy のどれでも使える）。"
           + "prompt を渡すと agent はすぐその入力に取り掛かるので、ready は agent によらず false になる。"
           + "続けて prompt_agent を送らず、結果は wait_for_event で待つ: tabId を付け、kinds は agent_state と"
@@ -167,8 +174,8 @@ let tools: [[String: Any]] =
         "description",
         "既存セッションを再開する形でエージェントを新タブで起こす（claude --resume / codex resume / agy --conversation）。"
           + "既に同じ会話が生きたタブにあれば新規起動せずそのタブ（所属 workspace の workspaceId・agent、再解決不能時は"
-          + " {command, path: null}）を即返す。起動経路・戻り値（ready / agentSessionId / timeoutMs の意味）は"
-          + " spawn_agent と同じで、対象 workspace は前面化しない。sessionId の出所は spawn_agent / list_tabs の"
+          + " {command, path: null}）を即返す。起動経路・戻り値（ready / agentSessionId / timeoutMs の意味）・"
+          + "起動できないときのエラーは spawn_agent と同じで、対象 workspace は前面化しない。sessionId の出所は spawn_agent / list_tabs の"
           + " agentSessionId。"
       ),
       (
@@ -209,6 +216,7 @@ let tools: [[String: Any]] =
           + "生の入力（waiting への応答・シェルコマンド）に、wait_for_event は特殊な待ち（spawn_agent に"
           + "prompt を添えて起こした後の結果待ちなど）にだけ使う。"
           + "対象が working / waiting を報告していれば何も送らずエラー（waiting への応答は send_key で）。"
+          + "シェルが起動する前のタブにも送らず -32000 tab starting（少し待って呼び直す）。"
           + "codex を起こした直後のタブ（spawn_agent・resume_agent のどちらで起こしたものも）へ text を送ると、起動時の画面"
           + "（更新の案内など）の既定の選択肢を enter が確定することがある。spawn_agent で起こす codex への最初の入力は、"
           + "ここで送らず spawn_agent の prompt で渡す（resume_agent には最初の入力を渡す口が無い）。"

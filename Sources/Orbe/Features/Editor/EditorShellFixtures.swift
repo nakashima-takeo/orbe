@@ -353,6 +353,7 @@
     var onStatusChange: (() -> Void)?
     let status = TerminalStatus.available
     let acceptsInput = false
+    let hasRunningShell = false
     let isCatchingUp = false
 
     func start(_ launch: TerminalLaunch) {}

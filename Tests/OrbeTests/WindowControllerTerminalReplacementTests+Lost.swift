@@ -110,6 +110,33 @@ extension WindowControllerTerminalReplacementTests {
     }
   }
 
+  func testATabThatCannotStartReportsThatItsAgentStateIsGone() throws {
+    let wc = try restore(tabCounts: [1])
+    pumpMain(until: { terminals.allSatisfy { !$0.launches.isEmpty } }, "前提: 起動している")
+    let wire = connect(to: wc)
+    defer { wire.teardown() }
+
+    for (id, status) in [TerminalStatus.launchFailed(.unreadableInput), .hostStopped].enumerated() {
+      terminals[0].status = status
+      let response = wire.request(
+        id: id, method: "wait_for_event",
+        params: ["tabId": wc.current.tabs[0].id, "timeoutMs": 1000])
+      let event = (response?["result"] as? [String: Any])?["event"] as? [String: Any]
+      XCTAssertEqual(event?["value"] as? String, "clear", "\(status)")
+    }
+  }
+
+  func testNoTabIsOpenedWhileTerminalsCannotStart() throws {
+    let wc = try restore(tabCounts: [1])
+    tabTerminals.isUnavailable = true
+
+    let result = wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil, openedByJob: false)
+
+    guard case .failure(let refusal) = result else { return XCTFail("\(result)") }
+    XCTAssertEqual(refusal.code, -32000)
+    XCTAssertEqual(wc.current.tabs.count, 1)
+  }
+
   func testTheNoticeAppearsOnlyWhenAShellWasLostAndAllowsQuitting() throws {
     let wc = try restore(tabCounts: [1], window: OrbeWindowFake())
     pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")

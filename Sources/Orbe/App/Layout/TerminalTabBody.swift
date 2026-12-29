@@ -35,6 +35,7 @@ final class TerminalTabBody {
   var isDormant: Bool { agentSlot.isDormant }
 
   private let resumeSpawn: WorkspaceTab.ResumeSpawn?
+  private var hasStarted = false
 
   init(
     tabId: Int, terminal: any TabTerminal, launch: TerminalLaunch, agent: AgentSession? = nil,
@@ -54,7 +55,14 @@ final class TerminalTabBody {
     terminal.onStatusChange = { [weak self] in
       guard let self else { return }
       face?.show(terminal.status)
+      if hasStarted, terminal.status.isStartFailure { reportStartFailure() }
     }
+  }
+
+  // シェルの起動を待っている側に、エージェントが動いていないことを伝える。
+  // 起動の呼び出しの中で失敗したときも、呼び出した側が待ち始めた後に届ける。
+  private func reportStartFailure() {
+    DispatchQueue.main.async { [weak self] in self?.emitAgentState() }
   }
 
   func makeFace() {
@@ -94,6 +102,7 @@ final class TerminalTabBody {
     ended.onEvent = nil
     ended.onStatusChange = nil
     terminal = replacement
+    hasStarted = false
     wireTerminal()
     (face, unshownFace) = (nil, nil)
     launch = TerminalLaunch(cwd: cwd)
@@ -151,6 +160,7 @@ final class TerminalTabBody {
       }
     }
     OrbeRuntimeEnv.inject(into: &launch.env, tabId: tabId)
+    hasStarted = true
     terminal.start(launch)
   }
 

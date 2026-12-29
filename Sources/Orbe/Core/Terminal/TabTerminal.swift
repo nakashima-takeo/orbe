@@ -34,6 +34,13 @@ enum TerminalStatus: Equatable {
   case launchFailed(LaunchFailure)
   case disconnected
   case lost
+
+  var isStartFailure: Bool {
+    switch self {
+    case .hostStopped, .hostLaunchFailed, .launchFailed: true
+    case .available, .preparing, .notResponding, .disconnected, .lost: false
+    }
+  }
 }
 
 protocol TabTerminal: AnyObject {
@@ -41,6 +48,8 @@ protocol TabTerminal: AnyObject {
   var onStatusChange: (() -> Void)? { get set }
   var status: TerminalStatus { get }
   var acceptsInput: Bool { get }
+  // 起動の応答が届いてから、シェルが終わるか失われるまで。
+  var hasRunningShell: Bool { get }
   // つなぎ直しの途中で、エージェントの状態が古いかもしれない。
   var isCatchingUp: Bool { get }
 

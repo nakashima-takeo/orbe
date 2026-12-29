@@ -59,6 +59,7 @@ final class TabTerminalFake: TabTerminal {
   var onStatusChange: (() -> Void)?
   var status = TerminalStatus.available { didSet { onStatusChange?() } }
   let acceptsInput = true
+  var hasRunningShell: Bool { !launches.isEmpty || !reconnections.isEmpty }
   var isCatchingUp = false
   private(set) var inputs: [Input] = []
   private(set) var launches: [TerminalLaunch] = []
