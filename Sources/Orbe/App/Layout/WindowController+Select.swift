@@ -54,7 +54,8 @@ extension WindowController {
 
   @discardableResult
   func wakeTab(_ tab: WorkspaceTab, in ws: Workspace) -> Bool {
-    if !tab.isTerminal || !terminals.isListing {
+    guard !isTerminatingHarness else { return false }
+    if !tab.isTerminal || terminals.canStartTerminals {
       let starts = !tab.activated
       guard store.recordMaterialization(of: tab, in: ws) else { return false }
       if starts { keep(tab) }
@@ -79,7 +80,8 @@ extension WindowController {
   }
 
   private func nextHiddenMount(in ws: Workspace) -> WorkspaceTab? {
-    terminals.isListing ? nil : ws.tabs.first { $0.isTerminal && !$0.activated }
+    guard !isTerminatingHarness, terminals.canStartTerminals else { return nil }
+    return ws.tabs.first { $0.isTerminal && !$0.activated }
   }
 
   func focusSelection() {

@@ -73,7 +73,7 @@ extension WindowController {
     tabIds.skip(past: listed.map(\.terminal.id.rawValue) + listed.compactMap(\.kept.tabId))
     let selected = current.selectedTab
     for (terminal, kept) in listed { reconnect(to: terminal, keptAs: kept) }
-    closedWhileListing = []
+    closedBeforeConnecting = []
     startWaitingTabs()
     if current.selectedTab === selected {
       refreshChrome()
@@ -81,6 +81,10 @@ extension WindowController {
     } else {
       renderSelection()
     }
+    beginAwaitingWork()
+  }
+
+  func beginAwaitingWork() {
     guard let onFirstListed else { return }
     self.onFirstListed = nil
     terminals.whenCaughtUp { [weak self] in
@@ -103,16 +107,15 @@ extension WindowController {
   }
 
   func closeTerminals(of tabs: [WorkspaceTab]) {
-    for tab in tabs {
-      guard let terminal = tab.terminalBody?.terminal else { continue }
-      if terminals.isListing { closedWhileListing.insert(tab.id) }
-      terminal.close()
+    for body in tabs.compactMap(\.terminalBody) {
+      if !terminals.canStartTerminals { closedBeforeConnecting.insert(body.tabId) }
+      body.terminal.close()
     }
   }
 
   private func reconnect(to running: RunningTerminal, keptAs kept: KeptTab) {
     let id = kept.tabId ?? running.id.rawValue
-    if closedWhileListing.contains(id) { return stop(running, id: id) }
+    if closedBeforeConnecting.contains(id) { return stop(running, id: id) }
     let holder = store.allTabs().map(\.tab).first { $0.id == id }
     let tab: WorkspaceTab
     if let holder, holder.isTerminal, !holder.activated {

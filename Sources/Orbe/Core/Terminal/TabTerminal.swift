@@ -57,7 +57,10 @@ protocol TabTerminal: AnyObject {
 
 protocol TabTerminals: AnyObject {
   var isListing: Bool { get }
+  var canStartTerminals: Bool { get }
   var onListed: (([RunningTerminal]) -> Void)? { get set }
+  // 端末ホストを使えず、一覧が届かないと決まったときに呼ぶ。
+  var onUnavailable: (() -> Void)? { get set }
   var onLost: ((_ showsNotice: Bool) -> Void)? { get set }
   var needsConfirmQuit: Bool { get }
 
