@@ -1,4 +1,5 @@
 import Foundation
+import OrbeTerminalCore
 import OrbeTerminalWire
 
 struct KeptTab: Equatable {
@@ -38,24 +39,16 @@ struct KeptTab: Equatable {
 }
 
 extension KeptTab {
-  private static let cwdLimit = 4096
-
   init(_ data: Data?, receivedAt: Date = Date()) {
     guard let wire = data.flatMap({ try? JSONDecoder().decode(WireKeptTab.self, from: $0) })
     else { return }
     tabId = wire.tab.flatMap { TabIdSequence.validIds.contains($0) ? $0 : nil }
     workspaceId = wire.workspace
-    cwd = wire.cwd.flatMap { Self.isUsable(cwd: $0) ? $0 : nil }
+    cwd = wire.cwd.flatMap { ReportedFolder.isUsable($0) ? $0 : nil }
     openedByJob = wire.openedByJob
     guard let agent = wire.agent, AgentSession.isValidCommand(agent.command) else { return }
     self.agent = AgentSession(command: agent.command, sessionId: agent.sessionId)
     report = wire.report?.value(receivedAt: receivedAt).validated(receivedAt: receivedAt)
-  }
-
-  // 端末ホストには、Orbe 以外のプログラムも預けられる。cwd は、ほかのプログラムの引数にもなる。
-  private static func isUsable(cwd: String) -> Bool {
-    cwd.hasPrefix("/") && cwd.utf8.count <= cwdLimit
-      && cwd.unicodeScalars.allSatisfy { $0.properties.generalCategory != .control }
   }
 }
 

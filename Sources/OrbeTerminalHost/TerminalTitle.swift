@@ -1,4 +1,5 @@
 import Foundation
+import OrbeTerminalCore
 
 struct TerminalTitle {
   private static let byteLimit = 256
@@ -28,10 +29,10 @@ enum WorkingDirectoryURL {
     }
   }
 
-  // NUL を含むパスは存在しない。渡すと、受け手によって、手前で切られて別の場所を指す。
+  // 空は、プログラムが知らせを取り消したことを表す。
   static func path(of url: [UInt8]) -> [UInt8]? {
     let path = decodedPath(of: url)
-    return path.contains(0) ? nil : path
+    return path.isEmpty || ReportedFolder.isUsable(String(repairing: path)) ? path : nil
   }
 
   private static func decodedPath(of url: [UInt8]) -> [UInt8] {
