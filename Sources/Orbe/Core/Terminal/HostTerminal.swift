@@ -93,9 +93,10 @@ final class HostTerminal: TabTerminal {
 
   func makeSurface(in view: SurfaceView) -> GhosttySurface? {
     guard surface == nil, stage.canShowScreen else { return nil }
-    let screen = HostScreen(connection, staysOpenAfterExit: terminals.settings.staysOpenAfterExit)
-    guard let surface = GhosttySurface(screen, in: view) else { return nil }
     let hasReportedExit = stage.isEnded
+    let screen = HostScreen(
+      connection, staysOpenAfterExit: hasReportedExit || terminals.settings.staysOpenAfterExit)
+    guard let surface = GhosttySurface(screen, in: view) else { return nil }
     surface.onEvent = { [weak self] event in
       if case .exitedStayingOpen = event, hasReportedExit { return }
       self?.onEvent?(event)

@@ -55,6 +55,32 @@ final class EndedTerminalTests: OrbeTestCase {
     XCTAssertTrue(surface.readText(scrollback: true)?.contains("LAST") == true, "最後の画面を表示する")
   }
 
+  func testATerminalKeptWithoutAScreenShowsItsLastScreenAfterTheSettingIsTurnedOff() throws {
+    let host = try ScreenRequestCountingHost()
+    let terminals = try terminals(on: host)
+    let terminal = try reconnectedTerminal(in: terminals, to: host)
+    var (closeRequests, stays) = (0, 0)
+    terminal.onEvent = {
+      if case .closeRequested = $0 { closeRequests += 1 }
+      if case .exitedStayingOpen = $0 { stays += 1 }
+    }
+    host.onScreenRequest = { [unowned host] _ in
+      host.send(Self.state, .output(Array("LAST".utf8)), .screenEnd)
+      host.close()
+    }
+    host.send(.attached, Self.state, .exited(Self.exit))
+    pumpMain(until: { stays == 1 }, "前提: 画面の部品が無いまま終わったタブを残す")
+    try useUserConfig("wait-after-command = false")
+    XCTAssertFalse(terminals.settings.staysOpenAfterExit, "前提: 設定が変わっている")
+
+    let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), terminal: terminal)
+    let surface = try XCTUnwrap(terminal.makeSurface(in: view))
+
+    pumpMain(
+      until: { surface.readText(scrollback: true)?.contains("LAST") == true }, "最後の画面を表示する")
+    XCTAssertTrue(holds(for: 0.3) { closeRequests == 0 }, "開いたタブが閉じる")
+  }
+
   func testTheEndWaitsForTheScreenRequestedAgain() throws {
     let host = try ScreenRequestCountingHost()
     let connection = HostTerminalConnection()
