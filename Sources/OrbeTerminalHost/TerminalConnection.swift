@@ -42,7 +42,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
         onClose: { [self] in
           terminal?.detach(self)
           terminal = nil
-          lifetime.connectionClosed()
+          server.connectionClosed(self)
         })
       reply(.hello(ghosttyCommit: Self.ghosttyCommit, executable: server.executable))
     }
@@ -63,6 +63,12 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
 
   func refuseSwap(_ failure: HostSwap.Failure) {
     queue.async { [self] in reply(.swapRefused(reason: failure.reason)) }
+  }
+
+  // 戻った直後にプロセスが終わることがあるので、書き込むまで待つ。相手が受け取るのは待たない。
+  func announceEnding() {
+    queue.sync { connection.send(HostMessage.ending.frames) }
+    queue.sync {}
   }
 
   static var ghosttyCommit: String? {

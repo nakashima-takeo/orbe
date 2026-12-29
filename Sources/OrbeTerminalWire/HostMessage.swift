@@ -21,6 +21,7 @@ public enum HostMessage: Equatable, Sendable {
   case swapRefused(reason: String)
   case atPrompt(Bool)
   case reports([Data])
+  case ending
 }
 
 public enum Refusal: Error, Equatable, Sendable {
@@ -80,6 +81,7 @@ extension HostMessage {
     case swapRefused = 144
     case atPrompt = 145
     case reports = 146
+    case ending = 147
   }
 
   public var frames: [Frame] {
@@ -107,6 +109,7 @@ extension HostMessage {
     case .swapRefused(let reason): [Self.frame(.swapRefused, WireSwapRefusal(reason: reason))]
     case .atPrompt(let isAtPrompt): [Self.frame(.atPrompt, WirePrompt(atPrompt: isAtPrompt))]
     case .reports(let reports): [Self.frame(.reports, WireReports(reports: reports))]
+    case .ending: [Frame(kind: Kind.ending.rawValue, payload: [])]
     }
   }
 
@@ -145,6 +148,7 @@ extension HostMessage {
       case .swapRefused: content(WireSwapRefusal.self).map { .swapRefused(reason: $0.reason) }
       case .atPrompt: content(WirePrompt.self).map { .atPrompt($0.atPrompt) }
       case .reports: content(WireReports.self).map { .reports($0.reports) }
+      case .ending: .ending
       case nil: nil
       }
     guard let message else { return nil }

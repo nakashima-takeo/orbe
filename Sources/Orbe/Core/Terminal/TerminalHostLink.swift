@@ -204,9 +204,9 @@ final class TerminalHostLink {
   private func adopt(_ connection: HostConnection) {
     self.connection = connection
     connection.onClose = { [weak self, weak connection] in
-      guard let self, self.connection === connection else { return }
+      guard let self, let connection, self.connection === connection else { return }
       self.connection = nil
-      onLost?(access(paths.socket, F_OK) == 0 ? .crashed : .quit)
+      onLost?(connection.isHostEnding ? .quit : .crashed)
     }
   }
 
@@ -287,6 +287,7 @@ private final class HostConnection {
   private(set) var hasTerminalList = false
   private(set) var terminals: [RunningTerminal] = []
   private(set) var executable: String?
+  private(set) var isHostEnding = false
   private(set) var isClosed = false
   var onClose: (() -> Void)?
 
@@ -349,6 +350,7 @@ private final class HostConnection {
       NSLog("%@", "[terminal] terminal host not swapped: \(reason)")
     case .listedTerminal(let terminal): terminals.append(terminal)
     case .terminalListEnd: hasTerminalList = true
+    case .ending: isHostEnding = true
     default: return
     }
     notifyWaiters()

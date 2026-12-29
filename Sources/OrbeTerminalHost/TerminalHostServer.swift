@@ -13,6 +13,7 @@ public final class TerminalHostServer: @unchecked Sendable {
   private var lifetime: HostLifetime?
   private let lock = NSLock()
   private var terminals: [TerminalID: HostedTerminal] = [:]
+  private var connections: [ObjectIdentifier: TerminalConnection] = [:]
   private var isSwapping = false
 
   public init(_ instance: HostInstance, allowedUser: uid_t = geteuid()) {
@@ -47,6 +48,12 @@ public final class TerminalHostServer: @unchecked Sendable {
     // 戻った直後にプロセスが終わることがあるので、ソケットを消し終えるまで待つ。
     openListeners.wait()
     lock.withLock { terminals }.values.forEach { $0.stop() }
+    lock.withLock { connections }.values.forEach { $0.announceEnding() }
+  }
+
+  func connectionClosed(_ connection: TerminalConnection) {
+    lock.withLock { connections[ObjectIdentifier(connection)] = nil }
+    lifetime?.connectionClosed()
   }
 
   func launch(_ request: LaunchRequest, input: [UInt8]) throws(Refusal) -> HostedTerminal {
@@ -128,8 +135,7 @@ public final class TerminalHostServer: @unchecked Sendable {
     handover.takeDescriptors()
     if let limit = handover.openFileLimit { OpenFileLimit.original = limit }
     let connection = handover.connection.flatMap { descriptor in
-      lifetime.admitConnection()
-        ? TerminalConnection(descriptor: descriptor, server: self, lifetime: lifetime) : nil
+      lifetime.admitConnection() ? makeConnection(on: descriptor, lifetime) : nil
     }
     lock.withLock {
       let resumed = handover.terminals.concurrentMap { ($0.id, resume($0, lifetime)) }
@@ -191,6 +197,14 @@ public final class TerminalHostServer: @unchecked Sendable {
       close(descriptor)
       return
     }
-    TerminalConnection(descriptor: descriptor, server: self, lifetime: lifetime).begin()
+    makeConnection(on: descriptor, lifetime).begin()
+  }
+
+  private func makeConnection(
+    on descriptor: Int32, _ lifetime: HostLifetime
+  ) -> TerminalConnection {
+    let connection = TerminalConnection(descriptor: descriptor, server: self, lifetime: lifetime)
+    lock.withLock { connections[ObjectIdentifier(connection)] = connection }
+    return connection
   }
 }

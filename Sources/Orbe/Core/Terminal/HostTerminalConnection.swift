@@ -277,7 +277,8 @@ final class HostTerminalConnection: @unchecked Sendable {
     case .atPrompt(let isAtPrompt): lock.withLock { isShellAtPrompt = isAtPrompt }
     case .text(let bytes): received.text += bytes
     case .textEnd: reportText(in: attempt)
-    case .snapshot, .output, .passwordInput, .listedTerminal, .terminalListEnd, .swapRefused:
+    case .snapshot, .output, .passwordInput, .listedTerminal, .terminalListEnd, .swapRefused,
+      .ending:
       break
     }
     onScreenMessage?(message)

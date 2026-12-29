@@ -23,6 +23,7 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
 
   private final class StandInHost {
     private(set) var requests: [String] = []
+    private let socket: String
     private let running: String?
     private let answer: Answer
     private var withheld: Reply?
@@ -31,6 +32,7 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
     private var connections: [FramedConnection] = []
 
     init(at socket: String, running: String?, answer: Answer, withholding withheld: Reply?) throws {
+      self.socket = socket
       self.running = running
       self.answer = answer
       self.withheld = withheld
@@ -46,6 +48,12 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
     func sendWithheldReply() {
       withheld = nil
       sendWithheld?()
+    }
+
+    func removeSocket() throws { try FileManager.default.removeItem(atPath: socket) }
+
+    func announceEnding() {
+      connections.forEach { $0.send(HostMessage.ending.frames) }
     }
 
     func stop() {
@@ -107,6 +115,25 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
       XCTAssertFalse(isLost, name)
       host.stop()
       pumpMain(until: { isLost }, "\(name): つないだ端末ホストが終わったことが届く")
+    }
+  }
+
+  func testOnlyAHostThatAnnouncedItsEndIsTakenAsHavingQuit() throws {
+    let current = ExecutableIdentity.of(Self.bundled)
+    let ends: [(announced: Bool, expected: TerminalHostLink.HostEnd)] = [
+      (true, .quit), (false, .crashed),
+    ]
+    for (isAnnounced, expected) in ends {
+      let (link, host) = try link(to: "\(isAnnounced)", running: current, answer: .silence)
+      var end: TerminalHostLink.HostEnd?
+      link.onLost = { end = $0 }
+      try connect(link)
+
+      if isAnnounced { host.announceEnding() } else { try host.removeSocket() }
+      host.stop()
+
+      pumpMain(until: { end != nil }, "\(expected): 端末ホストが終わったことが届く")
+      XCTAssertEqual(end, expected)
     }
   }
 

@@ -360,6 +360,7 @@ extension HostConnectionWireTests {
       Published(.atPrompt(true), 145, #"{"atPrompt":true}"#),
       Published(
         .reports([Data("{}".utf8), Data([0xFF])]), 146, #"{"reports":["e30=","/w=="]}"#),
+      Published(.ending, 147),
     ]
   }
 

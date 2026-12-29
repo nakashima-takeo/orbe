@@ -25,7 +25,9 @@ final class TerminalHostLinkTests: OrbeTestCase {
     let running = try runningHost()
     let crashed = try XCTUnwrap(screens.firstIndex { $0.hosts[0].id == running })
     screens[crashed].hosts[0].signal(SIGKILL)
-    pumpMain(until: { screens.map(\.losses) == [[.crashed], [.crashed]] }, "落ちたことが、両方の画面側に届く")
+    pumpMain(
+      until: { screens.map(\.losses) == [[.crashed], [.crashed]] }, timeout: HostProcess.timeout,
+      "落ちたことが、両方の画面側に届く")
 
     let other = screens[1 - crashed]
     try connect([other])
@@ -34,7 +36,9 @@ final class TerminalHostLinkTests: OrbeTestCase {
     XCTAssertEqual(screens.map(\.hosts.count), [1, 1], "落ちた後に頼んだ起動")
 
     try stopHost(other)
-    pumpMain(until: { screens[crashed].losses.count == 2 }, "終わったことが、頼んでいない画面側に届く")
+    pumpMain(
+      until: { screens[crashed].losses.count == 2 }, timeout: HostProcess.timeout,
+      "終わったことが、頼んでいない画面側に届く")
     XCTAssertEqual(screens[crashed].losses, [.crashed, .quit])
     XCTAssertEqual(other.losses, [.crashed], "頼んだ終了を、落ちたこととして伝えた")
   }
