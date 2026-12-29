@@ -122,6 +122,12 @@ extension WindowControllerTerminalReplacementTests {
 
     let sheet = try XCTUnwrap(wc.window.attachedSheet)
     XCTAssertFalse(sheet.preventsApplicationTerminationWhenModal)
+
+    lose([try XCTUnwrap(terminals.last)], showsNotice: true)
+    wc.window.endSheet(sheet)
+    XCTAssertNil(wc.window.attachedSheet, "同じ知らせが重なっている")
+    lose([try XCTUnwrap(terminals.last)], showsNotice: true)
+    XCTAssertNotNil(wc.window.attachedSheet)
   }
 
   func testTheStatusShownInTheWindowIsRemovedAfterItsTabLeavesTheWindow() throws {

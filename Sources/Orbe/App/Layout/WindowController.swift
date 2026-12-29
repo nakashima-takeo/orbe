@@ -14,6 +14,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   let terminals: any TabTerminals
   var onFirstListed: (() -> Void)?
   var closedWhileListing: Set<Int> = []
+  var isShowingReopenedNotice = false
   weak var pendingAdapterRetryTab: WorkspaceTab?
   weak var lastExposedHarnessTab: WorkspaceTab?
   weak var shownHomeStream: HarnessStreamModel?

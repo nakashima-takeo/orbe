@@ -23,10 +23,15 @@ extension WindowController {
       scheduleHiddenMounts(for: current)
     }
     scheduleSave()
-    if showsNotice {
-      MainActor.assumeIsolated {
-        TerminalsReopenedAlert.make(language: localization.language).beginSheetModal(for: window)
-      }
+    if showsNotice { showReopenedNotice() }
+  }
+
+  private func showReopenedNotice() {
+    guard !isShowingReopenedNotice else { return }
+    isShowingReopenedNotice = true
+    MainActor.assumeIsolated {
+      TerminalsReopenedAlert.make(language: localization.language)
+        .beginSheetModal(for: window) { [weak self] _ in self?.isShowingReopenedNotice = false }
     }
   }
 }
