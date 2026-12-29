@@ -29,10 +29,13 @@ extension WorkspaceTab {
 
   func report(_ event: TerminalEvent) { terminalBody!.terminal.onEvent?(event) }
 
-  func screenText(scrollback: Bool) -> String {
-    var screen = ""
-    terminalBody!.terminal.readText(scrollback: scrollback) { screen = $0 ?? "" }
-    return screen
+  func screenText(
+    scrollback: Bool, file: StaticString = #filePath, line: UInt = #line
+  ) -> String {
+    var answer: String??
+    terminalBody!.terminal.readText(scrollback: scrollback) { answer = $0 }
+    pumpMain(until: { answer != nil }, "画面の文字の読み取りに答える", file: file, line: line)
+    return (answer ?? nil) ?? ""
   }
 
   static func alone(cwd: String, editorSurfaces: EditorSurfaces = .shared) -> WorkspaceTab {
