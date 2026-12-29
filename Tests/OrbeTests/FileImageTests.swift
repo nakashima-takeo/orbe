@@ -31,16 +31,21 @@ final class FileImageTests: OrbeTestCase {
     }
   }
 
-  func testAnUnfinishedInstructionIsForgottenOnReset() throws {
-    let screen = try SentScreen()
-    let direct = "\u{1b}_\(Self.instruction)d;\(Self.pixel.base64EncodedString())\(Self.end)"
-    screen.process(Array("\u{1b}_\(Self.instruction)f;AAAA".utf8))
-    let sentBefore = screen.sent
+  func testAnInstructionContinuesAfterAResetInTheMiddle() throws {
+    let path = try file(holding: Self.pixel)
+    for (name, start, rest) in [
+      ("種類の指定の途中", Self.instruction, "f;\(path)"),
+      ("場所の途中", "\(Self.instruction)f;\(path.prefix(4))", String(path.dropFirst(4))),
+    ] {
+      let screen = try SentScreen()
+      screen.process(Array("\u{1b}_\(start)".utf8))
 
-    screen.screen.reset()
-    screen.process(Array(direct.utf8))
+      screen.screen.reset()
+      screen.process(Array("\(rest)\(Self.end)".utf8))
 
-    XCTAssertEqual(screen.sent, sentBefore + direct)
+      let contents = "t=d,m=0;\(Self.pixel.base64EncodedString())\(Self.end)"
+      XCTAssertTrue(screen.sent.hasSuffix(contents), "\(name): \(screen.sent.debugDescription)")
+    }
   }
 
   func testAFileThatOutgrowsTheLimitAfterItWasAcceptedIsNotRead() throws {
