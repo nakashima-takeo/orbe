@@ -41,6 +41,27 @@ final class HostTerminalReadingTests: OrbeTestCase {
     XCTAssertEqual(answers, [nil])
   }
 
+  func testAReadIsAnsweredAsFailedWhenTheTerminalIsLostOrClosed() throws {
+    let (host, terminals) = try connectedTerminals()
+    let endings: [(name: String, end: (FakeHostPeer, HostTerminal) -> Void)] = [
+      ("端末ホストを失う", { _, terminal in _ = terminal.loseHost() }),
+      ("つなぎ直しを断られる", { peer, _ in peer.send(.refused(.terminalNotFound)) }),
+      ("タブを閉じる", { _, terminal in terminal.close() }),
+    ]
+    for (index, (name, end)) in endings.enumerated() {
+      _ = reopen(in: terminals)
+      let terminal = try XCTUnwrap(terminals.terminals.last)
+      pumpMain(until: { host.terminals.count == index + 1 }, "前提: 端末を開く")
+      var answers: [String?] = []
+      terminal.readText(scrollback: false) { answers.append($0) }
+
+      end(host.terminals[index], terminal)
+
+      pumpMain(until: { !answers.isEmpty }, "\(name): 待っている読み取りに答える")
+      XCTAssertEqual(answers, [nil], name)
+    }
+  }
+
   func testTheHostIsReadUntilTheScreenIsRestoredInItsOwnSize() throws {
     let (host, terminals) = try connectedTerminals()
     let terminal = reopen(in: terminals)

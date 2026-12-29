@@ -121,8 +121,8 @@ final class HostTerminal: TabTerminal {
     default: connection.close()
     }
     screen?.stop()
-    leaveHostScreen()
     stage = .closed
+    leaveHostScreen()
     screen = nil
     surface = nil
   }
@@ -309,7 +309,7 @@ final class HostTerminal: TabTerminal {
 
   // 終わった端末は端末ホストに残らないので、接続が切れると、画面の文字はもう届かない。
   private func connectionClosed() {
-    if case .ended = stage { leaveHostScreen() }
+    if stage.isEnded { leaveHostScreen() }
   }
 
   private func lose() {
@@ -330,7 +330,7 @@ final class HostTerminal: TabTerminal {
 
   private func leaveHostScreen() {
     (needsScreen, readsHostScreen) = (false, false)
-    textReader.answerAll { surface?.readText(scrollback: $0) ?? "" }
+    textReader.answerAll { stage.isEnded ? surface?.readText(scrollback: $0) ?? "" : nil }
   }
 
   // 知らせは、端末への呼び出しの外で届ける。

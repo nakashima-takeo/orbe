@@ -29,7 +29,7 @@ final class HostTextReader {
 
   func sendAll() { requests.forEach(send) }
 
-  func answerAll(with read: (_ scrollback: Bool) -> String) {
+  func answerAll(with read: (_ scrollback: Bool) -> String?) {
     let requests = requests
     self.requests = []
     requests.forEach { $0.completion(read($0.scrollback)) }

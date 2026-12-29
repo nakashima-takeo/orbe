@@ -28,6 +28,10 @@ extension HostTerminal {
       }
     }
 
+    var isEnded: Bool {
+      if case .ended = self { true } else { false }
+    }
+
     var canShowScreen: Bool {
       switch self {
       case .lost, .launchFailed, .closed: false
