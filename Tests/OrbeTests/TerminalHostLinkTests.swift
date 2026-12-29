@@ -210,6 +210,25 @@ final class TerminalHostLinkTests: OrbeTestCase {
     XCTAssertEqual(try Data(contentsOf: launcher.appendingPathExtension("runs")).count, 3, "起動の回数")
   }
 
+  func testLeavingEndsTheLauncherThatHasNotAnswered() throws {
+    let link = try link(
+      launcher: """
+        trap 'echo > "$0.ended"; exit' TERM
+        echo > "$0.started"
+        for _ in $(seq 600); do sleep 0.1; done
+        """)
+    let exists = { [launcher] name in
+      FileManager.default.fileExists(atPath: launcher.appendingPathExtension(name).path)
+    }
+    let connecting = Task { @MainActor in try await link.connect() }
+    pumpMain(until: { exists("started") }, timeout: HostProcess.timeout, "前提: 起動役が動いている")
+
+    link.leave()
+
+    pumpMain(until: { exists("ended") }, timeout: HostProcess.timeout, "答えていない起動役が残っている")
+    _ = try HarnessTestSupport.awaitResult { await connecting.result }
+  }
+
   private var launcher: URL {
     TestScratch.caseDir.appendingPathComponent("Contents/Helpers/orbe-terminal-host-launcher")
   }
