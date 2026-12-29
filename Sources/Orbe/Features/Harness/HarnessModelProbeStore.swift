@@ -275,9 +275,7 @@ final class HarnessModelProbeStore {
     choice: HarnessModelChoice,
     origin: HarnessModelCacheOrigin
   ) -> HarnessModelProbeResult {
-    let committed =
-      hasLiveModels(kind) ? .preservedAuthoritative : commitModelCache(kind, choice, origin)
-    switch committed {
+    switch commitModelCache(kind, choice, origin) {
     case .saved:
       statusByKind[kind] = .idle
       cacheRevision &+= 1

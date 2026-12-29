@@ -313,13 +313,12 @@ extension HarnessHubRegistry {
     choice: HarnessModelChoice,
     origin: HarnessModelCacheOrigin
   ) -> HarnessModelCacheCommitResult {
+    let hasBetterCache = origin == .cliModels && modelCaches[kind]?.isAuthoritative == true
+    guard liveModelChoice(for: kind) == nil, !hasBetterCache else { return .preservedAuthoritative }
     guard !choice.configId.isEmpty else { return .failed }
-    if origin == .cliModels, let existing = modelCaches[kind], existing.isAuthoritative {
-      return .preservedAuthoritative
-    }
     guard store?.updateModelCache(kind: kind, choice: choice) != false else { return .failed }
     modelCaches[kind] = choice
-    if origin == .acp, liveModelChoice(for: kind) == nil {
+    if origin == .acp {
       for hub in activeHubs { hub.clearVerifiedModelChoice(for: kind) }
     }
     if kind == .claude { emitQuotaModelHintsChangeIfNeeded() }

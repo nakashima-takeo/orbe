@@ -14,14 +14,11 @@ extension HarnessModelCatalogTests {
     defer { Support.shutdownAll(registry) }
     let customScript = try makeModelCatalogAdapterScript()
 
-    let otherHub = try Support.awaitMain {
-      try await registry.openNew(
-        Support.makeOptions(
-          kind: .claude,
-          launcher: { _ in
-            HarnessAdapterCommand(executable: customScript, arguments: ["other-claude"])
-          }))
-    }
+    let otherHub = try openCatalogHub(
+      registry: registry, kind: .claude, script: customScript, modelId: "other-claude")
+    try openCatalogHub(
+      registry: registry, kind: .claude, script: customScript, modelId: "cached-claude"
+    ).prepareShutdown()
     let emptyRootHub = try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(
@@ -30,12 +27,6 @@ extension HarnessModelCatalogTests {
             HarnessAdapterCommand(executable: customScript, arguments: ["none"])
           }))
     }
-    registry.commitModelCache(
-      kind: .claude,
-      choice: HarnessModelChoice(
-        configId: "model", currentValue: "cached-claude",
-        options: [HarnessACPSelectOption(value: "cached-claude", name: "Cached Claude")]),
-      origin: .acp)
 
     XCTAssertEqual(emptyRootHub.rootSession.process, .ready)
     XCTAssertEqual(

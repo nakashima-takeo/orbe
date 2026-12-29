@@ -117,14 +117,13 @@ extension HarnessListModelsRuntimeTests {
     world.exhaust(.codex)
     current.submitHuman("!say 待機")
     pumpMain(until: { HarnessAutoFallbackProbe.isWaitingRecovery(current) }, "回復待ちへの移行")
-    let other = try openClaudeHub(in: runtime, script: script, desc: "Sonnet 4.6")
-    let sonnet = try XCTUnwrap(other.modelChoice())
     let opus = HarnessModelChoice(
       configId: "model", currentValue: "default",
       options: [HarnessACPSelectOption(value: "default", name: "Default", description: "Opus 4.6")])
     current.recordModelChoice(opus, for: .claude, isRecoveryVerification: true)
+    let other = try openClaudeHub(in: runtime, script: script, desc: "Sonnet 4.6")
+    let sonnet = try XCTUnwrap(other.modelChoice())
     try installClaudeWeeklyQuota(on: runtime)
-    XCTAssertEqual(registry.commitModelCache(kind: .claude, choice: sonnet, origin: .acp), .saved)
 
     for source in [HarnessModelCatalogOptionSource.live, .cached] {
       if source == .cached { other.prepareShutdown() }
