@@ -57,7 +57,13 @@ extension HostConnectionTests {
       }
       let terminal = try host.server.launch(request, input: [])
 
-      try HostReporter.send(report("working", to: id), to: host.reportSocket)
+      let report = try report("working", to: id)
+      do {
+        try HostReporter.send(report, to: host.reportSocket)
+      } catch let error as CocoaError where user != geteuid() {
+        // 許可していない利用者の接続は、報告を書き込む前に閉じられることがある。
+        XCTAssertEqual((error.underlying as? POSIXError)?.code, .EPIPE)
+      }
 
       let suspended = try XCTUnwrap(terminal.suspend(until: .now() + 20))
       defer { suspended.resume() }
