@@ -30,6 +30,13 @@ extension Ghostty {
       }
       return true
 
+    case GHOSTTY_ACTION_PROGRAM_STATUS:
+      return handleProgramStatus(
+        action.action.program_status.flatMap { ProgramStatus($0.pointee) }, target: target)
+
+    case GHOSTTY_ACTION_COMMAND_FINISHED:
+      return handleProgramStatus(ProgramStatus(state: .clear), target: target)
+
     case GHOSTTY_ACTION_RING_BELL:
       DispatchQueue.main.async { SystemBeep.ring() }
       return true
@@ -67,6 +74,14 @@ extension Ghostty {
     default:
       return false
     }
+  }
+
+  private func handleProgramStatus(_ status: ProgramStatus?, target: ghostty_target_s) -> Bool {
+    guard let status, let surf = surface(of: target) else { return true }
+    DispatchQueue.main.async { [weak self] in
+      self?.view(for: surf)?.tab?.terminalBody?.applyProgramStatus(status)
+    }
+    return true
   }
 
   private func handleSearchCount(_ action: ghostty_action_s, target: ghostty_target_s) -> Bool {
