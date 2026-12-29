@@ -63,6 +63,7 @@ final class HostedTerminalTests: OrbeTestCase {
 
     shell.terminal.readText(scrollback: true) { _ in resume.wait() }
     try writer.write(contentsOf: Data("last\n".utf8))
+    // macOS が未読の出力を捨てるのは、シェルが終わった約 0.6 秒後。
     XCTAssertTrue(holds(for: 1.5) { shell.exits.isEmpty }, "前提: 終わりをまだ読んでいない")
     resume.signal()
 
