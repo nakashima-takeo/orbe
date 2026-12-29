@@ -123,8 +123,15 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "q", source: "notification")))
+
+    tab.terminalBody!.applyProgramStatus(ProgramStatus(state: .error, app: "codex"))
+    XCTAssertEqual(wc.attentionStore.transient?.row?.state, "done", "通知だけで状態が決まる CLI でも立てる")
+    wc.attentionStore.transient = nil
+    tab.terminalBody!.applyProgramStatus(
+      ProgramStatus(state: .error, app: "codex", message: "usage limit"))
+    XCTAssertNil(wc.attentionStore.transient, "状態が変わらない通知では立てない")
     XCTAssertEqual(
-      sound.played.map(\.event), [.waiting, .done, .waiting], "音もピルと同じ変化でだけ鳴る")
+      sound.played.map(\.event), [.waiting, .done, .waiting, .done], "音もピルと同じ変化でだけ鳴る")
   }
 
   func testTransientSuppressedOnVisibleTab() throws {

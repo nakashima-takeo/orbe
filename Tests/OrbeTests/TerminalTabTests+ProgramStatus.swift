@@ -178,4 +178,112 @@ extension TerminalTabTests {
           input: Self.terminal(.working, app: "terraform"), state: "waiting", shows: Self.approval),
       ])
   }
+
+  func testTheTerminalAloneDecidesTheStateOfCodexAndAgy() {
+    for (agent, app) in [("codex", "codex"), ("agy", "antigravity")] {
+      let working = Self.terminal(.working, app: app)
+      let idle = Self.terminal(.idle, app: app)
+      let approvalOpens = Self.terminal(
+        .blocked, kind: .permission, app: app, message: Self.approval)
+      play(
+        "\(agent) は、hook の報告が何を伝えても、通知のとおりの状態になる",
+        [
+          Step(input: working, state: nil),
+          Step(input: idle, at: 1, state: "idle", since: 1),
+          Step(input: working, at: 2, state: "working", since: 2),
+          Step(input: Self.hook("waiting", agent: agent), at: 3, state: "working", since: 2),
+          Step(input: approvalOpens, at: 4, state: "waiting", since: 4, shows: Self.approval),
+          Step(
+            input: Self.hook("working", agent: agent), at: 5, state: "waiting", since: 4,
+            shows: Self.approval),
+          Step(input: working, at: 6, state: "working", since: 6),
+          Step(input: approvalOpens, at: 7, state: "waiting", since: 7, shows: Self.approval),
+          Step(input: idle, at: 8, state: "idle", since: 8),
+          Step(input: Self.hook("done", agent: agent), at: 9, state: "idle", since: 8),
+        ])
+      play(
+        "\(agent) のタブをリセットしても、状態を動かすのは次の通知だけ",
+        [
+          Step(input: idle, state: "idle"),
+          Step(input: approvalOpens, state: "waiting", shows: Self.approval),
+          Step(input: .reset, state: "idle", shows: Self.approval),
+          Step(input: Self.hook("waiting", agent: agent), state: "idle", shows: Self.approval),
+          Step(input: working, state: "working"),
+        ])
+      play(
+        "\(agent) がシェルに戻ると状態は消え、fg で戻すと送り直された状態から続く",
+        [
+          Step(input: idle, state: "idle"),
+          Step(input: working, state: "working"),
+          Step(input: Self.terminal(.clear, app: nil), state: nil),
+          Step(input: working, state: "working"),
+        ])
+      play(
+        "\(agent) の通知が届かない間は、hook の報告が状態を決める",
+        [
+          Step(input: Self.hook("working", agent: agent), state: "working"),
+          Step(
+            input: Self.hook("waiting", agent: agent, message: AgentMessage(text: Self.question)),
+            state: "waiting", shows: Self.question),
+          Step(
+            input: Self.hook("done", agent: agent, message: AgentMessage(text: "完了")),
+            state: "done", shows: "完了"),
+          Step(input: Self.terminal(.done, app: app), at: 1, state: "done", shows: "完了"),
+          Step(input: Self.hook("working", agent: agent), at: 2, state: "done", shows: "完了"),
+        ])
+    }
+  }
+
+  func testCodexAndAgyShowTheWholeTextTheirHooksCarried() {
+    let firstLine = "1 行目だけ"
+    let reply = "1 行目だけ\n応答の続き"
+    let nextQuestion = "緑と黄どちらが好きですか"
+    let failure = "ターンが失敗しました"
+    let working = Self.terminal(.working, app: "codex")
+    let approvalOpens = Self.terminal(
+      .blocked, kind: .permission, app: "codex", message: Self.approval)
+    func questionOpens(_ message: String) -> Input {
+      Self.terminal(.blocked, kind: .question, app: "codex", message: message)
+    }
+    func hook(_ state: String, _ text: String? = nil) -> Input {
+      Self.hook(state, agent: "codex", message: text.map { AgentMessage(text: $0) })
+    }
+    play(
+      "質問の待ちだけが hook の質問文を示し、答えた質問の文言は次の質問に残らない",
+      [
+        Step(input: Self.terminal(.idle, app: "codex"), state: "idle"),
+        Step(input: working, state: "working"),
+        Step(input: hook("waiting", Self.question), state: "working"),
+        Step(input: questionOpens("赤と青"), state: "waiting", shows: Self.question),
+        Step(input: approvalOpens, state: "waiting", shows: Self.approval),
+        Step(input: working, state: "working"),
+        Step(input: hook("working"), state: "working"),
+        Step(input: questionOpens(nextQuestion), state: "waiting", shows: nextQuestion),
+      ])
+    play(
+      "完了は hook の応答文を示し、応答文の無いターンでは通知の文言も前の応答文も示さない",
+      [
+        Step(input: Self.terminal(.idle, app: "codex"), state: "idle"),
+        Step(input: working, state: "working"),
+        Step(input: hook("done", reply), state: "working"),
+        Step(
+          input: Self.terminal(.done, app: "codex", message: firstLine), state: "done",
+          shows: reply),
+        Step(input: approvalOpens, state: "waiting", shows: Self.approval),
+        Step(input: Self.terminal(.done, app: "codex"), state: "done", shows: reply),
+        Step(input: working, state: "working"),
+        Step(input: Self.terminal(.done, app: "codex", message: firstLine), state: "done"),
+      ])
+    play(
+      "失敗したターンは、完了と見分けられる文言になる",
+      [
+        Step(input: Self.terminal(.idle, app: "codex"), state: "idle"),
+        Step(input: working, state: "working"),
+        Step(input: Self.terminal(.error, app: "codex"), state: "done", shows: failure),
+        Step(input: working, state: "working"),
+        Step(
+          input: Self.terminal(.error, app: "codex", message: "usage limit"), state: "done",
+          shows: "\(failure): usage limit"),
+      ])
+  }
 }
