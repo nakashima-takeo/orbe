@@ -142,6 +142,25 @@ final class LeavingTerminalTests: OrbeTestCase {
       XCTAssertEqual(Array(closed.requests.dropFirst(3)), sent + [.stop], "閉じた端末に届くもの")
     }
   }
+
+  func testLeavingEndsEvenIfTheScreenIsStopped() throws {
+    let (_, terminals) = try connectedTerminals()
+    let orders: [(name: String, stopsFirst: Bool)] = [("止めた後", true), ("入力を渡し終える前", false)]
+    for (index, (name, stopsFirst)) in orders.enumerated() {
+      _ = try show(reopen(index + 1, in: terminals))
+      let terminal = try XCTUnwrap(terminals.terminals.last)
+      let count = LockedBox(0)
+
+      if stopsFirst { terminal.freeze() }
+      terminal.leave { count.mutate { $0 += 1 } }
+      if stopsFirst { XCTAssertEqual(count.get(), 1, "\(name): surface の知らせを待っている") }
+      terminal.close()
+
+      pumpMain(until: { count.get() > 0 }, "\(name): 離れ終わる")
+      nextTurn()
+      XCTAssertEqual(count.get(), 1, name)
+    }
+  }
 }
 
 extension FakeHostPeer {

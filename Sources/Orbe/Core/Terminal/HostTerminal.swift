@@ -156,6 +156,7 @@ final class HostTerminal: TabTerminal {
 
   func leave(completion: @escaping @Sendable () -> Void) {
     connection.onEvent = nil
+    surface?.onEvent = nil
     let close = { [connection] in connection.closeAfterSending(completion: completion) }
     // 先に状態を変えると、surface がまだ渡していない直前の入力を捨てることがある。
     if let screen { screen.leave(completion: close) } else { close() }
