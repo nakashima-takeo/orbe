@@ -70,7 +70,9 @@ extension HarnessModelProbeStoreTests {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }
     let catalog = runtime.effortCatalog
-    let (a, b) = (candidates(["low"]), candidates(["high"], recommended: "high"))
+    let details = ["low": "速い"]
+    let a = candidates(["low"], details: details)
+    let b = candidates(["high"], recommended: "high")
     catalog.recordFetched(["a": a, "b": b], for: .codex, startedAt: .now)
     catalog.recordFetched(["b": b], for: .claude, startedAt: .now)
 
@@ -81,7 +83,10 @@ extension HarnessModelProbeStoreTests {
     runtime.invalidateAdapterConfiguration(for: .codex)
     XCTAssertEqual(
       catalog.candidates,
-      [.codex: ["a": candidates(["low"], isFetched: false), "b": unfetchedB], .claude: ["b": b]])
+      [
+        .codex: ["a": candidates(["low"], details: details, isFetched: false), "b": unfetchedB],
+        .claude: ["b": b],
+      ])
     XCTAssertEqual(
       HarnessEffortCatalog(store: runtime.conversationStore).candidates, catalog.candidates)
   }

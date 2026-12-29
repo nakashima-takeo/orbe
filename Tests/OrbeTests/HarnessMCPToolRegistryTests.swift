@@ -31,14 +31,12 @@ final class HarnessMCPToolRegistryTests: OrbeTestCase {
   func testAgentAcceptsPromptOnlyAndPassesTheSpecifiedTarget() async throws {
     let recorder = Recorder()
     let registry = makeRegistry(recorder: recorder)
-    for arguments in [
-      ["prompt": HarnessJSONValue.string("調査して")],
-      [
-        "prompt": .string("実装して"), "role": .string("implementer"), "cli": .string("codex"),
-        "model": .string("gpt-5.4"), "effort": .string("high"), "skill": .string("ship"),
-        "group": .string("g1"),
-      ],
-    ] {
+    let specified: [String: HarnessJSONValue] = [
+      "prompt": .string("実装して"), "role": .string("implementer"), "cli": .string("codex"),
+      "model": .string("gpt-5.4"), "effort": .string("high"), "skill": .string("ship"),
+      "group": .string("g1"),
+    ]
+    for arguments in [["prompt": .string("調査して")], specified] {
       guard case .invoke(let invocation) = registry.prepareCall(params: call(arguments)) else {
         return XCTFail("受け付ける: \(arguments)")
       }
@@ -54,6 +52,11 @@ final class HarnessMCPToolRegistryTests: OrbeTestCase {
           prompt: "実装して", role: "implementer", cli: .codex, model: "gpt-5.4", effort: "high",
           skill: "ship", group: "g1", resume: nil),
       ])
+    let definition = try XCTUnwrap(
+      registry.toolDefinitions.first { $0["name"] == .string("Agent") })
+    let offered = try XCTUnwrap(definition["inputSchema"]?["properties"]?.objectValue)
+    XCTAssertEqual(
+      Set(offered.keys), Set(specified.keys).union(["resume"]), "受け付ける引数だけをすべて示す")
   }
 
   func testAgentRejectsInvalidCLIAndEmptyStrings() {
