@@ -222,18 +222,31 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     host.closeListingConnections()
     pumpMain(until: { screen.terminals.hostState == .stopped }, "続けて落ちると、停止にとどまる")
 
-    XCTAssertEqual(waiting.status, .hostStopped)
-    XCTAssertEqual(screen.losses, [true], "起動の応答が無い端末を、失われたとみなしている")
+    XCTAssertEqual(waiting.status, .lost)
+    XCTAssertEqual(screen.losses, [true, false])
     XCTAssertEqual(screen.listings, 2, "つないでいないのに、一覧が届いたことにしている")
 
-    waiting.recover()
-    pumpMain(until: { host.terminals.count == 3 }, "開き直すと、起動を頼み直す")
-    let relaunched = try XCTUnwrap(host.terminals.dropFirst(2).first)
-    waiting.paste("new\n")
-    XCTAssertTrue(holds(for: 0.1) { relaunched.input.isEmpty }, "起動の応答より前に、入力を送っている")
-    relaunched.send(.attached)
-    pumpMain(until: { relaunched.input.contains("new") }, "開き直した後の入力が届く")
-    XCTAssertEqual(relaunched.input, "new\r", "停止する前の入力が実行される")
+    screen.terminals.recover(from: .hostStopped)
+    waitUntilConnected(screen)
+    let next = launchTerminal(3, in: screen)
+    pumpMain(until: { host.terminals.count >= 3 }, "開き直した後の端末は、起動を頼む")
+    host.terminals[2].send(.attached)
+    pumpMain(until: { next.hasRunningShell }, "停止する前に頼んだ起動が、開き直した後に実行される")
+    XCTAssertEqual(host.terminals.count, 3)
+  }
+
+  func testAWaitingLaunchIsNotKeptWhenTheNextHostCannotBeLaunched() throws {
+    let host = try fakeHost()
+    let screen = screen()
+    connect(screen)
+    let waiting = launchTerminal(1, in: screen)
+    pumpMain(until: { host.terminals.count == 1 }, "起動を頼む")
+
+    host.stop()
+    pumpMain(until: { screen.terminals.hostState == .launchFailed(.notBundled) }, "起動の失敗が届く")
+
+    XCTAssertEqual(waiting.status, .lost)
+    XCTAssertEqual(screen.losses, [false])
   }
 
   func testLeavingEndsWithoutReconnectingWhenTheHostCrashesMeanwhile() throws {
@@ -267,8 +280,11 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     let screen = screen()
     connect(screen)
     let terminal = screen.terminals.makeTerminal(for: 1)
-    var closeRequests = 0
-    terminal.onEvent = { if case .closeRequested = $0 { closeRequests += 1 } }
+    var (closeRequests, stays) = (0, 0)
+    terminal.onEvent = {
+      if case .closeRequested = $0 { closeRequests += 1 }
+      if case .exitedStayingOpen = $0 { stays += 1 }
+    }
     terminal.reconnect(
       to: RunningTerminal(id: TerminalID(1), title: nil, workingDirectory: "/usr", kept: nil))
     let surface = try XCTUnwrap(show(terminal))
@@ -281,9 +297,11 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     connection.close()
 
     pumpMain(until: { !screen.terminals.hasRunningShells }, "シェルの終了が届く")
+    pumpMain(until: { stays > 0 }, "画面を残す終了が届く")
     XCTAssertTrue(holds(for: 0.3) { closeRequests == 0 }, "待たせていたキーで、案内を見せる前に閉じている")
     surface.press(.committedText("a"))
     pumpMain(until: { closeRequests > 0 }, "終わった後に押したキーで閉じない")
+    XCTAssertEqual(stays, 1)
   }
 
   func testACrashLongAfterTheLastOneIsReopenedAgain() throws {

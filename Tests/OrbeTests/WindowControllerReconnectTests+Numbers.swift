@@ -41,6 +41,41 @@ extension WindowControllerReconnectTests {
     XCTAssertEqual(replaced.ending, .outOfWindow)
   }
 
+  func testATabRenumberedInTheBackgroundStartsWhenItIsShown() throws {
+    let wc = try open([.terminal(cwd: "/tmp")])
+    let tab = try XCTUnwrap(wc.current.selectedTab)
+    let taken = tab.id
+    pumpMain(until: { terminal(taken)?.isInWindow == true }, "前提: タブの画面が出ている")
+    let indexes = try [back, front].map { id in
+      try XCTUnwrap(wc.workspaces.firstIndex { $0.id == id })
+    }
+    wc.switchWorkspace(to: indexes[0])
+
+    tabTerminals.finishListing([
+      try running(taken, kept: KeptTab(tabId: taken, workspaceId: back))
+    ])
+
+    XCTAssertNotEqual(tab.id, taken)
+    XCTAssertFalse(tab.activated, "画面が無くシェルを起動できないのに、起動したことにしている")
+    wc.switchWorkspace(to: indexes[1])
+    XCTAssertEqual(terminal(tab.id)?.launches.count, 1)
+    XCTAssertEqual(terminal(tab.id)?.isInWindow, true)
+  }
+
+  func testATabWhoseNumberIsUsedByAnotherTabsTerminalStartsWithANewNumber() throws {
+    let wc = try open([.terminal(cwd: "/tmp", id: 5), .terminal(cwd: "/tmp", id: 6)])
+    let waiting = wc.current.tabs[1]
+
+    tabTerminals.finishListing([
+      try running(5), try running(6, kept: KeptTab(tabId: 5, workspaceId: front)),
+    ])
+
+    pumpMain(until: { waiting.activated }, "選んでいないタブが起動しない")
+    XCTAssertGreaterThan(waiting.id, 6)
+    XCTAssertEqual(terminal(waiting.id)?.launches.count, 1)
+    XCTAssertEqual(terminal(6)?.launches.count, 0, "端末ホストが使っている番号で起動している")
+  }
+
   func testClosingANewTabBeforeTheListArrivesLeavesTheTerminalWithItsNumberRunning() throws {
     let wc = try open([.terminal(cwd: "/tmp", id: 1)])
     let taken = try XCTUnwrap(wc.openTab(workspaceIndex: 0, cwd: "/tmp")).tabId

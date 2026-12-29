@@ -95,7 +95,11 @@ final class HostTerminal: TabTerminal {
     guard surface == nil, stage.canShowScreen else { return nil }
     let screen = HostScreen(connection, staysOpenAfterExit: terminals.settings.staysOpenAfterExit)
     guard let surface = GhosttySurface(screen, in: view) else { return nil }
-    surface.onEvent = { [weak self] in self?.onEvent?($0) }
+    let hasReportedExit = if case .ended = stage { true } else { false }
+    surface.onEvent = { [weak self] event in
+      if case .exitedStayingOpen = event, hasReportedExit { return }
+      self?.onEvent?(event)
+    }
     screen.onRestore = { [weak self] in self?.screenRestored(matchesSize: $0) }
     // ウィンドウに載せない画面は、大きさが決まらないまま使う。
     screen.start(surface, awaitsSize: view.window != nil)
@@ -142,10 +146,11 @@ final class HostTerminal: TabTerminal {
     case .idle:
       surface?.discardHeldInputs()
       return false
-    case .launching(let launch) where connection.abandonLaunch():
+    case .launching(let launch) where terminals.canReachHost && connection.abandonLaunch():
       enter(.awaitingHost(launch))
       return false
-    case .launching, .detached, .reattaching, .running:
+    case .awaitingHost where !terminals.canReachHost,
+      .launching, .detached, .reattaching, .running:
       lose()
       return true
     default:
@@ -301,7 +306,7 @@ final class HostTerminal: TabTerminal {
   private func end() {
     enter(.ended)
     if surface == nil {
-      if !terminals.settings.staysOpenAfterExit { onEvent?(.closeRequested) }
+      onEvent?(terminals.settings.staysOpenAfterExit ? .exitedStayingOpen : .closeRequested)
     } else if !readsHostScreen {
       leaveHostScreen()
     }

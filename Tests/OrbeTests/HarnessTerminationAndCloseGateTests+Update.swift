@@ -37,6 +37,18 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(decisions, [true])
   }
 
+  func testAQuitForAnUpdateIsRefusedWhileAnAppModalIsShown() {
+    let delegate = AppDelegate.failingOnConfirmation()
+    delegate.terminateApp = { XCTFail("閉じた後に、終了が始まる") }
+    delegate.isShowingAppModal = { true }
+    var decisions: [Bool] = []
+
+    delegate.quitForUpdate { decisions.append($0) }
+    RunLoop.main.run(mode: .modalPanel, before: Date(timeIntervalSinceNow: 1))
+
+    XCTAssertEqual(decisions, [false])
+  }
+
   func testTheAnswerToAQuitForAnUpdateArrivesBeforeTheControlServerStops() throws {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],

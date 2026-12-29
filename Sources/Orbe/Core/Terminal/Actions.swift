@@ -27,6 +27,15 @@ extension Ghostty {
       DispatchQueue.main.async { SystemBeep.ring() }
       return true
 
+    // タブを閉じる終了では、この呼び出しから戻った後、同じ処理の中で close_surface_cb が呼ばれる。
+    case GHOSTTY_ACTION_SHOW_CHILD_EXITED:
+      guard let surf = surface(of: target) else { return false }
+      DispatchQueue.main.async { [weak self] in
+        guard let surface = self?.surface(for: surf), !surface.hasRequestedClose else { return }
+        surface.onEvent?(.exitedStayingOpen)
+      }
+      return false
+
     case GHOSTTY_ACTION_RELOAD_CONFIG:
       guard action.action.reload_config.soft else {
         reloadConfig()

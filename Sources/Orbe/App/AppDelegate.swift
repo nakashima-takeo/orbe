@@ -37,6 +37,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  var isShowingAppModal: () -> Bool = { NSApp.modalWindow != nil }
+
   var shutdownLimit: TimeInterval = 10
 
   var terminateApp: () -> Void = { NSApp.terminate(nil) }
@@ -139,9 +141,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     guard terminationState == .idle, !isUpdateQuitScheduled else { return onDecision(false) }
     isUpdateQuitScheduled = true
     // main の DispatchQueue の処理の中で終了を呼ぶと、終わるまで、main に積んだ処理が進まない。
-    RunLoop.main.perform { [self] in
+    // アプリモーダルの間は default の処理が進まないので、その間も処理して断る。
+    RunLoop.main.perform(inModes: [.default, .modalPanel]) { [self] in
       isUpdateQuitScheduled = false
-      guard terminationState == .idle else { return onDecision(false) }
+      guard terminationState == .idle, !isShowingAppModal() else { return onDecision(false) }
       onUpdateQuitDecision = onDecision
       terminateApp()
       reportUpdateQuitDecision(false)
