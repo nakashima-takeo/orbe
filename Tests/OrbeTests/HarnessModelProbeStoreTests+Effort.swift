@@ -176,6 +176,50 @@ extension HarnessModelProbeStoreTests {
     XCTAssertNil(try setting(.claude, in: trusted), "アプリの終了中")
   }
 
+  func testCLIDoesNotStartWhenTheFolderLosesTrustWhileItsCommandIsResolved() throws {
+    let requests = HarnessRequestLog()
+    let isResolving = LockedBox(false)
+    let release = DispatchSemaphore(value: 0)
+    let resolvePath: @Sendable () -> String = {
+      isResolving.set(true)
+      _ = release.wait(timeout: .now() + 10)
+      return "/usr/bin:/bin"
+    }
+    HarnessModelProbeProviderFactory.makeOverride = {
+      HarnessStandaloneModelProbeProvider(
+        adapterResolver: HarnessAdapterResolver(adaptersFolder: { nil }), pathProvider: resolvePath,
+        timeout: 10)
+    }
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { runtime.finalizeForTermination() }
+    let folder = TestScratch.caseDir.path
+    try HarnessEngineTestSupport.trust(folder, in: runtime.configStore)
+    let command =
+      ([HarnessTestSupport.fakeACPPath] + requests.launchArguments
+      + ["--efforts-json", HarnessEffortTestCase.bothModels, "--cli-effort", "high"])
+      .map { "'\($0)'" }.joined(separator: " ")
+
+    for isRevoked in [false, true] {
+      requests.clear()
+      isResolving.set(false)
+      let setting = Task { @MainActor in
+        await runtime.modelProbeStore.fetchCLIEffort(
+          for: .claude, model: HarnessEffortTestCase.large, folder: folder,
+          customAdapterCommand: .some(command))
+      }
+      pumpMain(until: { isResolving.get() }, "コマンドの解決の開始")
+      if isRevoked {
+        let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: folder))
+        XCTAssertTrue(try runtime.configStore.revokeRepositoryTrust(scope: target.scope))
+      }
+      release.signal()
+
+      let value = try HarnessEngineTestSupport.awaitMain { await setting.value }
+      XCTAssertEqual(value, isRevoked ? nil : "high")
+      XCTAssertEqual(requests.sent, isRevoked ? [] : ["initialize", "session/options"])
+    }
+  }
+
   private func reported(_ values: [(value: String, detail: String?)]) -> HarnessReportedEffort? {
     HarnessReportedEffort([
       HarnessACPConfigOption(

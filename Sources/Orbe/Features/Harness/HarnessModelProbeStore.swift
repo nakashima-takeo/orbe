@@ -182,7 +182,9 @@ final class HarnessModelProbeStore {
     let serial = nextSerial
     let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
     let task = Task { @MainActor [weak self, provider] () -> String? in
-      let value = await provider.fetchCLIEffort(query, customAdapterCommand: command)
+      let value = await provider.fetchCLIEffort(
+        query, customAdapterCommand: command,
+        canLaunch: { [weak self] in self?.canLaunchCLI(folder) ?? false })
       self?.endProbe(kind)
       self?.effortQueries[serial] = nil
       return Task.isCancelled ? nil : value

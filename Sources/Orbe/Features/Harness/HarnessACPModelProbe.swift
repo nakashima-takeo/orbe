@@ -33,12 +33,13 @@ final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unc
 
   func fetchCLIEffort(
     _ query: HarnessCLIEffortQuery,
-    customAdapterCommand: String?
+    customAdapterCommand: String?,
+    canLaunch: @MainActor @Sendable () -> Bool
   ) async -> String? {
     guard let params = query.params,
       case .success(let command) = await resolveCommand(
         for: query.kind, customAdapterCommand: customAdapterCommand),
-      !Task.isCancelled
+      await canLaunch(), !Task.isCancelled
     else { return nil }
     let result = await HarnessACPProbeExchange.run(
       command: command, cwd: query.cwd, label: "dev.orbe.harness.effort.\(query.kind.rawValue)",
