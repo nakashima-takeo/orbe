@@ -8,8 +8,12 @@ public final class TerminalHostServer: @unchecked Sendable {
   let instance: HostInstance
   private let allowedUser: uid_t
   private let queue = DispatchQueue(label: "dev.orbe.terminal-host", qos: .userInitiated)
+  // 報告を送る途中で止まった相手を待つ間も、画面側の接続を受け付ける。
+  private let reportQueue = DispatchQueue(
+    label: "dev.orbe.terminal-host.reports", qos: .userInitiated)
   private let openListeners = DispatchGroup()
-  private var acceptors: [any DispatchSourceRead] = []
+  private var acceptor: (any DispatchSourceRead)?
+  private var reportAcceptor: (any DispatchSourceRead)?
   private var lifetime: HostLifetime?
   private let lock = NSLock()
   private var terminals: [TerminalID: HostedTerminal] = [:]
@@ -26,25 +30,23 @@ public final class TerminalHostServer: @unchecked Sendable {
   public func start(_ lifetime: HostLifetime, resuming handover: Handover? = nil) {
     self.lifetime = lifetime
     let connection = handover.flatMap { resume($0, lifetime) }
-    acceptors = [
+    acceptor = makeAcceptor(
+      on: instance.listener, queue: queue, onConnection: { [self] in accept() },
+      onCancel: { [self] in instance.close() })
+    reportAcceptor = instance.reportListener.map { listener in
       makeAcceptor(
-        on: instance.listener, onConnection: { [self] in accept() },
-        onCancel: { [self] in instance.close() })
-    ]
-    if let reportListener = instance.reportListener {
-      acceptors.append(
-        makeAcceptor(
-          on: reportListener, onConnection: { [self] in receiveReport(from: reportListener) },
-          onCancel: { [self] in instance.closeReportListener() }))
+        on: listener, queue: reportQueue, onConnection: { [self] in receiveReport(from: listener) },
+        onCancel: { [self] in instance.closeReportListener() })
     }
-    acceptors.forEach { $0.resume() }
+    acceptor?.resume()
+    reportAcceptor?.resume()
     // 引き継いだ接続からは、すぐに停止が届くことがある。受け付けを始める前に届くと、ソケットを消さずに終わる。
     connection?.begin()
   }
 
   public func stop() {
-    acceptors.forEach { $0.cancel() }
-    acceptors = []
+    acceptor?.cancel()
+    reportAcceptor?.cancel()
     // 戻った直後にプロセスが終わることがあるので、ソケットを消し終えるまで待つ。
     openListeners.wait()
     lock.withLock { terminals }.values.forEach { $0.stop() }
@@ -102,7 +104,7 @@ public final class TerminalHostServer: @unchecked Sendable {
     }
   }
 
-  // body の間、残る接続は、読み取りを止めた connection だけになる。新しい接続も終了の指示も届かず、接続が残っているので終了の要求にも従わない。
+  // body の間、残る接続は、読み取りを止めた connection だけになる。新しい接続も報告も終了の指示も届かず、接続が残っているので終了の要求にも従わない。
   func withOnlyConnection(
     _ connection: TerminalConnection, until deadline: DispatchTime,
     _ body: ([TerminalID: HostedTerminal]) throws -> Never
@@ -113,6 +115,8 @@ public final class TerminalHostServer: @unchecked Sendable {
       }
       defer { connection.resume() }
       try Self.waitUntilReady(lifetime, until: deadline)
+      reportQueue.sync { reportAcceptor?.suspend() }
+      defer { reportAcceptor?.resume() }
       try body(lock.withLock { terminals })
     }
   }
@@ -164,7 +168,7 @@ public final class TerminalHostServer: @unchecked Sendable {
   }
 
   private func makeAcceptor(
-    on listener: Int32, onConnection: @escaping @Sendable () -> Void,
+    on listener: Int32, queue: DispatchQueue, onConnection: @escaping @Sendable () -> Void,
     onCancel: @escaping @Sendable () -> Void
   ) -> any DispatchSourceRead {
     let acceptor = DispatchSource.makeReadSource(fileDescriptor: listener, queue: queue)
