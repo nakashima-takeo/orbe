@@ -1,7 +1,7 @@
 ---
 title: エージェントセッションの寿命ログ
 description: 同一性（CLI 名 + session_id）の始まりと終わりを追記型の agent-sessions.jsonl に記録し、消えたタブを休眠チケットとして戻せるようにする
-updated: 2026-12-27
+updated: 2026-12-30
 ---
 
 # エージェントセッションの寿命ログ
@@ -27,7 +27,7 @@ updated: 2026-12-27
 
 ## どこで決め、どこで書くか
 
-同一性の遷移を起こせるのは**タブだけ**。hook 報告の適用・休眠チケットの起床・store から外れる、の 3 つの入口で、タブが「何が始まり／終わったか（同一性・origin・reason）」を決めて上位へ通知する。タブが store から外れる経路——⌘W・プロセス死・`close_tab`・workspace 削除——はすべて store の 1 つの口を通り、その口が**配列から外す前に**タブへ origin を告げる。workspace 削除に固有の記録処理は無く、削除の経路が gesture / controlAPI を名乗って同じ口を通る。
+同一性の遷移を起こせるのは**タブだけ**。報告（hook の報告と[端末への状態の通知](../agent/notify.md#端末への状態の通知)）の適用・休眠チケットの起床・store から外れる、の 3 つの入口で、タブが「何が始まり／終わったか（同一性・origin・reason）」を決めて上位へ通知する。タブが store から外れる経路——⌘W・プロセス死・`close_tab`・workspace 削除——はすべて store の 1 つの口を通り、その口が**配列から外す前に**タブへ origin を告げる。workspace 削除に固有の記録処理は無く、削除の経路が gesture / controlAPI を名乗って同じ口を通る。
 
 記録——時刻・所属 workspace の名前と rootPath・cwd・タイトルの付与とファイル追記——は window 側が担う。タブは上位（workspace）を知らない一方向参照を守るため。
 
