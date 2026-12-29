@@ -30,6 +30,29 @@ final class HostTerminalReadingTests: OrbeTestCase {
     XCTAssertEqual(answers.last, "next")
   }
 
+  func testReadsRequestedBeforeTheTerminalIsAttachedAreAnsweredInOrder() throws {
+    let (host, terminals) = try connectedTerminals()
+    let terminal = reopen(in: terminals)
+    var answers: [String] = []
+    for scrollback in [true, false] {
+      terminal.readText(scrollback: scrollback) { answers.append("\(scrollback) \($0 ?? "無し")") }
+    }
+    pumpMain(until: { host.terminals.count == 1 }, "前提: 端末を開く")
+    let peer = host.terminals[0]
+
+    peer.send(.attached, .state(.blank))
+
+    let expected = [true, false].map { ScreenMessage.readText(scrollback: $0) }
+    pumpMain(
+      until: { peer.requests.filter(expected.contains) == expected }, "結び付いた後に、頼んだ順に届く")
+    let text = Array("履歴".utf8)
+    peer.send(
+      .text(Array(text.prefix(1))), .text(Array(text.dropFirst())), .textEnd,
+      .text(Array("画面".utf8)), .textEnd)
+    pumpMain(until: { answers.count == 2 }, "読み取りに答える")
+    XCTAssertEqual(answers, ["true 履歴", "false 画面"])
+  }
+
   func testAReadIsAnsweredAtTheLimitWhileTheTerminalCannotBeOpened() throws {
     let (_, terminals) = try connectedTerminals(responseLimit: .milliseconds(200))
     let terminal = reopen(in: terminals)

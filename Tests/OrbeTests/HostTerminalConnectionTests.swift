@@ -56,6 +56,21 @@ final class HostTerminalConnectionTests: OrbeTestCase {
       until: { recv(host, &bytes, 1, MSG_PEEK | MSG_DONTWAIT) == 1 }, "前提: 続きの書き込みが、相手を待っている")
   }
 
+  func testALaunchTooLargeForTheHostFailsWithoutBeingSent() {
+    let connection = HostTerminalConnection()
+    let (descriptor, host) = connectedPair()
+
+    XCTAssertThrowsError(
+      try launch(
+        connection, String(repeating: " ", count: Frame.payloadLimit), over: descriptor)
+    ) { error in
+      XCTAssertEqual(error as? Refusal, .launchFailed(errno: E2BIG))
+    }
+
+    pumpMain(until: { host.isClosed }, "接続を閉じる")
+    XCTAssertEqual(host.requests, [])
+  }
+
   func testOnlyTheLatestSettingsAreSentAndTheyComeFirst() throws {
     let connection = HostTerminalConnection()
     let (first, abandoned) = connectedPair()
