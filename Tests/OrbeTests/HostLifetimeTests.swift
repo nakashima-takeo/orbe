@@ -1,6 +1,7 @@
-import OrbeTerminalHost
 import OrbeTestSupport
 import XCTest
+
+@testable import OrbeTerminalHost
 
 final class HostLifetimeTests: OrbeTestCase {
   private typealias Limit = (delay: DispatchTimeInterval, fire: @Sendable () -> Void)

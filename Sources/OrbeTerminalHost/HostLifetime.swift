@@ -5,7 +5,7 @@ public final class HostLifetime: @unchecked Sendable {
     case ready, otherConnections, ending
   }
 
-  public typealias Schedule =
+  typealias Schedule =
     @Sendable (_ delay: DispatchTimeInterval, _ fire: @escaping @Sendable () -> Void) -> Void
 
   private enum Phase {
@@ -28,21 +28,28 @@ public final class HostLifetime: @unchecked Sendable {
   private var connections = 0
   private var limit = 0
 
-  public init(
-    schedule: Schedule? = nil, onStop: @escaping @Sendable () -> Void,
+  public convenience init(
+    onStop: @escaping @Sendable () -> Void, onEnd: @escaping @Sendable () -> Void
+  ) {
+    self.init(
+      schedule: { Self.limitQueue.asyncAfter(deadline: .now() + $0, execute: $1) },
+      onStop: onStop, onEnd: onEnd)
+  }
+
+  init(
+    schedule: @escaping Schedule, onStop: @escaping @Sendable () -> Void,
     onEnd: @escaping @Sendable () -> Void
   ) {
-    self.schedule =
-      schedule ?? { Self.limitQueue.asyncAfter(deadline: .now() + $0, execute: $1) }
+    self.schedule = schedule
     self.onStop = onStop
     self.onEnd = onEnd
     lock.withLock { limitTime(to: Self.idleLimit) }
   }
 
-  public func admitConnection() -> Bool { admit(\.connections) }
-  public func admitTerminal() -> Bool { admit(\.terminals) }
-  public func connectionClosed() { release(\.connections) }
-  public func terminalEnded() { release(\.terminals) }
+  func admitConnection() -> Bool { admit(\.connections) }
+  func admitTerminal() -> Bool { admit(\.terminals) }
+  func connectionClosed() { release(\.connections) }
+  func terminalEnded() { release(\.terminals) }
 
   public func quitRequested() {
     lock.withLock {
@@ -50,7 +57,7 @@ public final class HostLifetime: @unchecked Sendable {
     }
   }
 
-  public func stop() {
+  func stop() {
     lock.withLock { beginStopping() }
   }
 
