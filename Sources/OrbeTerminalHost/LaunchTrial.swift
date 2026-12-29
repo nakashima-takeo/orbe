@@ -32,9 +32,11 @@ final class LaunchTrial {
     paths = TerminalHostPaths(stateDirectory: directory.url)
     process = try executable.start(TerminalHostLaunch(paths: paths, mode: .start))
     let greetingDeadline = deadline - Self.steadyPeriod
+    var opened: FramedConnection?
     do {
       connection = try Self.connect(
         to: paths, of: process, until: greetingDeadline, while: isRequested)
+      opened = connection
       let greeting = try Self.waitForGreeting(
         on: connection, until: greetingDeadline, while: isRequested)
       // 名乗りの値は、起動した後のファイルから読まれる。違えば、起動の前後で置き換わっている。
@@ -48,6 +50,7 @@ final class LaunchTrial {
       }
       guard exit == nil else { throw HostSwap.Failure("the new version exited after greeting") }
     } catch {
+      opened?.close()
       process.kill()
       throw error
     }
