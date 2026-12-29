@@ -214,7 +214,8 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
 
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateLater)
     pumpMain(until: { gate.hasEntered }, "端末を止め始めない")
-    XCTAssertTrue(holds(for: 0.2) { replies.isEmpty }, "端末が止まる前に終了を確定している")
+    nextTurn()
+    XCTAssertEqual(replies, [], "端末が止まる前に終了を確定している")
 
     gate.release()
     pumpMain(until: { !replies.isEmpty }, "端末が止まっても、終了が確定しない")

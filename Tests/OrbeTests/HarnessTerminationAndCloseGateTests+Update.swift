@@ -64,7 +64,11 @@ extension HarnessTerminationAndCloseGateTests {
 
     XCTAssertEqual(delegate.applicationShouldTerminate(NSApp), .terminateLater)
 
-    pumpMain(until: { !replies.isEmpty }, "終了が確定する")
+    pumpMain(until: { !ends.isEmpty }, "端末を止め始める")
+    nextTurn()
+    XCTAssertEqual(
+      replies, [true],
+      "testQuitWaitsForTheTerminalsToStop の対の確認: 端末が止まると、同じ時点で終了が確定する。遅れるなら、そのテストの確認の時点も見直す")
     XCTAssertEqual(asked, [[.terminal]])
     XCTAssertEqual(ends, ["stop"], "更新のための終了と同じように、端末を残している")
     XCTAssertEqual(decisions, [false])

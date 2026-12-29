@@ -75,10 +75,18 @@ final class EndedTerminalTests: OrbeTestCase {
 
     let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), terminal: terminal)
     let surface = try XCTUnwrap(terminal.makeSurface(in: view))
+    var hasShownExit = false
+    let report = surface.onEvent
+    surface.onEvent = {
+      report?($0)
+      if case .exitedStayingOpen = $0 { hasShownExit = true }
+    }
 
     pumpMain(
       until: { surface.readText(scrollback: true)?.contains("LAST") == true }, "最後の画面を表示する")
-    XCTAssertTrue(holds(for: 0.3) { closeRequests == 0 }, "開いたタブが閉じる")
+    // surface は、終わったことを、画面を残すか閉じるかのどちらか一方だけで知らせる。
+    pumpMain(until: { hasShownExit || closeRequests > 0 }, "surface が終わったことを知らせる")
+    XCTAssertEqual(closeRequests, 0, "開いたタブが閉じる")
     XCTAssertEqual(stays, 1, "終わったことを、開いたときにも知らせている")
   }
 

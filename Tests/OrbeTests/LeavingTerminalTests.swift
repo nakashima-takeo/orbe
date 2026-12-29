@@ -91,7 +91,10 @@ final class LeavingTerminalTests: OrbeTestCase {
     XCTAssertTrue(host.requests.contains(.stopHost))
     XCTAssertEqual(answers, [nil], "待っている読み取りに答える")
     XCTAssertFalse(running.acceptsInput)
-    XCTAssertTrue(holds(for: 0.3) { listings == 1 }, "止めた後に、つなぎ直している")
+    XCTAssertEqual(
+      terminals.hostState, .ended,
+      "止めた後に、つなぎ直している。つなぎ直しが、状態を変えずに始まるようになったら、この確認も見直す")
+    XCTAssertEqual(listings, 1)
     XCTAssertEqual(closeRequests, 0, "終わる途中で、タブを閉じている")
     XCTAssertEqual(losses, 0)
   }
@@ -176,6 +179,41 @@ final class LeavingTerminalTests: OrbeTestCase {
       XCTAssertEqual(Array(left.requests.dropFirst(3)), sent, "残す端末に届くもの")
       XCTAssertEqual(Array(closed.requests.dropFirst(3)), sent + [.stop], "閉じた端末に届くもの")
     }
+  }
+
+  func testLeavingEndsWithoutReconnectingWhenTheHostCrashesMeanwhile() throws {
+    let (host, terminals) = try connectedTerminals()
+    var (listings, losses) = (0, 0)
+    terminals.onListed = { _, _ in listings += 1 }
+    terminals.onLost = { _ in losses += 1 }
+    terminals.start()
+    pumpMain(until: { listings == 1 }, "前提: 端末ホストにつながる")
+    let terminal = reopen(1, in: terminals)
+    pumpMain(until: { host.terminals.count == 1 }, "前提: 端末を開く")
+    let peer = host.terminals[0]
+    peer.send(.attached)
+    pumpMain(until: { peer.requests.count == 3 }, "前提: 結び付く")
+    peer.suspendReceiving()
+    defer { peer.resumeReceiving() }
+    for _ in 1...4 { terminal.keep(Data(count: ScreenMessage.keptLimit)) }
+    var hasLeft = false
+    Task {
+      await terminals.leaveAll()
+      hasLeft = true
+    }
+    // 画面の無い端末は、離れ始めるのと同じ処理の中で、送り終えるのを待ち始める。
+    pumpMain(until: { terminals.hostState == .ended }, "前提: 離れ始める")
+    XCTAssertFalse(hasLeft, "前提: 端末ホストが受け取るのを待っている")
+    pumpMain(until: { host.peers[0].isClosed }, "端末ホストが落ちたことを知る接続を閉じる")
+
+    host.crash()
+
+    pumpMain(until: { hasLeft }, "端末ホストが落ちても、離れ終わる")
+    XCTAssertEqual(
+      terminals.hostState, .ended,
+      "離れた後に、つなぎ直している。つなぎ直しが、状態を変えずに始まるようになったら、この確認も見直す")
+    XCTAssertEqual(listings, 1)
+    XCTAssertEqual(losses, 0)
   }
 
   func testLeavingEndsEvenIfTheScreenIsStopped() throws {

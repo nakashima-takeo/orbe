@@ -41,13 +41,25 @@ final class HostTerminalConnectionTests: OrbeTestCase {
     try launch(connection, over: second)
     current.send(.attached, .state(.blank), .exited(exit), .title("after the exit"))
     pumpMain(until: { events.contains(.title("after the exit")) }, "次の接続の終了を受け取る")
+    let abandonedSocket = identity(of: first)
     close(abandoned)
-    XCTAssertTrue(holds(for: 0.3) { !shown.get().contains(.exited(exit)) }, "画面より先に終了が届く")
+    pumpMain(until: { identity(of: first) != abandonedSocket }, "捨てた接続を閉じる")
+    current.send(.title("after the late end"))
+    pumpMain(until: { events.contains(.title("after the late end")) }, "捨てた接続の終わりより後の知らせを受け取る")
+    XCTAssertFalse(
+      shown.get().contains(.exited(exit)),
+      "画面より先に終了が届く。接続の終わりと知らせを、同じキューで順に受け取ることを前提にした時点なので、受け取り方を変えたら見直す")
     current.send(.screenEnd)
 
     pumpMain(until: { events.last == .exited(exit) }, "シェルの終了が届く: \(events)")
     XCTAssertEqual(shown.get().suffix(2), [.screenEnd, .exited(exit)])
     XCTAssertFalse(events.contains(.disconnected))
+  }
+
+  // 閉じたファイル記述子の番号は、すぐに別のファイルに使われることがある。
+  private func identity(of socket: Int32) -> ino_t? {
+    var status = stat()
+    return fstat(socket, &status) == 0 ? status.st_ino : nil
   }
 
   // 接続の終わりは、送信が終わった後に届く。相手が読むまで書き込みが戻らない形にして、終わりを遅らせる。

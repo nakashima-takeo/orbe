@@ -97,19 +97,17 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
   }
 
   func testQuittingDoesNotAskWhileTheLaunchedHostStarts() throws {
-    var isLaunching = false
-    var isEnding = false
+    let launch = AsyncGate()
     let screen = screen { _ async throws(Failure) in
-      isLaunching = true
-      while !isEnding { try? await Task.sleep(for: .milliseconds(5)) }
+      _ = await launch.wait()
       throw .notBundled
     }
 
     screen.terminals.start()
 
-    pumpMain(until: { isLaunching }, "端末ホストの起動を頼む")
+    pumpMain(until: { launch.hasEntered }, "端末ホストの起動を頼む")
     XCTAssertFalse(screen.terminals.needsConfirmQuit, "動いているシェルが無いのに、確認が要る")
-    isEnding = true
+    launch.release()
     pumpMain(until: { screen.terminals.hostState == .launchFailed(.notBundled) }, "起動の失敗が届く")
   }
 
@@ -263,32 +261,6 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     XCTAssertEqual(screen.losses, [false])
   }
 
-  func testLeavingEndsWithoutReconnectingWhenTheHostCrashesMeanwhile() throws {
-    let host = try fakeHost()
-    let screen = screen()
-    connect(screen)
-    let terminal = launchTerminal(1, in: screen)
-    pumpMain(until: { host.terminals.count == 1 }, "起動を頼む")
-    let peer = host.terminals[0]
-    peer.send(.attached)
-    pumpMain(until: { screen.terminals.hasRunningShells }, "起動の応答が届く")
-    peer.suspendReceiving()
-    defer { peer.resumeReceiving() }
-    for _ in 1...4 { terminal.keep(Data(count: ScreenMessage.keptLimit)) }
-    var hasLeft = false
-    Task {
-      await screen.terminals.leaveAll()
-      hasLeft = true
-    }
-    XCTAssertTrue(holds(for: 0.1) { !hasLeft }, "前提: 端末ホストが受け取るのを待っている")
-
-    host.crash()
-
-    pumpMain(until: { hasLeft }, "端末ホストが落ちても、離れ終わる")
-    XCTAssertTrue(holds(for: 0.3) { screen.listings == 1 }, "離れた後に、つなぎ直している")
-    XCTAssertEqual(screen.losses, [])
-  }
-
   func testInputHeldUntilTheShellEndsDoesNotCloseTheTerminal() throws {
     let host = try fakeHost()
     let screen = screen()
@@ -312,9 +284,11 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
 
     pumpMain(until: { !screen.terminals.hasRunningShells }, "シェルの終了が届く")
     pumpMain(until: { stays > 0 }, "画面を残す終了が届く")
-    XCTAssertTrue(holds(for: 0.3) { closeRequests == 0 }, "待たせていたキーで、案内を見せる前に閉じている")
+    nextTurn()
+    XCTAssertEqual(closeRequests, 0, "待たせていたキーで、案内を見せる前に閉じている")
     surface.press(.committedText("a"))
-    pumpMain(until: { closeRequests > 0 }, "終わった後に押したキーで閉じない")
+    nextTurn()
+    XCTAssertGreaterThan(closeRequests, 0, "対の確認: 終わった後に押したキーは、同じ時点までに閉じる")
     XCTAssertEqual(stays, 1)
   }
 

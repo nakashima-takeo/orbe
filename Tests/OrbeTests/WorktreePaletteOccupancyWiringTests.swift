@@ -106,11 +106,13 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     let palette = try XCTUnwrap(wc.model.worktreePalette)
     let provider = try XCTUnwrap(wc.model.worktreePaletteProvider)
     pumpMain(until: { provider.facts.remoteFetchLanded }, timeout: 30, "前提: git の情報が揃う")
-    XCTAssertTrue(holds(for: 0.3) { palette.classification == nil }, "動いているシェルの場所が分からないうちに分類する")
+    XCTAssertTrue(provider.probingPaths.isEmpty, "動いているシェルの場所が分からないうちに、分類のための調べを始める")
+    XCTAssertNil(palette.classification, "動いているシェルの場所が分からないうちに分類する")
     XCTAssertTrue(palette.classificationPending)
 
     try listing.finish()
 
+    XCTAssertFalse(provider.probingPaths.isEmpty, "対の確認: 一覧が届くと、同じ処理の中で調べを始める")
     pumpMain(until: { palette.classification != nil }, timeout: 30, "一覧が届いても分類しない")
     XCTAssertEqual(
       palette.classification?.first { $0.branch == "feat/x" }?.group, .inUse,
