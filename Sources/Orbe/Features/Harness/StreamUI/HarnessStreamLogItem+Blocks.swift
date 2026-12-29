@@ -18,19 +18,34 @@ extension HarnessStreamLogItem {
       var available = Array(blocks.indices)
       var matches = [Int?](repeating: nil, count: next.count)
 
-      func match(_ accepts: (Int, Int) -> Bool) {
+      func match(requiringUnique: Bool = false, _ accepts: (Int, Int) -> Bool) {
         for index in next.indices where matches[index] == nil {
           guard let offset = available.firstIndex(where: { accepts($0, index) }) else { continue }
+          if requiringUnique {
+            let before = available[offset]
+            guard !available.contains(where: { $0 != before && accepts($0, index) }),
+              !next.indices.contains(where: {
+                $0 != index && matches[$0] == nil && accepts(before, $0)
+              })
+            else { continue }
+          }
           matches[index] = ids[available.remove(at: offset)]
         }
       }
 
       match { blocks[$0] == next[$1] }
       match { before, after in
-        guard case .diff(let path, _, _) = blocks[before],
-          case .diff(let nextPath, _, _) = next[after]
+        switch (blocks[before], next[after]) {
+        case (.toolOutput, .toolOutput): true
+        case (.diff(let path, _, _), .diff(let nextPath, _, _)): path == nextPath
+        default: false
+        }
+      }
+      match(requiringUnique: true) { before, after in
+        guard case .diff(_, let result, _) = blocks[before],
+          case .diff(_, let nextResult, _) = next[after]
         else { return false }
-        return path == nextPath
+        return result == nextResult
       }
       match { $0 == $1 && blocks[$0].canReuseView(for: next[$1]) }
       var nextId = (ids.max() ?? -1) + 1
@@ -71,7 +86,7 @@ extension HarnessStreamLogItem.BodyBlock {
     switch (self, other) {
     case (.diff(let path, let result, _), .diff(let nextPath, let nextResult, _)):
       path == nextPath || result == nextResult
-    case (.prose, .prose), (.code, .code), (.detailLine, .detailLine),
+    case (.prose, .prose), (.code, .code), (.toolOutput, .toolOutput), (.detailLine, .detailLine),
       (.sessionLink, .sessionLink):
       true
     default:

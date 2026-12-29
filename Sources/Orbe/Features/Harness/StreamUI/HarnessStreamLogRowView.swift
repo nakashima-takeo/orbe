@@ -246,7 +246,7 @@ struct HarnessStreamLogBodyView: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .harnessStreamFocusAnchor()
-    case .code(let text):
+    case .code(let text), .toolOutput(let text):
       HarnessSearchableText(string: text)
         .font(textMetrics.font(Theme.Typography.harnessLogBodyCode))
         .lineSpacing(

@@ -133,7 +133,7 @@ final class HarnessStreamFocusTests: OrbeTestCase {
   }
 
   func source(
-    _ entries: [HarnessEntry], pending: [HarnessPendingEntry] = []
+    _ entries: [HarnessEntry], pending: [HarnessPendingEntry] = [], inquiries: [HarnessInquiry] = []
   ) -> HarnessStreamModel.PreviewSource {
     .init(
       screenMode: .stream(banner: nil), cwd: TestScratch.caseDir.path,
@@ -142,7 +142,7 @@ final class HarnessStreamFocusTests: OrbeTestCase {
           "s1", seq: 1, state: pending.isEmpty ? .idle : .working)
       ],
       entriesBySession: ["s1": entries], pendingBySession: ["s1": pending],
-      activeGroupsByParent: [:], inquiries: [], waitsBySession: [:],
+      activeGroupsByParent: [:], inquiries: inquiries, waitsBySession: [:],
       hasRunningTurn: !pending.isEmpty)
   }
 
@@ -299,6 +299,69 @@ extension HarnessStreamFocusTests {
       in: host, canCompose: false, hasDockPrompt: false, showsComposerInput: false)
     XCTAssertTrue(stage.window.firstResponder === host)
     XCTAssertTrue(host.ownsKeyRouting)
+  }
+
+  func testOffscreenPermissionDiffSurvivesPartialStreamRemovalAndEvacuatesOnCardChange() throws {
+    let inquiry = HarnessInquiry(
+      id: "first", sessionId: "s1",
+      kind: .permission(
+        .init(
+          toolCallId: "edit", title: "Edit", kind: "edit", options: [],
+          content: [
+            .diff(path: "a.swift", oldText: nil, newText: "let first = 1\n"),
+            .diff(path: "b.swift", oldText: nil, newText: String(repeating: "next\n", count: 64)),
+          ])))
+    let entry = HarnessEntry.tool(
+      .init(
+        id: "read", title: "Read", kind: "read", status: .completed,
+        content: [.text("A"), .text("B")], output: ""))
+    let stage = try makeStage(source([entry], inquiries: [inquiry]))
+    let stream = stage.stream
+    let coordinator = stream.focusCoordinator
+    stream.toggleLogExpanded("wg-0")
+    stage.settle()
+    XCTAssertTrue(stream.isLogExpanded("wg-0"))
+    XCTAssertEqual(stream.displayedItems.flattenedLogs.first?.bodyBlocks, [.code("A"), .code("B")])
+    let diff = try textView(containing: "let first", in: stage)
+    XCTAssertNil(diff.streamFocusScope)
+    let dock = try XCTUnwrap(coordinator.dockFocusView)
+    let dockAnchor = try XCTUnwrap(coordinator.anchorView(for: .dock))
+    let streamAnchor = try XCTUnwrap(coordinator.anchorView(for: .stream))
+    let inner = try XCTUnwrap(diff.enclosingScrollView)
+    let scroll = try XCTUnwrap(inner.superview?.enclosingScrollView)
+    let document = try XCTUnwrap(scroll.documentView)
+    select(diff, in: stage)
+    let body = diff.convert(diff.bounds, to: document)
+    XCTAssertTrue(scroll.documentVisibleRect.intersects(body))
+    let target = streamAnchor.convert(streamAnchor.bounds, to: document)
+    let offset = scroll.documentVisibleRect.minY + body.midY - target.midY
+    scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
+    scroll.reflectScrolledClipView(scroll.contentView)
+    stage.settle()
+    XCTAssertFalse(scroll.documentVisibleRect.intersects(body))
+    let rect = diff.convert(diff.bounds, to: stage.host)
+    XCTAssertTrue(streamAnchor.convert(streamAnchor.bounds, to: stage.host).contains(rect))
+    XCTAssertFalse(dockAnchor.convert(dockAnchor.bounds, to: stage.host).intersects(rect))
+    XCTAssertEqual(coordinator.otherResponderRegion(diff, in: stage.host), .dock)
+    assertSelection(diff, in: stage)
+
+    let update = HarnessEntry.toolContent(id: "read", title: "Read", content: [.text("A")])
+    stream.previewSource = source([entry, update], inquiries: [inquiry])
+    stream.rebuildCommittedForDisplayedSession()
+    XCTAssertEqual(stream.displayedItems.flattenedLogs.first?.bodyBlocks, [.code("A")])
+    assertSelection(diff, in: stage)
+    stage.settle()
+    assertSelection(diff, in: stage)
+
+    let next = HarnessInquiry(
+      id: "second", sessionId: "s1",
+      kind: .permission(.init(toolCallId: "run", title: "Run", options: [])))
+    stream.inquiries = [next]
+    stream.syncRuntimeSnapshot()
+    XCTAssertEqual(stream.inquiryDock.activeInquiryId, next.id)
+    XCTAssertTrue(stage.window.firstResponder === dock)
+    XCTAssertEqual(diff.selectedRange().length, 0)
+    XCTAssertTrue(stage.host.ownsKeyRouting)
   }
 
   func testSelectableTextNeverInheritsScopeFromOverlappingAnchors() throws {

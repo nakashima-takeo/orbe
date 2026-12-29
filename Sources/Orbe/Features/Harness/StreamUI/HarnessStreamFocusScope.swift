@@ -136,30 +136,32 @@ extension HarnessFocusCoordinator {
     if let textView = view as? HarnessSelectableTextView {
       return textView.streamFocusScope
     }
-    let geometryView: NSView
-    if let editor = view as? NSTextView, editor.isFieldEditor,
-      let field = editor.delegate as? NSView, field.window === hostView.window,
-      field.isDescendant(of: hostView)
-    {
-      geometryView = field
-    } else {
-      geometryView = view
-    }
-    guard let document = outermostEnclosingScrollDocument(for: geometryView, in: hostView)
+    let geometryView = focusGeometryView(for: view, in: hostView)
+    guard let document = outermostEnclosingScrollView(for: geometryView, in: hostView)?.documentView
     else { return nil }
     return anchorStreamFocusScope(for: geometryView, in: document)
   }
 
-  private func outermostEnclosingScrollDocument(
+  func focusGeometryView(for view: NSView, in hostView: HarnessTabHostView) -> NSView {
+    if let editor = view as? NSTextView, editor.isFieldEditor,
+      let field = editor.delegate as? NSView, field.window === hostView.window,
+      field.isDescendant(of: hostView)
+    {
+      return field
+    }
+    return view
+  }
+
+  func outermostEnclosingScrollView(
     for view: NSView, in hostView: HarnessTabHostView
-  ) -> NSView? {
+  ) -> NSScrollView? {
     var ancestor: NSView? = view
-    var document: NSView?
+    var outermost: NSScrollView?
     while let current = ancestor, current !== hostView {
-      if let scroll = current as? NSScrollView { document = scroll.documentView }
+      if let scroll = current as? NSScrollView { outermost = scroll }
       ancestor = current.superview
     }
-    return document
+    return ancestor === hostView ? outermost : nil
   }
 
   private func anchorStreamFocusScope(

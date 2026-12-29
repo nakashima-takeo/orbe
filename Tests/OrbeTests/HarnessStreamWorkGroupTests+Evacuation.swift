@@ -222,6 +222,29 @@ extension HarnessStreamWorkGroupTests {
     XCTAssertTrue(next.removedFocusParts(next: appended).isEmpty)
   }
 
+  func testMovedDiffRequiresUniqueResultAmongUnmatchedBlocksOnBothSides() {
+    let rows = HarnessDiffBuilder.build(oldText: "a", newText: "b")
+    func diff(_ path: String) -> HarnessStreamLogItem.BodyBlock {
+      .diff(path: path, result: rows, source: nil)
+    }
+    let previous = HarnessStreamLogItem.Body([.code("補足"), diff("a"), diff("b")])
+    let ambiguous = previous.updating(with: [diff("")])
+    XCTAssertEqual(
+      previous.removedFocusParts(next: ambiguous),
+      [
+        .body(0), .body(1), .path(1), .body(2), .path(2),
+      ])
+    let single = HarnessStreamLogItem.Body([diff("a")])
+    let duplicated = single.updating(with: [.code("補足"), diff("b"), diff("c")])
+    XCTAssertEqual(single.removedFocusParts(next: duplicated), [.body(0), .path(0)])
+
+    let exact = previous.updating(with: [diff(""), diff("a")])
+    XCTAssertEqual(exact.ids, [2, 1])
+    let changed = HarnessStreamLogItem.BodyBlock.diff(path: "a", result: .empty, source: nil)
+    let samePath = previous.updating(with: [diff(""), changed])
+    XCTAssertEqual(samePath.ids, [2, 1])
+  }
+
   private func removedLogParts(
     _ parts: Set<HarnessStreamFocusScope.LogPart>
   ) -> HarnessStreamFocusRemoval {
