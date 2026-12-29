@@ -276,7 +276,7 @@ extension WindowController {
   }
 
   func harnessPopoverStream(for tab: WorkspaceTab) -> HarnessStreamModel? {
-    guard !model.overlay.isModal, case .tab(let active) = presentation, active === tab
+    guard !model.overlayMustStayOpen, case .tab(let active) = presentation, active === tab
     else { return nil }
     return tab.harnessBody?.hostView.streamModel
   }
