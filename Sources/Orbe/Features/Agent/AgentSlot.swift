@@ -32,13 +32,11 @@ extension AgentSlot {
       return hadAgent
     }
     let startsOver = hookReport.state == "idle" || hookReport.agent != session?.command
-    let wait = startsOver ? .none : report?.notifiedWait ?? .none
-    let nextWait: AgentReport.NotifiedWait = wait == .waiting ? .waiting : .none
+    let wait: AgentReport.NotifiedWait = startsOver ? .none : report?.notifiedWait ?? .none
     let session =
       session?.updated(command: hookReport.agent, sessionId: hookReport.sessionId)
       ?? AgentSession(command: hookReport.agent, sessionId: hookReport.sessionId)
-    if var prior = report, wait.outranks(hookReport) {
-      prior.notifiedWait = nextWait
+    if let prior = report, wait.outranks(hookReport, at: date) {
       self = .live(session: session, report: prior)
       return false
     }
@@ -47,7 +45,7 @@ extension AgentSlot {
         session: session,
         report: AgentReport(
           state: hookReport.state, message: hookReport.message, stateChangedAt: date,
-          notifiedWait: nextWait))
+          notifiedWait: wait))
       return true
     }
     let keepsMessage = hookReport.message?.source != "tool" && prior.message?.source == "tool"
@@ -55,7 +53,7 @@ extension AgentSlot {
       session: session,
       report: AgentReport(
         state: prior.state, message: keepsMessage ? prior.message : hookReport.message,
-        stateChangedAt: prior.stateChangedAt, notifiedWait: nextWait))
+        stateChangedAt: prior.stateChangedAt, notifiedWait: wait))
     return false
   }
 
@@ -77,7 +75,7 @@ extension AgentSlot {
       guard prior?.notifiedWait == .waiting else { return false }
       next = AgentReport(
         state: status.state == .working ? "working" : "idle", stateChangedAt: date,
-        notifiedWait: .justEnded)
+        notifiedWait: .ended(at: date))
     }
     self = .live(session: session, report: next)
     return next.state != prior?.state
@@ -105,7 +103,8 @@ struct AgentHookReport: Equatable {
 
 struct AgentReport: Equatable {
   enum NotifiedWait: Equatable {
-    case none, waiting, justEnded
+    case none, waiting
+    case ended(at: Date)
   }
 
   var state: String
@@ -115,15 +114,18 @@ struct AgentReport: Equatable {
 }
 
 extension AgentReport.NotifiedWait {
-  fileprivate func outranks(_ hookReport: AgentHookReport) -> Bool {
+  // 待ちが終わってから、承認とすれ違った Notification フックは遅くて 1.43 秒、次の待ちの Notification フックは早くて 6.14 秒で届く（実測）。
+  private static let crossingWindow: TimeInterval = 5
+
+  fileprivate func outranks(_ hookReport: AgentHookReport, at date: Date) -> Bool {
     let isNotification =
       hookReport.state == "waiting" && hookReport.message?.source == "notification"
     switch self {
     case .none: return false
     case .waiting:
       return isNotification || hookReport.state == "working" || hookReport.state == "done"
-    // Notification フックは承認画面より数秒遅れるので、承認とすれ違って届くことがある。
-    case .justEnded: return isNotification
+    case .ended(let end):
+      return isNotification && date.timeIntervalSince(end) <= Self.crossingWindow
     }
   }
 }
