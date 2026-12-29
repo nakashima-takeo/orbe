@@ -6,6 +6,7 @@ extension TerminalTabTests {
   private enum Input {
     case hook(AgentHookReport)
     case terminal(ProgramStatus)
+    case seesDone
     case reset
   }
 
@@ -46,6 +47,7 @@ extension TerminalTabTests {
       switch step.input {
       case .hook(let report): tab.terminalBody!.applyReport(report, now: now)
       case .terminal(let status): tab.terminalBody!.applyProgramStatus(status, now: now)
+      case .seesDone: tab.consumeDoneState()
       case .reset: tab.resetAgentState()
       }
       XCTAssertEqual(tab.agentState, step.state, "\(scene) \(index)", file: file, line: line)
@@ -93,13 +95,15 @@ extension TerminalTabTests {
     let latestCrossing = 1.43
     let earliestNextWait = 6.14
     play(
-      "承認とすれ違った Notification は別の報告を挟んでも捨て、次の確認の Notification では waiting にする",
+      "承認とすれ違った Notification は、完了を見た後でも捨て、次の確認の Notification では waiting にする",
       [
         Step(input: Self.hook("working"), state: "working"),
         Step(input: Self.approvalOpens, state: "waiting", shows: Self.approval),
         Step(input: Self.terminal(.working), state: "working"),
         Step(input: Self.hook("working"), state: "working"),
-        Step(input: Self.notification, at: latestCrossing, state: "working"),
+        Step(input: Self.hook("done"), state: "done"),
+        Step(input: .seesDone, state: "idle"),
+        Step(input: Self.notification, at: latestCrossing, state: "idle"),
         Step(
           input: Self.notification, at: earliestNextWait, state: "waiting",
           shows: Self.notificationText),
