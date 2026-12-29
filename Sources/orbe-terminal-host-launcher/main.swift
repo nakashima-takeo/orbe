@@ -6,8 +6,8 @@ import AppKit
 //
 // 端末ホストは LaunchServices に登録しないので、起動の完了は、端末ホストが先に終わらない限り、約 30 秒たたないと返らない。
 // その間は、頼んだプロセスから、ほかのアプリも起動できない。そこで、Orbe とは別のプロセスから頼み、完了を待たずに、
-// 動いているプロセスの中から見つける。同じ実行ファイルのプロセスには、別の state ディレクトリの端末ホストと、版の入れ替えの前に
-// 試しに起動したものがあるので、渡した引数で見分ける。同じ state ディレクトリの、終わる途中のものは、頼む前の一覧で除く。
+// 動いているプロセスの中から見つける。macOS は、隔離の印が付いたアプリを別の場所から起動することがあるので、実行ファイルの場所でなく、
+// state ディレクトリを含む引数で見分ける。同じ state ディレクトリの、終わる途中の端末ホストは、頼む前の一覧で除く。
 let app = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let configuration = NSWorkspace.OpenConfiguration()
 configuration.arguments = Array(CommandLine.arguments.dropFirst(2))
@@ -19,18 +19,18 @@ configuration.promptsUserIfNeeded = false
 func finish(_ answer: String) -> Never {
   let line = answer.split(whereSeparator: \.isNewline).joined(separator: " ") + "\n"
   FileHandle.standardOutput.write(Data(line.utf8))
-  exit(0)
+  // exit は、AppKit のスレッドが動いているうちに静的な変数を破棄する。
+  _exit(0)
 }
 
-func processes(running executable: String?) -> Set<pid_t> {
-  var pids = [pid_t](repeating: 0, count: Int(proc_listallpids(nil, 0)) * 2)
-  let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
-  return Set(
-    pids.prefix(Int(max(count, 0))).filter { pid in
-      var path = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
-      let length = proc_pidpath(pid, &path, UInt32(path.count))
-      return String(bytes: path.prefix(Int(length)), encoding: .utf8) == executable
-    })
+func ownProcesses() -> Set<pid_t> {
+  let stride = MemoryLayout<pid_t>.stride
+  func list(into pids: UnsafeMutableRawPointer?, size: Int) -> Int {
+    Int(proc_listpids(UInt32(PROC_UID_ONLY), getuid(), pids, Int32(size)))
+  }
+  var pids = [pid_t](repeating: 0, count: max(0, list(into: nil, size: 0)) / stride * 2)
+  let filled = list(into: &pids, size: pids.count * stride)
+  return Set(pids.prefix(max(0, filled) / stride))
 }
 
 // 引数の後ろには環境変数が続くので、引数の数だけを読む。
@@ -50,9 +50,7 @@ func arguments(of process: pid_t) -> [String] {
   }
 }
 
-let executable = try? Bundle(url: app)?.executableURL?
-  .resourceValues(forKeys: [.canonicalPathKey]).canonicalPath
-let runningBefore = processes(running: executable)
+let runningBefore = ownProcesses()
 NSWorkspace.shared.openApplication(at: app, configuration: configuration) { host, error in
   let host = host?.processIdentifier ?? -1
   let failure = error?.localizedDescription
@@ -63,7 +61,7 @@ NSWorkspace.shared.openApplication(at: app, configuration: configuration) { host
 let search = DispatchSource.makeTimerSource(queue: .main)
 search.schedule(deadline: .now(), repeating: .milliseconds(10))
 search.setEventHandler {
-  let launched = processes(running: executable).subtracting(runningBefore)
+  let launched = ownProcesses().subtracting(runningBefore)
     .first { arguments(of: $0).dropFirst().elementsEqual(configuration.arguments) }
   if let launched { finish("\(launched)") }
 }
