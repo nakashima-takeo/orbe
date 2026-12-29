@@ -271,6 +271,7 @@ custom_rules:
       | \bRunLoop\s*\.\s*(?:main|current)\s*\.\s*(?:run|acceptInput)\b
       | \.\s*(?:run\s*\(\s*(?:until|mode)|acceptInput\s*\(\s*forMode)\s*:
       | \bCFRunLoopRun(?:InMode)?\s*\(
+      | \brunShownWindow\s*\(\s*for\s*:
       | \.\s*asyncAfter\s*\(
     match_kinds: [identifier, typeidentifier]
     message: "完了の通知を利用するか、RunLoopWait.swift の waitUntil・pumpMain・sleepUntil で条件の成立を待ってください。"
@@ -284,12 +285,13 @@ custom_rules:
       - ".*/Tests/OrbeTests/RunLoopWaitTests\\.swift$"
     # タイムアウト時のエラー処理と区別するため、アサーション内の比較だけを検査する。
     # 第 1 引数が待機式の場合は、呼び出し全体を先読みし、括弧の有無に応じて式の直後だけを比較する。
-    # クロージャ内の引数は比較対象に含めない。入れ子の波括弧は対象外。
+    # クロージャ内の文字列はエスケープを含めて一単位として扱う。波括弧の入れ子は対象外。
     regex: |-
       (?x)
       \bXCTAssert(?:
           False\s*\(
-        | (?:True)?\s*\(\s*(?:!|false\s*==)
+        | (?:True)?\s*\(\s*
+          (?:(?:try[!?]?\s*)?\(\s*)*(?:try[!?]?\s+)?(?:!|false\s*==)
         | Equal\s*\(\s*false\s*,
         | NotEqual\s*\(\s*true\s*,
       )\s*(?:(?:try[!?]?\s+)?\(\s*)?
@@ -299,7 +301,10 @@ custom_rules:
           (?<open>(?:try[!?]?\s+)?\(\s*)?
           (?<wait>
             (?:try[!?]?\s+)?(?:OrbeTestSupport\s*\.\s*)?(?:waitUntil|sleepUntil)\b\s*
-            (?:\((?:[^(){}]|\{[^{}]*\})*\)\s*)?(?:\{[^{}]*\}\s*)?
+            (?:\(
+              (?:[^(){}]|\{(?:[^{}"]|"(?:\\.|[^"\\])*")*\})*
+            \)\s*)?
+            (?:\{(?:[^{}"]|"(?:\\.|[^"\\])*")*\}\s*)?
           )
         )
         (?:

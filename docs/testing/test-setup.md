@@ -75,7 +75,7 @@ updated: 2026-12-29
   - `EditorPaneViewTests+TabClose` / `+Sidebar` / `EditorSearchTests+Ground` / `EditorLineMarksTests` の画素座標と RGB 値のハードコード（`c.x - 8` の位置での輝度差判定等）を廃止し、モデル状態・レイアウト矩形・`firstResponder`・アクセシビリティ要素で検証する。
   - 条件待ちには `Tests/OrbeTestSupport/RunLoopWait.swift` の `waitUntil`・`pumpMain(until:)` を使う。メインスレッドを停止したまま待つ場合や別のスレッドから待つ場合は `sleepUntil` を使う。
   - SwiftUI の操作後に呼ぶ `flush` は、メインキューに投入済みの処理を実行し、レイアウトで SwiftUI を 1 回更新する。直後に検証できるのは、同じホスト内でこの更新までに届く結果に限る。新たに表示したビューへのフォーカス移動は条件の成立を待つ。
-  - 検索・ソース管理・PR のパネルでは、フォーカスを移す各経路が実行時に `focusRequest` を確認する。フォーカスを奪わないことは、パネルの配置など要求が発生し得る処理の後に、要求が残っていないこととフォーカスの宛先で検証する。この前提をアサーションの失敗文言に書く。SwiftUI によるフォーカスの再適用など、要求を経ずに移動し、完了を観測できない場合は `holds(for:)` を使う。
+  - 検索・ソース管理・PR のパネルでは、フォーカスを移す各経路が実行時にフォーカス要求の有無を確認する。フォーカスを奪わないことは、パネルの配置など要求が発生し得る処理の後に、要求が残っていないこととフォーカスの宛先で検証する。この前提をアサーションの失敗文言に書く。SwiftUI によるフォーカスの再適用など、要求を経ずに移動し、完了を観測できない場合は `holds(for:)` を使う。
 
 ## 重い依存を使うテストの高速化と既存テストの刷新
 
@@ -108,7 +108,7 @@ updated: 2026-12-29
       - `LSOpen*` の呼び出しと SwiftUI の `@Environment(\.openURL)`・`Environment(\.openURL)`。
       - `Link(...)`・`Link.init(...)` のうち、先頭引数にラベルがない呼び出し、または先頭引数が `destination:` の呼び出し。`SwiftUI.Link` も同様に検出する。
     - 通常テストでの画面前面化・フォーカス奪取禁止（`setActivationPolicy`, `NSApp.activate`, `NSApplication.shared.activate`, `makeKeyAndOrderFront`, `orderFront`, `orderFrontRegardless` と、ウィンドウを並べる API（`orderBack`, `order(_:relativeTo:)`, `setIsVisible`, `showWindow`）を `Tests/` の全体で error にする）。除外するのは、ウィンドウを画面外へ並べるテスト支援のファイル（`OffscreenWindowPlacement.swift`）と、違反の後にアクティベーションポリシーを戻す隔離のファイル（`ScreenIsolation.swift`）と、画面に出す実機試用ランナー・性能計測のファイル（`EditorRowsTrialTests`・`EditorPresentPerfTests`）。実機試用ランナー・性能計測は、別ターゲットへ分離するまでの間、ファイル名で除外する。隔離がポリシーを戻すことを確かめるテスト（`ScreenIsolationTests`）は、ポリシーを変える 1 行だけを行単位で無効化する。別のルールが、`presentsOnScreen` の宣言を、基底クラスと、画面に出すクラスのファイルの外で error にする。
-    - `test_no_fixed_wait` は `Thread.sleep`・`Task.sleep`・`Clock.sleep`、C のスリープ関数、ランループの実行・入力待ち、`asyncAfter` を検出する。対象外は `Tests/` 内の `OrbeTestSupport/RunLoopWait.swift`、`OrbeFakeACP/`、`OrbeTests/Shots/`、`*PerfTests.swift`、`OrbeTests/EditorPerfTestSupport.swift`、`OrbeTests/EditorRowsTrialTests.swift`。`*PerfTests` と `EditorRowsTrialTests` は `+` で分割したファイルも対象外とする。
+    - `test_no_fixed_wait` は `Thread.sleep`・`Task.sleep`・`Clock.sleep`、C のスリープ関数、ランループの実行・入力待ち、`runShownWindow(for:)`、`asyncAfter` を検出する。対象外は `Tests/` 内の `OrbeTestSupport/RunLoopWait.swift`、`OrbeFakeACP/`、`OrbeTests/Shots/`、`*PerfTests.swift`、`OrbeTests/EditorPerfTestSupport.swift`、`OrbeTests/EditorRowsTrialTests.swift`。`*PerfTests` と `EditorRowsTrialTests` は `+` で分割したファイルも対象外とする。
     - `test_no_negative_wait` は `waitUntil`・`sleepUntil` の不成立を期待するアサーションと `isInverted` を検出する。タイムアウト時の戻り値を検証する `RunLoopWaitTests.swift` だけを除く。
     - `test_holds_allowlist` と `test_pump_main_once_allowlist` は、それぞれ `holds(for:)` と `pumpMainOnce()` の許可ファイルを `excluded` に理由別に列挙する。許可はこの一覧で管理し、インラインで無効化しない。
     - `test_cgevent_source` は試用・性能計測を含む `Tests/` 全体に除外なしで適用する。入力源を取る `CGEvent`・`CGEvent.init` と、キー・マウス・スクロールの引数ラベルを持つ `.init` には `SyntheticInput.source` を直接指定する。
