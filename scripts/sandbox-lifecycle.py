@@ -182,8 +182,17 @@ def lock(state_dir):
 
 
 def stop(state_dir):
+    held = None
     with contextlib.suppress(FileNotFoundError):
-        lock(state_dir)
+        held = lock(state_dir)
+    try:
+        clean_up(state_dir)
+    finally:
+        if held is not None:
+            os.close(held)
+
+
+def clean_up(state_dir):
     if not os.path.isdir(state_dir):
         print(f"==> 既に片付いている: {state_dir}")
         return

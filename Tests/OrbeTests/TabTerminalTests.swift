@@ -23,8 +23,8 @@ final class TabTerminalTests: OrbeTestCase {
 
   private func waitForFirstOutput(of tab: WorkspaceTab) {
     pumpMain(
-      until: { !lastLine(of: tab).isEmpty }, timeout: ControlProcess.tabSettleTimeout,
-      "端末に最初の出力が出る")
+      until: { !lastLine(of: tab).isEmpty && tab.surface?.surface?.inputHandling == .pass },
+      timeout: ControlProcess.tabSettleTimeout, "端末に最初の出力が出て、入力を受ける")
   }
 
   private func openTab(command: String? = nil, in wc: WindowController) throws -> WorkspaceTab {

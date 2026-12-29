@@ -7,7 +7,7 @@ import XCTest
 @testable import Orbe
 
 /// ghostty が自分でシェルを起動する端末。端末ホストの動きを比べる基準にする。
-final class GhosttyShell: ShellTerminal {
+final class GhosttyShell {
   let launch: TerminalLaunch
   private(set) var reported: [HostedTerminal.Event] = []
   private let view = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))

@@ -22,13 +22,13 @@ tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タ�
 タブの印:
 
 - `ORBE_TAB`（このタブの id）。
-- `ORBE_REPORT_BIN`（`.app` 内 `orbe-report` の絶対パス）。`swift run`（バンドル無し）では未解決→未注入で hook は no-op。binary は走っている `.app` 自身のものを指すため、プロトコル skew が起きない。
-- `ORBE_MCP_BIN`（`.app` 内 `orbe-mcp` の絶対パス）。`swift run`（バンドル無し）では未解決→未注入で、プラグインの MCP シムは空サーバーになる（[plugin-package](plugin-package.md)）。
+- `ORBE_REPORT_BIN`（`.app` 内 `orbe-report` の絶対パス）。同梱物が無いとき（`.app` の外で動くテスト）は注入せず、hook は no-op。binary は走っている `.app` 自身のものを指すため、プロトコル skew が起きない。
+- `ORBE_MCP_BIN`（`.app` 内 `orbe-mcp` の絶対パス）。同梱物が無いときは注入せず、プラグインの MCP シムは空サーバーになる（[plugin-package](plugin-package.md)）。
 - `ORBE_BUNDLE_ID`（チャネルの bundle ID。隔離起動ではプロセスの bundle ID と違う——[channel](../platform/channel.md)）。dev / release のプラグインは別枠として両方 enabled になるため、シムが自チャネル以外の呼び出しを落とすのに使う（[plugin-package](plugin-package.md)）。
 
 接続情報はタブが無くても成り立つので、ハーネスの会話の CLI（[harness](harness.md#acp-v1-接続契約)）と、ジョブのコマンド・監視コマンド（[jobs](../platform/jobs.md#起動の内容)）にも渡す。どちらにも、タブの印は渡さない。会話の状態は Orbe が CLI との接続から直接受け取り、ハーネスタブの番号の端末は端末ホストに無いため、印があっても報告は捨てられる。印が無ければ、会話の CLI の hook は何もせずに終わる。
 
-注入する `ORBE_*` の変数を Orbe 自身は読まないので、別の Orbe のタブから起動されたときは、それらを起動時に自分の環境から外す（外す集合は、タブへ注入する変数と同じ定義から出る）。端末ホストがシェルに渡す[シェルの識別子](../terminal/host-connection.md#受け口) `ORBE_SHELL_ID` も外す。残すと git の hook・エディタなど全ての子が親のタブを名乗り、親の Orbe のタブの状態として報告してしまう。注入しない変数（`ORBE_STATE_DIR` など）は外さない。
+注入する `ORBE_*` の変数を Orbe 自身は読まないので、別の Orbe のタブから起動されたときは、それらを起動時に自分の環境から外す（外す集合は、タブへ注入する変数と同じ定義から出る）。端末ホストがシェルに渡す[シェルの識別子](../terminal/host-connection.md#報告の形) `ORBE_SHELL_ID` も外す。残すと git の hook・エディタなど全ての子が親のタブを名乗り、親の Orbe のタブの状態として報告してしまう。注入しない変数（`ORBE_STATE_DIR` など）は外さない。
 
 別の Orbe のジョブのコマンドから起動されたときは、ジョブが渡した変数（`ORBE_JOB_*`。[jobs](../platform/jobs.md#起動の内容)）も外す。残すと、この Orbe のタブで実行した `orb` が、親の Orbe の workspace を指す。
 
@@ -56,16 +56,17 @@ tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タ�
 
 状態語は `idle` / `working` / `waiting` / `done` / `clear`。
 
-タブが持つのは 2 つ: **報告**（状態・文言〔出所つき〕・状態変化時刻）は稼働中の自己報告として一体で保持され、`clear` で同一性ごと消える——同一性の消滅（と session_id の切替）は[寿命ログ](../platform/session-log.md)の `closed(agent)` / `opened` として記録される。**同一性**（CLI 名・session_id。session_id は[再開できるセッション ID の規則](launch.md#会話の再開の組み立て)を満たす値のみ）は状態遷移をまたいで持続し、CLI 名は報告のたび更新、session_id は**同じ CLI からの報告のあいだだけ**有効な新値があれば更新・無ければ維持する——session_id は発行した CLI に属する値なので、CLI 名が変わった報告では有効な新値が無い限り旧 session_id を捨てる（resume 不能なペアを作らないため）。**未消費（休眠）の復元ペイン宛の報告・clear は破棄する**——休眠ペインではエージェントが動いておらず、届くのは、前のシェルで動いていたエージェントの、遅れた報告だけ。復元チケットは報告で消費・変異できない（消費は materialize 開始のみ → [persistence](../platform/persistence.md)）。
+タブが持つのは 2 つ: **報告**（状態・文言〔出所つき〕・状態変化時刻）は稼働中の自己報告として一体で保持され、`clear` で同一性ごと消える——同一性の消滅（と session_id の切替）は[寿命ログ](../platform/session-log.md)の `closed(agent)` / `opened` として記録される。**同一性**（CLI 名・session_id。session_id は[再開できるセッション ID の規則](launch.md#会話の再開の組み立て)を満たす値のみ）は状態遷移をまたいで持続し、CLI 名は報告のたび更新、session_id は**同じ CLI からの報告のあいだだけ**有効な新値があれば更新・無ければ維持する——session_id は発行した CLI に属する値なので、CLI 名が変わった報告では有効な新値が無い限り旧 session_id を捨てる（resume 不能なペアを作らないため）。**未消費（休眠）の復元チケットは、報告で消費・変異できない**——消費は materialize 開始のみ（→ [persistence](../platform/persistence.md)）。前のシェルから遅れて届く報告の扱いは、[端末ホスト](../terminal/host.md#反映されていない報告)が持つ。
 
 Orbe は、届いた報告を、反映する前に確かめる——`report.sock` には `orbe-report` 以外のプログラムも書け、session_id は再開のコマンドに入り、文言は端末に出力されるため。
 
 - **次の報告は、状態も含めて反映せず、端末ホストには反映したと答えて消させる。** 状態が上の 5 語でない。CLI 名が、空か、制御文字を含むか、64 バイトを超える。session_id が、上の規則を満たさない。一緒に届いたほかの報告は反映する。
 - **文言と終了理由は、`orbe-report` と同じ無害化を通してから反映する。** 出所が、通知でもツールでもなければ、出所の無い文言として扱う。
+- **[形を読めない報告](../terminal/host-connection.md#報告の形)も、反映せずに消させる。**
 
 文言は **state の遷移で確定し直し、同じ state が続くあいだツール由来の文言はツール由来でない報告で上書きされない**（それ以外の組み合わせは上書きする）。1 つの待ちを複数の hook が順に報告する CLI があり（claude は AskUserQuestion のダイアログを開く時点で質問文を、その約 6 秒後に汎用の定型文を撃つ）、出所で守らないと具体的な文言が定型文に潰れるため。逆にツール由来でない報告どうしが上書きし合うのは、待ちの主体がこのタブのエージェントとは限らず（teammate の worker が出す承認要求はリーダーのタブへ届き、要求ごとに文言が違う）、保持すると別の待ちの文言が居残るため。
 
-状態変化時刻は **state の値が実際に変わったときだけ**、[報告の時刻](#報告の時刻)に進める（同値の連続報告で Attention 一覧の並びが暴れない）。タブ消滅で保持値も消える（本配管はファイルに置かない。永続は snapshot 側 → [persistence](../platform/persistence.md)）。例外は、Orbe だけが落ちてシェルが動き続けたとき。報告と同一性は、変わるたびに[端末ホストへ預ける](../platform/persistence.md#動いている端末との照合)ので、開き直した Orbe が、状態変化時刻も含めて元に戻す。シェルが終わっていれば、報告は戻らない。戻しても、通知音は鳴らさない。Orbe が動いていない間の報告は、戻した値に[続けて反映する](#まとめて届いた報告)。hook 外の書き込みは、復元時と、動いている端末につなぎ直したときの再設定（[persistence](../platform/persistence.md)）と、端末ホストが落ちたときの報告の消去（再開できる同一性は残す → [terminal/core](../terminal/core.md#端末ホストが終わったとき)）と、`idle` への書き戻し——done のフォーカス消費とタブのコンテキストメニューによるリセット（[chrome](../chrome/chrome.md)）——のみ。`idle` への書き戻しは state だけを変え、同一性・文言・状態変化時刻は進めない。状態変化は `agent_state` イベントを emit し、chrome 更新と制御 API の履歴（[control/api](../control/api.md)）へ流れる。イベントが運ぶのは状態語（報告が消えたときは `clear`）と、その遷移の時点でペインが持つ文言・session id。`waiting` / `done` への実変化は通知音へも流れる（→ [sound](sound.md)）。
+状態変化時刻は **state の値が実際に変わったときだけ**、[報告の時刻](#報告の時刻)に進める（同値の連続報告で Attention 一覧の並びが暴れない）。タブ消滅で保持値も消える（本配管はファイルに置かない。永続は snapshot 側 → [persistence](../platform/persistence.md)）。例外は、Orbe だけが落ちてシェルが動き続けたとき。報告と同一性は、変わるたびに[端末ホストへ預ける](../platform/persistence.md#動いている端末との照合)ので、開き直した Orbe が、状態変化時刻も含めて元に戻す。シェルが終わっていれば、報告は戻らない。戻しても、通知音は鳴らさない。Orbe が動いていない間の報告は、戻した値に[続けて反映する](#まとめて届いた報告)。hook 外の書き込みは、復元時と、動いている端末につなぎ直したときの再設定（[persistence](../platform/persistence.md)）と、端末ホストが落ちたときの報告の消去（再開できる同一性は残す → [terminal/core](../terminal/core.md#端末ホストが終わったとき)）と、`idle` への書き戻し——done のフォーカス消費とタブのコンテキストメニューによるリセット（[chrome](../chrome/chrome.md)）——のみ。`idle` への書き戻しは state だけを変え、同一性・文言・状態変化時刻は進めない。状態変化は `agent_state` イベントを emit し、chrome 更新と制御 API の履歴（[control/api](../control/api.md)）へ流れる。イベントが運ぶのは状態語（報告が消えたときは `clear`）と、その遷移の時点でタブが持つ文言・session id。`waiting` / `done` への実変化は通知音へも流れる（→ [sound](sound.md)）。
 
 ### ハーネスタブの状態投影との境界
 

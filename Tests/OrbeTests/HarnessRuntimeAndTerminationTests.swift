@@ -121,7 +121,6 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     let delegate = AppDelegate.failingOnConfirmation()
     var busyPrompts = 0
     var replies: [Bool] = []
-    delegate.confirmUnsaved = { _, _ in true }
     delegate.confirmBusy = { _, _ in
       busyPrompts += 1
       return true
