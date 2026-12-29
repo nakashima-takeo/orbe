@@ -14,6 +14,7 @@ final class TabTerminalsFake: TabTerminals {
   var stopping: @MainActor () async -> Void = {}
   var leaving: @MainActor () async -> Void = {}
   var statusOnEnteringWindow: TerminalStatus?
+  var statusOnStart: TerminalStatus?
   var showsScreen = false
   private(set) var made: [TabTerminalFake] = []
   private var onCaughtUp: (() -> Void)?
@@ -21,6 +22,7 @@ final class TabTerminalsFake: TabTerminals {
   func makeTerminal(for tabId: Int) -> any TabTerminal {
     let terminal = TabTerminalFake(tabId: tabId)
     terminal.statusOnEnteringWindow = statusOnEnteringWindow
+    terminal.statusOnStart = statusOnStart
     terminal.showsScreen = showsScreen
     made.append(terminal)
     return terminal
@@ -80,6 +82,7 @@ final class TabTerminalFake: TabTerminal {
   private(set) var recoveries = 0
   var statusAfterRecovery: TerminalStatus?
   var statusOnEnteringWindow: TerminalStatus?
+  var statusOnStart: TerminalStatus?
   var showsScreen = false
   private(set) var ending: Ending?
   private(set) weak var view: SurfaceView?
@@ -89,7 +92,10 @@ final class TabTerminalFake: TabTerminal {
 
   init(tabId: Int = TestTabIds.next()) { self.tabId = tabId }
 
-  func start(_ launch: TerminalLaunch) { launches.append(launch) }
+  func start(_ launch: TerminalLaunch) {
+    launches.append(launch)
+    if let statusOnStart { status = statusOnStart }
+  }
 
   func reconnect(to terminal: RunningTerminal) { reconnections.append(terminal) }
 

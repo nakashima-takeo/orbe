@@ -152,6 +152,33 @@ extension WindowControllerTerminalReplacementTests {
     return (response?["result"] as? [String: Any])?["event"] as? [String: Any]
   }
 
+  func testLaunchingAnAgentEndsAsSoonAsItsTerminalFailsToStart() throws {
+    let wc = try restore(tabCounts: [1])
+    _ = try wc.controlConfigSet(
+      key: "agent-command-claude", value: "custom-claude", scope: "global", workspaceId: nil
+    ).get()
+    let wire = connect(to: wc)
+    defer { wire.teardown() }
+    let failure = TerminalStatus.launchFailed(.unreadableInput)
+    for failsAtOnce in [true, false] {
+      tabTerminals.statusOnStart = failsAtOnce ? failure : nil
+      for method in ["spawn_agent", "resume_agent"] {
+        let name = "\(method)、起動の呼び出しの中で失敗する: \(failsAtOnce)"
+        let count = terminals.count
+        var params = ["command": "claude"]
+        if method == "resume_agent" { params["sessionId"] = "s-\(failsAtOnce)" }
+        wire.send(["jsonrpc": "2.0", "id": 1, "method": method, "params": params])
+        pumpMain(until: { terminals.dropFirst(count).last?.launches.count == 1 }, name)
+
+        if !failsAtOnce { terminals.last?.status = failure }
+
+        let error = wire.nextResponse()?["error"] as? [String: Any]
+        XCTAssertEqual(error?["code"] as? Int, -32000, name)
+        XCTAssertEqual(error?["message"] as? String, "agent exited", name)
+      }
+    }
+  }
+
   func testNoTabIsOpenedWhileTerminalsCannotStart() throws {
     let wc = try restore(tabCounts: [1])
     _ = try wc.controlConfigSet(

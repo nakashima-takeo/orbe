@@ -12,7 +12,7 @@ import XCTest
 final class TestTerminalHost {
   let socketPath: String
   let reportSocket: String
-  private let server: TerminalHostServer
+  let server: TerminalHostServer
   private var ids: [TerminalID] = []
 
   init(

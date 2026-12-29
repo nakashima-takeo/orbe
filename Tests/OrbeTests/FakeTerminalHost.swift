@@ -104,6 +104,11 @@ extension TerminalState {
 }
 
 extension OrbeTestCase {
+  // 解放されないウィンドウは、端末ホストが止まると、次のテストの間も端末を開き直す。端末ホストを作った後に呼び、先に離れさせる。
+  func leaveAtTeardown(_ terminals: HostTerminals) {
+    addTeardownBlock { try HarnessTestSupport.awaitResult { await terminals.leaveAll() } }
+  }
+
   func socketPair() -> (screen: Int32, host: Int32) {
     var ends: [Int32] = [0, 0]
     XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends), 0)

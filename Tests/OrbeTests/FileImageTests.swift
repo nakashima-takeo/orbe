@@ -31,6 +31,26 @@ final class FileImageTests: OrbeTestCase {
     }
   }
 
+  func testTheContentsAreReadBeforeTheProgramIsToldThatItsImageWasAccepted() throws {
+    let path = try file(holding: Self.pixel)
+    let location = TestScratch.caseDir.appendingPathComponent("image").path
+    let screen = try SentScreen()
+    var replies = 0
+    // プログラムは、受け付けたという答えを受け取ると、ファイルを書き換えてよい。
+    screen.screen.onEvent = { event in
+      guard case .reply = event else { return }
+      replies += 1
+      XCTAssertEqual(truncate(location, 0), 0)
+    }
+
+    screen.process(Array("\u{1b}_\(Self.instruction)f;\(path)\(Self.end)".utf8))
+
+    XCTAssertEqual(replies, 1)
+    XCTAssertTrue(
+      screen.sent.hasSuffix("m=0;\(Self.pixel.base64EncodedString())\(Self.end)"),
+      screen.sent.debugDescription)
+  }
+
   func testAnInstructionContinuesAfterAResetInTheMiddle() throws {
     let path = try file(holding: Self.pixel)
     for (name, start, rest) in [

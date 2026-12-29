@@ -142,10 +142,12 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
   }
 
   func testAHostThatDoesNotReplyIsReportedAsNotRespondingUntilItReplies() throws {
+    let (short, long) = (Duration.milliseconds(200), Duration.seconds(60))
     for reply in Reply.allCases {
+      let isSwap = reply == .swapAnswer
       let (link, host) = try link(
         to: "\(reply)", running: "other", answer: .newVersion, withholding: reply,
-        limit: .milliseconds(200))
+        answerLimit: isSwap ? long : short, swapLimit: isSwap ? short : long)
       var isUnresponsive = false
       link.onUnresponsiveChange = { isUnresponsive = $0 }
       let connecting = Task { @MainActor in try await link.connect() }
@@ -161,7 +163,7 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
 
   private func link(
     to folder: String, running: String?, answer: Answer, withholding withheld: Reply? = nil,
-    limit: Duration = .seconds(60)
+    answerLimit: Duration = .seconds(60), swapLimit: Duration = .seconds(60)
   ) throws -> (TerminalHostLink, StandInHost) {
     let folder = TestScratch.caseDir.appendingPathComponent(folder, isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -173,7 +175,8 @@ final class TerminalHostLinkSwapTests: OrbeTestCase {
       throw .notBundled
     }
     let link = TerminalHostLink(
-      paths, executable: Self.bundled, answerLimit: limit, swapLimit: limit, launch: launch)
+      paths, executable: Self.bundled, answerLimit: answerLimit, swapLimit: swapLimit,
+      launch: launch)
     return (link, host)
   }
 

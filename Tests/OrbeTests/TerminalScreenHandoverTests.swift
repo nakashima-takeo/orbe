@@ -240,6 +240,7 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
       defer { suspended.resume() }
       let kept = try XCTUnwrap(suspended.handover(TerminalID(1), as: nil))
       XCTAssertEqual(kept.reports.count, expected, "引き継いだ識別子: \(id ?? "無し")")
+      XCTAssertEqual(kept.shell.id, id, "次の引き継ぎに書く識別子")
     }
   }
 

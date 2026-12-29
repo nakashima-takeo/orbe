@@ -134,6 +134,7 @@ final class HostSwapTests: OrbeTestCase {
         "書き込み側を受け継いだ孫を残して終わる", commit, "orphan",
         tried: [["1": "snapshot", "2": "snapshot"]]),
       HostSwapFault("署名を読めないのに起動された", commit, "silent", isSigned: false, tried: []),
+      HostSwapFault("中身を表す値を名乗らない", commit, "unnamed", tried: []),
       HostSwapFault(
         "ghostty のコミットが違い、引き継ぎを読めない", "other", "handover", tried: [["1": "vt", "2": "vt"]]),
     ]
@@ -151,6 +152,10 @@ final class HostSwapTests: OrbeTestCase {
     staying.waitForText("got typed")
     XCTAssertEqual(staying.unsupportedKinds, [Self.swapKind], "端末に結び付いた接続からの要求")
     let shown = try show(Self.counted)
+    let report = Data(#"{"terminal":\#(Self.counted.rawValue),"state":"waiting"}"#.utf8)
+    try HostReporter.send(report, to: scratch("report.sock").path)
+    pumpMain(
+      until: { shown.reports == [[report]] }, timeout: HostProcess.timeout, "断った後の報告が届く")
     try openGate()
     pumpMain(until: { !shown.exits.isEmpty }, timeout: HostProcess.timeout, "シェルの終了が届く")
     try expectEveryLineOnce(on: shown)
@@ -203,8 +208,9 @@ final class HostSwapTests: OrbeTestCase {
   }
 
   func testTheTrialEndsAsSoonAsTheScreenThatAskedForItIsGone() throws {
+    let alreadySwapping = "already swapping"
     _ = try startHost()
-    let requester = try requester()
+    let (requester, other) = (try requester(), try requester())
     let commit = try XCTUnwrap(requester.ghosttyCommit)
     let version = try HostSwapFault("名乗らない", commit, "silent", tried: [])
       .write(to: scratch("version"))
@@ -214,10 +220,15 @@ final class HostSwapTests: OrbeTestCase {
       timeout: HostProcess.timeout, "試しの起動が始まる")
     let trial = try XCTUnwrap(
       HostSwapFault.tried(by: version).first?["プロセス番号"].flatMap { pid_t($0) })
+    XCTAssertEqual(try requestSwap(to: version, from: other), alreadySwapping)
 
     requester.close()
 
     pumpMain(until: { kill(trial, 0) != 0 }, timeout: 5, "名乗りの期限を待たずに、試しの起動が終わる")
+    // 試しの起動の一時フォルダーは、次の入れ替えを受け付ける前に消える。先に端末ホストを止めると、残る。
+    pumpMain(
+      until: { (try? requestSwap(to: scratch("missing"), from: other)) != alreadySwapping },
+      timeout: HostProcess.timeout, "次の入れ替えを受け付ける")
   }
 
   func testTheHostHasNoThreadThatABusyMacWouldLeaveUnscheduledAndStallTheSwap() throws {
@@ -365,35 +376,5 @@ extension HostSwapTests {
     try openGate()
     pumpMain(until: { !shown.exits.isEmpty }, timeout: HostProcess.timeout, "シェルの終了が届く")
     try expectEveryLineOnce(on: shown)
-  }
-}
-
-extension HostPeer {
-  fileprivate var swapAnswers: [HostMessage] {
-    messages.filter { message in
-      switch message {
-      case .hello, .swapRefused: true
-      default: false
-      }
-    }
-  }
-
-  fileprivate var ghosttyCommit: String? {
-    guard case .hello(let commit, _) = swapAnswers.first else { return nil }
-    return commit
-  }
-
-  fileprivate var version: String? {
-    messages.reduce(nil) { version, message in
-      if case .hello(_, let executable) = message { return executable }
-      return version
-    }
-  }
-
-  fileprivate var state: TerminalState? {
-    messages.lazy.compactMap { message in
-      if case .state(let state) = message { return state }
-      return nil
-    }.first
   }
 }
