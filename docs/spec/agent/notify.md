@@ -24,7 +24,7 @@ tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タ�
 タブの印:
 
 - `ORBE_TAB`（このタブの id）。
-- `ORBE_REPORT_BIN`（`.app` 内 `orbe-report` の絶対パス）。同梱物が無いとき（`.app` の外で動くテスト）は注入せず、hook は no-op。binary は走っている `.app` 自身のものを指すため、プロトコル skew が起きない。
+- `ORBE_REPORT_BIN`（`.app` 内 `orbe-report` の絶対パス）。同梱物が無いとき（`.app` の外で動くテスト）は注入せず、hook は no-op。プラグインに含めず `.app` の中のものを指すのは、hook の設定が古いままでも、更新した `.app` の `orbe-report` が動くようにするため。それでも、受け取る端末ホストと、反映する Orbe は、違う版のことがある——端末ホストは更新の後も入れ替わるまで動き続け、更新の前の報告を更新の後の Orbe が読むため。[報告の形](../terminal/host-connection.md#報告の形)は、項目を足すことしかできない。
 - `ORBE_MCP_BIN`（`.app` 内 `orbe-mcp` の絶対パス）。同梱物が無いときは注入せず、プラグインの MCP シムは空サーバーになる（[plugin-package](plugin-package.md)）。
 - `ORBE_BUNDLE_ID`（チャネルの bundle ID。隔離起動ではプロセスの bundle ID と違う——[channel](../platform/channel.md)）。dev / release のプラグインは別枠として両方 enabled になるため、シムが自チャネル以外の呼び出しを落とすのに使う（[plugin-package](plugin-package.md)）。
 
@@ -88,7 +88,7 @@ claude は、自分の状態（作業中・待ち・完了など）を端末へ�
 
 Orbe は、届いた報告と通知の文言を、反映する前に確かめる——`report.sock` には `orbe-report` 以外のプログラムも書け、session_id は再開のコマンドに入り、文言は端末に出力されるため。
 
-- **次の報告は、状態も含めて反映せず、端末ホストには反映したと答えて消させる。** 状態が上の 5 語でない。CLI 名が、空か、制御文字を含むか、64 バイトを超える。session_id が、上の規則を満たさない。一緒に届いたほかの報告は反映する。
+- **次の報告は、状態も含めて反映せず、端末ホストには反映したと答えて消させる。** 状態が上の 5 語でない。CLI 名が、空か、制御文字を含むか、64 バイトを超える。session_id が、上の規則を満たさない——`orbe-report` は規則を満たさない session_id を送らないので、ほかのプログラムが書いた報告とみなす（[端末ホストに預けた値](../platform/persistence.md#預ける値の形)では、session_id だけを無いものとする）。一緒に届いたほかの報告は反映する。
 - **文言と終了理由は、`orbe-report` と同じ無害化を通してから反映する。** 出所が、通知でもツールでもなければ、出所の無い文言として扱う。
 - **[形を読めない報告](../terminal/host-connection.md#報告の形)も、反映せずに消させる。**
 
