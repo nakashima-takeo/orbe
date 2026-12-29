@@ -18,12 +18,19 @@ extension AgentPluginInstallerTests {
   private func unresponsiveCommand(ignoringTerm: Bool) -> String {
     """
     exec perl -MFcntl=:flock -e '
+      use POSIX qw(SIG_SETMASK SIGTERM sigprocmask);
       my ($dir, $ignoreTerm) = @ARGV;
       sub mark { open my $file, ">", "$dir/$_[0]" or die $! }
       open my $lock, ">>", "$dir/lock" or die $!;
       flock($lock, LOCK_EX | LOCK_NB) or die $!;
       $SIG{ALRM} = "IGNORE";
       $SIG{TERM} = sub { mark("termed"); exit 0 unless $ignoreTerm };
+      if ($ignoreTerm) {
+        my $set = POSIX::SigSet->new();
+        $set->fillset();
+        $set->delset(SIGTERM);
+        sigprocmask(SIG_SETMASK, $set) or die "sigprocmask: $!";
+      }
       mark("ready");
       my $deadline = time + 15;
       while ((my $remaining = $deadline - time) > 0) { sleep $remaining }
@@ -86,7 +93,9 @@ extension AgentPluginInstallerTests {
     XCTAssertTrue(
       manager.fileExists(atPath: termed.path), "\(cli) の SIGTERM 受信", file: file, line: line)
     XCTAssertFalse(
-      manager.fileExists(atPath: survived.path), "\(cli) の自発終了", file: file, line: line)
+      manager.fileExists(atPath: survived.path),
+      "\(cli) の自発終了時はロック解放前に survived を作成します。順序を変更した場合は確認時点を再検証してください。",
+      file: file, line: line)
     return (log, calls(of: cli))
   }
 
