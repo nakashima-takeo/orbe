@@ -113,6 +113,7 @@ final class HostTerminal: TabTerminal {
     if case .closed = stage { return }
     terminals.remove(self)
     switch stage {
+    case .running where surface != nil: terminals.stopShell(id, takingOver: connection)
     case .launching, .reattaching, .running: terminals.stopShell(id, over: connection)
     case .detached:
       terminals.stopShell(id)
