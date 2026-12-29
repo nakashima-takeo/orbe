@@ -39,6 +39,7 @@ swap.main(*sys.argv[2:])
 
 class FakeOrbe:
     def __init__(self, state_dir: Path, listens: bool = True) -> None:
+        self.connection = None
         self.lock = os.open(state_dir / "instance.lock", os.O_RDWR | os.O_CREAT)
         fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -63,6 +64,8 @@ class FakeOrbe:
 
     def quit(self) -> None:
         self.listener.close()
+        if self.connection is not None:
+            self.connection.close()
         if self.lock is not None:
             os.close(self.lock)
             self.lock = None
@@ -86,6 +89,7 @@ class SwapTests(unittest.TestCase):
     def setUp(self) -> None:
         self.state_dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.state_dir)
+        self.addCleanup(self.wait_for_detached)
         self.apps = self.state_dir / "apps"
         self.apps.mkdir()
         self.new = self.make_app("New.app", "new")
@@ -126,11 +130,21 @@ class SwapTests(unittest.TestCase):
             start_new_session=True,
         )
         self.addCleanup(front.stdout.close)
+        self.addCleanup(self.kill, front)
         return front
+
+    def kill(self, front: subprocess.Popen) -> None:
+        if front.poll() is None:
+            os.killpg(front.pid, signal.SIGKILL)
+            front.wait(timeout=TIMEOUT_SEC)
 
     def finish(self, front: subprocess.Popen) -> str:
         output, _ = front.communicate(timeout=TIMEOUT_SEC)
         return output
+
+    def wait_for_detached(self) -> None:
+        if (self.state_dir / "swap.log").exists():
+            self.finish_detached()
 
     def finish_detached(self) -> str:
         limit = time.monotonic() + TIMEOUT_SEC
@@ -358,6 +372,7 @@ class SwapTests(unittest.TestCase):
         orbe = self.run_orbe()
         front = self.start()
         orbe.receive()
+        self.assertTrue(any("待機" in line for line in front.stdout))
 
         children = subprocess.run(["pgrep", "-P", str(front.pid)], capture_output=True, text=True)
         os.killpg(front.pid, signal.SIGKILL)
