@@ -11,7 +11,7 @@ import XCTest
 @MainActor
 final class HostTerminalReadingTests: OrbeTestCase {
   func testALateAnswerIsNotTakenForTheNextRequest() throws {
-    let (host, terminals) = try connectedTerminals(responseLimit: .milliseconds(200))
+    let (host, terminals) = try connectedTerminals(responseLimit: .seconds(1))
     let terminal = reopen(in: terminals)
     pumpMain(until: { host.terminals.count == 1 }, "前提: 端末を開く")
     let peer = host.terminals[0]

@@ -244,10 +244,12 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     pumpMain(until: { host.terminals.count == 1 }, "つなぎ直しを頼む")
     let notResponding = TerminalStatus.notResponding(hasRunningShells: true)
     pumpMain(until: { terminal.status == notResponding }, "結び付くのを待つ期限が過ぎる")
+    var changes: [TerminalStatus] = []
+    terminal.onStatusChange = { [unowned terminal] in changes.append(terminal.status) }
 
     host.terminals[0].send(.attached)
 
-    pumpMain(until: { terminal.status != notResponding }, "応答が届いても「応答なし」のまま")
-    pumpMain(until: { terminal.status == notResponding }, "画面を待つ期限が過ぎる")
+    pumpMain(until: { changes.last == notResponding }, "画面を待つ期限が過ぎる: \(changes)")
+    XCTAssertNotEqual(changes.first, notResponding, "応答が届いても「応答なし」のまま")
   }
 }
