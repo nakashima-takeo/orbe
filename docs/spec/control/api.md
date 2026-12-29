@@ -112,7 +112,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
   - `notification-sound-custom-done` と `notification-sound-custom-waiting` は文字列のマップで、`file` と `duration` が必須、`name` は任意。未知のフィールドは拒否する。`file` と `name` はフォント名と同じ非空・単一行の条件を満たす必要がある。`file` が `.` または `..` の場合や `/` を含む場合は拒否する。`name` は省略時に `file` を補う。`duration` は有限の秒数をミリ秒単位に丸めた結果が 0 秒超 10 秒以下のときだけ受理し、小数点以下 3 桁の文字列で返す。
   - `agent-state-icons` は任意の状態名とシンボル名の文字列マップを受け付ける。空のマップも有効な設定値となる。
   - `agent-command-{claude,codex,agy}` と `harness-adapter-command-{claude,codex,agy}` は前後の ASCII スペースを除去し、同期の字句検査と `/bin/sh -n` の両方で構文を検証する。
-- `create_workspace {name, rootPath?}` → `{workspaceId, name, rootPath}` … `name` 空（trim 後）は `-32602`。`rootPath` は実在するフォルダの絶対パスで（[引数の照らし](#引数の照らし)）、省略はホームディレクトリ。socket 専用。
+- `create_workspace {name, rootPath?}` → `{workspaceId, name, rootPath}` … `name` 空（trim 後）は `-32602`。`rootPath` は実在するフォルダの絶対パスで（[引数の照らし](#引数の照らし)）、省略はホームディレクトリ。端末ホストにつながっていない間も成功する。開くのはコマンドを持たないタブだけで、つながった後に起動するため。socket 専用。
 - `rename_workspace {workspaceId, name}` … 未知 id は `-32004`、`name` 空は `-32602`。socket 専用。
 - `set_workspace_root {workspaceId, rootPath}` … `rootPath` は実在するフォルダの絶対パス（[引数の照らし](#引数の照らし)）。`rootPath` を確かめた後は GUI パレットのディレクトリ変更と同一経路（アクティブなら chrome 即時更新・永続化）。未知 id は `-32004`、[Home](../platform/workspace.md#home) は `-32000`。socket 専用。
 - `remove_workspace {workspaceId}` … 未知 id は `-32004`。終了確定直後に `ControlServer` を即時停止（新規受付停止・既存接続切断・`target` 解除）し、`target` 層でも終了確定後は `-32000 "application is terminating"` で拒否する。Home と最後の通常 workspace は削除不可で `-32000`（理由はメッセージで分かる。可否は [workspace](../platform/workspace.md#home) の判断に従う）。配下にハーネスタブがある場合は確認を挟まず全件へ同期停止開始と閉鎖記録を行う。その workspace のジョブも、確認を挟まずに、動いている実行を中断して、履歴ごと消す（→ [jobs](../platform/jobs.md#workspace-とジョブを削除したとき)）。socket 専用。
@@ -222,7 +222,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 ## 境界
 
-- get_tab_text / send_text / send_key は **mount 済み（surface 生存）のタブと、動いている端末に[つなぎ直した](../platform/persistence.md#動いている端末との照合)タブにのみ作用**する。そのタブが見えていることは条件ではなく、つなぎ直したタブは、まだ 1 度も開いていなくてもよい。どちらでもないタブは get_tab_text が空・send 系は no-op。シェルが起動する前か、つなぎ直した端末の画面が戻る前に送った入力は、待たせて、起動したか画面が戻った後に届ける。端末が[入力を受けない状態](../terminal/core.md#端末の状態)のとき、シェルを失ってからタブが[開き直る](../terminal/core.md#端末ホストが終わったとき)まで、シェルが終わった後は、send 系は no-op。
+- get_tab_text / send_text / send_key は **mount 済み（surface 生存）のタブと、動いている端末に[つなぎ直した](../platform/persistence.md#動いている端末との照合)タブにのみ作用**する。そのタブが見えていることは条件ではなく、つなぎ直したタブは、まだ 1 度も開いていなくてもよい。どちらでもないタブは get_tab_text が空・send 系は no-op。シェルが起動する前か、つなぎ直した端末の画面が戻る前に送った入力は、待たせて、起動したか画面が戻った後に届ける（[捨てる場合](../terminal/core.md#端末の状態)がある）。端末が[入力を受けない状態](../terminal/core.md#端末の状態)のときと、シェルが終わった後は、send 系は no-op。[シェルを失ったタブ](../terminal/core.md#端末ホストが終わったとき)のうち、前面の workspace で選んでいるタブはすぐに開き直すので、送った入力を待たせて新しいシェルに届ける。ほかのタブは、開き直すまで no-op。
 - **制御 API がタブを作るとき（`spawn` / `spawn_agent` / `resume_agent`）は、対象が背景 workspace でもその場で surface を起こす**——前面化はせず、実サイズで起こす。作れと言われた 1 枚をすぐ駆動できないと、返した tabId が「読めず届かない ID」になるため。前面化したいときは `focus_tab` / `activate_workspace` が明示的に担う。
 - `select: false` の `spawn` が開くタブも同じくその場で surface を起こすが、**前面の workspace でも選ばない**（隠れタブとして起こす）——人が見ているタブを、裏の検証などで奪わないため（[workspace](../platform/workspace.md)）。
 - 背景workspaceで明示的に作成したタブは、その1枚だけをactivatedにするため、owner workspaceのcomputedな `activated` もtrueになる。ただし `activeWorkspace`・表示タブ・focus・MRUは変えず、同じworkspaceの休眠タブは休眠のまま残る。作成したタブの状態報告はAttention一覧・メニューバーのピル・通知音へ即時に出る。`wait_for_event` は表示集合に関係なくイベント自体を扱う。
