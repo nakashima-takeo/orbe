@@ -3,7 +3,8 @@ import Foundation
 extension HarnessConversationStore {
   @discardableResult
   func saveEffortCandidates(
-    _ candidates: [String: HarnessEffortCandidates], kind: HarnessAgentKind, at now: Date = Date()
+    _ candidates: [String: HarnessEffortCandidates], removing removed: Set<String> = [],
+    kind: HarnessAgentKind, at now: Date = Date()
   ) -> Bool {
     guard let database else { return true }
     let storedAt = HarnessConversationPersistence.storedInstant(now)
@@ -12,6 +13,9 @@ extension HarnessConversationStore {
         for (model, candidates) in candidates {
           try database.upsertEffortCandidates(
             candidates, kind: kind, model: model, updatedAt: storedAt)
+        }
+        for model in removed {
+          try database.deleteEffortCandidates(kind: kind, model: model)
         }
       }
       return true

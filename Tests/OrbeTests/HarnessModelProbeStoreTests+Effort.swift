@@ -73,20 +73,21 @@ extension HarnessModelProbeStoreTests {
     let details = ["low": "速い"]
     let a = candidates(["low"], details: details)
     let b = candidates(["high"], recommended: "high")
-    catalog.recordFetched(["a": a, "b": b], for: .codex, startedAt: .now)
-    catalog.recordFetched(["b": b], for: .claude, startedAt: .now)
+    let unsupported = candidates([])
+    catalog.recordFetched(["a": a, "b": b, "c": unsupported], for: .codex, startedAt: .now)
+    catalog.recordFetched(["b": b, "c": unsupported], for: .claude, startedAt: .now)
 
-    catalog.recordFetched(["a": a], for: .codex, startedAt: .now)
+    catalog.recordFetched(["a": a, "c": unsupported], for: .codex, startedAt: .now)
     let unfetchedB = candidates(["high"], recommended: "high", isFetched: false)
-    XCTAssertEqual(catalog.candidates[.codex], ["a": a, "b": unfetchedB])
+    XCTAssertEqual(catalog.candidates[.codex], ["a": a, "b": unfetchedB, "c": unsupported])
 
     runtime.invalidateAdapterConfiguration(for: .codex)
     XCTAssertEqual(
       catalog.candidates,
       [
         .codex: ["a": candidates(["low"], details: details, isFetched: false), "b": unfetchedB],
-        .claude: ["b": b],
-      ])
+        .claude: ["b": b, "c": unsupported],
+      ], "effort を変えられないという情報は、入れ替え前のアダプタのものなので残さない")
     XCTAssertEqual(
       HarnessEffortCatalog(store: runtime.conversationStore).candidates, catalog.candidates)
   }

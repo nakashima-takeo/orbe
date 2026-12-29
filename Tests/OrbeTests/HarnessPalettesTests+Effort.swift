@@ -223,6 +223,35 @@ extension HarnessPalettesTests {
     verify("この会話の effort") { conversation.content }
   }
 
+  func testEffortsOfAModelWithoutEffortCanBeFetchedAgainAfterTheAdapterIsReplaced() throws {
+    let haiku = "claude-haiku-4-5-20251001"
+    let store = HarnessConversationStore.open()
+    defer { store.close() }
+    let scene = try HarnessEffortScene(conversationStore: store)
+    let latest = HarnessEffortCandidates(
+      options: HarnessEffortScene.claudeEfforts, recommended: nil)
+    scene.provider.outcomes.set([
+      .claude: .fetched(
+        choice: HarnessModelChoice(configId: "model", currentValue: "opus", options: []),
+        origin: .acp, efforts: [haiku: latest])
+    ])
+
+    scene.probeStore.invalidateAdapterConfiguration(for: .claude)
+
+    let catalogs = [
+      ("入れ替えの直後", scene.catalog), ("DB の読み直し後", HarnessEffortCatalog(store: store)),
+    ]
+    for (name, catalog) in catalogs {
+      scene.probeStore.effortCatalog = catalog
+      let palette = scene.makePalette()
+      palette.tapEfforts(of: "claude/option/\(haiku)")
+      XCTAssertNotNil(palette.effortEditor, name)
+      pumpMain(
+        until: { palette.effortEditor?.content.rows.contains { $0.value == "low" } == true },
+        "\(name): 候補の取得")
+    }
+  }
+
   func testAutomaticSelectionPrefersRowsThatCanBeConfirmed() throws {
     let scene = try HarnessEffortScene()
     let haiku = "claude-haiku-4-5-20251001"

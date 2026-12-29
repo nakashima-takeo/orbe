@@ -52,8 +52,27 @@ extension HarnessSettingsPaletteCardTests {
     XCTAssertEqual(store.snapshot().globalFallbackPriority, [opus], "優先順は変えない")
   }
 
-  private func makeFallbackSettings(store: HarnessConfigStore) -> SettingsPaletteModel {
+  func testFallbackPickerOpensTheEffortsOfAModelWithoutEffortAfterTheAdapterIsReplaced() throws {
+    let store = HarnessConfigStore.open()
+    defer { store.close() }
     let probeStore = HarnessModelProbeStore(provider: StubHarnessModelProbeProvider())
+    let settings = makeFallbackSettings(store: store, probeStore: probeStore)
+    settings.openSubpalette(.harnessFallback)
+    let render = settings.render
+    render.selected = try XCTUnwrap(render.rows.firstIndex { $0.label.hasPrefix("候補を追加") })
+    render.onActivate()
+    render.selected = try XCTUnwrap(render.rows.firstIndex { $0.label == "haiku-4-5" })
+    XCTAssertFalse(render.onRight())
+
+    probeStore.invalidateAdapterConfiguration(for: .claude)
+
+    XCTAssertTrue(render.onRight())
+  }
+
+  private func makeFallbackSettings(
+    store: HarnessConfigStore, probeStore: HarnessModelProbeStore? = nil
+  ) -> SettingsPaletteModel {
+    let probeStore = probeStore ?? HarnessModelProbeStore(provider: StubHarnessModelProbeProvider())
     let efforts = HarnessEffortCandidates(
       options: HarnessEffortScene.claudeEfforts, recommended: "medium")
     probeStore.effortCatalog.recordFetched(

@@ -19,7 +19,7 @@ final class HarnessEffortScene {
   ].map { HarnessEffortOption(value: $0.0, detail: $0.1) }
 
   let configStore: HarnessConfigStore
-  let catalog = HarnessEffortCatalog()
+  let catalog: HarnessEffortCatalog
   let provider = StubHarnessModelProbeProvider()
   let probeStore: HarnessModelProbeStore
   let usageStore = DesignSceneFixtures.harnessPreviewUsageStore()
@@ -31,8 +31,10 @@ final class HarnessEffortScene {
 
   init(
     isConfigAvailable: Bool = true,
+    conversationStore: HarnessConversationStore? = nil,
     claudeModels: [String] = ["opus", "fable", "sonnet", "claude-haiku-4-5-20251001"]
   ) throws {
+    catalog = HarnessEffortCatalog(store: conversationStore)
     configStore =
       isConfigAvailable
       ? HarnessConfigStore.open(

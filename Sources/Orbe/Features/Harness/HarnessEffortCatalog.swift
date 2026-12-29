@@ -64,7 +64,10 @@ final class HarnessEffortCatalog {
   }
 
   func markUnfetched(for kind: HarnessAgentKind) {
-    save(unfetchedCandidates(of: kind), for: kind)
+    let unfetched = unfetchedCandidates(of: kind)
+    let unsupported = unfetched.filter(\.value.options.isEmpty)
+    save(
+      unfetched.filter { !$0.value.options.isEmpty }, removing: Set(unsupported.keys), for: kind)
   }
 
   private func unfetchedCandidates(of kind: HarnessAgentKind) -> [String: HarnessEffortCandidates] {
@@ -73,10 +76,14 @@ final class HarnessEffortCatalog {
     }
   }
 
-  private func save(_ updates: [String: HarnessEffortCandidates], for kind: HarnessAgentKind) {
-    let changed = updates.filter { candidates[kind]?[$0.key] != $0.value }
-    guard !changed.isEmpty else { return }
-    candidates[kind, default: [:]].merge(changed) { $1 }
-    store?.saveEffortCandidates(changed, kind: kind)
+  private func save(
+    _ updates: [String: HarnessEffortCandidates], removing removed: Set<String> = [],
+    for kind: HarnessAgentKind
+  ) {
+    let known = candidates[kind] ?? [:]
+    let changed = updates.filter { known[$0.key] != $0.value }
+    guard !changed.isEmpty || !removed.isEmpty else { return }
+    candidates[kind] = known.merging(changed) { $1 }.filter { !removed.contains($0.key) }
+    store?.saveEffortCandidates(changed, removing: removed, kind: kind)
   }
 }
