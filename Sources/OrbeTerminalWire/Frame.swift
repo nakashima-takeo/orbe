@@ -35,8 +35,10 @@ public struct Frame: Equatable, Sendable {
 final class FrameReader {
   struct PayloadTooLarge: Error {}
 
+  private static let usualCapacity = 256 * 1024
+
   private var buffer = UnsafeMutableRawBufferPointer.allocate(
-    byteCount: 256 * 1024, alignment: 1)
+    byteCount: usualCapacity, alignment: 1)
   private var unread = 0..<0
 
   deinit {
@@ -70,11 +72,12 @@ final class FrameReader {
 
   private func makeRoom(for size: Int) {
     let rest = UnsafeRawBufferPointer(rebasing: buffer[unread])
-    if size > buffer.count {
-      let larger = UnsafeMutableRawBufferPointer.allocate(byteCount: size, alignment: 1)
-      larger.copyMemory(from: rest)
+    let capacity = max(size, Self.usualCapacity)
+    if capacity != buffer.count {
+      let resized = UnsafeMutableRawBufferPointer.allocate(byteCount: capacity, alignment: 1)
+      resized.copyMemory(from: rest)
       buffer.deallocate()
-      buffer = larger
+      buffer = resized
     } else if unread.lowerBound > 0 {
       buffer.copyMemory(from: rest)
     }
