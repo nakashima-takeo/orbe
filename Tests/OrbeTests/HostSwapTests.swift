@@ -325,6 +325,49 @@ final class HostSwapTests: OrbeTestCase {
   }
 }
 
+extension HostSwapTests {
+  func testATerminalThatCannotBeHandedOverInTimeCancelsTheSwapAndEveryTerminalContinues() throws {
+    _ = try startHost()
+    let requester = try requester()
+    let commit = try XCTUnwrap(requester.ghosttyCommit)
+    let written = scratch("written")
+    let counting = try show(Self.counted, launching: .python(Self.count, gate.path))
+    let unfinished = try show(
+      Self.other,
+      launching: .sh(
+        """
+        stty -echo; read line; printf '\\033]2;'; head -c 1500000 /dev/zero | tr '\\0' a
+        touch '\(written.path)'; read line; printf '\\007got %s;' "$line"; read line
+        """))
+    counting.waitForText("n0;")
+    unfinished.type("\n")
+    pumpMain(
+      until: { FileManager.default.fileExists(atPath: written.path) },
+      timeout: HostProcess.timeout, "長い制御シーケンスの途中まで書く")
+    [counting, unfinished].forEach { $0.close() }
+    let version = try HostSwapFault("引き継ぎを読めない", commit, "handover", tried: [])
+      .write(to: scratch("version"))
+
+    var refusal: String?
+    // 混んだ Mac では、端末を止め始めるより前の期限で断られることがある。
+    for _ in 0..<Self.swapAttempts where refusal?.hasPrefix("a terminal ") != true {
+      refusal = try requestSwap(to: version, from: requester)
+    }
+    XCTAssertTrue(refusal?.hasPrefix("a terminal ") == true, "断られた理由: \(refusal ?? "")")
+    XCTAssertEqual(try HostSwapFault.tried(by: version), [])
+
+    let continued = try HostPeer.reaching(socket)
+    continued.send(.open(Self.other))
+    continued.type("typed\n")
+    continued.send(.requestScreen(size: nil, encoding: .vt))
+    continued.waitForText("got typed;")
+    let shown = try show(Self.counted)
+    try openGate()
+    pumpMain(until: { !shown.exits.isEmpty }, timeout: HostProcess.timeout, "シェルの終了が届く")
+    try expectEveryLineOnce(on: shown)
+  }
+}
+
 extension HostPeer {
   fileprivate var swapAnswers: [HostMessage] {
     messages.filter { message in
