@@ -64,7 +64,7 @@ extension TerminalStatusNotice {
     case .disconnected:
       self.init(
         mark: .error, title: .terminalStatusDisconnectedTitle,
-        details: [.key(.terminalStatusDisconnectedDetail)], takesKeys: true)
+        details: [.key(.terminalStatusDisconnectedDetail)], takesKeys: false)
     }
   }
 }

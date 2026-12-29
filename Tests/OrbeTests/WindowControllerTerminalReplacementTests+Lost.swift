@@ -225,7 +225,8 @@ extension WindowControllerTerminalReplacementTests {
     let surface = try XCTUnwrap(wc.current.tabs[0].terminalBody?.surfaceView)
     XCTAssertTrue(wc.window.firstResponder === surface, "前提: 端末が入力を受けている")
 
-    for status in [TerminalStatus.preparing, .notResponding(hasRunningShells: true)] {
+    for status in [TerminalStatus.preparing, .notResponding(hasRunningShells: true), .disconnected]
+    {
       terminal.status = status
       XCTAssertTrue(wc.window.firstResponder === surface, "\(status)")
     }
@@ -252,7 +253,7 @@ extension WindowControllerTerminalReplacementTests {
     XCTAssertTrue(wc.window.firstResponder === surface, "使えるようになっても、入力が端末へ戻らない")
     XCTAssertNil(front.superview)
 
-    terminal.status = .disconnected
+    terminal.status = .hostStopped
     let status = try XCTUnwrap(wc.window.firstResponder as? TerminalStatusFront)
     XCTAssertTrue(status.performKeyEquivalent(with: try key("w", .command)))
     pumpMain(until: { wc.current.tabs.count == 1 }, "⌘W でタブが閉じない")
@@ -266,7 +267,8 @@ extension WindowControllerTerminalReplacementTests {
     let bar = try XCTUnwrap(surface.searchBar)
     pumpMain(until: { bar.fieldFocusRestorer() != nil }, "前提: 検索欄が入力を受けている")
 
-    for status in [TerminalStatus.preparing, .notResponding(hasRunningShells: true)] {
+    for status in [TerminalStatus.preparing, .notResponding(hasRunningShells: true), .disconnected]
+    {
       terminals[0].status = status
       XCTAssertNotNil(bar.fieldFocusRestorer(), "検索のつもりの入力が、端末に届く: \(status)")
     }
