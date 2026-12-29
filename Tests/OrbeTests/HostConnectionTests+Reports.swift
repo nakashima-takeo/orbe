@@ -31,18 +31,16 @@ extension HostConnectionTests {
       "今の状態より先に届く")
     let live = try report("done", to: id)
     try HostReporter.send(live, to: host.reportSocket)
-    pumpMain(until: { unanswering.reports.count == 2 }, "つながっている画面側に届く")
-    XCTAssertEqual(
-      unanswering.reports, [waiting, [live]].map { $0.map(TerminalReport.hook) })
+    waitUntilHandled(by: unanswering)
+    XCTAssertEqual(unanswering.reports.count, 1, "前の 1 通に答えるまで、次を渡さない")
 
     let answering = try screen(of: id, on: host)
     XCTAssertEqual(
       answering.reports, [(waiting + [live]).map(TerminalReport.hook)], "前の画面側が答えていない報告")
     let last = try report("idle", to: id)
     try HostReporter.send(last, to: host.reportSocket)
-    pumpMain(until: { answering.reports.count == 2 }, "つながっている画面側に届く")
     answering.send(.reportsApplied)
-    waitUntilHandled(by: answering)
+    pumpMain(until: { answering.reports.count == 2 }, "答えると、次が届く")
 
     XCTAssertEqual(try screen(of: id, on: host).reports, [[.hook(last)]], "答えた 1 通の分だけが消える")
   }
@@ -76,6 +74,7 @@ extension HostConnectionTests {
       try report("working", to: id) + Data(repeating: 0x20, count: 900 * 1024 + index)
     }
 
+    screen.answerReports()
     screen.stopReading()
     for report in reports { try HostReporter.send(report, to: host.reportSocket) }
     screen.startReading()
@@ -92,6 +91,7 @@ extension HostConnectionTests {
     let peer = try host.peer()
     peer.send(.launch(.echo, as: id))
     pumpMain(until: { peer.isAttached }, "起動する")
+    peer.answerReports()
     let reports = try ["working", "waiting", "done", "idle"].map { try report($0, to: id) }
 
     let slow = try HostReporter(to: host.reportSocket)
@@ -124,13 +124,14 @@ extension HostConnectionTests {
     }
     XCTAssertEqual(Set(shells + ["given"]).count, 3, "起動ごとに違う識別子: \(shells)")
 
+    screens[0].answerReports()
     try HostReporter.send(report("clear", to: id, from: shells[1]), to: host.reportSocket)
     let accepted = try [
       report("clear", to: id, from: shells[0]), report("working", to: id, from: shells[1]),
       report("clear", to: id),
     ]
     for report in accepted { try HostReporter.send(report, to: host.reportSocket) }
-    waitUntilHandled(by: screens[0])
+    pumpMain(until: { screens[0].reports.count == accepted.count }, "受け取る報告が届く")
 
     XCTAssertEqual(screens[0].reports, accepted.map { [.hook($0)] })
   }

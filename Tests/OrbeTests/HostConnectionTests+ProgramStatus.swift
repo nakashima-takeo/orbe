@@ -29,6 +29,7 @@ extension HostConnectionTests {
 
     XCTAssertFalse(second.text.contains("shown"), "前提: 映し終えなかった画面を捨てる")
     XCTAssertEqual(second.reports, first.reports)
+    second.send(.reportsApplied)
     second.type("\n")
     pumpMain(until: { second.reports.count == 2 }, "コマンドの終わりが届く")
     XCTAssertEqual(

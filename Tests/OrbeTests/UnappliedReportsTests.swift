@@ -8,15 +8,15 @@ final class UnappliedReportsTests: OrbeTestCase {
   func testAnAnswerForAReportDroppedToFitTheLimitDoesNotRemoveTheOnesStillWaiting() {
     let reports = (1...4).map { TerminalReport.hook(Data(repeating: $0, count: 400 * 1024)) }
     var unapplied = UnappliedReports()
-    for report in reports {
-      unapplied.append(report)
-      XCTAssertEqual(unapplied.deliver(), [report], "まだ渡していない分だけを渡す")
-    }
+    unapplied.append(reports[0])
+    XCTAssertEqual(unapplied.deliver(upTo: 1), [reports[0]])
 
+    for report in reports[1...] { unapplied.append(report) }
     XCTAssertEqual(unapplied.all, Array(reports[2...]), "1MiB を超えた分は、渡した後でも古いものから捨てる")
-    for remaining in [reports[2...], reports[2...], reports[3...], []] {
-      unapplied.removeOldestDelivery()
+    for remaining in [reports[2...], reports[3...], []] {
+      unapplied.removeDelivered()
       XCTAssertEqual(unapplied.all, Array(remaining))
+      XCTAssertEqual(unapplied.deliver(upTo: 1), Array(remaining.prefix(1)))
     }
   }
 

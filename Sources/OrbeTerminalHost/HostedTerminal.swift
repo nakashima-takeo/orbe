@@ -18,7 +18,6 @@ public final class HostedTerminal: @unchecked Sendable {
   // 一覧は、この端末のキューが詰まっていても答える。
   private let listed = Mutex<(state: TerminalState, kept: Data?)?>(nil)
   var reports: UnappliedReports
-  var hasUnsentReports = false
   private var exit: ShellExit?
   private(set) var receiver: (any TerminalReceiver)?
   private var requestedEncoding: ScreenEncoding?
@@ -185,8 +184,7 @@ public final class HostedTerminal: @unchecked Sendable {
     if awaitsScreenShown { discardContent() }
     awaitsScreenShown = false
     self.receiver = receiver
-    reports.forgetDeliveries()
-    hasUnsentReports = false
+    reports.forgetDelivery()
     screen.onOutput = nil
     requestedEncoding = nil
     changeVisibility(false)

@@ -82,6 +82,7 @@ final class HostSwapTests: OrbeTestCase {
     XCTAssertEqual(shown[0].state?.title, "counting")
     XCTAssertEqual(
       shown.map { $0.state?.workingDirectory }, ["/usr/bin", ""], "プログラムが知らせたフォルダーだけを伝える")
+    shown[1].send(.reportsApplied)
     try HostReporter.send(report, to: scratch("report.sock").path)
     pumpMain(until: { shown[1].reports.count > 1 }, timeout: HostProcess.timeout, "報告が届く")
     XCTAssertEqual(shown[1].reports, [[.hook(report)], [.hook(report)]], "入れ替わる前の報告と、後の報告")

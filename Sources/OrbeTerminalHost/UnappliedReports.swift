@@ -7,14 +7,16 @@ struct UnappliedReports {
   private(set) var hasStatusToClear: Bool
   private var size: Int
   private var removedCount = 0
-  // 渡した 1 通ごとの終わり。捨てた分も含めて、最初の報告から数える。
-  private var deliveryEnds: [Int] = []
+  // 渡して、まだ答えの無い分の終わり。捨てた分も含めて、最初の報告から数える。
+  private var deliveryEnd: Int?
 
   init(_ reports: [TerminalReport] = [], hasStatusToClear: Bool = false) {
     all = reports
     self.hasStatusToClear = hasStatusToClear
     size = reports.reduce(0) { $0 + $1.size }
   }
+
+  var isAwaitingAnswer: Bool { deliveryEnd != nil }
 
   mutating func append(_ report: TerminalReport) {
     guard mayChangeState(report) else { return }
@@ -31,21 +33,23 @@ struct UnappliedReports {
   mutating func deliver(upTo limit: Int = .max) -> [TerminalReport] {
     let delivery = undelivered.prefix(limit)
     guard !delivery.isEmpty else { return [] }
-    deliveryEnds.append(removedCount + delivery.endIndex)
+    deliveryEnd = removedCount + delivery.endIndex
     return Array(delivery)
   }
 
-  mutating func removeOldestDelivery() {
-    guard !deliveryEnds.isEmpty else { return }
-    removeFirst(max(0, deliveryEnds.removeFirst() - removedCount))
+  mutating func removeDelivered() {
+    removeFirst(deliveredCount)
+    deliveryEnd = nil
   }
 
-  mutating func forgetDeliveries() {
-    deliveryEnds = []
+  mutating func forgetDelivery() {
+    deliveryEnd = nil
   }
+
+  private var deliveredCount: Int { max(0, (deliveryEnd ?? removedCount) - removedCount) }
 
   private var undelivered: ArraySlice<TerminalReport> {
-    all.dropFirst(max(0, (deliveryEnds.last ?? removedCount) - removedCount))
+    all.dropFirst(deliveredCount)
   }
 
   // clear は、通知を使わない端末でも、空の Enter や reset コマンドのたびに届く。
