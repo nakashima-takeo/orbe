@@ -160,13 +160,13 @@ kind の語彙と値域の検証は control が持つ（未知 kind は CLI を�
 
 タブ番号や workspace の ID は、別のインスタンスでも同じ値を取り得る。`ORBE_TAB` と `ORBE_JOB_WORKSPACE` は、`ORBE_SOCK` が非空で、接続先と同じソケットを指すときに限り有効になる。別インスタンスを指定する場合は、親を識別する `ORBE_SOCK` を維持し、`ORBE_STATE_DIR` に宛先のディレクトリを指定する。
 
-親との照合には、`orb`・`orbe-mcp` の起動時に `ORBE_SOCK` が指すソケットを使う。起動前にそのパスを別のインスタンスへ付け替えた場合、照合対象も付け替え先になる。
+親の Orbe は、[待受を確立し、現在も所有するソケット](api.md#トランスポート)のパスだけを子プロセスに `ORBE_SOCK` として渡す。待受の失敗・停止、ソケットの差し替え、別名の参照先の変更があれば渡さない。親との照合には、`orb`・`orbe-mcp` の起動時に `ORBE_SOCK` が指すソケットを使う。起動前にそのパスを別のインスタンスへ付け替えた場合、照合対象も付け替え先になる。
 
 `ORBE_STATE_DIR` の先頭の `~/` は[保存先](../platform/persistence.md)と同じくホームディレクトリに展開する。相対パスは作業ディレクトリを基準とする。ソケットが未作成でも、実在する部分のシンボリックリンクと `..` はファイルシステム上の順序で解決する。ただし、存在しないディレクトリに続く `..` で探索を止め、親との照合のためにその手前のリンクまで遡らない。通常ファイルの下を通る経路では親との一致を認めない。
 
 両クライアントは起動時に接続先の実体パスを確定する。[長さの上限](api.md#トランスポート)に収まる場合は実体パスで接続し、上限を超える場合は同じ実体を指す短い別名で接続する。起動時にソケットが存在すれば、同じパスでのソケットの差し替えも検出する。
 
-要求ごとに接続の前後で実体を照合し、送信前に接続先のプロセス ID を確認する。1 回の `orb` 実行または 1 つの MCP セッションで、実体が変わった場合や初回と同じプロセスへの接続を確認できない場合は送信を中止する。`orb` は終了コード 1 で終了し、`orbe-mcp` はそのツール呼び出しにエラーを返す。
+初回から接続の前後でソケットの実体を照合する。所有プロセス ID の記録があれば、送信前に相手のプロセス ID と照合する。起動時にソケットが未作成でも、初回に確認した実体とプロセス ID を 1 回の `orb` 実行または 1 つの MCP セッションで共有する。並行する待機ツールを含む後続の全要求で両方を照合する。照合に失敗した場合は送信を中止する。`orb` は終了コード 1 で終了し、`orbe-mcp` はそのツール呼び出しにエラーを返す。
 
 コマンドごとの対象の決め方は次のとおり。
 
@@ -187,7 +187,7 @@ Orbe は [ジョブのコマンドや会話](../platform/jobs.md#起動の内容
 
 ## 配布・PATH
 
-ビルド成果物を `build-app.sh` が `.app/Contents/Resources/bin/orb` へ同梱し、ad-hoc 署名に含める。タブが materialize 開始時にこの bin dir をタブの `PATH` の先頭へ前置する（`ORBE_SOCK`/`ORBE_TAB`/`ORBE_REPORT_BIN` 注入と同じ機構）。CLI は GUI 本体と別名なので、**GUI 本体のディレクトリが PATH のどこに載っていても、`orb` は同梱 CLI に解決する**。接続先は[文脈解決](#文脈解決)の規則に従う。ハーネスの会話の CLI と、ジョブのコマンド・監視コマンドにも、`PATH` への同じ前置を行い、`ORBE_SOCK` を渡す（`ORBE_TAB` は渡さない → [notify](../agent/notify.md#tab-identityenv-で運ぶ)）。global install や symlink は行わない。
+ビルド成果物を `build-app.sh` が `.app/Contents/Resources/bin/orb` へ同梱し、ad-hoc 署名に含める。タブが materialize 開始時にこの bin dir をタブの `PATH` の先頭へ前置する（`ORBE_SOCK`/`ORBE_TAB`/`ORBE_REPORT_BIN` 注入と同じ機構）。CLI は GUI 本体と別名なので、**GUI 本体のディレクトリが PATH のどこに載っていても、`orb` は同梱 CLI に解決する**。ハーネスの会話の CLI とジョブのコマンド・監視コマンドでも、同じディレクトリを `PATH` の先頭に追加する。`ORBE_SOCK` の受け渡しと接続先は[文脈解決](#文脈解決)の規則に従う（`ORBE_TAB` は渡さない → [notify](../agent/notify.md#tab-identityenv-で運ぶ)）。global install や symlink は行わない。
 
 `.app` で起動した Orbe は、GUI 本体のディレクトリをタブの PATH に載せない。`orb` の打ち間違いの `orbe` が GUI 本体に解決され、2 つ目の Orbe の起動になるのを防ぐため。載る経路は 2 つあり、どちらも断つ。libghostty のシェル統合が足す分は Orbe の既定で止める（[config](../platform/config.md)）。別の Orbe のタブから起動した Orbe が継ぐ分は起動時に外す（[notify](../agent/notify.md#tab-identityenv-で運ぶ)）。利用者が `~/.config/ghostty` で `shell-integration-features` を `no-path` なしに指定した場合と、`swift run`（バンドル無し）で起動した場合は載るが、`orbe` と打っても、起動中の Orbe が前面に出るだけで済む（[state ディレクトリの専有](../platform/persistence.md#state-ディレクトリの専有)）。
 
