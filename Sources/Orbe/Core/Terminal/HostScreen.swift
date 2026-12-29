@@ -12,13 +12,13 @@ final class HostScreen {
   }
 
   let connection: HostTerminalConnection
-  var onRestore: (() -> Void)?
+  var onRestore: ((_ matchesSize: Bool) -> Void)?
   private let staysOpenAfterExit: Bool
   private var surface: GhosttySurface?
   private var snapshot: [UInt8] = []
   private var isReadingPassword = false
   private let lock = NSLock()
-  private var arguments: [[UInt8]]
+  private var arguments: [[UInt8]] = []
   private var stage = Stage.awaitingAttach
   private var hasRequestedScreen = false
   private var awaitsSize = true
@@ -28,11 +28,8 @@ final class HostScreen {
   private var hasEnded = false
   private var onInputEnd: (() -> Void)?
 
-  init(
-    _ connection: HostTerminalConnection, arguments: [[UInt8]], staysOpenAfterExit: Bool
-  ) {
+  init(_ connection: HostTerminalConnection, staysOpenAfterExit: Bool) {
     self.connection = connection
-    self.arguments = arguments
     self.staysOpenAfterExit = staysOpenAfterExit
   }
 
@@ -69,7 +66,18 @@ final class HostScreen {
   func stop() {
     lock.withLock { stage = .stopped }
     // surface の破棄は main で行う。受け取りが止まるのを main で待つと、main の処理を待っている surface とデッドロックする。
-    connection.stopScreen { [self] in surface = nil }
+    connection.stopScreen { [self] in
+      surface = nil
+      snapshot = []
+    }
+  }
+
+  func awaitAttach() {
+    lock.withLock {
+      guard stage != .stopped else { return }
+      stage = .awaitingAttach
+      hasRequestedScreen = false
+    }
   }
 
   func leave(completion: @escaping () -> Void) {
@@ -123,10 +131,9 @@ final class HostScreen {
       isReadingPassword = state.isReadingPassword
     case .snapshot(let bytes): snapshot += bytes
     case .screenEnd:
-      let isSnapshot = !snapshot.isEmpty
-      if !isSnapshot { requestAgainOnceSized() }
-      if isSnapshot ? restore(surface) : isShownInItsSize {
-        DispatchQueue.main.async { [weak self] in self?.onRestore?() }
+      let matchesSize = snapshot.isEmpty ? finishVTScreen() : restore(surface) ? true : nil
+      if let matchesSize {
+        DispatchQueue.main.async { [weak self] in self?.onRestore?(matchesSize) }
       } else {
         requestScreenAgain()
       }
@@ -155,11 +162,14 @@ final class HostScreen {
   }
 
   // VT 形式の書き出しは、端末ホストと違う大きさの surface が読むと、行とカーソルの位置がずれる。
-  private var isShownInItsSize: Bool { lock.withLock { !hasResizedSinceRequest } }
-
-  private func requestAgainOnceSized() {
+  // 端末ホストと同じ大きさで読んだかを返す。求めた後に大きさが変わっていれば nil。
+  private func finishVTScreen() -> Bool? {
     lock.withLock {
-      if stage == .requested, size == nil { stage = .awaitingSize }
+      if size == nil {
+        if stage == .requested { stage = .awaitingSize }
+        return false
+      }
+      return hasResizedSinceRequest ? nil : true
     }
   }
 
@@ -170,6 +180,7 @@ final class HostScreen {
   }
 
   private func finish(_ surface: ghostty_surface_t, with exit: ShellExit) {
+    snapshot = []
     lock.withLock { hasEnded = true }
     let copies = lock.withLock { arguments }.map { argument in
       (argument + [0]).withUnsafeBytes { strdup($0.bindMemory(to: CChar.self).baseAddress!) }

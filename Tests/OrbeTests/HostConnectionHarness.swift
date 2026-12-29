@@ -285,7 +285,7 @@ final class ConnectedScreen {
 
   func startSurface(awaitsSize: Bool = true) throws {
     let frame = NSRect(x: 0, y: 0, width: 800, height: 600)
-    let screen = HostScreen(connection, arguments: [], staysOpenAfterExit: false)
+    let screen = HostScreen(connection, staysOpenAfterExit: false)
     let surface = try XCTUnwrap(
       GhosttySurface(screen, in: SurfaceView(frame: frame, terminal: TabTerminalFake())))
     surface.onEvent = { [weak self] in self?.surfaceEvents.append($0) }
@@ -309,8 +309,7 @@ final class ConnectedScreen {
 
   func textInHost(scrollback: Bool) -> String {
     var text: String?
-    connection.onText = { text = $0 }
-    connection.readText(scrollback: scrollback)
+    connection.readText(scrollback: scrollback) { text = $0 }
     pumpMain(until: { text != nil }, "端末ホストから画面の文字が届く")
     return text ?? ""
   }

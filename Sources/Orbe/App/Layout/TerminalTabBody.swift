@@ -37,6 +37,7 @@ final class TerminalTabBody {
   var isDormant: Bool { agentSlot.isDormant }
 
   private let resumeSpawn: WorkspaceTab.ResumeSpawn?
+  private var hasStarted = false
 
   init(
     tabId: Int, terminal: any TabTerminal, launch: TerminalLaunch, agent: AgentSession? = nil,
@@ -56,7 +57,14 @@ final class TerminalTabBody {
     terminal.onStatusChange = { [weak self] in
       guard let self else { return }
       face?.show(terminal.status)
+      if hasStarted, terminal.status.isStartFailure { reportStartFailure() }
     }
+  }
+
+  // シェルの起動を待っている側に、エージェントが動いていないことを伝える。
+  // 起動の呼び出しの中で失敗したときも、呼び出した側が待ち始めた後に届ける。
+  private func reportStartFailure() {
+    DispatchQueue.main.async { [weak self] in self?.emitAgentState() }
   }
 
   func makeFace() {
@@ -104,6 +112,7 @@ final class TerminalTabBody {
     replaced.onEvent = nil
     replaced.onStatusChange = nil
     terminal = replacement
+    hasStarted = false
     wireTerminal()
     (face, unshownFace) = (nil, nil)
     return replaced
@@ -167,6 +176,7 @@ final class TerminalTabBody {
       }
     }
     OrbeRuntimeEnv.inject(into: &launch.env, tabId: tabId)
+    hasStarted = true
     terminal.start(launch)
   }
 
@@ -183,8 +193,7 @@ final class TerminalTabBody {
     var slot = agentSlot
     var hasChangedState = false
     var transitions: [(WorkspaceTab.IdentityTransition, at: Date)] = []
-    // report.sock には、orbe-report 以外のプログラムも書ける。会話の ID は、再開のコマンドに入る。
-    for report in reports where report.sessionId.map(AgentSessionId.isSafe) ?? true {
+    for report in reports.compactMap(\.validated) {
       let date = Self.time(of: report, receivedAt: receivedAt)
       let before = slot.identity
       if slot.apply(report, at: date) { hasChangedState = true }

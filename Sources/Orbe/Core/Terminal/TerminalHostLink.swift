@@ -18,7 +18,7 @@ final class TerminalHostLink {
   typealias Launch = @MainActor (_ arguments: [String]) async throws(ConnectFailure) -> pid_t
 
   private enum LaunchedHost {
-    case launching
+    case launching(id: Int)
     case running(any DispatchSourceProcess)
     case failed(ConnectFailure)
   }
@@ -39,6 +39,7 @@ final class TerminalHostLink {
   private var connecting: Task<[RunningTerminal], any Error>?
   private var stopping: Task<Void, Never>?
   private var launchedHost: LaunchedHost?
+  private var latestLaunch = 0
   private var responseLimit: Task<Void, any Error>?
   private var isUnresponsive = false {
     didSet { if isUnresponsive != oldValue { onUnresponsiveChange?(isUnresponsive) } }
@@ -98,6 +99,12 @@ final class TerminalHostLink {
     await stopping?.value
   }
 
+  func leave() {
+    connecting?.cancel()
+    endResponseLimit()
+    connection = nil
+  }
+
   private func stopHost(on connection: HostConnection) async {
     connection.send(.stopHost)
     let limit = Task {
@@ -109,6 +116,11 @@ final class TerminalHostLink {
   }
 
   private func killLaunchedHost() async {
+    let limit = SuspendingClock.now + Self.stopLimit
+    while case .launching = launchedHost, SuspendingClock.now < limit {
+      try? await Task.sleep(for: Self.retryInterval, clock: .suspending)
+    }
+    if case .launching = launchedHost { launchedHost = nil }
     guard case .running(let host) = launchedHost else { return }
     kill(host.handle, SIGKILL)
     while case .running = launchedHost {
@@ -211,14 +223,21 @@ final class TerminalHostLink {
   }
 
   private func launchHost() {
-    launchedHost = .launching
+    latestLaunch += 1
+    let id = latestLaunch
+    launchedHost = .launching(id: id)
     Task {
       do throws(ConnectFailure) {
-        watch(try await launch(paths.launchArguments))
+        let host = try await launch(paths.launchArguments)
+        if isLaunching(id) { watch(host) } else if host > 0 { kill(host, SIGKILL) }
       } catch {
-        launchedHost = .failed(error)
+        if isLaunching(id) { launchedHost = .failed(error) }
       }
     }
+  }
+
+  private func isLaunching(_ id: Int) -> Bool {
+    if case .launching(id) = launchedHost { true } else { false }
   }
 
   private func watch(_ pid: pid_t) {
@@ -282,6 +301,8 @@ final class TerminalHostLink {
 
 @MainActor
 private final class HostConnection {
+  private static let swapKind = ScreenMessage.swapHost(executable: "").frames[0].kind
+
   private(set) var hasGreeted = false
   private(set) var hasSwapAnswer = false
   private(set) var hasTerminalList = false
@@ -348,6 +369,7 @@ private final class HostConnection {
     case .swapRefused(let reason):
       hasSwapAnswer = true
       NSLog("%@", "[terminal] terminal host not swapped: \(reason)")
+    case .unsupported(Self.swapKind): hasSwapAnswer = true
     case .listedTerminal(let terminal): terminals.append(terminal)
     case .terminalListEnd: hasTerminalList = true
     case .ending: isHostEnding = true

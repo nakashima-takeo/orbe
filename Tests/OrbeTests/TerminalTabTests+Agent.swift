@@ -79,6 +79,30 @@ extension TerminalTabTests {
     }
   }
 
+  func testAReportIsUsedOnlyWithinTheLimitsOfWhatTheHookSends() {
+    let rejected = [
+      AgentHookReport(agent: "claude", state: "busy"),
+      AgentHookReport(agent: "", state: "done"),
+      AgentHookReport(agent: "claude\u{1B}[2J", state: "done"),
+      AgentHookReport(agent: String(repeating: "a", count: 65), state: "done"),
+      AgentHookReport(
+        agent: "claude", state: "done", sessionId: String(repeating: "a", count: 256)),
+    ]
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    tab.terminalBody!.applyReports(rejected)
+    XCTAssertEqual(tab.terminalBody!.agentSlot, .none)
+
+    let long = "\u{1B}]0;x\u{9B}2J" + String(repeating: "e\u{0301}", count: 1000)
+    tab.terminalBody!.applyReports([
+      AgentHookReport(
+        agent: "claude", state: "done", message: AgentMessage(text: long, source: "unknown"))
+    ])
+    let message = tab.terminalBody!.agentReport?.message
+    XCTAssertEqual(message?.text.hasPrefix("]0;x2Je"), true)
+    XCTAssertEqual(message?.text.unicodeScalars.count, 1000)
+    XCTAssertNil(message?.source)
+  }
+
   func testAReportedTimeIsUsedOnlyFromTheEpochToItsArrival() {
     let receivedAt = 1_000_000_000.0
     let times: [(reported: Double?, used: Double)] = [

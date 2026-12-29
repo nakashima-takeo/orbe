@@ -4,10 +4,13 @@ import OrbeSessionLog
 extension ControlServer {
   private static let tabNotFound = ControlError(code: -32004, message: "tab not found")
 
+  private static let unreadTabText = ControlError(
+    code: -32000, message: "terminal not responding (screen text not read; retry later)")
+
   func getTabText(id: Any?, params p: ControlParams, conn: Connection) {
-    DispatchQueue.main.async {
+    DispatchQueue.main.async { [weak conn] in
       let respond = { (result: Result<Any, ControlError>) in
-        self.queue.async { conn.respond(id: id, result: result) }
+        self.queue.async { conn?.respond(id: id, result: result) }
       }
       let request = self.onWindow { target in
         Result { () throws(ControlError) in try Self.tabTextRequest(target, p) }.flatMap { $0 }
@@ -16,7 +19,9 @@ extension ControlServer {
       case .failure(let error):
         respond(.failure(error))
       case .success(let (terminal, scrollback)):
-        terminal.readText(scrollback: scrollback) { respond(.success(["text": $0])) }
+        terminal.readText(scrollback: scrollback) { text in
+          respond(text.map { .success(["text": $0]) } ?? .failure(Self.unreadTabText))
+        }
       }
     }
   }
