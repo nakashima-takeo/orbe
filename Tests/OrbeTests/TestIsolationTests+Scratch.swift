@@ -41,6 +41,7 @@ extension TestIsolationTests {
     let first = lifecycle.caseDir
     XCTAssertEqual(lifecycle.caseDir.path, first.path)
     XCTAssertEqual(try fm.contentsOfDirectory(atPath: first.path), [])
+    events.append("body:\(first.lastPathComponent)")
 
     try Data().write(to: first.appendingPathComponent("marker.txt"))
     let locked = first.appendingPathComponent("locked", isDirectory: true)
@@ -56,14 +57,19 @@ extension TestIsolationTests {
     XCTAssertNotEqual(second.path, first.path)
     XCTAssertFalse(fm.fileExists(atPath: first.path))
     XCTAssertEqual(try fm.contentsOfDirectory(atPath: second.path), [])
+    events.append("body:\(second.lastPathComponent)")
     XCTAssertNotNil(observer.testCaseDidFinish?(self))
     XCTAssertFalse(fm.fileExists(atPath: second.path))
 
     XCTAssertEqual(
       events,
       [
-        "begin:\(first.lastPathComponent)", "end:\(first.lastPathComponent)",
-        "begin:\(second.lastPathComponent)", "end:\(second.lastPathComponent)",
+        "begin:\(first.lastPathComponent)",
+        "body:\(first.lastPathComponent)",
+        "end:\(first.lastPathComponent)",
+        "begin:\(second.lastPathComponent)",
+        "body:\(second.lastPathComponent)",
+        "end:\(second.lastPathComponent)",
       ])
   }
 
