@@ -3,6 +3,7 @@ import AppKit
 extension WindowController {
   func wireTerminals() {
     terminals.onListed = { [weak self] in self?.reconcile(with: $0) }
+    terminals.onUnavailable = { [weak self] in self?.beginAwaitingWork() }
     terminals.onLost = { [weak self] showsNotice in
       self?.reopenLostTerminals(showsNotice: showsNotice)
     }
@@ -23,10 +24,15 @@ extension WindowController {
       scheduleHiddenMounts(for: current)
     }
     scheduleSave()
-    if showsNotice {
-      MainActor.assumeIsolated {
-        TerminalsReopenedAlert.make(language: localization.language).beginSheetModal(for: window)
-      }
+    if showsNotice { showReopenedNotice() }
+  }
+
+  private func showReopenedNotice() {
+    guard !isShowingReopenedNotice else { return }
+    isShowingReopenedNotice = true
+    MainActor.assumeIsolated {
+      TerminalsReopenedAlert.make(language: localization.language)
+        .beginSheetModal(for: window) { [weak self] _ in self?.isShowingReopenedNotice = false }
     }
   }
 }

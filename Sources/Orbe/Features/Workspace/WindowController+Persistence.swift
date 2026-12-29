@@ -24,7 +24,9 @@ extension WindowController {
         let savedId = tab.id.flatMap { seenTabIds.insert($0).inserted ? $0 : nil }
         let group =
           group(forKey: key, in: ws) ?? makeGroup(key: key, state: groupStates[key]?.editor)
-        ws.tabs.append(makeTab(id: savedId ?? tabIds.next(), from: tab, group: group, in: ws))
+        let restoredTab = makeTab(id: savedId ?? tabIds.next(), from: tab, group: group, in: ws)
+        restoredTab.terminalBody?.mayHaveShell = savedId != nil
+        ws.tabs.append(restoredTab)
       }
       if let activeIndex, ws.tabs.indices.contains(activeIndex) {
         ws.selection = .tab(ws.tabs[activeIndex])

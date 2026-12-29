@@ -142,11 +142,17 @@ final class TerminalStatusFront: SurfaceFrontView<TerminalStatusView> {
 
   override var acceptsFirstResponder: Bool { rootView.notice.takesKeys }
 
+  // 説明の文字を選ぶと、フォーカスは中の文字の部品に移る。
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    guard !isHiddenOrHasHiddenAncestor,
+      let responder = window?.firstResponder as? NSView, responder.isDescendant(of: self),
+      let command = Keybindings.chromeAction(for: event)?.windowCommand
+    else { return super.performKeyEquivalent(with: event) }
+    onWindowCommand?(command)
+    return true
+  }
+
   override func keyDown(with event: NSEvent) {
-    if let command = Keybindings.chromeAction(for: event)?.windowCommand {
-      onWindowCommand?(command)
-      return
-    }
     guard rootView.notice.recovery != nil, !event.isARepeat,
       event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
       event.specialKey == .carriageReturn || event.specialKey == .enter

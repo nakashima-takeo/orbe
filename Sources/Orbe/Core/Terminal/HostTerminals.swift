@@ -19,6 +19,7 @@ final class HostTerminals: TabTerminals {
   private static let retryInterval = DispatchTimeInterval.milliseconds(100)
 
   var onListed: (([RunningTerminal]) -> Void)?
+  var onUnavailable: (() -> Void)?
   var onLost: ((_ showsNotice: Bool) -> Void)?
   let responseLimit: DispatchTimeInterval
   private(set) var settings = Ghostty.shared.hostSettings
@@ -60,6 +61,8 @@ final class HostTerminals: TabTerminals {
   var isListing: Bool {
     if case .connecting = hostState { true } else { false }
   }
+
+  var canStartTerminals: Bool { hostState == .connected }
 
   var needsConfirmQuit: Bool {
     (awaitsRemainingHost && settings.closeConfirmation != .never)
@@ -138,6 +141,7 @@ final class HostTerminals: TabTerminals {
   }
 
   @MainActor func leaveAll() async {
+    link.leave()
     attempt += 1
     hostState = .ended
     let leaving = DispatchGroup()
@@ -201,18 +205,15 @@ final class HostTerminals: TabTerminals {
       switch result {
       case .success(let running):
         if isReopening { reopenedAt = SuspendingClock.now }
-        finishConnecting(as: .connected, running)
+        hostState = .connected
+        onListed?(running)
+        terminals.forEach { $0.connect() }
       case .failure(let failure as TerminalHostLink.ConnectFailure):
-        finishConnecting(as: .launchFailed(reason(of: failure)))
+        hostState = .launchFailed(reason(of: failure))
+        onUnavailable?()
       case .failure: break
       }
     }
-  }
-
-  private func finishConnecting(as state: HostState, _ running: [RunningTerminal] = []) {
-    hostState = state
-    onListed?(running)
-    terminals.forEach { $0.connect() }
   }
 
   private func reason(

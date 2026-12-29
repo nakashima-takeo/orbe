@@ -122,6 +122,57 @@ extension WindowControllerTerminalReplacementTests {
 
     let sheet = try XCTUnwrap(wc.window.attachedSheet)
     XCTAssertFalse(sheet.preventsApplicationTerminationWhenModal)
+
+    lose([try XCTUnwrap(terminals.last)], showsNotice: true)
+    wc.window.endSheet(sheet)
+    XCTAssertNil(wc.window.attachedSheet, "同じ知らせが重なっている")
+    lose([try XCTUnwrap(terminals.last)], showsNotice: true)
+    XCTAssertNotNil(wc.window.attachedSheet)
+  }
+
+  func testTheStatusShownInTheWindowIsRemovedAfterItsTabLeavesTheWindow() throws {
+    let wc = try restore(tabCounts: [1, 1], window: OrbeWindowFake())
+    pumpMain(until: { terminals[0].isInWindow }, "前提: タブの画面がウィンドウに載っている")
+    terminals[0].status = .hostStopped
+    let front = try XCTUnwrap(wc.window.firstResponder as? TerminalStatusFront)
+    wc.switchWorkspace(to: 1)
+    XCTAssertNil(front.window, "前提: 表示がウィンドウから外れている")
+
+    terminals[0].status = .available
+
+    XCTAssertNil(front.superview)
+  }
+
+  func testAWindowCommandWorksWhileTextInTheStatusIsSelected() throws {
+    let wc = try restore(tabCounts: [2], window: OrbeWindowFake())
+    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: どのタブの画面もウィンドウに載っている")
+    terminals[0].status = .hostStopped
+    let front = try XCTUnwrap(wc.window.firstResponder as? TerminalStatusFront)
+    let text = NSTextView()
+    front.addSubview(text)
+    XCTAssertTrue(wc.window.makeFirstResponder(text), "前提: 表示の中の文字がフォーカスを持つ")
+
+    XCTAssertTrue(front.performKeyEquivalent(with: try key("w", .command)))
+
+    pumpMain(until: { wc.current.tabs.count == 1 }, "⌘W でタブが閉じない")
+  }
+
+  func testFilesAreNotDroppedBehindTheStatus() throws {
+    let wc = try restore(tabCounts: [1], window: OrbeWindowFake())
+    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
+    let surface = try XCTUnwrap(wc.current.tabs[0].terminalBody?.surfaceView)
+    let pasteboard = NSPasteboard.withUniqueName()
+    defer { pasteboard.releaseGlobally() }
+    pasteboard.writeObjects([URL(fileURLWithPath: "/tmp/a") as NSURL])
+    MainActor.assumeIsolated {
+      let drag = FakeDraggingInfo(at: .zero, pasteboard: pasteboard)
+      XCTAssertEqual(surface.draggingEntered(drag), .copy, "前提: 端末がファイルを受ける")
+
+      terminals[0].status = .preparing
+
+      XCTAssertEqual(surface.draggingEntered(drag), [])
+      XCTAssertFalse(surface.performDragOperation(drag))
+    }
   }
 
   func testTheStatusReceivesKeysOnlyWhenTheTerminalCannotUseThem() throws {
@@ -159,7 +210,8 @@ extension WindowControllerTerminalReplacementTests {
     XCTAssertNil(front.superview)
 
     terminal.status = .disconnected
-    wc.window.firstResponder?.keyDown(with: try key("w", .command))
+    let status = try XCTUnwrap(wc.window.firstResponder as? TerminalStatusFront)
+    XCTAssertTrue(status.performKeyEquivalent(with: try key("w", .command)))
     pumpMain(until: { wc.current.tabs.count == 1 }, "⌘W でタブが閉じない")
   }
 

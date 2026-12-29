@@ -5,7 +5,10 @@ import OrbeTerminalWire
 
 final class TabTerminalsFake: TabTerminals {
   var isListing = false
+  var isUnavailable = false
+  var canStartTerminals: Bool { !isListing && !isUnavailable }
   var onListed: (([RunningTerminal]) -> Void)?
+  var onUnavailable: (() -> Void)?
   var onLost: ((_ showsNotice: Bool) -> Void)?
   var needsConfirmQuit = false
   var stopping: @MainActor () async -> Void = {}
@@ -33,7 +36,14 @@ final class TabTerminalsFake: TabTerminals {
 
   func finishListing(_ running: [RunningTerminal] = []) {
     isListing = false
+    isUnavailable = false
     onListed?(running)
+  }
+
+  func failConnecting() {
+    isListing = false
+    isUnavailable = true
+    onUnavailable?()
   }
 
   func stopAll() async { await stopping() }

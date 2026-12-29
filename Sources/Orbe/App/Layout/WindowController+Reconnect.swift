@@ -71,16 +71,20 @@ extension WindowController {
     guard !isTerminatingHarness else { return }
     let listed = running.map { (terminal: $0, kept: KeptTab($0.kept)) }
     tabIds.skip(past: listed.map(\.terminal.id.rawValue) + listed.compactMap(\.kept.tabId))
-    let selected = current.selectedTab
+    let selectedId = current.selectedTab?.id
     for (terminal, kept) in listed { reconnect(to: terminal, keptAs: kept) }
-    closedWhileListing = []
+    closedBeforeConnecting = []
     startWaitingTabs()
-    if current.selectedTab === selected {
+    if current.selectedTab?.id == selectedId {
       refreshChrome()
       scheduleHiddenMounts(for: current)
     } else {
       renderSelection()
     }
+    beginAwaitingWork()
+  }
+
+  func beginAwaitingWork() {
     guard let onFirstListed else { return }
     self.onFirstListed = nil
     terminals.whenCaughtUp { [weak self] in
@@ -103,27 +107,37 @@ extension WindowController {
   }
 
   func closeTerminals(of tabs: [WorkspaceTab]) {
-    for tab in tabs {
-      guard let terminal = tab.terminalBody?.terminal else { continue }
-      if terminals.isListing { closedWhileListing.insert(tab.id) }
-      terminal.close()
+    for body in tabs.compactMap(\.terminalBody) {
+      if body.mayHaveShell, !terminals.canStartTerminals {
+        closedBeforeConnecting.insert(body.tabId)
+      }
+      body.terminal.close()
     }
   }
 
   private func reconnect(to running: RunningTerminal, keptAs kept: KeptTab) {
     let id = kept.tabId ?? running.id.rawValue
-    if closedWhileListing.contains(id) { return stop(running, id: id) }
+    if closedBeforeConnecting.contains(id) { return stop(running, id: id) }
     let holder = store.allTabs().map(\.tab).first { $0.id == id }
+    let mayHaveShell = holder?.terminalBody?.mayHaveShell ?? false
     let tab: WorkspaceTab
-    if let holder, holder.isTerminal, !holder.activated {
+    if let holder, mayHaveShell, !holder.activated {
       tab = holder
     } else {
-      let isFree = holder == nil && TabIdSequence.validIds.contains(id)
+      if let holder, !mayHaveShell { renumber(holder) }
+      let isFree = !mayHaveShell && TabIdSequence.validIds.contains(id)
       tab = addTab(for: running, keptAs: kept, id: isFree ? id : tabIds.next())
     }
     tab.reconnect(to: running, agent: kept.agentSlot)
     keep(tab)
     scheduleSave()
+  }
+
+  private func renumber(_ tab: WorkspaceTab) {
+    let id = tabIds.next()
+    let replaced = tab.renumber(id, with: tab.isTerminal ? terminals.makeTerminal(for: id) : nil)
+    reconcileTabFaces()
+    replaced?.close()
   }
 
   private func stop(_ running: RunningTerminal, id: Int) {

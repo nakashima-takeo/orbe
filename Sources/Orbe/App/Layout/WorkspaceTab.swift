@@ -54,7 +54,7 @@ final class WorkspaceTab {
 
   typealias ResumeSpawn = (AgentSession) -> (command: String, env: [String: String])?
 
-  let id: Int
+  private(set) var id: Int
   let body: Body
 
   var group: TabGroup
@@ -266,6 +266,11 @@ final class WorkspaceTab {
     guard let terminalBody else { return nil }
     activated = false
     return terminalBody.returnToDormant(with: terminal)
+  }
+
+  func renumber(_ id: Int, with terminal: (any TabTerminal)?) -> (any TabTerminal)? {
+    self.id = id
+    return terminal.flatMap { terminalBody?.renumber(id, with: $0) }
   }
 
   func recordDetached(origin: TabCloseOrigin) {
