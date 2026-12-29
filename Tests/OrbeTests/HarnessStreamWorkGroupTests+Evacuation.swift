@@ -222,6 +222,17 @@ extension HarnessStreamWorkGroupTests {
     XCTAssertTrue(next.removedFocusParts(next: appended).isEmpty)
   }
 
+  func testMovedDiffKeepsBodyWhenItsPathAndPrecedingPathlessDiffDisappear() {
+    let rows = HarnessDiffBuilder.build(oldText: "a", newText: "b")
+    let previous = HarnessStreamLogItem.Body([
+      .diff(path: "", result: .empty, source: nil),
+      .diff(path: "b.swift", result: rows, source: nil),
+    ])
+    let next = previous.updating(with: [.diff(path: "", result: rows, source: nil)])
+    XCTAssertEqual(next.ids, [1])
+    XCTAssertEqual(previous.removedFocusParts(next: next), [.path(1)])
+  }
+
   func testMovedDiffRequiresUniqueResultAmongUnmatchedBlocksOnBothSides() {
     let rows = HarnessDiffBuilder.build(oldText: "a", newText: "b")
     func diff(_ path: String) -> HarnessStreamLogItem.BodyBlock {

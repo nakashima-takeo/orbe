@@ -37,7 +37,7 @@ extension HarnessStreamLogItem {
       match { before, after in
         switch (blocks[before], next[after]) {
         case (.toolOutput, .toolOutput): true
-        case (.diff(let path, _, _), .diff(let nextPath, _, _)): path == nextPath
+        case (.diff(let path, _, _), .diff(let nextPath, _, _)): !path.isEmpty && path == nextPath
         default: false
         }
       }

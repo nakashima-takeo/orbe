@@ -241,7 +241,6 @@ extension HarnessStreamFocusTests {
 
   private func expandedToolStage(_ entry: HarnessEntry) throws -> HarnessSearchStage {
     let stage = try makeStage(source([entry]))
-    placeOffscreen(stage.window)
     stage.stream.toggleLogExpanded("wg-0")
     stage.settle()
     return stage

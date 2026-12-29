@@ -85,8 +85,6 @@ final class HarnessStreamFocusTests: OrbeTestCase {
     let turn = HarnessEntry.delivered(
       items: [.init(kind: .human, summary: "Swift", shown: "Swift")])
     let stage = try makeStage(source([turn], pending: [.message(text: "生成中の回答")]))
-    placeOffscreen(stage.window)
-    stage.settle()
     let scope = HarnessStreamFocusScope(itemId: "c-0-0")
     let (responder, range) = try selectWord(in: scope, on: stage)
     let stream = stage.stream
@@ -104,6 +102,8 @@ final class HarnessStreamFocusTests: OrbeTestCase {
   func selectWord(in scope: HarnessStreamFocusScope, on stage: HarnessSearchStage) throws
     -> (NSView, NSRange)
   {
+    placeOffscreen(stage.window)
+    stage.settle()
     let anchor = try XCTUnwrap(
       stage.views(HarnessStreamFocusScopeAnchorView.self).first { $0.scope == scope })
     let point = NSPoint(x: anchor.bounds.minX + 12, y: anchor.bounds.midY)
