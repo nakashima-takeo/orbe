@@ -1,7 +1,7 @@
 ---
 title: ジョブ
 description: ジョブとカレンダーの定義の書式・検証・条件式、登録とドライラン・書き出しと読み込み、予定による起動と起動できなかった回の補完、できごとによる起動、実行の状態・運用操作・多重起動・リソースの確保の計算、専用の git worktree での実行、コマンドとエージェントの実行、停止と回収、利用者への知らせ、会話を開く操作、実行の参照と完了待ち、定義と履歴の保存
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # ジョブ
@@ -680,11 +680,13 @@ cron 式は、`*`・数・範囲（`a-b`）・刻み（`/n`）・列挙（`,`）
 3. 定義の `env`。
 4. `ORBE_JOB_OUTPUT`・`ORBE_JOB_ARTIFACTS`・`ORBE_JOB_WORKSPACE`。
 
-`ORBE_JOB_WORKSPACE` はジョブを実行する workspace の ID。`orb` と `orbe-mcp` は、起動時に非空の `ORBE_SOCK` が指したソケットと[要求の接続先](../control/cli.md#文脈解決)が一致する場合に限り、この ID を使う。`orb job` でジョブ ID を指定する操作と `export`・`emit` では、同じ条件で `--workspace` を省略すると、この workspace が対象になる。別の Orbe に接続する場合は、接続先の `orb ws list` で ID を確認し、`--workspace <id>` を指定する。
+`ORBE_JOB_WORKSPACE` はジョブを実行する workspace の ID。`orb` と `orbe-mcp` は、起動時に非空の `ORBE_SOCK` が指したソケットと[要求の接続先](../control/cli.md#文脈解決)が一致する場合に限り、この ID を使う。
+
+`orb job` でジョブ ID を指定する操作と `export`・`emit` では、接続先が一致し、`--workspace` を省略した場合、ジョブ環境の `ORBE_TAB` が指すタブの workspace を優先する。タブから特定できなければ `ORBE_JOB_WORKSPACE` を使う。別の Orbe に接続する場合は、接続先の `orb ws list` で ID を確認し、`--workspace <id>` を指定する。
 
 両クライアントは[ジョブからの要求](../control/api.md#ジョブからの要求)に `fromJob: true` を付ける。その要求で開いたタブは、監視コマンドから開いたものも含めて[タブ行の右端](../chrome/chrome.md#ジョブのタブ)に並ぶ。
 
-`ORBE_TAB` は渡さない。ジョブはタブではないため。シェルの設定ファイルで定義した環境変数も、PATH のほかは渡らない。
+Orbe はジョブに `ORBE_TAB` を自動で設定しない。ジョブ定義の `env` では指定できる。シェルの設定ファイルで定義した環境変数は PATH のほかは渡らない。
 
 引数と環境変数の合計が、macOS の上限（1 MB）を超えるコマンドは、起動できずに失敗する。
 
