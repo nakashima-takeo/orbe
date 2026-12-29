@@ -93,6 +93,32 @@ extension HarnessEffortTests {
     }
   }
 
+  func testSwitchingKeepsTheReportedEffortUnlessTheRecommendationIsFetchedAndSelectable() throws {
+    let cases = [
+      (name: "取得済みの印が無い候補", recommended: "medium", isFetched: false),
+      (name: "接続の選択肢に無い値", recommended: "ultra", isFetched: true),
+    ]
+    for item in cases {
+      runtime.effortCatalog.recordFetched(
+        [
+          Self.large: HarnessEffortCandidates(
+            options: [HarnessEffortOption(value: item.recommended, detail: nil)],
+            recommended: item.recommended)
+        ], for: .codex, startedAt: .now)
+      if !item.isFetched { runtime.effortCatalog.markUnfetched(for: .codex) }
+      let hub = try openConversation(.codex, launcher: launcher(["--cli-effort", "xhigh"]))
+      runTurn(in: hub)
+      try select("low", in: hub)
+      requests.clear()
+
+      try switchModel(to: Self.large, in: hub)
+
+      XCTAssertTrue(requests.sent.contains("session/options"), item.name)
+      XCTAssertEqual(sentEfforts(), [], item.name)
+      XCTAssertEqual(try savedEffort(of: hub), "low", item.name)
+    }
+  }
+
   func testInterruptingTheCLISettingQueryKeepsTheReportedEffortAndCompletesTheSwitch() throws {
     let hub = try openConversation(launcher: launcher(["--options-hang"]))
     runTurn(in: hub)

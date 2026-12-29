@@ -26,7 +26,7 @@ final class HarnessEffortCatalog {
   }
 
   var recommendedEfforts: [HarnessAgentKind: [String: String]] {
-    candidates.mapValues { $0.compactMapValues(\.recommended) }
+    candidates.mapValues { $0.filter(\.value.isFetched).compactMapValues(\.recommended) }
   }
 
   func record(_ observation: HarnessEffortObservation) {
