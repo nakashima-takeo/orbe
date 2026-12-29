@@ -10,11 +10,11 @@ public func makeMetalTextSurface(
 }
 
 @MainActor
-public func makeMetalSurfaceStack(style: TextSurfaceStyle, overview: StackOverview)
-  -> (any SurfaceStack)?
-{
+public func makeMetalSurfaceStack(
+  style: TextSurfaceStyle, overview: StackOverview, pasteboard: NSPasteboard
+) -> (any SurfaceStack)? {
   guard RenderThread.device != nil else { return nil }
-  return MetalSurfaceStack(style: style, overview: overview)
+  return MetalSurfaceStack(style: style, overview: overview, pasteboard: pasteboard)
 }
 
 @MainActor

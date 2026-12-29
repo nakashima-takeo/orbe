@@ -327,7 +327,7 @@ private struct WindowDragArea: NSViewRepresentable {
     }
 
     private func handleDoubleClick() {
-      switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+      switch AppPreferences.current.string(forKey: "AppleActionOnDoubleClick") {
       case "Minimize": window?.miniaturize(nil)
       case "None": break
       default: window?.zoom(nil)

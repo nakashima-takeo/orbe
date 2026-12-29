@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """XCTest の出力から、テストごと・クラスごとの所要時間を集計し、Markdown で標準出力へ書き出す。
 
-  python3 scripts/test-timing.py <log>...
+  python3 scripts/test-timing.py [--wall-seconds <秒>] <log>...
 
-log は、`swift test` の出力か、`gh run view <run> --log` で取得した GitHub Actions のログ（各行の先頭の
-ジョブ名・ステップ名・時刻は読み飛ばす）。直列実行の XCTest が出す `Test Case … (N seconds)` の行を数えて足す。
+log は、`swift test` の出力か、複数チャンクを連結した XCTest 出力、または `gh run view <run> --log` で
+取得した GitHub Actions のログ（各行の先頭のジョブ名・ステップ名・時刻は読み飛ばす）。XCTest が出す
+`Test Case … (N seconds)` の行を数えて足す。
 
-- CI: `build-test` のテストのステップが `swift test` の出力を残し、次のステップがこのスクリプトに通して、
-  ジョブの要約とステップのログの両方へ出す。
+- CI: `build-test` のテストのステップが連結済みの出力と `wall_seconds` を残し、次のステップがこのスクリプトに
+  `--wall-seconds` 付きで通して、ジョブの要約とステップのログの両方へ出す。
 - 取得したログ: `gh run view <run> --log > run.log` で取得し、`python3 scripts/test-timing.py run.log` に通す。
   1 つ渡すと、合計、クラス別とテスト別の上位、全クラスの表を出す。
 - 複数のログの比較: 2 つ以上渡すと、クラス別の合計をログごとに並べ、最小・中央値・最大を添えた表を出す。
@@ -25,12 +26,14 @@ XCTest の合計の行（`Executed N tests, … in X (Y) seconds`）の N と X 
 集計しない。
 """
 
+import argparse
+import math
 import re
 import statistics
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Dict, List, NamedTuple, Optional
+from typing import Dict, List, NamedTuple, Optional, Sequence
 
 TOP = 20
 CASE_START = re.compile(r"Test Case '-\[(\S+)\.(\S+) (\S+)\]' started\.")
@@ -156,7 +159,7 @@ def class_ms(bundles: List[Bundle]) -> "defaultdict[str, List[int]]":
     return by
 
 
-def summary(bundles: List[Bundle]) -> List[str]:
+def summary(bundles: List[Bundle], wall_seconds: Optional[float] = None) -> List[str]:
     out = ["## テストの所要時間", ""]
     reasons = problems(bundles)
     out += reasons
@@ -172,13 +175,25 @@ def summary(bundles: List[Bundle]) -> List[str]:
         f"成功 {results['passed']}、失敗 {results['failed']}、skip {results['skipped']}）"
     )
     done = [b for b in bundles if b.executed]
-    if done:
+    if wall_seconds is not None:
+        if done:
+            executed = sum(b.executed.ms for b in done)
+            wall = sum(b.executed.wall_ms for b in done)
+            counted = sum(c.ms for b in done for c in b.cases)
+            out.append(f"- 経過時間: **{wall_seconds:.1f} 秒**（チャンク延べ実時間 {sec(wall)} 秒）")
+            out.append(
+                f"- XCTest の `Executed` の値: {sec(executed)} 秒（集計との差 {(counted - executed) / 1000:+.3f} 秒）"
+            )
+        else:
+            out.append(f"- 経過時間: **{wall_seconds:.1f} 秒**")
+    elif done:
         executed = sum(b.executed.ms for b in done)
         wall = sum(b.executed.wall_ms for b in done)
         counted = sum(c.ms for b in done for c in b.cases)
+        wall_label = "チャンク延べ実時間" if len(bundles) > 1 else "実時間"
         out.append(
             f"- XCTest の `Executed` の値: {sec(executed)} 秒（集計との差 {(counted - executed) / 1000:+.3f} 秒。"
-            f"実時間 {sec(wall)} 秒）"
+            f"{wall_label} {sec(wall)} 秒）"
         )
 
     classes = sorted(class_ms(bundles).items(), key=lambda kv: (-sum(kv[1]), kv[0]))
@@ -233,13 +248,38 @@ def comparison(paths: List[str], parsed: List[List[Bundle]]) -> List[str]:
     return out
 
 
-def main() -> int:
-    paths = sys.argv[1:]
-    if not paths:
+def parse_args(argv: Sequence[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="XCTest の出力から所要時間を集計し、Markdown で出力します。"
+    )
+    parser.add_argument(
+        "--wall-seconds",
+        type=float,
+        default=None,
+        help="並列実行全体の実経過時間（秒）。単一ログ集計時に指定します。",
+    )
+    parser.add_argument("logs", nargs="+", help="集計対象の XCTest ログファイル")
+    args = parser.parse_args(argv)
+    if args.wall_seconds is not None:
+        if math.isnan(args.wall_seconds) or math.isinf(args.wall_seconds) or args.wall_seconds < 0:
+            parser.error("--wall-seconds は 0 以上の有限な数値で指定してください")
+        if len(args.logs) > 1:
+            parser.error("--wall-seconds は単一ログ集計時のみ指定できます")
+    return args
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    raw_argv = sys.argv[1:] if argv is None else list(argv)
+    if not raw_argv:
         print(__doc__, file=sys.stderr)
         return 2
-    parsed = [parse(p) for p in paths]
-    out = summary(parsed[0]) if len(paths) == 1 else comparison(paths, parsed)
+    args = parse_args(raw_argv)
+    parsed = [parse(p) for p in args.logs]
+    out = (
+        summary(parsed[0], wall_seconds=args.wall_seconds)
+        if len(args.logs) == 1
+        else comparison(args.logs, parsed)
+    )
     print("\n".join(out))
     return 1 if any(problems(bundles) for bundles in parsed) else 0
 

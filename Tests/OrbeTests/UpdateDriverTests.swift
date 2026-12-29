@@ -213,23 +213,37 @@ final class UpdateDriverTests: OrbeTestCase {
   }
 
   func testLastCheckStaysEmptyWhenUpdaterDoesNotStart() {
-    let defaults = UserDefaults.standard
-    let saved = defaults.object(forKey: "SULastCheckTime")
-    defaults.set(Date(timeIntervalSince1970: 1000), forKey: "SULastCheckTime")
-    defer {
-      if let saved {
-        defaults.set(saved, forKey: "SULastCheckTime")
-      } else {
-        defaults.removeObject(forKey: "SULastCheckTime")
-      }
-    }
-
-    XCTAssertNotNil(dummyUpdater().lastUpdateCheckDate, "Sparkle はこの永続値を最終確認時刻として読む")
-
-    let service = UpdaterService()
+    let backend = FakeUpdateBackend(lastUpdateCheckDate: Date(timeIntervalSince1970: 1000))
+    let service = UpdaterService(makeBackend: { _, _ in backend })
     service.startIfPermitted()
+    service.checkForUpdates()
 
+    XCTAssertEqual(backend.startCount, 0)
+    XCTAssertEqual(backend.checkForUpdatesCount, 0)
     XCTAssertEqual(service.state.checkAvailability, .unavailable)
     XCTAssertNil(service.state.lastCheck, "走っていない確認の記録をモデルが持たない")
+  }
+
+  func testToggleChangesPersistToInjectedPreferencesAndBackend() {
+    let preferences = InMemoryPreferences()
+    preferences.set(false, forKey: "OrbeUpdateAutoDownload")
+    let backend = FakeUpdateBackend(automaticallyChecksForUpdates: false)
+
+    let service = UpdaterService(preferences: preferences, makeBackend: { _, _ in backend })
+
+    XCTAssertFalse(service.state.autoCheck)
+    XCTAssertFalse(service.state.autoDownload)
+    XCTAssertTrue(service.state.autoInstallOnQuit)
+    XCTAssertFalse(backend.automaticallyDownloadsUpdates)
+
+    service.state.autoCheck = true
+    service.state.autoDownload = true
+    XCTAssertTrue(backend.automaticallyChecksForUpdates)
+    XCTAssertEqual(preferences.bool(forKey: "OrbeUpdateAutoDownload"), true)
+    XCTAssertTrue(backend.automaticallyDownloadsUpdates)
+
+    service.state.autoInstallOnQuit = false
+    XCTAssertEqual(preferences.bool(forKey: "OrbeUpdateAutoInstallOnQuit"), false)
+    XCTAssertFalse(backend.automaticallyDownloadsUpdates)
   }
 }

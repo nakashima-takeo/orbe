@@ -281,7 +281,8 @@ extension DiffRowsTests {
     let right = try layeredSurface(
       work, sideRows.right, presentation: DiffStyle.layeredSideRight,
       bands: DiffStepBand.plain, absent: false)
-    let stack = MetalSurfaceStack(style: EditorStyle.make(), overview: .thumbs)
+    let stack = MetalSurfaceStack(
+      style: EditorStyle.make(), overview: .thumbs, pasteboard: AppPasteboard.current)
     stack.viewStateDidChange(
       size: CGSize(width: narrow.width * 2 + 1, height: narrow.height), scale: 2,
       space: FrameMaterial.defaultSpace, visible: false)

@@ -284,7 +284,6 @@ extension EditorDiffStageTests {
     file: StaticString = #filePath, line: UInt = #line
   ) throws -> NSMenu {
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack, file: file, line: line)
-    stack.place.view.pasteboard = AppPasteboard.current
     list.prepareToShow()
     stack.place.flush()
     let key = try XCTUnwrap(list.files.first { $0.path == path }, file: file, line: line)
