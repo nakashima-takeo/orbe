@@ -124,6 +124,7 @@ final class HostTerminalReadingTests: OrbeTestCase {
       }, "上限の時間で起動失敗になる: \(terminal.status)")
 
     XCTAssertGreaterThan(refused, 1, "番号が空くのを待たずに失敗している")
+    pumpMain(until: { host.terminals.allSatisfy(\.isClosed) }, "断られた接続を閉じる")
     XCTAssertEqual(terminals.hostState, .connected)
   }
 
