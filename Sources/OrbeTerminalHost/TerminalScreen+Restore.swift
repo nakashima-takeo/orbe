@@ -73,6 +73,12 @@ extension TerminalScreen {
     guard result == GHOSTTY_SUCCESS else { throw Failure(result: result) }
   }
 
+  // 記録の上限を超える制御シーケンスの途中では、画面を書き出せない。
+  var isEncodable: Bool {
+    var size = 0
+    return ghostty_terminal_continuation_buf(terminal, nil, 0, &size) != GHOSTTY_INVALID_VALUE
+  }
+
   func encoded(as encoding: ScreenEncoding) -> [UInt8]? {
     switch encoding {
     case .snapshot: snapshot

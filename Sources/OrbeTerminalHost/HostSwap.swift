@@ -51,8 +51,14 @@ struct HostSwap {
     let deadline = DispatchTime.now() + Self.stopLimit
     let isSameGhostty =
       trial.ghosttyCommit != nil && trial.ghosttyCommit == TerminalConnection.ghosttyCommit
-    var stopped = try Self.stop(terminals, as: isSameGhostty ? .snapshot : .vt, until: deadline)
-    defer { stopped.forEach { $0.terminal.resume() } }
+    let encoding: ScreenEncoding = isSameGhostty ? .snapshot : .vt
+    let suspended = try Self.stop(terminals, until: deadline)
+    defer { suspended.forEach { $0.terminal.resume() } }
+    var stopped = try suspended.concurrentMap { id, terminal in
+      Result { () throws(HostedTerminal.ScreenUnavailable) in
+        StoppedTerminal(terminal: terminal, handover: try terminal.handover(id, as: encoding))
+      }
+    }.map { try $0.get() }
     while .now() < deadline {
       let handover = Handover(
         lock: server.instance.lock.fd, listener: server.instance.listener,
@@ -78,32 +84,24 @@ struct HostSwap {
     throw Failure.readingTimedOut
   }
 
+  // 画面の書き出しは重いので、全端末が書き出せる状態で止まってから行う。
   private static func stop(
-    _ terminals: [TerminalID: HostedTerminal], as encoding: ScreenEncoding,
-    until deadline: DispatchTime
-  ) throws -> [StoppedTerminal] {
+    _ terminals: [TerminalID: HostedTerminal], until deadline: DispatchTime
+  ) throws -> [(id: TerminalID, terminal: HostedTerminal.Suspended)] {
     while true {
       let stopped = terminals.map(\.self).concurrentMap { id, terminal in
-        let suspended = terminal.suspend(until: deadline)
-        return (
-          suspended,
-          Result { () throws(HostedTerminal.ScreenUnavailable) in
-            try suspended?.handover(id, as: encoding)
-          }
-        )
+        (id: id, terminal: terminal.suspend(until: deadline))
       }
-      do {
-        return try stopped.map { terminal, handover in
-          guard let terminal else { throw Failure("a terminal does not stop") }
-          return StoppedTerminal(terminal: terminal, handover: try handover.get())
-        }
-      } catch {
-        stopped.forEach { $0.0?.resume() }
-        guard .now() < deadline else {
-          throw error as? Failure ?? Failure("a terminal stays in a long sequence")
-        }
-        usleep(retryInterval)
+      if stopped.allSatisfy({ $0.terminal?.isReadyToHandOver == true }) {
+        return stopped.compactMap { id, terminal in terminal.map { (id, $0) } }
       }
+      stopped.forEach { $0.terminal?.resume() }
+      guard .now() < deadline else {
+        throw Failure(
+          stopped.contains { $0.terminal == nil }
+            ? "a terminal does not stop" : "a terminal stays in a long sequence")
+      }
+      usleep(retryInterval)
     }
   }
 

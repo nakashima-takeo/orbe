@@ -346,6 +346,10 @@ extension HostedTerminal {
   struct Suspended: Sendable {
     fileprivate let terminal: HostedTerminal
 
+    var isReadyToHandOver: Bool {
+      terminal.process.runningShell == nil || terminal.screen.isEncodable
+    }
+
     func handover(
       _ id: TerminalID, as encoding: ScreenEncoding?
     ) throws(ScreenUnavailable) -> TerminalHandover? {
