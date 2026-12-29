@@ -65,7 +65,12 @@ struct HostSwapFault {
     $report->autoflush;
     exit 1 if $fault eq "handover";
     if ($fault eq "orphan") {
-      if (!fork) { for (1..1200) { sleep 0.1 if !-e "$running/gate" } }
+      if (!fork) {
+        for (1..1200) {
+          last if -e "$running/gate" || !-d $running;
+          sleep 0.1;
+        }
+      }
       exit 1;
     }
     if ($fault eq "unknown") {
