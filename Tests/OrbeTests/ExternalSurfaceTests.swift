@@ -25,6 +25,46 @@ final class ExternalSurfaceTests: OrbeTestCase {
     pumpMain(until: { surface.written == bracketed }, "届いた入力: \(surface.written.debugDescription)")
   }
 
+  func testADragAcrossARestoredScreenSelectsNothingAndTheNextOneSelectsTheNewText() throws {
+    try useUserConfig("copy-on-select = false\nwindow-padding-x = 0\nwindow-padding-y = 0\n")
+    let surface = try ExternalSurface()
+    let owner = try PtyOwnerTerminal(
+      columns: surface.size.columns, rows: surface.size.rows)
+    surface.process("before")
+    owner.process("after!")
+    surface.pressMouse(atColumn: 0)
+    surface.moveMouse(toEndOfColumn: 3)
+    XCTAssertEqual(surface.selectedText(), "befo", "前提: 選択の途中")
+
+    XCTAssertTrue(surface.restore(try owner.snapshot()))
+    surface.moveMouse(toEndOfColumn: 4)
+
+    XCTAssertNil(surface.selectedText(), "前の画面で押した位置から、読み込んだ画面を選択している")
+    surface.releaseMouse()
+    surface.process(" more")
+    XCTAssertEqual(surface.screenText(), "after! more")
+    surface.pressMouse(atColumn: 2)
+    surface.moveMouse(toEndOfColumn: 5)
+    XCTAssertEqual(surface.selectedText(), "ter!")
+  }
+
+  func testAButtonPressedBeforeTheScreenIsRestoredIsReportedWhenItIsReleased() throws {
+    try useUserConfig("window-padding-x = 0\nwindow-padding-y = 0\n")
+    let surface = try ExternalSurface()
+    let owner = try PtyOwnerTerminal(
+      columns: surface.size.columns, rows: surface.size.rows)
+    let reportsButtons = "\u{1b}[?1000h\u{1b}[?1006h"
+    for process in [owner.process, surface.process] { process(reportsButtons) }
+    surface.pressMouse(atColumn: 0)
+
+    XCTAssertTrue(surface.restore(try owner.snapshot()))
+    surface.moveMouse(toEndOfColumn: 2)
+    surface.releaseMouse()
+
+    let reports = "\u{1b}[<0;1;1M\u{1b}[<0;3;1m"
+    pumpMain(until: { surface.written == reports }, "届いた報告: \(surface.written.debugDescription)")
+  }
+
   func testEachRequestInTheOutputIsAnsweredByOneSideOnly() throws {
     let surface = try ExternalSurface()
     let owner = try PtyOwnerTerminal(
@@ -201,6 +241,32 @@ private final class ExternalSurface {
   }
 
   func screenText() -> String? { ghosttyText(of: surface, in: GHOSTTY_POINT_SCREEN) }
+
+  func selectedText() -> String? {
+    var selected = ghostty_text_s()
+    guard ghostty_surface_read_selection(surface, &selected) else { return nil }
+    defer { ghostty_surface_free_text(surface, &selected) }
+    return String(cString: selected.text)
+  }
+
+  func pressMouse(atColumn column: Int) {
+    moveMouse(to: Double(column) + 0.1)
+    _ = ghostty_surface_mouse_button(
+      surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, GHOSTTY_MODS_NONE)
+  }
+
+  func moveMouse(toEndOfColumn column: Int) { moveMouse(to: Double(column) + 0.9) }
+
+  func releaseMouse() {
+    _ = ghostty_surface_mouse_button(
+      surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, GHOSTTY_MODS_NONE)
+  }
+
+  private func moveMouse(to columns: Double) {
+    ghostty_surface_mouse_pos(
+      surface, columns * Double(size.cell_width_px), Double(size.cell_height_px) / 2,
+      GHOSTTY_MODS_NONE)
+  }
 
   @discardableResult
   private func handOver(
