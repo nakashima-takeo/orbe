@@ -128,12 +128,28 @@ extension WindowControllerTerminalReplacementTests {
 
   func testNoTabIsOpenedWhileTerminalsCannotStart() throws {
     let wc = try restore(tabCounts: [1])
+    _ = try wc.controlConfigSet(
+      key: "agent-command-claude", value: "custom-claude", scope: "global", workspaceId: nil
+    ).get()
     tabTerminals.isUnavailable = true
 
-    let result = wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil, openedByJob: false)
+    let results = [
+      "spawn": wc.controlSpawn(workspaceId: nil, cwd: nil, command: nil, openedByJob: false),
+      "spawn_agent": wc.controlSpawnAgent(
+        command: "claude", workspaceId: nil, cwd: nil, prompt: nil, openedByJob: false
+      ).map(\.tabId),
+      "resume_agent": wc.controlResumeAgent(
+        command: "claude", sessionId: "s-1", workspaceId: nil, cwd: nil, openedByJob: false
+      ).map(\.tabId),
+    ]
 
-    guard case .failure(let refusal) = result else { return XCTFail("\(result)") }
-    XCTAssertEqual(refusal.code, -32000)
+    for (method, result) in results {
+      guard case .failure(let refusal) = result else {
+        XCTFail("\(method): \(result)")
+        continue
+      }
+      XCTAssertEqual(refusal.code, -32000, method)
+    }
     XCTAssertEqual(wc.current.tabs.count, 1)
   }
 
