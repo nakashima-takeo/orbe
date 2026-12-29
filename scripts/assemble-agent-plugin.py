@@ -188,7 +188,14 @@ def install_package(package: Path, output: Path) -> None:
                 f"{error}\n既存の出力を復元できませんでした。{restore_error}\n退避先は {backup} です。"
             ) from restore_error
         raise
-    shutil.rmtree(backup)
+
+    try:
+        shutil.rmtree(backup)
+    except OSError as cleanup_error:
+        print(
+            f"新しい出力を配置しましたが、退避先を削除できませんでした。\n{cleanup_error}\n退避先は {backup} です。",
+            file=sys.stderr,
+        )
 
 
 def assemble(source: Path, output: Path, channel: str) -> None:

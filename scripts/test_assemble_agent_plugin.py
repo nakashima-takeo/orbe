@@ -355,6 +355,28 @@ class AssembleAgentPluginTests(unittest.TestCase):
         self.assertIn("復元失敗", error)
         self.assertEqual(snapshot(backup), before)
 
+    def test_failed_backup_cleanup_warns_after_successful_install(self) -> None:
+        self.create_existing_output()
+        before = snapshot(self.output)
+        backup_pattern = ".agent-plugin-backup-*"
+        rmtree = shutil.rmtree
+
+        def fail_backup_cleanup(path, *args, **kwargs) -> None:
+            if Path(path).match(backup_pattern):
+                raise OSError("削除権限がありません。")
+            rmtree(path, *args, **kwargs)
+
+        with mock.patch.object(shutil, "rmtree", fail_backup_cleanup):
+            warning = self.assemble(SOURCE, self.output)
+
+        self.assert_manifests(self.output, "orbe-agent-dev")
+        self.assertFalse((self.output / "keep").exists())
+        (backup,) = self.root.glob(backup_pattern)
+        self.assertEqual(snapshot(backup), before)
+        self.assertIn("新しい出力を配置しました", warning)
+        self.assertIn("削除権限がありません。", warning)
+        self.assertIn(str(backup.resolve()), warning)
+
     def test_output_path_through_itself_preserves_existing_output_and_modes(self) -> None:
         self.create_existing_output()
         (self.output / "folder").mkdir()
