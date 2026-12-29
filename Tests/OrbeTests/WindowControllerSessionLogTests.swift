@@ -5,13 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 実 `WindowController` 越しに `agent-sessions.jsonl` へ何が書かれるかを固定する。
-///
-/// 壊れると何が起きるか: 行に workspace 名・rootPath・cwd が載らなければ `restore_sessions` と
-/// ⇧⌘T が復元先を失う。closed にタブのタイトルが載らなければ人が ⇧⌘T の行を見分けられない。
-/// 起動時の剪定が動かなければログが際限なく育つ。
-///
-/// 重要: 実 NSWindow に SurfaceView を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 final class WindowControllerSessionLogTests: OrbeTestCase {
   private func restore(_ workspaces: [WorkspaceState], activeWorkspace: Int = 0) throws
     -> WindowController
@@ -33,17 +26,17 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
     try SessionLogReader.read(XCTUnwrap(AgentSessionLog.fileURL)).events
   }
 
-  private func opened(_ sessionId: String, secondsAgo: TimeInterval) -> SessionEvent {
+  private func opened(_ sessionId: String, secondsAgo: TimeInterval) throws -> SessionEvent {
     SessionEvent(
       ts: Date().addingTimeInterval(-secondsAgo), kind: .opened,
       workspace: .init(name: "w", rootPath: "/tmp"), cwd: "/tmp",
-      agent: .init(command: "claude", sessionId: sessionId))
+      agent: try XCTUnwrap(SessionEvent.Agent(command: "claude", sessionId: sessionId)))
   }
 
   func testReportAndGestureCloseWriteOpenedThenClosedWithWorkspaceAndCwd() throws {
-    let wc = try restore([plain("main", rootPath: "/tmp/root")])
+    let wc = try restore([plain("main", rootPath: "/tmp/root", tabs: 2)])
     let tab = try XCTUnwrap(wc.current.tabs.first)
-    tab.surface.currentPwd = "/tmp/root/src"
+    tab.surface!.currentPwd = "/tmp/root/src"
 
     wc.controlReportAgent(
       tab: tab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
@@ -62,27 +55,22 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
       events.map(\.workspace),
       Array(repeating: .init(name: "main", rootPath: "/tmp/root"), count: 2))
     XCTAssertEqual(events.map(\.cwd), ["/tmp/root/src", "/tmp/root/src"])
-    XCTAssertEqual(
-      events.map(\.agent), Array(repeating: .init(command: "claude", sessionId: "s-1"), count: 2))
+    let expectedAgent = try XCTUnwrap(SessionEvent.Agent(command: "claude", sessionId: "s-1"))
+    XCTAssertEqual(events.map(\.agent), [expectedAgent, expectedAgent])
     XCTAssertEqual(wc.sessionLog.events, events, "メモリとファイルは同じものを見る")
-  }
 
-  func testClosedCarriesTheExplicitTitleWhenTheTabHasOne() throws {
-    let wc = try restore([plain("main", rootPath: "/tmp/root")])
-    let tab = try XCTUnwrap(wc.current.tabs.first)
-    tab.explicitTitle = "release notes"
+    let named = try XCTUnwrap(wc.current.tabs.first)
+    named.explicitTitle = "release notes"
     wc.controlReportAgent(
-      tab: tab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
-
-    wc.closeTab(tab, origin: .gesture)
-
-    XCTAssertEqual(try fileEvents().last?.closeTitle, "release notes", "タブバーに出ていた語がそのまま載る")
+      tab: named, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-2"))
+    wc.closeTab(named, origin: .gesture)
+    XCTAssertEqual(try fileEvents().last?.closeTitle, "release notes", "人が付けた名前はそのまま載る")
   }
 
   func testRemoveWorkspaceViaControlClosesAsControlAPI() throws {
     let wc = try restore([plain("main"), plain("doomed")])
     let tab = try XCTUnwrap(wc.workspaces[1].tabs.first)
-    tab.applyReport(AgentHookReport(agent: "codex", state: "idle", sessionId: "c-1"))
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "codex", state: "idle", sessionId: "c-1"))
     let doomedId = wc.workspaces[1].id
 
     guard case .success = wc.controlRemoveWorkspace(workspaceId: doomedId) else {
@@ -122,7 +110,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
       ], activeWorkspace: 1)
     XCTAssertEqual(try fileEvents(), [], "復元では書かない（休眠チケットを足すだけ）")
 
-    wc.switchWorkspace(to: 0)  // 起床: 先頭は同期 mount・2 枚目は次 tick の分割 mount
+    wc.switchWorkspace(to: 0)
     XCTAssertEqual(wc.sessionLog.lastEvent(sessionId: "d-1")?.kind, .opened, "resume が解けたら opened")
     nextTurn()
     XCTAssertEqual(
@@ -133,7 +121,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
   func testDeletingAWorkspaceFromThePaletteClosesAsGesture() throws {
     let wc = try restore([plain("main"), plain("doomed")])
     let tab = try XCTUnwrap(wc.workspaces[1].tabs.first)
-    tab.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "g-1"))
+    tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "g-1"))
 
     wc.showWorkspacePalette()
     try XCTUnwrap(wc.model.workspacePalette).onClose?(1)
@@ -162,13 +150,13 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
       wc.sessionLog.events.map(\.closeOrigin), [nil, .gesture], "メモリの記録は続く")
     wc.showClosedAgentsPalette()
     XCTAssertEqual(
-      wc.model.closedAgentsPalette?.items.map(\.sessionId), ["s-1"], "⇧⌘T はメモリから出せる")
+      wc.model.closedAgentsPalette?.items.map(\.anchorKey), ["terminal:s-1"], "⇧⌘T はメモリから出せる")
   }
 
   func testInitPrunesOldRowsAndRewritesAtomically() throws {
     let url = try XCTUnwrap(AgentSessionLog.fileURL)
-    let old = opened("old", secondsAgo: 40 * 86400)
-    let recent = opened("recent", secondsAgo: 60)
+    let old = try opened("old", secondsAgo: 40 * 86400)
+    let recent = try opened("recent", secondsAgo: 60)
     try SessionLogWriter.append(old, to: url)
     try SessionLogWriter.append(recent, to: url)
     try FileManager.default.setAttributes(
@@ -193,7 +181,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
 
   func testInitWithoutChangesDoesNotRewrite() throws {
     let url = try XCTUnwrap(AgentSessionLog.fileURL)
-    let recent = opened("recent", secondsAgo: 60)
+    let recent = try opened("recent", secondsAgo: 60)
     try SessionLogWriter.append(recent, to: url)
     try FileManager.default.setAttributes(
       [.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: url.path)
@@ -207,17 +195,13 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
     XCTAssertEqual(before, after, "落ちるものが無ければ書き直さない")
   }
 
-  /// 書き直しに失敗しても、そのプロセスは剪定結果をメモリに持つ。逆だと state dir が書けないあいだ
-  /// ⇧⌘T が空・`restore_sessions` が全 id に unknown になる一方、`session log` には全行が見える。
   func testInitKeepsPrunedEventsInMemoryWhenRewriteFails() throws {
     let url = try XCTUnwrap(AgentSessionLog.fileURL)
-    let old = opened("old", secondsAgo: 40 * 86400)
-    let recent = opened("recent", secondsAgo: 60)
+    let old = try opened("old", secondsAgo: 40 * 86400)
+    let recent = try opened("recent", secondsAgo: 60)
     try SessionLogWriter.append(old, to: url)
     try SessionLogWriter.append(recent, to: url)
 
-    // 0555 は read を通し、同ディレクトリへの一時ファイル作成（rewrite）だけを EACCES で落とす。
-    // root で走ると権限が効かないので、プローブして効かない環境は skip する。
     let dir = url.deletingLastPathComponent()
     let fm = FileManager.default
     try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)

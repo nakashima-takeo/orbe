@@ -1,0 +1,141 @@
+import Foundation
+import OrbeJobCore
+
+struct RunRow {
+  let id: UUID
+  let job: JobKey
+  let caller: StepAddress?
+  let status: JobRunStatus
+  let stage: String
+  let waitingSince: Date?
+  let cancelRequested: Bool
+  let reason: String?
+  let triggerID: String
+  let triggerKind: String
+  let payload: String?
+  let params: String
+  let definition: String
+  let directory: String?
+  let isCarriedOver: Bool
+
+  func run(
+    definition: JobDefinition, steps: [StepRow], artifacts: String
+  ) throws(UnreadableContent) -> JobRun {
+    guard let kind = TriggerKind(rawValue: triggerKind),
+      let stage = JobRun.Stage(name: stage, waitingSince: waitingSince)
+    else { throw UnreadableContent(reason: "unknown trigger kind or stage") }
+    var restored: [String: StepRun] = [:]
+    for step in steps { restored[step.id] = try step.run() }
+    let inputs = JobValues(
+      params: try JobDatabase.decode(params: params), triggerID: triggerID, triggerKind: kind,
+      payload: try payload.map(JSONValue.init(text:)), artifacts: artifacts)
+    return JobRun(
+      id: id, workspace: job.workspace, definition: definition, caller: caller, inputs: inputs,
+      stage: stage, steps: restored, cancelRequested: cancelRequested, reason: reason,
+      directory: directory, isCarriedOver: isCarriedOver)
+  }
+}
+
+struct StepRow {
+  let id: String
+  let state: String
+  let queuedSince: Date?
+  let outcome: String?
+  let mark: String?
+  let isForced: Bool
+  let reason: String?
+  let calledRun: UUID?
+  let exitCode: Int?
+  let output: String?
+  let json: String?
+  let conversation: UUID?
+
+  func run() throws(UnreadableContent) -> StepRun {
+    var result: JobValues.StepResult?
+    if let status = outcome.flatMap(StepOutcome.init(rawValue:)) {
+      result = .init(
+        status: status, exitCode: exitCode, output: output,
+        json: try json.map(JSONValue.init(text:)), conversation: conversation)
+    }
+    guard
+      let state = StepRun.State(
+        StepRunColumns(name: state, queuedSince: queuedSince, result: result))
+    else { throw UnreadableContent(reason: "unknown state of step \"\(id)\"") }
+    return StepRun(
+      state: state, mark: mark.flatMap(StepRun.Mark.init(rawValue:)), reason: reason,
+      isForced: isForced, calledRun: calledRun)
+  }
+}
+
+struct StepRunColumns {
+  let name: String
+  var queuedSince: Date?
+  var result: JobValues.StepResult?
+}
+
+extension StepRunColumns {
+  init(_ state: StepRun.State) {
+    switch state {
+    case .planned: self.init(name: "planned")
+    case .queued(let since): self.init(name: "queued", queuedSince: since)
+    case .running: self.init(name: "running")
+    case .waitingInput: self.init(name: "waitingInput")
+    case .ended(let result): self.init(name: "ended", result: result)
+    case .cancelled(let result): self.init(name: "cancelled", result: result)
+    }
+  }
+}
+
+extension StepRun.State {
+  fileprivate init?(_ columns: StepRunColumns) {
+    switch (columns.name, columns.result) {
+    case ("planned", _): self = .planned
+    case ("queued", _): self = .queued(since: columns.queuedSince)
+    case ("running", _): self = .running
+    case ("waitingInput", _): self = .waitingInput
+    case ("ended", let result?): self = .ended(result)
+    case ("cancelled", let result): self = .cancelled(result)
+    default: return nil
+    }
+  }
+}
+
+extension JobRun.Stage {
+  var name: String {
+    switch self {
+    case .waiting: "waiting"
+    case .begun: "begun"
+    case .dismissed: "dismissed"
+    case .expired: "expired"
+    }
+  }
+
+  fileprivate init?(name: String, waitingSince: Date?) {
+    switch name {
+    case "waiting": self = .waiting(since: waitingSince)
+    case "begun": self = .begun
+    case "dismissed": self = .dismissed
+    case "expired": self = .expired
+    default: return nil
+    }
+  }
+}
+
+extension JSONValue {
+  init(text: String) throws(UnreadableContent) { try self.init(text: text, outerNest: 0) }
+
+  init(text: String, outerNest: Int) throws(UnreadableContent) {
+    do { self = try JSONValue(json: Data(text.utf8), outerNest: outerNest) } catch {
+      throw UnreadableContent(reason: error.reason)
+    }
+  }
+}
+
+extension JobDatabase {
+  static func decode(params: String) throws(UnreadableContent) -> [String: JSONValue] {
+    guard case .object(let values) = try JSONValue(text: params, outerNest: 1) else {
+      throw UnreadableContent(reason: "params are not an object")
+    }
+    return values
+  }
+}

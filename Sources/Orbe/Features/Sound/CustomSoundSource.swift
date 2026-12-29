@@ -1,35 +1,51 @@
 import Foundation
+import OrbeSound
 
-/// 取り込み済みのカスタム音源を指す設定値。`sounds/` 配下の実体と、それを人に見せるための
-/// メタデータを 1 組で持つ。
-///
-/// 3 つの値は**取り込みという単一の書き込み点で同時に書かれ、以後ファイルは書き換わらない**ので
-/// 互いにドリフトしない（差し替えは新しい名前で書いて値ごと置き換える）。map の生読みを各所に
-/// 散らさず、parse をこの `init?` 1 箇所に閉じることで「不正な map ＝未設定」という規則も 1 つになる。
 struct CustomSoundSource: Equatable {
-  /// `sounds/` 配下の相対名（取り込みごとの一意名）。ディレクトリを跨ぐ名前は受けない。
   let file: String
-  /// 元ファイル名（表示用）。
   let name: String
-  /// 取り込み後の実長（秒）。試聴 EQ の点灯時間が読む。
   let duration: Double
 
-  /// duration はミリ秒へ丸めて持つ——ディスク表現（小数 3 桁）と往復しても値が変わらないため。
   init(file: String, name: String, duration: Double) {
     self.file = file
     self.name = name
     self.duration = (duration * 1000).rounded() / 1000
   }
+
+  static func sanitizedDisplayName(_ raw: String, fallback file: String) -> String {
+    if SettingDomain.isNonEmptySingleLine(raw) { return raw }
+    let sanitized = TextSanitizer.sanitizeTitle(raw)
+    return SettingDomain.isNonEmptySingleLine(sanitized) ? sanitized : file
+  }
 }
 
 extension CustomSoundSource: SettingConvertible {
+  static let jsonKeys = ["file", "name", "duration"]
+  static let jsonKeySet = Set(jsonKeys)
+
   init?(settingValue: SettingValue) {
+    self.init(settingValue: settingValue) { map, file in
+      let name = map["name"] ?? file
+      return SettingDomain.isNonEmptySingleLine(name) ? name : nil
+    }
+  }
+
+  init?(decodingSettingValue settingValue: SettingValue) {
+    self.init(settingValue: settingValue) { map, file in
+      map["name"].map { Self.sanitizedDisplayName($0, fallback: file) } ?? file
+    }
+  }
+
+  private init?(
+    settingValue: SettingValue, displayName: ([String: String], String) -> String?
+  ) {
     guard case .stringMap(let map) = settingValue,
-      let file = map["file"], !file.isEmpty, !file.contains("/"), file != "..",
-      let duration = map["duration"].flatMap(Double.init), duration > 0, duration.isFinite
+      let file = map["file"], CustomSoundStore.isValidFileName(file),
+      let rawDuration = map["duration"].flatMap(Double.init), rawDuration.isFinite,
+      let name = displayName(map, file)
     else { return nil }
-    // name の欠落だけは未設定にしない——鳴らせる実体はあるので、表示名をファイル名で代替する。
-    self.init(file: file, name: map["name"] ?? file, duration: duration)
+    self.init(file: file, name: name, duration: rawDuration)
+    guard duration.isFinite, duration > 0, duration <= SoundImport.maxDuration else { return nil }
   }
 
   var settingValue: SettingValue {

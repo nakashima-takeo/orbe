@@ -1,47 +1,52 @@
 import Foundation
 
-/// GUI コードエディタの解決と起動。⌘⇧E（cwd をフォルダとして開く）と OSC 8 リンク（テキストファイルを
-/// 開く）が同じ解決を共有し、それぞれ別のエディタに落ちない。
-/// エディタは「$VISUAL → $EDITOR（GUI のみ）→ PATH 検索」で決め、`ShellPATH` の PATH
-/// で実行ファイルを解決する（GUI アプリの貧弱な PATH ではユーザー導入の `code` 等が見えない）。
-enum EditorLauncher {
-  /// PATH 検索の対象。先頭ヒットを採る。`$EDITOR` が GUI かの判定にも使う。
+final class EditorLauncher {
+  nonisolated(unsafe) static var shared = EditorLauncher(resolve: resolveUncached, open: launch)
+
   private static let guiEditors = ["code", "cursor", "windsurf", "zed", "subl"]
 
-  /// 見つかったエディタの絶対パス。**見つからなかったことは覚えない**——起動直後のまだ痩せた PATH で
-  /// 一度外した結果を焼くと、PATH が整った後も「エディタ未検出」のままになる。
-  private static var cached: String?
+  private let resolver: () -> String?
+  private let opener: (String, String) -> Void
+  private var cached: String?
 
-  /// 起動すべきエディタの絶対パス。見つからなければ nil。
-  static func resolve() -> String? {
+  init(resolve: @escaping () -> String?, open: @escaping (String, String) -> Void) {
+    resolver = resolve
+    opener = open
+  }
+
+  static func resolve() -> String? { shared.resolve() }
+
+  static func open(_ path: String, editor: String) { shared.open(path, editor: editor) }
+
+  func resolve() -> String? {
     if let cached { return cached }
-    let result = resolveUncached()
+    let result = resolver()
     cached = result
     return result
+  }
+
+  func open(_ path: String, editor: String) {
+    opener(path, editor)
   }
 
   private static func resolveUncached() -> String? {
     let path = ShellPATH.shared.value()
     let env = ProcessInfo.processInfo.environment
 
-    // $VISUAL → $EDITOR の順。CLI エディタ（vim 等）は採らず PATH 検索へ落とす。
     for key in ["VISUAL", "EDITOR"] {
       guard let raw = env[key]?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { continue }
-      // `code --wait` のような引数付きも先頭語で判定する。
       let command = raw.split(separator: " ").first.map(String.init) ?? raw
       let name = (command as NSString).lastPathComponent
       guard guiEditors.contains(name) else { continue }
       if let resolved = locate(command, in: path) { return resolved }
     }
 
-    // PATH 検索で GUI エディタの先頭ヒット。
     for name in guiEditors {
       if let resolved = locate(name, in: path) { return resolved }
     }
     return nil
   }
 
-  /// 実行ファイルを解決する。絶対パスならそのまま検証し、コマンド名なら PATH 各要素から探す。
   private static func locate(_ command: String, in path: String) -> String? {
     let fm = FileManager.default
     if command.hasPrefix("/") {
@@ -54,10 +59,7 @@ enum EditorLauncher {
     return nil
   }
 
-  /// `editor <path>` をバックグラウンド起動する（Orbe をブロックしない）。path はフォルダでもファイルでも同じ。
-  /// PATH は起動のたび `ShellPATH` から取る（解決時点の値を焼くと、まだ痩せていた PATH を
-  /// そのセッションの全エディタ起動へ引き継いでしまう）。
-  static func open(_ path: String, editor: String) {
+  private static func launch(_ path: String, editor: String) {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: editor)
     process.arguments = [path]

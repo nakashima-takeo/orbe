@@ -5,20 +5,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/build/Orbe.app"
 
-# --- チャネル: 唯一の入力を一度だけ解決し、identity・Swift 定義・アイコン・エージェントプラグイン名を
-# 全てここから導出する ---
-# 既定は dev（build-app.sh 直叩き・素の swift build）。release-app.sh だけが ORBE_CHANNEL=release を立てる。
-# dev は本番と別 identity の「Orbe Dev」として共存し、bundle id 由来の state dir・control.sock・
-# UserDefaults が自動で分かれる。成果物パスは build/Orbe.app 固定（見分けはインストール先の
-# ファイル名と CFBundleName が担うため、ここを改名しても寄与しない）。
-# release の値は app/Info.plist（identity）と app/agent-plugin（プラグイン名）がそのまま持つ（＝SSOT）。
-# ここで導出するのは dev の分だけ。
-SRC_PLUGIN_NAME="orbe-agent"  # app/agent-plugin が名乗る名前（＝release の値）
-CHANNEL="${ORBE_CHANNEL:-dev}"
-if [ "$CHANNEL" != "release" ]; then
+# release-app.sh が release を明示した場合だけ本番の識別子を使う。
+# アプリ本体とプラグインのチャネルが一致するよう、ここで一度だけ解決する。
+if [ "${ORBE_CHANNEL:-}" = "release" ]; then
+  CHANNEL="release"
+else
+  CHANNEL="dev"
   BUNDLE_ID="dev.orbe.app.dev"
   APP_NAME="Orbe Dev"
-  PLUGIN_NAME="${SRC_PLUGIN_NAME}-dev"
 fi
 
 echo "==> swift build -c release"
@@ -68,10 +62,25 @@ fi
 BUILD_ID="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 git -C "$ROOT" diff --quiet 2>/dev/null || BUILD_ID="$BUILD_ID+"
 /usr/libexec/PlistBuddy -c "Add :OrbeBuildID string $BUILD_ID" "$APP/Contents/Info.plist"
+# TCC が OS 言語でマイク使用理由を読むため、日英の InfoPlist.strings を同梱して構文を検証する。
+for lang in en ja; do
+  cp -R "$ROOT/app/${lang}.lproj" "$APP/Contents/Resources/"
+  strings_file="$APP/Contents/Resources/${lang}.lproj/InfoPlist.strings"
+  [ -f "$strings_file" ] || { echo "エラー: ${lang}.lproj/InfoPlist.strings が見つからない" >&2; exit 1; }
+  plutil -lint -s "$strings_file" >&2 || { echo "エラー: ${lang}.lproj/InfoPlist.strings の構文が不正" >&2; exit 1; }
+done
 cp "$ROOT/app/orbe-defaults.conf" "$APP/Contents/Resources/orbe-defaults.conf"
 cp -R "$ROOT/app/zsh" "$APP/Contents/Resources/zsh"  # zsh 補完の ZDOTDIR shim（.zshenv + orbe-completion.zsh。GUI が ZDOTDIR をここへ向ける・署名対象）
 cp "$ROOT/app/completion-engine.js" "$APP/Contents/Resources/completion-engine.js"  # JSC 補完エンジン（inshellisense runtime + curated withfig spec の prebuilt バンドル・署名対象）
 cp -R "$ROOT/app/file-icons" "$APP/Contents/Resources/file-icons"  # エディター面のファイルのアイコン（Catppuccin Icons の Mocha と Latte の SVG と対応表・scripts/gen-file-icons.py で生成）
+# 整形表示の殻のページ（`RenderedPage` が読む）。1 つでも欠けると、整形表示を持たないアプリが黙って出荷されるので、ここでビルドを失敗させる。
+cp -R "$ROOT/app/rendered-view" "$APP/Contents/Resources/rendered-view"
+for name in index.html rendered.css rebuild.js remote.js view.js position.js find.js picture.js; do
+  [ -f "$APP/Contents/Resources/rendered-view/$name" ] || {
+    echo "エラー: rendered-view/$name が見つからない" >&2
+    exit 1
+  }
+done
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"    # Orbe 自身のライセンス (GPL-3.0-or-later)
 cp "$ROOT/NOTICE" "$APP/Contents/Resources/NOTICE"      # 第三者の帰属表示
 cp -R "$ROOT/licenses" "$APP/Contents/Resources/licenses"  # 第三者ライセンス全文（OFL-1.1 等は全文同梱が要求される）
@@ -135,65 +144,7 @@ cp "$ROOT/app/themes/OrbeDark"  "$APP/Contents/Resources/ghostty/themes/OrbeDark
 cp "$ROOT/app/themes/OrbeLight" "$APP/Contents/Resources/ghostty/themes/OrbeLight"  # Orbe 自前 named theme（light）
 cp -R "$GHOSTTYKIT/share/terminfo" "$APP/Contents/Resources/terminfo"
 PKG="$APP/Contents/Resources/agent-plugin"
-cp -R "$ROOT/app/agent-plugin" "$PKG"  # エージェントプラグイン（各 CLI へ自動導入する配布物）
-"$ROOT/scripts/assemble-codex-plugin.sh" "$PKG" "$SRC_PLUGIN_NAME"  # codex 専用のディレクトリ（codex/<name>/）を完成させる
-# プラグイン名（marketplace 名＝plugin 名＝MCP サーバー名＝plugins/<name>/・codex/<name>/ のディレクトリ名）を
-# dev チャネルだけ焼き直す。
-# claude / codex / agy はどれも名前で 1 枠を取るため、名前を分けないと dev と release が枠を奪い合う
-# （agy は marketplace を持たず plugin.json の name だけで枠とステージ先が決まる）。1 つの名前を
-# パッケージの全出現箇所へ通し、3 CLI が同一の規則で分かれるようにする。
-if [ "$CHANNEL" != "release" ]; then
-  python3 - "$PKG" "$SRC_PLUGIN_NAME" "$PLUGIN_NAME" <<'PY'
-import json, os, sys
-pkg, old, name = sys.argv[1], sys.argv[2], sys.argv[3]
-for root in ("plugins", "codex"):
-    os.rename(f"{pkg}/{root}/{old}", f"{pkg}/{root}/{name}")
-
-
-def edit(rel, fn):
-    p = os.path.join(pkg, rel)
-    with open(p) as f:
-        d = json.load(f)
-    with open(p, "w") as f:
-        json.dump(fn(d), f, indent=2, ensure_ascii=False)
-
-
-def claude_marketplace(d):
-    d["name"] = name
-    d["plugins"][0]["name"] = name
-    d["plugins"][0]["source"] = f"./plugins/{name}"
-    return d
-
-
-def codex_marketplace(d):
-    d["name"] = name
-    d["plugins"][0]["name"] = name
-    d["plugins"][0]["source"]["path"] = f"./codex/{name}"
-    return d
-
-
-def rename_mcp_server(d):
-    d["mcpServers"] = {name: d["mcpServers"][old]}
-    return d
-
-
-edit(".claude-plugin/marketplace.json", claude_marketplace)
-edit(".agents/plugins/marketplace.json", codex_marketplace)
-edit(f"plugins/{name}/plugin.json", lambda d: {**d, "name": name})
-for rel in (f"plugins/{name}/.claude-plugin/plugin.json", f"codex/{name}/.codex-plugin/plugin.json"):
-    edit(rel, lambda d: rename_mcp_server({**d, "name": name}))
-edit(f"plugins/{name}/mcp_config.json", rename_mcp_server)
-edit(f"plugins/{name}/hooks.json", lambda d: {name: d[old]})
-PY
-  # 焼き漏れガード: 旧名トークンが 1 つでも残っていたら build を落とす。名前を持つ field を後から
-  # 足したとき、dev パッケージが静かに release の枠へ混ざるのを防ぐ（`orbe-agent-` で始まる出現
-  # ＝新名とシムのファイル名は除外する）。
-  if grep -rqE "${SRC_PLUGIN_NAME}([^-]|\$)" "$PKG"; then
-    echo "エラー: dev パッケージに旧プラグイン名が残っている" >&2
-    grep -rnE "${SRC_PLUGIN_NAME}([^-]|\$)" "$PKG" >&2
-    exit 1
-  fi
-fi
+python3 -B "$ROOT/scripts/assemble-agent-plugin.py" "$ROOT/app/agent-plugin" "$PKG" --channel "$CHANNEL"
 # 本文プライマリの JetBrains Mono を4スタイル同梱（bold/italic を設計字形で決定論解決）。Regular はタブの状態アイコンにも使う。
 cp "$GHOSTTYKIT/fonts/JetBrainsMonoNerdFont-Regular.ttf" "$APP/Contents/Resources/JetBrainsMonoNerdFont-Regular.ttf"
 cp "$GHOSTTYKIT/fonts/JetBrainsMonoNerdFont-Bold.ttf" "$APP/Contents/Resources/JetBrainsMonoNerdFont-Bold.ttf"

@@ -1,19 +1,14 @@
 import SwiftUI
 
-/// 骨の装飾グリフ。viewBox 座標で組み、`k = size / viewBox` で point 空間へ乗算する
-/// （`StatusGlyphShape` と同じ流儀。stroke 幅も SVG と同じく viewBox に比例する）。
-/// 装飾グリフなので `AgentIconResolver` は読まない。
 enum EditorGlyphs {
   struct Glyph {
     let viewBox: CGFloat
     let stroke: CGFloat
-    /// 塗りの印（線ではなく塗りつぶす）。`stroke` は使わない。
     var fills = false
-    /// `k` を受け、(path, opacity) の列を返す。
+    var rounded = false
     let parts: (CGFloat) -> [(path: Path, opacity: Double)]
   }
 
-  /// 上のバーの左の列の開閉 `M2.5 3.5h11v9h-11zM6 3.5v9`（stroke 1.4）。
   static let sidebarToggle = Glyph(viewBox: 16, stroke: 1.4) { k in
     var path = Path(CGRect(x: 2.5 * k, y: 3.5 * k, width: 11 * k, height: 9 * k))
     path.move(to: CGPoint(x: 6 * k, y: 3.5 * k))
@@ -21,7 +16,6 @@ enum EditorGlyphs {
     return [(path, 1)]
   }
 
-  /// キーの印の ⌥ `M2.25 3.5H6l4.25 9h3.5M9.75 3.5h4`（stroke 1.45）。
   static let optionKey = Glyph(viewBox: 16, stroke: 1.45) { k in
     func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
     var path = Path()
@@ -34,7 +28,6 @@ enum EditorGlyphs {
     return [(path, 1)]
   }
 
-  /// 折りたたみのシェブロン `M6 4.5L10 8l-4 3.5`（stroke 1.3）。開いていると 90° 回す。
   static let chevron = Glyph(viewBox: 16, stroke: 1.3) { k in [(chevronPath(k), 1)] }
 
   private static func chevronPath(_ k: CGFloat) -> Path {
@@ -45,7 +38,6 @@ enum EditorGlyphs {
     return path
   }
 
-  /// 新規ファイル: 角の折れた書類に ＋。
   static let newFile = Glyph(viewBox: 16, stroke: 1.2) { k in
     func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
     var path = Path()
@@ -65,7 +57,6 @@ enum EditorGlyphs {
     return [(path, 1)]
   }
 
-  /// 新規フォルダ: タブ付きのフォルダに ＋。
   static let newFolder = Glyph(viewBox: 16, stroke: 1.2) { k in
     func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
     var path = Path()
@@ -83,7 +74,6 @@ enum EditorGlyphs {
     return [(path, 1)]
   }
 
-  /// すべて折りたたむ: 重なった 2 枚の角丸に −。
   static let collapseAll = Glyph(viewBox: 16, stroke: 1.2) { k in
     func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
     var path = Path(
@@ -96,7 +86,6 @@ enum EditorGlyphs {
     return [(path, 1)]
   }
 
-  /// すべて展開: 重なった 2 枚の角丸に ＋（`collapseAll` の対）。
   static let expandAll = Glyph(viewBox: 16, stroke: 1.2) { k in
     var parts = collapseAll.parts(k)
     var plus = Path()
@@ -106,7 +95,6 @@ enum EditorGlyphs {
     return parts
   }
 
-  /// 虫眼鏡: 円 (7, 7) r4 と `m10 10 3.5 3.5`（stroke 1.4）。
   static let magnifier = Glyph(viewBox: 16, stroke: 1.4) { k in
     var path = Path(ellipseIn: CGRect(x: 3 * k, y: 3 * k, width: 8 * k, height: 8 * k))
     path.move(to: CGPoint(x: 10 * k, y: 10 * k))
@@ -114,7 +102,6 @@ enum EditorGlyphs {
     return [(path, 1)]
   }
 
-  /// 更新: 開いた円弧と矢じり（`M13 8a5 5 0 1 1-1.7-3.75` `M13 2.8v2.4h-2.4`）。
   static let refresh = Glyph(viewBox: 16, stroke: 1.2) { k in
     var path = Path()
     path.addArc(
@@ -128,10 +115,8 @@ enum EditorGlyphs {
 }
 
 extension EditorGlyphs {
-  /// 承認: レ点（`M3 8.5l3.2 3L13 4.5`。stroke 1.3）。
   static let check = Glyph(viewBox: 16, stroke: 1.3) { k in [(checkPath(k), 1)] }
 
-  /// チェックボックスのレ点（同じ形で stroke 2.2）。
   static let checkboxCheck = Glyph(viewBox: 16, stroke: 2.2) { k in [(checkPath(k), 1)] }
 
   private static func checkPath(_ k: CGFloat) -> Path {
@@ -142,7 +127,6 @@ extension EditorGlyphs {
     return path
   }
 
-  /// その他: 3 つの点（塗り）。
   static let more = Glyph(viewBox: 16, stroke: 0, fills: true) { k in
     var path = Path()
     for x in [3.5, 8, 12.5] as [CGFloat] {
@@ -151,7 +135,6 @@ extension EditorGlyphs {
     return [(path, 1)]
   }
 
-  /// 下向きのシェブロン（`M4 6.5L8 10l4-3.5`。stroke 1.5）。
   static let chevronDown = Glyph(viewBox: 16, stroke: 1.5) { k in
     var path = Path()
     path.move(to: CGPoint(x: 4 * k, y: 6.5 * k))
@@ -160,7 +143,6 @@ extension EditorGlyphs {
     return [(path, 1)]
   }
 
-  /// 閉じる × `m4 4 8 8M12 4l-8 8`（stroke 1.4）。
   static let close = Glyph(viewBox: 16, stroke: 1.4) { k in
     var path = Path()
     path.move(to: CGPoint(x: 4 * k, y: 4 * k))
@@ -170,7 +152,6 @@ extension EditorGlyphs {
     return [(path, 1)]
   }
 
-  /// キーの印の ↵ `M13 3.25v3.5a2 2 0 0 1-2 2H3.25M6.25 5.75l-3 3 3 3`（stroke 1.45）。
   static let returnKey = Glyph(viewBox: 16, stroke: 1.45) { k in
     func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
     var path = Path()
@@ -184,7 +165,6 @@ extension EditorGlyphs {
     return [(path, 1)]
   }
 
-  /// キーの印の → `M3 8h9M8.5 4.5 12 8l-3.5 3.5`（stroke 1.45）。← はその左右の反転。
   static let arrowRight = Glyph(viewBox: 16, stroke: 1.45) { k in
     [(arrowPath(k, flipped: false), 1)]
   }
@@ -204,7 +184,6 @@ extension EditorGlyphs {
     return path
   }
 
-  /// ファイルを開く: 書類から右上へ抜ける矢印（stroke 1.2）。
   static let openFile = Glyph(viewBox: 16, stroke: 1.2) { k in
     func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
     var path = Path()
@@ -221,7 +200,22 @@ extension EditorGlyphs {
     return [(path, 1)]
   }
 
-  /// 変更を破棄: 戻る矢印（stroke 1.2）。
+  static let openExternal = Glyph(viewBox: 16, stroke: 1.25) { k in
+    func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
+    var path = Path()
+    path.move(to: p(9, 3))
+    path.addLine(to: p(13, 3))
+    path.addLine(to: p(13, 7))
+    path.move(to: p(13, 3))
+    path.addLine(to: p(7.5, 8.5))
+    path.move(to: p(11, 9.5))
+    path.addLine(to: p(11, 13))
+    path.addLine(to: p(3, 13))
+    path.addLine(to: p(3, 5))
+    path.addLine(to: p(6.5, 5))
+    return [(path, 1)]
+  }
+
   static let discard = Glyph(viewBox: 16, stroke: 1.2) { k in
     func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
     var path = Path()
@@ -237,7 +231,6 @@ extension EditorGlyphs {
     return [(path, 1)]
   }
 
-  /// ステージ: ＋（stroke 1.3）。
   static let plus = Glyph(viewBox: 16, stroke: 1.3) { k in
     var path = Path()
     path.move(to: CGPoint(x: 8 * k, y: 4.5 * k))
@@ -247,7 +240,6 @@ extension EditorGlyphs {
     return [(path, 1)]
   }
 
-  /// ステージを解除: −（＋と同じ太さ・長さ）。
   static let minus = Glyph(viewBox: 16, stroke: 1.3) { k in
     var path = Path()
     path.move(to: CGPoint(x: 4.5 * k, y: 8 * k))
@@ -255,7 +247,6 @@ extension EditorGlyphs {
     return [(path, 1)]
   }
 
-  /// 同期の先行 ↑ `M8 12.5v-9M4.5 7 8 3.5 11.5 7` と遅れ ↓（その上下の反転）。stroke 1.5。
   static let arrowUp = Glyph(viewBox: 16, stroke: 1.5) { k in
     [(verticalArrowPath(k, down: false), 1)]
   }
@@ -274,7 +265,6 @@ extension EditorGlyphs {
     return path
   }
 
-  /// 警告: 三角と感嘆符 `M8 2.5 14.2 13H1.8zM8 6.6v3M8 11.3v.2`（stroke 1.5）。
   static let warning = Glyph(viewBox: 16, stroke: 1.5) { k in
     func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
     var path = Path()
@@ -289,7 +279,6 @@ extension EditorGlyphs {
     return [(path, 1)]
   }
 
-  /// ブランチ（線描き。小さい寸法で使うので塗りの細部は持たない）。
   static let branch = Glyph(viewBox: 16, stroke: 1.5) { k in
     func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
     var path = Path()
@@ -310,7 +299,6 @@ extension EditorGlyphs {
   }
 }
 
-/// グリフを `size` 角に stroke で描く（塗りの印は塗る）。
 struct EditorGlyphView: View {
   let glyph: EditorGlyphs.Glyph
   let size: CGFloat
@@ -322,6 +310,10 @@ struct EditorGlyphView: View {
       ForEach(Array(glyph.parts(k).enumerated()), id: \.offset) { _, part in
         if glyph.fills {
           part.path.fill(color.opacity(part.opacity))
+        } else if glyph.rounded {
+          part.path.stroke(
+            color.opacity(part.opacity),
+            style: StrokeStyle(lineWidth: glyph.stroke * k, lineCap: .round, lineJoin: .round))
         } else {
           part.path.stroke(color.opacity(part.opacity), lineWidth: glyph.stroke * k)
         }
@@ -332,8 +324,6 @@ struct EditorGlyphView: View {
 }
 
 extension EditorGlyphs {
-  /// グリフ `glyph` を `size` 角に描いた画像（`EditorGlyphView` と同じ線と塗り）。色 `color` は、描くときの外観で解く。面が描く
-  /// 絵（`SurfaceZone`）に置く——面は画像を参照の同一性で使い回すので、呼び手は作った画像を覚えて同じ参照で渡す。
   static func image(_ glyph: Glyph, size: CGFloat, color: NSColor) -> NSImage {
     NSImage(size: NSSize(width: size, height: size), flipped: true) { _ in
       let k = size / glyph.viewBox
@@ -347,6 +337,10 @@ extension EditorGlyphs {
         } else {
           ink.setStroke()
           path.lineWidth = glyph.stroke * k
+          if glyph.rounded {
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+          }
           path.stroke()
         }
       }

@@ -1,10 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// メニューバーのドロップダウン（④）。borderless の `.nonactivatingPanel` に SwiftUI を全面で載せる
-/// （幅 420・radius 14・行は Attention パレットと同一仕様）。
-/// アプリを前面化せずに開け、パネルが key になるので Esc / ⌘O を受けられる。
-/// 閉じる: 外クリック（global mouse monitor・権限不要）・resignKey・Esc。
 final class MenuBarDropdown {
   var onSelectRow: (AttentionRow) -> Void = { _ in }
   var onOpenOrbe: () -> Void = {}
@@ -42,7 +38,6 @@ final class MenuBarDropdown {
     panel.onResignKey = { [weak self] in self?.close() }
   }
 
-  /// statusItem の button 窓 frame の直下・右揃えで表示する（画面端は visibleFrame へクランプ）。
   func show(anchoredTo buttonFrame: NSRect, on screen: NSScreen?) {
     guard let content = panel.contentView else { return }
     content.layoutSubtreeIfNeeded()
@@ -55,8 +50,7 @@ final class MenuBarDropdown {
     }
     panel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
     panel.orderFrontRegardless()
-    panel.makeKey()  // Esc / ⌘O を受ける（nonactivating なのでアプリは前面化しない）
-    // パネル外クリックで閉じる（自ウィンドウ内クリックは local イベントなので global には来ない）。
+    panel.makeKey()
     mouseMonitor = NSEvent.addGlobalMonitorForEvents(
       matching: [.leftMouseDown, .rightMouseDown]
     ) { [weak self] _ in
@@ -76,7 +70,6 @@ final class MenuBarDropdown {
   }
 }
 
-/// key になれる borderless panel（Esc / ⌘O / resignKey をクロージャで返す）。
 private final class DropdownPanel: NSPanel {
   var onEscape: (() -> Void)?
   var onCmdO: (() -> Void)?
@@ -102,16 +95,10 @@ private final class DropdownPanel: NSPanel {
   }
 }
 
-/// ドロップダウンの中身（幅 420・radius 14・地 α 0.94・枠 borderInk 8%）。
-/// 行リスト＝waiting/done のみ（`AttentionRowView` 共用・ホバーで 1 行だけ着色・クリックで移動）、
-/// 区切り線 → working 減光集約 1 行（クリック不可）、フッター、権限未付与時のみ控えめなヒント 1 行。
-/// internal なのはギャラリー（DesignGallerySnapshotTests+Attention）が単体で描くため。
 struct MenuBarDropdownView: View {
   let store: AttentionStore
   let localization: LocalizationStore
   let permissionGranted: Bool
-  /// 状態アイコン上書き・フォント割り当て（別 NSHostingView root のため chrome と同じ実ホルダーを
-  /// 注入する。行の形をパレットと共用する以上、見えも同じでなければならない）。既定は素の割り当て。
   var iconResolver = AgentIconResolver()
   var fontResolver = ChromeFontResolver()
   var onSelectRow: (AttentionRow) -> Void
@@ -120,8 +107,6 @@ struct MenuBarDropdownView: View {
 
   @State private var hoveredTabId: Int?
 
-  /// 地色。Theme.Glass.surface と同基色（dark 0x1e1a26 / light 白）のドロップダウン専用濃度 0.94
-  /// （既存 GlassLevel の 0.72/0.85/0.90 とは別段のため局所で持つ）。
   private var panelFill: Color {
     Color(
       nsColor: NSColor(name: nil) { appearance in

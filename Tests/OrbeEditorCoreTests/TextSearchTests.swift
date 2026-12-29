@@ -3,8 +3,6 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// ファイル内検索の規則——一致の列はリテラル・大小無視・重ならず、「現在」は選択の関数、次／前は循環する。
-/// 壊れると Enter が同じ一致に留まる、⇧Enter が末尾へ回らない、キャレットの手前の一致へ飛ぶ。
 final class TextSearchTests: XCTestCase {
   func testMatchesAreLiteralCaseInsensitiveAndNonOverlapping() {
     XCTAssertEqual(
@@ -20,7 +18,6 @@ final class TextSearchTests: XCTestCase {
     XCTAssertEqual(TextSearch.matches(of: "zz", in: TextRope("abc")), [])
   }
 
-  /// 一致は上限（19999）で打ち切り、上限ちょうども打ち切りとして見せる（VS Code の「19999+」）。
   func testMatchesStopAtTheLimit() {
     let many = String(repeating: "ab", count: 20_001)
     let matches = TextSearch.matches(of: "a", in: TextRope(many))
@@ -37,8 +34,6 @@ final class TextSearchTests: XCTestCase {
     XCTAssertNil(TextSearch.exact(in: [], selection: NSRange(location: 0, length: 0)))
   }
 
-  /// Enter は選択の終わりから、⇧Enter は選択の先頭から。選択が一致ならその次・前、キャレットが一致の中ならその一致を
-  /// 飛ばす、接して並ぶ一致へも進む。
   func testNextStartsFromTheSelectionEndAndPreviousFromItsStart() {
     let matches = [
       NSRange(location: 2, length: 2), NSRange(location: 4, length: 2),

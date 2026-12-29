@@ -1,14 +1,10 @@
 import AppKit
 import OrbeEditorCore
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
 
-/// 未保存を捨てる前の確認の解決規則（1 か所）と、それを使う入口——文書を閉じる・人の操作で連の最後のタブを閉じる・
-/// workspace を閉じる——が、未保存のときだけ sheet を出し、連の途中のタブ・シェル終了・制御 API では問わないこと。
-///
-/// 壊れると何が起きるか。⌘W が未保存の編集を無言で捨てる。保存が外部変更で失敗したのにタブが消える。
-/// エディターが残る連の途中のタブを閉じるたびに確認が出る。シェル終了のたびに確認が出てプロセスの後始末が止まる。
 @MainActor
 final class UnsavedGateTests: OrbeTestCase {
   var repo: TempGitRepo!
@@ -25,8 +21,6 @@ final class UnsavedGateTests: OrbeTestCase {
     document.surface.placeView.perform(Selector(("insertText:")), with: text)
   }
 
-  // MARK: - 解決の規則
-
   func testProceedSavesDiscardsOrCancels() throws {
     let session = session()
     let a = try session.open(repo.url("a.txt"), as: .pinned)
@@ -42,7 +36,6 @@ final class UnsavedGateTests: OrbeTestCase {
     XCTAssertEqual(try String(contentsOf: repo.url("a.txt"), encoding: .utf8), "xone\n")
   }
 
-  /// 保存が外部変更で失敗すれば進まない（印は立ったまま。⌘S の上書き確認へ）。
   func testProceedRefusesWhenASaveFailsOnDiskChange() throws {
     let session = session()
     let a = try session.open(repo.url("a.txt"), as: .pinned)
@@ -69,8 +62,6 @@ final class UnsavedGateTests: OrbeTestCase {
     XCTAssertFalse(UnsavedGate.shouldOverwrite(.alertSecondButtonReturn))
   }
 
-  // MARK: - 入口: タブを閉じる
-
   func restore(_ tabs: [TabState]) throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -79,8 +70,6 @@ final class UnsavedGateTests: OrbeTestCase {
     return WindowController(window: OrbeWindowFake())
   }
 
-  /// 人の操作（⌘W・中クリック）は、連の最後のタブを閉じるときだけ未保存を sheet で確認し、保存しないで閉じる。
-  /// 連の途中のタブは問わない（連のエディターは残る）。
   func testGestureCloseAsksOnlyForTheLastTabOfTheGroup() throws {
     let wc = try restore([
       TabState(cwd: repo.root, agent: nil, explicitTitle: nil),
@@ -108,7 +97,6 @@ final class UnsavedGateTests: OrbeTestCase {
     XCTAssertEqual(wc.current.tabs.count, 0, "保存しないで閉じる")
   }
 
-  /// シェル終了で連の最後のタブが閉じても確認しない（未保存は黙って捨てる）。
   func testProcessCloseOfTheLastTabDoesNotAsk() throws {
     let wc = try restore([TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])
     let tab = try XCTUnwrap(wc.activeTab)
@@ -119,8 +107,8 @@ final class UnsavedGateTests: OrbeTestCase {
     XCTAssertEqual(wc.current.tabs.count, 0)
   }
 
-  /// 保存を選んで外部変更で失敗すれば閉じない。
   func testGestureCloseStaysWhenTheSaveFails() throws {
+    AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
     let wc = try restore([TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])
     let tab = try XCTUnwrap(wc.activeTab)
     let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
@@ -128,24 +116,40 @@ final class UnsavedGateTests: OrbeTestCase {
     try repo.write("a.txt", "outside\n")
 
     wc.closeTab(tab, origin: .gesture)
+    nextTurn()
+    XCTAssertEqual(wc.presentedOverlay, .none)
+    XCTAssertTrue(wc.window.makeFirstResponder(nil))
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
+    nextTurn()
+    XCTAssertTrue(wc.window.firstResponder === wc.window, "中止後も端末へフォーカスを移さない")
     XCTAssertEqual(wc.current.tabs.count, 1, "保存に失敗したので閉じない")
     XCTAssertTrue(document.isDiskChanged)
   }
 
-  /// workspace の削除は配下の全連の未保存を合計して 1 回確認する。制御 API は確認しない。
-  func testClosingAWorkspaceAsksOnceForAllItsTabs() throws {
+  func testWorkspaceSaveFailureKeepsCloseSelectedForRetry() throws {
     let wc = try restore([TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])
     wc.createWorkspace(name: "other", rootPath: repo.root)
-    let index = wc.activeWorkspace
     let tab = try XCTUnwrap(wc.activeTab)
-    edit(try tab.group.editor.open(repo.url("a.txt"), as: .pinned))
+    let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    edit(document)
+    wc.showWorkspacePalette()
+    nextTurn()
 
-    wc.closeWorkspace(index, origin: .gesture)
-    XCTAssertEqual(wc.regularWorkspaces.count, 2)
+    try wc.requestWorkspaceCloseFromPalette("other")
+    try wc.assertCloseSelected(for: "other")
+    try repo.write("a.txt", "outside\n")
+    wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
+    XCTAssertTrue(document.isDiskChanged)
+    XCTAssertEqual(wc.regularWorkspaces.map(\.name), ["main", "other"])
+    try wc.assertWorkspacePaletteRefocused()
+    try wc.assertCloseSelected(for: "other")
+
+    try XCTUnwrap(wc.model.workspacePalette).render.onActivate()
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
-    XCTAssertEqual(wc.regularWorkspaces.count, 1, "保存しないで閉じる")
+    XCTAssertEqual(wc.regularWorkspaces.map(\.name), ["main"])
+    try wc.assertActiveWorkspaceSelected()
 
+    wc.dismissPalette()
     wc.createWorkspace(name: "third", rootPath: repo.root)
     edit(try XCTUnwrap(wc.activeTab).group.editor.open(repo.url("a.txt"), as: .pinned))
     wc.closeWorkspace(wc.activeWorkspace, origin: .controlAPI)
@@ -153,7 +157,6 @@ final class UnsavedGateTests: OrbeTestCase {
     XCTAssertEqual(wc.regularWorkspaces.count, 1, "制御 API は黙って捨てる")
   }
 
-  /// 終了の関門が集める未保存は全 workspace の全連で、連のタブが何枚でも 1 回ずつ。
   func testUnsavedDocumentsSpanAllWorkspaces() throws {
     let wc = try restore([
       TabState(cwd: repo.root, agent: nil, explicitTitle: nil),
@@ -163,13 +166,14 @@ final class UnsavedGateTests: OrbeTestCase {
     wc.createWorkspace(name: "other", rootPath: repo.root)
     try repo.write("b.txt", "b\n")
     edit(try XCTUnwrap(wc.activeTab).group.editor.open(repo.url("b.txt"), as: .pinned))
-    XCTAssertEqual(wc.unsavedDocuments().map(\.url.lastPathComponent).sorted(), ["a.txt", "b.txt"])
+    try repo.write("c.txt", "c\n")
+    edit(try XCTUnwrap(wc.store.home).tab.group.editor.open(repo.url("c.txt"), as: .pinned))
+    XCTAssertEqual(
+      wc.unsavedDocuments().map(\.url.lastPathComponent).sorted(), ["a.txt", "b.txt", "c.txt"])
   }
 
-  // MARK: - 入口: 文書を閉じる
-
   func testFileTabCloseAsksOnlyWhenDirty() throws {
-    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     tab.group.editor.selectScreen(.files)
     let window = hostEditor(tab, width: 900)
     let pane = tab.group.view.editor
@@ -177,24 +181,20 @@ final class UnsavedGateTests: OrbeTestCase {
     let a = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
     let b = try tab.group.editor.open(repo.url("b.txt"), as: .pinned)
 
-    pane.requestClose(b.url)
+    pane.requestClose([b.url])
     XCTAssertEqual(tab.group.editor.documents.count, 1, "未保存でなければそのまま閉じる")
     XCTAssertNil(window.attachedSheet)
 
     edit(a)
-    pane.requestClose(a.url)
+    pane.requestClose([a.url])
     XCTAssertEqual(tab.group.editor.documents.count, 1, "未保存なら確認")
     window.endSheet(try XCTUnwrap(window.attachedSheet), returnCode: .alertFirstButtonReturn)
     XCTAssertTrue(tab.group.editor.documents.isEmpty, "保存して閉じる")
     XCTAssertEqual(try String(contentsOf: repo.url("a.txt"), encoding: .utf8), "xone\n")
   }
 
-  // MARK: - 入口: ⌘S の上書き
-
-  /// 印の立った文書の ⌘S は上書き確認を sheet で出し、キャンセルならディスクを触らず、上書きなら本文で置き換えて
-  /// 印が落ちる。上書きされるのは確認を出した文書——sheet の間に別の文書を開いて焦点が移っても変わらない。
   func testCommandSOverwritesOnlyTheDocumentThatWasConfirmed() throws {
-    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     tab.group.editor.selectScreen(.files)
     let window = hostEditor(tab, width: 900)
     let pane = tab.group.view.editor
@@ -212,7 +212,7 @@ final class UnsavedGateTests: OrbeTestCase {
 
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("s")))
     try repo.write("b.txt", "b\n")
-    let b = try tab.group.editor.open(repo.url("b.txt"), as: .pinned)  // sheet の間にエージェントが別の文書を開く
+    let b = try tab.group.editor.open(repo.url("b.txt"), as: .pinned)
     XCTAssertTrue(tab.group.editor.activeDocument === b)
     window.endSheet(try XCTUnwrap(window.attachedSheet), returnCode: .alertFirstButtonReturn)
     XCTAssertEqual(
@@ -221,8 +221,6 @@ final class UnsavedGateTests: OrbeTestCase {
     XCTAssertFalse(a.isDiskChanged, "印が落ちる")
     XCTAssertEqual(try String(contentsOf: repo.url("b.txt"), encoding: .utf8), "b\n", "焦点の文書は触らない")
   }
-
-  // MARK: - 復元
 
   func testRestoreOpensReadablePathsAndPicksTheActive() throws {
     let session = session()
@@ -246,7 +244,6 @@ final class UnsavedGateTests: OrbeTestCase {
     XCTAssertNil(other.preview, "仮の文書が落ちていれば仮無し")
   }
 
-  /// materialize より先に `open_file` が開いた文書は、復元に焦点を奪われず、仮の文書にも下がらない。
   func testRestoreKeepsADocumentOpenedBeforeIt() throws {
     let session = session()
     try repo.write("b.txt", "b\n")

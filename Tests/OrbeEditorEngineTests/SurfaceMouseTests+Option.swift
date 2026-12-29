@@ -4,10 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// ⌥ のマウス（VS Code の `CreateCursor` と `LastCursor*Select`）——⌥クリックでカーソルを足し、既存のカーソルの上なら
-/// 外す。⌥ドラッグは足した 1 本だけを伸ばし、⌥ダブル／トリプルクリックは足した 1 本を語／行にする。行番号の列は行で足す。
-/// 壊れると、⌥クリックが他のカーソルを消す・外せない・ドラッグで他のカーソルまで伸びる・ダブルクリックでカーソルが
-/// 増え続ける・選択の上の ⌥押下でドラッグ＆ドロップが始まる。
 extension SurfaceMouseTests {
   private var lines: String { "foo bar baz\nqux quux\nend\n" }
 
@@ -15,7 +11,6 @@ extension SurfaceMouseTests {
     opened.surface.cursorSelections
   }
 
-  /// ⌥クリックはカーソルを足し、カーソルが 2 本以上で押した位置がどれかの選択の中（両端を含む）なら、そのカーソルを外す。
   func testOptionClickAddsAndRemovesCursors() throws {
     let opened = try open(lines)
     _ = host(opened)
@@ -35,7 +30,6 @@ extension SurfaceMouseTests {
     XCTAssertEqual(cursors(opened), [NSRange(location: 22, length: 0)], "1 本なら外さない（まとまる）")
   }
 
-  /// 外す判定は選択の両端を含む——選択の始まりや終わりを ⌥クリックしても、そのカーソルを外す。
   func testOptionClickOnEitherEndOfASelectionRemovesThatCursor() throws {
     let opened = try open(lines)
     _ = host(opened)
@@ -50,7 +44,6 @@ extension SurfaceMouseTests {
     }
   }
 
-  /// 主を外せば、列で次のカーソル（文書の順ではなく足した順）が主になる。
   func testRemovingThePrimaryPromotesTheNextCursorInTheList() throws {
     let opened = try open(lines)
     _ = host(opened)
@@ -62,8 +55,6 @@ extension SurfaceMouseTests {
       cursors(opened), [NSRange(location: 22, length: 0), NSRange(location: 14, length: 0)])
   }
 
-  /// 素のクリックの後に ⌥ を押した 2 回目は、素のダブルクリックと同じく語を選ぶ。⌥クリックでカーソルを外した直後の
-  /// ⌥ダブルクリックは何もしない（残ったカーソルを畳まない）。
   func testOptionOnlyOnTheSecondClickActsLikeAPlainDoubleClick() throws {
     let opened = try open(lines)
     _ = host(opened)
@@ -78,7 +69,6 @@ extension SurfaceMouseTests {
     XCTAssertEqual(cursors(opened), [NSRange(location: 1, length: 0)])
   }
 
-  /// ⌥ドラッグの途中で本文が変われば、マウスの操作はそこで終わる（押す前の古い位置のカーソルを置き直さない）。
   func testAnEditDuringAnOptionDragEndsTheDrag() throws {
     let opened = try open(lines)
     _ = host(opened)
@@ -91,7 +81,6 @@ extension SurfaceMouseTests {
     XCTAssertEqual(cursors(opened), typed)
   }
 
-  /// ⌥ドラッグは足した 1 本だけを伸ばす。途中で他のカーソルに重なってまとまっても、戻せば元に分かれる。
   func testOptionDragExtendsOnlyTheAddedCursor() throws {
     let opened = try open(lines)
     _ = host(opened)
@@ -109,7 +98,6 @@ extension SurfaceMouseTests {
     try mouse(opened, .leftMouseUp, at: point(opened, row: 0, column: 8), flags: .option)
   }
 
-  /// ⌥ダブルクリックは足した 1 本を語に、⌥トリプルクリックは行にする（増え続けない）。
   func testOptionMultiClicksTurnTheAddedCursorIntoAWordOrLine() throws {
     let opened = try open(lines)
     _ = host(opened)
@@ -123,7 +111,6 @@ extension SurfaceMouseTests {
       cursors(opened), [NSRange(location: 1, length: 0), NSRange(location: 12, length: 9)])
   }
 
-  /// 行番号の列の ⌥クリックで外す判定は、足すはずの行のカーソルの動く端（次の行頭）で取る——その行頭のカーソルが外れる。
   func testRemovingFromTheGutterUsesTheMovingEndOfTheLine() throws {
     let opened = try open(lines)
     _ = host(opened)
@@ -135,7 +122,6 @@ extension SurfaceMouseTests {
     XCTAssertEqual(cursors(opened), [NSRange(location: 1, length: 0)])
   }
 
-  /// 行番号の列の ⌥クリックは行で足す。
   func testOptionClickOnTheGutterAddsLines() throws {
     let opened = try open(lines)
     _ = host(opened)
@@ -147,7 +133,6 @@ extension SurfaceMouseTests {
       cursors(opened), [NSRange(location: 1, length: 0), NSRange(location: 12, length: 9)])
   }
 
-  /// 選択の上の ⌥押下は本文のドラッグを始めず、カーソルを足す。⇧⌥クリックは ⇧クリックのまま（1 本に伸ばす）。
   func testOptionPressOnASelectionAddsACursorAndShiftOptionExtends() throws {
     let opened = try open(lines)
     _ = host(opened)

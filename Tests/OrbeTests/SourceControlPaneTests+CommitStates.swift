@@ -1,0 +1,257 @@
+import AppKit
+import OrbeEditorCore
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+extension SourceControlPaneTests {
+  func testShallowCommitShowsUnavailableStateAndRecoversOnReloadAfterUnshallow() throws {
+    let origin = try TempGitRepo()
+    let bare = origin.addOrigin()
+    try commitFile(origin, path: "second.txt", content: "s1\ns2\n", message: "second")
+    XCTAssertTrue(origin.git(["push", "-q", "origin", "main"]).isSuccess)
+    let headOid = origin.head()
+
+    let shallowDir = TestScratch.caseDir.appendingPathComponent(
+      "pane-shallow-\(UUID().uuidString)")
+    XCTAssertTrue(
+      GitRunner.shared.runSync(
+        ["clone", "-q", "--depth=1", "file://" + bare, shallowDir.path], cwd: origin.dir.path
+      ).isSuccess)
+
+    let hosted = host(root: shallowDir.path)
+    let lang = hosted.pane.localization.language
+    hosted.scm.onSelectTab(.graph)
+    pumpMain(
+      until: { hosted.pane.commitDetails.entries[headOid] == .failed(.shallowParentMissing) },
+      "浅いクローン境界コミットが取得不可で確定する")
+
+    let zone = try XCTUnwrap(hosted.pane.diffList?.lead as? CommitOverviewZone)
+    let failedPicture = zone.picture(width: 900)
+    let failedTexts = allTexts(in: failedPicture)
+    XCTAssertTrue(failedTexts.contains(L10n.string(.editorCommitUnavailableTitle, lang)))
+    let normalizedFailed = failedTexts.joined().replacingOccurrences(of: " ", with: "")
+    let normalizedExpected = L10n.string(.editorCommitFailureShallowParent, lang)
+      .replacingOccurrences(of: " ", with: "")
+    XCTAssertTrue(normalizedFailed.contains(normalizedExpected))
+    XCTAssertTrue(overviewControls(in: failedPicture).contains(.reload), "再読込ボタンが出る")
+
+    XCTAssertTrue(
+      GitRunner.shared.runSync(["fetch", "-q", "--unshallow"], cwd: shallowDir.path).isSuccess)
+    zone.zone(.pressed(CommitOverviewControl.reload))
+    pumpMain(
+      until: { hosted.pane.diffList?.files.map(\.path) == ["second.txt"] },
+      "再読込でファイル一覧へ復帰する")
+    let recoveredPicture = zone.picture(width: 640)
+    XCTAssertFalse(overviewControls(in: recoveredPicture).contains(.reload), "復帰後は再読込ボタンが消える")
+  }
+
+  func testInitialRepositoryBeforeFirstCommitShowsNoCommitsEmptyState() throws {
+    enableSwiftUIAccessibility()
+    let dir = TestScratch.caseDir.appendingPathComponent("pane-empty-git-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    XCTAssertTrue(
+      GitRunner.shared.runSync(["init", "-q", "-b", "main"], cwd: dir.path).isSuccess)
+
+    let hosted = host(root: dir.path)
+    hosted.scm.onSelectTab(.graph)
+    pumpMain(
+      until: {
+        hosted.scm.isManaged == true
+          && hosted.scm.graph == GitCommitGraph(commits: [], hasMore: false)
+          && !hosted.scm.isReadingGraph
+      }, "初回コミット前リポジトリの 0 件グラフが確定する")
+
+    XCTAssertEqual(hosted.scm.listState, .none)
+    XCTAssertNil(hosted.pane.diffList, "本体にコミット一覧は出ない")
+    XCTAssertFalse(hosted.pane.faceHost.isHidden, "空表示の器が出ている")
+    XCTAssertEqual(hosted.pane.faceHost.rootView.screen, .changes)
+
+    let lang = hosted.pane.localization.language
+    let noCommits = L10n.string(.editorScmNoCommits, lang)
+    let noChanges = L10n.string(.editorScmNoChanges, lang)
+    var texts: [String] = []
+    pumpMain(
+      until: {
+        texts = (try? self.accessibilityStaticTexts(in: hosted.window)) ?? []
+        return texts.contains(noCommits)
+      }, "空の器に「コミットはありません」が出る")
+    XCTAssertFalse(texts.contains(noChanges), "グラフタブでは変更タブの「変更なし」を出さない")
+  }
+
+  func testUnpushedFooterOpensTargetCommitHidesWhenZeroAndClearsBadgeAfterPush() throws {
+    let repo = try TempGitRepo()
+    repo.addOrigin()
+    try commitFile(repo, path: "u1.txt", content: "one\n", message: "unpushed 1")
+    let u1 = repo.head()
+    try commitFile(repo, path: "u2.txt", content: "two\n", message: "unpushed 2")
+    let u2 = repo.head()
+
+    let hosted = host(repo)
+    let lang = hosted.pane.localization.language
+    pumpMain(
+      until: {
+        hosted.scm.unpushedCommits.map(\.oid) == [u2, u1]
+          && hosted.scm.commitTree.commits.contains { $0.oid == u1 }
+      }, "変更タブで未 push のコミット 2 件と、それを含むグラフが揃う")
+
+    hosted.scm.onSelectUnpushedCommit(u1)
+    pumpMain(
+      until: {
+        hosted.scm.tab == .graph
+          && hosted.pane.diffList?.files.map(\.path) == ["u1.txt"]
+      }, "押した未 push コミット u1 がグラフタブで開く")
+    XCTAssertEqual(hosted.scm.commitTree.expanded, [u1], "先頭コミットを勝手に展開せず対象だけ展開する")
+    XCTAssertEqual(hosted.scm.commitTree.selection, .commit(oid: u1))
+    pumpMain(
+      until: { hosted.window.firstResponder === hosted.pane.scmGraphList.list },
+      "未 push 押下後は左列のコミット一覧へ焦点を渡す")
+
+    let zone = try XCTUnwrap(hosted.pane.diffList?.lead as? CommitOverviewZone)
+    let unpushedLabel = L10n.string(.editorCommitUnpushed, lang)
+    XCTAssertTrue(
+      allTexts(in: zone.picture(width: 640)).contains(unpushedLabel),
+      "push 前は概要に未 push 札が出る")
+
+    var redrewAfterPush = false
+    let originalRedraw = zone.redraw
+    zone.redraw = {
+      redrewAfterPush = true
+      originalRedraw()
+    }
+    XCTAssertTrue(repo.git(["push", "-q", "origin", "main"]).isSuccess)
+    pumpMain(
+      until: { hosted.scm.unpushedCommits.isEmpty && !hosted.scm.isCommitUnpushed(u1) },
+      "push 後に未 push 一覧が空になり判定も更新される")
+    pumpMain(until: { redrewAfterPush }, "push に追従して概要が自動再描画される")
+    XCTAssertFalse(
+      allTexts(in: zone.picture(width: 640)).contains(unpushedLabel),
+      "push 後は概要の未 push 札が消える")
+  }
+
+  func testClosedSidebarCurrentItemAndCommandPPickerForCommitAndEmptyCommit() throws {
+    let repo = try TempGitRepo()
+    try repo.write("a.txt", "changed\n")
+    try repo.write("b.txt", "added\n")
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "two files"]).isSuccess)
+    let twoFilesOid = repo.head()
+    XCTAssertTrue(repo.git(["commit", "--allow-empty", "-qm", "empty"]).isSuccess)
+    let emptyOid = repo.head()
+
+    let hosted = host(repo)
+    let pane = hosted.pane
+    hosted.scm.onSelectTab(.graph)
+    pumpMain(
+      until: { pane.commitDetails.detail(oid: emptyOid)?.files.isEmpty == true },
+      "前提: 先頭の空コミット詳細が確定")
+
+    pane.sidebar.setOpen(false)
+    pumpMain(
+      until: { pane.shell.currentItem == .list(.commit(oid: emptyOid, origin: .changes)) },
+      "左列閉時に空コミット一覧が今の項目に出る")
+    XCTAssertFalse(pane.shell.canOpenItemList, "空コミットは ⌘P を開けない")
+    pane.toggleItemList()
+    XCTAssertFalse(pane.itemList.isOpen)
+
+    pane.openCommitList(oid: twoFilesOid, origin: .changes, opening: .browse, revealsRow: true)
+    pumpMain(until: { pane.shell.canOpenItemList }, "変更ファイルありで ⌘P が開ける")
+    XCTAssertEqual(pane.shell.currentItem, .list(.commit(oid: twoFilesOid, origin: .changes)))
+
+    pane.toggleItemList()
+    XCTAssertTrue(pane.itemList.isOpen)
+    XCTAssertEqual(pane.itemList.rowCount, 4, "親行＋見出し＋2 ファイル")
+    XCTAssertEqual(
+      pane.itemList.selection, AnyHashable(DiffListID.commit(oid: twoFilesOid, origin: .changes)))
+    let bKey = try XCTUnwrap(pane.itemList.content?.rows.id(at: 3)?.base as? EditorDiff.Key)
+    XCTAssertEqual(bKey.path, "b.txt")
+
+    _ = pane.changedFilesList.itemListCommit(AnyHashable(bKey))
+    pane.itemList.close(.toggle)
+    XCTAssertEqual(pane.diff?.id, bKey, "ファイル行決定で個別差分が開く")
+    XCTAssertEqual(hosted.scm.commitTree.selection, .file(oid: twoFilesOid, path: "b.txt"))
+    if case .diff(let subject)? = pane.shell.currentItem {
+      XCTAssertEqual(subject.key, bKey)
+    } else {
+      XCTFail("今の項目が個別差分になっていない")
+    }
+
+    pane.toggleItemList()
+    XCTAssertEqual(pane.itemList.selection, AnyHashable(bKey), "個別表示中は該当ファイルが初期選択")
+    let parentId = DiffListID.commit(oid: twoFilesOid, origin: .changes)
+    _ = pane.changedFilesList.itemListCommit(AnyHashable(parentId))
+    pane.itemList.close(.toggle)
+    XCTAssertNil(pane.diff, "親行決定で一覧へ復帰する")
+    XCTAssertEqual(pane.shell.currentItem, .list(parentId))
+    XCTAssertEqual(hosted.scm.commitTree.selection, .commit(oid: twoFilesOid))
+  }
+
+  func testBackgroundFailedCommitReloadsOnRefreshAndSyncsOnTabReturn() throws {
+    let origin = try TempGitRepo()
+    let bare = origin.addOrigin()
+    try commitFile(origin, path: "second.txt", content: "s1\ns2\n", message: "second")
+    XCTAssertTrue(origin.git(["push", "-q", "origin", "main"]).isSuccess)
+    let headOid = origin.head()
+
+    let shallowDir = TestScratch.caseDir.appendingPathComponent(
+      "pane-shallow-bg-\(UUID().uuidString)")
+    XCTAssertTrue(
+      GitRunner.shared.runSync(
+        ["clone", "-q", "--depth=1", "file://" + bare, shallowDir.path], cwd: origin.dir.path
+      ).isSuccess)
+
+    let hosted = host(root: shallowDir.path)
+    let pane = hosted.pane
+    let editor = hosted.tab.group.editor
+    hosted.scm.onSelectTab(.graph)
+    pumpMain(
+      until: { pane.commitDetails.entries[headOid] == .failed(.shallowParentMissing) },
+      "前提: 浅いクローン境界コミットが取得不可で確定")
+    let heldCommitList = try XCTUnwrap(editor.heldDiffList(in: .changesCommit)?.list)
+    XCTAssertEqual(heldCommitList.files, [])
+
+    pane.sidebar.setOpen(false)
+    pumpMain(
+      until: { pane.shell.currentItem == .list(.commit(oid: headOid, origin: .changes)) },
+      "左列閉時に失敗コミットが今の項目に出る")
+    XCTAssertFalse(pane.shell.canOpenItemList, "取得不可コミットでは ⌘P を開けない")
+    pane.sidebar.setOpen(true)
+
+    hosted.scm.onSelectTab(.changes)
+    XCTAssertEqual(hosted.scm.tab, .changes)
+    XCTAssertTrue(
+      GitRunner.shared.runSync(["fetch", "-q", "--unshallow"], cwd: shallowDir.path).isSuccess)
+    hosted.scm.refresh()
+    pumpMain(
+      until: { pane.commitDetails.detail(oid: headOid)?.files.map(\.path) == ["second.txt"] },
+      "変更タブ滞在中でも refresh() の reloadIncomplete で裏の詳細が回復する")
+    XCTAssertEqual(hosted.scm.tab, .changes, "裏の回復で勝手にグラフタブへ切り替わらない")
+    XCTAssertEqual(heldCommitList.files, [], "隠れている一覧は復帰直前まで同期を遅延する")
+
+    hosted.scm.onSelectTab(.graph)
+    XCTAssertTrue(pane.diffList === heldCommitList)
+    XCTAssertEqual(pane.diffList?.files.map(\.path), ["second.txt"], "タブ復帰直前にファイル列が同期される")
+    pane.sidebar.setOpen(false)
+    pumpMain(until: { pane.shell.canOpenItemList }, "復帰後は ⌘P が開ける")
+  }
+
+  private func allTexts(in picture: ZonePicture) -> [String] {
+    var result: [String] = []
+    for (_, layer) in picture.layers {
+      for element in layer.elements {
+        if case .text(let line) = element {
+          result.append(line.runs.map(\.string).joined())
+        }
+      }
+    }
+    return result
+  }
+
+  private func overviewControls(in picture: ZonePicture) -> [CommitOverviewControl] {
+    picture.layers.flatMap { $0.layer.elements }.compactMap { element in
+      guard case .button(let button) = element else { return nil }
+      return button.id.base as? CommitOverviewControl
+    }
+  }
+}

@@ -2,52 +2,20 @@ import XCTest
 
 @testable import Orbe
 
-/// workspace 設定上書き層（`settingsOverride`）の永続検証（libghostty 非依存）。
-/// 新形式（canonical key）の往復と、1 キーの異常で層ごと失わないことを固定する。旧 camelCase 移行は `SettingsMigrationTests`。
 final class WorkspaceOverridePersistenceTests: OrbeTestCase {
 
-  private func layer(_ mutate: (inout SettingsLayer) -> Void) -> SettingsLayer {
-    var l = SettingsLayer()
-    mutate(&l)
-    return l
-  }
-
-  /// settingsOverride（あり/nil 混在）がディスク往復で保たれる。
-  func testOverrideRoundTripThroughFile() {
-    let original = WorkspacesFile(
-      version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [
-        WorkspaceState(
-          name: "styled", rootPath: "/", activeTab: 0,
-          tabs: [TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)],
-          settingsOverride: layer {
-            $0[SettingKeys.fontSize] = 20
-            $0[SettingKeys.theme] = .dark
-          }),
-        WorkspaceState(
-          name: "plain", rootPath: "/", activeTab: 0,
-          tabs: [TabState(cwd: "/tmp", agent: nil, explicitTitle: nil)],
-          settingsOverride: nil),
-      ])
-    WorkspacePersistence.save(original)
-    XCTAssertEqual(
-      WorkspacePersistence.load(), original,
-      "settingsOverride（あり/nil 混在）がディスク往復で保たれる")
-  }
-
-  /// workspaces.json に 1 workspace ＋ 生の settingsOverride を書く（異常キー混在の fixture 用）。
-  private func writeOverrideJSON(_ override: String) throws {
+  private func writeOverrideJSON(
+    _ override: String, version: Int = WorkspacePersistence.version,
+    tab: String = #"{"kind":"terminal","cwd":"/"}"#
+  ) throws {
     let file = """
-      {"version":\(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[\
-      {"name":"a","rootPath":"/","activeTab":0,"tabs":[{"cwd":"/"}],\
+      {"version":\(version),"activeWorkspace":0,"workspaces":[\
+      {"name":"a","rootPath":"/","activeTab":0,"tabs":[\(tab)],\
       "settingsOverride":\(override)}]}
       """
     try Data(file.utf8).write(to: workspacesFile())
   }
 
-  /// 新形式 override に型不一致の既知キーや未知キー（新しい版で足され、古い版へ戻った時に残っている項目）が
-  /// 混ざっても、健全な他項目は生き残る。層ごと失うと `isEmpty` 畳み込みで nil になり、次の save で
-  /// ディスクからも上書き消滅する——1 キーの異常やロールバックだけで workspace の見た目設定が丸ごと消える。
   func testOverrideWithTypeMismatchOrUnknownKeyKeepsOtherKeys() throws {
     try writeOverrideJSON(
       #"{"font-size":"oops","future-setting":1,"theme":"dark","default-agent":"codex"}"#)
@@ -58,8 +26,88 @@ final class WorkspaceOverridePersistenceTests: OrbeTestCase {
     XCTAssertEqual(override[SettingKeys.defaultAgent], "codex", "健全な他項目は生存する")
   }
 
-  /// workspace 上書き層の `agent-command-*` は不正な 1 キーだけ脱落し健全な他エージェントは残る。
-  /// 不正キーだけの層は空になり `nil`（継承）へ畳まれる。
+  func testInvalidEnumerationsPreserveOtherSettingsAndBothOriginalFiles() throws {
+    let values = """
+      {"theme":"unknown","emoji-font":"unknown","notification-sound":"unknown",
+       "default-agent":"unknown","harness-approval-policy":"unknown",
+       "harness-fallback-overage":"unknown","job-default-approval-policy":"unknown",
+       "job-default-interaction-policy":"unknown","future-setting":1,"font-size":18,
+       "background-blur":false,"agent-state-icons":{"future-state":"future.symbol"}}
+      """
+    let rawGlobal = Data(#"{"version":1,"values":\#(values)}"#.utf8)
+    try rawGlobal.write(to: settingsFile())
+    try writeOverrideJSON(values)
+    let rawWorkspaces = try Data(contentsOf: workspacesFile())
+    let expected = SettingsLayer([
+      .fontSize: .int(18), .backgroundBlur: .bool(false),
+      .agentStateIcons: .stringMap(["future-state": "future.symbol"]),
+    ])
+    XCTAssertEqual(SettingsPersistence.loadGlobal(), expected)
+    let file = try XCTUnwrap(WorkspacePersistence.load())
+    let override = try XCTUnwrap(file.workspaces[0].settingsOverride)
+    XCTAssertEqual(override, expected)
+    XCTAssertEqual(try Data(contentsOf: settingsFile()), rawGlobal)
+    XCTAssertEqual(try Data(contentsOf: workspacesFile()), rawWorkspaces)
+
+    let choices: [SettingID: String] = [
+      .theme: "dark", .emojiFont: "apple", .notificationSound: "custom", .defaultAgent: "agy",
+      .harnessApprovalPolicy: "ask", .harnessFallbackOverage: "after-plan",
+      .jobDefaultApprovalPolicy: "never", .jobDefaultInteractionPolicy: "fail",
+    ]
+    SettingsPersistence.saveGlobal(SettingsLayer(choices.mapValues(SettingValue.string)))
+    let global = SettingsPersistence.loadGlobal()
+    let effective = EffectiveSettings(global.overlaid(with: override))
+    for (id, choice) in choices {
+      XCTAssertEqual(effective.value(id), .string(choice), "\(id)")
+      let row = WindowController.configRow(
+        descriptor: SettingsRegistry.descriptor(id), global: global, override: override,
+        availableAgents: ["harness"])
+      XCTAssertEqual(row["scope"] as? String, "global", "\(id)")
+      XCTAssertEqual(row["value"] as? String, choice, "\(id)")
+    }
+  }
+
+  func testInvalidCustomSoundsInheritGlobalSourcesAndCollapseEmptyOverride() throws {
+    let sounds = #"""
+      {"notification-sound-custom-done":{"file":".","duration":"1"},
+       "notification-sound-custom-waiting":{"file":"wait.wav","duration":"0.0001"}}
+      """#
+    try writeOverrideJSON(sounds)
+    let file = try XCTUnwrap(WorkspacePersistence.load())
+    XCTAssertNil(file.workspaces[0].settingsOverride)
+
+    let done = CustomSoundSource(file: "a.wav", name: "a.mp3", duration: 1)
+    let waiting = CustomSoundSource(file: "b.wav", name: "b.mp3", duration: 2)
+    var global = SettingsLayer()
+    global[SettingKeys.notificationSoundCustomDone] = done
+    global[SettingKeys.notificationSoundCustomWaiting] = waiting
+    let mixed = #"""
+      {"notification-sound-custom-done":{"file":"../d.wav","duration":"1"},
+       "notification-sound-custom-waiting":{"file":"w.wav","duration":"10.0006"},"font-size":16}
+      """#
+    try writeOverrideJSON(mixed)
+    let loaded = try XCTUnwrap(WorkspacePersistence.load())
+    let override = try XCTUnwrap(loaded.workspaces[0].settingsOverride)
+    XCTAssertEqual(override, SettingsLayer([.fontSize: .int(16)]))
+    let effective = EffectiveSettings(global.overlaid(with: override))
+    XCTAssertEqual(effective[SettingKeys.notificationSoundCustomDone], done)
+    XCTAssertEqual(effective[SettingKeys.notificationSoundCustomWaiting], waiting)
+  }
+
+  func testLegacyOverrideNormalizesRangesAndFontWhilePreservingThemeFallback() throws {
+    let raw = #"""
+      {"fontSize":0,"backgroundOpacity":101,"fontFamily":"  ","theme":"unknown","backgroundBlur":true}
+      """#
+    try writeOverrideJSON(raw, version: 3, tab: #"{"tree":{"leaf":{"cwd":"/"}}}"#)
+    let loaded = try XCTUnwrap(WorkspacePersistence.load())
+    XCTAssertEqual(
+      loaded.workspaces[0].settingsOverride,
+      SettingsLayer([
+        .fontSize: .int(6), .backgroundOpacity: .int(100), .theme: .string("auto"),
+        .backgroundBlur: .bool(true),
+      ]))
+  }
+
   func testWorkspaceAgentLaunchCommandOverrideDropsOnlyInvalidKeyAndCollapsesEmptyLayer() throws {
     try writeOverrideJSON(
       #"{"agent-command-claude":"  ENV=1 claude  ","agent-command-codex":"codex 'unclosed"}"#)
@@ -72,5 +120,22 @@ final class WorkspaceOverridePersistenceTests: OrbeTestCase {
     let collapsed = try XCTUnwrap(WorkspacePersistence.load())
     XCTAssertNil(
       collapsed.workspaces[0].settingsOverride, "不正キーだけで層が空になったら nil（継承）へ畳む")
+  }
+
+  func testAppWideSettingsInOverrideAreDroppedKeepingOtherKeys() throws {
+    let override = """
+      {"font-size":18,"harness-fallback-threshold":85,"harness-fallback-overage":"after-plan"}
+      """
+    var expected = SettingsLayer()
+    expected[SettingKeys.fontSize] = 18
+
+    try writeOverrideJSON(override)
+    XCTAssertEqual(
+      try XCTUnwrap(WorkspacePersistence.load()).workspaces[0].settingsOverride, expected)
+
+    try writeOverrideJSON(override, version: 3, tab: #"{"tree":{"leaf":{"cwd":"/"}}}"#)
+    XCTAssertEqual(
+      try XCTUnwrap(WorkspacePersistence.load()).workspaces[0].settingsOverride, expected,
+      "旧形式のファイルでも同じ")
   }
 }

@@ -1,14 +1,6 @@
 import AppKit
 import OrbeEditorCore
 
-/// 試しのスレッド——PR コメントスレッドの構成を、絵の差し込みに描く絵として組んだもの。差し込みの flow（`editor_rows`）
-/// と、画面に出す試しの場（`EditorRowsTrialTests`）と、編集メニューの経路のテスト（`EditorZoneEditingMenuTests`）が載せる。
-///
-/// 枠（半透明の地・枠線 1・影）・頭（枠線の内側に高さ 26 の帯と下縁 1。帯は上の 2 角だけ丸い。行と話題・状態の点・押せる
-/// 「解決」「折りたたむ」）・コメント（アバターの円と頭文字か
-/// OrbeGlyph・名前と時刻と未送信の札・幅で折り返す本文とインラインコードの地・関連コミット）・返信の入力欄と 2 つの
-/// ボタン。本文と関連コミットは選べる文。押せる場所はホバーで見た目を変え、押すと頭に「押した: …」を出す。入力欄は
-/// 行の数か空 ↔ 空でないが変わったときだけ描き直させる（打鍵ごとには描き直さない）。
 @MainActor
 final class SampleThreadZone: SurfaceZone {
   struct Comment {
@@ -35,7 +27,6 @@ final class SampleThreadZone: SurfaceZone {
   let status: String
   let comments: [Comment]
   let field: ZoneTextField
-  /// 描き直させる面（載せた後に置く）。
   weak var surface: (any TextSurface)?
   private(set) var hovered: AnyHashable?
   private(set) var pressed: String?
@@ -52,7 +43,6 @@ final class SampleThreadZone: SurfaceZone {
     field.didChange = { [weak self] field in self?.fieldDidChange(field) }
   }
 
-  /// 既定のサンプルスレッド（2 件のコメントと返信入力欄の初期文を持つ）。
   static func sample(line: Int, id: String) -> SampleThreadZone {
     SampleThreadZone(
       line: "行 \(line)", topic: "coalesce の判定", status: "未送信",
@@ -72,8 +62,6 @@ final class SampleThreadZone: SurfaceZone {
           commit: "c41d8aa · StateHooksTests: testCoalesceSkipsUnrelated"),
       ], reply: "了解。それなら OK", id: id)
   }
-
-  // MARK: - 絵の差し込み
 
   func zone(_ event: ZoneEvent) {
     switch event {
@@ -133,7 +121,6 @@ final class SampleThreadZone: SurfaceZone {
       layers: [(.zero, ZoneLayer(elements: background + canvas.elements, texts: canvas.texts))])
   }
 
-  /// 描く要素と選べる文を積む。
   struct Canvas {
     var elements: [ZoneElement] = []
     var texts: [ZoneText] = []
@@ -149,7 +136,6 @@ final class SampleThreadZone: SurfaceZone {
     }
   }
 
-  /// 頭（高さ 26）——左に行と話題、右に状態と押せる「解決」「折りたたむ」。高さを返す。
   private func header(_ frame: CGRect, into canvas: inout Canvas) -> CGFloat {
     let height: CGFloat = 26
     let font = NSFont.systemFont(ofSize: 11)
@@ -188,7 +174,6 @@ final class SampleThreadZone: SurfaceZone {
     return height
   }
 
-  /// コメント 1 件（アバター 20・名前の行・折り返す本文・関連コミット）。高さを返す。
   private func comment(
     _ comment: Comment, index: Int, top: CGFloat, frame: CGRect, into canvas: inout Canvas
   ) -> CGFloat {
@@ -254,12 +239,8 @@ final class SampleThreadZone: SurfaceZone {
     return max(20, y - top)
   }
 
-  /// インラインコードの左右の余白（4px）。
   private static let codePadding: CGFloat = 4
 
-  /// 本文（12px・行高 1.6・text2。インラインコードは等幅・accentBright・地 tint(accent, 0.12)・左右の余白 4）を幅で
-  /// 折り返して置く。
-  /// 高さを返す。
   private func body(
     _ parts: [Part], id: String, in area: CGRect, into canvas: inout Canvas
   ) -> CGFloat {

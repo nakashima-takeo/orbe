@@ -3,13 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// PR の diff が使う git の読み（マージベース・rename の対応・先行と遅れ・push 先の追跡 ref・ref の値）と、コミットを指定する
-/// fetch（`GitRepo.fetch(commits:from:handle:completion:)`）。実 git の一時リポジトリでテストする。remote には、ローカルの
-/// bare リポジトリを使う（ネットワークに出ない）。
-///
-/// 壊れると何が起きるか: PR のコミットを取りに行くたびに利用者のリポジトリへ ref・FETCH_HEAD・タグが増える（端末で
-/// FETCH_HEAD を使う手順が別のコミットを指す）。rename されたファイルを元のパスと比べられず、全部の行が追加に見える。
-/// 手元とのずれの数が逆になる。
 @MainActor
 final class GitRepoCommitsTests: OrbeTestCase {
   private var temp: TempGitRepo!
@@ -48,9 +41,6 @@ final class GitRepoCommitsTests: OrbeTestCase {
     return result
   }
 
-  /// remote に、どのブランチにも無い（`refs/pull/1/head` だけが指す）コミットを置く。そのコミットには remote のタグも付け、
-  /// 手元は remote のタグを全部取る設定（`tagOpt=--tags`）にする——この設定が無いと、コミットを指定した fetch は
-  /// `--no-tags` を外してもタグを取らず、`--no-tags` が効いているかを確かめられない。
   private func stagePullRequestCommit() throws -> String {
     let bare = temp.addOrigin()
     XCTAssertTrue(temp.git(["config", "remote.origin.tagOpt", "--tags"]).isSuccess)
@@ -71,7 +61,6 @@ final class GitRepoCommitsTests: OrbeTestCase {
     return refs + "FETCH_HEAD=\(fetchHead)"
   }
 
-  /// コミットを指定した fetch は、そのコミットだけを手元に持ってきて、ref・FETCH_HEAD・タグを 1 つも書かない。
   func testFetchingByCommitWritesNoRef() throws {
     let pr = try stagePullRequestCommit()
     let before = refsAndFetchHead()
@@ -85,7 +74,6 @@ final class GitRepoCommitsTests: OrbeTestCase {
     XCTAssertEqual(refsAndFetchHead(), before, "ref・FETCH_HEAD・タグが変わらない")
   }
 
-  /// コミットを渡さなければ git を起こさずに成功で返り、設定の refspec で ref を書く普通の fetch にならない。
   func testFetchingNoCommitsWritesNothing() throws {
     temp.addOrigin()
     try temp.advanceOrigin(writing: "b.txt", "b\n")
@@ -99,7 +87,6 @@ final class GitRepoCommitsTests: OrbeTestCase {
     XCTAssertEqual(refsAndFetchHead(), before, "origin/main が進まない")
   }
 
-  /// remote に無いコミットは取れず、git の理由つきの失敗で返る。
   func testFetchingAnUnknownCommitFails() throws {
     temp.addOrigin()
     let failure = landed {
@@ -113,7 +100,6 @@ final class GitRepoCommitsTests: OrbeTestCase {
     XCTAssertFalse(reason.isEmpty)
   }
 
-  /// マージベースは共通の祖先。求まらなければ、コミットが手元に無いのか共通の祖先が無いのかを分けて返す。
   func testTheMergeBaseIsTheCommonAncestorOrNothing() throws {
     let base = temp.head()
     XCTAssertTrue(temp.git(["checkout", "-q", "-b", "feat"]).isSuccess)
@@ -131,8 +117,6 @@ final class GitRepoCommitsTests: OrbeTestCase {
       landed { self.repo.mergeBase(main, other, completion: $0) }, .unrelated, "共通の祖先が無い")
   }
 
-  /// rename の対応は新しいパス → 元のパスで、rename でない変更は入らない（rename が無ければ空）。パスは空白や非 ASCII を
-  /// 含んでもそのまま読む。
   func testRenamesMapTheNewPathToTheOriginal() throws {
     try temp.write("long.txt", (1...20).map { "line \($0)\n" }.joined())
     try temp.write("other.txt", (1...20).map { "other \($0)\n" }.joined())
@@ -164,7 +148,6 @@ final class GitRepoCommitsTests: OrbeTestCase {
       .some(GitCommitCounts(ahead: 0, behind: 1)))
   }
 
-  /// push 先の追跡 ref の名前は、push 先の remote（設定が無ければ origin）とローカル名で決まる。
   func testThePushTrackingRefFollowsThePushRemote() throws {
     XCTAssertTrue(temp.git(["branch", "feat"]).isSuccess)
     XCTAssertEqual(
@@ -182,7 +165,6 @@ final class GitRepoCommitsTests: OrbeTestCase {
       .some(.ref("refs/remotes/fork/feat")), "push 先の設定")
   }
 
-  /// 指定した ref の値だけが入り、無い ref は入らない（パターンの下の階層の ref も入らない）。
   func testRefValuesHoldOnlyTheNamedRefs() throws {
     XCTAssertTrue(temp.git(["update-ref", "refs/remotes/origin/feat/x", "HEAD"]).isSuccess)
     XCTAssertTrue(temp.git(["update-ref", "refs/remotes/origin/main", "HEAD"]).isSuccess)

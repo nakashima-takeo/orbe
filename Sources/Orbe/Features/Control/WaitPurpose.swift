@@ -1,15 +1,8 @@
-/// 待機の目的——何で起きるか・起きたときの応答の形・時間切れの形。`Connection` が待機ごとに
-/// 1 つ持ち、配信された record を `matches` で選び `reply` で応答の本体へ写す。応答の `seq` は
-/// `reply` ではなく `respond` が刻む——イベントで完結した応答は呼び出し側が record の seq を渡す。
 enum WaitPurpose {
-  /// `wait_for_event`。フィルタは全て省略可（省略＝全通し）。
   case event(tabId: Int?, kinds: Set<String>?, value: String?)
-  /// `prompt_agent`。送信より後で最初に止まる agent_state（done / waiting / 消滅）で返す。
   case promptOutcome(tabId: Int)
-  /// `spawn_agent` / `resume_agent`。起動より後の最初の idle で返す。
   case agentReady(tabId: Int, launch: AgentLaunch)
 
-  /// `wait_for_event` のフィルタ（tabId / kinds / value）を `.event` へ解く。kinds は空でなく既知の語だけ（-32602）。
   static func eventFilter(tabId: Int?, kinds: [String]?, value: String?) throws(ControlError)
     -> WaitPurpose
   {
@@ -50,7 +43,6 @@ enum WaitPurpose {
     }
   }
 
-  /// `matches` した record への応答の本体。
   func reply(_ record: ControlEventRecord) -> Result<Any, ControlError> {
     switch (self, record.event) {
     case (.event, _):
@@ -71,7 +63,6 @@ enum WaitPurpose {
     }
   }
 
-  /// 時間切れの応答（`seq` は `respond` が応答時点の最新を刻む）。
   var timedOut: [String: Any] {
     switch self {
     case .event, .promptOutcome:

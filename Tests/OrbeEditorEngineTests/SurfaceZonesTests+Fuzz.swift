@@ -5,12 +5,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 主が本文でない間に本文へ直接届く操作（view へのセレクタ・契約の口・IME の呼び出し）を、入力欄の打鍵・絵の差し込みの
-/// 文の選択・Esc・押下と混ぜて流しても、打鍵・削除・undo / redo は主の場にだけ効き、契約の選択の口は主を
-/// 本文にし、本文の写し・カーソルが文書と一致し、入力欄の場の文・カーソル・変換中の文字が入力欄の文と一致し、主と
-/// 絵の差し込みの文の選択が規則どおり（絵の差し込みの文が主なら選択がまとまりの中にあり、そうでなければ選択は無い。
-/// 変換中なのは主の場だけ）で、最後に本文と入力欄の undo を尽くすとそれぞれ元に戻る。壊れると「ある順の操作でだけ」
-/// 返信の字がソースへ入る・undo が別の場を戻す・変換中の字が場からずれる。
 extension SurfaceZonesTests {
   private static let fuzzSeeds: [UInt64] = [0x20e, 0x3, 0x11]
 
@@ -23,7 +17,6 @@ extension SurfaceZonesTests {
     try fuzz(seeds: Self.fuzzSeeds, steps: 2000)
   }
 
-  /// 種ごとに `steps` 手を流す。最初に失敗した手で止める。
   private func fuzz(seeds: some Sequence<UInt64>, steps: Int) throws {
     for seed in seeds {
       guard try fuzz(seed: seed, steps: steps) else { return }
@@ -44,7 +37,6 @@ extension SurfaceZonesTests {
     thread.surface = surface
     surface.setRows(zone(thread, at: 3))
     var generator = SplitMix(seed: seed)
-    // 種の並びの定義と同じ 16 進数で出す。
     let hexSeed = "0x" + String(seed, radix: 16)
     for index in 0..<steps {
       let label = "seed \(hexSeed) step \(index)"
@@ -55,7 +47,6 @@ extension SurfaceZonesTests {
         try check(opened, field, label)
         switch kind {
         case 4...8:
-          // 打鍵・削除・undo / redo は主の場にだけ効く。
           if before.primary != .body {
             XCTAssertEqual(text(opened.document), before.body, "\(label): 主でない本文は変わらない")
           }
@@ -80,7 +71,6 @@ extension SurfaceZonesTests {
     }
   }
 
-  /// 操作 1 手（`kind` は 0..<22）。
   private func step(
     _ kind: Int, on opened: Opened, _ thread: ThreadZone, _ generator: inout SplitMix
   ) throws {

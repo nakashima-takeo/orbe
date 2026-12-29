@@ -5,10 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `VNodePathWatcher` の `kqueue`（`EVFILT_VNODE` + `O_EVTONLY`）単一パス監視と祖先からの段階昇格を守る。
-///
-/// 壊れると何が起きるか。開きっぱなしの `claude` JSONL への追記や原子的置換による改名、
-/// 新規会話で後から作られるタイトルファイルが検知されず、タブ名がターン終了まで／永久に更新されない。
 final class VNodePathWatcherTests: OrbeTestCase {
   private let queue = DispatchQueue(label: "dev.orbe.tests.vnode-path-watcher")
   private var watchers: [VNodePathWatcher] = []
@@ -29,7 +25,6 @@ final class VNodePathWatcherTests: OrbeTestCase {
     return watcher
   }
 
-  /// 持続 fd への `close()` 前の追記を検知し、`cancel()` 後の書き込みでは通知しない。
   func testDetectsAppendOnOpenDescriptorAndStopsAfterCancel() throws {
     let file = TestScratch.caseDir.appendingPathComponent("open.jsonl")
     try Data("init\n".utf8).write(to: file)
@@ -59,7 +54,6 @@ final class VNodePathWatcherTests: OrbeTestCase {
     XCTAssertEqual(queue.sync { targetCount }, countBeforeCancel, "cancel() 後は通知しない")
   }
 
-  /// 原子的置換（`rename` 上書き）後も新 inode を追従し、削除後の再作成でも通知を再開する。
   func testFollowsAtomicReplacementAndDeleteThenRecreate() throws {
     let file = TestScratch.caseDir.appendingPathComponent("note.pbtxt")
     let tmp = TestScratch.caseDir.appendingPathComponent("note.pbtxt.tmp")
@@ -68,7 +62,6 @@ final class VNodePathWatcherTests: OrbeTestCase {
     var count = 0
     _ = startWatcher(path: file.path) { count += 1 }
 
-    // 原子的置換: rename 上書きで通知され、新 inode への追記も続けて検知する。
     try Data("v2".utf8).write(to: tmp)
     XCTAssertEqual(rename(tmp.path, file.path), 0)
     pumpMain(until: { self.queue.sync { count >= 1 } }, "原子的置換の通知")
@@ -80,7 +73,6 @@ final class VNodePathWatcherTests: OrbeTestCase {
     close(replacedFd)
     pumpMain(until: { self.queue.sync { count > afterReplace } }, "置換後の新 inode 追記を検知")
 
-    // 削除→祖先監視へ降格→再作成→再追記。
     let beforeDelete = queue.sync { count }
     try FileManager.default.removeItem(at: file)
     pumpMain(until: { self.queue.sync { count > beforeDelete } }, "ファイル削除の通知")
@@ -97,8 +89,6 @@ final class VNodePathWatcherTests: OrbeTestCase {
     pumpMain(until: { self.queue.sync { count > beforeFinalWrite } }, "再作成後の追記を検知")
   }
 
-  /// 2 階層以上下の未存在ファイルは祖先から段階昇格し、兄弟ファイル・中間ディレクトリ作成だけでは
-  /// 通知せず、対象ファイル出現時に通知して以後の追記も追従する。
   func testEscalatesThroughMissingAncestorsWithoutNotifyingUntilTargetAppears() throws {
     let base = TestScratch.caseDir.appendingPathComponent("watch-base", isDirectory: true)
     try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
@@ -111,12 +101,10 @@ final class VNodePathWatcherTests: OrbeTestCase {
     _ = startWatcher(path: targetFile.path) { targetCount += 1 }
     _ = startWatcher(path: base.path) { baseWrites += 1 }
 
-    // 無関係な兄弟ファイル作成では通知しない。
     try Data("noise".utf8).write(to: base.appendingPathComponent("sibling.txt"))
     pumpMain(until: { self.queue.sync { baseWrites >= 1 } }, "兄弟ファイル作成の親 write 配送")
     XCTAssertEqual(queue.sync { targetCount }, 0, "兄弟ファイル作成では通知しない")
 
-    // 1 段目・2 段目ディレクトリ作成だけでは通知しない。
     let beforeLevel1 = queue.sync { baseWrites }
     try FileManager.default.createDirectory(at: level1, withIntermediateDirectories: false)
     pumpMain(until: { self.queue.sync { baseWrites > beforeLevel1 } }, "level1 作成の親 write 配送")
@@ -128,7 +116,6 @@ final class VNodePathWatcherTests: OrbeTestCase {
     pumpMain(until: { self.queue.sync { level1Writes >= 1 } }, "level2 作成の write 配送")
     XCTAssertEqual(queue.sync { targetCount }, 0, "中間ディレクトリ level2 のみでは通知しない")
 
-    // 対象ファイル出現で初めて通知され、以後の追記も追従する。
     try Data("title: \"ready\"\n".utf8).write(to: targetFile)
     pumpMain(until: { self.queue.sync { targetCount >= 1 } }, "対象ファイル出現で通知")
 
@@ -140,7 +127,6 @@ final class VNodePathWatcherTests: OrbeTestCase {
     pumpMain(until: { self.queue.sync { targetCount > afterAppear } }, "昇格後のファイル追記を検知")
   }
 
-  /// ファイル監視・祖先ディレクトリ監視とも `FD_CLOEXEC` 付きで fd を開き、子プロセスへ継承させない。
   func testWatchDescriptorsSetCloseOnExecForFileAndAncestor() throws {
     let dir = TestScratch.caseDir.appendingPathComponent("cloexec-dir", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

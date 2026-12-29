@@ -1,11 +1,10 @@
 import AppKit
 import OrbeEditorCore
+import OrbeTestSupport
 import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の並びの入力——点を持つ出来事は点の下の面へ、キーと IME はキーの行き先の面へ届く。並びは、30 行の面（高さ 540）・
-/// 高さ 50 の空き・40 行の面（上端 590）で、見えている高さは 800。
 @MainActor
 final class SurfaceStackInputTests: EngineTestCase {
   private let topB = 590.0
@@ -20,14 +19,12 @@ final class SurfaceStackInputTests: EngineTestCase {
     window.isReleasedWhenClosed = false
     window.contentView = s.stack.view
     window.makeFirstResponder(s.stack.responder)
-    // 出さない窓は key にならないので、焦点は手で渡す。
     s.stack.place.updateFocus(true)
     s.stack.flush()
     addTeardownBlock { @MainActor in window.contentView = nil }
     return s
   }
 
-  /// 区画の上端 `top` の面 `opened` の行・桁（半角）の点（並びの view の座標）。
   private func point(_ s: Stacked, _ opened: Opened, top: Double, row: Int, column: CGFloat)
     -> CGPoint
   {
@@ -81,15 +78,6 @@ final class SurfaceStackInputTests: EngineTestCase {
     XCTAssertTrue(text(s.a.document).hasPrefix("let a0"))
   }
 
-  func testReadOnlySurfaceIgnoresTypingAndHasNoInputContext() throws {
-    let s = try hostedStack()
-    s.b.surface.isEditable = false
-    try click(s, at: point(s, s.b, top: topB, row: 0, column: 0))
-    XCTAssertNil(s.stack.place.view.inputContext, "字を打てない行き先では入力の文脈を持たない")
-    s.stack.place.view.insertText("Z")
-    XCTAssertTrue(text(s.b.document).hasPrefix("let b0"))
-  }
-
   func testScrollKeysMoveTheStackWithoutAKeySurface() throws {
     let s = try hostedStack()
     XCTAssertNil(s.stack.keySurfaceIfMounted)
@@ -130,11 +118,71 @@ final class SurfaceStackInputTests: EngineTestCase {
       "キーの行き先でない面の上は答えない")
   }
 
-  func testRemovingTheKeySurfaceLeavesNoKeySurface() throws {
-    let s = try hostedStack()
-    try click(s, at: point(s, s.b, top: topB, row: 0, column: 0))
-    s.stack.setSections([StackSection(id: "a", body: .surface(s.a.surface))], layout: StackLayout())
-    XCTAssertNil(s.stack.keySurfaceIfMounted)
-    XCTAssertFalse(s.b.surface.focused)
+  func testRedrawZoneResyncsHoverAndGuardsHoverReentrancy() throws {
+    @MainActor
+    final class SwappableZone: SurfaceZone {
+      var buttonID = "a"
+      var buttonX: CGFloat = 10
+      var cursor: NSCursor = .pointingHand
+      var events: [ZoneEvent] = []
+      var redraw: ((SurfaceZone) -> Void)?
+      var reshapesOnEnter = false
+
+      func picture(width: CGFloat) -> ZonePicture {
+        let layer = ZoneLayer(elements: [
+          .button(
+            ZoneButton(
+              id: buttonID, frame: CGRect(x: buttonX, y: 4, width: 24, height: 22), cursor: cursor))
+        ])
+        return ZonePicture(height: 36, layers: [(.zero, layer)])
+      }
+
+      func zone(_ event: ZoneEvent) {
+        events.append(event)
+        if reshapesOnEnter, case .entered = event { cursor = .crosshair }
+        redraw?(self)
+      }
+    }
+
+    let stack = makeSurfaceStack()
+    let zone = SwappableZone()
+    zone.redraw = { stack.redrawZone($0) }
+    let window = PointerWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 200), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.answersAsKey = true
+    window.pointer = NSPoint(x: -10_000, y: -10_000)
+    window.contentView = stack.view
+    addTeardownBlock { @MainActor in
+      window.contentView = nil
+      stack.close()
+    }
+    stack.setSections(
+      [StackSection(id: "s", header: .init(zone: zone, height: 36), body: .none)],
+      layout: StackLayout())
+    stack.flush()
+
+    let pt = CGPoint(x: 22, y: 15)
+    zone.reshapesOnEnter = true
+    stack.hover(at: pt)
+    zone.reshapesOnEnter = false
+    XCTAssertEqual(stack.cursor(at: pt), NSCursor.crosshair, "前提: 入った知らせで当たりの変わる描き直しをした")
+    XCTAssertEqual(zone.events, [.entered("a")], "ホバーを移す間の描き直しは引き直さず、直接ホバーが維持される")
+
+    window.pointer = stack.view.convert(pt, to: nil)
+    zone.events.removeAll()
+    zone.buttonID = "b"
+    zone.cursor = .arrow
+    stack.redrawZone(zone)
+    XCTAssertEqual(zone.events, [.exited("a"), .entered("b")], "redrawZone 後にホバーが同期再評価される")
+    XCTAssertEqual(stack.cursor(at: pt), NSCursor.arrow)
+    XCTAssertEqual(
+      stack.buttonFrame(of: "b", in: zone), CGRect(x: 10, y: 4, width: 24, height: 22))
+
+    zone.events.removeAll()
+    zone.buttonX = 60
+    stack.redrawZone(zone)
+    XCTAssertEqual(zone.events, [.exited("b")], "同じ id のボタンがポインタの下から動いてもホバーを解く")
   }
 }

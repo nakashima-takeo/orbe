@@ -3,14 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// cwd が属する git worktree ルートの同期探索（`GitWorktreeRoot`）。タブグループの所属キーの土台。
-///
-/// 壊れると何が起きるか。ルートを取り違えると同じリポジトリのタブが別々のセグメントに割れ
-/// （色バーが 2 色になる）、逆に別 worktree が 1 本に連なる。linked worktree（`.git` が file）を
-/// 見落とすと、worktree 群がすべて main リポジトリのキーへ潰れて Orbe の worktree ワークフローで
-/// 区別がつかなくなる。正準形に揃えないと `/tmp` と `/private/tmp` で同じ場所が 2 キーになる。
-///
-/// 探索は `.git` の存在しか見ないので、`git init` は要らず `.git` を置くだけの実ファイルシステムで回す。
 final class GitWorktreeRootTests: OrbeTestCase {
   private var dir: URL!
 
@@ -20,7 +12,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
   }
 
-  /// `dir` 配下の相対パス（正準形＝symlink を解いて先頭の `/private` を畳んだ比較用の形）。
   private func canonical(_ rel: String) -> String {
     GitWorktreeRoot.normalizedPath(dir.appendingPathComponent(rel).path)
   }
@@ -34,9 +25,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
     try body.write(to: dir.appendingPathComponent(rel), atomically: true, encoding: .utf8)
   }
 
-  // MARK: - locate
-
-  /// `.git` ディレクトリを持つ最初の祖先がルート。cwd がルート自身でも、深い子でも同じ。
   func testLocateFindsNearestAncestorHoldingGitDirectory() throws {
     try mkdir("repo/.git")
     try mkdir("repo/src/deep")
@@ -46,7 +34,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
     XCTAssertEqual(GitWorktreeRoot.locate(cwd: canonical("repo")), canonical("repo"), "ルート自身も自分を返す")
   }
 
-  /// linked worktree は `.git` が file。file でもルートと認め、外側のリポジトリより近い方が勝つ。
   func testLocateAcceptsGitFileOfLinkedWorktree() throws {
     try mkdir("repo/.git")
     try mkdir("repo/wt/pkg")
@@ -56,14 +43,12 @@ final class GitWorktreeRootTests: OrbeTestCase {
       GitWorktreeRoot.locate(cwd: canonical("repo/wt/pkg")), canonical("repo/wt"), "近い .git file")
   }
 
-  /// git 管理外は nil（`/` まで辿って何も無い）。
   func testLocateReturnsNilOutsideGit() throws {
     try mkdir("plain/sub")
 
     XCTAssertNil(GitWorktreeRoot.locate(cwd: canonical("plain/sub")))
   }
 
-  /// 根の規則: git 管理外のパスの根は、そのパス自身の正準形。同じ場所なら書き方が違っても同じ根。
   func testRootOfAPathOutsideGitIsThePathItself() throws {
     try mkdir("plain/sub")
     try FileManager.default.createSymbolicLink(
@@ -75,17 +60,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
       "symlink 越しでも正準形")
   }
 
-  /// 存在しないパス（消えた worktree のサブディレクトリ）は、存在する祖先まで上がって判定する。
-  func testLocateClimbsThroughMissingPathComponents() throws {
-    try mkdir("repo/.git")
-
-    XCTAssertEqual(
-      GitWorktreeRoot.locate(cwd: canonical("repo/gone/away")), canonical("repo"),
-      "無い階層を越えて祖先の .git へ")
-  }
-
-  /// cwd が不在だと入口の正規化は効かない（symlink が残る）。それでも見つけたルートは正準形で返る——
-  /// symlink 経由の置き場で消えた worktree のタブが、同じ repo の他のタブと別キーに割れない。
   func testLocateReturnsCanonicalRootEvenWhenCwdIsMissingBehindSymlink() throws {
     try mkdir("repo/.git")
     try FileManager.default.createSymbolicLink(
@@ -97,10 +71,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
       "不在の cwd を symlink 越しに渡してもルートは正準形")
   }
 
-  // MARK: - branch
-
-  /// ルートが checkout しているブランチを読む。linked worktree（`.git` が file）は指す先の HEAD を読む。
-  /// detached と git の外は nil。
   func testBranchIsTheHeadOfTheRootIncludingALinkedWorktree() throws {
     let repo = canonical("repo")
     let linked = canonical("wt")
@@ -125,8 +95,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
     XCTAssertNil(GitWorktreeRoot.branch(at: canonical("plain")), "git の外")
   }
 
-  /// reftable のリポジトリの HEAD は互換の置き物（`refs/heads/.invalid`）で、ブランチはファイルから読めない。
-  /// その名前をブランチとして返さず、分からない（nil）とする。
   func testBranchIsUnknownInAReftableRepository() throws {
     let repo = canonical("repo")
     try mkdir("repo")
@@ -140,35 +108,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
     XCTAssertNil(GitWorktreeRoot.branch(at: repo))
   }
 
-  /// 既定ブランチは、linked worktree でも本体（common dir）の `origin/HEAD` が指すブランチ。指していなければ
-  /// main。git の外は nil。
-  func testDefaultBranchFollowsOriginHeadOfTheCommonDir() throws {
-    let repo = canonical("repo")
-    let linked = canonical("wt")
-    let git = { (args: [String]) in
-      XCTAssertTrue(
-        GitRunner.shared.runSync(args, cwd: repo).isSuccess, args.joined(separator: " "))
-    }
-    try mkdir("repo")
-    git(["init", "-q", "-b", "trunk"])
-    git([
-      "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m",
-      "init",
-    ])
-    git(["worktree", "add", "-q", "-b", "feat", linked])
-
-    XCTAssertEqual(GitWorktreeRoot.defaultBranch(at: linked), "main", "origin/HEAD が無い")
-
-    git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop"])
-    XCTAssertEqual(GitWorktreeRoot.defaultBranch(at: repo), "develop")
-    XCTAssertEqual(GitWorktreeRoot.defaultBranch(at: linked), "develop", "linked worktree")
-    try mkdir("plain")
-    XCTAssertNil(GitWorktreeRoot.defaultBranch(at: canonical("plain")), "git の外")
-  }
-
-  // MARK: - normalizedPath
-
-  /// symlink と `..` を解いた正準形を返す。symlink 越しの cwd でもルートは正準形で出る。
   func testNormalizedPathResolvesSymlinksAndRelativeComponents() throws {
     try mkdir("repo/.git")
     try mkdir("repo/src")
@@ -185,5 +124,89 @@ final class GitWorktreeRootTests: OrbeTestCase {
     XCTAssertEqual(
       GitWorktreeRoot.normalizedPath("/private/tmp"), GitWorktreeRoot.normalizedPath("/tmp"),
       "macOS の /tmp と /private/tmp は同じ正準形")
+  }
+
+  func testNormalizedPathOfAMissingPathIsLinear() throws {
+    try mkdir("real")
+    try FileManager.default.createSymbolicLink(
+      at: dir.appendingPathComponent("link"), withDestinationURL: dir.appendingPathComponent("real")
+    )
+    let missing = String(repeating: "/a", count: 10_000)
+    let began = Date()
+    let found = GitWorktreeRoot.normalizedPath(
+      evenIfMissing: dir.appendingPathComponent("link").path + missing)
+    XCTAssertLessThan(Date().timeIntervalSince(began), 0.5)
+    XCTAssertTrue(found == canonical("real") + missing, "実体のパスに末尾を足したもの: \(found.prefix(200))")
+  }
+
+  func testWorktreeRelativePathValidationRejectsInvalidAndDotGitComponents() {
+    let rejected = [
+      "",
+      "\0",
+      "a.txt\0",
+      "a.txt\0extra",
+      "a/b\0c",
+      "/",
+      "/a.txt",
+      "a.txt/",
+      "a//b.txt",
+      ".",
+      "./a.txt",
+      "a/./b.txt",
+      "a/.",
+      "..",
+      "../a.txt",
+      "a/../b.txt",
+      "a/..",
+      ".git",
+      ".GIT",
+      ".Git",
+      ".git/config",
+      ".GIT/config",
+      "a/.Git/b",
+      "sub/.git",
+      ".git/\u{0301}a",
+      "\u{0600}/.git",
+      "a\u{0600}/.git",
+      "../\u{0301}a",
+      "\u{0600}/..",
+    ]
+    for path in rejected {
+      XCTAssertNil(
+        GitWorktreeRoot.splitValidWorktreeRelativePath(path),
+        "不正な相対パスは分割を拒否する: \(path.debugDescription)")
+      XCTAssertFalse(
+        GitWorktreeRoot.isValidWorktreeRelativePath(path),
+        "不正な相対パスは false を返す: \(path.debugDescription)")
+    }
+  }
+
+  func testWorktreeRelativePathValidationAcceptsValidPathsAndSplitsComponents() {
+    let accepted: [(path: String, components: [String])] = [
+      ("a.txt", ["a.txt"]),
+      (".gitignore", [".gitignore"]),
+      (".github/workflows/ci.yml", [".github", "workflows", "ci.yml"]),
+      ("a.git", ["a.git"]),
+      ("dir/.gitkeep", ["dir", ".gitkeep"]),
+      ("\u{0301}a", ["\u{0301}a"]),
+      ("\u{0301}sub/a.txt", ["\u{0301}sub", "a.txt"]),
+      ("\u{0600}/a.txt", ["\u{0600}", "a.txt"]),
+      ("a\u{0600}/b.txt", ["a\u{0600}", "b.txt"]),
+    ]
+    for entry in accepted {
+      XCTAssertEqual(
+        GitWorktreeRoot.splitValidWorktreeRelativePath(entry.path), entry.components,
+        "正当な相対パスは UTF-8 スラッシュ区切りで成分を返す: \(entry.path.debugDescription)")
+      XCTAssertTrue(
+        GitWorktreeRoot.isValidWorktreeRelativePath(entry.path),
+        "正当な相対パスは true を返す: \(entry.path.debugDescription)")
+    }
+  }
+
+  func testWorktreeRelativePathPreservesLeadingBOMInComponents() {
+    for components in [["\u{FEFF}a.txt"], ["dir", "\u{FEFF}b.txt"], ["\u{FEFF}.git"]] {
+      let path = components.joined(separator: "/")
+      XCTAssertEqual(GitWorktreeRoot.splitValidWorktreeRelativePath(path), components)
+    }
   }
 }

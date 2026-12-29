@@ -4,11 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `open_file` の実体——ファイルが開いてそのタブが選ばれ、エディターが開いて焦点になる。相対パスはタブの cwd から、
-/// 未知のタブは -32004、開けないファイルは -32000 でエディターは開かない。別の workspace のタブなら、その workspace へ
-/// 移って 1 回だけ描く。
-///
-/// 重要: 実 NSWindow に接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 extension WindowControllerControlTests {
   func testOpenFileShowsTheEditorAndFocusesTheTab() throws {
     let dir = TestScratch.caseDir
@@ -39,8 +34,6 @@ extension WindowControllerControlTests {
       wc.window.firstResponder === tab.group.view.editor.focusTarget, "テキスト面へフォーカス")
   }
 
-  /// 一度も起きていない背景 workspace のタブ（前回開いていた文書を持つ）へ `open_file` すると、materialize の
-  /// 復元に焦点を奪われず、要求したファイルが見える。
   func testOpenFileOnADormantTabKeepsTheRequestedDocumentActiveThroughRestore() throws {
     let dir = TestScratch.caseDir
     let a = try caseFile("a.txt", "a").resolvingSymlinksInPath()
@@ -103,5 +96,21 @@ extension WindowControllerControlTests {
     }
     XCTAssertFalse(tab.group.view.isEditorOpen, "失敗ではエディターは開かない")
     XCTAssertNil(MainActor.assumeIsolated { tab.group.editor.activeDocument })
+  }
+
+  func testOpenFileContinuesToOpenDotGitConfig() throws {
+    let repo = try TempGitRepo()
+    let wc = try restore(
+      activeWorkspace: 0,
+      [tabbed("main", tabs: [TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])])
+    let tabId = try XCTUnwrap(try wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+
+    let result = wc.controlOpenFile(tabId: tabId, path: ".git/config")
+    guard case .success = result else { return XCTFail("open_file は .git/config を開ける: \(result)") }
+    XCTAssertTrue(tab.group.view.isEditorOpen)
+    XCTAssertEqual(
+      MainActor.assumeIsolated { tab.group.editor.activeDocument?.url },
+      repo.url(".git/config").resolvingSymlinksInPath())
   }
 }

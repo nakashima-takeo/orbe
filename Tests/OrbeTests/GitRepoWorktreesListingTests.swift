@@ -3,18 +3,8 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree パレットが読む git 一覧（`worktree list`・local / remote の `for-each-ref`）を、実 git の一時リポジトリで
-/// **値の中に区切りに使われがちな文字（`|`・改行）を含むとき**に測る。形式文字列と読む位置が食い違っても
-/// フィクスチャのテストは緑のままなので、実 git の出力を通して契約を見る。
-///
-/// ここが破れると、`|` や改行を含むパスの worktree が別のパスとして出る・そこで checkout 中のブランチの
-/// upstream と track が他の列の値にすり替わって clean の安全確認が事実と食い違う・author 名が途中で
-/// 切れる、が黙って起きる（エラーにはならない）。
-///
-/// remote 一覧は、読み違えると行が GitHub のどのリポジトリか決まらず、clean の PR の事実が黙って消える。
 final class GitRepoWorktreesListingTests: OrbeTestCase {
   private var dir: URL!
-  /// 本体 worktree。追加の worktree はその外（`dir` 直下）に並べる。
   private var root: String!
   private var repo: GitRepo!
 
@@ -22,14 +12,11 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
     let created = TestScratch.caseDir
       .appendingPathComponent("orbe-listing-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: created, withIntermediateDirectories: true)
-    // git は worktree のパスを realpath で報告する（`/var` → `/private/var`）。
     dir = URL(fileURLWithPath: String(cString: realpath(created.path, nil)))
     root = dir.appendingPathComponent("repo").path
     try TempGitRepo.place(at: URL(fileURLWithPath: root))
     repo = try open()
   }
-
-  // MARK: - worktree 一覧
 
   func testWorktreePathsContainingPipeOrNewlineAreReadWhole() throws {
     let piped = try addWorktree("wt|pipe", branch: "piped")
@@ -44,9 +31,31 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
       ])
   }
 
-  // MARK: - local ブランチ
+  func testWorktreeAddAcceptsPathStartingWithDash() throws {
+    let failure = try collect {
+      repo.addWorktree(
+        path: "-topic", base: "main", newBranch: GitNewBranch(name: "topic", tracksBase: false),
+        mainWorktree: root, completion: $0)
+    }
 
-  /// 列がずれると、パスの後ろ半分が upstream として読まれる（clean がそれを事実として判定する）。
+    XCTAssertNil(failure)
+    let worktree = try XCTUnwrap(try listWorktrees().first { $0.branch == "topic" })
+    XCTAssertEqual(worktree.path, "\(root!)/-topic")
+  }
+
+  func testWorktreeAddRejectsBranchStartingWithDashWithoutRenamingMain() throws {
+    let before = try listWorktrees()
+    let failure = try collect {
+      repo.addWorktree(
+        path: dir.appendingPathComponent("topic").path, base: "refs/heads/main",
+        newBranch: GitNewBranch(name: "-m", tracksBase: false), mainWorktree: root, completion: $0)
+    }
+
+    XCTAssertEqual(failure, .reason("invalid branch name: -m"))
+    XCTAssertEqual(try listLocalBranches().map(\.name), ["main"])
+    XCTAssertEqual(try listWorktrees(), before)
+  }
+
   func testBranchCheckedOutUnderPathContainingPipeKeepsItsOwnUpstreamAndTrack() throws {
     XCTAssertTrue(
       git(["remote", "add", "origin", dir.appendingPathComponent("origin.git").path]).isSuccess)
@@ -64,9 +73,9 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
         remoteRef: "refs/heads/side", track: .counts(ahead: 1, behind: 0)))
   }
 
-  // MARK: - remote ブランチ
-
   func testRemoteBranchAuthorContainingPipeIsShownWhole() throws {
+    XCTAssertTrue(
+      git(["remote", "add", "origin", dir.appendingPathComponent("origin.git").path]).isSuccess)
     XCTAssertTrue(git(["config", "user.name", "Taro|Yamada"]).isSuccess)
     try commit("b", in: root)
     XCTAssertTrue(git(["update-ref", "refs/remotes/origin/feat", "HEAD"]).isSuccess)
@@ -77,28 +86,25 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
       feat.relativeDate.hasPrefix("Taro|Yamada · "), "author 名全体 · 相対日時: \(feat.relativeDate)")
   }
 
-  /// author 名の末尾の `\r` が行末の LF と 1 文字にまとまると、次の行がその author 名に吸い込まれて消える。
-  /// git CLI の commit は末尾の `\r` を落とすので、コミットオブジェクトを直接書いて作る。
-  func testRemoteBranchAfterAuthorEndingWithCarriageReturnIsNotSwallowed() throws {
+  func testRemoteBranchesSurviveAuthorWithInvalidUTF8AndTrailingCarriageReturn() throws {
+    XCTAssertTrue(
+      git(["remote", "add", "origin", dir.appendingPathComponent("origin.git").path]).isSuccess)
     let tree = git(["rev-parse", "HEAD^{tree}"]).stdoutText
       .trimmingCharacters(in: .whitespacesAndNewlines)
-    let newer = try writeCommit(tree: tree, author: "evil\r", date: 1_700_000_000)
-    let older = try writeCommit(tree: tree, author: "t", date: 1_600_000_000)
+    let newer = try writeCommit(
+      tree: tree, author: Data("evil".utf8) + [0xE9, 0x0D], date: 1_700_000_000)
+    let older = try writeCommit(tree: tree, author: Data("t".utf8), date: 1_600_000_000)
     XCTAssertTrue(git(["update-ref", "refs/remotes/origin/newer", newer]).isSuccess)
     XCTAssertTrue(git(["update-ref", "refs/remotes/origin/older", older]).isSuccess)
 
     let branches = try listRemoteBranches()
 
     XCTAssertEqual(branches.map(\.name), ["origin/newer", "origin/older"])
+    let first = try XCTUnwrap(branches.first)
     XCTAssertTrue(
-      branches[0].relativeDate.hasPrefix("evil\r · "),
-      "author 名全体 · 相対日時: \(branches[0].relativeDate)")
+      first.relativeDate.hasPrefix("evil\u{FFFD}\r · "), "author 名全体 · 相対日時: \(first.relativeDate)")
   }
 
-  // MARK: - remote 一覧
-
-  /// remote の台帳の材料は、git が実際に取りに行く fetch の URL（`insteadOf` を展開した後）。push の
-  /// URL が別でもそちらは読まない。`/` を含む remote 名もそのまま名前になる。
   func testRemotesAreReadAsExpandedFetchURLs() throws {
     XCTAssertTrue(git(["remote", "add", "origin", "gh:me/r"]).isSuccess)
     XCTAssertTrue(git(["config", "url.https://github.com/.insteadOf", "gh:"]).isSuccess)
@@ -113,9 +119,6 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
       ["origin": "https://github.com/me/r", "team/me": "git@github.com:me/r2.git"])
   }
 
-  /// **部分クローンでも読める。** 人が読む表示（`remote -v`）は部分クローンの fetch 行の末尾にフィルタ名
-  /// （`[blob:none]`）を足すので、表示の行の形で読むと remote が 1 本も読めず、どの行も「GitHub の行で
-  /// ない」と確定して clean が PR の事実を「確かめて 0 件」と読む。
   func testRemotesOfAPartialCloneAreRead() throws {
     XCTAssertTrue(git(["config", "uploadpack.allowFilter", "true"]).isSuccess)
     let partial = dir.appendingPathComponent("partial").path
@@ -134,14 +137,120 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
     XCTAssertEqual(remotes, ["origin": "https://github.com/me/r.git"])
   }
 
-  /// remote を持たないリポジトリは「読めた、0 本」（読めなかったとは区別する）。
   func testRepositoryWithoutRemotesReadsAsEmpty() throws {
     let remotes = try collect { repo.remotes(completion: $0) }
 
     XCTAssertEqual(remotes, [:])
   }
 
-  // MARK: - ヘルパ
+  func testRemoteBranchesSplitSlashedRemotesKeepNestedHEADAndExcludeNoise() throws {
+    XCTAssertTrue(
+      git(["remote", "add", "origin", dir.appendingPathComponent("origin.git").path]).isSuccess)
+    XCTAssertTrue(
+      git(["remote", "add", "team/upstream", dir.appendingPathComponent("team.git").path])
+        .isSuccess)
+    for ref in [
+      "refs/remotes/origin/main", "refs/remotes/origin/feat/HEAD",
+      "refs/remotes/team/upstream/release/HEAD", "refs/remotes/team/upstream/feat",
+      "refs/remotes/orphan/feat",
+    ] {
+      XCTAssertTrue(git(["update-ref", ref, "HEAD"]).isSuccess, ref)
+    }
+    XCTAssertTrue(
+      git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]).isSuccess)
+    XCTAssertTrue(
+      git(["symbolic-ref", "refs/remotes/origin/alias", "refs/remotes/origin/main"]).isSuccess)
+    XCTAssertTrue(
+      git(["update-ref", "--no-deref", "refs/remotes/team/upstream/HEAD", "HEAD"]).isSuccess)
+
+    let refs = Set(try listRemoteBranches().map(\.ref))
+
+    XCTAssertEqual(
+      refs,
+      [
+        GitRemoteBranchRef(remote: "origin", branch: "main"),
+        GitRemoteBranchRef(remote: "origin", branch: "feat/HEAD"),
+        GitRemoteBranchRef(remote: "team/upstream", branch: "release/HEAD"),
+        GitRemoteBranchRef(remote: "team/upstream", branch: "feat"),
+      ])
+  }
+
+  func testRemoteBranchesSurviveARemoteWithoutAURL() throws {
+    XCTAssertTrue(
+      git(["remote", "add", "team/upstream", dir.appendingPathComponent("team.git").path])
+        .isSuccess)
+    let config = TestScratch.caseDir.appendingPathComponent("global-\(UUID().uuidString)").path
+    try "[remote \"broken\"]\n\tprune = true\n".write(
+      toFile: config, atomically: true, encoding: .utf8)
+    TestEnvironment.set(["GIT_CONFIG_GLOBAL": config])
+    XCTAssertTrue(git(["update-ref", "refs/remotes/team/upstream/feat", "HEAD"]).isSuccess)
+
+    let remotes: [String: String]? = try collect { repo.remotes(completion: $0) }
+    XCTAssertNil(remotes, "前提: URL の無い remote があると URL 辞書は読めない")
+    XCTAssertEqual(
+      try listRemoteBranches().map(\.ref),
+      [GitRemoteBranchRef(remote: "team/upstream", branch: "feat")])
+  }
+
+  func testDefaultBranchReadsFullOriginHEADRefIncludingHEADSuffixAndCombiningMarks() throws {
+    XCTAssertEqual(try collect { repo.defaultBranch(completion: $0) }, "main")
+    XCTAssertTrue(
+      git(["remote", "add", "origin", dir.appendingPathComponent("origin.git").path]).isSuccess)
+    XCTAssertTrue(git(["update-ref", "refs/remotes/origin/feat/HEAD", "HEAD"]).isSuccess)
+    XCTAssertTrue(
+      git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/feat/HEAD"]).isSuccess)
+    XCTAssertEqual(
+      git(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).stdoutText
+        .trimmingCharacters(in: .whitespacesAndNewlines),
+      "origin/feat", "前提: git の --short は末尾の /HEAD を削る")
+    XCTAssertEqual(try collect { repo.defaultBranch(completion: $0) }, "origin/feat/HEAD")
+
+    XCTAssertTrue(git(["update-ref", "refs/remotes/origin/\u{0301}main", "HEAD"]).isSuccess)
+    XCTAssertTrue(
+      git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/\u{0301}main"])
+        .isSuccess)
+    XCTAssertEqual(try collect { repo.defaultBranch(completion: $0) }, "origin/\u{0301}main")
+
+    XCTAssertTrue(
+      git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/other/main"]).isSuccess)
+    XCTAssertEqual(try collect { repo.defaultBranch(completion: $0) }, "main")
+  }
+
+  func testDefaultBranchPreservesTrailingIdeographicSpace() throws {
+    let name = "origin/main\u{3000}"
+    XCTAssertTrue(git(["update-ref", "refs/remotes/\(name)", "HEAD"]).isSuccess)
+    XCTAssertTrue(
+      git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/\(name)"]).isSuccess)
+
+    XCTAssertEqual(try collect { repo.defaultBranch(completion: $0) }, name)
+  }
+
+  func testLocalBranchUpstreamShortPreservesHEADSuffixAndSlashedRemoteUnderTagAmbiguity() throws {
+    XCTAssertTrue(
+      git(["remote", "add", "origin", dir.appendingPathComponent("origin.git").path]).isSuccess)
+    XCTAssertTrue(
+      git(["remote", "add", "team/upstream", dir.appendingPathComponent("team.git").path])
+        .isSuccess)
+    XCTAssertTrue(git(["update-ref", "refs/remotes/origin/feat/HEAD", "HEAD"]).isSuccess)
+    XCTAssertTrue(git(["branch", "feat/HEAD"]).isSuccess)
+    XCTAssertTrue(
+      git(["branch", "-q", "--set-upstream-to=origin/feat/HEAD", "feat/HEAD"]).isSuccess)
+    XCTAssertTrue(git(["update-ref", "refs/remotes/team/upstream/main", "HEAD"]).isSuccess)
+    XCTAssertTrue(git(["branch", "team-main"]).isSuccess)
+    XCTAssertTrue(
+      git(["branch", "-q", "--set-upstream-to=team/upstream/main", "team-main"]).isSuccess)
+    XCTAssertTrue(git(["tag", "team/upstream/main", "HEAD"]).isSuccess)
+    XCTAssertTrue(git(["branch", "stacked"]).isSuccess)
+    XCTAssertTrue(git(["branch", "-q", "--set-upstream-to=main", "stacked"]).isSuccess)
+
+    let byName = Dictionary(uniqueKeysWithValues: try listLocalBranches().map { ($0.name, $0) })
+    XCTAssertEqual(byName["feat/HEAD"]?.upstream?.short, "origin/feat/HEAD")
+    XCTAssertEqual(byName["feat/HEAD"]?.upstream?.ref, "refs/remotes/origin/feat/HEAD")
+    XCTAssertEqual(byName["team-main"]?.upstream?.short, "team/upstream/main")
+    XCTAssertEqual(byName["team-main"]?.upstream?.ref, "refs/remotes/team/upstream/main")
+    XCTAssertEqual(byName["stacked"]?.upstream?.short, "main")
+    XCTAssertEqual(byName["stacked"]?.upstream?.ref, "refs/heads/main")
+  }
 
   private func listWorktrees() throws -> [GitWorktree] {
     try collect { repo.worktrees(completion: $0) }
@@ -151,7 +260,7 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
     try collect { repo.localBranches(completion: $0) }
   }
 
-  private func listRemoteBranches() throws -> [GitBranch] {
+  private func listRemoteBranches() throws -> [GitRemoteBranch] {
     try collect { repo.remoteBranches(completion: $0) }
   }
 
@@ -185,14 +294,14 @@ final class GitRepoWorktreesListingTests: OrbeTestCase {
     XCTAssertTrue(gitIn(cwd, ["commit", "-qm", name]).isSuccess)
   }
 
-  /// author 名を git CLI の正規化を通さずに持つコミットを書き、その oid を返す。
-  private func writeCommit(tree: String, author: String, date: Int) throws -> String {
-    let file = dir.appendingPathComponent("commit-\(UUID().uuidString)").path
-    let object =
-      "tree \(tree)\n" + "author \(author) <a@example.com> \(date) +0000\n"
-      + "committer c <c@example.com> \(date) +0000\n" + "\nm\n"
-    try object.write(toFile: file, atomically: true, encoding: .utf8)
-    let written = git(["hash-object", "-t", "commit", "-w", file])
+  private func writeCommit(tree: String, author: Data, date: Int) throws -> String {
+    let file = dir.appendingPathComponent("commit-\(UUID().uuidString)")
+    var object = Data("tree \(tree)\nauthor ".utf8)
+    object += author
+    object += Data(
+      " <a@example.com> \(date) +0000\ncommitter c <c@example.com> \(date) +0000\n\nm\n".utf8)
+    try object.write(to: file)
+    let written = git(["hash-object", "-t", "commit", "-w", file.path])
     XCTAssertTrue(written.isSuccess)
     return written.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
   }

@@ -1,6 +1,5 @@
 import Foundation
 
-/// Help（⌘H チートシート）ドメインの文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
   static let helpTable: [L10nKey: (ja: String, en: String)] = [
     .helpSearchPlaceholder: ("ショートカットを検索…", "Search shortcuts…"),
@@ -11,8 +10,7 @@ extension L10n {
     .helpCatGeneral: ("全般", "General"),
     .helpCatWorkspaceTabs: ("ワークスペース・タブ", "Workspaces & Tabs"),
     .helpCatAgents: ("エージェント", "Agents"),
-    .helpCatTerminal: ("ターミナル", "Terminal"),
-    .helpCatBrowser: ("ブラウザ", "Browser"),
+    .helpCatViewEdit: ("表示・編集", "View & Edit"),
     .helpTopSubtitle: (
       "全ショートカットは検索または左のカテゴリから", "Search or pick a category on the left for all shortcuts"
     ),
@@ -30,20 +28,16 @@ extension L10n {
     .helpFooterEscClose: ("閉じる", "close"),
     .helpShortcutHelp: ("ヘルプ / チートシート", "Help / cheat sheet"),
     .helpShortcutSettings: ("設定を開く", "Open settings"),
+    .helpShortcutToggleWindowPin: ("ウィンドウの最前面固定を切替", "Toggle always on top"),
     .helpShortcutOpenEditor: ("cwd を GUI エディタで開く", "Open cwd in GUI editor"),
-    .helpShortcutToggleEditorFace: ("エディターとターミナルを切替", "Switch editor / terminal"),
-    .helpShortcutToggleBrowser: ("ブラウザを開く・閉じる", "Show or hide the browser"),
-    .helpShortcutPeekTerminal: (
-      "押している間、最上層の 1 枚をめくって下の層を表示", "Hold to peek beneath the top layer"
+    .helpShortcutToggleEditorFace: ("エディターを開く・閉じる", "Show or hide the editor"),
+    .helpShortcutPeekTabFace: (
+      "押している間、エディターの下の端末・ハーネスを表示", "Hold to show Terminal / Harness under editor"
     ),
-    .helpShortcutSaveDocument: (
-      "エディターのファイルを保存（ブラウザはサイドバー開閉）",
-      "Save editor file (toggle sidebar in browser)"
-    ),
+    .helpShortcutSaveDocument: ("エディターのファイルを保存", "Save the editor file"),
     .helpShortcutToggleEditorSidebar: ("エディターのサイドバーを開く・閉じる", "Show or hide the editor sidebar"),
     .helpShortcutToggleEditorItemList: (
-      "エディターのファイルの一覧を開閉（ブラウザは印刷 / PDF で保存）",
-      "Show or hide the editor's file list (print / save PDF in browser)"
+      "エディターのファイルの一覧を開く・閉じる", "Show or hide the editor's file list"
     ),
     .helpShortcutNextEditorScreen: ("エディターの次の画面へ", "Next editor screen"),
     .helpShortcutPrevEditorScreen: ("エディターの前の画面へ", "Previous editor screen"),
@@ -59,49 +53,43 @@ extension L10n {
     .helpShortcutWorktreePalette: (
       "ブランチ・Issue・PR から新しいタブ", "Tab from branch/issue/PR"
     ),
-    .helpShortcutNewTab: ("shell のタブ（ブラウザは新タブ）", "New shell or browser tab"),
-    .helpShortcutClosedAgents: (
-      "閉じたエージェント（ブラウザは閉じたタブを復元）",
-      "Closed agents (reopen closed tab in browser)"
-    ),
-    .helpShortcutRenameTab: (
-      "タブをリネーム（ブラウザはページを再読込）", "Rename tab (reload page in browser)"
-    ),
+    .helpShortcutNewTab: ("shell のタブ", "New shell tab"),
+    .helpShortcutClosedAgents: ("閉じたエージェント", "Closed agents"),
+    .helpShortcutRenameTab: ("タブをリネーム", "Rename tab"),
     .helpShortcutNextTab: ("次のタブへ", "Next tab"),
     .helpShortcutPrevTab: ("前のタブへ", "Previous tab"),
-    .helpShortcutCloseTab: (
-      "タブを閉じる（ブラウザは TODAY タブ / LIVE を閉じる）",
-      "Close tab (TODAY tab / LIVE in browser)"
-    ),
-    .helpShortcutLaunchDefaultAgent: (
-      "デフォルトエージェントを起動（ブラウザは URL をコピー）",
-      "Launch default agent (copy clean URL in browser)"
-    ),
+    .helpShortcutCloseTab: ("タブを閉じる", "Close tab"),
+    .helpShortcutLaunchDefaultAgent: ("デフォルトエージェントを起動", "Launch default agent"),
     .helpShortcutAgentPalette: ("エージェント起動パレット", "Agent launch palette"),
-    // 「⌘ を 2 回」はキー表記 ⌘⌘ が語るのでラベルからは落とす（トップ厳選の 1 行に収める）。
+    .helpShortcutHarnessModel: ("モデルを切替（ハーネス）", "Switch model (Harness)"),
+    .helpShortcutHarnessPrevTurn: ("前の発言へ（ハーネス）", "Previous message (Harness)"),
+    .helpShortcutHarnessNextTurn: ("次の発言へ（ハーネス）", "Next message (Harness)"),
+    .helpShortcutHarnessPrevSession: ("前のセッションへ（ハーネス）", "Previous session (Harness)"),
+    .helpShortcutHarnessNextSession: ("次のセッションへ（ハーネス）", "Next session (Harness)"),
+    .helpShortcutHarnessToggleLogs: (
+      "作業とログをすべて開く・閉じる（ハーネス）", "Show or hide all steps and logs (Harness)"
+    ),
+    .helpShortcutHarnessInterrupt: ("会話を中断（ハーネス）", "Interrupt the conversation (Harness)"),
+    .helpShortcutHarnessStash: (
+      "入力中の文を Stash へ保存・一覧を開閉（ハーネス）",
+      "Save message to Stash or toggle the list (Harness)"
+    ),
     .helpShortcutAttentionPalette: (
       "Attention パレット（要対応のタブ）", "Attention palette (tabs needing you)"
     ),
     .helpShortcutFind: (
-      "検索（端末はスクロールバック・エディターはファイル内・ブラウザはページ内）",
-      "Find (scrollback in terminal, in file in editor, in page in browser)"
+      "検索（端末・エディター・ハーネス）", "Find (Terminal, Editor, Harness)"
     ),
-    .helpShortcutScrollTop: ("スクロールバック先頭へ", "Jump to scrollback top"),
-    .helpShortcutScrollBottom: ("スクロールバック末尾へ", "Jump to scrollback bottom"),
+    .helpShortcutScrollTop: (
+      "先頭へ移動（端末・エディター・ハーネス）", "Jump to top (Terminal, Editor, Harness)"
+    ),
+    .helpShortcutScrollBottom: (
+      "末尾へ移動（端末・エディター・ハーネス）", "Jump to bottom (Terminal, Editor, Harness)"
+    ),
     .helpShortcutCopy: ("コピー（選択範囲）", "Copy selection"),
     .helpShortcutPaste: ("ペースト", "Paste"),
-    .helpShortcutFontLarger: ("文字を大きく（ブラウザは拡大）", "Increase font size (zoom in browser)"),
-    .helpShortcutFontSmaller: ("文字を小さく（ブラウザは縮小）", "Decrease font size (zoom out browser)"),
-    .helpShortcutFontReset: (
-      "文字サイズをリセット（ブラウザは 100% へ戻す）", "Reset font size (reset zoom in browser)"
-    ),
-    .helpShortcutBrowserFocusAddressBar: (
-      "URL 欄を編集（URL・Google 検索）", "Focus address bar (URL / Google search)"
-    ),
-    .helpShortcutBrowserDownloads: ("ダウンロード一覧を開閉", "Toggle downloads"),
-    .helpShortcutBrowserOpenExternal: ("既定外部ブラウザで開く", "Open in external browser"),
-    .helpShortcutBrowserToggleConsole: (
-      "Console / Network ドロワーを開閉", "Toggle Console / Network drawer"
-    ),
+    .helpShortcutFontLarger: ("文字を大きく（端末・ハーネス）", "Increase font size (Terminal, Harness)"),
+    .helpShortcutFontSmaller: ("文字を小さく（端末・ハーネス）", "Decrease font size (Terminal, Harness)"),
+    .helpShortcutFontReset: ("文字サイズをリセット（端末・ハーネス）", "Reset font size (Terminal, Harness)"),
   ]
 }

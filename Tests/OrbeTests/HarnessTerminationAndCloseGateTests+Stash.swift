@@ -1,0 +1,264 @@
+import AppKit
+import OrbeEditorCore
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+extension HarnessTerminationAndCloseGateTests {
+  private func openDraft(in wc: WindowController) throws -> WorkspaceTab {
+    let opened = try XCTUnwrap(
+      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
+    return try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+  }
+
+  private func openSpoken(in wc: WindowController) throws -> WorkspaceTab {
+    let tab = try openDraft(in: wc)
+    let (hub, inquiry) = try attachBusyHub(to: tab, in: wc, workspace: wc.current)
+    try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
+    Support.waitForOutcomes(in: hub, atLeast: 1)
+    return tab
+  }
+
+  @discardableResult
+  private func write(
+    _ text: String, in row: HarnessStashPopoverModel.Row, of tab: WorkspaceTab,
+    in wc: WindowController
+  ) throws -> HarnessStashPopoverModel {
+    wc.showHarnessStashPopover(for: tab)
+    let popover = try XCTUnwrap(wc.model.harnessStashPopover)
+    popover.beginEditing(row)
+    popover.editedText = text
+    return popover
+  }
+
+  func testGestureCloseDiscardsDraftsAfterDocumentConfirmation() throws {
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
+    ])
+    defer { wc.finalizeHarnessForTermination() }
+    let tab = try openDraft(in: wc)
+    let body = try XCTUnwrap(tab.harnessBody)
+    let composer = try XCTUnwrap(body.hostView.streamModel?.composer)
+    let store = wc.harnessConversationStore
+    let scope = HarnessConversationScope.conversation(body.conversationId)
+    body.stash.add("控え")
+    composer.updateDraftFromUser("保存済み")
+    store.flushPendingComposerDrafts()
+    composer.updateDraftFromUser("本文")
+    edit(try tab.group.editor.open(repo.url("a.txt"), as: .pinned))
+
+    wc.closeTab(tab, origin: .gesture)
+    wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertThirdButtonReturn)
+    XCTAssertFalse(wc.isConfirmingClose)
+    XCTAssertEqual(wc.current.tabs.count, 1)
+    XCTAssertEqual(try store.loadStash(scope: scope).map(\.text), ["控え"])
+    XCTAssertEqual(try store.loadComposerDraft(scope: scope), "本文")
+
+    wc.closeTab(tab, origin: .gesture)
+    wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
+    XCTAssertTrue(wc.current.tabs.isEmpty)
+    store.flushPendingComposerDrafts()
+    XCTAssertEqual(try store.loadStash(scope: scope), [])
+    XCTAssertNil(try store.loadComposerDraft(scope: scope))
+  }
+
+  func testCancellingQuitKeepsEditingUntilWorkspaceRemovalIsConfirmed() throws {
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: []),
+      WorkspaceState(name: "other", rootPath: repo.root, activeTab: 0, tabs: []),
+    ])
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let workspace = wc.current
+    let busy = try openDraft(in: wc)
+    _ = try attachBusyHub(to: busy, in: wc, workspace: workspace)
+    let draft = try openDraft(in: wc)
+    let body = try XCTUnwrap(draft.harnessBody)
+    body.stash.add("一")
+    let popover = try write("二", in: .add, of: draft, in: wc)
+
+    let delegate = AppDelegate()
+    delegate.hasTerminalProcessForQuit = { false }
+    delegate.confirmBusy = { kinds, _ in
+      XCTAssertEqual(kinds, [.harness])
+      return false
+    }
+    XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
+    XCTAssertEqual(popover.editedRow, .add)
+    XCTAssertEqual(popover.editedText, "二")
+    XCTAssertEqual(body.stash.items.map(\.text), ["一"])
+
+    wc.closeWorkspace(0, origin: .gesture)
+    wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
+    XCTAssertFalse(wc.workspaces.contains { $0 === workspace })
+    let scope = HarnessConversationScope.conversation(body.conversationId)
+    XCTAssertEqual(try wc.harnessConversationStore.loadStash(scope: scope), [])
+  }
+
+  func testControlAPICloseSavesStashBeingWritten() throws {
+    struct Case {
+      let name: String
+      let row: HarnessStashPopoverModel.Row
+      let close: (WindowController, WorkspaceTab) throws -> Void
+      let expected: [String]
+    }
+    let closeTab = { (wc: WindowController, tab: WorkspaceTab) in
+      wc.closeTab(tab, origin: .controlAPI)
+    }
+    let closeWorkspace = { (wc: WindowController, tab: WorkspaceTab) in
+      wc.closeWorkspace(try XCTUnwrap(wc.store.workspaceIndex(of: tab)), origin: .controlAPI)
+    }
+    let cases = [
+      Case(name: "タブ・追加中", row: .add, close: closeTab, expected: ["書いている途中", "既存"]),
+      Case(name: "タブ・編集中", row: .item(seq: 1), close: closeTab, expected: ["書いている途中"]),
+      Case(
+        name: "workspace・追加中", row: .add, close: closeWorkspace, expected: ["書いている途中", "既存"]),
+      Case(
+        name: "workspace・編集中", row: .item(seq: 1), close: closeWorkspace, expected: ["書いている途中"]),
+    ]
+    for testCase in cases {
+      let wc = try restoreWorkspaces([
+        WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: []),
+        WorkspaceState(name: "other", rootPath: repo.root, activeTab: 0, tabs: []),
+      ])
+      defer {
+        Support.shutdownAll(wc.harnessHubRegistry)
+        wc.finalizeHarnessForTermination()
+      }
+      let tab = try openSpoken(in: wc)
+      let body = try XCTUnwrap(tab.harnessBody)
+      body.stash.add("既存")
+      try write("書いている途中", in: testCase.row, of: tab, in: wc)
+
+      try testCase.close(wc, tab)
+      XCTAssertNil(wc.store.workspaceIndex(of: tab), testCase.name)
+      XCTAssertNil(
+        wc.model.harnessStashPopover,
+        "\(testCase.name): 会話を閉じると編集も終わる。testClosingOtherTabsAndWorkspacesKeepsStashEditing の対で、"
+          + "これが待たずに成り立たなくなったら、そのテストが確かめる時点も成り立たない")
+      XCTAssertEqual(
+        try wc.harnessConversationStore.loadStash(scope: .conversation(body.conversationId))
+          .map(\.text),
+        testCase.expected, testCase.name)
+    }
+  }
+
+  private func beginComposition(in body: HarnessTabBody, window: NSWindow) throws {
+    let stream = try XCTUnwrap(body.hostView.streamModel)
+    pumpMain(until: { stream.focusCoordinator.composerTextView != nil }, "入力欄の表示")
+    let textView = try XCTUnwrap(stream.focusCoordinator.composerTextView)
+    window.makeFirstResponder(textView)
+    textView.insertText("本文", replacementRange: textView.selectedRange())
+    textView.setMarkedText(
+      "へんかん", selectedRange: NSRange(location: 4, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    flush(window)
+    XCTAssertEqual(textView.string, "本文へんかん")
+    XCTAssertTrue(textView.hasMarkedText())
+    XCTAssertTrue(stream.composer.isComposing)
+  }
+
+  func testTerminationIncludesMarkedTextBeforeTextDidChange() throws {
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
+    ])
+    let tab = try openDraft(in: wc)
+    let body = try XCTUnwrap(tab.harnessBody)
+    try beginComposition(in: body, window: wc.window)
+    wc.finalizeHarnessForTermination()
+
+    let store = HarnessConversationStore.open(holding: [body.conversationId.uuidString])
+    defer { store.close() }
+    let scope = HarnessConversationScope.conversation(body.conversationId)
+    XCTAssertEqual(try store.loadComposerDraft(scope: scope), "本文へんかん")
+  }
+
+  func testTabCloseIncludesMarkedTextBeforeTextDidChange() throws {
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
+    ])
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let tab = try openSpoken(in: wc)
+    let body = try XCTUnwrap(tab.harnessBody)
+    try beginComposition(in: body, window: wc.window)
+
+    wc.closeTab(tab, origin: .controlAPI)
+
+    XCTAssertNil(wc.store.workspaceIndex(of: tab))
+    let database = try wc.harnessConversationStore.requireDatabase()
+    let scope = HarnessConversationScope.conversation(body.conversationId)
+    XCTAssertEqual(try database.loadComposerDraft(scope: scope), "本文へんかん")
+  }
+
+  func testTerminationPersistsStashEditingAndMarkedTextInUnstartedTab() throws {
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
+    ])
+    let tab = try openDraft(in: wc)
+    let body = try XCTUnwrap(tab.harnessBody)
+    let composer = try XCTUnwrap(body.hostView.streamModel?.composer)
+    composer.setComposing(true)
+    composer.updateDraftFromUser("変換中")
+    try write("編集中", in: .add, of: tab, in: wc)
+    wc.finalizeHarnessForTermination()
+
+    let store = HarnessConversationStore.open(holding: [body.conversationId.uuidString])
+    defer { store.close() }
+    let scope = HarnessConversationScope.conversation(body.conversationId)
+    XCTAssertEqual(try store.loadStash(scope: scope).map(\.text), ["編集中"])
+    XCTAssertEqual(try store.loadComposerDraft(scope: scope), "変換中")
+  }
+
+  func testClosingOtherTabsAndWorkspacesKeepsStashEditing() throws {
+    let dormant = UUID()
+    let scope = HarnessConversationScope.conversation(dormant)
+    let store = HarnessConversationStore.open()
+    store.saveStash([.init(seq: 1, text: "控え")], scope: scope)
+    store.scheduleComposerDraftSave("未発言", scope: scope)
+    store.close()
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: []),
+      WorkspaceState(
+        name: "other", rootPath: repo.root, activeTab: 0,
+        tabs: [.harness(cwd: repo.root, conversationId: dormant)]),
+    ])
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let main = wc.current
+    let other = try XCTUnwrap(wc.workspaces.first { $0.name == "other" })
+    let drafts = wc.harnessConversationStore
+    XCTAssertTrue(try XCTUnwrap(other.tabs.first?.harnessBody).isDormant)
+    XCTAssertEqual(try drafts.loadStash(scope: scope).map(\.text), ["控え"])
+    XCTAssertEqual(try drafts.loadComposerDraft(scope: scope), "未発言")
+    let controlled = try openDraft(in: wc)
+    try XCTUnwrap(controlled.harnessBody).stash.add("制御 API")
+    let gestured = try openDraft(in: wc)
+    let edited = try openDraft(in: wc)
+    let popover = try write("書いている途中", in: .add, of: edited, in: wc)
+
+    wc.closeTab(controlled, origin: .controlAPI)
+    wc.closeTab(gestured, origin: .gesture)
+    wc.closeWorkspace(
+      try XCTUnwrap(wc.workspaces.firstIndex { $0 === other }), origin: .controlAPI)
+    XCTAssertEqual(main.tabs.map(\.id), [edited.id], "前提: ほかのタブは閉じた")
+    XCTAssertFalse(wc.workspaces.contains { $0 === other }, "前提: ほかの workspace は消えた")
+    let controlledId = try XCTUnwrap(controlled.harnessBody).conversationId
+    XCTAssertEqual(try drafts.loadStash(scope: .conversation(controlledId)), [])
+    XCTAssertEqual(try drafts.loadStash(scope: scope), [])
+    XCTAssertNil(try drafts.loadComposerDraft(scope: scope))
+
+    XCTAssertEqual(wc.model.overlay, .harnessStashPopover)
+    XCTAssertTrue(wc.model.harnessStashPopover === popover)
+    XCTAssertEqual(popover.editedRow, .add)
+    XCTAssertEqual(popover.editedText, "書いている途中")
+    XCTAssertEqual(edited.harnessBody?.stash.items, [])
+  }
+}

@@ -5,13 +5,7 @@ private typealias Size = Theme.Layout
 private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
-/// スレッドの絵の部品——頭・コメント・置き場所の文・帯。
 extension PrCommentPicture {
-  /// 頭（高さ 34・左右の余白 12・間 8）: 左に「行 N」（控えめな字の色）、右から「解決」か「解決を取り消す」（字のボタン。
-  /// 右端は箱の内側の余白 12）、状態（「未送信」は待ちの色の点 6 と字、「解決済み」は控えめな字）。頭の、「解決」より左の所は、
-  /// 押すと畳む（畳んだ頭では、押すと開く）。この押せる場所は、畳むを選んでも姿が変わらない間（→
-  /// `PrCommentZone.canCollapse`）は置かない。「解決」の所は、押せない姿の間も、この押せる場所に入れない（押せない
-  /// 「解決」を押しても、畳まない・開かない）。右の部品（「解決」と状態）の左端を返す。
   @discardableResult
   static func header(
     _ thread: GitHubPullRequestReview.Thread, collapsed: Bool, in frame: CGRect, top: CGFloat,
@@ -64,9 +58,6 @@ extension PrCommentPicture {
     return right
   }
 
-  /// コメント 1 件（アバター 22 と中身の間 10。メタの行は字 11.5・行高 1.6、間 8）。メタの行の右の「編集」「削除」はいつも
-  /// 全部を出し、左の並び（書いた人・時刻・未送信の札）は、その左端の手前までに収める（→ `meta`）。本文には、組んだ本文の
-  /// 層をメタの行の 3 下に置く。編集しているコメントは、本文の代わりに編集の欄を置く。高さを返す。
   static func comment(
     _ entry: Entry, in frame: CGRect, top: CGFloat, _ canvas: inout PrCommentCanvas
   ) -> CGFloat {
@@ -104,10 +95,6 @@ extension PrCommentPicture {
     return max(size, y - top)
   }
 
-  /// メタの行（矩形 `area` の左端から）: 書いた人（11.5 semibold）・時刻（11.5 tertiary）・未送信の札（字 10.5・待ちの色の
-  /// 字と枠 1・角丸 4）。
-  /// `area` の幅に収まらなければ、書いた人（末尾を省き、1 字も入らなければ出さない）・時刻・未送信の札の順に譲る（時刻を
-  /// 出せない幅では、書いた人も出さない）。
   private static func meta(
     _ comment: GitHubPullRequestReview.Comment, in area: CGRect, _ canvas: inout PrCommentCanvas
   ) {
@@ -117,7 +104,6 @@ extension PrCommentPicture {
     let language = canvas.state.language
     let when = PrCommentStyle.ago(comment.createdAt, language)
     let badge = Fonts.editorTag
-    // 未送信の札の文言と幅を引くのは、未送信のコメントだけ。
     let pending = comment.isPending ? L10n.string(.editorPrThreadPending, language) : nil
     let width = pending.map { PrCommentStyle.width($0, badge) + Size.editorTagPadX * 2 } ?? 0
     var room = area.width
@@ -155,7 +141,6 @@ extension PrCommentPicture {
       baseline: PrCommentStyle.baseline(top: frame.minY, height: height, font: badge))
   }
 
-  /// 置き場所の文（editorMuted）。高さを返す（文が無ければ 0）。
   static func notice(in frame: CGRect, top: CGFloat, _ canvas: inout PrCommentCanvas) -> CGFloat {
     guard let notice = canvas.state.notice else { return 0 }
     return note(
@@ -163,8 +148,6 @@ extension PrCommentPicture {
       &canvas)
   }
 
-  /// 帯（無ければ高さ 0）——箱の内側の下端に敷く、下の 2 角だけ丸い地と上辺の線 1、余白 8 12 の中に折り返す文（字 11.5・
-  /// 行高 1.5）。失敗の文は失敗の色、競合は待ちの色。高さを返す。
   static func band(in frame: CGRect, top: CGFloat, _ canvas: inout PrCommentCanvas) -> CGFloat {
     guard let band = canvas.state.band else { return 0 }
     let text = band.text(canvas.state.language)
@@ -194,7 +177,6 @@ extension PrCommentPicture {
     return height
   }
 
-  /// 箱の中の 1 行の文（字 11.5・色 `color`。左右の余白 12・下の余白 10）。高さを返す。
   static func note(
     _ text: String, color: NSColor, in frame: CGRect, top: CGFloat, _ canvas: inout PrCommentCanvas
   ) -> CGFloat {
@@ -210,7 +192,6 @@ extension PrCommentPicture {
 }
 
 extension PrCommentBand {
-  /// 帯の文（言語 `language`）。
   fileprivate func text(_ language: Language) -> String {
     switch self {
     case .failure(let text): text
@@ -218,7 +199,6 @@ extension PrCommentBand {
     }
   }
 
-  /// 帯の字の色・地の色・上辺の線の色。
   fileprivate var ink: NSColor {
     switch self {
     case .failure: Theme.Color.danger

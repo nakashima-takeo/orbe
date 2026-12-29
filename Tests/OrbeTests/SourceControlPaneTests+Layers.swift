@@ -4,18 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 親「ソース管理」とグラフの枠（エディター面に結んだパネル）——親を畳むと、焦点のあった列から本文へ焦点を移してから
-/// 隠す。cd で根が変わってパネルが作り直されるときも、上のバーでほかの画面へ移ってパネルが隠れるときも、コミットの
-/// ポップアップの欄か列に焦点があれば、同じく本文へ焦点を移す。親を畳んだままソース管理を出しても、パネルの中へ焦点を求めない。グラフの列で押して働くのは「さらに表示」
-/// だけで、押しても変更の列の焦点と選択は動かない。境目を引くとグラフの枠の高さが変わり、離すと記憶へ書き戻す。
-///
-/// 壊れると何が起きるか。列で ↑↓ していて親を畳むと、焦点が窓へ落ちてキーがどこにも届かない（パネルは焦点があると思った
-/// まま）。ポップアップの欄や列に焦点がある間に cd しても、上のバーで画面を替えても、焦点が窓へ落ちてキーがどこにも届かない。畳んだ親を
-/// 開いた瞬間に、残っていた焦点の要求が本文の焦点を奪う。グラフのコミットを押すと、変更の列から焦点が抜けて ↑↓ が効かなく
-/// なる。「さらに表示」を押しても 50 件の先が出ない。境目を引いても枠が動かない・逆へ動く・ポインタから離れて動く、離しても
-/// 高さが残らず再起動で戻る。
 extension SourceControlPaneTests {
-  /// 変更 a.txt・b.txt と 1 コミットのグラフが出た面。
   private func layersPane() throws -> Hosted {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -24,47 +13,48 @@ extension SourceControlPaneTests {
     let scm = hosted.scm
     pumpMain(
       until: {
-        scm.changes.changes.count == 2 && hosted.pane.scmList.list.rowCount == 3
-          && scm.graphLayout.items.contains { if case .commit = $0 { true } else { false } }
-          && hosted.pane.scmGraphList.list.rowCount == scm.graphLayout.items.count
-      }, "変更の列とグラフの列")
+        scm.changes.changes.count == 2 && hosted.pane.scmList.list.rowCount == 6
+          && !scm.commitTree.commits.isEmpty
+      }, "変更の列とグラフの行")
     return hosted
   }
 
-  /// 変更の列に焦点がある状態で親を畳むと、列が窓から外れる前に焦点が本文へ移る。選択は残り、開いた後に列を押せば列が
-  /// 焦点を取り直す。
-  func testClosingTheRepositoryMovesTheFocusFromTheListToTheBody() throws {
-    let hosted = try layersPane()
-    let scm = hosted.scm
-    let list = hosted.pane.scmList.list
-    let selected = ScmRowID(section: .changes, path: "a.txt")
-    scm.select(selected)
-    hosted.window.makeFirstResponder(list)
-    XCTAssertTrue(scm.isListFocused, "前提: 列に焦点")
+  func testShowingTheGraphMovesTheFocusFromTheListOrTheFilterToTheBody() throws {
+    for inList in [true, false] {
+      let place = inList ? "列" : "欄"
+      let hosted = try layersPane()
+      let scm = hosted.scm
+      let list = hosted.pane.scmList.list
+      let selected = ScmRowID.file(.changes, "a.txt")
+      scm.select(selected)
+      if inList {
+        hosted.window.makeFirstResponder(list)
+      } else {
+        hosted.window.makeFirstResponder(try scmFilterField(hosted))
+        pumpMain(until: { scm.isFilterFocused }, "\(place): 前提: 欄に焦点")
+      }
+      XCTAssertTrue(scm.isListFocused || scm.isFilterFocused, "\(place): 前提")
 
-    scm.setRepositoryOpen(false)
-    pumpMain(until: { list.window == nil }, "列が窓から外れる")
-    XCTAssertTrue(hosted.window.firstResponder === hosted.pane.focusTarget, "焦点は本文の行き先へ")
-    XCTAssertFalse(scm.isListFocused)
-    XCTAssertEqual(scm.selection, selected, "選択は残る")
+      hosted.pane.selectScmTab(.graph)
+      pumpMain(until: { list.window == nil }, "\(place): 列が窓から外れる")
+      XCTAssertTrue(
+        hosted.window.firstResponder === hosted.pane.focusTarget, "\(place): 焦点は本文の行き先へ")
+      XCTAssertFalse(scm.isListFocused)
+      XCTAssertEqual(scm.selection, selected, "\(place): 選択は残る")
 
-    scm.setRepositoryOpen(true)
-    pumpMain(until: { list.window != nil }, "列が戻る")
-    XCTAssertTrue(
-      hosted.window.firstResponder === hosted.pane.focusTarget, "開いても焦点は奪わない")
-    list.mouseDown(
-      with: .mouse(
-        .leftMouseDown, at: list.convert(NSPoint(x: 60, y: 33), to: nil), in: hosted.window))
-    XCTAssertTrue(hosted.window.firstResponder === list, "押せば列が焦点を取り直す")
+      hosted.pane.selectScmTab(.changes)
+      pumpMain(until: { list.window != nil }, "\(place): 列が戻る")
+      XCTAssertTrue(
+        hosted.window.firstResponder === hosted.pane.focusTarget, "\(place): 戻しても焦点は奪わない")
+      let row = list.rect(ofRow: 4)
+      list.mouseDown(
+        with: .mouse(
+          .leftMouseDown, at: list.convert(NSPoint(x: 60, y: row.midY), to: nil),
+          in: hosted.window))
+      XCTAssertTrue(hosted.window.firstResponder === list, "\(place): 押せば列が焦点を取り直す")
+    }
   }
 
-  /// コミットのポップアップの欄か変更の列に焦点がある間に cd で根が変わっても、焦点は面の焦点の行き先へ戻る（作り直される
-  /// パネルと一緒に窓へ落ちない）。
-  ///
-  /// 作り直されたパネルが焦点を奪わないことは、待たずに確かめる。前提は、列へ焦点を入れる経路が、どれも走る時点で焦点の
-  /// 要求（`wantsListFocus`）を見直すことと、要求を出すのが明示の呼び出しだけであること。作り直されたパネルが要求を
-  /// 持って始まるようにすると、このテストが落ちることを確かめてある。焦点を入れる経路か、要求を出す経路を変えたときは、
-  /// 確かめ直す。
   func testChangingTheRootWithTheFocusInThePanelReturnsItToTheBody() throws {
     for inList in [false, true] {
       let place = inList ? "列" : "欄"
@@ -80,8 +70,6 @@ extension SourceControlPaneTests {
     }
   }
 
-  /// コミットのポップアップの欄か変更の列に焦点がある間に上のバーでほかの画面へ移っても、焦点は面の焦点の行き先へ戻る
-  /// （隠れるポップアップ・パネルと一緒に窓へ落ちない）。
   func testHidingThePanelWithTheFocusInItReturnsItToTheBody() throws {
     for inList in [false, true] {
       let place = inList ? "列" : "欄"
@@ -96,103 +84,233 @@ extension SourceControlPaneTests {
     }
   }
 
-  /// 親を畳んだまま上のバーで Changes を出し直しても、パネルの中へ焦点を求めない。開いても焦点は本文のまま。
-  ///
-  /// 開いても焦点を奪わないことは、待たずに確かめる。前提は、列へ焦点を入れる経路が、どれも走る時点で焦点の要求
-  /// （`wantsListFocus`）を見直すことと、要求を出すのが明示の呼び出しだけであること。親を開く操作が焦点を求めるようにすると、
-  /// このテストが落ちることを確かめてある。焦点を入れる経路か、要求を出す経路を変えたときは、確かめ直す。
-  func testShowingThePanelWhileTheRepositoryIsClosedRequestsNoFocus() throws {
+  func testSwitchingToChangesOnGraphTabFocusesCommitListAndSwitchingBackKeepsBodyFocus() throws {
     let hosted = try layersPane()
     let scm = hosted.scm
-    scm.setRepositoryOpen(false)
+    let graph = hosted.pane.scmGraphList.list
+    hosted.pane.selectScmTab(.graph)
+    pumpMain(until: { graph.window != nil }, "グラフの列が出る")
     hosted.pane.switchScreen(.files)
     hosted.pane.switchScreen(.changes)
-    XCTAssertFalse(scm.wantsListFocus)
-    scm.setRepositoryOpen(true)
-    pumpMain(until: { hosted.pane.scmList.list.window != nil }, "列が戻る")
-    XCTAssertFalse(scm.wantsListFocus, "開いても焦点を求めない")
-    XCTAssertFalse(scm.isListFocused, "開いても焦点を奪わない")
+    pumpMain(until: { hosted.window.firstResponder === graph }, "グラフの列に焦点が入る")
+    XCTAssertTrue(scm.isListFocused)
+
+    hosted.pane.selectScmTab(.changes)
+    pumpMain(until: { hosted.pane.scmList.list.window != nil }, "変更の列が戻る")
+    XCTAssertFalse(scm.wantsListFocus, "戻しても焦点を求めない")
+    XCTAssertFalse(scm.isListFocused, "戻しても焦点を奪わない")
+    XCTAssertTrue(hosted.window.firstResponder === hosted.pane.focusTarget)
   }
 
-  /// グラフの列のコミットを押しても何も起きず、「さらに表示」を押すと 50 件の先のコミットが出る。どちらでも変更の列の
-  /// 焦点と選択はそのままで、続けて ↓ が効く。
-  func testPressingTheGraphOnlyShowsMoreAndKeepsTheFocusOfTheChangesList() throws {
+  func testPressingShowMoreInTheGraphLoadsOlderCommits() throws {
     let repo = try TempGitRepo()
     for n in 1...ScmPanel.graphPage {
       XCTAssertTrue(repo.git(["commit", "-q", "--allow-empty", "-m", "c\(n)"]).isSuccess)
     }
     try repo.write("a.txt", "edited\n")
-    try repo.write("b.txt", "new\n")
     let hosted = host(repo)
     let scm = hosted.scm
-    let list = hosted.pane.scmList.list
     let graph = hosted.pane.scmGraphList.list
-    func commits() -> Int {
-      scm.graphLayout.items.filter { if case .commit = $0 { true } else { false } }.count
-    }
+    pumpMain(
+      until: { hosted.tab.group.editor.heldDiffList(on: .changes) != nil }, "前提: 既定の一覧が出る")
+    let selected = ScmRowID.file(.changes, "a.txt")
+    scm.select(selected)
+    hosted.pane.selectScmTab(.graph)
     pumpMain(
       until: {
-        list.rowCount == 3 && commits() == ScmPanel.graphPage
-          && graph.rowCount == scm.graphLayout.items.count && graph.window != nil
-      }, "変更の列と、続きのあるグラフの列")
-    let selected = ScmRowID(section: .changes, path: "a.txt")
-    scm.select(selected)
-    hosted.window.makeFirstResponder(list)
-    func press(row: Int) {
-      let y = (CGFloat(row) + 0.5) * Theme.Layout.editorScmRow
-      graph.scrollToVisible(NSRect(x: 0, y: y - 1, width: 1, height: 2))
-      graph.mouseDown(
-        with: .mouse(
-          .leftMouseDown, at: graph.convert(NSPoint(x: 60, y: y), to: nil), in: hosted.window))
-    }
+        scm.commitTree.commits.count == ScmPanel.graphPage
+          && graph.rowCount == scm.commitTree.layout.items.count
+          && graph.window != nil
+      }, "続きのあるグラフの列")
 
-    press(row: 1)
-    XCTAssertTrue(holds(for: 0.2) { commits() == ScmPanel.graphPage }, "コミットは押しても何も起きない")
-    press(row: scm.graphLayout.items.count - 1)
-    pumpMain(until: { commits() == ScmPanel.graphPage + 1 }, "さらに表示で先のコミットが出る")
-    XCTAssertFalse(scm.graphLayout.items.contains(.more), "続きが無くなれば、さらに表示は消える")
-    XCTAssertTrue(hosted.window.firstResponder === list, "焦点は変更の列のまま")
+    let moreRow = try XCTUnwrap(
+      scm.commitTree.layout.items.firstIndex {
+        if case .more = $0 { true } else { false }
+      })
+    let rect = graph.rect(ofRow: moreRow)
+    graph.scrollToVisible(rect)
+    graph.mouseDown(
+      with: .mouse(
+        .leftMouseDown, at: graph.convert(NSPoint(x: 60, y: rect.midY), to: nil), in: hosted.window)
+    )
+    pumpMain(
+      until: { scm.commitTree.commits.count == ScmPanel.graphPage + 1 },
+      "さらに表示で先のコミットが出る")
+    XCTAssertFalse(
+      scm.commitTree.layout.items.contains {
+        if case .more = $0 { true } else { false }
+      }, "続きが無くなれば、さらに表示は消える")
     XCTAssertEqual(scm.selection, selected)
-    list.keyDown(with: .key(String(UnicodeScalar(NSEvent.SpecialKey.downArrow.rawValue)!), []))
-    XCTAssertEqual(scm.selection, ScmRowID(section: .changes, path: "b.txt"), "続けて ↓ が効く")
   }
 
-  /// 境目を引くと、グラフの枠は掴んだときの高さから引いた分だけ伸び縮みし（上へ引けば伸びる）、離すと記憶へ書き戻す。
-  func testDraggingTheBoundaryResizesTheGraphFrameAndWritesItBackOnRelease() throws {
-    let hosted = host(try TempGitRepo(), showsPanel: false)
-    hosted.window.setContentSize(NSSize(width: 900, height: 700))
-    hosted.pane.configure(
-      translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
-      fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState.loaded())
-    hosted.pane.switchScreen(.changes)
-    let graph = hosted.pane.scmGraphList
-    func graphFrameHeight() -> CGFloat {
-      hosted.pane.layoutSubtreeIfNeeded()
-      return graph.window == nil ? 0 : graph.frame.height + Theme.Layout.editorScmRow
-    }
-    let standard = Theme.Layout.editorScmGraph
-    pumpMain(until: { graphFrameHeight() == standard }, "既定の高さのグラフの枠")
-    let handle = try XCTUnwrap(splitHandle(in: hosted.pane))
-    let grab = handle.convert(NSPoint(x: handle.bounds.midX, y: handle.bounds.midY), to: nil)
-    func drag(rising rise: CGFloat) {
-      handle.mouseDragged(
-        with: .mouse(
-          .leftMouseDragged, at: NSPoint(x: grab.x, y: grab.y + rise), in: hosted.window))
-    }
+  func testSwitchingTabDropsPendingThrottledNavigationInBothTabs() throws {
+    let repo = try TempGitRepo()
+    let firstOid = repo.head()
+    try commitFile(repo, path: "second.txt", content: "two\n", message: "second commit")
+    let secondOid = repo.head()
+    try repo.write("a.txt", "edited\n")
+    try repo.write("b.txt", "new\n")
 
-    handle.mouseDown(with: .mouse(.leftMouseDown, at: grab, in: hosted.window))
-    drag(rising: 40)
-    pumpMain(until: { graphFrameHeight() == standard + 40 }, "上へ引けば伸びる")
-    drag(rising: -50)
-    pumpMain(until: { graphFrameHeight() == standard - 50 }, "掴んだときの高さから、引いた分だけ")
-    XCTAssertNil(AppStatePersistence.load()?.editorSidebar?.graphHeight, "引いている間は書かない")
-    handle.mouseUp(with: .mouse(.leftMouseUp, at: grab, in: hosted.window))
-    XCTAssertEqual(
-      AppStatePersistence.load()?.editorSidebar?.graphHeight, standard - 50, "離すと書き戻す")
+    let hosted = host(repo, showsPanel: false)
+    let pane = hosted.pane
+    pane.switchScreen(.changes)
+    let editor = hosted.tab.group.editor
+    let scm = hosted.scm
+    pumpMain(
+      until: { scm.changes.changes.count == 2 && scm.commitTree.commits.count == 2 },
+      "前提: 変更 2 件とコミット 2 件")
+
+    hosted.window.makeFirstResponder(pane.focusTarget)
+    XCTAssertFalse(pane.focusIsInSourceControl, "前提: reclaimSidebarFocus 頼みでない")
+    XCTAssertNil(pane.heldListFocus, "前提: 焦点の預かり無し")
+    var fireChanges: (() -> Void)?
+    scm.navigation.delay.schedule = { _, fire in fireChanges = fire }
+    let changesSource = pane.scmList.list.source
+    scm.select(.file(.changes, "a.txt"))
+    changesSource.perform(RowListKey(action: .down, isRepeat: true), in: scm.layout)
+    changesSource.keyDidRelease()
+    fireChanges?()
+    XCTAssertEqual(editor.diff(in: .changes)?.id.path, "b.txt", "対: タブを替えなければ遅延開きが発火する")
+
+    changesSource.perform(RowListKey(action: .up, isRepeat: true), in: scm.layout)
+    changesSource.keyDidRelease()
+    XCTAssertEqual(scm.selection, .file(.changes, "a.txt"), "前提: a.txt の遅延開きを待っている")
+    scm.requestListFocus()
+    XCTAssertTrue(scm.wantsChangesListFocus && !pane.focusIsInSourceControl)
+    scm.isFilterFocused = true
+
+    pane.selectScmTab(.graph)
+    XCTAssertFalse(scm.wantsChangesListFocus, "willChangeTab が変更列の未適用な焦点要求を消す")
+    XCTAssertFalse(scm.isFilterFocused, "willChangeTab が絞り込み欄の焦点フラグを消す")
+    fireChanges?()
+    XCTAssertEqual(scm.tab, .graph)
+    XCTAssertEqual(editor.diff(in: .changes)?.id.path, "b.txt", "隠れた変更タブの遅延開きが暴発しない")
+
+    try assertGraphTabSwitchDropsThrottle(hosted, firstOid: firstOid, secondOid: secondOid)
   }
 
-  /// 面に載っている境目の当たり（載っていなければ nil）。
-  private func splitHandle(in view: NSView) -> ScmSplitHandleView? {
-    (view as? ScmSplitHandleView) ?? view.subviews.lazy.compactMap(splitHandle(in:)).first
+  private func assertGraphTabSwitchDropsThrottle(
+    _ hosted: Hosted, firstOid: String, secondOid: String
+  ) throws {
+    let pane = hosted.pane
+    let editor = hosted.tab.group.editor
+    let scm = hosted.scm
+    pumpMain(
+      until: {
+        pane.scmGraphList.list.window != nil && editor.commitOid(in: .changesCommit) == secondOid
+      }, "前提: グラフタブで先頭コミット表示")
+    scm.commitTree.collapse(secondOid)
+    hosted.window.makeFirstResponder(pane.focusTarget)
+    XCTAssertFalse(pane.focusIsInSourceControl, "前提: reclaimSidebarFocus 頼みでない")
+    var fireCommit: (() -> Void)?
+    scm.commitTree.navigation.delay.schedule = { _, fire in fireCommit = fire }
+    let commitSource = pane.scmGraphList.list.source
+    scm.commitTree.select(.commit(oid: secondOid))
+    commitSource.perform(RowListKey(action: .down, isRepeat: true), in: scm.commitTree.layout)
+    commitSource.keyDidRelease()
+    fireCommit?()
+    XCTAssertEqual(editor.commitOid(in: .changesCommit), firstOid, "対: タブを替えなければ遅延開きが発火する")
+
+    scm.commitTree.select(.commit(oid: firstOid))
+    commitSource.perform(RowListKey(action: .up, isRepeat: true), in: scm.commitTree.layout)
+    commitSource.keyDidRelease()
+    XCTAssertEqual(scm.commitTree.selection, .commit(oid: secondOid), "前提: 先頭コミットの遅延開きを待っている")
+    scm.requestListFocus()
+    XCTAssertTrue(scm.commitTree.wantsFocus && !pane.focusIsInSourceControl)
+
+    pane.selectScmTab(.changes)
+    XCTAssertFalse(scm.commitTree.wantsFocus, "willChangeTab がグラフ列の未適用な焦点要求を消す")
+    fireCommit?()
+    XCTAssertEqual(scm.tab, .changes)
+    XCTAssertEqual(editor.commitOid(in: .changesCommit), firstOid, "隠れたグラフタブの遅延開きが暴発しない")
+  }
+
+  func testPressingOutsideGraphListDropsPendingCommitOpen() throws {
+    for released in [false, true] {
+      let repo = try TempGitRepo()
+      let firstOid = repo.head()
+      try commitFile(repo, path: "second.txt", content: "two\n", message: "second commit")
+      let secondOid = repo.head()
+
+      let hosted = host(repo, showsPanel: false)
+      hosted.pane.switchScreen(.changes)
+      let editor = hosted.tab.group.editor
+      hosted.pane.selectScmTab(.graph)
+      pumpMain(
+        until: {
+          hosted.pane.scmGraphList.list.window != nil
+            && editor.commitOid(in: .changesCommit) == secondOid
+            && hosted.scm.commitTree.commits.count == 2
+        }, "前提: グラフタブで先頭コミット表示")
+      hosted.scm.commitTree.collapse(secondOid)
+
+      let closeWindow = holdGraphArrow(hosted, released: released, targetOid: firstOid, up: false)
+      placeOffscreen(hosted.window)
+      let handle = hosted.pane.sidebarHandle
+      XCTAssertFalse(handle.isHidden, "前提: 左列の境のハンドルが見えている")
+      try click(handle, at: NSPoint(x: handle.bounds.midX, y: handle.bounds.midY))
+      XCTAssertTrue(
+        hosted.scm.commitTree.isFocused,
+        "前提: 押下後も焦点はコミット列に残る（focusDidChange ではなく pressWillArrive で間引きを捨てる）")
+
+      closeWindow()
+      hosted.scm.commitTree.navigation.keyDidRelease()
+      closeWindow()
+      XCTAssertEqual(
+        editor.commitOid(in: .changesCommit), secondOid,
+        released ? "離した直後の列外押下で遅延開きを捨てる" : "押しっぱなしの列外押下で遅延開きを捨てる")
+    }
+  }
+
+  func testCommandUpInGraphListOpensCommitPopupAndEscapeReturnsToTheList() throws {
+    let hosted = try layersPane()
+    let pane = hosted.pane
+    let upArrow = String(UnicodeScalar(NSEvent.SpecialKey.upArrow.rawValue)!)
+    pane.commitPopup.close(.toggle)
+    XCTAssertFalse(pane.commitPopup.isOpen, "前提: ポップアップを閉じてから始める")
+    let filter = try scmFilterField(hosted)
+    hosted.window.makeFirstResponder(filter)
+    pumpMain(until: { hosted.scm.isFilterFocused }, "前提: 絞り込みの欄に焦点")
+    XCTAssertFalse(pane.performKeyEquivalent(with: .key(upArrow)), "絞り込みの欄の ⌘↑ は扱わない")
+    XCTAssertFalse(pane.commitPopup.isOpen)
+
+    pane.selectScmTab(.graph)
+    let graph = pane.scmGraphList.list
+    pumpMain(
+      until: { graph.window != nil && !hosted.scm.commitTree.commits.isEmpty },
+      "前提: グラフの列が出る")
+    hosted.window.makeFirstResponder(graph)
+    pumpMain(until: { hosted.scm.commitTree.isFocused }, "前提: グラフの列に焦点")
+    XCTAssertFalse(pane.commitPopup.isOpen, "前提: ポップアップは閉じている")
+
+    XCTAssertTrue(pane.performKeyEquivalent(with: .key(upArrow)))
+    XCTAssertTrue(pane.commitPopup.isOpen, "グラフの列の ⌘↑ でポップアップが開く")
+    pumpMain(until: { self.messageFieldHasFocus(hosted) }, "メッセージ欄にフォーカス")
+
+    deliverKeyDown(.key("\u{1b}", []), to: hosted.window)
+    nextTurn()
+    XCTAssertFalse(pane.commitPopup.isOpen, "esc で閉じる")
+    pumpMain(until: { hosted.window.firstResponder === graph }, "焦点はグラフの列へ戻る")
+    XCTAssertTrue(hosted.scm.commitTree.isFocused)
+  }
+
+  private func holdGraphArrow(
+    _ hosted: Hosted, released: Bool, targetOid: String, up: Bool
+  ) -> () -> Void {
+    let graph = hosted.pane.scmGraphList.list
+    let tree = hosted.scm.commitTree
+    hosted.window.makeFirstResponder(graph)
+    pumpMain(
+      until: { tree.isFocused && graph.rowCount == tree.layout.items.count },
+      "前提: グラフの列に焦点があり、列の行が今の組に揃う")
+    var window: (() -> Void)?
+    hosted.scm.commitTree.navigation.delay.schedule = { _, fire in window = fire }
+    let key = String(
+      UnicodeScalar((up ? NSEvent.SpecialKey.upArrow : NSEvent.SpecialKey.downArrow).rawValue)!)
+    graph.keyDown(with: .key(key, [], isRepeat: true))
+    XCTAssertEqual(hosted.scm.commitTree.selection, .commit(oid: targetOid))
+    if released { graph.keyUp(with: .keyRelease(key)) }
+    hosted.pane.layoutSubtreeIfNeeded()
+    return { window?() }
   }
 }

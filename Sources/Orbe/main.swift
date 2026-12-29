@@ -1,42 +1,47 @@
 import AppKit
+import OrbeJobCore
 
-// 制御ソケットのクライアントは応答を受ける前に切断しうる（待ちの上限で諦めた orbe-report 等）。
-// その後 Orbe 側が応答を write すると EPIPE → SIGPIPE で本体プロセスが落ちうる。
-// IPC サーバを内包するプロセスの定石として SIGPIPE を無視し、write は戻り値で扱う。
 signal(SIGPIPE, SIG_IGN)
 
-// 親が Claude Code セッションだと、その判定マーカーが Orbe に継承され各タブの
-// claude へ漏れる。CLAUDE_CODE_CHILD_SESSION が伝播すると子 claude は自身を「子セッション」
-// と判定し、独立 transcript を書かず /resume 履歴に残らない。Orbe はターミナルのホストで
-// あり親のセッション文脈を子へ伝播すべきでない——タブの spawn 前にこれらマーカーを一掃し、
-// 各タブを独立したトップレベルセッションとして起こす（入れ子でも有効）。
-// 一方 CLAUDE_CODE_USE_BEDROCK / _USE_VERTEX 等のユーザー設定・認証系は子が必要とするため残す。
-let inheritedSessionMarkers = [
-  "CLAUDECODE",
-  "CLAUDE_CODE_CHILD_SESSION",
-  "CLAUDE_CODE_SESSION_ID",
-  "CLAUDE_CODE_ENTRYPOINT",
-  "CLAUDE_EFFORT",
-  "AI_AGENT",
-]
-// 親の Orbe がタブへ注入した印も同じく外す（`OrbeRuntimeEnv.markerNames`）。
-for key in inheritedSessionMarkers + OrbeRuntimeEnv.markerNames {
+for key in OrbeRuntimeEnv.inheritedSessionMarkers + OrbeRuntimeEnv.markerNames
+  + JobEnvironmentName.allCases.map(\.rawValue)
+{
   unsetenv(key)
 }
+setenv(OrbeRuntimeEnv.shellFeaturesName, "", 1)
+if let path = ProcessInfo.processInfo.environment["PATH"] {
+  setenv("PATH", OrbeRuntimeEnv.removingGUIDirectories(from: path), 1)
+}
 
-// zsh 補完の ZDOTDIR shim を GUI プロセス env に据える。surface spawn の base env は
-// プロセス env そのものなので、Ghostty 初期化（下の Ghostty.shared）より前に一度だけ行う。
-CompletionShim.activate()
+let stateDirLock: StateDirLock?
+switch StateDir.base().map(StateDirLock.acquire(in:)) {
+case .acquired(let lock):
+  stateDirLock = lock
+case .held(let holder):
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  holder.flatMap(NSRunningApplication.init(processIdentifier:))?.activate()
+  NSLog(
+    "%@",
+    "[state] state directory is in use by another Orbe (pid \(holder.map(String.init) ?? "unknown")), exiting"
+  )
+  exit(0)
+case .unavailable(let reason):
+  NSLog("%@", "[state] cannot lock the state directory, continuing without it: \(reason)")
+  stateDirLock = nil
+case nil:
+  stateDirLock = nil
+}
 
-// 子プロセスへ渡す PATH の解決を背景で仕掛ける。ログインシェルは重い rc を持ちうるので、
-// libghostty 初期化とウィンドウ復元の裏を頭出しに使い、誰かが PATH を要るまでに着地させる。
+for (name, value) in CompletionShim.environmentChanges() {
+  if let value { setenv(name, value, 1) } else { unsetenv(name) }
+}
+
 ShellPATH.shared.start()
 
-// エントリポイント。AppKit ライフサイクルで起動する。
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
-TerminalFonts.registerBundled()  // 同梱等幅チェーン用 TTF を .process 登録（フォント解決より前）
-_ = Ghostty.shared  // libghostty 初期化（app/config/runtime callbacks）
+TerminalFonts.registerBundled()
+_ = Ghostty.shared
 let delegate = AppDelegate()
 app.delegate = delegate
 app.run()

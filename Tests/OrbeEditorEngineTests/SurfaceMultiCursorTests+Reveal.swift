@@ -4,10 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 複数カーソルの見せ方——カーソルを足したときは足したカーソルを、打鍵では主のキャレットを見せる。壊れると、⌘D で足した
-/// 画面外の一致が見えない・⌥⌘↑↓ で伸ばした端が見えない・⌥クリックで画面外の主へ飛ぶ・打鍵した主の字が画面外のまま。
 extension SurfaceMultiCursorTests {
-  /// 行 `rows` に `word` を置き、他の行は「x」の本文（見えている高さは約 33 行）。
   private func opened(_ word: String, at rows: Set<Int>) throws -> Opened {
     let text = (0..<300).map { rows.contains($0) ? word : "x" }.joined(separator: "\n") + "\n"
     let opened = try open(text, name: "a.txt", size: CGSize(width: 800, height: 604))
@@ -22,7 +19,6 @@ extension SurfaceMultiCursorTests {
     }
   }
 
-  /// ⌘D で足した一致が見えていなければ、その行を中央へ送る。見えていれば動かさない。
   func testAddingTheNextOccurrenceCentersItOnlyWhenHidden() throws {
     let near = try opened("needle", at: [0, 5, 200])
     let text = near.document.text
@@ -35,7 +31,6 @@ extension SurfaceMultiCursorTests {
     XCTAssertEqual(first + visible / 2, 200.5, accuracy: 0.01, "画面外の一致は中央へ")
   }
 
-  /// ⌥⌘↑ はいちばん上の、⌥⌘↓ はいちばん下のカーソルが見えるところまで送る（主ではなく）。
   func testInsertingCursorsRevealsTheOuterMostCursor() throws {
     let opened = try opened("x", at: [])
     let surface = opened.surface
@@ -52,7 +47,6 @@ extension SurfaceMultiCursorTests {
     XCTAssertLessThanOrEqual(surface.viewportLines.first, 101)
   }
 
-  /// ⌥クリックは足したカーソルを見せ、画面外にある主へは飛ばない。
   func testOptionClickDoesNotJumpToAHiddenPrimary() throws {
     let opened = try opened("x", at: [])
     place(opened, [Cursor(opened.document.text.lineStart(200))])
@@ -61,7 +55,6 @@ extension SurfaceMultiCursorTests {
     XCTAssertEqual(opened.surface.viewportLines.first, 0)
   }
 
-  /// 打鍵は、画面外にある主のキャレットを見せる。
   func testTypingRevealsThePrimaryCaret() throws {
     let opened = try opened("x", at: [])
     let text = opened.document.text

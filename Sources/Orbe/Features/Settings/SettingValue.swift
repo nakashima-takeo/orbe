@@ -1,7 +1,5 @@
 import Foundation
 
-/// 設定値の閉じた宇宙。型消去は layer 内部だけに閉じ、表面は `SettingKey<V>`/`DefaultedSettingKey<V>` で
-/// 型付けする（この enum を直に触るのは control の generic 経路・永続 codec・descriptor の display/guiConf のみ）。
 enum SettingValue: Equatable {
   case int(Int)
   case bool(Bool)
@@ -9,8 +7,6 @@ enum SettingValue: Equatable {
   case stringMap([String: String])
 }
 
-/// `SettingValue` と相互変換できる設定値型（typed 表面と型消去 layer の橋）。
-/// 変換規則はこの 1 箇所に閉じ、`SettingsLayer`/`EffectiveSettings`/`SettingChange` の typed 経路が共有する。
 protocol SettingConvertible {
   init?(settingValue: SettingValue)
   var settingValue: SettingValue { get }

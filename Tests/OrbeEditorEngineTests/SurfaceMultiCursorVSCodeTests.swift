@@ -4,15 +4,10 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 複数カーソルの規則を、VS Code を動かした正解（`VSCodeMultiCursorCases`）と面の上で突き合わせる——同じ本文とカーソルの
-/// 列から、同じ操作を面のセレクタ（キーの割り当てが呼ぶもの）・Esc・専用のペーストボードのコピー／カット／ペーストで
-/// 当て、1 手ごとに本文とカーソルの列（主が先頭、足した順）と写したものが一致する。壊れると ⌘D・⌘⇧L・⌥⌘↑↓・⌘U・Esc・
-/// 全カーソルでの編集と移動・配る貼り付け・重なったカーソルのまとめ方のどれかが VS Code と違う結果になる。
 @MainActor
 final class SurfaceMultiCursorVSCodeTests: EngineTestCase {
   private typealias Cases = VSCodeMultiCursorCases
 
-  /// VS Code のコマンドの名前 → 面のセレクタ（macOS のキー割り当てが同じキーで呼ぶもの）。
   private static let selectors: [String: Selector] = [
     "editor.action.addSelectionToNextFindMatch": #selector(
       MetalTextView.addSelectionToNextFindMatch(_:)),
@@ -42,7 +37,6 @@ final class SurfaceMultiCursorVSCodeTests: EngineTestCase {
     "cursorHomeSelect": #selector(NSResponder.moveToLeftEndOfLineAndModifySelection(_:)),
   ]
 
-  /// VS Code と意図して変えたところ（場面の名前 → 理由）。この場面はカーソルの列を比べず、本文と写したものだけを比べる。
   private static let differences: [String: String] = [
     "⌘D は日本語の並びの中の語を選ぶ":
       "語は ⌥←→・ダブルクリックと同じく日本語の並びを OS の語の分割で切る（VS Code は並び全体を 1 語にする）",
@@ -53,7 +47,6 @@ final class SurfaceMultiCursorVSCodeTests: EngineTestCase {
       + "入れた字の中に入る）。Orbe は元の字の前に残す",
   ]
 
-  /// 全手順の本文・カーソルの列・写したものが VS Code と一致する。
   func testMultiCursorRulesMatchVSCode() throws {
     XCTAssertGreaterThan(Cases.cases.count, 50)
     let names = Set(Cases.cases.map(\.name))
@@ -78,7 +71,6 @@ final class SurfaceMultiCursorVSCodeTests: EngineTestCase {
     }
   }
 
-  /// カーソルの上限で切る位置と、切った後の主と最後のカーソルが VS Code と一致する。
   func testCursorLimitMatchesVSCode() throws {
     for c in Cases.limits {
       let opened = try open(

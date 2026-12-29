@@ -4,13 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 撮影道具であってテストではない（仕様を判定しない・CI では skip）。
-/// デザイン部品ライブラリの「見て直す」ループ用ギャラリー・スナップショッタ。
-/// 各部品を fixture で状態を置いて Light/Dark の見た目を撮る（静止・アサートはしない・AI/人間が見る）。
-/// 振る舞い（アクションが状態を生む過程）は `DesignFlowSnapshotTests` が連番で撮る。
-/// 低レベル描画・出力先・カードの地は `SnapshotTestCase`（基底）が持つ。
-/// 通常の `swift test` を汚さないよう `ORBE_GALLERY=1` でゲート。
-/// 出力先: <repo>/.preview/gallery（gitignore 済）。$ORBE_GALLERY_DIR で上書き可。
 @MainActor
 final class DesignGallerySnapshotTests: ShotTestCase {
 
@@ -30,7 +23,6 @@ final class DesignGallerySnapshotTests: ShotTestCase {
       print("[gallery] wrote \(url.path)")
     }
 
-    // Onboarding カード（select / installing）を別 PNG で。
     let selectModel = OnboardingModel()
     selectModel.agentCommands = ["claude", "codex", "agy"]
     selectModel.selected = 0
@@ -51,49 +43,45 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     try writePNG(
       onboardingSnapshot(installModel), size: cardSize, name: "onboarding_installing.png", dir: dir)
 
-    // 初回言語選択カード（ja / en）。雛形 Onboarding と同じ器・幅・余白で、各言語が現在言語で自らを描く。
     try writePNG(
       languageSelectSnapshot(.ja), size: cardSize, name: "language_select_ja.png", dir: dir)
     try writePNG(
       languageSelectSnapshot(.en), size: cardSize, name: "language_select_en.png", dir: dir)
 
-    try renderPaletteSnapshots(dir: dir, cardSize: cardSize)
+    func section(_ render: @MainActor (URL) throws -> Void) throws {
+      try autoreleasepool { try render(dir) }
+    }
 
-    try renderWorktreePaletteSnapshots(dir: dir)
-    try renderTaskPaletteSnapshots(dir: dir)
+    try section { try renderPaletteSnapshots(dir: $0, cardSize: cardSize) }
 
-    // エディター面は StatusRow の段より前に撮る。連（segments）の段を撮った後は、この test の中で
-    // main queue のブロックが入れ子の run loop で捌かれなくなり（原因未特定・test 内の状態）、
-    // git の子プロセスの完了（main へ dispatch）を待つ骨の fixture が揃わない。
-    try renderEditorSnapshots(dir: dir)
-    try renderEditorShellSnapshots(dir: dir)
-    try renderEditorBarSnapshots(dir: dir)
-    try renderEditorDockSnapshots(dir: dir)
-    try renderEditorShellOpenFilesSnapshots(dir: dir)
-    try renderEditorSearchSnapshots(dir: dir)
-    try renderEditorScmSnapshots(dir: dir)
-    try renderEditorPullRequestSnapshots(dir: dir)
+    try section(renderWorktreePaletteSnapshots(dir:))
 
-    // SearchBar（empty / typing / no-match / match / overflow）。
+    try section(renderEditorSnapshots(dir:))
+    try section(renderEditorShellSnapshots(dir:))
+    try section(renderEditorBarSnapshots(dir:))
+    try section(renderEditorDockSnapshots(dir:))
+    try section(renderEditorShellOpenFilesSnapshots(dir:))
+    try section(renderEditorSearchSnapshots(dir:))
+    try section(renderEditorScmSnapshots(dir:))
+    try section(renderEditorPullRequestSnapshots(dir:))
+
     try writePNG(
       SearchBarFixtures.gallery(), size: NSSize(width: 320, height: 320),
       name: "searchbar.png", dir: dir)
 
-    try renderCompletionSnapshot(dir: dir)
-    try renderStatusRowSnapshots(dir: dir)
-    try renderStatusRowSegmentSnapshots(dir: dir)
-    try renderStatusRowEditorSnapshots(dir: dir)
-    try renderBoardSnapshots(dir: dir)
-    try renderWorkspaceCreateSnapshots(dir: dir)
-    try renderUpdateSnapshots(dir: dir)
-    try renderAttentionSnapshots(dir: dir)
-    try renderHelpSnapshots(dir: dir)
+    try section(renderCompletionSnapshot(dir:))
+    try section(renderStatusRowSnapshots(dir:))
+    try section(renderStatusRowSegmentSnapshots(dir:))
+    try section(renderStatusRowEditorSnapshots(dir:))
+    try section(renderStatusRowJobSnapshots(dir:))
+    try section(renderWorkspaceCreateSnapshots(dir:))
+    try section(renderUpdateSnapshots(dir:))
+    try section(renderAttentionSnapshots(dir:))
+    try section(renderHelpSnapshots(dir:))
+    try section(renderHarnessSnapshots(dir:))
+    try section(renderLinkHoverSnapshots(dir:))
   }
 
-  /// StatusRow（最上段 chrome）の状態。gallery は borderless 窓なので信号機は無く、
-  /// タブ・色・shrink・overflow・ストリップを検証する（信号機整列は実窓ハーネスで詰める）。
-  /// 実アプリ同様に、ステージ（640×520）の BackgroundGlow の上へ重ねて撮る
-  /// （TopBar は透明背景で、ambient の減衰はステージ全体の寸法に依存するため帯だけで描かない）。
   private func chromeBand(_ model: StatusRowModel, size: NSSize, windowIsMain: Bool = true)
     -> some View
   {
@@ -105,8 +93,7 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     .environment(\.windowIsMain, windowIsMain)
   }
 
-  /// 前面の姿（`<name>`）と、窓が main でない退いた姿（`<name>_inactive`）を対で書く。
-  private func writeChromeBandPair(_ model: StatusRowModel, size: NSSize, name: String, dir: URL)
+  func writeChromeBandPair(_ model: StatusRowModel, size: NSSize, name: String, dir: URL)
     throws
   {
     try writePNG(chromeBand(model, size: size), size: size, name: "\(name).png", dir: dir)
@@ -115,14 +102,11 @@ final class DesignGallerySnapshotTests: ShotTestCase {
       name: "\(name)_inactive.png", dir: dir)
   }
 
-  /// StatusRow の撮影ステージ寸法（chrome 帯 28+28 ＋ 空のターミナル領域）。
-  private var statusRowStageSize: NSSize { NSSize(width: 640, height: 520) }
+  var statusRowStageSize: NSSize { NSSize(width: 640, height: 520) }
 
-  /// 連を持たない（全タブ単独）段——通常と overflow。
   private func renderStatusRowSnapshots(dir: URL) throws {
     let size = statusRowStageSize
 
-    // 通常: Terminal シーンの代表 fixture（11 タブ・ストリップ 3/1/5/2・cwd なし）。
     let normal = StatusRowModel()
     normal.workspace = "orbe-core"
     normal.strip = TabStrip(
@@ -137,7 +121,6 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     normal.rollup = [("working", 3), ("waiting", 1), ("done", 5), ("idle", 2)]
     try writeChromeBandPair(normal, size: size, name: "statusrow_normal", dir: dir)
 
-    // overflow: 多数タブ＋長いタブ名（maxWidth cap＋shrink＋末尾省略）。状態グリフ各色を巡回。cwd あり。
     let overflow = StatusRowModel()
     overflow.workspace = "infra"
     let glyphCycle: [AgentStateIcon.Kind?] = [.working, .waiting, .done, nil]
@@ -151,13 +134,10 @@ final class DesignGallerySnapshotTests: ShotTestCase {
       chromeBand(overflow, size: size), size: size, name: "statusrow_overflow.png", dir: dir)
   }
 
-  /// 同 worktree のタブが連なる段——識別バー・区切り線・連の中の選択セル・床 40。
   private func renderStatusRowSegmentSnapshots(dir: URL) throws {
     let size = statusRowStageSize
     let glyphCycle: [AgentStateIcon.Kind?] = [.working, .waiting, .done, nil]
 
-    // grouped: storefront の代表構成——同 worktree の連（4・2・2）＋管理外の単独 1。
-    // 連の中の選択セル・識別バー・区切り線・単独セルを確認する。cwd あり。
     let grouped = StatusRowModel()
     grouped.workspace = "storefront"
     grouped.strip = TabStrip(
@@ -177,7 +157,6 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     grouped.rollup = [("working", 2), ("waiting", 1), ("done", 2), ("idle", 4)]
     try writeChromeBandPair(grouped, size: size, name: "statusrow_grouped", dir: dir)
 
-    // grouped overflow: 長い名前 × 3 連（4+4+3）で全タブが床 40、バー幅ぶん器が広い状態。
     let groupedOverflow = StatusRowModel()
     groupedOverflow.workspace = "infra"
     groupedOverflow.strip = TabStrip(
@@ -192,9 +171,6 @@ final class DesignGallerySnapshotTests: ShotTestCase {
       chromeBand(groupedOverflow, size: size), size: size, name: "statusrow_grouped_overflow.png",
       dir: dir)
 
-    // grouped scroll: 全タブが床 40 でも収まらず横スクロールへ回る段。行端でタブが切れる位置
-    // （枠 1px ぶんクリップを広げるため、行端から 4＝余白 5 − 枠 1）と、先頭の連の枠が切られずに
-    // 出ることを見る。
     let groupedScroll = StatusRowModel()
     groupedScroll.workspace = "monorepo"
     groupedScroll.strip = TabStrip(
@@ -213,8 +189,6 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     try renderStatusRowFittingSnapshot(dir: dir)
   }
 
-  /// fitting: 行に余る枚数で、幅が自然幅そのままに出る段。2〜3 文字のタブは床 40 に持ち上がり、
-  /// 短い名前ばかりの連でもセルが潰れないことを見る（溢れた段だけでは床が shrink に隠れて見えない）。
   private func renderStatusRowFittingSnapshot(dir: URL) throws {
     let size = statusRowStageSize
     let fitting = StatusRowModel()
@@ -231,13 +205,10 @@ final class DesignGallerySnapshotTests: ShotTestCase {
       chromeBand(fitting, size: size), size: size, name: "statusrow_fitting.png", dir: dir)
   }
 
-  /// エディター焦点の段——ボードのセル・2 トーンの現在地と PR の diff の現在地・選択タブの done グリフ。renaming は改名中の
-  /// 選択面。
   private func renderStatusRowEditorSnapshots(dir: URL) throws {
     let size = statusRowStageSize
     let editor = StatusRowModel()
     editor.workspace = "orbe"
-    editor.boardLabel = "orbe"
     editor.strip = TabStrip(
       titles: ["window-look", "editor", "~/notes"],
       glyphs: [.done, .working, nil],
@@ -258,9 +229,7 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     try writeChromeBandPair(editor, size: size, name: "statusrow_pull_request", dir: dir)
   }
 
-  /// 補完のサイドカード単体と、候補パネル＋サイドカードの 2 枚組。cap 超過のスクロール追従は flow の `completion_scroll` が撮る。
   private func renderCompletionSnapshot(dir: URL) throws {
-    // side card は CompletionList の外（AppKit 配置）なので単体で 1 枚撮る。
     try writePNG(
       CompletionSideCard(
         name: "feature/tab-rename", kind: .argument,
@@ -271,7 +240,6 @@ final class DesignGallerySnapshotTests: ShotTestCase {
       .background(Color.theme.bgBase),
       size: NSSize(width: 260, height: 200), name: "completion_sidecard.png", dir: dir)
 
-    // Autocomplete シーン（候補パネル＋サイドカードの 2 枚組）。
     try writePNG(
       HStack(alignment: .top, spacing: Theme.Space.note) {
         CompletionList(model: DesignSceneFixtures.completionModel())
@@ -283,10 +251,7 @@ final class DesignGallerySnapshotTests: ShotTestCase {
       size: NSSize(width: 520, height: 240), name: "completion_design.png", dir: dir)
   }
 
-  /// パレット各状態（Workspace・少数行ハグ・多数行 cap）を撮る。AgentPalette の一覧と詳細は flow の
-  /// `palette_drill` が本物の `AgentPaletteModel` で撮る。
   private func renderPaletteSnapshots(dir: URL, cardSize: NSSize) throws {
-    // WorkspacePalette 一覧（フィルタ欄＋WS切替行：名前＋インラインチップ＋パス）。
     let wsModel = PaletteModel()
     wsModel.fieldVisible = true
     wsModel.placeholder = "workspace を切替"
@@ -294,38 +259,31 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     wsModel.rows = [
       wsRow("main", [("working", 2), ("waiting", 1)], "~/dev/main"),
       wsRow("infra", [("done", 3)], "~/work/infra"),
-      // 混在 workspace: 背景 spawn で 1 枚だけ起きた行。live と dormant のチップを併記し減光しない。
       wsRow("sandbox", [("working", 1), ("dormant", 5)], "~/dev/sandbox"),
-      // 完全休眠（復元のみ）: 減光＋dormant チップ。
       wsRow("restored", [("dormant", 3)], "~/dev/restored", dimmed: true),
-      // 0 タブ休眠: 減光のみ・チップなし。
       wsRow("archive", [], "~/archive", dimmed: true),
     ]
     try writePNG(
       paletteSnapshot(wsModel, canvas: cardSize), size: cardSize, name: "palette_workspace.png",
       dir: dir)
 
-    // WorkspaceSwitcher シーン（ステージ 640×520・overlay ごと）。
     let stage = NSSize(width: 640, height: 520)
     try writePNG(
       paletteOverlaySnapshot(DesignSceneFixtures.workspaceModel(), canvas: stage),
       size: stage, name: "palette_workspace_design.png", dir: dir)
 
-    // 少数行（cap 未満）: 行リストが内容高でハグし、余白・スクロール余地が出ないことを見る（fieldVisible=false）。
     let hugModel = PaletteModel()
     hugModel.hint = "↵ 起動   → 詳細   esc 閉じる"
     hugModel.rows = [
       wsRow("claude", [("working", 2), ("waiting", 1)], "~/dev/claude"),
       wsRow("codex", [("done", 3)], "~/dev/codex"),
       wsRow("agy", [], "~/dev/agy"),
-      wsRow("gemini（休眠）", [("dormant", 1)], "~/dev/gemini", dimmed: true),  // 件数 1 はアイコンのみ
+      wsRow("gemini（休眠）", [("dormant", 1)], "~/dev/gemini", dimmed: true),
     ]
     try writePNG(
       paletteSnapshot(hugModel, canvas: cardSize), size: cardSize, name: "palette_hug_few.png",
       dir: dir)
 
-    // 多数行（cap 超過）: 行リスト高が capHeight で頭打ち＋内部スクロール＋選択追従を見る。
-    // field あり/なし両方。tall キャンバスでカード全体（field＋リスト＋hint）が収まることも確認する。
     let tall = NSSize(width: 500, height: 600)
     try writePNG(
       paletteSnapshot(manyRowPalette(fieldVisible: true), canvas: tall), size: tall,
@@ -337,7 +295,6 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     try renderSettingsPaletteSnapshots(dir: dir, cardSize: cardSize)
   }
 
-  /// cap 検証用の 18 行パレット（rollup 散らし・選択は下方で追従スクロールが要る位置）。
   private func manyRowPalette(fieldVisible: Bool) -> PaletteModel {
     let model = PaletteModel()
     model.fieldVisible = fieldVisible
@@ -355,11 +312,10 @@ final class DesignGallerySnapshotTests: ShotTestCase {
       return wsRow(
         name, rollups[i % rollups.count], "~/dev/\(name)", dimmed: i % 7 == 6)
     }
-    model.selected = 14  // 下方選択 → onAppear の scrollTo が cap 内へ追従するか
+    model.selected = 14
     return model
   }
 
-  /// WS切替行の snapshot 用 fixture（customContent 経由で本物の `WorkspaceSwitcherRow` を描く）。
   private func wsRow(
     _ name: String, _ rollup: [(state: String, count: Int)], _ path: String,
     dimmed: Bool = false
@@ -369,7 +325,6 @@ final class DesignGallerySnapshotTests: ShotTestCase {
       customContent: AnyView(WorkspaceSwitcherRow(name: name, rollup: rollup, path: path)))
   }
 
-  /// dark は `name` のまま、light は `<base>_light.png` で書く（doc どおり両 appearance を出力）。
   func writePNG<V: View>(
     _ view: V, size: NSSize, name: String, dir: URL, until ready: (() -> Bool)? = nil
   ) throws {
@@ -382,7 +337,6 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     }
   }
 
-  /// 出力先。既定は repo 内 `.preview/gallery`（gitignore 済・散らからない・コミットに混ざらない）。
   private func outputDir() -> URL {
     if let override = ProcessInfo.processInfo.environment["ORBE_GALLERY_DIR"] {
       return URL(fileURLWithPath: override, isDirectory: true)

@@ -1,10 +1,6 @@
 import SwiftUI
 
-/// Files と Changes の本体が空のときの表示。出すものが無い・表示できないときは、中央に見出しと案内の一文と（あれば）
-/// ショートカットの行を出し、出すものがまだ決まらない間（判定の前・読み込み中・diff が自動で開く前）は何も出さない。
-/// Files は文書を開いていないとき、Changes は git 管理外と変更なしで決まる。
 struct EditorEmptyView: View {
-  /// 空になりうる画面（PR の画面の本体は、diff が無ければ概要）。
   enum Screen: Equatable {
     case files
     case changes
@@ -12,7 +8,15 @@ struct EditorEmptyView: View {
 
   let screen: Screen
   let scm: ScmPanel
+  var underlayKind: EditorUnderlayKind = .terminal
   @Environment(\.localization) private var l10n
+
+  var backLabelKey: L10nKey {
+    switch underlayKind {
+    case .terminal: .editorEmptyBackToTerminal
+    case .harness: .editorEmptyBackToHarness
+    }
+  }
 
   var body: some View {
     switch screen {
@@ -25,7 +29,7 @@ struct EditorEmptyView: View {
     EditorMessage(title: l10n.string(.editorEmptyLead)) {
       VStack(spacing: 6) {
         EditorShortcutRow(label: l10n.string(.editorEmptySearchProject), key: "⌘⇧F")
-        EditorShortcutRow(label: l10n.string(.editorEmptyBackToTerminal), key: "⌘E")
+        EditorShortcutRow(label: l10n.string(backLabelKey), key: "⌘E")
       }
       .padding(.top, 8)
     }
@@ -35,6 +39,10 @@ struct EditorEmptyView: View {
     if scm.isManaged == false {
       EditorMessage(
         title: l10n.string(.editorScmUnavailableTitle), lead: l10n.string(.editorScmNotManaged))
+    } else if scm.tab == .graph {
+      if scm.isManaged == true, scm.graph?.commits.isEmpty == true {
+        EditorMessage(title: l10n.string(.editorScmNoCommits))
+      }
     } else if scm.isManaged == true, scm.rowsVersion > 0, scm.count == 0 {
       EditorMessage(
         title: l10n.string(.editorScmNoChanges), lead: l10n.string(.editorScmNoChangesLead))
@@ -42,8 +50,6 @@ struct EditorEmptyView: View {
   }
 }
 
-/// 本体の中央の見出し（sans 14 medium・textSecondary）と案内の一文（sans 12.5・editorMuted）、その下の部品（ボタンなら 12 下）。
-/// 置き場は本体の下 60 を除いた範囲の中央（デザインの見本の `.emp`）。
 struct EditorMessage<Extra: View>: View {
   let title: String
   var lead: String?
@@ -75,7 +81,6 @@ extension EditorMessage where Extra == EmptyView {
   }
 }
 
-/// ショートカットの行: 案内（sans 12.5・editorMuted）と、8 右にキーの札。
 private struct EditorShortcutRow: View {
   let label: String
   let key: String
@@ -90,8 +95,6 @@ private struct EditorShortcutRow: View {
   }
 }
 
-/// 左の列の一言（デザインの見本の `.te`。sans 12・editorMuted・中央・padding 22 14）。出すものが無い・表示できないときに
-/// 出す。
 struct EditorSidebarNote: View {
   let text: String
 
@@ -108,7 +111,6 @@ struct EditorSidebarNote: View {
 
 #if DEBUG
   enum EditorEmptyFixtures {
-    /// 文書を開いていない Files の本体を面の地（bgBase）の上で描く。gallery が dark / light を撮る。
     @MainActor static func gallery() -> some View {
       let root = FileManager.default.temporaryDirectory.path
       return EditorEmptyView(screen: .files, scm: ScmPanel(root: root))

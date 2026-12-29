@@ -27,6 +27,12 @@
 #                                                変えたときの操作の段の折り返し）。書き込みは本物の GitHub に届かない。答え方は
 #                                                succeed（既定）・hold（答えを返さない）・fail（接続できない）・conflict（ほかの
 #                                                画面で未送信のレビューが作られた状況）・resolve-fail（解決だけ失敗）
+#   scripts/preview-editor-rows.sh --pr-list [ファイルの数] [秒数]
+#                                              → fixture の PR の、先頭に概要の絵の区画を置いた一覧（ファイルの数は既定 50。
+#                                                足りない分はどれも同じ 60 行の本文の偽のファイルを前に足す）を秒数（既定 180）置き、
+#                                                人が概要の未解決のスレッドの場所か「表示」を押して、一覧のままスレッドへ
+#                                                なめらかに送る動きと強調の出方と消え方を見る。左の列で確認済みを付け外し
+#                                                して、区画の畳みが追従するのを見る
 #   scripts/preview-editor-rows.sh --stack [秒数] → 絵の区画、見出しを持つ面（編集できる面と読むだけの面）の区画、空きの
 #                                                 区画、左右の面の区画を積んだ面の並びを秒数（既定 180）置き、人が並び全体の
 #                                                 スクロール・見出しの上端への留まり・押した面への打鍵・日本語の候補窓・境の
@@ -54,6 +60,11 @@ case "${1:-}" in
   --pr)
     mode=pr
     export ORBE_EDITOR_ROWS_WRITES="${2:-succeed}"
+    seconds="${3:-$seconds}"
+    ;;
+  --pr-list)
+    mode=pr-list
+    export ORBE_EDITOR_ROWS_FILES="${2:-50}"
     seconds="${3:-$seconds}"
     ;;
   --list)

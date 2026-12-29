@@ -4,11 +4,10 @@
 import { posixBasename } from "../utils/path.js";
 
 import { CommandToken } from "./parser.js";
-import { runGenerator } from "./generator.js";
+import { GeneratedSuggestion, runGenerator } from "./generator.js";
 import { runTemplates } from "./template.js";
 import { Suggestion, SuggestionBlob } from "./model.js";
 import log from "../utils/log.js";
-import { escapePath } from "./utils.js";
 import { addPathSeparator, endsWithPathSeparator, getPathDirname, removePathSeparator, Shell } from "../utils/shell.js";
 import { getConfig } from "../utils/config.js";
 
@@ -101,7 +100,7 @@ const getPathy = (type: Fig.SuggestionType | undefined): boolean => {
   return type === "file" || type === "folder";
 };
 
-const toSuggestion = (suggestion: Fig.Suggestion, name?: string, type?: Fig.SuggestionType): Suggestion | undefined => {
+const toSuggestion = (suggestion: GeneratedSuggestion, name?: string, type?: Fig.SuggestionType): Suggestion | undefined => {
   if (suggestion.name == null) return;
   return {
     name: name ?? getLong(suggestion.name),
@@ -112,6 +111,7 @@ const toSuggestion = (suggestion: Fig.Suggestion, name?: string, type?: Fig.Sugg
     insertValue: suggestion.insertValue,
     type: suggestion.type ?? type,
     hidden: suggestion.hidden,
+    fromExec: suggestion.fromExec,
   };
 };
 
@@ -125,7 +125,7 @@ const getSuggestionPriority = (suggestion: Fig.Suggestion): number => {
   return suggestion.priority ?? 50;
 };
 
-function filter<T extends Fig.BaseSuggestion & { name?: Fig.SingleOrArray<string>; type?: Fig.SuggestionType | undefined }>(
+function filter<T extends Fig.BaseSuggestion & { name?: Fig.SingleOrArray<string>; type?: Fig.SuggestionType | undefined; fromExec?: boolean }>(
   suggestions: T[],
   filterStrategy: FilterStrategy | undefined,
   partialCmd: string | undefined,
@@ -150,6 +150,7 @@ function filter<T extends Fig.BaseSuggestion & { name?: Fig.SingleOrArray<string
                   insertValue: s.insertValue,
                   type: s.type ?? suggestionType,
                   hidden: s.hidden,
+                  fromExec: s.fromExec,
                 }
               : undefined;
           }
@@ -163,6 +164,7 @@ function filter<T extends Fig.BaseSuggestion & { name?: Fig.SingleOrArray<string
                 insertValue: s.insertValue,
                 type: s.type ?? suggestionType,
                 hidden: s.hidden,
+                fromExec: s.fromExec,
               }
             : undefined;
         })
@@ -183,6 +185,7 @@ function filter<T extends Fig.BaseSuggestion & { name?: Fig.SingleOrArray<string
                   priority: s.priority ?? 50,
                   type: s.type ?? suggestionType,
                   hidden: s.hidden,
+                  fromExec: s.fromExec,
                 }
               : undefined;
           }
@@ -196,6 +199,7 @@ function filter<T extends Fig.BaseSuggestion & { name?: Fig.SingleOrArray<string
                 priority: s.priority ?? 50,
                 type: s.type ?? suggestionType,
                 hidden: s.hidden,
+                fromExec: s.fromExec,
               }
             : undefined;
         })
@@ -218,7 +222,7 @@ const generatorSuggestions = async (
   if (partialCmd) tokens.push(partialCmd);
   signal?.throwIfAborted();
   const suggestions = (await Promise.all(generators.map((gen) => runGenerator(gen, tokens, cwd, signal)))).flat();
-  return filter<Fig.Suggestion>(
+  return filter<GeneratedSuggestion>(
     suggestions.map((suggestion) => ({ ...suggestion, priority: suggestion.priority ?? 60 })),
     filterStrategy,
     partialCmd,
@@ -270,17 +274,25 @@ function adjustPathSuggestions(
   lastToken: CommandToken | undefined,
   shell: Shell,
 ): Suggestion[] {
-  const isInPath = lastToken?.isPath && !lastToken.complete;
+  const isInPath = Boolean(lastToken?.isPath && !lastToken.complete);
   const isSpecialPathCharacter = (s: Suggestion) => s.name === "~";
   return suggestions.map((s) => {
-    const specialPathy = isInPath && isSpecialPathCharacter(s);
+    const specialPathy = Boolean(isInPath && lastToken?.leadingTildeUnquoted && isSpecialPathCharacter(s) && !getPathy(s.type));
     const pathy = getPathy(s.type) || specialPathy;
+    if (!pathy) return s;
+    const isDirectory = s.type === "folder" || specialPathy;
     const rawInsertValue = removePathSeparator(s.insertValue ?? s.name ?? "");
-    const insertValue = s.type == "folder" || specialPathy ? addPathSeparator(rawInsertValue, shell) : rawInsertValue;
+    const insertValue = isDirectory ? addPathSeparator(rawInsertValue, shell) : rawInsertValue;
     const partialDir = getPathDirname(partialToken?.token ?? "", shell);
     const isPartialTokenPath = partialToken?.isPath && endsWithPathSeparator(partialDir, shell);
     const fullPath = isPartialTokenPath ? `${partialDir}${insertValue}` : insertValue;
-    return pathy ? { ...s, insertValue: escapePath(fullPath, shell), name: removePathSeparator(s.name) } : s;
+    return {
+      ...s,
+      insertValue: fullPath,
+      name: removePathSeparator(s.name),
+      pathy: true,
+      isDirectory,
+    };
   });
 }
 
@@ -301,11 +313,13 @@ const removeDuplicateSuggestion = (suggestions: Suggestion[]): Suggestion[] => {
 };
 
 const removeHiddenSuggestions = (suggestions: Suggestion[], partialToken: CommandToken | undefined): Suggestion[] => {
-  return suggestions.filter((s) => s.hidden !== true || (partialToken != null && s.name === partialToken.token));
+  return suggestions.filter(
+    (s) => s.hidden !== true || (partialToken != null && s.name === partialToken.token && (s.name !== "~" || partialToken.leadingTildeUnquoted === true)),
+  );
 };
 
 const removeHomeDirectorySuggestion = (suggestions: Suggestion[], allTokens: CommandToken[]): Suggestion[] => {
-  const containsHomeDir = allTokens.some((t) => t.token.startsWith("~"));
+  const containsHomeDir = allTokens.some((t) => t.leadingTildeUnquoted === true);
   return suggestions.filter((s) => s.type !== "folder" || !containsHomeDir || !s.name.startsWith("~"));
 };
 

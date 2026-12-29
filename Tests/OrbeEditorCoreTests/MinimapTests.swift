@@ -4,21 +4,15 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// ミニマップの規則——行を字の列にする（`MinimapLine`）と、配置（`MinimapLayout`）。正解は VS Code（f83f3fba）の
-/// `MinimapLayout.create` / `_renderLine` / `getXOffsetForPosition` を行高 18・余白 0・scrollBeyondLastLine で実行した値。
-/// 壊れると帯が本文の位置とずれる、長い文書の末尾がミニマップに出ない、字の桁がずれて形が崩れる、帯のドラッグで本文が
-/// 指と違う量だけ動く。
 final class MinimapTests: XCTestCase {
   private func units(_ text: String) -> [UInt16] { Array(text.utf16) }
 
-  /// 描く字 1 つ——桁・字形の番号・行の中の UTF-16 位置。
   private struct Cell {
     let column: Int
     let glyph: Int
     let index: Int
   }
 
-  /// 行の字を左から集める。
   private func cells(_ text: String, columns: Int = 100) -> [Cell] {
     var result: [Cell] = []
     MinimapLine.forEachCell(units(text), tabSize: 4, columns: columns) {
@@ -46,8 +40,6 @@ final class MinimapTests: XCTestCase {
     XCTAssertEqual(MinimapLine.columns(canvasWidth: 240, scale: 2), 116, "幅 120pt・2x")
   }
 
-  /// 字形の表は 1 字 `scale` × `2·scale` デバイス px の明度で、空白は空、最も明るい値は 255 近くに揃う。描画スレッドも読むので、
-  /// 同じフォント・倍率なら何度作っても同じ値。
   func testCharSheetIsNormalizedAndDeterministic() {
     let font = CTFontCreateUIFontForLanguage(.userFixedPitch, 12, nil)!
     for scale in [1, 2] {
@@ -70,7 +62,6 @@ final class MinimapTests: XCTestCase {
     XCTAssertEqual(MinimapLayout.width(remaining: 0, charWidth: 7, scrollbar: 14, maxWidth: 120), 8)
   }
 
-  /// 文書がミニマップに収まるとき: 行 0 から描き、帯はスクロール比で動く（最終行を最上段へ送ると帯は下端へ）。
   func testLayoutOfADocumentThatFits() {
     let top = MinimapLayout(lineCount: 60, firstLine: 0, visibleLines: 20, height: 400)
     XCTAssertTrue(top.sliderNeeded)
@@ -89,7 +80,6 @@ final class MinimapTests: XCTestCase {
       MinimapLayout(lineCount: 1, firstLine: 0, visibleLines: 20, height: 400).sliderNeeded)
   }
 
-  /// 収まらないとき: 描き始めの行がスクロールに合わせてずれ、帯は描いた行に合わせて置かれる。
   func testLayoutOfALongDocumentSlides() {
     let top = MinimapLayout(lineCount: 1000, firstLine: 0, visibleLines: 20, height: 400)
     XCTAssertEqual(top.lines, 0..<200)
@@ -105,7 +95,6 @@ final class MinimapTests: XCTestCase {
     XCTAssertEqual(1 / tall.linesPerSliderPoint, 0.3613613613613614, accuracy: 1e-9)
   }
 
-  /// 揺れ止め: 同じスクロール全体のまま下へ送る間は描き始めの行を減らさず、上へ戻す間は増やさない。
   func testLayoutKeepsTheStartLineStableWhileScrollingInOneDirection() {
     var previous: MinimapLayout?
     var seen: [(Int, CGFloat)] = []

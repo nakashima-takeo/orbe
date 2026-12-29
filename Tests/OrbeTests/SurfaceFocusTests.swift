@@ -3,43 +3,49 @@ import XCTest
 
 @testable import Orbe
 
-/// 端末へ伝えるフォーカス（その端末が first responder かつウィンドウが key）を、focus reporting を有効にした端末アプリへ
-/// 届くバイト（`ESC[I` / `ESC[O`）で測る。壊れると、キー入力が端末に来ていない間もカーソルが点いたままになり、
-/// 端末アプリ（vim の FocusLost・tmux の focus-events）へ得失が届かず、libghostty が押されたままのキーを離さない。
 final class SurfaceFocusTests: OrbeTestCase {
-  private static let focusIn = TtyDumpTab.hex("\u{1b}[I")
-  private static let focusOut = TtyDumpTab.hex("\u{1b}[O")
+  private static let focusIn = TtyDumpStream.hex("\u{1b}[I")
+  private static let focusOut = TtyDumpStream.hex("\u{1b}[O")
 
-  override func setUp() {
-    super.setUp()
-    // 言語確定済みとして起動し、初回言語選択モーダル（`languageSelect`）のフォーカス奪取を防ぐ。
-    AppStatePersistence.save(AppStateFile(preferredLanguage: Language.ja.rawValue))
+  private func expect(
+    _ expected: String, from stream: TtyDumpStream, _ message: String = "",
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertEqual(
+      stream.next(bytes: expected.count / 2, file: file, line: line), expected, message,
+      file: file, line: line)
+    let marker = "!"
+    stream.surface.pasteText(marker)
+    XCTAssertEqual(
+      stream.next(bytes: 1, file: file, line: line), TtyDumpStream.hex(marker),
+      "期待した受信データの直後に目印が必要です。", file: file, line: line)
   }
 
-  /// 端末は first responder でもウィンドウが key になって初めてフォーカスを得る。key のウィンドウの中でフォーカスが端末から外れるか、
-  /// ウィンドウが key でなくなる（別のウィンドウや別のアプリが key になる）と失う。
   func testTerminalHasFocusOnlyWhileFirstResponderOfTheKeyWindow() throws {
     let window = OrbeWindowFake()
-    let dump = try dump(.focusReport, window: window)
-    XCTAssertEqual(dump.next(), Self.focusOut, "前提: 有効にした時点のフォーカス（無し）が届く")
-    XCTAssertTrue(window.makeFirstResponder(dump.tab.surface))
-    PhysicalKey.a.type(into: dump.tab.surface)
-    XCTAssertEqual(dump.next(), TtyDumpTab.hex("a"), "ウィンドウが key でない間は first responder でもフォーカスを得ない")
+    let dump = try TtyDumpSurface(in: window, mode: .focusReport)
+    expect(Self.focusOut, from: dump.stream, "通知の有効化時はフォーカスなし")
+    XCTAssertFalse(window.firstResponder === dump.surface, "初期状態では端末が first responder ではないこと")
+    XCTAssertTrue(window.makeFirstResponder(dump.surface))
+    PhysicalKey.a.type(into: dump.surface)
+    expect(
+      TtyDumpStream.hex("a"), from: dump.stream,
+      "キーウィンドウ以外では端末が first responder でもフォーカス取得通知なし")
 
     window.isKey = true
-    XCTAssertEqual(dump.next(), Self.focusIn)
+    expect(Self.focusIn, from: dump.stream)
 
     XCTAssertTrue(window.makeFirstResponder(nil))
-    XCTAssertEqual(dump.next(), Self.focusOut, "key のウィンドウの中でフォーカスが端末から外れると失う")
-    XCTAssertTrue(window.makeFirstResponder(dump.tab.surface))
-    XCTAssertEqual(dump.next(), Self.focusIn)
+    expect(Self.focusOut, from: dump.stream, "キーウィンドウでの first responder 解除時にフォーカス喪失")
+    XCTAssertTrue(window.makeFirstResponder(dump.surface))
+    expect(Self.focusIn, from: dump.stream)
 
     window.isKey = false
-    XCTAssertEqual(dump.next(), Self.focusOut)
+    expect(Self.focusOut, from: dump.stream)
   }
 
-  /// workspace の切替で祖先ごとウィンドウから外された端末はフォーカスを失い、戻ると取り戻す。
   func testTerminalDetachedByWorkspaceSwitchLosesFocusAndRegainsItOnReturn() throws {
+    AppStatePersistence.save(AppStateFile(preferredLanguage: Language.ja.rawValue))
     let fixture = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
       workspaces: [
@@ -51,16 +57,15 @@ final class SurfaceFocusTests: OrbeTestCase {
     let dump = try TtyDumpTab(in: WindowController(window: window), mode: .focusReport)
     let controller = dump.controller
     let other = try XCTUnwrap(controller.regularWorkspaces.last)
-    XCTAssertEqual(dump.next(), Self.focusOut, "前提: 有効にした時点のフォーカス（無し）が届く")
+    expect(Self.focusOut, from: dump.stream, "通知の有効化時はフォーカスなし")
+    XCTAssertTrue(window.firstResponder === dump.tab.surface, "初期状態では端末が first responder であること")
     window.isKey = true
-    XCTAssertTrue(window.makeFirstResponder(dump.tab.surface))
-    XCTAssertEqual(dump.next(), Self.focusIn, "前提: 端末がフォーカスを持つ")
+    expect(Self.focusIn, from: dump.stream, "ワークスペース切替前に端末がフォーカスを取得")
 
     XCTAssertNotNil(controller.controlActivateWorkspace(workspaceId: other.id))
-    XCTAssertEqual(dump.next(), Self.focusOut)
+    expect(Self.focusOut, from: dump.stream)
 
-    // 戻りは focus_tab（Attention の「そのタブへ移動」と同じ経路）。workspace を前面に戻し、端末へフォーカスを当て直す。
     _ = try controller.controlFocusTab(tabId: dump.tab.id).get()
-    XCTAssertEqual(dump.next(), Self.focusIn)
+    expect(Self.focusIn, from: dump.stream)
   }
 }

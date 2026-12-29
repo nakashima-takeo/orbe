@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// 全体へのコメント欄の箱（余白 5 12——欄の上下 5 と合わせて 10・角丸 9・地 ink .05・枠 ink .15）。送信の最中は押せない姿で、打てない。
 struct PrReviewMessageBox: View {
   let popup: PrReviewPopup
   let state: PullRequestState
@@ -24,10 +23,6 @@ struct PrReviewMessageBox: View {
   }
 }
 
-/// 全体へのコメント欄。↵ は改行（送信は器が中身へ渡す ⌘↵）、esc（変換中でないとき）は閉じる。1 行のときの高さは 30（行の
-/// 高さ 20 と上下 5）で、10 行まで伸び、その先はスクロールする。中身は PR ごとの状態の書きかけそのもの（`PullRequestState.reviewDraft`）。変換中の
-/// 字は確定するまで書きかけに入れず、持ち主へ写す（`PrReviewPopup.composition`）。送信の最中は打てない。取り消しの履歴は
-/// 欄ごとに持つ（→ `ScmMessageField`）。
 struct PrReviewMessageField: NSViewRepresentable {
   let popup: PrReviewPopup
   let state: PullRequestState

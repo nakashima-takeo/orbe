@@ -4,13 +4,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// テキスト面は、窓の hit-test がその点で自分に解けるときだけポインタを持つ。実窓の view の重なり（chrome・端末面の上に
-/// 重ねたエディター面を含む）を通っても、本文ではテキスト面がポインタを持つことを固定する。
-///
-/// 壊れると何が起きるか。窓の根からの hit-test が本文に届かなくなると（chrome の重なりの変更などで）、エディターの本文の
-/// どこでも I ビームが出ず、⌘ の URL の下線も俯瞰のホバーも消える。
 extension WindowControllerFacesTests {
-  /// 実窓で開いたエディターの本文の上では、テキスト面が I ビームを出す。
   @MainActor
   func testEditorBodyOwnsThePointerThroughTheWindow() throws {
     let wc = WindowController()

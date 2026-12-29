@@ -1,10 +1,6 @@
 import AppKit
 import GhosttyKit
 
-// MARK: - NSTextInputClient（IME 連携）
-
-/// interpretKeyEvents から呼ばれる IME プロトコル実装。
-/// 状態（markedText / keyTextAccumulator）と preedit 反映（syncPreedit）は SurfaceView 本体が持つ。
 extension SurfaceView: NSTextInputClient {
   func hasMarkedText() -> Bool { markedText.length > 0 }
 
@@ -23,8 +19,6 @@ extension SurfaceView: NSTextInputClient {
     case let s as String: markedText = NSMutableAttributedString(string: s)
     default: markedText = NSMutableAttributedString()
     }
-    // preedit 開始（空→非空）で補完 popup を抑止する。未確定文字は $BUFFER に
-    // 未反映のため confirmed buffer 基準の候補は誤誘導。確定で $BUFFER が動けば update が再表示する。
     if wasEmpty, markedText.length > 0 { completionEnd() }
     syncPreedit()
   }
@@ -34,12 +28,9 @@ extension SurfaceView: NSTextInputClient {
     syncPreedit()
   }
 
-  /// IME の確定。keyDown の中なら keyAction がキーとして送る。keyDown の外（変換中の ⌘ キーを IME へ渡している間の確定・
-  /// 音声入力・文字ビューア）も、打った文字なのでキーの無い・修飾の無い 1 打として送る——貼り付けとして送ると bracketed
-  /// paste に包まれ、端末のアプリが貼り付けとして扱う（上流 Ghostty と同じ。本物の貼り付けは別の道）。
   func insertText(_ string: Any, replacementRange: NSRange) {
     let text = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
-    unmarkText()  // 確定したので preedit を消す
+    unmarkText()
     if keyTextAccumulator != nil {
       keyTextAccumulator?.append(text)
     } else if !text.isEmpty {
@@ -58,8 +49,6 @@ extension SurfaceView: NSTextInputClient {
 
   func characterIndex(for point: NSPoint) -> Int { NSNotFound }
 
-  /// 候補ウィンドウの表示位置。libghostty の ime_point（surface 内・top-left 原点の
-  /// カーソル矩形）を NSView（bottom-left）→ スクリーン座標へ変換して返す。
   func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
     guard let surface = surfacePtr, let window else { return .zero }
     var x = 0.0
@@ -71,14 +60,10 @@ extension SurfaceView: NSTextInputClient {
     return window.convertToScreen(convert(viewRect, to: nil))
   }
 
-  /// interpretKeyEvents 経由の Enter・Backspace 等は keyAction が生キーとして送るので、
-  /// ここでは何もしない（未実装アクションの NSBeep も抑制する）。⌘ キーを IME へ渡している間に届けば、IME が使わなかった
-  /// 印だけを残す。
   override func doCommand(by selector: Selector) {
     if offeringKeyEquivalent { commandArrivedWhileOffering = true }
   }
 
-  /// markedText の現状を libghostty に preedit として反映する（ghostty が下線付きで描画）。
   func syncPreedit() {
     guard let surface = surfacePtr else { return }
     if markedText.length > 0 {
@@ -90,10 +75,7 @@ extension SurfaceView: NSTextInputClient {
   }
 }
 
-// MARK: - 変換中の ⌘ キー
-
 extension SurfaceView: InputMethodKeyEquivalents {
-  /// 変換中なら ⌘ キーをまず IME へ渡す。渡している間にキー割り当てのコマンドが届かなければ、IME が使った。
   func offerKeyEquivalentToInputMethod(_ event: NSEvent) -> Bool {
     guard hasMarkedText(), let context = inputContext else { return false }
     offeringKeyEquivalent = true

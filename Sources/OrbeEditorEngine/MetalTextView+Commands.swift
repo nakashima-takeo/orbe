@@ -1,21 +1,24 @@
 import AppKit
 
-/// 標準のセレクタ（NSStandardKeyBindingResponding）→ 編集のコマンドの表。割り当ては macOS のキー割り当てに任せ、意味は
-/// VS Code の同じ役のコマンドに合わせる（→ `EditCommands`）。`perform(#selector(...))` で呼ばれても効く。コマンドは
-/// 主の場の編集係が行う。スクロールだけのセレクタは編集の状態に触れず、面がスクロールの位置を置く。絵の差し込みの文が
-/// 主の間は `copy:`・`selectAll:`・`cancelOperation:` だけが効き、ほかは何もしない（メニューでも無効）。表に無い
-/// セレクタは AppKit の既定（responder chain で探し、無ければ警告音）。
 extension MetalTextView {
-  /// コマンドは面自身の入力（打鍵の中で届けば打鍵の処理の終わり、メニューから届けばその場で出す）。
-  private func run(_ command: EditCommand) {
-    surface?.inputScope { surface?.primarySite?.editor.perform(command) }
+  var zoneTextIsPrimary: Bool { place?.primary == .stackText || surface?.primary == .zoneText }
+
+  var zoneSelectedText: String? {
+    place?.primary == .stackText ? place?.stack.selectedText : surface?.zoneSelectedText
+  }
+
+  func command(_ body: () -> Void) {
+    userDidInput(on: surface)
+    place?.inputScope(body)
+  }
+
+  private func run(_ edit: EditCommand) {
+    command { surface?.primarySite?.editor.perform(edit) }
   }
 
   private func move(_ movement: Movement, _ extending: Bool = false) {
     run(.move(movement, extending: extending))
   }
-
-  // MARK: - 移動
 
   override func moveLeft(_ sender: Any?) { move(.left) }
   override func moveRight(_ sender: Any?) { move(.right) }
@@ -71,13 +74,9 @@ extension MetalTextView {
   override func pageUpAndModifySelection(_ sender: Any?) { move(.pageUp, true) }
   override func pageDownAndModifySelection(_ sender: Any?) { move(.pageDown, true) }
 
-  // MARK: - スクロールだけ
-
-  /// スクロールだけのキー（絵の差し込みの文が主の間は効かない）。受けるのは並び（キーの行き先の面の有無と位置に依らず、
-  /// 並びを今の位置から動かす）。
   private func scroll(_ body: (MetalSurfaceStack) -> Void) {
-    guard let place, surface?.primary != .zoneText else { return }
-    place.inputScope { body(place.stack) }
+    guard let place, !zoneTextIsPrimary else { return }
+    command { body(place.stack) }
   }
 
   override func scrollPageUp(_ sender: Any?) { scroll { $0.scrollPages(-1) } }
@@ -92,18 +91,16 @@ extension MetalTextView {
   }
   override func centerSelectionInVisibleArea(_ sender: Any?) { run(.centerSelection) }
 
-  // MARK: - 選択
-
-  /// 全部を選ぶ（主が絵の差し込みの文なら、そのまとまり全体）。
   override func selectAll(_ sender: Any?) {
+    if let place, place.primary == .stackText {
+      return command { place.stack.selectAllText() }
+    }
     guard let surface, surface.primary == .zoneText else { return run(.selectAll) }
-    surface.inputScope { surface.selectAllZoneText() }
+    command { surface.selectAllZoneText() }
   }
   override func selectLine(_ sender: Any?) { run(.selectLine) }
   override func selectParagraph(_ sender: Any?) { run(.selectLine) }
   override func selectWord(_ sender: Any?) { run(.selectWord) }
-
-  // MARK: - 挿入
 
   override func insertText(_ insertString: Any) {
     insertText(insertString, replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -120,14 +117,10 @@ extension MetalTextView {
   override func insertSingleQuoteIgnoringSubstitution(_ sender: Any?) { run(.insert("'")) }
   override func insertDoubleQuoteIgnoringSubstitution(_ sender: Any?) { run(.insert("\"")) }
   override func indent(_ sender: Any?) { run(.indent) }
-  /// ⌃/——右から左の印（U+200F）と `/`（NSTextView と同じ）。
   @objc func insertRightToLeftSlash(_ sender: Any?) { run(.insert("\u{200F}/")) }
-
-  // MARK: - 削除・キル・入れ替え・大小文字・マーク
 
   override func deleteBackward(_ sender: Any?) { run(.deleteBackward) }
   override func deleteForward(_ sender: Any?) { run(.deleteForward) }
-  /// テンキーの Clear——選択を消す（NSTextView と同じ。選択が無ければ何もしない）。
   @objc func delete(_ sender: Any?) { run(.deleteSelection) }
   override func deleteBackwardByDecomposingPreviousCharacter(_ sender: Any?) {
     run(.deleteBackwardDecomposing)
@@ -149,30 +142,26 @@ extension MetalTextView {
   override func deleteToMark(_ sender: Any?) { run(.deleteToMark) }
   override func swapWithMark(_ sender: Any?) { run(.swapWithMark) }
 
-  // MARK: - 複数カーソル（キーは `MetalTextView.multiCursorKeys`）
-
   @objc func addSelectionToNextFindMatch(_ sender: Any?) { run(.addNextOccurrence) }
   @objc func selectHighlights(_ sender: Any?) { run(.selectAllOccurrences) }
   @objc func insertCursorAbove(_ sender: Any?) { run(.insertCursor(below: false)) }
   @objc func insertCursorBelow(_ sender: Any?) { run(.insertCursor(below: true)) }
   @objc func cursorUndo(_ sender: Any?) {
-    surface?.inputScope { surface?.primarySite?.editor.undoCursors() }
+    command { surface?.primarySite?.editor.undoCursors() }
   }
 
-  /// Esc——主が絵の差し込みの文か入力欄なら本文を主にする。本文が主なら、先に載せる側へ問い（検索バーを閉じる）、
-  /// 使われなければカーソルを 1 本に戻すか選択を解く。変換中（IME が使わなかった）は何もしない。
   override func cancelOperation(_ sender: Any?) {
+    if let place, place.primary == .stackText {
+      return command { place.returnPrimaryToKeySurface() }
+    }
     guard !composing, let surface else { return }
-    surface.inputScope {
+    command {
       guard surface.primary == .body else { return surface.setPrimary(.body) }
       if surface.host?.consumeEscape() == true { return }
       surface.editor.perform(.cancel)
     }
   }
 
-  // MARK: - 何もしない
-
-  /// 補完は持たない。
   override func complete(_ sender: Any?) {}
   @objc func noop(_ sender: Any?) {}
   override func makeBaseWritingDirectionNatural(_ sender: Any?) {}
@@ -182,15 +171,10 @@ extension MetalTextView {
   override func makeTextWritingDirectionLeftToRight(_ sender: Any?) {}
   override func makeTextWritingDirectionRightToLeft(_ sender: Any?) {}
 
-  // MARK: - undo
-
-  /// 主の場の undo の入れ物。Edit メニューの ⌘Z / ⌘⇧Z の有効・無効と、`undoManager` を読む部品がこれを見る。
   override var undoManager: UndoManager? { surface?.primarySite?.editor.undoManager }
 
-  /// Edit メニューの `undo:` が窓の既定の入れ物へ行かず面へ届くための中継。変換中（IME が ⌘Z を使わなかった）は変換を
-  /// 取り消すだけで、undo の履歴に触れない。主の場が読むだけなら何もしない。
   @objc func undo(_ sender: Any?) {
-    surface?.inputScope {
+    command {
       guard !composing else { return cancelComposition() }
       guard editable else { return }
       undoManager?.undo()
@@ -198,17 +182,15 @@ extension MetalTextView {
   }
 
   @objc func redo(_ sender: Any?) {
-    surface?.inputScope {
+    command {
       guard !composing else { return cancelComposition() }
       guard editable else { return }
       undoManager?.redo()
     }
   }
 
-  /// 主の場が文を編集できる（主が絵の差し込みの文なら false）。
   var editable: Bool { surface?.primarySite?.isEditable ?? false }
 
-  /// メニューに出る、文を変えるセレクタ（読むだけの主の場では無効。コマンドそのものは編集係が止める）。
   static let editingSelectors: Set<Selector> = [
     #selector(undo(_:)), #selector(redo(_:)), #selector(cut(_:)), #selector(paste(_:)),
     #selector(pasteAsPlainText(_:)), #selector(delete(_:)), #selector(uppercaseWord(_:)),
@@ -216,18 +198,15 @@ extension MetalTextView {
   ]
 
   private func cancelComposition() {
-    surface?.primarySite?.editor.finishComposition(.cancel)
+    surface?.primarySite?.editor.finishComposition(.cancel, interacted: true)
   }
 }
 
 extension MetalTextView: NSMenuItemValidation {
-  /// 変換中の取り消す・やり直すは、変換の取り消しとしていつも有効。コピー・カットはいつも有効（選択が空なら行を写す）。
-  /// ペーストは平文かファイルがあるときだけ。絵の差し込みの文が主の間は、コピー（選択があるとき）と全部を選ぶだけが
-  /// 有効。主の場が読むだけなら、文を変える項目は無効。
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-    if surface?.primary == .zoneText {
+    if zoneTextIsPrimary {
       switch menuItem.action {
-      case #selector(copy(_:))?: return surface?.zoneSelectedText != nil
+      case #selector(copy(_:))?: return zoneSelectedText != nil
       case #selector(selectAll(_:))?: return true
       default: return false
       }
@@ -241,6 +220,32 @@ extension MetalTextView: NSMenuItemValidation {
     case #selector(copy(_:))?, #selector(cut(_:))?: return true
     case #selector(paste(_:))?, #selector(pasteAsPlainText(_:))?: return canPaste
     default: return responds(to: menuItem.action)
+    }
+  }
+}
+
+struct KeyChord: Hashable {
+  private let key: String
+  private let modifiers: NSEvent.ModifierFlags.RawValue
+
+  private static let relevant: NSEvent.ModifierFlags = [.command, .shift, .option, .control]
+
+  init(_ character: String, _ modifiers: NSEvent.ModifierFlags) {
+    key = character
+    self.modifiers = modifiers.intersection(Self.relevant).rawValue
+  }
+
+  init(_ special: NSEvent.SpecialKey, _ modifiers: NSEvent.ModifierFlags) {
+    self.init("special:\(special.rawValue)", modifiers)
+  }
+
+  init(_ event: NSEvent) {
+    if let special = event.specialKey,
+      [.upArrow, .downArrow, .leftArrow, .rightArrow].contains(special)
+    {
+      self.init(special, event.modifierFlags)
+    } else {
+      self.init(event.charactersIgnoringModifiers?.lowercased() ?? "", event.modifierFlags)
     }
   }
 }

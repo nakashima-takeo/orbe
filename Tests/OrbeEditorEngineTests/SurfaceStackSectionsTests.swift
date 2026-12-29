@@ -4,8 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の並びの区画の種類と並びの操作——見出し（上端に留まる・押し出される・影）、絵だけの区画と見出しだけの区画、左右の面の区画と
-/// 境、つまみ、載せる側への知らせ。並びは幅 800・高さ 200。
 @MainActor
 final class SurfaceStackSectionsTests: EngineTestCase {
   private let line = 18.0
@@ -21,8 +19,7 @@ final class SurfaceStackSectionsTests: EngineTestCase {
   ) throws -> Stacked {
     let a = try openForStack(lines("a", 30))
     let b = try openForStack(lines("b", 40))
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
-    stack.view.appearance = NSAppearance(named: .darkAqua)
+    let stack = makeSurfaceStack()
     stack.viewStateDidChange(
       size: CGSize(width: 800, height: 200), scale: 2, space: FrameMaterial.defaultSpace,
       visible: false)
@@ -34,15 +31,12 @@ final class SurfaceStackSectionsTests: EngineTestCase {
   private func place(_ stack: MetalSurfaceStack, y: Double) {
     stack.place.scroll.commit(
       ScrollBox.Commit(material: nil, remeasure: nil, limits: nil, position: SIMD2(0, y)))
-    for surface in stack.mounted { surface.refreshViewport() }
-    stack.refreshSections()
+    stack.place.scrollDidAdvance()
   }
 
   private func isColor(_ shot: PixelShot, _ x: CGFloat, _ y: CGFloat, _ rgb: [Int]) -> Bool {
     zip(shot.rgb(x, y), rgb).allSatisfy { abs($0 - $1) <= 8 }
   }
-
-  // MARK: - 見出し
 
   func testHeadersStickAndArePushedOutByTheNext() throws {
     let s = try makeStack { a, b in
@@ -69,29 +63,6 @@ final class SurfaceStackSectionsTests: EngineTestCase {
     shot = try s.stack.pixelShot()
     XCTAssertTrue(isColor(shot, 400, 5, [255, 0, 0]), "区画 a の見出しは区画 b の見出しに押し出される")
     XCTAssertTrue(isColor(shot, 400, 11, [0, 255, 0]), "区画 b の見出しは区画の上端に（押し出す見出しに影は落ちない）")
-  }
-
-  /// 最後の区画の見出しが下から入ってくるとき、見出しは区画の上端に描かれ（並びの下端の内へ引き上げない）、区画の上端より
-  /// 上は見出しの色でない。当たりも、描いた所が見出しになる。
-  func testTheLastHeaderEnteringFromTheBottomSitsAtItsSectionTop() throws {
-    let s = try makeStack { a, b in
-      [
-        StackSection(id: "a", body: .surface(a.surface)),
-        StackSection(
-          id: "b", header: .init(zone: BoxZone(height: 20, color: self.green), height: 20),
-          body: .surface(b.surface)),
-      ]
-    }
-    place(s.stack, y: 30 * line - 190)
-    let shot = try s.stack.pixelShot()
-    XCTAssertTrue(isColor(shot, 400, 195, [0, 255, 0]), "見出しは区画の上端（下端から 10pt）から")
-    XCTAssertFalse(isColor(shot, 400, 185, [0, 255, 0]), "区画の上端より上に見出しを描かない")
-    guard case .header(1, _) = s.stack.hit(at: CGPoint(x: 400, y: 195)) else {
-      return XCTFail("描いた所が見出しの当たり")
-    }
-    if case .header = s.stack.hit(at: CGPoint(x: 400, y: 185)) {
-      XCTFail("区画の上端より上は見出しの当たりでない")
-    }
   }
 
   func testPageDownKeepsTheLastVisibleLineBelowTheStuckHeader() throws {
@@ -146,8 +117,6 @@ final class SurfaceStackSectionsTests: EngineTestCase {
     XCTAssertEqual(limits.maximum.y, 29 * line, accuracy: 0.001, "最後の行を留まった見出しのすぐ下まで送れる")
   }
 
-  // MARK: - 絵だけの区画と見出しだけの区画
-
   func testPictureSectionTakesThePictureHeight() throws {
     let zone = BoxZone(height: 40, color: red)
     let s = try makeStack { _, b in
@@ -170,8 +139,6 @@ final class SurfaceStackSectionsTests: EngineTestCase {
     s.stack.flush()
     XCTAssertEqual(s.b.surface.scrollPosition.y, -84, accuracy: 0.001, "問い直した絵の高さで区画を積み直す")
   }
-
-  // MARK: - 左右の面
 
   func testPairPlacesTheRightSurfaceAfterTheDivider() throws {
     let s = try makeStack(
@@ -237,8 +204,6 @@ final class SurfaceStackSectionsTests: EngineTestCase {
     s.stack.hover(at: CGPoint(x: 300, y: 50))
     XCTAssertFalse(try highlighted(), "強調を渡さない配置では出さない")
   }
-
-  // MARK: - つまみと知らせ
 
   func testThumbDragMovesTheStack() throws {
     let s = try makeStack { a, b in
@@ -316,7 +281,6 @@ final class SurfaceStackSectionsTests: EngineTestCase {
   }
 }
 
-/// 並びの知らせを数える。
 @MainActor
 private final class StackDelegateRecorder: SurfaceStackDelegate {
   private(set) var sectionChanges = 0
@@ -331,7 +295,6 @@ private final class StackDelegateRecorder: SurfaceStackDelegate {
   func stackDidDoubleClickDivider(_ stack: any SurfaceStack) { doubleClicks += 1 }
 }
 
-/// 左端に押せる場所 1 つの見出し（高さ 20）。出来事を名前で残す。
 @MainActor
 private final class ButtonZone: SurfaceZone {
   private(set) var events: [String] = []

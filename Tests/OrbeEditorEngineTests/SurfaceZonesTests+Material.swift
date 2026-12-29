@@ -4,9 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 載せる側が描いた絵を描く材料に写す——字の連なりの色・余白、画像の上限と覚え、箱の影の届く所、入力欄のキャレット。
-/// 壊れると、同じ字体で色を分けた字が 1 色になる・インラインコードの地が字からずれる・大きな画像が黙って
-/// 消える・描かなくなった画像が面の寿命まで残る・スレッドの影が本文の左端で切れる・返信欄のキャレットが見えない。
 extension SurfaceZonesTests {
   private static let red = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
   private static let green = NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
@@ -15,7 +12,6 @@ extension SurfaceZonesTests {
     try XCTUnwrap(surface.zones[ObjectIdentifier(zone)]).material
   }
 
-  /// 同じ字体で隣り合う字の連なりも、それぞれの色で描く（選べる字の行の見え方も同じ）。
   func testRunsOfOneFontInTwoColorsKeepTheirColors() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -53,7 +49,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(runs.map(\.glyphs.count), [3, 5, 3, 5])
   }
 
-  /// 選べる字の行の余白は、行頭の見え方なら字を右へ寄せ、行の途中なら前後の字を押し出す。余白の上はコードの端に当たる。
   func testPaddingPushesTheTextOfASelectableLine() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -94,8 +89,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(line.x(of: 0), 10, accuracy: 1e-4, "コードの始まりのキャレットは余白の外")
   }
 
-  /// 画像は辺が地図の上限（`ImageAtlas.maximumSide`）までなら描き、超えれば描かない。描き直しをまたいで同じ画像は同じ
-  /// 画素を使い回し、絵の差し込みを外せば覚えを手放す（もう一度置けば描き直す）。
   func testImagesUpToTheLimitAreDrawnAndForgottenWhenNoZoneUsesThem() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -124,8 +117,6 @@ extension SurfaceZonesTests {
       try material(surface, zone).images.first?.pixels.key, key, "外した絵の差し込みの画像の覚えは手放した")
   }
 
-  /// 画面の外の画像は地図に入れない——縦に長い絵の差し込みの下だけが見えていれば、上の画面外の画像が地図を埋めて、
-  /// 見えている画像が欠けることはない（地図に収まる量を数えるのは見えている画像だけ）。
   func testImagesOutsideTheViewDoNotTakeTheAtlas() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -161,7 +152,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(shot.rgb(center.x, center.y), [255, 0, 0], "見えている画像を描く")
   }
 
-  /// 絵の差し込みの箱の影は行番号の列にも落ちる（本文の区画の左端で切らない）。
   func testAZoneShadowFallsOnTheGutter() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -182,7 +172,6 @@ extension SurfaceZonesTests {
     XCTAssertLessThan(shot.rgb(x, top + 32)[0], 250, "箱の左下の外の行番号の列に影")
   }
 
-  /// 箱の角の半径は角ごとに効く——上の 2 角だけ丸い箱は、上の角の点が塗られず、下の角の点は塗られる。
   func testBoxCornersTakeTheirOwnRadius() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -207,7 +196,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(shot.rgb(left + 50, top + 1), [255, 0, 0], "上の辺の中ほどは塗る")
   }
 
-  /// 入力欄が主で面に焦点があれば入力欄のキャレットを描き、Esc で本文が主に戻れば消える。
   func testTheFieldCaretIsDrawnOnlyWhileTheFieldIsPrimary() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -228,8 +216,6 @@ extension SurfaceZonesTests {
     XCTAssertNotEqual(try pixelShot(opened).rgb(point.x, point.y), [255, 255, 255], "主でなければ描かない")
   }
 
-  /// 入力欄の横の送りは、最も広い行とキャレットが幅に収まる所までに収まる——長い 1 行を打って送った後に短い文へ置き換えれば
-  /// 行頭が見える。
   func testTheFieldScrollIsLimitedToItsWidestLine() throws {
     let opened = try hostedRows()
     let surface = opened.surface
@@ -248,7 +234,6 @@ extension SurfaceZonesTests {
     XCTAssertEqual(site.horizontal.x, 0, "短い文なら行頭が見える")
   }
 
-  /// 「点滅しない挿入ポイント」の切り替えは、主になっている入力欄のキャレットにもすぐ効く。
   func testTurningOffTheCaretBlinkReachesThePrimaryField() throws {
     let opened = try hostedRows()
     let surface = opened.surface

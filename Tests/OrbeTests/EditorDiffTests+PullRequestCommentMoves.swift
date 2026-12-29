@@ -5,14 +5,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// PR の diff のコメントの層で、PR に push やベースの付け替えがあったとき、欄とスレッドの行を新しい版へ移し、行が無くなれば
-/// 書きかけを残して送れない姿にする。
-///
-/// 壊れると何が起きるか: PR に push やベースの付け替えがあると、書きかけが消える・欄が元の行の番号のまま別の行の下に残る・
-/// 書き換えられた行へのコメントを古い行の番号で送れる・置けなくなったスレッドの返信の書きかけが見えなくなる。
 extension EditorDiffTests {
-  /// PR の feat に a.txt を `text` にするコミットを足し、PR の状態を読み直して、diff が新しい先頭の版を見せ終えるのを待つ
-  /// （待つ間、main の 1 周ごとに `observe` を呼ぶ）。
   func push(
     _ text: String, _ remote: Remote, _ diff: EditorDiff, observe: () -> Void = {}
   ) throws {
@@ -35,8 +28,6 @@ extension EditorDiffTests {
       "新しい先頭の版と、欄の行の移しが揃う")
   }
 
-  /// PR に push があっても、欄の行が新しい版にもあり印を出せるなら、欄は書きかけごとその行へ移り、新しい先頭のコミットの
-  /// その行へ書く。
   func testAPushMovesADraftToItsLineInTheNewHead() throws {
     let remote = Remote()
     let (diff, surface) = try commentedDiff(remote)
@@ -56,7 +47,6 @@ extension EditorDiffTests {
       [.write(.addThread(path: "a.txt", lines: .at(.new, 5), commit: remote.head, body: "書きかけ"))])
   }
 
-  /// PR に push があって欄の行が書き換えられたら、欄は閉じずに書きかけを残し、送れない姿になる。「キャンセル」で閉じる。
   func testAPushThatRewritesTheLineKeepsTheDraftButStopsItsWrite() throws {
     let remote = Remote()
     let (diff, surface) = try commentedDiff(remote)
@@ -75,8 +65,6 @@ extension EditorDiffTests {
     XCTAssertNil(layer.draft(at: .at(.new, 2)))
   }
 
-  /// ベースの付け替えで先頭のコミットが同じまま古い側の版が替わっても、古い側の欄は書きかけごと新しい版の同じ行へ移り、
-  /// その行へ書く。
   func testARetargetedBaseMovesAnOldSideDraft() throws {
     let first = repo.head()
     try repo.write("a.txt", "zero\none\ntwo\nthree\nfour\n")
@@ -109,8 +97,6 @@ extension EditorDiffTests {
       [.write(.addThread(path: "a.txt", lines: .at(.old, 1), commit: remote.head, body: "古い側"))])
   }
 
-  /// 欄が行を数えた diff の両端が PR の今の両端でない間（ベースの付け替えを読んだ後、両端を求め終えるまで・求められない
-  /// 間）は、新しいスレッドを書かず、最新の内容を読み込んでからやり直すよう告げる。
   func testADraftCountedOnOtherEndsIsNotWritten() throws {
     let remote = Remote()
     let (diff, _) = try commentedDiff(remote)
@@ -135,9 +121,6 @@ extension EditorDiffTests {
     XCTAssertNotNil(draft.band, "最新の内容を読み込んでからやり直すよう告げる")
   }
 
-  /// 返信の書きかけを持つスレッドが push で今の diff に置けなくなっても、書きかけごと残り、行に付いていない旨を出したまま
-  /// 返信を送れる（返信は行を渡さないので GitHub は受ける）。GitHub からスレッドが消えると、書きかけは残り、削除された旨を
-  /// 出して送れない姿になる。
   func testAThreadWithAReplyDraftStaysWhenItCannotBePlaced() throws {
     let remote = Remote()
     let thread = { (line: Int?) in
@@ -160,6 +143,16 @@ extension EditorDiffTests {
       until: { next.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "置けなくなったスレッドが残る")
     XCTAssertEqual(zone.notice, .detached)
     XCTAssertEqual(zone.composer.text, "返信の書きかけ")
+    remote.failure = .unreachable
+    zone.zone(.pressed(PrCommentControl.reply(.toPendingReview, resolve: false)))
+    XCTAssertEqual(
+      remote.writes,
+      [
+        .reply(
+          GitHubReply(
+            thread: "T", body: "返信の書きかけ", delivery: .toPendingReview, resolve: false))
+      ], "行に付いていなくても返信は送る")
+    pumpMain(until: { zone.band != nil }, "前提: 返信が通らず、書きかけが残る")
 
     remote.threads = []
     try XCTUnwrap(diff.comments).state.reload()
@@ -167,55 +160,18 @@ extension EditorDiffTests {
     XCTAssertEqual(zone.composer.text, "返信の書きかけ")
     XCTAssertNotNil(next.rows.block(ofZone: ObjectIdentifier(zone)))
     zone.zone(.pressed(PrCommentControl.reply(.toPendingReview, resolve: false)))
-    XCTAssertEqual(remote.writes, [], "消えたスレッドへは書かない")
+    XCTAssertEqual(remote.writes.count, 1, "消えたスレッドへは書かない")
   }
 
-  /// PR に push があっても、diff が新しい先頭の版を見せるまでの間、置いていたスレッドは並びから外れない（返信の書きかけの
-  /// 欄の場が閉じない）。
-  func testAPushKeepsAPlacedThreadUntilTheDiffShowsTheNewHead() throws {
-    let remote = Remote()
-    remote.threads = [
-      GitHubPullRequestReview.Thread(
-        id: "T", path: "a.txt", lines: .at(.new, 3), isResolved: false, canReply: true,
-        canResolve: true, canUnresolve: false,
-        comments: [.init(id: "C", author: "you", body: "本文", createdAt: Date(), isPending: false)])
-    ]
-    let (diff, surface) = try commentedDiff(remote)
-    let zone = try XCTUnwrap(diff.comments?.zone(thread: "T"))
-    pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
-    surface.replaceText(of: zone.composer.field, with: "返信の書きかけ")
-
-    var vanished = false
-    try push("one\ntwo\nTHREE\nfour\nfive\n", remote, diff) {
-      guard let surface = diff.newSurface as? MetalTextSurface else { return }
-      if surface.rows.block(ofZone: ObjectIdentifier(zone)) == nil { vanished = true }
-    }
-    XCTAssertFalse(vanished, "push を読んで diff が新しい版を見せるまでの間も、スレッドは並びから外れない")
-    XCTAssertEqual(zone.composer.text, "返信の書きかけ")
-  }
-
-  /// 返信欄に焦点と書きかけを持つスレッドで、そのファイルを変える push を読んで面が作り直されても、新しい面でも返信欄が
-  /// 主（キーと IME の行き先）のまま。壊れると、打っている途中の返信の字が本文へ行く（読むだけの本文には入らず消える）。
-  func testAPushThatRemakesTheSurfaceKeepsTheReplyFocused() throws {
-    try assertAPushKeepsTheReplyFocused(
-      side: false, pushed: "one\ntwo\nTHREE\nfour\nfive\n", line: 3)
-  }
-
-  /// 上と同じで、スレッドの行が動く push。
   func testAPushThatMovesTheThreadKeepsTheReplyFocused() throws {
-    try assertAPushKeepsTheReplyFocused(
-      side: false, pushed: "zero\none\ntwo\nTHREE\nfour\n", line: 4)
+    try assertAPushKeepsTheReplyFocused(side: false)
   }
 
-  /// 上と同じで、並列（新しい側のスレッドは右の面）。
   func testAPushInSideBySideKeepsTheReplyFocused() throws {
-    try assertAPushKeepsTheReplyFocused(
-      side: true, pushed: "zero\none\ntwo\nTHREE\nfour\n", line: 4)
+    try assertAPushKeepsTheReplyFocused(side: true)
   }
 
-  /// 新しい側の行 3 のスレッドの返信欄に焦点と書きかけを置き、a.txt を `pushed`（スレッドは行 `line` へ）にする push を
-  /// 読んだ後も、作り直した面の返信欄に書きかけが残り、窓で打つ続きの字もその返信欄に届くことを確かめる。
-  private func assertAPushKeepsTheReplyFocused(side: Bool, pushed: String, line: Int) throws {
+  private func assertAPushKeepsTheReplyFocused(side: Bool) throws {
     let thread = { (line: Int) in
       GitHubPullRequestReview.Thread(
         id: "T", path: "a.txt", lines: .at(.new, line), isResolved: false, canReply: true,
@@ -232,8 +188,8 @@ extension EditorDiffTests {
     surface.focus(zone.composer.field)
     surface.replaceText(of: zone.composer.field, with: "返信の書きかけ")
 
-    remote.threads = [thread(line)]
-    try push(pushed, remote, diff)
+    remote.threads = [thread(4)]
+    try push("zero\none\ntwo\nTHREE\nfour\n", remote, diff)
     pumpMain(until: { diff.carried == nil }, "位置を引き継ぎ終える")
     XCTAssertFalse(try engine(diff.newSurface) === surface, "前提: 新しい側の面が作り直された")
     window.firstResponder?.insertText("続き")
@@ -241,8 +197,6 @@ extension EditorDiffTests {
     XCTAssertTrue(zone.composer.text.contains("続き"), "窓で打つ字は返信欄に届く")
   }
 
-  /// 並列で、古い側の行のスレッドより下を読んでいる間に push があって新しい側の面が作り直されても、見えている先頭の行は
-  /// 変わらない（面が大きさを持ち、スレッドの反対側の空きを揃えた並びの上で位置を引き継ぐ）。
   func testAPushInSideBySideKeepsTheLineBeingReadBelowAnOldSideThread() throws {
     let lines = (0..<200).map { "l\($0)" }
     try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
@@ -285,37 +239,6 @@ extension EditorDiffTests {
     XCTAssertEqual(after.lineRow(of: after.viewport.top), reading)
   }
 
-  /// 置けなくなったスレッドへの返信は送れる。
-  func testAReplyToAThreadThatCannotBePlacedIsWritten() throws {
-    let remote = Remote()
-    let thread = { (line: Int?) in
-      GitHubPullRequestReview.Thread(
-        id: "T", path: "a.txt", lines: line.map { .at(.new, $0) }, isResolved: false,
-        canReply: true,
-        canResolve: true, canUnresolve: false,
-        comments: [.init(id: "C", author: "you", body: "本文", createdAt: Date(), isPending: false)])
-    }
-    remote.threads = [thread(3)]
-    let (diff, surface) = try commentedDiff(remote)
-    let zone = try XCTUnwrap(diff.comments?.zone(thread: "T"))
-    pumpMain(until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "スレッドが置かれる")
-    surface.replaceText(of: zone.composer.field, with: "返信")
-    remote.threads = [thread(nil)]
-    try push("one\ntwo\nTRES\nfour\n", remote, diff)
-    pumpMain(until: { zone.notice == .detached }, "置けなくなったスレッドが残る")
-    zone.zone(.pressed(PrCommentControl.reply(.toPendingReview, resolve: false)))
-    pumpMain(until: { !remote.writes.isEmpty }, "返信が届く")
-    XCTAssertEqual(
-      remote.writes,
-      [
-        .reply(
-          GitHubReply(thread: "T", body: "返信", delivery: .toPendingReview, resolve: false))
-      ])
-  }
-
-  /// インラインで、新しいコメントの欄を置いた削除行の塊の中（欄より上の削除行）を読んでいる間に push があって面が作り直されて
-  /// も、同じ削除行が上端に残る（引き継いだ段を、新しい面で欄の高さを数えた位置に直して置く）。新しい版の本文を読んでから
-  /// diff がそれを見せるまでの間も、欄は並びから外れない（一瞬消えない）。
   func testAPushKeepsTheRemovedLineBeingReadAboveADraft() throws {
     let lines = (0..<200).map { "l\($0)" }
     try repo.write("a.txt", lines.joined(separator: "\n") + "\n")

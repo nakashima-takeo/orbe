@@ -3,11 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 掃除のキーの入口 `WorktreePaletteCardKeys.handle` に、キーストローク 1 回分の値を直接渡して、3 画面（選択中・削除中・一部失敗）と
-/// 左レールでキーが意図した操作になり、どのキーもカードから焦点を逃がさないよう握ることを固定する。
-///
-/// 壊れると何が起きるか: 押し続けた ⌘↵ のリピートで次の削除が始まる・削除中に左レールや ⇧⇥ が効いて実行の対象が
-/// 見えないところで変わる・一部失敗の ↵ のリピートで再試行が重なる・左レールの ↑↓ で行のカーソルが動く。
 @MainActor
 final class WorktreePaletteCleanKeyTests: OrbeTestCase {
   @discardableResult
@@ -21,8 +16,6 @@ final class WorktreePaletteCleanKeyTests: OrbeTestCase {
     return result
   }
 
-  /// 選択中: space と ↵ でチェック（↵ は押し続けたリピートでは切り替えない）、⇧⇥ でブランチの扱い、⌘↵ で削除
-  /// （押し続けたリピートでは始めない）。
   func testSelectingKeys() throws {
     let model = DesignSceneFixtures.worktreeCleanModel()
     var runs = 0
@@ -47,7 +40,6 @@ final class WorktreePaletteCleanKeyTests: OrbeTestCase {
     XCTAssertEqual(runs, 1)
   }
 
-  /// 選択中の ← で左レールへ移り、左レールの ↑↓ はカテゴリを替える（行のカーソルは動かない）。`↵` で一覧へ戻る。
   func testLeftArrowMovesToTheRailAndTheRailSwitchesCategories() {
     let model = DesignSceneFixtures.worktreeCleanModel()
     let cursor = model.clean.cursor
@@ -67,7 +59,29 @@ final class WorktreePaletteCleanKeyTests: OrbeTestCase {
     XCTAssertEqual(model.clean.cursor, cursor, "行のカーソルは動いていない")
   }
 
-  /// 削除中は esc（残りを止める）だけが効き、ほかのキーは何もせずに握る。
+  func testTabCyclesTargetsOnlyWhereWorktreesCanOpenInTabs() {
+    for model in [
+      DesignSceneFixtures.worktreeCleanModel(),
+      DesignSceneFixtures.worktreeCleanRailModel(),
+      DesignSceneFixtures.worktreeCleanDeletingModel(),
+    ] {
+      model.chooseTarget(at: 1)
+      let pane = model.activePane
+      send(.tab, to: model)
+      XCTAssertEqual(model.selectedTargetIndex, 1)
+      XCTAssertEqual(model.activePane, pane)
+    }
+
+    let failed = DesignSceneFixtures.worktreeCleanFailureModel()
+    let list = DesignSceneFixtures.worktreePaletteModel()
+    for index in 1...list.targets.count {
+      send(.tab, to: failed)
+      XCTAssertEqual(WorktreePaletteFieldKeys.handle(KeyInput(.tab), model: list), .handled)
+      XCTAssertEqual(failed.selectedTargetIndex, index % failed.targets.count)
+      XCTAssertEqual(list.selectedTargetIndex, index % list.targets.count)
+    }
+  }
+
   func testDeletingAcceptsOnlyEscape() {
     let model = DesignSceneFixtures.worktreeCleanDeletingModel()
     var dismissed = 0
@@ -82,10 +96,12 @@ final class WorktreePaletteCleanKeyTests: OrbeTestCase {
 
     send(.escape, to: model)
     XCTAssertTrue(model.clean.runToken?.isCancelled == true)
+    XCTAssertEqual(model.clean.cancelState, .accepted)
+    send(.escape, to: model)
+    XCTAssertEqual(model.clean.cancelState, .accepted)
     XCTAssertEqual(dismissed, 0)
   }
 
-  /// 一部失敗: ↵ で失敗分を再試行（押し続けたリピートでは重ねない）、`o` で失敗した worktree を開く。
   func testFailedRetriesAndOpens() {
     let model = DesignSceneFixtures.worktreeCleanFailureModel()
     var retried = 0
@@ -102,5 +118,23 @@ final class WorktreePaletteCleanKeyTests: OrbeTestCase {
     send(.return, to: model)
     XCTAssertEqual(retried, 1)
     XCTAssertEqual(model.clean.phase, .deleting, "再試行は削除中の画面へ戻る")
+  }
+
+  func testEscapeOnRailAndFailedIgnoresRepeatAndDismissesOnFreshPress() {
+    let rail = DesignSceneFixtures.worktreeCleanRailModel()
+    var railDismissed = 0
+    rail.onDismiss = { railDismissed += 1 }
+    send(.escape, repeating: true, to: rail)
+    XCTAssertEqual(railDismissed, 0, "掃除の左レールでも esc リピートでは閉じない")
+    send(.escape, to: rail)
+    XCTAssertEqual(railDismissed, 1, "掃除の左レールで押し始め esc は閉じる")
+
+    let failed = DesignSceneFixtures.worktreeCleanFailureModel()
+    var failedDismissed = 0
+    failed.onDismiss = { failedDismissed += 1 }
+    send(.escape, repeating: true, to: failed)
+    XCTAssertEqual(failedDismissed, 0, "一部失敗画面でも esc リピートでは閉じない")
+    send(.escape, to: failed)
+    XCTAssertEqual(failedDismissed, 1, "一部失敗画面で押し始め esc は閉じる")
   }
 }

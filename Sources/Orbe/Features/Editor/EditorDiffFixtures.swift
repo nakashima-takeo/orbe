@@ -3,15 +3,7 @@
   import OrbeEditorCore
   import SwiftUI
 
-  /// diff の flow fixture。凍結したコードの断片を渡された置き場の git リポジトリにコミットし、作業ツリー・index で
-  /// 書き換え（同じ 2 行・削除 2 行と追加 8 行の区間・同じ 1 行・追加 1 行・同じ 1 行）と、削除の多い区間・長い行の段落を
-  /// 書き換えた Markdown・ステージした rename・ステージしたバイナリ・新しいファイル（未追跡の改行で終わらない本文と、
-  /// ステージした改行で終わる本文）・作業ツリーで消したファイル（短いものと、見えている高さより長いもの）を起こす。
-  /// 開くのは撮る側（`open_diff` と同じ連の口 `TabGroup.openDiff`——開いた行を左の列で選び、Changes の画面を選ぶ）。
-  /// 版の本文は git の子プロセス後に、色とハンクは裏の仕事の後に届くので、撮る側は diff の中身が揃うのを待つ。
   enum EditorDiffFixtures {
-    /// コミットする断片（構文色の 8 つの役割——鍵語・制御・型・関数・文字列・コメント・変数・約物——が削除と追加の行に
-    /// 乗る）。
     static let original = """
       import Foundation
 
@@ -37,16 +29,15 @@
 
       """
 
-    /// 作業ツリーの書き換え（同じ 2 行・削除 2 行と追加 8 行の区間・同じ 1 行・追加 1 行・同じ 1 行）。
     static var edited: String {
-      original.replacingOccurrences(
-        of: """
-            func applyEmit(_ event: AgentEvent) {
-              buffer.append(event)
-              renderer.notify(.hooksDidEmit)
-            }
+      original.replacingLiteral(
+        """
+          func applyEmit(_ event: AgentEvent) {
+            buffer.append(event)
+            renderer.notify(.hooksDidEmit)
+          }
 
-          """,
+        """,
         with: """
             func emit(_ event: AgentEvent, coalesce: Bool = true) {
               queue.async { [weak self] in
@@ -63,7 +54,6 @@
           """)
     }
 
-    /// 未追跡の新しいファイル（改行で終わらない）。
     static let added = """
       import Foundation
 
@@ -73,7 +63,6 @@
       }
       """
 
-    /// 作業ツリーで消すファイル（改行で終わる）。
     static let retired = """
       /// 旧い経路の知らせ（HookBuffer に置き換えた）。
       enum RetiredHooks {
@@ -82,8 +71,6 @@
 
       """
 
-    /// 長い行の段落と、字下げした長い箇条を持つ Markdown（作業ツリーで 2 つ目の段落と箇条を書き換え、1 つ目の段落の後に
-    /// 長い段落を足す）。
     static let design = """
       # 知らせの畳み方
 
@@ -99,20 +86,19 @@
 
       """
 
-    /// `design` の作業ツリーの書き換え（2 つ目の段落と箇条を書き換え、1 つ目の段落の後に長い段落を足す）。
     static var designEdited: String {
-      design.replacingOccurrences(
-        of: "種類の違う知らせが間に挟まったら畳まずに積む——順序を入れ替えると、",
+      design.replacingLiteral(
+        "種類の違う知らせが間に挟まったら畳まずに積む——順序を入れ替えると、",
         with: "種類の違う知らせが間に挟まったら、そこで畳むのをやめて新しく積み始める——順序を入れ替えると、"
-      ).replacingOccurrences(
-        of: "数は 1 コマごとに 0 に戻し、", with: "数はコマごとに 0 に戻し、溜めた時間とあわせて記録に残し、"
-      ).replacingOccurrences(
-        of: "まとめて渡す。\n",
+      ).replacingLiteral(
+        "数は 1 コマごとに 0 に戻し、",
+        with: "数はコマごとに 0 に戻し、溜めた時間とあわせて記録に残し、"
+      ).replacingLiteral(
+        "まとめて渡す。\n",
         with: "まとめて渡す。\n\n溜めている間に届いた知らせは、種類ごとに最後の 1 つだけを持つ。持つのは知らせの中身と届いた時刻で、"
           + "描画の直前に、届いた時刻の順に並べ直してから渡す。\n")
     }
 
-    /// 削除の多い区間を持つ断片（作業ツリーで中ほどの 18 行を消す）。
     static let legacy = (0..<40).map { index in
       index % 5 == 0
         ? "  // 区画 \(index / 5): 旧い経路の互換（\"v\(index)\" の鍵で引く）"
@@ -121,7 +107,6 @@
 
     @MainActor final class Scene {
       let group: TabGroup
-      /// fixture のリポジトリ（置き場の下。消すのは置き場の持ち主）。
       let directory: URL
       var pane: EditorPaneView { group.view.editor }
       var root: String { GitWorktreeRoot.normalizedPath(directory.path) }
@@ -131,7 +116,6 @@
         self.directory = directory
       }
 
-      /// diff の識別。
       func key(_ path: String, _ kind: EditorDiff.Kind) -> EditorDiff.Key {
         EditorDiff.Key(root: root, path: path, kind: kind)
       }
@@ -141,46 +125,55 @@
       }
     }
 
-    /// リポジトリは `place` の下に作る。git が失敗すれば投げる（→ `FixtureGit`）。
     @MainActor static func scene(queriesRoot: URL, in place: URL) throws -> Scene {
       let dir = place.appendingPathComponent(
         "orbe-editor-diff-\(UUID().uuidString)", isDirectory: true)
-      let write = { (path: String, text: String) in
-        let url = dir.appendingPathComponent(path)
-        try FileManager.default.createDirectory(
-          at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(text.utf8).write(to: url)
+      try write("Sources/HookBuffer.swift", original, in: dir)
+      try write("Sources/Legacy.swift", "enum Legacy {\n\(legacy)\n}\n", in: dir)
+      try write("docs/notes.md", "# メモ\n\n- 知らせは描画の前に畳む\n", in: dir)
+      try write("docs/design.md", design, in: dir)
+      try write("Sources/RetiredHooks.swift", retired, in: dir)
+      try write("Sources/RetiredTable.swift", "enum RetiredTable {\n\(legacy)\n}\n", in: dir)
+      let git = try commitAll(in: dir)
+      try write("Sources/HookBuffer.swift", edited, in: dir)
+      try write("docs/design.md", designEdited, in: dir)
+      let kept = legacy.split(separator: "\n", omittingEmptySubsequences: false)
+      try write(
+        "Sources/Legacy.swift",
+        "enum Legacy {\n\((kept[..<10] + kept[28...]).joined(separator: "\n"))\n}\n", in: dir)
+      try git(["mv", "docs/notes.md", "docs/guide.md"])
+      try write("docs/guide.md", "# メモ\n\n- 知らせは描画の前に畳む\n- 古い知らせは捨てる\n", in: dir)
+      try git(["add", "docs/guide.md"])
+      try Data([0x89, 0x50, 0x4E, 0x47, 0xFF, 0xFE, 0x00]).write(
+        to: dir.appendingPathComponent("icon.bin"))
+      try git(["add", "icon.bin"])
+      try write("Sources/HookClock.swift", added, in: dir)
+      for retiredPath in ["Sources/RetiredHooks.swift", "Sources/RetiredTable.swift"] {
+        try FileManager.default.removeItem(at: dir.appendingPathComponent(retiredPath))
       }
-      try write("Sources/HookBuffer.swift", original)
-      try write("Sources/Legacy.swift", "enum Legacy {\n\(legacy)\n}\n")
-      try write("docs/notes.md", "# メモ\n\n- 知らせは描画の前に畳む\n")
-      try write("docs/design.md", design)
-      try write("Sources/RetiredHooks.swift", retired)
-      try write("Sources/RetiredTable.swift", "enum RetiredTable {\n\(legacy)\n}\n")
+      try write("docs/todo.md", "# やること\n\n- 知らせの間隔を設定にする\n", in: dir)
+      try git(["add", "docs/todo.md"])
+      return open(dir, queriesRoot: queriesRoot)
+    }
+
+    static func write(_ path: String, _ text: String, in dir: URL) throws {
+      let url = dir.appendingPathComponent(path)
+      try FileManager.default.createDirectory(
+        at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data(text.utf8).write(to: url)
+    }
+
+    static func commitAll(in dir: URL) throws -> FixtureGit {
       let git = FixtureGit(directory: dir)
       try git(["init", "-q", "-b", "main"])
       try git(["config", "user.email", "gallery@orbe.dev"])
       try git(["config", "user.name", "gallery"])
       try git(["add", "-A"])
       try git(["commit", "-qm", "gallery"])
-      try write("Sources/HookBuffer.swift", edited)
-      try write("docs/design.md", designEdited)
-      let kept = legacy.split(separator: "\n", omittingEmptySubsequences: false)
-      try write(
-        "Sources/Legacy.swift",
-        "enum Legacy {\n\((kept[..<10] + kept[28...]).joined(separator: "\n"))\n}\n")
-      try git(["mv", "docs/notes.md", "docs/guide.md"])
-      try write("docs/guide.md", "# メモ\n\n- 知らせは描画の前に畳む\n- 古い知らせは捨てる\n")
-      try git(["add", "docs/guide.md"])
-      try Data([0x89, 0x50, 0x4E, 0x47, 0xFF, 0xFE, 0x00]).write(
-        to: dir.appendingPathComponent("icon.bin"))
-      try git(["add", "icon.bin"])
-      try write("Sources/HookClock.swift", added)
-      for retiredPath in ["Sources/RetiredHooks.swift", "Sources/RetiredTable.swift"] {
-        try FileManager.default.removeItem(at: dir.appendingPathComponent(retiredPath))
-      }
-      try write("docs/todo.md", "# やること\n\n- 知らせの間隔を設定にする\n")
-      try git(["add", "docs/todo.md"])
+      return git
+    }
+
+    @MainActor static func open(_ dir: URL, queriesRoot: URL) -> Scene {
       let group = TabGroup(
         key: GitWorktreeRoot.root(of: dir.path),
         editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))

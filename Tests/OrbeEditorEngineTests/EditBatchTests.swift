@@ -3,8 +3,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 編集の束と undo のまとめ方（純関数）。壊れると、まとめた打鍵の undo が別の本文を戻す、束の逆が元の本文に戻らない、
-/// VS Code と違う単位で ⌘Z が戻る。
 final class EditBatchTests: XCTestCase {
   private func edit(_ location: Int, _ length: Int, _ text: String) -> TextEdit {
     TextEdit(range: NSRange(location: location, length: length), replacement: text)
@@ -14,7 +12,6 @@ final class EditBatchTests: XCTestCase {
     rope.substring(NSRange(location: 0, length: rope.length))
   }
 
-  /// 続けて当てた束を 1 つに合成しても、当てた結果は同じ（打鍵のまとまり・⌫ の連続・離れた 2 か所・接する編集）。
   func testComposedBatchesEqualSequentialApplication() {
     var generator = SplitMix(seed: 0x5eed)
     for _ in 0..<500 {
@@ -56,10 +53,6 @@ final class EditBatchTests: XCTestCase {
     return EditBatch(edits)
   }
 
-  // MARK: - undo のまとめ方
-
-  /// VS Code と同じ——単語と直前の空白 1 つがまとまり、空白が 2 つ続けばそこで切れる。Enter の前で切れ、後に続けて打った
-  /// 字は同じまとまり。⌫・⌦ はそれぞれ続けてまとまり、行を結合する削除で切れる。「その他」は前後で切る。
   func testCoalescingFollowsVSCode() {
     func starts(_ previous: UndoKind?, _ next: UndoKind, joins: Bool = false) -> Bool {
       UndoCoalescing.startsNewElement(
@@ -83,8 +76,6 @@ final class EditBatchTests: XCTestCase {
       .typing(.consecutiveSpace))
   }
 
-  /// 束の中の位置は、置き換わった区間の中なら置換の終わりへ寄せる（区間の外はずらす）——置換の中の同じ距離に写すと、中身の
-  /// 変わった置換（⌃T・大小文字）で位置がサロゲートの対の中間に落ちうる。
   func testMapMovesPositionsInsideAReplacementToItsEnd() {
     let batch = EditBatch([edit(0, 3, "😀a"), edit(5, 1, "")])
     XCTAssertEqual(batch.map(0), 0, "区間の始まりは動かない")

@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 
-/// `claude` の JSONL パス解決・末尾チャンク段階拡大読取・純パース関数。
 extension AgentSessionTitleReader {
   struct ClaudeChunkScan: Equatable {
     let sawCustom: Bool
@@ -21,7 +20,6 @@ extension AgentSessionTitleReader {
   private static let customTitleNeedle = Data("\"custom-title\"".utf8)
   private static let aiTitleNeedle = Data("\"ai-title\"".utf8)
 
-  /// ASCII `[A-Za-z0-9-]` 以外を `-` へ置換し、`~/.claude/projects/` 配下のディレクトリ名を作る。
   static func encodeClaudeProjectDir(_ path: String) -> String {
     String(
       path.unicodeScalars.map { scalar in
@@ -146,7 +144,6 @@ extension AgentSessionTitleReader {
         return scan.lastAI.map(SessionTitleLookup.found) ?? .absent
       }
       guard isFinalChunk else { return nil }
-      // 走査上限（1MB）まで ai-title 未観測なら解除済みとして確定し、旧手動名の残留と非キャッシュ再走査を防ぐ。
       claudeHasCustomTitle.remove(sessionId)
       return .absent
     }
@@ -229,7 +226,6 @@ extension AgentSessionTitleReader {
     return sawError ? .error : .missing
   }
 
-  /// `claude` JSONL の末尾チャンクから `custom-title` / `ai-title` の最終値を抽出する。
   static func parseClaudeChunk(_ data: Data, sessionId: String, isPartialHead: Bool)
     -> ClaudeChunkScan
   {
@@ -286,15 +282,13 @@ extension AgentSessionTitleReader {
     switch obj["type"] as? String {
     case "custom-title":
       guard let raw = obj["customTitle"] as? String else { return }
-      let cleaned = TabTitle.sanitize(raw)
       state.sawCustom = true
-      state.lastCustom = cleaned.isEmpty ? nil : cleaned
+      state.lastCustom = TextSanitizer.sanitizeOptionalTitle(raw)
     case "ai-title":
       guard let raw = obj["aiTitle"] as? String else { return }
-      let cleaned = TabTitle.sanitize(raw)
       state.sawAI = true
-      state.lastAI = cleaned.isEmpty ? nil : cleaned
-      state.lastAIOffset = cleaned.isEmpty ? nil : relativeStart
+      state.lastAI = TextSanitizer.sanitizeOptionalTitle(raw)
+      state.lastAIOffset = state.lastAI == nil ? nil : relativeStart
     default:
       break
     }

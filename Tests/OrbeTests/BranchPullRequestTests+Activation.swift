@@ -4,17 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// Orbe が前面に戻ったときの引き直し——見ている者がいる worktree の今の PR だけが、今のブランチの PR を 1 回引き直す。
-/// PR が無いままなら答えも作成の入口の材料も替えず、ブランチが GitHub に在るかは問い合わせない。ブラウザで作られた PR は、
-/// 前面に戻れば答えに出る。前面化は通知を手で出す（アプリを前面化しない）。
-///
-/// 壊れると何が起きるか: ブラウザで PR を作って Orbe に戻っても「プルリクエストなし」のまま。前面に戻るたびに在るかの
-/// 問い合わせが重なり、作成のボタンの姿がちらつく。エディターを閉じていても GitHub に問い合わせる。
 extension BranchPullRequestTests {
-  /// 在るかを問い合わせ直さないことは、引き直しの答えが届いた時点で、待たずに確かめる。前提は、差し替えの出どころが
-  /// 問い合わせの中で同期に答え、答えを受けた処理が、在るかを問い合わせるかをその場で決めること。前面に戻ったときに材料を
-  /// 古くするようにすると、このテストが落ちることを確かめてある。答えを受けてから在るかを問い合わせるまでの経路を変えたときは、
-  /// 確かめ直す。
   func testBecomingActiveLooksUpThePullRequestOnceWithoutCheckingThePublishedStateAgain() {
     XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
     let ref = GitHubBranchRef(repo: me, branch: "feat")
@@ -34,7 +24,6 @@ extension BranchPullRequestTests {
     pumpMain(until: { pullRequest.state?.key.id.number == 7 }, "ブラウザで作った PR が答えに出る")
   }
 
-  /// どの PR かだけを追う者しかいなくても前面に戻れば引き直し、誰も見ていなければ問い合わせない。
   func testBecomingActiveAsksOnlyWhileSomeoneTracks() {
     XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
     answers["feat"] = .gitHub(GitHubBranchRef(repo: me, branch: "feat"), pullRequests: .success([]))

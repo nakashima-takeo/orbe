@@ -4,15 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// コミットのポップアップのメッセージ欄の高さ——中身の行に合わせて伸び縮みし、10 行で止まってその先は中でスクロールする。
-/// 1 行が高い文字でも 10 行分の高さまで伸びる。
-///
-/// 壊れると何が起きるか。改行しても欄が伸びず、打った行が見えない。10 行を越えるとキャレットの行が見えない・スクロールバーが
-/// 字の幅を狭めて折り返しが変わる。タイ文字の欄が 10 行分の手前で止まる。
 extension SourceControlPaneTests {
-  /// 欄は中身の行に合わせてその場で伸び縮みする——打鍵の改行で 1 行ずつ伸び、外からの差し替えでも中身に合い、空にすれば
-  /// 1 行の 30 に戻る。折り返す文は、窓を狭める・広げる・戻すのどれでも（ポップアップの幅が窓に合わせて変わる）、その幅で
-  /// 組んだ行の高さに合う。
   func testTheMessageGrowsAndShrinksWithItsLines() throws {
     let hosted = host(try TempGitRepo())
     let field = try type("a", in: hosted)
@@ -54,8 +46,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(Set(heights).count, 3, "前提: 幅ごとに行の数が違う \(heights)")
   }
 
-  /// 欄は 10 行で止まり、その先は中がスクロールして、打った行とキャレットが見えるように送られる。スクロールバーは字の幅を
-  /// 狭めない。
   func testTheMessageScrollsPastTenLinesKeepingTheCaretInView() throws {
     let hosted = host(try TempGitRepo())
     let field = try type("a", in: hosted)
@@ -80,12 +70,11 @@ extension SourceControlPaneTests {
     XCTAssertGreaterThan(field.frame.height, scroll.contentView.bounds.height, "中身は枠より高い")
     XCTAssertGreaterThan(scroll.contentView.bounds.minY, 0, "中がスクロールしている")
 
-    scroll.scrollerStyle = .legacy  // 推奨の型が legacy へ変わると、AppKit はこの setter で当て直す
+    scroll.scrollerStyle = .legacy
     hosted.pane.layoutSubtreeIfNeeded()
     XCTAssertEqual(field.frame.width, scroll.frame.width, "スクロールバーが字の幅を狭めない")
   }
 
-  /// 欄の上限は 10 行分の高さで、1 行が既定より高い文字（タイ文字）でも低くならない。
   func testTheMessageOfTallLinesStopsAtTheSameHeight() throws {
     let field = MessageTextView(metrics: ScmMessageField.metrics)
     let line = Theme.Layout.editorCommitMessageLine

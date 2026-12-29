@@ -5,8 +5,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 行番号の列の flow（fixture は gallery と同じ `EditorCodeFixtures`）。番号のクリックで行を選び、ドラッグで下へ・上へ
-/// 行単位に伸ばし、⇧クリックで起点から伸ばす過程を撮る。
 extension DesignFlowSnapshotTests {
   func testEditorLineSelect() throws {
     let scene = try codeScene()
@@ -30,14 +28,14 @@ extension DesignFlowSnapshotTests {
         ("open", {}),
         (
           "click_line_3",
-          {  // 番号を押すと 3 行目を改行まで選ぶ
+          {
             view.mouseDown(with: mouse(.leftMouseDown, row: 3))
             view.mouseUp(with: mouse(.leftMouseUp, row: 3))
           }
         ),
         (
           "drag_down_to_line_7",
-          {  // 押した 3 行目を起点に、7 行目の終わりまで伸びる
+          {
             view.mouseDown(with: mouse(.leftMouseDown, row: 3))
             view.mouseDragged(with: mouse(.leftMouseDragged, row: 7))
             view.mouseUp(with: mouse(.leftMouseUp, row: 7))
@@ -45,7 +43,7 @@ extension DesignFlowSnapshotTests {
         ),
         (
           "drag_up_to_line_2",
-          {  // 6 行目から上へ: 2 行目の頭から 6 行目の終わりまで（動く側は先頭）
+          {
             view.mouseDown(with: mouse(.leftMouseDown, row: 6))
             view.mouseDragged(with: mouse(.leftMouseDragged, row: 2))
             view.mouseUp(with: mouse(.leftMouseUp, row: 2))
@@ -53,7 +51,7 @@ extension DesignFlowSnapshotTests {
         ),
         (
           "shift_click_line_11",
-          {  // 直前に選んだ 6 行目が起点のまま、11 行目の終わりまで伸びる
+          {
             view.mouseDown(with: mouse(.leftMouseDown, row: 11, .shift))
             view.mouseUp(with: mouse(.leftMouseUp, row: 11, .shift))
           }

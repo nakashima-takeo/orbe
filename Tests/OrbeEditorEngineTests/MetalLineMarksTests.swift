@@ -4,20 +4,16 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の git の印を画素で見る（pane に載せた面の `EditorLineMarksTests` と同じ観点）。壊れると印の色・位置が違う、続く行の
-/// バーが行ごとに途切れる、先頭行の上の削除の三角が切れる、行番号が印の列に入る。
 @MainActor
 final class MetalLineMarksTests: EngineTestCase {
   private let style = EngineTestCase.style()
 
-  /// 撮った絵（黒地、2x）と、印のバーの x（pt）。
   private struct Shot {
     let bytes: [UInt8]
     let width: Int
     let barX: CGFloat
     let column: CGFloat
 
-    /// (x, y) pt の画素の RGB。
     func rgb(_ x: CGFloat, _ y: CGFloat) -> [Int] {
       let i = (Int(y * 2) * width + Int(x * 2)) * 4
       return [Int(bytes[i + 2]), Int(bytes[i + 1]), Int(bytes[i])]
@@ -40,7 +36,6 @@ final class MetalLineMarksTests: EngineTestCase {
       bytes: GlyphPixelTests.pixels(image), width: image.width, barX: barX, column: column)
   }
 
-  /// 行 `row`（1 始まり）の縦の中央（pt）。
   private func rowMidY(_ row: Int) -> CGFloat {
     style.topInset + CGFloat(row - 1) * style.lineHeight + style.lineHeight / 2
   }
@@ -55,8 +50,6 @@ final class MetalLineMarksTests: EngineTestCase {
     XCTAssertTrue(opened.document.waitUntilCaughtUp())
   }
 
-  /// 追加＝緑・変更＝青のバーがその行に、削除の三角がその境に出て、印の無い行の列は地のまま。バーの色は α 込みで地に
-  /// 合成される。
   func testMarksShowTheThreeKindsAtTheirLines() throws {
     let opened = try open("a\nB\nc\nd\ne\n", waitForColors: false)
     mark("a\nb\nc\nx\ne\n", on: opened)
@@ -85,7 +78,6 @@ final class MetalLineMarksTests: EngineTestCase {
     XCTAssertTrue(isBlack(shot.rgb(shot.barX, rowMidY(2) + 5)), "三角の下は地（バーではない）")
   }
 
-  /// 続く行の印は 1 本のバーになる（行の境に角の丸みが出ない）。
   func testConsecutiveRowsFormOneBar() throws {
     let opened = try open("a\nB\nC\nd\n", waitForColors: false)
     mark("a\nb\nc\nd\n", on: opened)
@@ -101,8 +93,6 @@ final class MetalLineMarksTests: EngineTestCase {
     XCTAssertTrue(isBlack(shot.rgb(shot.barX, rowMidY(4))))
   }
 
-  /// 印はエディターの行に付く——2 行以上の追加・変更が末尾の空の行で終われば、その空の行にも印が付き、末尾の空の行の下の
-  /// 削除はその行の下端に出る。
   func testMarksReachTheTrailingEmptyLine() throws {
     let opened = try open("a\nb\n", waitForColors: false)
     mark("a", on: opened)
@@ -123,7 +113,6 @@ final class MetalLineMarksTests: EngineTestCase {
     XCTAssertTrue(isBlack(shot.rgb(tip, bottom - style.lineHeight + 1)), "空の行の上端には出ない")
   }
 
-  /// 先頭行の上の削除は、三角を上端から下向きに置く（境の y = 0 に中央合わせすると上半分が切れる）。
   func testADeletionAboveTheFirstLineIsDrawnFromTheTopEdge() throws {
     let opened = try open("a\nb\n", waitForColors: false)
     mark("z\na\nb\n", on: opened)
@@ -134,7 +123,6 @@ final class MetalLineMarksTests: EngineTestCase {
     XCTAssertTrue(isBlack(shot.rgb(shot.barX, rowMidY(1))), "1 行目にバーは無い")
   }
 
-  /// 行番号は右寄せで、その右の印の列（バー以外）に数字の字は入らない。
   func testLineNumbersStayOutOfTheMarkColumn() throws {
     let text = (1...12).map { "line \($0)\n" }.joined()
     let opened = try open(text, waitForColors: false)
@@ -154,7 +142,6 @@ final class MetalLineMarksTests: EngineTestCase {
     }
   }
 
-  /// 折り返した行では、行番号は 1 段目にだけ出て、git の印のバーは行の全部の段に出る。
   func testAWrappedLineShowsItsNumberOnceAndItsMarkOnEverySegment() throws {
     let long = (0..<200).map { "word\($0)" }.joined(separator: " ")
     let opened = try open("a\n\(long)\nc\n", waitForColors: false)

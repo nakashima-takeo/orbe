@@ -3,13 +3,21 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree パレットが自身のために実行する fetch（提示時の `fetch --prune`・最新化の fetch・worktree の作成の直前に
-/// remote のブランチ 1 本を指定した fetch。最後のものは origin 以外の remote に使う）は、remote 追跡 ref を
-/// 取り込み、FETCH_HEAD を書かない（実 git）。
-///
-/// 壊れると、端末で `git fetch <remote> <ref>` の後に FETCH_HEAD を使う手順（checkout・cherry-pick・reset）が、worktree パレットや
-/// `start_task` を挟んだだけで別のコミットへ黙って向かう。
 final class GitRepoWorktreesFetchTests: OrbeTestCase {
+  func testFetchRemoteBranchAcceptsRemoteStartingWithDash() throws {
+    let repo = try TempGitRepo()
+    let bare = repo.addOrigin()
+    XCTAssertTrue(repo.git(["remote", "add", "--", "-team", bare]).isSuccess)
+    let git = try repo.open()
+
+    let result = try gitResult {
+      git.fetchRemoteBranch(remote: "-team", branch: "main", completion: $0)
+    }
+
+    XCTAssertEqual(result, .tracked)
+    XCTAssertEqual(rev("refs/remotes/-team/main", repo), repo.head())
+  }
+
   func testPaletteFetchesLeaveFetchHeadAlone() throws {
     let repo = try TempGitRepo()
     repo.addOrigin()

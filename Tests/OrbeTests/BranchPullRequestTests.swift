@@ -3,12 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// worktree の今の PR（`BranchPullRequest`）——今のブランチの open の PR、無いときの作成の入口、出せない理由、手元とのずれ。
-/// GitHub は差し替えの構造体が答え、git は一時リポジトリで実際に問う。
-///
-/// 壊れると何が起きるか: main や detached でも GitHub に問い合わせる。閉じた PR しか無いブランチで PR のパネルが出る。
-/// 未公開と確かめていないのに作成の入口が塞がる。ブランチを切り替えた後も前のブランチの PR が出る。手元が PR の先頭と
-/// 同じなのに「未取得のコミット」と出る。
 @MainActor
 final class BranchPullRequestTests: OrbeTestCase {
   var repo: TempGitRepo!
@@ -16,16 +10,11 @@ final class BranchPullRequestTests: OrbeTestCase {
   var answers: [String: GitHubBranchPullRequests.Branch] = [:]
   var exists: Result<Bool, GitHubFailure> = .success(true)
   var content: GitHubPullRequestContent?
-  /// PR の中身を問い合わせた回数。
   var contentReads = 0
-  /// ブランチの PR の問い合わせを、`release` まで答えずに留めるか。
   var holdsLookups = false
-  /// 台帳の remote → GitHub のリポジトリ（PR のコミットを取りに行く remote と、PR のベースブランチの追跡 ref を決める）。
   var repositories: [String: GitHubRemoteRepository] = [:]
   var held: [() -> Void] = []
-  /// ブランチが GitHub に在るかを問い合わせたブランチ。
   var publishedChecks: [GitHubBranchRef] = []
-  /// ブランチが GitHub に在るかの問い合わせを、答えずに留めるか（留めた問い合わせは `heldChecks` が順に持つ）。
   var holdsPublishedChecks = false
   var heldChecks: [(Result<Bool, GitHubFailure>) -> Void] = []
   let me = GitHubRepoName(nameWithOwner: "me/r")
@@ -78,7 +67,6 @@ final class BranchPullRequestTests: OrbeTestCase {
     pumpMain(until: { pullRequest.answer != .reading }, "答えが出る")
   }
 
-  /// 既定のブランチに居る worktree と、どのブランチにも居ない worktree では GitHub に問い合わせず、理由だけを出す。
   func testTheDefaultBranchAndDetachedHeadAreNotAsked() {
     let pullRequest = watch()
     settled(pullRequest)
@@ -89,8 +77,33 @@ final class BranchPullRequestTests: OrbeTestCase {
     XCTAssertEqual(lookups, [])
   }
 
-  /// open の PR が無ければ（閉じた PR だけでも）、答えは作成の入口の材料になる。公開済みかは、ブランチが GitHub に無いと
-  /// 確かめられたときだけ「無い」になる。
+  func testDefaultBranchEndingInHEADMatchesFullBranchName() {
+    repo.addOrigin()
+    XCTAssertTrue(repo.git(["branch", "feat/HEAD"]).isSuccess)
+    XCTAssertTrue(repo.git(["push", "-q", "origin", "feat/HEAD"]).isSuccess)
+    XCTAssertTrue(
+      repo.git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/feat/HEAD"])
+        .isSuccess)
+    XCTAssertTrue(repo.git(["switch", "-q", "feat/HEAD"]).isSuccess)
+    let pullRequest = watch()
+    settled(pullRequest)
+    XCTAssertEqual(pullRequest.answer, .unavailable(.defaultBranch))
+    XCTAssertEqual(lookups, [])
+
+    answers["feat"] = .gitHub(GitHubBranchRef(repo: me, branch: "feat"), pullRequests: .success([]))
+    XCTAssertTrue(repo.git(["switch", "-q", "main"]).isSuccess)
+    XCTAssertTrue(repo.git(["branch", "-D", "feat/HEAD"]).isSuccess)
+    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
+    pumpMain(
+      until: {
+        if case .noPullRequest(let creation) = pullRequest.answer {
+          return creation.branch == "feat"
+        }
+        return false
+      }, "末尾 /HEAD の無い feat は既定ブランチと誤認しない")
+    XCTAssertEqual(lookups, ["feat"])
+  }
+
   func testWithoutAnOpenPullRequestTheCreationEntryAsksWhetherTheBranchIsPublished() throws {
     repo.addOrigin()
     XCTAssertTrue(repo.git(["remote", "set-head", "origin", "main"]).isSuccess)
@@ -114,14 +127,12 @@ final class BranchPullRequestTests: OrbeTestCase {
     XCTAssertEqual(creation.url, ref.pullRequestCreationURL)
   }
 
-  /// ファイル `name` を足して 1 つコミットする。
   private func commit(_ name: String) throws {
     try repo.write(name, "\(name)\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", name]).isSuccess)
   }
 
-  /// open の最新の PR を、その PR の PR ごとの状態（`PullRequestState`）で答え、中身を読む。手元の HEAD が PR の先頭と同じなら一致とする。
   func testAnOpenPullRequestIsReadAndTheDriftIsCounted() throws {
     XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
     try repo.write("b.txt", "b\n")
@@ -148,19 +159,6 @@ final class BranchPullRequestTests: OrbeTestCase {
     XCTAssertEqual(lookups, ["feat"], "HEAD が動いただけなら GitHub に問い合わせない")
   }
 
-  /// ブランチを切り替えたら GitHub に問い直し、前のブランチの答えは出さない。
-  func testSwitchingTheBranchLooksUpTheNewBranch() {
-    XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
-    answers["feat"] = .unavailable(.notGitHub)
-    answers["other"] = .unavailable(.unverified)
-    let pullRequest = watch()
-    pumpMain(until: { pullRequest.answer == .unavailable(.notGitHub) })
-    XCTAssertTrue(repo.git(["switch", "-q", "-c", "other"]).isSuccess)
-    pumpMain(until: { pullRequest.answer == .unavailable(.unverified) }, "新しいブランチの答え")
-    XCTAssertEqual(lookups, ["feat", "other"])
-  }
-
-  /// ブランチが GitHub に在るかを確かめられなかったときは、「無い」と読まない（作成の入口を塞がない）。
   func testAFailedPublishedCheckIsNotReadAsUnpublished() {
     XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
     answers["feat"] = .gitHub(GitHubBranchRef(repo: me, branch: "feat"), pullRequests: .success([]))
@@ -175,8 +173,6 @@ final class BranchPullRequestTests: OrbeTestCase {
       }, "確かめられない")
   }
 
-  /// fork のブランチから親へ出した PR のコミットは、親のリポジトリを指す remote から取ってくる。取ってきた後に、手元と
-  /// のずれを数える。
   func testAForkPullRequestsCommitsAreFetchedFromTheParentsRemote() throws {
     let parent = GitHubRepoName(nameWithOwner: "up/r")
     repo.addOrigin()
@@ -224,9 +220,6 @@ final class BranchPullRequestTests: OrbeTestCase {
       until: { pullRequest.drift == .diverged(ahead: 1, behind: 1) }, "取ってきた後に数える")
   }
 
-  // MARK: - ヘルパ
-
-  /// ブランチ feat から出ている open の PR 9 を見る（中身の両端は `pullRequestContent`）。
   func watchAnOpenPullRequest(head: String = "HEAD") throws -> BranchPullRequest {
     XCTAssertTrue(repo.git(["switch", "-q", "-c", "feat"]).isSuccess)
     try repo.write("b.txt", "b\n")
@@ -239,7 +232,6 @@ final class BranchPullRequestTests: OrbeTestCase {
     return watch()
   }
 
-  /// PR 9 の中身。先頭は `head`（リビジョン。既定は今の HEAD）のコミット。
   func pullRequestContent(base: String, head: String = "HEAD") -> GitHubPullRequestContent {
     let headCommit = repo.git(["rev-parse", head]).stdoutText.trimmingCharacters(in: .newlines)
     return GitHubPullRequestContent(

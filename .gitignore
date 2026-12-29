@@ -18,6 +18,10 @@ xcuserdata/
 # 補完エンジン vendor の依存（package-lock で再現・prebuilt は app/ に commit）
 vendor/completion-engine/node_modules/
 
+# Python
+__pycache__/
+*.py[cod]
+
 # editor
 .vscode/
 

@@ -3,15 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 押し続けの守り——部品を押して錨を受け取った後、ポインタが押した部品の枠の中に居る間は、その枠の中の押下が留めている
-/// 行の同じ部品にだけ届く。押下はアプリの配送の口（`NSApp.sendEvent`）から送り、窓の段の受け手も本物と同じく通す。窓は
-/// `placeOffscreen` で並べる（AppKit は並んでいない窓へマウスを配らない）。
-///
-/// 壊れると何が起きるか。続けて押している位置に留めきれずに来た見出し・別の区分の行・列の外の view が、続けて押すつもりの
-/// 押下で働く（開閉・すべてステージ・別のファイルのステージ）。守りが
-/// 終わらずに、枠を出た後の押下やキーの後の押下まで食われる。
 extension RowListTests {
-  /// 窓に載せて並べた列（`host` と同じ大きさ）。部品の押下に `anchor` を返す。
   private func hostShown(anchor: RowListAnchor<Int>?) -> Hosted {
     let hosted = host(rowCount: 10)
     hosted.source.anchor = anchor
@@ -19,15 +11,12 @@ extension RowListTests {
     return hosted
   }
 
-  /// 列の座標 `point` に、アプリの配送の口から `type` を送る。
   private func send(_ type: NSEvent.EventType, _ hosted: Hosted, at point: NSPoint) {
     NSApp.sendEvent(.mouse(type, at: hosted.list.convert(point, to: nil), in: hosted.window))
   }
 
-  /// 行 2 の部品（列の座標）。
   private var control: NSPoint { NSPoint(x: 185, y: 50) }
 
-  /// 留める行がある間、枠の中の押下はその行の同じ部品に届く。
   func testWhileHoldingThePressReachesTheSameControlOfTheHeldRow() {
     let hosted = hostShown(anchor: RowListAnchor(pressed: 2, successor: 3))
     send(.leftMouseDown, hosted, at: control)
@@ -35,10 +24,7 @@ extension RowListTests {
     XCTAssertEqual(hosted.source.clicks, ["press 2 0", "press 2 0"])
   }
 
-  /// 留める行がポインタの下に来ていなければ（上へ送れずに留めきれない）、枠の中の押下は捨てる——来た別の行の同じ部品も
-  /// 働かない。
   func testWhenTheHeldRowIsNotUnderThePointerPressesInsideTheControlAreDropped() {
-    // 押した行 2 が抜け、後継は 1 つ上の行 1。原点 0 の列は行 1 を押した高さへ下ろせない。
     let hosted = hostShown(anchor: RowListAnchor(pressed: 99, successor: 1))
     send(.leftMouseDown, hosted, at: control)
     hosted.rows.update(rowsVersion: 1, selection: nil, emoji: nil, wantsFocus: false)
@@ -47,7 +33,6 @@ extension RowListTests {
     XCTAssertEqual(hosted.source.clicks, ["press 2 0"], "ポインタの下の行 2 の部品は働かない")
   }
 
-  /// 留める行が無ければ、枠の中の押下は捨てる。枠の外へ動く・枠の外を押す・キーで守りは終わり、そこからは普通に届く。
   func testWithoutAHeldRowPressesInsideTheControlAreDroppedUntilTheGuardEnds() {
     let hosted = hostShown(anchor: RowListAnchor(pressed: 99, successor: nil))
     send(.leftMouseDown, hosted, at: control)
@@ -73,12 +58,9 @@ extension RowListTests {
     XCTAssertEqual(hosted.source.clicks.count, 5)
   }
 
-  /// 守りの中で押せない姿の部品を押しても、源へは渡らず、留め（一時の空き・原点）も守りも変わらない——枠の中に来た列の外の
-  /// view への押下は、続けて捨てる。
   func testAPressOnADisabledControlKeepsTheHoldAndTheGuard() {
     let hosted = host(rowCount: 3)
     placeOffscreen(hosted.window)
-    // 押した行 1 が抜け、後継の行 2 を行 1 の高さ（窓の中の 20）に留める。
     hosted.source.anchor = RowListAnchor(pressed: 99, successor: 2)
     let point = NSPoint(x: 185, y: 30)
     send(.leftMouseDown, hosted, at: point)
@@ -102,7 +84,6 @@ extension RowListTests {
     XCTAssertEqual(catcher.downs, 0, "守りは続く")
   }
 
-  /// 守りは窓の段で押下を受ける——列が動いて枠の中に列の外の view が来ても、その押下はどこにも届かない。
   func testTheGuardDropsAPressOnAViewThatCameUnderThePointer() {
     let hosted = hostShown(anchor: RowListAnchor(pressed: 2, successor: 3))
     send(.leftMouseDown, hosted, at: control)
@@ -117,7 +98,6 @@ extension RowListTests {
     XCTAssertEqual(catcher.downs, 1, "守りが終われば届く")
   }
 
-  /// 押下を数える view。
   final class Catcher: NSView {
     private(set) var downs = 0
     override func mouseDown(with event: NSEvent) { downs += 1 }

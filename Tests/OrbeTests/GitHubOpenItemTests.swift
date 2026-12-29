@@ -2,17 +2,12 @@ import XCTest
 
 @testable import Orbe
 
-/// open 一覧の 1 項目（`GitHubOpenItem`）を GraphQL の `issues` / `pullRequests` のノードから読む規則。
-///
-/// 壊れると何が起きるか: PR が Issue の区分に出る。チーム宛のレビュー依頼が個人宛と読まれ、「レビュー依頼 ·
-/// あなた宛」と誤って出る、または「自分をレビュアーにする」の判定が狂う。消えたアカウントの作成者が 1 件
-/// 混じっただけで、そのページの項目がまるごと出なくなる。
 final class GitHubOpenItemTests: OrbeTestCase {
   private func decode(_ json: String) throws -> GitHubOpenItem {
     try JSONDecoder().decode(GitHubOpenItem.self, from: Data(json.utf8))
   }
 
-  func testPullRequestNodeSplitsPersonalAndTeamReviewRequests() throws {
+  func testPullRequestNodeReadsItsValues() throws {
     let item = try decode(
       #"""
       {"__typename":"PullRequest","number":214,"title":"t","updatedAt":"2026-10-04T12:00:00Z",
@@ -20,12 +15,7 @@ final class GitHubOpenItemTests: OrbeTestCase {
        "isDraft":true,"reviewDecision":"CHANGES_REQUESTED","bodyText":"概要",
        "headRefName":"fix/x","baseRefName":"main","headRepository":{"name":"r"},
        "headRepositoryOwner":{"login":"alice"},"additions":12,"deletions":3,
-       "commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]},
-       "reviewRequests":{"nodes":[
-         {"requestedReviewer":{"__typename":"User","login":"me"}},
-         {"requestedReviewer":{"__typename":"Team","slug":"core","organization":{"login":"orbe"}}},
-         {"requestedReviewer":{"__typename":"Bot"}},
-         {"requestedReviewer":null}]}}
+       "commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]}}
       """#)
 
     XCTAssertEqual(item.kind, .pr)
@@ -36,8 +26,7 @@ final class GitHubOpenItemTests: OrbeTestCase {
     XCTAssertEqual(
       item.pullRequest,
       .init(
-        isDraft: true, review: .changesRequested, checks: .failure, reviewers: ["me"],
-        teams: ["orbe/core"], headRefName: "fix/x",
+        isDraft: true, review: .changesRequested, checks: .failure, headRefName: "fix/x",
         headRepository: GitHubRepoName(nameWithOwner: "alice/r"), baseRefName: "main",
         additions: 12, deletions: 3))
     XCTAssertEqual(
@@ -45,7 +34,24 @@ final class GitHubOpenItemTests: OrbeTestCase {
       GitHubBranchRef(repo: GitHubRepoName(nameWithOwner: "alice/r"), branch: "fix/x"))
   }
 
-  /// head のリポジトリが消えた PR も一覧に入る。head のブランチ名は残り、照合に使う head は無い。
+  func testPullRequestNodeReadsTheCheckRollup() throws {
+    let checks = { (rollup: String) in
+      try self.decode(
+        #"""
+        {"__typename":"PullRequest","number":1,"title":"t","updatedAt":"2026-10-04T12:00:00Z",
+         "headRefName":"b","baseRefName":"main","additions":0,"deletions":0,
+         "commits":{"nodes":[{"commit":{"statusCheckRollup":\#(rollup)}}]}}
+        """#
+      ).pullRequest?.checks
+    }
+
+    XCTAssertEqual(try checks(#"{"state":"SUCCESS"}"#), .success)
+    XCTAssertEqual(try checks(#"{"state":"ERROR"}"#), .failure, "コミットステータスのエラー")
+    XCTAssertEqual(try checks(#"{"state":"PENDING"}"#), .pending)
+    XCTAssertEqual(try checks(#"{"state":"EXPECTED"}"#), .pending, "まだ報告の無い必須のチェック")
+    XCTAssertNil(try checks("null"))
+  }
+
   func testPullRequestWhoseHeadRepositoryIsGoneKeepsItsBranchName() throws {
     let item = try decode(
       #"""
@@ -60,7 +66,6 @@ final class GitHubOpenItemTests: OrbeTestCase {
     XCTAssertNil(item.pullRequest?.head)
   }
 
-  /// Issue は PR の値を持たない。作成者が消えたアカウント（null）でも読める。
   func testIssueNodeHasNoPullRequestValuesAndToleratesAGhostAuthor() throws {
     let item = try decode(
       #"""
@@ -87,7 +92,6 @@ final class GitHubOpenItemTests: OrbeTestCase {
     XCTAssertEqual(item.labels, ["bug", "good first issue"])
   }
 
-  /// 並べ直しの鍵（更新日時）が読めない項目は壊れた応答として扱う。
   func testUnreadableUpdatedAtIsRejected() {
     XCTAssertThrowsError(
       try decode(#"{"__typename":"Issue","number":1,"title":"t","updatedAt":"yesterday"}"#))

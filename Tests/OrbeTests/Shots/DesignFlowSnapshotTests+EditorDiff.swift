@@ -6,14 +6,6 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// diff の flow（fixture は `EditorDiffFixtures`——本物のコード片の git リポジトリ。開くのは `open_diff` と同じ連の口）。
-/// 作業ツリー / ステージ済み × インライン（窓の幅 1100）/ 並列（本体が並列の境の値になる幅）× dark / light（変更の前後の
-/// 未変更行は帯に畳まれる）と、先頭の帯を押して開いた姿、長い行の段落を
-/// 書き換えた Markdown（インラインは削除行も含めて折り返し、並列は左右それぞれの幅で折り返して、対の行の高さを揃える——
-/// 段の少ない側の行の下の字の無い段と、足した長い段落の反対側の詰め物は斜線。dark / light）、削除の多い区間、表示できない一文、
-/// 新しいファイル・消したファイル（版が無い側は 0 行。見えている高さより長く消したファイルは削除行の頭から開く）、diff の
-/// 中で編集して未保存にした文書がタブ行に残ったまま別の diff へ移った姿、並列の左右の境にポインタを載せて境を強調した姿を
-/// 撮る。
 extension DesignFlowSnapshotTests {
   func testEditorDiff() throws {
     let stage = try DiffStage(queries: queriesRoot)
@@ -78,8 +70,6 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// 並列の左右の境にポインタを載せると、境が accent の色で太く出て、離すと元の線に戻る。境を引くと、左右の面の幅が変わり、
-  /// 見出しは並びの幅のまま残る。
   func testEditorDiffDivider() throws {
     let stage = try DiffStage(queries: queriesRoot)
     defer { stage.close() }
@@ -105,21 +95,103 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
+  func testEditorDiffCharacters() throws {
+    let stage = try DiffStage(
+      queries: queriesRoot, scene: EditorDiffFixtures.charactersScene(queriesRoot:in:),
+      height: 720)
+    defer { stage.close() }
+    let dark = { stage.window.appearance = NSAppearance(named: .darkAqua) }
+    let light = { stage.window.appearance = NSAppearance(named: .aqua) }
+    try stage.shoot(
+      "editor_diff_characters", to: previewDir("flows"),
+      steps: [
+        (
+          "working",
+          {
+            try stage.open("Sources/HookBuffer.swift", .workingTree)
+            stage.select(.side)
+          }
+        ),
+        ("working_light", light),
+        (
+          "overlap",
+          {
+            dark()
+            try stage.open("Sources/HookPolicy.swift", .allChanges)
+          }
+        ),
+        ("overlap_light", light),
+        (
+          "long_lines",
+          {
+            dark()
+            try stage.open("docs/design.md", .workingTree)
+          }
+        ),
+        ("long_lines_light", light),
+      ])
+  }
+
+  func testEditorDiffSingleLine() throws {
+    let stage = try DiffStage(
+      queries: queriesRoot, scene: EditorDiffFixtures.charactersScene(queriesRoot:in:),
+      height: 720)
+    defer { stage.close() }
+    let dark = { stage.window.appearance = NSAppearance(named: .darkAqua) }
+    let light = { stage.window.appearance = NSAppearance(named: .aqua) }
+    try stage.shoot(
+      "editor_diff_single_line", to: previewDir("flows"),
+      steps: [
+        ("working", { try stage.open("Sources/HookBuffer.swift", .workingTree) }),
+        ("working_light", light),
+        (
+          "overlap",
+          {
+            dark()
+            try stage.open("Sources/HookPolicy.swift", .allChanges)
+          }
+        ),
+        ("overlap_light", light),
+        (
+          "long_lines",
+          {
+            dark()
+            try stage.open("docs/design.md", .workingTree)
+          }
+        ),
+        ("long_lines_light", light),
+        (
+          "selected",
+          {
+            dark()
+            try stage.open("Sources/HookBuffer.swift", .workingTree)
+            try stage.selectLine(1)
+          }
+        ),
+        ("typed", { try stage.type(" // 1", atEndOf: "final class HookBuffer {") }),
+        ("split", { try stage.replace("final class HookBuffer { // 1", with: "enum Ring {") }),
+      ])
+  }
+
   private var queriesRoot: URL { Bundle(for: Self.self).bundleURL.deletingLastPathComponent() }
 }
 
-/// diff の flow の窓と手順。
 @MainActor
 private final class DiffStage {
   let scene: EditorDiffFixtures.Scene
   let window: NSWindow
   private var pane: EditorPaneView { scene.pane }
 
-  init(queries: URL) throws {
+  init(
+    queries: URL,
+    scene make: @MainActor (URL, URL) throws -> EditorDiffFixtures.Scene =
+      EditorDiffFixtures.scene(queriesRoot:in:),
+    height: CGFloat = 520
+  ) throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
-    scene = try EditorDiffFixtures.scene(queriesRoot: queries, in: TestScratch.caseDir)
+    scene = try make(queries, TestScratch.caseDir)
     window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 1100, height: 520), styleMask: [.borderless],
+      contentRect: NSRect(x: 0, y: 0, width: 1100, height: height), styleMask: [.borderless],
       backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: .darkAqua)
     window.contentView = scene.pane
@@ -136,8 +208,6 @@ private final class DiffStage {
     scene.cleanup()
   }
 
-  /// diff を `open_diff` と同じ連の口で開き（Changes の画面を選び、左の列でその行を選ぶ）、行の選択と、中身・並び・色が揃う
-  /// まで待つ。
   @discardableResult
   func open(_ path: String, _ kind: EditorDiff.Kind) throws -> EditorDiff {
     let key = scene.key(path, kind)
@@ -148,7 +218,6 @@ private final class DiffStage {
     return try XCTUnwrap(pane.diff)
   }
 
-  /// 窓の幅を、本体が見せ方 `mode` になる幅にする（並列なら本体がちょうど境の値、インラインなら 1100）。
   func select(_ mode: EditorDiff.Mode) {
     let width =
       mode == .side
@@ -163,25 +232,44 @@ private final class DiffStage {
     settle()
   }
 
-  /// 見せている diff の中身・並び・色が揃うまで待つ。
   func settle() {
     let pane = pane
     pumpMain(until: { pane.diff?.content != .loading }, "diff の中身が届く")
     guard let diff = pane.diff else { return }
     diff.old?.waitUntilCaughtUp()
+    diff.middle?.waitUntilCaughtUp()
     diff.newRevision?.waitUntilCaughtUp()
     diff.document?.waitUntilCaughtUp()
     RunLoop.main.run(until: Date().addingTimeInterval(0.3))
   }
 
-  /// 見せている diff の先頭の帯を押す。
   func pressFirstFold() throws {
     let diff = try XCTUnwrap(pane.diff)
     diff.surface(try XCTUnwrap(diff.shownSurfaces.first), didPressFold: 0)
     settle()
   }
 
-  /// 並列の左右の境の当たりにポインタを載せる・外す。
+  func selectLine(_ line: Int) throws {
+    let diff = try XCTUnwrap(pane.diff)
+    diff.surface(
+      try XCTUnwrap(diff.newSurface),
+      didSelectNumbers: .toggle(.document(line), group: DiffStageBucket.unstaged.rawValue))
+    settle()
+  }
+
+  func type(_ typed: String, atEndOf text: String) throws {
+    try replace(text, with: text + typed)
+  }
+
+  func replace(_ text: String, with typed: String) throws {
+    let document = try XCTUnwrap(pane.diff?.document)
+    let range = (String(decoding: document.text.contiguousUnits(), as: UTF16.self) as NSString)
+      .range(of: text)
+    document.surface.selectedRange = range
+    document.surface.placeView.perform(Selector(("insertText:")), with: typed)
+    settle()
+  }
+
   func hoverDivider(_ on: Bool) throws {
     let list = try XCTUnwrap(pane.diffList)
     let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
@@ -189,7 +277,6 @@ private final class DiffStage {
     stack.place.flush()
   }
 
-  /// 作業ツリー diff の中で打って未保存にし、別の行の diff へ移る（未保存の文書はタブ行に未保存の印つきで残る）。
   func dirtyThenOpenAnother() throws {
     let diff = try open("Sources/HookBuffer.swift", .workingTree)
     let document = try XCTUnwrap(diff.document)
@@ -197,7 +284,6 @@ private final class DiffStage {
     try open("Sources/Legacy.swift", .workingTree)
   }
 
-  /// 手順ごとに本体を撮る（名前と置き場は他の flow と同じ）。
   func shoot(
     _ name: String, to directory: URL, steps: [(label: String, action: () throws -> Void)]
   ) throws {

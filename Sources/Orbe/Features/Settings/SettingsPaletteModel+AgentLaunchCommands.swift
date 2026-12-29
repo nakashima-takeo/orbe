@@ -1,10 +1,6 @@
 import SwiftUI
 
-/// 設定パレット「エージェントの起動コマンド」編集画面の組み立てと chrome 同期。
-/// 編集状態は `AgentLaunchCommandEditorModel` へ閉じ、ここはパレットのヘッダピル・ヒント・
-/// `customBody`・`assign` 配線だけを担う。
 extension SettingsPaletteModel {
-  /// 入場時に 3 エージェントの現在値から `AgentLaunchCommandEditorModel` を構築する。
   func prepareAgentLaunchCommandEditor() {
     var globalMap: [String: String] = [:]
     var workspaceMap: [String: String] = [:]
@@ -22,7 +18,6 @@ extension SettingsPaletteModel {
     agentLaunchCommandEditor = editor
   }
 
-  /// `.agentLaunchCommands` モードの `PaletteModel` 投影。
   func rebuildAgentLaunchCommands() {
     if agentLaunchCommandEditor == nil { prepareAgentLaunchCommandEditor() }
     guard let editor = agentLaunchCommandEditor else { return }
@@ -35,7 +30,6 @@ extension SettingsPaletteModel {
     syncAgentLaunchCommandChrome()
   }
 
-  /// ヘッダ右端のスコープピル・セグメントタブ・フッターヒントを表示中タブの最新状態へ同期する。
   func syncAgentLaunchCommandChrome() {
     guard case .agentLaunchCommands = mode, let editor = agentLaunchCommandEditor else { return }
     render.segments = AgentCatalog.supported.map { command in

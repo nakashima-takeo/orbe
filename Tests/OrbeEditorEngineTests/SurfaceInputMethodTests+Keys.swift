@@ -4,11 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 変換中のキーとメニュー——Esc は載せる側へ問わず、取り消す・やり直すは変換の取り消しとして有効で、IME へ先に渡した
-/// ⌘ キーの間の確定と次の未確定は 1 コマ。壊れると変換中の Esc で検索バーが閉じる・⌘Z がメニューで無効になり変換を
-/// 取り消せない・中間のコマが出る・変換していない ⌘ キーのたびにコマを描き直す。
 extension SurfaceInputMethodTests {
-  /// 変換中の Esc は、IME が使わなければ載せる側へ問わない（検索バーを閉じない）。変換中でなければ問う。
   func testEscapeWhileComposingDoesNotReachTheHost() throws {
     let opened = try open("ab\n")
     _ = host(opened)
@@ -25,7 +21,6 @@ extension SurfaceInputMethodTests {
     XCTAssertEqual(recorder.escapes, 1, "変換中でなければ問う")
   }
 
-  /// Edit メニューの取り消す・やり直すは、変換中なら履歴が無くても有効（⌘Z が変換の取り消しとして届く）。
   func testUndoAndRedoAreEnabledWhileComposing() throws {
     let opened = try open("")
     _ = host(opened)
@@ -41,8 +36,6 @@ extension SurfaceInputMethodTests {
     XCTAssertTrue(enabled(#selector(MetalTextView.redo(_:))))
   }
 
-  /// ⌘ キーを IME へ渡している間に IME が「確定 → 次の未確定」を返しても、描くのは 1 状態だけ。変換中でなければ ⌘ キーは
-  /// 描く材料に触れない（コマを描き直さない）。
   func testKeyEquivalentsOfferedToTheInputMethodDrawOneFrame() throws {
     let opened = try open("ab\n")
     _ = host(opened)

@@ -2,22 +2,7 @@ import XCTest
 
 @testable import Orbe
 
-/// `GitHangFixture` が置いた実行体は、git が**初めて** exec しても評価コストを払わない
-/// ——という fixture の契約の検証。
-///
-/// この契約が無いと、偽スクリプトの初回 exec の評価（実測 150〜450 ms で変動し、明確な上限は無い）が、
-/// テストが時間を数える区間（実時間の上限つきの待ちや見張り）に入り、結果が揺れる。契約を支えているのは
-/// 「評価は inode 単位でキャッシュされ、priming した別プロセスの exec にも効く」という実測事実で、
-/// Apple が文書化した保証ではない。前提が崩れればここが落ちる。OS が評価そのものをやめた場合は
-/// 差 ≈ 0 で通り、priming は無害な冗長になる。
 final class GitHangFixtureTests: OrbeTestCase {
-  /// 測るのは hook を踏む `git commit` の所要時間——hook 側で変動するのが exec だけになるよう、
-  /// 本体はシェル組み込みの追記と `exit 0` だけにする（待ち・孫・tick も追加の exec も混ぜない）。
-  ///
-  /// 主張は絶対時間ではなく**同じ hook の 1 回目と 2 回目の差**。git 自体が遅いマシンでも揺れず、
-  /// 3 組の最小どうしを取るので 1 回のスパイクで偽陽性にならない。priming を外すと、hook は毎回
-  /// 「初回 exec」（`write(body:to:)` の契約）なので 3 組すべての 1 回目に評価コストが乗り、
-  /// min を取っても差が残る。
   func testInstalledExecutableCostsNoFirstExecEvaluation() throws {
     let fixture = try GitHangFixture()
 
@@ -42,12 +27,10 @@ final class GitHangFixtureTests: OrbeTestCase {
         + "。priming が効いていれば差は ±10ms、外すと 3 組すべての 1 回目に 150〜450ms が乗る")
   }
 
-  /// hook が追記したマーカーの行数＝hook が exec された回数。
   private func hookRunCount(_ marker: String) throws -> Int {
     try String(contentsOfFile: marker, encoding: .utf8).split(separator: "\n").count
   }
 
-  /// 変更を 1 つ作って commit し、その所要時間を返す。
   private func commitDuration(_ fixture: GitHangFixture, message: String) throws -> TimeInterval {
     try message.appending("\n").write(
       toFile: (fixture.root as NSString).appendingPathComponent("a.txt"), atomically: true,

@@ -7,10 +7,8 @@
 # 検出できるのは書き込み・新規作成だけ（atime は当てにならないので読み取りは測れない）。
 # user 設定の読み取りは `Config.userFileURLOverride` が
 # `ghostty_config_load_default_files` を構造的に呼ばせないことで担保する。
-#
-# 測っていないもの: `UserDefaults`。standard domain は cfprefsd がユーザーレコードで解決するので
-# HOME 差し替えでは曲がらず、テスト実行体の bundle id（xctest ツール）の plist が実ホームへ残る。
-# ハーネスも隔離していない。
+# `UserDefaults` は `AppPreferences` と `UpdateBackendFactory` のインメモリ注入で隔離し、
+# テスト実行体の plist が実ホームへ書き込まれないことを監視対象に含めて確認する。
 #
 # 前提: Orbe 本体を終了しておく（起動中のインスタンスが state dir を書くと差分が出る）。
 set -euo pipefail
@@ -27,10 +25,13 @@ WATCH=(
   # 隔離なしの `swift test` が state dir を作る先。application support は bundle id で分岐し、
   # テスト実行体の bundle id は xctest ツールのものになる。
   "$HOME/Library/Application Support/com.apple.dt.xctest.tool"
-  # 補完の legacy 掃除（`CompletionLegacyCleanup`）が書き換える先。ここだけは override を通らず
-  # 実体を解く経路なので、ハーネスの隔離ではなくデータ条件で止まっている。解決は ZDOTDIR →
-  # ORBE_USER_ZDOTDIR → ホーム（Orbe の shim dir は飛ばす）で、どれが立っているかは実行環境次第なので
-  # 全部張る（非 zsh のタブから `swift test` を走らせると、GUI が据えた ZDOTDIR / ORBE_USER_ZDOTDIR を継ぐ）。
+  # テスト実行体の UserDefaults ドメイン（cfprefsd 経由で実ホームへ書かれる）の隔離確認。
+  "$HOME/Library/Preferences/xctest.plist"
+  "$HOME/Library/Preferences/com.apple.dt.xctest.tool.plist"
+  # 補完の legacy 掃除（`CompletionLegacyCleanup`）が書き換える先。解決は ZDOTDIR → ORBE_USER_ZDOTDIR →
+  # ホーム（Orbe の shim dir は飛ばす）で、ハーネスが ZDOTDIR を隔離根の下へ向けて止めている。向け先が外れたときに
+  # 届く先は、どれが設定されているかが実行環境次第なので、全部を監視する（非 zsh のタブから `swift test` を
+  # 走らせると、GUI が設定した ZDOTDIR / ORBE_USER_ZDOTDIR を継ぐ）。
   "${ZDOTDIR:-$HOME}/.zshrc"
   "${ORBE_USER_ZDOTDIR:-$HOME}/.zshrc"
   "$HOME/.zshrc"

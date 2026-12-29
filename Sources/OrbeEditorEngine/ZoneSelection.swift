@@ -2,144 +2,189 @@ import AppKit
 import OrbeEditorCore
 import simd
 
-/// 絵の差し込みの文の選択——絵の差し込み 1 つの、選べる文のまとまり 1 つの中のカーソル（本文と同じ形。語・段落の単位で
-/// 伸ばせる）。位置はまとまりの文の UTF-16。
 struct ZoneTextSelection: Equatable {
   var zone: ObjectIdentifier
   var text: AnyHashable
   var cursor: Cursor
 
   var range: NSRange { cursor.selection }
-}
 
-/// 絵の差し込みの文の選択（main）。選べる文の上を押す・ドラッグする・ダブルクリックする・⇧クリックすると、主が
-/// 絵の差し込みの文になる。選択はまとまりの中だけで伸びる（まとまりをまたがない。絵の差し込みの外へドラッグすれば本文と
-/// 同じ自動スクロールで伸び、まとまりの端で止まる）。語の境は本文と同じ規則（`EditCommands`）。選択の地は、
-/// 絵の差し込みの箱の上・字の下に描く（面に焦点があれば焦点のある選択の色）。絵の差し込みを描き直しても、まとまりと
-/// 範囲が残っていれば選択は残る。
-extension MetalTextSurface {
-  /// 絵の差し込み `entry` のまとまり `text` の位置 `offset` を押した——主を絵の差し込みの文にし、押した回数で単位
-  /// （字・語・段落）を決めて選ぶ。`extending`（⇧）なら、同じまとまりの今の選択を起点を保って伸ばす。
-  func beginZoneSelection(
-    _ entry: ZoneEntry, text: AnyHashable, offset: Int, clicks: Int, extending: Bool
-  ) {
-    guard let rope = entry.hits.rope(of: text) else { return }
-    let zone = ObjectIdentifier(entry.zone)
-    transact {
-      if extending, let current = zoneSelection, current.zone == zone, current.text == text {
-        zoneSelection?.cursor = Self.extend(current.cursor, to: offset, rope)
-      } else {
-        let cursor: Cursor
-        switch clicks {
-        case ...1: cursor = Cursor(offset)
-        case 2: cursor = EditCommands.wordSelection(at: offset, rope)
-        default:
-          let row = rope.row(containing: offset)
-          let range = NSRange(
-            location: rope.lineStart(row), length: rope.lineEnd(row) - rope.lineStart(row))
-          cursor = Cursor(selectionStart: range, unit: .line, position: NSMaxRange(range))
-        }
-        zoneSelection = ZoneTextSelection(zone: zone, text: text, cursor: cursor)
-      }
-      setPrimary(.zoneText)
-      publishZoneSelection()
+  func contains(zone: ObjectIdentifier, text: AnyHashable, offset: Int) -> Bool {
+    self.zone == zone && self.text == text
+      && (NSLocationInRange(offset, range) || offset == NSMaxRange(range))
+  }
+
+  enum Repaint {
+    case unchanged
+    case moved
+    case lost
+  }
+
+  struct Press {
+    var zone: ObjectIdentifier
+    var text: AnyHashable
+    var offset: Int
+    var clicks: Int
+    var extending: Bool
+  }
+
+  static func pressed(_ press: Press, in hits: ZoneHits, current: ZoneTextSelection?)
+    -> ZoneTextSelection?
+  {
+    guard let rope = hits.rope(of: press.text) else { return nil }
+    if press.extending, var current, current.zone == press.zone, current.text == press.text {
+      current.cursor = extend(current.cursor, to: press.offset, rope)
+      return current
     }
-  }
-
-  /// ドラッグ——絵の差し込みの文の選択の動く端を、点（面の座標。`position` はスクロールの位置）にいちばん
-  /// 近いまとまりの位置へ伸ばす（点が絵の差し込みの外なら、まとまりの端）。
-  func extendZoneSelection(to point: CGPoint, position: SIMD2<Double>? = nil) {
-    guard let selection = zoneSelection, let entry = zones[selection.zone],
-      let rope = entry.hits.rope(of: selection.text),
-      let local = zonePoint(point, in: selection.zone, position: position),
-      let offset = entry.hits.offset(in: selection.text, at: local)
-    else { return }
-    let cursor = Self.extend(selection.cursor, to: offset, rope)
-    guard cursor != selection.cursor else { return }
-    transact {
-      zoneSelection?.cursor = cursor
-      publishZoneSelection()
+    let cursor: Cursor
+    switch press.clicks {
+    case ...1: cursor = Cursor(press.offset)
+    case 2: cursor = EditCommands.wordSelection(at: press.offset, rope)
+    default:
+      let row = rope.row(containing: press.offset)
+      let range = NSRange(
+        location: rope.lineStart(row), length: rope.lineEnd(row) - rope.lineStart(row))
+      cursor = Cursor(selectionStart: range, unit: .line, position: NSMaxRange(range))
     }
+    return ZoneTextSelection(zone: press.zone, text: press.text, cursor: cursor)
   }
 
-  /// ⌘A——まとまり全体を選ぶ。
-  func selectAllZoneText() {
-    guard let selection = zoneSelection,
-      let rope = zones[selection.zone]?.hits.rope(of: selection.text)
-    else { return }
-    transact {
-      zoneSelection?.cursor = .selecting(NSRange(location: 0, length: rope.length))
-      publishZoneSelection()
+  func extended(toward point: CGPoint, in hits: ZoneHits) -> ZoneTextSelection? {
+    guard let rope = hits.rope(of: text), let offset = hits.offset(in: text, at: point) else {
+      return nil
     }
+    var next = self
+    next.cursor = Self.extend(cursor, to: offset, rope)
+    return next
   }
 
-  /// 選んでいる絵の差し込みの文（空なら nil）。
-  var zoneSelectedText: String? {
-    guard let selection = zoneSelection, selection.range.length > 0,
-      let rope = zones[selection.zone]?.hits.rope(of: selection.text)
-    else { return nil }
-    return rope.substring(selection.range)
+  func selectingAll(in hits: ZoneHits) -> ZoneTextSelection? {
+    guard let rope = hits.rope(of: text) else { return nil }
+    var next = self
+    next.cursor = .selecting(NSRange(location: 0, length: rope.length))
+    return next
   }
 
-  /// 絵の差し込みの文の選択を解く（主が絵の差し込みの文から離れた）。
-  func clearZoneSelection() {
-    guard zoneSelection != nil else { return }
-    zoneSelection = nil
-    transaction?.writes.append { $0.zoneSelection = nil }
+  func selectedText(in hits: ZoneHits) -> String? {
+    guard range.length > 0, let rope = hits.rope(of: text) else { return nil }
+    return rope.substring(range)
   }
 
-  /// 絵の差し込みを描き直した——まとまりが描き直した絵に無いか、範囲がまとまりの文の外になれば主を本文に、そうでなければ
-  /// 選択の地を描き直す。まとまりを持つ層が前の当たりの表 `previous` と同じ層・同じ原点なら、文も行も変わらないので何も
-  /// しない（ホバーの描き直しで、選んだまとまりの行をなめない）。
-  func validateZoneSelection(_ entry: ZoneEntry, previous: ZoneHits) {
-    guard let selection = zoneSelection else { return }
-    let placed = entry.hits.layer(containing: selection.text)
-    if let placed, let before = previous.layer(containing: selection.text),
+  func menuSelection(at point: CGPoint, in hits: ZoneHits) -> ZoneMenuSelection? {
+    guard let selected = selectedText(in: hits) else { return nil }
+    let at = hits.button(at: point).map { CGPoint(x: point.x, y: $0.frame.midY) } ?? point
+    let spot = hits.text(at: at)
+    return ZoneMenuSelection(
+      id: text, text: selected,
+      containsPoint: spot.map { contains(zone: zone, text: $0.0, offset: $0.1) } ?? false)
+  }
+
+  func repaint(_ hits: ZoneHits, previous: ZoneHits) -> Repaint {
+    let placed = hits.layer(containing: text)
+    if let placed, let before = previous.layer(containing: text),
       placed.layer === before.layer, placed.origin == before.origin
     {
-      return
+      return .unchanged
     }
-    guard let rope = placed?.hits.texts[selection.text]?.rope,
-      NSMaxRange(selection.cursor.selectionStart) <= rope.length,
-      selection.cursor.position <= rope.length
-    else { return setPrimary(.body) }
-    publishZoneSelection()
+    guard let rope = placed?.hits.texts[text]?.rope,
+      NSMaxRange(cursor.selectionStart) <= rope.length, cursor.position <= rope.length
+    else { return .lost }
+    return .moved
   }
 
-  /// 絵の差し込みの文の選択の地を材料に書く——字の行ごとに、選択と行の範囲の交わりを行の帯の高さで塗る（取引の中）。
-  func publishZoneSelection() {
-    guard let selection = zoneSelection, let entry = zones[selection.zone] else { return }
-    let range = selection.range
+  func rects(in hits: ZoneHits) -> [CGRect] {
+    let range = range
+    guard range.length > 0 else { return [] }
     var rects: [CGRect] = []
-    if range.length > 0 {
-      for line in entry.hits.lines(of: selection.text) {
-        let lower = max(range.location, line.range.location)
-        let upper = min(NSMaxRange(range), NSMaxRange(line.range))
-        guard lower < upper else { continue }
-        let x0 = line.x(of: lower)
-        let x1 = line.x(of: upper)
-        rects.append(
-          CGRect(
-            x: x0, y: line.band.lowerBound, width: x1 - x0,
-            height: line.band.upperBound - line.band.lowerBound))
-      }
+    for line in hits.lines(of: text) {
+      let lower = max(range.location, line.range.location)
+      let upper = min(NSMaxRange(range), NSMaxRange(line.range))
+      guard lower < upper else { continue }
+      let x0 = line.x(of: lower)
+      let x1 = line.x(of: upper)
+      rects.append(
+        CGRect(
+          x: x0, y: line.band.lowerBound, width: x1 - x0,
+          height: line.band.upperBound - line.band.lowerBound))
     }
-    let material = ZoneSelectionMaterial(zone: selection.zone, rects: rects, focused: focused)
-    transaction?.writes.append { $0.zoneSelection = material }
+    return rects
   }
 
-  /// 面に焦点があるかに合わせて、絵の差し込みの文の選択の地の色を替える。
-  func zoneSelectionFocusDidChange() {
-    guard zoneSelection != nil else { return }
-    publishZoneSelection()
-  }
-
-  /// 起点の範囲と単位を保って `offset` まで伸ばす（本文のマウスの選択と同じ）。
   private static func extend(_ cursor: Cursor, to offset: Int, _ rope: TextRope) -> Cursor {
     switch cursor.unit {
     case .character: cursor.moved(to: offset, extending: true)
     case .word: EditCommands.extendByWord(cursor, to: offset, rope)
     case .line: EditCommands.extendByLine(cursor, toRow: rope.row(containing: offset), rope)
     }
+  }
+}
+
+extension MetalTextSurface {
+  func beginZoneSelection(
+    _ entry: ZoneEntry, text: AnyHashable, offset: Int, clicks: Int, extending: Bool
+  ) {
+    let press = ZoneTextSelection.Press(
+      zone: ObjectIdentifier(entry.zone), text: text, offset: offset, clicks: clicks,
+      extending: extending)
+    guard let selection = ZoneTextSelection.pressed(press, in: entry.hits, current: zoneSelection)
+    else { return }
+    transact {
+      zoneSelection = selection
+      setPrimary(.zoneText)
+      publishZoneSelection()
+    }
+  }
+
+  func extendZoneSelection(to point: CGPoint, position: SIMD2<Double>? = nil) {
+    guard let selection = zoneSelection, let entry = zones[selection.zone],
+      let local = zonePoint(point, in: selection.zone, position: position),
+      let next = selection.extended(toward: local, in: entry.hits), next != selection
+    else { return }
+    transact {
+      zoneSelection = next
+      publishZoneSelection()
+    }
+  }
+
+  func selectAllZoneText() {
+    guard let selection = zoneSelection, let entry = zones[selection.zone],
+      let next = selection.selectingAll(in: entry.hits)
+    else { return }
+    transact {
+      zoneSelection = next
+      publishZoneSelection()
+    }
+  }
+
+  var zoneSelectedText: String? {
+    guard let selection = zoneSelection, let entry = zones[selection.zone] else { return nil }
+    return selection.selectedText(in: entry.hits)
+  }
+
+  func clearZoneSelection() {
+    guard zoneSelection != nil else { return }
+    zoneSelection = nil
+    transaction?.writes.append { $0.zoneSelection = nil }
+  }
+
+  func validateZoneSelection(_ entry: ZoneEntry, previous: ZoneHits) {
+    guard let selection = zoneSelection else { return }
+    switch selection.repaint(entry.hits, previous: previous) {
+    case .unchanged: break
+    case .moved: publishZoneSelection()
+    case .lost: setPrimary(.body)
+    }
+  }
+
+  func publishZoneSelection() {
+    guard let selection = zoneSelection, let entry = zones[selection.zone] else { return }
+    let material = ZoneSelectionMaterial(
+      zone: selection.zone, rects: selection.rects(in: entry.hits), focused: focused)
+    transaction?.writes.append { $0.zoneSelection = material }
+  }
+
+  func zoneSelectionFocusDidChange() {
+    guard zoneSelection != nil else { return }
+    publishZoneSelection()
   }
 }

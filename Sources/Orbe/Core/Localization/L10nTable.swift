@@ -1,13 +1,5 @@
 import Foundation
 
-/// UI 文言の辞書（`L10nKey` → 日英）と言語別のルックアップ。`LocalizationStore` と AppKit `MainMenu` の
-/// 両方がここを通す（`language == .ja` 分岐を 1 箇所へ集約）。全 `L10nKey` の網羅は `L10nCompletenessTests`。
-/// 辞書はドメイン分冊（本体＋`L10nTable+Settings.swift`＋`L10nTable+Help.swift`＋
-/// `L10nTable+Attention.swift`＋`L10nTable+WorktreePalette.swift`＋`L10nTable+ClosedAgents.swift`＋
-/// `L10nTable+Tasks.swift`＋`L10nTable+Automation.swift`＋`L10nTable+Secretary.swift`＋`L10nTable+Board.swift`＋
-/// `L10nTable+PullRequest.swift`＋`L10nTable+SourceControl.swift`＋`L10nTable+ItemList.swift`＋
-/// `L10nTable+Explorer.swift`＋`L10nTable+TabAddMenu.swift`＋`L10nTable+Browser.swift`＋`L10nTable+Diff.swift`）を
-/// `table` が結合する。
 enum L10n {
   static let table: [L10nKey: (ja: String, en: String)] =
     baseTable
@@ -16,20 +8,23 @@ enum L10n {
     .merging(attentionTable) { a, _ in a }
     .merging(worktreePaletteTable) { a, _ in a }
     .merging(closedAgentsTable) { a, _ in a }
-    .merging(tasksTable) { a, _ in a }
-    .merging(automationTable) { a, _ in a }
-    .merging(secretaryTable) { a, _ in a }
-    .merging(boardTable) { a, _ in a }
     .merging(pullRequestTable) { a, _ in a }
     .merging(itemListTable) { a, _ in a }
     .merging(sourceControlTable) { a, _ in a }
     .merging(explorerTable) { a, _ in a }
+    .merging(editorMenuTable) { a, _ in a }
     .merging(tabAddMenuTable) { a, _ in a }
-    .merging(browserTable) { a, _ in a }
     .merging(diffTable) { a, _ in a }
+    .merging(harnessTable) { a, _ in a }
+    .merging(harnessInteractionTable) { a, _ in a }
+    .merging(harnessSettingsTable) { a, _ in a }
+    .merging(harnessAdaptersTable) { a, _ in a }
+    .merging(harnessAdapterErrorsTable) { a, _ in a }
+    .merging(harnessFallbackRecoveryTable) { a, _ in a }
+    .merging(harnessExtensionsTable) { a, _ in a }
+    .merging(homeTable) { a, _ in a }
 
   private static let baseTable: [L10nKey: (ja: String, en: String)] = [
-    // MARK: Menu
     .menuServices: ("サービス", "Services"),
     .menuHide: ("%@を隠す", "Hide %@"),
     .menuHideOthers: ("ほかを隠す", "Hide Others"),
@@ -43,27 +38,23 @@ enum L10n {
     .menuPaste: ("ペースト", "Paste"),
     .menuSelectAll: ("すべてを選択", "Select All"),
 
-    // MARK: Quit confirm
     .quitConfirmTitle: ("実行中のプロセスがあります", "A process is still running"),
     .quitConfirmMessage: ("終了するとプロセスは中断されます。", "Quitting will interrupt the process."),
     .quitConfirmQuit: ("終了", "Quit"),
     .quitConfirmCancel: ("キャンセル", "Cancel"),
 
-    // MARK: Language select
     .languageSelectTitle: ("言語を選択", "Choose Language"),
     .languageSelectHint: ("↑↓ 選択   ↵ 決定", "↑↓ Select   ↵ Confirm"),
     .settingsLanguageLabel: ("言語", "Language"),
     .settingsLanguageBreadcrumb: ("‹ 言語", "‹ Language"),
     .settingsSubHintApply: ("↵ 設定   ←/esc 戻る", "↵ Set   ←/esc Back"),
 
-    // MARK: Common
     .commonLoading: ("読み込み中…", "Loading…"),
     .commonCancel: ("キャンセル", "Cancel"),
 
-    // MARK: Git
     .gitTimedOut: ("git から応答が無いため中断しました", "Stopped: no response from git"),
+    .gitHookFailed: ("%@ フックが終了コード %d で失敗しました", "The %@ hook failed with exit code %d"),
 
-    // MARK: Relative date
     .relativeJustNow: ("たった今", "just now"),
     .relativeAgo: ("%@前", "%@ ago"),
     .elapsedMinutes: ("%lld分", "%lldm"),
@@ -73,7 +64,6 @@ enum L10n {
     .durationMinutes: ("%lld 分 %lld 秒", "%lldm %llds"),
     .durationHours: ("%lld 時間 %lld 分", "%lldh %lldm"),
 
-    // MARK: Agent（共有）
     .agentNotFoundCLI: (
       "エージェント CLI が見つかりません（claude / codex / agy）",
       "No agent CLI found (claude / codex / agy)"
@@ -84,7 +74,6 @@ enum L10n {
     .agentStateIdle: ("アイドル", "Idle"),
     .agentStateDormant: ("休眠", "Dormant"),
 
-    // MARK: Onboarding
     .onboardingBegin: ("始める", "Get started"),
     .onboardingDetecting: ("CLI を検出中…", "Detecting CLIs…"),
     .onboardingIntro: (
@@ -102,7 +91,6 @@ enum L10n {
     .onboardingStatusFailed: ("失敗", "Failed"),
     .onboardingStatusSkipped: ("スキップ", "Skipped"),
 
-    // MARK: Workspace 作成カード
     .wsCreateTitle: ("新規ワークスペース", "New workspace"),
     .wsCreateEscBack: ("esc 戻る", "esc Back"),
     .wsFieldPath: ("パス", "Path"),
@@ -127,7 +115,6 @@ enum L10n {
     .wsLinkedFollowing: ("⌁ %@に追従中", "⌁ following %@"),
     .wsUnlinkRelink: ("リンク解除中 — 再リンク", "Unlinked — relink"),
 
-    // MARK: Workspace パレット
     .wsPalettePlaceholder: ("workspace を切替", "Switch workspace"),
     .wsPaletteHintList: (
       "↵ 切替/作成   → 詳細   esc 閉じる", "↵ Switch/Create   → Details   esc Close"
@@ -145,23 +132,21 @@ enum L10n {
     .wsActionSetDir: ("ディレクトリ", "Directory"),
     .wsActionClose: ("削除", "Delete"),
 
-    // MARK: Search バー
     .searchPlaceholder: ("検索", "Search"),
     .searchNoMatch: ("一致なし", "No matches"),
     .searchMatchesOne: ("%lld 件", "%lld match"),
     .searchMatchesOther: ("%lld 件", "%lld matches"),
 
-    // MARK: Editor 起動・タブ改名
     .editorNotFoundTitle: ("エディタが見つかりません", "No editor found"),
     .editorNotFoundMessage: (
       "VS Code・Cursor・Windsurf・Zed・Sublime のいずれかを PATH に追加するか、$VISUAL／$EDITOR に GUI エディタを設定してください。",
       "Add one of VS Code, Cursor, Windsurf, Zed, or Sublime to your PATH, or set a GUI editor in $VISUAL/$EDITOR."
     ),
 
-    // MARK: Editor 面（空・使えないときの表示）
     .editorEmptyLead: ("ファイルを開いて編集を開始", "Open a file to start editing"),
     .editorEmptySearchProject: ("プロジェクト全体を検索", "Search the whole project"),
     .editorEmptyBackToTerminal: ("ターミナルへ戻る", "Back to terminal"),
+    .editorEmptyBackToHarness: ("ハーネスへ戻る", "Back to harness"),
     .editorUnavailable: ("表示できません", "Unavailable"),
     .editorScmUnavailableTitle: ("変更を表示できません", "Can’t Show Changes"),
     .editorScmNoChanges: ("変更なし", "No Changes"),
@@ -172,16 +157,15 @@ enum L10n {
     ),
     .editorPrUnavailableTitle: ("プルリクエストを表示できません", "Can’t Show the Pull Request"),
 
-    // MARK: Editor 面（骨: 上のバー）
     .editorScreenChanges: ("Changes", "Changes"),
     .editorScreenPullRequest: ("PR", "PR"),
     .editorScreenFiles: ("Files", "Files"),
     .editorBarHideSidebar: ("サイドバーを閉じる", "Hide Sidebar"),
     .editorBarShowSidebar: ("サイドバーを開く", "Show Sidebar"),
     .editorBarShowTerminal: ("端末を表示", "Show Terminal"),
+    .editorBarShowHarness: ("ハーネスを表示", "Show Harness"),
     .editorFindPlaceholder: ("ファイル内を検索", "Find in File"),
 
-    // MARK: Editor 面（プロジェクト検索）
     .editorSearchTitle: ("検索", "Search"),
     .editorSearchPlaceholder: ("検索", "Search"),
     .editorSearchMatchCase: ("大文字と小文字を区別 (⌥⌘C)", "Match Case (⌥⌘C)"),
@@ -189,7 +173,6 @@ enum L10n {
     .editorSearchRegex: ("正規表現を使用 (⌥⌘R)", "Use Regular Expression (⌥⌘R)"),
     .editorSearchBackToTree: ("ツリーに戻る", "Back to Tree"),
     .editorSearchStop: ("止める", "Stop"),
-    // 件数の文: %1$@ はファイル数の句、%2$@ は結果数の句（日英で語順が違う）。
     .editorSearchSummary: ("%1$@内に %2$@", "%2$@ in %1$@"),
     .editorSearchFilesOne: ("%lld ファイル", "%lld file"),
     .editorSearchFilesOther: ("%lld ファイル", "%lld files"),
@@ -206,7 +189,6 @@ enum L10n {
     .editorSearchInvalidRegex: ("正規表現が正しくありません。", "Invalid regular expression."),
     .editorSearchCouldNotStart: ("検索を始められませんでした。", "Could not start the search."),
 
-    // MARK: Editor 面（未保存の確認・外部変更の上書き）
     .editorUnsavedTitle: ("未保存の変更があります", "You have unsaved changes"),
     .editorUnsavedMessageOne: (
       "%lld 件の文書に未保存の変更があります。保存しますか？",
@@ -226,8 +208,9 @@ enum L10n {
     .editorOverwriteConfirm: ("上書き", "Overwrite"),
     .editorOmittedCharacters: ("ほか %@字", "%@ more"),
 
-    // MARK: Link（OSC 8）
     .linkConfirmTitle: ("端末出力のリンクを開きますか？", "Open Link from Terminal Output?"),
+    .linkConfirmTitleEditor: ("エディターのリンクを開きますか？", "Open Link from Editor?"),
+    .linkConfirmTitleHarness: ("ハーネスのリンクを開きますか？", "Open Link from Harness?"),
     .linkConfirmMessage: (
       "このリンクは「%@」で開かれます。宛先に心当たりがあり、信頼できる場合だけ開いてください。",
       "This link will open in “%@”. Open it only if you recognize and trust the destination."
@@ -236,10 +219,27 @@ enum L10n {
       "このリンクは既定のアプリで開かれます。宛先に心当たりがあり、信頼できる場合だけ開いてください。",
       "This link will open in the default application. Open it only if you recognize and trust the destination."
     ),
+    .linkConfirmMessageExternalGitRepo: (
+      "現在の作業ツリー外の git リポジトリに含まれるファイルです。Orbe で開くと、そのリポジトリの設定で git が実行されます。",
+      "This file belongs to a git repository outside the current worktree. "
+        + "Opening it in Orbe runs git with that repository’s configuration."
+    ),
+    .linkConfirmMessageOutside: (
+      "会話の作業場所の外にある項目です。「%@」で開かれます。宛先に心当たりがあり、信頼できる場合だけ開いてください。",
+      "This item is outside the conversation’s working location. It will open in “%@”. "
+        + "Open it only if you recognize and trust the destination."
+    ),
+    .linkConfirmMessageOutsideDefaultApp: (
+      "会話の作業場所の外にある項目です。既定のアプリで開かれます。宛先に心当たりがあり、信頼できる場合だけ開いてください。",
+      "This item is outside the conversation’s working location. "
+        + "It will open in the default application. "
+        + "Open it only if you recognize and trust the destination."
+    ),
     .linkConfirmOpen: ("開く", "Open Link"),
+    .linkOpen: ("リンクを開く", "Open Link"),
+    .linkCopy: ("リンクをコピー", "Copy Link"),
     .linkBlockedTitle: ("Orbe はこのリンクを開きませんでした", "Orbe Blocked This Link"),
     .linkBlockedOK: ("OK", "OK"),
-    .linkBlockedCopy: ("リンクをコピー", "Copy Link"),
     .linkBlockedMalformed: (
       "対象が Orbe の開ける形のリンクではありません（scheme や宛先が無い、ファイルに query や fragment が付いている等）。",
       "The target is not a link Orbe can open (no scheme, no recipient, or a file link with a query or fragment)."
@@ -264,14 +264,11 @@ enum L10n {
       "The local target is an application, an executable, or a file that forwards to another location."
     ),
 
-    // MARK: Tab context menu
     .tabMenuResetAgentState: ("エージェント状態をリセット", "Reset Agent State"),
 
-    // MARK: Agent palette
     .agentPaletteSetDefault: ("デフォルトに設定", "Set as default"),
     .agentPaletteHintList: ("↵ 起動   → 詳細   esc 閉じる", "↵ Launch   → Details   esc Close"),
 
-    // MARK: Update
     .menuCheckForUpdates: ("更新を確認…", "Check for Updates…"),
     .settingsUpdateLabel: ("アップデート", "Updates"),
     .settingsUpdateBreadcrumb: ("‹ アップデート", "‹ Updates"),
@@ -316,13 +313,11 @@ enum L10n {
     .updateCheckNow: ("今すぐ確認", "Check Now"),
   ]
 
-  /// 型付きキーを指定言語の文言へ引く。網羅はテストで保証（欠落は開発時にクラッシュで気づく）。
   static func string(_ key: L10nKey, _ language: Language) -> String {
     let entry = table[key]!
     return language == .ja ? entry.ja : entry.en
   }
 
-  /// 位置引数付きテンプレートを指定言語で埋める。
   static func format(_ key: L10nKey, _ language: Language, _ args: CVarArg...) -> String {
     String(format: string(key, language), arguments: args)
   }

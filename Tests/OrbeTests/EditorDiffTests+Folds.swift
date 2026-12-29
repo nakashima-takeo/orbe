@@ -6,20 +6,15 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// diff の面の畳みの帯——diff が面に載せる帯の見え方と、帯を押したときに開く区間。壊れると、並列の右の面に字が出る・
-/// 帯を押しても開かない・別の区間が開く。
 extension EditorDiffTests {
-  /// 字とアイコンを出す帯（テストの言語）。
   static let labeledBand = DiffFoldBand.labeled(language)
 
-  /// 見せ方の構成 `presentation` に、面の帯 `band` を添えたもの（diff が面に載せる見え方）。
   static func banded(_ presentation: SurfacePresentation, _ band: FoldBand) -> SurfacePresentation {
     var presentation = presentation
     presentation.foldBand = band
     return presentation
   }
 
-  /// 帯を押すと、その帯の畳みの区間だけが開き、ほかの畳みは畳んだまま。
   func testPressingABandOpensOnlyItsFold() throws {
     var lines = (0..<200).map { "line \($0)" }
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
@@ -40,8 +35,6 @@ extension EditorDiffTests {
     XCTAssertTrue(shows(surface, line: 104))
   }
 
-  /// 畳んだ行に在るキャレットのまま打つと（Files で置いたキャレットのまま diff で打つ）、その畳みだけが開き、打った行が
-  /// 見える。
   func testTypingWithTheCaretInAFoldOpensItAndShowsTheCaret() throws {
     var lines = (0..<200).map { "line \($0)" }
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")

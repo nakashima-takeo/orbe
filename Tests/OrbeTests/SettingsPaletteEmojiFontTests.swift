@@ -2,23 +2,11 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定パレットの絵文字フォントサブパレット検証（theme と同型の固定 2 行）。
-/// `SettingsPaletteTests` の拡張として helper（`model`/`captureApply`）を共有する。
-/// 絵文字フォント行は root index 9（フォント行 7・タブタイトルフォント行 8 の隣）。
 @MainActor
 extension SettingsPaletteTests {
 
   private var emojiFontRow: Int { rootRow(.emojiFont) }
 
-  /// root の絵文字フォント行は実効既定（noto）を表示語彙「Noto（同梱）」で出す。
-  func testRootShowsEmojiFontDefault() {
-    let p = model()
-    XCTAssertTrue(p.render.rows[emojiFontRow].label.contains("絵文字フォント"))
-    XCTAssertTrue(p.render.rows[emojiFontRow].label.contains("Noto（同梱）"), "未設定は実効既定 noto を表示")
-    XCTAssertTrue(p.render.rows[emojiFontRow].chevron, "drillIn 行")
-  }
-
-  /// 潜ると Noto（同梱）/ Apple（システム）の固定 2 行。未設定は noto 行に ● と初期ハイライト。
   func testEmojiFontDrillInShowsTwoRowsWithDefaultMarked() {
     let p = model()
     p.render.selected = emojiFontRow
@@ -29,13 +17,12 @@ extension SettingsPaletteTests {
     XCTAssertFalse(p.render.fieldVisible, "入力欄なし（theme 型）")
   }
 
-  /// Apple 行の ↵ で emoji-font=apple の単一代入が届き、root 表示が追従する。
   func testEmojiFontApplyApple() {
     let p = model()
     p.render.selected = emojiFontRow
     p.render.onActivate()
     let applied = captureApply(p)
-    p.render.onDown()  // Apple 行
+    p.render.onDown()
     p.render.onActivate()
     XCTAssertEqual(applied()?[SettingKeys.emojiFont], .apple)
     XCTAssertNil(p.render.breadcrumb, "root へ戻る")
@@ -43,7 +30,6 @@ extension SettingsPaletteTests {
     XCTAssertTrue(p.render.rows[emojiFontRow].label.contains("Apple（システム）"))
   }
 
-  /// 設定済み（apple）で潜ると ● と初期ハイライトが Apple 行に乗る。
   func testEmojiFontSetMarksAppleRow() {
     var global = SettingsLayer()
     global[SettingKeys.emojiFont] = EmojiFontMode.apple

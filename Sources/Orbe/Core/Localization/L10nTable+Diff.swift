@@ -1,6 +1,5 @@
 import Foundation
 
-/// エディター面の diff（表示できない理由・畳んだ未変更行の帯）の文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
   static let diffTable: [L10nKey: (ja: String, en: String)] = [
     .editorDiffNotText: (
@@ -31,7 +30,30 @@ extension L10n {
       "このパスは HEAD にも index にもないため、差分を表示できません",
       "Can't show the diff: the path is neither in HEAD nor in the index"
     ),
+    .editorDiffNowhereAllChanges: (
+      "このパスは HEAD・index・作業ツリーのいずれにもないため、差分を表示できません",
+      "Can't show the diff: the path is not in HEAD, the index, or the working tree"
+    ),
+    .editorDiffNowhereCommit: (
+      "このパスはこのコミットにも親コミットにもないため、差分を表示できません",
+      "Can't show the diff: the path is neither in this commit nor in its parent"
+    ),
     .editorDiffFoldOne: ("未変更の %lld 行を表示", "Show %lld unchanged line"),
     .editorDiffFoldOther: ("未変更の %lld 行を表示", "Show %lld unchanged lines"),
+    .editorDiffStepStagedRange: ("HEAD → index", "HEAD → index"),
+    .editorDiffStepUnstaged: ("未ステージ", "Unstaged"),
+    .editorDiffStepUnstagedRange: ("index → 作業ツリー", "index → working tree"),
+    .editorDiffStepReadOnly: ("読み取り専用", "Read-only"),
+    .editorDiffStepEditableSide: ("右で編集可", "Editable on right"),
+    .editorDiffStepEditableInline: ("編集可", "Editable"),
+    .editorDiffSelectionBannerOne: ("行を選択中（%lld 行）", "%lld line selected"),
+    .editorDiffSelectionBannerOther: ("行を選択中（%lld 行）", "%lld lines selected"),
+    .editorDiffStageSelectedOne: ("選択した %lld 行をステージ", "Stage %lld selected line"),
+    .editorDiffStageSelectedOther: ("選択した %lld 行をステージ", "Stage %lld selected lines"),
+    .editorDiffUnstageSelectedOne: ("選択した %lld 行をステージ解除", "Unstage %lld selected line"),
+    .editorDiffUnstageSelectedOther: ("選択した %lld 行をステージ解除", "Unstage %lld selected lines"),
+    .editorDiffDiscardSelectedOne: ("選択した %lld 行を破棄", "Discard %lld selected line"),
+    .editorDiffDiscardSelectedOther: ("選択した %lld 行を破棄", "Discard %lld selected lines"),
+    .editorDiffClearSelection: ("選択を解除", "Clear selection"),
   ]
 }

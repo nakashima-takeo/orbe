@@ -1,8 +1,6 @@
 import Foundation
 import OrbeEditorCore
 
-/// 編集の束——1 回の操作が本文に当てる置換の列。重ならない昇順で、どの範囲も束の前の本文の座標（VS Code の編集の適用と
-/// 同じ）。コマンドが返し、面の編集係が 1 回の知らせで文書へ渡す単位で、undo の要素の中身でもある。
 struct EditBatch: Equatable, Sendable {
   let edits: [TextEdit]
 
@@ -14,7 +12,6 @@ struct EditBatch: Equatable, Sendable {
 
   var isEmpty: Bool { edits.isEmpty }
 
-  /// 各編集の置き換わった区間（束の後の本文の座標）。
   var newRanges: [NSRange] {
     var delta = 0
     return edits.map { edit in
@@ -23,14 +20,12 @@ struct EditBatch: Equatable, Sendable {
     }
   }
 
-  /// 束の前の本文 `text` に当てた本文。
   func applied(to text: TextRope) -> TextRope {
     var result = text
     for edit in edits.reversed() { result.replace(edit.range, with: edit.replacement) }
     return result
   }
 
-  /// 逆向きの束——束の後の本文に当てると、束の前の本文 `text` に戻る。
   func inverse(of text: TextRope) -> EditBatch {
     EditBatch(
       zip(edits, newRanges).map { edit, range in
@@ -38,18 +33,14 @@ struct EditBatch: Equatable, Sendable {
       })
   }
 
-  /// 束の前の位置を束の後へ写す。置き換わった区間の中は置換の終わり。区間の始まりは動かない（→ `EditSweep.map`）。
   func map(_ offset: Int) -> Int {
     map([offset])[0]
   }
 
-  /// 束の前の位置の列を束の後へ写す（並びは問わない。1 回の掃引）。
   func map(_ offsets: [Int]) -> [Int] {
     EditSweep(edits).map(offsets)
   }
 
-  /// 位置を束の後へ写す写し——その位置以前で終わる置き換え（位置にある挿入を含む）の増減を足し、置き換えた区間の中なら
-  /// 置換の終わり。NSTextView が範囲を指した置き換えの後に選択を写す向き（`map` は位置にある挿入の前に残す）。
   var shiftingPast: (Int) -> Int {
     let edits = edits
     let ends = edits.map { NSMaxRange($0.range) }
@@ -69,11 +60,6 @@ struct EditBatch: Equatable, Sendable {
     }
   }
 
-  /// この束の後に `next` を当てたのと同じ、1 つの束。`result` は両方を当てた後の本文。
-  ///
-  /// 2 つの束の変えた区間（この束の置換後の区間と `next` の範囲、どちらも中間の本文の座標）を、重なる・接するものごとに
-  /// まとめ、まとめた区間ごとに「最初の本文での範囲 → 最後の本文での中身」の置換を 1 つ作る。打鍵のまとまりの undo を
-  /// 1 つの束で知らせるため（束の数だけ配らない）。まとめた区間は昇順なので、区間の端の写しはどれも 1 回の掃引。
   func then(_ next: EditBatch, result: TextRope) -> EditBatch {
     guard !isEmpty else { return next }
     guard !next.isEmpty else { return self }
@@ -97,7 +83,6 @@ struct EditBatch: Equatable, Sendable {
     return EditBatch(composed)
   }
 
-  /// 2 つの昇順の区間の列を合わせ、重なる・接する区間をまとめた昇順の列。
   private static func merge(_ a: [NSRange], _ b: [NSRange]) -> [NSRange] {
     var merged: [NSRange] = []
     merged.reserveCapacity(a.count + b.count)
@@ -121,8 +106,6 @@ struct EditBatch: Equatable, Sendable {
     return merged
   }
 
-  /// まとめた区間の端（束の後の本文の位置。昇順に問う）を束の前へ戻す。始まりが置換後の区間の始まりなら置換の範囲の始まり、
-  /// 終わりが置換後の区間の終わりなら置換の範囲の終わり、それ以外は前にある編集の増減を戻す。
   private struct BackSweep {
     let edits: [TextEdit]
     let newRanges: [NSRange]
@@ -159,8 +142,6 @@ struct EditBatch: Equatable, Sendable {
     }
   }
 
-  /// まとめた区間の端（`edits` の前の本文の位置。昇順に問う）を `edits` の後へ写す。始まりは区間に入る編集をまだ当てず、
-  /// 終わりは区間に入る編集も当てる。
   private struct ThroughSweep {
     let edits: [TextEdit]
     private var startIndex = 0

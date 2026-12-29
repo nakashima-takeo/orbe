@@ -3,9 +3,6 @@ import XCTest
 @testable import Orbe
 
 extension RootFilesWritesTests {
-  /// 追跡中のパスの場所を塞いでいる未追跡のもの——同じ名前のディレクトリ・入れ子のリポジトリ（コミットの有無に依らず）・
-  /// ファイルに置き換えた親の階層——は、破棄で戻す前にゴミ箱へ移す（git の restore は黙って消す）。塞いでいる親の行も
-  /// 一緒に破棄すると（すべて破棄）、戻したディレクトリを未追跡の行としてゴミ箱へ移し直さない。
   func testDiscardMovesWhatBlocksATrackedPathToTheTrashBeforeRestoring() throws {
     for path in ["p.txt", "q.txt", "r.txt", "d/x"] { try repo.write(path, "\(path)\n") }
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
@@ -31,7 +28,7 @@ extension RootFilesWritesTests {
       XCTAssertEqual(
         try String(contentsOfFile: repo.root + "/" + path, encoding: .utf8), "\(path)\n", path)
     }
-    let trash = try XCTUnwrap(GitRepo.trashDirectoryOverride)
+    let trash = try XCTUnwrap(Trash.directoryOverride)
     let trashed = { (path: String) in
       try String(contentsOf: trash.appendingPathComponent(path), encoding: .utf8)
     }
@@ -42,8 +39,6 @@ extension RootFilesWritesTests {
     XCTAssertEqual(try trashed("d"), "a file where the directory was\n")
   }
 
-  /// 大文字小文字を区別しないボリューム（macOS の既定）で、消した追跡中のディレクトリ `D` の場所に小文字のファイル `d` を
-  /// 置き、その両方を破棄すると、`d` をゴミ箱へ移して `D/x` を戻す——戻した `D/` を、名前の当たる `d` として移し直さない。
   func testDiscardRestoresADirectoryNamedLikeAnUntrackedFileUpToCase() throws {
     try repo.write("D/x", "tracked\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
@@ -60,14 +55,12 @@ extension RootFilesWritesTests {
     }
     XCTAssertNil(discarded.failure)
     XCTAssertEqual(try String(contentsOfFile: repo.root + "/D/x", encoding: .utf8), "tracked\n")
-    let trash = try XCTUnwrap(GitRepo.trashDirectoryOverride)
+    let trash = try XCTUnwrap(Trash.directoryOverride)
     XCTAssertEqual(
       try String(contentsOf: trash.appendingPathComponent("d"), encoding: .utf8),
       "a file where the directory was\n")
   }
 
-  /// 同じ場面で `d` が intent-to-add（`git add -N`）でも、`d` を index から外してゴミ箱へ移し、`D/x` を戻す——戻した `D/` を
-  /// 移し直さない。
   func testDiscardRestoresADirectoryNamedLikeAnIntentToAddFileUpToCase() throws {
     try repo.write("D/x", "tracked\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
@@ -87,7 +80,7 @@ extension RootFilesWritesTests {
     XCTAssertEqual(try String(contentsOfFile: repo.root + "/D/x", encoding: .utf8), "tracked\n")
     XCTAssertFalse(
       repo.git(["ls-files"]).stdoutText.split(separator: "\n").contains("d"), "d は index から外れる")
-    let trash = try XCTUnwrap(GitRepo.trashDirectoryOverride)
+    let trash = try XCTUnwrap(Trash.directoryOverride)
     XCTAssertEqual(
       try String(contentsOf: trash.appendingPathComponent("d"), encoding: .utf8),
       "a file where the directory was\n")

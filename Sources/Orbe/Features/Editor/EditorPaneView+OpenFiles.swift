@@ -1,39 +1,53 @@
 import AppKit
 import OrbeEditorCore
 
-/// 上のバーの今の項目と、Files の一覧の中身。今の項目の写しと一覧の行は、同じ材料（開いている文書・仮の文書か・未保存・
-/// ディスクが変わった・状態の字）から、ここで作る——ボタンと行で印を別々に導かない。
 extension EditorPaneView {
-  /// 今の項目を写し直す（値が変わらなければ書かない）。器が開いていれば、器に載せる側の中身を引き直させる。今の項目が
-  /// 無くなったか種類が替わったら、器を閉じる。セッションが変わったとき・根が替わったとき（親のパスは根からの相対）・左の列の
-  /// 開閉が変わったとき・一覧の持ち主（ソース管理の 2 区分・PR ごとの状態）が変わったときに呼ぶ。
   func refreshCurrentItem() {
     let next = currentItemValue
+    let canOpen = next.map(canOpenList) ?? false
     if shell.currentItem != next { shell.currentItem = next }
+    if shell.canOpenItemList != canOpen { shell.canOpenItemList = canOpen }
     guard itemList.isOpen else { return }
-    guard let owner = next.map(listOwner), itemList.owner === owner else {
+    guard canOpen, let owner = next.map(listOwner), itemList.owner === owner else {
       return itemList.close(.itemGone)
     }
     itemList.contentDidChange()
   }
 
-  /// 今の項目の種類の一覧を載せる側。
-  private func listOwner(_ item: EditorShellModel.CurrentItem) -> EditorItemListOwner {
+  private func canOpenList(_ item: EditorShellModel.CurrentItem) -> Bool {
     switch item {
-    case .file: openFilesList
-    case .diff, .overview: changedFilesList
+    case .file: true
+    case .diff(let subject):
+      switch subject.key.kind {
+      case .pullRequest: true
+      case .workingTree, .staged, .allChanges: !scm.changes.all.isEmpty
+      case .commit(let commit):
+        commit.origin.screen == .pullRequest || commitDetails.hasFiles(oid: commit.oid)
+      }
+    case .list(let id):
+      switch id {
+      case .pullRequestOverview: true
+      case .allChanges, .section: !scm.changes.all.isEmpty
+      case .commit(let oid, let origin):
+        origin.screen == .pullRequest || commitDetails.hasFiles(oid: oid)
+      }
     }
   }
 
-  /// 今の項目——画面が Files で、今の文書があるとき、そのファイル。画面が Changes か PR で、左の列を閉じていて、本体が
-  /// 個別の差分のとき、その差分。画面が PR で、左の列を閉じていて、本体が概要で、PR の中身が読めているとき、概要。
+  private func listOwner(_ item: EditorShellModel.CurrentItem) -> EditorItemListOwner {
+    switch item {
+    case .file: openFilesList
+    case .diff, .list: changedFilesList
+    }
+  }
+
   private var currentItemValue: EditorShellModel.CurrentItem? {
     guard let session = group?.editor else { return nil }
     guard session.screen == .files else {
       guard !sidebar.isOpen else { return nil }
       if let subject = headerSubject { return .diff(subject) }
-      guard case .overview = body, pullRequest.state?.content != nil else { return nil }
-      return .overview
+      if let list = shownDiffList { return .list(list) }
+      return nil
     }
     guard let document = session.activeDocument else { return nil }
     let isPreview = session.previewURL == document.url
@@ -42,11 +56,20 @@ extension EditorPaneView {
       EditorShellModel.CurrentFile(
         directory: parent.isEmpty ? "" : parent + "/",
         name: document.url.lastPathComponent, isPreview: isPreview,
-        mark: EditorItemListRow.Mark(document),
+        mark: EditorItemListRow.Mark(document), action: fileAction(of: document, in: session),
         showsKeepOpenKey: isPreview && showsSearchPanel && projectSearch.focusedArea == .results))
   }
 
-  /// 検索結果の列のフォーカスの出入りを観測して、今の項目（キーの札 ↵ を出すか）を写し直す。
+  private func fileAction(
+    of document: EditorDocument, in session: EditorSession
+  ) -> EditorShellModel.FileAction? {
+    if let form = session.form(of: document.url) {
+      return .show(form == .code ? .rendered : .code)
+    }
+    guard ["html", "htm"].contains(document.url.pathExtension.lowercased()) else { return nil }
+    return .openInBrowser(saves: document.isDirty)
+  }
+
   func observeSearchFocus() {
     withObservationTracking {
       _ = projectSearch.focusedArea
@@ -58,8 +81,6 @@ extension EditorPaneView {
     }
   }
 
-  /// ツリーの開いている印の写しを作り直す（値が変わったときだけ書く）。開いている文書（仮の文書を含む）の、根からの相対パス
-  /// → 閉じられる行の印。根の外の文書は入れない。セッションが変わったとき・根が替わったときに呼ぶ。
   func refreshOpenMarks() {
     var marks: [String: EditorItemListRow.Mark] = [:]
     for document in group?.editor.documents ?? [] {
@@ -68,24 +89,38 @@ extension EditorPaneView {
     tree.setOpenMarks(marks)
   }
 
-  /// 今の仮の文書を普通の文書にする（上のバーの「開いたままにする」。フォーカスは動かさない）。
   func keepCurrentOpen() {
     guard let session = group?.editor, let url = session.activeURL else { return }
     session.pin(url)
   }
 
-  /// 今の項目のボタンを押す（⌘P も同じ）。開いていれば閉じ、閉じていれば今の項目の種類の一覧で開く。今の項目が無ければ
-  /// 何もしない。
+  func performFileAction(_ action: EditorShellModel.FileAction) {
+    guard let session = group?.editor, let document = session.activeDocument else { return }
+    switch action {
+    case .show(let form): session.setForm(form, of: document.url)
+    case .openInBrowser: openInBrowser(document)
+    }
+  }
+
+  private func openInBrowser(_ document: EditorDocument) {
+    document.surface.commitMarkedText()
+    guard document.isDirty else { return Self.openInBrowser(document.url) }
+    saveEdited { Self.openInBrowser($0.url) }
+  }
+
+  private static func openInBrowser(_ url: URL) {
+    DefaultBrowser.open(url) { error in
+      SystemBeep.ring()
+      NSLog("%@", "[editor] open in browser failed: \(error)")
+    }
+  }
+
   func toggleItemList() {
     if itemList.isOpen { return itemList.close(.toggle) }
-    guard let item = shell.currentItem else { return }
+    guard let item = shell.currentItem, shell.canOpenItemList else { return }
     itemList.open(listOwner(item))
   }
 
-  // MARK: - Files の一覧の中身
-
-  /// 一覧: 見出しの行（「開いているファイル N」と ⌘P）と、開いている文書の行（最近使った順）。1 行目の文書に「現在」の
-  /// 札。開いたときに選ぶ行は 2 番目の文書（1 つだけなら 1 番目）。
   func openFilesContent() -> EditorItemListContent {
     let language = localization.language
     let documents = group?.editor.documents ?? []
@@ -105,8 +140,6 @@ extension EditorPaneView {
       ])
   }
 
-  /// 文書 `url` の詳細: 先頭にその文書のファイルの行（選べない）、続けて「開いたままにする」（仮の文書だけ）と「ファイルを
-  /// 閉じる」。開いたときに選ぶ行は最初の操作の行。文書が列に無ければ nil。
   func openFileDetail(_ url: URL) -> EditorItemListContent? {
     guard let session = group?.editor, let document = session.document(at: url) else { return nil }
     let language = localization.language
@@ -131,7 +164,6 @@ extension EditorPaneView {
     EditorItemListHint(key: key, label: L10n.string(label, localization.language))
   }
 
-  /// 文書の行の値。`closable` なら右の印は × か丸（詳細の先頭の行は印を出さない）。
   private func fileRow(
     _ document: EditorDocument, isCurrent: Bool, closable: Bool
   ) -> EditorItemListRow.File {
@@ -158,7 +190,6 @@ extension EditorPaneView {
     }
   }
 
-  /// 実体 `url` の親のディレクトリ——根の下なら根からの相対（根の直下は空）、根の外なら `~` で縮めた絶対。
   private func directory(of url: URL) -> String {
     let root = URL(fileURLWithPath: tree.root).resolvingSymlinksInPath().path
     let parent = url.deletingLastPathComponent().path

@@ -2,36 +2,19 @@ import XCTest
 
 @testable import Orbe
 
-/// 並び替え——タブはセグメントの中だけ（`moveTab`）、セグメントは連ごと境界へ（`moveSegment`）。
-/// 連の中の移動そのもの（方向・no-op・範囲外）は `SessionStoreMoveTabTests` が持つ。
 extension SessionStoreTabGroupTests {
 
-  // MARK: - moveTab（セグメント内に閉じる）
-
-  /// 別セグメントへの挿入先は拒否され、配列は変わらない（不変条件を並び替えで破らせない）。
   func testMoveTabRejectsDestinationOutsideItsSegment() {
-    let store = makeStore(["a", "a", "b", "b"])
+    let store = makeStore(["a", "a", "b", "b", "job:b", "job:b"])
     let before = store.current.tabs
 
     XCTAssertFalse(store.moveTab(from: 0, to: 4), "a を b の連の後ろへ → false")
     XCTAssertFalse(store.moveTab(from: 3, to: 1), "b を a の連の中へ → false")
+    XCTAssertFalse(store.moveTab(from: 3, to: 5), "b を同 worktree のジョブ側へ → false")
+    XCTAssertFalse(store.moveTab(from: 4, to: 3), "job:b を同 worktree の通常側へ → false")
     XCTAssertTrue(store.current.tabs.elementsEqual(before, by: ===), "配列は不変")
   }
 
-  /// 自セグメントの中（右端への挿入 = upperBound を含む）は受理される。
-  func testMoveTabAcceptsDestinationsWithinItsSegment() {
-    let store = makeStore(["b", "a", "a", "a", "c"])
-    let t = store.current.tabs
-
-    XCTAssertTrue(store.moveTab(from: 1, to: 4), "連 1..<4 の右端（upperBound）への挿入")
-    XCTAssertTrue(
-      store.current.tabs.elementsEqual([t[0], t[2], t[3], t[1], t[4]], by: ===),
-      "連の中で末尾へ回る")
-  }
-
-  // MARK: - moveSegment（連ごと境界へ）
-
-  /// 連を丸ごと後ろの境界へ動かす。中の順序は保たれ、active は同じタブを指す。
   func testMoveSegmentForwardKeepsInnerOrderAndActiveTab() {
     let store = makeStore(["a", "a", "b", "c", "c"], active: 1)
     let t = store.current.tabs
@@ -44,7 +27,6 @@ extension SessionStoreTabGroupTests {
     XCTAssertEqual(store.current.selectedTabIndex, 2)
   }
 
-  /// 連を前の境界（先頭）へ動かす。掴んだのが連の中央のタブでも連全体が動く。
   func testMoveSegmentBackwardMovesWholeRun() {
     let store = makeStore(["a", "b", "b", "b"], active: 0)
     let t = store.current.tabs
@@ -55,7 +37,6 @@ extension SessionStoreTabGroupTests {
     XCTAssertTrue(activeTab(store.current) === t[0], "他の連の移動でも active は同じタブ")
   }
 
-  /// 末尾（to == count）もセグメント境界として受け付ける。
   func testMoveSegmentToEndIsABoundary() {
     let store = makeStore(["a", "a", "b"])
     let t = store.current.tabs
@@ -64,7 +45,25 @@ extension SessionStoreTabGroupTests {
     XCTAssertTrue(store.current.tabs.elementsEqual([t[2], t[0], t[1]], by: ===), "[b, a, a]")
   }
 
-  /// 連の中（境界でない挿入先）は拒否される——連を割る位置には落とせない。
+  func testMoveSegmentStaysOnItsOwnSide() {
+    let store = makeStore(["b", "a", "job:a", "job:c"])
+
+    for (from, to) in [(0, 3), (0, 4), (1, 3), (2, 1), (3, 0), (3, 1)] {
+      XCTAssertFalse(store.moveSegment(containing: from, to: to), "\(from) → \(to)")
+    }
+    XCTAssertTrue(store.moveSegment(containing: 0, to: 2))
+    XCTAssertTrue(store.moveSegment(containing: 3, to: 2))
+    XCTAssertEqual(keys(store.current), ["a", "b", "job:c", "job:a"])
+
+    let leftAdjacent = makeStore(["b", "a", "job:a", "job:c"])
+    XCTAssertTrue(leftAdjacent.moveSegment(containing: 1, to: 0))
+    XCTAssertEqual(keys(leftAdjacent.current), ["a", "b", "job:a", "job:c"])
+
+    let rightAdjacent = makeStore(["b", "a", "job:a", "job:c"])
+    XCTAssertTrue(rightAdjacent.moveSegment(containing: 2, to: 4))
+    XCTAssertEqual(keys(rightAdjacent.current), ["b", "a", "job:c", "job:a"])
+  }
+
   func testMoveSegmentRejectsNonBoundaryDestination() {
     let store = makeStore(["a", "b", "b", "c"])
     let before = store.current.tabs
@@ -73,7 +72,6 @@ extension SessionStoreTabGroupTests {
     XCTAssertTrue(store.current.tabs.elementsEqual(before, by: ===), "配列は不変")
   }
 
-  /// 自連の両端（元の位置）は実移動なしで false。
   func testMoveSegmentToOwnBoundariesIsNoOp() {
     let store = makeStore(["a", "b", "b", "c"])
     let before = store.current.tabs
@@ -83,7 +81,6 @@ extension SessionStoreTabGroupTests {
     XCTAssertTrue(store.current.tabs.elementsEqual(before, by: ===), "配列は不変")
   }
 
-  /// 範囲外は false・配列不変。
   func testMoveSegmentRejectsOutOfRange() {
     let store = makeStore(["a", "b"])
     let before = store.current.tabs

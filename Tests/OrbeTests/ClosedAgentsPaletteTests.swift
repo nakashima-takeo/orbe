@@ -4,9 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ⇧⌘T パレットの状態機械。↵ が選んだ 1 件だけを復元すること、Esc が閉じること、開いたまま一覧が
-/// 差し替わるときの選択の錨を固定する。壊れると ↵ が選んだ覚えのない行を復元するか、1 件戻した瞬間に
-/// 選択が一覧の先頭へ跳ねる。
 @MainActor
 final class ClosedAgentsPaletteTests: OrbeTestCase {
   private let base = Date(timeIntervalSince1970: 1_800_000_000)
@@ -16,14 +13,14 @@ final class ClosedAgentsPaletteTests: OrbeTestCase {
     title: String? = nil
   ) -> ClosedAgentItem {
     ClosedAgentItem(
-      sessionId: id, command: "claude", cwd: "/repo/\(id)", rootPath: "/repo", title: title,
-      closedAt: base.addingTimeInterval(seconds), origin: origin)
+      kind: .terminal(sessionId: id, command: "claude"), cwd: "/repo/\(id)", rootPath: "/repo",
+      title: title, closedAt: base.addingTimeInterval(seconds), origin: origin)
   }
 
   private func model(_ items: [ClosedAgentItem]) -> (ClosedAgentsPaletteModel, () -> [String]) {
     let m = ClosedAgentsPaletteModel(localization: LocalizationStore(language: .ja))
     var restored: [String] = []
-    m.onRestore = { restored.append($0.sessionId) }
+    m.onRestore = { restored.append($0.anchorKey) }
     m.setItems(items)
     return (m, { restored })
   }
@@ -45,12 +42,12 @@ final class ClosedAgentsPaletteTests: OrbeTestCase {
 
     m.render.selected = 1
     m.activate()
-    XCTAssertEqual(restored(), ["b"], "↵ は選んだ 1 件だけ")
+    XCTAssertEqual(restored(), ["terminal:b"], "↵ は選んだ 1 件だけ")
   }
 
   func testSelectionFollowsTheSessionWhenNewerRowsArriveOrOthersLeave() {
     let (m, _) = model([item("b", at: 12), item("a", at: 10)])
-    m.render.selected = 1  // a
+    m.render.selected = 1
 
     m.setItems([item("z", at: 500), item("b", at: 12), item("a", at: 10)])
     XCTAssertEqual(m.render.selected, 2, "選択は index でなく sessionId に追随する")
@@ -68,5 +65,23 @@ final class ClosedAgentsPaletteTests: OrbeTestCase {
     m.onDismiss = { dismissed = true }
     m.render.onEscape()
     XCTAssertTrue(dismissed)
+  }
+
+  func testAnchorKeyAvoidsNamespaceCollisionBetweenTerminalAndHarnessWithSameUUID() {
+    let shared = UUID()
+    let termItem = ClosedAgentItem(
+      kind: .terminal(sessionId: shared.uuidString, command: "claude"), cwd: "/repo",
+      rootPath: "/repo", title: "端末", closedAt: base.addingTimeInterval(20), origin: .gesture)
+    let harnessItem = ClosedAgentItem(
+      kind: .harness(conversationId: shared, rootKind: .claude), cwd: "/repo",
+      rootPath: "/repo", title: "ハーネス会話", closedAt: base.addingTimeInterval(10), origin: .gesture)
+
+    let (m, restored) = model([termItem, harnessItem])
+    m.render.selected = 1
+    m.setItems([item("newer", at: 30), termItem, harnessItem])
+    XCTAssertEqual(m.render.selected, 2, "同一 UUID でも terminal 側へ吸い込まれず harness 側を追跡する")
+
+    m.activate()
+    XCTAssertEqual(restored(), ["harness:\(shared.uuidString)"])
   }
 }

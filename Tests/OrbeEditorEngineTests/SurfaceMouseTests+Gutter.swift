@@ -4,14 +4,9 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 行番号の列の操作の細部を VS Code の既定に照らす——押せば焦点が本文へ移り、⇧クリックは選択の動かない側の端
-/// （元の区間）から伸ばし、選んだ後は動く側の端を最小限に見せる。ポインタの形は列と本文で分かれる。壊れると、行番号を
-/// 押しても打鍵が本文に入らない、⇧クリックがキャレットの側から伸びて選んだ行や語が外れる、押した行の次の行頭が画面の外に
-/// 残る、行番号の上で I ビームが出る。
 extension SurfaceMouseTests {
   private var twenty: String { (0..<20).map { "line \($0) text" }.joined(separator: "\n") + "\n" }
 
-  /// 行 `row`（0 始まり）を改行まで。
   private func line(_ row: Int, _ opened: Opened) -> NSRange {
     let text = opened.document.text
     return NSRange(location: text.lineStart(row), length: text.lineEnd(row) - text.lineStart(row))
@@ -26,7 +21,6 @@ extension SurfaceMouseTests {
     try mouse(opened, .leftMouseUp, at: gutter(opened, row), flags: flags)
   }
 
-  /// 番号を押すとその行を改行まで選び、焦点は本文へ移る。最終行は本文の終わりまで。
   func testPressingANumberSelectsTheLineAndFocusesTheText() throws {
     let opened = try open(twenty)
     let window = host(opened)
@@ -41,8 +35,6 @@ extension SurfaceMouseTests {
     XCTAssertEqual(tail.surface.selectedRange, NSRange(location: 2, length: 1), "最終行は本文の終わりまで")
   }
 
-  /// ⇧クリックは選択の動かない側の端から押した行まで伸ばす——キャレットからなら押した行の終わりまで、列で選んだ直後なら
-  /// その行が起点、列で上へ伸ばした選択なら押した行が起点、本文で左へ伸ばした選択なら右端が起点。
   func testShiftPressingANumberExtendsFromTheFixedEnd() throws {
     let opened = try open(twenty)
     _ = host(opened)
@@ -77,7 +69,6 @@ extension SurfaceMouseTests {
       NSRange(location: end, length: NSMaxRange(line(5, opened)) - end), "本文で左へ伸ばした選択は右端が起点")
   }
 
-  /// 語を選んだ（ダブルクリック）後に上の行を ⇧クリックすると、語の終わりから伸ばす——語は選択に残る。
   func testShiftPressingANumberAfterAWordKeepsTheWord() throws {
     let opened = try open(twenty)
     _ = host(opened)
@@ -90,8 +81,6 @@ extension SurfaceMouseTests {
       opened.surface.selectedRange, NSRange(location: start, length: NSMaxRange(word) - start))
   }
 
-  /// 見えている最後の行の番号を押すと、動く側の端（次の行頭）が見えるところまで縦に、行頭が見えるところまで横に、
-  /// 最小限スクロールする。
   func testPressingANumberRevealsTheMovingEnd() throws {
     let long =
       (1...60).map { "line \($0) " + String(repeating: "x", count: 200) }
@@ -113,7 +102,37 @@ extension SurfaceMouseTests {
     XCTAssertLessThanOrEqual(position.y, 2 * lineHeight, "最小限")
   }
 
-  /// ポインタは、行番号と印の列では矢印、本文と最終行の下の空き地では I ビーム、⌘ を押した URL の上では指（焦点があるとき）。
+  func testRightPressingANumberKeepsTheSelectedLinesOrSelectsTheLine() throws {
+    let opened = try open(twenty)
+    let window = host(opened)
+    let hostSide = RecordingHost()
+    opened.surface.host = hostSide
+    let view = opened.surface.placed.view
+    let marks = opened.surface.config.columnWidth(lineCount: opened.document.text.lineCount) - 3
+    for x in [gutter(opened, 0).x, marks] {
+      func rightPress(_ row: Int) throws {
+        let event = try XCTUnwrap(
+          NSEvent.mouseEvent(
+            with: .rightMouseDown,
+            location: view.convert(CGPoint(x: x, y: gutter(opened, row).y), to: nil),
+            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 1))
+        XCTAssertNotNil(view.menu(for: event), "x \(x): 行 \(row) でメニューが出る")
+      }
+      opened.surface.selectedRange = NSRange(location: line(3, opened).location + 2, length: 0)
+      try rightPress(3)
+      XCTAssertEqual(opened.surface.selectedRange, line(3, opened), "x \(x): キャレットのある行")
+
+      let start = line(5, opened).location + 2
+      let selected = NSRange(location: start, length: NSMaxRange(line(7, opened)) - start)
+      opened.surface.selectedRange = selected
+      try rightPress(7)
+      XCTAssertEqual(opened.surface.selectedRange, selected, "x \(x): 選んだ行の中")
+      try rightPress(8)
+      XCTAssertEqual(opened.surface.selectedRange, line(8, opened), "x \(x): 選んだ行の次の行")
+    }
+  }
+
   func testThePointerShapeFollowsTheArea() throws {
     let opened = try open("see https://example.com/a now\n")
     _ = host(opened)

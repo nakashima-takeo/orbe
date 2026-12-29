@@ -2,12 +2,8 @@ import XCTest
 
 @testable import Orbe
 
-/// オンボーディング系カード（言語選択・CLI 選択）の決定経路。行タップは選択移動で終わらず、
-/// ↵ と同じ funnel（`activate()`）を通ってその場で確定する。
 @MainActor
 final class OnboardingActivateTests: OrbeTestCase {
-
-  // MARK: - CLI 選択（OnboardingModel）
 
   func testRowTapSelectsAndBegins() {
     let m = OnboardingModel()
@@ -38,8 +34,6 @@ final class OnboardingActivateTests: OrbeTestCase {
     m.activate(at: 1)
     XCTAssertEqual(began, 0, "導入フェーズには選択行が無く確定もしない")
   }
-
-  // MARK: - 言語選択（LanguageSelectModel）
 
   func testLanguageRowTapConfirmsThatRow() {
     let m = LanguageSelectModel(current: Language.allCases[0])

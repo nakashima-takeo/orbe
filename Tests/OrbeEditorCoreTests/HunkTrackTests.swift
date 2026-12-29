@@ -4,11 +4,11 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 編集でずらしたハンク（裏の結果が届く前）が、底と今の本文の正しい対応であること。壊れると並列の diff が precondition
-/// で落ちる・ガターや diff の並びが本文の外や違う行を指す。
 @MainActor
 final class HunkTrackTests: XCTestCase {
-  private func opened(_ text: String, base: String) throws -> (EditorDocument, FakeTextSurface) {
+  private func opened(
+    _ text: String, base: String, purpose: LineComparison.Purpose = .marks
+  ) throws -> (EditorDocument, FakeTextSurface) {
     let dir = TestScratch.caseDir
       .appendingPathComponent("orbe-track-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -18,6 +18,7 @@ final class HunkTrackTests: XCTestCase {
     let document = EditorDocument(
       url: url, contents: try EditorDocument.read(url), surface: surface,
       registry: LanguageRegistry(queriesRoot: Queries.root))
+    document.comparisonPurpose = purpose
     document.baseline = base
     XCTAssertTrue(document.waitUntilCaughtUp())
     return (document, surface)
@@ -27,8 +28,6 @@ final class HunkTrackTests: XCTestCase {
     text.split(separator: "\n", omittingEmptySubsequences: false)
   }
 
-  /// `LineDiff` の出力と同じ形か: 空の区間が無く・昇順・重ならない（間に文脈を挟む）・両側とも本文の中・区間の外の行は両側で 1 対 1 で
-  /// 同じ中身（`contents` が false なら中身は見ない——行の数を変えない編集は、届くまで区間を変えない）。
   private func assertShape(
     _ hunks: [LineHunk], base: String, text: String, contents: Bool = true, _ context: String,
     file: StaticString = #filePath, line: UInt = #line
@@ -69,7 +68,75 @@ final class HunkTrackTests: XCTestCase {
     }
   }
 
-  /// 行数を変えながら 2 つの区間をまたぐ外の書き換え（差し替えは 1 つの縮めた編集になる）。
+  private func assertPairs(
+    _ comparison: LineComparison, _ context: String, file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
+    var previous = LinePair(old: -1, new: -1)
+    for pair in comparison.pairs.entries.map(\.row) {
+      XCTAssertTrue(
+        pair.old > previous.old && pair.new > previous.new, "昇順: \(context)", file: file, line: line
+      )
+      XCTAssertTrue(
+        comparison.hunks.contains {
+          $0.oldLines.contains(pair.old) && $0.newLines.contains(pair.new)
+        }, "両端は同じ区間に入る: \(context)", file: file, line: line)
+      previous = pair
+    }
+  }
+
+  func testARowEnteringAHunkStaysPairedWithTheRowThatKeepsItsText() throws {
+    let base = "zero\nlet a = 1\nabcdef\nghij\nlet z = 1\n"
+    let text = "zero\nlet a = 2\nabcdef\nghij\nlet z = 2\n"
+    let changed = [LinePair(old: 1, new: 1), LinePair(old: 4, new: 4)]
+    for (name, find, replacement, hunks, pairs) in [
+      (
+        "途中の改行", "ef", "e\nf",
+        [LineHunk(old: 1..<3, new: 1..<4), LineHunk(old: 4..<5, new: 5..<6)],
+        [changed[0], LinePair(old: 2, new: 2), LinePair(old: 4, new: 5)]
+      ),
+      (
+        "行のつなぎ", "f\ng", "fg", [LineHunk(old: 1..<5, new: 1..<4)],
+        [changed[0], LinePair(old: 2, new: 2), LinePair(old: 4, new: 3)]
+      ),
+      (
+        "行ごとの削除", "abcdef\n", "",
+        [LineHunk(old: 1..<3, new: 1..<2), LineHunk(old: 4..<5, new: 3..<4)],
+        [changed[0], LinePair(old: 4, new: 3)]
+      ),
+      (
+        "行末の改行", "ef\n", "ef\n\n",
+        [
+          LineHunk(old: 1..<2, new: 1..<2), LineHunk(old: 3..<3, new: 3..<4),
+          LineHunk(old: 4..<5, new: 5..<6),
+        ], [changed[0], LinePair(old: 4, new: 5)]
+      ),
+    ] {
+      let (document, surface) = try opened(text, base: base, purpose: .diff)
+      XCTAssertEqual(document.comparison.pairs.entries.map(\.row), changed, "前提: \(name)")
+      let range = (surface.text as NSString).range(of: find)
+      surface.replace(range, with: replacement)
+      XCTAssertEqual(document.hunks, hunks, name)
+      XCTAssertEqual(document.comparison.pairs.entries.map(\.row), pairs, name)
+      assertPairs(document.comparison, name)
+      for pair in pairs where !changed.contains(where: { $0.old == pair.old }) {
+        XCTAssertTrue(document.comparison.pairs.spans(of: pair.new).isEmpty, "範囲は持たない: \(name)")
+      }
+    }
+  }
+
+  func testDeletingABlankLineTogetherWithAPairedLineKeepsBothEndsOfEveryPairInOneHunk() throws {
+    let (document, surface) = try opened(
+      "a\n\nlet limit = 256\nz", base: "a\n\nfoo()\nlet limit = 64\nz", purpose: .diff)
+    XCTAssertEqual(
+      document.comparison.pairs.entries.map(\.row), [LinePair(old: 3, new: 2)], "前提: 対がある")
+    surface.replace((surface.text as NSString).range(of: "\nlet limit = 256"), with: "")
+    XCTAssertFalse(document.hunksAreCurrent, "前提: 裏の結果が届く前")
+    assertPairs(document.comparison, "空行と次の行の削除")
+    XCTAssertEqual(
+      LineCorrespondence(document.comparison).remainders, [LineHunk(old: 2..<4, new: 2..<2)])
+  }
+
   func testAReplacementSpanningTwoHunksKeepsTheShape() throws {
     let base = "a\nb\nc\nd\ne\nf\ng\nh\n"
     let (document, surface) = try opened("a\nb\nC\nd\nE\nf\ng\nh\n", base: base)
@@ -80,7 +147,6 @@ final class HunkTrackTests: XCTestCase {
     XCTAssertEqual(document.hunks, [LineHunk(oldStart: 2, oldCount: 6, newStart: 2, newCount: 7)])
   }
 
-  /// 最後の行の途中から末尾まで消す外の書き換え。
   func testCuttingTheLastLinesFromTheMiddleOfALineKeepsTheShape() throws {
     let base = "a\nb\nX\nY"
     let (document, surface) = try opened("a\nb\nc", base: base)
@@ -94,8 +160,6 @@ final class HunkTrackTests: XCTestCase {
     assertShape(other.hunks, base: longBase, text: "0\n1\n2\n3\n4\n5", "末尾を縮める")
   }
 
-  /// 行末の Enter・行ごとの挿入と削除は、変えていない行を区間に入れない（届く結果と同じ印）。行の中の Enter は、割った
-  /// 行を変更に入れる。
   func testLineBreaksAtTheEndOfALineAddOnlyTheNewRow() throws {
     let base = "a\nbc\n"
     let (document, surface) = try opened(base, base: base)
@@ -127,8 +191,6 @@ final class HunkTrackTests: XCTestCase {
     assertShape(document.hunks, base: base, text: surface.text, "行の中の Enter")
   }
 
-  /// 編集より前にあって接しない区間は、間の文脈が 1 行でもそのまま残る——届いた結果を今の版へ写すときの、前の編集より
-  /// 後ろへ続く編集でも（飲み込むと、離れた所に変更がある状態の Enter で、間の文脈がまとめて 1 つの変更に出る）。
   func testHunksBeforeAnEditStayAsTheyAre() throws {
     let (document, surface) = try opened("A\nb\nc\nd\ne\n", base: "a\nb\nc\nd\ne\n")
     let arrived = document.hunks
@@ -142,10 +204,9 @@ final class HunkTrackTests: XCTestCase {
     let expected = [modified, afterB, LineHunk(oldStart: 3, oldCount: 0, newStart: 5, newCount: 1)]
     XCTAssertEqual(document.hunks, expected, "続けて c の行末の Enter")
     XCTAssertEqual(
-      VersionedEdit.track(arrived, through: since), expected, "届いた版から 2 つの Enter をまとめて写す")
+      VersionedEdit.track(arrived, through: since).hunks, expected, "届いた版から 2 つの Enter をまとめて写す")
   }
 
-  /// CRLF の文書でも、行末（`\r` の前）の Enter と行末から行末までの削除は、始まりの行を区間に入れない（届く結果と同じ印）。
   func testCRLFLineEndEditsKeepTheStartRow() throws {
     let base = "a\r\nbc\r\n"
     let (document, surface) = try opened(base, base: base)
@@ -171,7 +232,37 @@ final class HunkTrackTests: XCTestCase {
     XCTAssertEqual(other.hunks, tracked, "届く結果と同じ")
   }
 
-  /// 行をつなぐ削除は、始まりの行と終わりの行の残りが違えば、始まりの行を変更に入れる（つないだ行は中身が変わる）。
+  func testABatchOnConsecutiveRowsKeepsTheStartRow() throws {
+    let cases = [
+      (
+        name: "空行 2 つの Backspace", text: "abc\n\n\nxyz\n", at: [3, 4], length: 1, to: "",
+        hunk: LineHunk(oldStart: 2, oldCount: 2, newStart: 1, newCount: 0)
+      ),
+      (
+        name: "1 字だけの行の、行頭と行末での Backspace", text: "abc\nd\nxyz\n", at: [3, 4], length: 1, to: "",
+        hunk: LineHunk(oldStart: 2, oldCount: 1, newStart: 1, newCount: 0)
+      ),
+      (
+        name: "空行 2 つの Backspace の取り消し", text: "abc\nxyz\n", at: [3, 3], length: 0, to: "\n",
+        hunk: LineHunk(oldStart: 1, oldCount: 0, newStart: 2, newCount: 2)
+      ),
+      (
+        name: "行末から次の行末までの選択 2 つの削除", text: "abc\nde\nfg\nxyz\n", at: [3, 6], length: 3, to: "",
+        hunk: LineHunk(oldStart: 2, oldCount: 2, newStart: 1, newCount: 0)
+      ),
+    ]
+    for item in cases {
+      let (document, surface) = try opened(item.text, base: item.text)
+      surface.apply(
+        item.at.map {
+          TextEdit(range: NSRange(location: $0, length: item.length), replacement: item.to)
+        })
+      XCTAssertEqual(document.hunks, [item.hunk], item.name)
+      XCTAssertTrue(document.waitUntilCaughtUp())
+      XCTAssertEqual(document.hunks, [item.hunk], "届く結果と同じ: \(item.name)")
+    }
+  }
+
   func testADeletionJoiningRowsWithDifferentRestsChangesTheStartRow() throws {
     let base = "ab\ncd\n"
     let (document, surface) = try opened(base, base: base)
@@ -183,9 +274,6 @@ final class HunkTrackTests: XCTestCase {
     XCTAssertEqual(document.hunks, tracked, "届く結果と同じ")
   }
 
-  /// 乱数の編集の束（複数の区間を変える操作を含み、届く前に重ねる）で、ずらしたハンクがいつでも正しい対応の形を保つ。
-  /// 届いた結果を今の版へ写す道——届いた版の後の束をまたぐ編集の列をまとめてずらす——も同じ形になる。中身の対応は、届いて
-  /// から行の数を変えない編集が無い間だけ見る。
   func testRandomEditsKeepTheHunksAValidCorrespondence() throws {
     var random = SeededGenerator(seed: 0x5eed)
     let pieces = ["a", "b", "\n", "\n", "ab\n", "\nb", ""]
@@ -196,8 +284,8 @@ final class HunkTrackTests: XCTestCase {
     for round in 0..<200 {
       let base = text(Int.random(in: 0..<12, using: &random))
       let (document, surface) = try opened(
-        text(Int.random(in: 0..<12, using: &random)), base: base)
-      let arrived = document.hunks
+        text(Int.random(in: 0..<12, using: &random)), base: base, purpose: .diff)
+      let arrived = document.comparison
       var since: [VersionedEdit] = []
       document.onTextChange = { since += $0 }
       var exact = true
@@ -217,10 +305,13 @@ final class HunkTrackTests: XCTestCase {
         surface.apply(edits)
         assertShape(
           document.hunks, base: base, text: surface.text, contents: exact, "回 \(round) の \(step)")
+        assertPairs(document.comparison, "回 \(round) の \(step)")
       }
+      let carried = arrived.tracked(through: since)
       assertShape(
-        VersionedEdit.track(arrived, through: since), base: base, text: surface.text,
-        contents: exact, "回 \(round) の届いた版から写す")
+        carried.hunks, base: base, text: surface.text, contents: exact,
+        "回 \(round) の届いた版から写す")
+      assertPairs(carried, "回 \(round) の届いた版から写す")
       XCTAssertTrue(document.waitUntilCaughtUp())
       assertShape(document.hunks, base: base, text: surface.text, "回 \(round) の届いた結果")
     }

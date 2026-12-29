@@ -3,12 +3,7 @@
   import OrbeEditorCore
   import SwiftUI
 
-  /// 骨込みのエディター面の gallery fixture。渡された置き場に実在のソース断片（このリポジトリのファイル）を
-  /// 写して git リポジトリにし、M / A / U を 1 つずつ作り、文書を 3 つ開く（1 つは未保存、1 つは仮の文書）。展示データは作らない。
-  /// status は git の子プロセス後に、色とハンクは文書の裏の仕事の後に届くので、撮る側は `warmUp()` の後 `isReady`
-  /// を待つ。プロジェクト検索はこのリポジトリを実際に探す（`search` の後 `isSearchDone` を待つ）。
   enum EditorShellFixtures {
-    /// 写すファイル（リポジトリ相対）。
     private static let copied = [
       "README.md", "Package.swift",
       "Sources/Orbe/Features/Editor/EditorSession.swift",
@@ -18,26 +13,22 @@
     ]
 
     @MainActor final class Scene {
-      private let tab: TerminalTab
-      /// fixture のリポジトリ（置き場の下。消すのは置き場の持ち主）。
+      private let tab: WorkspaceTab
       let directory: URL
       var group: TabGroup { tab.group }
       var pane: EditorPaneView { group.view.editor }
       private var warmWindow: NSWindow?
 
-      init(tab: TerminalTab, directory: URL) {
+      init(tab: WorkspaceTab, directory: URL) {
         self.tab = tab
         self.directory = directory
       }
 
-      /// 面を窓から外す。
       func cleanup() {
         warmWindow = nil
         pane.removeFromSuperview()
       }
 
-      /// 面を窓に付けてツリーに根のサービスを握らせる（status の取り直しが始まる）。撮った後は面が窓から
-      /// 外れるので、操作を窓の中で起こしたい flow は操作の前にもう一度呼ぶ（寸法は撮る絵と同じに）。
       func warmUp(size: NSSize = NSSize(width: 1100, height: 640)) {
         let window = NSWindow(
           contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
@@ -47,16 +38,12 @@
         warmWindow = window
       }
 
-      /// git バッジが揃い、文書の裏の仕事（色・ハンク）が追いついた。
       var isReady: Bool {
         pane.tree.status?.badge(of: "README.md") == .modified
           && pane.tree.status?.badge(of: "docs/spec/editor/shell.md") == .added
           && group.editor.documents.allSatisfy { $0.waitUntilCaughtUp(timeout: 0) }
       }
 
-      /// 開いているファイルの一覧の姿のために文書を足す——shell.md（A）と notes.txt（U。打って未保存）を開き、未保存の
-      /// README（M）を外で書き換えて「ディスクが変わった」にし、仮の文書 tokens.json → FileTree.swift の順に使う。一覧は
-      /// FileTree・tokens.json・notes.txt・shell.md・README の順になる。撮る側は `isOpenFilesReady` を待つ。
       func openMoreFiles() throws {
         let session = group.editor
         try session.open(directory.appendingPathComponent("docs/spec/editor/shell.md"), as: .pinned)
@@ -72,7 +59,6 @@
         }
       }
 
-      /// 足した文書の印と状態の字が揃った。
       var isOpenFilesReady: Bool {
         let session = group.editor
         let badges = session.documents.map { session.badge(of: $0) }
@@ -81,22 +67,17 @@
           && badges.contains(.added) && badges.contains(.untracked) && badges.contains(.modified)
       }
 
-      /// 検索パネルを出し、問いで実際に検索する（開いている文書は保存前の中身、ほかは git grep）。
       func search(_ query: SearchQuery) {
         pane.filesPanel = .search
         pane.projectSearch.restore(query)
         pane.projectSearch.search()
       }
 
-      /// 検索が終わった（エラーで始まらなかったときも）。
       var isSearchDone: Bool { !pane.projectSearch.isSearching }
 
-      /// 撮る view（pane をそのまま載せる）。
       var view: some View { ShellPane(pane: pane) }
     }
 
-    /// 骨込みの面。gallery が dark / light・広い幅・狭い幅（サイドバーが切り詰まる）を撮る。リポジトリは `place` の下に
-    /// 作る。git が失敗すれば投げる（→ `FixtureGit`）。
     @MainActor static func scene(queriesRoot: URL, in place: URL) throws -> Scene {
       let repoRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -114,7 +95,6 @@
       try git(["config", "user.name", "gallery"])
       try git(["add", "-A"])
       try git(["commit", "-qm", "gallery"])
-      // M: README を書き換える / A: shell.md を足して add / U: notes.txt を未追跡で置く。
       let readme = dir.appendingPathComponent("README.md")
       try (try String(contentsOf: readme, encoding: .utf8) + "\n<!-- gallery -->\n")
         .write(to: readme, atomically: true, encoding: .utf8)
@@ -128,9 +108,9 @@
       let group = TabGroup(
         key: GitWorktreeRoot.root(of: dir.path),
         editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-      let tab = TerminalTab(cwd: dir.path, group: group)
-      group.view.add(terminal: tab.terminal)
-      group.view.show(terminal: tab.terminal)
+      let tab = WorkspaceTab(cwd: dir.path, group: group)
+      group.view.add(face: tab.tabFace)
+      group.view.show(face: tab.tabFace)
       group.editor.selectScreen(.files)
       let readmeDocument = try group.editor.open(readme, as: .pinned)
       group.editor.documentStack(of: readmeDocument).responder.perform(
@@ -149,12 +129,7 @@
       func updateNSView(_ view: EditorPaneView, context: Context) {}
     }
   }
-  /// 上のバーの部品と、3 つの画面の姿の並び（見本の Main・PullRequest・Files の部品を、バーの行と共通の部品で組んだもの）。
-  /// gallery が部品の姿と幅ごとの姿を、flow が幅を狭めていく並びを撮る。
   extension EditorShellFixtures {
-    /// 部品の姿——中ほどの札（ブランチ名の札・同期のボタンの姿〔数つき・ネット操作中・upstream の ref が無い・ブランチを公開〕・
-    /// PR の札・名前を省略したブランチ名の札）・26 角のボタン（ふつう・押された姿）・右端のボタン（「コミット」の添え書きつき・
-    /// 開いている・添え書きなし、固定の添えつき）。Changes の部品は本物。
     @MainActor static func barParts() -> some View {
       VStack(alignment: .leading, spacing: 12) {
         HStack(spacing: 8) {
@@ -194,7 +169,6 @@
       .environment(\.localization, LocalizationStore(language: .ja))
     }
 
-    /// 画面 `screen` の姿の上のバーを、幅 `widths` ごとに上から並べる（左の列を開いた姿）。
     @MainActor static func bars(_ screen: EditorScreen, widths: [CGFloat]) -> some View {
       VStack(alignment: .leading, spacing: 8) {
         ForEach(widths, id: \.self) { width in
@@ -207,8 +181,6 @@
       .environment(\.localization, LocalizationStore(language: .ja))
     }
 
-    /// Files の画面の上のバーの、ファイル内検索の欄の姿を上から並べる（幅 1100。左の列を開いた姿）——一致あり・仮の文書つき・
-    /// 一致なし・フォーカスなし・検索語が空。
     @MainActor static func filesFindBars() -> some View {
       VStack(alignment: .leading, spacing: 8) {
         bar(.files, field: findModel("isEditorOpen", selected: 2, total: 3))
@@ -225,7 +197,21 @@
       .environment(\.localization, LocalizationStore(language: .ja))
     }
 
-    /// ファイル内検索の欄の状態（件数は面と同じく、位置が無ければ `?/全体`）。
+    @MainActor static func filesActionBars() -> some View {
+      VStack(alignment: .leading, spacing: 8) {
+        ForEach(Array(actionFiles.enumerated()), id: \.offset) { _, file in
+          bar(.files, file: file).frame(width: 1100)
+        }
+        ForEach(Array(actionFiles.enumerated()), id: \.offset) { _, file in
+          bar(.files, file: file).frame(width: 640)
+        }
+      }
+      .padding(.vertical, 8)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      .background(Color.theme.bgBase)
+      .environment(\.localization, LocalizationStore(language: .ja))
+    }
+
     @MainActor private static func findModel(
       _ needle: String, selected: Int?, total: Int?, focused: Bool = true
     ) -> SearchBarModel {
@@ -237,9 +223,6 @@
       return model
     }
 
-    /// 画面 `screen` の姿の上のバー。Changes はブランチ名の札・同期・コミット、PR は PR の札・再読込・GitHub で開く・
-    /// レビュー、Files は今のファイルのボタン（仮の文書なら「プレビュー」の札と「開いたままにする」つき）・ファイル内検索の欄
-    /// （`field` を渡さなければ、一致ありでフォーカスのある姿）。
     @MainActor static func bar(
       _ screen: EditorScreen, file: EditorShellModel.CurrentFile = currentFile,
       field: SearchBarModel? = nil
@@ -275,7 +258,7 @@
           }
           .editorBarPart(grows: .itemWide)
           if file.isPreview {
-            EditorTag(text: "プレビュー")
+            EditorTag(text: "プレビュー").editorBarPart(drops: .chip)
             EditorTextButton(title: "開いたままにする", style: .filled) {}
           }
           EditorBarFindField(model: field ?? findModel("isEditorOpen", selected: 2, total: 3))
@@ -284,7 +267,8 @@
         switch screen {
         case .changes: commitButton(isOpen: false)
         case .pullRequest: reviewButton(isOpen: false)
-        case .files: EmptyView()
+        case .files:
+          if let action = file.action { EditorFileActionButton(action: action) {} }
         }
       }
     }
@@ -293,16 +277,29 @@
       directory: "App/Layout/", name: "AppShell.swift", isPreview: false, mark: .unsaved,
       showsKeepOpenKey: false)
 
+    private static let actionFiles = [
+      actionFile("guide.md", .show(.code)), actionFile("logo.svg", .show(.rendered)),
+      actionFile("index.html", .openInBrowser(saves: false)),
+      actionFile("index.html", .openInBrowser(saves: true)),
+    ]
+
+    private static func actionFile(
+      _ name: String, _ action: EditorShellModel.FileAction
+    ) -> EditorShellModel.CurrentFile {
+      EditorShellModel.CurrentFile(
+        directory: "docs/", name: name, isPreview: false,
+        mark: action == .openInBrowser(saves: true) ? .unsaved : .none, action: action,
+        showsKeepOpenKey: false)
+    }
+
     private static let previewFile = EditorShellModel.CurrentFile(
       directory: "App/Layout/", name: "AppShell.swift", isPreview: true, mark: .none,
       showsKeepOpenKey: false)
 
-    /// ブランチ名の札（広い姿は名前の全体、狭い姿は名前を省略）。
     @MainActor private static var branchChip: some View {
       ScmBranchChip(label: "feat/editor-overlay")
     }
 
-    /// upstream が `upstream` のブランチ `feat/editor-overlay` の同期のボタン。
     @MainActor private static func syncButton(
       upstream: GitStatus.Upstream?, isNetworking: Bool = false
     ) -> some View {
@@ -312,7 +309,6 @@
       }
     }
 
-    /// PR の札（広い姿は「→ ベース」つき、次に名前の全体、狭い姿は名前を省略）。
     @MainActor private static var pullRequestChip: some View {
       EditorBarChip(
         help: "プルリクエストを選ぶ", action: {},

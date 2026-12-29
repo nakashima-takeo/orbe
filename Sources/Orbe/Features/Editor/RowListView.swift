@@ -1,45 +1,27 @@
 import AppKit
 
-/// 行を並べる列（`RowList` の文書）。行は数万になりうるので、見えている行の数＋1 本の枠だけを持ち、行 r を枠
-/// r mod 本数 に割り当てて使い回す——送って描き直すのは新しく見えた行だけで、行の数が変わっても列の高さを変えるだけ
-/// （行ごとの仕事をしない）。行の高さは既定でどれも同じ（`rowHeight`）で、源が行ごとの高さを答えれば行ごとに違う。行の
-/// 位置と当たりは、組を読み直したときに作る寸法（`RowListMetrics`）から引き、枠の本数はいちばん低い行の高さで決める。
-/// 既定では最後の行の下に行 1 つ分（`rowHeight`）の空きを持つ——末尾まで
-/// 送っても最後の行が下端に付かない（VS Code の一覧と同じ）。空きは文書の内側なので、ホイール・つまみ・End のどれでも届き、
-/// 押しても行は無い。高さを行の数に合わせる列（浮く一覧）は空きを持たない（`trailingSpace`）。
-///
-/// キーは源の操作へ渡す（`RowListKey`）。Home / End・PageUp / PageDown は列が送るだけ。押すと焦点を取り
-/// （焦点を持たない源の列は取らない）、行の番号を源へ渡す——行の中の部品の上なら、行のクリックではなく部品の押下として渡す
-/// （押せない姿の部品なら何も渡さず、錨も守りも触らない）。
-/// ポインタの下の行には行の中の位置を写す（hover と、部品の説明のツールチップ）。VoiceOver には AX のリスト（行の総数と、
-/// 見えている行・選択の行）として見せる。
-///
-/// 部品の押下に源が錨を返せば、留める行の上端を押した行の窓の中の高さに合わせ続け、押し続けの守りを張る
-/// （→ `RowListAnchor`・`RowListPressGuard`）。上へは原点が 0 に着くまでしか送らず、下へ送りきれなければ文書の下に一時の
-/// 空きを足して収める。外せば空きを取り、原点を範囲に収める。
-final class RowListView<Source: RowListSource>: NSView {
+final class RowListView<Source: RowListSource>: NSView, NSViewContentSelectionInfo {
   let source: Source
   let rowHeight: CGFloat
-  /// 最後の行の下に行 1 つ分の空きを持つか。
   let trailingSpace: Bool
   var emoji: NSFont?
-  /// 描いている行の組（`reloadRows` で源から写す）。問いと操作はすべてこれで渡す。
-  private var drawn: Source.Rows
-  /// 行の並びの寸法（`reloadRows` で源から作る）。
+  private(set) var drawn: Source.Rows
   private var metrics: RowListMetrics
-  /// 列の高さを決めた行の数（`reloadRows` で源から写す）。
   var rowCount: Int { metrics.count }
-  /// 留める行と、その上端を合わせる窓の中の高さ。
-  private var anchor: (rows: RowListAnchor<Source.Selection>, windowY: CGFloat)?
-  /// 錨のための一時の空き（文書の下）。
-  private var bottomSpace: CGFloat = 0
-  /// 押し続けの守り（錨を受け取った押下で張る）。
-  private var pressGuard: RowListPressGuard?
-  /// ポインタが列の中に居るか（入った・中で動いた・押したで立ち、出た・外で動いた・窓に載り直したで下りる）。
+  var anchor: (rows: RowListAnchor<Source.Selection>, windowY: CGFloat)?
+  var bottomSpace: CGFloat = 0
+  var pressGuard: RowListPressGuard?
   private var pointerIsInside = false
+  private var multiClickControl: Int?
+  private var multiClickRow: Int?
   private var slots: [Source.RowView] = []
+  private var menuTarget: ((Source.Rows) -> Int?)? {
+    didSet { layoutRows() }
+  }
+  private lazy var menuMark = MenuTargetMark<(Source.Rows) -> Int?> { [weak self] in
+    self?.menuTarget = $0
+  }
 
-  /// 選んでいる行の番号（源の選択を写したもの）。
   var selectedRow: Int? {
     didSet {
       guard selectedRow != oldValue else { return }
@@ -65,26 +47,23 @@ final class RowListView<Source: RowListSource>: NSView {
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     endPressGuard()
+    clearMultiClick()
     guard window != nil else { return }
     applyFocusRequest()
-    // 列が出た更新そのものには載せず、次の周回で済ませる。
     DispatchQueue.main.async { [weak self] in
       guard let self else { return }
       source.prepareRows(for: effectiveAppearance)
     }
   }
 
-  // MARK: - 行
-
-  /// 行の組を写し直し、行の数・高さ（行の並びの寸法）・中身を読み直す。見えている行の枠は捨てずに中身だけを差し替える。錨があれば、留める行を
-  /// 押した行の高さへ送る。前の写しは裏で手放す（列が最後の持ち主になりうるので、数万行の組の解放を main に載せない）。
   func reloadRows() {
     let previous = drawn
     drawn = source.rows
     DispatchQueue.global(qos: .utility).async { withExtendedLifetime(previous) {} }
     let count = source.rowCount(in: drawn)
     metrics =
-      source.rowHeights(in: drawn).map { RowListMetrics(heights: $0, fallback: rowHeight) }
+      source.rowMetrics(in: drawn)
+      ?? source.rowHeights(in: drawn).map { RowListMetrics(heights: $0, fallback: rowHeight) }
       ?? RowListMetrics(uniform: rowHeight, count: count)
     holdAnchor()
     resizeDocument()
@@ -92,15 +71,12 @@ final class RowListView<Source: RowListSource>: NSView {
     updatePointer()
   }
 
-  /// 選択 `selection` の描いている組での行。
   func row(of selection: Source.Selection) -> Int? {
     source.row(of: selection, in: drawn)
   }
 
-  /// 行と最後の行の下の空きの高さの和（一時の空きを含まない）。
-  private var contentHeight: CGFloat { metrics.total + (trailingSpace ? rowHeight : 0) }
+  var contentHeight: CGFloat { metrics.total + (trailingSpace ? rowHeight : 0) }
 
-  /// 文書の高さ（行・最後の行の下の空き・一時の空き）。
   func resizeDocument() {
     let height = contentHeight + bottomSpace
     guard frame.height != height else { return }
@@ -113,7 +89,6 @@ final class RowListView<Source: RowListSource>: NSView {
     for slot in slots { slot.setFrameSize(NSSize(width: width, height: slot.frame.height)) }
   }
 
-  /// 見えている行に枠を割り当てて描かせる（行が見えなくなった枠は隠す）。
   func layoutRows() {
     let visible = visibleRect
     let lowest = metrics.minHeight
@@ -125,6 +100,7 @@ final class RowListView<Source: RowListSource>: NSView {
       slots.append(slot)
     }
     let count = shownCount
+    let menuRow = menuTarget?(drawn)
     let first = min(metrics.row(at: max(0, visible.minY)) ?? count, count)
     var shown = Set<Int>()
     var row = first
@@ -138,6 +114,7 @@ final class RowListView<Source: RowListSource>: NSView {
       if slot.frame != rect { slot.frame = rect }
       source.show(row, of: drawn, in: slot, emoji: emoji)
       slot.isSelected = row == selectedRow
+      slot.isMenuTarget = row == menuRow
       slot.isHidden = false
       row += 1
     }
@@ -145,81 +122,11 @@ final class RowListView<Source: RowListSource>: NSView {
       slot.isHidden = true
       slot.row = nil
       slot.isSelected = false
+      slot.isMenuTarget = false
       slot.pointer = nil
     }
   }
 
-  /// 見えていなければ、見えるところまで最小限だけ送る（送るなら錨を外す）。
-  func scrollRowToVisible(_ row: Int) {
-    guard row < rowCount else { return }
-    let shown = rect(ofRow: row)
-    let visible = visibleRect
-    guard shown.minY < visible.minY || shown.maxY > visible.maxY else { return }
-    releaseAnchor()
-    scrollToVisible(NSRect(x: 0, y: shown.minY, width: 1, height: shown.height))
-  }
-
-  // MARK: - 錨
-
-  /// 留める行の上端を、押した行の窓の中の高さへ送る。上へは原点が 0 に着くまで（列の上に空きを作らない）、下へ送りきれ
-  /// なければ一時の空きを足して収める。留める行が組に無ければ、今の原点を保つ（手の下で列を跳ばさない）。合わせた後は、
-  /// ポインタの下の行を今の位置で付け直す（動かさなくても、新しい行の部品が光る）。
-  func holdAnchor() {
-    guard let anchor, window != nil else { return }
-    let visible = visibleRect
-    var top = visible.minY
-    if let target = anchoredRow(anchor.rows) {
-      // 窓の高さが今の文書のどこに当たるか、から、見えている範囲の上端から錨までの距離を出す（送っても変わらない）。
-      let offset = convert(NSPoint(x: 0, y: anchor.windowY), from: nil).y - visible.minY
-      top = max(0, rect(ofRow: target).minY - offset)
-    }
-    bottomSpace = max(0, top + visible.height - contentHeight)
-    resizeDocument()
-    if visible.minY != top { scroll(NSPoint(x: 0, y: top)) }
-    layoutRows()
-    updatePointer()
-  }
-
-  /// 錨を外す。一時の空きを取り、原点を範囲に収める。
-  func releaseAnchor() {
-    guard anchor != nil else { return }
-    anchor = nil
-    guard bottomSpace != 0 else { return }
-    let top = visibleRect.minY
-    bottomSpace = 0
-    resizeDocument()
-    scroll(NSPoint(x: 0, y: min(top, max(0, bounds.height - visibleRect.height))))
-    layoutRows()
-  }
-
-  /// 錨の留める行（押した行が組に在ればその行、無ければ後継の行。どちらも無ければ nil）。
-  private func anchoredRow(_ rows: RowListAnchor<Source.Selection>) -> Int? {
-    let row =
-      source.row(of: rows.pressed, in: drawn)
-      ?? rows.successor.flatMap { source.row(of: $0, in: drawn) }
-    return row.flatMap { $0 < rowCount ? $0 : nil }
-  }
-
-  // MARK: - 押し続けの守り
-
-  /// 守りの問い——窓の押下 `event` が、留めている行の番号 `control` の部品に当たるか。列の外の view・見出し・別の行・行の
-  /// 地に当たる押下と、錨が外れて留める行が無いときの押下は当たらない。
-  private func admits(_ event: NSEvent, control: Int) -> Bool {
-    guard let anchor, let target = anchoredRow(anchor.rows),
-      window?.contentView?.hitTest(event.locationInWindow) === self
-    else { return false }
-    let point = convert(event.locationInWindow, from: nil)
-    guard row(at: point) == target, let slot = slot(showing: target) else { return false }
-    return slot.control(at: convert(point, to: slot))?.id == control
-  }
-
-  private func endPressGuard() {
-    pressGuard?.end()
-    pressGuard = nil
-  }
-
-  /// 描ける行の数——読み直した時点の行の数と、源の今の行の数の小さい方（組がその場で変わる源は、読み直す前に行が
-  /// 減りうる）。
   private var shownCount: Int { min(rowCount, source.rowCount(in: drawn)) }
 
   func rect(ofRow row: Int) -> NSRect {
@@ -227,25 +134,25 @@ final class RowListView<Source: RowListSource>: NSView {
       x: 0, y: metrics.top(of: row), width: bounds.width, height: metrics.height(of: row))
   }
 
-  private func row(at point: NSPoint) -> Int? {
+  func row(at point: NSPoint) -> Int? {
     metrics.row(at: point.y).flatMap { $0 < shownCount ? $0 : nil }
   }
 
-  /// 見えている行 `row` の枠。
-  private func slot(showing row: Int) -> Source.RowView? {
+  func slot(showing row: Int) -> Source.RowView? {
     slots.first { $0.row == row && !$0.isHidden }
   }
 
-  // MARK: - ポインタ
+  private func clearMultiClick() {
+    multiClickControl = nil
+    multiClickRow = nil
+  }
 
-  /// ポインタが列に入った・中で動いた（`inside`）、出た・外で動いた・列が窓に載り直した（`!inside`）。
   func pointerMoved(inside: Bool) {
     pointerIsInside = inside
+    if !inside { clearMultiClick() }
     updatePointer()
   }
 
-  /// ポインタの下の行へ、行の中の位置を写す（ほかの行は外す）。部品の説明をツールチップにする。ポインタが列の中に居なければ
-  /// （アプリが背後にある間を含む）、どの行にも写さない。
   func updatePointer() {
     guard pointerIsInside, let window, let scroll = enclosingScrollView else {
       return pointerDidLeave()
@@ -272,16 +179,16 @@ final class RowListView<Source: RowListSource>: NSView {
     toolTip = nil
   }
 
-  // MARK: - 焦点
-
-  /// 列へ焦点を入れる要求を当てる（窓に載っていなければ、載ったときにもう一度呼ばれる）。
   func applyFocusRequest() {
     guard source.wantsFocus, let window else { return }
     window.makeFirstResponder(self)
     source.focusRequestDidApply()
   }
 
-  override var acceptsFirstResponder: Bool { source.acceptsFocus }
+  override var acceptsFirstResponder: Bool {
+    source.acceptsFocus
+      && (window as? OrbeWindow)?.dispatchingEvent.map(Self.isControlClick) != true
+  }
 
   override func becomeFirstResponder() -> Bool {
     source.focusDidChange(true)
@@ -293,42 +200,54 @@ final class RowListView<Source: RowListSource>: NSView {
     return true
   }
 
-  // MARK: - マウス
+  private static func isControlClick(_ event: NSEvent) -> Bool {
+    event.type == .leftMouseDown && event.modifierFlags.contains(.control)
+  }
 
   override func mouseDown(with event: NSEvent) {
+    guard !Self.isControlClick(event) else { return }
     pointerIsInside = true
     if source.acceptsFocus { window?.makeFirstResponder(self) }
     let point = convert(event.locationInWindow, from: nil)
-    guard let row = row(at: point) else { return }
+    guard let row = row(at: point) else { return clearMultiClick() }
     if let slot = slot(showing: row), let control = slot.control(at: convert(point, to: slot)) {
-      guard control.isEnabled else { return }
-      let windowY = convert(NSPoint(x: 0, y: slot.frame.minY), to: nil).y
-      endPressGuard()
-      if let rows = source.press(row, control: control.id, in: drawn) {
-        anchor = (rows, windowY)
-        guard let window else { return }
-        pressGuard = RowListPressGuard(
-          window: window, frame: slot.convert(control.frame, to: nil)
-        ) { [weak self] event in self?.admits(event, control: control.id) ?? false }
-      } else {
-        releaseAnchor()
+      multiClickRow = nil
+      if event.clickCount <= 1 {
+        multiClickControl = control.id
+      } else if multiClickControl != control.id {
+        return
       }
+      if control.isEnabled { press(control, in: slot, row: row) }
       return
     }
-    if event.clickCount >= 2 {
-      source.doubleClick(row, in: drawn)
-    } else {
+    if event.clickCount <= 1 {
+      multiClickControl = nil
+      multiClickRow = row
       source.click(row, in: drawn)
+    } else if multiClickControl == nil, multiClickRow == row {
+      source.doubleClick(row, in: drawn)
     }
   }
 
-  // MARK: - キー
+  override func menu(for event: NSEvent) -> NSMenu? {
+    guard let row = row(at: convert(event.locationInWindow, from: nil)),
+      let answer = source.menu(for: row, in: drawn)
+    else { return nil }
+    menuMark.attach(answer.row, to: answer.menu)
+    return answer.menu
+  }
 
-  /// 解釈中の押下がキーリピートか（`interpretKeyEvents` が同期に呼ぶ操作へ添える）。
+  var selectionAnchorRect: NSRect {
+    guard let selectedRow, selectedRow < shownCount else { return .null }
+    let shown = rect(ofRow: selectedRow).intersection(visibleRect)
+    return shown.isEmpty ? .null : shown
+  }
+
   private var keyIsRepeat = false
 
   override func keyDown(with event: NSEvent) {
     releaseAnchor()
+    clearMultiClick()
     keyIsRepeat = event.isARepeat
     defer { keyIsRepeat = false }
     interpretKeyEvents([event])
@@ -363,16 +282,6 @@ final class RowListView<Source: RowListSource>: NSView {
   override func scrollPageDown(_ sender: Any?) { page(by: 1) }
   override func pageUp(_ sender: Any?) { page(by: -1) }
   override func pageDown(_ sender: Any?) { page(by: 1) }
-
-  /// 1 画面ぶん送る（行 1 つ分重ねて、読んでいた行を見失わない）。`direction` は上が -1、下が 1。
-  private func page(by direction: CGFloat) {
-    let step = max(rowHeight, visibleRect.height - rowHeight) * direction
-    let top = min(
-      max(0, visibleRect.minY + step), max(0, bounds.height - visibleRect.height))
-    scroll(NSPoint(x: 0, y: top))
-  }
-
-  // MARK: - アクセシビリティ
 
   override func accessibilityRows() -> [Any]? {
     slots.filter { $0.row != nil }.sorted { $0.row! < $1.row! }

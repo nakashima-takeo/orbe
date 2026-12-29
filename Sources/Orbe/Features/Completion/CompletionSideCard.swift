@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// 形グリフで種別を二重符号化。オプション=二重線 / ファイル=縦長矩形 / サブコマンド・候補=node グリフ中抜き。
-/// 色は中立グレー（既定 textMuted／選択時のみ一段明るい textTertiary）。
-/// 寸法は枠 `side` に比例し Canvas で描く（stroke 1.4・小円 4px・L 字曲線）。side card が使う。
 struct CompletionGlyph: View {
   let kind: CompletionKind
   let selected: Bool
@@ -16,7 +13,6 @@ struct CompletionGlyph: View {
       let lw: CGFloat = 1.4
       switch kind {
       case .option:
-        // 二重線（上長・下短の左寄せテーパー）
         let x0 = w * 0.18
         for (len, y) in zip([w * 0.64, w * 0.42], [h / 2 - w * 0.16, h / 2 + w * 0.16]) {
           var p = Path()
@@ -25,13 +21,11 @@ struct CompletionGlyph: View {
           ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: lw, lineCap: .round))
         }
       case .path:
-        // 矩形（縦長・中抜き）
         let rw = w * 0.62
         let rh = h * 0.78
         let rect = CGRect(x: (w - rw) / 2, y: (h - rh) / 2, width: rw, height: rh)
         ctx.stroke(Path(roundedRect: rect, cornerRadius: 2), with: .color(color), lineWidth: lw)
       case .subcommand, .argument:
-        // node グリフ中抜き（小円2つ＋L字曲線で枝の分岐を象る）
         let r = w * 0.16
         let corner = w * 0.30
         let topC = CGPoint(x: w * 0.30, y: r + lw / 2)
@@ -56,20 +50,16 @@ struct CompletionGlyph: View {
   }
 }
 
-/// side card に渡す汎用データ（controller が選択候補から組む）。git メタは持たない。
 struct CompletionDetail {
   let name: String
   let kind: CompletionKind
   let description: String
 }
 
-/// 選択候補の脇に出す詳細カード（Autocomplete サイドパネル）。幅 250・radius 10・
-/// padding 10×12・要素間 gap 7。グリフ（選択 kind）＋名前(mono 11)＋種別ラベル＋説明（sans 10.5・行間 1.5）。
 struct CompletionSideCard: View {
   let name: String
   let kind: CompletionKind
   let description: String
-  /// 背景透過（既定は不透明＝preview は現行のガラスカード）。SurfaceView が実ホルダーを渡す。
   var translucency = ChromeTranslucency()
 
   private static let width: CGFloat = 250
@@ -94,7 +84,6 @@ struct CompletionSideCard: View {
       .padding(.horizontal, Theme.Space.beat)
       .frame(width: Self.width, alignment: .leading)
     }
-    // GlassPanel(.popup) が背景透過/ブラーを読む注入点（別 NSHostingView ゆえ root で配る）。
     .environment(\.chromeTranslucency, translucency)
   }
 }

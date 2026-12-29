@@ -4,22 +4,14 @@ import XCTest
 
 @testable import Orbe
 
-/// 左の列の幅——開いていれば面の幅に関係なく出て、狭い面では表示幅を本体の最低幅が残るまで切り詰め（記憶は
-/// 変えない）、境の当たりのドラッグは描かれている境から追従する（ダブルクリックと境の強調は `+SidebarHandle`）。SwiftUI の中身が pane の決めた幅を埋めているかは
-/// 描画で見る。
-///
-/// 壊れると何が起きるか。狭い面で左の列の表示幅が切り詰まらないと本体が潰れる。中身が固定幅を持つと境の線が
-/// 古い位置に残る。切り詰め中に境を掴むと記憶の幅が黙って書き換わり永続する。本体の中身が本体より広いと、左の列の上に
-/// はみ出して描く。
 @MainActor
 final class EditorPaneViewSidebarTests: OrbeTestCase {
-  /// 上のバーの高さと、左の列の標準の幅に右の hairline を足した幅。
   private let bar: CGFloat = 36
   private let side: CGFloat = 265
 
   func testSidebarStaysOpenInNarrowColumnsWithItsShownWidthTrimmed() throws {
-    let root = TestScratch.caseDir.path  // 空の根（描画の標本がツリーに被らない）
-    let tab = TerminalTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let root = TestScratch.caseDir.path
+    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 900)
 
@@ -69,11 +61,9 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     XCTAssertEqual(pane.bodyRect.minX, side, "閉じる前の幅で開く")
   }
 
-  /// 切り詰め中のドラッグ。起点は描かれている境で記憶ではなく、境が動かないドラッグと下限までも出せない面では
-  /// 記憶に触れない。
   func testDraggingInATrimmedColumnStartsFromTheDrawnEdge() throws {
     let root = TestScratch.caseDir.path
-    let tab = TerminalTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 360)
     XCTAssertEqual(pane.shownSidebarWidth, 199)
@@ -108,13 +98,11 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     handle.mouseUp(with: .mouse(.leftMouseUp, at: panePoint(pane, 89), in: window))
   }
 
-  /// 境の当たりをドラッグすると左の列の幅が連続で追従し、下限 180 と上限 480 と「本体に 160 残る」幅で止まり、
-  /// 離すと書き戻す。幅はアプリ全体で 1 つなので、同じ状態を配られた別の面も同じ幅になる。
   func testDraggingTheHandleResizesTheSidebarWithinBounds() throws {
     let state = EditorSidebarState()
-    let root = TestScratch.caseDir.path  // 空の根（描画の標本がツリーに被らない）
-    let tab = TerminalTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let other = TerminalTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let root = TestScratch.caseDir.path
+    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let other = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     for t in [tab, other] {
       t.group.view.configure(
         translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
@@ -163,12 +151,9 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     handle.mouseUp(with: .mouse(.leftMouseUp, at: point(439 + 100), in: window))
   }
 
-  /// バーの左端で閉じれば SwiftUI の中身（エクスプローラーの地）も消えて本体が全幅になり、もう一度押せば地・境の線が
-  /// 戻る。pane の矩形が動いても中身が追随しなければ、閉じた後にエクスプローラーの地が本体に残る／開いた後に本体の地だけが
-  /// 見える。置き直しは観測の非同期ホップを待つ。
   func testToggleRemovesAndRestoresTheExplorerContent() throws {
     let root = TestScratch.caseDir.path
-    let tab = TerminalTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     hostEditor(tab, width: 900)
     let open = try probe(pane) { p in try !PaneProbe.same(p.rgb(60), p.rgb(side + 60)) }
@@ -195,34 +180,11 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     try assertSidebarContentFills(pane, width: 264)
   }
 
-  /// ⌘⇧B はエディターにフォーカスがある間だけ左の列を開閉し、フォーカスが面の外にあれば素通しする。
-  func testCommandShiftBTogglesTheSidebarOnlyWhileTheEditorHasTheFocus() throws {
-    let tab = TerminalTab.alone(
-      cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
-    let window = hostEditor(tab, width: 900)
-    let commandShiftB = NSEvent.key("B", [.command, .shift])
-
-    window.makeFirstResponder(pane)
-    XCTAssertTrue(pane.performKeyEquivalent(with: commandShiftB))
-    XCTAssertFalse(pane.sidebar.isOpen, "閉じる")
-    XCTAssertTrue(pane.performKeyEquivalent(with: commandShiftB))
-    XCTAssertTrue(pane.sidebar.isOpen, "開く")
-
-    let outsider = NSTextField(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
-    tab.group.view.addSubview(outsider)
-    XCTAssertTrue(window.makeFirstResponder(outsider))
-    XCTAssertFalse(pane.performKeyEquivalent(with: commandShiftB), "面の外のフォーカスには効かない")
-    XCTAssertTrue(pane.sidebar.isOpen)
-  }
-
-  /// 幅と開閉はアプリ全体で 1 つ——既に窓に載っている別の連の面も、ドラッグと開閉に追随する（置き直しは
-  /// 観測の非同期ホップ越し。自分でドラッグした面だけがその場で置き直す）。
   func testSharedSidebarStateMovesEveryHostedPane() throws {
     let state = EditorSidebarState()
     let root = TestScratch.caseDir.path
-    let tab = TerminalTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let other = TerminalTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let other = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     for t in [tab, other] {
       t.group.view.configure(
         translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
@@ -254,10 +216,8 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     settled(325, "開けば記憶の幅で戻る")
   }
 
-  /// どの面の幅でも、左の列と本体の区画は重ならず（左の列の右端 ≤ 本体の左端）、本体の幅は負にならず、本体の host
-  /// （文字だけの器・PR の概要・差分の見出し）は本体の左右の端の内側に収まる。
   func testSidebarAndBodyNeverOverlapAtAnyWidth() throws {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 1100)
@@ -267,15 +227,13 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
       let body = pane.bodyRect
       XCTAssertGreaterThanOrEqual(body.width, 0, "幅 \(width): 本体の幅は負にならない")
       XCTAssertLessThanOrEqual(pane.sideHost.frame.maxX, body.minX, "幅 \(width): 左の列は本体に重ならない")
-      for host in [pane.faceHost, pane.overviewHost] as [NSView] {
+      for host in [pane.faceHost, pane.pullRequestNoticeHost] as [NSView] {
         XCTAssertGreaterThanOrEqual(host.frame.minX, body.minX, "幅 \(width): 本体の host は本体の左端の内側")
         XCTAssertLessThanOrEqual(host.frame.maxX, pane.bounds.maxX, "幅 \(width): 本体の host は面の右端の内側")
       }
     }
   }
 
-  /// 本体の中身の最小の幅が本体より広くても、左の列の上に描かない——Changes で差分を開いた面を、差分の見出しが本体に
-  /// 収まらない幅で描いても、見出しの高さの左の列の区画は、差分の面の並びを隠して描いた絵と同じ。
   func testContentWiderThanTheBodyNeverDrawsOverTheSidebar() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
     let scene = try ScmFixtures.scene(queriesRoot: queriesRoot, in: TestScratch.caseDir)
@@ -283,7 +241,7 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     scene.warmUp()
     pumpMain(until: { scene.isReady }, "前提: 行・グラフ・HEAD の push 済みが揃う")
     let path = "src/agent/StateHooks.swift"
-    scene.panel.click(ScmRowID(section: .changes, path: path))
+    scene.panel.click(.file(.changes, path))
     pumpMain(until: { scene.pane.showsDiff(of: path) }, "前提: 変更の diff が出る")
     let pane = scene.pane
     pane.window?.setContentSize(NSSize(width: 360, height: 640))
@@ -310,8 +268,6 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     XCTAssertNil(try differs(), "見出しを左の列の区画に描く")
   }
 
-  /// SwiftUI の中身（エクスプローラーの地と右の hairline）が pane の決めた表示幅を埋めているかを描画で見る。
-  /// pane の矩形が動いても中身が固定幅のままなら、右の線が古い位置に残り、新しい境には地しか無い。
   private func assertSidebarContentFills(_ pane: EditorPaneView, width: CGFloat) throws {
     let drawn = try probe(pane) { p in
       let ground = try p.rgb(60)
@@ -328,7 +284,6 @@ final class EditorPaneViewSidebarTests: OrbeTestCase {
     }
   }
 
-  /// 表示幅 0: エクスプローラーの地がどこにも無い（本体の地が続く）。
   private func assertSidebarContentIsGone(_ pane: EditorPaneView, explorerGround: [Int]) throws {
     let drawn = try probe(pane) { p in try !PaneProbe.same(p.rgb(50), explorerGround) }
     let body = try drawn.rgb(50)

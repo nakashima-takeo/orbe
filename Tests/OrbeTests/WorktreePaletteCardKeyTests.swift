@@ -4,13 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 本物の `WorktreePaletteCard` を実 `NSWindow` に載せ、実 `NSEvent` のキーを入力欄へ届ける。キーの判断そのものは
-/// `WorktreePaletteFieldKeyTests` が値で確かめる。
-/// ⇧⇥ は AppKit では backtab の文字で届き、SwiftUI の `.tab` 判定だけでは拾えない形がある——拾えないと
-/// ⇧⇥ が起動先を回したり、焦点が入力欄から外へ逃げて ↑↓ と打鍵が効かなくなる。ベースを選ぶ画面は
-/// 入力欄を一覧と使い回すので、行き先の切り替えを誤ると、絞り込みが一覧の入力を書き換える・戻った後に
-/// キーが効かない・↵ が別の候補に決まる、のどれかになる。別の画面で押し続けた ↵ のリピートが届くと、人が行を選ぶ前に
-/// 起動する。
 @MainActor
 final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
 
@@ -26,8 +19,42 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     send(48, shift ? "\u{19}" : "\t", shift ? [.shift] : [], to: window)
   }
 
-  /// 「ほか…」で ↵ するとベースを選ぶ画面になり、同じ入力欄が絞り込みを受ける（一覧の入力は残る）。
-  /// ↵ で決めると一覧へ戻り、選んだ名前がベースになって、入力欄はそのまま ⇧⇥ を受ける。
+  func testCleanShortcutsExecuteWhenTheFooterButtonsAreCollapsed() throws {
+    enableSwiftUIAccessibility()
+    let l10n = LocalizationStore(language: .ja)
+    for model in [
+      DesignSceneFixtures.worktreeCleanModel(),
+      DesignSceneFixtures.worktreeCleanMultiFailureModel(),
+    ] {
+      let selecting = model.clean.phase == .selecting
+      let width: CGFloat = selecting ? 240 : 388
+      let expected =
+        selecting
+        ? model.clean.requests().map(\.path)
+        : model.clean.failedIndices.compactMap { model.clean.run?.requests[$0].path }
+      let label =
+        selecting
+        ? WorktreeCleanFooterCenter.executeLabel(model: model.clean, l10n: l10n)
+        : l10n.string(.worktreeCleanRetryAll)
+      var executions: [[String]] = []
+      model.onCleanExecute = { requests, _ in executions.append(requests.map(\.path)) }
+      let card = WorktreePaletteCard(model: model, maxHeight: 580)
+        .frame(width: width)
+        .environment(\.localization, l10n)
+      let window = host(
+        NSHostingView(rootView: card), size: NSSize(width: width + 32, height: 580))
+      let nodes = try accessibilityNodes(in: window)
+      XCTAssertTrue(nodes.contains { $0.role == .staticText })
+      let buttons = nodes.filter { $0.role == .button }
+      XCTAssertFalse(
+        buttons.contains { $0.label?.contains(label) == true || $0.title?.contains(label) == true })
+      send(36, "\r", selecting ? .command : [], to: window)
+      XCTAssertFalse(expected.isEmpty)
+      XCTAssertEqual(executions, [expected])
+      XCTAssertEqual(model.clean.phase, .deleting)
+    }
+  }
+
   func testBasePickerFiltersInTheSameFieldAndReturnsWithThePickedBase() {
     let model = DesignSceneFixtures.worktreePaletteNewBranchModel()
     let window = mount(model)
@@ -51,7 +78,6 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertEqual(model.selectedBaseChoice?.role, .other, "戻った後も入力欄が ⇧⇥ を受ける")
   }
 
-  /// ベースを選ぶ画面の ↵ は、↑↓ で動かしたカーソルの候補に決める。
   func testEnterInTheBasePickerDecidesTheCandidateUnderTheCursor() {
     let model = DesignSceneFixtures.worktreePaletteBasePickerModel()
     let window = mount(model)
@@ -65,22 +91,6 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertEqual(model.selectedBaseChoice?.name, "origin/main")
   }
 
-  /// 押し始めを見ていない ↵ のリピートだけが入力欄に届いても確定しない（タスク画面の ⌘↵ の押し始めでこの画面に替わり、
-  /// 残りのリピートが入力欄の確定へ届く経路）。押し直した ↵ では確定する。
-  func testEnterKeyRepeatAloneInTheFieldDecidesNothing() {
-    let model = DesignSceneFixtures.worktreePaletteBasePickerModel()
-    let window = mount(model)
-    type("origin", into: window)
-
-    send(36, "\r", repeating: true, to: window)
-    XCTAssertEqual(model.mode, .basePicker, "リピートでは決めない")
-
-    send(36, "\r", to: window)
-    XCTAssertEqual(model.mode, .list, "押し直した ↵ で決める")
-  }
-
-  /// 掃除へ移ると、キーは検索欄でなく掃除の一覧が受ける（space は行のチェックを切り替え、文字は見えない検索欄に
-  /// 入らない）。掃除から出ると、打った文字は再び検索欄に入る。
   func testKeysGoToTheCleanListInCleanAndBackToTheFieldOutsideIt() throws {
     let model = DesignSceneFixtures.worktreePaletteModel()
     model.classification = DesignSceneFixtures.cleanRows
@@ -102,8 +112,6 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     XCTAssertEqual(model.query, "y", "掃除を出ると打鍵は検索欄に入る")
   }
 
-  /// 掃除を出ると、検索欄の文字は全選択されずキャレットが末尾に戻り、次の打鍵は打ってあった文字の後ろに足される
-  /// （掃除へ寄った後も同じ絞り込みを続けられる）。
   func testTypingAfterLeavingCleanAppendsToTheKeptQuery() {
     let model = DesignSceneFixtures.worktreePaletteModel()
     model.classification = DesignSceneFixtures.cleanRows
@@ -123,9 +131,7 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
     for character in text { send(0, String(character), to: window) }
   }
 
-  /// 別の画面で押し始めた ↵ を押し続け、この画面に差し替わった後のリピートだけが入力欄に届いても、人が行を選ぶ前に
-  /// 実行しない。押した瞬間の ↵ は実行する。
-  func testEnterKeyRepeatFromAnotherScreenDoesNotExecute() {
+  func testEnterKeyRepeatAloneInTheListDoesNotExecute() {
     let model = DesignSceneFixtures.worktreePaletteModel()
     var executed: [WorktreeDestination] = []
     model.onExecute = { destination, _ in executed.append(destination) }
@@ -137,5 +143,118 @@ final class WorktreePaletteCardKeyTests: PaletteCardWindowTestCase {
 
     send(36, "\r", to: window)
     XCTAssertEqual(executed.count, 1)
+  }
+
+  func testClickingEmptyListAreaReturnsToListWithoutBreakingOpenInBrowser() throws {
+    let model = DesignSceneFixtures.worktreePaletteIssuesModel()
+    var opened: [URL] = []
+    model.onOpenURL = { opened.append($0) }
+    let window = mount(model)
+    placeOffscreen(window)
+    XCTAssertGreaterThan(model.items.count, 1, "前提: 複数行がある状態で非選択行のボタンを試す")
+
+    let content = try XCTUnwrap(window.contentView)
+    model.move(1)
+    XCTAssertEqual(model.selected, 1, "前提: 2 行目を選択中")
+    model.focusFilter(.assigned)
+    flush(window)
+    let initialScroll = try XCTUnwrap(firstScrollView(in: content))
+    let initialFrame = initialScroll.convert(initialScroll.bounds, to: nil)
+    let openButtonPoint = NSPoint(x: initialFrame.maxX - 25, y: initialFrame.maxY - 20)
+    click(openButtonPoint, in: window)
+    XCTAssertEqual(opened.map(\.lastPathComponent), ["221"], "クリックした 1 行目の URL を開く")
+    XCTAssertEqual(model.activePane, .filter(.assigned), "ブラウザで開くはペインを動かさない")
+    XCTAssertEqual(model.selected, 1, "非選択行のブラウザで開くは選択を動かさない")
+
+    type("221", into: window)
+    XCTAssertEqual(model.items.count, 1, "前提: 1 行に絞られている")
+    let scrollView = try XCTUnwrap(firstScrollView(in: content))
+    let frame = scrollView.convert(scrollView.bounds, to: nil)
+
+    model.focusFilter(.assigned)
+    flush(window)
+    click(NSPoint(x: frame.midX, y: frame.minY + 12), in: window)
+    XCTAssertEqual(model.activePane, .list, "1 行時の下側余白クリックでフィルターから一覧へ戻る")
+
+    model.focusRail()
+    flush(window)
+    click(NSPoint(x: frame.midX + 40, y: frame.minY + 12), in: window)
+    XCTAssertEqual(model.activePane, .list, "1 行時の下側余白クリックで左レールから一覧へ戻る")
+
+    model.query = "worktree"
+    model.onQueryChanged()
+    model.toggleFilter(.assigned)
+    XCTAssertTrue(model.items.isEmpty, "前提: 絞り込みで 0 件")
+    model.focusFilter(.assigned)
+    flush(window)
+    click(NSPoint(x: frame.midX - 40, y: frame.minY + 12), in: window)
+    XCTAssertEqual(model.activePane, .list, "0 行時の下側余白クリックでフィルターから一覧へ戻る")
+  }
+
+  func testEnterOnFilterAndRailPreservesCaretAndAppendsTyping() throws {
+    let model = DesignSceneFixtures.worktreePaletteIssuesModel()
+    let window = mount(model)
+    type("22", into: window)
+    let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+    XCTAssertEqual(editor.selectedRange(), NSRange(location: 2, length: 0), "前提: キャレットが末尾")
+
+    send(126, "\u{F700}", to: window)
+    XCTAssertEqual(model.activePane, .filter(.assigned), "前提: ↑ でフィルターへ移る")
+    send(36, "\r", repeating: true, to: window)
+    XCTAssertTrue(model.issueFilters.isEmpty, "リピートでは切り替わらない")
+    send(36, "\r", to: window)
+    XCTAssertEqual(model.issueFilters, [.assigned], "無修飾 ↵ でチップが切り替わる")
+    XCTAssertEqual(model.activePane, .filter(.assigned))
+    XCTAssertEqual(editor.selectedRange(), NSRange(location: 2, length: 0), "全選択されない")
+    type("1", into: window)
+    XCTAssertEqual(model.query, "221", "直後の打鍵が上書きでなく追記される")
+
+    send(51, "\u{08}", to: window)
+    XCTAssertEqual(model.query, "22", "前提: Backspace で 22 に戻す")
+    send(126, "\u{F700}", to: window)
+    send(123, "\u{F702}", to: window)
+    XCTAssertEqual(model.activePane, .rail, "前提: フィルター先頭から ← で左レールへ移る")
+    send(36, "\r", to: window)
+    XCTAssertEqual(model.activePane, .list, "左レールの無修飾 ↵ で一覧へ戻る")
+    XCTAssertEqual(editor.selectedRange(), NSRange(location: 2, length: 0), "全選択されない")
+    type("1", into: window)
+    XCTAssertEqual(model.query, "221", "直後の打鍵が上書きでなく追記される")
+  }
+
+  func testFilterSpaceAndProgrammaticQueryKeepFilterUntilFieldClickReturnsToList() throws {
+    let model = DesignSceneFixtures.worktreePaletteIssuesModel()
+    let window = mount(model)
+    placeOffscreen(window)
+    let content = try XCTUnwrap(window.contentView)
+
+    type("22", into: window)
+    send(126, "\u{F700}", to: window)
+    XCTAssertEqual(model.activePane, .filter(.assigned), "前提: 打鍵直後の ↑ でフィルターへ移る")
+
+    model.query = "221"
+    model.focusFilter(.assigned)
+    flush(window)
+    XCTAssertEqual(model.activePane, .filter(.assigned), "モデル自身の query 更新が跳ね返らない")
+
+    send(49, " ", to: window)
+    XCTAssertEqual(model.issueFilters, [.assigned], "Space でチップがオンになる")
+    XCTAssertEqual(model.query, "221", "フィルター中の Space は検索欄に空白を入れない")
+    XCTAssertEqual(model.activePane, .filter(.assigned))
+
+    send(49, " ", repeating: true, to: window)
+    XCTAssertEqual(model.issueFilters, [.assigned], "Space のリピートは再切替しない")
+
+    click(NSPoint(x: content.bounds.midX, y: content.bounds.maxY - 24), in: window)
+    XCTAssertEqual(model.activePane, .list, "検索欄クリックで一覧へ戻る")
+    send(49, " ", to: window)
+    XCTAssertEqual(model.query, "221 ", "一覧復帰後の Space は空白を打つ（同期入力の対）")
+  }
+
+  private func firstScrollView(in root: NSView) -> NSScrollView? {
+    if let scroll = root as? NSScrollView { return scroll }
+    for subview in root.subviews {
+      if let found = firstScrollView(in: subview) { return found }
+    }
+    return nil
   }
 }

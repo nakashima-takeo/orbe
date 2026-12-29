@@ -3,14 +3,8 @@ import XCTest
 
 @testable import Orbe
 
-/// エージェントのカスタム起動コマンド構文検証（第 1 段同期字句検査・警告診断・第 2 段 `/bin/sh -n` 裏取り）の検証。
-///
-/// 壊れると何が起きるか: 未閉じ引用符・末尾の `\` や `#` コメント・`;;`・末尾複合終端など、後ろに `"$@"` を
-/// 連結すると起動が即死するコマンドが保存や永続読出を素通りする。逆に、環境変数前置やラッパーなどの正当なコマンドや、
-/// 必須引数欠落・複合コマンドの警告付き確定が誤って弾かれる。
 final class AgentLaunchCommandTests: OrbeTestCase {
 
-  /// 正常な 1 行コマンドは前後の ASCII スペースを取り除いて受理し、引用符内の `#` や演算子を誤検知しない。
   func testValidSingleLineCommandsAreNormalizedAndAccepted() {
     let cases: [(raw: String, expected: String)] = [
       ("  claude  ", "claude"),
@@ -36,7 +30,6 @@ final class AgentLaunchCommandTests: OrbeTestCase {
     }
   }
 
-  /// 第 1 段の同期字句検査が、制御文字・空・未閉じ構造・ヒアドキュメント・末尾 `\`・コメントを拒否する。
   func testLexicalSyntaxErrorsAreRejectedSynchronously() {
     let cases: [(String, AgentLaunchCommand.SyntaxError)] = [
       (" claude\n ", .controlCharacter),
@@ -63,7 +56,6 @@ final class AgentLaunchCommandTests: OrbeTestCase {
     }
   }
 
-  /// 演算子位置不正（`;;` を含む）・末尾演算子・末尾複合終端（直後にリダイレクトが続く形を含む）・実行語なしを第 1 段で拒否する。
   func testStructuralSyntaxErrorsAreRejectedSynchronously() {
     let cases: [(String, AgentLaunchCommand.SyntaxError)] = [
       ("&& claude", .consecutiveOperator("&&")),
@@ -87,7 +79,6 @@ final class AgentLaunchCommandTests: OrbeTestCase {
     }
   }
 
-  /// 必須引数の欠落（最後の単純コマンド基準）と複合コマンドはエラーにせず警告として報告する。
   func testWarningsFlagMissingRequiredArgumentAndCompoundCommandWithoutBlocking() {
     let codexMissing = AgentLaunchCommand.inspect("FOO=1 codex --model o3", agent: "codex")
     XCTAssertNil(codexMissing.error)
@@ -114,8 +105,6 @@ final class AgentLaunchCommandTests: OrbeTestCase {
     XCTAssertEqual(compoundClaude.warnings, [.compoundCommand])
   }
 
-  /// 第 2 段の保存時検証は、第 1 段を通過する 1 行 POSIX 構文誤りを `/bin/sh -n` で捕まえ、
-  /// コマンドを一切実行せず、`-` 始まりのコマンドも `--` によりオプション誤認しない。
   func testValidateForSaveCatchesPosixSyntaxErrorsAndGuardsLeadingDashWithoutExecuting() throws {
     let marker = TestScratch.caseDir.appendingPathComponent("must-not-run").path
     let safeCmd = "touch '\(marker)' && claude"
@@ -138,8 +127,6 @@ final class AgentLaunchCommandTests: OrbeTestCase {
       "`--` により先頭 `-` のコマンドが /bin/sh のオプションに誤認されない")
   }
 
-  /// ANSI-C クォート（`$'...'`）の正常・二重引用符内非解釈・未閉じ拒否と、
-  /// `if`/`while`/`until` 直後や `}`/`fi` 複合終端後のコマンド先頭判定（`{` 開き検出）を検証する。
   func testAnsiCQuotesAndCompoundGroupHeadDetection() {
     let validCases = [
       "FOO=$'it\\'s ok' claude",

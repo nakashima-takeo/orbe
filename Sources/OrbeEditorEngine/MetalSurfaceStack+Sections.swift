@@ -1,37 +1,59 @@
 import AppKit
 import OrbeEditorCore
 
-/// 区画の列と配置を置く——列を丸ごと置くか、列の中の区画を id で置き直し、外れた面を戻し、載った面を移し、左右の面の対を
-/// 結ぶ。区画を置き直す仕事は、置き直す区画の数に比例し、列の長さに依らない。
 extension MetalSurfaceStack {
   func setSections(_ list: [StackSection], layout: StackLayout) {
     guard !isClosed else { return }
-    precondition(Set(list.map(\.id)).count == list.count, "区画の id は列の中で一意")
     precondition(overview == .thumbs || Self.fitsDocument(list), "文書の形の区画の列は、見出しの無い面 1 枚の区画 1 つか空")
     guard layout != self.layout || !matches(list) else { return }
-    for index in sections.indices where sections[index].holdsContent {
-      lastHeights[sections[index].id] = bodyHeight(of: index)
+    let old = contentIndices.map { sections[$0] }
+    let before = state(of: old)
+    var keys: [StackSectionID] = []
+    keys.reserveCapacity(list.count)
+    var nextIndexByID: [StackSectionID: Int] = [:]
+    nextIndexByID.reserveCapacity(list.count)
+    for index in list.indices {
+      let key = StackSectionID(list[index].id)
+      precondition(nextIndexByID.updateValue(index, forKey: key) == nil, "区画の id は列の中で一意")
+      keys.append(key)
     }
-    let previous = Dictionary(uniqueKeysWithValues: sections.map { ($0.id, $0) })
-    let next = list.map {
-      Section($0, body: body(of: $0, previous: previous[$0.id]), inset: documentInset)
+    let carried = carriedSections(into: nextIndexByID)
+    var next: [Section] = []
+    next.reserveCapacity(list.count)
+    var holding: [Int] = []
+    var cursor = carried.startIndex
+    for index in list.indices {
+      var previous: Int?
+      if cursor < carried.endIndex, carried[cursor].at == index {
+        previous = carried[cursor].previous
+        cursor += 1
+      }
+      let section = section(list[index], replacing: previous)
+      if section.holdsContent { holding.append(index) }
+      next.append(section)
     }
-    let before = state(of: sections)
-    release(sections, keeping: next)
-    let drawn = headers.compactMap { index, entry in
-      sections[index].header?.zone === entry.zone ? (sections[index].id, entry) : nil
+    release(old, keeping: state(of: holding.map { next[$0] }))
+    var drawn: [Int: ZoneEntry] = [:]
+    for (index, entry) in headers {
+      guard let at = nextIndexByID[sectionIDs[index]], next[at].header?.zone === entry.zone
+      else { continue }
+      drawn[at] = entry
     }
     sections = next
+    sectionIDs = keys
+    indexByID = nextIndexByID
     self.layout = layout
     listRevision += 1
     unmeasured = nil
-    reindex()
+    unplaced = nil
+    indexBySurface = [:]
+    indexByZone = [:]
+    pictureIndices = []
     headers = [:]
-    for (id, entry) in drawn {
-      guard let index = indexByID[id], sections[index].header?.zone === entry.zone else { continue }
-      headers[index] = entry
-    }
-    mount(sections.indices, addedTo: before)
+    for index in holding { register(sections[index], at: index) }
+    for (index, entry) in drawn { drawHeader(entry, at: index) }
+    remount()
+    mount(holding, addedTo: before)
     sectionsDidChange()
   }
 
@@ -43,25 +65,21 @@ extension MetalSurfaceStack {
       "文書の形の区画の列は、見出しの無い面 1 枚の区画 1 つか空")
     let relaid = layout != self.layout
     guard !changed.isEmpty || relaid else { return }
-    for (index, _) in changed where sections[index].holdsContent {
-      lastHeights[sections[index].id] = bodyHeight(of: index)
-    }
     let old = changed.map { sections[$0.index] }
     let next = changed.map {
-      Section(
-        $0.section, body: body(of: $0.section, previous: sections[$0.index]),
-        inset: documentInset)
+      section($0.section, replacing: $0.index)
     }
     let before = state(of: old)
-    release(old, keeping: next)
+    release(old, keeping: state(of: next))
     for (index, section) in zip(changed.map(\.index), old) { unregister(section, at: index) }
     for (index, section) in zip(changed.map(\.index), next) {
-      if sections[index].header?.zone !== section.header?.zone { headers[index] = nil }
+      if sections[index].header?.zone !== section.header?.zone { eraseHeader(at: index) }
       sections[index] = section
       register(section, at: index)
     }
     self.layout = layout
     unmeasured?.formUnion(changed.map(\.index))
+    unplaced?.formUnion(changed.map(\.index))
     remount()
     mount(changed.map(\.index), addedTo: before)
     if relaid {
@@ -70,11 +88,20 @@ extension MetalSurfaceStack {
     sectionsDidChange()
   }
 
-  /// 置き直す区画 `list` のうち、今と違う区画と、その番号。
+  func drawHeader(_ entry: ZoneEntry, at index: Int) {
+    headers[index] = entry
+    indexByZone[ObjectIdentifier(entry.zone)] = index
+  }
+
+  func eraseHeader(at index: Int) {
+    guard let entry = headers.removeValue(forKey: index) else { return }
+    forget(entry.zone, at: index)
+  }
+
   private func changes(in list: [StackSection]) -> [(index: Int, section: StackSection)] {
     var changed: [(index: Int, section: StackSection)] = []
     for section in list {
-      guard let index = indexByID[section.id] else {
+      guard let index = index(of: section.id) else {
         preconditionFailure("置き直す区画の id は列にある")
       }
       if !Self.matches(section, sections[index]) { changed.append((index, section)) }
@@ -83,13 +110,26 @@ extension MetalSurfaceStack {
     return changed
   }
 
+  private func carriedSections(into next: [StackSectionID: Int]) -> [(at: Int, previous: Int)] {
+    var carried: [(at: Int, previous: Int)] = []
+    for index in sections.indices
+    where sections[index].holdsContent || sections[index].remembered != nil {
+      if let at = next[sectionIDs[index]] { carried.append((at, index)) }
+    }
+    return carried.sorted { $0.at < $1.at }
+  }
+
+  private var contentIndices: [Int] {
+    pictureIndices.union(indexBySurface.values).sorted()
+  }
+
   private func sectionsDidChange() {
+    pruneStaleRevealedAnchors()
+    dropTextSelectionIfRemoved()
     sectionsRevision += 1
-    listDirty = true
     invalidate()
   }
 
-  /// 区画 `sections` に載っている面と、左右の面の対。
   private func state(of sections: [Section]) -> (
     surfaces: Set<ObjectIdentifier>, pairs: Set<StackPairKey>
   ) {
@@ -99,10 +139,9 @@ extension MetalSurfaceStack {
     )
   }
 
-  /// 外す区画 `old` の面のうち、次の区画 `next` に無い面を外す——キーの行き先なら行き先を無くし、無くなる左右の面の対を
-  /// 解き、並びから外す（外した面は描かれない）。
-  private func release(_ old: [Section], keeping next: [Section]) {
-    let kept = state(of: next)
+  private func release(
+    _ old: [Section], keeping kept: (surfaces: Set<ObjectIdentifier>, pairs: Set<StackPairKey>)
+  ) {
     let leaving = old.flatMap(\.surfaces).filter { !kept.surfaces.contains(ObjectIdentifier($0)) }
     if let key, leaving.contains(where: { $0 === key }) { makeKey(nil) }
     for section in old {
@@ -114,14 +153,13 @@ extension MetalSurfaceStack {
     for surface in leaving { surface.move(to: nil) }
   }
 
-  /// 区画 `indices` の面を載せる——前の状態 `before` に無かった面を並びへ載せ、どの面にも幅と、置き場が渡す配置（俯瞰を
-  /// 描くのは文書の形だけ。上端の帯の高さは区画の帯の高さ）を渡し、新しい左右の面の対を互いの相手にする。
   private func mount(
     _ indices: some Sequence<Int>,
     addedTo before: (surfaces: Set<ObjectIdentifier>, pairs: Set<StackPairKey>)
   ) {
     for index in indices {
       let section = sections[index]
+      let paired = if case .pair = section.body { true } else { false }
       for surface in section.surfaces {
         let added = !before.surfaces.contains(ObjectIdentifier(surface))
         if added {
@@ -129,7 +167,8 @@ extension MetalSurfaceStack {
           surface.updateFocus(false)
         }
         surface.setPlacement(
-          PlacingArrangement(drawsOverview: overview == .document, inset: CGFloat(section.band)))
+          PlacingArrangement(
+            drawsOverview: overview == .document, inset: CGFloat(section.band), isPaired: paired))
         resize(surface, force: added)
       }
       guard case .pair(let left, let right) = section.body, let pair = section.pairKey,
@@ -139,24 +178,31 @@ extension MetalSurfaceStack {
     }
   }
 
-  /// 区画 `section` の中身（絵は、前の同じ id の区画が同じ絵を持っていれば、問うた絵を引き継ぐ）。
-  private func body(of section: StackSection, previous: Section?) -> Body {
-    switch section.body {
-    case .none:
-      return .none
-    case .picture(let zone):
-      if case .picture(let entry)? = previous?.body, entry.zone === zone { return .picture(entry) }
-      let width = size.width
-      let entry = ZoneEntry(zone: zone, width: width, picture: zone.picture(width: width))
-      paint(entry)
-      return .picture(entry)
-    case .surface(let surface):
-      return .surface(metal(surface))
-    case .pair(let left, let right):
-      return .pair(metal(left), metal(right))
-    case .space(let estimate):
-      return .space(lastHeights[section.id] ?? Double(max(0, estimate)))
+  private func section(_ item: StackSection, replacing previous: Int?) -> Section {
+    let remembered = previous.flatMap {
+      sections[$0].holdsContent ? bodyHeight(of: $0) : sections[$0].remembered
     }
+    let body: Body
+    switch item.body {
+    case .none:
+      body = .none
+    case .picture(let zone):
+      if let previous, case .picture(let entry) = sections[previous].body, entry.zone === zone {
+        body = .picture(entry)
+      } else {
+        let width = size.width
+        let entry = ZoneEntry(zone: zone, width: width, picture: zone.picture(width: width))
+        paint(entry)
+        body = .picture(entry)
+      }
+    case .surface(let surface):
+      body = .surface(metal(surface))
+    case .pair(let left, let right):
+      body = .pair(metal(left), metal(right))
+    case .space(let estimate):
+      body = .space(remembered ?? Double(max(0, estimate)))
+    }
+    return Section(item, body: body, remembered: remembered, inset: documentInset)
   }
 
   private func metal(_ surface: any TextSurface) -> MetalTextSurface {
@@ -169,20 +215,19 @@ extension MetalSurfaceStack {
     return surface
   }
 
-  /// 区画 `list` が文書の形に置けるか（見出しの無い、面 1 枚の区画が高々 1 つ）。
   private static func fitsDocument(_ list: [StackSection]) -> Bool {
     guard let section = list.first else { return true }
     guard list.count == 1, section.header == nil, case .surface = section.body else { return false }
     return true
   }
 
-  /// 区画の列が今と同じか（同じ値の押し直しは何もしない）。
   private func matches(_ list: [StackSection]) -> Bool {
     list.count == sections.count
-      && zip(list, sections).allSatisfy { new, old in new.id == old.id && Self.matches(new, old) }
+      && list.indices.allSatisfy {
+        list[$0].id == sectionIDs[$0].id && Self.matches(list[$0], sections[$0])
+      }
   }
 
-  /// 区画 `new` が、同じ id の区画 `old` と同じ見出しと中身を持つか。
   private static func matches(_ new: StackSection, _ old: Section) -> Bool {
     guard new.header?.zone === old.header?.zone,
       Double(new.header?.height ?? 0) == old.header?.height ?? 0,
@@ -197,55 +242,37 @@ extension MetalSurfaceStack {
     }
   }
 
-  /// 区画の列から、区画を引く表・描画スレッドへ渡す列・載っている面を作り直す。
-  private func reindex() {
-    indexByID = Dictionary(uniqueKeysWithValues: sections.enumerated().map { ($1.id, $0) })
-    indexBySurface = [:]
-    indexByZone = [:]
-    pictureIndices = []
-    placeList = sections.map(\.place)
-    for (index, section) in sections.enumerated() { register(section, at: index) }
-    remount()
-  }
-
-  /// 区画 `index` の `section` を、区画を引く表と描画スレッドへ渡す列に入れる。
   private func register(_ section: Section, at index: Int) {
     for surface in section.surfaces { indexBySurface[ObjectIdentifier(surface)] = index }
-    for zone in section.zones { indexByZone[ObjectIdentifier(zone)] = index }
-    if case .picture = section.body { pictureIndices.insert(index) }
-    placeList[index] = section.place
+    guard case .picture(let entry) = section.body else { return }
+    indexByZone[ObjectIdentifier(entry.zone)] = index
+    pictureIndices.insert(index)
   }
 
-  /// 区画 `index` の `section` を、区画を引く表から除く。
   private func unregister(_ section: Section, at index: Int) {
     for surface in section.surfaces { indexBySurface[ObjectIdentifier(surface)] = nil }
-    for zone in section.zones { indexByZone[ObjectIdentifier(zone)] = nil }
+    if case .picture(let entry) = section.body { forget(entry.zone, at: index) }
     pictureIndices.remove(index)
   }
 
-  /// 載っている面を、区画を引く表から区画の順に並べ直す。
+  private func forget(_ zone: SurfaceZone, at index: Int) {
+    let id = ObjectIdentifier(zone)
+    if indexByZone[id] == index { indexByZone[id] = nil }
+  }
+
   private func remount() {
     mounted = Set(indexBySurface.values).sorted().flatMap { sections[$0].surfaces }
   }
 }
 
 extension MetalSurfaceStack.Section {
-  /// 並びの区画 `section`（中身は `body`。見出しが無ければ、帯の高さは `inset`）。
-  init(_ section: StackSection, body: MetalSurfaceStack.Body, inset: Double) {
+  init(_ section: StackSection, body: MetalSurfaceStack.Body, remembered: Double?, inset: Double) {
     let header = section.header.map {
       MetalSurfaceStack.Header(zone: $0.zone, height: Double(max(0, $0.height)), shadow: $0.shadow)
     }
-    self.init(id: section.id, header: header, body: body, band: header?.height ?? inset)
+    self.init(header: header, body: body, band: header?.height ?? inset, remembered: remembered)
   }
 
-  /// 見出しと、絵だけの区画の絵。
-  @MainActor var zones: [SurfaceZone] {
-    var zones = header.map { [$0.zone] } ?? []
-    if case .picture(let entry) = body { zones.append(entry.zone) }
-    return zones
-  }
-
-  /// 描画スレッドへ渡す区画。
   @MainActor var place: PlaceSection {
     let body: PlaceSection.Body =
       switch body {
@@ -257,4 +284,19 @@ extension MetalSurfaceStack.Section {
       }
     return PlaceSection(band: band, header: header?.shadow, body: body)
   }
+}
+
+struct StackPairKey: Hashable {
+  let left: ObjectIdentifier
+  let right: ObjectIdentifier
+}
+
+struct StackSplit {
+  let left: CGFloat
+  let right: CGFloat
+  let rightWidth: CGFloat
+
+  var center: CGFloat { (left + right) / 2 }
+
+  func reach(hitWidth: CGFloat) -> CGFloat { max(hitWidth, right - left) / 2 }
 }

@@ -1,12 +1,5 @@
 import AppKit
 
-/// 押し続けの守り。行の部品を押して錨を受け取った列が張る。ポインタが押した部品の枠 `frame`（窓の座標）の中に居る間、
-/// その枠の中の左クリックの押下は、列が通すと答えたもの（留めている行の同じ部品）だけを通し、ほかは捨てる。続けて押して
-/// いる位置に、留めきれずに見出し・別の区分の行が来ても、その押下で何も起こさない。押下は窓の段で受ける——列が動いて、枠の中に
-/// 列の外の view が来ても、その押下を捨てるため。
-///
-/// ポインタが枠を出る・枠の外を押す・キー・ホイール・窓が key でなくなる・列が窓を離れる（`end`）と終わる。錨が外れても
-/// 終わらない（ポインタはまだ押し続けの位置に居る）。
 @MainActor
 final class RowListPressGuard {
   private weak var window: NSWindow?
@@ -38,7 +31,6 @@ final class RowListPressGuard {
     MainActor.assumeIsolated { end() }
   }
 
-  /// 守りを終える。
   func end() {
     if let monitor { NSEvent.removeMonitor(monitor) }
     monitor = nil
@@ -46,7 +38,6 @@ final class RowListPressGuard {
     resignObserver = nil
   }
 
-  /// 窓の押下を通すか捨てるか（nil で捨てる）。ほかの窓のイベントには触らない。
   private func filter(_ event: NSEvent) -> NSEvent? {
     guard let window, event.window === window else { return event }
     switch event.type {

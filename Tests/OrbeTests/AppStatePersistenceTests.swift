@@ -2,11 +2,8 @@ import XCTest
 
 @testable import Orbe
 
-/// `app-state.json` の読み書き。壊れると、1 箇所の書き込みが他の内部簿記（言語・プラグイン導入・
-/// PATH キャッシュ）を消す、または旧ファイルを読めずに初回扱いへ戻る。
 final class AppStatePersistenceTests: OrbeTestCase {
 
-  /// 部分更新は 1 field だけを変え、他の field を保つ（散在する書込点が共有する契約）。
   func testUpdateChangesOnlyTheMutatedField() {
     AppStatePersistence.save(
       AppStateFile(
@@ -20,7 +17,6 @@ final class AppStatePersistenceTests: OrbeTestCase {
     XCTAssertEqual(loaded?.cachedShellPath, "/bin/zsh", "他 field は保持")
   }
 
-  /// preferredLanguage を持たない旧 JSON もデコード成功（throw せず）し nil を返す＝後方互換。
   func testDecodesLegacyJsonWithoutPreferredLanguage() throws {
     let legacy = #"{"completionInstalled":true}"#
     try legacy.data(using: .utf8)!.write(to: appStateFile())
@@ -30,7 +26,30 @@ final class AppStatePersistenceTests: OrbeTestCase {
   }
 
   func testMissingFileLoadsNil() {
-    // ハーネスが配る隔離先へはまだ何も save していない＝ファイル不在。
     XCTAssertNil(AppStatePersistence.load(), "ファイル不在は nil（呼び出し側が既定 fallback）")
+  }
+
+  func testLegacySingleDigestDecodesWithoutLossAndMigratesToPerCLIDigests() throws {
+    let legacy = """
+      {"agentPluginsInstalled":true,"registeredAgentPluginDigest":"legacy-digest",\
+      "cachedShellPath":"/opt/bin:/usr/bin","preferredLanguage":"ja"}
+      """
+    try Data(legacy.utf8).write(to: appStateFile())
+
+    let loaded = try XCTUnwrap(AppStatePersistence.load())
+    XCTAssertEqual(loaded.agentPluginsInstalled, true)
+    XCTAssertEqual(loaded.cachedShellPath, "/opt/bin:/usr/bin")
+    XCTAssertEqual(loaded.preferredLanguage, "ja")
+    XCTAssertNil(loaded.registeredAgentPluginDigests, "旧単一指紋は CLI 別記録へ引き継がない")
+
+    AppStatePersistence.update { $0.registeredAgentPluginDigests = ["claude": "digest-1"] }
+
+    let migrated = try XCTUnwrap(AppStatePersistence.load())
+    XCTAssertEqual(migrated.registeredAgentPluginDigests, ["claude": "digest-1"])
+    XCTAssertEqual(migrated.agentPluginsInstalled, true)
+    XCTAssertEqual(migrated.cachedShellPath, "/opt/bin:/usr/bin")
+    XCTAssertEqual(migrated.preferredLanguage, "ja")
+    let raw = try String(contentsOf: appStateFile(), encoding: .utf8)
+    XCTAssertFalse(raw.contains("\"registeredAgentPluginDigest\""), "再保存で旧単一キーは消える")
   }
 }

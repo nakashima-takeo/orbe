@@ -5,14 +5,11 @@ private typealias Size = Theme.Layout
 private typealias Ink = Theme.Color
 private typealias Fonts = Theme.Typography
 
-/// 欄のブロックの操作の段の左に出す案内——すぐ公開する返信の案内と、未送信のレビューへ積む案内（積まれたコメントの件数。不明なら
-/// nil。0 か nil なら件数を出さない）。
 enum PrComposerHint {
   case publish
   case pendingReview(comments: Int?)
 }
 
-/// 欄のブロックのボタン 1 つ——押せる場所・文言・形（主＝地が accent で ⌘↵ の札つき／副＝薄い地／字だけ）・押せるか。
 struct PrComposerButton {
   enum Kind: Hashable {
     case primary
@@ -33,25 +30,19 @@ struct PrComposerButton {
   }
 }
 
-/// 案内の字と字体と色。
 private struct HintStyle {
   let text: String
   let font: NSFont
   let color: NSColor
 }
 
-/// ボタンの中身——文言と、スピナーを置くか・⌘↵ の札を置くか。
 private struct ButtonContent {
   let label: String
   let spinner: Bool
   let keyCap: Bool
 }
 
-/// 欄のブロック——返信欄・新しいコメントの欄・編集の欄が同じ部品で描く。上に全幅の入力欄（入力の段）、開いていれば下に
-/// 左の案内と右寄せのボタンの並び（操作の段）。
 extension PrCommentPicture {
-  /// 欄のブロックの中身——空の入力欄のプレースホルダ（無ければ nil）・操作の段の左の案内・ボタン（左から順。主ボタンは
-  /// 右端）・操作の段を開くか。
   struct Block {
     let placeholder: L10nKey?
     let hint: PrComposerHint?
@@ -59,10 +50,6 @@ extension PrCommentPicture {
     let opens: Bool
   }
 
-  /// 欄のブロックを左上 `origin`・幅 `width` に置き、高さを返す。入力の段は入力欄の箱（上下の余白 5・左右の余白 9・
-  /// 1 行の高さは入力欄の字の行の高さ。改行ごとに 1 行伸びる）。操作の段は入力の段の 8 下に置き、案内とボタンの並びが 1 行に
-  /// 収まらなければ案内を上の行（収まらなければ末尾を省く）、ボタンの並びを下の行にする。ボタンの並びが 1 行に収まらなければ、
-  /// 右寄せのまま後ろから詰めて行を分ける（主ボタンは最後の行の右端）。
   static func block(
     _ composer: PrCommentComposer, _ block: Block, at origin: CGPoint, width: CGFloat,
     _ canvas: inout PrCommentCanvas
@@ -102,7 +89,6 @@ extension PrCommentPicture {
     return y + Size.editorPrButton - top
   }
 
-  /// ボタンの幅 `widths` を、幅 `width` の行へ後ろから詰めて分けた、行ごとのボタンの添字（上の行から）。
   private static func buttonRows(_ widths: [CGFloat], width: CGFloat) -> [[Int]] {
     var rows: [[Int]] = []
     var row: [Int] = []
@@ -121,8 +107,6 @@ extension PrCommentPicture {
     return rows
   }
 
-  /// 入力欄の箱（角丸 7・地 `surfaceInk` の α .065・罫線の色の枠 1。入力欄が主〔キーの効く先〕の間は地 α .08・accent の α .6 の枠 1.5）を
-  /// `input` に敷き、上下 5・左右 9 の余白の内に入力欄の中身を置く。空の入力欄には、`placeholder` の文言を出す。
   static func fieldBox(
     _ composer: PrCommentComposer, in input: CGRect, placeholder: L10nKey?,
     _ canvas: inout PrCommentCanvas
@@ -156,7 +140,6 @@ extension PrCommentPicture {
     fieldContent(field, in: text, &canvas)
   }
 
-  /// 入力欄 `field` の中身を矩形 `text` に置く。書き込みの最中は入力欄を置かず（打てない）、入力欄の本文を押せない姿の字で描く。
   static func fieldContent(
     _ field: ZoneTextField, in text: CGRect, _ canvas: inout PrCommentCanvas
   ) {
@@ -174,8 +157,6 @@ extension PrCommentPicture {
     }
   }
 
-  // MARK: - 案内
-
   private static func hintStyle(_ hint: PrComposerHint, _ language: Language) -> HintStyle {
     switch hint {
     case .publish:
@@ -191,20 +172,16 @@ extension PrCommentPicture {
     }
   }
 
-  /// 案内の点の幅（点 6 と字との間 5。未送信のレビューへの案内だけ）。
   private static func hintDot(_ hint: PrComposerHint) -> CGFloat {
     guard case .pendingReview = hint else { return 0 }
     return Size.editorPrThreadDot + Size.editorPrHintDotGap
   }
 
-  /// 案内を省かずに出す幅。
   private static func hintWidth(_ hint: PrComposerHint, _ language: Language) -> CGFloat {
     let style = hintStyle(hint, language)
     return hintDot(hint) + PrCommentStyle.width(style.text, style.font)
   }
 
-  /// 案内を左端 `left`・幅 `width`（収まらなければ字の末尾を省く）・高さはボタンと同じ行の上端 `top` に置く。未送信の
-  /// レビューへの案内は、待ちの色の点 6 と字（sans 11 medium）、すぐ公開する返信の案内は、控えめな字（sans 11）。
   private static func hint(
     _ hint: PrComposerHint, left: CGFloat, width: CGFloat, top: CGFloat,
     _ canvas: inout PrCommentCanvas
@@ -226,15 +203,11 @@ extension PrCommentPicture {
       baseline: PrCommentStyle.baseline(top: top, height: height, font: font))
   }
 
-  // MARK: - ボタン
-
-  /// 送信中の字（返信のボタンだけ。すぐ公開する返信は「送信中…」、レビューに積む返信は「追加中…」）。
   private static func sendingKey(_ control: PrCommentControl) -> L10nKey? {
     guard case .reply(let delivery, _) = control else { return nil }
     return delivery == .published ? .editorPrThreadSending : .editorPrThreadAdding
   }
 
-  /// ボタン `button` の中身——送信中のボタンなら、スピナーと送信中の字。そうでなければ文言と、主ボタンなら ⌘↵ の札。
   private static func content(_ button: PrComposerButton, _ state: State) -> ButtonContent {
     if state.sendingReply == button.control, let key = sendingKey(button.control) {
       return ButtonContent(label: L10n.string(key, state.language), spinner: true, keyCap: false)
@@ -248,7 +221,6 @@ extension PrCommentPicture {
     kind == .primary ? Fonts.editorPrThreadPrimaryButton : Fonts.editorPrThreadButton
   }
 
-  /// ⌘↵ の札の字。
   private static let keyCapLabel = "⌘↵"
 
   private static func keyCapWidth() -> CGFloat {
@@ -266,7 +238,6 @@ extension PrCommentPicture {
     return width
   }
 
-  /// 字の色。
   private static func ink(_ kind: PrComposerButton.Kind, hovered: Bool) -> NSColor {
     switch kind {
     case .primary: Ink.onAccent
@@ -275,7 +246,6 @@ extension PrCommentPicture {
     }
   }
 
-  /// 地の色（無ければ nil）。
   private static func ground(_ kind: PrComposerButton.Kind, hovered: Bool) -> NSColor? {
     switch kind {
     case .primary: Ink.accentPrimary
@@ -287,10 +257,6 @@ extension PrCommentPicture {
     }
   }
 
-  /// ボタン 1 つ（高さ 24・左右の余白 9・角丸 6・字 11.5）を左端 `left`・上端 `top` に置く。主は地が accent・字が accent の上の字の
-  /// 色（semibold）で、字の後に ⌘↵ の札（高さ 15・左右の余白 4・角丸 5・地は黒の α .16）。副は `surfaceInk` の α .08 の地
-  /// （ホバーで .13）と `textPrimary` の字。字だけのボタンは `textSecondary` の字（ホバーで α .08 の地と `textPrimary` の字）。
-  /// 送信中のボタンは、字の前にスピナー（10 角）を置く。押せない姿は全体を薄める。
   private static func button(
     _ button: PrComposerButton, left: CGFloat, top: CGFloat, _ canvas: inout PrCommentCanvas
   ) {

@@ -3,22 +3,10 @@ import XCTest
 
 @testable import Orbe
 
-/// PR のレビューのやりとりの読み取り（`GitHubCLI.pullRequestReview`）と書き込み（`GitHubCLI.writeReview`）。PATH に偽の `gh`
-/// を置いて本物の子プロセスで測る。
-///
-/// 壊れると何が起きるか: スレッドが 100 件で切れる。読んでいる間の push で古いスレッドと新しいスレッドが混ざる。本文が argv に
-/// 出る・`@` で始まる本文がファイルの中身に化ける・長い本文が切れる。未送信のレビューが無いときのスレッドの追加で、空の未送信の
-/// レビューが GitHub に残る。書き込みが読みと同じ短い上限で打ち切られ、届いたか分からない書き込みが増える。
 final class GitHubCLIReviewTests: OrbeTestCase {
   var dir: URL!
   let id = GitHubItemID(repo: "o/2048", number: 7)!
 
-  /// 偽 `gh`。呼び出しを種類（読みは `first`・`threads-<カーソル>`・すぐ公開する返信を書く直前の問い合わせ `target`、書き込みは
-  /// 標準入力の mutation の名前から `create`・`thread`・`reply`・`resolve`・`unresolve`・`submit`・`update`・`delete`・
-  /// `deleteReview`、REST の返信は `rest`）に分けて `calls.log` に残し、argv を `argv.<n>`、標準入力を `in.<n>`、立っている
-  /// デバッグの環境変数（`GH_DEBUG`・`DEBUG`）の名前を `env.<n>` に残す。答えは種類ごとのファイル（n 回目の呼び出しは
-  /// `<種類>.<n>` があればそれ）、無ければ `{"data":{"m":{"x":{"id":"<種類>-id"}}}}`。`<種類>.gate` があれば、その種類の k 回目の呼び出しは、待ちに入った印
-  /// `<種類>.waiting.<k>` を置いて、合図 `<種類>.open.<k>` が現れるまで待つ。`<種類>.stderr` を標準エラーへ出し、`<種類>.exit` の終了コードで終わる。
   override func setUpWithError() throws {
     dir = TestScratch.caseDir.appendingPathComponent("orbe-gh-review-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -91,13 +79,11 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     return text?.split(separator: "\n").map(String.init) ?? []
   }
 
-  /// n 回目の呼び出しの argv（標準入力が GraphQL の要求でない呼び出しも読める）。
   func argv(_ n: Int) throws -> [String] {
     try String(contentsOf: dir.appendingPathComponent("argv.\(n)"), encoding: .utf8)
       .split(separator: "\n", omittingEmptySubsequences: false).dropLast().map(String.init)
   }
 
-  /// n 回目の呼び出しの argv と、標準入力の JSON の変数。
   func call(_ n: Int) throws -> (argv: [String], variables: [String: Any]) {
     let argv = try argv(n)
     let input = try Data(contentsOf: dir.appendingPathComponent("in.\(n)"))
@@ -105,13 +91,10 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     return (argv, try XCTUnwrap(request["variables"] as? [String: Any]))
   }
 
-  /// 偽 `gh` の、その種類の k 回目の呼び出しが、合図を待ちに入るまで待つ。
   func awaitGate(_ kind: String, _ k: Int) -> Bool {
     let waiting = dir.appendingPathComponent("\(kind).waiting.\(k)").path
     return waitUntil(10) { FileManager.default.fileExists(atPath: waiting) }
   }
-
-  // MARK: - 読み
 
   func read() -> Result<GitHubPullRequestReview, GitHubFailure>? {
     var result: Result<GitHubPullRequestReview, GitHubFailure>?
@@ -124,8 +107,6 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     return result
   }
 
-  /// 100 件を超えるスレッドは続きのページを最後まで読み、自分が作者か・未送信のレビューとそのコメントの数も揃う。
-  /// ファイル単位のスレッドと、行が null（古い版に付いた）のスレッドは行を持たない。
   func testEveryThreadPageIsReadWithThePendingReview() throws {
     let first = (0..<100).map { thread("T\($0)") }
     try serve("first", firstPage(threads(first, next: "P1")))
@@ -155,7 +136,6 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     XCTAssertNil(review.threads[102].lines, "古い版に付いたスレッドは、行の値が残っていても置かない")
   }
 
-  /// ページの間に push があれば、最初から読み直して新しい時点のスレッドだけを返す。読み直した後も PR の先頭のコミットが動けば失敗。
   func testAPushBetweenThreadPagesRereadsFromTheStart() throws {
     try serve("first.1", firstPage(head: "h1", threads([thread("old")], next: "P1")))
     try serve("threads-P1.1", nextPage(head: "h2", threads([thread("new2")], next: nil)))
@@ -173,7 +153,6 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     XCTAssertEqual(read(), .failure(.reason("")))
   }
 
-  /// 続きのページの失敗は、それまでのページを返さず、全体の失敗。
   func testAFailedThreadPageFailsTheWholeRead() throws {
     try serve("first", firstPage(threads([thread("T1")], next: "P1")))
     try serve("threads-P1.stderr", "error connecting to api.github.com\n")
@@ -181,8 +160,6 @@ final class GitHubCLIReviewTests: OrbeTestCase {
 
     XCTAssertEqual(read(), .failure(.unreachable))
   }
-
-  // MARK: - 書き込み
 
   func write(
     _ write: GitHubReviewWrite, pendingReview: String?
@@ -215,8 +192,6 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     return result
   }
 
-  /// どの書き込みも、本文を argv に載せず標準入力の JSON で渡す。改行・引用符・`@`・先頭のハイフン・絵文字・64KB を超える長さ
-  /// の本文も、そのまま届く。
   func testEveryWriteSendsItsBodyThroughStandardInput() throws {
     let bodies = [
       "1 行目\n2 行目\n\n\"引用\" と 'single'", "@path/to/file", "-F body=x", "絵文字 👍🏽🇯🇵",
@@ -250,7 +225,6 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     XCTAssertEqual(try call(5).variables["event"] as? String, "REQUEST_CHANGES")
   }
 
-  /// 解決と解決の取り消しはスレッドだけを名指しし、未送信のレビューを変えない。全体へのコメントが空の送信は本文を送らない。
   func testResolvingNamesTheThreadAndAnEmptySubmissionSendsNoBody() throws {
     XCTAssertEqual(
       write(.setResolved(thread: "T1", true), pendingReview: "R1"),
@@ -270,9 +244,6 @@ final class GitHubCLIReviewTests: OrbeTestCase {
       "本文の変数を宣言もしない")
   }
 
-  /// 未送信のレビューが無いときのスレッドの追加は、レビューの作成と最初のスレッドを 1 回で送る。無いときの返信は、利用者が
-  /// 見ていた先頭のコミットに結んで作ってから返信し、在るときは作らない。無いときの送信は、作ってすぐ送る 1 回で、利用者が
-  /// 見ていた先頭のコミットに結ぶ。在るときの送信は結ばない。
   func testAMissingPendingReviewIsCreatedInTheFewestCalls() throws {
     XCTAssertEqual(
       write(
@@ -314,8 +285,6 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     XCTAssertNil(try call(7).variables["commit"])
   }
 
-  /// レビューに積む「解決して返信」は返信 → 解決の順で、返信が通らなければ解決を送らない。解決だけが通らなければ、返信が
-  /// 通ったことを返す。返信のために作った未送信のレビューは、返信が拒否されたら消す。
   func testReplyThenResolveStopsAtAFailedReply() throws {
     XCTAssertEqual(reply("T1", "b", resolve: true, pendingReview: "R1")?.outcome, .passed)
     XCTAssertEqual(calls(), ["reply", "resolve"])
@@ -336,8 +305,6 @@ final class GitHubCLIReviewTests: OrbeTestCase {
     XCTAssertEqual(calls().suffix(3), ["create", "reply", "deleteReview"], "解決は送らない")
   }
 
-  /// GitHub がエラーを返した書き込み（diff の外の行など）は、GitHub のエラー文の要点を持つ、失敗の種類の「それ以外」。gh が 0 で終わっても
-  /// 書き込みの値が null なら失敗。
   func testAWriteGitHubRejectsFailsWithItsReason() throws {
     try serve("thread", #"{"data":{"m":null},"errors":[{"message":"Line could not be resolved"}]}"#)
     try serve("thread.stderr", "gh: Line could not be resolved\n")

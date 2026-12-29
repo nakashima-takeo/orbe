@@ -1,29 +1,16 @@
 import SwiftUI
 
-/// Cmd+Shift+A で開くエージェント起動パレットの状態機械（ドリルイン式）。
-///
-/// - 一覧: アクティブ workspace で利用可能なエージェント（PATH 検出 ∪ 実効カスタム起動コマンド）を ↑↓ で選択、Enter で新タブ起動、
-///   → で詳細メニューに潜る、← / Esc で閉じる。● はデフォルト（Cmd+Shift+C の起動対象）。
-///   breadcrumb を供給しないため、カードはヘッダなしで行リストから始まる。
-/// - 詳細メニュー（デフォルトに設定）: 「‹ <コマンド>」ヘッダ。Enter で実行して一覧へ戻る、
-///   ← か Esc で一覧へ戻る。
-/// - 利用可能なエージェントがゼロのときは情報行だけを出す（空状態）。
-///
-/// 描画は `PaletteOverlay`/`PaletteCard`（`AppShell` の `.overlay` が compose）。入力欄を持たず、
-/// カード自身が `.focusable()` でキーを捕捉する。本モデルが意味を駆動し `render` へ立て下げる。
 @Observable final class AgentPaletteModel {
-  var onLaunch: ((ResolvedAgent) -> Void)?
-  var onSetDefault: ((ResolvedAgent) -> Void)?
+  var onLaunch: ((AgentLaunchOption) -> Void)?
+  var onSetDefault: ((AgentLaunchOption) -> Void)?
   var onDismiss: (() -> Void)?
 
-  /// CLI 検出が未完了か（初回検出 in-flight 中に開いたとき、利用可能エージェントがまだ空なら検出中を見せる）。
-  var detecting = false { didSet { rebuild() } }
+  private(set) var isDetecting = false
 
   let render = PaletteModel()
-  private var agents: [ResolvedAgent] = []
+  private var agents: [AgentLaunchOption] = []
   private var defaultCommand: String?
-  private var submenuAgent: ResolvedAgent?  // nil = 一覧
-  /// 現在言語（提示元 AgentLauncher が所有ストアを渡す。preview/test の既定は systemDefault）。
+  private var submenuAgent: AgentLaunchOption?
   private let localization: LocalizationStore
 
   init(localization: LocalizationStore = LocalizationStore(language: .systemDefault)) {
@@ -47,28 +34,26 @@ import SwiftUI
     rebuild()
   }
 
-  /// キー操作を受けるため focusToken を進めて first responder を確定させる。
   func focus() { render.focus() }
 
-  /// 利用可能エージェントとデフォルト（Cmd+Shift+C の起動対象）を反映して再描画する
-  /// （開いたまま裏の再検出が届いたときの再読込にも使う）。
-  func setAgents(_ agents: [ResolvedAgent], defaultCommand: String?) {
+  func setAgents(
+    _ agents: [AgentLaunchOption], defaultCommand: String?, isDetecting: Bool = false
+  ) {
     self.agents = agents
     self.defaultCommand = defaultCommand
+    self.isDetecting = isDetecting
     if let command = submenuAgent?.command {
-      submenuAgent = agents.first(where: { $0.command == command })  // 再検出で消えたら一覧へ
+      submenuAgent = agents.first(where: { $0.command == command })
     }
     rebuild()
   }
 
-  // MARK: - 描画
-
   private func rebuild() {
     if let agent = submenuAgent {
-      render.breadcrumb = "‹ " + agent.command
+      render.breadcrumb = "‹ " + agent.displayName(l10n: localization)
       render.hint = localization.string(.wsPaletteHintSubmenu)
       render.rows = [PaletteModel.RowItem(label: localization.string(.agentPaletteSetDefault))]
-    } else if detecting && agents.isEmpty {
+    } else if isDetecting {
       render.breadcrumb = nil
       render.hint = localization.string(.onboardingHintDetecting)
       render.rows = [
@@ -85,25 +70,27 @@ import SwiftUI
         ]
         : agents.map {
           PaletteModel.RowItem(
-            label: ($0.command == defaultCommand ? "● " : "  ") + $0.command, chevron: true)
+            label: ($0.command == defaultCommand ? "● " : "  ")
+              + $0.displayName(l10n: localization),
+            chevron: true)
         }
     }
     render.clampSelection()
   }
 
-  // MARK: - 操作の意味（キー意図とテストの両方がここを駆動する）
-
   func activate() {
     if let agent = submenuAgent {
       onSetDefault?(agent)
       backToList()
-    } else if agents.indices.contains(render.selected) {
+    } else if !isDetecting, agents.indices.contains(render.selected) {
       onLaunch?(agents[render.selected])
     }
   }
 
   func drillIn() {
-    guard submenuAgent == nil, agents.indices.contains(render.selected) else { return }
+    guard submenuAgent == nil, !isDetecting, agents.indices.contains(render.selected) else {
+      return
+    }
     submenuAgent = agents[render.selected]
     render.selected = 0
     rebuild()

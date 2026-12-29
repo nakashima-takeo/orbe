@@ -1,0 +1,271 @@
+import CryptoKit
+import OrbeEditorCore
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+extension RootFilesWritesTests {
+  func testPartialStageUnstageAndDiscardFlowThroughRootFiles() throws {
+    try repo.write("p.txt", "1\n2\n3\n4\n5\n")
+    XCTAssertTrue(repo.git(["add", "p.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "p"]).isSuccess)
+    try repo.write("p.txt", "1\nTWO\n3\n4\nFIVE\n")
+
+    let files = repo.files()
+    let recorder = RootFilesTests.Recorder()
+    let indexVer = RootFiles.Version(path: "p.txt", revision: .index)
+    let headVer = RootFiles.Version(path: "p.txt", revision: .head)
+    files.addObserver(recorder, versions: [indexVer, headVer])
+    pumpMain(
+      until: {
+        files.versionSnapshot(of: indexVer) != nil && files.versionSnapshot(of: headVer) != nil
+      }, "版スナップショットの初回取得")
+
+    guard case .text(_, let indexOid) = files.versionSnapshot(of: indexVer),
+      case .text(_, let headOid) = files.versionSnapshot(of: headVer)
+    else { return XCTFail("版スナップショットは .text を期待") }
+    let digest = Data(SHA256.hash(data: try Data(contentsOf: repo.url("p.txt"))))
+
+    let staged = finish(files) {
+      files.stagePartial(
+        GitPartialStage(
+          path: "p.txt", expectedIndex: .blob(oid: indexOid),
+          expectedWorktree: .digest(digest), selection: .init(oldLines: [1], newLines: [1])),
+        completion: $0)
+    }
+    XCTAssertNil(staged.failure)
+    XCTAssertEqual(
+      staged.statusAtCompletion?.entries["p.txt"],
+      GitStatus.Entry(staged: .modified, unstaged: .modified))
+
+    pumpMain(
+      until: {
+        if case .text("1\nTWO\n3\n4\n5\n", _) = files.versionSnapshot(of: indexVer) { return true }
+        return false
+      }, "index 版の追従")
+    guard case .text(_, let stagedOid) = files.versionSnapshot(of: indexVer) else {
+      return XCTFail("更新後の index 版を期待")
+    }
+    let discarded = finish(files) {
+      files.discardPartial(
+        GitPartialDiscard(
+          path: "p.txt", expectedIndex: .blob(oid: stagedOid),
+          expectedWorktree: .digest(digest), selection: .init(oldLines: [4], newLines: [4])),
+        completion: $0)
+    }
+    XCTAssertNil(discarded.failure)
+    XCTAssertEqual(
+      discarded.statusAtCompletion?.entries["p.txt"],
+      GitStatus.Entry(staged: .modified, unstaged: nil))
+
+    let unstaged = finish(files) {
+      files.unstagePartial(
+        GitPartialUnstage(
+          path: "p.txt", originalPath: nil, expectedHead: .blob(oid: headOid),
+          expectedIndex: .blob(oid: stagedOid), selection: .init(oldLines: [1], newLines: [1])),
+        completion: $0)
+    }
+    XCTAssertNil(unstaged.failure)
+    XCTAssertEqual(
+      unstaged.statusAtCompletion?.entries["p.txt"],
+      GitStatus.Entry(staged: nil, unstaged: .modified))
+  }
+
+  func testPartialWritesSerializeFIFOAndRespectQueuedAndRunningCancel() throws {
+    let slow = try makeSlowPartialFixture()
+    defer { slow.fixture.release() }
+    let files = slow.files
+
+    var events: [String] = []
+    let first = WriteOutcome(files)
+    let firstWrite = files.stagePartial(slow.xReq) {
+      events.append("first-done")
+      first.receive($0)
+    }
+    firstWrite.whenStarted { events.append("first-start") }
+    XCTAssertTrue(slow.fixture.pumpUntilHung(), "前提: 1 件目が clean filter で止まっている")
+
+    let cancelled = WriteOutcome(files)
+    let queuedToCancel = files.stagePartial(slow.bReq) {
+      events.append("cancelled-done")
+      cancelled.receive($0)
+    }
+    let second = WriteOutcome(files)
+    let secondWrite = files.stagePartial(slow.bReq) {
+      events.append("second-done")
+      second.receive($0)
+    }
+    secondWrite.whenStarted { events.append("second-start") }
+
+    queuedToCancel.cancel()
+    pumpMain(until: { cancelled.finished }, "順番待ちキャンセル")
+    XCTAssertEqual(cancelled.failure, .cancelled)
+    XCTAssertFalse(first.finished)
+    XCTAssertFalse(events.contains("second-start"), "1 件目の実行中は 2 件目が開始しない")
+
+    slow.fixture.release()
+    pumpMain(until: { first.finished && second.finished }, timeout: 20, "1・2 件目の FIFO 完了")
+    XCTAssertNil(first.failure)
+    XCTAssertNil(second.failure)
+    XCTAssertEqual(second.statusAtCompletion?.entries["x.slow"]?.staged, .added)
+    XCTAssertEqual(second.statusAtCompletion?.entries["b.txt"]?.staged, .modified)
+    XCTAssertEqual(
+      events.filter { $0 == "first-start" || $0 == "second-start" },
+      ["first-start", "second-start"])
+    XCTAssertFalse(FileManager.default.fileExists(atPath: files.root + "/.git/index.lock"))
+  }
+
+  func testCancellingRunningPartialWriteUnblocksQueuedWriteWithoutIndexLock() throws {
+    let slow = try makeSlowPartialFixture()
+    defer { slow.fixture.release() }
+
+    let first = WriteOutcome(slow.files)
+    let runningWrite = slow.files.stagePartial(slow.xReq, completion: first.receive)
+    XCTAssertTrue(slow.fixture.pumpUntilHung(), "前提: 実行中書き込みが clean filter で止まっている")
+
+    let next = WriteOutcome(slow.files)
+    _ = slow.files.stagePartial(slow.bReq, completion: next.receive)
+
+    runningWrite.cancel()
+    pumpMain(until: { first.finished && next.finished }, timeout: 20, "実行中キャンセルと後続完了")
+    XCTAssertEqual(first.failure, .cancelled)
+    XCTAssertNil(next.failure)
+    XCTAssertEqual(next.statusAtCompletion?.entries["b.txt"]?.staged, .modified)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: slow.files.root + "/.git/index.lock"))
+  }
+
+  func testWriteTriggersNonBlockingVersionRefreshWhileFetchDoesNot() throws {
+    let fixture = try GitHangFixture()
+    defer { fixture.release() }
+    let allow = fixture.dir.appendingPathComponent("allow").path
+    let tried = fixture.dir.appendingPathComponent("tried").path
+    let smudge = try fixture.installScript(
+      "smudge.sh",
+      body: "if [ ! -e \"\(allow)\" ]; then : > \"\(tried)\"; exit 1; fi\n"
+        + fixture.waitingBody + "\ncat")
+    try repo.write(".gitattributes", "a.txt filter=flaky\n")
+    XCTAssertTrue(repo.git(["add", ".gitattributes"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "attr"]).isSuccess)
+    XCTAssertTrue(repo.git(["config", "filter.flaky.smudge", smudge]).isSuccess)
+    XCTAssertTrue(repo.git(["config", "filter.flaky.clean", "cat"]).isSuccess)
+    XCTAssertTrue(repo.git(["config", "filter.flaky.required", "true"]).isSuccess)
+
+    let files = repo.files()
+    let recorder = RootFilesTests.Recorder()
+    let indexVer = RootFiles.Version(path: "a.txt", revision: .index)
+    files.addObserver(recorder, versions: [indexVer])
+    pumpMain(
+      until: {
+        FileManager.default.fileExists(atPath: tried) && files.state(of: indexVer) == .failed
+      },
+      "初回 smudge 失敗で .failed 確定")
+
+    try Data().write(to: URL(fileURLWithPath: allow))
+    let fetched = finish(files) {
+      files.fetch(attended: false, onProgress: { _ in }, completion: $0)
+    }
+    XCTAssertNil(fetched.failure)
+    XCTAssertTrue(
+      holds(for: 1) {
+        !FileManager.default.fileExists(atPath: fixture.started)
+          && files.state(of: indexVer) == .failed
+      },
+      "fetch 完了後も版取得（smudge）を起動せず .failed のまま維持する")
+
+    let staged = finish(files) { files.stage([], completion: $0) }
+    XCTAssertNil(staged.failure)
+    XCTAssertTrue(fixture.pumpUntilHung(), "enqueue 完了の fire-and-forget 版起動が smudge を走らせる")
+    fixture.release()
+    pumpMain(until: { files.state(of: indexVer) == .text("one\n") }, "版が回復する")
+  }
+
+  func testDiscardPartialEmitsExactImmediateFilesDidChangeOnlyOnSuccess() throws {
+    try repo.write("p.txt", "1\n2\n")
+    XCTAssertTrue(repo.git(["add", "p.txt"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "p"]).isSuccess)
+    let edited = Data("1\nTWO\n".utf8)
+    try edited.write(to: repo.url("p.txt"))
+    let digest = Data(SHA256.hash(data: edited))
+    let indexOid = repo.git(["rev-parse", ":p.txt"]).stdoutText
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+
+    let files = repo.files()
+    let recorder = RootFilesTests.Recorder()
+    files.addObserver(recorder)
+    let expectedFullPath = GitWorktreeRoot.normalizedPath(evenIfMissing: repo.url("p.txt").path)
+    let expected = RootFiles.Change.paths(
+      RootFiles.ChangedPaths([expectedFullPath], spelling: files.spelling))
+
+    recorder.changes = []
+    var failedChangesAtCompletion: [RootFiles.Change] = []
+    let failed = finish(files) { done in
+      files.discardPartial(
+        GitPartialDiscard(
+          path: "p.txt", expectedIndex: .blob(oid: "0000000000000000000000000000000000000000"),
+          expectedWorktree: .digest(digest), selection: .init(oldLines: [1], newLines: [1]))
+      ) { failure in
+        failedChangesAtCompletion = recorder.changes
+        done(failure)
+      }
+    }
+    XCTAssertEqual(failed.failure, .contentMismatch)
+    XCTAssertFalse(
+      failedChangesAtCompletion.contains(expected),
+      "discardPartial 失敗時は即時 filesDidChange を発火しない（対の確認: 下の成功ケースで完了時点に発火済み）")
+
+    recorder.changes = []
+    var succeededChangesAtCompletion: [RootFiles.Change] = []
+    let succeeded = finish(files) { done in
+      files.discardPartial(
+        GitPartialDiscard(
+          path: "p.txt", expectedIndex: .blob(oid: indexOid),
+          expectedWorktree: .digest(digest), selection: .init(oldLines: [1], newLines: [1]))
+      ) { failure in
+        succeededChangesAtCompletion = recorder.changes
+        done(failure)
+      }
+    }
+    XCTAssertNil(succeeded.failure)
+    XCTAssertTrue(
+      succeededChangesAtCompletion.contains(expected),
+      "discardPartial 成功時は FSEvents 待ちなしで、このパス 1 件だけの変化を即時発火する")
+  }
+
+  private struct SlowPartialFixture {
+    let fixture: GitHangFixture
+    let files: RootFiles
+    let xReq: GitPartialStage
+    let bReq: GitPartialStage
+  }
+
+  private func makeSlowPartialFixture() throws -> SlowPartialFixture {
+    let fixture = try GitHangFixture()
+    let clean = try fixture.installScript("hang-clean.sh", body: fixture.waitingBody + "\ncat")
+    let root = GitWorktreeRoot.normalizedPath(fixture.root)
+    try Data("*.slow filter=slow\n".utf8).write(
+      to: URL(fileURLWithPath: root + "/.gitattributes"))
+    try Data("1\n2\n".utf8).write(to: URL(fileURLWithPath: root + "/b.txt"))
+    XCTAssertTrue(fixture.git(["add", "-A"]).isSuccess)
+    XCTAssertTrue(fixture.git(["commit", "-qm", "init"]).isSuccess)
+    XCTAssertTrue(fixture.git(["config", "filter.slow.clean", clean]).isSuccess)
+
+    let bOid = fixture.git(["rev-parse", ":b.txt"]).stdoutText
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let xBytes = Data("X\ny\n".utf8)
+    let bBytes = Data("ONE\n2\n".utf8)
+    try xBytes.write(to: URL(fileURLWithPath: root + "/x.slow"))
+    try bBytes.write(to: URL(fileURLWithPath: root + "/b.txt"))
+    let xReq = GitPartialStage(
+      path: "x.slow", expectedIndex: .absent,
+      expectedWorktree: .digest(Data(SHA256.hash(data: xBytes))),
+      selection: .init(newLines: [0]))
+    let bReq = GitPartialStage(
+      path: "b.txt", expectedIndex: .blob(oid: bOid),
+      expectedWorktree: .digest(Data(SHA256.hash(data: bBytes))),
+      selection: .init(oldLines: [0], newLines: [0]))
+    let files = RootFiles(root: root)
+    pumpMain(until: { files.status != nil }, "status 初回取得")
+    return SlowPartialFixture(fixture: fixture, files: files, xReq: xReq, bReq: bReq)
+  }
+}

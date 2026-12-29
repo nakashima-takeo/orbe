@@ -4,12 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// PR のパネルの flow（fixture は `PrFixtures`——本物の git の場と、PR #131 を答える差し替えの出どころ）:
-/// 初期状態（本体は概要）→ 変更ファイルを開く（PR の diff）→ 確認済みを付ける → フォルダの配下をまとめて外す → リスト表示
-/// → ツリーで字の絞り込み → 未確認だけ → コメントのあるだけ → 一致なし → コミットの切り替え → 「概要」の行で概要へ戻る →
-/// 「説明を表示」→ 左の列を閉じる（上のバーの「概要」。一覧は `editor_pr_changed_files`）→ PR が無い（作成の入口）→ ブランチが未公開
-/// → gh が認証されていない → PR の先頭が手元に無い（数えない違い）→ 既定のブランチ → コミットの題とファイル名に絵文字
-/// → 変更ファイルが無い。
 extension DesignFlowSnapshotTests {
   func testEditorPr() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -32,20 +26,19 @@ extension DesignFlowSnapshotTests {
     try flow(
       "editor_pr", size: NSSize(width: 1100, height: 640), render: { current.view },
       until: {
-        current.isReady && (current.pane.diff == nil || current.isDiffReady)
+        current.isReady && (current.pane.diffList == nil || current.isDiffReady)
           && (!current.panel.isDescriptionOpen
-            || current.panel.state?.content.map {
-              $0.body.isEmpty || current.panel.pullRequestDescription.isConverted($0.body)
-            } ?? true)
+            || (current.pane.diffList?.lead as? PrOverviewZone)?.isDescriptionSettled == true)
       },
       appearances: [true, false],
-      steps: prPanelSteps(scene) + prOverviewSteps(scene) + prAnswerSteps(switchTo))
+      steps: prPanelSteps(scene) + prFilterSteps(scene) + prOverviewSteps(scene)
+        + prAnswerSteps(switchTo))
   }
 
-  /// 左の列の手順（同じ fixture の上で、行・確認済み・リスト表示・絞り込み・切り替えを順に動かす）。
   private func prPanelSteps(_ scene: PrFixtures.Scene) -> [(label: String, action: () -> Void)] {
     let panel = scene.panel
     let pane = scene.pane
+    var closeMenu: () -> Void = {}
     return [
       (
         "open",
@@ -55,7 +48,22 @@ extension DesignFlowSnapshotTests {
             until: { pane.showsDiff(of: "src/agent/StateHooks.swift") }, "押した行の diff")
         }
       ),
-      ("viewed", { panel.toggleViewed("README.md") }),
+      (
+        "menu",
+        {
+          guard let row = panel.layout.index[.file("README.md")] else {
+            return XCTFail("README.md の行が無い")
+          }
+          closeMenu = self.openMenu(pane.pullRequestList.list, row: row)
+        }
+      ),
+      (
+        "viewed",
+        {
+          closeMenu()
+          panel.toggleViewed("README.md")
+        }
+      ),
       (
         "folder_unviewed",
         {
@@ -65,6 +73,13 @@ extension DesignFlowSnapshotTests {
         }
       ),
       ("list", { pane.sidebar.setPullRequestFilesAsTree(false) }),
+    ]
+  }
+
+  private func prFilterSteps(_ scene: PrFixtures.Scene) -> [(label: String, action: () -> Void)] {
+    let panel = scene.panel
+    let pane = scene.pane
+    return [
       (
         "filtered",
         {
@@ -97,13 +112,12 @@ extension DesignFlowSnapshotTests {
         "commits",
         {
           panel.setFilterText("")
-          panel.show(.commits)
+          pane.selectPullRequestTab(.commits)
         }
       ),
     ]
   }
 
-  /// 概要へ戻る・説明を開く・左の列を閉じて上のバーの「概要」を出す手順。
   private func prOverviewSteps(_ scene: PrFixtures.Scene) -> [(label: String, action: () -> Void)] {
     let panel = scene.panel
     let pane = scene.pane
@@ -111,7 +125,7 @@ extension DesignFlowSnapshotTests {
       (
         "overview",
         {
-          panel.show(.files)
+          pane.selectPullRequestTab(.files)
           panel.click(.overview)
         }
       ),
@@ -120,7 +134,6 @@ extension DesignFlowSnapshotTests {
     ]
   }
 
-  /// worktree の今の PR の答えごとの手順（答え方の違う fixture へ移る）。
   private func prAnswerSteps(_ switchTo: @escaping (PrFixtures.Answer) -> Void) -> [(
     label: String, action: () -> Void
   )] {

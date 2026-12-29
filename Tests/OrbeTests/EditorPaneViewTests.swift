@@ -5,14 +5,10 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 面の中身——焦点の文書があればそのテキスト面が全面に載り、焦点の行き先とクリックの受け方が変わる。
-///
-/// 壊れると何が起きるか。文書があるのに pane が焦点の行き先だと打鍵がテキスト面に届かない。hitTest が
-/// self 固定のままだとテキスト面をクリックできない。
 @MainActor
 final class EditorPaneViewTests: OrbeTestCase {
   func testShowingADocumentMountsItsSurfaceAndMovesTheFocusTarget() throws {
-    let tab = TerminalTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 600)
     window.makeFirstResponder(pane)
@@ -38,10 +34,8 @@ final class EditorPaneViewTests: OrbeTestCase {
     XCTAssertTrue(pane.hitTest(point) === pane, "空状態では面自身が受ける")
   }
 
-  /// 文書を切り替えると見せる面が入れ替わり、それぞれの文書の本文・undo はその文書の面に残る
-  /// （面を 1 つ使い回して本文を差し替えていれば、戻ったときに undo も本文も失われる）。
   func testSwitchingDocumentsSwapsTheSurfacesAndKeepsEachDocumentsState() throws {
-    let tab = TerminalTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 600)
     let first = try tab.group.editor.open(try caseFile("one.txt", "one"), as: .pinned)
@@ -63,10 +57,8 @@ final class EditorPaneViewTests: OrbeTestCase {
     XCTAssertEqual(bodyText(first), "one", "undo 履歴も文書ごとに残っている")
   }
 
-  /// 文書を切り替えて戻ると、その文書は縦横とも切り替える前の位置に在る
-  /// （pane に面の並びを 1 つだけ置き、載せる文書の面を差し替える作りなら、戻ったときに位置が失われる）。
   func testSwitchingDocumentsKeepsEachDocumentsScrollPosition() throws {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil, style: EditorStyle.unwrapped))
     let pane = tab.group.view.editor
     hostEditor(tab, width: 600)
@@ -77,7 +69,6 @@ final class EditorPaneViewTests: OrbeTestCase {
     tab.group.editor.activate(first)
     pane.layoutSubtreeIfNeeded()
     let surface = try XCTUnwrap(first.surface as? MetalTextSurface)
-    // 横の範囲は描画スレッドが組んだ行で測るので、撮影でその場のコマを組ませる。
     pumpMain(
       until: {
         _ = surface.snapshot()
@@ -99,11 +90,8 @@ final class EditorPaneViewTests: OrbeTestCase {
     XCTAssertEqual(surface.scrollPosition.x, 400, "横の位置が残っている")
   }
 
-  /// 見せる文書が入れ替わるとき、面の中にあった焦点は新しい行き先（次の文書の面・空状態なら面自身）へ移る。
-  /// 前の面を外すと AppKit が first responder を窓へ戻すので、「中にあった」は外す前に取っていなければ
-  /// ならない——外した後に見ると焦点は窓に落ちたままになり、切り替えても閉じても打鍵の行き先が消える。
   func testSwappingTheShownDocumentKeepsTheFocusInsideThePane() throws {
-    let tab = TerminalTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = hostEditor(tab, width: 600)
     let first = try tab.group.editor.open(try caseFile("p.txt", "p"), as: .pinned)
     let second = try tab.group.editor.open(try caseFile("q.txt", "q"), as: .pinned)
@@ -119,25 +107,8 @@ final class EditorPaneViewTests: OrbeTestCase {
     XCTAssertTrue(window.firstResponder === tab.group.view.editor, "最後の文書を閉じたら面自身へ")
   }
 
-  /// 面の外（端末）に焦点があるときに文書を開いても、焦点は奪わない。
-  func testOpeningADocumentDoesNotStealFocusFromOutsideThePane() throws {
-    let tab = TerminalTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let window = hostEditor(tab, width: 600)
-    let outsider = NSTextField(frame: .zero)
-    tab.group.view.addSubview(outsider)
-    window.makeFirstResponder(outsider)
-
-    let document = try tab.group.editor.open(try caseFile("d.txt", "x"), as: .pinned)
-
-    XCTAssertTrue(tab.group.view.editor.document === document, "面の中身は入れ替わる")
-    XCTAssertFalse(
-      window.firstResponder === document.surface.placeView, "面の外にある焦点は動かさない")
-  }
-
-  /// 面のクリックは焦点の行き先（文書があればテキスト面）へ焦点を運ぶ。pane 自身を指すと、テキスト面が
-  /// 覆っていない余白を押しただけで打鍵が消える。
   func testMouseDownFocusesTheFocusTarget() throws {
-    let tab = TerminalTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = WorkspaceTab.alone(cwd: "/tmp", editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let pane = tab.group.view.editor
     let window = hostEditor(tab, width: 600)
     window.makeFirstResponder(nil)

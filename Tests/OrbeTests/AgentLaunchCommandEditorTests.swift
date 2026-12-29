@@ -2,15 +2,9 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定パレット「エージェントの起動コマンド」編集画面（`AgentLaunchCommandEditorModel`）の状態機械検証。
-///
-/// 壊れると何が起きるか: 未設定時のプリフィルやタブ別下書き保持が崩れ、別エージェントへ切り替えただけで
-/// 書きかけが消える。変更なし Enter で不要な保存が走る、構文エラーが確定を素通りする、空確定・リセットで
-/// 解除されず既定やグローバル継承へ戻せない、WS 上書きで既定文字列と同じ値を書いたのに解除へ畳まれる。
 @MainActor
 final class AgentLaunchCommandEditorTests: OrbeTestCase {
 
-  /// 初期タブは initialAgent（未対応/nil は claude）、プリフィルは常に編集中スコープの実効値になる。
   func testInitialTabAndEffectivePrefillForGlobalAndWorkspaceScopes() {
     let globalEditor = AgentLaunchCommandEditorModel(
       scope: .global, initialAgent: "codex",
@@ -35,7 +29,6 @@ final class AgentLaunchCommandEditorTests: OrbeTestCase {
     XCTAssertEqual(wsEditor.indicator(for: "codex"), .saved)
   }
 
-  /// タブ切替（selectTab / cycleTab）で各タブの下書きが独立保持され、インジケータは dirty > saved > none。
   func testSwitchingTabsPreservesPerTabDraftsAndIndicatorPriority() {
     let editor = AgentLaunchCommandEditorModel(
       scope: .global, initialAgent: "claude",
@@ -60,7 +53,6 @@ final class AgentLaunchCommandEditorTests: OrbeTestCase {
     XCTAssertEqual(focusRequests, 3)
   }
 
-  /// 変更なし確定は no-op。妥当な編集の確定は正規化保存して画面に留まり、編集やタブ切替でフィードバックが消える。
   func testConfirmSavesNormalizedValueAndStaysOnScreenWhileNoopWhenUnchanged() {
     let editor = AgentLaunchCommandEditorModel(
       scope: .global, initialAgent: "claude", globalCommands: [:], workspaceCommands: [:])
@@ -86,7 +78,6 @@ final class AgentLaunchCommandEditorTests: OrbeTestCase {
     XCTAssertNil(editor.feedback, "次の編集で保存済みバッジは消える")
   }
 
-  /// 第 1 段および第 2 段の構文エラーは保存を拒否しエラー優先（警告非表示）で留まる。警告のみなら確定できる。
   func testConfirmRejectsSyntaxErrorsFromLiveAndSecondStageWhileAllowingWarnings() {
     let editor = AgentLaunchCommandEditorModel(
       scope: .global, initialAgent: "codex", globalCommands: [:], workspaceCommands: [:])
@@ -115,8 +106,6 @@ final class AgentLaunchCommandEditorTests: OrbeTestCase {
       "警告は確定を妨げない")
   }
 
-  /// 空確定とリセットは保存値があれば nil を適用して着地先へ戻し、未保存時は適用せずに基準値へ戻す。
-  /// 制御文字のみは空扱いせず `.controlCharacter` エラーになる。
   func testEmptyConfirmAndResetClearSavedValueAndPreviewShowsLandingCommand() {
     let editor = AgentLaunchCommandEditorModel(
       scope: .workspace, initialAgent: "claude",
@@ -136,7 +125,6 @@ final class AgentLaunchCommandEditorTests: OrbeTestCase {
     XCTAssertEqual(editor.feedback, .resetToInherited)
     XCTAssertFalse(editor.canReset, "保存値なし・未変更ではリセット不可")
 
-    // 未保存の編集を空確定しても不要な nil 適用は走らない。
     applied.removeAll()
     editor.currentDraft = "\n"
     XCTAssertFalse(editor.isDraftEmpty, "改行は空扱いしない")
@@ -147,7 +135,6 @@ final class AgentLaunchCommandEditorTests: OrbeTestCase {
     XCTAssertEqual(editor.currentDraft, "GLOBAL=1 claude")
     XCTAssertNil(editor.feedback)
 
-    // global 側で保存済みのときに reset() を押すと既定へ戻る。
     let globalEditor = AgentLaunchCommandEditorModel(
       scope: .global, initialAgent: "claude",
       globalCommands: ["claude": "CUSTOM=1 claude"], workspaceCommands: [:])
@@ -159,7 +146,6 @@ final class AgentLaunchCommandEditorTests: OrbeTestCase {
     XCTAssertEqual(globalEditor.feedback, .resetToDefault)
   }
 
-  /// global でカスタム設定済みのときに workspace で既定文字列と同じ値へ上書きしても、解除へ畳まず上書き保存する。
   func testWorkspaceOverrideMatchingDefaultCommandIsSavedNotCollapsed() {
     let editor = AgentLaunchCommandEditorModel(
       scope: .workspace, initialAgent: "claude",
@@ -175,8 +161,6 @@ final class AgentLaunchCommandEditorTests: OrbeTestCase {
     XCTAssertTrue(editor.hasSavedValue(for: "claude"))
   }
 
-  /// 前後 ASCII スペースのみの差分は `isDirty`・インジケータに立てず、`confirm()` は書き込まず基準値へ整形する。
-  /// 制御文字を含む場合は未変更扱いせず `isDirty` と `.controlCharacter` エラーを立てる。
   func testSurroundingASCIISpacesOnlyStayCleanAndNormalizeOnConfirmWithoutApplying() {
     let editor = AgentLaunchCommandEditorModel(
       scope: .global, initialAgent: "claude",
@@ -196,7 +180,6 @@ final class AgentLaunchCommandEditorTests: OrbeTestCase {
     XCTAssertNotEqual(editor.syncRevision, revBefore, "正規化で syncRevision を進める")
     XCTAssertNil(editor.feedback)
 
-    // 保存済みタブでも前後スペースだけは dirty へ化けず .saved のまま、確定で正規化のみ行う。
     editor.selectTab("codex")
     editor.currentDraft = "  SAVED=1 codex --no-daemon  "
     XCTAssertFalse(editor.isDirty(for: "codex"))
@@ -207,7 +190,6 @@ final class AgentLaunchCommandEditorTests: OrbeTestCase {
     XCTAssertEqual(editor.currentDraft, "SAVED=1 codex --no-daemon")
     XCTAssertNotEqual(editor.syncRevision, codexRev)
 
-    // 制御文字はスペースのみの無変更扱いへ畳まない。
     editor.selectTab("claude")
     editor.currentDraft = "claude\n"
     XCTAssertTrue(editor.isDirty(for: "claude"))

@@ -1,8 +1,6 @@
 import Foundation
 import OrbeSessionLog
 
-/// 全タブのエージェント会話名を裏スレッド（`ioQueue`）で非同期解決し、稼働中（`.live`）タブの
-/// ローカル記録だけを `VNodePathWatcher`＋デバウンスで追従させるコーディネータ。
 final class AgentSessionTitleTracker {
   struct Resolution: Equatable {
     let tabId: Int
@@ -37,8 +35,7 @@ final class AgentSessionTitleTracker {
     stop()
   }
 
-  /// 現在の全タブ集合と差分同期する（main 専用）。`(tabId, identity, isDormant)` が不変なら即 return。
-  func reconcile(tabs: [TerminalTab]) {
+  func reconcile(tabs: [TerminalTabBody]) {
     var nextSnapshot: [Int: SnapshotEntry] = [:]
     var tracked: [TrackedSessionTab] = []
     var immediate: [SessionTitleRequest] = []
@@ -48,15 +45,14 @@ final class AgentSessionTitleTracker {
         AgentSessionTitleReader.isSupported(command: identity.command),
         AgentSessionTitleReader.isValidSessionId(identity.sessionId)
       else { continue }
-      let key = SessionTitleKey(identity)
-      nextSnapshot[tab.id] = SnapshotEntry(key: key, isDormant: tab.isDormant)
+      nextSnapshot[tab.tabId] = SnapshotEntry(key: identity, isDormant: tab.isDormant)
       let request = SessionTitleRequest(
-        tabId: tab.id, key: key, rawCwdHints: [tab.cwd, tab.surface.initialCwd])
+        tabId: tab.tabId, key: identity, rawCwdHints: [tab.cwd, tab.surface.initialCwd])
       tracked.append(TrackedSessionTab(request: request, isDormant: tab.isDormant))
 
-      let prior = lastSnapshot[tab.id]
+      let prior = lastSnapshot[tab.tabId]
       let wokeUp = prior?.isDormant == true && !tab.isDormant
-      if prior == nil || prior?.key != key || wokeUp {
+      if prior == nil || prior?.key != identity || wokeUp {
         immediate.append(request)
       }
     }
@@ -68,14 +64,13 @@ final class AgentSessionTitleTracker {
     }
   }
 
-  /// 既に `.live` として同じ `(tabId, identity)` を追跡中のタブだけ即時再読込を投入する（main 専用）。
-  /// 新規出現・切替・起床は `flushChrome()` 側の `reconcile` 1 本へ委ねて二重読取を防ぐ。
-  func refreshIfTracked(tab: TerminalTab) {
+  func refreshIfTracked(_ tab: TerminalTabBody) {
     guard !tab.isDormant, let identity = tab.sessionIdentity else { return }
-    let key = SessionTitleKey(identity)
-    guard let entry = lastSnapshot[tab.id], !entry.isDormant, entry.key == key else { return }
+    guard let entry = lastSnapshot[tab.tabId], !entry.isDormant, entry.key == identity else {
+      return
+    }
     let request = SessionTitleRequest(
-      tabId: tab.id, key: key, rawCwdHints: [tab.cwd, tab.surface.initialCwd])
+      tabId: tab.tabId, key: identity, rawCwdHints: [tab.cwd, tab.surface.initialCwd])
     queue.async { [worker] in worker.refresh(request) }
   }
 
@@ -89,22 +84,22 @@ extension WindowController {
     AgentSessionTitleTracker { [weak self] results in
       guard let self else { return }
       for result in results {
-        self.controlResolveTab(result.tabId)?.applySessionTitle(
+        self.controlResolveTab(result.tabId)?.terminalBody?.applySessionTitle(
           result.lookup, for: result.identity)
       }
     }
   }
 
   func syncSessionTitles() {
-    sessionTitleTracker?.reconcile(tabs: store.allTabs().map(\.tab))
+    sessionTitleTracker?.reconcile(tabs: store.allTabs().compactMap(\.tab.terminalBody))
   }
 
-  func tabDidChangeTitle(_ tab: TerminalTab?, in workspace: Workspace?) {
+  func tabDidChangeTitle(_ tab: WorkspaceTab?, in workspace: Workspace?) {
     if let tab, let workspace { emitDisplayTitleIfNeeded(for: tab, in: workspace) }
     refreshChrome()
   }
 
-  func emitDisplayTitleIfNeeded(for tab: TerminalTab, in workspace: Workspace) {
+  func emitDisplayTitleIfNeeded(for tab: WorkspaceTab, in workspace: Workspace) {
     guard let previous = lastEmittedTitles[tab.id] else { return }
     let current = tab.displayTitle(workspaceRoot: workspace.rootPath)
     guard current != previous else { return }
@@ -113,7 +108,7 @@ extension WindowController {
   }
 
   func syncLastEmittedTitles(in workspace: Workspace) {
-    for tab in workspace.tabs {
+    for tab in store.allTabs(in: workspace) {
       lastEmittedTitles[tab.id] = tab.displayTitle(workspaceRoot: workspace.rootPath)
     }
   }
@@ -123,26 +118,14 @@ extension WindowController {
   }
 }
 
-private struct SessionTitleKey: Hashable {
-  let command: String
-  let sessionId: String
-
-  init(_ agent: SessionEvent.Agent) {
-    command = agent.command
-    sessionId = agent.sessionId
-  }
-
-  var agent: SessionEvent.Agent { SessionEvent.Agent(command: command, sessionId: sessionId) }
-}
-
 private struct SnapshotEntry: Equatable {
-  let key: SessionTitleKey
+  let key: SessionEvent.Agent
   let isDormant: Bool
 }
 
 private struct SessionTitleRequest {
   let tabId: Int
-  let key: SessionTitleKey
+  let key: SessionEvent.Agent
   let rawCwdHints: [String]
 }
 
@@ -170,11 +153,11 @@ private final class SessionTitleWorker {
   private let onResolve: ([AgentSessionTitleTracker.Resolution]) -> Void
 
   private var stopped = false
-  private var liveTabsByKey: [SessionTitleKey: [SessionTitleRequest]] = [:]
+  private var liveTabsByKey: [SessionEvent.Agent: [SessionTitleRequest]] = [:]
   private var codexWatcher: VNodePathWatcher?
   private var codexDebounce: SessionTitleDebounceState?
-  private var individualWatchers: [SessionTitleKey: VNodePathWatcher] = [:]
-  private var individualDebounces: [SessionTitleKey: SessionTitleDebounceState] = [:]
+  private var individualWatchers: [SessionEvent.Agent: VNodePathWatcher] = [:]
+  private var individualDebounces: [SessionEvent.Agent: SessionTitleDebounceState] = [:]
 
   init(
     queue: DispatchQueue,
@@ -194,7 +177,7 @@ private final class SessionTitleWorker {
 
   func reconcile(allTracked: [TrackedSessionTab], immediateRequests: [SessionTitleRequest]) {
     guard !stopped else { return }
-    var nextLive: [SessionTitleKey: [SessionTitleRequest]] = [:]
+    var nextLive: [SessionEvent.Agent: [SessionTitleRequest]] = [:]
     var activeClaude: Set<String> = []
     var activeAgy: Set<String> = []
 
@@ -208,7 +191,7 @@ private final class SessionTitleWorker {
     liveTabsByKey = nextLive
     reader.prune(activeClaudeIds: activeClaude, activeAgyIds: activeAgy)
 
-    // 先に監視を開始してから初回解決を行い、初回読取〜監視登録間の更新取りこぼしを防ぐ。
+    // 監視を始める前に読むと、その間に CLI が書いた更新を取りこぼす。
     syncCodexWatcher()
     syncIndividualWatchers()
     if !immediateRequests.isEmpty { deliver(resolveImmediate(immediateRequests)) }
@@ -223,7 +206,7 @@ private final class SessionTitleWorker {
       liveTabsByKey[request.key] = list
     }
     var result = resolve(request)
-    // 実パス判明に伴う張り替え直前の更新を落とさないよう、新 watcher 開始後に再解決する（未変化時は FileStamp でスキップ）。
+    // 監視先を替え終わるまでに CLI が書いた更新は、もう一度読まないと取りこぼす。
     if request.key.command == "claude", reattachIndividualWatcherIfNeeded(for: request.key) {
       result = resolve(request)
     }
@@ -234,12 +217,13 @@ private final class SessionTitleWorker {
     -> [AgentSessionTitleTracker.Resolution]
   {
     var results = requests.map(resolve)
-    var reattached: Set<SessionTitleKey> = []
+    var reattached: Set<SessionEvent.Agent> = []
     for request in requests where request.key.command == "claude" {
       if reattachIndividualWatcherIfNeeded(for: request.key) {
         reattached.insert(request.key)
       }
     }
+    // 監視先を替え終わるまでに CLI が書いた更新は、もう一度読まないと取りこぼす。
     if !reattached.isEmpty {
       for i in requests.indices where reattached.contains(requests[i].key) {
         results[i] = resolve(requests[i])
@@ -266,7 +250,7 @@ private final class SessionTitleWorker {
     let lookup = reader.lookup(
       command: request.key.command, sessionId: request.key.sessionId, cwdHints: request.rawCwdHints)
     return AgentSessionTitleTracker.Resolution(
-      tabId: request.tabId, identity: request.key.agent, lookup: lookup)
+      tabId: request.tabId, identity: request.key, lookup: lookup)
   }
 
   private func deliver(_ results: [AgentSessionTitleTracker.Resolution]) {
@@ -314,7 +298,7 @@ private final class SessionTitleWorker {
   }
 
   @discardableResult
-  private func reattachIndividualWatcherIfNeeded(for key: SessionTitleKey) -> Bool {
+  private func reattachIndividualWatcherIfNeeded(for key: SessionEvent.Agent) -> Bool {
     guard let existing = individualWatchers[key],
       let desired = individualWatchTarget(for: key),
       existing.targetPath != desired
@@ -324,7 +308,7 @@ private final class SessionTitleWorker {
     return true
   }
 
-  private func individualWatchTarget(for key: SessionTitleKey) -> String? {
+  private func individualWatchTarget(for key: SessionEvent.Agent) -> String? {
     switch key.command {
     case "claude":
       let hints = liveTabsByKey[key]?.flatMap(\.rawCwdHints) ?? []
@@ -336,7 +320,7 @@ private final class SessionTitleWorker {
     }
   }
 
-  private func installIndividualWatcher(for key: SessionTitleKey, targetPath: String) {
+  private func installIndividualWatcher(for key: SessionEvent.Agent, targetPath: String) {
     let watcher = VNodePathWatcher(targetPath: targetPath, queue: queue) { [weak self] in
       self?.scheduleIndividualReload(for: key)
     }
@@ -372,7 +356,7 @@ private final class SessionTitleWorker {
     }
   }
 
-  private func scheduleIndividualReload(for key: SessionTitleKey) {
+  private func scheduleIndividualReload(for key: SessionEvent.Agent) {
     guard !stopped else { return }
     var current = individualDebounces[key]
     reschedule(&current) { [weak self] in

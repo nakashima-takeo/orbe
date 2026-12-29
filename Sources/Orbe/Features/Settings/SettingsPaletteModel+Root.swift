@@ -1,11 +1,86 @@
 import SwiftUI
 
-/// root（絞り込み入力欄つき一覧）の行組み立て。本体（状態機械）から分離する。
-/// 行の意味（`RootRow`）と表示中の部分集合（`visibleRootRows`）は本体が持ち、ここは描画行だけを作る。
 extension SettingsPaletteModel {
+  enum RootSection: CaseIterable, Equatable {
+    case appearance
+    case agents
+    case notifications
+    case workflow
+    case harness
+    case app
+
+    var labelKey: L10nKey {
+      switch self {
+      case .appearance: .settingsSectionAppearance
+      case .agents: .settingsSectionAgents
+      case .notifications: .settingsSectionNotifications
+      case .workflow: .settingsSectionWorkflow
+      case .harness: .settingsSectionHarness
+      case .app: .settingsSectionApp
+      }
+    }
+  }
+
+  enum RootRowIdentity: Equatable {
+    case scope
+    case setting(SettingID)
+    case agentLaunchCommands
+    case subpalette(SettingsSubpaletteID)
+    case language
+    case update
+    case cmdTapPermission
+  }
+
+  static func rootSection(for id: SettingID) -> RootSection? {
+    switch id {
+    case .fontSize, .backgroundOpacity, .backgroundBlur, .cursorStyleBlink, .theme,
+      .fontFamily, .tabTitleFontFamily, .emojiFont:
+      .appearance
+    case .defaultAgent, .harnessApprovalPolicy, .agentStateIcons:
+      .agents
+    case .notificationSound, .notificationSoundVolume, .notificationSoundEnabled,
+      .menuBarNotificationDuration:
+      .notifications
+    case .worktreeDir, .scmAutoFetch:
+      .workflow
+    case .agentCommandClaude, .agentCommandCodex, .agentCommandAgy,
+      .harnessAdapterCommandClaude, .harnessAdapterCommandCodex, .harnessAdapterCommandAgy,
+      .harnessFallbackThreshold, .harnessFallbackOverage,
+      .notificationSoundCustomDone, .notificationSoundCustomWaiting,
+      .notificationSoundCustomWaitingSameAsDone,
+      .jobDefaultApprovalPolicy, .jobDefaultInteractionPolicy, .jobDefaultInteractionTimeout:
+      nil
+    }
+  }
+
+  var rootRows: [RootRow] {
+    var rows: [RootRow] = [.scope]
+    let scopedSections: [RootSection] = [.appearance, .agents, .notifications, .workflow]
+    for section in scopedSections {
+      let descriptors = rootOrder.filter { Self.rootSection(for: $0.id) == section }
+      guard !descriptors.isEmpty else { continue }
+      rows.append(.sectionHeader(section))
+      for descriptor in descriptors {
+        rows.append(.setting(descriptor))
+        if descriptor.id == .defaultAgent {
+          rows.append(.agentLaunchCommands)
+        }
+      }
+    }
+    if !harnessEntries.isEmpty {
+      rows.append(.sectionHeader(.harness))
+      rows.append(contentsOf: harnessEntries.map(RootRow.subpalette))
+    }
+    rows.append(.sectionHeader(.app))
+    rows.append(.language)
+    if update != nil { rows.append(.update) }
+    if cmdTapPermissionGranted != nil { rows.append(.cmdTapPermission) }
+    return rows
+  }
+
   func rebuildRoot() {
     render.fieldVisible = true
-    render.fieldIsFilter = true  // ← を onLeft に回す＝root の stepper/toggle/scope/戻る意味を維持
+    render.fieldIsFilter = true
     render.breadcrumb = nil
     render.placeholder = localization.string(.settingsFilterPlaceholder)
     render.hint =
@@ -14,10 +89,7 @@ extension SettingsPaletteModel {
       : localization.string(.settingsRootHintGlobal)
 
     let query = render.query.trimmingCharacters(in: .whitespaces)
-    visibleRootRows =
-      query.isEmpty
-      ? rootRows
-      : rootRows.filter { rootSearchText($0).localizedCaseInsensitiveContains(query) }
+    visibleRootRows = query.isEmpty ? rootRows : filteredRootRows(matching: query)
 
     guard !visibleRootRows.isEmpty else {
       render.rows = [
@@ -28,16 +100,46 @@ extension SettingsPaletteModel {
     render.rows = visibleRootRows.map(makeRootRowItem)
   }
 
+  private func filteredRootRows(matching query: String) -> [RootRow] {
+    var result: [RootRow] = []
+    var currentSection: RootSection?
+    var sectionBuffer: [RootRow] = []
+
+    func flushSection() {
+      guard !sectionBuffer.isEmpty else { return }
+      if let section = currentSection {
+        result.append(.sectionHeader(section))
+      }
+      result.append(contentsOf: sectionBuffer)
+      sectionBuffer.removeAll(keepingCapacity: true)
+    }
+
+    for row in rootRows {
+      if case .sectionHeader(let section) = row {
+        flushSection()
+        currentSection = section
+        continue
+      }
+      if rootSearchText(row).localizedCaseInsensitiveContains(query) {
+        sectionBuffer.append(row)
+      }
+    }
+    flushSection()
+    return result
+  }
+
   private func makeRootRowItem(_ row: RootRow) -> PaletteModel.RowItem {
     switch row {
     case .scope:
       return PaletteModel.RowItem(
         label: localization.string(.settingsScopeWord) + "  " + values.scopeLabel(localization),
         chevron: false)
+    case .sectionHeader(let section):
+      return PaletteModel.RowItem(
+        label: localization.string(section.labelKey).uppercased(), chevron: false, enabled: false,
+        sectionHeader: true)
     case .setting(let d):
       let inherited = values.scope == .workspace && !values.isOverriddenByWorkspace(d.id)
-      // workspace スコープ: 未上書きは「（継承）」＋淡色。global スコープ: WS が上書き中の行は
-      // 画面に効いている値を注記する（淡色にはしない——ここでの ↵ の着地点は global 値のまま）。
       let note =
         inherited
         ? localization.string(.settingsInheritedNote)
@@ -56,6 +158,10 @@ extension SettingsPaletteModel {
         label: localization.string(.settingsAgentCmds) + "  "
           + values.agentLaunchCommandsSummary(localization),
         chevron: true, inherited: inherited, detail: note)
+    case .subpalette(let entry):
+      return PaletteModel.RowItem(
+        label: localization.string(entry.labelKey), chevron: true,
+        detail: entry.detail(localization))
     case .language:
       return PaletteModel.RowItem(
         label: localization.string(.settingsLanguageLabel) + "  "
@@ -67,7 +173,6 @@ extension SettingsPaletteModel {
           + (update?.currentVersion ?? ""),
         chevron: true)
     case .cmdTapPermission:
-      // 権限状態は設定値ではない（読み取り表示のみ）。未許可のときは補足に再起動の注記を出す。
       let granted = cmdTapPermissionGranted?() == true
       return PaletteModel.RowItem(
         label: localization.string(.settingsGlobalCmdTapLabel) + "  "
@@ -78,32 +183,49 @@ extension SettingsPaletteModel {
     }
   }
 
-  /// root 行の絞り込み対象テキスト（ラベル本体のみ。現在値・（継承）は含めず値変動で一致が揺れない）。
   private func rootSearchText(_ row: RootRow) -> String {
     switch row {
     case .scope: return localization.string(.settingsScopeWord)
+    case .sectionHeader: return ""
     case .setting(let d): return localization.string(d.labelKey)
     case .agentLaunchCommands: return localization.string(.settingsAgentCmds)
+    case .subpalette(let entry):
+      return ([entry.labelKey] + entry.searchKeywordKeys)
+        .map { localization.string($0) }.joined(separator: "\n")
     case .language: return localization.string(.settingsLanguageLabel)
     case .update: return localization.string(.settingsUpdateLabel)
     case .cmdTapPermission: return localization.string(.settingsGlobalCmdTapLabel)
     }
   }
 
-  /// root 設定行の現在値表示（そのスコープの実効値）。defaultAgent は解決済みデフォルト、
-  /// フォント未設定は既定の実フォント名。検出ゼロで解決不能のときだけ「（未設定）」へ縮退する。
   private func rootValueDisplay(_ d: SettingDescriptor) -> String {
-    if case .defaultAgent = d.id { return resolvedAgent ?? unsetText(d) }
-    // 通知音の行は「今どう鳴るか」を出す。オフのときは案名でなく「なし」——保持している案を出すと、
-    // 鳴らない設定なのに鳴りそうに読める。
+    if case .defaultAgent = d.id {
+      if isDetectingAgent { return localization.string(.onboardingDetecting) }
+      return resolvedAgent.map { AgentLaunchOption.displayName(for: $0, l10n: localization) }
+        ?? unsetText(d)
+    }
     if case .notificationSound = d.id, !values.effNotificationSoundEnabled {
       return localization.string(.settingsNotificationSoundNone)
     }
     return values.effectiveDisplay(d, localization) ?? unsetText(d)
   }
 
-  /// drillIn 項目の未設定表示（現在言語）。placeholder キー未設定は空文字。
   private func unsetText(_ d: SettingDescriptor) -> String {
     d.unsetPlaceholderKey.map { localization.string($0) } ?? ""
+  }
+}
+
+extension SettingsPaletteModel.RootRow {
+  var identity: SettingsPaletteModel.RootRowIdentity? {
+    switch self {
+    case .scope: .scope
+    case .sectionHeader: nil
+    case .setting(let d): .setting(d.id)
+    case .agentLaunchCommands: .agentLaunchCommands
+    case .subpalette(let entry): .subpalette(entry.id)
+    case .language: .language
+    case .update: .update
+    case .cmdTapPermission: .cmdTapPermission
+    }
   }
 }

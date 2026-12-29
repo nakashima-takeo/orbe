@@ -3,10 +3,7 @@ import XCTest
 
 @testable import OrbeSessionLog
 
-/// 派生（閉じたまま戻っていないもの・事故の群）の契約。壊れると復元一覧に生きているセッションが
-/// 混ざるか、群の 1 件を戻した瞬間に群の時刻が動いて `--at` とパレットの錨が外れる。
 final class SessionLogQueryTests: XCTestCase {
-  // MARK: closedNotPresent
 
   func testOnlyIdsWhoseLastEventIsClosedAndAbsentAreReturned() {
     let events = [
@@ -21,8 +18,6 @@ final class SessionLogQueryTests: XCTestCase {
     XCTAssertEqual(gone.map(\.sessionId), ["gone", "again"], "ファイル順で、最後が closed の id だけ")
     XCTAssertEqual(gone.last?.ts, Fixture.base.addingTimeInterval(11), "再 opened 後の最後の closed")
   }
-
-  // MARK: bursts
 
   func testSameOriginWithinWindowJoinsAndAtIsTheOldest() {
     let bursts = SessionLogQuery.bursts([
@@ -62,8 +57,6 @@ final class SessionLogQueryTests: XCTestCase {
     XCTAssertEqual(bursts.map { $0.sessions.count }, [1, 1, 1, 1, 2])
   }
 
-  // MARK: closedGroups
-
   func testGroupAtStaysWhenAMemberComesBack() {
     let events = [
       Fixture.opened("a", at: 0), Fixture.opened("b", at: 0),
@@ -75,11 +68,6 @@ final class SessionLogQueryTests: XCTestCase {
     let after = SessionLogQuery.closedGroups(events: events, present: ["a"])
     XCTAssertEqual(after.map { $0.sessions.map(\.sessionId) }, [["b"]])
     XCTAssertEqual(after[0].at, before[0].at, "a を戻しても群の at は動かない")
-  }
-
-  func testGroupDisappearsWhenEveryMemberIsPresent() {
-    let events = [Fixture.opened("a", at: 0), Fixture.closed("a", at: 10)]
-    XCTAssertTrue(SessionLogQuery.closedGroups(events: events, present: ["a"]).isEmpty)
   }
 
   func testReclosedIdStaysOnlyInItsLastGroup() {

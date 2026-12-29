@@ -1,69 +1,48 @@
-import Foundation
+import AppKit
 import OrbeEditorCore
 
-/// PR の diff のコメントの層——PR ごとの状態のスレッドを diff の行の下に置き、行の頭の印から新しいコメントの欄を開き、
-/// 返信・解決・新しいスレッド・自分のコメントの編集と削除の書き込みを PR ごとの状態へ頼む。PR の diff 1 つに 1 つ。
-///
-/// 返信・編集・新しいコメントの書きかけは PR ごとの状態が持ち、層はそれを欄へ反映して、打った本文を書き戻す（→
-/// `PrCommentLayer+Drafts`）。層が持つのは見せ方——スレッドの id → 絵の差し込み、開いている新しいコメントの欄と、
-/// 書きかけを持ったまま今の diff に置けなくなったスレッドの置き場所（`PrCommentPlacement`）、畳んでいるか、帯。絵の
-/// 差し込みはスレッドの id で使い回すので、読み直し・並びの置き直し・インライン ⇄ 並列をまたいで同じ欄が残る。スレッドを
-/// 置くのは、diff が見せている両端の先頭のコミットで読んだスレッドだけ（古い版の行に付けない）。書き込みの結果は頼んだ層へ
-/// 返り、帯を出す。diff の PR が diff の根の worktree の今の open の PR でない間は、未送信のレビューに積む書き込み（新しい
-/// スレッドとレビューに積む返信）を書かずに、送れる所を告げる。
 @MainActor
 final class PrCommentLayer {
   let pullRequest: EditorDiffPullRequest
-  /// diff の根の worktree の今の PR（答えを読むだけで、見ている者にはならない——見ているのは PR のパネル）。未送信のレビューを
-  /// 送れるのは、その PR を出すパネルだけ。
   private let current: BranchPullRequest
-  /// 並びを置き直させる（スレッドの出入り・新しいコメントの欄の開閉・印を出せる行が分かった）。`then` は、置き直した面が
-  /// 確定した後に行う仕事（置き直さなかったときは行わない）。
   var onRowsChange: (_ then: (() -> Void)?) -> Void = { _ in }
-  /// 確認を頼む（送信済みのコメントの削除。確定したら、渡した処理を行わせる）。
   var onConfirm: (EditorConfirmContent, @escaping () -> Void) -> Void = { _, _ in }
+  var onCommentMenu: ((PrCommentMenuTarget) -> NSMenu?)?
   let language: () -> Language
   var threads: [String: PrCommentZone] = [:]
-  /// スレッドを最後に置いた所（スレッドの書きかけを作るときの欄の位置と、読み直しが届くまでスレッドをその行に残すのに使う）。
   var lastPlaced: [String: PullRequestState.CommentSpot] = [:]
-  /// 書きかけを持ったまま今の diff に置けなくなったスレッドの置き場所。
   var held: [String: PrCommentPlacement] = [:]
-  /// 新しいコメントの欄（書きかけの通し番号の順。開いた順でもある）。
   var drafts: [PrCommentPlacement] = []
-  /// 見せるよう頼まれたスレッドと押したコメント（→ `PrCommentLayer+Reveal`）。
   var revealRequest: RevealRequest?
-  /// 見せるよう頼まれた・頼まれたスレッドの、組み終えるのを待っていた絵の本文を組み終えた（diff が見せる）。
   var onRevealChange: () -> Void = {}
-  /// 最後に並びへ注記を渡した回に載せたスレッドの絵と、その側と行（スレッドの id ごと。行を追う絵は、その回の置き場）。
+  var onRevealFail: (ScrollMotion) -> Void = { _ in }
+  var highlighted: String?
+  var highlightTimer: Timer?
   private(set) var shownThreads: [String: DiffRows.Zone] = [:]
-  /// 求めた（求めている）コメントできる行のまとまりの、両端と結果。
   private var commentable: (ends: PullRequestState.DiffEnds, hunks: GitDiffHunkLines?)?
-  /// 最後に並びへ注記を渡した両端とその両側の本文、並列の古い側の面（インラインでは nil）。
   private(set) var placed: Placed?
-  /// 並びを置いている間（注記を渡してから、置いた面が確定するまで）の、注記に載せた絵の差し込みと、主のまま別の面へ
-  /// 移った欄と、その間に入力欄の主が外れた欄。並びを置き直すと、前の面は並びから外れた入力欄の場を閉じて主を本文へ
-  /// 戻す。欄が別の面へ移っただけなら移った先で主のまま残すので、この間の「主が外れた」はその場で扱わず、置いた面が
-  /// 確定してから決める（→ `settlePlacing`）。この間に主が外れるのは、並びを置き直したことによるものだけ。層はこの間に
-  /// 主を動かさない。並びを置き直させてから主を動かす仕事は、面が確定した後に回す（→ `openDraft`）。
   var placing: Placing?
   weak var oldSurface: (any TextSurface)?
-  /// スレッドの絵を 1 分ごとに描き直させる（コメントの相対時刻を、時の経過に合わせて進める）。
+  weak var stack: (any SurfaceStack)?
+  var writes = PrCommentWrites() {
+    didSet { followWrites() }
+  }
   private var clock: Timer?
 
-  /// 絵の差し込みと、その中の欄 1 つ。
   typealias Field = (zone: PrCommentZone, composer: PrCommentComposer)
 
-  /// 並びを置いている間の、注記に載せた絵の差し込みと、主のまま別の面へ移った欄と、主が外れた欄（→ `placing`）。
   struct Placing {
     var zones: [PrCommentZone]
     var moved: [Field]
     var lost: [Field]
+    weak var keyed: PrCommentComposer?
+    var failedReveal: ScrollMotion?
   }
 
-  /// diff の両端と両側の本文。
-  struct Placed: Equatable {
+  struct Placed {
     let ends: PullRequestState.DiffEnds
     let shown: EditorDiff.SideTexts
+    let lines: LineCorrespondence
   }
 
   init(pullRequest: EditorDiffPullRequest, language: @escaping () -> Language) {
@@ -72,17 +51,18 @@ final class PrCommentLayer {
     current = BranchPullRequest.shared(
       for: pullRequest.id.root, source: pullRequest.state.source)
     let clock = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
-      // main の runloop の timer なので main で届く。描き直しで作り直すのは時刻を載せる小さな層だけ（本文は組み直さない）。
       MainActor.assumeIsolated { self?.tick() }
     }
     RunLoop.main.add(clock, forMode: .common)
     self.clock = clock
     pullRequest.state.addCommentDraftsObserver(self)
+    followWrites()
   }
 
   deinit {
     let state = pullRequest.state
     clock?.invalidate()
+    highlightTimer?.invalidate()
     MainActor.assumeIsolated { state.removeCommentDraftsObserver(self) }
   }
 
@@ -90,41 +70,28 @@ final class PrCommentLayer {
     for zone in threads.values { zone.redraw() }
   }
 
-  /// この PR が、diff の根の worktree の今の PR で open か。そうでない間（ブランチの切り替え・マージ・クローズの後）は、未送信の
-  /// レビューに積む書き込み（新しいスレッド・レビューに積む返信）を断る——積んでも、Orbe から送る所が無い。
   var isCurrentPullRequest: Bool { current.state === state && state.isOpenPullRequest }
 
   var state: PullRequestState { pullRequest.state }
   var path: String { pullRequest.id.path }
 
-  /// 裏の仕事（本文の組版・印を出せる行・欄の行の導き）が残っていない。
   var isSettled: Bool {
     !threads.values.contains(where: \.isTypesetting) && drafts.allSatisfy(\.isSettled)
       && held.values.allSatisfy(\.isSettled) && (placed == nil || commentable?.hunks != nil)
   }
 
-  /// スレッド `id` の絵の差し込み（まだ置いていなければ nil）。
   func zone(thread id: String) -> PrCommentZone? { threads[id] }
 
-  /// 範囲 `range`（0 始まり）に置いている新しいコメントの欄（行が現在の diff に無い欄を含む）。
   func draft(at range: DiffLineRange) -> PrCommentZone? {
     drafts.first { $0.range == range }?.zone
   }
 
-  // MARK: - 並び
-
-  /// diff が見せている両側の本文 `shown` の並びに混ぜる注記。PR ごとの書きかけのうち層にまだ無いものを欄にし、スレッドの値と
-  /// 書き込みの最中かと、状態が知る未送信のレビュー（どのスレッドの絵にも）を絵の差し込みへ写し、見せている両端の先頭のコミットで読んだスレッドのうち今の diff に置けるもの
-  /// （`PullRequestState.placement` が置けると答えるもの）と、行を追う欄（新しいコメントの欄と、書きかけを持ったまま置けなくなったスレッド）を
-  /// 置く。行を導いた両端が見せている両端と違う欄は、欄の起点から今の版の行を導き始める。見せている本文が前に注記を渡した本文のままなら、そのときの
-  /// 両端で置く（出どころが新しい両端の本文を読み終えても、diff がそれを見せるまでは前の両端）。両端が分からなければ何も
-  /// 置かない。
-  func notes(shown: EditorDiff.SideTexts?) -> DiffRows.Notes {
-    let notes = compose(shown: shown)
-    // 面が確定する前にもう一度置き直すなら、前の回に移った・外れた主を持ち越す（行き先を決めるのは、確定の後の 1 回）。
+  func notes(shown: EditorDiff.SideTexts?, lines: LineCorrespondence) -> DiffRows.Notes {
+    let (notes, failedReveal) = compose(shown: shown, lines: lines)
     placing = Placing(
       zones: notes.zones.compactMap { $0.zone as? PrCommentZone }, moved: placing?.moved ?? [],
-      lost: placing?.lost ?? [])
+      lost: placing?.lost ?? [], keyed: placing.map(\.keyed) ?? keyedComposer,
+      failedReveal: failedReveal ?? placing?.failedReveal)
     shownThreads = Dictionary(
       notes.zones.compactMap { placed in
         (placed.zone as? PrCommentZone)?.threadID.map { ($0, placed) }
@@ -132,14 +99,16 @@ final class PrCommentLayer {
     return notes
   }
 
-  private func compose(shown: EditorDiff.SideTexts?) -> DiffRows.Notes {
+  private func compose(shown: EditorDiff.SideTexts?, lines: LineCorrespondence) -> (
+    notes: DiffRows.Notes, failedReveal: ScrollMotion?
+  ) {
     guard let shown,
       let ends = pullRequest.ends(of: shown) ?? (placed?.shown == shown ? placed?.ends : nil)
     else {
       placed = nil
-      return DiffRows.Notes()
+      return (DiffRows.Notes(), nil)
     }
-    let current = Placed(ends: ends, shown: shown)
+    let current = Placed(ends: ends, shown: shown, lines: lines)
     placed = current
     let language = language()
     var notes = DiffRows.Notes()
@@ -151,15 +120,10 @@ final class PrCommentLayer {
       zone.setEdits(state.commentDrafts.threads[id]?.edits ?? [:])
       zone.pendingReview = pendingReview
     }
-    // diff が見せている両端が PR の今の両端でない間（PR への push・ベースの付け替えを読んで、両端を求め直し、diff が
-    // 新しい両端の本文を読み終えるまで）は、古い側の行のスレッドを前の並びに置かない（GitHub は古い側の行を今の
-    // マージベースの diff の行として読む）——置き方の決まりが答える（→ `PullRequestState.placement`・`kept`）。
-    settleRevealRequest(ends: ends)
+    let failedReveal = settleRevealRequest(ends: ends, deferringFail: true)
     if let read = state.threads(at: ends.head) {
       let ids = Set(read.map(\.id))
       for (id, zone) in threads where !ids.contains(id) { forget(id, zone) }
-      // 同じ行（並びの同じ所）の差し込みは列の順に上から並ぶので、側を問わず最初のコメントの時刻の順に積み、行を追う欄は
-      // その後に積む。
       let ordered = read.filter { $0.path == path }.sorted { a, b in
         (a.comments.first?.createdAt ?? .distantPast, a.id)
           < (b.comments.first?.createdAt ?? .distantPast, b.id)
@@ -185,11 +149,9 @@ final class PrCommentLayer {
       keepPlaced(current, language: language, in: &notes)
     }
     placeFollowing(current, commentable: markable, language: language, in: &notes)
-    return notes
+    return (notes, failedReveal)
   }
 
-  /// 行を追う欄（書きかけを持ったまま置けなくなったスレッドと、新しいコメントの欄）を、diff が見せている両端と本文
-  /// `current` に合わせて置く。
   private func placeFollowing(
     _ current: Placed, commentable: DiffRows.CommentHunks?, language: Language,
     in notes: inout DiffRows.Notes
@@ -217,9 +179,6 @@ final class PrCommentLayer {
     }
   }
 
-  /// レビューのやりとりが、diff が見せている先頭と違う先頭を読んだ間（PR への push を読み、diff が新しい両端を見せるまで）は、
-  /// 残すと置き方が答えるスレッド（`PullRequestState.keepsPlacement`）を、diff が見せている本文 `current` で最後に置いた行に
-  /// 残す。ほかのスレッドは、置かない（書きかけがあれば、書きかけの欄の位置から行を追う）。
   private func keepPlaced(
     _ current: Placed, language: Language, in notes: inout DiffRows.Notes
   ) {
@@ -240,7 +199,6 @@ final class PrCommentLayer {
     }
   }
 
-  /// スレッドの絵の差し込み `zone` を、置いた所 `spot` の範囲の終わりの行の下に置き、範囲の行の地をスレッドのある行にする。
   private func place(
     _ zone: PrCommentZone, at spot: PullRequestState.CommentSpot, in notes: inout DiffRows.Notes
   ) {
@@ -249,8 +207,6 @@ final class PrCommentLayer {
     notes.overrides.append(.init(range: spot.range, kind: .thread))
   }
 
-  /// GitHub の行の範囲 `lines` の、今の diff の行の範囲。始まりの行が、コメントできる行のまとまり `commentable` の行として引けなければ
-  /// （まとまりをまだ求めていない間も）、終わりの行だけの範囲にする。
   private static func shownRange(_ lines: GitHubLineRange, _ commentable: DiffRows.CommentHunks)
     -> DiffLineRange
   {
@@ -261,8 +217,6 @@ final class PrCommentLayer {
     return DiffLineRange(start: nil, end: range.end)
   }
 
-  /// 今の diff に置けないスレッド `thread` に書きかけ（返信か編集）があれば、書きかけの欄の位置から行を追う（返信・解決・
-  /// 編集・削除は送れる）。書きかけが無ければ置かない。
   private func hold(_ thread: GitHubPullRequestReview.Thread) {
     guard let zone = threads[thread.id], startHolding(thread.id, zone) else { return }
     zone.notice = .detached
@@ -270,8 +224,6 @@ final class PrCommentLayer {
     zone.isWriting = state.isWritingReview(.thread(thread.id))
   }
 
-  /// レビューのやりとりから消えたスレッド `id` を手放す。書きかけがあれば、書きかけの欄の位置から行を追って残し、削除
-  /// された旨を出して送れない姿にする（書きかけが無くなって焦点が外れたら手放す）。
   private func forget(_ id: String, _ zone: PrCommentZone) {
     guard startHolding(id, zone) else {
       threads[id] = nil
@@ -282,9 +234,6 @@ final class PrCommentLayer {
     zone.notice = .deleted
   }
 
-  /// スレッド `id` の絵の差し込み `zone` を、スレッドの書きかけの欄の位置（書きかけを作ったときにスレッドが置かれていた位置）を
-  /// 起点に追い始める（追っていればそのまま）。どの層でも同じ起点なので、同じ行に出る。書きかけが無ければ追わずに false。
-  /// 畳んでいても開く（欄と置き場所の文を出す）。
   private func startHolding(_ id: String, _ zone: PrCommentZone) -> Bool {
     if held[id] != nil { return true }
     guard let draft = state.commentDrafts.threads[id] else { return false }
@@ -293,7 +242,6 @@ final class PrCommentLayer {
     return true
   }
 
-  /// スレッド `thread` の絵の差し込み（無ければ、スレッドの書きかけで作る）。
   private func zone(for thread: GitHubPullRequestReview.Thread, lines: GitHubLineRange)
     -> PrCommentZone
   {
@@ -305,8 +253,6 @@ final class PrCommentLayer {
     return makeZone(thread, lines: lines)
   }
 
-  /// 両端 `ends` の、コメントできる行のまとまり。まだ求めていなければ裏で求め始めて nil を返し、求め終えたら並びを置き直させる。
-  /// rename の判定が GitHub と手元で食い違うファイルでは、古い側の行をまとまりに入れない（古い側の行の対応が変わる）。
   func commentableHunks(_ ends: PullRequestState.DiffEnds) -> DiffRows.CommentHunks? {
     if commentable?.ends != ends {
       commentable = (ends, nil)
@@ -331,8 +277,6 @@ final class PrCommentLayer {
   }
 }
 
-/// 行の頭の印——並列の古い側の面の行とインラインの差し込んだ削除行では古い側の行、ほかでは新しい側の行として、知らされた
-/// 最初の行から最後の行までの範囲に、新しいコメントの欄を開く（→ `openDraft`）。
 extension PrCommentLayer: SurfaceLeadingMarkTarget {
   func surface(
     _ surface: any TextSurface, didMarkFrom first: LeadingMarkLine, to last: LeadingMarkLine

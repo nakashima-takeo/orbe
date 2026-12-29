@@ -1,0 +1,270 @@
+import Darwin
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+final class HarnessAdapterResolverTests: OrbeTestCase {
+  private typealias Support = HarnessAdapterTestSupport
+
+  func testResolutionPriorityAndAllThreeCLIDefaults() throws {
+    let binDir = TestScratch.caseDir.appendingPathComponent("path-bin", isDirectory: true)
+    try FileManager.default.createDirectory(at: binDir, withIntermediateDirectories: true)
+    let adaptersDir = try harnessAdaptersFolder()
+    let resolver = HarnessAdapterResolver(pathProvider: { binDir.path })
+    let empty = EffectiveSettings(SettingsLayer())
+
+    XCTAssertThrowsError(try resolver.resolveCommand(for: .agy, settings: empty)) { error in
+      XCTAssertEqual(error as? HarnessAdapterError, .adapterNotInstalled(.agy))
+    }
+
+    let claudeBin = try Support.makeExecutable(in: binDir, name: "claude-agent-acp")
+    let codexBin = try Support.makeExecutable(in: binDir, name: "codex-acp")
+    let agyBin = try Support.makeExecutable(in: binDir, name: "agy")
+    let nodeBin = try Support.makeExecutable(in: binDir, name: "node")
+
+    let pathClaude = try resolver.resolveCommand(for: .claude, settings: empty)
+    XCTAssertEqual(pathClaude.executable, claudeBin.path)
+    XCTAssertEqual(pathClaude.arguments, [])
+    let pathCodex = try resolver.resolveCommand(for: .codex, settings: empty)
+    XCTAssertEqual(pathCodex.executable, codexBin.path)
+    let pathAgy = try resolver.resolveCommand(for: .agy, settings: empty)
+    XCTAssertEqual(pathAgy.executable, agyBin.path)
+    XCTAssertEqual(pathAgy.arguments, ["acp"])
+
+    try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .agy, cmd: "bin/agy-acp"))
+    try Support.seedManagedNPX(
+      in: adaptersDir, seed: .init(kind: .codex, runtime: .node, args: ["--stdio"]))
+    try Support.seedManagedNPX(
+      in: adaptersDir,
+      seed: .init(
+        kind: .claude, packageName: "claude-acp", binRel: "bin/cli", runtime: .direct,
+        mode: 0o755))
+
+    let agyGen = try Support.currentGenerationDir(for: .agy, in: adaptersDir)
+    let managedAgy = try resolver.resolveCommand(for: .agy, settings: empty)
+    XCTAssertTrue(
+      managedAgy.executable.hasSuffix(
+        "/agy/versions/\(agyGen.lastPathComponent)/payload/bin/agy-acp")
+    )
+    let managedCodex = try resolver.resolveCommand(for: .codex, settings: empty)
+    XCTAssertEqual(managedCodex.executable, nodeBin.path)
+    XCTAssertEqual(managedCodex.arguments.count, 2)
+    XCTAssertTrue(managedCodex.arguments[0].hasSuffix("/dist/index.js"))
+    XCTAssertEqual(managedCodex.arguments[1], "--stdio")
+    let managedClaude = try resolver.resolveCommand(for: .claude, settings: empty)
+    XCTAssertTrue(managedClaude.executable.hasSuffix("/node_modules/claude-acp/bin/cli"))
+
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandAgy] = "GLOBAL=1 agy-custom"
+    var ws = SettingsLayer()
+    ws[SettingKeys.harnessAdapterCommandAgy] = "  WS=1 agy-ws  "
+    let fromGlobal = try resolver.resolveCommand(for: .agy, settings: EffectiveSettings(global))
+    XCTAssertEqual(fromGlobal.executable, "/bin/sh")
+    XCTAssertEqual(fromGlobal.arguments, ["-c", "--", "GLOBAL=1 agy-custom \"$@\"", "_"])
+    let fromWS = try resolver.resolveCommand(
+      for: .agy, settings: EffectiveSettings(global.overlaid(with: ws)))
+    XCTAssertEqual(fromWS.arguments, ["-c", "--", "WS=1 agy-ws \"$@\"", "_"])
+  }
+
+  func testFailClosedDoesNotFallbackToLowerTier() throws {
+    let binDir = TestScratch.caseDir.appendingPathComponent("path-bin", isDirectory: true)
+    try Support.makeExecutable(in: binDir, name: "claude-agent-acp")
+    try Support.makeExecutable(in: binDir, name: "codex-acp")
+    let adaptersDir = try harnessAdaptersFolder()
+    try FileManager.default.createDirectory(at: adaptersDir, withIntermediateDirectories: true)
+    let resolver = HarnessAdapterResolver(pathProvider: { binDir.path })
+    let empty = EffectiveSettings(SettingsLayer())
+
+    try Support.seedManagedBinary(in: adaptersDir, seed: .init(kind: .claude))
+    var badCustom = SettingsLayer()
+    badCustom[SettingKeys.harnessAdapterCommandClaude] = "unclosed 'quote"
+    assertError(try resolver.resolveCommand(for: .claude, settings: EffectiveSettings(badCustom))) {
+      if case .invalidCustomCommand(.claude, _) = $0 { return true }
+      return false
+    }
+
+    let claudeGen = try Support.currentGenerationDir(for: .claude, in: adaptersDir)
+    let claudeTarget = claudeGen.appendingPathComponent("payload/bin/adapter")
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o644], ofItemAtPath: claudeTarget.path)
+    assertError(try resolver.resolveCommand(for: .claude, settings: empty)) {
+      if case .corruptManagedAdapter(.claude, _) = $0 { return true }
+      return false
+    }
+
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o755], ofItemAtPath: claudeTarget.path)
+    _ = try resolver.resolveCommand(for: .claude, settings: empty)
+    let realManifestDir = TestScratch.caseDir.appendingPathComponent(
+      "ext-manifest", isDirectory: true)
+    try FileManager.default.createDirectory(at: realManifestDir, withIntermediateDirectories: true)
+    let realManifest = realManifestDir.appendingPathComponent("manifest.json")
+    let manifestURL = claudeGen.appendingPathComponent("manifest.json")
+    try FileManager.default.moveItem(at: manifestURL, to: realManifest)
+    try FileManager.default.createSymbolicLink(at: manifestURL, withDestinationURL: realManifest)
+    assertError(try resolver.resolveCommand(for: .claude, settings: empty)) {
+      if case .corruptManagedAdapter(.claude, _) = $0 { return true }
+      return false
+    }
+
+    let externalDir = TestScratch.caseDir.appendingPathComponent("ext-agy/agy", isDirectory: true)
+    try FileManager.default.createDirectory(at: externalDir, withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(
+      at: adaptersDir.appendingPathComponent("agy"), withDestinationURL: externalDir)
+    assertError(try resolver.resolveCommand(for: .agy, settings: empty)) {
+      if case .unsafeManagedPath = $0 { return true }
+      return false
+    }
+
+    try Support.seedManagedNPX(in: adaptersDir, seed: .init(kind: .codex, runtime: .node))
+    XCTAssertThrowsError(try resolver.resolveCommand(for: .codex, settings: empty)) { error in
+      XCTAssertEqual(error as? HarnessAdapterError, .missingNodeRuntime(.codex))
+    }
+  }
+
+  func testEnvironmentComposition() throws {
+    let binDir = TestScratch.caseDir.appendingPathComponent("path-bin", isDirectory: true)
+    try Support.makeExecutable(in: binDir, name: "claude-agent-acp")
+    let adaptersDir = try harnessAdaptersFolder()
+    try Support.seedManagedBinary(
+      in: adaptersDir,
+      seed: .init(
+        kind: .codex,
+        env: ["CUSTOM_FLAG": "from-manifest", "DISABLE_MCP_CONFIG_FILTERING": "false"]))
+
+    let bundledBin = try XCTUnwrap(BundledResources.root).appendingPathComponent("bin").path
+    try FileManager.default.createDirectory(atPath: bundledBin, withIntermediateDirectories: true)
+
+    let markers = OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers
+    var baseEnv = Dictionary(uniqueKeysWithValues: markers.map { ($0, "leaked") })
+    baseEnv["KEEP_VAR"] = "kept"
+    baseEnv["PATH"] = "/stale"
+    let resolver = HarnessAdapterResolver(pathProvider: { binDir.path }, baseEnvironment: baseEnv)
+    let codexCmd = try resolver.resolveCommand(for: .codex, settings: EffectiveSettings(.init()))
+    let env = try XCTUnwrap(codexCmd.environment)
+    XCTAssertEqual(env["KEEP_VAR"], "kept")
+    XCTAssertEqual(env["CUSTOM_FLAG"], "from-manifest")
+    XCTAssertEqual(env["PATH"], "\(bundledBin):\(binDir.path)", "`orb` は同梱の CLI に解決される")
+    XCTAssertEqual(env["DISABLE_MCP_CONFIG_FILTERING"], "true", "codex 強制変数は最後勝ち")
+    XCTAssertEqual(env["ORBE_SOCK"], ControlServer.shared.socketPath, "受け継いだ接続先を使わない")
+    for key in markers where key != "ORBE_SOCK" {
+      XCTAssertNil(env[key], "\(key) は CLI へ渡されない")
+    }
+
+    let claudeCmd = try resolver.resolveCommand(for: .claude, settings: EffectiveSettings(.init()))
+    XCTAssertNil(claudeCmd.environment?["DISABLE_MCP_CONFIG_FILTERING"])
+  }
+
+  @MainActor
+  func testLauncherFollowsSettingsChangedAfterCreation() throws {
+    let runtime = HarnessRuntime.open(for: .absentOrEmpty)
+    defer { runtime.finalizeForTermination() }
+    var current = SettingsLayer()
+    current[SettingKeys.harnessAdapterCommandClaude] = "old-claude --acp"
+    let launcher = runtime.makeAdapterLauncher { EffectiveSettings(current) }
+    let arguments = {
+      try HarnessEngineTestSupport.awaitMain { try await launcher(.claude) }.arguments
+    }
+    XCTAssertEqual(try arguments(), ["-c", "--", "old-claude --acp \"$@\"", "_"])
+
+    current[SettingKeys.harnessAdapterCommandClaude] = "new-claude --acp"
+    XCTAssertEqual(try arguments(), ["-c", "--", "new-claude --acp \"$@\"", "_"])
+  }
+
+  func testInspectReportsCompleteStatusAndUpdateState() throws {
+    let binDir = TestScratch.caseDir.appendingPathComponent("path-bin", isDirectory: true)
+    let claudeBin = try Support.makeExecutable(in: binDir, name: "claude-agent-acp")
+    let nodeBin = try Support.makeExecutable(in: binDir, name: "node")
+    let adaptersDir = try harnessAdaptersFolder()
+    let manifest = try Support.seedManagedBinary(
+      in: adaptersDir, seed: .init(kind: .claude, version: "1.2.0"))
+    let resolver = HarnessAdapterResolver(pathProvider: { binDir.path })
+
+    var layer = SettingsLayer()
+    layer[SettingKeys.harnessAdapterCommandClaude] = "  my-claude  "
+    let snapshotNewer = makeSnapshot(version: "1.10.0")
+    let status = resolver.inspect(
+      for: .claude, settings: EffectiveSettings(layer), installingKinds: [],
+      registry: snapshotNewer)
+    XCTAssertTrue(status.isAvailable)
+    XCTAssertEqual(status.activeSource, .custom(command: "my-claude"))
+    XCTAssertEqual(status.managedState, .installed(manifest))
+    XCTAssertEqual(status.detectedPath, claudeBin.path)
+    XCTAssertEqual(status.nodeToolchain.node, nodeBin.path)
+    XCTAssertEqual(
+      status.updateState,
+      .updateAvailable(
+        installed: HarnessSemVer(major: 1, minor: 2, patch: 0),
+        latest: HarnessSemVer(major: 1, minor: 10, patch: 0)))
+
+    let same = resolver.inspect(
+      for: .claude, settings: EffectiveSettings(.init()), installingKinds: [],
+      registry: makeSnapshot(version: "1.2.0"))
+    XCTAssertEqual(
+      same.updateState, .upToDate(version: HarnessSemVer(major: 1, minor: 2, patch: 0)))
+    let older = resolver.inspect(
+      for: .claude, settings: EffectiveSettings(.init()), installingKinds: [],
+      registry: makeSnapshot(version: "1.1.9"))
+    XCTAssertEqual(
+      older.updateState,
+      .aheadOfRegistry(
+        installed: HarnessSemVer(major: 1, minor: 2, patch: 0),
+        latest: HarnessSemVer(major: 1, minor: 1, patch: 9)))
+  }
+
+  func testDefaultStateDirIsolationAndParentHarnessSymlinkBoundary() throws {
+    let savedOverride = HarnessAdapterPersistence.folderOverride
+    defer { HarnessAdapterPersistence.folderOverride = savedOverride }
+
+    let stateRoot = TestScratch.caseDir.appendingPathComponent("custom-state", isDirectory: true)
+    let realHarness = TestScratch.caseDir.appendingPathComponent(
+      "real-harness/harness", isDirectory: true)
+    try FileManager.default.createDirectory(at: stateRoot, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: realHarness, withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(
+      at: stateRoot.appendingPathComponent("harness"), withDestinationURL: realHarness)
+
+    HarnessAdapterPersistence.folderOverride = nil
+    TestEnvironment.set(["ORBE_STATE_DIR": stateRoot.path])
+    let defaultRoot = try XCTUnwrap(HarnessAdapterPersistence.resolveRootLocation())
+    XCTAssertEqual(
+      defaultRoot.url.path, stateRoot.appendingPathComponent("harness/adapters").path)
+    XCTAssertThrowsError(
+      try HarnessAdapterPersistence.createStagingJob(for: .claude, in: defaultRoot)
+    ) { error in
+      if case .unsafeManagedPath = error as? HarnessAdapterError { return }
+      XCTFail("expected unsafeManagedPath, got \(error)")
+    }
+
+    let injectedRoot = try XCTUnwrap(
+      HarnessAdapterPersistence.resolveRootLocation {
+        stateRoot.appendingPathComponent("harness/adapters", isDirectory: true)
+      })
+    let job = try HarnessAdapterPersistence.createStagingJob(for: .claude, in: injectedRoot)
+    HarnessAdapterPersistence.removeStagingJob(job, in: injectedRoot)
+  }
+
+  private func makeSnapshot(version: String) -> HarnessRegistrySnapshot {
+    let entry = Support.makeBinaryEntry(
+      kind: .claude, version: version, sha256: String(repeating: "a", count: 64))
+    return HarnessRegistrySnapshot(
+      schemaVersion: "1.0.0", fetchedAt: Date(timeIntervalSince1970: 0),
+      entries: [.claude: .success(entry)])
+  }
+
+  private func assertError<T>(
+    _ expression: @autoclosure () throws -> T,
+    file: StaticString = #filePath,
+    line: UInt = #line,
+    matches: (HarnessAdapterError) -> Bool
+  ) {
+    XCTAssertThrowsError(try expression(), file: file, line: line) { error in
+      guard let adapterError = error as? HarnessAdapterError, matches(adapterError) else {
+        XCTFail("予期しないエラー: \(error)", file: file, line: line)
+        return
+      }
+    }
+  }
+}

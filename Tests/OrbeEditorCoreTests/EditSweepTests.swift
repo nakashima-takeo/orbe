@@ -3,10 +3,7 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 位置の掃引（`EditSweep`）。正解は、束の編集を後ろから 1 つずつ当てる計算（掃引の前の規則）。壊れると、カーソルの多い
-/// 打鍵の後で検索の地・出現・プロジェクト検索の区間・変わった役割が字からずれる、カーソルが置換の中に落ちる。
 final class EditSweepTests: XCTestCase {
-  /// 区間の列を編集 1 つで写す（落とす規則の正解）。
   private static func trackOne(_ edit: TextEdit, _ ranges: [NSRange]) -> [NSRange] {
     ranges.compactMap { item in
       if NSMaxRange(item) <= edit.range.location { return item }
@@ -17,7 +14,6 @@ final class EditSweepTests: XCTestCase {
     }
   }
 
-  /// 集合を編集 1 つで写す（広げる規則の正解）。
   private static func trackOne(_ edit: TextEdit, _ set: IndexSet) -> IndexSet {
     let range = edit.range
     let end = NSMaxRange(range)
@@ -31,14 +27,12 @@ final class EditSweepTests: XCTestCase {
     return result
   }
 
-  /// 位置を編集 1 つで写す（置換の中は置換の終わり、始まりは動かない）。
   private static func mapOne(_ edit: TextEdit, _ offset: Int) -> Int {
     if offset <= edit.range.location { return offset }
     if offset < NSMaxRange(edit.range) { return edit.range.location + edit.replacementLength }
     return offset + edit.change
   }
 
-  /// 長さ `length` の本文に当てる、重ならない昇順の編集（接する・同じ位置の挿入と置換を含む）。
   private static func randomEdits(length: Int, _ generator: inout SeededGenerator) -> [TextEdit] {
     var edits: [TextEdit] = []
     var cursor = 0
@@ -77,7 +71,6 @@ final class EditSweepTests: XCTestCase {
     return ranges
   }
 
-  /// 区間の列・集合・位置を、束で 1 回で写した結果が、後ろから 1 つずつ当てた結果と同じ。
   func testSweepEqualsApplyingEditsOneByOneFromTheBack() {
     var generator = SeededGenerator(seed: 0x5157)
     for _ in 0..<2000 {
@@ -101,7 +94,6 @@ final class EditSweepTests: XCTestCase {
     }
   }
 
-  /// 当てた順の編集の列（文書が束を後ろから当てた順、束がいくつも続く）を束に分けて掃引した結果が、1 つずつ当てた結果と同じ。
   func testBatchesOfAppliedEditsEqualApplyingOneByOne() {
     var generator = SeededGenerator(seed: 0xba7c)
     for _ in 0..<1000 {
@@ -119,7 +111,6 @@ final class EditSweepTests: XCTestCase {
     }
   }
 
-  /// 手間は編集の数と区間の数の和に比例する——1 万の編集で 1 万の区間を写しても、1 つずつの計算（1 億回）にならない。
   func testSweepIsLinear() {
     let edits = (0..<10_000).map {
       TextEdit(range: NSRange(location: $0 * 100, length: 0), replacement: "x")
@@ -131,7 +122,6 @@ final class EditSweepTests: XCTestCase {
     XCTAssertEqual(tracked.last, NSRange(location: 999_950 + 10_000, length: 3))
   }
 
-  /// 接する削除が連なる束（接する 1 字の選択を全部消す ⌫）でも、位置の掃引は編集の数と位置の数の和に比例する。
   func testSweepOfAdjoiningDeletionsIsLinear() {
     let edits = (0..<10_000).map {
       TextEdit(range: NSRange(location: $0, length: 1), replacement: "")

@@ -5,13 +5,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 変換中のメッセージ欄の ↵・⌘↵——変換中の ↵ は IME が変換の確定に使い、コミットしない。確定の後の ↵ でコミットする。
-/// ⌘↵ は変換中でも、変換を確定してからコミットしてプッシュする。
-///
-/// 壊れると何が起きるか。日本語入力で変換の確定のつもりで押した ↵ が、打ちかけのメッセージでコミットする。変換中の ⌘↵ が、
-/// 未確定の字の抜けたコミットを push するか、何も起こさない。
 extension SourceControlPaneTests {
-  /// 変換中の ↵ は変換の確定だけで、コミットは始まらず、確定した字はメッセージに入る。確定の後の ↵ でコミットする。
   func testReturnWhileComposingOnlyConfirmsAndTheNextReturnCommits() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -36,7 +30,6 @@ extension SourceControlPaneTests {
     XCTAssertEqual(repo.git(["log", "-1", "--format=%s"]).stdoutText, "abcかん\n")
   }
 
-  /// 変換中の ⌘↵ は、変換を確定してから、見えていた字のメッセージでコミットしてプッシュする。
   func testCommandReturnWhileComposingConfirmsThenCommitsAndPushes() throws {
     let repo = try TempGitRepo()
     repo.addOrigin()
@@ -57,15 +50,11 @@ extension SourceControlPaneTests {
   }
 }
 
-/// 偽の IME。変換中に届いたキーは変換の確定に使い（変換中の字をそのまま入れる）、変換中でなければ改行の命令として流す。
-/// メッセージ欄（`MessageTextView`）の入力の仕組みを、欄ごとに差し替える——欄は入力の仕組みを外から受け取らないので、
-/// `inputContext` を欄の型に足し、偽物を渡した欄にだけ偽物を返す（ほかの欄は NSTextView のまま）。
 @MainActor
 private final class ConfirmingInputMethod: NSTextInputContext {
   nonisolated(unsafe) private static var contexts: [ObjectIdentifier: NSTextInputContext] = [:]
   private static var installed = false
 
-  /// `field` の入力の仕組みを、テスト `test` の終わりまで偽の IME にする。
   static func use(for field: MessageTextView, in test: XCTestCase) {
     install()
     let id = ObjectIdentifier(field)

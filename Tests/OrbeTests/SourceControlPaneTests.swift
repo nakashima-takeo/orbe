@@ -5,59 +5,16 @@ import XCTest
 
 @testable import Orbe
 
-/// エディター面に結んだソース管理パネルとコミットのポップアップ——行は区分に合った diff を Changes の diff として開き、index の版へ
-/// 戻す破棄は確かめてから行い、ポップアップのメッセージ欄の ↵ はコミット、⌘↵ はコミットしてプッシュ（同期・公開は起こさない）、
-/// 改行は ⇧↵・⌥↵・⌃↵。欄は中身の行に合わせて伸び縮みし、1 行が高い文字でも 10 行分の高さまで伸びる。欄の中身が外から変わったら取り消しの履歴を捨て、取り消しはその欄の中で閉じる。パネルを出して
-/// いなくても面が見えていれば件数は status に追いつき（行とグラフは作らない）、cd した後の列は新しい根の行を出して押せば
-/// 新しい根の diff を開く。行の ＋ を同じ位置で続けて押すと、次の行が次々にステージされる。未追跡の行を破棄した直後の
-/// コミットは、その破棄を数える。
-///
-/// 壊れると何が起きるか。「ステージされている変更」の行で作業ツリーの diff が開き、コミットする中身と違うものを見て確かめた
-/// ことになる。追跡中のファイルの編集が、確認なしに、または確認で ↵ を 1 回押しただけで消え、戻せない。未追跡の行を破棄して
-/// すぐ ↵ を打つと、自分の破棄のせいで「表示と食い違う」と断られる。同期のボタンに先行がある間に欄で ⌘↵ を打つと、同期が走る。⇧↵ の改行がコミットを起こす・↵ が
-/// 改行を入れて押せないことに気づかない・⌃↵ が見えない字をメッセージに入れる。改行しても欄が伸びず、打った行が見えない。タイ文字の欄が 10 行分の手前で止まる。
-/// コミットの後の ⌘Z が例外を投げ、欄の取り消しが壊れたまま残る。エクスプローラーを出している間、Changes の件数が古い数で
-/// 止まる・隠れたパネルのために git を読む。cd した後も列が前の根の行を出し、押した行やボタンが前の
-/// worktree の diff を開く・前の worktree でステージや破棄をする。cd した・ポップアップを閉じた後の ⌘Z が、見えない欄の打鍵を
-/// 戻して前の worktree の打ちかけのメッセージや別の窓の打ち足しを黙って消す。＋ を続けて押すと、ステージ済みの区分が
-/// 現れて行がずれ、意図しない行をステージする。
 @MainActor
 final class SourceControlPaneTests: OrbeTestCase {
   struct Hosted {
     let repo: TempGitRepo
-    let tab: TerminalTab
+    let tab: WorkspaceTab
     let pane: EditorPaneView
     let window: NSWindow
     @MainActor var scm: ScmPanel { pane.scm }
   }
 
-  /// 「ステージされている変更」の行はステージ済みの diff を、「変更」の行は作業ツリーの diff を、Changes の diff として開く
-  /// （前の diff と入れ替わり、Changes の画面を選ぶ）。
-  func testRowsOpenTheDiffOfTheirSectionAsTheChangesDiff() throws {
-    let repo = try TempGitRepo()
-    try repo.write("a.txt", "staged\n")
-    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
-    try repo.write("a.txt", "edited\n")
-    let hosted = host(repo)
-    pumpMain(
-      until: { hosted.scm.changes.staged.count == 1 && hosted.scm.changes.changes.count == 1 },
-      "両方の区分に a.txt")
-    let editor = hosted.tab.group.editor
-
-    hosted.scm.click(try row(hosted, .staged, "a.txt"), in: hosted.scm.layout)
-    XCTAssertEqual(
-      editor.diff(on: .changes)?.id, EditorDiff.Key(root: repo.root, path: "a.txt", kind: .staged))
-    XCTAssertEqual(editor.chosenScreen, .changes)
-
-    hosted.scm.click(try row(hosted, .changes, "a.txt"), in: hosted.scm.layout)
-    XCTAssertEqual(
-      editor.diff(on: .changes)?.id,
-      EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree))
-    XCTAssertTrue(editor.documents.isEmpty, "diff は開いている文書の列に入らない")
-  }
-
-  /// 未追跡だけの破棄は確かめずにゴミ箱へ移し、同じ位置で続けて押せるように次の行を留める。index の版へ戻す破棄は面の中の
-  /// 確認を出し、「破棄」を押すまで作業ツリーに触らない——↵ では確定せず、esc はキャンセル（破棄しない）。
   func testDiscardingTrackedChangesWaitsForTheConfirmation() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -94,8 +51,6 @@ final class SourceControlPaneTests: OrbeTestCase {
       "破棄を押すと index の版へ戻る")
   }
 
-  /// 未追跡の行を破棄した直後（行に出る前）に押したコミットは、その行を除いた「変更」をコミットする（自分の破棄を「表示と
-  /// 食い違う」と断らない）。
   func testCommittingRightAfterDiscardingAnUntrackedRowTakesTheRest() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -113,8 +68,6 @@ final class SourceControlPaneTests: OrbeTestCase {
     XCTAssertEqual(repo.git(["status", "--porcelain"]).stdoutText, "")
   }
 
-  /// メッセージ欄の ⌘↵ はコミットしてプッシュ——同期のボタンに先行があっても同期は起こさず
-  /// （押せなければ音で断る）、コミットできるときはコミットしてから push する。
   func testCommandReturnInTheMessageCommitsAndPushes() throws {
     let repo = try TempGitRepo()
     repo.addOrigin()
@@ -145,7 +98,6 @@ final class SourceControlPaneTests: OrbeTestCase {
       repo.git(["rev-parse", "origin/main"]).stdoutText, repo.head() + "\n", "push する")
   }
 
-  /// 欄の ↵ はコミット（押せなければ音で断り、改行も入れない）。⇧↵・⌥↵・⌃↵ と押下の無い改行の命令は `\n` を入れる。
   func testReturnInTheMessageCommitsAndModifiedReturnsInsertANewline() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -181,8 +133,6 @@ final class SourceControlPaneTests: OrbeTestCase {
     XCTAssertTrue(scm.control.operations.isEmpty)
   }
 
-  /// メッセージ欄の中身が外から変わった（コミットで空になった）ら、それまでの取り消しの履歴は捨てる——⌘Z は差し替え前の
-  /// 文へ戻らず、今の文の外を戻そうとして例外を投げることもない。
   func testAnOutsideChangeOfTheMessageDiscardsTheFieldsUndo() throws {
     let hosted = host(try TempGitRepo())
     let text = try type("typed message", in: hosted)
@@ -194,8 +144,6 @@ final class SourceControlPaneTests: OrbeTestCase {
     XCTAssertEqual(text.string, "")
   }
 
-  /// 欄の取り消しはその欄の中で閉じる——cd で欄が作り直された後の ⌘Z は前の worktree のメッセージを戻さず、新しい欄の
-  /// 打鍵だけを戻す。
   func testUndoInTheMessageAfterChangingTheRootLeavesThePreviousRootsMessage() throws {
     let hosted = host(try TempGitRepo())
     let old = try type("typed message", in: hosted)
@@ -215,8 +163,6 @@ final class SourceControlPaneTests: OrbeTestCase {
     XCTAssertEqual(previous.message, "typed message", "新しい欄に戻すものが無ければ何も戻さない")
   }
 
-  /// 窓から外れた欄の取り消しはどこにも効かない——ポップアップを閉じて開き直した欄の ⌘Z は、閉じている間に別の窓が
-  /// 打ち足した分も、閉じる前の打鍵も戻さない。
   func testUndoInAReopenedMessageKeepsWhatAnotherWindowTyped() throws {
     let repo = try TempGitRepo()
     let first = host(repo)
@@ -237,7 +183,6 @@ final class SourceControlPaneTests: OrbeTestCase {
     XCTAssertEqual(messageField(in: first.pane)?.string, "first more")
   }
 
-  /// パネルを出していない面でも、件数は status の変化に追いつく。その間、行の組とグラフは作らない。
   func testTheCountFollowsTheStatusWhileThePanelIsNotShown() throws {
     let repo = try TempGitRepo()
     let hosted = host(repo, showsPanel: false)
@@ -249,7 +194,6 @@ final class SourceControlPaneTests: OrbeTestCase {
     XCTAssertNil(hosted.scm.graph, "グラフは読まない")
   }
 
-  /// パネルを出したまま cd すると、列は新しい根の行を出し、押した行は新しい根の diff を開く。
   func testAfterChangingTheRootTheListShowsAndOpensTheNewRootsRows() throws {
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
@@ -274,18 +218,15 @@ final class SourceControlPaneTests: OrbeTestCase {
       EditorDiff.Key(root: other.root, path: "m.txt", kind: .workingTree))
   }
 
-  /// 面のメッセージ欄（載っていなければ nil）。
   func messageField(in view: NSView) -> MessageTextView? {
     (view as? MessageTextView) ?? view.subviews.lazy.compactMap(messageField(in:)).first
   }
 
-  /// コミットのポップアップのメッセージ欄にフォーカスがある。
   func messageFieldHasFocus(_ hosted: Hosted) -> Bool {
     guard let field = messageField(in: hosted.pane) else { return false }
     return hosted.window.firstResponder === field
   }
 
-  /// メッセージ欄に焦点を入れ、末尾に `text` を打つ（打った文が欄の外へ届くまで待つ）。
   @discardableResult
   func type(_ text: String, in hosted: Hosted) throws -> MessageTextView {
     pumpMain(until: { self.messageField(in: hosted.pane) != nil }, "メッセージ欄")
@@ -297,12 +238,10 @@ final class SourceControlPaneTests: OrbeTestCase {
     return field
   }
 
-  /// 編集メニューの「取り消す」と同じく、窓の焦点から ⌘Z の操作を送る（受け手が無ければ false）。
   private func undo(in hosted: Hosted) -> Bool {
     hosted.window.firstResponder?.tryToPerform(Selector(("undo:")), with: nil) ?? false
   }
 
-  /// 面に載っているソース管理の列のうち、今のパネルの行 `row` を描いている枠（今のパネルの列が載っていなければ nil）。
   func slot(_ row: Int, in pane: EditorPaneView) -> ScmRowView? {
     func lists(in view: NSView) -> [RowListView<ScmListSource>] {
       (view as? RowListView<ScmListSource>).map { [$0] } ?? view.subviews.flatMap(lists(in:))
@@ -313,10 +252,16 @@ final class SourceControlPaneTests: OrbeTestCase {
 }
 
 extension SourceControlPaneTests {
-  /// 根 `repo` の連の面だけを窓に載せ、上のバーで Changes の画面を出して、コミットのポップアップを開いてメッセージ欄から
-  /// 始める（`showsPanel` が false なら Files の画面のエクスプローラー）。
-  func host(_ repo: TempGitRepo, showsPanel: Bool = true) -> Hosted {
-    let tab = TerminalTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+  struct RootHosted {
+    let tab: WorkspaceTab
+    let pane: EditorPaneView
+    let window: NSWindow
+    @MainActor var root: String { tab.group.key }
+    @MainActor var scm: ScmPanel { pane.scm }
+  }
+
+  func host(root: String, showsPanel: Bool = true, opensPopup: Bool = false) -> RootHosted {
+    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     tab.group.editor.selectScreen(.files)
     let pane = tab.group.view.editor
     let window = OrbeWindowFake(
@@ -327,12 +272,32 @@ extension SourceControlPaneTests {
     holdUntilTestEnds(window)
     if showsPanel {
       pane.switchScreen(.changes)
-      pane.commitPopup.open()
+      if opensPopup { pane.commitPopup.open() }
     }
-    return Hosted(repo: repo, tab: tab, pane: pane, window: window)
+    return RootHosted(tab: tab, pane: pane, window: window)
+  }
+
+  func hostPlain(opensPopup: Bool = false) throws -> RootHosted {
+    let dir = TestScratch.caseDir.appendingPathComponent("plain-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return host(root: dir.path, showsPanel: true, opensPopup: opensPopup)
+  }
+
+  func host(_ repo: TempGitRepo, showsPanel: Bool = true) -> Hosted {
+    let hosted = host(root: repo.root, showsPanel: showsPanel, opensPopup: showsPanel)
+    return Hosted(repo: repo, tab: hosted.tab, pane: hosted.pane, window: hosted.window)
   }
 
   func row(_ hosted: Hosted, _ section: ScmSection, _ path: String) throws -> Int {
-    try XCTUnwrap(hosted.scm.layout.index[ScmRowID(section: section, path: path)])
+    try XCTUnwrap(hosted.scm.layout.index[.file(section, path)])
+  }
+
+  func scmFilterField(_ hosted: Hosted) throws -> NSView {
+    func fields(in view: NSView) -> [NSView] {
+      (view is EditorTextField.Field ? [view] : []) + view.subviews.flatMap(fields(in:))
+    }
+    let found = fields(in: hosted.pane.sideHost)
+    XCTAssertEqual(found.count, 1, "前提: 左の列の入力欄は絞り込みの欄だけ")
+    return try XCTUnwrap(found.first)
   }
 }

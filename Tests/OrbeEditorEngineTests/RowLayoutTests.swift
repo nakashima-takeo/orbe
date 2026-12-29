@@ -3,12 +3,9 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 縦の並びの式——文書の行と差し込みの塊の y、y にある項目、縦の端。壊れると、差し込みのある面で本文・行番号・キャレット・
-/// 当たりが別の行の位置に出る、差し込みの無い面の位置が 1 画素でもずれる。
 final class RowLayoutTests: XCTestCase {
   private let lineHeight = 18.0
 
-  /// 境 2 に 2 行、境 5 に絵の差し込み（30pt）、最終行（10 行）の後に 1 行。
   private func layout() -> RowLayout {
     var rows = RowLayout(lineHeight: lineHeight)
     rows.replace(
@@ -20,7 +17,6 @@ final class RowLayoutTests: XCTestCase {
     return rows
   }
 
-  /// 差し込みが無ければ、どの式も `行 × 行高` と同じ浮動小数の値を返す（差し込みの無い面の位置と画素は変わらない）。
   func testWithoutInsertionsEveryFormulaIsRowTimesLineHeight() {
     let rows = RowLayout(lineHeight: lineHeight)
     for row in [0, 1, 7, 999] {
@@ -54,8 +50,6 @@ final class RowLayoutTests: XCTestCase {
     XCTAssertEqual(rows.blocks(from: 2 * 18 + 36, to: rows.y(ofLine: 5)), 1..<2)
   }
 
-  /// 位置の上端に面を置いて読み直すと同じ位置に戻る——最終行の後の塊の中でも、行高の整数倍でない絵の差し込みの頭とその
-  /// 下の行で表示の単位から y へ丸めても（化けると、面を作り直すたびに見えている位置が上へずれる）。
   func testAPositionSurvivesTheRoundTripThroughY() {
     let rows = layout()
     let positions =
@@ -70,9 +64,62 @@ final class RowLayoutTests: XCTestCase {
     }
   }
 
-  /// 差し込んだ行だけを数えた座標は、同じ境の絵の差し込みの高さに依らず同じ差し込んだ行を指し、位置との行き来で戻る。絵の
-  /// 差し込みの中の位置は、その下の差し込んだ行の頭になる（壊れると、スレッドを置いた削除行の塊の中で面を作り直したとき、
-  /// 先頭が絵の高さの段数だけ前の削除行へずれる）。
+  func testAPositionSurvivesTheRoundTripThroughTheReadingPosition() {
+    let text = TextRope(
+      Array(repeating: String(repeating: "x", count: 30), count: 10).joined(separator: "\n"))
+    let threeSegments = WrappedLine(starts: [10, 20], indent: 0, ends: [11, 21])
+    var lines = LineWraps(lines: (0..<10).map { $0 == 3 ? threeSegments : nil })
+    _ = lines.setBlankSegments(3..<4, [BlankRun(lines: 1, each: 2)])
+    var rows = RowLayout(lineHeight: lineHeight)
+    rows.replace(
+      [
+        .init(line: 2, content: .lines([InsertedLine(), InsertedLine()])),
+        .init(line: 5, content: .zone(ObjectIdentifier(NSObject())), height: 30),
+        .init(line: 10, content: .lines([InsertedLine()])),
+      ], spans: [],
+      wrapping: RowLayout.Wrapping(
+        width: 100, tabWidth: 28, version: 0, lines: lines,
+        inserted: LineWraps(lines: [nil, nil, nil])))
+    let positions = [
+      RowPosition(line: 2, offset: -2): "差し込んだ行の中",
+      RowPosition(line: 5, offset: -1): "絵の差し込みの中",
+      RowPosition(line: 10, offset: -1): "最終行の後の差し込みの中",
+      RowPosition(line: 3, offset: 1): "折り返した行の途中の段",
+      RowPosition(line: 3, offset: 4): "字の無い段",
+    ]
+    for (position, message) in positions {
+      XCTAssertEqual(
+        rows.position(ofReading: rows.reading(of: position, in: text), in: text), position, message)
+    }
+  }
+
+  func testTheReadingPositionSkipsTheInsertedCharacters() {
+    let text = TextRope(
+      Array(repeating: String(repeating: "x", count: 30), count: 3).joined(separator: "\n"))
+    let fiveSegments = WrappedLine(
+      starts: [10, 20, 30, 40], indent: 0, ends: [11, 21, 31, 41])
+    var rows = RowLayout(lineHeight: lineHeight)
+    rows.replace(
+      [], spans: [],
+      wrapping: RowLayout.Wrapping(
+        width: 100, tabWidth: 28, version: 0, lines: LineWraps(lines: [nil, fiveSegments, nil]),
+        inserted: LineWraps(lines: [])))
+    var characters = InsertedCharacters()
+    characters.document.append(
+      .init(line: 1, source: 0, sourceLine: 0), [.init(columns: 5..<5, text: 0..<12, style: 0)])
+    rows.updateInsertedCharacters {
+      $0.place(
+        characters, characters.changes(from: InsertedCharacters()), in: text,
+        sources: [TextRope("removed text")], renewed: [])
+      return true
+    }
+    let position = RowPosition(line: 1, offset: 2)
+    let reading = rows.reading(of: position, in: text)
+    XCTAssertEqual(
+      reading, ReadingPosition(offset: text.lineStart(1) + 8), "3 段目の頭の字の、本文の位置")
+    XCTAssertEqual(rows.position(ofReading: reading, in: text), position, "同じ段に戻る")
+  }
+
   func testALineRowCountsOnlyTheInsertedLinesOfTheBlock() {
     var rows = RowLayout(lineHeight: lineHeight)
     rows.replace(
@@ -98,7 +145,6 @@ final class RowLayoutTests: XCTestCase {
       rows.position(ofLineRow: LineRow(line: 4, offset: -1)), RowPosition(line: 4, offset: -1))
   }
 
-  /// 行高で割り切れない高さの絵の差し込みがあっても、差し込んだ行だけを数えた座標は浮動小数の誤差で隣の行に化けない。
   func testALineRowSurvivesFractionalZoneHeights() {
     for heights in [[40.0], [96, 125.4]] {
       var rows = RowLayout(lineHeight: lineHeight)
@@ -114,11 +160,29 @@ final class RowLayoutTests: XCTestCase {
       for offset in -5 ... -1 {
         let row = LineRow(line: 4, offset: offset)
         XCTAssertEqual(rows.lineRow(of: rows.position(ofLineRow: row)), row, "\(heights) \(row)")
+        let y = rows.unit(ofLineRow: row) * lineHeight
+        XCTAssertEqual(rows.lineRow(atY: y, lineCount: 10), row, "\(heights) \(row)")
       }
     }
   }
 
-  /// 縦の端は最後の項目の上端——最終行の後の塊があれば、その最後の行。
+  func testLineRowAtYUsesTheFoldStartAndClampsToTheFirstAndLastSegments() {
+    let wrapped = WrappedLine(starts: [10, 20], indent: 0, ends: [11, 21])
+    var rows = RowLayout(lineHeight: lineHeight)
+    rows.setBandHeight(23)
+    rows.replace(
+      [.init(line: 1, content: .rowBand(0), height: 25)], spans: [], folds: [2..<4],
+      wrapping: RowLayout.Wrapping(
+        width: 100, tabWidth: 28, version: 0,
+        lines: LineWraps(lines: [nil, nil, nil, nil, wrapped]), inserted: LineWraps(lines: [])))
+    XCTAssertEqual(rows.lineRow(atY: -1, lineCount: 5), LineRow(line: 0))
+    XCTAssertEqual(rows.lineRow(atY: rows.top(ofBlock: 0), lineCount: 5), LineRow(line: 1))
+    XCTAssertEqual(rows.lineRow(atY: rows.top(ofBand: 0), lineCount: 5), LineRow(line: 2))
+    XCTAssertEqual(
+      rows.lineRow(atY: rows.y(ofSegment: 1, line: 4), lineCount: 5), LineRow(line: 4, segment: 1))
+    XCTAssertEqual(rows.lineRow(atY: 1000, lineCount: 5), LineRow(line: 4, segment: 2))
+  }
+
   func testTheEndIsTheTopOfTheLastItem() {
     let rows = layout()
     XCTAssertEqual(rows.lastTop(lineCount: 10), 10 * 18 + 36 + 30)
@@ -129,7 +193,6 @@ final class RowLayoutTests: XCTestCase {
       rows.item(atY: rows.totalHeight(lineCount: 10)), .line(10, segment: 0), "最後の項目より下")
   }
 
-  /// 最終行の後の絵の差し込みが行より高ければ、端はその下端の 1 行が最上段に来る所——絵の差し込みの下側まで送れる。
   func testTheEndReachesTheBottomOfATallTrailingZone() {
     var rows = RowLayout(lineHeight: lineHeight)
     rows.replace(
@@ -140,8 +203,6 @@ final class RowLayoutTests: XCTestCase {
     XCTAssertEqual(rows.lastTop(lineCount: 10) + lineHeight, rows.totalHeight(lineCount: 10))
   }
 
-  /// 文書の行の区間は始まりの行から次の区間の前までを指し、もう一方の番号は区間の始まりからの差で数える。番号の最大は、
-  /// 差し込んだ行・途中の区間の終わり・最後の区間の最終行のどれからでも取る（2 列の面の左の列の幅になる）。
   func testLineSpansIndexTheLinesAndTheLargestOtherNumber() {
     var rows = RowLayout(lineHeight: lineHeight)
     let inserted = RowLayout.Block(line: 4, content: .lines([InsertedLine(line: 99)]))
@@ -164,10 +225,6 @@ final class RowLayoutTests: XCTestCase {
     XCTAssertEqual(rows.otherNumberMax(lineCount: 9), 100, "最後の区間に行が無い")
   }
 
-  /// 折り返す並びでは、差し込んだ行も段を持ち、塊の高さは段の合計 × 行高（何も指さない差し込んだ行は 1 段）。y にある行と
-  /// 段・印の行の上端と下端・差し込んだ行だけを数えた座標との行き来は、段で数える。折り返しを外せば、塊の高さは行の数 ×
-  /// 行高に戻り、絵の差し込みの高さだけを置き直しても、差し込んだ行の段は引き継ぐ（壊れると、折り返した削除行の下の行が
-  /// 重なる・ポインタの下と違う削除行に印が出る・面を作り直すと削除行の途中の段を読んでいた位置が飛ぶ）。
   func testInsertedLinesOfAWrappingLayoutHaveSegments() {
     let threeSegments = WrappedLine(starts: [10, 20], indent: 0, ends: [11, 21])
     var rows = RowLayout(lineHeight: lineHeight)
@@ -189,6 +246,9 @@ final class RowLayoutTests: XCTestCase {
       return [found.line, found.segment]
     }
     XCTAssertEqual(at(top + 2.5 * lineHeight), [0, 2], "1 つ目の差し込んだ行の 3 段目")
+    XCTAssertEqual(
+      rows.lineRow(atY: top + 2 * lineHeight, lineCount: 10),
+      LineRow(line: 2, offset: -2, segment: 2))
     XCTAssertEqual(at(top + 3.5 * lineHeight), [1, 0])
     let extent = rows.extent(of: .inserted(block: 0, line: 0))
     XCTAssertEqual([extent.top, extent.bottom], [top, top + 3 * lineHeight], "行の全部の段")

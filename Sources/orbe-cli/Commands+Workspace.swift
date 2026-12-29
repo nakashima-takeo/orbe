@@ -1,8 +1,5 @@
 import Foundation
 
-// `orb ws <サブコマンド>` の実装と usage。`runWorkspace` が argv[2] を手書きでディスパッチし、
-// 各サブコマンドは -> Never で終端して exit で終了コードを返す。
-
 let wsUsageLines = [
   "orb ws list [--json]",
   "orb ws new <name> [--dir <path>]",
@@ -56,7 +53,7 @@ private func wsList(_ rest: [String]) -> Never {
 
 private func wsNew(_ args: [String]) -> Never {
   var rest = args
-  let dir = takeOption(&rest, "--dir", requires: "a <path> value")
+  let dir = takeDirectory(&rest)
   rejectLeftovers(rest, positionals: 1)
   guard let name = rest.first else { usageDie("ws new requires <name>") }
   var params: [String: Any] = ["name": name]
@@ -84,9 +81,11 @@ private func wsRename(_ rest: [String]) -> Never {
 
 private func wsDir(_ rest: [String]) -> Never {
   rejectLeftovers(rest, positionals: 2)
-  guard rest.count >= 2 else { usageDie("ws dir requires <id|current> <path>") }
+  guard rest.count >= 2, !rest[1].trimmingCharacters(in: .whitespaces).isEmpty else {
+    usageDie("ws dir requires <id|current> <path>")
+  }
   let id = resolveWorkspaceId(rest[0])
-  let path = rest[1]
+  let path = absolutePath(rest[1])
   let result = callOrExit("set_workspace_root", ["workspaceId": id, "rootPath": path])
   if wantJSON { printJSON(result) } else { print("set workspace \(id) dir -> \(path)") }
   exit(0)

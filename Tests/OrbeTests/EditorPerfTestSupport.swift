@@ -5,23 +5,20 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorCore
 
-/// エディターの計測（`EditorTypingPerfTests`・`EditorSyntaxPerfTests`）が文書を開く窓と、時間の出し方。
 struct OpenedEditor {
-  let tab: TerminalTab
+  let tab: WorkspaceTab
   let pane: EditorPaneView
   let window: NSWindow
   let document: EditorDocument
 }
 
-/// 文書を開く前の窓とタブ。
 struct EditorWindow {
-  let tab: TerminalTab
+  let tab: WorkspaceTab
   let pane: EditorPaneView
   let window: NSWindow
 }
 
 extension OrbeTestCase {
-  /// 1200×800 の窓に文書を開き、裏の仕事（文書全体の構文色）が追いつくのを待つ。
   @MainActor
   func openEditor(_ text: String, extension ext: String = "swift") throws -> OpenedEditor {
     let host = try editorWindow()
@@ -35,11 +32,10 @@ extension OrbeTestCase {
     return OpenedEditor(tab: host.tab, pane: host.pane, window: host.window, document: document)
   }
 
-  /// 文書を開く前の、1200×800 の窓とタブ。
   @MainActor
   func editorWindow() throws -> EditorWindow {
     let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: queries))
     let window = mountEditor(tab, width: 1200, height: 800)
@@ -47,7 +43,6 @@ extension OrbeTestCase {
     return EditorWindow(tab: tab, pane: tab.group.view.editor, window: window)
   }
 
-  /// 文書が裏の結果を受け取って今の版に追いつくまで main を回す（裏を急かさない——本番と同じ経路）。
   @MainActor
   func pumpUntilCaughtUp(_ document: EditorDocument, timeout: TimeInterval = 60) -> Bool {
     let deadline = Date().addingTimeInterval(timeout)
@@ -57,9 +52,6 @@ extension OrbeTestCase {
     return document.isCaughtUp
   }
 
-  /// 画面に出した窓のために、アプリの出来事を配りながら `seconds` 秒待つ。テストは `NSApp.run` を回さないので、出来事を
-  /// 汲まないと、窓が画面に出た知らせ（見え方の変化）も人のトラックパッドやキーも窓に届かない——面は窓が見えていないと
-  /// 判定して描かない。出来事を待つ間も run loop は回るので、main の queue とタイマーも動く。
   @MainActor
   func runShownWindow(for seconds: TimeInterval) {
     let deadline = Date().addingTimeInterval(seconds)
@@ -71,20 +63,37 @@ extension OrbeTestCase {
     }
   }
 
-  /// 中央値・p95・最大（ms。`digits` は小数の桁数）。
-  func reportPerf(_ label: String, _ name: String, _ times: [Double], digits: Int = 1) {
+  @MainActor
+  func mainTime(_ body: () throws -> Void) rethrows -> (cpu: Double, wall: Double) {
+    let began = (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime())
+    try body()
+    return (
+      Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began.0) / 1e6,
+      (CACurrentMediaTime() - began.1) * 1000
+    )
+  }
+
+  func perfMedian(_ times: [Double]) -> Double {
     let sorted = times.sorted()
-    let median = sorted[sorted.count / 2]
-    let p95 = sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))]
+    return sorted[sorted.count / 2]
+  }
+
+  func perfP95(_ times: [Double]) -> Double {
+    let sorted = times.sorted()
+    return sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))]
+  }
+
+  func reportPerf(_ label: String, _ name: String, _ times: [Double], digits: Int = 1) {
+    let median = perfMedian(times)
+    let p95 = perfP95(times)
     let format = "%.\(digits)f"
     print(
       "PERF", label, name, "median", String(format: format, median), "p95",
-      String(format: format, p95), "max", String(format: format, sorted.last ?? 0))
+      String(format: format, p95), "max", String(format: format, times.max() ?? 0))
   }
 }
 
 extension EditorDocument {
-  /// 面の見えている行の区間（先頭に見えている行から、見えている行の数を切り上げた行の終わりまで）。
   var visibleRange: NSRange {
     let viewport = surface.viewport
     let first = viewport.top.line
@@ -94,8 +103,6 @@ extension EditorDocument {
     )
   }
 
-  /// 打鍵 `typed` の後、裏の仕事が追いつくまで main を回し、裏から届いた結果で見えている行の役割が変わるたびに時刻（ms、
-  /// `since` から）とその役割を記録する（打鍵がその場でずらした役割から数える。裏を急かさない——本番と同じ経路）。
   func visibleRoleChanges(
     after typed: () -> Void, since start: UInt64, timeout: TimeInterval = 60
   ) -> [(time: Double, roles: [HighlightSpan])] {

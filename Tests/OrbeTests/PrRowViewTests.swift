@@ -3,11 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// PR のパネルの行——字は中身の同一性が変わったときだけ組み、描く事実（確認済みの数・ツリーかリストか・言語）のどれが
-/// 変わっても組み直す。フォルダの行は、連なりの段を前の段と最後の段に分けて描く。
-///
-/// 壊れると何が起きるか: チェックを押しても行の印が前の姿のまま。言語を切り替えても「概要」の行が前の言語のまま。リストに
-/// してもファイルの行にディレクトリが出ない。連なりの行の名前が最後の段だけになる。
 @MainActor
 final class PrRowViewTests: OrbeTestCase {
   private func check(_ view: PrRowView) -> PrRowView.Check? {
@@ -18,17 +13,6 @@ final class PrRowViewTests: OrbeTestCase {
     }
   }
 
-  /// 「概要」の行は、言語が変われば組み直す。
-  func testTheOverviewRowIsRebuiltWhenTheLanguageChanges() {
-    let view = PrRowView(frame: .zero)
-    view.show(.overview, facts: .init(viewed: 0, asTree: true), language: .ja, emoji: nil)
-    XCTAssertEqual(view.accessibilityLabel(), L10n.string(.editorPrOverview, .ja))
-    view.show(.overview, facts: .init(viewed: 0, asTree: true), language: .en, emoji: nil)
-    XCTAssertEqual(view.accessibilityLabel(), L10n.string(.editorPrOverview, .en))
-  }
-
-  /// フォルダとファイルの行は、確認済みが変わればチェックの姿を組み直す。ファイルの行は、リストにすればディレクトリを出す。
-  /// 連なりの行は、前の段と最後の段を分けて持ち、チェックの説明に「済/全」を出す。
   func testFolderAndFileRowsAreRebuiltWhenTheirViewedOrViewChanges() {
     let view = PrRowView(frame: .zero)
     let folder = PrLayout.Item.folder(

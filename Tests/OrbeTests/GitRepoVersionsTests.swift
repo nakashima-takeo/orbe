@@ -2,11 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 版の本文（実 git）: あるパスのコミットの版を、作業ツリーに出したときの姿（smudge・eol を通す。baseline と同じ底）で取り、
-/// 「そのコミットに無い」と「git の失敗」を区別する。
-///
-/// 壊れると何が起きるか。PR の diff が作業ツリーと違う改行で全行が差分になる・新規ファイルの diff が「読めなかった」になる・
-/// filter の失敗が「無い」に見えて全行が追加になる。PR が動かしたサブモジュールの diff が「どちらの側にもない」になる。
 final class GitRepoVersionsTests: OrbeTestCase {
   private var repo: TempGitRepo!
 
@@ -27,7 +22,6 @@ final class GitRepoVersionsTests: OrbeTestCase {
 
   private func text(_ value: String) -> GitVersionText { .present(Data(value.utf8)) }
 
-  /// コミットの版は、そのコミットの本文——後のコミット・index・作業ツリーの本文でない。名前に `:` を含むパスも読める。
   func testReadsTheVersionAtACommit() throws {
     let git = try repo.open()
     let first = repo.head()
@@ -44,7 +38,6 @@ final class GitRepoVersionsTests: OrbeTestCase {
     XCTAssertEqual(version(git, "odd:name.txt", "HEAD"), text("colon\n"))
   }
 
-  /// 姿は作業ツリーに出したときのもの——パスの属性で eol と smudge が掛かる。
   func testVersionsAreSmudgedAndEOLConvertedForTheirPath() throws {
     let git = try repo.open()
     try repo.write(".gitattributes", "*.crlf text eol=crlf\n*.up filter=up\n")
@@ -58,7 +51,6 @@ final class GitRepoVersionsTests: OrbeTestCase {
     XCTAssertEqual(version(git, "c.up", "HEAD"), text("SHOUT\n"))
   }
 
-  /// 「そのコミットに無い」（新規・削除・ディレクトリ）と「git の失敗」（手元に無いコミット・smudge の失敗）は区別される。
   func testAbsenceIsNotAFailure() throws {
     let git = try repo.open()
     try repo.write("new.txt", "n\n")
@@ -80,8 +72,6 @@ final class GitRepoVersionsTests: OrbeTestCase {
     XCTAssertEqual(version(git, "x.bad", "HEAD"), .failed)
   }
 
-  /// コミットの版のサブモジュールは、gitlink の指すコミット——そのコミットが親のリポジトリに在っても。コミットの版の
-  /// ディレクトリは本文を持たない。
   func testACommitsSubmoduleIsItsCommitEvenWhenTheParentHoldsIt() throws {
     try repo.addSubmodule("sub")
     try repo.write("dir/x.txt", "x\n")

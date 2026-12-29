@@ -3,15 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `prompt_agent`（テキスト＋Enter を送り、その送信より後で最初に止まる agent_state で返す）の
-/// wire 契約を固定する。送信の中身（busy / 未 mount の判定・PTY への書込み）は target の領分で、
-/// 実 `WindowController` 側は、それを起こすテスト（`WindowControllerControlTests+PromptAgent`）と
-/// プロセス境界のテストが測る。ここが見るのは queue → main → queue の二段 hop と、何で起きて何を返すか。
-///
-/// 壊れると何が起きるか: `orb agent prompt` と MCP の `prompt_agent` が「送ったのに返らない」か
-/// 「送る前の状態で返る」のどちらかに倒れる。止まる状態の集合が広がれば `working` で即返って
-/// 応答を読めず、狭まれば `waiting` を待ち続けて時間切れになる。送信直後に済んだ遷移を落とせば、
-/// `orb tab send` → `orb wait` の隙間の取りこぼしがそのまま戻る。
 extension ControlWireTests {
   private func result(_ response: [String: Any]?) -> [String: Any]? {
     response?["result"] as? [String: Any]
@@ -21,7 +12,6 @@ extension ControlWireTests {
     (response?["error"] as? [String: Any])?["message"] as? String
   }
 
-  /// `prompt_agent` を送り、main 往復と待機の登録が済んだことを barrier で確定させる。
   private func prompt(
     _ wire: ControlWire, id: Int, tabId: Int, text: String = "hello", extra: [String: Any] = [:]
   ) {
@@ -35,9 +25,6 @@ extension ControlWireTests {
     .agentState(tabId: tabId, state: state, message: message, sessionId: nil)
   }
 
-  // MARK: - 送って、止まるまで待つ
-
-  /// テキストが target へ届き、`working` / `idle` では起きず、`done` で `{state, message, seq}` を返す。
   func testPromptDeliversTextAndAnswersWithTheFirstStoppingState() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -48,9 +35,9 @@ extension ControlWireTests {
     XCTAssertEqual(fake.prompts.last?.text, "explain this", "text が名前どおり target へ届く")
 
     ControlServer.shared.emit(state(tab, "working"))
-    wire.barrier()  // working は「止まった」ではない
+    wire.barrier()
     ControlServer.shared.emit(state(tab, "idle"))
-    wire.barrier()  // idle（done のフォーカス消費で書き戻される）も「止まった」ではない
+    wire.barrier()
 
     let before = latestSeq(wire, id: 2) ?? -1
     ControlServer.shared.emit(state(tab, "done", message: "here is the answer"))
@@ -63,7 +50,6 @@ extension ControlWireTests {
     XCTAssertLessThanOrEqual(seq, latestSeq(wire, id: 3) ?? -1, "seq は履歴の中の位置")
   }
 
-  /// `waiting` は `state: waiting`（質問文つき）、報告の消滅（SessionEnd）は `state: clear` で返る。
   func testPromptAnswersWaitingAndClear() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -81,7 +67,6 @@ extension ControlWireTests {
     XCTAssertEqual(clear?["state"] as? String, "clear", "報告の消滅は clear（イベントの value と同じ語）")
   }
 
-  /// 文言の無い遷移では `message` キー自体を持たない（null を置かない）。
   func testPromptOmitsMessageWhenTheReportCarriedNone() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -94,9 +79,6 @@ extension ControlWireTests {
     XCTAssertNil(done?["message"], "文言が無ければ message キーを落とす")
   }
 
-  /// 送信直後に済んだ遷移を取りこぼさない。遷移は送信の同じ main ターンから hop してくる（hook →
-  /// `report_agent` → main の最短形）ので、別の要求として `wait_for_event` を送っていては間に合わない
-  /// ——`orb tab send` → `orb wait` の隙間そのもの。
   func testTransitionRightAfterSendingIsNotMissed() {
     let fake = FakeControlTarget()
     let tab = fake.tabId
@@ -114,8 +96,6 @@ extension ControlWireTests {
     XCTAssertEqual(result(response)?["message"] as? String, "fast")
   }
 
-  /// 別タブの停止でも消滅でも起きない——無関係なタブを閉じただけで prompt が "tab closed" に
-  /// 倒れない。
   func testPromptIgnoresOtherTabs() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -126,9 +106,6 @@ extension ControlWireTests {
     wire.barrier()
   }
 
-  // MARK: - 打ち切り
-
-  /// 待機中にそのタブが閉じたら -32004 "tab closed"（`state` に混ぜない）。
   func testTabClosedWhilePromptingIsAnError() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -141,7 +118,6 @@ extension ControlWireTests {
     XCTAssertEqual(errorMessage(response), "tab closed")
   }
 
-  /// `timeoutMs` を明示すればその超過で `{timedOut:true}`。既定（1 時間）は測らない。
   func testPromptTimeoutAnswersTimedOut() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -153,9 +129,6 @@ extension ControlWireTests {
     XCTAssertEqual(fake.prompts.count, 1, "時間切れでも送信自体は済んでいる")
   }
 
-  // MARK: - 送る前に弾く
-
-  /// `timeoutMs` の不備は target へ届く前に -32602（値域の境界は `wait_for_event` 側が持つ）。
   func testInvalidTimeoutIsRejectedBeforeSending() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -167,7 +140,6 @@ extension ControlWireTests {
     XCTAssertTrue(fake.prompts.isEmpty, "弾いた要求は target へ届いていない（何も送らない）")
   }
 
-  /// 未知の tab は -32004 で、何も送らない。
   func testUnknownTabIsNotFoundWithoutSending() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -180,7 +152,6 @@ extension ControlWireTests {
     XCTAssertTrue(fake.prompts.isEmpty, "解決できない宛先には送らない")
   }
 
-  /// target の拒否（busy / 未 mount）はそのまま wire に出て、待機は張られない。
   func testDomainRefusalIsAnsweredWithoutArmingAWait() {
     let fake = FakeControlTarget()
     fake.domainFailure = ControlError(
@@ -195,10 +166,9 @@ extension ControlWireTests {
       "理由の文言も素通し（利用側が send_key へ切り替える手掛かり）")
 
     ControlServer.shared.emit(state(fake.tabId, "done"))
-    wire.barrier()  // 拒んだ要求は done で起きない
+    wire.barrier()
   }
 
-  /// 現在の履歴位置（即応答する要求の `seq`）。
   private func latestSeq(_ wire: ControlWire, id: Int) -> Int? {
     result(wire.request(id: id, method: "list_workspaces"))?["seq"] as? Int
   }

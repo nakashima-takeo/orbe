@@ -4,9 +4,6 @@ import XCTest
 @testable import Orbe
 
 extension RootFilesWritesTests {
-  /// HEAD が push 済み（どれかの remote 追跡ブランチから届く）なら、amend も取り消しも何も書かずに断る——パネルの押せる・
-  /// 押せないが遅れていても（▾ を開いている間の外の push）、push 済みのコミットを書き換えず、amend の先にステージする行も
-  /// ステージしない。
   func testAPushedHeadIsNotRewritten() throws {
     repo.addOrigin()
     let files = repo.files()
@@ -35,7 +32,6 @@ extension RootFilesWritesTests {
     XCTAssertEqual(repo.head(), pushed)
   }
 
-  /// shallow clone の境界のコミットは、初回コミットと取り違えて取り消さない（ブランチを消すと履歴とつながらなくなる）。
   func testTheShallowBoundaryIsNotUndone() throws {
     XCTAssertTrue(repo.git(["commit", "-q", "--allow-empty", "-m", "second"]).isSuccess)
     let shallow = TestScratch.caseDir.appendingPathComponent("shallow").path

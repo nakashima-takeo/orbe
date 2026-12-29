@@ -1,6 +1,8 @@
 included:
   - Sources
   - Tests
+  - Plugins
+  - Tools
 excluded:
   - vendor
   - build
@@ -25,6 +27,15 @@ custom_rules:
     # `object` の後の `\s*` は swift format の折返し（100 桁超は `(` 直後で改行する）を許すため。
     regex: "Bundle\\.main\\.(?!bundleIdentifier\\b|infoDictionary\\b|object\\s*\\()"
     message: "同梱リソースの解決は BundledResources.root を通す（唯一の注入点）"
+    severity: error
+
+  design_tokens_location_seam:
+    name: "デザイントークンの定義場所"
+    included: ".*/Sources/.*\\.swift"
+    excluded: ".*/Sources/Orbe/DesignSystem/DesignTokens(?:\\+(?!(?:Glass|SwiftUI|HarnessTextMetrics)\\.swift$)[^/]+)?\\.swift$"
+    regex: "\\bextension\\s+(?:`?Orbe`?\\s*\\.\\s*)?`?Theme`?\\s*\\.\\s*`?(?:Color|Typography|Opacity|Space|Radius|Layout|Stroke|Motion)\\b`?"
+    match_kinds: [keyword, identifier, typeidentifier]
+    message: "Theme のトークンは Sources/Orbe/DesignSystem/ 内のカタログ対象の DesignTokens ファイルに定義してください。"
     severity: error
 
   editor_engine_composition_seam:
@@ -57,6 +68,99 @@ custom_rules:
     message: "tree-sitter は Sources/OrbeEditorCore からだけ import する（色は役割付き区間で受け取る）"
     severity: error
 
+  job_core_foundation_only:
+    name: "OrbeJobCore は Foundation だけを使う"
+    included: ".*/Sources/OrbeJobCore/.*\\.swift"
+    # システムのモジュール（AppKit・SQLite3 など）は、target の依存に書かなくても import できる。通してよい方を挙げる。
+    # 属性付きと `import struct X.Y` の綴りも検出する。
+    regex: "\\bimport\\s+(?!(?:(?:struct|class|enum|protocol|typealias|func|let|var)\\s+)?Foundation\\b)\\w+"
+    match_kinds: [keyword, identifier, typeidentifier]
+    message: "OrbeJobCore は計算だけを持つ。画面・保存・外部プロセスは使う側に置く"
+    severity: error
+
+  job_core_explicit_inputs:
+    name: "OrbeJobCore は環境を読まない"
+    included: ".*/Sources/OrbeJobCore/.*\\.swift"
+    # 同じ入力から同じ予定を求めるため。環境の読み取りは Foundation だけで書けるので、import の検査では検出できない。
+    # 見るのは代表的な綴りだけ。ほかの経路（`gettimeofday` や、タイムゾーンを設定しない `Calendar(identifier:)` など）は検出しない。
+    # `.now`・`.current` は、下に挙げた型に続くものと、前に何も付かないものだけを見る（`q.now` のような、引数で受け取った値のプロパティは見ない）。
+    # 自前の列挙は、`.current` だけだと `TimeZone` のものと区別できず検出するので、`M.current` のように型名を付けて書く。
+    regex: "\\bDate\\s*(?:(?:=\\s*)?\\.\\s*init\\s*)?\\(\\s*\\)|(?:\\b(?:Date|TimeZone|(?:NS)?(?:Calendar|Locale)|(?:Continuous|Suspending)Clock|Dispatch(?:Wall)?Time)\\s*(?:\\(\\s*\\)\\s*)?|(?<![\\w)\\]}?!\\\\]))\\.\\s*(?:now|current|autoupdatingCurrent)\\b|\\b(?:timeIntervalSinceNow|Process|ProcessInfo|UserDefaults|FileManager)\\b|\\b(?:Data|String)\\s*\\(\\s*contentsOf(?:File)?\\b|\\.\\s*write\\s*\\(\\s*to(?:File)?\\s*:(?!\\s*&)"
+    match_kinds: [keyword, identifier, typeidentifier]
+    message: "今の時刻と Mac のタイムゾーンは引数で受け取る。保存と外部プロセスは使う側に置く"
+    severity: error
+
+  process_environment_seam:
+    name: "環境変数の配列を書き換えるのは起動処理だけ"
+    included: ".*/(Sources|Tests)/.*\\.swift"
+    excluded: ".*/Sources/Orbe/main\\.swift"
+    # libghostty は `ghostty_init` の時点の環境変数の配列を、コピーを取らずに読み続ける。初期化の後に書き換えると、件数を
+    # 増やしても減らしても、その後の libghostty の処理がクラッシュしうる。テストは本体のコードを同じプロセスで動かすので、
+    # 本体も対象にする。
+    regex: "\\b(?:setenv|unsetenv|putenv)\\b"
+    match_kinds: [identifier]
+    message: "環境変数の配列を直接書き換えない。テストは TestEnvironment.set で変え、アプリは Sources/Orbe/main.swift で libghostty の初期化より前に変える"
+    severity: error
+
+  system_beep_seam:
+    name: "警告音は SystemBeep 経由"
+    included: ".*/(Sources|Tests)/.*\\.swift"
+    excluded: ".*/Sources/Orbe/Core/SystemBeep\\.swift"
+    regex: "\\bNSSound\\b|\\bNSBeep\\s*\\(|\\bAudioServicesPlay(?:Alert|System)Sound(?:WithCompletion)?\\b"
+    match_kinds: [identifier, typeidentifier]
+    message: "警告音には SystemBeep.ring() を使用してください"
+    severity: error
+
+  external_open_seam:
+    name: "外部の URL・ファイル・アプリ起動は境界型経由"
+    included: ".*/(Sources|Tests)/.*\\.swift"
+    excluded:
+      - ".*/Sources/Orbe/Core/ExternalOpener\\.swift"
+      - ".*/Sources/Orbe/Core/DefaultBrowser\\.swift"
+      - ".*/Sources/Orbe/Core/FinderReveal\\.swift"
+    regex: |-
+      (?x)
+      \bNSWorkspace\s*(?:=\s*)?\.\s*(?:
+          shared\b (?!\s*\.\s*(?:
+              (?:accessibilityDisplayShouldReduceMotion|frontmostApplication|notificationCenter|runningApplications|urlForApplication)\b
+            | icon\s*\(\s*forFile\s*:
+          ))
+        | init\s*\(
+      )
+      | \bNSWorkspace\s*\(\s*\)
+      | \bextension\s+(?:AppKit\s*\.\s*)?NSWorkspace\b
+      | \bLSOpen\w*\s*\(
+      | @?\bEnvironment\s*\(\s*\\\.openURL\s*\)
+      | \bLink\s*(?:\.\s*init\s*)?\(
+        (?: (?=\s*`?destination`?\s*:) | (?!\s*(?:`?\w+`?\s*:|\))) )
+    match_kinds: [attribute.builtin, attribute.id, keyword, identifier, typeidentifier]
+    message: "外部起動には ExternalOpener、既定ブラウザには DefaultBrowser、Finder での項目の選択には FinderReveal を使用してください"
+    severity: error
+
+  nslog_literal_format:
+    name: "NSLog の書式は補間の無い文字列リテラル"
+    included: ".*/Sources/.*\\.swift"
+    # 第 1 引数は書式として読まれるので、埋め込んだ値の `%` が書式指定になる。通してよい形（補間の無いリテラルの直後に `,` か
+    # `)`）を挙げ、補間・連結・変数はすべて検出する。`\s*` を先読みの中に置くのは、外に置くとバックトラックで
+    # 空白を残した位置から照合し直し、`(` の直後で折り返した正しい呼び出しまで検出するため。
+    regex: "\\bNSLog\\((?!\\s*\"(?:[^\"\\\\]|\\\\[^(])*\"\\s*[,)])"
+    message: "値は書式の引数で渡す（NSLog(\"%@\", \"…\")）"
+    severity: error
+
+  replacing_occurrences_seam:
+    name: "文字列の固定置換は String.replacingLiteral 経由"
+    included: ".*/(Sources|Tools|Plugins)/.*\\.swift"
+    excluded: ".*/String\\+LiteralReplace\\.swift"
+    # `replacingOccurrences` は options の省略や `.caseInsensitive` 単独指定で書記素クラスタ単位の照合となり、
+    # 結合文字に隣接する記号の置換が抜ける。直接呼び出しを禁止し、`.literal` を固定した
+    # `String.replacingLiteral(_:with:)` へ集約する（独立ターゲットでは `unicodeScalars` ベースで置換する）。
+    # `String.replacing(_:with:)` も同様に結合文字で照合が抜けるが、独自型の同名メソッドとの誤検知を避けるため
+    # 本ルールの検査対象外とする。
+    regex: "\\breplacingOccurrences\\b"
+    match_kinds: [identifier]
+    message: "replacingOccurrences を直接呼ばない。Orbe ターゲットでは String.replacingLiteral(_:with:) を使い、独立ターゲットでは unicodeScalars ベースで置換する"
+    severity: error
+
   test_isolation_harness:
     name: "テストの基底は OrbeTestCase"
     included: ".*/Tests/OrbeTests/.*\\.swift"
@@ -85,6 +189,8 @@ custom_rules:
     included: ".*/Tests/.*\\.swift"
     # swift-testing は XCTest とは別プロセスで走るため `OrbeTestCase` の点火が届かず、
     # 隔離ゼロで開発者の実 state dir・実 ghostty 設定を読み書きする。
+    # 将来、独立ターゲットへ Swift Testing を段階導入する際は、`scripts/ci-test-runner.py` は
+    # XCTest 専用のため、CI への Swift Testing 実行経路追加（またはランナー拡張）を同時に行う。
     regex: "^[ \\t]*import Testing[ \\t]*$"
     message: "swift-testing は使わない（隔離ハーネスを通らない）。XCTest ＋ OrbeTestCase を使う"
     severity: error
@@ -113,6 +219,7 @@ custom_rules:
       # 押下だけ・ドラッグを、押下の配送が戻ることが分かっている相手（追跡ループに入らない部品）へ送るファイル、マウス以外の
       # イベントを送るファイル、キューから取ったイベントをそのまま配るファイル。
       - ".*/Tests/OrbeTests/RowListTests\\+Guard\\.swift"
+      - ".*/Tests/OrbeTests/EditorDiffStageTests\\+HeaderGuard\\.swift"
       - ".*/Tests/OrbeTests/SourceControlPaneTests\\+Anchor\\.swift"
       - ".*/Tests/OrbeTests/SidebarScrollbarTests\\.swift"
       - ".*/Tests/OrbeTests/OptionHoldMonitorTests\\.swift"
@@ -120,6 +227,8 @@ custom_rules:
       - ".*/Tests/OrbeTests/EditorPerfTestSupport\\.swift"
       - ".*/Tests/OrbeTests/PullRequestPaneTests\\+ScreenCycle\\.swift"
       - ".*/Tests/OrbeTests/EditorDiffTests\\+PullRequestFieldTab\\.swift"
+      - ".*/Tests/OrbeTests/HelpTrialPressTests\\.swift"
+      - ".*/Tests/OrbeTests/JobConversationTabTests\\+Notices\\.swift"
     # 押下で追跡ループに入る部品（入力欄、選べる文字）は、離すイベントがキューに来るまで押下の `sendEvent` から戻らない。
     # 止まるかどうかは押す相手で決まり、呼び出しの綴りからは読めないので、アプリの配送の口そのものを見る。
     # `\s*` は swift format の折返しを許すため。
@@ -139,6 +248,16 @@ custom_rules:
     regex: "\\bpresentsOnScreen\\b"
     match_kinds: [identifier]
     message: "presentsOnScreen を宣言するのは、画面に出して人が見る・計測する道具だけ（通常のテストは画面と前面の隔離の対象）"
+    severity: error
+
+  user_defaults_seam:
+    name: "UserDefaults・AppStorage は AppPreferences に閉じる"
+    included: ".*/(Sources|Tests)/.*\\.swift"
+    excluded: ".*/Sources/Orbe/Core/AppPreferences\\.swift"
+    # `UserDefaults`・`NSUserDefaults*`・`@AppStorage` は cfprefsd 経由で実ホームの plist を読み書きし、並列テスト間で競合する。
+    regex: "\\bUserDefaults\\b|\\bNSUserDefaults\\w*\\b|@?\\bAppStorage\\b"
+    match_kinds: [attribute.builtin, attribute.id, identifier, typeidentifier]
+    message: "UserDefaults・NSUserDefaults・AppStorage を直接参照しない。Sources/Orbe/Core/AppPreferences.swift（PreferenceStoring / AppPreferences.current）を経由する"
     severity: error
 
 identifier_name:

@@ -12,6 +12,9 @@ export type Suggestion = {
   insertValue?: string;
   type?: Fig.SuggestionType;
   hidden?: boolean;
+  pathy?: boolean;
+  isDirectory?: boolean;
+  fromExec?: boolean;
 };
 
 export type SuggestionBlob = {

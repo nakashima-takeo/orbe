@@ -1,40 +1,21 @@
 import Foundation
 
-/// 削除 1 件の結果。**per-row の失敗を型で持つ**（1 本の文字列へ集約すると、どの行がなぜ落ちたかを
-/// 画面が描けない）。
 enum CleanOutcome: Equatable {
-  /// 削除できた。`branch` はブランチも消したときだけ名前を持ち、`pruned` は実体の無い登録の掃除。
   case succeeded(branch: String?, pruned: Bool)
   case failed(CleanFailure)
 }
 
-/// 削除の進捗。**対象はパスで名乗る**——再試行では失敗行だけを撃ち直すので、実行器の数える index は
-/// 受け手の行の並びと一致しない。
 enum CleanProgress: Equatable {
   case started(path: String)
   case finished(path: String, outcome: CleanOutcome)
 }
 
-/// 依頼された worktree（と、依頼が求めればローカルブランチ）を 1 件ずつ直列に削除する実行体。
-/// **判断は持たない**——何を消すか・ブランチも消すかは `WorktreeCleanModel` が決め、ここは実行と
-/// 1 件ごとの結果の報告だけを担う。値型なので、非同期の連鎖に閉じ込められたまま完了まで生き延びる。
 struct WorktreeCleaner {
   let repo: GitRepo
-  /// 打ち切り（stderr が空になる）の文言を現在言語で出すためのストア。
   let localization: LocalizationStore
-  /// 実体が無い worktree のパス（削除直前の status 再確認を省く対象）。
   let prunablePaths: Set<String>
+  let occupancy: (String) -> WorktreeOccupancy?
 
-  /// 1 件ずつ撃ち、**各件の頭で中断の札を見る**。撃った 1 件は完走させる（途中で殺すと管理ディレクトリが
-  /// 半端に残る）ので、中断が止めるのはまだ撃っていない残りだけ。
-  ///
-  /// 削除の直前に status と停止中の git 操作をもう一度確かめるのは、分類時の値が最大で数十秒前のもの
-  /// だから。**確かめる述語は `WorktreeCleanClassifier.passesSafety` の作業ツリー側と同じ 2 つ**——
-  /// 「初期チェックに入る条件」と「撃つ直前に確かめる条件」を食い違わせない
-  /// （status が空でも rebase 途中の worktree は消さない）。
-  /// ブランチ側は「確定した時点の先端であるときだけ消す」を `repo.deleteBranch` の `expectedOid`
-  /// compare-and-delete が受け持つ。
-  /// git を触る順は `worktree remove` → ブランチ削除（逆順では checkout 済みのブランチを消せない）。
   func run(
     _ requests: [CleanDeleteRequest], token: CleanRunToken,
     progress: @escaping (CleanProgress) -> Void, completion: @escaping () -> Void
@@ -45,67 +26,142 @@ struct WorktreeCleaner {
         return
       }
       let request = requests[index]
-      progress(.started(path: request.path))
-      delete(request) { outcome in
-        progress(.finished(path: request.path, outcome: outcome))
-        step(index + 1)
-      }
+      delete(
+        request, waiting: token.waiting, begin: { progress(.started(path: request.path)) },
+        finish: { outcome in
+          guard let outcome else { return completion() }
+          progress(.finished(path: request.path, outcome: outcome))
+          step(index + 1)
+        })
     }
     step(0)
   }
 
-  /// 1 件を撃つ。関門 → `worktree remove` → ブランチ削除の順で、途中で落ちたらそこで結果を返す。
-  private func delete(_ request: CleanDeleteRequest, finish: @escaping (CleanOutcome) -> Void) {
-    let pruned = prunablePaths.contains(request.path)
-    func fail(_ failureStep: CleanFailureStep, _ failure: GitWorktreeCleanFailure) {
-      // 打ち切りでは stderr が空になりうる。サブラインが空欄で開かないよう文言を代わりに載せる。
-      let log =
-        failure.timedOut && failure.log.isEmpty ? localization.string(.gitTimedOut) : failure.log
-      finish(.failed(CleanFailure(step: failureStep, log: log)))
-    }
-    let deleteBranch = {
-      guard let branch = request.branch, request.deleteBranch else {
-        finish(.succeeded(branch: nil, pruned: pruned))
-        return
-      }
-      repo.deleteBranch(name: branch, expectedOid: request.head) { branchFailure in
-        if let branchFailure {
-          fail(.branch, branchFailure)
-          return
-        }
-        finish(.succeeded(branch: branch, pruned: pruned))
-      }
-    }
-    let remove = {
-      repo.removeWorktree(path: request.path) { failure in
-        if let failure {
-          fail(.worktree, failure)
-          return
-        }
-        deleteBranch()
-      }
-    }
-    // 前の試行で worktree が消えた行の再試行は、残りのブランチ削除だけを撃つ。実体の無いパスへ
-    // status を撃てば必ず失敗し、「未コミットの変更がある」という事実と逆の理由が出る。
+  private func delete(
+    _ request: CleanDeleteRequest, waiting: GitRunner.Handle, begin: @escaping () -> Void,
+    finish: @escaping (CleanOutcome?) -> Void
+  ) {
     guard !request.worktreeAlreadyRemoved else {
-      deleteBranch()
-      return
+      begin()
+      return deleteBranch(request, pruned: hasLostWorktree(request), finish: finish)
     }
-    guard !pruned else {
-      remove()
-      return
+    var pruned = false
+    repo.removeWorktree(
+      path: request.path, waiting: waiting,
+      unless: { lease, verdict in
+        begin()
+        check(request, holding: lease) { failure in
+          pruned = hasLostWorktree(request)
+          verdict(failure)
+        }
+      },
+      completion: { removal in
+        switch removal {
+        case .removed: deleteBranch(request, pruned: pruned, finish: finish)
+        case .cancelled: finish(nil)
+        case .refused(let failure): finish(.failed(failure))
+        case .failed(let failure): finish(.failed(cleanFailure(.worktree, failure)))
+        }
+      })
+  }
+
+  private func hasLostWorktree(_ request: CleanDeleteRequest) -> Bool {
+    prunablePaths.contains(request.path) && !GitRepo.worktreeIsPresent(at: request.path)
+  }
+
+  private func check(
+    _ request: CleanDeleteRequest, holding lease: GitWorktreeQueue.Lease,
+    verdict: @escaping (CleanFailure?) -> Void
+  ) {
+    let isLost = hasLostWorktree(request)
+    func checkOccupancy() -> CleanFailure? {
+      occupancy(request.path).map { CleanFailure(step: .inUse($0), log: "") }
     }
-    // 関門で止めた行は git を撃っていないので生ログを持たない（行の理由だけが残る）。
+    func settle() {
+      if let failure = checkOccupancy() { return verdict(failure) }
+      guard hasLostWorktree(request) == isLost else {
+        return check(request, holding: lease, verdict: verdict)
+      }
+      verdict(nil)
+    }
+    func checkInnerWorktrees() {
+      repo.worktrees(holding: lease) { worktrees in
+        let inner = WorktreeCleanClassifier.innerWorktrees(among: worktrees)[request.path]
+        guard let inner, inner.isSubset(of: request.innerWorktrees) else {
+          return verdict(CleanFailure(step: .innerWorktrees(inner?.count), log: ""))
+        }
+        findUnclean(worktrees.filter { inner.contains($0.path) }) { paths in
+          guard paths.isEmpty else {
+            let names = paths.map {
+              GitWorktreeRoot.relativePath(of: $0, from: request.path) ?? $0
+            }
+            return verdict(CleanFailure(step: .innerDirty, log: names.joined(separator: ", ")))
+          }
+          settle()
+        }
+      }
+    }
+    func checkCommits() {
+      repo.unpushedSubmoduleCommitCount(at: request.path, holding: lease) { count in
+        guard let count, count <= request.submoduleCommits ?? 0 else {
+          return verdict(CleanFailure(step: .submoduleCommits(count), log: ""))
+        }
+        repo.unreferencedCommitCount(at: request.path, holding: lease) { count in
+          guard let count, count <= request.unreferencedCommits ?? 0 else {
+            return verdict(CleanFailure(step: .unreferencedCommits(count), log: ""))
+          }
+          if isLost { settle() } else { checkInnerWorktrees() }
+        }
+      }
+    }
+    if let failure = checkOccupancy() { return verdict(failure) }
+    guard !isLost else { return checkCommits() }
     repo.worktreeIsClean(at: request.path) { isClean in
-      guard isClean else {
-        finish(.failed(CleanFailure(step: .dirty, log: "")))
-        return
-      }
+      guard isClean else { return verdict(CleanFailure(step: .dirty, log: "")) }
       guard GitWorktreeOperationProbe.detect(worktreeAt: request.path) == .none else {
-        finish(.failed(CleanFailure(step: .operationInProgress, log: "")))
-        return
+        return verdict(CleanFailure(step: .operationInProgress, log: ""))
       }
-      remove()
+      checkCommits()
     }
+  }
+
+  private func findUnclean(
+    _ worktrees: [GitWorktree], completion: @escaping ([String]) -> Void
+  ) {
+    var clean: Set<String> = []
+    let group = DispatchGroup()
+    for worktree in worktrees
+    where worktree.lockReason == nil
+      && GitWorktreeOperationProbe.detect(worktreeAt: worktree.path) == .none
+    {
+      group.enter()
+      repo.worktreeIsClean(at: worktree.path) { isClean in
+        if isClean { clean.insert(worktree.path) }
+        group.leave()
+      }
+    }
+    group.notify(queue: .main) {
+      completion(worktrees.map(\.path).filter { !clean.contains($0) })
+    }
+  }
+
+  private func deleteBranch(
+    _ request: CleanDeleteRequest, pruned: Bool, finish: @escaping (CleanOutcome) -> Void
+  ) {
+    guard let branch = request.branch, request.deleteBranch else {
+      return finish(.succeeded(branch: nil, pruned: pruned))
+    }
+    repo.deleteBranch(name: branch, expectedOid: request.head) { failure in
+      if let failure { return finish(.failed(cleanFailure(.branch, failure))) }
+      finish(.succeeded(branch: branch, pruned: pruned))
+    }
+  }
+
+  private func cleanFailure(
+    _ step: CleanFailureStep, _ failure: GitWorktreeCleanFailure
+  ) -> CleanFailure {
+    let log =
+      failure.timedOut && failure.log.isEmpty ? localization.string(.gitTimedOut) : failure.log
+    return CleanFailure(step: step, log: log)
   }
 }

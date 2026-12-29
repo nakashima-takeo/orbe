@@ -6,13 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 畳みの数に比例する仕事を捉える、並列の作業ツリー diff の計測（記録する。関門にかけない）。本文は、10 行ごとに 1 行を
-/// 足した 1MB の Swift（畳みが数千）と、20 行に 1 行を書き換えた、片側の幅でどの行も 2 段になる ASCII（畳みが数百）——
-/// `testTypingInASideBySideDiff` の「詰め物の塊が数千」と「どの行も 2 段」と同じ本文。壊れると、畳みの多い diff で、行の
-/// 数を変える打鍵、開く操作、幅を変える操作のたびに、畳みの数に比例して遅くなる。
 extension EditorDiffPerfTests {
-  /// 文脈の行で、Enter と行頭の Backspace を交互に打つ（打鍵のたびに行の数が変わる）。測り方は
-  /// `testTypingInASideBySideDiff` と同じ。
   func testLineChangingTypingInASideBySideDiffWithManyFolds() throws {
     let warm = try openEditor("warm\n")
     warm.document.surface.placeView.keyDown(with: .key("/", []))
@@ -29,8 +23,6 @@ extension EditorDiffPerfTests {
     }
   }
 
-  /// 並列で開いて配置が終わるまで（`testOpeningASideBySideDiff` の、文書を初めて開く 1 回と同じ測り方）を 3 回測り、開いた
-  /// diff の窓の幅を 1 回変えて配置が終わるまでを 3 回測る（窓 1400 と 1600 を行き来する。どちらも並列）。
   func testOpeningAndResizingASideBySideDiffWithManyFolds() throws {
     let repo = try foldedDiffRepo()
     let (tab, window) = diffWindow(repo, width: 1400)
@@ -70,8 +62,6 @@ extension EditorDiffPerfTests {
     }
   }
 
-  /// 文書 `document` の真ん中から下で、変更区間に接しない、字下げの無い行の打つ所（→ `contextCaret`）。字下げの無い行で
-  /// 打つ Enter は字下げを足さないので、続く行頭の Backspace が割った行をつなぎ直す。
   static func unindentedContextCaret(in document: EditorDocument) -> NSRange {
     let text = document.text
     var caret = contextCaret(in: document, from: text.lineCount / 2)
@@ -83,14 +73,11 @@ extension EditorDiffPerfTests {
     return caret
   }
 
-  /// 畳みの多い diff の場面の名前とファイル。
   static let foldedFiles = [
     ("1MB diff with thousands of folds", "added.swift"),
     ("1MB two-segment diff with hundreds of folds", "wide.swift"),
   ]
 
-  /// `foldedFiles` の作業ツリーの変更を持つ根——`added.swift`（1MB の Swift の 10 行ごとに 1 行を足す）と `wide.swift`
-  /// （長さ 96 の ASCII 10,400 行のうち 20 行に 1 行を書き換える）。
   private func foldedDiffRepo() throws -> TempGitRepo {
     let repo = try TempGitRepo()
     let swift = EditorTypingPerfTests.swiftSource(bytes: 1_000_000).components(separatedBy: "\n")

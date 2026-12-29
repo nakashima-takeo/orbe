@@ -1,6 +1,5 @@
 import Foundation
 
-/// 閉じたエージェント パレット（⇧⌘T）ドメインの文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
   static let closedAgentsTable: [L10nKey: (ja: String, en: String)] = [
     .closedAgentsEmpty: (
@@ -9,7 +8,6 @@ extension L10n {
     .closedAgentsHintRestore: ("復元", "Restore"),
     .closedAgentsHintSelect: ("選択", "Select"),
     .closedAgentsHintClose: ("閉じる", "Close"),
-    // 終わり方のバッジ。色でなく語で語る。
     .closedAgentsOriginGesture: ("自分で閉じた", "closed by you"),
     .closedAgentsOriginProcess: ("落ちた", "crashed"),
     .closedAgentsOriginAgent: ("終了した", "ended"),

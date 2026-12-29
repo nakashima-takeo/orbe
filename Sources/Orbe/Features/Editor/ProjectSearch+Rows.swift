@@ -1,15 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// 結果の平らな行（まとまりの見出しと一致の 2 種）と、選択・折りたたみ・キーボードの移動。行は結果か折りたたみが変わる
-/// たびに数え直し、面は番号で引いて読むだけ（エクスプローラーのツリーと同じ分担）。行は最大で約 2 万になるので、行の列は
-/// 作らず、まとまりの見出しの位置の表から番号で引く——結果が届くたびの手間はまとまりの数に比例し、一致の数に依らない。
-///
-/// 選択は位置で持つ（`Anchor`）——行の番号は編集・取り直し・開いた文書への写し替えで一致が落ちるとずれるので、番号で持つと
-/// 別の一致を指す。選んだ一致が落ちたら、その位置の直前にいる扱いになり（行は選ばない）、F4 / ⇧F4 はそこから次・前へ進む。
-/// 見せる選択（`selection`）は行を作り直すたびに位置から導く。
 extension ProjectSearch {
-  /// 行の同一性。見出しは `match` が nil。
   struct RowID: Hashable {
     let path: String
     let match: Int?
@@ -27,17 +19,14 @@ extension ProjectSearch {
     }
   }
 
-  /// 一致の位置——開いている文書のまとまりは文書の区間の位置（編集に合わせてずらす）、ディスクのまとまりは行と行の中の位置。
   enum MatchPosition: Equatable {
     case offset(Int)
     case line(Int, column: Int)
   }
 
-  /// 選択の実体。
   enum Anchor: Equatable {
     case file(String)
     case match(String, MatchPosition)
-    /// 選んでいた一致が落ちた位置の直前。
     case gap(String, MatchPosition)
 
     var path: String {
@@ -45,9 +34,16 @@ extension ProjectSearch {
       case .file(let path), .match(let path, _), .gap(let path, _): path
       }
     }
+
+    func moved(to path: String) -> Anchor {
+      switch self {
+      case .file: .file(path)
+      case .match(_, let position): .match(path, position)
+      case .gap(_, let position): .gap(path, position)
+      }
+    }
   }
 
-  /// 平らな行を数え直す（まとまりの見出しの位置の表と行の数）。
   func indexRows() {
     var starts: [Int] = []
     starts.reserveCapacity(results.files.count)
@@ -62,7 +58,6 @@ extension ProjectSearch {
     reanchor()
   }
 
-  /// `index` 番目の行（`0..<rowCount`）。
   func row(at index: Int) -> Row {
     let file = fileIndex(ofRow: index)
     let matches = results.files[file]
@@ -73,7 +68,6 @@ extension ProjectSearch {
     return .match(path: matches.path, index: offset - 1, matches.matches[offset - 1])
   }
 
-  /// `index` 番目の行が属するまとまり（見出しの位置が `index` 以下の最後のもの）。
   private func fileIndex(ofRow index: Int) -> Int {
     var low = 0
     var high = fileRowStarts.count
@@ -84,12 +78,19 @@ extension ProjectSearch {
     return low
   }
 
-  /// 行の位置（まとまりの見出しの位置 ＋ 一致の番号。畳まれた一致・無い行は nil）。
   func rowIndex(of id: RowID) -> Int? {
     guard let file = results.index(of: id.path), file < fileRowStarts.count else { return nil }
     guard let match = id.match else { return fileRowStarts[file] }
     guard !collapsed.contains(id.path), match < results.files[file].count else { return nil }
     return fileRowStarts[file] + 1 + match
+  }
+
+  func rowIndex(of row: Row) -> Int? {
+    guard case .match(let path, _, let match) = row else { return rowIndex(of: row.id) }
+    guard let file = results[path] else { return nil }
+    let index = lowerBound(.line(match.line, column: match.column.location), in: file)
+    guard index < file.count, file.matches[index] == match else { return nil }
+    return rowIndex(of: RowID(path: path, match: index))
   }
 
   var isAnyExpanded: Bool { results.files.contains { !collapsed.contains($0.path) } }
@@ -99,15 +100,17 @@ extension ProjectSearch {
     indexRows()
   }
 
-  /// ヘッダーの「すべて折りたたむ／すべて展開」。
   func toggleCollapseAll() {
-    collapsed = isAnyExpanded ? Set(results.files.map(\.path)) : []
+    if isAnyExpanded { return collapseAll() }
+    collapsed = []
     indexRows()
   }
 
-  // MARK: - 選択
+  func collapseAll() {
+    collapsed = Set(results.files.map(\.path))
+    indexRows()
+  }
 
-  /// 行を選ぶ（nil で外す）。
   func select(_ id: RowID?) {
     anchor = id.map(anchor(for:))
     selection = id
@@ -126,7 +129,6 @@ extension ProjectSearch {
     return .line(match.line, column: match.column.location)
   }
 
-  /// 位置から見せる選択を導く。選んだ一致が無くなっていればその位置の直前にいる扱いにし、畳まれていれば見出しを選ぶ。
   private func reanchor() {
     guard let anchor, let file = results[anchor.path] else {
       anchor = nil
@@ -157,7 +159,6 @@ extension ProjectSearch {
     }
   }
 
-  /// ディスクの位置（行と行の中の位置）が、開いた文書に写した一致を指しているか（写したまとまりの一致は行と位置を保つ）。
   private func matchesLine(_ position: MatchPosition, _ index: Int, in file: SearchFileMatches)
     -> Bool
   {
@@ -166,7 +167,6 @@ extension ProjectSearch {
     return match.line == line && match.column.location == column
   }
 
-  /// `position` 以降に始まる最初の一致の番号（無ければ件数）。まとまりの一致は位置の順。
   private func lowerBound(_ position: MatchPosition, in file: SearchFileMatches) -> Int {
     var low = 0
     var high = file.count
@@ -190,8 +190,6 @@ extension ProjectSearch {
     }
   }
 
-  /// 焦点の文書の編集（当てた順）に選択の位置を追従させる（`results.track` の前に呼ぶ）。選んだ一致が編集に掛かれば、その
-  /// 位置の直前にいる扱いにする。
   func trackAnchor(_ path: String, _ edits: [TextEdit]) {
     guard let anchor, anchor.path == path else { return }
     enum Place {
@@ -228,23 +226,18 @@ extension ProjectSearch {
     }
   }
 
-  // MARK: - キーボード（結果の列に焦点があるとき）
-
-  /// ⌘↓（入力欄から）: 結果へ。未選択なら先頭を選ぶ。
   func focusResults() {
     guard rowCount > 0 else { return }
     if selection == nil { select(row(at: 0).id) }
     requestFocus(.results)
   }
 
-  /// ⌘↑: 先頭（か未選択）なら入力欄へ戻る。戻ったら true。
   func returnToFieldIfAtTop() -> Bool {
     guard selection == nil || (rowCount > 0 && selection == row(at: 0).id) else { return false }
     requestFocus(.field)
     return true
   }
 
-  /// ↑↓: 選択を動かし、一致へ動けば仮で開く（間引く）。未選択なら先頭。`isRepeat` はキーリピートの押下。
   func moveSelection(by delta: Int, isRepeat: Bool) {
     guard rowCount > 0 else { return }
     let before = selection
@@ -256,7 +249,6 @@ extension ProjectSearch {
     if selection != before { navigation.didNavigate(isRepeat: isRepeat) }
   }
 
-  /// ←: 一致なら親の見出しへ、見出しなら畳む。
   func moveLeft() {
     guard let selection else { return }
     if selection.match != nil {
@@ -266,7 +258,6 @@ extension ProjectSearch {
     }
   }
 
-  /// →: 畳んだ見出しなら開き、開いた見出しなら最初の一致へ動いて仮で開く（間引く）。
   func moveRight(isRepeat: Bool) {
     guard let selection, selection.match == nil else { return }
     if collapsed.contains(selection.path) {
@@ -277,8 +268,6 @@ extension ProjectSearch {
     }
   }
 
-  /// Enter: 普通に開いてテキスト面へ焦点。見出しならそのまとまりの最後の一致を開く（VS Code と同じ。開閉は ← → と
-  /// 見出しのクリック）。
   func activateSelection() {
     guard let selection, let file = results[selection.path] else { return }
     let target = selection.match == nil ? RowID(path: file.path, match: file.count - 1) : selection
@@ -286,8 +275,6 @@ extension ProjectSearch {
     open(target, .commit)
   }
 
-  /// F4 / ⇧F4: 選択の次・前の一致を選んで仮で開き、テキスト面へ焦点を移す。畳まれたまとまりは開き、端では先頭・末尾へ
-  /// 回る。結果が無ければ false。
   @discardableResult
   func step(forward: Bool) -> Bool {
     let files = results.files

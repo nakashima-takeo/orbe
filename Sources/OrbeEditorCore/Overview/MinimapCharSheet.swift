@@ -2,15 +2,8 @@ import CoreGraphics
 import CoreText
 import Foundation
 
-/// ミニマップの字形——ASCII 32…126 と U+FFFD を、1 字 `scale` × `2·scale` デバイス px の明度（0…255）に縮めたもの。
-/// VS Code `MinimapCharRendererFactory` の「フォントを描いて縮小する」手順を、本文フォントで行う: 太字 16px を
-/// 10 × 16 のセルに縦中央で描き、各デバイス px に掛かる元の画素を重み付きで平均し、全字で最も明るい値を 255 に
-/// 揃える（VS Code は scale 1・2 では焼き込み済みの表を使うが、それは VS Code のフォントから焼いたもので形が違う）。
-/// 値は不変で、どのスレッドからも読める。
 public struct MinimapCharSheet: Sendable {
-  /// 1 字の幅（デバイス px）。高さはその 2 倍。
   public let scale: Int
-  /// 字ごとの明度（`glyph * scale * 2·scale` から行優先）。
   let data: [UInt8]
 
   private static let sampledWidth = 10
@@ -24,25 +17,20 @@ public struct MinimapCharSheet: Sendable {
   public var glyphWidth: Int { scale }
   public var glyphHeight: Int { scale * 2 }
 
-  /// 字形 `glyph` の (x, y) の明度。
   public func value(_ glyph: Int, x: Int, y: Int) -> UInt8 {
     data[(glyph * glyphHeight + y) * glyphWidth + x]
   }
 
-  /// 字の明るさの係数（VS Code `MinimapCharRenderer` の soften。dark 12/15・light 50/60）。
   public static func glyphRatio(dark: Bool) -> Double { dark ? 12.0 / 15 : 50.0 / 60 }
 
-  /// ミニマップの字と装飾の全体の不透明度（VS Code の canvas の opacity）。
   public static let opacity: CGFloat = 0.9
 
-  /// 本文フォントの太字（システムの等幅では Semibold）の 16px。
   private static func boldFont(_ font: CTFont) -> CTFont {
     let sized = CTFontCreateCopyWithAttributes(font, CGFloat(sampledHeight), nil, nil)
     return CTFontCreateCopyWithSymbolicTraits(
       sized, CGFloat(sampledHeight), nil, .traitBold, .traitBold) ?? sized
   }
 
-  /// 字を 10 × 16 のセルに並べて描いた覆いの濃さ（0…255）。行は上から。
   private static func sample(font: CTFont) -> [UInt8] {
     let width = sampledWidth * MinimapLine.glyphCount
     let height = sampledHeight
@@ -55,8 +43,6 @@ public struct MinimapCharSheet: Sendable {
           bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
           bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue)
       else { return }
-      // canvas の textBaseline = middle: em の中央（ascender と descender の中点）をセルの縦中央に置く。基線は行の下端から
-      // 切り上げた descender の上（文字列の描画と同じ）。白い字として太らせる（font smoothing。字形の明るさの基準）。
       let ascent = CTFontGetAscent(bold)
       let descent = CTFontGetDescent(bold)
       let baseline = CGFloat(height) / 2 - (ascent - descent) / 2 - descent + ceil(descent)
@@ -79,10 +65,8 @@ public struct MinimapCharSheet: Sendable {
     return pixels
   }
 
-  /// 字形の並び（VS Code `allCharCodes`）。
   private static let codes: [UInt32] = Array(32...126) + [0xFFFD]
 
-  /// VS Code `_downsampleChar` / `_downsample`。
   private static func downsample(_ source: [UInt8], scale: Int) -> [UInt8] {
     let width = scale
     let height = scale * 2

@@ -4,15 +4,10 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// スクロールした位置の 1 コマ——本文・行番号・git の印が同じ 1 コマで描かれ、互いにずれない。縦に送れば 3 つが同じ量
-/// だけ動き、横に送れば本文だけが動いて行番号と印は留まる。壊れると、スクロール中に印や行番号が本文の行と食い違う、
-/// 横に送ると行番号の列まで流れる。
 @MainActor
 final class ScrolledFrameTests: EngineTestCase {
   private nonisolated static let background = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
 
-  /// 印の付く行と付かない行が混ざり、横にも送れる長さの行を持つ本文と、その基準（行 3・4 が変更、行 8 の前が削除、
-  /// 行 12〜13 が追加）。
   private static let baseline =
     (0..<40).map { "let value\($0) = \($0)  // " }
     .joined(separator: "\n") + "\n"
@@ -48,21 +43,18 @@ final class ScrolledFrameTests: EngineTestCase {
       right: Int((opened.surface.surfaceLayout.text.maxX * 2).rounded()))
   }
 
-  /// 縦に送ると、本文・行番号・印が同じ画素の数だけ上へ動く（1 行の高さの倍数でない量でも）。
   func testVerticalScrollMovesTextNumbersAndMarksTogether() throws {
     let opened = try openMarked()
     let before = try shoot(opened)
     opened.surface.scroll(toFirstLine: 1.5)
     let after = try shoot(opened)
     let shift = 27 * 2
-    // 上端の影（6pt）は送った後だけに出て、ミニマップの左の影（12pt）は動かないので比べない。
     let region = after.pixels(x: 0..<after.right - 24, y: 12..<after.height - shift)
     XCTAssertGreaterThan(region.ink(in: after), 1_000, "前提: 字と印が描かれている")
     let worst = region.worstDifference(after, before, dx: 0, dy: shift)
     XCTAssertEqual(worst, 0, "送った量だけ 3 つがそろって動く")
   }
 
-  /// 横に送ると本文だけが動き、行番号の列（行番号と印）は動かない。
   func testHorizontalScrollMovesOnlyTheText() throws {
     let opened = try openMarked(wraps: false)
     let before = try shoot(opened)
@@ -80,12 +72,10 @@ final class ScrolledFrameTests: EngineTestCase {
   }
 }
 
-/// 撮った絵（2x、px）。
 private struct Shot {
   let bytes: [UInt8]
   let width: Int
   let height: Int
-  /// 上端の余白と行番号の列の幅と、本文の区画の右端（px）。
   let top: Int
   let column: Int
   let right: Int
@@ -98,12 +88,10 @@ private struct Shot {
   }
 }
 
-/// 絵の中の矩形（px）。
 private struct Region {
   let x: Range<Int>
   let y: Range<Int>
 
-  /// 地（黒）でない画素の数。
   func ink(in shot: Shot) -> Int {
     var count = 0
     for py in y {
@@ -112,7 +100,6 @@ private struct Region {
     return count
   }
 
-  /// `a` の各画素と、`b` の (x + dx, y + dy) の画素の RGB の差の最大。
   func worstDifference(_ a: Shot, _ b: Shot, dx: Int, dy: Int) -> Int {
     var worst = 0
     for py in y {

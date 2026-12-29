@@ -4,11 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 並びの横のスクロール——横のつまみと、折り返さない面の区間を見せる横の寄せ。壊れると、折り返さない diff を横へ送る
-/// つまみが無い・⌘F や ⌘D の一致が右に隠れたまま見えない。
 extension SurfaceStackSectionsTests {
-  /// 横に送る面（折り返さない面）の行が並びの幅を超えると、下端に横のつまみが出て、引くと並びが横に動く（縦は動かない）。
-  /// 折り返す面だけの並びには出ない。
   func testHorizontalThumbAppearsForALongUnwrappedLineAndScrollsTheStack() throws {
     let wrapped = try makeStack { a, b in
       [
@@ -41,7 +37,6 @@ extension SurfaceStackSectionsTests {
     XCTAssertTrue(s.stack.mouseUp(at: start))
   }
 
-  /// 並びの折り返さない面で区間を見せると、並びの横の位置が、区間がその面の本文の列に見えるところまで寄る。
   func testRevealInAnUnwrappedSurfaceMovesTheStackSideways() throws {
     let s = try makeStack { a, _ in [StackSection(id: "a", body: .surface(a.surface))] }
     let long = try unwrapped(String(repeating: "x", count: 400) + "\n")
@@ -67,7 +62,6 @@ extension SurfaceStackSectionsTests {
     XCTAssertEqual(s.stack.position.x, 0, "行頭を見せると左端へ戻る")
   }
 
-  /// 折り返さず、並びに載せる面（並びに載せずに開く）。
   private func unwrapped(_ text: String) throws -> Opened {
     let opened = try open(text, wraps: false, placed: false)
     opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())

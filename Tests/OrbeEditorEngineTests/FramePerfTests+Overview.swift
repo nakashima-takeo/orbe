@@ -5,11 +5,6 @@ import os
 
 @testable import OrbeEditorEngine
 
-/// 装備・強調・俯瞰が見えている面の計測（`FramePerfTests` と同じ場で、`ORBE_EDITOR_PERF=1` のときだけ走る）。
-/// 検索の一致 19999 件・語の出現・選択文字列の出現・現在の一致を置き、空白の点とミニマップとスクロールバーの
-/// 印が見えている 1MB・200KB で、指のドラッグ・はじき・端への引っ張り、ミニマップの帯の端から端へのドラッグ、縦の
-/// つまみのドラッグを流す。関門は本文だけのときと同じ（1 コマの CPU の p99 2ms 未満・描画スレッド自身が落とすコマ 0・
-/// main に負荷を入れても）。検索の一致を出したままの打鍵と、main が混んだ状態での Orbe からの呼び出し→描画も測る。
 extension FramePerfTests {
   func testOverviewScenes() throws {
     let small = try measure(
@@ -23,7 +18,6 @@ extension FramePerfTests {
     }
   }
 
-  /// 10000 字を越える行が並ぶ文書に、一致が多数ある（行ごとに 1000 件近く）。折り返さない面で。
   func testLongLinesWithManyMatches() throws {
     _ = try measure(
       label: "long-lines overview", text: Self.longLines(count: 300, length: 12_000),
@@ -31,8 +25,6 @@ extension FramePerfTests {
     ) { Self.decorate($0, needle: "item") }
   }
 
-  /// 強調の地を置く——検索の一致（`needle` の出現を上限 19999 件まで）、語の出現（「buffer」）、選択文字列の出現と現在の
-  /// 一致（中ほど）。
   static func decorate(_ opened: Opened) {
     decorate(opened, needle: "in")
   }
@@ -52,7 +44,6 @@ extension FramePerfTests {
     print("PERF-FRAMES overview matches", matches.count)
   }
 
-  /// `needle` の出現（重ならない昇順、上限 `limit`）。
   static func ranges(of needle: String, in text: String, limit: Int) -> [NSRange] {
     let string = text as NSString
     var result: [NSRange] = []
@@ -67,8 +58,6 @@ extension FramePerfTests {
     return result
   }
 
-  /// ミニマップの帯を上端から下端まで・縦のつまみを上端から下端まで、2 秒かけてドラッグする（合成のマウスの出来事を
-  /// 約 5.7ms ごと）。main への負荷の有り無しで回す。
   private func measureOverviewDrags(_ label: String, _ text: String) throws {
     let opened = try attach(text)
     Self.decorate(opened)
@@ -101,7 +90,6 @@ extension FramePerfTests {
     }
   }
 
-  /// 押して `from` から `to` まで `seconds` 秒かけて動かし、離す。出来事は別のスレッドが実機の刻みで main の面の入口へ流す。
   private func drag(_ surface: MetalTextSurface, from: CGPoint, to: CGPoint, seconds: Double) {
     let step = 0.0057
     let count = Int(seconds / step)
@@ -148,9 +136,6 @@ extension FramePerfTests {
     RunLoop.main.run(until: Date().addingTimeInterval(0.1))
   }
 
-  /// 検索の一致 19999 件を出したまま打つ——打鍵のたびに一致を編集でずらして押し直す（EditorSearch と同じく打鍵の処理の
-  /// 中で）。打鍵→present は打鍵だけのときと同じ関門。スクロールバーの印は打鍵ごとに写し直さない（ずらして使い回す）。検索語を
-  /// 変えて印を写し直すコマの CPU は記録して示す。
   func testTypingWithManyMatches() throws {
     for (label, bytes) in [("200KB", 200_000), ("1MB", 1_000_000)] {
       let opened = try attach(Self.swiftSource(bytes: bytes))
@@ -198,8 +183,6 @@ extension FramePerfTests {
     }
   }
 
-  /// main の queue に仕事（5ms ずつ）を入れ続けた状態で、Orbe から始まる呼び出し（検索の次へ——選択を置いて中央に見せる）が
-  /// 周の終わりを待ち続けずに描かれる。呼び出し→そのコマを描き終えた時刻を記録して示す。
   func testCallsFromOrbeAreDrawnWhileMainIsBusy() throws {
     let opened = try attach(Self.swiftSource(bytes: 1_000_000))
     Self.decorate(opened)
@@ -245,14 +228,12 @@ extension FramePerfTests {
   }
 }
 
-/// 合成するマウスの出来事 1 つ（`at` は流し始めからの秒、点は並びの view の座標）。
 private struct MouseStep {
   let at: Double
   let type: NSEvent.EventType
   let point: CGPoint
 }
 
-/// 打鍵の間にずらし続ける一致の列（打鍵の closure が書き換える）。
 @MainActor
 private final class MatchBox {
   var ranges: [NSRange]

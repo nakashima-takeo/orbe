@@ -3,10 +3,6 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// スクロールバーのつまみと印の写像。正解は VS Code（f83f3fba）の `ScrollbarState` と `DecorationsOverviewRuler` の
-/// 描き方（`_renderOneLane`・キャレット）・`FindDecorations.set` の近似を、行高 18 で実行した値（VS Code は scrollTop を
-/// px に丸めるので、先頭行は 1px ぶんの差を許す）。壊れるとつまみが本文とずれ、印が別の行を指し、トラックのクリックが
-/// 押した所へ飛ばない。
 final class ScrollbarGeometryTests: XCTestCase {
   private let pixel: CGFloat = 1.0 / 18
 
@@ -42,7 +38,6 @@ final class ScrollbarGeometryTests: XCTestCase {
       ScrollbarGeometry(contentLines: 1, firstLine: 0, visibleLines: 20, height: 360).isNeeded)
   }
 
-  /// 横は pt の単位で同じ式——見えている幅・全体の幅・左の位置・トラックの長さ（VS Code の横の `ScrollbarState`）。
   func testHorizontalUsesTheSameMappingInPoints() {
     let bar = ScrollbarGeometry(visible: 500, total: 1500, position: 250, trackLength: 500)
     XCTAssertTrue(bar.isNeeded)
@@ -78,7 +73,6 @@ final class ScrollbarGeometryTests: XCTestCase {
     XCTAssertEqual(oneX.carets(at: [0, 13]).count, 2, "2 px 離れれば別")
   }
 
-  /// 行の区間（両端を含む）を、差し込みの無い面の表示の単位の縦の区間へ。
   private func units(_ rows: [ClosedRange<Int>]) -> [Range<CGFloat>] {
     rows.map { CGFloat($0.lowerBound)..<CGFloat($0.upperBound + 1) }
   }
@@ -92,7 +86,6 @@ final class ScrollbarGeometryTests: XCTestCase {
     XCTAssertEqual(OverviewRuler.lane(.center, width: 14, scale: 2).width, 9)
   }
 
-  /// 一致が多いとき、近い行（`max(2, ceil(3 / (高さ / 行数)))` 行以内）はまとめる。
   func testApproximationMergesNearbyRows() {
     XCTAssertEqual(
       OverviewRuler.approximate(

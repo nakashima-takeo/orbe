@@ -1,15 +1,6 @@
 import AppKit
 import OrbeEditorCore
 
-/// 差分の並び——本体に出す区画の列（先頭の絵の区画 0〜1 と、ファイルごとの区画）を持ち、エンジンの面の並び（`SurfaceStack`）
-/// へ置く。ファイルの区画は、見出し（→ `DiffHeaderZone`）と、差分 1 つ（`EditorDiff`）を中身に持つ。個別の差分は区画が 1 つの
-/// 並び（`single`）、一覧は先頭に絵の区画を置けてファイルの区画が続く並び（`files`）。
-///
-/// 差分 1 つを用意するのは、面の並びが知らせる近くの区画（見えている範囲を上下に 1 画面ぶん広げた範囲に掛かる区画）と、
-/// 範囲の外でも手放さない区画（キーの行き先の面を持つ区画・見せる頼みの宛先の区画）だけで、外れた区画は手放す。用意して
-/// いない区画は、見出しと見積もりの高さの空き。個別の唯一の区画は常に用意してある。差分 1 つを作るのは、作る側（セッション）が
-/// 渡す関数で、並びは出どころの種類を知らない。区画ごとの軽い状態（畳んだか・開いた未変更行）は並びが持ち、差分 1 つを手放しても
-/// 残る。見せ方（インラインか並列か）と左の面の幅は、並びの全部の区画で共通。
 @MainActor
 final class EditorDiffList {
   enum Shape {
@@ -17,93 +8,94 @@ final class EditorDiffList {
     case files
   }
 
-  /// 区画ごとの軽い状態——畳んだか、利用者が開いた未変更行（古い側の本文と組）。
-  struct SectionState {
+  struct FileEntry {
+    let key: EditorDiff.Key
+    let id: AnyHashable
+    let header: DiffHeaderZone
     var collapsed = false
-    var folding = EditorDiff.Folding()
+    var mark: Bool?
+
+    init(key: EditorDiff.Key, header: DiffHeaderZone) {
+      self.key = key
+      id = AnyHashable(key)
+      self.header = header
+    }
   }
 
-  /// 見せる頼み。
   enum RevealTarget {
     case line(DiffLine)
-    case thread(String, comment: String)
+    case thread(String, comment: String, highlight: Bool = false)
+  }
+
+  struct PendingReveal {
+    let key: EditorDiff.Key
+    let target: RevealTarget
+    let motion: ScrollMotion
   }
 
   let shape: Shape
-  let files: [EditorDiff.Key]
-  /// エンジンの面の並び（pane が view を本体に置く）。
+  private(set) var files: [EditorDiff.Key]
   let stack: any SurfaceStack
   let surfaces: EditorSurfaces
-  let lead: SurfaceZone?
+  let lead: (any EditorDiffLead)?
   let makeDiff: (EditorDiff.Key) throws -> EditorDiff
-  /// 新しい側の文書の、面を貸す文書の並びを引く口。
   let documentStack: (EditorDocument) -> DocumentStack
-  let index: [EditorDiff.Key: Int]
-  var states: [EditorDiff.Key: SectionState] = [:]
-  /// 用意している区画の差分 1 つ。
+  private(set) var index: [EditorDiff.Key: Int]
+  var entries: [FileEntry] = []
+  var foldings: [EditorDiff.Key: EditorDiff.Folding] = [:]
+  var commentWrites: [EditorDiff.Key: PrCommentWrites] = [:]
   var prepared: [EditorDiff.Key: EditorDiff] = [:]
-  var headers: [EditorDiff.Key: DiffHeaderZone] = [:]
   var notices: [EditorDiff.Key: DiffNoticeZone] = [:]
-  /// 見せている見せ方（見せていなければ nil）と、並び全体の配置。
   private(set) var presented: EditorDiff.Mode?
   private(set) var layout: StackLayout
-  /// 見せる頼みの宛先の区画。
   var revealing: EditorDiff.Key?
-  /// 最後にキーの行き先だった区画と、その面が並列の左の面だったか。
-  private(set) var keySection: EditorDiff.Key?
+  var pendingReveal: PendingReveal?
+  var keySection: EditorDiff.Key?
   var keyIsLeft = false
-  /// キーの行き先を最後に寄せた、主の入力欄の部品（→ `settleKey`）。
   weak var keyComposer: PrCommentComposer?
-  /// 面が見えている間（pane が見ている間）。
   var watching = false
-  /// 差分 1 つを作れなかった区画（作り直さない）。
   var failed: Set<EditorDiff.Key> = []
-  /// 遅れて用意する区画の用意を、main の runloop の次の 1 周に予約済み。
   var preparingScheduled = false
-  /// 初めて見せたときの、色付けを待つ時間の期限と、そのとき見えていた区画（一覧だけ）。
   var firstShow: (deadline: DispatchTime, keys: Set<EditorDiff.Key>)?
-  /// まとめた操作の入れ子の深さと、区画を置き直す仕事が保留中か（→ `perform`）。
   var batching = 0
   var needsCommit = false
-  /// 用意している区画のほかに、次に置き直す区画（手放した・畳んだ・開いた区画）。
   var unsettled: Set<EditorDiff.Key> = []
-  /// 面を借りている文書の並び（返すまで持つ。→ `commitSections`）。
+  var pendingDetach: [EditorDiff] = []
   var lenders: [ObjectIdentifier: DocumentStack] = [:]
-  /// 見出しの値の元の観測の世代（最後に結んだ観測の変化だけを受ける）。
+  var handingOver: Set<ObjectIdentifier> = []
   var headerTracking = 0
-  /// 値を導いた見出しの区画（近くの区画から外れたら忘れる）。
   var derivedHeaders: Set<EditorDiff.Key> = []
+  let usesActionGutter: Bool
+  var lineSelection: DiffLineSelection?
+  var selectionScroll: CGFloat?
+  var progressCache: [EditorDiff.Key: DiffStageProgress] = [:]
+  weak var guardedHeader: DiffHeaderZone?
 
-  /// 載っている面を載せる側（右クリックのメニュー・ファイルを落とす・URL・Esc を受ける pane）。
-  weak var surfaceHost: (any TextSurfaceHost)?
-  /// ファイルの見出しの値の元（左の列の一覧の持ち主が持つ事実と行数。pane が置く）。区画の差分 1 つを用意していなければ、
-  /// 差分は nil。
-  var headerFacts:
-    ((EditorDiff.Key, EditorDiff?) -> (header: DiffFileHeader, lineCounts: GitLineCounts?)?)?
-  /// 区画の中身・面・キーの行き先が変わった（pane が本体で編集する文書を結び直し、配置を頼む）。
+  weak var surfaceHost: (any TextSurfaceHost)? {
+    didSet { stack.host = surfaceHost }
+  }
+  var headerFacts: ((EditorDiff.Key, EditorDiff?, Shape) -> DiffHeaderFacts?)?
   var onChange: (() -> Void)?
-  /// 版の本文の面の焦点が変わった。
   var onFocusChange: (() -> Void)?
-  /// 区画の差分 1 つのコメントの層が確認を頼んだ。
   var onConfirm: ((EditorConfirmContent, @escaping () -> Void) -> Void)?
-  /// 見出しの「確認済みにする」「ファイルを開く」が押された。
   var onHeaderPress: ((EditorDiff.Key, DiffHeaderControl) -> Void)?
-  /// 境が引かれた（ポインタの位置から出した左の面の幅）・ダブルクリックされた。
+  var onHeaderMenu: ((EditorDiff.Key) -> NSMenu?)?
+  var onCommentMenu: ((PrCommentMenuTarget) -> NSMenu?)?
+  var onStageAction: ((EditorDiff.Key, DiffStageAction) -> Void)?
+  var onLineSelectionChange: ((LineSelectionChange) -> Void)?
   var onDividerDrag: ((CGFloat) -> Void)?
   var onDividerReset: (() -> Void)?
-  /// 区画の差分 1 つを手放した（セッションが、新しい側の文書を持ち主が無くなれば閉じる）。
   var onRelease: ((EditorDiff) -> Void)?
 
-  /// 区画 `files`（重ならない）と先頭の絵の区画 `lead` の並び。個別（`files` が 1 つ）は、唯一の区画の差分 1 つをここで作り、
-  /// 作れなければ失敗する。面の並びを作れなければ `EditorSurfaceError.noMetalDevice` で失敗する。新しい側の文書の面は、
-  /// `documentStack` が引く文書の並びから借りる。
   init(
-    shape: Shape, lead: SurfaceZone? = nil, files: [EditorDiff.Key], surfaces: EditorSurfaces,
+    shape: Shape, lead: (any EditorDiffLead)? = nil, files: [EditorDiff.Key],
+    usesActionGutter: Bool? = nil, surfaces: EditorSurfaces,
     documentStack: @escaping (EditorDocument) -> DocumentStack,
     makeDiff: @escaping (EditorDiff.Key) throws -> EditorDiff
   ) throws {
     precondition(shape == .files || files.count == 1, "個別の差分の並びは区画が 1 つ")
     guard let stack = surfaces.makeStack(.thumbs) else { throw EditorSurfaceError.noMetalDevice }
+    let usesGutter = usesActionGutter ?? (files.first?.kind.usesStageGutter ?? false)
     self.shape = shape
     self.lead = shape == .files ? lead : nil
     self.files = files
@@ -111,15 +103,13 @@ final class EditorDiffList {
     self.surfaces = surfaces
     self.makeDiff = makeDiff
     self.documentStack = documentStack
-    index = Dictionary(uniqueKeysWithValues: files.enumerated().map { ($1, $0) })
-    layout = StackLayout(
-      divider: StackLayout.Divider(
-        width: Theme.Stroke.hairline, color: EditorStyle.hairline(Theme.Opacity.editorDiffDivider),
-        hitWidth: Theme.Layout.editorDiffDividerHandle,
-        highlight: StackLayout.DividerHighlight(
-          color: Theme.Color.accentPrimary, width: Theme.Layout.editorResizeHighlight)))
+    self.usesActionGutter = usesGutter
+    index = Self.positions(of: files)
+    layout = StackLayout(divider: Self.makeDivider(usesActionGutter: usesGutter))
     stack.delegate = self
-    for key in files { headers[key] = makeHeader(key) }
+    self.lead?.redraw = { [weak self] in self?.redrawLead() }
+    entries.reserveCapacity(files.count)
+    for key in files { entries.append(FileEntry(key: key, header: makeHeader(key))) }
     stack.setSections(sections(), layout: layout)
     if shape == .single, let key = files.first {
       attach(try makeDiff(key), key)
@@ -127,39 +117,26 @@ final class EditorDiffList {
     commitSections()
   }
 
-  // MARK: - 区画の差分 1 つ
-
-  /// 個別の差分の唯一の区画の差分 1 つ（一覧なら nil）。
   var single: EditorDiff? {
     shape == .single ? files.first.flatMap { prepared[$0] } : nil
   }
 
-  /// 用意している区画 `key` の差分 1 つ。
   func diff(of key: EditorDiff.Key) -> EditorDiff? { prepared[key] }
 
-  /// 新しい側に文書 `document` を使っている、用意している区画の差分 1 つ。
   func diff(using document: EditorDocument) -> EditorDiff? {
     prepared.values.first { $0.document === document }
   }
 
-  /// キーの行き先の区画の差分 1 つ（個別なら唯一の区画の差分 1 つ）。
   var keyDiff: EditorDiff? { single ?? keySection.flatMap { prepared[$0] } }
 
-  /// 本体で編集している文書——キーの行き先の区画の新しい側の文書（行き先が並びに無ければ、最後に行き先だった区画のもの）。
   var editedDocument: EditorDocument? { keyDiff?.document }
 
-  /// 用意している区画の新しい側の文書。
   var documents: [EditorDocument] { prepared.values.compactMap(\.document) }
 
-  /// 区画 `key` を畳んでいるか。
-  func isCollapsed(_ key: EditorDiff.Key) -> Bool { states[key]?.collapsed ?? false }
-
-  // MARK: - 見せる
-
-  /// 見せ方 `mode` と左右の面の幅 `widths` で見せる——用意している差分 1 つを見せ、近くの区画を用意し直す。
   func present(_ mode: EditorDiff.Mode, widths: DiffSideSplit.Widths) {
     perform {
       if presented != mode { keyComposer = nil }
+      if mode == .inline { joinSelectedPairs() }
       presented = mode
       (layout.leftWidth, layout.rightWidth) = (widths.left, widths.right)
       for diff in prepared.values { diff.present(mode) }
@@ -167,23 +144,47 @@ final class EditorDiffList {
     }
   }
 
-  /// 左右の面の幅を `widths` にする（見せ方は変えない）。
   func setWidths(_ widths: DiffSideSplit.Widths) {
     guard widths.left != layout.leftWidth || widths.right != layout.rightWidth else { return }
     perform { (layout.leftWidth, layout.rightWidth) = (widths.left, widths.right) }
   }
 
-  /// 見せるのをやめる——全部の区画の中身を空きにして面を並びから外し（借りた文書の面は文書の並びへ返す。位置と区画の
-  /// 高さは面の並びに残る）、用意している差分 1 つを見せるのをやめさせる。
   func dismiss() {
     guard presented != nil else { return }
-    perform { presented = nil }
+    guardedHeader?.cancelDiscardGuard()
+    guardedHeader = nil
+    let hadSelection = lineSelection != nil
+    lineSelection = nil
+    revertSelectionScroll()
+    perform {
+      presented = nil
+      if hadSelection { update() }
+    }
     for diff in prepared.values { diff.dismiss() }
+    if hadSelection {
+      onLineSelectionChange?(.cleared(compensateScroll: false))
+    }
   }
 
-  /// 手放す——見せるのをやめ、用意している差分 1 つを全部手放し、面の並びを閉じる。
   func close() {
+    onChange = nil
+    onFocusChange = nil
+    onConfirm = nil
+    onHeaderPress = nil
+    onHeaderMenu = nil
+    onCommentMenu = nil
+    onStageAction = nil
+    onLineSelectionChange = nil
+    onDividerDrag = nil
+    onDividerReset = nil
+    headerFacts = nil
+    lineSelection = nil
+    progressCache = [:]
+    for writes in commentWrites.values { writes.onBand = nil }
+    commentWrites = [:]
+    endReveal()
     dismiss()
+    drainPendingDetach()
     setWatching(false)
     let released = Array(prepared.values)
     prepared = [:]
@@ -191,21 +192,23 @@ final class EditorDiffList {
     stack.close()
   }
 
-  /// 本体に出ていて面が見えている間の始まりと終わり（pane が対で呼ぶ）。用意している差分 1 つへ配る。
   func setWatching(_ on: Bool) {
     guard watching != on else { return }
     watching = on
+    if !on {
+      guardedHeader?.cancelDiscardGuard()
+      guardedHeader = nil
+    }
+    lead?.setWatching(on)
     for diff in prepared.values {
       if on { diff.beginWatching() } else { diff.endWatching() }
     }
   }
 
-  /// 積んだ作り直しを、見せていれば今行う。
   func settle() {
     for diff in prepared.values { diff.settle() }
   }
 
-  /// 区画の新しい側の文書を、同じ実体の文書 `winners` に付け替える（cd で連が畳まれた）。
   func replaceDocuments(with winners: [URL: EditorDocument]) {
     for diff in prepared.values {
       guard let document = diff.document, let winner = winners[document.url], winner !== document
@@ -214,27 +217,79 @@ final class EditorDiffList {
     }
   }
 
-  /// 区画 `key` の差分 1 つを手放して作り直す（新しい側の文書を捨てたとき）。個別で作り直せなければ false。
-  func remake(_ key: EditorDiff.Key) -> Bool {
-    guard let diff = prepared[key] else { return true }
-    perform {
-      prepared[key] = nil
-      unsettled.insert(key)
+  func setFiles(_ next: [EditorDiff.Key]) {
+    guard shape == .files, next != files else { return }
+    var clearedSelection = false
+    surfaces.transact {
+      perform {
+        var nextEntries: [FileEntry] = []
+        nextEntries.reserveCapacity(next.count)
+        var kept = [Bool](repeating: false, count: entries.count)
+        var cursor = 0
+        for key in next {
+          if let previous = position(of: key, from: &cursor) {
+            kept[previous] = true
+            nextEntries.append(entries[previous])
+          } else {
+            nextEntries.append(FileEntry(key: key, header: makeHeader(key)))
+          }
+        }
+        for position in entries.indices where !kept[position] {
+          if release(entries[position]) { clearedSelection = true }
+        }
+        files = next
+        entries = nextEntries
+        index = Self.positions(of: next)
+        stack.setSections(sections(), layout: layout)
+        update()
+      }
+      if clearedSelection {
+        onLineSelectionChange?(.cleared(compensateScroll: true))
+      }
     }
-    detach(diff)
-    guard shape == .single else {
-      perform { update() }
-      return true
+  }
+
+  private func position(of key: EditorDiff.Key, from cursor: inout Int) -> Int? {
+    if cursor < entries.count, entries[cursor].key == key {
+      cursor += 1
+      return cursor - 1
     }
-    guard let next = try? makeDiff(key) else { return false }
-    perform { attach(next, key) }
+    guard let found = index[key] else { return nil }
+    cursor = found + 1
+    return found
+  }
+
+  private func release(_ entry: FileEntry) -> Bool {
+    let key = entry.key
+    if let diff = prepared.removeValue(forKey: key) { pendingDetach.append(diff) }
+    entry.header.forget()
+    notices[key] = nil
+    foldings[key] = nil
+    commentWrites.removeValue(forKey: key)?.onBand = nil
+    progressCache[key] = nil
+    failed.remove(key)
+    unsettled.remove(key)
+    derivedHeaders.remove(key)
+    if revealing == key { revealing = nil }
+    if keySection == key { keySection = nil }
+    guard lineSelection?.key == key else { return false }
+    lineSelection = nil
     return true
   }
 
-  /// 初めて画面に出す前に、上限の時間まで色付けを待つ（pane が、面の並びの枠を置いた後に呼ぶ）。個別は区画の差分 1 つに任せる
-  /// （差分ごとに 1 回）。一覧は、初めて見せるときに見えている区画の差分 1 つをその場で用意し、それらだけを並び全体で 1 つの
-  /// 期限まで待ち、後から用意した区画は待たない。面の並びが大きさを持つまで（見えている区画が無い間）は、初めて見せたことに
-  /// しない。
+  private static func positions(of files: [EditorDiff.Key]) -> [EditorDiff.Key: Int] {
+    var positions: [EditorDiff.Key: Int] = [:]
+    positions.reserveCapacity(files.count)
+    for (position, key) in files.enumerated() {
+      precondition(positions.updateValue(position, forKey: key) == nil, "ファイルの列は重ならない")
+    }
+    return positions
+  }
+
+  func redrawLead() {
+    if let lead { stack.redrawZone(lead) }
+  }
+
   func prepareToShow() {
     guard presented != nil else { return }
     if let single {
@@ -242,151 +297,11 @@ final class EditorDiffList {
       return
     }
     if firstShow == nil {
-      guard !stack.visibleSections.isEmpty else { return }
+      guard stack.visibleSections.contains(where: { $0.base is EditorDiff.Key }) else { return }
       let shown = prepareVisibleSections()
       firstShow = (.now() + EditorDocument.firstColorsWait, shown)
     }
     guard let firstShow else { return }
     for key in firstShow.keys { prepared[key]?.prepareToShow(until: firstShow.deadline) }
-  }
-
-  // MARK: - 畳む・見せる
-
-  /// 区画 `key` を畳む・開く（畳んだ区画は見出しだけ）。
-  func setCollapsed(_ collapsed: Bool, of key: EditorDiff.Key) {
-    guard shape == .files, index[key] != nil, isCollapsed(key) != collapsed else { return }
-    perform {
-      states[key, default: SectionState()].collapsed = collapsed
-      unsettled.insert(key)
-      if collapsed, revealing == key { revealing = nil }
-      update()
-    }
-    refreshHeader(key)
-  }
-
-  /// 区画 `key` の行またはスレッドを見せる——畳みを解き、区画を範囲の外でも用意し、区画の頭を上端へ送り、その差分 1 つが行の
-  /// 並びを面へ載せた後に、行またはスレッドを見える位置へ送る。頼みは 1 つだけ覚え、利用者が操作したら捨てる。
-  func reveal(_ target: RevealTarget, in key: EditorDiff.Key) {
-    guard index[key] != nil else { return }
-    let wasCollapsed = isCollapsed(key)
-    perform {
-      if wasCollapsed {
-        states[key, default: SectionState()].collapsed = false
-        unsettled.insert(key)
-      }
-      revealing = key
-      if presented != nil, prepared[key] == nil { prepare(key) }
-      if shape == .files { stack.scroll(toSection: AnyHashable(key)) }
-    }
-    if wasCollapsed { refreshHeader(key) }
-    guard let diff = prepared[key] else { return }
-    switch target {
-    case .line(let line): diff.requestReveal(line)
-    case .thread(let thread, let comment):
-      diff.comments?.requestReveal(thread: thread, comment: comment)
-    }
-  }
-
-  /// 見せる頼みを捨てる（面が隠れた）。
-  func endReveal() {
-    revealing = nil
-    for diff in prepared.values {
-      diff.lineReveal = nil
-      diff.comments?.endReveal()
-    }
-  }
-
-  // MARK: - 見出し
-
-  private func makeHeader(_ key: EditorDiff.Key) -> DiffHeaderZone {
-    let zone = DiffHeaderZone { [weak self] in self?.deriveHeader(key) }
-    zone.redraw = { [weak self] zone in self?.stack.redrawZone(zone) }
-    zone.onPress = { [weak self] control in self?.headerDidPress(key, control) }
-    return zone
-  }
-
-  /// 区画 `key` の見出しの値を、絵を問われて導く。
-  private func deriveHeader(_ key: EditorDiff.Key) -> DiffHeaderValue? {
-    let value = headerValue(key)
-    if value != nil { derivedHeaders.insert(key) }
-    return value
-  }
-
-  /// 区画 `key` の見出しの値（値の元が無ければ nil）。
-  func headerValue(_ key: EditorDiff.Key) -> DiffHeaderValue? {
-    guard let facts = headerFacts?(key, prepared[key]) ?? nil else { return nil }
-    return DiffHeaderValue(
-      header: facts.header, lineCounts: facts.lineCounts, isPullRequest: key.kind.isPullRequest,
-      collapsed: shape == .files ? isCollapsed(key) : nil,
-      rulesTop: shape == .files && index[key] != 0, language: surfaces.language())
-  }
-
-  private func headerDidPress(_ key: EditorDiff.Key, _ control: DiffHeaderControl) {
-    switch control {
-    case .toggle: setCollapsed(!isCollapsed(key), of: key)
-    case .check, .viewed, .openFile: onHeaderPress?(key, control)
-    }
-  }
-
-  /// 近くの区画と、値を導いた区画の見出しの値を導き直し、値が変わった見出しだけ描き直させる。値の元（ソース管理パネルの
-  /// 状態・PR ごとの状態）の観測が変わったら、runloop の次の 1 周に導き直す。値の元が無い間（本体に出ていない）は導かない。
-  func refreshHeaders() {
-    guard headerFacts != nil else { return }
-    headerTracking += 1
-    let generation = headerTracking
-    let nearby = stack.nearbySections.compactMap { $0.base as? EditorDiff.Key }
-    withObservationTracking {
-      for key in derivedHeaders.union(nearby) { refreshHeader(key) }
-    } onChange: { [weak self] in
-      DispatchQueue.main.async {
-        guard let self, self.headerTracking == generation else { return }
-        self.refreshHeaders()
-      }
-    }
-  }
-
-  private func refreshHeader(_ key: EditorDiff.Key) {
-    guard let zone = headers[key] else { return }
-    zone.update(headerValue(key))
-    if zone.value != nil { derivedHeaders.insert(key) }
-  }
-}
-
-extension EditorDiffList: SurfaceStackDelegate {
-  /// 見えている区画か近くの区画が変わった——用意する区画を合わせ、近くの区画の外の見出しの値を忘れる（描き直すときに導く）。
-  func stackDidChangeSections(_ stack: any SurfaceStack) {
-    let nearby = Set(stack.nearbySections.compactMap { $0.base as? EditorDiff.Key })
-    for key in derivedHeaders.subtracting(nearby) { headers[key]?.forget() }
-    derivedHeaders.formIntersection(nearby)
-    perform { update() }
-    refreshHeaders()
-  }
-
-  /// キーの行き先の面が変わった——その面の区画と、並列の左の面かを覚える。
-  func stackDidChangeKeySurface(_ stack: any SurfaceStack) {
-    guard let surface = stack.keySurface else { return }
-    for (key, diff) in prepared {
-      if diff.newSurface === surface || diff.oldSurface === surface {
-        keySection = key
-        keyIsLeft = diff.oldSurface === surface
-        if diff.document != nil || shape == .files { onChange?() }
-        return
-      }
-    }
-  }
-
-  /// 利用者が並びを操作した——見せる頼みを捨てる（読んでいる最中・返信を打っている最中に、後から置かれたスレッドへ画面を
-  /// 動かさない）。
-  func stackDidReceiveUserInput(_ stack: any SurfaceStack) {
-    revealing = nil
-    for diff in prepared.values { diff.userDidInput() }
-  }
-
-  func stack(_ stack: any SurfaceStack, didDragDividerToLeft left: CGFloat) {
-    onDividerDrag?(left)
-  }
-
-  func stackDidDoubleClickDivider(_ stack: any SurfaceStack) {
-    onDividerReset?()
   }
 }

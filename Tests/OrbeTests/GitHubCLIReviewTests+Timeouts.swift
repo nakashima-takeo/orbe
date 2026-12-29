@@ -3,10 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// レビューのやりとりの gh の呼び出しの時間上限。
 extension GitHubCLIReviewTests {
-  /// 書き込みは読みより長く待つ。上限を越えた書き込みは時間切れの失敗。上限の長さは、本番の定数を書き写さず、眠った待ち手の期限から
-  /// 読む（眠ってから時刻は進めていないので、期限 − いま が上限）。
   func testWritesWaitLongerThanReads() throws {
     let clock = ManualClock()
     let cli = GitHubCLI(clock: clock.waits)

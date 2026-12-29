@@ -1,0 +1,166 @@
+import Foundation
+
+extension WindowController {
+  @discardableResult
+  func launchHarnessTab(
+    workspaceIndex: Int,
+    cwd: String?,
+    firstInput: String?,
+    selects: Bool = true
+  ) -> OpenedTab? {
+    let conversationId = UUID()
+    guard !isTerminatingHarness, workspaces.indices.contains(workspaceIndex),
+      !store.containsHarnessConversation(conversationId)
+    else { return nil }
+    let ws = workspaces[workspaceIndex]
+    let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
+    let (draft, inspection) = makeInitialDraft(for: ws)
+    let tab = WorkspaceTab(
+      harnessConversationId: conversationId,
+      cwd: initialCwd,
+      group: group(for: initialCwd, in: ws),
+      translucency: chromeTranslucency,
+      binding: .fresh(draft: draft, environment: inspection.environment)
+    )
+    _ = wire(tab, in: ws)
+    let opened = place(
+      tab, workspaceIndex: workspaceIndex, selection: selects ? .tab : .unselected)
+    let normalizedInput = firstInput.flatMap {
+      $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
+    }
+    if let normalizedInput, let body = tab.harnessBody {
+      MainActor.assumeIsolated {
+        startFreshHarnessConnect(
+          body: body, tab: tab, workspace: ws, pendingFirstInput: .composer(normalizedInput),
+          preinspected: inspection)
+      }
+    }
+    return opened
+  }
+
+  func makeInitialDraft(
+    for workspace: Workspace?
+  ) -> (HarnessDraftConfig, HarnessWorkspaceInspection) {
+    let inspection = inspectHarnessWorkspace(workspace)
+    return (inspection.makeInitialDraft(), inspection)
+  }
+
+  func inspectHarnessWorkspace(
+    _ workspace: Workspace?,
+    path: String? = nil
+  ) -> HarnessWorkspaceInspection {
+    let settings = settingsStore.effective(override: workspace?.settingsOverride)
+    return MainActor.assumeIsolated {
+      .make(
+        settings: settings, runtime: harnessRuntime,
+        adapterStatuses: harnessRuntime.inspectAdapters(settings: settings, path: path))
+    }
+  }
+
+  @MainActor
+  func submitFreshFirstInput(_ input: HarnessHumanInput, for tab: WorkspaceTab) -> Bool {
+    guard !isTerminatingHarness, let body = tab.harnessBody, !body.isClosed,
+      !body.isConnecting, case .fresh = body.binding,
+      let wsIndex = store.workspaceIndex(of: tab)
+    else { return false }
+    startFreshHarnessConnect(
+      body: body, tab: tab, workspace: workspaces[wsIndex], pendingFirstInput: input)
+    return body.isConnecting
+  }
+
+  @MainActor
+  func startFreshHarnessConnect(
+    body: HarnessTabBody,
+    tab: WorkspaceTab?,
+    workspace: Workspace,
+    overrideDraft: HarnessDraftConfig? = nil,
+    pendingFirstInput: HarnessHumanInput? = nil,
+    preinspected: HarnessWorkspaceInspection? = nil
+  ) {
+    guard !body.isClosed, !harnessHubRegistry.isTerminating,
+      var draft = overrideDraft ?? body.draftConfig
+    else { return }
+    let inspection = preinspected ?? inspectHarnessWorkspace(workspace)
+    let environment = inspection.environment
+    draft.fillUnresolvedKind(from: inspection.makeInitialDraft())
+    draft.fixSelection()
+    draft.applyImplicitApprovalPolicy(inspection.approvalPolicy)
+    let target: HarnessConnectTarget
+    switch inspection.resolveRootLaunch(for: draft) {
+    case .launch(let kind, let model, _, _):
+      target = HarnessConnectTarget(kind: kind, model: model)
+    case .adapterError(let error):
+      body.failFreshConnectImmediately(
+        draft: draft, environment: environment, failure: .from(error),
+        pendingFirstInput: pendingFirstInput)
+      return
+    case .allCandidatesUnavailable(let resolution):
+      body.failFreshConnectImmediately(
+        draft: draft, environment: environment,
+        failure: .allFallbackCandidatesUnavailable(resolution),
+        pendingFirstInput: pendingFirstInput)
+      return
+    }
+    startHarnessConnect(
+      mode: .fresh(draft: draft, target: target, environment: environment),
+      body: body, tab: tab, workspace: workspace, pendingFirstInput: pendingFirstInput)
+    if let tab, body.isConnecting, store.isHomeTab(tab) { advanceHomeTab() }
+  }
+
+  @MainActor
+  func cancelFreshHarnessConnect(for tab: WorkspaceTab) {
+    guard let body = tab.harnessBody, !body.isClosed, case .fresh = body.binding,
+      body.isConnecting
+    else { return }
+    let inspection = inspectHarnessWorkspace(store.workspaceIndex(of: tab).map { workspaces[$0] })
+    harnessHubRegistry.beginShutdown(conversationId: body.conversationId.uuidString)
+    body.cancelFreshConnect(refreshedBy: inspection)
+  }
+
+  @MainActor
+  func startHarnessResumeIfNeeded(
+    saved: HarnessSavedConversation,
+    body: HarnessTabBody,
+    tab: WorkspaceTab?,
+    workspace: Workspace?
+  ) {
+    if isUsedByJobRun(body.conversationId) {
+      body.awaitJob(saved)
+      return
+    }
+    startHarnessConnect(
+      mode: .resume(saved: saved, customConnector: harnessResumeConnector),
+      body: body, tab: tab, workspace: workspace)
+  }
+
+  @MainActor
+  func retryHarnessConnect(for tab: WorkspaceTab) {
+    guard tab.activated, let body = tab.harnessBody, !body.isClosed, !isTerminatingHarness,
+      !body.isConnecting, let index = store.workspaceIndex(of: tab)
+    else { return }
+    let workspace = workspaces[index]
+    switch body.binding {
+    case .fresh(_, _, .some):
+      body.hostView.streamModel?.retryFreshInput()
+    case .saved(let saved, _):
+      startHarnessResumeIfNeeded(saved: saved, body: body, tab: tab, workspace: workspace)
+    case .failed:
+      loadAndBindConversation(body: body, tab: tab, workspace: workspace)
+    case .fresh(_, _, .none), .dormant, .awaitingJob, .live, .unavailable:
+      break
+    }
+  }
+
+  @MainActor
+  func makeHarnessAdapterLauncher(for workspace: Workspace) -> HarnessAdapterLauncher {
+    harnessRuntime.makeAdapterLauncher { [weak self, weak workspace] in
+      guard let self else { return EffectiveSettings(SettingsLayer()) }
+      return self.settingsStore.effective(override: workspace?.settingsOverride)
+    }
+  }
+
+  func harnessTabSettings(for tab: WorkspaceTab) -> EffectiveSettings {
+    let override = store.workspaceIndex(of: tab).flatMap { workspaces[$0].settingsOverride }
+    return settingsStore.effective(override: override)
+  }
+}

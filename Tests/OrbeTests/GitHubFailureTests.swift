@@ -2,10 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// gh の失敗の分類（`GitHubFailure`）。
-///
-/// 壊れると何が起きるか: 未ログイン・レート制限・ネット不通が「それ以外」に分類されて、定型の案内メッセージの代わりに gh の英語の
-/// メッセージがそのまま出る。逆に、ほかの失敗が未ログインなどに誤分類されると、直し方の違う案内が出る。メッセージの字面は gh 2.104.0 で確かめたもの。
 final class GitHubFailureTests: OrbeTestCase {
   private func classify(_ status: Int32 = 1, stderr: String, stdout: String = "")
     -> GitHubFailure
@@ -54,7 +50,6 @@ final class GitHubFailureTests: OrbeTestCase {
       .unreachable, "接続の失敗")
   }
 
-  /// それ以外は gh のエラーメッセージの要点（`gh:` などで始まる行）を持つ。要点の行が無ければ最後の行、何も無ければ空。
   func testOtherFailuresKeepTheGist() {
     XCTAssertEqual(
       classify(stderr: "gh: Could not resolve to a PullRequest with the number of 9.\n"),

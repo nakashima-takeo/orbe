@@ -1,15 +1,11 @@
 import SwiftUI
 
-/// upstream との差を示す細い矢印（↑ / ↓）。**文字として置く**——寸法は並ぶ字のサイズ `em` から導き
-/// （枠 0.46em × 0.74em・線幅 0.10em・丸キャップ丸結合）、色は前景色に従う。
-/// `HStack(alignment: .firstTextBaseline)` に並べると、枠の下辺が字のベースラインに揃う。
 struct SyncArrowView: View {
   enum Direction {
     case up, down
   }
 
   let direction: Direction
-  /// 並ぶ字のサイズ。
   let em: CGFloat
 
   var body: some View {
@@ -18,7 +14,6 @@ struct SyncArrowView: View {
       .frame(width: em * 0.46, height: em * 0.74)
   }
 
-  /// viewBox 4.6 × 7.4 の 3 本の線（軸 1 本＋矢先 2 本）を `em` へスケールする。
   private var path: Path {
     var p = Path()
     switch direction {
@@ -39,7 +34,6 @@ struct SyncArrowView: View {
   }
 }
 
-/// 矢印と件数の組（`↓12`）。矢印の後ろに 0.3em を空ける。
 struct SyncCountLabel: View {
   let direction: SyncArrowView.Direction
   let count: Int
@@ -53,7 +47,6 @@ struct SyncCountLabel: View {
   }
 }
 
-/// ローカルブランチの行の同期ピル（`↑N` と `↓N` は別ピル・0 の側は立てない・順序 ↑ → ↓）。
 struct WorktreePaletteSyncPills: View {
   let sync: WorktreeBranchSync
 
@@ -64,7 +57,6 @@ struct WorktreePaletteSyncPills: View {
     }
   }
 
-  /// 遅れ（↓）は最新化を待つ印なので待ちの色、先行（↑）は中立。
   private func pill(_ direction: SyncArrowView.Direction, _ count: Int) -> some View {
     let behind = direction == .down
     return SyncCountLabel(

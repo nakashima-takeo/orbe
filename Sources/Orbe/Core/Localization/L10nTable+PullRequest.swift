@@ -1,6 +1,5 @@
 import Foundation
 
-/// エディター面の PR のパネルと PR の diff の文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
   static let pullRequestTable: [L10nKey: (ja: String, en: String)] = [
     .editorDiffNowherePullRequest: ("PR のどちらの側にもありません", "Not in either side of the PR"),
@@ -26,10 +25,14 @@ extension L10n {
     .editorPrViewedCount: ("%lld/%lld 確認済み", "%lld/%lld viewed"),
     .editorPrMarkViewed: ("確認済みにする", "Mark as viewed"),
     .editorPrUnmarkViewed: ("確認済みを外す", "Unmark as viewed"),
+    .editorPrOpenFile: ("開く", "Open"),
+    .editorPrHeaderUnresolved: ("未解決 %lld", "%lld unresolved"),
     .editorPrListView: ("リスト表示", "View as List"),
     .editorPrUnviewedOnly: ("未確認のファイルだけを表示", "Show Only Unviewed Files"),
     .editorPrCommentedOnly: ("コメントのあるファイルだけを表示", "Show Only Files with Comments"),
     .editorPrOverview: ("概要", "Overview"),
+    .editorPrOverviewAllChanges: ("概要（すべての変更）", "Overview (All Changes)"),
+    .editorPrBackToOverview: ("PR の概要へ戻る", "Back to PR Overview"),
     .editorPrOpenState: ("オープン", "Open"),
     .editorPrDraftState: ("下書き", "Draft"),
     .editorPrCommitTotal: ("コミット %lld", "%lld commits"),

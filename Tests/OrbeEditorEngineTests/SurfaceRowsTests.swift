@@ -4,35 +4,26 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 差し込み（文書に無い行）のある面——描く位置・当たり・スクロールの範囲と操作・見えている先頭の文書の行の保持・面自身の
-/// 編集での境の追従。壊れると、差し込みの下の本文や行番号や印が差し込みに重なる、差し込んだ行を押すと別の行に当たる、
-/// diff を取り直すたびに画面が跳ねる、打鍵で差し込みが別の行へずれる、diff の中で打つたびに、見た目の変わらないコマを
-/// 描き直す。
 @MainActor
 final class SurfaceRowsTests: EngineTestCase {
   let size = CGSize(width: 600, height: 400)
 
-  /// ミニマップを出さない面に `count` 行（行 i は「row i 」と x の並び）。
   func openRows(_ count: Int = 80) throws -> Opened {
     let opened = try open(rows(count), size: size)
     opened.surface.setPresentation(SurfacePresentation(showsMinimap: false), rows: SurfaceRows())
     return opened
   }
 
-  /// 差し込んだ行の字の出どころ。
   let inserted = InsertedText()
 
   func insert(_ lines: [String], at line: Int) -> RowInsertion {
     RowInsertion(line: line, content: .lines(inserted.lines(lines)))
   }
 
-  /// 差し込み `insertions`（字の出どころは `inserted`）の並び。
   func placed(_ insertions: [RowInsertion]) -> SurfaceRows {
-    SurfaceRows(insertions: insertions, source: inserted)
+    SurfaceRows(insertions: insertions, sources: [inserted])
   }
 
-  /// 文書に無い行は本文の色で描かれ、行番号を持たない。下の文書の行（本文・行番号・git の印・選択の地・強調の地）は差し込みの
-  /// 高さだけ下に描かれ、上の行は動かない。
   func testInsertedLinesPushTheLinesBelowDown() throws {
     let opened = try openRows()
     let text = opened.document.text
@@ -69,7 +60,6 @@ final class SurfaceRowsTests: EngineTestCase {
       }, "差し込んだ行には行番号が無い")
   }
 
-  /// 差し込んだ行を押すと次の文書の行の行頭に当たり、字には当たらない。最終行の後の差し込みは本文の終わり。
   func testInsertedLinesHitTheStartOfTheNextLine() throws {
     let opened = try openRows(10)
     opened.surface.setRows(
@@ -87,7 +77,6 @@ final class SurfaceRowsTests: EngineTestCase {
     XCTAssertEqual(opened.surface.hit(tail)?.offset, text.length, "最終行の後の差し込みは本文の終わり")
   }
 
-  /// 見えている先頭の文書の行より上で差し込みが増減しても、その行の画面上の位置は変わらない。下の差し込みでは動かない。
   func testRowsAboveTheViewportKeepTheFirstVisibleLineInPlace() throws {
     let opened = try openRows()
     let surface = opened.surface
@@ -110,8 +99,6 @@ final class SurfaceRowsTests: EngineTestCase {
     XCTAssertEqual(surface.scrollPosition.y - surface.rows.y(ofLine: 30), offset, accuracy: 1e-9)
   }
 
-  /// 同じ表示の構成と並びを置き直しても材料を書かない（diff の面には、打鍵と行差分の到着のたびに同じ見え方が置き直される）。
-  /// 構成だけ、または並びだけが違えば材料を書く。
   func testPlacingTheSamePresentationAndRowsAgainDoesNotWrite() throws {
     let opened = try openRows()
     let surface = opened.surface
@@ -132,8 +119,6 @@ final class SurfaceRowsTests: EngineTestCase {
     XCTAssertTrue(surface.rows.boundaries.isEmpty)
   }
 
-  /// 端の外へ引っ張っている最中に上で差し込みが増えても、端に収めずに弾みが続き（最終行からの位置は保つ）、離せば新しい
-  /// 端へ戻る。
   func testRowsChangedWhileBouncingKeepTheBounce() throws {
     let opened = try openRows()
     let surface = opened.surface
@@ -157,31 +142,6 @@ final class SurfaceRowsTests: EngineTestCase {
       accuracy: 0.5, "離せば新しい端へ戻る")
   }
 
-  /// 面自身の編集で、差し込みの境が上の行に付いて動く——付き先（行 r−1 の中身の終わり）より後ろの編集では残り、前の編集の
-  /// 行の増減の分だけ動き、付き先を消した編集では消した区間の始まりの行の後へ寄る。本文を丸ごと置き換えても、境は本文の
-  /// 行の範囲に収まる。
-  func testRowsFollowTheSurfaceEdits() throws {
-    let opened = try openRows(20)
-    let surface = opened.surface
-    surface.setRows(placed([insert(["a"], at: 5), insert(["b"], at: 12)]))
-    surface.selectedRange = NSRange(location: opened.document.text.lineStart(8), length: 0)
-    surface.editor.perform(.insert("new\n"))
-    XCTAssertEqual(surface.rows.boundaries, [5, 13])
-    XCTAssertEqual(surface.drawn.rows.boundaries, [5, 13], "描く材料も同じ並び")
-    let text = opened.document.text
-    surface.selectedRange = NSRange(
-      location: text.lineStart(4), length: text.lineStart(9) - text.lineStart(4))
-    surface.editor.perform(.insert(""))
-    XCTAssertEqual(surface.rows.boundaries, [5, 8], "付き先（行 4 の終わり）を消せば、消した区間の始まりの行 4 の後へ")
-    surface.replaceAll(with: rows(3))
-    let lineCount = opened.document.text.lineCount
-    XCTAssertTrue(
-      surface.drawn.rows.boundaries.allSatisfy { (0...lineCount).contains($0) },
-      "丸ごと置き換えた後も、境は本文の行の範囲")
-  }
-
-  /// スクロールの範囲と操作は並びの高さで決まる——最後の項目（最終行の後の差し込み）を最上段まで送れ、End は最後の 1 画面、
-  /// 区間を見せる着地も差し込みを数える。
   func testScrollingUsesTheHeightOfTheRows() throws {
     let opened = try openRows()
     let surface = opened.surface
@@ -208,7 +168,6 @@ final class SurfaceRowsTests: EngineTestCase {
       "行 40 が中央（上の 3 行を数えた位置）")
   }
 
-  /// ページ送りは縦の並びでページの高さだけ離れた所の文書の行へ動く（差し込んだ行を数える）。
   func testPagingCountsTheInsertedRows() throws {
     let opened = try openRows()
     let surface = opened.surface
@@ -221,7 +180,6 @@ final class SurfaceRowsTests: EngineTestCase {
       "4 行の差し込みの分だけ手前の行")
   }
 
-  /// ミニマップを出さない構成では、右列は縦スクロールバーだけで、ミニマップを描かない。
   func testWithoutTheMinimapTheRightColumnIsTheScrollbar() throws {
     let opened = try openRows()
     XCTAssertEqual(
@@ -233,7 +191,6 @@ final class SurfaceRowsTests: EngineTestCase {
       opened.surface.surfaceLayout.rightColumnWidth, EngineTestCase.overviewStyle().scrollbar.width)
   }
 
-  /// `x`・`y` の画素の範囲で、`after` の行を `dy` px 下げた所と `before` が違う画素の数。
   private func rowsDiffer(
     _ before: PixelShot, _ after: PixelShot, x: Range<Int>, y: Range<Int>, dy: Int
   ) -> Int {

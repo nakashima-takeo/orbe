@@ -5,13 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// プロジェクト検索の実行——本物の git と開いている文書（保存前の中身）を合わせ、ファイルごとにパスの順で結果を積む。前の結果は
-/// 新しい結果が最初に届くまで残し、止めればその検索で届いたものだけを残す（何も届いていなければ前の問いの結果を消す）。
-/// 無出力で切らず、上限・止める・タブを閉じるで git を止め、終わり方を問いのエラーに読む。
-///
-/// 壊れると何が起きるか。打つ・切り替えるたびに結果がちらつく。遅い検索を止めると前の語の結果が今の語の結果として残る。
-/// 一致の無い開いている文書だけで結果が空になる。大きな根で珍しい語を探すと途中で「git が断った」が出る。止めた・閉じた
-/// タブの git が走り続ける。保存前の編集が結果に出ない、検索の最中に編集した文書が結果から消える。
 @MainActor
 final class ProjectSearchTests: OrbeTestCase {
   struct Fixture {
@@ -34,7 +27,6 @@ final class ProjectSearchTests: OrbeTestCase {
     return gate
   }
 
-  /// Enter と同じく即時に検索し、終わるまで待つ。
   func search(_ search: ProjectSearch, _ pattern: String) {
     search.setPattern(pattern)
     search.search()
@@ -43,13 +35,10 @@ final class ProjectSearchTests: OrbeTestCase {
 
   func paths(_ search: ProjectSearch) -> [String] { search.results.files.map(\.path) }
 
-  /// 本文の `range` を `text` に置き換える（打鍵と同じ入力の口から）。
   func replace(_ document: EditorDocument, _ range: NSRange, with text: String) {
     document.surface.selectedRange = range
     document.surface.placeView.perform(#selector(NSResponder.insertText(_:)), with: text)
   }
-
-  // MARK: - 結果
 
   func testResultsAreGroupedByFileInPathOrder() throws {
     let f = try fixture()
@@ -69,7 +58,6 @@ final class ProjectSearchTests: OrbeTestCase {
     XCTAssertNil(f.search.error)
   }
 
-  /// 開いている文書は保存前の中身を探し、ディスクの同じファイルの行は出さない。
   func testAnOpenDocumentIsSearchedWithItsUnsavedText() throws {
     let f = try fixture()
     try f.repo.write("a.txt", "needle on disk\n")
@@ -87,9 +75,6 @@ final class ProjectSearchTests: OrbeTestCase {
       file.document, .init(ranges: [NSRange(location: 2, length: 6)], version: document.version))
   }
 
-  /// ディスクは git（PCRE2）と ICU の両方が一致とする行だけを拾う。両方が同じと見る大小無視（`ärger` と `ÄRGER`）は
-  /// ディスクと開いている文書で同じ位置に当たり、ICU だけが同じと見る畳み込み（`straße` と `STRASSE`）は開いている文書だけが
-  /// 拾う。
   func testTheDiskFindsOnlyWhatBothEnginesMatch() throws {
     let f = try fixture()
     let text = "STRASSE\n😀 ÄRGER\n"
@@ -109,9 +94,6 @@ final class ProjectSearchTests: OrbeTestCase {
     XCTAssertEqual(paths(f.search), ["open.txt"])
   }
 
-  // MARK: - 前の結果の置き換え
-
-  /// Enter・切替・打鍵のどの検索でも、前の結果は新しい結果が最初に届くまで残る。
   func testThePreviousResultsStayUntilTheNewResultsArrive() throws {
     let f = try fixture()
     try f.repo.write("n.txt", "needle\n")
@@ -139,7 +121,6 @@ final class ProjectSearchTests: OrbeTestCase {
     XCTAssertEqual(paths(f.search), ["n.txt"])
   }
 
-  /// 一致の無い開いている文書だけが先に届いても、前の結果を空にしない。
   func testAnOpenDocumentWithoutMatchesDoesNotReplaceThePreviousResults() throws {
     let f = try fixture()
     try f.repo.write("n.txt", "needle\n")
@@ -160,9 +141,6 @@ final class ProjectSearchTests: OrbeTestCase {
     XCTAssertEqual(paths(f.search), ["o.txt"])
   }
 
-  // MARK: - 止める
-
-  /// 新しい結果がまだ 1 つも届かないうちに止めると、前の問いの結果は消える（今の問いの結果として見せない）。
   func testStoppingBeforeAnyNewResultArrivesDropsThePreviousResults() throws {
     let f = try fixture()
     try f.repo.write("n.txt", "needle\n")
@@ -179,8 +157,6 @@ final class ProjectSearchTests: OrbeTestCase {
     XCTAssertTrue(holds(for: 0.3) { f.search.results.isEmpty }, "止めた検索の結果は後から届かない")
   }
 
-  /// 見出しのボタンと Esc は、2 秒を超えた検索の間だけ検索を止め（検索パネルは離れない）、それ以外は検索を止めずに検索
-  /// パネルを離れる。止めた後は離れる側に戻る。キーリピートでは何もしない。
   func testDismissStopsOnlyASlowSearchAndOtherwiseLeavesThePanel() throws {
     let f = try fixture()
     try f.repo.write("disk.txt", "needle\n")
@@ -214,7 +190,6 @@ final class ProjectSearchTests: OrbeTestCase {
     XCTAssertEqual(leaves, 2, "止めた後は離れる")
   }
 
-  /// 止めると、その検索で届いた結果は残り、git は止まる。エラーにはならない。
   func testStoppingKeepsWhatArrivedAndStopsGit() throws {
     let f = try fixture()
     try f.repo.write("open.txt", "needle\n")
@@ -238,7 +213,6 @@ final class ProjectSearchTests: OrbeTestCase {
     pumpMain(until: { !GrepGate.isGrepRunning }, "止めた git は終わる")
   }
 
-  /// 検索の git は main より低い優先度（utility）で走る——全コアで並走する git が、打鍵や結果の差し込みと CPU を取り合わない。
   func testTheSearchsGitRunsBelowTheDefaultPriority() throws {
     let f = try fixture()
     try f.repo.write("a.txt", "needle\n")
@@ -252,7 +226,6 @@ final class ProjectSearchTests: OrbeTestCase {
     pumpMain(until: { f.search.phase == .done })
   }
 
-  /// タブを閉じる（検索の状態が解放される）と、走っている git も止まる。
   func testClosingTheTabStopsItsGit() throws {
     let f = try fixture()
     _ = try gate(f)
@@ -264,13 +237,6 @@ final class ProjectSearchTests: OrbeTestCase {
     pumpMain(until: { !GrepGate.isGrepRunning }, "閉じたタブの git は終わる")
   }
 
-  /// 一致の無い間 git が何も出さなくても（無出力の打ち切りより長くても）切らず、終われば結果とともに完了する。
-  ///
-  /// 対になる場合が無い否定条件（検索の git は、いつも流しながら読む実行）なので、本番を一時的に変えると落ちることで裏づける。
-  /// 依っている前提: 検索の git は `GitRunner.stream` で走り、その待ち手は期限なしで眠る。この runner の上で期限なしで眠るのは
-  /// 検索の git だけなので、その待ち手が、時刻を進めた後も眠ったままなら、検索の git は打ち切られていない。次のいずれかを
-  /// 変えたときは、本番を一時的に変えて落ちることを確かめ直す: 検索が git を走らせる経路（`stream` 以外の実行を使う、同じ runner で
-  /// 期限なしで眠る別の git を並べる）、または `GitRunner` の待ち方。
   func testASilentSearchIsNotCut() throws {
     let clock = ManualClock()
     let f = try fixture(runner: GitRunner(clock: clock.waits))
@@ -289,9 +255,6 @@ final class ProjectSearchTests: OrbeTestCase {
     XCTAssertNil(f.search.error)
   }
 
-  // MARK: - 上限・エラー
-
-  /// 上限（20000 件）に達すると git を止めて終え、打ち切りを示す。エラーにはしない。
   func testTheLimitEndsTheSearchWithoutAnError() throws {
     let f = try fixture()
     try f.repo.write("many.txt", String(repeating: "x\n", count: 25_000))
@@ -326,8 +289,6 @@ final class ProjectSearchTests: OrbeTestCase {
     XCTAssertEqual(gone.error, .disk(.couldNotStart), "git を起動できない")
   }
 
-  // MARK: - 問い
-
   func testTypingWaitsAndEmptyingThePatternStopsAndClears() throws {
     let f = try fixture()
     try f.repo.write("n.txt", "needle\n")
@@ -345,9 +306,6 @@ final class ProjectSearchTests: OrbeTestCase {
     XCTAssertTrue(f.search.results.isEmpty)
   }
 
-  // MARK: - 開いている文書の版
-
-  /// 検索の最中に開いている文書を編集しても、その文書の結果は消えず、今の本文で出る。
   func testEditingADocumentDuringTheSearchKeepsItsResults() throws {
     let f = try fixture()
     try f.repo.write("open.txt", "needle\n")
@@ -364,7 +322,6 @@ final class ProjectSearchTests: OrbeTestCase {
       [NSRange(location: 0, length: 6), NSRange(location: 7, length: 6)])
   }
 
-  /// 検索の途中で開いた文書は、ディスクの結果が届いた時点で文書から探し直す（同じファイルは開いている文書が勝つ）。
   func testADocumentOpenedDuringTheSearchIsSearchedFromItsText() throws {
     let f = try fixture()
     try f.repo.write("b.txt", "needle\n")

@@ -5,22 +5,15 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の縦横のつまみとミニマップの帯の見え隠れ（VS Code と同じ規則）。壊れると窓の大きさ・改行・横スクロールでつまみが
-/// 現れない、行の中の打鍵のたびにつまみが現れる、横に続く本文があるのに横のつまみが無い（無いのに出る）、つまみや帯を
-/// 掴んで外で離しても残る、帯を掴んで外へ出た途端に消える。
 @MainActor
 final class SurfaceThumbTests: EngineTestCase {
-  /// 時刻 `time` のコマの、縦のつまみの上端近くの画素（キャレットの印より下）。
   private func verticalThumb(_ opened: Opened, at time: Double) throws -> [Int] {
     try pixelShot(opened, at: time).rgb(opened.surface.surfaceLayout.verticalScrollbar.midX, 10)
   }
 
-  /// つまみはスクロールの状態が変わると現れる——縦の位置に限らず、面の高さと幅・改行（行数）・横スクロールでも。行の中の
-  /// 打鍵では出ない。
   func testTheThumbShowsWhenTheScrollStateChanges() throws {
     let opened = try hosted(String(repeating: "x", count: 400) + "\n" + rows(1000), wraps: false)
     let surface = opened.surface
-    // 撮るコマの時刻。つまみの濃さはコマの時刻の前後で決まるので、進める向きにだけ変える。
     var now = CACurrentMediaTime()
     XCTAssertEqual(try verticalThumb(opened, at: now), [0, 0, 0], "前提: 開いた直後は隠れる")
     let rope = opened.document.text
@@ -46,8 +39,6 @@ final class SurfaceThumbTests: EngineTestCase {
     try shows("横スクロール") { surface.scroll(toX: 200) }
   }
 
-  /// つまみを押したまま本体の外へ出ても、ドラッグ中は見え続け（止まって 500ms を過ぎても）、外で離せばドラッグで動いた
-  /// 直後でもすぐ消える。
   func testReleasingADragOutsideTheBodyHidesTheThumb() throws {
     let opened = try hosted(rows(2000))
     let view = opened.surface.placed.view
@@ -61,7 +52,6 @@ final class SurfaceThumbTests: EngineTestCase {
           timestamp: CACurrentMediaTime(), windowNumber: view.window?.windowNumber ?? 0,
           context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
     }
-    // 撮るコマの時刻。つまみの濃さはコマの時刻の前後で決まるので、進める向きにだけ変える。
     var now = CACurrentMediaTime()
     let shown = { () throws -> Bool in
       let shot = try self.pixelShot(opened, at: now)
@@ -81,7 +71,6 @@ final class SurfaceThumbTests: EngineTestCase {
     XCTAssertFalse(try shown(), "外で離せば、動いた直後でもすぐ消える")
   }
 
-  /// ミニマップの帯を押したまま外へ出ても、ドラッグ中は見え続け、外で離せば消える。
   func testReleasingASliderDragOutsideTheMinimapHidesTheSlider() throws {
     let opened = try hosted(rows(2000))
     let view = opened.surface.placed.view
@@ -113,7 +102,6 @@ final class SurfaceThumbTests: EngineTestCase {
     XCTAssertFalse(try shown(), "外で離せば消える")
   }
 
-  /// 横に続く本文があるときだけ、本文の区画の下端に横のつまみが出て、その位置が横の位置を表す。
   func testTheHorizontalThumbShowsOnlyWhileTheTextContinuesSideways() throws {
     let opened = try hosted(rows(10, width: 400), wraps: false)
     let bar = opened.surface.surfaceLayout.horizontalScrollbar

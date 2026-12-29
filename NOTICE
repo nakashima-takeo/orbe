@@ -133,12 +133,6 @@ Software update (Contents/Frameworks/Sparkle.framework)
 Markdown parsing (Contents/MacOS/Orbe)
 --------------------------------------------------------------------------------
 
-* swift-markdown — Apache-2.0 with Runtime Library Exception
-  Linked into Contents/MacOS/Orbe. Its Apache-2.0 NOTICE is bundled alongside
-  the license text.
-  https://github.com/apple/swift-markdown
-  License: licenses/swift-markdown-LICENSE.txt, licenses/swift-markdown-NOTICE.txt
-
 * swift-cmark — BSD-2-Clause, with MIT-licensed parts (see the license file)
   Linked into Contents/MacOS/Orbe.
   https://github.com/swiftlang/swift-cmark
@@ -294,11 +288,6 @@ regeneration procedure).
   Its completion runtime is vendored in trimmed and modified form.
   https://github.com/microsoft/inshellisense
   License: licenses/inshellisense-LICENSE.txt
-
-* xterm.js — MIT License
-  Its Unicode width table is forked (via inshellisense) into the bundle.
-  https://github.com/xtermjs/xterm.js
-  License: licenses/xterm.js-LICENSE.txt
 
 * @withfig/autocomplete — MIT License
   Its prebuilt command specs are bundled.

@@ -1,0 +1,300 @@
+import Foundation
+import OrbeEditorCore
+import XCTest
+
+@testable import Orbe
+
+@MainActor
+final class DiffStageTests: OrbeTestCase {
+  let key = EditorDiff.Key(root: "/repo", path: "a.swift", kind: .allChanges)
+
+  func effectiveSpan(ofLine line: Int, in spans: [LineSpan]) -> LineSpan? {
+    spans.last(where: { $0.line <= line })
+  }
+
+  func testOneSidedTrailingNewlineSentinelExcluded() throws {
+    let addedRope = TextRope("a\nb\n")
+    let addedValid = DiffStage.ValidLines(old: nil, new: addedRope)
+    let addedHunks = DiffRows.hunks(old: nil, new: addedRope, limit: LineDiff.diff)
+    let addedMode = DiffStage.Mode.twoWay(bucket: .unstaged, valid: addedValid)
+    let addedBuilt = DiffRows.stagedInline(
+      addedHunks, new: DiffRows.Side(addedRope), stage: .init(mode: addedMode, selection: nil))
+    XCTAssertEqual(addedBuilt.rows.spans.first(where: { $0.line == 0 })?.numberSelectGroup, 1)
+    let sentinelSpan = try XCTUnwrap(addedBuilt.rows.spans.first(where: { $0.line == 2 }))
+    XCTAssertNil(sentinelSpan.numberSelectGroup, "末尾センチネル行は行番号選択の対象外")
+    XCTAssertNil(sentinelSpan.gutterFill)
+    XCTAssertNil(sentinelSpan.gutterButtons)
+    XCTAssertEqual(addedBuilt.actions.count, 2, "未ステージハンク 1 件の破棄＋ステージ")
+    XCTAssertEqual(
+      addedBuilt.actions[1].selection, LinePatch.Selection(oldLines: [], newLines: [0, 1]))
+    XCTAssertEqual(addedBuilt.actions[1].lineCount, 2)
+    let addedLayout = DiffStage.Layout(
+      plan: .twoWay(hunks: addedHunks, newSide: DiffRows.Side(addedRope)), mode: addedMode,
+      isSide: false)
+    XCTAssertEqual(
+      DiffStage.selectableRows(for: .unstaged, in: addedLayout),
+      [.new(0), .new(1)])
+
+    let removedRope = TextRope("a\nb\n")
+    let removedValid = DiffStage.ValidLines(old: removedRope, new: nil)
+    let removedHunks = DiffRows.hunks(old: removedRope, new: nil, limit: LineDiff.diff)
+    let removedBuilt = DiffRows.stagedInline(
+      removedHunks, new: DiffRows.Side(nil),
+      stage: .init(mode: .twoWay(bucket: .unstaged, valid: removedValid), selection: nil))
+    guard case .lines(let removedLines)? = removedBuilt.rows.insertions.first?.content else {
+      return XCTFail("削除差し込み行がある")
+    }
+    XCTAssertEqual(removedLines.map(\.numberSelectGroup), [1, 1, nil])
+    XCTAssertEqual(
+      removedBuilt.actions[1].selection, LinePatch.Selection(oldLines: [0, 1], newLines: []))
+    XCTAssertEqual(removedBuilt.actions[1].lineCount, 2)
+
+    let addedSide = DiffRows.stagedSide(
+      addedHunks, old: DiffRows.Side(nil), new: DiffRows.Side(addedRope),
+      stage: .init(mode: addedMode, selection: nil))
+    XCTAssertNil(effectiveSpan(ofLine: 2, in: addedSide.right.spans)?.numberSelectGroup)
+    XCTAssertEqual(
+      addedSide.actions[1].selection, LinePatch.Selection(oldLines: [], newLines: [0, 1]))
+
+    let stagedAddedMode = DiffStage.Mode.twoWay(bucket: .staged, valid: addedValid)
+    let stagedAddedSide = DiffRows.stagedSide(
+      addedHunks, old: DiffRows.Side(nil), new: DiffRows.Side(addedRope),
+      stage: .init(mode: stagedAddedMode, selection: nil))
+    XCTAssertEqual(effectiveSpan(ofLine: 0, in: stagedAddedSide.right.spans)?.numberSelectGroup, 0)
+    XCTAssertNil(effectiveSpan(ofLine: 2, in: stagedAddedSide.right.spans)?.numberSelectGroup)
+    guard case .lines(let stagedPads)? = stagedAddedSide.left.insertions.first?.content else {
+      return XCTFail(".staged 並列左詰め物がある")
+    }
+    XCTAssertEqual(stagedPads.count, 3)
+    XCTAssertEqual(stagedPads[0].gutterFill, DiffActionGutter.stagedFill)
+    XCTAssertNotNil(stagedPads[0].gutterButtons)
+    XCTAssertEqual(stagedPads[1].gutterFill, DiffActionGutter.stagedFill)
+    XCTAssertNil(stagedPads[1].gutterButtons)
+    XCTAssertNil(stagedPads[2].gutterFill, "末尾センチネル行の左詰め物にはガター塗りなし")
+    XCTAssertNil(stagedPads[2].gutterButtons)
+  }
+
+  func testEmptyNoNewlineAndBothPresentLinesAreNotExcluded() {
+    let emptyRope = TextRope("")
+    let emptyAdded = DiffRows.stagedInline(
+      DiffRows.hunks(old: nil, new: emptyRope, limit: LineDiff.diff),
+      new: DiffRows.Side(emptyRope),
+      stage: .init(
+        mode: .twoWay(bucket: .unstaged, valid: DiffStage.ValidLines(old: nil, new: emptyRope)),
+        selection: nil))
+    XCTAssertEqual(emptyAdded.rows.spans.first?.numberSelectGroup, 1, "0 バイト追加は行 0 対象")
+    XCTAssertEqual(
+      emptyAdded.actions[1].selection, LinePatch.Selection(oldLines: [], newLines: [0]))
+
+    let emptyRemoved = DiffRows.stagedInline(
+      DiffRows.hunks(old: emptyRope, new: nil, limit: LineDiff.diff),
+      new: DiffRows.Side(nil),
+      stage: .init(
+        mode: .twoWay(bucket: .staged, valid: DiffStage.ValidLines(old: emptyRope, new: nil)),
+        selection: nil))
+    XCTAssertEqual(
+      emptyRemoved.actions[0].selection, LinePatch.Selection(oldLines: [0], newLines: []),
+      "0 バイト削除も行 0 対象")
+
+    let singleLF = TextRope("\n")
+    let lfBuilt = DiffRows.stagedInline(
+      DiffRows.hunks(old: nil, new: singleLF, limit: LineDiff.diff),
+      new: DiffRows.Side(singleLF),
+      stage: .init(
+        mode: .twoWay(bucket: .unstaged, valid: DiffStage.ValidLines(old: nil, new: singleLF)),
+        selection: nil))
+    XCTAssertEqual(lfBuilt.actions[1].selection, LinePatch.Selection(oldLines: [], newLines: [0]))
+    XCTAssertNil(effectiveSpan(ofLine: 1, in: lfBuilt.rows.spans)?.numberSelectGroup)
+
+    let noNewlineRope = TextRope("a\nb")
+    let noNewlineBuilt = DiffRows.stagedInline(
+      DiffRows.hunks(old: nil, new: noNewlineRope, limit: LineDiff.diff),
+      new: DiffRows.Side(noNewlineRope),
+      stage: .init(
+        mode: .twoWay(
+          bucket: .unstaged, valid: DiffStage.ValidLines(old: nil, new: noNewlineRope)),
+        selection: nil))
+    XCTAssertEqual(
+      noNewlineBuilt.actions[1].selection, LinePatch.Selection(oldLines: [], newLines: [0, 1]))
+
+    let bothOld = TextRope("a")
+    let bothNew = TextRope("a\n")
+    let bothBuilt = DiffRows.stagedInline(
+      DiffRows.hunks(old: bothOld, new: bothNew, limit: LineDiff.diff),
+      new: DiffRows.Side(bothNew),
+      stage: .init(
+        mode: .twoWay(bucket: .unstaged, valid: DiffStage.ValidLines(old: bothOld, new: bothNew)),
+        selection: nil))
+    XCTAssertEqual(bothBuilt.actions.count, 2, "両側実在では末尾空行トークンのみの変更にもボタンを出す")
+    XCTAssertEqual(
+      bothBuilt.actions[1].selection.newLines, [1], "両側実在では末尾空行トークンも対象に含める")
+
+    for sample in ["", "\n", "a\nb\n", "a\nb"] {
+      XCTAssertEqual(
+        DiffStage.ValidLines(old: .absent, new: DiffStage.SideText(sample)),
+        DiffStage.ValidLines(old: nil, new: TextRope(sample)),
+        "String 版と TextRope 版の片側不在上限が一致する: \(sample.debugDescription)")
+      XCTAssertEqual(
+        DiffStage.ValidLines(old: DiffStage.SideText(sample), new: .absent),
+        DiffStage.ValidLines(old: TextRope(sample), new: nil))
+    }
+  }
+
+  func testAllChangesAMSentinelOnlySegmentHasNoButtonsOrSelectGroup() throws {
+    let indexRope = TextRope("a\nb\n")
+    let worktreeRope = TextRope("a\nB\n")
+    let stagedHunks = DiffRows.hunks(old: nil, new: indexRope, limit: LineDiff.diff)
+    let unstagedHunks = DiffRows.hunks(
+      old: indexRope, new: worktreeRope, limit: LineDiff.diff)
+    let segments = DiffLayers.merge(staged: stagedHunks, unstaged: unstagedHunks)
+    XCTAssertEqual(
+      segments.count, 3, "seg0: 行0 staged / seg1: 行1 overlap / seg2: 行2 sentinel staged")
+    let stagedValid = DiffStage.ValidLines(old: nil, new: indexRope)
+    let unstagedValid = DiffStage.ValidLines(old: indexRope, new: worktreeRope)
+    let mode = DiffStage.Mode.layered(stagedValid: stagedValid, unstagedValid: unstagedValid)
+    let built = DiffRows.stagedLayeredInline(
+      segments, new: DiffRows.Side(worktreeRope), stage: .init(mode: mode, selection: nil))
+    let sentinel = try XCTUnwrap(built.rows.spans.first(where: { $0.line == 2 }))
+    XCTAssertNil(sentinel.numberSelectGroup, "末尾センチネルのみのセグメントは選択不可")
+    XCTAssertNil(sentinel.gutterFill)
+    XCTAssertNil(sentinel.gutterButtons)
+    let progress = DiffStage.stageProgress(
+      segments: segments, stagedValid: stagedValid, unstagedValid: unstagedValid)
+    XCTAssertEqual(progress, DiffStageProgress(staged: 2, total: 3), "空セグメントは進捗に数えない")
+
+    let builtSide = DiffRows.stagedLayeredSide(
+      segments, old: DiffRows.Side(nil), new: DiffRows.Side(worktreeRope),
+      stage: .init(mode: mode, selection: nil))
+    XCTAssertNil(effectiveSpan(ofLine: 2, in: builtSide.right.spans)?.numberSelectGroup)
+    let sentinelLeftPad = builtSide.left.insertions.compactMap { ins -> InsertedLine? in
+      guard case .lines(let lines) = ins.content else { return nil }
+      return lines.last
+    }.last
+    XCTAssertNotNil(sentinelLeftPad)
+    XCTAssertNil(sentinelLeftPad?.gutterFill, "末尾センチネル左詰め物にガター塗りなし")
+    XCTAssertNil(sentinelLeftPad?.gutterButtons, "末尾センチネル左詰め物にボタンなし")
+    XCTAssertEqual(
+      builtSide.actions.filter { $0.bucket == .staged }.count, 2,
+      "並列でも末尾センチネル専用セグメントには解除ボタンを出さない")
+  }
+
+  func testThreeWayNonOverlapCoordinateOffsetMapping() throws {
+    let segUnstaged = DiffLayers.Segment(
+      head: 1..<2, index: 1..<2, worktree: 1..<5, kind: .unstaged)
+    let segStaged = DiffLayers.Segment(
+      head: 5..<5, index: 5..<7, worktree: 8..<10, kind: .staged)
+    let mode = DiffStage.Mode.layered(stagedValid: .unrestricted, unstagedValid: .unrestricted)
+    let plan = EditorDiff.RowPlan.layered(
+      segments: [segUnstaged, segStaged],
+      newSide: DiffRows.Side(TextRope(String(repeating: "x\n", count: 12))))
+
+    let inlineLayout = DiffStage.Layout(plan: plan, mode: mode, isSide: false)
+    let mappedStaged = DiffStage.mapRow(
+      .document(8), group: DiffStageBucket.staged.rawValue, in: inlineLayout)
+    XCTAssertEqual(mappedStaged?.bucket, .staged)
+    XCTAssertEqual(mappedStaged?.target, .new(5), "worktree 8 → index 5")
+
+    let built = DiffRows.stagedLayeredInline(
+      [segUnstaged, segStaged], new: plan.newSide, stage: .init(mode: mode, selection: nil))
+    let unstageAction = try XCTUnwrap(built.actions.first(where: { $0.operation == .unstage }))
+    XCTAssertEqual(unstageAction.selection, LinePatch.Selection(oldLines: [], newLines: [5, 6]))
+
+    let segStagedTop = DiffLayers.Segment(
+      head: 1..<2, index: 1..<5, worktree: 1..<5, kind: .staged)
+    let segUnstagedBot = DiffLayers.Segment(
+      head: 5..<7, index: 8..<10, worktree: 8..<8, kind: .unstaged)
+    let plan2 = EditorDiff.RowPlan.layered(
+      segments: [segStagedTop, segUnstagedBot], newSide: plan.newSide)
+    let sideLeftLayout = DiffStage.Layout(plan: plan2, mode: mode, isSide: true, isLeft: true)
+    let mappedUnstaged = DiffStage.mapRow(
+      .document(6), group: DiffStageBucket.unstaged.rawValue, in: sideLeftLayout)
+    XCTAssertEqual(mappedUnstaged?.bucket, .unstaged)
+    XCTAssertEqual(mappedUnstaged?.target, .old(9), "HEAD 6 → index 9")
+
+    let built2 = DiffRows.stagedLayeredSide(
+      [segStagedTop, segUnstagedBot], old: plan.newSide, new: plan.newSide,
+      stage: .init(mode: mode, selection: nil))
+    let stageAction = try XCTUnwrap(built2.actions.first(where: { $0.operation == .stage }))
+    XCTAssertEqual(stageAction.selection, LinePatch.Selection(oldLines: [8, 9], newLines: []))
+  }
+
+  func testShiftExtendAndParallelDragSelection() {
+    let hunks = [
+      LineHunk(old: 1..<3, new: 1..<3),
+      LineHunk(old: 6..<7, new: 6..<8),
+    ]
+    let side = DiffRows.Side(TextRope(String(repeating: "x\n", count: 10)))
+    let mode = DiffStage.Mode.twoWay(bucket: .unstaged, valid: .unrestricted)
+    let plan = EditorDiff.RowPlan.twoWay(hunks: hunks, newSide: side)
+    let inlineLayout = DiffStage.Layout(plan: plan, mode: mode, isSide: false)
+
+    let first = DiffStage.applyEvent(
+      .toggle(.inserted(source: 0, line: 1), group: DiffStageBucket.unstaged.rawValue),
+      to: nil, key: key, in: inlineLayout)
+    XCTAssertEqual(first?.oldLines, [1])
+    XCTAssertEqual(first?.newLines, [])
+
+    let extended = DiffStage.applyEvent(
+      .extend(to: .document(6), group: DiffStageBucket.unstaged.rawValue),
+      to: first, key: key, in: inlineLayout)
+    XCTAssertEqual(extended?.oldLines, [1, 2, 6], "ハンク 0〜1 の間の削除行をすべて含む")
+    XCTAssertEqual(extended?.newLines, [1, 2, 6], "ハンク 0 の追加行とハンク 1 の対象行を含む")
+
+    let rightLayout = DiffStage.Layout(plan: plan, mode: mode, isSide: true, isLeft: false)
+    let dragged = DiffStage.applyEvent(
+      .drag(
+        from: .document(1), to: .document(7), group: DiffStageBucket.unstaged.rawValue,
+        selecting: true),
+      to: nil, key: key, in: rightLayout)
+    XCTAssertEqual(dragged?.oldLines, [], "並列右面ドラッグは左面を巻き込まない")
+    XCTAssertEqual(dragged?.newLines, [1, 2, 6, 7])
+
+    let cleared = DiffStage.applyEvent(
+      .drag(
+        from: .document(1), to: .document(7), group: DiffStageBucket.unstaged.rawValue,
+        selecting: false),
+      to: dragged, key: key, in: rightLayout)
+    XCTAssertNil(cleared, "既選択行からの解除ドラッグで空になれば nil")
+  }
+
+  func testSelectionGutterButtonsAndSideLeftTransfer() throws {
+    let hunks = [
+      LineHunk(old: 1..<2, new: 1..<4),
+      LineHunk(old: 7..<8, new: 9..<10),
+    ]
+    let oldSide = DiffRows.Side(TextRope(String(repeating: "x\n", count: 10)))
+    let newSide = DiffRows.Side(TextRope(String(repeating: "x\n", count: 12)))
+    let selection = DiffLineSelection(
+      key: key, bucket: .unstaged, oldLines: [], newLines: [2, 3],
+      anchor: .new(2), in: LineCorrespondence())
+    let context = DiffStage.Context(
+      mode: .twoWay(bucket: .unstaged, valid: .unrestricted), selection: selection)
+
+    let built = DiffRows.stagedSide(hunks, old: oldSide, new: newSide, stage: context)
+    let leftDocSpan = try XCTUnwrap(built.left.spans.first(where: { $0.line == 1 }))
+    XCTAssertNil(leftDocSpan.gutterButtons, "選択行交差ハンクの先頭行には通常ボタンを出さない")
+    guard case .lines(let pads)? = built.left.insertions.first(where: { $0.line == 2 })?.content
+    else {
+      return XCTFail("左面詰め物行がある")
+    }
+    XCTAssertEqual(pads.count, 2)
+    XCTAssertEqual(pads[0].gutterFill, DiffActionGutter.selectedFill, "右面段 1 の選択が左面詰め物 0 へ転写")
+    XCTAssertEqual(pads[1].gutterFill, DiffActionGutter.selectedFill, "右面段 2 の選択が左面詰め物 1 へ転写")
+    let selButtons = try XCTUnwrap(pads[0].gutterButtons, "選択先頭行の左面詰め物 0 に選択用ボタン")
+    XCTAssertNil(pads[1].gutterButtons, "2 行目の選択行には重複ボタンを出さない")
+    XCTAssertEqual(selButtons.trailing?.style, DiffActionGutter.stageSelected)
+    let stageAction = built.actions[try XCTUnwrap(selButtons.trailing?.id)]
+    XCTAssertTrue(stageAction.isSelectedLines)
+    XCTAssertEqual(stageAction.selection, LinePatch.Selection(oldLines: [], newLines: [2, 3]))
+
+    let secondHunkSpan = try XCTUnwrap(built.left.spans.first(where: { $0.line == 7 }))
+    let normalButtons = try XCTUnwrap(secondHunkSpan.gutterButtons, "非交差ハンクには通常ボタンを残す")
+    XCTAssertEqual(normalButtons.trailing?.style, DiffActionGutter.stage)
+    XCTAssertFalse(built.actions[try XCTUnwrap(normalButtons.trailing?.id)].isSelectedLines)
+
+    let rightSelected = try XCTUnwrap(built.right.spans.first(where: { $0.line == 2 }))
+    XCTAssertEqual(rightSelected.override, DiffStyle.selectedOverride)
+    XCTAssertNil(rightSelected.gutterFill, "並列右面にはガター情報を載せない")
+    XCTAssertNil(rightSelected.gutterButtons)
+  }
+}

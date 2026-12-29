@@ -3,11 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 取り込み済み音源の置き場と、参照集合 GC の**純関数部分**（渡された集合の外を消す）。
-///
-/// 参照集合をどう組むか（どの層まで走るか）と呼び出し順序は `WindowController` 側の契約なので、
-/// そちらは `WindowControllerReportAgentTests+Sound` が実経路で押さえる——ここで代役を立てると、
-/// production に無い順序をテスト内で再現して「順序は守られている」と誤って安心することになる。
 final class CustomSoundStoreTests: OrbeTestCase {
 
   @discardableResult
@@ -24,40 +19,58 @@ final class CustomSoundStoreTests: OrbeTestCase {
     return Set(files.map(\.lastPathComponent))
   }
 
-  /// 隔離ハーネスが置き場を per-test ディレクトリへ張っている（実 state dir を汚さない）。
   func testDirectoryIsIsolated() throws {
     let dir = try XCTUnwrap(CustomSoundStore.directoryURL())
     XCTAssertEqual(dir.lastPathComponent, "sounds")
-    // 隔離根の下、ではなく **caseDir 直下**を見る——根の直下はテスト終了の削除に乗らないので、
-    // override が外れて fallback（`StateDir.base()/sounds`）へ落ちても気づけなくなる。
     XCTAssertEqual(
       dir.deletingLastPathComponent().path, TestScratch.caseDir.path,
       "置き場が per-test ディレクトリの外にある: \(dir.path)")
     XCTAssertTrue(FileManager.default.fileExists(atPath: dir.path), "参照時に作られる")
   }
 
-  /// ディレクトリを跨ぐ名前は解決しない（手編集された settings.json から外へ触らせない）。
-  func testUrlRejectsPathEscapes() {
-    for bad in ["", "..", "../evil.wav", "sub/evil.wav"] {
+  func testUrlRejectsInvalidFileNames() {
+    for bad in ["", "  ", ".", "..", "../evil.wav", "sub/evil.wav", "/\u{301}a", "a\n.wav", "a\0"] {
       XCTAssertNil(CustomSoundStore.url(for: bad), bad)
     }
   }
 
-  // MARK: - 参照集合 GC
-
-  /// 参照されているファイルは残り、参照されていないファイルだけが消える。
   func testCollectGarbageRemovesOnlyUnreferencedFiles() throws {
     try place("kept.wav")
     try place("orphan.wav")
     CustomSoundStore.collectGarbage(referenced: ["kept.wav"])
     XCTAssertEqual(try names(), ["kept.wav"])
+    CustomSoundStore.collectGarbage(referenced: [])
+    XCTAssertTrue(try names().isEmpty, "参照が無ければ全部消える")
   }
 
-  /// 参照集合が空なら全部消える（カスタムをやめて案へ戻したときの後始末）。
-  func testCollectGarbageWithNoReferencesEmptiesTheDirectory() throws {
-    try place("a.wav")
-    try place("b.wav")
-    CustomSoundStore.collectGarbage(referenced: [])
-    XCTAssertTrue(try names().isEmpty)
+  func testRestoredSoundsWithSanitizedNamesSurviveRemovalOfAnotherWorkspace() throws {
+    AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
+    for file in ["global.wav", "workspace.wav", "removed.wav"] { try place(file) }
+    let settings = #"""
+      {"version":1,"values":{"notification-sound-custom-done":
+        {"file":"global.wav","name":"bell\t\nclip.wav","duration":"0.100"}}}
+      """#
+    let workspaces = #"""
+      {"version":\#(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[
+        {"name":"main","rootPath":"/","activeTab":0,"tabs":[],"settingsOverride":{
+          "notification-sound-custom-done":{"file":"workspace.wav","name":"  ","duration":"1"}}},
+        {"name":"other","rootPath":"/","activeTab":0,"tabs":[],"settingsOverride":{
+          "notification-sound-custom-waiting":{"file":"removed.wav","duration":"2"}}}]}
+      """#
+    try Data(settings.utf8).write(to: settingsFile())
+    try Data(workspaces.utf8).write(to: workspacesFile())
+
+    let controller = WindowController()
+    let other = try XCTUnwrap(controller.workspaces.first { $0.name == "other" })
+    _ = try controller.controlRemoveWorkspace(workspaceId: other.id).get()
+
+    XCTAssertEqual(try names(), ["global.wav", "workspace.wav"])
+    let key = SettingKeys.notificationSoundCustomDone
+    XCTAssertEqual(
+      controller.settingsStore.global[key],
+      CustomSoundSource(file: "global.wav", name: "bell clip.wav", duration: 0.1))
+    XCTAssertEqual(
+      controller.current.settingsOverride?[key],
+      CustomSoundSource(file: "workspace.wav", name: "workspace.wav", duration: 1))
   }
 }

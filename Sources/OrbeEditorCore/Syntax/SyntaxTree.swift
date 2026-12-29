@@ -2,7 +2,6 @@ import Foundation
 import TreeSitter
 import os
 
-/// 構文木 1 本（`TSTree`）。解放はこの型が持つ。構文の裏の仕事の中だけで使う。
 final class SyntaxTree {
   let raw: OpaquePointer
 
@@ -16,7 +15,6 @@ final class SyntaxTree {
 
   var root: TSNode { ts_tree_root_node(raw) }
 
-  /// 構文の誤り（ERROR・MISSING）を含むか。
   var hasError: Bool { ts_node_has_error(root) }
 
   func edit(_ edit: TSInputEdit) {
@@ -24,10 +22,6 @@ final class SyntaxTree {
     ts_tree_edit(raw, &edit)
   }
 
-  /// 含める範囲を `ranges` に替えて差分解析する前に、前の範囲の終わりで入力の終わりを見た節を解析し直させる——tree-sitter
-  /// は範囲の違いを節の位置と先読みの長さで見るが、最後の範囲の端で入力が終わった節は先読みがそこで止まるので、その後ろに
-  /// 足した範囲の違いと交わらず、読み直さずに使い回される（閉じていない <script> の中身が、足した範囲の </script> まで
-  /// 伸びない）。後ろに足した範囲の分だけ入力の終わりが動いたことを、前の最後の範囲の端での長さ 0 の編集として写す。
   func prepareToExtend(to ranges: [TSRange]) {
     var count: UInt32 = 0
     guard let old = ts_tree_included_ranges(raw, &count) else { return }
@@ -42,7 +36,6 @@ final class SyntaxTree {
         start_point: end.end_point, old_end_point: end.end_point, new_end_point: end.end_point))
   }
 
-  /// この木（編集を写したもの）から `new` へ、構文が変わった区間（バイト）。
   func changedRanges(to new: SyntaxTree) -> [Range<Int>] {
     var count: UInt32 = 0
     guard let ranges = ts_tree_get_changed_ranges(raw, new.raw, &count) else { return [] }
@@ -53,7 +46,6 @@ final class SyntaxTree {
   }
 }
 
-/// 文書を閉じた印。閉じた文書の構文の裏の仕事は、走っている解析を打ち切って止まる。
 final class SyntaxCancellation: Sendable {
   private let cancelled = OSAllocatedUnfairLock(initialState: false)
 
@@ -64,15 +56,10 @@ final class SyntaxCancellation: Sendable {
   var isCancelled: Bool { cancelled.withLock { $0 } }
 }
 
-/// 構文解析器 1 つ（`TSParser`）。文法と含める範囲を解析のたびに設定する。解析の入力は本文の写しを UTF-16 のまま、塊
-/// 1 つぶんの使い回すバッファへ写しながら読ませる。閉じた印が立つと解析を打ち切り、以後は解析しない——打ち切った解析器を
-/// 次の解析に使うと、初期化しない限り木が黙って誤るので、使う道を残さない。
 final class SyntaxParser {
   enum Outcome {
     case parsed(SyntaxTree)
-    /// 含める範囲を解析器が拒んだ（昇順で重ならない、を満たさない）。
     case rejected
-    /// 文書を閉じた。
     case cancelled
   }
 
@@ -89,8 +76,6 @@ final class SyntaxParser {
     ts_parser_delete(raw)
   }
 
-  /// `text` の `origin`（UTF-16）を原点として解析する。`ranges` は含める範囲（原点からのバイトと行・桁。空なら全体）。
-  /// `old` は編集を写した前の木。
   func parse(
     _ language: LanguagePointer, ranges: [TSRange], old: SyntaxTree?, text: TextRope, origin: Int
   ) -> Outcome {
@@ -116,7 +101,6 @@ final class SyntaxParser {
   }
 }
 
-/// 解析の読み口。本文の写しの塊を、使い回すバッファへ写して貸す。
 private final class TextReader {
   var text = TextRope()
   var origin = 0

@@ -1,0 +1,284 @@
+import Darwin
+import Foundation
+
+extension HarnessFileConfinement {
+  private enum EntryNameLookup {
+    case exact([UInt8])
+    case notFound
+    case fallback
+  }
+
+  private struct DecodedExactFixedAttrs {
+    var nameRefOffset: Int?
+    var device: dev_t?
+    var fileId: UInt64?
+    var mountStatus: UInt32?
+    var linkCount: UInt32?
+    var fixedEnd = 0
+  }
+
+  private static let apfsFsTypeBytes: [UInt8] = [0x61, 0x70, 0x66, 0x73]
+  private static let attrHeaderBytes =
+    MemoryLayout<UInt32>.size + MemoryLayout<attribute_set_t>.size
+  private static let exactAttrFixedMaxBytes =
+    attrHeaderBytes + MemoryLayout<attrreference_t>.size + MemoryLayout<dev_t>.size
+    + MemoryLayout<UInt64>.size + MemoryLayout<UInt32>.size * 2
+  private static let exactAttrBufferWordCount = (exactAttrFixedMaxBytes + Int(MAXPATHLEN) + 7) / 4
+
+  static func cloneDirectoryFd(_ dirFd: Int32) throws -> Int32 {
+    let fd = HarnessPOSIXConfinement.cloneDirectoryFD(dirFd)
+    guard fd >= 0 else { throw mapErrno(errno, whenSymlink: false) }
+    return fd
+  }
+
+  static func duplicateAndOpenDir(_ dirFd: Int32) throws -> UnsafeMutablePointer<DIR> {
+    do {
+      return try HarnessPOSIXConfinement.openDirectoryStream(forFD: dirFd)
+    } catch HarnessPOSIXConfinement.DirectoryListError.openFailed(let code),
+      HarnessPOSIXConfinement.DirectoryListError.fdOpenDirFailed(let code)
+    {
+      throw mapErrno(code, whenSymlink: false)
+    } catch {
+      throw Failure.unreadable
+    }
+  }
+
+  static func finalizeOpenedRepositoryDirectory(
+    fd: Int32, expectedName: String
+  ) -> DirectoryOpenOutcome {
+    do {
+      switch try openedEntryNameBytes(fd: fd) {
+      case .exact(let actual):
+        guard actual == Array(expectedName.utf8) else {
+          close(fd)
+          return .absent
+        }
+        return .opened(fd)
+      case .notFound:
+        close(fd)
+        return .absent
+      case .fallback:
+        return .opened(fd)
+      }
+    } catch let failure as Failure {
+      close(fd)
+      return .failed(failure)
+    } catch {
+      close(fd)
+      return .failed(.unreadable)
+    }
+  }
+
+  static func hasExactDirectoryEntry(dirFd: Int32, name: String, stat st: stat) throws -> Bool {
+    let expected = Array(name.utf8)
+    switch try exactEntryNameBytes(dirFd: dirFd, name: name, stat: st) {
+    case .exact(let actual):
+      return actual == expected
+    case .notFound:
+      return false
+    case .fallback:
+      return try containsDirectoryEntry(dirFd: dirFd, nameBytes: expected)
+    }
+  }
+
+  static func nextDirectoryEntryBytes(_ dir: UnsafeMutablePointer<DIR>) throws -> [UInt8]? {
+    do {
+      return try HarnessPOSIXConfinement.nextDirectoryEntryBytes(dir)
+    } catch {
+      throw Failure.unreadable
+    }
+  }
+
+  private static func exactEntryNameBytes(
+    dirFd: Int32, name: String, stat st: stat
+  ) throws -> EntryNameLookup {
+    let isDirectory = (st.st_mode & S_IFMT) == S_IFDIR
+    if !isDirectory, st.st_nlink > 1 { return .fallback }
+    guard volumeSupportsNativeCommonName(fd: dirFd) else {
+      return .fallback
+    }
+    var attrs = attrlist()
+    attrs.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+    attrs.commonattr =
+      attrgroup_t(ATTR_CMN_RETURNED_ATTRS) | attrgroup_t(ATTR_CMN_NAME)
+      | attrgroup_t(ATTR_CMN_DEVID) | attrgroup_t(ATTR_CMN_FILEID)
+    if isDirectory {
+      attrs.dirattr = attrgroup_t(ATTR_DIR_MOUNTSTATUS)
+    } else {
+      attrs.fileattr = attrgroup_t(ATTR_FILE_LINKCOUNT)
+    }
+    var words = [UInt32](repeating: 0, count: exactAttrBufferWordCount)
+    let status = words.withUnsafeMutableBytes { raw in
+      getattrlistat(
+        dirFd, name, &attrs, raw.baseAddress, raw.count,
+        UInt(FSOPT_NOFOLLOW | FSOPT_REPORT_FULLSIZE))
+    }
+    guard status == 0 else { return try mapAttrError(errno) }
+    return try words.withUnsafeBytes {
+      try decodeExactEntryAttrs($0, expectedId: HarnessPOSIXFileID(st), isDirectory: isDirectory)
+    }
+  }
+
+  private static func openedEntryNameBytes(fd: Int32) throws -> EntryNameLookup {
+    guard volumeSupportsNativeCommonName(fd: fd) else {
+      return .fallback
+    }
+    var attrs = attrlist()
+    attrs.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+    attrs.commonattr = attrgroup_t(ATTR_CMN_RETURNED_ATTRS) | attrgroup_t(ATTR_CMN_NAME)
+    attrs.dirattr = attrgroup_t(ATTR_DIR_MOUNTSTATUS)
+    var words = [UInt32](repeating: 0, count: exactAttrBufferWordCount)
+    let status = words.withUnsafeMutableBytes { raw in
+      fgetattrlist(fd, &attrs, raw.baseAddress, raw.count, UInt32(FSOPT_REPORT_FULLSIZE))
+    }
+    guard status == 0 else { return try mapAttrError(errno) }
+    return words.withUnsafeBytes { decodeOpenedEntryName($0) }
+  }
+
+  private static func volumeSupportsNativeCommonName(fd: Int32) -> Bool {
+    var sfs = statfs()
+    guard fstatfs(fd, &sfs) == 0 else { return false }
+    return withUnsafeBytes(of: sfs.f_fstypename) { raw in
+      let end = raw.firstIndex(of: 0) ?? raw.count
+      return raw[..<end].elementsEqual(apfsFsTypeBytes)
+    }
+  }
+
+  private static func mapAttrError(_ errnoCode: Int32) throws -> EntryNameLookup {
+    switch errnoCode {
+    case ENOENT: .notFound
+    case ENOTSUP, EOPNOTSUPP, EINVAL: .fallback
+    default: throw mapErrno(errnoCode, whenSymlink: false)
+    }
+  }
+
+  private static func decodeAttrHeader(
+    _ raw: UnsafeRawBufferPointer, minimumLength: Int
+  ) -> (totalLength: Int, returned: attribute_set_t)? {
+    guard raw.count >= minimumLength else { return nil }
+    let totalLength = Int(raw.loadUnaligned(fromByteOffset: 0, as: UInt32.self))
+    guard totalLength >= minimumLength, totalLength <= raw.count else { return nil }
+    let returned = raw.loadUnaligned(
+      fromByteOffset: MemoryLayout<UInt32>.size, as: attribute_set_t.self)
+    guard (returned.commonattr & attrgroup_t(ATTR_CMN_RETURNED_ATTRS)) != 0 else { return nil }
+    return (totalLength, returned)
+  }
+
+  private static func decodeOpenedEntryName(_ raw: UnsafeRawBufferPointer) -> EntryNameLookup {
+    let mountStatusOffset = attrHeaderBytes + MemoryLayout<attrreference_t>.size
+    let fixedEnd = mountStatusOffset + MemoryLayout<UInt32>.size
+    guard let header = decodeAttrHeader(raw, minimumLength: fixedEnd),
+      (header.returned.commonattr & attrgroup_t(ATTR_CMN_NAME)) != 0,
+      (header.returned.dirattr & attrgroup_t(ATTR_DIR_MOUNTSTATUS)) != 0
+    else { return .fallback }
+    let mountStatus = raw.loadUnaligned(fromByteOffset: mountStatusOffset, as: UInt32.self)
+    guard (mountStatus & UInt32(DIR_MNTSTATUS_MNTPOINT)) == 0,
+      let bytes = decodeAttrCommonName(
+        in: raw, refOffset: attrHeaderBytes, fixedEnd: fixedEnd, totalLength: header.totalLength)
+    else { return .fallback }
+    return .exact(bytes)
+  }
+
+  private static func decodeExactEntryAttrs(
+    _ raw: UnsafeRawBufferPointer, expectedId: HarnessPOSIXFileID, isDirectory: Bool
+  ) throws -> EntryNameLookup {
+    guard let header = decodeAttrHeader(raw, minimumLength: attrHeaderBytes),
+      let parsed = parseExactFixedAttrs(
+        raw, returned: header.returned, totalLength: header.totalLength),
+      let device = parsed.device, let fileId = parsed.fileId
+    else { return .fallback }
+    guard device == expectedId.dev, fileId == UInt64(expectedId.ino) else {
+      throw Failure.unreadable
+    }
+    if isDirectory {
+      guard let mountStatus = parsed.mountStatus,
+        (mountStatus & UInt32(DIR_MNTSTATUS_MNTPOINT)) == 0
+      else { return .fallback }
+    } else {
+      guard let linkCount = parsed.linkCount else { return .fallback }
+      if linkCount != 1 { return .fallback }
+    }
+    guard let nameRefOffset = parsed.nameRefOffset,
+      let bytes = decodeAttrCommonName(
+        in: raw, refOffset: nameRefOffset, fixedEnd: parsed.fixedEnd,
+        totalLength: header.totalLength)
+    else { return .fallback }
+    return .exact(bytes)
+  }
+
+  private static func parseExactFixedAttrs(
+    _ raw: UnsafeRawBufferPointer, returned: attribute_set_t, totalLength: Int
+  ) -> DecodedExactFixedAttrs? {
+    var cursor = attrHeaderBytes
+    var result = DecodedExactFixedAttrs()
+    if (returned.commonattr & attrgroup_t(ATTR_CMN_NAME)) != 0 {
+      let size = MemoryLayout<attrreference_t>.size
+      guard size <= totalLength - cursor else { return nil }
+      result.nameRefOffset = cursor
+      cursor += size
+    }
+    if (returned.commonattr & attrgroup_t(ATTR_CMN_DEVID)) != 0 {
+      guard let value = readAttr(raw, cursor: &cursor, limit: totalLength, as: dev_t.self)
+      else { return nil }
+      result.device = value
+    }
+    if (returned.commonattr & attrgroup_t(ATTR_CMN_FILEID)) != 0 {
+      guard let value = readAttr(raw, cursor: &cursor, limit: totalLength, as: UInt64.self)
+      else { return nil }
+      result.fileId = value
+    }
+    if (returned.dirattr & attrgroup_t(ATTR_DIR_MOUNTSTATUS)) != 0 {
+      guard let value = readAttr(raw, cursor: &cursor, limit: totalLength, as: UInt32.self)
+      else { return nil }
+      result.mountStatus = value
+    }
+    if (returned.fileattr & attrgroup_t(ATTR_FILE_LINKCOUNT)) != 0 {
+      guard let value = readAttr(raw, cursor: &cursor, limit: totalLength, as: UInt32.self)
+      else { return nil }
+      result.linkCount = value
+    }
+    result.fixedEnd = cursor
+    return result
+  }
+
+  private static func readAttr<T>(
+    _ raw: UnsafeRawBufferPointer, cursor: inout Int, limit: Int, as type: T.Type
+  ) -> T? {
+    let size = MemoryLayout<T>.size
+    guard size <= limit - cursor else { return nil }
+    let value = raw.loadUnaligned(fromByteOffset: cursor, as: type)
+    cursor += size
+    return value
+  }
+
+  private static func decodeAttrCommonName(
+    in raw: UnsafeRawBufferPointer, refOffset: Int, fixedEnd: Int, totalLength: Int
+  ) -> [UInt8]? {
+    let ref = raw.loadUnaligned(fromByteOffset: refOffset, as: attrreference_t.self)
+    let dataOffset = Int(ref.attr_dataoffset)
+    let dataLength = Int(ref.attr_length)
+    guard dataOffset >= MemoryLayout<attrreference_t>.size, dataLength >= 2 else { return nil }
+    let start = refOffset + dataOffset
+    guard start >= fixedEnd, start <= totalLength, dataLength <= totalLength - start else {
+      return nil
+    }
+    let end = start + dataLength
+    guard raw[end - 1] == 0 else { return nil }
+    let bytes = Array(raw[start..<(end - 1)])
+    guard !bytes.contains(0), !bytes.contains(0x2F) else { return nil }
+    return bytes
+  }
+
+  private static func containsDirectoryEntry(dirFd: Int32, nameBytes: [UInt8]) throws -> Bool {
+    let dir = try duplicateAndOpenDir(dirFd)
+    defer { closedir(dir) }
+    var count = 0
+    while let bytes = try nextDirectoryEntryBytes(dir) {
+      if HarnessPOSIXConfinement.isDotOrDotDot(bytes) { continue }
+      count += 1
+      guard count <= Limits.maxExactCaseScanEntries else { throw Failure.unreadable }
+      if bytes == nameBytes { return true }
+    }
+    return false
+  }
+}

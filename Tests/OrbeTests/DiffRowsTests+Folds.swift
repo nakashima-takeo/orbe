@@ -4,11 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 畳みを載せた並び——面ごとの畳みの行の範囲。壊れると、畳みが変更行に掛かる・畳みが PR のスレッドの絵を隠す・並列の
-/// 左右で畳む行がずれて行が揃わない。
 extension DiffRowsTests {
-  /// 古い側 30 行・新しい側 32 行で、古い側 10 行目から削除 2 行と追加 4 行の区間。畳みは先頭（古い側 0..<7）と末尾（古い
-  /// 側 15..<30・新しい側 17..<32）。新しい側の行 16（末尾の畳みの直前の文脈）にスレッド。
   private func folded() -> FoldedDiff {
     let old = DiffRows.Side(TextRope(String(repeating: "o\n", count: 29)))
     let new = DiffRows.Side(TextRope(String(repeating: "n\n", count: 31)))
@@ -48,7 +44,6 @@ extension DiffRowsTests {
   }
 }
 
-/// 畳みの場の行差分・両側の大きさ・注記・スレッドの絵・畳み。
 private struct FoldedDiff {
   let hunks: [LineHunk]
   let old: DiffRows.Side
@@ -58,7 +53,6 @@ private struct FoldedDiff {
   let folds: [DiffFolds.Fold]
 }
 
-/// 並びに置くだけの絵の差し込み（絵を描かない）。
 @MainActor
 private final class FoldStubZone: SurfaceZone {
   func picture(width: CGFloat) -> ZonePicture { ZonePicture(height: 10) }

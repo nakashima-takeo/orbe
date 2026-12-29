@@ -3,18 +3,10 @@ import XCTest
 
 @testable import Orbe
 
-/// PR のレビューとチェックの結果の読み取り（`GitHubCLI.pullRequestResults`）。PATH に偽の `gh` を置いて本物の子プロセスで測る。
-///
-/// 壊れると何が起きるか: チェックの無い PR・判定の無い PR で読み取り全体が失敗し、概要の「状態」の 2 行が「取得できません」に
-/// なる。コミットの状態（StatusContext）の失敗が数に入らず、失敗が在るのに赤い点が出ない。実行中のチェックが成功や失敗に
-/// 数えられる。消えたアカウントの人の札が出る。100 件を越えるチェックの数が、読んだ一覧の数で止まる。GitHub が判定を返さない
-/// リポジトリで、修正依頼の札が並んでいても値が判定を示さない。GitHub の判定（承認の数が足りないレビュー待ちなど）が札から
-/// 導いた判定で上書きされる。スキップしたチェックに「0 秒」が出る。
 final class GitHubCLIResultsTests: OrbeTestCase {
   private var dir: URL!
   private let id = GitHubItemID(repo: "o/2048", number: 7)!
 
-  /// 偽 `gh`。どの問い合わせにも `answer` の中身を返す。
   override func setUpWithError() throws {
     dir = TestScratch.caseDir.appendingPathComponent("orbe-gh-results-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -55,8 +47,6 @@ final class GitHubCLIResultsTests: OrbeTestCase {
       + #""checkSuite":{"workflowRun":\#(run)}}"#
   }
 
-  /// 数は GitHub が数えた値で、チェックとコミットの状態を足す。一覧は、終わっていないチェックを実行中、終わったものを結論で分け、
-  /// 所要時間は終わったチェックの始まりと終わりの時刻の差。人の一覧は、承認か修正依頼をした、アカウントの在る人だけ。
   func testReviewsAndChecksAreReadWithGitHubsCounts() throws {
     let reviews =
       #"{"totalCount":5,"nodes":[{"state":"CHANGES_REQUESTED","author":{"login":"sora"}},"#
@@ -112,8 +102,6 @@ final class GitHubCLIResultsTests: OrbeTestCase {
     XCTAssertEqual(results.unreadChecks, 102)
   }
 
-  /// GitHub が判定を返さないときは、人ごとの最新のレビューから導く——修正依頼が 1 つでも在れば修正依頼、無くて承認が在れば
-  /// 承認済み。GitHub が判定を返すときは、札と食い違ってもそれを使う。
   func testTheDecisionFollowsTheReviewsOnlyWhenGitHubGivesNone() throws {
     let reviews = { (states: [String]) in
       let nodes = states.enumerated().map { #"{"state":"\#($1)","author":{"login":"u\#($0)"}}"# }
@@ -131,7 +119,6 @@ final class GitHubCLIResultsTests: OrbeTestCase {
     XCTAssertEqual(try decision(#""REVIEW_REQUIRED""#, ["APPROVED"]), .reviewRequired)
   }
 
-  /// 所要時間は、結論がスキップのチェックには持たせず、中立で終わったチェックには持たせる（どちらもスキップの側に数える）。
   func testASkippedCheckHasNoDurationButANeutralOneDoes() throws {
     let nodes = [
       checkRun(
@@ -152,7 +139,6 @@ final class GitHubCLIResultsTests: OrbeTestCase {
     XCTAssertEqual(results.checks.map(\.duration), [nil, 34])
   }
 
-  /// チェックが 1 つも無い PR（`statusCheckRollup` が null）・判定もレビューも無い PR は、読めて、数も一覧も空になる。
   func testAPullRequestWithoutChecksOrReviewsIsReadAsEmpty() throws {
     let results = try read(
       #"{"headRefOid":"h1","reviewDecision":null,"#

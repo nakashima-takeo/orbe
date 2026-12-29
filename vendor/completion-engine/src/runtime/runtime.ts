@@ -41,6 +41,7 @@ export const getSuggestions = async (cmd: string, cwd: string, shell: Shell, sig
     return;
   }
   if (!rootToken.complete) {
+    if (rootToken.hasEscapeOrQuote) return;
     return runCommand(rootToken);
   }
 
@@ -52,6 +53,9 @@ export const getSuggestions = async (cmd: string, cwd: string, shell: Shell, sig
 
   signal?.throwIfAborted();
   const lastCommand = activeCmd.at(-1);
+  if (lastCommand && !lastCommand.complete && lastCommand.closedQuote) {
+    return;
+  }
   const { cwd: resolvedCwd, pathy, complete: pathyComplete } = await resolveCwd(lastCommand, cwd, shell, signal);
   if (pathy && lastCommand) {
     lastCommand.isPath = true;

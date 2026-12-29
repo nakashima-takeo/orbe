@@ -1,25 +1,13 @@
 import AppKit
 
-/// ソース管理の行だけが使う色（行に共通の色は `RowColors`）。外観ごとに 1 度だけ解いて使い回す。
 struct ScmRowColors {
-  let icon: CGColor
   let accent: CGColor
-  /// 行のボタンの押せない字（editor.text .3）。
   let buttonDisabled: CGColor
-  /// 見出しのツールの押せない字（muted .35。SwiftUI の見出しのツール `ScmToolButton` と同じ）。
-  let toolDisabled: CGColor
-  /// 点の輪と中抜きの点の地（`bgBase`）。
-  let ground: CGColor
-  let headerHover: CGColor
-  let fileHover: CGColor
-  let toolHover: CGColor
+  let rowHover: CGColor
+  let bulkHover: CGColor
   let buttonHover: CGColor
-  let countStrong: CGColor
-  let graphLine: CGColor
-  let localRefGround: CGColor
-  let localRefBorder: CGColor
-  let remoteRefGround: CGColor
-  let remoteRefBorder: CGColor
+  let count: CGColor
+  let stagedCount: CGColor
   private let badges: [GitStatus.Badge: CGColor]
 
   @MainActor private static let resolved = PerAppearance { ScmRowColors() }
@@ -27,27 +15,19 @@ struct ScmRowColors {
   @MainActor static func of(_ appearance: NSAppearance) -> ScmRowColors { resolved(appearance) }
 
   private init() {
-    icon = Theme.Color.editorIcon.cgColor
     accent = Theme.Color.accentBright.cgColor
-    buttonDisabled = Theme.Color.editorText.withAlphaComponent(0.3).cgColor
-    toolDisabled = Theme.Color.editorMuted.withAlphaComponent(0.35).cgColor
-    ground = Theme.Color.bgBase.cgColor
-    headerHover = EditorStyle.fill(0.04).cgColor
-    fileHover = EditorStyle.fill(0.045).cgColor
-    toolHover = EditorStyle.fill(0.08).cgColor
-    buttonHover = EditorStyle.fill(0.10).cgColor
-    countStrong = Theme.Color.accentPrimary.withAlphaComponent(0.35).cgColor
-    graphLine = EditorStyle.hairline(0.12).cgColor
-    localRefGround = Theme.Color.accentPrimary.withAlphaComponent(0.18).cgColor
-    localRefBorder = Theme.Color.accentPrimary.withAlphaComponent(0.4).cgColor
-    remoteRefGround = EditorStyle.fill(0.06).cgColor
-    remoteRefBorder = EditorStyle.hairline(0.14).cgColor
+    buttonDisabled = Theme.Color.editorMuted.withAlphaComponent(0.35).cgColor
+    rowHover = EditorStyle.fill(Theme.Opacity.editorTreeHover).cgColor
+    bulkHover = EditorStyle.fill(0.11).cgColor
+    buttonHover = EditorStyle.fill(0.12).cgColor
+    count = EditorStyle.fill(0.08).cgColor
+    stagedCount = Theme.Color.accentPrimary.withAlphaComponent(0.22).cgColor
     badges = [
       .modified: Theme.Color.diffModified.cgColor, .added: Theme.Color.diffAdded.cgColor,
-      .untracked: Theme.Color.diffAdded.cgColor, .conflicted: Theme.Color.conflict.cgColor,
+      .deleted: Theme.Color.diffRemoved.cgColor, .untracked: Theme.Color.diffAdded.cgColor,
+      .conflicted: Theme.Color.danger.cgColor,
     ]
   }
 
-  /// バッジの字と、その行の名前の色（エクスプローラーと同じ）。
   func badge(_ badge: GitStatus.Badge) -> CGColor { badges[badge]! }
 }

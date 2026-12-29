@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 設定パレット「エージェントの起動コマンド」編集画面の本文ビュー。
-/// 上部のセグメントバーと低窓スクロール器は `PaletteCard` が所有し、ここは編集フォーム本体のみを描く。
 struct AgentLaunchCommandEditorView: View {
   @Bindable var editor: AgentLaunchCommandEditorModel
   @Environment(\.localization) private var l10n
@@ -18,8 +16,6 @@ struct AgentLaunchCommandEditorView: View {
     .padding(.top, Theme.Space.tick)
     .padding(.bottom, Theme.Space.bar)
   }
-
-  // MARK: - 見出し行
 
   private var headingRow: some View {
     HStack(spacing: Theme.Space.step) {
@@ -78,8 +74,6 @@ struct AgentLaunchCommandEditorView: View {
     }
   }
 
-  // MARK: - 入力ボックス
-
   private var inputBorderColor: Color {
     if editor.displayedError != nil { return Color.theme.danger }
     if editor.isFieldFocused { return Color.theme.accentPrimary.opacity(0.65) }
@@ -119,8 +113,6 @@ struct AgentLaunchCommandEditorView: View {
       RoundedRectangle(cornerRadius: Theme.Radius.md)
         .strokeBorder(inputBorderColor, lineWidth: inputBorderWidth))
   }
-
-  // MARK: - 診断バナー（エラー優先・複数警告は縦並び）
 
   @ViewBuilder private var diagnosticBanner: some View {
     if let error = editor.displayedError {
@@ -163,8 +155,6 @@ struct AgentLaunchCommandEditorView: View {
           .strokeBorder(Color.theme.stateWaiting.opacity(0.30), lineWidth: Theme.Stroke.hairline))
     }
   }
-
-  // MARK: - 実行プレビューカード
 
   private var previewCard: some View {
     let hasError = editor.displayedError != nil

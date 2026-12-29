@@ -3,11 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ブランチの PR を引く段（`GitHubBranchPullRequestLookup`）。ブランチごとに GitHub 上の同一性と、
-/// PR の一覧（head がその同一性と等しいものだけ）または引けない理由を答え、リポジトリの台帳も返す。
-///
-/// 壊れると何が起きるか: 他人の fork の同名ブランチに立った PR がタスクに付く。引けない理由を取り違える
-/// （GitHub でないリポジトリを「確かめられない」と答える・gh の失敗を「PR が無い」と答える）。
 extension WorktreePaletteRemoteLedgerProviderTests {
   private func lookup(_ branches: Set<String>, cache: GitHubCache = GitHubCache()) throws
     -> GitHubBranchPullRequests
@@ -21,24 +16,22 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     return try XCTUnwrap(found)
   }
 
-  private func openRepo() throws -> GitRepo {
+  func openRepo() throws -> GitRepo {
     var repo: GitRepo?
     GitRepo.open(cwd: root) { repo = $0 }
     XCTAssertTrue(waitUntil(20) { repo != nil })
     return try XCTUnwrap(repo)
   }
 
-  /// 同一性が GitHub のブランチと決まれば、head がリポジトリまで含めてその同一性と等しい PR だけを返す。
-  func testTheBranchAnswersItsIdentityAndOnlyItsOwnPullRequests() throws {
+  func testEditorQueriesOpenOnceAndKeepsOnlyTheMatchingHead() throws {
     addRemote("origin", "me/r")
     try answer("me/r", found: "me/r")
     XCTAssertTrue(git(["branch", "feat"]).isSuccess)
     try serveBranchPullRequests(
-      "feat",
+      "feat", state: .open,
       "["
         + [
           branchPR(9, head: "feat", state: "OPEN", from: "stranger/r"),
-          branchPR(8, head: "feat", state: "CLOSED", from: "me/r"),
           branchPR(7, head: "feat", state: "OPEN", from: "me/r"),
         ].joined(separator: ",") + "]")
 
@@ -49,10 +42,24 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     guard case .gitHub(ref, .success(let pullRequests))? = found.branches["feat"] else {
       return XCTFail("GitHub のブランチと決まり、PR の一覧が返る: \(String(describing: found.branches["feat"]))")
     }
-    XCTAssertEqual(pullRequests.map(\.number), [8, 7])
+    XCTAssertEqual(pullRequests.map(\.number), [7])
+    XCTAssertEqual(calls("P"), ["me/r me:feat open"])
   }
 
-  /// GitHub でないリポジトリは gh に問い合わせず、台帳も同一性も持たない。
+  func testEditorFailsAfterOneOpenQueryAtTheLimit() throws {
+    addRemote("origin", "me/r")
+    try answer("me/r", found: "me/r")
+    XCTAssertTrue(git(["branch", "feat"]).isSuccess)
+    try serveTruncatedPullRequests("feat")
+
+    let found = try lookup(["feat"])
+
+    XCTAssertEqual(calls("P"), ["me/r me:feat open"])
+    XCTAssertEqual(
+      found.branches["feat"],
+      .gitHub(GitHubBranchRef(repo: mine, branch: "feat"), pullRequests: .failure(.reason(""))))
+  }
+
   func testANonGitHubRepositoryIsNotGitHub() throws {
     XCTAssertTrue(git(["remote", "add", "origin", "https://gitlab.com/me/r.git"]).isSuccess)
     XCTAssertTrue(git(["branch", "feat"]).isSuccess)
@@ -65,8 +72,6 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     XCTAssertTrue(calls("H").isEmpty, "PR は問い合わせない")
   }
 
-  /// push 先の remote の正式名を確かめられないブランチは「確かめられない」で、PR を問い合わせない（「GitHub でない」と
-  /// 読まない）。
   func testABranchPushedToAnUnverifiedRemoteIsUnverified() throws {
     addRemote("origin", "me/r")
     try answer("me/r", found: "me/r")
@@ -82,16 +87,12 @@ extension WorktreePaletteRemoteLedgerProviderTests {
     XCTAssertTrue(calls("H").isEmpty, "PR は問い合わせない")
   }
 
-  /// 問い合わせの失敗は、失敗の種類つきで、そのブランチだけに限られる。
   func testAFailedQueryCarriesTheFailureForThatBranchOnly() throws {
     addRemote("origin", "me/r")
     try answer("me/r", found: "me/r")
     XCTAssertTrue(git(["branch", "feat"]).isSuccess)
     XCTAssertTrue(git(["branch", "other"]).isSuccess)
-    try serveBranchPullRequests("feat", "")
-    let branchFile = ghDir.appendingPathComponent("branch/feat").path
-    try write("error connecting to api.github.com\n", to: branchFile + ".stderr")
-    try write("1", to: branchFile + ".exit")
+    try serveUnreachablePullRequests("feat", state: .open)
 
     let found = try lookup(["feat", "other"])
 
@@ -103,34 +104,21 @@ extension WorktreePaletteRemoteLedgerProviderTests {
       .gitHub(GitHubBranchRef(repo: mine, branch: "other"), pullRequests: .success([])))
   }
 
-  /// PR は、同一性のリポジトリを名指しして引く。fork でなければ問い合わせは 1 回。
-  func testABranchOfANonForkAsksOnlyItsOwnRepository() throws {
-    addRemote("origin", "me/r")
-    try answer("me/r", found: "me/r")
-    XCTAssertTrue(git(["branch", "feat"]).isSuccess)
-
-    _ = try lookup(["feat"])
-
-    XCTAssertEqual(calls("P"), ["me/r feat"])
-  }
-
-  /// push 先が fork なら、fork と親の両方を名指しして引き、作成日時の新しい順にまとめる——fork から親へ出した PR も、
-  /// fork の中の PR も、そのブランチの PR になる。
-  func testAForkBranchAlsoAsksTheParentAndMergesByCreation() throws {
+  func testEditorQueriesOpenOncePerForkAndParentAndMergesByCreation() throws {
     addRemote("origin", "me/r")
     try answer("me/r", found: "me/r", parent: "up/r")
     XCTAssertTrue(git(["branch", "feat"]).isSuccess)
     try serveBranchPullRequests(
-      "feat", in: "me/r",
+      "feat", in: "me/r", state: .open,
       "["
         + [
           branchPR(
-            5, head: "feat", state: "CLOSED", from: "me/r", createdAt: "2026-03-01T00:00:00Z"),
+            5, head: "feat", state: "OPEN", from: "me/r", createdAt: "2026-03-01T00:00:00Z"),
           branchPR(
-            3, head: "feat", state: "CLOSED", from: "me/r", createdAt: "2026-01-01T00:00:00Z"),
+            3, head: "feat", state: "OPEN", from: "me/r", createdAt: "2026-01-01T00:00:00Z"),
         ].joined(separator: ",") + "]")
     try serveBranchPullRequests(
-      "feat", in: "up/r",
+      "feat", in: "up/r", state: .open,
       "["
         + [
           branchPR(9, head: "feat", state: "OPEN", from: "me/r", createdAt: "2026-02-01T00:00:00Z"),
@@ -140,18 +128,20 @@ extension WorktreePaletteRemoteLedgerProviderTests {
 
     let found = try lookup(["feat"])
 
-    XCTAssertEqual(Set(calls("P")), ["me/r feat", "up/r feat"])
-    XCTAssertEqual(found.branches["feat"]?.pullRequests?.map(\.number), [5, 9, 3])
+    XCTAssertEqual(calls("P").sorted(), ["me/r me:feat open", "up/r me:feat open"])
+    guard case .gitHub(_, .success(let pullRequests))? = found.branches["feat"] else {
+      return XCTFail("PR の一覧が返る: \(String(describing: found.branches["feat"]))")
+    }
+    XCTAssertEqual(pullRequests.map(\.number), [5, 9, 3])
   }
 
-  /// ブランチの PR を引く段は、worktree パレットの掃除が持つブランチの PR のキャッシュを書き換えない——掃除は gh の既定の
-  /// リポジトリから取った値で先に判定するので、問い合わせ先の違う（push 先と親の）値が混ざると、判定が描いた後に変わる。
   func testTheLookupLeavesTheCleansCachedPullRequestsAlone() throws {
     addRemote("origin", "me/r")
     try answer("me/r", found: "me/r", parent: "up/r")
     XCTAssertTrue(git(["branch", "feat"]).isSuccess)
     try serveBranchPullRequests(
-      "feat", in: "up/r", "[" + branchPR(9, head: "feat", state: "MERGED", from: "me/r") + "]")
+      "feat", in: "up/r", state: .open,
+      "[" + branchPR(9, head: "feat", state: "OPEN", from: "me/r") + "]")
     let cache = GitHubCache()
     let commonDir = try openRepo().commonDir
     let cleans = [
@@ -159,48 +149,243 @@ extension WorktreePaletteRemoteLedgerProviderTests {
         number: 4, headRefName: "feat", state: "OPEN", baseRefName: "main", headRepository: mine,
         url: "https://github.com/me/r/pull/4")
     ]
-    cache.setBranchPullRequests(cleans, head: "feat", for: commonDir)
+    let head = GitHubBranchRef(repo: mine, branch: "feat")
+    cache.setBranchPullRequests(cleans, head: head, for: commonDir)
 
     _ = try lookup(["feat"], cache: cache)
 
-    XCTAssertEqual(cache.entry(for: commonDir)?.branchPullRequests, ["feat": cleans])
+    XCTAssertEqual(cache.entry(for: commonDir)?.branchPullRequests, [head: cleans])
   }
 
-  /// fork と親のどちらかの問い合わせが失敗すれば、そのブランチの答えは失敗——引けた側の PR だけで「無い」とも
-  /// 「これだけ」とも読ませない。
   func testAFailedQueryOnEitherSideFailsTheForkBranch() throws {
     addRemote("origin", "me/r")
     try answer("me/r", found: "me/r", parent: "up/r")
-    XCTAssertTrue(git(["branch", "feat"]).isSuccess)
-    for (failing, answering) in [("me/r", "up/r"), ("up/r", "me/r")] {
-      let failingFile = ghDir.appendingPathComponent(
-        "branch/\(failing.replacingOccurrences(of: "/", with: "__"))__feat"
-      ).path
-      let answeringFile = ghDir.appendingPathComponent(
-        "branch/\(answering.replacingOccurrences(of: "/", with: "__"))__feat"
-      ).path
-      for leftover in [answeringFile + ".stderr", answeringFile + ".exit"] {
-        try? FileManager.default.removeItem(atPath: leftover)
+    for (side, failing, answering) in [("fork", "me/r", "up/r"), ("parent", "up/r", "me/r")] {
+      let offline = "offline-\(side)"
+      let truncated = "truncated-\(side)"
+      for branch in [offline, truncated] {
+        XCTAssertTrue(git(["branch", branch]).isSuccess)
+        let pr = branchPR(3, head: branch, state: "OPEN", from: mine.value)
+        try serveBranchPullRequests(branch, in: answering, state: .open, "[\(pr)]")
       }
-      try serveBranchPullRequests(
-        "feat", in: answering, "[" + branchPR(3, head: "feat", state: "OPEN", from: "me/r") + "]")
-      try write("", to: failingFile)
-      try write("error connecting to api.github.com\n", to: failingFile + ".stderr")
-      try write("1", to: failingFile + ".exit")
+      try serveUnreachablePullRequests(offline, in: failing, state: .open)
+      try serveTruncatedPullRequests(truncated, in: failing)
 
-      let found = try lookup(["feat"])
+      let found = try lookup([offline, truncated])
 
       XCTAssertEqual(
-        found.branches["feat"],
-        .gitHub(GitHubBranchRef(repo: mine, branch: "feat"), pullRequests: .failure(.unreachable)),
-        "\(failing) の問い合わせが失敗")
+        found.branches[offline],
+        .gitHub(GitHubBranchRef(repo: mine, branch: offline), pullRequests: .failure(.unreachable)))
+      XCTAssertEqual(
+        found.branches[truncated],
+        .gitHub(GitHubBranchRef(repo: mine, branch: truncated), pullRequests: .failure(.reason("")))
+      )
     }
   }
 
-  /// 作成ページの URL は push の後に GitHub が案内するもの。ブランチ名の `/` は残し、URL で意味を持つ文字はエンコードする。
   func testThePullRequestCreationURL() {
     XCTAssertEqual(
       GitHubBranchRef(repo: mine, branch: "feat/a#1").pullRequestCreationURL?.absoluteString,
       "https://github.com/me/r/pull/new/feat/a%231")
+  }
+}
+
+extension WorktreePaletteRemoteLedgerProviderTests {
+  func addCachedGoneWorktree(_ head: GitHubBranchRef, key: String) throws {
+    let branch = head.branch
+    _ = try addWorktree("wt-\(branch)", branch: branch)
+    XCTAssertTrue(git(["config", "branch.\(branch).remote", "origin"]).isSuccess)
+    XCTAssertTrue(git(["config", "branch.\(branch).merge", "refs/heads/\(branch)"]).isSuccess)
+    GitHubCache.shared.setBranchPullRequests([], head: head, for: key)
+  }
+
+  func testCleanKeepsBothOpenAndMergedPRsWithTheSameNumberAcrossForkAndParent() throws {
+    addRemote("origin", "me/old")
+    XCTAssertTrue(
+      git(["remote", "add", "upstream", "https://github.company.com/private/r.git"]).isSuccess)
+    try answer("me/old", found: "me/r", parent: "up/r")
+    _ = try addWorktree("wt-feat", branch: "feat")
+    func pr(_ number: Int, _ state: String, _ date: String) -> String {
+      branchPR(number, head: "feat", state: state, from: "me/r", createdAt: date + "T00:00:00Z")
+    }
+    try serveBranchPullRequests(
+      "feat", in: "me/r",
+      "[\(pr(3, "MERGED", "2026-03-04")),\(pr(1, "CLOSED", "2026-03-01"))]")
+    try serveBranchPullRequests(
+      "feat", in: "up/r",
+      "[\(pr(9, "MERGED", "2026-03-03")),\(pr(3, "OPEN", "2026-03-02"))]")
+    let (model, provider) = makeProvider()
+
+    provider.load()
+    XCTAssertTrue(
+      waitUntil(20) {
+        provider.landedBranchPRs["feat"] != nil && model.classification != nil
+          && !model.classificationPending
+      })
+
+    XCTAssertEqual(calls("R"), ["me/old"])
+    XCTAssertEqual(calls("P").sorted(), ["me/r me:feat all", "up/r me:feat all"])
+    let prs = try XCTUnwrap(provider.landedBranchPRs["feat"])
+    XCTAssertEqual(prs.map(\.number), [3, 9, 3, 1])
+    XCTAssertEqual(prs.map(\.state), ["MERGED", "MERGED", "OPEN", "CLOSED"])
+    let row = try XCTUnwrap(model.classification?.first { $0.branch == "feat" })
+    XCTAssertEqual(row.group, .caution)
+    XCTAssertTrue(row.vocabulary.contains(.openPR(3)))
+    XCTAssertTrue(row.vocabulary.contains(.mergedPR(3, base: "main")))
+  }
+
+  func testCleanForkTruncationTakesPriorityOverFailureAndClearsTheCache() throws {
+    addRemote("origin", "me/r")
+    try answer("me/r", found: "me/r", parent: "up/r")
+    let key = try openRepo().commonDir
+    let head = GitHubBranchRef(repo: mine, branch: "feat")
+    let offline = GitHubBranchRef(repo: mine, branch: "offline")
+    for ref in [head, offline] {
+      _ = try addWorktree("wt-\(ref.branch)", branch: ref.branch)
+      GitHubCache.shared.setBranchPullRequests([], head: ref, for: key)
+    }
+    try serveUnreachablePullRequests("feat", in: "me/r")
+    try serveTruncatedPullRequests("feat", in: "up/r")
+    try serveUnreachablePullRequests("offline", in: "up/r")
+    let (_, provider) = makeProvider()
+
+    provider.load()
+    XCTAssertTrue(
+      waitUntil(20) {
+        provider.branchPRFetches.count == 2 && !provider.branchPRFetches.values.contains(.fetching)
+      })
+
+    XCTAssertEqual(provider.branchPRFetches[head], .failed(allowCache: false))
+    XCTAssertEqual(provider.branchPRStates["feat"], .failed)
+    XCTAssertEqual(provider.branchPRFetches[offline], .failed(allowCache: true))
+    XCTAssertEqual(provider.branchPRStates["offline"], .loaded([]))
+    XCTAssertEqual(GitHubCache.shared.entry(for: key)?.branchPullRequests, [offline: []])
+    XCTAssertEqual(
+      calls("P").sorted(),
+      [
+        "me/r me:feat all", "me/r me:offline all", "up/r me:feat all",
+        "up/r me:feat open", "up/r me:offline all",
+      ])
+  }
+
+  func testLateEmptyResultsCannotRestoreDiscardedOrReplaceNewerPRsOnReopen() throws {
+    addRemote("origin", "me/r")
+    try answer("me/r", found: "me/r")
+    let key = try openRepo().commonDir
+    let truncated = GitHubBranchRef(repo: mine, branch: "limit")
+    let open = GitHubBranchRef(repo: mine, branch: "feat")
+    for head in [truncated, open] {
+      _ = try addWorktree("wt-\(head.branch)", branch: head.branch)
+      GitHubCache.shared.setBranchPullRequests([], head: head, for: key)
+    }
+    let firstDirectory = try XCTUnwrap(ghDir)
+    try gate("branch")
+    let (_, first) = makeProvider()
+    first.load()
+    XCTAssertTrue(waitUntil(20) { self.calls("P").count == 2 })
+
+    try stageGh()
+    try serveTruncatedPullRequests("limit")
+    try serveBranchPullRequests(
+      "feat", "[\(branchPR(7, head: "feat", state: "OPEN", from: "me/r"))]")
+    let (_, second) = makeProvider()
+    second.load()
+    let pr = GitHubBranchPR(
+      number: 7, headRefName: "feat", state: "OPEN", baseRefName: "main", headRepository: mine)
+    XCTAssertTrue(
+      waitUntil(20) {
+        second.branchPRFetches == [truncated: .failed(allowCache: false), open: .loaded([pr])]
+      })
+    XCTAssertEqual(GitHubCache.shared.entry(for: key)?.branchPullRequests, [open: [pr]])
+
+    try ungate("branch", in: firstDirectory)
+    XCTAssertTrue(
+      waitUntil(20) { first.branchPRFetches == [truncated: .loaded([]), open: .loaded([])] })
+    XCTAssertEqual(GitHubCache.shared.entry(for: key)?.branchPullRequests, [open: [pr]])
+
+    try stageGh()
+    try serveUnreachablePullRequests("limit")
+    try serveUnreachablePullRequests("feat")
+    try gate("branch")
+    let (_, third) = makeProvider()
+    third.load()
+    XCTAssertTrue(waitUntil(20) { self.calls("P").count == 2 })
+    XCTAssertEqual(third.branchPRStates["limit"], .fetching)
+    XCTAssertEqual(third.branchPRStates["feat"], .loaded([pr]))
+    try ungate("branch")
+    XCTAssertTrue(waitUntil(20) { !third.branchPRFetches.values.contains(.fetching) })
+    XCTAssertEqual(third.branchPRFetches[truncated], .failed(allowCache: true))
+    XCTAssertEqual(third.branchPRFetches[open], .failed(allowCache: true))
+    XCTAssertEqual(third.branchPRStates["limit"], .failed)
+    XCTAssertEqual(third.branchPRStates["feat"], .loaded([pr]))
+  }
+
+  func testCleanDiscardsOnlyTheTruncatedHeadAndIgnoresLateCacheWrites() throws {
+    addRemote("origin", "me/r")
+    try answer("me/r", found: "me/r")
+    let commonDir = try openRepo().commonDir
+    let head = GitHubBranchRef(repo: mine, branch: "feat")
+    let offline = GitHubBranchRef(repo: mine, branch: "offline")
+    let cache = GitHubCache.shared
+    for ref in [head, offline] { try addCachedGoneWorktree(ref, key: commonDir) }
+    let other = GitHubBranchRef(repo: GitHubRepoName(nameWithOwner: "other/r"), branch: "feat")
+    let pr = GitHubBranchPR(
+      number: 7, headRefName: "feat", state: "OPEN", baseRefName: "main", headRepository: other.repo
+    )
+    cache.setBranchPullRequests([pr], head: other, for: commonDir)
+    XCTAssertEqual(cache.entry(for: commonDir)?.branchPullRequests[head], [])
+    try serveTruncatedPullRequests("feat")
+    try serveUnreachablePullRequests("offline")
+    let (model, provider) = makeProvider()
+
+    provider.load()
+    XCTAssertTrue(
+      waitUntil(20) {
+        provider.branchPRFetches.count == 2 && !provider.branchPRFetches.values.contains(.fetching)
+          && model.classification != nil && !model.classificationPending
+      })
+
+    XCTAssertEqual(cache.entry(for: commonDir)?.branchPullRequests, [other: [pr], offline: []])
+    XCTAssertEqual(provider.branchPRStates["offline"], .loaded([]))
+    XCTAssertEqual(model.classification?.first { $0.branch == "offline" }?.group, .safe)
+    XCTAssertEqual(provider.branchPRStates["feat"], .failed)
+
+    cache.setBranchPullRequests([], head: head, for: commonDir)
+    provider.rebuild()
+
+    XCTAssertEqual(provider.branchPRStates["feat"], .failed)
+    let row = try XCTUnwrap(model.classification?.first { $0.branch == "feat" })
+    XCTAssertEqual(row.group, .caution)
+    XCTAssertTrue(row.chips.contains(.unverified))
+  }
+
+  func testCleanUnchecksCachedSafeRowsWhenParentIsTruncatedOrHasAnOpenPR() throws {
+    addRemote("origin", "me/r")
+    try answer("me/r", found: "me/r", parent: "up/r")
+    let key = try openRepo().commonDir
+    for branch in ["limit", "feat"] {
+      try addCachedGoneWorktree(GitHubBranchRef(repo: mine, branch: branch), key: key)
+    }
+    try serveTruncatedPullRequests("limit", in: "up/r")
+    try serveBranchPullRequests(
+      "feat", in: "up/r", "[\(branchPR(7, head: "feat", state: "OPEN", from: "me/r"))]")
+    try gate("branch")
+    let (model, provider) = makeProvider()
+
+    provider.load()
+    XCTAssertTrue(
+      waitUntil(20) {
+        self.calls("P").count == 4 && model.classification != nil && !model.classificationPending
+      })
+    XCTAssertEqual(model.clean.checkedRows.compactMap(\.branch).sorted(), ["feat", "limit"])
+
+    try ungate("branch")
+    XCTAssertTrue(waitUntil(20) { !provider.branchPRFetches.values.contains(.fetching) })
+    let rows = model.clean.rows.filter { $0.group == .caution }
+    XCTAssertEqual(rows.compactMap(\.branch).sorted(), ["feat", "limit"])
+    XCTAssertTrue(rows.contains { $0.branch == "limit" && $0.chips.contains(.unverified) })
+    XCTAssertTrue(rows.contains { $0.branch == "feat" && $0.chips.contains(.openPR(7)) })
+    XCTAssertTrue(model.clean.checked.isEmpty)
+    XCTAssertTrue(model.clean.requests().isEmpty)
   }
 }

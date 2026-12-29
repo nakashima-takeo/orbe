@@ -1,0 +1,57 @@
+import Foundation
+
+final class HarnessTurnState {
+  let startedApprovalMode: String?
+  let startedAt: Date
+  let startedUptime: TimeInterval
+  var cancelled: HarnessCancelCause?
+  var forcedFailureReason: String?
+  var agyQuotaWarningDetected = false
+  var agyTrailingChars = "\n"
+
+  init(startedApprovalMode: String?, startedAt: Date, startedUptime: TimeInterval) {
+    self.startedApprovalMode = startedApprovalMode
+    self.startedAt = startedAt
+    self.startedUptime = startedUptime
+  }
+}
+
+struct HarnessTurnQuotaExceeded: Equatable, Sendable {
+  enum Source: Equatable, Sendable {
+    case acpError
+    case agyWarningVerified
+  }
+
+  let poolId: String?
+  let meterId: String?
+  let resetsAt: Date?
+  let rateLimit: HarnessACPClaudeRateLimit?
+  let source: Source
+}
+
+enum HarnessTurnFailureKind: Equatable, Sendable {
+  case general
+  case quotaExceeded(HarnessTurnQuotaExceeded)
+  case fallbackExhausted(HarnessFallbackExhaustedDetail)
+}
+
+struct HarnessTurnFailure: Equatable, Sendable {
+  let message: String
+  let kind: HarnessTurnFailureKind
+
+  static func general(_ message: String) -> HarnessTurnFailure {
+    HarnessTurnFailure(message: message, kind: .general)
+  }
+}
+
+enum HarnessTurnResult: Equatable {
+  case completed(HarnessTurnMeta)
+  case cancelled(HarnessCancelCause)
+  case failed(HarnessTurnFailure)
+}
+
+enum HarnessAgyExhaustionVerification: Equatable, Sendable {
+  case exhausted(poolId: String?, resetsAt: Date?)
+  case notExhausted
+  case inconclusive
+}

@@ -1,57 +1,160 @@
 import AppKit
+import OrbeEditorCore
 
-/// タブを閉じる合流点と、人の操作のときだけ挟む未保存の確認。
 extension WindowController {
-  /// タブを閉じる唯一の合流点。発火源はユーザー操作（Cmd+W・中クリック）に限らず、shell の exit
-  /// （close_surface_cb → onClose）が背景タブ・背景 workspace からも届くため、
-  /// アクティブ文脈を前提にせず所属 workspace を特定して処理する。
-  /// 制御 API（`close_tab`）も id 解決の上でここへ委譲する（WindowController+Control）ため internal。
-  /// 人の操作（`.gesture`）で連の最後のタブを閉じるとき、連のエディターに未保存の文書があれば sheet で確認してから
-  /// 閉じる——保存が外部変更で失敗すれば閉じない。連の途中のタブは問わない（エディターは残る）。シェル終了・制御 API で
-  /// 連の最後のタブが閉じたときは黙って捨てる。応答が返るまでにタブが消えて
-  /// いれば（シェル終了）何もしない。`runModal` は使わない——`tab.close` は main-queue のブロックから
-  /// 届き、その中のモーダルは端末描画と制御 API を止める（`WindowController+Quit` の注記）。
-  func closeTab(_ tab: TerminalTab?, origin: TabCloseOrigin) {
-    guard let tab else { return }
-    let unsaved =
-      origin == .gesture && isLastOfGroup(tab) ? tab.group.unsavedDocuments() : []
-    guard !unsaved.isEmpty else {
+  struct GestureCloseState {
+    let unsaved: [EditorDocument]
+    let busyHarnessCount: Int
+    let jobs: HarnessCloseGate.WorkspaceJobs
+  }
+
+  struct GestureCloseTarget {
+    let scope: HarnessCloseGate.Scope
+    let evaluate: () -> GestureCloseState?
+    let perform: () -> Void
+  }
+
+  func closeTab(_ tab: WorkspaceTab?, origin: TabCloseOrigin) {
+    guard let tab, store.canClose(tab), !isTerminatingHarness else { return }
+    guard origin == .gesture else {
       performClose(tab, origin: origin)
       return
     }
-    confirmDiscard(unsaved) { [weak self, weak tab] in
-      guard let self, let tab else { return }
-      self.performClose(tab, origin: origin)
+    beginGestureClose(
+      GestureCloseTarget(
+        scope: .tab,
+        evaluate: { [weak self, weak tab] in
+          guard let self, let tab, self.store.workspaceIndex(of: tab) != nil else { return nil }
+          let unsaved = self.isLastOfGroup(tab) ? tab.group.unsavedDocuments() : []
+          return GestureCloseState(
+            unsaved: unsaved,
+            busyHarnessCount: self.hasActiveOrWaitingHarnessWork(tab) ? 1 : 0,
+            jobs: HarnessCloseGate.WorkspaceJobs())
+        },
+        perform: { [weak self, weak tab] in
+          guard let self, let tab else { return }
+          self.performClose(tab, origin: .gesture)
+        }
+      ))
+  }
+
+  func beginGestureClose(_ target: GestureCloseTarget) {
+    guard !isConfirmingClose else { return }
+    isConfirmingClose = true
+    continueGestureClose(target, confirmed: GestureCloseConfirmation())
+  }
+
+  private struct GestureCloseConfirmation {
+    var discardVersions: [ObjectIdentifier: Int] = [:]
+    var busy = false
+
+    @MainActor
+    func unconfirmed(in unsaved: [EditorDocument]) -> [(document: EditorDocument, version: Int)] {
+      unsaved.filter { discardVersions[ObjectIdentifier($0)] != $0.version }
+        .map { ($0, $0.version) }
     }
   }
 
-  /// タブが、所属の workspace の中で連の最後の 1 枚か。
-  private func isLastOfGroup(_ tab: TerminalTab) -> Bool {
-    guard let ws = workspaces.first(where: { $0.tabs.contains { $0 === tab } }) else {
-      return false
+  private func continueGestureClose(
+    _ target: GestureCloseTarget,
+    confirmed: GestureCloseConfirmation
+  ) {
+    let abort: () -> Void = { [weak self] in
+      guard let self else { return }
+      self.isConfirmingClose = false
+      if !self.isTerminatingHarness && self.model.overlay != .none {
+        self.reconfirmFocusNextTick()
+      }
     }
-    return !ws.tabs.contains { $0 !== tab && $0.group === tab.group }
+    guard !isTerminatingHarness, let state = target.evaluate() else {
+      abort()
+      return
+    }
+    let proceed: (GestureCloseConfirmation) -> Void = { [weak self] in
+      self?.continueGestureClose(target, confirmed: $0)
+    }
+    var next = confirmed
+    let activeIds = Set(state.unsaved.map(ObjectIdentifier.init))
+    next.discardVersions = next.discardVersions.filter { activeIds.contains($0.key) }
+
+    let unconfirmed = MainActor.assumeIsolated { next.unconfirmed(in: state.unsaved) }
+    if !unconfirmed.isEmpty {
+      confirmDiscard(
+        unconfirmed.map(\.document),
+        currentUnsaved: { target.evaluate()?.unsaved },
+        then: {
+          MainActor.assumeIsolated {
+            for (document, version) in unconfirmed {
+              next.discardVersions[ObjectIdentifier(document)] = document.isDirty ? version : nil
+            }
+          }
+          proceed(next)
+        },
+        onCancel: abort
+      )
+    } else if !confirmed.busy, state.busyHarnessCount > 0 || !state.jobs.isEmpty {
+      next.busy = true
+      confirmCloseBusy(
+        count: state.busyHarnessCount, jobs: state.jobs, scope: target.scope,
+        then: { proceed(next) }, onCancel: abort)
+    } else {
+      isConfirmingClose = false
+      target.perform()
+    }
   }
 
-  /// `origin` は判断せず store へ素通しする（同一性の終わり方としてタブがログへ写す）。
-  func performClose(_ tab: TerminalTab, origin: TabCloseOrigin) {
-    // タブ集合が変わると editingIndex（位置 index）が別タブを指しうる。編集中なら畳む
-    // （前方の背景タブが shell exit する等、フォーカスを保ったまま集合が変わる経路を決定的に解除）。
-    if statusModel.editingIndex != nil { endTabRename() }
-    switch store.removeTab(tab, origin: origin) {
+  private func isLastOfGroup(_ tab: WorkspaceTab) -> Bool {
+    guard let index = store.workspaceIndex(of: tab) else { return false }
+    return !store.allTabs(in: workspaces[index]).contains { $0 !== tab && $0.group === tab.group }
+  }
+
+  func performClose(_ tab: WorkspaceTab, origin: TabCloseOrigin) {
+    guard !isTerminatingHarness else { return }
+    guard let index = store.workspaceIndex(of: tab) else { return }
+    let ws = workspaces[index]
+    let outcome = store.removeTab(tab, origin: origin)
+    guard outcome != .notFound else { return }
+    removeLastEmittedTitles(for: [tab.id])
+    closeHarnessConversations(of: [tab], in: ws, origin: origin)
+    switch outcome {
     case .notFound:
       return
-    case .activeTabsChanged:
-      removeLastEmittedTitles(for: [tab.id])
-      // 選択が動かなかった（隠れタブ・ボード選択中）close も必ず描き直す。照合が閉じたタブの端末を器から、空になった器を
-      // content から外し（外さないと外れたタブの端末を器が retain し続け surface がリークする）、焦点を選んでいるものへ戻す。
+    case .activeSelectionChanged:
       renderSelection()
-    case .backgroundChanged:
-      removeLastEmittedTitles(for: [tab.id])
-      reconcileContent()  // 閉じたタブの端末を器から外す（外さないと surface がリークする）
-      refreshChrome()  // 背景タブ/背景 workspace の空化でも chrome 横断 rollup を同期する
+    case .activeSelectionUnchanged:
+      endTabRenameIfDetached()
+      reconcileContent()
+      refreshChrome()
     }
-    reloadPalette()  // パレット表示中の外因変異（shell exit でのタブ消滅・0タブ化）でも表示を実状態へ追従させる
     scheduleSave()
+  }
+
+  func closeHarnessConversations(
+    of tabs: [WorkspaceTab], in workspace: Workspace, origin: TabCloseOrigin
+  ) {
+    guard tabs.contains(where: { $0.harnessBody != nil }) else { return }
+    settleHarnessStashEditing(in: tabs)
+    MainActor.assumeIsolated {
+      for tab in tabs {
+        guard let body = tab.harnessBody else { continue }
+        let conversationId = body.conversationId.uuidString
+        body.hostView.streamModel?.flushComposerDraftForPersistence()
+        body.detachForClose()
+        let heldByJob = harnessHubRegistry.isHeldByJob(conversationId: conversationId)
+        if !heldByJob {
+          harnessHubRegistry.beginShutdown(
+            conversationId: conversationId,
+            closure: HarnessConversationClosure(
+              origin: origin.sessionLogOrigin,
+              title: body.closureTitle(explicitTitle: tab.explicitTitle)),
+            workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
+            matchingWorkspaceId: workspace.id
+          )
+        }
+        harnessConversationStore.finalizeTabClose(
+          conversationId: body.conversationId, isHeldByJob: heldByJob)
+      }
+      rescheduleFallbackRecoveryCheck()
+    }
   }
 }

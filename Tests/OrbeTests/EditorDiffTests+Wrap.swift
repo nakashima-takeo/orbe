@@ -6,21 +6,13 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// diff の折り返し——インラインは、追加の行・文脈の行・削除行のどれも本文の区画の幅で折り返す。並列は、左右の面が
-/// それぞれの幅で折り返し、対の行の高さが揃う。面を作り直しても、折り返した行の途中の段を読んでいた位置が上端に残る。
-/// 次のファイルの diff へ移っても、見せなくなる文書の面には触れない。壊れると、長い行の diff で右が隠れる・並列の左右の
-/// 行がずれる・index が変わるたびに読んでいた段から行の頭へ跳ぶ・変更ファイルの一覧で次のファイルへ移るたびに、前の
-/// ファイルの面が全部の行を折り返し直して待たされる。
 extension EditorDiffTests {
-  /// 語が並ぶ長い行 `count` 行（行ごとに中身を変える）。
   private func longLines(_ count: Int) -> [String] {
     (0..<count).map { line in
       "line \(line) " + (0..<40).map { "w\(line)x\($0)" }.joined(separator: " ")
     }
   }
 
-  /// インラインは、文書の行と削除行の両方が折り返し、横の範囲を持たない。並列に替えると、左右の面がそれぞれの幅で
-  /// 折り返し、対の行の上端が左右で揃い、片側にしか無い行の反対側の詰め物は、その行と同じ高さになる。
   func testADiffWrapsInlineAndAlignsThePairsSideBySide() throws {
     let lines = longLines(6)
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
@@ -28,6 +20,7 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["commit", "-qm", "long"]).isSuccess)
     var changed = lines
     changed[2] = "rewritten " + lines[2] + " " + lines[2]
+    changed[5] = "short"
     try repo.write("long.txt", changed.joined(separator: "\n") + "\n")
     let (tab, window) = tab()
     let diff = try tab.group.editor.openDiff(id("long.txt", .workingTree))
@@ -60,12 +53,56 @@ extension EditorDiffTests {
       left.rows.height(ofInserted: 0, inBlock: 0), right.rows.segments(ofLine: 6), "詰め物は、足した行の高さ")
   }
 
-  /// 変更ファイルの一覧で次のファイルへ移っても、見せなくなる文書の面の見え方は戻さず、見えない面の行を折り返し直さない
-  /// （面は文書の並びへ返り、その並びはまだ大きさを持たないので、折り返しを外すだけになる）。その文書を Files で見せたときに、
-  /// コードの見え方になる。
-  ///
-  /// 見え方の確かめは、外す側が見え方を載せ直すとこのテストが落ちることを確かめて入れた。依っている前提は、次の diff を見せる
-  /// 呼び出しの中で面の取引が確定すること（直後に確かめる）。面の取引を確定する経路を変えたときは、確かめ直す。
+  func testTheSegmentBeingReadSurvivesTheTripBetweenFilesAndTheDiff() throws {
+    let lines = longLines(60)
+    try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
+    XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
+    XCTAssertTrue(repo.git(["commit", "-qm", "long"]).isSuccess)
+    var changed = lines
+    changed[50] = "changed"
+    try repo.write("long.txt", changed.joined(separator: "\n") + "\n")
+    let (tab, _) = tab()
+    let (editor, pane) = (tab.group.editor, tab.group.view.editor)
+    let document = try editor.open(repo.url("long.txt"), as: .pinned)
+    editor.show(document)
+    pane.layoutSubtreeIfNeeded()
+    let surface = try engine(document.surface)
+    func read(line: Int) {
+      surface.scroll(to: RowPosition(line: line, offset: 2))
+      surface.flush()
+      XCTAssertEqual(
+        surface.viewport.top, RowPosition(line: line, offset: 2), "前提: 折り返した行の 3 段目を読む")
+    }
+
+    read(line: 20)
+    let list = try openList(tab, ["long.txt"])
+    pumpMain(
+      until: { list.diff(of: id("long.txt", .workingTree))?.newSurface === surface },
+      "前提: diff が面を借りる")
+    editor.show(document)
+    pane.layoutSubtreeIfNeeded()
+    surface.flush()
+    XCTAssertEqual(surface.viewport.top, RowPosition(line: 20, offset: 2), "Files へ戻る")
+
+    let diff = try editor.openDiff(id("long.txt", .workingTree))
+    editor.selectScreen(.changes)
+    pane.layoutSubtreeIfNeeded()
+    waitRows(diff, "前提: 並びが届く") { !$0.isEmpty }
+    pumpMain(until: { diff.placement == .placed }, "前提: 最初の変更へスクロールし終える")
+    openAllFolds(diff)
+    editor.show(document)
+    pane.layoutSubtreeIfNeeded()
+    read(line: 30)
+    let column = surface.rows.columns(ofSegment: 2, line: 30).head
+    editor.selectScreen(.changes)
+    pane.layoutSubtreeIfNeeded()
+    waitRows(diff, "前提: diff へ戻る") { !$0.isEmpty }
+    surface.flush()
+    let segment = surface.rows.segment(ofColumn: column, line: 30)
+    XCTAssertGreaterThan(segment, 0, "前提: 読んでいた字は、diff でも行の途中の段に在る")
+    XCTAssertEqual(surface.viewport.top, RowPosition(line: 30, offset: segment), "diff へ戻る")
+  }
+
   func testMovingToAnotherDiffLeavesTheHiddenDocumentsSurfaceAlone() throws {
     for name in ["a.txt", "b.txt"] {
       try repo.write(name, longLines(6).joined(separator: "\n") + "\n")
@@ -88,14 +125,12 @@ extension EditorDiffTests {
     XCTAssertNil(first.presented)
     XCTAssertEqual(surface.presentation, look, "見せなくなった面の見え方を戻さない")
     XCTAssertNil(surface.rows.wrapping, "見えない面の行を折り返し直さない")
-    XCTAssertEqual(document.hunkLimit, LineDiff.gutter, "行差分の上限はガターの上限に戻る")
+    XCTAssertEqual(document.comparisonPurpose, .marks, "比べの目的は行の印に戻る")
     tab.group.editor.show(document)
     XCTAssertEqual(surface.presentation, tab.group.view.editor.documentLook.presentation)
     XCTAssertTrue(surface.rows.isEmpty)
   }
 
-  /// インラインのステージ済み diff で、折り返した削除行や文脈の行の途中の段を読んでいる間に index が変わって面が作り
-  /// 直されても、同じ HEAD の行の同じ段が上端に残る。
   func testAStagedDiffKeepsTheSegmentBeingReadInsideAWrappedLine() throws {
     let lines = longLines(120)
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")

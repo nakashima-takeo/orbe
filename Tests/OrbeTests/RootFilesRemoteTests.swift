@@ -3,11 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 根のサービスのリモートの書き込み（実 git・ローカルの bare リモート）: push・pull・fetch と失敗の分類・進捗・前提の判定。
-///
-/// 壊れると何が起きるか。upstream の無いブランチを送れない・送れても upstream が付かず次から pull できない・拒否と認証の
-/// 失敗が同じ文で出て何をすべきか分からない・競合で止まったのに「失敗」としか言えない・fetch しても遅れの数が動かない・
-/// 長い push の間に何も出ず固まって見える。リモートで消えたブランチの pull が、git の理由の行のまま断られ、何をすべきか分からない。
 @MainActor
 final class RootFilesRemoteTests: OrbeTestCase {
   var repo: TempGitRepo!
@@ -32,9 +27,6 @@ final class RootFilesRemoteTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["commit", "-qm", "local \(path)"]).isSuccess)
   }
 
-  // MARK: - push
-
-  /// upstream の無いブランチは origin へ upstream を付けて出る。進捗の行が途中で届く。
   func testPushingABranchWithoutUpstreamPublishesItToOrigin() throws {
     let bare = repo.addOrigin()
     XCTAssertTrue(repo.git(["checkout", "-q", "-b", "feat"]).isSuccess)
@@ -53,7 +45,6 @@ final class RootFilesRemoteTests: OrbeTestCase {
     XCTAssertTrue(progress.contains { $0.contains("objects") }, "進捗の行: \(progress)")
   }
 
-  /// upstream の無いブランチは、利用者の push 先の設定（`remote.pushDefault`）の remote へ upstream を付けて出る。
   func testPushingABranchWithoutUpstreamFollowsThePushDefault() throws {
     let origin = repo.addOrigin()
     let fork = repo.dir.path + "-fork.git"
@@ -74,7 +65,6 @@ final class RootFilesRemoteTests: OrbeTestCase {
       "origin へは出ない")
   }
 
-  /// upstream があれば `git push` がユーザーの設定のまま送る。他から進んだリモートへの push は「拒否された」。
   func testPushingToAnAdvancedRemoteIsRejected() throws {
     repo.addOrigin()
     try commit("b.txt", "b\n")
@@ -86,13 +76,11 @@ final class RootFilesRemoteTests: OrbeTestCase {
     XCTAssertEqual(
       finish(files) { files.push(onProgress: { _ in }, completion: $0) }.failure, .pushRejected)
 
-    // 取ってきた後の拒否は non-fast-forward。
     XCTAssertNil(finish(files) { files.fetch(onProgress: { _ in }, completion: $0) }.failure)
     XCTAssertEqual(
       finish(files) { files.push(onProgress: { _ in }, completion: $0) }.failure, .pushRejected)
   }
 
-  /// サーバの hook が断った push は「拒否された（先に取り込みが要る）」ではなく、サーバの理由のままの「断られた」。
   func testAPushDeclinedByTheServerKeepsItsReason() throws {
     let bare = repo.addOrigin()
     try repo.write(
@@ -109,8 +97,6 @@ final class RootFilesRemoteTests: OrbeTestCase {
     XCTAssertTrue(reason.contains("pre-receive hook declined"), reason)
   }
 
-  /// 取り込んでも直らない拒否（送るタグがリモートに別の中身で在る）は、取り込めば直る拒否（fetch first）が混ざっても
-  /// 「拒否された（先に取り込みが要る）」ではなく、git の要約のままの「断られた」。
   func testARejectionThatPullingCannotFixKeepsItsReason() throws {
     repo.addOrigin()
     XCTAssertTrue(repo.git(["tag", "v1"]).isSuccess)
@@ -130,9 +116,6 @@ final class RootFilesRemoteTests: OrbeTestCase {
     XCTAssertTrue(reason.contains("already exists"), reason)
   }
 
-  // MARK: - pull・fetch
-
-  /// fetch で遅れの数が増え、pull で取り込める。
   func testFetchCountsTheRemoteAndPullBringsItIn() throws {
     repo.addOrigin()
     try repo.advanceOrigin(writing: "o.txt", "o\n")
@@ -154,8 +137,6 @@ final class RootFilesRemoteTests: OrbeTestCase {
     XCTAssertEqual(try String(contentsOfFile: repo.root + "/o.txt", encoding: .utf8), "o\n")
   }
 
-  /// 人が見ていない裏の fetch は FETCH_HEAD を書かない（端末で `git fetch <remote> <ref>` の後に FETCH_HEAD を使う手順を
-  /// 別のコミットへ移さない）。remote 追跡 ref は取り込む。人の fetch は `git fetch` と同じく書く。
   func testAnUnattendedFetchLeavesFetchHeadAlone() throws {
     repo.addOrigin()
     try repo.advanceOrigin(writing: "o.txt", "o\n", onto: "pr")
@@ -180,8 +161,6 @@ final class RootFilesRemoteTests: OrbeTestCase {
     XCTAssertNotEqual(try String(contentsOfFile: fetchHead, encoding: .utf8), before)
   }
 
-  /// 前提を確かめている間に止めた pull の後ろに並んだ pull も、走って返る——前の完了の中で次の前提の確かめが始まっても、
-  /// その待ち手は失われない。
   func testAPullQueuedBehindOneStoppedDuringItsPreconditionsStillRuns() throws {
     repo.addOrigin()
     try repo.advanceOrigin(writing: "o.txt", "o\n")
@@ -199,7 +178,6 @@ final class RootFilesRemoteTests: OrbeTestCase {
     XCTAssertEqual(try String(contentsOfFile: repo.root + "/o.txt", encoding: .utf8), "o\n")
   }
 
-  /// pull が競合で止まると「競合で止まった」。
   func testAPullStoppedByAConflictIsClassified() throws {
     repo.addOrigin()
     XCTAssertTrue(repo.git(["config", "pull.rebase", "false"]).isSuccess)
@@ -212,10 +190,6 @@ final class RootFilesRemoteTests: OrbeTestCase {
       .conflicted(.merge))
   }
 
-  // MARK: - 前提
-
-  /// 前提が欠けた操作は、本体の git を起こす前に分類された失敗で返る——upstream の無いブランチの pull・merge / rebase の途中の
-  /// pull・detached HEAD の push と pull・push 先が無い push。
   func testMissingPreconditionsAreClassifiedUpFront() throws {
     let files = repo.files()
     XCTAssertEqual(
@@ -241,7 +215,6 @@ final class RootFilesRemoteTests: OrbeTestCase {
       finish(files) { files.pull(onProgress: { _ in }, completion: $0) }.failure,
       .operationInProgress(.merge))
 
-    // rebase の途中は HEAD が detached で upstream も無いが、「ブランチに居ない」「upstream が無い」ではない。
     XCTAssertTrue(repo.git(["merge", "--abort"]).isSuccess)
     XCTAssertFalse(repo.git(["rebase", "side"]).isSuccess, "前提: rebase が競合で止まる")
     XCTAssertEqual(
@@ -249,8 +222,6 @@ final class RootFilesRemoteTests: OrbeTestCase {
       .operationInProgress(.rebase))
   }
 
-  /// upstream の ref が消えたブランチ（リモートのブランチを消した）の pull は、本体の git を起こす前に、upstream の名前を持つ
-  /// 分類された失敗で返る。
   func testPullingABranchWhoseUpstreamIsGoneIsClassifiedUpFront() throws {
     repo.addOrigin()
     XCTAssertTrue(repo.git(["checkout", "-q", "-b", "feat"]).isSuccess)

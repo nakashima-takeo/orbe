@@ -3,14 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 動詞の表が受け口の唯一の振り分けで、どの動詞も知らない鍵と型の違う値を場所付きで断ること。要求の封筒（`params` の形と
-/// `caller`）の断りと、無応答の動詞が断るべき要求を何もしないこと。
-///
-/// 壊れると何が起きるか: 書き損じた鍵（`partKey`）や古い名前の鍵が黙って読み捨てられ、`run_automation` が終わりのノード
-/// すべてまで流れる。型の違う値（`{"scrollback": "true"}`・`{"cwd": 123}`）が省略と読まれ、既定に倒れる。表にあって
-/// ハンドラが読まない鍵は、型を違えても断られないので、ここで落ちる。
 extension ControlWireTests {
-  /// 表の動詞は、spec の socket メソッドの表（`validRequests`）と、そこに載らない待機・無応答の 3 つでちょうど尽きる。
   func testTheVerbTableIsTheSocketMethods() {
     let listed = Set(validRequests(FakeControlTarget()).map(\.method))
     XCTAssertEqual(
@@ -25,7 +18,6 @@ extension ControlWireTests {
       })
   }
 
-  /// 応答する動詞と、その正しい params 一式（`wait_for_event` は最短の待ちに向ける）。
   private func answeringRequests(_ fake: FakeControlTarget) -> [(
     method: String, params: [String: Any]
   )] {
@@ -36,7 +28,6 @@ extension ControlWireTests {
     (response?["error"] as? [String: Any])?["message"] as? String
   }
 
-  /// どの動詞も、受けない鍵を 1 つ足した要求を `-32602 unknown <鍵>` で断り、ハンドラへ渡さない。
   func testEveryVerbRejectsAKeyItDoesNotTake() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -50,25 +41,19 @@ extension ControlWireTests {
     }
   }
 
-  /// 知らない鍵で断った要求は何も変えない。
   func testAKeyNotTakenChangesNothing() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
 
     _ = wire.request(
-      id: 1, method: "run_automation", params: ["automationId": 2, "partKey": "judge"])
+      id: 1, method: "create_workspace", params: ["name": "a", "root": "/tmp"])
     _ = wire.request(
-      id: 2, method: "add_task", params: ["title": "a", "workspace": Self.workspace])
-    _ = wire.request(
-      id: 3, method: "spawn", params: ["dir": "/tmp"])
+      id: 2, method: "spawn", params: ["dir": "/tmp"])
 
-    XCTAssertTrue(fake.ranAutomations.isEmpty, "行き先を読み捨てて終わりのノードまで流さない")
-    XCTAssertTrue(fake.addedTasks.isEmpty)
+    XCTAssertTrue(fake.createdWorkspaces.isEmpty, "既定のディレクトリで作らない")
     XCTAssertTrue(fake.spawns.isEmpty, "ホームで開かない")
   }
 
-  /// どの動詞のどの引数も、型の違う値を `-32602 invalid <鍵>` で断る。宛先を解く前に断るので、タブを指す動詞には
-  /// 無いタブを向けても型の断りが返る。ハンドラが読まない鍵はここで落ちる（読まれなければ断られない）。
   func testEveryArgumentOfEveryVerbRejectsAValueOfTheWrongType() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -87,25 +72,48 @@ extension ControlWireTests {
         id += 1
         let response = wire.request(id: id, method: entry.method, params: params)
         XCTAssertEqual(errorCode(response), -32602, "\(entry.method).\(key)")
-        XCTAssertEqual(message(response), "invalid \(key)", "\(entry.method).\(key)")
+        let guidance = type == .jsonObject ? ": must be an object" : ""
+        XCTAssertEqual(message(response), "invalid \(key)\(guidance)", "\(entry.method).\(key)")
       }
     }
   }
 
-  /// 型に合わない値。型を問わない値は無い。正しい値を隣の型へ移した値（整数には数字の文字列、文字列には数）にする——どの型にも
-  /// ならない値だけだと、読みを片側へ緩める改変（CLI が文字列で送る `tabId` に合わせて数字の文字列を許すなど）が通る。
   private static func wrongValue(for type: ControlParamType) -> Any? {
     switch type {
     case .int: "1"
     case .bool: 1
-    case .string, .workspaceId: 1
-    case .strings, .object, .objects: "x"
-    case .any: nil
+    case .string, .workspaceId, .runId, .dateTime, .absolutePath: 1
+    case .strings, .objects, .jsonObject: "x"
+    case .any, .json: nil
     case .clearable(let type): wrongValue(for: type)
     }
   }
 
-  /// `params` はオブジェクトだけを受け、省いた要求は引数なし。知らない method は params の形によらず -32601。
+  func testCwdAndRootPathTakeOnlyAbsolutePaths() {
+    let fake = FakeControlTarget()
+    let wire = startWire(target: fake)
+    var id = 0
+
+    for entry in validRequests(fake) {
+      for key in ["cwd", "rootPath"] where entry.params[key] != nil {
+        for path in ["src", "~/src", ""] {
+          var params = entry.params
+          params[key] = path
+          id += 1
+          let response = wire.request(id: id, method: entry.method, params: params)
+          let label = "\(entry.method).\(key) \(path.debugDescription)"
+          XCTAssertEqual(errorCode(response), -32602, label)
+          XCTAssertEqual(message(response), "invalid \(key): must be an absolute path", label)
+        }
+      }
+    }
+
+    XCTAssertTrue(fake.spawns.isEmpty, "タブを開かない")
+    XCTAssertTrue(fake.agentSpawns.isEmpty, "エージェントを起こさない")
+    XCTAssertTrue(fake.createdWorkspaces.isEmpty, "workspace を作らない")
+    XCTAssertTrue(fake.workspaceRoots.isEmpty, "root を変えない")
+  }
+
   func testParamsMustBeAnObject() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -120,9 +128,7 @@ extension ControlWireTests {
     XCTAssertEqual(errorCode(wire.nextResponse()), -32601, "method 名だけで決まる")
   }
 
-  /// 封筒は `jsonrpc`・`id`・`method`・`params`・`caller` だけを受け、書き損じた鍵を省略と読まない。知らない method は
-  /// 封筒によらず -32601。
-  func testTheEnvelopeRejectsKeysItDoesNotTake() {
+  func testTheEnvelopeRejectsWhatItDoesNotTake() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
 
@@ -131,16 +137,70 @@ extension ControlWireTests {
     ])
     XCTAssertEqual(message(wire.nextResponse()), "unknown param", "params の省略と読んで全タブを返さない")
     wire.send([
-      "jsonrpc": "2.0", "id": 2, "method": "add_task", "params": ["title": "a"], "callerTabId": 5,
+      "jsonrpc": "2.0", "id": 2, "method": "spawn", "params": ["cwd": "/tmp"], "select": false,
     ])
-    XCTAssertEqual(message(wire.nextResponse()), "unknown callerTabId")
+    XCTAssertEqual(message(wire.nextResponse()), "unknown select", "引数の省略と読んでタブを選ばない")
     wire.send(["jsonrpc": "2.0", "id": 3, "method": "no_such_verb", "param": [:]])
     XCTAssertEqual(errorCode(wire.nextResponse()), -32601)
+    for (id, fromJob) in [(4, 1), (5, "true"), (6, NSNull())] as [(Int, Any)] {
+      wire.send(["jsonrpc": "2.0", "id": id, "method": "spawn", "fromJob": fromJob])
+      let response = wire.nextResponse()
+      XCTAssertEqual(errorCode(response), -32602, "\(fromJob)")
+      XCTAssertEqual(message(response), "invalid fromJob", "\(fromJob)")
+    }
     XCTAssertTrue(fake.tabLists.isEmpty)
-    XCTAssertTrue(fake.addedTasks.isEmpty)
+    XCTAssertTrue(fake.spawns.isEmpty)
   }
 
-  /// 型の違う値は、ほかの引数の値の不正（値域外・語彙の外）より先に断る。
+  func testEnvelopeFromJobReachesTabOpeningVerbs() {
+    struct TabOpener {
+      let method: String
+      let params: [String: Any]
+      let values: () -> [Bool]
+    }
+    let fake = FakeControlTarget()
+    let wire = startWire(target: fake)
+    let tabOpeners = [
+      TabOpener(method: "spawn", params: [:], values: { fake.spawns.map(\.openedByJob) }),
+      TabOpener(
+        method: "spawn_agent", params: ["command": "codex"],
+        values: { fake.agentSpawns.map(\.openedByJob) }),
+      TabOpener(
+        method: "resume_agent", params: ["command": "codex", "sessionId": "sess-1"],
+        values: { fake.agentSpawns.map(\.openedByJob) }),
+      TabOpener(
+        method: "restore_sessions", params: ["sessionIds": ["sess-1"]],
+        values: { fake.restoredSessions.map(\.openedByJob) }),
+      TabOpener(
+        method: "create_workspace", params: ["name": "wsp"],
+        values: { fake.createdWorkspaces.map(\.openedByJob) }),
+    ]
+    var id = 0
+
+    for entry in tabOpeners {
+      let before = entry.values().count
+      for fromJob in [nil, false, true] as [Bool?] {
+        id += 1
+        var envelope: [String: Any] = [
+          "jsonrpc": "2.0", "id": id, "method": entry.method, "params": entry.params,
+        ]
+        if let fromJob { envelope["fromJob"] = fromJob }
+        wire.send(envelope)
+        let response = wire.nextResponse()
+        XCTAssertNil(
+          response?["error"],
+          "\(entry.method) fromJob=\(fromJob.map(String.init) ?? "omitted")")
+      }
+      XCTAssertEqual(Array(entry.values().dropFirst(before)), [false, false, true], entry.method)
+    }
+
+    for fromJob in [false, true] {
+      id += 1
+      wire.send(["jsonrpc": "2.0", "id": id, "method": "list_workspaces", "fromJob": fromJob])
+      XCTAssertNil(wire.nextResponse()?["error"], "list_workspaces fromJob=\(fromJob)")
+    }
+  }
+
   func testAWrongTypeIsRefusedBeforeAnInvalidValue() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -151,79 +211,12 @@ extension ControlWireTests {
         "resume_agent",
         ["command": "codex", "sessionId": "s", "timeoutMs": 0, "workspaceId": 1], "workspaceId"
       ),
-      ("add_task", ["title": "a", "status": "x", "workspaceId": 1], "workspaceId"),
-      (
-        "add_task",
-        ["title": "a", "links": [["kind": "x", "repo": "o/n", "number": 1]], "worktree": 1],
-        "worktree"
-      ),
-      ("update_task", ["taskId": 7, "due": "x", "priority": "x", "worktree": 1], "worktree"),
     ].enumerated() {
       let response = wire.request(id: index, method: entry.0, params: entry.1)
       XCTAssertEqual(message(response), "invalid \(entry.2)", "\(entry.0) \(entry.1)")
     }
   }
 
-  /// 呼び出し元のタブは封筒の `caller: {tabId}` で伝え、引数の `callerTabId` は知らない鍵。読まない動詞は封筒を使わない。
-  func testTheCallerTabRidesOnTheEnvelope() {
-    let fake = FakeControlTarget()
-    let wire = startWire(target: fake)
-
-    _ = wire.request(id: 1, method: "add_task", params: ["title": "a"], callerTabId: 5)
-    XCTAssertEqual(fake.addedTasks.last?.callerTabId, 5)
-    XCTAssertNil(errorCode(wire.request(id: 2, method: "list_tasks", callerTabId: 5)))
-
-    let spoofed = wire.request(id: 3, method: "add_task", params: ["title": "a", "callerTabId": 5])
-    XCTAssertEqual(message(spoofed), "unknown callerTabId")
-
-    let callers: [Any] = [
-      5, "5", NSNull(), [String: Any](), ["tabId": "5"], ["tabId": true], ["tabId": 5, "x": 1],
-    ]
-    for (index, caller) in callers.enumerated() {
-      wire.send([
-        "jsonrpc": "2.0", "id": 10 + index, "method": "add_task", "params": ["title": "a"],
-        "caller": caller,
-      ])
-      let response = wire.nextResponse()
-      XCTAssertEqual(errorCode(response), -32602, "\(caller)")
-      XCTAssertEqual(message(response), "invalid caller", "\(caller)")
-    }
-    XCTAssertEqual(fake.addedTasks.count, 1, "断った要求はタスクを足さない")
-  }
-
-  /// 入れ子のオブジェクト（待ちの条件・結び付きの要素）の知らない鍵は、場所付きで断る。
-  func testNestedObjectsRejectKeysTheyDoNotTake() {
-    let fake = FakeControlTarget()
-    let wire = startWire(target: fake)
-    let condition: [String: Any] = [
-      "description": "d", "command": "true", "everyMinutes": 10,
-      "deadline": "2099-01-01T00:00:00Z", "directory": "/tmp",
-    ]
-    let links: [[String: Any]] = [
-      ["kind": "pr", "repo": "o/n", "number": 1],
-      ["kind": "pr", "repo": "o/n", "number": 2, "url": "https://github.com/o/n/pull/2"],
-    ]
-
-    XCTAssertEqual(
-      message(
-        wire.request(
-          id: 1, method: "set_wait_condition", params: ["taskId": 7, "condition": condition])),
-      "unknown condition.directory")
-    XCTAssertEqual(
-      message(wire.request(id: 2, method: "add_task", params: ["title": "a", "links": links])),
-      "unknown links[1].url")
-    XCTAssertEqual(
-      message(
-        wire.request(
-          id: 3, method: "update_task",
-          params: ["taskId": 7, "links": [["kind": "pr", "repo": "o/n"]]])),
-      "missing links[0].number")
-    XCTAssertTrue(fake.setWaitConditions.isEmpty)
-    XCTAssertTrue(fake.addedTasks.isEmpty)
-    XCTAssertTrue(fake.updatedTasks.isEmpty)
-  }
-
-  /// 無応答の動詞は、知らない鍵・型違い・オブジェクトでない params・形の誤った封筒でも応答を書かない。
   func testSilentVerbsWriteNothingForRequestsTheyRefuse() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -235,7 +228,7 @@ extension ControlWireTests {
       }
       wire.send([
         "jsonrpc": "2.0", "id": 2, "method": method, "params": ["tabId": fake.tabId],
-        "caller": "x",
+        "tabId": fake.tabId,
       ])
     }
     wire.barrier()

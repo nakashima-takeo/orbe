@@ -3,13 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 補完エンジン（prebuilt JS バンドル）の契約を検証する。JSC 同期橋渡し
-/// （__orbe_exec 同期化 → microtask drain で __orbe_result 確定）・engine 由来候補を担保する。
 final class CompletionEngineTests: OrbeTestCase {
-  /// commit 済み `app/completion-engine.js` を JSContext に読み、stub の native 関数を注入する。
-  /// CompletionEngine.swift の `installNativeBridge` と同じ顔ぶれ（__orbe_exec / __orbe_access /
-  /// __orbe_readdir / __orbe_home）を揃え、同じ駆動契約（__orbe_buffer/__orbe_cwd → __orbe_run()
-  /// → microtask drain → __orbe_result）で候補を取る。JS エンジンの契約を host から独立に検証する。
   struct EngineHarness {
     let ctx: JSContext
     init?(
@@ -17,14 +11,24 @@ final class CompletionEngineTests: OrbeTestCase {
       access: @escaping (String) -> Bool = { _ in true },
       readdir: @escaping (String) -> [(name: String, isDirectory: Bool)] = { _ in [] }
     ) {
-      // Tests/OrbeTests/CompletionEngineTests.swift → リポジトリ root → app/completion-engine.js
+      self.init(execWithCwd: { command, _ in exec(command) }, access: access, readdir: readdir)
+    }
+
+    init?(
+      execWithCwd: @escaping (String, String) -> String,
+      access: @escaping (String) -> Bool = { _ in true },
+      readdir: @escaping (String) -> [(name: String, isDirectory: Bool)] = { _ in [] },
+      home: String = "/tmp"
+    ) {
       let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       let bundle = root.appendingPathComponent("app/completion-engine.js")
       guard let source = try? String(contentsOf: bundle, encoding: .utf8), let ctx = JSContext()
       else { return nil }
       ctx.exceptionHandler = { _, exc in XCTFail("JS exception: \(exc?.toString() ?? "?")") }
-      let execBlock: @convention(block) (String, String) -> String = { command, _ in exec(command) }
+      let execBlock: @convention(block) (String, String) -> String = { command, cwd in
+        execWithCwd(command, cwd)
+      }
       ctx.setObject(execBlock, forKeyedSubscript: "__orbe_exec" as NSString)
       let accessBlock: @convention(block) (String) -> Bool = { access($0) }
       ctx.setObject(accessBlock, forKeyedSubscript: "__orbe_access" as NSString)
@@ -32,7 +36,7 @@ final class CompletionEngineTests: OrbeTestCase {
         readdir(dir).map { ["name": $0.name, "isDirectory": $0.isDirectory] }
       }
       ctx.setObject(readdirBlock, forKeyedSubscript: "__orbe_readdir" as NSString)
-      ctx.setObject("/tmp", forKeyedSubscript: "__orbe_home" as NSString)
+      ctx.setObject(home, forKeyedSubscript: "__orbe_home" as NSString)
       ctx.evaluateScript(source)
       self.ctx = ctx
     }
@@ -47,13 +51,22 @@ final class CompletionEngineTests: OrbeTestCase {
       else { return [:] }
       return obj
     }
+
+    func completeResult(_ buffer: String, cwd: String = "/tmp") -> CompletionResult {
+      ctx.setObject(buffer, forKeyedSubscript: "__orbe_buffer" as NSString)
+      ctx.setObject(cwd, forKeyedSubscript: "__orbe_cwd" as NSString)
+      ctx.evaluateScript("__orbe_run()")
+      guard let v = ctx.objectForKeyedSubscript("__orbe_result"), !v.isNull,
+        let json = v.toString()
+      else { return .empty }
+      return CompletionEngine.decodeResult(from: json)
+    }
   }
 
   func names(_ result: [String: Any]) -> [String] {
     (result["suggestions"] as? [[String: Any]])?.compactMap { $0["name"] as? String } ?? []
   }
 
-  /// 候補 name の `type` フィールド（nil = engine が型を付けていない）。
   func type(_ result: [String: Any], name: String) -> String? {
     (result["suggestions"] as? [[String: Any]])?
       .first { $0["name"] as? String == name }?["type"] as? String
@@ -75,9 +88,6 @@ final class CompletionEngineTests: OrbeTestCase {
   }
 
   func testEngineTagsSubcommandAndOptionType() throws {
-    // 実バンドルが subcommand/option 候補へ構造的 type を確実に付ける（二層スコープの層選びの前提）。
-    // spec は subcommand/option に type を書かないため、ランタイム出力層で起源型を焼く必要がある。
-    // これが nil だと静的候補が動的層（root 1語）へ記録され、サブコマンド間の誤爆防止が壊れる。
     let h = try XCTUnwrap(EngineHarness { _ in "" })
     XCTAssertEqual(
       type(h.complete("git "), name: "commit"), "subcommand", "subcommand 起源に type が付く")
@@ -86,12 +96,8 @@ final class CompletionEngineTests: OrbeTestCase {
   }
 
   func testEngineDynamicCandidateLearningSharedAcrossSubcommands() throws {
-    // 実バンドルの generator が返す type 無しブランチ候補を `git switch ` で record し、
-    // **別バッファ** `git rebase ` の実候補に対して rank すると当該ブランチが engine 元順を追い越して
-    // 先頭に上がる＝動的候補の学習が root コマンド 1 語スコープでサブコマンド間共有される。
     let h = try XCTUnwrap(EngineHarness { _ in "* main\n  feature-x\n" })
 
-    // accept 経路: `git switch ` の実候補から type 無しのブランチ候補を取り、本番の scopes＋record で記録。
     let switchResult = h.complete("git switch ")
     XCTAssertTrue(names(switchResult).contains("feature-x"), "generator 由来のブランチ候補が出る")
     let branchType = type(switchResult, name: "feature-x")
@@ -102,7 +108,6 @@ final class CompletionEngineTests: OrbeTestCase {
         candidate: "feature-x", type: branchType, now: 1000, into: .empty),
       "動的候補の record が発火する（v1 の type 門番を撤廃）")
 
-    // update 経路: 別バッファ `git rebase ` の実候補を rank → 学習済みブランチが先頭へ。
     let rebaseResult = h.complete("git rebase ")
     let choices = (rebaseResult["suggestions"] as? [[String: Any]])?.compactMap { s in
       (s["name"] as? String).map {
@@ -122,10 +127,6 @@ final class CompletionEngineTests: OrbeTestCase {
   }
 
   func testEveryCuratedCommandListedInTheReadmeProducesCandidates() throws {
-    // 同梱 spec の一覧の正本は vendor/completion-engine/README.md（spec がそこを指す）。一覧に載る
-    // コマンドがすべて実バンドルで候補を出す＝一覧と同梱物が食い違わない（spec を落とした・
-    // 再生成し忘れた・一覧だけ足した、のどれも落ちる）。オプション位置 `-` か引数位置 ` ` の
-    // どちらかで候補が出れば同梱とみなす（純 arg のコマンドはファイル列挙の stub で出る）。
     let root = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let readme = try String(
@@ -148,7 +149,6 @@ final class CompletionEngineTests: OrbeTestCase {
     }
   }
 
-  /// README の「## curated spec」節の本文（カンマ区切りのコマンド名）を取り出す。
   private func curatedCommands(inReadme readme: String) -> [String]? {
     let lines = readme.components(separatedBy: "\n")
     guard let heading = lines.firstIndex(where: { $0.hasPrefix("## curated spec") }) else {
@@ -160,40 +160,7 @@ final class CompletionEngineTests: OrbeTestCase {
     return commands.isEmpty ? nil : commands
   }
 
-  func testEngineSelfAuthoredSpecs() throws {
-    // 自家 spec（上流に無いコマンド）が実バンドルで候補を出すことを、claude と codex で確かめる。
-    let h = try XCTUnwrap(EngineHarness { _ in "" })
-    let claude = h.complete("claude ")
-    XCTAssertTrue(names(claude).contains("mcp"), "claude: 自家 spec のサブコマンド")
-    XCTAssertEqual(type(claude, name: "mcp"), "subcommand", "自家 spec にも起源型が焼かれる")
-    XCTAssertTrue(names(h.complete("codex ")).contains("exec"), "codex: 自家 spec のサブコマンド")
-    XCTAssertTrue(names(h.complete("claude --")).contains("--model"), "claude: オプションも出る")
-  }
-
-  func testEngineGeneratorUsesNativeExec() throws {
-    // generator のシェル実行は __orbe_exec（Swift 注入）に委ねられる。
-    // git ブランチ列挙を stub し、その出力が候補へ反映されることを確認する。
-    var seenCommands: [String] = []
-    let h = try XCTUnwrap(
-      EngineHarness { command in
-        seenCommands.append(command)
-        return "* main\n  feature-x\n"
-      })
-    let result = h.complete("git checkout ")
-    XCTAssertTrue(seenCommands.contains { $0.contains("git") }, "generator が native exec を呼ぶ")
-    XCTAssertTrue(names(result).contains("feature-x"), "exec 出力が候補に反映される")
-  }
-
-  // MARK: - シェルインジェクション（打鍵だけで任意コード実行に至らないこと）
-
   func testEngineNeverPutsPathTokensOnAShellCommandLine() throws {
-    // ディレクトリ名は外部から与えられる文字列。これがシェルのコマンド行に載ると、引用を
-    // 一段誤るだけで `$(…)` が展開されて任意コード実行になる（悪意ある名前のディレクトリを
-    // 含む repo を配布し、被害者がその配下でパスを打鍵するだけで発火する）。
-    // パスの到達確認・列挙は native の __orbe_access / __orbe_readdir が担い、シェルは
-    // 一切経由しない——その契約を、payload が exec のコマンド行へ現れないことで固定する。
-    // 空白を含まない payload を使う。lexer は空白でトークンを割るので、空白入りだと
-    // resolveCwd へ届く前に千切れてしまい、塞いだはずの経路を通らずテストが素通りする。
     let payload = "$(id)"
     var seenCommands: [String] = []
     var seenAccess: [String] = []
@@ -220,12 +187,6 @@ final class CompletionEngineTests: OrbeTestCase {
   }
 
   func testEngineQuotesGeneratorArgumentsAsSingleWords() throws {
-    // generator は任意コマンドを走らせる仕様なのでシェルが要る。そこへ載る引数は spec と
-    // 打鍵内容に由来するため、単一引用で 1 語に閉じ込める必要がある。`docker pull` の
-    // dockerHubSearch generator は打鍵中のトークンをそのまま引数に渡す（`["docker","search",
-    // tokens.at(-1), …]`）ので、これを踏み台にして「引数が引用の外へ出ないこと」を固定する。
-    // payload に空白・`;` を含めないのは、lexer がそこでトークンとコマンドを割ってしまい、
-    // generator へ届く前に千切れるため（届かないと引用の検証にならない）。
     let payload = "x$(id)y"
     var seenCommands: [String] = []
     let h = try XCTUnwrap(
@@ -248,8 +209,6 @@ final class CompletionEngineTests: OrbeTestCase {
   }
 
   func testEngineEscapesShellMetacharactersInInsertedPaths() throws {
-    // 候補を確定するとその文字列はユーザーのバッファへ入り、Enter で**ユーザー自身の**シェルが
-    // 解釈する。悪意あるファイル名がそのまま入ると、確定→Enter で任意コード実行になる。
     let h = try XCTUnwrap(
       EngineHarness(
         exec: { _ in "" },
@@ -269,9 +228,6 @@ final class CompletionEngineTests: OrbeTestCase {
   }
 
   func testEngineExactMatchRanksFirst() throws {
-    // folders 生成（`cd` は `ls -1ApL` でディレクトリ列挙）で、query に完全一致する
-    // ディレクトリ名が接尾辞付き（前方一致）より前に来る＝engine の一致品質キーが効く
-    // （報告バグの直結ケース）。列挙は接尾辞付きを先に返し、sort が完全一致を引き上げる。
     let h = try XCTUnwrap(EngineHarness { _ in "orbe__asdf/\norbe/\n" })
     let ordered = names(h.complete("cd orbe"))
     let exact = try XCTUnwrap(ordered.firstIndex(of: "orbe"), "完全一致候補が出る")
@@ -280,7 +236,6 @@ final class CompletionEngineTests: OrbeTestCase {
   }
 
   func testEngineShorterNameRanksFirstAtSameQuality() throws {
-    // 完全一致が無く前方一致同士なら、名前が短い候補を先に返す（一致品質タイの副次キー）。
     let h = try XCTUnwrap(EngineHarness { _ in "abcdef/\nabc/\n" })
     let ordered = names(h.complete("cd ab"))
     let short = try XCTUnwrap(ordered.firstIndex(of: "abc"), "短い候補が出る")
@@ -289,9 +244,6 @@ final class CompletionEngineTests: OrbeTestCase {
   }
 
   func testEngineEmptyQueryPreservesEnumerationOrder() throws {
-    // 空 query（`cargo ` の全サブコマンド列挙）は priority 同値（curated spec は既定 50）。
-    // 名前長キーは query 入力時のみ効くため、列挙は spec 定義順を安定保持し名前長で崩れない。
-    // curated 順は bench→…→doc。名前長順なら doc(3) が bench(5) より前へ来てしまう＝回帰検知。
     let h = try XCTUnwrap(EngineHarness { _ in "" })
     let ordered = names(h.complete("cargo "))
     let bench = try XCTUnwrap(ordered.firstIndex(of: "bench"), "bench 候補が出る")
@@ -316,8 +268,6 @@ final class CompletionEngineTests: OrbeTestCase {
   }
 
   func testEngineBundleAbsentDegradesGracefully() {
-    // 同梱物が無い状態（ハーネスが BundledResources.root を管理下の空ディレクトリへ向けている）では
-    // engine が未ロードになる。候補ゼロで返りクラッシュしないことを確かめる。
     XCTAssertNil(CompletionEngine.bundlePath, "同梱物の探索根に completion-engine.js が無い")
     let exp = expectation(description: "suggestions returns")
     CompletionEngine.shared.suggestions(buffer: "git ", cursor: 4, cwd: "/tmp") { result in

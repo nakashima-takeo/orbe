@@ -1,12 +1,25 @@
 import Foundation
 
-/// エディター面のソース管理の文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
   static let sourceControlTable: [L10nKey: (ja: String, en: String)] = [
-    .editorScmTitle: ("ソース管理", "Source Control"),
-    .editorScmStaged: ("ステージされている変更", "Staged Changes"),
+    .editorScmAllChanges: ("すべての変更", "All Changes"),
+    .editorScmStaged: ("ステージ済み", "Staged"),
     .editorScmChanges: ("変更", "Changes"),
     .editorScmGraph: ("グラフ", "Graph"),
+    .editorScmNone: ("なし", "None"),
+    .editorScmListStaged: ("ステージ済みの変更のみ表示", "Staged Changes Only"),
+    .editorScmListChanges: ("未ステージの変更のみ表示", "Unstaged Changes Only"),
+    .editorScmListTitleStaged: ("ステージ済み（一覧）", "Staged (List)"),
+    .editorScmListTitleChanges: ("未ステージの変更（一覧）", "Unstaged Changes (List)"),
+    .editorScmListFilesOne: ("%lld ファイル", "%lld file"),
+    .editorScmListFilesOther: ("%lld ファイル", "%lld files"),
+    .editorScmListEmptyStaged: ("ステージ済みの変更はありません", "No staged changes"),
+    .editorScmListEmptyChanges: ("未ステージの変更はありません", "No unstaged changes"),
+    .editorScmBandShowAll: ("すべて表示", "Show All"),
+    .editorScmBandUnstage: ("解除", "Unstage"),
+    .editorScmBandDiscard: ("破棄", "Discard"),
+    .editorScmBandStage: ("ステージ", "Stage"),
+    .editorDiffBack: ("一覧", "List"),
     .editorScmPlaceholder: ("メッセージ", "Message"),
     .editorScmCommit: ("コミット", "Commit"),
     .editorScmStagedDetail: ("ステージ済み", "Staged"),
@@ -25,7 +38,6 @@ extension L10n {
     .editorScmPush: ("プッシュ", "Push"),
     .editorScmFetch: ("フェッチ", "Fetch"),
     .editorScmRefresh: ("再読込", "Refresh"),
-    .editorScmOpenFile: ("ファイルを開く", "Open File"),
     .editorScmStage: ("変更をステージ", "Stage Changes"),
     .editorScmUnstage: ("ステージを解除", "Unstage Changes"),
     .editorScmDiscard: ("変更を破棄", "Discard Changes"),
@@ -33,6 +45,41 @@ extension L10n {
     .editorScmUnstageAll: ("すべてのステージを解除", "Unstage All Changes"),
     .editorScmDiscardAll: ("すべての変更を破棄", "Discard All Changes"),
     .editorScmShowMore: ("さらに表示", "Show More"),
+    .editorScmNoCommits: ("コミットはありません", "No Commits"),
+    .editorScmUnpushedCommits: ("未 push のコミット %@", "Unpushed Commits %@"),
+    .editorCommitLabel: ("コミット", "Commit"),
+    .editorCommitUnpushed: ("未 push", "Unpushed"),
+    .editorCommitChangedFilesOne: ("変更ファイル %lld", "%lld changed file"),
+    .editorCommitChangedFilesOther: ("変更ファイル %lld", "%lld changed files"),
+    .editorCommitMergeTag: ("merge", "merge"),
+    .editorCommitMergeNote: (
+      "マージコミット — 1 つ目の親 %@ との差分を表示しています",
+      "Merge commit — showing diff against first parent %@"
+    ),
+    .editorCommitEmptyTitle: ("変更ファイルはありません", "No Changed Files"),
+    .editorCommitEmptyBody: (
+      "このコミットにはファイルの変更が含まれていません。", "This commit contains no file changes."
+    ),
+    .editorCommitEmptyChildNote: ("変更なし", "No changes"),
+    .editorCommitUnavailableTitle: ("コミットを表示できません", "Can't Show Commit"),
+    .editorCommitUnavailableChildNote: ("取得できません", "Unavailable"),
+    .editorCommitFailureMissing: (
+      "このコミットは手元のリポジトリに見つかりません。", "This commit isn't available in the local repository."
+    ),
+    .editorCommitFailureShallowParent: (
+      "浅いクローンのため親コミットが手元にありません。",
+      "The parent commit isn't available because this is a shallow clone."
+    ),
+    .editorCommitFailureParentMissing: (
+      "親コミットが手元のリポジトリに見つかりません。",
+      "The parent commit isn't available in the local repository."
+    ),
+    .editorCommitFailureRead: (
+      "git からコミット情報を取得できませんでした。", "Couldn't read commit details from git."
+    ),
+    .editorCommitListTitle: ("%@（一覧）", "%@ (List)"),
+    .editorCommitAllFiles: ("コミット %@（すべて一覧）", "Commit %@ (All Files)"),
+    .editorCommitChangedFilesHeading: ("変更ファイル", "Changed Files"),
     .editorScmStop: ("止める", "Stop"),
     .editorScmRunningStage: ("ステージ中", "Staging"),
     .editorScmRunningUnstage: ("ステージを解除中", "Unstaging"),
@@ -57,6 +104,14 @@ extension L10n {
     .editorScmDiscardToTrashOne: ("%lld 件はゴミ箱へ移します。", "%lld file goes to the Trash."),
     .editorScmDiscardToTrashOther: ("%lld 件はゴミ箱へ移します。", "%lld files go to the Trash."),
     .editorScmDiscardConfirm: ("破棄", "Discard"),
+    .editorScmDiscardPartialTitleOne: ("%1$@ の %2$lld 行を破棄", "Discard %2$lld line in %1$@"),
+    .editorScmDiscardPartialTitleOther: ("%1$@ の %2$lld 行を破棄", "Discard %2$lld lines in %1$@"),
+    .editorScmDiscardPartialMessage: (
+      "選択した箇所の変更は元に戻せません。", "Changes in the selected range can't be undone."
+    ),
+    .editorScmDiscardPartialTrashMessage: (
+      "すべての行を破棄すると、このファイルはゴミ箱へ移ります。", "Discarding all lines moves this file to the Trash."
+    ),
     .editorScmFailureCard: ("%@　%@", "%@: %@"),
     .editorScmFailureAuthentication: (
       "認証できませんでした。端末で git の認証（ssh の鍵・資格情報）を設定してください。",
@@ -111,6 +166,18 @@ extension L10n {
     .editorScmFailureContentMismatch: (
       "画面の表示とまだ食い違う変更があったため、何も書き込みませんでした。表示が追いつくのを待ってから、もう一度押してください。",
       "Something changed that the list doesn't show yet, so nothing was written. Wait for it to update, then retry."
+    ),
+    .editorScmFailureUnsupportedForPartial: (
+      "このファイルは行や変更箇所ごとの操作に対応していません。ファイル単位で操作してください。",
+      "This file doesn't support partial staging or discarding. Use file-level actions instead."
+    ),
+    .editorScmFailureUnsavedForPartial: (
+      "未保存の変更があります。先に保存（⌘S）してください。",
+      "This file has unsaved changes. Save first (⌘S) and try again."
+    ),
+    .editorScmFailureDiskChangedForPartial: (
+      "ディスク上のファイルが外部で変更されています。衝突を解消してからもう一度試してください。",
+      "This file was changed on disk outside Orbe. Resolve the conflict before retrying."
     ),
     .editorScmFailureNetworkBusy: (
       "この worktree で別のプル・プッシュ・フェッチが走っていたため、始めませんでした。終わってからもう一度試してください。",

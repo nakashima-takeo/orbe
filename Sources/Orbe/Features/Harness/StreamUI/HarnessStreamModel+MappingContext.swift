@@ -1,0 +1,77 @@
+import Foundation
+
+extension HarnessStreamModel {
+  final class CommittedReuseCollector {
+    let previousMarkdown: [String: [HarnessMarkdownBlock]]
+    let previousDiff: [HarnessDiffCacheKey: HarnessDiffResult]
+    var nextMarkdown: [String: [HarnessMarkdownBlock]] = [:]
+    var nextDiff: [HarnessDiffCacheKey: HarnessDiffResult] = [:]
+
+    init(
+      previousMarkdown: [String: [HarnessMarkdownBlock]],
+      previousDiff: [HarnessDiffCacheKey: HarnessDiffResult]
+    ) {
+      self.previousMarkdown = previousMarkdown
+      self.previousDiff = previousDiff
+    }
+  }
+
+  func makeCommittedMappingContext(
+    for sessionId: String,
+    collector: CommittedReuseCollector
+  ) -> HarnessStreamEntryMapper.Context {
+    let sessionsById = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
+    let isRoot = sessionsById[sessionId]?.parentId == nil
+    return HarnessStreamEntryMapper.Context(
+      isRootSession: isRoot,
+      sessionsById: sessionsById,
+      activeGroups: activeGroups(forParent: sessionId),
+      markdownBlocks: { [weak self] text in
+        guard let self else { return [] }
+        if let reused = collector.nextMarkdown[text] ?? collector.previousMarkdown[text] {
+          collector.nextMarkdown[text] = reused
+          return reused
+        }
+        let blocks = self.committedMarkdownCache.value(for: text) {
+          HarnessMarkdown.blocks(text)
+        }
+        collector.nextMarkdown[text] = blocks
+        return blocks
+      },
+      diffResult: { [weak self] oldText, newText in
+        guard let self else { return .empty }
+        if HarnessDiffMetrics.exceedsByteLimit(oldText: oldText, newText: newText) {
+          return .inputTooLarge
+        }
+        let key = HarnessDiffCacheKey(oldText: oldText, newText: newText)
+        if let reused = collector.nextDiff[key] ?? collector.previousDiff[key] {
+          collector.nextDiff[key] = reused
+          return reused
+        }
+        let result = self.committedDiffCache.value(for: key) {
+          HarnessDiffBuilder.build(oldText: oldText, newText: newText)
+        }
+        collector.nextDiff[key] = result
+        return result
+      },
+      sessionKind: sessionsById[sessionId]?.kind,
+      isWaitingRecovery: sessionsById[sessionId]?.recoveryWait != nil
+    )
+  }
+
+  func pendingMarkdownBlocks(for text: String) -> [HarnessMarkdownBlock] {
+    if let slot = pendingMarkdownSlot, slot.text == text {
+      return slot.blocks
+    }
+    let blocks = HarnessMarkdown.blocks(text)
+    pendingMarkdownSlot = (text: text, blocks: blocks)
+    return blocks
+  }
+
+  private func activeGroups(forParent parentId: String) -> [HarnessGroupTracker.GroupSnapshot] {
+    if let preview = previewSource {
+      return preview.activeGroupsByParent[parentId] ?? []
+    }
+    return liveHub?.activeGroups(forParent: parentId) ?? []
+  }
+}

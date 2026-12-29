@@ -1,17 +1,6 @@
 import Foundation
 
-/// ⌘H ヘルプの静的カタログ（ショートカット一覧・キーボード物理配列・チップ記号）。worktree パレットとタブ追加メニューのキーヒントもここから引く。
-/// Orbe が割り当てるキー（`Keybindings`）の行は命令を持つ。行のキーがその命令を返すこと、⌘・⌘⇧・⌘⌥ で押して命令を返す
-/// キーにはどれも行があること（意図して載せない従のキーはテストの許可一覧に挙げる）はテストが守る。手で棚卸しするのは命令を持たない行
-/// （メニュー・libghostty の既定・面の中のキー〔エディター面のソース管理のメッセージ欄・画面の循環の ⌃Tab / ⌃⇧Tab〕・
-/// 修飾のジェスチャ〔⌘⌘・⌥ の長押し〕）だけ。
-/// 表示キー表記・ラベル・カテゴリ・combo はプレゼンテーション情報でコードから導出できないため
-/// 静的に持ち、内部整合（combo⊆KB・厳選⊆カテゴリ行・表示キー一意）は HelpCatalogTests が機械保証する。
-/// 載せ方の決まりのうち、機械保証があるのは、タブ左右移動の「矢印が主・括弧が従」（厳選は矢印だけ・一覧は矢印が先）だけ。
 enum HelpCatalog {
-  /// 一覧の 1 行（1 バインド。同義コマンドの別キーも独立行）。
-  /// `action` はこのキーで `Keybindings` が返す命令。Orbe が割り当てないキーは nil。
-  /// `combo` はキーボード可視化で点灯する物理キー id 列（`keyboard` の id 語彙）。
   struct Row {
     let key: String
     let label: L10nKey
@@ -19,14 +8,11 @@ enum HelpCatalog {
     let combo: [String]
   }
 
-  /// カテゴリ（サイドバー・一覧のグループ見出し）。
   struct Group {
     let title: L10nKey
     let rows: [Row]
   }
 
-  /// 全ショートカット。並びはトップビュー厳選の導出順（全般 → ワークスペース・タブ → … → ターミナル）を兼ねる。
-  /// 掲載は「押せば必ず効く」ものに限る。
   static let all: [Group] = [
     Group(
       title: .helpCatGeneral,
@@ -34,20 +20,18 @@ enum HelpCatalog {
         Row(key: "⌘H", label: .helpShortcutHelp, action: .toggleHelp, combo: ["cmd", "h"]),
         Row(key: "⌘,", label: .helpShortcutSettings, action: .showSettings, combo: ["cmd", ","]),
         Row(
+          key: "⌘⇧P", label: .helpShortcutToggleWindowPin, action: .toggleWindowPin,
+          combo: ["cmd", "shift", "p"]),
+        Row(
           key: "⌘E", label: .helpShortcutToggleEditorFace, action: .toggleEditorFace,
           combo: ["cmd", "e"]),
-        Row(
-          key: "⌘B", label: .helpShortcutToggleBrowser, action: .toggleBrowser,
-          combo: ["cmd", "b"]),
-        // ⌥ だけの長押し。⌘⌘ と同じく画面に書けないジェスチャなので、ここに載せる。combo は ⌥ 単独（修飾のみの combo は
-        // ⌘⌘ とこの 2 行）。
-        Row(key: "⌥", label: .helpShortcutPeekTerminal, action: nil, combo: ["opt"]),
+        Row(key: "⌥", label: .helpShortcutPeekTabFace, action: nil, combo: ["opt"]),
         Row(
           key: "⌘S", label: .helpShortcutSaveDocument, action: .saveDocument,
           combo: ["cmd", "s"]),
         Row(
-          key: "⌘⇧B", label: .helpShortcutToggleEditorSidebar, action: .toggleEditorSidebar,
-          combo: ["cmd", "shift", "b"]),
+          key: "⌘B", label: .helpShortcutToggleEditorSidebar, action: .toggleEditorSidebar,
+          combo: ["cmd", "b"]),
         Row(
           key: "⌘P", label: .helpShortcutToggleEditorItemList, action: .toggleEditorItemList,
           combo: ["cmd", "p"]),
@@ -103,12 +87,22 @@ enum HelpCatalog {
         Row(
           key: "⌘⇧A", label: .helpShortcutAgentPalette, action: .showAgentPalette,
           combo: ["cmd", "shift", "a"]),
-        // ⌘ の素タップ×2。画面のどこにも書けない発見不能なジェスチャなので、可視の入口である
-        // ここに必ず載せる。combo は ⌘ 単独＝点灯する物理キーそのもの（修飾のみの combo は、この行と ⌥ の行の 2 行）。
         Row(key: "⌘⌘", label: .helpShortcutAttentionPalette, action: nil, combo: ["cmd"]),
+        Row(key: "⌘M", label: .helpShortcutHarnessModel, action: nil, combo: ["cmd", "m"]),
+        Row(key: "⌥↑", label: .helpShortcutHarnessPrevTurn, action: nil, combo: ["opt", "ud"]),
+        Row(key: "⌥↓", label: .helpShortcutHarnessNextTurn, action: nil, combo: ["opt", "ud"]),
+        Row(
+          key: "⌘⌥↑", label: .helpShortcutHarnessPrevSession, action: nil,
+          combo: ["cmd", "opt", "ud"]),
+        Row(
+          key: "⌘⌥↓", label: .helpShortcutHarnessNextSession, action: nil,
+          combo: ["cmd", "opt", "ud"]),
+        Row(key: "⌃O", label: .helpShortcutHarnessToggleLogs, action: nil, combo: ["ctrl", "o"]),
+        Row(key: "⌃C", label: .helpShortcutHarnessInterrupt, action: nil, combo: ["ctrl", "c"]),
+        Row(key: "⌃S", label: .helpShortcutHarnessStash, action: nil, combo: ["ctrl", "s"]),
       ]),
     Group(
-      title: .helpCatTerminal,
+      title: .helpCatViewEdit,
       rows: [
         Row(key: "⌘F", label: .helpShortcutFind, action: .find, combo: ["cmd", "f"]),
         Row(key: "⌘↑", label: .helpShortcutScrollTop, action: .scrollToTop, combo: ["cmd", "ud"]),
@@ -125,32 +119,14 @@ enum HelpCatalog {
           combo: ["cmd", "-"]),
         Row(key: "⌘0", label: .helpShortcutFontReset, action: .resetFontSize, combo: ["cmd", "0"]),
       ]),
-    Group(
-      title: .helpCatBrowser,
-      rows: [
-        Row(
-          key: "⌘L", label: .helpShortcutBrowserFocusAddressBar, action: .browserFocusAddressBar,
-          combo: ["cmd", "l"]),
-        Row(
-          key: "⌘J", label: .helpShortcutBrowserDownloads, action: .browserDownloads,
-          combo: ["cmd", "j"]),
-        Row(
-          key: "⌘⇧O", label: .helpShortcutBrowserOpenExternal, action: .browserOpenExternal,
-          combo: ["cmd", "shift", "o"]),
-        Row(
-          key: "⌘⌥I", label: .helpShortcutBrowserToggleConsole, action: .browserToggleConsole,
-          combo: ["cmd", "opt", "i"]),
-      ]),
   ]
 
-  /// トップビュー（基本操作）に出す厳選セット（カテゴリ → 表示キー列）。
   static let topPicks: [L10nKey: [String]] = [
     .helpCatGeneral: ["⌘H", "⌘,", "⌘⇧E", "⌘Q"],
     .helpCatWorkspaceTabs: ["⌘⇧S", "⌘⇧X", "⌘T", "⌘⇧→"],
     .helpCatAgents: ["⌘⇧C", "⌘⇧A", "⌘⌘"],
   ]
 
-  /// トップビュー用グループ（`all` から combo を保持したまま導出。行ホバーのキーボード点灯に使う）。
   static let topGroups: [Group] =
     all
     .filter { topPicks[$0.title] != nil }
@@ -158,7 +134,6 @@ enum HelpCatalog {
       Group(title: g.title, rows: g.rows.filter { topPicks[g.title]?.contains($0.key) == true })
     }
 
-  /// 命令に割り当てたキーの表示文字（命令を持つ最初の行の `key`）。
   static func key(for action: ChromeAction) -> String {
     guard let row = all.lazy.flatMap(\.rows).first(where: { $0.action == action }) else {
       preconditionFailure("ヘルプの一覧に \(action) の行が無い")
@@ -166,10 +141,13 @@ enum HelpCatalog {
     return row.key
   }
 
-  /// 全ショートカット件数（サイドバー「すべて」の件数）。
+  static func isTrialCombo(_ combo: Set<String>) -> Bool {
+    !combo.isSubset(of: modifierKeys) && !combo.isDisjoint(with: modifierKeys)
+      && all.contains { $0.rows.contains { Set($0.combo) == combo } }
+  }
+
   static let totalCount = all.reduce(0) { $0 + $1.rows.count }
 
-  /// キーボード物理配列の 1 キー。`width` は 1 単位（U）に対する倍率。
   struct Key {
     let id: String
     let width: CGFloat
@@ -182,7 +160,6 @@ enum HelpCatalog {
     }
   }
 
-  /// キーボード物理 6 段配列（ANSI 配列）。
   static let keyboard: [[Key]] = [
     [
       Key("esc", 1.5, "esc"), Key("f1", 1.125, "F1"), Key("f2", 1.125, "F2"),
@@ -214,26 +191,21 @@ enum HelpCatalog {
     ],
   ]
 
-  /// 修飾キー id。
   static let modifierKeys: Set<String> = [
     "shift", "rshift", "caps", "cmd", "rcmd", "opt", "ropt", "ctrl", "fn",
   ]
 
-  /// 下寄せラベルで描くキー id（修飾キーと tab / return / delete）。
   static let bottomLabelKeys = modifierKeys.union(["tab", "return", "delete"])
 
-  /// combo id → 表示記号（キー絞り込みチップ用）。無ければ id の大文字。
   static let symbols: [String: String] = [
     "cmd": "⌘", "shift": "⇧", "ctrl": "⌃", "opt": "⌥", "tab": "⇥", "return": "⏎",
     "esc": "esc", "space": "space", "delete": "⌫",
     "left": "◀", "right": "▶", "ud": "▲▼",
   ]
 
-  /// combo id のチップ表示（記号があれば記号、無ければ大文字）。
   static func symbol(for id: String) -> String {
     symbols[id] ?? id.uppercased()
   }
 
-  /// ショートカットに登場するキーの集合（キーボード可視化の明暗・クリック可否に使う）。
   static let usedKeys: Set<String> = Set(all.flatMap { $0.rows.flatMap(\.combo) })
 }

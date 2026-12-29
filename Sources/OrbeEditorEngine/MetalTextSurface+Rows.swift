@@ -1,13 +1,11 @@
 import AppKit
 import OrbeEditorCore
 
-/// 縦の並びの差し込みと文書の行の見え方と表示の構成（契約）。並びを変えるのは取引の中だけで、確定するときに見えている先頭の
-/// 行を画面の同じ位置に保ち（→ `keepFirstVisibleLine`）、出すときに材料へ書く。表示の構成と並びは一緒に置き、1 つの
-/// 取引で確定する。
 extension MetalTextSurface {
   func setPresentation(_ presentation: SurfacePresentation, rows: SurfaceRows) {
     precondition(
-      (rows.insertions.isEmpty && rows.folds.isEmpty) || !presentation.showsMinimap,
+      (rows.insertions.isEmpty && rows.folds.isEmpty && rows.insertedCharacters.isEmpty)
+        || !presentation.showsMinimap,
       "差し込みと畳みはミニマップを出していない面にだけ置く")
     precondition(
       !presentation.showsMinimap || stack?.overview != .thumbs,
@@ -15,41 +13,29 @@ extension MetalTextSurface {
     let placesPresentation = presentation != self.presentation
     let placesRows = !holds(rows)
     if !placesRows { retarget(rows) }
-    guard placesPresentation || placesRows else { return }
+    let renewed = IndexSet(rows.sources.indices.filter { !holdsSource(rows.sources[$0], at: $0) })
+    let changes = rows.insertedCharacters.changes(
+      from: self.rows.insertedCharacters.characters, renewed: renewed)
+    guard placesPresentation || placesRows || !changes.isEmpty else {
+      return setCharacters(rows.characters)
+    }
     transact {
-      if placesPresentation { placePresentation(presentation) }
+      if placesPresentation { placePresentation(presentation, willReplaceRows: placesRows) }
+      placeInsertedCharacters(
+        rows.insertedCharacters, changes, sources: rows.sources.map(\.rowSourceContent.text),
+        renewed: renewed)
       if placesRows { placeRows(rows) }
+      rewrapInsertedCharacters(changes)
+      placeCharacters(rows.characters)
     }
   }
 
-  /// 並びを置く（取引の中で）。
   private func placeRows(_ rows: SurfaceRows) {
     let insertions = rows.insertions
-    // 差し込みの多い並び（1MB の diff で数千）を打鍵のたびに置き直しうるので、契約の検査は 1 回の走査で一時の列を作らずに行う。
     let lineCount = bodySite.sourceContent?.text.lineCount ?? 1
-    precondition(
-      Self.boundariesAreValid(insertions, lineCount: lineCount),
-      "差し込みの境は昇順で、置く時点の文書の写しの行の範囲（0...行数）に収める")
-    precondition(
-      Self.spansAreValid(rows.spans, lineCount: lineCount),
-      "区間の始まりは重ならない昇順で、置く時点の文書の写しの行の範囲（0..<行数）に収める")
-    precondition(
-      Self.foldsAreValid(rows.folds, lineCount: lineCount),
-      "畳みは空でなく、重ならない昇順で、置く時点の文書の写しの行の範囲（0..<行数）に収める")
-    let sourceContent = rows.source?.rowSourceContent
-    let sourceLines = sourceContent?.text.lineCount ?? 0
-    precondition(
-      Self.insertedLinesAreValid(insertions, sourceLines: sourceLines),
-      "差し込んだ行が指す行は、出どころの写しの行の範囲（0..<行数）に収める")
-    var zoneList: [SurfaceZone] = []
-    var zoneIDs = Set<ObjectIdentifier>()
-    var zonesAreUnique = true
-    for insertion in insertions {
-      guard case .zone(let zone) = insertion.content else { continue }
-      zoneList.append(zone)
-      if !zoneIDs.insert(ObjectIdentifier(zone)).inserted { zonesAreUnique = false }
-    }
-    precondition(zonesAreUnique, "同じ絵の差し込みは並びに 1 度だけ置く")
+    let sourceContents = rows.sources.map(\.rowSourceContent)
+    let zoneList = validateRows(
+      rows, lineCount: lineCount, sourceLines: sourceContents.map(\.text.lineCount))
     transact {
       noteRowsChange()
       cancelLeadingMarkDrag()
@@ -57,17 +43,25 @@ extension MetalTextSurface {
         leadingMarkHover = nil
         publishLeadingMark()
       }
+      cancelNumberSelectDrag()
+      if numberSelectHover != nil {
+        numberSelectHover = nil
+        publishNumberSelect()
+      }
+      hoverGutterButton(nil)
       dropFoldBandHover()
-      let sameSource = rows.source === rowSource
-      let kept = keptInserted(placing: insertions, lineCount: lineCount, sameSource: sameSource)
-      let keepsLines = kept.lines == .whole
-      rowSource = rows.source
+      let sameSources = rows.sources.indices.map { holdsSource(rows.sources[$0], at: $0) }
+      let kept = keptInserted(placing: insertions, lineCount: lineCount, sameSources: sameSources)
+      rowSources = rows.sources.map { WeakRowSource(value: $0) }
       leadingMarkTarget = rows.leadingMarkTarget
       foldTarget = rows.foldTarget
-      write { $0.rowSourceContent = sourceContent }
+      actionGutterTarget = rows.actionGutterTarget
+      numberSelectTarget = rows.numberSelectTarget
+      write { $0.rowSourceContents = sourceContents }
       syncZones(zoneList)
-      if !keepsLines { inserted.bytes = Self.insertedBytes(insertions, in: sourceContent?.text) }
-      inserted.content = sourceContent
+      syncInsertedSources(
+        insertions: insertions, contents: sourceContents, sameSources: sameSources,
+        keepsLines: kept.lines == .whole)
       let wrapping = wrapping(continuing: self.rows.wrapping, placing: insertions, kept: kept)
       self.rows.replace(
         blocks(insertions), spans: rows.spans, folds: rows.folds, wrapping: wrapping)
@@ -79,9 +73,36 @@ extension MetalTextSurface {
     }
   }
 
-  /// 取引の確定の最初に、畳みの添字を畳みの知らせの受け手へ渡す——選択が変わってキャレット（空の選択）が在る畳みと、本文の
-  /// 区間を見せる取引で区間が掛かる畳み（取引の中で 1 度だけ。受け手が置き直した並びは同じ取引に入り、見せるスクロールは
-  /// 置き直した並びで決まる）。
+  private func validateRows(_ rows: SurfaceRows, lineCount: Int, sourceLines: [Int])
+    -> [SurfaceZone]
+  {
+    do {
+      return try Self.zones(
+        validating: rows, lineCount: lineCount, sourceLines: sourceLines,
+        rowBands: presentation.rowBands.count)
+    } catch {
+      preconditionFailure(error.message)
+    }
+  }
+
+  private func syncInsertedSources(
+    insertions: [RowInsertion], contents: [SurfaceContent], sameSources: [Bool], keepsLines: Bool
+  ) {
+    var next: [InsertedSource] = contents.indices.map { index in
+      if sameSources[index], index < inserted.count {
+        var kept = inserted[index]
+        kept.content = contents[index]
+        return kept
+      }
+      return InsertedSource(content: contents[index])
+    }
+    if !keepsLines {
+      let bytes = Self.insertedBytes(insertions, in: contents)
+      for index in next.indices { next[index].bytes = bytes[index] }
+    }
+    inserted = next
+  }
+
   func settleFoldEntry() {
     guard rows.hasFolds, transaction?.foldsSettled == false, let target = foldTarget,
       let text = currentContent?.text
@@ -104,8 +125,6 @@ extension MetalTextSurface {
     target.surface(self, didEnterFolds: folds)
   }
 
-  /// 取引が見せる本文の区間（本文の場の見せ方で、区間か主のキャレット）。見せない取引と、縦の並びの中の位置か絵の差し込みの
-  /// 中の範囲で頼んだ見せ方では nil。
   private var revealedRange: NSRange? {
     guard let transaction, transaction.reveal != .none, transaction.revealSite === bodySite,
       transaction.revealingRows == nil, transaction.revealingZone == nil
@@ -114,7 +133,6 @@ extension MetalTextSurface {
       ?? NSRange(location: editor.state.cursors.primary.position, length: 0)
   }
 
-  /// 差し込みの列 `insertions` の塊（絵の差し込みと空きは、今の高さで）。
   private func blocks(_ insertions: [RowInsertion]) -> [RowLayout.Block] {
     insertions.map { insertion in
       switch insertion.content {
@@ -128,34 +146,52 @@ extension MetalTextSurface {
         RowLayout.Block(
           line: insertion.line, content: .gap(ObjectIdentifier(zone)),
           height: gapHeight(ObjectIdentifier(zone)))
+      case .rowBand(let index):
+        RowLayout.Block(
+          line: insertion.line, content: .rowBand(index),
+          height: Double(max(0, presentation.rowBands[index].height)))
       }
     }
   }
 
-  /// 出どころの役割が変わった。写しを引き直して材料に置く（差し込んだ行の色は描くたびに写しから引くので、置けば描き直る）。
   func rowSourceRolesDidChange(_ ranges: IndexSet) {
-    guard let content = rowSource?.rowSourceContent else { return }
-    write { $0.rowSourceContent = content }
+    guard !rowSources.isEmpty else { return }
+    var updated = false
+    for index in rowSources.indices {
+      guard let content = rowSources[index].value?.rowSourceContent else { continue }
+      if index < inserted.count { inserted[index].content = content }
+      updated = true
+    }
+    guard updated else { return }
+    let contents = inserted.map(\.content)
+    write { $0.rowSourceContents = contents }
   }
 
-  /// 表示の構成を置く（取引の中で）。
-  private func placePresentation(_ presentation: SurfacePresentation) {
+  private func placePresentation(_ presentation: SurfacePresentation, willReplaceRows: Bool) {
     let restyles =
       presentation.lineStyles != self.presentation.lineStyles
       || presentation.lineOverrides != self.presentation.lineOverrides
+      || presentation.characterStyles != self.presentation.characterStyles
       || presentation.gapStyle != self.presentation.gapStyle
       || presentation.leadingMark?.lineColor != self.presentation.leadingMark?.lineColor
       || presentation.foldBand != self.presentation.foldBand
+      || presentation.rowBands != self.presentation.rowBands
+      || presentation.actionGutter != self.presentation.actionGutter
+      || presentation.numberSelectHover != self.presentation.numberSelectHover
     let previousMark = self.presentation.leadingMark
     let previousBand = self.presentation.foldBand
+    let previousRowBands = self.presentation.rowBands
     transact {
       self.presentation = presentation
+      pointerTargets += 1
       let placing = arrangement.placing
       arrangement = SurfaceArrangement(presentation)
       arrangement.placing = placing
       let arrangement = arrangement
       write { $0.arrangement = arrangement }
       if presentation.foldBand != previousBand { placeFoldBand() }
+      if !willReplaceRows, presentation.rowBands != previousRowBands { settleRowBandHeights() }
+      if presentation.actionGutter == nil { hoverGutterButton(nil) }
       if restyles { appearanceDidChange() }
       if presentation.leadingMark != previousMark {
         paintLeadingMark()
@@ -168,125 +204,158 @@ extension MetalTextSurface {
     }
   }
 
-  /// 差し込みの境が昇順で、どれも 0...`lineCount` に収まる。
-  private static func boundariesAreValid(_ insertions: [RowInsertion], lineCount: Int) -> Bool {
-    var previous = Int.min
-    for insertion in insertions {
-      guard previous <= insertion.line, (0...lineCount).contains(insertion.line) else {
-        return false
-      }
-      previous = insertion.line
-    }
-    return true
-  }
-
-  /// 区間の始まりが重複なく昇順に並び、どれも 0..<`lineCount` に収まる。
-  private static func spansAreValid(_ spans: [LineSpan], lineCount: Int) -> Bool {
-    var previous = Int.min
-    for span in spans {
-      guard previous < span.line, (0..<lineCount).contains(span.line) else { return false }
-      previous = span.line
-    }
-    return true
-  }
-
-  /// 畳みがどれも空でなく、重ならずに昇順に並び、0..<`lineCount` に収まる。
-  private static func foldsAreValid(_ folds: [Range<Int>], lineCount: Int) -> Bool {
-    var previous = 0
-    for fold in folds {
-      guard !fold.isEmpty, fold.lowerBound >= previous, fold.upperBound <= lineCount else {
-        return false
-      }
-      previous = fold.upperBound
-    }
-    return true
-  }
-
-  /// 差し込んだ行が指す行は、指すものがあれば、どれも出どころの 0..<`sourceLines` に収まる。
-  private static func insertedLinesAreValid(_ insertions: [RowInsertion], sourceLines: Int) -> Bool
-  {
-    for insertion in insertions {
-      guard case .lines(let lines) = insertion.content else { continue }
-      for inserted in lines {
-        if let line = inserted.line, !(0..<sourceLines).contains(line) { return false }
-      }
-    }
-    return true
-  }
-
-  /// 今の並びが `rows` と同じ中身か。比べるのは 4 つ——差し込み、区間の見え方、畳み、出どころ。受け手は比べない
-  /// （→ `retarget`）。
   private func holds(_ rows: SurfaceRows) -> Bool {
-    rows.source === rowSource && rows.spans == self.rows.spans
-      && self.rows.holdsFolds(rows.folds) && holds(rows.insertions)
+    let spans = rows.spans
+    let laidSpans = self.rows.spans
+    guard holdsSources(rows.sources), spans.count == laidSpans.count,
+      rows.insertions.count == self.rows.count, rows.folds.count == self.rows.foldCount,
+      spans.last?.line == laidSpans.last?.line, holdsShapes(rows.insertions),
+      self.rows.holdsFolds(rows.folds)
+    else { return false }
+    for i in 0..<spans.count where spans[i] != laidSpans[i] { return false }
+    return holdsInsertedLines(rows.insertions)
   }
 
-  /// 中身が今の並びと同じ `rows` については、受け手だけを `rows` のものに付け替える。受け手は知らせるときに引くだけ
-  /// なので、並びは置き直さない（別の diff が同じ並びを載せ直しても、縦の並びを作り直さない）。
+  private func holdsSources(_ sources: [any SurfaceRowSource]) -> Bool {
+    sources.count == rowSources.count
+      && sources.indices.allSatisfy { holdsSource(sources[$0], at: $0) }
+  }
+
+  private func holdsSource(_ source: any SurfaceRowSource, at index: Int) -> Bool {
+    index < rowSources.count && rowSources[index].value === source
+  }
+
   private func retarget(_ rows: SurfaceRows) {
     leadingMarkTarget = rows.leadingMarkTarget
     foldTarget = rows.foldTarget
+    actionGutterTarget = rows.actionGutterTarget
+    numberSelectTarget = rows.numberSelectTarget
   }
 
-  /// 今の並びが `insertions` と同じ（境と中身。絵の差し込みは同一性）か。
-  private func holds(_ insertions: [RowInsertion]) -> Bool {
-    guard insertions.map(\.line) == rows.boundaries else { return false }
-    return zip(insertions, rows.contents).allSatisfy { insertion, content in
-      switch (insertion.content, content) {
-      case (.lines(let lines), .lines(let laid)): lines == laid
+  private func holdsShapes(_ insertions: [RowInsertion]) -> Bool {
+    let boundaries = rows.boundaries
+    let contents = rows.contents
+    for i in 0..<insertions.count {
+      guard insertions[i].line == boundaries[i] else { return false }
+      switch (insertions[i].content, contents[i]) {
+      case (.lines(let lines), .lines(let laid)):
+        guard lines.count == laid.count else { return false }
       case (.zone(let zone), .zone(let id)), (.gap(let zone), .gap(let id)):
-        ObjectIdentifier(zone) == id
-      default: false
+        guard ObjectIdentifier(zone) == id else { return false }
+      case (.rowBand(let a), .rowBand(let b)):
+        guard a == b else { return false }
+      default:
+        return false
       }
     }
+    return true
   }
 
-  /// 並びが `before` から今の並びに変わった——`before` で見えていた先頭の所（文書の行か差し込んだ行の段。絵の差し込みか
-  /// 空きの上なら、その下の差し込んだ行か文書の行）が画面の同じ位置に残るよう、縦の位置を差の分だけずらす（まだ
-  /// 出していない並びの置いた位置があればそれを、無ければ箱の位置をずらす）。塊の中の行は差し込んだ行だけを数えた座標で引き当てる
-  /// ——読んでいる行と次の文書の行の間の絵の差し込みの高さが変わっても、読んでいる行が動かない。文書の行と差し込んだ行の段は、
-  /// 段の頭の字を含む今の段で引き当てる——折り返しが変わっても、読んでいた字が動かない（段が減っていれば最後の段）。見えて
-  /// いる高さが無いか、文書の先頭（位置 0）にいれば何もしない——先頭では、文書の先頭に置いた塊をそのまま見せる。先頭の
-  /// 段が、項目の高さのうち段の数を超える所（字の無い段）なら、その段の字は、相手の面
-  /// （`partner`）の、同じ順番の項目に在る——相手の面の、取引の前の折り返しでその段の頭の字を引き、今の折り返しでその字を
-  /// 含む段を引く（引けなければ、同じ段の番号）。
-  func keepFirstVisibleLine(from before: RowLayout, lineCount: Int, partner: PartnerRows?) {
-    let (position, limits) = scrollState()
-    let top = limits.clampedY(position)
-    guard limits.viewport.y > 0, top > 0 else { return }
-    let row = before.lineRow(of: before.position(atY: top, lineCount: lineCount))
-    var now = rows.unit(ofLineRow: row)
-    if row.segment > 0 {
-      let item = LineRow(line: row.line, offset: row.offset)
-      var segment = row.segment
-      let wrap = before.wrap(of: item)
-      if let own = RowLayout.textSegment(row.segment, in: wrap) {
-        segment = rows.wrap(of: item)?.segment(containing: wrap?.start(of: own) ?? 0) ?? 0
-      } else if let partner,
-        let old = partner.before.segments(ofItem: before.itemIndex(of: item)),
-        row.segment < old.count, let head = old.wrap?.start(of: row.segment),
-        let new = partner.now.segments(ofItem: rows.itemIndex(of: item))
-      {
-        segment = new.wrap?.segment(containing: head) ?? 0
-      }
-      now = rows.unit(ofLineRow: LineRow(line: row.line, offset: row.offset, segment: segment))
+  private func holdsInsertedLines(_ insertions: [RowInsertion]) -> Bool {
+    let contents = rows.contents
+    for i in 0..<insertions.count {
+      guard case .lines(let lines) = insertions[i].content, case .lines(let laid) = contents[i]
+      else { continue }
+      for j in 0..<lines.count where lines[j] != laid[j] { return false }
     }
-    let dy = (now - before.unit(ofLineRow: row)) * rows.lineHeight
+    return true
+  }
+
+  func keepFirstVisibleLine(
+    from before: RowLayout, lineCount: Int, partner: PartnerRows?, shown: StackShownCache
+  ) {
+    guard let stack else { return }
+    let shiftsPending = stack.hasPendingAbsolutePosition
+    let view = stack.firstVisibleSurfaceView(
+      of: self, in: shown, applyingPendingPlace: shiftsPending)
+    let top = view.limits.clampedY(view.position)
+    guard view.limits.viewport.y > 0, top > 0 else { return }
+    let dy = rowShift(at: top, from: before, lineCount: lineCount, partner: partner)
     guard dy != 0 else { return }
-    if let stack, stack.pendingPosition != nil {
-      stack.shiftPendingPosition(by: dy)
+    if shiftsPending {
+      stack.shiftPendingPosition(
+        by: dy, from: self, beforeHeight: before.totalHeight(lineCount: lineCount))
     } else {
       pending.shift += dy
     }
   }
 
-  /// 相手と同じ高さの空きの高さ——相手の面に置いた絵の差し込み `zone` の絵の高さ（無ければ 0）。
+  func rowShift(at top: Double, from before: RowLayout, lineCount: Int, partner: PartnerRows?)
+    -> Double
+  {
+    let row = before.lineRow(of: before.position(atY: top, lineCount: lineCount))
+    return rowShift(of: row, from: before, partner: partner).dy
+  }
+
+  func shift(
+    of anchor: inout RevealedAnchor, from before: RowLayout, partner: PartnerRows?,
+    visibleTopY: Double, viewportHeight: Double
+  ) -> Double {
+    guard case .surface(var surface) = anchor else { return 0 }
+    let row: LineRow
+    switch surface.target {
+    case .row(let current):
+      row = current
+    case .position(let position):
+      let beforeLineCount = pending.content?.text.lineCount ?? committedLineCount
+      let previous = before.unit(of: position, lineCount: beforeLineCount)
+      return (rows.unit(of: position, lineCount: currentLineCount) - previous) * rows.lineHeight
+    case .zone(let id):
+      guard let previous = before.block(ofZoneOrGap: id) else { return 0 }
+      if let block = rows.block(ofZoneOrGap: id) {
+        let beforeTop = before.top(ofBlock: previous)
+        let afterTop = rows.top(ofBlock: block)
+        let dy = afterTop - beforeTop
+        let dh = rows.heights[block] - before.heights[previous]
+        if dh < 0, visibleTopY > beforeTop {
+          let shiftedTop = visibleTopY + dy
+          let afterBottom = afterTop + rows.heights[block]
+          if afterBottom < shiftedTop + viewportHeight {
+            return max(afterTop, afterBottom - viewportHeight) - visibleTopY
+          }
+        }
+        return dy
+      }
+      guard let fallback = before.lineRowAbove(block: previous) else {
+        anchor = .top
+        return 0
+      }
+      row = fallback
+    }
+    let (dy, next) = rowShift(of: row, from: before, partner: partner)
+    surface.target = .row(next)
+    anchor = .surface(surface)
+    return dy
+  }
+
+  private func rowShift(of row: LineRow, from before: RowLayout, partner: PartnerRows?)
+    -> (dy: Double, next: LineRow)
+  {
+    var next = row
+    if row.segment > 0 {
+      let item = LineRow(line: row.line, offset: row.offset)
+      var segment = row.segment
+      let wrap = before.wrap(of: item)
+      if let own = RowLayout.textSegment(row.segment, in: wrap) {
+        let head = before.map(of: item).target(at: wrap?.start(of: own) ?? 0)
+        segment = rows.wrap(of: item)?.segment(at: rows.map(of: item).shown(of: head)) ?? 0
+      } else if let partner,
+        let old = partner.before.wrapAndMap(ofItem: before.itemIndex(of: item)),
+        let wrap = old.wrap, row.segment < wrap.segments,
+        let new = partner.now.wrapAndMap(ofItem: rows.itemIndex(of: item))
+      {
+        let head = old.map.target(at: wrap.start(of: row.segment))
+        segment = new.wrap?.segment(at: new.map.shown(of: head)) ?? 0
+      }
+      next = LineRow(line: row.line, offset: row.offset, segment: segment)
+    }
+    return ((rows.unit(ofLineRow: next) - before.unit(ofLineRow: row)) * rows.lineHeight, next)
+  }
+
   func gapHeight(_ zone: ObjectIdentifier) -> Double {
     Double(max(0, partner?.zones[zone]?.picture.height ?? 0))
   }
 
-  /// 相手と同じ高さの空きを、相手の今の絵の高さに揃える（相手の絵の差し込みの出入りと高さの変化・相手が付いた・外れた）。
-  /// 変われば取引の中で並びを組み直し、見えている先頭の行を確定で保つ。
   func settleGaps() {
     guard rows.hasGaps else { return }
     var changed: [Int: Double] = [:]

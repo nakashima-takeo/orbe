@@ -1,74 +1,144 @@
 import AppKit
 import OrbeEditorCore
 
-/// ソース管理パネルの結線——行から diff・ファイルを開く・破棄の確認・親を畳むときの焦点・列の ⌘↑（コミットのポップアップを
-/// 開く）。
 extension EditorPaneView {
   static func scmList(_ scm: ScmPanel) -> RowList<ScmListSource> {
-    RowList(source: ScmListSource(panel: scm), rowHeight: Theme.Layout.editorScmRow)
-  }
-
-  static func scmGraphList(_ scm: ScmPanel) -> RowList<ScmGraphSource> {
-    RowList(source: ScmGraphSource(panel: scm), rowHeight: Theme.Layout.editorScmRow)
+    RowList(source: ScmListSource(panel: scm), rowHeight: Theme.Layout.editorRow)
   }
 
   func wireSourceControl() {
-    scm.onOpenDiff = { [weak self] key, opening in self?.openScmDiff(key, opening) }
-    scm.onChangesDidApply = { [weak self] emptied in self?.changesDidApply(emptied: emptied) }
-    scm.onOpenFile = { [weak self] url in self?.open(url, as: .pinned) }
-    scm.onDiscard = { [weak self] files in self?.confirmDiscard(files) }
-    scm.onListStateChange = { [weak self] in self?.reconcileWithLists() }
-    scm.onRepositoryWillClose = { [weak self] in
-      guard let self, focusIsInSourceControl else { return }
-      reclaimSidebarFocus()
+    scm.onOpenRow = { [weak self] id, opening in self?.openScmRow(id, opening) }
+    scm.onChangesDidApply = { [weak self] previous, emptied in
+      self?.changesDidApply(previous: previous, emptied: emptied)
     }
+    scm.onDiscard = { [weak self] files in self?.confirmDiscard(files) }
+    scm.menu = { [weak self] id in self?.changesRowMenu(id) }
+    scm.onListStateChange = { [weak self] in self?.reconcileWithLists() }
+    scm.onSelectTab = { [weak self] tab in self?.selectScmTab(tab) }
+    scm.onGraphDidRead = { [weak self] in self?.graphDidRead() }
+    scm.onHeadDidMove = { [weak self] in self?.reconcileWithLists() }
+    scm.onSelectUnpushedCommit = { [weak self] oid in self?.openUnpushedCommit(oid) }
+    scm.commitTree.onOpenCommit = { [weak self] oid, opening in
+      self?.openCommitList(oid: oid, origin: .changes, opening: opening)
+    }
+    scm.commitTree.onOpenFile = { [weak self] oid, file, opening in
+      self?.openCommitFile(oid: oid, file: file, origin: .changes, opening: opening)
+    }
+    scm.commitTree.menu = { [weak self] commit in self?.commitMenu(commit, origin: .changes) }
+    scm.commitTree.onShowMore = { [weak self] in self?.scm.showMoreCommits() }
     scm.autoFetchEnabled = { [weak self] in self?.settings()[SettingKeys.scmAutoFetch] ?? false }
     commitPopup.language = { [weak self] in self?.localization.language ?? .systemDefault }
     commitPopup.menuDidClose = { [weak self] dismissal in self?.containerDidClose(dismissal) }
   }
 
-  /// ソース管理の件数と行の組が差し替わった。件数が 1 以上から 0 になったら Changes の diff を閉じ、本体の diff を整合させ、
-  /// 開いている変更ファイルの一覧の中身を作り直す。
-  private func changesDidApply(emptied: Bool) {
-    if emptied { group?.editor.closeDiff(on: .changes) }
+  func selectScmTab(_ tab: ScmPanel.Tab) {
+    guard let session = group?.editor else { return }
+    session.selectDiffMode(tab == .graph ? .commits : .primary, on: .changes)
+  }
+
+  private func changesDidApply(previous: ScmChanges?, emptied: Bool) {
+    if emptied { group?.editor.closeDiff(in: .changes) }
+    if let previous { followChanges(from: previous) }
     reconcileWithLists()
     refreshCurrentItem()
   }
 
-  /// 面の workspace の実効設定が変わった（裏の fetch を欲しがるか決め直す）。
+  private func followChanges(from previous: ScmChanges) {
+    guard let session = group?.editor else { return }
+    let changes = scm.changes
+    if let held = session.heldDiffList(in: .changes) {
+      if previous.fileSetKey(for: held.id) != changes.fileSetKey(for: held.id) {
+        if diffList === held.list {
+          held.list.setFiles(ScmBodyRules.files(of: held.id, root: scm.root, in: changes))
+        } else {
+          changesListPendingSync = held.list
+        }
+      }
+      held.list.redrawLead()
+    }
+    let target: EditorSession.DiffReturn =
+      session.pinnedReturnList(in: .changes).map(EditorSession.DiffReturn.fixed)
+      ?? .dynamic(keeping: session.heldDiffList(in: .changes)?.id)
+    guard let key = session.diff(in: .changes)?.id,
+      let next = ScmBodyRules.follow(key, from: previous, to: changes),
+      (try? session.openDiff(next, returnTo: target, activatesMode: false)) != nil
+    else { return }
+    if let row = ScmBodyRules.row(of: next, in: changes) { scm.select(row, reveals: false) }
+  }
+
   func settingsDidChange() {
     scm.decideAutoFetch()
   }
 
-  /// ソース管理パネルが見えている（左の列が開いていて、ソース管理のパネルを出している）。
   var showsSourceControl: Bool { sidebar.isOpen && shell.panel == .sourceControl }
 
-  /// 焦点がソース管理パネルの変更の列（列のために面が預かっている焦点を含む）にあるか。
   var focusIsInSourceControl: Bool {
-    showsSourceControl && focusIsInSidebar && (scm.isListFocused || heldListFocus == .changes)
+    showsSourceControl
+      && (scm.isFilterFocused
+        || focusIsInSidebar && (scm.isListFocused || heldListFocus == .changes))
   }
 
-  /// 行の diff を開き、その種類の画面（作業ツリー・ステージ済みは Changes、PR は PR）を選ぶ。開けなければ beep し、画面を
-  /// 選ばない。本文へ焦点を移す開き方でなければ焦点に触らない（列に残る。遅れて走るキーの開きが、その間に人が移した焦点を
-  /// 奪わない）。
+  func openScmRow(_ id: ScmRowID, _ opening: ScmPanel.Opening) {
+    guard let group else { return }
+    do {
+      switch id {
+      case .allChanges:
+        try showScmList(.allChanges)
+      case .section(let section):
+        try showScmList(.section(section))
+      case .file(let section, let path):
+        let key = EditorDiff.Key(root: scm.root, path: path, kind: section.diffKind)
+        try group.editor.openDiff(key, returnTo: .dynamic(keeping: returnList(of: key)))
+      }
+    } catch {
+      SystemBeep.ring()
+      return
+    }
+    diffAwaitingRow = nil
+    group.editor.selectScreen(.changes)
+    focusBodyIfAsked(opening)
+  }
+
   func openScmDiff(_ key: EditorDiff.Key, _ opening: ScmPanel.Opening) {
     guard let group else { return }
     do {
       try openDiff(key)
     } catch {
-      NSSound.beep()
+      SystemBeep.ring()
       return
     }
     group.editor.selectScreen(key.kind.screen)
-    if opening.focusesText {
-      layoutSubtreeIfNeeded()
-      focusEditor()
-    }
+    focusBodyIfAsked(opening)
   }
 
-  /// 破棄。戻すパスを含めば面の中の確認を出し、「破棄」で、確認した中身（見えていた行と行き先）をそのまま渡す（確定までに
-  /// status が変わっても、根のサービスが呼んだ時点の index で選び直し、見えていた行き先と違えば断る）。ゴミ箱へ移すものだけなら
-  /// そのまま。
+  func openScmList(_ id: DiffListID, _ opening: ScmPanel.Opening) {
+    guard let group else { return }
+    do {
+      try showScmList(id)
+    } catch {
+      SystemBeep.ring()
+      return
+    }
+    revealListRow(id)
+    group.editor.selectScreen(id.screen)
+    focusBodyIfAsked(opening)
+  }
+
+  var shownDiffList: DiffListID? {
+    guard let session = group?.editor, session.diff(on: session.screen) == nil else { return nil }
+    return session.heldDiffList(on: session.screen)?.id
+  }
+
+  var shownScmList: DiffListID? {
+    shownDiffList.flatMap { $0.slot == .changes ? $0 : nil }
+  }
+
+  func focusBodyIfAsked(_ opening: ScmPanel.Opening) {
+    guard opening.focusesText else { return }
+    layoutSubtreeIfNeeded()
+    focusEditor()
+  }
+
   func confirmDiscard(_ files: [ScmChanges.File]) {
     let scm = self.scm
     let content = ScmDiscardGate.content(files)
@@ -81,8 +151,6 @@ extension EditorPaneView {
     }
   }
 
-  /// 変更の列の ⌘↑——どの行を選んでいても、何も選んでいなくても、コミットのポップアップを開く（開いていれば何もしない）。
-  /// 扱ったら true。
   func handleSourceControlKey(_ event: NSEvent) -> Bool {
     guard focusIsInSourceControl, scm.isListFocused else { return false }
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])

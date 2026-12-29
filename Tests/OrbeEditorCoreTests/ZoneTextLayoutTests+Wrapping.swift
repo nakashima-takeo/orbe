@@ -5,14 +5,7 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 余白のある見え方の段落を割る位置と行の幅——割る位置は余白を付けないときに割れる位置だけで、行は幅に収まる。壊れると、
-/// 「`String`s」のコードの外の語の続きや禁則の字の前で割れたり、余白のせいで行が絵の差し込みの幅をはみ出したりする。
 extension ZoneTextLayoutTests {
-  /// 行を割る位置は、余白を付けないときに割れる位置だけ——どの行の境も、その行の頭から余白なしで組むと、どれかの幅で割れる
-  /// 位置。コードの外に語が続く文（「`String`s」「`nil`able」「`foo`-based」「re`build`」）・和文の直後のコード・「」。の
-  /// 禁則・乱択で混ぜた文のどれでも、ほかの位置では割らない。
-  ///
-  /// 決まった 8 件は、どちらの段でも全部確かめる。
   func testLinesBreakOnlyWhereTheTextWithoutPaddingBreaks() {
     assertLinesBreak(seeds: Self.lineBreakSeeds.prefix(1), count: 20)
   }
@@ -66,8 +59,6 @@ extension ZoneTextLayoutTests {
     XCTAssertEqual(wrong.prefix(5), [])
   }
 
-  /// 折り返した行は渡した幅に収まる——和文と、右から左の字のインラインコードが同じ行にあっても。幅を超えるのは、余白なしで
-  /// 幅 0 に組んだときの最小の塊（字 1 つなど）だけの行（割れない塊と余白が幅に入らない）。
   func testWrappedLinesFitTheWidthUnlessTheyHoldOneUnbreakablePiece() {
     for parts in [
       ["see the ", "קוד ארוך", " and more words here"],
@@ -87,12 +78,6 @@ extension ZoneTextLayoutTests {
     }
   }
 
-  /// 右から左の語を途中で割った行の、分け目の前の字の置き場所の現状——Core Text は段落を 1 回組んだグリフの並びから行を
-  /// 切り出すので、分け目をまたぐ字の組み合わせの詰め（字体の kern）が残り、分け目の前の字がその量だけ寄る（余白の有無と
-  /// 絵の差し込みに依らない。`docs/spec/editor/code.md` の「テキストエンジンの境界」）。この行では、ر が次の行へ送った ح
-  /// との詰めの分（SF の 12pt で 0.41pt）コードの地にかぶる。寄らないことの検証を `XCTExpectFailure`（期待する失敗）で
-  /// 包む——Core Text が分け目をまたぐ詰めを残さなくなればこの期待が外れてテストが落ち、spec の現状とこの期待の書き直しを
-  /// 知らせる。
   func testTheGlyphBeforeABreakInARightToLeftWordKeepsTheKerningAcrossTheBreak() throws {
     let parts = ["see the", "קוד", "مرحبا بكم"]
     let codeEnd = parts[0].utf16.count + parts[1].utf16.count
@@ -110,8 +95,6 @@ extension ZoneTextLayoutTests {
     }
   }
 
-  /// 余白付きの幅が余白なしの幅の 2 倍を超える行（1 字のコードが並ぶ行）も、幅を埋めて割る——探し直す幅が負になって
-  /// 1 字ずつの行に割れない。壊れると、短いコードの多い本文が縦に長く伸び、組む仕事が行の数だけ膨らむ。
   func testLinesOfOneCharacterCodesFillTheWidth() {
     let code = ZoneTextStyle(font: mono, color: .labelColor, padding: 4)
     let typeset = ZoneTextLayout.typeset(
@@ -123,8 +106,6 @@ extension ZoneTextLayoutTests {
     }
   }
 
-  /// 区切って組む長い段落でも、行は隙間なく続いて段落を覆い、どの行も幅に収まり、区切りの境で語の途中を割らない（語の
-  /// 途中で割れるのは、幅に入らない語だけ）。壊れると、長いコメントの本文の字が欠けたり、区切りの位置で行が不自然に割れる。
   func testALongParagraphIsTypesetInPartsWithoutGapsOrExtraBreaks() {
     let word = "word "
     let source = String(repeating: word, count: 3_000) + "end"
@@ -138,5 +119,49 @@ extension ZoneTextLayoutTests {
       next = NSMaxRange(line.range)
     }
     XCTAssertEqual(next, source.utf16.count, "段落を覆う")
+  }
+
+  func testKernAdjustsLineWidthGlyphPositionsAndWrapping() throws {
+    let string = "Spell request title"
+    let plain = try XCTUnwrap(
+      ZoneTextLayout.typeset(
+        ZoneStyledText([(string, ZoneTextStyle(font: font, color: .white))]), width: 500
+      ).lines.first)
+    let tight = try XCTUnwrap(
+      ZoneTextLayout.typeset(
+        ZoneStyledText([(string, ZoneTextStyle(font: font, color: .white, kern: -0.5))]),
+        width: 500
+      ).lines.first)
+    let wide = try XCTUnwrap(
+      ZoneTextLayout.typeset(
+        ZoneStyledText([(string, ZoneTextStyle(font: font, color: .white, kern: 2.0))]),
+        width: 500
+      ).lines.first)
+
+    XCTAssertLessThan(tight.width, plain.width, "負の kern は行幅を縮める")
+    XCTAssertGreaterThan(wide.width, plain.width, "正の kern は行幅を広げる")
+    let plainXs = plain.runs.flatMap(\.xs)
+    let tightXs = tight.runs.flatMap(\.xs)
+    let wideXs = wide.runs.flatMap(\.xs)
+    XCTAssertEqual(tightXs.count, plainXs.count)
+    XCTAssertEqual(wideXs.count, plainXs.count)
+    XCTAssertLessThan(
+      try XCTUnwrap(tightXs.last), try XCTUnwrap(plainXs.last), "負の kern は後続グリフを左へ寄せる")
+    XCTAssertGreaterThan(
+      try XCTUnwrap(wideXs.last), try XCTUnwrap(plainXs.last), "正の kern は後続グリフを右へ寄せる")
+    XCTAssertLessThan(tight.x(of: 10), plain.x(of: 10), "選択やキャレットの x にも反映される")
+    XCTAssertGreaterThan(wide.x(of: 10), plain.x(of: 10))
+
+    let boundary = plain.width + 1
+    let plainWrapped = ZoneTextLayout.typeset(
+      ZoneStyledText([(string, ZoneTextStyle(font: font, color: .white))]), width: boundary
+    ).lines
+    let wideWrapped = ZoneTextLayout.typeset(
+      ZoneStyledText([(string, ZoneTextStyle(font: font, color: .white, kern: 2.0))]),
+      width: boundary
+    ).lines
+    XCTAssertEqual(plainWrapped.count, 1)
+    XCTAssertGreaterThan(wideWrapped.count, 1, "正の kern が折り返し判定にも反映される")
+    XCTAssertTrue(wideWrapped.allSatisfy { $0.width <= boundary }, "折り返した各行も幅に収まる")
   }
 }

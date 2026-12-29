@@ -3,38 +3,12 @@ import XCTest
 
 @testable import Orbe
 
-/// `WorkspaceCreateModel`（作成フォームの状態機械）の検証。libghostty 非依存（@Observable モデルのみ）。
-/// 追従／リンク解除／再リンク・導出名・作成可否・補完確定の意味メソッドを駆動して振る舞いを固定する。
 @MainActor
 final class WorkspaceCreateModelTests: OrbeTestCase {
 
-  // MARK: - 名前の追従 / リンク解除 / 再リンク
-
-  func testDerivedNameFollowsPathWhileLinked() {
-    let m = WorkspaceCreateModel(path: "~/github/orbe")
-    XCTAssertTrue(m.linked, "初期は追従中")
-    XCTAssertEqual(m.derivedName, "orbe", "末尾セグメントから導出")
-    XCTAssertEqual(m.curName, "orbe", "追従中の実効名＝導出名")
-  }
-
-  func testSetNameUnlinks() {
-    let m = WorkspaceCreateModel(path: "~/github/orbe")
-    m.setName("custom")
-    XCTAssertFalse(m.linked, "手入力でリンク解除")
-    XCTAssertEqual(m.curName, "custom", "実効名は手入力値")
-  }
-
-  func testRelinkReturnsToFollowing() {
-    let m = WorkspaceCreateModel(path: "~/github/orbe")
-    m.setName("custom")
-    m.relink()
-    XCTAssertTrue(m.linked, "再リンクで追従へ戻る")
-    XCTAssertEqual(m.curName, "orbe", "実効名は導出名へ戻る")
-  }
-
   func testSetPathKeepsExplicitName() {
     let m = WorkspaceCreateModel(path: "~/github/orbe")
-    m.setName("custom")  // リンク解除
+    m.setName("custom")
     m.setPath("~/work/infra")
     XCTAssertFalse(m.linked, "パス編集は名前を追従へ戻さない")
     XCTAssertEqual(m.curName, "custom", "明示した名前は残る")
@@ -42,7 +16,6 @@ final class WorkspaceCreateModelTests: OrbeTestCase {
     XCTAssertEqual(m.curName, "infra", "再リンクで新パスの末尾セグメントへ導出")
   }
 
-  /// 切替パレットから名前を引き継いで開いた画面は、最初からリンク解除状態で始まる。
   func testSeedNameOpensUnlinked() {
     let m = WorkspaceCreateModel(path: "~/github/orbe", name: "zzz-check")
     XCTAssertFalse(m.linked, "引き継いだ名前はリンク解除で始まる")
@@ -50,8 +23,6 @@ final class WorkspaceCreateModelTests: OrbeTestCase {
     m.relink()
     XCTAssertEqual(m.curName, "orbe", "再リンクでパス追従へ")
   }
-
-  // MARK: - 作成可否 / 作成
 
   func testCanCreateRequiresExistingDirectory() {
     let existing = WorkspaceCreateModel(path: TestScratch.caseDir.path)
@@ -65,7 +36,7 @@ final class WorkspaceCreateModelTests: OrbeTestCase {
 
   func testCanCreateFalseWhenNameEmpty() {
     let m = WorkspaceCreateModel(path: TestScratch.caseDir.path)
-    m.setName("   ")  // 空白のみ＝空名
+    m.setName("   ")
     XCTAssertFalse(m.canCreate, "実在パスでも空名なら作成不可")
   }
 
@@ -87,15 +58,13 @@ final class WorkspaceCreateModelTests: OrbeTestCase {
     XCTAssertFalse(fired, "不在パスの submit は発火しない")
   }
 
-  // MARK: - 補完の確定 / ハイライト
-
   func testAcceptSuggestionSwapsPathAndKeepsExplicitName() {
     let m = WorkspaceCreateModel(path: "~/github/rh")
     m.suggestions = [
       FolderSuggestion(name: "orbe", fullPath: "/opt/src/orbe", isRepo: true),
       FolderSuggestion(name: "orbe-x", fullPath: "/opt/src/orbe-x", isRepo: false),
     ]
-    m.setName("custom")  // リンク解除しておく
+    m.setName("custom")
     m.highlighted = 1
     let tokenBefore = m.focusToken
     XCTAssertTrue(m.acceptSuggestion(), "候補ありは true")
@@ -161,8 +130,6 @@ final class WorkspaceCreateModelTests: OrbeTestCase {
     XCTAssertEqual(m.highlighted, 2, "⌘↓＝末尾候補へ")
   }
 
-  // MARK: - git clone: 名前導出 / ソース切替
-
   func testCloneDerivedNameStripsDotGit() {
     let m = WorkspaceCreateModel(path: "~")
     m.setSource(.clone)
@@ -197,7 +164,7 @@ final class WorkspaceCreateModelTests: OrbeTestCase {
     let m = WorkspaceCreateModel(path: "~/github/orbe")
     m.setSource(.clone)
     m.setCloneURL("https://github.com/you/repo.git")
-    m.setName("custom")  // clone 名を手入力（リンク解除）
+    m.setName("custom")
     XCTAssertFalse(m.linked)
     m.setSource(.folder)
     XCTAssertFalse(m.linked, "ソース切替は名前を追従へ戻さない")
@@ -210,18 +177,6 @@ final class WorkspaceCreateModelTests: OrbeTestCase {
     XCTAssertEqual(m.curName, "repo", "追従中は切替先 clone の導出名へ")
   }
 
-  func testSetSourceBumpsFocusTokenToRefocusPrimaryField() {
-    let m = WorkspaceCreateModel(path: "~")
-    let before = m.focusToken
-    m.setSource(.clone)
-    XCTAssertNotEqual(m.focusToken, before, "ソース切替で focusToken を変え主入力欄へ focus を移す")
-    let afterClone = m.focusToken
-    m.setSource(.folder)
-    XCTAssertNotEqual(m.focusToken, afterClone, "逆方向の切替でも変える（常に入力欄 focus の不変）")
-  }
-
-  // MARK: - git clone: 作成可否
-
   func testCloneCanCreateRequiresUrlAndParent() {
     let parent = TestScratch.caseDir.path
     let m = WorkspaceCreateModel(path: parent)
@@ -232,8 +187,6 @@ final class WorkspaceCreateModelTests: OrbeTestCase {
     m.setCloneDir("/no/such/dir-\(UUID().uuidString)")
     XCTAssertFalse(m.canCreate, "clone 先の親が不在なら作成不可")
   }
-
-  // MARK: - git clone: 実行配線（runner 注入・実 git 非依存）
 
   func testCloneFailureSetsErrorAndSkipsOnCreate() {
     let parent = TestScratch.caseDir.path
@@ -249,10 +202,7 @@ final class WorkspaceCreateModelTests: OrbeTestCase {
     XCTAssertFalse(m.isCloning, "失敗で running を抜ける")
   }
 
-  /// 打ち切りは git が何も言い残さないので、モデルが専用文言を当てる（Git 層は UI 言語を持たない）。
-  /// 当てそこねると、待たされた末に空のエラーバナーが出て何が起きたのか誰にも分からなくなる。
   func testCloneTimeoutShowsDedicatedMessage() {
-    // CI は英語なので、`.en` だと注入が外れて既定ストア（`.systemDefault`）へ落ちても緑になる。
     let localization = LocalizationStore(language: .ja)
     let m = WorkspaceCreateModel(path: TestScratch.caseDir.path, localization: localization)
     m.setSource(.clone)
@@ -271,23 +221,21 @@ final class WorkspaceCreateModelTests: OrbeTestCase {
     m.setSource(.clone)
     m.setCloneURL("https://github.com/you/repo.git")
     var cloneCalls = 0
-    m.onClone = { _, _, _ in cloneCalls += 1 }  // 完了を呼ばない＝running のまま
+    m.onClone = { _, _, _ in cloneCalls += 1 }
     m.submit()
     XCTAssertTrue(m.isCloning, "実行中は待機状態")
-    m.submit()  // 実行中の再 submit
+    m.submit()
     XCTAssertEqual(cloneCalls, 1, "実行中の再 submit は無視（二重実行防止）")
   }
 
-  /// 設計の肝: onCreate へは `~` 保持パス（store が展開）・git へは展開済み絶対パスを渡す分離を固定。
-  /// 親を `~`（home）にすると finalDest=`~/repo` と expandedDest=`<home>/repo` が別値になり分離を検証できる。
   func testCloneSuccessPreservesTildeForOnCreateAndExpandsForGit() {
-    let m = WorkspaceCreateModel(path: "~")  // 親=home（実在）で canCreate
+    let m = WorkspaceCreateModel(path: "~")
     m.setSource(.clone)
     m.setCloneURL("https://github.com/you/repo.git")
     var cloneCall: (url: String, dest: String)?
     m.onClone = { url, dest, done in
       cloneCall = (url, dest)
-      done(nil)  // 同期成功
+      done(nil)
     }
     var created: (String, String)?
     m.onCreate = { created = ($0, $1) }

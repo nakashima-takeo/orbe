@@ -1,14 +1,11 @@
 import AppKit
 
-/// 列の行の中で描く印（`EditorGlyphs` を CGPath にしたもの。寸法ごとに 1 度だけ作る）。
 enum RowGlyphShape: Hashable {
-  case chevron, chevronOpen, openFile, discard, plus, minus, branch
-  case check, comment, close, overview
+  case discard, plus, minus, branch
+  case check, comment, close, overview, viewAsList
 
   private var glyph: EditorGlyphs.Glyph {
     switch self {
-    case .chevron, .chevronOpen: EditorGlyphs.chevron
-    case .openFile: EditorGlyphs.openFile
     case .discard: EditorGlyphs.discard
     case .plus: EditorGlyphs.plus
     case .minus: EditorGlyphs.minus
@@ -17,6 +14,7 @@ enum RowGlyphShape: Hashable {
     case .comment: EditorGlyphs.comment
     case .close: EditorGlyphs.close
     case .overview: EditorGlyphs.overview
+    case .viewAsList: EditorGlyphs.viewAsList
     }
   }
 
@@ -34,18 +32,11 @@ enum RowGlyphShape: Hashable {
     let k = size / glyph.viewBox
     let path = CGMutablePath()
     for part in glyph.parts(k) { path.addPath(part.path.cgPath) }
-    var shaped: CGPath = path
-    if self == .chevronOpen {
-      var turn = CGAffineTransform(translationX: size / 2, y: size / 2).rotated(by: .pi / 2)
-        .translatedBy(x: -size / 2, y: -size / 2)
-      shaped = path.copy(using: &turn) ?? path
-    }
-    let made = Path(path: shaped, lineWidth: glyph.stroke * k, fills: glyph.fills)
+    let made = Path(path: path, lineWidth: glyph.stroke * k, fills: glyph.fills)
     Self.cache[self, default: [:]][size] = made
     return made
   }
 
-  /// `rect`（正方形）に `color` で描く。
   @MainActor func draw(in rect: NSRect, _ color: CGColor, in context: CGContext) {
     let path = path(size: rect.width)
     context.saveGState()

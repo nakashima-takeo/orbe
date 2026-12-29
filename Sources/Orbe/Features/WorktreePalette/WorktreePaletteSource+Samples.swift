@@ -2,14 +2,10 @@ import Foundation
 
 #if DEBUG
   extension WorktreePaletteSource {
-    /// 見本の一覧（Claude Design の worktree パレットの見本と同じ行）。
     static var designSample: Self { .repository(.designSample()) }
   }
 
   extension WorktreePaletteRepository {
-    /// 見本のリポジトリ。`edit` で git の列挙の入力（worktree・ローカルとリモートのブランチ・汚れ・タブ）に手を
-    /// 入れて、派生の見本を作れる。GitHub の部分はブランチの行に重ねる PR だけ（Issue・PR の一覧は
-    /// `withDesignGitHub()` で足す）。
     static func designSample(
       _ edit: (inout WorktreeBranchListBuilder.Input) -> Void = { _ in }
     ) -> Self {
@@ -23,18 +19,17 @@ import Foundation
           WorktreeBaseCandidate(name: $0.name, relativeDate: $0.relativeDate, isRemote: false)
         }
           + (input.remoteBranches + [
-            GitBranch(name: "origin/main", relativeDate: "1h ago", upstream: nil),
-            GitBranch(name: "origin/release/0.8", relativeDate: "6d ago", upstream: nil),
+            GitRemoteBranch(remote: "origin", branch: "main", relativeDate: "1h ago"),
+            GitRemoteBranch(remote: "origin", branch: "release/0.8", relativeDate: "6d ago"),
           ]).map {
             WorktreeBaseCandidate(name: $0.name, relativeDate: $0.relativeDate, isRemote: true)
           },
         defaultBranch: "origin/main",
-        // 見本の PR の head は origin にあるものとして材料に入れる（一覧の行は見本どおりに増やさない）。
         planner: WorktreeBranchPlanner(
           worktrees: input.worktrees, localBranches: input.localBranches,
           remoteBranches: input.remoteBranches
-            + ["origin/fix/ime-palette", "origin/refactor/glass-tokens"].map {
-              GitBranch(name: $0, relativeDate: "1d ago", upstream: nil)
+            + ["fix/ime-palette", "refactor/glass-tokens"].map {
+              GitRemoteBranch(remote: "origin", branch: $0, relativeDate: "1d ago")
             },
           remoteFetchLanded: true,
           remoteListing: .read(["origin": "https://github.com/\(designRepo.value).git"]),
@@ -50,11 +45,8 @@ import Foundation
         ]))
     }
 
-    /// 見本のリポジトリ（GitHub の `orbe-dev/orbe`）。
     static let designRepo = GitHubRepoName(nameWithOwner: "orbe-dev/orbe")
 
-    /// 見本の Issue・PR の一覧を取り終えた GitHub の部分を足したもの（見本の #221 など）。自分は `me`。更新日時は
-    /// `now` からの相対で置く。`edit` で一覧に手を入れて、派生の見本を作れる。
     func withDesignGitHub(
       now: Date, _ edit: (inout [GitHubOpenItem], inout [GitHubOpenItem]) -> Void = { _, _ in }
     ) -> Self {
@@ -84,7 +76,7 @@ import Foundation
         GitHubOpenItem(
           number: 219, title: "パレットから GitHub Issue / PR を直接開きたい",
           updatedAt: now.addingTimeInterval(-26 * 3_600), author: "taro",
-          bodyText: "タスク化を経由せず、Issue から新規ブランチ作成・PR から head checkout を 1 画面で完結させたい。"
+          bodyText: "Issue から新規ブランチ作成・PR から head checkout を 1 画面で完結させたい。"
             + "絞り込みチップと本文プレビューも併設する。",
           assignees: ["me"], labels: ["ux", "palette"], pullRequest: nil),
         GitHubOpenItem(
@@ -106,7 +98,7 @@ import Foundation
             + "確認バナーも合わせて実装。",
           assignees: [], labels: [],
           pullRequest: .init(
-            isDraft: false, review: .reviewRequired, checks: .success, reviewers: ["me"], teams: [],
+            isDraft: false, review: .reviewRequired, checks: .success,
             headRefName: "feat/session-restore", headRepository: designRepo, baseRefName: "main",
             additions: 312, deletions: 48)),
         GitHubOpenItem(
@@ -116,7 +108,7 @@ import Foundation
             + "監視を共通モディファイアへ統合。",
           assignees: ["me"], labels: [],
           pullRequest: .init(
-            isDraft: false, review: .approved, checks: .success, reviewers: [], teams: [],
+            isDraft: false, review: .approved, checks: .success,
             headRefName: "fix/ime-palette", headRepository: designRepo, baseRefName: "main",
             additions: 44, deletions: 12)),
         GitHubOpenItem(
@@ -126,9 +118,9 @@ import Foundation
             + "テーマ比較で 1 件差分あり。",
           assignees: [], labels: [],
           pullRequest: .init(
-            isDraft: false, review: .reviewRequired, checks: .failure, reviewers: [],
-            teams: ["orbe-dev/chrome"], headRefName: "refactor/glass-tokens",
-            headRepository: designRepo, baseRefName: "main", additions: 89, deletions: 114)),
+            isDraft: false, review: .reviewRequired, checks: .failure,
+            headRefName: "refactor/glass-tokens", headRepository: designRepo, baseRefName: "main",
+            additions: 89, deletions: 114)),
       ]
     }
 
@@ -160,8 +152,8 @@ import Foundation
           GitBranch(name: "feat/dispatch-delete", relativeDate: "4d ago", upstream: nil),
         ],
         remoteBranches: [
-          GitBranch(
-            name: "origin/feat/session-restore", relativeDate: "taro · 5h ago", upstream: nil)
+          GitRemoteBranch(
+            remote: "origin", branch: "feat/session-restore", relativeDate: "taro · 5h ago")
         ],
         remoteFetchLanded: true,
         statuses: [
@@ -179,7 +171,6 @@ import Foundation
         ])
     }
 
-    /// origin を追跡する upstream。
     static func upstream(_ name: String, ahead: Int, behind: Int) -> GitUpstream {
       GitUpstream(
         short: "origin/\(name)", ref: "refs/remotes/origin/\(name)", remote: "origin",

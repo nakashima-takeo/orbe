@@ -1,11 +1,7 @@
 import Foundation
 import OrbeEditorCore
 
-/// 貼る・切り取る・落とすの規則（VS Code の `paste`・`cut`・`DragAndDropCommand`）。どれも前後で undo を区切る。
 extension EditCommands {
-  /// 貼る。カーソルへ配るなら（`ClipboardText.distribution`）、文書の順のカーソルの選択をそれぞれの文字列に置き換える。
-  /// 行ごと写した文字列で条件が揃えば、各カーソルの行の上に行として入れ、カーソルは同じ字の位置のまま下がる（VS Code の
-  /// `ReplaceCommandThatPreservesSelection`）。そうでなければ各選択を置き換える。キャレットはどれも入れた文字列の末尾。
   static func paste(
     _ string: String, entireLine: Bool, pieces: [String]?, _ state: EditState,
     _ env: EditingEnvironment
@@ -35,12 +31,10 @@ extension EditCommands {
       edits: batch, undo: .other)
   }
 
-  /// 切り取る——各選択を消す。選択が空なら VS Code の規則で行を消す（`ClipboardText.cutRange`）。
   static func cut(_ state: EditState, _ env: EditingEnvironment) -> CommandResult {
     delete(state, env) { ClipboardText.cutRange($0, env.text) }
   }
 
-  /// 落とした文字列を `offset` に入れて選ぶ。`moving` があれば同じ束でその範囲を消す。
   static func drop(
     _ string: String, at offset: Int, moving: NSRange?, _ state: EditState,
     _ env: EditingEnvironment

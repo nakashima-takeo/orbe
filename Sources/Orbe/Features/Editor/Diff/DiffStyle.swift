@@ -1,38 +1,73 @@
 import AppKit
 import OrbeEditorCore
 
-/// diff の面の表示の構成と行の型（色は `Theme` のトークン）。行の型の番号は `DiffRows` が指す。字は型に依らず構文の色で、
-/// 追加・削除は行の地と記号の列の ＋ / − で見分ける。並列で、左右の行を揃えるためだけに在る所——詰め物・対の行より
-/// 段が少ない行の下の、字の無い段・スレッドの反対側の空き——は、どれも詰め物の型の斜線で出る。
 enum DiffStyle {
-  /// 行の型の番号。
   static let added = 0
   static let removed = 1
-  static let pad = 2
-  /// 行の上書きの番号——スレッドのある行（地だけを替える）と、書いている範囲（地と頭の線を替える。行の頭の印を引いている
-  /// 範囲も同じ見え方）。
+  static let modified = 2
+  static let pad = 3
+  static let stepStagedAdded = 4
+  static let stepStagedRemoved = 5
+  static let stepStagedModified = 6
+  static let stepStagedContext = 7
+  static let stepStagedPad = 8
+  static let stepUnstagedAdded = 9
+  static let stepUnstagedRemoved = 10
+  static let stepUnstagedModified = 11
+  static let stepUnstagedContext = 12
+  static let stepUnstagedPad = 13
+  static let stagedAdded = 14
+  static let stagedRemoved = 15
+  static let stagedModified = 16
+  static let stagedPad = 17
   static let threadOverride = 0
   static let draftOverride = 1
+  static let selectedOverride = 0
+  static let removedCharacters = 0
+  static let addedCharacters = 1
 
-  /// インライン——番号 2 列（旧・新）・記号の列・印の列なし・ミニマップなし。値は 1 度だけ作る（色の値の同一性で面が
-  /// 同じ構成の押し直しを見分ける）。
   static let inline =
     SurfacePresentation(
       showsMinimap: false, numberColumns: 2, numberWidth: Theme.Layout.editorDiffNumber,
       numberTrailing: Theme.Layout.editorDiffNumberTrailingInline,
-      signWidth: Theme.Layout.editorDiffSign, showsMarks: false, lineStyles: lineStyles)
+      signWidth: Theme.Layout.editorDiffSign, showsMarks: false, lineStyles: lineStyles,
+      characterStyles: inlineCharacterStyles)
 
-  /// 並列の片側——番号 1 列・記号の列なし・印の列なし・ミニマップなし。面が左右を揃えるために作る空きには、詰め物の型を
-  /// 当てる。
   static let side =
     SurfacePresentation(
       showsMinimap: false, numberWidth: Theme.Layout.editorDiffNumber,
       numberTrailing: Theme.Layout.editorDiffNumberTrailingSide, showsMarks: false,
-      lineStyles: lineStyles, gapStyle: pad)
+      lineStyles: lineStyles, characterStyles: sideCharacterStyles, gapStyle: pad)
 
-  /// PR の diff のインラインと並列の片側——ほかの diff の構成に、行の頭のコメントの印と、行の上書きを足したもの。
+  static let layeredInline =
+    SurfacePresentation(
+      showsMinimap: false, numberColumns: 2, numberWidth: Theme.Layout.editorDiffNumber,
+      numberTrailing: Theme.Layout.editorDiffNumberTrailingInline,
+      signWidth: Theme.Layout.editorDiffSign, showsMarks: false,
+      lineStyles: layeredLineStyles(withBar: true), characterStyles: inlineCharacterStyles)
+
+  static let layeredSideLeft =
+    SurfacePresentation(
+      showsMinimap: false, numberWidth: Theme.Layout.editorDiffNumber,
+      numberTrailing: Theme.Layout.editorDiffNumberTrailingSide, showsMarks: false,
+      lineStyles: layeredLineStyles(withBar: true), characterStyles: sideCharacterStyles,
+      gapStyle: pad)
+
+  static let layeredSideRight =
+    SurfacePresentation(
+      showsMinimap: false, numberWidth: Theme.Layout.editorDiffNumber,
+      numberTrailing: Theme.Layout.editorDiffNumberTrailingSide, showsMarks: false,
+      lineStyles: layeredLineStyles(withBar: false), characterStyles: sideCharacterStyles,
+      gapStyle: pad)
+
   static let pullRequestInline = commenting(inline)
   static let pullRequestSide = commenting(side)
+
+  @MainActor static let changesInline = staging(inline, withGutter: true, withBar: false)
+  @MainActor static let changesSideLeft = staging(side, withGutter: true, withBar: false)
+  @MainActor static let changesSideRight = staging(side, withGutter: false, withBar: false)
+  @MainActor static let changesLayeredInline = staging(inline, withGutter: true, withBar: true)
+  @MainActor static let changesLayeredSideLeft = staging(side, withGutter: true, withBar: true)
 
   private static func commenting(_ presentation: SurfacePresentation) -> SurfacePresentation {
     var presentation = presentation
@@ -41,7 +76,25 @@ enum DiffStyle {
     return presentation
   }
 
-  /// 追加（diff.added の地と ＋）・削除（diff.removed の地と −）・詰め物（斜線の模様）。
+  @MainActor
+  private static func staging(
+    _ base: SurfacePresentation, withGutter: Bool, withBar: Bool
+  ) -> SurfacePresentation {
+    var presentation = base
+    presentation.lineStyles = layeredLineStyles(withBar: withBar) + stagedHunkLineStyles
+    presentation.lineOverrides = changesLineOverrides
+    presentation.numberSelectHover = Theme.Color.editorDiffNumberSelectHover
+    presentation.numberSelectDragOverride = selectedOverride
+    if withGutter { presentation.actionGutter = DiffActionGutter.gutter }
+    return presentation
+  }
+
+  private static let modifiedSign = "±"
+
+  private static let hatch = LineBackground.hatch(
+    color: Theme.Color.editorDiffHatch, width: Theme.Layout.editorDiffHatchLine,
+    spacing: Theme.Layout.editorDiffHatchSpacing)
+
   private static let lineStyles: [LineStyle] =
     [
       LineStyle(
@@ -50,16 +103,85 @@ enum DiffStyle {
       LineStyle(
         background: .color(Theme.Color.editorDiffRemovedRow), sign: "−",
         signColor: Theme.Color.diffRemoved),
-      LineStyle(
-        background: .hatch(
-          color: Theme.Color.editorDiffHatch, width: Theme.Layout.editorDiffHatchLine,
-          spacing: Theme.Layout.editorDiffHatchSpacing)),
+      LineStyle(sign: modifiedSign, signColor: Theme.Color.diffModified),
+      LineStyle(background: hatch),
     ]
 
-  /// スレッドのある行（地は accent の α `editorPrThreadRow`）と、書いている範囲（地は accent の α `editorPrDraftRow`、頭の線は
-  /// `accentBright`）。
+  private static let sideCharacterStyles: [CharacterStyle] = [
+    CharacterStyle(
+      background: Theme.Color.editorDiffRemovedCharacter,
+      roleColors: Theme.Color.editorDiffCharacterRoles),
+    CharacterStyle(
+      background: Theme.Color.editorDiffAddedCharacter,
+      roleColors: Theme.Color.editorDiffCharacterRoles),
+  ]
+
+  private static let inlineCharacterStyles: [CharacterStyle] = [
+    CharacterStyle(
+      background: Theme.Color.editorDiffInlineRemovedCharacter,
+      roleColors: Theme.Color.editorDiffCharacterRoles, strikethrough: Theme.Color.diffRemoved),
+    CharacterStyle(
+      background: Theme.Color.editorDiffInlineAddedCharacter,
+      roleColors: Theme.Color.editorDiffCharacterRoles),
+  ]
+
+  private static func layeredLineStyles(withBar: Bool) -> [LineStyle] {
+    let stagedBar =
+      withBar
+      ? LeadingBar(width: Theme.Layout.editorDiffStepBar, color: Theme.Color.accentPrimary) : nil
+    let unstagedBar =
+      withBar
+      ? LeadingBar(
+        width: Theme.Layout.editorDiffStepBar, color: Theme.Color.editorDiffStepUnstagedBar) : nil
+    let stagedGround = Theme.Color.editorDiffStepStagedGround
+    return lineStyles + [
+      LineStyle(
+        background: .color(Theme.Color.editorDiffStepStagedAddedRow), underlay: stagedGround,
+        leadingBar: stagedBar, sign: "+", signColor: Theme.Color.diffAdded),
+      LineStyle(
+        background: .color(Theme.Color.editorDiffStepStagedRemovedRow), underlay: stagedGround,
+        leadingBar: stagedBar, sign: "−", signColor: Theme.Color.diffRemoved),
+      LineStyle(
+        underlay: stagedGround, leadingBar: stagedBar, sign: modifiedSign,
+        signColor: Theme.Color.diffModified),
+      LineStyle(underlay: stagedGround, leadingBar: stagedBar),
+      LineStyle(background: hatch, underlay: stagedGround, leadingBar: stagedBar),
+      LineStyle(
+        background: .color(Theme.Color.editorDiffAddedRow), leadingBar: unstagedBar, sign: "+",
+        signColor: Theme.Color.diffAdded),
+      LineStyle(
+        background: .color(Theme.Color.editorDiffRemovedRow), leadingBar: unstagedBar, sign: "−",
+        signColor: Theme.Color.diffRemoved),
+      LineStyle(
+        leadingBar: unstagedBar, sign: modifiedSign, signColor: Theme.Color.diffModified),
+      LineStyle(leadingBar: unstagedBar),
+      LineStyle(background: hatch, leadingBar: unstagedBar),
+    ]
+  }
+
+  private static let stagedHunkLineStyles: [LineStyle] = [
+    LineStyle(
+      background: .color(Theme.Color.editorDiffAddedRow),
+      underlay: Theme.Color.editorDiffStagedHunkGround, sign: "+", signColor: Theme.Color.diffAdded),
+    LineStyle(
+      background: .color(Theme.Color.editorDiffRemovedRow),
+      underlay: Theme.Color.editorDiffStagedHunkGround, sign: "−",
+      signColor: Theme.Color.diffRemoved),
+    LineStyle(
+      underlay: Theme.Color.editorDiffStagedHunkGround, sign: modifiedSign,
+      signColor: Theme.Color.diffModified),
+    LineStyle(background: hatch, underlay: Theme.Color.editorDiffStagedHunkGround),
+  ]
+
   private static let lineOverrides: [LineOverride] = [
     LineOverride(background: Theme.Color.editorPrThreadRow),
     LineOverride(background: Theme.Color.editorPrDraftRow, markColor: Theme.Color.accentBright),
+  ]
+
+  private static let changesLineOverrides: [LineOverride] = [
+    LineOverride(
+      overlay: Theme.Color.editorDiffSelectedRowOverlay,
+      numberBackground: Theme.Color.editorDiffSelectedNumberBackground,
+      numberColor: Theme.Color.editorDiffSelectedNumberText)
   ]
 }

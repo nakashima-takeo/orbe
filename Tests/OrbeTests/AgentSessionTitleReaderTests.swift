@@ -5,12 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// `AgentSessionTitleReader` が `claude` / `codex` / `agy` のローカル記録を読み取り専用で解決し、
-/// 3 値（`.found` / `.absent` / `.unavailable`）へ振り分ける契約を守る。
-///
-/// 壊れると何が起きるか。タブバーや `list_tabs` に会話名が表示されずフォルダ名のままになる、
-/// `claude` の手動改名が自動生成名へ降格する、日本語の `agy` 会話名が文字化けまたは欠落する、
-/// 書き込み途中の破損で表示名がチラついて消える、あるいは不正な `sessionId` で範囲外のファイルを読む。
 final class AgentSessionTitleReaderTests: OrbeTestCase {
   func makeRoots(_ name: String = "roots") throws -> AgentSessionTitleReader.Roots {
     let base = TestScratch.caseDir.appendingPathComponent(name, isDirectory: true)
@@ -49,9 +43,6 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
     return text
   }
 
-  // MARK: - 入力境界（未対応 CLI・不正 sessionId）
-
-  /// 未対応 CLI や相対パス要素・区切り文字を含む `sessionId` は、該当ファイルが実在しても `.absent` を返す。
   func testUnsupportedCommandAndUnsafeSessionIdReturnAbsentEvenIfFileExists() throws {
     let roots = try makeRoots()
     let reader = AgentSessionTitleReader(roots: roots)
@@ -75,10 +66,6 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
     XCTAssertEqual(reader.lookup(command: "codex", sessionId: "valid"), .found("ok"))
   }
 
-  // MARK: - codex
-
-  /// `codex` の `session_index.jsonl` は同一 id の最終行を採用し、空解除・壊れた行無視・CRLF・
-  /// 不在 `.absent`・16MB 超および非通常ファイル `.unavailable` を守る。
   func testCodexUsesLastEntryHandlesClearsMalformedLinesAndBounds() throws {
     let roots = try makeRoots()
     let reader = AgentSessionTitleReader(roots: roots)
@@ -99,7 +86,6 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
     XCTAssertEqual(reader.lookup(command: "codex", sessionId: "c-2"), .found("Keep"))
     XCTAssertEqual(reader.lookup(command: "codex", sessionId: "c-3"), .absent, "無害化後空なら解除")
 
-    // 16MB 安全上限超過（スパースファイルで高速に検証）。
     let fd = open(roots.codexSessionIndexURL.path, O_CREAT | O_WRONLY | O_TRUNC, 0o644)
     XCTAssertGreaterThanOrEqual(fd, 0)
     XCTAssertEqual(ftruncate(fd, off_t(AgentSessionTitleReader.maxCodexIndexBytes + 1)), 0)
@@ -113,16 +99,11 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
       reader.lookup(command: "codex", sessionId: "c-1"), .unavailable, "ディレクトリは .unavailable")
   }
 
-  // MARK: - agy
-
-  /// `agy` の `.pbtxt` はネスト外の最終 `title` だけを復元し、コメント・隣接文字列連結・
-  /// 8 進 UTF-8 バイト列（日本語）・16 進・サロゲートペア・32 bit Unicode エスケープを扱う。
   func testAgyParsesTopLevelTitleEscapesAndIgnoresNestedTitles() throws {
     let roots = try makeRoots()
     let reader = AgentSessionTitleReader(roots: roots)
     let url = roots.agyAnnotationsDir.appendingPathComponent("a-1.pbtxt")
 
-    // "会話" の UTF-8 8 進表現: \344\274\232\350\251\261
     let pbtxt = """
       # 先頭コメント
       plan_execute: true
@@ -147,7 +128,6 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
     XCTAssertEqual(reader.lookup(command: "agy", sessionId: "a-1"), .absent, "無害化後空は .absent")
   }
 
-  /// `agy` の構文異常・不正 UTF-8・64KB 超は `.unavailable` を返し、同一 `FileStamp` でもキャッシュしない。
   func testAgyReturnsUnavailableForMalformedOrOversizedAndDoesNotCacheUnavailable() throws {
     let roots = try makeRoots()
     let reader = AgentSessionTitleReader(roots: roots)
@@ -171,7 +151,6 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
         reader.lookup(command: "agy", sessionId: "a-err"), .unavailable, "構文異常: \(sample)")
     }
 
-    // 同一 inode・同一サイズ・同一 mtime で破損→正常へ修復し、.unavailable が非キャッシュであることを確かめる。
     let broken = #"title: "broken"#
     let fixed = #"title: "fixed""#
     XCTAssertEqual(broken.utf8.count, fixed.utf8.count)
@@ -197,9 +176,6 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
     XCTAssertEqual(reader.lookup(command: "agy", sessionId: "a-err"), .unavailable)
   }
 
-  // MARK: - 権限エラー退避
-
-  /// 読取権限が無いファイルは 3 CLI とも `.unavailable` へ退避し、権限復帰後に `.found` へ戻る。
   func testPermissionDeniedReturnsUnavailableAcrossAllCLIsAndRecovers() throws {
     let roots = try makeRoots()
     let reader = AgentSessionTitleReader(roots: roots)

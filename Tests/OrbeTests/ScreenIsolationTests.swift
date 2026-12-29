@@ -2,24 +2,15 @@ import AppKit
 import OrbeTestSupport
 import XCTest
 
-/// 画面と前面の隔離（`ScreenIsolation`）が、破ったテストを実際に落とすことを固定する。
-///
-/// ここが崩れると、窓を画面に並べるテストや本物のシートを出すテストが緑のまま通り、`swift test` のたびに利用者の画面へ
-/// 窓やシートが現れる。アクティベーションポリシーを変えたテストの後は、前面に出られるポリシーのまま残りのテストが走る。
-/// テストが下ろさずに残した窓は、同じ実行の残りのテストの間、画面に残る。
-/// 窓とシートの違反は、並べていないのに並んでいると答える窓と、手で出した通知で作る（画面には何も出ない）。ポリシーは
-/// 本物を変えるが、画面にもフォーカスにも現れない。
 @MainActor
 final class ScreenIsolationTests: OrbeTestCase {
 
-  /// 並んでいてディスプレイと重なる窓を残したまま終わったテストは、ランループを回していなくても落ちる。
   func testAWindowLeftOnADisplayFailsTheTest() throws {
     let display = try XCTUnwrap(NSScreen.screens.first, "前提: ディスプレイが在る")
     expectBreach("窓がディスプレイの範囲と重なって並んだ")
     holdUntilTestEnds(ClaimsShownWindow(on: display))
   }
 
-  /// ランループが回った時点でディスプレイと重なっていた窓は、テストの終わりまでに下ろしても、そのテストを落とす。
   func testAWindowOnADisplayWhenTheRunLoopSpinsFailsTheTestEvenIfLoweredByTheEnd() throws {
     let display = try XCTUnwrap(NSScreen.screens.first, "前提: ディスプレイが在る")
     expectBreach("窓がディスプレイの範囲と重なって並んだ")
@@ -29,18 +20,15 @@ final class ScreenIsolationTests: OrbeTestCase {
     shown = false
   }
 
-  /// 本物のシートが出たテストは落ちる。
   func testARealSheetFailsTheTest() {
     expectBreach("本物のシートが出た")
     NotificationCenter.default.post(name: NSWindow.willBeginSheetNotification, object: NSWindow())
   }
 
-  /// アクティベーションポリシーを変えたテストには失敗が記録され、ポリシーは始まりの値へ戻る。
   func testAChangedActivationPolicyIsRecordedAndRestored() {
     let app = NSApplication.shared
     XCTAssertEqual(app.activationPolicy(), .prohibited, "前提: テストの実行体のポリシーは prohibited")
     let screen = ScreenIsolation()
-    // 隔離が戻すことを確かめるために、ポリシーだけを本物で変える。
     // swiftlint:disable:next test_screen_isolation
     app.setActivationPolicy(.accessory)
     var recorded: [String] = []
@@ -50,7 +38,6 @@ final class ScreenIsolationTests: OrbeTestCase {
     XCTAssertEqual(app.activationPolicy(), .prohibited, "戻った")
   }
 
-  /// テストが残した、ディスプレイと重なる窓について、隔離は失敗を記録し、その窓を下ろす。
   func testAWindowLeftOnADisplayIsRecordedAndOrderedOut() throws {
     let display = try XCTUnwrap(NSScreen.screens.first, "前提: ディスプレイが在る")
     let screen = ScreenIsolation()
@@ -62,7 +49,6 @@ final class ScreenIsolationTests: OrbeTestCase {
     XCTAssertFalse(window.isShownOnADisplay, "下ろされた")
   }
 
-  /// 隔離がこのテストに、`phrase` を含む失敗を記録することを期待する。記録しなければ、このテストが落ちる。
   private func expectBreach(_ phrase: String) {
     let options = XCTExpectedFailure.Options()
     options.issueMatcher = { $0.compactDescription.contains(phrase) }
@@ -70,8 +56,6 @@ final class ScreenIsolationTests: OrbeTestCase {
   }
 }
 
-/// 並べていない（OS の表示の並びに入れていない）のに、下ろされる（`orderOut`）までの間、`isShown` が true を返す限り
-/// ディスプレイの中に並んでいると答える窓。
 private final class ClaimsShownWindow: NSWindow {
   private let isShown: () -> Bool
   private var isOrderedOut = false

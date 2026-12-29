@@ -1,4 +1,3 @@
-/// 種を決めた乱数（SplitMix64）。同じ種なら同じ列を返す。
 struct SplitMix {
   private var state: UInt64
 

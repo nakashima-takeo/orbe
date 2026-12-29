@@ -1,0 +1,169 @@
+import AppKit
+import OrbeEditorCore
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+@testable import OrbeEditorEngine
+
+extension EditorDiffListPullRequestTests {
+  func testOpeningADraftInASectionThatIsNotTheKeyMovesTheKeyToIt() throws {
+    let hooks = try key(PrFixtureReview.path)
+    let readme = try key("README.md")
+    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
+    let (hooksDiff, hooksSurface) = try preparedSection(hooks)
+    let (_, readmeSurface) = try preparedSection(readme)
+    scene.pane.focusDiff(readmeSurface)
+    XCTAssertIdentical(stack.keySurface, readmeSurface, "前提: README.md の区画がキーの行き先")
+
+    let layer = try XCTUnwrap(hooksDiff.comments)
+    layer.surface(hooksSurface, didMarkFrom: .document(11), to: .document(11))
+    let draft = try XCTUnwrap(layer.draft(at: .at(.new, 11)), "欄が開く")
+    pumpMain(
+      until: { hooksSurface.primary == .field(draft.composer.field.id) }, "開いた欄に焦点が入る")
+    XCTAssertIdentical(stack.keySurface, hooksSurface, "欄を開いた区画がキーの行き先になる")
+    XCTAssertEqual(stack.place.primary, .keySurface)
+
+    stack.place.view.insertText("指摘")
+    XCTAssertEqual(draft.composer.text, "指摘", "打った字は開いた欄に届く")
+    scene.review.writes = .hold
+    XCTAssertTrue(window.performKeyEquivalent(with: .key("\r")))
+    let serial = try XCTUnwrap(draft.draftSerial)
+    XCTAssertTrue(
+      try XCTUnwrap(scene.panel.state).isWritingReview(.comment(serial)), "⌘↵ は開いた欄を送る")
+  }
+
+  func testSwitchingTheModeKeepsTheKeyOnlyWithTheFieldThatHadIt() throws {
+    let readme = try key("README.md")
+    let hooks = try key(PrFixtureReview.path)
+    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
+    let widths = scene.pane.diffWidths(for: list)
+    list.present(.inline, widths: widths)
+    let (readmeDiff, readmeSurface) = try preparedSection(readme)
+    let (_, hooksSurface) = try preparedSection(hooks)
+    scene.pane.focusDiff(readmeSurface)
+    let layer = try XCTUnwrap(readmeDiff.comments)
+    layer.surface(readmeSurface, didMarkFrom: .source(2), to: .source(2))
+    let draft = try XCTUnwrap(layer.draft(at: .at(.old, 2)), "前提: 削除行に欄が開く")
+    pumpMain(
+      until: { readmeSurface.primary == .field(draft.composer.field.id) }, "前提: 欄に焦点が入る")
+    stack.place.view.insertText("書きかけ")
+
+    scene.pane.focusDiff(hooksSurface)
+    list.present(.side, widths: widths)
+    let oldSurface = try XCTUnwrap(readmeDiff.oldSurface as? MetalTextSurface)
+    pumpMain(until: { draft.surface === oldSurface }, "前提: 欄が古い側の面へ移る")
+    XCTAssertIdentical(stack.keySurface, hooksSurface, "キーの行き先でない区画の欄は、キーの行き先を奪わない")
+
+    oldSurface.focus(draft.composer.field)
+    XCTAssertIdentical(stack.keySurface, oldSurface, "前提: 欄の面がキーの行き先")
+    list.present(.inline, widths: widths)
+    pumpMain(until: { draft.surface === readmeSurface }, "前提: 欄が新しい側の面へ移る")
+    XCTAssertIdentical(stack.keySurface, readmeSurface, "キーの行き先は欄に付いてくる")
+    XCTAssertEqual(readmeSurface.primary, .field(draft.composer.field.id))
+    stack.place.view.insertText("続き")
+    XCTAssertTrue(draft.composer.text.contains("続き"), "打った字は移った欄に届く")
+  }
+
+  func testAFailedReplyDoesNotTakeTheKeyFromTheSectionTheUserMovedTo() throws {
+    scene.review.dropPendingReview()
+    let hooks = try sendReplyAndHoldTheAnswer(.reply(.published, resolve: false))
+    let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
+    let (hooksDiff, hooksSurface) = try preparedSection(hooks)
+    let zone = try XCTUnwrap(hooksDiff.comments?.zone(thread: "T_sora"))
+    let (_, readmeSurface) = try preparedSection(try key("README.md"))
+    scene.pane.focusDiff(readmeSurface)
+
+    scene.review.writes = .fail(.unreachable)
+    scene.review.release()
+    pumpMain(until: { zone.band != nil }, "前提: 失敗が届く")
+    XCTAssertIdentical(stack.keySurface, readmeSurface, "移った区画がキーの行き先のまま")
+    XCTAssertNotEqual(hooksSurface.primary, .field(zone.composer.field.id), "返信欄を主に戻さない")
+  }
+
+  func testAResolveFailureArrivingWhileTheSectionIsFoldedOpensItAndShowsTheBand() throws {
+    scene.review.dropPendingReview()
+    scene.review.resolveFailure = .unreachable
+    let band = try bandAfterFolding(
+      .reply(.published, resolve: true), answer: .succeed)
+    let language = scene.pane.localization.language
+    XCTAssertEqual(
+      band,
+      .failure(
+        L10n.format(
+          .editorPrThreadPublishedNotResolved, language,
+          PrPanelText.writeFailure(.unreachable, language))))
+  }
+
+  func testReopeningASectionWhileAReplyIsSendingKeepsTheSendingButton() throws {
+    scene.review.dropPendingReview()
+    let control = PrCommentControl.reply(.published, resolve: false)
+    let hooks = try sendReplyAndHoldTheAnswer(control)
+    try foldReleasingTheLayer(hooks)
+
+    list.setCollapsed(false, of: hooks)
+    let list = list!
+    let zone = { list.diff(of: hooks)?.comments?.zone(thread: "T_sora") }
+    pumpMain(until: { zone()?.isWriting == true }, "作り直した層がスレッドを書き込みの最中の姿で置く")
+    XCTAssertEqual(zone()?.sendingReply, control, "押したボタンは送信中の姿のまま")
+
+    scene.review.writes = .succeed
+    scene.review.release()
+    pumpMain(until: { zone()?.isWriting == false }, "結果が届く")
+    XCTAssertNil(zone()?.sendingReply)
+    XCTAssertNil(zone()?.band)
+  }
+
+  private func preparedSection(_ key: EditorDiff.Key) throws -> (EditorDiff, MetalTextSurface) {
+    let list = list!
+    pumpMain(
+      until: {
+        list.diff(of: key)?.content == .ready && list.diff(of: key)?.comments?.isSettled == true
+      },
+      "前提: \(key.path) の差分とコメント層が揃う")
+    let diff = try XCTUnwrap(list.diff(of: key))
+    return (diff, try XCTUnwrap(diff.newSurface as? MetalTextSurface))
+  }
+
+  private func sendReplyAndHoldTheAnswer(_ control: PrCommentControl) throws -> EditorDiff.Key {
+    let hooks = try key(PrFixtureReview.path)
+    let (diff, surface) = try preparedSection(hooks)
+    let zone = try XCTUnwrap(diff.comments?.zone(thread: "T_sora"))
+    pumpMain(
+      until: { surface.rows.block(ofZone: ObjectIdentifier(zone)) != nil }, "前提: スレッドが置かれる")
+    scene.pane.focusDiff(surface)
+    surface.focus(zone.composer.field)
+    surface.replaceText(of: zone.composer.field, with: "返信")
+    scene.review.writes = .hold
+    zone.zone(.pressed(control))
+    XCTAssertEqual(zone.sendingReply, control, "前提: 押したボタンが送信中")
+    return hooks
+  }
+
+  private func foldReleasingTheLayer(_ key: EditorDiff.Key) throws {
+    weak var layer = list.diff(of: key)?.comments
+    XCTAssertNotNil(layer, "前提: コメントの層がある")
+    list.followMarks { $0 == key }
+    XCTAssertTrue(list.isCollapsed(key), "前提: 区画を畳む")
+    XCTAssertNil(list.diff(of: key), "前提: 畳んだ区画の差分を手放す")
+    XCTAssertNil(layer, "前提: コメントの層も手放す")
+  }
+
+  private func bandAfterFolding(
+    _ control: PrCommentControl, answer: PrFixtureReview.Writes
+  ) throws -> PrCommentBand? {
+    let hooks = try sendReplyAndHoldTheAnswer(control)
+    try foldReleasingTheLayer(hooks)
+
+    scene.review.writes = answer
+    scene.review.release()
+    let list = list!
+    pumpMain(until: { !list.isCollapsed(hooks) }, "帯が届いた区画を開く")
+    let zone = { list.diff(of: hooks)?.comments?.zone(thread: "T_sora") }
+    pumpMain(until: { zone()?.band != nil }, "作り直した層が帯を出す")
+    XCTAssertNil(zone()?.sendingReply, "送信中の姿は外れる")
+    XCTAssertFalse(
+      try XCTUnwrap(scene.panel.state).isViewed(PrFixtureReview.path), "確認済みの印は変えない")
+    return zone()?.band
+  }
+}

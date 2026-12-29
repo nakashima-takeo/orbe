@@ -5,15 +5,13 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorCore
 
-/// 文書を初めて画面に出すときだけ最初の色を待つ——エディター面が見えていない（閉じている・窓に無い）pane に結んだ文書は
-/// 待たず、面が見えたときに待つ。壊れると、文書を持つ連を復元するたびに main が最大 50ms 止まる。
 extension EditorPaneViewTests {
   func testADocumentShownInAHiddenEditorFaceWaitsOnlyWhenTheFaceAppears() throws {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: nil))
     hostEditor(tab, width: 600)
-    tab.group.view.show(.terminal, animated: false)
+    tab.group.view.show(.tab, animated: false)
     tab.group.view.layoutSubtreeIfNeeded()
     let document = try tab.group.editor.open(try caseFile("h.swift", "let a = 1\n"), as: .pinned)
     XCTAssertTrue(tab.group.view.editor.isHiddenOrHasHiddenAncestor, "前提: エディター面は閉じている")
@@ -25,7 +23,7 @@ extension EditorPaneViewTests {
   }
 
   func testADocumentShownInAPaneOutsideAWindowDoesNotWait() throws {
-    let tab = TerminalTab.alone(
+    let tab = WorkspaceTab.alone(
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let document = try tab.group.editor.open(try caseFile("w.swift", "let a = 1\n"), as: .pinned)

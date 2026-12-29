@@ -1,71 +1,59 @@
 import AppKit
 import OrbeEditorCore
 
-/// コピー・カット・ペースト（VS Code の既定）、サービス、右クリックのメニュー。どれも主の場で動き、IME 以外の入口なので、
-/// 先に変換を確定してから動く。
 extension MetalTextView {
-  /// 行ごと写した印（Orbe の型。中身は空）。
   static let entireLineType = NSPasteboard.PasteboardType("dev.orbe.editor.line")
-  /// 写した断片（Orbe の型。選択を 2 つ以上写したときの、文書の順の文字列の列）。他のアプリが書けば型ごと消えるので、
-  /// 古い断片を取り違えない。
   static let piecesType = NSPasteboard.PasteboardType("dev.orbe.editor.pieces")
 
-  // MARK: - コピー・カット・ペースト
-
-  /// 選択を写す。選択が空ならキャレットの行を写し、行ごと写した印を付ける。選択を 2 つ以上写せば断片も載せる。色の付く
-  /// 文書で、写したものが本文の 1 つの範囲（選択 1 つか、選択が空のときの 1 行）で 64KB 未満なら、構文色付きの HTML も
-  /// 載せる。主が絵の差し込みの文なら、選んだまとまりの文の部分を平文で写す（折り返しで改行は入らない。選択が空なら
-  /// 何もしない）。
   @objc func copy(_ sender: Any?) {
-    guard surface?.primary != .zoneText else {
-      guard let text = surface?.zoneSelectedText else { return }
+    command {
+      guard zoneTextIsPrimary else { return writeCopy() }
+      guard let text = zoneSelectedText else { return }
       pasteboard.declareTypes([.string], owner: nil)
       pasteboard.setString(text, forType: .string)
-      return
     }
-    surface?.inputScope { writeCopy() }
   }
 
-  /// 写してから消す。選択が空なら行を消す。主の場が読むだけなら何もしない。
   @objc func cut(_ sender: Any?) {
     guard editable else { return }
-    surface?.input {
-      writeCopy()
-      surface?.primarySite?.editor.perform(.cut)
-    }
-  }
-
-  /// 平文を貼る（Finder でコピーしたファイルならパス）。改行は文書の作法へ揃え、行ごと写した文字列は条件が揃えば行の上へ
-  /// 入れ、写した断片か行の数がカーソルの数と同じなら 1 つずつ配る。RTF と HTML は読まない。
-  @objc func paste(_ sender: Any?) {
-    guard let surface, let editor = surface.primarySite?.editor else { return }
-    surface.input {
-      editor.finishComposition(.commit)
-      if let host = surface.host, let urls = fileURLs(on: pasteboard) {
-        editor.perform(.paste(host.insertionText(forFiles: urls), entireLine: false))
-        return
+    command {
+      surface?.transact {
+        writeCopy()
+        surface?.primarySite?.editor.perform(.cut)
       }
-      guard let string = pasteboard.string(forType: .string) else { return }
-      editor.perform(
-        .paste(
-          string, entireLine: pasteboard.availableType(from: [Self.entireLineType]) != nil,
-          pieces: pasteboard.propertyList(forType: Self.piecesType) as? [String]))
     }
   }
 
-  /// ペーストと同じ（書式を持たないので揃える書式が無い）。
+  @objc func paste(_ sender: Any?) {
+    guard let surface, let site = surface.primarySite else { return }
+    let editor = site.editor
+    command {
+      surface.transact {
+        editor.finishComposition(.commit, interacted: true)
+        if let host = surface.host, let urls = fileURLs(on: pasteboard) {
+          editor.perform(.paste(host.insertionText(forFiles: urls), entireLine: false))
+          return
+        }
+        guard let string = pasteboard.string(forType: .string) else { return }
+        editor.perform(
+          .paste(
+            string, entireLine: pasteboard.availableType(from: [Self.entireLineType]) != nil,
+            pieces: pasteboard.propertyList(forType: Self.piecesType) as? [String]))
+      }
+    }
+  }
+
   @objc func pasteAsPlainText(_ sender: Any?) {
     paste(sender)
   }
 
-  /// 貼れるもの（平文かファイル）があるか。
   var canPaste: Bool {
     pasteboard.availableType(from: [.string]) != nil || fileURLs(on: pasteboard) != nil
   }
 
   private func writeCopy() {
     guard let surface, let site = surface.primarySite else { return }
-    site.editor.finishComposition(.commit)
+    site.editor.finishComposition(.commit, interacted: true)
     guard let content = site.currentContent else { return }
     let copied = ClipboardText.copy(
       site.editor.state.cursors, content.text, lineBreak: site.lineBreak)
@@ -81,12 +69,9 @@ extension MetalTextView {
     pasteboard.setString(copied.text, forType: .string)
     if copied.entireLine { pasteboard.setData(Data(), forType: Self.entireLineType) }
     if let pieces = copied.pieces { pasteboard.setPropertyList(pieces, forType: Self.piecesType) }
-    // 文字コードの指定が無いと、Cocoa のリッチテキストの貼り先は HTML を UTF-8 でなく読んで化ける（Chromium と同じく、
-    // 書く側で前に置く）。
     if let html { pasteboard.setString("<meta charset='utf-8'>" + html, forType: .html) }
   }
 
-  /// ペーストボードのファイルの URL（無ければ nil）。
   func fileURLs(on pasteboard: NSPasteboard) -> [URL]? {
     let urls =
       pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
@@ -94,17 +79,13 @@ extension MetalTextView {
     return urls.isEmpty ? nil : urls
   }
 
-  // MARK: - サービス
-
-  /// 平文を送る（選択があるとき）と受ける（主が編集の場のとき）。絵の差し込みの文が主の間は送るだけ。
   override func validRequestor(
     forSendType sendType: NSPasteboard.PasteboardType?,
     returnType: NSPasteboard.PasteboardType?
   ) -> Any? {
-    let zoneText = surface?.primary == .zoneText
     let selected =
-      zoneText
-      ? surface?.zoneSelectedText != nil
+      zoneTextIsPrimary
+      ? zoneSelectedText != nil
       : (surface?.primarySite?.editor.state.cursors.primary.selection.length ?? 0) > 0
     let sends = sendType == nil || (sendType == .string && selected)
     let returns = returnType == nil || (returnType == .string && editable)
@@ -114,111 +95,223 @@ extension MetalTextView {
     return self
   }
 
-  // MARK: - 右クリック
-
-  /// 右クリック・⌃クリックのメニュー（中身と文言は載せる側が組む）。先に変換を確定し、焦点を取り、点の下の行き先を
-  /// 主にする。本文と入力欄は、選択の外で押せばキャレットをそこへ動かし、選択の中（両端を含む）なら選択を保つ。
-  /// 絵の差し込みの選べる文は、選択の外で押せば押した点を選び、メニューはコピーだけにする。絵の差し込みの、
-  /// ほかに当たらない所は本文を主にするだけで、押せる場所にはメニューを出さない。
   override func menu(for event: NSEvent) -> NSMenu? {
+    clearHoveredLink()
     let viewPoint = convert(event.locationInWindow, from: nil)
-    guard let surface = place?.surface(at: viewPoint), let host = surface.host,
-      overview.area(at: viewPoint) == nil
-    else { return nil }
+    userDidInput(on: place?.surface(at: viewPoint))
+    guard overview.area(at: viewPoint) == nil, let place else { return nil }
+    if let menu = stackZoneMenu(at: viewPoint, in: place) { return menu }
+    if let found = place.stack.text(at: viewPoint) { return stackTextMenu(for: found, in: place) }
+    guard let surface = place.surface(at: viewPoint), let host = surface.host else { return nil }
     let point = surface.local(viewPoint)
-    let target = surface.target(at: point)
-    switch target {
-    case .button, .leadingMark: return nil
-    default: break
+    switch surface.target(at: point) {
+    case .leadingMark, .foldBand, .rowBand, .gutterButton, .gutterSpace:
+      return nil
+    case .button(let entry, _):
+      return zoneMenu(at: point, of: entry, on: surface, in: place, onlyOnSelection: true)
+    case .zoneText(let entry, _, _), .zoneSpace(let entry):
+      return zoneMenu(at: point, of: entry, on: surface, in: place)
+    case .field(let site):
+      takeKey(surface, in: place) {
+        if let field = site.field { surface.setPrimary(.field(field.id)) }
+        placeSelection(at: point, in: site)
+      }
+      return Self.contextMenu(from: host, for: .field, on: surface)
+    case .body:
+      return bodyMenu(at: point, on: surface, in: place, selectsLine: true)
+    case .numberSelect:
+      return bodyMenu(at: point, on: surface, in: place, selectsLine: false)
     }
+  }
+
+  private func takeKey(
+    _ surface: MetalTextSurface, in place: SurfacePlace, _ body: () -> Void
+  ) {
     surface.input {
       self.surface?.primarySite?.editor.finishComposition(.commit)
       window?.makeFirstResponder(self)
-      place?.press(surface, target)
-      switch target {
-      case .body:
-        surface.setPrimary(.body)
-        placeCaret(at: point, in: surface.bodySite)
-      case .field(let site):
-        if let field = site.field { surface.setPrimary(.field(field.id)) }
-        placeCaret(at: point, in: site)
-      case .zoneText(let entry, let text, let offset):
-        let selection = surface.zoneSelection
-        let inside =
-          selection?.zone == ObjectIdentifier(entry.zone) && selection?.text == text
-          && selection.map { NSLocationInRange(offset, $0.range) || offset == NSMaxRange($0.range) }
-            == true
-        if !inside {
-          surface.beginZoneSelection(entry, text: text, offset: offset, clicks: 1, extending: false)
-        }
-        surface.setPrimary(.zoneText)
-      case .zoneSpace:
-        surface.setPrimary(.body)
-      case .button, .leadingMark, .foldBand:
-        break
+      place.stack.makeKey(surface)
+      body()
+    }
+  }
+
+  private func bodyMenu(
+    at point: CGPoint, on surface: MetalTextSurface, in place: SurfacePlace, selectsLine: Bool
+  ) -> NSMenu? {
+    takeKey(surface, in: place) {
+      surface.setPrimary(.body)
+      placeBodySelection(at: point, in: surface, selectsLine: selectsLine)
+    }
+    guard let host = surface.host, let body = bodyMenuTarget(at: point, in: surface) else {
+      return nil
+    }
+    return Self.contextMenu(from: host, for: .body(body), on: surface)
+  }
+
+  private func bodyMenuTarget(at point: CGPoint, in surface: MetalTextSurface)
+    -> SurfaceMenuTarget.Body?
+  {
+    let site = surface.bodySite
+    guard let text = site.currentContent?.text else { return nil }
+    let selection = site.editor.state.cursors.primary.selection
+    let area = site.hit(point)?.area
+    let pressed = surface.pressedRow(at: point)
+    return SurfaceMenuTarget.Body(
+      isOnLineNumbers: area == .numbers || area == .marks, rows: text.rows(of: selection),
+      selection: selection,
+      word: selection.length == 0 ? EditCommands.regularWord(at: selection.location, text) : nil,
+      link: surface.link(at: point)?.raw, canPaste: site.isEditable && canPaste,
+      pressedRow: pressed?.row, numberSelectGroup: pressed?.group)
+  }
+
+  private func menuAnswered(
+    by entry: ZoneEntry, at point: CGPoint, selection: ZoneMenuSelection?, in place: SurfacePlace,
+    takePrimary: () -> Void
+  ) -> NSMenu? {
+    guard let answer = entry.zone.menu(at: point, selection: selection) else { return nil }
+    if answer.includesSelection {
+      place.inputScope {
+        self.surface?.primarySite?.editor.finishComposition(.commit)
+        window?.makeFirstResponder(self)
+        takePrimary()
+      }
+    } else {
+      answer.menu.allowsContextMenuPlugIns = false
+    }
+    answer.menu.automaticallyInsertsWritingToolsItems = false
+    return answer.menu
+  }
+
+  private func zoneMenu(
+    at point: CGPoint, of entry: ZoneEntry, on surface: MetalTextSurface, in place: SurfacePlace,
+    onlyOnSelection: Bool = false
+  ) -> NSMenu? {
+    let zone = ObjectIdentifier(entry.zone)
+    guard let local = surface.zonePoint(point, in: zone) else { return nil }
+    let selection = surface.zoneSelection.flatMap {
+      $0.zone == zone ? $0.menuSelection(at: local, in: entry.hits) : nil
+    }
+    if onlyOnSelection, selection?.containsPoint != true { return nil }
+    let answered = menuAnswered(by: entry, at: local, selection: selection, in: place) {
+      place.stack.makeKey(surface)
+    }
+    if let answered { return answered }
+    guard let host = surface.host, let (text, offset) = entry.hits.text(at: local) else {
+      return nil
+    }
+    takeKey(surface, in: place) {
+      if surface.zoneSelection?.contains(zone: zone, text: text, offset: offset) != true {
+        surface.beginZoneSelection(entry, text: text, offset: offset, clicks: 1, extending: false)
+      }
+      surface.setPrimary(.zoneText)
+    }
+    return Self.contextMenu(from: host, for: .zoneText, on: surface)
+  }
+
+  private func stackZoneMenu(at viewPoint: CGPoint, in place: SurfacePlace) -> NSMenu? {
+    let stack = place.stack
+    guard let (entry, point) = stack.entry(of: stack.hit(at: viewPoint)) else { return nil }
+    let selection = stack.textSelection.flatMap {
+      $0.zone == ObjectIdentifier(entry.zone) ? $0.menuSelection(at: point, in: entry.hits) : nil
+    }
+    return menuAnswered(by: entry, at: point, selection: selection, in: place) {
+      place.stackTextDidTakePrimary()
+    }
+  }
+
+  private func stackTextMenu(
+    for found: (entry: ZoneEntry, spot: (text: AnyHashable, offset: Int)), in place: SurfacePlace
+  ) -> NSMenu? {
+    guard let host = place.stack.host ?? place.keySurface?.host else { return nil }
+    place.inputScope {
+      self.surface?.primarySite?.editor.finishComposition(.commit)
+      window?.makeFirstResponder(self)
+      if place.stack.textSelection?.contains(
+        zone: ObjectIdentifier(found.entry.zone), text: found.spot.text, offset: found.spot.offset)
+        != true
+      {
+        place.stack.beginTextSelection(
+          found.entry, text: found.spot.text, offset: found.spot.offset, clicks: 1,
+          extending: false)
+      } else {
+        place.stackTextDidTakePrimary()
       }
     }
-    let menu = host.contextMenu()
+    return Self.contextMenu(from: host, for: .zoneText, on: nil)
+  }
+
+  private static func contextMenu(
+    from host: any TextSurfaceHost, for target: SurfaceMenuTarget, on surface: MetalTextSurface?
+  ) -> NSMenu {
+    let menu = host.contextMenu(for: target, on: surface)
     menu.automaticallyInsertsWritingToolsItems = false
-    if surface.primary == .zoneText {
-      for item in menu.items.reversed() where item.action != #selector(copy(_:)) {
-        menu.removeItem(item)
-      }
-    }
     return menu
   }
 
-  /// 右クリックの点が場の選択の外なら、キャレットをそこへ動かす。
-  private func placeCaret(at point: CGPoint, in site: EditingSite) {
-    guard let hit = site.hit(point), hit.area == .text else { return }
+  private func placeBodySelection(
+    at point: CGPoint, in surface: MetalTextSurface, selectsLine: Bool
+  ) {
+    let isNumberSelected = surface.isNumberRowSelected(at: point)
+    placeSelection(
+      at: point, in: surface.bodySite, selectsLine: selectsLine && !isNumberSelected,
+      keepsSelection: !isNumberSelected)
+  }
+
+  private func placeSelection(
+    at point: CGPoint, in site: EditingSite, selectsLine: Bool = true, keepsSelection: Bool = true
+  ) {
+    guard let hit = site.hit(point), let text = site.currentContent?.text else { return }
     let selection = site.editor.state.cursors.primary.selection
-    let inside =
-      selection.length > 0 && hit.offset >= selection.location
-      && hit.offset <= NSMaxRange(selection)
-    if !inside {
-      site.editor.select(CursorList(Cursor(hit.offset, upstream: hit.upstream)), reveal: .none)
+    let inside: Bool
+    let cursor: Cursor
+    switch hit.area {
+    case .overview:
+      return
+    case .text:
+      inside = hit.offset >= selection.location && hit.offset <= NSMaxRange(selection)
+      cursor = Cursor(hit.offset, upstream: hit.upstream)
+    case .numbers, .marks:
+      guard hit.onLine else { return }
+      inside = text.rows(of: selection).contains(hit.row)
+      cursor =
+        selectsLine ? MouseSelection.line(hit.row, text) : Cursor(text.lineStart(hit.row))
+    }
+    if selection.length == 0 || !inside || !keepsSelection {
+      site.editor.select(CursorList(cursor), reveal: .none)
     }
   }
 
-  /// AppKit が開く直前に足す項目のうち、AutoFill を取り除く（Writing Tools はメニューに足させない。サービスは残す）。
   override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
     super.willOpenMenu(menu, with: event)
-    for item in menu.items.reversed() where Self.isAutoFill(item) {
-      menu.removeItem(item)
-    }
-  }
-
-  /// AutoFill の項目か（公開の識別子が無いので、AppKit が付ける識別子と操作の名前で見分ける）。
-  private static func isAutoFill(_ item: NSMenuItem) -> Bool {
-    let names = [item.identifier?.rawValue, item.action.map(NSStringFromSelector)].compactMap { $0 }
-    return names.contains { $0.localizedCaseInsensitiveContains("autofill") }
+    menu.removeAutoFillItems()
   }
 }
 
 extension MetalTextView: @preconcurrency NSServicesMenuRequestor {
-  /// サービスへ選択の平文を渡す（主が絵の差し込みの文なら、選んだその文）。
   func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
-    if surface?.primary == .zoneText {
-      guard types.contains(.string), let text = surface?.zoneSelectedText else { return false }
+    userDidInput(on: surface)
+    if zoneTextIsPrimary {
+      guard types.contains(.string), let text = zoneSelectedText else { return false }
       pboard.declareTypes([.string], owner: nil)
       return pboard.setString(text, forType: .string)
     }
     guard let surface, let site = surface.primarySite, types.contains(.string),
       let text = site.currentContent?.text
     else { return false }
-    surface.inputScope { site.editor.finishComposition(.commit) }
+    if site.editor.isComposing {
+      surface.inputScope { site.editor.finishComposition(.commit, interacted: true) }
+    }
     let selection = site.editor.state.cursors.primary.selection
     guard selection.length > 0 else { return false }
     pboard.declareTypes([.string], owner: nil)
     return pboard.setString(text.substring(selection), forType: .string)
   }
 
-  /// サービスが返した平文で主の場の選択を置き換える（前後で区切る。主が絵の差し込みの文か読むだけの場なら受けない）。
   func readSelection(from pboard: NSPasteboard) -> Bool {
-    guard let surface, let site = surface.primarySite, site.isEditable,
+    guard let site = surface?.primarySite, site.isEditable,
       let string = pboard.string(forType: .string)
     else { return false }
-    surface.inputScope { site.editor.perform(.paste(string, entireLine: false)) }
+    command { site.editor.perform(.paste(string, entireLine: false)) }
     return true
   }
 }

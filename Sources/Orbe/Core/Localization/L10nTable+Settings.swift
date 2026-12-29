@@ -1,9 +1,7 @@
 import Foundation
 
-/// Settings（⌘, パレット・レジストリのラベル）ドメインの文言分冊。本体 `L10n.table` が結合する。
 extension L10n {
   static let settingsTable: [L10nKey: (ja: String, en: String)] = [
-    // MARK: Settings パレット
     .settingsScopeGlobal: ("グローバル", "Global"),
     .settingsScopeWorkspace: ("この workspace", "This workspace"),
     .settingsScopeWord: ("スコープ", "Scope"),
@@ -174,9 +172,9 @@ extension L10n {
       "Invalid /bin/sh command syntax. Check the command."
     ),
     .settingsAgentCmdWarnNoDaemon: (
-      "--no-daemon が含まれていません。共有デーモン経由になると、状態報告と MCP が別のタブに紐付くことがあります（このまま確定できます）。",
-      "--no-daemon is missing. Via the shared daemon, status reports and MCP may attach to "
-        + "another tab (you can still confirm)."
+      "--no-daemon が含まれていません。共有デーモン経由になると、Orbe の状態表示と MCP ツールが使えません（このまま確定できます）。",
+      "--no-daemon is missing. Via the shared daemon, Orbe's status indicator and MCP tools "
+        + "are unavailable (you can still confirm)."
     ),
     .settingsAgentCmdWarnSkipPerms: (
       "--dangerously-skip-permissions が含まれていません。1 手ごとの確認待ちが Orbe の状態表示に反映されないことがあります（このまま確定できます）。",
@@ -189,7 +187,6 @@ extension L10n {
         + "passed only to the final command (you can still confirm)."
     ),
 
-    // MARK: Settings registry
     .settingsFontSize: ("フォントサイズ", "Font Size"),
     .settingsFontFamily: ("フォント", "Font"),
     .settingsEmojiFont: ("絵文字フォント", "Emoji Font"),
@@ -199,9 +196,103 @@ extension L10n {
     .settingsTabTitleFontSystemName: ("システム等幅", "System monospace"),
     .settingsTheme: ("テーマ", "Theme"),
     .settingsDefaultAgent: ("デフォルトエージェント", "Default Agent"),
+    .settingsHarnessFallback: ("ハーネスのフォールバック", "Harness Fallback"),
+    .settingsHarnessFallbackThreshold: ("退避しきい値", "Fallback Threshold"),
+    .settingsHarnessFallbackOverage: ("従量課金枠", "Overage Usage"),
+    .settingsHarnessFallbackLimitOnly: ("100%（上限のみ）", "100% (limit only)"),
+    .settingsHarnessFallbackOverageNever: ("使わない", "Never"),
+    .settingsHarnessFallbackOverageAfterPlan: ("定額後に使う", "After plan limit"),
+    .settingsHarnessFallbackBreadcrumb: ("‹ ハーネスのフォールバック", "‹ Harness Fallback"),
+    .settingsHarnessFallbackSecPriority: ("優先順", "Priority"),
+    .settingsHarnessFallbackSecAuto: ("自動切替", "Automatic Switching"),
+    .settingsHarnessFallbackNone: ("なし", "None"),
+    .settingsHarnessFallbackDbUnavailable: ("DB 利用不可", "DB unavailable"),
+    .settingsHarnessFallbackDbUnavailableRow: (
+      "設定データベースを利用できないため、優先順を参照・変更できません。",
+      "Settings database is unavailable; the priority cannot be viewed or changed."
+    ),
+    .settingsHarnessFallbackUnset: ("未設定（フォールバックなし）", "Not set (no fallback)"),
+    .settingsHarnessFallbackAdd: ("候補を追加", "Add candidate"),
+    .settingsHarnessFallbackHint: (
+      "↵ 置換   → メモ   ⌥↑↓ 順序   ⌫ 削除   ←/esc 戻る",
+      "↵ Replace   → Note   ⌥↑↓ Reorder   ⌫ Remove   ←/esc Back"
+    ),
+    .settingsHarnessFallbackCaption: (
+      "ハーネス全体で共通のモデル優先順と自動切替条件です。",
+      "Model priority and auto-switch conditions shared across Harness."
+    ),
+    .settingsHarnessFallbackEditNote: ("用途メモを編集", "Edit usage note"),
+    .settingsHarnessFallbackMoveUp: ("上へ (⌥↑)", "Move up (⌥↑)"),
+    .settingsHarnessFallbackMoveDown: ("下へ (⌥↓)", "Move down (⌥↓)"),
+    .settingsHarnessFallbackRemove: ("削除 (⌫)", "Remove (⌫)"),
+    .settingsHarnessFallbackStatusUninstalled: ("未導入", "Not installed"),
+    .settingsHarnessFallbackStatusConfigError: ("設定エラー", "Config error"),
+    .settingsHarnessFallbackStatusLimit: ("上限", "Limit"),
+    .settingsHarnessFallbackStatusOverage: ("従量枠", "Overage"),
+    .settingsHarnessFallbackPickerCrumb: ("‹ 候補を選択", "‹ Select candidate"),
+    .settingsHarnessFallbackPickerPlaceholder: ("CLI やモデルで絞り込み…", "Filter by CLI or model…"),
+    .settingsHarnessFallbackPickerAdded: ("追加済み", "Added"),
+    .settingsHarnessFallbackPickerCreate: ("%1$@ に「%2$@」を追加", "Add \"%2$@\" to %1$@"),
+    .settingsHarnessFallbackPickerHint: (
+      "↑↓ 選択   ↵ 決定   → effort   esc 戻る",
+      "↑↓ Select   ↵ Choose   → effort   esc Back"
+    ),
+    .settingsHarnessFallbackEffortHint: (
+      "↑↓ 選択   ↵ 決定   ←/esc 戻る", "↑↓ Select   ↵ Choose   ←/esc Back"
+    ),
+    .settingsHarnessFallbackPickerNoMatch: ("一致する候補はありません", "No matching candidates"),
+    .settingsHarnessFallbackNoteCrumb: ("‹ 用途メモ", "‹ Usage Note"),
+    .settingsHarnessFallbackNoteHint: (
+      "↵ 保存（空で削除）   esc キャンセル", "↵ Save (empty to clear)   esc Cancel"
+    ),
+    .settingsHarnessFallbackNoteLabel: ("用途メモ", "Usage note"),
+    .settingsHarnessFallbackNotePlaceholder: ("例: 設計・複雑な調査", "e.g. Design and complex research"),
+    .settingsHarnessFallbackNoteFooter: (
+      "システムプロンプトの「モデル使い分け」に反映されます。空のまま確定すると削除されます。",
+      "Added to the system prompt as model guidance. Save it empty to remove it."
+    ),
+    .settingsHarnessFallbackNoteErrNewline: (
+      "改行は使用できません。1 行で入力してください。", "Line breaks are not allowed. Enter a single line."
+    ),
+    .settingsHarnessFallbackNoteErrForbidden: (
+      "制御文字や不可視文字は使用できません。", "Control and hidden characters are not allowed."
+    ),
+    .settingsHarnessFallbackNoteErrTooLong: (
+      "%lld 文字以内で入力してください。", "Enter at most %lld characters."
+    ),
+    .settingsHarnessApprovalPolicy: ("ハーネスの承認ポリシー", "Harness Approval Policy"),
+    .settingsHarnessApprovalPolicyBreadcrumb: (
+      "‹ ハーネスの承認ポリシー", "‹ Harness Approval Policy"
+    ),
+    .harnessApprovalPolicyAsk: ("Ask", "Ask"),
+    .harnessApprovalPolicyAuto: ("Auto", "Auto"),
+    .harnessApprovalPolicyNever: ("Allow all", "Allow all"),
+    .harnessApprovalPolicyAskDesc: ("ツール実行の前に毎回確認", "Confirm before every tool action"),
+    .harnessApprovalPolicyAutoDesc: ("安全な操作のみ自動で許可", "Auto-approve safe actions only"),
+    .harnessApprovalPolicyNeverDesc: (
+      "すべての操作を確認せず実行", "Run all actions without confirmation"
+    ),
     .settingsAgentCommandClaude: ("claude の起動コマンド", "claude Launch Command"),
     .settingsAgentCommandCodex: ("codex の起動コマンド", "codex Launch Command"),
     .settingsAgentCommandAgy: ("agy の起動コマンド", "agy Launch Command"),
+    .settingsHarnessAdapterCommandClaude: (
+      "claude の ACP アダプタコマンド", "claude ACP Adapter Command"
+    ),
+    .settingsHarnessAdapterCommandCodex: (
+      "codex の ACP アダプタコマンド", "codex ACP Adapter Command"
+    ),
+    .settingsHarnessAdapterCommandAgy: (
+      "agy の ACP アダプタコマンド", "agy ACP Adapter Command"
+    ),
+    .settingsJobDefaultApprovalPolicy: (
+      "ジョブの承認ポリシーの既定", "Default Job Approval Policy"
+    ),
+    .settingsJobDefaultInteractionPolicy: (
+      "ジョブの確認待ちの扱いの既定", "Default Job Interaction Policy"
+    ),
+    .settingsJobDefaultInteractionTimeout: (
+      "ジョブの確認待ちの上限の既定", "Default Job Interaction Timeout"
+    ),
     .settingsBackgroundOpacity: ("背景の不透明度", "Background Opacity"),
     .settingsBackgroundBlur: ("背景のブラー", "Background Blur"),
     .settingsCursorBlink: ("カーソルの点滅", "Cursor Blink"),
@@ -215,21 +306,7 @@ extension L10n {
     .settingsSoundCustomSameAsDone: ("入力待ちも完了と同じ音", "Waiting Uses the Done Sound"),
     .settingsMenuBarNotificationDuration: ("メニューバー通知の表示時間", "Menu Bar Notification Duration"),
     .settingsScmAutoFetch: ("ソース管理の自動フェッチ", "Source Control Auto Fetch"),
-    .settingsBrowserLiveAutoOpen: (
-      "ブラウザの開発サーバー自動表示", "Auto-Open Dev Servers in Browser"
-    ),
     .settingsSecondsValue: ("%lld秒", "%lld s"),
-    .settingsRunsValueOne: ("%lld回", "%lld run"),
-    .settingsRunsValueOther: ("%lld回", "%lld runs"),
-    .settingsDaysValueOne: ("%lld日", "%lld day"),
-    .settingsDaysValueOther: ("%lld日", "%lld days"),
-    .settingsAutomationRunRetentionCount: (
-      "自動化の実行記録の保持回数", "Automation Run History Count"
-    ),
-    .settingsAutomationRunRetentionDays: ("自動化の実行記録の保持日数", "Automation Run History Days"),
-    .settingsAutomationEventRetentionDays: (
-      "自動化の追記の保持日数", "Automation Appended Items Retention"
-    ),
     .settingsUnset: ("（未設定）", "(unset)"),
     .settingsToggleOn: ("オン", "On"),
     .settingsToggleOff: ("オフ", "Off"),
@@ -238,7 +315,6 @@ extension L10n {
     .settingsIconsCustomOther: ("%lld 状態カスタム", "%lld states customized"),
     .settingsDefaultFont: ("既定（%@）", "Default (%@)"),
 
-    // MARK: Notification sound（12 案の名前。日本語 UI にカナは併記しない）
     .soundGlass: ("硝子", "Glass"),
     .soundPulse: ("電紫", "Pulse"),
     .soundWood: ("木肌", "Wood"),

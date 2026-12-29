@@ -4,11 +4,7 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 変換中の文字の見た目のうち IME が決めるもの——指定の色と、属性の無い文字列の中の選択。壊れると IME が色で示す変換の
-/// 状態（Google 日本語入力の地の色など）が見えない、どの文節を選んでいるかが見えない。
 extension SurfaceInputMethodTests {
-  /// IME が文節の下線の色や地の色を指定すれば、それで描く。属性の無い文字列でも、中の選択に長さがあればそこを選んでいる
-  /// 文節として本文の色の下線を引く。
   func testMarkedTextFollowsTheColorsTheInputMethodChose() throws {
     let opened = try open("\n")
     _ = host(opened, size: CGSize(width: 400, height: 80))
@@ -51,7 +47,6 @@ extension SurfaceInputMethodTests {
       "選んでいない字には本文の色の下線を引かない")
   }
 
-  /// 文節の下線は未確定の位置に描く（文節の範囲は未確定の先頭から）——行の途中から変換しても、変換の前の字に下線が掛からない。
   func testClauseUnderlinesFollowTheMarkedRange() throws {
     let opened = try open("xy\n")
     _ = host(opened, size: CGSize(width: 400, height: 80))
@@ -80,8 +75,6 @@ extension SurfaceInputMethodTests {
     XCTAssertFalse(before[0] > 200 && before[1] < 60, "変換の前の字には掛からない \(before)")
   }
 
-  /// IME が指定した色も、他の色と同じく面の描く色空間（窓の色空間）に解く。壊れると P3 の窓で、変換中の文節の下線と地が
-  /// 指定より鮮やかにずれて描かれる。
   func testTheInputMethodsColorsAreResolvedInTheWindowsColorSpace() throws {
     let opened = try open("\n")
     let window = host(opened, size: CGSize(width: 400, height: 80))

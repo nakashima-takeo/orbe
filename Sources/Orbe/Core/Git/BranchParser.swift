@@ -1,16 +1,9 @@
 import Foundation
 
-/// `git for-each-ref` の出力を `GitBranch` へ落とすパーサ（local / remote）。
-/// フィールドの並びはここだけが持ち、`--format=` に渡す形式も読む位置もそこから導く——位置で読む形式は、
-/// 片側だけ変えるとエラーにならず別のフィールドとして読まれるため。フィールドは NUL、レコードは行で区切る。
-/// 並べるフィールドは LF も NUL も含みえない（ref 名・remote 名は git が制御文字を禁じ、author 名は
-/// コミットヘッダの 1 行から取る）ので、この区切りで値を取り違えない。名前は短縮表示名ではなく
-/// `refname:lstrip=2` の正確な名前で読む（`refname:short` は同名タグ等があると `heads/x` に化ける）。
 enum BranchParser {
   private enum LocalField: String, CaseIterable {
     case name = "refname:lstrip=2"
     case relativeDate = "committerdate:relative"
-    case upstreamShort = "upstream:short"
     case upstreamRef = "upstream"
     case upstreamRemote = "upstream:remotename"
     case upstreamRemoteRef = "upstream:remoteref"
@@ -22,6 +15,7 @@ enum BranchParser {
     case name = "refname:lstrip=2"
     case relativeDate = "committerdate:relative"
     case author = "authorname"
+    case symref = "symref"
   }
 
   static let localFormat = format(LocalField.self)
@@ -30,9 +24,9 @@ enum BranchParser {
   static func parseLocal(_ text: String) -> [GitBranch] {
     records(text, LocalField.self).compactMap { record in
       guard let name = record[.name] else { return nil }
-      let upstream = record[.upstreamShort].map { short in
+      let upstream = record[.upstreamRef].map { ref in
         GitUpstream(
-          short: short, ref: record[.upstreamRef] ?? "", remote: record[.upstreamRemote] ?? "",
+          short: shortUpstream(ref), ref: ref, remote: record[.upstreamRemote] ?? "",
           remoteRef: record[.upstreamRemoteRef] ?? "", track: parseTrack(record[.upstreamTrack]))
       }
       return GitBranch(
@@ -41,10 +35,11 @@ enum BranchParser {
     }
   }
 
-  /// `*/HEAD`（`origin/HEAD` の symref）はノイズとして除外する。
-  static func parseRemote(_ text: String) -> [GitBranch] {
+  static func parseRemote(_ text: String, remotes: some Collection<String>) -> [GitRemoteBranch] {
     records(text, RemoteField.self).compactMap { record in
-      guard let name = record[.name], !name.hasSuffix("/HEAD") else { return nil }
+      guard record[.symref] == nil, let name = record[.name],
+        let ref = GitRemoteBranchRef.matching(name, in: remotes), ref.branch != "HEAD"
+      else { return nil }
       let date = record[.relativeDate] ?? ""
       let combined: String
       if let author = record[.author] {
@@ -52,11 +47,19 @@ enum BranchParser {
       } else {
         combined = date
       }
-      return GitBranch(name: name, relativeDate: combined, upstream: nil)
+      return GitRemoteBranch(ref: ref, relativeDate: combined)
     }
   }
 
-  /// `%(upstream:track)` の書式は固定（空 / `[gone]` / `[ahead N]` / `[behind M]` / `[ahead N, behind M]`）。
+  private static func shortUpstream(_ ref: String) -> String {
+    for prefix in ["refs/remotes/", "refs/heads/"] {
+      if let stripped = GitRemoteBranchRef.droppingPrefix(prefix, from: ref), !stripped.isEmpty {
+        return stripped
+      }
+    }
+    return ref
+  }
+
   private static func parseTrack(_ text: String?) -> GitUpstreamTrack? {
     guard let text else { return nil }
     if text == "[gone]" { return .gone }
@@ -76,8 +79,6 @@ enum BranchParser {
   private static func records<Field: CaseIterable & Equatable>(_ text: String, _: Field.Type)
     -> [Record<Field>]
   {
-    // 行はスカラーで割る。Character で割ると、`\r` で終わる author 名と行末の LF が 1 文字（CR LF）に
-    // まとまり、次のレコードがその列に吸い込まれる。
     text.unicodeScalars.split(separator: "\n").map {
       Record(
         values: Substring($0).split(separator: "\0", omittingEmptySubsequences: false)
@@ -85,7 +86,6 @@ enum BranchParser {
     }
   }
 
-  /// 1 レコード。列が欠けていても落ちず、欠けた列と空の列はどちらも nil として読む。
   private struct Record<Field: CaseIterable & Equatable> {
     let values: [String]
 

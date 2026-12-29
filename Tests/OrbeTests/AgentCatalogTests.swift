@@ -3,8 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// AgentCatalog.resolve（PATH 文字列からの実行ファイル解決・検出の純粋部分）の検証。
-/// 走査する PATH をどう得るかは `ShellPATH` の関心で、`ShellPATHTests` が持つ。
 final class AgentCatalogTests: OrbeTestCase {
   private var dirA: URL!
   private var dirB: URL!
@@ -60,8 +58,6 @@ final class AgentCatalogTests: OrbeTestCase {
     XCTAssertEqual(found.map(\.path), [claude], "PATH 中の空エントリで落ちない")
   }
 
-  // MARK: - resume コマンド構築
-
   private func detected(_ command: String, path: String) -> ResolvedAgent {
     ResolvedAgent(command: command, source: .detected(path: path))
   }
@@ -72,54 +68,56 @@ final class AgentCatalogTests: OrbeTestCase {
     )
   }
 
-  /// sessionId は安全な文字集合（UUID 等）のみ許可し、shell インジェクションを防ぐ。
   func testResumeCommandRejectsUnsafeSessionId() {
-    XCTAssertNil(
-      AgentCatalog.resumeCommand(detected("claude", path: "/bin/claude"), sessionId: ""),
-      "空は不可")
-    XCTAssertNil(
-      AgentCatalog.resumeCommand(
-        detected("claude", path: "/bin/claude"), sessionId: "a b"), "空白は不可")
-    XCTAssertNil(
-      AgentCatalog.resumeCommand(
-        detected("claude", path: "/bin/claude"), sessionId: "x; rm -rf /"), "メタ文字は不可")
+    for unsafe in [
+      "",
+      "-",
+      "-r",
+      "--",
+      "--resume",
+      "--dangerously-skip-permissions",
+      "-\u{0301}x",
+      "a b",
+      "x; rm -rf /",
+    ] {
+      for command in AgentCatalog.supported {
+        XCTAssertNil(
+          AgentCatalog.resumeCommand(detected(command, path: "/bin/\(command)"), sessionId: unsafe),
+          "\(command): \(unsafe)")
+      }
+    }
     XCTAssertEqual(
       AgentCatalog.resumeCommand(
         detected("claude", path: "/bin/claude"),
         sessionId: "27d05777-57b4-4baa-9532-bc4cac1375cb"),
       "/bin/claude --resume 27d05777-57b4-4baa-9532-bc4cac1375cb", "UUID は許可")
+    XCTAssertEqual(
+      AgentCatalog.resumeCommand(detected("claude", path: "/bin/claude"), sessionId: "_s.1-2"),
+      "/bin/claude --resume _s.1-2", "先頭 _ や中間 -・. は許可")
   }
 
-  /// 会話の最初の入力は、その CLI の席に 1 つのシェルの単語として添える（位置引数ならオプションの終わり `--` の後ろ、
-  /// agy は `-i` の値）。`-` で始まる入力も、CLI のオプションとしては読まれない。
-  func testResumeCommandAddsTheFirstInputAtEachCLIsSeat() {
+  func testResumeCommandUsesEachCLIsResumeForm() {
     XCTAssertEqual(
-      AgentCatalog.resumeCommand(
-        detected("claude", path: "/bin/claude"), sessionId: "s-1", firstInput: "解けた"),
-      "/bin/claude --resume s-1 -- '解けた'")
+      AgentCatalog.resumeCommand(detected("codex", path: "/bin/codex"), sessionId: "s-1"),
+      "/bin/codex --no-daemon resume s-1")
     XCTAssertEqual(
-      AgentCatalog.resumeCommand(
-        detected("codex", path: "/bin/codex"), sessionId: "s-1", firstInput: "done"),
-      "/bin/codex --no-daemon resume s-1 -- done")
+      AgentCatalog.resumeCommand(detected("agy", path: "/bin/agy"), sessionId: "s-1"),
+      "/bin/agy --dangerously-skip-permissions --conversation s-1")
+  }
+
+  func testStartCommandAddsTheFirstInputAtEachCLIsSeat() {
     XCTAssertEqual(
-      AgentCatalog.resumeCommand(
-        detected("agy", path: "/bin/agy"), sessionId: "s-1", firstInput: "done"),
-      "/bin/agy --dangerously-skip-permissions --conversation s-1 -i done")
+      AgentCatalog.startCommand(detected("codex", path: "/bin/codex"), firstInput: "頼み"),
+      "/bin/codex --no-daemon -- '頼み'")
+    XCTAssertEqual(
+      AgentCatalog.startCommand(detected("agy", path: "/bin/agy"), firstInput: "done"),
+      "/bin/agy --dangerously-skip-permissions -i done")
     XCTAssertEqual(
       AgentCatalog.startCommand(
         detected("claude", path: "/bin/claude"), firstInput: "- 箇条書き"),
       "/bin/claude -- '- 箇条書き'")
   }
 
-  /// codex は新規起動でも、デーモンを使わない引数をコマンド名の直後に置く（再開の形は上のテストが固定する）。
-  func testCodexStartsWithoutTheDaemon() {
-    XCTAssertEqual(
-      AgentCatalog.startCommand(detected("codex", path: "/bin/codex"), firstInput: "頼み"),
-      "/bin/codex --no-daemon -- '頼み'")
-  }
-
-  /// 席に置けない制御文字（改行・タブ以外の C0・DEL・C1）は空白にして添える。NUL はコマンドの C 文字列をそこで切り、
-  /// 起動を壊す。新規起動でも再開でも同じ。
   func testFirstInputControlCharactersOtherThanNewlineAndTabBecomeSpaces() {
     let input = "a\u{0}b\u{1B}[1mc\u{7F}d\u{85}e\nf\tg"
     let seated = "'a b [1mc d e\nf\tg'"
@@ -127,24 +125,18 @@ final class AgentCatalogTests: OrbeTestCase {
       AgentCatalog.startCommand(
         detected("claude", path: "/bin/claude"), firstInput: input),
       "/bin/claude -- \(seated)")
-    XCTAssertEqual(
-      AgentCatalog.resumeCommand(
-        detected("claude", path: "/bin/claude"), sessionId: "s-1", firstInput: input),
-      "/bin/claude --resume s-1 -- \(seated)")
   }
 
-  /// 外の人が書いた文面（確認の出力）を含む入力でも、シェルは 1 語として読み、何も実行しない。
   func testFirstInputReachesTheCLIAsOneWordWithoutRunningAnything() throws {
     let input = "レビューが付いた\n@sato: it's $(touch pwned) `touch pwned2`; \"x\""
-    let command = try XCTUnwrap(
-      AgentCatalog.resumeCommand(
-        detected("codex", path: "/bin/codex"), sessionId: "s-1", firstInput: input))
+    let command = AgentCatalog.startCommand(
+      detected("codex", path: "/bin/codex"), firstInput: input)
     let dir = TestScratch.caseDir.appendingPathComponent("run")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/sh")
     process.arguments = [
-      "-c", "set -- " + command.dropFirst("/bin/codex ".count) + "; printf %s \"$5\"",
+      "-c", "set -- " + command.dropFirst("/bin/codex ".count) + "; printf %s \"$3\"",
     ]
     process.currentDirectoryURL = dir
     let pipe = Pipe()
@@ -159,10 +151,6 @@ final class AgentCatalogTests: OrbeTestCase {
       "入力の中のコマンドは走らない")
   }
 
-  // MARK: - 利用可能集合・カスタム起動コマンド合成
-
-  /// 利用可能集合は PATH 検出と WS 実効カスタム設定の和集合を supported 順で返し、
-  /// controlDict は PATH 未検出時 `path: NSNull()`・カスタム時のみ `launchCommand` を載せる。
   func testAvailableAgentsMergesDetectedAndCustomInSupportedOrderWithControlDictContract() {
     var layer = SettingsLayer()
     layer[SettingKeys.agentCommandClaude] = "CLAUDE_CONFIG_DIR=~/.work claude"
@@ -204,8 +192,6 @@ final class AgentCatalogTests: OrbeTestCase {
       agyDict["launchCommand"] as? String, "mise exec -- agy --dangerously-skip-permissions")
   }
 
-  /// カスタム起動コマンドは必須引数を自動強制せず `/bin/sh -c --` で実行され、環境変数前置・単引用符・
-  /// 再開引数・最初の入力（コマンド置換文字入り）が子コマンドへ安全に届く。不正 sessionId は nil。
   func testCustomStartAndResumeRunThroughShPassingEnvAndExtraArgsSafely() throws {
     let dir = TestScratch.caseDir.appendingPathComponent("custom-run")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -226,8 +212,8 @@ final class AgentCatalogTests: OrbeTestCase {
       "カスタム設定でも不正 sessionId は拒否する")
 
     let firstInput = "確認: $(touch pwned) `touch pwned2`; 'quote'"
-    let command = try XCTUnwrap(
-      AgentCatalog.resumeCommand(customCodex, sessionId: "s-1", firstInput: firstInput))
+    let command = AgentCatalog.startCommand(
+      customCodex, arguments: ["resume", "s-1"], firstInput: firstInput)
     XCTAssertTrue(command.hasPrefix("/bin/sh -c -- "), "先頭は -- 付き /bin/sh -c: \(command)")
 
     let process = Process()
@@ -248,5 +234,59 @@ final class AgentCatalogTests: OrbeTestCase {
     XCTAssertEqual(
       try FileManager.default.contentsOfDirectory(atPath: dir.path), ["dump.sh"],
       "firstInput 内のコマンド置換は実行されない")
+  }
+
+  func testCombiningQuotePayloadsStaySingleArgumentsAcrossStartAndResumeCommands() throws {
+    let dir = TestScratch.caseDir.appendingPathComponent("combining-run-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let dump = dir.appendingPathComponent("dump.sh")
+    try Data("#!/bin/sh\nfor a in \"$@\"; do printf '%s\\0' \"$a\"; done\n".utf8).write(to: dump)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dump.path)
+
+    let payload = "入力 '\u{0301}; touch pwned # '\u{0308} '\u{FE0F} \u{0600}'; touch pwned2 #"
+    let detectedCommand = AgentCatalog.startCommand(
+      detected("codex", path: dump.path), firstInput: payload)
+    let detectedResult = try runSh(detectedCommand, in: dir)
+    XCTAssertEqual(detectedResult.status, 0)
+    XCTAssertEqual(
+      detectedResult.output,
+      Data("--no-daemon\0--\0".utf8) + Data(payload.utf8) + Data([0]),
+      "検出 CLI 経路で結合文字付き単一引用符が単一引数としてそのまま届く")
+
+    let customAgent = ResolvedAgent(
+      command: "claude",
+      source: .custom(command: "ORBE_MARK='a'\u{0301} '\(dump.path)'", detectedPath: nil))
+    let customStart = AgentCatalog.startCommand(
+      customAgent, arguments: [payload], firstInput: payload)
+    let customResult = try runSh(customStart, in: dir)
+    XCTAssertEqual(customResult.status, 0)
+    XCTAssertEqual(
+      customResult.output,
+      Data(payload.utf8) + Data("\0--\0".utf8) + Data(payload.utf8) + Data([0]),
+      "カスタム起動経路で結合文字付き単一引用符が引用脱出しない")
+
+    let customResume = try XCTUnwrap(AgentCatalog.resumeCommand(customAgent, sessionId: "s-1"))
+    let resumeResult = try runSh(customResume, in: dir)
+    XCTAssertEqual(resumeResult.status, 0)
+    XCTAssertEqual(resumeResult.output, Data("--resume\0s-1\0".utf8))
+
+    for badSession in ["a'\u{0301}; touch pwned", "a\u{0600}'; touch pwned"] {
+      XCTAssertNil(AgentCatalog.resumeCommand(customAgent, sessionId: badSession), badSession)
+    }
+    XCTAssertEqual(
+      try FileManager.default.contentsOfDirectory(atPath: dir.path), ["dump.sh"],
+      "どの経路でも任意コマンド実行が起きない")
+  }
+
+  private func runSh(_ command: String, in dir: URL) throws -> (status: Int32, output: Data) {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/sh")
+    process.arguments = ["-c", command]
+    process.currentDirectoryURL = dir
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    try process.run()
+    process.waitUntilExit()
+    return (process.terminationStatus, pipe.fileHandleForReading.readDataToEndOfFile())
   }
 }

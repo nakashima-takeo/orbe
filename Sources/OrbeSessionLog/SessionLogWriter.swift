@@ -1,10 +1,7 @@
 import Darwin
 import Foundation
 
-/// `agent-sessions.jsonl` の書き手。1 行 1 イベントを O_APPEND で 1 write（追記）、剪定後の書き直しは
-/// 同ディレクトリの一時ファイルへ書いて `rename(2)`（原子的）。
 public enum SessionLogWriter {
-  /// 1 行ぶんのバイト列（JSON + 改行）。追記・書き直し・保持上限の計量が同じ符号化を使う。
   public static func encodeLine(_ event: SessionEvent) throws -> Data {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys]

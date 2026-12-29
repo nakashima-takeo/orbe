@@ -2,8 +2,6 @@ import XCTest
 
 @testable import Orbe
 
-/// デバウンスの境界を実時間ゼロで測る——後追い 200ms、最初の保留から 1s の上限、取り出した後は空。
-/// 壊れると外部変更の通知が遅れる・ビルド中に一切出ない・同じ変化が二度届く。
 final class BatchDebounceTests: OrbeTestCase {
   private let t0 = Date(timeIntervalSinceReferenceDate: 1000)
 

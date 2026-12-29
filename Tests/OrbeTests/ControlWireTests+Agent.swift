@@ -3,17 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// エージェント起動 2 メソッド（`spawn_agent` / `resume_agent`）の params と応答を wire 上で固定する。
-///
-/// method 名・必須 param・ドメイン失敗の素通しは `+Params` / `+Methods` の共有表が持ち、ここは
-/// **ガードの無い optional の到達**と**戻り値に sessionId を含めないこと**という、この 2 つに固有の
-/// 契約だけを見る。どちらも表では観測できない（届かなくてもエラーにならない・余分なキーがあっても
-/// エラーにならない）。
 extension ControlWireTests {
-  /// `spawn_agent` の optional 4 件が名前どおり target へ届く（`command` にもガードが無い＝
-  /// 省略を「デフォルトを解け」の意味として target へ渡すため、ここでしか到達を観測できない）。
-  /// `command` に非文字列を渡した形だけは「省略」と同じにせず -32602 で弾く——通すと、指定した
-  /// のとは違う（デフォルトの）agent が黙って起きる。
   func testSpawnAgentOptionalParamsReachTarget() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -40,8 +30,6 @@ extension ControlWireTests {
       "非文字列の command は省略と同じにしない")
   }
 
-  /// `resume_agent` は `sessionId` を反響せず、4 つの param を名前どおり target へ渡す。
-  /// `cwd` はガードが無いので、到達を観測できるのはここだけ。
   func testResumeAgentPassesCommandAndSessionIdToTarget() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -62,9 +50,6 @@ extension ControlWireTests {
       "渡した sessionId を反響しない（実 ID の出所は list_tabs の agentSessionId）")
   }
 
-  /// `list_agents` の optional `workspaceId` が省略=nil／指定=UUID で target へ届き、
-  /// `spawn_agent` / `resume_agent` の応答 `agent` が PATH 未検出カスタム（`path: null`, `launchCommand`）
-  /// と既存ライブタブ再解決不能時（`path: null`, `launchCommand` なし）をそのまま wire に載せる。
   func testListAgentsWorkspaceIdAndCustomAgentLaunchReachWire() throws {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
@@ -101,5 +86,75 @@ extension ControlWireTests {
     XCTAssertTrue(reusedAgent["path"] is NSNull, "既存ライブタブ再解決不能時は path: null")
     XCTAssertNil(reusedAgent["launchCommand"], "再解決不能時は launchCommand を載せない")
     XCTAssertEqual(reused["ready"] as? Bool, true)
+  }
+
+  func testResumeAgentRejectsUnsafeSessionIdBeforeReachingTarget() {
+    let noWindow = startWireWithoutTarget()
+    let noWinRes = noWindow.request(
+      id: 1, method: "resume_agent",
+      params: ["command": "claude", "sessionId": "--dangerously-skip-permissions"])
+    XCTAssertEqual(errorCode(noWinRes), -32602, "ウィンドウ未接続でも制御キュー上で拒否する")
+    XCTAssertEqual(
+      (noWinRes?["error"] as? [String: Any])?["message"] as? String, "invalid sessionId")
+    noWindow.teardown()
+
+    let fake = FakeControlTarget()
+    let wire = startWire(target: fake)
+
+    for (index, bad) in ["", "-", "-r", "--dangerously-skip-permissions", "a;b"].enumerated() {
+      let res = wire.request(
+        id: index + 1, method: "resume_agent",
+        params: ["command": "claude", "sessionId": bad])
+      XCTAssertEqual(errorCode(res), -32602, bad)
+      XCTAssertEqual((res?["error"] as? [String: Any])?["message"] as? String, "invalid sessionId")
+    }
+    XCTAssertTrue(fake.agentSpawns.isEmpty, "プロトコル層で拒否し target へ渡さない")
+  }
+
+  func testReportAgentRejectsUnsafeSessionIdFollowingWindowVerbValidationOrder() {
+    let noWindow = startWireWithoutTarget()
+    let noWinRes = noWindow.request(
+      id: 1, method: "report_agent",
+      params: ["tabId": 1, "agent": "claude", "state": "idle", "sessionId": "--bad"])
+    XCTAssertEqual(errorCode(noWinRes), -32000)
+    noWindow.teardown()
+
+    let fake = FakeControlTarget()
+    let wire = startWire(target: fake)
+
+    let typeErr = wire.request(
+      id: 2, method: "report_agent",
+      params: ["tabId": 9999, "agent": "claude", "state": "idle", "sessionId": 123])
+    XCTAssertEqual(errorCode(typeErr), -32602, "型検証は未知 tabId より先")
+
+    let unknownTab = wire.request(
+      id: 3, method: "report_agent",
+      params: ["tabId": 9999, "agent": "claude", "state": "idle", "sessionId": "--bad"])
+    XCTAssertEqual(errorCode(unknownTab), -32004, "tabId 解決は値検証より先")
+
+    let missingState = wire.request(
+      id: 4, method: "report_agent",
+      params: ["tabId": fake.harnessTabId, "agent": "claude", "sessionId": "--bad"])
+    XCTAssertEqual(errorCode(missingState), -32602)
+    XCTAssertEqual(
+      (missingState?["error"] as? [String: Any])?["message"] as? String, "missing agent/state")
+
+    let harnessUnsafe = wire.request(
+      id: 5, method: "report_agent",
+      params: [
+        "tabId": fake.harnessTabId, "agent": "claude", "state": "idle", "sessionId": "--bad",
+      ])
+    XCTAssertEqual(errorCode(harnessUnsafe), -32602, "sessionId 値検証は端末本体要求より先")
+    XCTAssertEqual(
+      (harnessUnsafe?["error"] as? [String: Any])?["message"] as? String, "invalid sessionId")
+
+    for (offset, bad) in ["", "-", "-r", "--dangerously-skip-permissions", "a b"].enumerated() {
+      let res = wire.request(
+        id: 10 + offset, method: "report_agent",
+        params: ["tabId": fake.tabId, "agent": "claude", "state": "idle", "sessionId": bad])
+      XCTAssertEqual(errorCode(res), -32602, bad)
+      XCTAssertEqual((res?["error"] as? [String: Any])?["message"] as? String, "invalid sessionId")
+    }
+    XCTAssertTrue(fake.reportedAgents.isEmpty, "拒否した報告は target へ適用しない")
   }
 }

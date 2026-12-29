@@ -1,20 +1,14 @@
 import Darwin
 import Foundation
+import OrbeSessionLog
 
-/// ローカル記録からの会話名解決結果。
 enum SessionTitleLookup: Equatable {
-  /// 無害化済みの非空タイトルを取得できた。
   case found(String)
-  /// 正常に読めたがタイトル不在・空、または対象ファイル未存在・未対応 CLI・不正 sessionId。
   case absent
-  /// I/O 失敗・書込途中の構文破損・サイズ上限超過・部分走査で確定不能。既存表示名を維持する。
   case unavailable
 }
 
-/// `claude` / `codex` / `agy` がローカルに残すテキスト記録を読み取り専用で参照する。
-/// インスタンス状態（`FileStamp` とパス解決キャッシュ）を持つため、単一のシリアルキュー上で使う。
 final class AgentSessionTitleReader {
-  /// 3 CLI のローカル記録ルート。不変の値型として main から `ioQueue` へ値コピー注入する。
   struct Roots: Equatable {
     let claudeProjectsDir: URL
     let codexSessionIndexURL: URL
@@ -29,7 +23,6 @@ final class AgentSessionTitleReader {
     }
   }
 
-  /// テスト隔離用の差し替え口（main スレッド専用。`ioQueue` からは直接参照しない）。
   static var rootsOverride: Roots?
 
   static func currentRoots() -> Roots {
@@ -91,10 +84,9 @@ final class AgentSessionTitleReader {
   }
 
   static func isValidSessionId(_ sessionId: String) -> Bool {
-    AgentCatalog.isSafeSessionId(sessionId) && sessionId != "." && sessionId != ".."
+    AgentSessionId.isSafe(sessionId) && sessionId != "." && sessionId != ".."
   }
 
-  /// 各候補パスについて `[realpath(p), p]` の順で重複を除いて並べる。
   static func expandCwdHints(_ rawPaths: [String]) -> [String] {
     var result: [String] = []
     var seen: Set<String> = []
@@ -130,15 +122,12 @@ final class AgentSessionTitleReader {
     return roots.agyAnnotationsDir.appendingPathComponent("\(sessionId).pbtxt").path
   }
 
-  /// 追跡対象から外れた `claude` / `agy` のセッション単位キャッシュを整理する。
   func prune(activeClaudeIds: Set<String>, activeAgyIds: Set<String>) {
     claudePathCache = claudePathCache.filter { activeClaudeIds.contains($0.key) }
     claudeFileMeta = claudeFileMeta.filter { activeClaudeIds.contains($0.key) }
     claudeHasCustomTitle.formIntersection(activeClaudeIds)
     agyFileMeta = agyFileMeta.filter { activeAgyIds.contains($0.key) }
   }
-
-  // MARK: - codex / agy
 
   private func readCodex(sessionId: String) -> SessionTitleLookup {
     let path = roots.codexSessionIndexURL.path
@@ -206,7 +195,6 @@ final class AgentSessionTitleReader {
     }
   }
 
-  /// `codex` の `session_index.jsonl` から `id -> 最終 thread_name` 索引を組む。
   static func parseCodexIndex(_ data: Data) -> [String: String] {
     var titles: [String: String] = [:]
     var cursor = data.startIndex
@@ -222,17 +210,10 @@ final class AgentSessionTitleReader {
         let id = obj["id"] as? String, !id.isEmpty,
         let rawName = obj["thread_name"] as? String
       else { continue }
-      let cleaned = TabTitle.sanitize(rawName)
-      if cleaned.isEmpty {
-        titles.removeValue(forKey: id)
-      } else {
-        titles[id] = cleaned
-      }
+      titles[id] = TextSanitizer.sanitizeOptionalTitle(rawName)
     }
     return titles
   }
-
-  // MARK: - POSIX I/O
 
   private func readBoundedFile(at path: String, maxBytes: Int) -> FileReadResult {
     let fd = open(path, O_RDONLY | O_CLOEXEC)
@@ -268,7 +249,6 @@ final class AgentSessionTitleReader {
       if n > 0 {
         total += n
       } else if n == 0 {
-        // 読取中にファイルが縮小した場合は整合しないため未確定として再読込へ委ねる。
         return nil
       } else if errno != EINTR {
         return nil

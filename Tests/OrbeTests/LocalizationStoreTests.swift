@@ -2,18 +2,12 @@ import XCTest
 
 @testable import Orbe
 
-/// `LocalizationStore` の複数形分岐と書式差し込みを固定する。網羅（全キーが非空）は
-/// `L10nCompletenessTests` が別途保証するため、ここは「件数で one/other を選ぶ」「引数を
-/// 各言語テンプレートの位置へ埋める」という振る舞いだけを突く。
 final class LocalizationStoreTests: OrbeTestCase {
 
   private func store(_ language: Language) -> LocalizationStore {
     LocalizationStore(language: language)
   }
 
-  // MARK: plural（英語の one/other 分岐・日本語の単複不変）
-
-  /// 英語は count==1 の境界だけ `one`、0 と 2 以上は `other`。
   func testEnglishPluralSwitchesOnCountOne() {
     let s = store(.en)
     XCTAssertEqual(
@@ -27,9 +21,6 @@ final class LocalizationStoreTests: OrbeTestCase {
       "count>1 は other")
   }
 
-  // MARK: format（語順が食い違う書式テンプレート）
-
-  /// 同一引数が、日本語では先頭・英語では途中に来る。format は各言語テンプレート内の位置へ埋める。
   func testFormatPlacesArgPerLanguageWordOrder() {
     XCTAssertEqual(store(.ja).format(.worktreePaletteBasePickEnter, "main"), "main をベースにする")
     XCTAssertEqual(store(.en).format(.worktreePaletteBasePickEnter, "main"), "Use main as the base")

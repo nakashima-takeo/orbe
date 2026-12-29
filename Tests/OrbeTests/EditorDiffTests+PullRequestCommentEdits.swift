@@ -5,32 +5,19 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// PR の diff の、自分のコメントの編集と削除。PR の中身とレビューのやりとりは差し替えの構造体が答える。
-///
-/// 壊れると何が起きるか: 人のコメントに「編集」「削除」が出る。「編集」を押しても欄が出ない・焦点が入らない。直していない本文を
-/// 保存できる。保存が通っても欄が残る・通らなかったのに書きかけが消える。送信済みのコメントが確認なしに消える。送信済みの
-/// コメントの「削除」を押しても、確認が出ないので消せない。直している途中で diff を閉じて開き直すと、直した字が欄に出ない。
-/// 直しているコメントが GitHub から消えると、直した字が画面から消え、編集をキャンセルできない。編集の欄が在って畳めない
-/// スレッドの頭を押して畳めて、保存やキャンセルの後に、選んでいない姿に替わる。畳んだスレッドの頭から、開かずに
-/// コメントを消せる。push で置けなくなったスレッドの編集の欄が、書きかけごと消える。GitHub から消えたスレッドの
-/// コメントへ、編集の書きかけを保存として送る。自分の未送信のコメントのスレッドが、初めて見るときに畳まれて出て、
-/// 書いたコメントを読むのに開く手間が要る。畳んだスレッドが、読み直しのたびに勝手に開く。
 extension EditorDiffTests {
-  /// 自分のコメント `own`（編集と削除ができる）。
   private func own(pending: Bool, body: String = "元の本文") -> GitHubPullRequestReview.Comment {
     .init(
       id: "own", author: "you", body: body, createdAt: Date(timeIntervalSince1970: 100),
       isPending: pending, canEdit: true, canDelete: true)
   }
 
-  /// 人の返信 `theirs`。
   private var theirs: GitHubPullRequestReview.Comment {
     .init(
       id: "theirs", author: "octocat", body: "返信", createdAt: Date(timeIntervalSince1970: 200),
       isPending: false)
   }
 
-  /// スレッド T（新しい側の行 `line`。nil なら、行を持たない）——コメントは `comments`。
   private func thread(_ comments: [GitHubPullRequestReview.Comment], line: Int? = 3)
     -> GitHubPullRequestReview.Thread
   {
@@ -39,12 +26,10 @@ extension EditorDiffTests {
       canReply: true, canResolve: true, canUnresolve: false, comments: comments)
   }
 
-  /// スレッド T——自分のコメント `own` と、人の返信。
   func editableThread(pending: Bool, body: String = "元の本文") -> GitHubPullRequestReview.Thread {
     thread([own(pending: pending, body: body), theirs])
   }
 
-  /// 絵の差し込み `zone` の今の絵の、押せる場所。
   func controls(of zone: PrCommentZone) -> [PrCommentControl] {
     zone.picture(width: 600).layers.flatMap { $0.layer.elements }.compactMap { element in
       guard case .button(let button) = element else { return nil }
@@ -52,9 +37,6 @@ extension EditorDiffTests {
     }
   }
 
-  /// 「編集」「削除」は自分のコメントにだけ出る。「編集」を押すと、編集の欄が出て、改行を LF に揃えた本文が入り、焦点も入る。その
-  /// コメントの行は「削除」だけになる。直していない間と、空白と改行だけにした間は保存できず、直して ⌘↵ で本文の更新を書き、
-  /// 通れば欄が消える。
   func testEditingAnOwnCommentSavesTheChangedBody() throws {
     let remote = Remote()
     remote.threads = [editableThread(pending: true, body: "1 行目\r\n2 行目")]
@@ -94,8 +76,6 @@ extension EditorDiffTests {
     XCTAssertNil(layer.state.commentDrafts.threads["T"])
   }
 
-  /// 保存が通らなければ、失敗の文が出て、編集の書きかけと欄が残る。「キャンセル」で欄が消える。編集の欄が在る間は
-  /// 頭を押しても畳めず、欄が消えると畳める。
   func testAFailedSaveKeepsTheEditAndCancelRemovesIt() throws {
     let remote = Remote()
     remote.threads = [editableThread(pending: false)]
@@ -120,9 +100,6 @@ extension EditorDiffTests {
     XCTAssertTrue(controls(of: zone).contains(.collapse), "欄が消えると、頭を押して畳める")
   }
 
-  /// 編集の書きかけだけを持つスレッドが push で今の diff に置けなくなっても、編集の欄は書きかけごと残り、行に付いて
-  /// いない旨を出したまま保存を送れる（本文の更新は行を渡さないので GitHub は受ける）。GitHub からスレッドが消えると、
-  /// 書きかけは残り、削除された旨を出して送れない姿になる。
   func testAnEditDraftStaysWhenItsThreadCannotBePlaced() throws {
     let remote = Remote()
     remote.threads = [thread([own(pending: true)])]
@@ -158,7 +135,6 @@ extension EditorDiffTests {
     XCTAssertEqual(remote.writes.count, 1, "消えたスレッドへは書かない")
   }
 
-  /// 未送信のコメントの削除は、押すとそのまま書く。送信済みのコメントの削除は、面の中の確認を出し、確定すると書く。
   func testDeletingAsksForConfirmationOnlyForSubmittedComments() throws {
     let remote = Remote()
     remote.threads = [editableThread(pending: true)]
@@ -189,7 +165,6 @@ extension EditorDiffTests {
     XCTAssertEqual(remote.writes, [.write(.deleteComment("own")), .write(.deleteComment("own"))])
   }
 
-  /// 編集の書きかけは、diff を閉じて同じファイルを開き直すと、同じコメントの編集の欄に出る。
   func testAnEditDraftSurvivesClosingTheDiff() throws {
     let remote = Remote()
     remote.threads = [thread([own(pending: true)])]
@@ -217,8 +192,6 @@ extension EditorDiffTests {
       ]), "コメントの行の「削除」と、編集の欄の「保存」「キャンセル」")
   }
 
-  /// スレッドは残り、編集しているコメントだけが GitHub から消えたら、編集の欄は直した字ごと残り、保存できない（⌘↵ も
-  /// 受け付けない）。「キャンセル」で消える。
   func testAnEditOfACommentGoneFromGitHubStaysButCannotBeSaved() throws {
     let remote = Remote()
     remote.threads = [editableThread(pending: false)]
@@ -247,8 +220,6 @@ extension EditorDiffTests {
     XCTAssertNil(layer.state.commentDrafts.threads["T"])
   }
 
-  /// 編集している間に、読み直しでコメントの本文が変わったら、編集の欄は、読み直した本文と比べる——欄の本文が読み直した
-  /// 本文と同じなら保存できず、違えば保存できる。
   func testAnEditIsComparedWithTheBodyReadLast() throws {
     let remote = Remote()
     remote.threads = [editableThread(pending: false)]
@@ -270,10 +241,6 @@ extension EditorDiffTests {
     XCTAssertTrue(controls(of: zone).contains(.save(comment: "own")))
   }
 
-  /// 自分の未送信のコメント 1 つだけのスレッドは、初めて見るときに、開いた姿で出る（コメントの行の右に「編集」「削除」）。
-  /// 頭を押すと畳み、畳んだ頭には「編集」「削除」が出ない。畳んだ頭を押すと開く。開いたスレッドの「編集」で、その場に
-  /// 編集の欄が出て焦点が入り、欄が在る間は、頭を押しても畳めない。「キャンセル」で欄が消える。畳んだスレッドは、
-  /// 読み直しでコメントが増えても、畳んだまま（選んだ姿を保つ）。
   func testAnOwnPendingCommentOpensAndFoldsByItsHeader() throws {
     let remote = Remote()
     remote.threads = [thread([own(pending: true)])]

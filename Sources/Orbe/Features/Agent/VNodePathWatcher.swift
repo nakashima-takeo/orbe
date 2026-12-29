@@ -1,9 +1,6 @@
 import Darwin
 import Foundation
 
-/// `kqueue`（`EVFILT_VNODE` + `O_EVTONLY`）で単一ファイルパスを非再帰監視する。
-/// 対象が未存在の間は最寄り実在祖先ディレクトリを監視し、1 段下の子（`nextChild`）の出現ごとに
-/// `targetPath` まで段階昇格する。全操作（`start` / イベント処理 / `cancel`）は `queue` 上で直列実行する。
 final class VNodePathWatcher {
   let targetPath: String
 
@@ -61,7 +58,7 @@ final class VNodePathWatcher {
       let fileFd = open(targetPath, O_EVTONLY | O_CLOEXEC)
       if fileFd >= 0 {
         let src = installFileSource(fd: fileFd)
-        // open〜resume 間の削除・原子的置換（TOCTOU）を検出し、新ファイルまたは祖先へ張り直す。
+        // open から監視の開始までの間に、CLI がファイルを置き換えることがある。
         if !matchesTargetIdentity(fd: fileFd) {
           discardSource(src)
           shouldNotify = true
@@ -74,7 +71,7 @@ final class VNodePathWatcher {
       let err = errno
       guard err == ENOENT || err == ENOTDIR, let ancestor = openNearestAncestor() else { break }
       let src = installAncestorSource(fd: ancestor.fd, nextChild: ancestor.nextChild)
-      // open〜resume 間に 1 段下の子が作られた TOCTOU を拾い、対象到達時だけ通知する。
+      // open から監視の開始までの間に、子が作られることがある。
       if access(ancestor.nextChild, F_OK) == 0 {
         discardSource(src)
         shouldNotify = true

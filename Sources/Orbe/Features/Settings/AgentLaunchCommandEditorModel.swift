@@ -1,9 +1,6 @@
 import Foundation
 import Observation
 
-/// 設定パレット「エージェントの起動コマンド」編集画面の観測可能状態。
-/// 3 エージェント（`claude` / `codex` / `agy`）の下書き・基準値・ライブ診断・確定フィードバックを
-/// 1 か所に閉じ、`AgentLaunchCommandEditorView` が直接観測する。
 @Observable final class AgentLaunchCommandEditorModel {
   enum TabIndicator: Equatable {
     case none
@@ -23,21 +20,13 @@ import Observation
   var workspaceCommands: [String: String]
   var baselines: [String: String]
   var drafts: [String: String]
-  /// 確定時の第 2 段構文検証（`/bin/sh -n`）などで拒否されたエラー。編集・タブ切替・リセットで消す。
   var saveError: AgentLaunchCommand.SyntaxError?
-  /// 直近の確定／解除フィードバック。次の文字編集・タブ切替で消す。
   var feedback: Feedback?
-  /// 入力欄が first responder を持っているか（枠のフォーカス表示用）。
   var isFieldFocused = false
-  /// モデル側から下書きを明示的に差し替えた世代（リセット・確定時の正規化など）。
-  /// IME 変換中でも変換中テキストを破棄して入力欄へ確実に反映させるために使う。
   var syncRevision = 0
   @ObservationIgnored var onApply: (SettingChange) -> Void = { _ in }
-  /// ヘッダスコープピルなどカード chrome の再同期通知。
   @ObservationIgnored var onStateChanged: () -> Void = {}
-  /// 入力欄へフォーカスを戻す要求（タブクリック・リセットクリック時）。
   @ObservationIgnored var onRequestFocus: () -> Void = {}
-  /// `Esc` で下書きを破棄して root へ戻る要求。
   @ObservationIgnored var onDismiss: () -> Void = {}
 
   init(
@@ -64,7 +53,6 @@ import Observation
     self.drafts = initialBaselines
   }
 
-  /// 表示中タブの下書き文字列。編集すると保存時エラーと直前フィードバックをクリアし chrome へ通知する。
   var currentDraft: String {
     get { drafts[activeAgent] ?? "" }
     set {
@@ -80,7 +68,6 @@ import Observation
     scope == .global ? globalCommands[agent] : workspaceCommands[agent]
   }
 
-  /// 空確定・リセットで着地する値（global は既定コマンド、workspace は global 値または既定コマンド）。
   func fallbackCommand(for agent: String) -> String {
     switch scope {
     case .global: AgentLaunchCommand.defaultCommand(for: agent)
@@ -105,35 +92,29 @@ import Observation
     return .none
   }
 
-  /// 現在スコープに保存値があるか、下書きが基準値から変わっているときリセット可能。
   var canReset: Bool {
     hasSavedValue(for: activeAgent) || isDirty(for: activeAgent)
   }
 
-  /// 現在の下書きが空または ASCII スペースのみか（制御文字は空扱いしない）。
   var isDraftEmpty: Bool {
     let raw = currentDraft
     return !AgentLaunchCommand.containsControlCharacter(raw)
       && AgentLaunchCommand.trimASCIISpaces(raw).isEmpty
   }
 
-  /// ライブ同期診断（入力が空の間は解除予定のため nil）。
   var liveInspection: AgentLaunchCommand.Inspection? {
     guard !isDraftEmpty else { return nil }
     return AgentLaunchCommand.inspect(currentDraft, agent: activeAgent)
   }
 
-  /// バナーに表示するエラー（同期字句エラーを優先し、無ければ保存時検証エラー）。
   var displayedError: AgentLaunchCommand.SyntaxError? {
     liveInspection?.error ?? saveError
   }
 
-  /// バナーに表示する警告（エラー表示中はエラーを優先し非表示）。
   var displayedWarnings: [AgentLaunchCommand.Warning] {
     displayedError == nil ? (liveInspection?.warnings ?? []) : []
   }
 
-  /// プレビュー欄へ表示するコマンド文字列。空の間は空確定で着地する値を見せる。
   var previewCommand: String {
     if isDraftEmpty { return fallbackCommand(for: activeAgent) }
     let normalized = liveInspection?.normalized ?? ""
@@ -143,8 +124,6 @@ import Observation
   var defaultCommand: String { AgentLaunchCommand.defaultCommand(for: activeAgent) }
   var resumeArgsHint: String { AgentLaunchCommand.resumeArgsHint(for: activeAgent) ?? "" }
   var globalCustomCommand: String? { globalCommands[activeAgent] }
-
-  // MARK: - 操作
 
   func selectTab(_ agent: String) {
     guard AgentCatalog.supported.contains(agent) else { return }
@@ -164,9 +143,6 @@ import Observation
     selectTab(list[next])
   }
 
-  /// ↵ 確定。妥当なら現在タブの設定を即保存（または空確定で解除）して画面に留まる。
-  /// 前後 ASCII スペース除去後に基準値と一致する場合は書き込まず、入力欄だけ正規化して留まる。
-  /// 構文エラーなら保存せずエラー表示のまま留まる。
   func confirm() {
     guard let key = SettingKeys.agentLaunchCommand(for: activeAgent) else { return }
     if isDraftEmpty {
@@ -206,7 +182,6 @@ import Observation
     onStateChanged()
   }
 
-  /// リセットボタン押下。現在スコープの保存値を解除して下書きを新しい基準値へ戻す。
   func reset() {
     guard canReset, let key = SettingKeys.agentLaunchCommand(for: activeAgent) else { return }
     clearActive(key: key)
@@ -236,8 +211,6 @@ import Observation
     case .workspace: workspaceCommands[agent] = value
     }
   }
-
-  // MARK: - 文言解決
 
   func errorMessage(_ error: AgentLaunchCommand.SyntaxError, l10n: LocalizationStore) -> String {
     switch error {

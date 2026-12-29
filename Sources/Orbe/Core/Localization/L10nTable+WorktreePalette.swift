@@ -1,11 +1,5 @@
 import Foundation
 
-/// worktree パレットの文言。一覧・左レール・下部プレビュー・ベースを選ぶ画面・掃除の 3 画面・最新化・3 軸の
-/// 状態語彙をまとめて持つ。
-///
-/// **git / gh の語は訳さない**（`[gone]` / `locked` / `PR #N merged` / `merged → <実マージ先>` /
-/// `remote +N` / `main worktree`）——訳すと出力と対応が取れなくなる技術語なので、
-/// `origin/…` と同じくそのまま出す。ここに無い語はその判断の結果であって、抜けではない。
 extension L10n {
   static let worktreePaletteTable: [L10nKey: (ja: String, en: String)] = [
     .worktreePaletteLaunchSuffix: ("を新しいタブで起動", "· new tab"),
@@ -48,8 +42,8 @@ extension L10n {
     ),
     .worktreeCleanSectionCaution: ("確認 — 消えるものがあります", "Check — something will be lost"),
     .worktreeCleanSectionInUse: ("使用中 — 削除できません", "In use — can't be deleted"),
-    .worktreeCleanExecute: ("⌘↵ %@を削除", "⌘↵ Delete %@"),
-    .worktreeCleanExecuteWithBranches: ("⌘↵ %@と%@を削除", "⌘↵ Delete %@ (+%@)"),
+    .worktreeCleanExecute: ("%@を削除", "Delete %@"),
+    .worktreeCleanExecuteWithBranches: ("%@と%@を削除", "Delete %@ (+%@)"),
     .worktreeCleanExecuteWorktreesOne: ("worktree %lld 件", "%lld worktree"),
     .worktreeCleanExecuteWorktreesOther: ("worktree %lld 件", "%lld worktrees"),
     .worktreeCleanExecuteBranchesOne: ("ローカルブランチ %lld 件", "%lld branch"),
@@ -59,10 +53,10 @@ extension L10n {
     .worktreeCleanBranchDelete: ("削除", "Delete"),
     .worktreeCleanLossNote: ("%@ も消えます", "%@ will be lost too"),
     .worktreeCleanProgress: ("%lld / %lld 件", "%lld / %lld"),
+    .worktreeCleanIrreversibleNote: ("実行済みは戻りません", "Deletions cannot be undone"),
     .worktreeCleanCollapsedNote: ("未選択の行は畳んで非表示", "Unselected rows are collapsed"),
-    .worktreeCleanCancelHint: (
-      "esc 中断(実行済みは戻りません)", "esc Stop (what's done stays done)"
-    ),
+    .worktreeCleanCancel: ("中断", "Stop"),
+    .worktreeCleanCancelling: ("中断中…", "Stopping…"),
     .worktreeCleanRowRemoved: ("worktree を削除しました", "Removed the worktree"),
     .worktreeCleanRowRemovedWithBranch: (
       "worktree と %@ を削除しました", "Removed the worktree and %@"
@@ -78,18 +72,55 @@ extension L10n {
     ),
     .worktreeCleanRowSkipped: ("中断のため未実行", "Not run (stopped)"),
     .worktreeCleanTally: ("%lld 成功 · %lld 失敗", "%lld succeeded · %lld failed"),
-    .worktreeCleanRetryAll: ("↵ 失敗分を再試行", "↵ Retry the failures"),
-    .worktreeCleanRetry: ("↵ 再試行", "↵ Retry"),
-    .worktreeCleanOpenTab: ("o タブで開く", "o Open in a tab"),
+    .worktreeCleanRetryAll: ("失敗分を再試行", "Retry the failures"),
+    .worktreeCleanRetry: ("再試行", "Retry"),
+    .worktreeCleanOpenTab: ("タブで開く", "Open in a tab"),
     .worktreeCleanFailedDirty: (
       "未コミットの変更があるため中止しました", "Stopped: there are uncommitted changes"
     ),
     .worktreeCleanFailedOperation: (
       "git 操作が進行中のため中止しました", "Stopped: a git operation is in progress"
     ),
-    .worktreeCleanFailedWorktree: (
-      "削除できませんでした — タブで使用中の可能性", "Couldn't delete — may be in use by a tab"
+    .worktreeCleanFailedSubmoduleCommitsOne: (
+      "サブモジュールの、リモートに無いコミットが %lld 件に増えたため中止しました",
+      "Stopped: submodules now have %lld commit not on a remote"
     ),
+    .worktreeCleanFailedSubmoduleCommitsOther: (
+      "サブモジュールの、リモートに無いコミットが %lld 件に増えたため中止しました",
+      "Stopped: submodules now have %lld commits not on a remote"
+    ),
+    .worktreeCleanFailedSubmoduleUnverified: (
+      "サブモジュールの、リモートに無いコミットを確認できないため中止しました",
+      "Stopped: couldn't check submodules for commits not on a remote"
+    ),
+    .worktreeCleanFailedOwnCommitsOne: (
+      "独自コミットが %lld 件に増えたため中止しました", "Stopped: there is now %lld own commit"
+    ),
+    .worktreeCleanFailedOwnCommitsOther: (
+      "独自コミットが %lld 件に増えたため中止しました", "Stopped: there are now %lld own commits"
+    ),
+    .worktreeCleanFailedOwnCommitsUnverified: (
+      "独自コミットを確認できないため中止しました", "Stopped: couldn't check for own commits"
+    ),
+    .worktreeCleanFailedInnerWorktreesOne: (
+      "中に worktree が %lld 件あるため中止しました", "Stopped: there is %lld nested worktree"
+    ),
+    .worktreeCleanFailedInnerWorktreesOther: (
+      "中に worktree が %lld 件あるため中止しました", "Stopped: there are %lld nested worktrees"
+    ),
+    .worktreeCleanFailedInnerUnverified: (
+      "中の worktree を確認できないため中止しました", "Stopped: couldn't check for nested worktrees"
+    ),
+    .worktreeCleanFailedInnerDirty: (
+      "中の worktree に未コミットの変更などがあるため中止しました",
+      "Stopped: a nested worktree has uncommitted changes or similar"
+    ),
+    .worktreeCleanFailedTabOpen: ("タブで使用中のため中止しました", "Stopped: in use by a tab"),
+    .worktreeCleanFailedUnsavedDocument: (
+      "エディターに未保存の変更があるため中止しました", "Stopped: there are unsaved changes in the editor"
+    ),
+    .worktreeCleanFailedUsedByJob: ("ジョブが使用中のため中止しました", "Stopped: in use by a job"),
+    .worktreeCleanFailedWorktree: ("削除できませんでした", "Couldn't delete"),
     .worktreeCleanFailedBranch: (
       "worktree は削除 · ブランチは残しました", "Worktree removed · branch kept"
     ),
@@ -98,6 +129,14 @@ extension L10n {
     .worktreeCleanUncommittedOther: ("未コミット %lld ファイル", "%lld uncommitted files"),
     .worktreeCleanUntrackedOne: ("untracked %lld ファイル", "%lld untracked file"),
     .worktreeCleanUntrackedOther: ("untracked %lld ファイル", "%lld untracked files"),
+    .worktreeCleanSubmoduleCommitsOne: (
+      "サブモジュールの、リモートに無いコミット %lld 件", "%lld submodule commit not on a remote"
+    ),
+    .worktreeCleanSubmoduleCommitsOther: (
+      "サブモジュールの、リモートに無いコミット %lld 件", "%lld submodule commits not on a remote"
+    ),
+    .worktreeCleanInnerWorktreesOne: ("中の worktree %lld 件", "%lld nested worktree"),
+    .worktreeCleanInnerWorktreesOther: ("中の worktree %lld 件", "%lld nested worktrees"),
     .worktreeCleanInProgress: ("%@ 進行中", "%@ in progress"),
     .worktreeCleanOnRemote: ("リモート反映済み", "On remote"),
     .worktreeCleanUnpushed: ("未 push · ローカルのみ", "Unpushed · local only"),
@@ -106,6 +145,8 @@ extension L10n {
     .worktreeCleanAgentWorking: ("agent 作業中", "agent working"),
     .worktreeCleanAgentWaiting: ("agent 入力待ち", "agent waiting for input"),
     .worktreeCleanTabOpen: ("タブで表示中", "Open in a tab"),
+    .worktreeCleanUnsavedDocument: ("未保存の変更", "Unsaved changes"),
+    .worktreeCleanUsedByJob: ("ジョブが使用中", "Used by a job"),
     .worktreeCleanUnverified: ("情報取得に失敗", "Couldn't fetch info"),
     .worktreePaletteRefreshSection: ("開き方", "How to open"),
     .worktreePaletteRefreshTitle: ("最新化して作成", "Update, then create"),
@@ -144,6 +185,9 @@ extension L10n {
     .worktreePaletteRailHint: ("← / → ペイン移動", "← / → Switch pane"),
     .worktreePaletteRailExec: (
       "%1$@ カテゴリ切替 · %2$@ 一覧へ", "%1$@ Switch category · %2$@ Go to the list"
+    ),
+    .worktreePaletteFilterExec: (
+      "%1$@ 選択 · %2$@ 切替 · %3$@ 一覧へ", "%1$@ Select · %2$@ Toggle · %3$@ Go to the list"
     ),
     .worktreePaletteMainTag: ("本体", "root"),
     .worktreePaletteMainDefault: ("デフォルト", "default"),
@@ -246,6 +290,10 @@ extension L10n {
     .worktreePaletteChecksFailure: ("CI 失敗", "CI failed"),
     .worktreePaletteChecksSuccess: ("CI 通過", "CI passed"),
     .worktreePaletteChecksPending: ("CI 実行中", "CI running"),
+    .worktreePalettePRDraft: ("下書き", "Draft"),
+    .worktreePalettePRReviewRequired: ("レビュー待ち", "Review required"),
+    .worktreePalettePRApproved: ("承認済み", "Approved"),
+    .worktreePalettePRChangesRequested: ("修正依頼", "Changes requested"),
     .worktreePaletteUnopenableTag: ("開けない", "can’t open"),
     .worktreePaletteOpenInBrowser: ("ブラウザで開く", "Open in browser"),
     .worktreePalettePreviewAssignees: ("担当: %@", "Assigned: %@"),

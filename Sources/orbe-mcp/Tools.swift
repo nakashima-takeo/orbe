@@ -1,46 +1,30 @@
 import Foundation
 
-// MCP に露出するツール定義（名前＝control のメソッド名）。description は AI が読む唯一の説明なので、
-// 使い分け（prompt_agent と send_text）・意味（ready:false・truncated）・導出手順（session_log →
-// restore_sessions）をここに持つ。main.swift（stdio ループ・control 転送）から分離し、ツールを足す
-// ときに触るのはこのファイルと `Tools+*.swift` だけにする。
-
 func obj(_ pairs: [(String, Any)]) -> [String: Any] { Dictionary(uniqueKeysWithValues: pairs) }
 func strProp(_ desc: String) -> [String: Any] { ["type": "string", "description": desc] }
 func intProp(_ desc: String) -> [String: Any] { ["type": "integer", "description": desc] }
 func boolProp(_ desc: String) -> [String: Any] { ["type": "boolean", "description": desc] }
+func objectProp(_ desc: String) -> [String: Any] { ["type": "object", "description": desc] }
+func choiceProp(_ desc: String, _ choices: [String]) -> [String: Any] {
+  ["type": "string", "enum": choices, "description": desc]
+}
 func strArrayProp(_ desc: String) -> [String: Any] {
   ["type": "array", "items": ["type": "string"], "description": desc]
-}
-
-func objArrayProp(_ desc: String) -> [String: Any] {
-  ["type": "array", "items": ["type": "object"], "description": desc]
-}
-
-/// タスクの結び付きの列（`add_task` / `update_task`）。
-func taskLinksProp(_ desc: String) -> [String: Any] {
-  [
-    "type": "array",
-    "items": schema(
-      [
-        "kind": strProp("issue / pr（指定どおりに保存し、GitHub に照合しない）"),
-        "repo": strProp("owner/name"),
-        "number": intProp("Issue・PR の番号"),
-      ], required: ["kind", "repo", "number"]),
-    "description": desc,
-  ]
 }
 
 func schema(_ props: [String: Any], required: [String] = []) -> [String: Any] {
   ["type": "object", "properties": props, "required": required]
 }
 
-/// 普段のツール（`tools`）のうち、状態を変えず（Orbe の状態もファイルも書かず、プロセスも起こさない）、待たずに返り、タブの画面の
-/// 中身を返さないものに付ける MCP の注釈。注釈で承認の要否を決めるクライアント（codex）は、これを持つツールの呼び出しに承認を
-/// 求めない。codex・claude はこれを持つツールを並べて呼ぶが、本ブリッジは 1 件ずつ応えるので、長く待つツールに付けると後ろの
-/// 呼び出しが時間切れになる。状態を変えるツールには注釈を何も付けない——事実どおりの `destructiveHint: false`・`openWorldHint: false` でも
-/// codex は承認を省き、状態を変える呼び出しへの承認が消えるため。
 let readOnlyAnnotation: (String, Any) = ("annotations", ["readOnlyHint": true])
+
+let waitOnlyTools: Set = ["wait_for_event", "job_run_wait"]
+
+let instructions =
+  "Orbe（この Mac の作業環境）のタブ・workspace・エージェントと、ジョブを操作する。"
+  + "ジョブは、コマンドと AI エージェントのステップをつないだ処理で、予定（cron・営業日）、コマンドの監視、"
+  + "イベント、ほかのジョブの完了で自動で起動する。定期実行や自動化を頼まれたら、job_guide で書き方を読み、"
+  + "job_dry_run で検証してから job_set で登録する。"
 
 let tools: [[String: Any]] =
   [
@@ -49,8 +33,8 @@ let tools: [[String: Any]] =
       readOnlyAnnotation,
       (
         "description",
-        "Orbe の全 workspace を列挙する（id・名前・root path・タブ数・アクティブか・休眠 agent 数 dormantAgentCount・"
-          + "ボードを持つか hasBoard）。"
+        "Orbe の全 workspace を列挙する（id・名前・root path・タブ数・アクティブか・休眠 agent 数 dormantAgentCount"
+          + "〔休眠端末エージェントと休眠ハーネスタブの合算。終わっていないジョブの実行が使っている会話は除く〕）。"
       ),
       ("inputSchema", schema([:])),
     ]),
@@ -59,8 +43,10 @@ let tools: [[String: Any]] =
       readOnlyAnnotation,
       (
         "description",
-        "タブを列挙する（workspaceId を省けば全 workspace）。tabId（操作の宛先）・所属 workspace・タイトル・cwd・エージェント状態・"
-          + "その workspace で選択中か（active）を返す。応答の seq はこの時点のイベント履歴位置（他の成功応答も同じく seq を持つ）。"
+        "タブを列挙する（workspaceId を省けば全 workspace）。tabId（操作の宛先）・所属 workspace・kind（terminal / harness）・"
+          + "title（画面と同じ表示名）・cwd（休眠ハーネスタブは保存時のキャッシュ値）・agentState（接続中・接続済みハーネスも投影、未接続／休眠は null）・"
+          + "agentSessionId（ハーネスは常に null）・その workspace で選択中か（active）を返す。"
+          + "応答の seq はこの時点のイベント履歴位置（他の成功応答も同じく seq を持つ）。"
       ),
       ("inputSchema", schema(["workspaceId": strProp("この workspace のタブだけに絞る（未知 id はエラー）")])),
     ]),
@@ -80,7 +66,11 @@ let tools: [[String: Any]] =
     ]),
     obj([
       ("name", "get_tab_text"),
-      ("description", "タブの画面テキストを平文で取得する。scrollback=true で履歴全体、false で可視範囲のみ。"),
+      (
+        "description",
+        "端末タブの画面テキストを平文で取得する（端末専用。ハーネスタブでは tab is not a terminal エラー）。"
+          + "scrollback=true で履歴全体、false で可視範囲のみ。"
+      ),
       (
         "inputSchema",
         schema(
@@ -92,7 +82,8 @@ let tools: [[String: Any]] =
       ("name", "send_text"),
       (
         "description",
-        "タブへテキストをペースト相当で送る（生の入力）。bracketed paste 下では改行を含めても"
+        "端末タブへテキストをペースト相当で送る（生の入力。端末専用で、ハーネスタブでは tab is not a terminal エラー）。"
+          + "bracketed paste 下では改行を含めても"
           + "自己実行せずプロンプトに留まる。コマンドを実行するには送信後に send_key で enter を送る。"
           + "エージェントに問うなら prompt_agent を使う。応答の seq はこの送信以前の履歴位置で、"
           + "wait_for_event の after に渡せる。"
@@ -108,7 +99,8 @@ let tools: [[String: Any]] =
       ("name", "send_key"),
       (
         "description",
-        "タブへキーを送る。名前付きキー: enter / return / tab / escape / esc / space / backspace / "
+        "端末タブへキーを送る（端末専用。ハーネスタブでは tab is not a terminal エラー）。"
+          + "名前付きキー: enter / return / tab / escape / esc / space / backspace / "
           + "delete / up / down / left / right / home / end / pageup / pagedown。単一の Unicode 文字"
           + "（制御文字と '+' は不可）にも ctrl / alt / shift を付けられる（'ctrl+c' / 'ctrl+l' / "
           + "'alt+b'）。shift は大文字化（'shift+a' は A）。cmd は名前付きキーにだけ付けられる"
@@ -129,7 +121,7 @@ let tools: [[String: Any]] =
         "inputSchema",
         schema([
           "workspaceId": strProp("開く workspace（省略時アクティブ。未知 id はエラー）"),
-          "cwd": strProp("作業ディレクトリ（省略時アクティブタブ由来）"),
+          "cwd": strProp("作業ディレクトリの絶対パス（省略時アクティブタブ由来）"),
           "command": strProp("シェルの代わりに起動するコマンド（絶対パス推奨）"),
           "select": boolProp("false で選ばずに起こす（人が見ているタブを変えない。既定 true）"),
         ])
@@ -141,7 +133,8 @@ let tools: [[String: Any]] =
         "description",
         "対象 workspace で利用可能なエージェント（PATH 検出またはカスタム起動コマンド設定済み）を新タブで起こす。"
           + "GUI の起動と同じ経路（未設定時は解決済み絶対パス、カスタム設定時は /bin/sh -c・login shell の PATH 注入）"
-          + "を通るので、シェルの PATH に依存する子プロセスも動く。command 省略時は対象 workspace の実効デフォルト。"
+          + "を通るので、シェルの PATH に依存する子プロセスも動く。command 省略時は対象 workspace の実効デフォルト"
+          + "（起動対象・既定解決は外部 CLI claude / codex / agy 限定。default-agent が harness のときは外部 CLI 先頭へフォールバック）。"
           + "workspaceId を指定してもその workspace は**前面化しない**（手元の画面は動かない）。"
           + "戻り値は tabId / workspaceId / agent{command,path,launchCommand?} / ready / seq。idle を報告できる"
           + "agent（claude）は準備できた（最初の idle）まで待ち ready:true と agentSessionId（実 session ID）を"
@@ -149,10 +142,8 @@ let tools: [[String: Any]] =
           + "idle を報告できず即返り、時間切れ（timedOut:true）はタブは開いたが報告がまだ来ていない。"
           + "prompt は会話の最初の入力で、起動の引数として agent に渡る（claude / codex / agy のどれでも使える）。"
           + "prompt を渡すと agent はすぐその入力に取り掛かるので、ready は agent によらず false になる。"
-          + "続けて prompt_agent を送らず、結果は wait_for_event で待つ: tabId を付け、kinds は agent_state と"
-          + "tab_closed、value では絞らず、after にこの応答の seq を渡す。working を読み飛ばし、done / waiting / "
-          + "clear の agent_state か tab_closed が出るまで、返った seq を次の after に渡して繰り返す（時間切れの"
-          + "応答 timedOut:true も seq を持つので、それを after に渡して待ち直す。長い作業では timeoutMs を明示する）。"
+          + "続けて prompt_agent を送らず、結果は、この応答の seq を起点に wait_for_event で待つ（手順は"
+          + "wait_for_event の説明）。"
           + "codex への最初の入力は prompt に渡す——起こした直後の codex のタブへ prompt_agent / send_text で送ると、"
           + "起動時の画面（更新の案内など）の既定の選択肢を enter が確定することがある。claude には、prompt を"
           + "渡さずに起こして prompt_agent で問う形も使える（結果を 1 回で受け取れる）。"
@@ -162,7 +153,7 @@ let tools: [[String: Any]] =
         schema([
           "command": strProp("起動する agent（list_agents の command。省略時は対象 WS の実効デフォルト）"),
           "workspaceId": strProp("開く workspace（省略時アクティブ。未知 id はエラー）"),
-          "cwd": strProp("作業ディレクトリ（省略時は対象 WS のアクティブタブ由来）"),
+          "cwd": strProp("作業ディレクトリの絶対パス（省略時は対象 WS のアクティブタブ由来）"),
           "prompt": strProp("会話の最初の入力（起動の引数として渡す。空文字は省略と同じ）"),
           "timeoutMs": intProp("準備完了を待つ上限 ミリ秒（既定 30000）"),
         ])
@@ -185,7 +176,7 @@ let tools: [[String: Any]] =
             "command": strProp("再開する agent（claude / codex / agy）"),
             "sessionId": strProp("再開するセッション ID"),
             "workspaceId": strProp("開く workspace（省略時アクティブ。未知 id はエラー）"),
-            "cwd": strProp("作業ディレクトリ（省略時は対象 WS のアクティブタブ由来）"),
+            "cwd": strProp("作業ディレクトリの絶対パス（省略時は対象 WS のアクティブタブ由来）"),
             "timeoutMs": intProp("準備完了を待つ上限 ミリ秒（既定 30000）"),
           ], required: ["command", "sessionId"])
       ),
@@ -194,72 +185,33 @@ let tools: [[String: Any]] =
       ("name", "activate_workspace"),
       (
         "description",
-        "休眠/背景 workspace をアクティブ化して全タブを mount する。戻り値は activeWorkspaceId と mount された"
-          + "タブの tabId 群。0タブ WS は空状態を表示（シェルは自動起動せず tabIds は空配列）。既にアクティブなら no-op で成功。"
+        "休眠/背景 workspace をアクティブ化して選択タブを即時 mount／再結合し、隠れ端末タブを順次 mount する"
+          + "（隠れハーネスタブは休眠維持）。戻り値は activeWorkspaceId と全タブの tabId 群（隠れハーネスも含む）。"
+          + "0タブ WS は空状態を表示（シェルは自動起動せず tabIds は空配列）。既にアクティブなら no-op で成功。"
       ),
       (
         "inputSchema",
         schema(["workspaceId": strProp("アクティブにする workspace の id")], required: ["workspaceId"])
       ),
     ]),
-    obj([
-      ("name", "session_log"),
-      readOnlyAnnotation,
-      (
-        "description",
-        "エージェントセッションの寿命ログ（event=opened / closed）を時刻昇順で返す。各行は ts・workspace"
-          + "{name,rootPath}・cwd・agent{command,sessionId}、closed は origin（agent / gesture / process / "
-          + "controlAPI / unresolved）と任意の reason・title（閉じた時点のタブ表示名）を持つ。閉じたまま"
-          + "戻っていないものは、sessionId ごとに"
-          + "最後のイベントが event=closed で、かつ list_tabs の agentSessionId に居ない id。同時刻に "
-          + "origin=process で閉じた群（5 秒以内）が事故の署名。復元は restore_sessions。limit 既定 1000"
-          + "（上限 10000。超えた分は古い側が落ち truncated=true）。"
-      ),
-      (
-        "inputSchema",
-        schema([
-          "since": strProp("この時刻以降（ISO 8601。例 2026-09-06T10:32:37Z）"),
-          "until": strProp("この時刻以前（ISO 8601）"),
-          "limit": intProp("返す件数の上限（既定 1000・上限 10000。超えた分は古い側が落ちる）"),
-          "sessionId": strProp("この sessionId のイベントだけ"),
-        ])
-      ),
-    ]),
-    obj([
-      ("name", "restore_sessions"),
-      (
-        "description",
-        "閉じたセッションを休眠チケットとして該当 workspace（rootPath 一致。無ければログの名前で作る）へ"
-          + "戻す（位置は新規タブと同じ規則＝同じ worktree の連の右端、無ければ末尾）。resume_agent と違い"
-          + "起動しない——選択も前面化もせず、タブが mount されたとき resume で起きる（アクティブ workspace に"
-          + "戻した分は次にいずれかのタブを選んだとき他の未 mount タブと順次、背景 workspace の分はその "
-          + "workspace のアクティブ化で）。復元先が背景 workspace のとき、話しかけるには先に focus_tab / "
-          + "activate_workspace で起こす（起こす前の prompt_agent は tab not mounted）。結果は id ごとに "
-          + "restored / already-present / unknown（部分成功も成功・冪等）。多数を一度に戻すときはこのツール"
-          + "（または orb session restore）を使う——Orbe の ⇧⌘T パレットは 1 件ずつしか戻さない。"
-      ),
-      (
-        "inputSchema",
-        schema(
-          ["sessionIds": strArrayProp("戻す sessionId の列挙（1〜100 件。session_log の agent.sessionId）")],
-          required: ["sessionIds"])
-      ),
-    ]),
+  ] + sessionTools + [
     obj([
       ("name", "prompt_agent"),
       (
         "description",
-        "タブのエージェントに text を送って enter を押し、エージェントが止まるまで待つ。"
+        "端末タブのエージェントに text を送って enter を押し、エージェントが止まるまで待つ"
+          + "（端末専用。ハーネスタブでは tab is not a terminal エラー）。"
           + "戻り値は state（done=応答を終えた / waiting=質問か承認を求めている / clear=セッションが終わった）・"
-          + "message（その時点の文言。done なら最終応答、waiting なら質問文。無ければキー欠落）・seq。"
+          + "message（その時点の文言。done なら最終応答、waiting なら質問文か、何の承認かを示す文言。無ければキー欠落）・seq。"
+          + "waiting で返ったら、send_key で答えた後の最終応答は wait_for_event で待つ（手順は wait_for_event の説明）。"
           + "送信直後に済んだ遷移も取りこぼさない。エージェントに問う用途はこれを使い、send_text＋send_key は"
           + "生の入力（waiting への応答・シェルコマンド）に、wait_for_event は特殊な待ち（spawn_agent に"
-          + "prompt を添えて起こした後の結果待ちなど）にだけ使う。"
+          + "prompt を添えて起こした後と、waiting で返った後の結果待ちなど）にだけ使う。"
           + "対象が working / waiting を報告していれば何も送らずエラー（waiting への応答は send_key で）。"
           + "codex を起こした直後のタブ（spawn_agent・resume_agent のどちらで起こしたものも）へ text を送ると、起動時の画面"
           + "（更新の案内など）の既定の選択肢を enter が確定することがある。spawn_agent で起こす codex への最初の入力は、"
           + "ここで送らず spawn_agent の prompt で渡す（resume_agent には最初の入力を渡す口が無い）。"
-          + "判定は hook 報告だけなので、拒めるのは waiting を報告する agent（claude / codex、プラグイン"
+          + "判定はエージェントの報告だけなので、拒めるのは waiting を報告する agent（claude / codex、プラグイン"
           + "導入済み）に限る——報告経路の無いタブでは承認ダイアログが開いていても送られ、既定選択が確定する。"
           + "タイムアウトは timedOut:true（既定 3600000 ms＝1 時間。MCP クライアント側のツール"
           + "タイムアウトがそれより短いことがあるので timeoutMs を明示するとよい）。"
@@ -278,10 +230,19 @@ let tools: [[String: Any]] =
       ("name", "wait_for_event"),
       (
         "description",
-        "状態変化イベントを待つ（長ポーリング）。扱える kind: agent_state / title（表示タイトル）/ "
-          + "pwd / tab_closed（title は list_tabs と同じ表示名の実変化）。生のシェル出力は待てない"
+        "状態変化イベントを待つ（長ポーリング）。扱える kind: agent_state / "
+          + "title（list_tabs と同じ表示名の実変化）/ pwd / "
+          + "tab_closed（ハーネスタブは agent_state / title / tab_closed のみ発火し、pwd は発火しない。"
+          + "ハーネス固定文言の message は現在 UI 言語）。生のシェル出力は待てない"
           + "（その用途は get_tab_text をポーリング）。エージェントの応答を待つなら prompt_agent を使う。"
-          + "spawn_agent に prompt を添えて起こしたときの結果待ちはこれを使う（手順は spawn_agent の説明）。"
+          + "spawn_agent に prompt を添えて起こしたときと、prompt_agent が waiting で返った後の結果待ちはこれを使う。"
+          + "手順: tabId を付け、kinds は agent_state と tab_closed、value では絞らず、after に起点の seq を渡す"
+          + "（spawn_agent か prompt_agent の応答。waiting に send_key で答えたなら、答えを確定したキーの応答）。"
+          + "working を読み飛ばし、agent_state の done（message が最終応答）/ waiting（次の質問か承認）/ clear か"
+          + "tab_closed が出るまで、返った seq を次の after に渡して繰り返す。working か waiting を受けた後"
+          + "（prompt_agent の waiting も数える）の idle は、最終応答なしのターンの終わりなので、そこで待ち終える。どちらも受けていない間の"
+          + "idle は起動の報告なので読み飛ばす。時間切れの応答も seq を持つので、それを after に渡して待ち直す。"
+          + "長い作業では timeoutMs を明示する。"
           + "全イベントに 1 本の単調増加 seq が付く。after を渡すと、その seq より後に既に起きた一致イベントも"
           + "即返す（after の出所は他の応答の seq）。after が保持範囲より古ければ event history evicted の"
           + "エラー（seq を取り直す）。"
@@ -302,99 +263,4 @@ let tools: [[String: Any]] =
         ])
       ),
     ]),
-    obj([
-      ("name", "list_tasks"),
-      readOnlyAnnotation,
-      (
-        "description",
-        "人と agent が共有するタスク一覧を、作成の新しい順（createdAt の新しい順。同時刻は taskId の大きい方が先）で返す。各要素は taskId・title・status"
-          + "（todo / in_progress / done）・priority（high / medium / low）・description・createdAt、あれば waiting"
-          + "{reason,since}・due（YYYY-MM-DD）・workspaceId と workspaceName・createdBy（追加した agent）・"
-          + "links（結び付いた GitHub の Issue・PR の列 [{kind: issue / pr, repo: owner/name, number}]。先頭が主）・"
-          + "worktree（このタスクの作業の場所＝worktree のルートの絶対パス。ディレクトリが無ければ出ない）。"
-          + "待ちに条件があれば waiting.condition{description,command,everyMinutes,deadline,directory?,"
-          + "agent?{command,sessionId},setAt,checks（確認の回数）,lastCheck?{startedAt,result（success / exited / "
-          + "signaled / limited / stopped / notStarted）,code?（exited の終了コード）,signal?（signaled のシグナル）,"
-          + "limit?（limited の上限: elapsed / idle / output）,reason?（notStarted の理由）,stdout?,stderr?}}。"
-          + "条件で解けた待ちは waiting の代わりに "
-          + "waitResolved{how（satisfied / expired）,at,output?（確認の標準出力）,waiting（解けた待ちと条件。同じ形）}。"
-          + "workspace に付いていないタスク（付き先が削除されたものを含む）は workspaceId を持たない。"
-          + "完了したタスクも削除されるまで残る。description は人も agent も読む前提の欄。"
-      ),
-      ("inputSchema", schema(["workspaceId": strProp("この workspace のタスクだけに絞る")])),
-    ]),
-    obj([
-      ("name", "add_task"),
-      (
-        "description",
-        "タスクを足し、足したタスクを返す（taskId は使い回されない短い整数）。workspaceId を省くと、"
-          + "呼び出し元タブ（この MCP を起こした agent のタブ）の workspace に付く。null で「workspace なし」。"
-          + "呼び出し元タブが分かるのは、この MCP サーバーが Orbe のタブの環境（ORBE_TAB）を受け継いでいるときだけで、"
-          + "受け継がない MCP クライアントからは workspace を省くと「workspace なし」になる。"
-          + "呼び出し元タブの agent が作業中（working）なら、その agent 名が追加者として記録される。"
-          + "links で GitHub の Issue・PR を結び付けられる（先頭が主）。1 つの Issue・PR（repo と number が同じもの）は"
-          + "1 つのタスクにだけ結び付き、ほかのタスクに付いている項目を渡すと、相手の taskId を添えて拒否される。"
-          + "worktree で作業の場所を付けられる（実在するディレクトリの絶対パス。それを含む worktree のルートに揃う）。"
-          + "1 つの worktree は 1 つのタスクにだけ付き、ほかのタスクに付いている worktree は相手の taskId を添えて拒否される。"
-      ),
-      (
-        "inputSchema",
-        schema(
-          [
-            "title": strProp("タイトル（1 行。前後の空白は除かれる）"),
-            "status": strProp("todo / in_progress / done（既定 todo）"),
-            "priority": strProp("high / medium / low（既定 medium）"),
-            "due": strProp("期限（YYYY-MM-DD）"),
-            "waitingReason": strProp("何を待っているか（待ちにする場合）"),
-            "description": strProp("詳細（複数行可。人も agent も読む）"),
-            "links": taskLinksProp("結び付ける GitHub の Issue・PR（先頭が主）"),
-            "worktree": strProp("このタスクの作業の場所（実在するディレクトリの絶対パス）"),
-            "workspaceId": [
-              "type": ["string", "null"],
-              "description": "付ける workspace（省略で呼び出し元タブの workspace、null でなし）",
-            ],
-          ], required: ["title"])
-      ),
-    ]),
-    obj([
-      ("name", "update_task"),
-      (
-        "description",
-        "タスクの項目を変え、変えた後のタスクを返す。渡した項目だけが変わる。完了は status: \"done\""
-          + "（待ちは自動で外れる。完了のまま待ちは入れられない）。due / waitingReason / workspaceId は null で外す。"
-          + "links は渡した列で丸ごと置き換え、[] で全部外す。結び付きを足すときは、今の links を読み、"
-          + "主（先頭）を先頭に保ったまま末尾に足して渡す。ほかのタスクに付いている Issue・PR を付け替えるには、"
-          + "先にそのタスクの links から外してから、このタスクに付ける。worktree は null で外す。"
-          + "ほかのタスクに付いている worktree を付け替えるときも、先にそのタスクから外す。"
-          + "待ちに解ける条件を付ける・外すのは set_wait_condition。"
-      ),
-      (
-        "inputSchema",
-        schema(
-          [
-            "taskId": intProp("対象タスク"),
-            "title": strProp("新しいタイトル"),
-            "status": strProp("todo / in_progress / done"),
-            "priority": strProp("high / medium / low"),
-            "due": ["type": ["string", "null"], "description": "期限（YYYY-MM-DD。null で外す）"],
-            "waitingReason": [
-              "type": ["string", "null"], "description": "待ちの理由（null で待ちと条件を外す）",
-            ],
-            "description": strProp("詳細（置き換え）"),
-            "links": taskLinksProp("結び付ける GitHub の Issue・PR（丸ごと置き換え。先頭が主。[] で全部外す）"),
-            "worktree": [
-              "type": ["string", "null"],
-              "description": "このタスクの作業の場所（実在するディレクトリの絶対パス。null で外す）",
-            ],
-            "workspaceId": [
-              "type": ["string", "null"], "description": "付ける workspace（null でなし）",
-            ],
-          ], required: ["taskId"])
-      ),
-    ]),
-    obj([
-      ("name", "delete_task"),
-      ("description", "タスクを一覧から消す（完了にするだけなら update_task の status: \"done\"）。"),
-      ("inputSchema", schema(["taskId": intProp("消すタスク")], required: ["taskId"])),
-    ]),
-  ] + waitConditionTools + startTaskTools + automationTools + boardTools
+  ] + jobTools

@@ -1,14 +1,12 @@
 import Foundation
 
 extension AgentSessionTitleReader {
-  /// `agy` の `annotations/<id>.pbtxt` からトップレベルの最終 `title` 文字列を復元する。
   static func parseAgyAnnotation(_ data: Data) -> SessionTitleLookup {
     var parser = AgyAnnotationParser(Array(data))
     return parser.parse()
   }
 }
 
-/// protobuf text format のトップレベル `title` 文字列リテラルをバイト列から復元する純パーサ。
 private struct AgyAnnotationParser {
   private let bytes: [UInt8]
   private var index = 0
@@ -25,8 +23,8 @@ private struct AgyAnnotationParser {
       guard consumeTopLevelField(into: &lastTitle) else { return .unavailable }
     }
     guard let lastTitle else { return .absent }
-    let cleaned = TabTitle.sanitize(lastTitle)
-    return cleaned.isEmpty ? .absent : .found(cleaned)
+    guard let cleaned = TextSanitizer.sanitizeOptionalTitle(lastTitle) else { return .absent }
+    return .found(cleaned)
   }
 
   private mutating func consumeTopLevelField(into lastTitle: inout String?) -> Bool {
@@ -115,7 +113,6 @@ private struct AgyAnnotationParser {
     return stack.isEmpty
   }
 
-  /// `title` 以外の文字列・`bytes` リテラルは構文とエスケープだけを検証し、非 UTF-8 バイト列を許容する。
   private mutating func skipAdjacentStrings() -> Bool {
     while index < bytes.count, isQuote(bytes[index]) {
       guard readStringBytes() != nil else { return false }

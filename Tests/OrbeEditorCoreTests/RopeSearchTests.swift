@@ -3,12 +3,8 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 検索と出現は本文の写しを窓ごとに読む。窓の境をまたぐ一致も、全文を 1 つの文字列にして探したときと同じ一致を同じ順に
-/// 返す。裏の仕事は依頼の後に本文の写しを覚えない。壊れると、大きな文書で窓の境の一致が抜けたり二重になったり、
-/// 裏が文書ごとに全文の写しを何本も抱える。
 @MainActor
 final class RopeSearchTests: XCTestCase {
-  /// 全文を 1 つの NSString にして探す素朴な答え（大小無視・リテラル・重ならない）。
   private func reference(_ needle: String, _ text: String) -> [NSRange] {
     let string = text as NSString
     var result: [NSRange] = []
@@ -62,13 +58,12 @@ final class RopeSearchTests: XCTestCase {
     }
   }
 
-  /// 行差分・検索・出現の依頼を片付けた後、裏の仕事は本文の写しを持ち続けない。
   func testTheAnalysisKeepsNoCopyOfTheTextAfterTheWork() {
     let inbox = AnalysisInbox()
     let analysis = DocumentAnalysis(inbox: inbox)
     let text = TextRope(String(repeating: "let value = compute(offset)\n", count: 2_000))
     analysis.postHunks(
-      text: text, version: 1, baseline: "", limit: LineDiff.gutter, generation: 1)
+      text: text, version: 1, baseline: "", purpose: .marks, generation: 1)
     analysis.post(.find("value"), text: text, version: 1)
     analysis.post(.wordOccurrences(NSRange(location: 4, length: 5)), text: text, version: 1)
     var received = (hunks: false, ranges: 0)

@@ -4,17 +4,7 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 長い段落（区切って組む段落と、Core Text が既定で簡略に組む約 10,000 字を超える段落）の組み方——行は段落を丸ごと
-/// 組んだときと同じで、段落の向きは長さに依らない。壊れると、長いコメントの本文の折り返しや並びが区切りの位置や段落の長さで
-/// 変わる（絵文字の連なりが割れる・タイ語が 1 字ずつ割れる・右から左の段落が左から右で組まれる・長いコードの向きが変わる）。
 extension ZoneTextLayoutTests {
-  /// 区切って組んだ長い段落の行（範囲・幅・グリフの x）は、段落を区切らずに丸ごと組んだ行と同じ——コード・和文・アラビア文字・
-  /// ヘブライ文字の文・右から左の段落・区切りをまたぐ長いコード・タイ語・ラオ語・ZWJ でつないだ絵文字・段落の頭で開いて
-  /// 閉じない isolate と埋め込みと上書き・割れない長い語・中立の字が区切りより長く続く段落・行の頭より前のヘブライ文字が
-  /// 数字の向きを決める段落のどれでも。
-  ///
-  /// 小さい段は、全部の入力を、区切り（4,096 字）を 1 回またぐ 5,000 字で組む。Core Text が既定で簡略に組む長さを超える
-  /// 12,000 字は、絵文字の入力で確かめる。全部の段は、全部の入力を、5,000 字は幅 120 で、12,000 字は幅 120 と 600 で組む。
   func testLongParagraphsBreakWhereTheWholeParagraphBreaks() {
     assertBreaksMatchTheWholeParagraph(
       LongParagraph.all.map { LongParagraphLayout(input: $0, width: 120, length: 5_000) }
@@ -42,10 +32,6 @@ extension ZoneTextLayoutTests {
     }
   }
 
-  /// 約 10,000 字を超える段落でも、段落の向きは最初の向きを持つ字で決まる——ヘブライ文字で始まる段落と、中立の字が区切り
-  /// より長く続いた後にヘブライ文字が来る段落の行は、右から左の段落の行として組まれ（行の頭の字が行の右端に来る）、区切り
-  /// より長い isolate の中のヘブライ文字の後にラテン文字が来る段落は左から右の段落として、区切りより長い isolate の中の
-  /// ラテン文字の後にヘブライ文字が来る段落は右から左の段落として組まれる（isolate の中の字は段落の向きを決めない）。
   func testALongParagraphKeepsTheDirectionOfItsFirstStrongCharacter() {
     let cases: [(String, Bool)] = [
       ("א " + String(repeating: "word ", count: 2_200), true),
@@ -63,8 +49,6 @@ extension ZoneTextLayoutTests {
     }
   }
 
-  /// 区切りより長い割れない塊（右から左の字に結合記号を続けた 1 字）は、区切りを広げずに区切りの終わりで割る——行は 2 行
-  /// 以上になり、行の範囲が文を隙間なく覆う。
   func testAClusterLongerThanTheWindowIsCutAtTheWindow() {
     let source = "א" + String(repeating: "\u{05B0}", count: 20_000)
     let lines = ZoneTextLayout.typeset(ZoneStyledText([(source, plain)]), width: 300).lines
@@ -77,12 +61,8 @@ extension ZoneTextLayoutTests {
     XCTAssertEqual(next, source.utf16.count, "行の範囲は文の終わりまで")
   }
 
-  /// 区切って組む長い段落で、行を組む文の頭（行の頭の 512 字前）がコードの中の結合記号に当たっても、コードの境にある字の
-  /// 塊は割れない——余白の有無でグリフの数が変わらない。壊れると、その区切りで組む行のどこかで、本文の `e` とコードの頭の
-  /// 結合記号が別々のグリフに描かれる。
   func testAHeadInsideACodeClusterDoesNotSplitClusters() {
     var split: [Int] = []
-    // 段落の頭の a の数で区切りの位置をずらす（24 と 27 で、行を組む文の頭がコードの中の結合記号に当たる）。
     for shift in 22..<28 {
       var parts = [String(repeating: "a", count: shift) + " "]
       var codes: [Int] = []
@@ -106,24 +86,20 @@ extension ZoneTextLayoutTests {
   private var code: ZoneTextStyle { ZoneTextStyle(font: mono, color: .red, padding: 4) }
 }
 
-/// 長い段落のテストが組む 1 通り——入力 `input` を、幅 `width`、`length` 字ほどの段落で組む。
 private struct LongParagraphLayout {
   let input: LongParagraph
   let width: Double
   let length: Int
 }
 
-/// 長い段落の入力——段落の頭の字 `head` の後に、字の連なり（コードか）の組 `unit` を繰り返し、`tail` で終える。
 private struct LongParagraph {
   let name: String
   let unit: [(String, Bool)]
   let head: String
   let tail: String
 
-  /// ZWJ でつないだ絵文字。Core Text が既定で簡略に組むと崩れる入力の 1 つで、12,000 字でも組むのが速い。
   static let emoji = LongParagraph("emoji", [("👩‍👩‍👧‍👦 ", false), ("🏳️‍🌈", true)])
 
-  /// 長い段落のテストが組む入力の全部。
   static let all: [LongParagraph] = [
     LongParagraph("latin+code", [("word and more ", false), ("code", true), (" ", false)]),
     LongParagraph("japanese+code", [("日本語の文を書いて折り返す", false), ("x1", true), ("。", false)]),
@@ -155,7 +131,6 @@ private struct LongParagraph {
     self.tail = tail
   }
 
-  /// `length` 字ほどの段落。
   func text(length: Int, plain: ZoneTextStyle, code: ZoneTextStyle) -> ZoneStyledText {
     var parts: [(String, ZoneTextStyle)] = [(head, plain)]
     var count = head.utf16.count

@@ -1,0 +1,114 @@
+import Foundation
+
+extension HarnessTabBody {
+  var connectFailure: HarnessConnectFailure? {
+    switch binding {
+    case .fresh(_, _, let failure), .saved(_, let failure):
+      failure
+    case .dormant, .awaitingJob, .live, .failed, .unavailable:
+      nil
+    }
+  }
+
+  var draftConfig: HarnessDraftConfig? {
+    if case .fresh(let draft, _, _) = binding { return draft }
+    return nil
+  }
+
+  var draftEnvironment: HarnessDraftEnvironment? {
+    if case .fresh(_, let environment, _) = binding { return environment }
+    return nil
+  }
+
+  @MainActor
+  func failFreshConnectImmediately(
+    draft: HarnessDraftConfig,
+    environment: HarnessDraftEnvironment,
+    failure: HarnessConnectFailure,
+    pendingFirstInput: HarnessHumanInput? = nil
+  ) {
+    guard !isClosed else { return }
+    batchProjection {
+      batchBodyChange {
+        if let pendingFirstInput { setPendingFirstInput(pendingFirstInput) }
+        resetConnectionLocked()
+        applyConnectFailureLocked(
+          binding: .fresh(draft: draft, environment: environment, failure: failure),
+          recoverUnsentFirstInput: true)
+      }
+      recomputeProjection()
+    }
+  }
+
+  @MainActor
+  func applyFreshDraft(_ draft: HarnessDraftConfig, environment: HarnessDraftEnvironment) {
+    guard !isClosed else { return }
+    batchProjection {
+      batchBodyChange {
+        resetConnectionLocked()
+        binding = .fresh(draft: draft, environment: environment, failure: nil)
+      }
+      recomputeProjection()
+    }
+  }
+
+  @MainActor
+  func cancelFreshConnect(refreshedBy inspection: HarnessWorkspaceInspection? = nil) {
+    guard !isClosed, isConnecting, case .fresh(var draft, let currentEnvironment, _) = binding
+    else { return }
+    if let inspection {
+      draft.fillUnresolvedKind(from: inspection.makeInitialDraft())
+      draft.applyImplicitApprovalPolicy(inspection.approvalPolicy)
+    }
+    let nextBinding = HarnessTabBinding.fresh(
+      draft: draft, environment: inspection?.environment ?? currentEnvironment, failure: nil)
+    batchProjection {
+      batchBodyChange {
+        cancelActiveConnectTaskLocked()
+        recoverPendingFirstInputLocked()
+        binding = nextBinding
+      }
+      recomputeProjection()
+    }
+  }
+
+  @MainActor
+  func updateFreshDraft(_ mutate: (inout HarnessDraftConfig) -> Void, clearFailure: Bool = false) {
+    guard !isClosed, !isConnecting, case .fresh(var draft, let environment, let failure) = binding
+    else { return }
+    let before = draft
+    mutate(&draft)
+    let nextFailure = clearFailure ? nil : failure
+    guard draft != before || nextFailure != failure else { return }
+    binding = .fresh(draft: draft, environment: environment, failure: nextFailure)
+  }
+
+  @MainActor
+  func updateDraftEnvironment(
+    _ environment: HarnessDraftEnvironment,
+    refresh: (inout HarnessDraftConfig, HarnessConnectFailure?) -> HarnessConnectFailure?
+  ) {
+    guard !isClosed, !isConnecting,
+      case .fresh(var draft, let currentEnvironment, let failure) = binding
+    else { return }
+    let before = draft
+    let nextFailure = refresh(&draft, failure)
+    guard draft != before || environment != currentEnvironment || nextFailure != failure else {
+      return
+    }
+    binding = .fresh(draft: draft, environment: environment, failure: nextFailure)
+  }
+
+  @MainActor
+  func clearConnectFailure() {
+    guard !isClosed, !isConnecting else { return }
+    switch binding {
+    case .fresh(let draft, let environment, .some):
+      binding = .fresh(draft: draft, environment: environment, failure: nil)
+    case .saved(let saved, .some):
+      binding = .saved(saved, failure: nil)
+    case .dormant, .fresh, .saved, .awaitingJob, .live, .failed, .unavailable:
+      break
+    }
+  }
+}

@@ -5,14 +5,6 @@ import XCTest
 
 @testable import Orbe
 
-/// セッション——開く・同じファイルは焦点だけ・列は最近使った順で先頭が焦点・閉じると 1 つ前に使った文書へ・未保存の有無・
-/// 通知は 1 本・面を作れなければ開けない。仮の文書は高々 1 つで、仮で開けば前の仮が外れて先頭に入り、未保存になった瞬間・
-/// 普通に開き直すと普通に戻る。面は本物を queries 無しで作る（色は要らない）。
-///
-/// 壊れると何が起きるか。同じファイルが 2 度開かれると undo と本文が 2 つに割れる。閉じたとき焦点が
-/// 消えた文書に残ると器が外した面を指す。未保存の変化が通知に載らないと、未保存の印を出す側が追従できない。
-/// 仮の文書が未保存のまま入れ替わると、編集が黙って消える。列が使った順に並ばないと、開いているファイルの一覧で
-/// 1 つ前のファイルへ 2 打で戻れない。
 @MainActor
 final class EditorSessionTests: OrbeTestCase {
   private func file(_ name: String, _ text: String) throws -> URL {
@@ -24,8 +16,6 @@ final class EditorSessionTests: OrbeTestCase {
     return url
   }
 
-  /// `body` の間に `onChange` が上がった本数。操作ごとの差分で見る——累積の絶対値は、別の操作が
-  /// 通知を 1 本増やしただけで、この仕様と関係なく落ちる。
   private func notifications(_ session: EditorSession, during body: () throws -> Void) rethrows
     -> Int
   {
@@ -60,7 +50,6 @@ final class EditorSessionTests: OrbeTestCase {
     XCTAssertNil(session.activeDocument)
   }
 
-  /// 列は最近使った順——開く・切り替えると先頭へ移り、今の文書を閉じると 1 つ前に使った文書（列の次）が今の文書になる。
   func testDocumentsAreInMostRecentlyUsedOrder() throws {
     let session = EditorSession(surfaces: EditorSurfaces(queriesRoot: nil), defaultScreen: .files)
     let docA = try session.open(try file("a.txt", "a"), as: .pinned)
@@ -76,8 +65,6 @@ final class EditorSessionTests: OrbeTestCase {
     XCTAssertTrue(session.documents.elementsEqual([docC, docB], by: ===))
   }
 
-  /// テキスト面を作れない（Metal の装置が取れない）環境では、読めるファイルも開けない——読めないファイルと同じく
-  /// エラーで返り、列・焦点・通知は変わらない。読めないファイルは面を作る前に読めないと返る。
   func testWithoutASurfaceNothingOpens() throws {
     let session = EditorSession(
       surfaces: EditorSurfaces(registry: LanguageRegistry(queriesRoot: nil), make: { nil }),
@@ -116,8 +103,6 @@ final class EditorSessionTests: OrbeTestCase {
     XCTAssertEqual(changes, 2)
   }
 
-  /// 文書の識別は symlink を解いた実体——リンク経由と実体のパスで開いても同じ 1 文書で、保存
-  /// （一時ファイルの rename）がリンクを通常ファイルに置き換えず実体へ届く。
   func testOpenResolvesSymlinksSoSavingReachesTheTarget() throws {
     let session = EditorSession(surfaces: EditorSurfaces(queriesRoot: nil), defaultScreen: .files)
     let target = try file("real.txt", "OLD")
@@ -138,10 +123,6 @@ final class EditorSessionTests: OrbeTestCase {
       attributes[.type] as? FileAttributeType, .typeSymbolicLink, "リンクは通常ファイルにならない")
   }
 
-  // MARK: - 仮の文書
-
-  /// 仮で新しく開くと、前の仮の文書を列から外し、新しい文書を先頭に入れる（通知は 1 本）。仮の文書が無くても先頭に入る。
-  /// 普通の文書は残る。
   func testAPreviewReplacesThePreviewAtTheFront() throws {
     let session = EditorSession(surfaces: EditorSurfaces(queriesRoot: nil), defaultScreen: .files)
     let a = try file("a.txt", "a")
@@ -165,7 +146,6 @@ final class EditorSessionTests: OrbeTestCase {
     XCTAssertEqual(session.documents.map(\.url.lastPathComponent), ["a.txt", "c.txt"], "仮が無くても先頭")
   }
 
-  /// 開いている文書を仮で開き直しても焦点が移るだけで、普通の文書は普通のまま。普通に開き直すと仮の文書は普通になる。
   func testReopeningKeepsPinnedDocumentsAndPinsAPreview() throws {
     let session = EditorSession(surfaces: EditorSurfaces(queriesRoot: nil), defaultScreen: .files)
     let pinned = try session.open(try file("a.txt", "a"), as: .pinned)
@@ -180,7 +160,6 @@ final class EditorSessionTests: OrbeTestCase {
     XCTAssertEqual(session.documents.count, 2)
   }
 
-  /// 仮の文書を固定する口は仮の文書だけに効き、仮でなければ通知もしない。
   func testPinOnlyPinsThePreview() throws {
     let session = EditorSession(surfaces: EditorSurfaces(queriesRoot: nil), defaultScreen: .files)
     let pinned = try session.open(try file("a.txt", "a"), as: .pinned)
@@ -192,8 +171,6 @@ final class EditorSessionTests: OrbeTestCase {
     XCTAssertEqual(session.documents.count, 3, "固定した文書は入れ替わらない")
   }
 
-  /// 仮の文書は未保存になった瞬間に普通になり（通知は 1 本）、保存して未保存でなくなっても仮に戻らない。未編集の仮の文書は
-  /// 保存しても仮のまま。
   func testAPreviewIsPinnedTheMomentItIsEdited() throws {
     let session = EditorSession(surfaces: EditorSurfaces(queriesRoot: nil), defaultScreen: .files)
     let saved = try session.open(try file("a.txt", "a"), as: .preview)
@@ -212,7 +189,6 @@ final class EditorSessionTests: OrbeTestCase {
     XCTAssertEqual(session.documents.count, 2, "編集した文書は入れ替わらない")
   }
 
-  /// 仮で開けないファイル（読めない・UTF-8 でない）は列も仮の文書も変えない。
   func testAPreviewThatCannotOpenKeepsThePreview() throws {
     let session = EditorSession(surfaces: EditorSurfaces(queriesRoot: nil), defaultScreen: .files)
     let preview = try session.open(try file("a.txt", "a"), as: .preview)

@@ -1,11 +1,7 @@
 import Foundation
 import OrbeSessionLog
 
-/// `session_log`（読み取り専用・main ホップ不要）。制御キュー上で params を検証し、ファイルの読取は
-/// background queue へ hop して応答だけを制御キューへ戻す——accept・配信・timeout を直列に捌く 1 本の
-/// キューを最大 5MB の復号で塞がない。窓（target）を要さないので、Orbe が起きていれば常に答える。
 extension ControlServer {
-  /// `session_log` の引数。型違い・ISO 不正・limit の値域外は -32602。
   struct SessionLogQueryParams {
     let since: Date?
     let until: Date?
@@ -56,7 +52,6 @@ extension ControlServer {
     }
   }
 
-  /// wire 形（ファイルの 1 行）と同じ辞書へ。`JSONEncoder` → `JSONSerialization` の往復で `ts` は文字列のまま。
   private static func jsonObjects(_ events: [SessionEvent]) throws -> [[String: Any]] {
     let data = try JSONEncoder().encode(events)
     return try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []

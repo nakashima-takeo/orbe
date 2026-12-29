@@ -2,26 +2,21 @@ import XCTest
 
 @testable import Orbe
 
-/// Branches の一覧の組み立て（`WorktreeBranchListBuilder`）。壊れると、一覧の並び（タブの居ない worktree →
-/// 未 checkout のブランチ → タブの居る worktree）が崩れるか、項目の ↵ が別の行き先を開くか、項目に別のブランチの
-/// 件数・PR・状態が載る。
 final class WorktreeBranchListBuilderTests: OrbeTestCase {
 
-  /// 本体は並びの外に置き、残りは段の順に、段の中はブランチの新しい順（detached は段の末尾）に並ぶ。実体の無い
-  /// worktree は項目にならず、そのブランチは未 checkout の段にも出ない。同名のローカルがあるリモートは出さない。
   func testItemsAreOrderedByTierWithMainApart() {
     let input = WorktreeBranchListBuilder.Input(
       worktrees: [
         worktree("/repo", "main", isMain: true),
         worktree("/wt/a", "feat/a"),
-        worktree("/wt/busy", "feat/busy"),
+        worktree("/wt/a/busy", "feat/busy"),
         worktree("/wt/detached", nil),
         worktree("/wt/e", "feat/e"),
         worktree("/wt/gone", "feat/gone", isPrunable: true),
       ],
       localBranches: ["feat/e", "feat/busy", "feat/c", "feat/a", "main", "feat/gone"].map(branch),
-      remoteBranches: ["origin/feat/c", "origin/feat/d"].map(branch),
-      tabs: [tab("/wt/busy/src")])
+      remoteBranches: ["feat/c", "feat/d"].map(originBranch),
+      tabs: [tab("/wt/a/busy/src")])
 
     let list = WorktreeBranchListBuilder.build(input)
 
@@ -33,13 +28,13 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
       list.items.map(\.destination),
       [
         .directory(path: "/wt/e"), .directory(path: "/wt/a"), .directory(path: "/wt/detached"),
-        .localBranch(name: "feat/c"), .remoteBranch(name: "origin/feat/d", existingWorktree: nil),
-        .directory(path: "/wt/busy"),
+        .localBranch(name: "feat/c"),
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "origin", branch: "feat/d"), existingWorktree: nil),
+        .directory(path: "/wt/a/busy"),
       ])
   }
 
-  /// 項目は自分の worktree・ブランチの事実を載せる: 着地した汚れの件数、fetch の着地後の upstream との差、
-  /// 種別（ローカル／リモート）つきの名前で重ねた PR、居るタブを 1 つに畳んだ状態、アクティブなタブが居るか。
   func testItemCarriesTheFactsOfItsOwnWorktreeAndBranch() throws {
     let counts = GitWorktreeStatusCounts(modified: 2, untracked: 1)
     var input = WorktreeBranchListBuilder.Input(
@@ -47,7 +42,7 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
       localBranches: [
         GitBranch(name: "feat/a", relativeDate: "1d", upstream: behindOrigin("feat/a", by: 3))
       ],
-      remoteBranches: ["origin/feat/d"].map(branch),
+      remoteBranches: ["feat/d"].map(originBranch),
       statuses: ["/wt/a": counts],
       tabs: [
         tab("/wt/a", state: "working"), tab("/wt/a/src", state: "waiting", isActive: true),
@@ -80,8 +75,6 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
     XCTAssertFalse(main.isCurrent)
   }
 
-  /// 同期ピルは origin を追跡するブランチにだけ立つ。fork の remote を追跡するブランチと、upstream が消えた
-  /// （`[gone]`）ブランチには、遅れていても立たない（↵ で最新化の確認画面にも入らない）。
   func testSyncIsOnlyForBranchesTrackingAnExistingOriginBranch() {
     let fork = GitUpstream(
       short: "fork/feat/f", ref: "refs/remotes/fork/feat/f", remote: "fork",
@@ -103,6 +96,72 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
     XCTAssertEqual(items.map(\.sync), [nil, nil])
   }
 
+  func testTabInCombiningSlashSubdirectoryMarksWorktreeOccupied() throws {
+    let input = WorktreeBranchListBuilder.Input(
+      worktrees: [
+        worktree("/repo", "main", isMain: true),
+        worktree("/g/orbe", "feat/a"),
+        worktree("/g/orbe\u{0600}", "feat/b"),
+      ],
+      localBranches: ["main", "feat/a", "feat/b"].map(branch),
+      tabs: [
+        tab("/g/orbe/\u{0301}wt/feat-x", state: "working"),
+        tab("/g/orbe\u{0600}/wt/feat-x", state: "waiting"),
+      ])
+
+    let items = WorktreeBranchListBuilder.build(input).items
+    let extendItem = try XCTUnwrap(items.first { $0.path == "/g/orbe" })
+    XCTAssertEqual(extendItem.tier, .occupied)
+    XCTAssertEqual(extendItem.agentStateKind, .working)
+
+    let prependItem = try XCTUnwrap(items.first { $0.path == "/g/orbe\u{0600}" })
+    XCTAssertEqual(prependItem.tier, .occupied)
+    XCTAssertEqual(prependItem.agentStateKind, .waiting)
+
+    let mismatched = WorktreeBranchListBuilder.build(
+      WorktreeBranchListBuilder.Input(
+        worktrees: [worktree("/repo", "main", isMain: true), worktree("/g/orbe", "feat/a")],
+        localBranches: ["main", "feat/a"].map(branch),
+        tabs: [tab("/g/orbe\u{0600}/wt/feat-x", state: "waiting")]))
+    XCTAssertEqual(mismatched.items.first { $0.path == "/g/orbe" }?.tier, .unoccupied)
+  }
+
+  func testSlashedRemoteBranchesDeduplicateAndAttachWorktreesByLocalBranchName() {
+    let input = WorktreeBranchListBuilder.Input(
+      worktrees: [
+        worktree("/repo", "main", isMain: true),
+        worktree("/wt/feat-e", "feat/e"),
+      ],
+      localBranches: ["main", "feat/c", "upstream/feat/d"].map(branch),
+      remoteBranches: [
+        GitRemoteBranch(remote: "team/upstream", branch: "feat/c", relativeDate: "1d"),
+        GitRemoteBranch(remote: "team/upstream", branch: "feat/d", relativeDate: "1d"),
+        GitRemoteBranch(remote: "team/upstream", branch: "release/HEAD", relativeDate: "1d"),
+        GitRemoteBranch(remote: "team/upstream", branch: "feat/e", relativeDate: "1d"),
+      ])
+
+    let items = WorktreeBranchListBuilder.build(input).items
+    let remoteItems = items.filter {
+      if case .remote = $0.key { true } else { false }
+    }
+
+    XCTAssertEqual(
+      remoteItems.map(\.name),
+      ["team/upstream/feat/d", "team/upstream/release/HEAD", "team/upstream/feat/e"])
+    XCTAssertEqual(
+      remoteItems.map(\.destination),
+      [
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "team/upstream", branch: "feat/d"), existingWorktree: nil),
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "team/upstream", branch: "release/HEAD"),
+          existingWorktree: nil),
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "team/upstream", branch: "feat/e"),
+          existingWorktree: "/wt/feat-e"),
+      ])
+  }
+
   private func worktree(
     _ path: String, _ branch: String?, isMain: Bool = false, isPrunable: Bool = false
   )
@@ -113,6 +172,10 @@ final class WorktreeBranchListBuilderTests: OrbeTestCase {
 
   private func branch(_ name: String) -> GitBranch {
     GitBranch(name: name, relativeDate: "1d", upstream: nil)
+  }
+
+  private func originBranch(_ name: String) -> GitRemoteBranch {
+    GitRemoteBranch(remote: "origin", branch: name, relativeDate: "1d")
   }
 
   private func behindOrigin(_ name: String, by behind: Int) -> GitUpstream {

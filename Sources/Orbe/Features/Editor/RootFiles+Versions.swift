@@ -1,40 +1,102 @@
 import Foundation
+import OrbeEditorCore
 
-/// 版の本文の語彙——関心の単位と版の状態、作業ツリーのサブモジュールが取り出しているコミット。
 extension RootFiles {
-  /// 関心の単位——根からの相対パスと版。
   struct Version: Hashable {
     let path: String
     let revision: Revision
   }
 
-  /// 追う版。関心に入るのは index と HEAD だけ——根のサービスは、この 2 つの版の OID を引いて本文を取り直す。
   enum Revision: Hashable {
     case index
     case head
   }
 
-  /// 版の本文の状態（OID ごとに決まる）。
   enum VersionState: Equatable {
-    /// 本文（作業ツリーに出したときの姿）。
     case text(String)
-    /// サブモジュール（gitlink が指すコミット）。本文は取らない。
+    case intentToAdd
     case submodule(String)
-    /// その版に無い（index に無い・競合中・初回コミット前の HEAD を含む。ファイルでもサブモジュールでもないものも）。
     case absent
-    /// UTF-8 として読めない。
     case notText
-    /// git から取れない（取り直しの上限に達した・まだ状態の無い版で OID の一覧か本文を取れなかった・「その版に無い」だった版で本文を取れなかった）。
     case failed
 
     var text: String? {
       if case .text(let text) = self { return text }
       return nil
     }
+
+    static func == (lhs: VersionState, rhs: VersionState) -> Bool {
+      switch (lhs, rhs) {
+      case (.text(let a), .text(let b)): a.utf8Equals(b)
+      case (.intentToAdd, .intentToAdd), (.absent, .absent), (.notText, .notText),
+        (.failed, .failed):
+        true
+      case (.submodule(let a), .submodule(let b)): a == b
+      default: false
+      }
+    }
   }
 
-  /// 作業ツリーのサブモジュール `path`（根からの相対パス）が取り出しているコミット（→ `GitRepo.submoduleHead`。管理外なら
-  /// nil）。
+  enum VersionSnapshot: Equatable {
+    case absent
+    case intentToAdd
+    case text(String, oid: String)
+    case unsupported
+
+    static func == (lhs: VersionSnapshot, rhs: VersionSnapshot) -> Bool {
+      switch (lhs, rhs) {
+      case (.absent, .absent), (.intentToAdd, .intentToAdd), (.unsupported, .unsupported): true
+      case (.text(let a, let aOid), .text(let b, let bOid)): aOid == bOid && a.utf8Equals(b)
+      default: false
+      }
+    }
+  }
+
+  enum Settled {
+    case text(String, oid: String)
+    case notText(oid: String)
+    case failed(oid: String?)
+    case intentToAdd
+    case submodule(String)
+    case absent
+
+    var blobOid: String? {
+      switch self {
+      case .text(_, let oid), .notText(let oid): oid
+      case .failed(let oid): oid
+      case .intentToAdd, .submodule, .absent: nil
+      }
+    }
+
+    var state: VersionState {
+      switch self {
+      case .text(let text, _): .text(text)
+      case .notText: .notText
+      case .failed: .failed
+      case .intentToAdd: .intentToAdd
+      case .submodule(let commit): .submodule(commit)
+      case .absent: .absent
+      }
+    }
+
+    var snapshot: VersionSnapshot {
+      switch self {
+      case .text(let text, let oid): .text(text, oid: oid)
+      case .intentToAdd: .intentToAdd
+      case .absent: .absent
+      case .notText, .failed, .submodule: .unsupported
+      }
+    }
+  }
+
+  func state(of version: Version) -> VersionState? {
+    versions[version]?.state
+  }
+
+  func versionSnapshot(of version: Version) -> VersionSnapshot? {
+    versions[version]?.snapshot
+  }
+
   func submoduleHead(of path: String, completion: @escaping (String?) -> Void) {
     guard let repo else { return completion(nil) }
     repo.submoduleHead(relativePath: path, completion: completion)

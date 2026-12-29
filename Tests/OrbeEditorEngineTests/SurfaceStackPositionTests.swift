@@ -4,23 +4,21 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の並びの位置——載っている面の位置と見えている範囲、面が頼む「見せる」、量で動かすキー、見えている先頭を保つずらし。
-/// 並びは、30 行の面（高さ 540）・高さ 50 の空き・40 行の面（上端 590、高さ 720）で、見えている高さは 200。
 @MainActor
 final class SurfaceStackPositionTests: EngineTestCase {
   private let line = 18.0
   private let topB = 590.0
 
-  private func makeStack() throws -> Stacked {
+  private func makeStack(wraps: Bool = true) throws -> Stacked {
     try makeStack(
       a: (0..<30).map { "let a\($0) = \($0)" }.joined(separator: "\n"),
-      b: (0..<40).map { "let b\($0) = \($0)" }.joined(separator: "\n"), height: 200)
+      b: (0..<40).map { "let b\($0) = \($0)" }.joined(separator: "\n"), height: 200, wraps: wraps)
   }
 
   private func place(_ stack: MetalSurfaceStack, y: Double) {
     stack.place.scroll.commit(
       ScrollBox.Commit(material: nil, remeasure: nil, limits: nil, position: SIMD2(0, y)))
-    for surface in stack.mounted { surface.refreshViewport() }
+    stack.place.scrollDidAdvance()
   }
 
   func testViewportIsTheIntersectionWithTheStack() throws {
@@ -44,8 +42,6 @@ final class SurfaceStackPositionTests: EngineTestCase {
     XCTAssertTrue(s.b.surface.viewport.lines.contains { $0.contains(20) })
   }
 
-  /// 見えている先頭より上の区画の高さが変わっても、見えている先頭の行は動かない——列を丸ごと置き直しても、その区画だけを
-  /// id で置き直しても（一覧を上へスクロールして、見積もりの空きが差分の中身に替わる）。
   func testHeightChangeAboveKeepsTheFirstVisibleLine() throws {
     for (name, update) in [("丸ごと", false), ("id で", true)] {
       let s = try makeStack()
@@ -77,7 +73,6 @@ final class SurfaceStackPositionTests: EngineTestCase {
         RowInsertion(line: 5, content: .lines([InsertedLine(style: 0), InsertedLine(style: 0)]))
       ]))
     let after = try s.stack.pixelShot()
-    // 右端のスクロールバーのつまみは、並びの全体が伸びた分だけ動くので比べない。
     let left = { (shot: PixelShot) -> [UInt8] in
       let rowBytes: Int = shot.width * 4
       let leftBytes: Int = shot.width * 2
@@ -87,6 +82,16 @@ final class SurfaceStackPositionTests: EngineTestCase {
       }
     }
     XCTAssertTrue(left(before) == left(after), "画面より上にあって見えていない面が 2 行伸びても、見えている描画は変わらない")
+  }
+
+  func testTextGrowingInAnUpperSurfaceMovesTheLowerSectionDown() throws {
+    let s = try makeStack(wraps: false)
+    try Data((0..<32).map { "let a\($0) = \($0)" }.joined(separator: "\n").utf8).write(
+      to: s.a.document.url)
+    s.a.document.reconcileWithDisk()
+    XCTAssertEqual(s.a.document.text.lineCount, 32, "前提: 本文が 2 行伸びる")
+    s.stack.flush()
+    XCTAssertEqual(try XCTUnwrap(s.stack.top(of: s.b.surface)), topB + 2 * line, accuracy: 0.001)
   }
 
   func testRowsChangeInTheAnchorSurfaceKeepItsFirstVisibleLine() throws {
@@ -115,8 +120,86 @@ final class SurfaceStackPositionTests: EngineTestCase {
     XCTAssertEqual(s.b.surface.scrollPosition.y, 0, accuracy: 0.001)
   }
 
-  /// 載っている面の本文が伸び、同じ出す前にその面の伸びた先の行へ置いても、位置はまだ出していない本文の高さで決まる範囲に
-  /// 収まる。
+  func testMovingASurfaceToAnotherSectionClearsBothAnchorsAndTheUncommittedShift() throws {
+    let s = try makeStack()
+    let (stack, surface) = (s.stack, s.a.surface)
+    let zone = BoxZone(height: 18)
+    surface.setRows(SurfaceRows(insertions: [RowInsertion(line: 8, content: .zone(zone))]))
+    surface.reveal(from: RowPosition(line: 10), to: RowPosition(line: 11), policy: .center)
+    stack.flush()
+    surface.reveal(from: RowPosition(line: 20), to: RowPosition(line: 21), policy: .center)
+    zone.height += 36
+    surface.redrawZone(zone)
+    XCTAssertEqual(stack.pendingRevealedShift, 36, accuracy: 0.001)
+    let destination = stack.shownPosition.y
+    stack.setSections(
+      [
+        StackSection(id: "a", body: .surface(s.b.surface)),
+        StackSection(id: "b", body: .surface(surface)),
+      ], layout: StackLayout())
+    XCTAssertEqual(stack.revealed?.anchor, .top)
+    XCTAssertEqual(stack.pendingRevealedShift, 0)
+    guard case .destination(let pending) = stack.pendingPosition else {
+      return XCTFail("区画の宛先が必要")
+    }
+    XCTAssertEqual(pending.anchor, .top)
+    stack.flush()
+    XCTAssertEqual(stack.position.y, destination, accuracy: 0.001)
+  }
+
+  func testOppositeResizesClampTheRevealedPositionAtBothEdgesBeforeAndAfterFlush() throws {
+    for end in [false, true] {
+      let opened = try openForStack(rows(40))
+      let surface = opened.surface
+      let above = BoxZone(height: 54)
+      let below = BoxZone(height: 54)
+      surface.setRows(
+        SurfaceRows(insertions: [
+          RowInsertion(line: 2, content: .zone(above)),
+          RowInsertion(line: 39, content: .zone(below)),
+        ]))
+      let stack = makeSurfaceStack()
+      stack.viewStateDidChange(
+        size: CGSize(width: 800, height: 360), scale: 2, space: FrameMaterial.defaultSpace,
+        visible: false)
+      stack.setSections(
+        [
+          StackSection(id: "file", body: .surface(surface)),
+          StackSection(id: "tail", body: .picture(BoxZone(height: 36))),
+        ], layout: StackLayout())
+      stack.scrollToDocumentEdge(end: end)
+      stack.flush()
+      let edge = stack.position.y
+      let row = end ? 36 : 7
+      surface.reveal(from: RowPosition(line: row), to: RowPosition(line: row + 1), policy: .minimal)
+      stack.flush()
+      XCTAssertEqual(stack.position.y, edge, accuracy: 0.001)
+      let dy = end ? 36.0 : -36.0
+      transactMetalTextSurfaces {
+        above.height += CGFloat(dy)
+        below.height -= CGFloat(dy)
+        surface.redrawZone(above)
+        surface.redrawZone(below)
+      }
+      XCTAssertEqual(stack.limits(), stack.committedLimits)
+      XCTAssertEqual(stack.pendingRevealedShift, dy, accuracy: 0.001)
+      XCTAssertEqual(stack.shownPosition.y, edge, accuracy: 0.001)
+      stack.flush()
+      XCTAssertEqual(stack.position.y, edge, accuracy: 0.001)
+      above.height += 36
+      surface.redrawZone(above)
+      XCTAssertEqual(stack.shownPosition.y, edge + 36, accuracy: 0.001)
+      stack.flush()
+      XCTAssertEqual(stack.position.y, edge + 36, accuracy: 0.001)
+      stack.adjustScroll(by: -18)
+      above.height += 36
+      surface.redrawZone(above)
+      XCTAssertEqual(stack.shownPosition.y, edge + 54, accuracy: 0.001)
+      stack.flush()
+      XCTAssertEqual(stack.position.y, edge + 54, accuracy: 0.001)
+    }
+  }
+
   func testPlacingBelowTheUnflushedTextOfAMountedSurfaceKeepsThePosition() throws {
     let s = try makeStack()
     try Data((0..<200).map { "let b\($0) = \($0)" }.joined(separator: "\n").utf8).write(
@@ -129,15 +212,12 @@ final class SurfaceStackPositionTests: EngineTestCase {
     XCTAssertEqual(s.b.surface.scrollPosition.y, 150 * line, accuracy: 0.001)
   }
 
-  /// 面を載せ直す取引の中で、面が縦を置く口と並びが横を置く口を呼ぶと、呼んだ順に依らず、どちらも残る（片方がもう片方を
-  /// 上書きしない）。
   func testVerticalFromTheSurfaceAndHorizontalFromTheStackSettleInEitherOrder() throws {
     let long = String(repeating: "x", count: 300)
     for surfaceFirst in [true, false] {
       let name = surfaceFirst ? "面が先" : "並びが先"
       let opened = try open(
         (0..<80).map { "let v\($0) = \(long)" }.joined(separator: "\n"), wraps: false)
-      // 横の範囲は描画スレッドが組んだ行で測るので、撮影でその場のコマを組ませる。
       let deadline = Date().addingTimeInterval(10)
       while opened.surface.scrollState().limits.maximum.x <= 400, Date() < deadline {
         _ = opened.surface.snapshot()
@@ -163,8 +243,6 @@ final class SurfaceStackPositionTests: EngineTestCase {
     }
   }
 
-  /// 行で頼んだ縦の位置は、確定のときの縦の並びで決まる——頼んだ後に、同じ取引の中で縦の並びを置き替えても、その行が
-  /// 上端に来る（畳んだ行の中の行を頼み、畳みの無い並びに置き替える）。
   func testARowPositionSettlesOnTheRowsAtTheEndOfTheTransaction() throws {
     let target = RowPosition(line: 45)
     let presentation = SurfacePresentation(showsMinimap: false)
@@ -179,8 +257,6 @@ final class SurfaceStackPositionTests: EngineTestCase {
     XCTAssertEqual(opened.surface.viewport.top, target, "頼んだ行が上端")
   }
 
-  /// 文書の形の並びで端を越えて引っ張っている間も、面の見えている範囲は端の位置で数える——上端を越えても見えている高さは
-  /// 減らず、最後の行の高さより大きく下端を越えても空にならない（並びの位置を範囲に収めてから面と交わらせる）。
   func testTheViewportCountsAtTheEdgeWhileADocumentIsPulledPastIt() throws {
     for (name, atEnd, pull) in [("上端", false, 2000.0), ("下端", true, -2000.0)] {
       let opened = try open(rows(50), size: CGSize(width: 400, height: 184))

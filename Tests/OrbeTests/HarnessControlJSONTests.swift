@@ -1,0 +1,112 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+final class HarnessControlJSONTests: OrbeTestCase {
+  typealias Fixture = ExtensionCatalogFixture
+
+  private var home: URL { TestScratch.caseDir.appendingPathComponent("home") }
+  private var repo: URL { TestScratch.caseDir.appendingPathComponent("repo") }
+  private let workspace = UUID()
+
+  private func inspection(
+    _ catalog: HarnessExtensionCatalog, plugins: HarnessPluginConfigState = .empty
+  ) -> HarnessControlInspection {
+    HarnessControlInspection(
+      workspaceId: workspace, workspaceName: "main", targetPath: repo.path,
+      userRoot: home.path,
+      config: HarnessConfigSnapshot(
+        isAvailable: true, unavailableReason: nil,
+        extensions: HarnessExtensionConfigState(plugins: plugins)),
+      catalog: catalog)
+  }
+
+  func testUnmatchedPluginOverridesAreOrphanedOnlyWhenEveryListIsComplete() throws {
+    try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+    try Fixture.skill(in: home.appendingPathComponent("plugins/kit"), "a")
+    let plugins = HarnessPluginConfigState(
+      globalDisabled: ["kit", "ghost"], workspaceOverrides: [workspace: ["phantom": true]])
+
+    let catalog = loadExtensionCatalog(
+      userRoot: home, repository: repo, policy: Fixture.policy(trusted: false, disabled: ["kit"]))
+    let json = HarnessControlJSON.pluginList(inspection(catalog, plugins: plugins))
+
+    let listed = json["plugins"] as? [[String: Any]] ?? []
+    XCTAssertEqual(listed.map { $0["name"] as? String }, ["kit"])
+    XCTAssertEqual(listed.first?["enabled"] as? Bool, false)
+    XCTAssertTrue(listed.first?["workspaceOverride"] is NSNull)
+    let unmatched = json["unmatchedOverrides"] as? [[String: Any]] ?? []
+    XCTAssertEqual(unmatched.map { $0["name"] as? String }, ["ghost", "phantom"])
+    XCTAssertEqual(unmatched.map { $0["catalogStatus"] as? String }, ["orphaned", "orphaned"])
+    XCTAssertEqual(unmatched.last?["workspaceOverride"] as? Bool, true)
+
+    let repositoryPlugins = repo.appendingPathComponent(".orbe/plugins")
+    try Fixture.write("x", to: repositoryPlugins)
+    let repositoryBroken = loadExtensionCatalog(
+      userRoot: home, repository: repo, policy: Fixture.policy(trusted: false, disabled: ["kit"]))
+    XCTAssertFalse(repositoryBroken.full.userPluginsListIncomplete, "前提: ユーザー層は読める")
+    XCTAssertTrue(
+      repositoryBroken.full.repositoryPluginsListIncomplete, "前提: 未信頼リポジトリの plugins が読めない")
+    let repositoryUnknown =
+      HarnessControlJSON.pluginList(inspection(repositoryBroken, plugins: plugins))[
+        "unmatchedOverrides"] as? [[String: Any]] ?? []
+    XCTAssertEqual(
+      repositoryUnknown.map { $0["catalogStatus"] as? String }, ["unknown", "unknown"])
+    try FileManager.default.removeItem(at: repositoryPlugins)
+
+    try FileManager.default.removeItem(at: home.appendingPathComponent("plugins"))
+    try Fixture.write("x", to: home.appendingPathComponent("plugins"))
+    let broken = loadExtensionCatalog(
+      userRoot: home, repository: repo, policy: Fixture.policy(trusted: false))
+    XCTAssertTrue(broken.full.userPluginsListIncomplete, "前提: plugins が読めない")
+    let unknown =
+      HarnessControlJSON.pluginList(inspection(broken, plugins: plugins))["unmatchedOverrides"]
+      as? [[String: Any]] ?? []
+    XCTAssertEqual(
+      unknown.map { $0["catalogStatus"] as? String }, ["unknown", "unknown", "unknown"])
+  }
+
+  func testStatusOmitsSecretValuesAndBodies() throws {
+    try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+    try Fixture.skill(in: home, "notes", body: "SKILL-BODY-TEXT")
+    try Fixture.roles(
+      in: home, #"{"writer": {"description": "w", "instructions": "ROLE-INSTRUCTIONS"}}"#)
+    try Fixture.mcp(
+      in: home,
+      #"""
+      {"mcpServers": {
+        "local": {"command": "node", "env": {"API_TOKEN": "ENV-SECRET-VALUE"}},
+        "remote": {"type": "http", "url": "https://example.com/mcp",
+                   "headers": {"Authorization": "HEADER-SECRET-VALUE"}}
+      }}
+      """#)
+
+    let catalog = loadExtensionCatalog(
+      userRoot: home, repository: repo, policy: Fixture.policy(trusted: false))
+    let json = HarnessControlJSON.status(inspection(catalog))
+
+    XCTAssertTrue(JSONSerialization.isValidJSONObject(json))
+    let text = try XCTUnwrap(
+      String(bytes: try JSONSerialization.data(withJSONObject: json), encoding: .utf8))
+    for secret in [
+      "ENV-SECRET-VALUE", "HEADER-SECRET-VALUE", "SKILL-BODY-TEXT", "ROLE-INSTRUCTIONS",
+    ] {
+      XCTAssertFalse(text.contains(secret), secret)
+    }
+    let user = (json["standalone"] as? [String: Any])?["user"] as? [String: Any] ?? [:]
+    let servers = Dictionary(
+      uniqueKeysWithValues: (user["mcpServers"] as? [[String: Any]] ?? []).map {
+        ($0["name"] as? String ?? "", $0["transport"] as? [String: Any] ?? [:])
+      })
+    XCTAssertEqual(servers["local"]?["envKeys"] as? [String], ["API_TOKEN"])
+    XCTAssertEqual(servers["remote"]?["headerNames"] as? [String], ["Authorization"])
+    XCTAssertEqual(
+      (user["roles"] as? [[String: Any]])?.first?["hasInstructions"] as? Bool, true)
+    let repository = json["repository"] as? [String: Any]
+    XCTAssertEqual(repository?["resolved"] as? Bool, true)
+    XCTAssertEqual(repository?["trusted"] as? Bool, false)
+    XCTAssertNil(repository?["trustedAt"], "信頼していなければキーごと省く")
+  }
+}

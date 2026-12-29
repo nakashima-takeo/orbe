@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// 縮みうる 1 行テキストの枠。末尾省略で読める形になる幅（先頭 1 文字＋…）があれば出し、無ければ
-/// まったく出さない——`Text` は「…」を付ける幅も無いと、先頭の文字を「…」なしで途中まで描いてしまう。
-/// 読める最小幅は、同じ描き方の見本（先頭 1 文字＋…）を見えない形で置いて測る。
-/// 前後の余白は出すときだけ幅に足し、出さないときは余白ごと幅 0 になる。
 struct TruncatingSlot<Content: View>: View {
   let text: String
   let leading: CGFloat
@@ -29,8 +25,6 @@ struct TruncatingSlot<Content: View>: View {
   }
 }
 
-/// 子 [本体, 見本]。余白を除いた幅が本体の全幅にも見本の幅にも満たなければ、余白ごと幅 0 で本体を
-/// 描かない。
 private struct TruncatingSlotLayout: Layout {
   let leading: CGFloat
   let trailing: CGFloat

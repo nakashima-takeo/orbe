@@ -1,18 +1,9 @@
 import Foundation
 
-// `orb wait` の実装と usage。tab ドメインの外にあるトップレベル動詞なので、tab の既定
-// （`ORBE_TAB`）は継がない——タブ内で走らせたベンチスクリプトが黙って自タブだけを見る形に
-// なると、同じコマンドが環境によって違う意味になる。自タブを待ちたければ `orb wait $ORBE_TAB`。
-
-// MARK: - usage
-
 let waitUsageLines = [
   "orb wait [<tab>] [--kind <kind>]... [--value <value>] [--after <seq>] [--timeout-ms <ms>] [--json]"
 ]
 
-/// help の `KINDS:` 行は control の `ControlEvent.kinds` と一致していなければならない
-/// （その照合はプロセス境界の `orb wait --help` テストが持つ）。未知 kind を弾くのは control 側で、
-/// CLI は語彙を複製しない——ここは人が読むための写し。
 let waitUsage = """
   orb wait — block until a state-change event arrives
 
@@ -33,11 +24,8 @@ let waitUsage = """
   To ask an agent something and wait for its answer, use `orb agent prompt`.
   """
 
-// MARK: - サブコマンド
-
 func runWait(_ rest: [String]) -> Never {
   var args = rest
-  // help は値の席を抜き取った後に見る（`--kind -h` の値を help と読んで exit 0 で素通りさせない）。
   let kinds = takeOptions(&args, "--kind", requires: "a <kind>")
   let value = takeOption(&args, "--value", requires: "a <value>")
   let after = takeIntOption(&args, "--after", requires: "a non-negative <seq>", atLeast: 0)

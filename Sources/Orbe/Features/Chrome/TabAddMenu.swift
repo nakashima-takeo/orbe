@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// タブ追加メニューを置く位置: 連内「＋」（選んでいるタブの連＝同じ worktree のタブの並びの右端の「＋」）の矩形と、タブ行の横スクロールの見える範囲。
-/// タブ行の中に重ねると行の高さで切られるので、2 つの矩形を preference でウィンドウのルート（`AppShell`）まで渡し、そこで重ねる。
 struct TabAddMenuAnchor: PreferenceKey {
   var plus: Anchor<CGRect>?
   var viewport: Anchor<CGRect>?
@@ -20,19 +18,14 @@ private struct TabAddMenuOpenKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-  /// タブ追加メニューが開いているか。`AppShell` が前面のオーバーレイから導出して注入し、連内「＋」の強調が読む。
   var tabAddMenuOpen: Bool {
     get { self[TabAddMenuOpenKey.self] }
     set { self[TabAddMenuOpenKey.self] = newValue }
   }
 }
 
-/// 開いているタブ追加メニューをウィンドウに重ねる層。左端を連内「＋」の左端に合わせ、タブ行の下端から少し下げて置き、
-/// ウィンドウの端を越えるなら内側へずらす。「＋」がタブ行の見える範囲から外れたら閉じる。メニューの外のクリックは閉じるだけで、
-/// クリックもスクロールも、メニューの下にあるタブ行や端末へは届かない。フォーカスを持ち、↑↓（端で反対側へ回る）・↵・esc を受ける。
 struct TabAddMenuLayer: View {
   let model: TabAddMenuModel
-  /// 見出しに出す連の名前。
   let heading: String
   let anchors: TabAddMenuAnchor
   @FocusState private var focused: Bool
@@ -81,14 +74,12 @@ struct TabAddMenuLayer: View {
     .onChange(of: model.focusToken, initial: true) { focused = true }
   }
 
-  /// 「＋」の矩形が見える範囲と重なっているか。どちらかが無ければ見えていない。
   private static func isVisible(_ plus: CGRect?, in viewport: CGRect?) -> Bool {
     guard let plus, let viewport else { return false }
     return plus.intersects(viewport)
   }
 }
 
-/// タブ追加メニューの寸法。
 private enum TabAddMenuMetrics {
   static let width: CGFloat = 196
   static let headingHeight: CGFloat = 20
@@ -99,7 +90,6 @@ private enum TabAddMenuMetrics {
   static let defaultDot: CGFloat = 4.5
 }
 
-/// タブ追加メニューの中身: 見出し「〈連の名前〉 に追加」、agent の行、区切り、shell の行、フッター。
 struct TabAddMenuCard: View {
   let model: TabAddMenuModel
   let heading: String
@@ -117,7 +107,7 @@ struct TabAddMenuCard: View {
           .padding(.horizontal, Theme.Space.step)
           .frame(height: TabAddMenuMetrics.headingHeight)
         ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
-          if row == .shell, i > 0 {
+          if row == .shell || row == .resumeSession, i > 0 {
             Rectangle()
               .fill(Color.theme.surface1)
               .frame(height: Theme.Stroke.hairline)
@@ -128,23 +118,26 @@ struct TabAddMenuCard: View {
         }
         footer
       }
-      // パネルの縁は内側に描かれるので、縁の内側から 4 空ける。
       .padding(Theme.Space.tick + Theme.Stroke.hairline)
       .frame(width: TabAddMenuMetrics.width, alignment: .leading)
     }
   }
 
   private func rowView(_ row: TabAddMenuModel.Row, at index: Int) -> some View {
+    let enabled = model.isEnabled(row)
     let selected = model.selected == index
     let isDefault: Bool
     let label: String
     switch row {
     case .agent(let agent):
       isDefault = model.isDefault(agent)
-      label = agent.command
+      label = agent.displayName(l10n: l10n)
     case .shell:
       isDefault = false
       label = "shell"
+    case .resumeSession:
+      isDefault = false
+      label = l10n.string(.tabAddMenuResumeSession)
     }
     return HStack(spacing: TabAddMenuMetrics.rowSpacing) {
       lead(row, isDefault: isDefault, selected: selected)
@@ -164,29 +157,35 @@ struct TabAddMenuCard: View {
       RoundedRectangle(cornerRadius: TabAddMenuMetrics.rowRadius)
         .fill(selected ? Color.theme.selectionFill : Color.clear)
     )
+    .opacity(enabled ? 1 : Theme.Opacity.disabled)
     .contentShape(Rectangle())
     .onTapGesture { model.activate(at: index) }
-    .onHover { if $0 { model.selected = index } }
+    .onHover { if $0 { model.select(at: index) } }
   }
 
-  /// 行の頭: 既定の agent は点、shell は端末の線画、ほかは空き。
   @ViewBuilder
   private func lead(_ row: TabAddMenuModel.Row, isDefault: Bool, selected: Bool) -> some View {
     ZStack {
-      if row == .shell {
+      switch row {
+      case .shell:
         MarkGlyph(
           kind: .terminal, width: TabAddMenuMetrics.leadSize,
           color: selected ? Color.theme.textSecondary : Color.theme.textMuted)
-      } else if isDefault {
-        Circle()
-          .fill(Color.theme.accentBright)
-          .frame(width: TabAddMenuMetrics.defaultDot, height: TabAddMenuMetrics.defaultDot)
+      case .resumeSession:
+        MarkGlyph(
+          kind: .history, width: TabAddMenuMetrics.leadSize,
+          color: selected ? Color.theme.textSecondary : Color.theme.textMuted)
+      case .agent:
+        if isDefault {
+          Circle()
+            .fill(Color.theme.accentBright)
+            .frame(width: TabAddMenuMetrics.defaultDot, height: TabAddMenuMetrics.defaultDot)
+        }
       }
     }
     .frame(width: TabAddMenuMetrics.leadSize, height: TabAddMenuMetrics.leadSize)
   }
 
-  /// 行の末尾に出すもの: 既定の agent と shell の行はその行のタブを開くキー、既定でない agent の行は選んでいる間だけ「既定に」のボタン。
   @ViewBuilder
   private func trail(_ row: TabAddMenuModel.Row, isDefault: Bool, selected: Bool) -> some View {
     switch row {
@@ -200,6 +199,8 @@ struct TabAddMenuCard: View {
       }
     case .shell:
       keyHint(.newTab)
+    case .resumeSession:
+      keyHint(.showClosedAgentsPalette)
     }
   }
 
@@ -233,7 +234,6 @@ struct TabAddMenuCard: View {
   }
 }
 
-/// 行の末尾の「既定に」。ホバー中は背景と文字を強調する。押しても行は開かない。
 private struct TabAddMenuSetDefaultButton: View {
   let title: String
   let action: () -> Void

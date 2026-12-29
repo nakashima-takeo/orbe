@@ -1,45 +1,33 @@
 import AppKit
 
-/// エージェント起動の一式（検出カタログ・起動パレット・デフォルト設定）を束ねる。
-/// WindowController からは「起動依頼をどう叶えるか」だけを受け取り、overlay の提示は注入された
-/// `AppShellModel` の overlay 状態を立て下げて行う（「何を起こすか」と「どう見せるか」を分ける）。
+private struct MaterializedPlugin {
+  let dir: URL
+  let name: String
+  let digest: String
+}
+
 final class AgentLauncher {
-  /// SwiftUI ルートの overlay 状態（提示先）。WindowController が注入する。
   weak var appModel: AppShellModel?
-  /// 現在言語ホルダー（起動パレット・オンボーディングの文言引き）。WindowController が所有ストアを注入する。
   var localization = LocalizationStore(language: .systemDefault)
-  /// 新タブでの起動依頼（エージェントと、引き継ぐ追加環境変数）。
-  var onLaunch: ((ResolvedAgent, [String: String]) -> Void)?
-  /// パレット/オンボーディングを閉じた通知（フォーカス返却用）。
+  var onLaunch: ((AgentLaunchOption, [String: String]) -> Void)?
   var onDismissPalette: (() -> Void)?
-  /// アクティブ WS で利用可能なエージェント（PATH 検出 ∪ カスタム起動コマンド）を返す provider。WindowController が注入。
-  /// 未注入時は生の PATH 検出結果（`.detected`）へフォールバックする。
-  var availableAgentsProvider: (() -> [ResolvedAgent])?
-  /// アクティブ WS の実効 default agent（生値・未設定/未検出もあり得る）を返す provider。WindowController が注入。
-  /// 実際に起動される default は resolvedDefaultCommand（利用可能エージェントへ解決）。
-  var configuredDefault: (() -> String?)?
-  /// 起動パレットの「デフォルトに設定」で実効の default agent を替える窓口。WindowController が注入（書き込み先の層は
-  /// WindowController の規則が決める）。
+  var effectiveSettings: () -> EffectiveSettings = { EffectiveSettings(SettingsLayer()) }
   var onSetDefault: ((String) -> Void)?
-  /// オンボーディングで選んだ default agent を global スコープへ書く窓口。WindowController が注入。
   var onSetGlobalDefault: ((String) -> Void)?
-  /// 各 CLI へプラグインを登録するか。登録は利用者の CLI の設定（登録先・コピー）を書き換えるので、隔離起動は登録せず、
-  /// 登録のためのオンボーディングも出さない。隔離起動のタブの agent は、常用の Orbe が登録したプラグインで動く。
+  var onDetect: (([String]) -> Void)?
   var registersPlugin = !StateDir.isIsolated
 
   private let catalog = AgentCatalog()
-  private var installProc: Process?  // 導入中の install.sh を寿命つなぎで保持
-  // 起動時に実体化できた安定パス（オンボーディングの導入もここを使う）。実体化に失敗すれば nil の
-  // ままなので、常に算出できる `AgentPluginInstaller.stablePluginDir`（置き場）とは別物。
-  private var materializedPluginDir: URL?
+  private var installProc: Process?
+  private var materializedPlugin: MaterializedPlugin?
+  private var attemptedPluginSyncCommands: Set<String> = []
 
   init() {
-    catalog.onChange = { [weak self] in self?.reloadPalette() }
+    catalog.onChange = { [weak self] in self?.reloadPalettes() }
     catalog.onResolved = { [weak self] in self?.handleResolved() }
-    catalog.refresh()  // アプリ起動時の 1 回
+    catalog.refresh()
   }
 
-  /// Cmd+Shift+C。デフォルトエージェントを起動（利用可能なエージェントがゼロならパレットの空状態を見せる）。
   func launchDefault() {
     guard let agent = resolvedDefault() else {
       showPalette()
@@ -48,8 +36,6 @@ final class AgentLauncher {
     launch(agent)
   }
 
-  /// Cmd+Shift+A。エージェント起動パレットを開く（既に開いていれば再フォーカス）。
-  /// 開くたびに裏で再検出し、届いたら表示へ反映する（refresh は in-flight ガード付き）。
   func showPalette() {
     catalog.refresh()
     guard let appModel else { return }
@@ -67,94 +53,143 @@ final class AgentLauncher {
       self?.reloadPalette()
     }
     p.onDismiss = { [weak self] in self?.dismissPalette() }
-    // 初回検出 in-flight 中なら検出中を見せる（onResolved で立て下げて差し替え）。
-    p.detecting = !catalog.hasResolved
     appModel.agentPalette = p
     appModel.overlay = .agentPalette
     reloadPalette()
     p.focus()
   }
 
-  /// PATH 上で検出済みの（インストール済み）agent コマンド一覧。設定パレットの `detectedAgents`
-  /// （実効カスタム起動コマンドとの和集合を作る入力）に使う。
+  var hasResolvedCatalog: Bool { catalog.hasResolved }
+
   var detectedCommands: [String] { catalog.agents.map(\.command) }
 
-  /// PATH 上で検出済みの agent（command＋解決済み絶対 path）一覧。
-  /// 検出未完了なら空配列。
   var detectedAgents: [AgentCLI] { catalog.agents }
 
-  /// アクティブ WS で起動可能なエージェント一覧（PATH 検出 ∪ 実効カスタム起動コマンド）。
-  var availableAgents: [ResolvedAgent] {
-    availableAgentsProvider?()
-      ?? catalog.agents.map { ResolvedAgent(command: $0.command, source: .detected(path: $0.path)) }
+  static func isInitialCLIDetectionPending(
+    hasResolvedCatalog: Bool,
+    hasCLI: Bool,
+    configuredDefault: String?
+  ) -> Bool {
+    !hasResolvedCatalog && !hasCLI && configuredDefault != AgentLaunchOption.harnessCommand
   }
 
-  /// エージェントタブへ引き継ぐ環境（検出に使ったのと同じ PATH）。launch と同じ解決を保証する。
+  static func resolveGUIState(
+    detected: [AgentCLI],
+    settings: EffectiveSettings,
+    hasResolvedCatalog: Bool
+  ) -> AgentLaunchResolution {
+    let options =
+      AgentCatalog.availableAgents(detected: detected, settings: settings)
+      .map(AgentLaunchOption.cli) + [.harness]
+    let configuredDefault = settings[SettingKeys.defaultAgent]
+    let isDetecting = isInitialCLIDetectionPending(
+      hasResolvedCatalog: hasResolvedCatalog,
+      hasCLI: options.contains(where: \.isCLI),
+      configuredDefault: configuredDefault
+    )
+    let defaultOption: AgentLaunchOption?
+    if isDetecting {
+      defaultOption = nil
+    } else if let command = resolveDefault(
+      configured: configuredDefault, available: options.map(\.command))
+    {
+      defaultOption = options.first { $0.command == command }
+    } else {
+      defaultOption = nil
+    }
+    return AgentLaunchResolution(
+      options: options,
+      defaultOption: defaultOption,
+      isDetecting: isDetecting
+    )
+  }
+
   var launchEnvironment: [String: String] { ["PATH": ShellPATH.shared.value()] }
 
-  /// デフォルト解決の規則（SSOT）: 設定値が利用可能集合に含まれるならそれ、無ければ利用可能順（claude>codex>agy）の先頭。
-  /// 実起動（launchDefault）・起動パレットの ●・設定パレットの ●/ハイライトが同じこの 1 規則を読む
-  /// （「現在のデフォルト」のキーを 1 つに保つ）。
   static func resolveDefault(configured: String?, available: [String]) -> String? {
     available.first(where: { $0 == configured }) ?? available.first
   }
 
-  /// 解決済みデフォルトの command。実際に起動される agent を指す公開窓口。
+  var guiState: AgentLaunchResolution {
+    Self.resolveGUIState(
+      detected: catalog.agents,
+      settings: effectiveSettings(),
+      hasResolvedCatalog: catalog.hasResolved
+    )
+  }
+
   var resolvedDefaultCommand: String? {
-    Self.resolveDefault(configured: configuredDefault?(), available: availableAgents.map(\.command))
+    guiState.defaultCommand
   }
 
-  /// 解決済みデフォルト（実際に Cmd+Shift+C で起動される agent）。
-  private func resolvedDefault() -> ResolvedAgent? {
-    let available = availableAgents
-    guard
-      let command = Self.resolveDefault(
-        configured: configuredDefault?(), available: available.map(\.command))
-    else { return nil }
-    return available.first { $0.command == command }
+  private func resolvedDefault() -> AgentLaunchOption? {
+    guiState.defaultOption
   }
 
-  /// 環境には解決済みの PATH を渡す（エージェントの子プロセスにも検出時と同じ解決を保証）。
-  private func launch(_ agent: ResolvedAgent) {
-    onLaunch?(agent, launchEnvironment)
+  private func launch(_ option: AgentLaunchOption) {
+    onLaunch?(option, launchEnvironment)
   }
 
-  /// 起動時のプラグイン同期。`.app` 同梱があれば毎回安定パスへ実体化し（claude はここをライブ参照
-  /// するので同梱の更新がそのまま届く。codex / agy は導入時にコピーを取るため、届くのは次に
-  /// 登録し直したときになる）、オンボーディングを出さない経路では、実体化した中身の指紋が最後に
-  /// 登録できた指紋と違うときだけ `install.sh` を無音で走らせる（codex / agy のコピーを今の中身へ
-  /// 置き換える）。登録しないインスタンス（隔離起動）は実体化もしない——実体化を読むのは登録だけで、隔離起動の
-  /// タブの agent は常用の Orbe が登録したプラグインで動く。同梱が無い（`swift run` 等）なら実体化が nil を返すので
-  /// そこで止まる。
   func syncAgentPluginOnLaunch() {
-    guard registersPlugin, let dir = AgentPluginInstaller.materializeStablePlugin() else { return }
-    materializedPluginDir = dir
-    // オンボーディングを出す経路では登録もオンボーディングが担う（install.sh の二重実行を防ぐ）。
-    let state = AppStatePersistence.load()
-    guard state?.agentPluginsInstalled == true,
-      let name = AgentPluginInstaller.pluginName(in: dir),
-      let digest = AgentPluginInstaller.digest(of: dir),
-      state?.registeredAgentPluginDigest != digest
+    guard registersPlugin, let dir = AgentPluginInstaller.materializeStablePlugin() else {
+      materializedPlugin = nil
+      attemptedPluginSyncCommands.removeAll()
+      return
+    }
+    attemptedPluginSyncCommands.removeAll()
+    guard let name = AgentPluginInstaller.pluginName(in: dir),
+      let digest = AgentPluginInstaller.digest(of: dir)
+    else {
+      materializedPlugin = nil
+      return
+    }
+    materializedPlugin = MaterializedPlugin(dir: dir, name: name, digest: digest)
+    if catalog.hasResolved {
+      syncRegisteredPluginsIfNeeded()
+    }
+  }
+
+  private func syncRegisteredPluginsIfNeeded() {
+    guard registersPlugin,
+      appModel?.onboarding == nil,
+      installProc == nil,
+      catalog.hasResolved,
+      let plugin = materializedPlugin
     else { return }
-    // 記録するのは「1 つ以上登録できて、1 つも失敗しなかった」ときだけ。指紋が一致する限り
-    // 二度と走らないので、1 件も登録できていない完了を記録すると恒久的に無効化される。
-    var registered = false
-    var failed = false
+    let state = AppStatePersistence.load()
+    guard state?.agentPluginsInstalled == true else { return }
+    let registered = state?.registeredAgentPluginDigests ?? [:]
+    let targets = catalog.agents.map(\.command).filter { cli in
+      registered[cli] != plugin.digest && !attemptedPluginSyncCommands.contains(cli)
+    }
+    guard !targets.isEmpty else { return }
+    attemptedPluginSyncCommands.formUnion(targets)
+    let targetSet = Set(targets)
+    let digest = plugin.digest
+    var succeeded: [String] = []
     installProc = AgentPluginInstaller.run(
-      pluginDir: dir, pluginName: name, shellPATH: ShellPATH.shared.value(),
+      pluginDir: plugin.dir, pluginName: plugin.name, commands: targets,
+      shellPATH: catalog.resolvedPATH,
       onEvent: { event in
-        if case .done(_, let ok) = event { if ok { registered = true } else { failed = true } }
+        if case .done(let cli, true) = event, targetSet.contains(cli) {
+          succeeded.append(cli)
+        }
       },
       onComplete: { [weak self] in
+        if !succeeded.isEmpty {
+          AppStatePersistence.update { state in
+            var digests = state.registeredAgentPluginDigests ?? [:]
+            for cli in succeeded {
+              digests[cli] = digest
+            }
+            state.registeredAgentPluginDigests = digests
+          }
+        }
         self?.installProc = nil
-        guard registered, !failed else { return }
-        AppStatePersistence.update { $0.registeredAgentPluginDigest = digest }
+        self?.syncRegisteredPluginsIfNeeded()
       })
   }
 
-  /// 初回起動オンボーディングを出す。検出 CLI を見せてデフォルトを選ばせ、エージェント
-  /// プラグインを per-CLI 進捗付きで導入する。登録しないインスタンス（隔離起動）・`.app` 同梱が無い
-  /// （`swift run` 等）・既に導入し切っている（フラグ）なら何もしない。
   func showOnboardingIfNeeded() {
     guard registersPlugin, let appModel,
       AppStatePersistence.load()?.agentPluginsInstalled != true,
@@ -170,29 +205,22 @@ final class AgentLauncher {
     m.focus()
   }
 
-  /// 「始める」押下。選択中のデフォルトを保存し、導入を per-CLI 進捗で走らせる。
-  /// 検出ゼロ（agent==nil）＝導入を 1 件も走らせていないので、導入済みフラグは立てずに閉じる
-  /// （次回起動で再検出・再提示＝CLI を入れてからのリトライ余地を残す）。
   private func beginOnboardingInstall() {
     guard let model = appModel?.onboarding else { return }
-    let agent =
-      catalog.agents.indices.contains(model.selected) ? catalog.agents[model.selected] : nil
-    guard let agent else {
+    let commands = model.agentCommands
+    let selectedCommand =
+      commands.indices.contains(model.selected) ? commands[model.selected] : nil
+    guard let selectedCommand, let plugin = materializedPlugin else {
       dismissOnboarding()
       return
     }
-    // 登録するのは ephemeral バンドルではなく起動時に実体化した安定パス。
-    guard let stableDir = materializedPluginDir,
-      let name = AgentPluginInstaller.pluginName(in: stableDir),
-      let digest = AgentPluginInstaller.digest(of: stableDir)
-    else {
-      dismissOnboarding()
-      return
-    }
-    onSetGlobalDefault?(agent.command)
+    onSetGlobalDefault?(selectedCommand)
     model.beginInstalling()
+    let shellPATH =
+      catalog.resolvedPATH.isEmpty ? ShellPATH.shared.value() : catalog.resolvedPATH
     installProc = AgentPluginInstaller.run(
-      pluginDir: stableDir, pluginName: name, shellPATH: ShellPATH.shared.value(),
+      pluginDir: plugin.dir, pluginName: plugin.name, commands: commands,
+      shellPATH: shellPATH,
       onEvent: { [weak self] event in
         switch event {
         case .start(let cli): self?.appModel?.onboarding?.setStatus(cli, .installing)
@@ -201,39 +229,40 @@ final class AgentLauncher {
         case .skip(let cli): self?.appModel?.onboarding?.setStatus(cli, .skipped)
         }
       },
-      onComplete: { [weak self] in self?.completeOnboarding(digest: digest) })
+      onComplete: { [weak self] in
+        self?.completeOnboarding(digest: plugin.digest)
+      })
   }
 
-  /// 導入完了。1 つ以上導入できて失敗 CLI が無ければ導入済みフラグと登録できた中身の指紋を書き
-  /// （再提示・再登録の防止）、進捗を見せてから閉じる。1 件も導入できなかった／失敗があれば
-  /// 書かず、次回起動で再表示＝自動リトライさせる（install.sh は冪等）。
   private func completeOnboarding(digest: String) {
+    installProc = nil
     if let model = appModel?.onboarding, model.hasInstalls, !model.hasFailures {
-      AppStatePersistence.update {
-        $0.agentPluginsInstalled = true
-        $0.registeredAgentPluginDigest = digest
+      AppStatePersistence.update { state in
+        state.agentPluginsInstalled = true
+        var digests = state.registeredAgentPluginDigests ?? [:]
+        for cli in model.agentCommands where model.statuses[cli] == .done {
+          digests[cli] = digest
+        }
+        state.registeredAgentPluginDigests = digests
       }
     }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.dismissOnboarding()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+      self?.dismissOnboarding()
     }
   }
 
   private func dismissOnboarding() {
-    installProc = nil
-    // 遅延 dismiss（completeOnboarding の 1 秒後）の間に別 overlay へ置換されていたら、
-    // 自分のモデルだけ片付けて表示・フォーカスは触らない（単一 overlay enum の越境クローズを防ぐ）。
     let owned = appModel?.overlay == .onboarding
     appModel?.onboarding = nil
-    guard owned else { return }
-    appModel?.overlay = .none
-    onDismissPalette?()
+    if owned {
+      appModel?.overlay = .none
+      onDismissPalette?()
+    }
+    syncRegisteredPluginsIfNeeded()
   }
 
-  /// 永続から復元した agent セッションを resume 起動の (command, env) に解決する（`firstInput` は会話の最初の入力）。
-  /// `customCommand` が指定されていれば PATH 未検出でも `.custom` で再開する。未指定ならタブへ渡すのと同じ
-  /// PATH で絶対パスへ解く。未対応 agent・解決不能なら nil（呼び出し側は素のシェルで復元）。
   func resumeSpawn(
-    for session: AgentSession, customCommand: String? = nil, firstInput: String? = nil
+    for session: AgentSession, customCommand: String? = nil
   ) -> (command: String, env: [String: String])? {
     let env = launchEnvironment
     guard let sessionId = session.sessionId else { return nil }
@@ -249,26 +278,31 @@ final class AgentLauncher {
     } else {
       return nil
     }
-    guard
-      let command = AgentCatalog.resumeCommand(agent, sessionId: sessionId, firstInput: firstInput)
-    else { return nil }
+    guard let command = AgentCatalog.resumeCommand(agent, sessionId: sessionId) else { return nil }
     return (command, env)
   }
 
-  /// 検出完了の単一窓口。提示中の onboarding／palette 双方の detecting を解いて結果へ差し替える。
   private func handleResolved() {
-    if let m = appModel?.onboarding {
+    if let m = appModel?.onboarding, m.phase == .select {
       m.setCommands(catalog.agents.map(\.command))
       m.detecting = false
     }
-    if let p = appModel?.agentPalette {
-      p.detecting = false
-      reloadPalette()
-    }
+    reloadPalettes()
+    onDetect?(detectedCommands)
+    syncRegisteredPluginsIfNeeded()
+  }
+
+  private func reloadPalettes() {
+    reloadPalette()
+    appModel?.settingsPalette?.updateDetectedAgents(
+      catalog.agents.map(\.command), hasResolved: catalog.hasResolved)
   }
 
   private func reloadPalette() {
-    appModel?.agentPalette?.setAgents(availableAgents, defaultCommand: resolvedDefaultCommand)
+    guard let palette = appModel?.agentPalette else { return }
+    let state = guiState
+    palette.setAgents(
+      state.options, defaultCommand: state.defaultCommand, isDetecting: state.isDetecting)
   }
 
   private func dismissPalette() {

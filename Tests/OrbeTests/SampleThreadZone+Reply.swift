@@ -2,8 +2,6 @@ import AppKit
 import OrbeEditorCore
 
 extension SampleThreadZone {
-  /// 返信の行——入力欄（枠 tint(accent, 0.55)・地 sunk(0.35)。行の数だけ高くなる）と、押せる「レビューに追加」
-  /// 「解決して返信」。高さを返す。
   func reply(_ frame: CGRect, top: CGFloat, into canvas: inout Canvas) -> CGFloat {
     let font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
     let plain = NSFont.systemFont(ofSize: 11.5)

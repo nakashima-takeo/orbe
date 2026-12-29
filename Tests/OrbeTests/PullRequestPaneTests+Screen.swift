@@ -4,44 +4,36 @@ import XCTest
 
 @testable import Orbe
 
-/// PR の画面——本体は、diff を開いていなければ今の PR の概要で、左の列は「概要」の行を選ぶ。ファイルの行を選べば diff に、
-/// 「概要」の行を選べば概要に替わる。worktree の今の PR が替われば、前の PR の diff は閉じて、次の PR の概要になる。上段の
-/// 現在地は、PR が分かるまでは根だけで、分かれば今の PR の番号と根。
-///
-/// 壊れると何が起きるか: PR の画面を出しても本体が空のまま・先頭のファイルの差分が勝手に開く。ブランチの PR が替わった後も前の
-/// PR の diff が本体に残り、もう今の PR でない diff を見て確かめた気になる。上段の現在地が前の PR の番号のまま残る。
 extension PullRequestPaneTests {
-  /// 上のバーで PR を出すと、本体は概要で、左の列は「概要」の行を選ぶ（先頭のファイルの diff は開かない）。ファイルの行で
-  /// diff へ行き、「概要」の行で概要へ戻る。worktree の今の PR が替わると、前の PR の diff は本体から消え、次の PR の概要が
-  /// 出る。
   func testThePullRequestScreenShowsTheOverviewOfTheCurrentPullRequest() throws {
     let hosted = host(try registeredRoot())
     shownWithRows(hosted)
     let panel = hosted.pane.pullRequest
-    guard case .overview = hosted.pane.body else { return XCTFail("本体は概要") }
+    let first = try XCTUnwrap(panel.state)
+    XCTAssertEqual(hosted.pane.shownDiffList, .pullRequestOverview(first), "本体は概要の一覧")
+    XCTAssertNil(hosted.pane.diff, "個別の差分は開かない")
     XCTAssertEqual(panel.selection, .overview)
-    XCTAssertFalse(hosted.pane.overviewHost.isHidden)
+    XCTAssertTrue(hosted.pane.pullRequestNoticeHost.isHidden)
 
     openDiff("b.swift", hosted)
-    XCTAssertTrue(hosted.pane.overviewHost.isHidden, "差分の間は概要を隠す")
+    XCTAssertNil(hosted.pane.shownDiffList, "個別の間は一覧でない")
+    XCTAssertTrue(hosted.pane.pullRequestNoticeHost.isHidden)
     panel.select(.overview)
     panel.openSelection(.browse)
-    guard case .overview = hosted.pane.body else { return XCTFail("「概要」の行で概要へ戻る") }
+    XCTAssertEqual(
+      hosted.pane.shownDiffList, .pullRequestOverview(first), "「概要」の行で概要の一覧へ戻る")
 
     openDiff("b.swift", hosted)
-    let previous = try XCTUnwrap(panel.state)
     gitHub.number = 10
     panel.refresh()
     pumpMain(
       until: {
-        guard case .overview = hosted.pane.body else { return false }
-        return panel.state.map { $0 !== previous } ?? false
-      }, "次の PR の概要に替わる")
+        guard let next = panel.state, next !== first else { return false }
+        return hosted.pane.shownDiffList == .pullRequestOverview(next)
+      }, "次の PR の概要の一覧に替わる")
     XCTAssertNil(hosted.pane.diff)
   }
 
-  /// PR の画面の上段の現在地は、PR が分かるまでは根だけで、分かれば今の PR の番号と根。今の PR が替われば、連が上位へ描き直しを
-  /// 求め、番号が替わる。
   func testTheLocationOnThePullRequestScreenIsTheCurrentPullRequestAndTheRoot() throws {
     let root = try registeredRoot()
     let hosted = host(root)
@@ -61,7 +53,50 @@ extension PullRequestPaneTests {
     XCTAssertGreaterThan(redraws, 0, "上位へ描き直しを求める")
   }
 
-  /// 左の列のファイルの行 `path` を選んで、その PR の diff を本体に出す（行の押下と同じ口）。
+  func testSwitchingToNoPullRequestOrFailureClosesHeldListAndSingleAndShowsNotice() throws {
+    let hosted = host(try registeredRoot())
+    shownWithRows(hosted)
+    let panel = hosted.pane.pullRequest
+    let first = try XCTUnwrap(panel.state)
+    openDiff("b.swift", hosted)
+    let session = hosted.tab.group.editor
+    XCTAssertNotNil(session.heldDiffList(on: .pullRequest), "前提: 概要の一覧を保持している")
+    XCTAssertNotNil(hosted.pane.diff, "前提: 個別の差分を開いている")
+
+    gitHub.holdsLookups = true
+    gitHub.open = false
+    panel.refresh()
+    XCTAssertEqual(hosted.pane.diff?.id.path, "b.swift", "答えが出るまでは前の PR の表示を残す")
+    XCTAssertNotNil(session.heldDiffList(on: .pullRequest))
+
+    gitHub.holdsLookups = false
+    gitHub.release()
+    pumpMain(
+      until: { hosted.pane.diff == nil && session.heldDiffList(on: .pullRequest) == nil },
+      "PR なしが確定したら保持一覧と個別の両方を手放す")
+    XCTAssertFalse(hosted.pane.pullRequestNoticeHost.isHidden, "PR なしの案内が出る")
+
+    gitHub.open = true
+    gitHub.files = []
+    gitHub.number = 11
+    panel.refresh()
+    pumpMain(
+      until: {
+        guard let next = panel.state, next !== first else { return false }
+        return hosted.pane.shownDiffList == .pullRequestOverview(next)
+          && hosted.pane.diffList?.files.isEmpty == true
+      }, "前提: 変更ファイル 0 件の PR で概要の一覧が出る")
+
+    gitHub.number = 12
+    gitHub.contentFails = true
+    panel.refresh()
+    pumpMain(
+      until: {
+        session.heldDiffList(on: .pullRequest) == nil && !hosted.pane.pullRequestNoticeHost.isHidden
+      },
+      "変更ファイル 0 件の PR から読み込み失敗の PR へ替わると一覧を手放して案内を出す")
+  }
+
   func openDiff(_ path: String, _ hosted: Hosted) {
     hosted.pane.pullRequest.select(.file(path))
     hosted.pane.pullRequest.openSelection(.browse)

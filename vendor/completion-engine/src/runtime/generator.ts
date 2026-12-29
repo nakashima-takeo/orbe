@@ -19,12 +19,17 @@ const getGeneratorContext = (cwd: string): Fig.GeneratorContext => {
   };
 };
 
-export const runGenerator = async (generator: Fig.Generator, tokens: string[], cwd: string, signal?: AbortSignal): Promise<Fig.Suggestion[]> => {
+export type GeneratedSuggestion = Fig.Suggestion & { fromExec?: boolean };
+
+const markFromExec = (items: (Fig.Suggestion | null | undefined)[]): GeneratedSuggestion[] =>
+  items.filter((s): s is Fig.Suggestion => s != null).map((s) => ({ ...s, fromExec: true }));
+
+export const runGenerator = async (generator: Fig.Generator, tokens: string[], cwd: string, signal?: AbortSignal): Promise<GeneratedSuggestion[]> => {
   signal?.throwIfAborted();
   const { script, postProcess, scriptTimeout, splitOn, custom, template, filterTemplateSuggestions } = generator;
 
   const executeShellCommand = buildExecuteShellCommand(scriptTimeout ?? 5000, signal);
-  const suggestions = [];
+  const suggestions: GeneratedSuggestion[] = [];
   try {
     if (script) {
       const shellInput = typeof script === "function" ? script(tokens) : script;
@@ -34,14 +39,20 @@ export const runGenerator = async (generator: Fig.Generator, tokens: string[], c
 
       const scriptStdout = scriptOutput.stdout.trim();
       if (postProcess) {
-        suggestions.push(...postProcess(scriptStdout, tokens));
+        suggestions.push(...markFromExec(postProcess(scriptStdout, tokens)));
       } else if (splitOn) {
-        suggestions.push(...scriptStdout.split(splitOn).map((s) => ({ name: s })));
+        suggestions.push(...markFromExec(scriptStdout.split(splitOn).map((s) => ({ name: s }))));
       }
     }
 
     if (custom) {
-      suggestions.push(...(await custom(tokens, executeShellCommand, getGeneratorContext(cwd))));
+      let usedExec = false;
+      const trackedExecuteShellCommand: typeof executeShellCommand = (input) => {
+        usedExec = true;
+        return executeShellCommand(input);
+      };
+      const customSuggestions = await custom(tokens, trackedExecuteShellCommand, getGeneratorContext(cwd));
+      suggestions.push(...(usedExec ? markFromExec(customSuggestions) : customSuggestions));
     }
 
     if (template != null) {

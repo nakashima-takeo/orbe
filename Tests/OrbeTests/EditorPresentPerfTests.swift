@@ -6,13 +6,6 @@ import os
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// 画面に出す計測（関門にはしない）。`ORBE_EDITOR_PRESENT=1` のときだけ走り、`scripts/perf-editor-present.sh` が
-/// xctrace（Animation Hitches）の下で起こす。窓は画面に出すがアプリは activate しない。
-///
-/// 1MB の文書に合成した指の出来事を実機の刻み（約 5.7ms）で流す。待つ間はアプリの出来事を配る（→ `runShownWindow`。
-/// 配らないと窓が見えている知らせが届かず、面は描かない）。出来事→present と落ちたコマは面の記録係が OS のログ
-/// （カテゴリ `editor-frames`）へジェスチャーごとに出す。合成の出来事を流している区間を os_signpost の interval
-/// `scrolling` で trace に記録し、スクリプトはその区間の hitches だけを区間の長さで割る。
 @MainActor
 final class EditorPresentPerfTests: OrbeTestCase {
   private static let signposter = OSSignposter(
@@ -25,7 +18,6 @@ final class EditorPresentPerfTests: OrbeTestCase {
     try XCTSkipUnless(
       ProcessInfo.processInfo.environment["ORBE_EDITOR_PRESENT"] == "1",
       "ORBE_EDITOR_PRESENT=1 で走る")
-    // 窓を画面に出せる形にする（Dock に出ず、activate もしない）。
     NSApplication.shared.setActivationPolicy(.accessory)
   }
 
@@ -40,7 +32,6 @@ final class EditorPresentPerfTests: OrbeTestCase {
     }
   }
 
-  /// 1200×800 の窓を画面に出し（activate しない）、1MB の Swift の文書を開く。
   private func show() throws -> (NSWindow, EditorDocument) {
     let host = try editorWindow()
     host.window.orderFrontRegardless()
@@ -54,7 +45,6 @@ final class EditorPresentPerfTests: OrbeTestCase {
     return (host.window, document)
   }
 
-  /// 指を一定の速さ（pt/秒、下へ）で動かし続ける。
   private func drag(_ view: NSView, seconds: Double, speed: Double) {
     let step = 0.0057
     var events = [Planned(at: 0, phase: 1, dy: 0)]
@@ -65,7 +55,6 @@ final class EditorPresentPerfTests: OrbeTestCase {
     feed(view, events)
   }
 
-  /// はじく: 80ms で速さを上げて離し、OS の momentum の出来事（1 回ごとに 0.95 倍で落ちる列）が続く。
   private func flick(_ view: NSView, peak: Double) {
     let step = 0.0057
     var events = [Planned(at: 0, phase: 1, dy: 0)]
@@ -87,7 +76,6 @@ final class EditorPresentPerfTests: OrbeTestCase {
     feed(view, events)
   }
 
-  /// 合成するスクロールの出来事（`phase`・`momentum` は CGEvent の段の値）。
   private struct Planned {
     var at: Double
     var phase: Int64 = 0
@@ -95,7 +83,6 @@ final class EditorPresentPerfTests: OrbeTestCase {
     var dy: Double
   }
 
-  /// 出来事を別のスレッドから実時間で main の面の入口へ流す。時刻は流した時刻。流している間をスクロールの区間とする。
   private func feed(_ view: NSView, _ events: [Planned]) {
     let scrolling = Self.signposter.beginInterval("scrolling")
     defer { Self.signposter.endInterval("scrolling", scrolling) }

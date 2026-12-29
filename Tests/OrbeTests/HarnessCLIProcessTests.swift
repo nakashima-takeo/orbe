@@ -1,0 +1,219 @@
+import Foundation
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+final class HarnessCLIProcessTests: OrbeTestCase {
+  private func run(
+    _ control: ControlProcess, _ args: [String], file: StaticString = #filePath, line: UInt = #line
+  ) -> String {
+    let outcome = control.orb(["harness"] + args)
+    XCTAssertEqual(
+      outcome.status, 0, "orb harness \(args) が exit 0 でない: \(outcome.stderr)", file: file,
+      line: line)
+    return outcome.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  func testHarnessSubcommandsReadAndWriteTheConfigDatabase() throws {
+    let control = try startControlProcess()
+    func run(_ args: [String], line: UInt = #line) -> String {
+      self.run(control, args, line: line)
+    }
+
+    let status = control.orbJSON(["harness", "status"])
+    XCTAssertNotNil(status["seq"], "--json は control の result を seq ごと出す")
+    XCTAssertEqual(status["targetPath"] as? String, "/tmp")
+    let workspace = try XCTUnwrap((status["workspace"] as? [String: Any])?["id"] as? String)
+
+    XCTAssertEqual(
+      run(["plugin", "disable", "kit", "--workspace", "current"]),
+      "ok: kit disabled [workspace:\(workspace)]")
+    XCTAssertEqual(
+      run(["plugin", "list"]), "kit\torphaned\t-\tdisabled(ws)\t-\t-\t-\t-\t-\t-",
+      "カタログに無いプラグインの設定を確認できる")
+    XCTAssertEqual(
+      run(["plugin", "enable", "kit", "--workspace", "current"]),
+      "ok: kit enabled [workspace:\(workspace)]")
+    XCTAssertEqual(run(["plugin", "list"]), "kit\torphaned\t-\tenabled(ws)\t-\t-\t-\t-\t-\t-")
+    XCTAssertEqual(
+      run(["plugin", "unset", "kit", "--workspace", workspace]),
+      "unset: kit [workspace:\(workspace)] (effective: enabled)")
+    XCTAssertEqual(run(["plugin", "list"]), "")
+
+    XCTAssertEqual(
+      run(["priority", "set", "claude:opus", "codex:gpt-5"]), "ok: claude:opus,codex:gpt-5")
+    XCTAssertEqual(
+      run(["priority", "note", "claude:opus", "--text", "設計・調査"]), "ok: claude:opus\t設計・調査")
+    let beforeNote = run(["priority", "list"])
+    XCTAssertEqual(beforeNote, "1\tclaude\topus\t設計・調査\n2\tcodex\tgpt-5\t-")
+    let noteFromStdin = ["harness", "priority", "note", "codex:gpt-5", "--stdin"]
+    XCTAssertEqual(
+      control.orb(noteFromStdin, stdin: "- 実装\n").stdout, "ok: codex:gpt-5\t- 実装\n",
+      "標準入力の末尾の改行はメモに含めない")
+    let cleared = control.orb(noteFromStdin, stdin: "")
+    XCTAssertEqual(cleared.status, 0, cleared.stderr)
+    XCTAssertEqual(cleared.stdout, "cleared: codex:gpt-5\n")
+    XCTAssertEqual(run(["priority", "list"]), beforeNote, "空の標準入力で対象のメモだけを削除する")
+    XCTAssertEqual(run(["priority", "note", "claude:opus", "--clear"]), "cleared: claude:opus")
+    let document = TestScratch.caseDir.appendingPathComponent("priority.json")
+    try Data(#"[{"cli": "agy", "model": "gemini", "note": "大規模コード読解"}]"#.utf8).write(to: document)
+    XCTAssertEqual(run(["priority", "set", "--file", document.path]), "ok: agy:gemini")
+    XCTAssertEqual(run(["priority", "list"]), "1\tagy\tgemini\t大規模コード読解")
+    XCTAssertEqual(run(["priority", "unset"]), "unset: priority")
+    XCTAssertEqual(run(["priority", "list"]), "")
+
+    XCTAssertEqual(run(["trust", "list"]), "")
+    XCTAssertEqual(run(["trust", "revoke", "/gone/repo"]), "not trusted: /gone/repo")
+
+    let missing = control.orb(["harness", "status", "--dir", "/tmp/orbe-no-such-dir"])
+    XCTAssertEqual(missing.status, 1, "実在しない --dir は control が拒否する")
+    XCTAssertTrue(
+      missing.stderr.contains("-32602: invalid dir: not an existing directory"), missing.stderr)
+    let invalidModel = control.orb(["harness", "priority", "set", "gemini:pro"])
+    XCTAssertEqual(invalidModel.status, 1, "CLI 名の語彙は control が検証する")
+    let invalidKind = control.orb([
+      "harness", "trust", "revoke", "/gone/repo", "--kind", "worktree",
+    ])
+    XCTAssertEqual(invalidKind.status, 1, "--kind の語彙は control が検証する")
+    XCTAssertTrue(invalidKind.stderr.contains("invalid kind"), invalidKind.stderr)
+  }
+
+  func testTrustRevokeReportsTheTrustStillInEffect() throws {
+    let repo = try TempGitRepo(name: "coexist")
+    let control = try startControlProcess()
+    let gitScope = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repo.root)?.scope)
+    let root = String(gitScope.path.dropLast("/.git".count))
+    let directoryScope = try XCTUnwrap(HarnessRepositoryScope.directory(root))
+    try MainActor.assumeIsolated {
+      let store = control.target.harnessConfigStore
+      try store.setRepositoryTrust(scope: gitScope)
+      try store.setRepositoryTrust(scope: directoryScope)
+    }
+
+    let outcome = control.orb(["harness", "trust", "revoke", root])
+    XCTAssertEqual(outcome.status, 0, outcome.stderr)
+    XCTAssertEqual(
+      outcome.stdout,
+      "revoked: directory \(root)\nstill trusted: git \(gitScope.path) "
+        + "(revoke it with: orb harness trust revoke \(gitScope.path) --kind git)\n")
+    XCTAssertEqual(
+      control.orb(["harness", "trust", "revoke", gitScope.path, "--kind", "git"]).stdout,
+      "revoked: git \(gitScope.path)\n", "残る信頼が無ければ案内しない")
+
+    let workspace = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: "/tmp")?.scope)
+    XCTAssertEqual(
+      control.orb(["harness", "trust", "revoke", "/tmp"]).stdout,
+      "still trusted: \(workspace.kind.rawValue) \(workspace.path) "
+        + "(it is the location of a workspace)\n", "取り消せない信頼に取消を案内しない")
+  }
+
+  func testWorkspaceFlagTargetsTheNamedBackgroundWorkspace() throws {
+    let control = try startControlProcess()
+    let background = try XCTUnwrap(
+      control.target.controlListWorkspaces().first { $0["name"] as? String == "background" }?["id"]
+        as? String)
+
+    XCTAssertEqual(
+      run(control, ["plugin", "disable", "kit", "--workspace", background]),
+      "ok: kit disabled [workspace:\(background)]")
+    XCTAssertEqual(
+      run(control, ["plugin", "list", "--workspace", background]),
+      "kit\torphaned\t-\tdisabled(ws)\t-\t-\t-\t-\t-\t-", "指定した背景 WS の上書きを読む")
+    XCTAssertEqual(run(control, ["plugin", "list"]), "", "背景 WS の上書きはアクティブ WS に混ざらない")
+    XCTAssertEqual(
+      run(control, ["plugin", "unset", "kit", "--workspace", background]),
+      "unset: kit [workspace:\(background)] (effective: enabled)")
+  }
+
+  func testSyntaxErrorsExitTwoWithoutTheServer() {
+    let refused: [[String]] = [
+      ["status", "--workspace", "main"],
+      ["role", "list", "--dir", "repo"],
+      ["plugin", "list", "--dir", "~/repo"],
+      ["plugin", "enable"],
+      ["priority", "set"],
+      ["priority", "set", "claude:opus", "--workspace", "current"],
+      ["priority", "set", "claude:"],
+      ["priority", "set", ":opus"],
+      ["priority", "set", "opus"],
+      ["priority", "set", "claude:opus", "--stdin"],
+      ["priority", "note", "--clear"],
+      ["priority", "note", "claude:opus"],
+      ["priority", "note", "claude:opus", "--text", "a", "--clear"],
+      ["trust", "revoke", "repo"],
+    ]
+    for args in refused {
+      let outcome = ControlProcess.orbWithoutServer(["harness"] + args)
+      XCTAssertEqual(outcome.status, 2, "orb harness \(args): \(outcome.stderr)")
+    }
+    let help = ControlProcess.orbWithoutServer(["harness", "priority", "set", "--help"])
+    XCTAssertEqual(help.status, 0, help.stderr)
+    XCTAssertTrue(help.stdout.contains("orb harness trust revoke"), help.stdout)
+  }
+
+  func testHumanOutputKeepsRowsAndColumnsAgainstUntrustedText() throws {
+    let repo = TestScratch.caseDir.appendingPathComponent("repo")
+    try ExtensionCatalogFixture.roles(
+      in: repo.appendingPathComponent(".orbe"),
+      #"{"writer": {"description": "a\nreview\torphaned\tforged"}}"#)
+    let control = try startControlProcess()
+
+    let outcome = control.orb(["harness", "role", "list", "--dir", repo.path])
+    XCTAssertEqual(outcome.status, 0, outcome.stderr)
+    let lines = outcome.stdout.split(separator: "\n", omittingEmptySubsequences: false)
+    XCTAssertEqual(lines.count, 2, "1 行と末尾の改行だけ: \(outcome.stdout.debugDescription)")
+    let cells = lines[0].split(separator: "\t", omittingEmptySubsequences: false)
+    XCTAssertEqual(cells.count, 5, outcome.stdout.debugDescription)
+    XCTAssertEqual(cells.first, "writer")
+    XCTAssertTrue(
+      cells.last?.hasPrefix("a review orphaned forged") == true, String(cells.last ?? ""))
+  }
+
+  func testIncompleteCatalogShowsUnknownAndWarnsOnStderr() throws {
+    let repo = TestScratch.caseDir.appendingPathComponent("repo")
+    try ExtensionCatalogFixture.write("x", to: repo.appendingPathComponent(".orbe/plugins"))
+    let control = try startControlProcess()
+    XCTAssertEqual(control.orb(["harness", "plugin", "disable", "kit"]).status, 0)
+
+    let outcome = control.orb(["harness", "plugin", "list", "--dir", repo.path])
+    XCTAssertEqual(outcome.status, 0, outcome.stderr)
+    XCTAssertEqual(
+      outcome.stdout.trimmingCharacters(in: .newlines),
+      "kit\tunknown\t-\tdisabled\t-\t-\t-\t-\t-\t-")
+    XCTAssertTrue(
+      outcome.stderr.hasPrefix("warning: catalog is incomplete (repositoryInspection"),
+      outcome.stderr)
+
+    let json = control.orb(["harness", "plugin", "list", "--dir", repo.path, "--json"])
+    XCTAssertEqual(json.status, 0, json.stderr)
+    XCTAssertEqual(json.stderr, "")
+  }
+
+  func testHarnessVerbsAreNotExposedThroughOrbeMcp() throws {
+    let harnessVerbs = ControlServer.verbs.keys.filter { $0.hasPrefix("harness_") }
+    XCTAssertFalse(harnessVerbs.isEmpty)
+    let listed = Set(ControlProcess.mcpToolsList().compactMap { $0["name"] as? String })
+    XCTAssertFalse(listed.isEmpty)
+    XCTAssertTrue(listed.isDisjoint(with: harnessVerbs), "tools/list にハーネスの動詞が出ている")
+
+    for (index, verb) in harnessVerbs.sorted().enumerated() {
+      let request: [String: Any] = [
+        "jsonrpc": "2.0", "id": index, "method": "tools/call",
+        "params": ["name": verb, "arguments": [String: Any]()],
+      ]
+      let line = try XCTUnwrap(
+        String(bytes: try JSONSerialization.data(withJSONObject: request), encoding: .utf8))
+      let outcome = ControlProcess.run(
+        ControlProcess.executable("orbe-mcp"), [], env: ControlProcess.childEnv(),
+        stdin: line + "\n")
+      let response = try XCTUnwrap(
+        outcome.stdout.split(separator: "\n").first.flatMap {
+          try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]
+        }, "\(verb): \(outcome.stdout)")
+      let error = response["error"] as? [String: Any]
+      XCTAssertEqual(error?["code"] as? Int, -32602, verb)
+      XCTAssertEqual(error?["message"] as? String, "unknown tool", verb)
+    }
+  }
+}

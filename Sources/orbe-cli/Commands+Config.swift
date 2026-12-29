@@ -1,25 +1,17 @@
 import Foundation
 
-// `orb config <サブコマンド>` の実装と usage。`runConfig` が argv[2] を手書きでディスパッチし、
-// 各サブコマンドは -> Never で終端して exit で終了コードを返す。
-
-// MARK: - usage
-
-/// `SettingsRegistry.all` の全 key。usage は socket 不達でも出す必要があるため config_list からは
-/// 引けず、ここに写す。この一覧のドリフトは `testConfigHelpListsEveryRegistryKey` が
-/// `config --help` の `KEYS:` 行と registry を突き合わせて落とす。`configSetUsage` の型内訳は
-/// key をもう一度手で並べた別の写しで、そちらの取りこぼしは
-/// `testConfigSetHelpAssignsATypeToEveryRegistryKey` が落とす。
 let allConfigKeys = [
   "font-size", "background-opacity", "background-blur", "cursor-style-blink", "theme",
   "font-family", "tab-title-font-family", "emoji-font", "default-agent",
-  "agent-command-claude", "agent-command-codex", "agent-command-agy", "agent-state-icons",
+  "harness-approval-policy", "harness-fallback-threshold", "harness-fallback-overage",
+  "agent-command-claude", "agent-command-codex", "agent-command-agy",
+  "harness-adapter-command-claude", "harness-adapter-command-codex",
+  "harness-adapter-command-agy", "agent-state-icons",
   "worktree-dir", "notification-sound", "notification-sound-volume",
   "notification-sound-enabled", "notification-sound-custom-done",
   "notification-sound-custom-waiting", "notification-sound-custom-waiting-same-as-done",
-  "menubar-notification-duration", "scm-auto-fetch", "browser-live-auto-open",
-  "automation-run-retention-count",
-  "automation-run-retention-days", "automation-event-retention-days",
+  "menubar-notification-duration", "scm-auto-fetch", "job-default-approval-policy",
+  "job-default-interaction-policy", "job-default-interaction-timeout",
 ]
 
 let configUsageLines = [
@@ -38,7 +30,8 @@ let configUsage = """
   KEYS: \(allConfigKeys.joined(separator: ", "))
   --workspace targets a workspace: <id> (or current) for a specific one, bare
   --workspace for the active one. Without the flag, config set/unset writes global.
-  All settings are workspace-overridable; unset clears an override (back to inherit).
+  harness-fallback-threshold and harness-fallback-overage are global-only; every other
+  setting is workspace-overridable, and unset clears an override (back to inherit).
   """
 
 let configSetUsage = """
@@ -46,24 +39,27 @@ let configSetUsage = """
 
   KEYS: \(allConfigKeys.joined(separator: ", "))
     font-size, background-opacity, notification-sound-volume,
-    menubar-notification-duration, automation-run-retention-count,
-    automation-run-retention-days, automation-event-retention-days   integer
+    menubar-notification-duration, harness-fallback-threshold (100/95/90/85),
+    job-default-interaction-timeout (seconds)   integer
     background-blur, cursor-style-blink, notification-sound-enabled,
-    notification-sound-custom-waiting-same-as-done, scm-auto-fetch,
-    browser-live-auto-open   true/false/on/off/1/0
+    notification-sound-custom-waiting-same-as-done, scm-auto-fetch   true/false/on/off/1/0
     theme (auto/light/dark), font-family, tab-title-font-family, emoji-font,
-    default-agent, agent-command-claude, agent-command-codex, agent-command-agy,
+    default-agent, harness-approval-policy (ask/auto/never),
+    harness-fallback-overage (never/after-plan),
+    job-default-approval-policy (ask/auto/never),
+    job-default-interaction-policy (wait/fail),
+    agent-command-claude, agent-command-codex, agent-command-agy,
+    harness-adapter-command-claude, harness-adapter-command-codex,
+    harness-adapter-command-agy,
     worktree-dir, notification-sound (a sound name or custom)   string
     agent-state-icons, notification-sound-custom-done,
     notification-sound-custom-waiting   map (set them from the settings palette)
   --workspace <id> writes that workspace's override, bare --workspace the active
-  one (default without the flag: global).
+  one (default without the flag: global). harness-fallback-threshold and
+  harness-fallback-overage are global-only and reject --workspace.
   """
 
-// MARK: - サブコマンド
-
 func runConfig(_ args: [String]) -> Never {
-  // --help はサブコマンドが自分の usage を出す（config set --help → configSetUsage）。ここで握らない。
   let rest = Array(args.dropFirst())
   switch args.first {
   case "list": configList(rest)
@@ -135,10 +131,8 @@ private func configSet(_ args: [String]) -> Never {
     usageDie("config set requires <key> <value>")
   }
   let key = rest[0]
-  // key の妥当性・値型は control の config_list を SSOT に引く（CLI 側で二重管理しない）。
   let row = configRowOrDie(key)
   let value = typedConfigValue(type: row["type"] as? String, key: key, raw: rest[1])
-  // .none→global；.active/.id→workspace（.id は対象 WS も送る）。
   var params: [String: Any] = ["key": key, "value": value]
   let scope: String
   switch target {
@@ -159,8 +153,6 @@ private func configSet(_ args: [String]) -> Never {
   exit(0)
 }
 
-/// 設定 1 項目の上書きを解除して継承へ戻す（wire は `config_set` の `value: null`）。global スコープでは
-/// global 明示値を除去する。`--workspace` でその WS の上書きを解除する。
 private func configUnset(_ args: [String]) -> Never {
   if hasHelp(args) {
     print(configUsage)
@@ -170,7 +162,6 @@ private func configUnset(_ args: [String]) -> Never {
   let target = takeWorkspaceTarget(&rest, positionals: 1)
   rejectLeftovers(rest, positionals: 1, dashOK: 1)
   guard let key = rest.first, !key.hasPrefix("-") else { usageDie("config unset requires <key>") }
-  // key の妥当性は get / set と同じ口で引き、打ち間違いを同じ usage エラー（2）で弾く。
   _ = configRowOrDie(key)
   var params: [String: Any] = ["key": key, "value": NSNull()]
   let scope: String
@@ -191,7 +182,6 @@ private func configUnset(_ args: [String]) -> Never {
   exit(0)
 }
 
-/// control の config_list が返す type（int/bool/enum）で wire 値型を決める。パース失敗は usage エラー。
 private func typedConfigValue(type: String?, key: String, raw: String) -> Any {
   switch type {
   case "int":
@@ -202,7 +192,7 @@ private func typedConfigValue(type: String?, key: String, raw: String) -> Any {
       usageDie("\(key) expects true/false/on/off/1/0, got: \(raw)")
     }
     return b
-  default:  // enum（theme / font-family / default-agent）は文字列
+  default:
     return raw
   }
 }

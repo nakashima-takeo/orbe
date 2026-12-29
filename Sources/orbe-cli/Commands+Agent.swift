@@ -1,10 +1,5 @@
 import Foundation
 
-// `orb agent <サブコマンド>` の実装と usage。`runAgent` が argv[2] を手書きでディスパッチし、
-// 各サブコマンドは -> Never で終端して exit で終了コードを返す。
-
-// MARK: - usage
-
 let agentUsageLines = [
   "orb agent list [--workspace <id|current>] [--json]",
   "orb agent spawn [<agent>] [--text <text> | --stdin] [--workspace <id|current>] [--dir <path>]"
@@ -19,14 +14,17 @@ let agentUsage = """
   USAGE:
   \(usageBlock(agentUsageLines))
 
-  list shows agents available in the target workspace (detected on PATH or
-  configured with a custom agent-command-* setting). spawn / resume open a new
-  tab that runs the agent the way the GUI does, with the login shell PATH
+  list shows external agent CLIs (claude, codex, agy) available in the target
+  workspace (detected on PATH or configured with a custom agent-command-*
+  setting). spawn / resume target external CLIs only and open a new terminal
+  tab that runs the CLI the way the GUI does, with the login shell PATH
   injected (direct exec of the resolved absolute path by default, or via
   /bin/sh -c when a custom launch command is configured for that workspace).
-  <agent> defaults to the target
-  workspace's effective default-agent. --workspace opens in that workspace
-  **without bringing it to the front**; use `orb tab focus <tab>` to go there.
+  <agent> defaults to the target workspace's effective default-agent (when
+  default-agent is "harness", it falls back to the first available external
+  CLI; passing "harness" explicitly is rejected with -32602). --workspace opens
+  in that workspace **without bringing it to the front**; use
+  `orb tab focus <tab>` to go there.
   Both wait until the agent reports it is ready (its first idle) and then print
   ` ready (session <id>)`; --json carries ready:true and agentSessionId. Agents
   that cannot report idle (codex / agy) return at once with ready:false.
@@ -36,24 +34,31 @@ let agentUsage = """
   confirm the default choice of a startup screen (an update notice, say); a
   codex tab opened by resume has the same risk. The agent starts on the input
   at once, so ready is false for every agent: do not follow with
-  `orb agent prompt`. Wait for the result with
-  `orb wait <tab> --kind agent_state --kind tab_closed --after <seq> --json`,
-  starting from the seq of `spawn --json`. The first event is working: pass
-  its seq as the next --after and repeat until agent_state is done, waiting or
-  clear, or tab_closed arrives. A timeout (exit 124) also prints a seq under
-  --json; wait again from it. Pass --timeout-ms for long work.
+  `orb agent prompt`. Wait for the result with `orb wait` (see WAITING),
+  starting from the seq of `spawn --json`.
   <session-id> also comes from `orb tab list --json` (agentSessionId).
   --timeout-ms defaults to 30000; timing out exits 124 with ready:false and
   timedOut:true — the tab is open, the agent just has not reported yet.
   prompt sends <text> plus enter to the agent in <tab> and blocks until the
-  agent stops: exit 0 when it finishes (state done), 3 when it asks something
-  (state waiting; answer with `orb tab key`), 4 when the session ends (state
-  clear), 124 on timeout (default 3600000 ms). Without --json, stdout is the
-  agent's message only (empty if none). A working or waiting agent is refused
-  with -32000 and nothing is sent. --text / --stdin follow `orb tab send`.
-  """
+  agent stops: exit 0 when it finishes (state done), 3 when it asks a question
+  or requests approval (state waiting; answer with `orb tab key`), 4 when the
+  session ends (state clear), 124 on timeout (default 3600000 ms). Without
+  --json, stdout is the agent's message only (empty if none). A working or
+  waiting agent is refused with -32000 and nothing is sent. --text / --stdin
+  follow `orb tab send`. After exit 3, get the final answer with `orb wait`
+  (see WAITING), starting from the seq of `prompt --json`, or of the
+  `orb tab key --json` that answered.
 
-// MARK: - サブコマンド
+  WAITING:
+  `orb wait <tab> --kind agent_state --kind tab_closed --after <seq> --json`
+  Skip working: pass the returned seq as the next --after and repeat until
+  agent_state is done (its message is the final answer), waiting (a question
+  or an approval request) or clear, or tab_closed arrives. idle also ends the
+  wait, without a final answer, but only after a working or waiting (the one
+  that ended prompt counts); skip an earlier idle, which is the startup
+  report. A timeout (exit 124) also prints a seq under --json; wait again from
+  it. Pass --timeout-ms for long work.
+  """
 
 func runAgent(_ args: [String]) -> Never {
   let rest = Array(args.dropFirst())
@@ -74,7 +79,6 @@ func runAgent(_ args: [String]) -> Never {
   }
 }
 
-/// 対象 workspace で利用可能なエージェントを列挙する。利用可能ゼロはエラーにしない（空配列を返す契約）。
 private func agentList(_ rest: [String]) -> Never {
   if hasHelp(rest) {
     print(agentUsage)
@@ -103,7 +107,6 @@ private func agentList(_ rest: [String]) -> Never {
   exit(0)
 }
 
-/// `--text` の値の席は help より先に抜き取る（`agent prompt` と同じ理由）。
 private func agentSpawn(_ rest: [String]) -> Never {
   var args = rest
   let text = takeOption(&args, "--text", requires: "a value (use --stdin for text starting with -)")
@@ -113,7 +116,7 @@ private func agentSpawn(_ rest: [String]) -> Never {
     exit(0)
   }
   if text != nil && useStdin { usageDie("pass only one of --text / --stdin") }
-  let dir = takeOption(&args, "--dir", requires: "a <path> value")
+  let dir = takeDirectory(&args)
   let workspaceId = takeWorkspaceId(&args)
   let timeoutMs = takeIntOption(&args, "--timeout-ms", requires: "a positive <milliseconds>")
   rejectLeftovers(args, positionals: 1)
@@ -126,15 +129,13 @@ private func agentSpawn(_ rest: [String]) -> Never {
   report(callOrExit("spawn_agent", params), verb: "spawned")
 }
 
-/// 既存セッションを再開する。不正な session ID（`a;rm -rf /` 等）は control が -32602 で弾く
-/// ——CLI は文字集合を複製しない。
 private func agentResume(_ rest: [String]) -> Never {
   if hasHelp(rest) {
     print(agentUsage)
     exit(0)
   }
   var args = rest
-  let dir = takeOption(&args, "--dir", requires: "a <path> value")
+  let dir = takeDirectory(&args)
   let workspaceId = takeWorkspaceId(&args)
   let timeoutMs = takeIntOption(&args, "--timeout-ms", requires: "a positive <milliseconds>")
   rejectLeftovers(args, positionals: 2)
@@ -146,8 +147,6 @@ private func agentResume(_ rest: [String]) -> Never {
   report(callOrExit("resume_agent", params), verb: "resumed")
 }
 
-/// `spawn_agent` / `resume_agent` の共通応答（`{tabId, workspaceId, agent, ready, …}`）を出す。
-/// 時間切れでも spawn は成功しているので人間向けの行は出し、理由は stderr へ（exit 124）。
 private func report(_ result: Any, verb: String) -> Never {
   let d = result as? [String: Any]
   let timedOut = d?["timedOut"] as? Bool == true
@@ -167,8 +166,6 @@ private func report(_ result: Any, verb: String) -> Never {
   exit(timedOut ? 124 : 0)
 }
 
-/// エージェントへ問うて止まるまで待つ。`<tab>` は必須（自タブへ問う形は無意味なので `ORBE_TAB`
-/// に落ちない）。help は値の席を抜き取った後に見る（`tab send` と同じ理由）。
 private func agentPrompt(_ rest: [String]) -> Never {
   var args = rest
   let text = takeOption(&args, "--text", requires: "a value (use --stdin for text starting with -)")

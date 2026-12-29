@@ -2,17 +2,8 @@ import Foundation
 
 // swiftlint:disable file_length
 
-/// UI 文言の型付きキー。フラット enum・`CaseIterable`（辞書欠落を `L10nCompletenessTests` が機械検出できる）。
-/// 命名はドメイン接頭辞つき（衝突と重複を避ける）。粒度は「1 つの UI 文言 = 1 キー」。値は `L10n.table`。
-///
-/// 複数形は `xxxOne`/`xxxOther` の 2 キーで持ち、`LocalizationStore.plural(_:one:other:)` が件数で選ぶ。
-/// 位置引数付きテンプレート（`%@`/`%lld`）は `format(_:_:)` で埋める。
-///
-/// 行数上限は適用外（`file_length`・`type_body_length` を disable）——ここは「文言を 1 つ増やせば 1 行増える」台帳で、長さは複雑さでなく
-/// 製品の文言数そのもの。分割もできない（enum の case は extension に置けない）。
 enum L10nKey: String, CaseIterable, Sendable {
   // swiftlint:disable:previous type_body_length
-  // MARK: - Menu（AppKit メインメニュー）
   case menuServices
   case menuHide
   case menuHideOthers
@@ -26,27 +17,28 @@ enum L10nKey: String, CaseIterable, Sendable {
   case menuPaste
   case menuSelectAll
 
-  // MARK: - Quit confirm（実行中プロセスの終了確認）
   case quitConfirmTitle
   case quitConfirmMessage
+  case quitConfirmHarnessTitle
+  case quitConfirmHarnessMessage
+  case quitConfirmJobTitle
+  case quitConfirmJobMessage
+  case quitConfirmMultipleTitle
   case quitConfirmQuit
   case quitConfirmCancel
 
-  // MARK: - Language select（初回言語選択カード・設定の言語ドリルイン）
   case languageSelectTitle
   case languageSelectHint
   case settingsLanguageLabel
   case settingsLanguageBreadcrumb
   case settingsSubHintApply
 
-  // MARK: - Common（複数ドメインで共有）
   case commonLoading
   case commonCancel
 
-  // MARK: - Git（実行層の共通失敗）
   case gitTimedOut
+  case gitHookFailed
 
-  // MARK: - Relative date
   case relativeJustNow
   case relativeAgo
   case elapsedMinutes
@@ -56,7 +48,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case durationMinutes
   case durationHours
 
-  // MARK: - Agent（共有: 状態名・検出無し）
   case agentNotFoundCLI
   case agentStateWorking
   case agentStateWaiting
@@ -64,7 +55,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case agentStateIdle
   case agentStateDormant
 
-  // MARK: - worktree パレット
   case worktreePaletteLaunchSuffix
   case worktreePaletteQueryPlaceholder
   case worktreePalettePreparing
@@ -102,8 +92,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanBranchDelete
   case worktreeCleanLossNote
   case worktreeCleanProgress
+  case worktreeCleanIrreversibleNote
   case worktreeCleanCollapsedNote
-  case worktreeCleanCancelHint
+  case worktreeCleanCancel
+  case worktreeCleanCancelling
   case worktreeCleanRowRemoved
   case worktreeCleanRowRemovedWithBranch
   case worktreeCleanRowPruned
@@ -118,6 +110,19 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanOpenTab
   case worktreeCleanFailedDirty
   case worktreeCleanFailedOperation
+  case worktreeCleanFailedSubmoduleCommitsOne
+  case worktreeCleanFailedSubmoduleCommitsOther
+  case worktreeCleanFailedSubmoduleUnverified
+  case worktreeCleanFailedOwnCommitsOne
+  case worktreeCleanFailedOwnCommitsOther
+  case worktreeCleanFailedOwnCommitsUnverified
+  case worktreeCleanFailedInnerWorktreesOne
+  case worktreeCleanFailedInnerWorktreesOther
+  case worktreeCleanFailedInnerUnverified
+  case worktreeCleanFailedInnerDirty
+  case worktreeCleanFailedTabOpen
+  case worktreeCleanFailedUnsavedDocument
+  case worktreeCleanFailedUsedByJob
   case worktreeCleanFailedWorktree
   case worktreeCleanFailedBranch
   case worktreeCleanPrunable
@@ -128,11 +133,17 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanInProgress
   case worktreeCleanOnRemote
   case worktreeCleanUnpushed
+  case worktreeCleanSubmoduleCommitsOne
+  case worktreeCleanSubmoduleCommitsOther
+  case worktreeCleanInnerWorktreesOne
+  case worktreeCleanInnerWorktreesOther
   case worktreeCleanOwnCommitsOne
   case worktreeCleanOwnCommitsOther
   case worktreeCleanAgentWorking
   case worktreeCleanAgentWaiting
   case worktreeCleanTabOpen
+  case worktreeCleanUnsavedDocument
+  case worktreeCleanUsedByJob
   case worktreeCleanUnverified
   case worktreePaletteRefreshSection
   case worktreePaletteRefreshTitle
@@ -174,6 +185,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreePaletteChecksFailure
   case worktreePaletteChecksSuccess
   case worktreePaletteChecksPending
+  case worktreePalettePRDraft
+  case worktreePalettePRReviewRequired
+  case worktreePalettePRApproved
+  case worktreePalettePRChangesRequested
   case worktreePaletteUnopenableTag
   case worktreePaletteOpenInBrowser
   case worktreePalettePreviewAssignees
@@ -197,6 +212,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreePaletteReasonCannotCreateShort
   case worktreePaletteRailHint
   case worktreePaletteRailExec
+  case worktreePaletteFilterExec
   case worktreePaletteMainTag
   case worktreePaletteMainDefault
   case worktreePaletteQuickCreate
@@ -234,295 +250,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanSelectHint
   case worktreeCleanAlsoDeleteBranch
 
-  // MARK: - タスク画面
-  case taskPalettePlaceholder
-  case taskPaletteGitHubPlaceholder
-  case taskPaletteTabTasks
-  case taskPaletteStateInProgress
-  case taskPaletteStateTodo
-  case taskPaletteStateWaiting
-  case taskPaletteStateDone
-  case taskPaletteEmpty
-  case taskPaletteToday
-  case taskPaletteDays
-  case taskPalettePriorityHigh
-  case taskPalettePriorityMedium
-  case taskPalettePriorityLow
-  case taskPaletteFieldStatus
-  case taskPaletteFieldWaiting
-  case taskPaletteFieldPriority
-  case taskPaletteFieldDue
-  case taskPaletteFieldWorkspace
-  case taskPaletteFieldCreated
-  case taskPaletteDescriptionPlaceholder
-  case taskPaletteAddReason
-  case taskPaletteSetDue
-  case taskPaletteClear
-  case taskPaletteNoWorkspace
-  case taskPaletteDelete
-  case taskPaletteActionDone
-  case taskPaletteActionReopen
-  case taskPaletteActionChangeStatus
-  case taskPaletteActionChangePriority
-  case taskPaletteActionChangeWorkspace
-  case taskPaletteActionEditTitle
-  case taskPaletteActionEditWaiting
-  case taskPaletteActionEditDue
-  case taskPaletteActionEditDescription
-  case taskPaletteActionCommit
-  case taskPaletteHintDetail
-  case taskPaletteHintTab
-  case taskPaletteHintField
-  case taskPaletteHintBack
-  case taskPaletteHintCancel
-  case taskPaletteHintClose
-  case taskPaletteErrTitle
-  case taskPaletteErrWaiting
-  case taskPaletteErrDue
-  case taskPaletteErrFailed
-  case taskPaletteFieldLinks
-  case taskPaletteIssueOpen
-  case taskPaletteIssueClosed
-  case taskPalettePRMerged
-  case taskPalettePRClosed
-  case taskPalettePRDraft
-  case taskPalettePRReviewRequired
-  case taskPalettePRApproved
-  case taskPalettePRChangesRequested
-  case taskPaletteReview
-  case taskPaletteUnlink
-  case taskPaletteActionOpenLink
-  case taskPaletteAgentWaitingBadge
-  case taskPaletteAgentWorkingBadge
-  case taskPaletteAgentWorking
-  case taskPaletteAgentWaiting
-  case taskPaletteAgentDone
-  case taskPaletteAgentIdle
-  case taskPaletteAgentTab
-  case taskPaletteAgentGoToTab
-  case taskPaletteActionGoToTab
-  case taskPaletteGitHubFilterAssigned
-  case taskPaletteGitHubFilterAuthored
-  case taskPaletteGitHubFilterReview
-  case taskPaletteGitHubMore
-  case taskPaletteGitHubEmpty
-  case taskPaletteGitHubLoading
-  case taskPaletteGitHubFailed
-  case taskPaletteGitHubGhMissing
-  case taskPaletteGitHubGhUnauthed
-  case taskPaletteGitHubNotFound
-  case taskPaletteRelationReviewYou
-  case taskPaletteRelationReviewTeam
-  case taskPaletteRelationReview
-  case taskPaletteRelationAuthoredYou
-  case taskPaletteRelationAssignedYou
-  case taskPaletteRelationUnassigned
-  case taskPaletteAssignSelf
-  case taskPaletteAssignSelfNote
-  case taskPaletteReviewSelf
-  case taskPaletteReviewSelfNote
-  case taskPaletteAssignFailed
-  case taskPaletteReviewFailed
-  case taskPaletteMakeTask
-  case taskPaletteMakeTaskOpen
-  case taskPaletteLinkExisting
-  case taskPaletteLinkedTask
-  case taskPaletteOpenTask
-  case taskPaletteRelink
-  case taskPaletteUnlinkTask
-  case taskPaletteActionAssignMake
-  case taskPaletteActionReviewMake
-  case taskPaletteActionMake
-  case taskPaletteActionOpenTask
-  case taskPaletteActionMore
-  case taskPaletteActionToggle
-  case taskPaletteHintLink
-  case taskPaletteHintRelink
-  case taskPaletteHintOpenInBrowser
-  case taskPaletteErrAssign
-  case taskPaletteErrLink
-  case taskPalettePickTask
-  case taskPalettePickItem
-  case taskPaletteActionLinkItem
-  case taskPaletteActionMoveItem
-  case taskPaletteActionLinkedAlready
-  case taskPaletteHintStopPicking
-  case taskPaletteAddLink
-  case taskPaletteBranchPRAuto
-  case taskPaletteActionAddLink
-  case taskPaletteErrAgentMissing
-  case taskPaletteErrDirectoryMissing
-  case taskPaletteActionContinue
-  case taskPaletteContinueBlocked
-  case taskPaletteActionShowCommand
-  case taskPaletteActionHideCommand
-  case taskPaletteActionShowLog
-  case taskPaletteActionHideLog
-  case taskWaitConditionLabel
-  case taskWaitCheckLabel
-  case taskWaitDeadlineLabel
-  case taskWaitEvery
-  case taskWaitNextIn
-  case taskWaitSoon
-  case taskWaitDeadline
-  case taskWaitCommand
-  case taskWaitLog
-  case taskWaitLogEmpty
-  case taskWaitResolvedChecks
-  case taskWaitContinue
-  case taskWaitEveryUntilDeadline
-  case taskWaitContinueNote
-  case taskWaitSatisfied
-  case taskWaitExpired
-  case taskWaitConversationToday
-  case taskWaitConversationDays
-  case taskWaitResultSuccess
-  case taskWaitResultExited
-  case taskWaitResultSignaled
-  case taskWaitResultLimited
-  case taskWaitResultStopped
-  case taskWaitResultNotStarted
-  case waitContinueSatisfied
-  case waitContinueOutput
-  case waitContinueExpired
-
-  case taskPaletteActionAdd
-  case taskPaletteActionAddTo
-  case taskPaletteHintToMatches
-  case taskPaletteAddedHeading
-  case taskPaletteHeadingTask
-  case taskPaletteActionRefine
-  case taskPaletteCreatedByYou
-  case taskPaletteColumnState
-  case taskPaletteColumnTitle
-  case taskPaletteDueOverdue
-  case taskPaletteDueToday
-  case taskPaletteDueWithinWeek
-  case taskPaletteDueLater
-  case taskPaletteDueNone
-  // MARK: - タスク画面の提案タブ
-  case taskPaletteTabAutomation
-  case taskPaletteAutomationPlaceholder
-  case taskPaletteAutomationAll
-  case taskPaletteAutomationAskBoard
-  case taskPaletteAutomationRefreshing
-  case taskPaletteAutomationLastJudge
-  case taskPaletteAutomationNeverJudged
-  case taskPaletteAutomationProposedCountOne
-  case taskPaletteAutomationProposedCountOther
-  case taskPaletteAutomationReason
-  case taskPaletteAutomationProposedBy
-  case taskPaletteAutomationFieldDue
-  case taskPaletteAutomationFieldLink
-  case taskPaletteAutomationHintCandidates
-  case githubLinkPullRequest
-  case githubLinkIssue
-  case automationFailedWith
-  case taskPaletteAutomationEmpty
-  case taskPaletteAutomationOpenLink
-  case taskPaletteAutomationTaskContent
-  case taskPaletteAutomationDismiss
-  case taskPaletteAutomationActionProposals
-  case taskPaletteAutomationActionRefresh
-  case taskPaletteAutomationHintPick
-  case taskPaletteAutomationHintProposals
-  case taskPaletteAutomationErrAccept
-  case taskPaletteAutomationErrRefreshing
-  // MARK: - 自動化の共有の文（L10nTable+Automation）
-  case automationNext
-  case automationPaused
-  case automationNodesPaused
-  case automationRunning
-  case automationToday
-  case automationEvery
-  case automationDaily
-  case automationWeekdays
-  case automationWeekends
-  case automationWeekly
-  case automationMonthlyOne
-  case automationMonthlyOther
-  case automationMonthDay
-  case automationListSeparator
-  case automationAt
-  case automationHourly
-  case automationEveryMinutesBetween
-  case automationEveryHoursBetween
-  case automationRunNow
-  case automationPause
-  case automationResume
-  case automationDelete
-  case automationErrRunning
-  case automationFlowToSelected
-  case automationHintToList
-  case automationRoleFetch
-  case automationRoleProcess
-  case automationRoleJudge
-  case automationRoleReport
-  case automationRoleWork
-  case automationRoleSideEffect
-  case automationManual
-  case automationArrival
-  case automationBreachNoticeOne
-  case automationBreachNoticeOther
-  case automationBreachPassed
-  case automationBreachFailed
-  case automationYesterday
-  case automationWithOriginal
-  case automationLabeled
-  case automationEndExited
-  case automationEndSignaled
-  case automationEndTimeLimit
-  case automationEndOutputLimit
-  case automationEndStopped
-  case automationEndAgentMissing
-  case automationEndDirectoryMissing
-  case automationEndWorkspaceMissing
-  case automationEndNotStarted
-  case automationEndToolsUnavailable
-  case automationFailNoReply
-  case automationFailNotUTF8
-  case automationFailAgentError
-  case automationFailReported
-  case automationFormatError
-  case automationNoProposals
-  case automationRunUnknownPassed
-  case automationRunUnknownFailed
-  case automationFailUnreadInput
-  case automationFailNoResult
-  case automationLineAt
-  case automationFaultNotJSON
-  case automationFaultNotObject
-  case automationFaultMissing
-  case automationFaultNull
-  case automationFaultType
-  case automationFaultInvalid
-  case automationFaultInvalidValue
-  case automationFaultIdTwice
-  case automationFaultNotTakenItem
-  case automationFaultNoLink
-  case automationFaultProposedTwice
-  case automationFaultNotWaiting
-  case automationFaultNotOneDecision
-  case automationFaultTitle
-  case automationFaultDue
-  case automationFaultWorkspace
-  case automationFaultNotArray
-  case automationFaultUnknownArgument
-  case automationFaultAfterNothing
-  case automationFaultTooLarge
-  case automationDismissedAlready
-  case automationDismissedNoOpen
-  case automationDismissedNoLongerCurrent
-  // MARK: - 秘書・作業を始める（L10nTable+Secretary）
-  case taskStartHomeTask
-  case secretaryRequestInput
-  case taskPaletteAddToTasks
-  case taskPaletteHandToAgent
-  case taskPaletteHintOpenAgent
-  case taskPaletteErrSecretaryClaude
-  case taskPaletteErrSecretaryUnavailable
-
-  // MARK: - Onboarding
   case onboardingBegin
   case onboardingDetecting
   case onboardingIntro
@@ -537,7 +264,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case onboardingStatusFailed
   case onboardingStatusSkipped
 
-  // MARK: - Workspace 作成カード
   case wsCreateTitle
   case wsCreateEscBack
   case wsFieldPath
@@ -562,7 +288,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case wsLinkedFollowing
   case wsUnlinkRelink
 
-  // MARK: - Workspace パレット
   case wsPalettePlaceholder
   case wsPaletteHintList
   case wsPaletteHintSubmenu
@@ -576,7 +301,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case wsActionSetDir
   case wsActionClose
 
-  // MARK: - Settings パレット（root / サブ）
   case settingsScopeGlobal
   case settingsScopeWorkspace
   case settingsScopeWord
@@ -667,21 +391,401 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsAgentCmdWarnNoDaemon
   case settingsAgentCmdWarnSkipPerms
   case settingsAgentCmdWarnCompound
+  case chromeSettingsTooltip
+  case settingsSectionAppearance
+  case settingsSectionAgents
+  case settingsSectionNotifications
+  case settingsSectionWorkflow
+  case settingsSectionHarness
+  case settingsSectionApp
+  case settingsHarnessTargetUnresolved
+  case settingsHarnessDbUnavailable
+  case settingsHarnessErrSaveFailed
+  case settingsHarnessInstructionsLabel
+  case settingsHarnessInstructionsBreadcrumb
+  case settingsHarnessInstructionsLayerRepo
+  case settingsHarnessInstructionsLayerWs
+  case settingsHarnessInstructionsLayerGlobal
+  case settingsHarnessInstructionsScopeRepo
+  case settingsHarnessInstructionsScopeWs
+  case settingsHarnessInstructionsScopeGlobal
+  case settingsHarnessInstructionsNonGitTitle
+  case settingsHarnessInstructionsNonGitBody
+  case settingsHarnessInstructionsPlaceholder
+  case settingsHarnessInstructionsClear
+  case settingsHarnessInstructionsBadgeUnsaved
+  case settingsHarnessInstructionsBadgeSaved
+  case settingsHarnessInstructionsBadgeDeleted
+  case settingsHarnessInstructionsByteUsage
+  case settingsHarnessInstructionsErrTooLarge
+  case settingsHarnessInstructionsErrNul
+  case settingsHarnessInstructionsNextNote
+  case settingsHarnessInstructionsHintEditable
+  case settingsHarnessInstructionsHintReadOnly
+  case settingsHarnessSharedRulesLabel
+  case settingsHarnessSharedRulesBreadcrumb
+  case settingsHarnessSharedDetailBreadcrumb
+  case settingsHarnessSharedTabGlobal
+  case settingsHarnessSharedTabRepository
+  case settingsHarnessSharedTabFolder
+  case settingsHarnessSharedCaption
+  case settingsHarnessSharedModeCliNative
+  case settingsHarnessSharedModeOrbeAppend
+  case settingsHarnessSharedRepoOverrideNote
+  case settingsHarnessSharedFolderOverrideNote
+  case settingsHarnessSharedTargetUnresolved
+  case settingsHarnessSharedStatusTrusted
+  case settingsHarnessSharedStatusUntrusted
+  case settingsHarnessSharedStatusDigestChanged
+  case settingsHarnessSharedAbsentTrust
+  case settingsHarnessSharedStatusAbsent
+  case settingsHarnessSharedCliNativeTrust
+  case settingsHarnessSharedStatusCliNative
+  case settingsHarnessSharedStatusUnresolved
+  case settingsHarnessSharedStatusDbUnavailable
+  case settingsHarnessSharedHintGlobal
+  case settingsHarnessSharedHintRepository
+  case settingsHarnessSharedBadgeTrusted
+  case settingsHarnessSharedBadgeUntrusted
+  case settingsHarnessSharedBadgeChanged
+  case settingsHarnessSharedBadgeInvalid
+  case settingsHarnessSharedBadgeAbsent
+  case settingsHarnessSharedBadgeCliNative
+  case settingsHarnessSharedBadgeUnresolved
+  case settingsHarnessSharedBadgeDbUnavailable
+  case settingsHarnessSharedDigestLabel
+  case settingsHarnessSharedRecordedDigestLabel
+  case settingsHarnessSharedPreviewTitle
+  case settingsHarnessSharedCopyRaw
+  case settingsHarnessSharedCopiedRaw
+  case settingsHarnessSharedHiddenWarn
+  case settingsHarnessSharedTruncatedWarn
+  case settingsHarnessSharedEmptyContentNote
+  case settingsHarnessSharedActionTrust
+  case settingsHarnessSharedActionRevoke
+  case settingsHarnessSharedDetailHintBoth
+  case settingsHarnessSharedDetailHintTrustOnly
+  case settingsHarnessSharedDetailHintRevoke
+  case settingsHarnessSharedDetailHintBackOnly
+  case settingsHarnessPreviewLabel
+  case settingsHarnessPreviewBreadcrumb
+  case settingsHarnessPreviewRootRole
+  case settingsHarnessPreviewRoleRepo
+  case settingsHarnessPreviewRoleUser
+  case settingsHarnessPreviewCharCountOne
+  case settingsHarnessPreviewCharCountOther
+  case settingsHarnessPreviewCopy
+  case settingsHarnessPreviewCopied
+  case settingsHarnessPreviewDbUnavailable
+  case settingsHarnessPreviewSummaryTitle
+  case settingsHarnessPreviewLayerGlobal
+  case settingsHarnessPreviewLayerShared
+  case settingsHarnessPreviewLayerRepo
+  case settingsHarnessPreviewLayerWorkspace
+  case settingsHarnessPreviewLayerModelPriority
+  case settingsHarnessPreviewModelNotesOne
+  case settingsHarnessPreviewModelNotesOther
+  case settingsHarnessPreviewAppliedOne
+  case settingsHarnessPreviewAppliedOther
+  case settingsHarnessPreviewUnset
+  case settingsHarnessPreviewNonGit
+  case settingsHarnessPreviewUnresolved
+  case settingsHarnessPreviewSharedUntrusted
+  case settingsHarnessPreviewSharedInvalid
+  case settingsHarnessPreviewSharedAbsent
+  case settingsHarnessPreviewSharedEmpty
+  case settingsHarnessPreviewCatalogSummary
+  case settingsHarnessPreviewRoleBodyApplied
+  case settingsHarnessPreviewRoleBodyMissing
+  case settingsHarnessPreviewHiddenWarn
+  case settingsHarnessPreviewTruncatedNote
+  case settingsHarnessPreviewHint
+  case settingsHarnessPreviewLayerOrbe
+  case settingsHarnessPreviewOrbeUntrusted
+  case settingsHarnessPreviewOrbeDbUnavailable
+  case settingsHarnessPreviewPartiallyLoaded
 
-  // MARK: - Search バー
+  case settingsHarnessRepoTrustLabel
+  case settingsHarnessPluginsLabel
+  case settingsHarnessExtDbUnavailable
+  case settingsHarnessExtTargetUnresolved
+  case settingsHarnessExtTrusted
+  case settingsHarnessExtUntrusted
+  case settingsHarnessExtNeedsReview
+  case settingsHarnessExtCountPlugins
+  case settingsHarnessExtCountStandalone
+  case settingsHarnessExtCountSkills
+  case settingsHarnessExtCountRoles
+  case settingsHarnessExtCountMcp
+  case settingsHarnessExtCountHooks
+  case settingsHarnessExtCountDiagnostics
+  case settingsHarnessPluginsCountOne
+  case settingsHarnessPluginsCountOther
+  case settingsHarnessExtHiddenWarn
+  case settingsHarnessExtOmitted
+  case settingsHarnessExtShowBody
+  case settingsHarnessExtHideBody
+  case settingsHarnessExtShowInstructions
+  case settingsHarnessExtHideInstructions
+  case settingsHarnessExtInvalidBadge
+  case settingsHarnessExtCollisionBadge
+  case settingsHarnessExtReplacesUser
+  case settingsHarnessExtPackageUnreadable
+  case settingsHarnessExtPackageEmpty
+  case settingsHarnessExtPackageIncomplete
+  case settingsHarnessExtEnv
+  case settingsHarnessExtHeaders
+  case settingsHarnessExtDiagnosticLine
+  case settingsHarnessExtMetaDisplayName
+  case settingsHarnessExtMetaVersion
+  case settingsHarnessExtMetaDescription
+  case settingsHarnessExtMetaAuthor
+  case settingsHarnessExtMetaHomepage
+  case settingsHarnessExtMetaRepository
+  case settingsHarnessExtMetaLicense
+  case settingsHarnessExtMetaPrivacyPolicy
+  case settingsHarnessExtMetaTerms
+  case settingsHarnessExtMetaKeywords
+  case settingsHarnessExtSecDiagnostics
+  case settingsHarnessRepoTrustBreadcrumb
+  case settingsHarnessRepoTrustScopeGit
+  case settingsHarnessRepoTrustScopeFolder
+  case settingsHarnessRepoTrustTrustedAt
+  case settingsHarnessRepoTrustWarnRepo
+  case settingsHarnessRepoTrustWarnFolder
+  case settingsHarnessRepoTrustTrustedNote
+  case settingsHarnessRepoTrustWorkspaceNote
+  case settingsHarnessRepoTrustTruncatedWarn
+  case settingsHarnessRepoTrustIncompleteWarn
+  case settingsHarnessRepoTrustUnresolvedBody
+  case settingsHarnessRepoTrustActionRepo
+  case settingsHarnessRepoTrustActionFolder
+  case settingsHarnessRepoTrustActionRevoke
+  case settingsHarnessRepoTrustSummaryTitle
+  case settingsHarnessRepoTrustEmpty
+  case settingsHarnessRepoTrustSecPlugins
+  case settingsHarnessRepoTrustSecStandalone
+  case settingsHarnessRepoTrustSecDiagnostics
+  case settingsHarnessRepoTrustHintTrust
+  case settingsHarnessRepoTrustHintRevoke
+  case settingsHarnessRepoTrustHintBack
+  case settingsHarnessPluginsBreadcrumb
+  case settingsHarnessPluginsPlaceholder
+  case settingsHarnessPluginsListHint
+  case settingsHarnessPluginsUntrustedGuide
+  case settingsHarnessPluginsCollisionNote
+  case settingsHarnessPluginsLayerDiagNote
+  case settingsHarnessPluginsEmpty
+  case settingsHarnessPluginsNoMatch
+  case settingsHarnessPluginsLayerRepoReplacing
+  case settingsHarnessPluginsLayerRepo
+  case settingsHarnessPluginsLayerUser
+  case settingsHarnessPluginsLayerUserCandidate
+  case settingsHarnessPluginsStatusEnabled
+  case settingsHarnessPluginsStatusDisabled
+  case settingsHarnessPluginsStatusDisabledWs
+  case settingsHarnessPluginDetailBreadcrumb
+  case settingsHarnessPluginDetailUntrustedRepo
+  case settingsHarnessPluginDetailCandidate
+  case settingsHarnessPluginDetailSecEnablement
+  case settingsHarnessPluginDetailWorkspace
+  case settingsHarnessPluginDetailWsEffective
+  case settingsHarnessPluginDetailHint
+  case settingsHarnessPluginDetailHintBack
+  case settingsHarnessPluginInfoTitle
+  case settingsHarnessPluginInfoLocation
+  case settingsHarnessPluginInfoLayer
+  case settingsHarnessPluginInfoReplacedUser
+  case settingsHarnessPluginInfoCandidate
+  case settingsHarnessPluginInfoBundledTitle
+  case settingsHarnessStandaloneLabel
+  case settingsHarnessStandaloneCountOne
+  case settingsHarnessStandaloneCountOther
+  case settingsHarnessStandaloneBreadcrumb
+  case settingsHarnessStandaloneHint
+  case settingsHarnessStandaloneHintBack
+  case settingsHarnessStandaloneUntrustedGuide
+  case settingsHarnessStandaloneUntrustedReview
+  case settingsHarnessStandaloneUser
+  case settingsHarnessStandaloneRepo
+  case settingsHarnessStandaloneBadgeOverriding
+  case settingsHarnessStandaloneBadgeOverridden
+  case settingsHarnessStandaloneBadgeUntrusted
+  case settingsHarnessStandaloneBadgeCandidate
+  case settingsHarnessStandaloneLayoutTitle
+  case settingsHarnessStandaloneUserLayer
+  case settingsHarnessStandaloneRepoLayer
+  case settingsHarnessStandaloneDefsTitle
+  case settingsHarnessStandaloneEmpty
+  case settingsHarnessStandaloneIncomplete
+  case settingsHarnessStandaloneTruncatedWarn
+  case settingsHarnessStandaloneHooksNote
+
+  case harnessAdapterLabel
+  case harnessAdapterBreadcrumb
+  case harnessAdapterDetailBreadcrumb
+  case harnessAdapterCmdBreadcrumb
+  case harnessAdapterAppWidePill
+  case harnessAdapterListSection
+  case harnessAdapterRegistrySection
+  case harnessAdapterListHint
+  case harnessAdapterDetailHint
+  case harnessAdapterCmdHint
+  case harnessAdapterBadgeUpdate
+  case harnessAdapterBadgeUpToDate
+  case harnessAdapterBadgeCheck
+  case harnessAdapterBadgeMissing
+  case harnessAdapterSourceCustomWs
+  case harnessAdapterSourceCustomGlobal
+  case harnessAdapterSourceManaged
+  case harnessAdapterSourcePath
+  case harnessAdapterSourceMissing
+  case harnessAdapterSourceError
+  case harnessAdapterCaptionFormat
+  case harnessAdapterRegSummaryUnchecked
+  case harnessAdapterRegSummaryError
+  case harnessAdapterRegSummaryUpdate
+  case harnessAdapterRegSummaryUpToDate
+  case harnessAdapterRegSummaryAhead
+  case harnessAdapterRegSummaryAvail
+  case harnessAdapterRegCachedRecheckFail
+  case harnessAdapterRegCheck
+  case harnessAdapterRegCheckDetail
+  case harnessAdapterRegRecheck
+  case harnessAdapterRegChecking
+  case harnessAdapterRegCheckingDetail
+  case harnessAdapterCancelling
+  case harnessAdapterSectionActions
+  case harnessAdapterSectionBreakdown
+  case harnessAdapterSectionManual
+  case harnessAdapterActionInstall
+  case harnessAdapterActionRepair
+  case harnessAdapterActionUpdate
+  case harnessAdapterActionReinstall
+  case harnessAdapterActionEditCmd
+  case harnessAdapterActionUninstall
+  case harnessAdapterActionCancel
+  case harnessAdapterDistMissingTools
+  case harnessAdapterUpdateDetail
+  case harnessAdapterUpdateDistSwitch
+  case harnessAdapterCmdDetailUnset
+  case harnessAdapterCmdDetailScoped
+  case harnessAdapterUninstallInUse
+  case harnessAdapterUninstallDetail
+  case harnessAdapterCopyCmdTitle
+  case harnessAdapterCopyURLTitle
+  case harnessAdapterCopied
+  case harnessAdapterNoticeInstalled
+  case harnessAdapterNoticeInstalledRetry
+  case harnessAdapterNoticeUpdated
+  case harnessAdapterNoticeUpdatedRetry
+  case harnessAdapterNoticeUninstalled
+  case harnessAdapterNoticeUninstalledRetry
+  case harnessAdapterNoticeCancelled
+  case harnessAdapterProgPreparing
+  case harnessAdapterProgDlDet
+  case harnessAdapterProgDlIndet
+  case harnessAdapterProgVerifying
+  case harnessAdapterProgExtractDet
+  case harnessAdapterProgExtractCount
+  case harnessAdapterProgExtractStart
+  case harnessAdapterProgNpm
+  case harnessAdapterProgActivating
+  case harnessAdapterProgRemoving
+  case harnessAdapterRowCustom
+  case harnessAdapterRowManaged
+  case harnessAdapterRowPath
+  case harnessAdapterRowRegistry
+  case harnessAdapterBreakdownUnset
+  case harnessAdapterBreakdownMissing
+  case harnessAdapterBreakdownNotFound
+  case harnessAdapterBreakdownCorrupt
+  case harnessAdapterBreakdownUnchecked
+  case harnessAdapterBreakdownNodeWarn
+  case harnessAdapterBreakdownInUse
+  case harnessAdapterBreakdownAheadNote
+  case harnessAdapterScopeWsOverrideTag
+  case harnessAdapterRegDetail
+  case harnessAdapterRegStateUpdate
+  case harnessAdapterRegStateUpToDate
+  case harnessAdapterRegStateAhead
+  case harnessAdapterRegStateAvailable
+  case harnessAdapterManualPathNote
+  case harnessAdapterManualCodexEnvNote
+  case harnessAdapterManualAgyNote
+  case harnessAdapterManualUncheckedNote
+  case harnessAdapterManualURLNote
+  case harnessAdapterCmdHeading
+  case harnessAdapterCmdResetGlobal
+  case harnessAdapterCmdBadgeCleared
+  case harnessAdapterCmdPlaceholderGl
+  case harnessAdapterCmdPreviewTitle
+  case harnessAdapterCmdPreviewExec
+  case harnessAdapterCmdPreviewFallback
+  case harnessAdapterCmdPreviewFooter
+  case harnessAdapterCmdPreviewCodexEnv
+  case harnessAdapterCmdPreviewHiddenWarn
+  case harnessAdapterCmdPreviewTruncWarn
+  case harnessAdapterCmdWarnCompound
+
+  case harnessAdapterErrStateDir
+  case harnessAdapterErrMutationUnavail
+  case harnessAdapterErrTestBlocked
+  case harnessAdapterErrCancelled
+  case harnessAdapterErrInProgress
+  case harnessAdapterErrInvalidCmd
+  case harnessAdapterErrUnsafePath
+  case harnessAdapterErrCorrupt
+  case harnessAdapterErrMissingNode
+  case harnessAdapterErrMissingTools
+  case harnessAdapterErrNoneInstalled
+  case harnessAdapterErrNotInstalled
+  case harnessAdapterErrAlreadyUpToDate
+  case harnessAdapterErrDowngrade
+  case harnessAdapterErrPlatform
+  case harnessAdapterErrDist
+  case harnessAdapterErrDistSwitch
+  case harnessAdapterErrDupRegistry
+  case harnessAdapterErrMissingRegistry
+  case harnessAdapterErrBadRegistry
+  case harnessAdapterErrInsecureURL
+  case harnessAdapterErrRedirects
+  case harnessAdapterErrHTTP
+  case harnessAdapterErrTooLarge
+  case harnessAdapterErrNetwork
+  case harnessAdapterErrChecksum
+  case harnessAdapterErrBadChecksum
+  case harnessAdapterErrBadArchive
+  case harnessAdapterErrBadRelPath
+  case harnessAdapterErrBadEnv
+  case harnessAdapterErrBadPkgSpec
+  case harnessAdapterErrNpmFailed
+  case harnessAdapterErrBadInstalledPkg
+  case harnessAdapterErrIO
+  case harnessAdapterRecDistSwitch
+  case harnessAdapterRecDowngrade
+  case harnessAdapterRecNodeRuntime
+  case harnessAdapterRecNodeTools
+  case harnessAdapterRecCorrupt
+  case harnessAdapterRecUnsafePath
+  case harnessAdapterRecInvalidCmd
+  case harnessAdapterRecPlatform
+  case harnessAdapterRecRetryNetwork
+  case harnessAdapterRecNpmFailed
+  case harnessAdapterRecIO
+  case harnessAdapterRecMutationUnavail
   case searchPlaceholder
   case searchNoMatch
   case searchMatchesOne
   case searchMatchesOther
 
-  // MARK: - Editor 起動
   case editorNotFoundTitle
   case editorNotFoundMessage
 
-  // MARK: - Editor 面（空・使えないときの表示）
   case editorEmptyLead
   case editorEmptySearchProject
   case editorEmptyBackToTerminal
+  case editorEmptyBackToHarness
   case editorUnavailable
   case editorScmUnavailableTitle
   case editorScmNoChanges
@@ -690,7 +794,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrNoneLead
   case editorPrUnavailableTitle
 
-  // MARK: - Editor 面（diff）
   case editorDiffNotText
   case editorDiffSymlink
   case editorDiffDirectory
@@ -699,13 +802,29 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorDiffFailed
   case editorDiffNowhereInWorkingTree
   case editorDiffNowhereStaged
+  case editorDiffNowhereAllChanges
+  case editorDiffNowhereCommit
   case editorDiffNowherePullRequest
   case editorDiffPullRequestCommitsMissing
   case editorDiffPullRequestUnrelated
   case editorDiffFoldOne
   case editorDiffFoldOther
+  case editorDiffStepStagedRange
+  case editorDiffStepUnstaged
+  case editorDiffStepUnstagedRange
+  case editorDiffStepReadOnly
+  case editorDiffStepEditableSide
+  case editorDiffStepEditableInline
+  case editorDiffSelectionBannerOne
+  case editorDiffSelectionBannerOther
+  case editorDiffStageSelectedOne
+  case editorDiffStageSelectedOther
+  case editorDiffUnstageSelectedOne
+  case editorDiffUnstageSelectedOther
+  case editorDiffDiscardSelectedOne
+  case editorDiffDiscardSelectedOther
+  case editorDiffClearSelection
 
-  // MARK: - Editor 面（PR）
   case editorPrRefresh
   case editorPrOpenOnGitHub
   case editorPrBarChip
@@ -718,10 +837,14 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrViewedCount
   case editorPrMarkViewed
   case editorPrUnmarkViewed
+  case editorPrOpenFile
+  case editorPrHeaderUnresolved
   case editorPrListView
   case editorPrUnviewedOnly
   case editorPrCommentedOnly
   case editorPrOverview
+  case editorPrOverviewAllChanges
+  case editorPrBackToOverview
   case editorPrOpenState
   case editorPrDraftState
   case editorPrCommitTotal
@@ -820,20 +943,26 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorPrResolvedThreads
   case editorPrShowThread
 
-  // MARK: - Editor 面（骨: 上のバー）
   case editorScreenChanges
   case editorScreenPullRequest
   case editorScreenFiles
   case editorBarHideSidebar
   case editorBarShowSidebar
   case editorBarShowTerminal
+  case editorBarShowHarness
   case editorFindPlaceholder
   case editorBarOpenFiles
   case editorBarChangedFiles
+  case editorBarShowCode
+  case editorBarShowRendered
+  case editorBarOpenInBrowser
+  case editorBarSaveAndOpenInBrowser
+  case editorSvgUnavailableTitle
+  case editorSvgUnavailableLead
+  case editorRenderedLoadRemoteImage
   case editorItemUnsaved
   case editorItemDiskChanged
 
-  // MARK: - Editor 面（骨: 一覧の器）
   case editorItemListSwitch
   case editorItemListDetail
   case editorItemListRun
@@ -846,10 +975,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorOpenFilesKeepOpen
   case editorOpenFilesCloseFile
 
-  // MARK: - Editor 面（骨: 上のバーの右下の置き場）
   case editorDockCardClose
 
-  // MARK: - Editor 面（骨: エクスプローラー）
   case editorNewFile
   case editorNewFolder
   case editorCollapseAll
@@ -860,7 +987,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorFilterTooManyFiles
   case editorFilterListFailed
 
-  // MARK: - Editor 面（プロジェクト検索）
   case editorSearchTitle
   case editorSearchPlaceholder
   case editorSearchMatchCase
@@ -878,11 +1004,24 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorSearchInvalidRegex
   case editorSearchCouldNotStart
 
-  // MARK: - Editor 面（ソース管理。L10nTable+SourceControl）
-  case editorScmTitle
+  case editorScmAllChanges
   case editorScmStaged
   case editorScmChanges
   case editorScmGraph
+  case editorScmNone
+  case editorScmListStaged
+  case editorScmListChanges
+  case editorScmListTitleStaged
+  case editorScmListTitleChanges
+  case editorScmListFilesOne
+  case editorScmListFilesOther
+  case editorScmListEmptyStaged
+  case editorScmListEmptyChanges
+  case editorScmBandShowAll
+  case editorScmBandUnstage
+  case editorScmBandDiscard
+  case editorScmBandStage
+  case editorDiffBack
   case editorScmPlaceholder
   case editorScmCommit
   case editorScmStagedDetail
@@ -899,7 +1038,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorScmPush
   case editorScmFetch
   case editorScmRefresh
-  case editorScmOpenFile
   case editorScmStage
   case editorScmUnstage
   case editorScmDiscard
@@ -907,6 +1045,26 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorScmUnstageAll
   case editorScmDiscardAll
   case editorScmShowMore
+  case editorScmNoCommits
+  case editorScmUnpushedCommits
+  case editorCommitLabel
+  case editorCommitUnpushed
+  case editorCommitChangedFilesOne
+  case editorCommitChangedFilesOther
+  case editorCommitMergeTag
+  case editorCommitMergeNote
+  case editorCommitEmptyTitle
+  case editorCommitEmptyBody
+  case editorCommitEmptyChildNote
+  case editorCommitUnavailableTitle
+  case editorCommitUnavailableChildNote
+  case editorCommitFailureMissing
+  case editorCommitFailureShallowParent
+  case editorCommitFailureParentMissing
+  case editorCommitFailureRead
+  case editorCommitListTitle
+  case editorCommitAllFiles
+  case editorCommitChangedFilesHeading
   case editorScmStop
   case editorScmRunningStage
   case editorScmRunningUnstage
@@ -928,6 +1086,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorScmDiscardToTrashOne
   case editorScmDiscardToTrashOther
   case editorScmDiscardConfirm
+  case editorScmDiscardPartialTitleOne
+  case editorScmDiscardPartialTitleOther
+  case editorScmDiscardPartialMessage
+  case editorScmDiscardPartialTrashMessage
   case editorScmFailureCard
   case editorScmFailureAuthentication
   case editorScmFailureHostKey
@@ -943,11 +1105,13 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorScmFailureShallow
   case editorScmFailureConflictsRemain
   case editorScmFailureContentMismatch
+  case editorScmFailureUnsupportedForPartial
+  case editorScmFailureUnsavedForPartial
+  case editorScmFailureDiskChangedForPartial
   case editorScmFailureNetworkBusy
   case editorScmFailureRewriteDuringNetwork
   case editorScmFailurePushDuringRewrite
 
-  // MARK: - Editor 面（未保存の確認・外部変更の上書き）
   case editorUnsavedTitle
   case editorUnsavedMessageOne
   case editorUnsavedMessageOther
@@ -957,121 +1121,42 @@ enum L10nKey: String, CaseIterable, Sendable {
   case editorOverwriteMessage
   case editorOverwriteConfirm
 
-  // MARK: - Editor 面（コード）
   case editorOmittedCharacters
 
-  // MARK: - ボード（L10nTable+Board）
-  case boardEmpty
-  case boardAutomationTitle
-  case boardAutomationEmpty
-  case boardAutomationFlow
-  case boardOutputTaskCandidates
-  case boardNodeMethodCommand
-  case boardNotifyTitle
-  case boardNotifyOff
-  case boardNotifyMenuBar
-  case boardNotifyNotificationCenter
-  case boardNotifyLine
-  case boardNotifyNone
-  case boardListLast
-  case boardListNeverRan
-  case boardRecentRuns
-  case boardMapNodesOne
-  case boardMapNodesOther
-  case boardMapLast
-  case boardMapOutput
-  case boardMapProposed
-  case boardMapFailed
-  case boardMapNever
-  case boardMapDestination
-  case boardMapOpen
-  case boardOutputMenuBar
-  case boardOutputNotificationCenter
-  case boardOutputBoard
-  case boardNodeMethod
-  case boardNodeTools
-  case boardNodeTrigger
-  case boardNodeSaving
-  case boardNodeFrom
-  case boardNodeDestination
-  case boardPending
-  case boardFresh
-  case boardNodeTimeout
-  case boardNodeDirectory
-  case boardNodeWorkspace
-  case boardWorkspaceLine
-  case boardWorkspaceRemoved
-  case boardNodeNext
-  case boardNodeAgent
-  case boardNodeToolMCP
-  case boardNodeToolCommand
-  case boardNodeOverwrite
-  case boardNodeAppend
-  case boardNodeAppendSince
-  case boardNodeTakeAll
-  case boardNodeMaxAge
-  case boardNodeAfter
-  case boardNodeTaskCandidates
-  case boardNodeNothing
-  case boardNodeCount
-  case boardNodeNoLimit
-  case boardNodeLimitItems
-  case boardNodeMinutes
-  case boardNodeFormatErrorOne
-  case boardNodeFormatErrorOther
-  case boardNodeBreachPassed
-  case boardNodeBreachFailed
-  case boardNodeLastReport
-  case boardNodeLastReply
-  case boardNodeHistory
-  case boardNodeAskFix
-  case boardAskFixDraft
-  case boardAskFixAutomationDraft
-  case boardRunNothingNew
-  case boardRunOutput
-  case boardRunJudgedOne
-  case boardRunJudgedOther
-  case boardRunJudgedNoneOne
-  case boardRunJudgedNoneOther
-  case boardRunSummarized
-  case boardRunReported
-  case boardRunNothingToReport
-  case boardRunDone
-  case boardRunNothingDone
-  case boardRunExecuted
-  case boardRunFold
-  case boardRunManual
-  case boardRunFixedPassed
-  case boardRunDroppedOld
-  case boardRunDroppedOverflow
-  case boardRunDroppedLapsed
-  case boardAutomationUnreadable
-  case boardAutomationNumbered
-  case boardRunAsideSeparator
-  case boardHintSelect
-  case boardHintChoose
-  case boardHintBack
-  case boardHintNodes
-  case boardHintSeeNodes
-  case boardHintChangeNotify
-  case boardAskHint
-  case boardAskUnavailable
-  case boardGuideLead
-  case boardGuideExamples
-  case boardExampleSlack
-  case boardExampleReviewDigest
-  case boardExampleDailyNote
-  case boardAskPlaceholder
-  case boardAskClaudeMissing
+  case editorMenuFindInFile
+  case editorMenuFindInProject
+  case editorMenuSelectAllOccurrences
+  case editorMenuEnterReferenceInTerminal
+  case editorMenuCopyPathWithLine
+  case editorMenuOpenDiff
+  case editorMenuRevealInFinder
+  case editorMenuOpenInNewTab
+  case editorMenuCopyPath
+  case editorMenuCopyRelativePath
+  case editorMenuCloseOthers
+  case editorMenuCloseAll
+  case editorMenuCopyMatchedLine
+  case editorMenuRename
+  case editorMenuMoveToTrash
+  case editorMenuOpenFile
+  case editorMenuAddToGitignore
+  case editorMenuCopyHash
+  case editorMenuCopyMessage
+  case editorMenuCopyBranchName
 
-  // MARK: - Link（OSC 8 リンクの確認・ブロック）
   case linkConfirmTitle
+  case linkConfirmTitleEditor
+  case linkConfirmTitleHarness
   case linkConfirmMessage
   case linkConfirmMessageDefaultApp
+  case linkConfirmMessageExternalGitRepo
+  case linkConfirmMessageOutside
+  case linkConfirmMessageOutsideDefaultApp
   case linkConfirmOpen
+  case linkOpen
+  case linkCopy
   case linkBlockedTitle
   case linkBlockedOK
-  case linkBlockedCopy
   case linkBlockedMalformed
   case linkBlockedUnsafeCharacters
   case linkBlockedInvalidWeb
@@ -1079,10 +1164,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case linkBlockedInaccessibleFile
   case linkBlockedUnsafeFile
 
-  // MARK: - Tab context menu（タブ行の右クリック）
   case tabMenuResetAgentState
 
-  // MARK: - Settings registry（descriptor ラベル・値語彙）
   case settingsFontSize
   case settingsFontFamily
   case settingsEmojiFont
@@ -1092,9 +1175,62 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsTabTitleFontSystemName
   case settingsTheme
   case settingsDefaultAgent
+  case settingsHarnessFallback
+  case settingsHarnessFallbackThreshold
+  case settingsHarnessFallbackOverage
+  case settingsHarnessFallbackLimitOnly
+  case settingsHarnessFallbackOverageNever
+  case settingsHarnessFallbackOverageAfterPlan
+  case settingsHarnessFallbackBreadcrumb
+  case settingsHarnessFallbackSecPriority
+  case settingsHarnessFallbackSecAuto
+  case settingsHarnessFallbackNone
+  case settingsHarnessFallbackDbUnavailable
+  case settingsHarnessFallbackDbUnavailableRow
+  case settingsHarnessFallbackUnset
+  case settingsHarnessFallbackAdd
+  case settingsHarnessFallbackHint
+  case settingsHarnessFallbackCaption
+  case settingsHarnessFallbackEditNote
+  case settingsHarnessFallbackMoveUp
+  case settingsHarnessFallbackMoveDown
+  case settingsHarnessFallbackRemove
+  case settingsHarnessFallbackStatusUninstalled
+  case settingsHarnessFallbackStatusConfigError
+  case settingsHarnessFallbackStatusLimit
+  case settingsHarnessFallbackStatusOverage
+  case settingsHarnessFallbackPickerCrumb
+  case settingsHarnessFallbackPickerPlaceholder
+  case settingsHarnessFallbackPickerAdded
+  case settingsHarnessFallbackPickerCreate
+  case settingsHarnessFallbackPickerHint
+  case settingsHarnessFallbackEffortHint
+  case settingsHarnessFallbackPickerNoMatch
+  case settingsHarnessFallbackNoteCrumb
+  case settingsHarnessFallbackNoteHint
+  case settingsHarnessFallbackNoteLabel
+  case settingsHarnessFallbackNotePlaceholder
+  case settingsHarnessFallbackNoteFooter
+  case settingsHarnessFallbackNoteErrNewline
+  case settingsHarnessFallbackNoteErrForbidden
+  case settingsHarnessFallbackNoteErrTooLong
+  case settingsHarnessApprovalPolicy
+  case settingsHarnessApprovalPolicyBreadcrumb
+  case harnessApprovalPolicyAsk
+  case harnessApprovalPolicyAuto
+  case harnessApprovalPolicyNever
+  case harnessApprovalPolicyAskDesc
+  case harnessApprovalPolicyAutoDesc
+  case harnessApprovalPolicyNeverDesc
   case settingsAgentCommandClaude
   case settingsAgentCommandCodex
   case settingsAgentCommandAgy
+  case settingsHarnessAdapterCommandClaude
+  case settingsHarnessAdapterCommandCodex
+  case settingsHarnessAdapterCommandAgy
+  case settingsJobDefaultApprovalPolicy
+  case settingsJobDefaultInteractionPolicy
+  case settingsJobDefaultInteractionTimeout
   case settingsBackgroundOpacity
   case settingsBackgroundBlur
   case settingsCursorBlink
@@ -1108,15 +1244,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsSoundCustomSameAsDone
   case settingsMenuBarNotificationDuration
   case settingsScmAutoFetch
-  case settingsBrowserLiveAutoOpen
   case settingsSecondsValue
-  case settingsRunsValueOne
-  case settingsRunsValueOther
-  case settingsDaysValueOne
-  case settingsDaysValueOther
-  case settingsAutomationRunRetentionCount
-  case settingsAutomationRunRetentionDays
-  case settingsAutomationEventRetentionDays
   case settingsUnset
   case settingsToggleOn
   case settingsToggleOff
@@ -1125,7 +1253,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsIconsCustomOther
   case settingsDefaultFont
 
-  // MARK: - Notification sound（12 案の名前）
   case soundGlass
   case soundPulse
   case soundWood
@@ -1139,18 +1266,16 @@ enum L10nKey: String, CaseIterable, Sendable {
   case soundWhistle
   case soundDeep
 
-  // MARK: - Agent palette
   case agentPaletteSetDefault
   case agentPaletteHintList
 
-  // MARK: - Tab add menu
   case tabAddMenuHeading
   case tabAddMenuDefaultTag
   case tabAddMenuSetDefault
+  case tabAddMenuResumeSession
   case tabAddMenuHintOpen
   case tabAddMenuHintClose
 
-  // MARK: - Update（メニュー・トースト・変更内容シート・設定›アップデート）
   case menuCheckForUpdates
   case settingsUpdateLabel
   case settingsUpdateBreadcrumb
@@ -1187,7 +1312,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case updateAutoInstallSub
   case updateCheckNow
 
-  // MARK: - Attention（パレット・メニューバー投影・グローバル ⌘⌘ の権限）
   case attentionHintJump
   case attentionHintSelect
   case attentionHintClose
@@ -1196,12 +1320,18 @@ enum L10nKey: String, CaseIterable, Sendable {
   case menubarClickToTab
   case menubarOpenOrbe
   case menubarPermissionHint
+  case menubarJobWaiting
+  case menubarJobFailed
+  case menubarJobDone
+  case menubarJobStopped
+  case menubarJobCheckFailed
+  case menubarJobConditionError
+  case menubarJobOthers
   case settingsGlobalCmdTapLabel
   case settingsGlobalCmdTapGranted
   case settingsGlobalCmdTapDenied
   case settingsGlobalCmdTapRestartNote
 
-  // MARK: - Closed agents（⇧⌘T パレット）
   case closedAgentsEmpty
   case closedAgentsHintRestore
   case closedAgentsHintSelect
@@ -1212,7 +1342,24 @@ enum L10nKey: String, CaseIterable, Sendable {
   case closedAgentsOriginControlAPI
   case closedAgentsOriginUnresolved
 
-  // MARK: - Help（⌘H チートシート）
+  case homeTipLabel
+  case homeTipRareLabel
+  case homeTipCommandClick
+  case homeTipWaitingAgents
+  case homeTipReopenAgent
+  case homeTipStartIssue
+  case homeTipStash
+  case homeTipPinWindow
+  case homeTipOpenPath
+  case homeTipCleanUpWorktrees
+  case homeTipPracticeShortcuts
+  case homeTipNotificationSound
+  case homeTipMenuBar
+  case homeTipResumeOnReopen
+  case homeTipRareGearPointer
+  case homeTipRareWorktreeColor
+  case homeTipRareAskAgent
+
   case helpSearchPlaceholder
   case helpHitCountOne
   case helpHitCountOther
@@ -1221,8 +1368,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpCatGeneral
   case helpCatWorkspaceTabs
   case helpCatAgents
-  case helpCatTerminal
-  case helpCatBrowser
+  case helpCatViewEdit
   case helpTopSubtitle
   case helpLegendTitle
   case helpLegendWorking
@@ -1235,10 +1381,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpFooterEscClose
   case helpShortcutHelp
   case helpShortcutSettings
+  case helpShortcutToggleWindowPin
   case helpShortcutOpenEditor
   case helpShortcutToggleEditorFace
-  case helpShortcutToggleBrowser
-  case helpShortcutPeekTerminal
+  case helpShortcutPeekTabFace
   case helpShortcutSaveDocument
   case helpShortcutToggleEditorSidebar
   case helpShortcutToggleEditorItemList
@@ -1258,6 +1404,12 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutCloseTab
   case helpShortcutLaunchDefaultAgent
   case helpShortcutAgentPalette
+  case helpShortcutHarnessPrevTurn
+  case helpShortcutHarnessNextTurn
+  case helpShortcutHarnessPrevSession
+  case helpShortcutHarnessNextSession
+  case helpShortcutHarnessToggleLogs
+  case helpShortcutHarnessInterrupt
   case helpShortcutAttentionPalette
   case helpShortcutFind
   case helpShortcutScrollTop
@@ -1267,182 +1419,361 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutFontLarger
   case helpShortcutFontSmaller
   case helpShortcutFontReset
-  case helpShortcutBrowserFocusAddressBar
-  case helpShortcutBrowserDownloads
-  case helpShortcutBrowserOpenExternal
-  case helpShortcutBrowserToggleConsole
 
-  // MARK: - Browser（内蔵ブラウザ・L10nTable+Browser）
-  case browserBarToggleSidebar
-  case browserBarBack
-  case browserBarForward
-  case browserBarReload
-  case browserBarStop
-  case browserBarURLPlaceholder
-  case browserBarSwitchToFull
-  case browserBarSwitchToSheet
-  case browserResizeTooltip
-  case browserSnapFull
-  case browserSnapClose
-  case browserPeekShowTerminal
-  case browserPeekShowEditor
-  case browserPeekShowBoard
-  case browserPeekShowWindow
-  case browserDefaultSpacePersonal
-  case browserDefaultSpaceWork
-  case browserDefaultSpaceResearch
-  case browserSidebarLocalTag
-  case browserSidebarLocalFallback
-  case browserSidebarProfileTooltip
-  case browserSidebarSectionLive
-  case browserSidebarLiveAutoCount
-  case browserSidebarLiveStopped
-  case browserSidebarLiveRemoveTooltip
-  case browserSidebarSectionPinned
-  case browserSidebarSectionToday
-  case browserSidebarClearToday
-  case browserSidebarClearTodayTooltip
-  case browserSidebarNewTab
-  case browserSidebarCloseTabTooltip
-  case browserSidebarAddSpaceTooltip
-  case browserSidebarLocalTooltip
-  case browserSidebarLocalTooltipLive
-  case browserSidebarSpaceTooltip
-  case browserMenuPin
-  case browserMenuAddFavorite
-  case browserMenuUnpin
-  case browserMenuMoveToPinned
-  case browserMenuMoveToToday
-  case browserMenuCloseTab
-  case browserMenuEditSpace
-  case browserMenuDeleteSpace
-  case browserMenuLiveOpen
-  case browserMenuLiveOpenExternal
-  case browserMenuLiveClose
-  case browserMenuLiveRemove
-  case browserProfileHeading
-  case browserProfileCookieNote
-  case browserProfileMCPAllowed
-  case browserProfileMCPBlocked
-  case browserProfileMCPAllowedNote
-  case browserProfileMCPBlockedNote
-  case browserProfileSectionSpace
-  case browserProfileCreateAction
-  case browserProfileEditTooltip
-  case browserProfileCreateTitle
-  case browserProfileEditTitle
-  case browserProfileNameLabel
-  case browserProfileNamePlaceholder
-  case browserProfileColorLabel
-  case browserProfileDeleteAction
-  case browserProfileDeleteTitle
-  case browserProfileDeleteMessage
-  case browserProfileReassignLabel
-  case browserProfileReassignMCPExposeWarning
-  case browserSpaceCreateTitle
-  case browserSpaceEditTitle
-  case browserSpaceNameLabel
-  case browserSpaceNamePlaceholder
-  case browserSpaceIconLabel
-  case browserSpaceProfileLabel
-  case browserSpaceDeleteAction
-  case browserSpaceDeleteTitle
-  case browserSpaceDeleteMessageOne
-  case browserSpaceDeleteMessageOther
-  case browserActionSave
-  case browserActionCreate
-  case browserActionCancel
-  case browserActionDelete
-  case browserActionBack
-  case browserNewTabTitle
-  case browserNewTabQuickAccess
-  case browserNewTabRecentlyClosed
-  case browserBarConsole
-  case browserBarMore
-  case browserMoreZoomLabel
-  case browserMoreZoomOutTooltip
-  case browserMoreZoomResetTooltip
-  case browserMoreZoomInTooltip
-  case browserMoreCopyURL
-  case browserMoreFindInPage
-  case browserMorePin
-  case browserMoreUnpin
-  case browserMoreAlreadyFavorite
-  case browserMorePrint
-  case browserMoreSiteSection
-  case browserMoreClearSiteData
-  case browserMoreClearSiteDataNote
-  case browserMoreAlwaysExternal
-  case browserMoreAlwaysExternalOnNamed
-  case browserMoreAlwaysExternalOnGeneric
-  case browserMoreAlwaysExternalOff
-  case browserMoreOpenInNamedBrowser
-  case browserMoreOpenInExternalBrowser
-  case browserMoreDownloads
-  case browserMoreSettings
-  case browserHandoffBadge
-  case browserHandoffTitleOpenedNamed
-  case browserHandoffTitleOpenedGeneric
-  case browserHandoffTitleWaitingNamed
-  case browserHandoffTitleWaitingGeneric
-  case browserHandoffTitleDisabled
-  case browserHandoffDescOpenedOn
-  case browserHandoffDescOpenedOff
-  case browserHandoffDescWaitingNamed
-  case browserHandoffDescWaitingGeneric
-  case browserHandoffDescDisabled
-  case browserHandoffRuleSubtitle
-  case browserHandoffOpenInAppOnce
-  case browserHandoffOpenInApp
-  case browserHandoffReturnToPage
-  case browserFindPlaceholder
-  case browserFindNoMatch
-  case browserFindPreviousTooltip
-  case browserFindNextTooltip
-  case browserFindCloseTooltip
-  case browserConsoleTabConsole
-  case browserConsoleTabNetwork
-  case browserConsoleFilterAll
-  case browserConsoleFilterErrors
-  case browserConsoleFilterWarnings
-  case browserConsoleClearTooltip
-  case browserConsoleInspector
-  case browserConsoleCloseTooltip
-  case browserConsoleEmpty
-  case browserNetworkEmpty
-  case browserConsoleEvalPlaceholder
-  case browserConsoleMCPAllowed
-  case browserConsoleMCPBlocked
-  case browserNetworkAborted
-  case browserDownloadsTitle
-  case browserDownloadsEmpty
-  case browserDownloadsClearCompleted
-  case browserDownloadsOpenFolder
-  case browserDownloadsRevealTooltip
-  case browserDownloadsCancelTooltip
-  case browserDownloadsStateCompleted
-  case browserDownloadsStateCancelled
-  case browserDownloadsStateFailed
-  case browserDownloadsCardMore
-  case browserDialogTitleAlert
-  case browserDialogTitleAlertGeneric
-  case browserDialogTitleConfirm
-  case browserDialogTitleConfirmGeneric
-  case browserDialogTitlePrompt
-  case browserDialogTitlePromptGeneric
-  case browserDialogSuppress
-  case browserDialogOK
-  case browserToastCopiedURL
-  case browserToastPinned
-  case browserToastUnpinned
-  case browserToastClearedSiteData
-  case browserToastOpenedExternalNamed
-  case browserToastOpenedExternal
-  case browserToastAlwaysExternalEnabledNamed
-  case browserToastAlwaysExternalEnabledGeneric
-  case browserToastAlwaysExternalDisabled
-  case browserToastInspectorGuide
-  case browserToastDownloadStarted
-  case browserToastDownloadCompleted
-  case browserToastDownloadFailed
+  case harnessAgentName
+  case harnessAttentionDeadlock
+  case harnessAttentionTurnFailed
+  case harnessAttentionInquiryCount
+  case harnessCloseConfirmTabTitle
+  case harnessCloseConfirmTabMessage
+  case harnessCloseConfirmClose
+  case harnessCloseConfirmWorkspaceTitleOne
+  case harnessCloseConfirmWorkspaceTitleOther
+  case harnessCloseConfirmWorkspaceMessage
+  case jobCloseConfirmWorkspaceTitle
+  case jobCloseConfirmWorkspaceMessage
+  case registeredJobRemoveConfirmTitle
+  case registeredJobRemoveConfirmMessage
+  case closeConfirmWorkspaceMultipleTitle
+  case harnessCloseConfirmRemoveWorkspace
+  case harnessStateDormantTitle
+  case harnessStateDormantDetail
+  case harnessStateFatalTitle
+  case harnessStateDbUnavailableTitle
+  case harnessStateDbUnavailableDetail
+  case harnessStateCorruptTitle
+  case harnessStateCorruptDetail
+  case harnessStateLoadFailedTitle
+  case harnessStateLoadFailedDetail
+  case harnessActionReconnect
+  case harnessActionRetry
+  case harnessActionConfigureAdapter
+  case harnessActionSwitchModel
+  case harnessActionSelectModel
+  case harnessActionOpenUsage
+  case harnessActionReturnToDraftHelp
+  case harnessActionOpen
+  case harnessOpenFileHelp
+  case harnessLinkOpenInEditor
+  case harnessLinkCopyPath
+  case harnessBannerResuming
+  case harnessBannerSavedDisconnected
+  case harnessBannerAwaitingJob
+  case harnessBannerAdapterMissingAll
+  case harnessBannerAdapterMissingKind
+  case harnessBannerSavedFolderMissing
+  case harnessBannerResumeFailed
+  case harnessBannerFatal
+  case harnessBannerFreshConnectFailed
+  case harnessBannerFreshFolderMissing
+  case harnessBannerFallbackExhausted
+  case harnessBannerFallbackExhaustedRecovery
+  case harnessBannerFallbackAdapterOnly
+  case harnessBreadcrumbRootLabel
+  case harnessSessionStateWaitingChild
+  case harnessSessionStateWaitingParent
+  case harnessSessionStateWaitingUser
+  case harnessSessionStateFailed
+  case harnessSessionStateCancelled
+  case harnessStreamEmpty
+  case harnessMarkdownCopy
+  case harnessMarkdownCopied
+  case harnessCopyResponse
+  case harnessMarkdownTaskChecked
+  case harnessMarkdownTaskUnchecked
+  case harnessLogVerbDelegate
+  case harnessLogVerbQuestion
+  case harnessLogVerbReport
+  case harnessLogVerbFailed
+  case harnessLogVerbAnswer
+  case harnessLogVerbNotice
+  case harnessLogVerbAutoApproved
+  case harnessLogVerbApprovalPolicy
+  case harnessLogVerbWarning
+  case harnessLogVerbCancelled
+  case harnessLogVerbConnected
+  case harnessLogVerbUndelivered
+  case harnessWorkStepsOne
+  case harnessWorkStepsOther
+  case harnessWorkThought
+  case harnessWorkThoughtCount
+  case harnessWorkFailedCount
+  case harnessTurnSpineRailLabel
+  case harnessTurnSpineSegmentLabel
+  case harnessTurnSpineOverflowAbove
+  case harnessTurnSpineOverflowBelow
+  case harnessTurnSpineWaitingCount
+  case harnessTurnSpineStepsOne
+  case harnessTurnSpineStepsOther
+  case harnessLogNoteRunning
+  case harnessLogNoteUnknownStatus
+  case harnessLogNoteFailed
+  case harnessLogNoteResumed
+  case harnessLogNoteAskParent
+  case harnessLogNoteQuestionCount
+  case harnessLogNoteAuto
+  case harnessLogNoteGroupOnly
+  case harnessLogNoteGroupDelivered
+  case harnessLogNoteGroupHeld
+  case harnessLogNoteGroupProgress
+  case harnessLogNoteGroupBatchDelivered
+  case harnessLogNoteGroupWaitingTurnEnd
+  case harnessLogNoteGroupWaitingSessions
+  case harnessLogNoteModelSwitched
+  case harnessLogNoteApprovalSwitchedNextTurn
+  case harnessLogNoteModelFallback
+  case harnessLogNoteModelRejected
+  case harnessLogNoteCountOne
+  case harnessLogNoteCountOther
+  case harnessLogNoteDeadlock
+  case harnessLogNoteReportDeferred
+  case harnessLogNoteWaitsCountOne
+  case harnessLogNoteWaitsCountOther
+  case harnessLogNoteRemainingWaitsOne
+  case harnessLogNoteRemainingWaitsOther
+  case harnessLogNoteReconnected
+  case harnessLogNoteConnected
+  case harnessLogRejectInterrupted
+  case harnessLogRejectSkillUnavailable
+  case harnessLogRejectRoleUnavailable
+  case harnessLogRejectFallbackExhausted
+  case harnessLogRejectGeneric
+  case harnessLogDeadlockMain
+  case harnessLogDeadlockGuidance
+  case harnessLogReportDeferredMain
+  case harnessLogCancelByInterrupt
+  case harnessLogCancelByExit
+  case harnessRoleSourceUser
+  case harnessRoleSourceRepository
+  case harnessLogDetailRoleLayer
+  case harnessLogDetailSkill
+  case harnessLogDetailAssignment
+  case harnessLogDetailAssignmentAssigned
+  case harnessLogDetailAssignmentInherited
+  case harnessLogDetailAssignmentExplicit
+  case harnessLogDetailAssignmentSoftExplicit
+  case harnessBreadcrumbHiddenAncestors
+  case harnessLogDetailGroup
+  case harnessLogDetailModel
+  case harnessLogDetailSystemPrompt
+  case harnessLogDetailTools
+  case harnessLogMCPExcludedCommandNotFound
+  case harnessLogMCPExcludedHTTPUnsupported
+  case harnessLogNoteMCPExcludedOne
+  case harnessLogNoteMCPExcludedOther
+  case harnessLogDetailGroupHeldTurnEnd
+  case harnessLogDetailGroupHeldSessions
+  case harnessLogDetailRequestedModel
+  case harnessLogDetailCurrentModel
+  case harnessLogDetailModelOptions
+  case harnessLogDetailApprovalPolicy
+  case harnessLogDetailRequestedMode
+  case harnessLogDetailAppliedMode
+  case harnessLogDetailApprovalNextTurn
+  case harnessLogDetailWaitChild
+  case harnessLogDetailWaitParent
+  case harnessLogDetailWaitUser
+  case harnessLogDetailOpenChild
+  case harnessLogBodyTruncated
+  case harnessDiffHunkSkippedOne
+  case harnessDiffHunkSkippedOther
+  case harnessDiffTruncatedNoticeOne
+  case harnessDiffTruncatedNoticeOther
+  case harnessDiffTruncatedPreviewOne
+  case harnessDiffTruncatedPreviewOther
+  case harnessDiffInputTooLarge
+  case harnessDiffInputTooLargePreview
+  case harnessDiffEmpty
+  case harnessInquiryDefaultTitle
+  case harnessInquiryOpenSourceHelp
+  case harnessInquiryMoreCount
+  case harnessInquiryOtherLabel
+  case harnessInquiryOtherPlaceholder
+  case harnessInquiryInterrupt
+  case harnessInquiryBack
+  case harnessInquiryNext
+  case harnessInquirySubmit
+  case harnessInquiryTruncatedContent
+  case harnessInquiryShowRawInput
+  case harnessInquiryHideRawInput
+  case harnessInquiryNoPermissionOptions
+  case harnessInquiryElevateToNever
+  case harnessInquiryElevateToNeverHelp
+  case harnessPermissionHeadingEditAndExecute
+  case harnessPermissionHeadingEdit
+  case harnessPermissionHeadingExecute
+  case harnessPermissionHeadingDelete
+  case harnessPermissionHeadingMove
+  case harnessPermissionHeadingRead
+  case harnessPermissionHeadingSearch
+  case harnessPermissionHeadingFetch
+  case harnessPermissionHeadingGeneric
+  case harnessTrustPromptTitleRepo
+  case harnessTrustPromptTitleFolder
+  case harnessTrustPromptBodyRepo
+  case harnessTrustPromptBodyFolder
+  case harnessTrustPromptTrustAndSend
+  case harnessTrustPromptTrustAndResume
+  case harnessTrustPromptDecline
+  case harnessComposerPlaceholderLive
+  case harnessComposerPlaceholderQueued
+  case harnessComposerPlaceholderOffline
+  case harnessComposerPlaceholderSubagent
+  case harnessComposerPlaceholderDraft
+  case harnessComposerPlaceholderConnecting
+  case harnessDraftHeading
+  case harnessDraftNoAdapterLabel
+  case harnessComposerQueuedHeader
+  case harnessComposerQueuedMore
+  case harnessComposerStop
+  case harnessComposerStopHelp
+  case harnessComposerSendHelp
+  case harnessComposerInterruptArmHint
+  case harnessLivePhaseConnecting
+  case harnessLivePhaseWaitingResponse
+  case harnessLivePhaseThinking
+  case harnessLivePhaseRunningTool
+  case harnessLivePhaseStreaming
+  case harnessLivePhaseWaitingChildren
+  case harnessLivePhaseBackgroundWorking
+  case harnessLiveJumpLatest
+  case harnessLiveJumpSession
+  case harnessSlashCommandLayer
+  case harnessSlashModelDesc
+  case harnessStatusModelSwitching
+  case harnessStatusModelUnset
+  case harnessStatusSessionCount
+  case harnessStatusNextTurn
+  case harnessStatusEffortUnset
+  case harnessStatusApprovalNextTurnHelp
+  case harnessModelPaletteEmpty
+  case harnessModelPaletteNoMatch
+  case harnessModelPaletteErrorFallback
+  case harnessModelBlockerClosing
+  case harnessModelBlockerSwitching
+  case harnessModelBlockerEffortChanging
+  case harnessModelBlockerApprovalSwitching
+  case harnessModelBlockerNotReady
+  case harnessModelBlockerTurnActive
+  case harnessSessionsPaletteEmpty
+  case harnessStashCount
+  case harnessStashOpenHelp
+  case harnessStashOpenShortcutHelp
+  case harnessStashSaveComposer
+  case harnessStashSaveComposerHelp
+  case harnessStashEmpty
+  case harnessStashAddRow
+  case harnessStashAddPlaceholder
+  case harnessStashEditField
+  case harnessStashClose
+  case harnessStashSave
+  case harnessStashAdd
+  case harnessStashDelete
+  case harnessStashSend
+  case harnessStashSendToQueue
+  case harnessStashSendShortcutHelp
+  case harnessSessionWaitingBadge
+  case harnessApprovalPaletteNextTurnNotice
+  case harnessApprovalPaletteErrorFallback
+  case harnessApprovalBlockerClosing
+  case harnessApprovalBlockerSwitching
+  case harnessApprovalBlockerModelSwitching
+  case harnessApprovalBlockerEffortChanging
+  case harnessApprovalBlockerNotReady
+  case harnessModelPopoverPlaceholder
+  case harnessModelPopoverDefaultModel
+  case harnessModelPopoverStartCustom
+  case harnessModelPopoverDraftCustom
+  case harnessModelPopoverUncached
+  case harnessModelPopoverAdapterMissing
+  case harnessModelPopoverAdapterError
+  case harnessModelPopoverOpenSettings
+  case harnessModelPopoverFetchAction
+  case harnessModelPopoverFetchModels
+  case harnessModelPopoverFetchingModels
+  case harnessModelPopoverRefetchModels
+  case harnessModelPopoverInvalidModelId
+  case harnessModelPopoverHandingOff
+  case harnessModelPopoverBlockedInquiries
+  case harnessModelPopoverBlockedChildren
+  case harnessEffortDefaultHeading
+  case harnessEffortConversationHeading
+  case harnessEffortUnset
+  case harnessEffortCLISetting
+  case harnessEffortDefault
+  case harnessEffortRecommended
+  case harnessEffortFetching
+  case harnessEffortUnavailable
+  case harnessEffortUnsupported
+  case harnessEffortErrorFallback
+  case harnessEffortBlockerClosing
+  case harnessEffortBlockerNotReady
+  case harnessEffortBlockerModelSwitching
+  case harnessEffortBlockerApprovalSwitching
+  case harnessEffortBlockerChanging
+  case harnessUsageContextHeading
+  case harnessUsageQuotaHeading
+  case harnessUsageReservedLabel
+  case harnessUsageReservedInline
+  case harnessUsageReserveOnHelp
+  case harnessUsageReserveOffHelp
+  case harnessUsageFallbackSettingsHelp
+  case harnessUsageRefresh
+  case harnessUsageActiveTag
+  case harnessUsageLoading
+  case harnessUsageUnavailable
+  case harnessUsageTokens
+  case harnessUsageFooterHelp
+  case harnessTransientErrorDismiss
+  case harnessHandoffSummaryRecentTurns
+  case harnessHandoffSummaryChangedFiles
+  case harnessHandoffSummaryChildren
+  case harnessHandoffSummaryMore
+  case harnessHandoffToggleHelp
+  case helpShortcutHarnessModel
+  case helpShortcutHarnessStash
+  case harnessSessionStateWaitingRecovery
+  case harnessLivePhaseWaitingRecovery
+  case harnessHandoffTriggerQuota
+  case harnessHandoffTriggerThreshold
+  case harnessHandoffTriggerReserved
+  case harnessHandoffTriggerAdapter
+  case harnessHandoffCauseQuotaPool
+  case harnessHandoffCauseQuota
+  case harnessHandoffCauseThresholdPool
+  case harnessHandoffCauseThreshold
+  case harnessHandoffCauseReserved
+  case harnessHandoffCauseAdapter
+  case harnessHandoffCauseRecovery
+  case harnessHandoffTailRoot
+  case harnessHandoffTailChild
+  case harnessHandoffTailRecovered
+  case harnessLogVerbWaiting
+  case harnessLogVerbWaited
+  case harnessLogVerbStopped
+  case harnessLogFallbackExhaustedMain
+  case harnessLogNoteEarliestRecovery
+  case harnessExhaustedReasonQuotaPool
+  case harnessExhaustedReasonQuota
+  case harnessExhaustedReasonThresholdPool
+  case harnessExhaustedReasonThreshold
+  case harnessExhaustedReasonReserved
+  case harnessExhaustedReasonAdapter
+  case harnessExhaustedReasonSwitchFailed
+  case harnessExhaustedRemaining
+  case harnessBannerRecoveryWaitRoot
+  case harnessBannerRecoveryWaitChild
+  case harnessBannerRecoveryWaitChildRole
+  case harnessBannerRecoveryWaitSelf
+  case harnessBannerRecoveryWaitSelfRole
+  case harnessBannerRecoveryAutoResume
+  case harnessBannerRecoveryAutoResumeUnknown
+  case harnessBannerRecoveryEarliest
+  case harnessBannerRecoverySoon
+  case harnessBannerRecoveryOthers
+  case harnessBannerExhaustedStop
+  case harnessBannerPinnedStop
+  case harnessBannerExhaustedStopDismissHelp
+  case harnessActionStopConversation
+  case harnessActionOpenNamedSession
 }

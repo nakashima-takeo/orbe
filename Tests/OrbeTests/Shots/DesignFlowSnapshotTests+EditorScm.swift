@@ -4,10 +4,6 @@ import XCTest
 
 @testable import Orbe
 
-/// ソース管理パネルの flow（fixture は `ScmFixtures`——本物の git の場。状態は本物の操作が生む）:
-/// 初期状態（ステージ済み 1・変更 3・未 push 3 と origin 2 のグラフ、変更の行を選ぶ）→ 子の区分を畳む → 端末でコミットして
-/// 変更なし（「変更なし」の一言とグラフ・同期 ↑N ↓M）→ push して先行も遅れも無い（数の無い同期）→ upstream の無いブランチ
-/// （ブランチを公開）→ git 管理外。実行中の札・失敗の札・破棄の確認は、窓に付けた面の中で撮る `testEditorScmActions`。
 extension DesignFlowSnapshotTests {
   func testEditorScm() throws {
     let queriesRoot = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
@@ -28,28 +24,37 @@ extension DesignFlowSnapshotTests {
       ])
   }
 
-  /// 初期状態・子の区分を畳む（コミットのポップアップは、窓に付けた面の中で撮る `testEditorScmCommit`）。
   private func panelSteps(_ scene: ScmFixtures.Scene) -> [(label: String, action: () -> Void)] {
     let panel = scene.panel
+    var closeMenu: () -> Void = {}
     return [
       (
         "open",
         {
-          panel.click(ScmRowID(section: .changes, path: "src/agent/StateHooks.swift"))
+          panel.click(.file(.changes, "src/agent/StateHooks.swift"))
           pumpMain(until: { scene.pane.showsDiff(of: "src/agent/StateHooks.swift") }, "押した行の diff")
         }
       ),
       (
-        "collapsed",
+        "menu",
         {
-          panel.toggle(.staged)
-          pumpMain(until: { panel.layout.items.count == 5 }, "畳んだ行の組")
+          guard let row = panel.layout.index[.file(.changes, "README.md")] else {
+            return XCTFail("README.md の行が無い")
+          }
+          closeMenu = self.openMenu(scene.pane.scmList.list, row: row)
+        }
+      ),
+      (
+        "filtered",
+        {
+          closeMenu()
+          panel.setFilter("Hook")
+          pumpMain(until: { panel.layout.items.count == 6 }, "絞り込んだ行の組")
         }
       ),
     ]
   }
 
-  /// 本物の git の操作で作るブランチの姿——同期・先行も遅れも無い・公開。
   private func branchSteps(_ scene: ScmFixtures.Scene) -> [(label: String, action: () -> Void)] {
     let panel = scene.panel
     let control = panel.control
@@ -62,6 +67,7 @@ extension DesignFlowSnapshotTests {
           try? git(["add", "-A"])
           try? git(["commit", "-qm", "README: 畳んでから渡す"])
           control.message = ""
+          panel.setFilter("")
           pumpMain(
             until: { panel.changes.count == 0 && panel.syncState?.action != .sync(nil) },
             "変更なしで同期のボタン")
@@ -86,7 +92,6 @@ extension DesignFlowSnapshotTests {
     ]
   }
 
-  /// git 管理外のフォルダの面（ソース管理のパネルを出す）。
   private func plainScene(queriesRoot: URL) throws -> ScmPlainScene {
     let dir = TestScratch.caseDir.appendingPathComponent("orbe-scm-plain-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -95,10 +100,9 @@ extension DesignFlowSnapshotTests {
   }
 }
 
-/// git 管理外の根の面。
 @MainActor
 private final class ScmPlainScene {
-  private let tab: TerminalTab
+  private let tab: WorkspaceTab
   private var warmWindow: NSWindow?
   var pane: EditorPaneView { tab.group.view.editor }
 
@@ -106,9 +110,9 @@ private final class ScmPlainScene {
     let group = TabGroup(
       key: GitWorktreeRoot.root(of: directory.path),
       editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-    tab = TerminalTab(cwd: directory.path, group: group)
-    group.view.add(terminal: tab.terminal)
-    group.view.show(terminal: tab.terminal)
+    tab = WorkspaceTab(cwd: directory.path, group: group)
+    group.view.add(face: tab.tabFace)
+    group.view.show(face: tab.tabFace)
     group.editor.selectScreen(.changes)
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1100, height: 640), styleMask: [.borderless],

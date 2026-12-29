@@ -2,30 +2,16 @@ import CoreGraphics
 import CoreText
 import Metal
 
-/// グリフのアトラス（倍率と色空間の組ごとに 1 つを全部の面で共有する。描画スレッドだけが触る）。Core Text でラスタライズし、Core Text
-/// の描き方を再現する——鍵は（フォント、グリフ、横の少数ピクセル位置、太らせの段）。
-///
-/// - 横の少数ピクセル位置は Core Text の量子化に合わせる（字の原点を 1x で 1/3px、2x で 1/2px、3x 以上で 1px に切り捨てる）。
-///   色付きのグリフ（ビットマップ）は Core Graphics が少数位置に置かず、絵の左端を最も近い装置の画素に丸める。
-/// - 太らせ（font smoothing 相当）の段は 0…5（0 は太らせ無し）。字の色と倍率からどの段にするかは `DilationProbe` が決める。
-/// - 色付きのグリフ（絵文字）は RGBA の別の頁に、面が描く色空間で描いて置く（別の色空間で描いてから写すと、Core Text が
-///   その色空間へ直に描いた絵と色がずれる）。
-/// - 頁が埋まれば頁を足す。上限に当たって置けない字は、そのコマに描かない。前のコマまでの字が場所を取っていたなら埋まった
-///   ことを示し（`isFull`）、描画の口が GPU が頁を読み終えてから全体を作り直して（追い出しはしない）そのコマを描き直す。
-///   空のアトラスから始めたコマだけで埋まったなら、作り直しても同じ所で埋まるので示さない（描き直し続けない）。
 final class GlyphAtlas {
   struct Entry {
     var u: Int16
     var v: Int16
     var w: Int16
     var h: Int16
-    /// ペン位置の整数 px から見た画像の左端。
     var left: Int16
-    /// 基線から見た画像の上端（上が正）。
     var top: Int16
     var page: UInt8
     var isColor: Bool
-    /// 字の原点から絵の左端まで（px、丸める前）。色付きのグリフの置き方に使う。
     var bearing: Float
   }
 
@@ -44,13 +30,9 @@ final class GlyphAtlas {
   private(set) var colorPages: [MTLTexture] = []
   private var monoPackers: [ShelfPacker] = []
   private var colorPackers: [ShelfPacker] = []
-  /// 作った項目と、（フォント・横の少数ピクセル位置・太らせの段）ごとにグリフの番号で引くその番号 + 1（0 は未作成）——
-  /// 字ごとに辞書を引かない。
   private var entries: [Entry] = []
   private var tables: [[Int32]] = []
-  /// 前のコマまでの字が場所を取っていて、頁が上限まで埋まった。次のコマの前に作り直す。
   private(set) var isFull = false
-  /// 頁に置いた字の数と、このコマの始まりに前のコマまでの字が頁にあったか。
   private var placed = 0
   private var holdsEarlierFrames = false
 
@@ -62,12 +44,10 @@ final class GlyphAtlas {
     variants = Self.subpixelVariants(scale: scale)
   }
 
-  /// コマを組み始める（アトラスを共有する面ごとのコマのたび）。
   func beginFrame() {
     holdsEarlierFrames = placed > 0
   }
 
-  /// 頁を空にして作り直す（頁の texture は使い回す）。
   func reset() {
     placed = 0
     entries.removeAll()
@@ -77,7 +57,6 @@ final class GlyphAtlas {
     isFull = false
   }
 
-  /// 字の原点 `x`（px）に置くグリフの項目と、項目の `left` を足す整数の原点。頁が埋まって置けなければ nil。
   func glyph(font: UInt16, glyph: CGGlyph, x: Double, dilation: Int) -> (Entry, pen: Double)? {
     if fonts.isColor(font) {
       guard let entry = entry(font: font, glyph: glyph, variant: 0, dilation: 0) else { return nil }
@@ -85,7 +64,6 @@ final class GlyphAtlas {
       return (entry, (x + bearing).rounded() - bearing.rounded())
     }
     let n = Double(variants)
-    // 誤差で境目を跨がないよう僅かに足す。
     let quantized = (x * n + 1e-3).rounded(.down)
     let whole = (quantized / n).rounded(.down)
     let variant = Int(quantized - whole * n)
@@ -95,7 +73,6 @@ final class GlyphAtlas {
     return (entry, whole)
   }
 
-  /// 色付きのフォントの項目は太らせの段 0 で引く（呼び手が決める）。
   private func entry(font: UInt16, glyph: CGGlyph, variant: Int, dilation: Int) -> Entry? {
     let table = (Int(font) * variants + variant) * DilationProbe.levels + dilation
     let index = Int(glyph)
@@ -117,7 +94,6 @@ final class GlyphAtlas {
     return entry.w == 0 ? nil : entry
   }
 
-  /// 描くものが無いグリフは空の項目。頁が埋まって置けなければ nil（その字はこのコマに出ない）。
   private func rasterize(font id: UInt16, glyph: CGGlyph, variant: Int, dilation: Int) -> Entry? {
     let (font, isColor) = fonts.font(id)
     let empty = Entry(
@@ -127,7 +103,6 @@ final class GlyphAtlas {
     CTFontGetBoundingRectsForGlyphs(font, .horizontal, &glyph, &rect, 1)
     guard !rect.isEmpty else { return empty }
     let shift = CGFloat(variant) / CGFloat(variants)
-    // 縁のにじみの分、1px ずつ広げる。
     let x0 = Int((rect.minX * scale + shift).rounded(.down)) - 1
     let x1 = Int((rect.maxX * scale + shift).rounded(.up)) + 1
     let y0 = Int((rect.minY * scale).rounded(.down)) - 1
@@ -151,11 +126,9 @@ final class GlyphAtlas {
       context.setShouldAntialias(true)
       context.setAllowsFontSubpixelPositioning(true)
       context.setShouldSubpixelPositionFonts(true)
-      // 置く位置は量子化の区切りの始まりなので、Core Text 自身に量子化させて同じ区切りの字形を描かせる。
       context.setAllowsFontSubpixelQuantization(true)
       context.setShouldSubpixelQuantizeFonts(true)
       if let fill = DilationProbe.fill(level: dilation) {
-        // 字の色の明るさに応じた太らせを Core Graphics にさせる（塗りの明るさで段が決まる）。
         context.setAllowsFontSmoothing(true)
         context.setShouldSmoothFonts(true)
         context.setFillColor(gray: fill, alpha: 1)
@@ -180,7 +153,6 @@ final class GlyphAtlas {
       top: Int16(y1), page: UInt8(slot.page), isColor: isColor, bearing: Float(rect.minX * scale))
   }
 
-  /// 頁の中の置き場所。
   private struct Slot {
     var page: Int
     var x: Int
@@ -219,7 +191,6 @@ final class GlyphAtlas {
   }
 }
 
-/// 棚詰め。高さの近い棚へ左から詰め、無ければ下に棚を足す。置いたものの右と下には `gap` の隙間を空ける。
 struct ShelfPacker {
   static let gap = 1
 

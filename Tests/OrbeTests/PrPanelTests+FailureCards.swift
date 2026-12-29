@@ -3,20 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-/// PR の画面の失敗の札（`PrFailureCards`）——GitHub から読めていないときの札は 4 つの読み（今のブランチの PR の引き直し・中身・
-/// レビューのやりとり・レビューとチェックの結果）の失敗で 1 枚。× で閉じた印は札の単位で、どの読みも通るか、人が再読込を頼む
-/// まで残り、その間は自動の読み直しの失敗でも別の読みの初めての失敗でも出直さない。確認済みの札は読みが通っても残り、× で
-/// 消える。送信の失敗は、レビューのポップアップが開いていればポップアップの中だけに出て、閉じていれば札に出る。ポップアップを
-/// 閉じても消えず、札の × で消える。
-///
-/// 壊れると何が起きるか: ネットワークが切れると札が何枚も重なる。× で閉じた札が、前面に戻るたびの読み直しや、別の読みの失敗で
-/// 出直す。読みが失敗したままの別の PR へ替わってから戻ると、前に閉じた印が残って札が出ない。再読込を押して失敗しても札が
-/// 出ない。読めるようになった後の失敗で札が出ない。読めるようになっても札が残る。確認済みを反映できなかった札が、次の読み直しで
-/// 見る前に消える。結果の読みだけが失敗しているとき、古いチェックの結果を出したまま札が出ない。送信中に閉じたポップアップの
-/// 送信の失敗に気づけない。ポップアップの中の帯と札に同じ失敗が二重に出る。時間切れの後にポップアップを閉じると警告が消え、
-/// 同じレビューを警告なしに送り直せる。
 extension PrPanelTests {
-  /// 今の札の種類（上から）。
   private func cardKinds(reviewIsOpen: Bool = false) -> [PrFailureCard.Kind] {
     cards(reviewIsOpen: reviewIsOpen).map(\.kind)
   }
@@ -26,7 +13,6 @@ extension PrPanelTests {
       of: panel.pullRequest, reviewIsOpen: reviewIsOpen, LocalizationStore(language: .ja))
   }
 
-  /// 3 つの読み（今のブランチの PR の引き直し・中身・レビューのやりとり）が `reason` で失敗するまで待つ。
   private func waitForReadFailures(_ reason: GitHubFailure, _ message: String) {
     let state = panel.state
     pumpMain(
@@ -36,8 +22,6 @@ extension PrPanelTests {
       }, message)
   }
 
-  /// GitHub から読めない間、札は 1 枚。× で閉じると、自動の読み直しが失敗しても出直さず、再読込を頼んで失敗すると出る。読めれば、
-  /// 閉じていなくても消える。
   func testReadingFailuresShowOneCardThatStaysClosedUntilAReloadIsAsked() throws {
     let state = try reviewed()
     readFailure = .unreachable
@@ -68,7 +52,6 @@ extension PrPanelTests {
     XCTAssertEqual(cardKinds(), [], "閉じていなくても消える")
   }
 
-  /// レビューとチェックの結果の読みだけが失敗しても、読めていない札が出る。
   func testAResultsReadFailureAloneShowsTheReadingCard() throws {
     resultsReadFailure = .unreachable
     let state = try reviewed()
@@ -80,8 +63,6 @@ extension PrPanelTests {
     XCTAssertEqual(cardKinds(), [.reading])
   }
 
-  /// 閉じた印は札の単位——一部の読みだけが失敗しているときに閉じると、別の読みが後から初めて失敗しても出直さない。4 つの読みが
-  /// どれも失敗していない状態になれば印は外れ、次に読みが失敗すると、再読込を頼まなくても出る。
   func testTheReadingCardStaysClosedUntilEveryReadSucceeds() throws {
     let state = try reviewed()
     reviewReadFailure = .unreachable
@@ -107,8 +88,6 @@ extension PrPanelTests {
     XCTAssertEqual(cardKinds(), [.reading], "読めた後の失敗は、再読込を頼まなくても出る")
   }
 
-  /// 閉じた印は、閉じたときの PR に結ぶ——読みが失敗したままの別の PR へ替わってから元の PR へ戻ると、読めていない札はまた
-  /// 出る（替わった先でも読めていないので、「どの読みも通った」では印が外れない）。
   func testTheReadingCardComesBackAfterThePullRequestChangesAndReturns() throws {
     let first = try reviewed()
     reviewReadFailure = .unreachable
@@ -133,7 +112,6 @@ extension PrPanelTests {
     XCTAssertEqual(cardKinds(), [.reading], "元の PR へ戻ると、読めていない札はまた出る")
   }
 
-  /// 確認済みの書き込みの失敗の札は、続く読みが通っても残り、× で消える。もう一度付け外しして通らなければ、また出る。
   func testAViewedFailureCardOutlivesReadsUntilItIsClosed() throws {
     let state = try reviewed()
     viewedFailure = .rateLimited
@@ -141,7 +119,6 @@ extension PrPanelTests {
     pumpMain(until: { state.viewedFailure != nil }, "前提: 確認済みの書き込みが失敗する")
     XCTAssertEqual(cardKinds(), [.viewed])
 
-    // 読みが通ったことを、失敗の後の読みで見る。
     readFailure = .unreachable
     state.reload()
     pumpMain(
@@ -159,8 +136,6 @@ extension PrPanelTests {
     XCTAssertEqual(cardKinds(), [.viewed], "また出る")
   }
 
-  /// ポップアップを開いたまま送信が失敗すると、ポップアップは開いたままで札は出ない。送信中に閉じたポップアップの送信が失敗すると
-  /// 札に出て、ポップアップを開くと札からは消える。どちらも、ポップアップを閉じると札に戻る。
   func testASubmissionFailureShowsInTheOpenPopupOrElseAsACard() throws {
     let state = try reviewed()
     let popup = EditorPopup()

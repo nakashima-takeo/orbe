@@ -1,29 +1,43 @@
 import SwiftUI
 
-/// 選択可能な行の共通表現（§5「選択は tint 塗り」）。
-/// - selected: `selectionFill` の淡塗り（radius 8）
-/// ホバーは独立着色せず、開始のみ `onHoverEnter` で通知する（呼び出し側が `selected` を追従させる）。
-/// これにより着色行は常に `selected` の 1 つに保たれる。
-/// Palette 行が共有する土台。行密度は §5 Palette row 契約（padding 5×10・radius 8）。
 struct SelectableRow<Content: View>: View {
   let selected: Bool
   let action: () -> Void
-  /// ホバー開始（enter）のみ通知する。終了では何もしない（選択はその行に残す）。
   var onHoverEnter: () -> Void = {}
+  var trailingHoverActions: AnyView?
   @ViewBuilder let content: () -> Content
+
+  @State private var isHovered = false
+
+  private static var horizontalPadding: CGFloat { Theme.Space.step + Theme.Space.hair }
+  private static var verticalPadding: CGFloat { 5 }
 
   var body: some View {
     content()
-      .padding(.vertical, 5)
-      .padding(.horizontal, Theme.Space.step + Theme.Space.hair)
+      .padding(.vertical, Self.verticalPadding)
+      .padding(.horizontal, Self.horizontalPadding)
       .frame(maxWidth: .infinity, alignment: .leading)
+      .contentShape(Rectangle())
+      .onTapGesture(perform: action)
+      .overlay(alignment: .topTrailing) {
+        if isHovered, let trailingHoverActions {
+          trailingHoverActions
+            .contentShape(Rectangle())
+            .onTapGesture {}
+            .padding(.top, Self.verticalPadding)
+            .padding(.trailing, Self.horizontalPadding)
+        }
+      }
+      .environment(\.paletteRowSelected, selected)
+      .environment(\.paletteRowHovered, isHovered)
       .background(
         RoundedRectangle(cornerRadius: Theme.Radius.row)
           .fill(rowFill)
       )
-      .contentShape(Rectangle())
-      .onTapGesture(perform: action)
-      .onHover { if $0 { onHoverEnter() } }
+      .onHover { hovering in
+        isHovered = hovering
+        if hovering { onHoverEnter() }
+      }
   }
 
   private var rowFill: Color {

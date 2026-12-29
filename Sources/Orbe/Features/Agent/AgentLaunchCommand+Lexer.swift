@@ -1,10 +1,8 @@
 import Foundation
 
-/// 対話エージェントのカスタム起動コマンド文字列の POSIX sh 1 パス字句スキャナ。
 extension AgentLaunchCommand {
   struct WordToken: Equatable {
     let raw: String
-    /// 展開を含まない語について引用符・エスケープを解いた値。展開を含む場合は nil。
     let staticValue: String?
     let hasQuotesOrExpansion: Bool
     let isAssignment: Bool
@@ -173,7 +171,6 @@ private extension AgentLaunchCommand.Lexer {
     throw .unclosedSingleQuote
   }
 
-  /// ANSI-C クォート（`$'...'`）を走査する。`\'`・`\\` 等の `\` エスケープを 2 文字単位で読み飛ばす。
   mutating func scanDollarSingleQuoted() throws(AgentLaunchCommand.SyntaxError) {
     index += 1
     while !isAtEnd {

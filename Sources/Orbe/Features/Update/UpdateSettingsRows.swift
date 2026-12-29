@@ -1,10 +1,5 @@
 import SwiftUI
 
-/// 設定›アップデートの行コンテンツ群。`SettingsPaletteModel+Update` が
-/// `RowItem.customContent` として組み、キー操作（↵/→）は palette 側の行活性が担う。
-/// ビューは `UpdateState`（@Observable）を直接読むため、進捗・状態遷移は行再構築なしでライブに追従する。
-
-/// 最終確認時刻の表示（"たった今" / "今日 21:04"）。状態カードとバージョン行が共有する語彙。
 enum UpdateLastCheckText {
   static func string(_ date: Date?, _ l10n: LocalizationStore) -> String {
     guard let date else { return l10n.string(.updateLastCheckedNever) }
@@ -20,13 +15,8 @@ enum UpdateLastCheckText {
   }
 }
 
-/// `.idle`（このセッションでまだ何も起きていない）の見え 2 通り。カードもテストもここを読む。
-/// updater が動いていないビルドは確認そのものが走らないため「確認しない」と言い、それ以外は
-/// 「まだ確認していない」と言う——どちらも「最新です」ではない。
 enum UpdateIdleAppearance: Equatable {
-  /// まだ確認していない（最終確認時刻を添える）。
   case notChecked
-  /// このビルドでは確認しない（起動ゲートを通らなかった）。
   case checkDisabled
 
   static func resolve(_ availability: UpdateState.CheckAvailability) -> UpdateIdleAppearance {
@@ -40,8 +30,6 @@ enum UpdateIdleAppearance: Equatable {
     }
   }
 
-  /// 中立の状態点（notChecked）はカード族の書式「状態色 × 0.24」、更新の経路そのものが無い
-  /// （checkDisabled）は状態色を持たない中立ヘアライン。
   var border: Color {
     switch self {
     case .notChecked: return Color.theme.stateIdle.opacity(0.24)
@@ -50,9 +38,6 @@ enum UpdateIdleAppearance: Equatable {
   }
 }
 
-/// 最上段の状態カード。7 通りの見え（まだ確認していない / 確認しない / 確認中 / DL中 / 最新 / 失敗 /
-/// 適用待ち）。`.idle` は確認の可否で 2 つに分かれる（`UpdateIdleAppearance`）。
-/// トーストに出るのは「適用待ち」だけで、他の状態はここにしか現れない。
 struct UpdateStatusCardRow: View {
   let state: UpdateState
   @Environment(\.localization) private var l10n
@@ -111,8 +96,6 @@ struct UpdateStatusCardRow: View {
               .foregroundStyle(Color.theme.textMuted)
           }
           Spacer(minLength: 0)
-          // 再試行は「今すぐ確認」と同じ導線＝同じ可否に従う。押せない間は disabled の減光で示す
-          // （行の「今すぐ確認」と同じ register）。
           Button(l10n.string(.updateRetry)) { state.onCheckNow() }
             .buttonStyle(DSSecondaryButtonStyle())
             .disabled(!state.canCheckNow)
@@ -156,7 +139,6 @@ struct UpdateStatusCardRow: View {
             .font(Font.theme.label)
             .foregroundStyle(Color.theme.textPrimary)
           Spacer(minLength: 0)
-          // 確認しないビルドは右端に何も出さない。バージョンと最終確認時刻は直下の情報行が持つ。
           if idleAppearance == .notChecked {
             (Text("v\(state.currentVersion)").foregroundStyle(Color.theme.textSecondary)
               + Text(" · " + UpdateLastCheckText.string(state.lastCheck, l10n))
@@ -191,9 +173,6 @@ struct UpdateStatusCardRow: View {
     case .notChecked:
       dot(Color.theme.stateIdle)
     case .checkDisabled:
-      // カード族のグリフは実寸＝スロット幅（`StatusGlyphView` と同じ契約）。SF Symbol の素の
-      // advance は側方ベアリングを含んで dot より広く、ラベルの左端が notChecked とずれるため、
-      // dot と同じ 8pt スロットへ固定して円環の直径も dot の直径に揃える。
       Image(systemName: "minus.circle")
         .font(.system(size: 8))
         .frame(width: 8, height: 8)
@@ -219,7 +198,6 @@ struct UpdateStatusCardRow: View {
   }
 }
 
-/// 現在バージョン＋最終確認時刻の情報行（選択・実行の対象にしない）。
 struct UpdateVersionRow: View {
   let state: UpdateState
   @Environment(\.localization) private var l10n
@@ -243,8 +221,6 @@ struct UpdateVersionRow: View {
   }
 }
 
-/// トグル行（ラベル＋補足＋ピル）。値は行構築時点のスナップショットで、
-/// 切替は palette 側が行を組み直して反映する（root の toggle 行と同じ流儀）。
 struct UpdateToggleRow: View {
   let title: String
   let subtitle: String
@@ -275,13 +251,9 @@ struct UpdateToggleRow: View {
   }
 }
 
-/// 「今すぐ確認」行の見え方。可否と phase から決まる単一の規則で、行ビューもテストもここを読む。
 enum UpdateCheckNowAppearance: Equatable {
-  /// 通常表示（押せる）。
   case actionable
-  /// スピナー＋「アップデートを確認中…」。実際に確認が走っているときだけ名乗る。
   case checking
-  /// 減光（押しても走らない）。理由は隣の状態カードが持つか、updater が動いていない。
   case dimmed
 
   static func resolve(_ state: UpdateState) -> UpdateCheckNowAppearance {
@@ -290,28 +262,22 @@ enum UpdateCheckNowAppearance: Equatable {
     case .available:
       return .actionable
     case .busy:
-      // セッション進行中。状態カードが進行中の確認を語らない（まだ確認していない/最新/失敗＝
-      // いま走っている確認については何も言わない）ときだけ行が「確認中…」を名乗る——事実そのとおり
-      // 確認中のため。
       switch state.phase {
       case .downloading, .readyToRestart: return .dimmed
       case .idle, .checking, .upToDate, .failed: return .checking
       }
     case .unavailable:
-      // updater が動いていない＝確認は走っていない。「確認中…」を名乗らせない。
       return .dimmed
     }
   }
 }
 
-/// 「今すぐ確認」行（枠だけのセカンダリボタン意匠・行全幅）。3 態は `UpdateCheckNowAppearance`。
 struct UpdateCheckNowRow: View {
   let state: UpdateState
   @Environment(\.localization) private var l10n
 
   private var appearance: UpdateCheckNowAppearance { .resolve(state) }
 
-  /// 部分的な色替えではなく行ごと `Opacity.disabled` へ落とす（§5 ボタン disabled と同じ register）。
   private var dimmed: Bool { appearance == .dimmed }
 
   var body: some View {

@@ -1,93 +1,103 @@
+import Observation
+import OrbeJobCore
 import XCTest
 
 @testable import Orbe
 
-/// `AttentionStore` 自身が持つ不変条件——**agent の②ピルは一覧（`listRows`）の投影である**——を固定する。
-/// 行 snapshot を差し替える唯一の入口 `apply(rows:)` が、投影元を失ったピルを取り下げる。
-/// 取り下げは `retracted` を立てるだけで `transient` は残す——収縮を描き切るための中身で、
-/// 落とすのは閉じ切った `MenuBarController`（②が消える見え方を収縮 1 つに保つ）。
 @MainActor
 final class AttentionStoreTests: OrbeTestCase {
 
-  /// 取り下げの検証は滞留を見ない（見るのは `retracted`）。必須引数の値をここ 1 箇所に閉じる。
   private let anyDwell: TimeInterval = 7
+  private let stateChangedAt = Date()
 
-  private func row(tabId: Int, state: String, message: String? = nil) -> AttentionRow {
+  private func row(
+    tabId: Int = 1, state: String = "waiting", message: String? = nil,
+    inquirySessionId: String? = nil
+  ) -> AttentionRow {
     AttentionRow(
       tabId: tabId, workspaceName: "ws", tabTitle: "tab", state: state, message: message,
-      stateChangedAt: Date())
+      stateChangedAt: stateChangedAt, inquirySessionId: inquirySessionId)
   }
 
-  /// 同じ tabId・同じ状態で一覧に居る限りピルは残り、行の中身が変わっても差し替えない
-  /// （立て直すのは report 経路の仕事）。
-  func testTransientSurvivesWhileProjected() {
+  func testTransientFollowsTheLatestRowWithoutRenewingTheArrival() throws {
     let store = AttentionStore()
-    store.apply(rows: [row(tabId: 1, state: "waiting", message: "q")])
-    store.noteTransient(.agent(row(tabId: 1, state: "waiting", message: "q")), dwell: anyDwell)
-    store.apply(rows: [row(tabId: 1, state: "waiting", message: "別の文言")])
-    XCTAssertEqual(store.transient?.row?.tabId, 1)
-    XCTAssertEqual(store.transient?.row?.message, "q", "行が残っている間の中身は更新しない")
+    let initial = row()
+    store.apply(rows: [initial])
+    store.noteTransient(.tab(initial), dwell: anyDwell)
+    let arrival = try XCTUnwrap(store.transient)
+    let renamed = AttentionRow(
+      tabId: 1, workspaceName: "開発", tabTitle: "設計", state: "waiting", message: nil,
+      stateChangedAt: stateChangedAt)
+
+    for updated in [
+      renamed, row(message: "承認待ち"), row(message: "実行の許可"),
+      row(message: "実行の許可", inquirySessionId: "s2"),
+    ] {
+      store.apply(rows: [row(tabId: 2), updated])
+
+      let pill = try XCTUnwrap(store.transient)
+      XCTAssertEqual(pill.row, updated)
+      XCTAssertEqual(pill.arrivedAt, arrival.arrivedAt)
+      XCTAssertEqual(pill.arrivedCount, arrival.arrivedCount)
+      XCTAssertEqual(pill.expiresAt, arrival.expiresAt)
+      XCTAssertFalse(pill.retracted)
+    }
   }
 
-  /// 同じタブでも状態が変われば取り下げる——判定は `tabId` だけでなく `state` も見る。
-  /// waiting → done は一覧に残ったまま状態だけが変わるので、`state` の一致を外すとここで落ちる。
-  /// `working` へ戻った場合も同じ判定で取り下がる（`working` は一覧にも居ない）。
-  func testTransientWithdrawnWhenSameTabChangesState() {
+  func testOnlyChangesToTheDisplayedRowNotifyTransientObservers() {
     let store = AttentionStore()
-    store.noteTransient(.agent(row(tabId: 1, state: "waiting")), dwell: anyDwell)
-    store.apply(rows: [row(tabId: 1, state: "done")])
-    XCTAssertEqual(store.transient?.retracted, true)
-  }
+    let displayed = row()
+    store.apply(rows: [row(tabId: 2), displayed])
+    store.noteTransient(.tab(displayed), dwell: anyDwell)
+    let changed = LockedBox(false)
+    withObservationTracking {
+      _ = store.transient?.content
+    } onChange: {
+      changed.set(true)
+    }
 
-  /// 行そのものが消えれば（idle / clear / 閉じられた）取り下げる。中身は収縮のために残る。
-  func testTransientWithdrawnWhenRowGone() {
-    let store = AttentionStore()
-    store.noteTransient(.agent(row(tabId: 1, state: "waiting")), dwell: anyDwell)
-    store.apply(rows: [])
-    XCTAssertEqual(store.transient?.retracted, true)
-    XCTAssertEqual(store.transient?.row?.tabId, 1, "収縮を描き切るまで中身は残る")
-  }
+    store.apply(rows: [row(tabId: 2, message: "承認待ち"), displayed])
+    XCTAssertFalse(changed.get())
+    XCTAssertEqual(store.transient?.row, displayed)
 
-  /// 取り下げは一度きり。閉じている間に一覧が何度差し替わっても印は立ち続け、判定を蒸し返さない
-  /// （取り下げ後に行が戻っても、閉じかけのピルを開き直しはしない——立て直すのは report 経路）。
-  func testRetractionIsStickyAcrossFurtherApplies() {
-    let store = AttentionStore()
-    store.noteTransient(.agent(row(tabId: 1, state: "waiting")), dwell: anyDwell)
-    store.apply(rows: [])
-    store.apply(rows: [row(tabId: 1, state: "waiting")])
-    XCTAssertEqual(store.transient?.retracted, true)
-  }
-
-  /// 別タブの行が入れ替わってもピルは残る。
-  func testTransientSurvivesUnrelatedRowChange() {
-    let store = AttentionStore()
-    store.noteTransient(.agent(row(tabId: 1, state: "waiting")), dwell: anyDwell)
-    store.apply(rows: [row(tabId: 1, state: "waiting"), row(tabId: 2, state: "done")])
-    XCTAssertEqual(store.transient?.row?.tabId, 1)
-    store.apply(rows: [row(tabId: 1, state: "waiting")])
-    XCTAssertEqual(store.transient?.row?.tabId, 1)
-  }
-
-  /// タスクの知らせは一覧の投影ではないので、行の差し替えで取り下げない——取り下げると、立てた直後の
-  /// chrome の再投影（`flushChrome`）でタスクのピルが即座に閉じる。
-  func testTaskNoticeIsNeverWithdrawnByRows() {
-    let store = AttentionStore()
-    let notice = TaskNotice(taskId: 7, workspaceName: "orbe", text: "#214 レビューが付いた")
-    store.noteTransient(.task(notice), dwell: anyDwell)
-    store.apply(rows: [])
-    store.apply(rows: [row(tabId: 7, state: "done")])
+    store.apply(rows: [row(message: "確認待ち")])
+    XCTAssertTrue(changed.get())
     XCTAssertEqual(store.transient?.retracted, false)
   }
-}
 
-extension AttentionStore.Transient {
-  /// agent の中身（タスクの知らせなら nil）。
-  var row: AttentionRow? {
-    if case .agent(let row) = notice { row } else { nil }
+  func testRetractionKeepsTheLastRowEvenIfTheTabReturnsToWaiting() {
+    let waiting = row(message: "承認待ち")
+    for rows in [[], [row(state: "done")], [row(tabId: 2)]] {
+      let store = AttentionStore()
+      store.noteTransient(.tab(row()), dwell: anyDwell)
+      store.apply(rows: [waiting])
+
+      store.apply(rows: rows)
+      XCTAssertEqual(store.transient?.retracted, true, "\(rows)")
+      XCTAssertEqual(store.transient?.row, waiting, "\(rows)")
+
+      store.apply(rows: [row(message: "別の要求")])
+      XCTAssertEqual(store.transient?.retracted, true, "\(rows)")
+      XCTAssertEqual(store.transient?.row, waiting, "\(rows)")
+    }
   }
 
-  /// タスクの知らせの中身（agent の中身なら nil）。
-  var taskNotice: TaskNotice? {
-    if case .task(let notice) = notice { notice } else { nil }
+  func testRowUpdatesDoNotReopenThePillOrReplaceAJobNotice() {
+    let store = AttentionStore()
+    let waiting = row()
+    store.apply(rows: [waiting])
+    XCTAssertNil(store.transient)
+
+    store.noteTransient(.tab(waiting), dwell: anyDwell)
+    store.transient = nil
+    store.apply(rows: [row(message: "承認待ち")])
+    XCTAssertNil(store.transient)
+
+    let notice = JobNotice(
+      job: JobKey(workspace: UUID(), id: "build"), name: "ビルド", event: .failed(run: UUID()))
+    store.noteTransient(.job(notice, status: "失敗"), dwell: anyDwell)
+    store.apply(rows: [row(message: "別の要求")])
+    XCTAssertEqual(store.transient?.jobNotice, notice)
+    XCTAssertEqual(store.transient?.retracted, false)
   }
 }

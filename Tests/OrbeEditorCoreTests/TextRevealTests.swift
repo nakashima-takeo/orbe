@@ -2,8 +2,6 @@ import XCTest
 
 @testable import OrbeEditorCore
 
-/// 区間を見せる方針ごとの縦の着地（先頭行・小数）。ファイル内検索の一致（見えていなければ中央へ）・プロジェクト検索の結果
-/// （中央へ）・キャレット（最小限）の着地がこの式で決まる。
 final class TextRevealTests: XCTestCase {
   func testCenterPutsTheFirstRowInTheMiddleEvenWhenVisible() {
     XCTAssertEqual(TextReveal.center.firstLine(showing: 50..<51, first: 0, visible: 10), 45.5)
@@ -14,7 +12,6 @@ final class TextRevealTests: XCTestCase {
       "見えている高さより高い区間は先頭の行を上端へ")
   }
 
-  /// 先頭の行が上へ少しでも隠れていれば外、下端で欠けて見えている行は中（最小限で全部を見せる）。
   func testCenterIfOutsideCentersOnlyWhenTheFirstRowIsOutside() {
     let policy = TextReveal.centerIfOutside
     XCTAssertEqual(policy.firstLine(showing: 50..<51, first: 45, visible: 10), 45, "見えていれば動かない")

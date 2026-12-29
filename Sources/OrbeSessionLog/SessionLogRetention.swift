@@ -1,6 +1,5 @@
 import Foundation
 
-/// 保持規則（純関数）。30 日より古い行を落とし、なお合計が 5MB を超えるあいだ古い側から落とす。
 public enum SessionLogRetention {
   public static let defaultRetention: TimeInterval = 30 * 86400
   public static let defaultMaxBytes = 5 * 1024 * 1024

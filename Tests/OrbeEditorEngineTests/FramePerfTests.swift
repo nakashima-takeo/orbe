@@ -6,27 +6,11 @@ import os
 
 @testable import OrbeEditorEngine
 
-/// テキスト面のコマの計測（実装の関門）。窓を出さず、画面外に実際の表示の刻み（120Hz）で描き、GPU が描き終えた刻みを
-/// 「出たコマ」とみなす。合成した指の出来事を実機の刻み（約 5.7ms）で main の面の入口へ流す。シナリオは一定の速さの
-/// ドラッグ、momentum 付きのはじき、端への引っ張り（離すと描画スレッドだけが進める戻り）で、文書は 1MB・200KB の Swift と、
-/// 10000 字を越える行が並ぶ文書。`ORBE_EDITOR_PERF=1` のときだけ走る（時間はマシンで変わる）。release で
-/// `scripts/perf-editor-frames.sh` が回し、`PERF-FRAMES` の行を出す。
-///
-/// 関門: 描画スレッドの 1 コマの CPU が p99 2ms 未満、描画スレッド自身が落とすコマ（画面に出る予定の刻みの 1ms 前までに
-/// 命令を出し終えられなかったコマ）が 0（main に負荷を入れても）、1MB の 1 コマの CPU の中央値が 200KB の 2 倍以内、
-/// もう 1 枚の面が画面に出なくなっても刻みごとに描き続ける、止まっている間の起床が 0。長い行の文書は、行を組版しなかった
-/// コマの CPU が p99 2ms 未満、初めて見える行を組むコマも含めて 1 刻み未満で、描画スレッド自身が落とすコマは記録して
-/// 示すだけ（初めて見える行を組む手間は行の長さに比例する割り切りで、長い行を数行まとめて組むコマは刻みに間に合わない
-/// ことがある）。前のコマの GPU・合成の遅れで飛ばした・遅れて出たコマ（マシンの混みで起きる）と、指の出来事→画面の遅れ・
-/// 画面の間隔から見た落ちたコマ（端からの戻りの間も）は記録して示す（main の停止分だけ増えるのは設計上の性質。窓の無い
-/// 計測では GPU の混みで揺れる）。
 @MainActor
 final class FramePerfTests: EngineTestCase {
   var driver: HeadlessDriver!
   var load: Timer?
-  /// 面を載せた、画面に出さない窓（ポインタを面の上に置く場面）。
   var pointerWindows: [PointerWindow] = []
-  /// 並列の 2 面を載せた並び（→ `stackSide`）。
   var sideStacks: [MetalSurfaceStack] = []
 
   override func setUpWithError() throws {
@@ -46,7 +30,6 @@ final class FramePerfTests: EngineTestCase {
     try super.tearDownWithError()
   }
 
-  /// 1MB と 200KB で差が無い（1 コマの CPU の中央値の比で見る）。
   func testDocumentSizeDoesNotChangeTheFrameCost() throws {
     let small = try measure(label: "200KB", text: Self.swiftSource(bytes: 200_000))
     let large = try measure(label: "1MB", text: Self.swiftSource(bytes: 1_000_000))
@@ -54,16 +37,12 @@ final class FramePerfTests: EngineTestCase {
     XCTAssertLessThanOrEqual(large, small * 2, "1MB の 1 コマの CPU の中央値は 200KB の 2 倍以内")
   }
 
-  /// 10000 字を越える行が並ぶ文書（minified の JSON・source map のような）の、折り返す字の量の上限を越えた文書
-  /// （折り返さない面）。
   func testLongLines() throws {
     _ = try measure(
       label: "long-lines", text: Self.longLines(count: 300, length: 12_000),
       frameLimit: HeadlessDriver.period * 1000, gatesLateCommits: false)
   }
 
-  /// 面を 2 枚同時に描き、片方の「画面に出た」を止めても、もう片方はドラッグの間の刻みごとに描き続ける（描画スレッドが
-  /// 詰まった面のために待たない）。
   func testOneStuckSurfaceDoesNotStallAnother() throws {
     let text = Self.swiftSource(bytes: 200_000)
     let a = try attach(text)
@@ -83,10 +62,6 @@ final class FramePerfTests: EngineTestCase {
     XCTAssertEqual(totals.lateCommits, 0, "描画スレッドは刻みに間に合う")
   }
 
-  /// ドラッグとはじき、端への引っ張りを、main への負荷の有り無しで回して関門にかける。
-  /// `frameLimit` は全部のコマの CPU の p99 の上限（ms。行を組版しなかったコマは常に 2ms）、`gatesLateCommits` は描画
-  /// スレッド自身が落とすコマ 0 を関門にするか、`pointer` は面の上に置いておくポインタ（→ `attach`）。負荷なしのドラッグと
-  /// はじきの 1 コマの CPU の中央値（ms）を返す。スクロールの出来事 1 回の main の仕事は記録して示す。
   func measure(
     label: String, text: String, frameLimit: Double = 2,
     gatesLateCommits: Bool = true, pointer: CGPoint? = nil, prepare: (Opened) -> Void = { _ in }
@@ -129,9 +104,6 @@ final class FramePerfTests: EngineTestCase {
     return median
   }
 
-  /// 本文 `text` を開いて描画スレッドに結ぶ。`pointer` を与えれば、面を画面に出さない
-  /// 窓に載せ、窓のポインタをその点（並びの view の座標）に置く（ポインタの下の行を引き直す場面）。窓に載せると view の
-  /// display link を結ぶので、窓に載せてから描画スレッドを計測の刻みに結び直す。`size` は面の大きさ。
   func attach(
     _ text: String, holdsPresents: Bool = false, pointer: CGPoint? = nil,
     size: CGSize = CGSize(width: 800, height: 600)
@@ -171,7 +143,6 @@ final class FramePerfTests: EngineTestCase {
     }
   }
 
-  /// main で 33ms ごとに 25ms 回り続ける（構文解析などの重さを模す）。
   func startLoad() {
     let timer = Timer(timeInterval: 0.033, repeats: true) { _ in
       let end = CACurrentMediaTime() + 0.025
@@ -181,7 +152,6 @@ final class FramePerfTests: EngineTestCase {
     load = timer
   }
 
-  /// 合成する指の出来事 1 つ（`at` は流し始めからの秒）。
   struct Planned: Sendable {
     var at: Double
     var phase: ScrollInput.Phase = .none
@@ -190,8 +160,6 @@ final class FramePerfTests: EngineTestCase {
     var dy: Double = 0
   }
 
-  /// 指を一定の速さ（pt/秒、下へ）で動かし続ける。出来事は別のスレッドが実機の刻みで main へ流す。出来事 1 回ぶんの
-  /// main の仕事（秒。main のスレッドの CPU 時間）を昇順に返す。
   @discardableResult
   func runDrag(_ surfaces: [MetalTextSurface], seconds: Double, speed: Double) -> [Double] {
     let step = 0.0057
@@ -203,8 +171,6 @@ final class FramePerfTests: EngineTestCase {
     return feed(surfaces, inputs)
   }
 
-  /// はじく: 80ms で速さを上げて離し、OS の momentum の出来事（1 回ごとに 0.95 倍で落ちる列）が続く。出来事 1 回ぶんの
-  /// main の仕事（秒）を昇順に返す。
   @discardableResult
   func runFlick(_ surface: MetalTextSurface, peak: Double) -> [Double] {
     let step = 0.0057
@@ -228,7 +194,6 @@ final class FramePerfTests: EngineTestCase {
     return feed([surface], inputs)
   }
 
-  /// 先頭で指を下へ動かし続けて端の外へ引っ張り（見せるのは 1/20）、離す。戻りは描画スレッドだけが進める。
   func runPull(_ surface: MetalTextSurface) {
     let step = 0.0057
     var inputs = [Planned(at: 0, phase: .began)]
@@ -239,8 +204,6 @@ final class FramePerfTests: EngineTestCase {
     feed([surface], inputs)
   }
 
-  /// 出来事を別のスレッドから実時間で main へ流し、流し終えるまで main を回す。時刻は流した時刻（実機の出来事の時刻に
-  /// 相当）。出来事 1 回ぶんの main の仕事（秒。main のスレッドの CPU 時間）を昇順に返す。
   @discardableResult
   func feed(_ surfaces: [MetalTextSurface], _ inputs: [Planned]) -> [Double] {
     let done = DispatchSemaphore(value: 0)
@@ -273,8 +236,6 @@ final class FramePerfTests: EngineTestCase {
     return durations.withLock { $0 }.sorted()
   }
 
-  /// 描画スレッドが刻みを止め、つまみが消え終わるまで main を回す（スクロールで現れたつまみは、止まって 500ms 後に消え
-  /// 始めて 800ms で消える——その間に起きるのは止まっている間の起床ではない）。
   func waitUntilIdle(_ surface: MetalTextSurface) {
     let deadline = Date().addingTimeInterval(10)
     let id = surface.id
@@ -291,7 +252,6 @@ final class FramePerfTests: EngineTestCase {
     RunLoop.main.run(until: Date().addingTimeInterval(0.4))
   }
 
-  /// 昇順の秒の列の分位（ms）。
   static func quantile(_ sorted: [Double], _ q: Double) -> Double {
     sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int(Double(sorted.count) * q))] * 1000
   }
@@ -328,7 +288,6 @@ final class FramePerfTests: EngineTestCase {
     }
   }
 
-  /// `bytes` を超えるまで同じ形の宣言を連ねた Swift の本文（1MB で 4.3 万行）。
   static func swiftSource(bytes: Int) -> String {
     let unit = """
       struct Item {
@@ -349,7 +308,6 @@ final class FramePerfTests: EngineTestCase {
     return text
   }
 
-  /// `length` 字を越える 1 行の宣言を `count` 行並べた Swift の本文（役割が数字ごとに変わる）。
   static func longLines(count: Int, length: Int) -> String {
     (0..<count).map { row in
       var line = "let row\(row) = ["

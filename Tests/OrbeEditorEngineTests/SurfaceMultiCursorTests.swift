@@ -4,9 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面の複数カーソル——キーの表（key equivalent の段）・⌘U・Esc の順・全カーソルへの編集と undo・選択の知らせ。壊れると
-/// ⌘D がサービスや端末に取られる・焦点の無い面で効く・⌘U がスクロールを戻さない・Esc で検索バーより先にカーソルが減る・
-/// 打鍵が主にしか入らない・⌘Z でカーソルの並びが戻らない・主以外が動いても出現の強調が更新されない。
 @MainActor
 final class SurfaceMultiCursorTests: EngineTestCase {
   private func keyEquivalent(
@@ -24,7 +21,6 @@ final class SurfaceMultiCursorTests: EngineTestCase {
     opened.surface.cursorSelections
   }
 
-  /// ⌘D・⌘⇧L・⌥⌘↓ は key equivalent の段で面の表から引き、面に焦点があるときだけ効く。
   func testMultiCursorKeysRunOnlyWhenTheSurfaceHasFocus() throws {
     let opened = try open("ab x ab\nab\n")
     let window = host(opened)
@@ -57,7 +53,6 @@ final class SurfaceMultiCursorTests: EngineTestCase {
     XCTAssertEqual(selections(opened), [NSRange(location: 1, length: 0)])
   }
 
-  /// ⌘Z・⌘⇧Z は、本文とカーソルの列（数と主）をその時点へ戻す——主が文書の後ろにあっても主のまま。
   func testUndoAndRedoRestoreTheCursorListWithItsPrimary() throws {
     let opened = try open("abc abc\n")
     _ = host(opened)
@@ -79,7 +74,6 @@ final class SurfaceMultiCursorTests: EngineTestCase {
     XCTAssertEqual(selections(opened), [6, 1].map { NSRange(location: $0, length: 0) })
   }
 
-  /// ⌘U は本文を変えないカーソルの変化を 1 つずつ戻し、そのときのスクロールの位置へ戻す。本文を変えると履歴は消える。
   func testCursorUndoStepsBackThroughCursorChanges() throws {
     let opened = try open(rows(200))
     _ = host(opened)
@@ -103,7 +97,6 @@ final class SurfaceMultiCursorTests: EngineTestCase {
     XCTAssertEqual(selections(opened), afterEdit, "本文を変えると履歴は消える")
   }
 
-  /// Esc は先に載せる側へ問い（検索バーを閉じる）、使われなければカーソルを 1 本に戻し、次に選択を解く。
   func testEscapeAsksTheHostFirstThenCollapsesCursors() throws {
     let opened = try open("ab ab\n")
     _ = host(opened)
@@ -122,7 +115,6 @@ final class SurfaceMultiCursorTests: EngineTestCase {
     XCTAssertEqual(recorder.escapes, 3)
   }
 
-  /// 主以外のカーソルだけが動いても、⌘D の続きが変わっても、選択の変化を知らせる。焦点を失えば続きは終わる。
   func testSelectionChangesOfAnyCursorAreAnnounced() throws {
     let opened = try open("ab ab ab\n")
     let window = host(opened)

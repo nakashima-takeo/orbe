@@ -1,25 +1,187 @@
 import AppKit
 import OrbeTestSupport
+import UniformTypeIdentifiers
 import XCTest
 
 @testable import Orbe
 
-/// 隔離ハーネス（`TestScratch` と `TestIsolation`）が実際に何を立てたかを固定する。
-///
-/// ここが崩れると、他の全テストが静かに開発者の実環境——実 `workspaces.json`・
-/// ghostty の user 設定・実 state dir——を読み書きし始める。テストは手元で緑のまま、
-/// 中身は「開発者のマシンの状態」を測るものへ変質し、CI と挙動が食い違う。
 final class TestIsolationTests: OrbeTestCase {
 
-  /// 端末のクリップボードはシステム全域の general ではなく、テストごとの一意名の pasteboard。
-  /// 外れると `swift test` のたびに開発者のクリップボードが置き換わり、履歴アプリへ流れる。
-  func testTerminalPasteboardIsNotTheGeneralPasteboard() {
-    XCTAssertNotEqual(Ghostty.pasteboard.name, NSPasteboard.general.name)
+  func testSystemBeepCountsEachRequest() {
+    XCTAssertEqual(TestIsolation.beepCount, 0)
+    SystemBeep.ring()
+    SystemBeep.ring()
+    XCTAssertEqual(TestIsolation.beepCount, 2)
   }
 
-  /// テストの中では、SwiftUI のホバーが読むポインタの非表示（`+[NSCursor _isHidden]`）が、利用者の実際の状態に依らず
-  /// 「非表示ではない」と答える。この固定が外れると、利用者がほかのアプリで打鍵してポインタが非表示のあいだ、テストが送ったホバーが
-  /// 効かず、ホバーに依るテストが手元でだけ落ちる。
+  func testExternalLinksRecordTheURLFileTypeAndFolderInOrder() throws {
+    let web = try XCTUnwrap(URL(string: "https://example.org/docs"))
+    let folder = TestScratch.caseDir
+    let file = folder.appendingPathComponent("document.pdf")
+
+    UntrustedLink.Target.url(web).open()
+    UntrustedLink.Target.typed(file, .pdf).open()
+    UntrustedLink.Target.folder(folder).open()
+
+    XCTAssertEqual(
+      TestIsolation.openedExternally, [.url(web), .typed(file, .pdf), .folder(folder)])
+    XCTAssertEqual(TestIsolation.revealedInFinder, [])
+  }
+
+  func testTerminalExportUsesTheFirstApplicableTypeOnlyForText() {
+    let file = TestScratch.caseDir.appendingPathComponent("screen.json")
+    let noExtension = TestScratch.caseDir.appendingPathComponent("screen")
+    let page = TestScratch.caseDir.appendingPathComponent("screen.html")
+
+    OpenURL.open(kind: .text, url: file)
+    OpenURL.open(kind: .text, url: noExtension)
+    OpenURL.open(kind: .html, url: page)
+
+    XCTAssertEqual(
+      TestIsolation.openedExternally,
+      [.typed(file, .json), .typed(noExtension, .plainText), .url(page)])
+  }
+
+  func testTerminalTextExportStopsAtThePlainTextApplication() {
+    let file = TestScratch.caseDir.appendingPathComponent("screen.json")
+    var attempts: [ExternalOpener.Target] = []
+    ExternalOpener.current = { target in
+      attempts.append(target)
+      return target == .typed(file, .plainText)
+    }
+
+    OpenURL.open(kind: .text, url: file)
+
+    XCTAssertEqual(attempts, [.typed(file, .json), .typed(file, .plainText)])
+  }
+
+  func testTerminalTextExportFallsBackToTheFileDefaultAfterTryingEachTypeOnce() {
+    let file = TestScratch.caseDir.appendingPathComponent("screen.json")
+    let plain = TestScratch.caseDir.appendingPathComponent("screen.txt")
+    var attempts: [ExternalOpener.Target] = []
+    ExternalOpener.current = { target in
+      attempts.append(target)
+      return false
+    }
+
+    OpenURL.open(kind: .text, url: file)
+    OpenURL.open(kind: .text, url: plain)
+
+    XCTAssertEqual(
+      attempts,
+      [
+        .typed(file, .json), .typed(file, .plainText), .url(file),
+        .typed(plain, .plainText), .url(plain),
+      ])
+    XCTAssertEqual(TestIsolation.revealedInFinder, [])
+  }
+
+  func testTextLinksUsePlainTextWhenNoEditorIsConfigured() {
+    let environment = ProcessInfo.processInfo.environment
+    XCTAssertNil(environment["VISUAL"])
+    XCTAssertNil(environment["EDITOR"])
+    XCTAssertNil(EditorLauncher.resolve())
+
+    let file = TestScratch.caseDir.appendingPathComponent("script.sh")
+    UntrustedLink.Target.text(file).open()
+
+    XCTAssertEqual(
+      TestIsolation.openedExternally, [.typed(file, .plainText)],
+      "型指定の起動は同期的に記録する。非同期化する場合は "
+        + "testEditorLauncherCachesOnlySuccessfulResolutionsPerInstance の確認時点も見直す")
+    XCTAssertEqual(TestIsolation.openedInEditor, [])
+    XCTAssertEqual(TestIsolation.revealedInFinder, [])
+  }
+
+  func testLinksWithoutAnApplicationForTheirTypeRevealTheFileInFinder() {
+    let pdf = TestScratch.caseDir.appendingPathComponent("document.pdf")
+    let script = TestScratch.caseDir.appendingPathComponent("script.sh")
+    var attempts: [ExternalOpener.Target] = []
+    ExternalOpener.current = { target in
+      attempts.append(target)
+      return false
+    }
+
+    UntrustedLink.Target.typed(pdf, .pdf).open()
+    UntrustedLink.Target.text(script).open()
+
+    XCTAssertEqual(attempts, [.typed(pdf, .pdf), .typed(script, .plainText)])
+    XCTAssertEqual(
+      TestIsolation.revealedInFinder, [pdf, script],
+      "Finder での選択は同期的に記録する。非同期化する場合は "
+        + "testExternalLinksRecordTheURLFileTypeAndFolderInOrder、"
+        + "testTextLinksUsePlainTextWhenNoEditorIsConfigured、"
+        + "testEditorLauncherCachesOnlySuccessfulResolutionsPerInstance の確認時点も見直す")
+    XCTAssertEqual(TestIsolation.openedInEditor, [])
+  }
+
+  func testEditorLauncherCachesOnlySuccessfulResolutionsPerInstance() {
+    let file = TestScratch.caseDir.appendingPathComponent("notes.txt")
+    let recorder = EditorLauncher.shared
+    var candidate: String?
+    EditorLauncher.shared = EditorLauncher(resolve: { candidate }, open: recorder.open)
+    XCTAssertNil(EditorLauncher.resolve())
+    candidate = "/tools/code"
+    XCTAssertEqual(EditorLauncher.resolve(), candidate)
+
+    candidate = "/tools/zed"
+    UntrustedLink.Target.text(file).open()
+    EditorLauncher.shared = EditorLauncher(resolve: { candidate }, open: recorder.open)
+    UntrustedLink.Target.text(file).open()
+
+    XCTAssertEqual(
+      TestIsolation.openedInEditor,
+      [
+        .init(path: file.path, editor: "/tools/code"),
+        .init(path: file.path, editor: "/tools/zed"),
+      ],
+      "外部エディタの起動は同期的に記録する。非同期化する場合は "
+        + "testTextLinksUsePlainTextWhenNoEditorIsConfigured、"
+        + "testLinksWithoutAnApplicationForTheirTypeRevealTheFileInFinder の確認時点も見直す")
+    XCTAssertEqual(TestIsolation.openedExternally, [])
+    XCTAssertEqual(TestIsolation.revealedInFinder, [])
+  }
+
+  func testBeginCaseClearsRequestsAndRestoresTheRecordingHandlers() {
+    let file = TestScratch.caseDir.appendingPathComponent("notes.txt")
+    SystemBeep.ring()
+    ExternalOpener.open(file)
+    EditorLauncher.open(file.path, editor: "/tools/code")
+    XCTAssertEqual(TestIsolation.beepCount, 1)
+    XCTAssertEqual(TestIsolation.openedExternally, [.url(file)])
+    XCTAssertEqual(TestIsolation.openedInEditor, [.init(path: file.path, editor: "/tools/code")])
+
+    SystemBeep.current = {}
+    ExternalOpener.current = { _ in false }
+    EditorLauncher.shared = EditorLauncher(resolve: { "/tools/zed" }, open: { _, _ in })
+    XCTAssertEqual(EditorLauncher.resolve(), "/tools/zed")
+    TestIsolation.endCase()
+    TestIsolation.beginCase()
+
+    XCTAssertEqual(TestIsolation.beepCount, 0)
+    XCTAssertEqual(TestIsolation.openedExternally, [])
+    XCTAssertEqual(TestIsolation.openedInEditor, [])
+    XCTAssertNil(EditorLauncher.resolve())
+
+    SystemBeep.ring()
+    XCTAssertTrue(ExternalOpener.open(file, for: .plainText))
+    EditorLauncher.open(file.path, editor: "/tools/zed")
+    XCTAssertEqual(TestIsolation.beepCount, 1)
+    XCTAssertEqual(TestIsolation.openedExternally, [.typed(file, .plainText)])
+    XCTAssertEqual(TestIsolation.openedInEditor, [.init(path: file.path, editor: "/tools/zed")])
+  }
+
+  @MainActor
+  func testTerminalPasteboardIsNotTheGeneralPasteboard() {
+    XCTAssertNotEqual(Ghostty.pasteboard.name, NSPasteboard.general.name)
+    XCTAssertNotEqual(AppPasteboard.current.name, NSPasteboard.general.name)
+    XCTAssertEqual(AppPasteboard.current.name, Ghostty.pasteboard.name)
+    AppPasteboard.copy("isolated-app-copy")
+    XCTAssertEqual(AppPasteboard.current.string(forType: .string), "isolated-app-copy")
+    HarnessSettingsContext.defaultCopyToClipboard("isolated-harness-copy")
+    XCTAssertEqual(AppPasteboard.current.string(forType: .string), "isolated-harness-copy")
+  }
+
   func testThePointerIsNeverHiddenForSwiftUIHover() throws {
     XCTAssertTrue(
       CursorVisibility.isPinned,
@@ -31,10 +193,6 @@ final class TestIsolationTests: OrbeTestCase {
     XCTAssertFalse(isHidden(NSCursor.self, CursorVisibility.selector), "差し替えた実装が、非表示ではないと答える")
   }
 
-  /// 同梱リソースの探索根は管理下の空ディレクトリ（既定の Xcode bin ではない）。
-  ///
-  /// caseDir の下であることが要点——根の直下だと、テストが同梱物を組んだ中身がテスト終了の
-  /// 削除に乗らず以降の全テストへ残る（向き先だけ張り直しても中身は消えない）。
   func testBundledResourcesRootIsManaged() throws {
     let dir = TestScratch.caseDir
     let root = try XCTUnwrap(BundledResources.root)
@@ -43,11 +201,6 @@ final class TestIsolationTests: OrbeTestCase {
       try FileManager.default.contentsOfDirectory(atPath: root.path), [], "層1 の既定 conf も不在")
   }
 
-  /// テスト 1 件ごとの専用ディレクトリを指す override 群（テスト間で状態が漏れない）。
-  /// テストが自分で書き換えても `beginCase` が毎回張り直すので、戻し忘れが次へ漏れない。
-  ///
-  /// `stablePluginDirOverride` が外れると、`WindowController()` の起動同期
-  /// （`materializeStablePlugin`）がテスト間で共有の state フォルダへ書き、前のテストの中身が次へ残る。
   func testPerCaseOverridesPointIntoCaseDir() throws {
     let dir = TestScratch.caseDir
     XCTAssertEqual(dir.deletingLastPathComponent().path, TestIsolation.stateDir.path)
@@ -55,30 +208,63 @@ final class TestIsolationTests: OrbeTestCase {
       WorkspacePersistence.fileURLOverride, SettingsPersistence.fileURLOverride,
       AppStatePersistence.fileURLOverride, GuiConfig.fileURLOverride,
       AgentPluginInstaller.stablePluginDirOverride, BundledResources.root,
-      CustomSoundStore.directoryURLOverride, TaskPersistence.fileURLOverride,
-      AutomationPersistence.folderOverride, BrowserPersistence.folderOverride,
-      BrowserDownloadManager.directoryOverride,
+      CustomSoundStore.directoryURLOverride,
       HomeFolder.urlOverride, AgentSessionLog.fileURLOverride, Config.userFileURLOverride,
-      GitRepo.trashDirectoryOverride,
+      Trash.directoryOverride,
     ] {
       let url = try XCTUnwrap(url, "per-test の override が張られていない")
       XCTAssertEqual(url.deletingLastPathComponent().path, dir.path)
     }
-    MainActor.assumeIsolated {
-      XCTAssertTrue(
-        BrowserToolsServices.make() is BrowserToolsServicesFake,
-        "ブラウザ外部窓口は毎テスト隔離フェイクへ差し替えられている")
-      XCTAssertTrue(
-        BrowserAppleHandoffPublisher.make() is BrowserAppleHandoffPublisherFake,
-        "Apple Handoff 公開窓口は毎テスト隔離フェイクへ差し替えられている")
-      XCTAssertTrue(
-        BrowserLiveMonitorFactory.make() is NoopBrowserLiveMonitor,
-        "LIVE 監視器は毎テスト無害な NoopBrowserLiveMonitor へ差し替えられている")
-    }
-    // ghostty の user 層は不在ファイル＝開発者の実 user 設定は読まれない。
+    let harnessConversations = try XCTUnwrap(
+      HarnessConversationPersistence.folderOverride,
+      "ハーネス会話 DB の override が張られていない")
+    let harnessConfig = try XCTUnwrap(
+      HarnessConfigPersistence.folderOverride,
+      "ハーネス設定 DB の override が張られていない")
+    let harnessParent = harnessConversations.deletingLastPathComponent()
+    XCTAssertEqual(harnessConversations.lastPathComponent, "conversations")
+    XCTAssertEqual(harnessConfig.lastPathComponent, "config")
+    XCTAssertEqual(harnessConfig.deletingLastPathComponent().path, harnessParent.path)
+    XCTAssertEqual(harnessParent.lastPathComponent, "harness")
+    XCTAssertEqual(harnessParent.deletingLastPathComponent().path, dir.path)
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: harnessParent.path),
+      "ハーネス DB のフォルダは開始時点で事前作成しない")
+    let harnessAdapters = try XCTUnwrap(
+      HarnessAdapterPersistence.folderOverride,
+      "ハーネスアダプタの override が張られていない")
+    XCTAssertEqual(harnessAdapters.lastPathComponent, "adapters")
+    XCTAssertEqual(harnessAdapters.deletingLastPathComponent().path, harnessParent.path)
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: harnessAdapters.path),
+      "ハーネスアダプタのフォルダは開始時点で事前作成しない")
+    XCTAssertTrue(
+      HarnessAdapterHTTPTransportFactory.make() is BlockedHarnessAdapterHTTPTransport,
+      "ハーネスアダプタ HTTP 転送は毎テスト遮断 seam へ差し替えられている")
+    XCTAssertTrue(
+      HarnessAdapterNPXRunnerFactory.make() is BlockedHarnessAdapterNPXRunner,
+      "ハーネスアダプタ npx 導入ランナーは毎テスト遮断 seam へ差し替えられている")
+    XCTAssertTrue(
+      HarnessUsageProviderFactory.make(adapterResolver: .init()) is BlockedHarnessUsageProvider,
+      "プラン使用量の未接続時取得は毎テスト遮断 seam へ差し替えられている")
+    XCTAssertTrue(
+      HarnessModelProbeProviderFactory.make(adapterResolver: .init())
+        is BlockedHarnessModelProbeProvider,
+      "モデル候補の未接続時取得は毎テスト遮断 seam へ差し替えられている")
+    XCTAssertTrue(
+      AppPreferences.current is InMemoryPreferences,
+      "UserDefaults は毎テストのインメモリ実装へ差し替えられている")
+    let updaterService = UpdaterService()
+    XCTAssertTrue(
+      UpdateBackendFactory.make(userDriver: updaterService.driver, delegate: updaterService)
+        is FakeUpdateBackend,
+      "Sparkle 更新バックエンドは毎テストの Fake へ差し替えられている")
     let ghosttyUser = try XCTUnwrap(Config.userFileURLOverride)
     XCTAssertFalse(FileManager.default.fileExists(atPath: ghosttyUser.path), "user 層は不在＝読まれない")
-    // エージェント会話名のローカル記録根も caseDir 配下の未作成 URL へ隔離される。
+  }
+
+  func testSessionTitleRootsPointIntoCaseDirWithoutCreatingIt() throws {
+    let dir = TestScratch.caseDir
     let sessionTitleRoots = try XCTUnwrap(AgentSessionTitleReader.rootsOverride)
     let sessionTitlesDir = dir.appendingPathComponent("agent-session-titles")
     for url in [
@@ -91,11 +277,30 @@ final class TestIsolationTests: OrbeTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: sessionTitlesDir.path))
   }
 
-  /// 偽の gh を置かないテストでは gh が見つからず、gh の可否は「gh が無い」になる。gh の設定は空のディレクトリを指し、
-  /// 資格情報の環境変数も無い。
-  ///
-  /// この状態が外れると、偽の gh を PATH に置き忘れたテスト 1 本で開発者のログイン済みの gh が使われ、確認済みの書き込みなどが
-  /// 本物の GitHub へ届く。「gh が無い」場合もテストで作れなくなる。
+  func testBeginCaseResetsPreferencesAndUpdateBackendToFreshIsolatedDefaults() throws {
+    let initial = try XCTUnwrap(AppPreferences.current as? InMemoryPreferences)
+    XCTAssertNil(initial.bool(forKey: "OrbeUpdateAutoDownload"))
+    XCTAssertNil(initial.string(forKey: "AppleInterfaceStyle"))
+    initial.set(false, forKey: "OrbeUpdateAutoDownload")
+    initial.set("Dark", forKey: "AppleInterfaceStyle")
+    let customBackend = FakeUpdateBackend(automaticallyChecksForUpdates: false)
+    UpdateBackendFactory.makeOverride = { _, _ in customBackend }
+
+    TestIsolation.endCase()
+    TestIsolation.beginCase()
+
+    let reset = try XCTUnwrap(AppPreferences.current as? InMemoryPreferences)
+    XCTAssertFalse(reset === initial, "beginCase ごとに新しいインメモリ設定へ差し替わる")
+    XCTAssertNil(reset.bool(forKey: "OrbeUpdateAutoDownload"))
+    XCTAssertNil(reset.string(forKey: "AppleInterfaceStyle"))
+    let service = UpdaterService()
+    let backend = try XCTUnwrap(
+      UpdateBackendFactory.make(userDriver: service.driver, delegate: service)
+        as? FakeUpdateBackend)
+    XCTAssertFalse(backend === customBackend, "beginCase ごとに既定の FakeUpdateBackend 生成へ戻る")
+    XCTAssertTrue(backend.automaticallyChecksForUpdates)
+  }
+
   func testOnlyAGhThatATestPlacesIsResolved() throws {
     XCTAssertNil(GitHubCLI().resolveGh(), "PATH の既知の場所に開発者の gh が入っていない")
     var availability: GitHubAvailability?
@@ -106,28 +311,36 @@ final class TestIsolationTests: OrbeTestCase {
     let environment = ProcessInfo.processInfo.environment
     let config = try XCTUnwrap(environment["GH_CONFIG_DIR"])
     XCTAssertEqual(
-      URL(fileURLWithPath: config).deletingLastPathComponent().path, TestScratch.caseDir.path)
+      URL(fileURLWithPath: config).deletingLastPathComponent().path, TestIsolation.stateDir.path)
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: config), [], "空の設定")
     for key in ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"] {
       XCTAssertNil(environment[key], "\(key) が残っていない")
     }
   }
+}
 
-  /// テスト 1 件ごとに別の作業ディレクトリが配られ、前のテストのものは消えている。
-  ///
-  /// `testPerCaseOverridesPointIntoCaseDir` は override の向き先しか見ないので、全テストが
-  /// 同じディレクトリを共有していても通ってしまう。配り直し（別パス）と後始末（前のパスが不在）は
-  /// ここでしか測れない。両方が崩れると、前のテストが書いた永続を次のテストが読む。
-  func testCaseDirIsFreshForEachTest() throws {
-    let dir = TestScratch.caseDir
-    let previous = try XCTUnwrap(TestScratch.previousCaseDir, "直前のテストへ配った記録が無い")
-    XCTAssertNotEqual(dir.path, previous.path, "前のテストと同じディレクトリを使い回している")
-    XCTAssertFalse(
-      FileManager.default.fileExists(atPath: previous.path),
-      "前のテストのディレクトリが残っている＝後始末が効いていない")
-    XCTAssertEqual(
-      Set(try FileManager.default.contentsOfDirectory(atPath: dir.path)),
-      ["resources", "gh-config"],
-      "配られた直後のディレクトリは、ハーネスが用意する空の同梱リソース根と gh の設定ディレクトリだけを持つ")
+extension TestIsolationTests {
+  func testDefaultShellPATHReturnsFixedValueWithoutTouchingAppState() throws {
+    let url = try appStateFile()
+    XCTAssertTrue(
+      ShellPATH.shared is FixedShellPATH,
+      "ShellPATH は毎テストの固定実装へ差し替えられている")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "前提: app-state.json は未作成")
+
+    XCTAssertEqual(ShellPATH.shared.value(), "/usr/bin:/bin:/usr/sbin:/sbin")
+    XCTAssertTrue(
+      holds(for: 0.1) { !FileManager.default.fileExists(atPath: url.path) },
+      "既定の ShellPATH.shared は未作成の app-state.json を作成しない")
+
+    TestIsolation.endCase()
+    TestIsolation.beginCase()
+
+    AppStatePersistence.update { $0.cachedShellPath = "/opt/custom/bin:/usr/bin" }
+    XCTAssertEqual(ShellPATH.shared.value(), "/usr/bin:/bin:/usr/sbin:/sbin")
+    XCTAssertTrue(
+      holds(for: 0.1) {
+        AppStatePersistence.load()?.cachedShellPath == "/opt/custom/bin:/usr/bin"
+      },
+      "既定の ShellPATH.shared は既存の cachedShellPath を上書きしない")
   }
 }

@@ -3,12 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// エクスプローラーのツリー（実ファイル・実 git・実 FSEvents）: 見えている間だけ根のサービスを握り、展開した
-/// ディレクトリだけを取り、変化を追い、status を最後に成功したもので保ち、祖先を開いて選択し、行内の新規作成が
-/// ファイルを作って開く。
-///
-/// 壊れると何が起きるか。隠れた連のツリーが監視を握り続けると全連の根を常時監視する。握り直しで status を
-/// 写すとバッジが毎回消えて戻る。消えたディレクトリを畳まないと無いものが展開されたまま残る。
 @MainActor
 final class FileTreeTests: OrbeTestCase {
   var repo: TempGitRepo!
@@ -22,15 +16,13 @@ final class FileTreeTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["commit", "-qm", "tree"]).isSuccess)
   }
 
-  /// 名前を打って Enter。
   private func commit(_ tree: FileTree, _ name: String) -> Bool {
-    tree.setNewName(name)
-    return tree.commitNew()
+    tree.setInputName(name)
+    return tree.commitInput()
   }
 
-  /// 行の名前（深さぶんの字下げと、連なりの名前の前の段を付けた形）。
   func names(_ tree: FileTree) -> [String] {
-    tree.rows.map { String(repeating: "  ", count: $0.depth) + $0.prefix + $0.name }
+    tree.rows.map { String(repeating: "  ", count: $0.depth) + $0.shownName }
   }
 
   func testLiveTreeListsTheRootAndExpandsDirectoriesLazily() {
@@ -105,7 +97,6 @@ final class FileTreeTests: OrbeTestCase {
     XCTAssertNil(tree.entries["docs"], "展開していないディレクトリは取り直さない")
   }
 
-  /// 離せば根のサービスは解放され（強参照は `files` だけ）、以後の変化は届かない。
   func testReleasingTheServiceFreesItAndStopsDelivery() throws {
     let tree = FileTree(root: repo.root)
     tree.isLive = true
@@ -116,7 +107,7 @@ final class FileTreeTests: OrbeTestCase {
     tree.isLive = false
     pumpMain(until: { service == nil }, "離せば解放される（握り続けると全連の根を常時監視する）")
 
-    let witness = FileTree(root: repo.root)  // 配達の目印を待つ立会人（同じ根を握り直す）
+    let witness = FileTree(root: repo.root)
     witness.isLive = true
     witness.toggle("src")
     try repo.write("src/after.txt", "a\n")
@@ -125,7 +116,6 @@ final class FileTreeTests: OrbeTestCase {
     XCTAssertEqual(names(tree), ["docs", "src", "  sub", "  main.swift", "a.txt"], "キャッシュは保つ")
   }
 
-  /// 読めないディレクトリは空として扱い、展開しようとしても畳んだまま。
   func testUnreadableDirectoryStaysCollapsed() throws {
     let locked = repo.root + "/docs"
     try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked)
@@ -157,7 +147,6 @@ final class FileTreeTests: OrbeTestCase {
     XCTAssertEqual(names(tree), ["docs", "src", "a.txt"], "根は開いたまま全部畳む")
   }
 
-  /// 挿し先（かその祖先）を畳めば入力行は画面から消えるので、入力も終わる（他のディレクトリを畳んでも残る）。
   func testCollapsingTheTargetDirectoryEndsTheInput() {
     let tree = FileTree(root: repo.root)
     tree.isLive = true
@@ -165,20 +154,19 @@ final class FileTreeTests: OrbeTestCase {
     tree.onInputEnded = { ended += 1 }
     tree.toggle("src")
     tree.toggle("src/sub")
-    tree.beginNew(isDirectory: false)
-    XCTAssertEqual(tree.newEntry?.directory, "src/sub")
+    tree.beginNew(isDirectory: false, in: tree.selectedDirectory)
+    XCTAssertEqual(tree.input?.directory, "src/sub")
 
     tree.toggle("docs")
     tree.toggle("docs")
-    XCTAssertNotNil(tree.newEntry, "無関係のディレクトリを畳んでも残る")
+    XCTAssertNotNil(tree.input, "無関係のディレクトリを畳んでも残る")
     XCTAssertEqual(ended, 0)
 
     tree.toggle("src")
-    XCTAssertNil(tree.newEntry, "祖先を畳めば終わる")
+    XCTAssertNil(tree.input, "祖先を畳めば終わる")
     XCTAssertEqual(ended, 1, "終わりは 1 回")
   }
 
-  /// 選択の種別は選ばせた側が持つ——すべて畳んで親の一覧が無くなっても、深いディレクトリの選択はそこへ挿す。
   func testNewEntryGoesIntoTheSelectedDirectoryEvenAfterCollapsingAll() {
     let tree = FileTree(root: repo.root)
     tree.isLive = true
@@ -187,8 +175,8 @@ final class FileTreeTests: OrbeTestCase {
     tree.collapseAll()
     XCTAssertNil(tree.entries["src"], "前提: 親の一覧は無い")
 
-    tree.beginNew(isDirectory: true)
-    XCTAssertEqual(tree.newEntry?.directory, "src/sub", "選択したディレクトリに挿す（その親ではない）")
+    tree.beginNew(isDirectory: true, in: tree.selectedDirectory)
+    XCTAssertEqual(tree.input?.directory, "src/sub", "選択したディレクトリに挿す（その親ではない）")
     XCTAssertEqual(tree.expanded, ["src", "src/sub"], "挿し先まで開き直す")
   }
 
@@ -199,52 +187,53 @@ final class FileTreeTests: OrbeTestCase {
     tree.onCreated = { created.append($0) }
     tree.reveal(repo.url("src/main.swift"))
 
-    tree.beginNew(isDirectory: false)
-    XCTAssertEqual(tree.newEntry?.directory, "src", "ファイルの選択はその親へ")
-    XCTAssertEqual(tree.newEntry?.isDirectory, false)
+    tree.beginNew(isDirectory: false, in: tree.selectedDirectory)
+    XCTAssertEqual(tree.input?.directory, "src", "ファイルの選択はその親へ")
+    XCTAssertEqual(tree.input?.isDirectory, false)
     XCTAssertEqual(tree.rows.first(where: \.isInput)?.depth, 1, "入力行は親の子の先頭")
     XCTAssertEqual(tree.rows.firstIndex(where: \.isInput), 2, "docs・src の次")
 
     XCTAssertFalse(commit(tree, "main.swift"), "既に在れば入力に留まる")
-    XCTAssertEqual(tree.newEntry?.name, "main.swift", "弾かれても打ちかけは残る")
+    XCTAssertEqual(tree.input?.name, "main.swift", "弾かれても打ちかけは残る")
     XCTAssertFalse(commit(tree, " "), "空は無効")
     XCTAssertFalse(commit(tree, "nested/x.swift"), "`/` 入りは無効（中間ディレクトリは作らない）")
+    XCTAssertEqual(TestIsolation.beepCount, 3)
     XCTAssertFalse(FileManager.default.fileExists(atPath: repo.root + "/src/nested"))
-    XCTAssertNotNil(tree.newEntry)
+    XCTAssertNotNil(tree.input)
 
     XCTAssertTrue(commit(tree, "fresh.swift"))
-    XCTAssertNil(tree.newEntry)
+    XCTAssertEqual(TestIsolation.beepCount, 3)
+    XCTAssertNil(tree.input)
     XCTAssertTrue(FileManager.default.fileExists(atPath: repo.root + "/src/fresh.swift"))
     XCTAssertEqual(created, [repo.url("src/fresh.swift")], "ファイルは開く")
     XCTAssertTrue(tree.rows.contains { $0.id == "src/fresh.swift" }, "作った直後に親を取り直す")
 
     tree.toggle("docs")
-    tree.beginNew(isDirectory: true)
-    XCTAssertEqual(tree.newEntry?.directory, "docs", "ディレクトリの選択はそこへ")
-    XCTAssertEqual(tree.newEntry?.isDirectory, true)
+    tree.beginNew(isDirectory: true, in: tree.selectedDirectory)
+    XCTAssertEqual(tree.input?.directory, "docs", "ディレクトリの選択はそこへ")
+    XCTAssertEqual(tree.input?.isDirectory, true)
     XCTAssertTrue(commit(tree, "guides"))
     XCTAssertTrue(
       tree.rows.contains { $0.id == "docs/guides" && $0.kind == .directory(isExpanded: false) })
     XCTAssertEqual(created.count, 1, "フォルダは開かない")
 
-    tree.beginNew(isDirectory: false)
-    let first = try XCTUnwrap(tree.newEntry)
-    tree.beginNew(isDirectory: true)
-    let second = try XCTUnwrap(tree.newEntry)
+    tree.beginNew(isDirectory: false, in: tree.selectedDirectory)
+    let first = try XCTUnwrap(tree.input)
+    tree.beginNew(isDirectory: true, in: tree.selectedDirectory)
+    let second = try XCTUnwrap(tree.input)
     XCTAssertNotEqual(first.generation, second.generation, "出すたびに世代が進む（行の同一性が変わる）")
     XCTAssertNotEqual(
       FileTree.inputRowID(first), FileTree.inputRowID(second), "同じ挿し先でも別の行")
     XCTAssertEqual(tree.rows.filter(\.isInput).count, 1, "入力行は 1 つだけ")
-    tree.cancelNew(first.generation)
-    XCTAssertNotNil(tree.newEntry, "古い世代の取り消しは今の入力に触れない")
-    tree.cancelNew(second.generation)
-    XCTAssertNil(tree.newEntry)
+    tree.cancelInput(first.generation)
+    XCTAssertNotNil(tree.input, "古い世代の取り消しは今の入力に触れない")
+    tree.cancelInput(second.generation)
+    XCTAssertNil(tree.input)
   }
 }
 
 extension FileTree.Row {
-  var isInput: Bool {
-    if case .input = kind { return true }
-    return false
+  @MainActor var shownName: String {
+    chain.dropLast().map { FileTree.name(of: $0) + "/" }.joined() + name
   }
 }

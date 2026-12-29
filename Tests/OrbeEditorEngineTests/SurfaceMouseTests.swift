@@ -4,9 +4,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 面のマウス——クリックの回数で単位（文字・語・行・全体）が決まり、その後のドラッグと ⇧クリックは単位と起点の範囲を
-/// 保って伸びる。行番号の列は行の単位、URL の ⌘クリックは離したときに開く。壊れると、クリックした字とキャレットの位置が
-/// 違う、ダブルクリックのドラッグが字の単位で伸びる、遠くへ飛んだ直後のクリックが別の行に当たる、ドラッグで URL が開く。
 @MainActor
 final class SurfaceMouseTests: EngineTestCase {
   private let sample = "let value = 1\nfoo.bar baz\n  qux\n"
@@ -24,7 +21,6 @@ final class SurfaceMouseTests: EngineTestCase {
     XCTAssertEqual(opened.surface.selectedRange, NSRange(location: 0, length: 32), "全体")
   }
 
-  /// ダブルクリックの後のドラッグと ⇧クリックは語の単位のまま伸び、元の語は選択に残る。
   func testDragAndShiftClickKeepTheWordUnit() throws {
     let opened = try open(sample)
     _ = host(opened)
@@ -39,7 +35,6 @@ final class SurfaceMouseTests: EngineTestCase {
       opened.surface.selectedRange, NSRange(location: 22, length: 31 - 22), "⇧クリックも語の単位で、元の語から")
   }
 
-  /// 最終行より下の空き地を押すとキャレットは末尾へ。遠くへ飛んだ直後でも、ポインタの下の行に当たる。
   func testClicksBelowTheLastLineAndAfterAFarJump() throws {
     let opened = try open(sample)
     _ = host(opened)
@@ -53,7 +48,6 @@ final class SurfaceMouseTests: EngineTestCase {
     XCTAssertEqual(long.surface.caretLocation, long.document.text.lineStart(4000) + 4)
   }
 
-  /// 行番号の列を押すと行を改行まで選び、ドラッグは行の単位で伸びる。git の印の列は何もしない。
   func testGutterSelectsLines() throws {
     let opened = try open(sample)
     _ = host(opened)
@@ -69,29 +63,54 @@ final class SurfaceMouseTests: EngineTestCase {
     XCTAssertEqual(opened.surface.selectedRange, lines, "印の列は何もしない")
   }
 
-  /// ⌘だけのクリックは URL を離したときに開き、動かして離せば開かない（その間は選択も伸びない）。
   func testCommandClickOpensALinkOnRelease() throws {
-    let opened = try open("see https://example.com/a now\n")
+    let opened = try open("see https://example.com/a and file:///tmp/a.txt#L10 now\n")
     _ = host(opened)
     let host = RecordingHost()
+    var settledInsideOpenLink: [Bool] = []
+    host.onOpenLink = { _ in
+      var settled = false
+      transactMetalTextSurfaces({}, then: { settled = true })
+      settledInsideOpenLink.append(settled)
+    }
     opened.surface.host = host
     let on = point(opened, row: 0, column: 10)
     try mouse(opened, .leftMouseDown, at: on, flags: .command)
     try mouse(opened, .leftMouseUp, at: on, flags: .command)
-    XCTAssertEqual(host.links, [URL(string: "https://example.com/a")!])
+    XCTAssertEqual(host.links, ["https://example.com/a"])
     XCTAssertEqual(opened.surface.selectedRange, NSRange(location: 0, length: 0), "選択は動かない")
+
+    let onFile = point(opened, row: 0, column: 35)
+    try mouse(opened, .leftMouseDown, at: onFile, flags: .command)
+    try mouse(opened, .leftMouseUp, at: onFile, flags: .command)
+    XCTAssertEqual(host.links, ["https://example.com/a", "file:///tmp/a.txt#L10"])
+    XCTAssertEqual(
+      settledInsideOpenLink, [true, true],
+      "openLink は surface.input の取引外で呼ばれるため、中でまとめた取引の確定後仕事が即座に走る")
+
     try mouse(opened, .leftMouseDown, at: on, flags: .command)
     try mouse(opened, .leftMouseDragged, at: point(opened, row: 0, column: 20), flags: .command)
     try mouse(opened, .leftMouseUp, at: point(opened, row: 0, column: 20), flags: .command)
-    XCTAssertEqual(host.links.count, 1, "動かして離せば開かない")
+    XCTAssertEqual(host.links.count, 2, "動かして離せば開かない")
     XCTAssertEqual(opened.surface.selectedRange.length, 0, "その間は選択が伸びない")
+
+    let edge = point(opened, row: 0, column: 24.5)
+    try mouse(opened, .leftMouseDown, at: edge, flags: .command)
+    try mouse(opened, .leftMouseUp, at: CGPoint(x: edge.x + 2, y: edge.y), flags: .command)
+    XCTAssertEqual(host.links.count, 2, "動きが 2pt でも URL の外で離せば開かない")
+
     try click(opened, row: 0, column: 10)
-    XCTAssertEqual(host.links.count, 1, "素のクリックはキャレットを置くだけ")
+    XCTAssertEqual(host.links.count, 2, "素のクリックはキャレットを置くだけ")
     XCTAssertEqual(opened.surface.caretLocation, 10)
+    try click(opened, row: 0, column: 1, flags: .command)
+    XCTAssertEqual(host.links.count, 2, "URL の外の ⌘クリックは開かない")
+    XCTAssertEqual(opened.surface.caretLocation, 1, "URL の外の ⌘クリックはキャレットを置く")
+    try click(opened, row: 0, column: 10, flags: [.command, .shift])
+    XCTAssertEqual(host.links.count, 2, "⌘⇧クリックは URL の上でも開かない")
+    XCTAssertEqual(
+      opened.surface.selectedRange, NSRange(location: 1, length: 9), "⌘⇧クリックは選択を伸ばす")
   }
 
-  /// 右から左の字を含む行でも、押した字の見た目の位置にキャレットが置かれる（ヘブライ語・アラビア語・混在の行）。右から
-  /// 左の並びの中では、字の右の縁が字の前。
   func testClicksLandOnRightToLeftCharacters() throws {
     let opened = try open("ab שלום cd\nمرحبا\nאבג 12\n")
     _ = host(opened)
@@ -108,7 +127,6 @@ final class SurfaceMouseTests: EngineTestCase {
     }
   }
 
-  /// 4 回以上のクリックの全体は、その後のドラッグで縮まない（VS Code と同じ）。
   func testFourClicksSelectAllAndDraggingKeepsIt() throws {
     let opened = try open(sample)
     _ = host(opened)
@@ -118,7 +136,6 @@ final class SurfaceMouseTests: EngineTestCase {
     XCTAssertEqual(opened.surface.selectedRange, NSRange(location: 0, length: 32))
   }
 
-  /// 4 回のクリックの全体の選択は、⌘A と同じく位置を動かさない（VS Code の `SelectAll` も見せにいかない）。
   func testFourClicksSelectAllWithoutScrolling() throws {
     let opened = try open((0..<3000).map { "row \($0)" }.joined(separator: "\n"))
     _ = host(opened, size: CGSize(width: 600, height: 400))
@@ -128,8 +145,6 @@ final class SurfaceMouseTests: EngineTestCase {
     XCTAssertEqual(opened.surface.viewportLines.first, 0)
   }
 
-  /// マウスの押下として面へ届いた ⌃クリックは、選択を動かさない（AppKit は、右クリックのメニューがあれば押下を送らずに
-  /// メニューを出す。メニューが無ければ押下が届く）。
   func testControlClickArrivingAsMouseDownLeavesTheSelection() throws {
     let opened = try open(sample)
     _ = host(opened)
@@ -142,8 +157,6 @@ final class SurfaceMouseTests: EngineTestCase {
     XCTAssertEqual(opened.surface.selectedRange, NSRange(location: 2, length: 0), "行番号の列")
   }
 
-  /// 行番号の列の上へのドラッグは、動く側の端をポインタの行の行頭に置き、押した行は選択に残る。押した行へ戻れば押した行だけ。
-  /// 最終行は本文の終わりまで選ぶ。
   func testGutterDragUpwardKeepsThePressedLine() throws {
     let opened = try open("a\nbb\nccc\ndddd")
     _ = host(opened)

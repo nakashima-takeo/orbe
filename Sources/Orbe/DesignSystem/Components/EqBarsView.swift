@@ -1,15 +1,9 @@
 import SwiftUI
 
-/// 試聴中インジケータ（3 本バー）。「今この行が鳴っている」だけを示す（波形の再現ではない）。
-/// 位相は `StatusGlyphView.stateMotion` と同じく `TimelineView(.animation)` の `context.date` から
-/// 都度算出する——`withAnimation(.repeatForever)` は body 再評価（↑↓ のたびに起きる）で凍るため。
 struct EqBarsView: View {
-  /// バーの色。試聴対象の状態色（`AgentSoundEvent.glyphKind.stateColor`）を呼び出し側が解決して渡す。
   let color: Color
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  /// バーの実寸（幅 2 / 高さ 3⇄10 / gap 2）。`Theme` の格子に無いのでコンポーネント局所の定数
-  /// （`PaletteCard.capHeight` と同流儀。グローバルトークンは足さない）。
   private let barWidth: CGFloat = 2
   private let gap: CGFloat = 2
   private let low: CGFloat = 3
@@ -18,7 +12,6 @@ struct EqBarsView: View {
 
   var body: some View {
     if reduceMotion {
-      // 静止。位相差のおかげで 3 本が別々の高さで止まり、EQ の形のまま読める（別形状を発明しない）。
       bars(at: Theme.Motion.eq / 4)
     } else {
       TimelineView(.animation) { context in
@@ -36,7 +29,6 @@ struct EqBarsView: View {
     .frame(height: high, alignment: .bottom)
   }
 
-  /// 高さ 3⇄10 の往復を cos で近似する（`waiting` の float と同じ正弦イージング）。
   private func height(_ t: Double, _ delay: Double) -> CGFloat {
     var cycle = ((t - delay) / Theme.Motion.eq).truncatingRemainder(dividingBy: 1)
     if cycle < 0 { cycle += 1 }

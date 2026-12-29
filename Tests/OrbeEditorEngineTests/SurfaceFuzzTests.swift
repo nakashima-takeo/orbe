@@ -5,16 +5,6 @@ import XCTest
 
 @testable import OrbeEditorEngine
 
-/// 乱択の操作列——打鍵・削除・移動・字下げ・大小文字・キル・マウスの選択・外からの選択・undo / redo と、カーソルを増やす
-/// 操作（⌘D・⌘⇧L・⌥⌘↑↓・⌥クリック・Esc）を流しても、
-/// 文書の写し・面の写し・選択とキャレットがどの時点でも本文の範囲に収まり、配り先が編集の列を順に畳んだ本文（行の増減
-/// つき）が文書の本文と一致し続け、undo を尽くすと元の本文、redo を尽くすと履歴の先端の本文に戻る。壊れると「ある並びの
-/// 操作でだけ」本文や選択がずれる、検索の一致やミニマップが本文からずれる。
-///
-/// IME の呼び出し（変換の始まり・続き・範囲を指した置き換え・確定・取り消し）を他の入口と混ぜて流しても（カーソルが複数の
-/// 変換を含む）、IME から見える状態と全カーソルの未確定が本文と一致し続け、undo と redo を尽くすと元と先端の本文に戻る。
-/// 壊れると「ある順の操作でだけ」未確定の範囲が本文とずれて字が重なる・消える、変換の取り消しや確定の後の undo が本文と
-/// ずれて履歴が空になる。
 @MainActor
 final class SurfaceFuzzTests: EngineTestCase {
   private static let commands: [EditCommand] = [
@@ -54,7 +44,6 @@ final class SurfaceFuzzTests: EngineTestCase {
     try run(seeds: Self.inputMethodSeeds, steps: 3000, inputMethod: true)
   }
 
-  /// 種ごとに `steps` 手を流す。最初に失敗した手で止める。
   private func run(seeds: some Sequence<UInt64>, steps: Int, inputMethod: Bool = false) throws {
     for seed in seeds {
       guard try run(seed: seed, steps: steps, inputMethod: inputMethod) else { return }
@@ -85,7 +74,6 @@ final class SurfaceFuzzTests: EngineTestCase {
       }
     }
     var generator = SplitMix(seed: seed)
-    // 種の並びの定義と同じ 16 進数で出す。
     let hexSeed = "0x" + String(seed, radix: 16)
     var tip = original
     for step in 0..<steps {
@@ -111,7 +99,6 @@ final class SurfaceFuzzTests: EngineTestCase {
     }
   }
 
-  /// 操作 1 手。IME の呼び出しを混ぜるときは、3 回に 1 回が IME の手（→ `inputMethodStep`）。
   private func operationStep(
     _ opened: Opened, _ window: NSWindow, inputMethod: Bool, _ generator: inout SplitMix
   ) throws {
@@ -141,8 +128,6 @@ final class SurfaceFuzzTests: EngineTestCase {
 
   private static let readings = ["k", "か", "かn", "かな", "漢字", "👍🏽", "é", " ", "x\ny"]
 
-  /// IME の呼び出し 1 つか、変換を終わらせる IME 以外の入口 1 つ（カット・ペースト・焦点の喪失・丸ごと置き換え）。
-  /// 範囲は IME が読み返す本文の字の境に置く。
   private func inputMethodStep(_ opened: Opened, _ window: NSWindow, _ generator: inout SplitMix) {
     let view = opened.surface.placed.view
     let text = opened.document.text
@@ -181,7 +166,6 @@ final class SurfaceFuzzTests: EngineTestCase {
     }
   }
 
-  /// 位置の行（0 始まり）。
   private static func row(of offset: Int, in text: NSString) -> Int {
     var row = 0
     for i in 0..<offset where text.character(at: i) == 0x0A { row += 1 }
@@ -210,7 +194,6 @@ final class SurfaceFuzzTests: EngineTestCase {
   }
 }
 
-/// 種から決まる乱数（失敗を再現できる）。
 struct SplitMix: RandomNumberGenerator {
   private var state: UInt64
 

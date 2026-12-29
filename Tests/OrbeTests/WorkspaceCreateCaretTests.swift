@@ -4,15 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-/// 作成フォームの欄へキーボードやフォームの操作で入ったときの選択を、実 `WindowController` の窓の field editor で固定する。
-///
-/// 壊れると何が起きるか: 開いた直後のパス欄 `~` が全選択になり、続けて `/github` と打つと `~` が消えて
-/// `/github` になる。補完の確定や ⇥ で移った先でも同じで、続きを打つたびにキャレットを末尾へ戻す手間が生まれる。
-/// 逆に名前欄まで末尾になると、打ち直したい名前を毎回消すことになる。
-///
-/// 重要: 実 NSWindow に WindowController を接続するため **libghostty ランタイムを起動する**（GhosttyKit 必須）。
 final class WorkspaceCreateCaretTests: OrbeTestCase {
-  /// ホームと別の cwd のタブを持つ主窓で、作成フォームを開いた状態。
   private func openCreateForm() throws -> (WindowController, WorkspaceCreateModel) {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -25,13 +17,10 @@ final class WorkspaceCreateCaretTests: OrbeTestCase {
     let wc = WindowController()
     wc.showWorkspaceCreate(name: nil)
     awaitCaretAtEnd(wc, of: "~")
-    // 開いたときの焦点の当て直しが積んだ欄の置き直しを走らせ終える。残すと続く ⇥ の後に走り、焦点をパス欄へ引き戻す。
     nextTurn()
     return (wc, try XCTUnwrap(wc.model.workspaceCreate))
   }
 
-  /// 入力欄に焦点が入り、キャレットが `text` の末尾に置かれるまで待つ。成り立たなくても失敗にしない（確かめは続く
-  /// `assertCaretAtEnd` が持ち、失敗のときに期待と実際の値が出る）。
   private func awaitCaretAtEnd(_ wc: WindowController, of text: String) {
     waitUntil {
       guard let editor = wc.window.firstResponder as? NSTextView else { return false }
@@ -53,7 +42,6 @@ final class WorkspaceCreateCaretTests: OrbeTestCase {
     flush(wc.window)
   }
 
-  /// focus のある欄の文字列と選択。
   private func editing(
     _ wc: WindowController, file: StaticString = #filePath, line: UInt = #line
   ) throws -> (text: String, selection: NSRange) {
@@ -84,7 +72,6 @@ final class WorkspaceCreateCaretTests: OrbeTestCase {
       line: line)
   }
 
-  /// 開いた直後のパス欄 `~` はキャレットが末尾。⇥ / ⇧⇥ でパス↔名前を巡ると、パスは末尾、名前は全選択で入る。
   func testFolderFieldsCaretOnOpenAndTabCycle() throws {
     let (wc, model) = try openCreateForm()
     try assertCaretAtEnd(wc, of: "~", "開いた直後のパス欄は全選択せず末尾")
@@ -100,7 +87,6 @@ final class WorkspaceCreateCaretTests: OrbeTestCase {
     try assertAllSelected(wc, of: model.curName, "パス欄から ⇧⇥ で入った名前欄は全選択")
   }
 
-  /// 補完を確定すると、差し替わったパスの末尾にキャレットが来る（focus が入ったまま中身が変わる経路）。
   func testAcceptingSuggestionPutsCaretAtEndOfTheNewPath() throws {
     let (wc, model) = try openCreateForm()
     model.suggestions = [FolderSuggestion(name: "tmp", fullPath: "/private/tmp", isRepo: false)]
@@ -110,12 +96,8 @@ final class WorkspaceCreateCaretTests: OrbeTestCase {
     try assertCaretAtEnd(wc, of: "/private/tmp", "確定したパスの末尾")
   }
 
-  /// clone へ切り替えると URL 欄は末尾。⇥ で URL→clone 先→名前→URL、⇧⇥ でその逆に巡り、URL と clone 先は末尾、
-  /// 名前は全選択で入る。folder に戻したパス欄も末尾。
   func testCloneFieldsCaretOnSourceSwitchAndTabCycle() throws {
     let (wc, model) = try openCreateForm()
-    // folder に戻した後は、キャレットが `~` の末尾に来るのを待つ。focus が clone 先欄に残っていても、この待ちが成り立たないよう、
-    // clone 先をパスと違う値にする。
     model.setCloneDir("~/src")
     model.setCloneURL("https://github.com/you/repo.git")
     model.setSource(.clone)

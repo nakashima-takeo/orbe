@@ -1,0 +1,141 @@
+import AppKit
+import OrbeTestSupport
+import SwiftUI
+import XCTest
+
+@testable import Orbe
+
+extension ScmRowsTests {
+  @MainActor
+  func testSidebarTabsKeepTrailingToolsInsideMinimumSidebarWidth() {
+    let minWidth = Theme.Layout.editorSidebarMinWidth
+    let toolsWidth = Theme.Layout.editorScmTool * 2 + Theme.Layout.editorScmToolGap
+    let cases: [(Language, Int?)] = [(.en, nil), (.en, 120), (.ja, 120)]
+    for (language, count) in cases {
+      var trailingFrame: CGRect = .null
+      let view = EditorSidebarTabs(
+        items: [
+          .init(
+            tab: ScmPanel.Tab.changes, title: L10n.string(.editorScmChanges, language), count: count
+          ),
+          .init(tab: ScmPanel.Tab.graph, title: L10n.string(.editorScmGraph, language), count: nil),
+        ],
+        selected: .changes,
+        select: { _ in },
+        trailing: {
+          HStack(spacing: Theme.Layout.editorScmToolGap) {
+            Color.clear.frame(width: Theme.Layout.editorScmTool, height: Theme.Layout.editorScmTool)
+            Color.clear.frame(width: Theme.Layout.editorScmTool, height: Theme.Layout.editorScmTool)
+          }
+          .background(
+            GeometryReader { geometry in
+              Color.clear.preference(
+                key: TrailingFrameKey.self, value: geometry.frame(in: .named("tabs")))
+            })
+        }
+      )
+      .coordinateSpace(name: "tabs")
+      .onPreferenceChange(TrailingFrameKey.self) { trailingFrame = $0 }
+      .frame(width: minWidth)
+
+      let host = NSHostingView(rootView: view)
+      let height = host.fittingSize.height
+      host.frame = NSRect(x: 0, y: 0, width: minWidth, height: height)
+      let window = NSWindow(
+        contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+      window.contentView = host
+      holdUntilTestEnds(window)
+      host.layoutSubtreeIfNeeded()
+      nextTurn()
+
+      XCTAssertEqual(
+        trailingFrame.width, toolsWidth, accuracy: 0.5,
+        "\(language) count=\(String(describing: count)): 右端ツール幅が潰れない")
+      XCTAssertLessThanOrEqual(
+        trailingFrame.maxX, minWidth - Theme.Layout.editorSidebarTabsPadX + 0.5,
+        "\(language) count=\(String(describing: count)): 右端ツールが 180pt 枠内に収まる")
+    }
+  }
+
+  @MainActor
+  func testChangesTabHidesZeroCountAndShowsPositiveCount() throws {
+    let repo = try TempGitRepo()
+    let panel = ScmPanel(root: repo.root)
+    let list = RowList(source: ScmListSource(panel: panel), rowHeight: Theme.Layout.editorRow)
+    let graphList = RowList(
+      source: CommitListSource(model: panel.commitTree),
+      rowHeight: Theme.Layout.editorCommitListRowHeight)
+    let panelHost = hostedPanel(
+      ScmPanelView(panel: panel, list: list, graphList: graphList, focusBody: {})
+        .environment(\.localization, LocalizationStore(language: .ja)))
+    defer {
+      panel.isShown = false
+      panel.isLive = false
+    }
+    panel.isLive = true
+    panel.isShown = true
+    pumpMain(until: { panel.isManaged == true && !panel.changesArePending }, "0 件の status 完了")
+
+    let expectedNone = try tabStrip(of: hostedPanel(referenceTabs(count: nil)))
+    let expectedZero = try tabStrip(of: hostedPanel(referenceTabs(count: 0)))
+    let expectedOne = try tabStrip(of: hostedPanel(referenceTabs(count: 1)))
+    XCTAssertNotEqual(expectedNone, expectedZero, "前提: 件数 0 の有無で描画結果が区別できる")
+    XCTAssertEqual(try tabStrip(of: panelHost), expectedNone, "0 件時は「変更」タブに件数 0 を出さない")
+
+    try repo.write("added.txt", "hello\n")
+    pumpMain(until: { panel.count == 1 }, "変更が 1 件増える")
+    XCTAssertEqual(try tabStrip(of: panelHost), expectedOne, "1 件以上のときは件数 1 を表示する")
+  }
+
+  @MainActor
+  private func referenceTabs(count: Int?) -> some View {
+    EditorSidebarPanel {
+      EditorSidebarTabs(
+        items: [
+          .init(
+            tab: ScmPanel.Tab.changes, title: L10n.string(.editorScmChanges, .ja), count: count),
+          .init(tab: ScmPanel.Tab.graph, title: L10n.string(.editorScmGraph, .ja), count: nil),
+        ],
+        selected: .changes,
+        select: { _ in },
+        trailing: { EmptyView() }
+      )
+      Spacer(minLength: 0)
+    }
+  }
+
+  @MainActor
+  private func hostedPanel<V: View>(_ view: V) -> NSView {
+    let host = NSHostingView(rootView: view)
+    host.frame = NSRect(x: 0, y: 0, width: Theme.Layout.editorSidebar, height: 120)
+    host.appearance = NSAppearance(named: .darkAqua)
+    let window = NSWindow(
+      contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.contentView = host
+    holdUntilTestEnds(window)
+    return host
+  }
+
+  @MainActor
+  private func tabStrip(of host: NSView) throws -> Data {
+    host.layoutSubtreeIfNeeded()
+    nextTurn()
+    host.layoutSubtreeIfNeeded()
+    let height =
+      Theme.Layout.editorSidebarTabsTop + Theme.Layout.editorSidebarTab
+      + Theme.Layout.editorSidebarTabsBottom
+    let rect = NSRect(x: 0, y: 0, width: 140, height: height)
+    let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
+    host.cacheDisplay(in: rect, to: rep)
+    return try XCTUnwrap(rep.tiffRepresentation)
+  }
+}
+
+private struct TrailingFrameKey: PreferenceKey {
+  static let defaultValue: CGRect = .null
+
+  static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+    let next = nextValue()
+    if !next.isNull { value = next }
+  }
+}

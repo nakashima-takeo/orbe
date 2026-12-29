@@ -1,2 +1,4 @@
 [tools]
 swiftlint = "0.63.3"
+# CI の lint-format（Linux）が使う swift format と、SwiftLint が読み込む SourceKit の版。macOS では Xcode に付属するものを使う。
+swift = { version = "6.3.3", os = ["linux"] }

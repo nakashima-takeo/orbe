@@ -3,8 +3,6 @@ import XCTest
 
 @testable import orbe_sound
 
-/// WAV 書き出しの生成物契約。壊れるとブラウザ / afplay が再生できない・別ピッチで鳴る・
-/// 振幅が化けるのに board のカードには何も出ず、聴き比べの物差しがファイル形式の段で狂う。
 final class WAVWriterTests: XCTestCase {
 
   private func write(_ samples: [Float], rate: Double) throws -> Data {
@@ -26,7 +24,6 @@ final class WAVWriterTests: XCTestCase {
     String(bytes: data[offset..<(offset + 4)], encoding: .utf8) ?? ""
   }
 
-  /// ヘッダの全フィールドが 16bit PCM・モノラルを宣言し、サイズ・レートが整合する。
   func testHeaderDeclaresMono16BitPCMWithConsistentSizes() throws {
     let sampleCount = 7
     let data = try write([Float](repeating: 0.25, count: sampleCount), rate: 8000)
@@ -47,8 +44,6 @@ final class WAVWriterTests: XCTestCase {
     XCTAssertEqual(uint32(data, at: 40), payloadBytes)
   }
 
-  /// ペイロードは ±1 クランプ・half-away-from-zero 丸めの 16bit リトルエンディアン。
-  /// ±0.5（→ ±16384）が丸め規則の観測点、±1.5（→ ±32767）がクランプの観測点。
   func testPayloadClampsAndRoundsSamples() throws {
     let data = try write([0, 0.5, -0.5, 1, -1, 1.5, -1.5], rate: 8000)
     let payload = data[44...]

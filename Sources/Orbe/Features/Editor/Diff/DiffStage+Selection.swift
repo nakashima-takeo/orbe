@@ -1,0 +1,345 @@
+import Foundation
+import OrbeEditorCore
+
+extension DiffStage {
+  static func mapRow(_ row: NumberSelectRow, group: Int, in layout: Layout)
+    -> (bucket: DiffStageBucket, target: DiffLineSelection.SelectableRow)?
+  {
+    guard let bucket = DiffStageBucket(rawValue: group),
+      let row = mapSingleRow(row, bucket: bucket, in: layout)
+    else { return nil }
+    guard !layout.isSide else { return (bucket, row) }
+    return row.joined(in: layout.lines(for: bucket)).valid(in: layout.valid(for: bucket))
+      .map { (bucket, $0) }
+  }
+
+  private static func mapSingleRow(
+    _ row: NumberSelectRow, bucket: DiffStageBucket, in layout: Layout
+  ) -> DiffLineSelection.SelectableRow? {
+    switch (layout.mode, layout.plan) {
+    case (.twoWay(let planBucket, let valid), .twoWay(let lines, _)):
+      guard bucket == planBucket else { return nil }
+      return mapTwoWay(row, hunks: lines.hunks, valid: valid, layout: layout)
+    case (.layered(let stagedValid, let unstagedValid), .layered(let layers, _)):
+      let valid = bucket == .staged ? stagedValid : unstagedValid
+      return mapLayered(
+        row, bucket: bucket, segments: layers.segments, valid: valid, layout: layout)
+    default:
+      return nil
+    }
+  }
+
+  struct Block: Equatable {
+    let old: Range<Int>
+    let new: Range<Int>
+    let lineCount: Int
+
+    init(_ blocks: LineCorrespondence.Blocks, valid: ValidLines) {
+      old = valid.validOld(blocks.hunk.oldLines)
+      new = valid.validNew(blocks.hunk.newLines)
+      lineCount = old.count + new.count - blocks.pairCount(in: LineHunk(old: old, new: new))
+    }
+
+    func contains(_ row: DiffLineSelection.SelectableRow) -> Bool {
+      (row.old.map(old.contains) ?? true) && (row.new.map(new.contains) ?? true)
+    }
+  }
+
+  static func blocks(for bucket: DiffStageBucket, in layout: Layout) -> [Block] {
+    let lines = layout.lines(for: bucket)
+    let valid = layout.valid(for: bucket)
+    let hunks =
+      if case (.layered, .layered(let layers, _)) = (layout.mode, layout.plan) {
+        Self.hunks(for: bucket, in: layers.segments)
+      } else {
+        lines.hunks
+      }
+    return hunks.map { Block(lines.blocks(in: $0), valid: valid) }
+  }
+
+  static func hunks(for bucket: DiffStageBucket, in segments: [DiffLayers.Segment]) -> [LineHunk] {
+    segments.flatMap { segment -> [LineHunk] in
+      switch (bucket, segment.kind) {
+      case (.staged, .staged): [LineHunk(old: segment.head, new: segment.index)]
+      case (.unstaged, .unstaged): [LineHunk(old: segment.index, new: segment.worktree)]
+      case (.staged, .overlap(let staged, _)): staged
+      case (.unstaged, .overlap(_, let unstaged)): unstaged
+      default: []
+      }
+    }
+  }
+
+  static func selectableRows(
+    for bucket: DiffStageBucket, in layout: Layout
+  ) -> [DiffLineSelection.SelectableRow] {
+    let lines = layout.lines(for: bucket)
+    let valid = layout.valid(for: bucket)
+    var rows: [DiffLineSelection.SelectableRow] = []
+    switch layout.sideFilter {
+    case .old: rows = lines.hunks.flatMap(\.oldLines).map { .old($0) }
+    case .new: rows = lines.hunks.flatMap(\.newLines).map { .new($0) }
+    case nil:
+      for block in lines.changes.joined() {
+        switch block {
+        case .pairs(let old, let new):
+          rows += zip(old, new).map { .pair(old: $0, new: $1) }
+        case .remainder(let rest):
+          rows += rest.oldLines.map { .old($0) }
+          rows += rest.newLines.map { .new($0) }
+        }
+      }
+    }
+    return rows.compactMap { $0.valid(in: valid) }
+  }
+
+  static func applyEvent(
+    _ event: NumberSelectEvent, to current: DiffLineSelection?, key: EditorDiff.Key,
+    in layout: Layout
+  ) -> DiffLineSelection? {
+    switch event {
+    case .toggle(let row, let group):
+      guard let mapped = mapRow(row, group: group, in: layout) else { return current }
+      let lines = layout.lines(for: mapped.bucket)
+      var next = baseSelection(current, key: key, bucket: mapped.bucket)
+      if next.contains(mapped.target) {
+        next.remove([mapped.target], in: lines)
+      } else {
+        next.insert([mapped.target], in: lines)
+      }
+      next.anchor = mapped.target
+      return next.isEmpty ? nil : next
+
+    case .extend(let row, let group):
+      guard let mapped = mapRow(row, group: group, in: layout) else { return current }
+      return applyExtend(
+        mapped.target, bucket: mapped.bucket, current: current, key: key, in: layout)
+
+    case .drag(let from, let to, let group, let selecting):
+      guard
+        let start = mapRow(from, group: group, in: layout),
+        let end = mapRow(to, group: group, in: layout),
+        start.bucket == end.bucket
+      else { return current }
+      let ordered = selectableRows(for: start.bucket, in: layout)
+      guard let i = ordered.firstIndex(of: start.target),
+        let j = ordered.firstIndex(of: end.target)
+      else { return current }
+      let (lines, rows) = (layout.lines(for: start.bucket), ordered[min(i, j)...max(i, j)])
+      var next = baseSelection(current, key: key, bucket: start.bucket)
+      if selecting { next.insert(rows, in: lines) } else { next.remove(rows, in: lines) }
+      next.anchor = end.target
+      return next.isEmpty ? nil : next
+    }
+  }
+
+  private static func applyExtend(
+    _ target: DiffLineSelection.SelectableRow, bucket: DiffStageBucket,
+    current: DiffLineSelection?, key: EditorDiff.Key, in layout: Layout
+  ) -> DiffLineSelection? {
+    let lines = layout.lines(for: bucket)
+    var next = baseSelection(current, key: key, bucket: bucket)
+    let ordered = selectableRows(for: bucket, in: layout)
+    if let anchor = next.anchor?.part(layout.sideFilter), let i = ordered.firstIndex(of: anchor),
+      let j = ordered.firstIndex(of: target)
+    {
+      next.insert(ordered[min(i, j)...max(i, j)], in: lines)
+    } else {
+      next.insert([target], in: lines)
+      next.anchor = target
+    }
+    return next.isEmpty ? nil : next
+  }
+
+  private static func baseSelection(
+    _ current: DiffLineSelection?, key: EditorDiff.Key, bucket: DiffStageBucket
+  ) -> DiffLineSelection {
+    if let current, current.key == key, current.bucket == bucket { return current }
+    return DiffLineSelection(key: key, bucket: bucket, in: LineCorrespondence())
+  }
+
+  private static func mapTwoWay(
+    _ row: NumberSelectRow, hunks: [LineHunk], valid: ValidLines, layout: Layout
+  ) -> DiffLineSelection.SelectableRow? {
+    if layout.isSide {
+      guard case .document(let line) = row else { return nil }
+      if layout.isLeft {
+        guard valid.isValidOld(line), hunks.contains(where: { $0.oldLines.contains(line) }) else {
+          return nil
+        }
+        return .old(line)
+      }
+      guard valid.isValidNew(line), hunks.contains(where: { $0.newLines.contains(line) }) else {
+        return nil
+      }
+      return .new(line)
+    }
+    switch row {
+    case .inserted(source: 0, line: let line):
+      guard valid.isValidOld(line), hunks.contains(where: { $0.oldLines.contains(line) }) else {
+        return nil
+      }
+      return .old(line)
+    case .document(let line):
+      guard valid.isValidNew(line), hunks.contains(where: { $0.newLines.contains(line) }) else {
+        return nil
+      }
+      return .new(line)
+    default:
+      return nil
+    }
+  }
+
+  private static func mapLayered(
+    _ row: NumberSelectRow, bucket: DiffStageBucket, segments: [DiffLayers.Segment],
+    valid: ValidLines, layout: Layout
+  ) -> DiffLineSelection.SelectableRow? {
+    if layout.isSide {
+      return layout.isLeft
+        ? mapLayeredSideLeft(row, bucket: bucket, segments: segments, valid: valid)
+        : mapLayeredSideRight(row, bucket: bucket, segments: segments, valid: valid)
+    }
+    return mapLayeredInline(row, bucket: bucket, segments: segments, valid: valid)
+  }
+
+  private static func mapLayeredInline(
+    _ row: NumberSelectRow, bucket: DiffStageBucket, segments: [DiffLayers.Segment],
+    valid: ValidLines
+  ) -> DiffLineSelection.SelectableRow? {
+    switch row {
+    case .inserted(source: 0, line: let headLine):
+      return mapHeadLine(headLine, bucket: bucket, segments: segments, valid: valid)
+    case .inserted(source: 1, line: let indexLine):
+      return mapOverlapIndex(indexLine, bucket: bucket, segments: segments, valid: valid)
+    case .document(let worktreeLine):
+      return mapWorktreeLine(worktreeLine, bucket: bucket, segments: segments, valid: valid)
+    default:
+      return nil
+    }
+  }
+
+  private static func mapLayeredSideLeft(
+    _ row: NumberSelectRow, bucket: DiffStageBucket, segments: [DiffLayers.Segment],
+    valid: ValidLines
+  ) -> DiffLineSelection.SelectableRow? {
+    switch row {
+    case .document(let headLine):
+      return mapHeadLine(headLine, bucket: bucket, segments: segments, valid: valid)
+    case .inserted(source: 0, line: let indexLine):
+      guard bucket == .unstaged else { return nil }
+      return mapOverlapIndex(indexLine, bucket: .unstaged, segments: segments, valid: valid)
+    default:
+      return nil
+    }
+  }
+
+  private static func mapLayeredSideRight(
+    _ row: NumberSelectRow, bucket: DiffStageBucket, segments: [DiffLayers.Segment],
+    valid: ValidLines
+  ) -> DiffLineSelection.SelectableRow? {
+    switch row {
+    case .inserted(source: 0, line: let indexLine):
+      guard bucket == .staged else { return nil }
+      return mapOverlapIndex(indexLine, bucket: .staged, segments: segments, valid: valid)
+    case .document(let worktreeLine):
+      return mapWorktreeLine(worktreeLine, bucket: bucket, segments: segments, valid: valid)
+    default:
+      return nil
+    }
+  }
+
+  private static func mapHeadLine(
+    _ line: Int, bucket: DiffStageBucket, segments: [DiffLayers.Segment], valid: ValidLines
+  ) -> DiffLineSelection.SelectableRow? {
+    for seg in segments where seg.head.contains(line) {
+      switch (bucket, seg.kind) {
+      case (.staged, .staged):
+        return valid.isValidOld(line) ? .old(line) : nil
+      case (.staged, .overlap(let sHunks, _)):
+        guard sHunks.contains(where: { $0.oldLines.contains(line) }), valid.isValidOld(line) else {
+          return nil
+        }
+        return .old(line)
+      case (.unstaged, .unstaged):
+        let indexLine = seg.index.lowerBound + (line - seg.head.lowerBound)
+        return valid.isValidOld(indexLine) ? .old(indexLine) : nil
+      default:
+        continue
+      }
+    }
+    return nil
+  }
+
+  private static func mapWorktreeLine(
+    _ line: Int, bucket: DiffStageBucket, segments: [DiffLayers.Segment], valid: ValidLines
+  ) -> DiffLineSelection.SelectableRow? {
+    for seg in segments where seg.worktree.contains(line) {
+      switch (bucket, seg.kind) {
+      case (.staged, .staged):
+        let indexLine = seg.index.lowerBound + (line - seg.worktree.lowerBound)
+        return valid.isValidNew(indexLine) ? .new(indexLine) : nil
+      case (.unstaged, .unstaged):
+        return valid.isValidNew(line) ? .new(line) : nil
+      case (.unstaged, .overlap(_, let uHunks)):
+        guard uHunks.contains(where: { $0.newLines.contains(line) }), valid.isValidNew(line) else {
+          return nil
+        }
+        return .new(line)
+      default:
+        continue
+      }
+    }
+    return nil
+  }
+
+  private static func mapOverlapIndex(
+    _ line: Int, bucket: DiffStageBucket, segments: [DiffLayers.Segment], valid: ValidLines
+  ) -> DiffLineSelection.SelectableRow? {
+    for seg in segments where seg.index.contains(line) {
+      guard case .overlap(let sHunks, let uHunks) = seg.kind else { continue }
+      switch bucket {
+      case .staged:
+        guard sHunks.contains(where: { $0.newLines.contains(line) }), valid.isValidNew(line) else {
+          return nil
+        }
+        return .new(line)
+      case .unstaged:
+        guard uHunks.contains(where: { $0.oldLines.contains(line) }), valid.isValidOld(line) else {
+          return nil
+        }
+        return .old(line)
+      }
+    }
+    return nil
+  }
+}
+
+extension EditorDiff.RowPlan {
+  func lines(for bucket: DiffStageBucket) -> LineCorrespondence {
+    switch self {
+    case .twoWay(let lines, _): lines
+    case .layered(let layers, _): bucket == .staged ? layers.staged : layers.unstaged
+    }
+  }
+}
+
+private extension DiffStage.Layout {
+  func lines(for bucket: DiffStageBucket) -> LineCorrespondence {
+    switch (mode, plan) {
+    case (.twoWay(let own, _), .twoWay(let lines, _)):
+      return own == bucket ? lines : LineCorrespondence()
+    case (.layered, .layered): return plan.lines(for: bucket)
+    default: return LineCorrespondence()
+    }
+  }
+
+  func valid(for bucket: DiffStageBucket) -> DiffStage.ValidLines {
+    switch mode {
+    case .twoWay(_, let valid): valid
+    case .layered(let staged, let unstaged): bucket == .staged ? staged : unstaged
+    }
+  }
+
+  var sideFilter: DiffLineSide? {
+    isSide ? (isLeft ? .old : .new) : nil
+  }
+}

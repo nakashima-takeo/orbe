@@ -2,16 +2,10 @@ import XCTest
 
 @testable import Orbe
 
-/// 設定パレットの「メニューバー通知の表示時間」stepper 行の検証。
-/// `SettingsPaletteTests` の拡張として helper（`model`/`captureApply`）を共有する。
-/// 他の stepper と対称に ←→ で 5 秒刻み増減し 5〜180 秒でクランプする。
 @MainActor
 extension SettingsPaletteTests {
-  /// 表示時間行の index（scope 行が 0 なので設定行は +1）。行の同一性から引く——末尾決め打ちだと、
-  /// 次に設定を 1 つ足した瞬間に無関係な行を指し、このファイル全体が原因の読めない失敗を出す。
   private var durationRow: Int { rootRow(.menuBarNotificationDuration) }
 
-  /// 表示時間行は既定 40 秒を単位つきで出し、chevron を持たない（stepper）。
   func testMenuBarNotificationDurationRowAppearsWithDefault() {
     let p = model()
     XCTAssertTrue(p.render.rows[durationRow].label.contains("メニューバー通知の表示時間"))
@@ -19,8 +13,6 @@ extension SettingsPaletteTests {
     XCTAssertFalse(p.render.rows[durationRow].chevron, "stepper 行は chevron を持たない")
   }
 
-  /// 英語は単位を空白で切って `40 s` と出す（日本語は `40秒` と密着）。
-  /// 単位の付け方が言語で割れるので、秒数の値表示は書式ごと言語辞書が持つ。
   func testMenuBarNotificationDurationRowSeparatesTheUnitInEnglish() {
     let p = model(menuBarNotificationDuration: 40, language: .en)
     XCTAssertTrue(p.render.rows[durationRow].label.contains("Menu Bar Notification Duration"))

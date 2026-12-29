@@ -3,13 +3,6 @@ import XCTest
 
 @testable import Orbe
 
-/// 根のサービスの書き込み（実 git）: ステージ・解除・破棄・コミット・amend・取り消しが status をその通りに変え、完了が
-/// 届いた時点で status がもう書き込み後の姿になっている。
-///
-/// 壊れると何が起きるか。ステージした行が「変更」に残る・rename を解除すると元パスの削除だけが index に残る・`*` を含む
-/// 名前で別のファイルがステージされる・破棄でステージ済みの分まで消える・未追跡の破棄で取り返しがつかない・`#` の行が
-/// メッセージから消える・取り消しで中身ごと失う・smudge が止まるとステージの完了が返らない。競合の残る merge の途中で
-/// 押したコミットが関係の無い変更をステージし、merge のコミットに混ぜる。
 @MainActor
 final class RootFilesWritesTests: OrbeTestCase {
   var repo: TempGitRepo!
@@ -32,11 +25,6 @@ final class RootFilesWritesTests: OrbeTestCase {
     outcome.statusAtCompletion?.entries[path]
   }
 
-  // MARK: - ステージ・解除
-
-  /// 変更・削除・未追跡・rename（元パスごと）・`*` `:` を含む名前のどれでも、行に対する操作で status がその通りに変わる。
-  /// status を読んだ後に消えた行が混じっても、残りはステージされる。
-  /// 完了が届いた時点で status は書き込み後の姿（監視の到着を待たない）。
   func testStageAndUnstageFollowEveryKindOfRow() throws {
     try repo.write("gone.txt", "g\n")
     try repo.write("old.txt", "rename me\n")
@@ -63,8 +51,8 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertNil(staged.failure)
     XCTAssertEqual(entry(staged, "a.txt"), GitStatus.Entry(staged: .modified, unstaged: nil))
     XCTAssertEqual(entry(staged, "gone.txt"), gone(staged: .deleted, unstaged: nil))
-    XCTAssertEqual(entry(staged, "new/inner.txt"), GitStatus.Entry(staged: .added, unstaged: nil))
-    XCTAssertEqual(entry(staged, ":colon.txt"), GitStatus.Entry(staged: .added, unstaged: nil))
+    XCTAssertEqual(entry(staged, "new/inner.txt"), addedEntry)
+    XCTAssertEqual(entry(staged, ":colon.txt"), addedEntry)
     XCTAssertEqual(
       entry(staged, "moved.txt"),
       GitStatus.Entry(staged: .renamed, unstaged: nil, originalPath: "old.txt"))
@@ -81,10 +69,9 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertNil(unstaged.failure)
     XCTAssertEqual(entry(unstaged, "a.txt"), GitStatus.Entry(staged: nil, unstaged: .modified))
     XCTAssertEqual(entry(unstaged, "gone.txt"), gone(staged: nil, unstaged: .deleted))
+    XCTAssertEqual(entry(unstaged, ":colon.txt"), untrackedEntry)
     XCTAssertEqual(
-      entry(unstaged, ":colon.txt"), GitStatus.Entry(staged: nil, unstaged: .untracked))
-    XCTAssertEqual(
-      entry(unstaged, "moved.txt"), GitStatus.Entry(staged: nil, unstaged: .untracked),
+      entry(unstaged, "moved.txt"), untrackedEntry,
       "rename の行の解除は元パスの削除の側も解く")
     XCTAssertEqual(
       entry(unstaged, "old.txt"), gone(staged: nil, unstaged: .deleted),
@@ -92,7 +79,6 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertEqual(entry(unstaged, "new/inner.txt")?.staged, .added, "選ばなかった行は動かない")
   }
 
-  /// 初回コミット前のリポジトリでもステージと解除が効く（`restore --staged` は HEAD が無いと落ちる）。
   func testStageAndUnstageWorkBeforeTheFirstCommit() throws {
     let fresh = try TempGitRepo(initialCommit: false)
     try fresh.write("first.txt", "f\n")
@@ -108,9 +94,6 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertEqual(unstaged.statusAtCompletion?.entries["first.txt"]?.unstaged, .untracked)
   }
 
-  // MARK: - 破棄
-
-  /// 追跡中のファイルの破棄は作業ツリーを index の版へ戻し、ステージ済みの分は残す。
   func testDiscardRestoresTheIndexVersionAndKeepsWhatIsStaged() throws {
     try repo.write("a.txt", "staged\n")
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
@@ -125,12 +108,11 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertEqual(try String(contentsOfFile: repo.root + "/a.txt", encoding: .utf8), "staged\n")
   }
 
-  /// 未追跡ファイルの破棄はゴミ箱へ移す（元の場所から消え、ゴミ箱にある）。ゴミ箱は隔離ハーネスが caseDir の下へ張る。
   func testDiscardMovesAnUntrackedFileToTheTrash() throws {
     let name = "untracked.txt"
     try repo.write(name, "keep me recoverable\n")
     let files = repo.files()
-    let trashed = try XCTUnwrap(GitRepo.trashDirectoryOverride).appendingPathComponent(name)
+    let trashed = try XCTUnwrap(Trash.directoryOverride).appendingPathComponent(name)
 
     let discarded = finish(files) { files.discard(files.status!.discarding(name), completion: $0) }
     XCTAssertNil(discarded.failure)
@@ -140,8 +122,6 @@ final class RootFilesWritesTests: OrbeTestCase {
       try String(contentsOf: trashed, encoding: .utf8), "keep me recoverable\n", "ゴミ箱にある")
   }
 
-  /// ステージ済みの rename を編集した行（`RM`）もステージでき、ステージ・破棄は、元パスに置き直した別の未追跡ファイルを
-  /// 巻き込まない。
   func testRenameRowsLeaveAFileRecreatedAtTheOriginalPathAlone() throws {
     let body = (1...10).map { "line \($0)\n" }.joined()
     try repo.write("old.txt", body)
@@ -157,7 +137,7 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertEqual(
       entry(staged, "moved.txt"),
       GitStatus.Entry(staged: .renamed, unstaged: nil, originalPath: "old.txt"))
-    XCTAssertEqual(entry(staged, "old.txt"), GitStatus.Entry(staged: nil, unstaged: .untracked))
+    XCTAssertEqual(entry(staged, "old.txt"), untrackedEntry)
 
     try repo.write("moved.txt", body + "edited again\n")
     pumpMain(until: { files.status?.entries["moved.txt"]?.unstaged == .modified }, "編集が「変更」に出る")
@@ -172,12 +152,11 @@ final class RootFilesWritesTests: OrbeTestCase {
       "元パスの別のファイルはゴミ箱へ行かない")
   }
 
-  /// intent-to-add（`git add -N`）のファイルの破棄は、中身ごとゴミ箱へ移す（index の版は空なので、戻すと中身を失う）。
   func testDiscardingAnIntentToAddFileMovesItToTheTrash() throws {
     try repo.write("intended.txt", "keep me\n")
     XCTAssertTrue(repo.git(["add", "-N", "intended.txt"]).isSuccess)
     let files = repo.files()
-    let trashed = try XCTUnwrap(GitRepo.trashDirectoryOverride)
+    let trashed = try XCTUnwrap(Trash.directoryOverride)
       .appendingPathComponent("intended.txt")
 
     let discarded = finish(files) {
@@ -189,9 +168,6 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertEqual(try String(contentsOf: trashed, encoding: .utf8), "keep me\n")
   }
 
-  // MARK: - コミット・amend・取り消し
-
-  /// ステージ済みの分だけがコミットされ、メッセージは `#` の行も含め書いたまま残る（前後の空行と行末の空白だけ落ちる）。
   func testCommitTakesOnlyTheStagedPartAndKeepsTheMessageAsWritten() throws {
     try repo.write("a.txt", "staged\n")
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
@@ -212,7 +188,6 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertEqual(committed.statusAtCompletion?.branch?.commit, repo.head())
   }
 
-  /// 何もステージしていないコミットは、git が stdout に言った理由で失敗する。
   func testCommittingNothingFailsWithGitsReason() throws {
     let files = repo.files()
     let committed = finish(files) {
@@ -224,8 +199,6 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertTrue(reason.contains("nothing to commit"), reason)
   }
 
-  /// amend はメッセージが空なら前のメッセージのまま中身だけ差し替え、あれば差し替える。前のメッセージは、利用者の
-  /// `commit.cleanup=strip` の下でも `#` の行ごと一字も変わらない。
   func testAmendReplacesTheLastCommit() throws {
     let message = "Title\n\n# not a comment\n"
     XCTAssertTrue(
@@ -252,7 +225,6 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertEqual(repo.git(["log", "-1", "--format=%s"]).stdoutText, "renamed\n")
   }
 
-  /// 取り消すと HEAD が 1 つ戻り、中身はステージ済みに残る。初回コミットの取り消しは初回コミット前にステージ済みで戻る。
   func testUndoingTheLastCommitKeepsItsContentStaged() throws {
     let first = repo.head()
     try repo.write("b.txt", "b\n")
@@ -263,7 +235,7 @@ final class RootFilesWritesTests: OrbeTestCase {
     let undone = finish(files) { files.undoLastCommit(head: .movedByOwnWrite, completion: $0) }
     XCTAssertNil(undone.failure)
     XCTAssertEqual(repo.head(), first)
-    XCTAssertEqual(entry(undone, "b.txt"), GitStatus.Entry(staged: .added, unstaged: nil))
+    XCTAssertEqual(entry(undone, "b.txt"), addedEntry)
     XCTAssertEqual(undone.statusAtCompletion?.branch?.commit, first)
 
     XCTAssertTrue(repo.git(["commit", "-qm", "second again"]).isSuccess)
@@ -273,10 +245,9 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertEqual(
       root.statusAtCompletion?.branch, GitStatus.Branch(name: "main", commit: nil, upstream: nil),
       "初回コミット前に戻る")
-    XCTAssertEqual(entry(root, "a.txt"), GitStatus.Entry(staged: .added, unstaged: nil))
+    XCTAssertEqual(entry(root, "a.txt"), addedEntry)
   }
 
-  /// ユーザーの hook（pre-commit）と署名の設定はそのまま効く。
   func testUserHooksAndSigningStillApply() throws {
     let key = TestScratch.caseDir.appendingPathComponent("signing-key").path
     let keygen = Process()
@@ -307,9 +278,6 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["cat-file", "commit", "HEAD"]).stdoutText.contains("gpgsig"), "署名された")
   }
 
-  // MARK: - 完了の時点
-
-  /// 前の取り直しの baseline 取得（smudge）が止まっていても、書き込みの完了は遅れない。
   func testACompletionDoesNotWaitForAStuckBaseline() throws {
     let fixture = try GitHangFixture()
     let smudge = try fixture.installScript("smudge.sh", body: fixture.waitingBody)
@@ -334,8 +302,6 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertEqual(entry(staged, "b.txt")?.staged, .added)
   }
 
-  /// 書き込みの前に始まった status の取り直し（書き込み前の index を読んでいる）が後から返っても、完了はそれに乗らず、
-  /// 書き込みの後に始まる取り直しを待つ。
   func testACompletionDoesNotRideAStatusReadStartedBeforeTheWrite() throws {
     let fixture = try GitHangFixture()
     let clean = try fixture.installScript("clean.sh", body: fixture.waitingBody)
@@ -344,20 +310,17 @@ final class RootFilesWritesTests: OrbeTestCase {
     try repo.write("x.slow", "slow\n")
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "slow"]).isSuccess)
-    // index の記録を index より古い時刻にしておく（racy clean だと、ステージが index を書くときにも clean filter を通る）。
     try FileManager.default.setAttributes(
       [.modificationDate: Date().addingTimeInterval(-3600)], ofItemAtPath: repo.root + "/x.slow")
     XCTAssertTrue(repo.git(["update-index", "--refresh"]).isSuccess)
     let files = repo.files()
     XCTAssertTrue(repo.git(["config", "filter.slow.clean", clean]).isSuccess)
-    // 同じ大きさで書き直すと、status は中身を確かめに clean filter を通る——そこで止まる。
     try repo.write("x.slow", "slow\n")
     XCTAssertTrue(fixture.pumpUntilHung(), "前提: 書き込みの前に始まった status が止まっている")
 
     try repo.write("b.txt", "b\n")
     let outcome = WriteOutcome(files)
     files.stage([GitStatus.Row(path: "b.txt", originalPath: nil)], completion: outcome.receive)
-    // ステージの git が済み、完了が status の取り直しを待ち始めてから、止まっていた status を返す。
     pumpMain(until: { !files.isWriting }, timeout: 10, "前提: 完了が status の取り直しを待ち始める")
     fixture.release()
 
@@ -366,7 +329,6 @@ final class RootFilesWritesTests: OrbeTestCase {
     XCTAssertEqual(outcome.statusAtCompletion?.entries["b.txt"]?.staged, .added)
   }
 
-  /// git 管理外の根では書き込めない。
   func testAnUnmanagedRootRefusesWrites() throws {
     let outside = TestScratch.caseDir.appendingPathComponent("plain-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
@@ -379,7 +341,6 @@ final class RootFilesWritesTests: OrbeTestCase {
 }
 
 extension RootFilesWritesTests {
-  /// コミットの完了を待つ。
   func finish(
     _ files: RootFiles, _ start: (@escaping (GitCommitOutcome) -> Void) -> RootFiles.Write,
     file: StaticString = #filePath, line: UInt = #line
@@ -391,7 +352,9 @@ extension RootFilesWritesTests {
   }
 }
 
-/// 作業ツリーから消えたパスのエントリ。
 private func gone(staged: GitStatus.Change?, unstaged: GitStatus.Change?) -> GitStatus.Entry {
   GitStatus.Entry(staged: staged, unstaged: unstaged, workingTree: .absent)
 }
+
+private let addedEntry = GitStatus.Entry(staged: .added, unstaged: nil, head: .absent)
+private let untrackedEntry = GitStatus.Entry(staged: nil, unstaged: .untracked, head: .absent)

@@ -6,12 +6,7 @@ import XCTest
 @testable import Orbe
 @testable import OrbeEditorEngine
 
-/// PR の差分の中の欄と循環のキー——欄に焦点がある間、Tab・⇧Tab は画面を切り替えず（欄の入力になる）、⌃Tab は切り替える。キーはアプリの
-/// 配送の口（`NSApp.sendEvent`）から送り、面のイベントモニターを通す。確かめるのは画面が切り替わるかどうかだけ。
-///
-/// 壊れると何が起きるか: 返信を書いている途中で Tab を押すと、PR の画面から Files の画面へ移ってしまい、字下げできない。
 extension EditorDiffTests {
-  /// 返信欄に焦点があれば、Tab・⇧Tab では PR の画面のままで、⌃Tab で Files へ切り替わる。
   func testTabInAPullRequestFieldStaysOnTheScreenAndControlTabStillCycles() throws {
     let remote = Remote()
     remote.threads = [
@@ -39,7 +34,6 @@ extension EditorDiffTests {
     XCTAssertEqual(editor.screen, .files, "⌃Tab は返信欄からでも切り替える")
   }
 
-  /// キー `chars` を、アプリの配送の口から窓 `window` へ送る。
   private func press(
     _ chars: String, _ flags: NSEvent.ModifierFlags = [], in window: NSWindow
   ) {

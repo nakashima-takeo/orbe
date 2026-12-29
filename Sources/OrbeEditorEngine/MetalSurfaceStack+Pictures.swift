@@ -1,82 +1,83 @@
 import AppKit
 import OrbeEditorCore
 
-/// 並びが描く絵（見出しと絵だけの区画）と、見えている区画・近くの区画。絵だけの区画の絵は置いたときに並びの幅で問い
-/// （高さが要る）、見出しの絵は近くの区画の分だけ問う（高さは載せる側が添えている）。どちらも幅が変わったら問い直し、外観が
-/// 変わったら写し直す。
 extension MetalSurfaceStack {
-  /// 絵を描く材料と当たりの表に写す（前の写しと同じ層は使い回す→ `ZonePainter`）。
   func paint(_ entry: ZoneEntry) {
+    let previous = entry.hits
     let painted = painter.paint(
       entry.picture, ZonePainter.Look(appearance: place.appearance, space: space, scale: scale),
       reusing: (entry.material, entry.hits),
       serial: { _ in preconditionFailure("並びが描く絵に入力欄は置けない") })
-    precondition(
-      painted.hits.layers.allSatisfy { $0.hits.texts.isEmpty }, "並びが描く絵に選べる文は置けない")
     entry.material = painted.material
     entry.hits = painted.hits
+    validateTextSelection(entry, previous: previous)
   }
 
-  /// 絵 `entry` を幅 `width` で問い直して写す。高さが変われば区画の上端を出し直す。
-  private func repaint(_ entry: ZoneEntry, width: CGFloat) {
+  @discardableResult
+  private func repaint(_ entry: ZoneEntry, width: CGFloat) -> Bool {
     let height = entry.picture.height
     entry.width = width
     entry.picture = entry.zone.picture(width: width)
     paint(entry)
-    if entry.picture.height != height { sectionsRevision += 1 }
+    guard entry.picture.height != height else { return false }
+    sectionsRevision += 1
+    return true
   }
 
   func redrawZone(_ zone: SurfaceZone) {
     guard let index = indexByZone[ObjectIdentifier(zone)] else { return }
-    let section = sections[index]
-    if case .picture(let entry) = section.body, entry.zone === zone {
-      repaint(entry, width: entry.width)
-      unmeasured?.insert(index)
-      listDirty = true
-    } else if let entry = headers[index] {
-      repaint(entry, width: entry.width)
+    let entry: ZoneEntry
+    let isPicture: Bool
+    if case .picture(let picture) = sections[index].body, picture.zone === zone {
+      (entry, isPicture) = (picture, true)
+    } else if let header = headers[index] {
+      (entry, isPicture) = (header, false)
     } else {
       return
     }
+    let previous = entry.hits
+    let resized = repaint(entry, width: entry.width)
+    if resized, isPicture {
+      unmeasured?.insert(index)
+      unplaced?.insert(index)
+    }
     keepImages()
     invalidate()
+    if resized || !entry.hits.hasSameTargets(as: previous) { place.refreshPointerNow() }
   }
 
-  /// 並びの幅が変わった——絵だけの区画と、描いている見出しの絵を問い直す。
   func widthDidChange() {
     for index in pictureIndices {
       guard case .picture(let entry) = sections[index].body else { continue }
-      repaint(entry, width: size.width)
+      if repaint(entry, width: size.width) { unplaced?.insert(index) }
       unmeasured?.insert(index)
     }
     for entry in headers.values { repaint(entry, width: size.width) }
     keepImages()
   }
 
-  /// 外観・色空間・倍率が変わった——絵の色と画像を写し直す（絵は問い直さない）。
   func appearanceDidChange() {
+    palette = nil
     for entry in pictureEntries { paint(entry) }
     for entry in headers.values { paint(entry) }
     keepImages()
     invalidate()
   }
 
-  /// どの絵の材料も指さない画像の覚えを手放す。
   private func keepImages() {
     var keys = Set(headers.values.flatMap(\.material.pixelKeys))
     for entry in pictureEntries { keys.formUnion(entry.material.pixelKeys) }
     painter.keep(images: keys)
   }
 
-  /// 絵だけの区画の絵。
   private var pictureEntries: [ZoneEntry] {
     pictureIndices.compactMap { index in
       if case .picture(let entry) = sections[index].body { entry } else { nil }
     }
   }
 
-  /// 近くの区画の見出しの絵を問い（まだ問うていないものだけ）、近くの区画の外の見出しの絵を手放す。問うたか手放した見出しがあれば、置き場の材料へ書く。
-  func paintHeaders(at y: Double) {
+  @discardableResult
+  func paintHeaders(at y: Double) -> Bool {
     let range = ranges(at: y).nearby
     var changed = false
     for index in range {
@@ -84,22 +85,24 @@ extension MetalSurfaceStack {
       let entry = ZoneEntry(
         zone: header.zone, width: size.width, picture: header.zone.picture(width: size.width))
       paint(entry)
-      headers[index] = entry
+      drawHeader(entry, at: index)
       changed = true
     }
-    let count = headers.count
-    headers = headers.filter { range.contains($0.key) }
-    guard changed || headers.count != count else { return }
-    if headers.count != count { keepImages() }
+    let leaving = headers.keys.filter { !range.contains($0) }
+    for index in leaving { eraseHeader(at: index) }
+    guard changed || !leaving.isEmpty else { return false }
+    if !leaving.isEmpty {
+      dropTextSelectionIfRemoved()
+      keepImages()
+    }
     isDirty = true
+    return true
   }
 
-  /// 描いている見出しの絵の材料（区画の番号で引く）。
   func headerMaterials() -> [Int: ZoneMaterial] {
     headers.mapValues(\.material)
   }
 
-  /// 絵だけの区画の絵の材料（区画の番号で引く）。
   func pictureMaterials() -> [Int: ZoneMaterial] {
     var materials: [Int: ZoneMaterial] = [:]
     for index in pictureIndices {
@@ -108,9 +111,6 @@ extension MetalSurfaceStack {
     return materials
   }
 
-  // MARK: - 見えている区画
-
-  /// 位置 `y` で見えている区画と、近くの区画。
   func ranges(at y: Double) -> (visible: Range<Int>, nearby: Range<Int>) {
     let height = Double(size.height)
     let margin = Double(layout.nearbyScreens) * height
@@ -122,16 +122,14 @@ extension MetalSurfaceStack {
   }
 
   var visibleSections: [AnyHashable] {
-    ranges(at: shownPosition.y).visible.map { sections[$0].id }
+    ranges(at: shownPosition.y).visible.map { sectionIDs[$0].id }
   }
 
   var nearbySections: [AnyHashable] {
-    ranges(at: shownPosition.y).nearby.map { sections[$0].id }
+    ranges(at: shownPosition.y).nearby.map { sectionIDs[$0].id }
   }
 
-  /// 今の位置で、近くの区画の見出しの絵を問い、見えている区画か近くの区画が変わっていれば載せる側へ知らせる。
-  func refreshSections() {
-    let y = shownPosition.y
+  func refreshSections(at y: Double) {
     paintHeaders(at: y)
     if isDirty { place.flushLater() }
     let (visible, nearby) = ranges(at: y)
@@ -141,23 +139,21 @@ extension MetalSurfaceStack {
     }
     let next = AnnouncedSections(
       list: listRevision, visible: visible, nearby: nearby,
-      visibleIDs: visible.map { sections[$0].id }, nearbyIDs: nearby.map { sections[$0].id })
+      visibleIDs: visible.map { sectionIDs[$0].id }, nearbyIDs: nearby.map { sectionIDs[$0].id })
     announced = next
-    if previous.visibleIDs == next.visibleIDs, previous.nearbyIDs == next.nearbyIDs {
-      return
-    }
+    if previous.visibleIDs == next.visibleIDs, previous.nearbyIDs == next.nearbyIDs { return }
     delegate?.stackDidChangeSections(self)
   }
 
-  func scroll(toSection id: AnyHashable) {
-    guard let index = indexByID[id] else { return }
-    pendingPosition = SIMD2(shownPosition.x, geometry.top(index))
-    place.flushLater()
+  func scroll(toSection id: AnyHashable, motion: ScrollMotion) {
+    let id = StackSectionID(id)
+    guard indexByID[id] != nil else { return }
+    placeDestination(
+      ScrollDestination(
+        x: shownPosition.x, id: id, offset: 0, glide: place.resolveGlide(motion), anchor: .top))
   }
 }
 
-/// 最後に知らせた、見えている区画と近くの区画——区画の列の版と番号の範囲と id（列が同じ間は範囲で、丸ごと置いた後は id で
-/// 比べる）。
 struct AnnouncedSections {
   var list = 0
   var visible = 0..<0
