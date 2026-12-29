@@ -4,6 +4,8 @@ import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
+@testable import OrbeTerminalHost
+
 extension HostConnectionTests {
   func testReportsAreHandedOverInOrderUntilAScreenAnswersThatTheyAreApplied() throws {
     let host = try startTerminalHost()
@@ -38,6 +40,27 @@ extension HostConnectionTests {
     waitUntilHandled(by: answering)
 
     XCTAssertEqual(try screen(of: id, on: host).reports, [[last]], "答えた 1 通の分だけが消える")
+  }
+
+  func testOnlyReportsFromTheUserOfTheHostAreTaken() throws {
+    for (user, expected) in [(geteuid(), 1), (geteuid() + 1, 0)] {
+      let folder = TestScratch.caseDir.appendingPathComponent("\(expected)", isDirectory: true)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      let host = try TestTerminalHost(at: folder, allowedUser: user)
+      addTeardownBlock { host.stop() }
+      let id = host.newID()
+      guard case .launch(let request) = ScreenMessage.launch(.echo, as: id) else {
+        return XCTFail("起動の要求を作れない")
+      }
+      let terminal = try host.server.launch(request, input: [])
+
+      try HostReporter.send(report("working", to: id), to: host.reportSocket)
+
+      let suspended = try XCTUnwrap(terminal.suspend(until: .now() + 20))
+      defer { suspended.resume() }
+      let kept = try XCTUnwrap(suspended.handover(id, as: nil))
+      XCTAssertEqual(kept.reports.count, expected, "受け付ける利用者: \(user)")
+    }
   }
 
   func testReportsForAScreenThatDoesNotReadAreKeptOnlyUpToTheLimit() throws {
