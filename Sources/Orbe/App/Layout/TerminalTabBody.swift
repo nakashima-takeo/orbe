@@ -194,7 +194,7 @@ final class TerminalTabBody {
     var hasChangedState = false
     var transitions: [(WorkspaceTab.IdentityTransition, at: Date)] = []
     for report in reports.compactMap(\.validated) {
-      let date = Self.time(of: report, receivedAt: receivedAt)
+      let date = AgentReport.time(report.reportedAt, receivedAt: receivedAt)
       let before = slot.identity
       if slot.apply(report, at: date) { hasChangedState = true }
       let after = slot.identity
@@ -210,14 +210,6 @@ final class TerminalTabBody {
     if hasChangedState, let state = slot.report?.state, state == "waiting" || state == "done" {
       onAgentNeedsAttention?()
     }
-  }
-
-  // 範囲を外れた時刻は、経過時間の計算を溢れさせ、読み返せない行を寿命ログに残す。
-  private static func time(of report: AgentHookReport, receivedAt: Date) -> Date {
-    guard let reportedAt = report.reportedAt, reportedAt.timeIntervalSince1970 >= 0,
-      reportedAt <= receivedAt
-    else { return receivedAt }
-    return reportedAt
   }
 
   func recordDetached(origin: TabCloseOrigin) {

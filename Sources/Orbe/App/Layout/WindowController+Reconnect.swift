@@ -44,8 +44,10 @@ struct KeptTab: Encodable, Equatable {
 }
 
 extension KeptTab {
-  init(_ data: Data?) {
+  init(_ data: Data?, receivedAt: Date = Date()) {
     self = data.flatMap { try? JSONDecoder().decode(Self.self, from: $0) } ?? KeptTab()
+    agent = agent.flatMap { AgentSession.isValidCommand($0.command) ? $0 : nil }
+    report = report?.validated(receivedAt: receivedAt)
   }
 }
 
@@ -69,7 +71,10 @@ extension WindowController {
 
   func reconcile(with running: [RunningTerminal]) {
     guard !isTerminatingHarness else { return }
-    let listed = running.map { (terminal: $0, kept: KeptTab($0.kept)) }
+    let receivedAt = Date()
+    let listed = running.map {
+      (terminal: $0, kept: KeptTab($0.kept, receivedAt: receivedAt))
+    }
     tabIds.skip(past: listed.map(\.terminal.id.rawValue) + listed.compactMap(\.kept.tabId))
     let selectedId = current.selectedTab?.id
     for (terminal, kept) in listed { reconnect(to: terminal, keptAs: kept) }
