@@ -103,7 +103,7 @@ extension HarnessMessages {
     return "effort「\(effort)」は \(target) の選択肢にありません。" + selectableEfforts(of: unavailable)
   }
 
-  static func selectableEfforts(of unavailable: HarnessUnavailableEffort) -> String {
+  private static func selectableEfforts(of unavailable: HarnessUnavailableEffort) -> String {
     guard let selectable = unavailable.selectable else {
       return "選べる値を \(listModelsReference(for: unavailable.kind)) で確認するか、effort を省いてください。"
     }
