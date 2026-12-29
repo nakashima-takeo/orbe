@@ -14,6 +14,7 @@ extension TerminalTabTests {
     let input: Input
     var at: TimeInterval = 0
     let state: String?
+    var since: TimeInterval = 0
     var shows: String?
   }
 
@@ -50,10 +51,13 @@ extension TerminalTabTests {
       case .seesDone: tab.consumeDoneState()
       case .reset: tab.resetAgentState()
       }
+      let report = tab.terminalBody!.agentReport
       XCTAssertEqual(tab.agentState, step.state, "\(scene) \(index)", file: file, line: line)
       XCTAssertEqual(
-        tab.terminalBody!.agentReport?.message?.text, step.shows, "\(scene) \(index)",
-        file: file, line: line)
+        report?.message?.text, step.shows, "\(scene) \(index)", file: file, line: line)
+      XCTAssertEqual(
+        report?.stateChangedAt, step.state.map { _ in Date(timeIntervalSince1970: step.since) },
+        "\(scene) \(index)", file: file, line: line)
     }
   }
 
@@ -75,19 +79,19 @@ extension TerminalTabTests {
       "拒否すると idle になる",
       [
         Step(input: Self.hook("working"), state: "working"),
-        Step(input: Self.approvalOpens, state: "waiting", shows: Self.approval),
-        Step(input: Self.terminal(.idle), state: "idle"),
+        Step(input: Self.approvalOpens, at: 1, state: "waiting", since: 1, shows: Self.approval),
+        Step(input: Self.terminal(.idle), at: 2, state: "idle", since: 2),
       ])
     play(
-      "質問の間は質問文を示し、後ろに並んだ承認に移ると承認の文言になる",
+      "質問の間は質問文を示し、後ろに並んだ承認に移ると、待ちの開始時刻を変えずに承認の文言になる",
       [
         Step(
           input: Self.hook("waiting", message: AgentMessage(text: Self.question, source: "tool")),
           state: "waiting", shows: Self.question),
         Step(
           input: Self.terminal(.blocked, kind: .question, message: "Claude has a question"),
-          state: "waiting", shows: Self.question),
-        Step(input: Self.approvalOpens, state: "waiting", shows: Self.approval),
+          at: 1, state: "waiting", shows: Self.question),
+        Step(input: Self.approvalOpens, at: 2, state: "waiting", shows: Self.approval),
       ])
   }
 
@@ -106,7 +110,7 @@ extension TerminalTabTests {
         Step(input: Self.notification, at: latestCrossing, state: "idle"),
         Step(
           input: Self.notification, at: earliestNextWait, state: "waiting",
-          shows: Self.notificationText),
+          since: earliestNextWait, shows: Self.notificationText),
       ])
     play(
       "承認の後に最初に届いた報告が次の確認の Notification であっても waiting にする",
@@ -116,7 +120,7 @@ extension TerminalTabTests {
         Step(input: Self.terminal(.working), state: "working"),
         Step(
           input: Self.notification, at: earliestNextWait, state: "waiting",
-          shows: Self.notificationText),
+          since: earliestNextWait, shows: Self.notificationText),
       ])
   }
 
