@@ -23,6 +23,7 @@ final class OrbeReportWireTests: OrbeTestCase {
     private let lock = NSLock()
     private var stopped = false
     private var received: Data?
+    private let finishing = DispatchSemaphore(value: 0)
     private let done = DispatchSemaphore(value: 0)
 
     init(listener: Int32, closes: Bool) {
@@ -38,13 +39,14 @@ final class OrbeReportWireTests: OrbeTestCase {
         let connection = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         let bytes = try? connection.readToEnd()
         lock.withLock { received = bytes }
-        while !closes, !lock.withLock({ stopped }) { usleep(10_000) }
+        if !closes { finishing.wait() }
         try? connection.close()
       }
     }
 
     func finish() -> Data? {
       lock.withLock { stopped = true }
+      finishing.signal()
       _ = done.wait(timeout: .now() + ControlProcess.processTimeout)
       return lock.withLock { received }
     }

@@ -82,28 +82,29 @@ final class TerminalHostLinkTests: OrbeTestCase {
 
   func testStoppingWhileTheHostIsBeingLaunchedAlsoEndsThatHost() throws {
     let host = try processThatNeverListens()
-    var isLaunching = false
-    var answers = false
+    let launch = AsyncGate()
     let link = TerminalHostLink(paths) { _ async throws(Failure) in
-      isLaunching = true
-      while !answers { try? await Task.sleep(for: .milliseconds(5)) }
+      _ = await launch.wait(resumeOnCancel: false)
       return host.processIdentifier
     }
     let connecting = Task { @MainActor in try await link.connect() }
-    pumpMain(until: { isLaunching }, "端末ホストの起動を頼む")
+    pumpMain(until: { launch.hasEntered }, "端末ホストの起動を頼む")
     var hasStopped = false
     Task {
       await link.stopHost()
       hasStopped = true
     }
-    XCTAssertTrue(holds(for: 0.1) { !hasStopped }, "起動の途中の端末ホストを残して、止め終わっている")
+    _ = try HarnessTestSupport.awaitResult { await connecting.result }
+    nextTurn()
+    XCTAssertFalse(
+      hasStopped,
+      "起動の途中の端末ホストを残して、止め終わっている。止める処理が、つなぐ処理の終わりに続けて進むことを前提にした時点なので、その順番を変えたら見直す")
 
-    answers = true
+    launch.release()
 
     pumpMain(until: { hasStopped }, "止め終わる")
     host.waitUntilExit()
     XCTAssertEqual(host.terminationStatus, SIGKILL)
-    _ = try HarnessTestSupport.awaitResult { await connecting.result }
   }
 
   func testLeavingEndsTheAttemptAndTheWatchWithoutStoppingTheHost() throws {
