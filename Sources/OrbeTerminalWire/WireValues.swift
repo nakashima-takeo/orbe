@@ -97,6 +97,11 @@ struct WireLaunchRequest: Codable {
   init(from decoder: any Decoder) throws {
     let content = try decoder.container(keyedBy: CodingKeys.self)
     let launchSettings = content.value(.launchSettings, or: WireLaunchSettings(value: .fallback))
+    let inputLength = try content.decode(Int.self, forKey: .inputLength)
+    guard (0...LaunchRequest.inputLimit).contains(inputLength) else {
+      throw DecodingError.dataCorruptedError(
+        forKey: .inputLength, in: content, debugDescription: "out of range")
+    }
     value = LaunchRequest(
       id: TerminalID(try content.decode(Int.self, forKey: .terminal)),
       arguments: try content.decode([Data].self, forKey: .arguments).map(Array.init),
@@ -105,7 +110,7 @@ struct WireLaunchRequest: Codable {
       size: try content.decode(WireSize.self, forKey: .size).value,
       launchSettings: launchSettings.value,
       settings: content.value(.settings, or: WireSettings(value: .fallback)).value,
-      inputLength: try content.decode(Int.self, forKey: .inputLength))
+      inputLength: inputLength)
   }
 
   func encode(to encoder: any Encoder) throws {
