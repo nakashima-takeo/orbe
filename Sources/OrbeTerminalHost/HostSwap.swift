@@ -88,6 +88,7 @@ struct HostSwap {
   private static func stop(
     _ terminals: [TerminalID: HostedTerminal], until deadline: DispatchTime
   ) throws -> [(id: TerminalID, terminal: HostedTerminal.Suspended)] {
+    var failure = Failure("a terminal does not stop")
     while true {
       let stopped = terminals.map(\.self).concurrentMap { id, terminal in
         (id: id, terminal: terminal.suspend(until: deadline))
@@ -96,11 +97,11 @@ struct HostSwap {
         return stopped.compactMap { id, terminal in terminal.map { (id, $0) } }
       }
       stopped.forEach { $0.terminal?.resume() }
-      guard .now() < deadline else {
-        throw Failure(
-          stopped.contains { $0.terminal == nil }
-            ? "a terminal does not stop" : "a terminal stays in a long sequence")
+      // 期限の間際のやり直しでは、止められる端末も止め終えないので、やり直した理由のほうを残す。
+      if stopped.allSatisfy({ $0.terminal != nil }) {
+        failure = Failure("a terminal stays in a long sequence")
       }
+      guard .now() < deadline else { throw failure }
       usleep(retryInterval)
     }
   }
