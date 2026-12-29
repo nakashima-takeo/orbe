@@ -116,8 +116,8 @@ enum JobGuide {
     kind: harness は AI エージェント。prompt が必須。ほかに skill、role、cli（claude・codex・agy）、\#
     model（cli と一緒に）、effort（推論の深さ。model と一緒に）、approvalPolicy（ask・auto・never）、\#
     interactionPolicy（wait・fail）、interactionTimeoutSeconds、continueFrom。
-    effort に書ける値は、モデルごとに違う。使えない値なら、会話を始めずに失敗し、失敗の理由に、\#
-    選べる値が出る。省くと、モデルの既定で動く。
+    effort に書ける値は、モデルごとに違う。モデルに無い値なら、会話を始めずに失敗し、失敗の理由に、\#
+    選べる値か、effort を省く案内が出る。省くと、モデルの既定で動く。
     continueFrom は、先行する harness のステップの ID。その会話を続ける。role・cli・model・effort \#
     とは併記できない。approvalPolicy は引き継がないので、続けるステップにも、ジョブの harness にも書ける。
     kind: subjob は同じ workspace のジョブを呼ぶ。job（必須）と params。

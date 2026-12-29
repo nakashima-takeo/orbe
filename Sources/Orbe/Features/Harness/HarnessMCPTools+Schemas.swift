@@ -54,7 +54,7 @@ extension HarnessMCPToolRegistry {
             minLength: 1),
           "effort": stringProperty(
             "新規起動する子エージェントの effort（推論の深さ）。model と一緒に指定する（選べる値はモデルごとに違う）。"
-              + "選択肢にない値は、CLI に候補を確認したうえで失敗を返す。フォールバック優先順の候補へ切り替えた場合は使わない",
+              + "選択肢にない値を指定すると失敗する。フォールバック優先順の候補へ切り替わった場合、指定した effort は使われない",
             minLength: 1),
           "skill": stringProperty("新規起動する子エージェントへ渡すスキル名"),
           "group": stringProperty("報告をまとめて受け取るグループ名（空文字不可）", minLength: 1),
