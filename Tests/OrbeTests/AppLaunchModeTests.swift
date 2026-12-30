@@ -34,12 +34,6 @@ final class AppLaunchModeTests: OrbeTestCase {
     XCTAssertEqual(AppLaunchMode.backgroundOnly.activationPolicy, .prohibited)
   }
 
-  func testALoginLaunchClosesTheScreenWithoutLeavingTheBackgroundOnlyMode() {
-    XCTAssertEqual(AppLaunchMode.interactive.openedAtLogin, .screenClosed)
-    XCTAssertEqual(AppLaunchMode.screenClosed.openedAtLogin, .screenClosed)
-    XCTAssertEqual(AppLaunchMode.backgroundOnly.openedAtLogin, .backgroundOnly)
-  }
-
   @MainActor func testTheScreenOpensOnReopeningAndUnhidingExceptInAnUnattendedLaunch() {
     AppStatePersistence.save(
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))

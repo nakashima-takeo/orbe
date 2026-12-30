@@ -30,10 +30,12 @@ final class LoginItem {
     self.queue = queue
   }
 
-  func prepareAtLaunch() {
+  func prepareAtLaunch(then receive: @escaping (Status) -> Void) {
     queue.async { [self] in
       registerUnlessSettled()
-      report(backend.status)
+      let status = backend.status
+      report(status)
+      DispatchQueue.main.async { receive(status) }
     }
   }
 

@@ -11,7 +11,7 @@ final class LoginItemTests: OrbeTestCase {
     _ backend: FakeLoginItemBackend, channel: OrbePaths.Channel = .release
   ) -> LoginItem {
     let item = LoginItem(backend: backend, channel: channel, queue: backend.queue)
-    item.prepareAtLaunch()
+    item.prepareAtLaunch { _ in }
     backend.waitForResults()
     return item
   }

@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case readyToTerminate
   }
 
-  private var launchMode: AppLaunchMode
+  private let launchMode: AppLaunchMode
   var windowController: WindowController!
   private var menuBarController: MenuBarController?
   private var jobRunner: JobRunner?
@@ -42,6 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   var shutdownLimit: TimeInterval = 10
 
+  var hideApp: () -> Void = { NSApp.hide(nil) }
+
   var terminateApp: () -> Void = { NSApp.terminate(nil) }
 
   var replyToShouldTerminate: (Bool) -> Void = { shouldTerminate in
@@ -54,18 +56,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    if LoginLaunchEvent.isCurrent { launchMode = launchMode.openedAtLogin }
+    // currentAppleEvent は、イベントの処理中にしか返らない。この関数より前では読めない。
+    let origin = LaunchOrigin(NSAppleEventManager.shared().currentAppleEvent)
     windowController = WindowController(
       soundPlayer: launchMode.makeSoundPlayer(), presentsUI: launchMode.presentsUI)
     ControlServer.shared.onQuitForUpdate = { [weak self] in self?.quitForUpdate(onDecision: $0) }
     MainActor.assumeIsolated { startJobRunner() }
     windowController.onLanguageChanged = { [weak self] in self?.installMainMenu() }
     installMainMenu()
-    switch launchMode {
-    case .interactive: windowController.window.bringToFront()
-    case .screenClosed: NSApp.hide(nil)
-    case .backgroundOnly: break
-    }
+    windowController.loginItem = SystemLoginItemBackend().map { LoginItem(backend: $0) }
+    startScreen(launchedBy: origin)
     if launchMode.presentsUI {
       menuBarController = MenuBarController(
         store: windowController.attentionStore, windowController: windowController,
@@ -85,14 +85,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       self.windowController.toggleAttentionPalette()
     }
     windowController.pruneUnusedHarnessAdaptersOnLaunch()
-    startLoginItem()
   }
 
-  private func startLoginItem() {
-    guard let backend = SystemLoginItemBackend() else { return }
-    let loginItem = LoginItem(backend: backend)
-    windowController.loginItem = loginItem
-    loginItem.prepareAtLaunch()
+  func startScreen(launchedBy origin: LaunchOrigin) {
+    let loginItem = windowController.loginItem
+    switch (launchMode, origin) {
+    case (.interactive, .user): windowController.window.bringToFront()
+    case (.interactive, .restoration) where loginItem == nil:
+      windowController.window.bringToFront()
+    case (.interactive, .loginItem), (.screenClosed, _): hideApp()
+    case (.interactive, .restoration), (.backgroundOnly, _): break
+    }
+    let followsLoginItem = launchMode == .interactive && origin == .restoration
+    loginItem?.prepareAtLaunch { [weak self] status in
+      guard followsLoginItem, let self, !windowController.window.isOpen else { return }
+      if status == .on { hideApp() } else { windowController.window.bringToFront() }
+    }
   }
 
   private func startOutsideWork() {
