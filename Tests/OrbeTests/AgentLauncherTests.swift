@@ -17,9 +17,9 @@ final class AgentLauncherTests: OrbeTestCase {
     AppStatePersistence.save(AppStateFile(agentPluginsInstalled: true))
   }
 
-  func makeController(_ state: AppStateFile = AppStateFile()) throws -> WindowController {
-    var state = state
-    state.preferredLanguage = "ja"
+  func makeController(_ state: AppStateFile = AppStateFile(preferredLanguage: "ja")) throws
+    -> WindowController
+  {
     AppStatePersistence.save(state)
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0,

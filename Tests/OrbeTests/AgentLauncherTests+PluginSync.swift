@@ -32,9 +32,9 @@ extension AgentLauncherTests {
     return launcher
   }
 
-  private func makeSyncingController(_ state: AppStateFile = AppStateFile()) throws
-    -> WindowController
-  {
+  private func makeSyncingController(
+    _ state: AppStateFile = AppStateFile(preferredLanguage: "ja")
+  ) throws -> WindowController {
     let wc = try makeController(state)
     wc.agentLauncher.registersPlugin = true
     wc.agentLauncher.syncAgentPluginOnLaunch()
@@ -94,7 +94,9 @@ extension AgentLauncherTests {
     let digest = try currentPackageDigest()
 
     let wc = try makeSyncingController(
-      AppStateFile(agentPluginsInstalled: true, registeredAgentPluginDigests: ["claude": digest]))
+      AppStateFile(
+        agentPluginsInstalled: true, registeredAgentPluginDigests: ["claude": digest],
+        preferredLanguage: "ja"))
     pumpMain(until: { wc.agentLauncher.hasResolvedCatalog }, "初回検出完了")
 
     try addFakeCLI("agy")
@@ -232,10 +234,14 @@ extension AgentLauncherTests {
     XCTAssertEqual(wc.presentedOverlay, .none)
   }
 
-  func testOnboardingDoesNotPersistStateOnPartialFailureOrAllSkipped() throws {
+  func testFirstLaunchOnboardingClosesWithoutRecordOnNoCLIPartialFailureOrAllSkipped() throws {
+    configureFakeBinPATH()
+    _ = try runFirstLaunchUntilOnboardingCloses(detecting: [])
+    XCTAssertEqual(invocations, [], "CLI が無ければ導入を走らせずに閉じる")
+    XCTAssertNil(AppStatePersistence.load()?.agentPluginsInstalled, "CLI が無ければ完了印を残さない")
+
     try addFakeCLI("claude")
     try addFakeCLI("codex")
-    configureFakeBinPATH()
     try installStubScript(
       """
       for cli in "$@"; do
@@ -247,7 +253,7 @@ extension AgentLauncherTests {
         fi
       done
       """)
-    let partialModel = try runOnboardingUntilDismissed()
+    let partialModel = try runFirstLaunchUntilOnboardingCloses(detecting: ["claude", "codex"])
     XCTAssertEqual(invocations, [["claude", "codex"]], "前提: 一部失敗ケースの install.sh 実行")
     XCTAssertEqual(
       partialModel.statuses, ["claude": .done, "codex": .failed], "前提: claude 完了・codex 失敗")
@@ -261,7 +267,7 @@ extension AgentLauncherTests {
         echo "skip-no-cli $cli"
       done
       """)
-    let skippedModel = try runOnboardingUntilDismissed()
+    let skippedModel = try runFirstLaunchUntilOnboardingCloses(detecting: ["claude", "codex"])
     XCTAssertEqual(
       invocations, [["claude", "codex"], ["claude", "codex"]],
       "前提: 全スキップケースの install.sh 実行")
@@ -271,11 +277,15 @@ extension AgentLauncherTests {
     XCTAssertNil(registeredDigests, "全スキップでは指紋を残さない")
   }
 
-  private func runOnboardingUntilDismissed() throws -> OnboardingModel {
-    let wc = try makeSyncingController()
-    pumpMain(until: { wc.agentLauncher.hasResolvedCatalog }, "オンボーディング前の検出完了")
-    wc.showOnboardingIfNeeded()
-    let onboarding = try XCTUnwrap(wc.model.onboarding)
+  private func runFirstLaunchUntilOnboardingCloses(detecting commands: [String]) throws
+    -> OnboardingModel
+  {
+    let wc = try makeSyncingController(AppStateFile())
+    try XCTUnwrap(wc.model.languageSelect, "前提: 初回起動は言語の選択から始まる").activate()
+    let onboarding = try XCTUnwrap(wc.model.onboarding, "言語を選ぶとオンボーディングへ進む")
+    XCTAssertTrue(onboarding.detecting, "前提: 検出が終わる前にオンボーディングが出る")
+    pumpMain(until: { !onboarding.detecting }, "検出が終わると確定できる")
+    XCTAssertEqual(onboarding.agentCommands, commands, "検出した CLI を一覧に出す")
     onboarding.activate()
     pumpMain(until: { wc.model.onboarding == nil }, "オンボーディング終了")
     return onboarding
