@@ -21,11 +21,11 @@ extension WindowController {
   }
 
   @discardableResult
-  func createWorkspace(name: String, rootPath: String) -> UUID? {
+  func createWorkspace(name: String, rootPath: String, openedByJob: Bool = false) -> UUID? {
     let trimmed = name.trimmingCharacters(in: .whitespaces)
     guard !trimmed.isEmpty else { return nil }
     store.createWorkspace(name: trimmed, rootPath: rootPath)
-    openTab(workspaceIndex: activeWorkspace, cwd: current.rootPath)
+    openTab(workspaceIndex: activeWorkspace, cwd: current.rootPath, openedByJob: openedByJob)
     applyActiveWorkspaceConfig()
     return store.current.id
   }
@@ -105,6 +105,7 @@ extension WindowController {
     case .backgroundChanged:
       refreshChrome()
     }
+    closeTerminals(of: ws.tabs)
     reloadPalette(resetToActive: origin == .gesture)
     scheduleSave()
     collectCustomSoundGarbage()

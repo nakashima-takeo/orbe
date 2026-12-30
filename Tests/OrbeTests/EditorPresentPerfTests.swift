@@ -1,5 +1,6 @@
 import AppKit
 import OrbeEditorCore
+import OrbeTestSupport
 import XCTest
 import os
 
@@ -94,8 +95,8 @@ final class EditorPresentPerfTests: OrbeTestCase {
         while CACurrentMediaTime() < start + planned.at { usleep(200) }
         guard
           let event = CGEvent(
-            scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(planned.dy),
-            wheel2: 0, wheel3: 0)
+            scrollWheelEvent2Source: SyntheticInput.source, units: .pixel, wheelCount: 1,
+            wheel1: Int32(planned.dy), wheel2: 0, wheel3: 0)
         else { continue }
         event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
         event.setIntegerValueField(.scrollWheelEventScrollPhase, value: planned.phase)

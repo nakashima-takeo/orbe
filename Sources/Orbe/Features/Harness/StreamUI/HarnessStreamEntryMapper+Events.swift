@@ -359,6 +359,6 @@ extension HarnessStreamEntryMapper {
     HarnessStreamLogItem(
       id: id, dot: dot, verb: verb, main: main, modelPair: modelPair, diffStats: diffStats,
       note: note, openSessionId: openSessionId, fileReference: fileReference,
-      isWarningEmphasis: isWarningEmphasis, bodyBlocks: bodyBlocks)
+      isWarningEmphasis: isWarningEmphasis, body: .init(bodyBlocks))
   }
 }

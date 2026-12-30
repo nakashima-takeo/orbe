@@ -51,7 +51,9 @@ extension JobRunnerTests {
 
   func occupyQueue(of repo: TempGitRepo) throws -> () -> Void {
     var leave: (() -> Void)?
-    GitWorktreeQueue.enter(try repo.open().commonDir, handle: .init()) { leave = $0 }
+    GitWorktreeQueue.enter(try repo.open().worktreeQueueKey, handle: .init()) { _, done in
+      leave = done
+    }
     return try XCTUnwrap(leave)
   }
 
@@ -170,5 +172,55 @@ extension JobRunnerTests {
       XCTAssertNil(try runner.store.worktree(of: id))
       assertOnlyMain(in: fixture.root)
     }
+  }
+
+  func testFailedHookAndMissingFolderDiscardWithinTheExclusiveTurn() throws {
+    let hookFixture = try GitHangFixture()
+    try hookFixture.installHook(
+      "post-checkout", body: hookFixture.waitingBody + "\necho why >&2\nexit 4")
+    try assertCreationFailureDiscardsInExclusiveTurn(
+      fixture: hookFixture, workspace: hookFixture.root,
+      expectedReason:
+        "could not create the worktree: the post-checkout hook failed with exit code 4: why")
+
+    runner.close()
+    let subFixture = try GitHangFixture()
+    try subFixture.installHook("post-checkout", body: subFixture.waitingBody)
+    let subDir = (subFixture.root as NSString).appendingPathComponent("sub")
+    try FileManager.default.createDirectory(atPath: subDir, withIntermediateDirectories: true)
+    let head = subFixture.git(["rev-parse", "HEAD"]).stdoutText
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    try assertCreationFailureDiscardsInExclusiveTurn(
+      fixture: subFixture, workspace: subDir,
+      expectedReason: "commit \(head) has no folder \"sub\"")
+  }
+
+  private func assertCreationFailureDiscardsInExclusiveTurn(
+    fixture: GitHangFixture, workspace: String, expectedReason: String
+  ) throws {
+    folders[Self.workspace] = workspace
+    openRunner()
+    try register("job", Self.location(), steps: [Self.shell("a", "true")])
+    let run = try start("job")
+    XCTAssertTrue(fixture.pumpUntilHung())
+    let created = try worktree(of: run)
+    let repo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
+    var nextLeave: (() -> Void)?
+    var cleanBeforeNext: (folderMissing: Bool, branchMissing: Bool)?
+    GitWorktreeQueue.enter(repo.worktreeQueueKey) { _, leave in
+      cleanBeforeNext = (
+        !FileManager.default.fileExists(atPath: created.path),
+        !fixture.git(["rev-parse", "--verify", "--quiet", "refs/heads/\(created.branch)"]).isSuccess
+      )
+      nextLeave = leave
+    }
+    defer { nextLeave?() }
+    XCTAssertNil(nextLeave, "前提: 作成ターンの後ろに並んでいる")
+    fixture.release()
+    XCTAssertEqual(try ended(run).steps["a"]?.reason, expectedReason)
+    pumpMain(until: { cleanBeforeNext != nil }, timeout: 20)
+    XCTAssertEqual(cleanBeforeNext?.folderMissing, true, "排他ターン解放前に worktree が破棄される")
+    XCTAssertEqual(cleanBeforeNext?.branchMissing, true, "排他ターン解放前にブランチが破棄される")
+    assertOnlyMain(in: fixture.root)
   }
 }

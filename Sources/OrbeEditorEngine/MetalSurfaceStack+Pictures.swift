@@ -150,7 +150,7 @@ extension MetalSurfaceStack {
     guard indexByID[id] != nil else { return }
     placeDestination(
       ScrollDestination(
-        x: shownPosition.x, id: id, offset: 0, glide: place.resolveGlide(motion)))
+        x: shownPosition.x, id: id, offset: 0, glide: place.resolveGlide(motion), anchor: .top))
   }
 }
 

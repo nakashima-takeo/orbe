@@ -1,7 +1,7 @@
 import Foundation
 
 extension JobDatabase {
-  static let version: Int32 = 2
+  static let version: Int32 = 3
 
   static func recordHistoryStart(in db: SQLiteDatabase, now: Date) throws {
     try db.run(

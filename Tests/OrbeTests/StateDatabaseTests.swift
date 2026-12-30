@@ -330,6 +330,8 @@ final class StateDatabaseTests: OrbeTestCase {
     else { return XCTFail("新しい版は使わない") }
     XCTAssertTrue(reason.contains("version 3"), reason)
     XCTAssertEqual(try quarantinedFolders(), [], "新しい版は退避しない")
+    let kept = StateDatabase.open(folder: folder, version: 3, schema: Self.schemaV1) { _ in () }
+    XCTAssertEqual(try names(XCTUnwrap(kept.opened?.database)), ["版 1 の中身"])
   }
 
   func testTablesThatDifferFromTheVersionAreQuarantined() throws {

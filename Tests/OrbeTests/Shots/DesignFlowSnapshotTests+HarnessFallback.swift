@@ -24,8 +24,17 @@ extension DesignFlowSnapshotTests {
         ("root", { settings.render.selected = entryIdx }),
         ("priority", { settings.render.onActivate() }),
         ("picker", { self.activateFallbackRow("候補を追加", in: settings) }),
+        ("effort_list", { self.openFallbackEfforts(in: settings) }),
+        ("effort_moved", { (0..<2).forEach { _ in settings.render.onDown() } }),
+        ("effort_saved", { settings.render.onActivate() }),
+        ("effort_unset", { settings.render.onDown() }),
+        ("effort_list_codex", { self.openFallbackEfforts(in: settings) }),
+        ("effort_closed", { settings.render.onLeft() }),
         ("picker_query", { self.typeFallbackQuery("gpt", in: settings) }),
         ("picker_closed", { settings.render.onEscape() }),
+        ("picker_replace", { self.activateFallbackRow("claude-opus-4-7", in: settings) }),
+        ("effort_list_saved", { self.openFallbackEfforts(in: settings) }),
+        ("effort_list_closed", { (0..<2).forEach { _ in settings.render.onEscape() } }),
         ("note_editor", { self.openFallbackNoteEditor("claude-opus-4-7", in: settings) }),
         ("note_editor_error", { self.overflowFallbackNote(in: settings) }),
         ("note_editor_closed", { settings.render.onEscape() }),
@@ -85,6 +94,18 @@ extension DesignFlowSnapshotTests {
     XCTAssertTrue(settings.render.onRight())
   }
 
+  private func openFallbackEfforts(in settings: SettingsPaletteModel) {
+    XCTAssertTrue(settings.render.onRight())
+    guard let controller = settings.activeSubpalette as? HarnessFallbackSubpaletteController,
+      case .efforts(let list) = controller.editor.activeSubView
+    else {
+      XCTFail("effort の一覧が開いていない")
+      return
+    }
+    pumpMain(until: { list.editor.content.rows.first?.note != nil }, "CLI の設定の値")
+    nextTurn()
+  }
+
   private func overflowFallbackNote(in settings: SettingsPaletteModel) {
     guard let controller = settings.activeSubpalette as? HarnessFallbackSubpaletteController,
       case .note(let model) = controller.editor.activeSubView
@@ -109,6 +130,25 @@ extension DesignFlowSnapshotTests {
       agents: ["claude", "codex", "agy"],
       localization: LocalizationStore(language: .ja),
       harnessContext: context)
+  }
+
+  private func makeFallbackFlowProbeStore() -> HarnessModelProbeStore {
+    let provider = StubHarnessModelProbeProvider()
+    provider.cliEfforts.set([
+      "claude-opus-4-7": "xhigh", "claude-sonnet-4-6": "default", "gpt-5.4-mini": "max",
+    ])
+    let probeStore = HarnessModelProbeStore(provider: provider)
+    probeStore.canLaunchCLI = { _ in true }
+    let claudeEfforts = HarnessEffortCandidates(
+      options: HarnessEffortScene.claudeEfforts, recommended: "medium")
+    let codexEfforts = HarnessEffortCandidates(
+      options: HarnessEffortScene.codexEfforts, recommended: "medium")
+    probeStore.effortCatalog.recordFetched(
+      ["claude-opus-4-7": claudeEfforts, "claude-sonnet-4-6": claudeEfforts], for: .claude,
+      startedAt: .now)
+    probeStore.effortCatalog.recordFetched(
+      ["gpt-5.4": codexEfforts, "gpt-5.4-mini": codexEfforts], for: .codex, startedAt: .now)
+    return probeStore
   }
 
   private func makeFallbackFlowEnv() throws -> FallbackFlowEnv {
@@ -143,13 +183,14 @@ extension DesignFlowSnapshotTests {
       return HarnessModelCatalogResolvedOptions(
         source: .cached, options: HarnessModelCatalog.sanitizeOptions(from: choice))
     }
+    let probeStore = makeFallbackFlowProbeStore()
     let workspaceId = UUID()
     let context: (HarnessConfigStore) -> HarnessSettingsContext = { store in
       HarnessSettingsContext(
         configStore: store, workspaceId: workspaceId, workspaceName: "orbe",
         repositoryTarget: nil, adapterResolver: resolver,
         userRoot: root.appendingPathComponent("user", isDirectory: true),
-        resolveModelOptions: resolveOptions, usageStore: usageStore)
+        resolveModelOptions: resolveOptions, usageStore: usageStore, modelProbeStore: probeStore)
     }
 
     let configStore = HarnessConfigStore.open(folder: dbDir)
@@ -162,6 +203,7 @@ extension DesignFlowSnapshotTests {
           note: "大規模コード読解。リポジトリ全体の構造把握と、複数モジュールにまたがる依存関係の洗い出しで使う"),
       ])
     try configStore.setPoolReserved(true, kind: .agy, poolId: "gemini")
+    try configStore.setDefaultEffort("high", kind: .claude, model: "claude-opus-4-7")
     return FallbackFlowEnv(
       configStore: configStore, palette: makeFallbackFlowPalette(context: context(configStore)),
       context: context)
@@ -177,6 +219,7 @@ private struct HarnessFallbackHoverActionsShot: View {
     VStack(alignment: .leading, spacing: 0) {
       row(
         number: 1, candidate: .init(kind: .claude, model: "claude-opus-4-7", note: Self.note),
+        effort: "high",
         status: HarnessFallbackStatusText(text: "上限 (42m)", tone: .danger), hovered: true)
       row(
         number: 2, candidate: .init(kind: .claude, model: "claude-sonnet-4-6", note: Self.note),
@@ -198,12 +241,12 @@ private struct HarnessFallbackHoverActionsShot: View {
   }
 
   private func row(
-    number: Int, candidate: HarnessFallbackCandidate, status: HarnessFallbackStatusText,
-    hovered: Bool
+    number: Int, candidate: HarnessFallbackCandidate, effort: String? = nil,
+    status: HarnessFallbackStatusText, hovered: Bool
   ) -> some View {
     HarnessPriorityRowView(
-      number: number, candidate: candidate, isLive: number == 2, isUsable: number != 1,
-      status: status
+      number: number, candidate: candidate, effort: effort, isLive: number == 2,
+      isUsable: number != 1, status: status
     )
     .padding(.vertical, 5)
     .padding(.horizontal, Theme.Space.step + Theme.Space.hair)

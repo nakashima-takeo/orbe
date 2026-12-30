@@ -1,7 +1,7 @@
 ---
 title: Orbe CLI（orb）
 description: タブ内・外から Orbe 自身の設定/ワークスペース/タブ/エージェント/セッション/ハーネスの拡張と設定/カレンダー/ジョブを操作する `orb` CLI。config/ws/tab/agent（spawn・resume・prompt）/session/harness/calendar/job/wait サブコマンド・socket 文脈解決・終了コード契約
-updated: 2026-12-27
+updated: 2026-12-29
 ---
 
 # Orbe CLI（`orb`）
@@ -40,7 +40,7 @@ updated: 2026-12-27
 ### エージェント（起動・再開・対話）
 
 - `orb agent list [--workspace <id|current>] [--json]` … 指定 workspace（省略はアクティブ WS）で利用可能な外部エージェント CLI（`claude` / `codex` / `agy`。PATH 検出 ∪ 実効カスタム起動コマンド）。人間向け出力は、既定起動が `command\tpath`、カスタム起動コマンド設定時が `command\t<path または ->\t<launchCommand>`。利用可能ゼロはエラーではなく空の結果。
-- `orb agent spawn [<agent>] [--text <text> | --stdin] [--workspace <id|current>] [--dir <path>] [--timeout-ms <ms>] [--json]` … 新しい端末タブで外部 CLI エージェントを起こし、**準備できるまで待つ**（外部 CLI 限定）。`<agent>` 省略は**対象 workspace の**実効 `default-agent` から外部 CLI を解決する（`default-agent` が `"harness"` のときは利用可能な外部 CLI の先頭へフォールバックし、明示的な `"harness"` 指定は `-32602` で拒否する）。`--text` / `--stdin` は会話の最初の入力（`spawn_agent` の `prompt`）で、どちらも省けるが、両方は渡せない（値の規則は `tab send` と同じ）。入力を添えた起動では agent がすぐその入力に取り掛かるので、`ready` は agent によらず偽で、続けて `agent prompt` を送らない。結果は `orb wait <tab> --kind agent_state --kind tab_closed --after <seq> --json` で待つ。`<seq>` は `agent spawn --json` の応答から取り、最初に返る working を読み飛ばして、`agent_state` の done / waiting / clear か `tab_closed` が出るまで、返った `seq` を次の `--after` に渡して繰り返す。時間切れ（exit 124）も `--json` では `seq` を出すので、それを `--after` に渡して待ち直す。長い作業では `--timeout-ms` を明示する（手順の正本は [api](api.md) の `spawn_agent`）。
+- `orb agent spawn [<agent>] [--text <text> | --stdin] [--workspace <id|current>] [--dir <path>] [--timeout-ms <ms>] [--json]` … 新しい端末タブで外部 CLI エージェントを起こし、**準備できるまで待つ**（外部 CLI 限定）。`<agent>` 省略は**対象 workspace の**実効 `default-agent` から外部 CLI を解決する（`default-agent` が `"harness"` のときは利用可能な外部 CLI の先頭へフォールバックし、明示的な `"harness"` 指定は `-32602` で拒否する）。`--text` / `--stdin` は会話の最初の入力（`spawn_agent` の `prompt`）で、どちらも省けるが、両方は渡せない（値の規則は `tab send` と同じ）。入力を添えた起動では agent がすぐその入力に取り掛かるので、`ready` は agent によらず偽で、続けて `agent prompt` を送らない。結果は `orb wait <tab> --kind agent_state --kind tab_closed --after <seq> --json` で待つ。`<seq>` は `agent spawn --json` の応答から取る。待ち終える条件と、時間切れ（exit 124）からの待ち直し方は、[api の手順](api.md#エージェントのターンの終わりを待つ手順)に従う。
 - `orb agent resume <agent> <session-id> [--workspace <id|current>] [--dir <path>] [--timeout-ms <ms>] [--json]` … 既存セッションを継いで起こす（外部 CLI 限定）。`<session-id>` の出所は `orb tab list --json` の `agentSessionId`。
 - `orb agent prompt <tab> (--text <text> | --stdin) [--timeout-ms <ms>] [--json]` … エージェントに問うて答えを待つ。テキストを送って enter を押し、その後に初めてターンが止まった状態で返る。`<tab>` は必須で `ORBE_TAB` に落ちない（自タブのエージェントに問う形は無い）。`--text` / `--stdin` の規則は `tab send` と同じ。
 
@@ -50,7 +50,7 @@ updated: 2026-12-27
 
 `spawn` も `resume` も、対象 workspace にカスタム起動コマンドが設定されていればそれを `/bin/sh -c` で実行し、未設定なら解決済みの絶対パスを起動する。`resume` はエージェント自身の再開コマンド形で、起床の時点で所属 workspace の実効カスタム起動コマンドまたは注入 PATH から解決する（永続復元の resume と同じ形）。どちらも既定で「準備できた」（起動後の最初の `idle` 報告）まで待つ——待てるのは起動時に報告する agent（claude）だけで、報告しない agent（codex / agy）は待たず即返る。人間向け出力は準備できたときだけ行末に ` ready (session <id>)` を添え、`--json` は `ready` / `agentSessionId` / `timedOut` で区別できる（[api](api.md)）。既定 timeout は 30 秒で、時間切れは exit 124 だがタブは開いている（`--json` は tabId を含む result を stdout に出し、人間向けは spawned 行を stdout・`timed out` を stderr に書く）。
 
-`prompt` は「入力欄が空いている状態にだけ届く」動詞で、対象が `working` / `waiting` なら何も送らずエラー（exit 1）——`waiting` へのテキスト送信は承認の確定になるため。waiting への応答は `tab key` で行う。既定 timeout は 1 時間。人間向け stdout は**答えの文言だけ**（`done` の最終応答・`waiting` の質問文。無ければ空）で、`answer=$(orb agent prompt …)` の形で受けられる。止まった状態は終了コードで伝える（下記）。
+`prompt` は「入力欄が空いている状態にだけ届く」動詞で、対象が `working` / `waiting` なら何も送らずエラー（exit 1）——`waiting` へのテキスト送信は承認の確定になるため。waiting への応答は `tab key` で行う。既定 timeout は 1 時間。人間向け stdout は**答えの文言だけ**（`done` なら最終応答。`waiting` なら質問文か、何の承認かを示す文言。無ければ空）で、`answer=$(orb agent prompt …)` の形で受けられる。止まった状態は終了コードで伝える（下記）。`waiting` で返った後の最終応答は、`spawn` と同じ `orb wait` で待つ。`--after` には、`agent prompt --json` か、答えを送った `tab key --json` の応答の `seq` を渡す（[api の手順](api.md#エージェントのターンの終わりを待つ手順)）。
 
 ### session（閉じたエージェントセッションの記録と復元）
 
@@ -154,6 +154,8 @@ kind の語彙と値域の検証は control が持つ（未知 kind は CLI を�
 
 control.sock の解決順は `ORBE_STATE_DIR`（非空の明示指定・最優先。`$ORBE_STATE_DIR/control.sock` を使い `ORBE_SOCK` は見ない）→ `ORBE_SOCK`（タブ注入の絶対パス）→ 既定の Application Support 直下（自ビルドのチャネルが焼いた bundle id・[channel](../platform/channel.md)）。tab は現タブ既定に `ORBE_TAB`（タブ注入の自 tab id）を読む。job で、既にあるジョブを指すとき、書き出すとき、イベントを送るときの workspace は、`--workspace` → `ORBE_TAB` のタブがある workspace → `ORBE_JOB_WORKSPACE`（[ジョブのコマンド](../platform/jobs.md#起動の内容)に渡される workspace の ID）の順に決め、どれも無ければ usage エラー（exit 2）。config/ws/harness/calendar はインスタンス/WS 単位なので `ORBE_TAB` を読まない。外部（`ORBE_TAB` 無し）で tab の対象を省略すると usage エラー（exit 2）。
 
+`ORBE_JOB_WORKSPACE` に workspace の ID があれば、`orb` はすべての要求に、[ジョブからの要求](api.md#ジョブからの要求)であることを示す欄を付ける。ジョブのコマンドと会話で `orb tab new` などを実行すると、開いたタブは[タブ行の右端](../chrome/chrome.md#ジョブのタブ)に並ぶ。端末のタブにはこの変数を渡さないので、端末のタブで実行した `orb` は付けない。
+
 ## 終了コード・エラー
 
 - 成功=0、usage エラー（未知 key・引数不足・非数値 id・対象欠如等でクライアントが弾く）=2、RPC/接続エラー=1、`session restore` で 1 つでも `unknown` があった=1（打ち間違いを黙らせない）、`agent prompt` がエージェントの入力待ち（`waiting`）で止まった=3、同じくセッション終了（`clear`）で止まった=4、`job wait` で実行が確認待ちになった=3、失敗・中断・見送りで終わった=4、`job dry-run` で定義に誤りがあった=1（`dry-run … && set …` が進むのを止める）、`job emit` で、止めてあるか `when` の計算の誤りのために起動しなかったきっかけがあった=1、`wait` / `agent prompt` / `agent spawn` / `agent resume` / `job wait` の時間切れ=124。
@@ -165,6 +167,6 @@ control.sock の解決順は `ORBE_STATE_DIR`（非空の明示指定・最優�
 
 ビルド成果物を `build-app.sh` が `.app/Contents/Resources/bin/orb` へ同梱し、ad-hoc 署名に含める。タブが materialize 開始時にこの bin dir をタブの `PATH` の先頭へ前置する（`ORBE_SOCK`/`ORBE_TAB`/`ORBE_REPORT_BIN` 注入と同じ機構）。CLI は GUI 本体と別名なので、**GUI 本体のディレクトリが PATH のどこに載っていても、`orb` は同梱 CLI に解決する**。これにより Orbe が生成した任意タブ（リポジトリ外 cwd を含む）で `orb` が当該インスタンスの socket に届く。ハーネスの会話の CLI と、ジョブのコマンド・監視コマンドにも、`PATH` への同じ前置を行い、`ORBE_SOCK` を渡す（`ORBE_TAB` は渡さない → [notify](../agent/notify.md#tab-identityenv-で運ぶ)）。global install や symlink は行わない。
 
-`.app` で起動した Orbe は、GUI 本体のディレクトリをタブの PATH に載せない。`orb` の打ち間違いの `orbe` が GUI 本体に解決され、2 つ目の Orbe の起動になるのを防ぐため。載る経路は 2 つあり、どちらも断つ。libghostty のシェル統合が足す分は Orbe の既定で止める（[config](../platform/config.md)）。別の Orbe のタブから起動した Orbe が継ぐ分は起動時に外す（[notify](../agent/notify.md#tab-identityenv-で運ぶ)）。利用者が `~/.config/ghostty` で `shell-integration-features` を `no-path` なしに指定した場合と、`swift run`（バンドル無し）で起動した場合は載るが、`orbe` と打っても、起動中の Orbe が前面に出るだけで済む（[state ディレクトリの専有](../platform/persistence.md#state-ディレクトリの専有)）。
+`.app` で起動した Orbe は、GUI 本体のディレクトリをタブの PATH に載せない。`orb` の打ち間違いの `orbe` が GUI 本体に解決され、2 つ目の Orbe の起動になるのを防ぐため。載る経路は 2 つあり、どちらも断つ。libghostty のシェル統合が足す分は Orbe の既定で止める（[config](../platform/config.md)）。別の Orbe のタブから起動した Orbe が継ぐ分は起動時に外す（[notify](../agent/notify.md#tab-identityenv-で運ぶ)）。利用者が `~/.config/ghostty` で `shell-integration-features` を `no-path` なしに指定した場合は載るが、`orbe` と打っても、起動中の Orbe が前面に出るだけで済む（[state ディレクトリの専有](../platform/persistence.md#state-ディレクトリの専有)）。
 
 実体は `Sources/orbe-cli/`。設定適用の共有経路は設定パレットと共用する（[settings](../palette/settings.md)）。

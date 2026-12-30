@@ -146,7 +146,8 @@ final class HarnessStandaloneSubpaletteController: SettingsSubpaletteController 
     case .databaseFault, .trust, .pluginEnablement:
       reload()
       host.requestRebuild(refocus: false)
-    case .fallbackPriorities, .reservedPools, .manualSelection:
+    case .fallbackPriorities, .fallbackPriorityNotes, .reservedPools, .manualSelection,
+      .defaultEfforts:
       break
     }
   }

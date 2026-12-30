@@ -10,7 +10,7 @@ public enum LinkDetector {
     public static let all: Schemes = [.web, .file]
   }
 
-  private enum SchemeKind {
+  enum SchemeKind {
     case web
     case file
     case mailto
@@ -64,7 +64,7 @@ public enum LinkDetector {
         index = line.index(after: index)
         continue
       }
-      let end = scanBodyEnd(in: line, from: matched.body)
+      let end = scanBodyEnd(in: line, from: matched.body, kind: matched.kind, schemes: schemes)
       guard end > matched.body else {
         index = line.index(after: index)
         continue
@@ -108,45 +108,51 @@ public enum LinkDetector {
       || (byte >= 0x30 && byte <= 0x39) || byte == 0x2B || byte == 0x2D || byte == 0x2E
   }
 
-  private static func isTerminator(_ scalar: Unicode.Scalar) -> Bool {
-    if scalar.value < 0x80 {
-      switch scalar.value {
-      case 0x09...0x0D, 0x20, 0x22, 0x3C, 0x3E, 0x60: return true
-      default: return false
-      }
-    }
-    return scalar.properties.isWhitespace || nonASCIITerminators.contains(scalar)
-  }
-
-  private static func isTrailingPunctuation(_ scalar: Unicode.Scalar) -> Bool {
+  static func isTrailingPunctuation(_ scalar: Unicode.Scalar) -> Bool {
     switch scalar.value {
     case 0x21, 0x27, 0x2C, 0x2E, 0x3A, 0x3B, 0x3F: return true
     default: return false
     }
   }
 
-  private static func scanBodyEnd(in text: String, from start: String.Index) -> String.Index {
+  static func trimmingTrailingASCIIPunctuation(_ text: Substring) -> Substring {
+    var candidate = text
+    while let last = candidate.last,
+      last.unicodeScalars.count == 1,
+      isTrailingPunctuation(last.unicodeScalars.first!)
+    {
+      candidate.removeLast()
+    }
+    return candidate
+  }
+
+  private static func scanBodyEnd(
+    in text: String, from start: String.Index, kind: SchemeKind, schemes: Schemes
+  ) -> String.Index {
+    if kind == .mailto {
+      return scanMailtoBodyEnd(in: text, from: start, schemes: schemes)
+    }
     var end = start
-    var parenDepth = 0
-    var squareDepth = 0
-    var curlyDepth = 0
-    scan: while end < text.endIndex {
+    var brackets = BracketDepths()
+    var mode: NonASCIIBracketMode = kind == .file ? .host : .none
+    while end < text.endIndex {
+      if mode == .host, schemeEnd(text, at: end, schemes: schemes) != nil {
+        break
+      }
       let character = text[end]
-      if isTerminator(character) { break }
-      switch character {
-      case "(": parenDepth += 1
-      case ")":
-        guard parenDepth > 0 else { break scan }
-        parenDepth -= 1
-      case "[": squareDepth += 1
-      case "]":
-        guard squareDepth > 0 else { break scan }
-        squareDepth -= 1
-      case "{": curlyDepth += 1
-      case "}":
-        guard curlyDepth > 0 else { break scan }
-        curlyDepth -= 1
-      default: break
+      guard brackets.advance(character, nonASCIIBrackets: mode) else {
+        break
+      }
+      if mode != .none {
+        for scalar in character.unicodeScalars {
+          if scalar == "?" || scalar == "#" {
+            mode = .none
+            break
+          }
+          if scalar == "/", mode == .host {
+            mode = .path
+          }
+        }
       }
       end = text.index(after: end)
     }
@@ -175,27 +181,43 @@ public enum LinkDetector {
     }
   }
 
-  private static func schemeEnd(
+  static func schemeEnd(
     _ line: String, at index: String.Index, schemes: Schemes
   ) -> (body: String.Index, kind: SchemeKind)? {
-    if index > line.startIndex, let ascii = line[line.index(before: index)].asciiValue,
-      isSchemeByte(ascii)
-    {
+    let utf8 = line.utf8
+    guard index < utf8.endIndex else { return nil }
+    let firstByte = utf8[index]
+    switch firstByte {
+    case 0x48, 0x68, 0x66, 0x4D, 0x6D: break
+    default: return nil
+    }
+    if index > utf8.startIndex, isSchemeByte(utf8[utf8.index(before: index)]) {
       return nil
     }
+    return matchScheme(line, at: index, firstByte: firstByte, schemes: schemes)
+  }
+
+  private static func matchScheme(
+    _ line: String, at index: String.Index, firstByte: UInt8, schemes: Schemes
+  ) -> (body: String.Index, kind: SchemeKind)? {
     let rest = line[index...]
-    if schemes.contains(.web) {
+    switch firstByte {
+    case 0x48, 0x68:
+      guard schemes.contains(.web) else { return nil }
       if let body = matchASCIIPrefix("https://", in: rest) { return (body, .web) }
       if let body = matchASCIIPrefix("http://", in: rest) { return (body, .web) }
-    }
-    if schemes.contains(.mailto), let body = matchASCIIPrefix("mailto:", in: rest) {
+    case 0x4D, 0x6D:
+      guard schemes.contains(.mailto), let body = matchASCIIPrefix("mailto:", in: rest) else {
+        return nil
+      }
       return (body, .mailto)
-    }
-    if schemes.contains(.file), rest.hasPrefix("file://") {
+    case 0x66:
+      guard schemes.contains(.file), rest.hasPrefix("file://") else { return nil }
       let body = line.index(index, offsetBy: 7)
       if body == line.endIndex || !line.unicodeScalars[body].properties.isGraphemeExtend {
         return (body, .file)
       }
+    default: break
     }
     return nil
   }
@@ -224,25 +246,6 @@ public enum LinkDetector {
     let scalars = body.unicodeScalars
     let suffixStart = scalars.firstIndex { $0 == "?" || $0 == "#" } ?? scalars.endIndex
     return scalars[..<suffixStart].contains("/")
-  }
-
-  private static func hasMailtoRecipient(_ body: Substring) -> Bool {
-    let scalars = body.unicodeScalars
-    let suffixStart = scalars.firstIndex { $0 == "?" || $0 == "#" } ?? scalars.endIndex
-    let path = scalars[..<suffixStart]
-    guard let at = path.firstIndex(of: "@") else { return false }
-    let afterAt = path.index(after: at)
-    return at > path.startIndex && afterAt < path.endIndex
-  }
-
-  private static let nonASCIITerminators = Set<Unicode.Scalar>(
-    ("、。，．！？：；｡､"
-      + "（）「」『』【】〔〕〈〉《》［］｛｝｟｠｢｣"
-      + "＂＇＜＞｀“”‘’〝〞〟").unicodeScalars)
-
-  private static func isTerminator(_ character: Character) -> Bool {
-    character.isWhitespace
-      || (character.unicodeScalars.count == 1 && isTerminator(character.unicodeScalars.first!))
   }
 
   private static let closers: [Character: Character] = [")": "(", "]": "[", "}": "{"]

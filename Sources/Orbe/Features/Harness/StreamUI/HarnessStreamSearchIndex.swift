@@ -15,6 +15,7 @@ struct HarnessSearchFragmentID: Hashable, Sendable {
     case main
     case model
     case cli
+    case effort
     case note
     case path
     case text
@@ -194,7 +195,7 @@ private struct Collector {
     for (index, block) in log.bodyBlocks.enumerated() {
       let fragment = parent.appending(.body(index))
       switch block {
-      case .prose(let text), .code(let text):
+      case .prose(let text), .code(let text), .toolOutput(let text):
         add(text, at: fragment, expanding: expansions)
       case .detailLine(let text):
         add(text, at: fragment, expanding: expansions)
@@ -230,6 +231,9 @@ private struct Collector {
       add(model, at: fragment.appending(.model), expanding: expansions)
     }
     add(pair.cliLabel, at: fragment.appending(.cli), expanding: expansions)
+    if let effort = pair.effort {
+      add(effort, at: fragment.appending(.effort), expanding: expansions)
+    }
   }
 
   private mutating func collect(

@@ -15,23 +15,31 @@ extension WindowController {
   @discardableResult
   func openTab(
     workspaceIndex: Int, cwd: String?, command: String? = nil, env: [String: String] = [:],
-    selection: NewTabSelection = .tab
+    selection: NewTabSelection = .tab, openedByJob: Bool = false
   ) -> OpenedTab? {
     guard !isTerminatingHarness, workspaces.indices.contains(workspaceIndex) else { return nil }
     let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
     let group = group(for: initialCwd, in: workspaces[workspaceIndex])
-    let tab = wire(WorkspaceTab(cwd: initialCwd, group: group, command: command, env: env))
+    let id = tabIds.next()
+    let tab = wire(
+      WorkspaceTab(
+        id: id, cwd: initialCwd, group: group, terminal: terminals.makeTerminal(for: id),
+        command: command, env: env, openedByJob: openedByJob,
+        resumeSpawn: resumeSpawn(in: workspaces[workspaceIndex])))
     return place(tab, workspaceIndex: workspaceIndex, selection: selection)
   }
 
   @discardableResult
-  func openResumedTab(_ session: AgentSession, workspaceIndex: Int, cwd: String?) -> OpenedTab? {
+  func openResumedTab(
+    _ session: AgentSession, workspaceIndex: Int, cwd: String?, openedByJob: Bool
+  ) -> OpenedTab? {
     guard !isTerminatingHarness, workspaces.indices.contains(workspaceIndex) else { return nil }
     let state = TabState(
       cwd: cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex), agent: session,
-      explicitTitle: nil)
+      openedByJob: openedByJob, explicitTitle: nil)
     let ws = workspaces[workspaceIndex]
-    let tab = makeTab(from: state, group: group(for: state.cwd, in: ws), in: ws)
+    let tab = makeTab(
+      id: tabIds.next(), from: state, group: group(for: state.cwd, in: ws), in: ws)
     return place(tab, workspaceIndex: workspaceIndex, selection: .tab)
   }
 
@@ -70,7 +78,7 @@ extension WindowController {
   }
 
   private func materializeOffscreen(_ tab: WorkspaceTab, in ws: Workspace) {
-    guard store.recordMaterialization(of: tab, in: ws) else { return }
+    guard wakeTab(tab, in: ws) else { return }
     refreshChrome()
     reconcileContent()
     let view = tab.group.view

@@ -6,6 +6,7 @@ final class ControlServer {
 
   weak var target: ControlTarget?
   var jobs: JobRunner?
+  var onQuitForUpdate: (_ onDecision: @escaping (Bool) -> Void) -> Void = { $0(false) }
 
   private struct SocketID: Equatable {
     let dev: dev_t
@@ -223,7 +224,8 @@ final class ControlServer {
     let cwd = try p.optionalAbsolutePath("cwd")
     let command = try p.optionalString("command")
     return target.controlSpawn(
-      workspaceId: workspaceId, cwd: cwd, command: command, selects: selects
+      workspaceId: workspaceId, cwd: cwd, command: command, selects: selects,
+      openedByJob: p.fromJob
     ).map { ["tabId": $0] }
   }
 
@@ -245,15 +247,15 @@ final class ControlServer {
       let cursor = try? p.optionalInt("cursor")
     else { return }
     DispatchQueue.main.async {
-      self.target?.controlResolveTab(tabId)?.terminalBody?.surface.completionUpdate(
-        buffer: buffer, cursor: cursor)
+      guard let terminal = self.target?.controlResolveTab(tabId)?.terminalBody else { return }
+      terminal.surfaceView?.completionUpdate(buffer: buffer, cursor: cursor, cwd: terminal.cwd)
     }
   }
 
   func completionEnd(params p: ControlParams) {
     guard let tabId = try? p.optionalInt("tabId") else { return }
     DispatchQueue.main.async {
-      self.target?.controlResolveTab(tabId)?.terminalBody?.surface.completionEnd()
+      self.target?.controlResolveTab(tabId)?.terminalBody?.surfaceView?.completionEnd()
     }
   }
 
@@ -270,7 +272,7 @@ final class ControlServer {
       let result: Result<Any, ControlError>
       if let tab = tabId.flatMap({ self.target?.controlResolveTab($0) }) {
         if let terminal = tab.terminalBody {
-          let applied = terminal.surface.completionAccept(advance: advance)
+          let applied = terminal.surfaceView?.completionAccept(advance: advance)
           result = .success(
             applied.map { ["buffer": $0.buffer, "cursor": $0.cursor] } ?? ["buffer": NSNull()])
         } else {

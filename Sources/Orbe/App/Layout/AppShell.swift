@@ -5,24 +5,13 @@ import SwiftUI
   enum Overlay {
     case none, languageSelect, workspacePalette, workspaceCreate, agentPalette, worktreePalette,
       settingsPalette, onboarding, updateChanges, attentionPalette,
-      closedAgentsPalette, help, tabAddMenu, harnessModelPalette, harnessApprovalPolicyPalette,
-      harnessSessionsPalette, harnessUsagePopover, harnessStashPopover
-
-    var isModal: Bool {
-      switch self {
-      case .languageSelect, .onboarding, .updateChanges:
-        true
-      case .none, .workspacePalette, .workspaceCreate, .agentPalette, .worktreePalette,
-        .settingsPalette, .attentionPalette, .closedAgentsPalette, .help, .tabAddMenu,
-        .harnessModelPalette, .harnessApprovalPolicyPalette, .harnessSessionsPalette,
-        .harnessUsagePopover, .harnessStashPopover:
-        false
-      }
-    }
+      closedAgentsPalette, help, tabAddMenu, harnessModelPalette, harnessEffortPalette,
+      harnessApprovalPolicyPalette, harnessSessionsPalette, harnessUsagePopover, harnessStashPopover
 
     var harnessPopoverKind: HarnessPopoverAnchorKind? {
       switch self {
       case .harnessModelPalette: .model
+      case .harnessEffortPalette: .effort
       case .harnessApprovalPolicyPalette: .approvalPolicy
       case .harnessSessionsPalette: .sessions
       case .harnessUsagePopover: .usage
@@ -41,20 +30,9 @@ import SwiftUI
 
   var overlay: Overlay = .none {
     didSet {
-      if overlay != .tabAddMenu { tabAddMenu = nil }
-      if overlay != .harnessModelPalette { harnessModelPalette = nil }
-      if overlay != .harnessApprovalPolicyPalette { harnessApprovalPolicyPalette = nil }
-      if overlay != .harnessSessionsPalette { harnessSessionsPalette = nil }
-      if overlay != .harnessUsagePopover { harnessUsagePopover = nil }
-      if overlay != .harnessStashPopover, let popover = harnessStashPopover {
-        MainActor.assumeIsolated { popover.commitEditing() }
-        harnessStashPopover = nil
-      }
-      if overlay.harnessPopoverKind == nil {
-        harnessPopoverAnchor = nil
-        harnessPopoverFallbackPlacement = .above
-      }
-      if overlay != oldValue { onOverlayChange?() }
+      guard overlay != oldValue else { return }
+      releaseOverlayModel(leaving: oldValue, entering: overlay)
+      onOverlayChange?()
     }
   }
   @ObservationIgnored var onOverlayChange: (() -> Void)?
@@ -71,6 +49,7 @@ import SwiftUI
   var help: HelpModel?
   var tabAddMenu: TabAddMenuModel?
   var harnessModelPalette: HarnessModelPaletteModel?
+  var harnessEffortPalette: HarnessEffortPaletteModel?
   var harnessApprovalPolicyPalette: HarnessApprovalPolicyPaletteModel?
   var harnessSessionsPalette: HarnessSessionsPaletteModel?
   var harnessUsagePopover: HarnessUsagePopoverModel?
@@ -86,9 +65,52 @@ import SwiftUI
 
   var overlayMustStayOpen: Bool {
     switch overlay {
+    case .languageSelect, .onboarding, .updateChanges: true
     case .workspaceCreate: workspaceCreate?.isCloning == true
     case .worktreePalette: worktreePalette?.isBusy == true
-    default: overlay.isModal
+    case .none, .workspacePalette, .agentPalette, .settingsPalette, .attentionPalette,
+      .closedAgentsPalette, .help, .tabAddMenu, .harnessModelPalette, .harnessEffortPalette,
+      .harnessApprovalPolicyPalette, .harnessSessionsPalette, .harnessUsagePopover,
+      .harnessStashPopover:
+      false
+    }
+  }
+
+  private func releaseOverlayModel(leaving previous: Overlay, entering next: Overlay) {
+    switch previous {
+    case .none: break
+    case .languageSelect: languageSelect = nil
+    case .workspacePalette: workspacePalette = nil
+    case .workspaceCreate: workspaceCreate = nil
+    case .agentPalette: agentPalette = nil
+    case .worktreePalette:
+      worktreePalette?.clean.cancelRun()
+      worktreePalette = nil
+      worktreePaletteProvider = nil
+    case .settingsPalette, .updateChanges:
+      if next != .settingsPalette, next != .updateChanges, let settings = settingsPalette {
+        MainActor.assumeIsolated { settings.settleSubpalette() }
+        settingsPalette = nil
+      }
+    case .onboarding: onboarding = nil
+    case .attentionPalette: attentionPalette = nil
+    case .closedAgentsPalette: closedAgentsPalette = nil
+    case .help: help = nil
+    case .tabAddMenu: tabAddMenu = nil
+    case .harnessModelPalette: harnessModelPalette = nil
+    case .harnessEffortPalette: harnessEffortPalette = nil
+    case .harnessApprovalPolicyPalette: harnessApprovalPolicyPalette = nil
+    case .harnessSessionsPalette: harnessSessionsPalette = nil
+    case .harnessUsagePopover: harnessUsagePopover = nil
+    case .harnessStashPopover:
+      if let popover = harnessStashPopover {
+        MainActor.assumeIsolated { popover.commitEditing() }
+        harnessStashPopover = nil
+      }
+    }
+    if previous.harnessPopoverKind != nil, next.harnessPopoverKind == nil {
+      harnessPopoverAnchor = nil
+      harnessPopoverFallbackPlacement = .above
     }
   }
 
@@ -108,6 +130,7 @@ import SwiftUI
     case .help: help?.focus()
     case .tabAddMenu: tabAddMenu?.focus()
     case .harnessModelPalette: MainActor.assumeIsolated { harnessModelPalette?.focus() }
+    case .harnessEffortPalette: MainActor.assumeIsolated { harnessEffortPalette?.focus() }
     case .harnessApprovalPolicyPalette:
       MainActor.assumeIsolated { harnessApprovalPolicyPalette?.focus() }
     case .harnessSessionsPalette: MainActor.assumeIsolated { harnessSessionsPalette?.focus() }
@@ -167,7 +190,7 @@ struct AppShell: View {
 
   private var tabAddMenuHeading: String {
     let status = model.statusModel
-    return status.strip.segmentIndex(of: status.selection).map { status.strip.segments[$0].name }
+    return status.strip.plusSegment(for: status.selection).map { status.strip.segments[$0].name }
       ?? ""
   }
 
@@ -205,6 +228,12 @@ struct AppShell: View {
           .model, onDismiss: { palette.onDismiss?() },
           content: { HarnessModelPopoverCard(model: palette, maxHeight: $0) })
       }
+    case .harnessEffortPalette:
+      if let palette = model.harnessEffortPalette {
+        harnessPopover(
+          .effort, preferredWidth: palette.preferredWidth, onDismiss: { palette.onDismiss?() },
+          content: { HarnessEffortPopoverCard(model: palette, maxHeight: $0) })
+      }
     case .harnessApprovalPolicyPalette:
       if let palette = model.harnessApprovalPolicyPalette {
         harnessPopover(
@@ -234,11 +263,12 @@ struct AppShell: View {
 
   private func harnessPopover<Content: View>(
     _ kind: HarnessPopoverAnchorKind,
+    preferredWidth: CGFloat? = nil,
     onDismiss: @escaping () -> Void,
     @ViewBuilder content: @escaping (CGFloat) -> Content
   ) -> some View {
     HarnessAnchoredPopoverOverlay(
-      kind: kind, anchor: model.harnessPopoverAnchor,
+      kind: kind, preferredWidth: preferredWidth, anchor: model.harnessPopoverAnchor,
       topSafeInset: Chrome.barHeight + Theme.Space.step,
       fallbackPlacement: model.harnessPopoverFallbackPlacement,
       onDismiss: onDismiss, content: content)

@@ -81,7 +81,7 @@ extension SurfacePlace {
 
   private var hasChanges: Bool {
     stack.isDirty || stack.pendingPosition != nil || stack.pendingScrollDeltaY != 0
-      || stack.mounted.contains { !$0.pending.isEmpty }
+      || stack.pendingRevealedShift != 0 || stack.mounted.contains { !$0.pending.isEmpty }
   }
 
   private func commit() {

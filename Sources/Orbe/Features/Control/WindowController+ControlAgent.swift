@@ -2,21 +2,21 @@ import AppKit
 import OrbeSessionLog
 
 extension WindowController {
-  func controlSpawnAgent(command: String?, workspaceId: UUID?, cwd: String?, prompt: String?)
-    -> Result<AgentLaunch, ControlError>
-  {
+  func controlSpawnAgent(
+    command: String?, workspaceId: UUID?, cwd: String?, prompt: String?, openedByJob: Bool
+  ) -> Result<AgentLaunch, ControlError> {
     if let rejection = ControlDirectory.rejection("cwd", cwd) { return .failure(rejection) }
     let firstInput = prompt.flatMap { $0.isEmpty ? nil : $0 }
     return resolveAgentLaunch(command: command, workspaceId: workspaceId).flatMap { target in
       launchAgentTab(
         target, command: AgentCatalog.startCommand(target.agent, firstInput: firstInput),
-        cwd: cwd, startedWithInput: firstInput != nil)
+        cwd: cwd, startedWithInput: firstInput != nil, openedByJob: openedByJob)
     }
   }
 
-  func controlResumeAgent(command: String, sessionId: String, workspaceId: UUID?, cwd: String?)
-    -> Result<AgentLaunch, ControlError>
-  {
+  func controlResumeAgent(
+    command: String, sessionId: String, workspaceId: UUID?, cwd: String?, openedByJob: Bool
+  ) -> Result<AgentLaunch, ControlError> {
     if let rejection = ControlDirectory.rejection("cwd", cwd) { return .failure(rejection) }
     guard AgentSessionId.isSafe(sessionId) else {
       return .failure(ControlError(code: -32602, message: "invalid sessionId"))
@@ -44,9 +44,10 @@ extension WindowController {
     }
 
     return resolveAgentLaunch(command: command, workspaceId: workspaceId).flatMap { target in
+      if let refusal = startRefusal { return .failure(refusal) }
       guard
         let opened = openResumedTab(
-          session, workspaceIndex: target.workspaceIndex, cwd: cwd)
+          session, workspaceIndex: target.workspaceIndex, cwd: cwd, openedByJob: openedByJob)
       else {
         return .failure(ControlError(code: -32000, message: "spawn failed"))
       }
@@ -90,12 +91,14 @@ extension WindowController {
   }
 
   private func launchAgentTab(
-    _ target: AgentLaunchTarget, command: String, cwd: String?, startedWithInput: Bool
+    _ target: AgentLaunchTarget, command: String, cwd: String?, startedWithInput: Bool,
+    openedByJob: Bool
   ) -> Result<AgentLaunch, ControlError> {
+    if let refusal = startRefusal { return .failure(refusal) }
     guard
       let opened = openTab(
         workspaceIndex: target.workspaceIndex, cwd: cwd, command: command,
-        env: agentLauncher.launchEnvironment)
+        env: agentLauncher.launchEnvironment, openedByJob: openedByJob)
     else {
       return .failure(ControlError(code: -32000, message: "spawn failed"))
     }

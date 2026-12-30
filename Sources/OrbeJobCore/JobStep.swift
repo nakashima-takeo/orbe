@@ -152,6 +152,10 @@ public enum JobEnvironmentName: String, CaseIterable, Sendable {
   case output = "ORBE_JOB_OUTPUT"
   case artifacts = "ORBE_JOB_ARTIFACTS"
   case workspace = "ORBE_JOB_WORKSPACE"
+
+  public static func workspaceId(in environment: [String: String]) -> UUID? {
+    environment[workspace.rawValue].flatMap(UUID.init(uuidString:))
+  }
 }
 
 private struct ShellArguments {
@@ -200,6 +204,7 @@ public struct HarnessStep: Equatable, Sendable {
   public let agent: String?
   public let cli: CLI?
   public let model: String?
+  public let effort: String?
   public let policies: HarnessPolicies
   public let continueFrom: String?
 
@@ -209,21 +214,28 @@ public struct HarnessStep: Equatable, Sendable {
     let agent = fields.optional("agent")
     let cli = fields.optional("cli")
     let model = fields.optional("model")
+    let effort = fields.optional("effort")
     let policies = HarnessPolicies.read(fields)
     let continueFrom = fields.optional("continueFrom")
     if continueFrom != nil {
-      for given in [agent, cli, model].compactMap({ $0 }) {
+      for given in [agent, cli, model, effort].compactMap({ $0 }) {
         fields.log.report(given.place, "is decided by the conversation that continueFrom continues")
       }
-    } else if let model, cli == nil {
-      fields.log.report(model.place, "needs cli (a model belongs to one CLI)")
+    } else {
+      if let model, cli == nil {
+        fields.log.report(model.place, "needs cli (a model belongs to one CLI)")
+      }
+      if let effort, model == nil {
+        fields.log.report(effort.place, "needs model (effort values depend on the model)")
+      }
     }
     let source = continueFrom?.identifier()
-    let (agentName, cliName, modelName) = (agent?.text(), cli?.choice(CLI.self), model?.text())
+    let (agentName, cliName) = (agent?.text(), cli?.choice(CLI.self))
+    let (modelName, effortName) = (model?.text(), effort?.text())
     return prompt.map {
       HarnessStep(
         prompt: $0, skill: skill, agent: agentName, cli: cliName, model: modelName,
-        policies: policies, continueFrom: source)
+        effort: effortName, policies: policies, continueFrom: source)
     }
   }
 }

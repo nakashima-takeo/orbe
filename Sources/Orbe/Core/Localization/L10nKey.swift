@@ -92,8 +92,10 @@ enum L10nKey: String, CaseIterable, Sendable {
   case worktreeCleanBranchDelete
   case worktreeCleanLossNote
   case worktreeCleanProgress
+  case worktreeCleanIrreversibleNote
   case worktreeCleanCollapsedNote
-  case worktreeCleanCancelHint
+  case worktreeCleanCancel
+  case worktreeCleanCancelling
   case worktreeCleanRowRemoved
   case worktreeCleanRowRemovedWithBranch
   case worktreeCleanRowPruned
@@ -1202,6 +1204,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessFallbackPickerAdded
   case settingsHarnessFallbackPickerCreate
   case settingsHarnessFallbackPickerHint
+  case settingsHarnessFallbackEffortHint
   case settingsHarnessFallbackPickerNoMatch
   case settingsHarnessFallbackNoteCrumb
   case settingsHarnessFallbackNoteHint
@@ -1640,13 +1643,15 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessStatusModelSwitching
   case harnessStatusModelUnset
   case harnessStatusSessionCount
-  case harnessStatusApprovalNextTurn
+  case harnessStatusNextTurn
+  case harnessStatusEffortUnset
   case harnessStatusApprovalNextTurnHelp
   case harnessModelPaletteEmpty
   case harnessModelPaletteNoMatch
   case harnessModelPaletteErrorFallback
   case harnessModelBlockerClosing
   case harnessModelBlockerSwitching
+  case harnessModelBlockerEffortChanging
   case harnessModelBlockerApprovalSwitching
   case harnessModelBlockerNotReady
   case harnessModelBlockerTurnActive
@@ -1673,6 +1678,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessApprovalBlockerClosing
   case harnessApprovalBlockerSwitching
   case harnessApprovalBlockerModelSwitching
+  case harnessApprovalBlockerEffortChanging
   case harnessApprovalBlockerNotReady
   case harnessModelPopoverPlaceholder
   case harnessModelPopoverDefaultModel
@@ -1690,6 +1696,21 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessModelPopoverHandingOff
   case harnessModelPopoverBlockedInquiries
   case harnessModelPopoverBlockedChildren
+  case harnessEffortDefaultHeading
+  case harnessEffortConversationHeading
+  case harnessEffortUnset
+  case harnessEffortCLISetting
+  case harnessEffortDefault
+  case harnessEffortRecommended
+  case harnessEffortFetching
+  case harnessEffortUnavailable
+  case harnessEffortUnsupported
+  case harnessEffortErrorFallback
+  case harnessEffortBlockerClosing
+  case harnessEffortBlockerNotReady
+  case harnessEffortBlockerModelSwitching
+  case harnessEffortBlockerApprovalSwitching
+  case harnessEffortBlockerChanging
   case harnessUsageContextHeading
   case harnessUsageQuotaHeading
   case harnessUsageReservedLabel
@@ -1755,4 +1776,24 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessBannerExhaustedStopDismissHelp
   case harnessActionStopConversation
   case harnessActionOpenNamedSession
+
+  case terminalStatusPreparingTitle
+  case terminalStatusNotRespondingTitle
+  case terminalStatusNotRespondingDetail
+  case terminalStatusForceQuitDetail
+  case terminalStatusForceQuitAction
+  case terminalStatusHostStoppedTitle
+  case terminalStatusHostStoppedDetail
+  case terminalStatusReopenAction
+  case terminalStatusHostLaunchFailedTitle
+  case terminalStatusHostNotBundledDetail
+  case terminalStatusHostEndsAtLaunchDetail
+  case terminalStatusRetryAction
+  case terminalStatusLaunchFailedTitle
+  case terminalStatusUnreadableInputDetail
+  case terminalStatusDisconnectedTitle
+  case terminalStatusDisconnectedDetail
+  case terminalsReopenedTitle
+  case terminalsReopenedMessage
+  case terminalsReopenedOK
 }

@@ -141,6 +141,18 @@ struct RowLayout: Sendable {
 
   func block(ofZone id: ObjectIdentifier) -> Int? { zoneBlocks[id] }
 
+  func block(ofGap id: ObjectIdentifier) -> Int? {
+    guard hasGaps else { return nil }
+    return contents.firstIndex {
+      if case .gap(id) = $0 { return true }
+      return false
+    }
+  }
+
+  func block(ofZoneOrGap id: ObjectIdentifier) -> Int? {
+    block(ofZone: id) ?? block(ofGap: id)
+  }
+
   func otherNumberMax(lineCount: Int) -> Int {
     guard let last = spans.last, let number = last.otherNumber, lineCount > last.line else {
       return settledNumberMax

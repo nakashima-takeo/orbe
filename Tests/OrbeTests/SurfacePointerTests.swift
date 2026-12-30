@@ -251,7 +251,7 @@ extension SurfacePointerTests {
       """
     try script.write(to: scriptURL, atomically: true, encoding: .utf8)
     let tabId = try controller.controlSpawn(
-      workspaceId: nil, cwd: nil, command: "/usr/bin/python3 \(scriptURL.path)"
+      workspaceId: nil, cwd: nil, command: "/usr/bin/python3 \(scriptURL.path)", openedByJob: false
     ).get()
     let tab = try XCTUnwrap(controller.controlResolveTab(tabId))
     let surface = try XCTUnwrap(tab.surface)
@@ -259,7 +259,7 @@ extension SurfacePointerTests {
     XCTAssertTrue(window.makeFirstResponder(surface))
     pumpMain(
       until: {
-        (surface.controlReadText(scrollback: false)?.contains("READY") ?? false)
+        tab.screenText(scrollback: false).contains("READY")
           && surface.cellSize.width > 0 && surface.cellSize.height > 0
       }, timeout: 5, "OSC 8 リンクと cellSize が確定する")
     return LinkFixture(window: window, controller: controller, tab: tab, surface: surface)

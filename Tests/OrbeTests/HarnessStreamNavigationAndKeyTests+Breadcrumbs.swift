@@ -30,11 +30,12 @@ extension HarnessStreamNavigationAndKeyTests {
 
   func testBreadcrumbsDeepChainAgentlessAndOrphanRootInvariant() {
     func session(
-      _ id: String, seq: Int, parentId: String?, agent: String? = nil, model: String? = nil
+      _ id: String, seq: Int, parentId: String?, agent: String? = nil, model: String? = nil,
+      effort: String? = nil
     ) -> HarnessStreamSessionSummary {
       HarnessStreamSessionSummary(
         id: id, seq: seq, kind: .claude, parentId: parentId, agent: agent, agentSource: nil,
-        model: model, state: .idle)
+        model: model, effort: effort, state: .idle)
     }
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil),
@@ -43,7 +44,9 @@ extension HarnessStreamNavigationAndKeyTests {
         session("s2", seq: 2, parentId: "s1", agent: "plan"),
         session("s3", seq: 3, parentId: "s2", agent: nil),
         session("s4", seq: 4, parentId: "s3", agent: "spec-check"),
-        session("s5", seq: 5, parentId: "s4", agent: "test-writer", model: "claude-sonnet-4-6"),
+        session(
+          "s5", seq: 5, parentId: "s4", agent: "test-writer", model: "claude-sonnet-4-6",
+          effort: "high"),
         session("s9", seq: 9, parentId: "missing", agent: "orphan", model: nil),
         session("s10", seq: 10, parentId: nil, agent: "orphan-root", model: nil),
       ]
@@ -61,7 +64,8 @@ extension HarnessStreamNavigationAndKeyTests {
       model.breadcrumbs.allSatisfy { $0.disambiguationId == nil },
       "重複のない会話ではパンくずの全ノードに識別用 ID を添えない")
     XCTAssertEqual(
-      model.breadcrumbs.last?.modelPair, .modelPair(kind: .claude, model: "claude-sonnet-4-6"))
+      model.breadcrumbs.last?.modelPair,
+      .modelPair(kind: .claude, model: "claude-sonnet-4-6", effort: "high"))
 
     model.inspectSession("s9")
     XCTAssertEqual(model.breadcrumbs.map(\.id), ["s1", "s9"], "親不在の孤立ノードでも先頭にルート復帰ノードを前置する")
@@ -132,21 +136,19 @@ extension HarnessStreamNavigationAndKeyTests {
         id: "s3", targetSessionId: "s3", label: .raw("explorer"), modelPair: nil, isCurrent: false),
       .init(
         id: "s4", targetSessionId: "s4", label: .raw(longCurrent),
-        modelPair: .modelPair(kind: .claude, model: "claude-\(longModel)"), isCurrent: true),
+        modelPair: .modelPair(kind: .claude, model: "claude-\(longModel)", effort: "high"),
+        isCurrent: true),
     ]
 
     let wide = try renderBreadcrumbSnapshot(crumbs: longCrumbs, width: 640)
-    let extremeWidth: CGFloat = 270
+    let extremeWidth: CGFloat = 320
     let extreme = try renderBreadcrumbSnapshot(crumbs: longCrumbs, width: extremeWidth)
     XCTAssertTrue(extreme.hasMenuButton, "極狭幅では … 畳みが発動する")
-    XCTAssertGreaterThan(wide.width(of: "メイン"), 0)
-    XCTAssertGreaterThan(wide.width(of: "(claude)"), 0)
-    XCTAssertEqual(
-      extreme.width(of: "メイン"), wide.width(of: "メイン"), accuracy: 0.5,
-      "極狭幅でも先頭リンク『メイン』を縮めない")
-    XCTAssertEqual(
-      extreme.width(of: "(claude)"), wide.width(of: "(claude)"), accuracy: 0.5,
-      "極狭幅でも (<CLI>) 接尾辞を縮めない")
+    for fixed in ["メイン", "(claude)", "· high"] {
+      XCTAssertGreaterThan(wide.width(of: fixed), 0, fixed)
+      XCTAssertEqual(
+        extreme.width(of: fixed), wide.width(of: fixed), accuracy: 0.5, "極狭幅でも「\(fixed)」を縮めない")
+    }
     XCTAssertGreaterThan(extreme.width(of: "/"), 0, "区切りスラッシュを欠かさない")
     let extremeCurrentWidth = extreme.width(of: longCurrent)
     let extremeModelWidth = extreme.width(of: longModel)

@@ -6,6 +6,7 @@ final class MenuBarController: NSObject {
   private let store: AttentionStore
   private unowned let windowController: WindowController
   private let localization: LocalizationStore
+  private let preferences: any PreferenceStoring
   private let statusItem: NSStatusItem
   private let iconResolver: AgentIconResolver
   private let fontResolver: ChromeFontResolver
@@ -17,10 +18,14 @@ final class MenuBarController: NSObject {
   private var ticker: Timer?
   private var lastArrivedAt: Date?
 
-  init(store: AttentionStore, windowController: WindowController, localization: LocalizationStore) {
+  init(
+    store: AttentionStore, windowController: WindowController, localization: LocalizationStore,
+    preferences: any PreferenceStoring = AppPreferences.current
+  ) {
     self.store = store
     self.windowController = windowController
     self.localization = localization
+    self.preferences = preferences
     iconResolver = windowController.agentIconResolver
     fontResolver = windowController.fontResolver
     statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -69,7 +74,7 @@ final class MenuBarController: NSObject {
   }
 
   private func syncSystemAppearance() {
-    let dark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+    let dark = preferences.string(forKey: "AppleInterfaceStyle") == "Dark"
     host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
   }
 
@@ -121,7 +126,6 @@ final class MenuBarController: NSObject {
       guard let self else { return }
       self.closeDropdown()
       self.windowController.window.bringToFront()
-      guard !self.windowController.model.overlay.isModal else { return }
       self.windowController.showSettingsPalette()
     }
     d.onClose = { [weak self] in

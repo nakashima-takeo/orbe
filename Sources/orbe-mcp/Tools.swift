@@ -69,7 +69,8 @@ let tools: [[String: Any]] =
       (
         "description",
         "端末タブの画面テキストを平文で取得する（端末専用。ハーネスタブでは tab is not a terminal エラー）。"
-          + "scrollback=true で履歴全体、false で可視範囲のみ。"
+          + "scrollback=true で履歴全体、false で可視範囲のみ。端末から文字が届かなければ "
+          + "terminal not responding エラー。空の画面とは区別できる。"
       ),
       (
         "inputSchema",
@@ -116,7 +117,11 @@ let tools: [[String: Any]] =
     ]),
     obj([
       ("name", "spawn"),
-      ("description", "新しいタブを開く。command 省略時はシェル、指定時はそのコマンドを直接起動。戻り値は新タブ ID（tabId）。"),
+      (
+        "description",
+        "新しいタブを開く。command 省略時はシェル、指定時はそのコマンドを直接起動。戻り値は新タブ ID（tabId）。"
+          + "端末を起動できない間は、タブを開かずに terminal host not available エラー。"
+      ),
       (
         "inputSchema",
         schema([
@@ -140,12 +145,12 @@ let tools: [[String: Any]] =
           + "agent（claude）は準備できた（最初の idle）まで待ち ready:true と agentSessionId（実 session ID）を"
           + "返すので、続けて prompt_agent を送れる。ready:false は prompt を送れる保証が無い——codex / agy は"
           + "idle を報告できず即返り、時間切れ（timedOut:true）はタブは開いたが報告がまだ来ていない。"
+          + "端末を起動できない間は、タブを開かずに terminal host not available エラー。待つ間に端末の起動に"
+          + "失敗すると agent exited エラー。"
           + "prompt は会話の最初の入力で、起動の引数として agent に渡る（claude / codex / agy のどれでも使える）。"
           + "prompt を渡すと agent はすぐその入力に取り掛かるので、ready は agent によらず false になる。"
-          + "続けて prompt_agent を送らず、結果は wait_for_event で待つ: tabId を付け、kinds は agent_state と"
-          + "tab_closed、value では絞らず、after にこの応答の seq を渡す。working を読み飛ばし、done / waiting / "
-          + "clear の agent_state か tab_closed が出るまで、返った seq を次の after に渡して繰り返す（時間切れの"
-          + "応答 timedOut:true も seq を持つので、それを after に渡して待ち直す。長い作業では timeoutMs を明示する）。"
+          + "続けて prompt_agent を送らず、結果は、この応答の seq を起点に wait_for_event で待つ（手順は"
+          + "wait_for_event の説明）。"
           + "codex への最初の入力は prompt に渡す——起こした直後の codex のタブへ prompt_agent / send_text で送ると、"
           + "起動時の画面（更新の案内など）の既定の選択肢を enter が確定することがある。claude には、prompt を"
           + "渡さずに起こして prompt_agent で問う形も使える（結果を 1 回で受け取れる）。"
@@ -167,8 +172,8 @@ let tools: [[String: Any]] =
         "description",
         "既存セッションを再開する形でエージェントを新タブで起こす（claude --resume / codex resume / agy --conversation）。"
           + "既に同じ会話が生きたタブにあれば新規起動せずそのタブ（所属 workspace の workspaceId・agent、再解決不能時は"
-          + " {command, path: null}）を即返す。起動経路・戻り値（ready / agentSessionId / timeoutMs の意味）は"
-          + " spawn_agent と同じで、対象 workspace は前面化しない。sessionId の出所は spawn_agent / list_tabs の"
+          + " {command, path: null}）を即返す。起動経路・戻り値（ready / agentSessionId / timeoutMs の意味）・"
+          + "起動できないときのエラーは spawn_agent と同じで、対象 workspace は前面化しない。sessionId の出所は spawn_agent / list_tabs の"
           + " agentSessionId。"
       ),
       (
@@ -204,15 +209,18 @@ let tools: [[String: Any]] =
         "端末タブのエージェントに text を送って enter を押し、エージェントが止まるまで待つ"
           + "（端末専用。ハーネスタブでは tab is not a terminal エラー）。"
           + "戻り値は state（done=応答を終えた / waiting=質問か承認を求めている / clear=セッションが終わった）・"
-          + "message（その時点の文言。done なら最終応答、waiting なら質問文。無ければキー欠落）・seq。"
+          + "message（その時点の文言。done なら最終応答、waiting なら質問文か、何の承認かを示す文言。無ければキー欠落）・seq。"
+          + "waiting で返ったら、send_key で答えた後の最終応答は wait_for_event で待つ（手順は wait_for_event の説明）。"
           + "送信直後に済んだ遷移も取りこぼさない。エージェントに問う用途はこれを使い、send_text＋send_key は"
           + "生の入力（waiting への応答・シェルコマンド）に、wait_for_event は特殊な待ち（spawn_agent に"
-          + "prompt を添えて起こした後の結果待ちなど）にだけ使う。"
+          + "prompt を添えて起こした後と、waiting で返った後の結果待ちなど）にだけ使う。"
           + "対象が working / waiting を報告していれば何も送らずエラー（waiting への応答は send_key で）。"
+          + "シェルが起動する前のタブ（tab starting エラー）と、つなぎ直しの途中でエージェントの状態が最新でない"
+          + "タブ（tab reconnecting エラー）にも送らない。どちらも少し待って呼び直す。"
           + "codex を起こした直後のタブ（spawn_agent・resume_agent のどちらで起こしたものも）へ text を送ると、起動時の画面"
           + "（更新の案内など）の既定の選択肢を enter が確定することがある。spawn_agent で起こす codex への最初の入力は、"
           + "ここで送らず spawn_agent の prompt で渡す（resume_agent には最初の入力を渡す口が無い）。"
-          + "判定は hook 報告だけなので、拒めるのは waiting を報告する agent（claude / codex、プラグイン"
+          + "判定はエージェントの報告だけなので、拒めるのは waiting を報告する agent（claude / codex、プラグイン"
           + "導入済み）に限る——報告経路の無いタブでは承認ダイアログが開いていても送られ、既定選択が確定する。"
           + "タイムアウトは timedOut:true（既定 3600000 ms＝1 時間。MCP クライアント側のツール"
           + "タイムアウトがそれより短いことがあるので timeoutMs を明示するとよい）。"
@@ -235,7 +243,14 @@ let tools: [[String: Any]] =
           + "tab_closed（ハーネスタブは agent_state / title / tab_closed のみ発火し、pwd は発火しない。"
           + "ハーネス固定文言の message は現在 UI 言語）。生のシェル出力は待てない"
           + "（その用途は get_tab_text をポーリング）。エージェントの応答を待つなら prompt_agent を使う。"
-          + "spawn_agent に prompt を添えて起こしたときの結果待ちはこれを使う（手順は spawn_agent の説明）。"
+          + "spawn_agent に prompt を添えて起こしたときと、prompt_agent が waiting で返った後の結果待ちはこれを使う。"
+          + "手順: tabId を付け、kinds は agent_state と tab_closed、value では絞らず、after に起点の seq を渡す"
+          + "（spawn_agent か prompt_agent の応答。waiting に send_key で答えたなら、答えを確定したキーの応答）。"
+          + "working を読み飛ばし、agent_state の done（message が最終応答）/ waiting（次の質問か承認）/ clear か"
+          + "tab_closed が出るまで、返った seq を次の after に渡して繰り返す。working か waiting を受けた後"
+          + "（prompt_agent の waiting も数える）の idle は、最終応答なしのターンの終わりなので、そこで待ち終える。どちらも受けていない間の"
+          + "idle は起動の報告なので読み飛ばす。時間切れの応答も seq を持つので、それを after に渡して待ち直す。"
+          + "長い作業では timeoutMs を明示する。"
           + "全イベントに 1 本の単調増加 seq が付く。after を渡すと、その seq より後に既に起きた一致イベントも"
           + "即返す（after の出所は他の応答の seq）。after が保持範囲より古ければ event history evicted の"
           + "エラー（seq を取り直す）。"

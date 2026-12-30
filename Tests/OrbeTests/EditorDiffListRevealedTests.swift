@@ -8,6 +8,41 @@ import XCTest
 
 @MainActor
 final class EditorDiffListRevealedTests: OrbeTestCase {
+  func testWrappingAboveTheFirstChangeKeepsTheRowInBothSingleAndListViews() throws {
+    let surfaces = EditorSurfaces(queriesRoot: nil)
+    let key = EditorDiff.Key(root: "/work", path: "file.swift", kind: .staged)
+    let prefix = String(repeating: "word ", count: 24) + "\ncontext\n"
+    let texts = EditorDiff.SideTexts(old: prefix + "old\n", new: prefix + "new\n")
+    for shape in [EditorDiffList.Shape.single, .files] {
+      let list = try EditorDiffList(
+        shape: shape, files: [key], surfaces: surfaces,
+        documentStack: { _ in preconditionFailure("ステージ済みの差分は文書の面を借りない") },
+        makeDiff: { EditorDiff(id: $0, source: ListPerfSource(texts), surfaces: surfaces) })
+      defer { list.close() }
+      let stack = try XCTUnwrap(list.stack as? MetalSurfaceStack)
+      let resize = { (width: CGFloat) in
+        stack.viewStateDidChange(
+          size: CGSize(width: width, height: 480), scale: 2, space: FrameMaterial.defaultSpace,
+          visible: false)
+        stack.place.flush()
+      }
+      resize(1400)
+      list.present(.inline, widths: DiffSideSplit.Widths(left: 700, right: 700))
+      pumpMain(until: { list.diff(of: key)?.placement == .placed }, "最初の変更行の位置が確定する")
+      let diff = try XCTUnwrap(list.diff(of: key))
+      XCTAssertEqual(diff.revisionHunks, [LineHunk(old: 2..<3, new: 2..<3)], "\(shape)")
+      let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
+      if shape == .files { list.reveal(.line(DiffLine(version: .new, line: 2)), in: key) }
+      stack.place.flush()
+      let before = surface.rows.y(ofLine: 2)
+      let top = before - surface.scrollPosition.y
+      resize(400)
+      let after = surface.rows.y(ofLine: 2)
+      XCTAssertGreaterThan(after, before, "\(shape)")
+      XCTAssertEqual(after - surface.scrollPosition.y, top, accuracy: 0.001, "\(shape)")
+    }
+  }
+
   func testReplacingTheTopFileKeepsTheRevealedFileUntilUserInput() throws {
     let surfaces = EditorSurfaces(queriesRoot: nil)
     let keys = ["top.swift", "shown.swift"].map {

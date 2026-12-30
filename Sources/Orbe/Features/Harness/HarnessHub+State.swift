@@ -1,4 +1,5 @@
 import Foundation
+import OrbeJobCore
 
 extension HarnessSessionState {
   var isWorkingState: Bool {
@@ -36,13 +37,34 @@ extension HarnessSessionState {
 }
 
 extension HarnessHub {
-  var isModelSwitching: Bool { !closing && rootSession.isModelSwitching }
+  var originEnvironment: [String: String] {
+    switch origin {
+    case .manual: [:]
+    case .job: [JobEnvironmentName.workspace.rawValue: workspaceId.uuidString]
+    }
+  }
+
+  var sessions: [HarnessSessionSnapshot] {
+    sessionList.map { session in
+      session.snapshot(hasPermission: inquiryQueue.hasPermission(forSession: session.id))
+    }
+  }
+
+  func sessionSnapshot(id: String) -> HarnessSessionSnapshot? {
+    guard let session = sessionById[id] else { return nil }
+    return session.snapshot(hasPermission: inquiryQueue.hasPermission(forSession: id))
+  }
+
+  var isModelSwitching: Bool { !closing && rootSession.configChange == .model }
   var isApprovalPolicySwitching: Bool { !closing && approvalPolicySwitchTarget != nil }
 
   var modelSwitchBlocker: HarnessModelSwitchBlocker? {
     if closing { return .closing }
     let root = rootSession
-    if root.isModelSwitching || root.isHandoffInProgress || root.recoveryWait?.isProbing == true {
+    if root.configChange == .effort { return .effortChanging }
+    if root.configChange == .model || root.isHandoffInProgress
+      || root.recoveryWait?.isProbing == true
+    {
       return .switching
     }
     if isApprovalPolicySwitching { return .approvalPolicySwitching }
@@ -59,9 +81,13 @@ extension HarnessHub {
     if closing { return .closing }
     if isApprovalPolicySwitching { return .switching }
     let root = rootSession
-    if sessionList.contains(where: { $0.isModelSwitching || $0.isHandoffInProgress }) {
+    if sessionList.contains(where: {
+      $0.configChange == .model || $0.isHandoffInProgress
+        || $0.recoveryWait?.activeVerifyKind != nil
+    }) {
       return .modelSwitching
     }
+    if root.configChange == .effort { return .effortChanging }
     if root.process != .ready || root.connection == nil { return .notReady }
     return nil
   }
@@ -113,13 +139,14 @@ extension HarnessHub {
     return sessionList.contains { session in
       session.turn != nil || session.opening || session.isConnecting || session.hasStartingInbox
         || session.hasPendingTurnContinuation || session.recoveryWait != nil
+        || session.effortQuery != nil
     }
   }
 
   var queuesHumanInput: Bool {
     guard !closing else { return false }
     let root = rootSession
-    return root.turn != nil || root.hasPendingTurnContinuation || root.isModelSwitching
+    return root.turn != nil || root.hasPendingTurnContinuation || root.configChange != nil
       || root.isHandoffInProgress || isApprovalPolicySwitching || root.process != .ready
   }
 

@@ -8,9 +8,9 @@ import XCTest
 final class HarnessModelProbeStoreTests: OrbeTestCase {
   private typealias Support = HarnessEngineTestSupport
 
-  private let provider = StubHarnessModelProbeProvider()
+  let provider = StubHarnessModelProbeProvider()
 
-  private func openRuntime() -> HarnessRuntime {
+  func openRuntime() -> HarnessRuntime {
     HarnessModelProbeProviderFactory.makeOverride = { [provider] in provider }
     return HarnessRuntime.open(for: .absentOrEmpty)
   }
@@ -29,7 +29,8 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
   ) -> Task<HarnessModelProbeResult, Never> {
     Task { @MainActor in
       await runtime.modelProbeStore.fetchModels(
-        for: kind, customAdapterCommand: command, force: force)
+        for: kind, customAdapterCommand: command,
+        condition: force ? .always : .modelsMissing)
     }
   }
 
@@ -108,6 +109,42 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     XCTAssertEqual(commands.sorted(), ["", "ws-codex-acp"])
   }
 
+  func testFetchesWaitingForAnInstallFollowTheirOwnConditions() throws {
+    let runtime = openRuntime()
+    defer { runtime.finalizeForTermination() }
+    let store = runtime.modelProbeStore
+    let models = choice("a", ["a"])
+    runtime.hubRegistry.commitModelCache(kind: .codex, choice: models, origin: .acp)
+    provider.outcomes.set([.codex: .fetched(choice: models, origin: .acp)])
+    let (installGate, probeGate) = (AsyncGate(), AsyncGate())
+    provider.gates.set([probeGate])
+    let install = Task { _ = await installGate.wait() }
+    var waitingCount = 0
+    store.installTask = { _ in
+      waitingCount += 1
+      return install
+    }
+    let conditions: [HarnessModelProbeCondition] = [
+      .modelsMissing, .always, .effortsMissing(model: "a"),
+    ]
+    let fetches = conditions.map { condition in
+      Task { @MainActor in await store.fetchModelsAfterInstall(for: .codex, condition: condition) }
+    }
+    pumpMain(until: { waitingCount == conditions.count })
+    XCTAssertEqual(store.status(for: .codex), .fetching)
+    XCTAssertTrue(provider.calls.get().isEmpty)
+
+    installGate.release()
+    pumpMain(until: { probeGate.hasEntered })
+    XCTAssertEqual(store.status(for: .codex), .fetching)
+    probeGate.release()
+    let results = try fetches.map(value)
+
+    XCTAssertEqual(Array(results.dropFirst()), [.fetched(models), .fetched(models)])
+    XCTAssertEqual(provider.calls.get().count, 1)
+    XCTAssertEqual(store.status(for: .codex), .idle)
+  }
+
   func testProbingKindIsAdapterInUseUntilReclaimed() throws {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }
@@ -141,7 +178,7 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     XCTAssertEqual(runtime.modelProbeStore.status(for: .codex), .idle)
   }
 
-  func testAgyAuthoritativeCacheIsNotReplacedByCLIModels() throws {
+  func testForcedAgyFetchUpdatesEffortsButKeepsTheAuthoritativeModels() throws {
     let runtime = openRuntime()
     defer { runtime.finalizeForTermination() }
     let approx = choice("", ["gemini-3-pro", "gemini-3-flash"])
@@ -149,9 +186,15 @@ final class HarnessModelProbeStoreTests: OrbeTestCase {
     XCTAssertEqual(try value(fetch(runtime, .agy, force: true)), .fetched(approx))
 
     let authoritative = choice("gemini-3-pro", ["gemini-3-pro"])
+    let efforts = HarnessEffortCandidates(
+      options: [HarnessEffortOption(value: "high", detail: nil)], recommended: nil, isFetched: true)
+    provider.outcomes.set([
+      .agy: .fetched(choice: approx, origin: .cliModels, efforts: ["gemini-3-pro": efforts])
+    ])
     runtime.hubRegistry.commitModelCache(kind: .agy, choice: authoritative, origin: .acp)
     XCTAssertEqual(try value(fetch(runtime, .agy, force: true)), .preservedAuthoritative)
-    XCTAssertEqual(provider.calls.get().count, 1, "正本があれば agy models を起動しない")
+    XCTAssertEqual(provider.calls.get().count, 2)
+    XCTAssertEqual(runtime.effortCatalog.candidates(for: .agy, model: "gemini-3-pro"), efforts)
     XCTAssertEqual(
       runtime.hubRegistry.commitModelCache(kind: .agy, choice: approx, origin: .cliModels),
       .preservedAuthoritative)

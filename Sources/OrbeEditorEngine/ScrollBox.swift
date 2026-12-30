@@ -56,7 +56,7 @@ final class ScrollBox: Sendable {
       var copy = s
       if shift != 0 { copy.physics.shift(by: shift) }
       update?.apply(to: &copy.limits)
-      copy.syncLimits()
+      copy.syncLimits(clamping: shift != 0)
       if let place { copy.physics.place(place) }
       return (copy.physics.shown(at: t), copy.limits)
     }

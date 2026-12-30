@@ -8,10 +8,12 @@ extension DesignFlowSnapshotTests {
   func testHarnessDraftFlow() throws {
     for dark in [true, false] {
       let driver = HarnessDraftFlowDriver(
-        usageStore: DesignSceneFixtures.harnessPreviewUsageStore())
+        usageStore: DesignSceneFixtures.harnessPreviewUsageStore(),
+        scene: try HarnessEffortScene())
       let stream = DesignSceneFixtures.harnessDraftModel(
         kind: driver.draft.kind, usageStore: driver.usageStore, actions: driver.actions)
       driver.stream = stream
+      stream.efforts = driver.scene.efforts
       try runInteractiveHarnessFlow(
         InteractiveFlowTarget(
           name: "harness_draft_flow", model: stream, focus: .composer,
@@ -33,6 +35,24 @@ extension DesignFlowSnapshotTests {
       InteractiveFlowStep(
         label: "switched_to_codex",
         action: { driver.modelPalette?.tap("codex/option/gpt-5.4") }),
+      InteractiveFlowStep(
+        label: "default_effort",
+        action: {
+          driver.closePopover()
+          driver.selectModel("gpt-5.4", kind: .codex)
+          driver.saveDefaultEffort("high")
+        }),
+      InteractiveFlowStep(
+        label: "effort_popover_below", action: { driver.openPopover(.effort) },
+        ready: { driver.anchor?.isShown ?? false }),
+      InteractiveFlowStep(
+        label: "chosen_effort",
+        action: {
+          driver.effortPalette?.tap("low")
+          driver.closePopover()
+        }),
+      InteractiveFlowStep(
+        label: "reselected_model", action: { driver.selectModel("gpt-5.4", kind: .codex) }),
       InteractiveFlowStep(
         label: "slash_below",
         action: {
@@ -74,7 +94,9 @@ private final class HarnessDraftFlowDriver {
   private(set) var anchor: HarnessPopoverShotAnchor?
   private(set) var modelPalette: HarnessModelPaletteModel?
   private(set) var approvalPalette: HarnessApprovalPolicyPaletteModel?
+  private(set) var effortPalette: HarnessEffortPaletteModel?
   @ObservationIgnored let usageStore: HarnessUsageStore
+  @ObservationIgnored let scene: HarnessEffortScene
   @ObservationIgnored weak var stream: HarnessStreamModel?
   @ObservationIgnored private(set) var draft = HarnessDraftConfig(
     kind: .claude, model: "claude-opus-4-7")
@@ -82,8 +104,14 @@ private final class HarnessDraftFlowDriver {
   @ObservationIgnored private let environment = DesignSceneFixtures.harnessDraftEnvironment(
     available: Set(HarnessAgentKind.allCases))
 
-  init(usageStore: HarnessUsageStore) {
+  init(usageStore: HarnessUsageStore, scene: HarnessEffortScene) {
     self.usageStore = usageStore
+    self.scene = scene
+    scene.catalog.recordFetched(
+      [
+        "gpt-5.4": HarnessEffortCandidates(
+          options: HarnessEffortScene.codexEfforts, recommended: "medium")
+      ], for: .codex, startedAt: .now)
   }
 
   var actions: HarnessStreamActions {
@@ -118,9 +146,34 @@ private final class HarnessDraftFlowDriver {
       localization: LocalizationStore(language: .ja))!
   }
 
+  private func makeEffortPalette(stream: HarnessStreamModel) -> HarnessEffortPaletteModel {
+    let target = HarnessEffortPaletteTarget.draft(stream: stream, efforts: scene.efforts)
+    return HarnessEffortPaletteModel(
+      workspaceId: UUID(), tabId: 1,
+      target: HarnessEffortPaletteTarget(
+        readState: target.readState,
+        applyEffort: .sync { [weak self] value in
+          guard let self, let kind = self.draft.kind, let model = self.draft.model else {
+            return .rejected("閉じています")
+          }
+          self.draft.selectEffort(HarnessEffortChoice(kind: kind, model: model, effort: value))
+          self.project(.draft(banner: nil))
+          return .changed
+        },
+        efforts: target.efforts),
+      localization: LocalizationStore(language: .ja))!
+  }
+
+  func saveDefaultEffort(_ value: String) {
+    guard let kind = draft.kind, let model = draft.model else { return }
+    try? scene.configStore.setDefaultEffort(value, kind: kind, model: model)
+  }
+
   func openPopover(_ kind: HarnessPopoverAnchorKind) {
     guard let stream else { return }
-    if kind == .approvalPolicy {
+    if kind == .effort {
+      effortPalette = makeEffortPalette(stream: stream)
+    } else if kind == .approvalPolicy {
       approvalPalette = Self.approvalPalette(stream: stream)
     } else {
       let palette = DesignSceneFixtures.harnessDraftModelPopoverModel(
@@ -146,6 +199,7 @@ private final class HarnessDraftFlowDriver {
     anchor = nil
     modelPalette = nil
     approvalPalette = nil
+    effortPalette = nil
     stream?.activePopoverKind = nil
     stream?.popoverAnchorHost.stopTracking()
     if let composer = stream?.focusCoordinator.composerTextView {
@@ -176,7 +230,7 @@ private final class HarnessDraftFlowDriver {
     project(.draft(banner: banner))
   }
 
-  private func selectModel(_ model: String?, kind: HarnessAgentKind) {
+  func selectModel(_ model: String?, kind: HarnessAgentKind) {
     draft.select(kind: kind, model: model)
     project(.draft(banner: nil))
   }
@@ -224,9 +278,12 @@ private struct HarnessDraftFlowStage: View {
       HarnessTabScreenView(model: stream)
       if let anchor = driver.anchor, let geometry = anchor.geometry {
         HarnessAnchoredPopoverOverlay(
-          kind: anchor.kind, anchor: geometry, topSafeInset: Theme.Space.step, onDismiss: {},
+          kind: anchor.kind, preferredWidth: driver.effortPalette?.preferredWidth,
+          anchor: geometry, topSafeInset: Theme.Space.step, onDismiss: {},
           content: { maxHeight in
-            if let palette = driver.approvalPalette {
+            if let palette = driver.effortPalette {
+              HarnessEffortPopoverCard(model: palette, maxHeight: maxHeight)
+            } else if let palette = driver.approvalPalette {
               HarnessApprovalPolicyPopoverCard(model: palette, maxHeight: maxHeight)
             } else if let palette = driver.modelPalette {
               HarnessModelPopoverCard(model: palette, maxHeight: maxHeight)

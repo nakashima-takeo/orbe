@@ -53,7 +53,7 @@ extension HarnessConversationStoreTests {
         "移行後も孫セッションを保存できる")
     }
     let raw = try rawDatabase()
-    XCTAssertEqual(try raw.select("PRAGMA user_version;", []) { $0.int64(at: 0) }, [9])
+    XCTAssertEqual(try raw.select("PRAGMA user_version;", []) { $0.int64(at: 0) }, [10])
     XCTAssertEqual(
       Set(try raw.select("PRAGMA foreign_key_list(sessions);", []) { $0.text(at: 2) ?? "" }),
       ["conversations", "sessions"])

@@ -31,24 +31,52 @@ final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unc
     }
   }
 
+  func fetchCLIEffort(
+    _ query: HarnessCLIEffortQuery,
+    customAdapterCommand: String?,
+    canLaunch: @MainActor @Sendable () -> Bool
+  ) async -> String? {
+    guard let params = query.params,
+      case .success(let command) = await resolveCommand(
+        for: query.kind, customAdapterCommand: customAdapterCommand),
+      await canLaunch(), !Task.isCancelled
+    else { return nil }
+    let result = await HarnessACPProbeExchange.run(
+      command: command, cwd: query.cwd, label: "dev.orbe.harness.effort.\(query.kind.rawValue)",
+      timeout: timeout, stoppers: stoppers
+    ) { exchange -> String? in
+      guard case .accepted = await exchange.initialize(),
+        case .result(let response) = await exchange.request(
+          method: HarnessCLIEffortQuery.method, params: params)
+      else { return nil }
+      return query.value(in: response)
+    }
+    return try? result.get()
+  }
+
   func signalImmediateStopAll() {
     stoppers.stopAll()
+  }
+
+  private func resolveCommand(
+    for kind: HarnessAgentKind, customAdapterCommand: String?
+  ) async -> Result<HarnessAdapterCommand, Error> {
+    let resolver = adapterResolver
+    let pathProvider = self.pathProvider
+    return await Task.detached {
+      Result {
+        try resolver.resolveCommand(
+          for: kind, customCommand: customAdapterCommand, path: pathProvider())
+      }
+    }.value
   }
 
   private func probeSessionOptions(
     kind: HarnessAgentKind,
     customAdapterCommand: String?
   ) async -> HarnessModelProbeOutcome {
-    let resolver = adapterResolver
-    let pathProvider = self.pathProvider
-    let resolved = await Task.detached { () -> Result<HarnessAdapterCommand, Error> in
-      Result {
-        try resolver.resolveCommand(
-          for: kind, customCommand: customAdapterCommand, path: pathProvider())
-      }
-    }.value
     let command: HarnessAdapterCommand
-    switch resolved {
+    switch await resolveCommand(for: kind, customAdapterCommand: customAdapterCommand) {
     case .success(let value):
       command = value
     case .failure(let error):
@@ -75,7 +103,7 @@ final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unc
     _ exchange: HarnessACPProbeExchange,
     cwd: String
   ) async -> HarnessModelProbeOutcome {
-    switch await exchange.initialize() {
+    switch await exchange.initialize(requestsModelEfforts: true) {
     case .failed:
       return .failed(HarnessMessages.modelProbeInvalidResponse)
     case .unsupportedVersion:
@@ -88,14 +116,15 @@ final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unc
     switch await exchange.request(method: "session/options", params: ["cwd": .string(cwd)])
     {
     case .result(let value):
-      let options = HarnessACPDecode.configOptions(value["configOptions"]?.arrayValue ?? [])
+      let rawOptions = value["configOptions"]?.arrayValue ?? []
+      let options = HarnessACPDecode.configOptions(rawOptions)
       guard let model = options.first(where: { $0.category == "model" }),
         !model.options.isEmpty
       else { return .failed(HarnessMessages.modelProbeInvalidResponse) }
       return .fetched(
         choice: HarnessModelChoice(
           configId: model.id, currentValue: model.currentValue, options: model.options),
-        origin: .acp)
+        origin: .acp, efforts: HarnessACPDecode.modelEfforts(rawOptions))
     case .error(let code):
       return HarnessACPProbeExchange.unavailableErrorCodes.contains(code)
         ? .unavailable(HarnessMessages.modelProbeUnsupported)
@@ -122,12 +151,11 @@ final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unc
   static func classifyAgyModels(_ outcome: BackgroundProcess.Outcome) -> HarnessModelProbeOutcome {
     switch outcome.ending {
     case .exited(0):
-      guard let options = HarnessAgyModelsParse.parse(outcome.stdout.data), !options.isEmpty else {
-        return .failed(HarnessMessages.modelProbeInvalidResponse)
-      }
+      guard let parsed = HarnessAgyModelsParse.parse(outcome.stdout.data), !parsed.options.isEmpty
+      else { return .failed(HarnessMessages.modelProbeInvalidResponse) }
       return .fetched(
-        choice: HarnessModelChoice(configId: "model", currentValue: "", options: options),
-        origin: .cliModels)
+        choice: HarnessModelChoice(configId: "model", currentValue: "", options: parsed.options),
+        origin: .cliModels, efforts: parsed.efforts)
     case .exited:
       return .failed(HarnessMessages.modelProbeExited)
     case .launchFailed(let code):
@@ -142,28 +170,54 @@ final class HarnessStandaloneModelProbeProvider: HarnessModelProbeProvider, @unc
   }
 }
 
+extension HarnessAdapterStatus {
+  var answersModelProbe: Bool {
+    switch kind {
+    case .claude, .codex: isAvailable
+    case .agy: if case .shellPATH? = activeSource { true } else { false }
+    }
+  }
+}
+
 enum HarnessAgyModelsParse {
+  struct Listing: Equatable {
+    let options: [HarnessACPSelectOption]
+    let efforts: [String: HarnessEffortCandidates]
+  }
+
   private static let effortSuffixes = ["none", "low", "medium", "high", "xhigh", "max"]
 
-  static func parse(_ data: Data) -> [HarnessACPSelectOption]? {
+  static func parse(_ data: Data) -> Listing? {
     guard let text = String(data: data, encoding: .utf8) else { return nil }
-    var seen: Set<String> = []
-    var result: [HarnessACPSelectOption] = []
+    var options: [HarnessACPSelectOption] = []
+    var suffixes: [String: Set<String>] = [:]
     for rawLine in text.split(omittingEmptySubsequences: true, whereSeparator: \.isNewline) {
       guard let tab = rawLine.firstIndex(of: "\t") else { continue }
       let rawId = rawLine[..<tab].trimmingCharacters(in: .whitespaces)
       let rawName = rawLine[rawLine.index(after: tab)...].trimmingCharacters(in: .whitespaces)
       guard !rawId.isEmpty else { continue }
-      let (id, name) = normalize(id: rawId, name: rawName)
-      guard HarnessIdentifier.isValidModelName(id), seen.insert(id).inserted else {
-        continue
+      let (option, effort) = normalize(id: rawId, name: rawName)
+      guard HarnessIdentifier.isValidModelName(option.value) else { continue }
+      if suffixes[option.value] == nil {
+        suffixes[option.value] = []
+        options.append(option)
       }
-      result.append(HarnessACPSelectOption(value: id, name: name.isEmpty ? id : name))
+      if let effort { suffixes[option.value]?.insert(effort) }
     }
-    return result
+    return Listing(
+      options: options,
+      efforts: suffixes.mapValues { found in
+        HarnessEffortCandidates(
+          options: effortSuffixes.filter(found.contains).map {
+            HarnessEffortOption(value: $0, detail: nil)
+          },
+          recommended: nil)
+      })
   }
 
-  private static func normalize(id: String, name: String) -> (String, String) {
+  private static func normalize(
+    id: String, name: String
+  ) -> (option: HarnessACPSelectOption, effort: String?) {
     let lowered = id.lowercased()
     for effort in effortSuffixes {
       let suffix = "-\(effort)"
@@ -173,8 +227,12 @@ enum HarnessAgyModelsParse {
       let nameSuffix = " (\(effort))"
       let trimmedName =
         name.lowercased().hasSuffix(nameSuffix) ? String(name.dropLast(nameSuffix.count)) : name
-      return (base, trimmedName)
+      return (makeOption(base, name: trimmedName), effort)
     }
-    return (id, name)
+    return (makeOption(id, name: name), nil)
+  }
+
+  private static func makeOption(_ value: String, name: String) -> HarnessACPSelectOption {
+    HarnessACPSelectOption(value: value, name: name.isEmpty ? value : name)
   }
 }

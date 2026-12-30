@@ -146,58 +146,31 @@ struct StatusRowView: View {
   private var tabStrip: some View {
     GeometryReader { geo in
       let strip = model.strip
-      let plusSegment = strip.segmentIndex(of: model.selection)
-      let worktreeWidth = worktreeButtonWidth()
-      let available = geo.size.width
-      let widths = tabWidths(
-        strip, available: available,
-        accessories: StatusTabLayout.Accessories(
-          plusSegment: plusSegment, trailingWidth: worktreeWidth))
+      let row = StatusTabLayout.Row(
+        segments: strip.ranges, jobStart: strip.jobStart,
+        plusSegment: strip.plusSegment(for: model.selection), worktreeWidth: worktreeButtonWidth(),
+        available: geo.size.width)
+      let widths = tabWidths(strip, in: row)
+      let geometry = StatusTabLayout.geometry(widths: widths, in: row)
       ScrollViewReader { proxy in
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: Chrome.tabGap) {
-            ForEach(strip.segments.indices, id: \.self) { s in
-              let segment = strip.segments[s]
-              let grabbed = drag.flatMap { $0.source == .segment(s) ? $0 : nil }
-              DSTabSegment(
-                kind: segment.isGroup
-                  ? .group(colorIndex: segment.colorIndex) : .single
-              ) {
-                if segment.isGroup {
-                  DSSegmentBar(colorIndex: segment.colorIndex)
-                    .gesture(
-                      dragGesture(
-                        .segment(s), widths: widths, segments: strip.ranges,
-                        plusSegment: plusSegment))
-                }
-                ForEach(segment.cells) { cell in
-                  tabCell(cell, divided: segment.isGroup, width: widths[cell.index])
-                    .gesture(
-                      dragGesture(
-                        segment.isGroup ? .tab(cell.index) : .segment(s), widths: widths,
-                        segments: strip.ranges, plusSegment: plusSegment),
-                      including: model.editingIndex == cell.index ? .subviews : .all)
-                }
-                if s == plusSegment {
-                  DSSegmentPlus(open: tabAddMenuOpen, action: model.onOpenTabAddMenu)
-                    .anchorPreference(key: TabAddMenuAnchor.self, value: .bounds) {
-                      TabAddMenuAnchor(plus: $0)
-                    }
-                }
-              }
-              .offset(x: grabbed?.translation ?? 0)
-              .zIndex(grabbed == nil ? 0 : 1)
-              .opacity(grabbed == nil ? 1 : 0.85)
+            ForEach(0..<row.jobStart, id: \.self) { s in
+              tabSegment(s, of: strip, geometry: geometry, hasPlus: s == row.plusSegment)
             }
-            StatusWorktreeButton(width: worktreeWidth, action: model.onOpenWorktreePalette)
+            StatusWorktreeButton(width: row.worktreeWidth, action: model.onOpenWorktreePalette)
+              .frame(minWidth: row.worktreeWidth, maxWidth: .infinity, alignment: .leading)
+            ForEach(row.jobStart..<strip.segments.count, id: \.self) { s in
+              tabSegment(s, of: strip, geometry: geometry, hasPlus: false)
+            }
           }
-          .frame(minWidth: available, alignment: .leading)
+          .frame(width: geometry.width, alignment: .leading)
           .frame(height: Chrome.tabHeight)
           .overlay(alignment: .leading) {
             if let drag {
               Rectangle()
                 .fill(Color.theme.accentBright)
-                .frame(width: 2, height: Chrome.tabHeight)
+                .frame(width: Self.caretWidth, height: Chrome.tabHeight)
                 .offset(x: Self.insertionCaretX(drag))
                 .allowsHitTesting(false)
             }
@@ -218,11 +191,41 @@ struct StatusRowView: View {
           dragState.discard()
           if case .tab(let i) = model.selection { proxy.scrollTo(i, anchor: .center) }
         }
-        .onChange(of: plusSegment) { _, _ in dragState.discard() }
+        .onChange(of: row.plusSegment) { _, _ in dragState.discard() }
         .onChange(of: strip.tabIds) { _, ids in growArrival(in: ids) }
       }
     }
     .frame(maxWidth: .infinity, maxHeight: Chrome.tabHeight)
+  }
+
+  private func tabSegment(
+    _ s: Int, of strip: TabStrip, geometry: StatusTabLayout.Geometry, hasPlus: Bool
+  ) -> some View {
+    let segment = strip.segments[s]
+    let grabbed = drag.flatMap { $0.source == .segment(s) ? $0 : nil }
+    return DSTabSegment(
+      kind: segment.isGroup ? .group(colorIndex: segment.colorIndex) : .single
+    ) {
+      if segment.isGroup {
+        DSSegmentBar(colorIndex: segment.colorIndex)
+          .gesture(dragGesture(.segment(s), geometry: geometry))
+      }
+      ForEach(segment.cells) { cell in
+        tabCell(cell, in: segment, width: geometry.cells[cell.index].width)
+          .gesture(
+            dragGesture(segment.isGroup ? .tab(cell.index) : .segment(s), geometry: geometry),
+            including: model.editingIndex == cell.index ? .subviews : .all)
+      }
+      if hasPlus {
+        DSSegmentPlus(open: tabAddMenuOpen, action: model.onOpenTabAddMenu)
+          .anchorPreference(key: TabAddMenuAnchor.self, value: .bounds) {
+            TabAddMenuAnchor(plus: $0)
+          }
+      }
+    }
+    .offset(x: grabbed?.translation ?? 0)
+    .zIndex(grabbed == nil ? 0 : 1)
+    .opacity(grabbed == nil ? 1 : 0.85)
   }
 
   private func growArrival(in ids: [Int?]) {
@@ -237,7 +240,9 @@ struct StatusRowView: View {
     }
   }
 
-  private func tabCell(_ cell: TabStrip.Cell, divided: Bool, width: CGFloat) -> some View {
+  private func tabCell(_ cell: TabStrip.Cell, in segment: TabStrip.Segment, width: CGFloat)
+    -> some View
+  {
     let i = cell.index
     let tabId = cell.tabId
     let isEditing = model.editingIndex == i
@@ -246,9 +251,10 @@ struct StatusRowView: View {
     return DSTab(
       title: displayTitle(cell), active: model.selection == .tab(i), stateGlyph: cell.glyph,
       stateSymbol: cell.glyph.flatMap { iconResolver.symbol(for: $0) },
+      trailingMark: segment.isJob ? .job : nil,
       action: { model.onSelect(i) },
       onMiddleClick: { model.onCloseTab(i) },
-      divided: divided,
+      divided: segment.isGroup,
       receded: !windowIsMain,
       editing: isEditing,
       editingText: $model.editingText,
@@ -321,7 +327,7 @@ private struct WindowDragArea: NSViewRepresentable {
     }
 
     private func handleDoubleClick() {
-      switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+      switch AppPreferences.current.string(forKey: "AppleActionOnDoubleClick") {
       case "Minimize": window?.miniaturize(nil)
       case "None": break
       default: window?.zoom(nil)

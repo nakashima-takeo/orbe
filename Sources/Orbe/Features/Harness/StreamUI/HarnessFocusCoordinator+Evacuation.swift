@@ -62,17 +62,32 @@ extension HarnessFocusCoordinator {
       let view = responder as? NSView,
       view.window === hostView.window
     else { return nil }
+    if streamFocusScope(of: view, in: hostView) != nil { return .stream }
+    let geometryView = focusGeometryView(for: view, in: hostView)
     for region in ContentRegion.allCases {
-      if let anchor = anchorView(for: region), view.isDescendant(of: anchor) {
+      if let anchor = anchorView(for: region), geometryView.isDescendant(of: anchor) {
         return region
       }
     }
-    let clipped = view.bounds.intersection(view.visibleRect)
-    let sampleBounds = (!clipped.isNull && !clipped.isEmpty) ? clipped : view.bounds
-    let responderRect = view.convert(sampleBounds, to: hostView)
-    guard !responderRect.isEmpty else { return nil }
+    if let scroll = outermostEnclosingScrollView(for: geometryView, in: hostView) {
+      let frame = scroll.convert(scroll.bounds, to: hostView)
+      if let region = region(
+        overlapping: frame, in: hostView, minimumArea: frame.width * frame.height * 0.5)
+      {
+        return region
+      }
+    }
+    let clipped = geometryView.bounds.intersection(geometryView.visibleRect)
+    let sampleBounds = clipped.isEmpty ? geometryView.bounds : clipped
+    return region(overlapping: geometryView.convert(sampleBounds, to: hostView), in: hostView)
+  }
+
+  private func region(
+    overlapping rect: NSRect, in hostView: HarnessTabHostView, minimumArea: CGFloat = 0
+  ) -> ContentRegion? {
+    guard !rect.isEmpty else { return nil }
     var bestRegion: ContentRegion?
-    var bestArea: CGFloat = 0
+    var bestArea = minimumArea
     for region in ContentRegion.allCases {
       guard let anchor = anchorView(for: region),
         anchor.window === hostView.window,
@@ -80,7 +95,7 @@ extension HarnessFocusCoordinator {
       else { continue }
       let anchorRect = anchor.convert(anchor.bounds, to: hostView)
       guard !anchorRect.isEmpty else { continue }
-      let intersection = anchorRect.intersection(responderRect)
+      let intersection = anchorRect.intersection(rect)
       guard !intersection.isNull, !intersection.isEmpty else { continue }
       let area = intersection.width * intersection.height
       if area > bestArea {
@@ -169,15 +184,15 @@ extension HarnessFocusCoordinator {
   }
 
   func evacuateOtherInStream(
+    removing removal: HarnessStreamFocusRemoval,
     in hostView: HarnessTabHostView?,
     canCompose: Bool,
     hasDockPrompt: Bool,
     showsComposerInput: Bool
   ) {
     guard let hostView, hostView.ownsKeyRouting, let window = hostView.window else { return }
-    guard shouldEvacuateOtherResponder(window.firstResponder, in: hostView, for: .stream) else {
-      return
-    }
+    guard shouldEvacuateStreamResponder(window.firstResponder, removing: removal, in: hostView)
+    else { return }
     let target = composeFocusTargetOrHost(
       in: hostView, canCompose: canCompose, hasDockPrompt: hasDockPrompt,
       showsComposerInput: showsComposerInput)
@@ -224,6 +239,20 @@ extension HarnessFocusCoordinator {
       classifyResponder(window.firstResponder, in: hostView) != .search
     else { return }
     evacuateResponder(to: hostView, fallback: hostView, in: window)
+  }
+
+  private func shouldEvacuateStreamResponder(
+    _ responder: NSResponder?,
+    removing removal: HarnessStreamFocusRemoval,
+    in hostView: HarnessTabHostView
+  ) -> Bool {
+    guard !removal.isEmpty, classifyResponder(responder, in: hostView) == .other else {
+      return false
+    }
+    if let scope = streamFocusScope(of: responder, in: hostView) {
+      return removal.removes(scope)
+    }
+    return shouldEvacuateOtherResponder(responder, in: hostView, for: .stream)
   }
 
   private func shouldEvacuateOtherResponder(

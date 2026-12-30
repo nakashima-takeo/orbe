@@ -130,8 +130,7 @@ extension JobRunner {
         opening, as: running.id,
         recorder: try recorder(
           running,
-          environment: JobCommand.conversationEnvironment(
-            artifacts: request.artifacts, workspace: request.workspace)))
+          environment: JobCommand.conversationEnvironment(artifacts: request.artifacts)))
       guard running.end == nil else { return }
       running.entriesBeforePrompt = hub.rootSession.transcript.committed.count
       running.hub = hub

@@ -124,6 +124,7 @@ extension MetalSurfaceStack {
   }
 
   private func sectionsDidChange() {
+    pruneStaleRevealedAnchors()
     dropTextSelectionIfRemoved()
     sectionsRevision += 1
     invalidate()

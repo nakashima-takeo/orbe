@@ -36,8 +36,7 @@ private struct HarnessSelectableTextRepresentable: NSViewRepresentable {
   private func apply(to view: HarnessSelectableTextView, context: Context) {
     view.applyMenuContext(from: context.environment)
     view.applyContentIfNeeded(config)
-    view.applySearchHighlight(searchHighlight)
-    view.searchFragment = context.environment.harnessSearchScope?.fragment
+    view.applyStreamContext(from: context.environment, searchHighlight: searchHighlight)
     view.setCaretVisible(isCaretVisible)
   }
 }

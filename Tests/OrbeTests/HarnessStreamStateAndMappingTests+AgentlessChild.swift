@@ -5,11 +5,11 @@ import XCTest
 
 extension HarnessStreamStateAndMappingTests {
   private func summary(
-    id: String, kind: HarnessAgentKind, agent: String?, model: String?
+    id: String, kind: HarnessAgentKind, agent: String?, model: String?, effort: String? = nil
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
       id: id, seq: Int(id.dropFirst()) ?? 0, kind: kind, parentId: "s1", agent: agent,
-      agentSource: agent == nil ? nil : .user, model: model, state: .idle)
+      agentSource: agent == nil ? nil : .user, model: model, effort: effort, state: .idle)
   }
 
   private func detailLines(_ log: HarnessStreamLogItem) -> [HarnessDisplayText] {
@@ -81,6 +81,28 @@ extension HarnessStreamStateAndMappingTests {
           return false
         })
     }
+  }
+
+  func testDelegationDetailShowsEffortOnlyForTheModelTheChildStillUses() {
+    let context = makeMapperContext(
+      sessions: [summary(id: "s2", kind: .codex, agent: nil, model: "gpt-5.4", effort: "high")])
+    func started(_ kind: HarnessAgentKind, _ model: String) -> HarnessEntry {
+      .agentStarted(
+        .init(
+          child: "s2", childKind: kind, agent: nil, agentSource: nil, skill: nil, group: nil,
+          model: model, assigned: true))
+    }
+    let entries = [
+      started(.codex, "gpt-5.4"), started(.codex, "gpt-5.2"), started(.claude, "gpt-5.4"),
+    ]
+
+    let logs = HarnessStreamEntryMapper.mapCommitted(entries, context: context).items.flattenedLogs
+
+    XCTAssertEqual(
+      logs.map { detailLines($0).last },
+      ["gpt-5.4 (codex) · high", "gpt-5.2 (codex)", "gpt-5.4 (claude)"].map {
+        .formatString(.harnessLogDetailModel, $0)
+      })
   }
 
   func testDelegationExpandedModelPairAndAgentlessReportQuestionDelegatedAgents() throws {

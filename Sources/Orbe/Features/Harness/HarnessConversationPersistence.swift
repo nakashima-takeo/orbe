@@ -2,7 +2,7 @@ import Foundation
 @preconcurrency import OrbeSessionLog
 
 enum HarnessConversationPersistence {
-  static let version: Int32 = 9
+  static let version: Int32 = 10
   static let migrations: [StateDatabase.Migration] = [
     StateDatabase.Migration(from: 1) { db in
       try db.exec(
@@ -153,7 +153,23 @@ enum HarnessConversationPersistence {
         );
         """)
     },
-    migrationV9,
+    StateDatabase.Migration(from: 8) { db in
+      try db.exec(
+        """
+        ALTER TABLE sessions
+          ADD COLUMN effort TEXT CHECK (effort IS NULL OR length(effort) > 0);
+        CREATE TABLE effort_candidates (
+          kind TEXT NOT NULL CHECK (kind IN ('claude', 'codex', 'agy')),
+          model TEXT NOT NULL CHECK (length(model) > 0),
+          options_json TEXT NOT NULL,
+          recommended TEXT,
+          is_fetched INTEGER NOT NULL CHECK (is_fetched IN (0, 1)),
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (kind, model)
+        );
+        """)
+    },
+    migrationV10,
   ]
 
   struct Retention: Equatable, Sendable {
@@ -275,6 +291,7 @@ struct HarnessSavedSession: Equatable, Sendable {
   let agent: String?
   let agentSource: HarnessExtensionSource?
   let model: String?
+  let effort: String?
   let agentSessionId: String
   let autoFallbackDisabled: Bool
   let entries: [HarnessEntry]
@@ -287,6 +304,7 @@ struct HarnessSavedSession: Equatable, Sendable {
     agent: String?,
     agentSource: HarnessExtensionSource?,
     model: String?,
+    effort: String? = nil,
     agentSessionId: String,
     autoFallbackDisabled: Bool = false,
     entries: [HarnessEntry]
@@ -298,9 +316,15 @@ struct HarnessSavedSession: Equatable, Sendable {
     self.agent = agent
     self.agentSource = agentSource
     self.model = model
+    self.effort = effort
     self.agentSessionId = agentSessionId
     self.autoFallbackDisabled = autoFallbackDisabled
     self.entries = entries
+  }
+
+  var effortChoice: HarnessEffortChoice? {
+    guard let model, let effort else { return nil }
+    return HarnessEffortChoice(kind: kind, model: model, effort: effort)
   }
 }
 
@@ -355,33 +379,4 @@ struct HarnessInputHistoryItem: Equatable, Sendable {
   let cwd: String
   let text: String
   let createdAt: Date
-}
-
-enum HarnessStoreError: Error, LocalizedError, Equatable {
-  case databaseUnavailable(String)
-  case invalidConversationId(String)
-  case conversationNotFound(String)
-  case corruptConversation(String)
-  case invalidWorkspaceRootPath
-  case invalidSyncBatch(String)
-  case operationFailed(String)
-
-  var errorDescription: String? {
-    switch self {
-    case .databaseUnavailable(let reason):
-      "会話データベースを利用できません: \(reason)"
-    case .invalidConversationId(let id):
-      "会話 ID が不正です: \(id)"
-    case .conversationNotFound(let id):
-      "会話が見つかりません: \(id)"
-    case .corruptConversation(let id):
-      "会話データが破損しているため読み込めません: \(id)"
-    case .invalidWorkspaceRootPath:
-      "workspace のルートパスが空です。"
-    case .invalidSyncBatch(let detail):
-      "同期バッチの構造が不正です: \(detail)"
-    case .operationFailed(let detail):
-      "会話データベースの操作に失敗しました: \(detail)"
-    }
-  }
 }

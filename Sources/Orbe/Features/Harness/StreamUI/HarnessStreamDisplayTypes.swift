@@ -70,6 +70,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
   let agent: String?
   let agentSource: HarnessExtensionSource?
   let model: String?
+  let effort: String?
   let state: HarnessSessionState
   let recoveryWait: HarnessRecoveryWaitSnapshot?
 
@@ -83,6 +84,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
     agent: String?,
     agentSource: HarnessExtensionSource?,
     model: String?,
+    effort: String? = nil,
     state: HarnessSessionState,
     recoveryWait: HarnessRecoveryWaitSnapshot? = nil
   ) {
@@ -93,6 +95,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
     self.agent = HarnessTextSanitizer.sanitizeOptionalTitle(agent)
     self.agentSource = agentSource
     self.model = HarnessTextSanitizer.sanitizeOptionalTitle(model)
+    self.effort = effort
     self.state = state
     self.recoveryWait = recoveryWait
   }
@@ -106,6 +109,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
       agent: snapshot.agent,
       agentSource: snapshot.agentSource,
       model: snapshot.model,
+      effort: snapshot.effort,
       state: snapshot.state,
       recoveryWait: snapshot.recoveryWait
     )
@@ -120,6 +124,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
       agent: saved.agent,
       agentSource: saved.agentSource,
       model: saved.model,
+      effort: saved.entries.lastUsedEffort(kind: saved.kind, model: saved.model),
       state: .idle
     )
   }
@@ -133,6 +138,7 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
       agent: frozen.agent,
       agentSource: frozen.agentSource,
       model: frozen.model,
+      effort: frozen.entries.lastUsedEffort(kind: frozen.kind, model: frozen.model),
       state: .idle
     )
   }
@@ -192,6 +198,7 @@ struct HarnessStreamLogItem: Identifiable, Equatable {
   enum BodyBlock: Equatable {
     case prose(String)
     case code(String)
+    case toolOutput(String)
     case diff(path: String, result: HarnessDiffResult, source: HarnessDiffSource?)
     case detailLine(HarnessDisplayText)
     case sessionLink(sessionId: String, label: HarnessDisplayText)
@@ -207,15 +214,17 @@ struct HarnessStreamLogItem: Identifiable, Equatable {
   let openSessionId: String?
   let fileReference: HarnessLocalPathReference?
   let isWarningEmphasis: Bool
-  let bodyBlocks: [BodyBlock]
+  let body: Body
 
+  var bodyBlocks: [BodyBlock] { body.blocks }
   var isExpandable: Bool { !bodyBlocks.isEmpty }
 
-  func withId(_ newId: String) -> HarnessStreamLogItem {
+  func identified(by newId: String, previous: Body?) -> HarnessStreamLogItem {
     HarnessStreamLogItem(
       id: newId, dot: dot, verb: verb, main: main, modelPair: modelPair, diffStats: diffStats,
       note: note, openSessionId: openSessionId, fileReference: fileReference,
-      isWarningEmphasis: isWarningEmphasis, bodyBlocks: bodyBlocks)
+      isWarningEmphasis: isWarningEmphasis,
+      body: previous?.updating(with: bodyBlocks) ?? body)
   }
 }
 

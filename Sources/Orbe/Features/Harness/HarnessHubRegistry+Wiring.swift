@@ -3,6 +3,12 @@ import Foundation
 extension HarnessHubRegistry {
   func wireRuntimeServices(hub: HarnessHub, workspaceId: UUID) {
     hub.hookRunner = hookRunner
+    hub.nextModelChoiceObservationSeq = { [weak self] in
+      self?.nextModelChoiceObservationSeq() ?? 0
+    }
+    hub.onQuotaModelHintsSourceChanged = { [weak self] in
+      self?.emitQuotaModelHintsChangeIfNeeded()
+    }
     hub.agyQuotaVerifier = { [weak self] model in
       await self?.agyQuotaVerifier?(model) ?? .inconclusive
     }
@@ -13,22 +19,31 @@ extension HarnessHubRegistry {
       }
       return try await provider(input, workspaceId, hub)
     }
-    hub.fallbackLaunchContextProvider = { [weak self] in
-      self?.fallbackLaunchContextProvider?(workspaceId)
+    hub.fallbackLaunchContextProvider = { [weak self, weak hub] in
+      self?.fallbackLaunchContextProvider?(workspaceId, hub)
     }
     hub.agentModelOptionsProvider = { [weak self, weak hub] kind, caller in
       guard let hub else { return [] }
       return HarnessModelCatalog.resolveAgentOptions(
         for: kind, caller: caller, hub: hub, hubRegistry: self)
     }
-    hub.agentModelOptionsProbe = { [weak self] kind in
+    hub.effortCandidatesProvider = { [weak self] kind, model in
+      self?.effortCandidatesProvider?(kind, model)
+    }
+    hub.agentModelOptionsProbe = { [weak self] kind, condition in
       guard let probe = self?.agentModelOptionsProbe else {
         return .failed(HarnessMessages.listModelsUnavailableError)
       }
-      return await probe(kind, workspaceId)
+      return await probe(kind, condition, workspaceId)
     }
     hub.onManualModelSelection = { [weak self] kind, model in
       self?.onManualModelSelection?(kind, model)
+    }
+    hub.effortPolicyProvider = { [weak self] in
+      self?.effortPolicyProvider?() ?? HarnessEffortPolicy()
+    }
+    hub.onEffortObserved = { [weak self] observation in
+      self?.onEffortObserved?(observation)
     }
     if let services = recoveryServicesProvider?(workspaceId) {
       hub.recoveryServices = services

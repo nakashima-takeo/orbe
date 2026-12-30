@@ -24,14 +24,27 @@ extension OrbeTestCase {
 }
 
 extension WorkspaceTab {
-  var terminal: SurfaceScrollView? { terminalBody?.terminal }
-  var surface: SurfaceView? { terminalBody?.surface }
+  var terminal: SurfaceScrollView? { terminalBody?.face }
+  var surface: SurfaceView? { terminalBody?.surfaceView }
+
+  func report(_ event: TerminalEvent) { terminalBody!.terminal.onEvent?(event) }
+
+  func screenText(
+    scrollback: Bool, file: StaticString = #filePath, line: UInt = #line
+  ) -> String {
+    var answer: String??
+    terminalBody!.terminal.readText(scrollback: scrollback) { answer = $0 }
+    pumpMain(until: { answer != nil }, "画面の文字の読み取りに答える", file: file, line: line)
+    return (answer ?? nil) ?? ""
+  }
 
   static func alone(cwd: String, editorSurfaces: EditorSurfaces = .shared) -> WorkspaceTab {
     let group = TabGroup(key: GitWorktreeRoot.root(of: cwd), editorSurfaces: editorSurfaces)
-    let tab = WorkspaceTab(cwd: cwd, group: group)
-    group.view.add(face: tab.tabFace)
-    group.view.show(face: tab.tabFace)
+    let tab = WorkspaceTab(
+      id: TestTabIds.next(), cwd: cwd, group: group, terminal: TabTerminalFake())
+    tab.terminalBody!.makeFace()
+    group.view.add(face: tab.tabFace!)
+    group.view.show(face: tab.tabFace!)
     return tab
   }
 
@@ -45,6 +58,7 @@ extension WorkspaceTab {
   ) -> WorkspaceTab {
     let group = TabGroup(key: GitWorktreeRoot.root(of: cwd), editorSurfaces: editorSurfaces)
     let tab = WorkspaceTab(
+      id: TestTabIds.next(),
       harnessConversationId: conversationId,
       cwd: cwd,
       group: group,
@@ -52,17 +66,19 @@ extension WorkspaceTab {
       explicitTitle: explicitTitle,
       conversationTitle: conversationTitle
     )
-    group.view.add(face: tab.tabFace)
-    group.view.show(face: tab.tabFace)
+    group.view.add(face: tab.tabFace!)
+    group.view.show(face: tab.tabFace!)
     return tab
   }
 
   static func alone(restoring state: TabState, resumeSpawn: @escaping ResumeSpawn) -> WorkspaceTab {
     WorkspaceTab(
+      id: state.id ?? TestTabIds.next(),
       restoringTerminalCwd: state.cwd,
       agent: state.agent,
       explicitTitle: state.explicitTitle,
       group: TabGroup(key: GitWorktreeRoot.root(of: state.cwd)),
+      terminal: TabTerminalFake(),
       resumeSpawn: resumeSpawn)
   }
 }

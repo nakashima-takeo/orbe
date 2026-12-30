@@ -49,9 +49,10 @@ extension WorkspacePersistenceTests {
 
   func testEveryCodingKeyRoundTrips() throws {
     let terminalTab = TabState.terminal(
-      cwd: "/w", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: "t")
+      cwd: "/w", agent: AgentSession(command: "claude", sessionId: "s-1"), openedByJob: true,
+      explicitTitle: "t", id: 1)
     let harnessTab = TabState.harness(
-      cwd: "/w", conversationId: UUID(), explicitTitle: "h")
+      cwd: "/w", conversationId: UUID(), explicitTitle: "h", id: 2)
     let terminalData = try JSONEncoder().encode(terminalTab)
     let harnessData = try JSONEncoder().encode(harnessTab)
     let terminalObject = try XCTUnwrap(
@@ -60,6 +61,7 @@ extension WorkspacePersistenceTests {
       JSONSerialization.jsonObject(with: harnessData) as? [String: Any])
     XCTAssertNil(terminalObject[TabState.CodingKeys.conversationId.rawValue])
     XCTAssertNil(harnessObject[TabState.CodingKeys.agent.rawValue])
+    XCTAssertNil(harnessObject[TabState.CodingKeys.openedByJob.rawValue])
     let encodedKeys = Set(terminalObject.keys).union(harnessObject.keys)
     XCTAssertEqual(encodedKeys, Set(TabState.CodingKeys.allCases.map(\.rawValue)))
     XCTAssertEqual(try JSONDecoder().decode(TabState.self, from: terminalData), terminalTab)

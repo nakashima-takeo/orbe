@@ -48,13 +48,20 @@ extension JobRunnerTests {
     try register("job", Self.location(), steps: [Self.shell("a", "true")])
     let id = try start("job")
     XCTAssertTrue(fixture.pumpUntilHung())
-    let path = try worktree(of: id).path
+    let created = try worktree(of: id)
+    let path = created.path
+    let branch = created.branch
     let repo = try XCTUnwrap(try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
     var leave: (() -> Void)?
     var isRemoved: Bool?
-    GitWorktreeQueue.enter(repo.commonDir, handle: .init()) {
+    var isBranchRemoved: Bool?
+    GitWorktreeQueue.enter(repo.worktreeQueueKey, handle: .init()) { _, done in
       isRemoved = !FileManager.default.fileExists(atPath: path)
-      leave = $0
+      isBranchRemoved =
+        !GitRunner.shared.runSync(
+          ["rev-parse", "--verify", "--quiet", "refs/heads/\(branch)"], cwd: fixture.root
+        ).isSuccess
+      leave = done
     }
     defer { leave?() }
     XCTAssertNil(leave, "前提: 作成の後ろに並んでいる")
@@ -63,6 +70,7 @@ extension JobRunnerTests {
 
     XCTAssertEqual(try ended(id).status, .cancelled)
     XCTAssertEqual(isRemoved, true)
+    XCTAssertEqual(isBranchRemoved, true)
     XCTAssertNil(try runner.store.worktree(of: id))
     assertOnlyMain(in: fixture.root)
   }
@@ -234,7 +242,9 @@ extension JobRunnerTests {
       git.addWorktree(path: path, base: "HEAD", newBranch: nil, mainWorktree: repo.root) {
         XCTAssertNil($0)
         git.removeWorktree(
-          path: path, unless: { (verdict: @escaping (Never?) -> Void) in verdict(nil) },
+          path: path,
+          unless: { (_: GitWorktreeQueue.Lease, verdict: @escaping (Never?) -> Void) in verdict(nil)
+          },
           completion: { if case .removed = $0 { removed += 1 } })
       }
     }
@@ -273,10 +283,10 @@ extension JobRunnerTests {
     let id = try start("job")
     pumpMain(until: { runner.runs[id]?.directory != nil }, timeout: 20)
     let path = try worktree(of: id).path
-    let common = try XCTUnwrap(try gitResult { GitRepo.open(cwd: repo.root, completion: $0) })
-      .commonDir
+    let queueKey = try XCTUnwrap(try gitResult { GitRepo.open(cwd: repo.root, completion: $0) })
+      .worktreeQueueKey
     var leave: (() -> Void)?
-    GitWorktreeQueue.enter(common, handle: .init()) { leave = $0 }
+    GitWorktreeQueue.enter(queueKey, handle: .init()) { _, done in leave = done }
     try gate.open()
     _ = try ended(id)
     XCTAssertTrue(holds(for: 0.5) { (try? worktree(of: id))?.state == .ready })

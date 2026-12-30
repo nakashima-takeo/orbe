@@ -3,7 +3,7 @@ import XCTest
 @testable import Orbe
 
 extension UpdateNotesTests {
-  private struct ExpectedRun {
+  struct ExpectedRun {
     let text: String
     let style: MarkdownInlineStyle
     let url: String?
@@ -157,6 +157,30 @@ extension UpdateNotesTests {
       ])
   }
 
+  func testNestedAutolinksPreserveOuterLinkOrPlainText() throws {
+    try assertRuns(
+      "[<https://a.example>](https://b.example)",
+      [ExpectedRun("https://a.example", url: "https://b.example")])
+    try assertRuns(
+      "[<https://a.example>](javascript:alert(1))",
+      [ExpectedRun("https://a.example")])
+    try assertRuns(
+      "[前 <https://a.example> 後](https://b.example)",
+      [ExpectedRun("前 https://a.example 後", url: "https://b.example")])
+    try assertRuns(
+      "[前 <https://a.example> 後](javascript:alert(1))",
+      [ExpectedRun("前 https://a.example 後")])
+    try assertRuns(
+      "[**<https://a.example>**](https://b.example)",
+      [ExpectedRun("https://a.example", style: .strong, url: "https://b.example")])
+    try assertRuns(
+      "[<mailto:a@example.org>](https://b.example)",
+      [ExpectedRun("mailto:a@example.org", url: "https://b.example")])
+    try assertRuns(
+      "[<mailto:a@example.org>](javascript:alert(1))",
+      [ExpectedRun("mailto:a@example.org")])
+  }
+
   func testBareURLsAcrossStrippedHTMLCommentsMatchDisplayText() throws {
     let full = "https://example.com.jp/releases"
     let base = "https://example.com"
@@ -292,7 +316,7 @@ extension UpdateNotesTests {
     return runs
   }
 
-  private func assertRuns(
+  func assertRuns(
     _ markdown: String,
     _ expected: [ExpectedRun],
     paragraphIndex: Int = 0,

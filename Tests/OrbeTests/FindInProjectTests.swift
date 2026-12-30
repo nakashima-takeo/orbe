@@ -7,8 +7,8 @@ import XCTest
 
 @MainActor
 final class FindInProjectTests: OrbeTestCase {
-  private func windowController() -> WindowController {
-    AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
+  private func windowController(sidebar: EditorSidebarRecord? = nil) -> WindowController {
+    AppStatePersistence.save(AppStateFile(preferredLanguage: "ja", editorSidebar: sidebar))
     return WindowController()
   }
 
@@ -16,24 +16,68 @@ final class FindInProjectTests: OrbeTestCase {
     pane.projectSearch.focusedArea == .field && pane.focusIsInSidebar
   }
 
-  func testFindInProjectOpensTheEditorWithTheSearchFieldFocused() throws {
+  func testFindInProjectFromTerminalSearchFocusesAnEmptyProjectSearchField() throws {
     let wc = windowController()
     let tab = try XCTUnwrap(wc.activeTab)
-    let pane = tab.group.view.editor
+    let terminal = try XCTUnwrap(tab.surface)
+    terminal.showSearch()
+    let bar = try XCTUnwrap(terminal.searchBar)
+    pumpMain(until: { (wc.window.firstResponder as? NSTextView)?.isDescendant(of: bar) == true })
+    insertText("terminal", into: wc.window)
+    XCTAssertEqual(bar.rootView.model.needle, "terminal")
 
-    wc.handleWindowCommand(.findInProject)
-    XCTAssertTrue(tab.group.view.isEditorOpen, "閉じていれば開く")
+    XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("F", [.command, .shift])))
+
+    let pane = tab.group.view.editor
+    XCTAssertTrue(wc.activeTab === tab)
+    XCTAssertTrue(tab.group.view.isEditorOpen)
     XCTAssertTrue(pane.showsSearchPanel)
+    XCTAssertEqual(pane.projectSearch.query.pattern, "")
     pumpMain(until: { searchFieldIsFocused(pane) }, "入力欄に焦点")
   }
 
-  func testFindInProjectWithoutTabsDoesNothing() throws {
+  func testFindInProjectWithoutTabsOpensAShellAtTheRootAndFocusesTheEmptySearchField() throws {
+    let root = try TempGitRepo().root
+    let workspace = WorkspaceState(name: "main", rootPath: root, activeTab: 0, tabs: [])
+    WorkspacePersistence.save(
+      WorkspacesFile(
+        version: WorkspacePersistence.version, activeWorkspace: 0, workspaces: [workspace]))
+    let wc = windowController(sidebar: EditorSidebarRecord(isOpen: false))
+    XCTAssertNil(wc.activeTab)
+    XCTAssertFalse(wc.editorSidebar.isOpen)
+
+    XCTAssertTrue(wc.window.performKeyEquivalent(with: .key("F", [.command, .shift])))
+
+    let tab = try XCTUnwrap(wc.activeTab)
+    XCTAssertEqual(wc.current.tabs.count, 1)
+    let launch = try XCTUnwrap(tab.terminalBody).launch
+    XCTAssertEqual(launch.cwd, root)
+    XCTAssertNil(launch.command)
+    XCTAssertTrue(tab.group.view.isEditorOpen)
+    XCTAssertFalse(tab.group.view.isFading)
+    let pane = tab.group.view.editor
+    XCTAssertEqual(tab.group.editor.screen, .files)
+    XCTAssertTrue(pane.showsSearchPanel)
+    XCTAssertEqual(pane.projectSearch.query.pattern, "")
+    XCTAssertEqual(pane.projectSearch.phase, .idle)
+    pumpMain(until: { searchFieldIsFocused(pane) }, "入力欄に焦点")
+    let field = try XCTUnwrap(wc.window.firstResponder as? NSTextView)
+    XCTAssertEqual(field.string, "")
+    XCTAssertTrue(
+      holds(for: 0.1) { searchFieldIsFocused(pane) && wc.window.firstResponder === field })
+  }
+
+  func testFindInProjectDoesNotOpenATabWhileAnOverlayIsPresented() throws {
     let wc = windowController()
     wc.closeTab(try XCTUnwrap(wc.activeTab), origin: .gesture)
-    XCTAssertNil(wc.activeTab, "前提: 0 タブ")
-
-    wc.handleWindowCommand(.findInProject)
     XCTAssertNil(wc.activeTab)
+    wc.showWorkspaceCreate(name: nil)
+    XCTAssertEqual(wc.presentedOverlay, .workspaceCreate)
+
+    _ = wc.window.performKeyEquivalent(with: .key("F", [.command, .shift]))
+
+    XCTAssertTrue(wc.current.tabs.isEmpty)
+    XCTAssertEqual(wc.presentedOverlay, .workspaceCreate)
   }
 
   private struct Hosted {
@@ -49,11 +93,28 @@ final class FindInProjectTests: OrbeTestCase {
     let wc = windowController()
     let tab = try XCTUnwrap(wc.activeTab)
     let document = try tab.group.editor.open(try caseFile("seed.txt", text), as: .pinned)
+    tab.group.editor.selectScreen(.files)
     wc.handleWindowCommand(.toggleEditorFace)
     wc.window.contentView?.layoutSubtreeIfNeeded()
     wc.window.makeFirstResponder(document.surface.placeView)
     tab.group.view.editor.projectSearch.restore(SearchQuery(pattern: "previous"))
     return Hosted(wc: wc, tab: tab, document: document)
+  }
+
+  func testShowProjectSearchCommitsMarkedTextBeforeFocusMoves() throws {
+    let hosted = try hostWithDocument("")
+    let document = hosted.document
+    XCTAssertTrue(hosted.window.firstResponder === document.surface.placeView)
+    let client = try XCTUnwrap(document.surface.placeView as? NSTextInputClient)
+    client.setMarkedText(
+      "あ", selectedRange: NSRange(location: 1, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    XCTAssertTrue(client.hasMarkedText())
+
+    hosted.tab.group.view.editor.showProjectSearch(seed: nil)
+
+    XCTAssertFalse(client.hasMarkedText())
+    XCTAssertEqual(bodyText(document), "あ")
   }
 
   func testTheSelectionInTheTextSeedsTheSearch() throws {

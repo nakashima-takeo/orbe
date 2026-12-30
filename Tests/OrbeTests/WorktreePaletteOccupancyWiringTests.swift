@@ -1,6 +1,8 @@
 import AppKit
 import Foundation
 import OrbeEditorCore
+import OrbeTerminalCore
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -24,14 +26,14 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
           ]),
       ])
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    return WindowController()
+    return WindowController(terminals: TabTerminalsFake())
   }
 
   @MainActor
   func testWorktreePaletteReceivesOccupancyOfEveryTabIncludingDormantWorkspaces() throws {
     let wc = try restore()
     let viewed = try XCTUnwrap(wc.current.tabs.first)
-    viewed.surface!.currentPwd = "/tmp/wt/a/reported"
+    viewed.report(.pwd("/tmp/wt/a/reported"))
     setReportedState(viewed, "working")
     XCTAssertFalse(try XCTUnwrap(wc.regularWorkspaces.last).activated, "前提: 背景 workspace は休眠")
     let edited = try openDocument("edited.txt", in: viewed)
@@ -59,6 +61,87 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     edit(saved)
     XCTAssertEqual(
       Set(provider.currentUsage().unsavedDocuments), [edited.url.path, saved.url.path])
+  }
+
+  private struct Listing {
+    let wc: WindowController
+    let terminals: TabTerminalsFake
+    let worktree: String
+
+    func finish() throws {
+      terminals.finishListing([
+        RunningTerminal(
+          id: TerminalID(1), title: nil, workingDirectory: worktree,
+          kept: try KeptTab(tabId: 1).encoded())
+      ])
+    }
+  }
+
+  /// 動いているシェルが、保存した作業フォルダーから、別の作業場へ移っている。
+  private func awaitListing(in repo: TempGitRepo) throws -> Listing {
+    let worktree = repo.root + "-wt"
+    XCTAssertTrue(repo.git(["worktree", "add", "-q", worktree, "-b", "feat/x"]).isSuccess)
+    let file = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: 0,
+      workspaces: [
+        WorkspaceState(
+          name: "main", rootPath: repo.root, activeTab: 0,
+          tabs: [.terminal(cwd: repo.root, id: 1)])
+      ])
+    try JSONEncoder().encode(file).write(to: workspacesFile())
+    let terminals = TabTerminalsFake()
+    terminals.isListing = true
+    return Listing(
+      wc: WindowController(window: OrbeWindowFake(), terminals: terminals), terminals: terminals,
+      worktree: worktree)
+  }
+
+  @MainActor
+  func testCleaningIsNotOfferedUntilTheRunningTerminalsAreListed() throws {
+    let repo = try TempGitRepo()
+    let listing = try awaitListing(in: repo)
+    let wc = listing.wc
+    wc.showWorktreePalette()
+    defer { wc.dismissPalette() }
+    let palette = try XCTUnwrap(wc.model.worktreePalette)
+    let provider = try XCTUnwrap(wc.model.worktreePaletteProvider)
+    pumpMain(until: { provider.facts.remoteFetchLanded }, timeout: 30, "前提: git の情報が揃う")
+    XCTAssertTrue(provider.probingPaths.isEmpty, "動いているシェルの場所が分からないうちに、分類のための調べを始める")
+    XCTAssertNil(palette.classification, "動いているシェルの場所が分からないうちに分類する")
+    XCTAssertTrue(palette.classificationPending)
+
+    try listing.finish()
+
+    XCTAssertFalse(provider.probingPaths.isEmpty, "対の確認: 一覧が届くと、同じ処理の中で調べを始める")
+    pumpMain(until: { palette.classification != nil }, timeout: 30, "一覧が届いても分類しない")
+    XCTAssertEqual(
+      palette.classification?.first { $0.branch == "feat/x" }?.group, .inUse,
+      "動いているシェルの作業場を消せる")
+  }
+
+  @MainActor
+  func testOnlyThePaletteReopenedBeforeTheListArrivesIsClassified() throws {
+    let repo = try TempGitRepo()
+    let listing = try awaitListing(in: repo)
+    let wc = listing.wc
+    wc.showWorktreePalette()
+    let closed = try XCTUnwrap(wc.model.worktreePalette)
+    weak let provider = wc.model.worktreePaletteProvider
+    pumpMain(
+      until: { provider?.facts.remoteFetchLanded == true }, timeout: 30, "前提: git の情報が揃う")
+    wc.dismissPalette()
+    pumpMain(until: { provider == nil }, timeout: 30, "閉じたパレットが一覧を待ち続ける")
+    wc.showWorktreePalette()
+    defer { wc.dismissPalette() }
+    let reopened = try XCTUnwrap(wc.model.worktreePalette)
+
+    try listing.finish()
+
+    pumpMain(until: { reopened.classification != nil }, timeout: 30, "開き直したパレットを分類しない")
+    XCTAssertEqual(
+      reopened.classification?.first { $0.branch == "feat/x" }?.group, .inUse,
+      "動いているシェルの作業場を消せる")
+    XCTAssertNil(closed.classification, "閉じたパレットに分類が届く")
   }
 
   @MainActor
@@ -92,7 +175,7 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
       ])
     try JSONEncoder().encode(file).write(to: workspacesFile())
 
-    let wc = WindowController(window: OrbeWindowFake())
+    let wc = WindowController(window: OrbeWindowFake(), terminals: TabTerminalsFake())
     defer { wc.finalizeHarnessForTermination() }
 
     let dormantCanonical = wc.current.tabs[1]

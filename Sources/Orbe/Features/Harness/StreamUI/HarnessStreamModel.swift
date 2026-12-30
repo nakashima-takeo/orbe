@@ -14,6 +14,7 @@ final class HarnessStreamModel {
   let stash: HarnessStash
   let usageStore: HarnessUsageStore?
   @ObservationIgnored var fallbackPolicy = HarnessFallbackPolicyReader()
+  @ObservationIgnored var efforts: HarnessDefaultEffortSource?
   let turnSpine = HarnessTurnSpineModel()
   let search = HarnessStreamSearchModel()
 
@@ -39,6 +40,7 @@ final class HarnessStreamModel {
   var hasRunningTurn = false
   var queuesHumanInput = false
   var isModelSwitching = false
+  var conversationEffort: HarnessEffortDisplay?
   var approvalPolicy: HarnessApprovalPolicy = .auto
   var isApprovalPolicySwitching = false
   var hasUnappliedStrictApprovalDowngrade = false
@@ -194,7 +196,7 @@ final class HarnessStreamModel {
     var state = sessionStates[sid] ?? HarnessSessionViewState()
     let current = state.expandedOverrides[logId] ?? expandAllLogs
     if current, sid == activeDisplayedSessionId {
-      evacuateOtherInStream()
+      evacuateOtherInStream(removing: .expanded(logId))
     }
     let expanding = !current
     state.expandedOverrides[logId] = expanding
@@ -213,7 +215,7 @@ final class HarnessStreamModel {
     guard screenMode.isStream else { return }
     boundBody?.hostView.clearHoveredLink()
     if expandAllLogs {
-      evacuateOtherInStream()
+      evacuateOtherInStream(removing: .allExpanded)
     }
     expandAllLogs.toggle()
     for sid in sessionStates.keys {
@@ -245,8 +247,9 @@ final class HarnessStreamModel {
 
   private func applyDisplayedSessionSwitch(to normalized: String?) {
     boundBody?.hostView.clearHoveredLink()
-    evacuateOtherInStream()
+    evacuateOtherInStream(removing: .entireStream)
     let previousId = activeDisplayedSessionId
+    scrollTracker(for: previousId).scrollLatch?.beginIntent(.streamReset)
     sessionStates[previousId]?.scrollRequest = nil
     clearLayoutSettleRequest(in: previousId)
     inspectedSessionId = normalized
@@ -261,8 +264,9 @@ final class HarnessStreamModel {
     search.sessionDidSwitch()
   }
 
-  func evacuateOtherInStream() {
+  func evacuateOtherInStream(removing removal: HarnessStreamFocusRemoval) {
     focusCoordinator.evacuateOtherInStream(
+      removing: removal,
       in: boundBody?.hostView,
       canCompose: canCompose,
       hasDockPrompt: hasDockPrompt,

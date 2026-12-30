@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -135,7 +136,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
     XCTAssertEqual(wc.current.tabs.count, 4)
     XCTAssertEqual(wc.current.selectedTabIndex, 2, "新しいタブを選ぶ")
     XCTAssertEqual(SessionStore.segments(of: wc.current.tabs), [0..<3, 3..<4], "同じ連の右端に入る")
-    let command = try XCTUnwrap(wc.current.tabs[2].surface!.initialCommand)
+    let command = try XCTUnwrap(wc.current.tabs[2].terminalBody!.launch.command)
     XCTAssertTrue(command.contains("codex --orbe-test"), "codex を起動する（実際: \(command)）")
   }
 
@@ -242,7 +243,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
     menu.move(-1)
     XCTAssertEqual(menu.rows[menu.selected], .resumeSession, "前提: 会話を再開を選択")
 
-    _ = wc.controlRestoreSessions(sessionIds: ["m-1"])
+    _ = wc.controlRestoreSessions(sessionIds: ["m-1"], openedByJob: false)
     wc.flushChrome()
     XCTAssertEqual(wc.presentedOverlay, .tabAddMenu, "外部復元ではメニューは閉じない")
     XCTAssertFalse(menu.isEnabled(.resumeSession), "最後の 1 件が戻ると無効になる")

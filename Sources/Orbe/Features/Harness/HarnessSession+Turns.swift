@@ -30,12 +30,12 @@ extension HarnessSession {
   }
 
   private func handleUpdate(_ update: HarnessACPSessionUpdate, token: UInt64) {
-    guard isActiveConnection(token: token), let host, !host.isClosing else { return }
+    guard isActiveConnection(token: token), connection != nil, process == .ready,
+      let host, !host.isClosing
+    else { return }
     if case .configOptionUpdate(let options) = update {
-      let choice = Self.resolveModelChoice(from: options)
-      latestModelChoice = choice
-      if let current = choice?.currentValue { currentModel = current }
-      host.onSessionConfigUpdated(self, modelChoice: choice)
+      guard configChange != .model else { return }
+      applyReportedConfig(options)
       return
     }
     if case .availableCommandsUpdate = update {
@@ -53,6 +53,39 @@ extension HarnessSession {
       update, kind: kind, excludedTools: currentTranscriptExcludedTools)
     emitEffect(effect)
     emitPostToolUseHooks(effect.completedTools, host: host)
+  }
+
+  func applyReportedConfig(_ options: [HarnessACPConfigOption]) {
+    guard let host else { return }
+    let reported = HarnessReportedConfig(options)
+    if desiredEffort != nil, let effort = reported.effort, let model = reported.model,
+      model != currentModel
+    {
+      setDesiredEffort(effort.value)
+    }
+    applyModelChoiceUpdate(HarnessACPConnection.resolveModelChoice(from: options), host: host)
+  }
+
+  private func applyModelChoiceUpdate(_ choice: HarnessModelChoice?, host: HarnessSessionHost) {
+    guard let choice else {
+      latestModelChoice = nil
+      host.onSessionConfigUpdated(self, modelChoice: nil)
+      return
+    }
+    let validCurrent =
+      HarnessIdentifier.isValidModelName(choice.currentValue) ? choice.currentValue : nil
+    guard validCurrent != nil || !choice.options.isEmpty else { return }
+    if let validCurrent { currentModel = validCurrent }
+    let merged: HarnessModelChoice
+    if let existing = latestModelChoice {
+      merged = existing.applying(validCurrent ?? existing.currentValue, response: choice)
+    } else {
+      merged = HarnessModelChoice(
+        configId: choice.configId, currentValue: validCurrent ?? currentModel ?? "",
+        options: choice.options)
+    }
+    latestModelChoice = merged
+    host.onSessionConfigUpdated(self, modelChoice: merged)
   }
 
   private func emitPostToolUseHooks(
@@ -190,7 +223,7 @@ extension HarnessSession {
 
   func syncApprovalPolicyBeforeTurnIfNeeded() async -> Bool {
     while !isRoot, let host, appliedApprovalRevision != host.approvalPolicyRevision {
-      guard !stopped, !host.isClosing, !host.isApprovalPolicySwitching, !isModelSwitching,
+      guard !stopped, !host.isClosing, !host.isApprovalPolicySwitching, configChange == nil,
         hasStartingInbox, process == .ready, let conn = connection, !conn.hasExited
       else { return false }
       let targetPolicy = host.approvalPolicy
@@ -216,7 +249,7 @@ extension HarnessSession {
         return false
       }
     }
-    guard let host, !stopped, !host.isClosing, !host.isApprovalPolicySwitching, !isModelSwitching,
+    guard let host, !stopped, !host.isClosing, !host.isApprovalPolicySwitching, configChange == nil,
       !isHandoffInProgress, hasStartingInbox, process == .ready, connection != nil
     else { return false }
     return true
@@ -314,16 +347,5 @@ extension HarnessSession {
     case .rejected(let detail):
       return "\(prefix)の適用が拒否されたため、「\(actual)」へフォールバックしました（\(detail)）。"
     }
-  }
-
-  private static func resolveModelChoice(
-    from options: [HarnessACPConfigOption]
-  ) -> HarnessModelChoice? {
-    guard let option = options.first(where: { $0.category == "model" }) else { return nil }
-    return HarnessModelChoice(
-      configId: option.id,
-      currentValue: option.currentValue,
-      options: option.options
-    )
   }
 }

@@ -10,6 +10,7 @@ extension HarnessEngineTests {
   @MainActor
   private final class ModelProbeControl {
     var requested: [HarnessAgentKind] = []
+    var conditions: [HarnessModelProbeCondition] = []
     var fetched: Set<HarnessAgentKind> = []
     var outcome: HarnessAgentModelProbeOutcome = .available
     var held: CheckedContinuation<Void, Never>?
@@ -20,11 +21,12 @@ extension HarnessEngineTests {
         guard self.fetched.contains(kind) else { return [] }
         return models.map { .init(value: $0, displayName: $0, displayValue: $0) }
       }
-      hub.agentModelOptionsProbe = { [unowned self] kind in
+      hub.agentModelOptionsProbe = { [unowned self] kind, condition in
         if self.holds {
           await withCheckedContinuation { self.held = $0 }
         }
         self.requested.append(kind)
+        self.conditions.append(condition)
         if self.outcome == .available { self.fetched.insert(kind) }
         return self.outcome
       }
@@ -130,7 +132,10 @@ extension HarnessEngineTests {
 
     hub.submitHuman(
       try Support.toolLine(
-        "Agent", ["cli": "claude", "model": "fake-large", "prompt": "!say substituted"]))
+        "Agent",
+        [
+          "cli": "claude", "model": "fake-large", "effort": "low", "prompt": "!say substituted",
+        ]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 1)
     pumpMain(
       until: { Support.messages(in: hub, sessionId: "s2").contains("substituted") },
@@ -143,7 +148,8 @@ extension HarnessEngineTests {
 
     let response = Support.messages(in: hub, sessionId: "s1")
     XCTAssertTrue(response.contains("codex/fake-small"), "実際の起動先を伝える: \(response)")
-    XCTAssertTrue(response.contains("claude/fake-large"), "使えなかった指定も伝える: \(response)")
+    XCTAssertTrue(
+      response.contains("claude/fake-large（effort: low）"), "使えなかった指定も伝える: \(response)")
   }
 
   func testExplicitModelOutsideOptionsIsRejectedWithCandidates() throws {
@@ -175,6 +181,7 @@ extension HarnessEngineTests {
       try Support.toolLine("Agent", ["cli": "codex", "model": "fake-large", "prompt": "!say x"]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 1)
     XCTAssertEqual(control.requested, [.codex])
+    XCTAssertEqual(control.conditions, [.modelsMissing])
     let rejection = try XCTUnwrap(agentRejections(hub).first)
     XCTAssertTrue(rejection.error.contains("取得できませんでした。"), rejection.error)
     XCTAssertNil(hub.sessionSnapshot(id: "s2"))

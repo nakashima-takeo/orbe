@@ -3,10 +3,11 @@ import OrbeJobCore
 
 extension JobDatabase {
   static let migrations = [
-    StateDatabase.Migration(from: 1) { db in
+    StateDatabase.Migration(from: 1) { _ in },
+    StateDatabase.Migration(from: 2) { db in
       try migrateDefinitions(db, table: "jobs", key: "number") { .integer($0.int64(at: 0)) }
       try migrateDefinitions(db, table: "runs", key: "id") { $0.text(at: 0).map(SQLiteValue.text) }
-    }
+    },
   ]
 
   private static func migrateDefinitions(

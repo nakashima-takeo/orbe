@@ -6,7 +6,7 @@ extension WindowController {
   @MainActor
   func openHarnessFile(_ request: HarnessFileOpenRequest, cwd: String, from tab: WorkspaceTab) {
     guard let path = HarnessLocalPathReference.absolutePath(request.path, cwd: cwd) else {
-      NSSound.beep()
+      SystemBeep.ring()
       return
     }
     let link = UntrustedLink(localPath: path)
@@ -23,11 +23,11 @@ extension WindowController {
         guard let self, let tab, store.workspaceIndex(of: tab) != nil else { return }
         switch confirmation.subject {
         case .target(let target): openHarnessTarget(target, position: request.position, in: tab)
-        case .unclassified(let url): NSWorkspace.shared.open(url)
+        case .unclassified(let url): ExternalOpener.open(url)
         }
       }
     case .missing:
-      NSSound.beep()
+      SystemBeep.ring()
     case .block(let reason):
       UntrustedLinkAlert.block(
         reason, display: link.displayString(for: decision), copy: link.copyString,
@@ -45,7 +45,7 @@ extension WindowController {
       do {
         document = try tab.group.openFile(url, countsAsOpened: true)
       } catch {
-        NSSound.beep()
+        SystemBeep.ring()
         return
       }
       let documentTarget = harnessDocumentTarget(at: position, in: document.text)
@@ -88,16 +88,17 @@ extension WindowController {
   }
 
   private func harnessHandlerName(for subject: HarnessFileConfirmation.Subject) -> String? {
-    let workspace = NSWorkspace.shared
     let app: URL?
     switch subject {
     case .target(.text): return "Orbe"
     case .target(.folder): return "Finder"
     case .target(.typed(_, let type)):
-      guard let handler = workspace.urlForApplication(toOpen: type) else { return "Finder" }
+      guard let handler = NSWorkspace.shared.urlForApplication(toOpen: type) else {
+        return "Finder"
+      }
       app = handler
     case .target(.url(let url)), .unclassified(let url):
-      app = workspace.urlForApplication(toOpen: url)
+      app = NSWorkspace.shared.urlForApplication(toOpen: url)
     }
     return app?.deletingPathExtension().lastPathComponent
   }

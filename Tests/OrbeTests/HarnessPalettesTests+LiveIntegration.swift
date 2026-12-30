@@ -48,7 +48,7 @@ extension HarnessPalettesTests {
       state: DesignSceneFixtures.harnessModelTargetState(
         modelSwitchBlocker: .turnActive, parentHandoffBlocker: .turnActive))
     let palette = stub.makePalette()
-    XCTAssertNil(palette.selectedId, "切替不可の間は選択を置かない")
+    XCTAssertNil(palette.selectedId, "切替不可の間は、effort を変えられない現在モデルに選択を置かない")
     XCTAssertEqual(
       palette.statusBand,
       .blocked(LocalizationStore(language: .ja).string(.harnessModelBlockerTurnActive)))
@@ -77,8 +77,8 @@ extension HarnessPalettesTests {
     let palette = stub.makePalette()
     var captions: Set<String> = []
     for blocker in [
-      HarnessModelSwitchBlocker.closing, .switching, .approvalPolicySwitching, .notReady,
-      .turnActive,
+      HarnessModelSwitchBlocker.closing, .switching, .effortChanging, .approvalPolicySwitching,
+      .notReady, .turnActive,
     ] {
       stub.state = DesignSceneFixtures.harnessModelTargetState(
         modelSwitchBlocker: blocker, parentHandoffBlocker: .init(blocker))
@@ -95,7 +95,7 @@ extension HarnessPalettesTests {
         "切替を伴わないモデル候補の取得は見出しに残す")
       XCTAssertTrue(palette.content.sections.allSatisfy { $0.blockReason == nil })
     }
-    XCTAssertEqual(captions.count, 5, "排他ブロック 5 種が個別の理由文言を表示する")
+    XCTAssertEqual(captions.count, 6, "排他ブロックの種別ごとに異なる理由文言を表示する")
 
     for (blocker, key) in [
       (HarnessParentHandoffBlocker.pendingInquiries, L10nKey.harnessModelPopoverBlockedInquiries),

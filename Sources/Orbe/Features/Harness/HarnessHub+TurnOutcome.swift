@@ -9,6 +9,7 @@ extension HarnessHub {
       case .completed(let meta):
         shouldMarkUnread = handleTurnCompleted(session, meta: meta)
       case .cancelled(let cause):
+        releaseRecoveryWait(session)
         session.appendCommitted(.outcome(.cancelled(cause: cause)))
       case .failed(let failure):
         shouldMarkUnread = handleTurnFailed(session, failure: failure)

@@ -106,7 +106,7 @@ extension SurfaceBodyInteractAndScrollTests {
         ],
         sources: [old]))
 
-    let stack = MetalSurfaceStack(style: Self.style(), overview: .thumbs)
+    let stack = makeSurfaceStack()
     stack.viewStateDidChange(
       size: sectionSize, scale: 2, space: FrameMaterial.defaultSpace, visible: false)
     let headerH: CGFloat = 36

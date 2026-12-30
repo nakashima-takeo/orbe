@@ -22,6 +22,7 @@ extension HarnessWindowFocusAndRoutingTests {
     defer { streamOther.removeFromSuperview() }
     XCTAssertEqual(
       stream.focusCoordinator.otherResponderRegion(streamOther, in: body.hostView), .stream)
+    XCTAssertNil(stream.focusCoordinator.streamFocusScope(of: streamOther, in: body.hostView))
 
     try verifyInitialInquiryArrivalDoesNotStealStreamOther(env: env, streamOther: streamOther)
 
@@ -108,6 +109,8 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(body.hostView.ownsKeyRouting)
 
     window.makeFirstResponder(streamOther)
+    stream.evacuateOtherInStream(removing: .targets(itemIds: [], expandedIds: []))
+    XCTAssertTrue(window.firstResponder === streamOther, "除去対象が空のときは未帰属の選択を維持する")
     stream.toggleLogExpanded(logId)
     XCTAssertTrue(window.firstResponder === streamOther, "ログ展開時は退避しない")
     window.makeFirstResponder(dockOther)
@@ -117,7 +120,7 @@ extension HarnessWindowFocusAndRoutingTests {
     window.makeFirstResponder(streamOther)
     stream.toggleLogExpanded(logId)
     XCTAssertTrue(
-      window.firstResponder === dock, "ログ個別折りたたみでストリーム .other を確認カード本体へ退避する")
+      window.firstResponder === dock, "ログの個別折りたたみで未帰属のフォーカスを確認カード本体へ退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
 
     window.makeFirstResponder(streamOther)
@@ -130,7 +133,7 @@ extension HarnessWindowFocusAndRoutingTests {
     window.makeFirstResponder(streamOther)
     stream.toggleExpandAllLogs()
     XCTAssertTrue(
-      window.firstResponder === dock, "⌃O 全折りたたみでストリーム .other を確認カード本体へ退避する")
+      window.firstResponder === dock, "一括折りたたみで未帰属のフォーカスを確認カード本体へ退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
 
     try verifyPendingClearedEvacuatesOnlyStreamOther(
@@ -167,10 +170,12 @@ extension HarnessWindowFocusAndRoutingTests {
     let p2 = try Support.waitForPermission(in: hub, title: "hold-p2", sessionId: "s1")
     pumpMain(until: { !stream.pendingProjection.messageBlocks.isEmpty }, timeout: Support.timeout)
     window.makeFirstResponder(streamOther)
+    stream.rebuildDisplayedItems()
+    XCTAssertTrue(window.firstResponder === streamOther, "同じ表示列の再構築では未帰属のフォーカスを維持する")
     try hub.answer(inquiryId: p2.id, with: .permission(optionId: "allow"))
     pumpMain(until: { stream.pendingProjection.messageBlocks.isEmpty }, timeout: Support.timeout)
     XCTAssertTrue(
-      window.firstResponder === composer, "進行中回答の消滅でストリーム .other を入力欄へ退避する")
+      window.firstResponder === composer, "生成中の回答の消滅で未帰属のフォーカスを入力欄へ退避する")
     XCTAssertTrue(body.hostView.ownsKeyRouting)
   }
 

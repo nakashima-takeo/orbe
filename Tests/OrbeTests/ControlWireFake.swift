@@ -20,20 +20,12 @@ final class FakeControlTarget: ControlTarget {
     return .success(value)
   }
 
-  struct ReportedAgent {
-    let tabId: Int
-    let agent: String
-    let state: String
-    let sessionId: String?
-    let messageText: String?
-    let messageSource: String?
-    let reason: String?
-  }
   struct Spawn {
     let workspaceId: UUID?
     let cwd: String?
     let command: String?
     let selects: Bool
+    let openedByJob: Bool
   }
   struct AgentSpawn {
     let command: String?
@@ -41,6 +33,7 @@ final class FakeControlTarget: ControlTarget {
     let workspaceId: UUID?
     let cwd: String?
     let prompt: String?
+    let openedByJob: Bool
   }
   struct Prompt {
     let tabId: Int
@@ -55,6 +48,11 @@ final class FakeControlTarget: ControlTarget {
   struct CreatedWorkspace {
     let name: String
     let rootPath: String?
+    let openedByJob: Bool
+  }
+  struct RestoredSessions {
+    let sessionIds: [String]
+    let openedByJob: Bool
   }
   struct RenamedWorkspace {
     let workspaceId: UUID
@@ -64,7 +62,6 @@ final class FakeControlTarget: ControlTarget {
     let workspaceId: UUID
     let rootPath: String
   }
-  private(set) var reportedAgents: [ReportedAgent] = []
   private(set) var spawns: [Spawn] = []
   private(set) var agentSpawns: [AgentSpawn] = []
   private(set) var prompts: [Prompt] = []
@@ -87,7 +84,7 @@ final class FakeControlTarget: ControlTarget {
   }
   private(set) var openedDiffs: [OpenedDiff] = []
   private(set) var closedTabIds: [Int] = []
-  private(set) var restoredSessionIds: [[String]] = []
+  private(set) var restoredSessions: [RestoredSessions] = []
   var harnessCalls: [FakeHarnessCall] = []
 
   let tab = WorkspaceTab.alone(cwd: "/tmp")
@@ -119,29 +116,34 @@ final class FakeControlTarget: ControlTarget {
     return .success(agents)
   }
 
-  func controlSpawn(workspaceId: UUID?, cwd: String?, command: String?, selects: Bool)
-    -> Result<Int, ControlError>
-  {
-    spawns.append(Spawn(workspaceId: workspaceId, cwd: cwd, command: command, selects: selects))
+  func controlSpawn(
+    workspaceId: UUID?, cwd: String?, command: String?, selects: Bool, openedByJob: Bool
+  ) -> Result<Int, ControlError> {
+    spawns.append(
+      Spawn(
+        workspaceId: workspaceId, cwd: cwd, command: command, selects: selects,
+        openedByJob: openedByJob))
     if let failure = domainFailure { return .failure(failure) }
     return .success(spawnedTabId)
   }
 
-  func controlSpawnAgent(command: String?, workspaceId: UUID?, cwd: String?, prompt: String?)
-    -> Result<AgentLaunch, ControlError>
-  {
+  func controlSpawnAgent(
+    command: String?, workspaceId: UUID?, cwd: String?, prompt: String?, openedByJob: Bool
+  ) -> Result<AgentLaunch, ControlError> {
     agentSpawns.append(
       AgentSpawn(
-        command: command, sessionId: nil, workspaceId: workspaceId, cwd: cwd, prompt: prompt))
+        command: command, sessionId: nil, workspaceId: workspaceId, cwd: cwd, prompt: prompt,
+        openedByJob: openedByJob))
     return launch(tabId: 4344, command: command ?? "codex")
   }
 
-  func controlResumeAgent(command: String, sessionId: String, workspaceId: UUID?, cwd: String?)
-    -> Result<AgentLaunch, ControlError>
-  {
+  func controlResumeAgent(
+    command: String, sessionId: String, workspaceId: UUID?, cwd: String?, openedByJob: Bool
+  ) -> Result<AgentLaunch, ControlError> {
     agentSpawns.append(
       AgentSpawn(
-        command: command, sessionId: sessionId, workspaceId: workspaceId, cwd: cwd, prompt: nil))
+        command: command, sessionId: sessionId, workspaceId: workspaceId, cwd: cwd, prompt: nil,
+        openedByJob: openedByJob))
     return launch(tabId: 4347, command: command)
   }
 
@@ -170,14 +172,6 @@ final class FakeControlTarget: ControlTarget {
   func controlActivateWorkspace(workspaceId: UUID) -> (activeWorkspaceId: UUID, tabIds: [Int])? {
     activatedWorkspaceIds.append(workspaceId)
     return activateResult
-  }
-
-  func controlReportAgent(tab: WorkspaceTab, terminal: TerminalTabBody, report: AgentHookReport) {
-    reportedAgents.append(
-      ReportedAgent(
-        tabId: tab.id, agent: report.agent, state: report.state, sessionId: report.sessionId,
-        messageText: report.message?.text, messageSource: report.message?.source,
-        reason: report.reason))
   }
 
   func controlFocusTab(tabId: Int) -> Result<Any, ControlError> {
@@ -213,8 +207,11 @@ final class FakeControlTarget: ControlTarget {
     return outcome(["ok": true, "key": key, "value": value, "scope": scope])
   }
 
-  func controlCreateWorkspace(name: String, rootPath: String?) -> Result<Any, ControlError> {
-    createdWorkspaces.append(CreatedWorkspace(name: name, rootPath: rootPath))
+  func controlCreateWorkspace(name: String, rootPath: String?, openedByJob: Bool)
+    -> Result<Any, ControlError>
+  {
+    createdWorkspaces.append(
+      CreatedWorkspace(name: name, rootPath: rootPath, openedByJob: openedByJob))
     return outcome(
       ["workspaceId": Self.workspaceId.uuidString, "name": name, "rootPath": rootPath ?? "/tmp"])
   }
@@ -234,8 +231,9 @@ final class FakeControlTarget: ControlTarget {
     return outcome(["ok": true])
   }
 
-  func controlRestoreSessions(sessionIds: [String]) -> Result<Any, ControlError> {
-    restoredSessionIds.append(sessionIds)
+  func controlRestoreSessions(sessionIds: [String], openedByJob: Bool) -> Result<Any, ControlError>
+  {
+    restoredSessions.append(RestoredSessions(sessionIds: sessionIds, openedByJob: openedByJob))
     return outcome(["results": sessionIds.map { ["sessionId": $0, "status": "restored"] }])
   }
 

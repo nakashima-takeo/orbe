@@ -14,14 +14,11 @@ extension HarnessModelCatalogTests {
     defer { Support.shutdownAll(registry) }
     let customScript = try makeModelCatalogAdapterScript()
 
-    let otherHub = try Support.awaitMain {
-      try await registry.openNew(
-        Support.makeOptions(
-          kind: .claude,
-          launcher: { _ in
-            HarnessAdapterCommand(executable: customScript, arguments: ["other-claude"])
-          }))
-    }
+    let otherHub = try openCatalogHub(
+      registry: registry, kind: .claude, script: customScript, modelId: "other-claude")
+    try openCatalogHub(
+      registry: registry, kind: .claude, script: customScript, modelId: "cached-claude"
+    ).prepareShutdown()
     let emptyRootHub = try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(
@@ -30,12 +27,6 @@ extension HarnessModelCatalogTests {
             HarnessAdapterCommand(executable: customScript, arguments: ["none"])
           }))
     }
-    registry.commitModelCache(
-      kind: .claude,
-      choice: HarnessModelChoice(
-        configId: "model", currentValue: "cached-claude",
-        options: [HarnessACPSelectOption(value: "cached-claude", name: "Cached Claude")]),
-      origin: .acp)
 
     XCTAssertEqual(emptyRootHub.rootSession.process, .ready)
     XCTAssertEqual(
@@ -68,7 +59,7 @@ extension HarnessModelCatalogTests {
     XCTAssertEqual(fallbackCache.options.map(\.value), ["cached-claude"])
   }
 
-  func testResolveOptionsPrioritizesCurrentHubChildAndMostRecentlyUpdatedActiveHub() throws {
+  func testResolveOptionsPrioritizesCurrentHubChildThenLatestModelObservation() throws {
     try Support.stageBundledOrbeMcp()
     let store = HarnessConversationStore.open()
     defer { store.close() }
@@ -80,10 +71,6 @@ extension HarnessModelCatalogTests {
       registry: registry, kind: .codex, script: customScript, modelId: "older-codex")
     let newerCodexHub = try openCatalogHub(
       registry: registry, kind: .codex, script: customScript, modelId: "newer-codex")
-    newerCodexHub.submitHuman("bump-newer")
-    Support.waitForOutcomes(in: newerCodexHub, sessionId: "s1", atLeast: 1)
-    XCTAssertGreaterThan(newerCodexHub.updatedAt, olderCodexHub.updatedAt)
-
     let currentClaudeHub = try openClaudeHubWithCodexWorker(
       registry: registry, codexScript: customScript, codexModelId: "child-codex")
 
@@ -97,7 +84,7 @@ extension HarnessModelCatalogTests {
     XCTAssertGreaterThan(olderCodexHub.updatedAt, newerCodexHub.updatedAt)
     let afterBump = HarnessModelCatalog.resolveOptions(
       for: .codex, hubRegistry: registry, currentHub: currentClaudeHub)
-    XCTAssertEqual(afterBump.options.map(\.value), ["older-codex"])
+    XCTAssertEqual(afterBump.options.map(\.value), ["newer-codex"])
 
     let spawnLine = try Support.toolLine(
       "Agent", ["agent": "codex-worker", "prompt": "hold-permission"])

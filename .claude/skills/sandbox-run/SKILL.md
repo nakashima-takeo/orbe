@@ -1,47 +1,47 @@
 ---
 name: sandbox-run
-description: Orbe の新ビルドを、本物の Orbe を止めずに「隔離した使い捨てインスタンス」として起こし、動作を確かめて必ず片付ける。ship の実機確認から呼ばれるほか、手元の変更を本物を止めず試したい時、自動化スキルが制御 API で無人駆動したい時に使う。「実機確認」「隔離インスタンスで動作確認」「使い捨てで試す」などの時に使う。
+description: Orbe の検証用ビルドを常用インスタンスから隔離して起動し、動作確認後に終了・削除する。ship の実機確認、手元の変更の確認、制御 API を使う自動検証に使用する。
 ---
 
-# sandbox-run — 隔離した使い捨て Orbe で動作を確かめる
+# sandbox-run — Orbe の隔離起動と動作確認
 
-Orbe の新ビルドを、本物の Orbe（常用の workspaces・control.sock・フォルダへのアクセスの許可などの OS 側の設定）に**一切触れず**、隔離した使い捨てインスタンスとして起動して動作を確かめる。claude 自身が検証対象の Orbe 内で動いていても、**本物を止めずに新ビルドを検証できる**のが要。起こす・叩く・片付けるの実体は `scripts/sandbox-run.sh` が持つ（state の隔離、親 Orbe が注入した環境の除去、別のアプリとしてのコピーと起動、control.sock の待機、煙探知、片付け）。
+検証対象の Orbe 上で作業している場合も、常用インスタンスを稼働させたまま別のビルドを検証できる。`scripts/sandbox-run.sh` がアプリのコピー、state とプロセス環境の隔離、起動、煙探知、終了と削除を行う。
 
-二モードで使う（呼び出し目的で排他分岐）:
-- **承認モード（既定）**: 人間が触って承認する。ship の実機確認、手元の変更を試したい時。
-- **無人モード**: 承認ゲートを飛ばし、隔離インスタンスを制御 API で駆動する。自動化スキル（機械検証の Agent 等）向け。
+- **承認モード（既定）**ではウィンドウを前面に表示し、利用者が画面と操作を確認する。
+- **無人モード（`--unattended`）**では利用者への承認要求を行わず、制御 API で検証する。コピーの `Info.plist` に `LSBackgroundOnly = true` を設定し、`open -n -g` で起動する。起動モードは `start` で決まり、`reopen` と `swap` は同じモードで開き直す。入力フォーカスを移さず、ウィンドウ、Dock アイコン、⌘Tab の項目、メニューバー項目を表示しない。⌘⌘ のグローバル監視、スリープ復帰時のジョブの再通知、通知音と警告音（端末ベルを含む）の出力も行わない。
 
-## 常時効くレンズ（全モード共通）
-
-- **隔離インスタンスへの操作は `scripts/sandbox-run.sh rpc` だけで行う。** 手元の Orbe MCP ツール（`mcp__orbe__*`）と `orb` CLI は**常用インスタンス**に繋がる。使うと利用者の実タブに目印が打ち込まれたうえ、起こしたバンドルについて何も測らないまま緑になる。
-- **DMG から起こすときはマウント先を指定する**（`hdiutil attach <dmg> -mountpoint <dir> -nobrowse`）。自動命名は同名ボリュームが既にあると `/Volumes/Orbe 1` へ逃げるので、古い DMG が張りっぱなしのとき別バージョンを起こす。
-- **隔離インスタンスは「Orbe Sandbox」という別のアプリとして動く。** 起動するのは、渡された `.app` の bundle ID を `dev.orbe.app.sandbox` に差し替えたコピー。フォルダなどへのアクセスの許可を問う画面は「Orbe Sandbox」の名前で出て、答えても常用の Orbe の設定は変わらない。UserDefaults は隔離インスタンスどうしで共有する。アクセスの許可は、OS がコピーの署名とも照合し、その署名は state dir ごとに変わるので、同じビルドでも次の `start` には引き継がれず、許可の画面がもう一度出ることがある。UserDefaults もアクセスの許可の記録も片付けた後に残るので、初回の許可の画面を確かめる目的には使えない。
-- **隔離はコピーに付いている。** 人が終了して開き直しても、同じ state dir で隔離されて起動し、期限と `stop` の対象になる。ただし `stop` は、開き直したインスタンスが起動したプロセスまでは追わない。常駐するプロセスを起動する確認は、開き直さずに `start` からやり直す。
-- **使い捨ては必ず片付ける。** 承認・NG・失敗のいずれで終わっても `stop` を通す。片付けが走らなくても、起動から 60 分（`start` が出す `expires_at`）で自動的に消えるが、それは保険であって手順ではない。
-- **隔離インスタンスはエージェントプラグインを各 CLI へ登録しない。** 実体化も登録（と登録のためのオンボーディング）もしない——登録は利用者の claude / codex / agy の設定を書き換えるため。隔離インスタンスのタブの agent は、常用の Orbe が登録したプラグイン（hook・MCP のシム）で動き、シムが呼ぶ `orbe-report` / `orbe-mcp` は検証ビルドのもの。プラグインの中身（`app/agent-plugin/`）の変更は、隔離インスタンスでは agent に届かない。
+Orbe は強制終了後も macOS の状態復元確認ダイアログを抑止するため、起動時に `ApplePersistenceIgnoreState = true` を既定値として登録する。ランチャーからの起動では、両モードとも起動引数 `-ApplePersistenceIgnoreState YES` がアプリとグローバルのユーザー設定に優先する。管理者の強制設定は起動引数に優先する。
 
 ## 手順
 
-```mermaid
-flowchart TD
-    A[1. 起こす対象を決める] --> B[2. start で隔離起動と煙探知]
-    B --> M{モード}
-    M -->|承認 既定| C[3a. 触りどころ・build-id・消える時刻を提示<br/>AskUserQuestion で承認]
-    M -->|無人| D[3b. rpc で制御 API を駆動]
-    C --> E[4. stop で片付け]
-    D --> E
-```
+1. **対象の選択**
 
-1. **起こす対象を決める。** 既定は `./scripts/build-app.sh` でビルドした `./build/Orbe.app`（前提不足＝フル Xcode 未導入などでの失敗は出力メッセージ〔`docs/guides/build.md` 参照〕に従う）。呼び出し元が別のバンドルを渡したときはそれを使う（公証済み DMG 内の `Orbe.app` など）。
-2. **`./scripts/sandbox-run.sh start [<app>] [--seed <dir>]` を実行する。** state を前もって置きたいとき（`workspaces.json` の見本など）は `--seed` に置き場のディレクトリを渡すと、起こす前にその中身を隔離した state dir へコピーする。隔離起動から煙探知までを通し、`state_dir` / `sock` / `pid` / `build_id` / `expires_at`（自動的に消える時刻）/ `log` を出す。渡した `.app` には書き込まず、state dir の中に作ったコピーを起動する。煙探知は `.app` の起動経路と `AppDelegate` の配線を機械的に確かめる唯一の場所なので、承認モードでも飛ばさない。煙探知は、素のシェルタブを選択せずに起こして行い、終わったら閉じるので、`--seed` で置いた状態（前面の workspace・タブの選択）は復元されたまま見られる。失敗（control.sock が現れない・目印が出ない）したときは自分で片付けて非 0 で返るので、駆動も承認も始めず、失敗として呼び出し側へ返す。
-3. モードで分岐:
-   - **承認モード（既定）**: 今回の変更が**どこに現れ・何を触って見るか**と、画面 chrome の **build-id が手順2 の `build_id` か**を短く提示する（人間目視が必須の条件があればここで渡す）。`AskUserQuestion` で承認を問い、本文に `expires_at` を「この時刻に自動的に消える」と必ず入れる。返答がその時刻を過ぎていたら、手順2 から起動し直して問い直す。**この承認が後続（確定・マージ等）の許可**。NG・指摘があれば呼び出し側へ差し戻す。
-   - **無人モード**: `./scripts/sandbox-run.sh rpc <state_dir> <method> '<params の JSON>' [<timeout 秒>]` で制御 API（`docs/spec/control/api.md`）を駆動して確かめる。`prompt_agent` / `wait_for_event` のように待つメソッドは、その `timeoutMs` より長い timeout 秒を渡す。
-4. **`./scripts/sandbox-run.sh stop <state_dir>` で片付ける。** 承認・NG・失敗のいずれでも必ず行う。インスタンスと一緒に、そこから起動したプロセスもすべて終わる。タブから切り離されたものや、隔離インスタンスの中で最初に起動した共有の常駐プロセス（codex のデーモンなど）も含む。渡すのは `start` が出した `state_dir`。それ以外の中身のあるフォルダを渡すと、消さずに非 0 で返る。非 0 で返ったら片付いていないので、出力（残ったプロセスの pid など）を呼び出し側へ報告する。
+   無人モードの対象は、`LSBackgroundOnly` に応じてバックグラウンドで起動できる Orbe ビルドに限る。既定は `./scripts/build-app.sh` が生成する `./build/Orbe.app`（[ビルド手順](../../../docs/guides/build.md)）。呼び出し元がバンドルを指定した場合は、その `.app` を使用する。DMG を使用する場合は同名ボリュームとの混同を避けるため、`hdiutil attach <dmg> -mountpoint <dir> -nobrowse` でマウント先を指定する。
+2. **隔離起動と煙探知**
+   - 承認モード（既定） `./scripts/sandbox-run.sh start [<app>] [--seed <dir>]`
+   - 無人モード `./scripts/sandbox-run.sh start --unattended [<app>] [--seed <dir>]`
 
-## Orbe の契約（このスキルが依存するもの）
+   `--seed` を指定すると、起動前に指定ディレクトリの内容（`workspaces.json` など）を隔離先にコピーする。元の `.app` は変更しない。
 
-- **`ORBE_STATE_DIR`**: 非空ならその直下へ workspaces・control.sock を隔離する（`StateDir` / `OrbePaths`）。全実行体（GUI・`orb` CLI・MCP）が同一解決を共有し、`orb`/`orbe-mcp` は `ORBE_STATE_DIR` 併用時に継承 `ORBE_SOCK` を無視する（隔離インスタンス操作が実 Orbe へ逸れない）。
-- **`./scripts/build-app.sh`**: `./build/Orbe.app` を生成し、末尾に build-id を出す。
-- **build-id**: `build-app.sh` が git 短縮 SHA を `Info.plist` の `OrbeBuildID` に刻み、chrome（`StatusRowView`）が表示する。**バンドルの同一性を名乗る唯一の値**——バージョン文字列も bundle ID も、版が違っても同じ値を取りうる。
-- **control.sock**: `$ORBE_STATE_DIR/control.sock`。隔離インスタンスを制御 API で駆動する口。
+   両モードとも、煙探知では検証用のシェルタブを作成し、制御 API から入出力を確認して閉じる。選択中のタブがある場合はその選択を維持する。空の workspace では検証用タブを一時的に選択し、閉じると空の状態に戻る。
+
+   成功時は `state_dir`、`sock`、`pid`、`build_id`、`expires_at`（自動削除時刻）、`log`、`smoke=ok` が出力される。失敗時はスクリプトが終了・削除処理を行い、非ゼロで終了する。検証や承認には進まず、失敗を呼び出し元に報告する。
+3. **動作確認**
+   - **承認モード**では変更箇所と確認操作、人による判定が必要な条件を簡潔に示す。画面の build-id と手順 2 の `build_id` の一致を確認する。`AskUserQuestion` で自動削除時刻 `expires_at` を明示して承認を求める。返答時に期限を過ぎていた場合は、手順 2 から再実行して承認を求める。承認は呼び出し元が指定した範囲で後続操作（確定・マージなど）への許可とする。否認や指摘は呼び出し元へ返す。
+   - **無人モード**では `./scripts/sandbox-run.sh rpc <state_dir> <method> '<params の JSON>' [<timeout 秒>]` で[制御 API](../../../docs/spec/control/api.md) を操作する。`prompt_agent` や `wait_for_event` では、`timeoutMs` を秒に換算した値より長いタイムアウトを指定する。
+   - **開き直した後の動作**を確認する場合は、インスタンスの終了後に `./scripts/sandbox-run.sh reopen <state_dir>` を実行する。同じ state で起動し、制御 API の応答後に新しい `pid` を出力する。復元と、強制終了後の端末へのつなぎ直しの確認に使用する。強制終了では、`start` または直前の `reopen` が出力した `pid` に `kill -9` を送る。端末ホストとシェルは動作を続ける。稼働中のインスタンスには使用できない。
+   - **新しい版への入れ替え**を確認する場合は、`./scripts/sandbox-run.sh swap <state_dir> <新しい .app>` を実行する。常用の開発版の入れ替え（`local-release`）と同じ手順で、端末を残したまま入れ替えて開き直し、新しい `pid` と `build_id` を出力する。渡した `.app` は変更しない。承認モードで終了確認の画面が表示された場合は、応答があるまで待機する。
+   - `reopen` と `swap` では自動削除時刻が変わらず、`start` が出力した `expires_at` を維持する。非ゼロで終了した場合も削除処理は行わないため、手順 4 を実行する。
+4. **終了と削除**
+
+   承認・否認・検証失敗のいずれの場合も、手順 2 の `state_dir` を使って `./scripts/sandbox-run.sh stop <state_dir>` を必ず実行する。自動削除の期限は起動から 60 分。
+
+   終了対象はインスタンスと、コピー内の端末ホスト（タブのシェルを実行する、Orbe とは別のアプリ）、それぞれから起動したプロセス（タブから独立したプロセスや、インスタンス内で起動した共有デーモンを含む）、コピー内の実行ファイルを使用するプロセス。指定先に `.sandbox` がなく、ほかのファイルやディレクトリがある場合は削除を拒否する。非ゼロで終了した場合は、残存プロセスの PID などの出力を呼び出し元に報告する。
+
+## 隔離の範囲
+
+- **隔離インスタンスの制御**には `scripts/sandbox-run.sh rpc` のみを使用する。手元の Orbe MCP ツールと `orb` CLI は常用インスタンスに接続する。
+- **state の保存先**はコピーの `Info.plist` の `ORBE_STATE_DIR` で指定する。GUI・CLI・MCP はこのディレクトリ直下の workspace と `control.sock` を参照し、`orb` と `orbe-mcp` は継承した `ORBE_SOCK` を無視する。コピーを手動で開き直しても、`swap` で入れ替えても、隔離先・起動モード・期限は維持され、そこから起動したプロセスも含めて `stop` の対象になる。
+- **OS の設定**は「Orbe Sandbox」（`dev.orbe.app.sandbox`）と、端末ホストの「Orbe Sandbox Terminal Host」（`dev.orbe.app.sandbox.terminal-host`）に属する。隔離インスタンス間で UserDefaults を共有する。アクセス許可は OS がコピーの署名とも照合する。`Orbe.app` 側の署名は state ディレクトリごとに変わるため、同じビルドでも許可を求められる場合がある。端末ホストの署名は同じビルドなら変わらない。UserDefaults とアクセス許可の記録は削除後も残るため、初回の許可画面の検証には使用できない。
+- **エージェントプラグイン**の実体化、各 CLI への登録、登録用のオンボーディングは隔離インスタンスでは行わない。常用の Orbe が登録したプラグインの hook・MCP が検証ビルドの `orbe-report` と `orbe-mcp` を呼び出す。`app/agent-plugin/` の変更は隔離インスタンスのエージェントに反映されない。
+- **ビルドの識別**には `build-app.sh` が Git の短縮 SHA を記録した `Info.plist` の `OrbeBuildID` を使用する。バージョンと bundle ID は複数のビルドで一致する場合がある。

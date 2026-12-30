@@ -35,7 +35,7 @@ extension ControlServer {
     "list_workspaces": ControlVerb(.window(listWorkspaces)),
     "list_tabs": ControlVerb(["workspaceId": .workspaceId], .window(listTabs)),
     "list_agents": ControlVerb(["workspaceId": .workspaceId], .window(listAgents)),
-    "get_tab_text": ControlVerb(["tabId": .int, "scrollback": .bool], .window(getTabText)),
+    "get_tab_text": ControlVerb(["tabId": .int, "scrollback": .bool], .connection(getTabText)),
     "send_text": ControlVerb(["tabId": .int, "text": .string], .window(sendText)),
     "send_key": ControlVerb(["tabId": .int, "key": .string], .window(sendKey)),
     "spawn": ControlVerb(
@@ -78,11 +78,7 @@ extension ControlServer {
     "set_workspace_root": ControlVerb(
       ["workspaceId": .workspaceId, "rootPath": .absolutePath], .window(setWorkspaceRoot)),
     "remove_workspace": ControlVerb(["workspaceId": .workspaceId], .window(removeWorkspace)),
-    "report_agent": ControlVerb(
-      [
-        "tabId": .int, "agent": .string, "state": .string, "sessionId": .string,
-        "message": .string, "messageSource": .string, "reason": .string,
-      ], .window(reportAgent)),
+    "quit_for_update": ControlVerb(.connection(quitForUpdate)),
     "completion_update": ControlVerb(
       ["tabId": .int, "buffer": .string, "cursor": .int], .silent(completionUpdate)),
     "completion_end": ControlVerb(["tabId": .int], .silent(completionEnd)),

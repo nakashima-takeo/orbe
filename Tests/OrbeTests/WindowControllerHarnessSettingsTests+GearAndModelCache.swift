@@ -52,6 +52,51 @@ extension WindowControllerHarnessSettingsTests {
     return nil
   }
 
+  func testCLISettingIsAskedForInTheWorkspaceFolderWhenTheFolderOfTheTabIsUnknown() throws {
+    let repo = try TempGitRepo(name: "wc-effort-folder")
+    try JSONEncoder().encode(
+      WorkspacesFile(
+        version: WorkspacePersistence.version, activeWorkspace: 0,
+        workspaces: [
+          WorkspaceState(
+            name: "main", rootPath: repo.root, activeTab: 0, tabs: [.terminal(cwd: "")])
+        ])
+    ).write(to: workspacesFile())
+    AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
+    let wc = WindowController(window: OrbeWindowFake(), terminals: TabTerminalsFake())
+    defer { wc.finalizeHarnessForTermination() }
+    XCTAssertEqual(wc.activeTab?.cwd, "", "前提: タブのフォルダーが分からない")
+    let model = "claude-opus-4-6"
+    wc.harnessHubRegistry.commitModelCache(
+      kind: .claude,
+      choice: HarnessModelChoice(
+        configId: "model", currentValue: model,
+        options: [HarnessACPSelectOption(value: model, name: model)]),
+      origin: .acp)
+    wc.harnessRuntime.effortCatalog.recordFetched(
+      [
+        model: HarnessEffortCandidates(
+          options: HarnessEffortScene.claudeEfforts, recommended: nil)
+      ], for: .claude, startedAt: .now)
+    var folders: [String] = []
+    wc.harnessRuntime.modelProbeStore.canLaunchCLI = {
+      folders.append($0)
+      return false
+    }
+
+    wc.showSettingsPalette()
+    let palette = try XCTUnwrap(wc.model.settingsPalette)
+    palette.openSubpalette(.harnessFallback)
+    let render = palette.render
+    render.selected = try XCTUnwrap(render.rows.firstIndex { $0.label.hasPrefix("候補を追加") })
+    render.onActivate()
+    render.selected = try XCTUnwrap(render.rows.firstIndex { $0.label == "opus-4-6" })
+    XCTAssertTrue(render.onRight())
+
+    pumpMain(until: { !folders.isEmpty }, "CLI の設定の値の問い合わせ")
+    XCTAssertEqual(folders, [repo.root])
+  }
+
   func testShowSettingsPaletteKeepsFixedGearTooltipAndWiresModelCache() throws {
     let repo = try TempGitRepo(name: "wc-gear-model-cache")
     try JSONEncoder().encode(

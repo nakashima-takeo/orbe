@@ -4,14 +4,36 @@ import OrbeSessionLog
 extension ControlServer {
   private static let tabNotFound = ControlError(code: -32004, message: "tab not found")
 
-  static func getTabText(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
-    -> Result<Any, ControlError>
+  private static let unreadTabText = ControlError(
+    code: -32000, message: "terminal not responding (screen text not read; retry later)")
+
+  func getTabText(id: Any?, params p: ControlParams, conn: Connection) {
+    DispatchQueue.main.async { [weak conn] in
+      let respond = { (result: Result<Any, ControlError>) in
+        self.queue.async { conn?.respond(id: id, result: result) }
+      }
+      let request = self.onWindow { target in
+        Result { () throws(ControlError) in try Self.tabTextRequest(target, p) }.flatMap { $0 }
+      }
+      switch request {
+      case .failure(let error):
+        respond(.failure(error))
+      case .success(let (terminal, scrollback)):
+        terminal.readText(scrollback: scrollback) { text in
+          respond(text.map { .success(["text": $0]) } ?? .failure(Self.unreadTabText))
+        }
+      }
+    }
+  }
+
+  private static func tabTextRequest(_ target: ControlTarget, _ p: ControlParams)
+    throws(ControlError) -> Result<(terminal: any TabTerminal, scrollback: Bool), ControlError>
   {
     let tabId = try p.optionalInt("tabId")
     let scrollback = try p.optionalBool("scrollback") ?? false
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
-    guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
-    return .success(["text": terminal.surface.controlReadText(scrollback: scrollback) ?? ""])
+    guard let body = tab.terminalBody else { return .failure(notATerminalTab) }
+    return .success((body.terminal, scrollback))
   }
 
   static func sendText(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
@@ -21,8 +43,8 @@ extension ControlServer {
     let text = try p.optionalString("text")
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
     guard let text else { throw p.missing("text") }
-    guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
-    terminal.surface.pasteText(text)
+    guard let body = tab.terminalBody else { return .failure(notATerminalTab) }
+    body.paste(text)
     return .success(["ok": true])
   }
 
@@ -33,8 +55,8 @@ extension ControlServer {
     let spec = try p.optionalString("key")
     guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
     guard let key = spec.flatMap(ControlKey.parse) else { throw p.invalid("key") }
-    guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
-    terminal.surface.controlSendKey(key)
+    guard let body = tab.terminalBody else { return .failure(notATerminalTab) }
+    body.press(key)
     return .success(["ok": true])
   }
 
@@ -82,36 +104,6 @@ extension ControlServer {
     return target.controlOpenDiff(tabId: tabId, path: path, kind: diffKind)
   }
 
-  static func reportAgent(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
-    -> Result<Any, ControlError>
-  {
-    let tabId = try p.optionalInt("tabId")
-    let report = try hookReport(p)
-    guard let tab = tabId.flatMap(target.controlResolveTab) else { return .failure(tabNotFound) }
-    guard let report else {
-      return .failure(ControlError(code: -32602, message: "missing agent/state"))
-    }
-    if let sessionId = report.sessionId, !AgentSessionId.isSafe(sessionId) {
-      throw p.invalid("sessionId")
-    }
-    guard let terminal = tab.terminalBody else { return .failure(notATerminalTab) }
-    target.controlReportAgent(tab: tab, terminal: terminal, report: report)
-    return .success(["ok": true])
-  }
-
-  private static func hookReport(_ p: ControlParams) throws(ControlError) -> AgentHookReport? {
-    let agent = try p.optionalString("agent")
-    let state = try p.optionalString("state")
-    let sessionId = try p.optionalString("sessionId")
-    let message = try p.optionalString("message")
-    let source = try p.optionalString("messageSource")
-    let reason = try p.optionalString("reason")
-    guard let agent, let state else { return nil }
-    return AgentHookReport(
-      agent: agent, state: state, sessionId: sessionId,
-      message: message.map { AgentMessage(text: $0, source: source) }, reason: reason)
-  }
-
   func spawnAgent(id: Any?, params p: ControlParams, conn: Connection) {
     let timeoutMs: Int
     let command: String?
@@ -128,7 +120,9 @@ extension ControlServer {
       return conn.respond(id: id, result: .failure(error))
     }
     launchAgent(id: id, conn: conn, timeoutMs: timeoutMs) {
-      $0.controlSpawnAgent(command: command, workspaceId: workspaceId, cwd: cwd, prompt: prompt)
+      $0.controlSpawnAgent(
+        command: command, workspaceId: workspaceId, cwd: cwd, prompt: prompt,
+        openedByJob: p.fromJob)
     }
   }
 
@@ -150,7 +144,8 @@ extension ControlServer {
     }
     launchAgent(id: id, conn: conn, timeoutMs: timeoutMs) {
       $0.controlResumeAgent(
-        command: command, sessionId: sessionId, workspaceId: workspaceId, cwd: cwd)
+        command: command, sessionId: sessionId, workspaceId: workspaceId, cwd: cwd,
+        openedByJob: p.fromJob)
     }
   }
 
@@ -161,7 +156,7 @@ extension ControlServer {
     guard !ids.isEmpty, ids.count <= SessionLogLimits.restoreMaxIds,
       ids.allSatisfy(AgentSessionId.isSafe)
     else { throw p.invalid("sessionIds") }
-    return target.controlRestoreSessions(sessionIds: ids)
+    return target.controlRestoreSessions(sessionIds: ids, openedByJob: p.fromJob)
   }
 
   static func configList(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
@@ -185,7 +180,7 @@ extension ControlServer {
   {
     let name = try p.string("name")
     return target.controlCreateWorkspace(
-      name: name, rootPath: try p.optionalAbsolutePath("rootPath"))
+      name: name, rootPath: try p.optionalAbsolutePath("rootPath"), openedByJob: p.fromJob)
   }
 
   static func renameWorkspace(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)

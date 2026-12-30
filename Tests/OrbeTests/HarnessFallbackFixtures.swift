@@ -14,6 +14,15 @@ enum HarnessFallbackFixtures {
       })
   }
 
+  static func status(
+    _ kind: HarnessAgentKind, source: HarnessAdapterSource
+  ) -> HarnessAdapterStatus {
+    HarnessAdapterStatus(
+      kind: kind, customCommand: nil, managedState: .notInstalled, detectedPath: nil,
+      nodeToolchain: HarnessNodeToolchain(node: nil, npm: nil), resolution: .launchable(source),
+      updateState: nil)
+  }
+
   static func window(
     _ percent: Int, resetsIn: TimeInterval? = 3_600, exceeded: Bool = false
   ) -> HarnessQuotaWindow? {
@@ -65,12 +74,18 @@ enum HarnessFallbackFixtures {
     overage: HarnessOveragePolicy = .never,
     reserved: Set<HarnessQuotaPoolKey> = [],
     quotas: [HarnessCLIQuota] = [],
-    available: Set<HarnessAgentKind>? = Set(HarnessAgentKind.allCases)
+    available: Set<HarnessAgentKind>? = Set(HarnessAgentKind.allCases),
+    sources: [HarnessAgentKind: HarnessAdapterSource] = [:],
+    modelHints: HarnessQuotaModelHints = .empty
   ) -> HarnessFallbackPolicyContext {
     HarnessFallbackPolicyContext(
       threshold: threshold, overagePolicy: overage, reservedPools: reserved,
       quotasByKind: Dictionary(uniqueKeysWithValues: quotas.map { ($0.kind, $0) }),
-      adapterStatuses: available.map { statuses(available: $0) }, now: now)
+      adapterStatuses: available.map {
+        statuses(available: $0).merging(
+          sources.map { ($0, status($0, source: $1)) }, uniquingKeysWith: { $1 })
+      },
+      modelHints: modelHints, now: now)
   }
 
   static func candidate(_ kind: HarnessAgentKind, _ model: String) -> HarnessFallbackCandidate {

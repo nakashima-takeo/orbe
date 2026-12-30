@@ -20,6 +20,14 @@ struct FakeACPConfig {
       }
     }
 
+    var effortConfigId: String {
+      switch self {
+      case .claude: "effort"
+      case .codex: "reasoning_effort"
+      case .agy: "thought_level"
+      }
+    }
+
     var initialMode: String {
       switch self {
       case .claude, .agy: "default"
@@ -37,6 +45,7 @@ struct FakeACPConfig {
   var spawnGrandchildPidFile: String?
   var dumpEnvPath: String?
   var dumpSessionPath: String?
+  var dumpQuotaRequestsPath: String?
   var exitCode: Int32?
   var startupStderr: String?
   var cliStyle: CLIStyle = .claude
@@ -49,6 +58,17 @@ struct FakeACPConfig {
   var scriptsByMention: [String: String] = [:]
   var commandsJSON: String?
   var dumpPromptsPath: String?
+  var dumpRequestsPath: String?
+  var efforts: [String: FakeModelEfforts] = [:]
+  var cliEffort: String?
+  var rejectedEffort: String?
+  var effortAppliedInstead: String?
+  var optionsHang = false
+  var effortGatePath: String?
+  var announcesModelSwitch = false
+  var modelRejectedAfterSwitch: String?
+  var modelAfterModeSwitch: String?
+  var effortAfterModeSwitch: String?
 
   static func parse(_ arguments: [String]) -> FakeACPConfig {
     var config = FakeACPConfig()
@@ -73,6 +93,7 @@ struct FakeACPConfig {
       case "--spawn-grandchild": config.spawnGrandchildPidFile = nextValue()
       case "--dump-env": config.dumpEnvPath = nextValue()
       case "--dump-session": config.dumpSessionPath = nextValue()
+      case "--dump-quota-requests": config.dumpQuotaRequestsPath = nextValue()
       case "--exit-code":
         if let raw = nextValue(), let code = Int32(raw) { config.exitCode = code }
       case "--stderr": config.startupStderr = nextValue()
@@ -98,11 +119,32 @@ struct FakeACPConfig {
           config.quotaJSON = try? String(contentsOfFile: path, encoding: .utf8)
         }
       default:
-        break
+        config.parseEffortArgument(arg, nextValue: nextValue)
       }
       index += 1
     }
     return config
+  }
+
+  private mutating func parseEffortArgument(_ arg: String, nextValue: () -> String?) {
+    switch arg {
+    case "--dump-requests": dumpRequestsPath = nextValue()
+    case "--efforts-json":
+      efforts =
+        nextValue().flatMap {
+          try? JSONDecoder().decode([String: FakeModelEfforts].self, from: Data($0.utf8))
+        } ?? [:]
+    case "--cli-effort": cliEffort = nextValue()
+    case "--reject-effort": rejectedEffort = nextValue()
+    case "--apply-effort-instead": effortAppliedInstead = nextValue()
+    case "--options-hang": optionsHang = true
+    case "--effort-gate": effortGatePath = nextValue()
+    case "--announce-model-switch": announcesModelSwitch = true
+    case "--reject-model-after-switch": modelRejectedAfterSwitch = nextValue()
+    case "--model-after-mode-switch": modelAfterModeSwitch = nextValue()
+    case "--effort-after-mode-switch": effortAfterModeSwitch = nextValue()
+    default: break
+    }
   }
 }
 
@@ -139,6 +181,8 @@ final class FakeSession {
   let mcpServer: MCPServerConfig?
   var model: String
   var mode: String
+  var effort: String?
+  var isEffortExplicit = false
 
   private let cancelCondition = NSCondition()
   private var cancelled = false
@@ -148,7 +192,8 @@ final class FakeSession {
     resumed: Bool,
     params: [String: Any],
     initialModel: String,
-    initialMode: String
+    initialMode: String,
+    initialEffort: String?
   ) {
     self.id = id
     self.resumed = resumed
@@ -157,6 +202,7 @@ final class FakeSession {
     self.meta = params["_meta"]
     self.model = initialModel
     self.mode = initialMode
+    self.effort = initialEffort
     self.mcpServers = params["mcpServers"] as? [Any] ?? []
     if let servers = params["mcpServers"] as? [[String: Any]],
       let harness = servers.first(where: { $0["name"] as? String == "orbeharness" }),

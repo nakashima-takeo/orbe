@@ -7,6 +7,13 @@ enum HarnessModelProbeStatus: Equatable, Sendable {
   case failed(String)
 }
 
+enum HarnessModelProbeCondition: Equatable, Sendable {
+  case always
+  case modelsMissing
+  case effortsMissing(model: String)
+  case modelsOrEffortsMissing
+}
+
 enum HarnessModelProbeResult: Equatable, Sendable {
   case fetched(HarnessModelChoice)
   case alreadyAvailable
@@ -27,6 +34,11 @@ final class HarnessModelProbeStore {
     let task: Task<HarnessModelProbeResult, Never>
   }
 
+  private struct EffortQuery {
+    let kind: HarnessAgentKind
+    let task: Task<String?, Never>
+  }
+
   private(set) var statusByKind: [HarnessAgentKind: HarnessModelProbeStatus] = [:]
   private(set) var cacheRevision: UInt64 = 0
   private(set) var isTerminating = false
@@ -45,11 +57,14 @@ final class HarnessModelProbeStore {
     @MainActor (HarnessAgentKind, HarnessModelChoice, HarnessModelCacheOrigin) ->
       HarnessModelCacheCommitResult = { _, _, _ in .failed }
 
+  @ObservationIgnored var effortCatalog = HarnessEffortCatalog()
+  @ObservationIgnored var canLaunchCLI: @MainActor (_ folder: String) -> Bool = { _ in false }
+
   @ObservationIgnored private let provider: any HarnessModelProbeProvider
   @ObservationIgnored private var runningProbes: [ProbeKey: RunningProbe] = [:]
-  @ObservationIgnored
-  private var waitingForInstall: [ProbeKey: Task<HarnessModelProbeResult, Never>] = [:]
+  @ObservationIgnored private var kindsWaitingForInstall: Set<HarnessAgentKind> = []
   @ObservationIgnored private var inFlight: [UInt64: Task<HarnessModelProbeResult, Never>] = [:]
+  @ObservationIgnored private var effortQueries: [UInt64: EffortQuery] = [:]
   @ObservationIgnored private var nextSerial: UInt64 = 0
   @ObservationIgnored private var activeProbeCounts: [HarnessAgentKind: Int] = [:]
 
@@ -70,30 +85,20 @@ final class HarnessModelProbeStore {
   func fetchModels(
     for kind: HarnessAgentKind,
     customAdapterCommand: String?? = nil,
-    force: Bool
+    condition: HarnessModelProbeCondition
   ) async -> HarnessModelProbeResult {
     guard !isTerminating else { return .failed(HarnessMessages.modelProbeTerminating) }
-    let defaultCommand = customAdapterCommandProvider(kind)
-    let resolvedCommand = customAdapterCommand ?? defaultCommand
+    let resolvedCommand = customAdapterCommand ?? customAdapterCommandProvider(kind)
     let key = ProbeKey(kind: kind, customAdapterCommand: resolvedCommand)
     if let running = runningProbes[key] {
       return await waitRespectingCancellation(running.task)
     }
-    let live = liveModelChoice(kind).flatMap { $0.options.isEmpty ? nil : $0 }
-    let cached = cachedModelChoice(kind).flatMap { $0.options.isEmpty ? nil : $0 }
-    if !force, live != nil || cached != nil {
+    guard needsProbe(for: kind, condition: condition) else {
       clearFailure(for: kind)
       return .alreadyAvailable
     }
-    if resolvedCommand == defaultCommand, let live {
-      return finishFetched(kind: kind, choice: live, origin: .acp)
-    }
-    if kind == .agy, let cached, cached.isAuthoritative {
-      statusByKind[kind] = .idle
-      return .preservedAuthoritative
-    }
     guard !isAdapterMutating(kind) else {
-      if !waitingForInstall.keys.contains(where: { $0.kind == kind }) {
+      if !kindsWaitingForInstall.contains(kind) {
         statusByKind[kind] = .failed(HarnessMessages.modelProbeAdapterMutating)
       }
       return .failed(HarnessMessages.modelProbeAdapterMutating)
@@ -103,39 +108,93 @@ final class HarnessModelProbeStore {
     nextSerial &+= 1
     let serial = nextSerial
     let provider = self.provider
+    let startedAt = ContinuousClock.now
     let task = Task { @MainActor [weak self] () -> HarnessModelProbeResult in
       let outcome = await provider.fetchModels(for: kind, customAdapterCommand: resolvedCommand)
       guard let self else { return .failed(HarnessMessages.modelProbeTerminating) }
-      return self.finishProbe(kind: kind, key: key, serial: serial, outcome: outcome)
+      return self.finishProbe(
+        kind: kind, key: key, serial: serial, startedAt: startedAt, outcome: outcome)
     }
     runningProbes[key] = RunningProbe(serial: serial, task: task)
     inFlight[serial] = task
     return await waitRespectingCancellation(task)
   }
 
+  private func needsProbe(
+    for kind: HarnessAgentKind, condition: HarnessModelProbeCondition
+  ) -> Bool {
+    switch condition {
+    case .always:
+      true
+    case .modelsMissing:
+      !hasLiveModels(kind) && cachedModelChoice(kind)?.options.isEmpty != false
+    case .effortsMissing(let model):
+      effortCatalog.candidates(for: kind, model: model)?.isFetched != true
+    case .modelsOrEffortsMissing:
+      needsProbe(for: kind, condition: .modelsMissing)
+        || !effortCatalog.hasFetchedCandidates(for: kind)
+    }
+  }
+
+  private func hasLiveModels(_ kind: HarnessAgentKind) -> Bool {
+    liveModelChoice(kind)?.options.isEmpty == false
+  }
+
   func fetchModelsAfterInstall(
     for kind: HarnessAgentKind,
     customAdapterCommand: String?? = nil,
-    force: Bool
+    condition: HarnessModelProbeCondition
   ) async -> HarnessModelProbeResult {
     guard !isTerminating, let install = installTask(kind) else {
-      return await fetchModels(for: kind, customAdapterCommand: customAdapterCommand, force: force)
+      return await fetchModels(
+        for: kind, customAdapterCommand: customAdapterCommand, condition: condition)
     }
     let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
-    let key = ProbeKey(kind: kind, customAdapterCommand: command)
-    if let waiting = waitingForInstall[key] {
-      return await waitRespectingCancellation(waiting)
-    }
+    kindsWaitingForInstall.insert(kind)
     statusByKind[kind] = .fetching
     let task = Task { @MainActor [weak self] () -> HarnessModelProbeResult in
       await install.value
       guard let self else { return .failed(HarnessMessages.modelProbeTerminating) }
-      self.waitingForInstall[key] = nil
-      self.statusByKind[kind] = .idle
-      return await self.fetchModels(for: kind, customAdapterCommand: .some(command), force: force)
+      if self.kindsWaitingForInstall.remove(kind) != nil { self.statusByKind[kind] = .idle }
+      return await self.fetchModels(
+        for: kind, customAdapterCommand: .some(command), condition: condition)
     }
-    waitingForInstall[key] = task
     return await waitRespectingCancellation(task)
+  }
+
+  func fetchCLIEffort(
+    for kind: HarnessAgentKind,
+    model: String,
+    folder: String,
+    customAdapterCommand: String?? = nil
+  ) async -> String? {
+    let candidates = effortCatalog.candidates(for: kind, model: model)
+    guard candidates?.options.isEmpty != true else { return nil }
+    let query = HarnessCLIEffortQuery(
+      kind: kind, model: model, cwd: folder, options: candidates?.options ?? [],
+      recommended: candidates?.recommended)
+    guard query.params != nil else {
+      return query.value(atOpening: effortCatalog.openingEffort(for: kind))
+    }
+    guard !isTerminating, !isAdapterMutating(kind), canLaunchCLI(folder) else { return nil }
+    beginProbe(kind)
+    nextSerial &+= 1
+    let serial = nextSerial
+    let command = customAdapterCommand ?? customAdapterCommandProvider(kind)
+    let task = Task { @MainActor [weak self, provider] () -> String? in
+      let value = await provider.fetchCLIEffort(
+        query, customAdapterCommand: command,
+        canLaunch: { [weak self] in self?.canLaunchCLI(folder) ?? false })
+      self?.endProbe(kind)
+      self?.effortQueries[serial] = nil
+      return Task.isCancelled ? nil : value
+    }
+    effortQueries[serial] = EffortQuery(kind: kind, task: task)
+    return await withTaskCancellationHandler {
+      await task.value
+    } onCancel: {
+      task.cancel()
+    }
   }
 
   func clearFailure(for kind: HarnessAgentKind) {
@@ -147,7 +206,11 @@ final class HarnessModelProbeStore {
       runningProbes[key] = nil
       running.task.cancel()
     }
+    for query in effortQueries.values where query.kind == kind {
+      query.task.cancel()
+    }
     statusByKind[kind] = .idle
+    effortCatalog.markUnfetched(for: kind)
   }
 
   func markTerminating() {
@@ -157,12 +220,18 @@ final class HarnessModelProbeStore {
     for task in inFlight.values {
       task.cancel()
     }
+    for query in effortQueries.values {
+      query.task.cancel()
+    }
   }
 
   func cancelAllAndWait() async {
     markTerminating()
     for task in Array(inFlight.values) {
       _ = await task.value
+    }
+    for query in Array(effortQueries.values) {
+      _ = await query.task.value
     }
   }
 
@@ -181,6 +250,7 @@ final class HarnessModelProbeStore {
     kind: HarnessAgentKind,
     key: ProbeKey,
     serial: UInt64,
+    startedAt: ContinuousClock.Instant,
     outcome: HarnessModelProbeOutcome
   ) -> HarnessModelProbeResult {
     endProbe(kind)
@@ -191,7 +261,8 @@ final class HarnessModelProbeStore {
       return .failed(HarnessMessages.modelProbeCancelled)
     }
     switch outcome {
-    case .fetched(let choice, let origin):
+    case .fetched(let choice, let origin, let efforts):
+      effortCatalog.recordFetched(efforts, for: kind, startedAt: startedAt)
       return finishFetched(kind: kind, choice: choice, origin: origin)
     case .unavailable(let message), .failed(let message):
       let sanitized = HarnessTextSanitizer.sanitizeErrorMessage(

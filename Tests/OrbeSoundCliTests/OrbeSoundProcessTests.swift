@@ -18,7 +18,7 @@ final class OrbeSoundProcessTests: XCTestCase {
     let process = Process()
     process.executableURL = binary
     process.arguments = args
-    process.environment = [:]
+    process.environment = ["TMPDIR": TestScratch.caseDir.path]
     let out = Pipe()
     let err = Pipe()
     process.standardOutput = out
@@ -93,7 +93,10 @@ final class OrbeSoundProcessTests: XCTestCase {
     let path = String(result.stdout.split(separator: " ").last ?? "")
       .trimmingCharacters(in: .whitespacesAndNewlines)
     defer { try? FileManager.default.removeItem(atPath: path) }
-    XCTAssertTrue(path.hasSuffix("orbe-sound-glass-done.wav"), path)
+    XCTAssertEqual(
+      URL(fileURLWithPath: path).standardizedFileURL.path,
+      TestScratch.caseDir.appendingPathComponent("orbe-sound-glass-done.wav").standardizedFileURL
+        .path)
     XCTAssertTrue(FileManager.default.fileExists(atPath: path), path)
   }
 
@@ -119,6 +122,19 @@ final class OrbeSoundProcessTests: XCTestCase {
     XCTAssertEqual(result.status, 0)
     XCTAssertTrue(
       result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("index.html"))
+  }
+
+  func testBoardWithoutOutUsesTMPDIR() throws {
+    let result = try run(["board", "--rate", "8000"])
+    XCTAssertEqual(result.status, 0, result.stderr)
+    let path = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+    let expected = TestScratch.caseDir
+      .appendingPathComponent("orbe-sound-board", isDirectory: true)
+      .appendingPathComponent("index.html")
+    XCTAssertEqual(
+      URL(fileURLWithPath: path).standardizedFileURL.path,
+      expected.standardizedFileURL.path)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: path), path)
   }
 
   func testSoundResolutionErrorsExitTwo() throws {

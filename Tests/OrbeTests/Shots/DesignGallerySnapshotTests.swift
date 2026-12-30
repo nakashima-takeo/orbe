@@ -65,20 +65,19 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     try section(renderEditorScmSnapshots(dir:))
     try section(renderEditorPullRequestSnapshots(dir:))
 
-    try writePNG(
-      SearchBarFixtures.gallery(), size: NSSize(width: 320, height: 320),
-      name: "searchbar.png", dir: dir)
-
+    try section(renderSearchBarSnapshot(dir:))
     try section(renderCompletionSnapshot(dir:))
     try section(renderStatusRowSnapshots(dir:))
     try section(renderStatusRowSegmentSnapshots(dir:))
     try section(renderStatusRowEditorSnapshots(dir:))
+    try section(renderStatusRowJobSnapshots(dir:))
     try section(renderWorkspaceCreateSnapshots(dir:))
     try section(renderUpdateSnapshots(dir:))
     try section(renderAttentionSnapshots(dir:))
     try section(renderHelpSnapshots(dir:))
     try section(renderHarnessSnapshots(dir:))
     try section(renderLinkHoverSnapshots(dir:))
+    try section(renderTerminalStatusSnapshots(dir:))
   }
 
   private func chromeBand(_ model: StatusRowModel, size: NSSize, windowIsMain: Bool = true)
@@ -92,7 +91,7 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     .environment(\.windowIsMain, windowIsMain)
   }
 
-  private func writeChromeBandPair(_ model: StatusRowModel, size: NSSize, name: String, dir: URL)
+  func writeChromeBandPair(_ model: StatusRowModel, size: NSSize, name: String, dir: URL)
     throws
   {
     try writePNG(chromeBand(model, size: size), size: size, name: "\(name).png", dir: dir)
@@ -101,7 +100,7 @@ final class DesignGallerySnapshotTests: ShotTestCase {
       name: "\(name)_inactive.png", dir: dir)
   }
 
-  private var statusRowStageSize: NSSize { NSSize(width: 640, height: 520) }
+  var statusRowStageSize: NSSize { NSSize(width: 640, height: 520) }
 
   private func renderStatusRowSnapshots(dir: URL) throws {
     let size = statusRowStageSize

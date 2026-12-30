@@ -96,17 +96,22 @@ extension ControlWireTests {
     XCTAssertNil(launched?["agentSessionId"])
   }
 
-  func testTabClosedWhileWaitingForReadyIsAgentExited() {
+  func testLosingTheAgentWhileWaitingForReadyIsAgentExited() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
+    let losses: [ControlEvent] = [
+      .tabClosed(tabId: 4344),
+      .agentState(tabId: 4344, state: nil, message: nil, sessionId: nil),
+    ]
+    for (index, loss) in losses.enumerated() {
+      launch(wire, id: index, method: "spawn_agent", command: "claude")
+      ControlServer.shared.emit(loss)
+      let response = wire.nextResponse()
 
-    launch(wire, id: 1, method: "spawn_agent", command: "claude")
-    ControlServer.shared.emit(.tabClosed(tabId: 4344))
-    let response = wire.nextResponse()
-
-    XCTAssertEqual(errorCode(response), -32000)
-    XCTAssertEqual(
-      (response?["error"] as? [String: Any])?["message"] as? String, "agent exited")
+      XCTAssertEqual(errorCode(response), -32000, loss.kind)
+      XCTAssertEqual(
+        (response?["error"] as? [String: Any])?["message"] as? String, "agent exited", loss.kind)
+    }
   }
 
   func testInvalidTimeoutIsRejectedBeforeLaunching() {

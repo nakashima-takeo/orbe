@@ -4,8 +4,14 @@ import XCTest
 
 final class SessionStoreTabGroupTests: OrbeTestCase {
 
+  private static let jobPrefix = "job:"
+
   func tab(_ key: String) -> WorkspaceTab {
-    let tab = WorkspaceTab(cwd: "/tmp", group: TabGroup(key: key))
+    let isJob = key.hasPrefix(Self.jobPrefix)
+    let group = TabGroup(key: isJob ? String(key.dropFirst(Self.jobPrefix.count)) : key)
+    let tab = WorkspaceTab(
+      id: TestTabIds.next(), cwd: "/tmp", group: group, terminal: TabTerminalFake(),
+      openedByJob: isJob)
     tab.explicitTitle = key
     return tab
   }
@@ -21,7 +27,9 @@ final class SessionStoreTabGroupTests: OrbeTestCase {
     SessionStore(workspaces: [workspace(keys, active: active)], activeWorkspace: 0)
   }
 
-  func keys(_ ws: Workspace) -> [String] { ws.tabs.map(\.groupKey) }
+  func keys(_ ws: Workspace) -> [String] {
+    ws.tabs.map { ($0.isJobTab ? Self.jobPrefix : "") + $0.groupKey }
+  }
 
   func activeTab(_ ws: Workspace) -> WorkspaceTab { ws.selectedTab! }
 
@@ -62,6 +70,15 @@ final class SessionStoreTabGroupTests: OrbeTestCase {
     XCTAssertEqual(store.insertTab(new, intoWorkspaceAt: 0), 2, "a の連の右端 = index 2")
     XCTAssertEqual(keys(store.current), ["a", "a", "a", "b"])
     XCTAssertTrue(store.current.tabs[2] === new)
+  }
+
+  func testInsertedTabsStayOnTheirOwnSide() {
+    let store = makeStore(["a", "b", "job:b", "job:c"])
+
+    for key in ["b", "job:b", "c", "job:a"] { store.insertTab(tab(key), intoWorkspaceAt: 0) }
+
+    XCTAssertEqual(
+      keys(store.current), ["a", "b", "b", "c", "job:b", "job:b", "job:c", "job:a"])
   }
 
   func testInsertTabIntoActiveWorkspaceKeepsActiveOnSameTab() {

@@ -7,9 +7,32 @@ enum GitRemoteBranchFetch: Equatable {
 }
 
 extension GitRepo {
-  func worktrees(completion: @escaping ([GitWorktree]) -> Void) {
-    runner.run(["worktree", "list"] + WorktreeParser.listOptions, cwd: root) { output in
-      completion(output.isSuccess ? WorktreeParser.parse(output.stdoutText) : [])
+  var mainWorktree: String {
+    let common =
+      realpath(commonDir, nil).map { ptr in
+        defer { free(ptr) }
+        return String(cString: ptr)
+      } ?? (commonDir as NSString).standardizingPath
+    return (common as NSString).lastPathComponent == ".git"
+      ? (common as NSString).deletingLastPathComponent
+      : common
+  }
+
+  func worktrees(
+    holding lease: GitWorktreeQueue.Lease? = nil,
+    handle: GitRunner.Handle = .init(),
+    completion: @escaping ([GitWorktree]) -> Void
+  ) {
+    let args = ["worktree", "list"] + WorktreeParser.listOptions
+    GitWorktreeQueue.read(worktreeQueueKey, handle: handle, holding: lease) { acquired, leave in
+      guard acquired, !handle.isCancelled else {
+        leave()
+        return completion([])
+      }
+      self.runner.run(args, cwd: self.root, handle: handle) { output in
+        leave()
+        completion(output.isSuccess ? WorktreeParser.parse(output.stdoutText) : [])
+      }
     }
   }
 
@@ -187,26 +210,15 @@ extension GitRepo {
     path: String, base: String, newBranch: GitNewBranch?, mainWorktree: String,
     completion: @escaping (GitFailure?) -> Void
   ) {
-    createWorktree(
-      at: path, mainWorktree: mainWorktree, handle: .init(), completion: completion
-    ) { done in
-      self.runWorktreeAdd(path: path, base: base, newBranch: newBranch, handle: .init()) {
-        if case .hookTimedOut = $0 { done(nil) } else { done($0) }
-      }
-    }
-  }
-
-  func createWorktree(
-    at path: String, mainWorktree: String, handle: GitRunner.Handle,
-    completion: @escaping (GitFailure?) -> Void,
-    by create: @escaping (_ done: @escaping (GitFailure?) -> Void) -> Void
-  ) {
-    GitWorktreeQueue.enter(commonDir, handle: handle) { leave in
+    GitWorktreeQueue.enter(worktreeQueueKey, handle: .init()) { _, leave in
       let exclusion = GitWorktreeExclude.entry(
         worktreePath: path, worktreeRoot: mainWorktree,
         parentIsNew: !FileManager.default.fileExists(
           atPath: (path as NSString).deletingLastPathComponent))
-      create { failure in
+      self.runWorktreeAdd(
+        path: path, base: base, newBranch: newBranch, handle: .init()
+      ) { rawFailure in
+        let failure: GitFailure? = if case .hookTimedOut = rawFailure { nil } else { rawFailure }
         guard failure == nil else {
           leave()
           return completion(failure)

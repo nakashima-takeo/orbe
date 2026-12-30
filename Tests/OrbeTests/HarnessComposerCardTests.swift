@@ -29,7 +29,8 @@ final class HarnessComposerCardTests: OrbeTestCase {
   }
 
   func testTurnMetaAppearsOnlyForLandedCompletionWithRecordedMeta() {
-    let meta = HarnessTurnMeta(kind: .claude, model: "claude-opus-4-6", durationMs: 14_240)
+    let meta = HarnessTurnMeta(
+      kind: .claude, model: "claude-opus-4-6", effort: "high", durationMs: 14_240)
     let landed = HarnessStreamEntryMapper.mapOutcomeEntry(
       id: "o1", outcome: .completed(waits: [], reportedTo: nil, held: false, meta: meta))
     guard case .elements(let landedElements) = landed, landedElements.count == 1,
@@ -41,8 +42,8 @@ final class HarnessComposerCardTests: OrbeTestCase {
       landedPiece.kind,
       .turnMeta(
         HarnessTurnMetaDisplay(
-          modelPair: HarnessModelPairParts(model: "opus-4-6", cli: "claude"), modelOnly: nil,
-          duration: "14.2s")))
+          modelPair: HarnessModelPairParts(model: "opus-4-6", cli: "claude", effort: "high"),
+          modelOnly: nil, duration: "14.2s")))
     XCTAssertFalse(landedPiece.isTurnAnchor, "完了メタ行はターンジャンプの錨にしない")
     XCTAssertEqual(
       HarnessStreamEntryMapper.turnMetaDisplay(

@@ -20,12 +20,6 @@ final class SurfaceClipboardTests: OrbeTestCase {
     if let text { Ghostty.pasteboard.setString(text, forType: .string) }
   }
 
-  private func useUserConfig(_ contents: String) throws {
-    let userConfig = try XCTUnwrap(Config.userFileURLOverride)
-    try contents.write(to: userConfig, atomically: true, encoding: .utf8)
-    Ghostty.shared.reloadConfig()
-  }
-
   private static let commandA = PhysicalKey(
     keyCode: kVK_ANSI_A, characters: "a", unmodified: "a", modifiers: .command)
   private static let commandC = PhysicalKey(
@@ -53,22 +47,28 @@ final class SurfaceClipboardTests: OrbeTestCase {
 
   func testCommandVPastesClipboardTextInBracketedPaste() throws {
     let dump = try dump(.paste)
+    let surface = dump.stream.surface
     setClipboard("日本語\nsecond line")
 
-    Self.commandV.type(into: dump.tab.surface!)
+    Self.commandV.type(into: surface)
 
     let expected = TtyDumpTab.hex("\u{1b}[200~日本語\nsecond line\u{1b}[201~")
     XCTAssertEqual(dump.next(bytes: expected.count / 2), expected)
+    PhysicalKey.a.type(into: surface)
+    XCTAssertEqual(dump.next(bytes: 1), TtyDumpTab.hex("a"))
   }
 
   func testCommandVPastesMultiLineTextWithoutBracketedPaste() throws {
     let dump = try dump(.legacy)
+    let surface = dump.stream.surface
     setClipboard("日本語\nsecond line")
 
-    Self.commandV.type(into: dump.tab.surface!)
+    Self.commandV.type(into: surface)
 
     let expected = TtyDumpTab.hex("日本語\rsecond line")
     XCTAssertEqual(dump.next(bytes: expected.count / 2), expected)
+    PhysicalKey.a.type(into: surface)
+    XCTAssertEqual(dump.next(bytes: 1), TtyDumpTab.hex("a"))
   }
 
   func testCommandCCopiesSelectionToClipboard() throws {
@@ -97,6 +97,58 @@ final class SurfaceClipboardTests: OrbeTestCase {
     try Self.middleClick(into: dump.tab.surface!)
 
     XCTAssertEqual(dump.next(), TtyDumpTab.hex("middle-click paste"))
+  }
+
+  func testMiddleClickPastesNothingUntilTheScreenIsRestored() throws {
+    let dump = try dump(.paste)
+    setClipboard("first\nsecond")
+    let view = try XCTUnwrap(dump.tab.surface)
+
+    view.surface?.inputHandling = .hold
+    try Self.middleClick(into: view)
+    view.surface?.inputHandling = .pass
+    PhysicalKey.a.type(into: view)
+
+    XCTAssertEqual(dump.next(), TtyDumpTab.hex("a"))
+  }
+
+  func testAHeldPasteUsesTheClipboardOfWhenItsKeyWasPressed() throws {
+    try useUserConfig("keybind = ctrl+a>x=paste_from_clipboard\n")
+    let prefix = PhysicalKey(
+      keyCode: kVK_ANSI_A, characters: "\u{1}", unmodified: "a", modifiers: .control)
+    let x = PhysicalKey(keyCode: kVK_ANSI_X, characters: "x", unmodified: "x", modifiers: [])
+    for (name, start, paste) in [("⌘V", nil, Self.commandV), ("続けて押すキー", prefix, x)] {
+      let dump = try dump(.paste)
+      let view = try XCTUnwrap(dump.tab.surface)
+      setClipboard("before")
+
+      view.surface?.inputHandling = .hold
+      PhysicalKey.a.type(into: view)
+      start?.type(into: view)
+      setClipboard("1\n2")
+      paste.type(into: view)
+      PhysicalKey.a.type(into: view)
+      setClipboard("after")
+      view.surface?.inputHandling = .pass
+      Self.commandV.type(into: view)
+
+      let expected = TtyDumpTab.hex(
+        "a\u{1b}[200~1\n2\u{1b}[201~a\u{1b}[200~after\u{1b}[201~")
+      XCTAssertEqual(dump.next(bytes: expected.count / 2), expected, name)
+    }
+  }
+
+  func testAHeldPasteAfterAHeldCopyPastesTheCopiedText() throws {
+    let dump = try dump(.legacy)
+    let view = try XCTUnwrap(dump.tab.surface)
+    setClipboard("before copy")
+
+    view.surface?.inputHandling = .hold
+    Self.commandA.type(into: view)
+    Self.commandV.type(into: view)
+    view.surface?.inputHandling = .pass
+
+    XCTAssertEqual(dump.next(), TtyDumpTab.hex("READY"))
   }
 
   func testCommandShiftVPastesClipboardText() throws {

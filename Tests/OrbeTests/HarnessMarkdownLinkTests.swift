@@ -93,7 +93,144 @@ final class HarnessMarkdownLinkTests: OrbeTestCase {
     }
   }
 
-  private func localPaths(in markdown: String) -> [String] {
+  func testBareMailtoDetectedAsWebLink() {
+    XCTAssertEqual(
+      webLinks(in: "https://example.org/a、mailto:user@example.com"),
+      [
+        "https://example.org/a → https://example.org/a",
+        "mailto:user@example.com → mailto:user@example.com",
+      ])
+    XCTAssertEqual(localPaths(in: "https://example.org/a、mailto:user@example.com"), [])
+
+    XCTAssertEqual(
+      webLinks(in: "mailto:user@example.com"),
+      ["mailto:user@example.com → mailto:user@example.com"])
+    XCTAssertEqual(localPaths(in: "mailto:user@example.com"), [])
+
+    XCTAssertEqual(
+      webLinks(in: "MAILTO:user@example.com?subject=hi"),
+      ["MAILTO:user@example.com?subject=hi → MAILTO:user@example.com?subject=hi"])
+    XCTAssertEqual(localPaths(in: "MAILTO:user@example.com?subject=hi"), [])
+
+    XCTAssertEqual(webLinks(in: "mailto:user@example.com\u{200B}"), [])
+    XCTAssertEqual(localPaths(in: "mailto:user@example.com\u{200B}"), [])
+
+    XCTAssertEqual(
+      webLinks(in: "mailto:help@example.com,https://example.org/a"),
+      [
+        "mailto:help@example.com → mailto:help@example.com",
+        "https://example.org/a → https://example.org/a",
+      ])
+    XCTAssertEqual(localPaths(in: "mailto:help@example.com,https://example.org/a"), [])
+  }
+
+  func testFileURLFragmentSuppressionAndValidDelimiters() {
+    let cases: [(String, [String])] = [
+      ("file:///tmp/（…）/etc/hosts", ["file:///tmp/（…）/etc/hosts → /tmp/（…）/etc/hosts"]),
+      ("file:///tmp/（…）", ["file:///tmp/（…） → /tmp/（…）"]),
+      ("file:///tmp/「省略」/etc/hosts", ["file:///tmp/「省略」/etc/hosts → /tmp/「省略」/etc/hosts"]),
+      ("file:///tmp/dir（1）/etc/hosts", ["file:///tmp/dir（1）/etc/hosts → /tmp/dir（1）/etc/hosts"]),
+      ("file:///etc/hosts（1）%2Ebak", ["file:///etc/hosts（1）%2Ebak → /etc/hosts（1）.bak"]),
+      (
+        "file:///etc/hosts（1）%2Ebak#L12",
+        ["file:///etc/hosts（1）%2Ebak#L12 → /etc/hosts（1）.bak L12"]
+      ),
+      ("file:///etc/hosts（旧）#L12", ["file:///etc/hosts（旧）#L12 → /etc/hosts（旧） L12"]),
+      (
+        "file:///tmp/dir（1）-tmp（2）/etc/hosts",
+        ["file:///tmp/dir（1）-tmp（2）/etc/hosts → /tmp/dir（1）-tmp（2）/etc/hosts"]
+      ),
+      ("file:///tmp/（…", ["file:///tmp/（… → /tmp/（…"]),
+      ("file:///tmp/（.env", ["file:///tmp/（.env → /tmp/（.env"]),
+      ("file:///tmp/（…）README.md", ["file:///tmp/（…）README.md → /tmp/（…）README.md"]),
+      ("file:///Users/me/資料（確定）.pdf", ["file:///Users/me/資料（確定）.pdf → /Users/me/資料（確定）.pdf"]),
+      (
+        "参照（file:///tmp/（…）/etc/hosts）。",
+        ["file:///tmp/（…）/etc/hosts → /tmp/（…）/etc/hosts"]
+      ),
+      (
+        "file://localhost/tmp/（…）/etc/hosts",
+        ["file://localhost/tmp/（…）/etc/hosts → /tmp/（…）/etc/hosts"]
+      ),
+      ("参照（file:///tmp/a.swift）。", ["file:///tmp/a.swift → /tmp/a.swift"]),
+      ("参照（file:///tmp/）。", ["file:///tmp/ → /tmp/"]),
+      ("＂file:///tmp/a.swift＂", ["file:///tmp/a.swift → /tmp/a.swift"]),
+      ("“file:///tmp/a.swift”", ["file:///tmp/a.swift → /tmp/a.swift"]),
+      ("＜file:///tmp/a.swift＞", ["file:///tmp/a.swift → /tmp/a.swift"]),
+      ("file:///tmp/a.swift （メモ）", ["file:///tmp/a.swift → /tmp/a.swift"]),
+      (
+        "file:///tmp/a.swift、/etc/hosts",
+        ["file:///tmp/a.swift → /tmp/a.swift", "/etc/hosts → /etc/hosts"]
+      ),
+      ("file:///tmp/a.swift#L10-L20", ["file:///tmp/a.swift#L10-L20 → /tmp/a.swift L10-L20"]),
+      (
+        "file:///tmp/（…）、/etc/hosts",
+        ["file:///tmp/（…） → /tmp/（…）", "/etc/hosts → /etc/hosts"]
+      ),
+      (
+        "file:///tmp/（…）/etc/hosts、/var/log/a.log",
+        [
+          "file:///tmp/（…）/etc/hosts → /tmp/（…）/etc/hosts",
+          "/var/log/a.log → /var/log/a.log",
+        ]
+      ),
+      (
+        "file:///tmp/a.swift（参照: file:///var/b.swift）",
+        ["file:///tmp/a.swift（参照 → /tmp/a.swift（参照", "file:///var/b.swift → /var/b.swift"]
+      ),
+      ("`file:///etc/hosts（1）%2Ebak`", ["file:///etc/hosts（1）%2Ebak → /etc/hosts（1）.bak"]),
+      ("[資料](file:///Users/me/資料（確定）.pdf)", ["資料 → /Users/me/資料（確定）.pdf"]),
+    ]
+    for (text, expected) in cases {
+      XCTAssertEqual(localPaths(in: text), expected, text)
+    }
+  }
+
+  func testFileURLNoteBracketsAndFollowingLinks() {
+    let mixed = "https://example.org/a、file:///tmp/a.swift"
+    XCTAssertEqual(webLinks(in: mixed), ["https://example.org/a → https://example.org/a"])
+    XCTAssertEqual(localPaths(in: mixed), ["file:///tmp/a.swift → /tmp/a.swift"])
+
+    let trailingWeb = "file:///tmp/（…）/etc/hosts、https://example.org/a"
+    XCTAssertEqual(webLinks(in: trailingWeb), ["https://example.org/a → https://example.org/a"])
+    XCTAssertEqual(
+      localPaths(in: trailingWeb), ["file:///tmp/（…）/etc/hosts → /tmp/（…）/etc/hosts"])
+
+    let notedWeb = "file:///tmp/a.swift（参照: https://example.org/a）"
+    XCTAssertEqual(webLinks(in: notedWeb), ["https://example.org/a → https://example.org/a"])
+    XCTAssertEqual(localPaths(in: notedWeb), ["file:///tmp/a.swift（参照 → /tmp/a.swift（参照"])
+
+    let notedDirWeb = "file:///tmp/（参照: https://example.org/a）"
+    XCTAssertEqual(webLinks(in: notedDirWeb), ["https://example.org/a → https://example.org/a"])
+    XCTAssertEqual(localPaths(in: notedDirWeb), ["file:///tmp/（参照 → /tmp/（参照"])
+
+    let unclosedNotedDirWeb = "file:///tmp/（参照: https://example.org/a"
+    XCTAssertEqual(
+      webLinks(in: unclosedNotedDirWeb), ["https://example.org/a → https://example.org/a"])
+    XCTAssertEqual(localPaths(in: unclosedNotedDirWeb), ["file:///tmp/（参照 → /tmp/（参照"])
+
+    let spacedNoteWeb = "file:///etc/hosts （メモ）(https://example.org/a)"
+    XCTAssertEqual(webLinks(in: spacedNoteWeb), ["https://example.org/a → https://example.org/a"])
+    XCTAssertEqual(localPaths(in: spacedNoteWeb), ["file:///etc/hosts → /etc/hosts"])
+
+    let deeplyNested =
+      "file:///tmp/" + String(repeating: "（", count: 2_000) + "a.swift"
+      + String(repeating: "）", count: 2_000)
+    XCTAssertEqual(localPaths(in: deeplyNested).count, 1)
+
+    let manySeparated = String(repeating: "file:///tmp/a（1）.swift ", count: 2_000)
+    XCTAssertEqual(localPaths(in: manySeparated).count, 2_000)
+  }
+
+  func webLinks(in markdown: String) -> [String] {
+    guard case .paragraph(let runs)? = HarnessMarkdown.blocks(markdown).first else { return [] }
+    return runs.compactMap { run in
+      guard case .web(let url)? = run.link?.link else { return nil }
+      return "\(run.text) → \(url.absoluteString)"
+    }
+  }
+
+  func localPaths(in markdown: String) -> [String] {
     guard case .paragraph(let runs)? = HarnessMarkdown.blocks(markdown).first else { return [] }
     return runs.compactMap { run in
       guard case .localPath(let reference)? = run.link?.link else { return nil }

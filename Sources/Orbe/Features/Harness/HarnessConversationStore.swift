@@ -345,7 +345,7 @@ extension HarnessConversationStore {
       .init(
         conversationId: conversationId, id: session.id, seq: session.seq, kind: session.kind,
         parentId: session.parentId, agent: session.agent, agentSource: session.agentSource,
-        model: session.model, agentSessionId: session.agentSessionId,
+        model: session.model, effort: session.effort, agentSessionId: session.agentSessionId,
         autoFallbackDisabled: session.autoFallbackDisabled
       ))
     if let parentId = session.parentId {

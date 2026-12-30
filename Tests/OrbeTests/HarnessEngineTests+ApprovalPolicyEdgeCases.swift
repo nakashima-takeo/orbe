@@ -59,11 +59,7 @@ extension HarnessEngineTests {
     pumpMain(until: { FileManager.default.fileExists(atPath: childIn) }, timeout: Support.timeout)
 
     _ = kill(rootPid, SIGKILL)
-    let deadline = Date().addingTimeInterval(3.0)
-    while !rootConn.hasExited, Date() < deadline {
-      Thread.sleep(forTimeInterval: 0.002)
-    }
-    XCTAssertTrue(rootConn.hasExited)
+    XCTAssertTrue(sleepUntil(Support.timeout) { rootConn.hasExited }, "ioQueue で親プロセスの終了を検知済み")
     let direct = hub.rejectIfRootExitedDuringSwitch(rootConn)
     guard case .rejected = direct else {
       return XCTFail(

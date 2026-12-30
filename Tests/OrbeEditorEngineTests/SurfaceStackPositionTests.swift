@@ -120,6 +120,86 @@ final class SurfaceStackPositionTests: EngineTestCase {
     XCTAssertEqual(s.b.surface.scrollPosition.y, 0, accuracy: 0.001)
   }
 
+  func testMovingASurfaceToAnotherSectionClearsBothAnchorsAndTheUncommittedShift() throws {
+    let s = try makeStack()
+    let (stack, surface) = (s.stack, s.a.surface)
+    let zone = BoxZone(height: 18)
+    surface.setRows(SurfaceRows(insertions: [RowInsertion(line: 8, content: .zone(zone))]))
+    surface.reveal(from: RowPosition(line: 10), to: RowPosition(line: 11), policy: .center)
+    stack.flush()
+    surface.reveal(from: RowPosition(line: 20), to: RowPosition(line: 21), policy: .center)
+    zone.height += 36
+    surface.redrawZone(zone)
+    XCTAssertEqual(stack.pendingRevealedShift, 36, accuracy: 0.001)
+    let destination = stack.shownPosition.y
+    stack.setSections(
+      [
+        StackSection(id: "a", body: .surface(s.b.surface)),
+        StackSection(id: "b", body: .surface(surface)),
+      ], layout: StackLayout())
+    XCTAssertEqual(stack.revealed?.anchor, .top)
+    XCTAssertEqual(stack.pendingRevealedShift, 0)
+    guard case .destination(let pending) = stack.pendingPosition else {
+      return XCTFail("区画の宛先が必要")
+    }
+    XCTAssertEqual(pending.anchor, .top)
+    stack.flush()
+    XCTAssertEqual(stack.position.y, destination, accuracy: 0.001)
+  }
+
+  func testOppositeResizesClampTheRevealedPositionAtBothEdgesBeforeAndAfterFlush() throws {
+    for end in [false, true] {
+      let opened = try openForStack(rows(40))
+      let surface = opened.surface
+      let above = BoxZone(height: 54)
+      let below = BoxZone(height: 54)
+      surface.setRows(
+        SurfaceRows(insertions: [
+          RowInsertion(line: 2, content: .zone(above)),
+          RowInsertion(line: 39, content: .zone(below)),
+        ]))
+      let stack = makeSurfaceStack()
+      stack.viewStateDidChange(
+        size: CGSize(width: 800, height: 360), scale: 2, space: FrameMaterial.defaultSpace,
+        visible: false)
+      stack.setSections(
+        [
+          StackSection(id: "file", body: .surface(surface)),
+          StackSection(id: "tail", body: .picture(BoxZone(height: 36))),
+        ], layout: StackLayout())
+      stack.scrollToDocumentEdge(end: end)
+      stack.flush()
+      let edge = stack.position.y
+      let row = end ? 36 : 7
+      surface.reveal(from: RowPosition(line: row), to: RowPosition(line: row + 1), policy: .minimal)
+      stack.flush()
+      XCTAssertEqual(stack.position.y, edge, accuracy: 0.001)
+      let dy = end ? 36.0 : -36.0
+      transactMetalTextSurfaces {
+        above.height += CGFloat(dy)
+        below.height -= CGFloat(dy)
+        surface.redrawZone(above)
+        surface.redrawZone(below)
+      }
+      XCTAssertEqual(stack.limits(), stack.committedLimits)
+      XCTAssertEqual(stack.pendingRevealedShift, dy, accuracy: 0.001)
+      XCTAssertEqual(stack.shownPosition.y, edge, accuracy: 0.001)
+      stack.flush()
+      XCTAssertEqual(stack.position.y, edge, accuracy: 0.001)
+      above.height += 36
+      surface.redrawZone(above)
+      XCTAssertEqual(stack.shownPosition.y, edge + 36, accuracy: 0.001)
+      stack.flush()
+      XCTAssertEqual(stack.position.y, edge + 36, accuracy: 0.001)
+      stack.adjustScroll(by: -18)
+      above.height += 36
+      surface.redrawZone(above)
+      XCTAssertEqual(stack.shownPosition.y, edge + 54, accuracy: 0.001)
+      stack.flush()
+      XCTAssertEqual(stack.position.y, edge + 54, accuracy: 0.001)
+    }
+  }
+
   func testPlacingBelowTheUnflushedTextOfAMountedSurfaceKeepsThePosition() throws {
     let s = try makeStack()
     try Data((0..<200).map { "let b\($0) = \($0)" }.joined(separator: "\n").utf8).write(

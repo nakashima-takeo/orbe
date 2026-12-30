@@ -1,10 +1,30 @@
 import Foundation
 
+struct HarnessModelSwitchCommand {
+  let session: HarnessSession
+  let connection: HarnessACPConnection
+  let choice: HarnessModelChoice
+  let model: String
+  let trigger: HarnessHandoffTrigger?
+
+  func accepts(_ actual: String) -> Bool { trigger == nil || actual == model }
+}
+
+enum HarnessConfigChangeOutcome<Value> {
+  case applied(Value)
+  case superseded
+  case topSessionExited
+  case failed(Error)
+}
+
 extension HarnessHub {
   func setModel(_ value: String, origin: HarnessModelSwitchOrigin) async -> HarnessSetModelResult {
     guard !closing else { return .rejected("会話は終了しています。") }
     let root = rootSession
-    guard !root.isModelSwitching, !root.isHandoffInProgress, root.recoveryWait?.isProbing != true
+    guard root.configChange != .effort else {
+      return rejectModel(requested: value, reason: "effort の変更を実行中のためモデルを切り替えられません。")
+    }
+    guard root.configChange == nil, !root.isHandoffInProgress, root.recoveryWait?.isProbing != true
     else {
       return rejectModel(requested: value, reason: "モデル切替を実行中のため切り替えられません。")
     }
@@ -30,74 +50,105 @@ extension HarnessHub {
       return rejectModel(requested: value, reason: "モデル「\(safeValue)」は現在の選択肢に存在しません。")
     }
 
-    let context = ModelSwitchContext(
-      conn: conn, token: root.connectionToken, requested: value, choice: choice, origin: origin)
     pauseRecoveryWaitForManualSwitch(root)
-    root.isModelSwitching = true
-    notify(.sessionsChanged)
-    do {
-      let actual = try await conn.setModel(value)
-      return finishModelSwitch(context: context, outcome: .success(actual))
-    } catch {
-      return finishModelSwitch(context: context, outcome: .failure(error))
-    }
-  }
-
-  private struct ModelSwitchContext {
-    let conn: HarnessACPConnection
-    let token: UInt64
-    let requested: String
-    let choice: HarnessModelChoice
-    let origin: HarnessModelSwitchOrigin
-  }
-
-  private func finishModelSwitch(
-    context: ModelSwitchContext,
-    outcome: Result<String, Error>
-  ) -> HarnessSetModelResult {
-    let root = rootSession
-    root.isModelSwitching = false
-    guard !closing, root.connection === context.conn, root.connectionToken == context.token else {
+    let command = HarnessModelSwitchCommand(
+      session: root, connection: conn, choice: choice, model: value, trigger: nil)
+    let outcome = await switchModel(command) { settleRecoveryWaitAfterManualSwitch(root) }
+    switch outcome {
+    case .applied(let actual):
+      if origin == .manual { onManualModelSelection?(root.kind, actual) }
+      notify(.sessionsChanged)
+      root.reconcile()
+      return .switched(actual)
+    case .superseded:
       resumePausedRecoveryWait(root)
       if !closing { notify(.sessionsChanged) }
       root.reconcile()
       return .rejected("会話は終了しています。")
-    }
-    switch outcome {
-    case .success(let actual):
-      let updatedChoice = HarnessModelChoice(
-        configId: context.choice.configId,
-        currentValue: actual,
-        options: context.conn.modelChoice()?.options ?? context.choice.options
-      )
-      withDatabaseBatch {
-        root.applyModelSwitch(actual: actual, choice: updatedChoice)
-        root.appendCommitted(
-          .model(
-            HarnessModelEntry(
-              result: .switched, requested: context.requested, current: actual,
-              options: updatedChoice.options, error: nil
-            )))
-        settleRecoveryWaitAfterManualSwitch(root)
-      }
-      recordModelChoice(updatedChoice, for: root.kind)
-      if context.origin == .manual { onManualModelSelection?(root.kind, actual) }
-      notify(.sessionsChanged)
-      root.reconcile()
-      return .switched(actual)
-    case .failure(let error):
-      if case HarnessACPError.processExited(let reason) = error, reason.cause != .requested {
-        onTopSessionExited(reason)
-        return .rejected("会話は終了しています。")
-      }
+    case .topSessionExited:
+      return .rejected("会話は終了しています。")
+    case .failed(let error):
       let reason = HarnessTextSanitizer.sanitizeErrorMessage(
         HarnessSession.describeError(error),
         fallback: "モデルの切り替えに失敗しました。"
       )
-      let result = rejectModel(requested: context.requested, reason: reason)
+      let result = rejectModel(requested: value, reason: reason)
       resumePausedRecoveryWait(root)
       root.reconcile()
       return result
+    }
+  }
+
+  func switchModel(
+    _ command: HarnessModelSwitchCommand, recording: () -> Void = {}
+  ) async -> HarnessConfigChangeOutcome<String> {
+    let session = command.session
+    let conn = command.connection
+    let choiceBeforeSwitch = conn.modelChoice()
+    let outcome = await changeConfig(.model, of: session, on: conn) {
+      let actual = try await conn.setModel(command.model)
+      return (model: actual, desiredEffort: try await session.applyEffortAfterModel(on: conn))
+    }
+    switch outcome {
+    case .applied(let applied):
+      let updated = command.choice.applying(applied.model, response: conn.modelChoice())
+      withDatabaseBatch {
+        session.applyModelSwitch(
+          actual: applied.model, choice: updated, desiredEffort: applied.desiredEffort)
+        guard command.accepts(applied.model) else {
+          session.currentModelRevision &+= 1
+          return
+        }
+        session.appendCommitted(
+          .model(
+            HarnessModelEntry(
+              result: .switched, requested: command.model, current: applied.model,
+              options: updated.options, error: nil, trigger: command.trigger)))
+        recording()
+      }
+      recordModelChoice(updated, for: session.kind)
+      recordReportedEffort(of: session)
+      return .applied(applied.model)
+    case .superseded: return .superseded
+    case .topSessionExited: return .topSessionExited
+    case .failed(let error):
+      if !conn.hasExited, conn.modelChoice() != choiceBeforeSwitch {
+        session.applyReportedConfig(conn.latestConfigOptions)
+      }
+      return .failed(error)
+    }
+  }
+
+  func changeConfig<Value>(
+    _ change: HarnessConfigChange,
+    of session: HarnessSession,
+    on conn: HarnessACPConnection,
+    _ body: @MainActor () async throws -> Value
+  ) async -> HarnessConfigChangeOutcome<Value> {
+    let token = session.connectionToken
+    session.configChange = change
+    notify(.sessionsChanged)
+    let result: Result<Value, Error>
+    do {
+      result = .success(try await body())
+    } catch {
+      result = .failure(error)
+    }
+    session.configChange = nil
+    guard !closing, !session.stopped, session.connection === conn,
+      session.connectionToken == token
+    else { return .superseded }
+    switch result {
+    case .success(let value):
+      return .applied(value)
+    case .failure(let error):
+      if session.isRoot, case HarnessACPError.processExited(let reason) = error,
+        reason.cause != .requested
+      {
+        onTopSessionExited(reason)
+        return .topSessionExited
+      }
+      return .failed(error)
     }
   }
 

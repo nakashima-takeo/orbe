@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 
 enum HarnessSystemPromptDelivery: Equatable, Sendable {
@@ -52,8 +51,17 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
   let initialModel: HarnessACPInitialModelOutcome?
   let initialApprovalMode: HarnessACPModeApplyOutcome?
   let approvalPolicyDowngrade: HarnessACPApprovalPolicyDowngrade?
+  let desiredEffort: String?
   let supportsQuota: Bool
   let excludedHTTPMCPServers: [String]
+
+  func effectiveModel(choice: HarnessModelChoice?, fallback: String? = nil) -> String? {
+    switch initialModel {
+    case .applied(_, let actual): actual
+    case .fallback(_, let actual, _): actual
+    case nil: choice?.currentValue ?? fallback
+    }
+  }
 
   init(
     name: String,
@@ -62,6 +70,7 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
     initialModel: HarnessACPInitialModelOutcome?,
     initialApprovalMode: HarnessACPModeApplyOutcome?,
     approvalPolicyDowngrade: HarnessACPApprovalPolicyDowngrade?,
+    desiredEffort: String? = nil,
     supportsQuota: Bool = false,
     excludedHTTPMCPServers: [String] = []
   ) {
@@ -71,6 +80,7 @@ struct HarnessACPConnectionInfo: Equatable, Sendable {
     self.initialModel = initialModel
     self.initialApprovalMode = initialApprovalMode
     self.approvalPolicyDowngrade = approvalPolicyDowngrade
+    self.desiredEffort = desiredEffort
     self.supportsQuota = supportsQuota
     self.excludedHTTPMCPServers = excludedHTTPMCPServers
   }
@@ -88,10 +98,12 @@ struct HarnessACPStartOptions {
   let arguments: [String]
   let cwd: String
   let environment: [String: String]?
+  let addedEnvironment: [String: String]
   let systemPrompt: String
   let mcpServers: [HarnessACPMCPServer]
   let initialModel: String?
   let initialModelMode: HarnessACPInitialModelMode
+  let effortRule: HarnessEffortRule
   let preferredApprovalModes: [String]
   let fallbackApprovalModes: [HarnessACPApprovalModeFallback]
   let resumeSessionId: String?
@@ -105,10 +117,12 @@ struct HarnessACPStartOptions {
     arguments: [String] = [],
     cwd: String,
     environment: [String: String]? = nil,
+    addedEnvironment: [String: String] = [:],
     systemPrompt: String = "",
     mcpServers: [HarnessACPMCPServer] = [],
     initialModel: String? = nil,
     initialModelMode: HarnessACPInitialModelMode = .required,
+    effortRule: HarnessEffortRule = .init(scene: .newSession(nil), policy: .init()),
     preferredApprovalModes: [String] = [],
     fallbackApprovalModes: [HarnessACPApprovalModeFallback] = [],
     resumeSessionId: String? = nil,
@@ -121,10 +135,12 @@ struct HarnessACPStartOptions {
     self.arguments = arguments
     self.cwd = cwd
     self.environment = environment
+    self.addedEnvironment = addedEnvironment
     self.systemPrompt = systemPrompt
     self.mcpServers = mcpServers
     self.initialModel = initialModel
     self.initialModelMode = initialModelMode
+    self.effortRule = effortRule
     self.preferredApprovalModes = preferredApprovalModes
     self.fallbackApprovalModes = fallbackApprovalModes
     self.resumeSessionId = resumeSessionId
@@ -211,6 +227,13 @@ typealias HarnessACPToolCallUpdate = HarnessACPToolCallInfo
 struct HarnessACPSelectOption: Codable, Equatable, Sendable {
   let value: String
   let name: String
+  let description: String?
+
+  init(value: String, name: String, description: String? = nil) {
+    self.value = value
+    self.name = name
+    self.description = description
+  }
 }
 
 struct HarnessACPConfigOption: Equatable, Sendable {
@@ -226,7 +249,15 @@ struct HarnessModelChoice: Equatable, Sendable {
   let currentValue: String
   let options: [HarnessACPSelectOption]
 
-  var isAuthoritative: Bool { !currentValue.isEmpty && !options.isEmpty }
+  var isAuthoritative: Bool {
+    HarnessIdentifier.isValidModelName(currentValue) && !options.isEmpty
+  }
+
+  func applying(_ actual: String, response: HarnessModelChoice?) -> Self {
+    let received = response?.options ?? []
+    return Self(
+      configId: configId, currentValue: actual, options: received.isEmpty ? options : received)
+  }
 }
 
 struct HarnessACPAvailableCommand: Codable, Equatable, Sendable {
@@ -318,50 +349,4 @@ struct HarnessACPExitReason: Equatable, Sendable, CustomStringConvertible {
 enum HarnessRequiredCapability: String, Equatable, Sendable {
   case resume
   case systemPromptAppend
-}
-
-enum HarnessACPError: Error, LocalizedError, Equatable, Sendable {
-  static let quotaExceededCode: Int64 = -32003
-
-  case executableNotFound(String)
-  case spawnFailed(executable: String, errno: Int32)
-  case unsupportedProtocolVersion(HarnessJSONValue?)
-  case unsupportedCapability(HarnessRequiredCapability)
-  case invalidResponse(method: String, detail: String)
-  case rpcError(method: String, code: Int64, message: String, data: HarnessJSONValue? = nil)
-  case modelOptionUnavailable(requested: String)
-  case approvalModeUnavailable(preferred: [String], detail: String?)
-  case processExited(HarnessACPExitReason)
-  case connectionClosed
-
-  var errorDescription: String? {
-    switch self {
-    case .executableNotFound(let executable):
-      "ACP 実行ファイルが見つかりません: \(executable)"
-    case .spawnFailed(let executable, let code):
-      "ACP プロセスを起動できません（\(executable)）: \(String(cString: strerror(code)))"
-    case .unsupportedProtocolVersion(let version):
-      "未対応の ACP プロトコルバージョンです: \(String(describing: version))"
-    case .unsupportedCapability(.resume):
-      "必須機能 sessionCapabilities.resume が申告されていません。"
-    case .unsupportedCapability(.systemPromptAppend):
-      "必須機能 systemPrompt append が申告されていません。"
-    case .invalidResponse(let method, let detail):
-      "ACP 応答が不正です（\(method)）: \(detail)"
-    case .rpcError(let method, let code, let message, _):
-      "ACP RPC エラー（\(method), code \(code)）: \(message)"
-    case .modelOptionUnavailable(let requested):
-      "モデル設定項目が存在しないため、モデル \(requested) を指定できません。"
-    case .approvalModeUnavailable(let preferred, let detail):
-      if let detail, !detail.isEmpty {
-        "承認モード（\(preferred.joined(separator: ", "))）を適用できません: \(detail)"
-      } else {
-        "承認モード（\(preferred.joined(separator: ", "))）に対応する設定項目または選択肢が存在しません。"
-      }
-    case .processExited(let reason):
-      reason.description
-    case .connectionClosed:
-      "ACP 接続は終了しています。"
-    }
-  }
 }

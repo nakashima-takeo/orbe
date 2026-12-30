@@ -1,4 +1,5 @@
 import OrbeSound
+import OrbeTerminalWire
 import XCTest
 
 @testable import Orbe
@@ -28,7 +29,9 @@ extension WindowControllerReportAgentTests {
     let wc = WindowController()
     let workspace = try XCTUnwrap(wc.workspaces.first { $0.name == "mixed" })
     workspace.lastUsedAt = Date(timeIntervalSinceReferenceDate: 9_000)
-    let tabId = try wc.controlSpawn(workspaceId: workspace.id, cwd: nil, command: nil).get()
+    let tabId = try wc.controlSpawn(
+      workspaceId: workspace.id, cwd: nil, command: nil, openedByJob: false
+    ).get()
     let live = try XCTUnwrap(wc.controlResolveTab(tabId))
 
     XCTAssertFalse(wc.current === workspace)
@@ -45,7 +48,7 @@ extension WindowControllerReportAgentTests {
     let stampBefore = fixture.workspace.lastUsedAt
     let sound = try XCTUnwrap(fixture.wc.soundPlayer as? SoundPlayerFake)
 
-    fixture.wc.controlReportAgent(
+    fixture.wc.deliverReport(
       tab: fixture.live,
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
@@ -68,7 +71,7 @@ extension WindowControllerReportAgentTests {
   func testClosingLastLiveBackgroundTabRetractsAttentionAndReturnsWorkspaceToDormant() throws {
     let fixture = try makeControllerAndMixedBackground()
     let stampBefore = fixture.workspace.lastUsedAt
-    fixture.wc.controlReportAgent(
+    fixture.wc.deliverReport(
       tab: fixture.live,
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
@@ -126,7 +129,8 @@ extension WindowControllerReportAgentTests {
     XCTAssertTrue(try live().dormant, "前提: 配下のタブを一度も起こしていない")
     wc.flushChrome()
 
-    _ = try wc.controlSpawn(workspaceId: sleeping.id, cwd: nil, command: nil).get()
+    _ = try wc.controlSpawn(workspaceId: sleeping.id, cwd: nil, command: nil, openedByJob: false)
+      .get()
     wc.flushChrome()
 
     XCTAssertFalse(try live().dormant, "素シェル 1 枚の起床で行の減光が解ける")
@@ -143,7 +147,7 @@ extension WindowControllerReportAgentTests {
     XCTAssertTrue(palette.render.onRight(), "詳細メニューへ潜る")
     XCTAssertEqual(palette.render.breadcrumb, "‹ mixed")
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: fixture.live, report: AgentHookReport(agent: "claude", state: "working"))
     wc.flushChrome()
 

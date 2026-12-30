@@ -25,7 +25,8 @@ extension HarnessPalettesTests {
 
     var captions: Set<String> = []
     for blocker in [
-      HarnessApprovalPolicySwitchBlocker.closing, .switching, .modelSwitching, .notReady,
+      HarnessApprovalPolicySwitchBlocker.closing, .switching, .modelSwitching, .effortChanging,
+      .notReady,
     ] {
       stub.setBlocker(blocker)
       palette.sync()
@@ -37,7 +38,7 @@ extension HarnessPalettesTests {
       XCTAssertNil(palette.selectedPolicy, "切替不可の間は選択を置かない")
       palette.tap(.ask)
     }
-    XCTAssertEqual(captions.count, 4, "排他ブロック 4 種が個別の理由文言を表示する")
+    XCTAssertEqual(captions.count, 5, "排他ブロックの種別ごとに異なる理由文言を表示する")
     XCTAssertTrue(stub.applied.isEmpty)
     XCTAssertEqual(dismissed, 0)
 

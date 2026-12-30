@@ -82,13 +82,14 @@ final class ControlWireTests: OrbeTestCase {
   func testWithoutTargetIsNoWindow() {
     let wire = startWireWithoutTarget()
 
-    wire.send(["jsonrpc": "2.0", "id": 16, "method": "list_tabs"])
-    let response = wire.nextResponse()
+    for (id, method) in ["list_tabs", "get_tab_text"].enumerated() {
+      let response = wire.request(id: id, method: method)
 
-    XCTAssertEqual(errorCode(response), -32000, "target 不在は -32000")
-    XCTAssertEqual(
-      (response?["error"] as? [String: Any])?["message"] as? String, "no window",
-      "message も契約の一部（クライアントが「Orbe 未起動」と区別する）")
+      XCTAssertEqual(errorCode(response), -32000, "\(method): target 不在は -32000")
+      XCTAssertEqual(
+        (response?["error"] as? [String: Any])?["message"] as? String, "no window",
+        "\(method): message も契約の一部（クライアントが「Orbe 未起動」と区別する）")
+    }
   }
 
   func testCompletionSilentMethodsStaySilentWithoutTarget() {

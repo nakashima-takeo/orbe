@@ -130,7 +130,8 @@ extension HarnessStreamModel {
       previousDiff: currentSessionDiffReuse
     )
     let context = makeCommittedMappingContext(for: sid, collector: collector)
-    committedProjection = HarnessStreamEntryMapper.mapCommitted(rawEntries, context: context)
+    committedProjection = HarnessStreamEntryMapper.mapCommitted(
+      rawEntries, context: context, previousBodies: expandedLogBodies(in: sid))
     currentSessionMarkdownReuse = collector.nextMarkdown
     currentSessionDiffReuse = collector.nextDiff
     displayedTurnAnchorIDs = committedProjection.turnAnchorIDs
@@ -139,6 +140,26 @@ extension HarnessStreamModel {
       projectPending(pending)
     }
     rebuildDisplayedItems()
+  }
+
+  private func expandedLogBodies(in sessionId: String) -> [String: HarnessStreamLogItem.Body] {
+    var bodies: [String: HarnessStreamLogItem.Body] = [:]
+    for item in displayedItems {
+      switch item.kind {
+      case .log(let log) where log.isExpandable && isLogExpanded(log.id, in: sessionId):
+        bodies[log.id] = log.body
+      case .workGroup(let group) where group.isExpandable && isLogExpanded(group.id, in: sessionId):
+        for step in group.steps
+        where step.log.isExpandable
+          && (group.usesSingleStepDirectBody || isLogExpanded(step.id, in: sessionId))
+        {
+          bodies[step.id] = step.log.body
+        }
+      default:
+        continue
+      }
+    }
+    return bodies
   }
 
   @discardableResult
@@ -177,11 +198,11 @@ extension HarnessStreamModel {
           id: Self.freshPendingInputItemId, turnIndex: nil, isTurnAnchor: false,
           kind: .userTurn(skill: nil, text: inFlight)))
     }
-    if HarnessStreamEntryMapper.needsStreamFocusEvacuation(
+    let removal = HarnessStreamEntryMapper.removedFocusTargets(
       previous: displayedItems, next: items,
       isExpanded: { isLogExpanded($0, in: sid) })
-    {
-      evacuateOtherInStream()
+    if !removal.isEmpty {
+      evacuateOtherInStream(removing: removal)
     }
     streamingMessageItemId = composed.streamingMessageItemId
     if displayedItems != items {
@@ -276,7 +297,8 @@ extension HarnessStreamModel {
         targetSessionId: isRoot ? nil : node.id,
         label: label,
         disambiguationId: disambiguationIds[node.id],
-        modelPair: isCurrent ? .modelPair(kind: node.kind, model: node.model) : nil,
+        modelPair: isCurrent
+          ? .modelPair(kind: node.kind, model: node.model, effort: node.effort) : nil,
         isCurrent: isCurrent
       )
     }

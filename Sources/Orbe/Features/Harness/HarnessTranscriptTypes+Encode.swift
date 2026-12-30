@@ -162,6 +162,7 @@ extension HarnessEntry {
       try c.encode(held, forKey: .held)
       try c.encodeIfPresent(meta?.kind, forKey: .kind)
       try c.encodeIfPresent(meta?.model, forKey: .model)
+      try c.encodeIfPresent(meta?.effort, forKey: .effort)
       try c.encodeIfPresent(meta?.durationMs, forKey: .durationMs)
     case .cancelled(let cause):
       try c.encode("cancelled", forKey: .outcome)

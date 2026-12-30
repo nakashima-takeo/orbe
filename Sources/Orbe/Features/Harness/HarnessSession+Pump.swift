@@ -11,7 +11,7 @@ extension HarnessSession {
   private func canRunRecoveryProbe(switchingApproval: Bool) -> Bool {
     guard let wait = recoveryWait else { return false }
     return wait.pendingProbe != nil && !wait.isProbing && !wait.isPausedForManualSwitch
-      && !switchingApproval && !isModelSwitching && !isHandoffInProgress
+      && !switchingApproval && configChange == nil && !isHandoffInProgress
   }
 
   private var isDormantChildResumable: Bool {
@@ -37,12 +37,12 @@ extension HarnessSession {
       return canRunRecoveryProbe(switchingApproval: switchingApproval) ? .probeRecovery : nil
     }
     if pendingTurnContinuation != nil {
-      guard process == .ready, !switchingApproval, !isModelSwitching, !isHandoffInProgress
+      guard process == .ready, !switchingApproval, configChange == nil, !isHandoffInProgress
       else { return nil }
       return .resumeContinuation
     }
     if process == .none, opening || (!isRoot && hasStartingInbox) { return .connect }
-    if process == .ready, !isModelSwitching, !isHandoffInProgress, !switchingApproval,
+    if process == .ready, configChange == nil, !isHandoffInProgress, !switchingApproval,
       hasStartingInbox
     {
       return .startTurn
@@ -67,9 +67,8 @@ extension HarnessSession {
     case .releaseIdleConnection:
       await releaseConnection(exited: false)
     case .resumeContinuation:
-      guard let pending = pendingTurnContinuation else { return true }
-      pendingTurnContinuation = nil
-      await resumeDeliveredTurn(pending.budget, continuation: pending.continuation)
+      guard let host else { return false }
+      await resumeContinuationFromPump(host: host)
     case .probeRecovery:
       guard let host else { return false }
       await host.processRecoveryProbe(for: self)
@@ -111,7 +110,15 @@ extension HarnessSession {
   private func startTurnFromPump(host: HarnessSessionHost) async {
     guard await syncApprovalPolicyBeforeTurnIfNeeded() else { return }
     if await host.autoFallbackBeforeTurn(self) == .handled { return }
+    await host.sendEffortBeforeTurn(self)
     guard process == .ready, hasStartingInbox, !stopped else { return }
     await runTurn()
+  }
+
+  private func resumeContinuationFromPump(host: HarnessSessionHost) async {
+    await host.sendEffortBeforeTurn(self)
+    guard process == .ready, !stopped, let pending = pendingTurnContinuation else { return }
+    pendingTurnContinuation = nil
+    await resumeDeliveredTurn(pending.budget, continuation: pending.continuation)
   }
 }

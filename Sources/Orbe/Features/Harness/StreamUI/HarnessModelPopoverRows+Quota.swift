@@ -7,6 +7,7 @@ extension HarnessModelPopoverRows {
     let modelId: String
     let isCurrent: Bool
     let action: HarnessModelPopoverRow.Action
+    var isCandidate = false
   }
 
   struct ModelLine {
@@ -45,7 +46,8 @@ extension HarnessModelPopoverRows {
           ?? HarnessTextSanitizer.sanitizeTitle(spec.modelId, limit: 120),
         trailing: trailing?.text, isCurrent: spec.isCurrent,
         action: spec.action, isEnabled: enabled, isAutoSelectable: true,
-        isUnavailable: !evaluation.isLaunchable, trailingTone: trailing?.tone ?? .normal)
+        isUnavailable: !evaluation.isLaunchable, trailingTone: trailing?.tone ?? .normal,
+        candidateModel: spec.isCandidate ? spec.modelId : nil)
       return ModelLine(modelId: spec.modelId, row: row)
     }
 
@@ -72,7 +74,7 @@ extension HarnessModelPopoverRows {
     }
 
     private func groupPool(forModel modelId: String) -> HarnessQuotaPool? {
-      quota.applicablePools(forModel: modelId, at: now).first
+      quota.applicablePools(forModel: modelId, hints: policy.modelHints, at: now).first
     }
 
     private func shownPoolId(forModel modelId: String) -> String? {

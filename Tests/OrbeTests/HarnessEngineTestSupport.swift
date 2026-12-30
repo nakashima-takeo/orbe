@@ -162,6 +162,7 @@ enum HarnessEngineTestSupport {
     kind: HarnessAgentKind = .claude,
     model: String? = nil,
     initialModelMode: HarnessACPInitialModelMode = .required,
+    effort: HarnessEffortChoice? = nil,
     origin: HarnessConversationOrigin = .manual,
     agent: HarnessAgentDefinition? = nil,
     autoFallbackDisabled: Bool = false,
@@ -184,6 +185,7 @@ enum HarnessEngineTestSupport {
       kind: kind,
       model: model,
       initialModelMode: initialModelMode,
+      effort: effort,
       origin: origin,
       agent: agent,
       autoFallbackDisabled: autoFallbackDisabled,
@@ -240,7 +242,7 @@ enum HarnessEngineTestSupport {
 
   static func prioritize(_ registry: HarnessHubRegistry, _ chain: HarnessFallbackCandidate...) {
     let context = launchContext(chain: chain)
-    registry.fallbackLaunchContextProvider = { _ in context }
+    registry.fallbackLaunchContextProvider = { _, _ in context }
   }
 
   static func launchContext(
@@ -254,7 +256,7 @@ enum HarnessEngineTestSupport {
         isAvailable: true, unavailableReason: nil, fallback: state),
       policy: HarnessFallbackPolicyContext(
         threshold: .limitOnly, overagePolicy: .never, reservedPools: [], quotasByKind: [:],
-        adapterStatuses: nil, now: Date()))
+        adapterStatuses: nil, modelHints: .empty, now: Date()))
   }
 
   nonisolated static func fake(

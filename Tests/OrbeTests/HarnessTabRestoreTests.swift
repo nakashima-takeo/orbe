@@ -32,7 +32,8 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     title: String = "会話タイトル",
     at time: Date? = nil,
     entries: [HarnessEntry] = [.message(text: "hello")],
-    closedAt: Date? = nil
+    closedAt: Date? = nil,
+    origin: HarnessConversationOrigin = .manual
   ) {
     let stamp = time ?? baseTime
     let ok = store.syncConversation(
@@ -45,6 +46,7 @@ final class HarnessTabRestoreTests: OrbeTestCase {
         createdAt: stamp,
         updatedAt: stamp,
         clearClosure: false,
+        origin: origin,
         sessions: [
           .init(
             id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
@@ -179,10 +181,58 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     XCTAssertEqual(ws3.selection, .empty, "全タブ除去で .empty になる")
   }
 
+  func testJobTabsReturnToTheRightEndAtLaunch() throws {
+    let (shared, other) = (try makeDir("shared"), try makeDir("other"))
+    let (ofJob, ofUser) = (UUID(), UUID())
+    do {
+      let store = HarnessConversationStore.open(pruneOnOpen: false)
+      defer { store.close() }
+      seedConversation(in: store, id: ofJob, cwd: shared, origin: .job)
+      seedConversation(in: store, id: ofUser, cwd: other)
+    }
+    let jobConversation = TabState.harness(
+      cwd: shared, conversationId: ofJob, id: TestTabIds.next())
+    let shell = TabState.terminal(cwd: shared, id: TestTabIds.next())
+    let jobShell = TabState.terminal(cwd: shared, openedByJob: true, id: TestTabIds.next())
+    let userConversation = TabState.harness(
+      cwd: other, conversationId: ofUser, id: TestTabIds.next())
+    try writeWorkspaces(
+      WorkspacesFile(
+        version: WorkspacePersistence.version, activeWorkspace: 0,
+        workspaces: [
+          WorkspaceState(
+            name: "front", rootPath: shared, activeTab: 2,
+            tabs: [jobConversation, shell, jobShell, userConversation])
+        ]))
+
+    let wc = WindowController(window: OrbeWindowFake())
+    defer { wc.finalizeHarnessForTermination() }
+
+    wc.flushChrome()
+    XCTAssertEqual(wc.statusModel.strip.segments.map(\.isJob), [false, false, true])
+    XCTAssertEqual(wc.statusModel.strip.ranges, [0..<1, 1..<2, 2..<4])
+    XCTAssertEqual(wc.statusModel.selection, .tab(3), "選んでいたタブを選び続ける")
+    let tabs = wc.current.tabs
+    XCTAssertTrue(tabs[0].group === tabs[3].group, "左右に分かれても、エディターは 1 つ")
+
+    wc.newTab()
+
+    XCTAssertEqual(wc.current.selectedTabIndex, 1, "右端のタブから足しても、左に入る")
+    wc.flushSave()
+    XCTAssertEqual(
+      try XCTUnwrap(WorkspacePersistence.load()).workspaces[0].tabs,
+      [
+        shell, .terminal(cwd: shared, id: wc.current.tabs[1].id), userConversation,
+        jobConversation, jobShell,
+      ])
+  }
+
   func testHiddenAndBackgroundHarnessTabsStayDormantWhileHiddenTerminalsMount() throws {
     let dir = try makeDir("dormant")
-    let hiddenHarnessId = UUID()
-    let bgHarnessId = UUID()
+    let hiddenHarnessState = TabState.harness(
+      cwd: dir, conversationId: UUID(), explicitTitle: "hidden-h", id: TestTabIds.next())
+    let bgHarnessState = TabState.harness(
+      cwd: dir, conversationId: UUID(), explicitTitle: "bg-h", id: TestTabIds.next())
     try writeWorkspaces(
       WorkspacesFile(
         version: WorkspacePersistence.version, activeWorkspace: 0,
@@ -191,12 +241,12 @@ final class HarnessTabRestoreTests: OrbeTestCase {
             name: "front", rootPath: dir, activeTab: 0,
             tabs: [
               .terminal(cwd: dir),
-              .harness(cwd: dir, conversationId: hiddenHarnessId, explicitTitle: "hidden-h"),
+              hiddenHarnessState,
               .terminal(cwd: dir, agent: AgentSession(command: "claude", sessionId: "s-term")),
             ]),
           WorkspaceState(
             name: "bg", rootPath: dir, activeTab: 0,
-            tabs: [.harness(cwd: dir, conversationId: bgHarnessId, explicitTitle: "bg-h")]),
+            tabs: [bgHarnessState]),
         ]))
 
     let wc = WindowController(window: OrbeWindowFake())
@@ -224,13 +274,9 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     wc.flushSave()
     let reloaded = try XCTUnwrap(WorkspacePersistence.load())
     let savedFront = try XCTUnwrap(reloaded.workspaces.first { $0.name == "front" })
-    XCTAssertEqual(
-      savedFront.tabs[1],
-      .harness(cwd: dir, conversationId: hiddenHarnessId, explicitTitle: "hidden-h"))
+    XCTAssertEqual(savedFront.tabs[1], hiddenHarnessState)
     let savedBg = try XCTUnwrap(reloaded.workspaces.first { $0.name == "bg" })
-    XCTAssertEqual(
-      savedBg.tabs[0],
-      .harness(cwd: dir, conversationId: bgHarnessId, explicitTitle: "bg-h"))
+    XCTAssertEqual(savedBg.tabs[0], bgHarnessState)
   }
 
   func testOpenAndRestoreHarnessTabEnforceUniquenessAndPlacementRules() throws {

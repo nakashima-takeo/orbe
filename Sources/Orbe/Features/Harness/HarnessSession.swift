@@ -10,19 +10,23 @@ enum HarnessProcessState: Equatable, Sendable {
 struct HarnessInboxItem: Equatable, Sendable {
   let delivery: HarnessDelivery
   var startsTurn: Bool
+  var recoveredConnectionToken: UInt64?
 }
 
 @MainActor
 protocol HarnessSessionHost: AnyObject {
   var isClosing: Bool { get }
+  var onQuotaModelHintsSourceChanged: (@MainActor () -> Void)? { get }
   var cwd: String { get }
   var approvalPolicy: HarnessApprovalPolicy { get }
   var approvalPolicyRevision: UInt64 { get }
   var isApprovalPolicySwitching: Bool { get }
+  var effortPolicy: HarnessEffortPolicy { get }
   var adapterLauncher: HarnessAdapterLauncher { get }
   var contextProvider: HarnessContextProvider { get }
   var relayBinaryPath: String? { get }
   var processTiming: HarnessProcess.Timing { get }
+  var originEnvironment: [String: String] { get }
   var processRecorder: HarnessProcessRecorder? { get }
   var now: () -> Date { get }
   var monotonicNow: () -> TimeInterval { get }
@@ -54,57 +58,12 @@ protocol HarnessSessionHost: AnyObject {
     _ session: HarnessSession, failure: HarnessTurnFailure, budget: ActiveTurnBudget
   ) async -> HarnessTurnQuotaHandling
   func processRecoveryProbe(for session: HarnessSession) async
+  func sendEffortBeforeTurn(_ session: HarnessSession) async
   func emitHook(_ notification: HarnessHookNotification, for session: HarnessSession)
 }
 
 @MainActor
 final class HarnessSession {
-  struct Config {
-    let id: String
-    let seq: Int
-    let kind: HarnessAgentKind
-    let parent: HarnessSession?
-    let agentIdentity: HarnessAgentIdentity?
-    let requestedInitialModel: String?
-    let requestedInitialModelMode: HarnessACPInitialModelMode
-    let restoredModel: String?
-    let resumedModelMode: HarnessACPInitialModelMode
-    let restoredAgentSessionId: String?
-    let restoredEntries: [HarnessEntry]
-    let initialAgentDefinition: HarnessAgentDefinition?
-    let autoFallbackDisabled: Bool
-
-    init(
-      id: String,
-      seq: Int,
-      kind: HarnessAgentKind,
-      parent: HarnessSession?,
-      agentIdentity: HarnessAgentIdentity?,
-      requestedInitialModel: String?,
-      requestedInitialModelMode: HarnessACPInitialModelMode = .required,
-      restoredModel: String?,
-      resumedModelMode: HarnessACPInitialModelMode = .fallbackToCurrent,
-      restoredAgentSessionId: String?,
-      restoredEntries: [HarnessEntry],
-      initialAgentDefinition: HarnessAgentDefinition?,
-      autoFallbackDisabled: Bool = false
-    ) {
-      self.id = id
-      self.seq = seq
-      self.kind = kind
-      self.parent = parent
-      self.agentIdentity = agentIdentity
-      self.requestedInitialModel = requestedInitialModel
-      self.requestedInitialModelMode = requestedInitialModelMode
-      self.restoredModel = restoredModel
-      self.resumedModelMode = resumedModelMode
-      self.restoredAgentSessionId = restoredAgentSessionId
-      self.restoredEntries = restoredEntries
-      self.initialAgentDefinition = initialAgentDefinition
-      self.autoFallbackDisabled = autoFallbackDisabled
-    }
-  }
-
   let id: String
   let seq: Int
   var kind: HarnessAgentKind
@@ -121,7 +80,13 @@ final class HarnessSession {
   let requestedInitialModelMode: HarnessACPInitialModelMode
   let resumedModelMode: HarnessACPInitialModelMode
   var initialAgentDefinition: HarnessAgentDefinition?
-  var currentModel: String?
+  var currentModel: String? {
+    didSet { if oldValue != currentModel { currentModelRevision &+= 1 } }
+  }
+  var currentModelRevision: UInt64 = 0
+  let initialEffort: HarnessEffortChoice?
+  private(set) var desiredEffort: String?
+  private(set) var effortAwaitsNextTurn = false
   var agentSessionId: String?
   var process: HarnessProcessState = .none
   var inbox: [HarnessInboxItem] = []
@@ -131,7 +96,8 @@ final class HarnessSession {
   var activityStartedAt: Date?
   var opening = false
   var openCancelled = false
-  var isModelSwitching = false
+  var configChange: HarnessConfigChange?
+  var effortQuery: Task<String?, Never>?
   var appliedApprovalRevision: UInt64 = 0
   var isPreTurnApprovalSyncing = false
   var preTurnApprovalSyncWaiters: [CheckedContinuation<Void, Never>] = []
@@ -168,6 +134,8 @@ final class HarnessSession {
     self.resumedModelMode = config.resumedModelMode
     self.initialAgentDefinition = config.initialAgentDefinition
     self.currentModel = config.restoredModel
+    self.initialEffort = config.effort
+    self.desiredEffort = config.restoredAgentSessionId == nil ? nil : config.effort?.effort
     self.agentSessionId = config.restoredAgentSessionId
     self.transcript = HarnessTranscript(restored: config.restoredEntries)
     self.autoFallbackDisabled = config.autoFallbackDisabled
@@ -208,7 +176,13 @@ final class HarnessSession {
   var currentTranscriptExcludedTools: Set<String> {
     mcpServer?.transcriptExcludedToolNameSet ?? []
   }
-  var currentModelChoice: HarnessModelChoice? { connection?.modelChoice() ?? latestModelChoice }
+  var currentModelChoice: HarnessModelChoice? {
+    guard let choice = connection?.modelChoice(), choice.isAuthoritative else {
+      return latestModelChoice
+    }
+    return choice
+  }
+
   var cliCommands: [HarnessCLICommand] {
     kind.cliCommands(
       from: connection?.latestAvailableCommands ?? host?.storedCommands(for: kind) ?? [])
@@ -262,6 +236,7 @@ final class HarnessSession {
       agent: agent,
       agentSource: agentSource,
       model: currentModel,
+      effort: usedEffort,
       agentSessionId: agentSessionId,
       state: state(hasPermission: hasPermission),
       waits: waits,
@@ -336,9 +311,15 @@ final class HarnessSession {
     emitEffect(effect)
   }
 
-  func applyModelSwitch(actual: String, choice: HarnessModelChoice) {
+  func applyModelSwitch(actual: String, choice: HarnessModelChoice, desiredEffort: String?) {
     currentModel = actual
     latestModelChoice = choice
+    setDesiredEffort(desiredEffort)
+  }
+
+  func setDesiredEffort(_ effort: String?, awaitingNextTurn: Bool = false) {
+    desiredEffort = effort
+    effortAwaitsNextTurn = awaitingNextTurn
   }
 
   func cancelConnection() {

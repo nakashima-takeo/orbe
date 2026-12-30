@@ -29,7 +29,7 @@ extension JobRunner {
   }
 
   private func isReclaimable(_ run: UUID) -> Bool {
-    guard phase == .ready, !isQuitting, !isUnsaved, cancelReclaimRetry == nil,
+    guard phase == .ready, startsWork, !isUnsaved, cancelReclaimRetry == nil,
       worktrees[run] != nil, runs[run] == nil, creations[run] == nil
     else { return false }
     do { return try !runsToContinue().contains(run) } catch {
@@ -106,8 +106,10 @@ extension JobRunner {
   }
 
   private func removeIfSafe(_ worktree: JobWorktree, of run: UUID, in repo: GitRepo) async {
-    let removal: GitWorktreeRemoval<Refusal> = await git.remove(worktree, in: repo) { verdict in
-      self.check(worktree, of: run, in: repo, verdict)
+    let removal: GitWorktreeRemoval<Refusal> = await git.remove(
+      worktree, in: repo
+    ) { lease, verdict in
+      self.check(worktree, of: run, in: repo, holding: lease, verdict)
     }
     switch removal {
     case .removed:
@@ -127,12 +129,13 @@ extension JobRunner {
 
   private func check(
     _ worktree: JobWorktree, of run: UUID, in repo: GitRepo,
+    holding lease: GitWorktreeQueue.Lease,
     _ verdict: @escaping (Refusal?) -> Void
   ) {
     guard isReclaimable(run) else { return verdict(.outdated) }
     if let occupant = occupant(of: worktree, run) { return verdict(.keep(occupant)) }
     Task {
-      let findings = await git.inspect(worktree, in: repo)
+      let findings = await git.inspect(worktree, in: repo, holding: lease)
       guard isReclaimable(run), worktree.condition(of: run) == .intact else {
         return verdict(.outdated)
       }

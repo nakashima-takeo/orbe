@@ -29,7 +29,7 @@ final class HarnessPalettesTests: PaletteCardWindowTestCase {
     XCTAssertEqual(palette.selectedId, "claude/option/claude-opus-4-7", "初期選択は現在モデル行に置く")
     let current = try XCTUnwrap(row(palette, "claude/option/claude-opus-4-7"))
     XCTAssertTrue(current.isCurrent)
-    XCTAssertEqual(current.action, .closeCurrent)
+    XCTAssertEqual(current.action, .confirmCurrent)
     XCTAssertEqual(
       row(palette, "codex/option/gpt-5.4")?.action,
       .select(.init(kind: .codex, model: .explicit("gpt-5.4"))))

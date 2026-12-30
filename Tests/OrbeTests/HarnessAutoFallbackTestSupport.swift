@@ -15,12 +15,13 @@ final class HarnessFallbackWorld {
 
   var chain: [HarnessFallbackCandidate]
   var quotas: [HarnessAgentKind: HarnessCLIQuota] = [:]
+  var overagePolicy: HarnessOveragePolicy = .never
   var reserved: Set<HarnessQuotaPoolKey> = []
   var availableAdapters: Set<HarnessAgentKind>?
+  var modelHints: HarnessQuotaModelHints = .empty
   var now = Fixture.now
   private(set) var timers: [ScheduledTimer] = []
   private(set) var refreshRequests: [[HarnessAgentKind]] = []
-  var liveVerifiedKinds: Set<HarnessAgentKind> = []
   var refreshedQuotas: [[HarnessAgentKind: HarnessCLIQuota]] = []
   var holdsRefresh = false
   private var heldRefresh: CheckedContinuation<Void, Never>?
@@ -36,9 +37,10 @@ final class HarnessFallbackWorld {
       config: HarnessConfigSnapshot(
         isAvailable: true, unavailableReason: nil, fallback: state),
       policy: HarnessFallbackPolicyContext(
-        threshold: .limitOnly, overagePolicy: .never, reservedPools: reserved,
+        threshold: .limitOnly, overagePolicy: overagePolicy, reservedPools: reserved,
         quotasByKind: quotas,
-        adapterStatuses: availableAdapters.map { Fixture.statuses(available: $0) }, now: now))
+        adapterStatuses: availableAdapters.map { Fixture.statuses(available: $0) },
+        modelHints: modelHints, now: now))
   }
 
   var pendingTimers: [ScheduledTimer] { timers.filter { !$0.isCancelled } }
@@ -46,7 +48,7 @@ final class HarnessFallbackWorld {
   func install(on hub: HarnessHub) {
     hub.fallbackLaunchContextProvider = { self.context }
     hub.now = { self.now }
-    var services = HarnessRecoveryServices.standalone
+    var services = hub.recoveryServices
     services.scheduleTimer = { fireAt, onFire in
       let index = self.timers.count
       self.timers.append(ScheduledTimer(fireAt: fireAt, onFire: onFire))
@@ -60,10 +62,6 @@ final class HarnessFallbackWorld {
       if !self.refreshedQuotas.isEmpty {
         self.quotas.merge(self.refreshedQuotas.removeFirst()) { _, new in new }
       }
-      return self.liveVerifiedKinds.intersection(kinds)
-    }
-    services.hasLiveQuotaConnection = { kind in
-      self.liveVerifiedKinds.contains(kind)
     }
     hub.recoveryServices = services
   }

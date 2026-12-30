@@ -47,11 +47,7 @@ extension HarnessEngineTests {
     let childPid = try HarnessTestSupport.waitForPid(atPath: childPidPath)
 
     _ = kill(childPid, SIGKILL)
-    let deadline = Date().addingTimeInterval(3.0)
-    while !childConn.hasExited, Date() < deadline {
-      Thread.sleep(forTimeInterval: 0.002)
-    }
-    XCTAssertTrue(childConn.hasExited, "前提: ioQueue で子プロセス終了が検知済み")
+    XCTAssertTrue(sleepUntil(Support.timeout) { childConn.hasExited }, "ioQueue で子プロセスの終了を検知済み")
     XCTAssertTrue(childSession.acceptsTools, "前提: メインスレッド未処理のため acceptsTools == true")
     XCTAssertEqual(hub.inquiries.count, 2)
 

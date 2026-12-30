@@ -2,52 +2,46 @@ import Foundation
 import XCTest
 
 public enum TestScratch {
-  public static var root: URL { ignite() }
+  public static var root: URL { ignite().root }
 
-  public static var caseDir: URL {
-    let root = ignite()
-    guard insideCase else {
-      preconditionFailure(
-        "TestScratch.caseDir をテストの外（テスト終了後のクロージャ・class setUp など）で使った。"
-          + "テストをまたいで使うものは TestScratch.root の下に置く")
-    }
-    if let current { return current }
-    dispensed += 1
-    let dir = root.appendingPathComponent("c\(dispensed)", isDirectory: true)
-    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    current = dir
-    return dir
-  }
-
-  public private(set) nonisolated(unsafe) static var previousCaseDir: URL?
+  public static var caseDir: URL { ignite().caseDir }
 
   public static func addCaseHooks(begin: @escaping () -> Void, end: @escaping () -> Void) {
-    _ = ignite()
-    beginHooks.append(begin)
-    endHooks.append(end)
+    ignite().addCaseHooks(begin: begin, end: end)
   }
 
-  private nonisolated(unsafe) static var ignitedRoot: URL?
-  private nonisolated(unsafe) static var insideCase = false
-  private nonisolated(unsafe) static var current: URL?
-  private nonisolated(unsafe) static var dispensed = 0
-  private nonisolated(unsafe) static var beginHooks: [() -> Void] = []
-  private nonisolated(unsafe) static var endHooks: [() -> Void] = []
-  private nonisolated(unsafe) static var observer: Observer?
+  private nonisolated(unsafe) static var shared: Lifecycle?
   private nonisolated(unsafe) static var watchdogPipe: Pipe?
 
-  private static func ignite() -> URL {
-    if let ignitedRoot { return ignitedRoot }
-    let dir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-      .appendingPathComponent(String(format: "orbe-t-%08x", UInt32.random(in: 0...UInt32.max)))
-    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    ignitedRoot = dir
-    insideCase = true
+  private static func ignite() -> Lifecycle {
+    if let shared { return shared }
+    let dir = makeRootDirectory()
+    let lifecycle = Lifecycle(root: dir, initiallyInsideCase: true)
+    shared = lifecycle
     startWatchdog(removing: dir)
-    let obs = Observer()
-    observer = obs
-    XCTestObservationCenter.shared.addTestObserver(obs)
-    return dir
+    XCTestObservationCenter.shared.addTestObserver(lifecycle)
+    return lifecycle
+  }
+
+  private static func makeRootDirectory() -> URL {
+    let baseDir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+    try? FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
+    let template = baseDir.appendingPathComponent("orbe-t-XXXXXX").path
+    var buffer = Array(template.utf8CString)
+    var failureCode: Int32 = 0
+    let created: String? = buffer.withUnsafeMutableBufferPointer { pointer in
+      guard let base = pointer.baseAddress else { return nil }
+      guard mkdtemp(base) != nil else {
+        failureCode = errno
+        return nil
+      }
+      return String(cString: base)
+    }
+    guard let created else {
+      let reason = String(cString: strerror(failureCode))
+      preconditionFailure("テスト用作業ディレクトリの作成失敗（\(template)、\(reason)）")
+    }
+    return URL(fileURLWithPath: created, isDirectory: true)
   }
 
   private static func startWatchdog(removing dir: URL) {
@@ -62,33 +56,63 @@ public enum TestScratch {
     do {
       try process.run()
     } catch {
-      preconditionFailure("テストの作業ディレクトリの見張りを起こせない: \(error)")
+      preconditionFailure("テスト用作業ディレクトリの監視プロセスの起動失敗（\(error)）")
     }
     try? pipe.fileHandleForReading.close()
     watchdogPipe = pipe
   }
 
-  fileprivate static func begin() {
-    precondition(
-      current == nil,
-      "テストの開始前に TestScratch.caseDir が配られていた（class setUp・static 初期化などテストの外で触れた）。"
-        + "テストをまたいで使うものは TestScratch.root の下に置く")
-    insideCase = true
-    for hook in beginHooks { hook() }
-  }
+  internal final class Lifecycle: NSObject, XCTestObservation {
+    let root: URL
+    private var insideCase: Bool
+    private var current: URL?
+    private var dispensed = 0
+    private var beginHooks: [() -> Void] = []
+    private var endHooks: [() -> Void] = []
 
-  fileprivate static func end() {
-    for hook in endHooks { hook() }
-    if let current {
-      removeForcibly(current)
-      previousCaseDir = current
+    init(root: URL, initiallyInsideCase: Bool = false) {
+      self.root = root
+      insideCase = initiallyInsideCase
     }
-    current = nil
-    insideCase = false
-  }
 
-  fileprivate static func finishBundle() {
-    if let ignitedRoot { removeForcibly(ignitedRoot) }
+    var caseDir: URL {
+      guard insideCase else {
+        preconditionFailure(
+          "TestScratch.caseDir はテストの実行中に使用してください。"
+            + "複数のテストで共有するファイルは TestScratch.root 配下に配置してください。")
+      }
+      if let current { return current }
+      dispensed += 1
+      let dir = root.appendingPathComponent("c\(dispensed)", isDirectory: true)
+      try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      current = dir
+      return dir
+    }
+
+    func addCaseHooks(begin: @escaping () -> Void, end: @escaping () -> Void) {
+      beginHooks.append(begin)
+      endHooks.append(end)
+    }
+
+    func testCaseWillStart(_ testCase: XCTestCase) {
+      precondition(
+        current == nil,
+        "テスト開始前に TestScratch.caseDir が割り当てられています。"
+          + "クラスの setUp や静的初期化では TestScratch.root を使用してください。")
+      insideCase = true
+      for hook in beginHooks { hook() }
+    }
+
+    func testCaseDidFinish(_ testCase: XCTestCase) {
+      for hook in endHooks { hook() }
+      if let current { TestScratch.removeForcibly(current) }
+      current = nil
+      insideCase = false
+    }
+
+    func testBundleDidFinish(_ testBundle: Bundle) {
+      TestScratch.removeForcibly(root)
+    }
   }
 
   private static func removeForcibly(_ url: URL) {
@@ -104,11 +128,5 @@ public enum TestScratch {
     let children =
       (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
     for child in children { restoreWritePermission(child) }
-  }
-
-  private final class Observer: NSObject, XCTestObservation {
-    func testCaseWillStart(_ testCase: XCTestCase) { TestScratch.begin() }
-    func testCaseDidFinish(_ testCase: XCTestCase) { TestScratch.end() }
-    func testBundleDidFinish(_ testBundle: Bundle) { TestScratch.finishBundle() }
   }
 }

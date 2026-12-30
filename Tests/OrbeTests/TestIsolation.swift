@@ -2,6 +2,7 @@ import AppKit
 import OrbePaths
 import OrbeTestSupport
 import XCTest
+import os
 
 @testable import Orbe
 
@@ -51,7 +52,45 @@ extension OrbeTestCase {
   func jobsFolder() throws -> URL { try XCTUnwrap(JobStore.folder) }
 }
 
+enum TestTabIds {
+  private static let idsPerCase = 10_000
+  private nonisolated(unsafe) static var lastStandalone = 1_000_000
+  private nonisolated(unsafe) static var lastReserved = 1_000_000_000
+
+  static func next() -> Int {
+    lastStandalone += 1
+    return lastStandalone
+  }
+
+  static func reserveCase(in dir: URL) {
+    do {
+      try Data(#"{"last":\#(lastReserved)}"#.utf8)
+        .write(to: dir.appendingPathComponent("tab-ids.json"))
+    } catch {
+      fatalError("タブ番号の開始値を書けない: \(error)")
+    }
+    lastReserved += idsPerCase
+  }
+}
+
 enum TestIsolation {
+  struct OpenedInEditor: Equatable {
+    let path: String
+    let editor: String
+  }
+
+  private struct SystemRequests {
+    var beepCount = 0
+    var openedExternally: [ExternalOpener.Target] = []
+    var openedInEditor: [OpenedInEditor] = []
+  }
+
+  private static let requests = OSAllocatedUnfairLock(initialState: SystemRequests())
+
+  static var beepCount: Int { requests.withLock { $0.beepCount } }
+  static var openedExternally: [ExternalOpener.Target] { requests.withLock { $0.openedExternally } }
+  static var openedInEditor: [OpenedInEditor] { requests.withLock { $0.openedInEditor } }
+
   private(set) nonisolated(unsafe) static var stateDir: URL!
 
   static let maxRootPathBytes = 90
@@ -85,7 +124,7 @@ enum TestIsolation {
       "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
     ])
     TestEnvironment.setBaseline(["SSH_ASKPASS": nil])
-    TestEnvironment.setBaseline(["GIT_EDITOR": nil])
+    TestEnvironment.setBaseline(["GIT_EDITOR": nil, "VISUAL": nil, "EDITOR": nil])
     TestEnvironment.setBaseline([
       "GH_TOKEN": nil, "GITHUB_TOKEN": nil, "GH_ENTERPRISE_TOKEN": nil,
       "GITHUB_ENTERPRISE_TOKEN": nil, "GH_HOST": nil,
@@ -128,6 +167,7 @@ enum TestIsolation {
     }
     TestEnvironment.setBaseline([
       "SHELL": script.path, "ZDOTDIR": zdotdir.path, "BASH_ENV": nil, "ENV": nil,
+      "TERM_PROGRAM": "ghostty", "GHOSTTY_MAC_LAUNCH_SOURCE": nil,
     ])
   }
 
@@ -149,6 +189,7 @@ enum TestIsolation {
     let dir = TestScratch.caseDir
 
     WorkspacePersistence.fileURLOverride = dir.appendingPathComponent("workspaces.json")
+    TestTabIds.reserveCase(in: dir)
     SettingsPersistence.fileURLOverride = dir.appendingPathComponent("settings.json")
     AppStatePersistence.fileURLOverride = dir.appendingPathComponent("app-state.json")
     GuiConfig.fileURLOverride = dir.appendingPathComponent("gui.conf")
@@ -165,6 +206,9 @@ enum TestIsolation {
 
     AgentSoundOutput.makeOverride = { SoundPlayerFake() }
 
+    AppPreferences.current = InMemoryPreferences()
+    UpdateBackendFactory.makeOverride = { _, _ in FakeUpdateBackend() }
+
     CustomSoundStore.directoryURLOverride = dir.appendingPathComponent("sounds", isDirectory: true)
 
     Trash.directoryOverride = dir.appendingPathComponent("trash", isDirectory: true)
@@ -172,7 +216,7 @@ enum TestIsolation {
     HomeFolder.urlOverride = dir.appendingPathComponent(
       "home", isDirectory: true)
 
-    ShellPATH.shared = ShellPATH(probe: { "/usr/bin:/bin" })
+    ShellPATH.shared = FixedShellPATH("/usr/bin:/bin")
     ShellPATH.knownPathsOverride = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
     try? FileManager.default.removeItem(at: ghConfigDir)
     try? FileManager.default.createDirectory(at: ghConfigDir, withIntermediateDirectories: true)
@@ -202,6 +246,24 @@ enum TestIsolation {
     Ghostty.pasteboard = pasteboard
     AppPasteboard.current = pasteboard
 
+    TabTerminalsFactory.makeOverride = { SharedTerminalHost.makeTerminals() }
+
+    isolateSystemRequests()
+  }
+
+  private static func isolateSystemRequests() {
+    requests.withLock { $0 = SystemRequests() }
+    SystemBeep.current = { requests.withLock { $0.beepCount += 1 } }
+    ExternalOpener.current = { target in
+      requests.withLock { $0.openedExternally.append(target) }
+      return true
+    }
+    EditorLauncher.shared = EditorLauncher(
+      resolve: { nil },
+      open: { path, editor in
+        requests.withLock { $0.openedInEditor.append(OpenedInEditor(path: path, editor: editor)) }
+      })
+
     openedInBrowser = []
     DefaultBrowser.current = { file, _ in openedInBrowser.append(file) }
 
@@ -210,6 +272,7 @@ enum TestIsolation {
   }
 
   static func endCase() {
+    SharedTerminalHost.closeTerminals()
     TestEnvironment.restore()
     Ghostty.pasteboard.releaseGlobally()
   }
@@ -225,5 +288,73 @@ enum CursorVisibility {
     let shown: @convention(block) (AnyObject) -> Bool = { _ in false }
     method_setImplementation(method, imp_implementationWithBlock(shown))
     isPinned = true
+  }
+}
+
+final class InMemoryPreferences: PreferenceStoring {
+  private var bools: [String: Bool] = [:]
+  private var defaultBools: [String: Bool] = [:]
+  private var strings: [String: String] = [:]
+
+  func bool(forKey key: String) -> Bool? { bools[key] ?? defaultBools[key] }
+
+  func registerDefault(_ value: Bool, forKey key: String) { defaultBools[key] = value }
+
+  func set(_ value: Bool, forKey key: String) { bools[key] = value }
+
+  func string(forKey key: String) -> String? { strings[key] }
+
+  func set(_ value: String?, forKey key: String) { strings[key] = value }
+}
+
+final class FakeUpdateBackend: UpdateBackend {
+  private final class ObservationToken {}
+
+  var automaticallyChecksForUpdates: Bool
+  var automaticallyDownloadsUpdates: Bool
+  var canCheckForUpdates: Bool
+  var lastUpdateCheckDate: Date?
+  private(set) var startCount = 0
+  private(set) var checkForUpdatesCount = 0
+  var startError: Error?
+
+  init(
+    automaticallyChecksForUpdates: Bool = true,
+    automaticallyDownloadsUpdates: Bool = false,
+    canCheckForUpdates: Bool = false,
+    lastUpdateCheckDate: Date? = nil
+  ) {
+    self.automaticallyChecksForUpdates = automaticallyChecksForUpdates
+    self.automaticallyDownloadsUpdates = automaticallyDownloadsUpdates
+    self.canCheckForUpdates = canCheckForUpdates
+    self.lastUpdateCheckDate = lastUpdateCheckDate
+  }
+
+  func observeCanCheckForUpdates(_ onChange: @escaping () -> Void) -> AnyObject {
+    onChange()
+    return ObservationToken()
+  }
+
+  func start() throws {
+    if let startError { throw startError }
+    startCount += 1
+  }
+
+  func checkForUpdates() {
+    checkForUpdatesCount += 1
+  }
+}
+
+final class FixedShellPATH: ShellPATHProviding {
+  private let loginPATH: String?
+
+  init(_ loginPATH: String) {
+    self.loginPATH = ShellPATH.sanitize(loginPATH)
+  }
+
+  func start() {}
+
+  func value(wait: ShellPATH.Wait) -> String {
+    ShellPATH.compose(login: loginPATH)
   }
 }

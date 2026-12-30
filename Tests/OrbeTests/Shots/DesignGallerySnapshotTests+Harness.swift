@@ -26,7 +26,7 @@ extension DesignGallerySnapshotTests {
       name: "harness_markdown_headings_code.png", dir: dir)
     try writePNG(
       harnessStage(DesignSceneFixtures.harnessMarkdownTablesListsQuotesModel()),
-      size: NSSize(width: 920, height: 1_440),
+      size: NSSize(width: 920, height: 1_800),
       name: "harness_markdown_tables_lists_quotes.png", dir: dir)
   }
 
@@ -257,10 +257,10 @@ extension DesignGallerySnapshotTests {
           name: "harness_text_zoom_\(name)_\(percent).png", dir: dir)
       }
       try write(
-        DesignSceneFixtures.harnessMarkdownHeadingsAndCodeModel(), height: 1_320,
+        DesignSceneFixtures.harnessMarkdownHeadingsAndCodeModel(), height: 1_850,
         name: "headings_code")
       try write(
-        DesignSceneFixtures.harnessMarkdownTablesListsQuotesModel(), height: 1_440,
+        DesignSceneFixtures.harnessMarkdownTablesListsQuotesModel(), height: 2_520,
         name: "tables_lists")
       try write(try harnessStreamModelWithExpandedDiff(), height: 1_040, name: "stream")
       try write(

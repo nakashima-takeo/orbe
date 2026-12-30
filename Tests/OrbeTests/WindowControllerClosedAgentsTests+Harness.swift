@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import OrbeSessionLog
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -68,7 +69,8 @@ extension WindowControllerClosedAgentsTests {
     pumpMain(until: { !wc.hasAnyLiveHarnessEntries }, "閉鎖完了")
 
     let restoreRes = try XCTUnwrap(
-      try wc.controlRestoreSessions(sessionIds: [convId.uuidString]).get() as? [String: Any])
+      try wc.controlRestoreSessions(sessionIds: [convId.uuidString], openedByJob: false).get()
+        as? [String: Any])
     let restoreResults = try XCTUnwrap(restoreRes["results"] as? [[String: Any]])
     XCTAssertEqual(restoreResults.first?["status"] as? String, "unknown", "restore_sessions に非混在")
 

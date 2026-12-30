@@ -10,7 +10,10 @@ extension HarnessHub {
     var recoveredHumans: [HarnessDelivery] = []
     var removedInquiries = false
 
-    for session in sessionList { session.cancelInFlightHandoff() }
+    for session in sessionList {
+      session.cancelInFlightHandoff()
+      session.cancelEffortQuery()
+    }
     withDatabaseBatch {
       interruptedIds.formUnion(cancelActiveTurns(in: sessionList, cause: .interrupt))
       let deliveredWaitIds = releaseRecoveryWaits(in: sessionList)
@@ -119,7 +122,10 @@ extension HarnessHub {
     cancelPermissionHooks { subtreeIds.contains($0) }
     let removedInquiries = inquiryQueue.close(forSessions: subtreeIds)
     var interruptedIds = cancelActiveTurns(in: descendants, cause: .interrupt)
-    for session in [root] + descendants { session.cancelInFlightHandoff() }
+    for session in [root] + descendants {
+      session.cancelInFlightHandoff()
+      session.cancelEffortQuery()
+    }
     releaseRecoveryWait(root)
     root.pendingTurnContinuation = nil
     let deliveredWaitIds = releaseRecoveryWaits(in: descendants)

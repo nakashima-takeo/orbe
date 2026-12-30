@@ -18,7 +18,7 @@ final class SurfaceKeyInputTests: OrbeTestCase {
     _ spec: String, arrives bytes: String, in dump: TtyDumpTab,
     file: StaticString = #filePath, line: UInt = #line
   ) throws {
-    dump.tab.surface!.controlSendKey(
+    dump.tab.terminalBody!.terminal.press(
       try XCTUnwrap(ControlKey.parse(spec), "\(spec) が解決できない", file: file, line: line))
     XCTAssertEqual(
       dump.next(file: file, line: line), TtyDumpTab.hex(bytes),

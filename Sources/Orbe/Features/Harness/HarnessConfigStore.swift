@@ -3,8 +3,10 @@ import Observation
 
 enum HarnessConfigChangeKind: Equatable, Sendable {
   case fallbackPriorities
+  case fallbackPriorityNotes
   case reservedPools
   case manualSelection
+  case defaultEfforts
   case trust
   case pluginEnablement
   case databaseFault
@@ -31,6 +33,7 @@ final class HarnessConfigStore {
 
   private(set) var isAvailable: Bool
   private(set) var reservedPools: Set<HarnessQuotaPoolKey>
+  var defaultEfforts: [HarnessAgentKind: [String: String]]
 
   init(
     opening: HarnessConfigPersistence.Opening,
@@ -47,6 +50,7 @@ final class HarnessConfigStore {
       self.fallbackState = opened.initialState.fallback
       self.reservedPools = opened.initialState.fallback.reservedPools
       self.instructionState = opened.initialState.instructions
+      self.defaultEfforts = opened.initialState.defaultEfforts
     case .refused(let reason):
       self.database = nil
       self.isAvailable = false
@@ -56,6 +60,7 @@ final class HarnessConfigStore {
       self.fallbackState = .empty
       self.reservedPools = []
       self.instructionState = .empty
+      self.defaultEfforts = [:]
     }
   }
 
@@ -204,6 +209,7 @@ final class HarnessConfigStore {
     extensionState = .empty
     fallbackState = .empty
     instructionState = .empty
+    defaultEfforts = [:]
   }
 
   func faultIfBroken(_ error: Error) {

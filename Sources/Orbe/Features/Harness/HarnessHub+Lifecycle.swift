@@ -71,6 +71,7 @@ extension HarnessHub {
         restoredModel: nil,
         restoredAgentSessionId: nil,
         restoredEntries: [],
+        effort: options.effort,
         initialAgentDefinition: options.agent,
         autoFallbackDisabled: options.autoFallbackDisabled
       ),
@@ -127,14 +128,14 @@ extension HarnessHub {
           seq: savedSession.seq,
           kind: savedSession.kind,
           parent: savedSession.parentId.flatMap { hub.sessionById[$0] },
-          agentIdentity: makeAgentIdentity(
-            agent: savedSession.agent, source: savedSession.agentSource),
+          agentIdentity: agentIdentity(of: savedSession),
           requestedInitialModel: restoredModel,
           requestedInitialModelMode: modelMode,
           restoredModel: restoredModel,
           resumedModelMode: modelMode,
           restoredAgentSessionId: isUnprompted(savedSession) ? nil : savedSession.agentSessionId,
           restoredEntries: savedSession.entries,
+          effort: savedSession.effortChoice,
           initialAgentDefinition: nil,
           autoFallbackDisabled: savedSession.autoFallbackDisabled
         ),
@@ -181,11 +182,8 @@ extension HarnessHub {
     return true
   }
 
-  private static func makeAgentIdentity(
-    agent: String?,
-    source: HarnessExtensionSource?
-  ) -> HarnessAgentIdentity? {
-    guard let agent, let source else { return nil }
+  private static func agentIdentity(of saved: HarnessSavedSession) -> HarnessAgentIdentity? {
+    guard let agent = saved.agent, let source = saved.agentSource else { return nil }
     return HarnessAgentIdentity(name: agent, source: source)
   }
 

@@ -133,6 +133,7 @@ extension HarnessSession {
 
   func cancelPendingTurnWork() {
     agyVerifyTask?.cancel()
+    cancelEffortQuery()
     guard !activeAsyncToolCancellers.isEmpty else { return }
     let cancellers = activeAsyncToolCancellers.values
     activeAsyncToolCancellers.removeAll()
@@ -210,6 +211,7 @@ extension HarnessSession {
         host.onSessionTurnEnded(
           self, result: .failed(.general(HarnessMessages.turnConnectionLostError)))
       }
+      if kind == .claude { host.onQuotaModelHintsSourceChanged?() }
       host.onSessionStateChanged(self)
     } else {
       transcript.resetConnectionToolTracking()

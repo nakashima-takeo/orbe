@@ -20,9 +20,10 @@ struct HarnessWorkGroupRowView: View {
       if isOpen {
         if group.usesSingleStepDirectBody, let step = group.steps.first {
           HarnessStreamLogBodyView(
-            blocks: step.log.bodyBlocks, fileLinks: fileLinks, onOpenSession: onOpenSession
+            content: step.log.body, fileLinks: fileLinks, onOpenSession: onOpenSession
           )
           .harnessSearchPart(.step(step.id))
+          .harnessExpandedFocusScope(group.id)
           .padding(.vertical, Theme.Layout.harnessLogBodyPadY)
           .harnessGuideRail(
             indent: textMetrics.length(Theme.Layout.harnessWorkTreeIndent),
@@ -32,11 +33,11 @@ struct HarnessWorkGroupRowView: View {
           .padding(.bottom, Theme.Space.step)
         } else {
           stepTree
+            .harnessExpandedFocusScope(group.id)
         }
       }
     }
     .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
-    .padding(.vertical, Theme.Layout.harnessWorkGroupGapY)
   }
 
   private func summaryRow(isOpen: Bool, openRequest: HarnessFileOpenRequest?) -> some View {
@@ -149,7 +150,7 @@ struct HarnessWorkGroupRowView: View {
   }
 
   private var stepTree: some View {
-    VStack(alignment: .leading, spacing: Theme.Space.hair) {
+    VStack(alignment: .leading, spacing: 0) {
       ForEach(group.steps) { step in
         HarnessWorkStepRowView(
           step: step,
@@ -188,8 +189,9 @@ private struct HarnessWorkStepRowView: View {
       }
       if isExpanded {
         HarnessStreamLogBodyView(
-          blocks: step.log.bodyBlocks, fileLinks: fileLinks, onOpenSession: onOpenSession
+          content: step.log.body, fileLinks: fileLinks, onOpenSession: onOpenSession
         )
+        .harnessExpandedFocusScope(step.id)
         .padding(.vertical, Theme.Layout.harnessLogBodyPadY)
         .harnessGuideRail(
           indent: textMetrics.length(Theme.Layout.harnessWorkStepDetailIndent),

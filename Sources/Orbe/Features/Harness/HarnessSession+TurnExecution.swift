@@ -99,8 +99,14 @@ extension HarnessSession {
         return
       }
       if case .quotaExceeded(let detail) = failure.kind, detail.source == .acpError {
+        let hints =
+          kind == .claude
+          ? currentModelChoice.flatMap {
+            $0.options.isEmpty ? nil : HarnessQuotaModelHints(claudeChoice: $0)
+          }
+          : nil
         host.onSessionUsageSignal(
-          .quotaExceeded(kind: kind, model: currentModel, detail: detail))
+          .quotaExceeded(kind: kind, model: currentModel, sessionModelHints: hints, detail: detail))
       }
       budget.hasProgress =
         budget.hasProgress || transcript.hasProgress(since: budget.turnStartCommittedCount)
@@ -139,7 +145,6 @@ extension HarnessSession {
       return true
     }
     if let cause = turnState.cancelled {
-      recoveryWait = nil
       finishTurn(.cancelled(cause), host: host)
       return true
     }
@@ -164,16 +169,23 @@ extension HarnessSession {
       budget, continuation: continuation, cliCommands: cliCommands)
     do {
       let stopReason = try await conn.prompt(prompt)
+      let reported = conn.reportedConfig()
       let agyExhaustion = await verifyAgyQuotaWarningIfNeeded(
         stopReason: stopReason, turnState: turnState, token: token)
       if case .exhausted = agyExhaustion {
         trimAgyQuotaWarning()
       }
       return turnResult(
-        for: stopReason, turnState: turnState, agyExhaustion: agyExhaustion, host: host)
+        for: stopReason, turnState: turnState, reported: reported, agyExhaustion: agyExhaustion,
+        host: host)
     } catch {
       return resolveTurnError(error, turnState: turnState, token: token, host: host)
     }
+  }
+
+  private func stoppedResult(_ turnState: HarnessTurnState) -> HarnessTurnResult? {
+    if let cause = turnState.cancelled { return .cancelled(cause) }
+    return turnState.forcedFailureReason.map { .failed(.general($0)) }
   }
 
   private func finishTurn(_ result: HarnessTurnResult, host: HarnessSessionHost) {
@@ -192,8 +204,7 @@ extension HarnessSession {
     token: UInt64,
     host: HarnessSessionHost
   ) -> HarnessTurnResult? {
-    if let cause = turnState.cancelled { return .cancelled(cause) }
-    if let forcedFailure = turnState.forcedFailureReason { return .failed(.general(forcedFailure)) }
+    if let result = stoppedResult(turnState) { return result }
     if case HarnessACPError.processExited(let reason) = error {
       if isRoot, token == connectionToken, !stopped, !host.isClosing, reason.cause != .requested {
         host.onTopSessionExited(reason)
@@ -207,11 +218,11 @@ extension HarnessSession {
   private func turnResult(
     for stopReason: HarnessACPStopReason,
     turnState: HarnessTurnState,
+    reported: HarnessReportedConfig,
     agyExhaustion: HarnessAgyExhaustionVerification?,
     host: HarnessSessionHost
   ) -> HarnessTurnResult {
-    if let cancelled = turnState.cancelled { return .cancelled(cancelled) }
-    if let forcedFailure = turnState.forcedFailureReason { return .failed(.general(forcedFailure)) }
+    if let result = stoppedResult(turnState) { return result }
     if let failure = agyExhaustion.flatMap(Self.agyQuotaExceededFailure) {
       return .failed(failure)
     }
@@ -219,7 +230,9 @@ extension HarnessSession {
     case .endTurn:
       let elapsed = max(0, host.monotonicNow() - turnState.startedUptime)
       let durationMs = elapsed.isFinite ? Int((elapsed * 1000).rounded()) : 0
-      let meta = HarnessTurnMeta(kind: kind, model: currentModel, durationMs: durationMs)
+      let meta = HarnessTurnMeta(
+        kind: kind, model: reported.model ?? currentModel,
+        effort: reported.effort?.value, durationMs: durationMs)
       return .completed(meta)
     case .cancelled, .maxTokens, .maxTurnRequests, .refusal:
       return .failed(.general("ターンが終了しました（stopReason: \(stopReason.rawValue)）。"))

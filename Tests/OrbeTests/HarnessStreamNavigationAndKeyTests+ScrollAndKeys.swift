@@ -238,8 +238,8 @@ extension HarnessStreamNavigationAndKeyTests {
   func sendTrackpadScroll(to scrollView: NSScrollView, dy: Int32, phase: NSEvent.Phase) {
     guard
       let cgEvent = CGEvent(
-        scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0,
-        wheel3: 0)
+        scrollWheelEvent2Source: SyntheticInput.source, units: .pixel, wheelCount: 1, wheel1: dy,
+        wheel2: 0, wheel3: 0)
     else { return }
     let cgPhase: Int64 =
       switch phase {

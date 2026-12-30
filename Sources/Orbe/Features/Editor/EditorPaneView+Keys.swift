@@ -38,6 +38,11 @@ extension EditorPaneView {
     focusEditor()
   }
 
+  func commitMarkedText() {
+    document?.surface.commitMarkedText()
+    diffList?.stack.keySurface?.commitMarkedText()
+  }
+
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     if focusIsInConfirm { return confirmKeyEquivalent(event) }
     if focusIsInDock, event.modifierFlags.contains(.command), popup.keyEquivalent(event) {
@@ -51,8 +56,7 @@ extension EditorPaneView {
     }
     guard focusIsInside, let action = Keybindings.chromeAction(for: event)
     else { return super.performKeyEquivalent(with: event) }
-    document?.surface.commitMarkedText()
-    diffList?.stack.keySurface?.commitMarkedText()
+    commitMarkedText()
     switch action.owner {
     case .window:
       if let command = action.windowCommand { group?.requestWindowCommand(command) }
@@ -104,12 +108,12 @@ extension EditorPaneView {
           try target.save(force: true)
           next(target)
         } catch {
-          NSSound.beep()
+          SystemBeep.ring()
           NSLog("%@", "[editor] forced save failed: \(error)")
         }
       }
     } catch {
-      NSSound.beep()
+      SystemBeep.ring()
       NSLog("%@", "[editor] save failed: \(error)")
     }
   }

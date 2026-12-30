@@ -19,7 +19,6 @@ struct HarnessParentHandoffRowView: View {
       }
     }
     .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
-    .padding(.vertical, Theme.Layout.harnessHandoffGap)
   }
 
   private var divider: some View {
@@ -94,6 +93,8 @@ struct HarnessParentHandoffRowView: View {
     .foregroundStyle(Color.theme.textMuted)
     .textSelection(.enabled)
     .frame(maxWidth: .infinity, alignment: .leading)
+    .harnessStreamFocusAnchor()
+    .harnessExpandedFocusScope(item.id)
     .padding(.horizontal, Theme.Layout.harnessHandoffDetailPadX)
     .padding(.vertical, Theme.Layout.harnessHandoffDetailPadY)
     .overlay(alignment: .leading) {

@@ -13,12 +13,10 @@ final class AgentHookPathTests: OrbeTestCase {
     try ControlProcess.stageCodexPlugin().appendingPathComponent("hooks/orbe-agent-status.sh")
   }
 
-  @discardableResult
   private func runShim(
     _ shim: URL, agent: String = "claude", env: [String: String], state: String, stdin: String,
     detached: Bool = false, file: StaticString = #filePath, line: UInt = #line
-  ) -> TimeInterval {
-    let started = Date()
+  ) {
     let sh = URL(fileURLWithPath: "/bin/sh")
     let args = [shim.path, agent, state]
     let outcome =
@@ -28,7 +26,6 @@ final class AgentHookPathTests: OrbeTestCase {
       : ControlProcess.run(sh, args, env: env, stdin: stdin, file: file, line: line)
     XCTAssertEqual(
       outcome.status, 0, "シムは常に exit 0（hook を落とさない）: \(outcome.stderr)", file: file, line: line)
-    return Date().timeIntervalSince(started)
   }
 
   private func tabEnv(_ tab: WorkspaceTab) -> [String: String] {
@@ -37,14 +34,29 @@ final class AgentHookPathTests: OrbeTestCase {
     return env
   }
 
-  private func firstTab(_ control: ControlProcess) throws -> WorkspaceTab {
-    try XCTUnwrap(control.target.current.tabs.first, "タブが無い")
+  private func runningTab(_ control: ControlProcess) throws -> WorkspaceTab {
+    let tab = try XCTUnwrap(control.target.current.tabs.first, "タブが無い")
+    let terminal = try XCTUnwrap(tab.terminalBody?.terminal as? HostTerminal)
+    XCTAssertTrue(
+      waitUntil(ControlProcess.tabSettleTimeout) { terminal.hasRunningShell }, "前提: シェルが動いている")
+    return tab
+  }
+
+  private func recordStates(of tab: WorkspaceTab) -> () -> [String?] {
+    var states: [String?] = []
+    let body = tab.terminalBody!
+    let onChange = body.onAgentStateChange
+    body.onAgentStateChange = { [unowned body] in
+      states.append(body.agentState)
+      onChange?()
+    }
+    return { states }
   }
 
   func testInjectedEnvCarriesHookReportToItsOwnTab() throws {
     let control = try startControlProcess(workspaces: ["main"])
     let shim = try stagePlugin()
-    let tab = try firstTab(control)
+    let tab = try runningTab(control)
     let env = tabEnv(tab)
 
     XCTAssertEqual(env["ORBE_TAB"], String(tab.id), "自タブ id が報告元として注入される")
@@ -56,13 +68,11 @@ final class AgentHookPathTests: OrbeTestCase {
       env["ORBE_BUNDLE_ID"], "dev.orbe.app.dev",
       "常用の Orbe Dev がプラグインに刻んだチャネルを、プロセスの bundle ID によらず名乗る")
 
-    let took = runShim(
-      shim, env: env, state: "waiting", stdin: #"{"session_id":"s-1","message":"許可しますか"}"#)
+    runShim(shim, env: env, state: "waiting", stdin: #"{"session_id":"s-1","message":"許可しますか"}"#)
 
-    XCTAssertEqual(
-      tab.agentState, "waiting",
-      "hook の報告が、シムが返った時点でタブ \(tab.id) に届いていない（シムは \(took) 秒で返った）。"
-        + "これが待たずに成り立たなくなれば、testHookOutsideOrbeTabLeavesTabStateUntouched の確かめる時点も成り立たない")
+    XCTAssertTrue(
+      waitUntil(ControlProcess.tabSettleTimeout) { tab.agentState == "waiting" },
+      "hook の報告がタブ \(tab.id) に届かない（agentState=\(tab.agentState ?? "nil")）")
     XCTAssertEqual(
       tab.terminalBody!.agentSlot.session?.sessionId, "s-1",
       "stdin の session_id が resume 鍵としてタブまで届く")
@@ -87,7 +97,8 @@ final class AgentHookPathTests: OrbeTestCase {
         """.utf8
       ).write(to: script)
       let tabId = try control.target.controlSpawn(
-        workspaceId: nil, cwd: nil, command: "/bin/sh \(ShellWord.quoted(script.path))"
+        workspaceId: nil, cwd: nil, command: "/bin/sh \(ShellWord.quoted(script.path))",
+        openedByJob: false
       ).get()
       let tab = try XCTUnwrap(control.target.controlResolveTab(tabId))
 
@@ -104,30 +115,37 @@ final class AgentHookPathTests: OrbeTestCase {
     let control = try startControlProcess(workspaces: ["main"])
     let codexShim = try stageCodexPlugin()
     let shim = try stagePlugin()
-    let tab = try firstTab(control)
+    let tab = try runningTab(control)
     let env = tabEnv(tab)
+    let states = recordStates(of: tab)
 
-    runShim(codexShim, agent: "codex", env: env, state: "working", stdin: "{}", detached: true)
-    XCTAssertNil(tab.agentState, "切り離した codex の hook でタブ状態が動いた")
+    runShim(codexShim, agent: "codex", env: env, state: "done", stdin: "{}", detached: true)
+    runShim(shim, agent: "claude", env: env, state: "working", stdin: "{}", detached: true)
 
-    let took = runShim(
-      shim, agent: "claude", env: env, state: "working", stdin: "{}", detached: true)
-    XCTAssertEqual(
-      tab.agentState, "working",
-      "切り離した claude の hook の報告が、シムが返った時点で届いていない（シムは \(took) 秒で返った）")
+    XCTAssertTrue(
+      waitUntil(ControlProcess.tabSettleTimeout) { tab.agentState == "working" },
+      "切り離した claude の hook の報告が届かない（agentState=\(tab.agentState ?? "nil")）")
+    XCTAssertEqual(states(), ["working"], "切り離した codex の hook でタブ状態が動いた")
   }
 
   func testHookOutsideOrbeTabLeavesTabStateUntouched() throws {
     let control = try startControlProcess(workspaces: ["main"])
     let shim = try stagePlugin()
-    let tab = try firstTab(control)
+    let tab = try runningTab(control)
     let env = tabEnv(tab)
+
+    let states = recordStates(of: tab)
 
     for dropped in ["ORBE_TAB", "ORBE_SOCK"] {
       var partial = env
       partial.removeValue(forKey: dropped)
-      runShim(shim, env: partial, state: "working", stdin: "{}")
-      XCTAssertNil(tab.agentState, "\(dropped) が無い呼び出しでタブ状態が動いた")
+      runShim(shim, env: partial, state: "waiting", stdin: "{}")
     }
+    runShim(shim, env: env, state: "working", stdin: "{}")
+
+    XCTAssertTrue(
+      waitUntil(ControlProcess.tabSettleTimeout) { tab.agentState == "working" },
+      "前提: 変数がそろった呼び出しは届く")
+    XCTAssertEqual(states(), ["working"], "変数が欠けた呼び出しでタブ状態が動いた")
   }
 }

@@ -53,7 +53,7 @@ extension HarnessStreamEntryMapper {
       $0.isEmpty ? nil : $0
     }
     let display = HarnessTurnMetaDisplay(
-      modelPair: meta.kind.map { .modelPair(kind: $0, model: model) },
+      modelPair: meta.kind.map { .modelPair(kind: $0, model: model, effort: meta.effort) },
       modelOnly: meta.kind == nil ? model : nil,
       duration: meta.durationMs.map(formatTurnDuration(ms:)))
     return display.modelPair == nil && display.modelOnly == nil && display.duration == nil

@@ -7,7 +7,7 @@ extension WindowController {
   }
 
   private func presentSettingsPalette(preservePendingAdapterRetry: Bool) {
-    guard !model.overlay.isModal else { return }
+    guard !model.overlayMustStayOpen else { return }
     if model.overlay == .settingsPalette {
       model.settingsPalette?.focus()
       return
@@ -63,7 +63,7 @@ extension WindowController {
         let url = URL(
           string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
       else { return }
-      NSWorkspace.shared.open(url)
+      ExternalOpener.open(url)
     }
     p.onSelectLanguage = { [weak self] language in
       guard let self else { return }
@@ -98,14 +98,14 @@ extension WindowController {
     focusing kind: HarnessAgentKind?,
     sourceTab: WorkspaceTab? = nil
   ) {
-    guard !model.overlay.isModal else { return }
+    guard !model.overlayMustStayOpen else { return }
     pendingAdapterRetryTab = sourceTab
     presentSettingsPalette(preservePendingAdapterRetry: true)
     model.settingsPalette?.openHarnessAdapters(focusing: kind)
   }
 
   func openHarnessFallbackSettings() {
-    guard !model.overlay.isModal else { return }
+    guard !model.overlayMustStayOpen else { return }
     presentSettingsPalette(preservePendingAdapterRetry: false)
     model.settingsPalette?.openSubpalette(.harnessFallback)
   }
@@ -117,20 +117,24 @@ extension WindowController {
   private func makeHarnessSettingsContext(for openingWorkspace: Workspace) -> HarnessSettingsContext
   {
     let activeCwd = activeTab.map { resolveControlLocation(for: $0).cwd }
-    let target = HarnessRepositoryTarget.resolve(
+    let folder = HarnessRepositoryTarget.effectivePath(
       tabCwd: activeCwd, workspaceRootPath: openingWorkspace.rootPath)
     return MainActor.assumeIsolated {
       HarnessSettingsContext(
         configStore: harnessRuntime.configStore,
         workspaceId: openingWorkspace.id,
         workspaceName: openingWorkspace.name,
-        repositoryTarget: target,
+        repositoryTarget: HarnessRepositoryTarget.resolve(path: folder),
+        folder: folder,
         adapterResolver: harnessRuntime.adapterResolver,
         adapterCoordinator: harnessRuntime.adapterCoordinator,
         resolveModelOptions: { [weak self] kind in
           guard let self else { return .empty }
           return HarnessModelCatalog.resolveOptions(
             for: kind, hubRegistry: self.harnessRuntime.hubRegistry)
+        },
+        resolveQuotaModelHints: { [weak self] in
+          self?.harnessRuntime.hubRegistry.quotaModelHints(preferredHub: nil) ?? .empty
         },
         usageStore: harnessRuntime.usageStore,
         modelProbeStore: harnessRuntime.modelProbeStore,

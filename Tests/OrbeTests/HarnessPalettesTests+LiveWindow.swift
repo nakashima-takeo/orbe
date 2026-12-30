@@ -18,6 +18,7 @@ extension HarnessPalettesTests {
 
   func makeLivePaletteWindow(
     _ name: String,
+    launcher: HarnessAdapterLauncher? = nil,
     contextProvider: StubHarnessContextProvider? = nil
   ) throws -> LivePaletteWindow {
     let dir = TestScratch.caseDir.appendingPathComponent(name, isDirectory: true)
@@ -43,7 +44,7 @@ extension HarnessPalettesTests {
       try await wc.harnessHubRegistry.openNew(
         Support.makeOptions(
           conversationId: body.conversationId.uuidString, cwd: dir.path,
-          workspaceId: wc.current.id, workspaceRootPath: dir.path,
+          workspaceId: wc.current.id, workspaceRootPath: dir.path, launcher: launcher,
           contextProvider: provider, store: wc.harnessConversationStore))
     }
     body.attachHub(hub)

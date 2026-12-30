@@ -79,6 +79,8 @@ final class JobConversations {
         }
     } catch let error as HarnessAdapterError {
       throw Unavailable(reason: reason(error))
+    } catch HarnessACPError.effortUnavailable(let unavailable) {
+      throw Unavailable(reason: Self.reason(unavailable))
     }
     onHubChange?(id)
     return hub
@@ -93,7 +95,8 @@ final class JobConversations {
       HarnessHubOptions(
         conversationId: id.uuidString, cwd: request.folder, workspaceId: request.workspace,
         workspaceRootPath: request.workspaceFolder, kind: target.kind,
-        model: target.model, initialModelMode: target.initialModelMode, origin: .job, agent: agent,
+        model: target.model, initialModelMode: target.initialModelMode, effort: target.effort,
+        origin: .job, agent: agent,
         autoFallbackDisabled: target.autoFallbackDisabled,
         approvalPolicy: request.approval, adapterLauncher: launcher(for: request.workspace),
         contextProvider: opening.context, owner: .job, processRecorder: recorder))
@@ -193,15 +196,17 @@ extension JobConversations {
         try launchRequest(of: step, inspection),
         modelOptions: { kind in
           runtime.modelCatalog(settings: settings).entry(for: kind).options.map(\.value)
-        }, didProbeModelOptions: probe != nil)
+        },
+        effortCandidates: { runtime.effortCatalog.candidates(for: $0, model: $1) },
+        probe: probe)
       switch resolution {
       case .launch(let target):
         if await waitForInstall(of: target.kind, inspection) { continue }
         return target
-      case .needsModelProbe(let kind):
+      case .needsModelProbe(let kind, let condition):
         if await waitForInstall(of: kind, inspection) { continue }
         probe =
-          await runtime.hubRegistry.agentModelOptionsProbe?(kind, workspace)
+          await runtime.hubRegistry.agentModelOptionsProbe?(kind, condition, workspace)
           ?? .failed("the models cannot be read")
       case .allFallbackCandidatesUnavailable(let resolution):
         return try candidateToRecover(in: resolution)
@@ -213,6 +218,8 @@ extension JobConversations {
         throw Unavailable(
           reason: "could not read the models of \(kind.rawValue) to check \"\(requested)\"\(detail)"
         )
+      case .explicitEffortUnavailable(let unavailable):
+        throw Unavailable(reason: Self.reason(unavailable))
       case .explicitTargetUnavailable(let evaluation):
         throw Unavailable(reason: reason([evaluation]))
       }
@@ -240,7 +247,8 @@ extension JobConversations {
       throw Unavailable(reason: "no agent CLI can be used: \(reason(error))")
     }
     return HarnessJobLaunchRequest(
-      explicitKind: explicitKind, explicitModel: step.model, globalChain: inspection.rootChain,
+      explicitKind: explicitKind, explicitModel: step.model, explicitEffort: step.effort,
+      globalChain: inspection.rootChain,
       fallbackKind: fallbackKind, fallbackModel: initial.model,
       lastManualModel: explicitKind.flatMap { inspection.config.lastManualModel(for: $0) },
       policy: inspection.policy)
@@ -279,6 +287,16 @@ extension JobConversations {
       return unusable(candidate.kind, candidate.model, detail)
     }
     return ((isPinned ? [] : [noUsableCandidate]) + candidates).joined(separator: "\n")
+  }
+
+  private static func reason(_ unavailable: HarnessUnavailableEffort) -> String {
+    let target = "\(unavailable.kind.rawValue)/\(unavailable.model)"
+    let problem = "\"\(unavailable.effort)\" is not an effort of \(target)"
+    return switch unavailable.selectable {
+    case nil: "\(problem); remove effort to use the default of the model"
+    case []?: "\(target) has no effort setting; remove effort"
+    case let efforts?: "\(problem); its efforts are \(efforts.joined(separator: ", "))"
+    }
   }
 
   private func reason(_ evaluations: [HarnessCandidateEvaluation]) -> String {

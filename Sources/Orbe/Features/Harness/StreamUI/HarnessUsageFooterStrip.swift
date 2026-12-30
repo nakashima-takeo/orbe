@@ -130,15 +130,24 @@ private struct HarnessUsageFooterTrigger: View {
   @ViewBuilder
   private var quotaMetrics: some View {
     let quota = state.activeKind.flatMap { target.usageStore?.quota(for: $0) }
-    let threshold = target.policy.conditions.threshold
-    let reserved = isReserved(quota)
+    let policy = target.policy.context(
+      quotasByKind: state.activeKind.flatMap { kind in quota.map { [kind: $0] } } ?? [:],
+      now: now)
+    let threshold = policy.threshold
+    let reserved =
+      state.activeKind.map {
+        HarnessFallbackEvaluator.evaluate(kind: $0, model: state.activeModel, policy: policy)
+          .isReserved
+      } ?? false
     if reserved {
       Text(l10n.string(.harnessUsageReservedLabel))
         .font(Font.theme.harnessUsageFooter)
         .foregroundStyle(Color.theme.harnessTextSubtle)
       HarnessUsageDivider()
     }
-    if let pool = quota?.primaryPool(forModel: state.activeModel, at: now) {
+    if let pool = quota?.primaryPool(
+      forModel: state.activeModel, hints: policy.modelHints, at: now)
+    {
       Group {
         if let five = pool.fiveHour {
           quotaMetric(.fiveHour, five, threshold: threshold)
@@ -158,13 +167,6 @@ private struct HarnessUsageFooterTrigger: View {
         .font(Font.theme.harnessUsageFooter)
         .foregroundStyle(Color.theme.textMuted)
     }
-  }
-
-  private func isReserved(_ quota: HarnessCLIQuota?) -> Bool {
-    guard let kind = state.activeKind else { return false }
-    let policy = target.policy.context(quotasByKind: quota.map { [kind: $0] } ?? [:], now: now)
-    return HarnessFallbackEvaluator.evaluate(kind: kind, model: state.activeModel, policy: policy)
-      .isReserved
   }
 
   private func quotaMetric(

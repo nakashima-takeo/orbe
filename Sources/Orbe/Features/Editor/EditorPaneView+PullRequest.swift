@@ -142,7 +142,7 @@ extension EditorPaneView {
     do {
       guard try showPullRequestOverviewList(of: state) != nil else { return }
     } catch {
-      NSSound.beep()
+      SystemBeep.ring()
       return
     }
     revealListRow(.pullRequestOverview(state))
@@ -156,7 +156,7 @@ extension EditorPaneView {
       group?.editor.closeDiff(in: .pullRequest)
       return
     }
-    if (try? showPullRequestOverviewList(of: state)) == nil { NSSound.beep() }
+    if (try? showPullRequestOverviewList(of: state)) == nil { SystemBeep.ring() }
   }
 
   func syncPullRequestOverviewList() {
@@ -247,7 +247,7 @@ extension EditorPaneView {
     do {
       guard try showPullRequestOverviewList(of: state) != nil else { return }
     } catch {
-      NSSound.beep()
+      SystemBeep.ring()
       return
     }
     revealListRow(.pullRequestOverview(state))

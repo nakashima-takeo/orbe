@@ -5,93 +5,64 @@ import XCTest
 @testable import Orbe
 
 extension HarnessConversationStoreTests {
-  func testV8MigrationPreservesAgentIdentityAcrossLaunchConnectionAndHandoff() throws {
-    let store = openStore()
-    let id = seedConversation(in: store, entries: [], children: [makeChildItem()])
-    store.close()
-    try replaceWithV5Database(thenMigrateTo: 8)
-    try rawDatabase().run(
-      """
-      INSERT INTO entries (conversation_id, session_id, seq, entry_type, payload_json, created_at)
-      VALUES
-        (?1, 's1', 0, 'agent-started',
-          '{"type":"agent-started","child":"s2","childKind":"codex",
-            "role":"worker","roleSource":"repository","assigned":true}', 0),
-        (?1, 's2', 0, 'connected',
-          '{"type":"connected","resumed":false,"agent":"codex-acp","version":"0.1",
-            "role":"worker","roleSource":"repository","systemPromptDelivery":"standard",
-            "tools":["Skill","Agent"],"model":"fake-large"}', 0),
-        (?1, 's1', 1, 'parent-handoff',
-          '{"type":"parent-handoff","fromKind":"claude","toKind":"codex","recentTurnCount":1,
-            "changedFiles":[],"totalChangedFileCount":0,"totalResumableChildCount":1,
-            "resumableChildren":[{"id":"s2","kind":"codex","role":"worker"}]}', 0),
-        (?1, 's1', 2, 'tool-rejected',
-          '{"type":"tool-rejected","tool":"Agent","error":"不可","reason":"role-unavailable"}', 0),
-        (?1, 's1', 3, 'tool-rejected',
-          '{"type":"tool-rejected","tool":"Agent","error":"不可","reason":"role-skill-unavailable"}', 0)
-      """, [.text(id)])
-
-    let migrated = openStore()
-    defer { migrated.close() }
-    let sessions = try migrated.loadConversation(id: id).sessions
-    XCTAssertEqual(
-      sessions.first?.entries,
-      [
-        .agentStarted(
-          .init(
-            child: "s2", childKind: .codex, agent: "worker", agentSource: .repository,
-            skill: nil, group: nil, model: nil, assigned: true)),
-        .parentHandoff(
-          .init(
-            fromKind: .claude, fromModel: nil, toKind: .codex, toModel: nil, recentTurnCount: 1,
-            changedFiles: [], totalChangedFileCount: 0,
-            resumableChildren: [.init(id: "s2", agent: "worker", kind: .codex, model: nil)],
-            totalResumableChildCount: 1)),
-        .toolRejected(tool: "Agent", error: "不可", reason: .agentUnavailable),
-        .toolRejected(tool: "Agent", error: "不可", reason: .skillUnavailable),
-      ])
-    XCTAssertEqual(
-      sessions.last?.entries,
-      [
-        .connected(
-          .init(
-            resumed: false, acpAgent: "codex-acp", version: "0.1", agent: "worker",
-            agentSource: .repository, systemPromptDelivery: .standard, tools: ["Skill", "Agent"],
-            model: "fake-large"))
-      ])
-  }
-
-  func testV8MigrationPreservesUnreadablePayloadAndOnlyIsolatesItsConversation() throws {
-    let store = openStore()
-    let bad = seedConversation(in: store)
-    let good = seedConversation(in: store)
-    store.close()
-    try replaceWithV5Database(thenMigrateTo: 8)
-    try rawDatabase().run(
-      """
-      UPDATE entries SET entry_type = 'connected', payload_json =
-        CASE WHEN conversation_id = ? THEN '{' ELSE
-          '{"type":"connected","resumed":true,"agent":"acp","version":"1",
-            "systemPromptDelivery":"standard","tools":[]}' END
-      """, [.text(bad)])
-
-    let migrated = openStore()
-    defer { migrated.close() }
-    XCTAssertThrowsError(try migrated.loadConversation(id: bad)) { error in
-      XCTAssertEqual(error as? HarnessStoreError, .corruptConversation(bad))
+  func testV8MigrationKeepsDraftsAndStoresEffort() throws {
+    let id = UUID()
+    let stash = [HarnessStashItem(seq: 3, text: "会話の Stash")]
+    let homeStash = [HarnessStashItem(seq: 1, text: "Home の Stash")]
+    let before: HarnessSavedConversation
+    do {
+      let store = openStore()
+      _ = seedConversation(in: store, id: id.uuidString, children: [makeChildItem()])
+      store.saveStash(stash, scope: .conversation(id))
+      before = try store.loadConversation(id: id.uuidString)
+      store.close()
     }
-    XCTAssertEqual(
-      try migrated.loadConversation(id: good).sessions.first?.entries,
-      [
-        .connected(
+    try replaceWithV5Database(thenMigrateTo: 8)
+    do {
+      let v8 = try HarnessConversationDatabase(rawDatabase())
+      try v8.replaceStash(homeStash, scope: .home)
+      try v8.upsertComposerDraft("会話の書きかけ", scope: .conversation(id))
+      try v8.upsertComposerDraft("Home の書きかけ", scope: .home)
+    }
+
+    let efforts = [
+      "fake-large": HarnessEffortCandidates(options: [], recommended: nil, isFetched: true)
+    ]
+    do {
+      let migrated = openStore()
+      defer { migrated.close() }
+      XCTAssertEqual(try quarantinedNames(), [], "v8 からの移行で退避が発生しない")
+      XCTAssertTrue(migrated.isAvailable, "移行後の形は新規作成の形と一致する")
+      XCTAssertEqual(
+        try migrated.requireDatabase().db.select("PRAGMA user_version", []) { $0.int(at: 0) }, [10])
+      XCTAssertEqual(try migrated.loadConversation(id: id.uuidString), before)
+      XCTAssertEqual(before.sessions.map(\.effort), [nil, nil])
+      XCTAssertEqual(try migrated.loadStash(scope: .conversation(id)), stash)
+      XCTAssertEqual(try migrated.loadStash(scope: .home), homeStash)
+      XCTAssertEqual(try migrated.loadComposerDraft(scope: .conversation(id)), "会話の書きかけ")
+      XCTAssertEqual(try migrated.loadComposerDraft(scope: .home), "Home の書きかけ")
+      XCTAssertEqual(migrated.loadEffortCandidates(), [:])
+
+      XCTAssertTrue(migrated.saveEffortCandidates(efforts, kind: .claude))
+      XCTAssertTrue(
+        migrated.syncConversation(
           .init(
-            resumed: true, acpAgent: "acp", version: "1", agent: nil, agentSource: nil,
-            systemPromptDelivery: .standard, tools: [], model: nil))
-      ])
-    let db = try migrated.requireDatabase().db
-    let payloads = try db.select(
-      "SELECT payload_json FROM entries WHERE conversation_id = ?", [.text(bad)]
-    ) { $0.text(at: 0) }
-    XCTAssertEqual(payloads, ["{"])
+            conversationId: id.uuidString, cwd: "/repo/wt", workspaceId: Self.defaultWorkspaceId,
+            workspaceRootPath: "/repo", title: before.title, createdAt: Self.baseTime,
+            updatedAt: Self.baseTime.addingTimeInterval(10), clearClosure: false,
+            sessions: [
+              .init(
+                id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
+                model: "fake-small", effort: "xhigh", agentSessionId: "agent-s1", startSeq: 1,
+                newEntries: []),
+              makeChildItem(startSeq: before.sessions[1].entries.count),
+            ])))
+    }
+
+    let reopened = openStore()
+    defer { reopened.close() }
+    XCTAssertEqual(
+      try reopened.loadConversation(id: id.uuidString).sessions.map(\.effort), ["xhigh", nil])
+    XCTAssertEqual(reopened.loadEffortCandidates(), [.claude: efforts])
   }
 }

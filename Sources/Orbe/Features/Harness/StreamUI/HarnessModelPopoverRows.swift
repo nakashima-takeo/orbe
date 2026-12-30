@@ -106,7 +106,8 @@ private struct Builder {
     let kind = entry.kind
     let quota = input.quotasByKind[kind] ?? .idle(kind)
     let quotaModel = kind == state.currentKind ? state.currentModel : nil
-    let primaryPool = quota.primaryPool(forModel: quotaModel, at: input.now)
+    let primaryPool = quota.primaryPool(
+      forModel: quotaModel, hints: input.policy.modelHints, at: input.now)
     var headerPool = primaryPool
     let groups: [HarnessModelPopoverGroup]
     if entry.requiresAdapterSetup, !entry.isCurrentRoot {
@@ -186,7 +187,7 @@ private struct Builder {
     if isDraftCurrent, let current = state.currentModel, query.matchesModel(current, kind: kind) {
       let spec = HarnessModelPopoverRows.ModelRowSpec(
         id: "\(kind.rawValue)/current", kind: kind, modelId: current, isCurrent: true,
-        action: .closeCurrent)
+        action: .confirmCurrent)
       rows.append(layout.line(spec, enabled: enabled).row)
     }
     let defaultLabel = l10n.string(.harnessModelPopoverDefaultModel)
@@ -198,7 +199,7 @@ private struct Builder {
           trailing: l10n.string(.harnessModelPopoverUncached),
           isCurrent: isCurrent,
           action: isCurrent
-            ? .closeCurrent : .select(.init(kind: kind, model: .cliDefault)),
+            ? .confirmCurrent : .select(.init(kind: kind, model: .cliDefault)),
           isEnabled: enabled, isAutoSelectable: true))
     }
     if query.scopedKind == kind, !query.rawTerm.isEmpty,
@@ -248,7 +249,8 @@ private struct Builder {
         id: "\(kind.rawValue)/option/\(option.value)", kind: kind, modelId: option.value,
         isCurrent: isCurrent,
         action: isCurrent
-          ? .closeCurrent : .select(.init(kind: kind, model: .explicit(option.value))))
+          ? .confirmCurrent : .select(.init(kind: kind, model: .explicit(option.value))),
+        isCandidate: true)
       lines.append(layout.line(spec, enabled: enabled))
     }
     return lines
@@ -267,7 +269,7 @@ private struct Builder {
     else { return [] }
     let spec = HarnessModelPopoverRows.ModelRowSpec(
       id: "\(kind.rawValue)/current", kind: kind, modelId: current, isCurrent: true,
-      action: .closeCurrent)
+      action: .confirmCurrent)
     return [layout.line(spec, enabled: enabled)]
   }
 
@@ -293,7 +295,8 @@ extension Builder {
     guard query.scopedKind == nil, isFallbackModelId(query.rawTerm) else { return [] }
     return input.catalog.entries.filter(\.isUncachedAvailable).map { entry in
       let quota = input.quotasByKind[entry.kind] ?? .idle(entry.kind)
-      let headerPool = quota.primaryPool(forModel: nil, at: input.now)
+      let headerPool = quota.primaryPool(
+        forModel: nil, hints: input.policy.modelHints, at: input.now)
       return HarnessModelPopoverSection(
         kind: entry.kind, blockReason: blockReason(for: entry.kind),
         headerPool: headerPool,

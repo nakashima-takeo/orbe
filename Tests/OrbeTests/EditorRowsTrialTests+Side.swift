@@ -65,8 +65,8 @@ extension EditorRowsTrialTests {
     for _ in 0..<times {
       guard
         let event = CGEvent(
-          scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0,
-          wheel3: 0)
+          scrollWheelEvent2Source: SyntheticInput.source, units: .line, wheelCount: 1,
+          wheel1: lines, wheel2: 0, wheel3: 0)
       else { continue }
       event.location = CGPoint(x: point.x, y: (NSScreen.screens.first?.frame.height ?? 0) - point.y)
       event.timestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
@@ -123,7 +123,8 @@ extension EditorRowsTrialTests {
       pane.surface.setPresentation(DiffStyle.side, rows: rows)
       pane.surface.isEditable = false
     }
-    let stack = MetalSurfaceStack(style: EditorStyle.make(), overview: .thumbs)
+    let stack = MetalSurfaceStack(
+      style: EditorStyle.make(), overview: .thumbs, pasteboard: AppPasteboard.current)
     let toggle = SideRowsToggle(surfaces: panes.map(\.surface), rows: rows)
     let content = SideTrialView(
       stack: stack, left: panes[0].surface, right: panes[1].surface, toggle: toggle)

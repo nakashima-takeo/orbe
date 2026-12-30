@@ -60,33 +60,33 @@ extension WindowController: ControlTarget {
     return nil
   }
 
-  func controlReportAgent(tab: WorkspaceTab, terminal: TerminalTabBody, report: AgentHookReport) {
-    let changed = terminal.applyReport(report)
-    guard changed, report.state == "waiting" || report.state == "done",
-      let notification = agentNotification(for: tab)
-    else { return }
-    deliver(notification)
-  }
-
-  func controlPromptAgent(tab: WorkspaceTab, terminal: TerminalTabBody, text: String)
+  func controlPromptAgent(tab: WorkspaceTab, terminal body: TerminalTabBody, text: String)
     -> ControlError?
   {
-    if let state = terminal.agentState, state == "working" || state == "waiting" {
+    guard !body.terminal.isCatchingUp else {
+      return ControlError(
+        code: -32000, message: "tab reconnecting (agent state not up to date; retry in a moment)")
+    }
+    if let state = body.agentState, state == "working" || state == "waiting" {
       return ControlError(
         code: -32000,
         message: "agent busy (state: \(state); answer a waiting agent with send_key)")
     }
-    guard terminal.surface.surfacePtr != nil else {
+    guard body.terminal.acceptsInput else {
       return ControlError(code: -32000, message: "tab not mounted")
     }
-    terminal.surface.pasteText(text)
-    terminal.surface.controlSendKey(ControlKey.enter)
+    guard body.terminal.hasRunningShell else {
+      return ControlError(
+        code: -32000, message: "tab starting (shell not running yet; retry in a moment)")
+    }
+    body.paste(text)
+    body.press(ControlKey.enter)
     return nil
   }
 
-  func controlSpawn(workspaceId: UUID?, cwd: String?, command: String?, selects: Bool = true)
-    -> Result<Int, ControlError>
-  {
+  func controlSpawn(
+    workspaceId: UUID?, cwd: String?, command: String?, selects: Bool = true, openedByJob: Bool
+  ) -> Result<Int, ControlError> {
     if let rejection = ControlDirectory.rejection("cwd", cwd) { return .failure(rejection) }
     var index = activeWorkspace
     if let workspaceId {
@@ -95,12 +95,21 @@ extension WindowController: ControlTarget {
       }
       index = found
     }
+    if let refusal = startRefusal { return .failure(refusal) }
     guard
       let opened = openTab(
         workspaceIndex: index, cwd: cwd, command: command,
-        selection: selects ? .tab : .unselected)
+        selection: selects ? .tab : .unselected, openedByJob: openedByJob)
     else { return .failure(ControlError(code: -32000, message: "spawn failed")) }
     return .success(opened.tabId)
+  }
+
+  // 起動できない間に開くと、動かないタブだけが残る。
+  var startRefusal: ControlError? {
+    guard !terminals.canStartTerminals else { return nil }
+    return ControlError(
+      code: -32000,
+      message: "terminal host not available (no tab opened; restarting, or reopen it in Orbe)")
   }
 
   func controlActivateWorkspace(workspaceId: UUID) -> (activeWorkspaceId: UUID, tabIds: [Int])? {
@@ -258,10 +267,16 @@ extension WindowController: ControlTarget {
     case .intChoices(let values, let unit): return ["values": values, "unit": unit]
     case .toggle:
       return ["values": [true, false]]
-    case .enumeration(let values, _):
-      return ["values": d.id == .defaultAgent ? availableAgents : values()]
+    case .enumeration(let values):
+      return ["values": d.id == .defaultAgent ? availableAgents : values]
+    case .fontFamily:
+      return ["values": FontCatalog.names()]
+    case .openEnumeration:
+      return ["values": [String]()]
+    case .customSoundSource:
+      return ["keys": CustomSoundSource.jsonKeys]
     case .stringMap(let allowedKeys):
-      var json: [String: Any] = ["keys": allowedKeys()]
+      var json: [String: Any] = ["keys": allowedKeys]
       if d.id == .agentStateIcons {
         json["symbols"] = Dictionary(
           uniqueKeysWithValues: AgentStateIcon.curatedSymbols.map { ($0.key.state, $0.value) })
@@ -308,12 +323,14 @@ extension WindowController: ControlTarget {
     return .success(["ok": true, "key": key, "value": Self.jsonValue(change.value), "scope": scope])
   }
 
-  func controlCreateWorkspace(name: String, rootPath: String?) -> Result<Any, ControlError> {
+  func controlCreateWorkspace(name: String, rootPath: String?, openedByJob: Bool)
+    -> Result<Any, ControlError>
+  {
     if let rejection = ControlDirectory.rejection("rootPath", rootPath) {
       return .failure(rejection)
     }
     let root = rootPath ?? SessionStore.defaultNewWorkspaceRoot
-    guard let id = createWorkspace(name: name, rootPath: root) else {
+    guard let id = createWorkspace(name: name, rootPath: root, openedByJob: openedByJob) else {
       return .failure(ControlError(code: -32602, message: "workspace name is empty"))
     }
     let ws = current

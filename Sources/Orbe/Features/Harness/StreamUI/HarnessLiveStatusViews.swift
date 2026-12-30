@@ -167,6 +167,7 @@ struct HarnessElapsedTimeText: View {
 
 struct HarnessStreamLiveInlineView: View {
   let stream: HarnessStreamModel
+  let topGap: CGFloat
   let onHeightChange: (CGFloat) -> Void
   let onShowsInlineChange: (Bool) -> Void
 
@@ -224,7 +225,7 @@ struct HarnessStreamLiveInlineView: View {
           .fixedSize()
       }
     }
-    .padding(.top, Theme.Layout.harnessLiveInlinePadTop)
+    .padding(.top, topGap)
     .padding(.horizontal, Theme.Layout.harnessStreamBodyInset)
     .padding(.bottom, Theme.Layout.harnessLiveInlinePadBottom)
   }

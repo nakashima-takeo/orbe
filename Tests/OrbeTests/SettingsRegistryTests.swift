@@ -97,14 +97,30 @@ final class SettingsRegistryTests: OrbeTestCase {
   }
 
   func testNotificationSoundDomainIncludesCustom() {
-    guard case .enumeration(let values, _) = SettingsRegistry.descriptor(.notificationSound).domain
+    guard case .enumeration(let values) = SettingsRegistry.descriptor(.notificationSound).domain
     else { return XCTFail("notification-sound の domain は enumeration") }
-    XCTAssertEqual(values(), NotificationSound.allCases.map(\.rawValue) + ["custom"])
+    XCTAssertEqual(values, NotificationSound.allCases.map(\.rawValue) + ["custom"])
     XCTAssertNil(
       SettingsRegistry.descriptor(.notificationSound).domain.validate("no-such-sound"),
       "値域外は拒否する")
     XCTAssertEqual(
       SettingsRegistry.descriptor(.notificationSound).domain.validate("custom"), .string("custom"))
+  }
+
+  func testCustomSoundDisplayNamesAreRepairedOnlyOnDecode() throws {
+    for key in SettingKeys.customSoundSources {
+      let domain = SettingsRegistry.descriptor(key.id).domain
+      for (name, expected) in [
+        ("bell\t\nclip.wav", "bell clip.wav"), ("a\u{7F}b", "ab"), ("\u{9F}", "a.wav"),
+        ("", "a.wav"), ("  ", "a.wav"), ("\u{3000}", "a.wav"),
+      ] {
+        let raw = SettingValue.stringMap(["file": "a.wav", "name": name, "duration": "0.1"])
+        XCTAssertNil(CustomSoundSource(settingValue: raw))
+        let value = try XCTUnwrap(domain.normalizeForDecode(raw))
+        XCTAssertEqual(value, .stringMap(["file": "a.wav", "name": expected, "duration": "0.100"]))
+        XCTAssertEqual(CustomSoundSource(settingValue: value)?.settingValue, value)
+      }
+    }
   }
 
   func testActivationAndDomainAgreeForEverySetting() {
@@ -120,11 +136,11 @@ final class SettingsRegistryTests: OrbeTestCase {
         }
       case .drillIn:
         switch d.domain {
-        case .enumeration, .stringMap, .pathTemplate, .launchCommand, .intChoices: break
-        default:
-          return XCTFail(
-            "\(d.id): activation=drillIn は domain=enumeration|stringMap|pathTemplate|launchCommand|intChoices 必須"
-          )
+        case .enumeration, .fontFamily, .openEnumeration, .stringMap, .customSoundSource,
+          .pathTemplate, .launchCommand, .intChoices:
+          break
+        case .intRange, .toggle:
+          return XCTFail("\(d.id) の drillIn と \(d.domain) の不一致")
         }
       }
     }

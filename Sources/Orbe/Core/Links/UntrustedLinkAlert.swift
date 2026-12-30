@@ -19,13 +19,12 @@ enum UntrustedLinkAlert {
     _ url: URL, display: String, origin: Origin, language: Language, in window: NSWindow?,
     message: String? = nil, onConfirm: (() -> Void)? = nil
   ) {
-    let workspace = NSWorkspace.shared
     let alert = NSAlert()
     alert.messageText = L10n.string(origin.confirmTitleKey, language)
     if let message {
       alert.informativeText = message
     } else {
-      let handler = workspace.urlForApplication(toOpen: url)
+      let handler = NSWorkspace.shared.urlForApplication(toOpen: url)
         .map { $0.deletingPathExtension().lastPathComponent }
       alert.informativeText =
         handler.map { L10n.format(.linkConfirmMessage, language, $0) }
@@ -39,7 +38,7 @@ enum UntrustedLinkAlert {
       if let onConfirm {
         onConfirm()
       } else {
-        workspace.open(url)
+        ExternalOpener.open(url)
       }
     }
   }
@@ -56,20 +55,20 @@ enum UntrustedLinkAlert {
     alert.addButton(withTitle: L10n.string(.linkCopy, language))
     present(alert, in: window) { response in
       guard response == .alertSecondButtonReturn else { return }
-      let pasteboard = NSPasteboard.general
-      pasteboard.clearContents()
-      pasteboard.setString(copy, forType: .string)
+      AppPasteboard.copy(copy)
     }
   }
 
   private static func present(
     _ alert: NSAlert, in window: NSWindow?,
-    completion: @escaping (NSApplication.ModalResponse) -> Void
+    completion: @escaping @MainActor (NSApplication.ModalResponse) -> Void
   ) {
     if let window {
-      alert.beginSheetModal(for: window, completionHandler: completion)
+      alert.beginSheetModal(for: window) { response in
+        MainActor.assumeIsolated { completion(response) }
+      }
     } else {
-      completion(alert.runAppModal())
+      MainActor.assumeIsolated { completion(alert.runAppModal()) }
     }
   }
 

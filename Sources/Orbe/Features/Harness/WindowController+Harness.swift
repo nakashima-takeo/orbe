@@ -95,6 +95,7 @@ extension WindowController {
     let (draft, inspection) = makeInitialDraft(for: ws)
     let tab = wire(
       WorkspaceTab(
+        id: tabIds.next(),
         harnessConversationId: conversationId,
         cwd: initialCwd,
         group: group(for: initialCwd, in: ws),
@@ -118,6 +119,7 @@ extension WindowController {
     else { return nil }
     let ws = workspaces[index]
     let tab = makeDormantHarnessTab(
+      id: tabIds.next(),
       conversationId: conversationId,
       cwd: cwd,
       explicitTitle: explicitTitle,
@@ -134,7 +136,9 @@ extension WindowController {
     return TabRef(workspaceIndex: index, tab: tab)
   }
 
+  // swiftlint:disable:next function_parameter_count
   func makeDormantHarnessTab(
+    id: Int,
     conversationId: UUID,
     cwd: String,
     explicitTitle: String?,
@@ -143,7 +147,9 @@ extension WindowController {
   ) -> WorkspaceTab {
     weak var weakTab: WorkspaceTab?
     let tab = WorkspaceTab(
+      id: id,
       harnessConversationId: conversationId,
+      origin: origin(of: conversationId),
       cwd: cwd,
       group: group,
       translucency: chromeTranslucency,
@@ -158,6 +164,13 @@ extension WindowController {
       self?.isUsedByJobRun(conversationId) == true
     }
     return wire(tab)
+  }
+
+  private func origin(of conversation: UUID) -> HarnessConversationOrigin {
+    MainActor.assumeIsolated {
+      harnessHubRegistry.activeHub(for: conversation.uuidString)?.origin
+        ?? (harnessConversationStore.isJobConversation(conversation) ? .job : .manual)
+    }
   }
 
   @MainActor
@@ -277,7 +290,7 @@ extension WindowController {
   ) throws {
     if convergingGroup {
       try prevalidate()
-      store.recordMaterialization(of: tab, in: workspace)
+      wakeTab(tab, in: workspace)
     }
     do {
       try open(tab.group)

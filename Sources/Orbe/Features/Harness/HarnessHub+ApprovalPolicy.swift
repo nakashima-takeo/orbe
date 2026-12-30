@@ -157,27 +157,32 @@ extension HarnessHub {
   private func validateApprovalPolicySwitchPreconditions(
     for newPolicy: HarnessApprovalPolicy
   ) -> HarnessSetApprovalPolicyResult? {
-    guard !closing else { return .rejected("会話は終了しています。") }
-    guard !isApprovalPolicySwitching else {
+    switch approvalPolicySwitchBlocker {
+    case nil:
+      return nil
+    case .closing:
+      return .rejected("会話は終了しています。")
+    case .switching:
       return rejectApprovalPolicy(
         policy: newPolicy,
         reason: "承認ポリシーの切替を実行中のため切り替えられません。"
       )
-    }
-    let root = rootSession
-    guard !sessionList.contains(where: { $0.isModelSwitching || $0.isHandoffInProgress }) else {
+    case .modelSwitching:
       return rejectApprovalPolicy(
         policy: newPolicy,
         reason: "モデル切替を実行中のため承認ポリシーを切り替えられません。"
       )
-    }
-    guard root.process == .ready, root.connection != nil else {
+    case .effortChanging:
+      return rejectApprovalPolicy(
+        policy: newPolicy,
+        reason: "effort の変更を実行中のため承認ポリシーを切り替えられません。"
+      )
+    case .notReady:
       return rejectApprovalPolicy(
         policy: newPolicy,
         reason: "親セッションが接続完了状態ではないため承認ポリシーを切り替えられません。"
       )
     }
-    return nil
   }
 
   private func enterApprovalPolicyCriticalSection(
