@@ -13,21 +13,21 @@ extension JobConversationTabTests {
     pumpMain(until: { shown != first }, timeout: 20, "次の確認待ちを知らせない")
     let second = try XCTUnwrap(shown)
 
-    wc.session.attention.remindOfJobs(isFrontmost: true)
+    wc.remindOfJobs(isFrontmost: true)
     XCTAssertEqual(shown, second, "出ている間は替えない")
 
     wc.attentionStore.transientClicked()
-    wc.session.attention.remindOfJobs(isFrontmost: true)
+    wc.remindOfJobs(isFrontmost: true)
     XCTAssertEqual(shown, first, "クリックしたピルは、もう出ていない")
 
     wc.openConversation(of: first)
     expirePill()
-    wc.session.attention.remindOfJobs(isFrontmost: false)
+    wc.remindOfJobs(isFrontmost: false)
     XCTAssertEqual(shown, second, "会話のタブを見ている")
     XCTAssertEqual(try playedSounds(), [.waiting, .waiting])
 
     let failed = try fail("failing")
-    wc.session.attention.remindOfJobs(isFrontmost: true)
+    wc.remindOfJobs(isFrontmost: true)
     XCTAssertEqual(shown?.event, .failed(run: failed), "確認待ちが、失敗の知らせを消した")
   }
 
@@ -44,17 +44,17 @@ extension JobConversationTabTests {
     let sounds = try playedSounds()
 
     expirePill()
-    wc.session.attention.remindOfJobs(isFrontmost: false)
+    wc.remindOfJobs(isFrontmost: false)
     XCTAssertNotNil(shown?.wait, "スリープから戻っただけでは、失敗を出さない")
 
     window.isKey = true
     expirePill()
-    wc.session.attention.remindOfJobs(isFrontmost: true)
+    wc.remindOfJobs(isFrontmost: true)
     XCTAssertEqual(shown?.event, .failed(run: latest))
     XCTAssertEqual(others, "ほか 1 件")
 
     expirePill()
-    wc.session.attention.remindOfJobs(isFrontmost: true)
+    wc.remindOfJobs(isFrontmost: true)
     XCTAssertNotNil(shown?.wait, "失敗を 2 回出し直した")
     XCTAssertEqual(try playedSounds(), sounds)
   }
@@ -86,7 +86,7 @@ extension JobConversationTabTests {
     XCTAssertEqual(shown?.event, .failed(run: replaced))
     XCTAssertNil(others)
     wc.attentionStore.transient = nil
-    wc.session.attention.remindOfJobs(isFrontmost: true)
+    wc.remindOfJobs(isFrontmost: true)
     XCTAssertNil(shown)
   }
 
@@ -98,12 +98,71 @@ extension JobConversationTabTests {
     operate()
     wc.attentionStore.transient = nil
     operate()
-    wc.session.attention.remindOfJobs(isFrontmost: true)
+    wc.remindOfJobs(isFrontmost: true)
     XCTAssertNil(shown, "メニューバーが隠れている間に出し直した")
 
     window.isFullScreen = false
     operate()
     XCTAssertEqual(shown?.event, .failed(run: id))
+  }
+
+  func testAFailureIsNotShownWhileSwitchingToFullScreen() throws {
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    let id = try fail("job")
+
+    window.isSwitchingToFullScreen = true
+    operate()
+    wc.attentionStore.transient = nil
+    operate()
+    XCTAssertNil(shown, "全画面へ切り替えている間に出し直した")
+
+    window.isSwitchingToFullScreen = false
+    operate()
+    XCTAssertEqual(shown?.event, .failed(run: id))
+  }
+
+  func testFullScreenIsReportedWhenASwitchEndsOrFails() throws {
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    let attention = wc.session.attention
+    window.isFullScreen = true
+    XCTAssertTrue(attention.visibility.isFullScreen, "全画面に入った")
+    window.isFullScreen = false
+    XCTAssertFalse(attention.visibility.isFullScreen, "全画面を抜けた")
+
+    window.isSwitchingToFullScreen = true
+    wc.windowDidFailToExitFullScreen(window)
+    XCTAssertTrue(attention.visibility.isFullScreen, "全画面を抜けられなかった")
+    window.isSwitchingToFullScreen = false
+    wc.windowDidFailToEnterFullScreen(window)
+    XCTAssertFalse(attention.visibility.isFullScreen, "全画面に入れなかった")
+  }
+
+  func testTheAppConnectsTheNoticesAndRemindsWhenItBecomesActive() throws {
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    runner.close()
+    let delegate = AppDelegate(launchMode: .interactive)
+    delegate.isGlobalMonitoringPermitted = { false }
+    delegate.windowController = wc
+    delegate.startJobRunner()
+    defer { ControlServer.shared.jobs = nil }
+    runner = try XCTUnwrap(ControlServer.shared.jobs)
+    runner.isAwaitingTabs = false
+    pumpMain(until: { runner.phase == .ready }, "ジョブを操作できるようにならない")
+    try misfire("job")
+    let becomeActive = {
+      delegate.applicationDidBecomeActive(
+        Notification(name: NSApplication.didBecomeActiveNotification))
+      nextTurn()
+    }
+
+    wc.attentionStore.transient = nil
+    window.isSwitchingToFullScreen = true
+    becomeActive()
+    XCTAssertNil(shown, "全画面へ切り替えている間に出し直した")
+
+    window.isSwitchingToFullScreen = false
+    becomeActive()
+    XCTAssertEqual(shown?.name, "job")
   }
 
   func testARerunFailureIsNotShownAgain() throws {
@@ -120,7 +179,7 @@ extension JobConversationTabTests {
 
     wc.attentionStore.transient = nil
     window.isKey = true
-    wc.session.attention.remindOfJobs(isFrontmost: true)
+    wc.remindOfJobs(isFrontmost: true)
 
     XCTAssertNil(shown)
   }

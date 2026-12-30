@@ -163,7 +163,10 @@ final class WindowController: NSObject, NSWindowDelegate {
 
   private func wireComponents() {
     wireOptionHold()
-    userOperationMonitor.onOperation = { [weak self] in self?.session.attention.userOperated() }
+    userOperationMonitor.onOperation = { [weak self] in
+      self?.reportVisibility()
+      self?.session.attention.userOperated()
+    }
     wireHarnessWindowEvents()
     wireHarnessRuntime()
     wireSession()

@@ -38,6 +38,11 @@ extension WindowController {
 }
 
 extension WindowController {
+  func remindOfJobs(isFrontmost: Bool) {
+    reportVisibility()
+    session.attention.remindOfJobs(isFrontmost: isFrontmost)
+  }
+
   func openConversation(of notice: JobNotice) {
     session.attention.markSeen(notice)
     guard !model.overlayMustStayOpen else { return }

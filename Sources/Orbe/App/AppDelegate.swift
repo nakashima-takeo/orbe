@@ -59,6 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   var observeApps: (@escaping () -> Void) -> [NSObjectProtocol] = FrontHandover.observe
 
+  var isGlobalMonitoringPermitted: () -> Bool = { CmdDoubleTapMonitor.globalMonitoringPermitted }
+
   var terminateApp: () -> Void = { NSApp.terminate(nil) }
 
   var replyToShouldTerminate: (Bool) -> Void = { shouldTerminate in
@@ -145,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   @MainActor
-  private func startJobRunner() {
+  func startJobRunner() {
     let runner = JobRunner(
       extensionCatalog: { [weak windowController] in
         windowController?.harnessRuntimeCatalog(workspaceId: $0)
@@ -174,7 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func remindOfJobs(isFrontmost: Bool) {
     DispatchQueue.main.async { [weak self] in
-      self?.windowController?.session.attention.remindOfJobs(isFrontmost: isFrontmost)
+      self?.windowController?.remindOfJobs(isFrontmost: isFrontmost)
     }
   }
 
@@ -198,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func syncGlobalCmdTapMonitor() {
-    let granted = CmdDoubleTapMonitor.globalMonitoringPermitted
+    let granted = isGlobalMonitoringPermitted()
     if granted, globalCmdTap == nil {
       globalCmdTap = CmdDoubleTapMonitor(scope: .global) { [weak self] in
         self?.menuBarController?.showDropdown()
