@@ -26,7 +26,10 @@ class OrbeWindowFake: OrbeWindow {
     get { isFullScreen ? super.styleMask.union(.fullScreen) : super.styleMask }
     set { super.styleMask = newValue }
   }
-  override func bringToFront() { bringToFrontCount += 1 }
+  override func bringToFront() {
+    bringToFrontCount += 1
+    isScreenOpen = true
+  }
 
   override func beginSheet(
     _ sheetWindow: NSWindow,
