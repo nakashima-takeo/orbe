@@ -55,7 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     windowController = WindowController(
-      session: SessionController(), soundPlayer: launchMode.makeSoundPlayer(),
+      session: SessionController(soundPlayer: launchMode.makeSoundPlayer()),
       presentsUI: launchMode.presentsUI)
     ControlServer.shared.onQuitForUpdate = { [weak self] in self?.quitForUpdate(onDecision: $0) }
     MainActor.assumeIsolated { startJobRunner() }

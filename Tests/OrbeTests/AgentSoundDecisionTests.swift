@@ -25,7 +25,7 @@ final class AgentSoundDecisionTests: OrbeTestCase {
   }
 
   func testNotificationSoundsOnlyOnWaitingAndDone() {
-    func notification(_ state: String) -> WindowController.ChromeNotification {
+    func notification(_ state: String) -> AttentionController.ChromeNotification {
       let row = AttentionRow(
         tabId: 1, workspaceName: "ws", tabTitle: "tab", state: state, message: nil,
         stateChangedAt: Date())

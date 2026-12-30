@@ -46,26 +46,31 @@ enum AttentionSnapshot {
     var out: [AttentionRow] = []
     for ws in workspaces {
       for tab in ws.tabs where tab.activated {
-        guard let status = tab.attentionStatus, attentionStates.contains(status.state) else {
-          continue
-        }
-        out.append(
-          AttentionRow(
-            tabId: tab.id,
-            workspaceName: ws.name,
-            tabTitle: tab.displayTitle(workspaceRoot: ws.rootPath),
-            state: status.state,
-            message: status.state == "working"
-              ? nil : status.message?.resolve(with: localization),
-            stateChangedAt: status.stateChangedAt,
-            inquirySessionId: status.inquirySessionId,
-            inquiryCount: status.inquiryCount))
+        guard let row = row(of: tab, in: ws, localization: localization),
+          attentionStates.contains(row.state)
+        else { continue }
+        out.append(row)
       }
     }
     return out.sorted {
       if $0.stateChangedAt != $1.stateChangedAt { return $0.stateChangedAt > $1.stateChangedAt }
       return $0.tabId > $1.tabId
     }
+  }
+
+  static func row(
+    of tab: WorkspaceTab, in ws: Workspace, localization: LocalizationStore
+  ) -> AttentionRow? {
+    guard let status = tab.attentionStatus else { return nil }
+    return AttentionRow(
+      tabId: tab.id,
+      workspaceName: ws.name,
+      tabTitle: tab.displayTitle(workspaceRoot: ws.rootPath),
+      state: status.state,
+      message: status.state == "working" ? nil : status.message?.resolve(with: localization),
+      stateChangedAt: status.stateChangedAt,
+      inquirySessionId: status.inquirySessionId,
+      inquiryCount: status.inquiryCount)
   }
 
   static func listRows(_ rows: [AttentionRow]) -> [AttentionRow] {

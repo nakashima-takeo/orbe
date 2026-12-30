@@ -38,15 +38,11 @@ extension WindowController {
     }
   }
 
-  var visibleTab: WorkspaceTab? {
-    guard window.isKeyWindow else { return nil }
-    switch presentation {
-    case .tab(let tab), .peek(let tab): return tab
-    case .editor, .empty: return nil
-    }
+  func reportVisibility() {
+    session.attention.screenDidChange(
+      ScreenVisibility(
+        isKey: window.isKeyWindow, peekedTab: optionHold.isHolding ? renderedEditorTab : nil))
   }
-
-  func consumeVisibleTabDone() { visibleTab?.consumeDoneState() }
 
   var allowsPeek: Bool {
     guard window.isKeyWindow, model.overlay == .none else { return false }
@@ -58,9 +54,9 @@ extension WindowController {
     switch presentation {
     case .editor(let tab), .peek(let tab):
       faces(of: tab.group).view.show(facesMode(of: tab.group), animated: true)
-      consumeVisibleTabDone()
     case .tab, .empty: break
     }
+    reportVisibility()
   }
 
   @discardableResult

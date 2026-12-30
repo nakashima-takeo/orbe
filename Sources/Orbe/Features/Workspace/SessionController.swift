@@ -11,6 +11,7 @@ final class SessionController {
   let localization = LocalizationStore(
     language: Language(rawValue: AppStatePersistence.load()?.preferredLanguage ?? "")
       ?? .systemDefault)
+  let attention: AttentionController
   let saveDelay = MainActor.assumeIsolated { EditorDelay() }
   private var savedFile: WorkspacesFile?
   var closedBeforeConnecting: Set<Int> = []
@@ -33,8 +34,13 @@ final class SessionController {
     MainActor.assumeIsolated { harnessRuntime.isTerminating }
   }
 
-  init(terminals: any TabTerminals = TabTerminalsFactory.make()) {
+  init(
+    terminals: any TabTerminals = TabTerminalsFactory.make(),
+    soundPlayer: AgentSoundPlaying = AgentSoundOutput.make()
+  ) {
     self.terminals = terminals
+    attention = AttentionController(
+      store: store, settings: settingsStore, localization: localization, soundPlayer: soundPlayer)
     let saved = WorkspacePersistence.loadOutcome()
     tabIds = TabIdSequence(
       file: WorkspacePersistence.fileURL?.deletingLastPathComponent()
@@ -60,5 +66,8 @@ final class SessionController {
     agentLauncher.syncAgentPluginOnLaunch()
   }
 
-  func notify(_ change: SessionChange) { onChange?(change) }
+  func notify(_ change: SessionChange) {
+    onChange?(change)
+    attention.receive(change)
+  }
 }

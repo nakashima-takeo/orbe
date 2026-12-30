@@ -25,7 +25,7 @@ extension WindowController {
       guard let self else { return }
       if notice.wait != nil { refreshChrome() }
       guard let notification = self.notification(for: notice) else { return }
-      self.deliver(notification)
+      self.session.attention.deliver(notification)
       switch notice.event {
       case .failed, .triggerProblem: self.missedJobNotices.add(notice)
       case .waitingInput, .succeeded: break
@@ -62,7 +62,9 @@ extension WindowController {
     }
   }
 
-  private func notification(for notice: JobNotice, others: Int = 0) -> ChromeNotification? {
+  private func notification(
+    for notice: JobNotice, others: Int = 0
+  ) -> AttentionController.ChromeNotification? {
     if let wait = notice.wait, visibleTab?.harnessBody?.conversationId == wait.conversation {
       return nil
     }
@@ -78,7 +80,7 @@ extension WindowController {
       case .triggerProblem(.check, _): .menubarJobCheckFailed
       case .triggerProblem(.condition, _): .menubarJobConditionError
       }
-    return ChromeNotification(
+    return AttentionController.ChromeNotification(
       content: .job(
         notice, status: localization.string(status),
         others: others == 0 ? nil : localization.format(.menubarJobOthers, others)),
@@ -89,7 +91,7 @@ extension WindowController {
     guard shownPill == nil, !(isFrontmost && !isFullScreen && remindOfMissedNotice())
     else { return }
     let waits = (jobWaitNotices?() ?? []).lazy.compactMap { self.notification(for: $0) }
-    waits.first.map(showTransient)
+    waits.first.map(session.attention.showTransient)
   }
 
   private func userOperated(with event: NSEvent) {
@@ -115,7 +117,7 @@ extension WindowController {
     guard let latest = first.last,
       let reminder = notification(for: latest, others: first.count - 1)
     else { return false }
-    showTransient(reminder)
+    session.attention.showTransient(reminder)
     return true
   }
 

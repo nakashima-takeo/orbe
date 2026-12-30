@@ -1,9 +1,8 @@
 import AppKit
-import OrbeSound
 
 extension WindowController {
   func refreshAttentionSnapshot() {
-    attentionStore.apply(rows: AttentionSnapshot.rows(of: workspaces, localization: localization))
+    session.attention.refresh()
     attentionStore.apply(jobWaits: jobWaitRows)
     if model.overlay == .attentionPalette {
       model.attentionPalette?.setRows(attentionStore.rows)
@@ -45,46 +44,5 @@ extension WindowController {
     MainActor.assumeIsolated {
       body.requestFocusInquiry(preferredSessionId: requestedSessionId)
     }
-  }
-
-  func deliver(_ notification: ChromeNotification) {
-    playNotificationSound(notification)
-    showTransient(notification)
-  }
-
-  func showTransient(_ notification: ChromeNotification) {
-    attentionStore.noteTransient(
-      notification.content,
-      dwell: TimeInterval(notification.settings[SettingKeys.menuBarNotificationDuration]))
-  }
-
-  struct ChromeNotification {
-    let content: AttentionStore.TransientContent
-    let settings: EffectiveSettings
-
-    var soundEvent: AgentSoundEvent? {
-      switch content {
-      case .tab(let row): AgentSoundEvent(rawValue: row.state)
-      case .job(let notice, _, _): notice.wait == nil ? .done : .waiting
-      }
-    }
-  }
-
-  func agentNotification(for tab: WorkspaceTab) -> ChromeNotification? {
-    if let visibleTab, tab === visibleTab { return nil }
-    guard tab.activated, let status = tab.attentionStatus,
-      let ws = workspaces.first(where: { ws in ws.tabs.contains { $0 === tab } })
-    else { return nil }
-    let row = AttentionRow(
-      tabId: tab.id,
-      workspaceName: ws.name,
-      tabTitle: tab.displayTitle(workspaceRoot: ws.rootPath),
-      state: status.state,
-      message: status.state == "working" ? nil : status.message?.resolve(with: localization),
-      stateChangedAt: status.stateChangedAt,
-      inquirySessionId: status.inquirySessionId,
-      inquiryCount: status.inquiryCount)
-    return ChromeNotification(
-      content: .tab(row), settings: settingsStore.effective(override: ws.settingsOverride))
   }
 }
