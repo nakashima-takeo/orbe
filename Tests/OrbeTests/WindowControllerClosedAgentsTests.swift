@@ -29,7 +29,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
     _ wc: WindowController, in workspace: Int, id: String, origin: TabCloseOrigin
   ) throws {
     let opened = try XCTUnwrap(wc.session.openTab(workspaceIndex: workspace, cwd: "/tmp"))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: id))
     wc.session.closeTab(tab, origin: origin)
   }
@@ -99,7 +99,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
   func testOpenPaletteFollowsATabThatCloses() throws {
     let wc = try restore()
     let opened = try XCTUnwrap(wc.session.openTab(workspaceIndex: 0, cwd: "/tmp"))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "m-1"))
     wc.showClosedAgentsPalette()
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)

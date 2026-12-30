@@ -1,11 +1,10 @@
 import Foundation
 
-protocol ControlTarget: ControlHarnessTarget {
+protocol ControlTarget: AnyObject {
   func controlListWorkspaces() -> [[String: Any]]
   func controlListTabs(workspaceId: UUID?) -> Result<[[String: Any]], ControlError>
   func controlListAgents(workspaceId: UUID?) -> Result<[[String: Any]], ControlError>
   func controlResolveTab(_ id: Int) -> WorkspaceTab?
-  func surfaceView(ofTab id: Int) -> SurfaceView?
   func controlSpawn(
     workspaceId: UUID?, cwd: String?, command: String?, selects: Bool, openedByJob: Bool
   ) -> Result<Int, ControlError>
@@ -20,8 +19,6 @@ protocol ControlTarget: ControlHarnessTarget {
   func controlActivateWorkspace(workspaceId: UUID) -> (activeWorkspaceId: UUID, tabIds: [Int])?
   func controlFocusTab(tabId: Int) -> Result<Any, ControlError>
   func controlCloseTab(tabId: Int) -> Result<Any, ControlError>
-  func controlOpenFile(tabId: Int, path: String) -> Result<Any, ControlError>
-  func controlOpenDiff(tabId: Int, path: String, kind: EditorDiff.Kind) -> Result<Any, ControlError>
   func controlConfigList(workspaceId: UUID?) -> Result<Any, ControlError>
   func controlConfigSet(key: String, value: Any, scope: String, workspaceId: UUID?)
     -> Result<Any, ControlError>
@@ -31,9 +28,14 @@ protocol ControlTarget: ControlHarnessTarget {
   func controlSetWorkspaceRoot(workspaceId: UUID, rootPath: String) -> Result<Any, ControlError>
   func controlRemoveWorkspace(workspaceId: UUID) -> Result<Any, ControlError>
   func controlRestoreSessions(sessionIds: [String], openedByJob: Bool) -> Result<Any, ControlError>
-  func controlOpenConversation(
-    _ conversations: [StepConversation]
-  ) -> Result<[String: Any], ControlError>
+}
+
+protocol ControlScreen: AnyObject {
+  func controlOpenFile(tabId: Int, path: String) -> Result<Any, ControlError>
+  func controlOpenDiff(tabId: Int, path: String, kind: EditorDiff.Kind) -> Result<Any, ControlError>
+  func controlCompletionUpdate(tabId: Int, buffer: String, cursor: Int)
+  func controlCompletionAccept(tabId: Int?, advance: Bool) -> Result<Any, ControlError>
+  func controlCompletionEnd(tabId: Int)
 }
 
 struct ControlError: Error {

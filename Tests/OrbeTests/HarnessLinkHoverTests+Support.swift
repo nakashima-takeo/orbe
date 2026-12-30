@@ -97,7 +97,7 @@ extension HarnessLinkHoverTests {
 
     let opened = try XCTUnwrap(
       wc.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
-    let harnessTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let harnessTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     harnessTab.harnessBody?.cancelResumeTask()
     let host = try XCTUnwrap(wc.harnessHost(of: harnessTab))
     let stream = try XCTUnwrap(host.streamModel)

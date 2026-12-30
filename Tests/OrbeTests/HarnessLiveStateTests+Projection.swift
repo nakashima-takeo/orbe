@@ -92,7 +92,7 @@ extension HarnessLiveStateTests {
 
     XCTAssertEqual(harnessTab.agentState, "working", "接続中ハーネスタブは working を投影する")
     XCTAssertEqual(AgentRollup.grandTotal(of: wc.workspaces)["working"], 1, "TopBar ロールアップへ計上される")
-    let listed = try wc.controlListTabs(workspaceId: wc.current.id).get()
+    let listed = try wc.session.controlListTabs(workspaceId: wc.current.id).get()
     let row = try XCTUnwrap(listed.first { $0["tabId"] as? Int == harnessTab.id })
     XCTAssertEqual(row["agentState"] as? String, "working", "list_tabs も接続中 working を返す")
     XCTAssertEqual(sound.played.count, soundsBefore, "接続中投影では通知音を鳴らさない")

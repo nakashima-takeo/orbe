@@ -1,15 +1,17 @@
 import Foundation
 
 struct ControlVerb {
-  typealias WindowHandler = (ControlTarget, ControlParams) throws(ControlError) -> Result<
+  typealias Handler<Receiver> = (Receiver, ControlParams) throws(ControlError) -> Result<
     Any, ControlError
   >
   typealias ConnectionHandler = (ControlServer) -> (Any?, ControlParams, Connection) -> Void
-  typealias SilentHandler = (ControlServer) -> (ControlParams) -> Void
+  typealias SilentHandler = (ControlScreen, ControlParams) -> Void
   typealias JobsHandler = @MainActor (JobRunner, ControlParams) throws -> [String: Any]
 
   enum Reply {
-    case window(WindowHandler)
+    case session(Handler<ControlTarget>)
+    case harness(Handler<ControlHarnessTarget>)
+    case screen(Handler<ControlScreen>)
     case connection(ConnectionHandler)
     case jobs(missing: String, JobsHandler)
     case silent(SilentHandler)
@@ -32,15 +34,15 @@ extension ControlServer {
   }
 
   private static let coreVerbs: [String: ControlVerb] = [
-    "list_workspaces": ControlVerb(.window(listWorkspaces)),
-    "list_tabs": ControlVerb(["workspaceId": .workspaceId], .window(listTabs)),
-    "list_agents": ControlVerb(["workspaceId": .workspaceId], .window(listAgents)),
+    "list_workspaces": ControlVerb(.session(listWorkspaces)),
+    "list_tabs": ControlVerb(["workspaceId": .workspaceId], .session(listTabs)),
+    "list_agents": ControlVerb(["workspaceId": .workspaceId], .session(listAgents)),
     "get_tab_text": ControlVerb(["tabId": .int, "scrollback": .bool], .connection(getTabText)),
-    "send_text": ControlVerb(["tabId": .int, "text": .string], .window(sendText)),
-    "send_key": ControlVerb(["tabId": .int, "key": .string], .window(sendKey)),
+    "send_text": ControlVerb(["tabId": .int, "text": .string], .session(sendText)),
+    "send_key": ControlVerb(["tabId": .int, "key": .string], .session(sendKey)),
     "spawn": ControlVerb(
       ["workspaceId": .workspaceId, "cwd": .absolutePath, "command": .string, "select": .bool],
-      .window(spawn)),
+      .session(spawn)),
     "spawn_agent": ControlVerb(
       [
         "command": .string, "workspaceId": .workspaceId, "cwd": .absolutePath, "prompt": .string,
@@ -52,7 +54,7 @@ extension ControlServer {
         "timeoutMs": .int,
       ], .connection(resumeAgent)),
     "activate_workspace": ControlVerb(
-      ["workspaceId": .workspaceId], .window(activateWorkspace)),
+      ["workspaceId": .workspaceId], .session(activateWorkspace)),
     "prompt_agent": ControlVerb(
       ["tabId": .int, "text": .string, "timeoutMs": .int], .connection(promptAgent)),
     "wait_for_event": ControlVerb(
@@ -61,48 +63,48 @@ extension ControlServer {
     "session_log": ControlVerb(
       ["since": .string, "until": .string, "limit": .int, "sessionId": .string],
       .connection(sessionLog)),
-    "restore_sessions": ControlVerb(["sessionIds": .strings], .window(restoreSessions)),
-    "focus_tab": ControlVerb(["tabId": .int], .window(focusTab)),
-    "close_tab": ControlVerb(["tabId": .int], .window(closeTab)),
-    "open_file": ControlVerb(["tabId": .int, "path": .string], .window(openFile)),
+    "restore_sessions": ControlVerb(["sessionIds": .strings], .session(restoreSessions)),
+    "focus_tab": ControlVerb(["tabId": .int], .session(focusTab)),
+    "close_tab": ControlVerb(["tabId": .int], .session(closeTab)),
+    "open_file": ControlVerb(["tabId": .int, "path": .string], .screen(openFile)),
     "open_diff": ControlVerb(
-      ["tabId": .int, "path": .string, "kind": .string], .window(openDiff)),
-    "config_list": ControlVerb(["workspaceId": .workspaceId], .window(configList)),
+      ["tabId": .int, "path": .string, "kind": .string], .screen(openDiff)),
+    "config_list": ControlVerb(["workspaceId": .workspaceId], .session(configList)),
     "config_set": ControlVerb(
       ["key": .string, "value": .any, "scope": .string, "workspaceId": .workspaceId],
-      .window(configSet)),
+      .session(configSet)),
     "create_workspace": ControlVerb(
-      ["name": .string, "rootPath": .absolutePath], .window(createWorkspace)),
+      ["name": .string, "rootPath": .absolutePath], .session(createWorkspace)),
     "rename_workspace": ControlVerb(
-      ["workspaceId": .workspaceId, "name": .string], .window(renameWorkspace)),
+      ["workspaceId": .workspaceId, "name": .string], .session(renameWorkspace)),
     "set_workspace_root": ControlVerb(
-      ["workspaceId": .workspaceId, "rootPath": .absolutePath], .window(setWorkspaceRoot)),
-    "remove_workspace": ControlVerb(["workspaceId": .workspaceId], .window(removeWorkspace)),
+      ["workspaceId": .workspaceId, "rootPath": .absolutePath], .session(setWorkspaceRoot)),
+    "remove_workspace": ControlVerb(["workspaceId": .workspaceId], .session(removeWorkspace)),
     "quit_for_update": ControlVerb(.connection(quitForUpdate)),
     "completion_update": ControlVerb(
       ["tabId": .int, "buffer": .string, "cursor": .int], .silent(completionUpdate)),
     "completion_end": ControlVerb(["tabId": .int], .silent(completionEnd)),
     "completion_accept": ControlVerb(
-      ["tabId": .int, "advance": .bool], .connection(completionAccept)),
+      ["tabId": .int, "advance": .bool], .screen(completionAccept)),
     "harness_status": ControlVerb(
-      ["workspaceId": .workspaceId, "dir": .absolutePath], .window(harnessStatus)),
+      ["workspaceId": .workspaceId, "dir": .absolutePath], .harness(harnessStatus)),
     "harness_plugin_list": ControlVerb(
-      ["workspaceId": .workspaceId, "dir": .absolutePath], .window(harnessPluginList)),
+      ["workspaceId": .workspaceId, "dir": .absolutePath], .harness(harnessPluginList)),
     "harness_plugin_set": ControlVerb(
       [
         "plugin": .string, "enabled": .clearable(.bool), "scope": .string,
         "workspaceId": .workspaceId,
-      ], .window(harnessPluginSet)),
+      ], .harness(harnessPluginSet)),
     "harness_agent_list": ControlVerb(
-      ["workspaceId": .workspaceId, "dir": .absolutePath], .window(harnessAgentList)),
-    "harness_priority_list": ControlVerb(.window(harnessPriorityList)),
+      ["workspaceId": .workspaceId, "dir": .absolutePath], .harness(harnessAgentList)),
+    "harness_priority_list": ControlVerb(.harness(harnessPriorityList)),
     "harness_priority_set": ControlVerb(
-      ["chain": .clearable(.objects)], .window(harnessPrioritySet)),
+      ["chain": .clearable(.objects)], .harness(harnessPrioritySet)),
     "harness_priority_note_set": ControlVerb(
       ["cli": .string, "model": .string, "note": .clearable(.string)],
-      .window(harnessPriorityNoteSet)),
-    "harness_trust_list": ControlVerb(.window(harnessTrustList)),
+      .harness(harnessPriorityNoteSet)),
+    "harness_trust_list": ControlVerb(.harness(harnessTrustList)),
     "harness_trust_revoke": ControlVerb(
-      ["path": .absolutePath, "kind": .string], .window(harnessTrustRevoke)),
+      ["path": .absolutePath, "kind": .string], .harness(harnessTrustRevoke)),
   ]
 }

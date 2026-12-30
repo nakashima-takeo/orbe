@@ -39,7 +39,7 @@ class HarnessWindowShotStage {
 
     let opened = try XCTUnwrap(
       controller.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
-    tab = try XCTUnwrap(controller.controlResolveTab(opened.tabId))
+    tab = try XCTUnwrap(controller.session.controlResolveTab(opened.tabId))
     tab.harnessBody?.cancelResumeTask()
     host = try XCTUnwrap(controller.harnessHost(of: tab))
     stream = try XCTUnwrap(host.streamModel)

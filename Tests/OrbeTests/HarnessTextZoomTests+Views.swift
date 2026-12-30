@@ -213,7 +213,7 @@ extension HarnessTextZoomTests {
     let tabs = try (0..<2).map { _ in
       let opened = try XCTUnwrap(
         controller.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
-      let tab = try XCTUnwrap(controller.controlResolveTab(opened.tabId))
+      let tab = try XCTUnwrap(controller.session.controlResolveTab(opened.tabId))
       tab.harnessBody?.cancelResumeTask()
       let stream = try XCTUnwrap(controller.harnessHost(of: tab)?.streamModel)
       stream.previewSource = scene.previewSource

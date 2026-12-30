@@ -85,7 +85,7 @@ final class AgentMcpPathTests: OrbeTestCase {
       exec /bin/sleep 600
       """.utf8
     ).write(to: script)
-    let tabId = try control.target.controlSpawn(
+    let tabId = try control.target.session.controlSpawn(
       workspaceId: background.id, cwd: nil, command: "/bin/sh \(ShellWord.quoted(script.path))",
       selects: false, openedByJob: false
     ).get()
@@ -103,7 +103,8 @@ final class AgentMcpPathTests: OrbeTestCase {
     XCTAssertFalse((tools(replies, id: 1) ?? []).isEmpty, "Orbe のツールが並ぶ（空サーバーに落ちていない）")
     let spawned = try toolResult(replies, id: 2)
     XCTAssertNotNil(
-      control.target.controlResolveTab(try XCTUnwrap(spawned["tabId"] as? Int, "\(spawned)")),
+      control.target.session.controlResolveTab(
+        try XCTUnwrap(spawned["tabId"] as? Int, "\(spawned)")),
       "ツール呼び出しがタブを開く")
   }
 

@@ -81,7 +81,7 @@ extension WindowController {
     let tab: WorkspaceTab
     if let existing = store.tab(forHarnessConversationId: conversation.id) {
       tab = existing
-      _ = controlFocusTab(tabId: existing.id)
+      session.select(existing)
     } else {
       guard let index = workspaces.firstIndex(where: { $0.id == conversation.workspace }),
         let folder = folder(of: conversation.id),

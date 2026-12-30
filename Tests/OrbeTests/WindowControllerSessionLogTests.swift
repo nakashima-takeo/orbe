@@ -94,7 +94,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
     tab.terminalBody!.applyReport(AgentHookReport(agent: "codex", state: "idle", sessionId: "c-1"))
     let doomedId = wc.workspaces[1].id
 
-    guard case .success = wc.controlRemoveWorkspace(workspaceId: doomedId) else {
+    guard case .success = wc.session.controlRemoveWorkspace(workspaceId: doomedId) else {
       return XCTFail("remove_workspace は success")
     }
 

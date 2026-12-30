@@ -77,7 +77,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     var busyKinds: [[HarnessCloseGate.BusyKind]] = []
     var replies: [Bool] = []
     delegate.replyToShouldTerminate = { replies.append($0) }
-    ControlServer.shared.start(target: wc)
+    ControlServer.shared.start(wc)
     ControlServer.shared.queue.sync {}
     defer { ControlServer.shared.stop() }
     assertControlServerAlive(for: wc)
@@ -131,7 +131,8 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     for wc: WindowController, file: StaticString = #filePath, line: UInt = #line
   ) {
     XCTAssertTrue(
-      ControlServer.shared.target === wc, "確認キャンセル時は ControlServer を維持", file: file, line: line)
+      ControlServer.shared.target === wc.session, "確認キャンセル時は ControlServer を維持", file: file,
+      line: line)
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: ControlServer.shared.socketPath),
       file: file, line: line)

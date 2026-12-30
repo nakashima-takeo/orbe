@@ -49,7 +49,7 @@ extension WindowControllerClosedAgentsTests {
 
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "!say closed-msg"))
-    let originalTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let originalTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let original = try XCTUnwrap(originalTab.harnessBody)
     let convId = original.conversationId
     pumpMain(
@@ -69,7 +69,8 @@ extension WindowControllerClosedAgentsTests {
     pumpMain(until: { !wc.hasAnyLiveHarnessEntries }, "閉鎖完了")
 
     let restoreRes = try XCTUnwrap(
-      try wc.controlRestoreSessions(sessionIds: [convId.uuidString], openedByJob: false).get()
+      try wc.session.controlRestoreSessions(sessionIds: [convId.uuidString], openedByJob: false)
+        .get()
         as? [String: Any])
     let restoreResults = try XCTUnwrap(restoreRes["results"] as? [[String: Any]])
     XCTAssertEqual(restoreResults.first?["status"] as? String, "unknown", "restore_sessions に非混在")
@@ -122,7 +123,7 @@ extension WindowControllerClosedAgentsTests {
 
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "persist-turn"))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let convId = try XCTUnwrap(tab.harnessBody?.conversationId)
     pumpMain(
       until: {
@@ -175,7 +176,7 @@ extension WindowControllerClosedAgentsTests {
     }
 
     let termOpened = try XCTUnwrap(wc.session.openTab(workspaceIndex: 0, cwd: dirA.path))
-    let termTab = try XCTUnwrap(wc.controlResolveTab(termOpened.tabId))
+    let termTab = try XCTUnwrap(wc.session.controlResolveTab(termOpened.tabId))
     termTab.terminalBody?.applyReport(
       AgentHookReport(agent: "claude", state: "idle", sessionId: "term-survives"))
     wc.closeTab(termTab)
@@ -202,7 +203,7 @@ extension WindowControllerClosedAgentsTests {
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: dirA.path, firstInput: "!say created-in-old"))
-    let originalTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let originalTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let convId = try XCTUnwrap(originalTab.harnessBody?.conversationId)
     pumpMain(
       until: {

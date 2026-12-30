@@ -1,32 +1,81 @@
 import AppKit
 import OrbeEditorCore
 
-extension WindowController {
-  struct ControlTabLocation {
-    let cwd: String
-    let groupKey: String
-    let needsGroupConvergence: Bool
+extension WindowController: ControlScreen {
+  func controlOpenFile(tabId: Int, path: String) -> Result<Any, ControlError> {
+    guard let tab = store.listedTab(id: tabId), let wsIndex = store.workspaceIndex(of: tab) else {
+      return .failure(ControlError(code: -32004, message: "tab not found"))
+    }
+    let location = session.effectiveLocation(of: tab)
+    let url = Self.controlURL(path, cwd: location.cwd)
+    do {
+      try openInControlEditor(for: tab, in: workspaces[wsIndex], location: location, file: url)
+    } catch EditorDocumentError.notUTF8 {
+      return .failure(ControlError(code: -32000, message: "not UTF-8: \(url.path)"))
+    } catch EditorSurfaceError.noMetalDevice {
+      return .failure(ControlError(code: -32000, message: "no Metal device: \(url.path)"))
+    } catch {
+      return .failure(ControlError(code: -32000, message: "cannot read: \(url.path)"))
+    }
+    return .success(["ok": true])
   }
 
-  func resolveControlLocation(for tab: WorkspaceTab) -> ControlTabLocation {
-    guard !isTerminatingHarness, let body = tab.harnessBody, case .dormant = body.binding else {
-      return ControlTabLocation(
-        cwd: tab.cwd, groupKey: tab.group.key, needsGroupConvergence: false)
+  func controlOpenDiff(tabId: Int, path: String, kind: EditorDiff.Kind) -> Result<Any, ControlError>
+  {
+    guard !path.utf8.contains(0) else {
+      return .failure(ControlError(code: -32602, message: "invalid path: must not contain NUL"))
     }
-    let savedCwd: String? = MainActor.assumeIsolated {
-      try? harnessConversationStore.loadConversation(id: body.conversationId.uuidString).cwd
+    guard let tab = store.listedTab(id: tabId), let wsIndex = store.workspaceIndex(of: tab) else {
+      return .failure(ControlError(code: -32004, message: "tab not found"))
     }
-    guard let savedCwd, savedCwd != tab.cwd else {
-      return ControlTabLocation(
-        cwd: tab.cwd, groupKey: tab.group.key, needsGroupConvergence: false)
+    let location = session.effectiveLocation(of: tab)
+    let url = Self.controlURL(path, cwd: location.cwd).standardizedFileURL
+    let directory = GitWorktreeRoot.normalizedPath(
+      evenIfMissing: url.deletingLastPathComponent().path)
+    guard let root = GitWorktreeRoot.locate(cwd: directory),
+      let relative = Self.worktreeRelativePath(
+        directory: directory, root: root, lastComponent: (url.path as NSString).lastPathComponent)
+    else {
+      return .failure(ControlError(code: -32000, message: "not in a git worktree: \(url.path)"))
     }
-    let effectiveKey = GitWorktreeRoot.root(of: savedCwd)
-    return ControlTabLocation(
-      cwd: savedCwd, groupKey: effectiveKey, needsGroupConvergence: effectiveKey != tab.group.key)
+    guard root == location.groupKey else {
+      return .failure(ControlError(code: -32000, message: "not in the tab's worktree: \(url.path)"))
+    }
+    guard GitWorktreeRoot.isValidWorktreeRelativePath(relative) else {
+      return .failure(ControlError(code: -32602, message: "invalid path: \(relative)"))
+    }
+    let diffKey = EditorDiff.Key(root: root, path: relative, kind: kind)
+    do {
+      try openInControlEditor(for: tab, in: workspaces[wsIndex], location: location, diff: diffKey)
+    } catch {
+      return .failure(ControlError(code: -32000, message: "no Metal device: \(url.path)"))
+    }
+    return .success(["ok": true])
   }
 
-  func openInControlEditor(
-    for tab: WorkspaceTab, in workspace: Workspace, location: ControlTabLocation, file url: URL
+  static func worktreeRelativePath(
+    directory: String, root: String, lastComponent: String
+  ) -> String? {
+    guard directory.utf8.first == UInt8(ascii: "/"), root.utf8.first == UInt8(ascii: "/")
+    else { return nil }
+    let rootParts = root.unicodeScalars.split(separator: "/").map(String.init)
+    let dirParts = directory.unicodeScalars.split(separator: "/").map(String.init)
+    guard !rootParts.isEmpty, dirParts.count >= rootParts.count,
+      zip(dirParts, rootParts).allSatisfy(==)
+    else { return nil }
+    return (Array(dirParts[rootParts.count...]) + [lastComponent]).joined(separator: "/")
+  }
+
+  private static func controlURL(_ path: String, cwd: String) -> URL {
+    let expanded = (path as NSString).expandingTildeInPath
+    return expanded.hasPrefix("/")
+      ? URL(fileURLWithPath: expanded)
+      : URL(fileURLWithPath: expanded, relativeTo: URL(fileURLWithPath: cwd, isDirectory: true))
+  }
+
+  private func openInControlEditor(
+    for tab: WorkspaceTab, in workspace: Workspace, location: SessionController.EffectiveLocation,
+    file url: URL
   ) throws {
     try openInControlEditor(
       for: tab, in: workspace, convergingGroup: location.needsGroupConvergence,
@@ -37,8 +86,8 @@ extension WindowController {
       open: { try $0.openFile(url) })
   }
 
-  func openInControlEditor(
-    for tab: WorkspaceTab, in workspace: Workspace, location: ControlTabLocation,
+  private func openInControlEditor(
+    for tab: WorkspaceTab, in workspace: Workspace, location: SessionController.EffectiveLocation,
     diff key: EditorDiff.Key
   ) throws {
     try openInControlEditor(

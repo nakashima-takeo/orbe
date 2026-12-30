@@ -54,7 +54,7 @@ extension WindowControllerHarnessAdapterTests {
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say sent-too-early"))
-    let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
+    let body = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId)?.harnessBody)
     XCTAssertNotNil(body.connectFailure, "前提: 検出の前はどの CLI も使えず失敗する")
 
     pumpMain(
@@ -260,7 +260,7 @@ extension WindowControllerHarnessAdapterTests {
   private func launchDraft(in wc: WindowController) throws -> (HarnessTabBody, HarnessStreamModel) {
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
-    let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
+    let body = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId)?.harnessBody)
     return (body, try XCTUnwrap(wc.harnessHost(of: body)?.streamModel))
   }
 

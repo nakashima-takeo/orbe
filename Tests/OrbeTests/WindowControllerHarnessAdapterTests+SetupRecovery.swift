@@ -86,7 +86,7 @@ extension WindowControllerHarnessAdapterTests {
     let claudeOpened = try XCTUnwrap(
       wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say uninstall-recovered", selects: true))
-    let claudeTab = try XCTUnwrap(wc.controlResolveTab(claudeOpened.tabId))
+    let claudeTab = try XCTUnwrap(wc.session.controlResolveTab(claudeOpened.tabId))
     let claudeBodyState = try XCTUnwrap(claudeTab.harnessBody)
     waitForAdapterSetupRequired(body: claudeBodyState, kind: .claude, "claude 破損停止")
 
@@ -103,7 +103,7 @@ extension WindowControllerHarnessAdapterTests {
     let codexOpened = try XCTUnwrap(
       wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say still-broken", selects: true))
-    let codexTab = try XCTUnwrap(wc.controlResolveTab(codexOpened.tabId))
+    let codexTab = try XCTUnwrap(wc.session.controlResolveTab(codexOpened.tabId))
     let codexBodyState = try XCTUnwrap(codexTab.harnessBody)
     waitForAdapterSetupRequired(body: codexBodyState, kind: .codex, "codex 破損停止")
 

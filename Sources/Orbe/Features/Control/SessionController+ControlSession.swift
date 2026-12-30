@@ -1,7 +1,7 @@
-import AppKit
+import Foundation
 import OrbeSessionLog
 
-extension WindowController {
+extension SessionController {
   func controlRestoreSessions(sessionIds: [String], openedByJob: Bool) -> Result<Any, ControlError>
   {
     guard !isTerminatingHarness else {
@@ -22,7 +22,7 @@ extension WindowController {
         workspaces.firstIndex { $0.rootPath == last.workspace.rootPath }
         ?? store.appendWorkspace(name: last.workspace.name, rootPath: last.workspace.rootPath)
       guard
-        let restored = session.restoreDormantTab(
+        let restored = restoreDormantTab(
           TabState(
             cwd: last.cwd,
             agent: AgentSession(command: last.agent.command, sessionId: last.agent.sessionId),

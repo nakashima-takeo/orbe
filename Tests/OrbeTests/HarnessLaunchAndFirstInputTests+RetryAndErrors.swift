@@ -24,7 +24,7 @@ extension HarnessLaunchAndFirstInputTests {
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say bg-unselected", selects: false))
-    let bgTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let bgTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let bgBody = try XCTUnwrap(bgTab.harnessBody)
 
     XCTAssertTrue(wc.activeTab === existingTab, "selects: false は選択タブを変更しない")

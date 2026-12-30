@@ -11,8 +11,9 @@ extension WindowControllerControlTests {
     let wc = try restore(
       activeWorkspace: 0,
       [tabbed("main", tabs: [TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])])
-    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
-    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let tabId = try XCTUnwrap(
+      wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(tabId))
     let pane = wc.faces(of: tab.group).view.editor
     MainActor.assumeIsolated { wc.faces(of: tab.group).editor.selectScreen(.files) }
 
@@ -46,8 +47,9 @@ extension WindowControllerControlTests {
     let wc = try restore(
       activeWorkspace: 0,
       [tabbed("main", tabs: [TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])])
-    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
-    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let tabId = try XCTUnwrap(
+      wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(tabId))
     let pane = wc.faces(of: tab.group).view.editor
     nextTurn()
     MainActor.assumeIsolated { wc.faces(of: tab.group).editor.selectScreen(.files) }
@@ -77,8 +79,9 @@ extension WindowControllerControlTests {
     let wc = try restore(
       activeWorkspace: 0,
       [tabbed("main", tabs: [TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])])
-    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
-    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let tabId = try XCTUnwrap(
+      wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(tabId))
 
     let result = wc.controlOpenDiff(
       tabId: tabId, path: "/private" + repo.root + "/sub/b.txt", kind: .workingTree)
@@ -90,7 +93,8 @@ extension WindowControllerControlTests {
 
   func testOpenDiffErrors() throws {
     let wc = try restore(activeWorkspace: 0, [tabbed("main")])
-    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tabId = try XCTUnwrap(
+      wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
     if case .failure(let error) = wc.controlOpenDiff(tabId: 999_999, path: "/tmp/x", kind: .staged)
     {
       XCTAssertEqual(error.code, -32004)
@@ -114,8 +118,9 @@ extension WindowControllerControlTests {
     let wc = try restore(
       activeWorkspace: 0,
       [tabbed("main", tabs: [TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])])
-    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
-    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let tabId = try XCTUnwrap(
+      wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(tabId))
     MainActor.assumeIsolated { wc.faces(of: tab.group).editor.selectScreen(.files) }
 
     let path = other.url("a.txt").path
@@ -208,8 +213,9 @@ extension WindowControllerControlTests {
     let wc = try restore(
       activeWorkspace: 0,
       [tabbed("main", tabs: [TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])])
-    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
-    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let tabId = try XCTUnwrap(
+      wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(tabId))
 
     for relative in ["\u{FEFF}a.txt", "\u{FEFF}.git"] {
       let result = wc.controlOpenDiff(tabId: tabId, path: relative, kind: .workingTree)
@@ -225,8 +231,9 @@ extension WindowControllerControlTests {
     let wc = try restore(
       activeWorkspace: 0,
       [tabbed("main", tabs: [TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])])
-    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
-    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let tabId = try XCTUnwrap(
+      wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(tabId))
     MainActor.assumeIsolated { wc.faces(of: tab.group).editor.selectScreen(.files) }
 
     for bad in ["a.txt\0extra", "a.txt\0", "\0", "foo\0/../a.txt", ".git/config\0"] {
@@ -260,10 +267,10 @@ extension WindowControllerControlTests {
             TabState(cwd: repo.root + "/.git", agent: nil, explicitTitle: nil),
           ])
       ])
-    let tabs = try wc.controlListTabs(workspaceId: nil).get()
+    let tabs = try wc.session.controlListTabs(workspaceId: nil).get()
     let rootTabId = try XCTUnwrap(tabs[0]["tabId"] as? Int)
     let gitDirTabId = try XCTUnwrap(tabs[1]["tabId"] as? Int)
-    let rootTab = try XCTUnwrap(wc.controlResolveTab(rootTabId))
+    let rootTab = try XCTUnwrap(wc.session.controlResolveTab(rootTabId))
     MainActor.assumeIsolated { wc.faces(of: rootTab.group).editor.selectScreen(.files) }
 
     struct ForbiddenCase {
@@ -321,8 +328,9 @@ extension WindowControllerControlTests {
     let wc = try restore(
       activeWorkspace: 0,
       [tabbed("main", tabs: [TabState(cwd: linkedRoot, agent: nil, explicitTitle: nil)])])
-    let tabId = try XCTUnwrap(wc.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
-    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let tabId = try XCTUnwrap(
+      wc.session.controlListTabs(workspaceId: nil).get()[0]["tabId"] as? Int)
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(tabId))
 
     guard
       case .failure(let error) = wc.controlOpenDiff(tabId: tabId, path: ".git", kind: .workingTree)
@@ -361,11 +369,11 @@ extension WindowControllerControlTests {
             TabState(cwd: nestedRoot, agent: nil, explicitTitle: nil),
           ])
       ])
-    let tabs = try wc.controlListTabs(workspaceId: nil).get()
+    let tabs = try wc.session.controlListTabs(workspaceId: nil).get()
     let combTabId = try XCTUnwrap(tabs[0]["tabId"] as? Int)
     let nestedTabId = try XCTUnwrap(tabs[1]["tabId"] as? Int)
-    let combTab = try XCTUnwrap(wc.controlResolveTab(combTabId))
-    let nestedTab = try XCTUnwrap(wc.controlResolveTab(nestedTabId))
+    let combTab = try XCTUnwrap(wc.session.controlResolveTab(combTabId))
+    let nestedTab = try XCTUnwrap(wc.session.controlResolveTab(nestedTabId))
 
     for relative in ["\u{0301}a", "\u{0301}sub/b.txt"] {
       guard case .success = wc.controlOpenDiff(tabId: combTabId, path: relative, kind: .workingTree)

@@ -30,7 +30,7 @@ extension TabEventSequenceTests {
         .state("done", id, message: "はじめに"), .state("idle", id), .title("設計会議", id),
       ], "前面での接続と応答")
 
-    _ = try wc.controlFocusTab(tabId: terminalId).get()
+    _ = try wc.session.controlFocusTab(tabId: terminalId).get()
     let answered = Support.outcomeCount(in: hub)
     hub.submitHuman("!permission 書き込み\n!say できました")
     let inquiry = try Support.waitForPermission(in: hub, title: "書き込み", sessionId: "s1")
@@ -38,8 +38,8 @@ extension TabEventSequenceTests {
     try hub.answer(inquiryId: inquiry.id, with: .permission(optionId: "allow"))
     Support.waitForOutcomes(in: hub, atLeast: answered + 1)
     waitForState("done", of: id, in: wc)
-    _ = try wc.controlFocusTab(tabId: id).get()
-    _ = try wc.controlFocusTab(tabId: terminalId).get()
+    _ = try wc.session.controlFocusTab(tabId: id).get()
+    _ = try wc.session.controlFocusTab(tabId: terminalId).get()
     XCTAssertEqual(
       recorder.take(),
       [
@@ -61,7 +61,7 @@ extension TabEventSequenceTests {
     hub.submitHuman("!crash 2")
     waitForState(nil, of: id, in: wc)
     try autoreleasepool {
-      wc.session.closeTab(try XCTUnwrap(wc.controlResolveTab(id)), origin: .controlAPI)
+      wc.session.closeTab(try XCTUnwrap(wc.session.controlResolveTab(id)), origin: .controlAPI)
     }
     nextTurn()
     XCTAssertEqual(
@@ -84,7 +84,7 @@ extension TabEventSequenceTests {
     let recorder = TabEventRecorder(wc)
     defer { recorder.teardown() }
 
-    try autoreleasepool { _ = try wc.controlCloseTab(tabId: id).get() }
+    try autoreleasepool { _ = try wc.session.controlCloseTab(tabId: id).get() }
     nextTurn()
 
     XCTAssertEqual(recorder.take(), [.closed(id)])
@@ -93,7 +93,7 @@ extension TabEventSequenceTests {
   private func connect(
     _ id: Int, in wc: WindowController, firstInput: HarnessHumanInput
   ) throws -> HarnessHub {
-    let body = try XCTUnwrap(wc.controlResolveTab(id)?.harnessBody)
+    let body = try XCTUnwrap(wc.session.controlResolveTab(id)?.harnessBody)
     body.cancelResumeTask()
     let gate = AsyncGate()
     defer { gate.release() }
@@ -113,7 +113,7 @@ extension TabEventSequenceTests {
 
   private func waitForState(_ state: String?, of id: Int, in wc: WindowController) {
     pumpMain(
-      until: { wc.controlResolveTab(id)?.agentState == state }, timeout: Support.timeout,
+      until: { wc.session.controlResolveTab(id)?.agentState == state }, timeout: Support.timeout,
       "会話の状態が \(state ?? "無し") になる")
   }
 }

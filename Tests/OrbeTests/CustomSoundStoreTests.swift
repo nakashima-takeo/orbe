@@ -62,7 +62,7 @@ final class CustomSoundStoreTests: OrbeTestCase {
 
     let controller = WindowController()
     let other = try XCTUnwrap(controller.workspaces.first { $0.name == "other" })
-    _ = try controller.controlRemoveWorkspace(workspaceId: other.id).get()
+    _ = try controller.session.controlRemoveWorkspace(workspaceId: other.id).get()
 
     XCTAssertEqual(try names(), ["global.wav", "workspace.wav"])
     let key = SettingKeys.notificationSoundCustomDone

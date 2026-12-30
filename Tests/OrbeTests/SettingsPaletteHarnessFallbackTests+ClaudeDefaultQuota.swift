@@ -181,7 +181,7 @@ extension SettingsPaletteHarnessFallbackTests {
   ) throws -> WorkspaceTab {
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(workspaceIndex: 0, cwd: cwd, firstInput: input))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     pumpMain(
       until: {
         guard case .live(let hub) = tab.harnessBody?.binding else { return false }

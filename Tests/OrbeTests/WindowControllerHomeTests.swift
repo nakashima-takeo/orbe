@@ -49,7 +49,7 @@ final class WindowControllerHomeTests: OrbeTestCase {
 
   private func listedHomeTabs() throws -> (ids: [Int], active: [Int]) {
     let home = try XCTUnwrap(wc.store.home).workspaceId
-    let tabs = try wc.controlListTabs(workspaceId: home).get()
+    let tabs = try wc.session.controlListTabs(workspaceId: home).get()
     return (
       tabs.compactMap { $0["tabId"] as? Int },
       tabs.filter { $0["active"] as? Bool == true }.compactMap { $0["tabId"] as? Int }

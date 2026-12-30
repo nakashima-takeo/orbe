@@ -53,7 +53,7 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: cwd ?? library.root, firstInput: firstInput))
-    return try resolve(XCTUnwrap(wc.controlResolveTab(opened.tabId)), in: wc)
+    return try resolve(XCTUnwrap(wc.session.controlResolveTab(opened.tabId)), in: wc)
   }
 
   private func resolve(_ tab: WorkspaceTab, in wc: WindowController) throws -> Opened {

@@ -79,7 +79,7 @@ final class ControlProcess {
     XCTAssertEqual(
       ControlServer.shared.socketPath, expected,
       "制御 socket が隔離根を指していない（隔離前に ControlServer が構築された）", file: file, line: line)
-    ControlServer.shared.start(target: target)
+    ControlServer.shared.start(target)
     ControlServer.shared.queue.sync {}
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: expected),

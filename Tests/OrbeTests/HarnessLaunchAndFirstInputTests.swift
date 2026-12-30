@@ -79,7 +79,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say hello-first-input"))
-    let inputTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let inputTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(inputTab.harnessBody)
     pumpMain(
       until: {
@@ -107,7 +107,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "!say retry-input")
     )
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(nil), "全種アダプタ未導入エラー着地")
     XCTAssertFalse(body.isConnecting)
@@ -134,7 +134,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     let bgOpened = try XCTUnwrap(
       wc.session.launchHarnessTab(
         workspaceIndex: 1, cwd: dirB.path, firstInput: "!say bg-immediate"))
-    let bgTab = try XCTUnwrap(wc.controlResolveTab(bgOpened.tabId))
+    let bgTab = try XCTUnwrap(wc.session.controlResolveTab(bgOpened.tabId))
     let bgBody = try XCTUnwrap(bgTab.harnessBody)
     XCTAssertTrue(bgTab.activated, "背景 WS へのハーネス新規起動は即座に activated になる")
     XCTAssertEqual(wc.workspaces[1].dormantAgentCount(), 0, "新規起動タブは休眠計上に含めない")
@@ -219,7 +219,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!permission reset-check"))
-    let harnessTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let harnessTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     pumpMain(until: { harnessTab.agentState == "waiting" }, "ハーネス waiting 到達")
     wc.flushChrome()
 
@@ -253,7 +253,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
 
     let draftOpened = try XCTUnwrap(
       wc.session.launchHarnessTab(workspaceIndex: 1, cwd: dirB.path, firstInput: nil))
-    let draftTab = try XCTUnwrap(wc.controlResolveTab(draftOpened.tabId))
+    let draftTab = try XCTUnwrap(wc.session.controlResolveTab(draftOpened.tabId))
     XCTAssertTrue(draftTab.activated, "背景 WS の初回入力なし起動も即座に activated になる")
     nextTurn()
     XCTAssertEqual(draftTab.harnessBody?.draftConfig?.kind, .claude, "背景でもドラフト待機（接続しない）")
@@ -262,7 +262,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
 
     let bgOpened = try XCTUnwrap(
       wc.session.launchHarnessTab(workspaceIndex: 1, cwd: dirB.path, firstInput: "!say bg-live"))
-    let bgTab = try XCTUnwrap(wc.controlResolveTab(bgOpened.tabId))
+    let bgTab = try XCTUnwrap(wc.session.controlResolveTab(bgOpened.tabId))
     let bgBody = try XCTUnwrap(bgTab.harnessBody)
     XCTAssertTrue(bgTab.activated, "背景 WS 新規起動は即座に activated になる")
     pumpMain(

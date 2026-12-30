@@ -77,7 +77,7 @@ extension WindowControllerReportAgentTests {
     let wc = WindowController(window: window)
     let there = try XCTUnwrap(wc.workspaces.first { $0.name == "there" })
     let (a, c) = (there.tabs[0], there.tabs[1])
-    _ = wc.controlActivateWorkspace(workspaceId: there.id)
+    _ = wc.session.controlActivateWorkspace(workspaceId: there.id)
     pumpMain(until: { c.activated }, "隠れたタブが起きる")
     wc.session.switchWorkspace(to: try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "here" }))
     window.isKey = true
@@ -91,7 +91,7 @@ extension WindowControllerReportAgentTests {
     let bg = try doneInTheBackgroundWorkspace()
     let (wc, a, c) = (bg.wc, bg.a, bg.c)
 
-    _ = wc.controlFocusTab(tabId: c.id)
+    _ = wc.session.controlFocusTab(tabId: c.id)
 
     XCTAssertTrue(wc.activeTab === c)
     XCTAssertEqual(c.agentState, "idle", "移り先の done は消える")

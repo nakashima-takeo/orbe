@@ -44,7 +44,7 @@ extension WindowControllerHarnessAdapterTests {
       let opened = try XCTUnwrap(
         wc.session.launchHarnessTab(
           workspaceIndex: 0, cwd: self.repo.root, firstInput: input, selects: selects))
-      let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
+      let body = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId)?.harnessBody)
       self.waitForAdapterSetupRequired(body: body, kind: .codex, "前提: codex の設定エラーで失敗する")
       XCTAssertNil(body.draftConfig?.kind, "前提: CLI を選んでいない")
       return body
@@ -78,7 +78,7 @@ extension WindowControllerHarnessAdapterTests {
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say fallback-retried", selects: true))
-    let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
+    let body = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId)?.harnessBody)
     let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     guard case .allFallbackCandidatesUnavailable(_, true)? = body.connectFailure else {
       return XCTFail("前提: アダプタ起因だけの全候補不可: \(String(describing: body.connectFailure))")
@@ -143,7 +143,7 @@ extension WindowControllerHarnessAdapterTests {
     }
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
     let before = try XCTUnwrap(body.draftEnvironment?.adapterStatuses)
 
@@ -172,7 +172,7 @@ extension WindowControllerHarnessAdapterTests {
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: firstInput, selects: selects))
-    let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
+    let body = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId)?.harnessBody)
     let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(nil), "前提: 全 CLI 未導入で失敗")
     XCTAssertEqual(stream.composer.draft, firstInput, "前提: 入力欄へ原文を戻している")

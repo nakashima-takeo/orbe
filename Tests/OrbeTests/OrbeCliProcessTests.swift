@@ -116,7 +116,7 @@ final class OrbeCliProcessTests: OrbeTestCase {
 
     step(control, ["tab", "focus", "\(openedTab)"], expect: "focused tab \(openedTab)")
     step(control, ["tab", "close", "\(secondTab)"], expect: "closed tab \(secondTab)")
-    let openedTerminal = try XCTUnwrap(control.target.controlResolveTab(openedTab))
+    let openedTerminal = try XCTUnwrap(control.target.session.controlResolveTab(openedTab))
     control.target.deliverReport(
       tab: openedTerminal,
       report: AgentHookReport(agent: "claude", state: "idle", sessionId: "l4-sess-1"))
@@ -203,7 +203,7 @@ final class OrbeCliProcessTests: OrbeTestCase {
   private func driveSessionClosedAndRestore(_ control: ControlProcess, sessionId: String) throws {
     let second = "l4-sess-2"
     let opened = try XCTUnwrap(control.target.session.openTab(workspaceIndex: 0, cwd: "/tmp"))
-    let tab = try XCTUnwrap(control.target.controlResolveTab(opened.tabId))
+    let tab = try XCTUnwrap(control.target.session.controlResolveTab(opened.tabId))
     tab.terminalBody!.applyReport(
       AgentHookReport(agent: "claude", state: "idle", sessionId: second))
     control.target.closeTab(tab)

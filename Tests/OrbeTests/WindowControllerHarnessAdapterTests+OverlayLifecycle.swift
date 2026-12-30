@@ -78,7 +78,7 @@ extension WindowControllerHarnessAdapterTests {
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say update", selects: true))
-    let sourceTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let sourceTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let sourceBody = try XCTUnwrap(sourceTab.harnessBody)
     waitForAdapterSetupRequired(body: sourceBody, kind: .codex, "導入物の破損で停止")
 
@@ -130,7 +130,7 @@ extension WindowControllerHarnessAdapterTests {
     let openedB = try XCTUnwrap(
       wc.session.launchHarnessTab(
         workspaceIndex: 1, cwd: dirB.path, firstInput: "!say ws-b", selects: true))
-    let bodyB = try XCTUnwrap(wc.controlResolveTab(openedB.tabId)?.harnessBody)
+    let bodyB = try XCTUnwrap(wc.session.controlResolveTab(openedB.tabId)?.harnessBody)
     pumpMain(
       until: { !bodyB.isConnecting && bodyB.connectFailure == .adapterNotInstalled(.codex) },
       "WS-B のハーネスタブが codex 未導入で停止")
