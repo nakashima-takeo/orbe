@@ -138,6 +138,18 @@ final class TabEventSequenceTests: OrbeTestCase {
     }
   }
 
+  func testATerminalReportIsStillKeptOnceQuittingBegins() throws {
+    let wc = try open([workspace("main", tabs: 1)])
+    waitUntilActiveTabsStart(wc)
+    let id = wc.current.tabs[0].id
+
+    wc.beginTerminationGuard()
+    try report("working", on: id, of: wc, sessionId: "s-1")
+
+    let terminal = try XCTUnwrap(tabTerminals.made.last { $0.tabId == id })
+    XCTAssertEqual(KeptTab(terminal.kept).report?.state, "working")
+  }
+
   func testReopeningLostTerminalsReportsClearOnceForEveryTab() throws {
     let wc = try open([workspace("main", tabs: 2), workspace("back", tabs: 1)])
     waitUntilActiveTabsStart(wc)

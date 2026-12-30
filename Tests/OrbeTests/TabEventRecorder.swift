@@ -8,12 +8,15 @@ struct RecordedTabEvent: Equatable {
   var value: String?
   var message: String?
   var sessionId: String?
+  var failed: Bool?
 
   static func state(
-    _ value: String, _ tabId: Int, message: String? = nil, session: String? = nil
+    _ value: String, _ tabId: Int, message: String? = nil, session: String? = nil,
+    failed: Bool? = nil
   ) -> RecordedTabEvent {
     RecordedTabEvent(
-      kind: "agent_state", tabId: tabId, value: value, message: message, sessionId: session)
+      kind: "agent_state", tabId: tabId, value: value, message: message, sessionId: session,
+      failed: failed)
   }
 
   static func title(_ value: String, _ tabId: Int) -> RecordedTabEvent {
@@ -59,7 +62,8 @@ final class TabEventRecorder {
       events.append(
         RecordedTabEvent(
           kind: kind, tabId: tabId, value: event["value"] as? String,
-          message: event["message"] as? String, sessionId: event["sessionId"] as? String))
+          message: event["message"] as? String, sessionId: event["sessionId"] as? String,
+          failed: event["failed"] as? Bool))
     }
     return events
   }
