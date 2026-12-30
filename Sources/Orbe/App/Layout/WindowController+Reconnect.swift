@@ -73,7 +73,7 @@ extension WindowController {
       let isFree = !mayHaveShell && TabIdSequence.validIds.contains(id)
       tab = addTab(for: running, keptAs: kept, id: isFree ? id : tabIds.next())
     }
-    tab.reconnect(to: running, keptAs: kept)
+    tab.reconnect(to: running, agent: kept.agentSlot)
     keep(tab)
     scheduleSave()
   }

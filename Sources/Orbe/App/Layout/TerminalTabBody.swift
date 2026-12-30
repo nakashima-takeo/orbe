@@ -188,11 +188,11 @@ final class TerminalTabBody {
     terminal.start(launch)
   }
 
-  func reconnect(to running: RunningTerminal, keptAs kept: KeptTab) {
+  func reconnect(to running: RunningTerminal, agent: AgentSlot) {
     mayHaveShell = true
-    if agentSlot.identity != kept.agentSlot.identity { sessionTitle = nil }
+    if agentSlot.identity != agent.identity { sessionTitle = nil }
     title = running.title ?? ""
-    agentSlot = kept.agentSlot
+    agentSlot = agent
     receive(.pwd(running.workingDirectory))
     onTitleChange?()
     terminal.reconnect(to: running)

@@ -375,9 +375,7 @@ extension WindowControllerReconnectTests {
       return KeptTab(data)
     }
 
-    for value in [
-      try kept(state: long), try kept(source: long), try kept(cwd: long),
-    ] {
+    for value in [try kept(state: long), try kept(source: long), try kept(cwd: long)] {
       XCTAssertEqual(value.agent?.sessionId, "s-1", "ほかの項目が長いときに、会話の ID を失っている")
     }
     let withoutAgent = try kept(command: long)
