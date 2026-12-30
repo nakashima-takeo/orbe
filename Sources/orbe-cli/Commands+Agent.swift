@@ -59,8 +59,8 @@ let agentUsage = """
   failed is true), waiting (a question or an approval request) or clear, or
   tab_closed arrives. idle also ends the wait, without a final answer, but only
   after a working or waiting (the one that ended prompt counts); skip an earlier
-  idle, which is the startup report, and an idle right after answering a
-  waiting that has no sessionId (agy asking to trust the folder), which comes
+  idle, which is the startup report, and an idle right after answering agy's
+  request to trust the folder (a waiting that has no sessionId), which comes
   before the first input. For codex and agy, take sessionId from a done or
   waiting event. A timeout (exit 124) also prints a seq under --json; wait
   again from it. Pass --timeout-ms for long work.

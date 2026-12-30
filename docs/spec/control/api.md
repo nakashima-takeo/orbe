@@ -81,7 +81,7 @@ codex・agy の `sessionId` は、`done` か `waiting` のイベントから取�
 1. `tabId` を付け、`kinds` は `agent_state` と `tab_closed`、`value` では絞らず、`after` に起点の `seq` を渡す。起点は `spawn_agent` か `prompt_agent` の応答。`waiting` に `send_key` で答えたなら、答えを確定したキーの応答。
 2. 次のどれかが出るまで、返った `seq` を次の `after` に渡して繰り返す。
    - `agent_state` の `done`（`message` が最終応答。`failed: true` があれば、失敗したターンで、`message` は失敗の文言）・`waiting`（次の質問か承認。答えたら 1 から繰り返す）・`clear`
-   - `working` か `waiting` を受けた後の `agent_state` の `idle`。ターンは最終応答なしで終わっている（承認を Esc で拒否したときや、codex・agy を中断したときなど）。`prompt_agent` の `waiting` も、受けたものに数える。どちらも受けていない間の `idle` は起動の報告で、`spawn_agent` の応答の後に届くことがある（codex・agy と、時間切れで返ったとき）ので、読み飛ばす。`sessionId` の無い `waiting` に答えた直後の `idle` も、最初の入力の前のもの（[agy のフォルダの信頼](../agent/launch.md#agy-のフォルダの信頼)）なので、読み飛ばす
+   - `working` か `waiting` を受けた後の `agent_state` の `idle`。ターンは最終応答なしで終わっている（承認を Esc で拒否したときや、codex・agy を中断したときなど）。`prompt_agent` の `waiting` も、受けたものに数える。どちらも受けていない間の `idle` は起動の報告で、`spawn_agent` の応答の後に届くことがある（codex・agy と、時間切れで返ったとき）ので、読み飛ばす。agy の[フォルダの信頼](../agent/launch.md#agy-のフォルダの信頼)の確認（`sessionId` の無い `waiting`）に答えた直後の `idle` も、最初の入力の前のものなので、読み飛ばす
    - `tab_closed`
 
 `working` は読み飛ばす。時間切れ（`timedOut:true`）の応答も `seq` を持つので、それを `after` に渡して待ち直す。長い作業では `timeoutMs` を明示する。

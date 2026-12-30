@@ -241,7 +241,7 @@ let tools: [[String: Any]] =
           + "working を読み飛ばし、agent_state の done（message が最終応答。failed:true なら失敗の文言）/"
           + "waiting（次の質問か承認）/ clear か tab_closed が出るまで、返った seq を次の after に渡して繰り返す。working か waiting を受けた後"
           + "（prompt_agent の waiting も数える）の idle は、最終応答なしのターンの終わりなので、そこで待ち終える。どちらも受けていない間の"
-          + "idle は起動の報告なので読み飛ばす。sessionId の無い waiting（agy のフォルダの信頼の確認）に答えた直後の"
+          + "idle は起動の報告なので読み飛ばす。agy のフォルダの信頼の確認（sessionId の無い waiting）に答えた直後の"
           + "idle も、最初の入力の前のものなので読み飛ばす。codex / agy の sessionId は done か waiting のイベントから取る。"
           + "時間切れの応答も seq を持つので、それを after に渡して待ち直す。"
           + "長い作業では timeoutMs を明示する。"
