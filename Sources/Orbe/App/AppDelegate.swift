@@ -141,12 +141,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     hideApp()
   }
 
-  private func startOutsideWork() {
-    ControlServer.shared.start(
-      target: windowController.session, harness: windowController, screen: windowController)
-    MainActor.assumeIsolated { jobRunner?.isAwaitingTabs = false }
-  }
-
   @MainActor
   func startJobRunner() {
     let runner = JobRunner(
@@ -350,5 +344,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     MainActor.assumeIsolated { windowController?.finalizeHarnessForTermination() }
     windowController?.session.flushSave()
     MainActor.assumeIsolated { jobRunner?.close() }
+  }
+}
+
+extension AppDelegate {
+  private func startOutsideWork() {
+    ControlServer.shared.start(
+      target: windowController.session, harness: windowController, screen: windowController)
+    MainActor.assumeIsolated { jobRunner?.isAwaitingTabs = false }
   }
 }
