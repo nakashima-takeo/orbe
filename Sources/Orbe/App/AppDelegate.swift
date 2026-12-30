@@ -146,9 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func startJobRunner() {
     let session = windowController.session
     let runner = JobRunner(
-      extensionCatalog: { [weak windowController] in
-        windowController?.harnessRuntimeCatalog(workspaceId: $0)
-      },
+      extensionCatalog: { [weak session] in session?.harnessRuntimeCatalog(workspaceId: $0) },
       workspaceFolder: { [weak session] id in
         session?.workspaces.first { $0.id == id }?.rootPath
       },
@@ -352,7 +350,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 extension AppDelegate {
   private func startOutsideWork() {
     ControlServer.shared.start(
-      target: windowController.session, harness: windowController, screen: windowController)
+      target: windowController.session, screen: windowController)
     MainActor.assumeIsolated { jobRunner?.isAwaitingTabs = false }
   }
 }

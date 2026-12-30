@@ -13,7 +13,7 @@ extension OrbeCliProcessTests {
       let target = control.target
       let runner = JobRunner(
         now: now, localTimeZone: { .gmt },
-        extensionCatalog: { target.harnessRuntimeCatalog(workspaceId: $0) },
+        extensionCatalog: { target.session.harnessRuntimeCatalog(workspaceId: $0) },
         workspaceFolder: { id in target.workspaces.first { $0.id == id }?.rootPath },
         windowUsage: { target.windowUsage() },
         harness: JobConversations(target.harnessRuntime))

@@ -10,7 +10,6 @@ struct ControlVerb {
 
   enum Reply {
     case session(Handler<ControlTarget>)
-    case harness(Handler<ControlHarnessTarget>)
     case screen(Handler<ControlScreen>)
     case connection(ConnectionHandler)
     case jobs(missing: String, JobsHandler)
@@ -87,24 +86,24 @@ extension ControlServer {
     "completion_accept": ControlVerb(
       ["tabId": .int, "advance": .bool], .screen(completionAccept)),
     "harness_status": ControlVerb(
-      ["workspaceId": .workspaceId, "dir": .absolutePath], .harness(harnessStatus)),
+      ["workspaceId": .workspaceId, "dir": .absolutePath], .session(harnessStatus)),
     "harness_plugin_list": ControlVerb(
-      ["workspaceId": .workspaceId, "dir": .absolutePath], .harness(harnessPluginList)),
+      ["workspaceId": .workspaceId, "dir": .absolutePath], .session(harnessPluginList)),
     "harness_plugin_set": ControlVerb(
       [
         "plugin": .string, "enabled": .clearable(.bool), "scope": .string,
         "workspaceId": .workspaceId,
-      ], .harness(harnessPluginSet)),
+      ], .session(harnessPluginSet)),
     "harness_agent_list": ControlVerb(
-      ["workspaceId": .workspaceId, "dir": .absolutePath], .harness(harnessAgentList)),
-    "harness_priority_list": ControlVerb(.harness(harnessPriorityList)),
+      ["workspaceId": .workspaceId, "dir": .absolutePath], .session(harnessAgentList)),
+    "harness_priority_list": ControlVerb(.session(harnessPriorityList)),
     "harness_priority_set": ControlVerb(
-      ["chain": .clearable(.objects)], .harness(harnessPrioritySet)),
+      ["chain": .clearable(.objects)], .session(harnessPrioritySet)),
     "harness_priority_note_set": ControlVerb(
       ["cli": .string, "model": .string, "note": .clearable(.string)],
-      .harness(harnessPriorityNoteSet)),
-    "harness_trust_list": ControlVerb(.harness(harnessTrustList)),
+      .session(harnessPriorityNoteSet)),
+    "harness_trust_list": ControlVerb(.session(harnessTrustList)),
     "harness_trust_revoke": ControlVerb(
-      ["path": .absolutePath, "kind": .string], .harness(harnessTrustRevoke)),
+      ["path": .absolutePath, "kind": .string], .session(harnessTrustRevoke)),
   ]
 }

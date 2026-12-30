@@ -41,25 +41,27 @@ final class HarnessControlTests: OrbeTestCase {
     let wc = try makeController(rootPath: missingRoot)
     defer { wc.session.finalizeHarnessForTermination() }
 
-    let missingDir = wc.controlHarnessStatus(workspaceId: UUID(), dir: parent.root + "/nope")
+    let missingDir = wc.session.controlHarnessStatus(
+      workspaceId: UUID(), dir: parent.root + "/nope")
     XCTAssertEqual(failure(missingDir)?.code, -32602, "dir の実在は workspace より先に検証する")
     XCTAssertEqual(
       failure(missingDir)?.message, "invalid dir: not an existing directory: \(parent.root)/nope")
     XCTAssertEqual(
-      failure(wc.controlHarnessPluginList(workspaceId: nil, dir: parent.root + "/a.txt"))?.code,
+      failure(wc.session.controlHarnessPluginList(workspaceId: nil, dir: parent.root + "/a.txt"))?
+        .code,
       -32602, "通常ファイルは dir にできない")
     XCTAssertEqual(
-      failure(wc.controlHarnessAgentList(workspaceId: UUID(), dir: nil))?.message,
+      failure(wc.session.controlHarnessAgentList(workspaceId: UUID(), dir: nil))?.message,
       "workspace not found")
 
-    let status = success(wc.controlHarnessStatus(workspaceId: nil, dir: nil))
+    let status = success(wc.session.controlHarnessStatus(workspaceId: nil, dir: nil))
     XCTAssertEqual(status["targetPath"] as? String, missingRoot, "dir の省略は workspace の rootPath")
     let repository = status["repository"] as? [String: Any]
     XCTAssertEqual(repository?["resolved"] as? Bool, false, "消えた rootPath から親リポジトリへ遡上しない")
     XCTAssertEqual(repository?["path"] as? String, missingRoot)
     XCTAssertEqual((status["config"] as? [String: Any])?["available"] as? Bool, true)
 
-    let explicit = success(wc.controlHarnessAgentList(workspaceId: nil, dir: parent.root))
+    let explicit = success(wc.session.controlHarnessAgentList(workspaceId: nil, dir: parent.root))
     let resolved = explicit["repository"] as? [String: Any]
     XCTAssertEqual(resolved?["resolved"] as? Bool, true, "dir は workspace と独立に探索パスを決める")
     XCTAssertEqual((resolved?["scope"] as? [String: Any])?["kind"] as? String, "git")
@@ -74,24 +76,28 @@ final class HarnessControlTests: OrbeTestCase {
     let store = wc.harnessConfigStore
     let ws = wc.current.id
 
-    _ = success(wc.controlHarnessPluginSet(plugin: "kit", enabled: .set(false), scope: .global))
+    _ = success(
+      wc.session.controlHarnessPluginSet(plugin: "kit", enabled: .set(false), scope: .global))
     let enabled = success(
-      wc.controlHarnessPluginSet(plugin: "kit", enabled: .set(true), scope: .workspace(nil)))
+      wc.session.controlHarnessPluginSet(plugin: "kit", enabled: .set(true), scope: .workspace(nil))
+    )
     XCTAssertEqual(enabled["workspaceId"] as? String, ws.uuidString, "nil はアクティブ WS")
     XCTAssertEqual(enabled["enabled"] as? Bool, true)
     XCTAssertEqual(enabled["globalEnabled"] as? Bool, false)
     XCTAssertEqual(store.snapshot().extensions.plugins.workspaceOverrides[ws], ["kit": true])
     let unset = success(
-      wc.controlHarnessPluginSet(plugin: "kit", enabled: .clear, scope: .workspace(ws)))
+      wc.session.controlHarnessPluginSet(plugin: "kit", enabled: .clear, scope: .workspace(ws)))
     XCTAssertTrue(unset["workspaceOverride"] is NSNull, "上書きを外すと継承へ戻る")
     XCTAssertEqual(store.snapshot().extensions.plugins.globalDisabled, ["kit"], "全体の設定は残る")
-    let global = success(wc.controlHarnessPluginSet(plugin: "kit", enabled: .clear, scope: .global))
+    let global = success(
+      wc.session.controlHarnessPluginSet(plugin: "kit", enabled: .clear, scope: .global))
     XCTAssertNil(global["workspaceOverride"], "global の応答は workspaceOverride を持たない")
     XCTAssertEqual(store.snapshot().extensions.plugins.globalDisabled, [])
 
     XCTAssertEqual(
       failure(
-        wc.controlHarnessPluginSet(plugin: "kit", enabled: .clear, scope: .workspace(UUID())))?
+        wc.session.controlHarnessPluginSet(
+          plugin: "kit", enabled: .clear, scope: .workspace(UUID())))?
         .code, -32004)
   }
 
@@ -107,26 +113,26 @@ final class HarnessControlTests: OrbeTestCase {
       ["cli": "claude", "model": "opus", "note": "設計"], ["cli": "codex", "model": "gpt-5"],
     ]
 
-    let set = success(wc.controlHarnessPrioritySet(chain: chain))
+    let set = success(wc.session.controlHarnessPrioritySet(chain: chain))
     XCTAssertEqual(set["ok"] as? Bool, true)
     XCTAssertEqual(set["chain"] as? [[String: String]], expected)
     XCTAssertEqual(
-      success(wc.controlHarnessPriorityList())["chain"] as? [[String: String]], expected)
+      success(wc.session.controlHarnessPriorityList())["chain"] as? [[String: String]], expected)
 
-    let noted = success(wc.controlHarnessPriorityNoteSet(key: chain[1].key, note: "実装"))
+    let noted = success(wc.session.controlHarnessPriorityNoteSet(key: chain[1].key, note: "実装"))
     let notedChain = [
       expected[0], ["cli": "codex", "model": "gpt-5", "note": "実装"],
     ]
     XCTAssertEqual(noted["chain"] as? [[String: String]], notedChain)
     XCTAssertEqual(
-      success(wc.controlHarnessPriorityList())["chain"] as? [[String: String]], notedChain)
+      success(wc.session.controlHarnessPriorityList())["chain"] as? [[String: String]], notedChain)
     let absent = HarnessFallbackCandidateKey(kind: .agy, model: "gemini")
-    let refused = failure(wc.controlHarnessPriorityNoteSet(key: absent, note: "x"))
+    let refused = failure(wc.session.controlHarnessPriorityNoteSet(key: absent, note: "x"))
     XCTAssertEqual(refused?.code, -32004)
     XCTAssertEqual(refused?.message, "candidate not found in priority list: agy:gemini")
 
-    _ = success(wc.controlHarnessPrioritySet(chain: []))
-    XCTAssertEqual((success(wc.controlHarnessPriorityList())["chain"] as? [Any])?.count, 0)
+    _ = success(wc.session.controlHarnessPrioritySet(chain: []))
+    XCTAssertEqual((success(wc.session.controlHarnessPriorityList())["chain"] as? [Any])?.count, 0)
     XCTAssertEqual(wc.harnessConfigStore.snapshot().globalFallbackPriority, [])
   }
 
@@ -136,20 +142,25 @@ final class HarnessControlTests: OrbeTestCase {
     defer { wc.session.finalizeHarnessForTermination() }
     wc.harnessConfigStore.close()
 
-    let config = success(wc.controlHarnessStatus(workspaceId: nil, dir: nil))["config"]
+    let config = success(wc.session.controlHarnessStatus(workspaceId: nil, dir: nil))["config"]
     XCTAssertEqual((config as? [String: Any])?["available"] as? Bool, false)
     XCTAssertEqual((config as? [String: Any])?["unavailableReason"] as? String, "database closed")
 
     let candidate = HarnessFallbackCandidate(kind: .claude, model: "opus")
     let refused: [(String, Result<Any, ControlError>)] = [
-      ("plugin_list", wc.controlHarnessPluginList(workspaceId: nil, dir: nil)),
-      ("agent_list", wc.controlHarnessAgentList(workspaceId: nil, dir: nil)),
-      ("priority_list", wc.controlHarnessPriorityList()),
-      ("trust_list", wc.controlHarnessTrustList()),
-      ("plugin_set", wc.controlHarnessPluginSet(plugin: "kit", enabled: .clear, scope: .global)),
-      ("priority_set", wc.controlHarnessPrioritySet(chain: [])),
-      ("priority_note_set", wc.controlHarnessPriorityNoteSet(key: candidate.key, note: nil)),
-      ("trust_revoke", wc.controlHarnessTrustRevoke(path: repo.root, kind: nil)),
+      ("plugin_list", wc.session.controlHarnessPluginList(workspaceId: nil, dir: nil)),
+      ("agent_list", wc.session.controlHarnessAgentList(workspaceId: nil, dir: nil)),
+      ("priority_list", wc.session.controlHarnessPriorityList()),
+      ("trust_list", wc.session.controlHarnessTrustList()),
+      (
+        "plugin_set",
+        wc.session.controlHarnessPluginSet(plugin: "kit", enabled: .clear, scope: .global)
+      ),
+      ("priority_set", wc.session.controlHarnessPrioritySet(chain: [])),
+      (
+        "priority_note_set", wc.session.controlHarnessPriorityNoteSet(key: candidate.key, note: nil)
+      ),
+      ("trust_revoke", wc.session.controlHarnessTrustRevoke(path: repo.root, kind: nil)),
     ]
     for (verb, result) in refused {
       XCTAssertEqual(failure(result)?.code, -32000, verb)
@@ -171,11 +182,13 @@ final class HarnessControlTests: OrbeTestCase {
     let writes: [(String, Result<Any, ControlError>)] = [
       (
         "plugin_set",
-        wc.controlHarnessPluginSet(plugin: "kit", enabled: .set(false), scope: .global)
+        wc.session.controlHarnessPluginSet(plugin: "kit", enabled: .set(false), scope: .global)
       ),
-      ("priority_set", wc.controlHarnessPrioritySet(chain: chain)),
-      ("priority_note_set", wc.controlHarnessPriorityNoteSet(key: chain[0].key, note: "設計")),
-      ("trust_revoke", wc.controlHarnessTrustRevoke(path: "/gone/project", kind: nil)),
+      ("priority_set", wc.session.controlHarnessPrioritySet(chain: chain)),
+      (
+        "priority_note_set", wc.session.controlHarnessPriorityNoteSet(key: chain[0].key, note: "設計")
+      ),
+      ("trust_revoke", wc.session.controlHarnessTrustRevoke(path: "/gone/project", kind: nil)),
     ]
     for (verb, result) in writes {
       XCTAssertEqual(failure(result)?.code, -32000, verb)
@@ -199,20 +212,22 @@ final class HarnessControlTests: OrbeTestCase {
     try store.setRepositoryTrust(scope: HarnessRepositoryScope.directory(both)!)
     try store.setRepositoryTrust(scope: HarnessRepositoryScope.gitCommonDir(both)!)
 
-    let listed = success(wc.controlHarnessTrustList())["repositories"] as? [[String: Any]] ?? []
+    let listed =
+      success(wc.session.controlHarnessTrustList())["repositories"] as? [[String: Any]] ?? []
     XCTAssertEqual(listed.map { $0["path"] as? String }, [both, both, "/gone/project/.git"])
     XCTAssertEqual(listed.last?["trustedAt"] as? String, "2023-11-14T22:13:20.000Z")
 
     XCTAssertEqual(
-      failure(wc.controlHarnessTrustRevoke(path: both, kind: nil))?.message,
+      failure(wc.session.controlHarnessTrustRevoke(path: both, kind: nil))?.message,
       "ambiguous trust scope for path: specify kind (git or directory)")
-    let revoked = success(wc.controlHarnessTrustRevoke(path: "/gone/project", kind: .git))
+    let revoked = success(wc.session.controlHarnessTrustRevoke(path: "/gone/project", kind: .git))
     XCTAssertEqual(revoked["revoked"] as? Bool, true)
     XCTAssertEqual((revoked["scope"] as? [String: Any])?["path"] as? String, "/gone/project/.git")
     XCTAssertFalse(store.trustedRepositories().contains { $0.scope == deleted })
     XCTAssertNil(revoked["stillTrustedScope"], "残る信頼が無ければキーを省く")
     XCTAssertEqual(
-      success(wc.controlHarnessTrustRevoke(path: "/gone/project", kind: nil))["revoked"] as? Bool,
+      success(wc.session.controlHarnessTrustRevoke(path: "/gone/project", kind: nil))["revoked"]
+        as? Bool,
       false, "取り消し済みは冪等に revoked: false")
   }
 
@@ -223,7 +238,7 @@ final class HarnessControlTests: OrbeTestCase {
     defer { wc.session.finalizeHarnessForTermination() }
     let store = wc.harnessConfigStore
     func repository(_ dir: String) -> [String: Any] {
-      success(wc.controlHarnessStatus(workspaceId: nil, dir: dir))["repository"]
+      success(wc.session.controlHarnessStatus(workspaceId: nil, dir: dir))["repository"]
         as? [String: Any] ?? [:]
     }
     func scope(_ path: String) throws -> HarnessRepositoryScope {
@@ -241,10 +256,11 @@ final class HarnessControlTests: OrbeTestCase {
     XCTAssertEqual(repository(library.root)["trustedAt"] as? String, "2023-11-14T22:13:20.000Z")
 
     XCTAssertNil(
-      success(wc.controlHarnessTrustRevoke(path: library.root, kind: nil))["stillTrustedScope"])
+      success(wc.session.controlHarnessTrustRevoke(path: library.root, kind: nil))[
+        "stillTrustedScope"])
     try store.setRepositoryTrust(scope: try scope(repo.root))
     for revoked in [true, false] {
-      let result = success(wc.controlHarnessTrustRevoke(path: repo.root, kind: nil))
+      let result = success(wc.session.controlHarnessTrustRevoke(path: repo.root, kind: nil))
       XCTAssertEqual(result["revoked"] as? Bool, revoked)
       let still = result["stillTrustedScope"] as? [String: Any]
       XCTAssertEqual(still?["path"] as? String, try scope(repo.root).path, "\(revoked)")
@@ -252,10 +268,10 @@ final class HarnessControlTests: OrbeTestCase {
       XCTAssertNil(still?["trustedAt"])
     }
     XCTAssertNil(
-      success(wc.controlHarnessTrustRevoke(path: repo.root + "/gone", kind: nil))[
+      success(wc.session.controlHarnessTrustRevoke(path: repo.root + "/gone", kind: nil))[
         "stillTrustedScope"], "実在しないパスから親のリポジトリへ遡らない")
     XCTAssertEqual(
-      success(wc.controlHarnessTrustList())["repositories"] as? [[String: String]], [])
+      success(wc.session.controlHarnessTrustList())["repositories"] as? [[String: String]], [])
   }
 
   func testEveryListedWorkspaceIsTrustedOnlyWhileItIsThere() throws {
@@ -266,7 +282,7 @@ final class HarnessControlTests: OrbeTestCase {
     defer { wc.session.finalizeHarnessForTermination() }
     func trusted() -> [String] {
       [HomeFolder.url.path, repo.root, background.root, moved.root].filter {
-        let status = success(wc.controlHarnessStatus(workspaceId: nil, dir: $0))
+        let status = success(wc.session.controlHarnessStatus(workspaceId: nil, dir: $0))
         return (status["repository"] as? [String: Any])?["trusted"] as? Bool == true
       }
     }

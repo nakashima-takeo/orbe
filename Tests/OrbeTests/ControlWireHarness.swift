@@ -7,13 +7,13 @@ import XCTest
 @testable import Orbe
 
 extension ControlServer {
-  func connect(_ fake: FakeControlTarget?) { (target, harness, screen) = (fake, fake, fake) }
+  func connect(_ fake: FakeControlTarget?) { (target, screen) = (fake, fake) }
 
-  func connect(_ wc: WindowController) { (target, harness, screen) = (wc.session, wc, wc) }
+  func connect(_ wc: WindowController) { (target, screen) = (wc.session, wc) }
 
-  func start(_ fake: FakeControlTarget) { start(target: fake, harness: fake, screen: fake) }
+  func start(_ fake: FakeControlTarget) { start(target: fake, screen: fake) }
 
-  func start(_ wc: WindowController) { start(target: wc.session, harness: wc, screen: wc) }
+  func start(_ wc: WindowController) { start(target: wc.session, screen: wc) }
 }
 
 final class ControlWire {

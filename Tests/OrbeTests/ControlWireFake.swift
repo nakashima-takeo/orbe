@@ -2,7 +2,7 @@ import Foundation
 
 @testable import Orbe
 
-final class FakeControlTarget: ControlTarget, ControlHarnessTarget, ControlScreen {
+final class FakeControlTarget: ControlTarget, ControlScreen {
 
   var workspaces: [[String: Any]] = []
   var tabs: [[String: Any]] = []

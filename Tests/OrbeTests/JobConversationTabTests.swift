@@ -73,7 +73,7 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertNil(wc.window.attachedSheet, "ジョブは続くので、確認しない")
     XCTAssertFalse(wc.store.containsHarnessConversation(conversation))
     XCTAssertEqual(runner.runs[id]?.status, .waitingInput)
-    let response = try wc.controlOpenConversation(runner.conversationsToOpen(of: id)).get()
+    let response = try wc.session.controlOpenConversation(runner.conversationsToOpen(of: id)).get()
     XCTAssertEqual(response["conversationId"] as? String, conversation.uuidString)
     let reopened = try XCTUnwrap(wc.visibleTab)
     XCTAssertEqual(reopened.id, response["tabId"] as? Int)

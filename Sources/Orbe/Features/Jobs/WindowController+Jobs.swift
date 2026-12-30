@@ -19,16 +19,4 @@ extension WindowController {
     }
     if model.overlay != .none { dismissPalette() }
   }
-
-  func controlOpenConversation(
-    _ conversations: [StepConversation]
-  ) -> Result<[String: Any], ControlError> {
-    guard let (conversation, tab) = session.openFirst(of: conversations) else {
-      return .failure(ControlError(code: -32000, message: "no conversation can be opened"))
-    }
-    return .success([
-      "ok": true, "runId": conversation.step.run.uuidString, "stepId": conversation.step.step,
-      "conversationId": conversation.id.uuidString, "tabId": tab.id,
-    ])
-  }
 }
