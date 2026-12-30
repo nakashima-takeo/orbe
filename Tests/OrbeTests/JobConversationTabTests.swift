@@ -272,24 +272,29 @@ final class JobConversationTabTests: OrbeTestCase {
   }
 
   func testATabConnectsOnceTheLeftoverRunsAreKnown() throws {
-    let id = try start("!permission deploy")
-    _ = try awaitJobPill()
-    let conversation = try XCTUnwrap(runner.conversationsToOpen(of: id).first)
-    runner.closeAndStop()
-    pumpMain(until: { runner.isIdle }, timeout: 20, "前提: 会話が止まる")
-    runner = makeRunner()
-    wc.session.connectJobs(runner)
-    wc.session.attention.connect(runner)
-    XCTAssertEqual(runner.phase, .preparing, "前提")
+    for (job, prompt, status) in [
+      ("leftover", "!permission deploy", JobRunStatus.cancelled), ("ended", "!say 1", .succeeded),
+    ] {
+      let id = try start(prompt, job: job)
+      if status == .succeeded { try awaitRun(id) } else { _ = try awaitJobPill() }
+      let conversation = try XCTUnwrap(runner.conversationsToOpen(of: id).first)
+      runner.closeAndStop()
+      pumpMain(until: { runner.isIdle }, timeout: 20, "前提: 会話が止まる")
+      runner = makeRunner()
+      wc.session.connectJobs(runner)
+      wc.session.attention.connect(runner)
+      XCTAssertEqual(runner.phase, .preparing, "前提")
 
-    let tab = try XCTUnwrap(wc.session.openFirst(of: [conversation])?.tab)
+      let tab = try XCTUnwrap(wc.session.openFirst(of: [conversation])?.tab)
 
-    let body = try XCTUnwrap(tab.harnessBody)
-    XCTAssertTrue(body.isAwaitingJob, "\(body.binding)")
-    XCTAssertEqual(wc.harnessHost(of: body)?.streamModel?.canCompose, false)
-    XCTAssertEqual(try tabHub(of: body).owner, .tab)
-    XCTAssertEqual(try runner.store.run(id)?.status, .cancelled)
-    XCTAssertEqual(wc.harnessHost(of: body)?.streamModel?.canCompose, true)
+      let body = try XCTUnwrap(tab.harnessBody)
+      XCTAssertTrue(body.isAwaitingJob, "\(job): \(body.binding)")
+      XCTAssertEqual(wc.harnessHost(of: body)?.streamModel?.canCompose, false, job)
+      pumpMain(until: { !body.isAwaitingJob }, timeout: 20, "\(job): ジョブを待ち続ける")
+      XCTAssertEqual(try tabHub(of: body).owner, .tab)
+      XCTAssertEqual(try runner.store.run(id)?.status, status, job)
+      XCTAssertEqual(wc.harnessHost(of: body)?.streamModel?.canCompose, true, job)
+    }
   }
 
   func testADormantTabIsCountedOnceTheRunIsOver() throws {
