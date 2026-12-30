@@ -65,7 +65,7 @@ private final class WindowPinFlowStage {
 
     let opened = try XCTUnwrap(
       controller.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
-    let body = try XCTUnwrap(controller.controlResolveTab(opened.tabId)?.harnessBody)
+    let body = try XCTUnwrap(controller.session.controlResolveTab(opened.tabId)?.harnessBody)
     body.cancelResumeTask()
     Self.populate(try XCTUnwrap(controller.harnessHost(of: body)?.streamModel))
   }

@@ -9,11 +9,11 @@ extension WindowControllerControlTests {
     let wc = try restore(activeWorkspace: 0, [tabbed("main")])
     let shown = try XCTUnwrap(wc.activeTab)
 
-    let tabId = try wc.controlSpawn(
+    let tabId = try wc.session.controlSpawn(
       workspaceId: nil, cwd: nil, command: nil, selects: false, openedByJob: false
     ).get()
 
-    let opened = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let opened = try XCTUnwrap(wc.session.controlResolveTab(tabId))
     XCTAssertTrue(
       waitUntil { opened.terminalBody?.terminal.hasRunningShell == true }, "起こしたタブは起きる")
     XCTAssertTrue(wc.activeTab === shown, "選んでいるタブは変わらない")
@@ -25,7 +25,7 @@ extension WindowControllerControlTests {
     let wc = try restore(activeWorkspace: 0, [tabbed("main", tabs: [])])
     XCTAssertNil(wc.activeTab, "前提: 選んでいるタブが無い")
 
-    let tabId = try wc.controlSpawn(
+    let tabId = try wc.session.controlSpawn(
       workspaceId: nil, cwd: nil, command: nil, selects: false, openedByJob: false
     ).get()
 

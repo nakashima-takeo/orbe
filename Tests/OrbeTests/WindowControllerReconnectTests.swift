@@ -44,7 +44,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     let wc = try open([
       .terminal(cwd: "/tmp", agent: claude, id: 1), .terminal(cwd: "/tmp", id: 2),
     ])
-    _ = try wc.controlConfigSet(
+    _ = try wc.session.controlConfigSet(
       key: "agent-command-claude", value: "custom-claude", scope: "global", workspaceId: nil
     ).get()
     pumpMain(until: { terminal(1)?.isInWindow == true }, "選んでいるタブの画面が出ない")
@@ -71,7 +71,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     let before = try open(
       [.terminal(cwd: "/tmp", id: 1)], back: [.terminal(cwd: "/tmp", id: 2)])
     tabTerminals.finishListing()
-    let job = try before.controlSpawn(
+    let job = try before.session.controlSpawn(
       workspaceId: back, cwd: "/tmp", command: nil, openedByJob: true
     ).get()
     // 寿命ログに残る期間に入り、書き出して読み戻しても丸められない時刻にする。
@@ -79,10 +79,10 @@ final class WindowControllerReconnectTests: OrbeTestCase {
       timeIntervalSince1970: (Date().timeIntervalSince1970 - 60).rounded(.down))
     for (id, state) in [(1, "working"), (job, "waiting")] {
       setReportedState(
-        try XCTUnwrap(before.controlResolveTab(id)), state, at: reportedAt,
+        try XCTUnwrap(before.session.controlResolveTab(id)), state, at: reportedAt,
         message: AgentMessage(text: "続けますか", source: "tool"), sessionId: "s-\(id)")
     }
-    let slots = [1, job].map { before.controlResolveTab($0)?.terminalBody?.agentSlot }
+    let slots = [1, job].map { before.session.controlResolveTab($0)?.terminalBody?.agentSlot }
     let running = try [1, job].map { id in
       RunningTerminal(
         id: TerminalID(id), title: "title \(id)", workingDirectory: "/private/tmp",
@@ -96,7 +96,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
       back: [.terminal(cwd: "/tmp", id: 2)])
     tabTerminals.finishListing(running)
 
-    let tabs = [1, job].map(wc.controlResolveTab)
+    let tabs = [1, job].map(wc.session.controlResolveTab)
     XCTAssertEqual(tabs.map { $0?.terminalBody?.agentSlot }, slots)
     XCTAssertEqual(tabs.map { $0?.reportedTitle }, ["title 1", "title \(job)"])
     XCTAssertEqual(tabs.map { $0?.cwd }, ["/private/tmp", "/private/tmp"])
@@ -149,7 +149,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     pumpMain(until: { requests.get().count { $0 == .reportsApplied } == 3 }, "1 通ごとに答える")
 
     XCTAssertEqual(
-      wc.controlResolveTab(7)?.terminalBody?.agentSlot,
+      wc.session.controlResolveTab(7)?.terminalBody?.agentSlot,
       .live(
         session: session,
         report: AgentReport(
@@ -165,7 +165,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     }
     XCTAssertEqual(order, ["working", "waiting", "applied", "applied", "applied"])
     host.send(HostMessage.exited(ShellExit(status: .code(0), runtime: .seconds(1))).frames)
-    pumpMain(until: { wc.controlResolveTab(7) == nil }, "後片付け: タブが閉じる")
+    pumpMain(until: { wc.session.controlResolveTab(7) == nil }, "後片付け: タブが閉じる")
   }
 
   func testAKeptValueIsReadFieldByField() throws {
@@ -181,7 +181,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
       })
 
     XCTAssertEqual(wc.regularWorkspaces.map { $0.tabs.map(\.id) }, [[1, 8], [7]])
-    let tab = try XCTUnwrap(wc.controlResolveTab(7))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(7))
     XCTAssertTrue(tab.isJobTab)
     XCTAssertEqual(tab.cwd, "/tmp", "フォルダーが分からないタブは、workspace のフォルダーで戻す")
     XCTAssertEqual(
@@ -219,7 +219,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
 
     tabTerminals.finishListing([try running(1)])
 
-    XCTAssertEqual(wc.controlResolveTab(1)?.terminalBody?.agentSlot, AgentSlot.none)
+    XCTAssertEqual(wc.session.controlResolveTab(1)?.terminalBody?.agentSlot, AgentSlot.none)
   }
 
   func testTerminalsKeptWithTheSameNumberReturnToSeparateTabs() throws {
@@ -248,8 +248,8 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     let wc = try open(
       [.terminal(cwd: "/tmp", id: 1), .terminal(cwd: "/tmp", id: 2)],
       back: [.terminal(cwd: "/tmp", id: 3)])
-    _ = try wc.controlCloseTab(tabId: 2).get()
-    _ = try wc.controlRemoveWorkspace(workspaceId: back).get()
+    _ = try wc.session.controlCloseTab(tabId: 2).get()
+    _ = try wc.session.controlRemoveWorkspace(workspaceId: back).get()
 
     tabTerminals.finishListing(try [2, 3].map { try running($0) })
 
@@ -344,7 +344,7 @@ extension WindowControllerReconnectTests {
     let text = String(repeating: "あ\n", count: ScreenMessage.keptLimit / 3)
 
     setReportedState(
-      try XCTUnwrap(wc.controlResolveTab(1)), "waiting",
+      try XCTUnwrap(wc.session.controlResolveTab(1)), "waiting",
       message: AgentMessage(text: text, source: "tool"), sessionId: "s-1")
 
     let data = try XCTUnwrap(terminal(1)?.kept)

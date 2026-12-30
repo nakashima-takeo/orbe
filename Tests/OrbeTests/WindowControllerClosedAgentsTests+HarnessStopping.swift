@@ -46,7 +46,7 @@ extension WindowControllerClosedAgentsTests {
       named: "record_resume_acp.sh", logPath: launchLog)
     let opened = try XCTUnwrap(
       wc.launchHarnessTab(workspaceIndex: 0, cwd: dirA, firstInput: "persist-for-skip"))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let convId = try XCTUnwrap(tab.harnessBody?.conversationId)
     pumpMain(
       until: {
@@ -119,7 +119,7 @@ extension WindowControllerClosedAgentsTests {
       scope: .global)
     let opened = try XCTUnwrap(
       wc.openHarnessTab(workspaceIndex: 0, cwd: dirA, conversationId: freshId, selects: true))
-    let freshTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let freshTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let freshBody = try XCTUnwrap(freshTab.harnessBody)
     XCTAssertTrue(wc.submitFreshFirstInput(.composer("停止待ち後の初回入力"), for: freshTab))
     nextTurn()

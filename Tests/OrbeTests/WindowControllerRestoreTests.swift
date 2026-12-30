@@ -158,7 +158,7 @@ final class WindowControllerRestoreTests: OrbeTestCase {
 
     XCTAssertEqual(first.id, shared, "先の方が元の ID を保つ")
     XCTAssertNotEqual(second.id, shared)
-    XCTAssertNotNil(wc.controlActivateWorkspace(workspaceId: second.id))
+    XCTAssertNotNil(wc.session.controlActivateWorkspace(workspaceId: second.id))
     XCTAssertTrue(wc.current === second, "後ろの workspace も ID で指せる")
   }
 

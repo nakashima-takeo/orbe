@@ -82,7 +82,7 @@ private final class HarnessFileDropFlowStage {
 
     let opened = try XCTUnwrap(
       controller.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
-    let tab = try XCTUnwrap(controller.controlResolveTab(opened.tabId))
+    let tab = try XCTUnwrap(controller.session.controlResolveTab(opened.tabId))
     tab.harnessBody?.cancelResumeTask()
     host = try XCTUnwrap(controller.harnessHost(of: tab))
     stream = try XCTUnwrap(host.streamModel)

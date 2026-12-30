@@ -81,7 +81,7 @@ extension HarnessTerminationAndCloseGateTests {
     try wc.requestWorkspaceCloseFromPalette("target")
     let sheet = try XCTUnwrap(wc.window.attachedSheet)
 
-    _ = try wc.controlRemoveWorkspace(workspaceId: target).get()
+    _ = try wc.session.controlRemoveWorkspace(workspaceId: target).get()
     nextTurn()
     let render = try XCTUnwrap(wc.model.workspacePalette?.render)
     XCTAssertNil(render.breadcrumb)

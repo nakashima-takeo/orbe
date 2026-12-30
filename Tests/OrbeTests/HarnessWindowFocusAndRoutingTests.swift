@@ -101,7 +101,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
 
     _ = stream2.composer.handleInterruptEscape()
     XCTAssertTrue(stream2.composer.isInterruptArmed)
-    _ = try wc.controlCloseTab(tabId: tab2.id).get()
+    _ = try wc.session.controlCloseTab(tabId: tab2.id).get()
     XCTAssertNil(host2.focusTarget, "閉鎖時に focusTarget を解放する")
     XCTAssertFalse(stream2.composer.isInterruptArmed, "閉鎖時に中断タイマーを解除する")
   }
@@ -203,7 +203,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
 
   func openUnconnectedHarnessTab(in wc: WindowController, dir: String) throws -> WorkspaceTab {
     let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     tab.harnessBody?.cancelResumeTask()
     return tab
   }

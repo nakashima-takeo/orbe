@@ -273,9 +273,9 @@ final class HarnessControlTests: OrbeTestCase {
     let id = wc.workspaces[1].id
 
     XCTAssertEqual(trusted(), [HomeFolder.url.path, repo.root, background.root])
-    _ = success(wc.controlSetWorkspaceRoot(workspaceId: id, rootPath: moved.root))
+    _ = success(wc.session.controlSetWorkspaceRoot(workspaceId: id, rootPath: moved.root))
     XCTAssertEqual(trusted(), [HomeFolder.url.path, repo.root, moved.root])
-    _ = success(wc.controlRemoveWorkspace(workspaceId: id))
+    _ = success(wc.session.controlRemoveWorkspace(workspaceId: id))
     XCTAssertEqual(trusted(), [HomeFolder.url.path, repo.root])
     wc.harnessConfigStore.close()
     XCTAssertEqual(trusted(), [HomeFolder.url.path, repo.root], "設定 DB を使えなくても続く")

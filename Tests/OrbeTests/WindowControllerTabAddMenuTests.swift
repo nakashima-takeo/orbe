@@ -64,7 +64,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
   ) throws -> WorkspaceTab {
     let opened = try XCTUnwrap(
       wc.session.openTab(workspaceIndex: workspace, cwd: "/tmp", selection: .unselected))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     tab.terminalBody?.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: id))
     return tab
   }
@@ -250,7 +250,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
     menu.move(-1)
     XCTAssertEqual(menu.rows[menu.selected], .resumeSession, "前提: 会話を再開を選択")
 
-    _ = wc.controlRestoreSessions(sessionIds: ["m-1"], openedByJob: false)
+    _ = wc.session.controlRestoreSessions(sessionIds: ["m-1"], openedByJob: false)
     wc.flushChrome()
     XCTAssertEqual(wc.presentedOverlay, .tabAddMenu, "外部復元ではメニューは閉じない")
     XCTAssertFalse(menu.isEnabled(.resumeSession), "最後の 1 件が戻ると無効になる")

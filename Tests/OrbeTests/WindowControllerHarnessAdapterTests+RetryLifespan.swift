@@ -34,8 +34,8 @@ extension WindowControllerHarnessAdapterTests {
     let source = try XCTUnwrap(
       wc.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say pending-tab", selects: true))
-    let unrelatedTab = try XCTUnwrap(wc.controlResolveTab(unrelated.tabId))
-    let sourceTab = try XCTUnwrap(wc.controlResolveTab(source.tabId))
+    let unrelatedTab = try XCTUnwrap(wc.session.controlResolveTab(unrelated.tabId))
+    let sourceTab = try XCTUnwrap(wc.session.controlResolveTab(source.tabId))
     let unrelatedBody = try XCTUnwrap(unrelatedTab.harnessBody)
     let sourceBody = try XCTUnwrap(sourceTab.harnessBody)
     waitForAdapterSetupRequired(body: unrelatedBody, kind: .codex, "無関係なタブが導入物の破損で停止")
@@ -91,7 +91,7 @@ extension WindowControllerHarnessAdapterTests {
     let opened = try XCTUnwrap(
       wc.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say stale", selects: true))
-    let sourceTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let sourceTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let sourceBody = try XCTUnwrap(sourceTab.harnessBody)
     waitForAdapterSetupRequired(body: sourceBody, kind: .codex, "導入物の破損で停止")
 

@@ -70,7 +70,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     try autoreleasepool {
       let opened = try XCTUnwrap(
         wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "!say setup"))
-      let harnessTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+      let harnessTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
       let body = try XCTUnwrap(harnessTab.harnessBody)
       pumpMain(until: { !body.isConnecting && body.connectFailure != nil }, "未導入失敗へ到達")
 
@@ -156,8 +156,8 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     let fgOpened = try XCTUnwrap(
       wc.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say auto-reconnected", selects: true))
-    let bgTab = try XCTUnwrap(wc.controlResolveTab(bgOpened.tabId))
-    let fgTab = try XCTUnwrap(wc.controlResolveTab(fgOpened.tabId))
+    let bgTab = try XCTUnwrap(wc.session.controlResolveTab(bgOpened.tabId))
+    let fgTab = try XCTUnwrap(wc.session.controlResolveTab(fgOpened.tabId))
     let bgBody = try XCTUnwrap(bgTab.harnessBody)
     let fgBody = try XCTUnwrap(fgTab.harnessBody)
     pumpMain(
@@ -276,7 +276,7 @@ extension WindowControllerHarnessAdapterTests {
     let opened = try XCTUnwrap(
       wc.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "終了ガード確認", selects: true))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
     XCTAssertFalse(body.isConnecting, "未導入の選択中 CLI は接続中を経由せず同期で失敗する")
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex))

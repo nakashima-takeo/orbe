@@ -45,7 +45,7 @@ final class WorktreePaletteLifecycleTests: OrbeTestCase {
     let wc = try controller(root: root)
     defer { wc.finalizeHarnessForTermination() }
     let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: root))
-    let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
+    let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     XCTAssertNotNil(wc.harnessPopoverStream(for: tab))
     wc.updateState.markReady(.init(version: "9.9.9", notes: nil, date: nil, size: 1))
     wc.updateState.onCheckNow = { XCTFail("作業中の更新確認") }

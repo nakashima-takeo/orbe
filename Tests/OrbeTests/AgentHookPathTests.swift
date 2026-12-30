@@ -95,11 +95,11 @@ final class AgentHookPathTests: OrbeTestCase {
         exec /bin/sleep 600
         """.utf8
       ).write(to: script)
-      let tabId = try control.target.controlSpawn(
+      let tabId = try control.target.session.controlSpawn(
         workspaceId: nil, cwd: nil, command: "/bin/sh \(ShellWord.quoted(script.path))",
         openedByJob: false
       ).get()
-      let tab = try XCTUnwrap(control.target.controlResolveTab(tabId))
+      let tab = try XCTUnwrap(control.target.session.controlResolveTab(tabId))
 
       XCTAssertTrue(
         waitUntil(ControlProcess.tabSettleTimeout) { tab.agentState == "working" },
@@ -132,11 +132,11 @@ final class AgentHookPathTests: OrbeTestCase {
       """.utf8
     ).write(to: script)
 
-    let tabId = try control.target.controlSpawn(
+    let tabId = try control.target.session.controlSpawn(
       workspaceId: nil, cwd: nil, command: "/bin/sh \(ShellWord.quoted(script.path))",
       openedByJob: false
     ).get()
-    let tab = try XCTUnwrap(control.target.controlResolveTab(tabId))
+    let tab = try XCTUnwrap(control.target.session.controlResolveTab(tabId))
     let states = recordStates(of: tab)
 
     XCTAssertTrue(
