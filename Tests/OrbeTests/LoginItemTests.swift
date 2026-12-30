@@ -23,7 +23,12 @@ final class LoginItemTests: OrbeTestCase {
   func testTheFirstReleaseLaunchRegistersOnceAndLaterLaunchesKeepItOff() {
     let backend = FakeLoginItemBackend(status: .off)
     launch(backend)
-    XCTAssertEqual(backend.registerCount, 1)
+    XCTAssertEqual(
+      backend.registerCount, 1,
+      "testAnExistingDecisionIsOnlyRecorded・testTheDevChannelNeverRegistersAtLaunch・"
+        + "testAChangeInSettingsStopsTheFirstRegistration の対の確認: "
+        + "登録は、同じ時点で済む。遅れるなら、それらのテストの確認の時点も見直す")
+    XCTAssertEqual(backend.mainThreadRequestCount, 0)
     XCTAssertTrue(isSettled)
 
     backend.status = .off
@@ -97,6 +102,12 @@ final class LoginItemTests: OrbeTestCase {
     off.waitForResults()
     XCTAssertEqual(item.status, .off)
     XCTAssertEqual(off.excludeCount, 1)
+    for (status, count) in [(LoginItem.Status.disabledInSystemSettings, 1), (.on, 2)] {
+      off.status = status
+      item.refresh()
+      off.waitForResults()
+      XCTAssertEqual(off.excludeCount, count, "\(status)")
+    }
   }
 
   func testOnlyAnAppInAnApplicationsFolderIsEligible() {

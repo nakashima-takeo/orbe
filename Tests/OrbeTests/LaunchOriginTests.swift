@@ -14,7 +14,7 @@ final class LaunchOriginTests: OrbeTestCase {
         transactionID: AETransactionID(kAnyTransactionID))
       for (keyword, value) in parameters {
         event.setParam(
-          NSAppleEventDescriptor(enumCode: OSType(value)), forKeyword: AEKeyword(keyword))
+          NSAppleEventDescriptor(typeCode: OSType(value)), forKeyword: AEKeyword(keyword))
       }
       return event
     }
@@ -65,7 +65,12 @@ final class LaunchOriginTests: OrbeTestCase {
       XCTAssertEqual(screen.hideCount, 0, "\(status)")
 
       backend.waitForResults()
-      XCTAssertEqual(screen.window.isOpen, opens, "\(status)")
+      XCTAssertEqual(
+        screen.window.isOpen, opens,
+        "\(status): testOtherLaunchesDecideTheScreenAtOnceWhateverTheStatus・"
+          + "testTheStatusLeavesAScreenTheUserOpenedAloneEvenAfterItIsClosed・"
+          + "testARestorationThatRegistersTheLoginItemKeepsTheScreenClosed の対の確認: "
+          + "状態が届くと、同じ時点で画面が出る。遅れるなら、それらのテストの確認の時点も見直す")
       XCTAssertEqual(screen.hideCount, opens ? 0 : 1, "\(status)")
     }
   }
@@ -80,17 +85,25 @@ final class LaunchOriginTests: OrbeTestCase {
     XCTAssertFalse(screen.window.isOpen)
   }
 
-  func testTheStatusOpensNoScreenForOtherLaunches() {
+  func testOtherLaunchesDecideTheScreenAtOnceWhateverTheStatus() {
     let screen = LaunchScreen()
     defer { screen.controller.finalizeHarnessForTermination() }
-    for (mode, origin) in [
-      (AppLaunchMode.interactive, LaunchOrigin.loginItem), (.screenClosed, .restoration),
-      (.backgroundOnly, .restoration),
-    ] {
-      let backend = FakeLoginItemBackend(status: .off)
-      screen.start(mode, launchedBy: origin, loginItem: backend.loginItem(.dev))
-      backend.waitForResults()
-      XCTAssertFalse(screen.window.isOpen, "\(mode) \(origin)")
+    let launches: [(launch: (mode: AppLaunchMode, origin: LaunchOrigin), opens: Bool?)] = [
+      ((.interactive, .user), true), ((.interactive, .loginItem), false),
+      ((.screenClosed, .restoration), false), ((.backgroundOnly, .restoration), nil),
+    ]
+    for (launch, opens) in launches {
+      for status in [LoginItem.Status.on, .off] {
+        let backend = FakeLoginItemBackend(status: status)
+        screen.start(launch.mode, launchedBy: launch.origin, loginItem: backend.loginItem(.dev))
+        XCTAssertEqual(screen.window.isOpen, opens == true, "\(launch) \(status)")
+
+        screen.window.isScreenOpen = false
+        backend.waitForResults()
+        XCTAssertFalse(screen.window.isOpen, "\(launch) \(status)")
+        XCTAssertEqual(screen.hideCount, opens == false ? 1 : 0, "\(launch) \(status)")
+        XCTAssertEqual(backend.excludeCount, status == .on ? 1 : 0, "\(launch) \(status)")
+      }
     }
   }
 

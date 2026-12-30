@@ -46,6 +46,24 @@ final class SettingsPaletteLoginItemTests: OrbeTestCase {
     XCTAssertEqual(row(palette).label, "ログイン時に起動  オフ")
   }
 
+  func testOpeningSettingsReadsTheStatusAgain() throws {
+    AppStatePersistence.save(
+      AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
+    let controller = WindowController(window: OrbeWindowFake(), terminals: TabTerminalsFake())
+    defer { controller.finalizeHarnessForTermination() }
+    let backend = FakeLoginItemBackend(status: .off)
+    controller.loginItem = LoginItem(backend: backend, queue: backend.queue)
+    for (status, value) in [(LoginItem.Status.off, "オフ"), (.on, "オン")] {
+      backend.status = status
+      controller.showSettingsPalette()
+      backend.waitForResults()
+      let palette = try XCTUnwrap(controller.model.settingsPalette)
+      let index = try XCTUnwrap(palette.rootRowIndex(for: .loginItem))
+      XCTAssertEqual(palette.render.rows[index].label, "ログイン時に起動  " + value)
+      controller.dismissPalette()
+    }
+  }
+
   func testMacOSIsNeverAskedOnTheMainThread() {
     let backend = FakeLoginItemBackend(status: .off)
     let palette = makePalette(backend)
@@ -82,7 +100,11 @@ final class SettingsPaletteLoginItemTests: OrbeTestCase {
     XCTAssertTrue(palette.render.onRight())
     backend.waitForResults()
     XCTAssertEqual(row(palette).label, "ログイン時に起動  オン")
-    XCTAssertEqual([backend.registerCount, backend.unregisterCount], [2, 1])
+    XCTAssertEqual(
+      [backend.registerCount, backend.unregisterCount], [2, 1],
+      "testUntilTheStatusIsReadTheRowHasNoValueAndIgnoresKeys・"
+        + "testARowDisabledInSystemSettingsOpensThem・testAStaleRowIsOnlyCorrected の対の確認: "
+        + "切り替えは、同じ時点で済む。遅れるなら、それらのテストの確認の時点も見直す")
   }
 
   func testARowDisabledInSystemSettingsOpensThem() {
