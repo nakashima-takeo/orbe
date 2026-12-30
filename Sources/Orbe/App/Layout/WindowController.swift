@@ -101,7 +101,6 @@ final class WindowController: NSObject, NSWindowDelegate {
     store = SessionStore()
     optionHold = OptionHoldMonitor(window: window)
     super.init()
-    sessionTitleTracker = makeSessionTitleTracker()
     wireComponents()
 
     window.titleVisibility = .hidden
@@ -191,6 +190,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   }
 
   private func wireComponents() {
+    sessionTitleTracker = makeSessionTitleTracker()
     wireOptionHold()
     wireHarnessWindowEvents()
     wireHarnessRuntime()
