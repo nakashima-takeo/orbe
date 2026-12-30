@@ -36,7 +36,7 @@ final class WorktreePaletteLifecycleTests: OrbeTestCase {
     wc.showUpdateChanges()
     wc.showHarnessUsagePopover(for: tab)
     XCTAssertEqual(wc.model.overlay, overlay, file: file, line: line)
-    XCTAssertNil(wc.pendingAdapterRetryTab, file: file, line: line)
+    XCTAssertNil(wc.session.pendingAdapterRetryTab, file: file, line: line)
     XCTAssertTrue(wc.updateState.toastVisible, file: file, line: line)
   }
 
@@ -44,7 +44,7 @@ final class WorktreePaletteLifecycleTests: OrbeTestCase {
     let root = TestScratch.caseDir.path
     let wc = try controller(root: root)
     defer { wc.finalizeHarnessForTermination() }
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: root))
+    let opened = try XCTUnwrap(wc.session.openHarnessTab(workspaceIndex: 0, cwd: root))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     XCTAssertNotNil(wc.harnessPopoverStream(for: tab))
     wc.updateState.markReady(.init(version: "9.9.9", notes: nil, date: nil, size: 1))

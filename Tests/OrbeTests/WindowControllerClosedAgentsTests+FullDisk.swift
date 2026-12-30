@@ -79,7 +79,7 @@ extension WindowControllerClosedAgentsTests {
     in wc: WindowController, saying text: String
   ) throws -> (WorkspaceTab, UUID) {
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: TestScratch.caseDir.path, firstInput: "!say \(text)"))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     pumpMain(until: { (try? messages(of: tab)) == [text] }, "返答が届かない")

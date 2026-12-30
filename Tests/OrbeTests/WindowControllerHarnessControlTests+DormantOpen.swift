@@ -15,7 +15,7 @@ extension WindowControllerHarnessControlTests {
 
   private func recordingResumeConnector(
     _ called: LockedBox<Bool>
-  ) -> WindowController.HarnessResumeConnector {
+  ) -> SessionController.HarnessResumeConnector {
     { saved, _, _, registry in
       called.set(true)
       return try await registry.openResumed(

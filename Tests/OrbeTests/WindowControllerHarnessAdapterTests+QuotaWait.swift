@@ -59,7 +59,7 @@ extension WindowControllerHarnessAdapterTests {
     in wc: WindowController, workspaceIndex: Int
   ) throws -> HarnessHub {
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: workspaceIndex, cwd: repo.root,
         firstInput: "!say 途中\n!prompt-error-on claude/fake-small -32003 {}",
         selects: workspaceIndex == 0))

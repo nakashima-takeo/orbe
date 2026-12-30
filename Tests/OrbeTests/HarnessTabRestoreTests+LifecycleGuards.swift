@@ -98,7 +98,7 @@ extension HarnessTabRestoreTests {
       "hub1 の停止完了")
 
     let ref2 = try XCTUnwrap(
-      wc.restoreDormantHarnessTab(cwd: dir, conversationId: convId, intoWorkspaceAt: 0))
+      wc.session.restoreDormantHarnessTab(cwd: dir, conversationId: convId, intoWorkspaceAt: 0))
     var hub2: HarnessHub?
     pumpMain(
       until: {

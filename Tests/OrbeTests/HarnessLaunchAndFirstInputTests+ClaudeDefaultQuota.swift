@@ -193,7 +193,7 @@ extension HarnessLaunchAndFirstInputTests {
     }
 
     let first = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "first"))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "first"))
     let tab1 = try XCTUnwrap(wc.controlResolveTab(first.tabId))
     pumpMain(
       until: {
@@ -203,7 +203,7 @@ extension HarnessLaunchAndFirstInputTests {
       "タブ 1 の接続完了")
 
     let second = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "second"))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "second"))
     let tab2 = try XCTUnwrap(wc.controlResolveTab(second.tabId))
     pumpMain(
       until: {

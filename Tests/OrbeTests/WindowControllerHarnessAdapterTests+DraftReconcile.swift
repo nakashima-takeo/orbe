@@ -17,7 +17,7 @@ extension WindowControllerHarnessAdapterTests {
     wc.settingsStore.applyGlobal(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()))
     XCTAssertEqual(
-      wc.reconcileHarnessTabsAfterChange(
+      wc.session.reconcileHarnessTabsAfterChange(
         .adapterCommandChanged(kind: .claude, scope: .global, workspaceId: wc.current.id)),
       [.claude], "自動再接続を始めた CLI を返す")
     XCTAssertTrue(body.isConnecting)
@@ -42,7 +42,7 @@ extension WindowControllerHarnessAdapterTests {
     }
     let launch = { (input: String, selects: Bool) throws -> HarnessTabBody in
       let opened = try XCTUnwrap(
-        wc.launchHarnessTab(
+        wc.session.launchHarnessTab(
           workspaceIndex: 0, cwd: self.repo.root, firstInput: input, selects: selects))
       let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
       self.waitForAdapterSetupRequired(body: body, kind: .codex, "前提: codex の設定エラーで失敗する")
@@ -76,7 +76,7 @@ extension WindowControllerHarnessAdapterTests {
     try wc.harnessConfigStore.setGlobalFallbackPriority(
       [HarnessFallbackCandidate(kind: .claude, model: "fake-small")])
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say fallback-retried", selects: true))
     let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
     let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
@@ -115,7 +115,7 @@ extension WindowControllerHarnessAdapterTests {
     wc.settingsStore.applyGlobal(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()))
     XCTAssertEqual(
-      wc.reconcileHarnessTabsAfterChange(
+      wc.session.reconcileHarnessTabsAfterChange(
         .adapterCommandChanged(kind: .claude, scope: .global, workspaceId: wc.current.id)),
       [], "書き換え済みの入力は送らない")
 
@@ -142,7 +142,7 @@ extension WindowControllerHarnessAdapterTests {
       wc.finalizeHarnessForTermination()
     }
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
     let before = try XCTUnwrap(body.draftEnvironment?.adapterStatuses)
@@ -152,13 +152,13 @@ extension WindowControllerHarnessAdapterTests {
     let codexGen = try AdapterSupport.currentGenerationDir(for: .codex, in: adaptersDir)
     try Data("{corrupt".utf8).write(to: codexGen.appendingPathComponent("manifest.json"))
     XCTAssertNotEqual(
-      wc.inspectHarnessWorkspace(wc.current).environment.adapterStatuses,
+      wc.session.inspectHarnessWorkspace(wc.current).environment.adapterStatuses,
       before, "前提: 診断を取り直せば管理導入先の破損が見える")
 
     wc.settingsStore.applyGlobal(
       SettingChange(SettingKeys.harnessFallbackThreshold, .percent90))
     XCTAssertEqual(
-      wc.reconcileHarnessTabsAfterChange(
+      wc.session.reconcileHarnessTabsAfterChange(
         .fallbackSettingsChanged(.harnessFallbackThreshold)), [])
     XCTAssertEqual(body.draftEnvironment?.adapterStatuses, before, "アダプタ診断は取り直さない")
     XCTAssertFalse(body.isConnecting)
@@ -170,7 +170,7 @@ extension WindowControllerHarnessAdapterTests {
     selects: Bool = true
   ) throws -> (HarnessTabBody, HarnessStreamModel) {
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: firstInput, selects: selects))
     let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
     let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)

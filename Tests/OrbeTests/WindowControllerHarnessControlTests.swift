@@ -25,7 +25,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
   func restore(
     _ active: Int,
     _ workspaces: [WorkspaceState],
-    resumeConnector: WindowController.HarnessResumeConnector? = nil
+    resumeConnector: SessionController.HarnessResumeConnector? = nil
   ) throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: active, workspaces: workspaces)

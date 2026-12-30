@@ -76,7 +76,7 @@ extension WindowControllerHarnessAdapterTests {
     }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say update", selects: true))
     let sourceTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let sourceBody = try XCTUnwrap(sourceTab.harnessBody)
@@ -101,13 +101,13 @@ extension WindowControllerHarnessAdapterTests {
 
     dlGate.release()
     pumpMain(until: { !wc.harnessAdapterCoordinator.hasActiveOperations }, "背面失敗終了")
-    XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab, ".updateChanges 中の操作終了で遷移元タブを保持")
+    XCTAssertTrue(wc.session.pendingAdapterRetryTab === sourceTab, ".updateChanges 中の操作終了で遷移元タブを保持")
 
     wc.dismissUpdateChanges()
     XCTAssertEqual(wc.presentedOverlay, .settingsPalette)
     XCTAssertTrue(wc.model.settingsPalette === palette)
     XCTAssertTrue(ctrl.detailRows.contains(.errorBanner), "ライブ更新が維持されエラーバナーが反映済み")
-    XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab)
+    XCTAssertTrue(wc.session.pendingAdapterRetryTab === sourceTab)
   }
 
   func testSettingsPalettePinsOpeningWorkspaceOnWorkspaceApplyAndIgnoresDeleted() throws {
@@ -128,7 +128,7 @@ extension WindowControllerHarnessAdapterTests {
     let wsB = wc.workspaces[1]
     wc.session.switchWorkspace(to: 1)
     let openedB = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 1, cwd: dirB.path, firstInput: "!say ws-b", selects: true))
     let bodyB = try XCTUnwrap(wc.controlResolveTab(openedB.tabId)?.harnessBody)
     pumpMain(

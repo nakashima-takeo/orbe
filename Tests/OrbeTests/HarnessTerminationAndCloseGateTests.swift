@@ -26,7 +26,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
   func restoreWorkspaces(
     _ workspaces: [WorkspaceState],
     active: Int = 0,
-    harnessResumeConnector: WindowController.HarnessResumeConnector? = nil,
+    harnessResumeConnector: SessionController.HarnessResumeConnector? = nil,
     terminals: any TabTerminals = TabTerminalsFake()
   ) throws -> WindowController {
     let file = WorkspacesFile(

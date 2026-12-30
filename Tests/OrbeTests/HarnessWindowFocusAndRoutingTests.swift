@@ -202,7 +202,8 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
   }
 
   func openUnconnectedHarnessTab(in wc: WindowController, dir: String) throws -> WorkspaceTab {
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
+    let opened = try XCTUnwrap(
+      wc.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     tab.harnessBody?.cancelResumeTask()
     return tab

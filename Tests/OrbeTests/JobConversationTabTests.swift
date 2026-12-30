@@ -108,7 +108,7 @@ final class JobConversationTabTests: OrbeTestCase {
 
     pumpMain(
       until: { runner.runs[id]?.steps["wait"]?.status == .running }, timeout: 20, "前のステップが終わらない")
-    wc.retryHarnessConnect(for: tab)
+    wc.session.retryHarnessConnect(for: tab)
 
     XCTAssertTrue(body.isAwaitingJob, "\(body.binding)")
     XCTAssertFalse(body.isConnecting)
@@ -306,7 +306,7 @@ final class JobConversationTabTests: OrbeTestCase {
     _ = wc.session.openTab(workspaceIndex: wc.activeWorkspace, cwd: TestScratch.caseDir.path)
     for conversation in [UUID(), conversation] {
       XCTAssertNotNil(
-        wc.restoreDormantHarnessTab(
+        wc.session.restoreDormantHarnessTab(
           cwd: TestScratch.caseDir.path, conversationId: conversation,
           intoWorkspaceAt: wc.activeWorkspace))
     }

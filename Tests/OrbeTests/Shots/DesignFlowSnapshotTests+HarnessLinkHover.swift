@@ -71,7 +71,7 @@ private final class HarnessLinkHoverFlowStage {
     window.isKey = true
 
     let opened = try XCTUnwrap(
-      controller.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
+      controller.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
     let harnessTab = try XCTUnwrap(controller.controlResolveTab(opened.tabId))
     harnessTab.harnessBody?.cancelResumeTask()
     host = try XCTUnwrap(controller.harnessHost(of: harnessTab))

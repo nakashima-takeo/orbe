@@ -45,7 +45,7 @@ extension WindowControllerHarnessAdapterTests {
       conversationId: body.conversationId, cwd: repo.root,
       binding: .dormant)
     defer { restored.detachForClose() }
-    wc.loadAndBindConversation(body: restored, tab: nil, workspace: nil)
+    wc.session.loadAndBindConversation(body: restored, tab: nil, workspace: nil)
     XCTAssertEqual(restored.stash.items.map(\.text), ["残る文"])
   }
 
@@ -86,7 +86,7 @@ extension WindowControllerHarnessAdapterTests {
     body.stash.update(seq: middle.seq, text: "!say edited")
     wc.settingsStore.applyGlobal(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()))
-    wc.retryHarnessConnect(for: try XCTUnwrap(wc.activeTab))
+    stream.retryFreshInput()
     pumpMain(
       until: {
         guard case .live(let hub) = body.binding else { return false }
@@ -142,7 +142,7 @@ extension WindowControllerHarnessAdapterTests {
       wc.settingsStore.applyGlobal(
         SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()))
       XCTAssertEqual(
-        wc.reconcileHarnessTabsAfterChange(
+        wc.session.reconcileHarnessTabsAfterChange(
           .adapterCommandChanged(kind: .claude, scope: .global, workspaceId: wc.current.id)),
         sends ? [.claude] : [], name)
       XCTAssertEqual(body.isConnecting, sends, name)
@@ -156,7 +156,7 @@ extension WindowControllerHarnessAdapterTests {
 
   private func launchDraft(in wc: WindowController) throws -> (HarnessTabBody, HarnessStreamModel) {
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
     let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
     return (body, try XCTUnwrap(wc.harnessHost(of: body)?.streamModel))
   }

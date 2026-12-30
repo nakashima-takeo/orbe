@@ -22,7 +22,7 @@ extension HarnessLaunchAndFirstInputTests {
 
     let existingTab = try XCTUnwrap(wc.current.tabs.first)
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say bg-unselected", selects: false))
     let bgTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let bgBody = try XCTUnwrap(bgTab.harnessBody)
@@ -76,13 +76,13 @@ extension HarnessLaunchAndFirstInputTests {
     let missingBody = try XCTUnwrap(missingTab.harnessBody)
 
     XCTAssertFalse(savedTab.activated)
-    wc.retryHarnessConnect(for: savedTab)
+    wc.session.retryHarnessConnect(for: savedTab)
     nextTurn()
     XCTAssertFalse(savedTab.activated, "未起床 .dormant は retryHarnessConnect で起床しない")
     XCTAssertFalse(savedBody.isConnecting)
     guard case .dormant = savedBody.binding else { return XCTFail(".dormant を維持するべき") }
     savedBody.binding = .fresh()
-    wc.retryHarnessConnect(for: savedTab)
+    wc.session.retryHarnessConnect(for: savedTab)
     nextTurn()
     XCTAssertFalse(savedTab.activated, "未起床タブは .fresh でも retryHarnessConnect で起床しない")
     XCTAssertFalse(savedBody.isConnecting, "tab.activated ガード単独で接続開始を抑止する")
@@ -281,7 +281,7 @@ extension HarnessLaunchAndFirstInputTests {
     wc.settingsStore.applyGlobal(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()))
     XCTAssertFalse(body.isConnecting, "前提: 手動 retryHarnessConnect 前に自動再接続が走っていない")
-    wc.retryHarnessConnect(for: tab)
+    wc.session.retryHarnessConnect(for: tab)
     pumpMain(
       until: {
         if case .live = body.binding { return true }
@@ -298,7 +298,7 @@ extension HarnessLaunchAndFirstInputTests {
       },
       ".fatal により .failed へ遷移")
 
-    wc.retryHarnessConnect(for: tab)
+    wc.session.retryHarnessConnect(for: tab)
     pumpMain(
       until: {
         if case .live = body.binding { return true }

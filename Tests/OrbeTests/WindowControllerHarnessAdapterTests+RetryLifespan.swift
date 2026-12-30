@@ -29,10 +29,10 @@ extension WindowControllerHarnessAdapterTests {
 
     let termTab = wc.current.tabs[0]
     let unrelated = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say unrelated", selects: false))
     let source = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say pending-tab", selects: true))
     let unrelatedTab = try XCTUnwrap(wc.controlResolveTab(unrelated.tabId))
     let sourceTab = try XCTUnwrap(wc.controlResolveTab(source.tabId))
@@ -44,7 +44,7 @@ extension WindowControllerHarnessAdapterTests {
     startCodexInstallFromSettings(wc, sourceTab: sourceTab, downloadGate: dlGate)
 
     wc.dismissPalette()
-    XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab, "進行中操作ありの閉鎖では遷移元タブを保持")
+    XCTAssertTrue(wc.session.pendingAdapterRetryTab === sourceTab, "進行中操作ありの閉鎖では遷移元タブを保持")
     wc.session.select(.tab(termTab))
     XCTAssertTrue(wc.activeTab === termTab, "前提: pendingAdapterRetryTab !== activeTab")
 
@@ -56,7 +56,7 @@ extension WindowControllerHarnessAdapterTests {
       }, "修復の完了で背景の遷移元タブのみ自動再接続し初回入力を送信")
     guard case .live(let hub) = sourceBody.binding else { return XCTFail(".live でない") }
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("pending-tab"))
-    XCTAssertNil(wc.pendingAdapterRetryTab, "自動再接続後に pendingAdapterRetryTab を消費クリア")
+    XCTAssertNil(wc.session.pendingAdapterRetryTab, "自動再接続後に pendingAdapterRetryTab を消費クリア")
     XCTAssertFalse(unrelatedBody.isConnecting, "無関係な他タブは自動再接続しない")
     XCTAssertNil(unrelatedBody.connectFailure, "無関係な他タブも失敗の原因が解消すればドラフトへ戻る")
     XCTAssertEqual(
@@ -89,7 +89,7 @@ extension WindowControllerHarnessAdapterTests {
 
     let termTab = wc.current.tabs[0]
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say stale", selects: true))
     let sourceTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let sourceBody = try XCTUnwrap(sourceTab.harnessBody)
@@ -103,16 +103,16 @@ extension WindowControllerHarnessAdapterTests {
       until: { dlGate.hasEntered && wc.harnessAdapterCoordinator.hasActiveOperations }, "導入進行中")
 
     wc.dismissPalette()
-    XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab)
+    XCTAssertTrue(wc.session.pendingAdapterRetryTab === sourceTab)
     wc.session.select(.tab(termTab))
 
     wc.showSettingsPalette()
-    XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab, "進行中操作ありなら ⌘, でも保持")
+    XCTAssertTrue(wc.session.pendingAdapterRetryTab === sourceTab, "進行中操作ありなら ⌘, でも保持")
     wc.dismissPalette()
 
     dlGate.release()
     pumpMain(until: { !wc.harnessAdapterCoordinator.hasActiveOperations }, "閉鎖中操作が 0 件へ戻る")
-    XCTAssertNil(wc.pendingAdapterRetryTab, "閉鎖中の操作終了で onOperationsBecameIdle がクリア")
+    XCTAssertNil(wc.session.pendingAdapterRetryTab, "閉鎖中の操作終了で onOperationsBecameIdle がクリア")
 
     wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandCodex, fakeACPCommand(cliStyle: "codex")),

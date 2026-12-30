@@ -89,7 +89,7 @@ private final class HarnessTextZoomStage {
     window.isKey = true
     tabs = try [false, true].map { isSecond in
       let opened = try XCTUnwrap(
-        controller.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: !isSecond))
+        controller.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: !isSecond))
       let tab = try XCTUnwrap(controller.controlResolveTab(opened.tabId))
       tab.harnessBody?.cancelResumeTask()
       return tab

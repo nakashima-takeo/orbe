@@ -45,7 +45,7 @@ extension JobConversationTabTests {
     let conversation = try XCTUnwrap(runner.conversationsToOpen(of: id).first).id
     _ = wc.session.openTab(workspaceIndex: wc.activeWorkspace, cwd: folder)
     let tab = try XCTUnwrap(
-      wc.restoreDormantHarnessTab(
+      wc.session.restoreDormantHarnessTab(
         cwd: folder, conversationId: conversation, intoWorkspaceAt: wc.activeWorkspace)
     ).tab
 
@@ -91,7 +91,7 @@ extension JobConversationTabTests {
     try FileManager.default.createDirectory(
       atPath: worktree.path, withIntermediateDirectories: true)
     try Support.trust(worktree.path, in: wc.harnessConfigStore)
-    wc.retryHarnessConnect(for: reopened)
+    wc.session.retryHarnessConnect(for: reopened)
 
     XCTAssertEqual(try tabHub(of: body).cwd, worktree.path)
     XCTAssertNil(stream.displayedBanner)

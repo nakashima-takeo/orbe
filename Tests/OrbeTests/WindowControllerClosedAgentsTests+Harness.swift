@@ -48,7 +48,7 @@ extension WindowControllerClosedAgentsTests {
     }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "!say closed-msg"))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "!say closed-msg"))
     let originalTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let original = try XCTUnwrap(originalTab.harnessBody)
     let convId = original.conversationId
@@ -121,7 +121,7 @@ extension WindowControllerClosedAgentsTests {
     defer { FileManager.default.createFile(atPath: allowExit, contents: Data()) }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "persist-turn"))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "persist-turn"))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let convId = try XCTUnwrap(tab.harnessBody?.conversationId)
     pumpMain(
@@ -200,7 +200,8 @@ extension WindowControllerClosedAgentsTests {
     }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: dirA.path, firstInput: "!say created-in-old"))
+      wc.session.launchHarnessTab(
+        workspaceIndex: 0, cwd: dirA.path, firstInput: "!say created-in-old"))
     let originalTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let convId = try XCTUnwrap(originalTab.harnessBody?.conversationId)
     pumpMain(

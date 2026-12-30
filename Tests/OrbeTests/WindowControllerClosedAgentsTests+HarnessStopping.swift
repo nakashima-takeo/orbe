@@ -45,7 +45,7 @@ extension WindowControllerClosedAgentsTests {
     let recordingAdapter = try makeLaunchRecordingACPWrapper(
       named: "record_resume_acp.sh", logPath: launchLog)
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: dirA, firstInput: "persist-for-skip"))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: dirA, firstInput: "persist-for-skip"))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let convId = try XCTUnwrap(tab.harnessBody?.conversationId)
     pumpMain(
@@ -118,10 +118,11 @@ extension WindowControllerClosedAgentsTests {
         "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"),
       scope: .global)
     let opened = try XCTUnwrap(
-      wc.openHarnessTab(workspaceIndex: 0, cwd: dirA, conversationId: freshId, selects: true))
+      wc.session.openHarnessTab(
+        workspaceIndex: 0, cwd: dirA, conversationId: freshId, selects: true))
     let freshTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let freshBody = try XCTUnwrap(freshTab.harnessBody)
-    XCTAssertTrue(wc.submitFreshFirstInput(.composer("停止待ち後の初回入力"), for: freshTab))
+    XCTAssertTrue(wc.session.submitFreshFirstInput(.composer("停止待ち後の初回入力"), for: freshTab))
     nextTurn()
     XCTAssertTrue(freshBody.isConnecting, "前提: 停止待ち中")
 

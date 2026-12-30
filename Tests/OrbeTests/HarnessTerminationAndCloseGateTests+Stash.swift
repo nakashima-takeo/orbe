@@ -8,7 +8,7 @@ import XCTest
 extension HarnessTerminationAndCloseGateTests {
   private func openDraft(in wc: WindowController) throws -> WorkspaceTab {
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
     return try XCTUnwrap(wc.controlResolveTab(opened.tabId))
   }
 

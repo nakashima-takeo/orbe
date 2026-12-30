@@ -180,7 +180,7 @@ extension SettingsPaletteHarnessFallbackTests {
     in wc: WindowController, cwd: String, input: String
   ) throws -> WorkspaceTab {
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: cwd, firstInput: input))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: cwd, firstInput: input))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     pumpMain(
       until: {

@@ -51,7 +51,7 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
     in wc: WindowController, cwd: String? = nil, firstInput: String? = nil
   ) throws -> Opened {
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: cwd ?? library.root, firstInput: firstInput))
     return try resolve(XCTUnwrap(wc.controlResolveTab(opened.tabId)), in: wc)
   }
@@ -243,7 +243,7 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: library.root))
     XCTAssertTrue(try wc.harnessConfigStore.revokeRepositoryTrust(scope: target.scope))
 
-    wc.loadAndBindConversation(body: opened.body, tab: tab, workspace: wc.current)
+    wc.session.loadAndBindConversation(body: opened.body, tab: tab, workspace: wc.current)
 
     XCTAssertFalse(opened.body.isConnecting, "前の接続を残さない")
     XCTAssertEqual(
