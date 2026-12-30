@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var globalCmdTap: CmdDoubleTapMonitor?
   private var launchOrigin: LaunchOrigin?
   private var isScreenUndecided = false
+  private var hasBeenHidden = false
   private(set) var terminationState: TerminationState = .idle
   private var isUpdateQuitScheduled = false
   private var onUpdateQuitDecision: ((Bool) -> Void)?
@@ -45,6 +46,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   var shutdownLimit: TimeInterval = 10
 
   var hideApp: () -> Void = { NSApp.hide(nil) }
+
+  var isAppHidden: () -> Bool = { NSApp.isHidden }
+
+  var isGlobalCmdTapPermitted: () -> Bool = { CmdDoubleTapMonitor.globalMonitoringPermitted }
 
   var terminateApp: () -> Void = { NSApp.terminate(nil) }
 
@@ -93,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func startScreen() {
+    if isAppHidden() { hasBeenHidden = true }
     switch launchMode {
     case .interactive: isScreenUndecided = true
     case .screenClosed: hideApp()
@@ -136,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidBecomeActive(_ notification: Notification) {
     guard launchMode.presentsUI else { return }
+    if isShownWithoutScreen { windowController.window.bringToFront() }
     syncGlobalCmdTapMonitor()
     remindOfJobs(isFrontmost: true)
     windowController?.model.settingsPalette?.loginItem?.refresh()
@@ -157,18 +164,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     return true
   }
 
+  // 前面を渡せるアプリが無いと、macOS は隠したアプリを直後に元へ戻す。
+  private var isShownWithoutScreen: Bool {
+    hasBeenHidden && !isAppHidden() && windowController?.window.hasBeenOpened == false
+  }
+
+  func applicationDidHide(_ notification: Notification) { hasBeenHidden = true }
+
   func applicationDidUnhide(_ notification: Notification) {
     guard launchMode.presentsUI, let windowController else { return }
-    if !windowController.window.isVisible { windowController.window.bringToFront() }
+    let window = windowController.window
+    if window.hasBeenOpened, !window.isVisible { window.bringToFront() }
     windowController.showPendingReopenedNotice()
   }
 
   func applicationDidResignActive(_ notification: Notification) {
     windowController?.keepAppModalAbovePinnedWindow()
+    if isShownWithoutScreen { hideApp() }
   }
 
   private func syncGlobalCmdTapMonitor() {
-    let granted = CmdDoubleTapMonitor.globalMonitoringPermitted
+    let granted = isGlobalCmdTapPermitted()
     if granted, globalCmdTap == nil {
       globalCmdTap = CmdDoubleTapMonitor(scope: .global) { [weak self] in
         self?.menuBarController?.showDropdown()
