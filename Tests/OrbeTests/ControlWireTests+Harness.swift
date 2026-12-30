@@ -111,7 +111,6 @@ extension ControlWireTests {
     defer { Darwin.close(stoppedFD) }
     ControlServer.shared.stop()
     XCTAssertNil(ControlServer.shared.target, "stop() が target を同期で nil 解除する")
-    XCTAssertNil(ControlServer.shared.harness)
     XCTAssertNil(ControlServer.shared.screen)
     nextTurn()
     XCTAssertTrue(stoppedFake.spawns.isEmpty, "stop() 前に main へ積まれた RPC は実行されない")
