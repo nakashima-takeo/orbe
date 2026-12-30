@@ -118,7 +118,7 @@ extension WindowController {
 
   private func makeHarnessSettingsContext(for openingWorkspace: Workspace) -> HarnessSettingsContext
   {
-    let activeCwd = activeTab.map { resolveControlLocation(for: $0).cwd }
+    let activeCwd = activeTab.map { session.effectiveLocation(of: $0).cwd }
     let folder = HarnessRepositoryTarget.effectivePath(
       tabCwd: activeCwd, workspaceRootPath: openingWorkspace.rootPath)
     return MainActor.assumeIsolated {

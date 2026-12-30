@@ -19,6 +19,11 @@ extension SessionController {
     select(selection, inWorkspaceAt: activeWorkspace)
   }
 
+  func select(_ tab: WorkspaceTab) {
+    guard let index = store.workspaceIndex(of: tab) else { return }
+    select(.tab(tab), inWorkspaceAt: index)
+  }
+
   func select(
     _ selection: ScreenState.Selection, inWorkspaceAt index: Int, inEditor: Bool = false
   ) {

@@ -36,12 +36,10 @@ extension WindowController {
   }
 
   func focusAttentionRow(_ row: AttentionRow) {
-    guard !model.overlayMustStayOpen, case .success = controlFocusTab(tabId: row.tabId)
-    else { return }
+    guard !model.overlayMustStayOpen, let tab = store.listedTab(id: row.tabId) else { return }
+    session.select(tab)
     if model.overlay != .none { dismissPalette() }
-    guard let requestedSessionId = row.inquirySessionId,
-      let body = controlResolveTab(row.tabId)?.harnessBody
-    else { return }
+    guard let requestedSessionId = row.inquirySessionId, let body = tab.harnessBody else { return }
     MainActor.assumeIsolated {
       body.requestFocusInquiry(preferredSessionId: requestedSessionId)
     }

@@ -57,12 +57,7 @@ extension WindowController: ControlTarget {
     controlResolveTab(id).flatMap(surfaceView(of:))
   }
 
-  func controlResolveTab(_ id: Int) -> WorkspaceTab? {
-    for ws in workspaces {
-      for tab in ws.tabs where tab.id == id { return tab }
-    }
-    return nil
-  }
+  func controlResolveTab(_ id: Int) -> WorkspaceTab? { store.listedTab(id: id) }
 
   func controlPromptAgent(tab: WorkspaceTab, terminal body: TerminalTabBody, text: String)
     -> ControlError?
@@ -124,10 +119,10 @@ extension WindowController: ControlTarget {
   }
 
   func controlFocusTab(tabId: Int) -> Result<Any, ControlError> {
-    guard let tab = controlResolveTab(tabId), let index = store.workspaceIndex(of: tab) else {
+    guard let tab = controlResolveTab(tabId) else {
       return .failure(ControlError(code: -32004, message: "tab not found"))
     }
-    session.select(.tab(tab), inWorkspaceAt: index)
+    session.select(tab)
     return .success(["ok": true])
   }
 
@@ -146,7 +141,7 @@ extension WindowController: ControlTarget {
     guard let tab = controlResolveTab(tabId), let wsIndex = store.workspaceIndex(of: tab) else {
       return .failure(ControlError(code: -32004, message: "tab not found"))
     }
-    let location = resolveControlLocation(for: tab)
+    let location = session.effectiveLocation(of: tab)
     let url = Self.controlURL(path, cwd: location.cwd)
     do {
       try openInControlEditor(for: tab, in: workspaces[wsIndex], location: location, file: url)
@@ -168,7 +163,7 @@ extension WindowController: ControlTarget {
     guard let tab = controlResolveTab(tabId), let wsIndex = store.workspaceIndex(of: tab) else {
       return .failure(ControlError(code: -32004, message: "tab not found"))
     }
-    let location = resolveControlLocation(for: tab)
+    let location = session.effectiveLocation(of: tab)
     let url = Self.controlURL(path, cwd: location.cwd).standardizedFileURL
     let directory = GitWorktreeRoot.normalizedPath(
       evenIfMissing: url.deletingLastPathComponent().path)

@@ -2,31 +2,9 @@ import AppKit
 import OrbeEditorCore
 
 extension WindowController {
-  struct ControlTabLocation {
-    let cwd: String
-    let groupKey: String
-    let needsGroupConvergence: Bool
-  }
-
-  func resolveControlLocation(for tab: WorkspaceTab) -> ControlTabLocation {
-    guard !isTerminatingHarness, let body = tab.harnessBody, case .dormant = body.binding else {
-      return ControlTabLocation(
-        cwd: tab.cwd, groupKey: tab.group.key, needsGroupConvergence: false)
-    }
-    let savedCwd: String? = MainActor.assumeIsolated {
-      try? harnessConversationStore.loadConversation(id: body.conversationId.uuidString).cwd
-    }
-    guard let savedCwd, savedCwd != tab.cwd else {
-      return ControlTabLocation(
-        cwd: tab.cwd, groupKey: tab.group.key, needsGroupConvergence: false)
-    }
-    let effectiveKey = GitWorktreeRoot.root(of: savedCwd)
-    return ControlTabLocation(
-      cwd: savedCwd, groupKey: effectiveKey, needsGroupConvergence: effectiveKey != tab.group.key)
-  }
-
   func openInControlEditor(
-    for tab: WorkspaceTab, in workspace: Workspace, location: ControlTabLocation, file url: URL
+    for tab: WorkspaceTab, in workspace: Workspace, location: SessionController.EffectiveLocation,
+    file url: URL
   ) throws {
     try openInControlEditor(
       for: tab, in: workspace, convergingGroup: location.needsGroupConvergence,
@@ -38,7 +16,7 @@ extension WindowController {
   }
 
   func openInControlEditor(
-    for tab: WorkspaceTab, in workspace: Workspace, location: ControlTabLocation,
+    for tab: WorkspaceTab, in workspace: Workspace, location: SessionController.EffectiveLocation,
     diff key: EditorDiff.Key
   ) throws {
     try openInControlEditor(
