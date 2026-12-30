@@ -55,9 +55,9 @@ extension WindowControllerClosedAgentsTests {
       },
       "初回ターン完了・DB 保存")
 
-    wc.closeTab(tab, origin: .gesture)
+    wc.closeTab(tab)
     pumpMain(until: { FileManager.default.fileExists(atPath: termFlag) }, ".stopping 窓へ移行")
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, "'\(recordingAdapter)'"),
       scope: .global)
 
@@ -65,7 +65,7 @@ extension WindowControllerClosedAgentsTests {
     let closedBody = try XCTUnwrap(closedTab.harnessBody)
     nextTurn()
     XCTAssertTrue(closedBody.isConnecting)
-    wc.closeTab(closedTab, origin: .controlAPI)
+    wc.session.closeTab(closedTab, origin: .controlAPI)
 
     let detachedTab = try restoreFromClosedAgents(wc: wc, conversationId: convId)
     let detachedBody = try XCTUnwrap(detachedTab.harnessBody)
@@ -112,7 +112,7 @@ extension WindowControllerClosedAgentsTests {
     _ = wc.harnessHubRegistry.beginShutdown(conversationId: hub.conversationId)
     pumpMain(until: { FileManager.default.fileExists(atPath: termFlag) }, "新規接続用の .stopping 窓")
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(
         SettingKeys.harnessAdapterCommandClaude,
         "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"),

@@ -83,11 +83,11 @@ extension HarnessPalettesTests {
     tab: WorkspaceTab,
     stream: HarnessStreamModel
   ) throws {
-    wc.select(.tab(wc.current.tabs[0]))
+    wc.session.select(.tab(wc.current.tabs[0]))
     XCTAssertEqual(wc.model.overlay, .none, "別タブ切替で model ポップオーバーが自動閉鎖される")
     XCTAssertNil(wc.model.harnessModelPalette)
 
-    wc.select(.tab(tab))
+    wc.session.select(.tab(tab))
     wc.showHarnessSessionsPalette(for: tab)
     XCTAssertEqual(wc.model.overlay, .harnessSessionsPalette)
     wc.toggleEditorFace()
@@ -97,9 +97,9 @@ extension HarnessPalettesTests {
 
     wc.showHarnessModelPalette(for: tab)
     XCTAssertEqual(wc.model.overlay, .harnessModelPalette)
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     XCTAssertEqual(wc.model.overlay, .none, "別 workspace 切替で自動閉鎖される")
-    wc.switchWorkspace(to: 0)
+    wc.session.switchWorkspace(to: 0)
 
     let composer = try XCTUnwrap(stream.focusCoordinator.composerTextView)
     wc.focusSelection()

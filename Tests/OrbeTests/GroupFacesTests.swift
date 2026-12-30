@@ -153,6 +153,7 @@ final class GroupFacesTests: OrbeTestCase {
     XCTAssertTrue(dest.editor.documents[0] === edited, "元だけが未保存なら元の文書が入る")
     XCTAssertTrue(dest.editor.activeDocument === edited, "行き先の焦点の位置を保ち、入れ替わった文書が焦点")
     XCTAssertTrue(from.editor.documents.isEmpty)
+    XCTAssertNil(from.group.editorState.documents, "元の連は一覧を残さない")
     XCTAssertEqual(changes, 1, "変化は 1 本の通知")
     XCTAssertTrue(dest.view.editor.document === edited, "行き先の面は自分の焦点の文書を見せる")
     XCTAssertNil(from.view.editor.document, "元の面は文書を手放す")

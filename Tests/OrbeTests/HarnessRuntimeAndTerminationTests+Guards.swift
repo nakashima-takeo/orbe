@@ -26,9 +26,9 @@ extension HarnessRuntimeAndTerminationTests {
     defer { wc.finalizeHarnessForTermination() }
 
     wc.beginTerminationGuard()
-    XCTAssertNil(wc.openTab(workspaceIndex: 0, cwd: repo.root))
+    XCTAssertNil(wc.session.openTab(workspaceIndex: 0, cwd: repo.root))
     XCTAssertNil(
-      wc.openResumedTab(
+      wc.session.openResumedTab(
         AgentSession(command: "claude", sessionId: "sess-1"), workspaceIndex: 0, cwd: repo.root,
         openedByJob: false))
 
@@ -61,6 +61,8 @@ extension HarnessRuntimeAndTerminationTests {
     ControlServer.shared.start(target: wc)
     ControlServer.shared.queue.sync {}
     defer { ControlServer.shared.stop() }
+    let path = ControlServer.shared.socketPath
+    XCTAssertFalse(path.isEmpty)
     XCTAssertTrue(ControlServer.shared.target === wc)
 
     let delegate = AppDelegate.failingOnConfirmation()
@@ -72,8 +74,8 @@ extension HarnessRuntimeAndTerminationTests {
     XCTAssertTrue(pruneTask.isCancelled, "起動時旧世代回収タスクを同期キャンセルする")
     XCTAssertTrue(wc.isTerminatingHarness)
     XCTAssertNil(ControlServer.shared.target, "ControlServer を同期停止する")
-    ControlServer.shared.queue.sync {}
-    XCTAssertFalse(FileManager.default.fileExists(atPath: ControlServer.shared.socketPath))
+    XCTAssertTrue(ControlServer.shared.socketPath.isEmpty)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: path))
 
     Support.awaitMainVoid { await pruneTask.value }
     XCTAssertTrue(
@@ -175,7 +177,7 @@ extension HarnessRuntimeAndTerminationTests {
     XCTAssertTrue(wc.workspaces[0].tabs.isEmpty, "ClosedAgents の .terminal 復元を遮断")
 
     XCTAssertNil(
-      wc.restoreDormantTab(
+      wc.session.restoreDormantTab(
         TabState(cwd: repo.root, agent: nil, explicitTitle: nil), intoWorkspaceAt: 0),
       "終了ガード中は restoreDormantTab が nil を返す")
     XCTAssertTrue(wc.workspaces[0].tabs.isEmpty)
@@ -191,7 +193,7 @@ extension HarnessRuntimeAndTerminationTests {
   }
 
   func assertRemovalBlockerPreservesWorkspaceConfig(in wc: WindowController) throws {
-    wc.ensureHome()
+    wc.session.ensureHome()
     let homeIdx = try XCTUnwrap(wc.store.homeIndex)
     let homeId = wc.workspaces[homeIdx].id
     let mainIdx = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "main" })
@@ -199,16 +201,16 @@ extension HarnessRuntimeAndTerminationTests {
     try wc.harnessConfigStore.setInstruction("home-rule", scope: .workspace(homeId))
     try wc.harnessConfigStore.setInstruction("main-rule", scope: .workspace(mainId))
 
-    wc.closeWorkspace(99, origin: .controlAPI)
-    wc.closeWorkspace(homeIdx, origin: .controlAPI)
+    wc.session.closeWorkspace(99, origin: .controlAPI)
+    wc.session.closeWorkspace(homeIdx, origin: .controlAPI)
     XCTAssertEqual(wc.store.removalBlocker(homeIdx), .home)
     XCTAssertEqual(wc.harnessConfigStore.instruction(scope: .workspace(homeId)), "home-rule")
 
     let keepIdx = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "keep" })
-    wc.closeWorkspace(keepIdx, origin: .controlAPI)
+    wc.session.closeWorkspace(keepIdx, origin: .controlAPI)
     let lastRegularIdx = try XCTUnwrap(wc.workspaces.firstIndex { $0.id == mainId })
     XCTAssertEqual(wc.store.removalBlocker(lastRegularIdx), .lastRegularWorkspace)
-    wc.closeWorkspace(lastRegularIdx, origin: .controlAPI)
+    wc.session.closeWorkspace(lastRegularIdx, origin: .controlAPI)
     XCTAssertEqual(wc.harnessConfigStore.instruction(scope: .workspace(mainId)), "main-rule")
   }
 }

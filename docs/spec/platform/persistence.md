@@ -1,7 +1,7 @@
 ---
 title: workspace 永続
 description: state ディレクトリの専有（同時に使う GUI プロセスを 1 つに保つ）、構成（workspace・タブ・cwd・エージェントセッション・連ごとのエディター）の JSON 保存と起動時復元・動いている端末との照合・最後に使ったタブの番号の記録・エージェント resume・デバウンス保存、state の SQLite DB の共通規律（確定のトランザクション・版と移行・排他・運転中の破損）、ハーネス会話・ハーネス設定・ジョブの DB、壊れた原本の退避
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # workspace 永続
@@ -10,16 +10,19 @@ updated: 2026-12-30
 
 保存先は `~/Library/Application Support/<bundle-id>/` 直下。`<bundle-id>` はビルドチャネルごとに異なるため（[channel](channel.md)）、dev（Orbe Dev）と release は state を共有しない。環境変数 `ORBE_STATE_DIR`（非空）を設定するとその dir 直下へ移る——検証用の隔離インスタンス用途で、tab-ids.json・settings.json・ハーネス会話 DB のフォルダ `harness/conversations/`・ハーネス設定 DB のフォルダ `harness/config/`・ハーネス管理導入 ACP アダプタの非 DB フォルダ `harness/adapters/`（会話 DB・設定 DB の退避対象外。`<種別>/versions/<UUID>/` に不変世代を配置し `<種別>/current.json` の `renameat` で切り替え、稼働中は旧世代を保持して非稼働時に参照外世代を回収する → [agent/harness](../agent/harness.md#acp-アダプタの解決と公式-registry-管理)）・ジョブの DB と成果物のフォルダ `jobs/`・gui.conf・取り込んだ通知音の `sounds/`・[整形表示](../editor/rendered.md#整形の中身)の読み込みの規則をコンパイルした `rendered-rules/`・[制御 API](../control/api.md) の control.sock・端末ホストの host.sock と report.sock・エージェントプラグインの実体化先（[plugin-package](../agent/plugin-package.md)）も同じ dir に同居する。[Home](workspace.md#home) のフォルダも隔離時だけはこの dir の `home/` に置く（通常起動では state の外のホームディレクトリ直下）。テスト用にファイル位置を差し替える seam を持つ。
 
+`ORBE_STATE_DIR` は、先頭の `~/` をホームディレクトリに展開し、相対パスは作業ディレクトリを基準に解決する。[`orb` と `orbe-mcp` の接続先](../control/cli.md#文脈解決)にも同じ規則を使う。
+
 ## state ディレクトリの専有
 
 1 つの state ディレクトリを使う GUI プロセスは同時に 1 つに保つ。2 つの Orbe が同じ state を使うと、JSON は後から書いた側の内容で丸ごと置き換わって構成が失われ、control.sock は後から起動した側のものになって、先に起動した Orbe に `orb`・MCP が届かなくなる。起動の経路（Finder・`open -n`・実行ファイルの直接起動）によらず防ぐために、守る対象である state ディレクトリそのものを専有する。
 
 - 専有は state に触れる最初の処理より前に取り、プロセスの終了まで持つ。チャネルや `ORBE_STATE_DIR` で state ディレクトリが分かれていれば、互いに妨げず同時に起動できる。`orb`・`orbe-mcp` は control.sock、`orbe-report` は端末ホストの `report.sock` 越しに操作するだけなので専有しない。
-- 別の Orbe が専有中の場合、起動した Orbe は state に書き込まずに終了する。画面を開く起動（通常起動と承認モード）では、ロックファイルのプロセス番号で専有中の Orbe を特定できた場合に限り、その[画面を開いて](../terminal/core.md#画面を閉じる開く)前面に出す。`--background` を付けた起動と[無人モード](channel.md#隔離起動)では、何もせずに終了する。画面を開かない起動が、利用者の閉じた画面を開かないようにするため。
+- 別の Orbe が専有中の場合、起動した Orbe は state に書き込まずに終了する。画面を開く起動（通常起動と承認モード）では、ロックファイルのプロセス番号で専有中の Orbe を特定できた場合に限り、その[画面を開いて](../terminal/core.md#画面を閉じる開く)前面に出す。`--background` を付けた起動と[無人モード](channel.md#隔離起動)では、何もせずに終了する。画面を開かない起動が、利用者の閉じた画面を開かないようにするため。ログイン項目としての起動は、専有を取った後でなければ見分けられないので、画面を開く起動として扱う（→ [ログイン時の起動](login-item.md#ログインでの起動の見分け方)）。
 - 専有は OS のロックで持ち、プロセスが消えれば OS が外す。強制終了の後も次の起動を妨げない。ロックは子プロセスへ引き継がないので、Orbe が起動したプロセスが Orbe より長く残っても変わらない。
 - ロックが使えないとき（ロックファイルを作れない・ファイルシステムがロックに対応しないなど）は、ログを残して専有なしで起動を続ける。端末ホストも専有を取れなければ端末は起動しないが、エディターとハーネスは使え、端末が起動しない理由も画面に出せるため。
 - ロックファイルの名前 `instance.lock` と `flock` という方式は、版をまたぐ契約。変えると、版の違う Orbe どうしが互いの専有を見なくなる。
 - 端末ホストは、同じ方式の別のロックファイル `terminal-host.lock` で、端末ホストどうしの専有を取る（→ [端末ホストのプロセス](../terminal/host-process.md#1-つの-state-ディレクトリに-1-つ)）。Orbe だけが落ちても端末ホストは動き続けるので、ロックを分けている。
+- [`control.sock` の公開と削除](../control/api.md#トランスポート)も、別のロックファイル `control.lock` で 1 プロセスずつ行う。ロックを持つのはその操作の間だけで、state ディレクトリの専有には使わない。
 
 ## workspaces.json — 構成の永続
 
@@ -42,10 +45,10 @@ updated: 2026-12-30
 - **ハーネスタブの休眠復元と選択時再結合**: 起動時の `harness/conversations/db.sqlite` 初期化では、復元対象の全 workspace に含まれるハーネスタブの `conversationId` を `holding` 保護集合として渡し、再結合前に閉鎖済み会話や、未発言のタブに保存した[送信前の文](#送信前の文)が回収されるのを防ぐ。`workspaces.json` が読込不能・構造破損・v5 厳格デコード拒否・非互換バージョンで使用不能だった起動回（退避済み／退避失敗を含む）は、原本が参照する会話と送信前の文を保護するため、`pruneOnOpen: false` として保持上限を超えた会話の回収と孤立した送信前の文の回収をともに見送る（不在・空構成時は通常どおり回収する）。全 workspace 横断で重複する `conversationId` が含まれる場合は、2 個目以降のタブを落として「1 会話 = 最大 1 タブ」を保ち、`activeTab` は元のタブが残っていればその新位置、落とされたらそれより前に残った枚数を範囲内へクランプする（0 枚なら空）。ハーネスタブは前面 workspace にあっても自動起床させず、選択時に初めて会話 DB から同期読み込みして再結合する。DB 上の `workspace_id` は書き換えず許容し、DB 上の不変 `cwd` と `workspaces.json` のキャッシュ `cwd` が乖離していれば DB 側を正本として `cwd` を更新し、連の付け替え・並べ替え・保存予約を行う。休眠ハーネスタブ宛の制御 API `open_file` / `open_diff` は、検証前に読み取り専用で DB の正本 `cwd` を参照し（DB 利用不可・破損・未発見時はキャッシュ `cwd` へフォールバック）、検証失敗時は休眠状態・連・画面・保存予約・再開接続を変更せず、検証通過後に再結合・正本連収束を行ってから正本連のエディターで開く（→ [control/api](../control/api.md)）。同様に worktree パレットの「タブ中／使用中」判定も、休眠ハーネスタブに対してはエントリ復号や障害状態変更を伴わない読み取り専用の軽量ヘッダ照会で DB の正本 `cwd` を参照し、取得できない場合のみキャッシュ `cwd` へフォールバックする（タブは休眠のまま保つ → [palette/worktree](../palette/worktree.md)）。閉鎖済み会話の解除（`clearClosure`）は親 ACP 接続成功後まで行わず、接続失敗時は過去ログ閲覧状態（`.saved`、失敗種別を保持）を保つ。選択再結合時は保存済み会話の再開接続（閉鎖直後の停止処理中窓では回収完了を待ってから再接続）を開始し、会話レコードが無い場合は未発言のタブとして Stash と書きかけを復元し、[0 ターン目ドラフト](../agent/harness-stream.md#0-ターン目ドラフト)で最初の送信を待つ。個別破損・DB 利用不可・その他の読込失敗時は利用不可状態（`.unavailable`）へ遷移する。
 - **ハーネスタブ閉鎖時の `closed_title` と `workspace_root_path`**: タブ閉鎖・workspace 削除時に `conversations.closed_title` へ記録するのは既知タイトル（`explicitTitle` → `conversationTitle` をサニタイズ後の非空判定でフォールバック）に限定し、空白・制御文字のみの `explicitTitle` が `conversationTitle` を潰さないようにしつつ、休眠中や利用不可のまま有効な `explicitTitle` 無しで閉じた場合は `NULL` とする（cwd 派生名で DB 本来の `conversations.title` を上書きしない）。`conversations.workspace_root_path` は、閉鎖時の更新で DB 上の `workspace_id` が閉鎖元 workspace の ID と一致し、かつ閉鎖元の `rootPath` が非空のときのみ更新し（休眠中・利用不可を含む）、不一致または空 `rootPath` のときは既存値を保持する。
 - 復元の後に Home を保証する（無ければ末尾に足す・root は専用フォルダへそろえる → [workspace](workspace.md#home)）。保存されている Home の root は読み戻さない。Home の固定のタブは起動のたびに作り、初めて開いたときに会話 DB から Stash と入力欄の書きかけを復元する。固定のタブを選んでいたと保存されていればそれを、そうでなければ保存されていた選択のタブを選び、Home にタブが無ければ固定のタブを選ぶ。どの場合も Home のタブはすべて戻る。固定のタブの連のエディターも、ほかの連と同じに戻る。
-- ウィンドウは保存したサイズを画面の `visibleFrame` 内に収め、画面中央に配置する。位置は保存せず、画面に合わせて縮小した場合も利用者が指定したサイズを保持する。
+- ウィンドウは保存したサイズを画面の `visibleFrame` 内に収め、画面中央に配置する。位置は保存せず、画面に合わせて縮小した場合も、ウィンドウを作らずに動いた場合も、利用者が指定したサイズを保持する。
 - ウィンドウの復元は Orbe が行う。`NSWindow.isRestorable = false` とし、`NSApplication.shared` の初回参照前に `ApplePersistenceIgnoreState = true` を既定値として登録する。既定では macOS の保存状態を無視し、強制終了後の再起動でも OS の状態復元確認ダイアログを表示しない。[隔離起動](channel.md#隔離起動)のランチャーと、開発版の[入れ替え](update.md#更新のための終了)（`scripts/swap-app.py`）から起動する場合は、起動引数 `-ApplePersistenceIgnoreState YES` がアプリとグローバルのユーザー設定に優先する。管理者の強制設定は起動引数に優先する。
 
-保存は、構成か選択が変わるたびと、端末のエージェントセッションが始まる・替わる・終わるたびにデバウンスし、終了時に flush する。
+保存と復元は `SessionController` が行う（→ [workspace](workspace.md)）。保存は、構成か選択が変わるたびと、端末のエージェントセッションが始まる・替わる・終わるたびにデバウンスし、終了時に flush する。
 
 連のエディターの状態は、エディターが変わるたびに連の面が連へ書き込み（→ [layout](../chrome/layout.md)）、保存は連が持つその値だけを読む。この値が持つ文書の一覧には、開いている文書と、復元してからまだ開いていない文書の両方が入る。
 

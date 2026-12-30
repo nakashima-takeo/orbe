@@ -276,6 +276,7 @@ struct PaletteCard: View {
         title: row.label, selected: selected, showsChevron: row.chevron,
         kind: rowKind(row, isFirst: i == 0),
         inherited: row.inherited, leading: row.leading, detail: row.detail,
+        detailIsFailure: row.failure,
         trailing: model.rowAccessory.flatMap { $0.row == i ? $0.view : nil },
         action: tap, onHoverEnter: hoverEnter)
     }

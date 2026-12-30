@@ -1,5 +1,4 @@
 import AppKit
-import OrbeJobCore
 import OrbePaths
 
 public enum OrbeApp {
@@ -7,11 +6,7 @@ public enum OrbeApp {
   public static func run() {
     signal(SIGPIPE, SIG_IGN)
 
-    for key in OrbeRuntimeEnv.inheritedSessionMarkers + OrbeRuntimeEnv.markerNames
-      + JobEnvironmentName.allCases.map(\.rawValue)
-    {
-      unsetenv(key)
-    }
+    for name in OrbeRuntimeEnv.namesRemovedAtLaunch { unsetenv(name) }
     setenv(OrbeRuntimeEnv.shellFeaturesName, "", 1)
     if let path = ProcessInfo.processInfo.environment["PATH"] {
       setenv("PATH", OrbeRuntimeEnv.removingGUIDirectories(from: path), 1)
@@ -60,6 +55,7 @@ public enum OrbeApp {
     _ = Ghostty.shared
     let delegate = AppDelegate(launchMode: launchMode)
     app.delegate = delegate
+    if launchMode.opensScreen { LaunchEvent.observeFirst { delegate.launched(by: $0) } }
     // ローカル変数は最後の使用の後に解放されうる。stateDirLock が解放されると state ディレクトリの専有が外れる。
     // appNapPrevention が解放されると App Nap の停止が終わる。delegate は弱参照でしか持たれない。
     withExtendedLifetime((stateDirLock, appNapPrevention, delegate)) { app.run() }

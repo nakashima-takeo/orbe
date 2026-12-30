@@ -68,7 +68,7 @@ extension WindowControllerReportAgentTests {
         SettingKeys.notificationSoundCustomDone,
         CustomSoundSource(file: "old.wav", name: "old.mp3", duration: 1)))
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(
         SettingKeys.notificationSoundCustomDone,
         CustomSoundSource(file: "new.wav", name: "new.mp3", duration: 2)), scope: .global)
@@ -87,7 +87,7 @@ extension WindowControllerReportAgentTests {
       wc.workspaces[index].settingsOverride = override
     }
 
-    wc.closeWorkspace(0, origin: .gesture)
+    wc.closeWorkspace(0)
 
     XCTAssertEqual(try soundFileNames(), ["kept.wav"], "残った workspace の上書きが指す音源は消えない")
   }

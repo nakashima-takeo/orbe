@@ -7,7 +7,7 @@ extension WindowController {
     cwd: String?,
     firstInput: String?,
     selects: Bool = true
-  ) -> OpenedTab? {
+  ) -> SessionController.OpenedTab? {
     let conversationId = UUID()
     guard !isTerminatingHarness, workspaces.indices.contains(workspaceIndex),
       !store.containsHarnessConversation(conversationId)
@@ -16,14 +16,14 @@ extension WindowController {
     let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
     let (draft, inspection) = makeInitialDraft(for: ws)
     let tab = WorkspaceTab(
-      id: tabIds.next(),
+      id: session.tabIds.next(),
       harnessConversationId: conversationId,
       cwd: initialCwd,
-      group: group(for: initialCwd, in: ws),
+      group: session.group(for: initialCwd, in: ws),
       binding: .fresh(draft: draft, environment: inspection.environment)
     )
-    _ = wire(tab)
-    let opened = place(
+    _ = session.wire(tab)
+    let opened = session.place(
       tab, workspaceIndex: workspaceIndex, selection: selects ? .tab : .unselected)
     let normalizedInput = firstInput.flatMap {
       $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
@@ -124,7 +124,7 @@ extension WindowController {
     tab: WorkspaceTab?,
     workspace: Workspace?
   ) {
-    if isUsedByJobRun(body.conversationId) {
+    if session.isUsedByJobRun(body.conversationId) {
       body.awaitJob(saved)
       return
     }

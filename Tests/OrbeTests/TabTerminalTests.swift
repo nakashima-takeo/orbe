@@ -79,7 +79,7 @@ final class TabTerminalTests: OrbeTestCase {
     let wc = try openWindow()
     let missing = TestScratch.caseDir.appendingPathComponent("missing").path
     let record = TestScratch.caseDir.appendingPathComponent("folder")
-    let opened = try XCTUnwrap(wc.openTab(workspaceIndex: 0, cwd: missing))
+    let opened = try XCTUnwrap(wc.session.openTab(workspaceIndex: 0, cwd: missing))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     waitForFirstOutput(of: tab, in: wc)
     nextTurn()

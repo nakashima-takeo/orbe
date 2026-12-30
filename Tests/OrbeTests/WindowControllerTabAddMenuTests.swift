@@ -37,12 +37,12 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
   }
 
   private func agent(_ command: String, in wc: WindowController) throws -> AgentLaunchOption {
-    try XCTUnwrap(wc.availableGUIAgents(in: wc.current).first { $0.command == command })
+    try XCTUnwrap(wc.session.availableGUIAgents(in: wc.current).first { $0.command == command })
   }
 
   private func defaultAgent(of workspaceId: UUID, in wc: WindowController) throws -> String? {
     let ws = try XCTUnwrap(wc.workspaces.first { $0.id == workspaceId })
-    return wc.resolveGUIAgentState(in: ws).defaultCommand
+    return wc.session.resolveGUIAgentState(in: ws).defaultCommand
   }
 
   private func press(_ keyCode: UInt16, _ characters: String, to wc: WindowController) {
@@ -63,7 +63,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
     _ wc: WindowController, in workspace: Int, id: String
   ) throws -> WorkspaceTab {
     let opened = try XCTUnwrap(
-      wc.openTab(workspaceIndex: workspace, cwd: "/tmp", selection: .unselected))
+      wc.session.openTab(workspaceIndex: workspace, cwd: "/tmp", selection: .unselected))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     tab.terminalBody?.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: id))
     return tab
@@ -95,7 +95,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
     wc.showTabAddMenu()
     XCTAssertEqual(wc.presentedOverlay, .tabAddMenu, "前提: 開いた")
 
-    wc.select(1)
+    wc.session.select(1)
 
     XCTAssertEqual(wc.presentedOverlay, .none)
   }
@@ -143,14 +143,14 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
   func testSetDefaultWithoutAWorkspaceOverrideChangesTheDefaultEverywhere() throws {
     let wc = try restore()
     XCTAssertEqual(
-      wc.resolveGUIAgentState(in: wc.current).defaultCommand, "claude", "前提: 既定は claude")
+      wc.session.resolveGUIAgentState(in: wc.current).defaultCommand, "claude", "前提: 既定は claude")
     wc.showTabAddMenu()
     let menu = try XCTUnwrap(wc.model.tabAddMenu)
 
     menu.onSetDefault(try agent("codex", in: wc))
 
     XCTAssertEqual(
-      wc.resolveGUIAgentState(in: wc.current).defaultCommand, "codex", "⌘⇧C は codex を起動する")
+      wc.session.resolveGUIAgentState(in: wc.current).defaultCommand, "codex", "⌘⇧C は codex を起動する")
     XCTAssertEqual(try defaultAgent(of: otherId, in: wc), "codex", "全体の既定が替わる")
     XCTAssertEqual(menu.rows.first, .agent(try agent("codex", in: wc)), "新しい既定が先頭")
   }
@@ -186,7 +186,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
       try entry.setDefault(wc, try agent("codex", in: wc))
 
       XCTAssertEqual(
-        wc.resolveGUIAgentState(in: wc.current).defaultCommand, "codex",
+        wc.session.resolveGUIAgentState(in: wc.current).defaultCommand, "codex",
         "\(entry.name): ⌘⇧C は codex を起動する")
       XCTAssertEqual(
         try defaultAgent(of: otherId, in: wc), "claude", "\(entry.name): ほかの workspace の既定は替わらない")
@@ -197,7 +197,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
   func testResumeSessionRowReflectsActiveWorkspaceAndOpensClosedAgentsPalette() throws {
     let wc = try restore()
     let otherTab = try openBackgroundAgentTab(wc, in: 1, id: "o-1")
-    wc.closeTab(otherTab, origin: .gesture)
+    wc.closeTab(otherTab)
 
     wc.showTabAddMenu()
     let mainMenu = try XCTUnwrap(wc.model.tabAddMenu)
@@ -209,7 +209,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
     XCTAssertNil(wc.model.closedAgentsPalette, "無効行を実行してもパレットは開かない")
     wc.dismissPalette()
 
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     let responder = { wc.window.firstResponder }
     XCTAssertTrue(waitUntil { responder() is SurfaceView }, "前提: 切替後は端末が焦点を持つ")
 
@@ -242,7 +242,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
     let menu = try XCTUnwrap(wc.model.tabAddMenu)
     XCTAssertFalse(menu.isEnabled(.resumeSession), "前提: 生存中のセッションだけでは無効")
 
-    wc.closeTab(backgroundTab, origin: .process)
+    wc.session.closeTab(backgroundTab, origin: .process)
     wc.flushChrome()
     XCTAssertEqual(wc.presentedOverlay, .tabAddMenu, "背景タブの閉鎖ではメニューは閉じない")
     XCTAssertTrue(menu.isEnabled(.resumeSession), "閉鎖後の更新で有効になる")

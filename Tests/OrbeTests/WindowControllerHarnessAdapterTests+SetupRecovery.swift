@@ -34,7 +34,7 @@ extension WindowControllerHarnessAdapterTests {
     let freshBody = try XCTUnwrap(freshTab.harnessBody)
     waitForAdapterSetupRequired(body: freshBody, kind: .codex, ".fresh タブが管理導入破損停止")
 
-    wc.select(1)
+    wc.session.select(1)
     let savedBody = try XCTUnwrap(wc.current.tabs[1].harnessBody)
     waitForAdapterSetupRequired(body: savedBody, kind: .codex, ".saved タブが管理導入破損停止")
 

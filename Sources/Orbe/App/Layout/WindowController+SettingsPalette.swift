@@ -31,6 +31,7 @@ extension WindowController {
       agents: agentLauncher.detectedCommands,
       localization: localization,
       update: updateState,
+      loginItem: loginItem,
       cmdTapPermissionGranted: { CmdDoubleTapMonitor.globalMonitoringPermitted },
       hasResolvedCatalog: agentLauncher.hasResolvedCatalog,
       harnessContext: harnessContext,
@@ -39,6 +40,7 @@ extension WindowController {
     model.settingsPalette = p
     model.overlay = .settingsPalette
     p.startHarnessExtensionScan()
+    loginItem?.refresh()
     p.focus()
     reconfirmFocusNextTick()
   }
@@ -50,12 +52,12 @@ extension WindowController {
       guard let self else { return }
       switch scope {
       case .global:
-        self.applySetting(change, scope: .global)
+        self.session.applySetting(change, scope: .global)
       case .workspace:
         guard let openingWorkspace,
           self.workspaces.contains(where: { $0 === openingWorkspace })
         else { return }
-        self.applySetting(change, scope: .workspace, target: openingWorkspace)
+        self.session.applySetting(change, scope: .workspace, target: openingWorkspace)
       }
     }
     p.onOpenAccessibilitySettings = {
@@ -142,22 +144,8 @@ extension WindowController {
     }
   }
 
-  func applySetting(
-    _ change: SettingChange, scope: SettingsScope, target: Workspace? = nil
-  ) {
-    let target = target ?? current
-    switch scope {
-    case .global:
-      settingsStore.applyGlobal(change)
-    case .workspace:
-      guard SettingsRegistry.descriptor(change.id).allowsWorkspaceOverride else { return }
-      var override = target.settingsOverride ?? SettingsLayer()
-      override.apply(change)
-      target.settingsOverride = override.isEmpty ? nil : override
-      scheduleSave()
-    }
+  func settingDidApply(_ change: SettingChange, scope: SettingsScope, target: Workspace) {
     if scope == .global || target === current { applyActiveWorkspaceConfig() }
-    if SettingsRegistry.customSoundSourceIDs.contains(change.id) { collectCustomSoundGarbage() }
     if let trigger = HarnessSettingsOrAdapterChangeTrigger.from(
       settingID: change.id, scope: scope, workspaceId: target.id)
     {

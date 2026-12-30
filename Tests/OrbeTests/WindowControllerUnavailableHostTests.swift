@@ -49,7 +49,7 @@ final class WindowControllerUnavailableHostTests: OrbeTestCase {
       "選んでいるタブに状態の表示が出ない", line: line)
     nextTurn()
     XCTAssertEqual(wc.current.tabs.map(\.activated), [false, false], line: line)
-    XCTAssertTrue(wc.flushSave(), line: line)
+    XCTAssertTrue(wc.session.flushSave(), line: line)
     XCTAssertEqual(
       WorkspacePersistence.load()?.workspaces.first?.tabs.compactMap { $0.agent?.sessionId },
       sessionIds,
@@ -59,7 +59,7 @@ final class WindowControllerUnavailableHostTests: OrbeTestCase {
   func testConversationsStayDormantWhileTheHostCannotBeLaunched() throws {
     let (wc, terminals) = try open()
     var begun = 0
-    wc.whenListed { begun += 1 }
+    wc.session.whenListed { begun += 1 }
 
     terminals.start()
 
@@ -113,7 +113,7 @@ final class WindowControllerUnavailableHostTests: OrbeTestCase {
     let (wc, terminals) = try open(answerLimit: .milliseconds(200))
     leaveAtTeardown(terminals)
     var begun = 0
-    wc.whenListed { begun += 1 }
+    wc.session.whenListed { begun += 1 }
     terminals.start()
     let terminal = try XCTUnwrap(wc.activeTab?.terminalBody?.terminal)
     pumpMain(

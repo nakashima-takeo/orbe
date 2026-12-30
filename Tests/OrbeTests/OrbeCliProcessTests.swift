@@ -122,7 +122,7 @@ final class OrbeCliProcessTests: OrbeTestCase {
       report: AgentHookReport(agent: "claude", state: "idle", sessionId: "l4-sess-1"))
     step(
       control, ["tab", "close"], expect: "closed tab \(openedTab)",
-      env: ["ORBE_TAB": "\(openedTab)"])
+      env: ControlProcess.enclosingEnv(tab: "\(openedTab)"))
 
     let tabsAfter = try XCTUnwrap(control.orbJSON(["tab", "list"])["tabs"] as? [[String: Any]])
     XCTAssertFalse(
@@ -202,11 +202,11 @@ final class OrbeCliProcessTests: OrbeTestCase {
 
   private func driveSessionClosedAndRestore(_ control: ControlProcess, sessionId: String) throws {
     let second = "l4-sess-2"
-    let opened = try XCTUnwrap(control.target.openTab(workspaceIndex: 0, cwd: "/tmp"))
+    let opened = try XCTUnwrap(control.target.session.openTab(workspaceIndex: 0, cwd: "/tmp"))
     let tab = try XCTUnwrap(control.target.controlResolveTab(opened.tabId))
     tab.terminalBody!.applyReport(
       AgentHookReport(agent: "claude", state: "idle", sessionId: second))
-    control.target.closeTab(tab, origin: .gesture)
+    control.target.closeTab(tab)
 
     let human = step(control, ["session", "closed"], expect: "1 session closed (gesture)")
     XCTAssertTrue(

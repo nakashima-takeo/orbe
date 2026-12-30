@@ -175,7 +175,7 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
       "休眠ハーネスタブはキャッシュではなく DB 正本 cwd からリポジトリを解決")
     wc.dismissPalette()
 
-    wc.select(2)
+    wc.session.select(2)
     wc.showSettingsPalette()
     let p3 = try XCTUnwrap(wc.model.settingsPalette)
     p3.openSubpalette(.harnessInstructions)
@@ -186,7 +186,7 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     XCTAssertEqual(p3.render.segments[1].label, "このフォルダ")
     wc.dismissPalette()
 
-    wc.select(.empty, inWorkspaceAt: 1)
+    wc.session.select(.empty, inWorkspaceAt: 1)
     wc.showSettingsPalette()
     let p4 = try XCTUnwrap(wc.model.settingsPalette)
     p4.openSubpalette(.harnessPromptPreview)

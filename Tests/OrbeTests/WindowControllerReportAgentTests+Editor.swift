@@ -79,7 +79,7 @@ extension WindowControllerReportAgentTests {
     let (a, c) = (there.tabs[0], there.tabs[1])
     _ = wc.controlActivateWorkspace(workspaceId: there.id)
     pumpMain(until: { c.activated }, "隠れたタブが起きる")
-    wc.switchWorkspace(to: try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "here" }))
+    wc.session.switchWorkspace(to: try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "here" }))
     window.isKey = true
     done(wc, a)
     done(wc, c)

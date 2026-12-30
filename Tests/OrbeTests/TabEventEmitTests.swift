@@ -71,7 +71,7 @@ final class TabEventEmitTests: OrbeTestCase {
     let recorder = TabEventRecorder(wc)
     defer { recorder.teardown() }
 
-    wc.closeTab(tab, origin: .controlAPI)
+    wc.session.closeTab(tab, origin: .controlAPI)
     tab.report(.title("vim"))
 
     XCTAssertEqual(recorder.take(), [.closed(tab.id)])

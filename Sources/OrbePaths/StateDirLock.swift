@@ -5,6 +5,7 @@ public final class StateDirLock: Sendable {
   public enum FileName: String, Sendable {
     case instance = "instance.lock"
     case terminalHost = "terminal-host.lock"
+    case controlSocket = "control.lock"
   }
 
   public enum Acquisition: Sendable {
@@ -23,11 +24,13 @@ public final class StateDirLock: Sendable {
     close(fd)
   }
 
-  public static func acquire(_ fileName: FileName, in directory: URL) -> Acquisition {
+  public static func acquire(
+    _ fileName: FileName, in directory: URL, waitsForHolder: Bool = false
+  ) -> Acquisition {
     let path = directory.appendingPathComponent(fileName.rawValue).path
     let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
     guard fd >= 0 else { return .unavailable("open \(path): \(String(cString: strerror(errno)))") }
-    guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+    guard lock(fd, waitsForHolder ? LOCK_EX : LOCK_EX | LOCK_NB) == 0 else {
       let error = errno
       defer { close(fd) }
       guard error == EWOULDBLOCK else {
@@ -37,6 +40,12 @@ public final class StateDirLock: Sendable {
     }
     writeHolder(fd)
     return .acquired(StateDirLock(fd: fd))
+  }
+
+  private static func lock(_ fd: Int32, _ operation: Int32) -> Int32 {
+    var result = flock(fd, operation)
+    while result != 0, errno == EINTR { result = flock(fd, operation) }
+    return result
   }
 
   private static func readHolder(_ fd: Int32) -> pid_t? {

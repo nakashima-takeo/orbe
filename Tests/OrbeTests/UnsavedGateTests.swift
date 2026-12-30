@@ -80,19 +80,19 @@ final class UnsavedGateTests: OrbeTestCase {
     XCTAssertTrue(tabs[0].group === tabs[2].group, "前提: 同じ連")
     edit(try wc.faces(of: tabs[0].group).editor.open(repo.url("a.txt"), as: .pinned))
 
-    wc.closeTab(tabs[0], origin: .gesture)
+    wc.closeTab(tabs[0])
     XCTAssertNil(wc.window.attachedSheet, "連の途中は問わない")
     XCTAssertEqual(wc.current.tabs.count, 2)
-    wc.closeTab(tabs[1], origin: .process)
+    wc.session.closeTab(tabs[1], origin: .process)
     XCTAssertEqual(wc.current.tabs.count, 1)
 
-    wc.closeTab(tabs[2], origin: .gesture)
+    wc.closeTab(tabs[2])
     XCTAssertEqual(wc.current.tabs.count, 1, "最後のタブは未保存なら即座には閉じない")
     let sheet = try XCTUnwrap(wc.window.attachedSheet, "確認の sheet が出る")
     wc.window.endSheet(sheet, returnCode: .alertThirdButtonReturn)
     XCTAssertEqual(wc.current.tabs.count, 1, "キャンセルで残る")
 
-    wc.closeTab(tabs[2], origin: .gesture)
+    wc.closeTab(tabs[2])
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
     XCTAssertEqual(wc.current.tabs.count, 0, "保存しないで閉じる")
   }
@@ -102,7 +102,7 @@ final class UnsavedGateTests: OrbeTestCase {
     let tab = try XCTUnwrap(wc.activeTab)
     edit(try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned))
 
-    wc.closeTab(tab, origin: .process)
+    wc.session.closeTab(tab, origin: .process)
     XCTAssertNil(wc.window.attachedSheet, "シェル終了は確認しない")
     XCTAssertEqual(wc.current.tabs.count, 0)
   }
@@ -115,7 +115,7 @@ final class UnsavedGateTests: OrbeTestCase {
     edit(document)
     try repo.write("a.txt", "outside\n")
 
-    wc.closeTab(tab, origin: .gesture)
+    wc.closeTab(tab)
     nextTurn()
     XCTAssertEqual(wc.presentedOverlay, .none)
     XCTAssertTrue(wc.window.makeFirstResponder(nil))
@@ -128,7 +128,7 @@ final class UnsavedGateTests: OrbeTestCase {
 
   func testWorkspaceSaveFailureKeepsCloseSelectedForRetry() throws {
     let wc = try restore([TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])
-    wc.createWorkspace(name: "other", rootPath: repo.root)
+    wc.session.createWorkspace(name: "other", rootPath: repo.root)
     let tab = try XCTUnwrap(wc.activeTab)
     let document = try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned)
     edit(document)
@@ -150,10 +150,10 @@ final class UnsavedGateTests: OrbeTestCase {
     try wc.assertActiveWorkspaceSelected()
 
     wc.dismissPalette()
-    wc.createWorkspace(name: "third", rootPath: repo.root)
+    wc.session.createWorkspace(name: "third", rootPath: repo.root)
     edit(
       try wc.faces(of: XCTUnwrap(wc.activeTab).group).editor.open(repo.url("a.txt"), as: .pinned))
-    wc.closeWorkspace(wc.activeWorkspace, origin: .controlAPI)
+    wc.session.closeWorkspace(wc.activeWorkspace, origin: .controlAPI)
     XCTAssertNil(wc.window.attachedSheet)
     XCTAssertEqual(wc.regularWorkspaces.count, 1, "制御 API は黙って捨てる")
   }
@@ -165,7 +165,7 @@ final class UnsavedGateTests: OrbeTestCase {
     ])
     edit(
       try wc.faces(of: XCTUnwrap(wc.activeTab).group).editor.open(repo.url("a.txt"), as: .pinned))
-    wc.createWorkspace(name: "other", rootPath: repo.root)
+    wc.session.createWorkspace(name: "other", rootPath: repo.root)
     try repo.write("b.txt", "b\n")
     edit(
       try wc.faces(of: XCTUnwrap(wc.activeTab).group).editor.open(repo.url("b.txt"), as: .pinned))

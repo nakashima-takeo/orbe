@@ -1,40 +1,19 @@
-import AppKit
+import Foundation
 import OrbeTerminalWire
 
-extension WindowController {
+extension SessionController {
+  func wireTerminals() {
+    terminals.onListed = { [weak self] in
+      self?.reconcile(with: $0, isRemainingHost: $1)
+    }
+    terminals.onUnavailable = { [weak self] in self?.beginAwaitingWork() }
+    terminals.onLost = { [weak self] showsNotice in
+      self?.reopenLostTerminals(showsNotice: showsNotice)
+    }
+  }
+
   func whenListed(_ body: @escaping () -> Void) {
     if terminals.isListing { onFirstListed = body } else { body() }
-  }
-
-  func reconcile(with running: [RunningTerminal], isRemainingHost: Bool) {
-    guard !isTerminatingHarness else { return }
-    let receivedAt = Date()
-    let listed = running.map {
-      (terminal: $0, kept: KeptTab($0.kept, receivedAt: receivedAt))
-    }
-    tabIds.skip(past: listed.map(\.terminal.id.rawValue) + listed.compactMap(\.kept.tabId))
-    let selectedId = activeTab?.id
-    for (terminal, kept) in listed { reconnect(to: terminal, keptAs: kept) }
-    closedBeforeConnecting = []
-    if isRemainingHost { discardInputsForEndedShells() }
-    renumberWaitingTabs(avoiding: Set(running.map(\.id.rawValue)))
-    startWaitingTabs()
-    if activeTab?.id == selectedId {
-      refreshChrome()
-      scheduleHiddenWakes(for: current)
-    } else {
-      renderSelection()
-    }
-    beginAwaitingWork()
-  }
-
-  func beginAwaitingWork() {
-    model.worktreePaletteProvider?.tabsListed()
-    guard let onFirstListed else { return }
-    self.onFirstListed = nil
-    terminals.whenCaughtUp { [weak self] in
-      if self?.isTerminatingHarness == false { onFirstListed() }
-    }
   }
 
   func keep(_ tab: WorkspaceTab) {
@@ -51,12 +30,34 @@ extension WindowController {
     }
   }
 
-  func closeTerminals(of tabs: [WorkspaceTab]) {
-    for body in tabs.compactMap(\.terminalBody) {
-      if body.mayHaveShell, !terminals.canStartTerminals {
-        closedBeforeConnecting.insert(body.tabId)
-      }
-      body.terminal.close()
+  private func reconcile(with running: [RunningTerminal], isRemainingHost: Bool) {
+    guard !isTerminatingHarness else { return }
+    let receivedAt = Date()
+    let listed = running.map {
+      (terminal: $0, kept: KeptTab($0.kept, receivedAt: receivedAt))
+    }
+    tabIds.skip(past: listed.map(\.terminal.id.rawValue) + listed.compactMap(\.kept.tabId))
+    let selectedId = activeTab?.id
+    for (terminal, kept) in listed { reconnect(to: terminal, keptAs: kept) }
+    closedBeforeConnecting = []
+    if isRemainingHost { discardInputsForEndedShells() }
+    renumberWaitingTabs(avoiding: Set(running.map(\.id.rawValue)))
+    startWaitingTabs()
+    if activeTab?.id == selectedId {
+      onChange?(.chromeChanged)
+      scheduleHiddenWakes(for: current)
+    } else {
+      selectionDidChange()
+    }
+    beginAwaitingWork()
+  }
+
+  private func beginAwaitingWork() {
+    onChange?(.tabsListed)
+    guard let onFirstListed else { return }
+    self.onFirstListed = nil
+    terminals.whenCaughtUp { [weak self] in
+      if self?.isTerminatingHarness == false { onFirstListed() }
     }
   }
 
@@ -97,9 +98,10 @@ extension WindowController {
   private func renumber(_ tab: WorkspaceTab) {
     let id = tabIds.next()
     let replaced = tab.renumber(id, with: tab.isTerminal ? terminals.makeTerminal(for: id) : nil)
-    if replaced != nil { releaseTabFaces(of: [tab]) }
-    reconcileTabFaces()
-    replaced?.close()
+    if let replaced {
+      onChange?(.terminalsReplaced([tab]))
+      replaced.close()
+    }
     scheduleSave()
   }
 
@@ -128,5 +130,22 @@ extension WindowController {
     where ref.tab.terminalBody?.terminal.isAwaitingStart == true {
       wakeTab(ref.tab, in: workspaces[ref.workspaceIndex])
     }
+  }
+
+  private func reopenLostTerminals(showsNotice: Bool) {
+    guard !isTerminatingHarness else { return }
+    let lost = store.allTabs().map(\.tab).filter { $0.terminalBody?.terminal.status == .lost }
+    guard !lost.isEmpty else { return }
+    let ended = lost.compactMap { $0.returnToDormant(with: terminals.makeTerminal(for: $0.id)) }
+    onChange?(.terminalsReplaced(lost))
+    ended.forEach { $0.close() }
+    if lost.contains(where: { $0 === activeTab }) {
+      selectionDidChange()
+    } else {
+      onChange?(.layoutChanged(awakened: nil))
+      scheduleHiddenWakes(for: current)
+    }
+    scheduleSave()
+    if showsNotice { onChange?(.terminalsReopened) }
   }
 }

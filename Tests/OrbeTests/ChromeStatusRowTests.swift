@@ -72,11 +72,11 @@ final class ChromeStatusRowTests: OrbeTestCase {
 
   func testRowWorkspaceNameFollowsActiveWorkspace() throws {
     let wc = WindowController(terminals: TabTerminalsFake())
-    wc.createWorkspace(name: "infra", rootPath: "/tmp/ws-infra")
+    wc.session.createWorkspace(name: "infra", rootPath: "/tmp/ws-infra")
     wc.flushChrome()
     XCTAssertEqual(wc.statusModel.workspace, "infra", "切替後の workspace 名が chrome に出る")
 
-    wc.switchWorkspace(to: 0)
+    wc.session.switchWorkspace(to: 0)
     wc.flushChrome()
     XCTAssertEqual(wc.statusModel.workspace, "default", "戻すと default が chrome に出る")
   }

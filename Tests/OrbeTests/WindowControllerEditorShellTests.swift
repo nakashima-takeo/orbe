@@ -69,8 +69,8 @@ final class WindowControllerEditorShellTests: OrbeTestCase {
     ])
     let visible = try XCTUnwrap(wc.activeTab)
     let hidden = wc.current.tabs[1]
-    wc.select(1)
-    wc.select(0)
+    wc.session.select(1)
+    wc.session.select(0)
     XCTAssertNotNil(wc.faces(of: hidden.group).view.superview, "前提: 隠れた連の器が mount されている")
 
     XCTAssertTrue(wc.faces(of: hidden.group).view.isHidden)
@@ -92,10 +92,10 @@ final class WindowControllerEditorShellTests: OrbeTestCase {
     let wc = launch([
       WorkspaceState(name: "main", rootPath: dir.path, activeTab: 0, tabs: [tab(dir)])
     ])
-    wc.flushSave()
+    wc.session.flushSave()
     XCTAssertEqual(try XCTUnwrap(WorkspacePersistence.load()).workspaces[0].groups, [])
     var deadline: (@MainActor () -> Void)?
-    wc.saveDelay.schedule = { _, fire in deadline = fire }
+    wc.session.saveDelay.schedule = { _, fire in deadline = fire }
 
     try wc.faces(of: XCTUnwrap(wc.activeTab).group).openFile(a)
     try XCTUnwrap(deadline, "文書を開いても保存が予約されていない")()
@@ -134,7 +134,7 @@ final class WindowControllerEditorShellTests: OrbeTestCase {
     XCTAssertTrue(
       wc.faces(of: wc.workspaces[1].tabs[0].group).editor.documents.isEmpty, "背景 workspace の連は起きない")
 
-    wc.flushSave()
+    wc.session.flushSave()
     let saved = try XCTUnwrap(WorkspacePersistence.load())
     XCTAssertEqual(saved.workspaces[0].groups, [group(dir, editor: recent)])
     XCTAssertEqual(saved.workspaces[1].groups, [group(dir, editor: dormant)], "未消費の状態を同じ形で書き戻す")
@@ -172,7 +172,7 @@ final class WindowControllerEditorShellTests: OrbeTestCase {
     let autoFetch = ScmAutoFetch.shared(for: try XCTUnwrap(scm.liveFiles?.repo))
     pumpMain(until: { autoFetch.rules.isWanted }, "既定（オン）なら欲しがる")
 
-    wc.applySetting(SettingChange(SettingKeys.scmAutoFetch, false), scope: .workspace)
+    wc.session.applySetting(SettingChange(SettingKeys.scmAutoFetch, false), scope: .workspace)
     XCTAssertFalse(autoFetch.rules.isWanted, "workspace でオフにするとその場で欲しがらない")
   }
 }

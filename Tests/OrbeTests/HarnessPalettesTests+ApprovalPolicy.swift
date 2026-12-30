@@ -154,22 +154,22 @@ extension HarnessPalettesTests {
     weak var weakWindowPalette: HarnessApprovalPolicyPaletteModel?
     weakWindowPalette = wc.model.harnessApprovalPolicyPalette
     XCTAssertNotNil(weakWindowPalette)
-    wc.select(.tab(wc.current.tabs[0]))
+    wc.session.select(.tab(wc.current.tabs[0]))
     XCTAssertEqual(wc.model.overlay, .none)
     XCTAssertNil(wc.model.harnessApprovalPolicyPalette)
     XCTAssertNil(weakWindowPalette, "WindowController から閉じたポップオーバーが解放される")
     XCTAssertNil(stream.activePopoverKind)
 
-    wc.select(.tab(tab))
+    wc.session.select(.tab(tab))
     wc.showHarnessApprovalPolicyPalette(for: tab)
     wc.toggleEditorFace()
     XCTAssertEqual(wc.model.overlay, .none, "エディター面切替で自動閉鎖される")
     wc.toggleEditorFace()
 
     wc.showHarnessApprovalPolicyPalette(for: tab)
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     XCTAssertEqual(wc.model.overlay, .none, "workspace 切替で自動閉鎖される")
-    wc.switchWorkspace(to: 0)
+    wc.session.switchWorkspace(to: 0)
 
     wc.model.overlay = .languageSelect
     wc.showHarnessApprovalPolicyPalette(for: tab)

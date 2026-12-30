@@ -121,7 +121,7 @@ private final class HarnessTextZoomStage {
   }
 
   func select(tab index: Int) {
-    controller.select(.tab(tabs[index]))
+    controller.session.select(.tab(tabs[index]))
     shownTab = index
     settle()
   }

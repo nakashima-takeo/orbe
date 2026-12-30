@@ -93,9 +93,9 @@ extension HarnessWindowFocusAndRoutingTests {
     assertFileDropRefused(drag, host: host, stream: stream, "シート表示中")
     window.endSheet(sheet, returnCode: .cancel)
 
-    wc.select(.tab(wc.current.tabs[0]))
+    wc.session.select(.tab(wc.current.tabs[0]))
     assertFileDropRefused(drag, host: host, stream: stream, "背面のタブ")
-    wc.select(.tab(tab))
+    wc.session.select(.tab(tab))
     flush(window)
     XCTAssertEqual(host.fileDropView.draggingUpdated(drag), .copy, "覆いが外れれば受ける")
 

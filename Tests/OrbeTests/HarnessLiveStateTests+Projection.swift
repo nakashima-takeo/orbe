@@ -84,7 +84,7 @@ extension HarnessLiveStateTests {
     ])
     wire.barrier()
 
-    wc.select(.tab(harnessTab))
+    wc.session.select(.tab(harnessTab))
     pumpMain(
       until: { gate.hasEntered && harnessTab.harnessBody?.isConnecting == true },
       "再開接続中へ到達")
