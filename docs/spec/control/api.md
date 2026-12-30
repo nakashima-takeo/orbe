@@ -32,17 +32,11 @@ Orbe 自身が公開し、現在も所有するソケットのパスだけを `O
 
 ### 要求に答えるもの
 
-タブ・workspace・端末・エージェント・設定の要求には、[`SessionController`](../platform/workspace.md) が答える。ウィンドウが無くても、これらを操作できるようにするため。ウィンドウが無いと失敗するのは、次の動詞だけ。
+タブ・workspace・端末・エージェント・ハーネス・設定の要求と、[ジョブの会話](../platform/jobs.md#会話を開く)を開く要求には、[`SessionController`](../platform/workspace.md) が答える。ウィンドウが無くても、これらを操作できるようにするため。
 
-- 画面に出す動詞: `open_file`・`open_diff`・`completion_*`。
-- ハーネスの動詞: `harness_*`・`job_open_conversation`。
+ウィンドウが無いと失敗するのは、画面に出す動詞（`open_file`・`open_diff`・`completion_*`）だけ。ウィンドウが無い間は `-32000 "no window"` で失敗する。ただし、`completion_update` と `completion_end` は、応答せずに捨てる。[画面を閉じている](../terminal/core.md#画面を閉じる開く)間は、ウィンドウが隠れているだけなので成功する。`open_file` と `open_diff` で開いたものは、次に画面を開いたときに出る。
 
-ウィンドウが無い間、この 2 種類は `-32000 "no window"` で失敗する。ただし、`completion_update` と `completion_end` は、応答せずに捨てる。[画面を閉じている](../terminal/core.md#画面を閉じる開く)間は、ウィンドウが隠れているだけなので、この 2 種類は成功する。`open_file` と `open_diff` で開いたものは、次に画面を開いたときに出る。
-
-ほかの動詞は、ウィンドウが無くても成功する。ただし、ウィンドウが無い間は、次のことを行わない。
-
-- `config_set` の値を、見た目と端末に反映すること。値は保存し、次に起動した Orbe が、ウィンドウを作るときに反映する。
-- `remove_workspace` と `set_workspace_root` の結果を、ジョブに伝えること。削除した workspace のジョブは残る。
+ほかの動詞は、ウィンドウが無くても成功する。ただし、ウィンドウが無い間の `config_set` は、値を保存するだけで、見た目と端末には反映しない。次に起動した Orbe が、ウィンドウを作るときに反映する。
 
 ### 見えていない間の応答
 
