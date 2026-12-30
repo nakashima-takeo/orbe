@@ -15,17 +15,79 @@ final class HostTerminalTests: OrbeTestCase {
     peer.send(
       .launch(
         .sh("stty raw -echo; printf '\\033[?2004hready'; head -c 18 | cat -v; read line"), as: id))
-    peer.send(.requestScreen(size: nil, encoding: .vt))
+    peer.send(.requestScreen(size: HostedShell.size, encoding: .vt))
     pumpMain(until: { peer.text.contains("ready") }, "前提: プログラムが貼り付けの形を選ぶ")
     let terminal = terminal(id, in: terminals())
     reconnect(terminal, to: id)
-    let surface = try makeSurface(of: terminal)
+    let surface = try terminal.openScreen()
 
     terminal.paste("pasted")
 
     pumpMain(
       until: { surface.readText(scrollback: true)?.contains("^[[200~pasted^[[201~") == true },
       "画面: \(surface.readText(scrollback: true) ?? "")")
+  }
+
+  func testATerminalWorksBeforeItIsShownAndShowsItsScreenInTheSizeItIsGiven() throws {
+    _ = try startTerminalHost()
+    let terminals = terminals()
+    let terminal = terminal(TerminalID(1), in: terminals)
+    let script = try caseFile(
+      "script", "stty size; read line; echo \"got $line\"; read line; stty size; read line\n")
+    terminal.start(TerminalLaunch(cwd: "/usr", command: "/bin/sh '\(script.path)'"))
+    func hostText() -> String? {
+      var text: String??
+      terminal.readText(scrollback: true) { text = .some($0) }
+      pumpMain(until: { text != nil }, "読み取りに答える")
+      return text ?? nil
+    }
+    func typeLine(_ line: String) {
+      terminal.paste(line)
+      terminal.press(ControlKey.enter)
+    }
+
+    typeLine("typed")
+
+    pumpMain(until: { hostText()?.contains("got typed") == true }, "起動する前の入力が届く")
+    XCTAssertEqual(hostText()?.contains("24 80\n"), true, "起動した大きさ: \(hostText() ?? "")")
+    XCTAssertTrue(terminals.needsConfirmQuit, "コマンドが動いている")
+
+    let surface = try terminal.openScreen()
+
+    pumpMain(until: { surface.readText(scrollback: true)?.contains("got typed") == true }, "画面が出る")
+    let size = surface.gridSize
+    typeLine("")
+    pumpMain(
+      until: {
+        surface.readText(scrollback: true)?.contains("\n\(size.rows) \(size.columns)") == true
+      }, "表示した大きさがシェルに届く: \(surface.readText(scrollback: true) ?? "")")
+  }
+
+  func testATerminalWithoutAScreenStartsInTheSizeLaidOutInAWindowNotShown() throws {
+    _ = try startTerminalHost()
+    let terminals = terminals()
+    let window = holdUntilTestEnds(
+      NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: .borderless,
+        backing: .buffered, defer: true))
+    window.isReleasedWhenClosed = false
+    let content = try XCTUnwrap(window.contentView)
+    let laidOut = SurfaceView(
+      frame: content.bounds, terminal: terminal(TerminalID(1), in: terminals))
+    content.addSubview(laidOut)
+    let size = try XCTUnwrap(laidOut.surface).gridSize
+    XCTAssertNotEqual(size.columns, 80)
+    let hidden = terminal(TerminalID(2), in: terminals)
+    let script = try caseFile("script", "stty size; read line\n")
+
+    hidden.start(TerminalLaunch(cwd: "/usr", command: "/bin/sh '\(script.path)'"))
+
+    var text: String?
+    pumpMain(
+      until: {
+        hidden.readText(scrollback: true) { text = $0 }
+        return text?.contains("\(size.rows) \(size.columns)") == true
+      }, "レイアウトで決まった大きさで起動する: \(text ?? "")")
   }
 
   func testQuittingNeedsConfirmationUnlessAReconnectedShellWaitsAtItsPrompt() throws {
@@ -67,7 +129,7 @@ final class HostTerminalTests: OrbeTestCase {
     """.write(to: script, atomically: true, encoding: .utf8)
     let terminal = terminal(id, in: terminals())
     terminal.start(TerminalLaunch(cwd: "/usr", command: "/bin/sh '\(script.path)'"))
-    _ = try makeSurface(of: terminal)
+    _ = try terminal.openScreen()
     terminal.paste("typed")
     terminal.press(ControlKey.enter)
     pumpMain(until: { terminal.status == .preparing }, "前のシェルが終わるのを待つ")
@@ -84,17 +146,10 @@ final class HostTerminalTests: OrbeTestCase {
   }
 
   func testTheHostLearnsWhichTabAShellBelongsToWithoutAnsweringTheLaunch() throws {
-    let host = try FakeTerminalHost()
-    addTeardownBlock { host.stop() }
     let tab = TabState.terminal(cwd: "/tmp", id: 1)
-    let file = WorkspacesFile(
-      version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [tab])])
-    try JSONEncoder().encode(file).write(to: workspacesFile())
-
-    let terminals = terminals()
-    leaveAtTeardown(terminals)
-    let wc = WindowController(window: OrbeWindowFake(), terminals: terminals)
+    let (host, wc) = try fakeHostAndWindow([
+      WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [tab])
+    ])
 
     var kept: [Data] = []
     pumpMain(
@@ -106,6 +161,55 @@ final class HostTerminalTests: OrbeTestCase {
         return !kept.isEmpty
       }, "起動の応答を待たずに、どのタブのシェルかを表す値が届く")
     XCTAssertEqual(kept.map { KeptTab($0).tabId }, [wc.current.selectedTab?.id])
+  }
+
+  func testHiddenTabsStartInTheSizeOfTheSelectedTerminalOfAWindowNotShown() throws {
+    let (host, wc) = try fakeHostAndWindow([
+      WorkspaceState(
+        name: "main", rootPath: "/tmp", activeTab: 0,
+        tabs: (1...3).map { TabState.terminal(cwd: "/tmp", id: $0) })
+    ])
+
+    pumpMain(until: { host.launchSizes.count == 3 }, "隠れたタブも起動する")
+
+    let selected = try XCTUnwrap(wc.activeTab.flatMap(wc.surfaceView(of:))?.surface).gridSize
+    XCTAssertNotEqual(selected.columns, 80)
+    XCTAssertEqual(host.launchSizes, [selected, selected, selected])
+    XCTAssertEqual(
+      wc.current.tabs.map { wc.surfaceView(of: $0) != nil }, [true, false, false],
+      "大きさが決まっていれば、隠れたタブの画面の部品は作らない")
+  }
+
+  func testATabStartsInTheSizeOfTheWindowBeforeAnyTerminalIsSelected() throws {
+    let (host, wc) = try fakeHostAndWindow([
+      WorkspaceState(name: "empty", rootPath: "/tmp", activeTab: 0, tabs: []),
+      WorkspaceState(name: "background", rootPath: "/tmp", activeTab: 0, tabs: []),
+    ])
+    XCTAssertEqual(host.launchSizes, [])
+
+    _ = try wc.controlSpawn(
+      workspaceId: wc.workspaces[1].id, cwd: "/tmp", command: nil, openedByJob: false
+    ).get()
+
+    pumpMain(until: { host.launchSizes.count == 1 }, "背景のタブが起動する")
+    XCTAssertEqual(wc.activeWorkspace, 0)
+    wc.select(.tab(wc.workspaces[1].tabs[0]), inWorkspaceAt: 1)
+    let selected = try XCTUnwrap(wc.activeTab.flatMap(wc.surfaceView(of:))?.surface).gridSize
+    XCTAssertNotEqual(selected.columns, 80)
+    XCTAssertEqual(host.launchSizes, [selected], "表示しても大きさが変わらない")
+  }
+
+  private func fakeHostAndWindow(
+    _ workspaces: [WorkspaceState]
+  ) throws -> (host: FakeTerminalHost, wc: WindowController) {
+    let host = try FakeTerminalHost()
+    addTeardownBlock { host.stop() }
+    let file = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: 0, workspaces: workspaces)
+    try JSONEncoder().encode(file).write(to: workspacesFile())
+    let terminals = terminals()
+    leaveAtTeardown(terminals)
+    return (host, WindowController(window: OrbeWindowFake(), terminals: terminals))
   }
 
   func testClosingATerminalBeforeItReconnectsEndsItsShell() throws {
@@ -135,7 +239,7 @@ final class HostTerminalTests: OrbeTestCase {
     try probe.waitUntilReady()
     let terminal = terminal(id, in: terminals())
     reconnect(terminal, to: id)
-    _ = try makeSurface(of: terminal)
+    _ = try terminal.openScreen()
     func reply() throws -> String { try probe.ask("\u{1b}[?996n", typing: terminal.paste).reply }
     XCTAssertEqual(try reply(), "\u{1b}[?997;2n\u{1b}[0n", "ライト")
 
@@ -166,10 +270,5 @@ final class HostTerminalTests: OrbeTestCase {
   private func reconnect(_ terminal: any TabTerminal, to id: TerminalID) {
     terminal.reconnect(
       to: RunningTerminal(id: id, title: nil, workingDirectory: "/usr", kept: nil))
-  }
-
-  private func makeSurface(of terminal: any TabTerminal) throws -> GhosttySurface {
-    let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), terminal: terminal)
-    return try XCTUnwrap(terminal.makeSurface(in: view))
   }
 }

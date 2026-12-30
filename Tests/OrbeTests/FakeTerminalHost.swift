@@ -1,5 +1,6 @@
 import Foundation
 import OrbePaths
+import OrbeTerminalCore
 import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
@@ -33,6 +34,10 @@ final class FakeTerminalHost: @unchecked Sendable {
       default: false
       }
     }
+  }
+
+  var launchSizes: [TerminalSize] {
+    requests.compactMap { if case .launch(let launch) = $0 { launch.size } else { nil } }
   }
 
   func crash() { peers.forEach { $0.close() } }
@@ -84,8 +89,10 @@ final class FakeHostPeer: @unchecked Sendable {
 
   var input: String {
     let bytes = requests.flatMap { request in
-      if case .input(let bytes) = request { return bytes }
-      return []
+      switch request {
+      case .input(let bytes), .paste(let bytes): return bytes
+      default: return []
+      }
     }
     return String(bytes: bytes, encoding: .utf8) ?? ""
   }

@@ -69,8 +69,8 @@ let tools: [[String: Any]] =
       (
         "description",
         "端末タブの画面テキストを平文で取得する（端末専用。ハーネスタブでは tab is not a terminal エラー）。"
-          + "scrollback=true で履歴全体、false で可視範囲のみ。端末から文字が届かなければ "
-          + "terminal not responding エラー。空の画面とは区別できる。"
+          + "scrollback=true で履歴全体、false で最新の画面だけ。端末から文字が届かなければ "
+          + "terminal not responding エラーになり、空の画面とは区別できる。"
       ),
       (
         "inputSchema",
@@ -105,8 +105,8 @@ let tools: [[String: Any]] =
           + "delete / up / down / left / right / home / end / pageup / pagedown。単一の Unicode 文字"
           + "（制御文字と '+' は不可）にも ctrl / alt / shift を付けられる（'ctrl+c' / 'ctrl+l' / "
           + "'alt+b'）。shift は大文字化（'shift+a' は A）。cmd は名前付きキーにだけ付けられる"
-          + "（単一文字に付けると拒否）。修飾付きキーは端末自身の keybind に先に消費され、タブへ届かない"
-          + "ことがある。"
+          + "（単一文字に付けると拒否）。端末のキー割り当てを通らず、タブのプログラムへ直接届く。"
+          + "単語の移動は alt+b / alt+f、行頭・行末は ctrl+a / ctrl+e、行の削除は ctrl+u。"
       ),
       (
         "inputSchema",
@@ -194,7 +194,7 @@ let tools: [[String: Any]] =
       ("name", "activate_workspace"),
       (
         "description",
-        "休眠/背景 workspace をアクティブ化して選択タブを即時 mount／再結合し、隠れ端末タブを順次 mount する"
+        "休眠/背景 workspace をアクティブ化して選択タブを即時 mount／再結合し、隠れ端末タブを順次起こす"
           + "（隠れハーネスタブは休眠維持）。戻り値は activeWorkspaceId と全タブの tabId 群（隠れハーネスも含む）。"
           + "0タブ WS は空状態を表示（シェルは自動起動せず tabIds は空配列）。既にアクティブなら no-op で成功。"
       ),

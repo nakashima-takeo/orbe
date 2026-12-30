@@ -98,7 +98,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let emptyOther = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 40))
     emptyOther.string = "cleared selection"
     emptyOther.setSelectedRange(NSRange(location: 0, length: 0))
-    body.hostView.addSubview(emptyOther)
+    env.host.addSubview(emptyOther)
     defer { emptyOther.removeFromSuperview() }
     window.makeFirstResponder(emptyOther)
 
@@ -144,10 +144,10 @@ extension HarnessWindowFocusAndRoutingTests {
     let composer = try awaitComposerLanding(
       stream: stream, window: window, "次シナリオ前に入力欄へ復帰する")
     let otherView = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 40))
-    body.hostView.addSubview(otherView)
+    env.host.addSubview(otherView)
     defer { otherView.removeFromSuperview() }
 
-    window.makeFirstResponder(body.hostView)
+    window.makeFirstResponder(env.host)
     deliverKeyDown(NSEvent.key("\t", []), to: window)
     XCTAssertTrue(window.firstResponder === composer, "非確認待ちの .host から Tab 1 打で入力欄へ移る")
     window.makeFirstResponder(otherView)
@@ -168,7 +168,7 @@ extension HarnessWindowFocusAndRoutingTests {
 
     deliverKeyDown(NSEvent.key("\t", []), to: window)
     XCTAssertTrue(window.firstResponder === dock, "選択保護中の .other から Tab 1 打で確認カード本体へ移る")
-    window.makeFirstResponder(body.hostView)
+    window.makeFirstResponder(env.host)
     deliverKeyDown(NSEvent.key("\t", []), to: window)
     XCTAssertTrue(window.firstResponder === dock, "確認待ち中の .host から Tab 1 打で確認カード本体へ移る")
 

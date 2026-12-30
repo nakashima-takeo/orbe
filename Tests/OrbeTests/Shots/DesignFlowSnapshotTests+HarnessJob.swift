@@ -18,7 +18,7 @@ extension DesignFlowSnapshotTests {
           entries: DesignSceneFixtures.harnessLiveCompletedEntries())
       ])
     let body = HarnessTabBody(
-      conversationId: id, cwd: saved.cwd, hostView: HarnessTabHostView(), binding: .dormant)
+      conversationId: id, cwd: saved.cwd, binding: .dormant)
     defer { body.detachForClose() }
     let localization = LocalizationStore(language: .ja)
     let tab = HarnessStreamModel(body: body, localization: localization)

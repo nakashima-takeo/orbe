@@ -62,7 +62,7 @@ agy は信頼していないフォルダで起動すると、信頼するかの�
 
 制御 API と `orb agent spawn` / `orb agent resume`（[control/cli](../control/cli.md)）からも起こせる。**GUI と同じ経路**を通る——新しく起こすのは GUI と同じ 1 本の関数で、絶対パス直起動（カスタム設定時は `/bin/sh -c --`）・PATH 注入・cwd フォールバックの組成をそのまま共有し、再開は[会話の再開の組み立て](#会話の再開の組み立て)の 1 か所を通り、未設定時は絶対パス直起動・カスタム設定時は `/bin/sh -c --` で起動する。起動のされ方が入口ごとに割れると、その差は「GUI からは動くが CLI からは動かない」という遠い形で出る。
 
-外部起動だけが持つのは対象 workspace の指定で、**指定しても前面化しない**（[control/api](../control/api.md) の mount 境界）。外部起動（`spawn_agent`）の起動対象と既定解決は外部 CLI（`claude` / `codex` / `agy`）に限定する。`default-agent` が `"harness"` に設定されている場合でも外部 CLI の先頭へフォールバックし、明示 `"harness"` 指定は未検出エラーで拒否する。
+外部起動だけが持つのは対象 workspace の指定で、**指定しても前面化しない**（[control/api](../control/api.md#境界)）。外部起動（`spawn_agent`）の起動対象と既定解決は外部 CLI（`claude` / `codex` / `agy`）に限定する。`default-agent` が `"harness"` に設定されている場合でも外部 CLI の先頭へフォールバックし、明示 `"harness"` 指定は未検出エラーで拒否する。
 
 resume 起動は永続復元だけでなく `orb agent resume` からも走る。セッション ID は `orb tab list --json` の `agentSessionId`（hook 報告が入ってから値を持つ）から取る。
 

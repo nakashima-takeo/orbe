@@ -56,7 +56,7 @@ extension WindowControllerHarnessAdapterTests {
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()), scope: .global)
     XCTAssertFalse(background.isConnecting)
     XCTAssertNil(background.connectFailure)
-    XCTAssertEqual(background.hostView.streamModel?.composer.draft, "!say background")
+    XCTAssertEqual(wc.harnessHost(of: background)?.streamModel?.composer.draft, "!say background")
     pumpMain(
       until: {
         guard case .live(let hub) = front.binding else { return false }
@@ -79,7 +79,7 @@ extension WindowControllerHarnessAdapterTests {
       wc.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say fallback-retried", selects: true))
     let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     guard case .allFallbackCandidatesUnavailable(_, true)? = body.connectFailure else {
       return XCTFail("前提: アダプタ起因だけの全候補不可: \(String(describing: body.connectFailure))")
     }
@@ -173,7 +173,7 @@ extension WindowControllerHarnessAdapterTests {
       wc.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: firstInput, selects: selects))
     let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(nil), "前提: 全 CLI 未導入で失敗")
     XCTAssertEqual(stream.composer.draft, firstInput, "前提: 入力欄へ原文を戻している")
     return (body, stream)

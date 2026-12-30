@@ -1,6 +1,7 @@
 #if DEBUG
   import AppKit
   import OrbeEditorCore
+  import OrbeTerminalCore
   import OrbeTerminalWire
   import SwiftUI
 
@@ -353,6 +354,7 @@
     var onEvent: ((TerminalEvent) -> Void)?
     var onStatusChange: (() -> Void)?
     let status = TerminalStatus.available
+    var isAwaitingStart = false
     let acceptsInput = false
     let hasRunningShell = false
     let isCatchingUp = false
@@ -361,7 +363,7 @@
     func reconnect(to terminal: RunningTerminal) {}
     func keep(_ value: Data) {}
     func paste(_ text: String) {}
-    func press(_ key: SurfaceKeyInput) {}
+    func press(_ key: TerminalKeyPress) {}
     func discardHeldInputs() {}
     func readText(scrollback: Bool, completion: @escaping (String?) -> Void) { completion("") }
     func makeSurface(in view: SurfaceView) -> GhosttySurface? { nil }
@@ -383,9 +385,11 @@
     @MainActor func showFixtureTab(cwd: String) -> WorkspaceTab {
       let tab = WorkspaceTab(id: 1, cwd: cwd, group: group, terminal: FixtureTerminal())
       tab.recordMaterializationStarted()
-      tab.terminalBody!.makeFace()
-      view.add(face: tab.tabFace!)
-      view.show(face: tab.tabFace!)
+      let face = GroupFacesView.TabFace.terminal(
+        SurfaceScrollView(
+          surfaceView: SurfaceView(frame: .zero, terminal: tab.terminalBody!.terminal)))
+      view.add(face: face)
+      view.show(face: face)
       return tab
     }
   }

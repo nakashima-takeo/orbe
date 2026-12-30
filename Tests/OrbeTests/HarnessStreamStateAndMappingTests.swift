@@ -19,7 +19,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
   func testAllSixBindingsMapToExpectedScreenModesAndConnectingPriority() throws {
     let convId = UUID()
     let body = HarnessTabBody(
-      conversationId: convId, cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(),
+      conversationId: convId, cwd: TestScratch.caseDir.path,
       binding: .dormant)
     defer { body.detachForClose() }
     let model = HarnessStreamModel(body: body)
@@ -58,7 +58,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
-    let model = try XCTUnwrap(body.hostView.streamModel)
+    let model = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
 
     XCTAssertEqual(wc.model.overlay, .none)
     model.actions.onOpenAdapterSettings(.codex)
@@ -262,7 +262,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
 
     body.detachForClose()
     let freshBody = HarnessTabBody(
-      conversationId: UUID(), cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(),
+      conversationId: UUID(), cwd: TestScratch.caseDir.path,
       binding: .failed("crash"))
     defer { freshBody.detachForClose() }
     let freshModel = HarnessStreamModel(body: freshBody)

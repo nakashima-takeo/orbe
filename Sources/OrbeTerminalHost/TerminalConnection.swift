@@ -13,6 +13,7 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
   private let connection: FramedConnection
   private var terminal: HostedTerminal?
   private var launch: (request: LaunchRequest, input: [UInt8])?
+  private var pasted: [UInt8] = []
   private var encoding: ScreenEncoding?
   private var unsent = FrameQueue()
   private var isSending = false
@@ -93,6 +94,11 @@ final class TerminalConnection: TerminalReceiver, @unchecked Sendable {
       terminal?.write(bytes, from: self)
       launch?.input += bytes
       launchAfterInput()
+    case .key(let press): terminal?.press(press, from: self)
+    case .paste(let text): if terminal != nil { pasted += text }
+    case .pasteEnd:
+      terminal?.paste(pasted, from: self)
+      pasted = []
     case .resize(let size): terminal?.resize(size, from: self)
     case .apply(let settings): terminal?.apply(settings, from: self)
     case .setVisible(let isVisible): terminal?.setVisible(isVisible, from: self)

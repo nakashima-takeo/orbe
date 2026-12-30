@@ -326,7 +326,7 @@ extension HarnessStreamModel {
   ) {
     composer.disarmInterrupt()
     search.discardPendingStep()
-    boundBody?.hostView.clearHoveredLink()
+    hostView?.clearHoveredLink()
     let tracker = scrollTracker(for: sessionId)
     tracker.scrollLatch?.beginIntent(intent)
     tracker.lastJumpedTurnIndex = nil

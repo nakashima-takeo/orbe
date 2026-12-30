@@ -16,6 +16,7 @@ extension WindowController {
     let lost = store.allTabs().map(\.tab).filter { $0.terminalBody?.terminal.status == .lost }
     guard !lost.isEmpty else { return }
     let ended = lost.compactMap { $0.returnToDormant(with: terminals.makeTerminal(for: $0.id)) }
+    releaseTabFaces(of: lost)
     reconcileTabFaces()
     ended.forEach { $0.close() }
     if lost.contains(where: { $0 === current.selectedTab }) {
@@ -23,7 +24,7 @@ extension WindowController {
     } else {
       reconcileContent()
       refreshChrome()
-      scheduleHiddenMounts(for: current)
+      scheduleHiddenWakes(for: current)
     }
     scheduleSave()
     if showsNotice, presentsUI, !isShowingReopenedNotice {

@@ -44,11 +44,11 @@ final class TerminalProgramStatusTests: OrbeTestCase {
       workspaceId: nil, cwd: nil, command: "/usr/bin/python3 \(scriptURL.path)", openedByJob: false
     ).get()
     let tab = try XCTUnwrap(controller.controlResolveTab(tabId))
-    let surface = try XCTUnwrap(tab.surface)
+    let surface = try XCTUnwrap(controller.surfaceView(of: tab))
     pumpMain(
       until: {
         tab.screenText(scrollback: false).contains("READY")
-          && surface.surface?.inputHandling == .pass
+          && surface.surface?.inputs.handling == .pass
       }, timeout: ControlProcess.tabSettleTimeout, "端末が対応の有無の問い合わせに答える")
     controller.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "working"))

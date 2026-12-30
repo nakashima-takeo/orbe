@@ -90,7 +90,7 @@ final class WindowControllerTabControlTests: OrbeTestCase {
     let wc = try restore(activeWorkspace: 0, [tabbed("main"), tabbed("background")])
     XCTAssertEqual(wc.window.title, "main", "前提: main がアクティブ")
     let main = try XCTUnwrap(wc.activeTab)
-    let terminal = try XCTUnwrap(main.surface)
+    let terminal = try XCTUnwrap(wc.surfaceView(of: main))
     terminal.showSearch()
     let searchBar = try XCTUnwrap(terminal.searchBar)
     pumpMain(until: { wc.window.firstResponder is NSTextView }, "前提: main の検索欄にフォーカス")
@@ -104,7 +104,7 @@ final class WindowControllerTabControlTests: OrbeTestCase {
     }
     XCTAssertEqual(wc.window.title, "background", "別 WS のタブ focus は当該 WS を activate する")
     XCTAssertTrue(
-      wc.window.firstResponder === wc.current.selectedTab?.surface,
+      wc.window.firstResponder === wc.current.selectedTab.flatMap { wc.surfaceView(of: $0) },
       "first responder はそのタブの surface へ移る")
 
     wc.showWorkspacePalette()

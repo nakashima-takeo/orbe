@@ -151,11 +151,12 @@ final class SurfaceView: NSView {
 
   private func updateSize() {
     dispatchPrecondition(condition: .onQueue(.main))
-    guard let surface = surfacePtr else { return }
+    guard let surface, let pointer = surface.ptr else { return }
     let scale = backingScale
     guard let px = Self.surfacePixels(bounds: bounds.size, scale: scale) else { return }
-    ghostty_surface_set_content_scale(surface, scale, scale)
-    ghostty_surface_set_size(surface, px.width, px.height)
+    ghostty_surface_set_content_scale(pointer, scale, scale)
+    ghostty_surface_set_size(pointer, px.width, px.height)
+    surface.reportSize()
   }
 
   override func viewDidHide() {

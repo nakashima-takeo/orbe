@@ -45,10 +45,10 @@ extension HarnessWindowFocusAndRoutingTests {
     nextTurn()
     flush(window)
     let streamAnchor = try awaitRegionAnchor(.stream, stream: stream, window: window)
-    let streamOther = makeRegionOtherView(matching: streamAnchor, in: body.hostView)
+    let streamOther = makeRegionOtherView(matching: streamAnchor, in: env.host)
     defer { streamOther.removeFromSuperview() }
     XCTAssertEqual(
-      stream.focusCoordinator.otherResponderRegion(streamOther, in: body.hostView), .stream,
+      stream.focusCoordinator.otherResponderRegion(streamOther, in: env.host), .stream,
       "inspectSession＋flush 後もストリーム領域を正確に判別できる")
 
     window.makeFirstResponder(streamOther)

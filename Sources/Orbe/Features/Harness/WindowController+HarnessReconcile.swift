@@ -162,7 +162,7 @@ extension WindowController {
     workspace: Workspace,
     inspection: HarnessWorkspaceInspection
   ) -> AutoRetryOutcome {
-    guard let stream = body.hostView.streamModel,
+    guard let stream = harnessHost(of: tab)?.streamModel,
       let input = stream.autoRetryFreshInput(
         editingStashSeq: model.harnessStashPopover?.stream === stream
           ? model.harnessStashPopover?.editedSeq : nil)

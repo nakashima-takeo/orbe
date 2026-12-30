@@ -15,14 +15,14 @@ extension HarnessLiveStateTests {
 
     var clock = Date(timeIntervalSince1970: 1_000)
     let body = HarnessTabBody(
-      conversationId: convId, cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(),
+      conversationId: convId, cwd: TestScratch.caseDir.path,
       binding: .fresh())
     defer { body.detachForClose() }
     body.now = { clock }
 
     var transitions: [String?] = []
-    body.onProjectionChange = { change in
-      transitions.append(change.current?.state)
+    body.onEvent = { [unowned body] event in
+      if case .agentChanged = event { transitions.append(body.projectedStatus?.state) }
     }
 
     let gate = AsyncGate()
@@ -170,11 +170,13 @@ extension HarnessLiveStateTests {
       workspaceRootPath: dir, title: "再開", createdAt: stamp, updatedAt: stamp, closure: nil,
       sessions: [])
     let body2 = HarnessTabBody(
-      conversationId: convId2, cwd: dir, hostView: HarnessTabHostView(),
+      conversationId: convId2, cwd: dir,
       binding: .saved(saved, failure: nil))
     defer { body2.detachForClose() }
     var transitions2: [String?] = []
-    body2.onProjectionChange = { transitions2.append($0.current?.state) }
+    body2.onEvent = { [unowned body2] event in
+      if case .agentChanged = event { transitions2.append(body2.projectedStatus?.state) }
+    }
     var savedToken: UInt64 = 0
     body2.beginConnectTask { token in
       savedToken = token
@@ -186,9 +188,11 @@ extension HarnessLiveStateTests {
     XCTAssertEqual(transitions2, ["working", "idle"], "firstInput なし attachHub で idle へ 1 回遷移")
 
     let body3 = HarnessTabBody(
-      conversationId: UUID(), cwd: dir, hostView: HarnessTabHostView(), binding: .fresh())
+      conversationId: UUID(), cwd: dir, binding: .fresh())
     var transitions3: [String?] = []
-    body3.onProjectionChange = { transitions3.append($0.current?.state) }
+    body3.onEvent = { [unowned body3] event in
+      if case .agentChanged = event { transitions3.append(body3.projectedStatus?.state) }
+    }
     var failToken: UInt64 = 0
     body3.beginConnectTask { token in
       failToken = token
@@ -206,7 +210,7 @@ extension HarnessLiveStateTests {
     body3.beginConnectTask { _ in Task { _ = await gate.wait(resumeOnCancel: true) } }
     transitions3.removeAll()
     body3.detachForClose()
-    XCTAssertTrue(transitions3.isEmpty, "detachForClose では onProjectionChange を発火しない")
+    XCTAssertTrue(transitions3.isEmpty, "detachForClose ではイベントを出さない")
     XCTAssertNil(body3.projectedStatus)
   }
 

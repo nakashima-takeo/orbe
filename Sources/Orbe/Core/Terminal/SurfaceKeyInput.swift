@@ -1,6 +1,6 @@
 import GhosttyKit
 
-struct SurfaceKeyInput: Equatable {
+struct SurfaceKeyInput {
   static let noKeycode: UInt32 = .max
 
   let keycode: UInt32

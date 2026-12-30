@@ -58,7 +58,7 @@ final class SurfaceFocusTests: OrbeTestCase {
     let controller = dump.controller
     let other = try XCTUnwrap(controller.regularWorkspaces.last)
     expect(Self.focusOut, from: dump.stream, "通知の有効化時はフォーカスなし")
-    XCTAssertTrue(window.firstResponder === dump.tab.surface, "初期状態では端末が first responder であること")
+    XCTAssertTrue(window.firstResponder === dump.surface, "初期状態では端末が first responder であること")
     window.isKey = true
     expect(Self.focusIn, from: dump.stream, "ワークスペース切替前に端末がフォーカスを取得")
 

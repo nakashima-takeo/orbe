@@ -16,7 +16,7 @@ extension HarnessStreamLifecycleTests {
     }
 
     let body = HarnessTabBody(
-      conversationId: convId, cwd: cwd, hostView: HarnessTabHostView(), binding: .fresh())
+      conversationId: convId, cwd: cwd, binding: .fresh())
     defer { body.detachForClose() }
     let model = HarnessStreamModel(body: body)
     var fatalBodyChangeCount = 0
@@ -230,7 +230,7 @@ extension HarnessStreamLifecycleTests {
     }
 
     let body = HarnessTabBody(
-      conversationId: convId, cwd: cwd, hostView: HarnessTabHostView(), binding: .fresh())
+      conversationId: convId, cwd: cwd, binding: .fresh())
     defer { body.detachForClose() }
     let model = HarnessStreamModel(body: body)
     body.onChange = { [weak model] change in
