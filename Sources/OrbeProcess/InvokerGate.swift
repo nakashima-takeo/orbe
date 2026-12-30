@@ -6,7 +6,7 @@ public enum InvokerGate {
     case mcpServer
   }
 
-  public static func conversationProcess(of invocation: Invocation) -> pid_t? {
+  public static func codexProcess(of invocation: Invocation) -> pid_t? {
     let origin =
       switch invocation {
       case .hook: getsid(0)
@@ -18,7 +18,7 @@ public enum InvokerGate {
 
   public static func admitsCaller(agent: String, as invocation: Invocation) -> Bool {
     guard agent == "codex" else { return true }
-    guard let process = conversationProcess(of: invocation), let entry = ProcessEntry(pid: process)
+    guard let process = codexProcess(of: invocation), let entry = ProcessEntry(pid: process)
     else { return false }
     return entry.hasControllingTerminal
   }

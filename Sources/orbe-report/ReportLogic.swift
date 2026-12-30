@@ -31,7 +31,7 @@ func isSubagentReport(_ obj: [String: Any]?) -> Bool {
 }
 
 func isNonInteractiveLaunch(
-  agent: String, env: [String: String], cliArguments: () -> [String]?
+  agent: String, env: [String: String], codexArguments: () -> [String]?
 ) -> Bool {
   switch agent {
   case "claude":
@@ -39,7 +39,7 @@ func isNonInteractiveLaunch(
     return env["CLAUDE_CODE_ENTRYPOINT"] == "sdk-cli"
       && env["CLAUDE_CODE_SESSION_ATTENDED"] == "0"
   case "codex":
-    return cliArguments().flatMap(firstCodexWord).map(["exec", "e", "review"].contains) ?? false
+    return codexArguments().flatMap(firstCodexWord).map(["exec", "e", "review"].contains) ?? false
   default:
     return false
   }

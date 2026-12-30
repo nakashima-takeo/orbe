@@ -21,7 +21,7 @@ guard InvokerGate.admitsCaller(agent: agent, as: .hook) else { exit(0) }
 let hookObj = parseHookJSON(FileHandle.standardInput.readDataToEndOfFile())
 
 let isNonInteractive = isNonInteractiveLaunch(agent: agent, env: env) {
-  InvokerGate.conversationProcess(of: .hook).flatMap(ProcessArguments.init)?.arguments
+  InvokerGate.codexProcess(of: .hook).flatMap(ProcessArguments.init)?.arguments
 }
 if isSubagentReport(hookObj) || isNonInteractive { exit(0) }
 
