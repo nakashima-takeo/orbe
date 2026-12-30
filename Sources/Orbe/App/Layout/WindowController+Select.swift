@@ -35,7 +35,7 @@ extension WindowController {
     let ws = current
     if let shown = editorShownTab, shown !== ws.selectedTab { editorShownTab = nil }
     if animated, let tab = ws.selectedTab {
-      tab.group.view.show(facesMode(of: tab.group), animated: true)
+      faces(of: tab.group).view.show(facesMode(of: tab.group), animated: true)
     }
     if statusModel.editingIndex != nil { endTabRename() }
     dismissTabAddMenuIfDetached()
@@ -89,7 +89,7 @@ extension WindowController {
     if model.overlay == .none {
       switch presentation {
       case .tab(let tab): tab.focus(in: window)
-      case .editor(let tab), .peek(let tab): tab.group.view.editor.focusEditor()
+      case .editor(let tab), .peek(let tab): faces(of: tab.group).view.editor.focusEditor()
       case .empty: window.makeFirstResponder(nil)
       }
     }

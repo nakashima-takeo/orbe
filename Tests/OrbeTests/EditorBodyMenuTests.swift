@@ -10,34 +10,34 @@ import XCTest
 final class EditorBodyMenuTests: OrbeTestCase {
   @MainActor
   private struct Hosted {
-    let tab: WorkspaceTab
+    let faces: GroupFaces
     let document: EditorDocument
     let surface: MetalTextSurface
-    var pane: EditorPaneView { tab.group.view.editor }
+    var pane: EditorPaneView { faces.view.editor }
   }
 
-  private func open(_ file: URL, in tab: WorkspaceTab) throws -> Hosted {
-    tab.group.editor.selectScreen(.files)
-    let document = try tab.group.editor.open(file, as: .pinned)
-    tab.group.view.layoutSubtreeIfNeeded()
+  private func open(_ file: URL, in faces: GroupFaces) throws -> Hosted {
+    faces.editor.selectScreen(.files)
+    let document = try faces.editor.open(file, as: .pinned)
+    faces.view.layoutSubtreeIfNeeded()
     catchUp(document)
     let surface = try engine(document)
     let board = NSPasteboard(name: .init("orbe-test-\(UUID().uuidString)"))
     board.setString("x", forType: .string)
     addTeardownBlock { board.releaseGlobally() }
     surface.placed.view.pasteboard = board
-    return Hosted(tab: tab, document: document, surface: surface)
+    return Hosted(faces: faces, document: document, surface: surface)
   }
 
-  private func editor(at root: String) -> WorkspaceTab {
-    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+  private func editor(at root: String) -> LoneTab {
+    let tab = LoneTab(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     hostEditor(tab, width: 900)
-    showInJapanese(tab.group.view.editor)
+    showInJapanese(tab.faces.view.editor)
     return tab
   }
 
   private func host(_ text: String) throws -> Hosted {
-    try open(try caseFile("a.txt", text), in: editor(at: TestScratch.caseDir.path))
+    try open(try caseFile("a.txt", text), in: editor(at: TestScratch.caseDir.path).faces)
   }
 
   private func rightClick(
@@ -123,7 +123,7 @@ final class EditorBodyMenuTests: OrbeTestCase {
     let repo = try TempGitRepo()
     try repo.write("src/a b.txt", "1\n2\n3\n4\n")
     let tab = editor(at: repo.root)
-    let hosted = try open(repo.url("src/a b.txt"), in: tab)
+    let hosted = try open(repo.url("src/a b.txt"), in: tab.faces)
     func copied(_ hosted: Hosted, row: Int, column: CGFloat?) throws -> String? {
       try choose(
         .editorMenuCopyPathWithLine, in: try rightClick(hosted, row: row, column: column))
@@ -135,7 +135,7 @@ final class EditorBodyMenuTests: OrbeTestCase {
     XCTAssertEqual(try copied(hosted, row: 1, column: 0), "src/a b.txt:1-2", "選択の行")
     XCTAssertEqual(try copied(hosted, row: 3, column: nil), "src/a b.txt:4", "押した番号の行")
 
-    let outside = try open(try caseFile("outside.txt", "1\n"), in: tab)
+    let outside = try open(try caseFile("outside.txt", "1\n"), in: tab.faces)
     XCTAssertEqual(
       try copied(outside, row: 0, column: 0), outside.document.url.path + ":1", "根の外")
   }
@@ -169,23 +169,23 @@ final class EditorBodyMenuTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["add", "-A"]).isSuccess)
     try repo.write("both.txt", "again\n")
     let tab = editor(at: repo.root)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     pumpMain(until: { pane.tree.status != nil }, "git の状態が届く")
 
     let cases: [(path: String, kind: EditorDiff.Kind)] = [
       ("both.txt", .workingTree), ("staged.txt", .staged),
     ]
     for (path, kind) in cases {
-      let hosted = try open(repo.url(path), in: tab)
+      let hosted = try open(repo.url(path), in: tab.faces)
       let menu = try rightClick(hosted, row: 0, column: nil)
       XCTAssertEqual(groups(menu), [editing, references + [title(.editorMenuOpenDiff)]], path)
       try choose(.editorMenuOpenDiff, in: menu)
       XCTAssertEqual(
         pane.diff?.id, EditorDiff.Key(root: repo.root, path: path, kind: kind), path)
-      XCTAssertEqual(tab.group.editor.screen, .changes, path)
+      XCTAssertEqual(tab.faces.editor.screen, .changes, path)
     }
 
-    let unchanged = try open(repo.url("a.txt"), in: tab)
+    let unchanged = try open(repo.url("a.txt"), in: tab.faces)
     XCTAssertEqual(groups(try rightClick(unchanged, row: 0, column: nil)), [editing, references])
   }
 
@@ -195,16 +195,17 @@ final class EditorBodyMenuTests: OrbeTestCase {
     try repo.write("docs/spec/b.txt", "b\n")
     let dump = try dump(.paste)
     let tab = dump.tab
+    let faces = dump.controller.faces(of: tab.group)
     let terminal = try XCTUnwrap(tab.surface)
     tab.report(.pwd(repo.root + "/docs/spec"))
     dump.controller.showInEditor(tab)
     dump.controller.window.contentView?.layoutSubtreeIfNeeded()
-    let hosted = try open(repo.url("src/a.txt"), in: tab)
+    let hosted = try open(repo.url("src/a.txt"), in: faces)
 
     hosted.surface.selectedRange = NSRange(location: 2, length: 4)
     try choose(
       .editorMenuEnterReferenceInTerminal, in: try rightClick(hosted, row: 1, column: 0))
-    XCTAssertFalse(tab.group.view.isEditorOpen)
+    XCTAssertFalse(faces.view.isEditorOpen)
     XCTAssertTrue(dump.controller.window.firstResponder === terminal)
     func pasted(_ text: String) -> String { "\u{1b}[200~\(text)\u{1b}[201~" }
     let reference = pasted("../../src/a.txt:2-3 ")

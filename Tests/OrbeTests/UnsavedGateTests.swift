@@ -78,7 +78,7 @@ final class UnsavedGateTests: OrbeTestCase {
     ])
     let tabs = wc.current.tabs
     XCTAssertTrue(tabs[0].group === tabs[2].group, "前提: 同じ連")
-    edit(try tabs[0].group.editor.open(repo.url("a.txt"), as: .pinned))
+    edit(try wc.faces(of: tabs[0].group).editor.open(repo.url("a.txt"), as: .pinned))
 
     wc.closeTab(tabs[0], origin: .gesture)
     XCTAssertNil(wc.window.attachedSheet, "連の途中は問わない")
@@ -100,7 +100,7 @@ final class UnsavedGateTests: OrbeTestCase {
   func testProcessCloseOfTheLastTabDoesNotAsk() throws {
     let wc = try restore([TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])
     let tab = try XCTUnwrap(wc.activeTab)
-    edit(try tab.group.editor.open(repo.url("a.txt"), as: .pinned))
+    edit(try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned))
 
     wc.closeTab(tab, origin: .process)
     XCTAssertNil(wc.window.attachedSheet, "シェル終了は確認しない")
@@ -111,7 +111,7 @@ final class UnsavedGateTests: OrbeTestCase {
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
     let wc = try restore([TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])
     let tab = try XCTUnwrap(wc.activeTab)
-    let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let document = try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned)
     edit(document)
     try repo.write("a.txt", "outside\n")
 
@@ -130,7 +130,7 @@ final class UnsavedGateTests: OrbeTestCase {
     let wc = try restore([TabState(cwd: repo.root, agent: nil, explicitTitle: nil)])
     wc.createWorkspace(name: "other", rootPath: repo.root)
     let tab = try XCTUnwrap(wc.activeTab)
-    let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let document = try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned)
     edit(document)
     wc.showWorkspacePalette()
     nextTurn()
@@ -151,7 +151,8 @@ final class UnsavedGateTests: OrbeTestCase {
 
     wc.dismissPalette()
     wc.createWorkspace(name: "third", rootPath: repo.root)
-    edit(try XCTUnwrap(wc.activeTab).group.editor.open(repo.url("a.txt"), as: .pinned))
+    edit(
+      try wc.faces(of: XCTUnwrap(wc.activeTab).group).editor.open(repo.url("a.txt"), as: .pinned))
     wc.closeWorkspace(wc.activeWorkspace, origin: .controlAPI)
     XCTAssertNil(wc.window.attachedSheet)
     XCTAssertEqual(wc.regularWorkspaces.count, 1, "制御 API は黙って捨てる")
@@ -162,43 +163,47 @@ final class UnsavedGateTests: OrbeTestCase {
       TabState(cwd: repo.root, agent: nil, explicitTitle: nil),
       TabState(cwd: repo.root, agent: nil, explicitTitle: nil),
     ])
-    edit(try XCTUnwrap(wc.activeTab).group.editor.open(repo.url("a.txt"), as: .pinned))
+    edit(
+      try wc.faces(of: XCTUnwrap(wc.activeTab).group).editor.open(repo.url("a.txt"), as: .pinned))
     wc.createWorkspace(name: "other", rootPath: repo.root)
     try repo.write("b.txt", "b\n")
-    edit(try XCTUnwrap(wc.activeTab).group.editor.open(repo.url("b.txt"), as: .pinned))
+    edit(
+      try wc.faces(of: XCTUnwrap(wc.activeTab).group).editor.open(repo.url("b.txt"), as: .pinned))
     try repo.write("c.txt", "c\n")
-    edit(try XCTUnwrap(wc.store.home).tab.group.editor.open(repo.url("c.txt"), as: .pinned))
+    edit(
+      try wc.faces(of: XCTUnwrap(wc.store.home).tab.group).editor.open(
+        repo.url("c.txt"), as: .pinned))
     XCTAssertEqual(
       wc.unsavedDocuments().map(\.url.lastPathComponent).sorted(), ["a.txt", "b.txt", "c.txt"])
   }
 
   func testFileTabCloseAsksOnlyWhenDirty() throws {
-    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    tab.group.editor.selectScreen(.files)
+    let tab = LoneTab(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    tab.faces.editor.selectScreen(.files)
     let window = hostEditor(tab, width: 900)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     try repo.write("b.txt", "b\n")
-    let a = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    let b = try tab.group.editor.open(repo.url("b.txt"), as: .pinned)
+    let a = try tab.faces.editor.open(repo.url("a.txt"), as: .pinned)
+    let b = try tab.faces.editor.open(repo.url("b.txt"), as: .pinned)
 
     pane.requestClose([b.url])
-    XCTAssertEqual(tab.group.editor.documents.count, 1, "未保存でなければそのまま閉じる")
+    XCTAssertEqual(tab.faces.editor.documents.count, 1, "未保存でなければそのまま閉じる")
     XCTAssertNil(window.attachedSheet)
 
     edit(a)
     pane.requestClose([a.url])
-    XCTAssertEqual(tab.group.editor.documents.count, 1, "未保存なら確認")
+    XCTAssertEqual(tab.faces.editor.documents.count, 1, "未保存なら確認")
     window.endSheet(try XCTUnwrap(window.attachedSheet), returnCode: .alertFirstButtonReturn)
-    XCTAssertTrue(tab.group.editor.documents.isEmpty, "保存して閉じる")
+    XCTAssertTrue(tab.faces.editor.documents.isEmpty, "保存して閉じる")
     XCTAssertEqual(try String(contentsOf: repo.url("a.txt"), encoding: .utf8), "xone\n")
   }
 
   func testCommandSOverwritesOnlyTheDocumentThatWasConfirmed() throws {
-    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    tab.group.editor.selectScreen(.files)
+    let tab = LoneTab(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    tab.faces.editor.selectScreen(.files)
     let window = hostEditor(tab, width: 900)
-    let pane = tab.group.view.editor
-    let a = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let pane = tab.faces.view.editor
+    let a = try tab.faces.editor.open(repo.url("a.txt"), as: .pinned)
     window.makeFirstResponder(a.surface.placeView)
     edit(a)
     try repo.write("a.txt", "outside\n")
@@ -212,8 +217,8 @@ final class UnsavedGateTests: OrbeTestCase {
 
     XCTAssertTrue(pane.performKeyEquivalent(with: .key("s")))
     try repo.write("b.txt", "b\n")
-    let b = try tab.group.editor.open(repo.url("b.txt"), as: .pinned)
-    XCTAssertTrue(tab.group.editor.activeDocument === b)
+    let b = try tab.faces.editor.open(repo.url("b.txt"), as: .pinned)
+    XCTAssertTrue(tab.faces.editor.activeDocument === b)
     window.endSheet(try XCTUnwrap(window.attachedSheet), returnCode: .alertFirstButtonReturn)
     XCTAssertEqual(
       try String(contentsOf: repo.url("a.txt"), encoding: .utf8), "xone\n", "同意した文書を上書き")

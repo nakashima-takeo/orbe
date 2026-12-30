@@ -16,13 +16,14 @@
 
     @MainActor final class Scene {
       private let tab: WorkspaceTab
+      let faces: GroupFaces
       let directory: URL
-      var group: TabGroup { tab.group }
-      var pane: EditorPaneView { group.view.editor }
+      var pane: EditorPaneView { faces.view.editor }
       private var warmWindow: NSWindow?
 
-      init(tab: WorkspaceTab, directory: URL) {
+      init(tab: WorkspaceTab, faces: GroupFaces, directory: URL) {
         self.tab = tab
+        self.faces = faces
         self.directory = directory
       }
 
@@ -43,11 +44,11 @@
       var isReady: Bool {
         pane.tree.status?.badge(of: "README.md") == .modified
           && pane.tree.status?.badge(of: "docs/spec/editor/shell.md") == .added
-          && group.editor.documents.allSatisfy { $0.waitUntilCaughtUp(timeout: 0) }
+          && faces.editor.documents.allSatisfy { $0.waitUntilCaughtUp(timeout: 0) }
       }
 
       func openMoreFiles() throws {
-        let session = group.editor
+        let session = faces.editor
         try session.open(directory.appendingPathComponent("docs/spec/editor/shell.md"), as: .pinned)
         let notes = try session.open(directory.appendingPathComponent("notes.txt"), as: .pinned)
         session.documentStack(of: notes).responder.perform(
@@ -62,7 +63,7 @@
       }
 
       var isOpenFilesReady: Bool {
-        let session = group.editor
+        let session = faces.editor
         let badges = session.documents.map { session.badge(of: $0) }
         return session.documents.count == 5
           && session.documents.contains { $0.isDiskChanged }
@@ -107,18 +108,18 @@
       try "todo\n".write(
         to: dir.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
 
-      let group = TabGroup(
-        key: GitWorktreeRoot.root(of: dir.path),
+      let faces = GroupFaces(
+        group: TabGroup(key: GitWorktreeRoot.root(of: dir.path)),
         editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-      let tab = group.showFixtureTab(cwd: dir.path)
-      group.editor.selectScreen(.files)
-      let readmeDocument = try group.editor.open(readme, as: .pinned)
-      group.editor.documentStack(of: readmeDocument).responder.perform(
+      let tab = faces.showFixtureTab(cwd: dir.path)
+      faces.editor.selectScreen(.files)
+      let readmeDocument = try faces.editor.open(readme, as: .pinned)
+      faces.editor.documentStack(of: readmeDocument).responder.perform(
         Selector(("insertText:")), with: "# ")
-      _ = try group.editor.open(dir.appendingPathComponent("docs/design/tokens.json"), as: .preview)
-      _ = try group.editor.open(
+      _ = try faces.editor.open(dir.appendingPathComponent("docs/design/tokens.json"), as: .preview)
+      _ = try faces.editor.open(
         dir.appendingPathComponent("Sources/Orbe/Features/Editor/FileTree.swift"), as: .pinned)
-      return Scene(tab: tab, directory: dir)
+      return Scene(tab: tab, faces: faces, directory: dir)
     }
 
     private struct ShellPane: NSViewRepresentable {
@@ -370,9 +371,19 @@
     func close() {}
   }
 
-  extension TabGroup {
+  extension GroupFaces {
+    @MainActor static func fixtureWithoutAutoFetch(root: String, queriesRoot: URL) -> GroupFaces {
+      let faces = GroupFaces(
+        group: TabGroup(key: root),
+        editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
+      var settings = SettingsLayer()
+      settings[SettingKeys.scmAutoFetch] = false
+      faces.view.editor.settings = { EffectiveSettings(settings) }
+      return faces
+    }
+
     @MainActor func showFixtureTab(cwd: String) -> WorkspaceTab {
-      let tab = WorkspaceTab(id: 1, cwd: cwd, group: self, terminal: FixtureTerminal())
+      let tab = WorkspaceTab(id: 1, cwd: cwd, group: group, terminal: FixtureTerminal())
       tab.recordMaterializationStarted()
       tab.terminalBody!.makeFace()
       view.add(face: tab.tabFace!)

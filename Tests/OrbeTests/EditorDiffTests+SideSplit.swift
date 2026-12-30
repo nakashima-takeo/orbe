@@ -7,7 +7,7 @@ import XCTest
 @testable import OrbeEditorEngine
 
 extension EditorDiffTests {
-  private func tab(body: CGFloat) -> (WorkspaceTab, NSWindow) {
+  private func tab(body: CGFloat) -> (LoneTab, NSWindow) {
     tab(width: body + Theme.Layout.editorSidebar + Theme.Stroke.hairline)
   }
 
@@ -15,8 +15,8 @@ extension EditorDiffTests {
     resize(window, width: body + Theme.Layout.editorSidebar + Theme.Stroke.hairline)
   }
 
-  private func openSideDiff(_ tab: WorkspaceTab, _ path: String) throws -> EditorDiff {
-    let diff = try tab.group.editor.openDiff(id(path, .workingTree))
+  private func openSideDiff(_ tab: LoneTab, _ path: String) throws -> EditorDiff {
+    let diff = try tab.faces.editor.openDiff(id(path, .workingTree))
     pumpMain(until: { diff.presented == .side && diff.shownSurfaces.count == 2 }, "並列")
     return diff
   }
@@ -60,7 +60,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", [long, "ONE", long, "two"].joined(separator: "\n") + "\n")
     let gutter = Theme.Layout.editorDiffActionGutter
     let (tab, _) = tab(body: 1400 + gutter)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let diff = try openSideDiff(tab, "a.txt")
     XCTAssertEqual(try sideWidths(diff), [700, 700], "前提: 等分")
     XCTAssertEqual(pane.diffList?.layout.divider.width, gutter, "Changes 並列の境は 52pt ガター")
@@ -92,7 +92,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let gutter = Theme.Layout.editorDiffActionGutter
     let (tab, _) = tab(body: 1400 + gutter)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let diff = try openSideDiff(tab, "a.txt")
     try drag(pane, from: 700 + gutter / 2, to: 900 + gutter / 2)
     try release(pane, at: 900 + gutter / 2)
@@ -112,7 +112,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let gutter = Theme.Layout.editorDiffActionGutter
     let (tab, window) = tab(body: 1998 + gutter)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let diff = try openSideDiff(tab, "a.txt")
     try drag(pane, from: 999 + gutter / 2, to: 500 + gutter / 2)
     try release(pane, at: 500 + gutter / 2)
@@ -134,7 +134,7 @@ extension EditorDiffTests {
     try repo.write("b.txt", "one\nTWO\n")
     let gutter = Theme.Layout.editorDiffActionGutter
     let (tab, _) = tab(body: 1400 + gutter)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     _ = try openSideDiff(tab, "a.txt")
     try drag(pane, from: 700 + gutter / 2, to: 900 + gutter / 2)
     try release(pane, at: 900 + gutter / 2)
@@ -151,7 +151,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let gutter = Theme.Layout.editorDiffActionGutter
     let (tab, window) = tab(body: 1400 + gutter)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let diff = try openSideDiff(tab, "a.txt")
 
     resize(window, body: 999)

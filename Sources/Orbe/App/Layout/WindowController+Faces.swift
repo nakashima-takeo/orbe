@@ -33,7 +33,7 @@ extension WindowController {
   var chromeLocation: WorkspaceTab.Location? {
     switch presentation {
     case .tab(let tab): store.isHomeTab(tab) ? nil : .cwd(tab.cwd)
-    case .editor(let tab), .peek(let tab): tab.group.editorLocation
+    case .editor(let tab), .peek(let tab): faces(of: tab.group).editorLocation
     case .empty: nil
     }
   }
@@ -57,7 +57,7 @@ extension WindowController {
   func optionHoldDidChange() {
     switch presentation {
     case .editor(let tab), .peek(let tab):
-      tab.group.view.show(facesMode(of: tab.group), animated: true)
+      faces(of: tab.group).view.show(facesMode(of: tab.group), animated: true)
       consumeVisibleTabDone()
     case .tab, .empty: break
     }
@@ -98,12 +98,12 @@ extension WindowController {
 
   func findInProject() {
     if let tab = activeTab {
-      let pane = tab.group.view.editor
+      let pane = faces(of: tab.group).view.editor
       let seed = pane.projectSearchSeed()
       showInEditor(tab)
       pane.showProjectSearch(seed: seed)
     } else if let tab = openRootEditorTab() {
-      tab.group.view.editor.showProjectSearch(seed: nil)
+      faces(of: tab.group).view.editor.showProjectSearch(seed: nil)
     }
   }
 }

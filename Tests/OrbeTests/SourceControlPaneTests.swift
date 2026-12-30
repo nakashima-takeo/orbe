@@ -9,7 +9,7 @@ import XCTest
 final class SourceControlPaneTests: OrbeTestCase {
   struct Hosted {
     let repo: TempGitRepo
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let pane: EditorPaneView
     let window: NSWindow
     @MainActor var scm: ScmPanel { pane.scm }
@@ -150,7 +150,7 @@ final class SourceControlPaneTests: OrbeTestCase {
     let previous = hosted.scm.control
     let other = try TempGitRepo(name: "orbe-scm-pane-other")
 
-    hosted.tab.group.rekey(other.root)
+    hosted.tab.faces.rekey(other.root)
     pumpMain(until: { hosted.scm.control !== previous }, "新しい根のパネル")
     hosted.pane.commitPopup.open()
     pumpMain(
@@ -202,7 +202,7 @@ final class SourceControlPaneTests: OrbeTestCase {
     let hosted = host(repo)
     pumpMain(until: { hosted.scm.changes.changes.map(\.path) == ["a.txt"] }, "前の根の行")
 
-    hosted.tab.group.rekey(other.root)
+    hosted.tab.faces.rekey(other.root)
     pumpMain(until: { hosted.scm.changes.changes.map(\.path) == ["m.txt"] }, "新しい根の行")
     let row = try row(hosted, .changes, "m.txt")
     pumpMain(until: { self.slot(row, in: hosted.pane) != nil }, timeout: 3, "載っている列に新しい根の行")
@@ -214,7 +214,7 @@ final class SourceControlPaneTests: OrbeTestCase {
         modifierFlags: [], timestamp: 0, windowNumber: hosted.window.windowNumber, context: nil,
         eventNumber: 0, clickCount: 1, pressure: 1)!)
     XCTAssertEqual(
-      hosted.tab.group.editor.diff(on: .changes)?.id,
+      hosted.tab.faces.editor.diff(on: .changes)?.id,
       EditorDiff.Key(root: other.root, path: "m.txt", kind: .workingTree))
   }
 
@@ -253,17 +253,17 @@ final class SourceControlPaneTests: OrbeTestCase {
 
 extension SourceControlPaneTests {
   struct RootHosted {
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let pane: EditorPaneView
     let window: NSWindow
-    @MainActor var root: String { tab.group.key }
+    @MainActor var root: String { tab.tab.group.key }
     @MainActor var scm: ScmPanel { pane.scm }
   }
 
   func host(root: String, showsPanel: Bool = true, opensPopup: Bool = false) -> RootHosted {
-    let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    tab.group.editor.selectScreen(.files)
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    tab.faces.editor.selectScreen(.files)
+    let pane = tab.faces.view.editor
     let window = OrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: 900, height: 400), styleMask: [.borderless],
       backing: .buffered, defer: false)

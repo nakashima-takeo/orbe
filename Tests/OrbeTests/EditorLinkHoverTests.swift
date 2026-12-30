@@ -35,7 +35,7 @@ final class EditorLinkHoverTests: OrbeTestCase {
   func testEditorCodeBodyCommandHoverFlowsEndToEndToOverlayAndRespectsZOrder() throws {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let fx = try makeEditorPaneFixture()
-    let (window, group, pane) = (fx.window, fx.group, fx.pane)
+    let (window, faces, pane) = (fx.window, fx.faces, fx.pane)
     let urlA = "https://github.com/nakashima-takeo/orbe/pull/685"
     let urlB = "https://example.com/file-b"
 
@@ -45,17 +45,17 @@ final class EditorLinkHoverTests: OrbeTestCase {
     XCTAssertEqual(visibleHoverText(pane), urlA, "実テキスト面の ⌘ ホバーがオーバーレイへ届く")
     XCTAssertEqual(overlay.frame, pane.bodyRect, "本文ペイン（サイドバーの右・上バーの下）へ配置される")
 
-    let bodyViewA = try XCTUnwrap(pane.belowBar.subviews.first { $0 === group.editor.body.view })
+    let bodyViewA = try XCTUnwrap(pane.belowBar.subviews.first { $0 === faces.editor.body.view })
     try assertOverlayZOrder(overlay, in: pane, above: bodyViewA)
 
-    let docB = try group.editor.open(fx.fileB, as: .pinned)
+    let docB = try faces.editor.open(fx.fileB, as: .pinned)
     pane.sessionDidChange()
     flush(window)
     XCTAssertNil(visibleHoverText(pane), "本体切替（show）で即クリアされる")
 
     try hoverCodeURL(urlB, in: docB, window: window)
     XCTAssertEqual(visibleHoverText(pane), urlB)
-    let bodyViewB = try XCTUnwrap(pane.belowBar.subviews.first { $0 === group.editor.body.view })
+    let bodyViewB = try XCTUnwrap(pane.belowBar.subviews.first { $0 === faces.editor.body.view })
     try assertOverlayZOrder(overlay, in: pane, above: bodyViewB)
   }
 
@@ -71,16 +71,16 @@ final class EditorLinkHoverTests: OrbeTestCase {
     window.setContentSize(NSSize(width: 900, height: 540))
     window.isKey = true
     holdUntilTestEnds(window)
-    let group = TabGroup(key: repo.root)
-    let faces = group.view
-    let pane = faces.editor
-    faces.frame = NSRect(x: 0, y: 0, width: 900, height: 540)
-    window.contentView = faces
-    faces.show(.editor, animated: false)
+    let faces = GroupFaces(group: TabGroup(key: repo.root))
+    let view = faces.view
+    let pane = view.editor
+    view.frame = NSRect(x: 0, y: 0, width: 900, height: 540)
+    window.contentView = view
+    view.show(.editor, animated: false)
 
-    let diff = try group.editor.openDiff(
+    let diff = try faces.editor.openDiff(
       EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree))
-    group.editor.selectScreen(.changes)
+    faces.editor.selectScreen(.changes)
     pane.sessionDidChange()
     pumpMain(until: { diff.isCaughtUp }, "差分が組まれる")
     flush(window)
@@ -101,13 +101,13 @@ final class EditorLinkHoverTests: OrbeTestCase {
 
   func testEditorPaneTopLeftRetreatAvoidsOverlappingDockCard() throws {
     let fx = try makeEditorPaneFixture()
-    let (window, faces, pane) = (fx.window, fx.faces, fx.pane)
+    let (window, view, pane) = (fx.window, fx.faces.view, fx.pane)
     let longURL =
       "https://github.com/nakashima-takeo/orbe/blob/main/Sources/Orbe/Features/Editor/EditorPaneView.swift"
 
     pane.sidebar.setOpen(false)
     window.setContentSize(NSSize(width: 480, height: 540))
-    faces.frame = NSRect(x: 0, y: 0, width: 480, height: 540)
+    view.frame = NSRect(x: 0, y: 0, width: 480, height: 540)
     nextTurn()
     pane.needsLayout = true
     flush(window)
@@ -219,8 +219,7 @@ extension EditorLinkHoverTests {
 
   fileprivate struct EditorPaneFixture {
     let window: OrbeWindowFake
-    let group: TabGroup
-    let faces: GroupFacesView
+    let faces: GroupFaces
     let pane: EditorPaneView
     let documentA: EditorDocument
     let fileB: URL
@@ -247,17 +246,17 @@ extension EditorLinkHoverTests {
     window.isKey = true
     holdUntilTestEnds(window)
 
-    let group = TabGroup(key: dir)
-    let faces = group.view
-    let pane = faces.editor
-    faces.frame = NSRect(x: 0, y: 0, width: 900, height: 540)
-    window.contentView = faces
-    faces.show(.editor, animated: false)
-    let documentA = try group.editor.open(fileA, as: .pinned)
+    let faces = GroupFaces(group: TabGroup(key: dir))
+    let view = faces.view
+    let pane = view.editor
+    view.frame = NSRect(x: 0, y: 0, width: 900, height: 540)
+    window.contentView = view
+    view.show(.editor, animated: false)
+    let documentA = try faces.editor.open(fileA, as: .pinned)
     pane.sessionDidChange()
     flush(window)
     return EditorPaneFixture(
-      window: window, group: group, faces: faces, pane: pane, documentA: documentA, fileB: fileB)
+      window: window, faces: faces, pane: pane, documentA: documentA, fileB: fileB)
   }
 
   fileprivate func makeWindowControllerEditorFixture() throws -> WindowControllerEditorFixture {
@@ -287,10 +286,10 @@ extension EditorLinkHoverTests {
     }
     window.isKey = true
     let tab = try XCTUnwrap(controller.activeTab)
-    let faces = tab.group.view
+    let faces = controller.faces(of: tab.group).view
     let pane = faces.editor
     faces.show(.editor, animated: false)
-    _ = try tab.group.editor.open(fileA, as: .pinned)
+    _ = try controller.faces(of: tab.group).editor.open(fileA, as: .pinned)
     pane.sessionDidChange()
     flush(window)
     return WindowControllerEditorFixture(

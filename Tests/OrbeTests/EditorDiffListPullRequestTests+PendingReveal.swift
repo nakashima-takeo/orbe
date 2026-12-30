@@ -79,7 +79,7 @@ extension EditorDiffListPullRequestTests {
   func openPullRequestOverview(in env: TwoPullRequestHost) throws -> (
     EditorDiffList, PullRequestState
   ) {
-    env.tab.group.editor.selectScreen(.pullRequest)
+    env.tab.faces.editor.selectScreen(.pullRequest)
     env.pane.layoutSubtreeIfNeeded()
     pumpMain(
       until: { env.pane.pullRequest.state?.content?.number == 1 && env.pane.diffList != nil },

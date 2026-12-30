@@ -76,7 +76,7 @@ extension EditorDiffTests {
     let (tab, _) = tab()
     detachBodyFromChanges(tab)
 
-    let moved = try tab.group.editor.openDiff(id("moved.txt", .allChanges))
+    let moved = try tab.faces.editor.openDiff(id("moved.txt", .allChanges))
     pumpMain(until: { moved.isCaughtUp && moved.content == .ready }, "2 .R（テキスト元）が追いつく")
     XCTAssertEqual(moved.files.status?.entries["moved.txt"]?.unstaged, .renamed, "前提: 2 .R")
     guard case .twoWay? = moved.applied?.plan else {
@@ -87,7 +87,7 @@ extension EditorDiffTests {
     XCTAssertNotNil(moved.document)
     XCTAssertFalse(try engine(moved.newSurface).rows.hasRowBands)
 
-    let movedBin = try tab.group.editor.openDiff(id("moved_from_bin.txt", .allChanges))
+    let movedBin = try tab.faces.editor.openDiff(id("moved_from_bin.txt", .allChanges))
     pumpMain(until: { movedBin.isCaughtUp && movedBin.content == .ready }, "2 .R（バイナリ元）も表示可能")
     XCTAssertEqual(
       movedBin.files.status?.entries["moved_from_bin.txt"]?.unstaged, .renamed, "前提: バイナリ元の 2 .R")
@@ -95,7 +95,7 @@ extension EditorDiffTests {
     XCTAssertNil(movedBin.middle)
     XCTAssertNotNil(movedBin.document)
 
-    let gone = try tab.group.editor.openDiff(id("gone_ita.txt", .allChanges))
+    let gone = try tab.faces.editor.openDiff(id("gone_ita.txt", .allChanges))
     pumpMain(until: { gone.content == .unavailable(.nowhere) }, "削除済み intent-to-add は nowhere")
     XCTAssertEqual(gone.files.status?.entries["gone_ita.txt"]?.unstaged, .deleted, "前提: 1 .D")
     XCTAssertNil(gone.middle)
@@ -110,7 +110,7 @@ extension EditorDiffTests {
 
     let (tab, _) = tab()
     detachBodyFromChanges(tab)
-    let diff = try tab.group.editor.openDiff(id("ign.txt", .allChanges))
+    let diff = try tab.faces.editor.openDiff(id("ign.txt", .allChanges))
     waitRows(diff, "追跡編集中は文書を開いて 2 層差分を出す") { $0.style(ofLine: 1) != nil }
     XCTAssertNotNil(diff.document, "前提: 初期は wasIgnoredRemoval == false で文書を持つ")
 
@@ -141,7 +141,7 @@ extension EditorDiffTests {
       }, "コミット後に entries から消えても無視ファイルを開かず nowhere になる")
     XCTAssertNil(diff.document, "コミット後に無視ファイルの実体を開いて露出しない")
     XCTAssertFalse(
-      tab.group.editor.heldDocuments.contains { $0.url.lastPathComponent == "ign.txt" },
+      tab.faces.editor.heldDocuments.contains { $0.url.lastPathComponent == "ign.txt" },
       "セッションにも無視ファイルの文書が開かれない")
   }
 

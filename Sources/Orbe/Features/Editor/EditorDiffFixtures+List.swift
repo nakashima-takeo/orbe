@@ -19,8 +19,8 @@
 
     @discardableResult
     func openList() throws -> EditorDiffList {
-      group.editor.selectScreen(.changes)
-      return try group.editor.showDiffList(
+      faces.editor.selectScreen(.changes)
+      return try faces.editor.showDiffList(
         .section(.changes), files: listedKeys, lead: EditorDiffFixtureLead())
     }
   }

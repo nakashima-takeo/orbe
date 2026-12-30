@@ -66,7 +66,7 @@ extension EditorDiffStageTests {
     try repo.write("bin_switch.txt", "work\n")
 
     let (tab, _) = makeTab(width: 900, height: 500)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let opened = try openAllChangesPane(pane, path: "bin_switch.txt")
     pumpMain(
       until: { opened.diff.isCaughtUp && opened.diff.resolved.layeredIndex != nil }, "画面内 3 層準備")
@@ -93,11 +93,11 @@ extension EditorDiffStageTests {
     try repo.write("no_nl.txt", "")
 
     let (tab, _) = makeTab(width: 900, height: 500)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     pane.scm.isLive = true
     pane.scm.isShown = true
-    let diff = try tab.group.editor.openDiff(key("no_nl.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
+    let diff = try tab.faces.editor.openDiff(key("no_nl.txt", .workingTree))
+    tab.faces.editor.selectScreen(.changes)
     pumpMain(until: { diff.isCaughtUp }, "空ファイル diff 準備")
     let list = try XCTUnwrap(pane.diffList)
     let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)
@@ -134,13 +134,13 @@ extension EditorDiffStageTests {
   }
 
   private func verifyReverseSingleLineToEmptyAndNumberSelectReentryGuard(
-    tab: WorkspaceTab, pane: EditorPaneView
+    tab: LoneTab, pane: EditorPaneView
   ) throws {
     try repo.write("no_nl_rev.txt", "old")
     XCTAssertTrue(repo.git(["add", "no_nl_rev.txt"]).isSuccess)
     XCTAssertTrue(repo.git(["commit", "-qm", "no newline rev"]).isSuccess)
     try repo.write("no_nl_rev.txt", "b")
-    let diff = try tab.group.editor.openDiff(key("no_nl_rev.txt", .workingTree))
+    let diff = try tab.faces.editor.openDiff(key("no_nl_rev.txt", .workingTree))
     pumpMain(until: { diff.isCaughtUp }, "b の作業ツリー diff 準備")
     let list = try XCTUnwrap(pane.diffList)
     let surface = try XCTUnwrap(diff.newSurface as? MetalTextSurface)

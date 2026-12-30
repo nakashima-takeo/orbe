@@ -11,7 +11,7 @@ extension EditorDiffTests {
 
   func testVTogglesViewedFromTheDiffBody() throws {
     let (diff, tab) = try commentedTab(Remote())
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     guard case .pullRequest(let state) = diff.id.kind else { return XCTFail("前提: PR の diff") }
     let window = try XCTUnwrap(pane.window)
     pane.focusDiff(try XCTUnwrap(diff.newSurface))
@@ -27,7 +27,7 @@ extension EditorDiffTests {
 
   func testVIsTypedIntoACommentField() throws {
     let (diff, tab) = try commentedTab(Remote())
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     guard case .pullRequest(let state) = diff.id.kind else { return XCTFail("前提: PR の diff") }
     let surface = try engine(diff.newSurface)
     let window = try XCTUnwrap(pane.window)
@@ -43,9 +43,9 @@ extension EditorDiffTests {
   func testVDoesNothingInAChangesDiff() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
+    let pane = tab.faces.view.editor
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
+    tab.faces.editor.selectScreen(.changes)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     pane.focusDiff(try XCTUnwrap(diff.newSurface))
     XCTAssertFalse(pane.handleViewedKey(viewedKey))
