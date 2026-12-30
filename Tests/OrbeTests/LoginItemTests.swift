@@ -1,0 +1,126 @@
+import Foundation
+import OrbePaths
+import OrbeTestSupport
+import XCTest
+
+@testable import Orbe
+
+final class LoginItemTests: OrbeTestCase {
+  private func launch(_ backend: FakeLoginItemBackend, channel: OrbePaths.Channel = .release) {
+    let item = LoginItem(backend: backend, channel: channel)
+    item.prepareAtLaunch()
+    _ = item.status
+  }
+
+  private var isSettled: Bool {
+    AppPreferences.current.bool(forKey: LoginItem.registrationSettledKey) == true
+  }
+
+  func testTheFirstReleaseLaunchRegistersOnceAndLaterLaunchesKeepItOff() {
+    let backend = FakeLoginItemBackend(status: .off)
+    launch(backend)
+    XCTAssertEqual(backend.registerCount, 1)
+    XCTAssertTrue(isSettled)
+
+    backend.status = .off
+    launch(backend)
+    XCTAssertEqual(backend.registerCount, 1)
+    XCTAssertEqual(backend.status, .off)
+  }
+
+  func testAFailedFirstRegistrationIsRetriedAtTheNextLaunch() {
+    let backend = FakeLoginItemBackend(status: .off)
+    backend.statusAfterRegister = nil
+    launch(backend)
+    XCTAssertEqual(backend.registerCount, 1)
+    XCTAssertFalse(isSettled)
+
+    backend.statusAfterRegister = .on
+    launch(backend)
+    XCTAssertEqual(backend.registerCount, 2)
+    XCTAssertTrue(isSettled)
+  }
+
+  func testAnExistingDecisionIsOnlyRecorded() {
+    for status in [LoginItem.Status.on, .disabledInSystemSettings] {
+      AppPreferences.current = InMemoryPreferences()
+      let backend = FakeLoginItemBackend(status: status)
+      launch(backend)
+      XCTAssertEqual(backend.registerCount, 0, "\(status)")
+      XCTAssertTrue(isSettled, "\(status)")
+    }
+  }
+
+  func testTheDevChannelNeverRegistersAtLaunch() {
+    let backend = FakeLoginItemBackend(status: .off)
+    launch(backend, channel: .dev)
+    XCTAssertEqual(backend.registerCount, 0)
+    XCTAssertFalse(isSettled)
+  }
+
+  func testAChangeInSettingsStopsTheFirstRegistration() {
+    for accepted in [true, false] {
+      AppPreferences.current = InMemoryPreferences()
+      let backend = FakeLoginItemBackend(status: .on)
+      backend.statusAfterUnregister = accepted ? .off : nil
+      let item = LoginItem(backend: backend, channel: .release)
+      XCTAssertEqual(item.turn(on: false), accepted ? .off : .on)
+
+      backend.status = .off
+      launch(backend)
+      XCTAssertEqual(backend.registerCount, 0, "accepted: \(accepted)")
+    }
+  }
+
+  func testReopeningAtLoginIsExcludedOnlyWhileOn() {
+    let registered = FakeLoginItemBackend(status: .off)
+    launch(registered)
+    pumpMain(until: { registered.excludeCount == 1 }, "登録した起動で対象から外す")
+
+    let off = FakeLoginItemBackend(status: .off)
+    let item = LoginItem(backend: off, channel: .dev)
+    item.prepareAtLaunch()
+    _ = item.turn(on: false)
+    XCTAssertEqual(off.excludeCount, 0)
+    XCTAssertEqual(item.turn(on: true), .on)
+    XCTAssertEqual(off.excludeCount, 1)
+  }
+
+  func testOnlyAnAppInAnApplicationsFolderIsEligible() {
+    let folders = ["/Applications", "/Users/someone/Applications"].map {
+      URL(fileURLWithPath: $0, isDirectory: true)
+    }
+    func isEligible(_ path: String?, isIsolated: Bool = false) -> Bool {
+      LoginItemEligibility.isEligible(
+        appURL: path.map { URL(fileURLWithPath: $0, isDirectory: true) }, isIsolated: isIsolated,
+        applicationFolders: folders)
+    }
+    for path in [
+      "/Applications/Orbe.app", "/Applications/Tools/Orbe.app",
+      "/Users/someone/Applications/Orbe.app",
+    ] {
+      XCTAssertTrue(isEligible(path), path)
+      XCTAssertFalse(isEligible(path, isIsolated: true), path)
+    }
+    for path in [
+      "/Volumes/Orbe/Orbe.app", "/Users/someone/orbe/build/Orbe.app",
+      "/ApplicationsOld/Orbe.app", "/Applications/Xcode.app/Contents/Developer/usr/bin",
+    ] {
+      XCTAssertFalse(isEligible(path), path)
+    }
+    XCTAssertFalse(isEligible(nil))
+  }
+
+  func testALinkInTheApplicationsFolderIsJudgedByItsDestination() throws {
+    let folder = TestScratch.caseDir.appendingPathComponent("Applications", isDirectory: true)
+    let build = TestScratch.caseDir.appendingPathComponent("build/Orbe.app", isDirectory: true)
+    for url in [folder, build] {
+      try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    }
+    let link = folder.appendingPathComponent("Orbe.app")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: build)
+    XCTAssertFalse(
+      LoginItemEligibility.isEligible(
+        appURL: link, isIsolated: false, applicationFolders: [folder]))
+  }
+}

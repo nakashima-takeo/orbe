@@ -85,6 +85,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       self.windowController.toggleAttentionPalette()
     }
     windowController.pruneUnusedHarnessAdaptersOnLaunch()
+    startLoginItem()
+  }
+
+  private func startLoginItem() {
+    guard let backend = SystemLoginItemBackend() else { return }
+    let loginItem = LoginItem(backend: backend)
+    windowController.loginItem = loginItem
+    loginItem.prepareAtLaunch()
   }
 
   private func startOutsideWork() {

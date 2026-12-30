@@ -259,6 +259,7 @@ final class TestIsolationTests: OrbeTestCase {
       UpdateBackendFactory.make(userDriver: updaterService.driver, delegate: updaterService)
         is FakeUpdateBackend,
       "Sparkle 更新バックエンドは毎テストの Fake へ差し替えられている")
+    XCTAssertNil(SystemLoginItemBackend(), "テストの実行体は、本物のログイン項目に触れる資格を持たない")
     let ghosttyUser = try XCTUnwrap(Config.userFileURLOverride)
     XCTAssertFalse(FileManager.default.fileExists(atPath: ghosttyUser.path), "user 層は不在＝読まれない")
   }

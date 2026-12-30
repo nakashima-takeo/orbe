@@ -309,6 +309,37 @@ final class InMemoryPreferences: PreferenceStoring {
   func set(_ value: String?, forKey key: String) { strings[key] = value }
 }
 
+final class FakeLoginItemBackend: LoginItemBackend {
+  var status: LoginItem.Status
+  var statusAfterRegister: LoginItem.Status? = .on
+  var statusAfterUnregister: LoginItem.Status? = .off
+  private(set) var registerCount = 0
+  private(set) var unregisterCount = 0
+  private(set) var openSystemSettingsCount = 0
+  private(set) var excludeCount = 0
+
+  init(status: LoginItem.Status) { self.status = status }
+
+  func register() throws {
+    registerCount += 1
+    try change(to: statusAfterRegister)
+  }
+
+  func unregister() throws {
+    unregisterCount += 1
+    try change(to: statusAfterUnregister)
+  }
+
+  func openSystemSettings() { openSystemSettingsCount += 1 }
+
+  func excludeFromReopeningAtLogin() { excludeCount += 1 }
+
+  private func change(to next: LoginItem.Status?) throws {
+    guard let next else { throw CocoaError(.featureUnsupported) }
+    status = next
+  }
+}
+
 final class FakeUpdateBackend: UpdateBackend {
   private final class ObservationToken {}
 
