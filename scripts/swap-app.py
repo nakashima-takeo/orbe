@@ -30,9 +30,13 @@ INTERRUPTS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 libc = ctypes.CDLL(None, use_errno=True)
 
 
-def identity(app):
+def read_info(app):
     with open(os.path.join(app, "Contents", "Info.plist"), "rb") as file:
-        info = plistlib.load(file)
+        return plistlib.load(file)
+
+
+def identity(app):
+    info = read_info(app)
     bundle_id = info["CFBundleIdentifier"]
     isolated = info.get("LSEnvironment", {}).get("ORBE_STATE_DIR")
     return bundle_id, isolated or os.path.expanduser(f"~/Library/Application Support/{bundle_id}")
@@ -108,9 +112,20 @@ def exchange(staged, target):
         raise OSError(code, os.strerror(code), target)
 
 
+def is_background_only(app):
+    value = read_info(app).get("LSBackgroundOnly")
+    return value is True or (isinstance(value, str) and value.strip().lower() in ("1", "true", "yes"))
+
+
+def open_command(app, *options):
+    """背景専用の .app を前面に出さず、macOS の状態復元の確認でも止まらずに開くコマンド。"""
+    background = ["-g"] if is_background_only(app) else []
+    return [*OPEN, *background, *options, app, "--args", "-ApplePersistenceIgnoreState", "YES"]
+
+
 def launch(app):
     # open は自分の環境変数をアプリに渡す。実行元が Orbe のタブだと、その ORBE_STATE_DIR が別の state を開かせる。
-    return subprocess.run([*OPEN, app], env={}).returncode == 0
+    return subprocess.run(open_command(app), env={}).returncode == 0
 
 
 def stage(new_app, target):
