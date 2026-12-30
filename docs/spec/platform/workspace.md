@@ -30,7 +30,7 @@ workspace は ID を 1 つだけ持つ。UUID で、workspace の間で一意、
 ## 保持・切替
 
 - **0 タブ（休眠）でもエントリを保持する。** 0 タブ workspace のアクティブ化（切替・復元・削除後の MRU 繰上げ）は空状態を表示し、シェルは自動起動しない。シェルの起こしは新規作成の明示動作にのみ残す。タブを 1 枚も持たない workspace を配列から削除することはない。
-- 非アクティブ workspace の `WorkspaceTab` は保持され、materialize 済みの面（端末タブの surface・ハーネスタブのホスト面）は生存する（同一セッション内 keep-alive）。切替は前 workspace のビューを外して切替先を載せるだけで、keep-alive 済みなら再生成ゼロ。背景 workspace は載せず休眠する。
+- 非アクティブ workspace の `WorkspaceTab` は保持され、作成済みの面（端末タブの surface・ハーネスタブのホスト面）は生存する（同一セッション内 keep-alive）。切替は前 workspace のビューを外して切替先を載せるだけで、keep-alive 済みなら再生成ゼロ。背景 workspace は載せず休眠する。
 - **端末タブを起こすときは、シェルを起動するだけ。** [画面の部品](../terminal/core.md#端末と画面の部品)は、初めて表示するときに作り、以後はウィンドウ階層に載せたまま、可視と hidden を切り替える（surface を再生成しない）。復元された**ハーネスタブ**は選択されるまで休眠を維持し、選択時（または検証通過後の `open_file` / `open_diff`）に会話 DB へ再結合して初めてウィンドウ階層に載る。
 - **連のエディターで開いていた文書は、連を初めて表示するときに復元する**（→ [editor/shell](../editor/shell.md#開いていた文書と画面の復元)）。隠れたタブを起こしただけでは復元しない。
 - 隠れタブ・背景 workspace・occluded ウィンドウの端末 surface は**描画のみ**停止する（端末状態・pty は前進。表示復帰時に 1 フレーム描画。可視性同期の契約は [terminal/core](../terminal/core.md)）。

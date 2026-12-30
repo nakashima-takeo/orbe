@@ -73,7 +73,7 @@ in-band の境界とは別に、host から能動的に画面テキストを取�
 - `ghostty_surface_read_selection`: 現在の選択範囲。返った `ghostty_text_s` は `ghostty_surface_free_text` で解放する。
 - 入力注入は `ghostty_surface_text`（テキスト。ペースト相当で自己実行しない）と `ghostty_surface_key`（keycode/mods/text のキーイベント）。
 
-帰結: 「画面/PTY は読み出せない」は誤り——可視範囲もスクロールバックも host から読める。Orbe の制御 API（[control/api](../control/api.md)）は、画面が戻った端末の文字をこの API で読む。画面の部品が無い端末と画面が戻っていない端末の文字は、端末ホストから読む（→ [core](core.md#画面が戻るまでの入力と読み取り)）。制御 API の入力は、surface を通さず、端末ホストが[変換する](host.md#画面側との分担)。
+帰結: 「画面/PTY は読み出せない」は誤り——可視範囲もスクロールバックも host から読める。Orbe の制御 API（[control/api](../control/api.md)）は、画面が戻った端末の文字を libghostty の C API で読む。画面の部品が無い端末と画面が戻っていない端末の文字は、端末ホストから読む（→ [core](core.md#画面が戻るまでの入力と読み取り)）。制御 API の入力は、surface を通さず、端末ホストが[変換する](host.md#画面側との分担)。
 
 ## 検索の件数
 
