@@ -125,14 +125,18 @@ extension WindowController {
       reconcileContent()
       refreshChrome()
     }
-    finishClosing([tab])
+    finishClosing([tab], selected: nil)
     releaseFacesOfRemovedGroups()
     scheduleSave()
   }
 
-  func finishClosing(_ tabs: [WorkspaceTab]) {
+  func finishClosing(_ tabs: [WorkspaceTab], selected: WorkspaceTab?) {
     closeTerminals(of: tabs)
     releaseTabFaces(of: tabs)
+    for tab in tabs.filter({ $0 !== selected }) + tabs.filter({ $0 === selected }) {
+      tab.onEvent = nil
+      ControlServer.shared.emit(.tabClosed(tabId: tab.id))
+    }
   }
 
   func closeHarnessConversations(

@@ -77,12 +77,11 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
       cwd: TestScratch.caseDir.path, binding: .fresh())
     defer { body.detachForClose() }
     var transitions: [String?] = []
-    body.onProjectionChange = { change in
-      if change.previousState != change.current?.state {
-        transitions.append(change.current?.state)
-      }
-      if change.current?.state == "done" {
-        body.consumeDoneState()
+    body.onEvent = { [unowned body] event in
+      switch event {
+      case .agentState(let status, _): transitions.append(status?.state)
+      case .agentChanged: body.consumeDoneState()
+      default: break
       }
     }
     body.attachHub(hub)
@@ -113,8 +112,8 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
     defer { body.detachForClose() }
     body.now = { clock }
     var clearEmits = 0
-    body.onProjectionChange = { change in
-      if change.current == nil { clearEmits += 1 }
+    body.onEvent = { event in
+      if case .agentState(nil, _) = event { clearEmits += 1 }
     }
     body.attachHub(hub)
 

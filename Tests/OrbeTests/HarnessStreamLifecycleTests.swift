@@ -62,7 +62,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
     XCTAssertNil(weakModel, "HarnessStreamModel が強参照循環せず解放される")
     let event = try XCTUnwrap(
       (wire.nextResponse()?["result"] as? [String: Any])?["event"] as? [String: Any])
-    XCTAssertEqual(event["tabId"] as? Int, closedTabId, "deinit 由来の tab_closed イベントが届く")
+    XCTAssertEqual(event["tabId"] as? Int, closedTabId, "閉じたタブの tab_closed イベントが届く")
   }
 
   func testTabBodyBatchesCompoundChangesAndEmitsBodyChangedBeforePendingFirstInput() throws {

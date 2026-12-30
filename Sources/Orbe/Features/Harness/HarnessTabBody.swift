@@ -49,9 +49,7 @@ final class HarnessTabBody {
   }
   var now: () -> Date = { Date() }
 
-  var onTitleChange: (() -> Void)?
-  var onCwdSync: (() -> Void)?
-  var onProjectionChange: ((ProjectionChange) -> Void)?
+  var onEvent: ((TabEvent) -> Void)?
   var onFocusInquiry: ((String) -> Void)?
   var onChange: ((Change) -> Void)?
   var isUsedByJobRun: () -> Bool = { false }
@@ -124,7 +122,7 @@ final class HarnessTabBody {
         syncConversationTitle(saved.title)
         if saved.cwd != cwd {
           cwd = saved.cwd
-          onCwdSync?()
+          onEvent?(.cwdSynced)
         }
       }
       recomputeProjection()
@@ -187,14 +185,14 @@ final class HarnessTabBody {
     let normalized = Self.normalizeTitle(raw)
     guard normalized != conversationTitle else { return }
     conversationTitle = normalized
-    onTitleChange?()
+    onEvent?(.title(normalized ?? ""))
   }
 
   @MainActor
   func detachForClose() {
+    onEvent = nil
     onChange = nil
     onFocusInquiry = nil
-    onProjectionChange = nil
     stash.onChange = nil
     stash.moveFromComposer = nil
     isClosed = true

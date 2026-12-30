@@ -87,8 +87,7 @@ final class WorkspaceTab {
 
   private(set) var activated = false
 
-  var onClose: ((TabCloseOrigin) -> Void)?
-  var onTitleChange: (() -> Void)?
+  var onEvent: ((TabEvent) -> Void)?
 
   var explicitTitle: String?
 
@@ -207,8 +206,7 @@ final class WorkspaceTab {
   }
 
   private func wire(_ terminalBody: TerminalTabBody) {
-    terminalBody.onTitleChange = { [weak self] in self?.titleChanged() }
-    terminalBody.onCloseRequest = { [weak self] in self?.onClose?(.process) }
+    terminalBody.onEvent = { [weak self] event in self?.onEvent?(event) }
   }
 
   init(
@@ -236,7 +234,7 @@ final class WorkspaceTab {
     self.body = .harness(harnessBody)
     self.group = group
     self.explicitTitle = explicitTitle
-    harnessBody.onTitleChange = { [weak self] in self?.titleChanged() }
+    harnessBody.onEvent = { [weak self] event in self?.onEvent?(event) }
   }
 
   func recordMaterializationStarted() {
@@ -275,11 +273,6 @@ final class WorkspaceTab {
     }
   }
 
-  private func titleChanged() {
-    ControlServer.shared.emit(.title(tabId: id, title: reportedTitle))
-    onTitleChange?()
-  }
-
   func tabState() -> TabState {
     switch body {
     case .terminal(let b):
@@ -288,10 +281,6 @@ final class WorkspaceTab {
       .harness(
         cwd: b.cwd, conversationId: b.conversationId, explicitTitle: explicitTitle, id: id)
     }
-  }
-
-  deinit {
-    ControlServer.shared.emit(.tabClosed(tabId: id))
   }
 
   enum Location: Equatable {

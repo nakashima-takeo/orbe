@@ -51,6 +51,17 @@ extension WindowController {
 }
 
 extension WorkspaceTab {
+  func emitsToControlAPI() -> WorkspaceTab {
+    onEvent = { [weak self] event in
+      guard let self,
+        let event = ControlEvent(
+          event, tabId: id, localization: LocalizationStore(language: .ja))
+      else { return }
+      ControlServer.shared.emit(event)
+    }
+    return self
+  }
+
   func report(_ event: TerminalEvent) { terminalBody!.terminal.onEvent?(event) }
 
   func screenText(

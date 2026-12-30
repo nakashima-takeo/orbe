@@ -10,11 +10,6 @@ extension HarnessTabBody {
     case bodyChanged(recoveredUnsentFirstInput: HarnessHumanInput? = nil)
     case hubEvent(HarnessHubEvent)
   }
-
-  struct ProjectionChange {
-    let previousState: String?
-    let current: TabAgentStatus?
-  }
 }
 
 enum HarnessTabUnavailableReason: Equatable {

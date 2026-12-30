@@ -10,11 +10,6 @@ extension WindowController {
       guard let self else { return false }
       return self.model.overlay != .none
     }
-    body.onCwdSync = { [weak self, weak tab] in self?.syncHarnessCwd(tab) }
-    body.onProjectionChange = { [weak self, weak tab] change in
-      guard let self, let tab else { return }
-      self.handleHarnessProjectionChange(change, for: tab)
-    }
     let actions = makeHarnessStreamActions(for: tab)
     let streamModel = MainActor.assumeIsolated {
       let model = HarnessStreamModel(
@@ -153,28 +148,6 @@ extension WindowController {
         host.focus(in: self.window)
       }
     }
-  }
-
-  private func handleHarnessProjectionChange(
-    _ change: HarnessTabBody.ProjectionChange,
-    for tab: WorkspaceTab
-  ) {
-    guard !isTerminatingHarness else { return }
-    let nextState = change.current?.state
-    let stateChanged = change.previousState != nextState
-    if stateChanged {
-      let resolvedMessage = change.current?.message?.resolve(with: localization)
-      ControlServer.shared.emit(
-        .agentState(tabId: tab.id, state: nextState, message: resolvedMessage, sessionId: nil)
-      )
-    }
-    consumeVisibleTabDone()
-    if stateChanged, nextState == "waiting" || nextState == "done",
-      let notification = agentNotification(for: tab)
-    {
-      deliver(notification)
-    }
-    refreshChrome()
   }
 
   @MainActor

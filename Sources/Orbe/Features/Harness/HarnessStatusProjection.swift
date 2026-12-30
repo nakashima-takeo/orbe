@@ -144,12 +144,12 @@ extension HarnessTabBody {
     preserveTimestampOnDoneToIdle: Bool
   ) {
     let previous = projectedStatus
-    let previousState = previous?.state
     guard let next else {
       guard previous != nil else { return }
       projectedStatus = nil
       pendingFocusInquirySessionId = nil
-      onProjectionChange?(ProjectionChange(previousState: previousState, current: nil))
+      onEvent?(.agentState(nil, sessionId: nil))
+      onEvent?(.agentChanged)
       return
     }
     let timestamp: Date
@@ -171,6 +171,11 @@ extension HarnessTabBody {
     )
     guard updated != previous else { return }
     projectedStatus = updated
-    onProjectionChange?(ProjectionChange(previousState: previousState, current: updated))
+    let hasChangedState = updated.state != previous?.state
+    if hasChangedState { onEvent?(.agentState(updated, sessionId: nil)) }
+    onEvent?(.agentChanged)
+    if hasChangedState, updated.state == "waiting" || updated.state == "done" {
+      onEvent?(.needsAttention)
+    }
   }
 }

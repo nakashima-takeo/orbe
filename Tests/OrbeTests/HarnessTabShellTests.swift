@@ -83,10 +83,10 @@ final class HarnessTabShellTests: OrbeTestCase {
       try await registry.openNew(Support.makeOptions(conversationId: otherId.uuidString))
     }
 
-    var tab: WorkspaceTab? = WorkspaceTab.aloneHarness(
-      cwd: "/repo", conversationId: convId, binding: .fresh())
-    let tabId = tab!.id
-    let body = tab!.harnessBody!
+    let tab = WorkspaceTab.aloneHarness(cwd: "/repo", conversationId: convId, binding: .fresh())
+      .emitsToControlAPI()
+    let tabId = tab.id
+    let body = tab.harnessBody!
 
     let w = armEvent(id: 1, kind: "title", tabId: tabId)
     body.syncConversationTitle("")
@@ -117,12 +117,6 @@ final class HarnessTabShellTests: OrbeTestCase {
     body.detachForClose()
     body.attachHub(hub)
     if case .live = body.binding { XCTFail("isClosed 後は attachHub しない") }
-
-    _ = armEvent(id: 3, kind: "tab_closed", tabId: tabId)
-    tab = nil
-    let closed = try XCTUnwrap(
-      (w.nextResponse()?["result"] as? [String: Any])?["event"] as? [String: Any])
-    XCTAssertEqual(closed["tabId"] as? Int, tabId)
   }
 
   func testGroupFacesViewMixedTerminalAndHarnessPreservesFrameAndSyncsRendering() throws {
