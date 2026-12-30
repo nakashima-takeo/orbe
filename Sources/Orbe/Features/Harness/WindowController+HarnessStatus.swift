@@ -24,7 +24,11 @@ extension WindowController {
       let model = HarnessStreamModel(
         body: body, actions: actions, localization: localization,
         usageStore: harnessRuntime.usageStore)
-      wireHarnessDraftPersistence(body, composer: model.composer)
+      // ウインドウの解放中も下書きを渡せるよう、self を通さない。
+      model.composer.onPersistableDraftChange = { [weak session, weak body] text in
+        guard let session, let body else { return }
+        session.saveComposerDraft(text, of: body)
+      }
       model.fallbackPolicy = makeHarnessFallbackPolicyReader(for: tab)
       model.efforts = HarnessDefaultEffortSource(runtime: harnessRuntime) { [weak model] in
         model?.resolvedCwdPath() ?? ""
@@ -78,26 +82,6 @@ extension WindowController {
     }
     body.onFocusInquiry = { [weak streamModel] sessionId in
       MainActor.assumeIsolated { streamModel?.handleFocusInquiry(sessionId: sessionId) }
-    }
-  }
-
-  @MainActor
-  private func wireHarnessDraftPersistence(_ body: HarnessTabBody, composer: HarnessComposerModel) {
-    let conversationStore = harnessConversationStore
-    body.stash.onChange = { [weak body, weak conversationStore] items in
-      guard let body, !body.pendingDraftRestoration.contains(.stash) else { return }
-      conversationStore?.saveStash(items, scope: body.storageScope)
-    }
-    body.stash.moveFromComposer = { [weak body, weak conversationStore] items in
-      guard let body, let conversationStore, conversationStore.isAvailable else { return true }
-      guard !body.pendingDraftRestoration.contains(.stash) else { return false }
-      return conversationStore.moveComposerDraftToStash(
-        items, scope: body.storageScope,
-        clearDraft: !body.pendingDraftRestoration.contains(.composer))
-    }
-    composer.onPersistableDraftChange = { [weak body, weak conversationStore] text in
-      guard let body, !body.pendingDraftRestoration.contains(.composer) else { return }
-      conversationStore?.scheduleComposerDraftSave(text, scope: body.storageScope)
     }
   }
 

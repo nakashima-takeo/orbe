@@ -7,6 +7,7 @@ extension SessionController {
       guard let self, let tab else { return }
       receive(event, from: tab)
     }
+    tab.harnessBody.map(wireStashPersistence(of:))
     onChange?(.tabCreated(tab))
     return tab
   }
