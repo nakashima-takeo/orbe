@@ -14,6 +14,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case readyToTerminate
   }
 
+  private enum ClosedLaunch {
+    case waitingForAnotherApp
+    case hidden
+  }
+
   private let launchMode: AppLaunchMode
   var windowController: WindowController!
   private var menuBarController: MenuBarController?
@@ -22,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var globalCmdTap: CmdDoubleTapMonitor?
   private var launchOrigin: LaunchOrigin?
   private var isScreenUndecided = false
-  private var hasBeenHidden = false
+  private var closedLaunch: ClosedLaunch?
   private(set) var terminationState: TerminationState = .idle
   private var isUpdateQuitScheduled = false
   private var onUpdateQuitDecision: ((Bool) -> Void)?
@@ -48,6 +53,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   var hideApp: () -> Void = { NSApp.hide(nil) }
 
   var isAppHidden: () -> Bool = { NSApp.isHidden }
+
+  var frontmostApp: () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication }
+
+  var workspaceNotifications = NSWorkspace.shared.notificationCenter
 
   var isGlobalCmdTapPermitted: () -> Bool = { CmdDoubleTapMonitor.globalMonitoringPermitted }
 
@@ -98,10 +107,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func startScreen() {
-    if isAppHidden() { hasBeenHidden = true }
     switch launchMode {
     case .interactive: isScreenUndecided = true
-    case .screenClosed: hideApp()
+    case .screenClosed: startClosed()
     case .backgroundOnly: break
     }
     decideScreen()
@@ -114,7 +122,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     else { return }
     isScreenUndecided = false
     guard !windowController.window.hasBeenOpened else { return }
-    if opens { windowController.window.bringToFront() } else { hideApp() }
+    if opens { windowController.window.bringToFront() } else { startClosed() }
+  }
+
+  private func startClosed() {
+    closedLaunch = .waitingForAnotherApp
+    workspaceNotifications.addObserver(
+      self, selector: #selector(didActivateApp),
+      name: NSWorkspace.didActivateApplicationNotification, object: nil)
+    hide(behind: frontmostApp())
+  }
+
+  @objc private func didActivateApp(_ notification: Notification) {
+    hide(
+      behind: notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+  }
+
+  // 前面を渡せるアプリが無いときに隠すと、macOS は直後に元へ戻して前面にする。
+  private func hide(behind app: NSRunningApplication?) {
+    guard closedLaunch == .waitingForAnotherApp, !windowController.window.hasBeenOpened,
+      let app, app != .current, app.activationPolicy == .regular
+    else { return }
+    closedLaunch = .hidden
+    hideApp()
   }
 
   private func startOutsideWork() {
@@ -142,7 +172,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidBecomeActive(_ notification: Notification) {
     guard launchMode.presentsUI else { return }
-    if isShownWithoutScreen { windowController.window.bringToFront() }
+    if closedLaunch == .hidden, !isAppHidden(), !windowController.window.hasBeenOpened {
+      windowController.window.bringToFront()
+    }
     syncGlobalCmdTapMonitor()
     remindOfJobs(isFrontmost: true)
     windowController?.model.settingsPalette?.loginItem?.refresh()
@@ -164,13 +196,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     return true
   }
 
-  // 前面を渡せるアプリが無いと、macOS は隠したアプリを直後に元へ戻す。
-  private var isShownWithoutScreen: Bool {
-    hasBeenHidden && !isAppHidden() && windowController?.window.hasBeenOpened == false
-  }
-
-  func applicationDidHide(_ notification: Notification) { hasBeenHidden = true }
-
   func applicationDidUnhide(_ notification: Notification) {
     guard launchMode.presentsUI, let windowController else { return }
     let window = windowController.window
@@ -180,7 +205,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidResignActive(_ notification: Notification) {
     windowController?.keepAppModalAbovePinnedWindow()
-    if isShownWithoutScreen { hideApp() }
   }
 
   private func syncGlobalCmdTapMonitor() {

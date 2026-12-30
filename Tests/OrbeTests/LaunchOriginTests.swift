@@ -168,44 +168,49 @@ final class LaunchOriginTests: OrbeTestCase {
     }
   }
 
-  func testAScreenClosedAtLaunchStaysClosedWhileMacOSMovesTheFront() {
+  func testTheAppHidesOnlyOnceAnotherAppIsInFront() {
     let screen = LaunchScreen()
     defer { screen.controller.finalizeHarnessForTermination() }
-    let movements: [(movement: (name: String, hides: Int), perform: @MainActor () -> Void)] = [
-      (
-        ("前面のまま解かれ、前面を失う", 2),
-        {
-          screen.didHide()
-          screen.didUnhide()
-          screen.didResignActive()
-          screen.didHide()
-        }
-      ),
-      (
-        ("隠れたまま前面になり、前面を失ってから解かれる", 1),
-        {
-          screen.didHide()
-          screen.didBecomeActive()
-          screen.didResignActive()
-          screen.didUnhide()
-        }
-      ),
-      (
-        ("隠れる前に前面になる", 1),
-        {
-          screen.didBecomeActive()
-          screen.didHide()
-        }
-      ),
+    let others: [(name: String, app: NSRunningApplication?)] = [
+      ("なし", nil), ("自分", RunningAppFake(.regular, isCurrent: true)),
+      ("Dock に出ないアプリ", RunningAppFake(.accessory)),
     ]
     for (mode, origin) in launchesWithTheScreenClosed {
-      for (movement, perform) in movements {
-        let name = "\(mode) \(String(describing: origin)) \(movement.name)"
-        screen.startClosed(mode, launchedBy: origin)
-        perform()
-        XCTAssertFalse(screen.window.isOpen, name)
-        XCTAssertEqual(screen.hideCount, movement.hides, name)
+      for (front, app) in others {
+        for hiddenByMacOS in [true, false] {
+          let name = "\(mode) \(String(describing: origin)) \(front) \(hiddenByMacOS)"
+          screen.startClosed(mode, launchedBy: origin, inFront: app, isHidden: hiddenByMacOS)
+          for (_, app) in others { screen.didActivate(app) }
+          screen.didUnhide()
+          screen.didBecomeActive()
+          XCTAssertEqual(screen.hideCount, 0, name)
+          XCTAssertFalse(screen.window.isOpen, name)
 
+          screen.didActivate(RunningAppFake(.regular))
+          screen.didActivate(RunningAppFake(.regular))
+          XCTAssertEqual(screen.hideCount, 1, name)
+          XCTAssertFalse(screen.window.isOpen, name)
+
+          screen.didBecomeActive()
+          XCTAssertTrue(screen.window.isOpen, name)
+        }
+      }
+    }
+  }
+
+  func testAHiddenAppOpensItsScreenWhenItComesToTheFrontUnhidden() {
+    let screen = LaunchScreen()
+    defer { screen.controller.finalizeHarnessForTermination() }
+    for (mode, origin) in launchesWithTheScreenClosed {
+      for hiddenByMacOS in [true, false] {
+        let name = "\(mode) \(String(describing: origin)) \(hiddenByMacOS)"
+        screen.startClosed(
+          mode, launchedBy: origin, inFront: RunningAppFake(.regular), isHidden: hiddenByMacOS)
+        XCTAssertEqual(screen.hideCount, 1, name)
+
+        screen.isHidden = true
+        screen.didBecomeActive()
+        XCTAssertFalse(screen.window.isOpen, name)
         screen.didUnhide()
         XCTAssertFalse(screen.window.isOpen, name)
         screen.didBecomeActive()
@@ -214,52 +219,17 @@ final class LaunchOriginTests: OrbeTestCase {
     }
   }
 
-  func testAHiddenAppOpensItsScreenWhenItIsUnhiddenAndComesToTheFront() {
-    let screen = LaunchScreen()
-    defer { screen.controller.finalizeHarnessForTermination() }
-    let openings: [(name: String, perform: @MainActor () -> Void)] = [
-      (
-        "解除、前面化の順に届く",
-        {
-          screen.didUnhide()
-          screen.didBecomeActive()
-        }
-      ),
-      (
-        "前面化、解除の順に届く",
-        {
-          screen.isHidden = false
-          screen.didBecomeActive()
-          screen.didUnhide()
-        }
-      ),
-    ]
-    for (mode, origin) in launchesWithTheScreenClosed {
-      for hiddenByMacOS in [true, false] {
-        for (opening, open) in openings {
-          let name = "\(mode) \(String(describing: origin)) \(hiddenByMacOS) \(opening)"
-          screen.startClosed(mode, launchedBy: origin, isHidden: hiddenByMacOS)
-          if !hiddenByMacOS { screen.didHide() }
-          XCTAssertFalse(screen.window.isOpen, name)
-
-          open()
-          XCTAssertTrue(screen.window.isOpen, name)
-        }
-      }
-    }
-  }
-
-  func testAScreenTheUserOpenedIsNotHiddenWhenTheAppLosesTheFront() {
+  func testAScreenTheUserOpenedWhileWaitingIsNotHiddenWhenAnotherAppComesToTheFront() {
     let screen = LaunchScreen()
     defer { screen.controller.finalizeHarnessForTermination() }
     for (mode, origin) in launchesWithTheScreenClosed {
       let name = "\(mode) \(String(describing: origin))"
-      screen.startClosed(mode, launchedBy: origin)
-      screen.didHide()
-      screen.didUnhide()
+      screen.startClosed(mode, launchedBy: origin, inFront: nil)
       screen.window.bringToFront()
-      screen.didResignActive()
-      XCTAssertEqual(screen.hideCount, 1, name)
+      screen.didActivate(RunningAppFake(.regular))
+      XCTAssertEqual(
+        screen.hideCount, 0,
+        "\(name): testTheAppHidesOnlyOnceAnotherAppIsInFront の対の確認: 開いていなければ、ここで隠れる")
       XCTAssertTrue(screen.window.isOpen, name)
     }
   }
@@ -269,12 +239,8 @@ final class LaunchOriginTests: OrbeTestCase {
     defer { screen.controller.finalizeHarnessForTermination() }
     screen.start(.interactive, launchedBy: nil, loginItem: nil)
     screen.didBecomeActive()
-    screen.didResignActive()
+    screen.didActivate(RunningAppFake(.regular))
     XCTAssertFalse(screen.window.isOpen)
-    XCTAssertEqual(screen.hideCount, 0)
-
-    screen.window.bringToFront()
-    screen.didResignActive()
     XCTAssertEqual(screen.hideCount, 0)
   }
 
@@ -289,6 +255,23 @@ private enum Arrival: CaseIterable {
   case afterStatus
 }
 
+private final class RunningAppFake: NSRunningApplication {
+  private let policy: NSApplication.ActivationPolicy
+  private let isCurrent: Bool
+
+  init(_ policy: NSApplication.ActivationPolicy, isCurrent: Bool = false) {
+    self.policy = policy
+    self.isCurrent = isCurrent
+    super.init()
+  }
+
+  override var activationPolicy: NSApplication.ActivationPolicy { policy }
+
+  override func isEqual(_ object: Any?) -> Bool {
+    isCurrent ? NSRunningApplication.current.isEqual(object) : super.isEqual(object)
+  }
+}
+
 @MainActor
 private final class LaunchScreen {
   let window = OrbeWindowFake()
@@ -296,6 +279,7 @@ private final class LaunchScreen {
   private(set) var hideCount = 0
   var isHidden = false
   private var delegate: AppDelegate?
+  private var workspaceNotifications = NotificationCenter()
 
   init() {
     AppStatePersistence.save(
@@ -303,7 +287,10 @@ private final class LaunchScreen {
     controller = WindowController(window: window, terminals: TabTerminalsFake())
   }
 
-  func start(_ mode: AppLaunchMode, launchedBy origin: LaunchOrigin?, loginItem: LoginItem?) {
+  func start(
+    _ mode: AppLaunchMode, launchedBy origin: LaunchOrigin?, loginItem: LoginItem?,
+    inFront app: NSRunningApplication? = RunningAppFake(.regular)
+  ) {
     window.isScreenOpen = false
     window.bringToFrontCount = 0
     hideCount = 0
@@ -312,6 +299,9 @@ private final class LaunchScreen {
     delegate.hideApp = { [weak self] in self?.hideCount += 1 }
     delegate.isGlobalCmdTapPermitted = { false }
     delegate.isAppHidden = { [weak self] in self?.isHidden == true }
+    delegate.frontmostApp = { app }
+    workspaceNotifications = NotificationCenter()
+    delegate.workspaceNotifications = workspaceNotifications
     if let origin { delegate.launched(by: origin) }
     delegate.windowController = controller
     delegate.startScreen()
@@ -319,19 +309,21 @@ private final class LaunchScreen {
   }
 
   func startClosed(
-    _ mode: AppLaunchMode, launchedBy origin: LaunchOrigin?, isHidden: Bool = false
+    _ mode: AppLaunchMode, launchedBy origin: LaunchOrigin?,
+    inFront app: NSRunningApplication?, isHidden: Bool = false
   ) {
     self.isHidden = isHidden
     let backend = FakeLoginItemBackend(status: .on)
-    start(mode, launchedBy: origin, loginItem: backend.loginItem(.dev))
+    start(mode, launchedBy: origin, loginItem: backend.loginItem(.dev), inFront: app)
     backend.waitForResults()
   }
 
   func launched(by origin: LaunchOrigin) { delegate?.launched(by: origin) }
 
-  func didHide() {
-    isHidden = true
-    delegate?.applicationDidHide(Notification(name: NSApplication.didHideNotification))
+  func didActivate(_ app: NSRunningApplication?) {
+    workspaceNotifications.post(
+      name: NSWorkspace.didActivateApplicationNotification, object: nil,
+      userInfo: app.map { [NSWorkspace.applicationUserInfoKey: $0] })
   }
 
   func didUnhide() {
@@ -342,11 +334,6 @@ private final class LaunchScreen {
   func didBecomeActive() {
     delegate?.applicationDidBecomeActive(
       Notification(name: NSApplication.didBecomeActiveNotification))
-  }
-
-  func didResignActive() {
-    delegate?.applicationDidResignActive(
-      Notification(name: NSApplication.didResignActiveNotification))
   }
 }
 
