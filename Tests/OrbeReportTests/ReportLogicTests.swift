@@ -142,4 +142,57 @@ final class ReportLogicTests: XCTestCase {
     XCTAssertFalse(isSubagentReport([:]))
     XCTAssertFalse(isSubagentReport(nil))
   }
+
+  private func isNonInteractiveClaude(entrypoint: String?, attended: String?) -> Bool {
+    var env: [String: String] = [:]
+    env["CLAUDE_CODE_ENTRYPOINT"] = entrypoint
+    env["CLAUDE_CODE_SESSION_ATTENDED"] = attended
+    return isNonInteractiveLaunch(agent: "claude", env: env) { nil }
+  }
+
+  private func isNonInteractiveCodex(_ commandLine: String) -> Bool {
+    isNonInteractiveLaunch(agent: "codex", env: [:]) { commandLine.components(separatedBy: " ") }
+  }
+
+  func testNonInteractiveLaunchesAreFiltered() {
+    XCTAssertTrue(isNonInteractiveClaude(entrypoint: "sdk-cli", attended: "0"), "claude -p")
+    XCTAssertTrue(isNonInteractiveClaude(entrypoint: "sdk-py", attended: "0"), "Agent SDK の claude")
+    for commandLine in [
+      "codex exec --json x",
+      "codex e x",
+      "codex review --uncommitted",
+      "codex -a never -c k=v exec x",
+      "codex --model=m --search exec x",
+    ] {
+      XCTAssertTrue(isNonInteractiveCodex(commandLine), commandLine)
+    }
+  }
+
+  func testLaunchesNotProvenNonInteractiveAreNotFiltered() {
+    for (launch, entrypoint, attended) in [
+      ("対話の claude", "cli", "1"),
+      ("非対話の claude の下で起動した対話の claude", "sdk-cli", "1"),
+      ("背景のセッションの claude", "cli", "0"),
+      ("応答する人の有無を示さない版の claude", "sdk-cli", nil),
+      ("起動の種別を示さない版の claude", nil, nil),
+    ] {
+      XCTAssertFalse(isNonInteractiveClaude(entrypoint: entrypoint, attended: attended), launch)
+    }
+    for commandLine in [
+      "codex --no-daemon",
+      "codex --no-daemon resume review",
+      "codex -p review",
+      "codex -- exec",
+    ] {
+      XCTAssertFalse(isNonInteractiveCodex(commandLine), commandLine)
+    }
+    XCTAssertFalse(
+      isNonInteractiveLaunch(agent: "codex", env: [:]) { nil }, "起動引数を読めない codex")
+    let inherited = ["CLAUDE_CODE_ENTRYPOINT": "sdk-cli", "CLAUDE_CODE_SESSION_ATTENDED": "0"]
+    for agent in ["codex", "agy"] {
+      XCTAssertFalse(
+        isNonInteractiveLaunch(agent: agent, env: inherited) { [agent] },
+        "非対話の claude の下で起動した対話の \(agent)")
+    }
+  }
 }
