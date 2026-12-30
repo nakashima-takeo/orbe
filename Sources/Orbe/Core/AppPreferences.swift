@@ -2,6 +2,7 @@ import Foundation
 
 protocol PreferenceStoring: AnyObject {
   func bool(forKey key: String) -> Bool?
+  func registerDefault(_ value: Bool, forKey key: String)
   func set(_ value: Bool, forKey key: String)
   func string(forKey key: String) -> String?
 }
@@ -9,6 +10,10 @@ protocol PreferenceStoring: AnyObject {
 final class SystemPreferences: PreferenceStoring {
   func bool(forKey key: String) -> Bool? {
     UserDefaults.standard.object(forKey: key) as? Bool
+  }
+
+  func registerDefault(_ value: Bool, forKey key: String) {
+    UserDefaults.standard.register(defaults: [key: value])
   }
 
   func set(_ value: Bool, forKey key: String) {

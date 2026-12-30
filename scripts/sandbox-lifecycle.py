@@ -223,7 +223,7 @@ def open_app(state_dir, log):
     session = boot_session()
     if running(state_dir):
         raise RuntimeError("このインスタンスは、まだ動いている")
-    run("open", "-n", "--stdout", log, "--stderr", log, app)
+    run(*swap_app.open_command(app, "--stdout", log, "--stderr", log))
     pid = running(state_dir)
     if pid is None:
         raise RuntimeError("起動したプロセスが見つからない")
