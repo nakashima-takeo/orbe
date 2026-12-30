@@ -65,8 +65,8 @@ extension EditorRowsTrialTests {
     for _ in 0..<times {
       guard
         let event = CGEvent(
-          scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0,
-          wheel3: 0)
+          scrollWheelEvent2Source: SyntheticInput.source, units: .line, wheelCount: 1,
+          wheel1: lines, wheel2: 0, wheel3: 0)
       else { continue }
       event.location = CGPoint(x: point.x, y: (NSScreen.screens.first?.frame.height ?? 0) - point.y)
       event.timestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)

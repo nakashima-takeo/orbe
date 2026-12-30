@@ -20,15 +20,6 @@ final class FakeControlTarget: ControlTarget {
     return .success(value)
   }
 
-  struct ReportedAgent {
-    let tabId: Int
-    let agent: String
-    let state: String
-    let sessionId: String?
-    let messageText: String?
-    let messageSource: String?
-    let reason: String?
-  }
   struct Spawn {
     let workspaceId: UUID?
     let cwd: String?
@@ -71,7 +62,6 @@ final class FakeControlTarget: ControlTarget {
     let workspaceId: UUID
     let rootPath: String
   }
-  private(set) var reportedAgents: [ReportedAgent] = []
   private(set) var spawns: [Spawn] = []
   private(set) var agentSpawns: [AgentSpawn] = []
   private(set) var prompts: [Prompt] = []
@@ -188,14 +178,6 @@ final class FakeControlTarget: ControlTarget {
   func controlActivateWorkspace(workspaceId: UUID) -> (activeWorkspaceId: UUID, tabIds: [Int])? {
     activatedWorkspaceIds.append(workspaceId)
     return activateResult
-  }
-
-  func controlReportAgent(tab: WorkspaceTab, terminal: TerminalTabBody, report: AgentHookReport) {
-    reportedAgents.append(
-      ReportedAgent(
-        tabId: tab.id, agent: report.agent, state: report.state, sessionId: report.sessionId,
-        messageText: report.message?.text, messageSource: report.message?.source,
-        reason: report.reason))
   }
 
   func controlFocusTab(tabId: Int) -> Result<Any, ControlError> {

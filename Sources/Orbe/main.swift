@@ -1,5 +1,6 @@
 import AppKit
 import OrbeJobCore
+import OrbePaths
 
 signal(SIGPIPE, SIG_IGN)
 
@@ -14,7 +15,7 @@ if let path = ProcessInfo.processInfo.environment["PATH"] {
 }
 
 let stateDirLock: StateDirLock?
-switch StateDir.base().map(StateDirLock.acquire(in:)) {
+switch StateDir.base().map({ StateDirLock.acquire(.instance, in: $0) }) {
 case .acquired(let lock):
   stateDirLock = lock
 case .held(let holder):

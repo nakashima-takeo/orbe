@@ -16,6 +16,7 @@ struct TabState: Codable, Equatable {
   var cwd: String
   var payload: Payload
   var explicitTitle: String?
+  var id: Int?
 
   var kind: Kind {
     switch payload {
@@ -35,13 +36,14 @@ struct TabState: Codable, Equatable {
   }
 
   enum CodingKeys: String, CodingKey, CaseIterable {
-    case kind, cwd, agent, openedByJob, conversationId, explicitTitle
+    case kind, cwd, agent, openedByJob, conversationId, explicitTitle, id
   }
 
-  init(cwd: String, payload: Payload, explicitTitle: String? = nil) {
+  init(cwd: String, payload: Payload, explicitTitle: String? = nil, id: Int? = nil) {
     self.cwd = cwd
     self.payload = payload
     self.explicitTitle = explicitTitle
+    self.id = id
   }
 
   init(cwd: String, agent: AgentSession?, openedByJob: Bool = false, explicitTitle: String?) {
@@ -51,22 +53,29 @@ struct TabState: Codable, Equatable {
   }
 
   static func terminal(
-    cwd: String, agent: AgentSession? = nil, openedByJob: Bool = false, explicitTitle: String? = nil
+    cwd: String, agent: AgentSession? = nil, openedByJob: Bool = false,
+    explicitTitle: String? = nil, id: Int? = nil
   ) -> TabState {
-    TabState(cwd: cwd, agent: agent, openedByJob: openedByJob, explicitTitle: explicitTitle)
+    TabState(
+      cwd: cwd, payload: .terminal(agent: agent, openedByJob: openedByJob),
+      explicitTitle: explicitTitle, id: id)
   }
 
-  static func harness(cwd: String, conversationId: UUID, explicitTitle: String? = nil)
-    -> TabState
-  {
+  static func harness(
+    cwd: String, conversationId: UUID, explicitTitle: String? = nil, id: Int? = nil
+  ) -> TabState {
     TabState(
-      cwd: cwd, payload: .harness(conversationId: conversationId), explicitTitle: explicitTitle)
+      cwd: cwd, payload: .harness(conversationId: conversationId), explicitTitle: explicitTitle,
+      id: id)
   }
 
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     cwd = try c.decode(String.self, forKey: .cwd)
     explicitTitle = try c.decodeIfPresent(String.self, forKey: .explicitTitle)
+    id = (try? c.decodeIfPresent(Int.self, forKey: .id)).flatMap {
+      TabIdSequence.validIds.contains($0) ? $0 : nil
+    }
     let isLegacyV4 = (decoder.userInfo[Self.legacyV4UserInfoKey] as? Bool) == true
     if isLegacyV4 {
       guard !c.contains(.kind) else {
@@ -129,5 +138,6 @@ struct TabState: Codable, Equatable {
       try c.encode(conversationId.uuidString, forKey: .conversationId)
     }
     try c.encodeIfPresent(explicitTitle, forKey: .explicitTitle)
+    try c.encodeIfPresent(id, forKey: .id)
   }
 }

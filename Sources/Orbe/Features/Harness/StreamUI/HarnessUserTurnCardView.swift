@@ -41,6 +41,7 @@ struct HarnessUserTurnCardView: View {
         .harnessSearchPart(.text)
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .harnessStreamFocusAnchor()
     }
     .padding(.horizontal, Theme.Layout.harnessUserCardPadX)
     .padding(.vertical, Theme.Layout.harnessUserCardPadY)

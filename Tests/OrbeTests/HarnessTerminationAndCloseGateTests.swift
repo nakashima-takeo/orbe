@@ -26,13 +26,15 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
   func restoreWorkspaces(
     _ workspaces: [WorkspaceState],
     active: Int = 0,
-    harnessResumeConnector: WindowController.HarnessResumeConnector? = nil
+    harnessResumeConnector: WindowController.HarnessResumeConnector? = nil,
+    terminals: any TabTerminals = TabTerminalsFake()
   ) throws -> WindowController {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: active, workspaces: workspaces)
     try JSONEncoder().encode(file).write(to: workspacesFile())
     return WindowController(
-      window: OrbeWindowFake(), harnessResumeConnector: harnessResumeConnector)
+      window: OrbeWindowFake(), harnessResumeConnector: harnessResumeConnector,
+      terminals: terminals)
   }
 
   func attachBusyHub(
@@ -56,28 +58,27 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     return (hub, inquiry)
   }
 
-  func testAppDelegateQuitConfirmsOnceAndDefersOnlyWhenLiveHubExists() throws {
+  func testAppDelegateQuitConfirmsOnceAndWaitsForTheTerminalsAndHubsToEnd() throws {
     let convId = UUID()
-    let wc = try restoreWorkspaces([
-      WorkspaceState(
-        name: "main", rootPath: repo.root, activeTab: 0,
-        tabs: [.harness(cwd: repo.root, conversationId: convId)])
-    ])
+    let terminals = TabTerminalsFake()
+    let wc = try restoreWorkspaces(
+      [
+        WorkspaceState(
+          name: "main", rootPath: repo.root, activeTab: 0,
+          tabs: [.harness(cwd: repo.root, conversationId: convId)])
+      ], terminals: terminals)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
     }
 
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     var unsavedCalls = 0
     var busyKinds: [[HarnessCloseGate.BusyKind]] = []
     var replies: [Bool] = []
     delegate.replyToShouldTerminate = { replies.append($0) }
-    ControlServer.shared.start(target: wc)
-    ControlServer.shared.queue.sync {}
     defer { ControlServer.shared.stop() }
-    let path = ControlServer.shared.socketPath
-    assertControlServerAlive(for: wc, at: path)
+    let path = startControlServer(for: wc)
 
     let doc = try wc.current.tabs[0].group.editor.open(repo.url("a.txt"), as: .pinned)
     edit(doc)
@@ -87,7 +88,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     delegate.confirmBusy = { kind, _ in
       busyKinds.append(kind); return false
     }
-    delegate.hasTerminalProcessForQuit = { true }
+    terminals.needsConfirmQuit = true
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
     XCTAssertEqual(unsavedCalls, 1)
     XCTAssertTrue(busyKinds.isEmpty)
@@ -99,7 +100,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     let (hub, inquiry) = try attachBusyHub(
       to: wc.current.tabs[0], in: wc, workspace: wc.current, permissionTitle: "quit-gate")
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
-    delegate.hasTerminalProcessForQuit = { false }
+    terminals.needsConfirmQuit = false
     XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateCancel)
     XCTAssertEqual(busyKinds, [[.terminal], [.terminal, .harness], [.harness]])
     assertControlServerAlive(for: wc, at: path)
@@ -122,16 +123,14 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertNil(
       try wc.harnessConversationStore.loadConversation(id: convId.uuidString).closure,
       "アプリ終了では DB に閉鎖マークを付けない")
-
-    assertImmediateTerminateNow(for: wc)
   }
 
-  private func assertImmediateTerminateNow(for wc: WindowController) {
-    let immediate = AppDelegate()
-    immediate.confirmUnsaved = { _, _ in true }
-    immediate.hasTerminalProcessForQuit = { false }
-    XCTAssertEqual(immediate.handleShouldTerminate(windowController: wc), .terminateNow)
-    XCTAssertEqual(immediate.terminationState, .readyToTerminate)
+  private func startControlServer(for wc: WindowController) -> String {
+    ControlServer.shared.start(target: wc)
+    ControlServer.shared.queue.sync {}
+    let path = ControlServer.shared.socketPath
+    assertControlServerAlive(for: wc, at: path)
+    return path
   }
 
   private func assertControlServerAlive(
@@ -207,18 +206,42 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertTrue(HarnessTestSupport.waitForProcessExit(childPid))
   }
 
+  func testQuitWaitsForTheTerminalsToStop() throws {
+    let terminals = TabTerminalsFake()
+    let gate = AsyncGate()
+    terminals.stopping = { _ = await gate.wait() }
+    let wc = try restoreWorkspaces(
+      [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
+      terminals: terminals)
+    defer { wc.finalizeHarnessForTermination() }
+    let delegate = AppDelegate.failingOnConfirmation()
+    var replies: [Bool] = []
+    delegate.replyToShouldTerminate = { replies.append($0) }
+
+    XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateLater)
+    pumpMain(until: { gate.hasEntered }, "端末を止め始めない")
+    nextTurn()
+    XCTAssertEqual(replies, [], "端末が止まる前に終了を確定している")
+
+    gate.release()
+    pumpMain(until: { !replies.isEmpty }, "端末が止まっても、終了が確定しない")
+    XCTAssertEqual(replies, [true])
+  }
+
   func testAppDelegateQuitBlocksReentryDuringConfirmationModal() throws {
-    let wc = try restoreWorkspaces([
-      WorkspaceState(
-        name: "main", rootPath: repo.root, activeTab: 0,
-        tabs: [.harness(cwd: repo.root, conversationId: UUID())])
-    ])
+    let terminals = TabTerminalsFake()
+    let wc = try restoreWorkspaces(
+      [
+        WorkspaceState(
+          name: "main", rootPath: repo.root, activeTab: 0,
+          tabs: [.harness(cwd: repo.root, conversationId: UUID())])
+      ], terminals: terminals)
     defer { wc.finalizeHarnessForTermination() }
 
     let doc = try wc.current.tabs[0].group.editor.open(repo.url("a.txt"), as: .pinned)
     edit(doc)
 
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     var unsavedCalls = 0
     var reentryInUnsaved: NSApplication.TerminateReply?
     var busyCalls = 0
@@ -238,7 +261,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     XCTAssertEqual(delegate.terminationState, .idle, "キャンセル後は .idle へ戻る")
 
     delegate.confirmUnsaved = { _, _ in true }
-    delegate.hasTerminalProcessForQuit = { true }
+    terminals.needsConfirmQuit = true
     delegate.confirmBusy = { _, _ in
       busyCalls += 1
       if busyCalls == 1 {
@@ -284,9 +307,24 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
 }
 
 extension AppDelegate {
+  static func failingOnConfirmation(
+    file: StaticString = #filePath, line: UInt = #line
+  ) -> AppDelegate {
+    let delegate = AppDelegate()
+    delegate.confirmUnsaved = { documents, _ in
+      XCTFail("未保存の確認が出る: \(documents.count) 件", file: file, line: line)
+      return false
+    }
+    delegate.confirmBusy = { kinds, _ in
+      XCTFail("動いているものの確認が出る: \(kinds)", file: file, line: line)
+      return false
+    }
+    return delegate
+  }
+
   func handleShouldTerminate(
     windowController: WindowController?
   ) -> NSApplication.TerminateReply {
-    handleShouldTerminate(windowController: windowController, jobRunner: nil)
+    handleShouldTerminate(for: .quit, windowController: windowController, jobRunner: nil)
   }
 }

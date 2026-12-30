@@ -10,7 +10,7 @@ extension WindowController {
   }
 
   func toggleAttentionPalette() {
-    guard !model.overlay.isModal, model.overlay != .help else { return }
+    guard !model.overlayMustStayOpen, model.overlay != .help else { return }
     if model.overlay == .attentionPalette {
       dismissPalette()
     } else {
@@ -19,6 +19,7 @@ extension WindowController {
   }
 
   func showAttentionPalette() {
+    guard !model.overlayMustStayOpen else { return }
     if model.overlay == .attentionPalette {
       model.attentionPalette?.focus()
       return

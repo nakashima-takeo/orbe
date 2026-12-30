@@ -50,9 +50,9 @@ final class FindInProjectTests: OrbeTestCase {
 
     let tab = try XCTUnwrap(wc.activeTab)
     XCTAssertEqual(wc.current.tabs.count, 1)
-    let surface = try XCTUnwrap(tab.surface)
-    XCTAssertEqual(surface.initialCwd, root)
-    XCTAssertNil(surface.initialCommand)
+    let launch = try XCTUnwrap(tab.terminalBody).launch
+    XCTAssertEqual(launch.cwd, root)
+    XCTAssertNil(launch.command)
     XCTAssertTrue(tab.group.view.isEditorOpen)
     XCTAssertFalse(tab.group.view.isFading)
     let pane = tab.group.view.editor

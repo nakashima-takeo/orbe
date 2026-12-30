@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -127,7 +128,7 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
       command: "claude", workspaceId: wsBId, cwd: nil, prompt: nil, openedByJob: false
     ).get()
     let liveTab = try XCTUnwrap(wc.controlResolveTab(spawned.tabId))
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: liveTab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-live"))
 
     let reused = try wc.controlResumeAgent(
@@ -174,7 +175,7 @@ final class WindowControllerAgentLaunchCommandTests: OrbeTestCase {
     ).get()
 
     _ = wc.controlActivateWorkspace(workspaceId: wsBId)
-    let command = try XCTUnwrap(dormant.surface!.initialCommand)
+    let command = try XCTUnwrap(dormant.terminalBody!.launch.command)
     XCTAssertTrue(command.hasPrefix("/bin/sh -c -- "), command)
     XCTAssertTrue(
       command.contains("WSB_LATE=1 my-claude \"$@\"") && command.contains("--resume s-dormant"),

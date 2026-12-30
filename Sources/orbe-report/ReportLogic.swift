@@ -65,10 +65,5 @@ func endReason(from obj: [String: Any]?) -> String? {
 }
 
 func truncateMessage(_ s: String?) -> String? {
-  guard let s else { return nil }
-  let printable = s.unicodeScalars.filter { $0.value >= 0x20 || $0 == "\n" || $0 == "\t" }
-  let trimmed = String(String.UnicodeScalarView(printable))
-    .trimmingCharacters(in: .whitespacesAndNewlines)
-  guard !trimmed.isEmpty else { return nil }
-  return String(trimmed.prefix(1000))
+  s.flatMap(AgentReportText.sanitized)
 }

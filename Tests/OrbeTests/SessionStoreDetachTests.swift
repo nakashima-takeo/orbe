@@ -1,3 +1,4 @@
+import OrbeTerminalWire
 import XCTest
 
 @testable import Orbe
@@ -14,7 +15,7 @@ final class SessionStoreDetachTests: OrbeTestCase {
     only.tabs = [agentTab("a")]
     let store = SessionStore(workspaces: [only], activeWorkspace: 0)
     var told = false
-    only.tabs[0].terminalBody!.onIdentityTransition = { _ in told = true }
+    only.tabs[0].terminalBody!.onIdentityTransition = { _, _ in told = true }
 
     XCTAssertEqual(store.closeWorkspace(0, origin: .gesture), .invalid)
     XCTAssertFalse(told, "最後の 1 つは消えないので告げない")

@@ -1,6 +1,10 @@
 import AppKit
-import GhosttyKit
 import OrbeEditorCore
+
+enum QuitReason {
+  case quit
+  case update
+}
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
   enum TerminationState: Equatable {
@@ -10,12 +14,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case readyToTerminate
   }
 
-  private var windowController: WindowController!
+  var windowController: WindowController!
   private var menuBarController: MenuBarController?
   private var jobRunner: JobRunner?
   private var localCmdTap: CmdDoubleTapMonitor?
   private var globalCmdTap: CmdDoubleTapMonitor?
   private(set) var terminationState: TerminationState = .idle
+  private var isUpdateQuitScheduled = false
+  private var onUpdateQuitDecision: ((Bool) -> Void)?
 
   var confirmUnsaved: ([EditorDocument], Language) -> Bool = { unsaved, language in
     MainActor.assumeIsolated {
@@ -31,11 +37,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  var isShowingAppModal: () -> Bool = { NSApp.modalWindow != nil }
+
   var shutdownLimit: TimeInterval = 10
 
-  var hasTerminalProcessForQuit: () -> Bool = {
-    ghostty_app_needs_confirm_quit(Ghostty.shared.app)
-  }
+  var terminateApp: () -> Void = { NSApp.terminate(nil) }
 
   var replyToShouldTerminate: (Bool) -> Void = { shouldTerminate in
     NSApp.reply(toApplicationShouldTerminate: shouldTerminate)
@@ -44,11 +50,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     ControlServer.shared.prepareSocket()
     windowController = WindowController()
+    ControlServer.shared.onQuitForUpdate = { [weak self] in self?.quitForUpdate(onDecision: $0) }
     MainActor.assumeIsolated { startJobRunner() }
     windowController.onLanguageChanged = { [weak self] in self?.installMainMenu() }
     installMainMenu()
     windowController.window.bringToFront()
-    ControlServer.shared.start(target: windowController)
+    windowController.whenListed { [weak self] in self?.startOutsideWork() }
     menuBarController = MenuBarController(
       store: windowController.attentionStore, windowController: windowController,
       localization: windowController.localization)
@@ -66,6 +73,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     windowController.pruneUnusedHarnessAdaptersOnLaunch()
   }
 
+  private func startOutsideWork() {
+    ControlServer.shared.start(target: windowController)
+    MainActor.assumeIsolated { jobRunner?.isAwaitingTabs = false }
+  }
+
   @MainActor
   private func startJobRunner() {
     let runner = JobRunner(
@@ -78,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       windowUsage: { [weak windowController] in
         windowController?.windowUsage() ?? WorktreeUsage()
       }, harness: JobConversations(windowController.harnessRuntime))
+    runner.isAwaitingTabs = true
     jobRunner = runner
     ControlServer.shared.jobs = runner
     windowController.connectJobs(runner)
@@ -125,12 +138,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+  func quitForUpdate(onDecision: @escaping (Bool) -> Void) {
+    guard terminationState == .idle, !isUpdateQuitScheduled else { return onDecision(false) }
+    isUpdateQuitScheduled = true
+    // main の DispatchQueue の処理の中で終了を呼ぶと、終わるまで、main に積んだ処理が進まない。
+    // アプリモーダルの間は default の処理が進まないので、その間も処理して断る。
+    RunLoop.main.perform(inModes: [.default, .modalPanel]) { [self] in
+      isUpdateQuitScheduled = false
+      guard terminationState == .idle, !isShowingAppModal() else { return onDecision(false) }
+      onUpdateQuitDecision = onDecision
+      terminateApp()
+      reportUpdateQuitDecision(false)
+    }
+  }
+
+  private func reportUpdateQuitDecision(_ proceeds: Bool) {
+    onUpdateQuitDecision?(proceeds)
+    onUpdateQuitDecision = nil
+  }
+
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    handleShouldTerminate(windowController: windowController, jobRunner: jobRunner)
+    let isForUpdate = onUpdateQuitDecision != nil || UpdateQuitEvent.isCurrent
+    return handleShouldTerminate(
+      for: isForUpdate ? .update : .quit, windowController: windowController, jobRunner: jobRunner)
   }
 
   func handleShouldTerminate(
-    windowController target: WindowController?, jobRunner: JobRunner?
+    for reason: QuitReason, windowController target: WindowController?, jobRunner: JobRunner?
   ) -> NSApplication.TerminateReply {
     switch terminationState {
     case .readyToTerminate:
@@ -141,13 +175,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return .terminateLater
     case .idle:
       terminationState = .confirming
-      guard confirmQuitIfNeeded(windowController: target, jobRunner: jobRunner) else {
+      guard confirmQuitIfNeeded(for: reason, windowController: target, jobRunner: jobRunner) else {
         terminationState = .idle
         return .terminateCancel
       }
+      reportUpdateQuitDecision(true)
       ControlServer.shared.stop()
       target?.beginTerminationGuard()
-      let stops = beginShutdown(windowController: target, jobRunner: jobRunner)
+      let stops = beginShutdown(for: reason, windowController: target, jobRunner: jobRunner)
       guard !stops.isEmpty else {
         terminationState = .readyToTerminate
         return .terminateNow
@@ -169,13 +204,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func beginShutdown(
-    windowController target: WindowController?, jobRunner: JobRunner?
+    for reason: QuitReason, windowController target: WindowController?, jobRunner: JobRunner?
   ) -> [Task<Void, Never>] {
     let jobs = MainActor.assumeIsolated { jobRunner?.beginShutdown() }
     let harnesses = target.flatMap {
       $0.needsDeferredHarnessShutdown ? $0.beginShutdownAllHarnesses() : nil
     }
-    return [jobs, harnesses].compactMap { $0 }
+    let terminals = (target?.terminals).map { terminals in
+      Task { @MainActor in
+        switch reason {
+        case .quit: await terminals.stopAll()
+        case .update: await terminals.leaveAll()
+        }
+      }
+    }
+    return [jobs, harnesses, terminals].compactMap { $0 }
   }
 
   @MainActor
@@ -186,14 +229,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func confirmQuitIfNeeded(
-    windowController target: WindowController?, jobRunner: JobRunner?
+    for reason: QuitReason, windowController target: WindowController?, jobRunner: JobRunner?
   ) -> Bool {
     let language = target?.localization.language ?? .systemDefault
     if let unsaved = target?.unsavedDocuments(), !unsaved.isEmpty {
       guard confirmUnsaved(unsaved, language) else { return false }
     }
     let busyKinds = HarnessCloseGate.busyKinds(
-      hasTerminal: hasTerminalProcessForQuit(),
+      hasTerminal: reason == .quit && target?.terminals.needsConfirmQuit == true,
       harnessCount: target?.activeOrWaitingHarnessConversationCount() ?? 0,
       jobCount: MainActor.assumeIsolated { jobRunner?.runsToConfirm(in: nil) } ?? 0)
     return busyKinds.isEmpty || confirmBusy(busyKinds, language)

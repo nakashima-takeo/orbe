@@ -259,7 +259,7 @@ private struct HarnessInlineTextRepresentable: NSViewRepresentable {
     view.applyMenuContext(from: context.environment)
     view.fileLinks = fileLinks
     view.applyContentIfNeeded(config)
-    applySearch(to: view, context: context)
+    view.applyStreamContext(from: context.environment, searchHighlight: searchHighlight)
     view.setHasLinks(hasLinks)
     view.setCaretVisible(isCaretVisible)
     return view
@@ -273,7 +273,7 @@ private struct HarnessInlineTextRepresentable: NSViewRepresentable {
     nsView.applyMenuContext(from: context.environment)
     nsView.fileLinks = fileLinks
     let changed = nsView.applyContentIfNeeded(config)
-    applySearch(to: nsView, context: context)
+    nsView.applyStreamContext(from: context.environment, searchHighlight: searchHighlight)
     nsView.setHasLinks(hasLinks)
     if changed {
       nsView.cancelPendingLinkInteraction()
@@ -286,11 +286,6 @@ private struct HarnessInlineTextRepresentable: NSViewRepresentable {
     _ proposal: ProposedViewSize, nsView: HarnessInlineLinkTextView, context: Context
   ) -> CGSize? {
     nsView.fittingSize(for: proposal)
-  }
-
-  private func applySearch(to view: HarnessInlineLinkTextView, context: Context) {
-    view.applySearchHighlight(searchHighlight)
-    view.searchFragment = context.environment.harnessSearchScope?.fragment
   }
 
   static func dismantleNSView(_ nsView: HarnessInlineLinkTextView, coordinator: ()) {

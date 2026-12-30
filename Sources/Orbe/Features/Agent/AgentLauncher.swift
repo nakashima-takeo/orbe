@@ -252,9 +252,7 @@ final class AgentLauncher {
   }
 
   private func dismissOnboarding() {
-    let owned = appModel?.overlay == .onboarding
-    appModel?.onboarding = nil
-    if owned {
+    if appModel?.overlay == .onboarding {
       appModel?.overlay = .none
       onDismissPalette?()
     }
@@ -306,8 +304,8 @@ final class AgentLauncher {
   }
 
   private func dismissPalette() {
+    guard appModel?.overlay == .agentPalette else { return }
     appModel?.overlay = .none
-    appModel?.agentPalette = nil
     onDismissPalette?()
   }
 }

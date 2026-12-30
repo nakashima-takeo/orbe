@@ -137,7 +137,7 @@ public final class ControlClient: Sendable {
     return path
   }
 
-  public static func exchange(
+  private static func exchange(
     _ request: Data, over descriptor: Int32
   ) throws(ControlConnectionError) -> Data {
     guard writeAll(descriptor, request + [0x0A]) else { throw connectionClosed }

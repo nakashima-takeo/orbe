@@ -1,3 +1,4 @@
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -45,9 +46,11 @@ final class TerminalProgramStatusTests: OrbeTestCase {
     let tab = try XCTUnwrap(controller.controlResolveTab(tabId))
     let surface = try XCTUnwrap(tab.surface)
     pumpMain(
-      until: { surface.controlReadText(scrollback: false)?.contains("READY") ?? false },
-      timeout: ControlProcess.tabSettleTimeout, "端末が対応の有無の問い合わせに答える")
-    controller.controlReportAgent(
+      until: {
+        tab.screenText(scrollback: false).contains("READY")
+          && surface.surface?.inputHandling == .pass
+      }, timeout: ControlProcess.tabSettleTimeout, "端末が対応の有無の問い合わせに答える")
+    controller.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
 
     for (scene, state, message) in [

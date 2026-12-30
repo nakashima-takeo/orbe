@@ -36,7 +36,7 @@ extension JobRunner {
       eventTriggers[address]?.noteRun()
     }
     stopOutdatedChecks()
-    guard phase == .ready, !isUnsaved, !isQuitting else { return }
+    guard phase == .ready, !isUnsaved, startsWork else { return }
     let time = currentTime()
     for trigger in eventTriggers.values {
       if let next = nextCheck(of: trigger, after: time), next <= time { start(trigger, at: time) }

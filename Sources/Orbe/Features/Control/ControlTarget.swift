@@ -17,7 +17,6 @@ protocol ControlTarget: ControlHarnessTarget {
   func controlPromptAgent(tab: WorkspaceTab, terminal: TerminalTabBody, text: String)
     -> ControlError?
   func controlActivateWorkspace(workspaceId: UUID) -> (activeWorkspaceId: UUID, tabIds: [Int])?
-  func controlReportAgent(tab: WorkspaceTab, terminal: TerminalTabBody, report: AgentHookReport)
   func controlFocusTab(tabId: Int) -> Result<Any, ControlError>
   func controlCloseTab(tabId: Int) -> Result<Any, ControlError>
   func controlOpenFile(tabId: Int, path: String) -> Result<Any, ControlError>
