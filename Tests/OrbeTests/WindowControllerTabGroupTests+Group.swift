@@ -88,7 +88,7 @@ extension WindowControllerTabGroupTests {
   func testCdLeavingSiblingsMovesOnlyTheTab() throws {
     let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 0)
     let (a, b, c) = (wc.current.tabs[0], wc.current.tabs[1], wc.current.tabs[2])
-    let old = a.group
+    let old = wc.faces(of: a.group)
     XCTAssertTrue(wc.window.firstResponder === a.surface, "前提: 端末に焦点")
 
     a.report(.pwd("/tmp/g2"))
@@ -96,9 +96,8 @@ extension WindowControllerTabGroupTests {
     XCTAssertTrue(a.group === c.group, "行き先の連へ")
     XCTAssertFalse(wc.faces(of: c.group).view.isEditorOpen, "行き先のエディターは開かない")
     XCTAssertTrue(wc.window.firstResponder === a.surface, "焦点は端末に残る")
-    XCTAssertTrue(b.group === old, "元の連は残る")
-    XCTAssertFalse(
-      wc.faces(of: old).view.tabFaces.contains { $0.view === a.terminal }, "端末は元の器から外れる")
+    XCTAssertTrue(b.group === old.group, "元の連は残る")
+    XCTAssertFalse(old.view.tabFaces.contains { $0.view === a.terminal }, "端末は元の器から外れる")
     XCTAssertTrue(wc.faces(of: c.group).view.shownFace?.view === a.terminal, "行き先の器で見える")
 
     a.report(.pwd("/tmp/g3"))
@@ -112,12 +111,14 @@ extension WindowControllerTabGroupTests {
     let wc = try restore(["/tmp/g1", "/tmp/g2"], activeTab: 0)
     let a = wc.current.tabs[0]
     let group = a.group
+    let faces = wc.faces(of: group)
 
     a.report(.pwd("/tmp/g3"))
 
     XCTAssertTrue(a.group === group, "連はそのまま")
+    XCTAssertTrue(wc.faces(of: group) === faces, "連の面もそのまま")
     XCTAssertEqual(group.key, GitWorktreeRoot.root(of: "/tmp/g3"))
-    let root = MainActor.assumeIsolated { wc.faces(of: group).view.editor.tree.root }
+    let root = MainActor.assumeIsolated { faces.view.editor.tree.root }
     XCTAssertEqual(root, group.key, "エディター面の根も付け替わる")
   }
 
@@ -183,14 +184,14 @@ extension WindowControllerTabGroupTests {
   func testCdWhileShowingTheEditorShowsTheDestinationEditor() throws {
     let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 0)
     let (a, c) = (wc.current.tabs[0], wc.current.tabs[2])
-    let old = a.group
+    let old = wc.faces(of: a.group)
     wc.toggleEditorFace()
 
     a.report(.pwd("/tmp/g2"))
 
     XCTAssertTrue(a.group === c.group)
     XCTAssertTrue(wc.faces(of: c.group).view.isEditorOpen, "見せ方は cd で変わらず、行き先の器でエディターが開く")
-    XCTAssertFalse(wc.faces(of: old).view.isEditorOpen, "元の連の器は閉じる")
+    XCTAssertFalse(old.view.isEditorOpen, "元の連の器は閉じる")
     XCTAssertTrue(
       wc.window.firstResponder === wc.faces(of: c.group).view.editor.focusTarget, "焦点は行き先のエディター")
   }

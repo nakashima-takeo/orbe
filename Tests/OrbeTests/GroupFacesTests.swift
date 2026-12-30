@@ -70,6 +70,14 @@ final class GroupFacesTests: OrbeTestCase {
     XCTAssertNil(faces.group.groupState(), "全部閉じれば消費済みの状態は戻らない（2 度目の materialize も何もしない）")
   }
 
+  func testMaterializingOnlyUnreadableDocumentsDropsThemFromTheState() {
+    let gone = "/nonexistent/z.txt"
+    let faces = faces(
+      GroupState(root: "/tmp", editor: EditorState(documents: .init(open: [gone], active: gone))))
+    faces.materialize()
+    XCTAssertNil(faces.group.groupState(), "読めない文書だけなら、書くものは残らない")
+  }
+
   func testTheSearchQueryIsRestoredWithoutSearchingAndWrittenBack() throws {
     let query = SearchQuery(pattern: "needle", wholeWord: true)
     let faces = faces(GroupState(root: "/tmp", editor: EditorState(search: query)))
