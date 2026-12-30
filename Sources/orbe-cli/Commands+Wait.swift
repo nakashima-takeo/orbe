@@ -15,7 +15,7 @@ let waitUsage = """
   the tab commands, wait never falls back to ORBE_TAB.
   --kind may be repeated; omitting it waits for any kind.
   --value matches the kind-specific value exactly (the state word for
-  agent_state, the title for title, the path for pwd).
+  agent_state, the tab's displayed name for title, the path for pwd).
   --after <seq> also returns an event that already happened after that
   history position (seq comes from any --json result, e.g. `orb tab send
   --json`); without it only events after the wait is registered count.
@@ -55,7 +55,7 @@ func runWait(_ rest: [String]) -> Never {
     let event = d?["event"] as? [String: Any]
     print(
       "\(event?["kind"] as? String ?? "?")\t\(event?["tabId"] as? Int ?? -1)"
-        + "\t\(display(event?["value"] ?? NSNull()))")
+        + "\t\(tsvCell(display(event?["value"] ?? NSNull())))")
   }
   exit(0)
 }

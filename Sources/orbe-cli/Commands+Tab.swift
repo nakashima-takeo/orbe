@@ -82,7 +82,8 @@ private func tabList(_ rest: [String]) -> Never {
       let title = t["title"] as? String ?? ""
       let cwd = display(t["cwd"] ?? NSNull())
       let agent = display(t["agentState"] ?? NSNull())
-      print("\(mark) \(tid)\tws:\(wid)\t\(title)\t\(cwd)\t\(agent)")
+      let cells = ["\(tid)", "ws:\(wid)", title, cwd, agent]
+      print("\(mark) " + cells.map(tsvCell).joined(separator: "\t"))
     }
   }
   exit(0)
