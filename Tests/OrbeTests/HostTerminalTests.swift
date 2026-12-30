@@ -63,12 +63,20 @@ final class HostTerminalTests: OrbeTestCase {
       }, "表示した大きさがシェルに届く: \(surface.readText(scrollback: true) ?? "")")
   }
 
-  func testATerminalNotYetShownStartsInTheSizeOfTheTerminalShownLast() throws {
+  func testATerminalWithoutAScreenStartsInTheSizeLaidOutInAWindowNotShown() throws {
     _ = try startTerminalHost()
     let terminals = terminals()
-    let shown = try terminal(TerminalID(1), in: terminals).openScreen()
-    shown.setVisible(true)
-    let size = shown.gridSize
+    let window = holdUntilTestEnds(
+      NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: .borderless,
+        backing: .buffered, defer: true))
+    window.isReleasedWhenClosed = false
+    let content = try XCTUnwrap(window.contentView)
+    let laidOut = SurfaceView(
+      frame: content.bounds, terminal: terminal(TerminalID(1), in: terminals))
+    content.addSubview(laidOut)
+    let size = try XCTUnwrap(laidOut.surface).gridSize
+    XCTAssertNotEqual(size.columns, 80)
     let hidden = terminal(TerminalID(2), in: terminals)
     let script = try caseFile("script", "stty size; read line\n")
 
@@ -79,7 +87,7 @@ final class HostTerminalTests: OrbeTestCase {
       until: {
         hidden.readText(scrollback: true) { text = $0 }
         return text?.contains("\(size.rows) \(size.columns)") == true
-      }, "表示した端末の大きさで起動する: \(text ?? "")")
+      }, "レイアウトで決まった大きさで起動する: \(text ?? "")")
   }
 
   func testQuittingNeedsConfirmationUnlessAReconnectedShellWaitsAtItsPrompt() throws {
@@ -138,17 +146,10 @@ final class HostTerminalTests: OrbeTestCase {
   }
 
   func testTheHostLearnsWhichTabAShellBelongsToWithoutAnsweringTheLaunch() throws {
-    let host = try FakeTerminalHost()
-    addTeardownBlock { host.stop() }
     let tab = TabState.terminal(cwd: "/tmp", id: 1)
-    let file = WorkspacesFile(
-      version: WorkspacePersistence.version, activeWorkspace: 0,
-      workspaces: [WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [tab])])
-    try JSONEncoder().encode(file).write(to: workspacesFile())
-
-    let terminals = terminals()
-    leaveAtTeardown(terminals)
-    let wc = WindowController(window: OrbeWindowFake(), terminals: terminals)
+    let (host, wc) = try fakeHostAndWindow([
+      WorkspaceState(name: "main", rootPath: "/tmp", activeTab: 0, tabs: [tab])
+    ])
 
     var kept: [Data] = []
     pumpMain(
@@ -160,6 +161,55 @@ final class HostTerminalTests: OrbeTestCase {
         return !kept.isEmpty
       }, "起動の応答を待たずに、どのタブのシェルかを表す値が届く")
     XCTAssertEqual(kept.map { KeptTab($0).tabId }, [wc.current.selectedTab?.id])
+  }
+
+  func testHiddenTabsStartInTheSizeOfTheSelectedTerminalOfAWindowNotShown() throws {
+    let (host, wc) = try fakeHostAndWindow([
+      WorkspaceState(
+        name: "main", rootPath: "/tmp", activeTab: 0,
+        tabs: (1...3).map { TabState.terminal(cwd: "/tmp", id: $0) })
+    ])
+
+    pumpMain(until: { host.launchSizes.count == 3 }, "隠れたタブも起動する")
+
+    let selected = try XCTUnwrap(wc.activeTab?.terminalBody?.surfaceView?.surface).gridSize
+    XCTAssertNotEqual(selected.columns, 80)
+    XCTAssertEqual(host.launchSizes, [selected, selected, selected])
+    XCTAssertEqual(
+      wc.current.tabs.map { $0.terminalBody?.surfaceView != nil }, [true, false, false],
+      "大きさが決まっていれば、隠れたタブの画面の部品は作らない")
+  }
+
+  func testATabStartsInTheSizeOfTheWindowBeforeAnyTerminalIsSelected() throws {
+    let (host, wc) = try fakeHostAndWindow([
+      WorkspaceState(name: "empty", rootPath: "/tmp", activeTab: 0, tabs: []),
+      WorkspaceState(name: "background", rootPath: "/tmp", activeTab: 0, tabs: []),
+    ])
+    XCTAssertEqual(host.launchSizes, [])
+
+    _ = try wc.controlSpawn(
+      workspaceId: wc.workspaces[1].id, cwd: "/tmp", command: nil, openedByJob: false
+    ).get()
+
+    pumpMain(until: { host.launchSizes.count == 1 }, "背景のタブが起動する")
+    XCTAssertEqual(wc.activeWorkspace, 0)
+    wc.select(.tab(wc.workspaces[1].tabs[0]), inWorkspaceAt: 1)
+    let selected = try XCTUnwrap(wc.activeTab?.terminalBody?.surfaceView?.surface).gridSize
+    XCTAssertNotEqual(selected.columns, 80)
+    XCTAssertEqual(host.launchSizes, [selected], "表示しても大きさが変わらない")
+  }
+
+  private func fakeHostAndWindow(
+    _ workspaces: [WorkspaceState]
+  ) throws -> (host: FakeTerminalHost, wc: WindowController) {
+    let host = try FakeTerminalHost()
+    addTeardownBlock { host.stop() }
+    let file = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: 0, workspaces: workspaces)
+    try JSONEncoder().encode(file).write(to: workspacesFile())
+    let terminals = terminals()
+    leaveAtTeardown(terminals)
+    return (host, WindowController(window: OrbeWindowFake(), terminals: terminals))
   }
 
   func testClosingATerminalBeforeItReconnectsEndsItsShell() throws {

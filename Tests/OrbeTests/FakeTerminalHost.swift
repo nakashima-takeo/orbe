@@ -1,5 +1,6 @@
 import Foundation
 import OrbePaths
+import OrbeTerminalCore
 import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
@@ -33,6 +34,10 @@ final class FakeTerminalHost: @unchecked Sendable {
       default: false
       }
     }
+  }
+
+  var launchSizes: [TerminalSize] {
+    requests.compactMap { if case .launch(let launch) = $0 { launch.size } else { nil } }
   }
 
   func crash() { peers.forEach { $0.close() } }
