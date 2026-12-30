@@ -6,7 +6,7 @@ extension L10n {
     .settingsLoginItemNote: ("画面を開かずに起動", "Opens without showing the window"),
     .settingsLoginItemDisabled: ("システム設定で無効", "Disabled in System Settings"),
     .settingsLoginItemDisabledNote: (
-      "システム設定の「ログイン項目」で変更できます", "Change this in Login Items in System Settings"
+      "システム設定の「ログイン項目」で変更できます", "Change it in Login Items"
     ),
     .settingsLoginItemChangeFailed: (
       "変更できませんでした。システム設定の「ログイン項目」で変更してください",
