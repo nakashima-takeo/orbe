@@ -1,0 +1,134 @@
+{
+  "activeWorkspace" : 2,
+  "homeSelected" : true,
+  "homeWorkspaceId" : "00000000-0000-4000-8000-000000000002",
+  "version" : 5,
+  "windowSize" : {
+    "height" : 400,
+    "width" : 700
+  },
+  "workspaces" : [
+    {
+      "activeTab" : 1,
+      "groups" : [
+        {
+          "editor" : {
+            "active" : "\/work\/api\/main.swift",
+            "open" : [
+              "\/work\/api\/main.swift",
+              "\/work\/api\/README.md"
+            ],
+            "preview" : "\/work\/api\/README.md"
+          },
+          "root" : "\/work\/api"
+        },
+        {
+          "editor" : {
+            "screen" : "changes"
+          },
+          "root" : "\/work\/api-fix"
+        }
+      ],
+      "lastUsedAt" : 700000000,
+      "lastWorktreeBase" : "origin\/main",
+      "name" : "api",
+      "persistentId" : "00000000-0000-4000-8000-000000000001",
+      "rootPath" : "\/work\/api",
+      "settingsOverride" : {
+        "default-agent" : "codex",
+        "font-size" : 18,
+        "theme" : "dark"
+      },
+      "tabs" : [
+        {
+          "cwd" : "\/work\/api",
+          "explicitTitle" : "server",
+          "id" : 11,
+          "kind" : "terminal"
+        },
+        {
+          "agent" : {
+            "command" : "claude",
+            "sessionId" : "session-1"
+          },
+          "cwd" : "\/work\/api",
+          "id" : 12,
+          "kind" : "terminal"
+        },
+        {
+          "conversationId" : "00000000-0000-4000-8000-0000000000C1",
+          "cwd" : "\/work\/api-fix",
+          "explicitTitle" : "fix",
+          "id" : 13,
+          "kind" : "harness"
+        },
+        {
+          "cwd" : "\/work\/api",
+          "id" : 14,
+          "kind" : "terminal",
+          "openedByJob" : true
+        }
+      ]
+    },
+    {
+      "activeTab" : 0,
+      "groups" : [
+        {
+          "editor" : {
+            "active" : "\/work\/home\/todo.md",
+            "open" : [
+              "\/work\/home\/todo.md"
+            ]
+          },
+          "root" : "\/work\/home"
+        }
+      ],
+      "lastUsedAt" : 700001000,
+      "name" : "Home",
+      "persistentId" : "00000000-0000-4000-8000-000000000002",
+      "rootPath" : "\/work\/home",
+      "tabs" : [
+        {
+          "cwd" : "\/work\/notes",
+          "explicitTitle" : "notes",
+          "id" : 21,
+          "kind" : "terminal"
+        }
+      ]
+    },
+    {
+      "activeTab" : 1,
+      "groups" : [
+
+      ],
+      "lastUsedAt" : 700002000,
+      "name" : "web",
+      "persistentId" : "00000000-0000-4000-8000-000000000003",
+      "rootPath" : "\/work\/web",
+      "tabs" : [
+        {
+          "cwd" : "\/work\/web",
+          "id" : 31,
+          "kind" : "terminal"
+        },
+        {
+          "cwd" : "\/work\/web\/docs",
+          "id" : 32,
+          "kind" : "terminal"
+        }
+      ]
+    },
+    {
+      "activeTab" : 0,
+      "groups" : [
+
+      ],
+      "name" : "empty",
+      "persistentId" : "00000000-0000-4000-8000-000000000004",
+      "rootPath" : "\/work\/empty",
+      "tabs" : [
+
+      ]
+    }
+  ]
+}
