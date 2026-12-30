@@ -1,7 +1,7 @@
 ---
 title: 制御 API（外部 → Orbe）
 description: Unix socket 上の JSON-RPC でタブ/workspace/エージェント/ハーネス/カレンダー/ジョブを操作する out-of-band 制御チャネルと、イベント履歴（seq）・待機・MCP ブリッジ・ツール群・mount 境界
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # 制御 API（外部 → Orbe）
@@ -74,7 +74,7 @@ workspace の ID を読む動詞は、どれも同じ規則で `workspaceId` を
 
 全イベントに、kind やタブを問わず **1 本の単調増加 `seq`**（1 始まり・プロセス内のみ・永続しない）を振り、直近の一定件数を履歴として保持する。列を 1 本にするのは、待機のフィルタが kind とタブを自由に組み合わせるため——列が分かれると「この位置より後」を 1 つの数で言えない。
 
-イベントの形は `{kind, tabId, seq, value?, message?, sessionId?}`。`value` は kind 固有（`agent_state` は状態語で、報告が消えたときは `clear`。`title` はタイトル、`pwd` は path。`tab_closed` は持たない）。`message` / `sessionId` は `agent_state` だけが持ち、その遷移の時点でタブが持っていた文言と session id（無ければキー欠落）——配信時にタブを読み直す形にしないのは、done→idle の消費や次の遷移と競合するため。端末ホストが落ちて[開き直した](../terminal/core.md#端末ホストが終わったとき)タブは、`tab_closed` を出さず、状態の報告が無かったタブでも `clear` を 1 回出す——エージェントが消えたことを、待っている側に伝えるため。起動の応答を待つ間に端末ホストを使えなくなって起動前に戻ったタブ、端末の[起動に失敗した](../terminal/core.md#端末の状態)タブ、シェルが終わって[画面だけが残った](../terminal/core.md#ライフサイクル)タブも、同じ理由で `clear` を 1 回出す。シェルが終わってそのまま閉じるタブは、`tab_closed` だけを出す。
+イベントの形は `{kind, tabId, seq, value?, message?, sessionId?}`。`value` は kind 固有（`agent_state` は状態語で、報告が消えたときは `clear`。`title` はタイトル、`pwd` は path。`tab_closed` は持たない）。`message` / `sessionId` は `agent_state` だけが持ち、その遷移の時点でタブが持っていた文言と session id（無ければキー欠落）——配信時にタブを読み直す形にしないのは、done→idle の消費や次の遷移と競合するため。端末ホストが落ちて[開き直した](../terminal/core.md#端末ホストが終わったとき)タブは、`tab_closed` を出さず、状態の報告が無かったタブでも `clear` を 1 回出す——エージェントが消えたことを、待っている側に伝えるため。起動の応答を待つ間に端末ホストを使えなくなって起動前に戻ったタブ、端末の[起動に失敗した](../terminal/core.md#端末の状態)タブ、シェルが終わって[画面だけが残った](../terminal/core.md#タブと端末を閉じる)タブも、同じ理由で `clear` を 1 回出す。シェルが終わってそのまま閉じるタブは、`tab_closed` だけを出す。
 
 **成功応答の最上位には常に `seq`** が載る——その操作の時点での履歴位置で、これより大きい seq のイベントはその操作より後に起きたもの。`send_text` や `spawn_agent` の応答の `seq` をそのまま次の待機の `after` に渡せる。イベントで完結する応答（`wait_for_event` の一致・`prompt_agent` の結果・spawn / resume の ready）の `seq` は**そのイベントの seq**であって応答時点の最新ではない——履歴から返した場合に、そのイベントと応答の間のイベントを次の `after` で取りこぼさないため。エラー応答には載らない。
 
