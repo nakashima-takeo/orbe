@@ -207,6 +207,83 @@ final class HarnessPluginCoordinatorTests: OrbeTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path))
   }
 
+  func testAutomaticCheckUpdatesOnlyPluginsThatOptedIn() throws {
+    let env = makeEnv()
+    let remote = try HarnessPluginRemoteFixture()
+    for name in ["sales", "legal"] { try remote.skill("draft", body: "最初", in: name) }
+    try remote.marketplace(
+      """
+      {"name":"acme","plugins":[
+        {"name":"sales","source":"./sales"},{"name":"legal","source":"./legal"}
+      ]}
+      """)
+    remote.publish()
+    XCTAssertEqual(try registerAll(remote, env).map(\.id), ["sales", "legal"])
+    try env.coordinator.setAutoUpdate("sales", true)
+    for name in ["sales", "legal"] { try remote.skill("draft", body: "次", in: name) }
+    let next = remote.publish()
+
+    HarnessEngineTestSupport.awaitMainVoid { await env.coordinator.updateAutomatically() }
+
+    XCTAssertEqual(env.skillBody("sales:draft"), "次")
+    XCTAssertEqual(env.skillBody("legal:draft"), "最初")
+    XCTAssertEqual(env.coordinator.lastChecks.keys.sorted(), ["sales"])
+    XCTAssertNil(env.coordinator.lastChecks["sales"]?.error)
+
+    try remote.marketplace(#"{"name":"acme","plugins":[]}"#)
+    remote.publish()
+    HarnessEngineTestSupport.awaitMainVoid { await env.coordinator.updateAutomatically() }
+
+    XCTAssertEqual(env.coordinator.lastChecks["sales"]?.error, .itemNotFound("sales"))
+    XCTAssertEqual(env.configStore.registeredPlugin("sales")?.gitHub?.commit, next)
+    XCTAssertEqual(env.skillBody("sales:draft"), "次")
+  }
+
+  func testManualUpdateReplacesTheAutomaticUpdateInProgress() throws {
+    let env = makeEnv()
+    let remote = try HarnessPluginRemoteFixture()
+    try remote.manifest("kit")
+    try remote.skill("review")
+    let first = remote.publish()
+    _ = try registerAll(remote, env)
+    try env.coordinator.setAutoUpdate("kit", true)
+    try remote.skill("review", body: "次の本文")
+    let second = remote.publish()
+
+    try remote.holdConnections()
+    let connections = remote.connections
+    let automatic = Task { await env.coordinator.updateAutomatically() }
+    pumpMain(until: { remote.connections > connections }, "自動更新の開始")
+    let manual = try env.coordinator.update("kit", origin: .controlAPI)
+    HarnessEngineTestSupport.awaitMainVoid { await automatic.value }
+    try remote.releaseConnections()
+
+    XCTAssertEqual(
+      try finish(manual), HarnessPluginUpdateResult(previousCommit: first, commit: second))
+    XCTAssertEqual(env.skillBody("kit:review"), "次の本文")
+  }
+
+  func testMaintenanceRepeatsUntilTermination() throws {
+    let env = makeEnv()
+    let intervals = LockedBox<[TimeInterval]>([])
+    let gate = AsyncGate()
+    env.coordinator.sleepBeforeNextCheck = { interval in
+      let isFirst = intervals.mutate {
+        $0.append(interval)
+        return $0.count == 1
+      }
+      if !isFirst { _ = await gate.wait() }
+      try Task.checkCancellation()
+    }
+
+    env.coordinator.startMaintenance(updatesAutomatically: true)
+    pumpMain(until: { intervals.get().count == 2 }, "2 回目の確認の終わり")
+
+    HarnessEngineTestSupport.awaitMainVoid { await env.coordinator.cancelAllAndWait() }
+    XCTAssertEqual(intervals.get(), [3600, 3600])
+    XCTAssertFalse(env.coordinator.hasPendingWork)
+  }
+
   @MainActor
   struct Env {
     let configStore: HarnessConfigStore

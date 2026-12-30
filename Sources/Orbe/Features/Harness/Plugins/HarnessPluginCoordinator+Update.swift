@@ -12,15 +12,22 @@ extension HarnessPluginCoordinator {
     try requireChangeable()
     let (plugin, gitHub) = try updatablePlugin(id)
     if let running = manualUpdates[id] { return running.task }
+    abandonAutomaticUpdate(of: id)
     let progress = HarnessPluginProgress()
     let task = start { [self] in
       defer { manualUpdates[id] = nil }
-      let git = HarnessPluginGit(origin: origin) { progress.enter(.fetching(percent: $0)) }
-      let commit = try await git.commit(of: gitHub.remote, ref: gitHub.ref)
+      let git = HarnessPluginGit(remote: gitHub.remote, origin: origin) {
+        progress.enter(.fetching(percent: $0))
+      }
+      let commit = try await git.commit(of: gitHub.ref)
       if try await needsPackage(plugin, commit: commit) {
         let failures = try await install(
-          commit, for: [plugin], from: gitHub.remote, using: git, progress: progress)
+          commit, for: [plugin], using: git, progress: progress,
+          isAccepted: { _ in true })
         if let error = failures[id] { throw error }
+      }
+      if configStore.registeredPlugin(id) != nil {
+        lastChecks[id] = Check(at: Date(), error: nil)
       }
       return HarnessPluginUpdateResult(previousCommit: gitHub.commit, commit: commit)
     }
@@ -29,12 +36,13 @@ extension HarnessPluginCoordinator {
   }
 
   func install(
-    _ commit: String, for plugins: [HarnessRegisteredPlugin], from remote: HarnessPluginRemote,
-    using git: HarnessPluginGit, progress: HarnessPluginProgress
+    _ commit: String, for plugins: [HarnessRegisteredPlugin], using git: HarnessPluginGit,
+    progress: HarnessPluginProgress,
+    isAccepted: @escaping (HarnessRegisteredPlugin) -> Bool
   ) async throws -> [String: HarnessPluginError] {
     let staging = try openStaging()
     defer { closeStaging(staging) }
-    let repository = try await git.fetch(commit, of: remote, into: staging)
+    let repository = try await git.fetch(commit, into: staging)
     var failures: [String: HarnessPluginError] = [:]
     var targets: [(plugin: HarnessRegisteredPlugin, target: HarnessPluginRepository.Target)] = []
     for plugin in plugins {
@@ -52,6 +60,7 @@ extension HarnessPluginCoordinator {
       do {
         let staged = try await repository.stage(target, number: number)
         try Task.checkCancellation()
+        guard isAccepted(plugin) else { continue }
         try confirm(staged, from: repository, updating: plugin)
       } catch {
         failures[plugin.id] = try Self.failure(error)

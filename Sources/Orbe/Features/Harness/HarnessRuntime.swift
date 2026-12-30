@@ -20,6 +20,7 @@ final class HarnessRuntime {
   var conversationsInTabs: @MainActor () -> Set<UUID>? = { nil }
   var allWorkspaceSettings: @MainActor () -> [EffectiveSettings] = { [] }
   var installsAdaptersAutomatically = !StateDir.isIsolated
+  var updatesPluginsAutomatically = !StateDir.isIsolated
   let policySignals = HarnessFallbackPolicySignals()
   var batchedPolicyChanges: [PolicyChange]?
   var onFallbackPolicyChanged: (@MainActor (HarnessFallbackPolicyChangeReason) -> Void)?

@@ -24,12 +24,22 @@ final class HarnessPluginCoordinator {
     let task: Task<HarnessPluginUpdateResult, Error>
   }
 
+  struct Check: Equatable {
+    let at: Date
+    let error: HarnessPluginError?
+  }
+
   private struct Work {
     let cancel: () -> Void
     let finished: () async -> Void
   }
 
   var manualUpdates: [String: ManualUpdate] = [:]
+  var lastChecks: [String: Check] = [:]
+  @ObservationIgnored var automaticUpdates: [String: HarnessPluginAutomaticUpdate] = [:]
+  @ObservationIgnored var sleepBeforeNextCheck: @Sendable (TimeInterval) async throws -> Void = {
+    try await Task.sleep(for: .seconds($0))
+  }
   @ObservationIgnored let configStore: HarnessConfigStore
   @ObservationIgnored let packageUsage: HarnessPluginPackageUsage
   @ObservationIgnored private let hasUsableDatabases: () -> Bool
@@ -38,6 +48,7 @@ final class HarnessPluginCoordinator {
   @ObservationIgnored private var stagings: Set<String> = []
   @ObservationIgnored private var collection: Task<Void, Never>?
   @ObservationIgnored private var needsAnotherCollection = false
+  @ObservationIgnored private var maintenance: Task<Void, Never>?
 
   init(
     configStore: HarnessConfigStore, packageUsage: HarnessPluginPackageUsage,
@@ -77,6 +88,8 @@ final class HarnessPluginCoordinator {
       throw HarnessPluginError.normalized(error)
     }
     manualUpdates[id]?.task.cancel()
+    abandonAutomaticUpdate(of: id)
+    lastChecks[id] = nil
     collectUnused()
   }
 
@@ -145,8 +158,21 @@ final class HarnessPluginCoordinator {
     }
   }
 
+  func startMaintenance(updatesAutomatically: Bool) {
+    guard maintenance == nil, canChangeRegistrations else { return }
+    maintenance = Task { @MainActor [weak self, sleepBeforeNextCheck] in
+      self?.collectUnused()
+      await self?.collection?.value
+      while updatesAutomatically, !Task.isCancelled {
+        await self?.updateAutomatically()
+        do { try await sleepBeforeNextCheck(Self.checkInterval) } catch { return }
+      }
+    }
+  }
+
   func cancelAll() {
     isTerminating = true
+    maintenance?.cancel()
     works.values.forEach { $0.cancel() }
     collection?.cancel()
   }
@@ -155,6 +181,7 @@ final class HarnessPluginCoordinator {
     cancelAll()
     for work in Array(works.values) { await work.finished() }
     await collection?.value
+    await maintenance?.value
   }
 
   private func collectOnce() async {

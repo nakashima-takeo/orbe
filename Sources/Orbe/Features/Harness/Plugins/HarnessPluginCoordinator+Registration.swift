@@ -51,12 +51,13 @@ extension HarnessPluginCoordinator {
   ) -> Task<HarnessPluginFetch, Error> {
     start { [self] in
       try requireChangeable()
-      let git = HarnessPluginGit(origin: origin) { progress.enter(.fetching(percent: $0)) }
-      let location = try await git.locate(input)
+      let git = HarnessPluginGit(remote: input.remote, origin: origin) {
+        progress.enter(.fetching(percent: $0))
+      }
+      let location = try await git.locate(input.treePath)
       let staging = try openStaging()
       do {
-        let repository = try await git.fetch(
-          location.commit, of: location.remote, into: staging)
+        let repository = try await git.fetch(location.commit, into: staging)
         let marketplace = try await repository.marketplace(at: location.subpath)
         try Task.checkCancellation()
         if marketplace?.entries.isEmpty == true { throw HarnessPluginError.noPlugin }

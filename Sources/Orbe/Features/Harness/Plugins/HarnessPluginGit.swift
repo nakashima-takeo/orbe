@@ -19,42 +19,41 @@ struct HarnessPluginGit: Sendable {
   private static let repositoryFolder = "repo"
   private static let outsideRepositories = URL(fileURLWithPath: "/", isDirectory: true)
 
+  let remote: HarnessPluginRemote
   let origin: HarnessPluginRequestOrigin
   let onProgress: @MainActor @Sendable (Int) -> Void
 
-  func commit(of remote: HarnessPluginRemote, ref: HarnessPluginRef?) async throws -> String {
+  func commit(of ref: HarnessPluginRef?) async throws -> String {
     switch ref {
     case .commit(let commit): return commit
     case .name(let name):
-      let refs = try await refs([name, Self.peeled(name)], of: remote)
+      let refs = try await refs([name, Self.peeled(name)])
       guard let commit = Self.commit(name, in: refs) else {
         throw HarnessPluginError.refNotFound(name)
       }
       return commit
     case nil:
-      guard let commit = try await refs(["HEAD"], of: remote)["HEAD"] else {
+      guard let commit = try await refs(["HEAD"])["HEAD"] else {
         throw HarnessPluginError.noPlugin
       }
       return commit
     }
   }
 
-  func locate(_ input: HarnessPluginRemoteInput) async throws -> HarnessPluginRemoteLocation {
-    let path = input.treePath
+  func locate(_ path: [String]) async throws -> HarnessPluginRemoteLocation {
     let location = { (ref: HarnessPluginRef?, depth: Int, commit: String) in
       HarnessPluginRemoteLocation(
-        remote: input.remote, ref: ref,
+        remote: remote, ref: ref,
         subpath: path.count > depth ? path[depth...].joined(separator: "/") : nil, commit: commit)
     }
     guard let first = path.first else {
-      return location(nil, 0, try await commit(of: input.remote, ref: nil))
+      return location(nil, 0, try await commit(of: nil))
     }
     if HarnessPluginRef.isCommit(first) { return location(.commit(first), 1, first) }
     let candidates = ["refs/heads/", "refs/tags/"].flatMap { prefix in
       path.indices.map { (name: prefix + path[...$0].joined(separator: "/"), depth: $0 + 1) }
     }
-    let refs = try await refs(
-      candidates.flatMap { [$0.name, Self.peeled($0.name)] }, of: input.remote)
+    let refs = try await refs(candidates.flatMap { [$0.name, Self.peeled($0.name)] })
     for candidate in candidates {
       if let commit = Self.commit(candidate.name, in: refs) {
         return location(.name(candidate.name), candidate.depth, commit)
@@ -63,9 +62,7 @@ struct HarnessPluginGit: Sendable {
     throw HarnessPluginError.refNotFound(path.joined(separator: "/"))
   }
 
-  func fetch(
-    _ commit: String, of remote: HarnessPluginRemote, into staging: URL
-  ) async throws -> HarnessPluginRepository {
+  func fetch(_ commit: String, into staging: URL) async throws -> HarnessPluginRepository {
     try await run(["init", "--quiet", "--template=", Self.repositoryFolder], in: staging)
     let folder = staging.appendingPathComponent(Self.repositoryFolder, isDirectory: true)
     try await run(["remote", "add", "origin", remote.url], in: folder)
@@ -111,9 +108,7 @@ struct HarnessPluginGit: Sendable {
     return base.merging(["GIT_LFS_SKIP_SMUDGE": "1"]) { _, added in added }
   }
 
-  private func refs(
-    _ names: [String], of remote: HarnessPluginRemote
-  ) async throws -> [String: String] {
+  private func refs(_ names: [String]) async throws -> [String: String] {
     let listing = try await run(
       ["ls-remote", "--end-of-options", remote.url] + names, in: Self.outsideRepositories)
     let requested = Set(names)
