@@ -21,9 +21,10 @@ extension JobRunnerTests {
   func orb(
     _ args: [String], status: Int32 = 0, file: StaticString = #filePath, line: UInt = #line
   ) -> ControlProcess.Outcome {
+    let inJob = ControlProcess.enclosingEnv(jobWorkspace: Self.workspace.uuidString)
     let outcome = ControlProcess.run(
       ControlProcess.executable("orbe-cli"), ["job"] + args,
-      env: ControlProcess.childEnv(["ORBE_JOB_WORKSPACE": Self.workspace.uuidString]),
+      env: ControlProcess.childEnv(inJob),
       file: file, line: line)
     XCTAssertEqual(
       outcome.status, status, "\(args): \(outcome.stdout)\(outcome.stderr)", file: file, line: line)

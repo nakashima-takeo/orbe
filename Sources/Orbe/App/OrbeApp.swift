@@ -1,5 +1,4 @@
 import AppKit
-import OrbeJobCore
 import OrbePaths
 
 public enum OrbeApp {
@@ -7,11 +6,7 @@ public enum OrbeApp {
   public static func run() {
     signal(SIGPIPE, SIG_IGN)
 
-    for key in OrbeRuntimeEnv.inheritedSessionMarkers + OrbeRuntimeEnv.markerNames
-      + JobEnvironmentName.allCases.map(\.rawValue)
-    {
-      unsetenv(key)
-    }
+    for name in OrbeRuntimeEnv.namesRemovedAtLaunch { unsetenv(name) }
     setenv(OrbeRuntimeEnv.shellFeaturesName, "", 1)
     if let path = ProcessInfo.processInfo.environment["PATH"] {
       setenv("PATH", OrbeRuntimeEnv.removingGUIDirectories(from: path), 1)

@@ -13,11 +13,10 @@ private func jobRequest(
     "jsonrpc": .string("2.0"), "id": .number(1), "method": .string(method),
     "params": .object(params),
   ]
-  if jobWorkspaceId != nil { request["fromJob"] = .bool(true) }
+  if context.jobWorkspaceId != nil { request["fromJob"] = .bool(true) }
   let line: Data
   do {
-    line = try ControlClient.exchange(
-      Data(JSONValue.object(request).compactText.utf8), withSocketAt: socketPath)
+    line = try context.exchange(Data(JSONValue.object(request).compactText.utf8))
   } catch { return .transport(error.message) }
   guard let response = try? JSONValue(json: line, outerNest: JSONValue.messageNest) else {
     return .transport("invalid response")
@@ -112,10 +111,12 @@ func resolveJobWorkspace(_ token: String?) -> JSONValue {
   usageDie("no workspace in context — pass --workspace <id|current> (see: orb ws list)")
 }
 
-func callerWorkspaceId() -> String? { currentTabWorkspaceId() ?? jobWorkspaceId?.uuidString }
+func callerWorkspaceId() -> String? {
+  currentTabWorkspaceId() ?? context.jobWorkspaceId?.uuidString
+}
 
 private func currentTabWorkspaceId() -> String? {
-  guard let tab = resolveCurrentTab() else { return nil }
+  guard let tab = context.resolveCurrentTab() else { return nil }
   let tabs = (callOrExit("list_tabs", [:]) as? [String: Any])?["tabs"] as? [[String: Any]] ?? []
   return tabs.first { $0["tabId"] as? Int == tab }?["workspaceId"] as? String
 }
