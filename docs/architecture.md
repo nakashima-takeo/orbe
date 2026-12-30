@@ -40,10 +40,10 @@ GUI 本体・`orb`・`orbe-mcp`・`orbe-report`・端末ホストは `OrbePaths`
 
 端末ホストは、Orbe の通常の終了と一緒に終わる。[更新のための終了](spec/platform/update.md#更新のための終了)のときと、Orbe だけが落ちたときは、シェルを動かしたまま残り、次に開いた Orbe がつなぎ直す。Orbe の起動は、次の順に進む。
 
-1. 保存した構成からタブを並べる。シェルはまだ起動しない（[platform/persistence](spec/platform/persistence.md)）。
+1. 制御チャネルのソケットを公開し、保存した構成からタブを並べる。シェルはまだ起動しない（[platform/persistence](spec/platform/persistence.md)）。
 2. 端末ホストにつなぐ。いなければ起動し、中身が同梱のものと違えば、シェルを止めずに入れ替える（[terminal/host-process](spec/terminal/host-process.md)）。
 3. 動いている端末の一覧を受け取り、対応するタブをつなぎ直す（[照合](spec/platform/persistence.md#動いている端末との照合)）。
-4. 残りのタブのシェルを起動する。制御チャネルの待ち受けとジョブは、つなぎ直した端末が追いついてから始める（追いつかないときと、端末ホストを使えないときも、[照合](spec/platform/persistence.md#動いている端末との照合)が持つ）。
+4. 残りのタブのシェルを起動する。制御チャネルの要求の受け付けとジョブは、つなぎ直した端末が追いついてから始める（追いつかないときと、端末ホストを使えないときも、[照合](spec/platform/persistence.md#動いている端末との照合)が持つ）。
 
 **制御チャネル**が外部→Orbe の操作面で、Unix socket 上の改行区切り JSON-RPC 2.0（[control/api](spec/control/api.md)）。`orb` の全サブコマンド・MCP ツール・コマンド補完（[palette/completion](spec/palette/completion.md)）がすべてここに集約される。エージェントの状態の報告だけは端末ホストが受け取り、Orbe が動いていない間の報告も持ち続ける（[agent/notify](spec/agent/notify.md)）。
 
@@ -60,6 +60,7 @@ GUI 本体・`orb`・`orbe-mcp`・`orbe-report`・端末ホストは `OrbePaths`
 | `gui.conf` | 設定パレットが再生成する ghostty conf の最終層 | [platform/config](spec/platform/config.md) |
 | `jobs/` | ジョブの DB（定義・カレンダー・リソース・実行の履歴とログ）と、実行ごとの成果物 | [platform/persistence](spec/platform/persistence.md#ジョブの-db) |
 | `control.sock` | 制御チャネルの Unix socket | [control/api](spec/control/api.md) |
+| `control.lock` | `control.sock` の公開と削除を 1 プロセスずつ行うためのロック | [control/api](spec/control/api.md#トランスポート) |
 | `instance.lock` | state dir の専有（同時に使う GUI プロセスを 1 つに保つ） | [platform/persistence](spec/platform/persistence.md#state-ディレクトリの専有) |
 | `host.sock` | 端末ホストの Unix socket | [terminal/host-connection](spec/terminal/host-connection.md) |
 | `report.sock` | エージェントの状態の報告を受け取る、端末ホストの Unix socket | [terminal/host-connection](spec/terminal/host-connection.md#エージェントの状態の報告) |
@@ -109,9 +110,9 @@ Orbe が**タブへ注入する**もの（外部契約。CLI・hook・補完が�
 | 変数 | 意味 | spec |
 |---|---|---|
 | `ORBE_TAB` | タブ自身の ID | [agent/notify](spec/agent/notify.md) |
-| `ORBE_SOCK` | このインスタンスの control.sock 絶対パス。ハーネスの会話の CLI にも渡す | 同上 |
+| `ORBE_SOCK` | このインスタンスが所有する control.sock の絶対パス。ハーネスの会話の CLI にも渡す | 同上 |
 | `ORBE_REPORT_BIN` | 同梱 `orbe-report` の絶対パス | 同上 |
-| `ORBE_MCP_BIN` | 同梱 `orbe-mcp` の絶対パス | 同上 |
+| `ORBE_MCP_BIN` | 同梱 `orbe-mcp` の絶対パス。`ORBE_SOCK` を渡すタブにだけ渡す | 同上 |
 | `ORBE_BUNDLE_ID` | チャネル identity（dev/release 判別） | 同上 |
 | `ORBE_SHELL_ID` | 端末ホストがシェルを起動するたびに作る識別子 | [terminal/host](spec/terminal/host.md) |
 | `ZDOTDIR` | zsh shim（補完の自動有効化） | [palette/completion](spec/palette/completion.md) |

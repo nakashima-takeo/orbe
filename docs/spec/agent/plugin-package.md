@@ -1,7 +1,7 @@
 ---
 title: エージェントプラグイン（配布物）
 description: claude / codex / agy へ届けるプラグインパッケージ app/agent-plugin/ の構造（claude・agy が共有するディレクトリと codex 専用のディレクトリ）・各 CLI の導入契約・codex の hook の承認・チャネル別のプラグイン名・デーモン経由の呼び出しの判定・MCP サーバー・.app 同梱と毎起動の実体化・CLI ごとの指紋記録による登録と入れ直し
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # エージェントプラグイン（配布物）
@@ -75,7 +75,7 @@ claude の背景のセッション（空の入力欄での ←・`/bg`・終了�
 
 MCP シムは、`ORBE_MCP_BIN` が実行可能でチャネル判定を通過すると、各 CLI から受け取った引数と環境変数を引き継いで、そのパスの `orbe-mcp` を起動する。実行ファイルはタブを開いた `.app` の同梱版を使う。ブリッジは受け取った環境変数から、[`orb` と共通の規則](../control/cli.md#文脈解決)で接続先を決める。
 
-それ以外（Orbe の外・別チャネルの Orbe のタブ・同梱の無い Orbe・ハーネスの会話）では、シムは**ツール 0 個の空サーバー**（`mcp/empty-server.pl`）へ exec する。即終了させないのは、CLI がプラグインの MCP サーバーを全セッションで起こし、接続失敗を毎回警告するため。Orbe の外にはバイナリが無いので、空サーバーは macOS 標準の perl で書く。改行区切りの JSON-RPC を読み、initialize には tools を名乗らない capabilities で、tools/list には空の一覧で、ping には空で応え、それ以外の要求は method not found を返す。通知と読めない行には応えない。
+それ以外（Orbe の外・別チャネルの Orbe のタブ・同梱の無い Orbe・[制御ソケットを渡せない](../control/api.md#トランスポート)タブ・ハーネスの会話）では、シムは**ツール 0 個の空サーバー**（`mcp/empty-server.pl`）へ exec する。即終了させないのは、CLI がプラグインの MCP サーバーを全セッションで起こし、接続失敗を毎回警告するため。Orbe の外にはバイナリが無いので、空サーバーは macOS 標準の perl で書く。改行区切りの JSON-RPC を読み、initialize には tools を名乗らない capabilities で、tools/list には空の一覧で、ping には空で応え、それ以外の要求は method not found を返す。通知と読めない行には応えない。
 
 ハーネスの会話の CLI は `ORBE_MCP_BIN` を受け取らない（[notify](notify.md#tab-identityenv-で運ぶ)）ので、プラグインの MCP サーバーは空サーバーになる。会話には Orbe が同じツールを `orbecontrol` として直接渡す（[harness](harness.md#orbe-の操作orbecontrol)）ため、プラグインの側にも並べて 2 組にはしない。
 

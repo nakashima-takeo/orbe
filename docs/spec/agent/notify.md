@@ -1,7 +1,7 @@
 ---
 title: エージェント通知の配管
 description: エージェント CLI の hook の報告（状態とセッション ID）と、CLI が端末へ送る状態の通知（待ちの始まりと終わり）を、端末ホストで受け取り、発信元タブに保持する配管
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # エージェント通知の配管
@@ -18,14 +18,14 @@ tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タ�
 
 接続情報:
 
-- `ORBE_SOCK`（このインスタンスの socket パス・隔離インスタンスは `ORBE_STATE_DIR` から解決したもの）。
+- `ORBE_SOCK`（このインスタンスの socket パス・隔離インスタンスは `ORBE_STATE_DIR` から解決したもの）。Orbe が[ソケットを所有していない](../control/api.md#トランスポート)ときは渡さない。
 - `PATH` への同梱 `bin/` の前置（[cli](../control/cli.md#配布path)）。
 
 タブの印:
 
 - `ORBE_TAB`（このタブの id）。
 - `ORBE_REPORT_BIN`（`.app` 内 `orbe-report` の絶対パス）。同梱物が無いとき（`.app` の外で動くテスト）は注入せず、hook は no-op。プラグインに含めず `.app` の中のものを指すのは、hook の設定が古いままでも、更新した `.app` の `orbe-report` が動くようにするため。それでも、受け取る端末ホストと、反映する Orbe は、違う版のことがある——端末ホストは更新の後も入れ替わるまで動き続け、更新の前の報告を更新の後の Orbe が読むため。[報告の形](../terminal/host-connection.md#報告の形)は、項目を足すことしかできない。
-- `ORBE_MCP_BIN`（`.app` 内 `orbe-mcp` の絶対パス）。同梱物が無いときは注入せず、プラグインの MCP シムは空サーバーになる（[plugin-package](plugin-package.md)）。
+- `ORBE_MCP_BIN`（`.app` 内 `orbe-mcp` の絶対パス）。同梱物が無いときと、`ORBE_SOCK` を渡さないときは注入せず、プラグインの MCP シムは空サーバーになる（[plugin-package](plugin-package.md)）。`ORBE_SOCK` の無い `orbe-mcp` は[既定の接続先](../control/cli.md#文脈解決)を使うので、別の Orbe を操作し得るため。
 - `ORBE_BUNDLE_ID`（チャネルの bundle ID。隔離起動ではプロセスの bundle ID と違う——[channel](../platform/channel.md)）。dev / release のプラグインは別枠として両方 enabled になるため、シムが自チャネル以外の呼び出しを落とすのに使う（[plugin-package](plugin-package.md)）。
 
 接続情報はタブが無くても成り立つので、ハーネスの会話の CLI（[harness](harness.md#acp-v1-接続契約)）と、ジョブのコマンド・監視コマンド（[jobs](../platform/jobs.md#起動の内容)）にも渡す。どちらにも、タブの印は渡さない。会話の状態は Orbe が CLI との接続から直接受け取り、ハーネスタブの番号の端末は端末ホストに無いため、印があっても報告は捨てられる。印が無ければ、会話の CLI の hook は何もせずに終わる。

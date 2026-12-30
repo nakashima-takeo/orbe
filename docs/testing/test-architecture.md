@@ -1,7 +1,7 @@
 ---
 title: テストアーキテクチャ
 description: Orbe のテストの種類・依存の扱い・テスト容易性の規則・CI 段階・運用方針
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # テストアーキテクチャ
@@ -116,6 +116,7 @@ updated: 2026-12-29
   - `OrbeTests` では `TestIsolation.beginCase()` がテストごとに警告音と外部起動の処理を差し替え、記録を初期化する。警告音の回数は `beepCount`、URL・型付きファイル・フォルダは `openedExternally`、外部エディタと対象のパスは `openedInEditor` に記録する。既定ブラウザで開くファイルは `openedInBrowser`、Finder で選択する項目は `revealedInFinder` に記録する。
   - 型を指定した起動は既定で成功を返す。型に対応するアプリがない場合の動作は `ExternalOpener.current` で `false` を返して検証する。
   - テスト環境から `VISUAL` と `EDITOR` を除き、`EditorLauncher.shared` はテストごとに新しいインスタンスに差し替える。既定の `resolve()` は `nil` を返す。
+  - Orbe が起動時に環境から外す変数（`ORBE_SOCK`・`ORBE_TAB`・`ORBE_MCP_BIN`・`ORBE_JOB_*` など）は、同じ一覧を使ってテストのプロセスからも除く。Orbe のタブでテストを実行しても、そのタブの Orbe に要求を送らないため。
   - テストのプロセスの環境変数は、隔離ハーネスの 1 つの窓口（`TestEnvironment`）だけで変える。窓口は、今の配列を書き換えずに、変更を加えたコピーへ差し替え、テストの終わりに元の配列へ戻す（libghostty が、初期化した時点の配列を読み続けるため）。
   - 重いフィクスチャ（実 Git リポジトリ・疑似端末・シェル補完エンジン）はテンプレートのコピーや、ケース間でリセットしての再利用を基本とし、テストごとにゼロから構築しない。
   - 利用者の入力状態から隔離するため、テストで合成する `CGEvent` にはテスト専用の `SyntheticInput.source` を指定する。ホバー判定が参照するポインタの非表示状態はテストプロセス内だけで `false` に固定し、利用者のポインタの表示状態は変えない。
