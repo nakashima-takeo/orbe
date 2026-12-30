@@ -17,7 +17,7 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       tabCwd: fx.repo.path, workspaceRootPath: fx.repo.path,
       workspaceId: Self.wsId, userRoot: fx.userRoot, config: snap)
     let rootRuntime = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .root(role: nil), workspaceId: Self.wsId, preloaded: loaded,
+      kind: .claude, session: .root(agent: nil), workspaceId: Self.wsId, preloaded: loaded,
       config: snap)
     let rootPreview = HarnessPromptComposer.previewRuntime(
       kind: .claude, target: .root, workspaceId: Self.wsId, catalog: loaded, config: snap)
@@ -29,27 +29,28 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       [
         .baseTemplate, .globalInstruction, .sharedInstruction(.claudeMd),
         .sharedInstruction(.agentsMd), .repositoryInstruction, .workspaceInstruction,
-        .skills, .roles, .modelPriorityNotes,
+        .skills, .agents, .modelPriorityNotes,
       ])
     XCTAssertTrue(rootRuntime.text.hasSuffix("\n"))
     XCTAssertEqual(fx.store.instruction(scope: .global), "  g1\r\ng2  ", "DB 原本は無改変")
     XCTAssertTrue(rootRuntime.text.contains("## グローバル指示\n\ng1\ng2"))
     XCTAssertEqual(rootRuntime.text.components(separatedBy: "# 指示\n\n").count - 1, 1)
     XCTAssertEqual(
-      rootRuntime.text.components(separatedBy: "# 利用可能なスキルと役割\n\n").count - 1, 1)
+      rootRuntime.text.components(separatedBy: "# 利用可能なスキルとエージェント\n\n").count - 1, 1)
 
-    let childRole = HarnessRoleDefinition(
+    let childAgent = HarnessAgentDefinition(
       identity: .init(name: "worker", source: .user),
       instructions: "  r1\r\nr2  ")
     let childRuntime = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .child(role: childRole, canSpawnAgent: true), workspaceId: Self.wsId,
+      kind: .claude, session: .child(agent: childAgent, canSpawnAgent: true),
+      workspaceId: Self.wsId,
       preloaded: loaded, config: snap)
     let childPreview = HarnessPromptComposer.previewRuntime(
-      kind: .claude, target: .role(childRole.identity), workspaceId: Self.wsId,
+      kind: .claude, target: .agent(childAgent.identity), workspaceId: Self.wsId,
       catalog: loaded, config: snap)
     XCTAssertEqual(childRuntime, childPreview, "子の実行時合成とプレビューが完全一致")
-    XCTAssertEqual(childRuntime.sections.last?.kind, .roleBody(childRole.identity))
-    XCTAssertEqual(childRuntime.sections.last?.text, "# あなたの役割: worker\n\nr1\nr2")
+    XCTAssertEqual(childRuntime.sections.last?.kind, .agentBody(childAgent.identity))
+    XCTAssertEqual(childRuntime.sections.last?.text, "# エージェントの指示: worker\n\nr1\nr2")
 
     XCTAssertEqual(HarnessPromptComposer.assemble(sections: []), "")
     let plain = fx.base.appendingPathComponent("plain", isDirectory: true)
@@ -61,7 +62,7 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       kind: .codex, target: .root, workspaceId: nil, catalog: emptyLoaded, config: .emptyAvailable)
     XCTAssertEqual(emptyPreview.sections.map(\.kind), [.baseTemplate])
     XCTAssertFalse(emptyPreview.text.contains("# 指示"))
-    XCTAssertFalse(emptyPreview.text.contains("# 利用可能なスキルと役割"))
+    XCTAssertFalse(emptyPreview.text.contains("# 利用可能なスキルとエージェント"))
 
     let unavailConfig = HarnessConfigSnapshot.unavailable(reason: "locked")
     let unavailLoaded = loadRuntime(
@@ -74,25 +75,25 @@ final class HarnessPromptComposerTests: OrbeTestCase {
     XCTAssertFalse(unavail.sharedInstructions.isConfigAvailable)
   }
 
-  func testRootWithRoleAppendsOnlyTheRoleInstructions() throws {
+  func testRootWithAgentAppendsOnlyTheAgentInstructions() throws {
     let fx = try makeFullFixture()
     defer { fx.store.close() }
     let snap = fx.store.snapshot()
     let loaded = loadRuntime(
       tabCwd: fx.repo.path, workspaceRootPath: fx.repo.path,
       workspaceId: Self.wsId, userRoot: fx.userRoot, config: snap)
-    func compose(role: HarnessRoleDefinition?) -> HarnessSystemPromptPreview {
+    func compose(agent: HarnessAgentDefinition?) -> HarnessSystemPromptPreview {
       HarnessPromptComposer.composeForRuntime(
-        kind: .claude, session: .root(role: role), workspaceId: Self.wsId, preloaded: loaded,
+        kind: .claude, session: .root(agent: agent), workspaceId: Self.wsId, preloaded: loaded,
         config: snap)
     }
-    let role = HarnessRoleDefinition(
+    let agent = HarnessAgentDefinition(
       identity: .init(name: "worker", source: .user), instructions: "r1")
 
-    let sections = compose(role: role).sections
+    let sections = compose(agent: agent).sections
 
-    XCTAssertEqual(Array(sections.dropLast()), compose(role: nil).sections)
-    XCTAssertEqual(sections.last?.kind, .roleBody(role.identity))
+    XCTAssertEqual(Array(sections.dropLast()), compose(agent: nil).sections)
+    XCTAssertEqual(sections.last?.kind, .agentBody(agent.identity))
     XCTAssertEqual(sections.last?.body, "r1")
   }
 
@@ -138,14 +139,13 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       [.baseTemplate, .sharedInstruction(.claudeMd), .sharedInstruction(.agentsMd)])
   }
 
-  func testTemplateContractsAndAdoptedChildRoleAuthoritativeness() throws {
-    let base = TestScratch.caseDir.appendingPathComponent("adopted-role", isDirectory: true)
+  func testTemplateContractsAndAdoptedChildAgentAuthoritativeness() throws {
+    let base = TestScratch.caseDir.appendingPathComponent("adopted-agent", isDirectory: true)
     let userRoot = base.appendingPathComponent("home", isDirectory: true)
     let repo = base.appendingPathComponent("repo", isDirectory: true)
     try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
     try writeSkill(at: userRoot.appendingPathComponent("skills/s1"), name: "s1", desc: "user skill")
-    try writeRoles(
-      in: userRoot, #"{"worker": {"description": "d", "instructions": "disk-body"}}"#)
+    try ExtensionCatalogFixture.agent(in: userRoot, "worker", description: "d", body: "disk-body")
 
     let rootText = HarnessPromptTemplate.render(
       mode: .root, hasAgentTool: false, hasControlServer: true, workspaceId: UUID())
@@ -166,39 +166,39 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       tabCwd: repo.path, workspaceRootPath: repo.path, workspaceId: nil, userRoot: userRoot,
       config: .emptyAvailable)
 
-    let blank = HarnessRoleDefinition(
+    let blank = HarnessAgentDefinition(
       identity: .init(name: "worker", source: .user), instructions: "   ")
     let outBlank = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .child(role: blank, canSpawnAgent: true), workspaceId: nil,
+      kind: .claude, session: .child(agent: blank, canSpawnAgent: true), workspaceId: nil,
       preloaded: catalog, config: .emptyAvailable)
-    XCTAssertTrue(outBlank.sections[0].text.contains("## Skill"), "役割ありの子にも Skill を公開する")
+    XCTAssertTrue(outBlank.sections[0].text.contains("## Skill"), "エージェントありの子にも Skill を公開する")
     XCTAssertTrue(outBlank.sections[0].text.contains("## Agent"))
     XCTAssertFalse(outBlank.sections[0].text.contains("親セッションからは使用できません"))
     XCTAssertTrue(outBlank.sections.contains { $0.kind == .skills })
-    XCTAssertTrue(outBlank.sections.contains { $0.kind == .roles })
+    XCTAssertTrue(outBlank.sections.contains { $0.kind == .agents })
     XCTAssertFalse(
       outBlank.sections.contains {
-        if case .roleBody = $0.kind { return true }
+        if case .agentBody = $0.kind { return true }
         return false
-      }, "空の指示は役割の節を出さない")
+      }, "空の指示はエージェントの節を出さない")
     XCTAssertFalse(outBlank.text.contains("disk-body"))
 
     let deepest = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .child(role: blank, canSpawnAgent: false), workspaceId: nil,
+      kind: .claude, session: .child(agent: blank, canSpawnAgent: false), workspaceId: nil,
       preloaded: catalog, config: .emptyAvailable)
     XCTAssertTrue(deepest.sections[0].text.contains("## Skill"))
     XCTAssertFalse(deepest.sections[0].text.contains("## Agent"))
     XCTAssertTrue(deepest.sections.contains { $0.kind == .skills })
-    XCTAssertFalse(deepest.sections.contains { $0.kind == .roles })
+    XCTAssertFalse(deepest.sections.contains { $0.kind == .agents })
 
-    let staleRepoRole = HarnessRoleDefinition(
+    let staleRepoAgent = HarnessAgentDefinition(
       identity: .init(name: "worker", source: .repository), instructions: "pinned-repo")
     let outStale = HarnessPromptComposer.composeForRuntime(
-      kind: .claude, session: .child(role: staleRepoRole, canSpawnAgent: true), workspaceId: nil,
+      kind: .claude, session: .child(agent: staleRepoAgent, canSpawnAgent: true), workspaceId: nil,
       preloaded: catalog, config: .emptyAvailable)
     XCTAssertTrue(outStale.sections[0].text.contains("## Skill"))
     XCTAssertTrue(outStale.sections[0].text.contains("## Agent"))
-    XCTAssertEqual(outStale.sections.last?.text, "# あなたの役割: worker\n\npinned-repo")
+    XCTAssertEqual(outStale.sections.last?.text, "# エージェントの指示: worker\n\npinned-repo")
   }
 
   func testControlServerGuidanceAppearsOnlyWhenServerIsSent() {
@@ -220,13 +220,10 @@ final class HarnessPromptComposerTests: OrbeTestCase {
       at: userRoot.appendingPathComponent("skills/ok-skill"), name: "ok-skill", desc: longDesc)
     try writeSkill(
       at: repo.appendingPathComponent(".orbe/skills/pending"), name: "pending", desc: "untrusted")
-    try writeRoles(
-      in: userRoot,
-      #"{"lead": {"description": "lead role", "instructions": "lead"}, "wait-only": {"description": "wait"}}"#
-    )
-    try writeRoles(
-      in: repo.appendingPathComponent(".orbe"),
-      #"{"lead": {"description": "repo lead", "instructions": "repo"}}"#)
+    try ExtensionCatalogFixture.agent(in: userRoot, "lead", description: "lead agent", body: "lead")
+    try ExtensionCatalogFixture.agent(in: userRoot, "wait-only", description: "wait")
+    try ExtensionCatalogFixture.agent(
+      in: repo.appendingPathComponent(".orbe"), "lead", description: "repo lead", body: "repo")
     try Data("secret-claude".utf8).write(to: repo.appendingPathComponent("CLAUDE.md"))
 
     let store = HarnessConfigStore.open()
@@ -253,32 +250,32 @@ final class HarnessPromptComposerTests: OrbeTestCase {
     XCTAssertEqual(sanitized.unicodeScalars.count, HarnessTextSanitizer.maxToolTitleLimit)
     XCTAssertFalse(skillsText.contains("pending"), "未信頼リポジトリのスキルは一覧に出さない")
 
-    let rolesText = try XCTUnwrap(root.sections.first { $0.kind == .roles }?.text)
-    XCTAssertTrue(rolesText.contains("- lead: lead role"))
-    XCTAssertTrue(rolesText.hasSuffix("- wait-only: wait"))
-    XCTAssertFalse(rolesText.contains("repo lead"), "未信頼リポジトリの役割は一覧に出さない")
+    let agentsText = try XCTUnwrap(root.sections.first { $0.kind == .agents }?.text)
+    XCTAssertTrue(agentsText.contains("- lead: lead agent"))
+    XCTAssertTrue(agentsText.hasSuffix("- wait-only: wait"))
+    XCTAssertFalse(agentsText.contains("repo lead"), "未信頼リポジトリのエージェントは一覧に出さない")
 
-    assertUnavailableRoleAndBadTabCwd(repo: repo, userRoot: userRoot, store: store)
+    assertUnavailableAgentAndBadTabCwd(repo: repo, userRoot: userRoot, store: store)
   }
 
-  private func assertUnavailableRoleAndBadTabCwd(
+  private func assertUnavailableAgentAndBadTabCwd(
     repo: URL, userRoot: URL, store: HarnessConfigStore
   ) {
     let snap = store.snapshot()
     let repoCat = loadRuntime(
       tabCwd: repo.path, workspaceRootPath: repo.path, workspaceId: nil,
       userRoot: userRoot, config: snap)
-    let badRole = HarnessPromptComposer.previewRuntime(
-      kind: .claude, target: .role(.init(name: "lead", source: .repository)),
+    let badAgent = HarnessPromptComposer.previewRuntime(
+      kind: .claude, target: .agent(.init(name: "lead", source: .repository)),
       workspaceId: nil, catalog: repoCat, config: snap)
     XCTAssertEqual(
-      badRole.roleUnavailableReason, "リポジトリが信頼されていないため、リポジトリ層の役割「lead」は継続できません。")
-    XCTAssertFalse(badRole.sections[0].text.contains("## Skill"))
-    XCTAssertFalse(badRole.sections[0].text.contains("## Agent"))
+      badAgent.agentUnavailableReason, "リポジトリが信頼されていないため、リポジトリ層のエージェント「lead」は継続できません。")
+    XCTAssertFalse(badAgent.sections[0].text.contains("## Skill"))
+    XCTAssertFalse(badAgent.sections[0].text.contains("## Agent"))
     XCTAssertFalse(
-      badRole.sections.contains {
-        if case .roleBody = $0.kind { return true }
-        return $0.kind == .skills || $0.kind == .roles
+      badAgent.sections.contains {
+        if case .agentBody = $0.kind { return true }
+        return $0.kind == .skills || $0.kind == .agents
       })
 
     for badCwd in ["relative/path", "/tmp/bad\0cwd"] {
@@ -314,15 +311,9 @@ extension HarnessPromptComposerTests {
     let repo = base.appendingPathComponent("repo", isDirectory: true)
     try TempGitRepo.place(at: repo)
     try writeSkill(at: userRoot.appendingPathComponent("skills/alpha"), name: "alpha", desc: "a")
-    try writeRoles(
-      in: userRoot,
-      #"""
-      {
-        "helper": {"description": "h", "instructions": "hb"},
-        "worker": {"description": "w", "instructions": "  r1\r\nr2  "}
-      }
-      """#
-    )
+    try ExtensionCatalogFixture.agent(in: userRoot, "helper", description: "h", body: "hb")
+    try ExtensionCatalogFixture.agent(
+      in: userRoot, "worker", description: "w", body: "  r1\r\nr2  ")
     try Data("claude-doc\r\n".utf8).write(to: repo.appendingPathComponent("CLAUDE.md"))
     try Data("agents-doc".utf8).write(to: repo.appendingPathComponent("AGENTS.md"))
 
@@ -368,10 +359,5 @@ extension HarnessPromptComposerTests {
     return HarnessExtensionCatalogLoader.loadRuntime(
       userRoot: userRoot, repositoryPath: effectivePath,
       policyForTarget: { config.extensionCatalogPolicy(target: $0, workspaceId: workspaceId) })
-  }
-
-  func writeRoles(in packageRoot: URL, _ json: String) throws {
-    try FileManager.default.createDirectory(at: packageRoot, withIntermediateDirectories: true)
-    try Data(json.utf8).write(to: packageRoot.appendingPathComponent("roles.json"))
   }
 }

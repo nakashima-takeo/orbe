@@ -7,7 +7,7 @@ import XCTest
 
 extension HarnessWindowFocusAndRoutingTests {
   func testOutsideHarnessTextSelectionDoesNotAbortAutoDockLandingOrFocusRestore() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, _, _, _, _, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -21,7 +21,7 @@ extension HarnessWindowFocusAndRoutingTests {
   func testNonTextOverlayDismissPreservesPendingLandingComposerFocusAndAttentionPreferredRegion()
     throws
   {
-    let env = try makeLiveHarnessWindow(withWorkerRole: true)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: true)
     let (wc, _, _, _, _, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -36,7 +36,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testKeyWindowResignAndBecomeKeyArms350msConfirmGuardOnBackgroundArrivalAndReturn() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, _, _, _, stream, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)

@@ -245,7 +245,7 @@ extension HarnessAutoFallbackEngineTests {
 
   func startDormantClaudeChild(in hub: HarnessHub) throws -> HarnessSession {
     hub.submitHuman(
-      try Support.toolLine("Agent", ["role": "worker", "cli": "claude", "prompt": "初回"]))
+      try Support.toolLine("Agent", ["agent": "worker", "cli": "claude", "prompt": "初回"]))
     pumpMain(
       until: {
         Support.outcomeCount(in: hub, sessionId: "s1") >= 2
@@ -267,7 +267,7 @@ extension HarnessAutoFallbackEngineTests {
     let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
     var args = ["Sonnet 4.6", reset, "10"]
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let hub = try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(

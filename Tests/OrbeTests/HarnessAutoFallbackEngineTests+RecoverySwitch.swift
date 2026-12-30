@@ -166,7 +166,7 @@ extension HarnessAutoFallbackEngineTests {
   func testDormantChildRejectsApprovalChangeDuringRecoveryConnection() throws {
     let launch = AsyncGate()
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let script = try makeClaudeDefaultQuotaScript()
     let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
     var launches = 0
@@ -219,7 +219,7 @@ extension HarnessAutoFallbackEngineTests {
 
   private func assertDormantChildRestartsClaude(returnsLaunchError: Bool) throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let script = try makeClaudeDefaultQuotaScript()
     let reset = iso8601String(HarnessFallbackFixtures.now.addingTimeInterval(900))
     let launch = AsyncGate()

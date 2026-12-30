@@ -26,7 +26,7 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
         clearClosure: false,
         sessions: [
           .init(
-            id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+            id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
             model: "fake-small", agentSessionId: "agent-s1", startSeq: 0,
             newEntries: [.message(text: "hi")])
         ]
@@ -159,7 +159,7 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     p1.openSubpalette(.harnessPromptPreview)
     let preview1 = try XCTUnwrap(p1.activeSubpalette as? HarnessPromptPreviewSubpaletteController)
     XCTAssertEqual(p1.render.headerPills.first?.label, fx.repoAlpha.dir.lastPathComponent)
-    XCTAssertEqual(preview1.previewModel.activeAgent, .codex, "全体優先順の先頭を使う")
+    XCTAssertEqual(preview1.previewModel.activeCLI, .codex, "全体優先順の先頭を使う")
     wc.dismissPalette()
 
     let dormantTab = wc.current.tabs[1]
@@ -192,7 +192,7 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     p4.openSubpalette(.harnessPromptPreview)
     let preview4 = try XCTUnwrap(p4.activeSubpalette as? HarnessPromptPreviewSubpaletteController)
     XCTAssertEqual(p4.render.headerPills.first?.label, fx.wsRootRepo.dir.lastPathComponent)
-    XCTAssertEqual(preview4.previewModel.activeAgent, .codex, "別の workspace でも同じ優先順を使う")
+    XCTAssertEqual(preview4.previewModel.activeCLI, .codex, "別の workspace でも同じ優先順を使う")
   }
 
   func testExternalDismissOverlaySwapAndTerminationFlushLocalInstructions() throws {

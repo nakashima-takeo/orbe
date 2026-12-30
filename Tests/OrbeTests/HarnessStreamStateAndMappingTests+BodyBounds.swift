@@ -17,19 +17,19 @@ extension HarnessStreamStateAndMappingTests {
 
   func testSessionSummaryModelSanitizesAtInitAndDropsBlankToNil() throws {
     let dirty = HarnessStreamSessionSummary(
-      id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+      id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
       model: "\u{1B}[31mclaude\u{202E}\nopus\u{E0041}\u{1B}[0m",
       state: .working)
     XCTAssertEqual(dirty.model, "claude opus")
 
     let blankOnly = HarnessStreamSessionSummary(
-      id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "worker", roleSource: .user,
+      id: "s2", seq: 2, kind: .codex, parentId: "s1", agent: "worker", agentSource: .user,
       model: " \u{202E}\u{001B}[31m\n\u{0007}\u{E0041} ",
       state: .idle)
     XCTAssertNil(blankOnly.model, "制御文字・Bidi・空白のみのモデル名は nil へ正規化する")
 
     let emptyModel = HarnessStreamSessionSummary(
-      id: "s3", seq: 3, kind: .agy, parentId: "s1", role: "rev", roleSource: .user,
+      id: "s3", seq: 3, kind: .agy, parentId: "s1", agent: "rev", agentSource: .user,
       model: "", state: .idle)
     XCTAssertNil(emptyModel.model)
 
@@ -135,7 +135,7 @@ extension HarnessStreamStateAndMappingTests {
       result: .fallback, requested: nil, current: "m-cur", options: [], error: nil)
     let hugeTools = (0..<2_000).map { "tool-\($0)" }
     let connectedEntry = HarnessConnectedEntry(
-      resumed: true, agent: "claude", version: "1.0", role: nil, roleSource: nil,
+      resumed: true, acpAgent: "claude", version: "1.0", agent: nil, agentSource: nil,
       systemPromptDelivery: .standard, tools: hugeTools, model: "m0")
     let modelItems = HarnessStreamEntryMapper.mapCommitted(
       [.model(listedEntry), .model(fallbackEntry), .connected(connectedEntry)],

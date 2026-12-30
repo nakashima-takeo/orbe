@@ -28,11 +28,11 @@ struct HarnessExtensionPackageReader {
     }
   }
 
-  let source: HarnessRoleSource
+  let source: HarnessExtensionSource
   let rootPath: String
   let fd: Int32
 
-  private init(source: HarnessRoleSource, rootPath: String, fd: Int32) {
+  private init(source: HarnessExtensionSource, rootPath: String, fd: Int32) {
     self.source = source
     self.rootPath = rootPath
     self.fd = fd
@@ -120,6 +120,32 @@ struct HarnessExtensionPackageReader {
 
   func readOptionalFile(_ relativePath: String, budget: inout LayerBudget) throws -> File? {
     guard let fileFd = try openRegularFile(relativePath, budget: &budget) else { return nil }
+    return try readFile(fileFd, budget: &budget)
+  }
+
+  func readOptionalDirectFile(_ name: String, budget: inout LayerBudget) throws -> File? {
+    try budget.consumeResolutionSteps(1)
+    if source == .user {
+      guard let file = try Self.openFollowingRegularFile(dirFd: fd, name: name) else { return nil }
+      return try readFile(file, budget: &budget)
+    }
+    var entry = stat()
+    guard fstatat(fd, name, &entry, AT_SYMLINK_NOFOLLOW) == 0 else {
+      if errno == ENOENT { return nil }
+      throw HarnessFileConfinement.mapErrno(errno, whenSymlink: false)
+    }
+    guard try HarnessFileConfinement.hasExactDirectoryEntry(dirFd: fd, name: name, stat: entry)
+    else { return nil }
+    if entry.st_mode & S_IFMT == S_IFLNK { throw HarnessFileConfinement.Failure.symlinkRejected }
+    guard entry.st_mode & S_IFMT == S_IFREG else {
+      throw HarnessFileConfinement.Failure.unsupportedFileType
+    }
+    let file = try HarnessFileConfinement.openVerifiedRegularFile(
+      dirFd: fd, name: name, expected: entry)
+    return try readFile(file, budget: &budget)
+  }
+
+  private func readFile(_ fileFd: Int32, budget: inout LayerBudget) throws -> File {
     defer { close(fileFd) }
     guard let path = Self.canonicalResolvedPath(forFD: fileFd) else {
       throw HarnessFileConfinement.Failure.unreadable

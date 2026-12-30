@@ -13,7 +13,7 @@ enum HarnessHubError: Error, LocalizedError, Equatable {
   case invalidPermissionOption(inquiryId: String, optionId: String)
   case invalidQuestionAnswerCount(inquiryId: String, expected: Int, actual: Int)
   case toolRejected(message: String, reason: HarnessToolRejectReason?)
-  case roleUnavailable(String)
+  case agentUnavailable(String)
   case folderMissing(String)
   case repositoryUntrusted(HarnessRepositoryTarget)
 
@@ -43,7 +43,7 @@ enum HarnessHubError: Error, LocalizedError, Equatable {
       "質問 \(inquiryId) の回答数が一致しません（期待: \(expected)、実際: \(actual)）。"
     case .toolRejected(let message, _):
       message
-    case .roleUnavailable(let reason):
+    case .agentUnavailable(let reason):
       reason
     case .folderMissing(let folder):
       "フォルダが存在しません: \(folder)"
@@ -64,8 +64,8 @@ struct HarnessSessionSnapshot: Equatable, Sendable {
   let seq: Int
   let kind: HarnessAgentKind
   let parentId: String?
-  let role: String?
-  let roleSource: HarnessRoleSource?
+  let agent: String?
+  let agentSource: HarnessExtensionSource?
   let model: String?
   let effort: String?
   let agentSessionId: String?
@@ -172,7 +172,7 @@ struct HarnessHubOptions {
   let initialModelMode: HarnessACPInitialModelMode
   let effort: HarnessEffortChoice?
   let origin: HarnessConversationOrigin
-  let role: HarnessRoleDefinition?
+  let agent: HarnessAgentDefinition?
   let autoFallbackDisabled: Bool
   let approvalPolicy: HarnessApprovalPolicy
   let adapterLauncher: HarnessAdapterLauncher
@@ -197,7 +197,7 @@ struct HarnessHubOptions {
     initialModelMode: HarnessACPInitialModelMode = .required,
     effort: HarnessEffortChoice? = nil,
     origin: HarnessConversationOrigin = .manual,
-    role: HarnessRoleDefinition? = nil,
+    agent: HarnessAgentDefinition? = nil,
     autoFallbackDisabled: Bool = false,
     approvalPolicy: HarnessApprovalPolicy = .auto,
     adapterLauncher: @escaping HarnessAdapterLauncher,
@@ -221,7 +221,7 @@ struct HarnessHubOptions {
     self.initialModelMode = initialModelMode
     self.effort = effort
     self.origin = origin
-    self.role = role
+    self.agent = agent
     self.autoFallbackDisabled = autoFallbackDisabled
     self.approvalPolicy = approvalPolicy
     self.adapterLauncher = adapterLauncher

@@ -13,7 +13,7 @@ extension HarnessEngineTests {
     let registry = HarnessHubRegistry(store: store)
     defer { Support.shutdownAll(registry) }
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
 
     let ask = try Support.toolLine(
       "AskUserQuestion",
@@ -39,7 +39,7 @@ extension HarnessEngineTests {
     }
     XCTAssertNil(try store.loadConversation(id: id).closure)
     XCTAssertFalse(resumed.hasUnreadCompletion)
-    let spawnS4 = try Support.toolLine("Agent", ["role": "worker", "prompt": "!say s4"])
+    let spawnS4 = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say s4"])
     resumed.submitHuman("!echo\n\(ask)\n\(spawnS4)")
     pumpMain(
       until: {
@@ -58,7 +58,7 @@ extension HarnessEngineTests {
     try assertAbruptCrashRecovery(store: store, registry: registry)
   }
 
-  func testResumedConversationAllowsRemovedRolePastChildButBlocksResumeAndSourceSwap() throws {
+  func testResumedConversationAllowsRemovedAgentPastChildButBlocksResumeAndSourceSwap() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let registry = HarnessHubRegistry(store: store)
@@ -66,13 +66,13 @@ extension HarnessEngineTests {
 
     let provider = StubHarnessContextProvider()
     provider.skills["allowed"] = .init(name: "allowed", directory: "/s", body: "b")
-    let repoWorker = HarnessRoleIdentity(name: "worker", source: .repository)
-    provider.registerRole(.init(identity: repoWorker))
+    let repoWorker = HarnessAgentIdentity(name: "worker", source: .repository)
+    provider.registerAgent(.init(identity: repoWorker))
 
     let id = try seedPastChildAndAssertStartRejects(registry: registry, provider: provider)
 
-    provider.removeRole(repoWorker)
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.removeAgent(repoWorker)
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
 
     let resumed = try Support.awaitMain {
       try await registry.openResumed(
@@ -85,13 +85,13 @@ extension HarnessEngineTests {
     let afterResumeEntries = resumed.entries(forSession: "s1").dropFirst(beforeResumeCount)
     XCTAssertTrue(
       afterResumeEntries.contains {
-        if case .toolRejected(tool: "Agent", _, reason: .roleUnavailable) = $0 {
+        if case .toolRejected(tool: "Agent", _, reason: .agentUnavailable) = $0 {
           true
         } else {
           false
         }
       },
-      "信頼取消された repository 役割を同名 user 役割へすり替えて resume させない"
+      "信頼取消された repository エージェントを同名 user エージェントへすり替えて resume させない"
     )
     XCTAssertFalse(
       afterResumeEntries.contains {
@@ -101,7 +101,7 @@ extension HarnessEngineTests {
     )
     Support.awaitMainVoid { await registry.shutdown(conversationId: id) }
 
-    try assertWaitingChildReconnectRejectsRemovedRole(
+    try assertWaitingChildReconnectRejectsRemovedAgent(
       conversationId: id, registry: registry, provider: provider)
   }
 
@@ -131,8 +131,8 @@ extension HarnessEngineTests {
 
     let groupStart = [
       try Support.toolLine(
-        "Agent", ["role": "worker", "group": "g", "prompt": "!say report-body"]),
-      try Support.toolLine("Agent", ["role": "worker", "group": "g", "prompt": "!hang"]),
+        "Agent", ["agent": "worker", "group": "g", "prompt": "!say report-body"]),
+      try Support.toolLine("Agent", ["agent": "worker", "group": "g", "prompt": "!hang"]),
     ].joined(separator: "\n")
     hub.submitHuman(groupStart)
     pumpMain(
@@ -156,12 +156,12 @@ extension HarnessEngineTests {
     let hub = try Support.awaitMain {
       try await registry.openNew(Support.makeOptions(conversationId: id, contextProvider: provider))
     }
-    let badRoleAndSkill = [
-      try Support.toolLine("Agent", ["role": "unknown", "prompt": "x"]),
-      try Support.toolLine("Agent", ["role": "worker", "skill": "forbidden", "prompt": "x"]),
-      try Support.toolLine("Agent", ["role": "worker", "prompt": "!say past-log"]),
+    let badAgentAndSkill = [
+      try Support.toolLine("Agent", ["agent": "unknown", "prompt": "x"]),
+      try Support.toolLine("Agent", ["agent": "worker", "skill": "forbidden", "prompt": "x"]),
+      try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say past-log"]),
     ].joined(separator: "\n")
-    hub.submitHuman(badRoleAndSkill)
+    hub.submitHuman(badAgentAndSkill)
     pumpMain(
       until: {
         Support.outcomeCount(in: hub, sessionId: "s1") >= 2
@@ -173,19 +173,19 @@ extension HarnessEngineTests {
       if case .toolRejected(_, _, let reason) = entry { return reason }
       return nil
     }
-    XCTAssertEqual(rejects, [.roleUnavailable, .skillUnavailable])
+    XCTAssertEqual(rejects, [.agentUnavailable, .skillUnavailable])
     Support.awaitMainVoid { await registry.shutdown(conversationId: id) }
     return id
   }
 
-  private func assertWaitingChildReconnectRejectsRemovedRole(
+  private func assertWaitingChildReconnectRejectsRemovedAgent(
     conversationId id: String,
     registry: HarnessHubRegistry,
     provider: StubHarnessContextProvider
   ) throws {
     let s3PidFile = TestScratch.caseDir.appendingPathComponent("s3-wait.pid").path
-    let exitable = HarnessRoleIdentity(name: "waiter", source: .user)
-    provider.registerRole(.init(identity: exitable))
+    let exitable = HarnessAgentIdentity(name: "waiter", source: .user)
+    provider.registerAgent(.init(identity: exitable))
     let waiterScript = try Self.makePidWrapperScript(pidFile: s3PidFile)
     let reopened = try Support.awaitMain {
       try await registry.openResumed(
@@ -205,7 +205,7 @@ extension HarnessEngineTests {
       ["questions": [["question": "q", "header": "h", "options": [], "multiSelect": false]]]
     )
     Support.prioritize(reopened, Support.fake(.codex))
-    reopened.submitHuman(try Support.toolLine("Agent", ["role": "waiter", "prompt": askPrompt]))
+    reopened.submitHuman(try Support.toolLine("Agent", ["agent": "waiter", "prompt": askPrompt]))
     pumpMain(
       until: { reopened.inquiries.contains { $0.sessionId == "s3" } }, timeout: Support.timeout)
     let qId = try XCTUnwrap(reopened.inquiries.first { $0.sessionId == "s3" }?.id)
@@ -218,7 +218,7 @@ extension HarnessEngineTests {
       "待機中 s3 の予期せぬ終了後に waits を保ったまま解放される"
     )
     XCTAssertEqual(reopened.sessionSnapshot(id: "s3")?.state, .waitingUser)
-    provider.removeRole(exitable)
+    provider.removeAgent(exitable)
     let beforeAnswerCount = reopened.entries(forSession: "s1").count
     try reopened.answer(inquiryId: qId, with: .question(answers: ["ok"]))
     pumpMain(
@@ -231,13 +231,13 @@ extension HarnessEngineTests {
         }
       },
       timeout: Support.timeout,
-      "休止中の役割無効化は再接続時に拒否され親へ childFailed 報告される"
+      "休止中のエージェント無効化は再接続時に拒否され親へ childFailed 報告される"
     )
     XCTAssertFalse(
       reopened.entries(forSession: "s3").contains {
         if case .connected(let info) = $0 { info.resumed } else { false }
       },
-      "無効化役割で再接続が成立しない（対: testDelegationGrandchildAutoSleepResumeAndAssignmentInheritance）"
+      "無効化エージェントで再接続が成立しない（対: testDelegationGrandchildAutoSleepResumeAndAssignmentInheritance）"
     )
   }
 
@@ -274,7 +274,7 @@ extension HarnessEngineTests {
           createdAt: now, updatedAt: now, clearClosure: false,
           sessions: [
             .init(
-              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
               model: nil, agentSessionId: "a1", startSeq: 0,
               newEntries: [
                 .outcome(.completed(waits: [.child("s2")], reportedTo: nil, held: false)),
@@ -282,12 +282,12 @@ extension HarnessEngineTests {
               ]
             ),
             .init(
-              id: "s2", seq: 2, kind: .claude, parentId: "s1", role: "worker", roleSource: .user,
+              id: "s2", seq: 2, kind: .claude, parentId: "s1", agent: "worker", agentSource: .user,
               model: nil, agentSessionId: "a2", startSeq: 0,
               newEntries: [.outcome(.failed(reason: "boom", waits: [.user("q9")]))]
             ),
             .init(
-              id: "s3", seq: 3, kind: .claude, parentId: "s1", role: "worker", roleSource: .user,
+              id: "s3", seq: 3, kind: .claude, parentId: "s1", agent: "worker", agentSource: .user,
               model: nil, agentSessionId: "a3", startSeq: 0,
               newEntries: [
                 .outcome(.completed(waits: [.parent], reportedTo: nil, held: false)),

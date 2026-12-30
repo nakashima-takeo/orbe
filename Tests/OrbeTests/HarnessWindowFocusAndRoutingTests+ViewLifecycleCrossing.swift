@@ -8,7 +8,7 @@ import XCTest
 
 extension HarnessWindowFocusAndRoutingTests {
   func testInspectSessionFlushPreservesStreamAnchorAndProtectsStreamOther() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: true)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: true)
     let (wc, window, _, body, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -21,7 +21,7 @@ extension HarnessWindowFocusAndRoutingTests {
 
     let askLine = try makeSingleOptionAskLine(question: "親確認", header: "親")
     let permS2Line = try Support.toolLine(
-      "Agent", ["role": "worker", "prompt": "!permission s2-anchor-perm"])
+      "Agent", ["agent": "worker", "prompt": "!permission s2-anchor-perm"])
     hub.submitHuman("\(askLine)\n\(permS2Line)")
     let permS2 = try Support.waitForPermission(in: hub, title: "s2-anchor-perm")
     pumpMain(
@@ -68,7 +68,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testInquiryIdSwitchCrossingPreservesDockOtherReference() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: true)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: true)
     let (wc, window, _, _, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -78,7 +78,7 @@ extension HarnessWindowFocusAndRoutingTests {
     }
     let ask1 = try makeSingleOptionAskLine(question: "質問 1", header: "問 1")
     let ask2 = try makeSingleOptionAskLine(question: "質問 2", header: "問 2")
-    let childAsk = try Support.toolLine("Agent", ["role": "worker", "prompt": ask2])
+    let childAsk = try Support.toolLine("Agent", ["agent": "worker", "prompt": ask2])
     hub.submitHuman("\(ask1)\n\(childAsk)")
     pumpMain(until: { stream.inquiries.count == 2 }, timeout: Support.timeout)
 

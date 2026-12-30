@@ -162,7 +162,8 @@ final class HarnessExtensionCatalogHooksTests: OrbeTestCase {
     }
   }
 
-  func testBudgetExhaustedMidManifestKeepsEarlierHandlers() throws {
+  func testBudgetExhaustedMidManifestKeepsMCPAndEarlierHandlers() throws {
+    try Fixture.mcp(in: home, #"{"mcpServers":{"docs":{"command":"node"}}}"#)
     try Fixture.executable(at: home.appendingPathComponent("bin/tool"))
     let dotComponents = 2_000
     let command = String(repeating: "./", count: dotComponents) + "bin/tool"
@@ -183,6 +184,7 @@ final class HarnessExtensionCatalogHooksTests: OrbeTestCase {
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
     let standalone = catalog.full.userStandalone
+    XCTAssertEqual(catalog.runtime.mcpServers.map(\.name), ["docs"])
     XCTAssertFalse(standalone.hooks.isEmpty, "予算が尽きる前のハンドラは残す")
     XCTAssertLessThan(standalone.hooks.count, count)
     XCTAssertEqual(catalog.runtime.hooks(for: .sessionEnd).count, standalone.hooks.count)

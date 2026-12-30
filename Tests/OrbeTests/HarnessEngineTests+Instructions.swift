@@ -159,8 +159,8 @@ extension HarnessEngineTests {
       .write(to: skillDir.appendingPathComponent("SKILL.md"))
     try Data("v1\n".utf8).write(to: refFile)
     try FileManager.default.createDirectory(at: userRoot, withIntermediateDirectories: true)
-    try Data(#"{"worker": {"description": "worker", "instructions": "子の役割本文"}}"#.utf8)
-      .write(to: userRoot.appendingPathComponent("roles.json"))
+    try ExtensionCatalogFixture.agent(
+      in: userRoot, "worker", description: "worker", body: "子のエージェント本文")
     return LiveSkillFixture(userRoot: userRoot, repo: repo, refFile: refFile)
   }
 
@@ -257,7 +257,7 @@ extension HarnessEngineTests {
     let childPrompt = "!echo\n!say __TOOLS__\n!tool-list\n!say __INFO__\n!session-info"
     let okCalls = [
       try Support.toolLine("Skill", ["skill": "check", "args": "arg-tool"]),
-      try Support.toolLine("Agent", ["role": "worker", "skill": "check", "prompt": childPrompt]),
+      try Support.toolLine("Agent", ["agent": "worker", "skill": "check", "prompt": childPrompt]),
     ].joined(separator: "\n")
     hub.submitHuman(okCalls)
     pumpMain(
@@ -291,7 +291,7 @@ extension HarnessEngineTests {
     XCTAssertEqual(lastMessage(in: hub, sessionId: "s1"), "/check\n!echo", "\(label): /check 非展開")
     let blocked = [
       try Support.toolLine("Skill", ["skill": "check"]),
-      try Support.toolLine("Agent", ["role": "worker", "skill": "check", "prompt": "!say no"]),
+      try Support.toolLine("Agent", ["agent": "worker", "skill": "check", "prompt": "!say no"]),
     ].joined(separator: "\n")
     hub.submitHuman(blocked)
     Support.waitForOutcomes(in: hub, atLeast: startTurn + 2)

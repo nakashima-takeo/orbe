@@ -32,7 +32,7 @@ extension HarnessLiveStateTests {
     }
     body.attachHub(hub)
 
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "scripted", "prompt": "GO"]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "scripted", "prompt": "GO"]))
     pumpMain(
       until: {
         if case .waitingChildren(let children, _) = stream.liveActivity.mode {

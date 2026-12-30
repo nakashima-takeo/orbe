@@ -74,7 +74,7 @@ struct HarnessStandaloneDetailView: View {
     let parts: [(L10nKey, Int)] = [
       (.settingsHarnessExtCountMcp, counts.mcpServers),
       (.settingsHarnessExtCountHooks, counts.hooks),
-      (.settingsHarnessExtCountRoles, counts.roles),
+      (.settingsHarnessExtCountAgents, counts.agents),
       (.settingsHarnessExtCountSkills, counts.skills),
     ]
     let texts = parts.filter { $0.1 > 0 }.map { l10n.format($0.0, $0.1) }

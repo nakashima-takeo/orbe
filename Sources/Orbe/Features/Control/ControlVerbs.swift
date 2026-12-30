@@ -93,8 +93,8 @@ extension ControlServer {
         "plugin": .string, "enabled": .clearable(.bool), "scope": .string,
         "workspaceId": .workspaceId,
       ], .window(harnessPluginSet)),
-    "harness_role_list": ControlVerb(
-      ["workspaceId": .workspaceId, "dir": .absolutePath], .window(harnessRoleList)),
+    "harness_agent_list": ControlVerb(
+      ["workspaceId": .workspaceId, "dir": .absolutePath], .window(harnessAgentList)),
     "harness_priority_list": ControlVerb(.window(harnessPriorityList)),
     "harness_priority_set": ControlVerb(
       ["chain": .clearable(.objects)], .window(harnessPrioritySet)),

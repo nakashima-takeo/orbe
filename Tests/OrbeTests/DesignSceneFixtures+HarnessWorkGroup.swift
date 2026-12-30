@@ -21,7 +21,7 @@ extension DesignSceneFixtures {
       sessions: [
         harnessLiveSession("s1", seq: 1, state: .working),
         harnessLiveSession(
-          "s2", seq: 2, kind: .codex, parentId: "s1", role: "reviewer", model: "gpt-5.4-codex",
+          "s2", seq: 2, kind: .codex, parentId: "s1", agent: "reviewer", model: "gpt-5.4-codex",
           state: .done),
       ],
       entriesBySession: [
@@ -107,7 +107,7 @@ extension DesignSceneFixtures {
           status: .completed, content: [], output: "Executed 8 tests, with 0 failures")),
       .agentStarted(
         HarnessAgentStartedEntry(
-          child: "s2", childKind: .codex, role: "reviewer", roleSource: .user, skill: nil,
+          child: "s2", childKind: .codex, agent: "reviewer", agentSource: .user, skill: nil,
           group: nil, model: "gpt-5.4-codex", assigned: true)),
       .message(text: "失敗した 1 件を直してテストを通し、`s2` へレビューを依頼しました。"),
       harnessWorkGroupTurnMeta(durationMs: 95_100),

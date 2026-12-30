@@ -189,6 +189,12 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     try Fixture.executable(at: interpreter)
     try Fixture.symlink(dotfiles.appendingPathComponent(".venv/bin/python"), to: interpreter)
     try Fixture.write("x", to: dotfiles.appendingPathComponent("plain"))
+    let elsewhere = TestScratch.caseDir.appendingPathComponent("elsewhere")
+    try Fixture.executable(at: elsewhere.appendingPathComponent("bin/run"))
+    try FileManager.default.createDirectory(
+      at: elsewhere.appendingPathComponent("deep"), withIntermediateDirectories: true)
+    try Fixture.symlink(
+      dotfiles.appendingPathComponent("shared"), to: elsewhere.appendingPathComponent("deep"))
     try Fixture.symlink(home.appendingPathComponent("plugins/kit"), to: dotfiles)
     try Fixture.mcp(
       in: dotfiles,
@@ -196,6 +202,7 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
       {"mcpServers": {
         "run": {"command": "${PLUGIN_ROOT}/bin/run"},
         "venv": {"command": "${PLUGIN_ROOT}/.venv/bin/python"},
+        "linkedParent": {"command": "shared/../bin/run"},
         "plain": {"command": "${PLUGIN_ROOT}/plain"},
         "slash": {"command": "${PLUGIN_ROOT}/bin/run/"},
         "parent": {"command": "bin/.."},
@@ -223,32 +230,38 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
           resolvedPath: "\(root)/.venv/bin/python", raw: "${PLUGIN_ROOT}/.venv/bin/python"),
         args: [], env: []),
       "最終成分のシンボリックリンクを剥がさない")
+    XCTAssertEqual(
+      entries.first { $0.server.name == "linkedParent" }?.server.transport,
+      .stdio(
+        command: .packageRelative(resolvedPath: "\(root)/bin/run", raw: "shared/../bin/run"),
+        args: [], env: []),
+      "リンク先の親ではなく、パスの表記上の親へ戻る")
     XCTAssertEqual(codes["plain"], [.notExecutable])
     XCTAssertEqual(codes["slash"], [.notARegularFile])
     XCTAssertEqual(codes["parent"], [.notARegularFile])
     XCTAssertEqual(codes["escape"], [.symlinkEscape])
   }
 
-  func testManifestAfterRolesExhaustBudgetIsIncomplete() throws {
-    try Fixture.write("指示", to: home.appendingPathComponent("r.md"))
-    let instructionsFile = Self.dotPrefixedPath("r.md")
-    let roles = (0..<Self.countExhaustingBudget(componentsPerPath: Self.dotComponents + 1)).map {
-      String(
-        format: #""r%03d": {"description": "d", "instructionsFile": "%@"}"#, $0, instructionsFile)
+  func testAgentBudgetExhaustionPreservesMCPAndHooksAndTruncatesSkills() throws {
+    for index in 0...64 {
+      try Fixture.sparseMaxSizeFile(at: home.appendingPathComponent("agents/r\(index).md"))
     }
-    try Fixture.roles(in: home, "{" + roles.joined(separator: ",") + "}")
     try Fixture.mcp(in: home, #"{"mcpServers": {"node": {"command": "node"}}}"#)
+    try Fixture.hooks(in: home, #"{"hooks":{"Stop":[{"command":"notify"}]}}"#)
+    try Fixture.skill(in: home, "review")
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
     let standalone = catalog.full.userStandalone
-    XCTAssertTrue(standalone.rolesIncomplete, "前提: roles.json で予算を使い切る")
-    XCTAssertTrue(standalone.mcpIncomplete)
-    XCTAssertTrue(standalone.mcpServers.isEmpty)
-    XCTAssertTrue(catalog.runtime.mcpServers.isEmpty)
+    XCTAssertTrue(standalone.agentsIncomplete)
+    XCTAssertFalse(standalone.mcpIncomplete)
+    XCTAssertEqual(catalog.runtime.mcpServers.map(\.name), ["node"])
+    XCTAssertEqual(catalog.runtime.hooks(for: .stop).count, 1)
+    XCTAssertTrue(standalone.skillsIncomplete)
+    XCTAssertTrue(catalog.runtime.skills.isEmpty)
     XCTAssertEqual(
-      standalone.diagnostics.filter { $0.section == .mcp }.map(\.diagnostic.code),
+      standalone.diagnostics.filter { $0.section == .agents }.map(\.diagnostic.code),
       [.layerReadLimitExceeded])
   }
 

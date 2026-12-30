@@ -22,7 +22,7 @@ final class JobConversations {
   struct Opening {
     let message: HarnessDelivery
     fileprivate let request: Request
-    fileprivate let start: (target: HarnessJobLaunchTarget, role: HarnessRoleDefinition?)?
+    fileprivate let start: (target: HarnessJobLaunchTarget, agent: HarnessAgentDefinition?)?
     fileprivate let context: HarnessContextProvider
   }
 
@@ -44,13 +44,13 @@ final class JobConversations {
     {
       throw HarnessHubError.repositoryUntrusted(target)
     }
-    let (role, skill) = try Self.roleAndSkill(of: request.step, in: context)
+    let (agent, skill) = try Self.agentAndSkill(of: request.step, in: context)
     let message = Self.message(request.prompt, skill)
     guard request.step.continueFrom == nil else {
       return Opening(message: message, request: request, start: nil, context: context)
     }
     let target = try await launchTarget(of: request.step, in: request.workspace)
-    return Opening(message: message, request: request, start: (target, role), context: context)
+    return Opening(message: message, request: request, start: (target, agent), context: context)
   }
 
   static func untrusted(_ target: HarnessRepositoryTarget) -> String {
@@ -72,8 +72,8 @@ final class JobConversations {
     let hub: HarnessHub
     do {
       hub =
-        if let (target, role) = opening.start {
-          try await openNew(id, opening, target, role, recorder: recorder)
+        if let (target, agent) = opening.start {
+          try await openNew(id, opening, target, agent, recorder: recorder)
         } else {
           try await resume(id, opening, recorder: recorder)
         }
@@ -88,7 +88,7 @@ final class JobConversations {
 
   private func openNew(
     _ id: UUID, _ opening: Opening, _ target: HarnessJobLaunchTarget,
-    _ role: HarnessRoleDefinition?, recorder: HarnessProcessRecorder
+    _ agent: HarnessAgentDefinition?, recorder: HarnessProcessRecorder
   ) async throws -> HarnessHub {
     let request = opening.request
     return try await runtime.hubRegistry.openNew(
@@ -96,7 +96,7 @@ final class JobConversations {
         conversationId: id.uuidString, cwd: request.folder, workspaceId: request.workspace,
         workspaceRootPath: request.workspaceFolder, kind: target.kind,
         model: target.model, initialModelMode: target.initialModelMode, effort: target.effort,
-        origin: .job, role: role,
+        origin: .job, agent: agent,
         autoFallbackDisabled: target.autoFallbackDisabled,
         approvalPolicy: request.approval, adapterLauncher: launcher(for: request.workspace),
         contextProvider: opening.context, owner: .job, processRecorder: recorder))
@@ -164,13 +164,13 @@ final class JobConversations {
       shown: "/\(skill.name) \(prompt)", skill: skill, args: prompt)
   }
 
-  private static func roleAndSkill(
+  private static func agentAndSkill(
     of step: HarnessStep, in context: HarnessContextProvider
-  ) throws(Unavailable) -> (HarnessRoleDefinition?, HarnessSkillDefinition?) {
-    if let role = step.role {
-      switch context.resolveRoleForStart(name: role, skillName: step.skill) {
-      case .available(let role, let skill): return (role, skill)
-      case .roleUnavailable(let reason): throw Unavailable(reason: "role: \(reason)")
+  ) throws(Unavailable) -> (HarnessAgentDefinition?, HarnessSkillDefinition?) {
+    if let agent = step.agent {
+      switch context.resolveAgentForStart(name: agent, skillName: step.skill) {
+      case .available(let agent, let skill): return (agent, skill)
+      case .agentUnavailable(let reason): throw Unavailable(reason: "agent: \(reason)")
       case .skillUnavailable(let reason): throw Unavailable(reason: "skill: \(reason)")
       }
     }

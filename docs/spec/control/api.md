@@ -145,11 +145,13 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 ### ハーネスの拡張と設定の動詞
 
-`harness_*` の 9 動詞は、ハーネスの拡張（プラグイン・単発のスキル・ロール・MCP サーバー・フック）の読込結果と、設定 DB が持つプラグインの有効・無効、フォールバックの優先順、リポジトリの信頼を読み書きする。人が端末から点検・修正するための口で、agent に自分の拡張や信頼を変えさせないため MCP には出さない。信頼を記録する動詞は持たない——記録を作れるのは、[信頼の確認カード](../agent/harness-stream.md#信頼の確認カード)と設定パレットでの人の操作だけ。一方、workspace の場所は[信頼の根拠](../platform/workspace.md#信頼の根拠)になるので、`create_workspace`・`set_workspace_root` と、workspace を作り直すときの `restore_sessions` は、その場所を信頼済みにする。
+`harness_*` の 9 動詞は、ハーネスの拡張（プラグイン・単発のスキル・エージェント・MCP サーバー・フック）の読込結果と、設定 DB が持つプラグインの有効・無効、フォールバックの優先順、リポジトリの信頼を読み書きする。人が端末から点検・修正するための口で、agent に自分の拡張や信頼を変えさせないため MCP には出さない。信頼を記録する動詞は持たない——記録を作れるのは、[信頼の確認カード](../agent/harness-stream.md#信頼の確認カード)と設定パレットでの人の操作だけ。一方、workspace の場所は[信頼の根拠](../platform/workspace.md#信頼の根拠)になるので、`create_workspace`・`set_workspace_root` と、workspace を作り直すときの `restore_sessions` は、その場所を信頼済みにする。
 
 - `harness_status {workspaceId?, dir?}` → `{workspace, targetPath, userRoot, config, repository, incomplete, plugins, unmatchedPluginOverrides, standalone, layerDiagnostics, mcpCollisions}` … 拡張カタログの全体。プラグインは無効・未信頼のものも含め、要素ごとに有効性・実効（`active`）・上書きの関係・診断を持つ。`config` は `{available, unavailableReason?}`。
 - `harness_plugin_list {workspaceId?, dir?}` → `{workspace, targetPath, repository, incomplete, plugins, unmatchedOverrides}` … プラグインの一覧と、カタログに無いプラグインへの DB の設定。
-- `harness_role_list {workspaceId?, dir?}` → `{workspace, targetPath, repository, incomplete, roles}` … ロールの一覧。
+- `harness_agent_list {workspaceId?, dir?}` → `{workspace, targetPath, repository, incomplete, agents}` … エージェントの一覧。 名前、所属層（リポジトリ優先）、正準絶対パス `filePath`、パッケージ内相対パス `relativePath` の順に並べる。文字列は生 UTF-8 昇順とする。
+
+  `harness_status` の単発・プラグインと `harness_plugin_list` のプラグインも、ファイルごとに `agents` へ収録する。各要素は `name`・`source`・両パス・`hasInstructions`・`validity`・`active`・`overrideStatus`・`diagnostics` と、省略可能な `plugin`・`description` を持つ。名前が衝突した全ファイルに `agentNameCollision` を付け、個別の定義エラーとセクションの読込不完全（`incomplete.agents`）を区別する。
 - `harness_priority_list` → `{chain}` … アプリ全体で 1 つの[フォールバック優先順](../agent/harness.md#フォールバック優先順と温存)。`chain` は `{cli, model, note?}` の配列で、未設定は `[]`。`note` は[用途メモ](../agent/harness.md#フォールバック優先順と温存)で、無ければ省く。引数は無い。
 - `harness_plugin_set {plugin, enabled, scope, workspaceId?}` → `{ok, plugin, scope, workspaceId?, enabled, globalEnabled, workspaceOverride?}` … `enabled` は真偽か `null`。`null` は workspace では上書きの解除、global では既定（有効）へ戻す。
 - `harness_priority_set {chain}` → `{ok, chain}` … 優先順を置き換え、保存後の並びを返す。`chain` は `{cli, model, note?}` の配列（`cli` は `claude` / `codex` / `agy`、64 件まで、`cli` と `model` の組の重複不可）か `null`（設定の解除。空の配列も同じ）。並び全体を置き換えるので、`note` を省いた候補はメモなしになる（`null` も同じ）。
@@ -157,7 +159,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 - `harness_trust_list` → `{repositories:[{kind, path, trustedAt}]}` … 信頼の記録。workspace の場所を根拠にした信頼は、記録ではないので含めない。
 - `harness_trust_revoke {path, kind?}` → `{ok, revoked, scope?, stillTrustedScope?}` … 信頼の取消。`kind` は `git` / `directory`。
 
-`harness_status`・`harness_plugin_list`・`harness_role_list` は 2 軸を独立に取る。`workspaceId`（省略はアクティブ WS）は読む設定の workspace、`dir`（省略はその workspace の rootPath）はリポジトリを探すディレクトリ。`dir` は実在するディレクトリの絶対パスでなければならない。省略時の rootPath が実在しなければ、親へ遡ってリポジトリを探さず、リポジトリ未解決（`repository.resolved:false`）としてユーザー層と DB の設定を返す。
+`harness_status`・`harness_plugin_list`・`harness_agent_list` は 2 軸を独立に取る。`workspaceId`（省略はアクティブ WS）は読む設定の workspace、`dir`（省略はその workspace の rootPath）はリポジトリを探すディレクトリ。`dir` は実在するディレクトリの絶対パスでなければならない。省略時の rootPath が実在しなければ、親へ遡ってリポジトリを探さず、リポジトリ未解決（`repository.resolved:false`）としてユーザー層と DB の設定を返す。
 
 `repository` は、信頼していれば `trustedBy` で[根拠](../agent/harness.md#信頼の根拠と起動の条件)を示す。`workspace` は workspace の場所であること、`record` は信頼の記録があること。両方あれば `workspace`。`trustedAt` は `record` のときだけ返し、未信頼ではどちらも省く。
 
@@ -171,7 +173,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 検証の順は、プロトコル層で型・必須・語彙・識別子・パスの字句（`-32602`）→ `dir` の実在（`-32602`）→ workspace（`-32004`）→ アプリの終了中（書き込みと取消のみ、`-32000`）→ 設定 DB（`-32000`）→ 優先順の候補（`harness_priority_note_set` のみ、`-32004`）。設定 DB が使えないとき、`harness_status` だけは `config.available:false` と理由を添えて成功し、ほかの 8 動詞は `-32000` で拒否する。
 
-応答に環境変数とヘッダーの値を載せない。MCP サーバーは stdio なら環境変数の名前（`envKeys`）、http ならヘッダーの名前（`headerNames`）だけを出し、値は出さない。スキルの本文とロールの指示の本文も出さない。MCP サーバーの `url` と、MCP サーバー・フックの `args`（`${PLUGIN_ROOT}` だけ展開した値）は定義の値をそのまま出す。
+応答に環境変数とヘッダーの値を載せない。MCP サーバーは stdio なら環境変数の名前（`envKeys`）、http ならヘッダーの名前（`headerNames`）だけを出し、値は出さない。スキルの本文とエージェントの指示の本文も出さない。MCP サーバーの `url` と、MCP サーバー・フックの `args`（`${PLUGIN_ROOT}` だけ展開した値）は定義の値をそのまま出す。
 
 ### ジョブの登録と確認の動詞
 

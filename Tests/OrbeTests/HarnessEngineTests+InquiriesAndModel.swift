@@ -40,7 +40,7 @@ extension HarnessEngineTests {
         mode: "mcp", promptFlag: promptFlag, outcomePath: outcomePath)
     )
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let hub = try Support.awaitMain {
       try await HarnessHub.start(
         Support.makeOptions(
@@ -145,7 +145,7 @@ extension HarnessEngineTests {
 
   func testPermissionAndAskUserQuestionFifoOrderAndSynchronousResume() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let hub = try Support.awaitMain {
@@ -169,7 +169,7 @@ extension HarnessEngineTests {
     let rootPrompt = [
       askLine,
       try Support.toolLine(
-        "Agent", ["role": "worker", "prompt": "!permission gate-child\n!say done"]),
+        "Agent", ["agent": "worker", "prompt": "!permission gate-child\n!say done"]),
     ].joined(separator: "\n")
     hub.submitHuman(rootPrompt)
 
@@ -205,7 +205,7 @@ extension HarnessEngineTests {
     let provider = StubHarnessContextProvider()
     provider.skills["greet"] = .init(
       name: "greet", directory: "/skills/greet", body: "!say from-skill")
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
 
     let hub = try Support.awaitMain {
       try await registry.openNew(Support.makeOptions(kind: .claude, contextProvider: provider))
@@ -233,7 +233,7 @@ extension HarnessEngineTests {
     hub.consumeUnreadCompletion()
     XCTAssertFalse(hub.hasUnreadCompletion)
 
-    let spawnLine = try Support.toolLine("Agent", ["role": "worker", "prompt": "!say child-ok"])
+    let spawnLine = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say child-ok"])
     hub.submitHuman("!permission gate-root\n\(spawnLine)")
     let gate = try Support.waitForPermission(in: hub, title: "gate-root", sessionId: "s1")
     hub.submitHuman("!say queued-after")
@@ -353,7 +353,7 @@ extension HarnessEngineTests {
              "options": [{"label": "A", "description": "d"}], "multiSelect": False}
         res = call_mcp(mcp_sock, [
           {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-           "params": {"name": "Agent", "arguments": {"role": "worker", "prompt": "!say never"}}},
+           "params": {"name": "Agent", "arguments": {"agent": "worker", "prompt": "!say never"}}},
           {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
            "params": {"name": "AskUserQuestion", "arguments": {"questions": [q]}}}])
         atomic_write(outcome_path, json.dumps({"agent": res[0], "ask": res[1]}))
