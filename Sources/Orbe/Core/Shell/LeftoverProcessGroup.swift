@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import OrbeProcess
 
 struct LeftoverProcessGroup: Hashable, Sendable {
   let number: pid_t
@@ -54,7 +55,7 @@ struct LeftoverProcessGroup: Hashable, Sendable {
       if let ownedAt, let started = LeftoverProcessGroup.startTime(of: pid), started <= ownedAt {
         return true
       }
-      return LeftoverProcessGroup.environment(of: pid).contains(group.marker)
+      return ProcessArguments(pid: pid)?.environment.contains(group.marker) ?? false
     }
 
     mutating func send(_ signal: Int32) {
@@ -81,18 +82,5 @@ struct LeftoverProcessGroup: Hashable, Sendable {
       }
     }
     return result == 0 ? usage.ri_proc_start_abstime : nil
-  }
-
-  private static func environment(of pid: pid_t) -> [String] {
-    var name = [CTL_KERN, KERN_PROCARGS2, pid]
-    var size = 0
-    guard sysctl(&name, 3, nil, &size, nil, 0) == 0 else { return [] }
-    var buffer = [UInt8](repeating: 0, count: size)
-    let header = MemoryLayout<Int32>.size
-    guard sysctl(&name, 3, &buffer, &size, nil, 0) == 0, size > header else { return [] }
-    let argumentCount = buffer.withUnsafeBytes { Int($0.load(as: Int32.self)) }
-    return buffer[header..<size].split(separator: 0, omittingEmptySubsequences: false)
-      .dropFirst().drop(while: \.isEmpty).dropFirst(argumentCount)
-      .compactMap { String(bytes: $0, encoding: .utf8) }
   }
 }
