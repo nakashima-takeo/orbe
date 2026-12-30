@@ -131,7 +131,7 @@ extension WindowController {
         harnessConversationStore.finalizeTabClose(
           conversationId: body.conversationId, isHeldByJob: heldByJob)
       }
-      rescheduleFallbackRecoveryCheck()
+      session.rescheduleFallbackRecoveryCheck()
     }
   }
 }

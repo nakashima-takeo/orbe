@@ -1,6 +1,6 @@
 import Foundation
 
-extension WindowController {
+extension SessionController {
   func connectConversation(of tab: WorkspaceTab, in workspace: Workspace?) {
     guard let body = tab.harnessBody else { return }
     MainActor.assumeIsolated {
@@ -9,7 +9,7 @@ extension WindowController {
         return
       }
       guard !isTerminatingHarness else { return }
-      session.loadHomeDraftDataIfAvailable(body)
+      loadHomeDraftDataIfAvailable(body)
       bindEmptyConversation(body: body, tab: nil, workspace: workspace)
     }
   }

@@ -11,10 +11,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   var groupFaces: [ObjectIdentifier: GroupFaces] = [:]
   // tab を持つのは、面がある間に ObjectIdentifier が別のタブに使い回されないようにするため。
   var tabFaces: [ObjectIdentifier: (tab: WorkspaceTab, face: GroupFacesView.TabFace)] = [:]
-  let harnessResumeConnector: HarnessResumeConnector?
   var isShowingReopenedNotice = false
   var isReopenedNoticePending = false
-  weak var pendingAdapterRetryTab: WorkspaceTab?
   weak var lastExposedHarnessTab: WorkspaceTab?
   weak var shownHomeStream: HarnessStreamModel?
   let homeTips = HomeTipRotation()
@@ -69,24 +67,23 @@ final class WindowController: NSObject, NSWindowDelegate {
   var presentedOverlay: AppShellModel.Overlay { model.overlay }
 
   convenience init(
-    window: OrbeWindow = OrbeWindow(), harnessResumeConnector: HarnessResumeConnector? = nil,
+    window: OrbeWindow = OrbeWindow(),
+    harnessResumeConnector: SessionController.HarnessResumeConnector? = nil,
     terminals: any TabTerminals = TabTerminalsFactory.make(),
     soundPlayer: AgentSoundPlaying = AgentSoundOutput.make(), presentsUI: Bool = true
   ) {
     self.init(
-      session: SessionController(terminals: terminals), window: window,
-      harnessResumeConnector: harnessResumeConnector, soundPlayer: soundPlayer,
-      presentsUI: presentsUI)
+      session: SessionController(
+        terminals: terminals, harnessResumeConnector: harnessResumeConnector),
+      window: window, soundPlayer: soundPlayer, presentsUI: presentsUI)
   }
 
   init(
     session: SessionController, window: OrbeWindow = OrbeWindow(),
-    harnessResumeConnector: HarnessResumeConnector? = nil, soundPlayer: AgentSoundPlaying,
-    presentsUI: Bool
+    soundPlayer: AgentSoundPlaying, presentsUI: Bool
   ) {
     self.session = session
     self.window = window
-    self.harnessResumeConnector = harnessResumeConnector
     self.soundPlayer = soundPlayer
     self.presentsUI = presentsUI
     let statusModel = StatusRowModel()
@@ -164,7 +161,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   private func wireComponents() {
     wireOptionHold()
     wireHarnessWindowEvents()
-    wireHarnessRuntime()
+    wireHarnessAdapters()
     wireSession()
   }
 

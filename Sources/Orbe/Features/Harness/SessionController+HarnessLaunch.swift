@@ -1,13 +1,13 @@
 import Foundation
 
-extension WindowController {
+extension SessionController {
   @discardableResult
   func launchHarnessTab(
     workspaceIndex: Int,
     cwd: String?,
     firstInput: String?,
     selects: Bool = true
-  ) -> SessionController.OpenedTab? {
+  ) -> OpenedTab? {
     let conversationId = UUID()
     guard !isTerminatingHarness, workspaces.indices.contains(workspaceIndex),
       !store.containsHarnessConversation(conversationId)
@@ -16,14 +16,14 @@ extension WindowController {
     let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
     let (draft, inspection) = makeInitialDraft(for: ws)
     let tab = WorkspaceTab(
-      id: session.tabIds.next(),
+      id: tabIds.next(),
       harnessConversationId: conversationId,
       cwd: initialCwd,
-      group: session.group(for: initialCwd, in: ws),
+      group: group(for: initialCwd, in: ws),
       binding: .fresh(draft: draft, environment: inspection.environment)
     )
-    _ = session.wire(tab)
-    let opened = session.place(
+    _ = wire(tab)
+    let opened = place(
       tab, workspaceIndex: workspaceIndex, selection: selects ? .tab : .unselected)
     let normalizedInput = firstInput.flatMap {
       $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
@@ -104,7 +104,7 @@ extension WindowController {
     startHarnessConnect(
       mode: .fresh(draft: draft, target: target, environment: environment),
       body: body, tab: tab, workspace: workspace, pendingFirstInput: pendingFirstInput)
-    if let tab, body.isConnecting, store.isHomeTab(tab) { session.advanceHomeTab() }
+    if let tab, body.isConnecting, store.isHomeTab(tab) { advanceHomeTab() }
   }
 
   @MainActor
@@ -118,13 +118,20 @@ extension WindowController {
   }
 
   @MainActor
+  func selectDraftModel(kind: HarnessAgentKind, model: String?, for tab: WorkspaceTab?) {
+    guard let body = tab?.harnessBody, body.draftConfig != nil else { return }
+    body.updateFreshDraft({ $0.select(kind: kind, model: model) }, clearFailure: true)
+    try? harnessConfigStore.recordManualSelection(kind: kind, model: body.draftConfig?.model)
+  }
+
+  @MainActor
   func startHarnessResumeIfNeeded(
     saved: HarnessSavedConversation,
     body: HarnessTabBody,
     tab: WorkspaceTab?,
     workspace: Workspace?
   ) {
-    if session.isUsedByJobRun(body.conversationId) {
+    if isUsedByJobRun(body.conversationId) {
       body.awaitJob(saved)
       return
     }
@@ -140,13 +147,11 @@ extension WindowController {
     else { return }
     let workspace = workspaces[index]
     switch body.binding {
-    case .fresh(_, _, .some):
-      harnessHost(of: tab)?.streamModel?.retryFreshInput()
     case .saved(let saved, _):
       startHarnessResumeIfNeeded(saved: saved, body: body, tab: tab, workspace: workspace)
     case .failed:
       loadAndBindConversation(body: body, tab: tab, workspace: workspace)
-    case .fresh(_, _, .none), .dormant, .awaitingJob, .live, .unavailable:
+    case .fresh, .dormant, .awaitingJob, .live, .unavailable:
       break
     }
   }

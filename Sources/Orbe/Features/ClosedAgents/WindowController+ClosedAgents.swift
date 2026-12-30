@@ -69,7 +69,7 @@ extension WindowController {
         return
       }
       guard !isTerminatingHarness,
-        let restored = restoreDormantHarnessTab(
+        let restored = session.restoreDormantHarnessTab(
           cwd: item.cwd,
           conversationId: conversationId,
           explicitTitle: nil,

@@ -39,7 +39,7 @@ extension SessionController {
   }
 
   private func connect(_ tab: WorkspaceTab?, _ workspace: Workspace?) {
-    if let tab { connectConversation?(tab, workspace) }
+    if let tab { connectConversation(of: tab, in: workspace) }
   }
 
   private func origin(of conversation: UUID) -> HarnessConversationOrigin {

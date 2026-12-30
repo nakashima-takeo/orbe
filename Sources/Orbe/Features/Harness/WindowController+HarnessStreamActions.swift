@@ -5,7 +5,7 @@ extension WindowController {
     var actions = HarnessStreamActions(
       onRetryConnect: { [weak self, weak tab] in
         guard let self, let tab else { return }
-        MainActor.assumeIsolated { self.retryHarnessConnect(for: tab) }
+        MainActor.assumeIsolated { self.session.retryHarnessConnect(for: tab) }
       },
       onOpenAdapterSettings: { [weak self, weak tab] kind in
         guard let self, let tab else { return }
@@ -73,14 +73,16 @@ extension WindowController {
   {
     actions.onSubmitFreshFirstInput = { [weak self, weak tab] input in
       guard let self, let tab else { return false }
-      return MainActor.assumeIsolated { self.submitFreshFirstInput(input, for: tab) }
+      return MainActor.assumeIsolated { self.session.submitFreshFirstInput(input, for: tab) }
     }
     actions.onCancelFreshConnect = { [weak self, weak tab] in
       guard let self, let tab else { return }
-      MainActor.assumeIsolated { self.cancelFreshHarnessConnect(for: tab) }
+      MainActor.assumeIsolated { self.session.cancelFreshHarnessConnect(for: tab) }
     }
     actions.onSetDraftModel = { [weak self, weak tab] model, kind in
-      MainActor.assumeIsolated { self?.selectDraftModel(kind: kind, model: model, for: tab) }
+      MainActor.assumeIsolated {
+        self?.session.selectDraftModel(kind: kind, model: model, for: tab)
+      }
     }
     actions.onClearConnectFailure = { [weak tab] in
       MainActor.assumeIsolated { tab?.harnessBody?.clearConnectFailure() }
@@ -88,12 +90,5 @@ extension WindowController {
     actions.onTrustRepository = { [harnessConfigStore] scope in
       try MainActor.assumeIsolated { try harnessConfigStore.setRepositoryTrust(scope: scope) }
     }
-  }
-
-  @MainActor
-  func selectDraftModel(kind: HarnessAgentKind, model: String?, for tab: WorkspaceTab?) {
-    guard let body = tab?.harnessBody, body.draftConfig != nil else { return }
-    body.updateFreshDraft({ $0.select(kind: kind, model: model) }, clearFailure: true)
-    try? harnessConfigStore.recordManualSelection(kind: kind, model: body.draftConfig?.model)
   }
 }

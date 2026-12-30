@@ -69,7 +69,7 @@ extension WindowController {
     body.onChange = { [weak self, weak streamModel] change in
       MainActor.assumeIsolated {
         streamModel?.handleBodyChange(change)
-        if case .bodyChanged = change { self?.rescheduleFallbackRecoveryCheck() }
+        if case .bodyChanged = change { self?.session.rescheduleFallbackRecoveryCheck() }
       }
     }
     body.isBeingEdited = { [weak self, weak streamModel] input in

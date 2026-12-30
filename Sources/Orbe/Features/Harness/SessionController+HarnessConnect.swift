@@ -1,6 +1,6 @@
 import Foundation
 
-extension WindowController {
+extension SessionController {
   enum HarnessConnectMode {
     case fresh(
       draft: HarnessDraftConfig, target: HarnessConnectTarget, environment: HarnessDraftEnvironment)

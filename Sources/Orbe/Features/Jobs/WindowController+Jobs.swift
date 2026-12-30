@@ -169,7 +169,7 @@ extension WindowController {
     } else {
       guard let index = workspaces.firstIndex(where: { $0.id == conversation.workspace }),
         let folder = folder(of: conversation.id),
-        let restored = restoreDormantHarnessTab(
+        let restored = session.restoreDormantHarnessTab(
           cwd: folder, conversationId: conversation.id, intoWorkspaceAt: index)
       else { return nil }
       tab = restored.tab
@@ -189,7 +189,7 @@ extension WindowController {
     guard let tab = store.tab(forHarnessConversationId: conversation), let body = tab.harnessBody,
       !body.isDormant, let index = store.workspaceIndex(of: tab)
     else { return }
-    loadAndBindConversation(body: body, tab: tab, workspace: workspaces[index])
+    session.loadAndBindConversation(body: body, tab: tab, workspace: workspaces[index])
   }
 
   @MainActor

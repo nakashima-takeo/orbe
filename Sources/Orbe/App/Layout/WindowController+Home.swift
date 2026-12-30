@@ -54,18 +54,8 @@ extension WindowController {
 
   @MainActor
   private func refreshHomeDraft() {
-    guard !isTerminatingHarness, let index = store.homeIndex,
-      let tab = store.home?.tab, let body = tab.harnessBody, body.draftConfig != nil,
-      let composer = harnessHost(of: tab)?.streamModel?.composer
+    guard let home = store.home, let composer = harnessHost(of: home.tab)?.streamModel?.composer
     else { return }
-    let inspection = inspectHarnessWorkspace(workspaces[index])
-    let selectsAnew =
-      body.connectFailure == nil && composer.draft.isEmpty && !composer.isComposing
-    let availabilityChanged = inspection.environment != body.draftEnvironment
-    body.updateDraftEnvironment(inspection.environment) { draft, failure in
-      if selectsAnew { draft.adoptSelection(of: inspection.makeInitialDraft()) }
-      return inspection.refreshFreshDraft(
-        &draft, failure: failure, availabilityChanged: availabilityChanged)
-    }
+    session.refreshHomeDraft(isComposerEmpty: composer.draft.isEmpty && !composer.isComposing)
   }
 }

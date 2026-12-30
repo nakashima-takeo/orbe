@@ -3,7 +3,7 @@ import Foundation
 extension SessionController {
   @MainActor
   func loadHomeDraftDataIfAvailable(_ body: HarnessTabBody) {
-    let conversations = harnessRuntime.conversationStore
+    let conversations = harnessConversationStore
     if body.pendingDraftRestoration.contains(.composer) {
       do {
         body.onChange?(.draftLoaded(try conversations.loadComposerDraft(scope: .home)))
@@ -33,7 +33,7 @@ extension SessionController {
     onChange?(.draftsFlushing([home.tab]))
     let next = makeHomeTab(in: workspaces[index], group: home.tab.group)
     guard let nextBody = next.harnessBody else { return }
-    let conversations = harnessRuntime.conversationStore
+    let conversations = harnessConversationStore
     let input = body.pendingFirstInput
     let pending = body.pendingDraftRestoration
     let keepsDraft = input?.origin != .composer
@@ -59,5 +59,20 @@ extension SessionController {
     }
     onChange?(.homeAdvanced(home.tab, sending: input, needsDraftSave: needsDraftSave))
     onChange?(.chromeChanged)
+  }
+
+  @MainActor
+  func refreshHomeDraft(isComposerEmpty: Bool) {
+    guard !isTerminatingHarness, let index = store.homeIndex,
+      let body = store.home?.tab.harnessBody, body.draftConfig != nil
+    else { return }
+    let inspection = inspectHarnessWorkspace(workspaces[index])
+    let selectsAnew = body.connectFailure == nil && isComposerEmpty
+    let availabilityChanged = inspection.environment != body.draftEnvironment
+    body.updateDraftEnvironment(inspection.environment) { draft, failure in
+      if selectsAnew { draft.adoptSelection(of: inspection.makeInitialDraft()) }
+      return inspection.refreshFreshDraft(
+        &draft, failure: failure, availabilityChanged: availabilityChanged)
+    }
   }
 }

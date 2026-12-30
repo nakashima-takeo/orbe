@@ -1,6 +1,23 @@
 import Foundation
 
-extension WindowController {
+extension SessionController {
+  func reflectInHarness(_ change: SettingChange, scope: SettingsScope, target: Workspace) {
+    guard
+      let trigger = HarnessSettingsOrAdapterChangeTrigger.from(
+        settingID: change.id, scope: scope, workspaceId: target.id)
+    else { return }
+    MainActor.assumeIsolated {
+      reconcileHarnessTabsAfterChange(trigger)
+      guard case .adapterCommandChanged(let kind, _, _) = trigger else { return }
+      harnessRuntime.notifyFallbackPolicyChanged(.adapterConfiguration([kind]))
+      if scope == .global || target === current {
+        harnessRuntime.invalidateAdapterConfiguration(for: kind)
+      } else {
+        harnessRuntime.modelProbeStore.invalidateAdapterConfiguration(for: kind)
+      }
+    }
+  }
+
   @MainActor
   @discardableResult
   func reconcileHarnessTabsAfterChange(
@@ -19,7 +36,7 @@ extension WindowController {
     } else {
       refreshDraftSettingsWithoutInspection(trigger)
     }
-    if let activeTab { syncOpenHarnessPalettes(for: activeTab) }
+    onChange?(.harnessReconciled)
     return retriedKinds
   }
 
@@ -63,7 +80,7 @@ extension WindowController {
         didChange = didChange || body.connectFailure != before
       }
     }
-    if didChange, let activeTab { syncOpenHarnessPalettes(for: activeTab) }
+    if didChange { onChange?(.harnessReconciled) }
     rescheduleFallbackRecoveryCheck()
   }
 

@@ -45,7 +45,6 @@ extension SessionController {
   @discardableResult
   func wakeTab(_ tab: WorkspaceTab, in ws: Workspace) -> Bool {
     guard !isTerminatingHarness else { return false }
-    if tab.harnessBody != nil, connectConversation == nil { return false }
     if tab.isTerminal, !tab.activated, !terminals.canStartTerminals {
       tab.terminalBody?.terminal.isAwaitingStart = true
       return true

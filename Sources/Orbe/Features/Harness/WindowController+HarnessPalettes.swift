@@ -39,7 +39,7 @@ extension WindowController {
   ) -> HarnessModelPaletteTarget? {
     let settings: () -> EffectiveSettings = { [weak self, weak tab] in
       guard let self, let tab else { return EffectiveSettings(SettingsLayer()) }
-      return self.harnessTabSettings(for: tab)
+      return self.session.harnessTabSettings(for: tab)
     }
     let openAdapterSettings: (HarnessAgentKind) -> Void = { [weak self, weak tab] kind in
       self?.openHarnessAdapterSettings(focusing: kind, sourceTab: tab)

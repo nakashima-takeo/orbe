@@ -12,10 +12,11 @@ final class SessionController {
     language: Language(rawValue: AppStatePersistence.load()?.preferredLanguage ?? "")
       ?? .systemDefault)
   let saveDelay = MainActor.assumeIsolated { EditorDelay() }
+  let harnessResumeConnector: HarnessResumeConnector?
+  weak var pendingAdapterRetryTab: WorkspaceTab?
   private var savedFile: WorkspacesFile?
   var closedBeforeConnecting: Set<Int> = []
   var onChange: ((SessionChange) -> Void)?
-  var connectConversation: ((WorkspaceTab, Workspace?) -> Void)?
   var closeConversations: (([WorkspaceTab], Workspace, TabCloseOrigin) -> Void)?
   var onFirstListed: (() -> Void)?
   var onWorkspaceRemoved: ((UUID) -> Void)?
@@ -33,8 +34,12 @@ final class SessionController {
     MainActor.assumeIsolated { harnessRuntime.isTerminating }
   }
 
-  init(terminals: any TabTerminals = TabTerminalsFactory.make()) {
+  init(
+    terminals: any TabTerminals = TabTerminalsFactory.make(),
+    harnessResumeConnector: HarnessResumeConnector? = nil
+  ) {
     self.terminals = terminals
+    self.harnessResumeConnector = harnessResumeConnector
     let saved = WorkspacePersistence.loadOutcome()
     tabIds = TabIdSequence(
       file: WorkspacePersistence.fileURL?.deletingLastPathComponent()
@@ -44,6 +49,7 @@ final class SessionController {
     savedFile = saved.file
     if let size = saved.file?.windowSize { store.setWindowSize(size) }
     wireTerminals()
+    wireHarnessRuntime()
   }
 
   func start() {

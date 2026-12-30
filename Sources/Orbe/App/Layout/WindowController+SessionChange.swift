@@ -3,7 +3,6 @@ import AppKit
 extension WindowController {
   func wireSession() {
     session.onChange = { [weak self] in self?.receive($0) }
-    session.connectConversation = { [weak self] in self?.connectConversation(of: $0, in: $1) }
     session.closeConversations = { [weak self] in
       self?.closeHarnessConversations(of: $0, in: $1, origin: $2)
     }
@@ -45,6 +44,8 @@ extension WindowController {
     case .draftsFlushing(let tabs): settleHarnessDrafts(of: tabs)
     case .homeAdvanced(let tab, let input, let needsDraftSave):
       homeDidAdvance(from: tab, sending: input, needsDraftSave: needsDraftSave)
+    case .harnessReconciled:
+      if let activeTab { syncOpenHarnessPalettes(for: activeTab) }
     case .tabsListed: model.worktreePaletteProvider?.tabsListed()
     case .terminalsReopened: terminalsDidReopen()
     }

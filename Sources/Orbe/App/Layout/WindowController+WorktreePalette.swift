@@ -92,7 +92,7 @@ extension WindowController {
         ),
         env: agentLauncher.launchEnvironment)
     case .agent(.harness):
-      launchHarnessTab(
+      session.launchHarnessTab(
         workspaceIndex: index, cwd: dir,
         firstInput: firstInput.map { WorktreePaletteFirstInput.text(for: $0, l10n: localization) })
     case .shell:
