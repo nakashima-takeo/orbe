@@ -42,6 +42,9 @@ extension WindowController {
     case .workspaceListChanged(let resetsToActive): reloadPalette(resetToActive: resetsToActive)
     case .settingApplied(let change, let scope, let target):
       settingDidApply(change, scope: scope, target: target)
+    case .draftsFlushing(let tabs): settleHarnessDrafts(of: tabs)
+    case .homeAdvanced(let tab, let input, let needsDraftSave):
+      homeDidAdvance(from: tab, sending: input, needsDraftSave: needsDraftSave)
     case .tabsListed: model.worktreePaletteProvider?.tabsListed()
     case .terminalsReopened: terminalsDidReopen()
     }

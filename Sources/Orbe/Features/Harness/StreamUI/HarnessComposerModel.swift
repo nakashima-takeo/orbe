@@ -139,14 +139,11 @@ final class HarnessComposerModel {
     flushPendingDraftForPersistence()
   }
 
-  @discardableResult
-  func flushPendingDraftForPersistence() -> String? {
+  func flushPendingDraftForPersistence() {
     let next = Self.storableDraft(draft)
-    if next != lastNotifiedPersistedDraft {
-      lastNotifiedPersistedDraft = next
-      onPersistableDraftChange?(next)
-    }
-    return next
+    guard next != lastNotifiedPersistedDraft else { return }
+    lastNotifiedPersistedDraft = next
+    onPersistableDraftChange?(next)
   }
 
   func loadPersistedDraft(_ text: String) {

@@ -9,7 +9,7 @@ extension WindowController {
         return
       }
       guard !isTerminatingHarness else { return }
-      loadHomeDraftDataIfAvailable(body)
+      session.loadHomeDraftDataIfAvailable(body)
       bindEmptyConversation(body: body, tab: nil, workspace: workspace)
     }
   }

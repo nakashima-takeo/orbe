@@ -25,6 +25,13 @@ extension WindowController {
     return true
   }
 
+  func settleHarnessDrafts(of tabs: [WorkspaceTab]) {
+    settleHarnessStashEditing(in: tabs)
+    MainActor.assumeIsolated {
+      for tab in tabs { harnessHost(of: tab)?.streamModel?.flushComposerDraftForPersistence() }
+    }
+  }
+
   func settleHarnessStashEditing() {
     MainActor.assumeIsolated { model.harnessStashPopover?.commitEditing() }
   }

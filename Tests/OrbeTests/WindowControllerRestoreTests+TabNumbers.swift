@@ -43,7 +43,7 @@ extension WindowControllerRestoreTests {
       let wc = WindowController(terminals: TabTerminalsFake())
       defer { wc.finalizeHarnessForTermination() }
       sent = try homeTabId(wc)
-      wc.advanceHomeTab()
+      wc.session.advanceHomeTab()
       XCTAssertNotEqual(try homeTabId(wc), sent, "交代した固定のタブには、別の番号を付ける")
       wc.session.flushSave()
     }
