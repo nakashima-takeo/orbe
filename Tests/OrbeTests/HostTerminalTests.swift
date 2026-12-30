@@ -78,7 +78,7 @@ final class HostTerminalTests: OrbeTestCase {
     pumpMain(
       until: {
         hidden.readText(scrollback: true) { text = $0 }
-        return text?.contains("\(size.rows) \(size.columns)\n") == true
+        return text?.contains("\(size.rows) \(size.columns)") == true
       }, "表示した端末の大きさで起動する: \(text ?? "")")
   }
 

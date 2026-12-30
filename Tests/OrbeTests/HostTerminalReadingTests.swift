@@ -115,9 +115,11 @@ final class HostTerminalReadingTests: OrbeTestCase {
     pumpMain(until: { host.terminals.count == 1 }, "前提: 端末を開く")
     let surface = try terminal.openScreen()
     let pointer = try XCTUnwrap(surface.ptr)
+    let peer = host.terminals[0]
+    peer.send(.attached, .state(.blank))
+    pumpMain(until: { peer.requests.contains(where: \.isScreenRequest) }, "前提: 画面を求める")
     let lines = "oldest\r\n" + String(repeating: "line\r\n", count: 500) + "latest"
-    host.terminals[0].send(
-      .attached, .state(.blank), .output(Array(lines.utf8)), .screenEnd)
+    peer.send(.state(.blank), .output(Array(lines.utf8)), .screenEnd)
     pumpMain(until: { surface.readText(scrollback: true)?.contains("latest") == true }, "画面が戻る")
 
     surface.performBinding("scroll_to_top")
