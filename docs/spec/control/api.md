@@ -68,7 +68,7 @@ workspace の ID を読む動詞は、どれも同じ規則で `workspaceId` を
 
 `failed: true` は、ターンが失敗して（API エラー・利用上限）`done` になった `agent_state` にだけ付き、`message` は失敗の文言になる。失敗はこの欄で見分ける——文言は表示言語で変わるため。付くのは、[端末への状態の通知](../agent/notify.md#codexagy-の状態)が届く codex・agy のタブだけ。claude の hook の報告は API エラーと完了を区別せず、ハーネスタブのイベントもこの欄を持たない。
 
-codex・agy の `sessionId` は、`done` か `waiting` のイベントから取る。`working`・`idle` のイベントのものは、まだ無いか、前の会話のものでありうる——状態の通知が、会話 ID を運ぶ hook の報告より先に届くため。
+codex・agy の `sessionId` は、`done` か `waiting` のイベントから取る。`working`・`idle` のイベントのものは、まだ無いか、前の会話のものでありうる——状態の通知が、会話 ID を運ぶ hook の報告より先に届くため。hook の報告が届かない codex（hook が未承認か、デーモン経由）では、どのイベントからも取れない——無いか、同じタブで前に動いていた codex の会話のものになる。
 
 **成功応答の最上位には常に `seq`** が載る——その操作の時点での履歴位置で、これより大きい seq のイベントはその操作より後に起きたもの。`send_text` や `spawn_agent` の応答の `seq` をそのまま次の待機の `after` に渡せる。イベントで完結する応答（`wait_for_event` の一致・`prompt_agent` の結果・spawn / resume の ready）の `seq` は**そのイベントの seq**であって応答時点の最新ではない——履歴から返した場合に、そのイベントと応答の間のイベントを次の `after` で取りこぼさないため。エラー応答には載らない。
 
@@ -106,7 +106,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
   - 「準備できた」は、起動より後にそのタブへ届く最初の `agent_state=idle`。待つのは、起動時の idle を hook で報告する agent（claude）だけで、どの agent を待つかは Orbe が持つ（[agent/plugin-package](../agent/plugin-package.md)）——呼ぶ側に agent 差を意識させない。待つ agent では idle を待って `ready:true` と `agentSessionId`（その報告が運んだ id）を返し、`seq` はその idle イベントの seq。codex / agy は待たず `ready:false` で即返す（`agentSessionId` 無し）。[端末への状態の通知](../agent/notify.md#codexagy-の状態)が届くタブでは起動直後に `idle` になるが、届かないタブでは起動時の報告が無く、待つと必ず時間切れになるため。`ready:false` は「続けて `prompt_agent` を送れる保証が無い」の意味。
   - `spawn_agent` の `prompt` は会話の最初の入力で、起動の引数のその CLI の席に置く（claude・codex・agy のどれでも使える。[agent/launch](../agent/launch.md#会話の最初の入力を添えた起動)）。空文字は渡さないのと同じ。応答を返す時点は渡さないときと同じ（claude は最初の idle、codex・agy は即時）だが、`prompt` を渡した起動の `ready` は agent によらず `false`——agent はすぐその入力に取り掛かるので、続けて `prompt_agent` を送れる保証が無い。
   - `prompt` で渡した最初の入力の結果は、応答の `seq` を起点に `wait_for_event` で待つ（[手順](#エージェントのターンの終わりを待つ手順)）。
-  - `prompt` が要るのは codex への最初の入力。起こした直後の codex のタブへ文字と Enter を送ると、起動時の画面（更新の案内など）の既定の選択肢を Enter が確定することがある。`resume_agent` で起こした codex のタブも同じで、`resume_agent` には最初の入力を渡す口が無い。agy では、[フォルダの信頼](../agent/launch.md#agy-のフォルダの信頼)の確認が先に出ることがある。`prompt` で渡した入力は、信頼した後に送られる。claude は起動時に idle を報告してから入力を受けるので、`prompt` を渡さずに起こして `prompt_agent` で問う形も使える（結果を 1 回で受け取れる）。
+  - `prompt` が要るのは codex への最初の入力。起こした直後の codex のタブへ文字と Enter を送ると、起動時の画面（更新の案内など）の既定の選択肢を Enter が確定することがある。`resume_agent` で起こした codex のタブも同じで、`resume_agent` には最初の入力を渡す口が無い。agy では、[フォルダの信頼](../agent/launch.md#agy-のフォルダの信頼)の確認が先に出ることがある。`prompt` で渡した入力は、信頼した後に送られる（agy 1.5.32 以上）。claude は起動時に idle を報告してから入力を受けるので、`prompt` を渡さずに起こして `prompt_agent` で問う形も使える（結果を 1 回で受け取れる）。
   - 時間切れ（`timeoutMs` 既定 30 秒・上限 24 時間・不正は起動前に `-32602`）は `{…, ready:false, timedOut:true, seq}`——spawn は成功しているので宛先を捨てない。`timedOut` の有無で、待たない agent と区別する。待機中にそのタブが消えたら `-32000 "agent exited"`。
 - `activate_workspace {workspaceId}` → `{activeWorkspaceId, tabIds}` … 背景/休眠 workspace を前面化し、選択中タブを即時 mount（ハーネスタブは会話 DB へ再結合）したうえで隠れ端末タブを順次 mount する（隠れハーネスタブは選択まで休眠を維持）。0 タブ WS は GUI どおり空状態を出す（シェルは自動起動しない・tabIds 空）。未知 id は `-32004`、workspaceId 欠落は `-32602`。既にアクティブな WS への activate は no-op で成功（冪等）。手元 Mac のアクティブ workspace も実際に切り替わる。
 - `config_list {workspaceId?}` → `{settings:[{key, value, scope, type, domain}]}` … 全設定の実効値と由来（`workspace` / `global` / `default`）、型、値域を返す。対象 workspace の上書き、グローバル設定、既定値の順に解決する。`workspaceId` 省略時はアクティブな workspace が対象で、未知の ID は `-32004`。読み取り専用、socket 専用。
