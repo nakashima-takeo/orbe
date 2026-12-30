@@ -131,6 +131,8 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     tab.terminalBody!.applyProgramStatus(
       ProgramStatus(state: .error, app: "codex", message: "usage limit"))
     XCTAssertNil(wc.attentionStore.transient, "状態が変わらない通知では立てない")
+    wc.deliverReport(tab: tab, report: AgentHookReport(agent: "codex", state: "done"))
+    XCTAssertNil(wc.attentionStore.transient, "通知だけで状態が決まる CLI の hook の報告では立てない")
     XCTAssertEqual(
       sound.played.map(\.event), [.waiting, .done, .waiting, .done], "音もピルと同じ変化でだけ鳴る")
   }

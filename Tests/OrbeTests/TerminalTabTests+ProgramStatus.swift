@@ -235,12 +235,17 @@ extension TerminalTabTests {
           Step(input: working, state: "working"),
         ])
       play(
-        "\(agent) がシェルに戻ると状態は消え、fg で戻すと送り直された状態から続く",
+        "\(agent) の状態は、外部エディタを開いて閉じても続き、シェルに戻ると消え、fg で戻すと送り直された状態から続く",
         [
           Step(input: idle, state: "idle"),
-          Step(input: working, state: "working"),
-          Step(input: .commandEnd, state: nil),
-          Step(input: working, state: "working"),
+          Step(input: working, at: 1, state: "working", since: 1),
+          Step(input: Self.terminal(.clear, app: nil), at: 2, state: "working", since: 1),
+          Step(input: approvalOpens, at: 3, state: "waiting", since: 3, shows: Self.approval),
+          Step(
+            input: Self.terminal(.clear, app: nil), at: 4, state: "waiting", since: 3,
+            shows: Self.approval),
+          Step(input: .commandEnd, at: 5, state: nil),
+          Step(input: working, at: 6, state: "working", since: 6),
         ])
       play(
         "\(agent) の通知が届かない間は、hook の報告が状態を決める",
@@ -285,6 +290,12 @@ extension TerminalTabTests {
         Step(input: questionOpens(nextQuestion), state: "waiting", shows: nextQuestion),
       ])
     play(
+      "最初に届いた通知が質問の待ちでも、先に届いていた hook の質問文を示す",
+      [
+        Step(input: hook("waiting", Self.question), state: "waiting", shows: Self.question),
+        Step(input: questionOpens("赤と青"), state: "waiting", shows: Self.question),
+      ])
+    play(
       "完了は hook の応答文を示し、応答文の無いターンでは通知の文言も前の応答文も示さない",
       [
         Step(input: Self.terminal(.idle, app: "codex"), state: "idle"),
@@ -308,6 +319,53 @@ extension TerminalTabTests {
         Step(
           input: Self.terminal(.error, app: "codex", message: "usage limit"), state: "done",
           shows: "\(failure): usage limit"),
+      ])
+  }
+
+  func testACompletionSentAgainAfterItWasSeenIsNotANewOne() {
+    let idle = Self.terminal(.idle, app: "antigravity")
+    let completions: [(ProgramStatus.State, shows: String?)] = [
+      (.done, nil), (.error, "ターンが失敗しました"),
+    ]
+    for (state, shows) in completions {
+      let completion = Self.terminal(state, app: "antigravity")
+      play(
+        "見た \(state) は、送り直されても未読に戻らず、CLI が別の状態を通知した後なら新しい完了になる",
+        [
+          Step(input: idle, state: "idle"),
+          Step(input: completion, at: 1, state: "done", since: 1, shows: shows),
+          Step(input: .seesDone, state: "idle", since: 1, shows: shows),
+          Step(
+            input: Self.terminal(.clear, app: nil), at: 2, state: "idle", since: 1, shows: shows),
+          Step(input: completion, at: 3, state: "idle", since: 1, shows: shows),
+          Step(input: idle, at: 4, state: "idle", since: 1),
+          Step(input: completion, at: 5, state: "done", since: 5, shows: shows),
+        ])
+    }
+  }
+
+  func testAReplySentBeforeTheCompletionButReceivedAfterItIsShown() {
+    func reply(_ text: String) -> Input {
+      Self.hook("done", agent: "codex", message: AgentMessage(text: text))
+    }
+    play(
+      "hook の報告が遅れて読まれ、完了の通知の後に並んでも応答文を示し、完了の後に送られた応答文には替えない",
+      [
+        Step(input: Self.terminal(.idle, app: "codex"), state: "idle"),
+        Step(input: Self.terminal(.working, app: "codex"), state: "working"),
+        Step(input: Self.terminal(.done, app: "codex"), at: 2, state: "done", since: 2),
+        Step(input: reply("応答"), at: 1, state: "done", since: 2, shows: "応答"),
+        Step(input: reply("横の質問の応答"), at: 3, state: "done", since: 2, shows: "応答"),
+      ])
+    play(
+      "失敗したターンでは、遅れて読まれた応答文が失敗の文言を置き換えない",
+      [
+        Step(input: Self.terminal(.idle, app: "codex"), state: "idle"),
+        Step(input: Self.terminal(.working, app: "codex"), state: "working"),
+        Step(
+          input: Self.terminal(.error, app: "codex"), at: 2, state: "done", since: 2,
+          shows: "ターンが失敗しました"),
+        Step(input: reply("応答"), at: 1, state: "done", since: 2, shows: "ターンが失敗しました"),
       ])
   }
 }

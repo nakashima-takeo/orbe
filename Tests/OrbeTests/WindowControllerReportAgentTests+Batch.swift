@@ -74,6 +74,9 @@ extension WindowControllerReportAgentTests {
       Case(
         later: [status(.blocked, at: 40), status(.clear, at: 50)], state: "idle", since: 50,
         notified: 0),
+      Case(
+        later: [status(.blocked, at: 40), .commandEnd(receivedAt: start + 50)], state: "idle",
+        since: 50, notified: 0),
     ]
     let (wc, tab) = try makeControllerAndTab()
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)

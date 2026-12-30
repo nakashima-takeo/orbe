@@ -59,13 +59,14 @@ final class TerminalTabIdentityTests: OrbeTestCase {
     func terminal(_ state: ProgramStatus.State, app: String = "antigravity") {
       tab.terminalBody!.applyProgramStatus(ProgramStatus(state: state, app: app))
     }
-    func hook(_ state: String, _ sessionId: String) {
+    func hook(_ state: String, _ sessionId: String, at date: Date = Date()) {
       tab.terminalBody!.applyReport(
-        AgentHookReport(agent: "agy", state: state, sessionId: sessionId))
+        AgentHookReport(agent: "agy", state: state, sessionId: sessionId), now: date)
     }
     let main = Self.agent("agy", "main")
     let next = Self.agent("agy", "next")
     let resumed = Self.agent("agy", "resumed")
+    let delayed = Self.agent("agy", "delayed")
 
     terminal(.idle)
     hook("working", "left-behind")
@@ -73,10 +74,13 @@ final class TerminalTabIdentityTests: OrbeTestCase {
 
     terminal(.working)
     hook("working", "main")
+    terminal(.blocked)
+    terminal(.clear)
+    terminal(.working)
     hook("working", "side-question")
     hook("done", "side-question")
     terminal(.idle)
-    XCTAssertEqual(log(), [.opened(main)], "横の質問は、本体の会話 ID を置き換えない")
+    XCTAssertEqual(log(), [.opened(main)], "横の質問は、待ちや外部エディタを挟んだ後でも、本体の会話 ID を置き換えない")
 
     terminal(.working)
     hook("working", "next")
@@ -96,8 +100,15 @@ final class TerminalTabIdentityTests: OrbeTestCase {
       log(), switched + [.closed(next, origin: .agent, reason: nil), .opened(resumed)],
       "完了した会話に合わせる")
 
+    terminal(.working)
+    terminal(.done)
+    hook("done", "delayed", at: Date(timeIntervalSince1970: 0))
+    XCTAssertEqual(
+      log().suffix(2), [.closed(resumed, origin: .agent, reason: nil), .opened(delayed)],
+      "完了の報告が遅れて読まれ、完了の通知の後に並んでも、完了した会話に合わせる")
+
     terminal(.idle, app: "codex")
-    XCTAssertEqual(log().last, .closed(resumed, origin: .agent, reason: nil))
+    XCTAssertEqual(log().last, .closed(delayed, origin: .agent, reason: nil))
     XCTAssertEqual(
       tab.terminalBody!.agentSlot.session, AgentSession(command: "codex", sessionId: nil),
       "別の CLI の通知は、前の CLI の会話 ID を引き継がない")
