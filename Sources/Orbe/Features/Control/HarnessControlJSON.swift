@@ -119,7 +119,8 @@ enum HarnessControlJSON {
   private static func skill(_ skill: HarnessExtensionSkill, _ element: Element) -> [String: Any] {
     var json: [String: Any] = [
       "name": skill.name.rawValue, "source": skill.source.rawValue,
-      "directoryPath": skill.directoryPath, "validity": skill.validity.rawValue,
+      "directoryPath": skill.directoryPath, "relativePath": skill.relativePath,
+      "validity": skill.validity.rawValue,
       "active": element.isActive && skill.validity == .valid,
       "overrideStatus": element.overrideStatus.wireName,
       "diagnostics": skill.diagnostics.map(diagnostic),

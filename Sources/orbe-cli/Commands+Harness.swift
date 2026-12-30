@@ -36,6 +36,9 @@ let harnessUsage = """
   <cli>:<model> have no usage note. note writes or clears the usage note of one
   candidate. The note is a single line of at most 200 Unicode scalars. Agents
   with the Agent tool read it when they choose a model for a child agent.
+  plugin list ends each row with element counts, diag:N (errors and warnings)
+  and notes:N (items that Orbe does not load, with no action needed). An MCP
+  server in the state skipped is defined correctly but not launched by Orbe.
   plugin list also shows settings stored for plugins that the catalog does not
   contain: orphaned (not found in the user layer or in the repository of the
   selected directory) or unknown (loading was incomplete). Settings apply by

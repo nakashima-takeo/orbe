@@ -30,12 +30,12 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       run(["plugin", "disable", "kit", "--workspace", "current"]),
       "ok: kit disabled [workspace:\(workspace)]")
     XCTAssertEqual(
-      run(["plugin", "list"]), "kit\torphaned\t-\tdisabled(ws)\t-\t-\t-\t-\t-\t-",
+      run(["plugin", "list"]), "kit\torphaned\t-\tdisabled(ws)\t-\t-\t-\t-\t-\t-\t-",
       "カタログに無いプラグインの設定を確認できる")
     XCTAssertEqual(
       run(["plugin", "enable", "kit", "--workspace", "current"]),
       "ok: kit enabled [workspace:\(workspace)]")
-    XCTAssertEqual(run(["plugin", "list"]), "kit\torphaned\t-\tenabled(ws)\t-\t-\t-\t-\t-\t-")
+    XCTAssertEqual(run(["plugin", "list"]), "kit\torphaned\t-\tenabled(ws)\t-\t-\t-\t-\t-\t-\t-")
     XCTAssertEqual(
       run(["plugin", "unset", "kit", "--workspace", workspace]),
       "unset: kit [workspace:\(workspace)] (effective: enabled)")
@@ -119,7 +119,7 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       "ok: kit disabled [workspace:\(background)]")
     XCTAssertEqual(
       run(control, ["plugin", "list", "--workspace", background]),
-      "kit\torphaned\t-\tdisabled(ws)\t-\t-\t-\t-\t-\t-", "指定した背景 WS の上書きを読む")
+      "kit\torphaned\t-\tdisabled(ws)\t-\t-\t-\t-\t-\t-\t-", "指定した背景 WS の上書きを読む")
     XCTAssertEqual(run(control, ["plugin", "list"]), "", "背景 WS の上書きはアクティブ WS に混ざらない")
     XCTAssertEqual(
       run(control, ["plugin", "unset", "kit", "--workspace", background]),
@@ -206,7 +206,7 @@ final class HarnessCLIProcessTests: OrbeTestCase {
     XCTAssertEqual(outcome.status, 0, outcome.stderr)
     XCTAssertEqual(
       outcome.stdout.trimmingCharacters(in: .newlines),
-      "kit\tunknown\t-\tdisabled\t-\t-\t-\t-\t-\t-")
+      "kit\tunknown\t-\tdisabled\t-\t-\t-\t-\t-\t-\t-")
     XCTAssertTrue(
       outcome.stderr.hasPrefix("warning: catalog is incomplete (repositoryInspection"),
       outcome.stderr)
