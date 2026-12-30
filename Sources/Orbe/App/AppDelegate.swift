@@ -61,11 +61,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     MainActor.assumeIsolated { startJobRunner() }
     windowController.onLanguageChanged = { [weak self] in self?.installMainMenu() }
     installMainMenu()
+    switch launchMode {
+    case .interactive: windowController.window.bringToFront()
+    case .screenClosed: NSApp.hide(nil)
+    case .backgroundOnly: break
+    }
     if launchMode.presentsUI {
-      windowController.window.bringToFront()
       menuBarController = MenuBarController(
         store: windowController.attentionStore, windowController: windowController,
-        localization: windowController.localization)
+        localization: windowController.localization,
+        quitAll: { [weak self] in self?.terminateApp() })
       syncGlobalCmdTapMonitor()
       NSWorkspace.shared.notificationCenter.addObserver(
         self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
@@ -119,6 +124,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  func applicationShouldHandleReopen(
+    _ sender: NSApplication, hasVisibleWindows: Bool
+  ) -> Bool {
+    guard launchMode.presentsUI else { return false }
+    windowController?.window.bringToFront()
+    return true
+  }
+
+  func applicationDidUnhide(_ notification: Notification) {
+    guard launchMode.presentsUI, let windowController else { return }
+    if !windowController.window.isVisible { windowController.window.bringToFront() }
+    windowController.showPendingReopenedNotice()
+  }
+
   func applicationDidResignActive(_ notification: Notification) {
     windowController?.keepAppModalAbovePinnedWindow()
   }
@@ -146,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     windowController?.showUpdateCheck()
   }
 
-  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
   func quitForUpdate(onDecision: @escaping (Bool) -> Void) {
     guard terminationState == .idle, !isUpdateQuitScheduled else { return onDecision(false) }
@@ -244,13 +263,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     guard launchMode.presentsUI else { return true }
     let language = target?.localization.language ?? .systemDefault
     if let unsaved = target?.unsavedDocuments(), !unsaved.isEmpty {
+      target?.window.bringToFront()
       guard confirmUnsaved(unsaved, language) else { return false }
     }
     let busyKinds = HarnessCloseGate.busyKinds(
       hasTerminal: reason == .quit && target?.terminals.needsConfirmQuit == true,
       harnessCount: target?.activeOrWaitingHarnessConversationCount() ?? 0,
       jobCount: MainActor.assumeIsolated { jobRunner?.runsToConfirm(in: nil) } ?? 0)
-    return busyKinds.isEmpty || confirmBusy(busyKinds, language)
+    guard !busyKinds.isEmpty else { return true }
+    target?.window.bringToFront()
+    return confirmBusy(busyKinds, language)
   }
 
   func applicationWillTerminate(_ notification: Notification) {

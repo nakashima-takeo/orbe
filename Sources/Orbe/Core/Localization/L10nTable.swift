@@ -27,10 +27,10 @@ enum L10n {
 
   private static let baseTable: [L10nKey: (ja: String, en: String)] = [
     .menuServices: ("サービス", "Services"),
-    .menuHide: ("%@を隠す", "Hide %@"),
+    .menuCloseWindow: ("画面を閉じる", "Close Window"),
     .menuHideOthers: ("ほかを隠す", "Hide Others"),
     .menuShowAll: ("すべてを表示", "Show All"),
-    .menuQuit: ("%@を終了", "Quit %@"),
+    .menuQuitAll: ("すべて終了", "Quit All"),
     .menuEdit: ("編集", "Edit"),
     .menuUndo: ("取り消す", "Undo"),
     .menuRedo: ("やり直す", "Redo"),
@@ -275,7 +275,7 @@ enum L10n {
     .settingsUpdateBreadcrumb: ("‹ アップデート", "‹ Updates"),
     .settingsUpdateHint: ("↵ 実行/切替   ←/esc 戻る", "↵ Apply/Toggle   ←/esc Back"),
     .updateToastTitle: ("アップデートの準備ができました", "Update ready to install"),
-    .updateToastAutoApply: ("次回終了時に自動で適用されます", "Applies automatically on next quit"),
+    .updateToastAutoApply: ("「すべて終了」で適用されます", "Applies via “Quit All”"),
     .updateToastManualApply: ("「今すぐ再起動」で適用されます", "Applies via “Restart Now”"),
     .updateRestartNow: ("今すぐ再起動", "Restart Now"),
     .updateShowChanges: ("変更内容", "What’s New"),
@@ -285,7 +285,7 @@ enum L10n {
     ),
     .updateRestartAndUpdate: ("再起動して更新", "Restart & Update"),
     .updateCloseButton: ("閉じる", "Close"),
-    .updateSheetFootnote: ("閉じても終了時に自動で適用されます", "Closing still applies the update on quit"),
+    .updateSheetFootnote: ("閉じても「すべて終了」で適用されます", "Closing still applies it on “Quit All”"),
     .updateStateNotChecked: ("まだ確認していません", "Not checked yet"),
     .updateStateCheckDisabled: (
       "このビルドでは更新を確認しません", "This build doesn’t check for updates"
@@ -300,7 +300,7 @@ enum L10n {
     ),
     .updateRetry: ("再試行", "Retry"),
     .updateStateWaiting: ("%@ 適用待ち", "%@ ready to install"),
-    .updateWaitingApplyOnQuit: ("終了時に自動で更新されます", "Updates automatically on quit"),
+    .updateWaitingApplyOnQuit: ("「すべて終了」で適用されます", "Applies via “Quit All”"),
     .updateWaitingApplyManual: ("「今すぐ再起動」で適用されます", "Applies via “Restart Now”"),
     .updateCurrentVersion: ("現在のバージョン", "Current version"),
     .updateLastChecked: ("最終確認: %@", "Last checked: %@"),
@@ -309,7 +309,7 @@ enum L10n {
     .updateAutoCheckSub: ("1日1回、バックグラウンドで", "Once a day, in the background"),
     .updateAutoDownloadLabel: ("自動でダウンロード", "Download automatically"),
     .updateAutoDownloadSub: ("署名の検証まで済ませておく", "Verifies the signature ahead of time"),
-    .updateAutoInstallLabel: ("終了時に自動で適用", "Install automatically on quit"),
+    .updateAutoInstallLabel: ("「すべて終了」で適用", "Install on “Quit All”"),
     .updateAutoInstallSub: ("オフにすると再起動ボタンからのみ", "When off, install only via the restart button"),
     .updateCheckNow: ("今すぐ確認", "Check Now"),
   ]

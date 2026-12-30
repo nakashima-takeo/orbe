@@ -130,6 +130,7 @@ extension WindowController {
       NSRect(x: window.frame.origin.x, y: window.frame.origin.y, width: width, height: height),
       display: false)
     isApplyingRestoredSize = false
+    window.contentView?.layoutSubtreeIfNeeded()
   }
 
   func rememberWorktreeBase(_ base: String, in workspace: Workspace) {
