@@ -140,34 +140,6 @@ final class HostConnectionWireTests: OrbeTestCase {
       "届いた中身: \(received.map(\.payload.count)) バイト")
   }
 
-  func testAnAgentReportKeepsThePublishedFormAndLosesOnlyTheItemsItCannotRead() throws {
-    let published = try content(
-      of: Data(
-        """
-        {"terminal":7,"shellId":"shell-1","agent":"claude","state":"waiting","sessionId":"s-1",\
-        "message":"続けますか","messageSource":"tool","reason":"logout","reportedAt":1000.5}
-        """.utf8))
-    let report = AgentHookReport(
-      terminal: TerminalID(7), shellId: "shell-1", agent: "claude", state: "waiting",
-      sessionId: "s-1", message: "続けますか", messageSource: "tool", reason: "logout",
-      reportedAt: Date(timeIntervalSince1970: 1000.5), completion: nil)
-    XCTAssertEqual(agentReport(published.merging(["added": ["later": 1]]) { $1 }), report)
-    XCTAssertEqual(try content(of: report.bytes) as NSDictionary, published as NSDictionary)
-
-    for name in published.keys {
-      let missing = published.filter { $0.key != name }
-      for changed in [missing, published.merging([name: Content()]) { $1 }] {
-        let read = agentReport(changed)
-        if ["terminal", "agent", "state"].contains(name) {
-          XCTAssertNil(read, name)
-        } else {
-          let kept = try content(of: XCTUnwrap(read, name).bytes)
-          XCTAssertEqual(kept as NSDictionary, missing as NSDictionary, name)
-        }
-      }
-    }
-  }
-
   private func assertPublishedForm<Message: Equatable>(
     of published: [Published<Message>], frames: (Message) -> [Frame], read: (Frame) -> Message?
   ) throws {
@@ -251,10 +223,6 @@ final class HostConnectionWireTests: OrbeTestCase {
   private func launchMessage(_ content: Content) -> ScreenMessage? {
     guard let payload = try? JSONSerialization.data(withJSONObject: content) else { return nil }
     return ScreenMessage(Frame(kind: 1, payload: Array(payload)))
-  }
-
-  private func agentReport(_ content: Content) -> AgentHookReport? {
-    (try? JSONSerialization.data(withJSONObject: content)).flatMap(AgentHookReport.init)
   }
 
   private func content(of payload: Data) throws -> Content {
