@@ -24,7 +24,7 @@ extension WindowController {
       let model = HarnessStreamModel(
         body: body, actions: actions, localization: localization,
         usageStore: harnessRuntime.usageStore)
-      // ウインドウの解放中も下書きを渡せるよう、self を通さない。
+      // ウィンドウの解放中も下書きを渡せるよう、self を通さない。
       model.composer.onPersistableDraftChange = { [weak session, weak body] text in
         guard let session, let body else { return }
         session.saveComposerDraft(text, of: body)
