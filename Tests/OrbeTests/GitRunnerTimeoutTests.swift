@@ -177,6 +177,7 @@ final class GitRunnerTimeoutTests: OrbeTestCase {
     XCTAssertTrue(try runSync(["status", "--porcelain"]).isSuccess, "後続の git 操作が通る")
   }
 
+  @MainActor
   func testStoppedWorktreeAddSucceedsWhenTheWorktreeExists() throws {
     try fixture.installHook("post-checkout", body: fixture.waitingBody)
     var repo: GitRepo?
@@ -192,7 +193,7 @@ final class GitRunnerTimeoutTests: OrbeTestCase {
       path: fixture.worktreePath, base: "main",
       newBranch: GitNewBranch(name: "hang", tracksBase: false), mainWorktree: fixture.root
     ) { failure = $0 }
-    XCTAssertTrue(fixture.waitUntilHung(), "前提: post-checkout hook が止まっている")
+    XCTAssertTrue(fixture.pumpUntilHung(), "post-checkout フックの開始待ち")
     fixture.expireIdleLimit(on: clock, until: { failure != nil })
 
     XCTAssertEqual(failure, .some(nil), "実体があるなら成功として返す")

@@ -29,7 +29,8 @@ import Foundation
     self.rows = rows
     let ids = Set(rows.map(\.id))
     checked.formIntersection(ids)
-    branchChoice = branchChoice.filter { ids.contains($0.key) }
+    let deletable = Set(rows.filter(\.canDeleteBranch).map(\.id))
+    branchChoice = branchChoice.filter { deletable.contains($0.key) }
     settled.formIntersection(ids)
     manuallyToggled.formIntersection(ids)
     for row in rows where row.isReady {
@@ -56,7 +57,7 @@ import Foundation
   func branchChoice(of row: CleanRow) -> CleanBranchChoice { branchChoice[row.id] ?? .keep }
 
   func canChooseBranch(_ row: CleanRow) -> Bool {
-    row.group == .caution && row.branch != nil && isChecked(row)
+    row.group == .caution && row.canDeleteBranch && isChecked(row)
   }
 
   func showsBranchDeletion(_ row: CleanRow) -> Bool {

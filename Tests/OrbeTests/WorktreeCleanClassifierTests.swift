@@ -68,12 +68,56 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
     XCTAssertEqual(r.chips, [.inProgress(.rebase), .mergedInto("main")])
   }
 
+  @MainActor
+  func testDeletionUsesTheBranchTipAndDiscardsTheChoiceWhenItBecomesUnknown() throws {
+    let worktree = GitWorktree(
+      path: "/wt/topic", branchState: .inProgress("topic"), head: "detached", isMain: false)
+    let probe = WorktreeCleanProbe(
+      status: clean, containment: .reachable(mergedInto: nil), operation: .inProgress(.bisect),
+      submoduleCommits: 0, unreferencedCommits: 0)
+    var input = WorktreeCleanClassifier.Input(
+      worktrees: [worktree],
+      localBranches: [GitBranch(name: "topic", relativeDate: "", upstream: nil, oid: "tip")],
+      branchPRStates: ["topic": .loaded([])], probes: [worktree.path: probe])
+    let model = WorktreeCleanModel()
+    model.apply(rows: WorktreeCleanClassifier.rows(input))
+    model.toggleAtCursor()
+    model.chooseBranch(.delete)
+    let request = try XCTUnwrap(model.requests().first)
+    XCTAssertTrue(request.deleteBranch)
+    XCTAssertEqual(request.head, "tip")
+
+    input.worktrees[0].isPrunable = true
+    input.probes[worktree.path]?.operation = .unknown
+    input.localBranches = []
+    model.apply(rows: WorktreeCleanClassifier.rows(input))
+    let row = try XCTUnwrap(model.cursorRow)
+    XCTAssertEqual(row.group, .caution)
+    XCTAssertTrue(row.chips.contains(.unverified))
+    XCTAssertTrue(model.isChecked(row))
+    XCTAssertFalse(model.canChooseBranch(row))
+    model.chooseBranch(.delete)
+    let unverified = try XCTUnwrap(model.requests().first)
+    XCTAssertFalse(unverified.deleteBranch)
+    XCTAssertTrue(unverified.head.isEmpty)
+
+    input.worktrees = [
+      GitWorktree(path: worktree.path, branch: "topic", head: "checked-out", isMain: false)
+    ]
+    XCTAssertEqual(WorktreeCleanClassifier.rows(input).first?.head, "checked-out")
+    input.localBranches = [
+      GitBranch(name: "topic", relativeDate: "", upstream: nil, oid: "new-tip")
+    ]
+    XCTAssertEqual(WorktreeCleanClassifier.rows(input).first?.head, "new-tip")
+  }
+
   func testPrunableIsSafeWithoutProbingTheWorkingTree() {
     let r = row(
       WorktreeCleanFacts(
         path: "/wt/render-batching", branch: "perf/render-batching", isPrunable: true,
         upstream: "origin/perf/render-batching", track: .gone,
-        openPR: .none, containment: .patchEquivalent(target: "main"), submoduleCommits: 0,
+        openPR: .none, containment: .patchEquivalent(target: "main"), operation: .none,
+        submoduleCommits: 0,
         unreferencedCommits: 0))
     XCTAssertEqual(r.group, .safe)
     XCTAssertEqual(
@@ -86,7 +130,8 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
       let r = row(
         WorktreeCleanFacts(
           path: "/wt/x", isPrunable: true, openPR: .none,
-          containment: .patchEquivalent(target: "main"), submoduleCommits: submodules,
+          containment: .patchEquivalent(target: "main"), operation: .none,
+          submoduleCommits: submodules,
           unreferencedCommits: unreferenced))
       XCTAssertEqual(r.group, .caution, line: line)
       XCTAssertEqual(r.chips, chips, line: line)

@@ -21,7 +21,8 @@ final class WorktreeCleanModelTests: OrbeTestCase {
           operation: .none, submoduleCommits: 0, unreferencedCommits: 0),
         WorktreeCleanFacts(
           path: "/wt/safe-b", branch: "feat/b", head: "bbb", isPrunable: true, track: .gone,
-          openPR: .none, containment: .patchEquivalent(target: "main"), submoduleCommits: 0,
+          openPR: .none, containment: .patchEquivalent(target: "main"), operation: .none,
+          submoduleCommits: 0,
           unreferencedCommits: 0),
         WorktreeCleanFacts(
           path: "/wt/caution", branch: "feat/c", head: "ccc", track: .gone,

@@ -24,19 +24,33 @@ final class WorktreeProvisionalBranchNameTests: OrbeTestCase {
     assertName(rules(local: ["work", "work-0305-0907"]), "work-0305-0907-2", "`work-…` も取られている")
   }
 
+  func testNormalizedDestinationMustDependOnTheSlug() {
+    for paths in [[], ["/wt/TOPIC"]] as [[String]] {
+      let fixed = rules(worktrees: paths, template: "/wt/{slug}/../TOPIC")
+      XCTAssertNil(WorktreeProvisionalBranchName.make(at: opened, rules: fixed, calendar: tokyo))
+    }
+    assertName(
+      rules(
+        local: ["work/0305-0907"], worktrees: ["/wt/work-0305-0907-2"],
+        template: "/wt/{slug}/../{slug}"),
+      "work/0305-0907-3", "正規化後に残るスラッグで連番を選択")
+  }
+
   private func assertName(
     _ rules: WorktreeNewBranchRules, _ expected: String, _ label: String, line: UInt = #line
   ) {
     let name = WorktreeProvisionalBranchName.make(at: opened, rules: rules, calendar: tokyo)
     XCTAssertEqual(name, expected, label, line: line)
-    XCTAssertTrue(rules.allows(name), label, line: line)
+    XCTAssertTrue(rules.allows(expected), label, line: line)
   }
 
   private func rules(
-    local: [String] = [], remote: [GitRemoteBranchRef] = [], worktrees: [String] = []
+    local: [String] = [], remote: [GitRemoteBranchRef] = [], worktrees: [String] = [],
+    template: String = "/wt/{slug}"
   ) -> WorktreeNewBranchRules {
     WorktreeNewBranchRules(
       localBranches: local, remoteBranches: remote, remoteBranchesLanded: true,
-      worktreePaths: worktrees, template: "/wt/{slug}", repoPath: "/repo")
+      worktrees: worktrees.map { GitWorktree(path: $0, branch: nil, head: "1", isMain: false) },
+      template: template, repoPath: "/repo")
   }
 }

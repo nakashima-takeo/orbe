@@ -1,9 +1,10 @@
 import Foundation
 
-enum GitFailure: Equatable {
+enum GitFailure: Error, Equatable {
   case timedOut
   case hook(String, status: Int32, output: String)
   case hookTimedOut(String)
+  case worktreePathOccupied(path: String, branch: String?)
   case reason(String)
 }
 

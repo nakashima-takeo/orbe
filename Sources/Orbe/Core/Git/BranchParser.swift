@@ -9,6 +9,7 @@ enum BranchParser {
     case upstreamRemoteRef = "upstream:remoteref"
     case upstreamTrack = "upstream:track"
     case pushRemote = "push:remotename"
+    case oid = "objectname"
   }
 
   private enum RemoteField: String, CaseIterable {
@@ -31,7 +32,7 @@ enum BranchParser {
       }
       return GitBranch(
         name: name, relativeDate: record[.relativeDate] ?? "", upstream: upstream,
-        pushRemote: record[.pushRemote])
+        pushRemote: record[.pushRemote], oid: record[.oid])
     }
   }
 

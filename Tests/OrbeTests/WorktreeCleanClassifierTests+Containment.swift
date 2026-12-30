@@ -142,19 +142,30 @@ extension WorktreeCleanClassifierTests {
       containment.chips, [.gone, .unverified], "件数を名乗れないので独自コミットの語は出さない")
   }
 
-  func testUnverifiedDoesNotCountTheWorkingTreeOnPrunableRows() {
-    let verified = row(
-      WorktreeCleanFacts(
-        path: "/wt/x", branch: "feat/x", isPrunable: true, openPR: .open(139),
-        containment: .patchEquivalent(target: "main"), submoduleCommits: 0, unreferencedCommits: 0))
-    XCTAssertEqual(verified.group, .caution, "open PR が安全群入りを塞ぐ")
-    XCTAssertFalse(
-      verified.vocabulary.contains(.unverified), "status nil・操作 unknown でも prunable は数えない")
+  func testPrunableRowsRequireVerifiedOperationsAndContainment() {
+    func classifyRegistration(
+      _ operation: GitWorktreeOperationState,
+      containment: GitBranchContainment? = .reachable(mergedInto: nil)
+    ) -> CleanRow {
+      row(
+        WorktreeCleanFacts(
+          path: "/wt/x", branch: "feat/x", isPrunable: true, openPR: .none,
+          containment: containment, operation: operation, submoduleCommits: 0,
+          unreferencedCommits: 0))
+    }
 
-    let missing = row(
-      WorktreeCleanFacts(
-        path: "/wt/x", branch: "feat/x", isPrunable: true, openPR: .open(139), submoduleCommits: 0,
-        unreferencedCommits: 0))
-    XCTAssertTrue(missing.vocabulary.contains(.unverified), "取り込み判定の欠落は prunable でも立つ")
+    XCTAssertEqual(classifyRegistration(.none).group, .safe)
+    let unknown = classifyRegistration(.unknown)
+    XCTAssertEqual(unknown.group, .caution)
+    XCTAssertTrue(unknown.vocabulary.contains(.unverified))
+    let missing = classifyRegistration(.none, containment: nil)
+    XCTAssertEqual(missing.group, .caution)
+    XCTAssertTrue(missing.vocabulary.contains(.unverified))
+    for operation in [GitWorktreeOperation.rebase, .bisect, .merge, .cherryPick] {
+      let stopped = classifyRegistration(.inProgress(operation))
+      XCTAssertEqual(stopped.group, .caution)
+      XCTAssertTrue(stopped.vocabulary.contains(.inProgress(operation)))
+      XCTAssertFalse(stopped.vocabulary.contains(.unverified))
+    }
   }
 }

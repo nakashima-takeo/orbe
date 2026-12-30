@@ -126,6 +126,41 @@ final class GitWorktreeRootTests: OrbeTestCase {
       "macOS の /tmp と /private/tmp は同じ正準形")
   }
 
+  func testWorktreeIdentityResolvesAliasesAndRejectsInvalidPaths() throws {
+    try mkdir("real")
+    try FileManager.default.createSymbolicLink(
+      at: dir.appendingPathComponent("link"), withDestinationURL: dir.appendingPathComponent("real")
+    )
+    let missing = dir.path + "/link/./sub/../gone//topic"
+    let actual = dir.path + "/real/gone/topic"
+    XCTAssertTrue(GitWorktreeRoot.sameWorktreePath(missing, actual))
+    XCTAssertFalse(GitWorktreeRoot.sameWorktreePath(missing, actual + "-other"))
+    try touch("real/a")
+    let first = dir.path + "/real/a"
+    let second = dir.path + "/real/b"
+    try FileManager.default.linkItem(atPath: first, toPath: second)
+    XCTAssertTrue(GitWorktreeRoot.sameWorktreePath(first, second))
+    for invalid in ["", first + "\0ignored"] {
+      XCTAssertFalse(GitWorktreeRoot.sameWorktreePath(invalid, invalid))
+      XCTAssertFalse(GitWorktreeRoot.sameWorktreePath(invalid, first))
+      XCTAssertFalse(GitWorktreeRoot.sameWorktreePath(first, invalid))
+    }
+  }
+
+  func testMissingWorktreeNamesFollowVolumeCaseSensitivityAndUnicodeNormalization() throws {
+    let volume = try dir.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+    let sensitive = try XCTUnwrap(volume.volumeSupportsCaseSensitiveNames)
+    let path = dir.path + "/missing/Caf\u{00E9}"
+    let decomposed = dir.path + "/missing/Cafe\u{0301}"
+    let lowercase = dir.path + "/missing/caf\u{00E9}"
+    XCTAssertTrue(GitWorktreeRoot.sameWorktreePath(path, decomposed))
+    XCTAssertEqual(GitWorktreeRoot.sameWorktreePath(decomposed, lowercase), !sensitive)
+    if !sensitive {
+      let key = GitWorktreeRoot.worktreePathKey(for: decomposed)
+      XCTAssertTrue(key.utf8.suffix("café".utf8.count).elementsEqual("café".utf8))
+    }
+  }
+
   func testNormalizedPathOfAMissingPathIsLinear() throws {
     try mkdir("real")
     try FileManager.default.createSymbolicLink(

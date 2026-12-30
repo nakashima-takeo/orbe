@@ -43,14 +43,11 @@ final class GitRepoWorktreesFetchTests: OrbeTestCase {
     let upstream = GitUpstream(
       short: "origin/main", ref: "refs/remotes/origin/main", remote: "origin",
       remoteRef: "refs/heads/main", track: nil)
-    var failure: GitRefreshFailure?
-    let advanced = expectation(description: "fastForwardBranch")
-    git.fastForwardBranch(name: "feat", upstream: upstream) {
-      failure = $0
-      advanced.fulfill()
+    let refresh = try gitResult {
+      git.fastForwardBranch(
+        name: "feat", upstream: upstream, worktreePath: repo.root + "-feat", completion: $0)
     }
-    wait(for: [advanced], timeout: 20)
-    XCTAssertNil(failure)
+    XCTAssertEqual(refresh, .advanced)
     XCTAssertEqual(rev("feat", repo), originTip("main", repo), "最新化はローカルのブランチを upstream へ進める")
     XCTAssertEqual(try String(contentsOfFile: fetchHead, encoding: .utf8), before, "最新化の fetch")
 

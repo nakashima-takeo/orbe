@@ -78,11 +78,18 @@ struct WorktreeCleaner {
       occupancy(request.path).map { CleanFailure(step: .inUse($0), log: "") }
     }
     func settle() {
-      if let failure = checkOccupancy() { return verdict(failure) }
-      guard hasLostWorktree(request) == isLost else {
-        return check(request, holding: lease, verdict: verdict)
+      repo.linkedWorktreeOperations(at: [request.path], holding: lease) { states in
+        if let failure = checkOccupancy() { return verdict(failure) }
+        guard hasLostWorktree(request) == isLost else {
+          return check(request, holding: lease, verdict: verdict)
+        }
+        switch states[request.path] ?? .unknown {
+        case .none: verdict(nil)
+        case .inProgress: verdict(CleanFailure(step: .operationInProgress, log: ""))
+        case .unknown:
+          verdict(CleanFailure(step: .worktree, log: localization.string(.worktreeCleanUnverified)))
+        }
       }
-      verdict(nil)
     }
     func checkInnerWorktrees() {
       repo.worktrees(holding: lease) { worktrees in
@@ -118,9 +125,6 @@ struct WorktreeCleaner {
     guard !isLost else { return checkCommits() }
     repo.worktreeIsClean(at: request.path) { isClean in
       guard isClean else { return verdict(CleanFailure(step: .dirty, log: "")) }
-      guard GitWorktreeOperationProbe.detect(worktreeAt: request.path) == .none else {
-        return verdict(CleanFailure(step: .operationInProgress, log: ""))
-      }
       checkCommits()
     }
   }

@@ -128,7 +128,41 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
 
     let rules = try XCTUnwrap(model.newBranchRules)
     XCTAssertFalse(rules.allows("issue-1"), "作成先が実体の消えた登録と同じ場所")
+    let volume = try dir.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+    XCTAssertEqual(rules.allows("Issue-1"), try XCTUnwrap(volume.volumeSupportsCaseSensitiveNames))
     XCTAssertTrue(rules.allows("feat/new"))
+  }
+
+  func testQuickCreateIsOmittedWhenTheTemplateDiscardsTheSlug() throws {
+    let repo = try makeRepository()
+    let model = WorktreePaletteModel()
+    let provider = WorktreePaletteDataProvider(
+      cwd: repo, model: model, localization: LocalizationStore(language: .ja),
+      worktreeTemplate: "{repo_path}/{slug}/..", openLists: .idle())
+    provider.load()
+    XCTAssertTrue(waitUntil(20) { provider.facts.remoteFetchLanded })
+    XCTAssertTrue(model.items.contains(where: \.isMain))
+    XCTAssertNil(model.provisionalName)
+    XCTAssertFalse(model.items.contains(where: \.isCreate))
+  }
+
+  func testRebaseOpensTheExistingWorktreeWithoutOfferingACurrentBase() throws {
+    let repo = try makeRepository()
+    let path = dir.appendingPathComponent("linked").path
+    XCTAssertTrue(run(["worktree", "add", "-q", "-b", "topic", path], cwd: repo).isSuccess)
+    XCTAssertTrue(run(["commit", "-q", "--allow-empty", "-m", "topic"], cwd: path).isSuccess)
+    XCTAssertFalse(run(["rebase", "--exec", "false", "main"], cwd: path).isSuccess)
+    let model = WorktreePaletteModel()
+    let provider = WorktreePaletteDataProvider(
+      cwd: path, model: model, localization: LocalizationStore(language: .ja),
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
+    provider.load()
+    XCTAssertTrue(waitUntil(20) { provider.facts.remoteFetchLanded })
+
+    XCTAssertEqual(
+      model.items.filter { $0.label == "topic" }.map(\.action), [.open(.directory(path: path))])
+    XCTAssertNil(try XCTUnwrap(model.baseFacts).current)
+    XCTAssertFalse(model.baseChoices.contains { $0.role == .current })
   }
 
   func testCurrentWorktreeRegisteredThroughASymlinkIsTheCurrentBase() throws {
@@ -154,6 +188,29 @@ final class WorktreePaletteProviderTests: OrbeTestCase {
 
     XCTAssertTrue(model.items.contains { $0.destination == .directory(path: "\(link)/feat") })
     XCTAssertEqual(model.baseFacts?.current, "feat", "ベースの「現在」はその worktree のブランチ")
+  }
+
+  func testAmbiguousRegistrationHasOneUnverifiedCleanRow() throws {
+    let repo = try makeRepository()
+    let path = dir.appendingPathComponent("linked").path
+    XCTAssertTrue(run(["worktree", "add", "-q", "-b", "topic", path], cwd: repo).isSuccess)
+    let gitDir = try XCTUnwrap(GitWorktreeOperationProbe.gitDir(worktreeAt: path))
+    try FileManager.default.copyItem(atPath: gitDir, toPath: gitDir + "-duplicate")
+    try FileManager.default.removeItem(atPath: path)
+    let model = WorktreePaletteModel()
+    let provider = WorktreePaletteDataProvider(
+      cwd: repo, model: model, localization: LocalizationStore(language: .ja),
+      worktreeTemplate: WorktreePathTemplate.defaultTemplate, openLists: .idle())
+    provider.load()
+    XCTAssertTrue(
+      waitUntil(20) { model.classification?.contains { $0.id == path && $0.isReady } == true })
+    XCTAssertEqual(provider.facts.worktrees.filter { $0.path == path }.count, 2)
+    let rows = try XCTUnwrap(model.classification).filter { $0.id == path }
+    XCTAssertEqual(rows.count, 1)
+    let row = try XCTUnwrap(rows.first)
+    XCTAssertEqual(row.group, .caution)
+    XCTAssertTrue(row.vocabulary.contains(.prunable))
+    XCTAssertTrue(row.vocabulary.contains(.unverified))
   }
 
   private func makeRepository() throws -> String {

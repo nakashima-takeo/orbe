@@ -6,7 +6,7 @@ final class WorktreeQueryClassifierTests: OrbeTestCase {
   private let rules = WorktreeNewBranchRules(
     localBranches: ["main", "fix/login", "ログイン修正"],
     remoteBranches: [GitRemoteBranchRef(remote: "origin", branch: "feat/remote")],
-    remoteBranchesLanded: true, worktreePaths: [], template: "/wt/{slug}", repoPath: "/repo")
+    remoteBranchesLanded: true, worktrees: [], template: "/wt/{slug}", repoPath: "/repo")
 
   func testQueryIsClassifiedByItsTextAndGitsAnswer() {
     assertKind("", .empty)
@@ -29,7 +29,7 @@ final class WorktreeQueryClassifierTests: OrbeTestCase {
       .undecided(.gitAnswer), "前の入力への答えは使わない")
 
     let beforeFetch = WorktreeNewBranchRules(
-      localBranches: ["main"], remoteBranches: [], remoteBranchesLanded: false, worktreePaths: [],
+      localBranches: ["main"], remoteBranches: [], remoteBranchesLanded: false, worktrees: [],
       template: "/wt/{slug}", repoPath: "/repo")
     XCTAssertEqual(
       WorktreeQueryClassifier.classify(
@@ -40,7 +40,8 @@ final class WorktreeQueryClassifierTests: OrbeTestCase {
   func testWorktreeNewBranchRulesRejectsCombiningSlashHierarchyCollisions() {
     let branchRules = WorktreeNewBranchRules(
       localBranches: ["feat", "topic/\u{0301}child"], remoteBranches: [],
-      remoteBranchesLanded: true, worktreePaths: ["/wt/dup-\u{0301}x"],
+      remoteBranchesLanded: true,
+      worktrees: [GitWorktree(path: "/wt/dup-\u{0301}x", branch: nil, head: "1", isMain: false)],
       template: "/wt/{slug}", repoPath: "/repo")
 
     XCTAssertFalse(branchRules.allows("feat/\u{0301}sub"), "既存親ブランチ配下の結合文字付き子ブランチを拒否する")
@@ -53,7 +54,7 @@ final class WorktreeQueryClassifierTests: OrbeTestCase {
   func testWorktreeNewBranchRulesTreatsNFCAndNFDAsCanonicallyEquivalent() {
     let branchRules = WorktreeNewBranchRules(
       localBranches: ["バグ", "ハ\u{3099}ク\u{3099}2/child", "か\u{3099}"], remoteBranches: [],
-      remoteBranchesLanded: true, worktreePaths: [],
+      remoteBranchesLanded: true, worktrees: [],
       template: "/wt/{slug}", repoPath: "/repo")
 
     XCTAssertFalse(branchRules.allows("ハ\u{3099}ク\u{3099}/sub"), "NFC 親に対する NFD 子ブランチを拒否する")
@@ -69,7 +70,7 @@ final class WorktreeQueryClassifierTests: OrbeTestCase {
     ].map { try XCTUnwrap(GitRemoteBranchRef.matching($0, in: remotes)) }
     let branchRules = WorktreeNewBranchRules(
       localBranches: ["main"], remoteBranches: remoteBranches,
-      remoteBranchesLanded: true, worktreePaths: [],
+      remoteBranchesLanded: true, worktrees: [],
       template: "/wt/{slug}", repoPath: "/repo")
 
     XCTAssertFalse(branchRules.allows("\u{0301}feat"), "Extend 結合文字付き `/` のリモートブランチ衝突を検知する")
@@ -85,7 +86,7 @@ final class WorktreeQueryClassifierTests: OrbeTestCase {
         GitRemoteBranchRef(remote: "team/upstream", branch: "feat"),
         GitRemoteBranchRef(remote: "team/upstream", branch: "release/HEAD"),
       ],
-      remoteBranchesLanded: true, worktreePaths: [],
+      remoteBranchesLanded: true, worktrees: [],
       template: "/wt/{slug}", repoPath: "/repo")
 
     XCTAssertFalse(branchRules.allows("feat"))

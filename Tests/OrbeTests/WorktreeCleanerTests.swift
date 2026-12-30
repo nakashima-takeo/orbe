@@ -180,6 +180,38 @@ final class WorktreeCleanerTests: OrbeTestCase {
     XCTAssertFalse(git(["worktree", "list"]).stdoutText.contains(wt.path), "登録が残らない")
   }
 
+  func testPrunableRegistrationRetainsOperationsStartedAfterSelection() throws {
+    let wt = try addWorktree("wt-stopped", branch: "topic")
+    let gitDir = try XCTUnwrap(GitWorktreeOperationProbe.gitDir(worktreeAt: wt.path))
+    try FileManager.default.removeItem(atPath: wt.path)
+    cleaner = makeCleaner(prunablePaths: [wt.path])
+    let request = wt.request(deleteBranch: true)
+    for marker in ["rebase-merge", "BISECT_START", "MERGE_HEAD", "CHERRY_PICK_HEAD"] {
+      try write(marker, wt.head, in: gitDir)
+      XCTAssertEqual(
+        try run([request])[wt.path], .failed(CleanFailure(step: .operationInProgress, log: "")),
+        marker)
+      XCTAssertTrue(git(["show-ref", "--verify", "--quiet", "refs/heads/topic"]).isSuccess)
+      try FileManager.default.removeItem(atPath: gitDir + "/" + marker)
+    }
+    XCTAssertEqual(try run([request])[wt.path], .succeeded(branch: "topic", pruned: true))
+  }
+
+  func testAnotherRepositoryAtTheLostPathPreventsRemoval() throws {
+    let wt = try addWorktree("wt-reused", branch: "topic")
+    let gitDir = try XCTUnwrap(GitWorktreeOperationProbe.gitDir(worktreeAt: wt.path))
+    try FileManager.default.removeItem(atPath: wt.path)
+    cleaner = makeCleaner(prunablePaths: [wt.path])
+    try TempGitRepo.place(at: URL(fileURLWithPath: wt.path))
+    XCTAssertEqual(
+      try run([wt.request(deleteBranch: true)])[wt.path],
+      .failed(
+        CleanFailure(step: .worktree, log: cleaner.localization.string(.worktreeCleanUnverified))))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: gitDir))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: wt.path + "/.git"))
+    XCTAssertTrue(git(["show-ref", "--verify", "--quiet", "refs/heads/topic"]).isSuccess)
+  }
+
   func testWorktreeThatReappearedIsCheckedBeforeDeletion() throws {
     let wt = try addWorktree("wt-back", branch: "feat/back")
     try write("a.txt", "edited", in: wt.path)
@@ -213,10 +245,11 @@ final class WorktreeCleanerTests: OrbeTestCase {
     cleaner = makeCleaner(prunablePaths: [wt.path])
     XCTAssertTrue(git(["worktree", "prune", "--expire", "now"]).isSuccess)
 
-    guard case .failed(let failure) = try run([wt.request(deleteBranch: true)])[wt.path] else {
-      return XCTFail("登録が無いので git が断る")
-    }
-    XCTAssertEqual(failure.step, .worktree)
+    XCTAssertEqual(
+      try run([wt.request(deleteBranch: true)])[wt.path],
+      .failed(
+        CleanFailure(step: .worktree, log: cleaner.localization.string(.worktreeCleanUnverified))))
+    XCTAssertTrue(git(["show-ref", "--verify", "--quiet", "refs/heads/feat/pruned"]).isSuccess)
     XCTAssertEqual(try gitResult { repo.worktrees(completion: $0) }.map(\.isMain), [true])
   }
 
@@ -277,7 +310,9 @@ final class WorktreeCleanerTests: OrbeTestCase {
         FileManager.default.fileExists(atPath: wt.path + "/.git") && progress.isEmpty
       })
   }
+}
 
+extension WorktreeCleanerTests {
   struct Worktree {
     let path: String
     let branch: String

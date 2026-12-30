@@ -122,10 +122,11 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     let fixture = try GitHangFixture()
     let repo = try XCTUnwrap(
       try gitResult { GitRepo.open(cwd: fixture.root, completion: $0) })
-    func create(_ branch: String, base: String = "main") throws -> GitFailure? {
+    func create(_ branch: String, base: String = "main", path: String? = nil) throws -> GitFailure?
+    {
       try gitResult {
         repo.addWorktree(
-          path: fixture.worktreePath, base: base,
+          path: path ?? fixture.worktreePath, base: base,
           newBranch: GitNewBranch(name: branch, tracksBase: false), mainWorktree: fixture.root,
           completion: $0)
       }
@@ -136,12 +137,25 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     XCTAssertEqual(
       failure.text(LocalizationStore(language: .ja)),
       "post-checkout フックが終了コード 4 で失敗しました: why")
-    for (branch, base) in [("b", "main"), ("c", "missing")] {
-      guard case .reason(let reason) = try create(branch, base: base) else {
-        return XCTFail("git の失敗を hook の失敗とした")
-      }
-      XCTAssertTrue(reason.hasPrefix("fatal: "), reason)
+    XCTAssertEqual(
+      try create("b"), .worktreePathOccupied(path: fixture.worktreePath, branch: "a"))
+    guard
+      case .reason(let reason) = try create("c", base: "missing", path: fixture.worktreePath + "-c")
+    else {
+      return XCTFail("作成元が存在しない場合は git の失敗理由が必要です")
     }
+    XCTAssertTrue(reason.hasPrefix("fatal: "), reason)
+
+    let otherRepo = try TempGitRepo()
+    let linked = otherRepo.addWorktree("linked", branch: "topic")
+    XCTAssertEqual(GitWorktreeCondition(ofWorktreeAt: linked), .intact)
+    guard case .reason(let occupied) = try create("d", path: linked) else {
+      return XCTFail("別リポジトリの worktree に対する Git の失敗理由が必要です")
+    }
+    XCTAssertTrue(occupied.hasPrefix("fatal: "), occupied)
+    XCTAssertTrue(occupied.contains("already exists"), occupied)
+    XCTAssertTrue(occupied.contains(linked), occupied)
+    XCTAssertEqual(GitWorktreeCondition(ofWorktreeAt: linked), .intact)
   }
 
   func testDiscardingRemovesWhatGitWrote() throws {
@@ -220,7 +234,6 @@ final class GitMarkedWorktreeTests: OrbeTestCase {
     let excludeAfterPreCancel = (try? String(contentsOfFile: excludePath, encoding: .utf8)) ?? ""
     XCTAssertFalse(excludeAfterPreCancel.contains("/.worktrees/"))
 
-    // check-ignore 実行中にキャンセルされても .git/info/exclude へ追記しない
     let fifo = fixture.dir.appendingPathComponent("include.fifo").path
     XCTAssertEqual(mkfifo(fifo, 0o600), 0)
     XCTAssertTrue(

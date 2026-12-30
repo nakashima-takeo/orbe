@@ -167,6 +167,6 @@ extension CleanRow {
       isReady: isReady ?? self.isReady,
       vocabulary: vocabulary, chips: chips ?? self.chips, lossNotes: lossNotes ?? self.lossNotes,
       overflowNotes: overflowNotes ?? self.overflowNotes,
-      deletesBranchImplicitly: deletesBranchImplicitly)
+      canDeleteBranch: canDeleteBranch, deletesBranchImplicitly: deletesBranchImplicitly)
   }
 }

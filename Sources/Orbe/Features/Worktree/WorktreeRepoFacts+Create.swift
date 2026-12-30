@@ -60,10 +60,14 @@ extension WorktreeRepoFacts {
     }
     remoteFetchLanding.notify(queue: .main) {
       let landed = self.localBranches.first { $0.name == name }
-      if let landed, let sync = WorktreeBranchSync(landed), sync.isFastForwardable {
+      guard let landed, let sync = WorktreeBranchSync(landed), sync.isFastForwardable,
+        let repo = self.repo
+      else { return create() }
+      repo.checkWorktreeDestination(at: self.worktreeDir(forBranch: name)) { result in
+        if case .failure(let failure) = result {
+          return completion(.resolved(.failed(failure.text(self.localization))))
+        }
         completion(.staleBranch(sync, relativeDate: landed.relativeDate))
-      } else {
-        create()
       }
     }
   }
@@ -83,14 +87,25 @@ extension WorktreeRepoFacts {
       createLocalBranchWorktree(name: sync.name) { completion(.success($0)) }
       return
     }
-    repo.fastForwardBranch(name: sync.name, upstream: sync.upstream) { failure in
-      if let failure {
+    func refreshed(_ outcome: GitWorktreeRefresh) {
+      switch outcome {
+      case .blocked(let failure):
+        completion(.success(.failed(failure.text(localization))))
+      case .failed(let failure):
         completion(.failure(failure))
-        return
+      case .advanced:
+        loadGit(repo, classifying: false) {
+          creating()
+          self.createLocalBranchWorktree(name: sync.name) { completion(.success($0)) }
+        }
       }
-      self.loadGit(repo, classifying: false) {
-        creating()
-        self.createLocalBranchWorktree(name: sync.name) { completion(.success($0)) }
+    }
+    repo.checkWorktreeDestination(at: worktreeDir(forBranch: sync.name)) { result in
+      switch result {
+      case .failure(let failure): refreshed(.blocked(failure))
+      case .success(let path):
+        repo.fastForwardBranch(
+          name: sync.name, upstream: sync.upstream, worktreePath: path, completion: refreshed)
       }
     }
   }
@@ -151,13 +166,12 @@ extension WorktreeRepoFacts {
       completion(.failed(failure.text(self.localization)), baseName)
     }
     let add = { (base: ResolvedBase, fetchFailure: GitFailure?) in
+      let missing = fetchFailure != nil && !self.remoteBranches.contains { $0.name == base.name }
       repo.addWorktree(
-        path: path, base: base.revision, newBranch: newBranch, mainWorktree: self.worktreeBase
+        path: path, base: base.revision, newBranch: newBranch, mainWorktree: self.worktreeBase,
+        baseFailure: missing ? fetchFailure : nil
       ) { failure in
-        if let failure {
-          let missing = !self.remoteBranches.contains { $0.name == base.name }
-          return failed(missing ? fetchFailure ?? failure : failure, base.name)
-        }
+        if let failure { return failed(failure, base.name) }
         completion(.ready(path), base.name)
       }
     }
@@ -165,14 +179,17 @@ extension WorktreeRepoFacts {
     remoteFetchLanding.notify(queue: .main) {
       let base = self.resolved(base)
       guard let fetch = base.fetch else { return add(base, nil) }
-      repo.fetchRemoteBranch(remote: fetch.remote, branch: fetch.branch) { fetched in
-        switch fetched {
-        case .tracked: add(base, nil)
-        case .failed(let failure): add(base, failure)
-        case .untracked:
-          let reason = self.localization.format(
-            .worktreePaletteErrFetchExcludesBranch, fetch.remote, fetch.branch)
-          completion(.failed(reason), base.name)
+      repo.checkWorktreeDestination(at: path) { result in
+        if case .failure(let failure) = result { return failed(failure, base.name) }
+        repo.fetchRemoteBranch(remote: fetch.remote, branch: fetch.branch) { fetched in
+          switch fetched {
+          case .tracked: add(base, nil)
+          case .failed(let failure): add(base, failure)
+          case .untracked:
+            let reason = self.localization.format(
+              .worktreePaletteErrFetchExcludesBranch, fetch.remote, fetch.branch)
+            completion(.failed(reason), base.name)
+          }
         }
       }
     }

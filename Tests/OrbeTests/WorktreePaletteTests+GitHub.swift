@@ -4,15 +4,15 @@ import XCTest
 
 extension WorktreePaletteTests {
   private func gitHubModel(
-    planner: ((WorktreePaletteRepository) -> WorktreeBranchPlanner)? = nil,
-    _ edit: (inout [GitHubOpenItem], inout [GitHubOpenItem]) -> Void = { _, _ in }
+    _ edit: (inout [GitHubOpenItem], inout [GitHubOpenItem]) -> Void = { _, _ in },
+    planner: ((WorktreePaletteRepository) -> WorktreeBranchPlanner)? = nil
   ) -> WorktreePaletteModel {
-    makeModel(.repository(gitHubRepository(planner: planner, edit)))
+    makeModel(.repository(gitHubRepository(edit, planner: planner)))
   }
 
   private func gitHubRepository(
-    planner: ((WorktreePaletteRepository) -> WorktreeBranchPlanner)? = nil,
-    _ edit: (inout [GitHubOpenItem], inout [GitHubOpenItem]) -> Void = { _, _ in }
+    _ edit: (inout [GitHubOpenItem], inout [GitHubOpenItem]) -> Void = { _, _ in },
+    planner: ((WorktreePaletteRepository) -> WorktreeBranchPlanner)? = nil
   ) -> WorktreePaletteRepository {
     var sample = WorktreePaletteRepository.designSample()
     if let planner {
@@ -181,7 +181,7 @@ extension WorktreePaletteTests {
     p.selectCategory(.issues)
     p.setSource(
       .repository(
-        gitHubRepository(planner: fetching) { issues, _ in issues.insert(newIssue, at: 0) }))
+        gitHubRepository({ issues, _ in issues.insert(newIssue, at: 0) }, planner: fetching)))
     XCTAssertEqual(p.selectedItem?.label, "#221", "前提: GitHub だけの差し替えでは保つ")
 
     p.setSource(.repository(gitHubRepository { issues, _ in issues.insert(newIssue, at: 0) }))
@@ -203,7 +203,7 @@ extension WorktreePaletteTests {
     p.applyBranchNameCheck("zeta", isValid: true)
     XCTAssertEqual(p.selectedItem?.label, "zeta", "前提: 一致する Issue が無いので作成行")
     p.setSource(
-      .repository(gitHubRepository(planner: fetching) { issues, _ in issues.insert(zeta, at: 0) }))
+      .repository(gitHubRepository({ issues, _ in issues.insert(zeta, at: 0) }, planner: fetching)))
     XCTAssertEqual(p.selectedItem?.label, "zeta")
 
     p.setSource(.repository(gitHubRepository { issues, _ in issues.insert(zeta, at: 0) }))
@@ -245,6 +245,30 @@ extension WorktreePaletteTests {
     XCTAssertNil(executed.last?.1)
   }
 
+  func testIssueDestinationCollisionUsesTheCreationErrorInTheFooter() {
+    let path = NSHomeDirectory() + "/wt/issue-221"
+    for branch in ["issue-221", nil] as [String?] {
+      let repository = WorktreePaletteRepository.designSample { input in
+        input.worktrees.append(
+          GitWorktree(path: path, branch: branch, head: "1", isMain: false, isPrunable: true))
+      }.withDesignGitHub(now: Date(timeIntervalSince1970: 1_780_000_000))
+      let model = makeModel(.repository(repository))
+      model.onExecute = { _, _ in XCTFail("作成先が使用中です") }
+      model.selectCategory(.issues)
+      XCTAssertEqual(
+        model.selectedItemPlan, .unavailable(.worktreePathOccupied(path: path, branch: branch)))
+      XCTAssertFalse(model.showsBaseChoices)
+      let failure = GitFailure.worktreePathOccupied(path: path, branch: branch)
+      for language in Language.allCases {
+        let localization = LocalizationStore(language: language)
+        XCTAssertEqual(model.footerError(localization), failure.text(localization))
+      }
+      model.submit()
+      model.move(1)
+      XCTAssertNil(model.footerError(LocalizationStore(language: .ja)))
+    }
+  }
+
   func testPullRequestOpensItsHeadAndAnUnopenableOneDoesNothing() {
     let p = gitHubModel { _, pullRequests in
       pullRequests.append(
@@ -280,7 +304,7 @@ extension WorktreePaletteTests {
   }
 
   func testAPendingIssueIsHeldAndSettledWithTheSameItem() throws {
-    let p = gitHubModel { $0.planner.with(remoteFetchLanded: false) }
+    let p = gitHubModel(planner: { $0.planner.with(remoteFetchLanded: false) })
     var executed: [WorktreeDestination] = []
     p.onExecute = { destination, _ in executed.append(destination) }
     p.selectCategory(.issues)

@@ -6,6 +6,12 @@ enum GitRemoteBranchFetch: Equatable {
   case failed(GitFailure)
 }
 
+enum GitWorktreeRefresh: Equatable {
+  case advanced
+  case blocked(GitFailure)
+  case failed(GitRefreshFailure)
+}
+
 extension GitRepo {
   var mainWorktree: String {
     let common =
@@ -16,24 +22,6 @@ extension GitRepo {
     return (common as NSString).lastPathComponent == ".git"
       ? (common as NSString).deletingLastPathComponent
       : common
-  }
-
-  func worktrees(
-    holding lease: GitWorktreeQueue.Lease? = nil,
-    handle: GitRunner.Handle = .init(),
-    completion: @escaping ([GitWorktree]) -> Void
-  ) {
-    let args = ["worktree", "list"] + WorktreeParser.listOptions
-    GitWorktreeQueue.read(worktreeQueueKey, handle: handle, holding: lease) { acquired, leave in
-      guard acquired, !handle.isCancelled else {
-        leave()
-        return completion([])
-      }
-      self.runner.run(args, cwd: self.root, handle: handle) { output in
-        leave()
-        completion(output.isSuccess ? WorktreeParser.parse(output.stdoutText) : [])
-      }
-    }
   }
 
   func localBranches(completion: @escaping ([GitBranch]) -> Void) {
@@ -48,7 +36,8 @@ extension GitRepo {
   }
 
   func fastForwardBranch(
-    name: String, upstream: GitUpstream, completion: @escaping (GitRefreshFailure?) -> Void
+    name: String, upstream: GitUpstream, worktreePath: String,
+    completion: @escaping (GitWorktreeRefresh) -> Void
   ) {
     let local = "refs/heads/\(name)"
     runner.run(
@@ -56,24 +45,28 @@ extension GitRepo {
       cwd: root
     ) { fetched in
       guard fetched.isSuccess else {
-        completion(.fetch(GitRepo.failure(from: fetched)))
-        return
+        return completion(.failed(.fetch(GitRepo.failure(from: fetched))))
       }
       let args = ["merge-base", "--is-ancestor", local, upstream.ref]
       self.runner.run(args, cwd: self.root) { ancestry in
         if ancestry.exited, ancestry.status == 1 {
-          completion(.fastForward(nil))
-          return
+          return completion(.failed(.fastForward(nil)))
         }
         guard ancestry.isSuccess else {
-          completion(.fastForward(GitRepo.failure(from: ancestry)))
-          return
+          return completion(.failed(.fastForward(GitRepo.failure(from: ancestry))))
         }
-        self.runner.run(
-          ["fetch", "--no-write-fetch-head", ".", "\(upstream.ref):\(local)"], cwd: self.root
-        ) { advanced in
-          completion(advanced.isSuccess ? nil : .fastForward(GitRepo.failure(from: advanced)))
-        }
+        self.writeAtWorktreeDestination(
+          worktreePath, blocked: GitWorktreeRefresh.blocked,
+          perform: { _, handle, done in
+            self.runner.run(
+              ["fetch", "--no-write-fetch-head", ".", "\(upstream.ref):\(local)"],
+              cwd: self.root, handle: handle
+            ) { advanced in
+              done(
+                advanced.isSuccess
+                  ? .advanced : .failed(.fastForward(GitRepo.failure(from: advanced))))
+            }
+          }, completion: completion)
       }
     }
   }
@@ -206,29 +199,48 @@ extension GitRepo {
     }
   }
 
-  func addWorktree(
-    path: String, base: String, newBranch: GitNewBranch?, mainWorktree: String,
-    completion: @escaping (GitFailure?) -> Void
+  private func writeAtWorktreeDestination<Value>(
+    _ path: String, blocked: @escaping (GitFailure) -> Value,
+    perform: @escaping (String, GitRunner.Handle, @escaping (Value) -> Void) -> Void,
+    completion: @escaping (Value) -> Void
   ) {
-    GitWorktreeQueue.enter(worktreeQueueKey, handle: .init()) { _, leave in
-      let exclusion = GitWorktreeExclude.entry(
-        worktreePath: path, worktreeRoot: mainWorktree,
-        parentIsNew: !FileManager.default.fileExists(
-          atPath: (path as NSString).deletingLastPathComponent))
-      self.runWorktreeAdd(
-        path: path, base: base, newBranch: newBranch, handle: .init()
-      ) { rawFailure in
-        let failure: GitFailure? = if case .hookTimedOut = rawFailure { nil } else { rawFailure }
-        guard failure == nil else {
-          leave()
-          return completion(failure)
-        }
-        self.applyWorktreeExclude(exclusion, worktreeRoot: mainWorktree) {
-          leave()
-          completion(nil)
+    let handle = GitRunner.Handle()
+    GitWorktreeQueue.enter(worktreeQueueKey, handle: handle) { lease, leave in
+      func done(_ result: Value) {
+        leave()
+        completion(result)
+      }
+      guard let lease else { return done(blocked(.reason("worktree creation cancelled"))) }
+      self.checkWorktreeDestination(at: path, holding: lease, handle: handle) { result in
+        switch result {
+        case .failure(let failure): done(blocked(failure))
+        case .success(let target): perform(target, handle, done)
         }
       }
     }
+  }
+
+  func addWorktree(
+    path: String, base: String, newBranch: GitNewBranch?, mainWorktree: String,
+    baseFailure: GitFailure? = nil, completion: @escaping (GitFailure?) -> Void
+  ) {
+    writeAtWorktreeDestination(
+      path, blocked: Optional.some,
+      perform: { target, handle, done in
+        let exclusion = GitWorktreeExclude.entry(
+          worktreePath: target, worktreeRoot: mainWorktree,
+          parentIsNew: !FileManager.default.fileExists(
+            atPath: (target as NSString).deletingLastPathComponent))
+        self.runWorktreeAdd(
+          path: target, base: base, newBranch: newBranch, handle: handle
+        ) { rawFailure in
+          let failure: GitFailure? = if case .hookTimedOut = rawFailure { nil } else { rawFailure }
+          if let failure { return done(baseFailure ?? failure) }
+          self.applyWorktreeExclude(exclusion, worktreeRoot: mainWorktree, handle: handle) {
+            done(nil)
+          }
+        }
+      }, completion: completion)
   }
 
   func runWorktreeAdd(

@@ -21,6 +21,8 @@ enum WorktreeCleanClassifier {
       input.worktrees.map { worktree in
         let probe = input.probes[worktree.path]
         let local = worktree.branch.flatMap { branchByName[$0] }
+        let needsBranchTip = worktree.branch != nil && worktree.checkedOutBranch == nil
+        let tip = local?.oid ?? (needsBranchTip ? "" : worktree.head)
         let prState: BranchPRState =
           worktree.branch.map { input.branchPRStates[$0] ?? .fetching } ?? .loaded([])
         let prs: [GitHubBranchPR]
@@ -36,7 +38,9 @@ enum WorktreeCleanClassifier {
         case .loaded: openPR = picked.open.map { .open($0.number) } ?? CleanOpenPR.none
         }
         return WorktreeCleanFacts(
-          path: worktree.path, branch: worktree.branch, head: worktree.head,
+          path: worktree.path, branch: worktree.branch, head: tip,
+          hasVerifiedBranchTip: !needsBranchTip
+            || !tip.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
           isMain: worktree.isMain, isPrunable: worktree.isPrunable,
           lockReason: worktree.lockReason, upstream: local?.upstream?.short,
           track: local?.upstream?.track,
@@ -88,8 +92,9 @@ enum WorktreeCleanClassifier {
     guard !f.isMain, f.occupancy == nil, f.lockReason == nil, f.openPR == .none else {
       return false
     }
+    guard f.branch == nil || f.hasVerifiedBranchTip else { return false }
     guard f.isPrunable || f.status?.isClean == true else { return false }
-    guard f.isPrunable || f.operation == .none else { return false }
+    guard f.operation == .none else { return false }
     guard f.submoduleCommits == 0 else { return false }
     guard f.unreferencedCommits == 0 else { return false }
     guard f.innerWorktrees.isEmpty else { return false }
@@ -124,6 +129,7 @@ enum WorktreeCleanClassifier {
     let vocabulary = axes.vocabulary
     let lossNotes = vocabulary.filter(\.isLoss)
     let cluster = self.cluster(f, group, axes)
+    let canDeleteBranch = f.branch != nil && f.hasVerifiedBranchTip
     return CleanRow(
       id: f.path, name: (f.path as NSString).lastPathComponent,
       meta: f.branch ?? abbreviate(f.path), branch: f.branch, head: f.head,
@@ -132,7 +138,8 @@ enum WorktreeCleanClassifier {
       isReady: !f.isProbing && f.openPR != .pending,
       vocabulary: vocabulary, chips: cluster.chips, lossNotes: lossNotes,
       overflowNotes: cluster.overflow.filter { !lossNotes.contains($0) },
-      deletesBranchImplicitly: group == .safe && !f.isPrunable && f.branch != nil)
+      canDeleteBranch: canDeleteBranch,
+      deletesBranchImplicitly: group == .safe && !f.isPrunable && canDeleteBranch)
   }
 
   private static func cluster(
@@ -166,7 +173,7 @@ enum WorktreeCleanClassifier {
   private static func axisA(_ f: WorktreeCleanFacts, _ group: CleanGroup) -> [CleanChip] {
     guard group != .inUse else { return [] }
     var out: [CleanChip] = []
-    if !f.isPrunable, case .inProgress(let operation) = f.operation {
+    if case .inProgress(let operation) = f.operation {
       out.append(.inProgress(operation))
     }
     if !f.innerWorktrees.isEmpty { out.append(.innerWorktrees(f.innerWorktrees.count)) }
@@ -216,13 +223,15 @@ enum WorktreeCleanClassifier {
   private static func unverified(_ f: WorktreeCleanFacts, _ group: CleanGroup) -> [CleanChip] {
     guard group == .caution, !f.isProbing else { return [] }
     let status = !f.isPrunable && f.status == nil
-    let operation = !f.isPrunable && f.operation == .unknown
+    let operation = f.operation == .unknown
     let submoduleCommits = f.submoduleCommits == nil
     let unreferencedCommits = f.unreferencedCommits == nil
     let containment = f.containment == nil
     let pullRequest = f.openPR == .unverified
+    let branchTip = f.branch != nil && !f.hasVerifiedBranchTip
     guard
       status || operation || submoduleCommits || unreferencedCommits || containment || pullRequest
+        || branchTip
     else { return [] }
     return [.unverified]
   }

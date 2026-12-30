@@ -29,6 +29,38 @@ enum GitWorktreeCondition: Equatable {
   }
 }
 
+struct GitWorktreeRegistrations {
+  private var byPath: [String: [String]] = [:]
+
+  init?(commonDir: String) {
+    let worktrees = (commonDir as NSString).appendingPathComponent("worktrees")
+    let manager = FileManager.default
+    guard manager.fileExists(atPath: worktrees) else { return }
+    guard let names = try? manager.contentsOfDirectory(atPath: worktrees) else { return nil }
+    for name in names {
+      let gitDir = "\(worktrees)/\(name)"
+      guard manager.fileExists(atPath: gitDir + "/gitdir") else { continue }
+      guard
+        var worktree = GitWorktreeOperationProbe.readSmallRegularFile(atPath: gitDir + "/gitdir")
+      else { return nil }
+      while worktree.last?.isWhitespace == true { worktree.removeLast() }
+      if worktree.hasSuffix("/.git") { worktree.removeLast("/.git".count) }
+      if !worktree.hasPrefix("/") { worktree = "\(gitDir)/\(worktree)" }
+      let path = GitWorktreeRoot.worktreePathKey(for: worktree)
+      byPath[path, default: []].append(gitDir)
+    }
+  }
+
+  func gitDirs(at path: String) -> [String] {
+    byPath[GitWorktreeRoot.worktreePathKey(for: path)] ?? []
+  }
+
+  func uniqueGitDir(at path: String) -> String? {
+    let matches = gitDirs(at: path)
+    return matches.count == 1 ? matches.first : nil
+  }
+}
+
 extension GitRepo {
   static func open(
     mainWorktree: String, runner: GitRunner = .shared, completion: @escaping (GitRepo?) -> Void
@@ -108,44 +140,59 @@ extension GitRepo {
     inside: @escaping (String) -> [String]? = { [$0] },
     completion: @escaping ([String]?) -> Void
   ) {
-    let worktrees = (commonDir as NSString).appendingPathComponent("worktrees")
+    readRegistrations(
+      holding: lease,
+      transform: { registrations in
+        var found: [String] = []
+        for gitDir in registrations.gitDirs(at: path) {
+          guard let gitDirs = inside(gitDir) else { return nil }
+          found += gitDirs
+        }
+        return found
+      }, completion: completion)
+  }
+
+  func linkedWorktreeOperations(
+    at paths: [String], holding lease: GitWorktreeQueue.Lease? = nil,
+    completion: @escaping ([String: GitWorktreeOperationState]) -> Void
+  ) {
+    guard !paths.isEmpty else { return completion([:]) }
+    readRegistrations(
+      holding: lease,
+      transform: { registrations -> [String: GitWorktreeOperationState]? in
+        var states: [String: GitWorktreeOperationState] = [:]
+        for path in paths {
+          guard let gitDir = registrations.uniqueGitDir(at: path) else { continue }
+          if Self.worktreeIsPresent(at: path) {
+            guard let current = GitWorktreeOperationProbe.gitDir(worktreeAt: path),
+              GitWorktreeRoot.sameWorktreePath(current, gitDir)
+            else { continue }
+          }
+          states[path] = GitWorktreeOperationProbe.detect(gitDir: gitDir)
+        }
+        return states
+      },
+      completion: { completion($0 ?? [:]) })
+  }
+
+  private func readRegistrations<Value>(
+    holding lease: GitWorktreeQueue.Lease?,
+    transform: @escaping (GitWorktreeRegistrations) -> Value?,
+    completion: @escaping (Value?) -> Void
+  ) {
     GitWorktreeQueue.read(worktreeQueueKey, holding: lease) { acquired, leave in
       guard acquired else {
         leave()
         return completion(nil)
       }
       DispatchQueue.global(qos: .userInitiated).async {
-        let found = Self.gitDirs(ofLostWorktreeAt: path, in: worktrees, inside: inside)
+        let found = GitWorktreeRegistrations(commonDir: self.commonDir).flatMap(transform)
         DispatchQueue.main.async {
           leave()
           completion(found)
         }
       }
     }
-  }
-
-  private static func gitDirs(
-    ofLostWorktreeAt path: String, in worktrees: String, inside: (String) -> [String]?
-  ) -> [String]? {
-    let manager = FileManager.default
-    guard manager.fileExists(atPath: worktrees) else { return [] }
-    guard let names = try? manager.contentsOfDirectory(atPath: worktrees) else { return nil }
-    let lost = GitWorktreeRoot.normalizedPath(evenIfMissing: path)
-    var found: [String] = []
-    for name in names {
-      let gitDir = "\(worktrees)/\(name)"
-      guard manager.fileExists(atPath: gitDir + "/gitdir") else { continue }
-      guard
-        var worktree = GitWorktreeOperationProbe.readSmallRegularFile(atPath: gitDir + "/gitdir")
-      else { return nil }
-      while worktree.last?.isWhitespace == true { worktree.removeLast() }
-      if worktree.hasSuffix("/.git") { worktree.removeLast("/.git".count) }
-      if !worktree.hasPrefix("/") { worktree = "\(gitDir)/\(worktree)" }
-      guard GitWorktreeRoot.normalizedPath(evenIfMissing: worktree) == lost else { continue }
-      guard let gitDirs = inside(gitDir) else { return nil }
-      found += gitDirs
-    }
-    return found
   }
 
   private func submoduleGitDirs(

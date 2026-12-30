@@ -71,6 +71,12 @@ final class GitWorktreeCleanIntegrationTests: OrbeTestCase {
     let tip = git(["rev-parse", "feat/gone"]).stdoutText.trimmingCharacters(
       in: .whitespacesAndNewlines)
 
+    for missing in ["", " \t\n"] {
+      let failure = try deleteBranch("feat/gone", expecting: missing)
+      XCTAssertEqual(
+        failure, GitWorktreeCleanFailure(log: "missing expected branch tip", timedOut: false))
+      XCTAssertEqual(git(["rev-parse", "refs/heads/feat/gone"]).stdoutText, tip + "\n")
+    }
     XCTAssertNil(try deleteBranch("feat/gone", expecting: tip))
     XCTAssertFalse(git(["branch"]).stdoutText.contains("feat/gone"), "未取り込みでも到達性を問わず消える")
   }

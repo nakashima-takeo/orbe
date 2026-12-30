@@ -66,6 +66,42 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
       planner().plan(for: .pullRequest(number: 9, head: nil)), .unavailable(.headRepositoryGone))
   }
 
+  func testIssueAndPullRequestOpenTheWorktreeHoldingABranchInProgress() throws {
+    let id = try XCTUnwrap(GitHubItemID(repo: "org/r", number: 83))
+    let head = GitHubBranchRef(repo: id.repo, branch: "issue/83")
+    let worktree = GitWorktree(
+      path: "/wt/topic", branchState: .inProgress(head.branch), head: "1", isMain: false)
+    let plans = planner(
+      remotes: ["origin": "org/r"], local: [head.branch], remote: ["origin/issue/83"],
+      worktrees: [worktree], fetchLanded: false)
+
+    XCTAssertEqual(plans.plan(for: .issue(id)), .open(.directory(path: worktree.path)))
+    XCTAssertEqual(
+      plans.plan(for: .pullRequest(number: 84, head: head)), .open(.directory(path: worktree.path)))
+  }
+
+  func testPullRequestRequiresLocalIdentityToOpenAnExistingWorktree() throws {
+    let id = try XCTUnwrap(GitHubItemID(repo: "alice/r", number: 83))
+    let head = GitHubBranchRef(repo: id.repo, branch: "issue/83")
+    let pr = WorktreeBranchSubject.pullRequest(number: 84, head: head)
+    let worktree = GitWorktree(
+      path: "/wt/topic", branchState: .inProgress(head.branch), head: "1", isMain: false)
+    let remotes = ["origin": "me/r", "alice": "alice/r"]
+    let remote = ["alice/issue/83"]
+    let plans = planner(remotes: remotes, remote: remote, worktrees: [worktree])
+
+    XCTAssertEqual(plans.plan(for: pr), .unavailable(.localBranchUnverified(head.branch)))
+    XCTAssertEqual(plans.plan(for: .issue(id)), .open(.directory(path: worktree.path)))
+    XCTAssertEqual(
+      planner(remotes: ["origin": "me/r"], worktrees: [worktree]).plan(for: pr),
+      .unavailable(.noRemote(id.repo)))
+    XCTAssertEqual(
+      planner(remotes: remotes, remote: remote).plan(for: pr),
+      .open(
+        .remoteBranch(
+          GitRemoteBranchRef(remote: "alice", branch: head.branch), existingWorktree: nil)))
+  }
+
   func testAPullRequestBranchOnlyOnAnotherRemoteOpensThatRemotesBranch() {
     XCTAssertEqual(
       plan(.branch(name: "feat", pullRequest: 9, remotes: ["origin", "upstream"])),

@@ -5,6 +5,55 @@ import XCTest
 
 final class GitWorktreeQueueingTests: OrbeTestCase {
   @MainActor
+  func testQueuedCreationsRecheckTheDestinationAfterThePreviousCreation() throws {
+    let fixture = try TempGitRepo()
+    let repo = try fixture.open()
+    let target = repo.root + "/feat-x"
+    try FileManager.default.createDirectory(atPath: target, withIntermediateDirectories: false)
+
+    var results: [GitFailure?] = []
+    for branch in ["feat/x", "feat-x"] {
+      repo.addWorktree(
+        path: "./feat-x", base: "main", newBranch: GitNewBranch(name: branch, tracksBase: false),
+        mainWorktree: repo.root
+      ) { results.append($0) }
+    }
+    let worktrees = try gitResult { repo.worktrees(completion: $0) }
+
+    XCTAssertEqual(results, [nil, .worktreePathOccupied(path: target, branch: "feat/x")])
+    XCTAssertEqual(worktrees.first { $0.path == target }?.checkedOutBranch, "feat/x")
+    XCTAssertFalse(fixture.git(["show-ref", "--verify", "--quiet", "refs/heads/feat-x"]).isSuccess)
+  }
+
+  @MainActor
+  func testLostRegistrationBlocksAddAndExcludeAtARelativePath() throws {
+    let fixture = try TempGitRepo()
+    let repo = try fixture.open()
+    let target = repo.root + "/registered"
+    XCTAssertTrue(fixture.git(["worktree", "add", "-q", "--detach", target, "main"]).isSuccess)
+    try FileManager.default.removeItem(atPath: target)
+    let exclude = repo.commonDir + "/info/exclude"
+    let before = FileManager.default.contents(atPath: exclude)
+    let trace = fixture.root + "-trace"
+    TestEnvironment.set(["GIT_TRACE": trace])
+
+    let failure = try gitResult {
+      repo.addWorktree(
+        path: "sub/../registered", base: "main",
+        newBranch: GitNewBranch(name: "other", tracksBase: false), mainWorktree: repo.root,
+        completion: $0)
+    }
+
+    XCTAssertEqual(failure, .worktreePathOccupied(path: target, branch: nil))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: target))
+    XCTAssertEqual(FileManager.default.contents(atPath: exclude), before)
+    let commands = try String(contentsOfFile: trace, encoding: .utf8)
+    XCTAssertTrue(commands.contains("worktree list"))
+    XCTAssertFalse(commands.contains("worktree add"))
+    XCTAssertFalse(commands.contains("check-ignore"))
+  }
+
+  @MainActor
   func testARemovalIsCheckedAfterTheCreationBeforeItEnds() throws {
     let fixture = try GitHangFixture()
     try fixture.installHook("post-checkout", body: fixture.waitingBody)
@@ -116,11 +165,17 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
     let cancelledHandle = GitRunner.Handle()
     var cancelled: [GitWorktree]?
     repo.worktrees(handle: cancelledHandle) { cancelled = $0 }
-    XCTAssertTrue(holds(for: 0.2) { fetched == nil && cancelled == nil }, "排他ターン中は一覧取得が待機する")
+    var collisionFinished = false
+    repo.checkWorktreeDestination(at: repo.root, handle: cancelledHandle) { result in
+      XCTAssertEqual(result, .failure(.reason("worktree listing cancelled")))
+      collisionFinished = true
+    }
+    XCTAssertTrue(holds(for: 0.2) { fetched == nil && cancelled == nil && !collisionFinished })
 
     cancelledHandle.cancel()
-    pumpMain(until: { cancelled != nil }, timeout: 10, "待機中キャンセルは排他ターン解放を待たず返る")
+    pumpMain(until: { cancelled != nil && collisionFinished }, timeout: 10, "待機中の読み取りの中断")
     XCTAssertEqual(cancelled, [])
+    XCTAssertTrue(collisionFinished)
     XCTAssertNil(fetched, "他の一覧取得は引き続き排他ターンを待つ")
 
     try XCTUnwrap(leave)()
@@ -231,7 +286,6 @@ final class GitWorktreeQueueingTests: OrbeTestCase {
     var discarded: GitWorktreeDiscard?
     GitWorktreeQueue.enter(repo.worktreeQueueKey) { lease, leave in
       guard let lease else { return leave() }
-      // リンク削除・別先への差し替え後でも Lease 照合が再解決に依存せずクラッシュしない
       try? FileManager.default.removeItem(atPath: linkPath)
       GitWorktreeQueue.enter(repo.worktreeQueueKey, holding: lease) { nestedLease, nestedLeave in
         reentered = nestedLease != nil
