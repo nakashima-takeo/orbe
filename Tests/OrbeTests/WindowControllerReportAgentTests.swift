@@ -1,5 +1,6 @@
 import AppKit
 import OrbeSound
+import OrbeTerminalWire
 import XCTest
 
 @testable import Orbe
@@ -83,10 +84,10 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     XCTAssertFalse(wc.window.isKeyWindow, "前提: 背面（非 key）なので見ているタブの抑制は効かない")
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
 
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
+    wc.deliverReport(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
     XCTAssertNil(wc.attentionStore.transient, "working への変化では立てない")
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
@@ -97,28 +98,28 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     XCTAssertEqual(transient.row?.message, "q")
 
     wc.attentionStore.transient = nil
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "q")))
     XCTAssertNil(wc.attentionStore.transient, "同値報告（変化なし）では立てない")
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))
     XCTAssertEqual(wc.attentionStore.transient?.row?.state, "done")
 
     wc.attentionStore.transient = nil
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "clear"))
+    wc.deliverReport(tab: tab, report: AgentHookReport(agent: "claude", state: "clear"))
     XCTAssertNil(wc.attentionStore.transient, "clear では立てない")
 
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
+    wc.deliverReport(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
     tab.terminalBody!.applyProgramStatus(
       ProgramStatus(state: .blocked, app: "claude-code", message: "approve"))
     XCTAssertEqual(wc.attentionStore.transient?.row?.message, "approve", "端末への通知で始まる待ちでも立てる")
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
@@ -133,7 +134,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     window.isKey = true
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
@@ -143,8 +144,8 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     XCTAssertEqual(wc.attentionStore.rows.map(\.tabId), [tab.id], "抑制するのはピルだけ（一覧は従来どおり）")
     XCTAssertEqual(wc.statusModel.rollup.map(\.state), ["waiting"])
 
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "clear"))
-    wc.controlReportAgent(
+    wc.deliverReport(tab: tab, report: AgentHookReport(agent: "claude", state: "clear"))
+    wc.deliverReport(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))
@@ -161,21 +162,21 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     let (wc, tabs) = try makeControllerAndTwoTabs(window: window)
     window.isKey = true
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tabs[1],
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "bg")))
     XCTAssertEqual(wc.attentionStore.transient?.row?.tabId, tabs[1].id)
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tabs[0],
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "fg")))
     XCTAssertEqual(wc.attentionStore.transient?.row?.tabId, tabs[1].id, "抑制は既存のピルを消さない")
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tabs[1],
       report: AgentHookReport(
         agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))

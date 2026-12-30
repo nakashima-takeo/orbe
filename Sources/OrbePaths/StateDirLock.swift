@@ -1,18 +1,21 @@
 import Darwin
 import Foundation
 
-final class StateDirLock {
-  enum Acquisition {
+public final class StateDirLock: Sendable {
+  public enum FileName: String, Sendable {
+    case instance = "instance.lock"
+    case terminalHost = "terminal-host.lock"
+  }
+
+  public enum Acquisition: Sendable {
     case acquired(StateDirLock)
     case held(by: pid_t?)
     case unavailable(String)
   }
 
-  private static let fileName = "instance.lock"
+  package let fd: Int32
 
-  private let fd: Int32
-
-  private init(fd: Int32) {
+  package init(fd: Int32) {
     self.fd = fd
   }
 
@@ -20,9 +23,9 @@ final class StateDirLock {
     close(fd)
   }
 
-  static func acquire(in directory: URL) -> Acquisition {
-    let path = directory.appendingPathComponent(fileName).path
-    let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+  public static func acquire(_ fileName: FileName, in directory: URL) -> Acquisition {
+    let path = directory.appendingPathComponent(fileName.rawValue).path
+    let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
     guard fd >= 0 else { return .unavailable("open \(path): \(String(cString: strerror(errno)))") }
     guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
       let error = errno

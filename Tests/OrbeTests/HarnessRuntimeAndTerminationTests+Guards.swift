@@ -45,7 +45,7 @@ extension HarnessRuntimeAndTerminationTests {
     XCTAssertTrue(wc.workspaces[0].tabs.isEmpty)
   }
 
-  func testAppDelegateTerminateNowStopsControlServerAndCancelsWindowLaunchPrune() throws {
+  func testQuitWithoutLiveHarnessesStopsControlServerAndCancelsWindowLaunchPrune() throws {
     let adaptersDir = try harnessAdaptersFolder()
     try AdapterSupport.seedManagedBinary(
       in: adaptersDir, seed: .init(kind: .claude, version: "1.0.0"))
@@ -63,24 +63,24 @@ extension HarnessRuntimeAndTerminationTests {
     defer { ControlServer.shared.stop() }
     XCTAssertTrue(ControlServer.shared.target === wc)
 
-    let delegate = AppDelegate()
-    delegate.confirmUnsaved = { _, _ in true }
-    delegate.hasTerminalProcessForQuit = { false }
+    let delegate = AppDelegate.failingOnConfirmation()
+    var replies: [Bool] = []
+    delegate.replyToShouldTerminate = { replies.append($0) }
 
     let pruneTask = try XCTUnwrap(wc.pruneUnusedHarnessAdaptersOnLaunch())
-    XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateNow)
-    XCTAssertTrue(
-      pruneTask.isCancelled, ".terminateNow 経路でも起動時旧世代回収タスクを同期キャンセルする")
-    XCTAssertEqual(delegate.terminationState, .readyToTerminate)
+    XCTAssertEqual(delegate.handleShouldTerminate(windowController: wc), .terminateLater)
+    XCTAssertTrue(pruneTask.isCancelled, "起動時旧世代回収タスクを同期キャンセルする")
     XCTAssertTrue(wc.isTerminatingHarness)
-    XCTAssertNil(ControlServer.shared.target, ".terminateNow でも ControlServer を同期停止する")
+    XCTAssertNil(ControlServer.shared.target, "ControlServer を同期停止する")
     ControlServer.shared.queue.sync {}
     XCTAssertFalse(FileManager.default.fileExists(atPath: ControlServer.shared.socketPath))
 
     Support.awaitMainVoid { await pruneTask.value }
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: staleGen.path),
-      ".terminateNow 経路でも起動時旧世代回収タスクが同期キャンセルされ旧世代が残存する")
+      "起動時旧世代回収タスクが同期キャンセルされ旧世代が残存する")
+    pumpMain(until: { delegate.terminationState == .readyToTerminate }, "終了が確定しない")
+    XCTAssertEqual(replies, [true])
     wc.finalizeHarnessForTermination()
   }
 

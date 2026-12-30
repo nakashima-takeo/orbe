@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -7,7 +8,12 @@ extension WindowControllerControlTests {
   func testPromptIsRefusedOnlyWhileTheAgentIsWorkingOrWaiting() throws {
     let wc = try restore(activeWorkspace: 0, [tabbed("main")])
     let tab = try XCTUnwrap(wc.current.tabs.first)
-    XCTAssertNotNil(tab.surface!.surfacePtr, "前提: アクティブ WS のタブは mount 済み")
+    let terminal = try XCTUnwrap(tab.terminalBody?.terminal)
+    XCTAssertFalse(terminal.hasRunningShell, "前提: 起動の応答が届いていない")
+    let early = wc.controlPromptAgent(tab: tab, terminal: tab.terminalBody!, text: "hello")
+    XCTAssertEqual(early?.code, -32000)
+    XCTAssertEqual(early?.message, "tab starting (shell not running yet; retry in a moment)")
+    pumpMain(until: { terminal.hasRunningShell }, "前提: 起動の応答が届く")
 
     for busy in ["working", "waiting"] {
       setReportedState(tab, busy)
@@ -32,7 +38,7 @@ extension WindowControllerControlTests {
   func testPromptToAnUnmountedTabIsRefused() throws {
     let wc = try restore(activeWorkspace: 0, [tabbed("main"), tabbed("dormant")])
     let tab = try XCTUnwrap(wc.regularWorkspaces.last?.tabs.first)
-    XCTAssertNil(tab.surface!.surfacePtr, "前提: 休眠 WS のタブは surface を持たない")
+    XCTAssertNil(tab.terminalBody!.face, "前提: 休眠 WS のタブは画面の部品を持たない")
 
     let refusal = wc.controlPromptAgent(tab: tab, terminal: tab.terminalBody!, text: "hello")
 

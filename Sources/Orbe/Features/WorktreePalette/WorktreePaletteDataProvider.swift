@@ -5,7 +5,9 @@ final class WorktreePaletteDataProvider {
   private(set) weak var model: WorktreePaletteModel?
   var localization: LocalizationStore { facts.localization }
   let currentUsage: () -> WorktreeUsage
-  let usage: WorktreeUsage
+  private(set) var usage: WorktreeUsage
+  // 端末ホストの一覧が届くまでは、動いているシェルの場所が分からない。
+  private(set) var awaitsTabs: Bool
   let previousBase: String?
   var gitHub: GitHubCLI { facts.gitHub }
   let openLists: GitHubOpenLists
@@ -31,7 +33,7 @@ final class WorktreePaletteDataProvider {
   init(
     cwd: String, model: WorktreePaletteModel, localization: LocalizationStore,
     worktreeTemplate: String, usage: @escaping () -> WorktreeUsage = { WorktreeUsage() },
-    previousBase: String? = nil,
+    awaitsTabs: Bool = false, previousBase: String? = nil,
     runner: GitRunner = .shared, gitHub: GitHubCLI = .shared,
     openLists: GitHubOpenLists, viewer: GitHubViewer = .shared
   ) {
@@ -41,6 +43,7 @@ final class WorktreePaletteDataProvider {
     self.model = model
     currentUsage = usage
     self.usage = usage()
+    self.awaitsTabs = awaitsTabs
     self.previousBase = previousBase
     self.openLists = openLists
     self.viewer = viewer
@@ -48,6 +51,14 @@ final class WorktreePaletteDataProvider {
   }
 
   func load() { facts.load() }
+
+  func tabsListed() {
+    guard awaitsTabs else { return }
+    awaitsTabs = false
+    usage = currentUsage()
+    if let repo = facts.repo, facts.remoteFetchLanded { startCleanProbe(repo, .all) }
+    rebuild()
+  }
 
   private func factsChanged(_ change: WorktreeRepoFacts.Change) {
     switch change {

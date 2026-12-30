@@ -1,0 +1,72 @@
+import Foundation
+import OrbeSessionLog
+import OrbeTerminalWire
+
+// report.sock にも、端末ホストに預けた値にも、Orbe 以外のプログラムが書ける。
+extension AgentHookReport {
+  var validated: AgentHookReport? {
+    guard state == Self.clearedState || AgentReport.states.contains(state),
+      AgentSession.isValidCommand(agent), sessionId.map(AgentSessionId.isSafe) ?? true
+    else { return nil }
+    var report = self
+    let message = message.flatMap { AgentMessage(text: $0, source: messageSource).validated }
+    report.message = message?.text
+    report.messageSource = message?.source
+    report.reason = reason.flatMap(AgentReportText.sanitized)
+    return report
+  }
+}
+
+extension ProgramStatus {
+  var validated: ProgramStatus {
+    var status = self
+    status.message = message.flatMap(AgentReportText.sanitized)
+    return status
+  }
+}
+
+extension AgentSession {
+  private static let commandLimit = 64
+
+  static func isValidCommand(_ command: String) -> Bool {
+    !command.isEmpty && command.utf8.count <= commandLimit
+      && command.unicodeScalars.allSatisfy { $0.properties.generalCategory != .control }
+  }
+}
+
+extension AgentReport {
+  static let states: Set = ["idle", "working", "waiting", "done"]
+
+  func validated(receivedAt: Date) -> AgentReport? {
+    guard Self.states.contains(state) else { return nil }
+    return AgentReport(
+      state: state, message: message?.validated,
+      stateChangedAt: Self.time(stateChangedAt, receivedAt: receivedAt),
+      notifiedWait: validatedWait(receivedAt: receivedAt))
+  }
+
+  private func validatedWait(receivedAt: Date) -> NotifiedWait {
+    switch notifiedWait {
+    case .none: .none
+    case .waiting: state == "waiting" ? .waiting : .none
+    case .ended(let end): .ended(at: Self.time(end, receivedAt: receivedAt))
+    }
+  }
+
+  // 範囲を外れた時刻は、経過時間の計算を溢れさせ、読み返せない行を寿命ログに残す。
+  static func time(_ reportedAt: Date?, receivedAt: Date) -> Date {
+    guard let reportedAt, reportedAt.timeIntervalSince1970 >= 0, reportedAt <= receivedAt
+    else { return receivedAt }
+    return reportedAt
+  }
+}
+
+extension AgentMessage {
+  private static let sources: Set = ["tool", "notification"]
+
+  fileprivate var validated: AgentMessage? {
+    AgentReportText.sanitized(text).map {
+      AgentMessage(text: $0, source: source.flatMap { Self.sources.contains($0) ? $0 : nil })
+    }
+  }
+}

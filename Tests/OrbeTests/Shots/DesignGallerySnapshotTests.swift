@@ -65,10 +65,7 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     try section(renderEditorScmSnapshots(dir:))
     try section(renderEditorPullRequestSnapshots(dir:))
 
-    try writePNG(
-      SearchBarFixtures.gallery(), size: NSSize(width: 320, height: 320),
-      name: "searchbar.png", dir: dir)
-
+    try section(renderSearchBarSnapshot(dir:))
     try section(renderCompletionSnapshot(dir:))
     try section(renderStatusRowSnapshots(dir:))
     try section(renderStatusRowSegmentSnapshots(dir:))
@@ -80,6 +77,7 @@ final class DesignGallerySnapshotTests: ShotTestCase {
     try section(renderHelpSnapshots(dir:))
     try section(renderHarnessSnapshots(dir:))
     try section(renderLinkHoverSnapshots(dir:))
+    try section(renderTerminalStatusSnapshots(dir:))
   }
 
   private func chromeBand(_ model: StatusRowModel, size: NSSize, windowIsMain: Bool = true)

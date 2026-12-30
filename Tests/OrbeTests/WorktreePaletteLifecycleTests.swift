@@ -12,7 +12,7 @@ final class WorktreePaletteLifecycleTests: OrbeTestCase {
       workspaces: [WorkspaceState(name: "main", rootPath: root, activeTab: 0, tabs: [])])
     try JSONEncoder().encode(file).write(to: workspacesFile())
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
-    return WindowController(window: OrbeWindowFake())
+    return WindowController(window: OrbeWindowFake(), terminals: TabTerminalsFake())
   }
 
   private func open(_ wc: WindowController) throws -> WorktreePaletteModel {

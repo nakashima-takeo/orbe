@@ -20,7 +20,8 @@ extension TestIsolationTests {
     let fm = FileManager.default
     let liveDir = TestScratch.caseDir
     XCTAssertEqual(TestScratch.caseDir.path, liveDir.path)
-    XCTAssertEqual(Set(try fm.contentsOfDirectory(atPath: liveDir.path)), ["resources"])
+    XCTAssertEqual(
+      Set(try fm.contentsOfDirectory(atPath: liveDir.path)), ["resources", "tab-ids.json"])
     let liveResources = try XCTUnwrap(BundledResources.root)
     XCTAssertEqual(liveResources.path, liveDir.appendingPathComponent("resources").path)
 

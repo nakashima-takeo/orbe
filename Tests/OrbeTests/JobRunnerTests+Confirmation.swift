@@ -42,11 +42,10 @@ extension JobRunnerTests {
     awaitFile("pid")
     let command = try pid(in: "pid")
     XCTAssertEqual(runner.runsToConfirm(in: nil), 1)
-    let delegate = AppDelegate(launchMode: launchMode)
+    let delegate = AppDelegate.failingOnConfirmation(launchMode: launchMode)
     var asked: [[HarnessCloseGate.BusyKind]] = []
     var isConfirmed = false
     var replies: [Bool] = []
-    delegate.hasTerminalProcessForQuit = { false }
     delegate.confirmBusy = { kinds, _ in
       asked.append(kinds)
       return isConfirmed
@@ -58,14 +57,16 @@ extension JobRunnerTests {
 
     if expectsConfirmation {
       XCTAssertEqual(
-        delegate.handleShouldTerminate(windowController: nil, jobRunner: runner), .terminateCancel)
+        delegate.handleShouldTerminate(for: .quit, windowController: nil, jobRunner: runner),
+        .terminateCancel)
       XCTAssertEqual(asked, [[.job]])
-      XCTAssertFalse(try stored(id).cancelRequested)
+      XCTAssertFalse(try stored(id).cancelRequested, "取り消したのに、ジョブを止めている")
       isConfirmed = true
     }
 
     XCTAssertEqual(
-      delegate.handleShouldTerminate(windowController: nil, jobRunner: runner), .terminateLater)
+      delegate.handleShouldTerminate(for: .quit, windowController: nil, jobRunner: runner),
+      .terminateLater)
     XCTAssertEqual(asked, expectsConfirmation ? [[.job], [.job]] : [])
     pumpMain(until: { delegate.terminationState == .readyToTerminate }, "ジョブ停止後の終了確定")
 
@@ -80,16 +81,16 @@ extension JobRunnerTests {
     for name in ["pid", "pid.ready"] { awaitFile(name) }
     let child = try pid(in: "pid")
     defer { kill(child, SIGKILL) }
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     var isRunningAtReply: [Bool] = []
-    delegate.hasTerminalProcessForQuit = { false }
     delegate.confirmBusy = { _, _ in true }
     delegate.replyToShouldTerminate = { _ in isRunningAtReply.append(kill(child, 0) == 0) }
     try blockSaving()
     let began = clock.timerNow
 
     XCTAssertEqual(
-      delegate.handleShouldTerminate(windowController: nil, jobRunner: runner), .terminateLater)
+      delegate.handleShouldTerminate(for: .quit, windowController: nil, jobRunner: runner),
+      .terminateLater)
     try pass(JobCommand.grace.kill, "SIGKILL までの時間")
     pumpMain(until: { !isRunningAtReply.isEmpty }, "終了が確定しない")
 

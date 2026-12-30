@@ -60,23 +60,27 @@ extension WindowController: ControlTarget {
     return nil
   }
 
-  func controlReportAgent(tab: WorkspaceTab, terminal: TerminalTabBody, report: AgentHookReport) {
-    terminal.applyReport(report)
-  }
-
-  func controlPromptAgent(tab: WorkspaceTab, terminal: TerminalTabBody, text: String)
+  func controlPromptAgent(tab: WorkspaceTab, terminal body: TerminalTabBody, text: String)
     -> ControlError?
   {
-    if let state = terminal.agentState, state == "working" || state == "waiting" {
+    guard !body.terminal.isCatchingUp else {
+      return ControlError(
+        code: -32000, message: "tab reconnecting (agent state not up to date; retry in a moment)")
+    }
+    if let state = body.agentState, state == "working" || state == "waiting" {
       return ControlError(
         code: -32000,
         message: "agent busy (state: \(state); answer a waiting agent with send_key)")
     }
-    guard terminal.surface.surfacePtr != nil else {
+    guard body.terminal.acceptsInput else {
       return ControlError(code: -32000, message: "tab not mounted")
     }
-    terminal.surface.pasteText(text)
-    terminal.surface.controlSendKey(ControlKey.enter)
+    guard body.terminal.hasRunningShell else {
+      return ControlError(
+        code: -32000, message: "tab starting (shell not running yet; retry in a moment)")
+    }
+    body.paste(text)
+    body.press(ControlKey.enter)
     return nil
   }
 
@@ -91,12 +95,21 @@ extension WindowController: ControlTarget {
       }
       index = found
     }
+    if let refusal = startRefusal { return .failure(refusal) }
     guard
       let opened = openTab(
         workspaceIndex: index, cwd: cwd, command: command,
         selection: selects ? .tab : .unselected, openedByJob: openedByJob)
     else { return .failure(ControlError(code: -32000, message: "spawn failed")) }
     return .success(opened.tabId)
+  }
+
+  // 起動できない間に開くと、動かないタブだけが残る。
+  var startRefusal: ControlError? {
+    guard !terminals.canStartTerminals else { return nil }
+    return ControlError(
+      code: -32000,
+      message: "terminal host not available (no tab opened; restarting, or reopen it in Orbe)")
   }
 
   func controlActivateWorkspace(workspaceId: UUID) -> (activeWorkspaceId: UUID, tabIds: [Int])? {

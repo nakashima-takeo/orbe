@@ -12,6 +12,8 @@ import unittest
 from unittest import mock
 
 SCRIPT = Path(__file__).resolve().with_name("sandbox-lifecycle.py")
+sys.path.insert(0, str(SCRIPT.parent))
+importlib.import_module("swap-app")
 SPEC = importlib.util.spec_from_file_location("sandbox_lifecycle", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 LIFECYCLE = importlib.util.module_from_spec(SPEC)
@@ -47,14 +49,18 @@ class SandboxLifecycleTests(unittest.TestCase):
     def check_launch(self, info, *options):
         self.plist.write_bytes(plistlib.dumps(info))
         log = str(self.state / "orbe.log")
-        with mock.patch.object(LIFECYCLE, "run", side_effect=["session", "", "1234"]) as run:
-            with mock.patch.object(LIFECYCLE, "coalition", side_effect=[42, 43]), mock.patch("os.kill"):
-                self.assertEqual(LIFECYCLE.open_app(str(self.state), log), 1234)
-        run.assert_any_call(
+        with (
+            mock.patch.object(LIFECYCLE, "run") as run,
+            mock.patch.object(LIFECYCLE, "boot_session", return_value="session"),
+            mock.patch.object(LIFECYCLE, "running", side_effect=[None, 1234]),
+            mock.patch.object(LIFECYCLE, "coalition", side_effect=[42, 43]),
+        ):
+            self.assertEqual(LIFECYCLE.open_app(str(self.state), log), 1234)
+        run.assert_called_once_with(
             "open", "-n", *options, "--stdout", log, "--stderr", log, str(self.app),
             "--args", "-ApplePersistenceIgnoreState", "YES",
         )
-        self.assertEqual((self.state / ".sandbox" / "coalition").read_text(), "session 42")
+        self.assertEqual((self.state / ".sandbox" / "Orbe-coalitions").read_text(), "session 42\n")
 
 
 class SandboxRunTests(unittest.TestCase):
@@ -70,9 +76,10 @@ class SandboxRunTests(unittest.TestCase):
         (self.scripts / "sandbox-lifecycle.py").write_text(
             "from pathlib import Path\n"
             "import sys\n"
-            "if sys.argv[1] == 'launch':\n"
-            "    info = Path(sys.argv[2]) / '.sandbox/Orbe.app/Contents/Info.plist'\n"
-            "    Path('launch.plist').write_bytes(info.read_bytes())\n"
+            "command, state, *rest = sys.argv[1:]\n"
+            "apps = {'launch': Path(state) / '.sandbox/Orbe.app', 'swap': Path(*rest)}\n"
+            "if app := apps.get(command):\n"
+            "    Path('launch.plist').write_bytes((app / 'Contents/Info.plist').read_bytes())\n"
             "    sys.exit(1)\n"
         )
         self.stub("codesign", "exit 0")
@@ -96,9 +103,12 @@ class SandboxRunTests(unittest.TestCase):
         path.chmod(0o755)
 
     def start(self, *args):
+        return self.sandbox_run("start", *args)
+
+    def sandbox_run(self, *args):
         return subprocess.run(
-            ["bash", self.launcher, "start", *args],
-            cwd=self.root, capture_output=True, text=True, timeout=10,
+            ["bash", self.launcher, *args],
+            cwd=self.root, capture_output=True, text=True, timeout=30,
             env={"PATH": f"{self.scripts}:{os.defpath}", "TMPDIR": str(self.root)},
         )
 
@@ -140,6 +150,23 @@ class SandboxRunTests(unittest.TestCase):
         self.plist.write_bytes(plistlib.dumps(self.info))
         info = self.info_at_launch()
         self.assertNotIn("LSBackgroundOnly", info)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS のバンドルコピーと PlistBuddy が必要")
+    def test_swap_keeps_the_launch_mode_of_the_running_copy(self):
+        for running, new in (({"LSBackgroundOnly": True}, {}), ({}, {"LSBackgroundOnly": True})):
+            with self.subTest(running=running):
+                state = self.root / "state"
+                copy = state / ".sandbox/Orbe.app/Contents/Info.plist"
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                copy.write_bytes(plistlib.dumps({"LSEnvironment": {"ORBE_STATE_DIR": str(state)}, **running}))
+                self.plist.write_bytes(plistlib.dumps({**self.info, **new}))
+
+                result = self.sandbox_run("swap", state, self.app)
+
+                self.assertEqual(result.returncode, 1, result.stderr)
+                info = plistlib.loads(self.launched.read_bytes())
+                self.assertEqual(info["LSEnvironment"]["ORBE_STATE_DIR"], str(state))
+                self.assertIs(info.get("LSBackgroundOnly"), running.get("LSBackgroundOnly"))
 
     def info_at_launch(self, *args):
         result = self.start(*args)

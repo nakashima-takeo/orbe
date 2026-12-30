@@ -52,6 +52,27 @@ extension OrbeTestCase {
   func jobsFolder() throws -> URL { try XCTUnwrap(JobStore.folder) }
 }
 
+enum TestTabIds {
+  private static let idsPerCase = 10_000
+  private nonisolated(unsafe) static var lastStandalone = 1_000_000
+  private nonisolated(unsafe) static var lastReserved = 1_000_000_000
+
+  static func next() -> Int {
+    lastStandalone += 1
+    return lastStandalone
+  }
+
+  static func reserveCase(in dir: URL) {
+    do {
+      try Data(#"{"last":\#(lastReserved)}"#.utf8)
+        .write(to: dir.appendingPathComponent("tab-ids.json"))
+    } catch {
+      fatalError("タブ番号の開始値を書けない: \(error)")
+    }
+    lastReserved += idsPerCase
+  }
+}
+
 enum TestIsolation {
   struct OpenedInEditor: Equatable {
     let path: String
@@ -168,6 +189,7 @@ enum TestIsolation {
     let dir = TestScratch.caseDir
 
     WorkspacePersistence.fileURLOverride = dir.appendingPathComponent("workspaces.json")
+    TestTabIds.reserveCase(in: dir)
     SettingsPersistence.fileURLOverride = dir.appendingPathComponent("settings.json")
     AppStatePersistence.fileURLOverride = dir.appendingPathComponent("app-state.json")
     GuiConfig.fileURLOverride = dir.appendingPathComponent("gui.conf")
@@ -224,6 +246,8 @@ enum TestIsolation {
     Ghostty.pasteboard = pasteboard
     AppPasteboard.current = pasteboard
 
+    TabTerminalsFactory.makeOverride = { SharedTerminalHost.makeTerminals() }
+
     isolateSystemRequests()
   }
 
@@ -248,6 +272,7 @@ enum TestIsolation {
   }
 
   static func endCase() {
+    SharedTerminalHost.closeTerminals()
     TestEnvironment.restore()
     Ghostty.pasteboard.releaseGlobally()
   }

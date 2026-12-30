@@ -67,8 +67,8 @@ extension ControlWireTests {
     }
 
     XCTAssertEqual(
-      result(1, "get_tab_text", ["tabId": tab])?["text"] as? String, "",
-      "get_tab_text は text で返す（surface 不在は空文字であってエラーではない）")
+      result(1, "get_tab_text", ["tabId": tab])?["text"] as? String, TabTerminalFake.visibleText,
+      "get_tab_text は text で返す")
     XCTAssertEqual(
       result(2, "send_text", ["tabId": tab, "text": "hi"])?["ok"] as? Bool, true,
       "send_text の成功は ok: true")
@@ -95,6 +95,18 @@ extension ControlWireTests {
       result?["activeWorkspaceId"] as? String, workspace.uuidString,
       "前面化した workspace を activeWorkspaceId で返す")
     XCTAssertEqual(result?["tabIds"] as? [Int], [11, 12], "mount したタブ一式を tabIds で返す")
+  }
+
+  func testQuitForUpdateAnswersWhetherTheQuitIsAccepted() {
+    let wire = startWire(target: FakeControlTarget())
+
+    for accepts in [true, false] {
+      ControlServer.shared.onQuitForUpdate = { $0(accepts) }
+
+      let result = wire.request(id: 1, method: "quit_for_update")?["result"] as? [String: Any]
+
+      XCTAssertEqual(result?["accepted"] as? Bool, accepts)
+    }
   }
 
   func testDestinationIdsReachTheirOwnDomainVerb() {

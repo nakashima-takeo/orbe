@@ -118,6 +118,8 @@ custom_rules:
       - ".*/Sources/Orbe/Core/ExternalOpener\\.swift"
       - ".*/Sources/Orbe/Core/DefaultBrowser\\.swift"
       - ".*/Sources/Orbe/Core/FinderReveal\\.swift"
+      # 端末ホストを起動する独立した実行ファイル。Orbe の境界型を参照できない。
+      - ".*/Sources/orbe-terminal-host-launcher/main\\.swift"
     regex: |-
       (?x)
       \bNSWorkspace\s*(?:=\s*)?\.\s*(?:
@@ -248,6 +250,200 @@ custom_rules:
     regex: "\\bpresentsOnScreen\\b"
     match_kinds: [identifier]
     message: "presentsOnScreen を宣言するのは、画面に出して人が見る・計測する道具だけ（通常のテストは画面と前面の隔離の対象）"
+    severity: error
+
+  test_no_fixed_wait:
+    name: "テストの固定待機と独自の待機ループ"
+    included: ".*/Tests/.*\\.swift"
+    excluded:
+      - ".*/Tests/OrbeTestSupport/RunLoopWait\\.swift$"
+      - ".*/Tests/OrbeFakeACP/.*"
+      - ".*/Tests/OrbeTests/Shots/.*"
+      - ".*/Tests/.*PerfTests(?:\\+[^/]+)?\\.swift$"
+      - ".*/Tests/OrbeTests/EditorPerfTestSupport\\.swift$"
+      - ".*/Tests/OrbeTests/EditorRowsTrialTests(?:\\+[^/]+)?\\.swift$"
+    # 変数の型は判別できないため、引数のない run() は RunLoop.main と RunLoop.current に限る。
+    # select・poll・DispatchSemaphore.wait(timeout:) はソケットやイベントの待機にも使うため対象外。
+    regex: |-
+      (?x)
+      \b(?:Thread|Task)\s*\.\s*sleep\b
+      | \.\s*sleep\s*\(\s*(?:for|until|nanoseconds)\s*:
+      | \b(?:usleep|nanosleep|clock_nanosleep)\s*\(
+      | (?<![.\w])(?<!func\s)(?:Darwin\s*\.\s*|Glibc\s*\.\s*)?sleep\s*\(
+      | \bRunLoop\s*\.\s*(?:main|current)\s*\.\s*(?:run|acceptInput)\b
+      | \.\s*(?:run\s*\(\s*(?:until|mode)|acceptInput\s*\(\s*forMode)\s*:
+      | \bCFRunLoopRun(?:InMode)?\s*\(
+      | \brunShownWindow\s*\(\s*for\s*:
+      | \.\s*asyncAfter\s*\(
+    match_kinds: [identifier, typeidentifier]
+    message: "完了の通知を利用するか、RunLoopWait.swift の waitUntil・pumpMain・sleepUntil で条件の成立を待ってください。"
+    severity: error
+
+  test_no_negative_wait:
+    name: "条件待ちのタイムアウトと反転した expectation による否定検証"
+    included: ".*/Tests/.*\\.swift"
+    excluded:
+      # 待機関数自体のタイムアウト時の戻り値を検証する。
+      - ".*/Tests/OrbeTests/RunLoopWaitTests\\.swift$"
+    # タイムアウト時のエラー処理と区別するため、アサーション内の比較だけを検査する。
+    # 第 1 引数が待機式の場合は、呼び出し全体を先読みし、括弧の有無に応じて式の直後だけを比較する。
+    # クロージャ内の単一行文字列は、開始時の # の数に応じて終端とエスケープを判定する。波括弧の入れ子は対象外。
+    regex: |-
+      (?x)
+      \bXCTAssert(?:
+          False\s*\(
+        | (?:True)?\s*\(\s*
+          (?:(?:try[!?]?\s*)?\(\s*)*(?:try[!?]?\s+)?(?:!|false\s*==)
+        | Equal\s*\(\s*false\s*,
+        | NotEqual\s*\(\s*true\s*,
+      )\s*(?:(?:try[!?]?\s+)?\(\s*)?
+        (?:try[!?]?\s+)?(?:OrbeTestSupport\s*\.\s*)?(?:waitUntil|sleepUntil)\b
+      | \bXCTAssert
+        (?=(?:True|(?:Not)?Equal)?\s*\(\s*
+          (?<open>(?:try[!?]?\s+)?\(\s*)?
+          (?<wait>
+            (?:try[!?]?\s+)?(?:OrbeTestSupport\s*\.\s*)?(?:waitUntil|sleepUntil)\b\s*
+            (?:\(
+              (?:[^(){}]++|\{
+                (?:
+                    [^{}"\#]++ | \#++(?!")
+                  | "(?!"")(?:\\[^\n\r]|[^"\\\n\r]++)*+"
+                  | (?<argumentHashes>\#++)"(?!""[\n\r])
+                    (?:[^"\\\n\r]++|"(?!\k<argumentHashes>)|\\(?:\k<argumentHashes>[^\#\n\r])?+)*+
+                    "\k<argumentHashes>
+                )*+
+              \})*+
+            \)\s*)?
+            (?:\{
+              (?:
+                  [^{}"\#]++ | \#++(?!")
+                | "(?!"")(?:\\[^\n\r]|[^"\\\n\r]++)*+"
+                | (?<trailingHashes>\#++)"(?!""[\n\r])
+                  (?:[^"\\\n\r]++|"(?!\k<trailingHashes>)|\\(?:\k<trailingHashes>[^\#\n\r])?+)*+
+                  "\k<trailingHashes>
+              )*+
+            \}\s*)?
+          )
+        )
+        (?:
+            (?:True)?\s*\(\s*(?=(?:\k<open>\k<wait>\)\s*|\k<wait>) ==\s*false\b)
+          | Equal\s*\(\s*(?=(?:\k<open>\k<wait>\)\s*|\k<wait>) ,\s*false\b)
+          | NotEqual\s*\(\s*(?=(?:\k<open>\k<wait>\)\s*|\k<wait>) ,\s*true\b)
+        )
+      | \bisInverted\b
+    match_kinds: [keyword, identifier, typeidentifier]
+    message: "否定条件は処理の完了やキュー上の目印まで進めてから検証してください。判断基準は docs/testing/test-architecture.md の「待ち」を参照してください。"
+    severity: error
+
+  test_holds_allowlist:
+    name: "holds(for:) の使用範囲"
+    included: ".*/Tests/.*\\.swift"
+    excluded:
+      # 定義と関数自体のテスト
+      - ".*/Tests/OrbeTestSupport/RunLoopWait\\.swift$"
+      - ".*/Tests/OrbeTests/RunLoopWaitTests\\.swift$"
+      # タイマーやアニメーションの時計を差し替えられない。
+      - ".*/Tests/OrbeEditorEngineTests/RenderLoopTests\\.swift$"
+      - ".*/Tests/OrbeTests/EditorDiffTests\\+PullRequestCommentReveal\\.swift$"
+      - ".*/Tests/OrbeTests/GearGimmickTests\\.swift$"
+      - ".*/Tests/OrbeTests/GroupFacesViewTests\\.swift$"
+      - ".*/Tests/OrbeTests/HarnessTurnSpineTests\\+Model\\.swift$"
+      - ".*/Tests/OrbeTests/HostedTerminalTests\\.swift$"
+      - ".*/Tests/OrbeTests/OptionHoldMonitorTests\\.swift$"
+      - ".*/Tests/OrbeTests/ProjectSearchPaneTests\\.swift$"
+      - ".*/Tests/OrbeTests/ProjectSearchTests\\.swift$"
+      - ".*/Tests/OrbeTests/RootFilesTests\\.swift$"
+      - ".*/Tests/OrbeTests/ScmPanelTests\\.swift$"
+      - ".*/Tests/OrbeTests/WindowControllerHarnessAdapterTests\\+OverlayLifecycle\\.swift$"
+      # 非同期処理の完了を観測できない。
+      - ".*/Tests/OrbeTests/AgentLauncherTests\\.swift$"
+      - ".*/Tests/OrbeTests/BranchPullRequestTests\\+Activation\\.swift$"
+      - ".*/Tests/OrbeTests/BranchPullRequestTests\\+Reload\\.swift$"
+      - ".*/Tests/OrbeTests/EditorDiffTests\\+AllChangesTransitions\\.swift$"
+      - ".*/Tests/OrbeTests/FileTreeTests\\+Chains\\.swift$"
+      - ".*/Tests/OrbeTests/FindInProjectTests\\.swift$"
+      - ".*/Tests/OrbeTests/GitHubCLIBranchFetchTests\\.swift$"
+      - ".*/Tests/OrbeTests/GitRunnerTimeoutTests\\.swift$"
+      - ".*/Tests/OrbeTests/GitWorktreeQueueingTests\\.swift$"
+      - ".*/Tests/OrbeTests/HarnessACPConnectionTests\\+Lifecycle\\.swift$"
+      - ".*/Tests/OrbeTests/HarnessACPConnectionTests\\+Recording\\.swift$"
+      - ".*/Tests/OrbeTests/HarnessEngineTests\\+ApprovalPolicyIsolation\\.swift$"
+      - ".*/Tests/OrbeTests/HarnessEngineTests\\+ApprovalPolicyRecovery\\.swift$"
+      - ".*/Tests/OrbeTests/HarnessEngineTests\\+ApprovalPolicyWindowAndSync\\.swift$"
+      - ".*/Tests/OrbeTests/HarnessEngineTests\\+PermissionHookWindow\\.swift$"
+      - ".*/Tests/OrbeTests/HarnessEngineTests\\+SetModelExclusion\\.swift$"
+      - ".*/Tests/OrbeTests/HarnessHookEngineTests\\+Boundaries\\.swift$"
+      - ".*/Tests/OrbeTests/HarnessHookEngineTests\\.swift$"
+      - ".*/Tests/OrbeTests/HarnessHookRunnerTests\\.swift$"
+      - ".*/Tests/OrbeTests/HarnessMCPServerTests\\.swift$"
+      - ".*/Tests/OrbeTests/HarnessRuntimeAndTerminationTests\\+Guards\\.swift$"
+      - ".*/Tests/OrbeTests/HarnessTerminationAndCloseGateTests\\+ShutdownLimit\\.swift$"
+      - ".*/Tests/OrbeTests/JobRunnerTests\\+Adapters\\.swift$"
+      - ".*/Tests/OrbeTests/JobRunnerTests\\+Continuing\\.swift$"
+      - ".*/Tests/OrbeTests/JobRunnerTests\\+Conversations\\.swift$"
+      - ".*/Tests/OrbeTests/JobRunnerTests\\+WorktreeInterruptions\\.swift$"
+      - ".*/Tests/OrbeTests/JobRunnerTests\\+WorktreeOwnership\\.swift$"
+      - ".*/Tests/OrbeTests/JobRunnerTests\\+WorktreeUse\\.swift$"
+      - ".*/Tests/OrbeTests/JobRunnerTests\\+Worktrees\\.swift$"
+      - ".*/Tests/OrbeTests/LeavingTerminalTests\\.swift$"
+      - ".*/Tests/OrbeTests/PullRequestStateTests\\+Reload\\.swift$"
+      - ".*/Tests/OrbeTests/PullRequestStateTests\\.swift$"
+      - ".*/Tests/OrbeTests/RootFilesWritesTests\\+Partial\\.swift$"
+      - ".*/Tests/OrbeTests/ScmAutoFetchPanelTests\\.swift$"
+      - ".*/Tests/OrbeTests/SharedBranchFetchesTests\\.swift$"
+      - ".*/Tests/OrbeTests/ShellPATHTests\\.swift$"
+      - ".*/Tests/OrbeTests/TestIsolationTests\\.swift$"
+      - ".*/Tests/OrbeTests/WindowControllerTabControlTests\\.swift$"
+      - ".*/Tests/OrbeTests/WindowControllerTabGroupTests\\+Group\\.swift$"
+      - ".*/Tests/OrbeTests/WindowControllerWindowCommandTests\\.swift$"
+      - ".*/Tests/OrbeTests/WorkspaceCreateFitTests\\.swift$"
+      - ".*/Tests/OrbeTests/WorktreeCleanerTests\\.swift$"
+      - ".*/Tests/OrbeTests/WorktreeCreateBaseTests\\.swift$"
+      - ".*/Tests/OrbeTests/WorktreePaletteRemoteLedgerProviderTests\\.swift$"
+    regex: "(?<![.\\w])(?:OrbeTestSupport\\s*\\.\\s*)?holds\\s*\\(\\s*for\\s*:"
+    match_kinds: [identifier, typeidentifier]
+    message: "docs/testing/test-architecture.md の「待ち」に従い、時計を差し替えられない場合か処理の完了を観測できない場合に限り、許可一覧に登録してください。"
+    severity: error
+
+  test_pump_main_once_allowlist:
+    name: "pumpMainOnce() の使用範囲"
+    included: ".*/Tests/.*\\.swift"
+    excluded:
+      # 定義と関数自体のテスト
+      - ".*/Tests/OrbeTestSupport/RunLoopWait\\.swift$"
+      - ".*/Tests/OrbeTests/RunLoopWaitTests\\.swift$"
+      # 処理の完了を観測できず、ランループを 1 周進める必要がある。
+      - ".*/Tests/OrbeEditorEngineTests/SurfaceFlushTests\\.swift$"
+      - ".*/Tests/OrbeEditorEngineTests/SurfaceZonesTests\\+Pointer\\.swift$"
+      - ".*/Tests/OrbeEditorEngineTests/SurfaceInputMethodTests\\+NSTextView\\.swift$"
+      - ".*/Tests/OrbeTests/EditorTextFieldTests\\.swift$"
+      - ".*/Tests/OrbeTests/PrOverviewListFixture\\.swift$"
+      - ".*/Tests/OrbeTests/ScreenIsolationTests\\.swift$"
+      - ".*/Tests/OrbeTests/WindowMouseDelivery\\.swift$"
+    regex: "\\bpumpMainOnce\\b"
+    match_kinds: [identifier]
+    message: "条件の成立には pumpMain(until:) を使用してください。ランループを 1 周進める必要がある場合に限り、許可一覧に登録してください。"
+    severity: error
+
+  test_cgevent_source:
+    name: "テスト用 CGEvent の入力状態の隔離"
+    included: ".*/Tests/.*\\.swift"
+    # 変数の参照先は判別できないため、SyntheticInput.source の直接指定を求める。
+    # 型名を省略した .init はイベント固有の引数ラベルで識別する。withDataAllocator: は入力源を取らない。
+    regex: |-
+      (?x)
+      \bCGEvent(?:\s*\.\s*init)?\s*\(
+        (?!\s*(?:
+            (?:keyboardEventSource|mouseEventSource|scrollWheelEvent2Source|source)\s*:\s*
+            (?:OrbeTestSupport\s*\.\s*)?SyntheticInput\s*\.\s*source\b(?=\s*[,)])
+          | withDataAllocator\s*:
+        ))
+      | (?<![\w)])\.\s*init\s*\(
+        (?=\s*(?:keyboardEvent|mouseEvent|scrollWheelEvent2)Source\s*:)
+        (?!\s*(?:keyboardEvent|mouseEvent|scrollWheelEvent2)Source\s*:\s*
+            (?:OrbeTestSupport\s*\.\s*)?SyntheticInput\s*\.\s*source\b(?=\s*[,)]))
+    match_kinds: [keyword, identifier, typeidentifier]
+    message: "利用者の入力状態から隔離するため、CGEvent の生成には SyntheticInput.source を指定してください。"
     severity: error
 
   user_defaults_seam:
