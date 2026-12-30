@@ -93,6 +93,8 @@ JSON のオブジェクト。正本は `KeptTab.swift` の `WireKeptTab`。**公
 | `report.stateChangedAt` | 状態変化時刻 | 一覧を受け取った時刻にする |
 | `report.notifiedWait.state` | [通知による待ち](../agent/notify.md#端末への状態の通知)。続いていれば `waiting`、終わっていれば `ended` | 待ちは無いものとする。`report.state` が `waiting` でないのに `waiting` のときも同じ |
 | `report.notifiedWait.at` | 待ちが終わった時刻 | 一覧を受け取った時刻にする |
+| `report.completion` | claude の[バックグラウンドの作業を残して終わった応答](../agent/notify.md#バックグラウンドの作業を残した応答の終わり)を預かっているときに付く | 預かっていないとする。`report.state` が `working` か `waiting` でないとき、codex・agy に付いていたときも同じ |
+| `report.completion.message` | 応答文（`text`・`source`） | 応答文は無いものとする |
 | `report.turn` | codex・agy の[状態を通知が決めている](../agent/notify.md#codexagy-の状態)ときだけ付く、今のターン | 状態を hook の報告が決めているとする。次の通知から、通知が決める。claude に付いていたときも、無いものとする |
 | `report.turn.hasConversation` | 今のターンで会話の ID を採ったか | 採っていない |
 | `report.turn.completion.sessionId`・`report.turn.completion.message` | 直前の完了の報告の、会話の ID と文言（`text`・`source`） | その項目だけを無いものとする |
