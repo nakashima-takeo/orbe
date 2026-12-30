@@ -35,7 +35,7 @@ final class HelpKeyMonitorTests: OrbeTestCase {
       func consumes(_ event: NSEvent) -> Bool {
         HelpKeyMonitor.consumesKeyDown(event, composing: composing)
       }
-      XCTAssertTrue(consumes(key("q", modifierFlags: .command)), "⌘Q 終了")
+      XCTAssertTrue(consumes(key("q", modifierFlags: .command)), "⌘Q 画面を閉じる")
       XCTAssertTrue(consumes(key("h", modifierFlags: [.command, .option])), "⌘⌥H ほかを隠す")
       XCTAssertTrue(consumes(upArrow([.command, .option])), "⌘⌥↑")
       XCTAssertFalse(consumes(key("h", modifierFlags: .command)))

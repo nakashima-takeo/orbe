@@ -46,7 +46,7 @@ extension L10n {
     .helpShortcutScmCommitAndPush: (
       "ソース管理のメッセージでコミットしてプッシュ", "Commit and push from the Source Control message"
     ),
-    .helpShortcutQuit: ("Orbe を終了", "Quit Orbe"),
+    .helpShortcutCloseWindow: ("画面を閉じる", "Close Window"),
     .helpShortcutSwitchWorkspace: (
       "ワークスペースを切り替え・作成", "Switch / create workspace"
     ),

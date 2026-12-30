@@ -174,18 +174,27 @@ extension JobConversationTabTests {
     XCTAssertEqual(wc.current.id, workspace)
   }
 
-  func testClickingAWaitOpensItsConversationWhileAnotherOfTheRunIsVisible() throws {
+  func testEveryWaitIsListedOnceUntilAnsweredAndOpensItsOwnConversation() throws {
     let id = try start(
       steps: ["a", "b"].map { JobRunnerTests.agent($0, "!permission \($0)") })
     pumpMain(until: { runner.waitNotices.count == 2 }, timeout: 20, "確認待ちが 2 つにならない")
     let waits = runner.waitNotices
     let conversations = waits.compactMap { $0.wait?.conversation }
     XCTAssertEqual(try runner.conversationsToOpen(of: id).map(\.id), conversations, "前提")
+    pumpMain(until: { wc.attentionStore.count == 2 }, "確認待ちを件数に加えない")
+    let listed = wc.attentionStore.jobWaits.map(\.notice)
+    XCTAssertEqual(listed, waits, "待っている時間の長い順に並ばない")
 
-    for (notice, conversation) in zip(waits, conversations) {
+    for (notice, conversation) in zip(listed, conversations) {
       wc.openConversation(of: notice)
       XCTAssertEqual(wc.visibleTab?.harnessBody?.conversationId, conversation)
     }
+    wc.flushChrome()
+    XCTAssertEqual(wc.attentionStore.count, 2, "会話をタブで開くと、件数が変わる")
+
+    try allow(in: XCTUnwrap(wc.visibleTab?.harnessBody))
+    pumpMain(until: { wc.attentionStore.count == 1 }, timeout: 20, "答えた確認待ちが件数に残る")
+    XCTAssertEqual(wc.attentionStore.jobWaits.map(\.notice), [waits[0]])
   }
 
   func testAnOpenTabDoesNotRepeatTheNotices() throws {

@@ -27,11 +27,15 @@ extension WindowController {
       scheduleHiddenWakes(for: current)
     }
     scheduleSave()
-    if showsNotice, presentsUI { showReopenedNotice() }
+    if showsNotice, presentsUI, !isShowingReopenedNotice {
+      isReopenedNoticePending = true
+      showPendingReopenedNotice()
+    }
   }
 
-  private func showReopenedNotice() {
-    guard !isShowingReopenedNotice else { return }
+  func showPendingReopenedNotice() {
+    guard isReopenedNoticePending, window.isOpen else { return }
+    isReopenedNoticePending = false
     isShowingReopenedNotice = true
     MainActor.assumeIsolated {
       TerminalsReopenedAlert.make(language: localization.language)

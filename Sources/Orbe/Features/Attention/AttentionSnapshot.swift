@@ -31,6 +31,11 @@ struct AttentionRow: Equatable {
   }
 }
 
+struct JobWaitRow: Equatable {
+  let workspaceName: String
+  let notice: JobNotice
+}
+
 enum AttentionSnapshot {
   static let attentionStates: Set<String> = ["waiting", "done", "working"]
 

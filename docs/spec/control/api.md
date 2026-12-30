@@ -74,7 +74,7 @@ workspace の ID を読む動詞は、どれも同じ規則で `workspaceId` を
 
 全イベントに、kind やタブを問わず **1 本の単調増加 `seq`**（1 始まり・プロセス内のみ・永続しない）を振り、直近の一定件数を履歴として保持する。列を 1 本にするのは、待機のフィルタが kind とタブを自由に組み合わせるため——列が分かれると「この位置より後」を 1 つの数で言えない。
 
-イベントの形は `{kind, tabId, seq, value?, message?, sessionId?, failed?}`。`value` は kind 固有（`agent_state` は状態語で、報告が消えたときは `clear`。`title` はタイトル、`pwd` は path。`tab_closed` は持たない）。`message` / `sessionId` は `agent_state` だけが持ち、その遷移の時点でタブが持っていた文言と session id（無ければキー欠落）——配信時にタブを読み直す形にしないのは、done→idle の消費や次の遷移と競合するため。端末ホストが落ちて[開き直した](../terminal/core.md#端末ホストが終わったとき)タブは、`tab_closed` を出さず、状態の報告が無かったタブでも `clear` を 1 回出す——エージェントが消えたことを、待っている側に伝えるため。起動の応答を待つ間に端末ホストを使えなくなって起動前に戻ったタブ、端末の[起動に失敗した](../terminal/core.md#端末の状態)タブ、シェルが終わって[画面だけが残った](../terminal/core.md#ライフサイクル)タブも、同じ理由で `clear` を 1 回出す。シェルが終わってそのまま閉じるタブは、`tab_closed` だけを出す。
+イベントの形は `{kind, tabId, seq, value?, message?, sessionId?, failed?}`。`value` は kind 固有（`agent_state` は状態語で、報告が消えたときは `clear`。`title` はタイトル、`pwd` は path。`tab_closed` は持たない）。`message` / `sessionId` は `agent_state` だけが持ち、その遷移の時点でタブが持っていた文言と session id（無ければキー欠落）——配信時にタブを読み直す形にしないのは、done→idle の消費や次の遷移と競合するため。端末ホストが落ちて[開き直した](../terminal/core.md#端末ホストが終わったとき)タブは、`tab_closed` を出さず、状態の報告が無かったタブでも `clear` を 1 回出す——エージェントが消えたことを、待っている側に伝えるため。起動の応答を待つ間に端末ホストを使えなくなって起動前に戻ったタブ、端末の[起動に失敗した](../terminal/core.md#端末の状態)タブ、シェルが終わって[画面だけが残った](../terminal/core.md#タブと端末を閉じる)タブも、同じ理由で `clear` を 1 回出す。シェルが終わってそのまま閉じるタブは、`tab_closed` だけを出す。
 
 `failed: true` は、ターンが失敗して（API エラー・利用上限）`done` になった `agent_state` にだけ付き、`message` は失敗の文言になる。失敗はこの欄で見分ける——文言は表示言語で変わるため。付くのは、[端末への状態の通知](../agent/notify.md#codexagy-の状態)が届く codex・agy のタブだけ。claude の hook の報告は API エラーと完了を区別せず、ハーネスタブのイベントもこの欄を持たない。
 
