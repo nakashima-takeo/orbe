@@ -195,7 +195,7 @@ private struct Collector {
     for (index, block) in log.bodyBlocks.enumerated() {
       let fragment = parent.appending(.body(index))
       switch block {
-      case .prose(let text), .code(let text):
+      case .prose(let text), .code(let text), .toolOutput(let text):
         add(text, at: fragment, expanding: expansions)
       case .detailLine(let text):
         add(text, at: fragment, expanding: expansions)

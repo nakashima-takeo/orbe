@@ -28,16 +28,15 @@ final class HarnessMCPToolRegistryTests: OrbeTestCase {
     .object(["name": .string("Agent"), "arguments": .object(arguments)])
   }
 
-  func testAgentAcceptsPromptOnlyAndPassesCLIAndModel() async throws {
+  func testAgentAcceptsPromptOnlyAndPassesTheSpecifiedTarget() async throws {
     let recorder = Recorder()
     let registry = makeRegistry(recorder: recorder)
-    for arguments in [
-      ["prompt": HarnessJSONValue.string("調査して")],
-      [
-        "prompt": .string("実装して"), "role": .string("implementer"), "cli": .string("codex"),
-        "model": .string("gpt-5.4"), "skill": .string("ship"), "group": .string("g1"),
-      ],
-    ] {
+    let specified: [String: HarnessJSONValue] = [
+      "prompt": .string("実装して"), "role": .string("implementer"), "cli": .string("codex"),
+      "model": .string("gpt-5.4"), "effort": .string("high"), "skill": .string("ship"),
+      "group": .string("g1"),
+    ]
+    for arguments in [["prompt": .string("調査して")], specified] {
       guard case .invoke(let invocation) = registry.prepareCall(params: call(arguments)) else {
         return XCTFail("受け付ける: \(arguments)")
       }
@@ -47,20 +46,28 @@ final class HarnessMCPToolRegistryTests: OrbeTestCase {
       recorder.agentInputs,
       [
         HarnessAgentInput(
-          prompt: "調査して", role: nil, cli: nil, model: nil, skill: nil, group: nil, resume: nil),
+          prompt: "調査して", role: nil, cli: nil, model: nil, effort: nil, skill: nil, group: nil,
+          resume: nil),
         HarnessAgentInput(
-          prompt: "実装して", role: "implementer", cli: .codex, model: "gpt-5.4", skill: "ship",
-          group: "g1", resume: nil),
+          prompt: "実装して", role: "implementer", cli: .codex, model: "gpt-5.4", effort: "high",
+          skill: "ship", group: "g1", resume: nil),
       ])
+    let definition = try XCTUnwrap(
+      registry.toolDefinitions.first { $0["name"] == .string("Agent") })
+    let offered = try XCTUnwrap(definition["inputSchema"]?["properties"]?.objectValue)
+    XCTAssertEqual(
+      Set(offered.keys), Set(specified.keys).union(["resume"]), "受け付ける引数だけをすべて示す")
   }
 
-  func testAgentRejectsInvalidCLIAndEmptyModel() {
+  func testAgentRejectsInvalidCLIAndEmptyStrings() {
     let recorder = Recorder()
     let registry = makeRegistry(recorder: recorder)
     let invalid: [[String: HarnessJSONValue]] = [
       ["prompt": .string("x"), "cli": .string("gemini")],
       ["prompt": .string("x"), "cli": .int(1)],
       ["prompt": .string("x"), "model": .string("")],
+      ["prompt": .string("x"), "model": .string("gpt-5.4"), "effort": .string("")],
+      ["prompt": .string("x"), "group": .string("")],
       ["prompt": .string("x"), "kind": .string("codex")],
       ["cli": .string("codex")],
     ]

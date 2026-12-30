@@ -40,6 +40,8 @@ let agentUsage = """
   <session-id> also comes from `orb tab list --json` (agentSessionId).
   --timeout-ms defaults to 30000; timing out exits 124 with ready:false and
   timedOut:true — the tab is open, the agent just has not reported yet.
+  While terminals cannot start, both fail with -32000 and open no tab; resume
+  still returns the tab where the session is already running.
   prompt sends <text> plus enter to the agent in <tab> and blocks until the
   agent stops: exit 0 when it finishes (state done), 3 when it asks a question
   or requests approval (state waiting; answer with `orb tab key`), 4 when the
@@ -47,9 +49,11 @@ let agentUsage = """
   usage limit (state done with failed:true, reported for codex and agy only;
   the same tab can be prompted again), 124 on timeout (default 3600000 ms).
   Without --json, stdout is the agent's message only (empty if none). A working
-  or waiting agent is refused with -32000 and nothing is sent. --text / --stdin
-  follow `orb tab send`. After exit 3, get the final answer with `orb wait`
-  (see WAITING), starting from the seq of `prompt --json`, or of the
+  or waiting agent, or a tab whose shell has not started yet (tab starting) or
+  that is still reconnecting (tab reconnecting), is refused with -32000 and
+  nothing is sent; retry the last two in a moment. --text / --stdin follow
+  `orb tab send`. After exit 3, get the final answer with `orb wait` (see
+  WAITING), starting from the seq of `prompt --json`, or of the
   `orb tab key --json` that answered.
 
   WAITING:

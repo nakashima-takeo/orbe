@@ -1,5 +1,6 @@
 import Foundation
 import OrbeSessionLog
+import OrbeTerminalWire
 import XCTest
 
 @testable import Orbe
@@ -9,7 +10,7 @@ final class TerminalTabIdentityTests: OrbeTestCase {
 
   private func recording(_ tab: WorkspaceTab) -> () -> [Transition] {
     var log: [Transition] = []
-    tab.terminalBody!.onIdentityTransition = { log.append($0) }
+    tab.terminalBody!.onIdentityTransition = { transition, _ in log.append(transition) }
     return { log }
   }
 
@@ -123,7 +124,8 @@ final class TerminalTabIdentityTests: OrbeTestCase {
         cwd: "/tmp", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: nil),
       resumeSpawn: { _ in nil })
     let log = recording(tab)
-    tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "s-9"))
+    tab.terminalBody!.applyReport(
+      AgentHookReport(agent: "claude", state: "idle", sessionId: "s-9"))
     XCTAssertEqual(log(), [], "未消費チケット宛の報告は破棄＝同一性も動かない")
     XCTAssertTrue(tab.terminalBody!.isDormant)
   }

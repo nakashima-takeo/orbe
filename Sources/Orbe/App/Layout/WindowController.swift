@@ -8,8 +8,13 @@ final class WindowController: NSObject, NSWindowDelegate {
   let model: AppShellModel
   private let hostingView: ChromeHostingView
   let store: SessionStore
+  let tabIds: TabIdSequence
   let harnessRuntime: HarnessRuntime
   let harnessResumeConnector: HarnessResumeConnector?
+  let terminals: any TabTerminals
+  var onFirstListed: (() -> Void)?
+  var closedBeforeConnecting: Set<Int> = []
+  var isShowingReopenedNotice = false
   weak var pendingAdapterRetryTab: WorkspaceTab?
   weak var lastExposedHarnessTab: WorkspaceTab?
   weak var shownHomeStream: HarnessStreamModel?
@@ -66,10 +71,18 @@ final class WindowController: NSObject, NSWindowDelegate {
   var current: Workspace { store.current }
   var presentedOverlay: AppShellModel.Overlay { model.overlay }
 
-  init(window: OrbeWindow = OrbeWindow(), harnessResumeConnector: HarnessResumeConnector? = nil) {
+  init(
+    window: OrbeWindow = OrbeWindow(), harnessResumeConnector: HarnessResumeConnector? = nil,
+    terminals: any TabTerminals = TabTerminalsFactory.make()
+  ) {
     self.window = window
     self.harnessResumeConnector = harnessResumeConnector
+    self.terminals = terminals
     let persistedOutcome = WorkspacePersistence.loadOutcome()
+    tabIds = TabIdSequence(
+      file: WorkspacePersistence.fileURL?.deletingLastPathComponent()
+        .appendingPathComponent("tab-ids.json"),
+      continuing: persistedOutcome.file)
     harnessRuntime = MainActor.assumeIsolated { HarnessRuntime.open(for: persistedOutcome) }
     let statusModel = StatusRowModel()
     self.statusModel = statusModel
@@ -82,9 +95,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     store = SessionStore()
     optionHold = OptionHoldMonitor(window: window)
     super.init()
-    wireOptionHold()
-    wireHarnessWindowEvents()
-    wireHarnessRuntime()
+    wireComponents()
 
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
@@ -96,7 +107,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     wireChromeCallbacks()
 
     HomeFolder.ensureDirectory()
-    if case .loaded(let file) = persistedOutcome {
+    if let file = persistedOutcome.file {
       restore(from: file)
     } else {
       let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -166,9 +177,16 @@ final class WindowController: NSObject, NSWindowDelegate {
     }
     window.onFlagsChanged = { [weak self] event in
       if !event.modifierFlags.contains(.command) {
-        self?.activeTab?.terminalBody?.surface.clearHoveredLink()
+        self?.activeTab?.terminalBody?.surfaceView?.clearHoveredLink()
       }
     }
+  }
+
+  private func wireComponents() {
+    wireOptionHold()
+    wireHarnessWindowEvents()
+    wireHarnessRuntime()
+    wireTerminals()
   }
 
   private func wireOptionHold() {
@@ -190,17 +208,20 @@ final class WindowController: NSObject, NSWindowDelegate {
     case .terminal(let body):
       body.localization = localization
       body.onPwdChange = { [weak self, weak tab] in self?.tabDidReportPwd(tab) }
-      body.onAgentStateChange = { [weak self] in
-        self?.consumeVisibleTabDone()
-        self?.refreshChrome()
+      body.onAgentStateChange = { [weak self, weak tab] in
+        guard let self, let tab else { return }
+        keep(tab)
+        consumeVisibleTabDone()
+        refreshChrome()
       }
       body.onAgentNeedsAttention = { [weak self, weak tab] in
         guard let self, let tab, let notification = agentNotification(for: tab) else { return }
         deliver(notification)
       }
-      body.onIdentityTransition = { [weak self, weak tab] transition in
+      body.onIdentityTransition = { [weak self, weak tab] transition, date in
         guard let self, let tab else { return }
-        self.recordSessionEvent(transition, of: tab)
+        self.recordSessionEvent(transition, at: date, of: tab)
+        self.scheduleSave()
       }
     case .harness(let body):
       wireHarnessBody(body, for: tab)
@@ -249,7 +270,7 @@ final class WindowController: NSObject, NSWindowDelegate {
       return
     }
     let old = tab.group
-    let restoreSearchFocus = tab.terminalBody?.surface.searchBar?.fieldFocusRestorer()
+    let restoreSearchFocus = tab.terminalBody?.surfaceView?.searchBar?.fieldFocusRestorer()
     moveToGroup(tab, key: key)
     let reordered = store.regroup(tab) == activeWorkspace
     reconcileContent()

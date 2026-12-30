@@ -1,4 +1,6 @@
 import Foundation
+import OrbeSessionLog
+import OrbeTerminalWire
 
 enum AgentSlot: Equatable {
   case none
@@ -24,9 +26,35 @@ extension AgentSlot {
     return false
   }
 
-  mutating func apply(_ hookReport: AgentHookReport, at date: Date) -> Bool {
+  var identity: SessionEvent.Agent? {
+    guard let session, let sessionId = session.sessionId else { return nil }
+    return SessionEvent.Agent(command: session.command, sessionId: sessionId)
+  }
+
+  struct Applied {
+    var hasChangedState: Bool
+    var date: Date
+    var reason: String?
+  }
+
+  // 反映しない報告では nil を返す。
+  mutating func apply(_ report: TerminalReport, receivedAt: Date) -> Applied? {
+    switch report {
+    case .hook(let bytes):
+      guard let report = AgentHookReport(bytes)?.validated else { return nil }
+      let date = AgentReport.time(report.reportedAt, receivedAt: receivedAt)
+      return Applied(
+        hasChangedState: apply(report, at: date), date: date, reason: report.reason)
+    case .programStatus(let status, let reportedAt):
+      let date = AgentReport.time(reportedAt, receivedAt: receivedAt)
+      return Applied(hasChangedState: apply(status.validated, at: date), date: date)
+    }
+  }
+
+  // 状態が変わったかを返す。
+  private mutating func apply(_ hookReport: AgentHookReport, at date: Date) -> Bool {
     if isDormant { return false }
-    if hookReport.state == "clear" {
+    if hookReport.state == AgentHookReport.clearedState {
       let hadAgent = self != .none
       self = .none
       return hadAgent
@@ -49,7 +77,7 @@ extension AgentSlot {
       self = .live(session: session, report: prior)
       return false
     }
-    let message = hookReport.message.map(AgentReport.Message.text)
+    let message = hookReport.agentMessage.map(AgentReport.Message.text)
     guard let prior = report, prior.state == hookReport.state else {
       self = .live(
         session: session,
@@ -57,7 +85,7 @@ extension AgentSlot {
           state: hookReport.state, message: message, stateChangedAt: date, notified: notified))
       return true
     }
-    let keepsMessage = hookReport.message?.source != "tool" && prior.message?.isFromTool == true
+    let keepsMessage = hookReport.messageSource != "tool" && prior.message?.isFromTool == true
     self = .live(
       session: session,
       report: AgentReport(
@@ -66,48 +94,50 @@ extension AgentSlot {
     return false
   }
 
-  mutating func apply(_ status: ProgramStatus, at date: Date) -> Bool {
-    guard !isDormant, status.id == nil else { return false }
-    // clear は送り主を名乗らない。コマンドの終わりと端末の全リセットも clear で届く。
-    if status.state == .clear { return applyClear(status, at: date) }
+  private mutating func applyClear(at date: Date) -> Bool {
+    if case .live(let session, let prior?) = self, case .state = prior.notified {
+      self = .live(session: session, report: nil)
+      return true
+    }
+    return endWait(as: "idle", at: date)
+  }
+
+  private mutating func apply(_ status: ProgramStatus, at date: Date) -> Bool {
+    if isDormant { return false }
+    // clear は送り主を名乗らない。
+    if status.state == .clear { return applyClear(at: date) }
     guard let sender = AgentCatalog.profiles.first(where: { $0.programStatus.app == status.app })
     else { return false }
     switch sender.programStatus.decides {
     case .waits:
       guard session?.command == sender.command else { return false }
-      return applyWait(status, at: date)
+      return status.state == .blocked
+        ? startWait(status, at: date)
+        : endWait(as: status.state == .working ? "working" : "idle", at: date)
     case .state:
       if status.state == .working, self == .none { return false }
       return applyState(status, of: sender.command, at: date)
     }
   }
 
-  private mutating func applyClear(_ status: ProgramStatus, at date: Date) -> Bool {
+  private mutating func startWait(_ status: ProgramStatus, at date: Date) -> Bool {
     guard case .live(let session, let prior?) = self else { return false }
-    if case .state = prior.notified {
-      self = .live(session: session, report: nil)
-      return true
-    }
-    return applyWait(status, at: date)
+    let ongoing = prior.state == "waiting" ? prior : nil
+    let keepsMessage = status.kind == .question && ongoing?.message?.isFromTool == true
+    self = .live(
+      session: session,
+      report: AgentReport(
+        state: "waiting", message: keepsMessage ? ongoing?.message : status.reportMessage,
+        stateChangedAt: ongoing?.stateChangedAt ?? date, notified: .wait))
+    return ongoing == nil
   }
 
-  private mutating func applyWait(_ status: ProgramStatus, at date: Date) -> Bool {
-    guard case .live(let session, let prior?) = self else { return false }
-    let next: AgentReport
-    if status.state == .blocked {
-      let ongoing = prior.state == "waiting" ? prior : nil
-      let keepsMessage = status.kind == .question && ongoing?.message?.isFromTool == true
-      next = AgentReport(
-        state: "waiting", message: keepsMessage ? ongoing?.message : status.reportMessage,
-        stateChangedAt: ongoing?.stateChangedAt ?? date, notified: .wait)
-    } else {
-      guard prior.notified == .wait else { return false }
-      next = AgentReport(
-        state: status.state == .working ? "working" : "idle", stateChangedAt: date,
-        notified: .waitEnded(at: date))
-    }
-    self = .live(session: session, report: next)
-    return next.state != prior.state
+  private mutating func endWait(as state: String, at date: Date) -> Bool {
+    guard case .live(let session, let prior?) = self, prior.notified == .wait else { return false }
+    self = .live(
+      session: session,
+      report: AgentReport(state: state, stateChangedAt: date, notified: .waitEnded(at: date)))
+    return state != prior.state
   }
 
   private mutating func applyState(
@@ -116,7 +146,7 @@ extension AgentSlot {
     let current = session?.command == command ? self : .none
     var session = current.session ?? AgentSession(command: command, sessionId: nil)
     let prior = current.report
-    var turn = AgentReport.Turn(continuing: prior, of: command)
+    var turn = AgentReport.Turn(continuing: prior)
     let state: String
     var message: AgentReport.Message?
     switch status.state {
@@ -134,8 +164,10 @@ extension AgentSlot {
     case .error:
       state = "done"
       message = .turnFailed(detail: status.message)
-    case .idle, .clear:
+    case .idle:
       state = "idle"
+    case .clear:
+      return false
     }
     let ongoing = prior?.state == state ? prior : nil
     self = .live(
@@ -153,22 +185,9 @@ extension ProgramStatus {
   }
 }
 
-struct AgentHookReport: Equatable {
-  var agent: String
-  var state: String
-  var sessionId: String?
-  var message: AgentMessage?
-  var reason: String?
-
-  init(
-    agent: String, state: String, sessionId: String? = nil, message: AgentMessage? = nil,
-    reason: String? = nil
-  ) {
-    self.agent = agent
-    self.state = state
-    self.sessionId = sessionId
-    self.message = message
-    self.reason = reason
+extension AgentHookReport {
+  fileprivate var agentMessage: AgentMessage? {
+    message.map { AgentMessage(text: $0, source: messageSource) }
   }
 }
 
@@ -184,9 +203,14 @@ struct AgentReport: Equatable {
     case state(Turn)
   }
 
+  struct Completion: Equatable {
+    var sessionId: String?
+    var message: AgentMessage?
+  }
+
   struct Turn: Equatable {
     var hasConversation = false
-    var completion: AgentHookReport?
+    var completion: Completion?
     var question: AgentMessage?
   }
 
@@ -214,7 +238,7 @@ extension AgentReport.Message {
 }
 
 extension AgentReport.Turn {
-  fileprivate init(continuing report: AgentReport?, of command: String) {
+  fileprivate init(continuing report: AgentReport?) {
     if case .state(let turn)? = report?.notified {
       self = turn
       return
@@ -222,15 +246,15 @@ extension AgentReport.Turn {
     guard let report, case .text(let message)? = report.message else { return }
     switch report.state {
     case "waiting": question = message
-    case "done": completion = AgentHookReport(agent: command, state: "done", message: message)
+    case "done": completion = AgentReport.Completion(message: message)
     default: break
     }
   }
 
   fileprivate mutating func take(_ report: AgentHookReport, isRunning: Bool) -> String? {
-    question = report.state == "waiting" ? report.message : nil
+    question = report.state == "waiting" ? report.agentMessage : nil
     if report.state == "done" {
-      completion = report
+      completion = AgentReport.Completion(sessionId: report.sessionId, message: report.agentMessage)
       return nil
     }
     guard isRunning, !hasConversation, let sessionId = AgentSession.sanitized(report.sessionId)
@@ -245,14 +269,14 @@ extension AgentReport.Notified {
   private static let crossingWindow: TimeInterval = 5
 
   fileprivate func outranks(_ hookReport: AgentHookReport, at date: Date) -> Bool {
-    let isNotification =
-      hookReport.state == "waiting" && hookReport.message?.source == "notification"
-    switch self {
-    case .nothing, .state: return false
-    case .wait:
-      return isNotification || hookReport.state == "working" || hookReport.state == "done"
-    case .waitEnded(let end):
-      return isNotification && date.timeIntervalSince(end) <= Self.crossingWindow
+    let isNotification = hookReport.messageSource == "notification"
+    switch (self, hookReport.state) {
+    case (.wait, "working"), (.wait, "done"): return true
+    case (.wait, "waiting"): return isNotification || hookReport.message == nil
+    // CLI は、hook の報告が受け取られるのを待たずに、待ちの始まりと終わりを通知することがある。
+    case (.waitEnded(let end), "waiting"):
+      return date <= end || isNotification && date.timeIntervalSince(end) <= Self.crossingWindow
+    default: return false
     }
   }
 }

@@ -105,6 +105,7 @@ extension WindowController {
     case .backgroundChanged:
       refreshChrome()
     }
+    closeTerminals(of: ws.tabs)
     reloadPalette(resetToActive: origin == .gesture)
     scheduleSave()
     collectCustomSoundGarbage()

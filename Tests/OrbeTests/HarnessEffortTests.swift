@@ -50,6 +50,75 @@ final class HarnessEffortTests: HarnessEffortTestCase {
     }
   }
 
+  func testConversationWithRequiredEffortStartsOnlyWithThatEffort() throws {
+    try setDefault("medium", model: Self.large)
+    let hub = try openConversation(model: Self.large, requiredEffort: "low")
+    runTurn(in: hub)
+    XCTAssertEqual(sentEfforts(), ["low"])
+    XCTAssertEqual(usedEfforts(in: hub), ["low"])
+
+    struct Case {
+      let name: String
+      var model = HarnessEffortTests.small
+      var effort = "low"
+      var efforts = HarnessEffortTests.bothModels
+      var arguments: [String] = []
+      var selectable: [String]?
+      var sent: [String] = []
+    }
+    let cases = [
+      Case(
+        name: "選択肢に無い値", model: Self.large, effort: "xhigh",
+        selectable: ["low", "medium", "high"]),
+      Case(
+        name: "claude の default", effort: "default",
+        selectable: ["low", "medium", "high", "xhigh"]),
+      Case(
+        name: "effort を変えられないモデル", model: Self.large, efforts: Self.onlySmall, selectable: []),
+      Case(name: "CLI が拒否", arguments: ["--reject-effort", "low"], sent: ["low"]),
+      Case(name: "別の値の適用", arguments: ["--apply-effort-instead", "medium"], sent: ["low"]),
+      Case(
+        name: "承認モードの適用に伴う effort の変更", arguments: ["--effort-after-mode-switch", "medium"],
+        sent: ["low"]),
+      Case(
+        name: "承認モードの適用に伴うモデルの変更", arguments: ["--model-after-mode-switch", Self.large],
+        sent: ["low"]),
+    ]
+    for item in cases {
+      requests.clear()
+      XCTAssertThrowsError(
+        try openConversation(
+          model: item.model, requiredEffort: item.effort,
+          launcher: launcher(item.arguments, efforts: item.efforts)), item.name
+      ) { error in
+        guard let selectable = item.selectable else { return }
+        XCTAssertEqual(
+          error as? HarnessACPError,
+          .effortUnavailable(
+            HarnessUnavailableEffort(
+              kind: .claude, model: item.model, effort: item.effort, selectable: selectable)),
+          item.name)
+      }
+      XCTAssertEqual(sentEfforts(), item.sent, item.name)
+    }
+    XCTAssertNoThrow(
+      try openConversation(
+        effort: "low", launcher: launcher(["--effort-after-mode-switch", "medium"])),
+      "必須でない effort は、変わっても会話を始める")
+  }
+
+  func testReopeningAConversationStartedWithRequiredEffortSurvivesARejection() throws {
+    let hub = try openConversation(model: Self.small, requiredEffort: "low")
+    runTurn(in: hub)
+
+    restartApp()
+    let reopened = try reopen(
+      hub.conversationId, launcher: launcher(["--reject-effort", "low"]))
+    XCTAssertEqual(sentEfforts(), ["low"])
+    runTurn(in: reopened)
+    XCTAssertEqual(try savedEffort(of: reopened), "low")
+  }
+
   func testChildUsesItsOwnDefaultAndLaterDefaultsDoNotReachRunningConversations() throws {
     try setDefault("medium")
     let hub = try openConversation(effort: "low")
@@ -114,7 +183,7 @@ final class HarnessEffortTests: HarnessEffortTestCase {
     XCTAssertEqual(try savedEffort(of: hub), "low")
   }
 
-  private func waitForChildOutcomes(_ count: Int, in hub: HarnessHub) {
+  func waitForChildOutcomes(_ count: Int, in hub: HarnessHub) {
     pumpMain(
       until: {
         Support.outcomeCount(in: hub, sessionId: "s2") >= count

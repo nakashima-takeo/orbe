@@ -181,12 +181,12 @@ final class HarnessRuntime {
       guard let self else { throw HarnessHubError.hubClosed }
       return try await self.listModels(input, workspaceId: workspaceId, currentHub: hub)
     }
-    hubRegistry.agentModelOptionsProbe = { [weak self] kind, workspaceId in
+    hubRegistry.agentModelOptionsProbe = { [weak self] kind, condition, workspaceId in
       guard let self else { return .failed(HarnessMessages.modelProbeTerminating) }
       let command = self.effectiveSettingsForWorkspace(workspaceId)[
         SettingKeys.harnessAdapterCommand(for: kind)]
       let result = await self.modelProbeStore.fetchModels(
-        for: kind, customAdapterCommand: .some(command), condition: .modelsMissing)
+        for: kind, customAdapterCommand: .some(command), condition: condition)
       if case .failed(let message) = result { return .failed(message) }
       return .available
     }
@@ -320,6 +320,9 @@ extension HarnessRuntime {
         defaults: configStore?.defaultEfforts ?? [:],
         recommended: effortCatalog?.recommendedEfforts ?? [:])
     }
+    hubRegistry.effortCandidatesProvider = { [weak effortCatalog] kind, model in
+      effortCatalog?.candidates(for: kind, model: model)
+    }
     hubRegistry.onEffortObserved = { [weak effortCatalog] observation in
       effortCatalog?.record(observation)
     }
@@ -345,11 +348,8 @@ extension HarnessRuntime {
   ) async throws -> String {
     let settings = effectiveSettingsForWorkspace(workspaceId)
     let targets = input.cli.map { [$0] } ?? HarnessAgentKind.allCases
-    let before = modelCatalog(settings: settings, currentHub: currentHub)
-    let availableTargets = targets.filter { before.entry(for: $0).isAdapterAvailable }
-    let probeKinds = availableTargets.filter {
-      input.refresh || before.entry(for: $0).optionSource == .none
-    }
+    let adapterStatuses = inspectAdapters(settings: settings)
+    let availableTargets = targets.filter { adapterStatuses[$0]?.isAvailable == true }
     let commands = Dictionary(
       uniqueKeysWithValues: availableTargets.map {
         ($0, settings[SettingKeys.harnessAdapterCommand(for: $0)])
@@ -361,12 +361,12 @@ extension HarnessRuntime {
     let modelProbeStore = self.modelProbeStore
     var fetchErrors: [HarnessAgentKind: String] = [:]
     await withTaskGroup(of: (HarnessAgentKind, String?).self) { group in
-      for kind in probeKinds {
+      for kind in availableTargets {
         let command = commands[kind] ?? nil
         group.addTask { @MainActor in
           let result = await modelProbeStore.fetchModels(
             for: kind, customAdapterCommand: .some(command),
-            condition: input.refresh ? .always : .modelsMissing)
+            condition: input.refresh ? .always : .modelsOrEffortsMissing)
           if case .failed(let message) = result { return (kind, message) }
           return (kind, nil)
         }
@@ -381,6 +381,7 @@ extension HarnessRuntime {
     let report = HarnessListModelsReport(
       targets: targets,
       catalog: catalog,
+      efforts: effortCatalog.candidates,
       fetchErrors: fetchErrors,
       policy: fallbackPolicyContext(
         settings: settings, adapterStatuses: catalog.adapterStatuses,

@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -6,7 +7,7 @@ import XCTest
 
 extension WindowControllerReportAgentTests {
   private func done(_ wc: WindowController, _ tab: WorkspaceTab) {
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "done", sessionId: nil, message: AgentMessage(text: "d")))
@@ -46,7 +47,7 @@ extension WindowControllerReportAgentTests {
     XCTAssertTrue(wc.visibleTab === tab, "透かしている間は見ているタブ")
     XCTAssertEqual(tab.agentState, "idle", "見ているタブの done の印は消える")
 
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
+    wc.deliverReport(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
     wc.attentionStore.transient = nil
     let played = sound.played.count
     done(wc, tab)

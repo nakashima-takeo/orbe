@@ -1,6 +1,7 @@
 #if DEBUG
   import AppKit
   import OrbeEditorCore
+  import OrbeTerminalWire
   import SwiftUI
 
   enum EditorShellFixtures {
@@ -108,9 +109,7 @@
       let group = TabGroup(
         key: GitWorktreeRoot.root(of: dir.path),
         editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-      let tab = WorkspaceTab(cwd: dir.path, group: group)
-      group.view.add(face: tab.tabFace)
-      group.view.show(face: tab.tabFace)
+      let tab = group.showFixtureTab(cwd: dir.path)
       group.editor.selectScreen(.files)
       let readmeDocument = try group.editor.open(readme, as: .pinned)
       group.editor.documentStack(of: readmeDocument).responder.perform(
@@ -346,6 +345,37 @@
             Text("1").font(Font.theme.editorBarCount).foregroundStyle(Color.theme.editorWaiting)
           }
         })
+    }
+  }
+
+  private final class FixtureTerminal: TabTerminal {
+    var onEvent: ((TerminalEvent) -> Void)?
+    var onStatusChange: (() -> Void)?
+    let status = TerminalStatus.available
+    let acceptsInput = false
+    let hasRunningShell = false
+    let isCatchingUp = false
+
+    func start(_ launch: TerminalLaunch) {}
+    func reconnect(to terminal: RunningTerminal) {}
+    func keep(_ value: Data) {}
+    func paste(_ text: String) {}
+    func press(_ key: SurfaceKeyInput) {}
+    func discardHeldInputs() {}
+    func readText(scrollback: Bool, completion: @escaping (String?) -> Void) { completion("") }
+    func makeSurface(in view: SurfaceView) -> GhosttySurface? { nil }
+    func recover() {}
+    func close() {}
+  }
+
+  extension TabGroup {
+    @MainActor func showFixtureTab(cwd: String) -> WorkspaceTab {
+      let tab = WorkspaceTab(id: 1, cwd: cwd, group: self, terminal: FixtureTerminal())
+      tab.recordMaterializationStarted()
+      tab.terminalBody!.makeFace()
+      view.add(face: tab.tabFace!)
+      view.show(face: tab.tabFace!)
+      return tab
     }
   }
 #endif

@@ -99,16 +99,15 @@ struct HarnessStreamLogRowView: View {
   }
 
   private var expandedBody: some View {
-    HarnessStreamLogBodyView(
-      blocks: item.bodyBlocks, fileLinks: fileLinks, onOpenSession: onOpenSession
-    )
-    .padding(.vertical, Theme.Layout.harnessLogBodyPadY)
-    .harnessGuideRail(
-      indent: textMetrics.length(Theme.Layout.harnessLogBodyIndent),
-      padLeading: textMetrics.length(Theme.Layout.harnessLogBodyPadLeading)
-    )
-    .padding(.top, Theme.Space.tick)
-    .padding(.bottom, Theme.Space.step)
+    HarnessStreamLogBodyView(content: item.body, fileLinks: fileLinks, onOpenSession: onOpenSession)
+      .harnessExpandedFocusScope(item.id)
+      .padding(.vertical, Theme.Layout.harnessLogBodyPadY)
+      .harnessGuideRail(
+        indent: textMetrics.length(Theme.Layout.harnessLogBodyIndent),
+        padLeading: textMetrics.length(Theme.Layout.harnessLogBodyPadLeading)
+      )
+      .padding(.top, Theme.Space.tick)
+      .padding(.bottom, Theme.Space.step)
   }
 }
 
@@ -214,7 +213,7 @@ struct HarnessDiffStatsView: View {
 }
 
 struct HarnessStreamLogBodyView: View {
-  let blocks: [HarnessStreamLogItem.BodyBlock]
+  let content: HarnessStreamLogItem.Body
   let fileLinks: HarnessFileLinkContext
   let onOpenSession: (String) -> Void
 
@@ -223,11 +222,13 @@ struct HarnessStreamLogBodyView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Theme.Space.note) {
-      ForEach(blocks.indices, id: \.self) { index in
-        blockView(blocks[index])
+      ForEach(Array(content.ids.enumerated()), id: \.element) { index, id in
+        blockView(content.blocks[index])
+          .harnessLogFocusPart(.body(id))
           .harnessSearchPart(.body(index))
       }
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   @ViewBuilder
@@ -243,7 +244,9 @@ struct HarnessStreamLogBodyView: View {
         .foregroundStyle(Color.theme.textSecondary)
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
-    case .code(let text):
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .harnessStreamFocusAnchor()
+    case .code(let text), .toolOutput(let text):
       HarnessSearchableText(string: text)
         .font(textMetrics.font(Theme.Typography.harnessLogBodyCode))
         .lineSpacing(
@@ -253,6 +256,8 @@ struct HarnessStreamLogBodyView: View {
         .foregroundStyle(Color.theme.textMuted)
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .harnessStreamFocusAnchor()
     case .diff(let path, let result, let source):
       HarnessDiffBlockView(
         path: path, result: result,
@@ -263,6 +268,8 @@ struct HarnessStreamLogBodyView: View {
         .foregroundStyle(Color.theme.textMuted)
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .harnessStreamFocusAnchor()
     case .sessionLink(let sessionId, let label):
       Button {
         onOpenSession(sessionId)
@@ -279,6 +286,8 @@ struct HarnessStreamLogBodyView: View {
         .foregroundStyle(Color.theme.accentBright)
       }
       .buttonStyle(.plain)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .harnessStreamFocusAnchor()
     }
   }
 }

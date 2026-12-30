@@ -107,6 +107,8 @@ extension FakeACPServer {
       stateLock.lock()
       session.mode = rawValue
       stateLock.unlock()
+      if let model = config.modelAfterModeSwitch { setSessionModel(session, to: model) }
+      if let effort = config.effortAfterModeSwitch { setSessionEffort(session, to: effort) }
     case config.cliStyle.effortConfigId:
       setEffort(rawValue, id: id, session: session)
       return
@@ -137,7 +139,7 @@ extension FakeACPServer {
         return
       }
       stateLock.lock()
-      session.effort = value
+      session.effort = config.effortAppliedInstead ?? value
       session.isEffortExplicit = true
       stateLock.unlock()
       sendResult(id: id, result: ["configOptions": makeConfigOptions(for: session)])

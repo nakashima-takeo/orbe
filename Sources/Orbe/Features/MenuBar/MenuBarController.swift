@@ -126,7 +126,6 @@ final class MenuBarController: NSObject {
       guard let self else { return }
       self.closeDropdown()
       self.windowController.window.bringToFront()
-      guard !self.windowController.model.overlay.isModal else { return }
       self.windowController.showSettingsPalette()
     }
     d.onClose = { [weak self] in

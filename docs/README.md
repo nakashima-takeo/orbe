@@ -25,6 +25,9 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 
 - [core](spec/terminal/core.md) — libghostty 埋め込みの土台（描画・入力・ライフサイクル）
 - [libghostty](spec/terminal/libghostty.md) — 埋め込むエンジンの外部契約（変えられない境界）
+- [host](spec/terminal/host.md) — 画面が無くてもシェルを動かし、画面の内容を保つ端末
+- [host-process](spec/terminal/host-process.md) — 端末ホストを動かすアプリ（起動・1 つだけ動く仕組み・終わる条件・許可の扱い）
+- [host-connection](spec/terminal/host-connection.md) — 画面と端末ホストの間の通信（画面の戻し方・送信の遅れ・終了の順序・互換）
 - [ime](spec/terminal/ime.md) — 日本語 IME 入力
 - [search](spec/terminal/search.md) — スクロールバック検索（⌘F）
 - [links](spec/terminal/links.md) — リンクを開く（⌘ ホバーのプレビュー・開く前の 3 段の安全判定・開き先）
@@ -88,9 +91,9 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 | 語 | 意味 |
 |---|---|
 | chrome | ターミナル surface の外側にある Orbe 自身の UI 全般（StatusRow・タブ行・パレット等） |
-| surface | libghostty が描くターミナル 1 枚。`SurfaceView`（NSView）1 つに対応する |
+| surface | libghostty が描くターミナル 1 枚。タブの端末（`TabTerminal`）が所有し、画面の部品 `SurfaceView`（NSView）1 つに対応する |
 | workspace | プロジェクトごとにタブ・作業ディレクトリ・設定を束ねる名前付きコンテナ |
-| mount / 休眠 | mount はタブの端末をウィンドウ階層へ載せること。休眠タブは構成を保持し、端末をまだ起動していない状態。表示から外れた起動済みタブとは異なる |
+| mount / 休眠 | mount はタブの画面の部品をウィンドウ階層へ載せること。休眠タブは構成を保持し、中身（シェル・会話）をまだ起動していない状態にある（画面の部品を載せたかどうかとは別の事実）。表示から外れた起動済みタブとは異なる |
 | worktree パレット | worktree・ブランチを選ぶか新しいブランチ名を打ち、エージェントを起動したタブを開くパレット（⌘⇧X） |
 | Attention | 起動済みエージェントの working / waiting / done を横断集約する単一情報源とその表示面。メニューバーの要対応件数は waiting / done のみ |
 | エージェント状態 | タブ単位の `working / waiting / done / idle`。エージェント報告で遷移する |

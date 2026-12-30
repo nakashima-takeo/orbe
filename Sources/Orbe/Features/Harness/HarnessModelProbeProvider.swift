@@ -27,7 +27,8 @@ protocol HarnessModelProbeProvider: Sendable {
 
   func fetchCLIEffort(
     _ query: HarnessCLIEffortQuery,
-    customAdapterCommand: String?
+    customAdapterCommand: String?,
+    canLaunch: @MainActor @Sendable () -> Bool
   ) async -> String?
 
   func signalImmediateStopAll()
@@ -60,7 +61,8 @@ struct BlockedHarnessModelProbeProvider: HarnessModelProbeProvider {
 
   func fetchCLIEffort(
     _ query: HarnessCLIEffortQuery,
-    customAdapterCommand: String?
+    customAdapterCommand: String?,
+    canLaunch: @MainActor @Sendable () -> Bool
   ) async -> String? {
     nil
   }

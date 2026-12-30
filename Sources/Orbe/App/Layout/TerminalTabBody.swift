@@ -1,27 +1,34 @@
 import AppKit
 import OrbeSessionLog
+import OrbeTerminalWire
 
 final class TerminalTabBody {
-  let tabId: Int
+  private(set) var tabId: Int
+  // この番号のシェルが、端末ホストで動いているかもしれない。
+  var mayHaveShell = false
   let openedByJob: Bool
-  let terminal: SurfaceScrollView
   var localization = LocalizationStore(language: .systemDefault)
-  var surface: SurfaceView { terminal.surfaceView }
+  private(set) var terminal: any TabTerminal
+  private(set) var face: SurfaceScrollView?
+  private var unshownFace: SurfaceScrollView?
+  var surfaceView: SurfaceView? { face?.surfaceView }
 
+  var onTitleChange: (() -> Void)?
   var onPwdChange: (() -> Void)?
+  var onWindowCommand: ((WindowCommand) -> Void)?
+  var onCloseRequest: (() -> Void)?
   var onAgentStateChange: (() -> Void)?
   var onAgentNeedsAttention: (() -> Void)?
-  var onIdentityTransition: ((WorkspaceTab.IdentityTransition) -> Void)?
+  var onIdentityTransition: ((WorkspaceTab.IdentityTransition, _ date: Date) -> Void)?
+
+  private(set) var launch: TerminalLaunch
+  private(set) var title = ""
+  private var reportedCwd: String?
+  var cwd: String { reportedCwd ?? launch.cwd }
 
   private(set) var agentSlot: AgentSlot = .none {
     didSet {
-      if agentState != oldValue.report?.state {
-        ControlServer.shared.emit(
-          .agentState(
-            tabId: tabId, state: agentState,
-            message: agentStatus?.message?.resolve(with: localization),
-            sessionId: agentSlot.session?.sessionId, failed: agentStatus?.hasFailed == true))
-      }
+      if agentState != oldValue.report?.state { emitAgentState() }
       if agentSlot != oldValue { onAgentStateChange?() }
     }
   }
@@ -30,74 +37,189 @@ final class TerminalTabBody {
   var agentStatus: TabAgentStatus? { agentReport.map(TabAgentStatus.init) }
   var agentState: String? { agentReport?.state }
   var isDormant: Bool { agentSlot.isDormant }
-  var cwd: String { surface.currentPwd ?? surface.initialCwd }
 
   private let resumeSpawn: WorkspaceTab.ResumeSpawn?
 
   init(
-    tabId: Int, cwd: String, command: String? = nil, env: [String: String] = [:], openedByJob: Bool
+    tabId: Int, terminal: any TabTerminal, launch: TerminalLaunch, agent: AgentSession? = nil,
+    openedByJob: Bool, resumeSpawn: WorkspaceTab.ResumeSpawn? = nil
   ) {
     self.tabId = tabId
     self.openedByJob = openedByJob
-    resumeSpawn = nil
-    terminal = SurfaceScrollView(surfaceView: SurfaceView(frame: .zero, cwd: cwd))
-    surface.initialCommand = command
-    surface.initialEnv = env
+    self.terminal = terminal
+    self.launch = launch
+    self.resumeSpawn = resumeSpawn
+    if let agent, agent.sessionId != nil { agentSlot = .dormant(agent) }
+    wireTerminal()
   }
 
-  init(
-    tabId: Int, cwd: String, agent: AgentSession?, openedByJob: Bool,
-    resumeSpawn: @escaping WorkspaceTab.ResumeSpawn
-  ) {
-    self.tabId = tabId
-    self.openedByJob = openedByJob
-    self.resumeSpawn = resumeSpawn
-    terminal = SurfaceScrollView(surfaceView: SurfaceView(frame: .zero, cwd: cwd))
-    if let agent, agent.sessionId != nil { agentSlot = .dormant(agent) }
+  private func wireTerminal() {
+    terminal.onEvent = { [weak self] event in self?.receive(event) }
+    terminal.onStatusChange = { [weak self] in
+      guard let self else { return }
+      face?.show(terminal.status)
+      if case .launchFailed = terminal.status { endAgent() }
+    }
+  }
+
+  // シェルが無いのに、タブが残る。
+  private func endAgent() {
+    let hadState = agentState != nil
+    recordDetached(origin: .process)
+    agentSlot = .none
+    // 起動の呼び出しの中で失敗したときも、呼び出した側が待ち始めた後に届ける。
+    if !hadState { DispatchQueue.main.async { [weak self] in self?.emitAgentState() } }
+  }
+
+  func makeFace() {
+    guard face == nil else { return }
+    face = unshownFace ?? newFace()
+    unshownFace = nil
+    face?.show(terminal.status)
+  }
+
+  private func newFace() -> SurfaceScrollView {
+    let surfaceView = SurfaceView(frame: .zero, terminal: terminal)
+    surfaceView.onWindowCommand = { [weak self] command in self?.onWindowCommand?(command) }
+    let face = SurfaceScrollView(surfaceView: surfaceView)
+    face.onRecover = { [weak self] in self?.terminal.recover() }
+    return face
+  }
+
+  func paste(_ text: String) {
+    prepareForInput()
+    terminal.paste(text)
+  }
+
+  func press(_ key: SurfaceKeyInput) {
+    prepareForInput()
+    terminal.press(key)
+  }
+
+  private func prepareForInput() {
+    guard terminal.acceptsInput, face == nil, unshownFace == nil else { return }
+    let face = newFace()
+    face.surfaceView.attachSurface()
+    unshownFace = face
+  }
+
+  func renumber(_ id: Int, with replacement: any TabTerminal) -> any TabTerminal {
+    tabId = id
+    mayHaveShell = false
+    return replaceTerminal(with: replacement)
+  }
+
+  private func replaceTerminal(with replacement: any TabTerminal) -> any TabTerminal {
+    let replaced = terminal
+    replaced.onEvent = nil
+    replaced.onStatusChange = nil
+    terminal = replacement
+    wireTerminal()
+    (face, unshownFace) = (nil, nil)
+    return replaced
+  }
+
+  func returnToDormant(with replacement: any TabTerminal) -> any TabTerminal {
+    let ended = replaceTerminal(with: replacement)
+    launch = TerminalLaunch(cwd: cwd)
+    reportedCwd = nil
+    title = ""
+    let hadState = agentState != nil
+    if let session = agentSlot.session, session.sessionId != nil {
+      agentSlot = .dormant(session)
+    } else {
+      agentSlot = .none
+    }
+    if !hadState { emitAgentState() }
+    return ended
+  }
+
+  private func emitAgentState() {
+    ControlServer.shared.emit(
+      .agentState(
+        tabId: tabId, state: agentState,
+        message: agentStatus?.message?.resolve(with: localization),
+        sessionId: agentSlot.session?.sessionId, failed: agentStatus?.hasFailed == true))
+  }
+
+  private func receive(_ event: TerminalEvent) {
+    switch event {
+    case .title(let reported):
+      guard reported != title else { return }
+      title = reported
+      onTitleChange?()
+    case .pwd(let reported):
+      // 空は「分からない」を表す。
+      guard !reported.isEmpty, reported != reportedCwd else { return }
+      reportedCwd = reported
+      ControlServer.shared.emit(.pwd(tabId: tabId, path: reported))
+      onPwdChange?()
+    case .agentReports(let reports):
+      applyReports(reports)
+    case .closeRequested:
+      onCloseRequest?()
+    case .exitedStayingOpen:
+      endAgent()
+    }
   }
 
   func materialize() {
+    mayHaveShell = true
     if case .dormant(let session) = agentSlot {
-      let identity = identity(of: agentSlot)
+      let identity = agentSlot.identity
       if let spawn = resumeSpawn?(session) {
-        surface.initialCommand = spawn.command
-        surface.initialEnv = spawn.env
+        launch.command = spawn.command
+        launch.env = spawn.env
         agentSlot = .live(session: session, report: nil)
-        if let identity { onIdentityTransition?(.opened(identity)) }
+        if let identity { onIdentityTransition?(.opened(identity), Date()) }
       } else {
         agentSlot = .none
         if let identity {
-          onIdentityTransition?(.closed(identity, origin: .unresolved, reason: nil))
+          onIdentityTransition?(.closed(identity, origin: .unresolved, reason: nil), Date())
         }
       }
     }
-    OrbeRuntimeEnv.inject(into: &surface.initialEnv, tabId: tabId)
+    OrbeRuntimeEnv.inject(into: &launch.env, tabId: tabId)
+    terminal.start(launch)
   }
 
-  func applyReport(_ report: AgentHookReport, now: Date = Date()) {
-    updateSlot(reason: report.reason) { $0.apply(report, at: now) }
+  func reconnect(to running: RunningTerminal, agent: AgentSlot) {
+    mayHaveShell = true
+    agentSlot = agent
+    receive(.title(running.title ?? ""))
+    receive(.pwd(running.workingDirectory))
+    terminal.reconnect(to: running)
   }
 
-  func applyProgramStatus(_ status: ProgramStatus, now: Date = Date()) {
-    updateSlot(reason: nil) { $0.apply(status, at: now) }
-  }
-
-  private func updateSlot(reason: String?, _ apply: (inout AgentSlot) -> Bool) {
-    let before = identity(of: agentSlot)
-    let hasChangedState = apply(&agentSlot)
-    let after = identity(of: agentSlot)
-    if let before, before != after {
-      onIdentityTransition?(.closed(before, origin: .agent, reason: reason))
+  // 途中の状態を 1 つずつ入れると、開き直した直後に、過ぎた状態の通知とイベントが続けて出る。
+  func applyReports(_ reports: [TerminalReport], receivedAt: Date = Date()) {
+    var slot = agentSlot
+    var hasChangedState = false
+    var transitions: [(WorkspaceTab.IdentityTransition, at: Date)] = []
+    for report in reports {
+      let before = slot.identity
+      guard let applied = slot.apply(report, receivedAt: receivedAt) else { continue }
+      if applied.hasChangedState { hasChangedState = true }
+      let after = slot.identity
+      guard before != after else { continue }
+      if let before {
+        transitions.append(
+          (.closed(before, origin: .agent, reason: applied.reason), applied.date))
+      }
+      if let after { transitions.append((.opened(after), applied.date)) }
     }
-    if let after, before != after { onIdentityTransition?(.opened(after)) }
+    // agentSlot を変えると、端末ホストに預ける。その後に落ちると、もう一度届いた報告では同一性が変わらず、記録が欠ける。
+    for (transition, date) in transitions { onIdentityTransition?(transition, date) }
+    agentSlot = slot
     if hasChangedState, agentState == "waiting" || agentState == "done" {
       onAgentNeedsAttention?()
     }
   }
 
   func recordDetached(origin: TabCloseOrigin) {
-    guard let identity = identity(of: agentSlot) else { return }
-    onIdentityTransition?(.closed(identity, origin: origin.sessionLogOrigin, reason: nil))
+    guard let identity = agentSlot.identity else { return }
+    onIdentityTransition?(
+      .closed(identity, origin: origin.sessionLogOrigin, reason: nil), Date())
   }
 
   func consumeDoneState() {
@@ -116,20 +238,12 @@ final class TerminalTabBody {
     agentSlot = .live(session: session, report: report)
   }
 
-  func pwdChanged() {
-    ControlServer.shared.emit(.pwd(tabId: tabId, path: surface.currentPwd))
-    onPwdChange?()
-  }
-
   func tabState(explicitTitle: String?) -> TabState {
     .terminal(
       cwd: cwd,
       agent: agentSlot.session.flatMap { $0.sessionId != nil ? $0 : nil },
-      openedByJob: openedByJob, explicitTitle: explicitTitle)
-  }
-
-  private func identity(of slot: AgentSlot) -> SessionEvent.Agent? {
-    guard let session = slot.session, let sessionId = session.sessionId else { return nil }
-    return SessionEvent.Agent(command: session.command, sessionId: sessionId)
+      openedByJob: openedByJob,
+      explicitTitle: explicitTitle,
+      id: tabId)
   }
 }

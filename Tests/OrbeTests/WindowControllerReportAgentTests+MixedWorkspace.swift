@@ -1,4 +1,5 @@
 import OrbeSound
+import OrbeTerminalWire
 import XCTest
 
 @testable import Orbe
@@ -47,7 +48,7 @@ extension WindowControllerReportAgentTests {
     let stampBefore = fixture.workspace.lastUsedAt
     let sound = try XCTUnwrap(fixture.wc.soundPlayer as? SoundPlayerFake)
 
-    fixture.wc.controlReportAgent(
+    fixture.wc.deliverReport(
       tab: fixture.live,
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
@@ -70,7 +71,7 @@ extension WindowControllerReportAgentTests {
   func testClosingLastLiveBackgroundTabRetractsAttentionAndReturnsWorkspaceToDormant() throws {
     let fixture = try makeControllerAndMixedBackground()
     let stampBefore = fixture.workspace.lastUsedAt
-    fixture.wc.controlReportAgent(
+    fixture.wc.deliverReport(
       tab: fixture.live,
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
@@ -146,7 +147,7 @@ extension WindowControllerReportAgentTests {
     XCTAssertTrue(palette.render.onRight(), "詳細メニューへ潜る")
     XCTAssertEqual(palette.render.breadcrumb, "‹ mixed")
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: fixture.live, report: AgentHookReport(agent: "claude", state: "working"))
     wc.flushChrome()
 

@@ -82,7 +82,7 @@ extension HarnessHub {
     case .send(let value) where value == effort.value:
       saveDesiredEffort(value)
       return .changed
-    case .send, .sendCLISetting:
+    case .send, .sendRequired, .sendCLISetting:
       return await changeEffort(on: conn) { try await root.applyEffortAfterModel(on: conn) }
     }
   }
@@ -101,9 +101,12 @@ extension HarnessHub {
   }
 
   func recordReportedEffort(of session: HarnessSession) {
-    guard !closing, let reported = session.connection?.reportedConfig(), let model = reported.model
-    else { return }
-    onEffortObserved?(.reported(kind: session.kind, model: model, effort: reported.effort))
+    guard !closing, let conn = session.connection else { return }
+    let reported = conn.reportedConfig()
+    guard let model = reported.model else { return }
+    onEffortObserved?(
+      .reported(
+        kind: session.kind, model: model, effort: reported.effort, connectedAt: conn.startedAt))
   }
 
   func recordOpeningEffort(of session: HarnessSession) {

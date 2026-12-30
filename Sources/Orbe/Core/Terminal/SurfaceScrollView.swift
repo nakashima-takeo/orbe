@@ -9,6 +9,15 @@ final class SurfaceScrollView: NSView {
 
   private var lastSentRow: Int?
 
+  private var notice: TerminalStatusNotice?
+  private var statusFront: TerminalStatusFront?
+  var onRecover: (() -> Void)?
+
+  var focusTarget: NSView {
+    if let statusFront, statusFront.acceptsFirstResponder { return statusFront }
+    return surfaceView
+  }
+
   init(surfaceView: SurfaceView) {
     self.surfaceView = surfaceView
     super.init(frame: .zero)
@@ -50,6 +59,53 @@ final class SurfaceScrollView: NSView {
   required init?(coder: NSCoder) { fatalError("not supported") }
 
   deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
+
+  func show(_ status: TerminalStatus) {
+    notice = TerminalStatusNotice(status)
+    syncStatusFront()
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    syncStatusFront()
+  }
+
+  private func syncStatusFront() {
+    let focused = window?.firstResponder as? NSView
+    let previous = statusFront
+    if let notice {
+      if let statusFront {
+        statusFront.rootView.notice = notice
+      } else if window != nil {
+        statusFront = makeStatusFront(notice)
+      }
+    } else {
+      statusFront?.removeFromSuperview()
+      statusFront = nil
+    }
+    scrollView.alphaValue = notice == nil ? 1 : 0
+    guard let window, let focused else { return }
+    let target = focusTarget
+    let left: NSView? = target === surfaceView ? previous : self
+    if let left, focused.isDescendant(of: left) { window.makeFirstResponder(target) }
+  }
+
+  private func makeStatusFront(_ notice: TerminalStatusNotice) -> TerminalStatusFront {
+    let front = TerminalStatusFront(
+      rootView: TerminalStatusView(
+        notice: notice, translucency: surfaceView.chromeTranslucency ?? ChromeTranslucency(),
+        localization: surfaceView.localization ?? LocalizationStore(language: .systemDefault),
+        onRecover: { [weak self] in self?.onRecover?() }))
+    front.onClick = { [weak self] in
+      guard let self else { return }
+      window?.makeFirstResponder(focusTarget)
+    }
+    front.onWindowCommand = { [weak self] in self?.surfaceView.onWindowCommand?($0) }
+    front.frame = bounds
+    front.autoresizingMask = [.width, .height]
+    addSubview(front)
+    return front
+  }
 
   private func observe(_ name: Notification.Name, _ object: Any?, _ body: @escaping () -> Void) {
     observers.append(

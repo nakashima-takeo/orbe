@@ -198,6 +198,7 @@ struct HarnessStreamLogItem: Identifiable, Equatable {
   enum BodyBlock: Equatable {
     case prose(String)
     case code(String)
+    case toolOutput(String)
     case diff(path: String, result: HarnessDiffResult, source: HarnessDiffSource?)
     case detailLine(HarnessDisplayText)
     case sessionLink(sessionId: String, label: HarnessDisplayText)
@@ -213,15 +214,17 @@ struct HarnessStreamLogItem: Identifiable, Equatable {
   let openSessionId: String?
   let fileReference: HarnessLocalPathReference?
   let isWarningEmphasis: Bool
-  let bodyBlocks: [BodyBlock]
+  let body: Body
 
+  var bodyBlocks: [BodyBlock] { body.blocks }
   var isExpandable: Bool { !bodyBlocks.isEmpty }
 
-  func withId(_ newId: String) -> HarnessStreamLogItem {
+  func identified(by newId: String, previous: Body?) -> HarnessStreamLogItem {
     HarnessStreamLogItem(
       id: newId, dot: dot, verb: verb, main: main, modelPair: modelPair, diffStats: diffStats,
       note: note, openSessionId: openSessionId, fileReference: fileReference,
-      isWarningEmphasis: isWarningEmphasis, bodyBlocks: bodyBlocks)
+      isWarningEmphasis: isWarningEmphasis,
+      body: previous?.updating(with: bodyBlocks) ?? body)
   }
 }
 

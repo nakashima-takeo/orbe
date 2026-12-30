@@ -1,5 +1,6 @@
 import AppKit
 import OrbeSessionLog
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -13,7 +14,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
       version: WorkspacePersistence.version, activeWorkspace: activeWorkspace,
       workspaces: workspaces)
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    return WindowController()
+    return WindowController(terminals: TabTerminalsFake())
   }
 
   private func plain(_ name: String, rootPath: String = "/tmp", tabs: Int = 1) -> WorkspaceState {
@@ -36,9 +37,9 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
   func testReportAndGestureCloseWriteOpenedThenClosedWithWorkspaceAndCwd() throws {
     let wc = try restore([plain("main", rootPath: "/tmp/root", tabs: 2)])
     let tab = try XCTUnwrap(wc.current.tabs.first)
-    tab.surface!.currentPwd = "/tmp/root/src"
+    tab.report(.pwd("/tmp/root/src"))
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
     wc.closeTab(tab, origin: .gesture)
 
@@ -61,10 +62,30 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
 
     let named = try XCTUnwrap(wc.current.tabs.first)
     named.explicitTitle = "release notes"
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: named, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-2"))
     wc.closeTab(named, origin: .gesture)
     XCTAssertEqual(try fileEvents().last?.closeTitle, "release notes", "人が付けた名前はそのまま載る")
+  }
+
+  func testAConversationIsLoggedBeforeTheHostKeepsIt() throws {
+    let wc = try restore([plain("main")])
+    let tab = try XCTUnwrap(wc.current.tabs.first)
+    let terminal = try XCTUnwrap(tab.terminalBody?.terminal as? TabTerminalFake)
+    var kept: [String?] = []
+    var logged: [[String]] = []
+    terminal.onKeep = { value in
+      kept.append(KeptTab(value).agent?.sessionId)
+      logged.append(((try? self.fileEvents()) ?? []).map(\.sessionId))
+    }
+
+    for (state, sessionId) in [("idle", "s-1"), ("idle", "s-2"), ("clear", nil)] {
+      wc.deliverReport(
+        tab: tab, report: AgentHookReport(agent: "claude", state: state, sessionId: sessionId))
+    }
+
+    XCTAssertEqual(kept, ["s-1", "s-2", nil], "前提: 会話が替わるたびに預ける")
+    XCTAssertEqual(logged, [["s-1"], ["s-1", "s-1", "s-2"], ["s-1", "s-1", "s-2", "s-2"]])
   }
 
   func testRemoveWorkspaceViaControlClosesAsControlAPI() throws {
@@ -84,9 +105,9 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
   func testClosingATabWhoseIdentityAlreadyEndedWritesNothing() throws {
     let wc = try restore([plain("main", tabs: 2)])
     let tab = try XCTUnwrap(wc.current.tabs.first)
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "clear", sessionId: nil, message: nil, reason: "clear"))
@@ -95,6 +116,21 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
     wc.closeTab(tab, origin: .gesture)
     XCTAssertEqual(try fileEvents().count, 2, "終わった同一性のタブを閉じても行は増えない")
     XCTAssertEqual(try fileEvents().last?.closeReason, "clear", "hook の reason が載る")
+  }
+
+  @MainActor func testANewConversationIsSavedWithoutAnyOtherChange() throws {
+    let wc = try restore([plain("main")])
+    XCTAssertTrue(wc.flushSave())
+    var deadline: (@MainActor () -> Void)?
+    wc.saveDelay.schedule = { _, fire in deadline = fire }
+
+    wc.deliverReport(
+      tab: try XCTUnwrap(wc.current.tabs.first),
+      report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
+
+    try XCTUnwrap(deadline, "保存が予約されていない")()
+    XCTAssertEqual(
+      WorkspacePersistence.load()?.workspaces.first?.tabs.first?.agent?.sessionId, "s-1")
   }
 
   func testRestoringDormantTicketsWritesNothingUntilTheyWake() throws {
@@ -140,7 +176,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
     let wc = try restore([plain("main", tabs: 2)])
     let tab = try XCTUnwrap(wc.current.tabs.first)
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
     wc.closeTab(tab, origin: .gesture)
 

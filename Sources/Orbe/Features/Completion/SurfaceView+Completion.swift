@@ -2,7 +2,7 @@ import AppKit
 import GhosttyKit
 
 extension SurfaceView {
-  func completionUpdate(buffer: String, cursor: Int) {
+  func completionUpdate(buffer: String, cursor: Int, cwd: String) {
     guard markedText.length == 0 else {
       completionEnd()
       return
@@ -14,7 +14,6 @@ extension SurfaceView {
       }
       completionSuppressed = nil
     }
-    let cwd = currentPwd ?? initialCwd
     completionRequestSeq &+= 1
     let seq = completionRequestSeq
 

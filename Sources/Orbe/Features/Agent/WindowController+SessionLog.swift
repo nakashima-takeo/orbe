@@ -2,7 +2,9 @@ import AppKit
 import OrbeSessionLog
 
 extension WindowController {
-  func recordSessionEvent(_ transition: WorkspaceTab.IdentityTransition, of tab: WorkspaceTab) {
+  func recordSessionEvent(
+    _ transition: WorkspaceTab.IdentityTransition, at date: Date, of tab: WorkspaceTab
+  ) {
     guard let ws = workspaces.first(where: { ws in ws.tabs.contains { $0 === tab } }) else {
       return
     }
@@ -19,7 +21,7 @@ extension WindowController {
     }
     sessionLog.record(
       SessionEvent(
-        ts: Date(), kind: kind,
+        ts: date, kind: kind,
         workspace: SessionEvent.Workspace(name: ws.name, rootPath: ws.rootPath),
         cwd: tab.cwd, agent: agent))
     refreshChrome()

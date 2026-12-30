@@ -31,7 +31,7 @@ extension HarnessLaunchAndFirstInputTests {
       [
         "fake-small": HarnessEffortCandidates(
           options: HarnessEffortScene.claudeEfforts, recommended: "medium")
-      ], for: .claude)
+      ], for: .claude, startedAt: .now)
     try selectDraftEffort("low", in: wc)
     XCTAssertEqual(stream.displayedEffort, .value("low"))
     try configStore.setDefaultEffort("high", kind: .claude, model: "fake-small")

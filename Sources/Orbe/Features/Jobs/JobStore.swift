@@ -54,6 +54,7 @@ final class JobStore {
   private nonisolated static func openDatabase(folder: URL, now: Date) -> State {
     switch StateDatabase.open(
       folder: folder, version: JobDatabase.version, schema: JobDatabase.schema,
+      migrations: JobDatabase.migrations,
       read: { try JobDatabase.recordHistoryStart(in: $0, now: now) })
     {
     case .refused(let reason):

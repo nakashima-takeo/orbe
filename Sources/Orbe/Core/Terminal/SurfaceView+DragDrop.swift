@@ -3,12 +3,14 @@ import GhosttyKit
 
 extension SurfaceView {
   override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-    sender.draggingPasteboard.canReadObject(
-      forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) ? .copy : []
+    !isBehindStatus
+      && sender.draggingPasteboard.canReadObject(
+        forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+      ? .copy : []
   }
 
   override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-    guard
+    guard !isBehindStatus,
       let urls = sender.draggingPasteboard.readObjects(
         forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
       !urls.isEmpty

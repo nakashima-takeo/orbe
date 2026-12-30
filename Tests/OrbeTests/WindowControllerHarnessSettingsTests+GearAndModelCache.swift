@@ -52,20 +52,20 @@ extension WindowControllerHarnessSettingsTests {
     return nil
   }
 
-  func testCLISettingIsAskedForInTheWorkspaceFolderWhenTheTabReportsAnEmptyFolder() throws {
+  func testCLISettingIsAskedForInTheWorkspaceFolderWhenTheFolderOfTheTabIsUnknown() throws {
     let repo = try TempGitRepo(name: "wc-effort-folder")
     try JSONEncoder().encode(
       WorkspacesFile(
         version: WorkspacePersistence.version, activeWorkspace: 0,
         workspaces: [
           WorkspaceState(
-            name: "main", rootPath: repo.root, activeTab: 0, tabs: [.terminal(cwd: repo.root)])
+            name: "main", rootPath: repo.root, activeTab: 0, tabs: [.terminal(cwd: "")])
         ])
     ).write(to: workspacesFile())
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
-    let wc = WindowController(window: OrbeWindowFake())
+    let wc = WindowController(window: OrbeWindowFake(), terminals: TabTerminalsFake())
     defer { wc.finalizeHarnessForTermination() }
-    try XCTUnwrap(wc.activeTab?.surface).currentPwd = ""
+    XCTAssertEqual(wc.activeTab?.cwd, "", "前提: タブのフォルダーが分からない")
     let model = "claude-opus-4-6"
     wc.harnessHubRegistry.commitModelCache(
       kind: .claude,
@@ -77,7 +77,7 @@ extension WindowControllerHarnessSettingsTests {
       [
         model: HarnessEffortCandidates(
           options: HarnessEffortScene.claudeEfforts, recommended: nil)
-      ], for: .claude)
+      ], for: .claude, startedAt: .now)
     var folders: [String] = []
     wc.harnessRuntime.modelProbeStore.canLaunchCLI = {
       folders.append($0)

@@ -22,6 +22,12 @@ extension HarnessConversationDatabase {
     )
   }
 
+  func deleteEffortCandidates(kind: HarnessAgentKind, model: String) throws {
+    try db.run(
+      "DELETE FROM effort_candidates WHERE kind = ? AND model = ?",
+      [.text(kind.rawValue), .text(model)])
+  }
+
   func loadEffortCandidates() throws -> [HarnessAgentKind: [String: HarnessEffortCandidates]] {
     var candidates: [HarnessAgentKind: [String: HarnessEffortCandidates]] = [:]
     let sql = "SELECT kind, model, options_json, recommended, is_fetched FROM effort_candidates"

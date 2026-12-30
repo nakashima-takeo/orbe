@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTerminalWire
 import XCTest
 
 @testable import Orbe
@@ -45,7 +46,7 @@ extension WindowControllerReportAgentTests {
   func testDormantTicketDiscardsForgedReportOnSlotAndListTabs() throws {
     let f = try makeControllerAndDormantTicket(command: "claude", sessionId: "resume-1")
 
-    f.wc.controlReportAgent(
+    f.wc.deliverReport(
       tab: f.tab,
       report: AgentHookReport(
         agent: "codex", state: "waiting", sessionId: "forged",
@@ -60,7 +61,7 @@ extension WindowControllerReportAgentTests {
   func testDormantTicketDiscardsClearAndKeepsTicketOnEveryObservedFace() throws {
     let f = try makeControllerAndDormantTicket(command: "claude", sessionId: "resume-1")
 
-    f.wc.controlReportAgent(tab: f.tab, report: AgentHookReport(agent: "claude", state: "clear"))
+    f.wc.deliverReport(tab: f.tab, report: AgentHookReport(agent: "claude", state: "clear"))
 
     XCTAssertEqual(f.tab.terminalBody!.agentSlot, .dormant(f.ticket), "clear も破棄され slot は完全に不変")
     let row = try XCTUnwrap(listTabRow(f.wc, tabId: f.tab.id))
@@ -72,7 +73,7 @@ extension WindowControllerReportAgentTests {
   func testFirstReportWithoutSessionIdGoesLiveButPersistsNothing() throws {
     let (wc, tab) = try makeControllerAndTab()
 
-    wc.controlReportAgent(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
+    wc.deliverReport(tab: tab, report: AgentHookReport(agent: "claude", state: "working"))
 
     XCTAssertEqual(
       tab.terminalBody!.agentSlot.session, AgentSession(command: "claude", sessionId: nil),
@@ -88,11 +89,11 @@ extension WindowControllerReportAgentTests {
     XCTAssertEqual(
       f.tab.terminalBody!.agentSlot, .live(session: f.ticket, report: nil), "前提: 消費済み・初回報告前")
     XCTAssertEqual(
-      f.tab.surface!.initialCommand, "\(ShellWord.quoted(f.cli.path)) --resume resume-1",
+      f.tab.terminalBody!.launch.command, "\(ShellWord.quoted(f.cli.path)) --resume resume-1",
       "CLI をタブの PATH で絶対パスへ解決して再開する")
-    XCTAssertNotNil(f.tab.surface!.initialEnv["PATH"], "起動環境には PATH が入る")
+    XCTAssertNotNil(f.tab.terminalBody!.launch.env["PATH"], "起動環境には PATH が入る")
 
-    f.wc.controlReportAgent(tab: f.tab, report: AgentHookReport(agent: "claude", state: "working"))
+    f.wc.deliverReport(tab: f.tab, report: AgentHookReport(agent: "claude", state: "working"))
 
     XCTAssertEqual(f.tab.terminalBody!.agentSlot.session, f.ticket, "同一 CLI の初回報告はチケットの鍵を残す")
     XCTAssertEqual(

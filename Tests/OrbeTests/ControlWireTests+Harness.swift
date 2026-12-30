@@ -32,14 +32,12 @@ extension ControlWireTests {
       ("send_text", ["tabId": hid, "text": "ls"]),
       ("send_key", ["tabId": hid, "key": "enter"]),
       ("prompt_agent", ["tabId": hid, "text": "hello", "timeoutMs": 5000]),
-      ("report_agent", ["tabId": hid, "agent": "claude", "state": "working"]),
       ("completion_accept", ["tabId": hid]),
     ]
     for (i, item) in cases.enumerated() {
       let res = w.request(id: i + 1, method: item.method, params: item.params)
       assertError(res, code: -32000, message: "tab is not a terminal", item.method)
     }
-    XCTAssertTrue(fake.reportedAgents.isEmpty, "report_agent は target を呼ばない")
     XCTAssertTrue(fake.prompts.isEmpty, "prompt_agent は送信しない")
     ControlServer.shared.emit(.agentState(tabId: hid, state: "done", message: nil, sessionId: nil))
     w.barrier()
@@ -65,12 +63,6 @@ extension ControlWireTests {
       ArgCase(label: "send_key key 欠落", method: "send_key", params: ["tabId": hid]),
       ArgCase(
         label: "send_key key 不正", method: "send_key", params: ["tabId": hid, "key": "nosuchkey"]),
-      ArgCase(
-        label: "report_agent 型違い", method: "report_agent",
-        params: ["tabId": hid, "agent": 1, "state": "idle"]),
-      ArgCase(
-        label: "report_agent state 欠落", method: "report_agent",
-        params: ["tabId": hid, "agent": "claude"]),
       ArgCase(label: "prompt_agent text 欠落", method: "prompt_agent", params: ["tabId": hid]),
       ArgCase(
         label: "prompt_agent timeoutMs 0", method: "prompt_agent",
