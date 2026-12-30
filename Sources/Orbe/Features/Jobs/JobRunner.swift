@@ -20,7 +20,6 @@ final class JobRunner {
   let harness: JobConversations
   let windowUsage: () -> WorktreeUsage
   let git = JobWorktrees()
-  let beginActivity: () -> AnyObject
 
   var phase = Phase.preparing
   var isQuitting = false
@@ -66,8 +65,6 @@ final class JobRunner {
   var timeZoneObserver: NSObjectProtocol?
   var clockObserver: NSObjectProtocol?
   var nextEvaluation = Date.distantPast
-  var nextPlannedStart: Date?
-  var activity: AnyObject?
   var cancelLaunchRetry: (() -> Void)?
 
   init(
@@ -75,8 +72,7 @@ final class JobRunner {
     localTimeZone: @escaping () -> TimeZone = { .current },
     extensionCatalog: @escaping (UUID) -> HarnessExtensionRuntimeView?,
     workspaceFolder: @escaping (UUID) -> String?,
-    windowUsage: @escaping () -> WorktreeUsage, harness: JobConversations,
-    beginActivity: @escaping () -> AnyObject = JobRunner.preventAppNap
+    windowUsage: @escaping () -> WorktreeUsage, harness: JobConversations
   ) {
     self.now = now
     self.clock = clock
@@ -86,7 +82,6 @@ final class JobRunner {
     self.workspaceFolder = workspaceFolder
     self.windowUsage = windowUsage
     self.harness = harness
-    self.beginActivity = beginActivity
     var onFault: ((String) -> Void)?
     store = JobStore.open(folder: folder, now: now()) { onFault?($0) }
     onFault = { [weak self] in self?.abandon($0) }
@@ -113,7 +108,6 @@ extension JobRunner {
     let started = try startAndSave(next, adding: changes)
     for planned in changes.plannedRuns.values {
       nextEvaluation = min(nextEvaluation, planned.startsAt)
-      nextPlannedStart = min(nextPlannedStart ?? .distantFuture, planned.startsAt)
     }
     body()
     follow(started)
@@ -245,14 +239,12 @@ extension JobRunner {
   }
 
   func armTimer() {
-    syncActivity()
     timer?.cancel()
     timer = nil
     guard phase == .ready, !isUnsaved, startsWork else { return }
     let time = currentTime()
     let launch = cancelLaunchRetry == nil ? nextLaunch(after: time) : nil
-    let deadlines = [runs.nextWaitDeadline, launch, activityStart(after: time)]
-    guard let deadline = deadlines.compactMap(\.self).min() else { return }
+    guard let deadline = [runs.nextWaitDeadline, launch].compactMap(\.self).min() else { return }
     let timer = DispatchSource.makeTimerSource(queue: .main)
     timer.setEventHandler { [weak self] in
       MainActor.assumeIsolated { self?.tick() }
@@ -267,7 +259,6 @@ extension JobRunner {
   }
 
   func notifyIfIdle() {
-    syncActivity()
     guard isIdle else { return }
     let waiters = idleWaiters
     idleWaiters = []

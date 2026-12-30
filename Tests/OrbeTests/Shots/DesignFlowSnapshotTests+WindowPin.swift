@@ -59,6 +59,7 @@ private final class WindowPinFlowStage {
       styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
       backing: .buffered, defer: false)
     window.appearance = appearance
+    window.isUnoccluded = true
     controller = WindowController(window: window)
     controller.model.windowIsMain = true
 
