@@ -12,7 +12,7 @@ extension TerminalScreen {
     set(GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS, toFunction: status)
     let prompt: GhosttyTerminalSemanticPromptFn = { _, userdata, event in
       guard event?.pointee.kind == GHOSTTY_SEMANTIC_PROMPT_COMMAND_END else { return }
-      TerminalScreen.from(userdata).onEvent?(.programStatus(ProgramStatus(state: .clear)))
+      TerminalScreen.from(userdata).onEvent?(.commandEnd)
     }
     set(GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, toFunction: prompt)
   }

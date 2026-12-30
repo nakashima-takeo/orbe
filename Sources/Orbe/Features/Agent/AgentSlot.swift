@@ -48,6 +48,9 @@ extension AgentSlot {
     case .programStatus(let status, let reportedAt):
       let date = AgentReport.time(reportedAt, receivedAt: receivedAt)
       return Applied(hasChangedState: apply(status.validated, at: date), date: date)
+    case .commandEnd(let reportedAt):
+      let date = AgentReport.time(reportedAt, receivedAt: receivedAt)
+      return Applied(hasChangedState: endCommand(at: date), date: date)
     }
   }
 
@@ -94,7 +97,7 @@ extension AgentSlot {
     return false
   }
 
-  private mutating func applyClear(at date: Date) -> Bool {
+  private mutating func endCommand(at date: Date) -> Bool {
     if case .live(let session, let prior?) = self, case .state = prior.notified {
       self = .live(session: session, report: nil)
       return true
@@ -105,7 +108,7 @@ extension AgentSlot {
   private mutating func apply(_ status: ProgramStatus, at date: Date) -> Bool {
     if isDormant { return false }
     // clear は送り主を名乗らない。
-    if status.state == .clear { return applyClear(at: date) }
+    if status.state == .clear { return endWait(as: "idle", at: date) }
     guard let sender = AgentCatalog.profiles.first(where: { $0.programStatus.app == status.app })
     else { return false }
     switch sender.programStatus.decides {

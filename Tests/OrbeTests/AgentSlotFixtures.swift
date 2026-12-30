@@ -49,6 +49,10 @@ extension TerminalTabBody {
   func applyProgramStatus(_ status: ProgramStatus, now: Date = Date()) {
     applyReports([.programStatus(status, receivedAt: now)], receivedAt: now)
   }
+
+  func applyCommandEnd(now: Date = Date()) {
+    applyReports([.commandEnd(receivedAt: now)], receivedAt: now)
+  }
 }
 
 extension WindowController {

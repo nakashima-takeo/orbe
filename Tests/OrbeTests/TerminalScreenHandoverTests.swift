@@ -19,7 +19,7 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
         switch event {
         case .reply(let bytes): replies += bytes
         case .workingDirectory(let folder): folders.append(folder)
-        case .title, .synchronizedOutput, .programStatus: break
+        case .title, .synchronizedOutput, .programStatus, .commandEnd: break
         }
       }
     }

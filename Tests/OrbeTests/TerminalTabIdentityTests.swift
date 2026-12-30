@@ -56,7 +56,7 @@ final class TerminalTabIdentityTests: OrbeTestCase {
   func testTheConversationOnTheScreenIsTheOneRecordedForCodexAndAgy() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     let log = recording(tab)
-    func terminal(_ state: ProgramStatus.State, app: String? = "antigravity") {
+    func terminal(_ state: ProgramStatus.State, app: String = "antigravity") {
       tab.terminalBody!.applyProgramStatus(ProgramStatus(state: state, app: app))
     }
     func hook(_ state: String, _ sessionId: String) {
@@ -85,7 +85,7 @@ final class TerminalTabIdentityTests: OrbeTestCase {
     ]
     XCTAssertEqual(log(), switched, "次のターンの最初の報告で、切り替えた会話に替わる")
 
-    terminal(.clear, app: nil)
+    tab.terminalBody!.applyCommandEnd()
     terminal(.working)
     XCTAssertEqual(log(), switched, "シェルに戻っても、fg で戻しても、会話は替わらない")
 

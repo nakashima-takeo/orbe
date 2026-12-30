@@ -7,6 +7,7 @@ extension TerminalTabTests {
   private enum Input {
     case hook(AgentHookReport)
     case terminal(ProgramStatus)
+    case commandEnd
     case seesDone
     case reset
   }
@@ -49,6 +50,7 @@ extension TerminalTabTests {
       switch step.input {
       case .hook(let report): tab.terminalBody!.applyReport(report, now: now)
       case .terminal(let status): tab.terminalBody!.applyProgramStatus(status, now: now)
+      case .commandEnd: tab.terminalBody!.applyCommandEnd(now: now)
       case .seesDone: tab.consumeDoneState()
       case .reset: tab.resetAgentState()
       }
@@ -237,7 +239,7 @@ extension TerminalTabTests {
         [
           Step(input: idle, state: "idle"),
           Step(input: working, state: "working"),
-          Step(input: Self.terminal(.clear, app: nil), state: nil),
+          Step(input: .commandEnd, state: nil),
           Step(input: working, state: "working"),
         ])
       play(
