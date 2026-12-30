@@ -193,7 +193,7 @@ final class WorkspaceTab {
   }
 
   private func wire(_ terminalBody: TerminalTabBody) {
-    terminalBody.onTitleChange = { [weak self] in self?.titleChanged() }
+    terminalBody.onTitleChange = { [weak self] in self?.onTitleChange?() }
     terminalBody.onWindowCommand = { [weak self] command in self?.onWindowCommand?(command) }
     terminalBody.onCloseRequest = { [weak self] in self?.onClose?(.process) }
   }
@@ -227,7 +227,7 @@ final class WorkspaceTab {
     self.group = group
     self.explicitTitle = explicitTitle
     hostView.onWindowCommand = { [weak self] command in self?.onWindowCommand?(command) }
-    harnessBody.onTitleChange = { [weak self] in self?.titleChanged() }
+    harnessBody.onTitleChange = { [weak self] in self?.onTitleChange?() }
   }
 
   func focus(in window: NSWindow) {
@@ -278,10 +278,6 @@ final class WorkspaceTab {
     case .harness:
       break
     }
-  }
-
-  private func titleChanged() {
-    onTitleChange?()
   }
 
   func tabState() -> TabState {

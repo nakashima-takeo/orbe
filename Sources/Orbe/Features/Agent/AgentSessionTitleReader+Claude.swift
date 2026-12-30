@@ -1,13 +1,14 @@
 import Darwin
 import Foundation
+import OrbeSessionLog
 
 extension AgentSessionTitleReader {
-  struct ClaudeChunkScan: Equatable {
-    let sawCustom: Bool
-    let lastCustom: String?
-    let sawAI: Bool
-    let lastAI: String?
-    let lastAIOffset: Int?
+  private struct ClaudeChunkScan {
+    var sawCustom = false
+    var lastCustom: String?
+    var sawAI = false
+    var lastAI: String?
+    var lastAIOffset: Int?
     let firstCompleteLineOffset: Int
   }
 
@@ -42,7 +43,7 @@ extension AgentSessionTitleReader {
   }
 
   func claudeWatchTarget(sessionId: String, cwdHints: [String]) -> String? {
-    guard Self.isValidSessionId(sessionId) else { return nil }
+    guard AgentSessionId.isSafe(sessionId) else { return nil }
     if let cached = claudePathCache[sessionId] { return cached }
     guard let primaryCwd = Self.expandCwdHints(cwdHints).first else { return nil }
     return roots.claudeProjectsDir
@@ -232,7 +233,7 @@ extension AgentSessionTitleReader {
     return sawError ? .error : .missing
   }
 
-  static func parseClaudeChunk(_ data: Data, sessionId: String, isPartialHead: Bool)
+  private static func parseClaudeChunk(_ data: Data, sessionId: String, isPartialHead: Bool)
     -> ClaudeChunkScan
   {
     let base = data.startIndex
@@ -240,16 +241,13 @@ extension AgentSessionTitleReader {
     let start: Int
     if isPartialHead {
       guard let nl = data.firstIndex(of: 0x0A) else {
-        return ClaudeChunkScan(
-          sawCustom: false, lastCustom: nil, sawAI: false, lastAI: nil, lastAIOffset: nil,
-          firstCompleteLineOffset: data.count)
+        return ClaudeChunkScan(firstCompleteLineOffset: data.count)
       }
       start = nl + 1
     } else {
       start = base
     }
-    let firstCompleteLineOffset = start - base
-    var state = ClaudeScanState()
+    var state = ClaudeChunkScan(firstCompleteLineOffset: start - base)
     var cursor = start
     while cursor < end {
       let lineEnd = data[cursor..<end].firstIndex(of: 0x0A) ?? end
@@ -259,22 +257,11 @@ extension AgentSessionTitleReader {
         data[cursor..<trimmedEnd], relativeStart: cursor - base, sessionId: sessionId, into: &state)
       cursor = lineEnd < end ? lineEnd + 1 : end
     }
-    return ClaudeChunkScan(
-      sawCustom: state.sawCustom, lastCustom: state.lastCustom, sawAI: state.sawAI,
-      lastAI: state.lastAI, lastAIOffset: state.lastAIOffset,
-      firstCompleteLineOffset: firstCompleteLineOffset)
-  }
-
-  private struct ClaudeScanState {
-    var sawCustom = false
-    var lastCustom: String?
-    var sawAI = false
-    var lastAI: String?
-    var lastAIOffset: Int?
+    return state
   }
 
   private static func consumeClaudeLine(
-    _ line: Data, relativeStart: Int, sessionId: String, into state: inout ClaudeScanState
+    _ line: Data, relativeStart: Int, sessionId: String, into state: inout ClaudeChunkScan
   ) {
     guard
       line.range(of: customTitleNeedle) != nil || line.range(of: aiTitleNeedle) != nil,

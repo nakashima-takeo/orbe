@@ -14,8 +14,9 @@ final class AgentSessionTitleReader {
     let codexSessionIndexURL: URL
     let agyAnnotationsDir: URL
 
-    static func userDefault(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Roots {
-      Roots(
+    static func userDefault() -> Roots {
+      let home = FileManager.default.homeDirectoryForCurrentUser
+      return Roots(
         claudeProjectsDir: home.appendingPathComponent(".claude/projects", isDirectory: true),
         codexSessionIndexURL: home.appendingPathComponent(".codex/session_index.jsonl"),
         agyAnnotationsDir: home.appendingPathComponent(
@@ -83,10 +84,6 @@ final class AgentSessionTitleReader {
     supportedCommands.contains(command)
   }
 
-  static func isValidSessionId(_ sessionId: String) -> Bool {
-    AgentSessionId.isSafe(sessionId) && sessionId != "." && sessionId != ".."
-  }
-
   static func expandCwdHints(_ rawPaths: [String]) -> [String] {
     var result: [String] = []
     var seen: Set<String> = []
@@ -108,7 +105,7 @@ final class AgentSessionTitleReader {
   }
 
   func lookup(command: String, sessionId: String, cwdHints: [String] = []) -> SessionTitleLookup {
-    guard Self.isValidSessionId(sessionId) else { return .absent }
+    guard AgentSessionId.isSafe(sessionId) else { return .absent }
     switch command {
     case "claude": return readClaude(sessionId: sessionId, cwdHints: cwdHints)
     case "codex": return readCodex(sessionId: sessionId)
@@ -118,7 +115,7 @@ final class AgentSessionTitleReader {
   }
 
   func agyWatchTarget(sessionId: String) -> String? {
-    guard Self.isValidSessionId(sessionId) else { return nil }
+    guard AgentSessionId.isSafe(sessionId) else { return nil }
     return roots.agyAnnotationsDir.appendingPathComponent("\(sessionId).pbtxt").path
   }
 
@@ -195,7 +192,7 @@ final class AgentSessionTitleReader {
     }
   }
 
-  static func parseCodexIndex(_ data: Data) -> [String: String] {
+  private static func parseCodexIndex(_ data: Data) -> [String: String] {
     let decoder = JSONDecoder()
     var titles: [String: String] = [:]
     var cursor = data.startIndex

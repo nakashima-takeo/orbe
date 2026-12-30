@@ -25,9 +25,6 @@ final class AgentSessionTitleTracker {
     worker = SessionTitleWorker(
       queue: queue,
       reader: AgentSessionTitleReader(roots: roots),
-      debounceInterval: Self.debounceInterval,
-      maxDebounceDelay: Self.maxDebounceDelay,
-      maxIndividualWatchers: Self.maxIndividualWatchers,
       onResolve: onResolve)
   }
 
@@ -42,8 +39,7 @@ final class AgentSessionTitleTracker {
 
     for tab in tabs {
       guard let identity = tab.agentSlot.identity,
-        AgentSessionTitleReader.isSupported(command: identity.command),
-        AgentSessionTitleReader.isValidSessionId(identity.sessionId)
+        AgentSessionTitleReader.isSupported(command: identity.command)
       else { continue }
       nextSnapshot[tab.tabId] = SnapshotEntry(key: identity, isDormant: tab.isDormant)
       let request = SessionTitleRequest(
@@ -153,9 +149,6 @@ private struct SessionTitleDebounceState {
 private final class SessionTitleWorker {
   private let queue: DispatchQueue
   private let reader: AgentSessionTitleReader
-  private let debounceInterval: TimeInterval
-  private let maxDebounceDelay: TimeInterval
-  private let maxIndividualWatchers: Int
   private let onResolve: ([AgentSessionTitleTracker.Resolution]) -> Void
 
   private var stopped = false
@@ -168,16 +161,10 @@ private final class SessionTitleWorker {
   init(
     queue: DispatchQueue,
     reader: AgentSessionTitleReader,
-    debounceInterval: TimeInterval,
-    maxDebounceDelay: TimeInterval,
-    maxIndividualWatchers: Int,
     onResolve: @escaping ([AgentSessionTitleTracker.Resolution]) -> Void
   ) {
     self.queue = queue
     self.reader = reader
-    self.debounceInterval = debounceInterval
-    self.maxDebounceDelay = maxDebounceDelay
-    self.maxIndividualWatchers = maxIndividualWatchers
     self.onResolve = onResolve
   }
 
@@ -200,7 +187,7 @@ private final class SessionTitleWorker {
     // 監視を始める前に読むと、その間に CLI が書いた更新を取りこぼす。
     syncCodexWatcher()
     syncIndividualWatchers()
-    if !immediateRequests.isEmpty { deliver(resolveImmediate(immediateRequests)) }
+    if !immediateRequests.isEmpty { deliver(resolveAll(immediateRequests)) }
   }
 
   func refresh(_ request: SessionTitleRequest) {
@@ -211,15 +198,10 @@ private final class SessionTitleWorker {
       list[idx] = request
       liveTabsByKey[request.key] = list
     }
-    var result = resolve(request)
-    // 監視先を替え終わるまでに CLI が書いた更新は、もう一度読まないと取りこぼす。
-    if request.key.command == "claude", reattachIndividualWatcherIfNeeded(for: request.key) {
-      result = resolve(request)
-    }
-    deliver([result])
+    deliver(resolveAll([request]))
   }
 
-  private func resolveImmediate(_ requests: [SessionTitleRequest])
+  private func resolveAll(_ requests: [SessionTitleRequest])
     -> [AgentSessionTitleTracker.Resolution]
   {
     var results = requests.map(resolve)
@@ -289,7 +271,7 @@ private final class SessionTitleWorker {
     for key in Array(individualWatchers.keys) where key.command == "claude" {
       reattachIndividualWatcherIfNeeded(for: key)
     }
-    guard individualWatchers.count < maxIndividualWatchers else { return }
+    guard individualWatchers.count < AgentSessionTitleTracker.maxIndividualWatchers else { return }
     let candidates = liveTabsByKey.keys
       .filter { ($0.command == "claude" || $0.command == "agy") && individualWatchers[$0] == nil }
       .sorted { lhs, rhs in
@@ -297,7 +279,7 @@ private final class SessionTitleWorker {
           < (liveTabsByKey[rhs]?.map(\.tabId).min() ?? .max)
       }
     for key in candidates {
-      guard individualWatchers.count < maxIndividualWatchers else { break }
+      guard individualWatchers.count < AgentSessionTitleTracker.maxIndividualWatchers else { break }
       guard let target = individualWatchTarget(for: key) else { continue }
       installIndividualWatcher(for: key, targetPath: target)
     }
@@ -341,7 +323,9 @@ private final class SessionTitleWorker {
     var next = state ?? SessionTitleDebounceState(first: now, last: now, timer: nil)
     next.last = now
     next.timer?.cancel()
-    let due = next.due(debounce: debounceInterval, maxDelay: maxDebounceDelay)
+    let due = next.due(
+      debounce: AgentSessionTitleTracker.debounceInterval,
+      maxDelay: AgentSessionTitleTracker.maxDebounceDelay)
     let work = DispatchWorkItem(block: action)
     next.timer = work
     state = next
@@ -369,12 +353,7 @@ private final class SessionTitleWorker {
       guard let self else { return }
       self.individualDebounces.removeValue(forKey: key)
       guard !self.stopped, let requests = self.liveTabsByKey[key], !requests.isEmpty else { return }
-      let sorted = requests.sorted { $0.tabId < $1.tabId }
-      var results = sorted.map(self.resolve)
-      if key.command == "claude", self.reattachIndividualWatcherIfNeeded(for: key) {
-        results = sorted.map(self.resolve)
-      }
-      self.deliver(results)
+      self.deliver(self.resolveAll(requests.sorted { $0.tabId < $1.tabId }))
     }
     individualDebounces[key] = current
   }

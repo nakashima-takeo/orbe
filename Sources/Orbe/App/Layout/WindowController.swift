@@ -144,7 +144,6 @@ final class WindowController: NSObject, NSWindowDelegate {
   }
 
   deinit {
-    sessionTitleTracker?.stop()
     MainActor.assumeIsolated { finalizeHarnessForTermination() }
   }
 

@@ -72,7 +72,7 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
   ) {
     let before = count()
     tracker.refreshIfTracked(tab.terminalBody!)
-    pumpMain(until: { count() > before }, "ioQueue の reconcile 完了バリア")
+    pumpMain(until: { count() > before }, "reconcile の完了待ち")
   }
 
   func testDormantResolvesOnceWithoutWatchingAndWatchesAfterWake() throws {
