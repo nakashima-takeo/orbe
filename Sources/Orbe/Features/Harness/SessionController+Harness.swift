@@ -105,7 +105,7 @@ extension SessionController {
     if index == activeWorkspace, activeTab === tab {
       selectionDidChange()
     } else {
-      onChange?(.chromeChanged)
+      notify(.chromeChanged)
     }
     scheduleSave()
     return TabRef(workspaceIndex: index, tab: tab)
@@ -133,7 +133,7 @@ extension SessionController {
   func finalizeHarnessForTermination() {
     harnessRuntime.markTerminating()
     let tabs = store.allTabs().map(\.tab).filter { $0.harnessBody != nil }
-    onChange?(.draftsFlushing(tabs))
+    notify(.draftsFlushing(tabs))
     for tab in tabs { tab.harnessBody?.cancelResumeTask() }
     harnessRuntime.finalizeForTermination()
   }

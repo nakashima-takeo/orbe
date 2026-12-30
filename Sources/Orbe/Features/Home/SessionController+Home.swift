@@ -30,7 +30,7 @@ extension SessionController {
   func advanceHomeTab() {
     guard let home = store.home, let index = store.homeIndex, let body = home.tab.harnessBody
     else { return }
-    onChange?(.draftsFlushing([home.tab]))
+    notify(.draftsFlushing([home.tab]))
     let next = makeHomeTab(in: workspaces[index], group: home.tab.group)
     guard let nextBody = next.harnessBody else { return }
     let conversations = harnessConversationStore
@@ -57,8 +57,8 @@ extension SessionController {
       conversations.removePendingComposerDraft(scope: .home)
       scheduleSave()
     }
-    onChange?(.homeAdvanced(home.tab, sending: input, needsDraftSave: needsDraftSave))
-    onChange?(.chromeChanged)
+    notify(.homeAdvanced(home.tab, sending: input, needsDraftSave: needsDraftSave))
+    notify(.chromeChanged)
   }
 
   @MainActor

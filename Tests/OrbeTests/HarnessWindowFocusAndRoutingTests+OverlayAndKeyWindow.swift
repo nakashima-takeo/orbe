@@ -243,7 +243,7 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     pumpMain(
       until: {
-        wc.flushChrome()
+        wc.session.attention.refresh()
         return wc.attentionStore.rows.contains {
           $0.tabId == harnessTab.id && $0.state == "waiting"
         }

@@ -23,13 +23,13 @@ extension SessionController {
     if store.allTabs(in: ws).contains(where: { $0 !== tab && $0.group === old }) {
       tab.group = dest ?? TabGroup(key: key)
     } else if let dest {
-      onChange?(.groupsMerging(from: old, into: dest))
+      notify(.groupsMerging(from: old, into: dest))
       // 画面があれば、面が一覧ごと引き継いでいて、ここで足すものは無い。
       dest.addDocuments(of: old)
       tab.group = dest
     } else {
       old.rekey(key)
-      onChange?(.groupRekeyed(old))
+      notify(.groupRekeyed(old))
     }
   }
 }

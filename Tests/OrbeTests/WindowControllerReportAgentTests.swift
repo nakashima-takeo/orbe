@@ -150,6 +150,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
         message: AgentMessage(text: "q")))
     XCTAssertNil(wc.attentionStore.transient, "見ているタブの waiting ではピルを立てない")
     wc.flushChrome()
+    wc.session.attention.refresh()
     XCTAssertEqual(wc.attentionStore.rows.map(\.tabId), [tab.id], "抑制するのはピルだけ（一覧は従来どおり）")
     XCTAssertEqual(wc.statusModel.rollup.map(\.state), ["waiting"])
 
@@ -161,6 +162,7 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     XCTAssertNil(wc.attentionStore.transient, "見ているタブの done でもピルを立てない")
     XCTAssertEqual(tab.agentState, "idle", "done のフォーカス消費は従来どおり効く")
     wc.flushChrome()
+    wc.session.attention.refresh()
     XCTAssertTrue(wc.attentionStore.rows.isEmpty)
     XCTAssertEqual(wc.statusModel.rollup.map(\.state), ["idle"])
     XCTAssertTrue(sound.played.isEmpty, "見ているタブでは音も鳴らさない")

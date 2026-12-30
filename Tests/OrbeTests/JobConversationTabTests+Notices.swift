@@ -106,6 +106,65 @@ extension JobConversationTabTests {
     XCTAssertEqual(shown?.event, .failed(run: id))
   }
 
+  func testAFailureIsNotShownWhileSwitchingToFullScreen() throws {
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    let id = try fail("job")
+
+    window.isSwitchingToFullScreen = true
+    operate()
+    wc.attentionStore.transient = nil
+    operate()
+    XCTAssertNil(shown, "全画面へ切り替えている間に出し直した")
+
+    window.isSwitchingToFullScreen = false
+    operate()
+    XCTAssertEqual(shown?.event, .failed(run: id))
+  }
+
+  func testFullScreenIsReportedWhenASwitchEndsOrFails() throws {
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    let attention = wc.session.attention
+    window.isFullScreen = true
+    XCTAssertTrue(attention.visibility.isFullScreen, "全画面に入った")
+    window.isFullScreen = false
+    XCTAssertFalse(attention.visibility.isFullScreen, "全画面を抜けた")
+
+    window.isSwitchingToFullScreen = true
+    wc.windowDidFailToExitFullScreen(window)
+    XCTAssertTrue(attention.visibility.isFullScreen, "全画面を抜けられなかった")
+    window.isSwitchingToFullScreen = false
+    wc.windowDidFailToEnterFullScreen(window)
+    XCTAssertFalse(attention.visibility.isFullScreen, "全画面に入れなかった")
+  }
+
+  func testTheAppConnectsTheNoticesAndRemindsWhenItBecomesActive() throws {
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    runner.close()
+    let delegate = AppDelegate(launchMode: .interactive)
+    delegate.isGlobalMonitoringPermitted = { false }
+    delegate.windowController = wc
+    delegate.startJobRunner()
+    defer { ControlServer.shared.jobs = nil }
+    runner = try XCTUnwrap(ControlServer.shared.jobs)
+    runner.isAwaitingTabs = false
+    pumpMain(until: { runner.phase == .ready }, "ジョブを操作できるようにならない")
+    try misfire("job")
+    let becomeActive = {
+      delegate.applicationDidBecomeActive(
+        Notification(name: NSApplication.didBecomeActiveNotification))
+      nextTurn()
+    }
+
+    wc.attentionStore.transient = nil
+    window.isSwitchingToFullScreen = true
+    becomeActive()
+    XCTAssertNil(shown, "全画面へ切り替えている間に出し直した")
+
+    window.isSwitchingToFullScreen = false
+    becomeActive()
+    XCTAssertEqual(shown?.name, "job")
+  }
+
   func testARerunFailureIsNotShownAgain() throws {
     let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
     window.isKey = false
@@ -189,7 +248,7 @@ extension JobConversationTabTests {
       wc.openConversation(of: notice)
       XCTAssertEqual(wc.visibleTab?.harnessBody?.conversationId, conversation)
     }
-    wc.flushChrome()
+    wc.session.attention.refresh()
     XCTAssertEqual(wc.attentionStore.count, 2, "会話をタブで開くと、件数が変わる")
 
     try allow(in: XCTUnwrap(wc.visibleTab?.harnessBody))

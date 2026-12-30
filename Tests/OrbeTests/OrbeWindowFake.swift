@@ -12,7 +12,16 @@ class OrbeWindowFake: OrbeWindow {
     }
   }
   var pointer = NSPoint(x: -10_000, y: -10_000)
-  var isFullScreen = false
+  var isFullScreen = false {
+    didSet {
+      guard isFullScreen != oldValue else { return }
+      NotificationCenter.default.post(
+        name: isFullScreen
+          ? NSWindow.didEnterFullScreenNotification : NSWindow.didExitFullScreenNotification,
+        object: self)
+    }
+  }
+  var isSwitchingToFullScreen = false
   var isScreenOpen = true
   private(set) var bringToFrontCount = 0
   private var pendingSheets:
@@ -23,7 +32,10 @@ class OrbeWindowFake: OrbeWindow {
   override var mouseLocationOutsideOfEventStream: NSPoint { pointer }
   override var screen: NSScreen? { super.screen ?? (isVisible ? NSScreen.screens.first : nil) }
   override var styleMask: NSWindow.StyleMask {
-    get { isFullScreen ? super.styleMask.union(.fullScreen) : super.styleMask }
+    get {
+      isFullScreen || isSwitchingToFullScreen
+        ? super.styleMask.union(.fullScreen) : super.styleMask
+    }
     set { super.styleMask = newValue }
   }
   override func bringToFront() {

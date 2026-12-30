@@ -8,7 +8,7 @@ extension SessionController {
       receive(event, from: tab)
     }
     tab.harnessBody.map(wireStashPersistence(of:))
-    onChange?(.tabCreated(tab))
+    notify(.tabCreated(tab))
     return tab
   }
 
@@ -28,7 +28,7 @@ extension SessionController {
     case .cwdSynced: syncHarnessCwd(tab)
     case .connectionChanged: MainActor.assumeIsolated { rescheduleFallbackRecoveryCheck() }
     }
-    onChange?(.tab(event, tab))
+    notify(.tab(event, tab))
   }
 
   private func tabDidReportPwd(_ tab: WorkspaceTab) {
@@ -37,7 +37,7 @@ extension SessionController {
       let old = tab.group
       moveToGroup(tab, key: key)
       let reordered = store.regroup(tab) == activeWorkspace
-      onChange?(.tabMoved(tab, from: old, reordered: reordered))
+      notify(.tabMoved(tab, from: old, reordered: reordered))
     }
     scheduleSave()
   }

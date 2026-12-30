@@ -17,7 +17,7 @@ extension SessionController {
       scheduleSave()
     }
     if SettingsRegistry.customSoundSourceIDs.contains(change.id) { collectCustomSoundGarbage() }
-    onChange?(.settingApplied(change, scope, target))
+    notify(.settingApplied(change, scope, target))
     reflectInHarness(change, scope: scope, target: target)
   }
 
@@ -25,6 +25,12 @@ extension SessionController {
     let scope: SettingsScope =
       current.settingsOverride?[SettingKeys.defaultAgent] != nil ? .workspace : .global
     applySetting(SettingChange(SettingKeys.defaultAgent, command), scope: scope)
+  }
+
+  func setLanguage(_ language: Language) {
+    localization.language = language
+    AppStatePersistence.update { $0.preferredLanguage = language.rawValue }
+    notify(.chromeChanged)
   }
 
   func collectCustomSoundGarbage() {

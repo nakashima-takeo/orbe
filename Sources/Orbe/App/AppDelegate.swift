@@ -59,6 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   var observeApps: (@escaping () -> Void) -> [NSObjectProtocol] = FrontHandover.observe
 
+  var isGlobalMonitoringPermitted: () -> Bool = { CmdDoubleTapMonitor.globalMonitoringPermitted }
+
   var terminateApp: () -> Void = { NSApp.terminate(nil) }
 
   var replyToShouldTerminate: (Bool) -> Void = { shouldTerminate in
@@ -72,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     windowController = WindowController(
-      session: SessionController(), soundPlayer: launchMode.makeSoundPlayer(),
+      session: SessionController(soundPlayer: launchMode.makeSoundPlayer()),
       presentsUI: launchMode.presentsUI)
     ControlServer.shared.onQuitForUpdate = { [weak self] in self?.quitForUpdate(onDecision: $0) }
     MainActor.assumeIsolated { startJobRunner() }
@@ -145,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   @MainActor
-  private func startJobRunner() {
+  func startJobRunner() {
     let runner = JobRunner(
       extensionCatalog: { [weak windowController] in
         windowController?.harnessRuntimeCatalog(workspaceId: $0)
@@ -160,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     jobRunner = runner
     ControlServer.shared.jobs = runner
     windowController.connectJobs(runner)
+    windowController.session.attention.connect(runner)
   }
 
   func applicationDidBecomeActive(_ notification: Notification) {
@@ -197,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func syncGlobalCmdTapMonitor() {
-    let granted = CmdDoubleTapMonitor.globalMonitoringPermitted
+    let granted = isGlobalMonitoringPermitted()
     if granted, globalCmdTap == nil {
       globalCmdTap = CmdDoubleTapMonitor(scope: .global) { [weak self] in
         self?.menuBarController?.showDropdown()

@@ -36,7 +36,7 @@ extension SessionController {
     } else {
       refreshDraftSettingsWithoutInspection(trigger)
     }
-    onChange?(.harnessReconciled)
+    notify(.harnessReconciled)
     return retriedKinds
   }
 
@@ -80,7 +80,7 @@ extension SessionController {
         didChange = didChange || body.connectFailure != before
       }
     }
-    if didChange { onChange?(.harnessReconciled) }
+    if didChange { notify(.harnessReconciled) }
     rescheduleFallbackRecoveryCheck()
   }
 

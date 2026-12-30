@@ -11,6 +11,7 @@ final class SessionController {
   let localization = LocalizationStore(
     language: Language(rawValue: AppStatePersistence.load()?.preferredLanguage ?? "")
       ?? .systemDefault)
+  let attention: AttentionController
   let saveDelay = MainActor.assumeIsolated { EditorDelay() }
   let harnessResumeConnector: HarnessResumeConnector?
   weak var pendingAdapterRetryTab: WorkspaceTab?
@@ -35,10 +36,13 @@ final class SessionController {
 
   init(
     terminals: any TabTerminals = TabTerminalsFactory.make(),
+    soundPlayer: AgentSoundPlaying = AgentSoundOutput.make(),
     harnessResumeConnector: HarnessResumeConnector? = nil
   ) {
     self.terminals = terminals
     self.harnessResumeConnector = harnessResumeConnector
+    attention = AttentionController(
+      store: store, settings: settingsStore, localization: localization, soundPlayer: soundPlayer)
     let saved = WorkspacePersistence.loadOutcome()
     tabIds = TabIdSequence(
       file: WorkspacePersistence.fileURL?.deletingLastPathComponent()
@@ -47,6 +51,8 @@ final class SessionController {
     harnessRuntime = MainActor.assumeIsolated { HarnessRuntime.open(for: saved) }
     savedFile = saved.file
     if let size = saved.file?.windowSize { store.setWindowSize(size) }
+    // 一覧の更新が次の更新を呼ばないよう、attention には返さない。
+    attention.onUpdate = { [weak self] in self?.onChange?(.attentionUpdated) }
     wireTerminals()
     wireHarnessRuntime()
   }
@@ -63,9 +69,14 @@ final class SessionController {
       let home = FileManager.default.homeDirectoryForCurrentUser.path
       store.load(workspaces: [Workspace(name: "default", rootPath: home)], activeWorkspace: 0)
       newTab()
-      onChange?(.activeWorkspaceChanged)
+      notify(.activeWorkspaceChanged)
     }
     ensureHome()
     agentLauncher.syncAgentPluginOnLaunch()
+  }
+
+  func notify(_ change: SessionChange) {
+    onChange?(change)
+    attention.receive(change)
   }
 }
