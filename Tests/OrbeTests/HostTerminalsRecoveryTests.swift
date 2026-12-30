@@ -1,4 +1,5 @@
 import AppKit
+import GhosttyKit
 import OrbePaths
 import OrbeTerminalCore
 import OrbeTerminalWire
@@ -54,8 +55,7 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
 
   @discardableResult
   private func show(_ terminal: any TabTerminal) -> GhosttySurface? {
-    let frame = NSRect(x: 0, y: 0, width: 800, height: 600)
-    let surface = terminal.makeSurface(in: SurfaceView(frame: frame, terminal: terminal))
+    let surface = try? terminal.openScreen()
     XCTAssertNotNil(surface)
     addTeardownBlock { terminal.close() }
     return surface
@@ -169,7 +169,7 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     let screen = screen()
     screen.terminals.start()
     let terminal = screen.terminals.makeTerminal(for: 1)
-    show(terminal)
+    terminal.isAwaitingStart = true
     pumpMain(until: { host.requests.contains(.listTerminals) }, "前提: 一覧を待っている")
     terminal.paste("old")
 
@@ -277,7 +277,7 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     pumpMain(until: { !host.terminals.isEmpty }, "つなぎ直しを頼む")
     let connection = try XCTUnwrap(host.terminals.first)
 
-    terminal.press(.committedText("a"))
+    surface.send(.committedText("a"), action: GHOSTTY_ACTION_PRESS, composing: false)
     connection.send(
       .attached, .state(.blank), .exited(ShellExit(status: .code(1), runtime: .zero)))
     connection.close()
@@ -286,7 +286,7 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     pumpMain(until: { stays > 0 }, "画面を残す終了が届く")
     nextTurn()
     XCTAssertEqual(closeRequests, 0, "待たせていたキーで、案内を見せる前に閉じている")
-    surface.press(.committedText("a"))
+    surface.send(.committedText("a"), action: GHOSTTY_ACTION_PRESS, composing: false)
     nextTurn()
     XCTAssertGreaterThan(closeRequests, 0, "対の確認: 終わった後に押したキーは、同じ時点までに閉じる")
     XCTAssertEqual(stays, 1)

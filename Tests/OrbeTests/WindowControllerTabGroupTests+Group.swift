@@ -22,9 +22,9 @@ extension WindowControllerTabGroupTests {
     XCTAssertTrue(b.group === group, "前提: 同じ連")
     layout(wc)
     pumpMain(until: { b.activated }, "隠れた兄弟が起きる")
+    XCTAssertNil(b.terminal, "見せていない兄弟の画面を作っている")
     let size = a.surface!.bounds.size
     XCTAssertGreaterThan(size.width, 0, "前提: 端末が実寸を持つ")
-    XCTAssertEqual(b.surface!.bounds.size, size, "隠れた兄弟も器の寸法を持つ")
     let mounted = wc.model.content.subviews
 
     wc.select(1)
@@ -33,7 +33,7 @@ extension WindowControllerTabGroupTests {
     XCTAssertTrue(wc.faces(of: group).view.shownFace?.view === b.terminal)
     XCTAssertFalse(b.terminal!.isHiddenOrHasHiddenAncestor)
     XCTAssertTrue(a.terminal!.isHidden)
-    XCTAssertEqual(b.surface!.bounds.size, size, "切替で寸法は変わらない")
+    XCTAssertEqual(b.surface!.bounds.size, size, "見せた端末は器の寸法を持つ")
     XCTAssertTrue(wc.window.firstResponder === b.surface, "そのタブの端末へ")
   }
 
@@ -78,11 +78,9 @@ extension WindowControllerTabGroupTests {
     XCTAssertFalse(dormant.activated, "器の mount では起きない")
     XCTAssertTrue(
       wc.faces(of: a.group).view.tabFaces.map(\.view).elementsEqual([a.terminal!], by: ===))
-    XCTAssertNil(dormant.terminalBody!.face, "画面の部品も生まれていない")
 
     pumpMain(until: { dormant.activated }, "後続 tick で起きる")
-    XCTAssertTrue(
-      wc.faces(of: a.group).view.tabFaces.contains { $0.view === dormant.terminal }, "起きてから器へ差さる")
+    XCTAssertNil(dormant.terminal, "起きただけのタブの画面を作っている")
   }
 
   func testCdLeavingSiblingsMovesOnlyTheTab() throws {
@@ -235,7 +233,7 @@ extension WindowControllerTabGroupTests {
     try JSONEncoder().encode(file).write(to: workspacesFile())
     let wc = WindowController(terminals: TabTerminalsFake())
     let (a, b) = (wc.current.tabs[0], wc.current.tabs[1])
-    pumpMain(until: { b.activated }, "隠れた兄弟が起きる")
+    wc.select(1)
     wc.switchWorkspace(to: 0)
 
     wc.closeTab(a, origin: .controlAPI)

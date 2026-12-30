@@ -133,7 +133,7 @@ final class TtyDumpStream {
     self.surface = surface
     let ready = waitUntil(ControlProcess.tabSettleTimeout) {
       self.reader.update(self.screen())
-      return self.reader.isReady && self.surface.surface?.inputHandling == .pass
+      return self.reader.isReady && self.surface.surface?.inputs.handling == .pass
     }
     guard ready else {
       XCTFail("端末の起動待機中に READY を確認できませんでした。\n\(screen())", file: file, line: line)

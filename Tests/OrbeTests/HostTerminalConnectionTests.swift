@@ -124,12 +124,12 @@ final class HostTerminalConnectionTests: OrbeTestCase {
   func testTheScreenIsRequestedAfterTheSettingsHoweverSoonTheHostAnswers() throws {
     let settings = settings(foreground: 1)
     let expected: [ScreenMessage] = [
-      .apply(settings), .setVisible(true), .requestScreen(size: nil, encoding: .vt),
+      .apply(settings), .setVisible(true), .requestScreen(size: HostedShell.size, encoding: .vt),
     ]
     for _ in 1...200 {
       let connection = HostTerminalConnection()
       connection.startScreen { [unowned connection] message in
-        if message == .attached { connection.requestScreen(size: nil) }
+        if message == .attached { connection.requestScreen(size: HostedShell.size) }
       }
       let (descriptor, host) = connectedPair()
       // 要求より先に送っておくと、最も早く届いた応答と同じになる。

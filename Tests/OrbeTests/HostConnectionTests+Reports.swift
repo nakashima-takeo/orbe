@@ -205,7 +205,7 @@ extension HostConnectionTests {
   ) throws -> HostPeer {
     let peer = try host.peer()
     peer.send(launch.map { .launch($0, as: id) } ?? .open(id))
-    peer.send(.requestScreen(size: nil, encoding: .vt))
+    peer.send(.requestScreen(size: HostedShell.size, encoding: .vt))
     waitUntilHandled(by: peer)
     return peer
   }

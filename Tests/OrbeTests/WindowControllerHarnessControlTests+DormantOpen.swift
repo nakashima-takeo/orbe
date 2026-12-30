@@ -275,6 +275,48 @@ extension WindowControllerHarnessControlTests {
       repoA.url("only-in-a.txt").resolvingSymlinksInPath())
   }
 
+  func testAFailedOpenFileLeavesTheDocumentsOfAGroupNotYetShownUnrestored() throws {
+    let repo = try TempGitRepo()
+    try repo.write("saved.txt", "saved\n")
+    try repo.write("other.txt", "other\n")
+    try Data([0xFF, 0xFE]).write(to: repo.url("bad.bin"))
+    let conversationId = UUID()
+    seedConversation(id: conversationId, cwd: repo.root, title: "休眠")
+    let (saved, other) = (
+      repo.url("saved.txt").resolvingSymlinksInPath(),
+      repo.url("other.txt").resolvingSymlinksInPath()
+    )
+    let wc = try restore(
+      0,
+      [
+        WorkspaceState(
+          name: "shown", rootPath: repo.root, activeTab: 0, tabs: [.terminal(cwd: repo.root)]),
+        WorkspaceState(
+          name: "hidden", rootPath: repo.root, activeTab: 0,
+          tabs: [.harness(cwd: repo.root, conversationId: conversationId)],
+          groups: [
+            GroupState(
+              root: repo.root,
+              editor: EditorState(documents: .init(open: [saved.path], active: saved.path)))
+          ]),
+      ])
+    defer { wc.finalizeHarnessForTermination() }
+    var scheduledSave = false
+    wc.saveDelay.schedule = { _, _ in scheduledSave = true }
+    let tab = wc.workspaces[1].tabs[0]
+
+    assertControlError(wc.controlOpenFile(tabId: tab.id, path: "bad.bin"), code: -32000)
+
+    XCTAssertTrue(wc.faces(of: tab.group).editor.documents.isEmpty, "文書を復元しない")
+    XCTAssertFalse(scheduledSave, "保存を予約しない")
+    guard case .success = wc.controlOpenFile(tabId: tab.id, path: "other.txt") else {
+      return XCTFail("読めるファイルは開ける")
+    }
+    XCTAssertEqual(
+      Set(wc.faces(of: tab.group).editor.documents.map(\.url)), [saved, other],
+      "保存されていた文書は、連を表示したときに戻る")
+  }
+
   func testOpenFileOnAloneDormantHarnessRejectsUnreadableDiffOnlyDocumentWithoutSideEffects() throws
   {
     let (repoA, repoB) = (try TempGitRepo(), try TempGitRepo())

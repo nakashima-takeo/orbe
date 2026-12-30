@@ -75,8 +75,9 @@ final class HostConnectionWireTests: OrbeTestCase {
     for length in [-1, LaunchRequest.inputLimit + 1] {
       XCTAssertNil(launchMessage(launch.merging(["inputLength": length]) { $1 }), "\(length)")
     }
-    let request = Frame(kind: 3, payload: Array(#"{"size":{},"encoding":"later"}"#.utf8))
-    XCTAssertEqual(ScreenMessage(request), .requestScreen(size: nil, encoding: .vt))
+    let request = Frame(
+      kind: 3, payload: Array(#"{"size":\#(Self.sizeJSON),"encoding":"later"}"#.utf8))
+    XCTAssertEqual(ScreenMessage(request), .requestScreen(size: Self.size, encoding: .vt))
   }
 
   func testAMessageFromTheHostIsReadEvenIfItsItemsCannotBe() throws {
@@ -113,7 +114,8 @@ final class HostConnectionWireTests: OrbeTestCase {
     var content = [UInt8](repeating: 0, count: Frame.payloadLimit + 1)
     arc4random_buf(&content, content.count)
     let messages: [(name: String, frames: ([UInt8]) -> [Frame])] = [
-      ("入力", { ScreenMessage.input($0).frames }), ("画面", { HostMessage.snapshot($0).frames }),
+      ("入力", { ScreenMessage.input($0).frames }), ("貼り付け", { ScreenMessage.paste($0).frames }),
+      ("画面", { HostMessage.snapshot($0).frames }),
       ("出力", { HostMessage.output($0).frames }), ("文字", { HostMessage.text($0).frames }),
     ]
     for (name, frames) in messages {
@@ -303,7 +305,6 @@ extension HostConnectionWireTests {
       Published(
         .requestScreen(size: size, encoding: .snapshot), 3,
         #"{"size":\#(sizeJSON),"encoding":"snapshot"}"#),
-      Published(.requestScreen(size: nil, encoding: .vt), 3, #"{"encoding":"vt"}"#),
       Published(.input([0x00, 0xFF]), 4, Data([0x00, 0xFF])),
       Published(.resize(size), 5, sizeJSON),
       Published(
@@ -321,6 +322,10 @@ extension HostConnectionWireTests {
       Published(.screenShown, 15),
       Published(.keep(Data([0x00, 0xFF])), 16, Data([0x00, 0xFF])),
       Published(.reportsApplied, 17), Published(.leave, 18),
+      Published(
+        .key(TerminalKeyPress(.named(.pageUp), modifiers: [.shift, .control, .alt, .command])), 19,
+        #"{"key":"pageUp","modifiers":["shift","control","alt","command"]}"#),
+      Published(.paste([0x00, 0xFF]), 20, Data([0x00, 0xFF])), Published(.pasteEnd, 21),
     ]
   }
 
