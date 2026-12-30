@@ -121,10 +121,13 @@ final class HarnessAdapterAutoInstallTests: OrbeTestCase {
     XCTAssertFalse(managesInstallation(first, .claude), "前提: 導入は終わっていない")
 
     gate.release()
-    let relaunched = openRuntime(transport)
-    defer { relaunched.finalizeForTermination() }
-    relaunched.installMissingAdapters(forDetected: [.claude])
-    pumpMain(until: { managesInstallation(relaunched, .claude) }, "次の起動で導入する")
+    _ = try stageFakeAgent("claude")
+    let relaunched = WindowController(window: OrbeWindowFake(), terminals: TabTerminalsFake())
+    defer { relaunched.finalizeHarnessForTermination() }
+    relaunched.harnessRuntime.installsAdaptersAutomatically = true
+    pumpMain(
+      until: { managesInstallation(relaunched.harnessRuntime, .claude) },
+      "次の起動で claude を検出すると導入する")
   }
 
   func testNPXAdapterIsInstalledOnlyWithNodeToolchain() throws {
