@@ -7,6 +7,7 @@ extension WindowController {
     session.closeConversations = { [weak self] in
       self?.closeHarnessConversations(of: $0, in: $1, origin: $2)
     }
+    agentLauncher.onDetect = { [weak self] in self?.agentDetectionDidFinish($0) }
   }
 
   private func receive(_ change: SessionChange) {

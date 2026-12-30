@@ -12,7 +12,7 @@ final class SessionController {
     language: Language(rawValue: AppStatePersistence.load()?.preferredLanguage ?? "")
       ?? .systemDefault)
   let saveDelay = MainActor.assumeIsolated { EditorDelay() }
-  var savedFile: WorkspacesFile?
+  private var savedFile: WorkspacesFile?
   var closedBeforeConnecting: Set<Int> = []
   var onChange: ((SessionChange) -> Void)?
   var connectConversation: ((WorkspaceTab, Workspace?) -> Void)?
@@ -42,6 +42,21 @@ final class SessionController {
       continuing: saved.file)
     harnessRuntime = MainActor.assumeIsolated { HarnessRuntime.open(for: saved) }
     savedFile = saved.file
+    if let size = saved.file?.windowSize { store.setWindowSize(size) }
     wireTerminals()
+  }
+
+  func start() {
+    HomeFolder.ensureDirectory()
+    if let file = savedFile.take() {
+      restore(from: file)
+    } else {
+      let home = FileManager.default.homeDirectoryForCurrentUser.path
+      store.load(workspaces: [Workspace(name: "default", rootPath: home)], activeWorkspace: 0)
+      newTab()
+      onChange?(.activeWorkspaceChanged)
+    }
+    ensureHome()
+    agentLauncher.syncAgentPluginOnLaunch()
   }
 }

@@ -66,16 +66,27 @@ final class WindowController: NSObject, NSWindowDelegate {
   var localization: LocalizationStore { session.localization }
   var presentedOverlay: AppShellModel.Overlay { model.overlay }
 
-  init(
+  convenience init(
     window: OrbeWindow = OrbeWindow(), harnessResumeConnector: HarnessResumeConnector? = nil,
     terminals: any TabTerminals = TabTerminalsFactory.make(),
     soundPlayer: AgentSoundPlaying = AgentSoundOutput.make(), presentsUI: Bool = true
   ) {
+    self.init(
+      session: SessionController(terminals: terminals), window: window,
+      harnessResumeConnector: harnessResumeConnector, soundPlayer: soundPlayer,
+      presentsUI: presentsUI)
+  }
+
+  init(
+    session: SessionController, window: OrbeWindow = OrbeWindow(),
+    harnessResumeConnector: HarnessResumeConnector? = nil, soundPlayer: AgentSoundPlaying,
+    presentsUI: Bool
+  ) {
+    self.session = session
     self.window = window
     self.harnessResumeConnector = harnessResumeConnector
     self.soundPlayer = soundPlayer
     self.presentsUI = presentsUI
-    session = SessionController(terminals: terminals)
     let statusModel = StatusRowModel()
     self.statusModel = statusModel
     let model = AppShellModel(statusModel: statusModel, content: NSView())
@@ -88,6 +99,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     super.init()
     wireComponents()
 
+    let restoredSize = store.screen.windowSize
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
     window.isRestorable = false
@@ -97,19 +109,8 @@ final class WindowController: NSObject, NSWindowDelegate {
     hostingView.layoutSubtreeIfNeeded()
     wireChromeCallbacks()
 
-    HomeFolder.ensureDirectory()
-    if let file = session.savedFile.take() {
-      restoreWindowSize(file.windowSize)
-      session.restore(from: file)
-    } else {
-      let home = FileManager.default.homeDirectoryForCurrentUser.path
-      store.load(workspaces: [Workspace(name: "default", rootPath: home)], activeWorkspace: 0)
-      session.newTab()
-      applyActiveWorkspaceConfig()
-    }
-    session.ensureHome()
-    agentLauncher.onDetect = { [weak self] in self?.agentDetectionDidFinish($0) }
-    agentLauncher.syncAgentPluginOnLaunch()
+    restoreWindowSize(restoredSize)
+    session.start()
     showFirstRunFlow()
     cleanupLegacyCompletionIfNeeded()
     wireUpdateUI()

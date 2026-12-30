@@ -57,7 +57,8 @@ extension SessionController {
   }
 
   func wakeHidden(_ tab: WorkspaceTab, in ws: Workspace) {
-    onChange?(.layoutChanged(awakened: wakeTab(tab, in: ws) ? tab : nil))
+    let wakes = wakeTab(tab, in: ws)
+    onChange?(.layoutChanged(awakened: wakes ? tab : nil))
   }
 
   func scheduleHiddenWakes(for ws: Workspace) {
