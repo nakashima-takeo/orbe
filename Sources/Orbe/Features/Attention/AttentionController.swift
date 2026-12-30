@@ -69,12 +69,11 @@ final class AttentionController {
   func setNeedsRefresh() {
     guard !needsRefresh else { return }
     needsRefresh = true
-    DispatchQueue.main.async { [weak self] in
-      if let self, needsRefresh { refresh() }
-    }
+    DispatchQueue.main.async { [weak self] in self?.refresh() }
   }
 
   func refresh() {
+    guard needsRefresh else { return }
     needsRefresh = false
     list.apply(rows: AttentionSnapshot.rows(of: store.workspaces, localization: localization))
     list.apply(jobWaits: jobWaitRows)
