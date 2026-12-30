@@ -121,6 +121,7 @@ let package = Package(
         "OrbeJobCore",
         "OrbeEditorCore",
         "OrbeEditorEngine",
+        "OrbeProcess",
         "OrbeTerminalCore",
         "OrbeTerminalWire",
         .product(name: "cmark-gfm", package: "swift-cmark"),
@@ -168,6 +169,7 @@ let package = Package(
     ),
     .executableTarget(
       name: "orbe-terminal-host-launcher",
+      dependencies: ["OrbeProcess"],
       swiftSettings: [.swiftLanguageMode(.v6)],
       linkerSettings: [
         .unsafeFlags([
