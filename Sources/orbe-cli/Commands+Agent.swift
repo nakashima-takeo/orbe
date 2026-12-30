@@ -26,8 +26,9 @@ let agentUsage = """
   in that workspace **without bringing it to the front**; use
   `orb tab focus <tab>` to go there.
   Both wait until the agent reports it is ready (its first idle) and then print
-  ` ready (session <id>)`; --json carries ready:true and agentSessionId. Agents
-  that cannot report idle (codex / agy) return at once with ready:false.
+  ` ready (session <id>)`; --json carries ready:true and agentSessionId. For
+  codex / agy orb cannot wait until they are ready, so they return at once with
+  ready:false.
   spawn --text / --stdin hands the text to the agent as the first input of the
   conversation, on its command line (claude, codex and agy all take it). Use it
   for codex instead of sending text to the freshly opened tab, where enter can
@@ -44,9 +45,16 @@ let agentUsage = """
   prompt sends <text> plus enter to the agent in <tab> and blocks until the
   agent stops: exit 0 when it finishes (state done), 3 when it asks a question
   or requests approval (state waiting; answer with `orb tab key`), 4 when the
-  session ends (state clear), 124 on timeout (default 3600000 ms). Without
-  --json, stdout is the agent's message only (empty if none). A working or
-  waiting agent, or a tab whose shell has not started yet (tab starting) or
+  session ends or codex / agy returns to the shell by exiting or suspending
+  (state clear), 5 when the turn fails, e.g. an API error or a usage limit
+  (state done with failed:true, reported for codex and agy only; the same tab
+  can be prompted again), 124 on timeout (default 3600000 ms).
+  After exit 4 with codex / agy back in the shell, check the screen with
+  `orb tab text`: run fg in that shell if the agent is suspended, or the CLI's
+  own resume command if it exited. `orb agent resume` only returns that tab and
+  does not start the CLI.
+  Without --json, stdout is the agent's message only (empty if none). A working
+  or waiting agent, or a tab whose shell has not started yet (tab starting) or
   that is still reconnecting (tab reconnecting), is refused with -32000 and
   nothing is sent; retry the last two in a moment. --text / --stdin follow
   `orb tab send`. After exit 3, get the final answer with `orb wait` (see
@@ -56,12 +64,15 @@ let agentUsage = """
   WAITING:
   `orb wait <tab> --kind agent_state --kind tab_closed --after <seq> --json`
   Skip working: pass the returned seq as the next --after and repeat until
-  agent_state is done (its message is the final answer), waiting (a question
-  or an approval request) or clear, or tab_closed arrives. idle also ends the
-  wait, without a final answer, but only after a working or waiting (the one
-  that ended prompt counts); skip an earlier idle, which is the startup
-  report. A timeout (exit 124) also prints a seq under --json; wait again from
-  it. Pass --timeout-ms for long work.
+  agent_state is done (its message is the final answer, or the error when
+  failed is true), waiting (a question or an approval request) or clear, or
+  tab_closed arrives. idle also ends the wait, without a final answer, but only
+  after a working or waiting (the one that ended prompt counts); skip an earlier
+  idle, which is the startup report, and an idle right after answering agy's
+  request to trust the folder (a waiting that has no sessionId), which comes
+  before the first input. For codex and agy, take sessionId from a done or
+  waiting event. A timeout (exit 124) also prints a seq under --json; wait
+  again from it. Pass --timeout-ms for long work.
   """
 
 func runAgent(_ args: [String]) -> Never {
@@ -198,6 +209,6 @@ private func agentPrompt(_ rest: [String]) -> Never {
   switch d?["state"] as? String {
   case "waiting": exit(3)
   case "clear": exit(4)
-  default: exit(0)
+  default: exit(d?["failed"] as? Bool == true ? 5 : 0)
   }
 }

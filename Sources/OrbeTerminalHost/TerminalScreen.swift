@@ -9,6 +9,7 @@ final class TerminalScreen {
     case workingDirectory(String)
     case synchronizedOutput(Bool)
     case programStatus(ProgramStatus)
+    case commandEnd
   }
 
   struct Failure: Error {

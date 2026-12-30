@@ -199,6 +199,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     tab.onWindowCommand = { [weak self] command in self?.handleWindowCommand(command) }
     switch tab.body {
     case .terminal(let body):
+      body.localization = localization
       body.onPwdChange = { [weak self, weak tab] in self?.tabDidReportPwd(tab) }
       body.onAgentStateChange = { [weak self, weak tab] in
         guard let self, let tab else { return }

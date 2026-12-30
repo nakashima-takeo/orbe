@@ -116,6 +116,25 @@ extension HostConnectionTests {
     withExtendedLifetime(unfinished) {}
   }
 
+  func testTheConnectionOfAReportClosesOnlyAfterTheReportIsInLine() throws {
+    let host = try startTerminalHost()
+    let id = host.newID()
+    let screen = try screen(of: id, on: host, launching: .echo)
+    let report = try report("done", to: id)
+    let reporter = try HostReporter(to: host.reportSocket)
+    let suspended = try XCTUnwrap(host.server.terminal(id).suspend(until: .now() + 20))
+
+    try reporter.write(report)
+    reporter.finish()
+    try HostReporter.send(self.report("done", to: host.newID()), to: host.reportSocket)
+    XCTAssertFalse(reporter.isTaken, "次の報告まで読み終えても、端末の列に並ぶまでは閉じない")
+
+    suspended.resume()
+    reporter.waitUntilTaken()
+    waitUntilHandled(by: screen)
+    XCTAssertEqual(screen.reports, [[.hook(report)]])
+  }
+
   func testOnlyAClearFromAnotherShellAndAReportWithoutATerminalAreLeftOut() throws {
     let host = try startTerminalHost()
     let id = host.newID()
