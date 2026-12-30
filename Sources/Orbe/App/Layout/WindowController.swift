@@ -116,20 +116,7 @@ final class WindowController: NSObject, NSWindowDelegate {
       applyActiveWorkspaceConfig()
     }
     ensureHome()
-    agentLauncher.appModel = model
-    agentLauncher.localization = localization
-    configureAgentDefaults()
-    agentLauncher.onLaunch = { [weak self] option, env in self?.launchGUIAgent(option, env: env) }
-    agentLauncher.onDetect = { [weak self] commands in
-      MainActor.assumeIsolated {
-        self?.harnessRuntime.installMissingAdapters(
-          forDetected: Set(commands.compactMap(HarnessAgentKind.init(rawValue:))))
-      }
-    }
-    agentLauncher.onDismissPalette = { [weak self] in
-      self?.focusSelection()
-      self?.reconfirmFocusNextTick()
-    }
+    agentLauncher.onDetect = { [weak self] in self?.agentDetectionDidFinish($0) }
     agentLauncher.syncAgentPluginOnLaunch()
     showFirstRunFlow()
     cleanupLegacyCompletionIfNeeded()
