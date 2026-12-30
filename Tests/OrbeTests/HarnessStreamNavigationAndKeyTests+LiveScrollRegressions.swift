@@ -199,10 +199,10 @@ extension HarnessStreamNavigationAndKeyTests {
 
   private func assertSessionSwitchOffBottomUnpinsAndBlocksFollow() throws {
     let s1 = HarnessStreamSessionSummary(
-      id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+      id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
       model: "claude-opus-4-6", state: .idle)
     let s2 = HarnessStreamSessionSummary(
-      id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "worker", roleSource: .user,
+      id: "s2", seq: 2, kind: .codex, parentId: "s1", agent: "worker", agentSource: .user,
       model: "gpt-5.4", state: .working)
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil), sessions: [s1, s2],

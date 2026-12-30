@@ -32,7 +32,7 @@ extension DesignGallerySnapshotTests {
 
     try store.setRepositoryTrust(scope: target.scope)
     try renderExtensionPalette(
-      context: context, open: .harnessRepositoryTrust, size: NSSize(width: 560, height: 600),
+      context: context, open: .harnessRepositoryTrust, size: NSSize(width: 560, height: 1_500),
       name: "palette_settings_harness_repo_trust_trusted.png", dir: dir)
     store.workspaceRoots = { [repoDir.path] }
     try renderExtensionPalette(
@@ -43,7 +43,7 @@ extension DesignGallerySnapshotTests {
       context: context, open: .harnessPlugins, size: NSSize(width: 560, height: 420),
       name: "palette_settings_harness_plugins_list_trusted.png", dir: dir)
     try renderExtensionPalette(
-      context: context, open: .harnessPlugins, size: NSSize(width: 560, height: 640),
+      context: context, open: .harnessPlugins, size: NSSize(width: 560, height: 1_080),
       name: "palette_settings_harness_plugin_detail.png", dir: dir
     ) { palette, ctrl in
       try Self.openPlugin("review-kit", palette: palette, ctrl: ctrl)
@@ -113,9 +113,10 @@ extension DesignGallerySnapshotTests {
        "description": "差分レビューと要約をまとめたチーム共有プラグイン",
        "author": {"name": "Orbe Team"}, "license": "MIT", "keywords": ["review", "summary"]}
       """#, to: kit.appendingPathComponent("plugin.json"))
-    try Fixture.roles(
-      in: kit,
-      #"{"reviewer": {"description": "差分を精査するレビュー担当", "instructions": "根拠を添えて指摘してください。"}}"#)
+    try Fixture.agent(
+      in: kit, "review/reviewer", description: "差分を精査するレビュー担当", body: "根拠を添えて指摘してください。")
+    try Fixture.agent(in: kit, "audit", description: "監査担当")
+    try Fixture.agent(in: kit, "review/audit", description: "監査担当")
     try Fixture.executable(at: kit.appendingPathComponent("bin/docs-server"))
     try Fixture.mcp(
       in: kit,
@@ -132,14 +133,14 @@ extension DesignGallerySnapshotTests {
     try Fixture.hooks(
       in: orbe,
       #"{"hooks": {"SessionStart": [{"command": "/bin/sh", "args": ["scripts/check.sh"]}]}}"#)
-    try Fixture.roles(in: orbe, #"{"triage": {"description": "不具合の\u200b切り分け担当"}}"#)
+    try Fixture.agent(in: orbe, "review/triage", description: "不具合の\u{200B}切り分け担当")
 
     let user = userRoot.appendingPathComponent("plugins", isDirectory: true)
     try Fixture.write(
       #"{"name": "notes", "description": "個人用の議事メモ整理"}"#,
       to: user.appendingPathComponent("notes/plugin.json"))
     let formatter = user.appendingPathComponent("formatter", isDirectory: true)
-    try Fixture.roles(in: formatter, #"{"fixer": {"description": "整形の修正担当"}}"#)
+    try Fixture.agent(in: formatter, "fixer", description: "整形の修正担当")
     try Fixture.mcp(
       in: user.appendingPathComponent("search-tools"),
       #"{"mcpServers": {"search": {"command": "uvx", "args": ["search-mcp"]}}}"#)

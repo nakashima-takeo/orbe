@@ -84,7 +84,7 @@ extension HarnessEngineTests {
     let hub = try openHubWithDormantCodexChild(
       registry: registry, gateCodex: gateCodex, childGateScript: childGateScript)
 
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "helper", "prompt": "!say warm-up"]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "helper", "prompt": "!say warm-up"]))
     pumpMain(
       until: {
         Support.outcomeCount(in: hub, sessionId: "s1") >= 2
@@ -161,9 +161,9 @@ extension HarnessEngineTests {
     childGateScript: String
   ) throws -> HarnessHub {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
-        identity: HarnessRoleIdentity(name: "helper", source: .user),
+    provider.registerAgent(
+      HarnessAgentDefinition(
+        identity: HarnessAgentIdentity(name: "helper", source: .user),
         instructions: "help"))
     Support.prioritize(registry, Support.fake(.codex))
     let longKill = HarnessProcess.Timing(killGrace: 30, drainGrace: 0.2, exitWaitGrace: 1)

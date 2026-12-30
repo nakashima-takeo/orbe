@@ -14,7 +14,7 @@ extension ControlWireTests {
         "harness_plugin_set",
         ["plugin": "kit", "enabled": false, "scope": "workspace", "workspaceId": ws]
       ),
-      ("harness_role_list", read),
+      ("harness_agent_list", read),
       ("harness_priority_list", [:]),
       ("harness_priority_set", ["chain": [["cli": "claude", "model": "opus"]]]),
       ("harness_priority_note_set", ["cli": "claude", "model": "opus", "note": "設計"]),
@@ -38,14 +38,14 @@ extension ControlWireTests {
       params: ["workspaceId": workspace.uuidString, "dir": "/repo"])
     _ = wire.request(id: 2, method: "harness_plugin_list", params: ["dir": "/repo/sub"])
     _ = wire.request(
-      id: 3, method: "harness_role_list", params: ["workspaceId": workspace.uuidString])
+      id: 3, method: "harness_agent_list", params: ["workspaceId": workspace.uuidString])
     _ = wire.request(id: 4, method: "harness_priority_list")
     XCTAssertEqual(
       fake.harnessCalls,
       [
         .status(workspaceId: workspace, dir: "/repo"),
         .pluginList(workspaceId: nil, dir: "/repo/sub"),
-        .roleList(workspaceId: workspace, dir: nil),
+        .agentList(workspaceId: workspace, dir: nil),
         .priorityList,
       ])
 
@@ -243,7 +243,7 @@ extension ControlWireTests {
     XCTAssertEqual(
       Set(harnessVerbs),
       [
-        "harness_status", "harness_plugin_list", "harness_plugin_set", "harness_role_list",
+        "harness_status", "harness_plugin_list", "harness_plugin_set", "harness_agent_list",
         "harness_priority_list", "harness_priority_set", "harness_priority_note_set",
         "harness_trust_list", "harness_trust_revoke",
       ], "ハーネスの動詞はこの 9 つだけで、信頼を付与する動詞を持たない")

@@ -12,7 +12,7 @@ extension HarnessStreamStateAndMappingTests {
   func testFirstConnectionLogAppearsOnlyWithMCPExclusions() throws {
     let context = makeMapperContext(sessions: [])
     var connected = HarnessConnectedEntry(
-      resumed: false, agent: "acp", version: "1", role: nil, roleSource: nil,
+      resumed: false, acpAgent: "acp", version: "1", agent: nil, agentSource: nil,
       systemPromptDelivery: .standard, tools: [], model: nil)
     XCTAssertTrue(
       HarnessStreamEntryMapper.mapCommitted([.connected(connected)], context: context).items
@@ -60,13 +60,13 @@ extension HarnessStreamStateAndMappingTests {
   func testExclusionRecordsStayBackwardCompatible() throws {
     let connected = HarnessEntry.connected(
       HarnessConnectedEntry(
-        resumed: false, agent: "acp", version: "1", role: nil, roleSource: nil,
+        resumed: false, acpAgent: "acp", version: "1", agent: nil, agentSource: nil,
         systemPromptDelivery: .standard, tools: [], model: nil))
     let plain = try String(data: JSONEncoder().encode(connected), encoding: .utf8)
     XCTAssertFalse(plain?.contains("excludedMCPServers") ?? true)
 
     var withExclusions = HarnessConnectedEntry(
-      resumed: true, agent: "acp", version: "1", role: nil, roleSource: nil,
+      resumed: true, acpAgent: "acp", version: "1", agent: nil, agentSource: nil,
       systemPromptDelivery: .standard, tools: [], model: nil)
     withExclusions.excludedMCPServers = Self.excluded
     let data = try JSONEncoder().encode(HarnessEntry.connected(withExclusions))
@@ -74,7 +74,7 @@ extension HarnessStreamStateAndMappingTests {
       try JSONDecoder().decode(HarnessEntry.self, from: data), .connected(withExclusions))
 
     let corrupted = Data(
-      (#"{"type":"connected","resumed":false,"agent":"a","version":"1","#
+      (#"{"type":"connected","resumed":false,"acpAgent":"a","version":"1","#
         + #""systemPromptDelivery":"standard","tools":[],"#
         + #""excludedMCPServers":[{"name":"","reason":"command-not-found"}]}"#).utf8)
     XCTAssertThrowsError(try JSONDecoder().decode(HarnessEntry.self, from: corrupted))

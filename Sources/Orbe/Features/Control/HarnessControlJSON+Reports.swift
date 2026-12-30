@@ -38,29 +38,32 @@ extension HarnessControlJSON {
     ) { _, new in new }
   }
 
-  static func roleList(_ inspection: HarnessControlInspection) -> [String: Any] {
+  static func agentList(_ inspection: HarnessControlInspection) -> [String: Any] {
     let full = inspection.catalog.full
     let standalone = (full.repositoryStandalone.map { [$0] } ?? []) + [full.userStandalone]
     var entries = standalone.flatMap { view in
-      view.roles.map {
+      view.agents.map {
         let element = Element(isActive: $0.isActive, overrideStatus: $0.overrideStatus)
-        return (role: $0.role, element: element)
+        return (agent: $0.agent, element: element)
       }
     }
     for entry in full.plugins {
       let element = Element(isActive: entry.isActive, overrideStatus: entry.overrideStatus)
-      entries += (entry.plugin.package?.roles ?? []).map { (role: $0, element: element) }
+      entries += (entry.plugin.package?.agents ?? []).map { (agent: $0, element: element) }
     }
-    let sorted = entries.enumerated().sorted { lhs, rhs in
-      let (left, right) = (lhs.element.role, rhs.element.role)
+    let sorted = entries.sorted { lhs, rhs in
+      let (left, right) = (lhs.agent, rhs.agent)
       guard left.name.rawValue.utf8.elementsEqual(right.name.rawValue.utf8) else {
         return left.name < right.name
       }
       if left.source != right.source { return left.source == .repository }
-      return lhs.offset < rhs.offset
+      if !left.filePath.utf8.elementsEqual(right.filePath.utf8) {
+        return left.filePath.utf8.lexicographicallyPrecedes(right.filePath.utf8)
+      }
+      return left.relativePath.utf8.lexicographicallyPrecedes(right.relativePath.utf8)
     }
-    let roles = sorted.map { _, entry in role(entry.role, entry.element) }
-    return common(inspection).merging(["roles": roles]) { _, new in new }
+    let agents = sorted.map { entry in agent(entry.agent, entry.element) }
+    return common(inspection).merging(["agents": agents]) { _, new in new }
   }
 
   private static func common(_ inspection: HarnessControlInspection) -> [String: Any] {

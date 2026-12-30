@@ -164,7 +164,7 @@ extension JobRunnerTests {
     try registerUnchecked(
       "none",
       steps: [
-        Self.agent("a", "!say 1", ["role": "none", "allowFailure": true]),
+        Self.agent("a", "!say 1", ["agent": "none", "allowFailure": true]),
         Self.continuing("b", "!say 2", ["on": "failed"]),
       ])
     try register(

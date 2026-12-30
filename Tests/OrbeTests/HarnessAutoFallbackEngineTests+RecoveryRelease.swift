@@ -114,13 +114,13 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testSubtreeQuiesceReleasesDescendantRecoveryWait() throws {
-    let hub = try startHubWithWorkerRole()
+    let hub = try startHubWithWorkerAgent()
     defer { Support.shutdown(hub) }
     let world = HarnessFallbackWorld(chain: [Support.fake(.codex)])
     world.install(on: hub)
     let grandchild = try Support.toolLine(
-      "Agent", ["role": "worker", "prompt": "!say 孫の途中\n!prompt-error -32003 {}"])
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": grandchild]))
+      "Agent", ["agent": "worker", "prompt": "!say 孫の途中\n!prompt-error -32003 {}"])
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "worker", "prompt": grandchild]))
     pumpMain(
       until: { Probe.isWaitingRecovery(hub, "s3") }, timeout: Support.timeout, "孫の回復待ちへの移行")
     XCTAssertEqual(world.pendingTimers.count, 1)
@@ -136,11 +136,11 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testDormantChildWithoutLimitCandidatesFailsWithoutTurn() throws {
-    let hub = try startHubWithWorkerRole()
+    let hub = try startHubWithWorkerAgent()
     defer { Support.shutdown(hub) }
     let world = HarnessFallbackWorld(chain: [Support.fake(.codex)])
     world.install(on: hub)
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "!say 1 回目"]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say 1 回目"]))
     pumpMain(
       until: {
         Support.outcomeCount(in: hub, sessionId: "s1") >= 2

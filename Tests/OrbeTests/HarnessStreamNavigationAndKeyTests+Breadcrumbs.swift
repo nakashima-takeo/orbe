@@ -28,27 +28,27 @@ extension HarnessStreamNavigationAndKeyTests {
     }
   }
 
-  func testBreadcrumbsDeepChainRolelessAndOrphanRootInvariant() {
+  func testBreadcrumbsDeepChainAgentlessAndOrphanRootInvariant() {
     func session(
-      _ id: String, seq: Int, parentId: String?, role: String? = nil, model: String? = nil,
+      _ id: String, seq: Int, parentId: String?, agent: String? = nil, model: String? = nil,
       effort: String? = nil
     ) -> HarnessStreamSessionSummary {
       HarnessStreamSessionSummary(
-        id: id, seq: seq, kind: .claude, parentId: parentId, role: role, roleSource: nil,
+        id: id, seq: seq, kind: .claude, parentId: parentId, agent: agent, agentSource: nil,
         model: model, effort: effort, state: .idle)
     }
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil),
       sessions: [
         session("s1", seq: 1, parentId: nil, model: "claude-opus-4-7"),
-        session("s2", seq: 2, parentId: "s1", role: "plan"),
-        session("s3", seq: 3, parentId: "s2", role: nil),
-        session("s4", seq: 4, parentId: "s3", role: "spec-check"),
+        session("s2", seq: 2, parentId: "s1", agent: "plan"),
+        session("s3", seq: 3, parentId: "s2", agent: nil),
+        session("s4", seq: 4, parentId: "s3", agent: "spec-check"),
         session(
-          "s5", seq: 5, parentId: "s4", role: "test-writer", model: "claude-sonnet-4-6",
+          "s5", seq: 5, parentId: "s4", agent: "test-writer", model: "claude-sonnet-4-6",
           effort: "high"),
-        session("s9", seq: 9, parentId: "missing", role: "orphan", model: nil),
-        session("s10", seq: 10, parentId: nil, role: "orphan-root", model: nil),
+        session("s9", seq: 9, parentId: "missing", agent: "orphan", model: nil),
+        session("s10", seq: 10, parentId: nil, agent: "orphan-root", model: nil),
       ]
     )
     model.inspectSession("s5")
@@ -81,7 +81,7 @@ extension HarnessStreamNavigationAndKeyTests {
     XCTAssertEqual(model.breadcrumbs.map(\.targetSessionId), [nil, "s10"])
     XCTAssertEqual(
       model.breadcrumbs.map(\.label), [.key(.harnessBreadcrumbRootLabel), .raw("orphan-root")],
-      "非 s1 ノードはメインへ化けさせず自身の役割名を保つ")
+      "非 s1 ノードはメインへ化けさせず自身のエージェント名を保つ")
   }
 
   func testBreadcrumbBarCollapsesProgressivelyAcrossWidths() throws {
@@ -125,7 +125,7 @@ extension HarnessStreamNavigationAndKeyTests {
 
   func testBreadcrumbBarExtremeNarrowPreservesAllPartsClickAndUnsetModel() throws {
     enableSwiftUIAccessibility()
-    let longCurrent = "very-long-subagent-role-name"
+    let longCurrent = "very-long-subagent-agent-name"
     let longModel = "sonnet-4-6-extended-preview"
     let longCrumbs: [HarnessBreadcrumbCrumb] = [
       .init(

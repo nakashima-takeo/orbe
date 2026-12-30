@@ -11,7 +11,7 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
   private func makeEnv() throws -> HarnessPluginsTestEnv {
     try HarnessPluginsTestEnv.make { _, orbe in
       try Fixture.hooks(in: orbe, #"{"hooks": {"SessionStart": [{"command": "/usr/bin/true"}]}}"#)
-      try Fixture.roles(in: orbe, #"{"reviewer": {"description": "確認\u200b役"}}"#)
+      try Fixture.agent(in: orbe, "reviewer", description: "確認\u{200B}役")
       try Fixture.write(
         #"{"name": "lint"}"#, to: orbe.appendingPathComponent("plugins/lint/plugin.json"))
     }
@@ -35,7 +35,7 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
       "信頼の対象になるリポジトリ全体の場所を示す")
     XCTAssertEqual(model.plugins.count, 1)
     XCTAssertEqual(model.standalone.hooks.count, 1)
-    XCTAssertEqual(model.standalone.roles.count, 1)
+    XCTAssertEqual(model.standalone.agents.count, 1)
     XCTAssertTrue(model.containsHiddenCharacters, "説明文の幅ゼロ空白を検出する")
     XCTAssertTrue(env.palette.render.customBodyFocusesCard)
     XCTAssertTrue(env.palette.render.rows.isEmpty)
@@ -95,19 +95,23 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     XCTAssertTrue(model.containsHiddenCharacters)
   }
 
-  func testSectionShowsFiftyItemsAndStillScansOmittedOnes() throws {
+  func testSectionShowsFiftyNamesWithoutSplittingCollisionsAndScansOmittedGroups() throws {
     let env = try HarnessPluginsTestEnv.make { _, orbe in
-      let roles = (0...50).map { index in
-        let description = index == 50 ? #"末尾\u200B"# : "役割"
-        return String(format: #""r%02d": {"description": "%@"}"#, index, description)
+      for index in 0...50 {
+        let description = index == 50 ? "末尾\u{200B}" : "エージェント"
+        try Fixture.agent(in: orbe, String(format: "r%02d", index), description: description)
       }
-      try Fixture.roles(in: orbe, "{" + roles.joined(separator: ", ") + "}")
+      try Fixture.agent(in: orbe, "sub/r49")
     }
     defer { env.store.close() }
     let model = try controller(env).model
 
-    XCTAssertEqual(model.standalone.roles.items.count, 50)
-    XCTAssertEqual(model.standalone.roles.omitted, 1)
+    let agents = model.standalone.agents
+    XCTAssertEqual(agents.items.count, 51)
+    XCTAssertEqual(agents.displayCount, 51)
+    XCTAssertEqual(agents.omitted, 1)
+    XCTAssertEqual(
+      agents.items.suffix(2).map(\.location?.text), ["agents/r49.md", "agents/sub/r49.md"])
     XCTAssertTrue(model.hasTruncatedContent)
     XCTAssertTrue(model.containsHiddenCharacters, "表示しなかった 51 件目の不可視文字も警告する")
   }
@@ -210,7 +214,7 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
         $0 + 1 + $1.pairs.items.count + lines($1.diagnostics)
       }
       let hooks = items.hooks.items.reduce(0) { $0 + 1 + lines($1.diagnostics) }
-      let documents = (items.roles.items + items.skills.items).reduce(0) {
+      let documents = (items.agents.items + items.skills.items).reduce(0) {
         $0 + 1 + lines($1.diagnostics)
       }
       return mcp + hooks + documents + lines(items.diagnostics)

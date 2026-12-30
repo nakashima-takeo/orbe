@@ -9,7 +9,7 @@ extension HarnessEngineTests {
 
   func testReconnectFailureExcludesPreviousFinalMessage() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
+    provider.registerAgent(
       .init(identity: .init(name: "worker", source: .user)))
     let failCodex = LockedBox(false)
     let launcher: HarnessAdapterLauncher = { kind in
@@ -30,7 +30,8 @@ extension HarnessEngineTests {
     defer { Support.shutdown(hub) }
     Support.prioritize(hub, Support.fake(.codex))
 
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "!say old-secret"]))
+    hub.submitHuman(
+      try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say old-secret"]))
     pumpMain(
       until: {
         Support.outcomeCount(in: hub, sessionId: "s1") >= 2
@@ -50,7 +51,7 @@ extension HarnessEngineTests {
 
   func testInterruptCancelsReconnectingChildDedupsCancelAndPreservesUserAnswerOnFailure() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
+    provider.registerAgent(
       .init(identity: .init(name: "worker", source: .user)))
     let reconnectPidFile = TestScratch.caseDir.appendingPathComponent("reconnect-child.pid").path
     let reconnectWrap = try Self.makePidWrapperScript(
@@ -83,7 +84,7 @@ extension HarnessEngineTests {
     defer { Support.shutdown(hub) }
     Support.prioritize(hub, Support.fake(.codex))
 
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "!say ready"]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say ready"]))
     pumpMain(
       until: {
         Support.outcomeCount(in: hub, sessionId: "s1") >= 2
@@ -142,7 +143,7 @@ extension HarnessEngineTests {
       "options": [["label": "A", "description": "d"]], "multiSelect": false,
     ]
     let askLine = try Support.toolLine("AskUserQuestion", ["questions": [q]])
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": askLine]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "worker", "prompt": askLine]))
     pumpMain(
       until: { hub.inquiries.count == 1 && hub.sessionSnapshot(id: "s2")?.state == .waitingUser },
       timeout: Support.timeout)
@@ -172,7 +173,7 @@ extension HarnessEngineTests {
       }, "既存子の再接続失敗時は非制御受信箱 (.userAnswer) を保持する")
   }
 
-  func testOpenCancellationReapsProcessAndRejectsInvalidSavedOrMismatchedRoleIdentity() throws {
+  func testOpenCancellationReapsProcessAndRejectsInvalidSavedOrMismatchedAgentIdentity() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let registry = HarnessHubRegistry(store: store)
@@ -200,23 +201,23 @@ extension HarnessEngineTests {
 
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     assertInvalidSavedConversationsRejected(registry: registry, now: now)
-    try assertMismatchedResumeRoleIdentityRejected(registry: registry, now: now)
+    try assertMismatchedResumeAgentIdentityRejected(registry: registry, now: now)
   }
 
   private func assertInvalidSavedConversationsRejected(
     registry: HarnessHubRegistry, now: Date
   ) {
     let root = HarnessSavedSession(
-      id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+      id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
       model: nil, agentSessionId: "a1", entries: [])
     let childSelf = HarnessSavedSession(
-      id: "s2", seq: 2, kind: .claude, parentId: "s2", role: "w", roleSource: .user,
+      id: "s2", seq: 2, kind: .claude, parentId: "s2", agent: "w", agentSource: .user,
       model: nil, agentSessionId: "a2", entries: [])
     let childHi = HarnessSavedSession(
-      id: "s2", seq: 3, kind: .claude, parentId: "s1", role: "w", roleSource: .user,
+      id: "s2", seq: 3, kind: .claude, parentId: "s1", agent: "w", agentSource: .user,
       model: nil, agentSessionId: "a2", entries: [])
     let childLo = HarnessSavedSession(
-      id: "s3", seq: 2, kind: .claude, parentId: "s1", role: "w", roleSource: .user,
+      id: "s3", seq: 2, kind: .claude, parentId: "s1", agent: "w", agentSource: .user,
       model: nil, agentSessionId: "a3", entries: [])
     for sessions in [[root, childSelf], [root, childHi, childLo]] {
       let bad = HarnessSavedConversation(
@@ -253,7 +254,7 @@ extension HarnessEngineTests {
           title: "retry", createdAt: now, updatedAt: now, clearClosure: false,
           sessions: [
             .init(
-              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
               model: nil, agentSessionId: "a1", startSeq: 0, newEntries: [])
           ])))
     XCTAssertTrue(store.markClosed(id: id, closure: .init(closedAt: now, origin: .gesture)))
@@ -336,7 +337,7 @@ extension HarnessEngineTests {
       "連続 interrupt() でも session/cancel は 1 回のみ送信される")
   }
 
-  private func assertMismatchedResumeRoleIdentityRejected(
+  private func assertMismatchedResumeAgentIdentityRejected(
     registry: HarnessHubRegistry, now: Date
   ) throws {
     final class MismatchProvider: HarnessContextProvider {
@@ -344,11 +345,11 @@ extension HarnessEngineTests {
       func resolveSkill(name: String) -> HarnessSkillResolution {
         .unavailable(reason: "none")
       }
-      func resolveRoleForStart(name: String, skillName: String?) -> HarnessStartRoleResolution {
-        .roleUnavailable(reason: "none")
+      func resolveAgentForStart(name: String, skillName: String?) -> HarnessStartAgentResolution {
+        .agentUnavailable(reason: "none")
       }
-      func resolveRoleForResume(_ role: HarnessRoleIdentity) -> HarnessRoleResolution {
-        .available(.init(identity: .init(name: role.name, source: .user)))
+      func resolveAgentForResume(_ agent: HarnessAgentIdentity) -> HarnessAgentResolution {
+        .available(.init(identity: .init(name: agent.name, source: .user)))
       }
       func composeSystemPrompt(
         kind: HarnessAgentKind, session: HarnessPromptSessionContext
@@ -360,10 +361,11 @@ extension HarnessEngineTests {
       title: "mismatch", createdAt: now, updatedAt: now, closure: nil,
       sessions: [
         .init(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: nil, agentSessionId: "a1", entries: []),
         .init(
-          id: "s2", seq: 2, kind: .claude, parentId: "s1", role: "worker", roleSource: .repository,
+          id: "s2", seq: 2, kind: .claude, parentId: "s1", agent: "worker",
+          agentSource: .repository,
           model: nil, agentSessionId: "a2", entries: []),
       ])
     let hub = try Support.awaitMain {
@@ -375,11 +377,11 @@ extension HarnessEngineTests {
     Support.waitForOutcomes(in: hub, atLeast: 1)
     XCTAssertTrue(
       hub.entries(forSession: "s1").contains {
-        if case .toolRejected(tool: "Agent", _, reason: .roleUnavailable) = $0 {
+        if case .toolRejected(tool: "Agent", _, reason: .agentUnavailable) = $0 {
           true
         } else {
           false
         }
-      }, "resolveRoleForResume が別 source の identity を返したら拒否する")
+      }, "resolveAgentForResume が別 source の identity を返したら拒否する")
   }
 }

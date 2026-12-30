@@ -35,13 +35,13 @@ extension DesignSceneFixtures {
     seq: Int,
     kind: HarnessAgentKind = .claude,
     parentId: String? = nil,
-    role: String? = nil,
+    agent: String? = nil,
     model: String = "claude-opus-4-6",
     state: HarnessSessionState
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
-      id: id, seq: seq, kind: kind, parentId: parentId, role: role,
-      roleSource: role == nil ? nil : .user, model: model, state: state)
+      id: id, seq: seq, kind: kind, parentId: parentId, agent: agent,
+      agentSource: agent == nil ? nil : .user, model: model, state: state)
   }
 
   static let harnessSampleQueuedInputs = [
@@ -101,9 +101,9 @@ extension DesignSceneFixtures {
     [
       harnessLiveSession("s1", seq: 1, state: parentState),
       harnessLiveSession(
-        "s2", seq: 2, kind: .codex, parentId: "s1", role: "reviewer", model: "gpt-5.4-codex",
+        "s2", seq: 2, kind: .codex, parentId: "s1", agent: "reviewer", model: "gpt-5.4-codex",
         state: .working),
-      harnessLiveSession("s3", seq: 3, parentId: "s1", role: "spec-reviewer", state: .working),
+      harnessLiveSession("s3", seq: 3, parentId: "s1", agent: "spec-reviewer", state: .working),
     ]
   }
 
@@ -145,10 +145,10 @@ extension DesignSceneFixtures {
       sessions: [
         harnessLiveSession("s1", seq: 1, state: .working),
         harnessLiveSession(
-          "s2", seq: 2, kind: .agy, parentId: "s1", role: "plan", model: "gemini-3-pro",
+          "s2", seq: 2, kind: .agy, parentId: "s1", agent: "plan", model: "gemini-3-pro",
           state: .waitingChild),
         harnessLiveSession(
-          "s3", seq: 3, kind: .codex, parentId: "s2", role: "spec-check",
+          "s3", seq: 3, kind: .codex, parentId: "s2", agent: "spec-check",
           model: "gpt-5.4-codex", state: .cancelled),
       ],
       entriesBySession: ["s1": harnessLiveConversationEntries(), "s3": entries],
@@ -156,24 +156,24 @@ extension DesignSceneFixtures {
       hasRunningTurn: true)
   }
 
-  static func harnessBreadcrumbDuplicateModel(longRoles: Bool = false) -> HarnessStreamModel {
-    let role = longRoles ? "architecture-reviewer-primary" : "reviewer"
-    let model = longRoles ? "claude-sonnet-4-6-extended" : "claude-sonnet-4-6"
+  static func harnessBreadcrumbDuplicateModel(longAgents: Bool = false) -> HarnessStreamModel {
+    let agent = longAgents ? "architecture-reviewer-primary" : "reviewer"
+    let model = longAgents ? "claude-sonnet-4-6-extended" : "claude-sonnet-4-6"
     let entries: [HarnessEntry] = [
       .delivered(items: [
         HarnessDeliveredItem(
-          kind: .fromParent, summary: "重複役割のレビュー", shown: "境界値と狭幅レイアウトを点検してください")
+          kind: .fromParent, summary: "重複エージェントのレビュー", shown: "境界値と狭幅レイアウトを点検してください")
       ]),
-      .message(text: "重複する役割名の直後に控えめな ID を添え、狭幅では役割名から省略します。"),
+      .message(text: "重複するエージェント名の直後に控えめな ID を添え、狭幅ではエージェント名から省略します。"),
     ]
     return harnessLiveStageModel(
       sessions: [
         harnessLiveSession("s1", seq: 1, state: .working),
         harnessLiveSession(
-          "s2", seq: 2, kind: .codex, parentId: "s1", role: role, model: "gpt-5.4",
+          "s2", seq: 2, kind: .codex, parentId: "s1", agent: agent, model: "gpt-5.4",
           state: .waitingChild),
         harnessLiveSession(
-          "s3", seq: 3, kind: .claude, parentId: "s2", role: role, model: model,
+          "s3", seq: 3, kind: .claude, parentId: "s2", agent: agent, model: model,
           state: .working),
       ],
       entriesBySession: ["s1": harnessLiveConversationEntries(), "s3": entries],

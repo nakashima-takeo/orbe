@@ -88,7 +88,7 @@ final class HarnessEffortScene {
       screenMode: .stream(banner: nil), cwd: "/Users/demo/github/orbe",
       sessions: [
         HarnessStreamSessionSummary(
-          id: "s1", seq: 1, kind: kind, parentId: nil, role: nil, roleSource: nil, model: model,
+          id: "s1", seq: 1, kind: kind, parentId: nil, agent: nil, agentSource: nil, model: model,
           effort: effort, state: hasRunningTurn ? .working : .idle)
       ],
       entriesBySession: [

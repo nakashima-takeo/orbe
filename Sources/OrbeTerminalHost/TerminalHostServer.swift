@@ -191,13 +191,16 @@ public final class TerminalHostServer: @unchecked Sendable {
   // 1 件を読み切るまで次を受け付けない。並行して読むと、後の報告が先に端末へ渡ることがある。
   private func receiveReport(from listener: Int32) {
     guard let descriptor = try? UnixSocket.accept(from: listener) else { return }
-    // 報告した側は、閉じられると、受け取られたとみなす。端末に渡すまで閉じない。
-    defer { close(descriptor) }
     guard UnixSocket.peerUser(of: descriptor) == allowedUser,
       let report = ReportReader.read(from: descriptor),
-      let header = AgentHookReport.header(in: report)
-    else { return }
-    lock.withLock { terminals[header.terminal] }?.addReport(report, header)
+      let header = AgentHookReport.header(in: report),
+      let terminal = lock.withLock({ terminals[header.terminal] })
+    else {
+      close(descriptor)
+      return
+    }
+    // 閉じると hook が終わり、CLI が次の通知を端末に書く。並べ終える前に閉じると、その通知が報告より先に並ぶ。
+    terminal.addReport(report, header) { close(descriptor) }
   }
 
   private func accept() {

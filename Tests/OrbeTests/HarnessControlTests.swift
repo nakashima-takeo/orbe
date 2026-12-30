@@ -49,7 +49,7 @@ final class HarnessControlTests: OrbeTestCase {
       failure(wc.controlHarnessPluginList(workspaceId: nil, dir: parent.root + "/a.txt"))?.code,
       -32602, "通常ファイルは dir にできない")
     XCTAssertEqual(
-      failure(wc.controlHarnessRoleList(workspaceId: UUID(), dir: nil))?.message,
+      failure(wc.controlHarnessAgentList(workspaceId: UUID(), dir: nil))?.message,
       "workspace not found")
 
     let status = success(wc.controlHarnessStatus(workspaceId: nil, dir: nil))
@@ -59,7 +59,7 @@ final class HarnessControlTests: OrbeTestCase {
     XCTAssertEqual(repository?["path"] as? String, missingRoot)
     XCTAssertEqual((status["config"] as? [String: Any])?["available"] as? Bool, true)
 
-    let explicit = success(wc.controlHarnessRoleList(workspaceId: nil, dir: parent.root))
+    let explicit = success(wc.controlHarnessAgentList(workspaceId: nil, dir: parent.root))
     let resolved = explicit["repository"] as? [String: Any]
     XCTAssertEqual(resolved?["resolved"] as? Bool, true, "dir は workspace と独立に探索パスを決める")
     XCTAssertEqual((resolved?["scope"] as? [String: Any])?["kind"] as? String, "git")
@@ -143,7 +143,7 @@ final class HarnessControlTests: OrbeTestCase {
     let candidate = HarnessFallbackCandidate(kind: .claude, model: "opus")
     let refused: [(String, Result<Any, ControlError>)] = [
       ("plugin_list", wc.controlHarnessPluginList(workspaceId: nil, dir: nil)),
-      ("role_list", wc.controlHarnessRoleList(workspaceId: nil, dir: nil)),
+      ("agent_list", wc.controlHarnessAgentList(workspaceId: nil, dir: nil)),
       ("priority_list", wc.controlHarnessPriorityList()),
       ("trust_list", wc.controlHarnessTrustList()),
       ("plugin_set", wc.controlHarnessPluginSet(plugin: "kit", enabled: .clear, scope: .global)),

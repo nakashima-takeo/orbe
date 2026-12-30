@@ -46,7 +46,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
           title: title, createdAt: now, updatedAt: now, clearClosure: false,
           sessions: [
             .init(
-              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
               model: "fake-small", agentSessionId: "a1", startSeq: 0,
               newEntries: [.message(text: "hi")])
           ])))

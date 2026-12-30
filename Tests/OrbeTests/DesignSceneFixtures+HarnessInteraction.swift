@@ -133,7 +133,7 @@ extension DesignSceneFixtures {
   static func harnessApprovalPolicyNextTurnDowngradeModel() -> HarnessStreamModel {
     let sessions: [HarnessStreamSessionSummary] = [
       HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .codex, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .codex, parentId: nil, agent: nil, agentSource: nil,
         model: "gpt-5.4", state: .working)
     ]
     let entriesBySession: [String: [HarnessEntry]] = [

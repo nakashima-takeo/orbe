@@ -16,7 +16,7 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
       userRoot: home, repository: repo, policy: Fixture.policy(trusted: true))
 
     XCTAssertEqual(catalog.runtime.skills, [])
-    XCTAssertEqual(catalog.runtime.roles, [])
+    XCTAssertEqual(catalog.runtime.agents, [])
     XCTAssertEqual(catalog.full.plugins, [])
     XCTAssertEqual(catalog.full.layerDiagnostics, [])
     XCTAssertFalse(catalog.full.userRuntimeIncomplete || catalog.full.repositoryRuntimeIncomplete)
@@ -30,15 +30,19 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
     let repo = TestScratch.caseDir.appendingPathComponent("repo")
     let orbe = repo.appendingPathComponent(".orbe")
     try Fixture.skill(in: home, "u-skill")
-    try Fixture.roles(in: home, #"{"u-role": {"description": "ユーザー役割"}}"#)
+    try Fixture.agent(in: home, "u-agent", description: "ユーザーエージェント")
     let kit = home.appendingPathComponent("plugins/kit")
     try Fixture.skill(in: kit, "k-skill")
-    try Fixture.roles(in: kit, #"{"k-role": {"description": "プラグイン役割"}}"#)
+    try Fixture.agent(in: kit, "k-agent", description: "プラグインエージェント")
     try Fixture.skill(in: orbe, "r-skill")
     let tools = orbe.appendingPathComponent("plugins/tools")
     try Fixture.write(
       #"{"name": "tools", "version": "1.0.0"}"#, to: tools.appendingPathComponent("plugin.json"))
     try Fixture.skill(in: tools, "t-skill")
+    for root in [home, orbe, kit, tools] {
+      try Fixture.write(
+        #"{"extra":{"description":"追加定義"}}"#, to: root.appendingPathComponent("roles.json"))
+    }
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: repo, policy: Fixture.policy(trusted: true))
@@ -46,7 +50,7 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
     XCTAssertEqual(
       catalog.runtime.skills.map { "\($0.name.rawValue)@\($0.source)" },
       ["kit:k-skill@user", "r-skill@repository", "tools:t-skill@repository", "u-skill@user"])
-    XCTAssertEqual(catalog.runtime.roles.map(\.name.rawValue), ["kit:k-role", "u-role"])
+    XCTAssertEqual(catalog.runtime.agents.map(\.name.rawValue), ["kit:k-agent", "u-agent"])
     XCTAssertNil(catalog.plugin("kit", .user)?.plugin.manifest, "plugin.json 省略時はディレクトリ名で認識する")
     XCTAssertEqual(catalog.plugin("kit", .user)?.isActive, true)
     XCTAssertEqual(catalog.plugin("tools", .repository)?.plugin.manifest?.version, "1.0.0")
@@ -62,7 +66,7 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
     let kit = home.appendingPathComponent("plugins/kit")
     try Fixture.write(#"{"name": "other"}"#, to: kit.appendingPathComponent("plugin.json"))
     try Fixture.skill(in: kit, "k-skill")
-    try Fixture.roles(in: kit, #"{"k-role": {"description": "d"}}"#)
+    try Fixture.agent(in: kit, "k-agent", description: "d")
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
@@ -70,78 +74,103 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
     let entry = catalog.plugin("kit", .user)
     XCTAssertEqual(entry?.plugin.validity, .invalid)
     XCTAssertEqual(entry?.isActive, false)
-    XCTAssertNil(entry?.plugin.package, "配下の roles.json・skills/ を読まない")
+    XCTAssertNil(entry?.plugin.package, "配下の agents/・skills/ を読まない")
     XCTAssertEqual(
       entry?.plugin.diagnostics.map(\.code), [.pluginNameMismatch(expected: "kit", actual: "other")]
     )
     XCTAssertEqual(
       catalog.runtime.resolveSkill(name: "kit:k-skill").reason,
       "プラグイン「kit」が不正または読み込み上限で打ち切られたため、スキル「kit:k-skill」は利用できません。")
-    XCTAssertNotNil(catalog.runtime.resolveRoleForStart(name: "kit:k-role").reason)
+    XCTAssertNotNil(catalog.runtime.resolveAgentForStart(name: "kit:k-agent").reason)
   }
 
-  func testRolesManifestExcludesOnlyInvalidRolesAndNormalizesInstructions() throws {
+  func testAgentDocumentsExcludeInvalidAgentsAndNormalizeInstructions() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    let instructionsFile = home.appendingPathComponent("prompts/from-file.md")
+    let file = home.appendingPathComponent("agents/review/check.md")
     try Fixture.write(
-      Data([0xEF, 0xBB, 0xBF]) + Data("\r\n  ファイル指示\r\n".utf8), to: instructionsFile)
-    try Fixture.roles(
-      in: home,
-      """
-      {
-        "inline": {"description": "インライン", "instructions": "  \\n指示\\r\\n  "},
-        "blank": {"description": "空指示", "instructions": " \\n "},
-        "from-file": {"description": "ファイル", "instructionsFile": "prompts/from-file.md"},
-        "unknown": {"description": "d", "allowed-skills": []},
-        "both": {"description": "d", "instructions": null, "instructionsFile": "absent.md"},
-        "absolute": {"description": "d", "instructionsFile": "/etc/absent.md"},
-        "not-md": {"description": "d", "instructionsFile": "prompts/from-file.txt"},
-        "missing": {"description": "d", "instructionsFile": "absent.md"},
-        "Upper": {"description": "d"}
-      }
-      """)
+      "---\nname: reviewer\nmodel: sonnet\ntools: [\n  \"Read\"\n]\ndescription: 確認\n---\n  指示\r\n",
+      to: file)
+    try Fixture.agent(in: home, "blank", body: " \n ")
+    try Fixture.agent(in: home, "Upper")
+    try Fixture.write("---\n---\n", to: home.appendingPathComponent("agents/missing.md"))
+    try Fixture.agent(in: home, "one/shared")
+    try Fixture.write(
+      "---\nname: shared\ndescription: []\n---\n",
+      to: home.appendingPathComponent("agents/two/other.md"))
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
-
     let runtime = catalog.runtime
-    XCTAssertEqual(runtime.roles.map(\.name.rawValue), ["blank", "from-file", "inline"])
-    XCTAssertEqual(runtime.resolveRoleForStart(name: "inline").value?.instructions, "指示")
-    XCTAssertNil(runtime.resolveRoleForStart(name: "blank").value?.instructions, "空の指示は指示なし")
+    XCTAssertEqual(runtime.agents.map(\.name.rawValue), ["blank", "reviewer"])
+    XCTAssertEqual(runtime.resolveAgentForStart(name: "reviewer").value?.instructions, "指示")
+    XCTAssertNil(runtime.resolveAgentForStart(name: "blank").value?.instructions)
+    let agents = Dictionary(
+      grouping: catalog.full.userStandalone.agents.map(\.agent), by: \.name.rawValue)
+    XCTAssertEqual(agents["reviewer"]?.first?.filePath, Fixture.canonicalPath(file))
+    XCTAssertEqual(agents["reviewer"]?.first?.relativePath, "agents/review/check.md")
+    XCTAssertEqual(agents["reviewer"]?.first?.diagnostics, [])
+    XCTAssertEqual(agents["Upper"]?.first?.diagnostics.map(\.code), [.invalidAgentName("Upper")])
     XCTAssertEqual(
-      runtime.resolveRoleForStart(name: "from-file").value?.instructions, "ファイル指示", "BOM を除去する")
-    let roles = Dictionary(
-      uniqueKeysWithValues: catalog.full.userStandalone.roles.map {
-        ($0.role.name.rawValue, $0.role)
-      })
-    XCTAssertEqual(
-      roles["from-file"]?.instructionsFilePath, Fixture.canonicalPath(instructionsFile))
-    XCTAssertEqual(roles["unknown"]?.diagnostics.map(\.code), [.unknownKey("allowed-skills")])
-    XCTAssertEqual(
-      roles["both"]?.diagnostics.map(\.code), [.conflictingRoleInstructions], "ファイルを読む前に排他違反で止める")
-    XCTAssertEqual(roles["absolute"]?.diagnostics.map(\.code), [.invalidInstructionsFile])
-    XCTAssertEqual(roles["not-md"]?.diagnostics.map(\.code), [.invalidInstructionsFile])
-    XCTAssertEqual(roles["missing"]?.diagnostics.map(\.code), [.missingInstructionsFile])
-    XCTAssertEqual(roles["Upper"]?.diagnostics.map(\.code), [.invalidRoleName("Upper")])
-    XCTAssertFalse(catalog.full.userStandalone.rolesIncomplete, "個々の役割の不正はセクションを不完全にしない")
+      agents["missing"]?.first?.diagnostics.map(\.code), [.missingRequiredKey("description")])
+    let shared = try XCTUnwrap(agents["shared"])
+    XCTAssertEqual(shared.map(\.relativePath), ["agents/one/shared.md", "agents/two/other.md"])
+    for agent in shared {
+      XCTAssertEqual(agent.validity, .invalid)
+      XCTAssertTrue(agent.diagnostics.contains { $0.code == .agentNameCollision("shared") })
+    }
+    XCTAssertFalse(catalog.full.userStandalone.agentsIncomplete)
   }
 
-  func testBrokenRolesManifestLeavesSkillsOfSamePackage() throws {
+  func testPluginAgentIgnoresForeignSettingsWithoutChangingTheCatalog() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    try Fixture.roles(in: home, "{")
+    let kit = home.appendingPathComponent("plugins/kit")
+    func load() -> HarnessExtensionCatalog {
+      loadExtensionCatalog(userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
+    }
+    try Fixture.agent(in: kit, "review/check", description: "確認", body: "変更を確認します。")
+    let plain = load()
+    XCTAssertEqual(
+      plain.runtime.resolveAgentForStart(name: "kit:check").value?.instructions, "変更を確認します。")
+
+    try Fixture.write(
+      """
+      ---
+      model: sonnet
+      permissionMode: bypassPermissions
+      hooks:
+        SessionStart:
+          - command: /usr/bin/true
+      mcpServers: {
+        docs: {command: "node", args: ["}", "]"]}
+      }
+      initialPrompt: |
+        初回の指示
+      tools:
+      - Read
+      description: 確認
+      ---
+      変更を確認します。
+      """, to: kit.appendingPathComponent("agents/review/check.md"))
+
+    XCTAssertEqual(load(), plain)
+  }
+
+  func testInvalidAgentsDirectoryLeavesSkillsOfSamePackage() throws {
+    let home = TestScratch.caseDir.appendingPathComponent("home")
+    try Fixture.write("invalid", to: home.appendingPathComponent("agents"))
     try Fixture.skill(in: home, "s")
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
     XCTAssertNotNil(catalog.runtime.resolveSkill(name: "s").value)
-    XCTAssertTrue(catalog.full.userStandalone.rolesIncomplete)
+    XCTAssertTrue(catalog.full.userStandalone.agentsIncomplete)
     XCTAssertFalse(catalog.full.userStandalone.skillsIncomplete)
     XCTAssertTrue(catalog.runtime.userRuntimeIncomplete)
     XCTAssertEqual(
       catalog.full.userStandalone.diagnostics.map {
         "\($0.section.rawValue):\($0.diagnostic.code)"
       },
-      ["roles:invalidJSON"])
+      ["agents:notADirectory"])
   }
 }

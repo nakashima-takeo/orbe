@@ -165,11 +165,11 @@ extension HarnessEngineTests {
         modes: ["workspace-write", "agent", "agent-full-access"],
         initialMode: "workspace-write", permLogPath: s3PermLogPath))
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
+    provider.registerAgent(
       .init(
         identity: .init(name: "parent-worker", source: .user),
         instructions: "p"))
-    provider.registerRole(
+    provider.registerAgent(
       .init(identity: .init(name: "grand-worker", source: .user), instructions: "g"))
     let hub = try openHub(
       Support.makeOptions(
@@ -201,10 +201,10 @@ extension HarnessEngineTests {
         permLogPath: paths.s3PermLog, mcpLogPath: paths.s3McpLog))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
+    provider.registerAgent(
       .init(
         identity: .init(name: "fail-a", source: .user), instructions: "a"))
-    provider.registerRole(
+    provider.registerAgent(
       .init(
         identity: .init(name: "fail-b", source: .user), instructions: "b"
       ))

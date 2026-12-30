@@ -11,7 +11,7 @@ protocol ControlHarnessTarget: AnyObject {
   func controlHarnessPluginSet(
     plugin: String, enabled: ClearableValue<Bool>, scope: HarnessControlScope
   ) -> Result<Any, ControlError>
-  func controlHarnessRoleList(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError>
+  func controlHarnessAgentList(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError>
   func controlHarnessPriorityList() -> Result<Any, ControlError>
   func controlHarnessPrioritySet(chain: [HarnessFallbackCandidate]) -> Result<Any, ControlError>
   func controlHarnessPriorityNoteSet(key: HarnessFallbackCandidateKey, note: String?)
@@ -36,11 +36,11 @@ extension ControlServer {
     return target.controlHarnessPluginList(workspaceId: workspaceId, dir: dir)
   }
 
-  static func harnessRoleList(_ target: ControlHarnessTarget, _ p: ControlParams)
+  static func harnessAgentList(_ target: ControlHarnessTarget, _ p: ControlParams)
     throws(ControlError) -> Result<Any, ControlError>
   {
     let (workspaceId, dir) = try p.harnessInspectionTarget()
-    return target.controlHarnessRoleList(workspaceId: workspaceId, dir: dir)
+    return target.controlHarnessAgentList(workspaceId: workspaceId, dir: dir)
   }
 
   static func harnessPriorityList(_ target: ControlHarnessTarget, _ p: ControlParams)

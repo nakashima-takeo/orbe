@@ -33,6 +33,11 @@ extension HostConnectionTests {
     second.type("\n")
     pumpMain(until: { second.reports.count == 2 }, "コマンドの終わりが届く")
     XCTAssertEqual(
-      second.reports.joined().map(\.status), [.blocked, .clear].map { ProgramStatus(state: $0) })
+      second.reports.joined().map(\.withoutTime),
+      [
+        .programStatus(ProgramStatus(state: .blocked), receivedAt: nil),
+        .commandEnd(receivedAt: nil),
+      ]
+    )
   }
 }
