@@ -77,8 +77,7 @@ extension HarnessExtensionCatalogLoader {
       return (invalid(.error(.invalidPluginName(name), "プラグイン名「\(label)」が規約に違反しています。")), false)
     }
     guard !budget.isExhausted else { return (invalid(.layerReadLimitExceeded()), true) }
-    switch pluginsReader.withSubdirectory(name, { loadPluginBody($0, name: name, budget: &budget) })
-    {
+    switch pluginsReader.withPluginRoot(name, { loadPluginBody($0, name: name, budget: &budget) }) {
     case .opened(let loaded):
       return loaded
     case .absent:

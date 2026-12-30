@@ -8,9 +8,15 @@ struct HarnessExtensionPackageReader {
     case failed(HarnessFileConfinement.Failure)
   }
 
+  enum Confinement: Equatable, Sendable {
+    case strict
+    case followingLinks
+  }
+
   struct File: Equatable, Sendable {
     let data: Data
     let path: String
+    let id: HarnessPOSIXFileID
   }
 
   struct LayerBudget {
@@ -29,18 +35,22 @@ struct HarnessExtensionPackageReader {
   }
 
   let source: HarnessExtensionSource
+  let confinement: Confinement
   let rootPath: String
   let fd: Int32
 
-  private init(source: HarnessExtensionSource, rootPath: String, fd: Int32) {
+  private init(
+    source: HarnessExtensionSource, confinement: Confinement, rootPath: String, fd: Int32
+  ) {
     self.source = source
+    self.confinement = confinement
     self.rootPath = rootPath
     self.fd = fd
   }
 
   static func withUserRoot<T>(_ url: URL, _ body: (Self) -> T) -> Opened<T> {
     guard let path = validatedUserRootPath(url) else { return .failed(.unreadable) }
-    switch HarnessFileConfinement.openUserDirectory(path: path) {
+    switch HarnessFileConfinement.openFollowingDirectory(path: path) {
     case .absent:
       return .absent
     case .failed(let failure):
@@ -48,7 +58,8 @@ struct HarnessExtensionPackageReader {
     case .opened(let rootFd):
       defer { close(rootFd) }
       guard let resolved = canonicalResolvedPath(forFD: rootFd) else { return .failed(.unreadable) }
-      return .opened(body(Self(source: .user, rootPath: resolved, fd: rootFd)))
+      return .opened(
+        body(Self(source: .user, confinement: .followingLinks, rootPath: resolved, fd: rootFd)))
     }
   }
 
@@ -62,7 +73,7 @@ struct HarnessExtensionPackageReader {
       return .failed(failure)
     case .opened(let worktreeFd):
       defer { close(worktreeFd) }
-      switch HarnessFileConfinement.openRepositorySubdirectory(parentFd: worktreeFd, name: ".orbe")
+      switch HarnessFileConfinement.openConfinedSubdirectory(parentFd: worktreeFd, name: ".orbe")
       {
       case .absent:
         return .absent
@@ -71,7 +82,8 @@ struct HarnessExtensionPackageReader {
       case .opened(let orbeFd):
         defer { close(orbeFd) }
         let path = joinedPath(target.worktreeRoot, ".orbe")
-        return .opened(body(Self(source: .repository, rootPath: path, fd: orbeFd)))
+        return .opened(
+          body(Self(source: .repository, confinement: .strict, rootPath: path, fd: orbeFd)))
       }
     }
   }
@@ -93,10 +105,22 @@ struct HarnessExtensionPackageReader {
   }
 
   func withSubdirectory<T>(_ name: String, _ body: (Self) -> T) -> Opened<T> {
+    withSubdirectory(name, confinement: confinement, body)
+  }
+
+  func withPluginRoot<T>(_ name: String, _ body: (Self) -> T) -> Opened<T> {
+    withSubdirectory(name, confinement: .strict, body)
+  }
+
+  private func withSubdirectory<T>(
+    _ name: String, confinement childConfinement: Confinement, _ body: (Self) -> T
+  ) -> Opened<T> {
     let outcome =
-      source == .repository
-      ? HarnessFileConfinement.openRepositorySubdirectory(parentFd: fd, name: name)
-      : HarnessFileConfinement.openUserSubdirectory(parentFd: fd, name: name)
+      switch confinement {
+      case .strict: HarnessFileConfinement.openConfinedSubdirectory(parentFd: fd, name: name)
+      case .followingLinks:
+        HarnessFileConfinement.openFollowingSubdirectory(parentFd: fd, name: name)
+      }
     switch outcome {
     case .absent:
       return .absent
@@ -105,16 +129,17 @@ struct HarnessExtensionPackageReader {
     case .opened(let childFd):
       defer { close(childFd) }
       let path: String
-      switch source {
-      case .repository:
+      switch confinement {
+      case .strict:
         path = childPath(name)
-      case .user:
+      case .followingLinks:
         guard let resolved = Self.canonicalResolvedPath(forFD: childFd) else {
           return .failed(.unreadable)
         }
         path = resolved
       }
-      return .opened(body(Self(source: source, rootPath: path, fd: childFd)))
+      return .opened(
+        body(Self(source: source, confinement: childConfinement, rootPath: path, fd: childFd)))
     }
   }
 
@@ -125,7 +150,7 @@ struct HarnessExtensionPackageReader {
 
   func readOptionalDirectFile(_ name: String, budget: inout LayerBudget) throws -> File? {
     try budget.consumeResolutionSteps(1)
-    if source == .user {
+    if confinement == .followingLinks {
       guard let file = try Self.openFollowingRegularFile(dirFd: fd, name: name) else { return nil }
       return try readFile(file, budget: &budget)
     }
@@ -147,7 +172,8 @@ struct HarnessExtensionPackageReader {
 
   private func readFile(_ fileFd: Int32, budget: inout LayerBudget) throws -> File {
     defer { close(fileFd) }
-    guard let path = Self.canonicalResolvedPath(forFD: fileFd) else {
+    var info = stat()
+    guard let path = Self.canonicalResolvedPath(forFD: fileFd), fstat(fileFd, &info) == 0 else {
       throw HarnessFileConfinement.Failure.unreadable
     }
     var data = Data()
@@ -159,7 +185,7 @@ struct HarnessExtensionPackageReader {
       guard budget.bytes >= 0 else { throw HarnessFileConfinement.LayerBudgetExceeded() }
       data.append(contentsOf: buffer[..<count])
     }
-    return File(data: data, path: path)
+    return File(data: data, path: path, id: HarnessPOSIXFileID(info))
   }
 
   static func canonicalResolvedPath(forFD fd: Int32) -> String? {
@@ -167,43 +193,37 @@ struct HarnessExtensionPackageReader {
   }
 
   private func openRegularFile(_ relativePath: String, budget: inout LayerBudget) throws -> Int32? {
-    switch source {
-    case .repository:
-      return try openRepositoryRegularFile(relativePath, budget: &budget)
-    case .user:
-      return try openUserRegularFile(relativePath, budget: &budget)
+    switch confinement {
+    case .strict:
+      switch try resolveBeneath(relativePath, budget: &budget) {
+      case .regularFile(let fileFd, _, _, _):
+        return fileFd
+      case .directory(let dirFd, _, _):
+        close(dirFd)
+        throw HarnessFileConfinement.Failure.notARegularFile
+      case nil:
+        return nil
+      }
+    case .followingLinks:
+      return try withFollowedFinalParent(relativePath, budget: &budget) {
+        try Self.openFollowingRegularFile(dirFd: $0, name: $1)
+      }
     }
   }
 
-  private func openRepositoryRegularFile(
+  func resolveBeneath(
     _ relativePath: String, budget: inout LayerBudget
-  ) throws -> Int32? {
-    let resolved: HarnessFileConfinement.ResolvedTarget
+  ) throws -> HarnessFileConfinement.ResolvedTarget? {
     do {
-      resolved = try HarnessFileConfinement.resolveBeneath(
+      return try HarnessFileConfinement.resolveBeneath(
         boundaryFd: fd, target: relativePath, exactCase: true
       ) { try budget.consumeResolutionSteps(1) }
     } catch HarnessFileConfinement.Failure.notFound {
       return nil
     }
-    switch resolved {
-    case .regularFile(let fileFd, _, _, _):
-      return fileFd
-    case .directory(let dirFd, _, _):
-      close(dirFd)
-      throw HarnessFileConfinement.Failure.notARegularFile
-    }
   }
 
-  private func openUserRegularFile(
-    _ relativePath: String, budget: inout LayerBudget
-  ) throws -> Int32? {
-    try withUserFinalParent(relativePath, budget: &budget) {
-      try Self.openFollowingRegularFile(dirFd: $0, name: $1)
-    }
-  }
-
-  func withUserFinalParent<T>(
+  func withFollowedFinalParent<T>(
     _ relativePath: String, budget: inout LayerBudget, _ body: (Int32, String) throws -> T?
   ) throws -> T? {
     let utf8 = relativePath.utf8
@@ -226,7 +246,7 @@ struct HarnessExtensionPackageReader {
       guard stack.count < HarnessFileConfinement.Limits.maxDirectoryStackDepth else {
         throw HarnessFileConfinement.Failure.symlinkLoop
       }
-      switch HarnessFileConfinement.openUserSubdirectory(
+      switch HarnessFileConfinement.openFollowingSubdirectory(
         parentFd: stack[stack.count - 1], name: component)
       {
       case .opened(let next):

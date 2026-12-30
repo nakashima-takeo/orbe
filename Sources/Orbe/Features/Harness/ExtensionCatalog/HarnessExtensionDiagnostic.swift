@@ -184,7 +184,7 @@ struct HarnessExtensionDiagnostic: Error, Equatable, Sendable {
     case .unsupportedFileType:
       .error(.unsupportedFileType, "未対応のファイル種別です。")
     case .symlinkRejected:
-      .error(.symlinkRejected, "リポジトリ層ではこの位置のシンボリックリンクを許可していません。")
+      .error(.symlinkRejected, "この位置のシンボリックリンクは許可していません。")
     case .symlinkEscape:
       .error(.symlinkEscape, "許可境界外を指すパスです。")
     case .symlinkLoop:

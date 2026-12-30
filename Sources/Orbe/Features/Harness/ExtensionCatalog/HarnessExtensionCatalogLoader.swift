@@ -148,7 +148,7 @@ enum HarnessExtensionCatalogLoader {
         guard candidate.prefailure == nil, !excluded.contains(candidate.name),
           HarnessIdentifier.isValidPluginName(candidate.name)
         else { return false }
-        let plugin = pluginsReader.withSubdirectory(candidate.name) {
+        let plugin = pluginsReader.withPluginRoot(candidate.name) {
           $0.hasOptionalChild(fileName)
         }
         if case .opened(true) = plugin { return true }

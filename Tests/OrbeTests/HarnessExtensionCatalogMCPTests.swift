@@ -182,7 +182,7 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     XCTAssertEqual(codes["missing"], [.notFound])
   }
 
-  func testUserExecutableFollowsSymlinksKeepsFinalNameAndRejectsInvalidPaths() throws {
+  func testStandaloneUserExecutableFollowsSymlinksKeepsFinalNameAndRejectsInvalidPaths() throws {
     let dotfiles = TestScratch.caseDir.appendingPathComponent("dotfiles/kit")
     try Fixture.executable(at: dotfiles.appendingPathComponent("bin/run"))
     let interpreter = TestScratch.caseDir.appendingPathComponent("python/bin/python3.12")
@@ -195,7 +195,7 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
       at: elsewhere.appendingPathComponent("deep"), withIntermediateDirectories: true)
     try Fixture.symlink(
       dotfiles.appendingPathComponent("shared"), to: elsewhere.appendingPathComponent("deep"))
-    try Fixture.symlink(home.appendingPathComponent("plugins/kit"), to: dotfiles)
+    try Fixture.symlink(home, to: dotfiles)
     try Fixture.mcp(
       in: dotfiles,
       #"""
@@ -213,7 +213,7 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
-    let entries = catalog.plugin("kit", .user)?.mcpServers ?? []
+    let entries = catalog.full.userStandalone.mcpServers
     let codes = Dictionary(
       uniqueKeysWithValues: entries.map { ($0.server.name, $0.server.diagnostics.map(\.code)) })
     let root = Fixture.canonicalPath(dotfiles)

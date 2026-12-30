@@ -93,7 +93,7 @@ extension HarnessFileConfinementTests {
     let parentFd = open(repository.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
     guard parentFd >= 0 else { return "parent-open-failed" }
     defer { close(parentFd) }
-    switch HarnessFileConfinement.openRepositorySubdirectory(parentFd: parentFd, name: ".orbe") {
+    switch HarnessFileConfinement.openConfinedSubdirectory(parentFd: parentFd, name: ".orbe") {
     case .opened(let fd):
       close(fd)
       return "opened"

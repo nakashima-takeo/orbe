@@ -105,7 +105,7 @@ extension HarnessExtensionPackageReader {
     case S_IFDIR:
       return Candidate(name: name, nameBytes: bytes, prefailure: nil)
     case S_IFREG:
-      guard source == .repository, Self.isValidEntryName(name, kind: kind) else { return nil }
+      guard confinement == .strict, Self.isValidEntryName(name, kind: kind) else { return nil }
       return Candidate(name: name, nameBytes: bytes, prefailure: .notADirectory)
     case S_IFLNK:
       return classifySymlink(name: name, bytes: bytes, kind: kind)
@@ -115,7 +115,7 @@ extension HarnessExtensionPackageReader {
   }
 
   private func classifySymlink(name: String, bytes: [UInt8], kind: ContainerKind) -> Candidate? {
-    if source == .repository {
+    if confinement == .strict {
       guard kind == .plugins || Self.isValidEntryName(name, kind: kind) else { return nil }
       return Candidate(name: name, nameBytes: bytes, prefailure: .symlinkRejected)
     }

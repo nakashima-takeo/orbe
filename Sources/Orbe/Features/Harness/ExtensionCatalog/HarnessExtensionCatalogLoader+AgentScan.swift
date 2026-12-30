@@ -26,7 +26,7 @@ extension HarnessExtensionCatalogLoader {
       _ reader: HarnessExtensionPackageReader, package: HarnessExtensionPackageReader,
       budget: inout HarnessExtensionPackageReader.LayerBudget
     ) {
-      if reader.source == .user {
+      if reader.confinement == .followingLinks {
         var root = stat()
         guard fstat(package.fd, &root) == 0 else {
           report(.unreadable, in: reader)
@@ -103,7 +103,7 @@ extension HarnessExtensionCatalogLoader {
         failure = HarnessFileConfinement.mapErrno(errno, whenSymlink: false)
       }
       let isLink = info.st_mode & S_IFMT == S_IFLNK
-      if isLink, reader.source == .user, fstatat(reader.fd, name, &info, 0) != 0 {
+      if isLink, reader.confinement == .followingLinks, fstatat(reader.fd, name, &info, 0) != 0 {
         failure = HarnessFileConfinement.mapErrno(errno, whenSymlink: true)
       }
       if failure == nil {

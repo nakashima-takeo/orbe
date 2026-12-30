@@ -18,11 +18,11 @@ extension HarnessExtensionPackageReader {
   func resolveExecutablePath(
     _ relativePath: String, budget: inout LayerBudget
   ) throws -> ExecutableResolution {
-    switch source {
-    case .repository:
-      return try resolveRepositoryExecutable(relativePath, budget: &budget)
-    case .user:
-      return try withUserFinalParent(relativePath, budget: &budget) { parentFd, name in
+    switch confinement {
+    case .strict:
+      return try resolveConfinedExecutable(relativePath, budget: &budget)
+    case .followingLinks:
+      return try withFollowedFinalParent(relativePath, budget: &budget) { parentFd, name in
         guard let fileFd = try Self.openFollowingRegularFile(dirFd: parentFd, name: name) else {
           return ExecutableResolution.absent
         }
@@ -36,18 +36,10 @@ extension HarnessExtensionPackageReader {
     }
   }
 
-  private func resolveRepositoryExecutable(
+  private func resolveConfinedExecutable(
     _ relativePath: String, budget: inout LayerBudget
   ) throws -> ExecutableResolution {
-    let resolved: HarnessFileConfinement.ResolvedTarget
-    do {
-      resolved = try HarnessFileConfinement.resolveBeneath(
-        boundaryFd: fd, target: relativePath, exactCase: true
-      ) { try budget.consumeResolutionSteps(1) }
-    } catch HarnessFileConfinement.Failure.notFound {
-      return .absent
-    }
-    switch resolved {
+    switch try resolveBeneath(relativePath, budget: &budget) {
     case .regularFile(let fileFd, _, _, let entryPath):
       defer { close(fileFd) }
       guard try Self.isExecutable(fileFd: fileFd) else { return .notExecutable }
@@ -55,6 +47,8 @@ extension HarnessExtensionPackageReader {
     case .directory(let dirFd, _, _):
       close(dirFd)
       throw HarnessFileConfinement.Failure.notARegularFile
+    case nil:
+      return .absent
     }
   }
 

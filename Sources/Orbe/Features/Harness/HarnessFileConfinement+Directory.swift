@@ -43,7 +43,7 @@ extension HarnessFileConfinement {
     }
   }
 
-  static func finalizeOpenedRepositoryDirectory(
+  static func finalizeConfinedDirectory(
     fd: Int32, expectedName: String
   ) -> DirectoryOpenOutcome {
     do {

@@ -153,12 +153,12 @@ extension HarnessExtensionCatalogLoader {
     _ candidate: AgentFileCandidate, parent: AgentReader, package: AgentReader,
     budget: inout AgentReader.LayerBudget
   ) throws -> AgentReader.File? {
-    if package.source == .repository, candidate.isSymlink {
+    if package.confinement == .strict, candidate.isSymlink {
       return try package.readOptionalFile(candidate.relativePath, budget: &budget)
     }
     do {
       return try parent.readOptionalDirectFile(candidate.fileName, budget: &budget)
-    } catch HarnessFileConfinement.Failure.symlinkRejected where package.source == .repository {
+    } catch HarnessFileConfinement.Failure.symlinkRejected where package.confinement == .strict {
       return try package.readOptionalFile(candidate.relativePath, budget: &budget)
     }
   }
