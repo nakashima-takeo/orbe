@@ -14,6 +14,7 @@ extension WindowControllerControlTests {
         ], replaceLength: typed.count, query: typed, commandPath: ["git"]),
       replaceStart: 4, replaceEnd: 4 + typed.count)
     view.completion = popup
+    view.completionAppliedSeq = view.completionRequestSeq
   }
 
   @MainActor func testCompletionAcceptAppliesTheCandidateShownInItsTab() throws {
