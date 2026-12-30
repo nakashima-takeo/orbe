@@ -43,6 +43,11 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
       try Fixture.write(
         #"{"extra":{"description":"追加定義"}}"#, to: root.appendingPathComponent("roles.json"))
     }
+    for root in [home, orbe] {
+      try Fixture.write(
+        #"{"mcpServers": {"claude": {"command": "node"}}}"#,
+        to: root.appendingPathComponent(".mcp.json"))
+    }
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: repo, policy: Fixture.policy(trusted: true))
@@ -51,6 +56,9 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
       catalog.runtime.skills.map { "\($0.name.rawValue)@\($0.source)" },
       ["kit:k-skill@user", "r-skill@repository", "tools:t-skill@repository", "u-skill@user"])
     XCTAssertEqual(catalog.runtime.agents.map(\.name.rawValue), ["kit:k-agent", "u-agent"])
+    XCTAssertEqual(
+      catalog.runtime.mcpServers, [],
+      "プラグインに属さない .mcp.json は Claude Code 自身の設定なので読まない")
     XCTAssertNil(catalog.plugin("kit", .user)?.plugin.manifest, "plugin.json 省略時はディレクトリ名で認識する")
     XCTAssertEqual(catalog.plugin("kit", .user)?.isActive, true)
     XCTAssertEqual(catalog.plugin("tools", .repository)?.plugin.manifest?.version, "1.0.0")
@@ -64,7 +72,8 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
   func testBrokenPluginManifestExcludesWholePluginWithoutReadingContents() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     let kit = home.appendingPathComponent("plugins/kit")
-    try Fixture.write("{", to: kit.appendingPathComponent("plugin.json"))
+    try Fixture.write("{", to: kit.appendingPathComponent(".claude-plugin/plugin.json"))
+    try Fixture.write(#"{"name": "kit"}"#, to: kit.appendingPathComponent("plugin.json"))
     try Fixture.skill(in: kit, "k-skill")
     try Fixture.agent(in: kit, "k-agent", description: "d")
 

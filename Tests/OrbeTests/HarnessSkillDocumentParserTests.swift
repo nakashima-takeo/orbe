@@ -67,6 +67,12 @@ final class HarnessSkillDocumentParserTests: OrbeTestCase {
       "折り畳みブロック": ("description: >\n  一行目\n  続き\n\n  段落", "一行目 続き\n段落"),
       "リテラルブロック": ("description: |\n  一行目\n  二行目", "一行目\n二行目"),
       "行末コメント": ("description: 説明 # 注記", "説明"),
+      "引用符の無い値の中のコロン": ("description: 用途: 確認:", "用途: 確認:"),
+      "引用符の無い値の続きの行": (
+        "description: 一行目\n  license: 続き\n\n  段落 # 注記", "一行目 license: 続き\n段落"
+      ),
+      "二重引用符の続きの行": (#"description: "一行目\#n  \"続き\": x""#, #"一行目 "続き": x"#),
+      "単一引用符の続きの行": ("description:\n  'it''s\n  続き'", "it's 続き"),
     ]
     for (label, scalar) in cases {
       let outcome = parse("---\nname: s\n\(scalar.line)\n---\n")
