@@ -1,15 +1,16 @@
 import AppKit
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
 
 final class TerminalTabTests: OrbeTestCase {
-  func testCloseTabChromeActionRequestsWindowCommand() {
-    let tab = WorkspaceTab.alone(cwd: "/tmp")
-    var received: [WindowCommand] = []
-    tab.onWindowCommand = { received.append($0) }
-    tab.surface!.perform(.closeTab)
-    XCTAssertEqual(received, [.closeTab], "⌘W は window コマンドとして上位へ渡す")
+  func testCloseTabKeyOnTheTerminalClosesTheTab() throws {
+    let wc = WindowController(terminals: TabTerminalsFake())
+    let tab = try XCTUnwrap(wc.activeTab)
+    wc.surfaceView(of: tab)!.perform(.closeTab)
+    nextTurn()
+    XCTAssertNil(wc.controlResolveTab(tab.id), "⌘W はタブを閉じる")
   }
 
   func testPwdChangeForwardsOnlyOnRealChange() {

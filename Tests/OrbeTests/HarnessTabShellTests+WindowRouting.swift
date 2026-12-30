@@ -93,7 +93,7 @@ extension HarnessTabShellTests {
     defer { wc.finalizeHarnessForTermination() }
 
     let tab = try XCTUnwrap(wc.activeTab)
-    let host = try XCTUnwrap(tab.harnessBody?.hostView)
+    let host = try XCTUnwrap(wc.harnessHost(of: tab))
     let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
     host.setContent(editor)
     host.focusTarget = { editor }

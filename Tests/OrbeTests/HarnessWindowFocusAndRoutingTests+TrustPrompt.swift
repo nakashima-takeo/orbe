@@ -98,7 +98,7 @@ extension HarnessWindowFocusAndRoutingTests {
     }
     let tab = try openUnconnectedHarnessTab(in: wc, dir: dir)
     let body = try XCTUnwrap(tab.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     let draft = try XCTUnwrap(body.draftConfig)
     let environment = try XCTUnwrap(body.draftEnvironment)
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: dir))

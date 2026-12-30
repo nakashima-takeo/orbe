@@ -7,7 +7,7 @@ import XCTest
 extension HarnessWindowFocusAndRoutingTests {
   func testFileDropInsertsPathsAtCaretAndLandsOnComposer() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
-    let (window, stream, host) = (env.window, env.stream, env.body.hostView)
+    let (window, stream, host) = (env.window, env.stream, env.host)
     defer {
       Support.shutdownAll(env.wc.harnessHubRegistry)
       env.wc.finalizeHarnessForTermination()
@@ -44,7 +44,7 @@ extension HarnessWindowFocusAndRoutingTests {
 
   func testFileDropSeparatesPathFromPrecedingText() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
-    let (window, stream, host) = (env.window, env.stream, env.body.hostView)
+    let (window, stream, host) = (env.window, env.stream, env.host)
     defer {
       Support.shutdownAll(env.wc.harnessHubRegistry)
       env.wc.finalizeHarnessForTermination()
@@ -76,7 +76,7 @@ extension HarnessWindowFocusAndRoutingTests {
     defer { wc.finalizeHarnessForTermination() }
     let tab = try openUnconnectedHarnessTab(in: wc, dir: TestScratch.caseDir.path)
     let body = try XCTUnwrap(tab.harnessBody)
-    let host = body.hostView
+    let host = try XCTUnwrap(wc.harnessHost(of: tab))
     let stream = try XCTUnwrap(host.streamModel)
     _ = try awaitMountedComposer(stream: stream, window: window)
     let drag = fileDrag([TestScratch.caseDir.appendingPathComponent("a.md")])
@@ -111,7 +111,7 @@ extension HarnessWindowFocusAndRoutingTests {
 
   func testFileDropDuringInquiryIsAcceptedOnlyWithMinimalComposer() throws {
     let env = try makeLiveHarnessWindow(withWorkerRole: false)
-    let (window, stream, host) = (env.window, env.stream, env.body.hostView)
+    let (window, stream, host) = (env.window, env.stream, env.host)
     defer {
       Support.shutdownAll(env.wc.harnessHubRegistry)
       env.wc.finalizeHarnessForTermination()

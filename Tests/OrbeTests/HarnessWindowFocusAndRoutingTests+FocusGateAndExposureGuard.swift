@@ -107,7 +107,7 @@ extension HarnessWindowFocusAndRoutingTests {
 
     window.isKey = false
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .none)
-    XCTAssertTrue(body.hostView.ownsKeyRouting, "前提: 非 key 化後も面内焦点で ownsKeyRouting は真")
+    XCTAssertTrue(env.host.ownsKeyRouting, "前提: 非 key 化後も面内焦点で ownsKeyRouting は真")
     try hub.answer(inquiryId: questionInquiry.id, with: .question(answers: ["A"]))
     pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
     flush(window)
@@ -291,7 +291,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let streamOther = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 40))
     streamOther.string = "selected text"
     streamOther.setSelectedRange(NSRange(location: 0, length: 5))
-    body.hostView.addSubview(streamOther)
+    env.host.addSubview(streamOther)
     defer { streamOther.removeFromSuperview() }
     window.makeFirstResponder(streamOther)
 

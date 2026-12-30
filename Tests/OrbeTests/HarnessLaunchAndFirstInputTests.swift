@@ -72,7 +72,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     let launchedTab = try XCTUnwrap(wc.current.tabs.last)
     let launchedBody = try XCTUnwrap(launchedTab.harnessBody)
     nextTurn()
-    XCTAssertEqual(launchedBody.hostView.streamModel?.screenMode, .draft(banner: nil))
+    XCTAssertEqual(wc.harnessHost(of: launchedBody)?.streamModel?.screenMode, .draft(banner: nil))
     XCTAssertFalse(launchedBody.isConnecting, "初回入力なしの起動は接続しない")
     XCTAssertFalse(wc.hasAnyLiveHarnessEntries, "ACP プロセスを起動しない")
 
@@ -111,7 +111,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(nil), "全種アダプタ未導入エラー着地")
     XCTAssertFalse(body.isConnecting)
     XCTAssertNil(body.pendingFirstInput, "失敗した初回入力はタブ本体に残さない")
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     XCTAssertEqual(stream.composer.draft, "!say retry-input", "失敗時は firstInput を入力欄へ戻す")
     XCTAssertTrue(stream.isFreshFailure)
 

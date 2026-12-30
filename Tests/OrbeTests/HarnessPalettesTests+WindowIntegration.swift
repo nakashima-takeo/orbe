@@ -40,7 +40,7 @@ extension HarnessPalettesTests {
     let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dirA.path, selects: true))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     body.cancelResumeTask()
     let hub = try Support.awaitMain {
       try await wc.harnessHubRegistry.openNew(
@@ -166,7 +166,7 @@ extension HarnessPalettesTests {
     let sp = try XCTUnwrap(wc.model.harnessSessionsPalette)
     sp.tap("s2")
     XCTAssertEqual(wc.model.overlay, .none)
-    XCTAssertEqual(body.hostView.streamModel?.activeDisplayedSessionId, "s2")
+    XCTAssertEqual(wc.harnessHost(of: body)?.streamModel?.activeDisplayedSessionId, "s2")
   }
 
   private static let emptyConfigOptionsPython = """

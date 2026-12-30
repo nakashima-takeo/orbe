@@ -118,7 +118,8 @@ extension WindowControllerHarnessAdapterTests {
       codexBodyState.connectFailure, .adapterNotInstalled(.codex),
       "破損導入物の削除後は最新の診断（未導入）で停止を維持する")
     XCTAssertEqual(
-      codexBodyState.hostView.streamModel?.composer.draft, "!say still-broken", "入力欄の初回入力は送らずに残す")
+      wc.harnessHost(of: codexBodyState)?.streamModel?.composer.draft, "!say still-broken",
+      "入力欄の初回入力は送らずに残す")
   }
 
   func breakManagedCodexAdapter() throws {

@@ -102,7 +102,7 @@ private final class HarnessTextZoomStage {
     settle(0.02)
   }
 
-  var stream: HarnessStreamModel { tabs[shownTab].harnessBody!.hostView.streamModel! }
+  var stream: HarnessStreamModel { controller.harnessHost(of: tabs[shownTab])!.streamModel! }
   var percent: Int { controller.harnessTextZoom.percent }
 
   func showConversations() {
@@ -189,7 +189,7 @@ private final class HarnessTextZoomStage {
   }
 
   private func focusComposer() {
-    tabs[shownTab].harnessBody?.hostView.focus(in: window)
+    controller.harnessHost(of: tabs[shownTab])?.focus(in: window)
     settle(0.1)
   }
 }

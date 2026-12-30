@@ -56,11 +56,11 @@ extension GroupFacesTests {
       backing: .buffered, defer: false)
     holdUntilTestEnds(window)
     window.contentView = tab.faces.view
-    window.makeFirstResponder(tab.tab.surface)
+    window.makeFirstResponder(tab.terminal.surfaceView)
 
-    tab.tab.surface!.keyDown(with: .key("f"))
+    tab.terminal.surfaceView.keyDown(with: .key("f"))
 
-    XCTAssertNotNil(tab.tab.surface!.searchBar)
+    XCTAssertNotNil(tab.terminal.surfaceView.searchBar)
     XCTAssertNil(tab.faces.view.editor.findField.model)
   }
 

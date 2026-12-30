@@ -124,7 +124,7 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     XCTAssertEqual(row.inquirySessionId, head.sessionId)
     XCTAssertEqual(row.inquiryCount, 2)
 
-    let streamModel = try XCTUnwrap(body.hostView.streamModel)
+    let streamModel = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     wc.focusAttentionRow(row)
     XCTAssertTrue(wc.activeTab === harnessTab)
     XCTAssertNil(body.pendingFocusInquirySessionId)

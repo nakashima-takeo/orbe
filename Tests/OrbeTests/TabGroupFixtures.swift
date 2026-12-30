@@ -25,20 +25,38 @@ extension OrbeTestCase {
 
 struct LoneTab {
   let tab: WorkspaceTab
+  let terminal: SurfaceScrollView
   let faces: GroupFaces
 
   init(cwd: String, editorSurfaces: EditorSurfaces = .shared) {
     tab = .alone(cwd: cwd)
     faces = GroupFaces(group: tab.group, editorSurfaces: editorSurfaces)
-    faces.view.add(face: tab.tabFace!)
-    faces.view.show(face: tab.tabFace!)
+    terminal = SurfaceScrollView(
+      surfaceView: SurfaceView(frame: .zero, terminal: tab.terminalBody!.terminal))
+    faces.view.add(face: .terminal(terminal))
+    faces.view.show(face: .terminal(terminal))
+  }
+}
+
+extension SurfaceScrollView {
+  static func lone() -> SurfaceScrollView {
+    SurfaceScrollView(surfaceView: SurfaceView(frame: .zero, terminal: TabTerminalFake()))
+  }
+}
+
+extension WindowController {
+  func harnessHost(of tab: WorkspaceTab) -> HarnessTabHostView? { tab.harnessBody?.hostView }
+  func surfaceView(of tab: WorkspaceTab) -> SurfaceView? { tab.terminalBody?.surfaceView }
+  func tabFace(of tab: WorkspaceTab) -> GroupFacesView.TabFace? { tab.tabFace }
+}
+
+extension WindowController {
+  func harnessHost(of body: HarnessTabBody) -> HarnessTabHostView? {
+    store.allTabs().first { $0.tab.harnessBody === body }.flatMap { harnessHost(of: $0.tab) }
   }
 }
 
 extension WorkspaceTab {
-  var terminal: SurfaceScrollView? { terminalBody?.face }
-  var surface: SurfaceView? { terminalBody?.surfaceView }
-
   func report(_ event: TerminalEvent) { terminalBody!.terminal.onEvent?(event) }
 
   func screenText(
@@ -51,11 +69,9 @@ extension WorkspaceTab {
   }
 
   static func alone(cwd: String) -> WorkspaceTab {
-    let tab = WorkspaceTab(
+    WorkspaceTab(
       id: TestTabIds.next(), cwd: cwd, group: TabGroup(key: GitWorktreeRoot.root(of: cwd)),
       terminal: TabTerminalFake())
-    tab.terminalBody!.makeFace()
-    return tab
   }
 
   static func aloneHarness(

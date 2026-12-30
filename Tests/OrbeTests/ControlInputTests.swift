@@ -20,7 +20,7 @@ final class ControlInputTests: OrbeTestCase {
 
   func testControlInputKeepsItsPlaceAmongTheKeysPressedOnTheScreen() throws {
     let dump = try dump(.paste)
-    let view = try XCTUnwrap(dump.tab.surface)
+    let view = dump.surface
     let terminal = try XCTUnwrap(dump.tab.terminalBody).terminal
     let count = 20
 

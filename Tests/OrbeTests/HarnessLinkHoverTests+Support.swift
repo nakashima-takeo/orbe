@@ -98,8 +98,7 @@ extension HarnessLinkHoverTests {
     let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
     let harnessTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     harnessTab.harnessBody?.cancelResumeTask()
-    let body = try XCTUnwrap(harnessTab.harnessBody)
-    let host = body.hostView
+    let host = try XCTUnwrap(wc.harnessHost(of: harnessTab))
     let stream = try XCTUnwrap(host.streamModel)
     let faces = wc.faces(of: harnessTab.group).view
     installSampleMarkdownPreview(into: stream)

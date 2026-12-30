@@ -16,7 +16,7 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
 
     @MainActor
     func open(_ path: String, _ position: HarnessFileOpenRequest.Position? = nil) {
-      tab.harnessBody?.hostView.streamModel?.actions.onOpenFile(
+      controller.harnessHost(of: tab)?.streamModel?.actions.onOpenFile(
         HarnessFileOpenRequest(path: path, position: position), cwd.path)
     }
   }

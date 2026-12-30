@@ -18,7 +18,7 @@ extension HarnessWindowFocusAndRoutingTests {
     }
     _ = try awaitMountedComposer(stream: stream, window: window)
     let axView = AccessibleSelectionViewFake(frame: NSRect(x: 0, y: 0, width: 120, height: 40))
-    body.hostView.addSubview(axView)
+    env.host.addSubview(axView)
     defer { axView.removeFromSuperview() }
 
     axView.reportedRanges = [NSValue(range: NSRange(location: 2, length: 5))]
@@ -135,7 +135,7 @@ extension HarnessWindowFocusAndRoutingTests {
     flush(window)
     XCTAssertNil(stream.focusCoordinator.composerTextView, "折りたたみ後に最小入力欄がアンマウントされる")
     XCTAssertTrue(window.firstResponder === dockOther, "アンマウント後もその他欄の焦点を保つ")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
   }
 
   private func verifyPendingDockMountSecondGuardAbortsOnSelection() throws {
@@ -149,7 +149,7 @@ extension HarnessWindowFocusAndRoutingTests {
     }
     let composer = try awaitMountedComposer(stream: stream, window: window)
     let axView = AccessibleSelectionViewFake(frame: NSRect(x: 0, y: 0, width: 120, height: 40))
-    body.hostView.addSubview(axView)
+    env.host.addSubview(axView)
     defer { axView.removeFromSuperview() }
 
     window.makeFirstResponder(composer)
@@ -314,12 +314,12 @@ extension HarnessWindowFocusAndRoutingTests {
     let (window, body, stream) = (env.window, env.body, env.stream)
     XCTAssertFalse(stream.showsComposerInput, label)
     XCTAssertTrue(window.firstResponder === dock, "\(label): 直後に確認カード本体へ同期退避する")
-    XCTAssertTrue(body.hostView.ownsKeyRouting, label)
+    XCTAssertTrue(env.host.ownsKeyRouting, label)
     if verifyUnmount {
       flush(window)
       XCTAssertNil(stream.focusCoordinator.composerTextView, "\(label): flush 後に最小入力欄がアンマウントされる")
       XCTAssertTrue(window.firstResponder === dock, "\(label): アンマウント後も確認カード本体に焦点が残る")
-      XCTAssertTrue(body.hostView.ownsKeyRouting, "\(label): アンマウント後も ownsKeyRouting を維持する")
+      XCTAssertTrue(env.host.ownsKeyRouting, "\(label): アンマウント後も ownsKeyRouting を維持する")
     }
   }
 

@@ -11,13 +11,13 @@ extension HarnessTextZoomTests {
     let window = controller.window
     controller.select(.tab(tabs[0]))
     flush(window)
-    let standard = try textSizes(in: tabs[0])
-    try XCTUnwrap(tabs[0].harnessBody?.hostView).focus(in: window)
+    let standard = try textSizes(in: tabs[0], of: controller)
+    try XCTUnwrap(controller.harnessHost(of: tabs[0])).focus(in: window)
 
     func press(_ key: String) throws -> TextSizes {
       XCTAssertTrue(window.performKeyEquivalent(with: .key(key)), "⌘\(key)")
       flush(window)
-      return try textSizes(in: tabs[0])
+      return try textSizes(in: tabs[0], of: controller)
     }
 
     let larger = try press("=")
@@ -30,9 +30,9 @@ extension HarnessTextZoomTests {
 
     controller.select(.tab(tabs[1]))
     flush(window)
-    XCTAssertEqual(try textSizes(in: tabs[1]), largest, "裏にあったタブ")
+    XCTAssertEqual(try textSizes(in: tabs[1], of: controller), largest, "裏にあったタブ")
     controller.select(.tab(tabs[0]))
-    try XCTUnwrap(tabs[0].harnessBody?.hostView).focus(in: window)
+    try XCTUnwrap(controller.harnessHost(of: tabs[0])).focus(in: window)
 
     XCTAssertEqual(try press("-"), larger)
     XCTAssertEqual(try press("0"), standard)
@@ -177,8 +177,9 @@ extension HarnessTextZoomTests {
     var input: CGFloat
   }
 
-  private func textSizes(in tab: WorkspaceTab) throws -> TextSizes {
-    let host = try XCTUnwrap(tab.harnessBody?.hostView)
+  private func textSizes(in tab: WorkspaceTab, of controller: WindowController) throws -> TextSizes
+  {
+    let host = try XCTUnwrap(controller.harnessHost(of: tab))
     return TextSizes(
       conversation: try XCTUnwrap(
         views(HarnessInlineLinkTextView.self, in: host).first?.font?.pointSize),
@@ -214,7 +215,7 @@ extension HarnessTextZoomTests {
         controller.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
       let tab = try XCTUnwrap(controller.controlResolveTab(opened.tabId))
       tab.harnessBody?.cancelResumeTask()
-      let stream = try XCTUnwrap(tab.harnessBody?.hostView.streamModel)
+      let stream = try XCTUnwrap(controller.harnessHost(of: tab)?.streamModel)
       stream.previewSource = scene.previewSource
       stream.reloadAll()
       flush(window)

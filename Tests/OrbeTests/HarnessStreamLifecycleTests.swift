@@ -34,7 +34,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
         wc.openHarnessTab(workspaceIndex: 0, cwd: TestScratch.caseDir.path, selects: true))
       let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
       let body = try XCTUnwrap(tab.harnessBody)
-      let host = body.hostView
+      let host = try XCTUnwrap(wc.harnessHost(of: tab))
       let model = try XCTUnwrap(host.streamModel)
       XCTAssertNotNil(body.onChange, "前提: wireHarnessBody が onChange を結線している")
       XCTAssertNotNil(body.onFocusInquiry, "前提: wireHarnessBody が onFocusInquiry を結線している")

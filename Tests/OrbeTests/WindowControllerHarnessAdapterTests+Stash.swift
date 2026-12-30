@@ -158,7 +158,7 @@ extension WindowControllerHarnessAdapterTests {
     let opened = try XCTUnwrap(
       wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
     let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
-    return (body, try XCTUnwrap(body.hostView.streamModel))
+    return (body, try XCTUnwrap(wc.harnessHost(of: body)?.streamModel))
   }
 
   private func addThreeStashesAndDraft(

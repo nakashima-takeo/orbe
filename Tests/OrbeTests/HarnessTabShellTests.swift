@@ -128,13 +128,10 @@ final class HarnessTabShellTests: OrbeTestCase {
   func testGroupFacesViewMixedTerminalAndHarnessPreservesFrameAndSyncsRendering() throws {
     let size = NSSize(width: 960, height: 420)
     let terminalTab = LoneTab(cwd: "/repo")
-    let harnessTab = WorkspaceTab(
-      id: TestTabIds.next(), harnessConversationId: UUID(), cwd: "/repo",
-      group: terminalTab.tab.group,
-      binding: .fresh())
+    let host = HarnessTabHostView()
     let faces = terminalTab.faces.view
     faces.frame = NSRect(origin: .zero, size: size)
-    faces.add(face: harnessTab.tabFace!)
+    faces.add(face: .harness(host))
     faces.layoutSubtreeIfNeeded()
 
     let window = OrbeWindowFake(
@@ -147,13 +144,12 @@ final class HarnessTabShellTests: OrbeTestCase {
     _ = holdUntilTestEnds(window)
     defer { window.contentView = nil }
 
-    let terminal = terminalTab.tab.terminal!
-    let surface = terminalTab.tab.surface!
-    let host = harnessTab.harnessBody!.hostView
+    let terminal = terminalTab.terminal
+    let surface = terminal.surfaceView
     XCTAssertTrue(surface.wantsRendering)
     XCTAssertEqual(terminal.frame.size, size)
 
-    faces.show(face: harnessTab.tabFace!)
+    faces.show(face: .harness(host))
     XCTAssertFalse(surface.wantsRendering, "ハーネス表示中は非表示端末の描画を止める")
     XCTAssertFalse(host.isHidden)
     XCTAssertEqual(terminal.frame.size, size, "端末→ハーネス切替で兄弟端末の寸法を変えない")
@@ -171,7 +167,7 @@ final class HarnessTabShellTests: OrbeTestCase {
     XCTAssertTrue(
       faces.hitTest(NSPoint(x: 100, y: 200)) === host, "閉じるフェード中のクリックはハーネス面へ届く")
 
-    faces.show(face: terminalTab.tab.tabFace!)
+    faces.show(face: .terminal(terminal))
     XCTAssertTrue(surface.wantsRendering, "端末へ戻すと描画を再開する")
     XCTAssertEqual(terminal.frame.size, size)
   }

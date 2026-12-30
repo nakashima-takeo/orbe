@@ -96,7 +96,7 @@ extension HarnessLaunchAndFirstInputTests {
     XCTAssertNil(missingBody.connectFailure)
     XCTAssertFalse(missingBody.isConnecting, "空会話の復元は外部プロセスを起動しない")
     XCTAssertNil(wc.harnessHubRegistry.activeHub(for: missingId.uuidString))
-    XCTAssertEqual(missingBody.hostView.streamModel?.screenMode, .draft(banner: nil))
+    XCTAssertEqual(wc.harnessHost(of: missingBody)?.streamModel?.screenMode, .draft(banner: nil))
   }
 
   private struct RawLocalizedError: LocalizedError {
