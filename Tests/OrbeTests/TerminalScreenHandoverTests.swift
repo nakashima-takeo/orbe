@@ -234,7 +234,7 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
         id: id, pty: launched.pty, pid: launched.pid, startedAt: launched.startedAt, unwritten: [])
       let resumed = try resume(shell, showing: nil)
 
-      resumed.terminal.addReport(clear, header)
+      resumed.terminal.addReport(clear, header) {}
 
       let suspended = try XCTUnwrap(resumed.terminal.suspend(until: .now() + 20))
       defer { suspended.resume() }
