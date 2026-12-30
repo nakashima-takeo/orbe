@@ -30,6 +30,37 @@ func isSubagentReport(_ obj: [String: Any]?) -> Bool {
   return false
 }
 
+func isNonInteractiveLaunch(
+  agent: String, env: [String: String], cliArguments: () -> [String]?
+) -> Bool {
+  switch agent {
+  case "claude":
+    // 対話の claude は非対話の親から種別を受け継ぎ、背景の会話は対話でも ATTENDED が 0 なので、片方では決まらない。
+    return env["CLAUDE_CODE_ENTRYPOINT"]?.hasPrefix("sdk-") == true
+      && env["CLAUDE_CODE_SESSION_ATTENDED"] == "0"
+  case "codex":
+    return cliArguments().flatMap(firstCodexWord).map(["exec", "e", "review"].contains) ?? false
+  default:
+    return false
+  }
+}
+
+private func firstCodexWord(in arguments: [String]) -> String? {
+  var rest = arguments.dropFirst()
+  while let word = rest.popFirst(), word != "--" {
+    guard word.hasPrefix("-") else { return word }
+    if codexOptionsTakingValue.contains(word) { rest = rest.dropFirst() }
+  }
+  return nil
+}
+
+// codex 0.180.0 の、値を取るオプション。
+private let codexOptionsTakingValue: Set = [
+  "-c", "--config", "--enable", "--disable", "--remote", "--remote-auth-token-env", "--env",
+  "-i", "--image", "-m", "--model", "--local-provider", "-p", "--profile", "-s", "--sandbox",
+  "-C", "--cd", "--add-dir", "-a", "--ask-for-approval",
+]
+
 func effectiveState(_ state: String, stdin obj: [String: Any]?) -> String {
   guard state == "done", let obj else { return state }
   let running =

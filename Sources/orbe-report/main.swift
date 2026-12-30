@@ -20,7 +20,10 @@ guard InvokerGate.admitsCaller(agent: agent, as: .hook) else { exit(0) }
 
 let hookObj = parseHookJSON(FileHandle.standardInput.readDataToEndOfFile())
 
-if isSubagentReport(hookObj) { exit(0) }
+let isNonInteractive = isNonInteractiveLaunch(agent: agent, env: env) {
+  InvokerGate.conversationProcess(of: .hook).flatMap(ProcessArguments.init)?.arguments
+}
+if isSubagentReport(hookObj) || isNonInteractive { exit(0) }
 
 let reportedState = effectiveState(state, stdin: hookObj)
 let message = agentMessage(state: reportedState, stdin: hookObj)
