@@ -48,6 +48,10 @@ ShellPATH.shared.start()
 
 if !launchMode.presentsUI { SystemBeep.current = {} }
 let app = NSApplication.shared
+// `.latencyCritical` を外すと、Orbe が見えていない間の優先度が下がり、制御 API の応答が遅れる。
+let appNapPrevention = ProcessInfo.processInfo.beginActivity(
+  options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+  reason: "responding to agents and running jobs")
 app.setActivationPolicy(launchMode.activationPolicy)
 TerminalFonts.registerBundled()
 _ = Ghostty.shared

@@ -33,7 +33,8 @@ final class WindowControllerTabGroupTests: OrbeTestCase {
     let wc = try restore(["/tmp/g1", "/tmp/g2", "/tmp/g1", "/tmp/g3"], activeTab: 2)
 
     XCTAssertEqual(cwds(wc), ["/tmp/g1", "/tmp/g1", "/tmp/g2", "/tmp/g3"], "初出順で連へ")
-    XCTAssertEqual(wc.current.selectedTabIndex, 1, "保存時 index 2 のタブ（2 枚目の g1）を指し続ける")
+    XCTAssertEqual(
+      wc.store.screen.selectedTabIndex(in: wc.current), 1, "保存時 index 2 のタブ（2 枚目の g1）を指し続ける")
 
     wc.flushChrome()
     XCTAssertEqual(wc.statusModel.strip.ranges, [0..<2, 2..<3, 3..<4])
@@ -48,7 +49,7 @@ final class WindowControllerTabGroupTests: OrbeTestCase {
     wc.newTab()
 
     XCTAssertEqual(cwds(wc), ["/tmp/g1", "/tmp/g1", "/tmp/g1", "/tmp/g2"], "g1 の連の右端（末尾ではない）")
-    XCTAssertEqual(wc.current.selectedTabIndex, 2, "生えたタブが選ばれる")
+    XCTAssertEqual(wc.store.screen.selectedTabIndex(in: wc.current), 2, "生えたタブが選ばれる")
     wc.flushChrome()
     XCTAssertEqual(wc.statusModel.strip.ranges, [0..<3, 3..<4])
     XCTAssertEqual(wc.statusModel.selection, .tab(2))
@@ -61,7 +62,7 @@ final class WindowControllerTabGroupTests: OrbeTestCase {
     moved.report(.pwd("/tmp/g3"))
 
     XCTAssertEqual(cwds(wc), ["/tmp/g1", "/tmp/g1", "/tmp/g3", "/tmp/g2"], "元の連の直右へ")
-    XCTAssertTrue(wc.current.selectedTab === moved, "cd したタブを見続ける")
+    XCTAssertTrue(wc.activeTab === moved, "cd したタブを見続ける")
     wc.flushChrome()
     XCTAssertEqual(wc.statusModel.strip.ranges, [0..<2, 2..<3, 3..<4])
     XCTAssertEqual(wc.statusModel.selection, .tab(2))
@@ -79,7 +80,7 @@ final class WindowControllerTabGroupTests: OrbeTestCase {
     wc.statusModel.onReorderSegment(0, 3)
 
     XCTAssertEqual(cwds(wc), ["/tmp/g2", "/tmp/g1", "/tmp/g1"], "g1 の連が末尾へ")
-    XCTAssertTrue(wc.current.selectedTab === viewed, "active は同じタブ")
+    XCTAssertTrue(wc.activeTab === viewed, "active は同じタブ")
     wc.flushChrome()
     XCTAssertEqual(wc.statusModel.strip.ranges, [0..<1, 1..<3])
     XCTAssertEqual(wc.statusModel.selection, .tab(1))

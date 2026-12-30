@@ -30,8 +30,8 @@ struct AttentionRowView: View {
         if row.inquiryCount > 1 {
           PaletteTag(text: l10n.format(.harnessAttentionInquiryCount, row.inquiryCount))
         }
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-          Text(AttentionSnapshot.elapsedLabel(from: row.stateChangedAt, to: context.date))
+        VisibleTimelineView(.periodic(from: .now, by: 1)) { date in
+          Text(AttentionSnapshot.elapsedLabel(from: row.stateChangedAt, to: date))
             .font(Font.theme.meta)
             .foregroundStyle(Color.theme.textMuted)
         }

@@ -1,7 +1,7 @@
 ---
 title: テストアーキテクチャ
 description: Orbe のテストの種類・依存の扱い・テスト容易性の規則・CI 段階・運用方針
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # テストアーキテクチャ
@@ -23,6 +23,7 @@ updated: 2026-12-29
   - `test_holds_allowlist` は `holds(for:)` の呼び出しを、時計を差し替えられない場合と処理の完了を観測できない場合に分けてファイル単位で許可する。
   - `test_pump_main_once_allowlist` はランループを 1 周進める必要があるファイルだけに `pumpMainOnce()` を許可する。
   - `test_cgevent_source` は合成する `CGEvent` の入力源を `SyntheticInput.source` に限定する。
+- `Sources/` では、SwiftLint の `timeline_view_seam` が、`TimelineView` を直接使えるファイルを `VisibleTimelineView.swift` に限定する。見えない間も更新を続ける表示を作らないため。
 - `Sources/` と `Tests/` では、次の SwiftLint ルールで警告音と外部起動の呼び出し先を制限する。
   - `system_beep_seam` は警告音を `SystemBeep.ring()` に集約する。
   - `external_open_seam` は URL・ファイル・フォルダを開く処理を `ExternalOpener`、既定ブラウザでの表示を `DefaultBrowser`、Finder での項目の選択を `FinderReveal` に限定する。端末ホストを起動する独立した実行ファイル `orbe-terminal-host-launcher` は対象外とする。

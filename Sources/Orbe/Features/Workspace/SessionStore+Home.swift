@@ -19,7 +19,7 @@ extension SessionStore {
 
   var isHomeTabSelected: Bool {
     guard let home, let homeIndex else { return false }
-    return workspaces[homeIndex].selectedTab === home.tab
+    return screen.selectedTab(in: workspaces[homeIndex]) === home.tab
   }
 
   func allTabs(in ws: Workspace) -> [WorkspaceTab] {

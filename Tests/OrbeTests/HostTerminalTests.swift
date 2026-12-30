@@ -160,7 +160,7 @@ final class HostTerminalTests: OrbeTestCase {
         }
         return !kept.isEmpty
       }, "起動の応答を待たずに、どのタブのシェルかを表す値が届く")
-    XCTAssertEqual(kept.map { KeptTab($0).tabId }, [wc.current.selectedTab?.id])
+    XCTAssertEqual(kept.map { KeptTab($0).tabId }, [wc.activeTab?.id])
   }
 
   func testHiddenTabsStartInTheSizeOfTheSelectedTerminalOfAWindowNotShown() throws {

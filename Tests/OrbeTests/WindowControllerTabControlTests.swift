@@ -104,7 +104,7 @@ final class WindowControllerTabControlTests: OrbeTestCase {
     }
     XCTAssertEqual(wc.window.title, "background", "別 WS のタブ focus は当該 WS を activate する")
     XCTAssertTrue(
-      wc.window.firstResponder === wc.current.selectedTab.flatMap { wc.surfaceView(of: $0) },
+      wc.window.firstResponder === wc.activeTab.flatMap { wc.surfaceView(of: $0) },
       "first responder はそのタブの surface へ移る")
 
     wc.showWorkspacePalette()
@@ -136,7 +136,7 @@ final class WindowControllerTabControlTests: OrbeTestCase {
           tabs: [Self.plainTab, Self.plainTab]),
       ])
     let background = try XCTUnwrap(wc.workspaces.first { $0.name == "background" })
-    XCTAssertEqual(background.selectedTabIndex, 1, "前提: 背景 WS は 2 枚目を選択中")
+    XCTAssertEqual(wc.store.screen.selectedTabIndex(in: background), 1, "前提: 背景 WS は 2 枚目を選択中")
     guard case .success = wc.controlFocusTab(tabId: wc.current.tabs[1].id) else {
       return XCTFail("focus_tab は success")
     }

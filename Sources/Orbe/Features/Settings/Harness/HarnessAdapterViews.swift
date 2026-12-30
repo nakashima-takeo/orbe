@@ -231,10 +231,10 @@ struct HarnessAdapterProgressBar: View {
         .frame(width: segmentWidth)
         .offset(x: travel * 0.5)
     } else {
-      TimelineView(.animation) { context in
+      VisibleTimelineView(.animation) { date in
         let period = 1.4
         let raw =
-          context.date.timeIntervalSinceReferenceDate
+          date.timeIntervalSinceReferenceDate
           .truncatingRemainder(dividingBy: period) / period
         let phase = (1 - cos(raw * 2 * .pi)) / 2
         Capsule()

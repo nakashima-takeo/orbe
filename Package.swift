@@ -253,6 +253,7 @@ let package = Package(
         "OrbeTerminalWire", "OrbeTestSupport", "orbe-fake-acp", "GhosttyVt",
         "DesignTokensCatalogCore",
       ],
+      resources: [.copy("Fixtures")],
       swiftSettings: [.swiftLanguageMode(.v5)],
       plugins: [.plugin(name: "DesignTokensCatalogPlugin")]
     ),

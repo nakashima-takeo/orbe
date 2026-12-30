@@ -23,7 +23,8 @@ final class SessionStoreHomeTests: OrbeTestCase {
     XCTAssertEqual(home.rootPath, root)
     XCTAssertTrue(home.tabs.isEmpty)
     XCTAssertEqual(store.home?.workspaceId, home.id)
-    XCTAssertEqual(home.selection, try .tab(XCTUnwrap(store.home).tab), "固定のタブを選んでいる")
+    XCTAssertEqual(
+      store.screen.selection(of: home), try .tab(XCTUnwrap(store.home).tab), "固定のタブを選んでいる")
     XCTAssertTrue(store.current === b, "active は動かない")
   }
 
@@ -65,7 +66,9 @@ final class SessionStoreHomeTests: OrbeTestCase {
     ensureHome(store)
 
     XCTAssertEqual(store.removalBlocker(2), .home)
-    XCTAssertEqual(store.closeWorkspace(2, origin: .gesture), .invalid)
+    guard case .invalid = store.closeWorkspace(2, origin: .gesture) else {
+      return XCTFail("Home は消せない")
+    }
     XCTAssertFalse(store.canChangeDir(2))
     XCTAssertFalse(store.setWorkspaceDir(2, to: "/elsewhere"))
     XCTAssertEqual(store.workspaces[2].rootPath, root)
@@ -81,10 +84,14 @@ final class SessionStoreHomeTests: OrbeTestCase {
     ensureHome(store)
 
     XCTAssertNil(store.removalBlocker(0))
-    XCTAssertEqual(store.closeWorkspace(0, origin: .gesture), .activeChanged)
+    guard case .activeChanged = store.closeWorkspace(0, origin: .gesture) else {
+      return XCTFail("前面の workspace を消すと、前面が替わる")
+    }
     XCTAssertEqual(store.workspaces.map(\.name), ["b", "Home"])
     XCTAssertEqual(store.removalBlocker(0), .lastRegularWorkspace)
-    XCTAssertEqual(store.closeWorkspace(0, origin: .gesture), .invalid)
+    guard case .invalid = store.closeWorkspace(0, origin: .gesture) else {
+      return XCTFail("最後の通常の workspace は消せない")
+    }
     XCTAssertEqual(store.workspaces.map(\.name), ["b", "Home"], "消せないときは一覧を変えない")
     XCTAssertEqual(store.originWorkspaceIndex, 0)
   }
@@ -102,10 +109,10 @@ final class SessionStoreHomeTests: OrbeTestCase {
     XCTAssertTrue(store.recordSelection(.tab(conversation), inWorkspaceAt: 0))
 
     XCTAssertEqual(store.removeTab(conversation, origin: .gesture), .activeSelectionChanged)
-    XCTAssertEqual(store.current.selection, .tab(fixed))
+    XCTAssertEqual(store.screen.selection(of: store.current), .tab(fixed))
 
     XCTAssertEqual(store.removeTab(fixed, origin: .gesture), .notFound)
-    XCTAssertEqual(store.current.selection, .tab(fixed))
+    XCTAssertEqual(store.screen.selection(of: store.current), .tab(fixed))
   }
 
   func testCycleRunsThroughTheFixedTabAndEveryTabAsOneRing() throws {
@@ -113,12 +120,12 @@ final class SessionStoreHomeTests: OrbeTestCase {
     let (first, second) = (WorkspaceTab.alone(cwd: "/tmp"), WorkspaceTab.alone(cwd: "/tmp"))
     _ = store.insertTabUnselected(first, intoWorkspaceAt: 0)
     _ = store.insertTabUnselected(second, intoWorkspaceAt: 0)
-    XCTAssertEqual(store.current.selection, .tab(fixed), "前提: 固定のタブを選んでいる")
+    XCTAssertEqual(store.screen.selection(of: store.current), .tab(fixed), "前提: 固定のタブを選んでいる")
 
-    var forward: [Workspace.Selection] = []
+    var forward: [ScreenState.Selection] = []
     for _ in 0..<3 {
       store.nextSelection().map { store.recordSelection($0, inWorkspaceAt: 0) }
-      forward.append(store.current.selection)
+      forward.append(store.screen.selection(of: store.current))
     }
     XCTAssertEqual(forward, [.tab(first), .tab(second), .tab(fixed)])
     XCTAssertEqual(store.prevSelection(), .tab(second), "先頭の前は末尾のタブ")

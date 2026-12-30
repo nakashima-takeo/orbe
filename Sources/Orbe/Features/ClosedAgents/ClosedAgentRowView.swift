@@ -31,8 +31,8 @@ private struct ElapsedSince: View {
   let date: Date
 
   var body: some View {
-    TimelineView(.periodic(from: .now, by: 1)) { context in
-      Text(AttentionSnapshot.elapsedLabel(from: date, to: context.date))
+    VisibleTimelineView(.periodic(from: .now, by: 1)) { now in
+      Text(AttentionSnapshot.elapsedLabel(from: date, to: now))
         .font(Font.theme.meta)
         .foregroundStyle(Color.theme.textMuted)
     }

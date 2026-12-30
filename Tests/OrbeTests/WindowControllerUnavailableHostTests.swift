@@ -45,7 +45,7 @@ final class WindowControllerUnavailableHostTests: OrbeTestCase {
     _ wc: WindowController, _ status: TerminalStatus, line: UInt = #line
   ) throws {
     pumpMain(
-      until: { wc.current.selectedTab?.terminalBody?.terminal.status == status },
+      until: { wc.activeTab?.terminalBody?.terminal.status == status },
       "選んでいるタブに状態の表示が出ない", line: line)
     nextTurn()
     XCTAssertEqual(wc.current.tabs.map(\.activated), [false, false], line: line)
@@ -69,7 +69,7 @@ final class WindowControllerUnavailableHostTests: OrbeTestCase {
 
     let host = try fakeHost()
     leaveAtTeardown(terminals)
-    wc.current.selectedTab?.terminalBody?.terminal.recover()
+    wc.activeTab?.terminalBody?.terminal.recover()
     pumpMain(until: { host.terminals.count == 2 }, "つながった後に、会話を再開しない")
     XCTAssertEqual(wc.sessionLog.events.map(\.kind), [.opened, .opened])
     XCTAssertEqual(begun, 1)
@@ -90,7 +90,7 @@ final class WindowControllerUnavailableHostTests: OrbeTestCase {
     try assertConversationsAreDormant(wc, .hostStopped)
     XCTAssertEqual(wc.sessionLog.events, events)
 
-    wc.current.selectedTab?.terminalBody?.terminal.recover()
+    wc.activeTab?.terminalBody?.terminal.recover()
     pumpMain(until: { host.terminals.count == 6 }, "開き直した後に、会話を再開しない")
   }
 
@@ -115,7 +115,7 @@ final class WindowControllerUnavailableHostTests: OrbeTestCase {
     var begun = 0
     wc.whenListed { begun += 1 }
     terminals.start()
-    let terminal = try XCTUnwrap(wc.current.selectedTab?.terminalBody?.terminal)
+    let terminal = try XCTUnwrap(wc.activeTab?.terminalBody?.terminal)
     pumpMain(
       until: { if case .notResponding = terminal.status { true } else { false } },
       "一覧に答えない端末ホストを、応答なしと表示する")

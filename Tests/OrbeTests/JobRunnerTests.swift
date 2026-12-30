@@ -14,7 +14,6 @@ final class JobRunnerTests: OrbeTestCase {
   var windowUsage = WorktreeUsage()
   var localTimeZone = TimeZone.gmt
   lazy var harness = Self.fakeHarness()
-  weak var activity: NSObject?
   var runners: [JobRunner] = []
   var runner: JobRunner { runners[runners.count - 1] }
 
