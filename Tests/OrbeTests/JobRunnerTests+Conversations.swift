@@ -87,6 +87,7 @@ extension JobRunnerTests {
     let markers = OrbeRuntimeEnv.markerNames + OrbeRuntimeEnv.inheritedSessionMarkers
     TestEnvironment.set(Dictionary(uniqueKeysWithValues: markers.map { ($0, "parent") }))
     openRunner()
+    serveControl()
     try register("job", steps: [Self.agent("a", "!say x")])
 
     XCTAssertEqual(try ended(start("job")).status, .succeeded)

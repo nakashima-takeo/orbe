@@ -142,7 +142,8 @@ final class SessionControllerControlTests: OrbeTestCase {
     send("spawn_agent", ["command": "claude"])
     pumpMain(until: { session.current.tabs.count == 2 }, "エージェントのタブが開かない")
     let tab = try XCTUnwrap(session.activeTab)
-    XCTAssertEqual(terminal(tab.id)?.launches.map(\.command), ["WEB=1 claude"])
+    XCTAssertEqual(
+      terminal(tab.id)?.launches.map(\.command), [#"/bin/sh -c -- 'WEB=1 claude "$@"' _"#])
     setReportedState(tab, "idle", sessionId: "s-1")
     XCTAssertEqual(try nextResult()["ready"] as? Bool, true)
 

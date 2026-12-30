@@ -47,6 +47,7 @@ let package = Package(
     ),
     .target(
       name: "OrbeControlClient",
+      dependencies: ["OrbePaths"],
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .target(
@@ -260,7 +261,7 @@ let package = Package(
       dependencies: [
         "Orbe", "OrbeEditorCore", "OrbeEditorEngine", "OrbeTerminalCore", "OrbeTerminalHost",
         "OrbeTerminalWire", "OrbeTestSupport", "orbe-fake-acp", "GhosttyVt",
-        "DesignTokensCatalogCore",
+        "DesignTokensCatalogCore", "OrbeControlClient",
       ],
       resources: [.copy("Fixtures")],
       swiftSettings: [.swiftLanguageMode(.v5)],

@@ -10,6 +10,8 @@ updated: 2026-12-31
 
 保存先は `~/Library/Application Support/<bundle-id>/` 直下。`<bundle-id>` はビルドチャネルごとに異なるため（[channel](channel.md)）、dev（Orbe Dev）と release は state を共有しない。環境変数 `ORBE_STATE_DIR`（非空）を設定するとその dir 直下へ移る——検証用の隔離インスタンス用途で、tab-ids.json・settings.json・ハーネス会話 DB のフォルダ `harness/conversations/`・ハーネス設定 DB のフォルダ `harness/config/`・ハーネス管理導入 ACP アダプタの非 DB フォルダ `harness/adapters/`（会話 DB・設定 DB の退避対象外。`<種別>/versions/<UUID>/` に不変世代を配置し `<種別>/current.json` の `renameat` で切り替え、稼働中は旧世代を保持して非稼働時に参照外世代を回収する → [agent/harness](../agent/harness.md#acp-アダプタの解決と公式-registry-管理)）・ジョブの DB と成果物のフォルダ `jobs/`・gui.conf・取り込んだ通知音の `sounds/`・[整形表示](../editor/rendered.md#整形の中身)の読み込みの規則をコンパイルした `rendered-rules/`・[制御 API](../control/api.md) の control.sock・端末ホストの host.sock と report.sock・エージェントプラグインの実体化先（[plugin-package](../agent/plugin-package.md)）も同じ dir に同居する。[Home](workspace.md#home) のフォルダも隔離時だけはこの dir の `home/` に置く（通常起動では state の外のホームディレクトリ直下）。テスト用にファイル位置を差し替える seam を持つ。
 
+`ORBE_STATE_DIR` は、先頭の `~/` をホームディレクトリに展開し、相対パスは作業ディレクトリを基準に解決する。[`orb` と `orbe-mcp` の接続先](../control/cli.md#文脈解決)にも同じ規則を使う。
+
 ## state ディレクトリの専有
 
 1 つの state ディレクトリを使う GUI プロセスは同時に 1 つに保つ。2 つの Orbe が同じ state を使うと、JSON は後から書いた側の内容で丸ごと置き換わって構成が失われ、control.sock は後から起動した側のものになって、先に起動した Orbe に `orb`・MCP が届かなくなる。起動の経路（Finder・`open -n`・実行ファイルの直接起動）によらず防ぐために、守る対象である state ディレクトリそのものを専有する。
@@ -20,6 +22,7 @@ updated: 2026-12-31
 - ロックが使えないとき（ロックファイルを作れない・ファイルシステムがロックに対応しないなど）は、ログを残して専有なしで起動を続ける。端末ホストも専有を取れなければ端末は起動しないが、エディターとハーネスは使え、端末が起動しない理由も画面に出せるため。
 - ロックファイルの名前 `instance.lock` と `flock` という方式は、版をまたぐ契約。変えると、版の違う Orbe どうしが互いの専有を見なくなる。
 - 端末ホストは、同じ方式の別のロックファイル `terminal-host.lock` で、端末ホストどうしの専有を取る（→ [端末ホストのプロセス](../terminal/host-process.md#1-つの-state-ディレクトリに-1-つ)）。Orbe だけが落ちても端末ホストは動き続けるので、ロックを分けている。
+- [`control.sock` の公開と削除](../control/api.md#トランスポート)も、別のロックファイル `control.lock` で 1 プロセスずつ行う。ロックを持つのはその操作の間だけで、state ディレクトリの専有には使わない。
 
 ## workspaces.json — 構成の永続
 

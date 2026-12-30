@@ -11,7 +11,35 @@ extension OrbeCliAgentProcessTests {
     return Set(segments.filter(\.isJob).flatMap(\.cells).map(\.tabId))
   }
 
-  func testOnlyTabsOpenedFromAJobBecomeJobTabs() throws {
+  func testOrbAndMcpOpenJobTabsOnlyWithAMatchingJobSocket() throws {
+    let control = try startControlProcess(workspaces: ["main"])
+    let workspace = control.target.current.id.uuidString
+    let matching = ControlProcess.enclosingEnv(jobWorkspace: workspace)
+    let others = [ControlProcess.otherSocketPath, nil, ""].map { sock in
+      var env = ["ORBE_JOB_WORKSPACE": workspace]
+      env["ORBE_SOCK"] = sock
+      return env
+    }
+    let outsideJob = ControlProcess.enclosingEnv()
+    for (env, increase) in [(matching, 1), (outsideJob, 0)] + others.map({ ($0, 0) }) {
+      var tabs = control.target.current.tabs.count
+      var opened = jobTabs(control).count
+      let outcome = control.orb(["tab", "new"], env: env)
+      XCTAssertEqual(outcome.status, 0, outcome.stderr)
+      XCTAssertEqual(control.target.current.tabs.count, tabs + 1, "orb \(env)")
+      XCTAssertEqual(jobTabs(control).count, opened + increase, "orb \(env)")
+
+      let bridge = try McpSession(env: ControlProcess.childEnv(env))
+      defer { bridge.stop() }
+      tabs = control.target.current.tabs.count
+      opened = jobTabs(control).count
+      _ = try bridge.call("spawn").json()
+      XCTAssertEqual(control.target.current.tabs.count, tabs + 1, "orbe-mcp \(env)")
+      XCTAssertEqual(jobTabs(control).count, opened + increase, "orbe-mcp \(env)")
+    }
+  }
+
+  func testEveryTabOpeningCommandInAJobOpensAJobTab() throws {
     _ = try stageFakeAgent("codex")
     let control = try startControlProcess(workspaces: ["main"])
     waitForDetection(control, "codex")
@@ -21,7 +49,7 @@ extension OrbeCliAgentProcessTests {
         ts: Date(), kind: .closed(origin: .process, reason: nil, title: nil),
         workspace: .init(name: "main", rootPath: "/tmp"), cwd: "/tmp",
         agent: try XCTUnwrap(SessionEvent.Agent(command: "codex", sessionId: closed))))
-    let inJob = ["ORBE_JOB_WORKSPACE": control.target.current.id.uuidString]
+    let inJob = ControlProcess.enclosingEnv(jobWorkspace: control.target.current.id.uuidString)
 
     for args in [
       ["tab", "new"], ["agent", "spawn", "codex"],
@@ -33,17 +61,5 @@ extension OrbeCliAgentProcessTests {
       XCTAssertEqual(outcome.status, 0, "\(args): \(outcome.stderr)")
       XCTAssertEqual(jobTabs(control).count, before + 1, "\(args)")
     }
-    let openedByOrb = jobTabs(control)
-    let bridge = try McpSession(env: ControlProcess.childEnv(inJob))
-    addTeardownBlock { bridge.stop() }
-    _ = try bridge.call("spawn").json()
-    let opened = jobTabs(control)
-    XCTAssertEqual(opened.count, openedByOrb.count + 1, "orbe-mcp")
-
-    let count = control.target.workspaces.flatMap(\.tabs).count
-    XCTAssertEqual(control.orb(["tab", "new"]).status, 0)
-    XCTAssertFalse(control.mcpCall("spawn").isError)
-    XCTAssertEqual(control.target.workspaces.flatMap(\.tabs).count, count + 2)
-    XCTAssertEqual(jobTabs(control), opened, "ジョブの外から開いたタブ")
   }
 }
