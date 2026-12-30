@@ -274,6 +274,27 @@ extension HarnessTerminationAndCloseGateTests {
     return session
   }
 
+  func testUndeliveredInputReturnsToTheComposer() throws {
+    let wc = try restoreWorkspaces([
+      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
+    ])
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.session.finalizeHarnessForTermination()
+    }
+    let tab = try openSpoken(in: wc)
+    let body = try XCTUnwrap(tab.harnessBody)
+    guard case .live(let hub) = body.binding else { return XCTFail("前提: 会話は続いている") }
+
+    hub.notify(
+      .recoveredInput([HarnessDelivery(kind: .human, summary: "追加", shown: "追加", text: "追加")]))
+
+    XCTAssertEqual(wc.harnessHost(of: tab)?.streamModel?.composer.draft, "追加")
+    XCTAssertEqual(body.stash.items.map(\.text), [])
+    XCTAssertEqual(
+      try wc.harnessConversationStore.loadComposerDraft(scope: body.storageScope), "追加")
+  }
+
   func testResendingAfterTheWindowIsReleasedClearsOnlyTheUneditedDraft() throws {
     try Support.stageBundledOrbeMcp()
     for edited in [nil, "!say edited"] as [String?] {
