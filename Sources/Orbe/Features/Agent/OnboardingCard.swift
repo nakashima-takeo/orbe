@@ -56,12 +56,6 @@ import SwiftUI
       return status != .waiting && status != .installing
     }.count
   }
-  var hasFailures: Bool {
-    agentCommands.contains { statuses[$0] == .failed }
-  }
-  var hasInstalls: Bool {
-    agentCommands.contains { statuses[$0] == .done }
-  }
 }
 
 struct OnboardingCard: View {

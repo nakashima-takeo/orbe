@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import OrbeTestSupport
 import XCTest
 
@@ -32,6 +32,15 @@ extension AgentLauncherTests {
     return launcher
   }
 
+  private func makeSyncingController(
+    _ state: AppStateFile = AppStateFile(preferredLanguage: "ja")
+  ) throws -> WindowController {
+    let wc = try makeController(state)
+    wc.agentLauncher.registersPlugin = true
+    wc.agentLauncher.syncAgentPluginOnLaunch()
+    return wc
+  }
+
   private func installGatedStubScript(for gatedCLI: String, started: URL, gate: URL) throws {
     try installStubScript(
       """
@@ -59,14 +68,11 @@ extension AgentLauncherTests {
     AppStatePersistence.save(
       AppStateFile(agentPluginsInstalled: true, registeredAgentPluginDigests: ["claude": digest]))
 
-    var settings = SettingsLayer()
-    settings[SettingKeys.agentCommandAgy] = "custom-agy"
     let launcher = makeSyncingLauncher()
-    launcher.effectiveSettings = { EffectiveSettings(settings) }
     launcher.syncAgentPluginOnLaunch()
 
     pumpMain(until: { self.registeredDigests?["codex"] == digest }, "未登録の codex だけ登録")
-    XCTAssertEqual(invocations, [["codex"]], "既登録の claude とカスタムのみの agy は対象外")
+    XCTAssertEqual(invocations, [["codex"]], "既登録の claude と未検出の agy は対象外")
     XCTAssertEqual(registeredDigests, ["claude": digest, "codex": digest])
 
     let relaunched = makeSyncingLauncher()
@@ -86,17 +92,15 @@ extension AgentLauncherTests {
     try addFakeCLI("claude")
     configureFakeBinPATH()
     let digest = try currentPackageDigest()
-    AppStatePersistence.save(
-      AppStateFile(agentPluginsInstalled: true, registeredAgentPluginDigests: ["claude": digest]))
 
-    let launcher = makeSyncingLauncher()
-    let appModel = AppShellModel(statusModel: StatusRowModel(), content: NSView())
-    launcher.appModel = appModel
-    launcher.syncAgentPluginOnLaunch()
-    pumpMain(until: { launcher.hasResolvedCatalog }, "初回検出完了")
+    let wc = try makeSyncingController(
+      AppStateFile(
+        agentPluginsInstalled: true, registeredAgentPluginDigests: ["claude": digest],
+        preferredLanguage: "ja"))
+    pumpMain(until: { wc.agentLauncher.hasResolvedCatalog }, "初回検出完了")
 
     try addFakeCLI("agy")
-    launcher.showPalette()
+    wc.showAgentPalette()
 
     pumpMain(until: { self.registeredDigests?["agy"] == digest }, "パレット再検出で agy 登録")
     XCTAssertEqual(invocations, [["agy"]], "既登録の claude は再実行しない")
@@ -127,8 +131,6 @@ extension AgentLauncherTests {
     let digest = try currentPackageDigest()
 
     let first = makeSyncingLauncher()
-    let appModel = AppShellModel(statusModel: StatusRowModel(), content: NSView())
-    first.appModel = appModel
     first.syncAgentPluginOnLaunch()
     pumpMain(until: { self.registeredDigests?["claude"] == digest }, "成功した claude だけ記録")
     XCTAssertEqual(invocations, [["claude", "codex"]])
@@ -136,7 +138,7 @@ extension AgentLauncherTests {
 
     try FileManager.default.removeItem(at: failCodex)
     try addFakeCLI("agy")
-    first.showPalette()
+    first.refreshDetection()
     pumpMain(until: { self.registeredDigests?["agy"] == digest }, "同一起動中に追加した agy を登録")
     XCTAssertEqual(
       invocations, [["claude", "codex"], ["agy"]], "同一起動中の再検出では失敗済み codex を繰り返さない")
@@ -159,13 +161,11 @@ extension AgentLauncherTests {
     let digest = try currentPackageDigest()
 
     let launcher = makeSyncingLauncher()
-    let appModel = AppShellModel(statusModel: StatusRowModel(), content: NSView())
-    launcher.appModel = appModel
     launcher.syncAgentPluginOnLaunch()
     pumpMain(until: { FileManager.default.fileExists(atPath: started.path) }, "先行同期の開始")
 
     try addFakeCLI("codex")
-    launcher.showPalette()
+    launcher.refreshDetection()
     pumpMain(until: { launcher.detectedCommands == ["claude", "codex"] }, "実行中の再検出完了")
     XCTAssertEqual(invocations, [["claude"]], "先行同期の完了前に並行起動しない")
 
@@ -175,7 +175,7 @@ extension AgentLauncherTests {
     XCTAssertEqual(registeredDigests, ["claude": digest, "codex": digest])
   }
 
-  func testOnboardingSavesPerCLIDigestsAndSyncsCLIDetectedDuringInstallAfterDismiss() throws {
+  func testOnboardingSavesPerCLIDigestsAndSyncsCLIDetectedDuringInstallAfterRecording() throws {
     let started = TestScratch.caseDir.appendingPathComponent("onboarding-started")
     let gate = TestScratch.caseDir.appendingPathComponent("onboarding-gate")
     defer { FileManager.default.createFile(atPath: gate.path, contents: nil) }
@@ -183,14 +183,12 @@ extension AgentLauncherTests {
     try addFakeCLI("claude")
     configureFakeBinPATH()
     let digest = try currentPackageDigest()
-    AppStatePersistence.save(AppStateFile())
 
-    let launcher = makeSyncingLauncher()
-    let appModel = AppShellModel(statusModel: StatusRowModel(), content: NSView())
-    launcher.appModel = appModel
-    launcher.syncAgentPluginOnLaunch()
+    let wc = try makeSyncingController()
     pumpMain(
-      until: { launcher.hasResolvedCatalog && AppStatePersistence.load()?.cachedShellPath != nil },
+      until: {
+        wc.agentLauncher.hasResolvedCatalog && AppStatePersistence.load()?.cachedShellPath != nil
+      },
       "初回検出完了")
     AppStatePersistence.save(AppStateFile())
 
@@ -209,39 +207,41 @@ extension AgentLauncherTests {
     }
 
     try addFakeCLI("codex")
-    var selectedDefault: String?
-    launcher.onSetGlobalDefault = { selectedDefault = $0 }
-    launcher.showOnboardingIfNeeded()
-    let onboarding = try XCTUnwrap(appModel.onboarding)
+    wc.showOnboardingIfNeeded()
+    let onboarding = try XCTUnwrap(wc.model.onboarding)
     XCTAssertEqual(onboarding.agentCommands, ["claude"])
     XCTAssertEqual(entered.wait(timeout: .now() + 5), .success, "前提: オンボーディング中の再走査開始")
 
     onboarding.activate()
-    XCTAssertEqual(selectedDefault, "claude")
+    XCTAssertEqual(wc.settingsStore.global[SettingKeys.defaultAgent], "claude")
     pumpMain(until: { FileManager.default.fileExists(atPath: started.path) }, "オンボーディング導入開始")
 
     release.signal()
-    pumpMain(until: { launcher.detectedCommands == ["claude", "codex"] }, "導入中の再検出着地")
+    pumpMain(until: { wc.agentLauncher.detectedCommands == ["claude", "codex"] }, "導入中の再検出着地")
     XCTAssertEqual(onboarding.agentCommands, ["claude"], "導入開始後は対象一覧を書き換えない")
-    XCTAssertEqual(invocations, [["claude"]], "オンボーディング表示中は無音同期を走らせない")
+    XCTAssertEqual(invocations, [["claude"]], "オンボーディングの導入を記録するまで無音同期を走らせない")
 
     FileManager.default.createFile(atPath: gate.path, contents: nil)
     pumpMain(
-      until: { AppStatePersistence.load()?.agentPluginsInstalled == true },
-      "オンボーディング完了記録")
-    XCTAssertEqual(registeredDigests, ["claude": digest], "オンボーディング時は導入済み CLI のみ記録")
-
-    pumpMain(
-      until: { appModel.onboarding == nil && self.registeredDigests?["codex"] == digest },
-      "閉鎖後に導入中検出の codex を無音同期")
-    XCTAssertEqual(invocations, [["claude"], ["codex"]])
+      until: { self.registeredDigests?["codex"] == digest }, "導入の記録後に導入中検出の codex を無音同期")
+    XCTAssertEqual(AppStatePersistence.load()?.agentPluginsInstalled, true)
+    XCTAssertEqual(
+      invocations, [["claude"], ["codex"]], "オンボーディングは導入した CLI だけを記録し、残りを無音同期へ渡す")
     XCTAssertEqual(registeredDigests, ["claude": digest, "codex": digest])
+    XCTAssertEqual(onboarding.statuses, ["claude": .done], "無音同期は進み具合の表示を変えない")
+
+    pumpMain(until: { wc.model.onboarding == nil }, "オンボーディング終了")
+    XCTAssertEqual(wc.presentedOverlay, .none)
   }
 
-  func testOnboardingDoesNotPersistStateOnPartialFailureOrAllSkipped() throws {
+  func testFirstLaunchOnboardingClosesWithoutRecordOnNoCLIPartialFailureOrAllSkipped() throws {
+    configureFakeBinPATH()
+    _ = try runFirstLaunchUntilOnboardingCloses(detecting: [])
+    XCTAssertEqual(invocations, [], "CLI が無ければ導入を走らせずに閉じる")
+    XCTAssertNil(AppStatePersistence.load()?.agentPluginsInstalled, "CLI が無ければ完了印を残さない")
+
     try addFakeCLI("claude")
     try addFakeCLI("codex")
-    configureFakeBinPATH()
     try installStubScript(
       """
       for cli in "$@"; do
@@ -253,7 +253,7 @@ extension AgentLauncherTests {
         fi
       done
       """)
-    let partialModel = try runOnboardingUntilDismissed()
+    let partialModel = try runFirstLaunchUntilOnboardingCloses(detecting: ["claude", "codex"])
     XCTAssertEqual(invocations, [["claude", "codex"]], "前提: 一部失敗ケースの install.sh 実行")
     XCTAssertEqual(
       partialModel.statuses, ["claude": .done, "codex": .failed], "前提: claude 完了・codex 失敗")
@@ -267,7 +267,7 @@ extension AgentLauncherTests {
         echo "skip-no-cli $cli"
       done
       """)
-    let skippedModel = try runOnboardingUntilDismissed()
+    let skippedModel = try runFirstLaunchUntilOnboardingCloses(detecting: ["claude", "codex"])
     XCTAssertEqual(
       invocations, [["claude", "codex"], ["claude", "codex"]],
       "前提: 全スキップケースの install.sh 実行")
@@ -277,17 +277,17 @@ extension AgentLauncherTests {
     XCTAssertNil(registeredDigests, "全スキップでは指紋を残さない")
   }
 
-  private func runOnboardingUntilDismissed() throws -> OnboardingModel {
-    AppStatePersistence.save(AppStateFile())
-    let launcher = makeSyncingLauncher()
-    let appModel = AppShellModel(statusModel: StatusRowModel(), content: NSView())
-    launcher.appModel = appModel
-    launcher.syncAgentPluginOnLaunch()
-    pumpMain(until: { launcher.hasResolvedCatalog }, "オンボーディング前の検出完了")
-    launcher.showOnboardingIfNeeded()
-    let onboarding = try XCTUnwrap(appModel.onboarding)
+  private func runFirstLaunchUntilOnboardingCloses(detecting commands: [String]) throws
+    -> OnboardingModel
+  {
+    let wc = try makeSyncingController(AppStateFile())
+    try XCTUnwrap(wc.model.languageSelect, "前提: 初回起動は言語の選択から始まる").activate()
+    let onboarding = try XCTUnwrap(wc.model.onboarding, "言語を選ぶとオンボーディングへ進む")
+    XCTAssertTrue(onboarding.detecting, "前提: 検出が終わる前にオンボーディングが出る")
+    pumpMain(until: { !onboarding.detecting }, "検出が終わると確定できる")
+    XCTAssertEqual(onboarding.agentCommands, commands, "検出した CLI を一覧に出す")
     onboarding.activate()
-    pumpMain(until: { appModel.onboarding == nil }, "オンボーディング終了")
+    pumpMain(until: { wc.model.onboarding == nil }, "オンボーディング終了")
     return onboarding
   }
 }
