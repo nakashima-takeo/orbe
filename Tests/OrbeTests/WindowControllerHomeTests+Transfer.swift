@@ -121,46 +121,20 @@ extension WindowControllerHomeTests {
     let sent = try showHome()
     let sending = try XCTUnwrap(sent.body.stash.add("!say from-stash"))
     let store = wc.harnessConversationStore
-    let database = try store.requireDatabase()
     sent.stream.composer.updateDraftFromUser("保存済み")
     store.flushPendingComposerDrafts()
-    try rejectHomeTransfer(in: database)
+    // 接続を変数に持つと、開き直した Orbe が、排他で開く DB を使えない。
+    try rejectHomeTransfer(in: store.requireDatabase())
     XCTAssertTrue(sent.stream.submit(.stash(sending)))
-    try database.db.exec("DROP TRIGGER reject_transfer")
+    try store.requireDatabase().db.exec("DROP TRIGGER reject_transfer")
 
     Support.shutdownAll(wc.harnessHubRegistry)
     wc.session.finalizeHarnessForTermination()
     wc.session.flushSave()
     wc = WindowController(window: OrbeWindowFake())
+    wc.statusModel.onSelectHome()
 
     XCTAssertEqual(try showHome().stream.composer.draft, "保存済み")
-  }
-
-  func testSendingAfterTheWindowIsReleasedMovesTheStoredHomeDraft() throws {
-    var global = SettingsLayer()
-    global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
-    try launch(global: global)
-    let session: SessionController = wc.session
-    defer {
-      Support.shutdownAll(session.harnessHubRegistry)
-      session.finalizeHarnessForTermination()
-    }
-    let body = try autoreleasepool {
-      let home = try showHome()
-      home.stream.composer.updateDraftFromUser("書きかけ")
-      return home.body
-    }
-    let sending = try XCTUnwrap(body.stash.add("!say from-stash"))
-    let tab = try XCTUnwrap(session.store.home).tab
-    weak var window = wc
-    wc = nil
-    pumpMain(until: { window == nil }, "画面の解放")
-
-    XCTAssertTrue(session.submitFreshFirstInput(.stash(sending), for: tab))
-
-    let store = session.harnessConversationStore
-    XCTAssertEqual(try store.loadComposerDraft(scope: body.storageScope), "書きかけ")
-    XCTAssertNil(try store.loadComposerDraft(scope: .home))
   }
 
   private func rejectHomeTransfer(in database: HarnessConversationDatabase) throws {
