@@ -28,19 +28,24 @@ final class VisibleTimelineViewTests: OrbeTestCase {
       assertStopped("\(name): 載せた時点で見えていない")
 
       let changes: [(String, (Bool) -> Void)] = [
-        ("ウインドウ", { window.isUnoccluded = $0 }),
+        ("ウィンドウ", { window.isUnoccluded = $0 }),
         ("ビュー", { container.isHidden = !$0 }),
       ]
       for (what, show) in changes {
         window.isUnoccluded = true
+        let running = dates.count
+        pumpMain(until: { dates.count > running + 3 }, "前提: \(name): 見えている間は更新が続く")
         show(false)
         assertStopped("\(name): \(what)が見えない")
         let shownAt = Date()
         show(true)
         let count = dates.count
         pumpMain(
-          until: { dates.count > count + 3 && dates.last! >= shownAt },
-          "\(name): \(what)が見えても、今の時刻から動かない")
+          until: { dates.count > count + 3 }, "\(name): \(what)が見えても、更新が再開しない")
+        // TimelineView は、再開した直後だけ、周期の区切りにそろえた shownAt より前の時刻を渡すことがある。
+        XCTAssertTrue(
+          dates.dropFirst(count + 3).allSatisfy { $0 >= shownAt },
+          "\(name): \(what)が見えた後、止めた時点の続きから動く")
       }
     }
   }

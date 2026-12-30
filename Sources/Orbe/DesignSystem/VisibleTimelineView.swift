@@ -3,7 +3,7 @@ import SwiftUI
 
 struct VisibleTimelineView<Schedule: TimelineSchedule, Content: View>: View {
   let schedule: Schedule
-  @ViewBuilder let content: (Date) -> Content
+  let content: (Date) -> Content
 
   @State private var isVisible = false
 

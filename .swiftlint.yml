@@ -115,7 +115,7 @@ custom_rules:
     name: "TimelineView は VisibleTimelineView 経由"
     included: ".*/Sources/.*\\.swift"
     excluded: ".*/Sources/Orbe/DesignSystem/VisibleTimelineView\\.swift"
-    # TimelineView は、載っているウインドウが見えない間も更新を続け、CPU を使う。
+    # TimelineView は、載っているウィンドウが見えない間も更新を続け、CPU を使う。
     regex: "\\bTimelineView\\b"
     match_kinds: [identifier, typeidentifier]
     message: "時刻に沿って変わる表示には、見えない間は止まる VisibleTimelineView を使用してください"
