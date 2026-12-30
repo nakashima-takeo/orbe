@@ -283,20 +283,28 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     XCTAssertEqual(standalone.diagnostics.first?.section, .mcp)
   }
 
-  func testOversizedServerListIsTruncatedAsIncomplete() throws {
-    let entries = (0...HarnessMCPManifestParser.maxServers).map {
-      "\"s\(String(format: "%04d", $0))\": {\"command\": \"node\"}"
-    }
-    try Fixture.mcp(in: home, "{\"mcpServers\": {\(entries.joined(separator: ","))}}")
+  func testServersBeyondTheTotalLimitAreDroppedButLaterReplacementsStillApply() throws {
+    let kit = home.appendingPathComponent("plugins/kit")
+    let names = (0...HarnessMCPManifestParser.maxServers).map { String(format: "s%04d", $0) }
+    let entries = names.map { "\"\($0)\": {\"command\": \"node\"}" }
+    try Fixture.write(
+      "{\"mcpServers\": {\(entries.joined(separator: ","))}}",
+      to: kit.appendingPathComponent(".mcp.json"))
+    try Fixture.write(
+      #"{"mcpServers": {"s0000": {"command": "node", "disabled": true}, "a": {"command": "node"}}}"#,
+      to: kit.appendingPathComponent(".claude-plugin/plugin.json"))
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
-    XCTAssertEqual(catalog.runtime.mcpServers.count, HarnessMCPManifestParser.maxServers)
-    XCTAssertTrue(catalog.full.userStandalone.mcpIncomplete)
-    XCTAssertTrue(catalog.runtime.userRuntimeIncomplete)
     XCTAssertEqual(
-      catalog.full.userStandalone.diagnostics.map(\.diagnostic.code), [.entryLimitExceeded])
+      catalog.runtime.mcpServers.map(\.name), Array(names.dropFirst().dropLast()),
+      "上限に達した後でも、後の宣言で無効にしたサーバーは起動しない")
+    XCTAssertTrue(catalog.runtime.userRuntimeIncomplete)
+    let package = try XCTUnwrap(catalog.plugin("kit", .user)?.plugin.package)
+    XCTAssertEqual(package.mcpServers.map(\.name), names.dropLast())
+    XCTAssertTrue(package.mcpIncomplete)
+    XCTAssertEqual(package.diagnostics.map(\.diagnostic.code), [.entryLimitExceeded])
   }
 
   private static let dotComponents = 2_000
