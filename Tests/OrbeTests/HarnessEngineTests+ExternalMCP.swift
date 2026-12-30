@@ -6,6 +6,7 @@ import XCTest
 
 extension HarnessEngineTests {
   func testExternalMCPServersJoinEveryConnectionPathAndExclusionsAreLogged() throws {
+    prepareControlSocket()
     typealias Support = HarnessEngineTestSupport
     let provider = StubHarnessContextProvider()
     provider.mcpServers = HarnessResolvedMCPServers(
@@ -70,6 +71,7 @@ extension HarnessEngineTests {
   }
 
   func testLiveCatalogServersFollowPluginDisableAndRevokedTrustOnNextConnection() throws {
+    prepareControlSocket()
     typealias Support = HarnessEngineTestSupport
     let userRoot = TestScratch.caseDir.appendingPathComponent("home", isDirectory: true)
     let repo = TestScratch.caseDir.appendingPathComponent("repo", isDirectory: true)

@@ -28,6 +28,7 @@ extension HarnessEngineTests {
   }
 
   func testEveryConnectionOfAJobIsRecordedAndGivenItsWorkspaceButNotCountedAsATab() throws {
+    prepareControlSocket()
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let registry = HarnessHubRegistry(store: store)

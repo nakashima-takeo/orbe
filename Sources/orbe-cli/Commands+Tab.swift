@@ -29,8 +29,9 @@ let tabUsage = """
   terminal's keybinds: alt+b / alt+f move by word, ctrl+a / ctrl+e move to the
   start / end of the line, ctrl+u deletes the line.
   new opens in the active workspace unless --workspace <id> is given.
-  <tab> defaults to the current tab (ORBE_TAB). Outside a Orbe tab, pass an
-  explicit id (see: orb tab list). focus always requires an explicit <tab>.
+  close, text, send and key default to ORBE_TAB only when ORBE_SOCK points
+  to the target instance. Otherwise pass a tab id from `orb tab list`.
+  focus always requires an explicit <tab>.
   text prints the captured screen verbatim (no trailing newline is added).
   send takes exactly one of --text / --stdin and does not press enter — follow
   it with `orb tab key --key enter` to run what you sent. Pass text that starts

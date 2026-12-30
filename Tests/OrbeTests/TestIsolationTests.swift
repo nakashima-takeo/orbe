@@ -76,6 +76,11 @@ final class TestIsolationTests: OrbeTestCase {
     XCTAssertEqual(TestIsolation.revealedInFinder, [])
   }
 
+  func testVariablesFromTheCallingOrbeAreRemoved() {
+    let environment = ProcessInfo.processInfo.environment
+    XCTAssertEqual(OrbeRuntimeEnv.namesRemovedAtLaunch.filter { environment[$0] != nil }, [])
+  }
+
   func testTextLinksUsePlainTextWhenNoEditorIsConfigured() {
     let environment = ProcessInfo.processInfo.environment
     XCTAssertNil(environment["VISUAL"])
