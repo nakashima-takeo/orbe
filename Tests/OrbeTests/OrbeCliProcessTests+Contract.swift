@@ -1,5 +1,6 @@
 import Foundation
 import OrbePaths
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -222,7 +223,7 @@ extension OrbeCliProcessTests {
     let sent = try XCTUnwrap(
       control.orbJSON(["tab", "send", "\(tab.id)", "--text", "x"])["seq"] as? Int,
       "tab send --json は {ok, seq} をそのまま出す")
-    control.target.controlReportAgent(
+    control.target.deliverReport(
       tab: tab, report: AgentHookReport(agent: "codex", state: "idle"))
 
     let filtered = control.orbJSON(["tab", "list", "--workspace", "\(activeId)"])
@@ -248,11 +249,10 @@ extension OrbeCliProcessTests {
   func testTabSendReadsTheBodyFromStdin() throws {
     let control = try startControlProcess(workspaces: ["main"])
     let tab = try XCTUnwrap(control.target.current.tabs.first, "タブが無い")
-    let surface = tab.surface!
 
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) {
-        !(surface.controlReadText(scrollback: false) ?? "")
+        !tab.screenText(scrollback: false)
           .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       }, "シェルのプロンプトが描かれない（この後の入力は捨てられうる）")
 
@@ -261,7 +261,7 @@ extension OrbeCliProcessTests {
     XCTAssertEqual(sent.status, 0, "--stdin の送信が失敗した: \(sent.stderr)")
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) {
-        (surface.controlReadText(scrollback: true) ?? "").contains(body)
+        tab.screenText(scrollback: true).contains(body)
       }, "--stdin で流した本文がタブに現れない")
   }
 

@@ -92,6 +92,6 @@ updated: 2026-12-29
 
 ## 行の集合と更新
 
-投影する行は **activated（materialize 済み）タブのみ**で、エージェント状態が `waiting` / `done` / `working` のタブを状態変化時刻の降順に並べる。背景workspaceへ明示的に作成されmaterializeされたタブも含み、同じworkspaceに残る未materializeタブは含まない。`idle` と未報告、[ジョブが動かしている会話](../agent/harness.md#ジョブの会話のタブ)のタブは出さない。件数と一覧は `waiting`+`done` のみで、`working` は集約 1 行が受ける。
+投影する行は **activatedタブのみ**（中身が起動済みか、動いている端末につなぎ直したタブ → [workspace](../platform/workspace.md)）で、エージェント状態が `waiting` / `done` / `working` のタブを状態変化時刻の降順に並べる。背景workspaceへ明示的に作成して起動したタブも含み、同じworkspaceに残る休眠タブは含まない。`idle` と未報告、[ジョブが動かしている会話](../agent/harness.md#ジョブの会話のタブ)のタブは出さない。件数と一覧は `waiting`+`done` のみで、`working` は集約 1 行が受ける。
 
 snapshot は chrome と同じ coalesce 契機で更新する（[chrome](chrome.md)）——メニューバー専用の走査タイミングは作らない。ドロップダウンの経過時間だけは表示中に自走する。

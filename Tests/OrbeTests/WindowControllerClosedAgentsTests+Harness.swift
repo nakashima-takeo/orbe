@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import OrbeSessionLog
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 

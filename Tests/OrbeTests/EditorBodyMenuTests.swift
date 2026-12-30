@@ -196,7 +196,7 @@ final class EditorBodyMenuTests: OrbeTestCase {
     let dump = try dump(.paste)
     let tab = dump.tab
     let terminal = try XCTUnwrap(tab.surface)
-    terminal.currentPwd = repo.root + "/docs/spec"
+    tab.report(.pwd(repo.root + "/docs/spec"))
     dump.controller.showInEditor(tab)
     dump.controller.window.contentView?.layoutSubtreeIfNeeded()
     let hosted = try open(repo.url("src/a.txt"), in: tab)
@@ -210,7 +210,7 @@ final class EditorBodyMenuTests: OrbeTestCase {
     let reference = pasted("../../src/a.txt:2-3 ")
     XCTAssertEqual(dump.next(bytes: reference.utf8.count), TtyDumpTab.hex(reference))
 
-    terminal.pasteText("x")
+    tab.terminalBody!.terminal.paste("x")
     let marker = pasted("x")
     XCTAssertEqual(
       dump.next(bytes: marker.utf8.count), TtyDumpTab.hex(marker), "参照と目印の間に ↵ は無い")

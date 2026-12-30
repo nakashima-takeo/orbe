@@ -20,7 +20,7 @@ final class WindowControllerTabGroupTests: OrbeTestCase {
           tabs: cwds.map { TabState(cwd: $0, agent: nil, explicitTitle: nil) })
       ])
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    return WindowController()
+    return WindowController(terminals: TabTerminalsFake())
   }
 
   private func cwds(_ wc: WindowController) -> [String] { wc.current.tabs.map(\.cwd) }
@@ -58,7 +58,7 @@ final class WindowControllerTabGroupTests: OrbeTestCase {
     let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 1)
     let moved = wc.current.tabs[1]
 
-    moved.surface!.currentPwd = "/tmp/g3"
+    moved.report(.pwd("/tmp/g3"))
 
     XCTAssertEqual(cwds(wc), ["/tmp/g1", "/tmp/g1", "/tmp/g3", "/tmp/g2"], "元の連の直右へ")
     XCTAssertTrue(wc.current.selectedTab === moved, "cd したタブを見続ける")

@@ -118,6 +118,8 @@ custom_rules:
       - ".*/Sources/Orbe/Core/ExternalOpener\\.swift"
       - ".*/Sources/Orbe/Core/DefaultBrowser\\.swift"
       - ".*/Sources/Orbe/Core/FinderReveal\\.swift"
+      # 端末ホストを起動する独立した実行ファイル。Orbe の境界型を参照できない。
+      - ".*/Sources/orbe-terminal-host-launcher/main\\.swift"
     regex: |-
       (?x)
       \bNSWorkspace\s*(?:=\s*)?\.\s*(?:
@@ -346,6 +348,7 @@ custom_rules:
       - ".*/Tests/OrbeTests/GearGimmickTests\\.swift$"
       - ".*/Tests/OrbeTests/GroupFacesViewTests\\.swift$"
       - ".*/Tests/OrbeTests/HarnessTurnSpineTests\\+Model\\.swift$"
+      - ".*/Tests/OrbeTests/HostedTerminalTests\\.swift$"
       - ".*/Tests/OrbeTests/OptionHoldMonitorTests\\.swift$"
       - ".*/Tests/OrbeTests/ProjectSearchPaneTests\\.swift$"
       - ".*/Tests/OrbeTests/ProjectSearchTests\\.swift$"
@@ -382,6 +385,7 @@ custom_rules:
       - ".*/Tests/OrbeTests/JobRunnerTests\\+WorktreeOwnership\\.swift$"
       - ".*/Tests/OrbeTests/JobRunnerTests\\+WorktreeUse\\.swift$"
       - ".*/Tests/OrbeTests/JobRunnerTests\\+Worktrees\\.swift$"
+      - ".*/Tests/OrbeTests/LeavingTerminalTests\\.swift$"
       - ".*/Tests/OrbeTests/PullRequestStateTests\\+Reload\\.swift$"
       - ".*/Tests/OrbeTests/PullRequestStateTests\\.swift$"
       - ".*/Tests/OrbeTests/RootFilesWritesTests\\+Partial\\.swift$"

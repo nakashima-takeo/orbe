@@ -44,6 +44,7 @@ extension WindowController {
     }
 
     return resolveAgentLaunch(command: command, workspaceId: workspaceId).flatMap { target in
+      if let refusal = startRefusal { return .failure(refusal) }
       guard
         let opened = openResumedTab(
           session, workspaceIndex: target.workspaceIndex, cwd: cwd, openedByJob: openedByJob)
@@ -93,6 +94,7 @@ extension WindowController {
     _ target: AgentLaunchTarget, command: String, cwd: String?, startedWithInput: Bool,
     openedByJob: Bool
   ) -> Result<AgentLaunch, ControlError> {
+    if let refusal = startRefusal { return .failure(refusal) }
     guard
       let opened = openTab(
         workspaceIndex: target.workspaceIndex, cwd: cwd, command: command,

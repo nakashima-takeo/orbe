@@ -6,7 +6,7 @@ updated: 2026-12-29
 
 # エージェントプラグイン（配布物）
 
-`app/agent-plugin/` は claude / codex / agy へ届けるプラグインパッケージ。2 つのものを各 CLI へ届ける。1 つは状態追跡の hook で、Orbe の状態報告シムを呼び、[notify](notify.md) の制御ソケット経路に乗せる。もう 1 つは MCP サーバーで、Orbe のタブで起こした agent に Orbe の MCP ツール（[api](../control/api.md) の MCP ブリッジ）を出す。利用者は何も設定しない。ただし codex は、人が codex の画面で hook を一度承認するまで hook を走らせない（→ [codex の hook の承認](#codex-の-hook-の承認)）。プラグインには binary を入れず純テキストのまま保つ（シムが `.app` 同梱の `orbe-report` / `orbe-mcp` を env パスで指す）。パッケージルートには各 CLI の marketplace 定義と、各 CLI へ冪等導入する `install.sh` を置く。
+`app/agent-plugin/` は claude / codex / agy へ届けるプラグインパッケージ。2 つのものを各 CLI へ届ける。1 つは状態追跡の hook で、Orbe の状態報告シムを呼び、[notify](notify.md) の経路で端末ホストへ報告する。もう 1 つは MCP サーバーで、Orbe のタブで起こした agent に Orbe の MCP ツール（[api](../control/api.md) の MCP ブリッジ）を出す。利用者は何も設定しない。ただし codex は、人が codex の画面で hook を一度承認するまで hook を走らせない（→ [codex の hook の承認](#codex-の-hook-の承認)）。プラグインには binary を入れず純テキストのまま保つ（シムが `.app` 同梱の `orbe-report` / `orbe-mcp` を env パスで指す）。パッケージルートには各 CLI の marketplace 定義と、各 CLI へ冪等導入する `install.sh` を置く。
 
 プラグイン本体は 2 つのディレクトリに分かれる。
 
@@ -85,6 +85,16 @@ MCP シムは、`ORBE_MCP_BIN` が実行可能でチャネル判定に通れば�
 - **codex**: UserPromptSubmit→working / PermissionRequest→waiting / Stop→done / Interrupt→idle。turn を中断（Esc）すると Stop は出ず Interrupt だけが出るので、これを受けないと中断後も working が残る。中断は人が目の前で止めた操作で応答を終えたのではないので、done（通知音が鳴る）でなく idle に写す。取れない状態: 起動直後の idle は、codex の SessionStart は、起動時ではなく、最初の入力でターンが始まった時点で呼ばれるので配線しない。API のエラーで終わったターンでは Stop も Interrupt も呼ばれないので、次の入力まで working が残る。承認の時点で呼ばれる hook は無いので、承認したツールが終わるまで waiting が残る。ツールが終わった後は、次のモデルへの要求の前に呼ばれる hook（PreModelRequest）があるが配線していないので、次の報告（ターンの終わりなど）まで waiting が残る。
 - **agy**: PreInvocation→working / PreToolUse(ask_question)→waiting / PostToolUse(ask_question)→working / Stop→done。質問の待ちは claude の AskUserQuestion と同じく待つツールが事前に確定する待ちで、同じ matcher の PreToolUse が立て、PostToolUse が解く。matcher を絞るのも claude と同じ理由で、並列に走る無関係なツールの完了で waiting が潰れないため。人を待つツールとして観測できたのは `ask_question` だけ。質問をスキップ（Esc）しても PostToolUse が出るので、答えたときと同じ経路で解ける。Stop は、バックグラウンドの作業が残っていれば working に読み替える（[notify](notify.md)）。計画モードの計画の承認は、計画を書き出したターンの終わり（Stop）の後に待つので done として見える。取れない状態と理由: 起動直後の idle は、agy の SessionStart が新しい会話の最初の入力の後に呼ばれ、起動時・再開時には呼ばれないので配線しない。コマンド実行などの確認の待ちは、PreToolUse が確認の前に呼ばれ、確認の有無で変わらないので取れない（Orbe は確認を出させない引数で agy を起動する → [launch](launch.md#起動形態)）。Esc での中断は hook が何も出ず、working が残る。終了時の hook は無いので clear は報告されない。最初の入力を添えない起動では、[フォルダの信頼](launch.md#agy-のフォルダの信頼)の確認の画面の間も hook は出ない。
 
+### hook の打ち切り
+
+CLI は、hook が終わるまで会話の処理を止めて待ち、時間を過ぎると打ち切る。短いのは次の 3 つ。`orbe-report` が待つ時間の上限（[notify](notify.md#orbe-report-agent-state-の契約)）は、最も短い codex の中断に合わせて決める。
+
+| CLI | 打ち切るまで |
+|---|---|
+| claude | 会話の終わり（`SessionEnd`）は 1.5 秒で、プラグインの hook 定義では延ばせない（[資料](https://code.claude.com/docs/en/hooks)） |
+| codex | 中断（`Interrupt`）は 1 秒（[資料](https://learn.chatgpt.com/docs/hooks.md)） |
+| agy | すべての hook に、hook 定義で 5 秒を指定している |
+
 ## `.app` 同梱と実体化
 
 `build-app.sh` が `app/agent-plugin/` と、状態報告 CLI `orbe-report`・MCP ブリッジ `orbe-mcp` をバンドルへ同梱する（実行ビット保持・binary は app 署名対象）。シムはこれらの binary を env 越しに `exec` する。同梱するとき、`plugins/<プラグイン名>/` の 2 つのシムと空サーバーを `codex/<プラグイン名>/` へコピーし、プラグイン名を dev チャネルの名前へ置き換える処理を両方のディレクトリに掛ける。同梱物は完成した配布物で、実体化はそれを安定パスへコピーして刻印を足すだけ。
@@ -101,4 +111,4 @@ Orbe は**起動ごとに**同梱パッケージを **state フォルダの下�
 
 Orbe は初回起動時にオンボーディング overlay を出す（scrim クリックでは閉じない）。検出未完了の間はスピナーを見せて確定を止め、完了で検出 CLI を見せてデフォルトエージェントを選ばせ（↑↓選択・⌘↑↓ で先頭/末尾へジャンプ・行はホバーで選択が追従し、行タップは「始める」と同じ確定〔検出中は不発〕）、「始める」で**起動時に実体化済みの安定パス**と表示中の検出 CLI を引数に `install.sh` を子プロセス PATH（[shell-path](../platform/shell-path.md)）付きでバックグラウンド実行する。per-CLI のライブ進捗（待機/導入中/完了/失敗/スキップ〔未検出 CLI〕）を表示する。
 
-**1 つ以上導入できて 1 つも失敗しなければ**導入済みの記録（[persistence](../platform/persistence.md)）と導入できた CLI ごとの指紋を残して閉じ、そうでなければ何も残さず閉じて次回起動で再表示する——検出 CLI が全てスキップに落ちた完了も「導入できていない」側に置く（導入済みの印を残すと初回画面が二度と出ず、状態追跡が無音のまま止まる）。検出ゼロでの「始める」は導入を走らせず、何も記録せずに閉じる。`install.sh` は指定された各 CLI を検出し開始時・完了時に 1 行ずつ状態を出力（Orbe が行ストリームで読む・出力は全行が届いてから完了を報せる）。各 CLI のコマンドには時限があり、過ぎたら終了を要求（SIGTERM）し、猶予の後も残っていれば強制終了（SIGKILL）する——agy は SIGALRM では終わらないので、時限を SIGALRM で CLI へ直に知らせる形では打ち切れない。打ち切った CLI が終了コード 0 で終わっても失敗とする（agy は SIGTERM を受けて 0 で終わることがある）。打ち切りが届くのは起こした CLI のプロセスだけで、その CLI が起こした子プロセスは残りうる。隔離インスタンス・`.app` 同梱が無い（`swift run`）・既に導入できている、のどれかならオンボーディングは出ない。
+**1 つ以上導入できて 1 つも失敗しなければ**導入済みの記録（[persistence](../platform/persistence.md)）と導入できた CLI ごとの指紋を残して閉じ、そうでなければ何も残さず閉じて次回起動で再表示する——検出 CLI が全てスキップに落ちた完了も「導入できていない」側に置く（導入済みの印を残すと初回画面が二度と出ず、状態追跡が無音のまま止まる）。検出ゼロでの「始める」は導入を走らせず、何も記録せずに閉じる。`install.sh` は指定された各 CLI を検出し開始時・完了時に 1 行ずつ状態を出力（Orbe が行ストリームで読む・出力は全行が届いてから完了を報せる）。各 CLI のコマンドには時限があり、過ぎたら終了を要求（SIGTERM）し、猶予の後も残っていれば強制終了（SIGKILL）する——agy は SIGALRM では終わらないので、時限を SIGALRM で CLI へ直に知らせる形では打ち切れない。打ち切った CLI が終了コード 0 で終わっても失敗とする（agy は SIGTERM を受けて 0 で終わることがある）。打ち切りが届くのは起こした CLI のプロセスだけで、その CLI が起こした子プロセスは残りうる。隔離インスタンス・同梱物が無い（`.app` の外で動くテスト）・既に導入できている、のどれかならオンボーディングは出ない。

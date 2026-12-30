@@ -25,7 +25,7 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: active, workspaces: workspaces)
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    return WindowController(window: OrbeWindowFake())
+    return WindowController(window: OrbeWindowFake(), terminals: TabTerminalsFake())
   }
 
   func testLaunchPruneRunsOnceWithoutNetworkAndWeakRegistryFailsClosed() throws {
@@ -118,11 +118,9 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     XCTAssertFalse(wc.hasAnyLiveHarnessEntries, "前提: 生存ハブは 0 件")
     XCTAssertTrue(wc.needsDeferredHarnessShutdown, "hasActiveTasks により遅延終了対象になる")
 
-    let delegate = AppDelegate()
+    let delegate = AppDelegate.failingOnConfirmation()
     var busyPrompts = 0
     var replies: [Bool] = []
-    delegate.confirmUnsaved = { _, _ in true }
-    delegate.hasTerminalProcessForQuit = { false }
     delegate.confirmBusy = { _, _ in
       busyPrompts += 1
       return true

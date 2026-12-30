@@ -8,6 +8,7 @@ enum CleanProbeScope {
 extension WorktreePaletteDataProvider {
 
   func startCleanProbe(_ repo: GitRepo, _ scope: CleanProbeScope) {
+    guard !awaitsTabs else { return }
     let extra = WorktreeCleanClassifier.extraContainmentTargets(
       worktrees: facts.worktrees, branchPullRequests: landedBranchPRs,
       remoteBranchNames: Set(facts.remoteBranches.map(\.name)),

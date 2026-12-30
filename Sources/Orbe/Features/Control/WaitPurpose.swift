@@ -35,7 +35,9 @@ enum WaitPurpose {
     case .agentReady(let tabId, _):
       if tabId != event.tabId { return false }
       switch event {
-      case .agentState(_, "idle"?, _, _), .tabClosed:
+      case .agentState(_, let state, _, _):
+        return state == nil || state == "idle"
+      case .tabClosed:
         return true
       default:
         return false
@@ -54,7 +56,7 @@ enum WaitPurpose {
       return .success(d)
     case (.promptOutcome, _):
       return .failure(ControlError(code: -32004, message: "tab closed"))
-    case (.agentReady(_, let launch), .agentState(_, _, _, let sessionId)):
+    case (.agentReady(_, let launch), .agentState(_, _?, _, let sessionId)):
       var d = launch.toDict(ready: true)
       if let sessionId { d["agentSessionId"] = sessionId }
       return .success(d)

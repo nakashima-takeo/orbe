@@ -11,7 +11,7 @@ final class WindowControllerWorktreePaletteBaseTests: OrbeTestCase {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0, workspaces: [workspace])
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    return WindowController()
+    return WindowController(terminals: TabTerminalsFake())
   }
 
   func testWorkspaceWithTabsSearchesRepositoryFromActiveTabCwd() throws {
@@ -19,7 +19,7 @@ final class WindowControllerWorktreePaletteBaseTests: OrbeTestCase {
       WorkspaceState(
         name: "main", rootPath: "/tmp/ws-root", activeTab: 0,
         tabs: [TabState(cwd: "/tmp/tab", agent: nil, explicitTitle: nil)]))
-    try XCTUnwrap(wc.current.tabs.first).surface!.currentPwd = "/tmp/tab/elsewhere"
+    try XCTUnwrap(wc.current.tabs.first).report(.pwd("/tmp/tab/elsewhere"))
 
     wc.showWorktreePalette()
     defer { wc.dismissPalette() }
@@ -64,7 +64,7 @@ final class WindowControllerWorktreePaletteBaseTests: OrbeTestCase {
         WorkspaceState(name: "other", rootPath: "/tmp", activeTab: 0, tabs: []),
       ])
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    let wc = WindowController()
+    let wc = WindowController(terminals: TabTerminalsFake())
     let toplevel = GitRunner.shared.runSync(["rev-parse", "--show-toplevel"], cwd: repo)
       .stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -92,7 +92,7 @@ final class WorktreePaletteWorkspaceBindingTests: OrbeTestCase {
     let file = WorkspacesFile(
       version: WorkspacePersistence.version, activeWorkspace: 0, workspaces: workspaces)
     try JSONEncoder().encode(file).write(to: workspacesFile())
-    return WindowController()
+    return WindowController(terminals: TabTerminalsFake())
   }
 
   func testPreviousBaseIsReadFromTheOpeningWorkspace() throws {

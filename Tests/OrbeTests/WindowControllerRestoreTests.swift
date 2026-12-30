@@ -33,7 +33,7 @@ final class WindowControllerRestoreTests: OrbeTestCase {
   private func homeWorkspace() -> WorkspaceState {
     WorkspaceState(
       name: "Home", rootPath: HomeFolder.url.path, activeTab: 0,
-      tabs: [TabState(cwd: "/work/home", agent: nil, explicitTitle: "home")],
+      tabs: [.terminal(cwd: "/work/home", explicitTitle: "home", id: TestTabIds.next())],
       groups: [
         GroupState(
           root: GitWorktreeRoot.root(of: HomeFolder.url.path),
@@ -42,13 +42,14 @@ final class WindowControllerRestoreTests: OrbeTestCase {
   }
 
   private func launch(
-    activeWorkspace: Int, _ workspaces: [WorkspaceState], windowSize: WindowSize? = nil
+    activeWorkspace: Int, _ workspaces: [WorkspaceState], windowSize: WindowSize? = nil,
+    terminals: any TabTerminals = TabTerminalsFactory.make()
   ) -> WindowController {
     WorkspacePersistence.save(
       WorkspacesFile(
         version: WorkspacePersistence.version, activeWorkspace: activeWorkspace,
         workspaces: workspaces, windowSize: windowSize))
-    return WindowController()
+    return WindowController(terminals: terminals)
   }
 
   func testRoundTripForEmptyActiveWorkspaceAdvancesOnlyLastUsedAt() throws {
@@ -62,11 +63,11 @@ final class WindowControllerRestoreTests: OrbeTestCase {
         WorkspaceState(
           name: "loaded", rootPath: "/tmp/loaded", activeTab: 1,
           tabs: [
-            TabState(cwd: "/work/api", agent: nil, explicitTitle: "api"),
-            TabState(
+            .terminal(cwd: "/work/api", explicitTitle: "api", id: TestTabIds.next()),
+            .terminal(
               cwd: "/work/web",
-              agent: AgentSession(command: "claude", sessionId: "web-1"), explicitTitle: nil),
-            TabState(cwd: "/work/docs", agent: nil, explicitTitle: nil),
+              agent: AgentSession(command: "claude", sessionId: "web-1"), id: TestTabIds.next()),
+            .terminal(cwd: "/work/docs", id: TestTabIds.next()),
           ],
           lastUsedAt: stampFront, settingsOverride: overrideLayer(),
           lastWorktreeBase: "origin/release/0.8"),
@@ -98,12 +99,12 @@ final class WindowControllerRestoreTests: OrbeTestCase {
       workspaces: [
         WorkspaceState(
           name: "background", rootPath: "/tmp/bg", activeTab: 0,
-          tabs: [TabState(cwd: "/work/bg", agent: nil, explicitTitle: "bg")],
+          tabs: [.terminal(cwd: "/work/bg", explicitTitle: "bg", id: TestTabIds.next())],
           lastUsedAt: stampBackground),
         WorkspaceState(
           name: "front", rootPath: userHome, activeTab: 0,
           tabs: [
-            TabState(cwd: userHome, agent: nil, explicitTitle: "front")
+            .terminal(cwd: userHome, explicitTitle: "front", id: TestTabIds.next())
           ],
           lastUsedAt: stampFront, settingsOverride: overrideLayer()),
         home,
@@ -223,6 +224,21 @@ final class WindowControllerRestoreTests: OrbeTestCase {
 
     try XCTUnwrap(deadline, "保存が予約されていない")()
     XCTAssertTrue(FileManager.default.fileExists(atPath: saved.path), "締切を過ぎたら書く")
+  }
+
+  @MainActor func testSelectingAnotherTabInTheSameWorkspaceIsSaved() throws {
+    let wc = launch(
+      activeWorkspace: 0, [state("work", activeTab: 0, tabs: 2)], terminals: TabTerminalsFake())
+    wc.flushSave()
+    var deadline: (@MainActor () -> Void)?
+    wc.saveDelay.schedule = { _, fire in deadline = fire }
+
+    wc.select(0)
+    XCTAssertNil(deadline, "選択が変わらないのに保存を予約している")
+
+    wc.select(1)
+    try XCTUnwrap(deadline, "選択が変わったのに保存が予約されていない")()
+    XCTAssertEqual(try XCTUnwrap(WorkspacePersistence.load()).workspaces[0].activeTab, 1)
   }
 
   @MainActor func testFlushSaveCancelsPendingDebounce() throws {

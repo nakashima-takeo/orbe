@@ -2,13 +2,14 @@ import Foundation
 import XCTest
 
 @discardableResult
-public func waitUntil(_ seconds: TimeInterval = 5, _ condition: () throws -> Bool) rethrows -> Bool
-{
+public func waitUntil(
+  _ seconds: TimeInterval = 5, mode: RunLoop.Mode = .default, _ condition: () throws -> Bool
+) rethrows -> Bool {
   let deadline = Date().addingTimeInterval(seconds)
   while true {
     if try condition() { return true }
     guard Date() < deadline else { return false }
-    RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.005))
+    RunLoop.current.run(mode: mode, before: Date().addingTimeInterval(0.005))
   }
 }
 
@@ -23,12 +24,13 @@ public func sleepUntil(_ seconds: TimeInterval, _ condition: () throws -> Bool) 
 }
 
 public func pumpMain(
-  until condition: () -> Bool, timeout: TimeInterval = 10,
+  until condition: () -> Bool, timeout: TimeInterval = 10, mode: RunLoop.Mode = .default,
   _ message: @autoclosure () -> String = "",
   file: StaticString = #filePath, line: UInt = #line
 ) {
   XCTAssertTrue(
-    waitUntil(timeout, condition), "\(timeout) 秒以内に成立しない: \(message())", file: file, line: line)
+    waitUntil(timeout, mode: mode, condition), "\(timeout) 秒以内に成立しない: \(message())",
+    file: file, line: line)
 }
 
 public func pumpMainOnce() {

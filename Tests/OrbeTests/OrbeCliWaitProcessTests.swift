@@ -1,4 +1,5 @@
 import Foundation
+import OrbeTerminalWire
 import XCTest
 
 @testable import Orbe
@@ -25,9 +26,9 @@ final class OrbeCliWaitProcessTests: OrbeTestCase {
     let ticker = DispatchSource.makeTimerSource(queue: .main)
     ticker.schedule(deadline: .now(), repeating: .milliseconds(100))
     ticker.setEventHandler {
-      control.target.controlReportAgent(
+      control.target.deliverReport(
         tab: tab, report: AgentHookReport(agent: "codex", state: "idle"))
-      control.target.controlReportAgent(
+      control.target.deliverReport(
         tab: tab, report: AgentHookReport(agent: "codex", state: "working"))
     }
     ticker.resume()
@@ -85,9 +86,9 @@ final class OrbeCliWaitProcessTests: OrbeTestCase {
       control.target.current.tabs.first, "タブが無い")
     let before = try XCTUnwrap(control.orbJSON(["tab", "list"])["seq"] as? Int, "seq の出所")
 
-    control.target.controlReportAgent(
+    control.target.deliverReport(
       tab: tab, report: AgentHookReport(agent: "codex", state: "idle"))
-    control.target.controlReportAgent(
+    control.target.deliverReport(
       tab: tab, report: AgentHookReport(agent: "codex", state: "working"))
 
     let outcome = control.orb(

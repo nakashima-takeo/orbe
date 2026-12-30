@@ -1,7 +1,9 @@
 import Darwin
 import Foundation
-import OrbeControlClient
+import OrbePaths
 import OrbeProcess
+import OrbeTerminalCore
+import OrbeTerminalWire
 
 let env = ProcessInfo.processInfo.environment
 
@@ -20,30 +22,20 @@ let hookObj = parseHookJSON(FileHandle.standardInput.readDataToEndOfFile())
 
 if isSubagentReport(hookObj) { exit(0) }
 
-func limitWaits(of descriptor: Int32, seconds: Int) {
-  var limit = timeval(tv_sec: seconds, tv_usec: 0)
-  for option in [SO_SNDTIMEO, SO_RCVTIMEO] {
-    _ = setsockopt(
-      descriptor, SOL_SOCKET, option, &limit, socklen_t(MemoryLayout<timeval>.size))
-  }
-}
-
-let resumeId = sessionId(from: hookObj, env: env)
 let reportedState = effectiveState(state, stdin: hookObj)
-var params: [String: Any] = [
-  "tabId": tabId, "agent": agent, "state": reportedState,
-]
-if let resumeId { params["sessionId"] = resumeId }
-if let message = agentMessage(state: reportedState, stdin: hookObj) {
-  params["message"] = message.text
-  params["messageSource"] = message.source
-}
-if let reason = endReason(from: hookObj) { params["reason"] = reason }
+let message = agentMessage(state: reportedState, stdin: hookObj)
+let report = AgentHookReport(
+  terminal: TerminalID(tabId), shellId: env[AgentHookReport.shellIdVariable], agent: agent,
+  state: reportedState, sessionId: sessionId(from: hookObj, env: env), message: message?.text,
+  messageSource: message?.source, reason: endReason(from: hookObj), reportedAt: Date())
 
-guard let connection = ControlClient.connect(to: socketPath) else { exit(0) }
-defer { close(connection) }
-limitWaits(of: connection, seconds: 2)
+// 送り終えた報告は、このプロセスが先に終わっても、端末ホストに届く。
+// メインスレッドが動いている間に exit を呼ぶと、終了処理と競合して異常終了することがある。
+DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.5) { _exit(0) }
 
-let req: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": "report_agent", "params": params]
-guard let data = try? JSONSerialization.data(withJSONObject: req) else { exit(0) }
-_ = try? ControlClient.exchange(data, over: connection)
+let reportSocket = TerminalHostPaths(controlSocket: socketPath).reportSocket
+guard let descriptor = try? UnixSocket.connect(to: reportSocket) else { exit(0) }
+let connection = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+guard (try? connection.write(contentsOf: report.bytes)) != nil, shutdown(descriptor, SHUT_WR) == 0
+else { exit(0) }
+_ = try? connection.read(upToCount: 1)

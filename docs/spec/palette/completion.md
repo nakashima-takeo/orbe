@@ -1,7 +1,7 @@
 ---
 title: コマンド補完
 description: zsh の zle フックが control.sock 経由で編集バッファを送り、JavaScriptCore 埋め込みの spec エンジンが候補を算出、カーソル位置のドロップダウンから $BUFFER を直接書き換える
-updated: 2026-12-26
+updated: 2026-12-29
 ---
 
 # コマンド補完
@@ -24,7 +24,7 @@ updated: 2026-12-26
 
 ## zsh 側（`orbe-completion.zsh`）
 
-`ORBE_SOCK`/`ORBE_TAB` 未設定なら widget を一切定義せず no-op。設定時は `zsocket` で `control.sock` へ接続を 1 本張り、タブ寿命中保持する（失敗は静かに無効化・次の行頭で再接続）。
+`ORBE_SOCK`/`ORBE_TAB` 未設定なら widget を一切定義せず no-op。設定時は `zsocket` で `control.sock` へ接続を 1 本張り、保持する。切れた接続に書いたときは、その場で再接続して送り直す——Orbe が入れ替わると接続は切れるが、その後の最初の打鍵から候補を出すため。接続できなければ何も表示せず、次に送るときに再び接続する。
 
 - 再描画フック: `$BUFFER`/`$CURSOR` が前回送信値から変化したときだけ `completion_update` を fire-and-forget で送る。
 - 確定（Tab / Enter）: `completion_accept` を送り 1 行応答を読む。`result.buffer` が非 null なら `$BUFFER`/`$CURSOR` を直書換する（改行は送らない）——Tab は末尾空白を補い次トークンへ進み、Enter は空白なしで確定して popup を閉じる（host が再表示を抑えるので次の Enter は accept 不可となりコマンド実行へ回る）。null/失敗時のフォールバックはキーごとに分かれ、Tab は退避した従来 Tab、Enter は `accept-line`（＝コマンド実行）へ。いずれもキー bind で自前 widget を挟む方式で、`accept-line` widget 自体は差し替えない。
@@ -62,7 +62,7 @@ engine(JS) は純関数のまま、host が種別グループ化の直前に**�
 
 候補ソースは **JavaScriptCore 埋め込みの spec エンジン**。fig の補完 spec エコシステム（withfig/autocomplete）の宣言的 spec を、inshellisense 由来の parser/suggestion ロジックで解釈する。エンジンは prebuilt の単一 JS バンドルを `JSContext` に load して駆動する（spec の `postProcess` 等が JS 関数のため JS ランタイムが要る）。同梱 spec は主要コマンドの curated subset（一覧は `vendor/completion-engine/README.md`）。うち `claude`・`codex`・`agy` は上流に無い**自家 spec**（実 CLI の `--help` 実測由来・純静的）。
 
-- **責務分界**: JS は parse・spec 走査・postProcess（純変換）だけを担い、シェルは叩かない。spec の generator（動的候補）が要求するシェル実行は、Swift が `JSContext` へ注入した native 関数経由で `posix_spawn` が行う——当該タブの cwd（OSC 7、未報告時は initialCwd→ホーム）で `zsh -c`・子プロセス PATH（[shell-path](../platform/shell-path.md)）・stdin 無し・stdout のみ・**数秒のハードタイムアウト**・失敗/タイムアウトは空（静的候補は保つ）。子は自分の**プロセスグループのリーダー**として起こし、タイムアウト時はグループごと kill する——孫が pipe を握り続けると書き手が残って EOF が起きず、drain が永久ハングして補完 queue が恒久停止するため。出力は別 queue で drain する。これにより `git checkout <Tab>` が実ブランチ名、`ls <Tab>` がカレント dir の実ファイルを出す。
+- **責務分界**: JS は parse・spec 走査・postProcess（純変換）だけを担い、シェルは叩かない。spec の generator（動的候補）が要求するシェル実行は、Swift が `JSContext` へ注入した native 関数経由で `posix_spawn` が行う——当該タブの cwd（OSC 7、未報告時は起動時の作業フォルダ→ホーム）で `zsh -c`・子プロセス PATH（[shell-path](../platform/shell-path.md)）・stdin 無し・stdout のみ・**数秒のハードタイムアウト**・失敗/タイムアウトは空（静的候補は保つ）。子は自分の**プロセスグループのリーダー**として起こし、タイムアウト時はグループごと kill する——孫が pipe を握り続けると書き手が残って EOF が起きず、drain が永久ハングして補完 queue が恒久停止するため。出力は別 queue で drain する。これにより `git checkout <Tab>` が実ブランチ名、`ls <Tab>` がカレント dir の実ファイルを出す。
 - **スレッド規律**: `JSContext` とシェル実行は専用 serial queue（main 非依存）、popup 表示は main へ hop。候補取得は**非同期**で `completion_update` から駆動し、連続更新は debounce で coalesce、generator 結果は短 TTL キャッシュ。タブごとの単調増加 token で**古い結果を破棄**する（stale ガード）。
 - **字句解析と候補抑止**: カーソル左側のバッファを zsh の字句規則（バックスラッシュエスケープ・単一引用・二重引用・`\` 改行による行継続・クォート外のコマンド区切りとオプション `=` 分割）で解析し、エスケープや引用符を解いた論理文字列で spec 走査とディレクトリ到達確認を行う（先頭 `~` のホーム展開は語頭の非クォート・非エスケープのときだけ行い、オプション `=` 直後は展開しない）。現在トークンが閉じ引用符で終端済みのとき（貼り付けた引用符付きパス等）は利用者による明示的な語の終端とみなして候補を出さず、Enter 1 回での即実行を妨げない。未確定の第 1 トークン（コマンド名位置）にエスケープまたは引用符が含まれるとき（`\ls` 等のエイリアス抑止）も候補を出さず書き換えない（確定済みの第 1 トークンは論理名で通常どおり spec を引く）。
 - **accept**: `completion_accept` はキャッシュした置換範囲＋エンジンが確定させた候補の確定表現と空白付与有無から適用結果を **main・同期**で組む（JS round trip 無し＝zsh 側の短い read タイムアウト内に収める。host はシェル字句やパス区切りの加工を持たない）。候補の確定表現は現在トークンの引用・エスケープ様式（語頭からの単一引用・二重引用・バックスラッシュエスケープ）に合わせてエンジンが整形する——解析と整形は同一の zsh 字句文法の表裏であり、host 側の再解釈による二重実装やエスケープ消失を防ぐため。ただし二重引用符内で `!` を含む候補は zsh の履歴展開を防ぐため単一引用符で出力し、静的 spec の明示挿入値を持つ非パス候補（`--flag=` や複数語展開など）はスニペットとして引用・エスケープを掛けずそのまま挿入する。Tab のとき、素の候補は引用符付きの確定表現であっても挿入直後に空白を 1 つ補い次トークンへ進める（後続が既に空白なら足さない）。静的 spec の明示挿入値を持つ非パス候補やパス候補は空白を足さず、フォルダ候補は末尾 `/` を保ち引用符付きの語では引用符を開いたまま次階層の入力へ続ける。Enter は空白を足さず完結形（フォルダ候補では末尾 `/` を落とし、引用符付きの語では閉じ引用符を補った形）で確定し、以後の再表示を抑える。候補取得が追いつく前の accept は退避し、従来 Tab へフォールバックする。
@@ -70,7 +70,7 @@ engine(JS) は純関数のまま、host が種別グループ化の直前に**�
 
 ## 自動有効化（ZDOTDIR interposition）
 
-ユーザのファイルには書き込まない。`.app` の `Resources/zsh/` に shim `.zshenv` と `orbe-completion.zsh` の 2 ファイルを同梱し、GUI 起動時（Ghostty 初期化前・バンドル有時のみ）にプロセス env へ `ZDOTDIR=<shim dir>` を据える。surface spawn の base env はプロセス env そのものなので全タブへ届く。注入点はプロセス env でなければならない——surface config の env_vars は ghostty の shell integration setup に後勝ちし、ghostty が立てた ZDOTDIR を上書きして integration（OSC 7 の cwd 報告）を壊すため。
+ユーザのファイルには書き込まない。`.app` の `Resources/zsh/` に shim `.zshenv` と `orbe-completion.zsh` の 2 ファイルを同梱し、GUI 起動時（Ghostty 初期化前・バンドル有時のみ）にプロセス env へ `ZDOTDIR=<shim dir>` を据える。シェルの環境変数は、Orbe のプロセス env を土台に組み立てて[端末ホスト](../terminal/host-process.md)へ渡すので、全タブへ届く。注入点はプロセス env でなければならない——起動の内容の env_vars は ghostty の shell integration setup に後勝ちし、ghostty が立てた ZDOTDIR を上書きして integration（OSC 7 の cwd 報告）を壊すため。
 
 **Orbe の shim dir** は `orbe-completion.zsh` を持つ dir で同定する（本番 / Dev / 旧版を区別しない）。GUI と shim が同じ述語を使う。
 
@@ -99,6 +99,6 @@ shim `.zshenv` は全 zsh 起動で読まれ、次の順で働く。
 - precmd 段で bind・keymap 切替をするプラグイン（zsh-vi-mode の既定 lazy init 等）には `^I` / `^M` を奪われる。Orbe のフックはユーザの `.zshrc` が積む precmd より先に走るため（zsh-vi-mode は `ZVM_INIT_MODE=sourcing` で回避できる）。ユーザ設定が `precmd_functions` を代入で丸ごと潰す場合も widget は入らない。
 - 同梱 spec は curated subset のみ（上流 600+ の全網羅・ユーザ提供 spec・上流 spec の自家 fork 運用は無い。`claude`/`codex`/`agy` の自家 spec は上流に無いコマンドの新規 spec であり fork ではない）。自家 spec が載せるのは、元にした版の root の `--help` に載るサブコマンドとオプションの、`--help` の先頭に出る正式な名前（オプションは短い名前も）で、別名は載せない——何も打っていないとき、エンジンは項目の名前のうち一番長いものを出すので、別名を載せると正式でない名前が出る。サブコマンドの中のサブコマンドとオプション・値の候補は持たない——`--help` に載るかどうかで決めるので、版が上がったときの直し方が 1 つに決まる。
 - generator のシェル実行は vendored curated spec のみが起点＝信頼境界内。任意のユーザ spec は受けない。
-- `swift run`（バンドル無し）では ZDOTDIR 未設定＝素の zsh 起動・engine 未ロードで候補非表示（クラッシュしない）。
+- 同梱物が無いとき（`.app` の外で動くテスト）は、シムが無ければ ZDOTDIR を設定せず、エンジンが無ければ候補を出さない。
 
 バンドルの再生成一式は `vendor/completion-engine/`（npm/esbuild・trim/改変した runtime・curated spec・上流 SHA pin）、由来表記はリポジトリ root の `NOTICE`。
