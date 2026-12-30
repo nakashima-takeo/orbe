@@ -94,14 +94,14 @@ struct StatusGlyphView: View {
     let inner = content()
     switch kind {
     case .working where !reduceMotion:
-      TimelineView(.animation) { context in
-        let t = context.date.timeIntervalSinceReferenceDate
+      VisibleTimelineView(.animation) { date in
+        let t = date.timeIntervalSinceReferenceDate
         let angle = t.truncatingRemainder(dividingBy: Theme.Motion.spin) / Theme.Motion.spin * 360
         inner.rotationEffect(.degrees(angle))
       }
     case .waiting where !reduceMotion:
-      TimelineView(.animation) { context in
-        let t = context.date.timeIntervalSinceReferenceDate
+      VisibleTimelineView(.animation) { date in
+        let t = date.timeIntervalSinceReferenceDate
         let cycle = t.truncatingRemainder(dividingBy: Theme.Motion.float) / Theme.Motion.float
         let phase = (1 - cos(cycle * 2 * .pi)) / 2
         inner.offset(y: Theme.Motion.floatOffset * CGFloat(phase))

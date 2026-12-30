@@ -203,7 +203,6 @@ extension JobRunner {
       try record(.init(attempts: [.began(address)])) {
         running.state = .preparing
         launch(address, running)
-        syncActivity()
       }
     } catch {
       guard phase == .ready else { return }

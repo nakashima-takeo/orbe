@@ -51,4 +51,15 @@ class OrbeWindowFake: OrbeWindow {
     guard let index = pendingSheets.firstIndex(where: { $0.sheet === sheetWindow }) else { return }
     pendingSheets.remove(at: index).completion?(returnCode)
   }
+
+  var isUnoccluded: Bool? {
+    didSet {
+      NotificationCenter.default.post(
+        name: NSWindow.didChangeOcclusionStateNotification, object: self)
+    }
+  }
+
+  override var occlusionState: NSWindow.OcclusionState {
+    isUnoccluded.map { $0 ? .visible : [] } ?? super.occlusionState
+  }
 }
