@@ -170,7 +170,11 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
             "⌘⇧A パレット",
             { wc, agent in
               XCTAssertTrue(wc.handleWindowKeyCommand(.showAgentPalette))
-              try XCTUnwrap(try XCTUnwrap(wc.model.agentPalette).onSetDefault)(agent)
+              let palette = try XCTUnwrap(wc.model.agentPalette)
+              try XCTUnwrap(palette.onSetDefault)(agent)
+              XCTAssertEqual(
+                palette.render.rows.map(\.label).filter { $0.hasPrefix("●") }, ["● codex"],
+                "開いているパレットの既定の印が移る")
             }
           ),
         ]
