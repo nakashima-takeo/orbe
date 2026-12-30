@@ -64,8 +64,8 @@ updated: 2026-12-30
 
 ハーネスの拡張カタログと設定 DB を端末から点検・修正する。各サブコマンドは制御 API の `harness_*` 動詞（[api](api.md#ハーネスの拡張と設定の動詞)）へ 1 対 1 で乗る。
 
-- `orb harness status [--workspace <id|current>] [--dir <absPath>] [--json]` … カタログ全体（プラグイン・単発の要素・診断・MCP サーバー名の衝突・リポジトリの信頼・設定 DB の状態）。 エージェントの要素行は `agent 名前 状態 上書きの関係 相対パス 指示の有無 説明` のタブ区切り。診断では名前に相対パスを添える。プラグインの `agents` は異なる名前の数、診断数は全ファイルの合計とする。
-- `orb harness plugin list [--workspace <id|current>] [--dir <absPath>] [--json]` … 1 行 1 プラグイン（`名前 由来 状態 有効・無効 上書きの関係 要素数…` のタブ区切り）。カタログに無いプラグインへの DB の設定も、由来の列に `orphaned` / `unknown` を出して末尾に並べる。`orphaned` はユーザー層と対象ディレクトリ（`--dir`、省略時は workspace の rootPath）のリポジトリ層に見当たらないことを示し、他リポジトリや別 worktree での使用は判定しない。DB の設定は名前で全リポジトリに効くため、それらで使っていないことを確かめたうえで `plugin unset` で消せる。
+- `orb harness status [--workspace <id|current>] [--dir <absPath>] [--json]` … カタログ全体（プラグイン・単発の要素・診断・MCP サーバー名の衝突・リポジトリの信頼・設定 DB の状態）。スキルの要素行は `skill 名前 状態 上書きの関係 相対パス 説明`、エージェントの要素行は `agent 名前 状態 上書きの関係 相対パス 指示の有無 説明` のタブ区切り。状態は `active` / `inactive` / `invalid` と、Orbe が起動しない MCP サーバーの `skipped`。診断は重大度（`error` / `warning` / `note`）から始まり、スキルとエージェントの名前に相対パスを添える。
+- `orb harness plugin list [--workspace <id|current>] [--dir <absPath>] [--json]` … 1 行 1 プラグイン（`名前 由来 状態 有効・無効 上書きの関係 要素数… diag:N notes:N` のタブ区切り）。`skills` と `agents` は異なる名前の数、`diag` は全ファイルのエラーと警告の合計、`notes` は注記の合計とする。カタログに無いプラグインへの DB の設定も、由来の列に `orphaned` / `unknown` を出して末尾に並べる。`orphaned` はユーザー層と対象ディレクトリ（`--dir`、省略時は workspace の rootPath）のリポジトリ層に見当たらないことを示し、他リポジトリや別 worktree での使用は判定しない。DB の設定は名前で全リポジトリに効くため、それらで使っていないことを確かめたうえで `plugin unset` で消せる。
 - `orb harness plugin enable|disable|unset <plugin> [--workspace <id|current>] [--json]` … `--workspace` 無しは global を書く。`unset` は workspace の上書きの解除、global では既定（有効）へ戻す。
 - `orb harness agent list [--workspace <id|current>] [--dir <absPath>] [--json]` … 1 ファイルにつき `名前 由来 状態 上書きの関係 相対パス 説明` の 6 列をタブ区切りで出力する。
 - `orb harness priority list [--json]` … アプリ全体の優先順を、1 行 1 候補の `順位 CLI モデル 用途メモ` のタブ区切りで出す（メモが無ければ `-`）。未設定なら何も出さない。
