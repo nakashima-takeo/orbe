@@ -67,6 +67,7 @@ final class ControlWire {
     }
     ControlServer.shared.target = nil
     ControlServer.shared.jobs = nil
+    ControlServer.shared.onQuitForUpdate = { $0(false) }
     closeJobs()
   }
 

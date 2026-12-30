@@ -21,9 +21,11 @@ extension WindowController {
     let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
     let ws = workspaces[workspaceIndex]
     let group = group(for: initialCwd, in: ws)
+    let id = tabIds.next()
     let tab = wire(
       WorkspaceTab(
-        cwd: initialCwd, group: group, command: command, env: env, openedByJob: openedByJob),
+        id: id, cwd: initialCwd, group: group, terminal: terminals.makeTerminal(for: id),
+        command: command, env: env, openedByJob: openedByJob, resumeSpawn: resumeSpawn(in: ws)),
       in: ws)
     return place(tab, workspaceIndex: workspaceIndex, selection: selection)
   }
@@ -37,7 +39,8 @@ extension WindowController {
       cwd: cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex), agent: session,
       openedByJob: openedByJob, explicitTitle: nil)
     let ws = workspaces[workspaceIndex]
-    let tab = makeTab(from: state, group: group(for: state.cwd, in: ws), in: ws)
+    let tab = makeTab(
+      id: tabIds.next(), from: state, group: group(for: state.cwd, in: ws), in: ws)
     return place(tab, workspaceIndex: workspaceIndex, selection: .tab)
   }
 
@@ -76,7 +79,7 @@ extension WindowController {
   }
 
   private func materializeOffscreen(_ tab: WorkspaceTab, in ws: Workspace) {
-    guard store.recordMaterialization(of: tab, in: ws) else { return }
+    guard wakeTab(tab, in: ws) else { return }
     refreshChrome()
     reconcileContent()
     let view = tab.group.view

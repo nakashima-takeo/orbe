@@ -1,5 +1,6 @@
 import Foundation
 import OrbeSessionLog
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -40,8 +41,8 @@ extension TabEventEmitTests {
     XCTAssertEqual(event(w.nextResponse())?["value"] as? String, "Session A")
 
     _ = armWait(id: 2, kinds: ["title"], tabId: tab.id)
-    tab.surface!.title = "✳ raw"
-    tab.surface!.currentPwd = "/tmp/proj/sub"
+    tab.report(.title("✳ raw"))
+    tab.report(.pwd("/tmp/proj/sub"))
     w.barrier()
 
     tab.explicitTitle = "Manual"
@@ -64,14 +65,14 @@ extension TabEventEmitTests {
     wc.sessionTitleTracker?.stop()
     let tab = try XCTUnwrap(wc.workspaces[1].tabs.first)
     let id = SessionEvent.Agent(command: "claude", sessionId: "s-1")!
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "working", sessionId: "s-1"))
-    tab.surface!.title = "✳ stale"
+    tab.report(.title("✳ stale"))
     tab.terminalBody!.applySessionTitle(.found("Chat Title"), for: id)
     XCTAssertEqual(try listTabTitle(wc, tabId: tab.id), "Chat Title")
 
     let w = armWait(id: 1, kinds: ["title"], tabId: tab.id)
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "clear", sessionId: nil, message: nil, reason: "logout"))
@@ -82,8 +83,8 @@ extension TabEventEmitTests {
       "残留 OSC（✳ stale）を中間 emit せず cwd 派生名へ直接戻る")
     XCTAssertEqual(try listTabTitle(wc, tabId: tab.id), "proj")
 
-    tab.surface!.currentPwd = "/tmp/proj/src/app"
-    tab.surface!.title = "/tmp/proj/src/app"
+    tab.report(.pwd("/tmp/proj/src/app"))
+    tab.report(.title("/tmp/proj/src/app"))
     XCTAssertEqual(try listTabTitle(wc, tabId: tab.id), "p/s/app")
   }
 
@@ -97,7 +98,7 @@ extension TabEventEmitTests {
       ])
     let tab = try XCTUnwrap(wc.workspaces[1].tabs.first)
     let w = armWait(id: 1, kinds: ["pwd", "title"], tabId: tab.id)
-    tab.surface!.currentPwd = "/tmp/proj/src/web"
+    tab.report(.pwd("/tmp/proj/src/web"))
     let first = try XCTUnwrap(event(w.nextResponse()))
     XCTAssertEqual(first["kind"] as? String, "pwd")
     XCTAssertEqual(first["value"] as? String, "/tmp/proj/src/web")
@@ -129,7 +130,7 @@ extension TabEventEmitTests {
 
     let homeTab = try XCTUnwrap(wc.workspaces[2].tabs.first)
     XCTAssertNotEqual(homeTab.displayTitle(workspaceRoot: wc.workspaces[2].rootPath), "old-home")
-    homeTab.surface!.title = "old-home"
+    homeTab.report(.title("old-home"))
     XCTAssertEqual(
       event(w.nextResponse())?["value"] as? String, "old-home",
       "基準が再同期されていれば旧ベース名への変更も実変化として発火する")
@@ -140,8 +141,8 @@ extension TabEventEmitTests {
     withExtendedLifetime(bgWorkspace) {
       wc.closeWorkspace(1, origin: .controlAPI)
       _ = armWait(id: 2, kinds: ["title"], tabId: nil)
-      homeTab.surface!.title = "after-tab-close"
-      bgTab.surface!.title = "after-ws-close"
+      homeTab.report(.title("after-tab-close"))
+      bgTab.report(.title("after-ws-close"))
       w.barrier()
     }
   }
@@ -151,28 +152,28 @@ extension TabEventEmitTests {
       bgRoot: "/tmp/proj",
       tabs: [TabState(cwd: "/tmp/proj/aa/app", agent: nil, explicitTitle: nil)])
     let tab = try XCTUnwrap(wc.workspaces[1].tabs.first)
-    tab.surface!.currentPwd = "/tmp/proj/aa/app"
-    tab.surface!.title = "/tmp/proj/aa/app"
+    tab.report(.pwd("/tmp/proj/aa/app"))
+    tab.report(.title("/tmp/proj/aa/app"))
 
     let w = armWait(id: 1, kinds: ["title"], tabId: tab.id)
-    tab.surface!.currentPwd = "/tmp/proj/ab/app"
+    tab.report(.pwd("/tmp/proj/ab/app"))
     w.barrier()
-    XCTAssertEqual(tab.surface!.title, "", "旧 pwd 同値のフォールバックタイトルは無音消去される")
+    XCTAssertEqual(tab.terminalBody!.title, "", "旧 pwd 同値のフォールバックタイトルは無音消去される")
 
-    tab.surface!.title = "vim"
+    tab.report(.title("vim"))
     XCTAssertEqual(event(w.nextResponse())?["value"] as? String, "vim")
     _ = armWait(id: 2, kinds: ["title"], tabId: tab.id)
-    tab.surface!.currentPwd = "/tmp/proj/other"
+    tab.report(.pwd("/tmp/proj/other"))
     w.barrier()
-    XCTAssertEqual(tab.surface!.title, "vim")
+    XCTAssertEqual(tab.terminalBody!.title, "vim")
     XCTAssertEqual(try listTabTitle(wc, tabId: tab.id), "vim")
 
-    tab.surface!.title = "/tmp/proj/other"
+    tab.report(.title("/tmp/proj/other"))
     XCTAssertEqual(event(w.nextResponse())?["value"] as? String, "p/other")
     let longDir = String(repeating: "a", count: 260)
     let longPwd = "/tmp/proj/deep/\(longDir)"
     _ = armWait(id: 3, kinds: ["pwd", "title"], tabId: tab.id)
-    tab.surface!.currentPwd = longPwd
+    tab.report(.pwd(longPwd))
     let pwdEvent = try XCTUnwrap(event(w.nextResponse()))
     XCTAssertEqual(pwdEvent["kind"] as? String, "pwd")
     XCTAssertEqual(pwdEvent["value"] as? String, longPwd)
@@ -215,9 +216,9 @@ extension TabEventEmitTests {
       "休眠タブが起動復元で自動解決される")
     XCTAssertEqual(try listTabTitle(wc, tabId: dormant.id), "Restored Agy")
 
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: codexTab, report: AgentHookReport(agent: "codex", state: "working", sessionId: "cx-1"))
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: claudeTab,
       report: AgentHookReport(agent: "claude", state: "working", sessionId: "cl-live"))
     wc.flushChrome()
@@ -231,7 +232,7 @@ extension TabEventEmitTests {
       to: otherDir.appendingPathComponent("cl-live.jsonl"), options: .atomic)
 
     let w = armWait(id: 1, kinds: ["title"], tabId: claudeTab.id)
-    wc.controlReportAgent(
+    wc.deliverReport(
       tab: claudeTab, report: AgentHookReport(agent: "claude", state: "done", sessionId: "cl-live"))
 
     XCTAssertEqual(event(w.nextResponse())?["value"] as? String, "Claude Done")

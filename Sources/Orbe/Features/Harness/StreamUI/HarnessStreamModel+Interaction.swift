@@ -151,9 +151,7 @@ extension HarnessStreamModel {
         showsComposerInput: showsComposerInput)
     }
     if before.previousScreenMode.isStream, !screenMode.isStream {
-      focusCoordinator.evacuateOtherInStream(
-        in: hostView, canCompose: canCompose, hasDockPrompt: hasDockPrompt,
-        showsComposerInput: showsComposerInput)
+      evacuateOtherInStream(removing: .entireStream)
     }
     if !before.hadInquiries, !inquiryDock.inquiries.isEmpty {
       handleInquiryArrival(in: hostView)

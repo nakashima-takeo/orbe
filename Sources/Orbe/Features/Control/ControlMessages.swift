@@ -1,14 +1,6 @@
 import Carbon.HIToolbox
 import GhosttyKit
 
-enum IdGen {
-  nonisolated(unsafe) private static var counter = 0
-  static func next() -> Int {
-    counter += 1
-    return counter
-  }
-}
-
 enum ControlEvent {
   case agentState(tabId: Int, state: String?, message: String?, sessionId: String?)
   case title(tabId: Int, title: String)

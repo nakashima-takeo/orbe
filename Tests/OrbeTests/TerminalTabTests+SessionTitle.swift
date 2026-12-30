@@ -1,4 +1,5 @@
 import OrbeSessionLog
+import OrbeTerminalWire
 import XCTest
 
 @testable import Orbe
@@ -8,7 +9,7 @@ extension TerminalTabTests {
     let tab = WorkspaceTab.alone(cwd: "/Users/me/proj/src")
     let id = SessionEvent.Agent(command: "claude", sessionId: "s-1")!
     setReportedState(tab, "working", command: "claude", sessionId: "s-1")
-    tab.surface!.title = "✳ raw"
+    tab.report(.title("✳ raw"))
     tab.terminalBody!.applySessionTitle(.found("会話名"), for: id)
 
     XCTAssertEqual(tab.displayTitle(workspaceRoot: "/Users/me/proj"), "会話名", "② 会話名が ③ OSC より優先")
@@ -57,27 +58,29 @@ extension TerminalTabTests {
 
   func testSessionTransitionClearsTitlesAfterClosedAndPreservesOtherwise() {
     let id1 = SessionEvent.Agent(command: "claude", sessionId: "s-1")!
-    for action in [
-      AgentHookReport(agent: "claude", state: "clear"),
-      AgentHookReport(agent: "codex", state: "working", sessionId: "c-1"),
-      AgentHookReport(agent: "claude", state: "working", sessionId: "s-2"),
-    ] {
+    let endings: [(WorkspaceTab) -> Void] = [
+      { clearAgentState($0) },
+      { setReportedState($0, "working", command: "codex", sessionId: "c-1") },
+      { setReportedState($0, "working", command: "claude", sessionId: "s-2") },
+      { $0.report(.exitedStayingOpen) },
+    ]
+    for end in endings {
       let tab = WorkspaceTab.alone(cwd: "/tmp")
       setReportedState(tab, "working", command: "claude", sessionId: "s-1")
-      tab.surface!.title = "✳ old"
+      tab.report(.title("✳ old"))
       tab.terminalBody!.applySessionTitle(.found("Old Chat"), for: id1)
 
       var closedTitle: String?
       var titleFires = 0
-      tab.terminalBody!.onIdentityTransition = { transition in
+      tab.terminalBody!.onIdentityTransition = { transition, _ in
         if case .closed = transition { closedTitle = tab.displayTitle(workspaceRoot: nil) }
       }
       tab.onTitleChange = { titleFires += 1 }
-      tab.terminalBody!.applyReport(action)
+      end(tab)
 
       XCTAssertEqual(closedTitle, "Old Chat", ".closed 記録時点では旧会話名が生きている")
       XCTAssertNil(tab.terminalBody!.sessionTitle)
-      XCTAssertEqual(tab.surface!.title, "")
+      XCTAssertEqual(tab.terminalBody!.title, "")
       XCTAssertEqual(titleFires, 1, "会話名と OSC の両消去を 1 回の通知にまとめる")
     }
 
@@ -85,11 +88,11 @@ extension TerminalTabTests {
       restoring: TabState(
         cwd: "/tmp", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: nil),
       resumeSpawn: { _ in nil })
-    dormant.surface!.title = "✳ dormant"
+    dormant.report(.title("✳ dormant"))
     dormant.terminalBody!.applySessionTitle(.found("Dormant Chat"), for: id1)
     var unresolvedTitle: String?
     var dormantFires = 0
-    dormant.terminalBody!.onIdentityTransition = { transition in
+    dormant.terminalBody!.onIdentityTransition = { transition, _ in
       if case .closed(_, origin: .unresolved, _) = transition {
         unresolvedTitle = dormant.displayTitle(workspaceRoot: nil)
       }
@@ -101,18 +104,46 @@ extension TerminalTabTests {
     dormant.recordMaterializationStarted()
     XCTAssertEqual(unresolvedTitle, "Dormant Chat")
     XCTAssertNil(dormant.terminalBody!.sessionTitle)
-    XCTAssertEqual(dormant.surface!.title, "")
+    XCTAssertEqual(dormant.terminalBody!.title, "")
     XCTAssertEqual(dormantFires, 1)
 
     let fresh = WorkspaceTab.alone(cwd: "/tmp")
-    fresh.surface!.title = "pre-osc"
+    fresh.report(.title("pre-osc"))
     setReportedState(fresh, "working", command: "claude", sessionId: nil)
-    XCTAssertEqual(fresh.surface!.title, "pre-osc", "初回起動で起動直前の OSC を消さない")
+    XCTAssertEqual(fresh.terminalBody!.title, "pre-osc", "初回起動で起動直前の OSC を消さない")
     setReportedState(fresh, "working", command: "claude", sessionId: "s-1")
-    XCTAssertEqual(fresh.surface!.title, "pre-osc", "初回 ID 確定で消さない")
+    XCTAssertEqual(fresh.terminalBody!.title, "pre-osc", "初回 ID 確定で消さない")
     fresh.terminalBody!.applySessionTitle(.found("Active"), for: id1)
     setReportedState(fresh, "done", command: "claude", sessionId: "s-1")
     fresh.recordDetached(origin: .gesture)
     XCTAssertEqual(fresh.terminalBody!.sessionTitle, "Active", "続報と recordDetached は会話名を消さない")
+
+    let shell = WorkspaceTab.alone(cwd: "/tmp")
+    shell.report(.title("vim"))
+    shell.report(.exitedStayingOpen)
+    XCTAssertEqual(shell.terminalBody!.title, "vim", "会話の無いタブのタイトルは、シェルが終わっても消さない")
+  }
+
+  func testReportsDeliveredTogetherCloseEachConversationUnderItsOwnTitle() {
+    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    setReportedState(tab, "working", command: "claude", sessionId: "s-1")
+    tab.report(.title("✳ old"))
+    tab.terminalBody!.applySessionTitle(
+      .found("Old Chat"), for: SessionEvent.Agent(command: "claude", sessionId: "s-1")!)
+    var closed: [String] = []
+    tab.terminalBody!.onIdentityTransition = { transition, _ in
+      if case .closed(let agent, _, _) = transition {
+        closed.append("\(agent.sessionId): \(tab.displayTitle(workspaceRoot: "/tmp"))")
+      }
+    }
+
+    tab.terminalBody!.applyReports(
+      [
+        AgentHookReport(agent: "claude", state: "clear"),
+        AgentHookReport(agent: "claude", state: "working", sessionId: "s-2"),
+        AgentHookReport(agent: "claude", state: "clear"),
+      ].map { .hook($0.bytes) })
+
+    XCTAssertEqual(closed, ["s-1: Old Chat", "s-2: tmp"])
   }
 }

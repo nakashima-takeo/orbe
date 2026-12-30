@@ -1,4 +1,5 @@
 import OrbeSound
+import OrbeTerminalWire
 import XCTest
 
 @testable import Orbe
@@ -22,7 +23,7 @@ extension WindowControllerReportAgentTests {
     wc.workspaces[1].settingsOverride = activeOverride
     XCTAssertTrue(wc.current === wc.workspaces[1], "前提: アクティブは発信元でない方")
 
-    wc.controlReportAgent(tab: tabs[0], report: AgentHookReport(agent: "claude", state: "done"))
+    wc.deliverReport(tab: tabs[0], report: AgentHookReport(agent: "claude", state: "done"))
     XCTAssertEqual(
       sound.played, [SoundPlayerFake.Played.synth(.steel, event: .done, volume: 30)],
       "案は発信元 workspace の上書き、音量は全体の設定で鳴る（アクティブ側の値は使わない）")

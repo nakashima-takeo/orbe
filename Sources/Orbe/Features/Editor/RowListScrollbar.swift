@@ -3,8 +3,8 @@ import OrbeEditorCore
 
 final class RowListScrollbar: NSView {
   var onScroll: ((CGFloat) -> Void)?
-  private var visibility = SidebarScrollbar.Visibility()
-  private var metrics = SidebarScrollbar.Metrics(position: 0, total: 0, visible: 0)
+  private var visibility = ScrollbarVisibility()
+  private var metrics: SidebarScrollbar.Metrics?
   private var shown = false
   private var pointerOver = false
   private var grab: (y: CGFloat, geometry: ScrollbarGeometry)?
@@ -26,8 +26,10 @@ final class RowListScrollbar: NSView {
   }
 
   func reflect(_ metrics: SidebarScrollbar.Metrics) {
+    if let previous = self.metrics, previous.position != metrics.position {
+      visibility.noteChange(at: SidebarScrollbar.now)
+    }
     self.metrics = metrics
-    visibility.scroll(to: metrics.position, at: SidebarScrollbar.now)
     let geometry = metrics.geometry
     if geometry.isNeeded, let track = superview?.bounds {
       let width = Theme.Layout.editorSidebarScrollbar
@@ -58,6 +60,7 @@ final class RowListScrollbar: NSView {
   }
 
   override func mouseDown(with event: NSEvent) {
+    guard let metrics else { return }
     grab = (event.locationInWindow.y, metrics.geometry)
     visibility.drag(true, at: SidebarScrollbar.now)
     needsDisplay = true
@@ -84,7 +87,8 @@ final class RowListScrollbar: NSView {
 
   private func refresh() {
     let now = SidebarScrollbar.now
-    let next = visibility.isShown(at: now) && metrics.geometry.isNeeded
+    let display = visibility.display(at: now, hideDelay: Theme.Motion.editorScrollbarHideDelay)
+    let next = display.isShown && (metrics?.geometry.isNeeded ?? false)
     if next != shown {
       shown = next
       let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -96,7 +100,7 @@ final class RowListScrollbar: NSView {
     }
     pendingHide?.cancel()
     pendingHide = nil
-    guard let hidesAt = visibility.hidesAt(now) else { return }
+    guard let hidesAt = display.hidesAt else { return }
     let work = DispatchWorkItem { [weak self] in self?.refresh() }
     pendingHide = work
     DispatchQueue.main.asyncAfter(deadline: .now() + max(0, hidesAt - now), execute: work)

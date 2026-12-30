@@ -41,13 +41,13 @@ final class AgentSessionTitleTracker {
     var immediate: [SessionTitleRequest] = []
 
     for tab in tabs {
-      guard let identity = tab.sessionIdentity,
+      guard let identity = tab.agentSlot.identity,
         AgentSessionTitleReader.isSupported(command: identity.command),
         AgentSessionTitleReader.isValidSessionId(identity.sessionId)
       else { continue }
       nextSnapshot[tab.tabId] = SnapshotEntry(key: identity, isDormant: tab.isDormant)
       let request = SessionTitleRequest(
-        tabId: tab.tabId, key: identity, rawCwdHints: [tab.cwd, tab.surface.initialCwd])
+        tabId: tab.tabId, key: identity, rawCwdHints: [tab.cwd, tab.launch.cwd])
       tracked.append(TrackedSessionTab(request: request, isDormant: tab.isDormant))
 
       let prior = lastSnapshot[tab.tabId]
@@ -65,12 +65,12 @@ final class AgentSessionTitleTracker {
   }
 
   func refreshIfTracked(_ tab: TerminalTabBody) {
-    guard !tab.isDormant, let identity = tab.sessionIdentity else { return }
+    guard !tab.isDormant, let identity = tab.agentSlot.identity else { return }
     guard let entry = lastSnapshot[tab.tabId], !entry.isDormant, entry.key == identity else {
       return
     }
     let request = SessionTitleRequest(
-      tabId: tab.tabId, key: identity, rawCwdHints: [tab.cwd, tab.surface.initialCwd])
+      tabId: tab.tabId, key: identity, rawCwdHints: [tab.cwd, tab.launch.cwd])
     queue.async { [worker] in worker.refresh(request) }
   }
 
@@ -87,6 +87,12 @@ extension WindowController {
         self.controlResolveTab(result.tabId)?.terminalBody?.applySessionTitle(
           result.lookup, for: result.identity)
       }
+    }
+  }
+
+  func wireSessionTitle(of body: TerminalTabBody) {
+    body.onHookReport = { [weak self, weak body] in
+      if let self, let body { sessionTitleTracker?.refreshIfTracked(body) }
     }
   }
 

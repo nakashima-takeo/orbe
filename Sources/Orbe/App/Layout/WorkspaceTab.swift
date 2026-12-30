@@ -1,5 +1,6 @@
 import AppKit
 import OrbeSessionLog
+import OrbeTerminalWire
 
 struct TabAgentStatus: Equatable {
   enum Message: Equatable {
@@ -53,7 +54,7 @@ final class WorkspaceTab {
 
   typealias ResumeSpawn = (AgentSession) -> (command: String, env: [String: String])?
 
-  let id = IdGen.next()
+  private(set) var id: Int
   let body: Body
 
   var group: TabGroup
@@ -115,9 +116,9 @@ final class WorkspaceTab {
     }
   }
 
-  var tabFace: GroupFacesView.TabFace {
+  var tabFace: GroupFacesView.TabFace? {
     switch body {
-    case .terminal(let b): .terminal(b.terminal)
+    case .terminal(let b): b.face.map { .terminal($0) }
     case .harness(let b): .harness(b.hostView)
     }
   }
@@ -149,8 +150,7 @@ final class WorkspaceTab {
     switch body {
     case .terminal(let b):
       if let title = b.sessionTitle { return title }
-      let title = b.surface.title
-      if !title.isEmpty, title != b.surface.currentPwd { return title }
+      if !b.title.isEmpty, b.title != b.cwd { return b.title }
       return TabTitle.derive(pwd: b.cwd, root: workspaceRoot)
     case .harness(let b):
       if let title = b.conversationTitle, !title.isEmpty { return title }
@@ -159,33 +159,47 @@ final class WorkspaceTab {
   }
 
   init(
-    cwd: String, group: TabGroup, command: String? = nil, env: [String: String] = [:],
-    openedByJob: Bool = false
+    id: Int, cwd: String, group: TabGroup, terminal: any TabTerminal, command: String? = nil,
+    env: [String: String] = [:], openedByJob: Bool = false, resumeSpawn: ResumeSpawn? = nil
   ) {
+    self.id = id
     let terminalBody = TerminalTabBody(
-      tabId: id, cwd: cwd, command: command, env: env, openedByJob: openedByJob)
+      tabId: id, terminal: terminal,
+      launch: TerminalLaunch(cwd: cwd, command: command, env: env), openedByJob: openedByJob,
+      resumeSpawn: resumeSpawn)
     self.body = .terminal(terminalBody)
     self.group = group
-    wireTerminalBody(terminalBody)
+    wire(terminalBody)
   }
 
   init(
+    id: Int,
     restoringTerminalCwd cwd: String,
     agent: AgentSession?,
     openedByJob: Bool = false,
     explicitTitle: String?,
     group: TabGroup,
+    terminal: any TabTerminal,
     resumeSpawn: @escaping ResumeSpawn
   ) {
+    self.id = id
     let terminalBody = TerminalTabBody(
-      tabId: id, cwd: cwd, agent: agent, openedByJob: openedByJob, resumeSpawn: resumeSpawn)
+      tabId: id, terminal: terminal, launch: TerminalLaunch(cwd: cwd), agent: agent,
+      openedByJob: openedByJob, resumeSpawn: resumeSpawn)
     self.body = .terminal(terminalBody)
     self.group = group
     self.explicitTitle = explicitTitle
-    wireTerminalBody(terminalBody)
+    wire(terminalBody)
+  }
+
+  private func wire(_ terminalBody: TerminalTabBody) {
+    terminalBody.onTitleChange = { [weak self] in self?.titleChanged() }
+    terminalBody.onWindowCommand = { [weak self] command in self?.onWindowCommand?(command) }
+    terminalBody.onCloseRequest = { [weak self] in self?.onClose?(.process) }
   }
 
   init(
+    id: Int,
     harnessConversationId conversationId: UUID,
     origin: HarnessConversationOrigin = .manual,
     cwd: String,
@@ -197,6 +211,7 @@ final class WorkspaceTab {
     conversationTitle: String? = nil,
     rebind: HarnessTabBody.Rebind? = nil
   ) {
+    self.id = id
     let hostView = HarnessTabHostView(translucency: translucency)
     let harnessBody = HarnessTabBody(
       conversationId: conversationId,
@@ -215,15 +230,10 @@ final class WorkspaceTab {
     harnessBody.onTitleChange = { [weak self] in self?.titleChanged() }
   }
 
-  private func wireTerminalBody(_ body: TerminalTabBody) {
-    body.surface.tab = self
-    body.onTitleChange = { [weak self] in self?.titleChanged() }
-  }
-
   func focus(in window: NSWindow) {
     switch body {
     case .terminal(let b):
-      window.makeFirstResponder(b.surface)
+      window.makeFirstResponder(b.face?.focusTarget)
     case .harness(let b):
       b.hostView.focus(in: window)
     }
@@ -245,6 +255,22 @@ final class WorkspaceTab {
     }
   }
 
+  func reconnect(to running: RunningTerminal, keptAs kept: KeptTab) {
+    activated = true
+    terminalBody?.reconnect(to: running, keptAs: kept)
+  }
+
+  func returnToDormant(with terminal: any TabTerminal) -> (any TabTerminal)? {
+    guard let terminalBody else { return nil }
+    activated = false
+    return terminalBody.returnToDormant(with: terminal)
+  }
+
+  func renumber(_ id: Int, with terminal: (any TabTerminal)?) -> (any TabTerminal)? {
+    self.id = id
+    return terminal.flatMap { terminalBody?.renumber(id, with: $0) }
+  }
+
   func recordDetached(origin: TabCloseOrigin) {
     switch body {
     case .terminal(let b):
@@ -254,16 +280,8 @@ final class WorkspaceTab {
     }
   }
 
-  func requestWindowCommand(_ command: WindowCommand) {
-    onWindowCommand?(command)
-  }
-
-  func titleChanged() {
+  private func titleChanged() {
     onTitleChange?()
-  }
-
-  func close(origin: TabCloseOrigin) {
-    DispatchQueue.main.async { [weak self] in self?.onClose?(origin) }
   }
 
   func tabState() -> TabState {
@@ -271,7 +289,8 @@ final class WorkspaceTab {
     case .terminal(let b):
       b.tabState(explicitTitle: explicitTitle)
     case .harness(let b):
-      .harness(cwd: b.cwd, conversationId: b.conversationId, explicitTitle: explicitTitle)
+      .harness(
+        cwd: b.cwd, conversationId: b.conversationId, explicitTitle: explicitTitle, id: id)
     }
   }
 

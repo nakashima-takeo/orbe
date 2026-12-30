@@ -34,7 +34,7 @@ extension SurfaceView: NSTextInputClient {
     if keyTextAccumulator != nil {
       keyTextAccumulator?.append(text)
     } else if !text.isEmpty {
-      sendKeyInput(.committedText(text), action: GHOSTTY_ACTION_PRESS, composing: false)
+      surface?.send(.committedText(text), action: GHOSTTY_ACTION_PRESS, composing: false)
     }
   }
 

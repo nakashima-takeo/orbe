@@ -45,10 +45,10 @@ extension HarnessComposerAndInterruptTests {
     XCTAssertFalse(
       model.displayedItems.contains { $0.id == HarnessStreamModel.freshPendingInputItemId },
       "確定発話が届いたらカードを外す")
-    XCTAssertTrue(
-      HarnessStreamEntryMapper.needsStreamFocusEvacuation(
+    XCTAssertEqual(
+      HarnessStreamEntryMapper.removedFocusTargets(
         previous: beforeCommit, next: model.displayedItems, isExpanded: { _ in false }),
-      "カードが外れるときは焦点退避の対象になる")
+      .targets(itemIds: [HarnessStreamModel.freshPendingInputItemId], expandedIds: []))
   }
 
   func testAutoRetryFreshInputRejectsComposingEmptyAndModelCommand() {

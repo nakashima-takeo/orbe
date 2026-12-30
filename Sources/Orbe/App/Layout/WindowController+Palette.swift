@@ -6,12 +6,10 @@ extension WindowController {
       clearAllHoveredLinks(detaching: true)
     }
     MainActor.assumeIsolated {
-      if model.overlay != .settingsPalette && model.overlay != .updateChanges {
-        model.settingsPalette?.settleSubpalette()
-        model.settingsPalette = nil
-        if !harnessRuntime.adapterCoordinator.hasActiveOperations {
-          pendingAdapterRetryTab = nil
-        }
+      if model.overlay != .settingsPalette, model.overlay != .updateChanges,
+        !harnessRuntime.adapterCoordinator.hasActiveOperations
+      {
+        pendingAdapterRetryTab = nil
       }
     }
     syncHarnessPopoverTracking()
@@ -58,7 +56,6 @@ extension WindowController {
       AppStatePersistence.update { $0.preferredLanguage = language.rawValue }
       self.onLanguageChanged?()
       self.refreshChrome()
-      self.model.languageSelect = nil
       self.model.overlay = .none
       continuation()
       self.focusSelection()
@@ -153,24 +150,12 @@ extension WindowController {
   }
 
   func dismissHelp() {
-    model.help = nil
-    model.overlay = .none
-    focusSelection()
-    reconfirmFocusNextTick()
+    guard model.overlay == .help else { return }
+    dismissPalette()
   }
 
   func dismissPalette() {
     model.overlay = .none
-    model.languageSelect = nil
-    model.workspacePalette = nil
-    model.workspaceCreate = nil
-    model.agentPalette = nil
-    model.worktreePalette = nil
-    model.worktreePaletteProvider = nil
-    model.settingsPalette = nil
-    model.attentionPalette = nil
-    model.closedAgentsPalette = nil
-    model.help = nil
     focusSelection()
     reconfirmFocusNextTick()
   }

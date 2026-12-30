@@ -54,7 +54,8 @@ final class AgentSessionTitleTrackerTests: OrbeTestCase {
   ) -> WorkspaceTab {
     let tab =
       if let group {
-        WorkspaceTab(cwd: cwd, group: group)
+        WorkspaceTab(
+          id: TestTabIds.next(), cwd: cwd, group: group, terminal: TabTerminalFake())
       } else {
         WorkspaceTab.alone(cwd: cwd)
       }
