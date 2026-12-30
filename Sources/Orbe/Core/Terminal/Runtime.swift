@@ -24,7 +24,7 @@ final class Ghostty {
   nonisolated(unsafe) private var registry: [UnsafeMutableRawPointer: WeakSurface] = [:]
 
   private init() {
-    if ghostty_init(UInt(CommandLine.argc), CommandLine.unsafeArgv) != GHOSTTY_SUCCESS {
+    if ghostty_init(UInt(min(CommandLine.argc, 1)), CommandLine.unsafeArgv) != GHOSTTY_SUCCESS {
       fatalError("ghostty_init failed")
     }
 
