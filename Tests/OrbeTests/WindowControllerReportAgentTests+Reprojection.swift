@@ -24,7 +24,7 @@ extension WindowControllerReportAgentTests {
     }
 
     let arrival = try report(nil)
-    XCTAssertEqual(arrival.row?.tabId, tab.id)
+    XCTAssertEqual(arrival.row?.source, .tab(tab.id))
     XCTAssertEqual(arrival.row?.state, "waiting")
     XCTAssertNil(arrival.row?.message)
 

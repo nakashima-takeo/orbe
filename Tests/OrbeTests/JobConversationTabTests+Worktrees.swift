@@ -33,7 +33,7 @@ extension JobConversationTabTests {
     Support.waitForOutcomes(in: hub, atLeast: outcomes + 1)
   }
 
-  func testADormantTabKeepsTheWorktreeOfItsConversation() throws {
+  func testADormantTabWithADraftKeepsTheWorktreeOfItsConversation() throws {
     let id = try startInWorktree([
       JobRunnerTests.agent("a", "!say 1"),
       JobRunnerTests.agent("b", "!say 2", ["continueFrom": "a", "dependsOn": ["a"]]),
@@ -44,6 +44,8 @@ extension JobConversationTabTests {
       until: { runner.runs[id]?.steps["a"]?.status == .succeeded && runner.isIdle }, timeout: 20,
       "前のステップが終わらない")
     let conversation = try XCTUnwrap(runner.conversationsToOpen(of: id).first).id
+    wc.harnessConversationStore.scheduleComposerDraftSave(
+      "書きかけ", scope: .conversation(conversation))
     _ = wc.session.openTab(workspaceIndex: wc.activeWorkspace, cwd: folder)
     let tab = try XCTUnwrap(
       wc.session.restoreDormantHarnessTab(

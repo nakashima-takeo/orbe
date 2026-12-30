@@ -237,24 +237,25 @@ extension JobConversationTabTests {
   func testEveryWaitIsListedOnceUntilAnsweredAndOpensItsOwnConversation() throws {
     let id = try start(
       steps: ["a", "b"].map { JobRunnerTests.agent($0, "!permission \($0)") })
-    pumpMain(until: { runner.waitNotices.count == 2 }, timeout: 20, "確認待ちが 2 つにならない")
-    let waits = runner.waitNotices
-    let conversations = waits.compactMap { $0.wait?.conversation }
-    XCTAssertEqual(try runner.conversationsToOpen(of: id).map(\.id), conversations, "前提")
+    pumpMain(until: { runner.conversationWaits.count == 2 }, timeout: 20, "確認待ちが 2 つにならない")
+    let waits = runner.conversationWaits
+    XCTAssertEqual(
+      try runner.conversationsToOpen(of: id).map(\.id), waits.map(\.conversation), "前提")
     pumpMain(until: { wc.attentionStore.count == 2 }, "確認待ちを件数に加えない")
-    let listed = wc.attentionStore.jobWaits.map(\.notice)
-    XCTAssertEqual(listed, waits, "待っている時間の長い順に並ばない")
+    let rows = wc.attentionStore.rows
+    XCTAssertEqual(
+      rows.map(\.source), waits.reversed().map(AttentionRow.Source.job), "新しい順に並ばない")
 
-    for (notice, conversation) in zip(listed, conversations) {
-      wc.openConversation(of: notice)
-      XCTAssertEqual(wc.visibleTab?.harnessBody?.conversationId, conversation)
+    for (row, wait) in zip(rows, waits.reversed()) {
+      wc.focusAttentionRow(row)
+      XCTAssertEqual(wc.visibleTab?.harnessBody?.conversationId, wait.conversation)
     }
     wc.session.attention.refresh()
     XCTAssertEqual(wc.attentionStore.count, 2, "会話をタブで開くと、件数が変わる")
 
     try allow(in: XCTUnwrap(wc.visibleTab?.harnessBody))
     pumpMain(until: { wc.attentionStore.count == 1 }, timeout: 20, "答えた確認待ちが件数に残る")
-    XCTAssertEqual(wc.attentionStore.jobWaits.map(\.notice), [waits[0]])
+    XCTAssertEqual(wc.attentionStore.rows.map(\.source), [.job(waits[1])])
   }
 
   func testAnOpenTabDoesNotRepeatTheNotices() throws {
@@ -263,11 +264,15 @@ extension JobConversationTabTests {
     wc.openConversation(of: first)
     let body = try XCTUnwrap(wc.visibleTab?.harnessBody)
     _ = wc.session.openTab(workspaceIndex: wc.activeWorkspace, cwd: TestScratch.caseDir.path)
+    wc.harnessHost(of: body)?.streamModel?.composer.updateDraftFromUser("書きかけ")
     wc.attentionStore.transient = nil
 
     try allow(in: body)
-    XCTAssertNotEqual(try awaitJobPill().jobNotice, first)
-    XCTAssertEqual(wc.attentionStore.rows, [])
+    let second = try XCTUnwrap(awaitJobPill().jobNotice)
+    XCTAssertNotEqual(second, first)
+    wc.flushChrome()
+    XCTAssertEqual(
+      wc.attentionStore.rows.map(\.source), second.wait.map { [.job($0)] }, "タブの状態は載せない")
     try allow(in: body)
     _ = try tabHub(of: body)
 

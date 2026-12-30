@@ -29,7 +29,8 @@ final class AttentionController {
   var missedNotices: [JobNotice] = [] {
     didSet { if missedNotices != oldValue { onUpdate?() } }
   }
-  var jobWaitNotices: () -> [JobNotice] = { [] }
+  var conversationWaits: () -> [ConversationWait] = { [] }
+  var conversationStatus: (_ conversation: UUID) -> HarnessStatusProjection? = { _ in nil }
   var triggerProblemNotices: () -> [JobNotice] = { [] }
   var onUpdate: (() -> Void)?
   private var needsRefresh = false
@@ -75,8 +76,9 @@ final class AttentionController {
   func refresh() {
     guard needsRefresh else { return }
     needsRefresh = false
-    list.apply(rows: AttentionSnapshot.rows(of: store.workspaces, localization: localization))
-    list.apply(jobWaits: jobWaitRows)
+    list.apply(
+      rows: AttentionSnapshot.rows(
+        of: store.workspaces, adding: jobWaitRows, localization: localization))
     onUpdate?()
   }
 

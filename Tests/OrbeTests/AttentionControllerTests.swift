@@ -31,10 +31,10 @@ final class AttentionControllerTests: OrbeTestCase {
     let attention = session.attention
 
     setReportedState(selected, "done")
-    XCTAssertEqual(attention.list.transient?.row?.tabId, selected.id)
+    XCTAssertEqual(attention.list.transient?.row?.source, .tab(selected.id))
     XCTAssertEqual(attention.list.transient?.arrivedCount, 0, "届いた瞬間の件数に、その知らせを含めた")
     setReportedState(other, "waiting")
-    XCTAssertEqual(attention.list.transient?.row?.tabId, other.id)
+    XCTAssertEqual(attention.list.transient?.row?.source, .tab(other.id))
     XCTAssertEqual(sound.played.map(\.event), [.done, .waiting])
     pumpMain(until: { attention.list.count == 2 }, "一覧が更新されない")
 
@@ -42,7 +42,7 @@ final class AttentionControllerTests: OrbeTestCase {
     XCTAssertEqual(selected.agentState, "idle")
     session.select(.tab(other))
     XCTAssertEqual(other.agentState, "waiting")
-    pumpMain(until: { attention.list.rows.map(\.tabId) == [other.id] }, "既読が一覧に響かない")
+    pumpMain(until: { attention.list.rows.map(\.source) == [.tab(other.id)] }, "既読が一覧に響かない")
     setReportedState(other, "done")
     XCTAssertEqual(other.agentState, "idle")
     XCTAssertEqual(sound.played.count, 2, "見ているタブの完了で鳴らした")
@@ -64,7 +64,9 @@ final class AttentionControllerTests: OrbeTestCase {
     setReportedState(front, "waiting")
     setReportedState(back, "waiting")
     pumpMain(until: { session.attention.list.count == 2 }, "前提: 2 つのタブが一覧に載る")
-    let row = { (tab: WorkspaceTab) in session.attention.list.rows.first { $0.tabId == tab.id } }
+    let row = { (tab: WorkspaceTab) in
+      session.attention.list.rows.first { $0.source == .tab(tab.id) }
+    }
 
     session.renameWorkspace(backIndex, to: "back 2")
     nextTurn()
@@ -76,7 +78,7 @@ final class AttentionControllerTests: OrbeTestCase {
 
     session.renameTab(front, to: "tab 2")
     nextTurn()
-    XCTAssertEqual(row(front)?.tabTitle, "tab 2")
+    XCTAssertEqual(row(front)?.title, "tab 2")
   }
 
   @MainActor func testPeekingAtATabDoesNotCarryOverToTheNextTab() throws {

@@ -25,14 +25,15 @@ extension JobRunnerTests {
     harness = session.harnessRuntime
     Self.useFakeCLIs(in: harness)
     openRunner()
+    session.connectJobs(runner)
     let attention = session.attention
     attention.connect(runner)
     var shown: JobNotice.Event? { attention.list.transient?.jobNotice?.event }
 
     try register("asking", steps: [Self.agent("a", "!permission deploy")])
     let asking = try start("asking")
-    pumpMain(until: { attention.list.jobWaits.count == 1 }, timeout: 20, "確認待ちが一覧に載らない")
-    let wait = try XCTUnwrap(runner.waitNotices.first).event
+    pumpMain(until: { attention.list.count == 1 }, timeout: 20, "確認待ちが一覧に載らない")
+    let wait = JobNotice.Event.waitingInput(try XCTUnwrap(runner.conversationWaits.first))
     XCTAssertEqual(shown, wait)
     try register("passing", ["notify": "always"], steps: [Self.shell("a", "true")])
     let passing = try start("passing")
@@ -68,6 +69,6 @@ extension JobRunnerTests {
     XCTAssertEqual(sound.played.count, 4, "知らせ直すときは鳴らさない")
 
     try runner.cancel(asking)
-    pumpMain(until: { attention.list.jobWaits.isEmpty }, timeout: 20, "終わった確認待ちが一覧に残る")
+    pumpMain(until: { attention.list.rows.isEmpty }, timeout: 20, "終わった確認待ちが一覧に残る")
   }
 }

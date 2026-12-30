@@ -7,10 +7,12 @@ enum AgentRollup {
 
   static let countedStates = Set(stateOrder)
 
-  static func grandTotal(of workspaces: [Workspace]) -> [String: Int] {
+  static func grandTotal(
+    of workspaces: [Workspace], adding waits: [ConversationWait]
+  ) -> [String: Int] {
     var counts: [String: Int] = [:]
     for ws in workspaces {
-      for (state, count) in ws.agentCounts() { counts[state, default: 0] += count }
+      for (state, count) in ws.agentCounts(adding: waits) { counts[state, default: 0] += count }
     }
     return counts
   }
@@ -24,8 +26,10 @@ enum AgentRollup {
 }
 
 extension Workspace {
-  func agentCounts() -> [String: Int] {
+  func agentCounts(adding waits: [ConversationWait]) -> [String: Int] {
     var counts: [String: Int] = [:]
+    let jobWaits = waits.count { $0.job.workspace == id }
+    if jobWaits > 0 { counts["waiting"] = jobWaits }
     for tab in tabs where tab.activated {
       guard let state = tab.attentionStatus?.state, AgentRollup.countedStates.contains(state)
       else { continue }

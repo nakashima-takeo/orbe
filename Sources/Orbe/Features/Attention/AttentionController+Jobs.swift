@@ -4,20 +4,26 @@ import OrbeJobCore
 extension AttentionController {
   @MainActor
   func connect(_ runner: JobRunner) {
-    jobWaitNotices = { MainActor.assumeIsolated { runner.waitNotices } }
+    conversationWaits = { MainActor.assumeIsolated { runner.conversationWaits } }
+    conversationStatus = { conversation in
+      MainActor.assumeIsolated { runner.harness.status(of: conversation) }
+    }
     triggerProblemNotices = { MainActor.assumeIsolated { runner.triggerProblemNotices } }
     runner.onNotice = { [weak self] in self?.receive($0) }
-    runner.onWaitEnded = { [weak self] in
-      self?.list.waitEnded($0)
-      self?.setNeedsRefresh()
+    runner.onRunResumed = { [weak self] run in
+      self?.missedNotices.removeAll { $0.run == run }
     }
   }
+
+  func waitBegan(_ wait: ConversationWait) { notification(for: wait).map(deliver) }
+
+  func waitEnded(_ wait: ConversationWait) { list.waitEnded(wait) }
 
   func remindOfJobs(isFrontmost: Bool) {
     guard
       shownPill == nil, !(isFrontmost && !visibility.isFullScreen && remindOfMissedNotice())
     else { return }
-    let waits = jobWaitNotices().lazy.compactMap { self.notification(for: $0) }
+    let waits = conversationWaits().lazy.compactMap { self.notification(for: $0) }
     waits.first.map(showTransient)
   }
 
@@ -32,16 +38,25 @@ extension AttentionController {
 
   func markSeen(_ notice: JobNotice) { missedNotices.removeAll { $0 == notice } }
 
-  func runResumed(_ run: UUID) { missedNotices.removeAll { $0.run == run } }
-
-  var jobWaitRows: [JobWaitRow] {
-    jobWaitNotices().compactMap { notice in
-      workspace(of: notice).map { JobWaitRow(workspaceName: $0.name, notice: notice) }
+  var jobWaitRows: [AttentionRow] {
+    conversationWaits().compactMap { wait in
+      workspace(of: wait.job).map { row(for: wait, in: $0) }
     }
   }
 
+  private func row(for wait: ConversationWait, in workspace: Workspace) -> AttentionRow {
+    let status = conversationStatus(wait.conversation)
+    return AttentionRow(
+      source: .job(wait),
+      workspaceName: workspace.name,
+      title: wait.name,
+      state: "waiting",
+      message: status?.state == "waiting" ? status?.message?.resolve(with: localization) : nil,
+      stateChangedAt: wait.since,
+      inquiryCount: status?.inquiryCount ?? 0)
+  }
+
   private func receive(_ notice: JobNotice) {
-    if notice.wait != nil { setNeedsRefresh() }
     guard let notification = notification(for: notice) else { return }
     deliver(notification)
     switch notice.event {
@@ -50,15 +65,19 @@ extension AttentionController {
     }
   }
 
-  private func workspace(of notice: JobNotice) -> Workspace? {
-    store.workspaces.first { $0.id == notice.job.workspace }
+  private func workspace(of job: JobKey) -> Workspace? {
+    store.workspaces.first { $0.id == job.workspace }
+  }
+
+  private func notification(for wait: ConversationWait) -> ChromeNotification? {
+    JobNotice(wait).flatMap { notification(for: $0) }
   }
 
   private func notification(for notice: JobNotice, others: Int = 0) -> ChromeNotification? {
     if let wait = notice.wait, visibleTab?.harnessBody?.conversationId == wait.conversation {
       return nil
     }
-    guard let workspace = workspace(of: notice) else { return nil }
+    guard let workspace = workspace(of: notice.job) else { return nil }
     let status: L10nKey =
       switch notice.event {
       case .waitingInput: .menubarJobWaiting

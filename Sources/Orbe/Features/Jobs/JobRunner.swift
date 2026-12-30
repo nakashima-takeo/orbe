@@ -49,8 +49,10 @@ final class JobRunner {
   var leftoverProcesses: [LeftoverProcesses] = []
   var runWaiters: [UUID: RunWaiter] = [:]
   var onNotice: ((JobNotice) -> Void)?
+  var onWaitBegan: ((ConversationWait) -> Void)?
+  var onWaitUpdated: (() -> Void)?
   var onWaitEnded: ((ConversationWait) -> Void)?
-  var onRunsEnded: (() -> Void)?
+  var onConversationsReleased: ((_ usedByEndedRuns: Set<UUID>) -> Void)?
   var onRunResumed: ((_ run: UUID) -> Void)?
   let launchQueue = DispatchQueue(label: "dev.orbe.jobs.launch", qos: .userInitiated)
 
@@ -195,9 +197,16 @@ extension JobRunner {
     hasRunsToStart = hasRunsToStart || hasAccepted
     cancelSaveRetry?()
     cancelSaveRetry = nil
-    let notices = takeWaitNotices() + ended.compactMap(JobNotice.init(ended:)) + problems
+    followUps += takeBegunWaits().map { wait in { [weak self] in self?.onWaitBegan?(wait) } }
+    let notices = ended.compactMap(JobNotice.init(ended:)) + problems
     followUps += notices.map { notice in { [weak self] in self?.onNotice?(notice) } }
-    if !ended.isEmpty { followUps.append { [weak self] in self?.onRunsEnded?() } }
+    let endedRuns = changes.runs.filter(\.isEnded)
+    if !endedRuns.isEmpty { releaseConversations(usedBy: endedRuns) }
+  }
+
+  func releaseConversations(usedBy endedRuns: [JobRun]) {
+    let conversations = Set(endedRuns.flatMap(\.conversations))
+    followUps.append { [weak self] in self?.onConversationsReleased?(conversations) }
   }
 
   private func apply(_ changed: [UUID: JobWorktree?]) {
@@ -270,7 +279,7 @@ extension JobRunner {
     for step in [StepAddress](commands.keys) + conversations.map(\.address) { stop(step) }
     for check in checks.values { stop(check) }
     for run in creations.keys { stopCreatingWorktree(of: run) }
-    onRunsEnded?()
+    onConversationsReleased?([])
   }
 
   func discardRuns(_ reason: String) {
