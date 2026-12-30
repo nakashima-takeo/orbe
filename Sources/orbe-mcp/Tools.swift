@@ -208,7 +208,7 @@ let tools: [[String: Any]] =
         "description",
         "端末タブのエージェントに text を送って enter を押し、エージェントが止まるまで待つ"
           + "（端末専用。ハーネスタブでは tab is not a terminal エラー）。"
-          + "戻り値は state（done=応答を終えた / waiting=質問か承認を求めている / clear=セッションが終わった）・"
+          + "戻り値は state（done=応答を終えた / waiting=質問か承認を求めている / clear=セッションが終わったか、codex / agy が終了・一時停止でシェルに戻った）・"
           + "message（その時点の文言。done なら最終応答、waiting なら質問文か、何の承認かを示す文言。無ければキー欠落）・"
           + "failed（ターンが API エラーや利用上限で失敗したときだけ true。codex / agy だけが付け、message は失敗の文言）・seq。"
           + "waiting で返ったら、send_key で答えた後の最終応答は wait_for_event で待つ（手順は wait_for_event の説明）。"
