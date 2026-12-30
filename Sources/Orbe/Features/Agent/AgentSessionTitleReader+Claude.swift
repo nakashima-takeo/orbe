@@ -214,12 +214,10 @@ extension AgentSessionTitleReader {
 
     var names: [String] = []
     while let entry = readdir(dir) {
-      let name = withUnsafePointer(to: entry.pointee.d_name) {
-        $0.withMemoryRebound(
-          to: CChar.self, capacity: MemoryLayout.size(ofValue: entry.pointee.d_name)
-        ) { String(cString: $0) }
-      }
-      if name != ".", name != ".." { names.append(name) }
+      guard let name = String(validating: DirectoryEntry.nameBytes(entry), as: UTF8.self),
+        name != ".", name != ".."
+      else { continue }
+      names.append(name)
     }
     names.sort()
 
