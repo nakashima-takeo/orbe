@@ -1,4 +1,5 @@
 import AppKit
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -210,6 +211,20 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     }
     XCTAssertLessThanOrEqual(wc.window.frame.width, visible.width, "復元幅は画面の可視領域に収まる")
     XCTAssertLessThanOrEqual(wc.window.frame.height, visible.height, "復元高さは画面の可視領域に収まる")
+  }
+
+  func testATerminalStartsAtTheRestoredSizeBeforeTheWindowIsShown() throws {
+    let terminals = TabTerminalsFake()
+    let wc = launch(
+      activeWorkspace: 0, [state("work", activeTab: 0, tabs: 1)],
+      windowSize: WindowSize(width: 700, height: 400), terminals: terminals)
+    pumpMain(until: { terminals.made.first?.isInWindow == true }, "前提: タブの画面がウィンドウに載っている")
+    let surface = try XCTUnwrap(terminals.made.first?.view)
+    let started = surface.frame.size
+
+    wc.window.contentView?.layoutSubtreeIfNeeded()
+
+    XCTAssertEqual(started, surface.frame.size, "最初に画面を開いたときに、端末の大きさが変わる")
   }
 
   @MainActor func testScheduleSaveWritesOnlyAfterDebounce() throws {

@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 extension WindowControllerTerminalReplacementTests {
-  private func lose(_ terminals: [TabTerminalFake], showsNotice: Bool = false) {
+  func lose(_ terminals: [TabTerminalFake], showsNotice: Bool = false) {
     terminals.forEach { $0.status = .lost }
     tabTerminals.onLost?(showsNotice)
   }
@@ -203,37 +203,6 @@ extension WindowControllerTerminalReplacementTests {
       XCTAssertEqual(refusal.code, -32000, method)
     }
     XCTAssertEqual(wc.current.tabs.count, 1)
-  }
-
-  func testTheNoticeAppearsOnlyWhenAShellWasLostAndAllowsQuitting() throws {
-    let wc = try restore(tabCounts: [1], window: OrbeWindowFake())
-    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
-
-    lose([], showsNotice: true)
-    XCTAssertNil(wc.window.attachedSheet, "失われたシェルが無いのに知らせている")
-    lose(terminals, showsNotice: false)
-    XCTAssertNil(wc.window.attachedSheet)
-    lose([try XCTUnwrap(terminals.last)], showsNotice: true)
-
-    let sheet = try XCTUnwrap(wc.window.attachedSheet)
-    XCTAssertFalse(sheet.preventsApplicationTerminationWhenModal)
-
-    lose([try XCTUnwrap(terminals.last)], showsNotice: true)
-    wc.window.endSheet(sheet)
-    XCTAssertNil(wc.window.attachedSheet, "同じ知らせが重なっている")
-    lose([try XCTUnwrap(terminals.last)], showsNotice: true)
-    XCTAssertNotNil(wc.window.attachedSheet)
-  }
-
-  func testWithoutUILostTerminalsAreReopenedWithoutTheNotice() throws {
-    let wc = try restore(tabCounts: [1], window: OrbeWindowFake(), presentsUI: false)
-    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
-
-    lose(terminals, showsNotice: true)
-
-    XCTAssertNil(wc.window.attachedSheet)
-    pumpMain(
-      until: { terminals.count == 2 && terminals[1].launches.count == 1 }, "失われた端末が開き直らない")
   }
 
   func testTheStatusShownInTheWindowIsRemovedAfterItsTabLeavesTheWindow() throws {

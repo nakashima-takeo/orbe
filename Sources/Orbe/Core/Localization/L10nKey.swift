@@ -5,10 +5,10 @@ import Foundation
 enum L10nKey: String, CaseIterable, Sendable {
   // swiftlint:disable:previous type_body_length
   case menuServices
-  case menuHide
+  case menuCloseWindow
   case menuHideOthers
   case menuShowAll
-  case menuQuit
+  case menuQuitAll
   case menuEdit
   case menuUndo
   case menuRedo
@@ -1394,7 +1394,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutFindInProject
   case helpShortcutScmCommit
   case helpShortcutScmCommitAndPush
-  case helpShortcutQuit
+  case helpShortcutCloseWindow
   case helpShortcutSwitchWorkspace
   case helpShortcutWorktreePalette
   case helpShortcutNewTab

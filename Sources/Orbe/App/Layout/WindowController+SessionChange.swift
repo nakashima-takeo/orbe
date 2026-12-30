@@ -43,7 +43,7 @@ extension WindowController {
     case .settingApplied(let change, let scope, let target):
       settingDidApply(change, scope: scope, target: target)
     case .tabsListed: model.worktreePaletteProvider?.tabsListed()
-    case .terminalsReopened: if presentsUI { showReopenedNotice() }
+    case .terminalsReopened: terminalsDidReopen()
     }
   }
 

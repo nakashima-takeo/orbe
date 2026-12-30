@@ -13,6 +13,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   var tabFaces: [ObjectIdentifier: (tab: WorkspaceTab, face: GroupFacesView.TabFace)] = [:]
   let harnessResumeConnector: HarnessResumeConnector?
   var isShowingReopenedNotice = false
+  var isReopenedNoticePending = false
   weak var pendingAdapterRetryTab: WorkspaceTab?
   weak var lastExposedHarnessTab: WorkspaceTab?
   weak var shownHomeStream: HarnessStreamModel?
@@ -206,6 +207,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     refreshChrome()
     syncWindowBlur()
     syncWindowPinPresentation()
+    showPendingReopenedNotice()
   }
 
   func windowDidResignKey(_ notification: Notification) {

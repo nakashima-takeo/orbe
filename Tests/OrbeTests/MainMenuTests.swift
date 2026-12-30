@@ -35,16 +35,17 @@ final class MainMenuTests: OrbeTestCase {
   }
 
   func testMenuTitlesFollowLanguage() {
-    func quitTitle(_ language: Language) -> String? {
+    func title(_ action: Selector, _ language: Language) -> String? {
       let main = MainMenu.build(appName: "Orbe", language: language)
-      return main.items[0].submenu?.items
-        .first { $0.action == #selector(NSApplication.terminate(_:)) }?.title
+      return main.items[0].submenu?.items.first { $0.action == action }?.title
     }
     func editMenuTitle(_ language: Language) -> String? {
       MainMenu.build(appName: "Orbe", language: language).items[1].submenu?.title
     }
-    XCTAssertEqual(quitTitle(.ja), "Orbeを終了")
-    XCTAssertEqual(quitTitle(.en), "Quit Orbe")
+    XCTAssertEqual(title(#selector(NSApplication.hide(_:)), .ja), "画面を閉じる")
+    XCTAssertEqual(title(#selector(NSApplication.hide(_:)), .en), "Close Window")
+    XCTAssertEqual(title(#selector(NSApplication.terminate(_:)), .ja), "すべて終了")
+    XCTAssertEqual(title(#selector(NSApplication.terminate(_:)), .en), "Quit All")
     XCTAssertEqual(editMenuTitle(.ja), "編集")
     XCTAssertEqual(editMenuTitle(.en), "Edit")
   }
@@ -54,13 +55,10 @@ final class MainMenuTests: OrbeTestCase {
     guard let appMenu = main.items[0].submenu else {
       return XCTFail("items[0] がアプリメニューでない")
     }
-    guard let hide = appMenu.items.first(where: { $0.action == #selector(NSApplication.hide(_:)) })
-    else {
-      return XCTFail("Hide 項目が無い")
-    }
-    XCTAssertEqual(hide.keyEquivalent, "", "Hide は無割当（⌘H はヘルプが使う）")
-    let quit = appMenu.items.first { $0.action == #selector(NSApplication.terminate(_:)) }
-    XCTAssertEqual(quit?.keyEquivalent, "q", "⌘Q で終了")
+    let close = appMenu.items.first { $0.action == #selector(NSApplication.hide(_:)) }
+    XCTAssertEqual(close?.keyEquivalent, "q", "⌘Q で画面を閉じる")
+    let quitAll = appMenu.items.first { $0.action == #selector(NSApplication.terminate(_:)) }
+    XCTAssertEqual(quitAll?.keyEquivalent, "", "「すべて終了」は無割当")
     guard
       let hideOthers = appMenu.items.first(where: {
         $0.action == #selector(NSApplication.hideOtherApplications(_:))

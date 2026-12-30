@@ -1,8 +1,15 @@
 import AppKit
 
 extension WindowController {
-  func showReopenedNotice() {
-    guard !isShowingReopenedNotice else { return }
+  func terminalsDidReopen() {
+    guard presentsUI, !isShowingReopenedNotice else { return }
+    isReopenedNoticePending = true
+    showPendingReopenedNotice()
+  }
+
+  func showPendingReopenedNotice() {
+    guard isReopenedNoticePending, window.isOpen else { return }
+    isReopenedNoticePending = false
     isShowingReopenedNotice = true
     MainActor.assumeIsolated {
       TerminalsReopenedAlert.make(language: localization.language)

@@ -22,7 +22,9 @@ extension WindowController {
     jobWaitNotices = { MainActor.assumeIsolated { runner.waitNotices } }
     triggerProblemNotices = { MainActor.assumeIsolated { runner.triggerProblemNotices } }
     runner.onNotice = { [weak self] notice in
-      guard let self, let notification = self.notification(for: notice) else { return }
+      guard let self else { return }
+      if notice.wait != nil { refreshChrome() }
+      guard let notification = self.notification(for: notice) else { return }
       self.deliver(notification)
       switch notice.event {
       case .failed, .triggerProblem: self.missedJobNotices.add(notice)
@@ -30,7 +32,10 @@ extension WindowController {
       }
     }
     missedJobNotices.onOperation = { [weak self] in self?.userOperated(with: $0) }
-    runner.onWaitEnded = { [weak attentionStore] in attentionStore?.waitEnded($0) }
+    runner.onWaitEnded = { [weak self] in
+      self?.attentionStore.waitEnded($0)
+      self?.refreshChrome()
+    }
     session.isUsedByJobRun = { conversation in
       MainActor.assumeIsolated { runner.isUsing(conversation) }
     }
@@ -50,6 +55,13 @@ extension WindowController {
 }
 
 extension WindowController {
+  var jobWaitRows: [JobWaitRow] {
+    (jobWaitNotices?() ?? []).compactMap { notice in
+      workspaces.first { $0.id == notice.job.workspace }
+        .map { JobWaitRow(workspaceName: $0.name, notice: notice) }
+    }
+  }
+
   private func notification(for notice: JobNotice, others: Int = 0) -> ChromeNotification? {
     if let wait = notice.wait, visibleTab?.harnessBody?.conversationId == wait.conversation {
       return nil

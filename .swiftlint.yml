@@ -93,13 +93,13 @@ custom_rules:
   process_environment_seam:
     name: "環境変数の配列を書き換えるのは起動処理だけ"
     included: ".*/(Sources|Tests)/.*\\.swift"
-    excluded: ".*/Sources/Orbe/main\\.swift"
+    excluded: ".*/Sources/Orbe/App/OrbeApp\\.swift"
     # libghostty は `ghostty_init` の時点の環境変数の配列を、コピーを取らずに読み続ける。初期化の後に書き換えると、件数を
     # 増やしても減らしても、その後の libghostty の処理がクラッシュしうる。テストは本体のコードを同じプロセスで動かすので、
     # 本体も対象にする。
     regex: "\\b(?:setenv|unsetenv|putenv)\\b"
     match_kinds: [identifier]
-    message: "環境変数の配列を直接書き換えない。テストは TestEnvironment.set で変え、アプリは Sources/Orbe/main.swift で libghostty の初期化より前に変える"
+    message: "環境変数の配列を直接書き換えない。テストは TestEnvironment.set で変え、アプリは Sources/Orbe/App/OrbeApp.swift で libghostty の初期化より前に変える"
     severity: error
 
   system_beep_seam:
@@ -109,6 +109,16 @@ custom_rules:
     regex: "\\bNSSound\\b|\\bNSBeep\\s*\\(|\\bAudioServicesPlay(?:Alert|System)Sound(?:WithCompletion)?\\b"
     match_kinds: [identifier, typeidentifier]
     message: "警告音には SystemBeep.ring() を使用してください"
+    severity: error
+
+  timeline_view_seam:
+    name: "TimelineView は VisibleTimelineView 経由"
+    included: ".*/Sources/.*\\.swift"
+    excluded: ".*/Sources/Orbe/DesignSystem/VisibleTimelineView\\.swift"
+    # TimelineView は、載っているウィンドウが見えない間も更新を続け、CPU を使う。
+    regex: "\\bTimelineView\\b"
+    match_kinds: [identifier, typeidentifier]
+    message: "時刻に沿って変わる表示には、見えない間は止まる VisibleTimelineView を使用してください"
     severity: error
 
   external_open_seam:

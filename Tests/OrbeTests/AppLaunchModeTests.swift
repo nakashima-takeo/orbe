@@ -6,25 +6,61 @@ import XCTest
 
 final class AppLaunchModeTests: OrbeTestCase {
   func testBackgroundOnlyRequiresAnAffirmativePlistValue() {
-    let affirmative: [Any] = [true, "1", " TRUE\n", "\tYeS "]
-    for value in affirmative {
-      XCTAssertEqual(AppLaunchMode.resolve(infoDictionaryValue: value), .backgroundOnly, "\(value)")
-    }
-    let other: [Any?] = [nil, false, "0", "false", "no", "", "unknown", NSNumber(value: 1)]
-    for value in other {
-      XCTAssertEqual(
-        AppLaunchMode.resolve(infoDictionaryValue: value), .interactive, String(describing: value))
+    let launches: [(arguments: [String], mode: AppLaunchMode)] = [
+      (["Orbe"], .interactive), (["Orbe", "--background"], .screenClosed),
+    ]
+    for (arguments, mode) in launches {
+      let affirmative: [Any] = [true, "1", " TRUE\n", "\tYeS "]
+      for value in affirmative {
+        XCTAssertEqual(
+          AppLaunchMode.resolve(infoDictionaryValue: value, arguments: arguments), .backgroundOnly,
+          "\(value) \(arguments)")
+      }
+      let other: [Any?] = [nil, false, "0", "false", "no", "", "unknown", NSNumber(value: 1)]
+      for value in other {
+        XCTAssertEqual(
+          AppLaunchMode.resolve(infoDictionaryValue: value, arguments: arguments), mode,
+          "\(String(describing: value)) \(arguments)")
+      }
     }
   }
 
-  func testOnlyInteractiveLaunchAllowsActivationAndDesktopUI() {
-    XCTAssertTrue(AppLaunchMode.interactive.presentsUI)
-    XCTAssertEqual(AppLaunchMode.interactive.activationPolicy, .regular)
+  func testOnlyAnUnattendedLaunchForbidsActivationAndDesktopUI() {
+    for mode in [AppLaunchMode.interactive, .screenClosed] {
+      XCTAssertTrue(mode.presentsUI, "\(mode)")
+      XCTAssertEqual(mode.activationPolicy, .regular, "\(mode)")
+    }
     XCTAssertFalse(AppLaunchMode.backgroundOnly.presentsUI)
     XCTAssertEqual(AppLaunchMode.backgroundOnly.activationPolicy, .prohibited)
   }
 
-  func testOnlyInteractiveLaunchUsesTheAudioOutput() {
+  @MainActor func testTheScreenOpensOnReopeningAndUnhidingExceptInAnUnattendedLaunch() {
+    AppStatePersistence.save(
+      AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
+    let window = OrbeWindowFake()
+    let wc = WindowController(window: window, terminals: TabTerminalsFake())
+    defer { wc.finalizeHarnessForTermination() }
+    let operations: [(name: String, perform: @MainActor (AppDelegate) -> Void)] = [
+      ("開き直す", { _ = $0.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false) }),
+      (
+        "隠した状態の解除",
+        { $0.applicationDidUnhide(Notification(name: NSApplication.didUnhideNotification)) }
+      ),
+    ]
+    for (mode, opens) in [(AppLaunchMode.screenClosed, true), (.backgroundOnly, false)] {
+      let delegate = AppDelegate(launchMode: mode)
+      delegate.windowController = wc
+      for (name, perform) in operations {
+        window.isScreenOpen = false
+
+        perform(delegate)
+
+        XCTAssertEqual(window.isOpen, opens, "\(mode) \(name)")
+      }
+    }
+  }
+
+  func testOnlyAnUnattendedLaunchAvoidsTheAudioOutput() {
     let output = SoundPlayerFake()
     let original = AgentSoundOutput.makeOverride
     defer { AgentSoundOutput.makeOverride = original }
@@ -45,10 +81,13 @@ final class AppLaunchModeTests: OrbeTestCase {
     XCTAssertEqual(output.played, [])
     XCTAssertEqual(output.stopCount, 0)
 
-    playAndStop(.interactive)
-    XCTAssertEqual(creations, 1)
-    XCTAssertEqual(output.played, [.synth(.glass, event: .waiting, volume: 40)])
-    XCTAssertEqual(output.stopCount, 1)
+    for (count, mode) in [(1, AppLaunchMode.interactive), (2, .screenClosed)] {
+      playAndStop(mode)
+      XCTAssertEqual(creations, count, "\(mode)")
+      XCTAssertEqual(output.played.count, count, "\(mode)")
+      XCTAssertEqual(output.played.last, .synth(.glass, event: .waiting, volume: 40), "\(mode)")
+      XCTAssertEqual(output.stopCount, count, "\(mode)")
+    }
   }
 
   func testSystemPreferencesReturnRegisteredDefaultForUnsetKey() {

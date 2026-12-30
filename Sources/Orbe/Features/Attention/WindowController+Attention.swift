@@ -4,6 +4,7 @@ import OrbeSound
 extension WindowController {
   func refreshAttentionSnapshot() {
     attentionStore.apply(rows: AttentionSnapshot.rows(of: workspaces, localization: localization))
+    attentionStore.apply(jobWaits: jobWaitRows)
     if model.overlay == .attentionPalette {
       model.attentionPalette?.setRows(attentionStore.rows)
     }
