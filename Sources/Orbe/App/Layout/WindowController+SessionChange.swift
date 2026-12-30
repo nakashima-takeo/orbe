@@ -39,8 +39,7 @@ extension WindowController {
     case .settingApplied(let change, let scope, let target):
       settingDidApply(change, scope: scope, target: target)
     case .draftsFlushing(let tabs): settleHarnessDrafts(of: tabs)
-    case .homeAdvanced(let tab, let input, let needsDraftSave):
-      homeDidAdvance(from: tab, sending: input, needsDraftSave: needsDraftSave)
+    case .homeAdvanced(let tab, let input): homeDidAdvance(from: tab, sending: input)
     case .harnessReconciled:
       if let activeTab { syncOpenHarnessPalettes(for: activeTab) }
     case .tabsListed: model.worktreePaletteProvider?.tabsListed()

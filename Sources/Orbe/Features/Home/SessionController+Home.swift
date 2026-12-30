@@ -36,28 +36,24 @@ extension SessionController {
     let conversations = harnessConversationStore
     let input = body.pendingFirstInput
     let pending = body.pendingDraftRestoration
-    let keepsDraft = input?.origin != .composer
-    let movedDraft = Result {
-      try keepsDraft && !pending.contains(.composer)
-        ? conversations.loadComposerDraft(scope: .home) : nil
-    }
+    let scope = HarnessConversationScope.conversation(body.conversationId)
     body.stash.transfer(to: nextBody.stash, except: input?.stashSeq)
     nextBody.pendingDraftRestoration = pending
     body.pendingDraftRestoration.removeAll()
-    body.storageScope = .conversation(body.conversationId)
+    body.storageScope = scope
     store.replaceHomeTab(with: next)
-    var needsDraftSave = false
-    if flushSave(), case .success(let movedDraft) = movedDraft {
+    notify(.homeAdvanced(home.tab, sending: input))
+    if flushSave() {
       conversations.transferHomeOnAdvance(
-        toConversationId: body.conversationId, conversationStash: body.stash.items,
+        to: scope, conversationStash: body.stash.items,
         remainingHomeStash: pending.contains(.stash) ? nil : nextBody.stash.items,
-        movedComposerDraft: movedDraft, clearHomeDraft: !pending.contains(.composer))
-      needsDraftSave = keepsDraft && pending.contains(.composer)
+        movesComposerDraft: input?.origin != .composer,
+        isHomeDraftLoaded: !pending.contains(.composer))
     } else {
       conversations.removePendingComposerDraft(scope: .home)
+      conversations.removePendingComposerDraft(scope: scope)
       scheduleSave()
     }
-    notify(.homeAdvanced(home.tab, sending: input, needsDraftSave: needsDraftSave))
     notify(.chromeChanged)
   }
 

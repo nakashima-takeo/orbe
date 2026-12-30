@@ -1,16 +1,12 @@
 import AppKit
 
 extension WindowController {
-  func homeDidAdvance(
-    from tab: WorkspaceTab, sending input: HarnessHumanInput?, needsDraftSave: Bool
-  ) {
+  func homeDidAdvance(from tab: WorkspaceTab, sending input: HarnessHumanInput?) {
     MainActor.assumeIsolated {
       guard let body = tab.harnessBody, let stream = harnessHost(of: tab)?.streamModel
       else { return }
-      if needsDraftSave {
-        session.saveComposerDraft(
-          HarnessComposerModel.storableDraft(stream.composer.draft), of: body)
-      }
+      session.saveComposerDraft(
+        HarnessComposerModel.storableDraft(stream.composer.draft), of: body)
       let animated =
         stream === shownHomeStream && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
       if model.harnessStashPopover?.tabId == tab.id { dismissPalette() }
