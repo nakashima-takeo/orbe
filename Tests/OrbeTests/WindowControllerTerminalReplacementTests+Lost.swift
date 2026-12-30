@@ -206,8 +206,9 @@ extension WindowControllerTerminalReplacementTests {
     XCTAssertEqual(wc.current.tabs.count, 1)
   }
 
-  func testTheNoticeAppearsOnlyWhenAShellWasLostAndAllowsQuitting() throws {
-    let wc = try restore(tabCounts: [1], window: OrbeWindowFake())
+  func testTheNoticeAppearsOnAnOpenScreenOnlyWhenAShellWasLostAndAllowsQuitting() throws {
+    let window = OrbeWindowFake()
+    let wc = try restore(tabCounts: [1], window: window)
     pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
 
     lose([], showsNotice: true)
@@ -223,7 +224,19 @@ extension WindowControllerTerminalReplacementTests {
     wc.window.endSheet(sheet)
     XCTAssertNil(wc.window.attachedSheet, "同じ知らせが重なっている")
     lose([try XCTUnwrap(terminals.last)], showsNotice: true)
-    XCTAssertNotNil(wc.window.attachedSheet)
+    wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet))
+
+    window.isScreenOpen = false
+    let count = terminals.count
+    for _ in 0..<2 { lose([try XCTUnwrap(terminals.last)], showsNotice: true) }
+    XCTAssertNil(wc.window.attachedSheet, "閉じた画面に知らせを出している")
+    XCTAssertEqual(terminals.count, count + 2, "画面を閉じている間に、端末を開き直していない")
+    window.isScreenOpen = true
+    window.isKey = true
+    wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet, "画面を開いても知らせない"))
+    window.isKey = false
+    window.isKey = true
+    XCTAssertNil(wc.window.attachedSheet, "同じ知らせを 2 回出している")
   }
 
   func testWithoutUILostTerminalsAreReopenedWithoutTheNotice() throws {
