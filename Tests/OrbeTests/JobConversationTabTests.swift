@@ -24,6 +24,7 @@ final class JobConversationTabTests: OrbeTestCase {
     wc.harnessConfigStore.workspaceRoots = { [unowned self] in [folder] }
     runner = makeRunner()
     wc.connectJobs(runner)
+    wc.session.attention.connect(runner)
     var isReady = false
     runner.whenReady { isReady = true }
     pumpMain(until: { isReady }, "ジョブを操作できるようにならない")
@@ -277,6 +278,7 @@ final class JobConversationTabTests: OrbeTestCase {
     pumpMain(until: { runner.isIdle }, timeout: 20, "前提: 会話が止まる")
     runner = makeRunner()
     wc.connectJobs(runner)
+    wc.session.attention.connect(runner)
     XCTAssertEqual(runner.phase, .preparing, "前提")
 
     let tab = try XCTUnwrap(wc.openFirst(of: [conversation])?.tab)
@@ -303,6 +305,7 @@ final class JobConversationTabTests: OrbeTestCase {
     runner.close()
     runner = makeRunner()
     wc.connectJobs(runner)
+    wc.session.attention.connect(runner)
     _ = wc.session.openTab(workspaceIndex: wc.activeWorkspace, cwd: TestScratch.caseDir.path)
     for conversation in [UUID(), conversation] {
       XCTAssertNotNil(

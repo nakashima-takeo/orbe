@@ -44,6 +44,7 @@ extension WindowController {
       settingDidApply(change, scope: scope, target: target)
     case .tabsListed: model.worktreePaletteProvider?.tabsListed()
     case .terminalsReopened: terminalsDidReopen()
+    case .attentionUpdated: attentionDidUpdate()
     }
   }
 

@@ -13,21 +13,21 @@ extension JobConversationTabTests {
     pumpMain(until: { shown != first }, timeout: 20, "次の確認待ちを知らせない")
     let second = try XCTUnwrap(shown)
 
-    wc.remindOfJobs(isFrontmost: true)
+    wc.session.attention.remindOfJobs(isFrontmost: true)
     XCTAssertEqual(shown, second, "出ている間は替えない")
 
     wc.attentionStore.transientClicked()
-    wc.remindOfJobs(isFrontmost: true)
+    wc.session.attention.remindOfJobs(isFrontmost: true)
     XCTAssertEqual(shown, first, "クリックしたピルは、もう出ていない")
 
     wc.openConversation(of: first)
     expirePill()
-    wc.remindOfJobs(isFrontmost: false)
+    wc.session.attention.remindOfJobs(isFrontmost: false)
     XCTAssertEqual(shown, second, "会話のタブを見ている")
     XCTAssertEqual(try playedSounds(), [.waiting, .waiting])
 
     let failed = try fail("failing")
-    wc.remindOfJobs(isFrontmost: true)
+    wc.session.attention.remindOfJobs(isFrontmost: true)
     XCTAssertEqual(shown?.event, .failed(run: failed), "確認待ちが、失敗の知らせを消した")
   }
 
@@ -44,17 +44,17 @@ extension JobConversationTabTests {
     let sounds = try playedSounds()
 
     expirePill()
-    wc.remindOfJobs(isFrontmost: false)
+    wc.session.attention.remindOfJobs(isFrontmost: false)
     XCTAssertNotNil(shown?.wait, "スリープから戻っただけでは、失敗を出さない")
 
     window.isKey = true
     expirePill()
-    wc.remindOfJobs(isFrontmost: true)
+    wc.session.attention.remindOfJobs(isFrontmost: true)
     XCTAssertEqual(shown?.event, .failed(run: latest))
     XCTAssertEqual(others, "ほか 1 件")
 
     expirePill()
-    wc.remindOfJobs(isFrontmost: true)
+    wc.session.attention.remindOfJobs(isFrontmost: true)
     XCTAssertNotNil(shown?.wait, "失敗を 2 回出し直した")
     XCTAssertEqual(try playedSounds(), sounds)
   }
@@ -86,7 +86,7 @@ extension JobConversationTabTests {
     XCTAssertEqual(shown?.event, .failed(run: replaced))
     XCTAssertNil(others)
     wc.attentionStore.transient = nil
-    wc.remindOfJobs(isFrontmost: true)
+    wc.session.attention.remindOfJobs(isFrontmost: true)
     XCTAssertNil(shown)
   }
 
@@ -98,7 +98,7 @@ extension JobConversationTabTests {
     operate()
     wc.attentionStore.transient = nil
     operate()
-    wc.remindOfJobs(isFrontmost: true)
+    wc.session.attention.remindOfJobs(isFrontmost: true)
     XCTAssertNil(shown, "メニューバーが隠れている間に出し直した")
 
     window.isFullScreen = false
@@ -120,7 +120,7 @@ extension JobConversationTabTests {
 
     wc.attentionStore.transient = nil
     window.isKey = true
-    wc.remindOfJobs(isFrontmost: true)
+    wc.session.attention.remindOfJobs(isFrontmost: true)
 
     XCTAssertNil(shown)
   }

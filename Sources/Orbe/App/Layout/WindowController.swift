@@ -28,10 +28,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   var whenJobsReady: (@escaping () -> Void) -> Void = { $0() }
   var jobsToConfirm: ((UUID) -> HarnessCloseGate.WorkspaceJobs)?
   var jobConversations: ((_ run: UUID) throws -> [StepConversation])?
-  var jobWaitNotices: (() -> [JobNotice])?
-  var triggerProblemNotices: (() -> [JobNotice])?
   var foldersUsedByJobs: (() -> [String])?
-  let missedJobNotices = MissedJobNotices()
   var pendingConfigReload: DispatchWorkItem?
   var isApplyingRestoredSize = false
   var editorShownTab: WorkspaceTab? { store.screen.showsEditor ? activeTab : nil }
@@ -43,6 +40,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     }
   }
   let optionHold: OptionHoldMonitor
+  let userOperationMonitor: UserOperationMonitor
   var windowPin = WindowPinState()
   var pinAuraController: WindowPinAuraController?
   private var chromeDirty = false
@@ -97,6 +95,7 @@ final class WindowController: NSObject, NSWindowDelegate {
         model: model, translucency: chromeTranslucency, agentIconResolver: agentIconResolver,
         fontResolver: fontResolver, localization: session.localization))
     optionHold = OptionHoldMonitor(window: window)
+    userOperationMonitor = UserOperationMonitor(window: window)
     super.init()
     wireComponents()
     reportVisibility()
@@ -163,6 +162,7 @@ final class WindowController: NSObject, NSWindowDelegate {
 
   private func wireComponents() {
     wireOptionHold()
+    userOperationMonitor.onOperation = { [weak self] in self?.session.attention.userOperated() }
     wireHarnessWindowEvents()
     wireHarnessRuntime()
     wireSession()
@@ -193,7 +193,7 @@ final class WindowController: NSObject, NSWindowDelegate {
         selection: chromeSelection(of: current),
         location: chromeLocation,
         rollup: AgentRollup.ordered(AgentRollup.grandTotal(of: workspaces))))
-    refreshAttentionSnapshot()
+    session.attention.refresh()
     refreshClosedAgentsPalette()
     refreshTabAddMenuClosedAgents()
     refreshWorkspacePaletteLiveStates()

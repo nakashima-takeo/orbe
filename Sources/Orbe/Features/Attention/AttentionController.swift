@@ -3,6 +3,7 @@ import OrbeSound
 
 struct ScreenVisibility {
   var isKey = false
+  var isFullScreen = false
   var peekedTab: WorkspaceTab?
 }
 
@@ -25,6 +26,13 @@ final class AttentionController {
   let localization: LocalizationStore
   let soundPlayer: AgentSoundPlaying
   private(set) var visibility = ScreenVisibility()
+  var missedNotices: [JobNotice] = [] {
+    didSet { if missedNotices != oldValue { onUpdate?() } }
+  }
+  var jobWaitNotices: () -> [JobNotice] = { [] }
+  var triggerProblemNotices: () -> [JobNotice] = { [] }
+  var onUpdate: (() -> Void)?
+  private var needsRefresh = false
 
   init(
     store: SessionStore, settings: SettingsStore, localization: LocalizationStore,
@@ -57,8 +65,19 @@ final class AttentionController {
     }
   }
 
+  func setNeedsRefresh() {
+    guard !needsRefresh else { return }
+    needsRefresh = true
+    DispatchQueue.main.async { [weak self] in
+      if let self, needsRefresh { refresh() }
+    }
+  }
+
   func refresh() {
+    needsRefresh = false
     list.apply(rows: AttentionSnapshot.rows(of: store.workspaces, localization: localization))
+    list.apply(jobWaits: jobWaitRows)
+    onUpdate?()
   }
 
   func deliver(_ notification: ChromeNotification) {

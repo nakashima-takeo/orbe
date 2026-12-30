@@ -49,6 +49,8 @@ final class SessionController {
     harnessRuntime = MainActor.assumeIsolated { HarnessRuntime.open(for: saved) }
     savedFile = saved.file
     if let size = saved.file?.windowSize { store.setWindowSize(size) }
+    // 一覧の更新が次の更新を呼ばないよう、attention には返さない。
+    attention.onUpdate = { [weak self] in self?.onChange?(.attentionUpdated) }
     wireTerminals()
   }
 

@@ -1,12 +1,11 @@
 import AppKit
 
 extension WindowController {
-  func refreshAttentionSnapshot() {
-    session.attention.refresh()
-    attentionStore.apply(jobWaits: jobWaitRows)
+  func attentionDidUpdate() {
     if model.overlay == .attentionPalette {
       model.attentionPalette?.setRows(attentionStore.rows)
     }
+    userOperationMonitor.isActive = !session.attention.missedNotices.isEmpty
   }
 
   func toggleAttentionPalette() {

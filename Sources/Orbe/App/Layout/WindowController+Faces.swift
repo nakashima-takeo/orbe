@@ -41,7 +41,8 @@ extension WindowController {
   func reportVisibility() {
     session.attention.screenDidChange(
       ScreenVisibility(
-        isKey: window.isKeyWindow, peekedTab: optionHold.isHolding ? renderedEditorTab : nil))
+        isKey: window.isKeyWindow, isFullScreen: window.styleMask.contains(.fullScreen),
+        peekedTab: optionHold.isHolding ? renderedEditorTab : nil))
   }
 
   var allowsPeek: Bool {

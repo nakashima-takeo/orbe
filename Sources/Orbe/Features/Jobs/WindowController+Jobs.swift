@@ -19,23 +19,6 @@ extension WindowController {
     jobConversations = { run in
       try MainActor.assumeIsolated { try runner.conversationsToOpen(of: run) }
     }
-    jobWaitNotices = { MainActor.assumeIsolated { runner.waitNotices } }
-    triggerProblemNotices = { MainActor.assumeIsolated { runner.triggerProblemNotices } }
-    runner.onNotice = { [weak self] notice in
-      guard let self else { return }
-      if notice.wait != nil { refreshChrome() }
-      guard let notification = self.notification(for: notice) else { return }
-      self.session.attention.deliver(notification)
-      switch notice.event {
-      case .failed, .triggerProblem: self.missedJobNotices.add(notice)
-      case .waitingInput, .succeeded: break
-      }
-    }
-    missedJobNotices.onOperation = { [weak self] in self?.userOperated(with: $0) }
-    runner.onWaitEnded = { [weak self] in
-      self?.attentionStore.waitEnded($0)
-      self?.refreshChrome()
-    }
     session.isUsedByJobRun = { conversation in
       MainActor.assumeIsolated { runner.isUsing(conversation) }
     }
@@ -45,7 +28,7 @@ extension WindowController {
     }
     runner.onRunsEnded = { [weak self] in self?.resumeConversationsAwaitingJobs() }
     runner.onRunResumed = { [weak self] run in
-      self?.missedJobNotices.notices.removeAll { $0.run == run }
+      self?.session.attention.runResumed(run)
       self?.resumeConversationsAwaitingJobs()
     }
     runner.whenReady { [weak self] in
@@ -55,82 +38,8 @@ extension WindowController {
 }
 
 extension WindowController {
-  var jobWaitRows: [JobWaitRow] {
-    (jobWaitNotices?() ?? []).compactMap { notice in
-      workspaces.first { $0.id == notice.job.workspace }
-        .map { JobWaitRow(workspaceName: $0.name, notice: notice) }
-    }
-  }
-
-  private func notification(
-    for notice: JobNotice, others: Int = 0
-  ) -> AttentionController.ChromeNotification? {
-    if let wait = notice.wait, visibleTab?.harnessBody?.conversationId == wait.conversation {
-      return nil
-    }
-    guard let workspace = workspaces.first(where: { $0.id == notice.job.workspace }) else {
-      return nil
-    }
-    let status: L10nKey =
-      switch notice.event {
-      case .waitingInput: .menubarJobWaiting
-      case .failed: .menubarJobFailed
-      case .succeeded: .menubarJobDone
-      case .triggerProblem(.stopped, _): .menubarJobStopped
-      case .triggerProblem(.check, _): .menubarJobCheckFailed
-      case .triggerProblem(.condition, _): .menubarJobConditionError
-      }
-    return AttentionController.ChromeNotification(
-      content: .job(
-        notice, status: localization.string(status),
-        others: others == 0 ? nil : localization.format(.menubarJobOthers, others)),
-      settings: settingsStore.effective(override: workspace.settingsOverride))
-  }
-
-  func remindOfJobs(isFrontmost: Bool) {
-    guard shownPill == nil, !(isFrontmost && !isFullScreen && remindOfMissedNotice())
-    else { return }
-    let waits = (jobWaitNotices?() ?? []).lazy.compactMap { self.notification(for: $0) }
-    waits.first.map(session.attention.showTransient)
-  }
-
-  private func userOperated(with event: NSEvent) {
-    guard window.isKeyWindow, event.window === window, !isFullScreen else { return }
-    if let shownPill {
-      missedJobNotices.notices.removeAll { $0 == shownPill.jobNotice }
-    } else {
-      _ = remindOfMissedNotice()
-    }
-  }
-
-  private func remindOfMissedNotice() -> Bool {
-    let current = triggerProblemNotices?() ?? []
-    let missed = missedJobNotices.notices.filter { notice in
-      notification(for: notice) != nil
-        && (!notice.isTriggerProblem
-          || current.contains { $0.job == notice.job && $0.event == notice.event })
-    }
-    let problems = missed.filter(\.isTriggerProblem)
-    let failures = missed.filter { !$0.isTriggerProblem }
-    missedJobNotices.notices = problems.isEmpty ? [] : failures
-    let first = problems.isEmpty ? failures : problems
-    guard let latest = first.last,
-      let reminder = notification(for: latest, others: first.count - 1)
-    else { return false }
-    session.attention.showTransient(reminder)
-    return true
-  }
-
-  private var isFullScreen: Bool { window.styleMask.contains(.fullScreen) }
-
-  private var shownPill: AttentionStore.Transient? {
-    attentionStore.transient.flatMap { $0.isShowing ? $0 : nil }
-  }
-}
-
-extension WindowController {
   func openConversation(of notice: JobNotice) {
-    missedJobNotices.notices.removeAll { $0 == notice }
+    session.attention.markSeen(notice)
     guard !model.overlayMustStayOpen else { return }
     let conversations = notice.run.flatMap { try? jobConversations?($0) } ?? []
     let notified = conversations.filter { $0.id == notice.wait?.conversation }

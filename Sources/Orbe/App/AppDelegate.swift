@@ -108,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     jobRunner = runner
     ControlServer.shared.jobs = runner
     windowController.connectJobs(runner)
+    windowController.session.attention.connect(runner)
   }
 
   func applicationDidBecomeActive(_ notification: Notification) {
@@ -120,7 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func remindOfJobs(isFrontmost: Bool) {
     DispatchQueue.main.async { [weak self] in
-      self?.windowController?.remindOfJobs(isFrontmost: isFrontmost)
+      self?.windowController?.session.attention.remindOfJobs(isFrontmost: isFrontmost)
     }
   }
 

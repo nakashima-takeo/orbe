@@ -12,7 +12,15 @@ class OrbeWindowFake: OrbeWindow {
     }
   }
   var pointer = NSPoint(x: -10_000, y: -10_000)
-  var isFullScreen = false
+  var isFullScreen = false {
+    didSet {
+      guard isFullScreen != oldValue else { return }
+      NotificationCenter.default.post(
+        name: isFullScreen
+          ? NSWindow.didEnterFullScreenNotification : NSWindow.didExitFullScreenNotification,
+        object: self)
+    }
+  }
   var isScreenOpen = true
   private(set) var bringToFrontCount = 0
   private var pendingSheets:
