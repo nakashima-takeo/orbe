@@ -4,13 +4,19 @@ import XCTest
 
 @MainActor
 final class SettingsPaletteLoginItemTests: OrbeTestCase {
-  private func makePalette(_ backend: FakeLoginItemBackend?) -> SettingsPaletteModel {
+  private func makePalette(
+    _ backend: FakeLoginItemBackend?, readsStatus: Bool = true
+  ) -> SettingsPaletteModel {
     let palette = SettingsPaletteModel(
       values: ScopedSettingsValues(global: SettingsLayer(), override: SettingsLayer()),
       fontNames: [], agents: [], localization: LocalizationStore(language: .ja),
       update: UpdateState(currentVersion: "0.1.0"),
-      loginItem: backend.map { LoginItem(backend: $0) })
+      loginItem: backend.map { LoginItem(backend: $0, queue: $0.queue) })
     if let index = palette.rootRowIndex(for: .loginItem) { palette.render.selected = index }
+    if readsStatus {
+      palette.loginItem?.refresh()
+      backend?.waitForResults()
+    }
     return palette
   }
 
@@ -25,6 +31,42 @@ final class SettingsPaletteLoginItemTests: OrbeTestCase {
     XCTAssertEqual(palette.rootRowIndex(for: .loginItem), update + 1)
   }
 
+  func testUntilTheStatusIsReadTheRowHasNoValueAndIgnoresKeys() {
+    let backend = FakeLoginItemBackend(status: .off)
+    let palette = makePalette(backend, readsStatus: false)
+    palette.render.onActivate()
+    palette.render.onLeft()
+    XCTAssertTrue(palette.render.onRight())
+    backend.waitForResults()
+    XCTAssertEqual(row(palette).label, "ログイン時に起動")
+    XCTAssertEqual([backend.registerCount, backend.unregisterCount], [0, 0])
+
+    palette.loginItem?.refresh()
+    backend.waitForResults()
+    XCTAssertEqual(row(palette).label, "ログイン時に起動  オフ")
+  }
+
+  func testMacOSIsNeverAskedOnTheMainThread() {
+    let backend = FakeLoginItemBackend(status: .off)
+    let palette = makePalette(backend)
+    palette.render.onActivate()
+    backend.waitForResults()
+    palette.render.onActivate()
+    backend.waitForResults()
+    XCTAssertEqual([backend.registerCount, backend.unregisterCount], [1, 1])
+    XCTAssertEqual(backend.mainThreadRequestCount, 0)
+  }
+
+  func testPressingTwiceBeforeTheResultSwitchesOnce() {
+    let backend = FakeLoginItemBackend(status: .off)
+    let palette = makePalette(backend)
+    palette.render.onActivate()
+    palette.render.onActivate()
+    backend.waitForResults()
+    XCTAssertEqual(row(palette).label, "ログイン時に起動  オン")
+    XCTAssertEqual([backend.registerCount, backend.unregisterCount], [1, 0])
+  }
+
   func testEnterAndArrowsSwitchTheRegistration() {
     let backend = FakeLoginItemBackend(status: .off)
     let palette = makePalette(backend)
@@ -32,10 +74,13 @@ final class SettingsPaletteLoginItemTests: OrbeTestCase {
     XCTAssertEqual(row(palette).detail, "画面を開かずに起動")
 
     palette.render.onActivate()
+    backend.waitForResults()
     XCTAssertEqual(row(palette).label, "ログイン時に起動  オン")
     palette.render.onLeft()
+    backend.waitForResults()
     XCTAssertEqual(row(palette).label, "ログイン時に起動  オフ")
     XCTAssertTrue(palette.render.onRight())
+    backend.waitForResults()
     XCTAssertEqual(row(palette).label, "ログイン時に起動  オン")
     XCTAssertEqual([backend.registerCount, backend.unregisterCount], [2, 1])
   }
@@ -47,6 +92,7 @@ final class SettingsPaletteLoginItemTests: OrbeTestCase {
     XCTAssertEqual(row(palette).detail, "システム設定の「ログイン項目」で変更できます")
 
     palette.render.onActivate()
+    backend.waitForResults()
     XCTAssertEqual(backend.openSystemSettingsCount, 1)
     XCTAssertEqual([backend.registerCount, backend.unregisterCount], [0, 0])
   }
@@ -57,6 +103,7 @@ final class SettingsPaletteLoginItemTests: OrbeTestCase {
     backend.status = .off
 
     palette.render.onActivate()
+    backend.waitForResults()
     XCTAssertEqual(row(palette).label, "ログイン時に起動  オフ")
     XCTAssertEqual([backend.registerCount, backend.unregisterCount], [0, 0])
   }
@@ -67,12 +114,14 @@ final class SettingsPaletteLoginItemTests: OrbeTestCase {
     let palette = makePalette(backend)
 
     palette.render.onActivate()
+    backend.waitForResults()
     XCTAssertEqual(row(palette).label, "ログイン時に起動  オフ")
     XCTAssertEqual(row(palette).detail, "変更できませんでした。システム設定の「ログイン項目」で変更してください")
     XCTAssertTrue(row(palette).failure)
     XCTAssertTrue(row(palette).enabled)
 
-    palette.refreshLoginItem()
+    palette.loginItem?.refresh()
+    backend.waitForResults()
     XCTAssertFalse(row(palette).failure)
     XCTAssertEqual(row(palette).detail, "画面を開かずに起動")
   }
@@ -80,9 +129,11 @@ final class SettingsPaletteLoginItemTests: OrbeTestCase {
   func testNeedingApprovalAfterTheChangeIsNotAFailure() {
     let backend = FakeLoginItemBackend(status: .off)
     backend.statusAfterRegister = .disabledInSystemSettings
+    backend.registerError = CocoaError(.featureUnsupported)
     let palette = makePalette(backend)
 
     palette.render.onActivate()
+    backend.waitForResults()
     XCTAssertEqual(row(palette).label, "ログイン時に起動  システム設定で無効")
     XCTAssertFalse(row(palette).failure)
   }
@@ -94,8 +145,10 @@ final class SettingsPaletteLoginItemTests: OrbeTestCase {
 
     palette.render.query = "ログイン時"
     palette.render.onQueryChange()
+    backend.waitForResults()
     XCTAssertEqual(palette.render.rows.last?.label, "ログイン時に起動  オフ")
-    palette.refreshLoginItem()
+    palette.loginItem?.refresh()
+    backend.waitForResults()
     XCTAssertEqual(palette.render.rows.last?.label, "ログイン時に起動  オン")
     XCTAssertEqual(palette.render.rows.count, 2)
   }
@@ -107,7 +160,8 @@ final class SettingsPaletteLoginItemTests: OrbeTestCase {
     let rows = palette.render.rows.count
     backend.status = .on
 
-    palette.refreshLoginItem()
+    palette.loginItem?.refresh()
+    backend.waitForResults()
     XCTAssertEqual(palette.render.rows.count, rows)
     palette.returnToRoot()
     let index = palette.rootRowIndex(for: .loginItem) ?? 0

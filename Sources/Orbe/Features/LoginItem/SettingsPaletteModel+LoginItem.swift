@@ -1,46 +1,28 @@
 import Foundation
 
 extension SettingsPaletteModel {
+  func bindLoginItem() {
+    loginItem?.onUpdate = { [weak self] in
+      guard let self, case .root = self.mode else { return }
+      self.rebuild()
+    }
+  }
+
   func loginItemRowItem() -> PaletteModel.RowItem {
-    let value: L10nKey
+    let value: L10nKey?
     let note: L10nKey
-    switch loginItemStatus {
+    switch loginItem?.status {
     case .on: (value, note) = (.settingsToggleOn, .settingsLoginItemNote)
     case .off: (value, note) = (.settingsToggleOff, .settingsLoginItemNote)
     case .disabledInSystemSettings:
       (value, note) = (.settingsLoginItemDisabled, .settingsLoginItemDisabledNote)
+    case nil: (value, note) = (nil, .settingsLoginItemNote)
     }
+    let label = localization.string(.settingsLoginItemLabel)
+    let changeFailed = loginItem?.changeFailed == true
     return PaletteModel.RowItem(
-      label: localization.string(.settingsLoginItemLabel) + "  " + localization.string(value),
-      failure: loginItemChangeFailed,
-      detail: localization.string(loginItemChangeFailed ? .settingsLoginItemChangeFailed : note))
-  }
-
-  func activateLoginItemRow() {
-    guard let loginItem else { return }
-    let shown = loginItemStatus
-    readLoginItemStatus()
-    if loginItemStatus == shown {
-      switch shown {
-      case .on, .off:
-        let target: LoginItem.Status = shown == .on ? .off : .on
-        loginItemStatus = loginItem.turn(on: target == .on)
-        loginItemChangeFailed = loginItemStatus == shown
-      case .disabledInSystemSettings:
-        loginItem.openSystemSettings()
-      }
-    }
-    rebuild()
-  }
-
-  func refreshLoginItem() {
-    guard loginItem != nil else { return }
-    readLoginItemStatus()
-    if case .root = mode { rebuild() }
-  }
-
-  private func readLoginItemStatus() {
-    loginItemStatus = loginItem?.status ?? .off
-    loginItemChangeFailed = false
+      label: value.map { label + "  " + localization.string($0) } ?? label,
+      failure: changeFailed,
+      detail: localization.string(changeFailed ? .settingsLoginItemChangeFailed : note))
   }
 }

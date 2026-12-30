@@ -40,6 +40,7 @@ extension WindowController {
     model.settingsPalette = p
     model.overlay = .settingsPalette
     p.startHarnessExtensionScan()
+    loginItem?.refresh()
     p.focus()
     reconfirmFocusNextTick()
   }

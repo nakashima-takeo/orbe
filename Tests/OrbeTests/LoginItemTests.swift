@@ -1,15 +1,18 @@
 import Foundation
 import OrbePaths
-import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
 
 final class LoginItemTests: OrbeTestCase {
-  private func launch(_ backend: FakeLoginItemBackend, channel: OrbePaths.Channel = .release) {
-    let item = LoginItem(backend: backend, channel: channel)
+  @discardableResult
+  private func launch(
+    _ backend: FakeLoginItemBackend, channel: OrbePaths.Channel = .release
+  ) -> LoginItem {
+    let item = LoginItem(backend: backend, channel: channel, queue: backend.queue)
     item.prepareAtLaunch()
-    _ = item.status
+    backend.waitForResults()
+    return item
   }
 
   private var isSettled: Bool {
@@ -63,8 +66,13 @@ final class LoginItemTests: OrbeTestCase {
       AppPreferences.current = InMemoryPreferences()
       let backend = FakeLoginItemBackend(status: .on)
       backend.statusAfterUnregister = accepted ? .off : nil
-      let item = LoginItem(backend: backend, channel: .release)
-      XCTAssertEqual(item.turn(on: false), accepted ? .off : .on)
+      let item = LoginItem(backend: backend, channel: .release, queue: backend.queue)
+      item.refresh()
+      backend.waitForResults()
+      XCTAssertFalse(isSettled)
+      item.toggle()
+      backend.waitForResults()
+      XCTAssertEqual(item.status, accepted ? .off : .on)
 
       backend.status = .off
       launch(backend)
@@ -75,14 +83,18 @@ final class LoginItemTests: OrbeTestCase {
   func testReopeningAtLoginIsExcludedOnlyWhileOn() {
     let registered = FakeLoginItemBackend(status: .off)
     launch(registered)
-    pumpMain(until: { registered.excludeCount == 1 }, "登録した起動で対象から外す")
+    XCTAssertEqual(registered.excludeCount, 1)
 
     let off = FakeLoginItemBackend(status: .off)
-    let item = LoginItem(backend: off, channel: .dev)
-    item.prepareAtLaunch()
-    _ = item.turn(on: false)
+    let item = launch(off, channel: .dev)
     XCTAssertEqual(off.excludeCount, 0)
-    XCTAssertEqual(item.turn(on: true), .on)
+    item.toggle()
+    off.waitForResults()
+    XCTAssertEqual(item.status, .on)
+    XCTAssertEqual(off.excludeCount, 1)
+    item.toggle()
+    off.waitForResults()
+    XCTAssertEqual(item.status, .off)
     XCTAssertEqual(off.excludeCount, 1)
   }
 

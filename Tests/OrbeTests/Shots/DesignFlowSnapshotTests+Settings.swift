@@ -199,7 +199,7 @@ extension DesignFlowSnapshotTests {
       fontNames: [], agents: ["claude"],
       localization: LocalizationStore(language: .ja),
       update: UpdateState(currentVersion: "0.9.0"),
-      loginItem: LoginItem(backend: backend),
+      loginItem: LoginItem(backend: backend, queue: backend.queue),
       cmdTapPermissionGranted: { true })
     let stage = NSSize(width: 640, height: 520)
     try flow(
@@ -207,20 +207,35 @@ extension DesignFlowSnapshotTests {
       render: { paletteOverlaySnapshot(settings.render, canvas: stage) },
       appearances: [true, false],
       steps: [
-        ("off", { settings.render.selected = settings.rootRowIndex(for: .loginItem) ?? 0 }),
-        ("on", { settings.render.onActivate() }),
+        ("reading", { settings.render.selected = settings.rootRowIndex(for: .loginItem) ?? 0 }),
+        (
+          "off",
+          {
+            settings.loginItem?.refresh()
+            backend.waitForResults()
+          }
+        ),
+        (
+          "on",
+          {
+            settings.render.onActivate()
+            backend.waitForResults()
+          }
+        ),
         (
           "change_failed",
           {
             backend.statusAfterUnregister = nil
             settings.render.onActivate()
+            backend.waitForResults()
           }
         ),
         (
           "disabled_in_system_settings",
           {
             backend.status = .disabledInSystemSettings
-            settings.refreshLoginItem()
+            settings.loginItem?.refresh()
+            backend.waitForResults()
           }
         ),
       ])

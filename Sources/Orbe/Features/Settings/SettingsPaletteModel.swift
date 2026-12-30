@@ -77,8 +77,6 @@ import SwiftUI
   var values: ScopedSettingsValues
   let update: UpdateState?
   @ObservationIgnored let loginItem: LoginItem?
-  var loginItemStatus: LoginItem.Status
-  var loginItemChangeFailed = false
   let fontNames: [String]
   let allFontNames: [String]
   var detectedAgents: [String]
@@ -118,7 +116,6 @@ import SwiftUI
     self.values = values
     self.update = update
     self.loginItem = loginItem
-    loginItemStatus = loginItem?.status ?? .off
     self.fontNames = fontNames
     self.allFontNames = allFontNames
     self.detectedAgents = agents
@@ -154,6 +151,7 @@ import SwiftUI
     render.onBacktab = { [weak self] in self?.handleTab(forward: false) ?? false }
     render.onTapSegment = { [weak self] i in self?.tapSegment(i) }
     bindHarnessExtensionSummary()
+    bindLoginItem()
     rebuild()
     render.place(rootRowIndex(for: .setting(.fontSize)) ?? 0)
     render.clampSelection()
