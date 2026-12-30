@@ -214,6 +214,33 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
       "スキル「kit:a」はリポジトリ層とユーザー層のプラグイン一覧の読み込みが不完全なため利用できません。")
   }
 
+  func testRejectionReasonPrefersNameCollisionOverBrokenDefinition() throws {
+    let packages: KeyValuePairs<String, URL> = [
+      "check": home, "team": orbe,
+      "kit-check": home.appendingPathComponent("plugins/kit"),
+      "tools-check": orbe.appendingPathComponent("plugins/tools"),
+    ]
+    for (name, root) in packages {
+      try Fixture.agent(in: root, "a/\(name)")
+      try Fixture.agent(in: root, "b/\(name)")
+    }
+    try Fixture.agent(in: home.appendingPathComponent("plugins/tools"), "tools-check")
+
+    let runtime = loadExtensionCatalog(
+      userRoot: home, repository: repo, policy: Fixture.policy(trusted: true)
+    ).runtime
+
+    for name in ["check", "team", "kit:kit-check"] {
+      XCTAssertEqual(
+        runtime.resolveAgentForStart(name: name).reason,
+        "エージェント「\(name)」は同一コンテナ内で名前が衝突しているため利用できません。")
+    }
+    XCTAssertEqual(
+      runtime.resolveAgentForStart(name: "tools:tools-check").reason,
+      "リポジトリ層のプラグイン「tools」にあるエージェント「tools:tools-check」は名前が衝突しているため利用できません。",
+      "ユーザー層の同名プラグインにある有効な定義へ切り替えない")
+  }
+
   private func statuses(_ entries: [HarnessExtensionSkillEntry]) -> [String: String] {
     Dictionary(
       uniqueKeysWithValues: entries.map {

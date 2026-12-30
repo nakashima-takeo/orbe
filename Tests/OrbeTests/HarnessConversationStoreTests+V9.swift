@@ -30,10 +30,12 @@ extension HarnessConversationStoreTests {
         (?1, 's1', 3, 'tool-rejected',
           '{"type":"tool-rejected","tool":"Agent","error":"不可","reason":"role-skill-unavailable"}', 0)
       """, [.text(id)])
+    try rawDatabase().exec("UPDATE sessions SET effort = 'high' WHERE id = 's2'")
 
     let migrated = openStore()
     defer { migrated.close() }
     let sessions = try migrated.loadConversation(id: id).sessions
+    XCTAssertEqual(sessions.map(\.effort), [nil, "high"])
     XCTAssertEqual(
       sessions.first?.entries,
       [
@@ -61,24 +63,40 @@ extension HarnessConversationStoreTests {
       ])
   }
 
-  func testV9MigrationPreservesUnreadablePayloadAndOnlyIsolatesItsConversation() throws {
+  func testV9MigrationPreservesUnreadablePayloadsAndOnlyIsolatesTheirConversations() throws {
     let store = openStore()
-    let bad = seedConversation(in: store)
     let good = seedConversation(in: store)
+    let broken = [
+      seedConversation(in: store): "{",
+      seedConversation(in: store):
+        #"{"type":"connected","resumed":true,"agent":"acp","version":"1","tools":[-1e400]}"#,
+    ]
     store.close()
     try replaceWithV5Database(thenMigrateTo: 9)
-    try rawDatabase().run(
+    try rawDatabase().exec(
       """
       UPDATE entries SET entry_type = 'connected', payload_json =
-        CASE WHEN conversation_id = ? THEN '{' ELSE
-          '{"type":"connected","resumed":true,"agent":"acp","version":"1",
-            "systemPromptDelivery":"standard","tools":[]}' END
-      """, [.text(bad)])
+        '{"type":"connected","resumed":true,"agent":"acp","version":"1",
+          "systemPromptDelivery":"standard","tools":[]}'
+      """)
+    for (id, payload) in broken {
+      try rawDatabase().run(
+        "UPDATE entries SET payload_json = ? WHERE conversation_id = ?",
+        [.text(payload), .text(id)]
+      )
+    }
 
     let migrated = openStore()
     defer { migrated.close() }
-    XCTAssertThrowsError(try migrated.loadConversation(id: bad)) { error in
-      XCTAssertEqual(error as? HarnessStoreError, .corruptConversation(bad))
+    let db = try migrated.requireDatabase().db
+    for (id, payload) in broken {
+      XCTAssertThrowsError(try migrated.loadConversation(id: id)) { error in
+        XCTAssertEqual(error as? HarnessStoreError, .corruptConversation(id))
+      }
+      let payloads = try db.select(
+        "SELECT payload_json FROM entries WHERE conversation_id = ?", [.text(id)]
+      ) { $0.text(at: 0) }
+      XCTAssertEqual(payloads, [payload])
     }
     XCTAssertEqual(
       try migrated.loadConversation(id: good).sessions.first?.entries,
@@ -88,10 +106,5 @@ extension HarnessConversationStoreTests {
             resumed: true, acpAgent: "acp", version: "1", agent: nil, agentSource: nil,
             systemPromptDelivery: .standard, tools: [], model: nil))
       ])
-    let db = try migrated.requireDatabase().db
-    let payloads = try db.select(
-      "SELECT payload_json FROM entries WHERE conversation_id = ?", [.text(bad)]
-    ) { $0.text(at: 0) }
-    XCTAssertEqual(payloads, ["{"])
   }
 }

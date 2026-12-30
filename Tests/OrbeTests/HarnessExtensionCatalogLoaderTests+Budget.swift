@@ -59,6 +59,30 @@ extension HarnessExtensionCatalogLoaderTests {
         + "（ユーザー層の同名プラグインへは切り替えません）。")
   }
 
+  func testAgentSubfoldersWithoutDocumentsConsumeTheLayerBudget() throws {
+    let home = TestScratch.caseDir.appendingPathComponent("home")
+    try Fixture.executable(at: home.appendingPathComponent("bin/tool"))
+    let command = "${PLUGIN_ROOT}/" + dotPrefixedPath("bin/tool", dots: 1_978)
+    let steps = HarnessExtensionPackageReader.LayerBudget.maxResolutionSteps
+    let (serverCount, remainder) = steps.quotientAndRemainder(dividingBy: 1_980)
+    let servers = (0..<serverCount).map { "\"s\($0)\": {\"command\": \"\(command)\"}" }
+    try Fixture.mcp(in: home, "{\"mcpServers\": {\(servers.joined(separator: ","))}}")
+    for index in 0...remainder {
+      try FileManager.default.createDirectory(
+        at: home.appendingPathComponent("agents/d\(index)"), withIntermediateDirectories: true)
+    }
+
+    let standalone = loadExtensionCatalog(
+      userRoot: home, repository: nil, policy: Fixture.policy(trusted: false)
+    ).full.userStandalone
+
+    XCTAssertFalse(standalone.mcpIncomplete, "agents/ の走査より前には予算が尽きない")
+    XCTAssertTrue(standalone.agentsIncomplete)
+    XCTAssertEqual(
+      standalone.diagnostics.map { "\($0.section):\($0.diagnostic.code)" },
+      ["agents:layerReadLimitExceeded"])
+  }
+
   private func dotPrefixedPath(_ file: String, dots: Int) -> String {
     String(repeating: "./", count: dots) + file
   }

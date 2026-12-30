@@ -189,6 +189,12 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     try Fixture.executable(at: interpreter)
     try Fixture.symlink(dotfiles.appendingPathComponent(".venv/bin/python"), to: interpreter)
     try Fixture.write("x", to: dotfiles.appendingPathComponent("plain"))
+    let elsewhere = TestScratch.caseDir.appendingPathComponent("elsewhere")
+    try Fixture.executable(at: elsewhere.appendingPathComponent("bin/run"))
+    try FileManager.default.createDirectory(
+      at: elsewhere.appendingPathComponent("deep"), withIntermediateDirectories: true)
+    try Fixture.symlink(
+      dotfiles.appendingPathComponent("shared"), to: elsewhere.appendingPathComponent("deep"))
     try Fixture.symlink(home.appendingPathComponent("plugins/kit"), to: dotfiles)
     try Fixture.mcp(
       in: dotfiles,
@@ -196,6 +202,7 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
       {"mcpServers": {
         "run": {"command": "${PLUGIN_ROOT}/bin/run"},
         "venv": {"command": "${PLUGIN_ROOT}/.venv/bin/python"},
+        "linkedParent": {"command": "shared/../bin/run"},
         "plain": {"command": "${PLUGIN_ROOT}/plain"},
         "slash": {"command": "${PLUGIN_ROOT}/bin/run/"},
         "parent": {"command": "bin/.."},
@@ -223,6 +230,12 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
           resolvedPath: "\(root)/.venv/bin/python", raw: "${PLUGIN_ROOT}/.venv/bin/python"),
         args: [], env: []),
       "最終成分のシンボリックリンクを剥がさない")
+    XCTAssertEqual(
+      entries.first { $0.server.name == "linkedParent" }?.server.transport,
+      .stdio(
+        command: .packageRelative(resolvedPath: "\(root)/bin/run", raw: "shared/../bin/run"),
+        args: [], env: []),
+      "リンク先の親ではなく、パスの表記上の親へ戻る")
     XCTAssertEqual(codes["plain"], [.notExecutable])
     XCTAssertEqual(codes["slash"], [.notARegularFile])
     XCTAssertEqual(codes["parent"], [.notARegularFile])
