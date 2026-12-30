@@ -62,13 +62,10 @@ extension AgentSlot {
       self = .none
       return hadAgent
     }
-    if case .live(let session, var report?) = self, session.command == hookReport.agent,
-      case .state(var turn) = report.notified
+    if case .live(let session, let report?) = self, session.command == hookReport.agent,
+      case .state(let turn) = report.notified
     {
-      let sessionId = turn.take(hookReport, isRunning: report.isRunning)
-      report.notified = .state(turn)
-      self = .live(
-        session: session.updated(command: session.command, sessionId: sessionId), report: report)
+      self = turn.taking(hookReport, at: date, session: session, report: report)
       return false
     }
     let startsOver = hookReport.state == "idle" || hookReport.agent != session?.command
@@ -150,6 +147,8 @@ extension AgentSlot {
     var session = current.session ?? AgentSession(command: command, sessionId: nil)
     let prior = current.report
     var turn = AgentReport.Turn(continuing: prior)
+    // CLI は、同じ完了を送り直すことがある。
+    if status.endsTurn, turn.endedAt != nil, prior?.state == "idle" { return false }
     let state: String
     var message: AgentReport.Message?
     switch status.state {
@@ -172,6 +171,7 @@ extension AgentSlot {
     case .clear:
       return false
     }
+    turn.endedAt = status.endsTurn ? turn.endedAt ?? date : nil
     let ongoing = prior?.state == state ? prior : nil
     self = .live(
       session: session,
@@ -183,6 +183,8 @@ extension AgentSlot {
 }
 
 extension ProgramStatus {
+  fileprivate var endsTurn: Bool { state == .done || state == .error }
+
   fileprivate var reportMessage: AgentReport.Message? {
     message.map { .text(AgentMessage(text: $0)) }
   }
@@ -215,6 +217,7 @@ struct AgentReport: Equatable {
     var hasConversation = false
     var completion: Completion?
     var question: AgentMessage?
+    var endedAt: Date?
   }
 
   var state: String
@@ -234,6 +237,11 @@ extension AgentReport {
 }
 
 extension AgentReport.Message {
+  fileprivate var isFailure: Bool {
+    if case .turnFailed = self { return true }
+    return false
+  }
+
   fileprivate var isFromTool: Bool {
     if case .text(let message) = self { return message.source == "tool" }
     return false
@@ -254,16 +262,30 @@ extension AgentReport.Turn {
     }
   }
 
-  fileprivate mutating func take(_ report: AgentHookReport, isRunning: Bool) -> String? {
-    question = report.state == "waiting" ? report.agentMessage : nil
-    if report.state == "done" {
-      completion = AgentReport.Completion(sessionId: report.sessionId, message: report.agentMessage)
-      return nil
+  fileprivate func taking(
+    _ hookReport: AgentHookReport, at date: Date, session: AgentSession, report: AgentReport
+  ) -> AgentSlot {
+    var (turn, session, report) = (self, session, report)
+    let message = hookReport.agentMessage
+    turn.question = hookReport.state == "waiting" ? message : nil
+    if hookReport.state == "done" {
+      if let endedAt {
+        // 端末ホストが詰まると、完了の通知より前に送られた報告が、後に並ぶ。
+        guard date <= endedAt else { return .live(session: session, report: report) }
+        if report.message?.isFailure != true {
+          session = session.updated(command: session.command, sessionId: hookReport.sessionId)
+          report.message = message.map(AgentReport.Message.text)
+        }
+      }
+      turn.completion = AgentReport.Completion(sessionId: hookReport.sessionId, message: message)
+    } else if report.isRunning, !hasConversation,
+      let sessionId = AgentSession.sanitized(hookReport.sessionId)
+    {
+      turn.hasConversation = true
+      session = session.updated(command: session.command, sessionId: sessionId)
     }
-    guard isRunning, !hasConversation, let sessionId = AgentSession.sanitized(report.sessionId)
-    else { return nil }
-    hasConversation = true
-    return sessionId
+    report.notified = .state(turn)
+    return .live(session: session, report: report)
   }
 }
 
