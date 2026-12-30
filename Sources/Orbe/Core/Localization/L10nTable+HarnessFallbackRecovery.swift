@@ -41,11 +41,11 @@ extension L10n {
     .harnessBannerRecoveryWaitChild: (
       "子セッション %@ が利用枠の回復を待っています", "Child session %@ is waiting for quota to recover"
     ),
-    .harnessBannerRecoveryWaitChildRole: (
+    .harnessBannerRecoveryWaitChildAgent: (
       "子セッション %1$@（%2$@）が利用枠の回復を待っています", "Child session %1$@ (%2$@) is waiting for quota to recover"
     ),
     .harnessBannerRecoveryWaitSelf: ("%@ は利用枠の回復を待っています", "%@ is waiting for quota to recover"),
-    .harnessBannerRecoveryWaitSelfRole: (
+    .harnessBannerRecoveryWaitSelfAgent: (
       "%1$@（%2$@）は利用枠の回復を待っています", "%1$@ (%2$@) is waiting for quota to recover"
     ),
     .harnessBannerRecoveryAutoResume: ("（最短 %@・回復後に自動再開）", " (earliest %@; resumes automatically)"),

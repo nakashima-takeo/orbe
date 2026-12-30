@@ -60,18 +60,18 @@ enum HarnessMessages {
 
   static func childDone(
     childId: String,
-    role: String?,
+    agent: String?,
     body: String,
     group: String?
   ) -> HarnessDelivery {
     let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
     let resolvedBody = trimmed.isEmpty ? "（最終発言なし）" : trimmed
-    let label = childHeaderLabel(childId: childId, role: role, group: group)
+    let label = childHeaderLabel(childId: childId, agent: agent, group: group)
     let header = "[Orbe] 子セッション \(label)が完了しました。"
     let text = "\(header)\n\n\(resolvedBody)"
     return HarnessDelivery(
       kind: .childDone,
-      summary: "\(childSummaryLabel(childId: childId, role: role))完了",
+      summary: "\(childSummaryLabel(childId: childId, agent: agent))完了",
       shown: resolvedBody,
       text: text
     )
@@ -79,34 +79,34 @@ enum HarnessMessages {
 
   static func childFailed(
     childId: String,
-    role: String?,
+    agent: String?,
     reason: String,
     lastMessage: String?,
     group: String?
   ) -> HarnessDelivery {
     let safeReason = HarnessTextSanitizer.sanitizeOutput(reason)
-    let label = childHeaderLabel(childId: childId, role: role, group: group)
+    let label = childHeaderLabel(childId: childId, agent: agent, group: group)
     let header = "[Orbe] 子セッション \(label)が失敗しました。\n理由:\n\(safeReason)"
     let trimmedLast = lastMessage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let text = trimmedLast.isEmpty ? header : "\(header)\n\n最終発言:\n\(trimmedLast)"
     let shown = trimmedLast.isEmpty ? safeReason : "\(safeReason)\n\n\(trimmedLast)"
     return HarnessDelivery(
       kind: .childFailed,
-      summary: "\(childSummaryLabel(childId: childId, role: role))失敗",
+      summary: "\(childSummaryLabel(childId: childId, agent: agent))失敗",
       shown: shown,
       text: text
     )
   }
 
-  static func childQuestion(childId: String, role: String?, question: String) -> HarnessDelivery {
-    let label = childHeaderLabel(childId: childId, role: role, group: nil)
+  static func childQuestion(childId: String, agent: String?, question: String) -> HarnessDelivery {
+    let label = childHeaderLabel(childId: childId, agent: agent, group: nil)
     let text =
       "[Orbe] 子セッション \(label)からの質問です。\n"
       + "回答する場合は \(toolReference("Agent")) に `resume`（\"\(childId)\"）と `prompt` を指定してください。\n\n"
       + question
     return HarnessDelivery(
       kind: .childQuestion,
-      summary: "\(childSummaryLabel(childId: childId, role: role))からの質問",
+      summary: "\(childSummaryLabel(childId: childId, agent: agent))からの質問",
       shown: question,
       text: text
     )

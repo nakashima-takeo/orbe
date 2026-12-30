@@ -17,7 +17,7 @@ enum HarnessExtensionCatalogLoader {
   }
 
   struct LayerLoad: Equatable, Sendable {
-    let source: HarnessRoleSource
+    let source: HarnessExtensionSource
     var standalone: HarnessExtensionPackage
     var plugins = PluginsLoad()
     var diagnostics: [HarnessExtensionLayerDiagnostic] = []
@@ -26,12 +26,12 @@ enum HarnessExtensionCatalogLoader {
       standalone.incomplete || plugins.incomplete
     }
 
-    static func absent(source: HarnessRoleSource, path: String) -> LayerLoad {
+    static func absent(source: HarnessExtensionSource, path: String) -> LayerLoad {
       LayerLoad(source: source, standalone: .empty(source: source, path: path, incomplete: false))
     }
 
     static func failed(
-      source: HarnessRoleSource, path: String, diagnostic: HarnessExtensionDiagnostic
+      source: HarnessExtensionSource, path: String, diagnostic: HarnessExtensionDiagnostic
     ) -> LayerLoad {
       LayerLoad(
         source: source,
@@ -221,7 +221,7 @@ enum HarnessExtensionCatalogLoader {
 
   private static func unwrap(
     _ outcome: HarnessExtensionPackageReader.Opened<LayerOutcome>,
-    source: HarnessRoleSource, path: String, loadsExcluded: Bool
+    source: HarnessExtensionSource, path: String, loadsExcluded: Bool
   ) -> LayerOutcome {
     let emptyExcluded = loadsExcluded ? PluginsLoad() : nil
     switch outcome {

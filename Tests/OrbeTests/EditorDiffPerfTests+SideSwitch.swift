@@ -14,7 +14,7 @@ extension EditorDiffPerfTests {
       window.orderOut(nil)
       window.contentView = nil
     }
-    let session = tab.group.editor
+    let session = tab.faces.editor
     for file in files {
       let path = file.path
       let name = "switch side \(file.label)"
@@ -59,7 +59,7 @@ extension EditorDiffPerfTests {
       for listed in [false, true] {
         let name = "next file \(mode) \(listed ? "listed" : "unlisted")"
         let (tab, window) = diffWindow(repo, width: width)
-        let session = tab.group.editor
+        let session = tab.faces.editor
         if listed {
           for path in paths { try session.open(repo.url(path), as: .pinned) }
         }

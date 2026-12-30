@@ -8,6 +8,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   let model: AppShellModel
   private let hostingView: ChromeHostingView
   let store: SessionStore
+  var groupFaces: [ObjectIdentifier: GroupFaces] = [:]
   let tabIds: TabIdSequence
   let harnessRuntime: HarnessRuntime
   let harnessResumeConnector: HarnessResumeConnector?
@@ -199,6 +200,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     tab.onWindowCommand = { [weak self] command in self?.handleWindowCommand(command) }
     switch tab.body {
     case .terminal(let body):
+      body.localization = localization
       body.onPwdChange = { [weak self, weak tab] in self?.tabDidReportPwd(tab) }
       body.onAgentStateChange = { [weak self, weak tab] in
         guard let self, let tab else { return }
@@ -273,6 +275,7 @@ final class WindowController: NSObject, NSWindowDelegate {
       refreshChrome()
       scheduleSave()
     }
+    releaseFacesOfRemovedGroups()
   }
 
   func windowDidBecomeKey(_ notification: Notification) {

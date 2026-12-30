@@ -201,7 +201,7 @@ public struct HarnessStep: Equatable, Sendable {
 
   public let prompt: JobTemplate
   public let skill: String?
-  public let role: String?
+  public let agent: String?
   public let cli: CLI?
   public let model: String?
   public let effort: String?
@@ -211,14 +211,14 @@ public struct HarnessStep: Equatable, Sendable {
   static func read(_ fields: FieldReader) -> HarnessStep? {
     let prompt = fields.required("prompt")?.nonEmpty()?.template()
     let skill = fields.optional("skill")?.text()
-    let role = fields.optional("role")
+    let agent = fields.optional("agent")
     let cli = fields.optional("cli")
     let model = fields.optional("model")
     let effort = fields.optional("effort")
     let policies = HarnessPolicies.read(fields)
     let continueFrom = fields.optional("continueFrom")
     if continueFrom != nil {
-      for given in [role, cli, model, effort].compactMap({ $0 }) {
+      for given in [agent, cli, model, effort].compactMap({ $0 }) {
         fields.log.report(given.place, "is decided by the conversation that continueFrom continues")
       }
     } else {
@@ -230,11 +230,11 @@ public struct HarnessStep: Equatable, Sendable {
       }
     }
     let source = continueFrom?.identifier()
-    let (roleName, cliName) = (role?.text(), cli?.choice(CLI.self))
+    let (agentName, cliName) = (agent?.text(), cli?.choice(CLI.self))
     let (modelName, effortName) = (model?.text(), effort?.text())
     return prompt.map {
       HarnessStep(
-        prompt: $0, skill: skill, role: roleName, cli: cliName, model: modelName,
+        prompt: $0, skill: skill, agent: agentName, cli: cliName, model: modelName,
         effort: effortName, policies: policies, continueFrom: source)
     }
   }

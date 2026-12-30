@@ -3,32 +3,33 @@ import Foundation
 @testable import Orbe
 
 extension DesignSceneFixtures {
-  static func harnessRolelessChildSessions(live: Bool) -> [HarnessStreamSessionSummary] {
+  static func harnessAgentlessChildSessions(live: Bool) -> [HarnessStreamSessionSummary] {
     let childState: HarnessSessionState = live ? .working : .idle
     return [
       harnessLiveSession(
         "s1", seq: 1, kind: .codex, model: "gpt-5.4", state: live ? .waitingChild : .idle),
       harnessLiveSession(
-        "s2", seq: 2, kind: .codex, parentId: "s1", role: "implementer", model: "gpt-5.4",
+        "s2", seq: 2, kind: .codex, parentId: "s1", agent: "implementer", model: "gpt-5.4",
         state: childState),
       harnessLiveSession(
         "s3", seq: 3, kind: .codex, parentId: "s1", model: "gpt-5.4", state: childState),
       harnessLiveSession(
-        "s4", seq: 4, kind: .agy, parentId: "s1", role: "reviewer", model: "claude-opus-5-5",
+        "s4", seq: 4, kind: .agy, parentId: "s1", agent: "reviewer", model: "claude-opus-5-5",
         state: .done),
       harnessLiveSession(
-        "s5", seq: 5, parentId: "s3", role: "explorer", model: "claude-opus-4-7",
+        "s5", seq: 5, parentId: "s3", agent: "explorer", model: "claude-opus-4-7",
         state: .waitingChild),
       harnessLiveSession(
-        "s6", seq: 6, parentId: "s5", role: "spec-check", model: "claude-opus-4-7",
+        "s6", seq: 6, parentId: "s5", agent: "spec-check", model: "claude-opus-4-7",
         state: .waitingChild),
       harnessLiveSession(
-        "s7", seq: 7, kind: .codex, parentId: "s6", role: "test-writer", model: "gpt-5.4",
+        "s7", seq: 7, kind: .codex, parentId: "s6", agent: "test-writer", model: "gpt-5.4",
         state: .waitingChild),
-    ] + rolelessDeepChain(state: childState)
+    ] + agentlessDeepChain(state: childState)
   }
 
-  private static func rolelessDeepChain(state: HarnessSessionState) -> [HarnessStreamSessionSummary]
+  private static func agentlessDeepChain(state: HarnessSessionState)
+    -> [HarnessStreamSessionSummary]
   {
     (8...13).map { seq in
       harnessLiveSession(
@@ -37,18 +38,18 @@ extension DesignSceneFixtures {
     }
   }
 
-  private static func rolelessAgentStarted(
-    _ child: String, role: String?, kind: HarnessAgentKind, model: String,
+  private static func agentlessAgentStarted(
+    _ child: String, agent: String?, kind: HarnessAgentKind, model: String,
     explicitlySpecified: Bool = false
   ) -> HarnessEntry {
     .agentStarted(
       .init(
-        child: child, childKind: kind, role: role, roleSource: role == nil ? nil : .user,
+        child: child, childKind: kind, agent: agent, agentSource: agent == nil ? nil : .user,
         skill: nil, group: nil, model: model, assigned: true,
         explicitlySpecified: explicitlySpecified))
   }
 
-  private static func rolelessHandoff() -> HarnessParentHandoffEntry {
+  private static func agentlessHandoff() -> HarnessParentHandoffEntry {
     HarnessParentHandoffEntry(
       fromKind: .claude, fromModel: "claude-opus-4-7", toKind: .codex, toModel: "gpt-5.4",
       recentTurnCount: 2,
@@ -59,8 +60,9 @@ extension DesignSceneFixtures {
       ],
       totalChangedFileCount: 1,
       resumableChildren: [
-        HarnessHandoffResumableChild(id: "s2", role: "implementer", kind: .codex, model: "gpt-5.4"),
-        HarnessHandoffResumableChild(id: "s3", role: nil, kind: .codex, model: "gpt-5.4"),
+        HarnessHandoffResumableChild(
+          id: "s2", agent: "implementer", kind: .codex, model: "gpt-5.4"),
+        HarnessHandoffResumableChild(id: "s3", agent: nil, kind: .codex, model: "gpt-5.4"),
       ],
       totalResumableChildCount: 2
     )
@@ -72,24 +74,24 @@ extension DesignSceneFixtures {
         recoveredFromWait: false, candidateRank: nil))
   }
 
-  private static func rolelessChildEntries() -> [String: [HarnessEntry]] {
+  private static func agentlessChildEntries() -> [String: [HarnessEntry]] {
     let request = "フォールバック解決の実装と単体テストを並列で進めて"
     let deepRequest = "HarnessFallbackResolver の境界値テストを追加してください。"
     return [
       "s1": [
         .delivered(items: [HarnessDeliveredItem(kind: .human, summary: request, shown: request)]),
-        rolelessAgentStarted("s2", role: "implementer", kind: .codex, model: "gpt-5.4"),
-        rolelessAgentStarted(
-          "s3", role: nil, kind: .codex, model: "gpt-5.4", explicitlySpecified: true),
-        rolelessAgentStarted("s4", role: "reviewer", kind: .agy, model: "claude-opus-5-5"),
-        .parentHandoff(rolelessHandoff()),
+        agentlessAgentStarted("s2", agent: "implementer", kind: .codex, model: "gpt-5.4"),
+        agentlessAgentStarted(
+          "s3", agent: nil, kind: .codex, model: "gpt-5.4", explicitlySpecified: true),
+        agentlessAgentStarted("s4", agent: "reviewer", kind: .agy, model: "claude-opus-5-5"),
+        .parentHandoff(agentlessHandoff()),
         .message(text: "gpt-5.4 (codex) へ引き継ぎました。implementer と s3 の完了を待って統合テストを回します。"),
       ],
       "s3": [
         .delivered(items: [
           HarnessDeliveredItem(kind: .fromParent, summary: "調査", shown: "既存の解決規則を調べてください。")
         ]),
-        rolelessAgentStarted("s5", role: "explorer", kind: .claude, model: "claude-opus-4-7"),
+        agentlessAgentStarted("s5", agent: "explorer", kind: .claude, model: "claude-opus-4-7"),
       ],
       "s13": [
         .delivered(items: [
@@ -100,7 +102,7 @@ extension DesignSceneFixtures {
     ]
   }
 
-  static func harnessRolelessChildStreamModel(live: Bool) -> HarnessStreamModel {
+  static func harnessAgentlessChildStreamModel(live: Bool) -> HarnessStreamModel {
     let pending: [String: [HarnessPendingEntry]] =
       live
       ? [
@@ -118,22 +120,22 @@ extension DesignSceneFixtures {
         ],
       ] : [:]
     return harnessLiveStageModel(
-      sessions: harnessRolelessChildSessions(live: live),
-      entriesBySession: rolelessChildEntries(),
+      sessions: harnessAgentlessChildSessions(live: live),
+      entriesBySession: agentlessChildEntries(),
       pendingBySession: pending,
       waitsBySession: live ? ["s1": [.child("s2"), .child("s3")]] : [:],
       hasRunningTurn: live)
   }
 
-  static func harnessRolelessChildSessionsPopoverModel() -> HarnessSessionsPaletteModel {
+  static func harnessAgentlessChildSessionsPopoverModel() -> HarnessSessionsPaletteModel {
     HarnessSessionsPaletteModel(
       workspaceId: UUID(), tabId: 1,
       snapshot: HarnessSessionsPaletteModel.Snapshot(
-        sessions: harnessRolelessChildSessions(live: true), inquiries: [],
+        sessions: harnessAgentlessChildSessions(live: true), inquiries: [],
         activeSessionId: "s13"))
   }
 
-  static func expandRolelessChildDetails(_ model: HarnessStreamModel) {
+  static func expandAgentlessChildDetails(_ model: HarnessStreamModel) {
     for item in model.displayedItems {
       switch item.kind {
       case .parentHandoff:

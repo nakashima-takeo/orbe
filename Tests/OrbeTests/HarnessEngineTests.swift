@@ -41,30 +41,30 @@ final class HarnessEngineTests: OrbeTestCase {
     )
     XCTAssertEqual(hub.sessionSnapshot(id: "s2")?.agentSessionId, prevSessionId)
     let reverseLink =
-      "（対: testResumedConversationAllowsRemovedRolePastChildButBlocksResumeAndSourceSwap。"
+      "（対: testResumedConversationAllowsRemovedAgentPastChildButBlocksResumeAndSourceSwap。"
       + "ここで待たずに成り立たなくなれば相手テストの否定時点も成り立たない）"
     XCTAssertTrue(
       hub.entries(forSession: "s1").contains {
         if case .agentResumed(child: "s2", _, _) = $0 { true } else { false }
       },
-      "有効役割の resume で .agentResumed が記録される\(reverseLink)")
+      "有効エージェントの resume で .agentResumed が記録される\(reverseLink)")
     XCTAssertTrue(
       hub.entries(forSession: "s2").contains {
         if case .connected(let info) = $0 { info.resumed } else { false }
       },
-      "有効役割の再接続で .connected(resumed: true) が記録される\(reverseLink)")
+      "有効エージェントの再接続で .connected(resumed: true) が記録される\(reverseLink)")
   }
 
   func testChildHeldReportsConcatenateWhenNextTurnAlreadyQueued() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(contextProvider: provider))
     }
     defer { Support.shutdown(hub) }
 
     let startLine = try Support.toolLine(
-      "Agent", ["role": "worker", "prompt": "!permission gate-s2\n!say first-part"])
+      "Agent", ["agent": "worker", "prompt": "!permission gate-s2\n!say first-part"])
     hub.submitHuman(startLine)
     let gate = try Support.waitForPermission(in: hub, title: "gate-s2", sessionId: "s2")
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 1)
@@ -102,16 +102,16 @@ final class HarnessEngineTests: OrbeTestCase {
 
   func testGroupHoldsUntilTurnEndFlushesAllAndHandlesReopenedChildAndErrors() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(contextProvider: provider))
     }
     defer { Support.shutdown(hub) }
 
     let root1 = [
-      try Support.toolLine("Agent", ["role": "worker", "group": "g1", "prompt": "!say s2-first"]),
+      try Support.toolLine("Agent", ["agent": "worker", "group": "g1", "prompt": "!say s2-first"]),
       try Support.toolLine(
-        "Agent", ["role": "worker", "group": "g1", "prompt": "!permission gate-s3\n!say s3-done"]),
+        "Agent", ["agent": "worker", "group": "g1", "prompt": "!permission gate-s3\n!say s3-done"]),
       "!permission gate-s1",
     ].joined(separator: "\n")
     hub.submitHuman(root1)
@@ -137,7 +137,7 @@ final class HarnessEngineTests: OrbeTestCase {
     )
 
     let root2 = [
-      try Support.toolLine("Agent", ["role": "worker", "group": "g1", "prompt": "!say blocked"]),
+      try Support.toolLine("Agent", ["agent": "worker", "group": "g1", "prompt": "!say blocked"]),
       try Support.toolLine("Agent", ["resume": "s3", "group": "g2", "prompt": "!say blocked"]),
       try Support.toolLine("Agent", ["resume": "s2", "group": "g1", "prompt": "!say blocked"]),
       try Support.toolLine(
@@ -166,14 +166,14 @@ final class HarnessEngineTests: OrbeTestCase {
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
+    provider.registerAgent(
       .init(
         identity: .init(name: "broken", source: .user)
       )
     )
-    provider.registerRole(
+    provider.registerAgent(
       .init(identity: .init(name: "lead", source: .user)))
-    provider.registerRole(.init(identity: .init(name: "leaf", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "leaf", source: .user)))
 
     let launcher = Support.fakeLauncher(argsByKind: [.codex: ["--exit-code", "1"]])
     let hub = try Support.awaitMain {
@@ -185,7 +185,7 @@ final class HarnessEngineTests: OrbeTestCase {
     defer { Support.shutdown(hub) }
 
     hub.submitHuman(
-      try Support.toolLine("Agent", ["role": "broken", "cli": "codex", "prompt": "!say never"]))
+      try Support.toolLine("Agent", ["agent": "broken", "cli": "codex", "prompt": "!say never"]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
 
     let saved = try store.loadConversation(id: hub.conversationId)
@@ -196,13 +196,13 @@ final class HarnessEngineTests: OrbeTestCase {
       }
     )
 
-    let leadPrompt = try Support.toolLine("Agent", ["role": "leaf", "prompt": "!say leaf-ok"])
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "lead", "prompt": leadPrompt]))
+    let leadPrompt = try Support.toolLine("Agent", ["agent": "leaf", "prompt": "!say leaf-ok"])
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "lead", "prompt": leadPrompt]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 4)
 
     let invalidCalls = [
       try Support.toolLine("Agent", ["resume": "s2", "prompt": "!say retry"]),
-      try Support.toolLine("Agent", ["role": "lead", "resume": "s3", "prompt": "x"]),
+      try Support.toolLine("Agent", ["agent": "lead", "resume": "s3", "prompt": "x"]),
       try Support.toolLine("Agent", ["resume": "s3", "cli": "codex", "prompt": "x"]),
       try Support.toolLine("Agent", ["resume": "s3", "skill": "any", "prompt": "x"]),
       try Support.toolLine("Agent", ["resume": "s4", "prompt": "x"]),
@@ -218,9 +218,9 @@ final class HarnessEngineTests: OrbeTestCase {
 
   func testChildFailureQuiescesSubtreeAndReportsOnceWhileRootFailureKeepsWaits() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
+    provider.registerAgent(
       .init(identity: .init(name: "lead", source: .user)))
-    provider.registerRole(.init(identity: .init(name: "leaf", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "leaf", source: .user)))
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(contextProvider: provider))
     }
@@ -228,11 +228,11 @@ final class HarnessEngineTests: OrbeTestCase {
 
     let leafPrompt = "!permission gate-leaf\n!say leaf-should-stop"
     let leadPrompt = [
-      try Support.toolLine("Agent", ["role": "leaf", "cli": "codex", "prompt": leafPrompt]),
+      try Support.toolLine("Agent", ["agent": "leaf", "cli": "codex", "prompt": leafPrompt]),
       "!permission gate-lead",
       "!stop refusal",
     ].joined(separator: "\n")
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "lead", "prompt": leadPrompt]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "lead", "prompt": leadPrompt]))
 
     let gateLead = try Support.waitForPermission(in: hub, title: "gate-lead", sessionId: "s2")
     _ = try Support.waitForPermission(in: hub, title: "gate-leaf", sessionId: "s3")
@@ -256,7 +256,7 @@ final class HarnessEngineTests: OrbeTestCase {
 
     let rootFail = [
       try Support.toolLine(
-        "Agent", ["role": "leaf", "cli": "codex", "prompt": "!permission gate-s4\n!say ok"]),
+        "Agent", ["agent": "leaf", "cli": "codex", "prompt": "!permission gate-s4\n!say ok"]),
       "!stop refusal",
     ].joined(separator: "\n")
     hub.submitHuman(rootFail)
@@ -274,8 +274,8 @@ extension HarnessEngineTests {
   fileprivate static func makeDelegationProvider() -> StubHarnessContextProvider {
     let provider = StubHarnessContextProvider()
     provider.skills["review"] = .init(name: "review", directory: "/skills/review", body: "手順本文")
-    provider.registerRole(.init(identity: .init(name: "lead", source: .user)))
-    provider.registerRole(.init(identity: .init(name: "leaf", source: .repository)))
+    provider.registerAgent(.init(identity: .init(name: "lead", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "leaf", source: .repository)))
     return provider
   }
 
@@ -289,11 +289,11 @@ extension HarnessEngineTests {
     let leadPrompt = [
       try Support.toolLine("Skill", ["skill": "review", "args": "--quick"]),
       try Support.toolLine("Skill", ["skill": "missing"]),
-      try Support.toolLine("Agent", ["role": "leaf", "cli": "codex", "prompt": leafPrompt]),
+      try Support.toolLine("Agent", ["agent": "leaf", "cli": "codex", "prompt": leafPrompt]),
     ].joined(separator: "\n")
     return [
       try Support.toolLine("AskParent", ["question": "from-root"]),
-      try Support.toolLine("Agent", ["role": "lead", "prompt": leadPrompt]),
+      try Support.toolLine("Agent", ["agent": "lead", "prompt": leadPrompt]),
     ].joined(separator: "\n")
   }
 
@@ -309,7 +309,7 @@ extension HarnessEngineTests {
     XCTAssertEqual(s2Snap.state, .done)
     XCTAssertEqual(s3Snap.kind, .codex)
     XCTAssertEqual(s3Snap.model, "fake-large")
-    XCTAssertEqual(s3Snap.roleSource, .repository)
+    XCTAssertEqual(s3Snap.agentSource, .repository)
     XCTAssertEqual(s3Snap.state, .done)
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s2").contains("/skills/review"))
     XCTAssertTrue(
@@ -349,7 +349,7 @@ extension HarnessEngineTests {
 
     let askPrompt = try Support.toolLine("AskParent", ["question": "urgent"])
     hub.submitHuman(
-      try Support.toolLine("Agent", ["role": "worker", "group": "g1", "prompt": askPrompt]))
+      try Support.toolLine("Agent", ["agent": "worker", "group": "g1", "prompt": askPrompt]))
     pumpMain(
       until: {
         Support.deliveredItems(in: hub, sessionId: "s1")

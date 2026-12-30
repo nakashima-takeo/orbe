@@ -1,6 +1,6 @@
 import Foundation
 
-extension HarnessSkillDocumentParser {
+extension HarnessFrontmatterDocumentParser {
   private static let disallowedPlainStarts: Set<UnicodeScalar> = [
     "&", "*", "!", "{", "[", "@", "`", "%", "?", ",", "}", "]", "|", ">", "\"", "'",
   ]

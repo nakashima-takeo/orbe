@@ -12,7 +12,7 @@ extension JobRunnerTests {
   ) -> UUID {
     let id = UUID()
     let session = HarnessConversationStore.SessionSyncItem(
-      id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil, model: nil,
+      id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil, model: nil,
       agentSessionId: "agent", startSeq: 0, newEntries: [.message(text: "x")])
     XCTAssertTrue(
       harness.conversationStore.syncConversation(

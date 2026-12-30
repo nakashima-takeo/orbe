@@ -147,7 +147,8 @@ final class WindowControllerReconnectTests: OrbeTestCase {
       .live(
         session: session,
         report: AgentReport(
-          state: "waiting", message: question, stateChangedAt: Date(timeIntervalSince1970: 2))),
+          state: "waiting", message: .text(question), stateChangedAt: Date(timeIntervalSince1970: 2)
+        )),
       "会話の ID が規則を満たさない報告だけを反映しない")
     let order = requests.get().compactMap { request in
       switch request {
@@ -279,7 +280,8 @@ final class WindowControllerReconnectTests: OrbeTestCase {
       unopened.compactMap { terminal($0)?.view }.count, unopened.count, "入力を受ける画面が無い")
     let view = try XCTUnwrap(terminal(2)?.view)
     wc.reconcileContent()
-    XCTAssertEqual(wc.current.tabs[1].group.view.tabFaces.count, 1, "開いていないタブの画面を並べている")
+    XCTAssertEqual(
+      wc.faces(of: wc.current.tabs[1].group).view.tabFaces.count, 1, "開いていないタブの画面を並べている")
 
     wc.select(1)
     pumpMain(until: { terminal(2)?.isInWindow == true }, "開いたタブの画面が出ない")
@@ -353,7 +355,9 @@ extension WindowControllerReconnectTests {
     XCTAssertLessThanOrEqual(data.count, ScreenMessage.keptLimit)
     let kept = KeptTab(data)
     XCTAssertEqual(kept.agent?.sessionId, "s-1")
-    let shortened = try XCTUnwrap(kept.report?.message)
+    guard case .text(let shortened)? = kept.report?.message else {
+      return XCTFail("文言が残っていない")
+    }
     XCTAssertFalse(shortened.text.isEmpty)
     XCTAssertTrue(text.hasPrefix(shortened.text))
     XCTAssertEqual(shortened.source, "tool")
@@ -366,7 +370,8 @@ extension WindowControllerReconnectTests {
       cwd: String = "/tmp"
     ) throws -> KeptTab {
       let report = AgentReport(
-        state: state, message: AgentMessage(text: "text", source: source), stateChangedAt: Date())
+        state: state, message: .text(AgentMessage(text: "text", source: source)),
+        stateChangedAt: Date())
       let data = try KeptTab(
         tabId: 1, workspaceId: front, cwd: cwd, openedByJob: true,
         agent: AgentSession(command: command, sessionId: "s-1"), report: report

@@ -96,7 +96,7 @@ extension EditorPaneView {
   }
 
   func selectPullRequestTab(_ tab: PrPanel.Tab) {
-    guard let session = group?.editor else { return }
+    guard let session = faces?.editor else { return }
     session.selectDiffMode(tab == .commits ? .commits : .primary, on: .pullRequest)
   }
 
@@ -119,7 +119,7 @@ extension EditorPaneView {
   }
 
   func syncPullRequestDiffPath() {
-    let diff = group?.editor.diff(in: .pullRequest)
+    let diff = faces?.editor.diff(in: .pullRequest)
     guard case .pullRequest(let state)? = diff?.id.kind, state === pullRequest.state else {
       pullRequest.diffPath = nil
       return
@@ -129,7 +129,7 @@ extension EditorPaneView {
 
   @discardableResult
   func showPullRequestOverviewList(of state: PullRequestState) throws -> EditorDiffList? {
-    guard let session = group?.editor, state.content != nil else { return nil }
+    guard let session = faces?.editor, state.content != nil else { return nil }
     let id = DiffListID.pullRequestOverview(state)
     let lead: (any EditorDiffLead)? =
       session.heldDiffList(in: .pullRequest)?.id == id
@@ -138,7 +138,7 @@ extension EditorPaneView {
   }
 
   func openPullRequestOverview(_ state: PullRequestState, _ opening: ScmPanel.Opening) {
-    guard let group else { return }
+    guard let faces else { return }
     do {
       guard try showPullRequestOverviewList(of: state) != nil else { return }
     } catch {
@@ -146,21 +146,21 @@ extension EditorPaneView {
       return
     }
     revealListRow(.pullRequestOverview(state))
-    group.editor.selectScreen(.pullRequest)
+    faces.editor.selectScreen(.pullRequest)
     focusBodyIfAsked(opening)
   }
 
   func showOverview() {
     pullRequest.select(.overview)
     guard let state = pullRequest.state, state.content != nil else {
-      group?.editor.closeDiff(in: .pullRequest)
+      faces?.editor.closeDiff(in: .pullRequest)
       return
     }
     if (try? showPullRequestOverviewList(of: state)) == nil { SystemBeep.ring() }
   }
 
   func syncPullRequestOverviewList() {
-    guard let session = group?.editor,
+    guard let session = faces?.editor,
       let held = session.heldDiffList(in: .pullRequest),
       case .pullRequestOverview(let state) = held.id,
       diffList === held.list
@@ -251,7 +251,7 @@ extension EditorPaneView {
       return
     }
     revealListRow(.pullRequestOverview(state))
-    group?.editor.selectScreen(.pullRequest)
+    faces?.editor.selectScreen(.pullRequest)
     syncPullRequestOverviewList()
     layoutSubtreeIfNeeded()
     focusEditor()

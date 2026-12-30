@@ -17,7 +17,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
   }
 
   func testFourRegionFirstResponderSyncTabCyclingAndIMEProtectionThroughWindowGate() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: true)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: true)
     let (wc, window, _, body, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -37,7 +37,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
         ]
       ])
     let permLine = try Support.toolLine(
-      "Agent", ["role": "worker", "prompt": "!permission gate-tab"])
+      "Agent", ["agent": "worker", "prompt": "!permission gate-tab"])
     hub.submitHuman("\(askLine)\n\(permLine)")
     pumpMain(
       until: { stream.inquiries.count == 2 && stream.inquiryDock.activeInquiry != nil },
@@ -204,17 +204,17 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     return tab
   }
 
-  func makeLiveHarnessWindow(withWorkerRole: Bool) throws -> LiveHarnessWindow {
+  func makeLiveHarnessWindow(withWorkerAgent: Bool) throws -> LiveHarnessWindow {
     let dir = TestScratch.caseDir.path
     let (wc, window) = try makeWindowController(dir: dir)
     let tab = try openUnconnectedHarnessTab(in: wc, dir: dir)
     let body = try XCTUnwrap(tab.harnessBody)
     let stream = try XCTUnwrap(body.hostView.streamModel)
     let provider = StubHarnessContextProvider()
-    if withWorkerRole {
-      provider.registerRole(
-        HarnessRoleDefinition(
-          identity: HarnessRoleIdentity(name: "worker", source: .user),
+    if withWorkerAgent {
+      provider.registerAgent(
+        HarnessAgentDefinition(
+          identity: HarnessAgentIdentity(name: "worker", source: .user),
           instructions: "work"))
     }
     let hub = try Support.awaitMain {

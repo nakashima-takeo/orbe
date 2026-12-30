@@ -66,12 +66,12 @@ extension HarnessEngineTests {
 
   func testChildReportThatArrivedEarlierIsDeliveredBeforeSlashInput() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(contextProvider: provider))
     }
     defer { Support.shutdown(hub) }
-    let spawn = try Support.toolLine("Agent", ["role": "worker", "prompt": "!say 子の報告"])
+    let spawn = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say 子の報告"])
     hub.submitHuman(spawn + "\n!permission gate")
     _ = try Support.waitForPermission(in: hub, title: "gate")
     Support.waitForOutcomes(in: hub, sessionId: "s2", atLeast: 1)
@@ -138,7 +138,7 @@ extension HarnessEngineTests {
     defer { Support.shutdownAll(registry) }
     let id = UUID().uuidString
     let savedAt = Date(timeIntervalSince1970: 1_800_000_000)
-    let report = HarnessMessages.childDone(childId: "s2", role: nil, body: "子の報告", group: nil)
+    let report = HarnessMessages.childDone(childId: "s2", agent: nil, body: "子の報告", group: nil)
     let human = { (text: String) in
       HarnessEntry.delivered(items: [.init(from: HarnessMessages.humanMessage(text))])
     }
@@ -150,7 +150,7 @@ extension HarnessEngineTests {
           title: "", createdAt: savedAt, updatedAt: savedAt, clearClosure: false,
           sessions: [
             .init(
-              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
               model: nil, agentSessionId: "a1", startSeq: 0,
               newEntries: [
                 human("A"), .undelivered(items: [report]), .cancelled(cause: .exit, waits: []),

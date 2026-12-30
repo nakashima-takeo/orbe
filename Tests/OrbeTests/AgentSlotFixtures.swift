@@ -13,6 +13,10 @@ func setReportedState(
     now: date)
 }
 
+func shownMessage(of tab: WorkspaceTab) -> String? {
+  tab.agentStatus?.message?.resolve(with: LocalizationStore(language: .ja))
+}
+
 func clearAgentState(_ tab: WorkspaceTab) {
   tab.terminalBody?.applyReport(AgentHookReport(agent: "claude", state: "clear"))
 }
@@ -44,6 +48,10 @@ extension TerminalTabBody {
 
   func applyProgramStatus(_ status: ProgramStatus, now: Date = Date()) {
     applyReports([.programStatus(status, receivedAt: now)], receivedAt: now)
+  }
+
+  func applyCommandEnd(now: Date = Date()) {
+    applyReports([.commandEnd(receivedAt: now)], receivedAt: now)
   }
 }
 

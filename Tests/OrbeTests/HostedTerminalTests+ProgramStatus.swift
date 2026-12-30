@@ -22,19 +22,26 @@ extension HostedTerminalTests {
 
     let answer = try probe.ask(
       "\u{1b}]7501;?\u{1b}\\" + twice(Self.commandEnd) + twice(Self.fullReset) + part
-        + Self.blocked + part + twice(Self.commandEnd) + Self.blocked + twice(Self.fullReset),
+        + Self.blocked + part + twice(Self.commandEnd) + Self.blocked + twice(Self.fullReset)
+        + twice(Self.commandEnd),
       typing: shell.type)
 
     XCTAssertTrue(answer.reply.hasPrefix("\u{1b}]7501;?"), answer.reply.debugDescription)
     XCTAssertEqual(
       answer.reply.components(separatedBy: "\u{1b}]7501;").count, 2, answer.reply.debugDescription)
-    let blocked = ProgramStatus(state: .blocked, kind: .permission, app: "claude-code")
-    let clear = ProgramStatus(state: .clear)
+    let blocked = TerminalReport.programStatus(
+      ProgramStatus(state: .blocked, kind: .permission, app: "claude-code"), receivedAt: nil)
+    let clear = TerminalReport.programStatus(ProgramStatus(state: .clear), receivedAt: nil)
     let reports = try shell.reports()
-    XCTAssertEqual(reports.map(\.status), [blocked, clear, blocked, clear])
+    XCTAssertEqual(
+      reports.map(\.withoutTime),
+      [blocked, .commandEnd(receivedAt: nil), blocked, clear, .commandEnd(receivedAt: nil)])
     for report in reports {
-      guard case .programStatus(_, let receivedAt?) = report else { return XCTFail("時刻が無い") }
-      XCTAssertTrue((started...Date()).contains(receivedAt), "端末ホストが受け取った時刻")
+      switch report {
+      case .programStatus(_, let receivedAt?), .commandEnd(let receivedAt?):
+        XCTAssertTrue((started...Date()).contains(receivedAt), "端末ホストが受け取った時刻")
+      default: XCTFail("時刻が無い")
+      }
     }
   }
 
@@ -67,7 +74,8 @@ extension HostedTerminalTests {
         shell.waitForText("ended")
 
         XCTAssertEqual(
-          try shell.reports().map(\.status?.state), hasStatus ? [.blocked, .clear] : [.blocked],
+          try shell.reports().map(\.withoutTime),
+          [blocked.withoutTime] + (hasStatus ? [.commandEnd(receivedAt: nil)] : []),
           "\(encoding)、待ちの有無: \(hasStatus)")
       }
     }
@@ -85,7 +93,7 @@ extension HostedTerminalTests {
     let report = Data(#"{"terminal":1,"state":"done"}"#.utf8)
     let header = try XCTUnwrap(AgentHookReport.header(in: report))
     let suspended = try XCTUnwrap(shell.terminal.suspend(until: .now() + 20))
-    shell.terminal.addReport(report, header)
+    shell.terminal.addReport(report, header) {}
     try Data().write(to: gate)
     pumpMain(until: { FileManager.default.fileExists(atPath: written.path) }, "端末に書く")
 

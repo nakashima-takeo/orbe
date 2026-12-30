@@ -8,7 +8,7 @@ enum HarnessExtensionMCPTransport: Equatable, Sendable {
 
 struct HarnessExtensionMCPServer: Equatable, Sendable {
   let name: String
-  let source: HarnessRoleSource
+  let source: HarnessExtensionSource
   let plugin: String?
   let pluginRootPath: String
   let transport: HarnessExtensionMCPTransport?
@@ -24,7 +24,7 @@ struct HarnessExtensionMCPServerEntry: Equatable, Sendable {
 }
 
 struct HarnessExtensionMCPSource: Equatable, Hashable, Sendable {
-  let source: HarnessRoleSource
+  let source: HarnessExtensionSource
   let plugin: String?
 }
 

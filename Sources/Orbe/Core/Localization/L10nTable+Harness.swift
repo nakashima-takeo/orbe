@@ -12,7 +12,6 @@ extension L10n {
       "子セッションが親の応答待ちで停止しています",
       "Child sessions are waiting for parent response"
     ),
-    .harnessAttentionTurnFailed: ("ターンが失敗しました", "Turn failed"),
     .harnessAttentionInquiryCount: ("%lld 件", "%lld"),
     .quitConfirmHarnessTitle: (
       "実行中のハーネス会話があります",
@@ -226,7 +225,7 @@ extension L10n {
     .harnessLogNoteConnected: ("接続", "Connected"),
     .harnessLogRejectInterrupted: ("中断", "Interrupted"),
     .harnessLogRejectSkillUnavailable: ("スキル利用不可", "Skill unavailable"),
-    .harnessLogRejectRoleUnavailable: ("役割利用不可", "Role unavailable"),
+    .harnessLogRejectAgentUnavailable: ("エージェント利用不可", "Agent unavailable"),
     .harnessLogRejectFallbackExhausted: ("候補なし", "No candidate"),
     .harnessLogRejectGeneric: ("拒否", "Rejected"),
     .harnessLogDeadlockMain: (
@@ -243,9 +242,9 @@ extension L10n {
     ),
     .harnessLogCancelByInterrupt: ("利用者により中断", "Interrupted by user"),
     .harnessLogCancelByExit: ("終了に伴い中断", "Interrupted on exit"),
-    .harnessRoleSourceUser: ("ユーザー", "User"),
-    .harnessRoleSourceRepository: ("リポジトリ", "Repository"),
-    .harnessLogDetailRoleLayer: ("役割層: %@", "Role layer: %@"),
+    .harnessExtensionSourceUser: ("ユーザー", "User"),
+    .harnessExtensionSourceRepository: ("リポジトリ", "Repository"),
+    .harnessLogDetailAgentLayer: ("エージェント層: %@", "Agent layer: %@"),
     .harnessLogDetailSkill: ("スキル: %@", "Skill: %@"),
     .harnessLogDetailAssignment: ("割当: %@", "Assignment: %@"),
     .harnessLogDetailAssignmentAssigned: ("優先順", "Priority order"),

@@ -58,25 +58,25 @@ extension HarnessEngineTests {
     }.first
   }
 
-  func testRolelessChildLaunchesWithoutAnyRole() throws {
+  func testAgentlessChildLaunchesWithoutAnyAgent() throws {
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(kind: .claude, model: "fake-small"))
     }
     defer { Support.shutdown(hub) }
 
-    hub.submitHuman(try Support.toolLine("Agent", ["prompt": "!say roleless-ok"]))
+    hub.submitHuman(try Support.toolLine("Agent", ["prompt": "!say agentless-ok"]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
 
     let started = try XCTUnwrap(agentStartedEntries(hub).first)
-    XCTAssertNil(started.role)
-    XCTAssertNil(started.roleSource)
+    XCTAssertNil(started.agent)
+    XCTAssertNil(started.agentSource)
     XCTAssertEqual(started.childKind, .claude, "判定材料が無ければ呼び出し元の CLI を継承する")
     XCTAssertFalse(started.assigned)
     XCTAssertFalse(started.explicitlySpecified)
     XCTAssertFalse(started.autoFallbackDisabled)
 
     let connected = try XCTUnwrap(connectedEntry(hub, "s2"))
-    XCTAssertNil(connected.role)
+    XCTAssertNil(connected.agent)
     XCTAssertTrue(connected.tools.contains("Agent"))
     XCTAssertTrue(connected.tools.contains(HarnessMCPToolRegistry.listModelsToolName))
 
@@ -113,7 +113,7 @@ extension HarnessEngineTests {
     let saved = try store.loadConversation(id: hub.conversationId)
     let child = try XCTUnwrap(saved.sessions.first { $0.id == "s2" })
     XCTAssertFalse(child.autoFallbackDisabled)
-    XCTAssertNil(child.role)
+    XCTAssertNil(child.agent)
     let savedStarted = saved.sessions.first { $0.id == "s1" }?.entries.compactMap {
       if case .agentStarted(let entry) = $0 { return entry }
       return nil
@@ -229,9 +229,9 @@ extension HarnessEngineTests {
     XCTAssertTrue(agentStartedEntries(hub).isEmpty)
   }
 
-  func testRoleChildLaunchesAndResumesRolelessGrandchild() throws {
+  func testAgentChildLaunchesAndResumesAgentlessGrandchild() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "lead", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "lead", source: .user)))
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(contextProvider: provider))
     }
@@ -241,29 +241,29 @@ extension HarnessEngineTests {
       try Support.toolLine("Agent", ["prompt": "!say grandchild-ok"]),
       "!say lead-done",
     ].joined(separator: "\n")
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "lead", "prompt": leadPrompt]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "lead", "prompt": leadPrompt]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
     pumpMain(
       until: { Support.messages(in: hub, sessionId: "s3").contains("grandchild-ok") },
-      timeout: Support.timeout, "役割なしの孫が応答する")
+      timeout: Support.timeout, "エージェント指定なしの孫が応答する")
 
     XCTAssertTrue(agentRejections(hub, "s2").isEmpty)
     let grandchild = try XCTUnwrap(hub.sessionList.first { $0.id == "s3" })
     XCTAssertEqual(grandchild.parentId, "s2")
-    XCTAssertNil(grandchild.roleIdentity)
+    XCTAssertNil(grandchild.agentIdentity)
 
     pumpMain(
       until: {
         hub.sessionSnapshot(id: "s2")?.isConnected == false
           && hub.sessionSnapshot(id: "s3")?.isConnected == false
       },
-      timeout: Support.timeout, "役割ありの子と役割なしの孫が休止する")
+      timeout: Support.timeout, "エージェントありの子とエージェント指定なしの孫が休止する")
     let resumeGrandchild = try Support.toolLine(
       "Agent", ["resume": "s3", "prompt": "!say grandchild-again"])
     hub.submitHuman(try Support.toolLine("Agent", ["resume": "s2", "prompt": resumeGrandchild]))
     pumpMain(
       until: { Support.messages(in: hub, sessionId: "s3").contains("grandchild-again") },
-      timeout: Support.timeout, "役割ありの子が役割なしの孫を継続する")
+      timeout: Support.timeout, "エージェントありの子がエージェント指定なしの孫を継続する")
     XCTAssertTrue(agentRejections(hub, "s2").isEmpty)
     XCTAssertTrue(
       hub.entries(forSession: "s2").contains {
@@ -297,12 +297,12 @@ extension HarnessEngineTests {
     let deepestTools = try XCTUnwrap(connectedEntry(hub, "s11")).tools
     XCTAssertFalse(deepestTools.contains("Agent"))
     XCTAssertFalse(deepestTools.contains(HarnessMCPToolRegistry.listModelsToolName))
-    XCTAssertEqual(provider.composedSessions.last, .child(role: nil, canSpawnAgent: false))
+    XCTAssertEqual(provider.composedSessions.last, .child(agent: nil, canSpawnAgent: false))
     XCTAssertEqual(
-      provider.composedSessions.filter { $0 == .child(role: nil, canSpawnAgent: true) }.count, 9)
+      provider.composedSessions.filter { $0 == .child(agent: nil, canSpawnAgent: true) }.count, 9)
   }
 
-  func testRolelessChildResumesAfterReopen() throws {
+  func testAgentlessChildResumesAfterReopen() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let registry = HarnessHubRegistry(store: store)

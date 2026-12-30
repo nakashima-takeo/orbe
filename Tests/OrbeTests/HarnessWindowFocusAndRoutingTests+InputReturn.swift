@@ -6,7 +6,7 @@ import XCTest
 
 extension HarnessWindowFocusAndRoutingTests {
   func testTypingAndPasteReturnFocusToComposerFromHostAndReadOnlyText() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, stream) = (env.wc, env.window, env.stream)
     let host = env.body.hostView
     defer {
@@ -56,7 +56,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testTypingAndPasteDoNotReturnToUneditableComposer() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, stream) = (env.wc, env.window, env.stream)
     let host = env.body.hostView
     defer {
@@ -85,7 +85,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testComposerKeepsPageKeysOnlyWhileItOverflows() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, stream) = (env.wc, env.window, env.stream)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -123,7 +123,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testInquiryOtherFieldKeepsPageKeysOnlyWhileItOverflows() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, stream) = (env.wc, env.window, env.stream)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -147,7 +147,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testInquiryDockKeepsFocusForTypingPasteAndScrollKeys() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, stream) = (env.wc, env.window, env.stream)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -180,7 +180,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testTypingAndPasteDoNotReturnToComposerWhileInquiryIsPending() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, stream) = (env.wc, env.window, env.stream)
     let host = env.body.hostView
     defer {

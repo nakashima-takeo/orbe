@@ -52,12 +52,12 @@ enum HarnessIdentifier {
     parseSkillName(name) != nil
   }
 
-  static func parseRoleName(_ name: String) -> QualifiedName? {
+  static func parseAgentName(_ name: String) -> QualifiedName? {
     parseQualifiedName(name)
   }
 
-  static func isValidRoleName(_ name: String) -> Bool {
-    parseRoleName(name) != nil
+  static func isValidAgentName(_ name: String) -> Bool {
+    parseAgentName(name) != nil
   }
 
   static func isValidMCPServerName(_ name: String) -> Bool {

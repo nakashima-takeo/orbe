@@ -6,7 +6,7 @@ import XCTest
 
 extension HarnessWindowFocusAndRoutingTests {
   func testFileDropInsertsPathsAtCaretAndLandsOnComposer() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (window, stream, host) = (env.window, env.stream, env.body.hostView)
     defer {
       Support.shutdownAll(env.wc.harnessHubRegistry)
@@ -43,7 +43,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testFileDropSeparatesPathFromPrecedingText() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (window, stream, host) = (env.window, env.stream, env.body.hostView)
     defer {
       Support.shutdownAll(env.wc.harnessHubRegistry)
@@ -110,7 +110,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testFileDropDuringInquiryIsAcceptedOnlyWithMinimalComposer() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (window, stream, host) = (env.window, env.stream, env.body.hostView)
     defer {
       Support.shutdownAll(env.wc.harnessHubRegistry)

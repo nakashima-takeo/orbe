@@ -7,21 +7,21 @@ import XCTest
 @MainActor
 final class EditorPaneViewPreviewTabTests: OrbeTestCase {
   private struct Hosted {
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let window: NSWindow
-    @MainActor var pane: EditorPaneView { tab.group.view.editor }
+    @MainActor var pane: EditorPaneView { tab.faces.view.editor }
   }
 
   private func host() throws -> Hosted {
     for name in ["a.txt", "b.txt", "c.txt"] { _ = try caseFile(name, name) }
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = hostEditor(tab, width: 900)
     window.appearance = NSAppearance(named: .darkAqua)
     pumpMain(
       until: {
-        Set(tab.group.view.editor.tree.rows.map(\.name)).isSuperset(of: ["a.txt", "b.txt", "c.txt"])
+        Set(tab.faces.view.editor.tree.rows.map(\.name)).isSuperset(of: ["a.txt", "b.txt", "c.txt"])
       },
       "ファイルの行が出る")
     return Hosted(tab: tab, window: window)
@@ -36,13 +36,13 @@ final class EditorPaneViewPreviewTabTests: OrbeTestCase {
   }
 
   private func names(_ hosted: Hosted) -> [String] {
-    hosted.tab.group.editor.documents.map(\.url.lastPathComponent)
+    hosted.tab.faces.editor.documents.map(\.url.lastPathComponent)
   }
 
   func testTreeRowsOpenAPreviewOnTheFirstClickAndPinOnTheSecond() throws {
     let hosted = try host()
     placeOffscreen(hosted.window)
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
 
     try click(hosted.pane, at: try treeRow(hosted, "a.txt"))
     pumpMain(

@@ -257,8 +257,8 @@ private struct Collector {
         add(file.displayPath, at: fragment, expanding: expansions)
       case .child(let child):
         add(child.id, at: fragment.appending(.main), expanding: expansions)
-        if let role = child.role {
-          add(role, at: fragment.appending(.note), expanding: expansions)
+        if let agent = child.agent {
+          add(agent, at: fragment.appending(.note), expanding: expansions)
         }
         add(child.modelPair, at: fragment, expanding: expansions)
       }

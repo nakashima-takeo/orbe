@@ -87,7 +87,7 @@ extension HarnessModelCatalogTests {
     XCTAssertEqual(afterBump.options.map(\.value), ["newer-codex"])
 
     let spawnLine = try Support.toolLine(
-      "Agent", ["role": "codex-worker", "prompt": "hold-permission"])
+      "Agent", ["agent": "codex-worker", "prompt": "hold-permission"])
     currentClaudeHub.submitHuman(spawnLine)
     let gate = try Support.waitForPermission(
       in: currentClaudeHub, title: "hold-child", sessionId: "s2")
@@ -116,8 +116,8 @@ extension HarnessModelCatalogTests {
     registry: HarnessHubRegistry, codexScript: String, codexModelId: String
   ) throws -> HarnessHub {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "codex-worker", source: .user)))
     Support.prioritize(registry, Support.fake(.codex, codexModelId))
     return try Support.awaitMain {

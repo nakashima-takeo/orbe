@@ -38,17 +38,17 @@ extension HarnessSettingsPaletteCardTests {
     XCTAssertFalse(texts.contains("AGENTS.MD"), "AGENTS.MD へ強制変換されない")
   }
 
-  func testPromptPreviewLongRoleNameKeepsCharCountAndCopyButtonWithinCardBounds() throws {
+  func testPromptPreviewLongAgentNameKeepsCharCountAndCopyButtonWithinCardBounds() throws {
     enableSwiftUIAccessibility()
     let store = HarnessConfigStore.open()
     defer { store.close() }
-    let repoDir = try makeDir("card-long-role", git: true)
+    let repoDir = try makeDir("card-long-agent", git: true)
     let userRoot = TestScratch.caseDir.appendingPathComponent(
-      "long-role-home-\(UUID().uuidString)", isDirectory: true)
-    let longRoleName = String(repeating: "r", count: 64)
+      "long-agent-home-\(UUID().uuidString)", isDirectory: true)
+    let longAgentName = String(repeating: "r", count: 64)
     try FileManager.default.createDirectory(at: userRoot, withIntermediateDirectories: true)
-    try Data(#"{"\#(longRoleName)": {"description": "long", "instructions": "body"}}"#.utf8)
-      .write(to: userRoot.appendingPathComponent("roles.json"))
+    try ExtensionCatalogFixture.agent(
+      in: userRoot, longAgentName, description: "long", body: "body")
 
     let fx = try makePalette(store: store, dir: repoDir, userRoot: userRoot)
     let l10n = LocalizationStore(language: .ja)
@@ -60,7 +60,7 @@ extension HarnessSettingsPaletteCardTests {
     fx.settings.openSubpalette(.harnessPromptPreview)
     let ctrl = try XCTUnwrap(
       fx.settings.activeSubpalette as? HarnessPromptPreviewSubpaletteController)
-    ctrl.previewModel.selectTarget(.role(.init(name: longRoleName, source: .user)))
+    ctrl.previewModel.selectTarget(.agent(.init(name: longAgentName, source: .user)))
 
     let nodes = try accessibilityNodes(in: window)
     let copyButton = try XCTUnwrap(
@@ -169,7 +169,7 @@ extension HarnessSettingsPaletteCardTests {
     return root.subviews.lazy.compactMap { self.firstScrollView(in: $0) }.first
   }
 
-  func testPromptPreviewEnglishViewShowsSingularPluralCharsAndNoRoleBody() throws {
+  func testPromptPreviewEnglishViewShowsSingularPluralCharsAndNoAgentBody() throws {
     enableSwiftUIAccessibility()
     let store = HarnessConfigStore.open()
     defer { store.close() }
@@ -177,8 +177,7 @@ extension HarnessSettingsPaletteCardTests {
     let userRoot = TestScratch.caseDir.appendingPathComponent(
       "en-plural-home-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: userRoot, withIntermediateDirectories: true)
-    try Data(#"{"blank": {"description": "empty"}}"#.utf8)
-      .write(to: userRoot.appendingPathComponent("roles.json"))
+    try ExtensionCatalogFixture.agent(in: userRoot, "blank", description: "empty")
 
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repoDir.path))
     let wsId = UUID()
@@ -191,7 +190,7 @@ extension HarnessSettingsPaletteCardTests {
       userRoot: userRoot,
       scheduleDebounce: { _, _ in {} }, copyToClipboard: { _ in })
     let model = HarnessPromptPreviewModel(context: ctx)
-    model.selectTarget(.role(.init(name: "blank", source: .user)))
+    model.selectTarget(.agent(.init(name: "blank", source: .user)))
 
     let en = LocalizationStore(language: .en)
     let view = HarnessPromptPreviewView(model: model)
@@ -204,11 +203,11 @@ extension HarnessSettingsPaletteCardTests {
     XCTAssertFalse(texts.contains("Applied (1 chars)"), "1 文字指示で複数形 chars を出さない")
     XCTAssertTrue(texts.contains("Applied (5 chars)"), "複数文字指示は複数形 chars を表示")
     XCTAssertTrue(
-      texts.contains { $0.contains("No role instructions") },
-      "指示が空の役割では No role instructions を表示（実際: \(texts)）")
+      texts.contains { $0.contains("No agent instructions") },
+      "指示が空のエージェントでは No agent instructions を表示（実際: \(texts)）")
     XCTAssertFalse(
-      texts.contains { $0.contains("Role instructions included") },
-      "指示が空の役割で Role instructions included を出さない")
+      texts.contains { $0.contains("Agent instructions included") },
+      "指示が空のエージェントで Agent instructions included を出さない")
     XCTAssertEqual(
       en.plural(
         1, one: .settingsHarnessPreviewCharCountOne, other: .settingsHarnessPreviewCharCountOther),

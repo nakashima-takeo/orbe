@@ -9,7 +9,7 @@ import XCTest
 final class ProjectSearchPaneTests: OrbeTestCase {
   struct Hosted {
     let repo: TempGitRepo
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let pane: EditorPaneView
     let window: NSWindow
     @MainActor var search: ProjectSearch { pane.projectSearch }
@@ -18,8 +18,8 @@ final class ProjectSearchPaneTests: OrbeTestCase {
   func host(_ files: [String: String]) throws -> Hosted {
     let repo = try TempGitRepo(name: "orbe-search-pane")
     for (path, text) in files { try repo.write(path, text) }
-    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     let window = OrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: 900, height: 400), styleMask: [.borderless],
       backing: .buffered, defer: false)
@@ -37,7 +37,7 @@ final class ProjectSearchPaneTests: OrbeTestCase {
   }
 
   func open(_ hosted: Hosted, _ path: String) throws -> EditorDocument {
-    let document = try hosted.tab.group.editor.open(hosted.repo.url(path), as: .pinned)
+    let document = try hosted.tab.faces.editor.open(hosted.repo.url(path), as: .pinned)
     hosted.pane.layoutSubtreeIfNeeded()
     return document
   }
@@ -139,7 +139,7 @@ final class ProjectSearchPaneTests: OrbeTestCase {
     let closed = try open(hosted, "a.txt")
     searchAll(hosted, "needle")
     XCTAssertEqual(hosted.search.results["a.txt"]?.document?.version, 0, "前提: 文書の結果")
-    hosted.tab.group.editor.close(closed)
+    hosted.tab.faces.editor.close(closed)
     try hosted.repo.write("a.txt", "x\nneedle a zzzzzz b\nneedle\n")
 
     hosted.search.click(ProjectSearch.RowID(path: "a.txt", match: 1))

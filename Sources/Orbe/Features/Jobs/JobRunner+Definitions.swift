@@ -100,8 +100,8 @@ extension JobRunner {
     return uses.map { uses in
       uses.flatMap { use in
         [
-          use.harness.role.flatMap { catalog.resolveRoleForStart(name: $0).unavailableReason }
-            .map { JobDefinitionIssue(place: "\(use.place).role", reason: $0) },
+          use.harness.agent.flatMap { catalog.resolveAgentForStart(name: $0).unavailableReason }
+            .map { JobDefinitionIssue(place: "\(use.place).agent", reason: $0) },
           use.harness.skill.flatMap { catalog.resolveSkill(name: $0).unavailableReason }
             .map { JobDefinitionIssue(place: "\(use.place).skill", reason: $0) },
         ].compactMap(\.self)
@@ -174,7 +174,7 @@ extension JobRunner {
 extension JobDefinition {
   fileprivate var extensionUses: [(place: String, harness: HarnessStep)] {
     steps.enumerated().compactMap { index, step in
-      guard case .harness(let harness) = step.action, harness.role != nil || harness.skill != nil
+      guard case .harness(let harness) = step.action, harness.agent != nil || harness.skill != nil
       else { return nil }
       return ("steps[\(index)]", harness)
     }

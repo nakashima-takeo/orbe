@@ -9,17 +9,18 @@ extension HarnessEngineTests {
 
   func testSpontaneousCancelledStopReasonFailsChildAndRoot() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      .init(identity: .init(name: "parent-role", source: .user)))
-    provider.registerRole(.init(identity: .init(name: "leaf", source: .user)))
+    provider.registerAgent(
+      .init(identity: .init(name: "parent-agent", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "leaf", source: .user)))
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(contextProvider: provider))
     }
     defer { Support.shutdown(hub) }
 
-    let grandSpawn = try Support.toolLine("Agent", ["role": "leaf", "prompt": "!hang"])
+    let grandSpawn = try Support.toolLine("Agent", ["agent": "leaf", "prompt": "!hang"])
     let childPrompt = "\(grandSpawn)\n!permission gate-child\n!stop cancelled"
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "parent-role", "prompt": childPrompt]))
+    hub.submitHuman(
+      try Support.toolLine("Agent", ["agent": "parent-agent", "prompt": childPrompt]))
     let gate = try Support.waitForPermission(in: hub, title: "gate-child", sessionId: "s2")
     pumpMain(
       until: { hub.sessionSnapshot(id: "s3")?.isConnected == true }, timeout: Support.timeout)
@@ -58,7 +59,7 @@ extension HarnessEngineTests {
     let registry = HarnessHubRegistry(store: store)
     defer { Support.shutdownAll(registry) }
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
 
     let id = UUID().uuidString
     let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -70,13 +71,13 @@ extension HarnessEngineTests {
           title: "resume-model", createdAt: now, updatedAt: now, clearClosure: false,
           sessions: [
             .init(
-              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
               model: "fake-large", agentSessionId: "a1", startSeq: 0,
               newEntries: [
                 .delivered(items: [.init(kind: .human, summary: "依頼", shown: "依頼")])
               ]),
             .init(
-              id: "s2", seq: 2, kind: .claude, parentId: "s1", role: "worker", roleSource: .user,
+              id: "s2", seq: 2, kind: .claude, parentId: "s1", agent: "worker", agentSource: .user,
               model: "retired-child", agentSessionId: "a2", startSeq: 0, newEntries: []),
           ])))
 
@@ -153,7 +154,7 @@ extension HarnessEngineTests {
           title: "open", createdAt: t0, updatedAt: t0, clearClosure: false,
           sessions: [
             .init(
-              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
               model: nil, agentSessionId: "a-open", startSeq: 0, newEntries: [])
           ])))
     try assertStartingResumeClosure(
@@ -163,14 +164,14 @@ extension HarnessEngineTests {
 
   func testAskParentDeadlockRecordsEntryUnreadCompletionAndFramesDelivery() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(contextProvider: provider))
     }
     defer { Support.shutdown(hub) }
 
     let askParent = try Support.toolLine("AskParent", ["question": "help?\n!echo"])
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": askParent]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "worker", "prompt": askParent]))
     pumpMain(
       until: {
         Support.outcomeCount(in: hub, sessionId: "s1") >= 2

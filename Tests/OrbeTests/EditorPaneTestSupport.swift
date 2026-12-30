@@ -16,17 +16,17 @@ extension OrbeTestCase {
   }
 
   @discardableResult
-  func hostEditor(_ tab: WorkspaceTab, width: CGFloat, height: CGFloat = 400) -> NSWindow {
+  func hostEditor(_ tab: LoneTab, width: CGFloat, height: CGFloat = 400) -> NSWindow {
     holdUntilTestEnds(mountEditor(tab, width: width, height: height))
   }
 
-  func mountEditor(_ tab: WorkspaceTab, width: CGFloat, height: CGFloat = 400) -> NSWindow {
+  func mountEditor(_ tab: LoneTab, width: CGFloat, height: CGFloat = 400) -> NSWindow {
     let window = OrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: width, height: height),
       styleMask: [.borderless], backing: .buffered, defer: false)
-    window.contentView = tab.group.view
-    tab.group.view.show(.editor, animated: false)
-    tab.group.view.layoutSubtreeIfNeeded()
+    window.contentView = tab.faces.view
+    tab.faces.view.show(.editor, animated: false)
+    tab.faces.view.layoutSubtreeIfNeeded()
     return window
   }
 

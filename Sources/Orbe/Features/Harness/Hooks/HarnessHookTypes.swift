@@ -35,7 +35,7 @@ struct HarnessHookSessionContext: Equatable, Sendable {
   let cwd: String
   let kind: HarnessAgentKind
   let isRoot: Bool
-  let role: String?
+  let agent: String?
 }
 
 struct HarnessHookToolPayload: Equatable, Sendable {

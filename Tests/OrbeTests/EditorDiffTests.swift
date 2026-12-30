@@ -21,9 +21,9 @@ final class EditorDiffTests: OrbeTestCase {
   func testAWorkingTreeDiffShowsTheIndexAgainstTheDocument() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\nfive\n")
     let (tab, _) = tab()
-    let pane = tab.group.view.editor
-    let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let pane = tab.faces.view.editor
+    let document = try tab.faces.editor.open(repo.url("a.txt"), as: .pinned)
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
     XCTAssertTrue(diff.document === document, "開いている文書と同じ文書")
     XCTAssertTrue(pane.diff === diff, "本体は diff")
     waitRows(diff, "並びが届く") { !$0.isEmpty }
@@ -39,13 +39,13 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertTrue(pane.focusTarget === pane.diffList?.stack.responder, "焦点の行き先は差分の面の並び")
     XCTAssertTrue(pane.diffList?.stack.keySurface === surface, "キーの行き先は diff の面")
     XCTAssertEqual(
-      tab.group.editor.documents.map(\.url.lastPathComponent), ["a.txt"],
+      tab.faces.editor.documents.map(\.url.lastPathComponent), ["a.txt"],
       "diff は開いている文書の列に入らない")
 
     XCTAssertTrue(
-      try tab.group.editor.openDiff(id("a.txt", .workingTree)) === diff, "開き直さない")
+      try tab.faces.editor.openDiff(id("a.txt", .workingTree)) === diff, "開き直さない")
 
-    tab.group.editor.show(document)
+    tab.faces.editor.show(document)
     XCTAssertTrue(pane.document === document)
     XCTAssertTrue(surface.rows.isEmpty, "文書の本体ではコードの見え方")
     XCTAssertEqual(surface.presentation, pane.documentLook.presentation)
@@ -60,20 +60,20 @@ final class EditorDiffTests: OrbeTestCase {
     lines[lines.count - 1] = "changed last"
     try repo.write("long.txt", lines.joined(separator: "\n") + "\n")
     let (tab, _) = tab()
-    let document = try tab.group.editor.open(repo.url("long.txt"), as: .pinned)
-    let diff = try tab.group.editor.openDiff(id("long.txt", .workingTree))
+    let document = try tab.faces.editor.open(repo.url("long.txt"), as: .pinned)
+    let diff = try tab.faces.editor.openDiff(id("long.txt", .workingTree))
     waitRows(diff, "離れた 2 か所だけが変更") { self.removedLines($0) == [0, lines.count - 1] }
 
-    tab.group.editor.show(document)
+    tab.faces.editor.show(document)
     pumpMain(until: { document.hunksAreCurrent && document.hunks.count == 1 }, "ガターは 1 つの区間")
   }
 
   func testTheFocusMovesToTheDiffSurfaceWhenItArrives() throws {
     try repo.write("a.txt", "changed\n")
     let (tab, window) = tab()
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     window.makeFirstResponder(pane)
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "並びが届く") { !$0.isEmpty }
     pumpMain(
       until: {
@@ -85,14 +85,14 @@ final class EditorDiffTests: OrbeTestCase {
   func testOneSidedWorkingTreeDiffs() throws {
     try repo.write("new.txt", "x\ny\n")
     let (tab, _) = tab()
-    let added = try tab.group.editor.openDiff(id("new.txt", .workingTree))
+    let added = try tab.faces.editor.openDiff(id("new.txt", .workingTree))
     waitRows(added, "未追跡は全部が追加") {
       $0.style(ofLine: 0) == DiffStyle.added && $0.style(ofLine: 2) == DiffStyle.added
     }
     XCTAssertTrue(try engine(added.newSurface).rows.isEmpty, "− 空の行は出ない")
     XCTAssertTrue(try engine(added.newSurface).presentation.numbersOwnLines)
     try FileManager.default.removeItem(at: repo.url("a.txt"))
-    let removed = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let removed = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
     waitRows(removed, "消したファイルは全部が削除") { self.removedLines($0) == [0, 1, 2, 3, 4] }
     XCTAssertNil(removed.document, "新しい側の文書は無い")
     XCTAssertFalse(
@@ -109,7 +109,7 @@ final class EditorDiffTests: OrbeTestCase {
     try repo.write("head.txt", lines[100...].joined(separator: "\n") + "\n")
     let (tab, _) = tab()
     for path in ["gone.txt", "head.txt"] {
-      let diff = try tab.group.editor.openDiff(id(path, .workingTree))
+      let diff = try tab.faces.editor.openDiff(id(path, .workingTree))
       waitRows(diff, "\(path): 削除行が届く") { !self.removedLines($0).isEmpty }
       pumpMain(until: { diff.placement == .placed }, "\(path): 最初の変更区間へ送る")
       let surface = try engine(diff.newSurface)
@@ -124,14 +124,14 @@ final class EditorDiffTests: OrbeTestCase {
     XCTAssertTrue(repo.git(["add", "n.txt"]).isSuccess)
     XCTAssertTrue(repo.git(["rm", "-q", "a.txt"]).isSuccess)
     let (tab, window) = tab()
-    let added = try tab.group.editor.openDiff(id("n.txt", .staged))
+    let added = try tab.faces.editor.openDiff(id("n.txt", .staged))
     waitRows(added, "+ aaa") { $0.style(ofLine: 0) == DiffStyle.stagedAdded }
     XCTAssertEqual(removedLines(try engine(added.newSurface).rows), [], "− 空の行は出ない")
-    let removed = try tab.group.editor.openDiff(id("a.txt", .staged))
+    let removed = try tab.faces.editor.openDiff(id("a.txt", .staged))
     waitRows(removed, "全部の行が削除") { self.removedLines($0) == [0, 1, 2, 3, 4] }
     XCTAssertFalse(try engine(removed.newSurface).presentation.numbersOwnLines)
 
-    let reopened = try tab.group.editor.openDiff(id("n.txt", .staged))
+    let reopened = try tab.faces.editor.openDiff(id("n.txt", .staged))
     waitRows(reopened, "+ aaa") { $0.style(ofLine: 0) == DiffStyle.stagedAdded }
     resize(window, width: Self.sideWidth)
     pumpMain(until: { reopened.oldSurface != nil }, "並列")
@@ -155,14 +155,14 @@ final class EditorDiffTests: OrbeTestCase {
     try FileManager.default.createSymbolicLink(
       atPath: repo.url("link.txt").path, withDestinationPath: "a.txt")
     let (tab, _) = tab()
-    let pane = tab.group.view.editor
-    let binary = try tab.group.editor.openDiff(id("bin.dat", .workingTree))
+    let pane = tab.faces.view.editor
+    let binary = try tab.faces.editor.openDiff(id("bin.dat", .workingTree))
     pumpMain(until: { binary.content == .unavailable(.notText) }, "バイナリ")
     pumpMain(until: { pane.diffNotice == .editorDiffNotText })
-    let link = try tab.group.editor.openDiff(id("link.txt", .workingTree))
+    let link = try tab.faces.editor.openDiff(id("link.txt", .workingTree))
     pumpMain(until: { link.content == .unavailable(.symlink) }, "シンボリックリンク")
     XCTAssertNil(pane.diffList?.stack.keySurface, "面が無ければキーの行き先は無い")
-    try tab.group.editor.openDiff(id("d.txt", .workingTree))
+    try tab.faces.editor.openDiff(id("d.txt", .workingTree))
     pumpMain(until: { pane.diffNotice == .editorDiffDirectory }, "ディレクトリ")
 
     XCTAssertTrue(repo.git(["checkout", "-qb", "other"]).isSuccess)
@@ -172,7 +172,7 @@ final class EditorDiffTests: OrbeTestCase {
     try repo.write("a.txt", "main\n")
     XCTAssertTrue(repo.git(["commit", "-qam", "main"]).isSuccess)
     XCTAssertFalse(repo.git(["merge", "other"]).isSuccess, "前提: 競合する")
-    let conflicted = try tab.group.editor.openDiff(id("a.txt", .staged))
+    let conflicted = try tab.faces.editor.openDiff(id("a.txt", .staged))
     pumpMain(until: { conflicted.content == .unavailable(.conflicted) }, "競合中")
   }
 
@@ -181,14 +181,14 @@ final class EditorDiffTests: OrbeTestCase {
     try repo.write("b.txt", "one\ntwo\nthree\nfour\nfive\n")
     XCTAssertTrue(repo.git(["add", "b.txt"]).isSuccess)
     let (tab, _) = tab()
-    let staged = try tab.group.editor.openDiff(id("b.txt", .staged))
+    let staged = try tab.faces.editor.openDiff(id("b.txt", .staged))
     waitRows(staged, "追加の 1 行") { $0.style(ofLine: 4) == DiffStyle.stagedAdded }
     XCTAssertEqual(staged.old?.text.lineCount, 5, "古い側は a.txt の HEAD の版")
     XCTAssertEqual(staged.newRevision?.text.lineCount, 6)
     XCTAssertTrue(try engine(staged.newSurface).rows.boundaries.isEmpty, "削除行は無い")
-    let working = try tab.group.editor.openDiff(id("b.txt", .workingTree))
+    let working = try tab.faces.editor.openDiff(id("b.txt", .workingTree))
     XCTAssertFalse(working === staged)
-    XCTAssertTrue(tab.group.editor.diff(on: .changes) === working)
+    XCTAssertTrue(tab.faces.editor.diff(on: .changes) === working)
   }
 
   func testSideBySideSharesTheScrollAndSwitchingKeepsTheFirstVisibleLine() throws {
@@ -201,8 +201,8 @@ final class EditorDiffTests: OrbeTestCase {
     changed.insert(contentsOf: ["added a", "added b"], at: 150)
     try repo.write("long.txt", changed.joined(separator: "\n") + "\n")
     let (tab, window) = tab()
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("long.txt", .workingTree))
+    let pane = tab.faces.view.editor
+    let diff = try tab.faces.editor.openDiff(id("long.txt", .workingTree))
     waitRows(diff, "インライン") { !$0.isEmpty }
     pumpMain(until: { diff.placement == .placed }, "位置を決める")
     openAllFolds(diff)
@@ -251,11 +251,11 @@ final class EditorDiffTests: OrbeTestCase {
     changed[70] = "CHANGED 70"
     try repo.write("a.txt", changed.joined(separator: "\n") + "\n")
     let (tab, _) = tab()
-    let pane = tab.group.view.editor
-    let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let pane = tab.faces.view.editor
+    let document = try tab.faces.editor.open(repo.url("a.txt"), as: .pinned)
     let surface = try engine(document.surface)
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
+    tab.faces.editor.selectScreen(.changes)
     pane.layoutSubtreeIfNeeded()
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     openAllFolds(diff)
@@ -263,14 +263,14 @@ final class EditorDiffTests: OrbeTestCase {
     surface.flush()
     XCTAssertEqual(surface.viewport.top.line, 30, "前提: diff で行 30 を読む")
 
-    tab.group.editor.show(document)
+    tab.faces.editor.show(document)
     pane.layoutSubtreeIfNeeded()
     surface.flush()
     XCTAssertEqual(surface.viewport.top.line, 30, "diff で読んでいた行が Files でも先頭に出る")
 
     surface.scroll(toFirstLine: 50)
     surface.flush()
-    tab.group.editor.selectScreen(.changes)
+    tab.faces.editor.selectScreen(.changes)
     pane.layoutSubtreeIfNeeded()
     surface.flush()
     XCTAssertEqual(surface.viewport.top.line, 50, "Files で読んでいた行が diff でも先頭に出る")
@@ -279,14 +279,14 @@ final class EditorDiffTests: OrbeTestCase {
   func testDiffsAreNotPersistedAndTheLocationIsTheRoot() throws {
     try repo.write("b.txt", "b\n")
     let (tab, _) = tab()
-    try tab.group.editor.open(repo.url("b.txt"), as: .pinned)
-    try tab.group.editor.openDiff(id("a.txt", .workingTree))
-    try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    tab.group.editor.selectScreen(.changes)
-    let documents = try XCTUnwrap(tab.group.groupState()?.editor.documents)
+    try tab.faces.editor.open(repo.url("b.txt"), as: .pinned)
+    try tab.faces.editor.openDiff(id("a.txt", .workingTree))
+    try tab.faces.editor.open(repo.url("a.txt"), as: .pinned)
+    tab.faces.editor.selectScreen(.changes)
+    let documents = try XCTUnwrap(tab.tab.group.groupState()?.editor.documents)
     XCTAssertEqual(documents.open, [repo.url("a.txt").path, repo.url("b.txt").path])
     XCTAssertEqual(documents.active, repo.url("a.txt").path)
-    XCTAssertEqual(tab.group.groupState()?.editor.screen, .changes)
-    XCTAssertEqual(tab.group.editorLocation, .root(repo.root))
+    XCTAssertEqual(tab.tab.group.groupState()?.editor.screen, .changes)
+    XCTAssertEqual(tab.faces.editorLocation, .root(repo.root))
   }
 }

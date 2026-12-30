@@ -32,19 +32,19 @@ extension EditorPaneView {
   }
 
   func selectScmTab(_ tab: ScmPanel.Tab) {
-    guard let session = group?.editor else { return }
+    guard let session = faces?.editor else { return }
     session.selectDiffMode(tab == .graph ? .commits : .primary, on: .changes)
   }
 
   private func changesDidApply(previous: ScmChanges?, emptied: Bool) {
-    if emptied { group?.editor.closeDiff(in: .changes) }
+    if emptied { faces?.editor.closeDiff(in: .changes) }
     if let previous { followChanges(from: previous) }
     reconcileWithLists()
     refreshCurrentItem()
   }
 
   private func followChanges(from previous: ScmChanges) {
-    guard let session = group?.editor else { return }
+    guard let session = faces?.editor else { return }
     let changes = scm.changes
     if let held = session.heldDiffList(in: .changes) {
       if previous.fileSetKey(for: held.id) != changes.fileSetKey(for: held.id) {
@@ -79,7 +79,7 @@ extension EditorPaneView {
   }
 
   func openScmRow(_ id: ScmRowID, _ opening: ScmPanel.Opening) {
-    guard let group else { return }
+    guard let faces else { return }
     do {
       switch id {
       case .allChanges:
@@ -88,31 +88,31 @@ extension EditorPaneView {
         try showScmList(.section(section))
       case .file(let section, let path):
         let key = EditorDiff.Key(root: scm.root, path: path, kind: section.diffKind)
-        try group.editor.openDiff(key, returnTo: .dynamic(keeping: returnList(of: key)))
+        try faces.editor.openDiff(key, returnTo: .dynamic(keeping: returnList(of: key)))
       }
     } catch {
       SystemBeep.ring()
       return
     }
     diffAwaitingRow = nil
-    group.editor.selectScreen(.changes)
+    faces.editor.selectScreen(.changes)
     focusBodyIfAsked(opening)
   }
 
   func openScmDiff(_ key: EditorDiff.Key, _ opening: ScmPanel.Opening) {
-    guard let group else { return }
+    guard let faces else { return }
     do {
       try openDiff(key)
     } catch {
       SystemBeep.ring()
       return
     }
-    group.editor.selectScreen(key.kind.screen)
+    faces.editor.selectScreen(key.kind.screen)
     focusBodyIfAsked(opening)
   }
 
   func openScmList(_ id: DiffListID, _ opening: ScmPanel.Opening) {
-    guard let group else { return }
+    guard let faces else { return }
     do {
       try showScmList(id)
     } catch {
@@ -120,12 +120,12 @@ extension EditorPaneView {
       return
     }
     revealListRow(id)
-    group.editor.selectScreen(id.screen)
+    faces.editor.selectScreen(id.screen)
     focusBodyIfAsked(opening)
   }
 
   var shownDiffList: DiffListID? {
-    guard let session = group?.editor, session.diff(on: session.screen) == nil else { return nil }
+    guard let session = faces?.editor, session.diff(on: session.screen) == nil else { return nil }
     return session.heldDiffList(on: session.screen)?.id
   }
 
