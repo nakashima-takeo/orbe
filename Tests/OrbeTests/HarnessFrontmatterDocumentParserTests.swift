@@ -51,6 +51,12 @@ final class HarnessFrontmatterDocumentParserTests: OrbeTestCase {
     }
   }
 
+  func testIgnoredKeysMayHaveTextAfterTheClosingBracket() throws {
+    let fields = try parse("argument-hint: [environment] [version]\nvalue: s").fields
+
+    XCTAssertEqual(fields.mapValues(\.value), ["value": .string("s")])
+  }
+
   private func assertValue(
     _ expected: HarnessFrontmatterDocumentParser.ScalarValue,
     _ values: KeyValuePairs<String, String>,

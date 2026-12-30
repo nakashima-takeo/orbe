@@ -198,18 +198,8 @@ enum HarnessFrontmatterDocumentParser {
     throws -> Int
   {
     if rest.first == "[" || rest.first == "{" {
-      var flow = FlowCollection()
-      var index = start
-      var line = rest
-      while try !flow.consume(line, lineNumber: firstFrontmatterLine + index - 1) {
-        guard index < lines.count else {
-          throw failure(
-            .invalidSyntax, "フローコレクションが閉じていません。", line: firstFrontmatterLine + start - 1)
-        }
-        line = lines[index]
-        index += 1
-      }
-      return index
+      // `argument-hint: [a] [b]` のように、閉じ括弧の後ろへ文字が続く書き方も受け入れる。
+      return try skipFlowCollection(rest, lines: lines, from: start).next
     }
     let allowsSequence = rest.isEmpty || rest.first == "#"
     var index = start
@@ -222,6 +212,25 @@ enum HarnessFrontmatterDocumentParser {
       break
     }
     return index
+  }
+
+  private static func skipFlowCollection(
+    _ rest: ScalarSlice, lines: [ScalarSlice], from start: Int
+  ) throws -> (trailing: ScalarSlice, next: Int) {
+    var flow = FlowCollection()
+    var index = start
+    var line = rest
+    while true {
+      if let trailing = try flow.consume(line, lineNumber: firstFrontmatterLine + index - 1) {
+        return (trailing, index)
+      }
+      guard index < lines.count else {
+        throw failure(
+          .invalidSyntax, "フローコレクションが閉じていません。", line: firstFrontmatterLine + start - 1)
+      }
+      line = lines[index]
+      index += 1
+    }
   }
 
   private static func isDashLine(_ line: ScalarSlice) -> Bool {
@@ -252,7 +261,9 @@ enum HarnessFrontmatterDocumentParser {
       return (.string(text), next)
     }
     if rest.first == "[" || rest.first == "{" {
-      return (.collection, try skipIgnoredValue(rest: rest, lines: lines, from: index + 1))
+      let (trailing, next) = try skipFlowCollection(rest, lines: lines, from: index + 1)
+      try verifyTrailingComment(trailing, lineNumber: firstFrontmatterLine + next - 1)
+      return (.collection, next)
     }
     return (try parseSingleLineScalar(rest, lineNumber: lineNumber), index + 1)
   }
@@ -301,7 +312,8 @@ extension HarnessFrontmatterDocumentParser {
       quote == "\"" ? scalar == "\\" : scalar == "'" && next == "'"
     }
 
-    mutating func consume(_ line: ScalarSlice, lineNumber: Int) throws -> Bool {
+    /// 最も外側の括弧が閉じたら、その後ろに残る文字を返す。
+    mutating func consume(_ line: ScalarSlice, lineNumber: Int) throws -> ScalarSlice? {
       var index = line.startIndex
       var previous: UnicodeScalar = " "
       while index < line.endIndex {
@@ -325,13 +337,10 @@ extension HarnessFrontmatterDocumentParser {
           closing.append(scalar == "[" ? "]" : "}")
         } else if scalar == "]" || scalar == "}" {
           try close(scalar, lineNumber: lineNumber)
-          if closing.isEmpty {
-            try verifyTrailingComment(line[next...], lineNumber: lineNumber)
-            return true
-          }
+          if closing.isEmpty { return line[next...] }
         }
       }
-      return false
+      return nil
     }
 
     private mutating func close(_ scalar: UnicodeScalar, lineNumber: Int) throws {
