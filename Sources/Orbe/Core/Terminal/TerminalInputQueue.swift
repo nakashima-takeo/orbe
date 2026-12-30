@@ -5,7 +5,6 @@ final class TerminalInputQueue {
   enum Handling {
     case hold
     case pass
-    // シェルが終わった後も、画面で押したキーは surface へ渡す。surface は、キーを受けると閉じるよう求める。
     case passToEndedScreen
     case discard
   }

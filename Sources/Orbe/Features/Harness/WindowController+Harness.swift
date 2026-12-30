@@ -292,6 +292,7 @@ extension WindowController {
       try prevalidate()
       wakeTab(tab, in: workspace)
     }
+    tab.group.materialize()
     do {
       try open(tab.group)
     } catch {

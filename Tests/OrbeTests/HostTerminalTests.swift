@@ -15,17 +15,52 @@ final class HostTerminalTests: OrbeTestCase {
     peer.send(
       .launch(
         .sh("stty raw -echo; printf '\\033[?2004hready'; head -c 18 | cat -v; read line"), as: id))
-    peer.send(.requestScreen(size: nil, encoding: .vt))
+    peer.send(.requestScreen(size: HostedShell.size, encoding: .vt))
     pumpMain(until: { peer.text.contains("ready") }, "前提: プログラムが貼り付けの形を選ぶ")
     let terminal = terminal(id, in: terminals())
     reconnect(terminal, to: id)
-    let surface = try makeSurface(of: terminal)
+    let surface = try terminal.openScreen()
 
     terminal.paste("pasted")
 
     pumpMain(
       until: { surface.readText(scrollback: true)?.contains("^[[200~pasted^[[201~") == true },
       "画面: \(surface.readText(scrollback: true) ?? "")")
+  }
+
+  func testATerminalWorksBeforeItIsShownAndShowsItsScreenInTheSizeItIsGiven() throws {
+    _ = try startTerminalHost()
+    let terminals = terminals()
+    let terminal = terminal(TerminalID(1), in: terminals)
+    let script = try caseFile(
+      "script", "stty size; read line; echo \"got $line\"; read line; stty size; read line\n")
+    terminal.start(TerminalLaunch(cwd: "/usr", command: "/bin/sh '\(script.path)'"))
+    func hostText() -> String? {
+      var text: String??
+      terminal.readText(scrollback: true) { text = .some($0) }
+      pumpMain(until: { text != nil }, "読み取りに答える")
+      return text ?? nil
+    }
+    func typeLine(_ line: String) {
+      terminal.paste(line)
+      terminal.press(ControlKey.enter)
+    }
+
+    typeLine("typed")
+
+    pumpMain(until: { hostText()?.contains("got typed") == true }, "起動する前の入力が届く")
+    XCTAssertEqual(hostText()?.contains("24 80\n"), true, "起動した大きさ: \(hostText() ?? "")")
+    XCTAssertTrue(terminals.needsConfirmQuit, "コマンドが動いている")
+
+    let surface = try terminal.openScreen()
+
+    pumpMain(until: { surface.readText(scrollback: true)?.contains("got typed") == true }, "画面が出る")
+    let size = surface.gridSize
+    typeLine("")
+    pumpMain(
+      until: {
+        surface.readText(scrollback: true)?.contains("\n\(size.rows) \(size.columns)") == true
+      }, "表示した大きさがシェルに届く: \(surface.readText(scrollback: true) ?? "")")
   }
 
   func testQuittingNeedsConfirmationUnlessAReconnectedShellWaitsAtItsPrompt() throws {
@@ -67,7 +102,7 @@ final class HostTerminalTests: OrbeTestCase {
     """.write(to: script, atomically: true, encoding: .utf8)
     let terminal = terminal(id, in: terminals())
     terminal.start(TerminalLaunch(cwd: "/usr", command: "/bin/sh '\(script.path)'"))
-    _ = try makeSurface(of: terminal)
+    _ = try terminal.openScreen()
     terminal.paste("typed")
     terminal.press(ControlKey.enter)
     pumpMain(until: { terminal.status == .preparing }, "前のシェルが終わるのを待つ")
@@ -135,7 +170,7 @@ final class HostTerminalTests: OrbeTestCase {
     try probe.waitUntilReady()
     let terminal = terminal(id, in: terminals())
     reconnect(terminal, to: id)
-    _ = try makeSurface(of: terminal)
+    _ = try terminal.openScreen()
     func reply() throws -> String { try probe.ask("\u{1b}[?996n", typing: terminal.paste).reply }
     XCTAssertEqual(try reply(), "\u{1b}[?997;2n\u{1b}[0n", "ライト")
 
@@ -166,10 +201,5 @@ final class HostTerminalTests: OrbeTestCase {
   private func reconnect(_ terminal: any TabTerminal, to id: TerminalID) {
     terminal.reconnect(
       to: RunningTerminal(id: id, title: nil, workingDirectory: "/usr", kept: nil))
-  }
-
-  private func makeSurface(of terminal: any TabTerminal) throws -> GhosttySurface {
-    let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), terminal: terminal)
-    return try XCTUnwrap(terminal.makeSurface(in: view))
   }
 }

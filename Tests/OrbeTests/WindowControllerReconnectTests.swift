@@ -60,6 +60,11 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     XCTAssertTrue(try XCTUnwrap(terminal(1)?.launches.first?.command).contains("s-1"))
     pumpMain(until: { terminal(2)?.launches.count == 1 }, "選んでいないタブが起動しない")
     XCTAssertEqual(terminal(1)?.launches.count, 1)
+    nextTurn()
+    XCTAssertNil(terminal(2)?.view, "起動しただけのタブの画面を作っている")
+    wc.select(1)
+    XCTAssertEqual(terminal(2)?.isInWindow, true)
+    XCTAssertEqual(terminal(2)?.launches.count, 1)
   }
 
   func testRunningTabsReturnWithTheStateTheyHadWithoutStartingAgain() throws {
@@ -157,7 +162,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
       }
     }
     XCTAssertEqual(order, ["working", "waiting", "applied", "applied", "applied"])
-    host.send(HostMessage.exited(ShellExit(status: .code(0), runtime: .zero)).frames)
+    host.send(HostMessage.exited(ShellExit(status: .code(0), runtime: .seconds(1))).frames)
     pumpMain(until: { wc.controlResolveTab(7) == nil }, "後片付け: タブが閉じる")
   }
 

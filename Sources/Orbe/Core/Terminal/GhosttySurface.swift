@@ -10,6 +10,7 @@ final class GhosttySurface {
   private(set) var isHandlingInput = false
   private(set) var isVisible = false
   var onEvent: ((TerminalEvent) -> Void)?
+  var onShownSize: ((TerminalSize) -> Void)?
   var hasRequestedClose = false
 
   static func from(_ userdata: UnsafeMutableRawPointer) -> GhosttySurface {
@@ -62,6 +63,11 @@ final class GhosttySurface {
     self.isVisible = isVisible
     ghostty_surface_set_occlusion(ptr, isVisible)
     screen.connection.setVisible(isVisible)
+    reportShownSize()
+  }
+
+  func reportShownSize() {
+    if isVisible { onShownSize?(gridSize) }
   }
 
   func paste(_ text: String) { inputs.accept(screen: .text(text)) }

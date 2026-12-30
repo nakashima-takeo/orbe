@@ -110,6 +110,8 @@ final class HostTerminalConnection: @unchecked Sendable {
 
   var isAtPrompt: Bool { lock.withLock { isShellAtPrompt } }
 
+  var isOpen: Bool { lock.withLock { socket != nil } }
+
   // 最後の画面が届くのを待たずに、終了が届いた時点で true になる。
   var hasShellEnded: Bool { lock.withLock { hasExited } }
 
@@ -153,7 +155,7 @@ final class HostTerminalConnection: @unchecked Sendable {
     }
   }
 
-  func requestScreen(size: TerminalSize?, as encoding: ScreenEncoding? = nil) {
+  func requestScreen(size: TerminalSize, as encoding: ScreenEncoding? = nil) {
     lock.withLock {
       awaitsScreen = true
       screenRevision += 1

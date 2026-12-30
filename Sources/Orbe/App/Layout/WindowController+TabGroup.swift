@@ -67,9 +67,9 @@ extension WindowController {
       view.isHidden = group !== selected?.group
       if group === selected?.group, let face = selected?.tabFace { view.show(face: face) }
       view.show(facesMode(of: group), animated: false)
+      if group === selected?.group { group.materialize() }
       if view.superview !== model.content {
         fitToContent(view)
-        group.materialize()
         model.content.addSubview(view)
       }
       wanted.append(view)

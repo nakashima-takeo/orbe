@@ -27,11 +27,6 @@ final class LeavingTerminalTests: OrbeTestCase {
     return terminal
   }
 
-  private func show(_ terminal: any TabTerminal) throws -> GhosttySurface {
-    let frame = NSRect(x: 0, y: 0, width: 800, height: 600)
-    return try XCTUnwrap(terminal.makeSurface(in: SurfaceView(frame: frame, terminal: terminal)))
-  }
-
   func testReportsArrivingAsTheTerminalsAreLeftAreNeitherAppliedNorAnswered() throws {
     let (host, terminals) = try connectedTerminals()
     var applied: [String] = []
@@ -42,7 +37,7 @@ final class LeavingTerminalTests: OrbeTestCase {
       terminal.onEvent = { if case .agentReports = $0 { applied.append(name) } }
       return terminal
     }
-    _ = try show(made[1])
+    _ = try made[1].openScreen()
     pumpMain(until: { host.terminals.count == 2 }, "前提: 2 つの端末を開く")
     host.terminals.forEach { $0.send(.attached, .state(.blank)) }
     pumpMain(
@@ -82,7 +77,8 @@ final class LeavingTerminalTests: OrbeTestCase {
     pumpMain(until: { host.terminals[1].requests.count == 4 }, "前提: 読み取りの要求が届く")
     host.terminals[1].send(.atPrompt(true))
     let stopping = Task { await terminals.stopAll() }
-    host.terminals[0].send(.exited(ShellExit(status: .code(0), runtime: .zero)), .atPrompt(true))
+    host.terminals[0].send(
+      .exited(ShellExit(status: .code(0), runtime: .seconds(1))), .atPrompt(true))
     XCTAssertTrue(sleepUntil(10) { !terminals.needsConfirmQuit }, "前提: 終了が接続に届く")
     XCTAssertTrue(ended.hasRunningShell, "前提: main は終了をまだ受け取っていない")
 
@@ -103,7 +99,7 @@ final class LeavingTerminalTests: OrbeTestCase {
     let (host, terminals) = try connectedTerminals()
     let launched = terminals.makeTerminal(for: 2)
     addTeardownBlock { launched.close() }
-    let surfaces = [try show(reopen(1, in: terminals)), try show(launched)]
+    let surfaces = [try reopen(1, in: terminals).openScreen(), try launched.openScreen()]
     launched.start(TerminalLaunch(cwd: "/usr", command: "/bin/cat"))
     pumpMain(until: { host.terminals.count == 2 }, "前提: 開くことと起動を頼む")
     host.terminals[0].send(.attached, .state(.blank))
@@ -126,14 +122,15 @@ final class LeavingTerminalTests: OrbeTestCase {
   func testOperationsBeforeLeavingArriveInOrderAndLaterOnesDoNot() throws {
     let (host, terminals) = try connectedTerminals()
     let terminal = reopen(1, in: terminals)
-    let surface = try show(terminal)
+    let surface = try terminal.openScreen()
     terminal.paste("held")
     pumpMain(until: { host.terminals.count == 1 }, "前提: 端末を開く")
     let peer = host.terminals[0]
-    peer.send(.attached, .state(.blank), .screenEnd)
+    peer.onRequest = { [unowned peer] in
+      if $0.isScreenRequest { peer.send(.state(.blank), .screenEnd) }
+    }
+    peer.send(.attached, .state(.blank))
     pumpMain(until: { peer.input == "held" }, "前提: 画面が戻り、待たせた入力が届く")
-    XCTAssertTrue(
-      peer.requests.contains(.requestScreen(size: nil, encoding: .vt)), "前提: 画面に大きさが無い")
 
     terminal.paste("before")
     surface.performBinding("clear_screen")
@@ -220,7 +217,7 @@ final class LeavingTerminalTests: OrbeTestCase {
     let (_, terminals) = try connectedTerminals()
     let orders: [(name: String, stopsFirst: Bool)] = [("止めた後", true), ("入力を渡し終える前", false)]
     for (index, (name, stopsFirst)) in orders.enumerated() {
-      _ = try show(reopen(index + 1, in: terminals))
+      _ = try reopen(index + 1, in: terminals).openScreen()
       let terminal = try XCTUnwrap(terminals.terminals.last)
       let count = LockedBox(0)
 
@@ -238,7 +235,7 @@ final class LeavingTerminalTests: OrbeTestCase {
   func testAClosedTerminalIsHandedToAConnectionThatReceivesNoOutput() throws {
     let (host, terminals) = try connectedTerminals()
     let terminal = reopen(1, in: terminals)
-    _ = try show(terminal)
+    _ = try terminal.openScreen()
     pumpMain(until: { host.terminals.count == 1 }, "前提: 端末を開く")
     let shown = host.terminals[0]
     shown.send(.attached, .state(.blank))

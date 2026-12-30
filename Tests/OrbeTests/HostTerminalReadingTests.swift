@@ -87,27 +87,26 @@ final class HostTerminalReadingTests: OrbeTestCase {
     XCTAssertEqual(losses, [false], "つなぎ直しを断られた端末を、知らせを出さずに開き直す")
   }
 
-  func testTheHostIsReadUntilTheScreenIsRestoredInItsOwnSize() throws {
+  func testTheHostIsReadUntilTheScreenIsRestored() throws {
     let (host, terminals) = try connectedTerminals()
     let terminal = reopen(in: terminals)
-    let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), terminal: terminal)
-    let surface = try XCTUnwrap(terminal.makeSurface(in: view))
     pumpMain(until: { host.terminals.count == 1 }, "前提: 端末を開く")
     let peer = host.terminals[0]
     peer.onRequest = { [unowned peer] request in
       switch request {
-      case .requestScreen: peer.send(.state(.blank), .output(Array("shown".utf8)), .screenEnd)
       case .readText: peer.send(.text(Array("host".utf8)), .textEnd)
       default: break
       }
     }
     peer.send(.attached, .state(.blank))
-    pumpMain(until: { surface.readText(scrollback: true)?.contains("shown") == true }, "画面が戻る")
-    XCTAssertEqual(read(terminal), "host", "大きさの合わない画面から読んでいる")
+    XCTAssertEqual(read(terminal), "host", "画面の部品が無い")
+    _ = try terminal.openScreen()
+    pumpMain(until: { peer.requests.contains(where: \.isScreenRequest) }, "画面を求める")
+    XCTAssertEqual(read(terminal), "host", "画面が戻っていない")
 
-    ghostty_surface_set_size(surface.ptr, 1600, 1200)
+    peer.send(.state(.blank), .output(Array("shown".utf8)), .screenEnd)
 
-    pumpMain(until: { read(terminal)?.contains("shown") == true }, "大きさが決まると、画面を取り直して読む")
+    pumpMain(until: { read(terminal)?.contains("shown") == true }, "画面が戻ると、画面の部品から読む")
   }
 
   private func read(_ terminal: any TabTerminal) -> String? {
@@ -126,11 +125,14 @@ final class HostTerminalReadingTests: OrbeTestCase {
     defer { screen.stop() }
     let view = SurfaceView(frame: .zero, terminal: TabTerminalFake())
     let surface = GhosttySurface(screen, inputs: TerminalInputQueue(connection), in: view)
-    screen.start(try XCTUnwrap(surface), awaitsSize: false)
+    screen.start(try XCTUnwrap(surface))
+    screen.resize(HostedShell.size)
     let (first, cut) = connectedPair()
     open(connection, over: first)
     cut.send(.attached, .state(.blank), .screenEnd)
-    pumpMain(until: { cut.requests.contains(.requestScreen(size: nil, encoding: .vt)) }, "画面を求める")
+    pumpMain(
+      until: { cut.requests.contains(.requestScreen(size: HostedShell.size, encoding: .vt)) },
+      "画面を求める")
     cut.close()
     pumpMain(until: { events.last == .disconnected }, "接続が切れる")
 
@@ -225,8 +227,6 @@ final class HostTerminalReadingTests: OrbeTestCase {
     let terminal = terminals.makeTerminal(for: id)
     addTeardownBlock { terminal.close() }
     terminal.start(TerminalLaunch(cwd: "/usr", command: "/bin/cat"))
-    let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), terminal: terminal)
-    XCTAssertNotNil(terminal.makeSurface(in: view))
     return terminal
   }
 

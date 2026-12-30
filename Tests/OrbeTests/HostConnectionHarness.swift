@@ -304,7 +304,7 @@ final class ConnectedScreen {
     connection.open(id, settings: settings, isVisible: true, over: descriptor)
   }
 
-  func startSurface(awaitsSize: Bool = true) throws {
+  func startSurface() throws {
     let frame = NSRect(x: 0, y: 0, width: 800, height: 600)
     let screen = HostScreen(connection, staysOpenAfterExit: false)
     let surface = try XCTUnwrap(
@@ -314,7 +314,7 @@ final class ConnectedScreen {
     surface.onEvent = { [weak self] in self?.surfaceEvents.append($0) }
     self.surface = surface
     self.screen = screen
-    screen.start(surface, awaitsSize: awaitsSize)
+    screen.start(surface)
   }
 
   func resize(width: UInt32 = 1600, height: UInt32 = 1200) {
@@ -351,6 +351,16 @@ final class ConnectedScreen {
   private func record(_ event: HostTerminalConnection.Event) {
     if case .exited = event { textAtExit = text }
     events.append(event)
+  }
+}
+
+extension TabTerminal {
+  func openScreen(width: UInt32 = 1600, height: UInt32 = 1200) throws -> GhosttySurface {
+    let frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    let view = SurfaceView(frame: frame, terminal: self)
+    let surface = try XCTUnwrap(makeSurface(in: view))
+    ghostty_surface_set_size(surface.ptr, width, height)
+    return surface
   }
 }
 

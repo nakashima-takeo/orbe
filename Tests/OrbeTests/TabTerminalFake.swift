@@ -71,6 +71,7 @@ final class TabTerminalFake: TabTerminal {
   var onEvent: ((TerminalEvent) -> Void)?
   var onStatusChange: (() -> Void)?
   var status = TerminalStatus.available { didSet { onStatusChange?() } }
+  var isAwaitingStart = false
   let acceptsInput = true
   var hasRunningShell: Bool { !launches.isEmpty || !reconnections.isEmpty }
   var isCatchingUp = false
@@ -94,11 +95,15 @@ final class TabTerminalFake: TabTerminal {
   init(tabId: Int = TestTabIds.next()) { self.tabId = tabId }
 
   func start(_ launch: TerminalLaunch) {
+    isAwaitingStart = false
     launches.append(launch)
     if let statusOnStart { status = statusOnStart }
   }
 
-  func reconnect(to terminal: RunningTerminal) { reconnections.append(terminal) }
+  func reconnect(to terminal: RunningTerminal) {
+    isAwaitingStart = false
+    reconnections.append(terminal)
+  }
 
   func keep(_ value: Data) {
     kept = value

@@ -85,6 +85,7 @@ final class TerminalTabBody {
   func renumber(_ id: Int, with replacement: any TabTerminal) -> any TabTerminal {
     tabId = id
     mayHaveShell = false
+    replacement.isAwaitingStart = terminal.isAwaitingStart
     return replaceTerminal(with: replacement)
   }
 

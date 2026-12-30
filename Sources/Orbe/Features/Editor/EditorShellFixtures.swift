@@ -353,6 +353,7 @@
     var onEvent: ((TerminalEvent) -> Void)?
     var onStatusChange: (() -> Void)?
     let status = TerminalStatus.available
+    var isAwaitingStart = false
     let acceptsInput = false
     let hasRunningShell = false
     let isCatchingUp = false

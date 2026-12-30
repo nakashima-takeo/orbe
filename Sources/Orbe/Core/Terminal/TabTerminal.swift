@@ -43,6 +43,7 @@ protocol TabTerminal: AnyObject {
   var onEvent: ((TerminalEvent) -> Void)? { get set }
   var onStatusChange: (() -> Void)? { get set }
   var status: TerminalStatus { get }
+  var isAwaitingStart: Bool { get set }
   var acceptsInput: Bool { get }
   // 起動の応答が届いてから、シェルが終わるか失われるまで。
   var hasRunningShell: Bool { get }

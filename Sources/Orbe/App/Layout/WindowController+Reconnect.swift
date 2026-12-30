@@ -21,7 +21,7 @@ extension WindowController {
     startWaitingTabs()
     if current.selectedTab?.id == selectedId {
       refreshChrome()
-      scheduleHiddenMounts(for: current)
+      scheduleHiddenWakes(for: current)
     } else {
       renderSelection()
     }
@@ -124,7 +124,7 @@ extension WindowController {
 
   private func startWaitingTabs() {
     for ref in store.allTabs()
-    where ref.tab.isTerminal && ref.tab.tabFace != nil && !ref.tab.activated {
+    where ref.tab.terminalBody?.terminal.isAwaitingStart == true {
       wakeTab(ref.tab, in: workspaces[ref.workspaceIndex])
     }
   }

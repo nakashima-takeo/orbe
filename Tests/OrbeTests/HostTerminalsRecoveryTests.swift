@@ -55,8 +55,7 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
 
   @discardableResult
   private func show(_ terminal: any TabTerminal) -> GhosttySurface? {
-    let frame = NSRect(x: 0, y: 0, width: 800, height: 600)
-    let surface = terminal.makeSurface(in: SurfaceView(frame: frame, terminal: terminal))
+    let surface = try? terminal.openScreen()
     XCTAssertNotNil(surface)
     addTeardownBlock { terminal.close() }
     return surface
@@ -170,7 +169,7 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     let screen = screen()
     screen.terminals.start()
     let terminal = screen.terminals.makeTerminal(for: 1)
-    show(terminal)
+    terminal.isAwaitingStart = true
     pumpMain(until: { host.requests.contains(.listTerminals) }, "前提: 一覧を待っている")
     terminal.paste("old")
 

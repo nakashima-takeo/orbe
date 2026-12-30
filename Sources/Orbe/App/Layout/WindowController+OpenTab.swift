@@ -45,48 +45,25 @@ extension WindowController {
 
   func place(_ tab: WorkspaceTab, workspaceIndex: Int, selection: NewTabSelection) -> OpenedTab {
     let ws = workspaces[workspaceIndex]
+    let isInFront = workspaceIndex == activeWorkspace
     if selection == .unselected {
       _ = store.insertTabUnselected(tab, intoWorkspaceAt: workspaceIndex)
-      wakeUnselected(tab, inWorkspaceAt: workspaceIndex)
+      if isInFront, ws.selectedTab === tab { renderSelection() } else { wakeHidden(tab, in: ws) }
     } else {
       store.insertTab(tab, intoWorkspaceAt: workspaceIndex)
-      if workspaceIndex == activeWorkspace {
+      if isInFront {
         select(.tab(tab), inWorkspaceAt: workspaceIndex, inEditor: selection == .editor)
       } else {
-        wakeBackgroundTab(tab, in: ws)
+        wakeHidden(tab, in: ws)
       }
     }
     scheduleSave()
     return OpenedTab(tabId: tab.id, workspaceId: ws.id)
   }
 
-  private func wakeUnselected(_ tab: WorkspaceTab, inWorkspaceAt index: Int) {
-    let ws = workspaces[index]
-    guard index == activeWorkspace else { return wakeBackgroundTab(tab, in: ws) }
-    if ws.selectedTab === tab { return renderSelection() }
+  private func wakeHidden(_ tab: WorkspaceTab, in ws: Workspace) {
     mountTab(tab, in: ws)
     refreshChrome()
-  }
-
-  private func wakeBackgroundTab(_ tab: WorkspaceTab, in ws: Workspace) {
-    if tab.isTerminal {
-      materializeOffscreen(tab, in: ws)
-    } else {
-      mountTab(tab, in: ws)
-      refreshChrome()
-    }
-  }
-
-  private func materializeOffscreen(_ tab: WorkspaceTab, in ws: Workspace) {
-    guard wakeTab(tab, in: ws) else { return }
-    refreshChrome()
-    reconcileContent()
-    let view = tab.group.view
-    view.isHidden = true
-    fitToContent(view)
-    tab.group.materialize()
-    model.content.addSubview(view)
-    view.removeFromSuperview()
   }
 
   func availableAgents(in workspace: Workspace) -> [ResolvedAgent] {

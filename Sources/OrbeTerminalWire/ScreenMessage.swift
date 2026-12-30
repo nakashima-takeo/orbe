@@ -4,7 +4,7 @@ import OrbeTerminalCore
 public enum ScreenMessage: Equatable, Sendable {
   case launch(LaunchRequest)
   case open(TerminalID)
-  case requestScreen(size: TerminalSize?, encoding: ScreenEncoding)
+  case requestScreen(size: TerminalSize, encoding: ScreenEncoding)
   case input([UInt8])
   case key(TerminalKeyPress)
   case paste([UInt8])
@@ -90,7 +90,7 @@ extension ScreenMessage {
       [
         Self.frame(
           .requestScreen,
-          WireScreenRequest(size: size.map(WireSize.init), encoding: encoding))
+          WireScreenRequest(size: WireSize(size), encoding: encoding))
       ]
     case .input(let bytes): Frame.chunks(kind: Kind.input.rawValue, bytes)
     case .key(let press): [Self.frame(.key, WireKeyPress(value: press))]
@@ -129,7 +129,7 @@ extension ScreenMessage {
       case .open: content(WireOpenRequest.self).map { .open(TerminalID($0.terminal)) }
       case .requestScreen:
         content(WireScreenRequest.self).map {
-          .requestScreen(size: $0.size?.value, encoding: $0.encoding)
+          .requestScreen(size: $0.size.value, encoding: $0.encoding)
         }
       case .input: .input(frame.payload)
       case .key: content(WireKeyPress.self).map { .key($0.value) }

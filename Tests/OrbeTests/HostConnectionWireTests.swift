@@ -75,8 +75,9 @@ final class HostConnectionWireTests: OrbeTestCase {
     for length in [-1, LaunchRequest.inputLimit + 1] {
       XCTAssertNil(launchMessage(launch.merging(["inputLength": length]) { $1 }), "\(length)")
     }
-    let request = Frame(kind: 3, payload: Array(#"{"size":{},"encoding":"later"}"#.utf8))
-    XCTAssertEqual(ScreenMessage(request), .requestScreen(size: nil, encoding: .vt))
+    let request = Frame(
+      kind: 3, payload: Array(#"{"size":\#(Self.sizeJSON),"encoding":"later"}"#.utf8))
+    XCTAssertEqual(ScreenMessage(request), .requestScreen(size: Self.size, encoding: .vt))
   }
 
   func testAMessageFromTheHostIsReadEvenIfItsItemsCannotBe() throws {
@@ -304,7 +305,6 @@ extension HostConnectionWireTests {
       Published(
         .requestScreen(size: size, encoding: .snapshot), 3,
         #"{"size":\#(sizeJSON),"encoding":"snapshot"}"#),
-      Published(.requestScreen(size: nil, encoding: .vt), 3, #"{"encoding":"vt"}"#),
       Published(.input([0x00, 0xFF]), 4, Data([0x00, 0xFF])),
       Published(.resize(size), 5, sizeJSON),
       Published(

@@ -89,6 +89,38 @@ final class TerminalPerfTests: OrbeTestCase {
     terminal.close()
   }
 
+  func testTimeToShowATerminalForTheFirstTime() throws {
+    let (terminals, _) = try connectToHost()
+    var id = 0
+    for megabytes in [0, 1, 40] {
+      let output = try caseFile(
+        "history-\(megabytes).txt", String(repeating: Self.outputPart(), count: megabytes))
+      let script = try caseFile(
+        "history-\(megabytes).sh", "cat '\(output.path)'; echo READY; exec cat > /dev/null\n")
+      let launch = TerminalLaunch(cwd: "/usr", command: "/bin/sh '\(script.path)'")
+      var times: [Double] = []
+      for _ in 1...Self.rounds {
+        id += 1
+        let terminal = terminals.makeTerminal(for: id)
+        terminal.start(launch)
+        waitForText("READY", in: terminal)
+
+        let began = CACurrentMediaTime()
+        let surface = try show(terminal)
+        while !screen(of: surface).contains("READY") {
+          guard CACurrentMediaTime() - began < 5 else {
+            XCTFail("端末の中身が画面に現れない")
+            break
+          }
+          RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.001))
+        }
+        times.append((CACurrentMediaTime() - began) * 1000)
+        terminal.close()
+      }
+      reportPerf("host", "first-show-\(megabytes)MB-ms", times, digits: 1)
+    }
+  }
+
   private func shellCommand() throws -> String {
     let output = try caseFile("output.txt", String(repeating: Self.outputPart(), count: 40))
     let script = try caseFile(
@@ -133,9 +165,13 @@ final class TerminalPerfTests: OrbeTestCase {
   private func open(
     _ terminal: any TabTerminal, _ launch: TerminalLaunch
   ) throws -> ghostty_surface_t {
+    terminal.start(launch)
+    return try show(terminal)
+  }
+
+  private func show(_ terminal: any TabTerminal) throws -> ghostty_surface_t {
     let view = SurfaceView(
       frame: NSRect(x: 0, y: 0, width: 800, height: 600), terminal: terminal)
-    terminal.start(launch)
     let surface = try XCTUnwrap(terminal.makeSurface(in: view))
     surface.setVisible(true)
     let ptr = try XCTUnwrap(surface.ptr)
@@ -201,6 +237,19 @@ final class TerminalPerfTests: OrbeTestCase {
     pumpMain(
       until: { screen(of: surface).contains(expected) }, timeout: HostProcess.timeout,
       "画面: \(screen(of: surface))")
+  }
+
+  private func waitForText(_ expected: String, in terminal: any TabTerminal) {
+    var text: String?
+    var isReading = false
+    pumpMain(
+      until: {
+        if !isReading {
+          isReading = true
+          terminal.readText(scrollback: false) { (text, isReading) = ($0, false) }
+        }
+        return text?.contains(expected) == true
+      }, timeout: HostProcess.timeout, "画面: \(text ?? "")")
   }
 
   private func footprint(of process: pid_t) throws -> Double {

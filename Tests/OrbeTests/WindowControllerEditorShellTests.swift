@@ -68,7 +68,9 @@ final class WindowControllerEditorShellTests: OrbeTestCase {
     ])
     let visible = try XCTUnwrap(wc.activeTab)
     let hidden = wc.current.tabs[1]
-    pumpMain(until: { hidden.group.view.superview != nil }, "隠れた連の器が mount される")
+    wc.select(1)
+    wc.select(0)
+    XCTAssertNotNil(hidden.group.view.superview, "前提: 隠れた連の器が mount されている")
 
     XCTAssertTrue(hidden.group.view.isHidden)
     XCTAssertFalse(hidden.group.view.editor.tree.isLive)
