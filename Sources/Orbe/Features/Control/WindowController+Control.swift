@@ -31,7 +31,7 @@ extension WindowController: ControlTarget {
           "agentState": tab.agentState.map { $0 as Any } ?? NSNull(),
           "agentSessionId": tab.terminalBody?.agentSlot.session?.sessionId.map { $0 as Any }
             ?? NSNull(),
-          "active": ref.tab === ws.selectedTab,
+          "active": ref.tab === store.screen.selectedTab(in: ws),
         ]
       })
   }
@@ -51,6 +51,10 @@ extension WindowController: ControlTarget {
 
   static func agentRows(_ agents: [ResolvedAgent]) -> [[String: Any]] {
     agents.map(\.controlDict)
+  }
+
+  func surfaceView(ofTab id: Int) -> SurfaceView? {
+    controlResolveTab(id).flatMap(surfaceView(of:))
   }
 
   func controlResolveTab(_ id: Int) -> WorkspaceTab? {

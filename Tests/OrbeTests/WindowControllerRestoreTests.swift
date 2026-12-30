@@ -183,9 +183,11 @@ final class WindowControllerRestoreTests: OrbeTestCase {
         state("over", activeTab: 9, tabs: 2),
         state("under", activeTab: -4, tabs: 2),
       ])
-    XCTAssertEqual(wc.workspaces[0].selection, .empty, "0 タブ workspace は空")
-    XCTAssertEqual(wc.workspaces[1].selectedTabIndex, 1, "範囲超の activeTab は最終タブへ丸める")
-    XCTAssertEqual(wc.workspaces[2].selectedTabIndex, 0, "負値の activeTab は 0 へ丸める")
+    XCTAssertEqual(wc.store.screen.selection(of: wc.workspaces[0]), .empty, "0 タブ workspace は空")
+    XCTAssertEqual(
+      wc.store.screen.selectedTabIndex(in: wc.workspaces[1]), 1, "範囲超の activeTab は最終タブへ丸める")
+    XCTAssertEqual(
+      wc.store.screen.selectedTabIndex(in: wc.workspaces[2]), 0, "負値の activeTab は 0 へ丸める")
   }
 
   func testOversizedWindowSizeIsRememberedUnclamped() throws {

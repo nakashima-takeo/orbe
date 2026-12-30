@@ -50,7 +50,7 @@ final class TabEventEmitTests: OrbeTestCase {
   }
 
   func testPwdChangeEmitsPwdOnlyOnRealChange() throws {
-    let tab = WorkspaceTab.alone(cwd: "/tmp")
+    let tab = WorkspaceTab.alone(cwd: "/tmp").emitsToControlAPI()
     let w = armWait(id: 1, kind: "pwd", tabId: tab.id)
 
     tab.report(.pwd("/work"))
@@ -69,15 +69,15 @@ final class TabEventEmitTests: OrbeTestCase {
       event(w.nextResponse())?["value"] as? String, "/work/api", "実変化では張った待機が起きる")
   }
 
-  func testTabDeallocationEmitsTabClosed() throws {
-    var tab: WorkspaceTab? = WorkspaceTab.alone(cwd: "/tmp")
-    let id = try XCTUnwrap(tab?.id)
-    let w = armWait(id: 1, kind: "tab_closed", tabId: id)
+  func testATabStillHeldAfterClosingEmitsNothingAfterTabClosed() throws {
+    let wc = WindowController(terminals: TabTerminalsFake())
+    let tab = try XCTUnwrap(wc.activeTab)
+    let recorder = TabEventRecorder(wc)
+    defer { recorder.teardown() }
 
-    tab = nil
+    wc.closeTab(tab, origin: .controlAPI)
+    tab.report(.title("vim"))
 
-    let closed = try XCTUnwrap(event(w.nextResponse()))
-    XCTAssertEqual(closed["kind"] as? String, "tab_closed")
-    XCTAssertEqual(closed["tabId"] as? Int, id)
+    XCTAssertEqual(recorder.take(), [.closed(tab.id)])
   }
 }

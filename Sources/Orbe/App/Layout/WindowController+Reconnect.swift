@@ -13,13 +13,13 @@ extension WindowController {
       (terminal: $0, kept: KeptTab($0.kept, receivedAt: receivedAt))
     }
     tabIds.skip(past: listed.map(\.terminal.id.rawValue) + listed.compactMap(\.kept.tabId))
-    let selectedId = current.selectedTab?.id
+    let selectedId = activeTab?.id
     for (terminal, kept) in listed { reconnect(to: terminal, keptAs: kept) }
     closedBeforeConnecting = []
     if isRemainingHost { discardInputsForEndedShells() }
     renumberWaitingTabs(avoiding: Set(running.map(\.id.rawValue)))
     startWaitingTabs()
-    if current.selectedTab?.id == selectedId {
+    if activeTab?.id == selectedId {
       refreshChrome()
       scheduleHiddenWakes(for: current)
     } else {
@@ -98,6 +98,7 @@ extension WindowController {
     let id = tabIds.next()
     lastEmittedTitles[id] = lastEmittedTitles.removeValue(forKey: tab.id)
     let replaced = tab.renumber(id, with: tab.isTerminal ? terminals.makeTerminal(for: id) : nil)
+    if replaced != nil { releaseTabFaces(of: [tab]) }
     reconcileTabFaces()
     replaced?.close()
     scheduleSave()

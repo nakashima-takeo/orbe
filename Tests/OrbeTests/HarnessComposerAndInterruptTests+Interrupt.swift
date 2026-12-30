@@ -63,11 +63,13 @@ extension HarnessComposerAndInterruptTests {
       Support.shutdown(hub)
     }
     let window = OrbeWindowFake()
-    window.contentView = body.hostView
+    let host = HarnessTabHostView()
+    host.streamModel = stream
+    window.contentView = host
     let composerField = MessageTextView(
       metrics: .init(
         font: .systemFont(ofSize: 13), height: 22, lineHeight: 22, leading: 0, trailing: 0))
-    body.hostView.addSubview(composerField)
+    host.addSubview(composerField)
     stream.focusCoordinator.registerComposer(composerField)
     window.makeFirstResponder(composerField)
     stream.focusCoordinator.sync(firstResponder: composerField)

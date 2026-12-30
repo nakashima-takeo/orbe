@@ -206,7 +206,7 @@ extension HarnessTabRestoreTests {
       }
       let body = try XCTUnwrap(wc.current.tabs[1].harnessBody)
       XCTAssertEqual(body.stash.items, [.init(seq: 2, text: "stash")])
-      let composer = try XCTUnwrap(body.hostView.streamModel?.composer)
+      let composer = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel?.composer)
       composer.setComposerFocused(true)
       XCTAssertEqual(composer.draft, "/model")
       XCTAssertFalse(composer.isSlashPopupOpen)

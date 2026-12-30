@@ -121,7 +121,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     defer { wc.finalizeHarnessForTermination() }
 
     let bgTab = wc.workspaces[1].tabs[0]
-    let host = try XCTUnwrap(bgTab.harnessBody?.hostView)
+    let host = try XCTUnwrap(wc.harnessHost(of: bgTab))
     let result = wc.controlFocusTab(tabId: bgTab.id)
     guard case .success = result else { return XCTFail("\(result)") }
 

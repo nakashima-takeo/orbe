@@ -94,7 +94,7 @@ extension ControlWireTests {
     XCTAssertEqual(
       result?["activeWorkspaceId"] as? String, workspace.uuidString,
       "前面化した workspace を activeWorkspaceId で返す")
-    XCTAssertEqual(result?["tabIds"] as? [Int], [11, 12], "mount したタブ一式を tabIds で返す")
+    XCTAssertEqual(result?["tabIds"] as? [Int], [11, 12], "workspace の全タブを tabIds で返す")
   }
 
   func testQuitForUpdateAnswersWhetherTheQuitIsAccepted() {

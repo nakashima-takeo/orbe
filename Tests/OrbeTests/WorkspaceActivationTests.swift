@@ -19,12 +19,12 @@ final class WorkspaceActivationTests: OrbeTestCase {
     let target = restoredTab(agentId: "a")
     let sibling = restoredTab(agentId: "c")
     owned.tabs = [target, sibling]
-    owned.selection = .tab(owned.tabs[1])
     owned.lastUsedAt = Date(timeIntervalSinceReferenceDate: 123)
     let other = Workspace(name: "other", rootPath: "/tmp")
     let foreignTab = restoredTab(agentId: "d")
     other.tabs = [foreignTab]
-    let store = SessionStore(workspaces: [owned, other], activeWorkspace: 0)
+    let store = SessionStore(
+      workspaces: [owned, other], activeWorkspace: 0, selections: [owned.id: .tab(sibling)])
 
     XCTAssertTrue(store.recordMaterialization(of: target, in: owned))
     XCTAssertTrue(target.activated)
@@ -32,7 +32,7 @@ final class WorkspaceActivationTests: OrbeTestCase {
     XCTAssertFalse(target.terminalBody!.isDormant)
     XCTAssertFalse(sibling.activated)
     XCTAssertTrue(sibling.terminalBody!.isDormant)
-    XCTAssertEqual(owned.selectedTabIndex, 1)
+    XCTAssertEqual(store.screen.selectedTabIndex(in: owned), 1)
     XCTAssertEqual(owned.lastUsedAt, Date(timeIntervalSinceReferenceDate: 123))
 
     XCTAssertTrue(store.recordMaterialization(of: target, in: owned), "同じ遷移は冪等")
@@ -55,7 +55,7 @@ final class WorkspaceActivationTests: OrbeTestCase {
     let store = SessionStore(workspaces: [ws], activeWorkspace: 0)
 
     XCTAssertTrue(store.recordSelection(.tab(ws.tabs[1]), inWorkspaceAt: 0))
-    XCTAssertEqual(ws.selectedTabIndex, 1)
+    XCTAssertEqual(store.screen.selectedTabIndex(in: ws), 1)
     XCTAssertGreaterThan(try XCTUnwrap(ws.lastUsedAt), Date(timeIntervalSinceReferenceDate: 1))
     XCTAssertFalse(ws.activated)
     XCTAssertTrue(ws.tabs.allSatisfy { !$0.activated })

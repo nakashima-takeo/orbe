@@ -228,6 +228,6 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     wc.focusAttentionRow(row)
     XCTAssertEqual(wc.presentedOverlay, .none, "作業が走っていなければ画面を閉じる")
     XCTAssertTrue(wc.activeTab === tabs[0], "そのタブへ移る")
-    XCTAssertTrue(wc.window.firstResponder === tabs[0].surface, "そのタブの端末がフォーカスを受ける")
+    XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: tabs[0]), "そのタブの端末がフォーカスを受ける")
   }
 }

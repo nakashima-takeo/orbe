@@ -16,7 +16,7 @@ extension SurfaceKeyInputTests {
   func testCommitsOutsideKeyDownArriveAsTypedText() throws {
     for mode in [TtyDumpTab.Mode.paste, .kitty] {
       let dump = try dump(mode)
-      dump.tab.surface!.insertText("漢字", replacementRange: NSRange(location: NSNotFound, length: 0))
+      dump.surface.insertText("漢字", replacementRange: NSRange(location: NSNotFound, length: 0))
       XCTAssertEqual(dump.next(), TtyDumpTab.hex("漢字"), "\(mode)")
     }
   }
@@ -24,7 +24,7 @@ extension SurfaceKeyInputTests {
   @MainActor
   func testACommitWhileOfferingACommandKeyArrivesAsTypedText() throws {
     let dump = try dump(.paste)
-    let surface = dump.tab.surface!
+    let surface = dump.surface
     let context = FakeInputContext(client: surface)
     surface.textInputContext = context
     surface.markedText = NSMutableAttributedString(string: "かん")

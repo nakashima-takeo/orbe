@@ -8,29 +8,10 @@ import XCTest
 final class HarnessTabShellTests: OrbeTestCase {
   typealias Support = HarnessEngineTestSupport
 
-  var wire: ControlWire?
-
   override func setUpWithError() throws {
     try super.setUpWithError()
     AppStatePersistence.save(
       AppStateFile(cachedShellPath: "/usr/bin:/bin", preferredLanguage: "ja"))
-  }
-
-  override func tearDown() {
-    wire?.teardown()
-    wire = nil
-    super.tearDown()
-  }
-
-  private func armEvent(id: Int, kind: String, tabId: Int) -> ControlWire {
-    let w = wire ?? ControlWire(target: nil)
-    wire = w
-    w.send([
-      "jsonrpc": "2.0", "id": id, "method": "wait_for_event",
-      "params": ["kinds": [kind], "tabId": tabId],
-    ])
-    w.barrier()
-    return w
   }
 
   func testHarnessTabTitlePrecedenceAndClosureTitleExcludeCwdFallback() {
@@ -82,13 +63,13 @@ final class HarnessTabShellTests: OrbeTestCase {
       try await registry.openNew(Support.makeOptions(conversationId: otherId.uuidString))
     }
 
-    var tab: WorkspaceTab? = WorkspaceTab.aloneHarness(
-      cwd: "/repo", conversationId: convId, binding: .fresh())
-    let tabId = tab!.id
-    let body = tab!.harnessBody!
+    let tab = WorkspaceTab.aloneHarness(cwd: "/repo", conversationId: convId, binding: .fresh())
+    let body = tab.harnessBody!
 
     var titleChanges = 0
-    tab!.onTitleChange = { titleChanges += 1 }
+    tab.onEvent = { event in
+      if case .titleChanged = event { titleChanges += 1 }
+    }
     body.syncConversationTitle("")
     XCTAssertEqual(titleChanges, 0, "空のタイトルは未取得と同じ")
 
@@ -97,7 +78,7 @@ final class HarnessTabShellTests: OrbeTestCase {
 
     body.attachHub(hub)
     hub.updateTitle("設計会議")
-    XCTAssertEqual(tab!.displayTitle(workspaceRoot: "/repo"), "設計会議")
+    XCTAssertEqual(tab.displayTitle(workspaceRoot: "/repo"), "設計会議")
     XCTAssertEqual(titleChanges, 1)
     body.syncConversationTitle("設計会議")
     XCTAssertEqual(titleChanges, 1, "同値では通知しない")
@@ -114,24 +95,15 @@ final class HarnessTabShellTests: OrbeTestCase {
     body.detachForClose()
     body.attachHub(hub)
     if case .live = body.binding { XCTFail("isClosed 後は attachHub しない") }
-
-    let w = armEvent(id: 1, kind: "tab_closed", tabId: tabId)
-    tab = nil
-    let closed = try XCTUnwrap(
-      (w.nextResponse()?["result"] as? [String: Any])?["event"] as? [String: Any])
-    XCTAssertEqual(closed["tabId"] as? Int, tabId)
   }
 
   func testGroupFacesViewMixedTerminalAndHarnessPreservesFrameAndSyncsRendering() throws {
     let size = NSSize(width: 960, height: 420)
     let terminalTab = LoneTab(cwd: "/repo")
-    let harnessTab = WorkspaceTab(
-      id: TestTabIds.next(), harnessConversationId: UUID(), cwd: "/repo",
-      group: terminalTab.tab.group,
-      binding: .fresh())
+    let host = HarnessTabHostView()
     let faces = terminalTab.faces.view
     faces.frame = NSRect(origin: .zero, size: size)
-    faces.add(face: harnessTab.tabFace!)
+    faces.add(face: .harness(host))
     faces.layoutSubtreeIfNeeded()
 
     let window = OrbeWindowFake(
@@ -144,13 +116,12 @@ final class HarnessTabShellTests: OrbeTestCase {
     _ = holdUntilTestEnds(window)
     defer { window.contentView = nil }
 
-    let terminal = terminalTab.tab.terminal!
-    let surface = terminalTab.tab.surface!
-    let host = harnessTab.harnessBody!.hostView
+    let terminal = terminalTab.terminal
+    let surface = terminal.surfaceView
     XCTAssertTrue(surface.wantsRendering)
     XCTAssertEqual(terminal.frame.size, size)
 
-    faces.show(face: harnessTab.tabFace!)
+    faces.show(face: .harness(host))
     XCTAssertFalse(surface.wantsRendering, "ハーネス表示中は非表示端末の描画を止める")
     XCTAssertFalse(host.isHidden)
     XCTAssertEqual(terminal.frame.size, size, "端末→ハーネス切替で兄弟端末の寸法を変えない")
@@ -168,7 +139,7 @@ final class HarnessTabShellTests: OrbeTestCase {
     XCTAssertTrue(
       faces.hitTest(NSPoint(x: 100, y: 200)) === host, "閉じるフェード中のクリックはハーネス面へ届く")
 
-    faces.show(face: terminalTab.tab.tabFace!)
+    faces.show(face: .terminal(terminal))
     XCTAssertTrue(surface.wantsRendering, "端末へ戻すと描画を再開する")
     XCTAssertEqual(terminal.frame.size, size)
   }

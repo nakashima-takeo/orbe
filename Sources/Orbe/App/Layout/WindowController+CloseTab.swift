@@ -114,7 +114,6 @@ extension WindowController {
     let ws = workspaces[index]
     let outcome = store.removeTab(tab, origin: origin)
     guard outcome != .notFound else { return }
-    removeLastEmittedTitles(for: [tab.id])
     closeHarnessConversations(of: [tab], in: ws, origin: origin)
     switch outcome {
     case .notFound:
@@ -126,9 +125,19 @@ extension WindowController {
       reconcileContent()
       refreshChrome()
     }
-    closeTerminals(of: [tab])
+    finishClosing([tab], selected: nil)
     releaseFacesOfRemovedGroups()
     scheduleSave()
+  }
+
+  func finishClosing(_ tabs: [WorkspaceTab], selected: WorkspaceTab?) {
+    closeTerminals(of: tabs)
+    releaseTabFaces(of: tabs)
+    for tab in tabs.filter({ $0 !== selected }) + tabs.filter({ $0 === selected }) {
+      tab.onEvent = nil
+      lastEmittedTitles[tab.id] = nil
+      ControlServer.shared.emit(.tabClosed(tabId: tab.id))
+    }
   }
 
   func closeHarnessConversations(
@@ -140,8 +149,10 @@ extension WindowController {
       for tab in tabs {
         guard let body = tab.harnessBody else { continue }
         let conversationId = body.conversationId.uuidString
-        body.hostView.streamModel?.flushComposerDraftForPersistence()
+        let host = harnessHost(of: tab)
+        host?.streamModel?.flushComposerDraftForPersistence()
         body.detachForClose()
+        host?.detach()
         let heldByJob = harnessHubRegistry.isHeldByJob(conversationId: conversationId)
         if !heldByJob {
           harnessHubRegistry.beginShutdown(

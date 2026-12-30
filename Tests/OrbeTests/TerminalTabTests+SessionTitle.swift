@@ -32,7 +32,9 @@ extension TerminalTabTests {
     setReportedState(tab, "working", command: "claude", sessionId: "s-1")
 
     var fired = 0
-    tab.onTitleChange = { fired += 1 }
+    tab.onEvent = { event in
+      if case .titleChanged = event { fired += 1 }
+    }
 
     tab.terminalBody!.applySessionTitle(.found("stale"), for: stale)
     XCTAssertNil(tab.terminalBody!.sessionTitle, "不一致な同一性の遅延結果は捨てる")
@@ -85,10 +87,13 @@ extension TerminalTabTests {
 
       var closedTitle: String?
       var titleFires = 0
-      tab.terminalBody!.onIdentityTransition = { transition, _ in
-        if case .closed = transition { closedTitle = tab.displayTitle(workspaceRoot: nil) }
+      tab.onEvent = { [unowned tab] event in
+        switch event {
+        case .identity(.closed, _): closedTitle = tab.displayTitle(workspaceRoot: nil)
+        case .titleChanged: titleFires += 1
+        default: break
+        }
       }
-      tab.onTitleChange = { titleFires += 1 }
       end(tab)
 
       XCTAssertEqual(closedTitle, "Old Chat", ".closed 記録時点では旧会話名が生きている")
@@ -115,12 +120,14 @@ extension TerminalTabTests {
     dormant.terminalBody!.applySessionTitle(.found("Dormant Chat"), for: id1)
     var unresolvedTitle: String?
     var dormantFires = 0
-    dormant.terminalBody!.onIdentityTransition = { transition, _ in
-      if case .closed(_, origin: .unresolved, _) = transition {
+    dormant.onEvent = { [unowned dormant] event in
+      switch event {
+      case .identity(.closed(_, origin: .unresolved, _), _):
         unresolvedTitle = dormant.displayTitle(workspaceRoot: nil)
+      case .titleChanged: dormantFires += 1
+      default: break
       }
     }
-    dormant.onTitleChange = { dormantFires += 1 }
     dormant.terminalBody!.applyReport(
       AgentHookReport(agent: "codex", state: "working", sessionId: "x"))
     XCTAssertEqual(dormant.terminalBody!.sessionTitle, "Dormant Chat")
@@ -137,8 +144,8 @@ extension TerminalTabTests {
     tab.terminalBody!.applySessionTitle(
       .found("Old Chat"), for: SessionEvent.Agent(command: "claude", sessionId: "s-1")!)
     var closed: [String] = []
-    tab.terminalBody!.onIdentityTransition = { transition, _ in
-      if case .closed(let agent, _, _) = transition {
+    tab.onEvent = { [unowned tab] event in
+      if case .identity(.closed(let agent, _, _), _) = event {
         closed.append("\(agent.sessionId): \(tab.displayTitle(workspaceRoot: "/tmp"))")
       }
     }

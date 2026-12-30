@@ -16,22 +16,25 @@ final class SessionStoreTabGroupTests: OrbeTestCase {
     return tab
   }
 
-  func workspace(_ keys: [String], active: Int = 0) -> Workspace {
+  func workspace(_ keys: [String]) -> Workspace {
     let ws = Workspace(name: "ws", rootPath: "/tmp")
     ws.tabs = keys.map(tab)
-    ws.selection = .tab(ws.tabs[active])
     return ws
   }
 
   func makeStore(_ keys: [String], active: Int = 0) -> SessionStore {
-    SessionStore(workspaces: [workspace(keys, active: active)], activeWorkspace: 0)
+    let ws = workspace(keys)
+    return SessionStore(
+      workspaces: [ws], activeWorkspace: 0, selections: [ws.id: .tab(ws.tabs[active])])
   }
 
   func keys(_ ws: Workspace) -> [String] {
     ws.tabs.map { ($0.isJobTab ? Self.jobPrefix : "") + $0.groupKey }
   }
 
-  func activeTab(_ ws: Workspace) -> WorkspaceTab { ws.selectedTab! }
+  func activeTab(of store: SessionStore) -> WorkspaceTab {
+    store.screen.selectedTab(in: store.current)!
+  }
 
   func testSegmentsSplitAtKeyBoundaries() {
     let tabs = ["a", "a", "b", "a", "c", "c", "c"].map(tab)
@@ -42,15 +45,15 @@ final class SessionStoreTabGroupTests: OrbeTestCase {
   }
 
   func testLoadGroupsNonAdjacentTabsStablyAndKeepsActiveTab() {
-    let ws = workspace(["a", "b", "a", "c", "b"], active: 2)
-    let viewed = activeTab(ws)
+    let ws = workspace(["a", "b", "a", "c", "b"])
+    let viewed = ws.tabs[2]
     let store = SessionStore(workspaces: [], activeWorkspace: 0)
 
-    store.load(workspaces: [ws], activeWorkspace: 0)
+    store.load(workspaces: [ws], activeWorkspace: 0, selections: [ws.id: .tab(viewed)])
 
     XCTAssertEqual(keys(ws), ["a", "a", "b", "b", "c"], "初出順で連へ寄せる（安定分割）")
-    XCTAssertTrue(activeTab(ws) === viewed, "active は正規化前と同じタブを指す")
-    XCTAssertEqual(ws.selectedTabIndex, 1, "そのタブの新しい index")
+    XCTAssertTrue(activeTab(of: store) === viewed, "active は正規化前と同じタブを指す")
+    XCTAssertEqual(store.screen.selectedTabIndex(in: ws), 1, "そのタブの新しい index")
   }
 
   func testLoadLeavesAlreadyGroupedOrderUntouched() {
@@ -83,35 +86,35 @@ final class SessionStoreTabGroupTests: OrbeTestCase {
 
   func testInsertTabIntoActiveWorkspaceKeepsActiveOnSameTab() {
     let store = makeStore(["a", "b", "b"], active: 1)
-    let viewed = activeTab(store.current)
+    let viewed = activeTab(of: store)
 
     _ = store.insertTab(tab("a"), intoWorkspaceAt: 0)
 
-    XCTAssertTrue(activeTab(store.current) === viewed, "active は挿入前と同じタブ")
-    XCTAssertEqual(store.current.selectedTabIndex, 2, "index は 1 つ繰り下がる")
+    XCTAssertTrue(activeTab(of: store) === viewed, "active は挿入前と同じタブ")
+    XCTAssertEqual(store.screen.selectedTabIndex(in: store.current), 2, "index は 1 つ繰り下がる")
   }
 
   func testInsertTabIntoBackgroundWorkspaceActivatesInsertedTab() {
-    let background = workspace(["a", "b"], active: 0)
+    let background = workspace(["a", "b"])
     let store = SessionStore(
       workspaces: [workspace(["x"]), background], activeWorkspace: 0)
     let new = tab("a")
 
     XCTAssertEqual(store.insertTab(new, intoWorkspaceAt: 1), 1, "a の連の右端")
-    XCTAssertTrue(activeTab(background) === new, "背景 workspace の active は挿したタブ")
+    XCTAssertTrue(store.screen.selectedTab(in: background) === new, "背景 workspace の active は挿したタブ")
   }
 
   func testRestoredTabJoinsItsSegmentWithoutMovingSelection() {
     let store = makeStore(["a", "b", "b"], active: 1)
-    let before = activeTab(store.current)
+    let before = activeTab(of: store)
 
     XCTAssertEqual(store.insertTabUnselected(tab("a"), intoWorkspaceAt: 0), 1, "a の連の右端")
     XCTAssertEqual(keys(store.current), ["a", "a", "b", "b"])
-    XCTAssertTrue(activeTab(store.current) === before, "選択は同じタブのまま（index は 2 へ）")
+    XCTAssertTrue(activeTab(of: store) === before, "選択は同じタブのまま（index は 2 へ）")
 
-    let background = workspace(["a", "b"], active: 0)
+    let background = workspace(["a", "b"])
     let two = SessionStore(workspaces: [workspace(["x"]), background], activeWorkspace: 0)
     XCTAssertEqual(two.insertTabUnselected(tab("z"), intoWorkspaceAt: 1), 2, "同キーが無ければ末尾")
-    XCTAssertEqual(background.selectedTabIndex, 0, "背景 workspace の active は動かない")
+    XCTAssertEqual(two.screen.selectedTabIndex(in: background), 0, "背景 workspace の active は動かない")
   }
 }

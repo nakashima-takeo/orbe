@@ -168,12 +168,12 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(
       window.firstResponder === views.dock,
       "複数問い合わせ交代で dockOther が消えても NSWindow へ落ちず dockFocusView へ退避する")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
 
     body.binding = .failed("process crashed")
     flush(window)
     XCTAssertTrue(
-      window.firstResponder === body.hostView, "非ライブ遷移時に hostView へ同期退避する")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+      window.firstResponder === env.host, "非ライブ遷移時に hostView へ同期退避する")
+    XCTAssertTrue(env.host.ownsKeyRouting)
   }
 }

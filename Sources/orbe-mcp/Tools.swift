@@ -194,7 +194,7 @@ let tools: [[String: Any]] =
       ("name", "activate_workspace"),
       (
         "description",
-        "休眠/背景 workspace をアクティブ化して選択タブを即時 mount／再結合し、隠れ端末タブを順次 mount する"
+        "休眠/背景 workspace をアクティブ化して選択タブを即時 mount／再結合し、隠れ端末タブを順次起こす"
           + "（隠れハーネスタブは休眠維持）。戻り値は activeWorkspaceId と全タブの tabId 群（隠れハーネスも含む）。"
           + "0タブ WS は空状態を表示（シェルは自動起動せず tabIds は空配列）。既にアクティブなら no-op で成功。"
       ),

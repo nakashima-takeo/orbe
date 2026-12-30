@@ -9,6 +9,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   private let hostingView: ChromeHostingView
   let store: SessionStore
   var groupFaces: [ObjectIdentifier: GroupFaces] = [:]
+  // tab を持つのは、面がある間に ObjectIdentifier が別のタブに使い回されないようにするため。
+  var tabFaces: [ObjectIdentifier: (tab: WorkspaceTab, face: GroupFacesView.TabFace)] = [:]
   let tabIds: TabIdSequence
   let harnessRuntime: HarnessRuntime
   let harnessResumeConnector: HarnessResumeConnector?
@@ -46,9 +48,10 @@ final class WindowController: NSObject, NSWindowDelegate {
   var pendingConfigReload: DispatchWorkItem?
   var rememberedWindowSize: WindowSize?
   var isApplyingRestoredSize = false
-  var editorShownTab: WorkspaceTab? {
+  var editorShownTab: WorkspaceTab? { store.screen.showsEditor ? activeTab : nil }
+  var renderedEditorTab: WorkspaceTab? {
     didSet {
-      if editorShownTab !== oldValue { optionHold.interrupt() }
+      if renderedEditorTab !== oldValue { optionHold.interrupt() }
     }
   }
   let optionHold: OptionHoldMonitor
@@ -170,9 +173,8 @@ final class WindowController: NSObject, NSWindowDelegate {
       return self.model.content
     }
     window.onFlagsChanged = { [weak self] event in
-      if !event.modifierFlags.contains(.command) {
-        self?.activeTab?.terminalBody?.surfaceView?.clearHoveredLink()
-      }
+      guard let self, !event.modifierFlags.contains(.command) else { return }
+      activeTab.flatMap(surfaceView(of:))?.clearHoveredLink()
     }
   }
 
@@ -189,52 +191,17 @@ final class WindowController: NSObject, NSWindowDelegate {
     optionHold.onChange = { [weak self] in self?.optionHoldDidChange() }
   }
 
-  private func tabsDidReorder() {
+  func tabsDidReorder() {
     endTabRenameIfDetached()
     refreshChrome()
     scheduleSave()
-  }
-
-  func wire(_ tab: WorkspaceTab, in workspace: Workspace) -> WorkspaceTab {
-    lastEmittedTitles[tab.id] = tab.displayTitle(workspaceRoot: workspace.rootPath)
-    tab.onClose = { [weak self, weak tab] origin in self?.closeTab(tab, origin: origin) }
-    tab.onTitleChange = { [weak self, weak tab, weak workspace] in
-      self?.tabDidChangeTitle(tab, in: workspace)
-    }
-    tab.onWindowCommand = { [weak self] command in self?.handleWindowCommand(command) }
-    switch tab.body {
-    case .terminal(let body):
-      body.localization = localization
-      wireSessionTitle(of: body)
-      body.onPwdChange = { [weak self, weak tab, weak workspace] in
-        self?.tabDidReportPwd(tab, in: workspace)
-      }
-      body.onAgentStateChange = { [weak self, weak tab] in
-        guard let self, let tab else { return }
-        keep(tab)
-        consumeVisibleTabDone()
-        refreshChrome()
-      }
-      body.onAgentNeedsAttention = { [weak self, weak tab] in
-        guard let self, let tab, let notification = agentNotification(for: tab) else { return }
-        deliver(notification)
-      }
-      body.onIdentityTransition = { [weak self, weak tab] transition, date in
-        guard let self, let tab else { return }
-        self.recordSessionEvent(transition, at: date, of: tab)
-        self.scheduleSave()
-      }
-    case .harness(let body):
-      wireHarnessBody(body, for: tab, in: workspace)
-    }
-    return tab
   }
 
   func newTab() {
     openTab(workspaceIndex: activeWorkspace, cwd: nil)
   }
 
-  var activeTab: WorkspaceTab? { current.selectedTab }
+  var activeTab: WorkspaceTab? { store.screen.selectedTab(in: current) }
 
   func refreshChrome() {
     window.title = current.name
@@ -263,33 +230,9 @@ final class WindowController: NSObject, NSWindowDelegate {
     syncSessionTitles()
   }
 
-  private func tabDidReportPwd(_ tab: WorkspaceTab?, in workspace: Workspace?) {
-    guard let tab else { return }
-    if let workspace { emitDisplayTitleIfNeeded(for: tab, in: workspace) }
-    let key = GitWorktreeRoot.root(of: tab.cwd)
-    guard key != tab.groupKey else {
-      refreshChrome()
-      scheduleSave()
-      return
-    }
-    let old = tab.group
-    let restoreSearchFocus = tab.terminalBody?.surfaceView?.searchBar?.fieldFocusRestorer()
-    moveToGroup(tab, key: key)
-    let reordered = store.regroup(tab) == activeWorkspace
-    reconcileContent()
-    if tab.group !== old, tab === activeTab { (restoreSearchFocus ?? focusSelection)() }
-    if reordered {
-      tabsDidReorder()
-    } else {
-      refreshChrome()
-      scheduleSave()
-    }
-    releaseFacesOfRemovedGroups()
-  }
-
   func windowDidBecomeKey(_ notification: Notification) {
     consumeVisibleTabDone()
-    visibleTab?.refreshHarnessWorkingLocation()
+    visibleTab.flatMap(harnessHost(of:))?.streamModel?.refreshWorkingLocation()
     refreshShownHomeDraft()
     syncActiveHarnessFocus(firstResponder: window.firstResponder)
     syncExposedHarnessConfirmGuard()

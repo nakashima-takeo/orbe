@@ -50,6 +50,22 @@ enum ControlEvent {
   }
 }
 
+extension ControlEvent {
+  init?(_ event: TabEvent, tabId: Int, localization: LocalizationStore) {
+    switch event {
+    case .agentState(let status, let sessionId):
+      self = .agentState(
+        tabId: tabId, state: status?.state,
+        message: status?.message?.resolve(with: localization), sessionId: sessionId,
+        failed: status?.hasFailed == true)
+    case .pwd(let path): self = .pwd(tabId: tabId, path: path)
+    case .agentChanged, .needsAttention, .hookReported, .titleChanged, .identity, .closeRequested,
+      .terminalStatusChanged, .cwdSynced:
+      return nil
+    }
+  }
+}
+
 struct ControlEventRecord {
   let seq: Int
   let event: ControlEvent

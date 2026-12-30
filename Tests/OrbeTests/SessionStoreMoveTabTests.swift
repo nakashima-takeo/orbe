@@ -8,8 +8,9 @@ final class SessionStoreMoveTabTests: OrbeTestCase {
     let ws = Workspace(name: "ws", rootPath: "/tmp")
     let tabs = (0..<n).map { _ in WorkspaceTab.alone(cwd: "/tmp") }
     ws.tabs = tabs
-    ws.selection = .tab(ws.tabs[active])
-    return (SessionStore(workspaces: [ws], activeWorkspace: 0), tabs)
+    let store = SessionStore(
+      workspaces: [ws], activeWorkspace: 0, selections: [ws.id: .tab(tabs[active])])
+    return (store, tabs)
   }
 
   func testMoveBackwardReordersTabs() {
@@ -26,15 +27,15 @@ final class SessionStoreMoveTabTests: OrbeTestCase {
     XCTAssertTrue(
       store.current.tabs.elementsEqual([t[1], t[2], t[3], t[0]], by: ===),
       "tab0 を末尾へ → [1,2,3,0]")
-    XCTAssertTrue(store.current.selectedTab === t[0], "選択は移動後の tab0 を指す")
-    XCTAssertEqual(store.current.selectedTabIndex, 3, "選択中の tab0 の新 index=3")
+    XCTAssertTrue(store.screen.selectedTab(in: store.current) === t[0], "選択は移動後の tab0 を指す")
+    XCTAssertEqual(store.screen.selectedTabIndex(in: store.current), 3, "選択中の tab0 の新 index=3")
   }
 
   func testMovingOtherTabKeepsActiveOnSameController() {
     let (store, t) = makeStore(tabCount: 4, active: 1)
     XCTAssertTrue(store.moveTab(from: 0, to: 4))
-    XCTAssertTrue(store.current.selectedTab === t[1], "active は依然 tab1 を指す")
-    XCTAssertEqual(store.current.selectedTabIndex, 0, "tab1 の index が 1→0 に追従")
+    XCTAssertTrue(store.screen.selectedTab(in: store.current) === t[1], "active は依然 tab1 を指す")
+    XCTAssertEqual(store.screen.selectedTabIndex(in: store.current), 0, "tab1 の index が 1→0 に追従")
   }
 
   func testDropOnItsOwnPositionIsNoOp() {

@@ -15,17 +15,16 @@ extension WindowController {
     select(.tab(current.tabs[index]))
   }
 
-  func select(_ selection: Workspace.Selection) {
+  func select(_ selection: ScreenState.Selection) {
     select(selection, inWorkspaceAt: activeWorkspace)
   }
 
   func select(
-    _ selection: Workspace.Selection, inWorkspaceAt index: Int, inEditor: Bool = false
+    _ selection: ScreenState.Selection, inWorkspaceAt index: Int, inEditor: Bool = false
   ) {
     let switches = index != activeWorkspace
-    let changes = switches || current.selection != selection
-    guard store.recordSelection(selection, inWorkspaceAt: index) else { return }
-    editorShownTab = inEditor ? current.selectedTab : nil
+    let changes = switches || store.screen.selection(of: current) != selection
+    guard store.recordSelection(selection, inWorkspaceAt: index, inEditor: inEditor) else { return }
     renderSelection(animated: !changes)
     if switches { applyActiveWorkspaceConfig() }
     if changes { scheduleSave() }
@@ -33,14 +32,14 @@ extension WindowController {
 
   func renderSelection(animated: Bool = false) {
     let ws = current
-    if let shown = editorShownTab, shown !== ws.selectedTab { editorShownTab = nil }
-    if animated, let tab = ws.selectedTab {
+    renderedEditorTab = editorShownTab
+    if animated, let tab = activeTab {
       faces(of: tab.group).view.show(facesMode(of: tab.group), animated: true)
     }
     if statusModel.editingIndex != nil { endTabRename() }
     dismissTabAddMenuIfDetached()
     dismissHarnessPalettesIfDetached()
-    if let tab = ws.selectedTab, wakeTab(tab, in: ws) { tab.terminalBody?.makeFace() }
+    if let tab = activeTab, wakeTab(tab, in: ws) { makeTerminalFace(of: tab) }
     reconcileContent()
     focusSelection()
     consumeVisibleTabDone()
@@ -67,9 +66,9 @@ extension WindowController {
 
   func mountTab(_ tab: WorkspaceTab, in ws: Workspace) {
     guard wakeTab(tab, in: ws) else { return }
-    if terminals.sizeInWindow == nil, let body = tab.terminalBody {
+    if terminals.sizeInWindow == nil, tab.isTerminal {
       // 端末の大きさは、画面の部品がウィンドウに載るまで決まらない。
-      body.makeFace()
+      makeTerminalFace(of: tab)
       reconcileTabFaces()
       let view = faces(of: tab.group).view
       if view.superview == nil {
@@ -98,7 +97,7 @@ extension WindowController {
   func focusSelection() {
     if model.overlay == .none {
       switch presentation {
-      case .tab(let tab): tab.focus(in: window)
+      case .tab(let tab): focusFace(of: tab)
       case .editor(let tab), .peek(let tab): faces(of: tab.group).view.editor.focusEditor()
       case .empty: window.makeFirstResponder(nil)
       }

@@ -118,7 +118,7 @@ extension TabEventEmitTests {
     XCTAssertEqual(try listTabTitle(wc, tabId: tab.id), "s/web")
   }
 
-  func testEnsureHomeResyncsBaselineSilentlyAndClosedTabsStaySilent() throws {
+  func testEnsureHomeResyncsBaselineSilently() throws {
     let homeId = UUID()
     let oldHome = "/tmp/old-home"
     let homeState = WorkspaceState(
@@ -134,17 +134,6 @@ extension TabEventEmitTests {
     XCTAssertEqual(
       event(w.nextResponse())?["value"] as? String, "old-home",
       "基準が再同期されていれば旧ベース名への変更も実変化として発火する")
-
-    let bgWorkspace = wc.workspaces[1]
-    let bgTab = try XCTUnwrap(bgWorkspace.tabs.first)
-    wc.closeTab(homeTab, origin: .controlAPI)
-    withExtendedLifetime(bgWorkspace) {
-      wc.closeWorkspace(1, origin: .controlAPI)
-      _ = armWait(id: 2, kinds: ["title"], tabId: nil)
-      homeTab.report(.title("after-tab-close"))
-      bgTab.report(.title("after-ws-close"))
-      w.barrier()
-    }
   }
 
   func testOsc7PwdUpdateClearsFallbackTitleSilentlyWithoutDroppingAppTitle() throws {

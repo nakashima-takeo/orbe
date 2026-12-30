@@ -24,7 +24,9 @@ final class HarnessTabHostView: NSView {
   var onHarnessKeyEquivalent: ((NSEvent) -> Bool)?
   var onHarnessFaceAction: ((HarnessFaceChromeAction) -> Bool)?
   var onHarnessKeyDown: ((NSEvent) -> Bool)?
-  weak var streamModel: HarnessStreamModel?
+  weak var streamModel: HarnessStreamModel? {
+    didSet { streamModel?.attach(to: self) }
+  }
 
   override var acceptsFirstResponder: Bool { true }
 
@@ -43,10 +45,20 @@ final class HarnessTabHostView: NSView {
   required init?(coder: NSCoder) { fatalError("not supported") }
 
   deinit {
+    MainActor.assumeIsolated { detach() }
     let center = NotificationCenter.default
     for token in windowObservers {
       center.removeObserver(token)
     }
+  }
+
+  func detach() {
+    streamModel?.composer.onPersistableDraftChange = nil
+    streamModel?.cancelBackgroundWork()
+    focusTarget = nil
+    onHarnessKeyEquivalent = nil
+    onHarnessFaceAction = nil
+    onHarnessKeyDown = nil
   }
 
   func setContent(_ view: NSView) {

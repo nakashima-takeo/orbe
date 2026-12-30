@@ -92,7 +92,7 @@ extension HarnessParentHandoffEngineTests {
     }
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
-      cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(), binding: .fresh())
+      cwd: TestScratch.caseDir.path, binding: .fresh())
     let stream = HarnessStreamModel(body: body)
     body.onChange = { [weak stream] change in
       MainActor.assumeIsolated { stream?.handleBodyChange(change) }

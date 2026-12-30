@@ -19,7 +19,7 @@ extension HarnessLaunchAndFirstInputTests {
       wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     nextTurn()
     XCTAssertEqual(stream.screenMode, .draft(banner: nil))
     XCTAssertEqual(body.draftConfig?.kind, .claude, "手動選択も優先順も無ければ導入済みの CLI を初期値にする")
@@ -330,7 +330,7 @@ extension HarnessLaunchAndFirstInputTests {
     let opened = try XCTUnwrap(
       wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
     let body = try XCTUnwrap(wc.controlResolveTab(opened.tabId)?.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     XCTAssertEqual(stream.screenMode, .draft(banner: nil), "前提: 0 ターン目ドラフト")
     return (body, stream)
   }

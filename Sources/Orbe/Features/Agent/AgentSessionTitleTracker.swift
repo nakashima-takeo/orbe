@@ -86,37 +86,8 @@ extension WindowController {
     }
   }
 
-  func wireSessionTitle(of body: TerminalTabBody) {
-    body.onHookReport = { [weak self, weak body] in
-      if let self, let body { sessionTitleTracker?.refreshIfTracked(body) }
-    }
-  }
-
   func syncSessionTitles() {
     sessionTitleTracker?.reconcile(tabs: store.allTabs().compactMap(\.tab.terminalBody))
-  }
-
-  func tabDidChangeTitle(_ tab: WorkspaceTab?, in workspace: Workspace?) {
-    if let tab, let workspace { emitDisplayTitleIfNeeded(for: tab, in: workspace) }
-    refreshChrome()
-  }
-
-  func emitDisplayTitleIfNeeded(for tab: WorkspaceTab, in workspace: Workspace) {
-    guard let previous = lastEmittedTitles[tab.id] else { return }
-    let current = tab.displayTitle(workspaceRoot: workspace.rootPath)
-    guard current != previous else { return }
-    lastEmittedTitles[tab.id] = current
-    ControlServer.shared.emit(.title(tabId: tab.id, title: current))
-  }
-
-  func syncLastEmittedTitles(in workspace: Workspace) {
-    for tab in store.allTabs(in: workspace) {
-      lastEmittedTitles[tab.id] = tab.displayTitle(workspaceRoot: workspace.rootPath)
-    }
-  }
-
-  func removeLastEmittedTitles(for tabIds: [Int]) {
-    for id in tabIds { lastEmittedTitles.removeValue(forKey: id) }
   }
 }
 

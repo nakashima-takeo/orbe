@@ -78,7 +78,7 @@ extension WindowControllerReconnectTests {
 
     XCTAssertEqual(wc.sessionLog.lastEvent(sessionId: "ag-1")?.closeTitle, "会話名")
     XCTAssertEqual(titles(of: [tab]), ["t/next"])
-    XCTAssertNil(tab.terminalBody?.surfaceView, "表示していないタブの画面の部品を作っている")
+    XCTAssertNil(wc.surfaceView(of: tab), "表示していないタブの画面の部品を作っている")
   }
 
   func testTitleEventsContinueUnderTheNewNumberOfATab() throws {

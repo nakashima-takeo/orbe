@@ -103,7 +103,8 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     XCTAssertEqual(tabs.map { $0?.activated }, [true, true])
     XCTAssertEqual(tabs[0]?.explicitTitle, "名前")
     XCTAssertEqual(wc.regularWorkspaces.map { $0.tabs.map(\.id) }, [[1], [2, job]])
-    XCTAssertEqual(wc.regularWorkspaces[1].selectedTab?.id, 2, "選んでいるタブが変わっている")
+    XCTAssertEqual(
+      wc.store.screen.selectedTab(in: wc.regularWorkspaces[1])?.id, 2, "選んでいるタブが変わっている")
     XCTAssertEqual(tabs[1]?.isJobTab, true)
     XCTAssertEqual([1, job].map { terminal($0)?.reconnections }, running.map { [$0] })
     XCTAssertEqual(tabTerminals.made.map(\.launches.count), [0, 0, 0])
@@ -240,7 +241,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     tabTerminals.finishListing([try running(5)])
 
     pumpMain(until: { terminal(5)?.isInWindow == true }, "戻った端末の画面が出ない")
-    XCTAssertEqual(wc.current.selectedTab?.id, 5)
+    XCTAssertEqual(wc.activeTab?.id, 5)
   }
 
   func testTabsClosedBeforeTheListArrivesStopTheirShellsWithoutReappearing() throws {

@@ -1,21 +1,24 @@
 import AppKit
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
 
 final class TerminalTabTests: OrbeTestCase {
-  func testCloseTabChromeActionRequestsWindowCommand() {
-    let tab = WorkspaceTab.alone(cwd: "/tmp")
-    var received: [WindowCommand] = []
-    tab.onWindowCommand = { received.append($0) }
-    tab.surface!.perform(.closeTab)
-    XCTAssertEqual(received, [.closeTab], "⌘W は window コマンドとして上位へ渡す")
+  func testCloseTabKeyOnTheTerminalClosesTheTab() throws {
+    let wc = WindowController(terminals: TabTerminalsFake())
+    let tab = try XCTUnwrap(wc.activeTab)
+    wc.surfaceView(of: tab)!.perform(.closeTab)
+    nextTurn()
+    XCTAssertNil(wc.controlResolveTab(tab.id), "⌘W はタブを閉じる")
   }
 
   func testPwdChangeForwardsOnlyOnRealChange() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     var fired = 0
-    tab.terminalBody!.onPwdChange = { fired += 1 }
+    tab.onEvent = { event in
+      if case .pwd = event { fired += 1 }
+    }
     tab.report(.pwd("/work"))
     tab.report(.pwd("/work"))
     XCTAssertEqual(fired, 1)
@@ -25,16 +28,20 @@ final class TerminalTabTests: OrbeTestCase {
   func testTitleChangeForwardsOnlyOnRealChange() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     var fired = 0
-    tab.onTitleChange = { fired += 1 }
+    tab.onEvent = { event in
+      if case .titleChanged = event { fired += 1 }
+    }
     tab.report(.title("vim"))
     tab.report(.title("vim"))
     XCTAssertEqual(fired, 1)
   }
 
-  func testAgentSlotChangeFiresOnAgentStateChange() {
+  func testAgentSlotChangeFiresAgentChanged() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     var fired = 0
-    tab.terminalBody!.onAgentStateChange = { fired += 1 }
+    tab.onEvent = { event in
+      if case .agentChanged = event { fired += 1 }
+    }
     let at = Date(timeIntervalSince1970: 1000)
     setReportedState(tab, "working", at: at)
     setReportedState(tab, "working", at: at)
