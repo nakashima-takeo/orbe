@@ -39,7 +39,7 @@ extension HarnessEngineTests {
         pidPath: pidPath, termFlagPath: termFlag, allowExitPath: allowExit))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
+    provider.registerAgent(
       .init(
         identity: .init(name: "slow", source: .user), instructions: "s"))
 
@@ -101,7 +101,7 @@ extension HarnessEngineTests {
         gateConnectEnteredPath: connIn, gateConnectReleasePath: connGo))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "w", source: .user), instructions: "w"))
+    provider.registerAgent(.init(identity: .init(name: "w", source: .user), instructions: "w"))
 
     let hub = try openHub(
       Support.makeOptions(
@@ -178,10 +178,10 @@ extension HarnessEngineTests {
         rejectModes: ["accept-edits", "default"], clampModes: ["auto": "plan"]))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
+    provider.registerAgent(
       .init(
         identity: .init(name: "good", source: .user), instructions: "g"))
-    provider.registerRole(.init(identity: .init(name: "bad", source: .user), instructions: "b"))
+    provider.registerAgent(.init(identity: .init(name: "bad", source: .user), instructions: "b"))
 
     var fatalReason: String?
     let hub = try openHub(
@@ -236,7 +236,7 @@ extension HarnessEngineTests {
     let agyDefaultOnly = try makeApprovalStubCommand(
       named: "p33_agy_def", config: ApprovalStubConfig(modes: ["default"], initialMode: "default"))
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
+    provider.registerAgent(
       .init(
         identity: .init(name: "agy-def", source: .user), instructions: "a")
     )
@@ -269,7 +269,7 @@ extension HarnessEngineTests {
     let agyDefaultOnly = try makeApprovalStubCommand(
       named: "p33_agy_keep", config: ApprovalStubConfig(modes: ["default"], initialMode: "default"))
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
+    provider.registerAgent(
       .init(
         identity: .init(name: "agy-def", source: .user), instructions: "a")
     )

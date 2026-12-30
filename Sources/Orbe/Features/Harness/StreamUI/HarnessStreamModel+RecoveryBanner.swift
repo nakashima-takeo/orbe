@@ -62,14 +62,14 @@ extension HarnessStreamModel {
     _ child: HarnessStreamSessionSummary,
     isViewingChild: Bool
   ) -> HarnessDisplayText {
-    let role = child.role.map { HarnessTextSanitizer.sanitizeTitle($0) }
-    switch (isViewingChild, role) {
-    case (true, let role?):
-      return .formatStrings(.harnessBannerRecoveryWaitSelfRole, [child.id, role])
+    let agent = child.agent.map { HarnessTextSanitizer.sanitizeTitle($0) }
+    switch (isViewingChild, agent) {
+    case (true, let agent?):
+      return .formatStrings(.harnessBannerRecoveryWaitSelfAgent, [child.id, agent])
     case (true, nil):
       return .formatString(.harnessBannerRecoveryWaitSelf, child.id)
-    case (false, let role?):
-      return .formatStrings(.harnessBannerRecoveryWaitChildRole, [child.id, role])
+    case (false, let agent?):
+      return .formatStrings(.harnessBannerRecoveryWaitChildAgent, [child.id, agent])
     case (false, nil):
       return .formatString(.harnessBannerRecoveryWaitChild, child.id)
     }

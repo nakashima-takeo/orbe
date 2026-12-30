@@ -60,14 +60,14 @@ updated: 2026-12-29
 - `orb session closed [--since …] [--json]` … 閉じたまま戻っていないセッションを、同じ事故で閉じた群（`gesture` 以外の同じ origin が 5 秒以内に続くもの）にまとめて新しい順に出す。`session_log` と `list_tabs` を突き合わせた派生ビューで、CLI が組む。群の代表時刻は群の最古の `closed` の `ts` で、群の一部を復元しても動かない。`--since` は群をその代表時刻で絞る——群を切る範囲は変えない（範囲が変わると代表時刻が動き、`restore --at` で解けなくなる）。人間向けは群ごとに見出し行（`at`、件数、origin）を出し、続けて 1 行 1 セッション（先頭列を空けた `command sessionId workspace cwd reason` のタブ区切り。`reason` が無ければ `-`。制御文字の扱いは `session log` と同じ）。`--json` は `{groups:[{at, origin, sessions:[event…]}]}`。
 - `orb session restore <session-id>... [--json]` / `orb session restore --at <iso> [--json]` … `restore_sessions`。`--at` は `session closed` が出した `at` をそのまま渡し、その `at` を持つ群すべての全員を戻す（受理した ISO はミリ秒付きに正規化してから完全一致で照合する。ミリ秒を省いた値は `.000` として扱う）。id の数が `restore_sessions` の 1 回の上限を超えれば分けて送る。id ごとの status を出し、`unknown` が 1 つでもあれば exit 1。`--workspace` は無い——戻す先はログが決める。
 
-### harness（ハーネスのプラグイン・ロール・優先順・信頼）
+### harness（ハーネスのプラグイン・エージェント・優先順・信頼）
 
 ハーネスの拡張カタログと設定 DB を端末から点検・修正する。各サブコマンドは制御 API の `harness_*` 動詞（[api](api.md#ハーネスの拡張と設定の動詞)）へ 1 対 1 で乗る。
 
-- `orb harness status [--workspace <id|current>] [--dir <absPath>] [--json]` … カタログ全体（プラグイン・単発の要素・診断・MCP サーバー名の衝突・リポジトリの信頼・設定 DB の状態）。
+- `orb harness status [--workspace <id|current>] [--dir <absPath>] [--json]` … カタログ全体（プラグイン・単発の要素・診断・MCP サーバー名の衝突・リポジトリの信頼・設定 DB の状態）。 エージェントの要素行は `agent 名前 状態 上書きの関係 相対パス 指示の有無 説明` のタブ区切り。診断では名前に相対パスを添える。プラグインの `agents` は異なる名前の数、診断数は全ファイルの合計とする。
 - `orb harness plugin list [--workspace <id|current>] [--dir <absPath>] [--json]` … 1 行 1 プラグイン（`名前 由来 状態 有効・無効 上書きの関係 要素数…` のタブ区切り）。カタログに無いプラグインへの DB の設定も、由来の列に `orphaned` / `unknown` を出して末尾に並べる。`orphaned` はユーザー層と対象ディレクトリ（`--dir`、省略時は workspace の rootPath）のリポジトリ層に見当たらないことを示し、他リポジトリや別 worktree での使用は判定しない。DB の設定は名前で全リポジトリに効くため、それらで使っていないことを確かめたうえで `plugin unset` で消せる。
 - `orb harness plugin enable|disable|unset <plugin> [--workspace <id|current>] [--json]` … `--workspace` 無しは global を書く。`unset` は workspace の上書きの解除、global では既定（有効）へ戻す。
-- `orb harness role list [--workspace <id|current>] [--dir <absPath>] [--json]` … 1 行 1 ロールの `名前 由来 状態 上書きの関係 説明` のタブ区切り。
+- `orb harness agent list [--workspace <id|current>] [--dir <absPath>] [--json]` … 1 ファイルにつき `名前 由来 状態 上書きの関係 相対パス 説明` の 6 列をタブ区切りで出力する。
 - `orb harness priority list [--json]` … アプリ全体の優先順を、1 行 1 候補の `順位 CLI モデル 用途メモ` のタブ区切りで出す（メモが無ければ `-`）。未設定なら何も出さない。
 - `orb harness priority set <cli>:<model>... [--json]` … 優先順を、渡した候補の並びへ置き換える。候補は最初の `:` で CLI 名とモデル名に分ける。候補はメモなしになる。
 - `orb harness priority set (--file <path> | --stdin) [--json]` … 優先順を、JSON の配列 `[{"cli", "model", "note"?}]` で置き換える。空の配列は解除（`unset: priority`）。候補の引数・`--file`・`--stdin` のどれか 1 つだけを渡す。どれも無い・2 つ以上・読めない・配列でないは usage エラー（exit 2）、要素の誤りは制御 API の拒否（exit 1）。
@@ -78,7 +78,7 @@ updated: 2026-12-29
 
 `--workspace`（読む・書く設定の workspace）と `--dir`（リポジトリを探すディレクトリ）は独立した 2 軸で、併用できる。`--dir` と `trust revoke` のパスは絶対パスで渡す——相対パス・`~` 始まりは usage エラー（exit 2）。`--dir` の実在と、プラグイン名・CLI 名・モデル名・`--kind` の検証は control が持つ（exit 1）。
 
-人間向け出力の各セルは制御文字と文字の向きを変える制御文字を空白に置き換える——未信頼のリポジトリのファイルから読んだ文字列も出るため。カタログの一覧（`plugin list` / `role list`）は、読込に欠けがあるかリポジトリが未解決のとき、stderr に `warning: catalog is incomplete (…); results may be partial` を 1 行出す（stdout の列は変えない。`--json` では `incomplete` と `repository.resolved` で分かるので出さない）。
+人間向け出力の各セルは制御文字と文字の向きを変える制御文字を空白に置き換える——未信頼のリポジトリのファイルから読んだ文字列も出るため。カタログの一覧（`plugin list` / `agent list`）は、読込に欠けがあるかリポジトリが未解決のとき、stderr に `warning: catalog is incomplete (…); results may be partial` を 1 行出す（stdout の列は変えない。`--json` では `incomplete` と `repository.resolved` で分かるので出さない）。
 
 ### calendar
 

@@ -84,7 +84,7 @@ extension HarnessEngineTests {
         modes: ["workspace-write", "agent", "agent-full-access"],
         initialMode: "workspace-write", rejectModes: ["workspace-write"]))
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
+    provider.registerAgent(
       .init(
         identity: .init(name: "iso-codex", source: .user), instructions: "c"))
 

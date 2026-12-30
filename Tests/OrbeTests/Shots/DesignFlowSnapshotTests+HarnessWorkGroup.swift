@@ -9,7 +9,7 @@ extension DesignFlowSnapshotTests {
     let model = DesignSceneFixtures.harnessWorkGroupModel()
     let groups = model.displayedItems.workGroups
     let firstGroup = try XCTUnwrap(groups.first)
-    let delegatedGroup = try XCTUnwrap(groups.first { !$0.delegatedRoles.isEmpty })
+    let delegatedGroup = try XCTUnwrap(groups.first { !$0.delegatedAgents.isEmpty })
     let editStepId = try XCTUnwrap(firstGroup.steps.first { $0.category == .edit }?.id)
     let latestGroupId = try XCTUnwrap(groups.last?.id)
     try flow(

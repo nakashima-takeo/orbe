@@ -46,7 +46,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testTransientHandoffErrorDismissEvacuatesBannerFocusToComposer() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, body, stream) = (env.wc, env.window, env.body, env.stream)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -87,7 +87,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testExhaustedStopBannerAutoClearEvacuatesBannerFocusToComposer() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, body, stream, hub) = (env.wc, env.window, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -114,7 +114,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testReloadAllChildSessionLossWithNonLiveTransitionAvoidsComposerPingPong() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: true)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: true)
     let (wc, window, _, body, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -124,7 +124,7 @@ extension HarnessWindowFocusAndRoutingTests {
     }
     let composer = try awaitMountedComposer(stream: stream, window: window)
     let streamAnchor = try awaitRegionAnchor(.stream, stream: stream, window: window)
-    let childLine = try Support.toolLine("Agent", ["role": "worker", "prompt": "!say child-ok"])
+    let childLine = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say child-ok"])
     hub.submitHuman(childLine)
     Support.waitForOutcomes(in: hub, atLeast: 2)
     pumpMain(
@@ -153,8 +153,8 @@ extension HarnessWindowFocusAndRoutingTests {
       sessions: [
         HarnessFrozenSession(
           id: rootSession.id, seq: rootSession.seq, kind: rootSession.kind,
-          parentId: rootSession.parentId, role: rootSession.role,
-          roleSource: rootSession.roleSource, model: rootSession.model,
+          parentId: rootSession.parentId, agent: rootSession.agent,
+          agentSource: rootSession.agentSource, model: rootSession.model,
           entries: hub.entries(forSession: rootSession.id))
       ])
     body.binding = .failed("fatal-without-s2", snapshot: s1OnlySnapshot)
@@ -187,7 +187,7 @@ extension HarnessWindowFocusAndRoutingTests {
       workspaceRootPath: dir, title: "saved", createdAt: now, updatedAt: now, closure: nil,
       sessions: [
         HarnessSavedSession(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: nil, agentSessionId: "a1",
           entries: hub.entries(forSession: "s1", applyingToolContents: false))
       ])
@@ -227,7 +227,7 @@ extension HarnessWindowFocusAndRoutingTests {
       cwd: dir,
       sessions: [
         HarnessFrozenSession(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: nil, entries: [.message(text: "frozen")])
       ])
     body.binding = .failed("fatal-banner", snapshot: snap)

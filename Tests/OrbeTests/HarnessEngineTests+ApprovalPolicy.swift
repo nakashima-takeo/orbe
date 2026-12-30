@@ -11,8 +11,8 @@ extension HarnessEngineTests {
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "codex-worker", source: .user), instructions: "work"))
 
     let firstRegistry = HarnessHubRegistry()
@@ -32,7 +32,7 @@ extension HarnessEngineTests {
 
     hub.submitHuman(
       "!session-info\n"
-        + (try Support.toolLine("Agent", ["role": "codex-worker", "prompt": "!session-info"])))
+        + (try Support.toolLine("Agent", ["agent": "codex-worker", "prompt": "!session-info"])))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 2)
     XCTAssertEqual(try queryFakeACPMode(in: hub, sessionId: "s1"), "bypassPermissions")
     XCTAssertEqual(try queryFakeACPMode(in: hub, sessionId: "s2"), "agent-full-access")
@@ -113,8 +113,8 @@ extension HarnessEngineTests {
         initialMode: "workspace-write", permLogPath: permLog))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "worker", source: .user), instructions: "w"))
 
     let convId = UUID().uuidString
@@ -199,8 +199,8 @@ extension HarnessEngineTests {
         modes: ["workspace-write", "agent"], initialMode: "workspace-write"))
 
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
+    provider.registerAgent(
+      HarnessAgentDefinition(
         identity: .init(name: "limited", source: .user), instructions: "l"))
 
     let hub = try openHub(

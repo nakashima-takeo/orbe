@@ -16,7 +16,7 @@ extension SourceControlPaneTests {
     let pane = hosted.pane
     pane.switchScreen(.changes)
     let scm = hosted.scm
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     scm.graphLimit = 2
     scm.refresh()
     scm.onSelectTab(.graph)
@@ -62,7 +62,7 @@ extension SourceControlPaneTests {
     let pane = hosted.pane
     pane.switchScreen(.changes)
     let scm = hosted.scm
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     scm.graphLimit = 1
     scm.refresh()
     pumpMain(
@@ -96,7 +96,7 @@ extension SourceControlPaneTests {
     let pane = hosted.pane
     pane.switchScreen(.changes)
     let scm = hosted.scm
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     pumpMain(until: { scm.graph?.commits.first?.oid == head }, "前提: 変更タブのままグラフを読む")
     XCTAssertNil(pane.commitDetails.entries[head], "前提: 先頭コミットの詳細はまだ読んでいない")
 
@@ -121,7 +121,7 @@ extension SourceControlPaneTests {
     let pane = hosted.pane
     pane.switchScreen(.changes)
     let scm = hosted.scm
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     let base = repo.head()
     pumpMain(
       until: {
@@ -157,7 +157,7 @@ extension SourceControlPaneTests {
     let pane = hosted.pane
     pane.switchScreen(.changes)
     let scm = hosted.scm
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     scm.graphLimit = 2
     scm.refresh()
     pumpMain(

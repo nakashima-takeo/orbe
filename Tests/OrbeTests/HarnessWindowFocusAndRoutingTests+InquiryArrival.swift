@@ -7,7 +7,7 @@ import XCTest
 
 extension HarnessWindowFocusAndRoutingTests {
   func testInquiryArrivalAutoFocusesDockWith350msGuardAndDockStayOptionClick() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, _, _, _, stream, _) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -27,7 +27,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testFocusRestoreAfterOverlayOrTabSwitchArms350msGuardAndToolbarPopoversAutoDismiss() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, harnessTab, _, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )

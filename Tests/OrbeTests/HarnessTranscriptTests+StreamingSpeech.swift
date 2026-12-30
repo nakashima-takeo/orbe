@@ -227,7 +227,7 @@ extension HarnessTranscriptTests {
       changedFiles: [], totalChangedFileCount: 0, resumableChildren: [],
       totalResumableChildCount: 0)
     let connected = HarnessConnectedEntry(
-      resumed: false, agent: "fake", version: "1", role: nil, roleSource: nil,
+      resumed: false, acpAgent: "fake", version: "1", agent: nil, agentSource: nil,
       systemPromptDelivery: .standard, tools: [], model: "m1")
     let tool = HarnessToolEntry(
       id: "t9", title: "run", kind: "execute", status: .completed, content: [], output: "")
@@ -236,7 +236,7 @@ extension HarnessTranscriptTests {
       .skillAccepted(skill: "ship", args: nil),
       .agentStarted(
         .init(
-          child: "s2", childKind: .claude, role: "worker", roleSource: .user, skill: nil,
+          child: "s2", childKind: .claude, agent: "worker", agentSource: .user, skill: nil,
           group: nil, model: nil, assigned: false)),
       .agentResumed(child: "s2", childKind: .claude, group: nil),
       .askParentAccepted(question: "q"),

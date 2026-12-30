@@ -45,8 +45,8 @@ extension HarnessMCPToolRegistry {
         "type": .string("object"),
         "properties": .object([
           "prompt": stringProperty("子エージェントへの依頼またはメッセージ"),
-          "role": stringProperty(
-            "新規起動する子エージェントの役割名（`<plugin>:<role>` も可。省略時は役割なしで起動）"),
+          "agent": stringProperty(
+            "新規起動する子エージェントの名前（`<plugin>:<agent>` も可。省略時はエージェント指定なしで起動）"),
           "cli": cliProperty(
             "新規起動する子エージェントで優先する CLI（利用できない場合はフォールバック優先順の候補へ切り替える）"),
           "model": stringProperty(
@@ -59,7 +59,7 @@ extension HarnessMCPToolRegistry {
           "skill": stringProperty("新規起動する子エージェントへ渡すスキル名"),
           "group": stringProperty("報告をまとめて受け取るグループ名（空文字不可）", minLength: 1),
           "resume": stringProperty(
-            "続行メッセージを送る既存の子エージェント識別子（role・cli・model・effort・skill と同時に指定不可）"),
+            "続行メッセージを送る既存の子エージェント識別子（agent・cli・model・effort・skill と同時に指定不可）"),
         ]),
         "required": .array([.string("prompt")]),
         "additionalProperties": .bool(false),

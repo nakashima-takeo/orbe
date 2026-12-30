@@ -13,7 +13,7 @@ extension DesignFlowSnapshotTests {
     let diffStepId = diffGroup.steps.first { $0.log.diffStats != nil }?.id
     try flow(
       "harness_stream_logs", size: NSSize(width: 920, height: 680),
-      render: { harnessFlowStage(model) },
+      render: { harnessFlowStage(model) }, appearances: [true, false],
       steps: [
         ("collapsed", {}),
         (

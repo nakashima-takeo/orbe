@@ -14,7 +14,7 @@ extension EditorPaneView {
   }
 
   func syncCommitTrees() {
-    guard let session = group?.editor else { return }
+    guard let session = faces?.editor else { return }
     let changesOid = session.commitOid(in: .changesCommit)
     scm.commitTree.setActive(
       changesOid, showingList: changesOid != nil && session.diff(in: .changesCommit) == nil)
@@ -29,7 +29,7 @@ extension EditorPaneView {
 
   @discardableResult
   func showCommitList(oid: String, origin: CommitOrigin) throws -> EditorDiffList? {
-    guard let session = group?.editor else { return nil }
+    guard let session = faces?.editor else { return nil }
     let id = DiffListID.commit(oid: oid, origin: origin)
     let slot = origin.slot
     let files = commitFileKeys(oid: oid, origin: origin)
@@ -42,7 +42,7 @@ extension EditorPaneView {
   func openCommitList(
     oid: String, origin: CommitOrigin, opening: ScmPanel.Opening, revealsRow: Bool = false
   ) {
-    guard let group else { return }
+    guard let faces else { return }
     do {
       _ = try showCommitList(oid: oid, origin: origin)
     } catch {
@@ -55,14 +55,14 @@ extension EditorPaneView {
     } else {
       diffAwaitingRow = nil
     }
-    group.editor.selectScreen(origin.screen)
+    faces.editor.selectScreen(origin.screen)
     focusBodyIfAsked(opening)
   }
 
   func openCommitFile(
     oid: String, file: GitCommitDetail.File, origin: CommitOrigin, opening: ScmPanel.Opening
   ) {
-    guard let group else { return }
+    guard let faces else { return }
     let detail = commitDetails.detail(oid: oid)
     let root = origin.screen == .pullRequest ? pullRequest.root : scm.root
     let key = EditorDiff.Key(
@@ -71,24 +71,24 @@ extension EditorPaneView {
         EditorDiff.CommitDiff(
           oid: oid, parent: detail?.firstParent, originalPath: file.originalPath, origin: origin)))
     do {
-      try group.editor.openDiff(key, returnTo: .dynamic(keeping: .commit(oid: oid, origin: origin)))
+      try faces.editor.openDiff(key, returnTo: .dynamic(keeping: .commit(oid: oid, origin: origin)))
     } catch {
       SystemBeep.ring()
       return
     }
     diffAwaitingRow = nil
-    group.editor.selectScreen(origin.screen)
+    faces.editor.selectScreen(origin.screen)
     focusBodyIfAsked(opening)
   }
 
   func openUnpushedCommit(_ oid: String) {
-    guard let group else { return }
+    guard let faces else { return }
     guard (try? showCommitList(oid: oid, origin: .changes)) != nil else {
       SystemBeep.ring()
       return
     }
     commitDetails.load(oid)
-    group.editor.selectScreen(.changes)
+    faces.editor.selectScreen(.changes)
     if revealListRow(.commit(oid: oid, origin: .changes), expands: true) {
       returnFocus(to: .list)
     } else {
@@ -118,7 +118,7 @@ extension EditorPaneView {
     guard let token = graphCommitRemoval.begin(key) else { return false }
     scm.checkCommitInGraphScope(shownOid) { [weak self] inScope in
       guard let self, inScope == false, graphCommitRemoval.isCurrent(token),
-        let session = group?.editor, session.commitOid(in: .changesCommit) == shownOid,
+        let session = faces?.editor, session.commitOid(in: .changesCommit) == shownOid,
         let graph = scm.graph, !graph.commits.contains(where: { $0.oid == shownOid })
       else { return }
       graphCommitRemoval.clear()
@@ -150,7 +150,7 @@ extension EditorPaneView {
     guard let token = pullRequestCommitRemoval.begin(key) else { return false }
     repo.isCommitInRange(shownOid, after: ends.mergeBase, upTo: ends.head) { [weak self] inRange in
       guard let self, inRange == false, pullRequestCommitRemoval.isCurrent(token),
-        let session = group?.editor, pullRequest.state === state,
+        let session = faces?.editor, pullRequest.state === state,
         session.pullRequestState === state,
         session.commitOid(in: .pullRequestCommit) == shownOid,
         let content = state.content, !content.commits.contains(where: { $0.oid == shownOid })
@@ -167,7 +167,7 @@ extension EditorPaneView {
   }
 
   func commitDetailDidSettle(_ oid: String) {
-    if let session = group?.editor {
+    if let session = faces?.editor {
       for slot in DiffSlot.allCases where slot.mode == .commits {
         if let held = session.heldDiffList(in: slot),
           case .commit(let heldOid, let origin) = held.id,

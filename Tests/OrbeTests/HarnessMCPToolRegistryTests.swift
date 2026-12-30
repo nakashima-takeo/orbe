@@ -32,7 +32,7 @@ final class HarnessMCPToolRegistryTests: OrbeTestCase {
     let recorder = Recorder()
     let registry = makeRegistry(recorder: recorder)
     let specified: [String: HarnessJSONValue] = [
-      "prompt": .string("実装して"), "role": .string("implementer"), "cli": .string("codex"),
+      "prompt": .string("実装して"), "agent": .string("implementer"), "cli": .string("codex"),
       "model": .string("gpt-5.4"), "effort": .string("high"), "skill": .string("ship"),
       "group": .string("g1"),
     ]
@@ -46,10 +46,10 @@ final class HarnessMCPToolRegistryTests: OrbeTestCase {
       recorder.agentInputs,
       [
         HarnessAgentInput(
-          prompt: "調査して", role: nil, cli: nil, model: nil, effort: nil, skill: nil, group: nil,
+          prompt: "調査して", agent: nil, cli: nil, model: nil, effort: nil, skill: nil, group: nil,
           resume: nil),
         HarnessAgentInput(
-          prompt: "実装して", role: "implementer", cli: .codex, model: "gpt-5.4", effort: "high",
+          prompt: "実装して", agent: "implementer", cli: .codex, model: "gpt-5.4", effort: "high",
           skill: "ship", group: "g1", resume: nil),
       ])
     let definition = try XCTUnwrap(

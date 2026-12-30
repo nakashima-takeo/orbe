@@ -9,8 +9,8 @@ extension EditorDiffTests {
   func testClosingTheSidebarWidensTheBodyIntoSideBySide() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab(width: Theme.Layout.editorDiffSideWidth + 100)
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let pane = tab.faces.view.editor
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "前提: 左の列を開いた本体ではインライン") { self.removedLines($0) == [1] }
     XCTAssertEqual(diff.presented, .inline)
 
@@ -23,8 +23,8 @@ extension EditorDiffTests {
   func testTheTwoSidesHaveTheSameWidth() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab(width: Self.sideWidth)
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
+    let pane = tab.faces.view.editor
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
     for width in [Self.sideWidth, Self.sideWidth + 1] {
       resize(window, width: width)
       pumpMain(until: { diff.presented == .side && diff.shownSurfaces.count == 2 }, "並列")
@@ -43,17 +43,17 @@ extension EditorDiffTests {
 
   func testADiffShowsTheModeOfTheBodyOnceTheFaceIsVisible() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
-    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = LoneTab(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     addTeardownBlock { withExtendedLifetime(tab) {} }
-    try tab.group.openDiff(id("a.txt", .workingTree))
+    try tab.faces.openDiff(id("a.txt", .workingTree))
     let window = hostEditor(tab, width: Self.sideWidth)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let diff = try XCTUnwrap(pane.diff)
     pumpMain(until: { diff.presented == .side && diff.shownSurfaces.count == 2 }, "窓に載って並列")
 
-    tab.group.view.show(.tab, animated: false)
+    tab.faces.view.show(.tab, animated: false)
     resize(window, width: 900)
-    tab.group.view.show(.editor, animated: false)
+    tab.faces.view.show(.editor, animated: false)
     pumpMain(until: { diff.presented == .inline && diff.shownSurfaces.count == 1 }, "見えてインライン")
   }
 

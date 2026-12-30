@@ -141,7 +141,7 @@ private final class HarnessOpenFileFlowStage: HarnessWindowShotStage {
 
   func assertEditorShowsClickedLine() throws {
     XCTAssertTrue(controller.editorShownTab === tab)
-    let document = try XCTUnwrap(tab.group.editor.activeDocument)
+    let document = try XCTUnwrap(controller.faces(of: tab.group).editor.activeDocument)
     let row = document.text.row(containing: document.surface.selectedRange.location)
     XCTAssertEqual(row, Self.leadingLines + 3)
   }

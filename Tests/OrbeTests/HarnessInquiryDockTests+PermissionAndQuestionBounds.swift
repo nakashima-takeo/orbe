@@ -9,8 +9,8 @@ import XCTest
 extension HarnessInquiryDockTests {
   func testPermissionSwitchAndSyncRestartMonotonicGuardAndResetSelection() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(identity: HarnessRoleIdentity(name: "worker", source: .user)))
+    provider.registerAgent(
+      HarnessAgentDefinition(identity: HarnessAgentIdentity(name: "worker", source: .user)))
     let env = try makeLiveStream(launcher: nil, contextProvider: provider)
     let (hub, body, stream) = (env.hub, env.body, env.stream)
     defer {
@@ -21,8 +21,8 @@ extension HarnessInquiryDockTests {
     var clock: TimeInterval = 20_000
     dock.confirmGuard.monotonicNow = { clock }
 
-    let c1 = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission p-one"])
-    let c2 = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission p-two"])
+    let c1 = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!permission p-one"])
+    let c2 = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!permission p-two"])
     hub.submitHuman("\(c1)\n\(c2)")
     let p1 = try Support.waitForPermission(in: hub, title: "p-one")
     let p2 = try Support.waitForPermission(in: hub, title: "p-two")

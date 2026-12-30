@@ -20,9 +20,9 @@ extension EditorLinkHoverTests {
     try "参照 \(singleURL)\n".write(to: source, atomically: true, encoding: .utf8)
 
     let fx = makeBareEditorPane(root: dir.path)
-    let sourceDoc = try fx.group.editor.open(source, as: .preview)
+    let sourceDoc = try fx.faces.editor.open(source, as: .preview)
     flush(fx.window)
-    XCTAssertEqual(fx.group.editor.previewURL, sourceDoc.url, "前提: 参照元は仮の文書")
+    XCTAssertEqual(fx.faces.editor.previewURL, sourceDoc.url, "前提: 参照元は仮の文書")
 
     try hoverCodeURL(singleURL, in: sourceDoc, window: fx.window)
     let hovered = try XCTUnwrap(visibleHoverText(fx.pane), "file:// の ⌘ ホバーがオーバーレイへ届く")
@@ -32,11 +32,11 @@ extension EditorLinkHoverTests {
     try commandClickCodeURL(singleURL, in: sourceDoc, window: fx.window)
     flush(fx.window)
     XCTAssertNil(visibleHoverText(fx.pane), "クリック発火でホバーが即消去される")
-    let opened = try XCTUnwrap(fx.group.editor.activeDocument)
+    let opened = try XCTUnwrap(fx.faces.editor.activeDocument)
     XCTAssertEqual(opened.url, target.resolvingSymlinksInPath())
-    XCTAssertEqual(fx.group.editor.screen, .files)
-    XCTAssertEqual(fx.group.editor.previewURL, sourceDoc.url, "参照元の仮文書は閉じずリンク先は普通の文書")
-    XCTAssertEqual(fx.group.editor.documents.count, 2)
+    XCTAssertEqual(fx.faces.editor.screen, .files)
+    XCTAssertEqual(fx.faces.editor.previewURL, sourceDoc.url, "参照元の仮文書は閉じずリンク先は普通の文書")
+    XCTAssertEqual(fx.faces.editor.documents.count, 2)
     XCTAssertEqual(fx.pane.tree.selected, "target.swift")
     XCTAssertTrue(fx.window.firstResponder === opened.surface.placeView, "本文へ焦点が移る")
     XCTAssertEqual(
@@ -69,7 +69,7 @@ extension EditorLinkHoverTests {
     try "a \(fileSpoof)\nb \(webSpoof)\n".write(to: source, atomically: true, encoding: .utf8)
 
     let fx = makeBareEditorPane(root: dir.path, language: .ja)
-    let doc = try fx.group.editor.open(source, as: .pinned)
+    let doc = try fx.faces.editor.open(source, as: .pinned)
     flush(fx.window)
 
     let cases = [
@@ -95,7 +95,7 @@ extension EditorLinkHoverTests {
         sheet.labels.contains(L10n.string(.linkBlockedUnsafeCharacters, .ja)),
         "不可視文字理由でブロックされる: \(sheet.labels)")
       XCTAssertEqual(sheet.targetText, item.escaped, "対象欄へ可視化済み元記述が出る")
-      XCTAssertEqual(fx.group.editor.activeURL, doc.url, "ブロック時は文書が変わらない")
+      XCTAssertEqual(fx.faces.editor.activeURL, doc.url, "ブロック時は文書が変わらない")
     }
   }
 
@@ -121,17 +121,17 @@ extension EditorLinkHoverTests {
     fx.pane.openLink("file://\(insideFile.path)")
     XCTAssertEqual(fx.pane.tree.selected, "inside.txt")
     fx.pane.openLink("file://\(symlink.path)")
-    XCTAssertEqual(fx.group.editor.documents.count, 1, "realpath と resolvingSymlinksInPath で重複しない")
+    XCTAssertEqual(fx.faces.editor.documents.count, 1, "realpath と resolvingSymlinksInPath で重複しない")
 
     fx.pane.openLink("file://\(outsideFile.path)")
-    XCTAssertEqual(fx.group.editor.activeURL, outsideFile.resolvingSymlinksInPath())
+    XCTAssertEqual(fx.faces.editor.activeURL, outsideFile.resolvingSymlinksInPath())
     XCTAssertNil(fx.pane.tree.selected, "ワークスペース外ではツリー選択を解除する")
 
-    let before = fx.group.editor.activeURL
-    fx.group.editor.selectScreen(.changes)
+    let before = fx.faces.editor.activeURL
+    fx.faces.editor.selectScreen(.changes)
     fx.pane.openLink("file://\(invalidUTF8.path)")
-    XCTAssertEqual(fx.group.editor.screen, .changes, "読めないファイルでは Files 画面へ移らない")
-    XCTAssertEqual(fx.group.editor.activeURL, before, "読めないファイルでは今の文書が変わらない")
+    XCTAssertEqual(fx.faces.editor.screen, .changes, "読めないファイルでは Files 画面へ移らない")
+    XCTAssertEqual(fx.faces.editor.activeURL, before, "読めないファイルでは今の文書が変わらない")
   }
 
   func testDiffBodyFileURLCommandClickSwitchesToFilesAndOpensDocument() throws {
@@ -146,9 +146,9 @@ extension EditorLinkHoverTests {
     try repo.write("a.txt", "see \(rawLink)\n")
 
     let fx = makeBareEditorPane(root: repo.root)
-    let diff = try fx.group.editor.openDiff(
+    let diff = try fx.faces.editor.openDiff(
       EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree))
-    fx.group.editor.selectScreen(.changes)
+    fx.faces.editor.selectScreen(.changes)
     pumpMain(until: { diff.isCaughtUp }, "差分が組まれる")
     flush(fx.window)
 
@@ -156,8 +156,8 @@ extension EditorLinkHoverTests {
     try commandClickCodeURL(rawLink, in: surface, window: fx.window)
     flush(fx.window)
 
-    XCTAssertEqual(fx.group.editor.screen, .files, "diff から Files 画面へ遷移する")
-    let opened = try XCTUnwrap(fx.group.editor.activeDocument)
+    XCTAssertEqual(fx.faces.editor.screen, .files, "diff から Files 画面へ遷移する")
+    let opened = try XCTUnwrap(fx.faces.editor.activeDocument)
     XCTAssertEqual(opened.url, targetURL.resolvingSymlinksInPath())
     XCTAssertEqual(
       opened.surface.selectedRange, NSRange(location: opened.text.lineStart(1), length: 0))
@@ -199,7 +199,7 @@ extension EditorLinkHoverTests {
 extension EditorLinkHoverTests {
   struct BarePaneFixture {
     let window: OrbeWindowFake
-    let group: TabGroup
+    let faces: GroupFaces
     let pane: EditorPaneView
   }
 
@@ -217,19 +217,20 @@ extension EditorLinkHoverTests {
     window.setContentSize(NSSize(width: 900, height: 540))
     window.isKey = true
     holdUntilTestEnds(window)
-    let group = TabGroup(key: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let faces = group.view
-    let pane = faces.editor
+    let faces = GroupFaces(
+      group: TabGroup(key: root), editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let view = faces.view
+    let pane = view.editor
     if let language {
       pane.configure(
         translucency: ChromeTranslucency(), localization: LocalizationStore(language: language),
         fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
     }
-    faces.frame = NSRect(x: 0, y: 0, width: 900, height: 540)
-    window.contentView = faces
-    faces.show(.editor, animated: false)
+    view.frame = NSRect(x: 0, y: 0, width: 900, height: 540)
+    window.contentView = view
+    view.show(.editor, animated: false)
     flush(window)
-    return BarePaneFixture(window: window, group: group, pane: pane)
+    return BarePaneFixture(window: window, faces: faces, pane: pane)
   }
 
   fileprivate func commandClickCodeURL(

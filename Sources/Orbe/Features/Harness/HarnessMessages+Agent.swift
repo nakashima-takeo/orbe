@@ -3,16 +3,16 @@ import Foundation
 extension HarnessMessages {
   static let explicitModelListLimit = 30
 
-  static func childHeaderLabel(childId: String, role: String?, group: String?) -> String {
+  static func childHeaderLabel(childId: String, agent: String?, group: String?) -> String {
     let tags = [
-      HarnessTextSanitizer.sanitizeOptionalTitle(role).map { "役割: \($0)" },
+      HarnessTextSanitizer.sanitizeOptionalTitle(agent).map { "エージェント: \($0)" },
       HarnessTextSanitizer.sanitizeOptionalTitle(group).map { "グループ: \($0)" },
     ].compactMap { $0 }
     return tags.isEmpty ? "\(childId) " : "\(childId)（\(tags.joined(separator: " / "))）"
   }
 
-  static func childSummaryLabel(childId: String, role: String?) -> String {
-    HarnessTextSanitizer.sanitizeOptionalTitle(role).map { "\(childId)（\($0)）" } ?? "\(childId) "
+  static func childSummaryLabel(childId: String, agent: String?) -> String {
+    HarnessTextSanitizer.sanitizeOptionalTitle(agent).map { "\(childId)（\($0)）" } ?? "\(childId) "
   }
 
   static func launchTargetLabel(
@@ -37,10 +37,10 @@ extension HarnessMessages {
   }
 
   static func agentStartedResult(
-    childId: String, role: String?, group: String?, target: HarnessAgentLaunchTarget
+    childId: String, agent: String?, group: String?, target: HarnessAgentLaunchTarget
   ) -> String {
     let groupNote = group.map { "グループ「\($0)」の全員が完了した時点でまとめて届きます。" } ?? "完了または質問は次のメッセージで届きます。"
-    let label = childHeaderLabel(childId: childId, role: role, group: nil)
+    let label = childHeaderLabel(childId: childId, agent: agent, group: nil)
     let fallbackNote =
       target.fallbackFrom.map { preferred in
         let from = launchTargetPhrase(preferred.kind, preferred.model, preferred.effort)
@@ -59,7 +59,7 @@ extension HarnessMessages {
   }
 
   static let agentResumeExclusiveError =
-    "\(toolReference("Agent")) の resume は role・cli・model・effort・skill と同時に指定できません。"
+    "\(toolReference("Agent")) の resume は agent・cli・model・effort・skill と同時に指定できません。"
 
   static let agentEffortNeedsModelError =
     "\(toolReference("Agent")) の effort は model と一緒に指定してください。選べる値はモデルごとに違います。"

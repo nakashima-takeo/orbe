@@ -7,15 +7,16 @@
 
     @MainActor final class Scene {
       private let tab: WorkspaceTab
+      let faces: GroupFaces
       let directory: URL
       let origin: URL?
-      var group: TabGroup { tab.group }
-      var pane: EditorPaneView { group.view.editor }
+      var pane: EditorPaneView { faces.view.editor }
       var panel: ScmPanel { pane.scm }
       private var warmWindow: NSWindow?
 
-      init(tab: WorkspaceTab, directory: URL, origin: URL?) {
+      init(tab: WorkspaceTab, faces: GroupFaces, directory: URL, origin: URL?) {
         self.tab = tab
+        self.faces = faces
         self.directory = directory
         self.origin = origin
       }
@@ -106,15 +107,11 @@
     @MainActor static func changesScene(
       _ dir: URL, origin: URL?, queriesRoot: URL
     ) -> Scene {
-      let group = TabGroup(
-        key: GitWorktreeRoot.root(of: dir.path),
-        editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-      var settings = SettingsLayer()
-      settings[SettingKeys.scmAutoFetch] = false
-      group.view.editor.settings = { EffectiveSettings(settings) }
-      let tab = group.showFixtureTab(cwd: dir.path)
-      group.editor.selectScreen(.changes)
-      return Scene(tab: tab, directory: dir, origin: origin)
+      let faces = GroupFaces.fixtureWithoutAutoFetch(
+        root: GitWorktreeRoot.root(of: dir.path), queriesRoot: queriesRoot)
+      let tab = faces.showFixtureTab(cwd: dir.path)
+      faces.editor.selectScreen(.changes)
+      return Scene(tab: tab, faces: faces, directory: dir, origin: origin)
     }
 
     private static func makeSectionsRepository(_ dir: URL) throws {
@@ -168,11 +165,12 @@
         "orbe-scm-plain-\(UUID().uuidString)", isDirectory: true)
       try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
       try Data("# notes\n".utf8).write(to: dir.appendingPathComponent("README.md"))
-      let group = TabGroup(
-        key: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-      let tab = group.showFixtureTab(cwd: dir.path)
-      group.editor.selectScreen(.changes)
-      return Scene(tab: tab, directory: dir, origin: nil)
+      let faces = GroupFaces(
+        group: TabGroup(key: dir.path),
+        editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
+      let tab = faces.showFixtureTab(cwd: dir.path)
+      faces.editor.selectScreen(.changes)
+      return Scene(tab: tab, faces: faces, directory: dir, origin: nil)
     }
 
     private static func makeRepository(_ dir: URL, origin: URL) throws {

@@ -71,30 +71,30 @@ final class HarnessLiveContextProvider: HarnessContextProvider {
     }
   }
 
-  func resolveRoleForStart(name: String, skillName: String?) -> HarnessStartRoleResolution {
-    guard HarnessIdentifier.isValidRoleName(name) else {
-      return .roleUnavailable(reason: HarnessExtensionRuntimeView.invalidRoleNameReason(name))
+  func resolveAgentForStart(name: String, skillName: String?) -> HarnessStartAgentResolution {
+    guard HarnessIdentifier.isValidAgentName(name) else {
+      return .agentUnavailable(reason: HarnessExtensionRuntimeView.invalidAgentNameReason(name))
     }
     let runtime = currentContext().loaded.runtime
-    let role: HarnessExtensionRuntimeRole
-    switch runtime.resolveRoleForStart(name: name) {
-    case .available(let resolved): role = resolved
-    case .unavailable(let reason): return .roleUnavailable(reason: reason)
+    let agent: HarnessExtensionRuntimeAgent
+    switch runtime.resolveAgentForStart(name: name) {
+    case .available(let resolved): agent = resolved
+    case .unavailable(let reason): return .agentUnavailable(reason: reason)
     }
-    guard let skillName else { return .available(role: Self.definition(role), skill: nil) }
+    guard let skillName else { return .available(agent: Self.definition(agent), skill: nil) }
     switch runtime.resolveSkill(name: skillName) {
     case .available(let skill):
-      return .available(role: Self.definition(role), skill: Self.definition(skill))
+      return .available(agent: Self.definition(agent), skill: Self.definition(skill))
     case .unavailable(let reason):
       return .skillUnavailable(reason: reason)
     }
   }
 
-  func resolveRoleForResume(_ role: HarnessRoleIdentity) -> HarnessRoleResolution {
-    guard HarnessIdentifier.isValidRoleName(role.name) else {
-      return .unavailable(reason: HarnessExtensionRuntimeView.invalidRoleNameReason(role.name))
+  func resolveAgentForResume(_ agent: HarnessAgentIdentity) -> HarnessAgentResolution {
+    guard HarnessIdentifier.isValidAgentName(agent.name) else {
+      return .unavailable(reason: HarnessExtensionRuntimeView.invalidAgentNameReason(agent.name))
     }
-    switch currentContext().loaded.runtime.resolveRoleForResume(role) {
+    switch currentContext().loaded.runtime.resolveAgentForResume(agent) {
     case .available(let resolved): return .available(Self.definition(resolved))
     case .unavailable(let reason): return .unavailable(reason: reason)
     }
@@ -147,7 +147,7 @@ final class HarnessLiveContextProvider: HarnessContextProvider {
       name: skill.name.rawValue, directory: skill.directoryPath, body: skill.body)
   }
 
-  private static func definition(_ role: HarnessExtensionRuntimeRole) -> HarnessRoleDefinition {
-    HarnessRoleDefinition(identity: role.identity, instructions: role.instructions)
+  private static func definition(_ agent: HarnessExtensionRuntimeAgent) -> HarnessAgentDefinition {
+    HarnessAgentDefinition(identity: agent.identity, instructions: agent.instructions)
   }
 }

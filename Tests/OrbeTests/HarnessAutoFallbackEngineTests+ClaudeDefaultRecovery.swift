@@ -182,7 +182,7 @@ extension HarnessAutoFallbackEngineTests {
     var claudeLaunchCount = 0
     var claudeDescription = "Sonnet 4.6"
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let hub = try openRegistryCodexHub(
       in: registry, script: script, resetText: resetText, contextProvider: provider,
       claudeDescription: {
@@ -194,7 +194,7 @@ extension HarnessAutoFallbackEngineTests {
     installRegistryWorld(world, on: hub, registry: registry)
 
     hub.submitHuman(
-      try Support.toolLine("Agent", ["role": "worker", "cli": "claude", "prompt": "child-done"]))
+      try Support.toolLine("Agent", ["agent": "worker", "cli": "claude", "prompt": "child-done"]))
     pumpMain(
       until: {
         Support.outcomeCount(in: hub, sessionId: "s1") >= 2

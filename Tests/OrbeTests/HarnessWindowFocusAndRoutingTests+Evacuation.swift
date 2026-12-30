@@ -7,7 +7,7 @@ import XCTest
 
 extension HarnessWindowFocusAndRoutingTests {
   func testOtherFocusEvacuatesToHostOnNonLiveSessionSwitchAndStatePanel() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: true)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: true)
     let (wc, window, _, body, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -18,7 +18,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let otherView = makeUnregisteredOtherView(in: body.hostView)
     defer { otherView.removeFromSuperview() }
 
-    let childLine = try Support.toolLine("Agent", ["role": "worker", "prompt": "!say ok"])
+    let childLine = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say ok"])
     hub.submitHuman(childLine)
     Support.waitForOutcomes(in: hub, atLeast: 2)
     pumpMain(
@@ -29,7 +29,7 @@ extension HarnessWindowFocusAndRoutingTests {
       sessions: hub.sessions.map { session in
         HarnessFrozenSession(
           id: session.id, seq: session.seq, kind: session.kind, parentId: session.parentId,
-          role: session.role, roleSource: session.roleSource, model: session.model,
+          agent: session.agent, agentSource: session.agentSource, model: session.model,
           entries: hub.entries(forSession: session.id))
       })
     window.makeFirstResponder(otherView)

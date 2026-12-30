@@ -8,6 +8,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   let model: AppShellModel
   private let hostingView: ChromeHostingView
   let store: SessionStore
+  var groupFaces: [ObjectIdentifier: GroupFaces] = [:]
   let tabIds: TabIdSequence
   let harnessRuntime: HarnessRuntime
   let harnessResumeConnector: HarnessResumeConnector?
@@ -272,6 +273,7 @@ final class WindowController: NSObject, NSWindowDelegate {
       refreshChrome()
       scheduleSave()
     }
+    releaseFacesOfRemovedGroups()
   }
 
   func windowDidBecomeKey(_ notification: Notification) {

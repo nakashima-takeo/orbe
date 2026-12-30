@@ -24,9 +24,9 @@ extension DesignFlowSnapshotTests {
     try capture(3, "images")
 
     let url = stage.directory.appendingPathComponent("guide.md").resolvingSymlinksInPath()
-    stage.group.editor.setForm(.code, of: url)
+    stage.faces.editor.setForm(.code, of: url)
     try capture(4, "code")
-    stage.group.editor.setForm(.rendered, of: url)
+    stage.faces.editor.setForm(.rendered, of: url)
     try capture(5, "back")
 
     try stage.run("OrbeView.goTo('top')")
@@ -103,11 +103,11 @@ extension DesignFlowSnapshotTests {
 
     try capture(0, "rendered")
     let url = stage.directory.appendingPathComponent("guide.md").resolvingSymlinksInPath()
-    stage.group.editor.setForm(.code, of: url)
+    stage.faces.editor.setForm(.code, of: url)
     try capture(1, "code")
 
-    stage.group.editor.close([url])
-    try stage.group.editor.open(url, as: .preview)
+    stage.faces.editor.close([url])
+    try stage.faces.editor.open(url, as: .preview)
     stage.settle()
     stage.pane.showSearch()
     stage.pane.findField.model?.needle = "整形"

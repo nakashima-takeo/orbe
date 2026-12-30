@@ -2,7 +2,7 @@ import Foundation
 
 enum HarnessPromptPreviewTarget: Equatable, Sendable {
   case root
-  case role(HarnessRoleIdentity)
+  case agent(HarnessAgentIdentity)
 }
 
 enum HarnessPromptSectionKind: Equatable, Hashable, Sendable {
@@ -12,25 +12,25 @@ enum HarnessPromptSectionKind: Equatable, Hashable, Sendable {
   case repositoryInstruction
   case workspaceInstruction
   case skills
-  case roles
+  case agents
   case modelPriorityNotes
-  case roleBody(HarnessRoleIdentity)
+  case agentBody(HarnessAgentIdentity)
 
   var isInstructionLayer: Bool {
     switch self {
     case .globalInstruction, .sharedInstruction, .repositoryInstruction, .workspaceInstruction:
       true
-    case .baseTemplate, .skills, .roles, .modelPriorityNotes, .roleBody:
+    case .baseTemplate, .skills, .agents, .modelPriorityNotes, .agentBody:
       false
     }
   }
 
   var isCatalogLayer: Bool {
     switch self {
-    case .skills, .roles:
+    case .skills, .agents:
       true
     case .baseTemplate, .globalInstruction, .sharedInstruction, .repositoryInstruction,
-      .workspaceInstruction, .modelPriorityNotes, .roleBody:
+      .workspaceInstruction, .modelPriorityNotes, .agentBody:
       false
     }
   }
@@ -44,14 +44,14 @@ struct HarnessPromptSection: Equatable, Sendable {
 
 struct HarnessSystemPromptPreview: Equatable, Sendable {
   let kind: HarnessAgentKind
-  let role: HarnessRoleIdentity?
+  let agent: HarnessAgentIdentity?
   let repositoryTarget: HarnessRepositoryTarget?
   let sections: [HarnessPromptSection]
   let sharedInstructions: HarnessCLISharedInstructionsSnapshot
   let skillCount: Int
-  let roleCount: Int
+  let agentCount: Int
   let modelPriorityNoteCount: Int
-  let roleUnavailableReason: String?
+  let agentUnavailableReason: String?
   let text: String
 }
 
@@ -63,13 +63,13 @@ enum HarnessPromptComposer {
   }
 
   private struct SessionPlan {
-    let mode: HarnessPromptTemplate.RoleMode
+    let mode: HarnessPromptTemplate.AgentMode
     let hasAgentTool: Bool
-    let roleIdentity: HarnessRoleIdentity?
-    let roleBodyDefinition: HarnessRoleDefinition?
+    let agentIdentity: HarnessAgentIdentity?
+    let agentBodyDefinition: HarnessAgentDefinition?
     let skills: [HarnessExtensionRuntimeSkill]
-    let roles: [HarnessExtensionRuntimeRole]
-    let roleUnavailableReason: String?
+    let agents: [HarnessExtensionRuntimeAgent]
+    let agentUnavailableReason: String?
   }
 
   static func composeForRuntime(
@@ -96,22 +96,22 @@ enum HarnessPromptComposer {
     switch target {
     case .root:
       return composeForRuntime(
-        kind: kind, session: .root(role: nil), workspaceId: workspaceId, preloaded: catalog,
+        kind: kind, session: .root(agent: nil), workspaceId: workspaceId, preloaded: catalog,
         config: config)
-    case .role(let identity):
-      switch catalog.runtime.resolveRoleForResume(identity) {
+    case .agent(let identity):
+      switch catalog.runtime.resolveAgentForResume(identity) {
       case .available(let active):
-        let definition = HarnessRoleDefinition(
+        let definition = HarnessAgentDefinition(
           identity: active.identity, instructions: active.instructions)
         return composeForRuntime(
-          kind: kind, session: .child(role: definition, canSpawnAgent: true),
+          kind: kind, session: .child(agent: definition, canSpawnAgent: true),
           workspaceId: workspaceId, preloaded: catalog, config: config)
       case .unavailable(let reason):
         let context = makeResolvedContext(
           kind: kind, target: catalog.repositoryTarget, runtime: catalog.runtime, config: config)
         let plan = SessionPlan(
-          mode: .unavailableRole, hasAgentTool: false, roleIdentity: identity,
-          roleBodyDefinition: nil, skills: [], roles: [], roleUnavailableReason: reason)
+          mode: .unavailableAgent, hasAgentTool: false, agentIdentity: identity,
+          agentBodyDefinition: nil, skills: [], agents: [], agentUnavailableReason: reason)
         return buildPreview(
           kind: kind, workspaceId: workspaceId, config: config, plan: plan, context: context)
       }
@@ -128,7 +128,7 @@ enum HarnessPromptComposer {
         blocks.append("# 指示")
         insertedInstructionsHeading = true
       } else if section.kind.isCatalogLayer, !insertedCatalogHeading {
-        blocks.append("# 利用可能なスキルと役割")
+        blocks.append("# 利用可能なスキルとエージェント")
         insertedCatalogHeading = true
       }
       blocks.append(section.text)
@@ -151,18 +151,18 @@ extension HarnessPromptComposer {
   private static func makeRuntimePlan(
     session: HarnessPromptSessionContext, runtime: HarnessExtensionRuntimeView
   ) -> SessionPlan {
-    let mode: HarnessPromptTemplate.RoleMode
+    let mode: HarnessPromptTemplate.AgentMode
     let canSpawn: Bool
     switch session {
     case .root:
       (mode, canSpawn) = (.root, true)
-    case .child(let role, let canSpawnAgent):
-      (mode, canSpawn) = (role == nil ? .rolelessChild : .roleChild, canSpawnAgent)
+    case .child(let agent, let canSpawnAgent):
+      (mode, canSpawn) = (agent == nil ? .agentlessChild : .agentChild, canSpawnAgent)
     }
     return SessionPlan(
-      mode: mode, hasAgentTool: canSpawn, roleIdentity: session.roleDefinition?.identity,
-      roleBodyDefinition: session.roleDefinition, skills: runtime.skills,
-      roles: canSpawn ? runtime.roles : [], roleUnavailableReason: nil)
+      mode: mode, hasAgentTool: canSpawn, agentIdentity: session.agentDefinition?.identity,
+      agentBodyDefinition: session.agentDefinition, skills: runtime.skills,
+      agents: canSpawn ? runtime.agents : [], agentUnavailableReason: nil)
   }
 
   private static func buildPreview(
@@ -183,15 +183,15 @@ extension HarnessPromptComposer {
     appendCatalogSections(into: &sections, plan: plan)
     let priorityNotes = makeModelPriorityNotesSection(plan: plan, config: config)
     if let priorityNotes { sections.append(priorityNotes.section) }
-    if let roleBody = plan.roleBodyDefinition.flatMap(makeRoleBodySection) {
-      sections.append(roleBody)
+    if let agentBody = plan.agentBodyDefinition.flatMap(makeAgentBodySection) {
+      sections.append(agentBody)
     }
     return HarnessSystemPromptPreview(
-      kind: kind, role: plan.roleIdentity, repositoryTarget: context.repositoryTarget,
+      kind: kind, agent: plan.agentIdentity, repositoryTarget: context.repositoryTarget,
       sections: sections, sharedInstructions: context.sharedInstructions,
-      skillCount: plan.skills.count, roleCount: plan.roles.count,
+      skillCount: plan.skills.count, agentCount: plan.agents.count,
       modelPriorityNoteCount: priorityNotes?.noteCount ?? 0,
-      roleUnavailableReason: plan.roleUnavailableReason, text: assemble(sections: sections))
+      agentUnavailableReason: plan.agentUnavailableReason, text: assemble(sections: sections))
   }
 
   private static func appendInstructionSections(
@@ -238,9 +238,9 @@ extension HarnessPromptComposer {
       let lines = plan.skills.map(formatSkillLine).joined(separator: "\n")
       sections.append(.init(kind: .skills, text: "## 使えるスキル\n\n\(lines)", body: lines))
     }
-    if !plan.roles.isEmpty {
-      let lines = plan.roles.map(formatRoleLine).joined(separator: "\n")
-      sections.append(.init(kind: .roles, text: "## 起動できる役割\n\n\(lines)", body: lines))
+    if !plan.agents.isEmpty {
+      let lines = plan.agents.map(formatAgentLine).joined(separator: "\n")
+      sections.append(.init(kind: .agents, text: "## 起動できるエージェント\n\n\(lines)", body: lines))
     }
   }
 
@@ -284,12 +284,12 @@ extension HarnessPromptComposer {
     return fence + padding + value + padding + fence
   }
 
-  private static func makeRoleBodySection(role: HarnessRoleDefinition) -> HarnessPromptSection? {
-    guard let instructions = role.instructions else { return nil }
+  private static func makeAgentBodySection(agent: HarnessAgentDefinition) -> HarnessPromptSection? {
+    guard let instructions = agent.instructions else { return nil }
     let trimmedBody = HarnessInstructionText.normalizeForPrompt(instructions)
     guard !trimmedBody.isEmpty else { return nil }
     return HarnessPromptSection(
-      kind: .roleBody(role.identity), text: "# あなたの役割: \(role.name)\n\n\(trimmedBody)",
+      kind: .agentBody(agent.identity), text: "# エージェントの指示: \(agent.name)\n\n\(trimmedBody)",
       body: trimmedBody)
   }
 
@@ -305,8 +305,8 @@ extension HarnessPromptComposer {
     formatLine(name: skill.name.rawValue, description: skill.description)
   }
 
-  private static func formatRoleLine(_ role: HarnessExtensionRuntimeRole) -> String {
-    formatLine(name: role.name.rawValue, description: role.description)
+  private static func formatAgentLine(_ agent: HarnessExtensionRuntimeAgent) -> String {
+    formatLine(name: agent.name.rawValue, description: agent.description)
   }
 
   private static func formatLine(name: String, description raw: String) -> String {
