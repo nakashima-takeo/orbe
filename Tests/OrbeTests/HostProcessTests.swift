@@ -27,7 +27,7 @@ final class HostProcessTests: OrbeTestCase {
     XCTAssertTrue(host.isRunning, "シェルのある端末ホスト")
     let second = try peer(in: folder)
     second.send(.open(Self.shell))
-    second.send(.requestScreen(size: nil, encoding: .vt))
+    second.send(.requestScreen(size: HostedShell.size, encoding: .vt))
     second.type("typed\n")
     second.waitForText("got typed")
   }
@@ -37,7 +37,7 @@ final class HostProcessTests: OrbeTestCase {
     let host = try startHostProcess(["--state-dir", folder.path])
     let peer = try peer(in: folder)
     peer.send(.launch(.echo, as: Self.shell))
-    peer.send(.requestScreen(size: nil, encoding: .vt))
+    peer.send(.requestScreen(size: HostedShell.size, encoding: .vt))
     pumpMain(until: { peer.isAttached }, timeout: HostProcess.timeout, "シェルが起動する")
 
     host.signal(SIGTERM)
@@ -81,7 +81,7 @@ final class HostProcessTests: OrbeTestCase {
       "名乗りの届かない接続: \(peers.filter(\.messages.isEmpty).count)")
 
     peers[0].send(.launch(.sh("echo \"limit $(ulimit -n)\""), as: Self.shell))
-    peers[0].send(.requestScreen(size: nil, encoding: .vt))
+    peers[0].send(.requestScreen(size: HostedShell.size, encoding: .vt))
     peers[0].waitForText("limit \(HostProcess.openFileLimit)\r\n")
   }
 

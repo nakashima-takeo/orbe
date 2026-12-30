@@ -3,16 +3,18 @@ import OrbeTerminalWire
 import XCTest
 
 final class TerminalReportWireTests: OrbeTestCase {
-  func testAProgramStatusKeepsThePublishedForm() throws {
+  func testProgramStatusesAndCommandEndsKeepThePublishedForm() throws {
     let published = """
       {"reports":[{"programStatus":{"state":"blocked","kind":"permission","app":"claude-code",\
-      "message":"承認","receivedAt":1.5}},{"programStatus":{"state":"clear","receivedAt":2}}]}
+      "message":"承認","receivedAt":1.5}},{"programStatus":{"state":"clear","receivedAt":2}},\
+      {"commandEnd":{"receivedAt":3}}]}
       """
     let status = ProgramStatus(
       state: .blocked, kind: .permission, app: "claude-code", message: "承認")
     let reports: [TerminalReport] = [
       .programStatus(status, receivedAt: Date(timeIntervalSince1970: 1.5)),
       .programStatus(ProgramStatus(state: .clear), receivedAt: Date(timeIntervalSince1970: 2)),
+      .commandEnd(receivedAt: Date(timeIntervalSince1970: 3)),
     ]
 
     XCTAssertEqual(read(published), .reports(reports))
@@ -24,7 +26,7 @@ final class TerminalReportWireTests: OrbeTestCase {
     let hook = TerminalReport.hook(Data("{}".utf8))
     for skipped in [
       "1", "{}", #"{"later":{}}"#, #"{"hook":1}"#, #"{"programStatus":{}}"#,
-      #"{"programStatus":{"state":"later"}}"#,
+      #"{"programStatus":{"state":"later"}}"#, #"{"commandEnd":1}"#,
     ] {
       XCTAssertEqual(
         read(#"{"reports":[\#(skipped),{"hook":"e30="}]}"#), .reports([hook]), skipped)
@@ -32,8 +34,12 @@ final class TerminalReportWireTests: OrbeTestCase {
     let unreadableItems =
       #"{"state":"blocked","kind":"later","app":1,"message":1,"receivedAt":"1","later":1}"#
     XCTAssertEqual(
-      read(#"{"reports":[{"programStatus":\#(unreadableItems)}]}"#),
-      .reports([.programStatus(ProgramStatus(state: .blocked), receivedAt: nil)]))
+      read(
+        #"{"reports":[{"programStatus":\#(unreadableItems)},{"commandEnd":{"receivedAt":"1"}}]}"#),
+      .reports([
+        .programStatus(ProgramStatus(state: .blocked), receivedAt: nil),
+        .commandEnd(receivedAt: nil),
+      ]))
   }
 
   private func read(_ json: String) -> HostMessage? {

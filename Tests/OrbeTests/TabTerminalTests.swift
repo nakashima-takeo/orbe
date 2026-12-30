@@ -21,9 +21,11 @@ final class TabTerminalTests: OrbeTestCase {
     return WindowController(window: OrbeWindow())
   }
 
-  private func waitForFirstOutput(of tab: WorkspaceTab) {
+  private func waitForFirstOutput(of tab: WorkspaceTab, in wc: WindowController) {
     pumpMain(
-      until: { !lastLine(of: tab).isEmpty && tab.surface?.surface?.inputHandling == .pass },
+      until: {
+        !lastLine(of: tab).isEmpty && wc.surfaceView(of: tab)?.surface?.inputs.handling == .pass
+      },
       timeout: ControlProcess.tabSettleTimeout, "端末に最初の出力が出て、入力を受ける")
   }
 
@@ -36,7 +38,7 @@ final class TabTerminalTests: OrbeTestCase {
 
   private func openShell(in wc: WindowController) throws -> WorkspaceTab {
     let tab = try openTab(in: wc)
-    waitForFirstOutput(of: tab)
+    waitForFirstOutput(of: tab, in: wc)
     return tab
   }
 
@@ -79,7 +81,7 @@ final class TabTerminalTests: OrbeTestCase {
     let record = TestScratch.caseDir.appendingPathComponent("folder")
     let opened = try XCTUnwrap(wc.openTab(workspaceIndex: 0, cwd: missing))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
-    waitForFirstOutput(of: tab)
+    waitForFirstOutput(of: tab, in: wc)
     nextTurn()
     XCTAssertEqual(tab.cwd, missing)
 
@@ -115,7 +117,8 @@ final class TabTerminalTests: OrbeTestCase {
 
   func testATabAskedToCloseInsideASurfaceCallClosesAfterTheCallReturns() throws {
     let (wc, tabId) = try openShell()
-    let surface = try XCTUnwrap(wc.controlResolveTab(tabId)?.surface?.surface)
+    let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
+    let surface = try XCTUnwrap(wc.surfaceView(of: tab)?.surface)
 
     surface.performBinding("close_surface")
 
@@ -179,7 +182,7 @@ final class TabTerminalTests: OrbeTestCase {
     XCTAssertNotNil(
       wc.controlResolveTab(tab.id), "\(setting): 打鍵の前にタブが閉じた", file: file, line: line)
 
-    PhysicalKey.a.type(into: try XCTUnwrap(tab.surface))
+    PhysicalKey.a.type(into: try XCTUnwrap(wc.surfaceView(of: tab)))
 
     pumpMain(
       until: { wc.controlResolveTab(tab.id) == nil }, "\(setting): 打鍵でタブが閉じる",
@@ -199,7 +202,7 @@ final class TabTerminalTests: OrbeTestCase {
     pumpMain(until: { tab.cwd == folder }, "プログラムからの通知が届く")
     XCTAssertEqual(tab.reportedTitle, "pinned")
 
-    PhysicalKey.a.type(into: try XCTUnwrap(tab.surface))
+    PhysicalKey.a.type(into: try XCTUnwrap(wc.surfaceView(of: tab)))
 
     pumpMain(
       until: { tab.reportedTitle == "given by key" },
@@ -214,7 +217,7 @@ final class TabTerminalTests: OrbeTestCase {
     let tab = try XCTUnwrap(wc.controlResolveTab(tabId))
 
     for (key, given) in [(PhysicalKey.a, "given to surface"), (.shiftA, "given to tab")] {
-      key.type(into: try XCTUnwrap(tab.surface))
+      key.type(into: try XCTUnwrap(wc.surfaceView(of: tab)))
       pumpMain(
         until: { tab.reportedTitle == given }, "キー割り当てで \(given) になる（タイトル: \(tab.reportedTitle)）")
 
@@ -236,7 +239,7 @@ final class TabTerminalTests: OrbeTestCase {
       "行を出し終える（最後の行: \(lastLine(of: tab))）")
     XCTAssertTrue(tab.screenText(scrollback: true).contains("old 0"), "前提: 流れた行が履歴に残っている")
 
-    PhysicalKey.commandK.type(into: try XCTUnwrap(tab.surface))
+    PhysicalKey.commandK.type(into: try XCTUnwrap(wc.surfaceView(of: tab)))
 
     pumpMain(until: { !tab.screenText(scrollback: true).contains("old") }, "履歴ごと消える")
   }
@@ -249,7 +252,7 @@ final class TabTerminalTests: OrbeTestCase {
     try run("echo a", inTab: tabId, of: wc)
     pumpMain(until: { tab.screenText(scrollback: false).contains("▒") }, "前提: 文字が罫線素片に化ける")
 
-    PhysicalKey.a.type(into: try XCTUnwrap(tab.surface))
+    PhysicalKey.a.type(into: try XCTUnwrap(wc.surfaceView(of: tab)))
     try run("echo readable", inTab: tabId, of: wc)
 
     pumpMain(until: { tab.screenText(scrollback: false).contains("readable") }, "リセットした後の出力が読める")

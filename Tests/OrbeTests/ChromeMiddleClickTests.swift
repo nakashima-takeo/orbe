@@ -47,7 +47,7 @@ final class ChromeMiddleClickTests: OrbeTestCase {
     placeOffscreen(window)
     let catchers = try tabCatchers(in: window)
     XCTAssertEqual(catchers.count, 3, "catcher はタブ 1 枚に 1 つ載る")
-    let active = wc.current.selectedTab
+    let active = wc.activeTab
     let survivors = [wc.current.tabs[0], wc.current.tabs[2]]
 
     window.sendEvent(try otherDown(button: 2, at: center(of: catchers[1])))
@@ -55,7 +55,7 @@ final class ChromeMiddleClickTests: OrbeTestCase {
     XCTAssertEqual(wc.current.tabs.count, 2, "配送された中クリックがタブを閉じる")
     XCTAssertTrue(
       zip(wc.current.tabs, survivors).allSatisfy { $0 === $1 }, "閉じたのはクリック座標のタブだけ")
-    XCTAssertTrue(wc.current.selectedTab === active, "アクティブタブは切り替わらない")
+    XCTAssertTrue(wc.activeTab === active, "アクティブタブは切り替わらない")
   }
 
   func testSideButtonEventDoesNotCloseTab() throws {

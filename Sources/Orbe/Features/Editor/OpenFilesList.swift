@@ -66,7 +66,7 @@ final class OpenFilesList: EditorItemListOwner {
       return .close
     }
     switch id.base as? OpenFileAction {
-    case .keepOpen(let url): pane.group?.editor.pin(url)
+    case .keepOpen(let url): pane.faces?.editor.pin(url)
     case .close(let url): pane.requestClose([url])
     case nil: return .stay
     }

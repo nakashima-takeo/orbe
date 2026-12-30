@@ -7,22 +7,22 @@ import XCTest
 @MainActor
 final class EditorPaneViewFilterTests: OrbeTestCase {
   private struct Hosted {
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let window: NSWindow
     let body: NSResponder
-    @MainActor var pane: EditorPaneView { tab.group.view.editor }
+    @MainActor var pane: EditorPaneView { tab.faces.view.editor }
     @MainActor var tree: FileTree { pane.tree }
   }
 
   private func host() throws -> Hosted {
     let a = try caseFile("a.txt", "a")
     _ = try caseFile("readme.md", "r")
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = hostEditor(tab, width: 900)
-    let document = try tab.group.editor.open(a, as: .pinned)
+    let document = try tab.faces.editor.open(a, as: .pinned)
     pumpMain(
-      until: { tab.group.view.editor.tree.rows.contains { $0.name == "readme.md" } }, "ファイルの行が出る")
+      until: { tab.faces.view.editor.tree.rows.contains { $0.name == "readme.md" } }, "ファイルの行が出る")
     return Hosted(tab: tab, window: window, body: document.surface.placeView)
   }
 

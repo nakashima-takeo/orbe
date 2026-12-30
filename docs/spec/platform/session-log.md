@@ -1,7 +1,7 @@
 ---
 title: エージェントセッションの寿命ログ
 description: 同一性（CLI 名 + session_id）の始まりと終わりを追記型の agent-sessions.jsonl に記録し、消えたタブを休眠チケットとして戻せるようにする
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # エージェントセッションの寿命ログ
@@ -26,11 +26,11 @@ updated: 2026-12-29
 - 休眠チケットが起床できずに `unresolved`、または休眠のまま外れて `gesture` / `controlAPI` で終わる場合は、`opened` を挟まない `closed` が続く（復元して起こさずに閉じる、を繰り返せば何本でも。チケットは復元で戻った時点では起きておらず、`opened` は起床時にしか付かないため）。
 - Orbe が hook の報告を反映した直後に落ちると、[同じ報告がもう一度届き](../agent/notify.md#まとめて届いた報告)、その報告で書いた `opened` と `closed` の行が、同じ内容でもう一度並ぶことがある。[閉じた会話の一覧](../control/cli.md)は、同じ会話の行がいくつあっても、最後の `closed` だけを 1 件として出す。
 
-書かないもの: 同一性が既に終わったタブを閉じても行は増えない。session_id 不明のまま閉じたタブは記録しない。**アプリ終了と、端末ホストが落ちたときは書かない**——タブは休眠チケットとして残るので失われていない（端末ホストが落ちたとき → [terminal/core](../terminal/core.md#端末ホストが終わったとき)）。このため、再開すると、`closed` を挟まずに `opened` がもう 1 行付く。端末ホストにつながっていない間は、休眠チケットを[起こさない](workspace.md#保持切替)ので、`opened` も `unresolved` も付かない。復元でも書かない——チケットを足すだけで、起床時に `opened` が付く。[動いている端末につなぎ直した](persistence.md#動いている端末との照合)ときも書かない——同じ同一性が続いているため。
+書かないもの: 同一性が既に終わったタブを閉じても行は増えない。session_id 不明のまま閉じたタブは記録しない。`claude -p`・`codex exec`・`codex review` の会話は、[報告が届かない](../agent/notify.md#orbe-report-agent-state-の契約)ので記録しない。**アプリ終了と、端末ホストが落ちたときは書かない**——タブは休眠チケットとして残るので失われていない（端末ホストが落ちたとき → [terminal/core](../terminal/core.md#端末ホストが終わったとき)）。このため、再開すると、`closed` を挟まずに `opened` がもう 1 行付く。端末ホストにつながっていない間は、休眠チケットを[起こさない](workspace.md#保持切替)ので、`opened` も `unresolved` も付かない。復元でも書かない——チケットを足すだけで、起床時に `opened` が付く。[動いている端末につなぎ直した](persistence.md#動いている端末との照合)ときも書かない——同じ同一性が続いているため。
 
 ## どこで決め、どこで書くか
 
-同一性の遷移を起こせるのは**タブだけ**。hook 報告の適用・休眠チケットの起床・シェルが無いままタブが残る（終了と起動の失敗）・store から外れる、の 4 つの入口で、タブが「何が始まり／終わったか（同一性・origin・reason・時刻）」を決めて上位へ通知する。タブが store から外れる経路——⌘W・プロセス死・`close_tab`・workspace 削除——はすべて store の 1 つの口を通り、その口が**配列から外す前に**タブへ origin を告げる。workspace 削除に固有の記録処理は無く、削除の経路が gesture / controlAPI を名乗って同じ口を通る。
+同一性の遷移を起こせるのは**タブだけ**。報告（hook の報告と[端末への状態の通知](../agent/notify.md#端末への状態の通知)）の適用・休眠チケットの起床・シェルが無いままタブが残る（終了と起動の失敗）・store から外れる、の 4 つの入口で、タブが「何が始まり／終わったか（同一性・origin・reason・時刻）」を決めて上位へ通知する。タブが store から外れる経路——⌘W・プロセス死・`close_tab`・workspace 削除——はすべて store の 1 つの口を通り、その口が**配列から外す前に**タブへ origin を告げる。workspace 削除に固有の記録処理は無く、削除の経路が gesture / controlAPI を名乗って同じ口を通る。
 
 記録——所属 workspace の名前と rootPath・cwd・タイトルの付与とファイル追記——は window 側が担う。タブは上位（workspace）を知らない一方向参照を守るため。
 
@@ -44,4 +44,4 @@ state dir（[persistence](persistence.md) と同じ場所。チャネル別・`O
 
 復元は「閉じた同一性を、それが属していた workspace に休眠チケットとして足す」1 種類だけ。起動時復元と同じチケットで、起床（materialize 開始）時に resume が解決される。持ち込むのは cwd と同一性だけ——明示タイトルは付かず、位置は[新しいタブと同じ](../chrome/chrome.md#タブの並びと新しいタブの位置)になる。workspace は rootPath で照合し、無ければログの名前・rootPath で作り直す（workspace ごと失った場合こそ災害の本体で、作り直しは安く可逆）。既に同じ session_id のタブ（live／休眠）があればスキップし、今あるものを消す操作は無い。復元されたものは「閉じたまま戻っていない」の導出から自然に外れる。
 
-入口は 3 つ。人が 1 件ずつ戻すのは [⇧⌘T パレット](../palette/closed-agents.md)、多数を一度に戻すのは制御 API の [`restore_sessions`](../control/api.md)（[orb session](../control/cli.md) と MCP から）。復元後にアクティブ workspace に足したチケットは、[layout](../chrome/layout.md) の mount 規律どおり次の選択操作に続いて順次起床し（起動復元と同じ）、背景 workspace に足したものはその workspace のアクティブ化で起きる。ただしアクティブ workspace が空表示だったなら、見えないタブを作らないよう、足したチケットを選んで見せる（そこで起きる）。
+入口は 3 つ。人が 1 件ずつ戻すのは [⇧⌘T パレット](../palette/closed-agents.md)、多数を一度に戻すのは制御 API の [`restore_sessions`](../control/api.md)（[orb session](../control/cli.md) と MCP から）。復元でアクティブ workspace に足したチケットは、[layout](../chrome/layout.md) の規律どおり次の選択操作に続いて順次起床し（起動復元と同じ）、背景 workspace に足したものはその workspace のアクティブ化で起きる。ただしアクティブ workspace が空表示だったなら、見えないタブを作らないよう、足したチケットを選んで見せる（そこで起きる）。

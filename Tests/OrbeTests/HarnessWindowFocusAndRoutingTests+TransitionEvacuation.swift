@@ -16,23 +16,24 @@ extension HarnessWindowFocusAndRoutingTests {
 
     let tab = try openUnconnectedHarnessTab(in: wc, dir: dir)
     let body = try XCTUnwrap(tab.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+    let host = try XCTUnwrap(wc.harnessHost(of: body))
+    let stream = try XCTUnwrap(host.streamModel)
     body.binding = .dormant
     XCTAssertEqual(stream.screenMode, .statePanel(.dormant))
 
     let panelAnchor = try awaitRegionAnchor(.statePanel, stream: stream, window: window)
-    let panelOther = makeRegionOtherView(matching: panelAnchor, in: body.hostView)
+    let panelOther = makeRegionOtherView(matching: panelAnchor, in: host)
     defer { panelOther.removeFromSuperview() }
     XCTAssertEqual(
-      stream.focusCoordinator.otherResponderRegion(panelOther, in: body.hostView), .statePanel)
+      stream.focusCoordinator.otherResponderRegion(panelOther, in: host), .statePanel)
     window.makeFirstResponder(panelOther)
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(host.ownsKeyRouting)
 
     let hub1 = try startRegisteredHub(in: wc, conversationId: body.conversationId, dir: dir)
     body.attachHub(hub1)
     XCTAssertFalse(
       window.firstResponder === panelOther, ".statePanel → .live で状態パネル .other を同期退避する")
-    XCTAssertTrue(body.hostView.ownsKeyRouting, "退避後も ownsKeyRouting を維持する")
+    XCTAssertTrue(host.ownsKeyRouting, "退避後も ownsKeyRouting を維持する")
     let composer1 = try awaitMountedComposer(stream: stream, window: window)
     pumpMain(
       until: { window.firstResponder === composer1 }, timeout: Support.timeout,
@@ -40,13 +41,13 @@ extension HarnessWindowFocusAndRoutingTests {
     panelOther.removeFromSuperview()
 
     let target = BannerTransitionTarget(
-      wc: wc, window: window, body: body, stream: stream, hub: hub1, dir: dir)
+      wc: wc, window: window, body: body, host: host, stream: stream, hub: hub1, dir: dir)
     try verifySavedBannerToLiveEvacuation(target)
     try verifyFatalBannerToLiveEvacuation(target)
   }
 
   func testTransientHandoffErrorDismissEvacuatesBannerFocusToComposer() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, body, stream) = (env.wc, env.window, env.body, env.stream)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -55,19 +56,19 @@ extension HarnessWindowFocusAndRoutingTests {
     let composer = try awaitMountedComposer(stream: stream, window: window)
     stream.presentTransientHandoffError("親 CLI を切り替えられませんでした。")
     let bannerAnchor = try awaitRegionAnchor(.banner, stream: stream, window: window)
-    let bannerOther = makeRegionOtherView(matching: bannerAnchor, in: body.hostView)
+    let bannerOther = makeRegionOtherView(matching: bannerAnchor, in: env.host)
     defer { bannerOther.removeFromSuperview() }
     window.makeFirstResponder(bannerOther)
     XCTAssertEqual(
-      stream.focusCoordinator.otherResponderRegion(bannerOther, in: body.hostView), .banner)
+      stream.focusCoordinator.otherResponderRegion(bannerOther, in: env.host), .banner)
 
     stream.clearTransientHandoffError()
     XCTAssertTrue(window.firstResponder === composer, "一時エラーを閉じると同期で入力欄へ退避する")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
 
     let hub = env.hub
     let selectedBanner = makeRegionOtherView(
-      matching: bannerAnchor, in: body.hostView, withSelection: true)
+      matching: bannerAnchor, in: env.host, withSelection: true)
     defer { selectedBanner.removeFromSuperview() }
     stream.presentTransientHandoffError("確認待ち中の一時エラー")
     _ = try awaitRegionAnchor(.banner, stream: stream, window: window)
@@ -83,11 +84,11 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertTrue(
       window.firstResponder === dock,
       "確認カード単体表示中のバナー消滅でバナー .other を確認カード本体へ同期退避する")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
   }
 
   func testExhaustedStopBannerAutoClearEvacuatesBannerFocusToComposer() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, body, stream, hub) = (env.wc, env.window, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -101,20 +102,20 @@ extension HarnessWindowFocusAndRoutingTests {
       ]))
     XCTAssertNotNil(stream.displayedBanner, "前提: 停止バナーを出す")
     let bannerAnchor = try awaitRegionAnchor(.banner, stream: stream, window: window)
-    let bannerOther = makeRegionOtherView(matching: bannerAnchor, in: body.hostView)
+    let bannerOther = makeRegionOtherView(matching: bannerAnchor, in: env.host)
     defer { bannerOther.removeFromSuperview() }
     window.makeFirstResponder(bannerOther)
     XCTAssertEqual(
-      stream.focusCoordinator.otherResponderRegion(bannerOther, in: body.hostView), .banner)
+      stream.focusCoordinator.otherResponderRegion(bannerOther, in: env.host), .banner)
 
     hub.submitHuman("!say resumed")
     XCTAssertNil(stream.displayedBanner, "前提: 新しい入力で停止バナーが消える")
     XCTAssertTrue(window.firstResponder === composer, "停止バナーの自動消去で同期で入力欄へ退避する")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
   }
 
   func testReloadAllChildSessionLossWithNonLiveTransitionAvoidsComposerPingPong() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: true)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: true)
     let (wc, window, _, body, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -124,7 +125,7 @@ extension HarnessWindowFocusAndRoutingTests {
     }
     let composer = try awaitMountedComposer(stream: stream, window: window)
     let streamAnchor = try awaitRegionAnchor(.stream, stream: stream, window: window)
-    let childLine = try Support.toolLine("Agent", ["role": "worker", "prompt": "!say child-ok"])
+    let childLine = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say child-ok"])
     hub.submitHuman(childLine)
     Support.waitForOutcomes(in: hub, atLeast: 2)
     pumpMain(
@@ -132,12 +133,12 @@ extension HarnessWindowFocusAndRoutingTests {
 
     stream.inspectSession("s2")
     XCTAssertEqual(stream.inspectedSessionId, "s2")
-    let streamOther = makeRegionOtherView(matching: streamAnchor, in: body.hostView)
+    let streamOther = makeRegionOtherView(matching: streamAnchor, in: env.host)
     defer { streamOther.removeFromSuperview() }
     XCTAssertEqual(
-      stream.focusCoordinator.otherResponderRegion(streamOther, in: body.hostView), .stream)
+      stream.focusCoordinator.otherResponderRegion(streamOther, in: env.host), .stream)
     window.makeFirstResponder(streamOther)
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
 
     var responderTrail: [NSResponder?] = []
     let originalHandler = window.onFirstResponderChange
@@ -153,16 +154,16 @@ extension HarnessWindowFocusAndRoutingTests {
       sessions: [
         HarnessFrozenSession(
           id: rootSession.id, seq: rootSession.seq, kind: rootSession.kind,
-          parentId: rootSession.parentId, role: rootSession.role,
-          roleSource: rootSession.roleSource, model: rootSession.model,
+          parentId: rootSession.parentId, agent: rootSession.agent,
+          agentSource: rootSession.agentSource, model: rootSession.model,
           entries: hub.entries(forSession: rootSession.id))
       ])
     body.binding = .failed("fatal-without-s2", snapshot: s1OnlySnapshot)
 
     XCTAssertFalse(stream.isLive)
     XCTAssertNil(stream.inspectedSessionId, "子セッション s2 消失でルートへ戻る")
-    XCTAssertTrue(window.firstResponder === body.hostView, "直接 hostView へ退避する")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(window.firstResponder === env.host, "直接 hostView へ退避する")
+    XCTAssertTrue(env.host.ownsKeyRouting)
     XCTAssertFalse(
       responderTrail.contains { $0 === composer },
       "非ライブ遷移時の子セッション消失で破棄予定の composerTextView へ一時退避ピンポンしない")
@@ -172,14 +173,15 @@ extension HarnessWindowFocusAndRoutingTests {
     let wc: WindowController
     let window: OrbeWindowFake
     let body: HarnessTabBody
+    let host: HarnessTabHostView
     let stream: HarnessStreamModel
     let hub: HarnessHub
     let dir: String
   }
 
   private func verifySavedBannerToLiveEvacuation(_ target: BannerTransitionTarget) throws {
-    let (wc, window, body, stream, hub, dir) = (
-      target.wc, target.window, target.body, target.stream, target.hub, target.dir
+    let (wc, window, body, host, stream, hub, dir) = (
+      target.wc, target.window, target.body, target.host, target.stream, target.hub, target.dir
     )
     let now = Date()
     let saved = HarnessSavedConversation(
@@ -187,7 +189,7 @@ extension HarnessWindowFocusAndRoutingTests {
       workspaceRootPath: dir, title: "saved", createdAt: now, updatedAt: now, closure: nil,
       sessions: [
         HarnessSavedSession(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: nil, agentSessionId: "a1",
           entries: hub.entries(forSession: "s1", applyingToolContents: false))
       ])
@@ -195,23 +197,23 @@ extension HarnessWindowFocusAndRoutingTests {
     body.applySavedConversation(saved)
     XCTAssertTrue(stream.screenMode.hasBanner)
     let bannerAnchor = try awaitRegionAnchor(.banner, stream: stream, window: window)
-    let bannerOther = makeRegionOtherView(matching: bannerAnchor, in: body.hostView)
+    let bannerOther = makeRegionOtherView(matching: bannerAnchor, in: host)
     defer { bannerOther.removeFromSuperview() }
     XCTAssertEqual(
-      stream.focusCoordinator.otherResponderRegion(bannerOther, in: body.hostView), .banner)
+      stream.focusCoordinator.otherResponderRegion(bannerOther, in: host), .banner)
     window.makeFirstResponder(bannerOther)
     body.attachHub(hub)
     XCTAssertFalse(stream.screenMode.hasBanner, "前提: .live 遷移でバナーが消滅する")
     XCTAssertFalse(window.firstResponder === bannerOther, ".saved バナー消滅で .banner .other を退避")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(host.ownsKeyRouting)
     bannerOther.removeFromSuperview()
 
     body.applySavedConversation(saved)
     let streamAnchor = try awaitRegionAnchor(.stream, stream: stream, window: window)
-    let streamOther = makeRegionOtherView(matching: streamAnchor, in: body.hostView)
+    let streamOther = makeRegionOtherView(matching: streamAnchor, in: host)
     defer { streamOther.removeFromSuperview() }
     XCTAssertEqual(
-      stream.focusCoordinator.otherResponderRegion(streamOther, in: body.hostView), .stream)
+      stream.focusCoordinator.otherResponderRegion(streamOther, in: host), .stream)
     window.makeFirstResponder(streamOther)
     body.attachHub(hub)
     XCTAssertFalse(stream.screenMode.hasBanner)
@@ -220,29 +222,29 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   private func verifyFatalBannerToLiveEvacuation(_ target: BannerTransitionTarget) throws {
-    let (window, body, stream, hub, dir) = (
-      target.window, target.body, target.stream, target.hub, target.dir
+    let (window, body, host, stream, hub, dir) = (
+      target.window, target.body, target.host, target.stream, target.hub, target.dir
     )
     let snap = HarnessConversationSnapshot(
       cwd: dir,
       sessions: [
         HarnessFrozenSession(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: nil, entries: [.message(text: "frozen")])
       ])
     body.binding = .failed("fatal-banner", snapshot: snap)
     XCTAssertTrue(stream.screenMode.hasBanner)
     let bannerAnchor = try awaitRegionAnchor(.banner, stream: stream, window: window)
-    let bannerOther = makeRegionOtherView(matching: bannerAnchor, in: body.hostView)
+    let bannerOther = makeRegionOtherView(matching: bannerAnchor, in: host)
     defer { bannerOther.removeFromSuperview() }
     XCTAssertEqual(
-      stream.focusCoordinator.otherResponderRegion(bannerOther, in: body.hostView), .banner)
+      stream.focusCoordinator.otherResponderRegion(bannerOther, in: host), .banner)
     window.makeFirstResponder(bannerOther)
     body.attachHub(hub)
     XCTAssertFalse(stream.screenMode.hasBanner)
     XCTAssertFalse(
       window.firstResponder === bannerOther, "スナップショット付き .failed バナー消滅で .banner .other を退避")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(host.ownsKeyRouting)
   }
 
   private func startRegisteredHub(

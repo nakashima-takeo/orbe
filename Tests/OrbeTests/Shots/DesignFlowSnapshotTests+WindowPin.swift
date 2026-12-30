@@ -66,7 +66,7 @@ private final class WindowPinFlowStage {
       controller.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
     let body = try XCTUnwrap(controller.controlResolveTab(opened.tabId)?.harnessBody)
     body.cancelResumeTask()
-    Self.populate(try XCTUnwrap(body.hostView.streamModel))
+    Self.populate(try XCTUnwrap(controller.harnessHost(of: body)?.streamModel))
   }
 
   func tearDown() {
@@ -154,7 +154,7 @@ private final class WindowPinFlowStage {
       screenMode: .stream(banner: nil), cwd: "/Users/demo/github/orbe",
       sessions: [
         HarnessStreamSessionSummary(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: "claude-opus-4-7", state: .idle)
       ],
       entriesBySession: ["s1": entries], pendingBySession: [:], activeGroupsByParent: [:],

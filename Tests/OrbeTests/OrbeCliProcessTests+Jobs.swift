@@ -135,11 +135,11 @@ extension OrbeCliProcessTests {
     }
 
     let warned = try dryRun(
-      #"{"id": "h", "kind": "harness", "prompt": "p", "role": "no-such-role"}"#)
+      #"{"id": "h", "kind": "harness", "prompt": "p", "agent": "no-such-agent"}"#)
     XCTAssertEqual(warned.status, 0, warned.stderr)
     XCTAssertEqual(
       warned.stdout, "step\ta\t86400\nstep\th\t86400\nplan\tnight\t2027-01-19T22:00:00+09:00\n")
-    for place in ["warning: resources: ", "warning: steps[1].role: "] {
+    for place in ["warning: resources: ", "warning: steps[1].agent: "] {
       XCTAssertTrue(warned.stderr.contains(place), "\(place): \(warned.stderr)")
     }
 

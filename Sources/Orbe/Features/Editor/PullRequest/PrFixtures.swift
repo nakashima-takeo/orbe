@@ -19,14 +19,14 @@
 
     @MainActor final class Scene {
       private let tab: WorkspaceTab
+      let faces: GroupFaces
       let directory: URL
       let review: PrFixtureReview
       let results: PrFixtureResults
       let faults: Faults
       private let files: Files
       private let realFileCount: Int
-      var group: TabGroup { tab.group }
-      var pane: EditorPaneView { group.view.editor }
+      var pane: EditorPaneView { faces.view.editor }
       var panel: PrPanel { pane.pullRequest }
       private var warmWindow: NSWindow?
       private weak var watchedState: PullRequestState?
@@ -37,10 +37,12 @@
       }
 
       init(
-        tab: WorkspaceTab, directory: URL, review: PrFixtureReview, results: PrFixtureResults,
+        tab: WorkspaceTab, faces: GroupFaces, directory: URL, review: PrFixtureReview,
+        results: PrFixtureResults,
         faults: Faults, files: Files = Files(), realFileCount: Int = 0
       ) {
         self.tab = tab
+        self.faces = faces
         self.directory = directory
         self.review = review
         self.results = results
@@ -118,15 +120,13 @@
         answer: answer, base: base, dir: dir, review: review, results: results, faults: faults,
         files: files)
       _ = BranchPullRequest.shared(for: root, source: source(ctx))
-      let group = TabGroup(
-        key: root, editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-      var settings = SettingsLayer()
-      settings[SettingKeys.scmAutoFetch] = false
-      group.view.editor.settings = { EffectiveSettings(settings) }
-      let tab = group.showFixtureTab(cwd: dir.path)
-      group.editor.selectScreen(.pullRequest)
+      let faces = GroupFaces.fixtureWithoutAutoFetch(
+        root: root, queriesRoot: queriesRoot)
+      let tab = faces.showFixtureTab(cwd: dir.path)
+      faces.editor.selectScreen(.pullRequest)
       return Scene(
-        tab: tab, directory: dir, review: review, results: results, faults: faults, files: files,
+        tab: tab, faces: faces, directory: dir, review: review, results: results, faults: faults,
+        files: files,
         realFileCount: realFileCount)
     }
 

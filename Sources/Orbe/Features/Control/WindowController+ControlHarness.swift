@@ -11,9 +11,9 @@ extension WindowController {
       .map { HarnessControlJSON.pluginList($0) }
   }
 
-  func controlHarnessRoleList(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError> {
+  func controlHarnessAgentList(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError> {
     harnessInspection(workspaceId: workspaceId, dir: dir, requiresConfig: true)
-      .map { HarnessControlJSON.roleList($0) }
+      .map { HarnessControlJSON.agentList($0) }
   }
 
   func controlHarnessPriorityList() -> Result<Any, ControlError> {

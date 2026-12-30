@@ -2,8 +2,12 @@ import Foundation
 import OrbeTerminalWire
 
 extension HostedTerminal {
-  func addReport(_ report: Data, _ header: AgentHookReport.Header) {
+  // completion は、並べ終えた後か、捨てると決めた後に呼ぶ。
+  func addReport(
+    _ report: Data, _ header: AgentHookReport.Header, completion: @escaping @Sendable () -> Void
+  ) {
     queue.async { [self] in
+      defer { completion() }
       guard !isClearFromOtherShell(header) else { return }
       // CLI は、端末に書いてから次の hook を動かす。両方が同時に届いていても、その順に並べる。
       process.readArrivedOutput()

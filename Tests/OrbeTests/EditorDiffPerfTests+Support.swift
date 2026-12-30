@@ -35,11 +35,11 @@ extension EditorDiffPerfTests {
   ) throws -> [Double] {
     let (tab, window) = diffWindow(repo, width: mode == .side ? 1400 : 1200)
     defer {
-      tab.group.editor.closeDiff(on: .changes)
+      tab.faces.editor.closeDiff(on: .changes)
       window.orderOut(nil)
       window.contentView = nil
     }
-    let diff = try tab.group.editor.openDiff(
+    let diff = try tab.faces.editor.openDiff(
       EditorDiff.Key(root: repo.root, path: file, kind: .workingTree))
     settle(diff, name)
     let document = try XCTUnwrap(diff.document)
@@ -81,12 +81,12 @@ extension EditorDiffPerfTests {
       "\(name): 打鍵 1 回の main のスレッドの CPU 時間の p99")
   }
 
-  func diffWindow(_ repo: TempGitRepo, width: CGFloat) -> (tab: WorkspaceTab, window: NSWindow) {
+  func diffWindow(_ repo: TempGitRepo, width: CGFloat) -> (tab: LoneTab, window: NSWindow) {
     let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: queries, language: { .ja }))
     let window = mountEditor(tab, width: width, height: 800)
-    tab.group.view.editor.configure(
+    tab.faces.view.editor.configure(
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
       fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
     return (tab, window)

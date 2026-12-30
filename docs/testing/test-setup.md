@@ -25,14 +25,15 @@ updated: 2026-12-30
 
 - **採用**: **SwiftPM 単独構成を維持したまま、本体ロジックのライブラリ切り出しと非テストのターゲット分離を行う**。
   - `orbe-cli`・`orbe-mcp` を薄いエントリポイント（`main.swift`）＋独立ライブラリターゲット（`OrbeCliCore` / `OrbeMcpCore`）へ分離し、それぞれ軽量なユニットテストターゲットを置く。
-  - `Orbe` 実行ターゲット本体からライブラリターゲット（例: `OrbeApp`）を切り出す。あわせて、既存 `Tests/OrbeTests` にある共通テスト基盤（`OrbeTestCase`, `TestIsolation` 等）を独立したテスト支援ターゲット（例: `OrbeAppTestSupport`）へ、既存 `Tests/OrbeEditorCoreTests` に閉じている `FakeTextSurface` をエディター共通のテスト支援ターゲット（例: `OrbeEditorTestSupport`）へそれぞれ切り出す。
+  - `Orbe` 本体はライブラリターゲットで、アプリの実行ターゲット `orbe-app` は起動の入口 `OrbeApp.run()` を呼ぶだけ（導入済み）。Swift 6.4 既定の `swift-build` は、テストが参照する実行ターゲットを製品用とテスト用に 2 回コンパイルするが、ライブラリは 1 回で済むため。
+  - 既存 `Tests/OrbeTests` にある共通テスト基盤（`OrbeTestCase`, `TestIsolation` 等）を独立したテスト支援ターゲット（例: `OrbeAppTestSupport`）へ、既存 `Tests/OrbeEditorCoreTests` に閉じている `FakeTextSurface` をエディター共通のテスト支援ターゲット（例: `OrbeEditorTestSupport`）へそれぞれ切り出す。
   - 通常テストではないアサート 0 件の画面キャプチャツール（UI の静止画・操作フローの PNG を生成する `Tests/OrbeTests/Shots/` 46 ファイル 69 件）と、環境変数ゲート付きの性能計測・ローカルでの実機試用用ウィンドウランナー（`FramePerfTests`, `Editor*PerfTests`, `EditorPresentPerfTests`, `EditorRowsTrialTests` 等）を通常テストターゲットから分離する。
 - **棄却**:
   - **`Orbe` 本体を分割せずに `OrbeTests` だけを複数 `.testTarget` に分割する案**: Swift 6.4 既定の `swift-build` には独立テストターゲットを直列コンパイルする既知問題（`swiftlang/swift-build#1868`）があり、さらに `GhosttyKit`＋tree-sitter 14 文法＋`Sparkle` を含む ~112 MB のリンクがターゲット数だけ重複してビルド時間が悪化する。
   - **XcodeGen による `.xcodeproj` 導入**: SwiftPM 単独方針に反し `Package.swift` と `project.yml` の二重管理になる上、`OrbeSound` が必須とする `.unsafeFlags(["-O"], .when(configuration: .debug))` が Xcode のパッケージ依存解決と衝突する。
   - **Swift Testing `@Tag` のみによる層別実行**: `ST-0025`（`swift test --filter tag:...`）は Swift 6.5 での実装であり、現行の Swift 6.4.2 ツールチェーンには未搭載。当面の層別実行はターゲット名・スイート名規約に対する `--filter` / `--skip` 正規表現で行う。
 - **要点**:
-  - テストターゲットを追加する前に `OrbeAppTestSupport` を抽出し、`.swiftlint.yml` の `test_isolation_harness` 対象パスを `OrbeApp` に依存する全テストターゲットへ拡張して隔離の穴を防ぐ。
+  - テストターゲットを追加する前に `OrbeAppTestSupport` を抽出し、`.swiftlint.yml` の `test_isolation_harness` 対象パスを `Orbe` に依存する全テストターゲットへ拡張して隔離の穴を防ぐ。
   - `Shots/` や `*PerfTests`・`*TrialTests` を別ターゲットへ移す際は、`scripts/preview-gallery.sh`・`preview-flows.sh`・`preview-editor-rows.sh`・`perf-editor*.sh`・`perf-terminal.sh`、`.claude/skills/visual-check/SKILL.md`、および `#filePath` / `Bundle(for:)` 相対パス参照（84 ファイル）を連動更新する。
   - SwiftPM の `.testTarget` は素の `swift test` で実行対象になるため、分離した画面キャプチャ・性能計測・長時間ファズターゲットは、既定でスキップする手段（環境変数ゲートまたは `--skip`、あるいは SwiftPM Package Traits の利用）と組み合わせる。
 
@@ -45,7 +46,7 @@ updated: 2026-12-30
 - **要点（本番コード側の主な設計変更）**:
   - `WindowController.init()` へ、依存（永続化・設定・端末の集合・エディターサーフェスファクトリ・通知音・Updater・クロック）を注入できるようにし、起動副作用（実 PTY spawn、Sparkle 初期化、バックグラウンド PATH 走査、SQLite オープン）をコンポジションルートへ分離する。
   - `extension WindowController` に同居する業務ロジック（`WorktreePalette` 配線）および `MenuBarController` の時間・判断ロジックを独立した型へ切り出す。
-  - `ControlServer` をインスタンス生成可能にし、テストごとに独立した `EventHistory` と `target` を持てるようにする（`TerminalTabBody.agentSlot` からの `ControlServer.shared` 直呼びも注入へ移行）。
+  - `ControlServer` をインスタンス生成可能にし、テストごとに独立した `EventHistory` と `target` を持てるようにする（`WindowController` からの `ControlServer.shared` 直呼びも注入へ移行）。
   - `UpdaterService` / `MenuBarController` / `StatusRowView` の `UserDefaults.standard` 直参照は `AppPreferences`（`PreferenceStoring` / `SystemPreferences`）と `UpdateBackend`（`SparkleUpdateBackend` / `UpdateBackendFactory`）へ分離済み。`TestIsolation.beginCase()` が毎ケースで `InMemoryPreferences` と `FakeUpdateBackend` を差し替え、`.swiftlint.yml` の `user_defaults_seam` が `AppPreferences.swift` 以外での `UserDefaults`・`NSUserDefaults*`・`AppStorage` の直接参照を静的エラーにする。
   - `CompletionLearning`・`CompletionEngine` をインスタンス化・リセット可能にし（不可逆な `failed` 固着を廃止）、`TitleGlyphs.notoEmoji` の `static let` による固定化を `BundledResources.root` 連動へ改める。
   - エディター系の強参照静的レジストリ 4 種（`SourceControl`, `ScmAutoFetch`, `BranchPullRequest`, `PullRequestState`）および直呼びしている `RootFiles.shared` / `GitHubCache.shared` を、スコープ所有（ワークスペース／セッション寿命）へ移す。
@@ -112,10 +113,10 @@ updated: 2026-12-30
     - `test_no_negative_wait` は `waitUntil`・`sleepUntil` の不成立を期待するアサーションと `isInverted` を検出する。タイムアウト時の戻り値を検証する `RunLoopWaitTests.swift` だけを除く。
     - `test_holds_allowlist` と `test_pump_main_once_allowlist` は、それぞれ `holds(for:)` と `pumpMainOnce()` の許可ファイルを `excluded` に理由別に列挙する。許可はこの一覧で管理し、インラインで無効化しない。
     - `test_cgevent_source` は試用・性能計測を含む `Tests/` 全体に除外なしで適用する。入力源を取る `CGEvent`・`CGEvent.init` と、キー・マウス・スクロールの引数ラベルを持つ `.init` には `SyntheticInput.source` を直接指定する。
-    - 環境変数の配列を直接書き換える呼び出し（`setenv`, `unsetenv`, `putenv`）の禁止（`Sources/` と `Tests/` の全体で error にする。除外するのは、libghostty の初期化より前に環境変数を決めるアプリの起動処理 `Sources/Orbe/main.swift` だけ。テストは `TestEnvironment.set` を使う）。
+    - 環境変数の配列を直接書き換える呼び出し（`setenv`, `unsetenv`, `putenv`）の禁止（`Sources/` と `Tests/` の全体で error にする。除外するのは、libghostty の初期化より前に環境変数を決めるアプリの起動処理 `Sources/Orbe/App/OrbeApp.swift` だけ。テストは `TestEnvironment.set` を使う）。
     - `UserDefaults`・`NSUserDefaults*`・`AppStorage` の直接参照禁止（`user_defaults_seam`、`Sources/` と `Tests/` の全体で error にし、`Sources/Orbe/Core/AppPreferences.swift` のみ除外。導入済み）。
     - `Tests/OrbeTests/` からの `import OrbeEditorEngine` 禁止（本番の `editor_engine_composition_seam` と同じ境界をテスト側にも張る）。
-    - `xctest_only_runner` の対象を `TestIsolation` が必要なターゲット限定に絞り（同時に `scripts/ci-test-runner.py` の拡張または CI への Swift Testing 実行経路追加を行う）、`test_isolation_harness` を `OrbeApp` 依存の全テストターゲットへ拡張。
+    - `xctest_only_runner` の対象を `TestIsolation` が必要なターゲット限定に絞り（同時に `scripts/ci-test-runner.py` の拡張または CI への Swift Testing 実行経路追加を行う）、`test_isolation_harness` を `Orbe` 依存の全テストターゲットへ拡張。
   - 生成物検査（`main` / 定期 CI）: `scripts/build-app.sh` で dev/release 各構成の `.app` を生成し、`codesign --verify --deep --strict` でのチェックと `PlistBuddy` での項目確認（`CFBundleIdentifier`, `CFBundleShortVersionString`, `CFBundleVersion`, `OrbeBuildID`）を行う。あわせて、同梱物の存在（`orb`, `orbe-report`, `orbe-mcp`, `Contents/Helpers/OrbeTerminalHost.app`, `Contents/Helpers/orbe-terminal-host-launcher`, `Sparkle.framework`, `TreeSitter*.bundle` 16 個, `Orbe_OrbeEditorCore.bundle`, `ghostty`/`terminfo`, フォント, `agent-plugin`）と L10n の日英網羅を検証する。
   - `scripts/verify-test-isolation.sh`: `UserDefaults` のテスト実行バイナリ用ドメインのうち `xctest.plist` と `com.apple.dt.xctest.tool.plist` は監視対象へ追加済み。Swift Testing 導入時に `swiftpm-testing-helper` の plist 監視と、実行本数判定の Swift Testing（`Test run with N tests`）対応を追加する。
 

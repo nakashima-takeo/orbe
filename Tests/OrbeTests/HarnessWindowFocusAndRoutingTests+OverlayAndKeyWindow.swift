@@ -7,7 +7,7 @@ import XCTest
 
 extension HarnessWindowFocusAndRoutingTests {
   func testOutsideHarnessTextSelectionDoesNotAbortAutoDockLandingOrFocusRestore() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, _, _, _, _, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -21,7 +21,7 @@ extension HarnessWindowFocusAndRoutingTests {
   func testNonTextOverlayDismissPreservesPendingLandingComposerFocusAndAttentionPreferredRegion()
     throws
   {
-    let env = try makeLiveHarnessWindow(withWorkerRole: true)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: true)
     let (wc, _, _, _, _, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -36,7 +36,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testKeyWindowResignAndBecomeKeyArms350msConfirmGuardOnBackgroundArrivalAndReturn() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, _, _, _, stream, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -59,7 +59,7 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     _ = try awaitMountedComposer(stream: stream, window: window)
 
-    let renameEditor = try beginTabRenameWithSelection(wc: wc, window: window, body: body)
+    let renameEditor = try beginTabRenameWithSelection(wc: wc, window: window, host: env.host)
     let syncPerm = HarnessInquiry(
       id: "outside-rename-pending", sessionId: "s1",
       kind: .permission(
@@ -82,7 +82,7 @@ extension HarnessWindowFocusAndRoutingTests {
       stream.focusCoordinator.pendingAutoDockLanding,
       "ハーネス面外の改名選択終了時に pendingAutoDockLanding を誤破棄せず保留を維持する")
     XCTAssertTrue(
-      window.firstResponder === body.hostView,
+      window.firstResponder === env.host,
       "確認ドック未マウント時は hostView へ着地して遅延着地を待つ")
 
     let dock = try awaitMountedDockFocus(stream: stream, window: window)
@@ -107,7 +107,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let streamOther = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 40))
     streamOther.string = "inside stream selection"
     streamOther.setSelectedRange(NSRange(location: 0, length: 6))
-    body.hostView.addSubview(streamOther)
+    env.host.addSubview(streamOther)
     defer { streamOther.removeFromSuperview() }
 
     window.makeFirstResponder(streamOther)
@@ -122,7 +122,7 @@ extension HarnessWindowFocusAndRoutingTests {
       stream.resolveFocusTarget(),
       "対照: ハーネス面内に非空選択がある間は resolveFocusTarget も確認カードへ着地させない")
 
-    _ = try beginTabRenameWithSelection(wc: wc, window: window, body: body)
+    _ = try beginTabRenameWithSelection(wc: wc, window: window, host: env.host)
     wc.statusModel.onCancelRename()
     XCTAssertTrue(
       window.firstResponder === dock,
@@ -135,17 +135,17 @@ extension HarnessWindowFocusAndRoutingTests {
   private func beginTabRenameWithSelection(
     wc: WindowController,
     window: OrbeWindowFake,
-    body: HarnessTabBody
+    host: HarnessTabHostView
   ) throws -> NSTextView {
     wc.beginTabRename()
     pumpMain(
-      until: { window.firstResponder is NSTextView && !body.hostView.focusIsInside },
+      until: { window.firstResponder is NSTextView && !host.focusIsInside },
       timeout: Support.timeout, "タブ改名欄へ焦点が移る")
     let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
     if editor.selectedRange().length == 0 {
       editor.selectAll(nil)
     }
-    XCTAssertFalse(body.hostView.focusIsInside, "前提: 改名欄はハーネス面外にある")
+    XCTAssertFalse(host.focusIsInside, "前提: 改名欄はハーネス面外にある")
     XCTAssertTrue(
       HarnessFocusCoordinator.hasActiveTextSelection(editor), "前提: 改名欄に非空選択がある")
     return editor

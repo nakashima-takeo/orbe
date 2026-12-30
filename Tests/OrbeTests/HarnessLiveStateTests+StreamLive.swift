@@ -24,7 +24,7 @@ extension HarnessLiveStateTests {
     let hub = try openHubWithScriptedChild(registry: registry, childScript: script)
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
-      cwd: dir.path, hostView: HarnessTabHostView(), binding: .fresh())
+      cwd: dir.path, binding: .fresh())
     defer { body.detachForClose() }
     let stream = HarnessStreamModel(body: body)
     body.onChange = { [weak stream] change in
@@ -32,7 +32,7 @@ extension HarnessLiveStateTests {
     }
     body.attachHub(hub)
 
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "scripted", "prompt": "GO"]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "scripted", "prompt": "GO"]))
     pumpMain(
       until: {
         if case .waitingChildren(let children, _) = stream.liveActivity.mode {
@@ -72,7 +72,7 @@ extension HarnessLiveStateTests {
     }
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
-      cwd: dir.path, hostView: HarnessTabHostView(), binding: .fresh())
+      cwd: dir.path, binding: .fresh())
     defer { body.detachForClose() }
     let stream = HarnessStreamModel(body: body)
     body.onChange = { [weak stream] change in

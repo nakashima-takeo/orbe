@@ -43,7 +43,7 @@ final class WindowControllerFocusRestoreTests: OrbeTestCase {
     let wc = WindowController(window: window)
     window.isKey = true
     let tab = try XCTUnwrap(wc.activeTab)
-    _ = try tab.group.editor.open(docURL, as: .pinned)
+    _ = try wc.faces(of: tab.group).editor.open(docURL, as: .pinned)
     wc.toggleEditorFace()
     window.contentView?.layoutSubtreeIfNeeded()
 

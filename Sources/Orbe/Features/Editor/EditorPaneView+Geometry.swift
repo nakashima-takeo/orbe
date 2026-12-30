@@ -47,7 +47,7 @@ extension EditorPaneView {
   func syncPanel() {
     syncScmTab()
     syncPrTab()
-    let next = EditorShellModel.Panel(screen: group?.editor.screen ?? .files, files: filesPanel)
+    let next = EditorShellModel.Panel(screen: faces?.editor.screen ?? .files, files: filesPanel)
     guard next != shell.panel else { return }
     let held = panelHoldingFocus
     if next.screen != shell.panel.screen {
@@ -60,7 +60,7 @@ extension EditorPaneView {
 
   private func syncScmTab() {
     let next: ScmPanel.Tab =
-      group?.editor.diffMode(on: .changes) == .commits ? .graph : .changes
+      faces?.editor.diffMode(on: .changes) == .commits ? .graph : .changes
     guard next != scm.tab else { return }
     if focusIsInSourceControl { reclaimSidebarFocus() }
     scm.willChangeTab()
@@ -69,7 +69,7 @@ extension EditorPaneView {
 
   private func syncPrTab() {
     let next: PrPanel.Tab =
-      group?.editor.diffMode(on: .pullRequest) == .commits ? .commits : .files
+      faces?.editor.diffMode(on: .pullRequest) == .commits ? .commits : .files
     guard next != pullRequest.tab else { return }
     if focusIsInPullRequest || pullRequest.isFilterFocused { reclaimSidebarFocus() }
     pullRequest.willChangeTab()
@@ -239,7 +239,7 @@ extension EditorPaneView {
   }
 
   func transactSurfaces(_ body: () -> Void, then: (() -> Void)? = nil) {
-    guard let surfaces = group?.editor.surfaces else {
+    guard let surfaces = faces?.editor.surfaces else {
       body()
       then?()
       return

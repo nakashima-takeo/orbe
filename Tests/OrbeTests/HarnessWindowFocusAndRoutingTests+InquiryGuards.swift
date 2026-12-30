@@ -8,7 +8,7 @@ import XCTest
 
 extension HarnessWindowFocusAndRoutingTests {
   func testNonTextViewAccessibleSelectionBlocksArrivalAndCtrlCWhileEmptyResidualPasses() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, _, body, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -18,7 +18,7 @@ extension HarnessWindowFocusAndRoutingTests {
     }
     _ = try awaitMountedComposer(stream: stream, window: window)
     let axView = AccessibleSelectionViewFake(frame: NSRect(x: 0, y: 0, width: 120, height: 40))
-    body.hostView.addSubview(axView)
+    env.host.addSubview(axView)
     defer { axView.removeFromSuperview() }
 
     axView.reportedRanges = [NSValue(range: NSRange(location: 2, length: 5))]
@@ -71,7 +71,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testCardButtonActionsCollapseEmptyMinimalComposerAndPreserveNonEmptyDraft() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: true)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: true)
     let (wc, _, _, _, stream, _) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -89,7 +89,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testDirectDockOtherFocusCollapsesEmptyMinimalComposerAndKeepsDraftOrComposition() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, _, body, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -135,11 +135,11 @@ extension HarnessWindowFocusAndRoutingTests {
     flush(window)
     XCTAssertNil(stream.focusCoordinator.composerTextView, "折りたたみ後に最小入力欄がアンマウントされる")
     XCTAssertTrue(window.firstResponder === dockOther, "アンマウント後もその他欄の焦点を保つ")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
   }
 
   private func verifyPendingDockMountSecondGuardAbortsOnSelection() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, _, body, stream, _) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -149,7 +149,7 @@ extension HarnessWindowFocusAndRoutingTests {
     }
     let composer = try awaitMountedComposer(stream: stream, window: window)
     let axView = AccessibleSelectionViewFake(frame: NSRect(x: 0, y: 0, width: 120, height: 40))
-    body.hostView.addSubview(axView)
+    env.host.addSubview(axView)
     defer { axView.removeFromSuperview() }
 
     window.makeFirstResponder(composer)
@@ -174,7 +174,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   private func verifyOverlayPendingSecondGuardAbortsOnResolution() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, _, _, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -236,8 +236,8 @@ extension HarnessWindowFocusAndRoutingTests {
           ]
         ]
       ])
-    let childPerm1 = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission c1"])
-    let childPerm2 = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission c2"])
+    let childPerm1 = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!permission c1"])
+    let childPerm2 = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!permission c2"])
     hub.submitHuman("\(askLine)\n\(childPerm1)\n\(childPerm2)")
     let p1 = try Support.waitForPermission(in: hub, title: "c1")
     _ = try Support.waitForPermission(in: hub, title: "c2")
@@ -314,12 +314,12 @@ extension HarnessWindowFocusAndRoutingTests {
     let (window, body, stream) = (env.window, env.body, env.stream)
     XCTAssertFalse(stream.showsComposerInput, label)
     XCTAssertTrue(window.firstResponder === dock, "\(label): 直後に確認カード本体へ同期退避する")
-    XCTAssertTrue(body.hostView.ownsKeyRouting, label)
+    XCTAssertTrue(env.host.ownsKeyRouting, label)
     if verifyUnmount {
       flush(window)
       XCTAssertNil(stream.focusCoordinator.composerTextView, "\(label): flush 後に最小入力欄がアンマウントされる")
       XCTAssertTrue(window.firstResponder === dock, "\(label): アンマウント後も確認カード本体に焦点が残る")
-      XCTAssertTrue(body.hostView.ownsKeyRouting, "\(label): アンマウント後も ownsKeyRouting を維持する")
+      XCTAssertTrue(env.host.ownsKeyRouting, "\(label): アンマウント後も ownsKeyRouting を維持する")
     }
   }
 

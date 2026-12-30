@@ -67,8 +67,8 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
   let seq: Int
   let kind: HarnessAgentKind
   let parentId: String?
-  let role: String?
-  let roleSource: HarnessRoleSource?
+  let agent: String?
+  let agentSource: HarnessExtensionSource?
   let model: String?
   let effort: String?
   let state: HarnessSessionState
@@ -81,8 +81,8 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
     seq: Int,
     kind: HarnessAgentKind,
     parentId: String?,
-    role: String?,
-    roleSource: HarnessRoleSource?,
+    agent: String?,
+    agentSource: HarnessExtensionSource?,
     model: String?,
     effort: String? = nil,
     state: HarnessSessionState,
@@ -92,8 +92,8 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
     self.seq = seq
     self.kind = kind
     self.parentId = parentId
-    self.role = HarnessTextSanitizer.sanitizeOptionalTitle(role)
-    self.roleSource = roleSource
+    self.agent = HarnessTextSanitizer.sanitizeOptionalTitle(agent)
+    self.agentSource = agentSource
     self.model = HarnessTextSanitizer.sanitizeOptionalTitle(model)
     self.effort = effort
     self.state = state
@@ -106,8 +106,8 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
       seq: snapshot.seq,
       kind: snapshot.kind,
       parentId: snapshot.parentId,
-      role: snapshot.role,
-      roleSource: snapshot.roleSource,
+      agent: snapshot.agent,
+      agentSource: snapshot.agentSource,
       model: snapshot.model,
       effort: snapshot.effort,
       state: snapshot.state,
@@ -121,8 +121,8 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
       seq: saved.seq,
       kind: saved.kind,
       parentId: saved.parentId,
-      role: saved.role,
-      roleSource: saved.roleSource,
+      agent: saved.agent,
+      agentSource: saved.agentSource,
       model: saved.model,
       effort: saved.entries.lastUsedEffort(kind: saved.kind, model: saved.model),
       state: .idle
@@ -135,8 +135,8 @@ struct HarnessStreamSessionSummary: Identifiable, Equatable, Sendable {
       seq: frozen.seq,
       kind: frozen.kind,
       parentId: frozen.parentId,
-      role: frozen.role,
-      roleSource: frozen.roleSource,
+      agent: frozen.agent,
+      agentSource: frozen.agentSource,
       model: frozen.model,
       effort: frozen.entries.lastUsedEffort(kind: frozen.kind, model: frozen.model),
       state: .idle
@@ -320,18 +320,18 @@ struct HarnessSessionStreamData {
 struct HarnessLiveSessionRef: Identifiable, Equatable, Sendable {
   let id: String
   let isRoot: Bool
-  let role: String?
+  let agent: String?
 
-  init(id: String, isRoot: Bool, role: String?) {
+  init(id: String, isRoot: Bool, agent: String?) {
     self.id = id
     self.isRoot = isRoot
-    self.role = role
+    self.agent = agent
   }
 
   init(_ session: HarnessStreamSessionSummary) {
     self.id = session.id
     self.isRoot = session.isRoot
-    self.role = session.role
+    self.agent = session.agent
   }
 }
 

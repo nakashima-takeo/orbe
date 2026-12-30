@@ -19,7 +19,7 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
         switch event {
         case .reply(let bytes): replies += bytes
         case .workingDirectory(let folder): folders.append(folder)
-        case .title, .synchronizedOutput, .programStatus: break
+        case .title, .synchronizedOutput, .programStatus, .commandEnd: break
         }
       }
     }
@@ -234,7 +234,7 @@ final class TerminalScreenHandoverTests: OrbeTestCase {
         id: id, pty: launched.pty, pid: launched.pid, startedAt: launched.startedAt, unwritten: [])
       let resumed = try resume(shell, showing: nil)
 
-      resumed.terminal.addReport(clear, header)
+      resumed.terminal.addReport(clear, header) {}
 
       let suspended = try XCTUnwrap(resumed.terminal.suspend(until: .now() + 20))
       defer { suspended.resume() }

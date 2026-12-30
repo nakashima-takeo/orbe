@@ -22,18 +22,31 @@ struct TabRef {
 
 final class SessionStore {
   private(set) var workspaces: [Workspace]
-  private(set) var activeWorkspace: Int
+  private(set) var screen: ScreenState
   private(set) var home: Home?
+  var activeWorkspace: Int {
+    workspaces.firstIndex { $0.id == screen.activeWorkspaceId } ?? 0
+  }
   var current: Workspace { workspaces[activeWorkspace] }
 
-  init(workspaces: [Workspace] = [], activeWorkspace: Int = 0) {
-    self.workspaces = workspaces
-    self.activeWorkspace = activeWorkspace
+  init(
+    workspaces: [Workspace] = [], activeWorkspace: Int = 0,
+    selections: [UUID: ScreenState.Selection] = [:]
+  ) {
+    self.workspaces = []
+    screen = ScreenState()
+    load(workspaces: workspaces, activeWorkspace: activeWorkspace, selections: selections)
   }
 
-  func load(workspaces: [Workspace], activeWorkspace: Int, home: Home? = nil) {
+  func load(
+    workspaces: [Workspace], activeWorkspace: Int,
+    selections: [UUID: ScreenState.Selection] = [:], home: Home? = nil
+  ) {
     self.workspaces = workspaces
-    self.activeWorkspace = activeWorkspace
+    screen = ScreenState(
+      activeWorkspaceId: workspaces.indices.contains(activeWorkspace)
+        ? workspaces[activeWorkspace].id : nil,
+      selections: selections)
     self.home = home.flatMap { home in
       workspaces.contains { $0.id == home.workspaceId } ? home : nil
     }
@@ -44,18 +57,18 @@ final class SessionStore {
   }
 
   private func settle(_ ws: Workspace) {
-    if isValid(ws.selection, in: ws) { return }
-    ws.selection = restingSelection(of: ws)
+    if isValid(screen.selection(of: ws), in: ws) { return }
+    screen.select(restingSelection(of: ws), in: ws)
   }
 
-  private func isValid(_ selection: Workspace.Selection, in ws: Workspace) -> Bool {
+  private func isValid(_ selection: ScreenState.Selection, in ws: Workspace) -> Bool {
     switch selection {
     case .tab(let tab): return allTabs(in: ws).contains { $0 === tab }
     case .empty: return allTabs(in: ws).isEmpty
     }
   }
 
-  private func restingSelection(of ws: Workspace) -> Workspace.Selection {
+  private func restingSelection(of ws: Workspace) -> ScreenState.Selection {
     allTabs(in: ws).first.map { .tab($0) } ?? .empty
   }
 
@@ -77,7 +90,7 @@ final class SessionStore {
   }
 
   private func tabCwd(inWorkspaceAt i: Int) -> String? {
-    workspaces[i].selectedTab?.cwd
+    screen.selectedTab(in: workspaces[i])?.cwd
   }
 
   static var defaultNewWorkspaceRoot: String {
@@ -113,37 +126,41 @@ final class SessionStore {
   }
 
   @discardableResult func recordSelection(
-    _ selection: Workspace.Selection, inWorkspaceAt index: Int
+    _ selection: ScreenState.Selection, inWorkspaceAt index: Int, inEditor: Bool = false
   ) -> Bool {
     guard workspaces.indices.contains(index) else { return false }
     let ws = workspaces[index]
     guard isValid(selection, in: ws) else { return false }
-    activeWorkspace = index
     if selection != .empty { recordWorkspaceUse(ws) }
-    ws.selection = selection
+    screen.activate(ws)
+    screen.select(selection, in: ws)
+    screen.setShowsEditor(inEditor)
     return true
   }
 
-  func nextSelection() -> Workspace.Selection? { cycledSelection(by: 1) }
+  func setShowsEditor(_ shows: Bool) { screen.setShowsEditor(shows) }
 
-  func prevSelection() -> Workspace.Selection? { cycledSelection(by: -1) }
+  func nextSelection() -> ScreenState.Selection? { cycledSelection(by: 1) }
 
-  private func cycledSelection(by step: Int) -> Workspace.Selection? {
+  func prevSelection() -> ScreenState.Selection? { cycledSelection(by: -1) }
+
+  private func cycledSelection(by step: Int) -> ScreenState.Selection? {
     let ws = current
-    let ring = allTabs(in: ws).map { Workspace.Selection.tab($0) }
-    guard let i = ring.firstIndex(of: ws.selection) else { return nil }
+    let ring = allTabs(in: ws).map { ScreenState.Selection.tab($0) }
+    guard let i = ring.firstIndex(of: screen.selection(of: ws)) else { return nil }
     return ring[(i + step + ring.count) % ring.count]
   }
 
   @discardableResult func insertTab(_ tab: WorkspaceTab, intoWorkspaceAt i: Int) -> Int {
     let dest = insert(tab, intoWorkspaceAt: i)
-    if i != activeWorkspace { workspaces[i].selection = .tab(tab) }
+    if i != activeWorkspace { screen.select(.tab(tab), in: workspaces[i]) }
     return dest
   }
 
   func insertTabUnselected(_ tab: WorkspaceTab, intoWorkspaceAt i: Int) -> Int {
     let dest = insert(tab, intoWorkspaceAt: i)
-    if workspaces[i].selection == .empty { workspaces[i].selection = .tab(tab) }
+    let ws = workspaces[i]
+    if screen.selection(of: ws) == .empty { screen.select(.tab(tab), in: ws) }
     return dest
   }
 
@@ -185,13 +202,14 @@ final class SessionStore {
     guard let idx = ws.tabs.firstIndex(where: { $0 === tab }) else { return .notFound }
 
     detach(tab, origin: origin)
-    let wasSelected = ws.selectedTab === tab
+    let wasSelected = screen.selectedTab(in: ws) === tab
     let r = Self.segment(containing: idx, in: ws.tabs)
     ws.tabs.remove(at: idx)
     if wasSelected {
       let next =
         idx == r.upperBound - 1 && r.lowerBound < idx ? idx - 1 : min(idx, ws.tabs.count - 1)
-      ws.selection = ws.tabs.indices.contains(next) ? .tab(ws.tabs[next]) : restingSelection(of: ws)
+      screen.select(
+        ws.tabs.indices.contains(next) ? .tab(ws.tabs[next]) : restingSelection(of: ws), in: ws)
     }
     return wasSelected && wsIndex == activeWorkspace
       ? .activeSelectionChanged : .activeSelectionUnchanged
@@ -205,12 +223,13 @@ final class SessionStore {
 
   @discardableResult func setActiveWorkspace(_ index: Int) -> Bool {
     guard workspaces.indices.contains(index), index != activeWorkspace else { return false }
-    activeWorkspace = index
+    screen.activate(workspaces[index])
     return true
   }
 
   func createWorkspace(name: String, rootPath: String) {
-    activeWorkspace = appendWorkspace(name: name, rootPath: rootPath)
+    let index = appendWorkspace(name: name, rootPath: rootPath)
+    screen.activate(workspaces[index])
   }
 
   func appendWorkspace(name: String, rootPath: String) -> Int {
@@ -235,23 +254,21 @@ final class SessionStore {
 
   enum CloseWorkspaceOutcome {
     case invalid
-    case activeChanged
-    case backgroundChanged
+    case activeChanged(selectedTab: WorkspaceTab?)
+    case backgroundChanged(selectedTab: WorkspaceTab?)
   }
 
   func closeWorkspace(_ index: Int, origin: TabCloseOrigin) -> CloseWorkspaceOutcome {
     guard workspaces.indices.contains(index), removalBlocker(index) == nil else { return .invalid }
-    guard index == activeWorkspace else {
-      workspaces[index].tabs.forEach { detach($0, origin: origin) }
-      workspaces.remove(at: index)
-      if index < activeWorkspace { activeWorkspace -= 1 }
-      return .backgroundChanged
-    }
-    guard let target = mruWorkspaceIndex(excluding: index) else { return .invalid }
-    let targetWS = workspaces[target]
-    workspaces[index].tabs.forEach { detach($0, origin: origin) }
+    let ws = workspaces[index]
+    let selectedTab = screen.selectedTab(in: ws)
+    let target =
+      index == activeWorkspace ? mruWorkspaceIndex(excluding: index).map { workspaces[$0] } : nil
+    ws.tabs.forEach { detach($0, origin: origin) }
     workspaces.remove(at: index)
-    activeWorkspace = workspaces.firstIndex { $0 === targetWS } ?? 0
-    return .activeChanged
+    screen.forget(ws)
+    guard let target else { return .backgroundChanged(selectedTab: selectedTab) }
+    screen.activate(target)
+    return .activeChanged(selectedTab: selectedTab)
   }
 }

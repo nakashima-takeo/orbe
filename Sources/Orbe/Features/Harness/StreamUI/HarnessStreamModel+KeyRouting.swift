@@ -67,7 +67,7 @@ extension HarnessStreamModel {
       return true
     }
 
-    let responder = focusCoordinator.responderKind(for: event, in: boundBody?.hostView)
+    let responder = focusCoordinator.responderKind(for: event, in: hostView)
 
     if let scrollKey = HarnessStreamKeyAction.scrollKey(for: event), screenMode.isStream,
       !isScrollableTextInput(responder)
@@ -117,7 +117,7 @@ extension HarnessStreamModel {
   @discardableResult
   private func returnFocusToComposer() -> MessageTextView? {
     focusCoordinator.returnFocusToComposerForInput(
-      in: boundBody?.hostView, canCompose: canCompose, hasDockPrompt: hasDockPrompt)
+      in: hostView, canCompose: canCompose, hasDockPrompt: hasDockPrompt)
   }
 
   private func performScrollKey(_ key: HarnessStreamScrollKey) {
@@ -193,7 +193,7 @@ extension HarnessStreamModel {
     case .composer, .dockOther, .search, .other:
       guard
         !focusCoordinator.hasActiveTextSelection(
-          for: event, responderKind: responder, in: boundBody?.hostView)
+          for: event, responderKind: responder, in: hostView)
       else {
         return false
       }

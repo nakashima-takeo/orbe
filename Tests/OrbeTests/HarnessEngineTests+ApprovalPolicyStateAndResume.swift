@@ -17,7 +17,7 @@ extension HarnessEngineTests {
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "w", source: .user), instructions: "w"))
+    provider.registerAgent(.init(identity: .init(name: "w", source: .user), instructions: "w"))
 
     let convChainId = try seedSavedNeverConversation(store: store, provider: provider)
     try verifyNeverToAutoThenAskDowngradeAndChildNoDowngrade(

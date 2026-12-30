@@ -275,7 +275,7 @@ extension HarnessInquiryDockModel {
     stream?.collapseEmptyComposerIfNeeded(movingToOther: false)
     var draft = permissionDraft(for: inquiry.id)
     if draft.isRawInputExpanded, let stream {
-      stream.focusCoordinator.evacuateOtherInDock(in: stream.boundBody?.hostView)
+      stream.focusCoordinator.evacuateOtherInDock(in: stream.hostView)
     }
     draft.isRawInputExpanded.toggle()
     updatePermissionDraft(inquiry.id, draft: draft)

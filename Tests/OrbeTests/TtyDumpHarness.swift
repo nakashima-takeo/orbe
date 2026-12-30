@@ -133,7 +133,7 @@ final class TtyDumpStream {
     self.surface = surface
     let ready = waitUntil(ControlProcess.tabSettleTimeout) {
       self.reader.update(self.screen())
-      return self.reader.isReady && self.surface.surface?.inputHandling == .pass
+      return self.reader.isReady && self.surface.surface?.inputs.handling == .pass
     }
     guard ready else {
       XCTFail("端末の起動待機中に READY を確認できませんでした。\n\(screen())", file: file, line: line)
@@ -229,6 +229,7 @@ final class TtyDumpTab {
   let controller: WindowController
   let tab: WorkspaceTab
   let stream: TtyDumpStream
+  var surface: SurfaceView { stream.surface }
 
   init(
     in controller: WindowController, mode: Mode,
@@ -244,7 +245,7 @@ final class TtyDumpTab {
     ).get()
     let tab = try XCTUnwrap(controller.controlResolveTab(tabId), file: file, line: line)
     self.tab = tab
-    let surface = try XCTUnwrap(tab.surface, file: file, line: line)
+    let surface = try XCTUnwrap(controller.surfaceView(of: tab), file: file, line: line)
     stream = try TtyDumpStream(surface: surface, mode: mode, file: file, line: line)
   }
 

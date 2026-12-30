@@ -58,4 +58,30 @@ final class HarnessExtensionPresentationTests: OrbeTestCase {
       "\"/opt/my tool/bin\" \"\" \"a\\\"\u{0301}b\" \"end \\\\\"",
       "MCP プレビュー生成でも同じ引用規則が適用される")
   }
+
+  @MainActor
+  func testCollidingAgentsDoNotPushCommandsOutOfTheTrustPreview() throws {
+    for folder in [".", "plugins/kit"] {
+      let env = try HarnessPluginsTestEnv.make { _, orbe in
+        let root = orbe.appendingPathComponent(folder)
+        for index in 0..<HarnessExtensionPreviewBuilder.maxTotalRenderedLines {
+          try ExtensionCatalogFixture.agent(in: root, "\(index)/check")
+        }
+        try ExtensionCatalogFixture.mcp(in: root, #"{"mcpServers": {"s": {"command": "server"}}}"#)
+        try ExtensionCatalogFixture.hooks(in: root, #"{"hooks": {"Stop": [{"command": "hook"}]}}"#)
+      }
+      defer { env.store.close() }
+      let catalog = HarnessExtensionCatalogLoader.loadForInspection(
+        userRoot: env.userRoot, repositoryTarget: env.target,
+        policy: ExtensionCatalogFixture.policy(trusted: false))
+
+      let model = HarnessRepositoryTrustModel(
+        context: env.context, config: env.store.snapshot(), catalog: catalog, errorMessage: nil)
+
+      let items = try folder == "." ? model.standalone : XCTUnwrap(model.plugins.items.first?.items)
+      XCTAssertEqual(items.agents.omitted, 1, "衝突したエージェントだけで行の上限に達する: \(folder)")
+      XCTAssertEqual(items.mcpServers.items.map(\.target?.text), ["server"], folder)
+      XCTAssertEqual(items.hooks.items.map(\.target?.text), ["hook"], folder)
+    }
+  }
 }

@@ -40,7 +40,7 @@ final class RenderedWindowTests: OrbeTestCase {
     file: StaticString = #filePath, line: UInt = #line
   ) throws {
     let view = try XCTUnwrap(wc.editorSurfaces.rendered, file: file, line: line)
-    let pane = try XCTUnwrap(wc.activeTab).group.view.editor
+    let pane = try wc.faces(of: XCTUnwrap(wc.activeTab).group).view.editor
     wc.window.contentView?.layoutSubtreeIfNeeded()
     view.waitShown(in: pane, file: file, line: line)
     XCTAssertTrue(view.isDescendant(of: pane), message, file: file, line: line)
@@ -55,16 +55,16 @@ final class RenderedWindowTests: OrbeTestCase {
 
   func testEachTabShowsItsOwnDocumentAndTakesTheFocus() throws {
     let wc = try window(["one", "two"])
-    let groups = wc.current.tabs.map(\.group)
+    let faces = wc.current.tabs.map { wc.faces(of: $0.group) }
     let view = try XCTUnwrap(wc.editorSurfaces.rendered)
-    try groups[0].openFile(file("one"))
+    try faces[0].openFile(file("one"))
     try assertReads("one", wc, "1 つ目を開く")
 
-    try groups[1].editor.open(file("two"), as: .pinned)
+    try faces[1].editor.open(file("two"), as: .pinned)
     try assertReads("one", wc, "隠れたタブが開いても、見えている文書は替わらない")
 
     let place = {
-      groups[0].editor.activeDocument.map { groups[0].editor.documentStack(of: $0).place }
+      faces[0].editor.activeDocument.map { faces[0].editor.documentStack(of: $0).place }
     }
     let start = place()
     try view.run("document.scrollingElement.scrollTop = 600")
@@ -74,9 +74,9 @@ final class RenderedWindowTests: OrbeTestCase {
     wc.toggleEditorFace()
     try assertReads("two", wc, "2 つ目のタブへ移る")
     wc.toggleEditorFace()
-    pumpMain(until: { !groups[1].view.isFading }, timeout: 2, "閉じるアニメーションが終わる")
+    pumpMain(until: { !faces[1].view.isFading }, timeout: 2, "閉じるアニメーションが終わる")
     XCTAssertFalse(view.isVisible, "前提: 閉じたエディターの面は隠れている")
-    let document = try XCTUnwrap(groups[1].editor.activeDocument)
+    let document = try XCTUnwrap(faces[1].editor.activeDocument)
     document.surface.selectedRange = NSRange(location: 0, length: 0)
     document.surface.placeView.perform(
       #selector(NSResponder.insertText(_:)), with: "閉じている間の字\n\n")
@@ -96,14 +96,14 @@ final class RenderedWindowTests: OrbeTestCase {
   func testMovingBetweenDocumentsAndScreensTakesTheFocusToTheRenderedBody() throws {
     let wc = try window(["one"])
     let tab = try XCTUnwrap(wc.activeTab)
-    let pane = tab.group.view.editor
+    let pane = wc.faces(of: tab.group).view.editor
     let plain = file("one", "txt")
     try "字だけ\n".write(to: plain, atomically: true, encoding: .utf8)
-    try tab.group.openFile(plain)
+    try wc.faces(of: tab.group).openFile(plain)
     wc.window.contentView?.layoutSubtreeIfNeeded()
     pumpMain(until: { wc.window.firstResponder === pane.focusTarget }, "前提: コード表示に焦点")
 
-    try tab.group.openFile(file("one"))
+    try wc.faces(of: tab.group).openFile(file("one"))
     try assertReads("one", wc, "コード表示の文書から移る")
     pane.switchScreen(.changes)
     pane.switchScreen(.files)

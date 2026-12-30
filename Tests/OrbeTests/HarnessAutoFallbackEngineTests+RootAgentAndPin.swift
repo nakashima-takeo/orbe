@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 extension HarnessAutoFallbackEngineTests {
-  private static let worker = HarnessRoleIdentity(name: "worker", source: .repository)
+  private static let worker = HarnessAgentIdentity(name: "worker", source: .repository)
 
   func testPinnedRootStopsOncePerInputUntilItsQuotaRecovers() throws {
     let hub = try Support.awaitMain {
@@ -33,7 +33,7 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertNotNil(hub.rootExhaustedStopBanner, "移り先にしない候補が使えても、停止の通知を消さない")
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)), cwd: hub.cwd,
-      hostView: HarnessTabHostView(), binding: .fresh())
+      binding: .fresh())
     body.attachHub(hub)
     let banner = try XCTUnwrap(HarnessStreamModel(body: body).liveFallbackBanner)
     let shown = banner.message.resolve(with: LocalizationStore(language: .ja), now: Date())
@@ -78,7 +78,7 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertFalse(Probe.isWaitingRecovery(hub))
   }
 
-  func testRootWithRoleFollowsGlobalPriorityAndKeepsItsInstructions() throws {
+  func testRootWithAgentFollowsGlobalPriorityAndKeepsItsInstructions() throws {
     let claudeDump = TestScratch.caseDir.appendingPathComponent("claude-session.json").path
     let codexDump = TestScratch.caseDir.appendingPathComponent("codex-session.json").path
     let launcher = Support.fakeLauncher(argsByKind: [
@@ -89,16 +89,16 @@ extension HarnessAutoFallbackEngineTests {
     let registry = HarnessHubRegistry(store: store)
     defer { Support.shutdownAll(registry) }
     let provider = StubHarnessContextProvider()
-    let role = HarnessRoleDefinition(identity: Self.worker, instructions: "役割の指示")
-    provider.registerRole(role)
+    let agent = HarnessAgentDefinition(identity: Self.worker, instructions: "エージェントの指示")
+    provider.registerAgent(agent)
     let hub = try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(
-          model: "fake-small", role: role, launcher: launcher, contextProvider: provider))
+          model: "fake-small", agent: agent, launcher: launcher, contextProvider: provider))
     }
     let world = HarnessFallbackWorld(chain: [Support.fake(.claude), Support.fake(.codex)])
     world.install(on: hub)
-    try assertSystemPrompt(atPath: claudeDump, contains: "役割の指示", method: "session/new")
+    try assertSystemPrompt(atPath: claudeDump, contains: "エージェントの指示", method: "session/new")
     hub.submitHuman("!say 1 回目")
     Support.waitForOutcomes(in: hub, atLeast: 1)
 
@@ -106,7 +106,7 @@ extension HarnessAutoFallbackEngineTests {
     hub.submitHuman("!say 2 回目")
     Support.waitForOutcomes(in: hub, atLeast: 2)
     XCTAssertEqual(hub.rootSession.kind, .codex)
-    try assertSystemPrompt(atPath: codexDump, contains: "役割の指示", method: "session/new")
+    try assertSystemPrompt(atPath: codexDump, contains: "エージェントの指示", method: "session/new")
 
     let id = hub.conversationId
     Support.awaitMainVoid { await registry.shutdown(conversationId: id) }
@@ -115,21 +115,21 @@ extension HarnessAutoFallbackEngineTests {
         conversationId: id,
         options: Support.makeResumeOptions(launcher: launcher, contextProvider: provider))
     }
-    try assertSystemPrompt(atPath: codexDump, contains: "役割の指示", method: "session/resume")
+    try assertSystemPrompt(atPath: codexDump, contains: "エージェントの指示", method: "session/resume")
   }
 
-  func testJobRootKeepsOriginRoleAndPinAfterReopen() throws {
+  func testJobRootKeepsOriginAgentAndPinAfterReopen() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let registry = HarnessHubRegistry(store: store)
     defer { Support.shutdownAll(registry) }
     let provider = StubHarnessContextProvider()
-    let role = HarnessRoleDefinition(identity: Self.worker, instructions: "役割の指示")
-    provider.registerRole(role)
+    let agent = HarnessAgentDefinition(identity: Self.worker, instructions: "エージェントの指示")
+    provider.registerAgent(agent)
     let hub = try Support.awaitMain {
       try await registry.openNew(
         Support.makeOptions(
-          model: "retired", initialModelMode: .fallbackToCurrent, origin: .job, role: role,
+          model: "retired", initialModelMode: .fallbackToCurrent, origin: .job, agent: agent,
           autoFallbackDisabled: true, contextProvider: provider))
     }
     hub.submitHuman("!say 1 回目")
@@ -142,7 +142,7 @@ extension HarnessAutoFallbackEngineTests {
         conversationId: id, options: Support.makeResumeOptions(contextProvider: provider))
     }
     XCTAssertEqual(reopened.origin, .job)
-    XCTAssertEqual(provider.composedSessions.last, .root(role: role))
+    XCTAssertEqual(provider.composedSessions.last, .root(agent: agent))
     let world = HarnessFallbackWorld(chain: [Support.fake(.claude), Support.fake(.codex)])
     world.install(on: reopened)
     world.exhaust(.claude)
@@ -153,32 +153,32 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertEqual(reopened.rootSession.kind, .claude, "開き直した後も、別の候補へ移らない")
   }
 
-  func testReopeningRejectsRootWhoseRoleIsUnavailable() throws {
+  func testReopeningRejectsRootWhoseAgentIsUnavailable() throws {
     let store = HarnessConversationStore.open()
     defer { store.close() }
     let registry = HarnessHubRegistry(store: store)
     defer { Support.shutdownAll(registry) }
     let provider = StubHarnessContextProvider()
-    let role = HarnessRoleDefinition(identity: Self.worker, instructions: "役割の指示")
-    provider.registerRole(role)
+    let agent = HarnessAgentDefinition(identity: Self.worker, instructions: "エージェントの指示")
+    provider.registerAgent(agent)
     let hub = try Support.awaitMain {
-      try await registry.openNew(Support.makeOptions(role: role, contextProvider: provider))
+      try await registry.openNew(Support.makeOptions(agent: agent, contextProvider: provider))
     }
     hub.submitHuman("!say 1 回目")
     Support.waitForOutcomes(in: hub, atLeast: 1)
     let id = hub.conversationId
     Support.awaitMainVoid { await registry.shutdown(conversationId: id) }
 
-    provider.removeRole(Self.worker)
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.removeAgent(Self.worker)
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     XCTAssertThrowsError(
       try Support.awaitMain {
         try await registry.openResumed(
           conversationId: id, options: Support.makeResumeOptions(contextProvider: provider))
       }
     ) { error in
-      guard case HarnessHubError.roleUnavailable = error else {
-        return XCTFail("役割が使えないことを理由に拒否する: \(error)")
+      guard case HarnessHubError.agentUnavailable = error else {
+        return XCTFail("エージェントが使えないことを理由に拒否する: \(error)")
       }
     }
   }

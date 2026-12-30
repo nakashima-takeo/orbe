@@ -7,6 +7,9 @@ let ghosttyRelease =
 let package = Package(
   name: "Orbe",
   platforms: [.macOS("15.7")],
+  products: [
+    .executable(name: "Orbe", targets: ["orbe-app"])
+  ],
   dependencies: [
     .package(url: "https://github.com/swiftlang/swift-cmark.git", from: "0.8.0"),
     .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.11.1"),
@@ -112,7 +115,7 @@ let package = Package(
       dependencies: ["OrbeEditorCore"],
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
-    .executableTarget(
+    .target(
       name: "Orbe",
       dependencies: [
         "GhosttyKit",
@@ -122,6 +125,7 @@ let package = Package(
         "OrbeJobCore",
         "OrbeEditorCore",
         "OrbeEditorEngine",
+        "OrbeProcess",
         "OrbeTerminalCore",
         "OrbeTerminalWire",
         .product(name: "cmark-gfm", package: "swift-cmark"),
@@ -144,6 +148,12 @@ let package = Package(
         .linkedLibrary("stdc++"),
         .linkedLibrary("z"),
       ]
+    ),
+    // Swift 6.4 既定の `swift-build` は、テストが参照する実行ターゲットを製品用とテスト用に 2 回コンパイルする。本体はライブラリの Orbe に置き、ここは起動の入口を呼ぶだけにする。
+    .executableTarget(
+      name: "orbe-app",
+      dependencies: ["Orbe"],
+      swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .executableTarget(
       name: "orbe-mcp",
@@ -169,6 +179,7 @@ let package = Package(
     ),
     .executableTarget(
       name: "orbe-terminal-host-launcher",
+      dependencies: ["OrbeProcess"],
       swiftSettings: [.swiftLanguageMode(.v6)],
       linkerSettings: [
         .unsafeFlags([
@@ -251,6 +262,7 @@ let package = Package(
         "OrbeTerminalWire", "OrbeTestSupport", "orbe-fake-acp", "GhosttyVt",
         "DesignTokensCatalogCore", "OrbeControlClient",
       ],
+      resources: [.copy("Fixtures")],
       swiftSettings: [.swiftLanguageMode(.v5)],
       plugins: [.plugin(name: "DesignTokensCatalogPlugin")]
     ),

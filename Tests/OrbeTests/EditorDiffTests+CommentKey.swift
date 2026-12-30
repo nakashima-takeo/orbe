@@ -9,7 +9,7 @@ import XCTest
 extension EditorDiffTests {
   func testCOpensADraftOnTheCaretLineOrTheSelectedLines() throws {
     let (diff, tab) = try commentedTab(Remote())
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let surface = try engine(diff.newSurface)
     let window = try XCTUnwrap(pane.window)
     pane.focusDiff(surface)
@@ -36,7 +36,7 @@ extension EditorDiffTests {
     let tall = (0..<1500).map { "w\($0)" }.joined(separator: " ")
     let (diff, tab) = try commentedTab(
       Remote(), edit: { try self.repo.write("a.txt", "one\n\(tall)\nthree\nfour\n") })
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let surface = try engine(diff.newSurface)
     let window = try XCTUnwrap(pane.window)
     window.setContentSize(NSSize(width: 900, height: 800))
@@ -93,7 +93,7 @@ extension EditorDiffTests {
     let tall = (0..<1500).map { "w\($0)" }.joined(separator: " ")
     let (diff, tab) = try commentedTab(
       Remote(), edit: { try self.repo.write("a.txt", "one\n\(tall)\nthree\nfour\n") })
-    let window = try XCTUnwrap(tab.group.view.editor.window)
+    let window = try XCTUnwrap(tab.faces.view.editor.window)
     window.setContentSize(NSSize(width: width, height: 800))
     window.contentView?.layoutSubtreeIfNeeded()
     XCTAssertEqual(diff.presented, mode, "前提: 幅で見せ方が決まる")
@@ -129,7 +129,7 @@ extension EditorDiffTests {
     width: CGFloat, presents mode: EditorDiff.Mode
   ) throws {
     let (diff, tab) = try commentedTab(Remote())
-    let window = try XCTUnwrap(tab.group.view.editor.window)
+    let window = try XCTUnwrap(tab.faces.view.editor.window)
     window.setContentSize(NSSize(width: width, height: 800))
     window.contentView?.layoutSubtreeIfNeeded()
     XCTAssertEqual(diff.presented, mode, "前提: 幅で見せ方が決まる")
@@ -157,7 +157,7 @@ extension EditorDiffTests {
 
   func testKeysTakenByThePaneForgetTheRevealedSection() throws {
     let (diff, tab) = try commentedTab(Remote())
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let stack = try XCTUnwrap(pane.diffList?.stack as? MetalSurfaceStack)
     let surface = try engine(diff.newSurface)
     pane.focusDiff(surface)
@@ -175,7 +175,7 @@ extension EditorDiffTests {
 
   func testCIsTypedIntoACommentField() throws {
     let (diff, tab) = try commentedTab(Remote())
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let surface = try engine(diff.newSurface)
     let window = try XCTUnwrap(pane.window)
     pane.focusDiff(surface)
@@ -187,7 +187,7 @@ extension EditorDiffTests {
 
   func testCOnTheLeftSideOpensADraftOnTheOldSide() throws {
     let (diff, tab) = try commentedTab(Remote())
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let window = try XCTUnwrap(pane.window)
     let layer = try XCTUnwrap(diff.comments)
     resize(window, width: Self.sideWidth)
@@ -203,7 +203,7 @@ extension EditorDiffTests {
 
   func testHoldingCAfterOpeningADraftDoesNotTypeIntoIt() throws {
     let (diff, tab) = try commentedTab(Remote())
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let surface = try engine(diff.newSurface)
     let window = try XCTUnwrap(pane.window)
     pane.focusDiff(surface)

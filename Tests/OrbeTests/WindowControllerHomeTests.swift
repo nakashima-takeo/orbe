@@ -44,7 +44,7 @@ final class WindowControllerHomeTests: OrbeTestCase {
   private func showHome() throws -> (body: HarnessTabBody, stream: HarnessStreamModel) {
     wc.switchWorkspace(to: try XCTUnwrap(wc.store.homeIndex))
     let body = try XCTUnwrap(wc.activeTab?.harnessBody)
-    return (body, try XCTUnwrap(body.hostView.streamModel))
+    return (body, try XCTUnwrap(wc.harnessHost(of: body)?.streamModel))
   }
 
   private func listedHomeTabs() throws -> (ids: [Int], active: [Int]) {

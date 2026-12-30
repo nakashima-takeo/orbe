@@ -41,10 +41,10 @@ extension WindowController {
   func showFirstRunFlow() {
     if AppStatePersistence.load()?.preferredLanguage == nil {
       showLanguageSelect { [weak self] in
-        self?.agentLauncher.showOnboardingIfNeeded()
+        self?.showOnboardingIfNeeded()
       }
     } else {
-      agentLauncher.showOnboardingIfNeeded()
+      showOnboardingIfNeeded()
     }
   }
 
@@ -161,7 +161,9 @@ extension WindowController {
   }
 
   func beginTabRename() {
-    guard let tab = activeTab, let index = current.selectedTabIndex else { return }
+    guard let tab = activeTab, let index = store.screen.selectedTabIndex(in: current) else {
+      return
+    }
     clearAllHoveredLinks(detaching: false)
     statusModel.editingIndex = index
     statusModel.editingText = tab.displayTitle(workspaceRoot: current.rootPath)
@@ -188,16 +190,18 @@ extension WindowController {
   }
 
   func endTabRenameIfDetached() {
-    guard let editing = statusModel.editingIndex, editing != current.selectedTabIndex else {
-      return
-    }
+    guard let editing = statusModel.editingIndex,
+      editing != store.screen.selectedTabIndex(in: current)
+    else { return }
     endTabRename()
   }
 
   func clearAllHoveredLinks(detaching: Bool) {
-    for case let faces as GroupFacesView in model.content.subviews {
-      faces.clearAllHoveredLinks(detaching: detaching)
+    for case let view as GroupFacesView in model.content.subviews {
+      view.clearAllHoveredLinks(detaching: detaching)
     }
-    activeTab?.group.view.clearAllHoveredLinks(detaching: detaching)
+    if let tab = activeTab {
+      faces(of: tab.group).view.clearAllHoveredLinks(detaching: detaching)
+    }
   }
 }

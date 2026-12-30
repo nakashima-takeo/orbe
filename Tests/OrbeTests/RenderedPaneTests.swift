@@ -148,10 +148,10 @@ final class RenderedPaneTests: OrbeTestCase {
     try waitWidth(2, "前提: 図が出る")
 
     let root = RenderedReference.root(of: document.url)
-    let (group, move) = (hosted.tab.group, PathMove(renaming: former.path, to: "renamed"))
-    let plan = try XCTUnwrap(group.plan(move))
+    let (faces, move) = (hosted.tab.faces, PathMove(renaming: former.path, to: "renamed"))
+    let plan = try XCTUnwrap(faces.plan(move))
     try RootFiles.move(move)
-    group.apply(plan, of: move)
+    faces.apply(plan, of: move)
     XCTAssertNotEqual(RenderedReference.root(of: document.url), root, "前提: 根が替わる")
     let figure = document.url.deletingLastPathComponent().appendingPathComponent("figure.png")
     for side in [3, 4] {

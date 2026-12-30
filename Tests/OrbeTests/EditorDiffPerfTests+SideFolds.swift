@@ -30,7 +30,7 @@ extension EditorDiffPerfTests {
       window.orderOut(nil)
       window.contentView = nil
     }
-    let session = tab.group.editor
+    let session = tab.faces.editor
     for (label, file) in Self.foldedFiles {
       let key = EditorDiff.Key(root: repo.root, path: file, kind: .workingTree)
       let name = "\(label) side"

@@ -10,10 +10,10 @@ final class EditorOpenFilesMenuTests: OrbeTestCase {
   @MainActor
   private struct Hosted {
     let repo: TempGitRepo
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let window: OrbeWindowFake
-    var pane: EditorPaneView { tab.group.view.editor }
-    var session: EditorSession { tab.group.editor }
+    var pane: EditorPaneView { tab.faces.view.editor }
+    var session: EditorSession { tab.faces.editor }
     var names: [String] { session.documents.map(\.url.lastPathComponent) }
 
     func document(_ name: String) throws -> EditorDocument {
@@ -23,7 +23,7 @@ final class EditorOpenFilesMenuTests: OrbeTestCase {
 
   private func host(_ names: [String]) throws -> Hosted {
     let repo = try TempGitRepo()
-    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = LoneTab(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = try XCTUnwrap(hostEditor(tab, width: 1000, height: 600) as? OrbeWindowFake)
     let hosted = Hosted(repo: repo, tab: tab, window: window)
     showInJapanese(hosted.pane)

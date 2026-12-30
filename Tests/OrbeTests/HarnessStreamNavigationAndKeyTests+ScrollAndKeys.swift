@@ -9,10 +9,10 @@ extension HarnessStreamNavigationAndKeyTests {
   func testBottomPinAutoScrollOneShotScrollRequestAndJumpCursorReset() throws {
     let sessions = [
       HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
         model: "claude-opus-4-6", state: .working),
       HarnessStreamSessionSummary(
-        id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "worker", roleSource: .user,
+        id: "s2", seq: 2, kind: .codex, parentId: "s1", agent: "worker", agentSource: .user,
         model: "gpt-5.4-codex", state: .idle),
     ]
     let entries: [HarnessEntry] = [
@@ -77,7 +77,7 @@ extension HarnessStreamNavigationAndKeyTests {
     defer { Support.shutdown(hub) }
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
-      cwd: hub.cwd, hostView: HarnessTabHostView(), binding: .fresh())
+      cwd: hub.cwd, binding: .fresh())
     defer { body.detachForClose() }
     let model = HarnessStreamModel(body: body)
     body.onChange = { [weak model] change in
@@ -121,7 +121,7 @@ extension HarnessStreamNavigationAndKeyTests {
   func testBottomPinNonUserGrowthPreservesPinThenManualScrollUnpins() throws {
     let sessions = [
       HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
         model: "claude-opus-4-6", state: .working)
     ]
     let initialEntries = makeScrollBoundaryEntries(messageCount: 16)

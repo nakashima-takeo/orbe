@@ -2,27 +2,31 @@ import AppKit
 
 extension WindowController {
   func makeHomeTab(in workspace: Workspace, group: TabGroup) -> WorkspaceTab {
-    let tab = wire(
-      WorkspaceTab(
-        id: tabIds.next(), harnessConversationId: UUID(), cwd: HomeFolder.url.path, group: group,
-        translucency: chromeTranslucency, binding: .dormant, storageScope: .home,
-        rebind: { [weak self, weak workspace] body in
-          guard let self, !isTerminatingHarness else { return }
-          loadHomeDraftDataIfAvailable(body)
-          bindEmptyConversation(body: body, tab: nil, workspace: workspace)
-        }))
+    weak var weakTab: WorkspaceTab?
+    let tab = WorkspaceTab(
+      id: tabIds.next(), harnessConversationId: UUID(), cwd: HomeFolder.url.path, group: group,
+      binding: .dormant, storageScope: .home,
+      rebind: { [weak self, weak workspace] body in
+        guard let self, !isTerminatingHarness else { return }
+        loadHomeDraftDataIfAvailable(body, tab: weakTab)
+        bindEmptyConversation(body: body, tab: nil, workspace: workspace)
+      })
+    weakTab = tab
+    _ = wire(tab)
     MainActor.assumeIsolated {
-      tab.harnessBody?.hostView.streamModel?.home = HomeScreenModel(tips: homeTips)
+      harnessHost(of: tab)?.streamModel?.home = HomeScreenModel(tips: homeTips)
     }
     return tab
   }
 
   @MainActor
-  private func loadHomeDraftDataIfAvailable(_ body: HarnessTabBody) {
-    if body.pendingDraftRestoration.contains(.composer) {
+  private func loadHomeDraftDataIfAvailable(_ body: HarnessTabBody, tab: WorkspaceTab?) {
+    if body.pendingDraftRestoration.contains(.composer),
+      let composer = tab.flatMap(harnessHost(of:))?.streamModel?.composer
+    {
       do {
         if let draft = try harnessConversationStore.loadComposerDraft(scope: .home) {
-          body.hostView.streamModel?.composer.loadPersistedDraft(draft)
+          composer.loadPersistedDraft(draft)
         }
         body.pendingDraftRestoration.remove(.composer)
       } catch {
@@ -47,7 +51,7 @@ extension WindowController {
   @MainActor
   func advanceHomeTab() {
     guard let home = store.home, let index = store.homeIndex, let body = home.tab.harnessBody,
-      let stream = body.hostView.streamModel
+      let stream = harnessHost(of: home.tab)?.streamModel
     else { return }
     let animated =
       stream === shownHomeStream && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -82,7 +86,7 @@ extension WindowController {
   func syncHomeScreen() {
     MainActor.assumeIsolated {
       var shown: HarnessStreamModel?
-      if case .tab(let tab) = presentation, let stream = tab.harnessBody?.hostView.streamModel,
+      if case .tab(let tab) = presentation, let stream = harnessHost(of: tab)?.streamModel,
         stream.home != nil
       {
         shown = stream
@@ -112,8 +116,8 @@ extension WindowController {
   @MainActor
   private func refreshHomeDraft() {
     guard !isTerminatingHarness, let index = store.homeIndex,
-      let body = store.home?.tab.harnessBody, body.draftConfig != nil,
-      let composer = body.hostView.streamModel?.composer
+      let tab = store.home?.tab, let body = tab.harnessBody, body.draftConfig != nil,
+      let composer = harnessHost(of: tab)?.streamModel?.composer
     else { return }
     let inspection = inspectHarnessWorkspace(workspaces[index])
     let selectsAnew =

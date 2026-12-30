@@ -67,7 +67,9 @@ extension WindowController {
             let currentIndex = self.workspaces.firstIndex(where: { $0 === workspace }),
             self.store.removalBlocker(currentIndex) == nil
           else { return nil }
-          let unsaved = self.store.groups(in: workspace).flatMap { $0.unsavedDocuments() }
+          let unsaved = self.store.groups(in: workspace).flatMap {
+            self.faces(of: $0).unsavedDocuments()
+          }
           return GestureCloseState(
             unsaved: unsaved,
             busyHarnessCount: self.activeOrWaitingHarnessCount(in: workspace),
@@ -86,7 +88,7 @@ extension WindowController {
     guard !isTerminatingHarness, workspaces.indices.contains(index) else { return }
     let ws = workspaces[index]
     let outcome = store.closeWorkspace(index, origin: origin)
-    guard outcome != .invalid else { return }
+    if case .invalid = outcome { return }
     dismissSettingsPaletteIfBound(to: ws.id)
     closeHarnessConversations(of: ws.tabs, in: ws, origin: origin)
     MainActor.assumeIsolated {
@@ -97,15 +99,19 @@ extension WindowController {
       }
     }
     onWorkspaceRemoved?(ws.id)
+    let selected: WorkspaceTab?
     switch outcome {
     case .invalid:
       return
-    case .activeChanged:
+    case .activeChanged(let selectedTab):
+      selected = selectedTab
       activateCurrent()
-    case .backgroundChanged:
+    case .backgroundChanged(let selectedTab):
+      selected = selectedTab
       refreshChrome()
     }
-    closeTerminals(of: ws.tabs)
+    finishClosing(ws.tabs, selected: selected)
+    releaseFacesOfRemovedGroups()
     reloadPalette(resetToActive: origin == .gesture)
     scheduleSave()
     collectCustomSoundGarbage()

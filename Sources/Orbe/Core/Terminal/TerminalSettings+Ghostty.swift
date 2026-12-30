@@ -14,6 +14,7 @@ struct HostTerminalSettings: Equatable {
   let title: String?
   let staysOpenAfterExit: Bool
   let closeConfirmation: CloseConfirmation
+  private let failedLaunchMilliseconds: UInt64
 
   init(_ config: ghostty_config_t, colorScheme: TerminalSettings.ColorScheme) {
     atLaunch = TerminalLaunchSettings(config)
@@ -28,6 +29,20 @@ struct HostTerminalSettings: Equatable {
       case "always": .always
       default: .unlessAtPrompt
       }
+    failedLaunchMilliseconds = UInt64(
+      reader.required("abnormal-command-exit-runtime", CUnsignedInt(0)))
+  }
+
+  func needsConfirmClose(isAtPrompt: Bool) -> Bool {
+    switch closeConfirmation {
+    case .never: false
+    case .unlessAtPrompt: !isAtPrompt
+    case .always: true
+    }
+  }
+
+  func staysOpen(after exit: ShellExit) -> Bool {
+    staysOpenAfterExit || exit.runtimeInMilliseconds <= failedLaunchMilliseconds
   }
 }
 

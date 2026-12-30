@@ -47,8 +47,7 @@ final class EndedTerminalTests: OrbeTestCase {
     XCTAssertTrue(sleepUntil(10) { !terminals.needsConfirmQuit }, "前提: 終了が接続に届く")
     XCTAssertTrue(terminal.acceptsInput, "前提: main は終了をまだ受け取っていない")
 
-    let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), terminal: terminal)
-    let surface = try XCTUnwrap(terminal.makeSurface(in: view))
+    let surface = try terminal.openScreen()
 
     pumpMain(until: { !answers.isEmpty }, "待っている読み取りに答える")
     XCTAssertTrue(answers.first??.contains("LAST") == true, "答え: \(answers)")
@@ -73,8 +72,7 @@ final class EndedTerminalTests: OrbeTestCase {
     try useUserConfig("wait-after-command = false")
     XCTAssertFalse(terminals.settings.staysOpenAfterExit, "前提: 設定が変わっている")
 
-    let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), terminal: terminal)
-    let surface = try XCTUnwrap(terminal.makeSurface(in: view))
+    let surface = try terminal.openScreen()
     var hasShownExit = false
     let report = surface.onEvent
     surface.onEvent = {
@@ -90,6 +88,27 @@ final class EndedTerminalTests: OrbeTestCase {
     XCTAssertEqual(stays, 1, "終わったことを、開いたときにも知らせている")
   }
 
+  func testATerminalEndingWithoutAScreenStaysOnlyWhenItEndedAsSoonAsItStarted() throws {
+    for (milliseconds, stays) in [(100, true), (101, false)] {
+      let host = try ScreenRequestCountingHost(named: "\(milliseconds)")
+      let terminals = try terminals(on: host)
+      try useUserConfig("abnormal-command-exit-runtime = 100")
+      let terminal = try reconnectedTerminal(in: terminals, to: host)
+      var staying: [Bool] = []
+      terminal.onEvent = {
+        if case .closeRequested = $0 { staying.append(false) }
+        if case .exitedStayingOpen = $0 { staying.append(true) }
+      }
+
+      host.send(
+        .attached, Self.state,
+        .exited(ShellExit(status: .code(0), runtime: .milliseconds(milliseconds))))
+
+      pumpMain(until: { !staying.isEmpty }, "シェルの終了が届く")
+      XCTAssertEqual(staying, [stays], "\(milliseconds) ミリ秒で終わる")
+    }
+  }
+
   func testTheEndWaitsForTheScreenRequestedAgain() throws {
     let host = try ScreenRequestCountingHost()
     let connection = HostTerminalConnection()
@@ -99,12 +118,12 @@ final class EndedTerminalTests: OrbeTestCase {
     let hadEndedAtTheScreen = LockedBox(false)
     connection.startScreen { message in
       switch message {
-      case .attached: connection.requestScreen(size: nil)
+      case .attached: connection.requestScreen(size: HostedShell.size)
       case .output(let bytes):
         shown.mutate { $0.append(String(bytes: bytes, encoding: .utf8) ?? "") }
       case .screenEnd where !hasRequestedAgain.get():
         hasRequestedAgain.set(true)
-        connection.requestScreen(size: nil, as: .vt)
+        connection.requestScreen(size: HostedShell.size, as: .vt)
       case .screenEnd: hadEndedAtTheScreen.set(connection.hasShellEnded)
       case .exited: shown.mutate { $0.append("終了") }
       default: break
@@ -153,13 +172,18 @@ final class EndedTerminalTests: OrbeTestCase {
 }
 
 private final class ScreenRequestCountingHost {
-  let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
+  let paths: TerminalHostPaths
   var onScreenRequest: ((_ count: Int) -> Void)?
   private let listener: Int32
   private var connection: FramedConnection?
   private var screenRequestCount = 0
 
-  init() throws { listener = try UnixSocket.listen(at: paths.socket) }
+  init(named name: String = "host") throws {
+    let directory = TestScratch.caseDir.appendingPathComponent(name)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    paths = TerminalHostPaths(stateDirectory: directory)
+    listener = try UnixSocket.listen(at: paths.socket)
+  }
 
   deinit {
     connection?.close()

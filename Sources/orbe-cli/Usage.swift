@@ -41,5 +41,7 @@ let topUsage = """
   and job emit when a trigger is stopped or failed), 124 timed out (wait /
   agent prompt / agent spawn / agent resume / job wait), 3 agent prompt: agent
   is waiting for input, job wait: the run is waiting for input, 4 agent prompt:
-  agent session ended, job wait: the run failed, was cancelled or was skipped.
+  agent session ended or codex / agy returned to the shell, job wait: the run
+  failed, was cancelled or was skipped, 5 agent prompt: the turn failed (codex
+  and agy only).
   """

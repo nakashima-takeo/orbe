@@ -25,8 +25,9 @@ let tabUsage = """
   Any single Unicode character works too (control characters and "+" do not);
   prefix with ctrl+ / alt+ / shift+ (ctrl+c). shift+ uppercases the letter
   (shift+a sends A). cmd+ is accepted on named keys only (rejected on a single
-  character). A modified key may be consumed by the terminal's own keybinds
-  before it reaches the tab.
+  character). Keys go to the program in the tab without passing through the
+  terminal's keybinds: alt+b / alt+f move by word, ctrl+a / ctrl+e move to the
+  start / end of the line, ctrl+u deletes the line.
   new opens in the active workspace unless --workspace <id> is given.
   close, text, send and key default to ORBE_TAB only when ORBE_SOCK points
   to the target instance. Otherwise pass a tab id from `orb tab list`.

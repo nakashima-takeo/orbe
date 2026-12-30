@@ -28,6 +28,22 @@ extension HostTerminal {
       }
     }
 
+    func acceptsInput(isAwaitingStart: Bool, canReachHost: Bool) -> Bool {
+      switch self {
+      case .idle: isAwaitingStart && canReachHost
+      case .awaitingHost: canReachHost
+      case .launching, .detached, .reattaching, .running: true
+      case .lost, .ended, .launchFailed, .quitting, .closed: false
+      }
+    }
+
+    var hasRequestedShell: Bool {
+      switch self {
+      case .launching, .detached, .reattaching, .running, .ended: true
+      default: false
+      }
+    }
+
     var isEnded: Bool {
       if case .ended = self { true } else { false }
     }

@@ -7,8 +7,8 @@ extension HarnessStreamStateAndMappingTests {
   func testGroupHeldDiscardBoundariesAndSameNameRegeneration() throws {
     let sessions = [
       makeSummary(id: "s1", seq: 1, parentId: nil, state: .working),
-      makeSummary(id: "s2", seq: 2, parentId: "s1", role: "r1", state: .working),
-      makeSummary(id: "s3", seq: 3, parentId: "s1", role: "r2", state: .working),
+      makeSummary(id: "s2", seq: 2, parentId: "s1", agent: "r1", state: .working),
+      makeSummary(id: "s3", seq: 3, parentId: "s1", agent: "r2", state: .working),
     ]
     let activeGroup = HarnessGroupTracker.GroupSnapshot(
       parentId: "s1", name: "g", isOpen: false, members: ["s3"], pendingMembers: ["s3"])
@@ -51,7 +51,7 @@ extension HarnessStreamStateAndMappingTests {
   ) {
     let startS3 = HarnessEntry.agentStarted(
       .init(
-        child: "s3", childKind: .claude, role: "r2", roleSource: .user, skill: nil,
+        child: "s3", childKind: .claude, agent: "r2", agentSource: .user, skill: nil,
         group: "g", model: nil, assigned: true))
     let rootBeforeFail = HarnessStreamEntryMapper.mapCommitted(
       [startS3, .outcome(.failed(reason: "root boom", waits: []))],
@@ -80,7 +80,7 @@ extension HarnessStreamStateAndMappingTests {
   ) throws {
     let startS2 = HarnessEntry.agentStarted(
       .init(
-        child: "s2", childKind: .claude, role: "r1", roleSource: .user, skill: nil,
+        child: "s2", childKind: .claude, agent: "r1", agentSource: .user, skill: nil,
         group: "g", model: nil, assigned: true))
 
     let nonLiveCtx = makeMapperContext(isRoot: true, sessions: sessions, activeGroups: [])
@@ -119,7 +119,7 @@ extension HarnessStreamStateAndMappingTests {
   ) throws {
     let startS2 = HarnessEntry.agentStarted(
       .init(
-        child: "s2", childKind: .claude, role: "r1", roleSource: .user, skill: nil,
+        child: "s2", childKind: .claude, agent: "r1", agentSource: .user, skill: nil,
         group: "g", model: nil, assigned: true))
     let groupOnly = HarnessDisplayText.joined(
       separator: " · ", [.formatString(.harnessLogNoteGroupOnly, "g")])
@@ -158,7 +158,7 @@ extension HarnessStreamStateAndMappingTests {
   func testBodyBuilderCapsAndExternalTextSanitization() throws {
     let sessions = [
       makeSummary(id: "s1", seq: 1, parentId: nil, state: .working),
-      makeSummary(id: "s2", seq: 2, parentId: "s1", role: "worker", state: .working),
+      makeSummary(id: "s2", seq: 2, parentId: "s1", agent: "worker", state: .working),
     ]
     let ctx = makeMapperContext(sessions: sessions)
     try assertBodyBuilderBlockByteAndLineCaps(context: ctx)
@@ -235,14 +235,14 @@ extension HarnessStreamStateAndMappingTests {
       ],
       output: "")
     let dirtyConnected = HarnessConnectedEntry(
-      resumed: true, agent: "acp\u{202E}\n", version: "1\u{202E}", role: nil, roleSource: nil,
+      resumed: true, acpAgent: "acp\u{202E}\n", version: "1\u{202E}", agent: nil, agentSource: nil,
       systemPromptDelivery: .standard, tools: [], model: "mod\u{202E}\n")
     let dirtyEntries: [HarnessEntry] = [
       .connected(dirtyConnected),
       .tool(dirtyTool),
       .agentStarted(
         .init(
-          child: "s2", childKind: .claude, role: "r\u{202E}", roleSource: .user, skill: nil,
+          child: "s2", childKind: .claude, agent: "r\u{202E}", agentSource: .user, skill: nil,
           group: dirtyGroup, model: nil, assigned: true)),
     ]
     let dirtyItems = HarnessStreamEntryMapper.mapCommitted(dirtyEntries, context: ctx).items
@@ -278,14 +278,14 @@ extension HarnessStreamStateAndMappingTests {
     let miscLogs = HarnessStreamEntryMapper.mapCommitted(
       [
         .toolRejected(tool: "Agent", error: "bad skill", reason: .skillUnavailable),
-        .toolRejected(tool: "Agent", error: "bad role", reason: .roleUnavailable),
+        .toolRejected(tool: "Agent", error: "bad agent", reason: .agentUnavailable),
         .model(.init(result: .fallback, requested: "m-req", current: nil, options: [], error: nil)),
         .model(
           .init(result: .fallback, requested: "m-req", current: "m-cur", options: [], error: nil)),
       ], context: ctx
     ).items.flattenedLogs
     XCTAssertEqual(miscLogs[0].note, .key(.harnessLogRejectSkillUnavailable))
-    XCTAssertEqual(miscLogs[1].note, .key(.harnessLogRejectRoleUnavailable))
+    XCTAssertEqual(miscLogs[1].note, .key(.harnessLogRejectAgentUnavailable))
     XCTAssertEqual(miscLogs[2].main, .raw("m-req"), "current == nil で末尾矢印を残さない")
     XCTAssertEqual(miscLogs[3].main, .raw("m-req → m-cur"))
 

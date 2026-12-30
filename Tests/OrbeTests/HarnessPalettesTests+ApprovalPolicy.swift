@@ -118,7 +118,7 @@ extension HarnessPalettesTests {
     let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dirA.path, selects: true))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     body.cancelResumeTask()
     let hub = try Support.awaitMain {
       try await wc.harnessHubRegistry.openNew(
@@ -190,7 +190,7 @@ extension HarnessPalettesTests {
         approvalPolicy: .ask,
         sessions: [
           HarnessSavedSession(
-            id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+            id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
             model: "m1", agentSessionId: "a1", entries: [])
         ]))
     wc.showHarnessApprovalPolicyPalette(for: tab)

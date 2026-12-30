@@ -123,7 +123,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
 
     XCTAssertEqual(wc.presentedOverlay, .none, "メニューを閉じる")
     XCTAssertEqual(wc.current.tabs.count, 3)
-    XCTAssertEqual(wc.current.selectedTabIndex, 1, "新しいタブを選ぶ")
+    XCTAssertEqual(wc.store.screen.selectedTabIndex(in: wc.current), 1, "新しいタブを選ぶ")
     XCTAssertEqual(
       SessionStore.segments(of: wc.current.tabs), [0..<2, 2..<3], "選んでいたタブの連の右端に入る")
 
@@ -134,7 +134,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
 
     XCTAssertEqual(wc.presentedOverlay, .none, "メニューを閉じる")
     XCTAssertEqual(wc.current.tabs.count, 4)
-    XCTAssertEqual(wc.current.selectedTabIndex, 2, "新しいタブを選ぶ")
+    XCTAssertEqual(wc.store.screen.selectedTabIndex(in: wc.current), 2, "新しいタブを選ぶ")
     XCTAssertEqual(SessionStore.segments(of: wc.current.tabs), [0..<3, 3..<4], "同じ連の右端に入る")
     let command = try XCTUnwrap(wc.current.tabs[2].terminalBody!.launch.command)
     XCTAssertTrue(command.contains("codex --orbe-test"), "codex を起動する（実際: \(command)）")
@@ -142,13 +142,15 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
 
   func testSetDefaultWithoutAWorkspaceOverrideChangesTheDefaultEverywhere() throws {
     let wc = try restore()
-    XCTAssertEqual(wc.agentLauncher.resolvedDefaultCommand, "claude", "前提: 既定は claude")
+    XCTAssertEqual(
+      wc.resolveGUIAgentState(in: wc.current).defaultCommand, "claude", "前提: 既定は claude")
     wc.showTabAddMenu()
     let menu = try XCTUnwrap(wc.model.tabAddMenu)
 
     menu.onSetDefault(try agent("codex", in: wc))
 
-    XCTAssertEqual(wc.agentLauncher.resolvedDefaultCommand, "codex", "⌘⇧C は codex を起動する")
+    XCTAssertEqual(
+      wc.resolveGUIAgentState(in: wc.current).defaultCommand, "codex", "⌘⇧C は codex を起動する")
     XCTAssertEqual(try defaultAgent(of: otherId, in: wc), "codex", "全体の既定が替わる")
     XCTAssertEqual(menu.rows.first, .agent(try agent("codex", in: wc)), "新しい既定が先頭")
   }
@@ -168,7 +170,11 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
             "⌘⇧A パレット",
             { wc, agent in
               XCTAssertTrue(wc.handleWindowKeyCommand(.showAgentPalette))
-              try XCTUnwrap(try XCTUnwrap(wc.model.agentPalette).onSetDefault)(agent)
+              let palette = try XCTUnwrap(wc.model.agentPalette)
+              try XCTUnwrap(palette.onSetDefault)(agent)
+              XCTAssertEqual(
+                palette.render.rows.map(\.label).filter { $0.hasPrefix("●") }, ["● codex"],
+                "開いているパレットの既定の印が移る")
             }
           ),
         ]
@@ -180,7 +186,8 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
       try entry.setDefault(wc, try agent("codex", in: wc))
 
       XCTAssertEqual(
-        wc.agentLauncher.resolvedDefaultCommand, "codex", "\(entry.name): ⌘⇧C は codex を起動する")
+        wc.resolveGUIAgentState(in: wc.current).defaultCommand, "codex",
+        "\(entry.name): ⌘⇧C は codex を起動する")
       XCTAssertEqual(
         try defaultAgent(of: otherId, in: wc), "claude", "\(entry.name): ほかの workspace の既定は替わらない")
       wc.dismissPalette()

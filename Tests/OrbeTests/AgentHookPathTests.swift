@@ -44,11 +44,10 @@ final class AgentHookPathTests: OrbeTestCase {
 
   private func recordStates(of tab: WorkspaceTab) -> () -> [String?] {
     var states: [String?] = []
-    let body = tab.terminalBody!
-    let onChange = body.onAgentStateChange
-    body.onAgentStateChange = { [unowned body] in
-      states.append(body.agentState)
-      onChange?()
+    let onEvent = tab.onEvent
+    tab.onEvent = { [unowned tab] event in
+      if case .agentChanged = event { states.append(tab.agentState) }
+      onEvent?(event)
     }
     return { states }
   }
@@ -109,6 +108,43 @@ final class AgentHookPathTests: OrbeTestCase {
         tab.terminalBody!.agentSlot.session,
         AgentSession(command: "codex", sessionId: "s-\(index)"), shape)
     }
+  }
+
+  func testNonInteractiveCLIsInATabLeaveItsConversationUntouched() throws {
+    let control = try startControlProcess(workspaces: ["main"])
+    let shims = ["codex": try stageCodexPlugin(), "claude": try stagePlugin()]
+    func report(_ agent: String, _ state: String) throws -> String {
+      let hook = ["/bin/sh", try XCTUnwrap(shims[agent]).path, agent, state]
+      return "printf '{}' | " + ControlProcess.shellCommand(hook, as: .newSession)
+    }
+    let directory = TestScratch.caseDir
+    try Data(try report("codex", "done").utf8).write(to: directory.appendingPathComponent("exec"))
+    let script = directory.appendingPathComponent("conversations.sh")
+    try Data(
+      """
+      \(try report("codex", "working"))
+      (cd \(ShellWord.quoted(directory.path)) && /bin/sh exec)
+      export CLAUDE_CODE_ENTRYPOINT=sdk-cli CLAUDE_CODE_SESSION_ATTENDED=0
+      \(try report("claude", "idle"))
+      export CLAUDE_CODE_SESSION_ATTENDED=1
+      \(try report("claude", "waiting"))
+      exec /bin/sleep 600
+      """.utf8
+    ).write(to: script)
+
+    let tabId = try control.target.controlSpawn(
+      workspaceId: nil, cwd: nil, command: "/bin/sh \(ShellWord.quoted(script.path))",
+      openedByJob: false
+    ).get()
+    let tab = try XCTUnwrap(control.target.controlResolveTab(tabId))
+    let states = recordStates(of: tab)
+
+    XCTAssertTrue(
+      waitUntil(ControlProcess.tabSettleTimeout) { tab.agentState == "waiting" },
+      "対話の claude の報告が届かない（agentState=\(tab.agentState ?? "nil")）")
+    XCTAssertEqual(
+      states(), ["working", "waiting"],
+      "対話の codex と claude の報告だけが届く（done は codex exec、idle は claude -p の報告）")
   }
 
   func testCodexHookFromADetachedProcessReportsNothingEvenWithTheTabsEnv() throws {

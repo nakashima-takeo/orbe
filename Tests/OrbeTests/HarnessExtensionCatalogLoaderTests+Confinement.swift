@@ -10,27 +10,24 @@ extension HarnessExtensionCatalogLoaderTests {
     let orbe = repo.appendingPathComponent(".orbe")
     let outside = TestScratch.caseDir.appendingPathComponent("outside")
     try Fixture.skill(in: outside, "linked")
-    try Fixture.write("外部", to: outside.appendingPathComponent("secret.md"))
-    try Fixture.write("外部", to: repo.appendingPathComponent("outside.md"))
-    try Fixture.write("内部", to: orbe.appendingPathComponent("prompts/inner.md"))
+    let externalAgent = "---\ndescription: 外部\n---\n外部の指示"
+    try Fixture.write(externalAgent, to: outside.appendingPathComponent("secret.md"))
+    try Fixture.write(externalAgent, to: repo.appendingPathComponent("outside.md"))
+    try Fixture.write(
+      "---\ndescription: d\n---\n内部", to: orbe.appendingPathComponent("prompts/inner.md"))
     try Fixture.symlink(
       orbe.appendingPathComponent("skills/linked"),
       to: outside.appendingPathComponent("skills/linked"))
+    try Fixture.symlink(orbe.appendingPathComponent("agents/sub/shared"), to: outside)
     try Fixture.symlink(
-      orbe.appendingPathComponent("absolute-link.md"),
+      orbe.appendingPathComponent("agents/absolute-link.md"),
       to: outside.appendingPathComponent("secret.md"))
     try FileManager.default.createSymbolicLink(
-      atPath: orbe.appendingPathComponent("relative-link.md").path,
-      withDestinationPath: "prompts/inner.md")
-    try Fixture.roles(
-      in: orbe,
-      """
-      {
-        "parent": {"description": "d", "instructionsFile": "../outside.md"},
-        "absolute-link": {"description": "d", "instructionsFile": "absolute-link.md"},
-        "relative-link": {"description": "d", "instructionsFile": "relative-link.md"}
-      }
-      """)
+      atPath: orbe.appendingPathComponent("agents/relative-link.md").path,
+      withDestinationPath: "../prompts/inner.md")
+    try FileManager.default.createSymbolicLink(
+      atPath: orbe.appendingPathComponent("agents/parent.md").path,
+      withDestinationPath: "../../outside.md")
 
     let catalog = loadExtensionCatalog(
       userRoot: TestScratch.caseDir.appendingPathComponent("home"), repository: repo,
@@ -40,38 +37,35 @@ extension HarnessExtensionCatalogLoaderTests {
     XCTAssertEqual(skills.map(\.skill.name.rawValue), ["linked"])
     XCTAssertEqual(skills.first?.skill.diagnostics.map(\.code), [.symlinkRejected])
     XCTAssertNotNil(catalog.runtime.resolveSkill(name: "linked").reason)
-    let roles = Dictionary(
-      uniqueKeysWithValues: (catalog.full.repositoryStandalone?.roles ?? []).map {
-        ($0.role.name.rawValue, $0.role)
+    let agents = Dictionary(
+      uniqueKeysWithValues: (catalog.full.repositoryStandalone?.agents ?? []).map {
+        ($0.agent.name.rawValue, $0.agent)
       })
-    XCTAssertEqual(roles["parent"]?.validity, .invalid, "`..` で .orbe の外へ出られない")
-    XCTAssertEqual(roles["absolute-link"]?.validity, .invalid, "境界外を指すリンクを辿らない")
+    XCTAssertEqual(agents["parent"]?.diagnostics.map(\.code), [.symlinkEscape])
+    XCTAssertEqual(agents["absolute-link"]?.diagnostics.map(\.code), [.symlinkEscape])
     XCTAssertEqual(
-      catalog.runtime.resolveRoleForStart(name: "relative-link").value?.instructions, "内部",
+      catalog.full.repositoryStandalone?.diagnostics.filter { $0.section == .agents }
+        .map(\.diagnostic.code), [.symlinkRejected])
+    XCTAssertEqual(
+      catalog.runtime.resolveAgentForStart(name: "relative-link").value?.instructions, "内部",
       "境界内を指すリンクは辿る")
-    XCTAssertEqual(catalog.runtime.roles.map(\.name.rawValue), ["relative-link"])
+    XCTAssertEqual(catalog.runtime.agents.map(\.name.rawValue), ["relative-link"])
   }
 
-  func testUserLayerFollowsDotfilesSymlinksAndRejectsOnlyLogicalRootEscape() throws {
+  func testUserLayerFollowsDotfilesOnceAndReportsCyclesAndBrokenLinks() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     let dotfiles = TestScratch.caseDir.appendingPathComponent("dotfiles")
     let kit = dotfiles.appendingPathComponent("kit")
     try Fixture.skill(in: kit, "k-skill")
-    try Fixture.write("論理上の親", to: kit.appendingPathComponent("r.md"))
-    try Fixture.write("物理上の親", to: dotfiles.appendingPathComponent("elsewhere/r.md"))
-    try FileManager.default.createDirectory(
-      at: dotfiles.appendingPathComponent("elsewhere/deep"), withIntermediateDirectories: true)
+    try Fixture.agent(in: dotfiles, "r", body: "共有指示")
     try Fixture.symlink(
-      kit.appendingPathComponent("shared"), to: dotfiles.appendingPathComponent("elsewhere/deep"))
-    try Fixture.write("外部", to: dotfiles.appendingPathComponent("outside.md"))
-    try Fixture.roles(
-      in: kit,
-      """
-      {
-        "r": {"description": "d", "instructionsFile": "shared/../r.md"},
-        "escape": {"description": "d", "instructionsFile": "../outside.md"}
-      }
-      """)
+      kit.appendingPathComponent("agents/shared"),
+      to: dotfiles.appendingPathComponent("agents"))
+    try Fixture.symlink(
+      dotfiles.appendingPathComponent("agents/back"), to: kit.appendingPathComponent("agents"))
+    try Fixture.symlink(
+      kit.appendingPathComponent("agents/broken.md"),
+      to: dotfiles.appendingPathComponent("missing.md"))
     try Fixture.symlink(home.appendingPathComponent("plugins/kit"), to: kit)
     try Fixture.skill(in: dotfiles, "solo")
     try Fixture.symlink(
@@ -83,19 +77,17 @@ extension HarnessExtensionCatalogLoaderTests {
 
     let runtime = catalog.runtime
     XCTAssertEqual(runtime.skills.map(\.name.rawValue), ["kit:k-skill", "solo"])
-    XCTAssertEqual(
-      runtime.resolveRoleForStart(name: "kit:r").value?.instructions, "論理上の親",
-      "`..` はシンボリックリンクの実体ではなく辿ってきた経路の親へ戻る")
-    let escape = catalog.plugin("kit", .user)?.plugin.package?.roles.first {
-      $0.name.localName == "escape"
-    }
-    XCTAssertEqual(escape?.diagnostics.map(\.code), [.symlinkEscape])
+    XCTAssertEqual(runtime.resolveAgentForStart(name: "kit:r").value?.instructions, "共有指示")
+    let package = try XCTUnwrap(catalog.plugin("kit", .user)?.plugin.package)
+    XCTAssertTrue(package.agentsIncomplete)
+    XCTAssertEqual(package.diagnostics.map(\.diagnostic.code), [.symlinkLoop])
+    XCTAssertEqual(package.agents.map(\.relativePath), ["agents/broken.md", "agents/shared/r.md"])
+    XCTAssertEqual(package.agents.first?.diagnostics.map(\.code), [.brokenSymlink])
     let paths = [
       catalog.plugin("kit", .user)?.plugin.resolvedRootPath,
       runtime.resolveSkill(name: "kit:k-skill").value?.directoryPath,
       runtime.resolveSkill(name: "solo").value?.directoryPath,
-      catalog.plugin("kit", .user)?.plugin.package?.roles.first { $0.name.localName == "r" }?
-        .instructionsFilePath,
+      package.agents.last?.filePath,
     ]
     XCTAssertEqual(
       paths,
@@ -103,7 +95,7 @@ extension HarnessExtensionCatalogLoaderTests {
         Fixture.canonicalPath(kit),
         Fixture.canonicalPath(kit.appendingPathComponent("skills/k-skill")),
         Fixture.canonicalPath(dotfiles.appendingPathComponent("skills/solo")),
-        Fixture.canonicalPath(kit.appendingPathComponent("r.md")),
+        Fixture.canonicalPath(dotfiles.appendingPathComponent("agents/r.md")),
       ])
     XCTAssertFalse(paths.contains { $0?.hasPrefix("/private/") == true })
   }

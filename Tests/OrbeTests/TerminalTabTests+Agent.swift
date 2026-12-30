@@ -74,7 +74,7 @@ extension TerminalTabTests {
       let message = step.text.map { AgentMessage(text: $0, source: step.source) }
       setReportedState(tab, step.state, at: now, message: message)
       let report = try XCTUnwrap(tab.terminalBody!.agentReport)
-      XCTAssertEqual(report.message?.text, step.shows, "\(index): \(step.why)")
+      XCTAssertEqual(shownMessage(of: tab), step.shows, "\(index): \(step.why)")
       XCTAssertEqual(report.stateChangedAt, changedAt, "\(index): \(step.why)")
     }
   }
@@ -96,10 +96,12 @@ extension TerminalTabTests {
     tab.terminalBody!.applyReport(
       AgentHookReport(
         agent: "claude", state: "done", message: AgentMessage(text: long, source: "unknown")))
-    let message = tab.terminalBody!.agentReport?.message
-    XCTAssertEqual(message?.text.hasPrefix("]0;x2J"), true)
-    XCTAssertEqual(message?.text.unicodeScalars.count, 1000)
-    XCTAssertNil(message?.source)
+    guard case .text(let message)? = tab.terminalBody!.agentReport?.message else {
+      return XCTFail("文言が無い")
+    }
+    XCTAssertTrue(message.text.hasPrefix("]0;x2J"))
+    XCTAssertEqual(message.text.unicodeScalars.count, 1000)
+    XCTAssertNil(message.source)
   }
 
   func testTheTextOfAProgramStatusIsUsedOnlyWithinTheLimitsOfAReport() {
@@ -113,7 +115,7 @@ extension TerminalTabTests {
         ProgramStatus(state: .blocked, app: "claude-code", message: text))
 
       XCTAssertEqual(tab.agentState, "waiting")
-      XCTAssertEqual(tab.terminalBody!.agentReport?.message?.text, used)
+      XCTAssertEqual(shownMessage(of: tab), used)
     }
   }
 
@@ -183,7 +185,7 @@ extension TerminalTabTests {
     XCTAssertEqual(tab.agentState, "idle")
     XCTAssertEqual(
       tab.terminalBody!.agentSlot.session, session, "resume 用の同一性（command・sessionId）は保持")
-    XCTAssertEqual(tab.terminalBody!.agentSlot.report?.message, question, "文言は保持")
+    XCTAssertEqual(tab.terminalBody!.agentSlot.report?.message, .text(question), "文言は保持")
     XCTAssertEqual(
       tab.terminalBody!.agentSlot.report?.stateChangedAt, reportedAt, "報告以外の書き戻しは打刻を進めない")
   }

@@ -61,7 +61,7 @@ extension HarnessParentHandoffEngineTests {
 
   func testBlockersRejectBusyStatesAndSleepingChildrenStayResumableAfterHandoff() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let hub = try Support.awaitMain {
       try await HarnessHub.start(Support.makeOptions(kind: .claude, contextProvider: provider))
     }
@@ -85,7 +85,7 @@ extension HarnessParentHandoffEngineTests {
     hub.interrupt()
 
     hub.submitHuman(
-      try Support.toolLine("Agent", ["role": "worker", "prompt": "!say 子の結果\n!hang"]))
+      try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say 子の結果\n!hang"]))
     pumpMain(
       until: {
         hub.pendingEntries(forSession: "s2").contains(.message(text: "子の結果"))

@@ -39,13 +39,13 @@ extension PullRequestPaneTests {
     let other = host(root)
     shownWithRows(other)
     let previous = try XCTUnwrap(hosted.pane.pullRequest.state)
-    hosted.tab.group.view.show(.tab, animated: false)
+    hosted.tab.faces.view.show(.tab, animated: false)
     gitHub.number = 10
     other.pane.pullRequest.refresh()
     pumpMain(
       until: { other.pane.pullRequest.state.map { $0 !== previous && $0.review != nil } ?? false },
       "前提: ほかの面が次の PR を見る")
-    hosted.tab.group.view.show(.editor, animated: false)
+    hosted.tab.faces.view.show(.editor, animated: false)
     let field = try openReview(hosted)
     let review = hosted.pane.reviewPopup
     let state = try XCTUnwrap(hosted.pane.pullRequest.state)

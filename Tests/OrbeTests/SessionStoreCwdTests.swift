@@ -8,8 +8,9 @@ final class SessionStoreCwdTests: OrbeTestCase {
   {
     let ws = Workspace(name: "ws", rootPath: rootPath)
     ws.tabs = tabs
-    if tabs.indices.contains(selected) { ws.selection = .tab(tabs[selected]) }
-    return (SessionStore(workspaces: [ws], activeWorkspace: 0))
+    let selections: [UUID: ScreenState.Selection] =
+      tabs.indices.contains(selected) ? [ws.id: .tab(tabs[selected])] : [:]
+    return SessionStore(workspaces: [ws], activeWorkspace: 0, selections: selections)
   }
 
   func testZeroTabsFallsBackToWorkspaceRootPath() {

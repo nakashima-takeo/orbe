@@ -10,14 +10,14 @@ import XCTest
 final class EditorPaneViewCloseTests: OrbeTestCase {
   func testFileTabCloseDoesNotMoveTheFocus() throws {
     let dir = TestScratch.caseDir
-    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 900)
     let outsider = NSTextField(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
-    tab.group.view.addSubview(outsider)
+    tab.faces.view.addSubview(outsider)
     XCTAssertTrue(window.makeFirstResponder(outsider))
-    let a = try tab.group.editor.open(try caseFile("a.txt", "a"), as: .pinned)
-    let b = try tab.group.editor.open(try caseFile("b.txt", "b"), as: .pinned)
+    let a = try tab.faces.editor.open(try caseFile("a.txt", "a"), as: .pinned)
+    let b = try tab.faces.editor.open(try caseFile("b.txt", "b"), as: .pinned)
     XCTAssertTrue(pane.document === b)
 
     pane.requestClose([b.url])
@@ -33,17 +33,17 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
     weak var tree: FileTree?
     weak var document: EditorDocument?
     weak var service: RootFiles?
-    var keeper: WorkspaceTab? = WorkspaceTab.alone(
+    var keeper: LoneTab? = LoneTab(
       cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let keeperWindow = mountEditor(try XCTUnwrap(keeper), width: 900)
 
     try autoreleasepool {
-      let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+      let tab = LoneTab(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
       let window = mountEditor(tab, width: 900)
-      let opened = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+      let opened = try tab.faces.editor.open(repo.url("a.txt"), as: .pinned)
       window.makeFirstResponder(opened.surface.placeView)
-      pane = tab.group.view.editor
-      tree = tab.group.view.editor.tree
+      pane = tab.faces.view.editor
+      tree = tab.faces.view.editor.tree
       document = opened
       service = RootFiles.shared(for: repo.root)
       XCTAssertNotNil(service, "前提: 2 つの連が同じ根を握っている")
@@ -66,12 +66,12 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
     weak var list: EditorDiffList?
     weak var pane: EditorPaneView?
     autoreleasepool {
-      let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-      window.contentView = tab.group.view.editor
+      let tab = LoneTab(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+      window.contentView = tab.faces.view.editor
       pumpMain(
-        until: { tab.group.view.editor.diffList != nil }, "前提: 本体に Changes の区分の一覧が出る")
-      list = tab.group.view.editor.diffList
-      pane = tab.group.view.editor
+        until: { tab.faces.view.editor.diffList != nil }, "前提: 本体に Changes の区分の一覧が出る")
+      list = tab.faces.view.editor.diffList
+      pane = tab.faces.view.editor
     }
     XCTAssertNil(list, "差分の並びはセッションと一緒に解放される")
     let shown = try XCTUnwrap(pane, "前提: 面は窓に残る")
@@ -96,10 +96,10 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
     state.attach(repo: try repo.open(), fetchRemote: nil, headRemote: nil)
     let window = paneWindow()
     try autoreleasepool {
-      let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-      tab.group.editor.selectScreen(.pullRequest)
-      window.contentView = tab.group.view.editor
-      try tab.group.editor.openDiff(
+      let tab = LoneTab(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+      tab.faces.editor.selectScreen(.pullRequest)
+      window.contentView = tab.faces.view.editor
+      try tab.faces.editor.openDiff(
         EditorDiff.Key(root: repo.root, path: "a.txt", kind: .pullRequest(state)))
       XCTAssertTrue(state.isWatched, "前提: 本体に出た PR の diff が PR ごとの状態を見ている")
     }
@@ -124,9 +124,9 @@ final class EditorPaneViewCloseTests: OrbeTestCase {
     weak var service: RootFiles?
 
     autoreleasepool {
-      let tab = WorkspaceTab.alone(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+      let tab = LoneTab(cwd: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
       let window = mountEditor(tab, width: 900)
-      let editorPane = tab.group.view.editor
+      let editorPane = tab.faces.view.editor
       editorPane.switchScreen(.pullRequest)
       pumpMain(until: { !editorPane.pullRequest.layout.items.isEmpty }, "前提: PR の行が揃う")
       editorPane.selectPullRequestTab(.commits)

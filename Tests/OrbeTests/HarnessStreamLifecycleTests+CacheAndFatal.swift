@@ -16,7 +16,7 @@ extension HarnessStreamLifecycleTests {
     }
 
     let body = HarnessTabBody(
-      conversationId: convId, cwd: cwd, hostView: HarnessTabHostView(), binding: .fresh())
+      conversationId: convId, cwd: cwd, binding: .fresh())
     defer { body.detachForClose() }
     let model = HarnessStreamModel(body: body)
     var fatalBodyChangeCount = 0
@@ -88,10 +88,10 @@ extension HarnessStreamLifecycleTests {
         content: [.diff(path: "A.swift", oldText: "old-a\n", newText: "new-a\n")], output: ""))
     let sessions = [
       HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
         model: "claude-opus-4-6", state: .working),
       HarnessStreamSessionSummary(
-        id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "worker", roleSource: .user,
+        id: "s2", seq: 2, kind: .codex, parentId: "s1", agent: "worker", agentSource: .user,
         model: "gpt-5.4-codex", state: .working),
     ]
     let model = HarnessStreamModel.preview(
@@ -173,10 +173,10 @@ extension HarnessStreamLifecycleTests {
   func testCurrentSessionReusePreventsCacheThrashingBeyondBoundedLimits() {
     let sessions = [
       HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
         model: "claude-opus-4-6", state: .working),
       HarnessStreamSessionSummary(
-        id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "worker", roleSource: .user,
+        id: "s2", seq: 2, kind: .codex, parentId: "s1", agent: "worker", agentSource: .user,
         model: "gpt-5.4-codex", state: .idle),
     ]
     let diffEntries: [HarnessEntry] = (0..<135).map { idx in
@@ -230,7 +230,7 @@ extension HarnessStreamLifecycleTests {
     }
 
     let body = HarnessTabBody(
-      conversationId: convId, cwd: cwd, hostView: HarnessTabHostView(), binding: .fresh())
+      conversationId: convId, cwd: cwd, binding: .fresh())
     defer { body.detachForClose() }
     let model = HarnessStreamModel(body: body)
     body.onChange = { [weak model] change in

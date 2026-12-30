@@ -5,6 +5,25 @@ import XCTest
 @testable import Orbe
 
 extension HarnessPluginsSubpaletteTests {
+  func testListAndDetailCountOneNameAndIdentifyBothCollidingFiles() throws {
+    let env = try HarnessPluginsTestEnv.make { userRoot, _ in
+      let kit = userRoot.appendingPathComponent("plugins/kit")
+      try Fixture.agent(in: kit, "a/check")
+      try Fixture.agent(in: kit, "b/check")
+    }
+    defer { env.store.close() }
+    let ctrl = try open(env)
+    let group = try XCTUnwrap(ctrl.group(named: "kit"))
+    let info = HarnessPluginDetailInfoModel(
+      group: group, view: ctrl.catalog.full, l10n: env.palette.localization)
+
+    XCTAssertEqual(env.palette.render.rows.first?.label, "kit  有効 · エージェント 1")
+    let agents = try XCTUnwrap(info.items?.agents)
+    XCTAssertEqual(agents.displayCount, 1)
+    XCTAssertEqual(
+      agents.items.map(\.location?.text), ["agents/a/check.md", "agents/b/check.md"])
+  }
+
   func testRightTogglesEnablementRow() throws {
     let env = try makeEnv()
     defer { env.store.close() }

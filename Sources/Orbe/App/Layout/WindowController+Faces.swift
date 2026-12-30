@@ -9,10 +9,10 @@ extension WindowController {
   }
 
   var presentation: Presentation {
-    switch current.selection {
+    switch store.screen.selection(of: current) {
     case .empty: .empty
     case .tab(let tab):
-      if tab !== editorShownTab {
+      if !store.screen.showsEditor {
         .tab(tab)
       } else if optionHold.isHolding {
         .peek(tab)
@@ -33,7 +33,7 @@ extension WindowController {
   var chromeLocation: WorkspaceTab.Location? {
     switch presentation {
     case .tab(let tab): store.isHomeTab(tab) ? nil : .cwd(tab.cwd)
-    case .editor(let tab), .peek(let tab): tab.group.editorLocation
+    case .editor(let tab), .peek(let tab): faces(of: tab.group).editorLocation
     case .empty: nil
     }
   }
@@ -57,7 +57,7 @@ extension WindowController {
   func optionHoldDidChange() {
     switch presentation {
     case .editor(let tab), .peek(let tab):
-      tab.group.view.show(facesMode(of: tab.group), animated: true)
+      faces(of: tab.group).view.show(facesMode(of: tab.group), animated: true)
       consumeVisibleTabDone()
     case .tab, .empty: break
     }
@@ -72,11 +72,11 @@ extension WindowController {
   }
 
   func toggleEditorFace() {
-    guard let tab = activeTab else {
+    guard activeTab != nil else {
       openRootEditorTab()
       return
     }
-    editorShownTab = editorShownTab === tab ? nil : tab
+    store.setShowsEditor(!store.screen.showsEditor)
     renderSelection(animated: true)
   }
 
@@ -93,17 +93,17 @@ extension WindowController {
       return
     }
     select(.tab(tab))
-    body.paste(reference.terminalInput(from: body.cwd))
+    surfaceView(of: tab)?.surface?.paste(reference.terminalInput(from: body.cwd))
   }
 
   func findInProject() {
     if let tab = activeTab {
-      let pane = tab.group.view.editor
+      let pane = faces(of: tab.group).view.editor
       let seed = pane.projectSearchSeed()
       showInEditor(tab)
       pane.showProjectSearch(seed: seed)
     } else if let tab = openRootEditorTab() {
-      tab.group.view.editor.showProjectSearch(seed: nil)
+      faces(of: tab.group).view.editor.showProjectSearch(seed: nil)
     }
   }
 }

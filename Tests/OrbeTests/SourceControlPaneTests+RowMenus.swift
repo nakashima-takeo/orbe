@@ -164,7 +164,7 @@ extension SourceControlPaneTests {
     let new = try menu(hosted, .file(.changes, "new.txt"))
     let section = try menu(hosted, .section(.changes))
 
-    hosted.tab.group.rekey(other)
+    hosted.tab.faces.rekey(other)
     pumpMain(until: { hosted.scm.changes.changes.count == 2 }, "新しい根の行")
     let items: [(NSMenu, L10nKey)] = [
       (edited, .editorScmStage), (edited, .editorScmDiscard), (new, .editorScmDiscard),

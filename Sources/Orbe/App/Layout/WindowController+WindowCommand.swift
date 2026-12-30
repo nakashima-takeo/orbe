@@ -8,8 +8,8 @@ extension WindowController {
     case .nextTab: nextTab()
     case .prevTab: prevTab()
     case .switchWorkspace: showWorkspacePalette()
-    case .launchDefaultAgent: agentLauncher.launchDefault()
-    case .showAgentPalette: agentLauncher.showPalette()
+    case .launchDefaultAgent: launchDefaultAgent()
+    case .showAgentPalette: showAgentPalette()
     case .showWorktreePalette: showWorktreePalette()
     case .newTab: newTab()
     case .openEditor: openEditor()
@@ -53,6 +53,6 @@ extension WindowController {
 
   var activeHarnessOwnsKeyRouting: Bool {
     guard case .tab(let tab) = presentation else { return false }
-    return tab.harnessBody?.hostView.ownsKeyRouting == true
+    return harnessHost(of: tab)?.ownsKeyRouting == true
   }
 }

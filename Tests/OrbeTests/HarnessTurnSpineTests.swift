@@ -137,7 +137,8 @@ final class HarnessTurnSpineTests: OrbeTestCase {
       human("t1"),
       .agentStarted(
         .init(
-          child: "s2", childKind: .codex, role: "plan", roleSource: .user, skill: nil, group: "g1",
+          child: "s2", childKind: .codex, agent: "plan", agentSource: .user, skill: nil,
+          group: "g1",
           model: "gpt-5.4", assigned: true)),
       .outcome(.completed(waits: [.child("s2")], reportedTo: nil, held: false, meta: nil)),
       .delivered(items: [
@@ -303,7 +304,7 @@ extension HarnessTurnSpineTests {
 
   func connected(resumed: Bool, model: String?) -> HarnessConnectedEntry {
     HarnessConnectedEntry(
-      resumed: resumed, agent: "claude-agent-acp", version: "1.0", role: nil, roleSource: nil,
+      resumed: resumed, acpAgent: "claude-agent-acp", version: "1.0", agent: nil, agentSource: nil,
       systemPromptDelivery: .standard, tools: [], model: model)
   }
 
@@ -312,8 +313,8 @@ extension HarnessTurnSpineTests {
     model: String? = "claude-opus-4-6", state: HarnessSessionState
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
-      id: id, seq: Int(id.dropFirst()) ?? 1, kind: kind, parentId: parent, role: nil,
-      roleSource: nil, model: model, state: state)
+      id: id, seq: Int(id.dropFirst()) ?? 1, kind: kind, parentId: parent, agent: nil,
+      agentSource: nil, model: model, state: state)
   }
 
   func tool(

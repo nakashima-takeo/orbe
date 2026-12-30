@@ -124,8 +124,17 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "q", source: "notification")))
+
+    tab.terminalBody!.applyProgramStatus(ProgramStatus(state: .error, app: "codex"))
+    XCTAssertEqual(wc.attentionStore.transient?.row?.state, "done", "通知だけで状態が決まる CLI でも立てる")
+    wc.attentionStore.transient = nil
+    tab.terminalBody!.applyProgramStatus(
+      ProgramStatus(state: .error, app: "codex", message: "usage limit"))
+    XCTAssertNil(wc.attentionStore.transient, "状態が変わらない通知では立てない")
+    wc.deliverReport(tab: tab, report: AgentHookReport(agent: "codex", state: "done"))
+    XCTAssertNil(wc.attentionStore.transient, "通知だけで状態が決まる CLI の hook の報告では立てない")
     XCTAssertEqual(
-      sound.played.map(\.event), [.waiting, .done, .waiting], "音もピルと同じ変化でだけ鳴る")
+      sound.played.map(\.event), [.waiting, .done, .waiting, .done], "音もピルと同じ変化でだけ鳴る")
   }
 
   func testTransientSuppressedOnVisibleTab() throws {
@@ -219,6 +228,6 @@ final class WindowControllerReportAgentTests: OrbeTestCase {
     wc.focusAttentionRow(row)
     XCTAssertEqual(wc.presentedOverlay, .none, "作業が走っていなければ画面を閉じる")
     XCTAssertTrue(wc.activeTab === tabs[0], "そのタブへ移る")
-    XCTAssertTrue(wc.window.firstResponder === tabs[0].surface, "そのタブの端末がフォーカスを受ける")
+    XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: tabs[0]), "そのタブの端末がフォーカスを受ける")
   }
 }

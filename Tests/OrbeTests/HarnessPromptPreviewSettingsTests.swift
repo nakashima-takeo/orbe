@@ -21,16 +21,6 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
       .write(to: dir.appendingPathComponent("SKILL.md"))
   }
 
-  func writeRoles(in packageRoot: URL, _ json: String) throws {
-    try FileManager.default.createDirectory(at: packageRoot, withIntermediateDirectories: true)
-    try Data(json.utf8).write(to: packageRoot.appendingPathComponent("roles.json"))
-  }
-
-  static let fixtureRolesJSON = #"""
-    "helper": {"description": "h", "instructions": "hb"},
-    "worker": {"description": "w", "instructions": "worker-body"}
-    """#
-
   private func makeFixture() throws -> Fixture {
     let base = TestScratch.caseDir.appendingPathComponent(
       "preview-fx-\(UUID().uuidString)", isDirectory: true)
@@ -40,7 +30,8 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
 
     try writeSkill(at: userRoot.appendingPathComponent("skills/alpha"), name: "alpha", desc: "a")
     try writeSkill(at: userRoot.appendingPathComponent("skills/beta"), name: "beta", desc: "b")
-    try writeRoles(in: userRoot, "{\(Self.fixtureRolesJSON)}")
+    try ExtensionCatalogFixture.agent(in: userRoot, "helper", description: "h", body: "hb")
+    try ExtensionCatalogFixture.agent(in: userRoot, "worker", description: "w", body: "worker-body")
     try Data("claude-shared-body\n".utf8).write(to: repo.appendingPathComponent("CLAUDE.md"))
 
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: repo.path))
@@ -79,7 +70,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
       model.preview.sections.map(\.kind),
       [
         .baseTemplate, .globalInstruction, .sharedInstruction(.claudeMd),
-        .repositoryInstruction, .workspaceInstruction, .skills, .roles,
+        .repositoryInstruction, .workspaceInstruction, .skills, .agents,
       ], "追記順: グローバル → チーム共有補完 → リポジトリ共通 → workspace 固有")
 
     try writeSkill(at: fx.userRoot.appendingPathComponent("skills/gamma"), name: "gamma", desc: "g")
@@ -88,14 +79,14 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
       .orbeAppend, file: .claudeMd, agent: .codex, scope: .global)
     try fx.store.revokeSharedInstructionTrust(scope: fx.target.scope, file: .claudeMd)
 
-    model.selectAgent(.codex)
+    model.selectCLI(.codex)
     XCTAssertEqual(model.preview.skillCount, 2, "入場時 1 回読込のカタログを保持しディスク再走査しない")
     XCTAssertTrue(model.preview.text.contains("global-inst"), "入場時スナップショットの指示を保持する")
     XCTAssertFalse(model.preview.text.contains("global-updated"))
     XCTAssertEqual(model.instructionCharCount(for: .globalInstruction), "global-inst".count)
     XCTAssertFalse(model.preview.text.contains("claude-shared-body"), "入場時は codex 既定 cli-native")
 
-    model.selectAgent(.claude)
+    model.selectCLI(.claude)
     XCTAssertTrue(
       model.preview.text.contains("claude-shared-body"), "入場時スナップショットの信頼記録を維持する")
 
@@ -105,14 +96,14 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     XCTAssertEqual(reentered.instructionCharCount(for: .globalInstruction), "global-updated".count)
     XCTAssertFalse(reentered.preview.text.contains("claude-shared-body"), "再入場で信頼取消が反映される")
 
-    reentered.selectAgent(.codex)
+    reentered.selectCLI(.codex)
     let codexEntry = try XCTUnwrap(
       reentered.preview.sharedInstructions.entries.first { $0.file == .claudeMd })
     XCTAssertEqual(codexEntry.policy.mode, .orbeAppend, "再入場で codex 方針変更が反映される")
     XCTAssertNil(codexEntry.includedContent, "信頼取消済みのため補完されない")
   }
 
-  func testAgentRoleSwitchingDisplayTruncationAndFullTextClipboardCopy() throws {
+  func testCLIAgentSwitchingDisplayTruncationAndFullTextClipboardCopy() throws {
     let fx = try makeFixture()
     defer { fx.store.close() }
     let longInstruction = String(repeating: "あ", count: 35_000)
@@ -136,7 +127,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     palette.openSubpalette(.harnessPromptPreview)
     let ctrl = try XCTUnwrap(palette.activeSubpalette as? HarnessPromptPreviewSubpaletteController)
 
-    XCTAssertEqual(ctrl.previewModel.activeAgent, .codex, "初期 CLI は直近の手動選択より全体優先順の先頭を優先する")
+    XCTAssertEqual(ctrl.previewModel.activeCLI, .codex, "初期 CLI は直近の手動選択より全体優先順の先頭を優先する")
     XCTAssertTrue(palette.render.customBodyFocusesCard)
     XCTAssertEqual(palette.render.segments.map(\.label), ["claude", "codex", "agy"])
     XCTAssertTrue(palette.render.segments[1].active)
@@ -150,13 +141,13 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     XCTAssertEqual(copiedTexts, [ctrl.previewModel.preview.text], "コピーは切り詰め前の完全原文")
 
     XCTAssertTrue(palette.render.onTab())
-    XCTAssertEqual(ctrl.previewModel.activeAgent, .agy)
+    XCTAssertEqual(ctrl.previewModel.activeCLI, .agy)
     XCTAssertTrue(palette.render.segments[2].active)
     XCTAssertFalse(ctrl.previewModel.copiedFeedback)
 
-    let workerId = HarnessRoleIdentity(name: "worker", source: .user)
-    ctrl.previewModel.selectTarget(.role(workerId))
-    XCTAssertTrue(ctrl.previewModel.hasAppliedRoleBody)
+    let workerId = HarnessAgentIdentity(name: "worker", source: .user)
+    ctrl.previewModel.selectTarget(.agent(workerId))
+    XCTAssertTrue(ctrl.previewModel.hasAppliedAgentBody)
     XCTAssertTrue(ctrl.previewModel.preview.text.contains("worker-body"))
 
     palette.render.onLeft()
@@ -172,9 +163,9 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     try writeSkill(
       at: fx.repo.appendingPathComponent(".orbe/skills/evil-skill"),
       name: "evil-skill", desc: "UNTRUSTED_SKILL_SECRET")
-    try writeRoles(
-      in: fx.repo.appendingPathComponent(".orbe"),
-      #"{"evil-role": {"description": "evil", "instructions": "UNTRUSTED_ROLE_SECRET"}}"#)
+    try ExtensionCatalogFixture.agent(
+      in: fx.repo.appendingPathComponent(".orbe"), "evil-agent", description: "evil",
+      body: "UNTRUSTED_AGENT_SECRET")
 
     let ctx = HarnessSettingsContext(
       configStore: fx.store, workspaceId: fx.workspaceId, workspaceName: "main",
@@ -184,37 +175,36 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
 
     let model = HarnessPromptPreviewModel(context: ctx)
     XCTAssertFalse(
-      model.availableRoles.contains { $0.identity.name == "evil-role" },
-      "未信頼リポジトリ役割は役割ピッカー候補へ出さない")
+      model.availableAgents.contains { $0.identity.name == "evil-agent" },
+      "未信頼リポジトリエージェントはエージェントピッカー候補へ出さない")
     XCTAssertEqual(model.preview.skillCount, 2, "未信頼スキルは件数に含めない")
-    XCTAssertEqual(model.preview.roleCount, 2, "未信頼役割は件数に含めない")
+    XCTAssertEqual(model.preview.agentCount, 2, "未信頼エージェントは件数に含めない")
     XCTAssertFalse(model.preview.text.contains("UNTRUSTED_SKILL_SECRET"))
-    XCTAssertFalse(model.preview.text.contains("UNTRUSTED_ROLE_SECRET"))
+    XCTAssertFalse(model.preview.text.contains("UNTRUSTED_AGENT_SECRET"))
 
-    let untrustedRole = HarnessRoleIdentity(name: "evil-role", source: .repository)
+    let untrustedAgent = HarnessAgentIdentity(name: "evil-agent", source: .repository)
     let denied = HarnessPromptComposer.previewRuntime(
-      kind: .claude, target: .role(untrustedRole), workspaceId: fx.workspaceId,
+      kind: .claude, target: .agent(untrustedAgent), workspaceId: fx.workspaceId,
       catalog: model.catalog, config: fx.store.snapshot())
-    XCTAssertNotNil(denied.roleUnavailableReason, "未信頼役割のプレビューは利用不可理由を返す")
+    XCTAssertNotNil(denied.agentUnavailableReason, "未信頼エージェントのプレビューは利用不可理由を返す")
     XCTAssertEqual(denied.skillCount, 0)
-    XCTAssertEqual(denied.roleCount, 0)
+    XCTAssertEqual(denied.agentCount, 0)
     XCTAssertFalse(
       denied.sections.contains {
-        if case .roleBody = $0.kind { return true }
-        return $0.kind == .skills || $0.kind == .roles
-      }, "利用不可役割では役割本文・ツール一覧を出さない")
-    XCTAssertFalse(denied.text.contains("UNTRUSTED_ROLE_SECRET"))
+        if case .agentBody = $0.kind { return true }
+        return $0.kind == .skills || $0.kind == .agents
+      }, "利用不可エージェントではエージェント本文・ツール一覧を出さない")
+    XCTAssertFalse(denied.text.contains("UNTRUSTED_AGENT_SECRET"))
   }
 
-  func testSectionBodyCharCountEmptyRoleBodyAndHiddenCharacterPreview() throws {
+  func testSectionBodyCharCountEmptyAgentBodyAndHiddenCharacterPreview() throws {
     let fx = try makeFixture()
     defer { fx.store.close() }
 
-    try writeRoles(
-      in: fx.userRoot,
-      "{\(Self.fixtureRolesJSON), "
-        + #""empty-body": {"description": "empty role", "instructions": "  \r\n\t "}, "#
-        + #""zwsp-body": {"description": "zwsp role", "instructions": "\u200b"}}"#)
+    try ExtensionCatalogFixture.agent(
+      in: fx.userRoot, "empty-body", description: "empty agent", body: "  \r\n\t ")
+    try ExtensionCatalogFixture.agent(
+      in: fx.userRoot, "zwsp-body", description: "zwsp agent", body: "\u{200B}")
     try fx.store.setInstruction("  para1\r\n\r\npara2\u{202E}  ", scope: .global)
     try fx.store.setInstruction("X", scope: .workspace(fx.workspaceId))
 
@@ -234,7 +224,7 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
       model.instructionCharCount(for: .globalInstruction), expectedGlobalBody.count,
       "複数段落を含む指示も section.body.count で正確に数える")
     XCTAssertEqual(model.instructionCharCount(for: .workspaceInstruction), 1)
-    XCTAssertFalse(model.hasAppliedRoleBody, ".root 選択時は hasAppliedRoleBody == false")
+    XCTAssertFalse(model.hasAppliedAgentBody, ".root 選択時は hasAppliedAgentBody == false")
 
     XCTAssertTrue(model.containsHiddenCharacters)
     XCTAssertTrue(model.displayText.contains("\\u{202E}"))
@@ -242,17 +232,17 @@ final class HarnessPromptPreviewSettingsTests: OrbeTestCase {
     XCTAssertEqual(copied, [model.preview.text])
     XCTAssertTrue(copied[0].contains("\u{202E}"), "コピーはエスケープ前の生原本をそのまま渡す")
 
-    let emptyRoleId = HarnessRoleIdentity(name: "empty-body", source: .user)
-    model.selectTarget(.role(emptyRoleId))
-    XCTAssertNil(model.preview.roleUnavailableReason, "前提: 有効役割として解決される")
-    XCTAssertFalse(model.preview.sections.contains { $0.kind == .roleBody(emptyRoleId) })
-    XCTAssertFalse(model.hasAppliedRoleBody, "指示が空の有効役割は役割の指示なしと判定する")
+    let emptyAgentId = HarnessAgentIdentity(name: "empty-body", source: .user)
+    model.selectTarget(.agent(emptyAgentId))
+    XCTAssertNil(model.preview.agentUnavailableReason, "前提: 有効エージェントとして解決される")
+    XCTAssertFalse(model.preview.sections.contains { $0.kind == .agentBody(emptyAgentId) })
+    XCTAssertFalse(model.hasAppliedAgentBody, "指示が空の有効エージェントはエージェントの指示なしと判定する")
 
-    let zwspRoleId = HarnessRoleIdentity(name: "zwsp-body", source: .user)
-    model.selectTarget(.role(zwspRoleId))
+    let zwspAgentId = HarnessAgentIdentity(name: "zwsp-body", source: .user)
+    model.selectTarget(.agent(zwspAgentId))
     let zwspSection = try XCTUnwrap(
-      model.preview.sections.first { $0.kind == .roleBody(zwspRoleId) })
+      model.preview.sections.first { $0.kind == .agentBody(zwspAgentId) })
     XCTAssertEqual(zwspSection.body, "\u{200B}")
-    XCTAssertTrue(model.hasAppliedRoleBody, "U+200B のみの指示も出力されるため役割の指示ありと判定する")
+    XCTAssertTrue(model.hasAppliedAgentBody, "U+200B のみの指示も出力されるためエージェントの指示ありと判定する")
   }
 }

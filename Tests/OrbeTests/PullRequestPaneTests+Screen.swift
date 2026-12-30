@@ -38,17 +38,17 @@ extension PullRequestPaneTests {
     let root = try registeredRoot()
     let hosted = host(root)
     var redraws = 0
-    hosted.tab.group.onLocationChange = { redraws += 1 }
-    hosted.tab.group.editor.selectScreen(.pullRequest)
-    XCTAssertEqual(hosted.tab.group.editorLocation, .root(root), "PR が分かるまでは根だけ")
+    hosted.tab.faces.onLocationChange = { redraws += 1 }
+    hosted.tab.faces.editor.selectScreen(.pullRequest)
+    XCTAssertEqual(hosted.tab.faces.editorLocation, .root(root), "PR が分かるまでは根だけ")
     pumpMain(
-      until: { hosted.tab.group.editorLocation == .pullRequest(number: 9, root: root) }, "今の PR と根")
+      until: { hosted.tab.faces.editorLocation == .pullRequest(number: 9, root: root) }, "今の PR と根")
 
     redraws = 0
     gitHub.number = 10
     hosted.pane.pullRequest.refresh()
     pumpMain(
-      until: { hosted.tab.group.editorLocation == .pullRequest(number: 10, root: root) },
+      until: { hosted.tab.faces.editorLocation == .pullRequest(number: 10, root: root) },
       "次の PR の番号")
     XCTAssertGreaterThan(redraws, 0, "上位へ描き直しを求める")
   }
@@ -59,7 +59,7 @@ extension PullRequestPaneTests {
     let panel = hosted.pane.pullRequest
     let first = try XCTUnwrap(panel.state)
     openDiff("b.swift", hosted)
-    let session = hosted.tab.group.editor
+    let session = hosted.tab.faces.editor
     XCTAssertNotNil(session.heldDiffList(on: .pullRequest), "前提: 概要の一覧を保持している")
     XCTAssertNotNil(hosted.pane.diff, "前提: 個別の差分を開いている")
 

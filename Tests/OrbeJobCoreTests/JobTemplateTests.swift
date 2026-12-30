@@ -131,7 +131,7 @@ final class JobTemplateTests: XCTestCase {
       (Fixture.command("b", ["env": [value: "x"]]), ".env[\"\(value)\"]"),
       (Fixture.command("b", ["when": "'\(value)' != 'x'"]), ".when"),
       (Fixture.harness("b", ["skill": value]), ".skill"),
-      (Fixture.harness("b", ["role": value]), ".role"),
+      (Fixture.harness("b", ["agent": value]), ".agent"),
       (Fixture.harness("b", ["cli": "claude", "model": value]), ".model"),
       (Fixture.harness("b", ["cli": "claude", "model": "opus", "effort": value]), ".effort"),
       (Fixture.subjob("b", "other", ["params": [value: "x"]]), ".params[\"\(value)\"]"),

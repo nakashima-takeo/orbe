@@ -21,11 +21,11 @@ extension EditorDiffPerfTests {
       var first: [(cpu: Double, wall: Double)] = []
       for _ in 0..<3 {
         first.append(
-          try mainTime { settle(try tab.group.editor.openDiff(key), name) })
-        if let document = tab.group.editor.diff(on: .changes)?.document {
+          try mainTime { settle(try tab.faces.editor.openDiff(key), name) })
+        if let document = tab.faces.editor.diff(on: .changes)?.document {
           XCTAssertTrue(pumpUntilCaughtUp(document))
         }
-        tab.group.editor.closeDiff(on: .changes)
+        tab.faces.editor.closeDiff(on: .changes)
       }
       reportTimes("\(name) first", first)
       if path != "gone.swift" {
@@ -33,14 +33,14 @@ extension EditorDiffPerfTests {
       }
       var restaged: [(cpu: Double, wall: Double)] = []
       for k in 0..<3 {
-        let diff = try tab.group.editor.openDiff(key)
+        let diff = try tab.faces.editor.openDiff(key)
         settle(diff, name)
         pumpMain(
           until: { diff.old?.text.utf8Length == committed.utf8.count && diff.isCaughtUp },
           timeout: 60, "\(name): 前提: 古い側は HEAD の版")
         settle(diff, name)
         restaged.append(try restage(repo, diff, path: path, text: committed + "staged \(k)\n"))
-        tab.group.editor.closeDiff(on: .changes)
+        tab.faces.editor.closeDiff(on: .changes)
         XCTAssertTrue(repo.git(["reset", "-q", "--", path]).isSuccess)
       }
       reportTimes("\(name) restage", restaged)
@@ -111,9 +111,9 @@ extension EditorDiffPerfTests {
   }
 
   private func openAfterFiles(
-    _ tab: WorkspaceTab, _ window: NSWindow, _ key: EditorDiff.Key, _ name: String
+    _ tab: LoneTab, _ window: NSWindow, _ key: EditorDiff.Key, _ name: String
   ) throws -> [(cpu: Double, wall: Double)] {
-    let session = tab.group.editor
+    let session = tab.faces.editor
     var times: [(cpu: Double, wall: Double)] = []
     for _ in 0..<3 {
       session.selectScreen(.files)

@@ -83,7 +83,7 @@ extension HarnessAutoFallbackEngineTests {
 
   func testChildExhaustionWithoutLimitFailsChildAndParentContinues() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let hub = try Support.awaitMain {
       try await HarnessHub.start(
         Support.makeOptions(kind: .claude, model: "fake-small", contextProvider: provider))
@@ -96,7 +96,7 @@ extension HarnessAutoFallbackEngineTests {
     }
 
     hub.submitHuman(
-      try Support.toolLine("Agent", ["role": "worker", "prompt": "!prompt-error -32003 {}"]))
+      try Support.toolLine("Agent", ["agent": "worker", "prompt": "!prompt-error -32003 {}"]))
     pumpMain(
       until: {
         Support.outcomeCount(in: hub, sessionId: "s2") >= 1
@@ -175,11 +175,11 @@ extension HarnessAutoFallbackEngineTests {
         title: "明示指定の子", createdAt: now, updatedAt: now, clearClosure: false,
         sessions: [
           .init(
-            id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+            id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
             model: "fake-small", agentSessionId: "agent-s1", startSeq: 0,
             newEntries: [.message(text: "親")]),
           .init(
-            id: "s2", seq: 2, kind: .codex, parentId: "s1", role: nil, roleSource: nil,
+            id: "s2", seq: 2, kind: .codex, parentId: "s1", agent: nil, agentSource: nil,
             model: "fake-small", agentSessionId: "agent-s2", autoFallbackDisabled: true,
             startSeq: 0, newEntries: [.message(text: "子")]),
         ]))

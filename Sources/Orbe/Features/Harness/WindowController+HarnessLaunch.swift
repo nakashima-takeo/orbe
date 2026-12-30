@@ -20,7 +20,6 @@ extension WindowController {
       harnessConversationId: conversationId,
       cwd: initialCwd,
       group: group(for: initialCwd, in: ws),
-      translucency: chromeTranslucency,
       binding: .fresh(draft: draft, environment: inspection.environment)
     )
     _ = wire(tab)
@@ -142,7 +141,7 @@ extension WindowController {
     let workspace = workspaces[index]
     switch body.binding {
     case .fresh(_, _, .some):
-      body.hostView.streamModel?.retryFreshInput()
+      harnessHost(of: tab)?.streamModel?.retryFreshInput()
     case .saved(let saved, _):
       startHarnessResumeIfNeeded(saved: saved, body: body, tab: tab, workspace: workspace)
     case .failed:

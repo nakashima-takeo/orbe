@@ -23,8 +23,13 @@ enum ExtensionCatalogFixture {
       to: packageRoot.appendingPathComponent("skills/\(name)/SKILL.md"))
   }
 
-  static func roles(in packageRoot: URL, _ json: String) throws {
-    try write(json, to: packageRoot.appendingPathComponent("roles.json"))
+  static func agent(
+    in packageRoot: URL, _ path: String, description: String = "説明", body: String = ""
+  ) throws {
+    let quoted = try XCTUnwrap(String(data: JSONEncoder().encode(description), encoding: .utf8))
+    try write(
+      "---\ndescription: \(quoted)\n---\n\(body)",
+      to: packageRoot.appendingPathComponent("agents/\(path).md"))
   }
 
   static func mcp(in packageRoot: URL, _ json: String) throws {
@@ -107,7 +112,7 @@ extension HarnessExtensionResolution {
 }
 
 extension HarnessExtensionCatalog {
-  func plugin(_ name: String, _ source: HarnessRoleSource) -> HarnessExtensionPluginEntry? {
+  func plugin(_ name: String, _ source: HarnessExtensionSource) -> HarnessExtensionPluginEntry? {
     full.plugins.first { $0.plugin.name == name && $0.plugin.source == source }
   }
 }
