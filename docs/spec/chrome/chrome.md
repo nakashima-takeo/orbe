@@ -62,6 +62,8 @@ updated: 2026-12-31
 
 ジョブのタブかどうかはタブが作られたときに決まり、後から変わらない。ジョブが開いた端末の中のエージェントがさらに開いたタブと、利用者が[閉じたエージェント パレット](../palette/closed-agents.md)から戻した端末のタブは、ジョブが開いたものではないので左に並ぶ。
 
+ジョブの会話のタブは、会話が[確認待ち](../platform/jobs.md#会話を開く)になると裏で開き、会話を使う実行が終わると、[残す理由](../agent/harness.md#ジョブの会話のタブ)が無ければ閉じる。どちらも右端で起き、表示中の画面・選択中のタブ・入力の焦点を変えない。
+
 並びは左から、ジョブ以外のセグメント・`worktree` ボタン・空き・ジョブのセグメント。右端のセグメントは行の右の余白の内側にそろう。空きが無くなれば `worktree` ボタンのすぐ右に続き、全体が 1 つの領域として縮み、スクロールする。空きは窓のドラッグに使える。ジョブ以外のタブが無ければ、`worktree` ボタンが左端に来る。まとまり方と見た目は左と同じで、同じ worktree の 2 枚以上はグループに、1 枚なら単独になる。
 
 タイトルが長いときは、印を残してタイトルを省略する。改名中も印は残る。
@@ -142,7 +144,7 @@ updated: 2026-12-31
 
 ## 全 workspace 横断エージェント件数（ストリップ）
 
-全 workspace の**activatedタブ**を走査し、`agentState` を `working / waiting / done / idle` ごとに件数集計する（タブ単位。ハーネスタブの初回接続・再開接続中も `working` へ計上する。idle は数えるが `error`・nil は数えない）。休眠タブの復元agentはlive件数へ混ぜない。[ジョブが動かしている会話](../agent/harness.md#ジョブの会話のタブ)のタブも数えない。この状態順で状態色グリフ＋件数を出す（グリフは CLI 非依存。タブと同じく設定で SF Symbol へ差し替え可 → [settings](../palette/settings.md)）。項目は区切り線を持たず間隔で分け、休止（idle）項目は減光する。ラベル文字は持たない。件数 0 の種別・全体 0 は出さない。
+全 workspace の**activatedタブ**を走査し、`agentState` を `working / waiting / done / idle` ごとに件数集計する（タブ単位。ハーネスタブの初回接続・再開接続中も `working` へ計上する。idle は数えるが `error`・nil は数えない）。休眠タブの復元agentはlive件数へ混ぜない。[ジョブが動かしている会話](../agent/harness.md#ジョブの会話のタブ)のタブも数えず、代わりに、[ジョブの確認待ち](../platform/jobs.md#確認待ち) 1 つを `waiting` 1 件として数える。会話のタブを閉じても、答えを待っていることが件数に残るようにするため。この状態順で状態色グリフ＋件数を出す（グリフは CLI 非依存。タブと同じく設定で SF Symbol へ差し替え可 → [settings](../palette/settings.md)）。項目は区切り線を持たず間隔で分け、休止（idle）項目は減光する。ラベル文字は持たない。件数 0 の種別・全体 0 は出さない。
 
 上段右端に裸のグリフ列（囲みなし）で固定表示し、**クリックで Attention パレットを開く**（→ [attention](../palette/attention.md)）。⌘⌘ は画面に書けないジェスチャなので、可視の入口をここに対で持つ。同じlive集計を同じ更新契機でWorkspaceパレットにも出し、そこだけは未消費の復元チケット（休眠agent）を持つタブ数を独立したdormant（zzz）チップとして後置する（→ [workspace パレット](../palette/workspace.md)）。
 
@@ -154,4 +156,4 @@ updated: 2026-12-31
 
 行の余白ドラッグでウィンドウ移動、余白ダブルクリックでシステム設定準拠の zoom/minimize（機構は [layout](layout.md)）。
 
-更新はイベント駆動: タブのタイトル変更・タブ/workspace 切替・cwd 到着・いずれかのタブのエージェント状態変化・タブ集合の変化（開く・閉じる）・背景 workspace でのタブの materialize（休眠の解除）・エディターの開閉・ジョブの会話の開始と終了・ジョブの実行の終わり。重い StatusRow snapshot（全 workspace×全タブ走査）は runloop tick 単位に coalesce され、同一 tick 内の複数要求は tick 末尾の 1 回へ畳まれる（trailing-edge。中間状態は落ちるが最終状態は必ず反映＝取りこぼしゼロ）。`window.title`（アクティブ workspace 名。Mission Control 等の外部観測用で画面には出ない）は O(1) なので coalesce せず即時反映する。
+更新はイベント駆動: タブのタイトル変更・タブ/workspace 切替・cwd 到着・いずれかのタブのエージェント状態変化・タブ集合の変化（開く・閉じる）・背景 workspace でのタブの materialize（休眠の解除）・エディターの開閉・ジョブの会話の開始と終了・ジョブの確認待ちの始まりと変化と終わり・ジョブの実行の終わり。重い StatusRow snapshot（全 workspace×全タブ走査）は runloop tick 単位に coalesce され、同一 tick 内の複数要求は tick 末尾の 1 回へ畳まれる（trailing-edge。中間状態は落ちるが最終状態は必ず反映＝取りこぼしゼロ）。`window.title`（アクティブ workspace 名。Mission Control 等の外部観測用で画面には出ない）は O(1) なので coalesce せず即時反映する。
