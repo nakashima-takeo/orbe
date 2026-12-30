@@ -84,16 +84,12 @@ extension HarnessConversationStore {
     movesComposerDraft: Bool,
     isHomeDraftLoaded: Bool
   ) {
-    let written = pendingComposerDrafts[scope] ?? pendingComposerDrafts[.home]
+    let draft: String? = movesComposerDraft ? pendingComposerDrafts[scope] ?? nil : nil
     removePendingComposerDraft(scope: .home)
     removePendingComposerDraft(scope: scope)
     writeDraftData("transfer Home drafts") { database in
       if let remainingHomeStash { try database.replaceStash(remainingHomeStash, scope: .home) }
       try database.replaceStash(conversationStash, scope: scope)
-      var draft: String?
-      if movesComposerDraft {
-        draft = try written ?? (isHomeDraftLoaded ? database.loadComposerDraft(scope: .home) : nil)
-      }
       try database.replaceComposerDraft(draft, scope: scope)
       if isHomeDraftLoaded { try database.deleteComposerDraft(scope: .home) }
     }

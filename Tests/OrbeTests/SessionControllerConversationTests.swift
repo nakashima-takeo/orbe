@@ -123,6 +123,24 @@ final class SessionControllerConversationTests: OrbeTestCase {
     XCTAssertEqual(try store.loadStash(scope: .conversation(body.conversationId)), [])
   }
 
+  func testSendingFromStashLeavesTheUnreadHomeDraftOnHome() throws {
+    let saved = HarnessConversationStore.open()
+    saved.scheduleComposerDraftSave("書きかけ", scope: .home)
+    saved.close()
+    let session = try start()
+    let home = try XCTUnwrap(session.store.home).tab
+    session.select(.tab(home), inWorkspaceAt: try XCTUnwrap(session.store.homeIndex))
+    let body = try XCTUnwrap(home.harnessBody)
+    let sending = try XCTUnwrap(body.stash.add("!say hello"))
+
+    XCTAssertTrue(session.submitFreshFirstInput(.stash(sending), for: home))
+
+    XCTAssertFalse(try XCTUnwrap(session.store.home).tab === home)
+    let store = session.harnessConversationStore
+    XCTAssertEqual(try store.loadComposerDraft(scope: .home), "書きかけ")
+    XCTAssertNil(try store.loadComposerDraft(scope: .conversation(body.conversationId)))
+  }
+
   func testRemovingAWorkspaceEndsItsConversations() throws {
     let session = try start(["main", "other"])
     let body = try send("!say hello", in: session, workspace: 1)
