@@ -147,7 +147,7 @@ let package = Package(
         .linkedLibrary("z"),
       ]
     ),
-    // テストが参照する実行ターゲットは、製品用とテスト用に 2 回コンパイルされる。本体はライブラリの Orbe に置き、ここは起動の入口を呼ぶだけにする。
+    // Swift 6.4 既定の `swift-build` は、テストが参照する実行ターゲットを製品用とテスト用に 2 回コンパイルする。本体はライブラリの Orbe に置き、ここは起動の入口を呼ぶだけにする。
     .executableTarget(
       name: "orbe-app",
       dependencies: ["Orbe"],
