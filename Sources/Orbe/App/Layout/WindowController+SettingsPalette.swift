@@ -31,6 +31,7 @@ extension WindowController {
       agents: agentLauncher.detectedCommands,
       localization: localization,
       update: updateState,
+      loginItem: loginItem,
       cmdTapPermissionGranted: { CmdDoubleTapMonitor.globalMonitoringPermitted },
       hasResolvedCatalog: agentLauncher.hasResolvedCatalog,
       harnessContext: harnessContext,

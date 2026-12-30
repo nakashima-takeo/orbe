@@ -122,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     guard launchMode.presentsUI else { return }
     syncGlobalCmdTapMonitor()
     remindOfJobs(isFrontmost: true)
+    windowController?.model.settingsPalette?.refreshLoginItem()
   }
 
   @objc private func didWake() { remindOfJobs(isFrontmost: false) }

@@ -26,6 +26,7 @@ import SwiftUI
     case subpalette(SettingsSubpaletteEntry)
     case language
     case update
+    case loginItem
     case cmdTapPermission
   }
 
@@ -75,6 +76,9 @@ import SwiftUI
 
   var values: ScopedSettingsValues
   let update: UpdateState?
+  @ObservationIgnored let loginItem: LoginItem?
+  var loginItemStatus: LoginItem.Status
+  var loginItemChangeFailed = false
   let fontNames: [String]
   let allFontNames: [String]
   var detectedAgents: [String]
@@ -104,6 +108,7 @@ import SwiftUI
   init(
     values: ScopedSettingsValues, fontNames: [String], allFontNames: [String] = [],
     agents: [String], localization: LocalizationStore, update: UpdateState? = nil,
+    loginItem: LoginItem? = nil,
     cmdTapPermissionGranted: (() -> Bool)? = nil, hasResolvedCatalog: Bool = true,
     harnessContext: HarnessSettingsContext? = nil,
     harnessEntries: [SettingsSubpaletteEntry]? = nil,
@@ -112,6 +117,8 @@ import SwiftUI
     self.workspaceId = workspaceId ?? harnessContext?.workspaceId ?? UUID()
     self.values = values
     self.update = update
+    self.loginItem = loginItem
+    loginItemStatus = loginItem?.status ?? .off
     self.fontNames = fontNames
     self.allFontNames = allFontNames
     self.detectedAgents = agents

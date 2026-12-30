@@ -28,6 +28,7 @@ extension SettingsPaletteModel {
     case subpalette(SettingsSubpaletteID)
     case language
     case update
+    case loginItem
     case cmdTapPermission
   }
 
@@ -74,6 +75,7 @@ extension SettingsPaletteModel {
     rows.append(.sectionHeader(.app))
     rows.append(.language)
     if update != nil { rows.append(.update) }
+    if loginItem != nil { rows.append(.loginItem) }
     if cmdTapPermissionGranted != nil { rows.append(.cmdTapPermission) }
     return rows
   }
@@ -172,6 +174,8 @@ extension SettingsPaletteModel {
         label: localization.string(.settingsUpdateLabel) + "  v"
           + (update?.currentVersion ?? ""),
         chevron: true)
+    case .loginItem:
+      return loginItemRowItem()
     case .cmdTapPermission:
       let granted = cmdTapPermissionGranted?() == true
       return PaletteModel.RowItem(
@@ -194,6 +198,7 @@ extension SettingsPaletteModel {
         .map { localization.string($0) }.joined(separator: "\n")
     case .language: return localization.string(.settingsLanguageLabel)
     case .update: return localization.string(.settingsUpdateLabel)
+    case .loginItem: return localization.string(.settingsLoginItemLabel)
     case .cmdTapPermission: return localization.string(.settingsGlobalCmdTapLabel)
     }
   }
@@ -225,6 +230,7 @@ extension SettingsPaletteModel.RootRow {
     case .subpalette(let entry): .subpalette(entry.id)
     case .language: .language
     case .update: .update
+    case .loginItem: .loginItem
     case .cmdTapPermission: .cmdTapPermission
     }
   }
