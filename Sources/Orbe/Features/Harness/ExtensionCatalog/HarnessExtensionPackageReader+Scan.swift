@@ -2,19 +2,13 @@ import Darwin
 import Foundation
 
 extension HarnessExtensionPackageReader {
-  enum ContainerKind: Equatable, Sendable {
-    case plugins
-    case standaloneSkills
-    case pluginSkills
-  }
-
   struct Candidate: Equatable, Sendable {
     let name: String
     let nameBytes: [UInt8]
     let prefailure: HarnessFileConfinement.Failure?
   }
 
-  struct ContainerScan: Equatable, Sendable {
+  struct PluginsScan: Equatable, Sendable {
     let candidates: [Candidate]
     let incomplete: Bool
     let diagnostics: [HarnessExtensionDiagnostic]
@@ -44,13 +38,13 @@ extension HarnessExtensionPackageReader {
     return String(validating: decoded[..<end], as: UTF8.self)
   }
 
-  func scanContainer(_ kind: ContainerKind) -> ContainerScan {
+  func scanPlugins() -> PluginsScan {
     let dir: UnsafeMutablePointer<DIR>
     do {
       dir = try HarnessFileConfinement.duplicateAndOpenDir(fd)
     } catch {
       let failure = (error as? HarnessFileConfinement.Failure) ?? .unreadable
-      return ContainerScan(
+      return PluginsScan(
         candidates: [], incomplete: true, diagnostics: [.fromConfinement(failure)])
     }
     defer { closedir(dir) }
@@ -74,7 +68,7 @@ extension HarnessExtensionPackageReader {
             Self.invalidUTF8EntryDiagnostic(bytes), into: &diagnostics)
           continue
         }
-        if let candidate = classify(name: name, bytes: bytes, kind: kind) {
+        if let candidate = classify(name: name, bytes: bytes) {
           Self.insertBounded(candidate, into: &candidates, hitLimit: &hitLimit)
         }
       }
@@ -91,10 +85,10 @@ extension HarnessExtensionPackageReader {
           "エントリ数が上限（走査 4,096 件／候補 512 件）を超えたため走査を打ち切りました。"),
         into: &diagnostics)
     }
-    return ContainerScan(candidates: candidates, incomplete: incomplete, diagnostics: diagnostics)
+    return PluginsScan(candidates: candidates, incomplete: incomplete, diagnostics: diagnostics)
   }
 
-  private func classify(name: String, bytes: [UInt8], kind: ContainerKind) -> Candidate? {
+  private func classify(name: String, bytes: [UInt8]) -> Candidate? {
     var lst = stat()
     guard fstatat(fd, name, &lst, AT_SYMLINK_NOFOLLOW) == 0 else {
       if errno == ENOENT { return nil }
@@ -105,18 +99,17 @@ extension HarnessExtensionPackageReader {
     case S_IFDIR:
       return Candidate(name: name, nameBytes: bytes, prefailure: nil)
     case S_IFREG:
-      guard confinement == .strict, Self.isValidEntryName(name, kind: kind) else { return nil }
+      guard confinement == .strict, HarnessIdentifier.isValidPluginName(name) else { return nil }
       return Candidate(name: name, nameBytes: bytes, prefailure: .notADirectory)
     case S_IFLNK:
-      return classifySymlink(name: name, bytes: bytes, kind: kind)
+      return classifySymlink(name: name, bytes: bytes)
     default:
       return Candidate(name: name, nameBytes: bytes, prefailure: .unsupportedFileType)
     }
   }
 
-  private func classifySymlink(name: String, bytes: [UInt8], kind: ContainerKind) -> Candidate? {
+  private func classifySymlink(name: String, bytes: [UInt8]) -> Candidate? {
     if confinement == .strict {
-      guard kind == .plugins || Self.isValidEntryName(name, kind: kind) else { return nil }
       return Candidate(name: name, nameBytes: bytes, prefailure: .symlinkRejected)
     }
     var target = stat()
@@ -131,14 +124,6 @@ extension HarnessExtensionPackageReader {
       return nil
     default:
       return Candidate(name: name, nameBytes: bytes, prefailure: .unsupportedFileType)
-    }
-  }
-
-  private static func isValidEntryName(_ name: String, kind: ContainerKind) -> Bool {
-    switch kind {
-    case .plugins: HarnessIdentifier.isValidPluginName(name)
-    case .standaloneSkills: HarnessIdentifier.isValidStandaloneSkillName(name)
-    case .pluginSkills: HarnessIdentifier.isValidSegment(name)
     }
   }
 

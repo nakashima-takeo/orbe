@@ -18,6 +18,7 @@ enum HarnessExtensionCatalogPolicy: Equatable, Sendable {
 enum HarnessExtensionValidity: String, Equatable, Sendable {
   case valid
   case invalid
+  case skipped
 }
 
 enum HarnessExtensionOverrideStatus: Equatable, Sendable {
@@ -63,6 +64,7 @@ struct HarnessExtensionSkill: Equatable, Sendable {
   let name: HarnessIdentifier.QualifiedName
   let source: HarnessExtensionSource
   let directoryPath: String
+  let relativePath: String
   let description: String?
   let body: String?
   let validity: HarnessExtensionValidity

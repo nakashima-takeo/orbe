@@ -295,3 +295,37 @@ struct HarnessExtensionPackageReader {
     }
   }
 }
+
+extension HarnessExtensionPackageReader {
+  struct DeclaredTarget {
+    let components: [String]
+    let isDirectory: Bool
+  }
+
+  func locationPath(_ declared: String) -> String {
+    guard let components = HarnessPackageLayout.relativeComponents(declared) else {
+      return declared
+    }
+    return components.reduce(rootPath, Self.joinedPath)
+  }
+
+  func resolveDeclaredPath(
+    _ relativePath: String, budget: inout LayerBudget
+  ) throws -> DeclaredTarget? {
+    let targetFd: Int32
+    let isDirectory: Bool
+    switch try resolveBeneath(relativePath, budget: &budget) {
+    case .regularFile(let fileFd, _, _, _): (targetFd, isDirectory) = (fileFd, false)
+    case .directory(let dirFd, _, _): (targetFd, isDirectory) = (dirFd, true)
+    case nil: return nil
+    }
+    defer { close(targetFd) }
+    guard let root = Self.canonicalResolvedPath(forFD: fd),
+      let path = Self.canonicalResolvedPath(forFD: targetFd),
+      path.utf8.starts(with: root.utf8)
+    else { throw HarnessFileConfinement.Failure.unreadable }
+    return DeclaredTarget(
+      components: path.unicodeScalars.dropFirst(root.unicodeScalars.count).split(separator: "/")
+        .map(String.init), isDirectory: isDirectory)
+  }
+}

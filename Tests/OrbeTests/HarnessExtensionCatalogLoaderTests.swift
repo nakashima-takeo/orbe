@@ -64,7 +64,7 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
   func testBrokenPluginManifestExcludesWholePluginWithoutReadingContents() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     let kit = home.appendingPathComponent("plugins/kit")
-    try Fixture.write(#"{"name": "other"}"#, to: kit.appendingPathComponent("plugin.json"))
+    try Fixture.write("{", to: kit.appendingPathComponent("plugin.json"))
     try Fixture.skill(in: kit, "k-skill")
     try Fixture.agent(in: kit, "k-agent", description: "d")
 
@@ -75,9 +75,7 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
     XCTAssertEqual(entry?.plugin.validity, .invalid)
     XCTAssertEqual(entry?.isActive, false)
     XCTAssertNil(entry?.plugin.package, "配下の agents/・skills/ を読まない")
-    XCTAssertEqual(
-      entry?.plugin.diagnostics.map(\.code), [.pluginNameMismatch(expected: "kit", actual: "other")]
-    )
+    XCTAssertEqual(entry?.plugin.diagnostics.map(\.code), [.invalidJSON])
     XCTAssertEqual(
       catalog.runtime.resolveSkill(name: "kit:k-skill").reason,
       "プラグイン「kit」が不正または読み込み上限で打ち切られたため、スキル「kit:k-skill」は利用できません。")

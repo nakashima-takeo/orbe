@@ -1,165 +1,150 @@
 import Foundation
 
 extension HarnessExtensionCatalogLoader {
-  private struct SkillsSection {
-    var skills: [HarnessExtensionSkill] = []
-    var incomplete = false
-    var diagnostics: [HarnessExtensionLayerDiagnostic] = []
+  struct PackageLoad {
+    let package: HarnessExtensionPackage
+    let hasUnsupportedHooks: Bool
   }
 
-  private enum SkillRead {
-    case loaded(HarnessExtensionSkill)
-    case truncated
+  private struct MCPSection {
+    var servers: [HarnessExtensionMCPServer] = []
+    var incomplete = false
+    var diagnostics: [HarnessExtensionLayerDiagnostic] = []
+
+    mutating func merge(
+      _ parsed: HarnessMCPManifestParser.Section, from reader: Reader,
+      plugin: String?, at path: String
+    ) {
+      for server in parsed.servers {
+        servers.removeAll { $0.name.utf8.elementsEqual(server.name.utf8) }
+        servers.append(server)
+      }
+      servers.sort { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
+      incomplete = incomplete || parsed.incomplete
+      diagnostics += parsed.diagnostics.map {
+        layerDiagnostic(reader, plugin: plugin, section: .mcp, name: path, $0)
+      }
+    }
   }
 
   static func loadPackage(
-    _ reader: HarnessExtensionPackageReader, plugin: String?,
-    budget: inout HarnessExtensionPackageReader.LayerBudget
-  ) -> HarnessExtensionPackage {
-    let mcp = loadMCPSection(reader, plugin: plugin, budget: &budget)
+    _ reader: Reader, plugin: String?, layout: HarnessPackageLayout,
+    budget: inout Reader.LayerBudget
+  ) -> PackageLoad {
+    let mcp = loadMCPSection(reader, plugin: plugin, places: layout.mcpServers, budget: &budget)
     let hooks = loadHooksSection(reader, plugin: plugin, budget: &budget)
-    let agents = loadAgentsSection(reader, plugin: plugin, budget: &budget)
-    let skills = loadSkillsSection(reader, plugin: plugin, budget: &budget)
-    let diagnostics =
-      mcp.diagnostics.map {
-        layerDiagnostic(
-          reader, plugin: plugin, section: .mcp, name: HarnessMCPManifestParser.fileName, $0)
-      }
-      + hooks.diagnostics.map {
-        layerDiagnostic(
-          reader, plugin: plugin, section: .hooks, name: HarnessHooksManifestParser.fileName, $0)
-      }
-    return HarnessExtensionPackage(
+    let agents = loadDocuments(
+      .agent, places: layout.agents, from: reader, plugin: plugin, budget: &budget)
+    let skills = loadDocuments(
+      .skill, places: layout.skills, from: reader, plugin: plugin, budget: &budget)
+    let hookDiagnostics = hooks.diagnostics.map {
+      layerDiagnostic(
+        reader, plugin: plugin, section: .hooks, name: HarnessHooksManifestParser.fileName, $0)
+    }
+    let package = HarnessExtensionPackage(
       source: reader.source, plugin: plugin, resolvedRootPath: reader.rootPath,
-      skills: skills.skills, agents: agents.agents, mcpServers: mcp.servers, hooks: hooks.handlers,
+      skills: skills.documents.map { skill($0, source: reader.source) },
+      agents: agents.documents.map { agent($0, source: reader.source) },
+      mcpServers: mcp.servers, hooks: hooks.handlers,
       skillsIncomplete: skills.incomplete, agentsIncomplete: agents.incomplete,
       mcpIncomplete: mcp.incomplete, hooksIncomplete: hooks.incomplete,
-      diagnostics: diagnostics + agents.diagnostics + skills.diagnostics)
+      diagnostics: mcp.diagnostics + hookDiagnostics + agents.diagnostics + skills.diagnostics)
+    return PackageLoad(package: package, hasUnsupportedHooks: hooks.isUnsupportedFormat)
   }
 
-  static func loadPlugins(
-    _ candidates: [HarnessExtensionPackageReader.Candidate],
-    from pluginsReader: HarnessExtensionPackageReader,
-    into load: inout PluginsLoad,
-    budget: inout HarnessExtensionPackageReader.LayerBudget
-  ) {
-    var truncated = false
-    for candidate in candidates {
-      let loaded = loadPlugin(candidate, from: pluginsReader, budget: &budget)
-      truncated = truncated || loaded.truncated
-      if let plugin = loaded.plugin {
-        load.plugins.append(plugin)
-      }
-    }
-    guard truncated else { return }
-    load.isListIncomplete = true
-    load.diagnostics.append(
-      HarnessExtensionLayerDiagnostic(
-        source: pluginsReader.source, plugin: nil, section: .plugins, path: pluginsReader.rootPath,
-        diagnostic: .layerReadLimitExceeded()))
+  static func missingDeclaration(_ path: String) -> HarnessExtensionDiagnostic {
+    let label = HarnessExtensionDiagnostic.safeLabel(path)
+    return .warning(.notFound, "\(HarnessPluginManifestParser.fileName) で指定した「\(label)」が見つかりません。")
   }
 
-  private static func loadPlugin(
-    _ candidate: HarnessExtensionPackageReader.Candidate,
-    from pluginsReader: HarnessExtensionPackageReader,
-    budget: inout HarnessExtensionPackageReader.LayerBudget
-  ) -> (plugin: HarnessExtensionPlugin?, truncated: Bool) {
-    let name = candidate.name
-    let invalid = { (diagnostic: HarnessExtensionDiagnostic) in
-      invalidPlugin(
-        name, source: pluginsReader.source, path: pluginsReader.childPath(name), [diagnostic])
-    }
-    if let failure = candidate.prefailure {
-      return (invalid(.fromConfinement(failure)), false)
-    }
-    guard HarnessIdentifier.isValidPluginName(name) else {
-      let label = HarnessExtensionDiagnostic.safeLabel(name)
-      return (invalid(.error(.invalidPluginName(name), "プラグイン名「\(label)」が規約に違反しています。")), false)
-    }
-    guard !budget.isExhausted else { return (invalid(.layerReadLimitExceeded()), true) }
-    switch pluginsReader.withPluginRoot(name, { loadPluginBody($0, name: name, budget: &budget) }) {
-    case .opened(let loaded):
-      return loaded
-    case .absent:
-      return (nil, false)
-    case .failed(let failure):
-      return (invalid(.fromConfinement(failure)), false)
-    }
+  static func unsupportedDeclaration(_ path: String) -> HarnessExtensionDiagnostic? {
+    let isPattern = path.unicodeScalars.contains { "*?[{".unicodeScalars.contains($0) }
+    let isURL = path.range(of: "://", options: .literal) != nil
+    let isBundle = [".mcpb", ".dxt"].contains { path.lowercased().hasSuffix($0) }
+    guard isPattern || isURL || isBundle else { return nil }
+    let label = HarnessExtensionDiagnostic.safeLabel(path)
+    return .warning(
+      .unsupportedSyntax,
+      "\(HarnessPluginManifestParser.fileName) の「\(label)」は対応していない形式の指定です。")
   }
 
-  private static func loadPluginBody(
-    _ reader: HarnessExtensionPackageReader, name: String,
-    budget: inout HarnessExtensionPackageReader.LayerBudget
-  ) -> (plugin: HarnessExtensionPlugin?, truncated: Bool) {
-    var manifest: HarnessPluginManifest?
-    var diagnostics: [HarnessExtensionDiagnostic] = []
-    do {
-      if let file = try reader.readOptionalFile(
-        HarnessPluginManifestParser.fileName, budget: &budget)
-      {
-        let outcome = HarnessPluginManifestParser.parse(data: file.data, directoryName: name)
-        diagnostics = outcome.diagnostics
-        guard let parsed = outcome.manifest else {
-          return (
-            invalidPlugin(name, source: reader.source, path: reader.rootPath, diagnostics), false
-          )
-        }
-        manifest = parsed
-      }
-    } catch is HarnessFileConfinement.LayerBudgetExceeded {
-      return (
-        invalidPlugin(
-          name, source: reader.source, path: reader.rootPath, [.layerReadLimitExceeded()]),
-        true
-      )
-    } catch {
-      let diagnostic = HarnessExtensionDiagnostic.fromConfinement(
-        (error as? HarnessFileConfinement.Failure) ?? .unreadable)
-      return (
-        invalidPlugin(name, source: reader.source, path: reader.rootPath, [diagnostic]), false
-      )
-    }
-    let package = loadPackage(reader, plugin: name, budget: &budget)
-    let plugin = HarnessExtensionPlugin(
-      name: name, source: reader.source, resolvedRootPath: reader.rootPath, manifest: manifest,
-      validity: .valid, diagnostics: diagnostics, package: package)
-    return (plugin, false)
+  private static func skill(
+    _ document: LoadedDocument, source: HarnessExtensionSource
+  ) -> HarnessExtensionSkill {
+    HarnessExtensionSkill(
+      name: document.name, source: source, directoryPath: document.directoryPath,
+      relativePath: document.relativePath, description: document.description, body: document.body,
+      validity: document.validity, diagnostics: document.diagnostics)
   }
 
-  private static func invalidPlugin(
-    _ name: String, source: HarnessExtensionSource, path: String,
-    _ diagnostics: [HarnessExtensionDiagnostic]
-  ) -> HarnessExtensionPlugin {
-    HarnessExtensionPlugin(
-      name: name, source: source, resolvedRootPath: path, manifest: nil, validity: .invalid,
-      diagnostics: diagnostics, package: nil)
+  private static func agent(
+    _ document: LoadedDocument, source: HarnessExtensionSource
+  ) -> HarnessExtensionAgent {
+    HarnessExtensionAgent(
+      name: document.name, source: source, filePath: document.filePath,
+      relativePath: document.relativePath, description: document.description,
+      instructions: document.body.flatMap { $0.isEmpty ? nil : $0 },
+      validity: document.validity, diagnostics: document.diagnostics)
   }
 
   private static func loadMCPSection(
-    _ reader: HarnessExtensionPackageReader, plugin: String?,
-    budget: inout HarnessExtensionPackageReader.LayerBudget
-  ) -> HarnessMCPManifestParser.Section {
-    guard reader.hasOptionalChild(HarnessMCPManifestParser.fileName) else { return .init() }
-    guard !budget.isExhausted else {
-      return .init(incomplete: true, diagnostics: [.layerReadLimitExceeded()])
+    _ reader: Reader, plugin: String?, places: [HarnessPackageLayout.MCPPlace],
+    budget: inout Reader.LayerBudget
+  ) -> MCPSection {
+    var section = MCPSection()
+    var knownIDs: Set<HarnessPOSIXFileID> = []
+    for place in places {
+      let path: String
+      let isDeclared: Bool
+      switch place {
+      case .firstExisting(let names):
+        guard let name = names.first(where: reader.hasOptionalChild) else { continue }
+        (path, isDeclared) = (name, false)
+      case .declared(let declared):
+        (path, isDeclared) = (declared, true)
+      case .inline(let servers, let file):
+        let parsed = HarnessMCPManifestParser.parse(
+          servers, context: .init(reader: reader, plugin: plugin, definitionPath: file),
+          budget: &budget)
+        section.merge(parsed, from: reader, plugin: plugin, at: file)
+        continue
+      }
+      let parsed = loadMCPFile(
+        path, isDeclared: isDeclared,
+        context: .init(
+          reader: reader, plugin: plugin,
+          definitionPath: HarnessPackageLayout.relativeComponents(path)?.joined(separator: "/")
+            ?? path), knownIDs: &knownIDs,
+        budget: &budget)
+      section.merge(parsed, from: reader, plugin: plugin, at: path)
     }
+    return section
+  }
+
+  private static func loadMCPFile(
+    _ path: String, isDeclared: Bool, context: HarnessMCPManifestParser.Context,
+    knownIDs: inout Set<HarnessPOSIXFileID>, budget: inout Reader.LayerBudget
+  ) -> HarnessMCPManifestParser.Section {
+    let failed = { (diagnostic: HarnessExtensionDiagnostic) in
+      HarnessMCPManifestParser.Section(incomplete: true, diagnostics: [diagnostic])
+    }
+    if isDeclared, let diagnostic = unsupportedDeclaration(path) { return failed(diagnostic) }
+    guard !budget.isExhausted else { return failed(.layerReadLimitExceeded()) }
     do {
-      guard
-        let file = try reader.readOptionalFile(HarnessMCPManifestParser.fileName, budget: &budget)
-      else { return .init() }
-      return HarnessMCPManifestParser.parse(
-        data: file.data, context: .init(reader: reader, plugin: plugin), budget: &budget)
+      guard let file = try context.reader.readOptionalFile(path, budget: &budget) else {
+        return isDeclared ? failed(missingDeclaration(path)) : .init()
+      }
+      guard knownIDs.insert(file.id).inserted else { return .init() }
+      return HarnessMCPManifestParser.parse(data: file.data, context: context, budget: &budget)
     } catch is HarnessFileConfinement.LayerBudgetExceeded {
-      return .init(incomplete: true, diagnostics: [.layerReadLimitExceeded()])
+      return failed(.layerReadLimitExceeded())
     } catch {
-      let failure = (error as? HarnessFileConfinement.Failure) ?? .unreadable
-      return .init(incomplete: true, diagnostics: [.fromConfinement(failure)])
+      return failed(.fromConfinement((error as? HarnessFileConfinement.Failure) ?? .unreadable))
     }
   }
 
   private static func loadHooksSection(
-    _ reader: HarnessExtensionPackageReader, plugin: String?,
-    budget: inout HarnessExtensionPackageReader.LayerBudget
+    _ reader: Reader, plugin: String?, budget: inout Reader.LayerBudget
   ) -> HarnessHooksManifestParser.Section {
     guard reader.hasOptionalChild(HarnessHooksManifestParser.fileName) else { return .init() }
     guard !budget.isExhausted else {
@@ -180,105 +165,12 @@ extension HarnessExtensionCatalogLoader {
     }
   }
 
-  private static func loadSkillsSection(
-    _ reader: HarnessExtensionPackageReader, plugin: String?,
-    budget: inout HarnessExtensionPackageReader.LayerBudget
-  ) -> SkillsSection {
-    var section = SkillsSection()
-    let diagnostic = { (diagnostic: HarnessExtensionDiagnostic) in
-      layerDiagnostic(reader, plugin: plugin, section: .skills, name: "skills", diagnostic)
-    }
-    let outcome = reader.withSubdirectory("skills") { skillsReader in
-      let scan = skillsReader.scanContainer(plugin == nil ? .standaloneSkills : .pluginSkills)
-      section.incomplete = scan.incomplete
-      section.diagnostics += scan.diagnostics.map(diagnostic)
-      for candidate in scan.candidates {
-        switch loadSkill(candidate, from: skillsReader, plugin: plugin, budget: &budget) {
-        case .loaded(let skill):
-          section.skills.append(skill)
-        case .truncated:
-          section.incomplete = true
-          section.diagnostics.append(diagnostic(.layerReadLimitExceeded()))
-          return
-        }
-      }
-    }
-    if case .failed(let failure) = outcome {
-      section.incomplete = true
-      section.diagnostics.append(diagnostic(.fromConfinement(failure)))
-    }
-    return section
-  }
-
-  private static func loadSkill(
-    _ candidate: HarnessExtensionPackageReader.Candidate,
-    from skillsReader: HarnessExtensionPackageReader,
-    plugin: String?,
-    budget: inout HarnessExtensionPackageReader.LayerBudget
-  ) -> SkillRead {
-    let name = HarnessIdentifier.QualifiedName(plugin: plugin, localName: candidate.name)
-    let invalid = { (path: String, diagnostics: [HarnessExtensionDiagnostic]) in
-      SkillRead.loaded(
-        HarnessExtensionSkill(
-          name: name, source: skillsReader.source, directoryPath: path, description: nil,
-          body: nil, validity: .invalid, diagnostics: diagnostics))
-    }
-    let path = skillsReader.childPath(candidate.name)
-    if let failure = candidate.prefailure {
-      return invalid(path, [.fromConfinement(failure)])
-    }
-    if let diagnostic = skillNameDiagnostic(candidate.name, isPluginScoped: plugin != nil) {
-      return invalid(path, [diagnostic])
-    }
-    guard !budget.isExhausted else { return .truncated }
-    let outcome = skillsReader.withSubdirectory(candidate.name) { skillReader -> SkillRead in
-      do {
-        guard let file = try skillReader.readOptionalFile("SKILL.md", budget: &budget) else {
-          return invalid(skillReader.rootPath, [.error(.missingSkillFile, "SKILL.md が見つかりません。")])
-        }
-        let parsed = HarnessSkillDocumentParser.parse(
-          data: file.data, expectedLocalName: candidate.name, isPluginScoped: plugin != nil)
-        return .loaded(
-          HarnessExtensionSkill(
-            name: name, source: skillsReader.source, directoryPath: skillReader.rootPath,
-            description: parsed.description, body: parsed.body,
-            validity: parsed.body == nil ? .invalid : .valid, diagnostics: parsed.diagnostics))
-      } catch is HarnessFileConfinement.LayerBudgetExceeded {
-        return .truncated
-      } catch {
-        let failure = (error as? HarnessFileConfinement.Failure) ?? .unreadable
-        return invalid(skillReader.rootPath, [.fromConfinement(failure)])
-      }
-    }
-    switch outcome {
-    case .opened(let read):
-      return read
-    case .absent:
-      return invalid(path, [.fromConfinement(.notFound)])
-    case .failed(let failure):
-      return invalid(path, [.fromConfinement(failure)])
-    }
-  }
-
-  private static func skillNameDiagnostic(
-    _ name: String, isPluginScoped: Bool
-  ) -> HarnessExtensionDiagnostic? {
-    let label = HarnessExtensionDiagnostic.safeLabel(name)
-    if !isPluginScoped, HarnessIdentifier.isReservedStandaloneSkillName(name) {
-      return .error(.reservedSkillName(name), "スキル名「\(label)」は予約されているため使用できません。")
-    }
-    guard HarnessIdentifier.isValidSegment(name) else {
-      return .error(.invalidSkillName(name), "スキル名「\(label)」が規約に違反しています。")
-    }
-    return nil
-  }
-
   private static func layerDiagnostic(
-    _ reader: HarnessExtensionPackageReader, plugin: String?, section: HarnessExtensionSection,
-    name: String, _ diagnostic: HarnessExtensionDiagnostic
+    _ reader: Reader, plugin: String?, section: HarnessExtensionSection, name: String,
+    _ diagnostic: HarnessExtensionDiagnostic
   ) -> HarnessExtensionLayerDiagnostic {
     HarnessExtensionLayerDiagnostic(
-      source: reader.source, plugin: plugin, section: section, path: reader.childPath(name),
+      source: reader.source, plugin: plugin, section: section, path: reader.locationPath(name),
       diagnostic: diagnostic)
   }
 }

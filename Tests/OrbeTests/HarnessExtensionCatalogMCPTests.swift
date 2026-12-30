@@ -21,8 +21,9 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
                   "env": {"B": "2", "A": "${PLUGIN_ROOT}"}, "extensions": {"x": 1}},
         "bare": {"type": "stdio", "command": "uvx"},
         "abs": {"command": "/usr/bin/env"},
-        "remote": {"type": "http", "url": "https://example.com/mcp?k=${PLUGIN_ROOT}",
-                   "headers": {"X-Token": "${PLUGIN_ROOT}"}},
+        "remote": {"type": "http", "url": "https://example.com/mcp",
+                   "headers": {"X-Token": "secret"}},
+        "remoteRoot": {"type": "http", "url": "https://example.com/mcp?k=${PLUGIN_ROOT}"},
         "remote2": {"type": "streamable-http", "url": "http://127.0.0.1:8080/mcp"}
       }}
       """#)
@@ -46,9 +47,8 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     XCTAssertEqual(
       servers["remote"],
       .http(
-        url: "https://example.com/mcp?k=${PLUGIN_ROOT}",
-        headers: [.init(name: "X-Token", value: "${PLUGIN_ROOT}")]),
-      "url・headers は展開しない")
+        url: "https://example.com/mcp", headers: [.init(name: "X-Token", value: "secret")]))
+    XCTAssertNil(servers["remoteRoot"], "url・headers は展開しない")
     XCTAssertEqual(servers["remote2"], .http(url: "http://127.0.0.1:8080/mcp", headers: []))
     XCTAssertEqual(
       catalog.runtime.mcpServers.map(\.name), ["abs", "bare", "local", "remote", "remote2"])
@@ -72,7 +72,7 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
         "cwd": {"command": "node", "cwd": "${PLUGIN_ROOT}"},
         "disabled": {"command": "node", "disabled": true},
         "mixed": {"type": "http", "url": "https://example.com", "command": "node"},
-        "notype": {"url": "https://example.com"},
+        "notype": {"args": []},
         "userinfo": {"type": "http", "url": "https://u:p@example.com"},
         "fragment": {"type": "http", "url": "https://example.com/#a"},
         "ftp": {"type": "http", "url": "ftp://example.com"},
@@ -101,9 +101,9 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     }
     XCTAssertEqual(codes["sse"], [.unsupportedMCPTransport("sse")])
     XCTAssertEqual(codes["cwd"], [.unsupportedMCPField("cwd")])
-    XCTAssertEqual(codes["disabled"], [.unknownKey("disabled")])
+    XCTAssertEqual(codes["disabled"], [.unsupportedMCPField("disabled")])
     XCTAssertEqual(codes["mixed"], [.unknownKey("command")])
-    XCTAssertEqual(codes["notype"], [.missingRequiredKey("type")])
+    XCTAssertEqual(codes["notype"], [.missingRequiredKey("command")])
     for name in ["userinfo", "fragment", "ftp"] {
       XCTAssertEqual(codes[name], [.invalidMCPURL], name)
     }

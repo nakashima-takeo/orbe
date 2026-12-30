@@ -38,6 +38,7 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
     var agentsIncomplete = false
     var skillNames: Set<String> = []
     var brokenSkillNames: Set<String> = []
+    var collidedSkillNames: Set<String> = []
     var agentNames: Set<String> = []
     var brokenAgentNames: Set<String> = []
     var collidedAgentNames: Set<String> = []
@@ -54,6 +55,11 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
       skillNames = Set(package.skills.map(\.name.localName))
       brokenSkillNames = Set(
         package.skills.filter { $0.validity == .invalid }.map(\.name.localName))
+      collidedSkillNames = Set(
+        package.skills.compactMap { skill in
+          let name = skill.name.localName
+          return skill.diagnostics.contains { $0.code == .skillNameCollision(name) } ? name : nil
+        })
       agentNames = Set(package.agents.map(\.name.localName))
       collidedAgentNames = Set(
         package.agents.compactMap { agent in
@@ -70,6 +76,10 @@ struct HarnessExtensionRuntimeView: Equatable, Sendable {
 
     func brokenNames(_ kind: Kind) -> Set<String> {
       kind == .skill ? brokenSkillNames : brokenAgentNames
+    }
+
+    func collidedNames(_ kind: Kind) -> Set<String> {
+      kind == .skill ? collidedSkillNames : collidedAgentNames
     }
 
     func isIncomplete(_ kind: Kind) -> Bool {
@@ -187,9 +197,8 @@ extension HarnessExtensionRuntimeView.RejectionIndex {
       "\(kind == .skill ? "スキル" : "エージェント")「\(HarnessExtensionDiagnostic.safeLabel(name.rawValue))」"
     let local = name.localName
     guard let plugin = name.plugin else {
-      if kind == .agent,
-        userStandalone.collidedAgentNames.contains(local)
-          || repositoryStandalone?.collidedAgentNames.contains(local) == true
+      if userStandalone.collidedNames(kind).contains(local)
+        || repositoryStandalone?.collidedNames(kind).contains(local) == true
       {
         return "\(label)は同一コンテナ内で名前が衝突しているため利用できません。"
       }
@@ -216,7 +225,7 @@ extension HarnessExtensionRuntimeView.RejectionIndex {
       guard user.isValid else {
         return "\(pluginLabel)が不正または読み込み上限で打ち切られたため、\(label)は利用できません。"
       }
-      if kind == .agent, user.collidedAgentNames.contains(local) {
+      if user.collidedNames(kind).contains(local) {
         return "\(label)は同一コンテナ内で名前が衝突しているため利用できません。"
       }
       if user.brokenNames(kind).contains(local) { return "\(label)の定義が不正なため利用できません。" }
@@ -249,7 +258,7 @@ extension HarnessExtensionRuntimeView.RejectionIndex {
       return "リポジトリ層の\(pluginLabel)が不正または読み込み上限で打ち切られたため、\(label)は利用できません"
         + "（ユーザー層の同名プラグインへは切り替えません）。"
     }
-    if kind == .agent, repository.collidedAgentNames.contains(local) {
+    if repository.collidedNames(kind).contains(local) {
       return "リポジトリ層の\(pluginLabel)にある\(label)は名前が衝突しているため利用できません。"
     }
     if repository.brokenNames(kind).contains(local) {

@@ -125,7 +125,7 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
   func testBrokenPluginDetailIsDistinguishedFromEmptyPlugin() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, _ in
       try Fixture.write(
-        #"{"name": "other"}"#, to: userRoot.appendingPathComponent("plugins/broken/plugin.json"))
+        "{", to: userRoot.appendingPathComponent("plugins/broken/plugin.json"))
       try Fixture.write(
         #"{"name": "empty"}"#, to: userRoot.appendingPathComponent("plugins/empty/plugin.json"))
     }

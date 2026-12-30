@@ -33,9 +33,10 @@ extension HarnessExtensionCatalogLoaderTests {
       userRoot: TestScratch.caseDir.appendingPathComponent("home"), repository: repo,
       policy: Fixture.policy(trusted: true))
 
-    let skills = catalog.full.repositoryStandalone?.skills ?? []
-    XCTAssertEqual(skills.map(\.skill.name.rawValue), ["linked"])
-    XCTAssertEqual(skills.first?.skill.diagnostics.map(\.code), [.symlinkRejected])
+    XCTAssertEqual(catalog.full.repositoryStandalone?.skills, [])
+    XCTAssertEqual(
+      catalog.full.repositoryStandalone?.diagnostics.filter { $0.section == .skills }
+        .map(\.diagnostic.code), [.symlinkRejected])
     XCTAssertNotNil(catalog.runtime.resolveSkill(name: "linked").reason)
     let agents = Dictionary(
       uniqueKeysWithValues: (catalog.full.repositoryStandalone?.agents ?? []).map {

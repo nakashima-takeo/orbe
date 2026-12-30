@@ -94,7 +94,7 @@ final class HarnessExtensionCatalogMCPResolverTests: OrbeTestCase {
       [
         HarnessACPMCPServer(
           name: "found", command: bin.appendingPathComponent("mytool").path, args: ["x"],
-          env: [.init(name: "K", value: "v"), .init(name: "PLUGIN_ROOT", value: root)]),
+          env: [.init(name: "K", value: "v")] + rootVariables(root)),
         .http(name: "web", url: "https://example.com/mcp"),
       ])
     XCTAssertEqual(resolved.excluded, [.init(name: "gone", reason: .commandNotFound)])
@@ -126,13 +126,11 @@ final class HarnessExtensionCatalogMCPResolverTests: OrbeTestCase {
       [
         HarnessACPMCPServer(
           name: "local", command: "\(kitRoot)/bin/server", args: [],
-          env: [
-            .init(name: "A", value: "1"), .init(name: "Z", value: "2"),
-            .init(name: "PLUGIN_ROOT", value: kitRoot),
-          ]),
+          env: [.init(name: "A", value: "1"), .init(name: "Z", value: "2")]
+            + rootVariables(kitRoot)),
         HarnessACPMCPServer(
           name: "solo", command: "/usr/bin/env", args: [],
-          env: [.init(name: "PLUGIN_ROOT", value: Fixture.canonicalPath(home))]),
+          env: rootVariables(Fixture.canonicalPath(home))),
         .http(
           name: "web", url: "https://example.com/mcp", headers: [.init(name: "X-Key", value: "1")]),
       ])
@@ -141,6 +139,12 @@ final class HarnessExtensionCatalogMCPResolverTests: OrbeTestCase {
     }
     XCTAssertEqual(
       env.first { $0.name == "PLUGIN_ROOT" }?.value, "/elsewhere", "定義の env は書き換えない")
+  }
+
+  private func rootVariables(_ root: String) -> [HarnessACPMCPServer.EnvEntry] {
+    ["CLAUDE_PLUGIN_ROOT", "CURSOR_PLUGIN_ROOT", "PLUGIN_ROOT"].map {
+      .init(name: $0, value: root)
+    }
   }
 
   private func commands(_ runtime: HarnessExtensionRuntimeView) -> [String: String] {

@@ -10,9 +10,9 @@ enum HarnessMCPManifestParser {
   struct Context {
     let reader: HarnessExtensionPackageReader
     let plugin: String?
+    let definitionPath: String
   }
 
-  static let fileName = "mcp.json"
   static let maxServers = 512
 
   private enum ServerOutcome {
@@ -20,35 +20,40 @@ enum HarnessMCPManifestParser {
     case truncated
   }
 
-  private enum TransportKind {
-    case stdio
-    case http
+  private enum TransportOutcome {
+    case resolved(HarnessExtensionMCPTransport)
+    case invalid([HarnessExtensionDiagnostic])
+    case truncated
   }
 
   static func parse(
     data: Data, context: Context, budget: inout HarnessExtensionPackageReader.LayerBudget
   ) -> Section {
-    let object: [String: HarnessJSONValue]
-    switch HarnessExtensionJSONDocument.parseObject(data, fileName: fileName) {
+    switch HarnessExtensionJSONDocument.parseObject(data, fileName: context.definitionPath) {
     case .failure(let diagnostic):
       return Section(incomplete: true, diagnostics: [diagnostic])
-    case .success(let parsed):
-      object = parsed
+    case .success(let object):
+      return parse(object, context: context, budget: &budget)
     }
+  }
+
+  static func parse(
+    _ object: [String: HarnessJSONValue], context: Context,
+    budget: inout HarnessExtensionPackageReader.LayerBudget
+  ) -> Section {
     var section = Section()
-    for key in HarnessExtensionJSONDocument.sortedKeys(object) where key != "mcpServers" {
-      guard let value = object[key] else { continue }
-      if let diagnostic = topLevelDiagnostic(key: key, value: value) {
-        HarnessExtensionDiagnostic.appendBounded(diagnostic, into: &section.diagnostics)
-      }
-    }
-    guard let rawServers = object["mcpServers"] else {
-      section.incomplete = true
-      section.diagnostics.append(
-        .error(.missingRequiredKey("mcpServers"), "必須キー「mcpServers」がありません。"))
+    guard let wrapped = object["mcpServers"] else {
+      parseServers(
+        object.filter { $0.key != "$schema" }, context: context, budget: &budget, into: &section)
       return section
     }
-    guard let servers = rawServers.objectValue else {
+    for key in HarnessExtensionJSONDocument.sortedKeys(object)
+    where key != "mcpServers" && key != "$schema" {
+      let label = HarnessExtensionDiagnostic.safeLabel(key)
+      HarnessExtensionDiagnostic.appendBounded(
+        .warning(.unknownKey(key), "未定義のキー「\(label)」を無視しました。"), into: &section.diagnostics)
+    }
+    guard let servers = wrapped.objectValue else {
       section.incomplete = true
       section.diagnostics.append(
         .error(.typeMismatch(key: "mcpServers"), "キー「mcpServers」はオブジェクトである必要があります。"))
@@ -56,19 +61,6 @@ enum HarnessMCPManifestParser {
     }
     parseServers(servers, context: context, budget: &budget, into: &section)
     return section
-  }
-
-  private static func topLevelDiagnostic(
-    key: String, value: HarnessJSONValue
-  ) -> HarnessExtensionDiagnostic? {
-    guard key == "$schema" else {
-      let label = HarnessExtensionDiagnostic.safeLabel(key)
-      return .warning(.unknownKey(key), "未定義のキー「\(label)」を無視しました。")
-    }
-    if case .failure(let diagnostic) = HarnessExtensionJSONDocument.plainText(value, key: key) {
-      return diagnostic
-    }
-    return nil
   }
 
   private static func parseServers(
@@ -100,50 +92,81 @@ enum HarnessMCPManifestParser {
     budget: inout HarnessExtensionPackageReader.LayerBudget
   ) -> ServerOutcome {
     let invalid = { (diagnostics: [HarnessExtensionDiagnostic]) in
-      ServerOutcome.parsed(
-        HarnessExtensionMCPServer(
-          name: name, source: context.reader.source, plugin: context.plugin,
-          pluginRootPath: context.reader.rootPath, transport: nil,
-          validity: .invalid, diagnostics: diagnostics))
+      server(name: name, context: context, validity: .invalid, diagnostics: diagnostics)
     }
     if let diagnostic = nameDiagnostic(name) { return invalid([diagnostic]) }
-    let label = HarnessExtensionDiagnostic.safeLabel(name)
     guard let object = value.objectValue else {
+      let label = HarnessExtensionDiagnostic.safeLabel(name)
       return invalid([
         .error(.typeMismatch(key: name), "MCP サーバー「\(label)」の定義はオブジェクトである必要があります。")
       ])
     }
-    let transport: HarnessExtensionMCPTransport
-    switch transportKind(object) {
-    case .failure(let diagnostic):
-      return invalid([diagnostic])
-    case .success(.http):
-      switch HarnessMCPServerFields.http(object) {
-      case .invalid(let diagnostics): return invalid(diagnostics)
-      case .valid(let parsed): transport = parsed
-      }
-    case .success(.stdio):
-      let fields: HarnessMCPServerFields.Stdio
-      switch HarnessMCPServerFields.stdio(object, pluginRoot: context.reader.rootPath) {
-      case .invalid(let diagnostics): return invalid(diagnostics)
-      case .valid(let parsed): fields = parsed
-      }
-      switch HarnessExtensionCommandResolver.resolve(
-        fields.command, malformed: .invalidMCPCommand, reader: context.reader, budget: &budget)
-      {
-      case .resolved(let command):
-        transport = .stdio(command: command, args: fields.args, env: fields.env)
-      case .invalid(let diagnostic):
-        return invalid([diagnostic])
+    switch HarnessMCPServerReview.review(object) {
+    case .skipped(let reasons):
+      return server(name: name, context: context, validity: .skipped, diagnostics: reasons)
+    case .invalid(let diagnostics):
+      return invalid(diagnostics)
+    case .launchable(let kind, let notes):
+      switch resolveTransport(kind, object, context: context, budget: &budget) {
+      case .resolved(let transport):
+        return server(
+          name: name, context: context, validity: .valid, transport: transport,
+          diagnostics: notes)
+      case .invalid(let diagnostics):
+        return invalid(diagnostics)
       case .truncated:
         return .truncated
       }
     }
-    return .parsed(
+  }
+
+  private static func resolveTransport(
+    _ kind: HarnessMCPServerReview.Transport, _ object: [String: HarnessJSONValue],
+    context: Context, budget: inout HarnessExtensionPackageReader.LayerBudget
+  ) -> TransportOutcome {
+    switch kind {
+    case .http:
+      switch HarnessMCPServerFields.http(object) {
+      case .invalid(let diagnostics): return .invalid(diagnostics)
+      case .valid(let transport): return .resolved(transport)
+      }
+    case .stdio:
+      let fields: HarnessMCPServerFields.Stdio
+      switch HarnessMCPServerFields.stdio(object, pluginRoot: context.reader.rootPath) {
+      case .invalid(let diagnostics): return .invalid(diagnostics)
+      case .valid(let parsed): fields = parsed
+      }
+      switch HarnessExtensionCommandResolver.resolve(
+        fields.command, malformed: .invalidMCPCommand,
+        rootVariables: HarnessPluginRootVariable.allCases, reader: context.reader,
+        budget: &budget)
+      {
+      case .resolved(let command):
+        return .resolved(.stdio(command: command, args: fields.args, env: fields.env))
+      case .invalid(let diagnostic): return .invalid([diagnostic])
+      case .truncated: return .truncated
+      }
+    }
+  }
+
+  private static func server(
+    name: String, context: Context, validity: HarnessExtensionValidity,
+    transport: HarnessExtensionMCPTransport? = nil, diagnostics: [HarnessExtensionDiagnostic]
+  ) -> ServerOutcome {
+    .parsed(
       HarnessExtensionMCPServer(
         name: name, source: context.reader.source, plugin: context.plugin,
-        pluginRootPath: context.reader.rootPath, transport: transport,
-        validity: .valid, diagnostics: []))
+        pluginRootPath: context.reader.rootPath, transport: transport, validity: validity,
+        diagnostics: diagnostics.map { located($0, in: context.definitionPath) }))
+  }
+
+  private static func located(
+    _ diagnostic: HarnessExtensionDiagnostic, in path: String
+  ) -> HarnessExtensionDiagnostic {
+    let label = HarnessExtensionDiagnostic.safeLabel(path)
+    return HarnessExtensionDiagnostic(
+      severity: diagnostic.severity, code: diagnostic.code,
+      message: "\(label): \(diagnostic.message)", line: diagnostic.line)
   }
 
   private static func nameDiagnostic(_ name: String) -> HarnessExtensionDiagnostic? {
@@ -155,29 +178,5 @@ enum HarnessMCPManifestParser {
       return .error(.reservedMCPServerName(name), "MCP サーバー名「\(label)」は予約されているため使用できません。")
     }
     return nil
-  }
-
-  private static func transportKind(
-    _ object: [String: HarnessJSONValue]
-  ) -> Result<TransportKind, HarnessExtensionDiagnostic> {
-    guard let rawType = object["type"] else {
-      guard object["command"] != nil, object["url"] == nil else {
-        return .failure(.error(.missingRequiredKey("type"), "必須キー「type」がありません。"))
-      }
-      return .success(.stdio)
-    }
-    guard let type = rawType.stringValue else {
-      return .failure(.error(.typeMismatch(key: "type"), "キー「type」は文字列である必要があります。"))
-    }
-    switch type {
-    case "stdio":
-      return .success(.stdio)
-    case "streamable-http", "http":
-      return .success(.http)
-    default:
-      let label = HarnessExtensionDiagnostic.safeLabel(type)
-      return .failure(
-        .error(.unsupportedMCPTransport(type), "MCP サーバーの接続方式「\(label)」には対応していません。"))
-    }
   }
 }

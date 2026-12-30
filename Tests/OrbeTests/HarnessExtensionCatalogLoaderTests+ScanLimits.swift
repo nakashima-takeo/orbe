@@ -11,17 +11,12 @@ extension HarnessExtensionCatalogLoaderTests {
   func testContainerScanKeepsFirst512CandidatesInRawNameOrder() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     let names = (0...maxCandidates).map { String(format: "s%03d", $0) }
-    for name in names.dropLast() {
-      try FileManager.default.createDirectory(
-        at: home.appendingPathComponent("skills/\(name)"), withIntermediateDirectories: true)
-    }
+    for name in names.dropLast() { try Fixture.skill(in: home, name) }
     let atLimit = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
     XCTAssertFalse(atLimit.full.userStandalone.skillsIncomplete, "512 件ちょうどは打ち切らない")
 
-    try FileManager.default.createDirectory(
-      at: home.appendingPathComponent("skills/\(names[maxCandidates])"),
-      withIntermediateDirectories: true)
+    try Fixture.skill(in: home, names[maxCandidates])
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
@@ -65,12 +60,12 @@ extension HarnessExtensionCatalogLoaderTests {
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
-    let skills = catalog.full.userStandalone.skills.map(\.skill)
-    XCTAssertEqual(skills.map(\.name.rawValue), ["broken", "ok"])
-    XCTAssertEqual(skills.first?.diagnostics.map(\.code), [.brokenSymlink])
+    let standalone = catalog.full.userStandalone
+    XCTAssertEqual(standalone.skills.map(\.skill.name.rawValue), ["ok"])
+    XCTAssertEqual(standalone.diagnostics.map(\.diagnostic.code), [.brokenSymlink])
+    XCTAssertTrue(standalone.skillsIncomplete)
     XCTAssertEqual(catalog.full.plugins, [])
     XCTAssertEqual(catalog.runtime.skills.map(\.name.rawValue), ["ok"])
-    XCTAssertFalse(catalog.runtime.userRuntimeIncomplete)
   }
 
   func testReadsOnlyFirst512AgentsInPathOrder() throws {

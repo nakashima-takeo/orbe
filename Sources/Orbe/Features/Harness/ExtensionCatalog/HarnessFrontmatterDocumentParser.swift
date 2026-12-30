@@ -262,34 +262,6 @@ enum HarnessFrontmatterDocumentParser {
     }
     return try parseFlowScalar(rest, lines: lines, index: index)
   }
-
-  static func validateDescription(
-    _ field: Field?, diagnostics: inout [HarnessExtensionDiagnostic]
-  ) -> String? {
-    guard let field else {
-      diagnostics.append(.error(.missingRequiredKey("description"), "必須キー「description」がありません。"))
-      return nil
-    }
-    guard case .string(let raw) = field.value else {
-      diagnostics.append(
-        .error(
-          .typeMismatch(key: "description"), "キー「description」は文字列である必要があります。",
-          line: field.line))
-      return nil
-    }
-    guard !HarnessIdentifier.containsForbiddenScalarCharacter(raw) else {
-      diagnostics.append(
-        .error(.forbiddenCharacter, "キー「description」に禁止された制御文字が含まれています。", line: field.line))
-      return nil
-    }
-    let trimmed = HarnessInstructionText.trimUnicodeWhitespace(raw)
-    guard !trimmed.isEmpty else {
-      diagnostics.append(
-        .error(.emptyValue(key: "description"), "キー「description」は空にできません。", line: field.line))
-      return nil
-    }
-    return trimmed
-  }
 }
 
 extension HarnessFrontmatterDocumentParser {
