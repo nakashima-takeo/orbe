@@ -38,6 +38,8 @@ enum L10nKey: String, CaseIterable, Sendable {
 
   case gitTimedOut
   case gitHookFailed
+  case gitWorktreePathOccupied
+  case gitWorktreePathOccupiedDetached
 
   case relativeJustNow
   case relativeAgo

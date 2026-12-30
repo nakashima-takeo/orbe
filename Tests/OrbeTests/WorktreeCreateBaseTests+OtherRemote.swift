@@ -1,3 +1,4 @@
+import OrbeTestSupport
 import XCTest
 
 @testable import Orbe
@@ -31,6 +32,28 @@ extension WorktreeCreateBaseTests {
     let next = advance("feat")
     let created = try resolve(provider, .newBranch(name: "issue/50", base: .ref("upstream/feat")))
     XCTAssertEqual(head(of: created), next, "origin 以外の remote のブランチをベースに新しいブランチを作る")
+  }
+
+  func testAnOccupiedDestinationPreventsFetchingAnotherRemote() throws {
+    addUpstream()
+    let provider = try start()
+    XCTAssertTrue(waitUntil(20) { provider.facts.remoteFetchLanded })
+    let parent = (provider.facts.worktreeBase as NSString).deletingLastPathComponent
+    let path = parent + "/wt-feat"
+    XCTAssertTrue(run(["worktree", "add", "-q", "--detach", path, "main"], cwd: local).isSuccess)
+    XCTAssertFalse(exists("refs/remotes/upstream/feat"))
+
+    let outcome = try prepare(
+      provider,
+      .remoteBranch(GitRemoteBranchRef(remote: "upstream", branch: "feat"), existingWorktree: nil))
+
+    guard case .resolved(.failed(let message)) = outcome else {
+      return XCTFail("作成先の衝突を検出できませんでした")
+    }
+    XCTAssertEqual(
+      message, GitFailure.worktreePathOccupied(path: path, branch: nil).text(provider.localization))
+    XCTAssertFalse(exists("refs/remotes/upstream/feat"))
+    XCTAssertFalse(exists("refs/heads/feat"))
   }
 
   func testAStaleRefOfAnotherRemoteIsRefreshedBeforeCreating() throws {
