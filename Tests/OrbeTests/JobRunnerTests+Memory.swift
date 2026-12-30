@@ -116,7 +116,7 @@ extension JobRunnerTests {
     openRunner()
     window.connectJobs(runner)
     try register("job", steps: [Self.agent("a", "!permission deploy")], in: job.workspace)
-    let closeTab = { window.closeTab(try XCTUnwrap(window.current.selectedTab), origin: .gesture) }
+    let closeTab = { window.closeTab(try XCTUnwrap(window.activeTab), origin: .gesture) }
 
     for (name, closesFirst) in [("終わる前に閉じる", true), ("終わった後に閉じる", false)] {
       let id = try runner.start(job, params: [:])

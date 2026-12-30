@@ -48,7 +48,7 @@ extension WindowController {
     let isInFront = workspaceIndex == activeWorkspace
     if selection == .unselected {
       _ = store.insertTabUnselected(tab, intoWorkspaceAt: workspaceIndex)
-      if isInFront, ws.selectedTab === tab { renderSelection() } else { wakeHidden(tab, in: ws) }
+      if isInFront, activeTab === tab { renderSelection() } else { wakeHidden(tab, in: ws) }
     } else {
       store.insertTab(tab, intoWorkspaceAt: workspaceIndex)
       if isInFront {

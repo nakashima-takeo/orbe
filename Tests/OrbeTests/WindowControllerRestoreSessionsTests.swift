@@ -40,7 +40,7 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
 
   func testRestoresIntoTheMatchingWorkspaceWithoutSelectingOrActivating() throws {
     let wc = try restore()
-    let selected = try XCTUnwrap(wc.current.selectedTab)
+    let selected = try XCTUnwrap(wc.activeTab)
     wc.sessionLog.record(try closed("b-1", rootPath: "/tmp/bg", cwd: "/tmp/bg/src"))
     wc.sessionLog.record(try closed("m-1", rootPath: "/tmp/main"))
 
@@ -53,8 +53,8 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
     XCTAssertEqual(rows[0]["tabId"] as? Int, tab.id)
     XCTAssertTrue(tab.terminalBody!.isDormant, "休眠チケットのまま（起こさない）")
     XCTAssertEqual(tab.cwd, "/tmp/bg/src")
-    XCTAssertEqual(wc.workspaces[1].selectedTabIndex, 0, "背景 WS の選択は動かさない")
-    XCTAssertTrue(wc.current.selectedTab === selected, "前面 WS の選択も動かさない")
+    XCTAssertEqual(wc.store.screen.selectedTabIndex(in: wc.workspaces[1]), 0, "背景 WS の選択は動かさない")
+    XCTAssertTrue(wc.activeTab === selected, "前面 WS の選択も動かさない")
     XCTAssertEqual(wc.activeWorkspace, 0, "前面化しない")
     XCTAssertEqual(wc.sessionLog.lastEvent(sessionId: "b-1")?.closeOrigin, .process, "復元では書かない")
   }
@@ -67,7 +67,7 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
     _ = try results(wc.controlRestoreSessions(sessionIds: ["m-1"], openedByJob: false))
 
     let tab = try XCTUnwrap(wc.current.tabs.first)
-    XCTAssertTrue(wc.current.selectedTab === tab)
+    XCTAssertTrue(wc.activeTab === tab)
     XCTAssertEqual(
       wc.model.content.subviews.filter { !$0.isHidden }, [wc.faces(of: tab.group).view],
       "そのタブの連の器が見える")

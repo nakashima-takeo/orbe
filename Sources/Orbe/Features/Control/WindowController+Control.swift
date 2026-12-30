@@ -31,7 +31,7 @@ extension WindowController: ControlTarget {
           "agentState": tab.agentState.map { $0 as Any } ?? NSNull(),
           "agentSessionId": tab.terminalBody?.agentSlot.session?.sessionId.map { $0 as Any }
             ?? NSNull(),
-          "active": ref.tab === ws.selectedTab,
+          "active": ref.tab === store.screen.selectedTab(in: ws),
         ]
       })
   }
