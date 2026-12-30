@@ -293,10 +293,8 @@ extension WindowController {
       try prevalidate()
       wakeTab(tab, in: workspace)
     }
-    let faces = faces(of: tab.group)
-    faces.materialize()
     do {
-      try open(faces)
+      try open(faces(of: tab.group))
     } catch {
       if convergingGroup {
         if statusModel.editingIndex != nil, workspace === current { endTabRename() }

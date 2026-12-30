@@ -22,18 +22,23 @@ final class ControlInputTests: OrbeTestCase {
     let dump = try dump(.paste)
     let view = try XCTUnwrap(dump.tab.surface)
     let terminal = try XCTUnwrap(dump.tab.terminalBody).terminal
+    let inputs = try XCTUnwrap(view.surface).inputs
     let count = 20
-
-    for _ in 1...count {
-      PhysicalKey.a.type(into: view)
-      terminal.paste("b")
-      terminal.press(TerminalKeyPress(.named(.up)))
-      view.surface?.paste("c")
-    }
-
     let expected = TtyDumpTab.hex(
       String(
         repeating: "a\u{1b}[200~b\u{1b}[201~\u{1b}[A\u{1b}[200~c\u{1b}[201~", count: count))
-    XCTAssertEqual(dump.next(bytes: expected.count / 2), expected)
+
+    for handling in [TerminalInputQueue.Handling.pass, .hold] {
+      inputs.handling = handling
+      for _ in 1...count {
+        PhysicalKey.a.type(into: view)
+        terminal.paste("b")
+        terminal.press(TerminalKeyPress(.named(.up)))
+        view.surface?.paste("c")
+      }
+      inputs.handling = .pass
+
+      XCTAssertEqual(dump.next(bytes: expected.count / 2), expected, "\(handling)")
+    }
   }
 }

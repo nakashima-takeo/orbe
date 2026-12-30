@@ -67,7 +67,7 @@ final class HostTerminal: TabTerminal {
     guard case .idle = stage else { return }
     defer { isAwaitingStart = false }
     id = terminal.id
-    needsScreen = true
+    needsScreen = surface != nil
     if let title = terminals.settings.title { reportLater(.title(title)) }
     enter(.detached)
     connectLater()
@@ -105,7 +105,6 @@ final class HostTerminal: TabTerminal {
     self.surface = surface
     if case .running = stage { awaitResponse() }
     updateStatus()
-    connectLater()
     return surface
   }
 
@@ -195,7 +194,7 @@ final class HostTerminal: TabTerminal {
     switch stage {
     case .idle: isAwaitingStart
     case .awaitingHost, .launching, .detached, .reattaching: true
-    case .running: needsScreen && surface != nil
+    case .running: needsScreen
     case .lost, .ended, .launchFailed, .quitting, .closed: false
     }
   }
@@ -218,7 +217,7 @@ final class HostTerminal: TabTerminal {
     updateStatus()
   }
 
-  // 起動を頼む大きさは、makeSurface から戻った後に、画面の部品が決める。
+  // 表示しながら開くタブでは、start の後に画面の部品ができ、その大きさが決まる。その大きさで起動を頼むため、main の次の run loop に回す。
   private func connectLater() {
     DispatchQueue.main.async { [weak self] in self?.connect() }
   }
@@ -271,7 +270,7 @@ final class HostTerminal: TabTerminal {
     case (.refused(let refusal), _): failLaunch(.rejected(reason: refusal.reason))
     case (.disconnected, _):
       if case .running = stage { wait.wasCut = true }
-      needsScreen = true
+      needsScreen = surface != nil
       enter(.detached)
       terminals.retryLater { [weak self] in self?.connect() }
     case (.exited(let exit), _): end(exit)
@@ -356,7 +355,7 @@ extension HostTerminal {
     switch stage {
     case .idle, .awaitingHost: acceptsInput ? .hold : .discard
     case .launching, .detached, .reattaching: .hold
-    case .running: needsScreen && surface != nil ? .hold : .pass
+    case .running: needsScreen ? .hold : .pass
     case .ended: .passToEndedScreen
     case .lost, .launchFailed, .quitting, .closed: .discard
     }

@@ -63,6 +63,25 @@ final class HostTerminalTests: OrbeTestCase {
       }, "表示した大きさがシェルに届く: \(surface.readText(scrollback: true) ?? "")")
   }
 
+  func testATerminalNotYetShownStartsInTheSizeOfTheTerminalShownLast() throws {
+    _ = try startTerminalHost()
+    let terminals = terminals()
+    let shown = try terminal(TerminalID(1), in: terminals).openScreen()
+    shown.setVisible(true)
+    let size = shown.gridSize
+    let hidden = terminal(TerminalID(2), in: terminals)
+    let script = try caseFile("script", "stty size; read line\n")
+
+    hidden.start(TerminalLaunch(cwd: "/usr", command: "/bin/sh '\(script.path)'"))
+
+    var text: String?
+    pumpMain(
+      until: {
+        hidden.readText(scrollback: true) { text = $0 }
+        return text?.contains("\(size.rows) \(size.columns)\n") == true
+      }, "表示した端末の大きさで起動する: \(text ?? "")")
+  }
+
   func testQuittingNeedsConfirmationUnlessAReconnectedShellWaitsAtItsPrompt() throws {
     let host = try startTerminalHost()
     let id = host.newID()

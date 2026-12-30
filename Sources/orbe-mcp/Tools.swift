@@ -69,7 +69,7 @@ let tools: [[String: Any]] =
       (
         "description",
         "端末タブの画面テキストを平文で取得する（端末専用。ハーネスタブでは tab is not a terminal エラー）。"
-          + "scrollback=true で履歴全体、false で可視範囲のみ。端末から文字が届かなければ "
+          + "scrollback=true で履歴全体、false で最新の画面だけ。端末から文字が届かなければ "
           + "terminal not responding エラー。空の画面とは区別できる。"
       ),
       (
