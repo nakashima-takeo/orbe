@@ -104,7 +104,9 @@ final class ControlProcess {
   }
 
   static func enclosingEnv(tab: String? = nil, jobWorkspace: String? = nil) -> [String: String] {
-    var env = [OrbePaths.sockEnvVar: ControlServer.shared.socketPath]
+    let path = ControlServer.shared.configuredSocketPath
+    XCTAssertFalse(path.isEmpty)
+    var env = [OrbePaths.sockEnvVar: path]
     env["ORBE_TAB"] = tab
     env["ORBE_JOB_WORKSPACE"] = jobWorkspace
     return env

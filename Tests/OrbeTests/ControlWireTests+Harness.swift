@@ -156,9 +156,10 @@ extension ControlWireTests {
 
   func testControlServerStopUnlinksOnlyOwnedSocketIdentity() throws {
     let server = ControlServer.shared
-    let path = server.socketPath
-    XCTAssertFalse(path.isEmpty)
     server.stop()
+    let path = server.configuredSocketPath
+    XCTAssertFalse(path.isEmpty)
+    XCTAssertTrue(server.socketPath.isEmpty)
     defer {
       server.stop()
       unlink(path)
@@ -167,14 +168,17 @@ extension ControlWireTests {
     let fake = FakeControlTarget()
     server.start(target: fake)
     server.queue.sync {}
+    XCTAssertEqual(server.socketPath, path)
     XCTAssertTrue(FileManager.default.fileExists(atPath: path), "start 後にソケットが作られる")
 
     server.stop()
+    XCTAssertTrue(server.socketPath.isEmpty)
     XCTAssertFalse(FileManager.default.fileExists(atPath: path), "初回 stop() で所有ソケットを削除")
 
     let otherFD = try bindUnixSocket(at: path)
     defer { Darwin.close(otherFD) }
     server.stop()
+    XCTAssertTrue(server.socketPath.isEmpty)
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: path),
       "所有権消費後の 2 回目 stop() は後継インスタンスのソケットを削除しない")
@@ -182,11 +186,14 @@ extension ControlWireTests {
 
     server.start(target: fake)
     server.queue.sync {}
+    XCTAssertEqual(server.socketPath, path)
     XCTAssertTrue(FileManager.default.fileExists(atPath: path))
     unlink(path)
     let replacementFD = try bindUnixSocket(at: path)
     defer { Darwin.close(replacementFD) }
+    XCTAssertTrue(server.socketPath.isEmpty)
     server.stop()
+    XCTAssertTrue(server.socketPath.isEmpty)
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: path),
       "inode 不一致の差し替わりソケットは stop() で削除しない")
