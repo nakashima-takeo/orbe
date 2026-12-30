@@ -83,7 +83,7 @@ extension WindowControllerClosedAgentsTests {
     XCTAssertEqual(wc.presentedOverlay, .none)
     XCTAssertEqual(wc.current.tabs.count, 3)
     XCTAssertEqual(wc.current.tabs[1].harnessBody?.conversationId, convId, "同じ worktree 連の右端に戻る")
-    XCTAssertEqual(wc.current.selectedTabIndex, 1)
+    XCTAssertEqual(wc.store.screen.selectedTabIndex(in: wc.current), 1)
     let restoredTab = wc.current.tabs[1]
     XCTAssertEqual(restoredTab.harnessBody?.stash.items, [item])
     XCTAssertEqual(wc.harnessHost(of: restoredTab)?.streamModel?.composer.draft, "変換中")

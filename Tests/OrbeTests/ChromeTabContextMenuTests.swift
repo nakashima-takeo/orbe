@@ -20,13 +20,13 @@ final class ChromeTabContextMenuTests: OrbeTestCase {
     let other = tab(wc, at: 1)
     setReportedState(target, "waiting")
     setReportedState(other, "working")
-    let active = wc.current.selectedTab
+    let active = wc.activeTab
 
     wc.statusModel.onResetAgentState(wc.current.tabs[0].id)
 
     XCTAssertEqual(target.agentState, "idle", "指されたタブは idle へ")
     XCTAssertEqual(other.agentState, "working", "他のタブは変わらない")
-    XCTAssertTrue(wc.current.selectedTab === active, "アクティブタブは切り替わらない")
+    XCTAssertTrue(wc.activeTab === active, "アクティブタブは切り替わらない")
   }
 
   func testResolvesTargetTabByIdentityAfterTabsShift() throws {

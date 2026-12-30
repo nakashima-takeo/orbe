@@ -126,7 +126,7 @@ extension WindowController {
       in: ws
     )
     _ = store.insertTabUnselected(tab, intoWorkspaceAt: index)
-    if index == activeWorkspace, ws.selectedTab === tab {
+    if index == activeWorkspace, activeTab === tab {
       renderSelection()
     } else {
       refreshChrome()
