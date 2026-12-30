@@ -43,7 +43,15 @@ extension AgentReport {
     return AgentReport(
       state: state, message: message?.validated,
       stateChangedAt: Self.time(stateChangedAt, receivedAt: receivedAt),
-      notified: validatedNotified(of: command, receivedAt: receivedAt))
+      notified: validatedNotified(of: command, receivedAt: receivedAt),
+      ending: validatedEnding(of: command))
+  }
+
+  private func validatedEnding(of command: String) -> Ending? {
+    guard isRunning, AgentCatalog.profile(command)?.programStatus.decides == .hookGaps,
+      case .reported(let message)? = ending
+    else { return nil }
+    return .reported(message?.validated)
   }
 
   private func validatedNotified(of command: String, receivedAt: Date) -> Notified {

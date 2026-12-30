@@ -268,7 +268,7 @@ struct AgentReport: Equatable {
 }
 
 extension AgentReport {
-  fileprivate var isRunning: Bool { state == "working" || state == "waiting" }
+  var isRunning: Bool { state == "working" || state == "waiting" }
 
   mutating func reset() {
     state = "idle"
