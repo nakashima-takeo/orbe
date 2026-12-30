@@ -573,6 +573,25 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessRepoTrustHintTrust
   case settingsHarnessRepoTrustHintRevoke
   case settingsHarnessRepoTrustHintBack
+  case harnessPluginErrUnavailable
+  case harnessPluginErrCancelled
+  case harnessPluginErrUnsupportedURL
+  case harnessPluginErrRepository
+  case harnessPluginErrRef
+  case harnessPluginErrNoPlugin
+  case harnessPluginErrMarketplaceFolder
+  case harnessPluginErrInvalidMarketplace
+  case harnessPluginErrNotMarketplace
+  case harnessPluginErrItemNotFound
+  case harnessPluginErrAlreadyRegistered
+  case harnessPluginErrInvalidPlugin
+  case harnessPluginErrRegistrationChanged
+  case harnessPluginErrNotRegistered
+  case harnessPluginErrNotUpdatable
+  case harnessPluginErrStorage
+  case harnessPluginItemOtherSource
+  case harnessPluginItemFolderMissing
+  case harnessPluginItemRegistered
   case settingsHarnessPluginsBreadcrumb
   case settingsHarnessPluginsPlaceholder
   case settingsHarnessPluginsListHint

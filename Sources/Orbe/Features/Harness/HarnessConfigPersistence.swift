@@ -250,6 +250,13 @@ struct HarnessConfigSnapshot: Equatable, Sendable {
       disabledPlugins: disabledPlugins(workspaceId: workspaceId))
   }
 
+  func enabledPluginPackages(workspaceId: UUID?) -> Set<HarnessPluginPackage> {
+    guard isAvailable else { return [] }
+    let disabled = disabledPlugins(workspaceId: workspaceId)
+    return Set(
+      extensions.registeredPlugins.filter { !disabled.contains($0.id) }.compactMap(\.package))
+  }
+
   var globalFallbackPriority: [HarnessFallbackCandidate] {
     isAvailable ? fallback.globalChain : []
   }

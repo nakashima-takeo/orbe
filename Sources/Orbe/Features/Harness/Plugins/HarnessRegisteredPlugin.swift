@@ -26,16 +26,19 @@ struct HarnessRegisteredPlugin: Equatable, Sendable {
   var registeredAt: Date
   var updatedAt: Date
 
+  var package: HarnessPluginPackage? {
+    gitHub.flatMap { HarnessPluginPackage(id: id, commit: $0.commit) }
+  }
+
   var location: HarnessRegisteredPluginLocation? {
     switch source {
     case .local(let path):
-      return HarnessRegisteredPluginLocation(id: id, folder: path)
+      HarnessRegisteredPluginLocation(id: id, folder: path)
     case .gitHub(let gitHub):
-      guard let package = HarnessPluginPackage(id: id, commit: gitHub.commit) else { return nil }
-      return HarnessRegisteredPluginLocation(
-        id: id, folder: package.pluginFolder.path,
-        marketplaceItemFile: gitHub.marketplacePlugin == nil
-          ? nil : package.marketplaceItemFile.path)
+      package.map {
+        HarnessPluginPackage.location(
+          id: id, folder: $0.folder, hasMarketplaceItem: gitHub.marketplacePlugin != nil)
+      }
     }
   }
 

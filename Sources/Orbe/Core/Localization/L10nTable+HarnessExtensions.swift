@@ -3,7 +3,7 @@ import Foundation
 extension L10n {
   static let harnessExtensionsTable: [L10nKey: (ja: String, en: String)] =
     commonTable.merging(repositoryTrustTable) { a, _ in a }.merging(pluginsTable) { a, _ in a }
-    .merging(standaloneTable) { a, _ in a }
+    .merging(standaloneTable) { a, _ in a }.merging(pluginRegistrationTable) { a, _ in a }
 
   private static let commonTable: [L10nKey: (ja: String, en: String)] = [
     .settingsHarnessRepoTrustLabel: ("リポジトリの信頼", "Repository Trust"),

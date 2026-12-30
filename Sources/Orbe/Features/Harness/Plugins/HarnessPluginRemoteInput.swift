@@ -1,5 +1,42 @@
 import Foundation
 
+struct HarnessPluginRemoteInput: Equatable, Sendable {
+  private static let webScheme = "https://"
+
+  let remote: HarnessPluginRemote
+  let treePath: [String]
+
+  init?(_ text: String) {
+    var url = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if url.hasSuffix("/") { url.removeLast() }
+    if !url.contains(":") {
+      url = "\(Self.webScheme)github.com/\(url)\(url.hasSuffix(".git") ? "" : ".git")"
+    }
+    var treePath: [String] = []
+    let parts = url.split(separator: "/", omittingEmptySubsequences: false)
+    if url.hasPrefix(Self.webScheme), parts.count > 6, parts[5] == "tree" {
+      let components = parts[6...].map { part in
+        part.contains(where: { "?#".contains($0) }) ? nil : String(part).removingPercentEncoding
+      }
+      treePath = components.compactMap(\.self)
+      guard treePath.count == components.count,
+        HarnessRegisteredPlugin.isValidSubpath(treePath.joined(separator: "/"))
+      else { return nil }
+      url = parts[..<5].joined(separator: "/")
+    }
+    guard let remote = HarnessPluginRemote(url: url) else { return nil }
+    self.remote = remote
+    self.treePath = treePath
+  }
+}
+
+struct HarnessPluginRemoteLocation: Equatable, Sendable {
+  let remote: HarnessPluginRemote
+  let ref: HarnessPluginRef?
+  let subpath: String?
+  let commit: String
+}
+
 struct HarnessPluginRemote: Equatable, Sendable {
   let url: String
   let host: String

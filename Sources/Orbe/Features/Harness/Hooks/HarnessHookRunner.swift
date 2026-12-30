@@ -81,6 +81,7 @@ final class HarnessHookRunner {
     let environment: [String: String]
     let directory: String
     let stdin: Data
+    let pluginPackages: HarnessPluginPackageLease?
   }
 
   private final class ProcessBox: @unchecked Sendable {
@@ -90,6 +91,7 @@ final class HarnessHookRunner {
 
   private struct ActiveRun {
     let conversationId: String
+    let pluginPackages: HarnessPluginPackageLease?
     let stopSync: @Sendable () -> Void
     let completionTask: Task<BackgroundProcess.Outcome, Never>
   }
@@ -306,8 +308,8 @@ final class HarnessHookRunner {
       return outcome
     }
     let run = ActiveRun(
-      conversationId: launch.conversationId, stopSync: { box.process.stopSignalSync() },
-      completionTask: completionTask)
+      conversationId: launch.conversationId, pluginPackages: launch.pluginPackages,
+      stopSync: { box.process.stopSignalSync() }, completionTask: completionTask)
     activeRuns[id] = run
     return run
   }

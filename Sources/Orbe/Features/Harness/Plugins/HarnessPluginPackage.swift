@@ -4,8 +4,11 @@ struct HarnessPluginPackage: Hashable, Sendable {
   static let pluginFolderName = "plugin"
   static let marketplaceItemFileName = "marketplace-item.json"
 
+  nonisolated(unsafe) static var rootOverride: URL?
+
   static var root: URL? {
-    StateDir.base()?
+    rootOverride
+      ?? StateDir.base()?
       .appendingPathComponent("harness", isDirectory: true)
       .appendingPathComponent("plugins", isDirectory: true)
   }
@@ -22,9 +25,15 @@ struct HarnessPluginPackage: Hashable, Sendable {
       .appendingPathComponent(commit, isDirectory: true)
   }
 
-  var pluginFolder: URL {
-    folder.appendingPathComponent(Self.pluginFolderName, isDirectory: true)
+  static func marketplaceItemFile(in folder: URL) -> URL {
+    folder.appendingPathComponent(marketplaceItemFileName)
   }
 
-  var marketplaceItemFile: URL { folder.appendingPathComponent(Self.marketplaceItemFileName) }
+  static func location(
+    id: String, folder: URL, hasMarketplaceItem: Bool
+  ) -> HarnessRegisteredPluginLocation {
+    HarnessRegisteredPluginLocation(
+      id: id, folder: folder.appendingPathComponent(pluginFolderName, isDirectory: true).path,
+      marketplaceItemFile: hasMarketplaceItem ? marketplaceItemFile(in: folder).path : nil)
+  }
 }
