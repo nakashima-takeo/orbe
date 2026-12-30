@@ -160,7 +160,7 @@ extension DesignGallerySnapshotTests {
           store: store, localization: LocalizationStore(language: .ja),
           permissionGranted: granted,
           onSelectRow: { _ in }, onSelectJobWait: { _ in }, onOpenOrbe: {},
-          onPermissionHint: {}
+          onPermissionHint: {}, onQuitAll: {}
         )
         .padding(Theme.Space.phrase)
         .background(Color.theme.bgSunken),

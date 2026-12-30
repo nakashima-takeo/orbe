@@ -6,6 +6,7 @@ final class MenuBarDropdown {
   var onSelectJobWait: (JobWaitRow) -> Void = { _ in }
   var onOpenOrbe: () -> Void = {}
   var onPermissionHint: () -> Void = {}
+  var onQuitAll: () -> Void = {}
   var onClose: () -> Void = {}
 
   private let panel: DropdownPanel
@@ -34,7 +35,8 @@ final class MenuBarDropdown {
       onSelectRow: { [weak self] row in self?.onSelectRow(row) },
       onSelectJobWait: { [weak self] row in self?.onSelectJobWait(row) },
       onOpenOrbe: { [weak self] in self?.onOpenOrbe() },
-      onPermissionHint: { [weak self] in self?.onPermissionHint() })
+      onPermissionHint: { [weak self] in self?.onPermissionHint() },
+      onQuitAll: { [weak self] in self?.onQuitAll() })
     panel.contentView = NSHostingView(rootView: view)
     panel.onEscape = { [weak self] in self?.close() }
     panel.onCmdO = { [weak self] in self?.onOpenOrbe() }
@@ -108,6 +110,7 @@ struct MenuBarDropdownView: View {
   var onSelectJobWait: (JobWaitRow) -> Void
   var onOpenOrbe: () -> Void
   var onPermissionHint: () -> Void
+  var onQuitAll: () -> Void
 
   @State private var hoveredRow: AnyHashable?
 
@@ -187,6 +190,16 @@ struct MenuBarDropdownView: View {
           .contentShape(Rectangle())
           .onTapGesture { onPermissionHint() }
       }
+
+      Rectangle().fill(Color.theme.borderInk.opacity(0.08)).frame(height: Theme.Stroke.hairline)
+      Text(localization.string(.menuQuitAll))
+        .font(Font.theme.meta)
+        .foregroundStyle(Color.theme.textSecondary)
+        .padding(.vertical, Theme.Space.step)
+        .padding(.horizontal, Theme.Space.bar)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { onQuitAll() }
     }
     .frame(width: 420, alignment: .leading)
     .background(RoundedRectangle(cornerRadius: 14).fill(panelFill))

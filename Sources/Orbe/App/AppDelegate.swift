@@ -63,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     windowController.whenListed { [weak self] in self?.startOutsideWork() }
     menuBarController = MenuBarController(
       store: windowController.attentionStore, windowController: windowController,
-      localization: windowController.localization)
+      localization: windowController.localization, quitAll: { [weak self] in self?.terminateApp() })
     localCmdTap = CmdDoubleTapMonitor(scope: .local) { [weak self] in
       guard let self else { return }
       if let menuBar = self.menuBarController, menuBar.isDropdownOpen {
