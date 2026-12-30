@@ -29,26 +29,36 @@ struct HarnessAgentIdentity: Hashable, Codable, Equatable, Sendable {
   let source: HarnessExtensionSource
 }
 
+struct HarnessPluginContext: Equatable, Sendable {
+  struct RenamedMCPServer: Equatable, Sendable {
+    let name: String
+    let connectedName: String
+  }
+
+  let rootPath: String
+  let renamedMCPServers: [RenamedMCPServer]
+}
+
 struct HarnessSkillDefinition: Equatable, Sendable {
   let name: String
   let directory: String
-  var pluginRootPath: String?
+  var plugin: HarnessPluginContext?
   let body: String
 }
 
 struct HarnessAgentDefinition: Equatable, Sendable {
   let identity: HarnessAgentIdentity
-  let pluginRootPath: String?
+  let plugin: HarnessPluginContext?
   let instructions: String?
 
   var name: String { identity.name }
   var source: HarnessExtensionSource { identity.source }
 
   init(
-    identity: HarnessAgentIdentity, pluginRootPath: String? = nil, instructions: String? = nil
+    identity: HarnessAgentIdentity, plugin: HarnessPluginContext? = nil, instructions: String? = nil
   ) {
     self.identity = identity
-    self.pluginRootPath = pluginRootPath
+    self.plugin = plugin
     self.instructions = instructions
   }
 }

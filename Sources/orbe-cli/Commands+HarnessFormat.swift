@@ -20,6 +20,12 @@ private func overrideText(_ element: [String: Any]) -> String {
   return status == nil || status == "none" ? "-" : text(status)
 }
 
+private func connectedName(_ server: [String: Any]) -> String {
+  guard let connected = server["connectedName"] as? String, connected != server["name"] as? String
+  else { return "-" }
+  return "as:\(text(connected))"
+}
+
 private func enablement(_ element: [String: Any]) -> String {
   if let override = element["workspaceOverride"] as? Bool {
     return override ? "enabled(ws)" : "disabled(ws)"
@@ -75,16 +81,6 @@ func printHarnessStatus(_ result: [String: Any]) {
     guard let package = standalone[source] as? [String: Any] else { continue }
     section("standalone (\(source)):", elementRows(package, indent: "  "))
   }
-  section(
-    "mcpCollisions:",
-    objects(result["mcpCollisions"]).map { collision in
-      let sources = objects(collision["sources"]).map { source in
-        source["plugin"].map { "\(text(source["source"])):\(text($0))" } ?? text(source["source"])
-      }
-      let message = (collision["diagnostic"] as? [String: Any])?["message"]
-      return "  "
-        + row([text(collision["serverName"]), sources.joined(separator: ","), text(message)])
-    })
   section("diagnostics:", diagnosticRows(result))
 }
 
@@ -147,7 +143,7 @@ private func elementRows(_ package: [String: Any], indent: String) -> [String] {
   let servers = objects(package["mcpServers"]).map {
     row([
       "mcp", text($0["name"]), state($0), text(($0["transport"] as? [String: Any])?["type"]),
-      overrideText($0), flag($0["conflicted"]) ? "conflicted" : "-",
+      overrideText($0), connectedName($0),
     ])
   }
   let hooks = objects(package["hooks"]).map {

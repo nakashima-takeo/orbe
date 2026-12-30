@@ -167,7 +167,6 @@ struct HarnessExtensionCatalogView: Equatable, Sendable {
   let userStandalone: HarnessExtensionStandaloneView
   let repositoryStandalone: HarnessExtensionStandaloneView?
   let layerDiagnostics: [HarnessExtensionLayerDiagnostic]
-  let mcpCollisions: [HarnessExtensionMCPCollision]
   let userRuntimeIncomplete: Bool
   let repositoryRuntimeIncomplete: Bool
   let userInspectionIncomplete: Bool

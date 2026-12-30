@@ -243,26 +243,6 @@ final class HarnessRepoTrustSubpaletteTests: OrbeTestCase {
     XCTAssertEqual(replaces, ["kit": true, "lint": false])
   }
 
-  func testUserLayerCollisionDoesNotMarkUntrustedRepositoryPlugin() throws {
-    let env = try HarnessPluginsTestEnv.make { userRoot, orbe in
-      for name in ["alpha", "beta"] {
-        try Fixture.mcp(
-          in: Fixture.registeredFolder(name, for: userRoot),
-          #"{"mcpServers": {"search": {"command": "\#(name)"}}}"#)
-      }
-      try Fixture.mcp(
-        in: orbe.appendingPathComponent("plugins/remote"),
-        #"{"mcpServers": {"search": {"command": "remote"}}}"#)
-    }
-    defer { env.store.close() }
-    let model = try controller(env).model
-    XCTAssertEqual(model.state, .untrusted)
-    let card = try XCTUnwrap(model.plugins.items.first { $0.name.text == "remote" })
-    let servers = try XCTUnwrap(card.items).mcpServers.items
-    XCTAssertEqual(servers.map(\.name.text), ["search"])
-    XCTAssertEqual(servers.map(\.isConflicted), [false])
-  }
-
   func testUnresolvedTargetRejectsTrustOperations() throws {
     let env = try HarnessPluginsTestEnv.make(resolvesTarget: false)
     defer { env.store.close() }

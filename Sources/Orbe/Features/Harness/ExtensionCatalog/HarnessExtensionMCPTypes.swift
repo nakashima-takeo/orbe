@@ -20,23 +20,12 @@ struct HarnessExtensionMCPServerEntry: Equatable, Sendable {
   let server: HarnessExtensionMCPServer
   let isActive: Bool
   let overrideStatus: HarnessExtensionOverrideStatus
-  let isConflicted: Bool
-}
-
-struct HarnessExtensionMCPSource: Equatable, Hashable, Sendable {
-  let source: HarnessExtensionSource
-  let plugin: String?
-}
-
-struct HarnessExtensionMCPCollision: Equatable, Sendable {
-  let serverName: String
-  let sources: [HarnessExtensionMCPSource]
-  let diagnostic: HarnessExtensionDiagnostic
+  let connectedName: String?
 }
 
 struct HarnessExtensionRuntimeMCPServer: Equatable, Sendable {
   let name: String
-  let origin: HarnessExtensionMCPSource
+  let definedName: String
   let pluginRootPath: String
   let transport: HarnessExtensionMCPTransport
 }

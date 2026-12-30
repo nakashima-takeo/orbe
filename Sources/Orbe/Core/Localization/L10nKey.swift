@@ -531,7 +531,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessExtHideInstructions
   case settingsHarnessExtInvalidBadge
   case settingsHarnessExtSkippedBadge
-  case settingsHarnessExtCollisionBadge
+  case settingsHarnessExtMcpConnectedName
   case settingsHarnessExtReplacesUser
   case settingsHarnessExtPackageUnreadable
   case settingsHarnessExtPackageEmpty
@@ -577,7 +577,6 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPluginsPlaceholder
   case settingsHarnessPluginsListHint
   case settingsHarnessPluginsUntrustedGuide
-  case settingsHarnessPluginsCollisionNote
   case settingsHarnessPluginsLayerDiagNote
   case settingsHarnessPluginsEmpty
   case settingsHarnessPluginsNoMatch

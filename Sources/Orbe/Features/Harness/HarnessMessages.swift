@@ -304,9 +304,9 @@ enum HarnessMessages {
       "本文中の相対パス（references/ や scripts/ など）は、このディレクトリを起点に解決してください。",
     ].joined(separator: "\n")
     let trimmedBody = HarnessInstructionText.normalizeForPrompt(skill.body)
-    let placeholders = placeholderLocations(
-      in: trimmedBody, pluginRootPath: skill.pluginRootPath, skillDirectory: skill.directory)
-    var blocks = [([header] + placeholders).joined(separator: "\n")]
+    let notes = pluginNotes(
+      for: trimmedBody, plugin: skill.plugin, skillDirectory: skill.directory)
+    var blocks = [([header] + notes).joined(separator: "\n")]
     if !trimmedBody.isEmpty {
       blocks.append(trimmedBody)
     }
@@ -317,19 +317,6 @@ enum HarnessMessages {
       }
     }
     return blocks.joined(separator: "\n\n")
-  }
-
-  static func placeholderLocations(
-    in body: String, pluginRootPath: String?, skillDirectory: String? = nil
-  ) -> [String] {
-    var locations: [(placeholder: String, path: String)] = []
-    if let pluginRootPath {
-      locations += HarnessPluginRootVariable.allCases.map { ($0.placeholder, pluginRootPath) }
-    }
-    if let skillDirectory { locations.append(("${CLAUDE_SKILL_DIR}", skillDirectory)) }
-    return locations.filter { body.range(of: $0.placeholder, options: .literal) != nil }.map {
-      "本文中の `\($0.placeholder)` は \($0.path) を指します。"
-    }
   }
 
   private static func summarize(_ raw: String) -> String {

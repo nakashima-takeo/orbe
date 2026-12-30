@@ -24,7 +24,6 @@ extension HarnessControlJSON {
         "unmatchedPluginOverrides": unmatchedPluginOverrides(inspection),
         "standalone": standalone,
         "layerDiagnostics": full.layerDiagnostics.map(layerDiagnostic),
-        "mcpCollisions": full.mcpCollisions.map(mcpCollision),
       ]
     ) { _, new in new }
   }

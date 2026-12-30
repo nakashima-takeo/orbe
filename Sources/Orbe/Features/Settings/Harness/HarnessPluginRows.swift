@@ -14,7 +14,6 @@ enum HarnessPluginRows {
   enum ListRowKind: Equatable {
     case errorBanner
     case untrustedGuide
-    case collisions
     case layerDiagnostics
     case plugin(String)
     case empty
@@ -56,7 +55,7 @@ enum HarnessPluginRows {
         for: group.name, workspaceId: input.workspaceId)
       built.append(
         .plugin(group.name),
-        pluginRow(group, severity: group.severity(in: view), enablement: enablement, l10n: l10n))
+        pluginRow(group, enablement: enablement, l10n: l10n))
     }
     return built
   }
@@ -77,14 +76,6 @@ enum HarnessPluginRows {
             HarnessPluginRowContent(
               glyph: .warning, glyphColor: Color.theme.stateWaiting, title: label))))
     }
-    let collisions = view.mcpCollisions.filter { $0.sources.contains { $0.plugin != nil } }
-    if !collisions.isEmpty {
-      built.append(
-        .collisions,
-        PaletteModel.RowItem(
-          label: l10n.format(.settingsHarnessPluginsCollisionNote, collisions.count),
-          enabled: false))
-    }
     let diagnostics = view.layerDiagnostics.filter { $0.section == .root || $0.section == .plugins }
     if !diagnostics.isEmpty {
       built.append(
@@ -96,9 +87,10 @@ enum HarnessPluginRows {
   }
 
   private static func pluginRow(
-    _ group: HarnessPluginGroup, severity: HarnessPluginGroup.Severity,
-    enablement: HarnessResolvedPluginEnablement, l10n: LocalizationStore
+    _ group: HarnessPluginGroup, enablement: HarnessResolvedPluginEnablement,
+    l10n: LocalizationStore
   ) -> PaletteModel.RowItem {
+    let severity = group.severity
     let glyph: (MarkGlyphKind, Color) =
       if group.isInvalid || severity == .error {
         (.errorCircle, Color.theme.danger)

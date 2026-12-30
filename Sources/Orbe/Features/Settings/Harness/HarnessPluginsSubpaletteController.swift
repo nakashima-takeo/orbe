@@ -128,7 +128,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
     palette.hint = l10n.string(
       built.items.contains(where: \.enabled)
         ? .settingsHarnessPluginDetailHint : .settingsHarnessPluginDetailHintBack)
-    let info = HarnessPluginDetailInfoModel(group: group, view: catalog.full, l10n: l10n)
+    let info = HarnessPluginDetailInfoModel(group: group, l10n: l10n)
     let copy = context.copyToClipboard
     palette.customBody = AnyView(
       HarnessPluginDetailInfoView(model: info, onCopyRaw: { copy($0) }))

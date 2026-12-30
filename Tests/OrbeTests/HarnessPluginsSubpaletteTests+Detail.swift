@@ -14,8 +14,7 @@ extension HarnessPluginsSubpaletteTests {
     defer { env.store.close() }
     let ctrl = try open(env)
     let group = try XCTUnwrap(ctrl.group(named: "kit"))
-    let info = HarnessPluginDetailInfoModel(
-      group: group, view: ctrl.catalog.full, l10n: env.palette.localization)
+    let info = HarnessPluginDetailInfoModel(group: group, l10n: env.palette.localization)
 
     XCTAssertEqual(env.palette.render.rows.first?.label, "kit  有効 · エージェント 1")
     let agents = try XCTUnwrap(info.items?.agents)

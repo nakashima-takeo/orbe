@@ -97,7 +97,7 @@ extension HarnessPluginsSubpaletteController {
       show(.repositoryTrust(.list))
     case .plugin(let name):
       show(.detail(name))
-    case .errorBanner, .collisions, .layerDiagnostics, .empty, nil:
+    case .errorBanner, .layerDiagnostics, .empty, nil:
       break
     }
   }

@@ -8,10 +8,9 @@ struct HarnessPluginDetailInfoModel: Equatable {
   let items: HarnessExtensionPackageItems?
   let notes: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   let diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
-  let collisions: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   let containsHiddenCharacters: Bool
 
-  init(group: HarnessPluginGroup, view: HarnessExtensionCatalogView, l10n: LocalizationStore) {
+  init(group: HarnessPluginGroup, l10n: LocalizationStore) {
     var builder = HarnessExtensionPreviewBuilder()
     let primary = group.primary
     layer = HarnessPluginRows.layerText(group, l10n: l10n)
@@ -23,11 +22,9 @@ struct HarnessPluginDetailInfoModel: Equatable {
         ? l10n.format(.settingsHarnessPluginInfoReplacedUser, path)
         : l10n.format(.settingsHarnessPluginInfoCandidate, path)
     }
-    let conflicted = Set(primary.mcpServers.filter(\.isConflicted).map(\.server.name))
-    items = primary.plugin.package.map { builder.package($0, conflictedServers: conflicted) }
+    items = primary.plugin.package.map { builder.package($0, mcpServers: primary.mcpServers) }
     notes = builder.diagnostics(primary.plugin.diagnostics.filter { !$0.needsReview })
     diagnostics = builder.diagnostics(primary.plugin.diagnostics.filter(\.needsReview))
-    collisions = builder.diagnostics(group.collisions(in: view).map(\.diagnostic))
     containsHiddenCharacters = builder.containsHiddenCharacters
   }
 }
@@ -64,10 +61,9 @@ struct HarnessPluginDetailInfoView: View {
           HarnessExtensionDiagnosticList(section: model.notes)
         }
       }
-      if !model.diagnostics.isEmpty || !model.collisions.isEmpty {
+      if !model.diagnostics.isEmpty {
         HarnessExtensionCard(title: l10n.string(.settingsHarnessExtSecDiagnostics)) {
           HarnessExtensionDiagnosticList(section: model.diagnostics)
-          HarnessExtensionDiagnosticList(section: model.collisions)
         }
       }
     }

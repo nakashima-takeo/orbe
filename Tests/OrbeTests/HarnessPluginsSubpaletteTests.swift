@@ -137,8 +137,7 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     let ctrl = try open(env)
     let l10n = env.palette.localization
     func info(_ name: String) throws -> HarnessPluginDetailInfoModel {
-      HarnessPluginDetailInfoModel(
-        group: try XCTUnwrap(ctrl.group(named: name)), view: ctrl.catalog.full, l10n: l10n)
+      HarnessPluginDetailInfoModel(group: try XCTUnwrap(ctrl.group(named: name)), l10n: l10n)
     }
 
     let broken = try info("broken")

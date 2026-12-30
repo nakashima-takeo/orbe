@@ -1,103 +1,100 @@
 import Foundation
 
+private struct MCPDefinition: Hashable {
+  let source: HarnessExtensionSource
+  let plugin: String?
+  let name: String
+
+  init(_ server: HarnessExtensionMCPServer) {
+    source = server.source
+    plugin = server.plugin
+    name = server.name
+  }
+}
+
 extension HarnessExtensionCatalogResolver {
   struct MCPResolution: Equatable, Sendable {
-    let servers: [HarnessExtensionRuntimeMCPServer]
-    let collisions: [HarnessExtensionMCPCollision]
+    private(set) var servers: [HarnessExtensionRuntimeMCPServer] = []
+    private var connectedNames: [MCPDefinition: String] = [:]
+    private var usedNames: Set<String> = []
 
-    var collidedNames: Set<String> { Set(collisions.map(\.serverName)) }
+    mutating func connect(_ server: HarnessExtensionMCPServer) {
+      guard server.validity == .valid, let transport = server.transport else { return }
+      if let shared = servers.first(where: {
+        $0.definedName == server.name && $0.transport == transport
+      }) {
+        connectedNames[MCPDefinition(server)] = shared.name
+        return
+      }
+      let name = connectionName(for: server)
+      usedNames.insert(name)
+      connectedNames[MCPDefinition(server)] = name
+      servers.append(
+        HarnessExtensionRuntimeMCPServer(
+          name: name, definedName: server.name, pluginRootPath: server.pluginRootPath,
+          transport: transport))
+    }
+
+    func connectedName(of server: HarnessExtensionMCPServer) -> String? {
+      connectedNames[MCPDefinition(server)]
+    }
+
+    private func connectionName(for server: HarnessExtensionMCPServer) -> String {
+      guard usedNames.contains(server.name) else { return server.name }
+      let base = [server.plugin, server.name].compactMap { $0 }.joined(separator: "_")
+      return HarnessPluginNaming.available(
+        base, maxLength: HarnessIdentifier.maxMCPServerNameBytes, isTaken: usedNames.contains)
+    }
   }
 
   static func resolveMCP(_ layers: LoadedLayers) -> MCPResolution {
-    var candidates = standaloneMCPServers(
-      user: layers.user.standalone, repository: layers.repository?.standalone)
-    for (package, _) in activePluginPackages(layers) {
-      candidates += package.mcpServers.compactMap(runtimeMCPServer)
-    }
-    let grouped = Dictionary(grouping: candidates, by: \.name)
-    var servers: [HarnessExtensionRuntimeMCPServer] = []
-    var collisions: [HarnessExtensionMCPCollision] = []
-    for name in grouped.keys.sorted(by: { $0.utf8.lexicographicallyPrecedes($1.utf8) }) {
-      guard let group = grouped[name] else { continue }
-      guard group.count > 1 else {
-        servers += group
-        continue
-      }
-      collisions.append(collision(name, sources: group.map(\.origin)))
-    }
-    return MCPResolution(servers: servers, collisions: collisions)
+    let repository = layers.repository?.standalone.mcpServers ?? []
+    let overridden = Set(repository.filter { $0.validity == .valid }.map(\.name))
+    let user = layers.user.standalone.mcpServers.filter { !overridden.contains($0.name) }
+    let plugins = activePluginPackages(layers).flatMap(\.package.mcpServers)
+    var resolution = MCPResolution()
+    for server in repository + user + plugins { resolution.connect(server) }
+    return resolution
   }
 
   static func standaloneMCPEntries(
     _ package: HarnessExtensionPackage, counterpart: HarnessExtensionPackage?, isTrusted: Bool,
-    collided: Set<String>
+    mcp: MCPResolution
   ) -> [HarnessExtensionMCPServerEntry] {
     package.mcpServers.map { server in
       let other = counterpart?.mcpServers.first { $0.name == server.name }
       let (status, isActive) = standaloneRelation(
         validity: server.validity, otherValidity: other?.validity,
         isRepository: package.source == .repository, isTrusted: isTrusted)
-      let isConflicted = isActive && collided.contains(server.name)
       return HarnessExtensionMCPServerEntry(
-        server: server, isActive: isActive && !isConflicted, overrideStatus: status,
-        isConflicted: isConflicted)
+        server: server, isActive: isActive, overrideStatus: status,
+        connectedName: isActive ? mcp.connectedName(of: server) : nil)
     }
   }
 
   static func pluginMCPEntries(
     _ plugin: HarnessExtensionPlugin, isActive: Bool,
-    overrideStatus: HarnessExtensionOverrideStatus, collided: Set<String>
+    overrideStatus: HarnessExtensionOverrideStatus, mcp: MCPResolution
   ) -> [HarnessExtensionMCPServerEntry] {
     (plugin.package?.mcpServers ?? []).map { server in
-      let isCandidate = isActive && server.validity == .valid
-      let isConflicted = isCandidate && collided.contains(server.name)
+      let isServerActive = isActive && server.validity == .valid
       return HarnessExtensionMCPServerEntry(
-        server: server, isActive: isCandidate && !isConflicted, overrideStatus: overrideStatus,
-        isConflicted: isConflicted)
+        server: server, isActive: isServerActive, overrideStatus: overrideStatus,
+        connectedName: isServerActive ? mcp.connectedName(of: server) : nil)
     }
   }
 
-  private static func standaloneMCPServers(
-    user: HarnessExtensionPackage, repository: HarnessExtensionPackage?
-  ) -> [HarnessExtensionRuntimeMCPServer] {
-    let fromRepository = (repository?.mcpServers ?? []).compactMap(runtimeMCPServer)
-    let overridden = Set(fromRepository.map(\.name))
-    return fromRepository
-      + user.mcpServers.filter { !overridden.contains($0.name) }.compactMap(runtimeMCPServer)
-  }
-
-  private static func runtimeMCPServer(
-    _ server: HarnessExtensionMCPServer
-  ) -> HarnessExtensionRuntimeMCPServer? {
-    guard server.validity == .valid, let transport = server.transport else { return nil }
-    return HarnessExtensionRuntimeMCPServer(
-      name: server.name,
-      origin: HarnessExtensionMCPSource(source: server.source, plugin: server.plugin),
-      pluginRootPath: server.pluginRootPath, transport: transport)
-  }
-
-  private static func collision(
-    _ name: String, sources: [HarnessExtensionMCPSource]
-  ) -> HarnessExtensionMCPCollision {
-    let ordered = sources.sorted { lhs, rhs in
-      switch (lhs.plugin, rhs.plugin) {
-      case (nil, _): return rhs.plugin != nil
-      case (_, nil): return false
-      case (let left?, let right?): return left.utf8.lexicographicallyPrecedes(right.utf8)
-      }
-    }
-    let labels = ordered.map { origin in
-      let layer = HarnessExtensionRuntimeView.layerName(origin.source)
-      guard let plugin = origin.plugin else { return "\(layer)の単発" }
-      return "\(layer)のプラグイン「\(HarnessExtensionDiagnostic.safeLabel(plugin))」"
-    }
-    let label = HarnessExtensionDiagnostic.safeLabel(name)
-    return HarnessExtensionMCPCollision(
-      serverName: name, sources: ordered,
-      diagnostic: .error(
-        .mcpServerNameCollision(name),
-        "MCP サーバー名「\(label)」が複数の供給源（\(labels.joined(separator: "、"))）で定義されているため、いずれも接続しません。"
-      ))
+  static func pluginContext(
+    _ package: HarnessExtensionPackage, mcp: MCPResolution
+  ) -> HarnessPluginContext {
+    HarnessPluginContext(
+      rootPath: package.resolvedRootPath,
+      renamedMCPServers: package.mcpServers.compactMap { server in
+        guard let connected = mcp.connectedName(of: server), connected != server.name else {
+          return nil
+        }
+        return .init(name: server.name, connectedName: connected)
+      })
   }
 }
 

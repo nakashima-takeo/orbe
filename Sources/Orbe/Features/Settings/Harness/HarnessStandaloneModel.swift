@@ -32,7 +32,6 @@ struct HarnessStandaloneModel: Equatable {
   let items: HarnessExtensionPackageItems
   let isIncomplete: Bool
   let diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
-  let collisions: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   let containsHiddenCharacters: Bool
   let hasTruncatedContent: Bool
 
@@ -58,8 +57,7 @@ struct HarnessStandaloneModel: Equatable {
         user: user.mcpServers, repository: repository?.mcpServers ?? [], name: \.server.name,
         isValid: { $0.server.validity == .valid })
     ) { builder, placed in
-      placed.apply(
-        to: builder.mcpServer(placed.entry.server, isConflicted: placed.entry.isConflicted))
+      placed.apply(to: builder.mcpServer(placed.entry))
     }
     let hooks = builder.section(
       relation.hooks(user: user.hooks, repository: repository?.hooks ?? [])
@@ -88,8 +86,6 @@ struct HarnessStandaloneModel: Equatable {
       view.layerDiagnostics.filter { $0.section == .root } + user.diagnostics
       + (repository?.diagnostics ?? [])
     diagnostics = builder.layerDiagnostics(layerDiagnostics)
-    collisions = builder.diagnostics(
-      view.mcpCollisions.filter { $0.sources.contains { $0.plugin == nil } }.map(\.diagnostic))
     containsHiddenCharacters = builder.containsHiddenCharacters
     hasTruncatedContent = builder.hasTruncatedContent
   }

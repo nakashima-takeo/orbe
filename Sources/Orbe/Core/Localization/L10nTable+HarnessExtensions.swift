@@ -34,7 +34,10 @@ extension L10n {
     .settingsHarnessExtHideInstructions: ("指示を隠す", "Hide instructions"),
     .settingsHarnessExtInvalidBadge: ("異常", "Invalid"),
     .settingsHarnessExtSkippedBadge: ("起動対象外", "Not launched"),
-    .settingsHarnessExtCollisionBadge: ("衝突中", "Collision"),
+    .settingsHarnessExtMcpConnectedName: (
+      "同じ名前の別の定義があるため、「%@」として接続します。",
+      "Connected as \"%@\" because another definition uses the same name."
+    ),
     .settingsHarnessExtReplacesUser: ("ユーザー層を置換", "Replaces user layer"),
     .settingsHarnessExtPackageUnreadable: (
       "定義エラーのため同梱要素を読み込めませんでした。診断を確認してください。",
@@ -135,10 +138,6 @@ extension L10n {
     .settingsHarnessPluginsUntrustedGuide: (
       "未信頼リポジトリのプラグイン %lld 件 · 確認して信頼",
       "Untrusted repository plugins: %lld · Review and trust"
-    ),
-    .settingsHarnessPluginsCollisionNote: (
-      "MCP サーバー名の衝突 %lld 件（衝突した定義は接続しません）",
-      "MCP server name collisions: %lld (colliding definitions are not connected)"
     ),
     .settingsHarnessPluginsLayerDiagNote: (
       "プラグイン一覧の読み込みの診断 %lld 件", "Plugin list load diagnostics: %lld"
