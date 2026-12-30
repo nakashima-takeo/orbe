@@ -11,6 +11,11 @@ final class TabGroup {
     self.key = key
   }
 
+  func addDocuments(of other: TabGroup) {
+    guard let added = other.editorState.documents else { return }
+    editorState.documents = editorState.documents?.merging(added) ?? added
+  }
+
   func groupState() -> GroupState? {
     editorState.isEmpty ? nil : GroupState(root: key, editor: editorState)
   }

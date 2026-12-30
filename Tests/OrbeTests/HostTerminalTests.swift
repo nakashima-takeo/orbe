@@ -193,7 +193,7 @@ final class HostTerminalTests: OrbeTestCase {
 
     pumpMain(until: { host.launchSizes.count == 1 }, "背景のタブが起動する")
     XCTAssertEqual(wc.activeWorkspace, 0)
-    wc.select(.tab(wc.workspaces[1].tabs[0]), inWorkspaceAt: 1)
+    wc.session.select(.tab(wc.workspaces[1].tabs[0]), inWorkspaceAt: 1)
     let selected = try XCTUnwrap(wc.activeTab.flatMap(wc.surfaceView(of:))?.surface).gridSize
     XCTAssertNotEqual(selected.columns, 80)
     XCTAssertEqual(host.launchSizes, [selected], "表示しても大きさが変わらない")

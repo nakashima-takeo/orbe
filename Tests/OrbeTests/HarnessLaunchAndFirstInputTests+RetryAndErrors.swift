@@ -39,7 +39,7 @@ extension HarnessLaunchAndFirstInputTests {
     guard case .live(let hub) = bgBody.binding else { return XCTFail(".live でない") }
     XCTAssertTrue(Support.messages(in: hub, sessionId: "s1").contains("bg-unselected"))
 
-    wc.select(.tab(bgTab))
+    wc.session.select(.tab(bgTab))
     nextTurn()
     guard case .live(let afterSelectHub) = bgBody.binding else {
       return XCTFail("選択後も .live を維持するべき")
@@ -90,7 +90,7 @@ extension HarnessLaunchAndFirstInputTests {
 
     try verifySavedAndFatalRetry(tab: savedTab, body: savedBody, in: wc)
 
-    wc.select(.tab(missingTab))
+    wc.session.select(.tab(missingTab))
     pumpMain(until: { missingBody.draftConfig != nil }, ".conversationNotFound 後にドラフトへ着地する")
     XCTAssertEqual(missingBody.draftConfig?.kind, .claude, "直近の手動選択の CLI を初期値に使う")
     XCTAssertNil(missingBody.connectFailure)
@@ -273,7 +273,7 @@ extension HarnessLaunchAndFirstInputTests {
     body: HarnessTabBody,
     in wc: WindowController
   ) throws {
-    wc.select(.tab(tab))
+    wc.session.select(.tab(tab))
     pumpMain(
       until: { body.connectFailure == .adapterNotInstalled(.claude) && !body.isConnecting },
       "明示 claude 未導入で .saved(failure: .adapterNotInstalled(.claude)) に着地")

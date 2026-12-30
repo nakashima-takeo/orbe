@@ -39,7 +39,7 @@ extension WindowControllerAgentLaunchCommandTests {
       wc.workspaces[0].tabs.last?.terminalBody?.launch.env["PATH"], ShellPATH.shared.value(),
       "エージェントのタブは子プロセス用の PATH を受け取る")
 
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     let wsBCountBefore = wc.workspaces[1].tabs.count
     XCTAssertTrue(wc.handleWindowKeyCommand(.launchDefaultAgent))
     XCTAssertEqual(wc.workspaces[1].tabs.count, wsBCountBefore + 1)

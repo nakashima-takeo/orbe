@@ -28,10 +28,10 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
   private func closeAgentTab(
     _ wc: WindowController, in workspace: Int, id: String, origin: TabCloseOrigin
   ) throws {
-    let opened = try XCTUnwrap(wc.openTab(workspaceIndex: workspace, cwd: "/tmp"))
+    let opened = try XCTUnwrap(wc.session.openTab(workspaceIndex: workspace, cwd: "/tmp"))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: id))
-    wc.closeTab(tab, origin: origin)
+    wc.session.closeTab(tab, origin: origin)
   }
 
   func testPaletteListsOnlyTheActiveWorkspacesClosedAgents() throws {
@@ -46,7 +46,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
     XCTAssertEqual(palette.items.first?.origin, .gesture)
 
     wc.dismissPalette()
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     wc.showClosedAgentsPalette()
     XCTAssertEqual(
       wc.model.closedAgentsPalette?.items.map(\.anchorKey), ["terminal:o-1"], "別 workspace では別の一覧")
@@ -57,7 +57,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
     try closeAgentTab(wc, in: 0, id: "m-1", origin: .controlAPI)
     try closeAgentTab(wc, in: 0, id: "m-2", origin: .controlAPI)
     XCTAssertEqual(wc.current.tabs.count, 2, "前提: 素のシェル 2 枚が残る")
-    wc.select(0)
+    wc.session.select(0)
 
     wc.showClosedAgentsPalette()
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
@@ -82,7 +82,7 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
   func testEnterRestoresIntoAnEmptiedWorkspace() throws {
     let wc = try restore()
     try closeAgentTab(wc, in: 0, id: "m-1", origin: .gesture)
-    for tab in wc.current.tabs { wc.closeTab(tab, origin: .gesture) }
+    for tab in wc.current.tabs { wc.closeTab(tab) }
     XCTAssertTrue(wc.current.tabs.isEmpty, "前提: 0 タブ（休眠）workspace")
 
     XCTAssertTrue(wc.handleWindowKeyCommand(.showClosedAgentsPalette), "0 タブでも開く")
@@ -98,14 +98,14 @@ final class WindowControllerClosedAgentsTests: OrbeTestCase {
 
   func testOpenPaletteFollowsATabThatCloses() throws {
     let wc = try restore()
-    let opened = try XCTUnwrap(wc.openTab(workspaceIndex: 0, cwd: "/tmp"))
+    let opened = try XCTUnwrap(wc.session.openTab(workspaceIndex: 0, cwd: "/tmp"))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     tab.terminalBody!.applyReport(AgentHookReport(agent: "claude", state: "idle", sessionId: "m-1"))
     wc.showClosedAgentsPalette()
     let palette = try XCTUnwrap(wc.model.closedAgentsPalette)
     XCTAssertTrue(palette.items.isEmpty, "前提: 生きている同一性は出ない")
 
-    wc.closeTab(tab, origin: .process)
+    wc.session.closeTab(tab, origin: .process)
     wc.flushChrome()
 
     XCTAssertEqual(wc.presentedOverlay, .closedAgentsPalette, "開いたまま")

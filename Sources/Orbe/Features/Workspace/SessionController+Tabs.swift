@@ -1,6 +1,6 @@
-import AppKit
+import Foundation
 
-extension WindowController {
+extension SessionController {
   struct OpenedTab {
     let tabId: Int
     let workspaceId: UUID
@@ -10,6 +10,10 @@ extension WindowController {
     case tab
     case editor
     case unselected
+  }
+
+  func newTab() {
+    openTab(workspaceIndex: activeWorkspace, cwd: nil)
   }
 
   @discardableResult
@@ -48,7 +52,7 @@ extension WindowController {
     let isInFront = workspaceIndex == activeWorkspace
     if selection == .unselected {
       _ = store.insertTabUnselected(tab, intoWorkspaceAt: workspaceIndex)
-      if isInFront, activeTab === tab { renderSelection() } else { wakeHidden(tab, in: ws) }
+      if isInFront, activeTab === tab { selectionDidChange() } else { wakeHidden(tab, in: ws) }
     } else {
       store.insertTab(tab, intoWorkspaceAt: workspaceIndex)
       if isInFront {
@@ -61,58 +65,58 @@ extension WindowController {
     return OpenedTab(tabId: tab.id, workspaceId: ws.id)
   }
 
-  private func wakeHidden(_ tab: WorkspaceTab, in ws: Workspace) {
-    mountTab(tab, in: ws)
-    refreshChrome()
+  @discardableResult
+  func restoreDormantTab(_ state: TabState, intoWorkspaceAt index: Int) -> TabRef? {
+    guard !isTerminatingHarness, workspaces.indices.contains(index) else { return nil }
+    let ws = workspaces[index]
+    let tab = makeTab(
+      id: tabIds.next(), from: state, group: group(for: state.cwd, in: ws), in: ws)
+    _ = store.insertTabUnselected(tab, intoWorkspaceAt: index)
+    if index == activeWorkspace, activeTab === tab {
+      selectionDidChange()
+    } else {
+      onChange?(.chromeChanged)
+    }
+    scheduleSave()
+    return TabRef(workspaceIndex: index, tab: tab)
   }
 
-  func availableAgents(in workspace: Workspace) -> [ResolvedAgent] {
-    let settings = settingsStore.effective(override: workspace.settingsOverride)
-    return AgentCatalog.availableAgents(detected: agentLauncher.detectedAgents, settings: settings)
-  }
-
-  func resolveGUIAgentState(in workspace: Workspace) -> AgentLaunchResolution {
-    let settings = settingsStore.effective(override: workspace.settingsOverride)
-    return AgentLauncher.resolveGUIState(
-      detected: agentLauncher.detectedAgents,
-      settings: settings,
-      hasResolvedCatalog: agentLauncher.hasResolvedCatalog
-    )
-  }
-
-  func availableGUIAgents(in workspace: Workspace) -> [AgentLaunchOption] {
-    resolveGUIAgentState(in: workspace).options
-  }
-
-  func launchGUIAgent(_ option: AgentLaunchOption) {
-    switch option {
-    case .cli(let agent):
-      launchAgent(agent)
-    case .harness:
-      launchHarnessTab(workspaceIndex: activeWorkspace, cwd: nil, firstInput: nil)
+  func makeTab(
+    id: Int, from state: TabState, group: TabGroup, in workspace: Workspace
+  ) -> WorkspaceTab {
+    switch state.payload {
+    case .terminal(let agent, let openedByJob):
+      return wire(
+        WorkspaceTab(
+          id: id, restoringTerminalCwd: state.cwd, agent: agent, openedByJob: openedByJob,
+          explicitTitle: state.explicitTitle, group: group,
+          terminal: terminals.makeTerminal(for: id), resumeSpawn: resumeSpawn(in: workspace)))
+    case .harness(let conversationId):
+      return makeDormantHarnessTab(
+        id: id, conversationId: conversationId, cwd: state.cwd,
+        explicitTitle: state.explicitTitle, group: group, in: workspace)
     }
   }
 
-  func launchAgent(_ agent: ResolvedAgent) {
-    openTab(
-      workspaceIndex: activeWorkspace, cwd: nil, command: AgentCatalog.startCommand(agent),
-      env: agentLauncher.launchEnvironment)
+  func renameTab(_ tab: WorkspaceTab, to name: String) {
+    let trimmed = name.trimmingCharacters(in: .whitespaces)
+    tab.explicitTitle = trimmed.isEmpty ? nil : trimmed
+    onChange?(.chromeChanged)
+    scheduleSave()
   }
 
-  func setDefaultAgent(_ command: String) {
-    let scope: SettingsScope =
-      current.settingsOverride?[SettingKeys.defaultAgent] != nil ? .workspace : .global
-    applySetting(SettingChange(SettingKeys.defaultAgent, command), scope: scope)
+  func moveTab(from: Int, to: Int) {
+    guard store.moveTab(from: from, to: to) else { return }
+    tabsDidReorder()
   }
 
-  func resolveDefaultAgent(in workspace: Workspace) -> ResolvedAgent? {
-    let settings = settingsStore.effective(override: workspace.settingsOverride)
-    let available = AgentCatalog.availableAgents(
-      detected: agentLauncher.detectedAgents, settings: settings)
-    guard
-      let command = AgentLauncher.resolveDefault(
-        configured: settings[SettingKeys.defaultAgent], available: available.map(\.command))
-    else { return nil }
-    return available.first { $0.command == command }
+  func moveSegment(containing from: Int, to: Int) {
+    guard store.moveSegment(containing: from, to: to) else { return }
+    tabsDidReorder()
+  }
+
+  private func tabsDidReorder() {
+    onChange?(.tabsReordered)
+    scheduleSave()
   }
 }

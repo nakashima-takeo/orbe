@@ -30,7 +30,7 @@ extension HarnessLaunchAndFirstInputTests {
 
     stream.composer.updateDraftFromUser("送らずに閉じる依頼")
     let conversationId = body.conversationId.uuidString
-    wc.closeTab(tab, origin: .gesture)
+    wc.closeTab(tab)
     nextTurn()
     let stored = try wc.harnessConversationStore.listConversations()
     XCTAssertFalse(stored.contains { $0.id == conversationId }, "未送信の会話を DB へ保存しない")
@@ -271,9 +271,10 @@ extension HarnessLaunchAndFirstInputTests {
     let (body, stream) = try launchDraft(in: wc)
     let codexCommand = "'\(HarnessTestSupport.fakeACPPath)' --cli-style codex"
     let setInstalledCLI = { (claude: String?, codex: String?) in
-      wc.applySetting(
+      wc.session.applySetting(
         SettingChange(SettingKeys.harnessAdapterCommandClaude, claude), scope: .global)
-      wc.applySetting(SettingChange(SettingKeys.harnessAdapterCommandCodex, codex), scope: .global)
+      wc.session.applySetting(
+        SettingChange(SettingKeys.harnessAdapterCommandCodex, codex), scope: .global)
     }
 
     stream.composer.updateDraftFromUser("!say cancelled")

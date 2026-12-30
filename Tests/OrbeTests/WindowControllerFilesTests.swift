@@ -85,7 +85,7 @@ final class WindowControllerFilesTests: OrbeTestCase {
     XCTAssertEqual(try text("new/a.txt"), "xone\n")
     XCTAssertFalse(exists("old"))
 
-    wc.flushSave()
+    wc.session.flushSave()
     let saved = try XCTUnwrap(WorkspacePersistence.load()).workspaces[2].groups.first?.editor
     let (movedA, movedB) = (root + "/new/a.txt", root + "/new/b.txt")
     XCTAssertEqual(

@@ -16,7 +16,7 @@ extension HarnessWindowFocusAndRoutingTests {
       wc.finalizeHarnessForTermination()
     }
 
-    wc.select(.tab(wc.current.tabs[0]))
+    wc.session.select(.tab(wc.current.tabs[0]))
     let call = try Support.toolLine(
       "Agent", ["agent": "worker", "prompt": "!permission child-attention"])
     hub.submitHuman(call)

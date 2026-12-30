@@ -45,7 +45,7 @@ extension WindowControllerHarnessAdapterTests {
 
     wc.dismissPalette()
     XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab, "進行中操作ありの閉鎖では遷移元タブを保持")
-    wc.select(.tab(termTab))
+    wc.session.select(.tab(termTab))
     XCTAssertTrue(wc.activeTab === termTab, "前提: pendingAdapterRetryTab !== activeTab")
 
     dlGate.release()
@@ -104,7 +104,7 @@ extension WindowControllerHarnessAdapterTests {
 
     wc.dismissPalette()
     XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab)
-    wc.select(.tab(termTab))
+    wc.session.select(.tab(termTab))
 
     wc.showSettingsPalette()
     XCTAssertTrue(wc.pendingAdapterRetryTab === sourceTab, "進行中操作ありなら ⌘, でも保持")
@@ -114,7 +114,7 @@ extension WindowControllerHarnessAdapterTests {
     pumpMain(until: { !wc.harnessAdapterCoordinator.hasActiveOperations }, "閉鎖中操作が 0 件へ戻る")
     XCTAssertNil(wc.pendingAdapterRetryTab, "閉鎖中の操作終了で onOperationsBecameIdle がクリア")
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandCodex, fakeACPCommand(cliStyle: "codex")),
       scope: .global)
     nextTurn()

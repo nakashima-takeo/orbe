@@ -26,7 +26,7 @@ extension WindowControllerHarnessAdapterTests {
     }
 
     seedErrors([.claude: .httpError(statusCode: 500), .codex: .httpError(statusCode: 502)])
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
       scope: .global)
     XCTAssertNil(coord.errorByKind[.claude], "カスタムコマンド保存で対象 CLI の操作エラーをクリア")
@@ -36,18 +36,19 @@ extension WindowControllerHarnessAdapterTests {
     coord.clearError(for: .claude)
     XCTAssertEqual(milestones, 1, "clearError はエラー不在時に onMilestoneChange を発火しない")
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessFallbackThreshold, .percent90), scope: .global)
     XCTAssertEqual(coord.errorByKind[.codex], .httpError(statusCode: 502), "切替条件の変更では非クリア")
     XCTAssertEqual(milestones, 1, "切替条件の変更では onMilestoneChange 非発火")
 
     seedErrors([.claude: .httpError(statusCode: 500)])
-    wc.applySetting(SettingChange(SettingKeys.harnessAdapterCommandClaude, nil), scope: .global)
+    wc.session.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandClaude, nil), scope: .global)
     XCTAssertNil(coord.errorByKind[.claude], "カスタムコマンド解除でも操作エラーをクリア")
     XCTAssertEqual(milestones, 1)
 
     seedErrors([.claude: .httpError(statusCode: 503)])
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
       scope: .workspace, target: wc.workspaces[1])
     XCTAssertEqual(
@@ -55,7 +56,7 @@ extension WindowControllerHarnessAdapterTests {
       "非アクティブ workspace 対象の変更ではアクティブ面の操作エラーを消さない")
     XCTAssertEqual(milestones, 0)
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
       scope: .workspace, target: wc.workspaces[0])
     XCTAssertNil(coord.errorByKind[.claude], "アクティブ workspace 対象の保存で操作エラーをクリア")
@@ -84,7 +85,7 @@ extension WindowControllerHarnessAdapterTests {
     }
     pumpMain(until: { gate.hasEntered })
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandCodex, fakeACPCommand(cliStyle: "codex")),
       scope: .workspace, target: wc.workspaces[1])
     pumpMain(until: { gate.wasCancelled })

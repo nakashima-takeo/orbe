@@ -132,7 +132,7 @@ final class WorkspaceQuarantineTests: OrbeTestCase {
     try Data(corruptJSON.utf8).write(to: workspacesFile())
 
     let wc = WindowController()
-    wc.flushSave()
+    wc.session.flushSave()
 
     XCTAssertEqual(wc.window.title, "default", "壊れた JSON では既定 workspace で起動する")
     let quarantined = try quarantineFiles()

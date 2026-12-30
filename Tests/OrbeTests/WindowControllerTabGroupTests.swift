@@ -46,7 +46,7 @@ final class WindowControllerTabGroupTests: OrbeTestCase {
   func testNewTabLandsAtSegmentEndAndIsSelected() throws {
     let wc = try restore(["/tmp/g1", "/tmp/g1", "/tmp/g2"], activeTab: 0)
 
-    wc.newTab()
+    wc.session.newTab()
 
     XCTAssertEqual(cwds(wc), ["/tmp/g1", "/tmp/g1", "/tmp/g1", "/tmp/g2"], "g1 の連の右端（末尾ではない）")
     XCTAssertEqual(wc.store.screen.selectedTabIndex(in: wc.current), 2, "生えたタブが選ばれる")
@@ -67,7 +67,7 @@ final class WindowControllerTabGroupTests: OrbeTestCase {
     XCTAssertEqual(wc.statusModel.strip.ranges, [0..<2, 2..<3, 3..<4])
     XCTAssertEqual(wc.statusModel.selection, .tab(2))
 
-    wc.flushSave()
+    wc.session.flushSave()
     XCTAssertEqual(
       try XCTUnwrap(WorkspacePersistence.load()).workspaces[0].tabs.map(\.cwd),
       ["/tmp/g1", "/tmp/g1", "/tmp/g3", "/tmp/g2"], "新しい順で保存される")

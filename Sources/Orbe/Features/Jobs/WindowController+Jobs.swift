@@ -4,10 +4,10 @@ import OrbeJobCore
 extension WindowController {
   @MainActor
   func connectJobs(_ runner: JobRunner) {
-    onWorkspaceRemoved = { workspace in
+    session.onWorkspaceRemoved = { workspace in
       MainActor.assumeIsolated { runner.removeWorkspace(workspace) }
     }
-    onWorkspaceDirChanged = { MainActor.assumeIsolated { runner.reloadEventTriggers() } }
+    session.onWorkspaceDirChanged = { MainActor.assumeIsolated { runner.reloadEventTriggers() } }
     foldersUsedByJobs = { MainActor.assumeIsolated { runner.foldersInUse() } }
     whenJobsReady = { body in MainActor.assumeIsolated { runner.whenReady(body) } }
     jobsToConfirm = { workspace in
@@ -36,7 +36,9 @@ extension WindowController {
       self?.attentionStore.waitEnded($0)
       self?.refreshChrome()
     }
-    isUsedByJobRun = { conversation in MainActor.assumeIsolated { runner.isUsing(conversation) } }
+    session.isUsedByJobRun = { conversation in
+      MainActor.assumeIsolated { runner.isUsing(conversation) }
+    }
     runner.harness.onHubChange = { [weak self] in
       self?.rebindConversation($0)
       self?.refreshChrome()
@@ -133,7 +135,7 @@ extension WindowController {
     if openFirst(of: notified + conversations) == nil,
       let index = workspaces.firstIndex(where: { $0.id == notice.job.workspace })
     {
-      switchWorkspace(to: index)
+      session.switchWorkspace(to: index)
     }
     if model.overlay != .none { dismissPalette() }
   }
@@ -171,7 +173,7 @@ extension WindowController {
           cwd: folder, conversationId: conversation.id, intoWorkspaceAt: index)
       else { return nil }
       tab = restored.tab
-      select(.tab(tab), inWorkspaceAt: index)
+      session.select(.tab(tab), inWorkspaceAt: index)
     }
     MainActor.assumeIsolated {
       guard let body = tab.harnessBody, case .live(let hub) = body.binding,
@@ -193,7 +195,7 @@ extension WindowController {
   @MainActor
   private func resumeConversationsAwaitingJobs() {
     for body in store.allTabs().compactMap(\.tab.harnessBody)
-    where body.isAwaitingJob && !isUsedByJobRun(body.conversationId) {
+    where body.isAwaitingJob && !session.isUsedByJobRun(body.conversationId) {
       rebindConversation(body.conversationId)
     }
     refreshChrome()

@@ -42,7 +42,7 @@ final class WindowControllerTabControlTests: OrbeTestCase {
   func testCreatedWorkspaceFirstTabOpensAtRootPath() throws {
     let expected = ("~/orbe-create-test" as NSString).expandingTildeInPath
     let wc = try restore(activeWorkspace: 0, [tabbed("default")])
-    wc.createWorkspace(name: "infra", rootPath: "~/orbe-create-test")
+    wc.session.createWorkspace(name: "infra", rootPath: "~/orbe-create-test")
     XCTAssertEqual(wc.current.name, "infra", "作成した WS がアクティブ")
     XCTAssertEqual(wc.current.rootPath, expected, "rootPath は ~ 展開して保存")
     XCTAssertEqual(wc.current.tabs.count, 1, "0タブから初回シェル 1 枚")
@@ -58,7 +58,7 @@ final class WindowControllerTabControlTests: OrbeTestCase {
     let stamp = Date(timeIntervalSinceReferenceDate: 1)
     wc.current.lastUsedAt = stamp
 
-    wc.closeTab(wc.current.tabs[0], origin: .controlAPI)
+    wc.session.closeTab(wc.current.tabs[0], origin: .controlAPI)
 
     XCTAssertEqual(wc.current.tabs.count, 1)
     XCTAssertTrue(wc.current.tabs[0].activated, "描き直しで残存タブは同期 materialize")
@@ -185,7 +185,7 @@ final class WindowControllerTabControlTests: OrbeTestCase {
     defer { wire.teardown() }
     for (i, tabId) in held.enumerated() { armTabClosedWait(wire, id: i + 1, tabId: tabId) }
 
-    wc.closeWorkspace(doomed, origin: .gesture)
+    wc.closeWorkspace(doomed)
 
     XCTAssertEqual(
       Set([closedTabId(wire.nextResponse()), closedTabId(wire.nextResponse())].compactMap { $0 }),

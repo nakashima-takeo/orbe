@@ -43,7 +43,7 @@ extension JobConversationTabTests {
       until: { runner.runs[id]?.steps["a"]?.status == .succeeded && runner.isIdle }, timeout: 20,
       "前のステップが終わらない")
     let conversation = try XCTUnwrap(runner.conversationsToOpen(of: id).first).id
-    _ = wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: folder)
+    _ = wc.session.openTab(workspaceIndex: wc.activeWorkspace, cwd: folder)
     let tab = try XCTUnwrap(
       wc.restoreDormantHarnessTab(
         cwd: folder, conversationId: conversation, intoWorkspaceAt: wc.activeWorkspace)
@@ -67,7 +67,7 @@ extension JobConversationTabTests {
     pumpMain(
       until: { runner.runs[id]?.steps["wait"]?.status == .running }, timeout: 20, "前のステップが終わらない")
 
-    wc.closeTab(tab, origin: .gesture)
+    wc.closeTab(tab)
     try gate.open()
 
     let worktree = try settledWorktree(of: id)
@@ -124,7 +124,7 @@ extension JobConversationTabTests {
     let moved = TestScratch.caseDir.appendingPathComponent("moved")
     try FileManager.default.createDirectory(at: moved, withIntermediateDirectories: true)
     folder = moved.path
-    wc.setWorkspaceDir(wc.activeWorkspace, to: folder)
+    wc.session.setWorkspaceDir(wc.activeWorkspace, to: folder)
 
     pumpMain(until: { checked() == folder }, "新しいフォルダで動かない")
   }

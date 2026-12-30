@@ -34,7 +34,7 @@ extension WindowControllerHarnessAdapterTests {
     }
     let hub = try startConversationWaitingForClaudeQuota(in: wc, workspaceIndex: 1)
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandCodex, fakeACPCommand(cliStyle: "codex")),
       scope: .workspace, target: wc.workspaces[1])
     pumpMain(until: { hub.rootSession.kind == .codex }, "codex へ引き継ぐ")

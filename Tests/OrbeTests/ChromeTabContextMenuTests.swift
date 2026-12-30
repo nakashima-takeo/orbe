@@ -14,7 +14,7 @@ final class ChromeTabContextMenuTests: OrbeTestCase {
 
   func testResetsOnlyTheTargetTabWithoutSwitchingSelection() throws {
     let wc = WindowController()
-    wc.newTab()
+    wc.session.newTab()
     XCTAssertEqual(wc.current.tabs.count, 2, "前提: タブ 2 枚で末尾がアクティブ")
     let target = tab(wc, at: 0)
     let other = tab(wc, at: 1)
@@ -31,8 +31,8 @@ final class ChromeTabContextMenuTests: OrbeTestCase {
 
   func testResolvesTargetTabByIdentityAfterTabsShift() throws {
     let wc = WindowController()
-    wc.newTab()
-    wc.newTab()
+    wc.session.newTab()
+    wc.session.newTab()
     XCTAssertEqual(wc.current.tabs.count, 3, "前提: タブ 3 枚")
     let target = tab(wc, at: 1)
     let neighbor = tab(wc, at: 2)
@@ -40,7 +40,7 @@ final class ChromeTabContextMenuTests: OrbeTestCase {
     setReportedState(neighbor, "waiting")
     let targetId = wc.current.tabs[1].id
 
-    wc.closeTab(wc.current.tabs[0], origin: .gesture)
+    wc.closeTab(wc.current.tabs[0])
 
     wc.statusModel.onResetAgentState(targetId)
 
@@ -50,11 +50,11 @@ final class ChromeTabContextMenuTests: OrbeTestCase {
 
   func testUnknownTabIdChangesNothing() throws {
     let wc = WindowController()
-    wc.newTab()
+    wc.session.newTab()
     let closedId = wc.current.tabs[0].id
     let survivor = tab(wc, at: 1)
     setReportedState(survivor, "waiting")
-    wc.closeTab(wc.current.tabs[0], origin: .gesture)
+    wc.closeTab(wc.current.tabs[0])
 
     wc.statusModel.onResetAgentState(closedId)
 

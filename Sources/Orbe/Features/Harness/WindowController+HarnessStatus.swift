@@ -2,7 +2,16 @@ import AppKit
 import SwiftUI
 
 extension WindowController {
-  func wireHarnessBody(_ body: HarnessTabBody, for tab: WorkspaceTab) {
+  func makeHarnessFace(of tab: WorkspaceTab) {
+    guard let body = tab.harnessBody else { return }
+    wireHarnessBody(body, for: tab)
+    guard body.storageScope == .home else { return }
+    MainActor.assumeIsolated {
+      harnessHost(of: tab)?.streamModel?.home = HomeScreenModel(tips: homeTips)
+    }
+  }
+
+  private func wireHarnessBody(_ body: HarnessTabBody, for tab: WorkspaceTab) {
     let host = HarnessTabHostView(translucency: chromeTranslucency)
     tabFaces[ObjectIdentifier(tab)] = (tab, .harness(host))
     host.onWindowCommand = { [weak self] command in self?.handleWindowCommand(command) }

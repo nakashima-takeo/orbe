@@ -98,15 +98,15 @@ final class TabEventSequenceTests: OrbeTestCase {
       let next = wc.workspaces[1 - index].tabs[0].id
       if isFront {
         autoreleasepool {
-          wc.switchWorkspace(to: 1)
-          wc.switchWorkspace(to: 0)
+          wc.session.switchWorkspace(to: 1)
+          wc.session.switchWorkspace(to: 0)
         }
         try report("done", on: next, of: wc, sessionId: "s-1")
       }
       let recorder = TabEventRecorder(wc)
       defer { recorder.teardown() }
 
-      autoreleasepool { wc.closeWorkspace(index, origin: .controlAPI) }
+      autoreleasepool { wc.session.closeWorkspace(index, origin: .controlAPI) }
       nextTurn()
 
       XCTAssertEqual(

@@ -9,7 +9,7 @@ extension HarnessTextZoomTests {
   func testTextSizeKeysResizeEveryHarnessTabAndAreRemembered() throws {
     let (controller, tabs) = try openTwoHarnessTabs()
     let window = controller.window
-    controller.select(.tab(tabs[0]))
+    controller.session.select(.tab(tabs[0]))
     flush(window)
     let standard = try textSizes(in: tabs[0], of: controller)
     try XCTUnwrap(controller.harnessHost(of: tabs[0])).focus(in: window)
@@ -28,10 +28,10 @@ extension HarnessTextZoomTests {
     XCTAssertGreaterThan(largest.input, larger.input)
     XCTAssertEqual(HarnessTextZoom.loaded().percent, controller.harnessTextZoom.percent)
 
-    controller.select(.tab(tabs[1]))
+    controller.session.select(.tab(tabs[1]))
     flush(window)
     XCTAssertEqual(try textSizes(in: tabs[1], of: controller), largest, "裏にあったタブ")
-    controller.select(.tab(tabs[0]))
+    controller.session.select(.tab(tabs[0]))
     try XCTUnwrap(controller.harnessHost(of: tabs[0])).focus(in: window)
 
     XCTAssertEqual(try press("-"), larger)

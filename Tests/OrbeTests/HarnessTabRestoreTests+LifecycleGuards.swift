@@ -92,7 +92,7 @@ extension HarnessTabRestoreTests {
     }
 
     pumpMain(until: { firstStarted.get() }, "T1 の connector 到達")
-    wc.closeTab(wc.current.tabs[0], origin: .controlAPI)
+    wc.session.closeTab(wc.current.tabs[0], origin: .controlAPI)
     pumpMain(
       until: { !wc.harnessHubRegistry.openConversationIds.contains(convId.uuidString) },
       "hub1 の停止完了")
@@ -157,7 +157,7 @@ extension HarnessTabRestoreTests {
     }
 
     let tabA = wc.current.tabs[1]
-    wc.select(.tab(tabA))
+    wc.session.select(.tab(tabA))
     pumpMain(
       until: { mismatchedHub != nil && tabA.harnessBody?.resumeTask == nil },
       "異 conversationId の回収完了")
@@ -168,7 +168,7 @@ extension HarnessTabRestoreTests {
       "不一致 hub がレジストリから除去される")
 
     let tabB = wc.current.tabs[2]
-    wc.select(.tab(tabB))
+    wc.session.select(.tab(tabB))
     pumpMain(
       until: { orphanHubB != nil && tabB.harnessBody?.resumeTask == nil },
       "未登録孤立 hub の回収完了")
@@ -194,7 +194,7 @@ extension HarnessTabRestoreTests {
     defer { wc.finalizeHarnessForTermination() }
 
     let tab = wc.current.tabs[1]
-    wc.select(.tab(tab))
+    wc.session.select(.tab(tab))
     let task = try XCTUnwrap(tab.harnessBody?.resumeTask)
     task.cancel()
     pumpMain(until: { tab.harnessBody?.resumeTask == nil }, "早期キャンセル後も resumeTask 解放")
@@ -220,7 +220,7 @@ extension HarnessTabRestoreTests {
 
     let harnessTab = wc.current.tabs[1]
     wc.beginTerminationGuard()
-    wc.select(.tab(harnessTab))
+    wc.session.select(.tab(harnessTab))
     nextTurn()
 
     guard case .dormant = harnessTab.harnessBody?.binding else {

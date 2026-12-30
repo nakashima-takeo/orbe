@@ -86,7 +86,7 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex))
     XCTAssertEqual(stream.composer.draft, "!say undelivered")
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()), scope: .global)
     XCTAssertEqual(body.draftConfig?.kind, .codex, "送信を始めた選択は変えない")
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex))
@@ -106,7 +106,7 @@ extension WindowControllerHarnessAdapterTests {
     try config.setPoolReserved(true, kind: .claude, poolId: HarnessQuotaPool.claudeBasePoolId)
     try config.setGlobalFallbackPriority(
       [HarnessFallbackCandidate(kind: .codex, model: "fake-large")])
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()), scope: .global)
     let (body, stream) = try launchDraft(in: wc)
     pumpMain(until: { gate.hasEntered }, "codex の導入が始まる")
@@ -164,7 +164,7 @@ extension WindowControllerHarnessAdapterTests {
     }
     pumpMain(until: { gates[0].hasEntered }, "codex の導入が始まる")
     let tab = wc.current.tabs[1]
-    wc.select(.tab(tab))
+    wc.session.select(.tab(tab))
     let body = try XCTUnwrap(tab.harnessBody)
     waitForConnectionAwaitingInstall(in: wc)
 
