@@ -1,7 +1,7 @@
 ---
 title: 全体構成
 description: 実行体と制御チャネル・state dir・Sources/ モジュール構成の一望図
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # 全体構成
@@ -69,7 +69,7 @@ GUI 本体・`orb`・`orbe-mcp`・`orbe-report`・端末ホストは `OrbePaths`
 
 ```
 Sources/
-  Orbe/                  GUI 本体（実行ターゲット）
+  Orbe/                  GUI 本体（ライブラリ）
     App/                 起動・AppState・メニュー・state dir（AppDelegate.swift ほか）
     Core/
       Terminal/          端末のインターフェース（TabTerminals・TabTerminal）と、端末ホストで動くその実装・
@@ -92,6 +92,7 @@ Sources/
   OrbeHostPosix/         PTY を開いてシェルを起動する関数・共有メモリを開く関数・開けるファイル数の上限を扱う関数（C）
   OrbeTerminalHost/      画面を持たずにシェルを動かし、画面の内容を保つ端末と、画面側からの接続の受け付け・専有・終わるかの判断・新しい版への入れ替え（GhosttyVt をリンクする。AppKit 非依存）
   OrbeSound/             通知音の純 DSP 層（合成語彙・カタログ・レンダラ・取り込み・解析。Foundation のみ）
+  orbe-app/              GUI 本体の実行ターゲット（起動の入口を呼ぶだけ。実行ファイル名は Orbe）
   orbe-cli/              orb 実行ターゲット
   orbe-mcp/              MCP ブリッジ実行ターゲット
   orbe-report/           状態報告実行ターゲット
