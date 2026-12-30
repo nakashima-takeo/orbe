@@ -33,11 +33,11 @@ extension WindowControllerHarnessSettingsTests {
       let current = queue.removeFirst()
       guard visited.insert(ObjectIdentifier(current)).inserted else { continue }
       let rawRole = readAXValue(from: current, forKey: "accessibilityRole")
-      let agent =
+      let role =
         (rawRole as? NSAccessibility.Role)
         ?? (rawRole as? String).map(NSAccessibility.Role.init)
       let label = readAXValue(from: current, forKey: "accessibilityLabel") as? String
-      if agent == .button, let label, label.contains("⌘,") {
+      if role == .button, let label, label.contains("⌘,") {
         return label
       }
       if let children = readAXValue(from: current, forKey: "accessibilityChildren") as? [Any] {

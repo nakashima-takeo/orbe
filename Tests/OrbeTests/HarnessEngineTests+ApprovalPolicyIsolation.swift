@@ -51,8 +51,8 @@ extension HarnessEngineTests {
 
     let goodSnap = try XCTUnwrap(hub.sessionSnapshot(id: "s2"))
     let badSnap = try XCTUnwrap(hub.sessionSnapshot(id: "s3"))
-    XCTAssertTrue(goodSnap.isConnected, "エージェントバック成功子は接続と稼働を維持する")
-    XCTAssertFalse(badSnap.isConnected, "エージェントバック失敗子は旧モード不整合を防ぐため隔離・解放される")
+    XCTAssertTrue(goodSnap.isConnected, "ロールバック成功子は接続と稼働を維持する")
+    XCTAssertFalse(badSnap.isConnected, "ロールバック失敗子は旧モード不整合を防ぐため隔離・解放される")
     XCTAssertTrue(
       hub.entries(forSession: "s3").contains {
         if case .approvalPolicy(let e) = $0 { return e.result == .rejected }

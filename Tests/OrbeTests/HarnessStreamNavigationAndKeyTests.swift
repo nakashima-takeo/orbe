@@ -80,7 +80,7 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
       .init(index: 0, id: "t0"))
   }
 
-  func testTurnAnchorsFollowParentVsChildAgentAndManualScrollClearsRapidCursor() throws {
+  func testTurnAnchorsFollowParentVsChildRoleAndManualScrollClearsRapidCursor() throws {
     let model = makeMultiSessionTurnModel()
 
     XCTAssertEqual(model.displayedTurnAnchorIDs.count, 2, "親 s1 のターン起点は human + skill の 2 件")

@@ -98,10 +98,10 @@ extension HarnessEngineTests {
 
     let res = try Support.awaitMain { await hub.setApprovalPolicy(.never) }
     guard case .rejected = res else { return XCTFail("invalidResponse は rejected: \(res)") }
-    XCTAssertNil(fatalReason, "エージェントバック RPC が成功すれば致命終了しない")
+    XCTAssertNil(fatalReason, "ロールバック RPC が成功すれば致命終了しない")
     XCTAssertEqual(
       readLinesIfPresent(atPath: rootLog), ["bypassPermissions", "default"],
-      "invalidResponse 後はキャッシュ省略せず旧 default へのエージェントバック RPC を実送信する")
+      "invalidResponse 後はキャッシュ省略せず旧 default へのロールバック RPC を実送信する")
 
     let fatalCmd = try makeApprovalStubCommand(
       named: "r2_inv_fatal",

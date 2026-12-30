@@ -160,7 +160,7 @@ extension HarnessConversationStoreTests {
     XCTAssertEqual(faults, [], "書込時検証・DB 制約違反では onFault を発火しない")
     let loaded = try store.loadConversation(id: id)
     XCTAssertEqual(loaded.title, "基準")
-    XCTAssertNotNil(loaded.closure, "エージェントバックにより clearClosure も取り消される")
+    XCTAssertNotNil(loaded.closure, "ロールバックにより clearClosure も取り消される")
     XCTAssertEqual(loaded.sessions.map(\.id), ["s1", "s2"])
     XCTAssertEqual(loaded.sessions[0].entries, [.message(text: "r0")])
   }
