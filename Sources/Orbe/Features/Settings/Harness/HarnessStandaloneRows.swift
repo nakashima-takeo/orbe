@@ -41,7 +41,7 @@ enum HarnessStandaloneRows {
       let repository = view.repositoryStandalone
     else { return nil }
     let count =
-      repository.skills.count + repository.agentGroups.count + repository.mcpServers.count
+      repository.skillGroups.count + repository.agentGroups.count + repository.mcpServers.count
       + repository.hooks.count
     if count > 0 {
       return l10n.format(.settingsHarnessStandaloneUntrustedGuide, count)

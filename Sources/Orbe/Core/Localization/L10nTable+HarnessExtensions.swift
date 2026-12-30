@@ -33,6 +33,7 @@ extension L10n {
     .settingsHarnessExtShowInstructions: ("指示を表示", "Show instructions"),
     .settingsHarnessExtHideInstructions: ("指示を隠す", "Hide instructions"),
     .settingsHarnessExtInvalidBadge: ("異常", "Invalid"),
+    .settingsHarnessExtSkippedBadge: ("起動対象外", "Not launched"),
     .settingsHarnessExtCollisionBadge: ("衝突中", "Collision"),
     .settingsHarnessExtReplacesUser: ("ユーザー層を置換", "Replaces user layer"),
     .settingsHarnessExtPackageUnreadable: (
@@ -58,6 +59,7 @@ extension L10n {
     .settingsHarnessExtMetaTerms: ("利用規約", "Terms of service"),
     .settingsHarnessExtMetaKeywords: ("キーワード", "Keywords"),
     .settingsHarnessExtSecDiagnostics: ("診断", "Diagnostics"),
+    .settingsHarnessExtSecUnsupported: ("未対応の要素", "Unsupported components"),
   ]
 
   private static let repositoryTrustTable: [L10nKey: (ja: String, en: String)] = [

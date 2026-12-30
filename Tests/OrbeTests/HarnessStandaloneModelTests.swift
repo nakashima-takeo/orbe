@@ -66,7 +66,7 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     XCTAssertEqual(model.counts.agents, 2)
 
     let mcp = model.items.mcpServers.items
-    XCTAssertEqual(mcp.map(\.isInvalid), [false, true], "破損したリポジトリ層より有効なユーザー層を先に並べる")
+    XCTAssertEqual(mcp.map(\.validity), [.valid, .invalid], "破損したリポジトリ層より有効なユーザー層を先に並べる")
     XCTAssertEqual(mcp.map(\.isConflicted), [true, false])
     XCTAssertEqual(mcp.map { $0.badges.map(\.text) }, [["ユーザー"], ["リポジトリ"]])
     XCTAssertEqual(mcp.last?.badges.first?.tone, .plain, "破損した定義に成功の色を付けない")

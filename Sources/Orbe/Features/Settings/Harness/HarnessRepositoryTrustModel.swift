@@ -16,6 +16,7 @@ struct HarnessRepositoryTrustModel: Equatable {
     let isInvalid: Bool
     let diagnostics: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
     let items: HarnessExtensionPackageItems?
+    let notes: HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>
   }
 
   let state: State
@@ -93,8 +94,9 @@ struct HarnessRepositoryTrustModel: Equatable {
       replacesUser: entry.overrideStatus == .overridesUser
         || entry.overrideStatus == .overrideCandidate,
       isInvalid: plugin.validity == .invalid,
-      diagnostics: builder.diagnostics(plugin.diagnostics),
-      items: plugin.package.map { builder.package($0, conflictedServers: conflicted) })
+      diagnostics: builder.diagnostics(plugin.diagnostics.filter(\.needsReview)),
+      items: plugin.package.map { builder.package($0, conflictedServers: conflicted) },
+      notes: builder.diagnostics(plugin.diagnostics.filter { !$0.needsReview }))
   }
 
   private static func standaloneItems(
@@ -105,7 +107,7 @@ struct HarnessRepositoryTrustModel: Equatable {
     }
     let hooks = builder.section(view.hooks) { $0.hook($1.handler) }
     let agents = builder.groupedSection(view.agentGroups) { $0.agent($1.agent) }
-    let skills = builder.section(view.skills) { $0.skill($1.skill) }
+    let skills = builder.groupedSection(view.skillGroups) { $0.skill($1.skill) }
     return HarnessExtensionPackageItems(
       skills: skills, agents: agents, mcpServers: mcpServers, hooks: hooks,
       diagnostics: builder.layerDiagnostics(view.diagnostics),

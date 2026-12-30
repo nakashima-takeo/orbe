@@ -194,7 +194,7 @@ struct HarnessRepositoryTrustPreview: View {
       (.settingsHarnessExtCountMcp, standalone.mcpServers.count),
       (.settingsHarnessExtCountHooks, standalone.hooks.count),
       (.settingsHarnessExtCountAgents, standalone.agents.displayCount ?? standalone.agents.count),
-      (.settingsHarnessExtCountSkills, standalone.skills.count),
+      (.settingsHarnessExtCountSkills, standalone.skills.displayCount ?? standalone.skills.count),
       (.settingsHarnessExtCountDiagnostics, diagnostics),
     ]
     return HarnessExtensionSummary.joined(
@@ -223,6 +223,14 @@ struct HarnessRepositoryTrustPreview: View {
           .font(Font.theme.bodySmall)
           .foregroundStyle(Color.theme.danger)
           .fixedSize(horizontal: false, vertical: true)
+      }
+      if !card.notes.isEmpty {
+        VStack(alignment: .leading, spacing: Theme.Space.step) {
+          Text(l10n.string(.settingsHarnessExtSecUnsupported))
+            .font(Font.theme.meta)
+            .foregroundStyle(Color.theme.textMuted)
+          HarnessExtensionDiagnosticList(section: card.notes)
+        }
       }
     }
   }

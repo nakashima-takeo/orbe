@@ -11,6 +11,7 @@ enum MarkGlyphKind: Equatable {
   case arrowDown
   case warning
   case errorCircle
+  case info
   case plus
   case branch
   case terminal
@@ -41,8 +42,8 @@ enum MarkGlyphKind: Equatable {
     case .openOut: CGSize(width: 9, height: 9)
     case .arrowLeft, .arrowRight: CGSize(width: 10, height: 8)
     case .arrowUp, .arrowDown: CGSize(width: 8, height: 10)
-    case .warning, .errorCircle, .plus, .chevronLeft, .chevronRight, .chevronDown, .search,
-      .refresh, .home, .job:
+    case .warning, .errorCircle, .info, .plus, .chevronLeft, .chevronRight, .chevronDown,
+      .search, .refresh, .home, .job:
       CGSize(width: 12, height: 12)
     case .branch, .terminal, .list, .remote, .issue, .pullRequest, .trash, .repository, .folder,
       .gear, .history, .copy, .stash, .stashSave:
@@ -54,7 +55,7 @@ enum MarkGlyphKind: Equatable {
     switch self {
     case .success, .failure, .paused: 1.6
     case .search, .pencil: 1.3
-    case .warning, .errorCircle, .gear, .job: 1.25
+    case .warning, .errorCircle, .info, .gear, .job: 1.25
     case .stash: 1.35
     case .openOut, .arrowLeft, .arrowRight, .arrowUp, .arrowDown: 1.2
     case .refresh, .home: 1.1
@@ -113,8 +114,8 @@ enum MarkGlyphKind: Equatable {
         [p(1.2, 8.8), p(1.8, 6.4), p(6.8, 1.4), p(8.6, 3.2), p(3.6, 8.2), p(1.2, 8.8)],
         [p(5.5, 2.7), p(7.3, 4.5)],
       ]
-    case .warning, .errorCircle, .branch, .issue, .pullRequest, .folder, .gear, .history, .search,
-      .refresh, .copy, .stash, .stashSave, .job:
+    case .warning, .errorCircle, .info, .branch, .issue, .pullRequest, .folder, .gear, .history,
+      .search, .refresh, .copy, .stash, .stashSave, .job:
       return []
     }
   }
@@ -132,11 +133,9 @@ enum MarkGlyphKind: Equatable {
       path.move(to: CGPoint(x: 6 * k, y: 8.7 * k))
       path.addLine(to: CGPoint(x: 6 * k, y: 8.75 * k))
     case .errorCircle:
-      path.addEllipse(in: CGRect(x: 1.2 * k, y: 1.2 * k, width: 9.6 * k, height: 9.6 * k))
-      path.move(to: CGPoint(x: 4.1 * k, y: 4.1 * k))
-      path.addLine(to: CGPoint(x: 7.9 * k, y: 7.9 * k))
-      path.move(to: CGPoint(x: 7.9 * k, y: 4.1 * k))
-      path.addLine(to: CGPoint(x: 4.1 * k, y: 7.9 * k))
+      Self.addErrorCircle(to: &path, scale: k)
+    case .info:
+      Self.addInfo(to: &path, scale: k)
     case .branch:
       for (x, y) in [(4.5, 3.5), (4.5, 12.5), (11.5, 5.5)] as [(CGFloat, CGFloat)] {
         path.addEllipse(
@@ -179,6 +178,22 @@ enum MarkGlyphKind: Equatable {
       }
     }
     return (path, StrokeStyle(lineWidth: lineWidth * k, lineCap: .round, lineJoin: .round))
+  }
+
+  private static func addErrorCircle(to path: inout Path, scale k: CGFloat) {
+    path.addEllipse(in: CGRect(x: 1.2 * k, y: 1.2 * k, width: 9.6 * k, height: 9.6 * k))
+    path.move(to: CGPoint(x: 4.1 * k, y: 4.1 * k))
+    path.addLine(to: CGPoint(x: 7.9 * k, y: 7.9 * k))
+    path.move(to: CGPoint(x: 7.9 * k, y: 4.1 * k))
+    path.addLine(to: CGPoint(x: 4.1 * k, y: 7.9 * k))
+  }
+
+  private static func addInfo(to path: inout Path, scale k: CGFloat) {
+    path.addEllipse(in: CGRect(x: 1.2 * k, y: 1.2 * k, width: 9.6 * k, height: 9.6 * k))
+    path.move(to: CGPoint(x: 6 * k, y: 5.6 * k))
+    path.addLine(to: CGPoint(x: 6 * k, y: 8.2 * k))
+    path.move(to: CGPoint(x: 6 * k, y: 3.75 * k))
+    path.addLine(to: CGPoint(x: 6 * k, y: 3.8 * k))
   }
 
   private static func addPullRequest(to path: inout Path, scale k: CGFloat) {
