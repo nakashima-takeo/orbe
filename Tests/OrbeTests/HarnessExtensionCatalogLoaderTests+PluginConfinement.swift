@@ -118,6 +118,98 @@ extension HarnessExtensionCatalogLoaderTests {
     XCTAssertEqual(externalPlugin?.diagnostics.map(\.code), [.symlinkEscape])
   }
 
+  func testLinkChainsAndLinkedFoldersNeverReachOutsideThePlugin() throws {
+    let home = TestScratch.caseDir.appendingPathComponent("home")
+    let outside = try makeOutsideDefinitions()
+    let kit = home.appendingPathComponent("plugins/kit")
+    try Fixture.skill(in: kit, "own")
+    try Fixture.agent(in: kit, "own")
+    for (link, target) in [
+      "exit": "../../../outside", "absolute": outside.path, "shared/hop": "../exit",
+      "skills/chained": "../shared/hop/skills/leak",
+      "skills/absolute": "../absolute/skills/leak",
+      "skills/shared": "../shared/skills",
+      "shared/skills/folder": "../../exit/skills/leak",
+      "shared/skills/file/SKILL.md": "../../hop/skills/leak/SKILL.md",
+      "agents/chained": "../shared/hop/agents",
+      "agents/chained.md": "../shared/hop/agents/leak.md",
+      "agents/shared": "../shared/agents",
+      "shared/agents/folder": "../../exit/agents",
+      "shared/agents/file.md": "../hop/agents/leak.md",
+    ] {
+      try Fixture.symlink(kit.appendingPathComponent(link), toPath: target)
+    }
+    let roots = home.appendingPathComponent("plugins/roots")
+    for folder in ["skills", "agents"] {
+      try Fixture.symlink(
+        roots.appendingPathComponent(folder), toPath: "../../../outside/\(folder)")
+    }
+
+    let catalog = loadExtensionCatalog(
+      userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
+
+    XCTAssertEqual(
+      catalog.plugin("roots", .user)?.plugin.package?.diagnostics.map {
+        "\($0.section):\($0.diagnostic.code)"
+      }, ["agents:symlinkEscape", "skills:symlinkEscape"])
+    XCTAssertEqual(catalog.runtime.skills.map(\.name.rawValue), ["kit:own"])
+    XCTAssertEqual(catalog.runtime.agents.map(\.name.rawValue), ["kit:own"])
+    let package = try XCTUnwrap(catalog.plugin("kit", .user)?.plugin.package)
+    XCTAssertEqual(
+      package.diagnostics.map {
+        "\($0.section)/\(($0.path as NSString).lastPathComponent):\($0.diagnostic.code)"
+      }.sorted(),
+      [
+        "agents/chained:symlinkEscape", "agents/folder:symlinkEscape",
+        "skills/absolute:symlinkEscape", "skills/chained:symlinkEscape",
+        "skills/folder:symlinkEscape",
+      ])
+    XCTAssertEqual(
+      package.skills.filter { $0.validity == .invalid }.map {
+        [$0.relativePath] + $0.diagnostics.map(\.code.wireCode)
+      }, [["skills/shared/file/SKILL.md", "symlinkEscape"]])
+    XCTAssertEqual(
+      package.agents.filter { $0.validity == .invalid }.map {
+        [$0.relativePath] + $0.diagnostics.map(\.code.wireCode)
+      },
+      [["agents/chained.md", "symlinkEscape"], ["agents/shared/file.md", "symlinkEscape"]])
+  }
+
+  func testLinksInsideAPluginAreReadOnceByTheShallowestPath() throws {
+    let home = TestScratch.caseDir.appendingPathComponent("home")
+    let kit = home.appendingPathComponent("plugins/kit")
+    for path in [
+      "skills/own/SKILL.md", "shared/skills/linked/SKILL.md", "shared/agents/lead.md", "README.md",
+    ] {
+      try Fixture.write("---\ndescription: 説明\n---\n", to: kit.appendingPathComponent(path))
+    }
+    for (link, target) in [
+      "skills/linked": "../shared/skills/linked", "skills/group/all": "../../shared/skills",
+      "skills/alias": "own", "skills/README.md": "../README.md", "skills/up": "..",
+      "agents/team": "../shared/agents", "agents/notes.txt": "../README.md", "agents/up": "..",
+    ] {
+      try Fixture.symlink(kit.appendingPathComponent(link), toPath: target)
+    }
+    let moved = home.appendingPathComponent("plugins/moved")
+    try Fixture.skill(in: moved.appendingPathComponent(".agents"), "own")
+    try Fixture.symlink(moved.appendingPathComponent("skills"), toPath: ".agents/skills")
+
+    let catalog = loadExtensionCatalog(
+      userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
+
+    XCTAssertEqual(
+      catalog.runtime.skills.map(\.name.rawValue), ["kit:linked", "kit:own", "moved:own"])
+    XCTAssertEqual(catalog.runtime.agents.map(\.name.rawValue), ["kit:lead"])
+    XCTAssertFalse(catalog.runtime.userRuntimeIncomplete)
+    let package = try XCTUnwrap(catalog.plugin("kit", .user)?.plugin.package)
+    XCTAssertEqual(package.diagnostics, [])
+    XCTAssertEqual(
+      package.skills.map(\.relativePath), ["skills/linked/SKILL.md", "skills/own/SKILL.md"])
+    XCTAssertEqual(
+      package.skills.first?.directoryPath,
+      Fixture.canonicalPath(kit.appendingPathComponent("shared/skills/linked")))
+  }
+
   private func makeOutsideDefinitions() throws -> URL {
     let outside = TestScratch.caseDir.appendingPathComponent("outside")
     try Fixture.skill(in: outside, "leak")
