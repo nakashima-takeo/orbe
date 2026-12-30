@@ -84,7 +84,7 @@ final class HarnessComposerCardTests: OrbeTestCase {
     defer { Support.shutdown(hub) }
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
-      cwd: hub.cwd, hostView: HarnessTabHostView(), binding: .fresh())
+      cwd: hub.cwd, binding: .fresh())
     defer { body.detachForClose() }
     let stream = HarnessStreamModel(body: body)
     body.onChange = { [weak stream] change in

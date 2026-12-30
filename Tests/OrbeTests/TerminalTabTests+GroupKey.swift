@@ -20,7 +20,9 @@ extension TerminalTabTests {
     let group = tab.group
     let key = tab.groupKey
     var notified = false
-    tab.terminalBody!.onPwdChange = { notified = true }
+    tab.onEvent = { event in
+      if case .pwd = event { notified = true }
+    }
 
     tab.report(.pwd(root.appendingPathComponent("src").path))
 

@@ -34,7 +34,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
         wc.openHarnessTab(workspaceIndex: 0, cwd: TestScratch.caseDir.path, selects: true))
       let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
       let body = try XCTUnwrap(tab.harnessBody)
-      let host = body.hostView
+      let host = try XCTUnwrap(wc.harnessHost(of: tab))
       let model = try XCTUnwrap(host.streamModel)
       XCTAssertNotNil(body.onChange, "前提: wireHarnessBody が onChange を結線している")
       XCTAssertNotNil(body.onFocusInquiry, "前提: wireHarnessBody が onFocusInquiry を結線している")
@@ -62,7 +62,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
     XCTAssertNil(weakModel, "HarnessStreamModel が強参照循環せず解放される")
     let event = try XCTUnwrap(
       (wire.nextResponse()?["result"] as? [String: Any])?["event"] as? [String: Any])
-    XCTAssertEqual(event["tabId"] as? Int, closedTabId, "deinit 由来の tab_closed イベントが届く")
+    XCTAssertEqual(event["tabId"] as? Int, closedTabId, "閉じたタブの tab_closed イベントが届く")
   }
 
   func testTabBodyBatchesCompoundChangesAndEmitsBodyChangedBeforePendingFirstInput() throws {
@@ -74,7 +74,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
     }
 
     let body = HarnessTabBody(
-      conversationId: convId, cwd: "/repo/old", hostView: HarnessTabHostView(), binding: .dormant)
+      conversationId: convId, cwd: "/repo/old", binding: .dormant)
     defer { body.detachForClose() }
 
     let recorder = BodyChangeRecorder()

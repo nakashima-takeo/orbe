@@ -60,7 +60,8 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertFalse(unrelatedBody.isConnecting, "無関係な他タブは自動再接続しない")
     XCTAssertNil(unrelatedBody.connectFailure, "無関係な他タブも失敗の原因が解消すればドラフトへ戻る")
     XCTAssertEqual(
-      unrelatedBody.hostView.streamModel?.composer.draft, "!say unrelated", "送らずに入力欄へ残す")
+      wc.harnessHost(of: unrelatedBody)?.streamModel?.composer.draft, "!say unrelated", "送らずに入力欄へ残す"
+    )
     XCTAssertTrue(wc.activeTab === termTab)
   }
 
@@ -120,7 +121,8 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertFalse(sourceBody.isConnecting, "クリア後の設定変更で背景タブが誤再接続しない")
     XCTAssertNil(sourceBody.connectFailure, "失敗の原因が解消したのでドラフトへ戻る")
     XCTAssertEqual(
-      sourceBody.hostView.streamModel?.composer.draft, "!say stale", "背景タブの初回入力が誤送信されない")
+      wc.harnessHost(of: sourceBody)?.streamModel?.composer.draft, "!say stale", "背景タブの初回入力が誤送信されない"
+    )
   }
 
   private func startCodexInstallFromSettings(

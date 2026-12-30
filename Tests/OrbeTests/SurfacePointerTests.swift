@@ -15,7 +15,7 @@ final class SurfacePointerTests: OrbeTestCase {
     window.isKey = true
     window.contentView?.layoutSubtreeIfNeeded()
 
-    let surface = try XCTUnwrap(dump.tab.surface)
+    let surface = dump.surface
     let ptr = try XCTUnwrap(surface.surfacePtr)
     XCTAssertTrue(ghostty_surface_mouse_captured(ptr), "前提: 端末アプリがマウス移動レポートを有効化している")
 
@@ -32,7 +32,8 @@ final class SurfacePointerTests: OrbeTestCase {
     dump.controller.toggleEditorFace()
     dump.controller.faces(of: dump.tab.group).view.show(.peek, animated: false)
     window.contentView?.layoutSubtreeIfNeeded()
-    XCTAssertFalse(dump.tab.terminal!.isHiddenOrHasHiddenAncestor, "前提: 透かし中は端末が見える")
+    XCTAssertFalse(
+      dump.controller.tabFace(of: dump.tab)!.view.isHiddenOrHasHiddenAncestor, "前提: 透かし中は端末が見える")
     XCTAssertTrue(window.contentView?.hitTest(p1) !== surface, "前提: 透かし中は前面の器がポインタを遮る")
     XCTAssertTrue(window.contentView?.hitTest(p3) !== surface, "前提: 透かし中は p3 も前面の器が遮る")
 
@@ -254,7 +255,7 @@ extension SurfacePointerTests {
       workspaceId: nil, cwd: nil, command: "/usr/bin/python3 \(scriptURL.path)", openedByJob: false
     ).get()
     let tab = try XCTUnwrap(controller.controlResolveTab(tabId))
-    let surface = try XCTUnwrap(tab.surface)
+    let surface = try XCTUnwrap(controller.surfaceView(of: tab))
     window.contentView?.layoutSubtreeIfNeeded()
     XCTAssertTrue(window.makeFirstResponder(surface))
     pumpMain(

@@ -107,7 +107,7 @@ extension WindowController {
     case .backgroundChanged:
       refreshChrome()
     }
-    closeTerminals(of: ws.tabs)
+    finishClosing(ws.tabs, selected: ws.selectedTab)
     releaseFacesOfRemovedGroups()
     reloadPalette(resetToActive: origin == .gesture)
     scheduleSave()

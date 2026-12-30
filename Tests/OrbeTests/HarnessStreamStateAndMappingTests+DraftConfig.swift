@@ -36,7 +36,7 @@ extension HarnessStreamStateAndMappingTests {
 
   func testFreshConnectOperationsRecoverUnsentFirstInputInSingleChange() {
     let body = HarnessTabBody(
-      conversationId: UUID(), cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(),
+      conversationId: UUID(), cwd: TestScratch.caseDir.path,
       binding: .fresh(draft: HarnessDraftConfig(kind: nil)))
     defer { body.detachForClose() }
     var recovered: [HarnessHumanInput?] = []

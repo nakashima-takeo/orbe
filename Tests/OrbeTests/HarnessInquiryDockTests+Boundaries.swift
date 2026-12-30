@@ -236,9 +236,7 @@ extension HarnessInquiryDockTests {
       kind: .question(questions: [
         HarnessUserQuestion(question: "Q2-0", header: "H2", options: [], multiSelect: false)
       ]))
-    let body = HarnessTabBody(
-      conversationId: UUID(), cwd: "/repo", hostView: HarnessTabHostView(), binding: .fresh())
-    defer { body.detachForClose() }
+    let host = HarnessTabHostView()
     let stream = DesignSceneFixtures.makeLiveStreamModel(inquiries: [q1, q2], hasRunningTurn: true)
     let dock = stream.inquiryDock
 
@@ -251,8 +249,8 @@ extension HarnessInquiryDockTests {
         .environment(\.localization, LocalizationStore(language: .ja))
         .environment(\.chromeFontResolver, ChromeFontResolver())
     )
-    body.hostView.setContent(hosting)
-    window.contentView = body.hostView
+    host.setContent(hosting)
+    window.contentView = host
     defer { window.contentView = nil }
 
     try setMarkedOtherText("にほんご", dock: dock, stream: stream, window: window)
@@ -297,9 +295,7 @@ extension HarnessInquiryDockTests {
       kind: .question(questions: [
         HarnessUserQuestion(question: "Q", header: "H", options: [], multiSelect: false)
       ]))
-    let body = HarnessTabBody(
-      conversationId: UUID(), cwd: "/repo", hostView: HarnessTabHostView(), binding: .fresh())
-    defer { body.detachForClose() }
+    let host = HarnessTabHostView()
     let stream = DesignSceneFixtures.makeLiveStreamModel(inquiries: [q], hasRunningTurn: true)
     let window = OrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: 400, height: 200),
@@ -309,9 +305,9 @@ extension HarnessInquiryDockTests {
         font: .systemFont(ofSize: 13), height: 22, lineHeight: 22, leading: 0, trailing: 0))
     field.frame = NSRect(x: 0, y: 0, width: 300, height: 80)
     let dockView = HarnessInquiryFocusView()
-    body.hostView.addSubview(field)
-    body.hostView.addSubview(dockView)
-    window.contentView = body.hostView
+    host.addSubview(field)
+    host.addSubview(dockView)
+    window.contentView = host
     defer { window.contentView = nil }
 
     stream.focusCoordinator.registerDockFocus(dockView)

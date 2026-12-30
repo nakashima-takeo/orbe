@@ -4,7 +4,6 @@ extension HarnessStreamModel {
   func presentSearch() {
     composer.disarmInterrupt()
     search.present()
-    let hostView = boundBody?.hostView
     hostView?.layoutSubtreeIfNeeded()
     hostView?.updateLinkHoverTopTrailingReserved()
     focusCoordinator.requestSearchFocus(in: hostView)
@@ -12,7 +11,6 @@ extension HarnessStreamModel {
 
   func closeSearch() {
     guard search.isPresented else { return }
-    let hostView = boundBody?.hostView
     composer.disarmInterrupt()
     cancelSearchMove()
     let heldFocus = focusCoordinator.releaseSearchFocus(in: hostView)
@@ -29,7 +27,7 @@ extension HarnessStreamModel {
   }
 
   func handleSearchTextViewAttached() {
-    focusCoordinator.applyPendingSearchFocusIfOwned(in: boundBody?.hostView)
+    focusCoordinator.applyPendingSearchFocusIfOwned(in: hostView)
   }
 
   func advanceSearch(_ direction: HarnessTurnDirection) {

@@ -19,7 +19,7 @@ final class FindInProjectTests: OrbeTestCase {
   func testFindInProjectFromTerminalSearchFocusesAnEmptyProjectSearchField() throws {
     let wc = windowController()
     let tab = try XCTUnwrap(wc.activeTab)
-    let terminal = try XCTUnwrap(tab.surface)
+    let terminal = try XCTUnwrap(wc.surfaceView(of: tab))
     terminal.showSearch()
     let bar = try XCTUnwrap(terminal.searchBar)
     pumpMain(until: { (wc.window.firstResponder as? NSTextView)?.isDescendant(of: bar) == true })
@@ -185,7 +185,7 @@ final class FindInProjectTests: OrbeTestCase {
     let search = hosted.wc.faces(of: tab.group).view.editor.projectSearch
     document.surface.selectedRange = NSRange(location: 0, length: 3)
     hosted.wc.handleWindowCommand(.toggleEditorFace)
-    XCTAssertTrue(window.firstResponder === tab.surface, "前提: 閉じて端末に焦点")
+    XCTAssertTrue(window.firstResponder === hosted.wc.surfaceView(of: tab), "前提: 閉じて端末に焦点")
     hosted.findInProject()
     XCTAssertEqual(search.query.pattern, "previous", "端末の焦点からは種にしない")
 

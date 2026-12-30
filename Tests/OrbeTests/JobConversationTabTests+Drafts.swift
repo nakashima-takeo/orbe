@@ -25,7 +25,7 @@ extension JobConversationTabTests {
     runner.harness.onHubChange?(conversation)
 
     XCTAssertTrue(body.isHeldByJob)
-    let composer = try XCTUnwrap(body.hostView.streamModel?.composer)
+    let composer = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel?.composer)
     XCTAssertEqual(composer.draft, "保存済み")
     body.stash.add("追加")
     XCTAssertEqual(try database.loadStash(scope: scope).map(\.text), ["追加", "既存"])
@@ -75,7 +75,7 @@ extension JobConversationTabTests {
     XCTAssertFalse(try database.hasConversation(id: body.conversationId.uuidString))
     XCTAssertNil(store.unsavedChanges[body.conversationId.uuidString])
     body.stash.add("次の依頼")
-    body.hostView.streamModel?.composer.updateDraftFromUser("書きかけ")
+    wc.harnessHost(of: body)?.streamModel?.composer.updateDraftFromUser("書きかけ")
 
     wc.closeTab(tab, origin: .gesture)
     try database.db.exec("DROP TRIGGER reject_sync")

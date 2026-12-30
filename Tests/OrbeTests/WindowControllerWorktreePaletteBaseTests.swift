@@ -52,7 +52,8 @@ final class WindowControllerWorktreePaletteBaseTests: OrbeTestCase {
     XCTAssertEqual(wc.current.tabs.map(\.cwd), [toplevel], "選んだ行の解決先で新タブが 1 枚開く")
     let opened = try XCTUnwrap(wc.current.tabs.first)
     XCTAssertTrue(
-      waitUntil(20) { wc.window.firstResponder === opened.surface }, "キー入力はその新タブの surface へ入る")
+      waitUntil(20) { wc.window.firstResponder === wc.surfaceView(of: opened) },
+      "キー入力はその新タブの surface へ入る")
   }
 
   func testEnterOpensTheTabInTheWorkspaceThePaletteWasOpenedIn() throws {
