@@ -17,13 +17,12 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
       in: kit,
       #"""
       {"$schema": "x", "future": 1, "mcpServers": {
-        "local": {"command": "${PLUGIN_ROOT}/bin/server", "args": ["--root", "${PLUGIN_ROOT}/data"],
-                  "env": {"B": "2", "A": "${PLUGIN_ROOT}"}, "extensions": {"x": 1}},
+        "local": {"command": "${PLUGIN_ROOT}/bin/server", "args": ["${PLUGIN_ROOT}/a", "${CLAUDE_PLUGIN_ROOT}/b"],
+                  "env": {"B": "2", "A": "${CURSOR_PLUGIN_ROOT}"}, "extensions": {"x": 1}},
         "bare": {"type": "stdio", "command": "uvx"},
         "abs": {"command": "/usr/bin/env"},
         "remote": {"type": "http", "url": "https://example.com/mcp",
                    "headers": {"X-Token": "secret"}},
-        "remoteRoot": {"type": "http", "url": "https://example.com/mcp?k=${PLUGIN_ROOT}"},
         "remote2": {"type": "streamable-http", "url": "http://127.0.0.1:8080/mcp"}
       }}
       """#)
@@ -39,7 +38,7 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
       .stdio(
         command: .packageRelative(
           resolvedPath: "\(root)/bin/server", raw: "${PLUGIN_ROOT}/bin/server"),
-        args: ["--root", "\(root)/data"],
+        args: ["\(root)/a", "\(root)/b"],
         env: [.init(name: "A", value: root), .init(name: "B", value: "2")]))
     XCTAssertEqual(servers["bare"], .stdio(command: .bareCommand("uvx"), args: [], env: []))
     XCTAssertEqual(
@@ -48,7 +47,6 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
       servers["remote"],
       .http(
         url: "https://example.com/mcp", headers: [.init(name: "X-Token", value: "secret")]))
-    XCTAssertNil(servers["remoteRoot"], "url・headers は展開しない")
     XCTAssertEqual(servers["remote2"], .http(url: "http://127.0.0.1:8080/mcp", headers: []))
     XCTAssertEqual(
       catalog.runtime.mcpServers.map(\.name), ["abs", "bare", "local", "remote", "remote2"])
@@ -68,11 +66,9 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
         "bad name": {"command": "node"},
         "OrbeHarness": {"command": "node"},
         "OrbeControl": {"command": "node"},
-        "sse": {"type": "sse", "url": "https://example.com"},
-        "cwd": {"command": "node", "cwd": "${PLUGIN_ROOT}"},
-        "disabled": {"command": "node", "disabled": true},
-        "mixed": {"type": "http", "url": "https://example.com", "command": "node"},
         "notype": {"args": []},
+        "ambiguous": {"command": "node", "url": "https://example.com"},
+        "disabledText": {"command": "node", "disabled": "true"},
         "userinfo": {"type": "http", "url": "https://u:p@example.com"},
         "fragment": {"type": "http", "url": "https://example.com/#a"},
         "ftp": {"type": "http", "url": "ftp://example.com"},
@@ -99,11 +95,9 @@ final class HarnessExtensionCatalogMCPTests: OrbeTestCase {
     for name in ["OrbeHarness", "OrbeControl"] {
       XCTAssertEqual(codes[name], [.reservedMCPServerName(name)], name)
     }
-    XCTAssertEqual(codes["sse"], [.unsupportedMCPTransport("sse")])
-    XCTAssertEqual(codes["cwd"], [.unsupportedMCPField("cwd")])
-    XCTAssertEqual(codes["disabled"], [.unsupportedMCPField("disabled")])
-    XCTAssertEqual(codes["mixed"], [.unknownKey("command")])
     XCTAssertEqual(codes["notype"], [.missingRequiredKey("command")])
+    XCTAssertEqual(codes["ambiguous"], [.unsupportedMCPField("url")])
+    XCTAssertEqual(codes["disabledText"], [.typeMismatch(key: "disabled")])
     for name in ["userinfo", "fragment", "ftp"] {
       XCTAssertEqual(codes[name], [.invalidMCPURL], name)
     }

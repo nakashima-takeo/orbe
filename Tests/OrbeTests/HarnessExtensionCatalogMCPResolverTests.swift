@@ -39,7 +39,12 @@ final class HarnessExtensionCatalogMCPResolverTests: OrbeTestCase {
       in: home, #"{"mcpServers": {"shared": {"command": "s"}, "solo": {"command": "s"}}}"#)
     try Fixture.mcp(
       in: home.appendingPathComponent("plugins/alpha"),
-      #"{"mcpServers": {"shared": {"command": "a"}, "own": {"command": "a"}}}"#)
+      #"""
+      {"mcpServers": {
+        "shared": {"command": "a"}, "own": {"command": "a"},
+        "solo": {"command": "a", "disabled": true}
+      }}
+      """#)
     try Fixture.mcp(
       in: home.appendingPathComponent("plugins/off"), #"{"mcpServers": {"solo": {"command": "o"}}}"#
     )
@@ -65,7 +70,8 @@ final class HarnessExtensionCatalogMCPResolverTests: OrbeTestCase {
     XCTAssertEqual(
       catalog.full.userStandalone.mcpServers.map { "\($0.server.name):\($0.isConflicted)" },
       ["shared:true", "solo:false"])
-    XCTAssertEqual(catalog.plugin("alpha", .user)?.mcpServers.map(\.isConflicted), [false, true])
+    XCTAssertEqual(
+      catalog.plugin("alpha", .user)?.mcpServers.map(\.isConflicted), [false, true, false])
     XCTAssertEqual(catalog.plugin("off", .user)?.mcpServers.map(\.isActive), [false])
     XCTAssertEqual(
       catalog.plugin("kit", .user)?.mcpServers.map(\.overrideStatus), [.overriddenByRepository])
