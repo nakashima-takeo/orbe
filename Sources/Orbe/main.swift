@@ -53,4 +53,5 @@ TerminalFonts.registerBundled()
 _ = Ghostty.shared
 let delegate = AppDelegate(launchMode: launchMode)
 app.delegate = delegate
+if launchMode.opensScreen { LaunchEvent.observeFirst { delegate.launched(by: $0) } }
 app.run()

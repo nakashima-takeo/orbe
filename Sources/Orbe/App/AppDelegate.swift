@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var jobRunner: JobRunner?
   private var localCmdTap: CmdDoubleTapMonitor?
   private var globalCmdTap: CmdDoubleTapMonitor?
+  private var launchOrigin: LaunchOrigin?
+  private var isScreenUndecided = false
   private(set) var terminationState: TerminationState = .idle
   private var isUpdateQuitScheduled = false
   private var onUpdateQuitDecision: ((Bool) -> Void)?
@@ -56,8 +58,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    // currentAppleEvent は、イベントの処理中にしか返らない。この関数より前では読めない。
-    let origin = LaunchOrigin(NSAppleEventManager.shared().currentAppleEvent)
     windowController = WindowController(
       soundPlayer: launchMode.makeSoundPlayer(), presentsUI: launchMode.presentsUI)
     ControlServer.shared.onQuitForUpdate = { [weak self] in self?.quitForUpdate(onDecision: $0) }
@@ -65,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     windowController.onLanguageChanged = { [weak self] in self?.installMainMenu() }
     installMainMenu()
     windowController.loginItem = SystemLoginItemBackend().map { LoginItem(backend: $0) }
-    startScreen(launchedBy: origin)
+    startScreen()
     if launchMode.presentsUI {
       menuBarController = MenuBarController(
         store: windowController.attentionStore, windowController: windowController,
@@ -87,20 +87,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     windowController.pruneUnusedHarnessAdaptersOnLaunch()
   }
 
-  func startScreen(launchedBy origin: LaunchOrigin) {
-    let loginItem = windowController.loginItem
-    switch (launchMode, origin) {
-    case (.interactive, .user): windowController.window.bringToFront()
-    case (.interactive, .restoration) where loginItem == nil:
-      windowController.window.bringToFront()
-    case (.interactive, .loginItem), (.screenClosed, _): hideApp()
-    case (.interactive, .restoration), (.backgroundOnly, _): break
+  func launched(by origin: LaunchOrigin) {
+    launchOrigin = origin
+    decideScreen()
+  }
+
+  func startScreen() {
+    switch launchMode {
+    case .interactive: isScreenUndecided = true
+    case .screenClosed: hideApp()
+    case .backgroundOnly: break
     }
-    let followsLoginItem = launchMode == .interactive && origin == .restoration
-    loginItem?.prepareAtLaunch { [weak self] status in
-      guard followsLoginItem, let self, !windowController.window.hasBeenOpened else { return }
-      if status == .on { hideApp() } else { windowController.window.bringToFront() }
-    }
+    decideScreen()
+    windowController.loginItem?.prepareAtLaunch { [weak self] in self?.decideScreen() }
+  }
+
+  private func decideScreen() {
+    guard isScreenUndecided,
+      let opens = launchOrigin?.opensScreen(with: windowController.loginItem)
+    else { return }
+    isScreenUndecided = false
+    guard !windowController.window.hasBeenOpened else { return }
+    if opens { windowController.window.bringToFront() } else { hideApp() }
   }
 
   private func startOutsideWork() {
