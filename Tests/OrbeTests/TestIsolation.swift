@@ -146,6 +146,7 @@ enum TestIsolation {
     }
     TestEnvironment.setBaseline([
       "SHELL": script.path, "ZDOTDIR": zdotdir.path, "BASH_ENV": nil, "ENV": nil,
+      "TERM_PROGRAM": "ghostty", "GHOSTTY_MAC_LAUNCH_SOURCE": nil,
     ])
   }
 
