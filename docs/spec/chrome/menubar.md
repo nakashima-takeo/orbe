@@ -1,7 +1,7 @@
 ---
 title: メニューバー投影
 description: 常駐 NSStatusItem 1 個の 4 態（静か / 滲み出しピル / 件数 / ドロップダウン）。Attention の単一情報源とジョブの知らせを、前面化せずに読ませる面
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # メニューバー投影
@@ -100,4 +100,4 @@ updated: 2026-12-30
 
 投影する行は **activatedタブのみ**（中身が起動済みか、動いている端末につなぎ直したタブ → [workspace](../platform/workspace.md)）で、エージェント状態が `waiting` / `done` / `working` のタブを状態変化時刻の降順に並べる。背景workspaceへ明示的に作成して起動したタブも含み、同じworkspaceに残る休眠タブは含まない。`idle` と未報告、[ジョブが動かしている会話](../agent/harness.md#ジョブの会話のタブ)のタブは出さない。タブのうち件数と一覧に入るのは `waiting`+`done` のみで、`working` は集約 1 行が受ける。
 
-snapshot は chrome と同じ coalesce 契機で更新する（[chrome](chrome.md)）——メニューバー専用の走査タイミングは作らない。ドロップダウンの経過時間だけは表示中に自走する。
+snapshot は、タブと workspace の状態が変わった知らせ（→ [layout](layout.md#構造と参照方向)）を受けて更新する。続けて届いた知らせは、1 回の更新にまとめる。ウィンドウの再描画には頼らないので、画面を閉じている間も更新する。ドロップダウンの経過時間だけは表示中に自走する。
