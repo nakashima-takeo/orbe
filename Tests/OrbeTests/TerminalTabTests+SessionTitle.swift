@@ -56,7 +56,7 @@ extension TerminalTabTests {
     XCTAssertEqual(fired, 3, "explicitTitle は実変化時のみ通知する")
   }
 
-  func testSessionTransitionClearsTitlesAfterClosedAndPreservesOtherwise() {
+  func testSessionTransitionClearsOnlyTheConversationNameAfterClosed() {
     let id1 = SessionEvent.Agent(command: "claude", sessionId: "s-1")!
     let endings: [(WorkspaceTab) -> Void] = [
       { clearAgentState($0) },
@@ -80,8 +80,8 @@ extension TerminalTabTests {
 
       XCTAssertEqual(closedTitle, "Old Chat", ".closed 記録時点では旧会話名が生きている")
       XCTAssertNil(tab.terminalBody!.sessionTitle)
-      XCTAssertEqual(tab.terminalBody!.title, "")
-      XCTAssertEqual(titleFires, 1, "会話名と OSC の両消去を 1 回の通知にまとめる")
+      XCTAssertEqual(tab.displayTitle(workspaceRoot: nil), "✳ old", "アプリ報告タイトルは残る")
+      XCTAssertEqual(titleFires, 1)
     }
 
     let dormant = WorkspaceTab.alone(
@@ -104,30 +104,20 @@ extension TerminalTabTests {
     dormant.recordMaterializationStarted()
     XCTAssertEqual(unresolvedTitle, "Dormant Chat")
     XCTAssertNil(dormant.terminalBody!.sessionTitle)
-    XCTAssertEqual(dormant.terminalBody!.title, "")
+    XCTAssertEqual(dormant.displayTitle(workspaceRoot: nil), "✳ dormant")
     XCTAssertEqual(dormantFires, 1)
 
     let fresh = WorkspaceTab.alone(cwd: "/tmp")
-    fresh.report(.title("pre-osc"))
-    setReportedState(fresh, "working", command: "claude", sessionId: nil)
-    XCTAssertEqual(fresh.terminalBody!.title, "pre-osc", "初回起動で起動直前の OSC を消さない")
     setReportedState(fresh, "working", command: "claude", sessionId: "s-1")
-    XCTAssertEqual(fresh.terminalBody!.title, "pre-osc", "初回 ID 確定で消さない")
     fresh.terminalBody!.applySessionTitle(.found("Active"), for: id1)
     setReportedState(fresh, "done", command: "claude", sessionId: "s-1")
     fresh.recordDetached(origin: .gesture)
     XCTAssertEqual(fresh.terminalBody!.sessionTitle, "Active", "続報と recordDetached は会話名を消さない")
-
-    let shell = WorkspaceTab.alone(cwd: "/tmp")
-    shell.report(.title("vim"))
-    shell.report(.exitedStayingOpen)
-    XCTAssertEqual(shell.terminalBody!.title, "vim", "会話の無いタブのタイトルは、シェルが終わっても消さない")
   }
 
   func testReportsDeliveredTogetherCloseEachConversationUnderItsOwnTitle() {
     let tab = WorkspaceTab.alone(cwd: "/tmp")
     setReportedState(tab, "working", command: "claude", sessionId: "s-1")
-    tab.report(.title("✳ old"))
     tab.terminalBody!.applySessionTitle(
       .found("Old Chat"), for: SessionEvent.Agent(command: "claude", sessionId: "s-1")!)
     var closed: [String] = []

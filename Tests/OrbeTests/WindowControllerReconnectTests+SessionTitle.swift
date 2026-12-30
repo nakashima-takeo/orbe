@@ -35,25 +35,15 @@ extension WindowControllerReconnectTests {
     }
   }
 
-  func testTheTitleOfAnEndedConversationStaysAwayUntilAProgramGivesItAgain() throws {
-    let before = try open([.terminal(cwd: "/tmp", id: 1)])
-    tabTerminals.finishListing()
-    let ended = try XCTUnwrap(before.controlResolveTab(1))
-    setReportedState(ended, "working", sessionId: "s-1")
-    ended.report(.title("raw"))
-    clearAgentState(ended)
-    let kept = try XCTUnwrap(terminal(1)?.kept)
-
-    let wc = try open([.terminal(cwd: "/tmp", id: 1)])
-    tabTerminals.finishListing([
-      RunningTerminal(id: TerminalID(1), title: "raw", workingDirectory: "/tmp", kept: kept)
-    ])
-
+  func testATitleGivenAfterAConversationEndedWhileOrbeWasClosedStays() throws {
+    let ended = AgentSession(command: "claude", sessionId: "s-1")
+    let wc = try open([.terminal(cwd: "/tmp", agent: ended, id: 1)])
+    tabTerminals.finishListing([try running(1, title: "next", agent: ended)])
     let tab = try XCTUnwrap(wc.controlResolveTab(1))
-    XCTAssertEqual(titles(of: [tab]), ["tmp"])
-    tab.report(.title("raw"))
-    XCTAssertEqual(titles(of: [tab]), ["raw"])
-    XCTAssertNil(KeptTab(terminal(1)?.kept).endedTitle, "次に開き直すと、プログラムが付けたタイトルが消える")
+
+    clearAgentState(tab)
+
+    XCTAssertEqual(titles(of: [tab]), ["next"])
   }
 
   func testTitleEventsContinueUnderTheNewNumberOfATab() throws {

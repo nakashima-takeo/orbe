@@ -9,7 +9,6 @@ struct KeptTab: Equatable {
   var openedByJob: Bool?
   var agent: AgentSession?
   var report: AgentReport?
-  var endedTitle: String?
 
   var agentSlot: AgentSlot { agent.map { .live(session: $0, report: report) } ?? AgentSlot.none }
 
@@ -26,8 +25,6 @@ struct KeptTab: Equatable {
     if let message = report?.message {
       let text = String(message.text.prefix(message.text.count / 2))
       report?.message = text.isEmpty ? nil : AgentMessage(text: text, source: message.source)
-    } else if endedTitle != nil {
-      endedTitle = nil
     } else if report != nil {
       report = nil
     } else if cwd != nil {
@@ -49,7 +46,6 @@ extension KeptTab {
     workspaceId = wire.workspace
     cwd = wire.cwd.flatMap { ReportedFolder.isUsable($0) ? $0 : nil }
     openedByJob = wire.openedByJob
-    endedTitle = wire.endedTitle
     guard let agent = wire.agent, AgentSession.isValidCommand(agent.command) else { return }
     self.agent = AgentSession(command: agent.command, sessionId: agent.sessionId)
     report = wire.report?.value(receivedAt: receivedAt).validated(receivedAt: receivedAt)
@@ -59,7 +55,7 @@ extension KeptTab {
 // 更新の前の Orbe が預けた値を、更新の後の Orbe が読むので、公開した後は、項目を足すことしかできない。
 private struct WireKeptTab: Codable {
   private enum CodingKeys: String, CodingKey {
-    case tab, workspace, cwd, openedByJob, agent, report, endedTitle
+    case tab, workspace, cwd, openedByJob, agent, report
   }
 
   let tab: Int?
@@ -68,7 +64,6 @@ private struct WireKeptTab: Codable {
   let openedByJob: Bool?
   let agent: WireAgent?
   let report: WireReport?
-  let endedTitle: String?
 
   init(_ value: KeptTab) {
     tab = value.tabId
@@ -77,7 +72,6 @@ private struct WireKeptTab: Codable {
     openedByJob = value.openedByJob
     agent = value.agent.map { WireAgent(command: $0.command, sessionId: $0.sessionId) }
     report = value.report.map(WireReport.init)
-    endedTitle = value.endedTitle
   }
 
   init(from decoder: any Decoder) throws {
@@ -88,7 +82,6 @@ private struct WireKeptTab: Codable {
     openedByJob = content.value(.openedByJob, or: nil)
     agent = content.value(.agent, or: nil)
     report = content.value(.report, or: nil)
-    endedTitle = content.value(.endedTitle, or: nil)
   }
 }
 

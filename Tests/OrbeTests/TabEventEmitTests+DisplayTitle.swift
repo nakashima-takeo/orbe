@@ -67,20 +67,20 @@ extension TabEventEmitTests {
     let id = SessionEvent.Agent(command: "claude", sessionId: "s-1")!
     wc.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "working", sessionId: "s-1"))
-    tab.report(.title("✳ stale"))
+    tab.report(.title("✳ raw"))
     tab.terminalBody!.applySessionTitle(.found("Chat Title"), for: id)
     XCTAssertEqual(try listTabTitle(wc, tabId: tab.id), "Chat Title")
 
     let w = armWait(id: 1, kinds: ["title"], tabId: tab.id)
+    // CLI がタイトルを空にすると、端末ホストは作業フォルダーのパスを知らせる。
+    tab.report(.title("/tmp/proj"))
     wc.deliverReport(
       tab: tab,
       report: AgentHookReport(
         agent: "claude", state: "clear", sessionId: nil, message: nil, reason: "logout"))
 
     XCTAssertEqual(wc.sessionLog.lastEvent(sessionId: "s-1")?.closeTitle, "Chat Title")
-    XCTAssertEqual(
-      event(w.nextResponse())?["value"] as? String, "proj",
-      "残留 OSC（✳ stale）を中間 emit せず cwd 派生名へ直接戻る")
+    XCTAssertEqual(event(w.nextResponse())?["value"] as? String, "proj")
     XCTAssertEqual(try listTabTitle(wc, tabId: tab.id), "proj")
 
     tab.report(.pwd("/tmp/proj/src/app"))

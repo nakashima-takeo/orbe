@@ -39,8 +39,6 @@ final class HostTerminalConnection: @unchecked Sendable {
   private var textReaders: [(String) -> Void] = []
   private var onScreenMessage: ((HostMessage) -> Void)?
   private var received = Received()
-  // つなぎ直すたびに同じタイトルを知らせると、会話の終わりに消したタイトルがタブに戻る。
-  private var knownTitle: String?
   private let lock = NSLock()
   private var awaitsScreen = false
   private var screenRevision = 0
@@ -272,9 +270,9 @@ final class HostTerminalConnection: @unchecked Sendable {
         isShellAtPrompt = state.isAtPrompt
       }
       report(.workingDirectory(state.workingDirectory), in: attempt)
-      if let title = state.title, title != knownTitle { reportTitle(title, in: attempt) }
+      if let title = state.title { report(.title(title), in: attempt) }
       report(.caughtUp, in: attempt)
-    case .title(let title): reportTitle(title, in: attempt)
+    case .title(let title): report(.title(title), in: attempt)
     case .workingDirectory(let path): report(.workingDirectory(path), in: attempt)
     case .reports(let reports): report(.reports(reports), in: attempt)
     case .screenEnd: lock.withLock { awaitsScreen = false }
@@ -334,15 +332,6 @@ extension HostTerminalConnection {
       onScreenMessage(.exited(exit))
     }
     report(.exited(exit), in: attempt)
-  }
-
-  func skipTitle(_ title: String?) {
-    receiveQueue.async { [self] in knownTitle = title }
-  }
-
-  private func reportTitle(_ title: String, in attempt: Int) {
-    knownTitle = title
-    report(.title(title), in: attempt)
   }
 
   private func reportText(in attempt: Int) {

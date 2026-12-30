@@ -90,10 +90,7 @@ extension WindowController {
     }
   }
 
-  func wireSessionTitle(of body: TerminalTabBody, in tab: WorkspaceTab) {
-    body.onEndedTitleChange = { [weak self, weak tab] in
-      if let self, let tab { keep(tab) }
-    }
+  func wireSessionTitle(of body: TerminalTabBody) {
     body.onHookReport = { [weak self, weak body] in
       if let self, let body { sessionTitleTracker?.refreshIfTracked(body) }
     }

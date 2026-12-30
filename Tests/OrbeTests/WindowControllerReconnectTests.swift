@@ -363,14 +363,13 @@ extension WindowControllerReconnectTests {
     let long = String(repeating: "あ", count: ScreenMessage.keptLimit)
     func kept(
       state: String = "working", source: String? = nil, command: String = "claude",
-      cwd: String = "/tmp", endedTitle: String? = nil
+      cwd: String = "/tmp"
     ) throws -> KeptTab {
       let report = AgentReport(
         state: state, message: AgentMessage(text: "text", source: source), stateChangedAt: Date())
       let data = try KeptTab(
         tabId: 1, workspaceId: front, cwd: cwd, openedByJob: true,
-        agent: AgentSession(command: command, sessionId: "s-1"), report: report,
-        endedTitle: endedTitle
+        agent: AgentSession(command: command, sessionId: "s-1"), report: report
       ).encoded()
       XCTAssertLessThanOrEqual(data.count, ScreenMessage.keptLimit)
       return KeptTab(data)
@@ -378,7 +377,6 @@ extension WindowControllerReconnectTests {
 
     for value in [
       try kept(state: long), try kept(source: long), try kept(cwd: long),
-      try kept(endedTitle: long),
     ] {
       XCTAssertEqual(value.agent?.sessionId, "s-1", "ほかの項目が長いときに、会話の ID を失っている")
     }

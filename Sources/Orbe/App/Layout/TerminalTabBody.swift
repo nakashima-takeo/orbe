@@ -13,7 +13,6 @@ final class TerminalTabBody {
   var surfaceView: SurfaceView? { face?.surfaceView }
 
   var onTitleChange: (() -> Void)?
-  var onEndedTitleChange: (() -> Void)?
   var onPwdChange: (() -> Void)?
   var onWindowCommand: ((WindowCommand) -> Void)?
   var onCloseRequest: (() -> Void)?
@@ -28,10 +27,6 @@ final class TerminalTabBody {
   var cwd: String { reportedCwd ?? launch.cwd }
 
   private(set) var sessionTitle: String?
-  // 端末ホストは、消したタイトルを持ち続け、Orbe を開き直したときの一覧に載せる。
-  private(set) var endedTitle: String? {
-    didSet { if endedTitle != oldValue { onEndedTitleChange?() } }
-  }
 
   private(set) var agentSlot: AgentSlot = .none {
     didSet {
@@ -72,7 +67,7 @@ final class TerminalTabBody {
   private func endAgent() {
     let hadState = agentState != nil
     recordDetached(origin: .process)
-    if agentSlot != .none { clearSessionTitles() }
+    clearSessionTitle()
     agentSlot = .none
     // 起動の呼び出しの中で失敗したときも、呼び出した側が待ち始めた後に届ける。
     if !hadState { DispatchQueue.main.async { [weak self] in self?.emitAgentState() } }
@@ -131,7 +126,6 @@ final class TerminalTabBody {
     launch = TerminalLaunch(cwd: cwd)
     reportedCwd = nil
     title = ""
-    endedTitle = nil
     let hadState = agentState != nil
     if let session = agentSlot.session, session.sessionId != nil {
       agentSlot = .dormant(session)
@@ -153,7 +147,6 @@ final class TerminalTabBody {
   private func receive(_ event: TerminalEvent) {
     switch event {
     case .title(let reported):
-      endedTitle = nil
       guard reported != title else { return }
       title = reported
       onTitleChange?()
@@ -188,7 +181,7 @@ final class TerminalTabBody {
         if let identity {
           onIdentityTransition?(.closed(identity, origin: .unresolved, reason: nil), Date())
         }
-        clearSessionTitles()
+        clearSessionTitle()
       }
     }
     OrbeRuntimeEnv.inject(into: &launch.env, tabId: tabId)
@@ -198,8 +191,7 @@ final class TerminalTabBody {
   func reconnect(to running: RunningTerminal, keptAs kept: KeptTab) {
     mayHaveShell = true
     if agentSlot.identity != kept.agentSlot.identity { sessionTitle = nil }
-    endedTitle = running.title == kept.endedTitle ? kept.endedTitle : nil
-    title = endedTitle == nil ? running.title ?? "" : ""
+    title = running.title ?? ""
     agentSlot = kept.agentSlot
     receive(.pwd(running.workingDirectory))
     onTitleChange?()
@@ -217,7 +209,7 @@ final class TerminalTabBody {
       guard let applied = slot.apply(report, receivedAt: receivedAt) else { continue }
       if applied.hasChangedState { hasChangedState = true }
       if case .hook = report { hasHook = true }
-      if before.session != slot.session {
+      if before.identity != slot.identity {
         changes.append(SessionChange(before: before, after: slot, applied: applied))
       }
     }
@@ -232,12 +224,11 @@ final class TerminalTabBody {
 
   private func record(_ change: SessionChange) {
     let (before, after, applied) = (change.before, change.after, change.applied)
-    let hasNewIdentity = before.identity != after.identity
-    if hasNewIdentity, let closed = before.identity {
+    if let closed = before.identity {
       onIdentityTransition?(.closed(closed, origin: .agent, reason: applied.reason), applied.date)
     }
-    if change.endsSession { clearSessionTitles() }
-    if hasNewIdentity, let opened = after.identity {
+    clearSessionTitle()
+    if let opened = after.identity {
       onIdentityTransition?(.opened(opened), applied.date)
     }
   }
@@ -255,11 +246,9 @@ final class TerminalTabBody {
     onTitleChange?()
   }
 
-  private func clearSessionTitles() {
-    guard sessionTitle != nil || !title.isEmpty else { return }
+  private func clearSessionTitle() {
+    guard sessionTitle != nil else { return }
     sessionTitle = nil
-    if !title.isEmpty { endedTitle = title }
-    title = ""
     onTitleChange?()
   }
 
@@ -302,11 +291,4 @@ private struct SessionChange {
   let before: AgentSlot
   let after: AgentSlot
   let applied: AgentSlot.Applied
-
-  // 会話の ID が後から分かっただけなら、同じ会話が続いている。
-  var endsSession: Bool {
-    guard let old = before.session else { return false }
-    guard let new = after.session else { return true }
-    return old.command != new.command || old.sessionId.map { $0 != new.sessionId } ?? false
-  }
 }

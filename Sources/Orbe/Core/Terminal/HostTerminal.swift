@@ -67,8 +67,8 @@ final class HostTerminal: TabTerminal {
 
   func reconnect(to terminal: RunningTerminal) {
     guard case .idle = stage else { return }
-    (id, needsScreen) = (terminal.id, true)
-    connection.skipTitle(terminal.title)
+    id = terminal.id
+    needsScreen = true
     if let title = terminals.settings.title { reportLater(.title(title)) }
     enter(.detached)
     connectLater()
