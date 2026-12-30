@@ -37,7 +37,8 @@ extension AgentHookReport {
   ) {
     self.init(
       terminal: TerminalID(1), shellId: nil, agent: agent, state: state, sessionId: sessionId,
-      message: message?.text, messageSource: message?.source, reason: reason, reportedAt: nil)
+      message: message?.text, messageSource: message?.source, reason: reason, reportedAt: nil,
+      completion: nil)
   }
 }
 

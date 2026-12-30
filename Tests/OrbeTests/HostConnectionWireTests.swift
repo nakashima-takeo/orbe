@@ -150,7 +150,7 @@ final class HostConnectionWireTests: OrbeTestCase {
     let report = AgentHookReport(
       terminal: TerminalID(7), shellId: "shell-1", agent: "claude", state: "waiting",
       sessionId: "s-1", message: "続けますか", messageSource: "tool", reason: "logout",
-      reportedAt: Date(timeIntervalSince1970: 1000.5))
+      reportedAt: Date(timeIntervalSince1970: 1000.5), completion: nil)
     XCTAssertEqual(agentReport(published.merging(["added": ["later": 1]]) { $1 }), report)
     XCTAssertEqual(try content(of: report.bytes) as NSDictionary, published as NSDictionary)
 
