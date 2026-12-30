@@ -254,6 +254,17 @@ extension WindowControllerTerminalReplacementTests {
     XCTAssertNotNil(wc.window.attachedSheet)
   }
 
+  func testWithoutUILostTerminalsAreReopenedWithoutTheNotice() throws {
+    let wc = try restore(tabCounts: [1], window: OrbeWindowFake(), presentsUI: false)
+    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
+
+    lose(terminals, showsNotice: true)
+
+    XCTAssertNil(wc.window.attachedSheet)
+    pumpMain(
+      until: { terminals.count == 2 && terminals[1].launches.count == 1 }, "失われた端末が開き直らない")
+  }
+
   func testTheStatusShownInTheWindowIsRemovedAfterItsTabLeavesTheWindow() throws {
     let wc = try restore(tabCounts: [1, 1], window: OrbeWindowFake())
     pumpMain(until: { terminals[0].isInWindow }, "前提: タブの画面がウィンドウに載っている")
