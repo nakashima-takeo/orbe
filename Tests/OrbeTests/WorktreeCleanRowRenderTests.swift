@@ -161,7 +161,7 @@ extension CleanRow {
     chips: [CleanChip]? = nil, lossNotes: [CleanChip]? = nil, overflowNotes: [CleanChip]? = nil
   ) -> CleanRow {
     CleanRow(
-      id: id, name: name, meta: meta, branch: branch, head: head,
+      id: id, name: name, meta: meta, branch: branch, head: head, operation: operation,
       submoduleCommits: submoduleCommits, unreferencedCommits: unreferencedCommits,
       innerWorktrees: innerWorktrees, group: group,
       isReady: isReady ?? self.isReady,

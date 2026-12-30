@@ -39,7 +39,9 @@ struct WorktreeBranchPlanner: Equatable {
     remoteRefs = Set(remoteBranches.map(\.ref))
     var paths: [String: String] = [:]
     for worktree in worktrees {
-      guard let branch = worktree.branch, paths[branch] == nil else { continue }
+      guard !worktree.isPrunable, let branch = worktree.branch, paths[branch] == nil else {
+        continue
+      }
       paths[branch] = worktree.path
     }
     worktreePaths = paths

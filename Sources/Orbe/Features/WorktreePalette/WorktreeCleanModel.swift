@@ -130,8 +130,8 @@ import Foundation
     let chosen = Set(rows.map(\.id))
     return rows.map {
       CleanDeleteRequest(
-        path: $0.id, branch: $0.branch, head: $0.head, submoduleCommits: $0.submoduleCommits,
-        unreferencedCommits: $0.unreferencedCommits,
+        path: $0.id, branch: $0.branch, head: $0.head, operation: $0.operation,
+        submoduleCommits: $0.submoduleCommits, unreferencedCommits: $0.unreferencedCommits,
         innerWorktrees: $0.innerWorktrees.subtracting(chosen), deleteBranch: deletesBranch($0))
     }
   }

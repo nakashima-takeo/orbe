@@ -85,7 +85,11 @@ struct WorktreeCleaner {
         }
         switch states[request.path] ?? .unknown {
         case .none: verdict(nil)
-        case .inProgress: verdict(CleanFailure(step: .operationInProgress, log: ""))
+        case .inProgress(let operation):
+          guard isLost, request.operation == .inProgress(operation) else {
+            return verdict(CleanFailure(step: .operationInProgress, log: ""))
+          }
+          verdict(nil)
         case .unknown:
           verdict(CleanFailure(step: .worktree, log: localization.string(.worktreeCleanUnverified)))
         }

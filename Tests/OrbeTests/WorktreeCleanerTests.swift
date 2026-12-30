@@ -6,7 +6,7 @@ import XCTest
 final class WorktreeCleanerTests: OrbeTestCase {
   private(set) var dir: URL!
   private var repo: GitRepo!
-  private var cleaner: WorktreeCleaner!
+  var cleaner: WorktreeCleaner!
 
   override func setUpWithError() throws {
     let created = TestScratch.caseDir
@@ -322,7 +322,7 @@ extension WorktreeCleanerTests {
     }
   }
 
-  private func makeCleaner(
+  func makeCleaner(
     prunablePaths: Set<String> = [],
     occupancy: @escaping (String) -> WorktreeOccupancy? = { _ in nil }
   ) -> WorktreeCleaner {

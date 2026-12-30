@@ -80,6 +80,23 @@ final class WorktreeBranchPlanTests: OrbeTestCase {
       plans.plan(for: .pullRequest(number: 84, head: head)), .open(.directory(path: worktree.path)))
   }
 
+  func testAPrunableWorktreeIsNotADestination() throws {
+    let issue = WorktreeBranchSubject.issue(
+      try XCTUnwrap(GitHubItemID(repo: "org/r", number: 83)))
+    let branch = "issue/83"
+    for state in [GitWorktreeBranch.checkedOut(branch), .inProgress(branch)] {
+      let lost = GitWorktree(
+        path: "/wt/lost", branchState: state, head: "1", isMain: false, isPrunable: true)
+      let present = GitWorktree(path: "/wt/present", branch: branch, head: "1", isMain: false)
+      let destination = { (worktrees: [GitWorktree]) in
+        self.planner(remotes: ["origin": "org/r"], local: [branch], worktrees: worktrees)
+          .plan(for: issue)
+      }
+      XCTAssertEqual(destination([lost]), .open(.localBranch(name: branch)))
+      XCTAssertEqual(destination([lost, present]), .open(.directory(path: present.path)))
+    }
+  }
+
   func testPullRequestRequiresLocalIdentityToOpenAnExistingWorktree() throws {
     let id = try XCTUnwrap(GitHubItemID(repo: "alice/r", number: 83))
     let head = GitHubBranchRef(repo: id.repo, branch: "issue/83")

@@ -133,8 +133,8 @@ enum WorktreeCleanClassifier {
     return CleanRow(
       id: f.path, name: (f.path as NSString).lastPathComponent,
       meta: f.branch ?? abbreviate(f.path), branch: f.branch, head: f.head,
-      submoduleCommits: f.submoduleCommits, unreferencedCommits: f.unreferencedCommits,
-      innerWorktrees: f.innerWorktrees, group: group,
+      operation: f.operation, submoduleCommits: f.submoduleCommits,
+      unreferencedCommits: f.unreferencedCommits, innerWorktrees: f.innerWorktrees, group: group,
       isReady: !f.isProbing && f.openPR != .pending,
       vocabulary: vocabulary, chips: cluster.chips, lossNotes: lossNotes,
       overflowNotes: cluster.overflow.filter { !lossNotes.contains($0) },

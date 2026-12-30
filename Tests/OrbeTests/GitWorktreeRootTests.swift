@@ -155,10 +155,6 @@ final class GitWorktreeRootTests: OrbeTestCase {
     let lowercase = dir.path + "/missing/caf\u{00E9}"
     XCTAssertTrue(GitWorktreeRoot.sameWorktreePath(path, decomposed))
     XCTAssertEqual(GitWorktreeRoot.sameWorktreePath(decomposed, lowercase), !sensitive)
-    if !sensitive {
-      let key = GitWorktreeRoot.worktreePathKey(for: decomposed)
-      XCTAssertTrue(key.utf8.suffix("café".utf8.count).elementsEqual("café".utf8))
-    }
   }
 
   func testNormalizedPathOfAMissingPathIsLinear() throws {

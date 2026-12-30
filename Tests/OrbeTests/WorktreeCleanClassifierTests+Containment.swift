@@ -140,6 +140,14 @@ extension WorktreeCleanClassifierTests {
     XCTAssertEqual(containment.group, .caution)
     XCTAssertEqual(
       containment.chips, [.gone, .unverified], "件数を名乗れないので独自コミットの語は出さない")
+
+    let branchTip = row(
+      WorktreeCleanFacts(
+        path: "/wt/x", branch: "feat/x", hasVerifiedBranchTip: false, track: .gone, openPR: .none,
+        status: clean, containment: .patchEquivalent(target: "main"), operation: .none,
+        submoduleCommits: 0, unreferencedCommits: 0))
+    XCTAssertEqual(branchTip.group, .caution)
+    XCTAssertTrue(branchTip.vocabulary.contains(.unverified))
   }
 
   func testPrunableRowsRequireVerifiedOperationsAndContainment() {

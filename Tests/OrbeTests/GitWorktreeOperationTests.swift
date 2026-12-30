@@ -135,6 +135,25 @@ final class GitWorktreeOperationTests: OrbeTestCase {
     XCTAssertEqual(try linkedWorktree().branchState, .inProgress("topic"))
   }
 
+  func testARepositoryOpenedThroughALinkFindsItsRelativeRegistrations() throws {
+    let path = dir.path + "-linked"
+    XCTAssertTrue(
+      git(["worktree", "add", "-q", "--relative-paths", "-b", "topic", path]).isSuccess)
+    try makeDivergingCommits(at: path)
+    XCTAssertFalse(gitIn(path, ["rebase", "main"]).isSuccess)
+    let link = URL(fileURLWithPath: dir.path + "-links/repo")
+    try FileManager.default.createDirectory(
+      at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: dir)
+    repo = try gitResult { GitRepo.open(cwd: link.path, completion: $0) }
+
+    let worktree = try linkedWorktree()
+    XCTAssertEqual(worktree.branchState, .inProgress("topic"))
+    XCTAssertEqual(
+      try gitResult { repo.linkedWorktreeOperations(at: [worktree.path], completion: $0) },
+      [worktree.path: .inProgress(.rebase)])
+  }
+
   func testAmbiguousRegistrationDoesNotSupplyABranch() throws {
     let path = try addWorktree("linked", branch: "topic")
     try makeDivergingCommits(at: path)

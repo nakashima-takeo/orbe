@@ -98,6 +98,7 @@ struct CleanRow: Identifiable, Equatable {
   let meta: String
   let branch: String?
   let head: String
+  let operation: GitWorktreeOperationState
   let submoduleCommits: Int?
   let unreferencedCommits: Int?
   let innerWorktrees: Set<String>

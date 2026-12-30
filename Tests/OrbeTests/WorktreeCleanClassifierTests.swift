@@ -86,6 +86,7 @@ final class WorktreeCleanClassifierTests: OrbeTestCase {
     let request = try XCTUnwrap(model.requests().first)
     XCTAssertTrue(request.deleteBranch)
     XCTAssertEqual(request.head, "tip")
+    XCTAssertEqual(request.operation, .inProgress(.bisect))
 
     input.worktrees[0].isPrunable = true
     input.probes[worktree.path]?.operation = .unknown

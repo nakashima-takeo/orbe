@@ -33,7 +33,8 @@ struct GitWorktreeRegistrations {
   private var byPath: [String: [String]] = [:]
 
   init?(commonDir: String) {
-    let worktrees = (commonDir as NSString).appendingPathComponent("worktrees")
+    let worktrees = (GitWorktreeRoot.normalizedPath(commonDir) as NSString)
+      .appendingPathComponent("worktrees")
     let manager = FileManager.default
     guard manager.fileExists(atPath: worktrees) else { return }
     guard let names = try? manager.contentsOfDirectory(atPath: worktrees) else { return nil }
