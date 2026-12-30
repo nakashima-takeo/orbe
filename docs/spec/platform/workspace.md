@@ -12,9 +12,9 @@ host 所有。3 つの型で分担する。
 
 - `SessionStore`（Foundation 純粋型）: workspace 配列・[画面の状態](../chrome/layout.md#構造と参照方向)・Home を指す値と固定のタブの組を所有し、配列 CRUD・選択の規則・MRU 退避先選定を純メソッドで行う。タブ閉鎖・選択のような危険な操作は「決定（outcome）」を返し、副作用は `SessionController` が実行する——判断と副作用を分けてテスト可能に保つ形。
 - `SessionController`: store を持ち、タブと workspace の操作、タブを起こすこと、連の付け替え、タブの番号の採番、[保存と復元](persistence.md)、[動いている端末との照合](persistence.md#動いている端末との照合)、設定の値の適用を担う。画面の部品には触れず、ウィンドウが無くても動く。会話の接続と終了だけは `WindowController` に頼むので、ウィンドウが無い間、ハーネスのタブと Home の固定のタブは休眠のまま保つ。
-- `WindowController`: ビュー mount/reparent・focus・chrome 投影・確認のシート・制御チャネルを担う。`SessionController` が状態を変え終えるたびに出す知らせ（`SessionChange`）を受け、画面に反映する（→ [layout](../chrome/layout.md#構造と参照方向)）。
+- `WindowController`: ビュー mount/reparent・focus・chrome 投影・確認のシート・制御チャネルを担う。`SessionController` が出す状態の変化の知らせ（`SessionChange`）を受け、画面に反映する（→ [layout](../chrome/layout.md#構造と参照方向)）。
 
-起動時は default（root はホームディレクトリ）と [Home](#home) の 2 つ、または永続からの復元に Home を保証したもの（→ [persistence](persistence.md)）。workspace は root path を持つ。worktree パレットで新しいブランチを作れたときのベースを「前回」として workspace ごとに覚え、次の作成で最初に選ぶ（→ [worktree](../palette/worktree.md)）。書くのはウィンドウだけで、パレットは読むだけ。
+起動時は default（root はホームディレクトリ）と [Home](#home) の 2 つ、または永続からの復元に Home を保証したもの（→ [persistence](persistence.md)）。workspace は root path を持つ。worktree パレットで新しいブランチを作れたときのベースを「前回」として workspace ごとに覚え、次の作成で最初に選ぶ（→ [worktree](../palette/worktree.md)）。書くのは `SessionController` だけで、パレットは読むだけ。
 
 ## workspace の ID
 
