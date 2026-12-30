@@ -29,7 +29,6 @@ import fcntl
 import functools
 import importlib
 import os
-import plistlib
 import shutil
 import signal
 import subprocess
@@ -213,12 +212,6 @@ def clean_up(state_dir):
     print(f"==> 片付け完了: {state_dir}")
 
 
-def is_background_only(app):
-    with open(os.path.join(app, "Contents", "Info.plist"), "rb") as info:
-        value = plistlib.load(info).get("LSBackgroundOnly")
-    return value is True or (isinstance(value, str) and value.strip().lower() in ("1", "true", "yes"))
-
-
 def running(state_dir):
     """動いているインスタンスの pid。動いていなければ None。"""
     return next(iter(matching(lambda pid: executable(pid) == copy_path(state_dir) + APP)), None)
@@ -230,10 +223,7 @@ def open_app(state_dir, log):
     session = boot_session()
     if running(state_dir):
         raise RuntimeError("このインスタンスは、まだ動いている")
-    command = ["open", "-n"]
-    if is_background_only(app):
-        command.append("-g")
-    run(*command, "--stdout", log, "--stderr", log, app, "--args", "-ApplePersistenceIgnoreState", "YES")
+    run(*swap_app.open_command(app, "--stdout", log, "--stderr", log))
     pid = running(state_dir)
     if pid is None:
         raise RuntimeError("起動したプロセスが見つからない")

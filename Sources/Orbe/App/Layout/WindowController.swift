@@ -60,6 +60,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   let updaterService = UpdaterService()
   let attentionStore = AttentionStore()
   let soundPlayer: AgentSoundPlaying
+  let presentsUI: Bool
   let sessionLog = AgentSessionLog()
   private(set) lazy var editorSurfaces = EditorSurfaces(
     registry: MainActor.assumeIsolated { AppSyntaxRegistry.current() },
@@ -74,12 +75,13 @@ final class WindowController: NSObject, NSWindowDelegate {
   init(
     window: OrbeWindow = OrbeWindow(), harnessResumeConnector: HarnessResumeConnector? = nil,
     terminals: any TabTerminals = TabTerminalsFactory.make(),
-    soundPlayer: AgentSoundPlaying = AgentSoundOutput.make()
+    soundPlayer: AgentSoundPlaying = AgentSoundOutput.make(), presentsUI: Bool = true
   ) {
     self.window = window
     self.harnessResumeConnector = harnessResumeConnector
     self.terminals = terminals
     self.soundPlayer = soundPlayer
+    self.presentsUI = presentsUI
     let persistedOutcome = WorkspacePersistence.loadOutcome()
     tabIds = TabIdSequence(
       file: WorkspacePersistence.fileURL?.deletingLastPathComponent()

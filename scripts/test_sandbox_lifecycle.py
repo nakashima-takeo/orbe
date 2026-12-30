@@ -13,7 +13,7 @@ from unittest import mock
 
 SCRIPT = Path(__file__).resolve().with_name("sandbox-lifecycle.py")
 sys.path.insert(0, str(SCRIPT.parent))
-importlib.import_module("swap-app")
+SWAP = importlib.import_module("swap-app")
 SPEC = importlib.util.spec_from_file_location("sandbox_lifecycle", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 LIFECYCLE = importlib.util.module_from_spec(SPEC)
@@ -38,7 +38,7 @@ class SandboxLifecycleTests(unittest.TestCase):
         ):
             with self.subTest(value=value):
                 self.plist.write_bytes(plistlib.dumps({"LSBackgroundOnly": value}, fmt=plistlib.FMT_BINARY))
-                self.assertIs(LIFECYCLE.is_background_only(self.app), expected)
+                self.assertIs(SWAP.is_background_only(self.app), expected)
 
     def test_interactive_launch_ignores_saved_state(self):
         self.check_launch({})
