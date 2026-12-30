@@ -27,6 +27,12 @@ final class AppLaunchModeTests: OrbeTestCase {
     XCTAssertEqual(AppLaunchMode.backgroundOnly.activationPolicy, .prohibited)
   }
 
+  func testALoginLaunchClosesTheScreenWithoutLeavingTheBackgroundOnlyMode() {
+    XCTAssertEqual(AppLaunchMode.interactive.openedAtLogin, .screenClosed)
+    XCTAssertEqual(AppLaunchMode.screenClosed.openedAtLogin, .screenClosed)
+    XCTAssertEqual(AppLaunchMode.backgroundOnly.openedAtLogin, .backgroundOnly)
+  }
+
   func testOnlyInteractiveLaunchUsesTheAudioOutput() {
     let output = SoundPlayerFake()
     let original = AgentSoundOutput.makeOverride

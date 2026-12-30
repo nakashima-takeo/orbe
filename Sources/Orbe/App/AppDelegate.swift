@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case readyToTerminate
   }
 
-  private let launchMode: AppLaunchMode
+  private var launchMode: AppLaunchMode
   var windowController: WindowController!
   private var menuBarController: MenuBarController?
   private var jobRunner: JobRunner?
@@ -54,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    if LoginLaunchEvent.isCurrent { launchMode = launchMode.openedAtLogin }
     windowController = WindowController(
       soundPlayer: launchMode.makeSoundPlayer(), presentsUI: launchMode.presentsUI)
     ControlServer.shared.onQuitForUpdate = { [weak self] in self?.quitForUpdate(onDecision: $0) }

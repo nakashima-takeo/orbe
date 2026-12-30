@@ -25,6 +25,8 @@ enum AppLaunchMode: Equatable, Sendable {
       text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
   }
 
+  var openedAtLogin: AppLaunchMode { self == .interactive ? .screenClosed : self }
+
   var presentsUI: Bool { self != .backgroundOnly }
   var opensScreen: Bool { self == .interactive }
 
