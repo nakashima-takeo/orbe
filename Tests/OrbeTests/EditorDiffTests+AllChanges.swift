@@ -11,7 +11,7 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nSTAGED\nthree\nfour\n")
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     let (tab, window) = tab()
-    let diff = try tab.group.editor.openDiff(id("a.txt", .allChanges))
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .allChanges))
     waitRows(diff, "ステージ済みのみは 1 ステップ") { self.removedLines($0) == [1] }
     pumpMain(until: { diff.isCaughtUp }, "追いつく")
     XCTAssertNil(diff.middle, "重なりが無い間は middle を作らない")
@@ -62,7 +62,7 @@ extension EditorDiffTests {
     try FileManager.default.removeItem(at: repo.url("a.txt"))
 
     let (tab, _) = tab()
-    let am = try tab.group.editor.openDiff(id("am.txt", .allChanges))
+    let am = try tab.faces.editor.openDiff(id("am.txt", .allChanges))
     waitRows(am, "AM の重なりが届く") { $0.hasRowBands }
     if case .layered(let layers, _)? = am.applied?.plan {
       XCTAssertEqual(layers.segments.count, 3, "純粋追加分割で .staged / .overlap / .staged")
@@ -70,7 +70,7 @@ extension EditorDiffTests {
       XCTFail("AM は .layered")
     }
 
-    let ad = try tab.group.editor.openDiff(id("ad.txt", .allChanges))
+    let ad = try tab.faces.editor.openDiff(id("ad.txt", .allChanges))
     waitRows(ad, "AD の 2 ステップが届く") { $0.hasRowBands }
     XCTAssertNil(ad.document)
     XCTAssertNotNil(ad.middle)
@@ -79,7 +79,7 @@ extension EditorDiffTests {
         .text,
       "読み取り専用")
 
-    let du = try tab.group.editor.openDiff(id("du.txt", .allChanges))
+    let du = try tab.faces.editor.openDiff(id("du.txt", .allChanges))
     waitRows(du, "DU の 2 ステップが届く") { $0.hasRowBands }
     XCTAssertNotNil(du.document)
     XCTAssertNil(du.middle, "DU は index 不在なので middle を作らない")
@@ -87,7 +87,7 @@ extension EditorDiffTests {
     pumpMain(
       until: { du.applied?.plan.newSide.lines == 6 }, "DU は底が無いが本文編集で並びが即追従する")
 
-    let md = try tab.group.editor.openDiff(id("a.txt", .allChanges))
+    let md = try tab.faces.editor.openDiff(id("a.txt", .allChanges))
     waitRows(md, "MD の 2 ステップが届く") { $0.hasRowBands }
     XCTAssertNil(md.document)
     XCTAssertNotNil(md.middle)
@@ -103,14 +103,14 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["add", "renamed.txt"]).isSuccess)
     try repo.write("renamed.txt", "one\nWORK\nthree\nfour\n")
     let (tab, _) = tab()
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
 
-    let rm = try tab.group.editor.openDiff(id("renamed.txt", .allChanges))
+    let rm = try tab.faces.editor.openDiff(id("renamed.txt", .allChanges))
     waitRows(rm, "RM の 2 ステップが届く") { $0.hasRowBands }
     XCTAssertEqual(rm.oldSource, .some("one\ntwo\nthree\nfour\n"), "古い側は元パス a.txt の HEAD 版")
     XCTAssertEqual(rm.middleSource, "one\nSTAGED\nthree\nfour\n")
 
-    let missing = try tab.group.editor.openDiff(id("none.txt", .allChanges))
+    let missing = try tab.faces.editor.openDiff(id("none.txt", .allChanges))
     pumpMain(until: { missing.content == .unavailable(.nowhere) }, "3 版すべて不在")
     pumpMain(until: { pane.diffNotice == .editorDiffNowhereAllChanges })
   }
@@ -119,8 +119,8 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nEDIT1\nthree\nfour\n")
     let (tab, _) = tab()
     detachBodyFromChanges(tab)
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .allChanges))
+    let pane = tab.faces.view.editor
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .allChanges))
     waitRows(diff, "初期は 2 層") { self.removedLines($0) == [1] }
     pumpMain(until: { diff.isCaughtUp }, "2 層で追いつく")
     XCTAssertNil(diff.middle)

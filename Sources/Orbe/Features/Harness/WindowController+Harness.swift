@@ -189,6 +189,7 @@ extension WindowController {
     if key != tab.groupKey {
       moveToGroup(tab, key: key)
       _ = store.regroup(tab)
+      releaseFacesOfRemovedGroups()
     }
     scheduleSave()
   }
@@ -287,14 +288,14 @@ extension WindowController {
     in workspace: Workspace,
     convergingGroup: Bool,
     prevalidate: () throws -> Void,
-    open: (TabGroup) throws -> Void
+    open: (GroupFaces) throws -> Void
   ) throws {
     if convergingGroup {
       try prevalidate()
       wakeTab(tab, in: workspace)
     }
     do {
-      try open(tab.group)
+      try open(faces(of: tab.group))
     } catch {
       if convergingGroup {
         if statusModel.editingIndex != nil, workspace === current { endTabRename() }
@@ -311,11 +312,11 @@ extension WindowController {
     _ url: URL, for tab: WorkspaceTab, effectiveKey: String, in workspace: Workspace
   ) throws {
     let resolved = url.resolvingSymlinksInPath()
-    let dest = group(forKey: effectiveKey, in: workspace, excluding: tab)
+    let dest = group(forKey: effectiveKey, in: workspace, excluding: tab).map(faces(of:))
     let hasSibling = store.allTabs(in: workspace).contains { $0 !== tab && $0.group === tab.group }
     try MainActor.assumeIsolated {
       if dest?.editor.heldDocuments.contains(where: { $0.url == resolved }) == true
-        || (!hasSibling && tab.group.editor.document(at: resolved) != nil)
+        || (!hasSibling && faces(of: tab.group).editor.document(at: resolved) != nil)
       {
         return
       }
@@ -329,7 +330,7 @@ extension WindowController {
   private func prevalidateDormantOpenDiff(
     _ key: EditorDiff.Key, for tab: WorkspaceTab, effectiveKey: String, in workspace: Workspace
   ) throws {
-    let dest = group(forKey: effectiveKey, in: workspace, excluding: tab)
+    let dest = group(forKey: effectiveKey, in: workspace, excluding: tab).map(faces(of:))
     try MainActor.assumeIsolated {
       if dest?.editor.diff(in: key.kind.slot)?.id == key { return }
       guard editorSurfaces.makeStack(.thumbs) != nil,

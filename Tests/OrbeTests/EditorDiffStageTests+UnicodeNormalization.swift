@@ -43,7 +43,7 @@ extension EditorDiffStageTests {
     try Data(worktreeText.utf8).write(to: repo.url("norm.txt"))
 
     let (tab, _) = makeTab(width: 1280, height: 540)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let opened = try openAllChangesPane(pane, path: "norm.txt", waitForSide: true)
     let diff = opened.diff
     let leftSurface = try XCTUnwrap(diff.oldSurface)

@@ -12,7 +12,7 @@ extension DesignGallerySnapshotTests {
       untrusted.context, size: NSSize(width: 560, height: 760),
       name: "palette_settings_harness_standalone_untrusted.png", dir: dir)
     try renderPromptPreview(
-      untrusted.context, role: nil,
+      untrusted.context, agent: nil,
       name: "palette_settings_harness_prompt_preview_untrusted_repo.png", dir: dir)
 
     let empty = try HarnessExtensionShotFixture.make(
@@ -26,14 +26,14 @@ extension DesignGallerySnapshotTests {
     defer { trusted.store.close() }
     try trusted.trustRepository()
     try renderStandalone(
-      trusted.context, size: NSSize(width: 560, height: 900),
+      trusted.context, size: NSSize(width: 560, height: 1_460),
       name: "palette_settings_harness_standalone_overview.png", dir: dir)
     try renderPromptPreview(
-      trusted.context, role: "auto:review",
-      name: "palette_settings_harness_prompt_preview_role_with_instructions.png", dir: dir)
+      trusted.context, agent: "auto:review", height: 2_500,
+      name: "palette_settings_harness_prompt_preview_agent_with_instructions.png", dir: dir)
     try renderPromptPreview(
-      trusted.context, role: "auto:plan",
-      name: "palette_settings_harness_prompt_preview_role_without_instructions.png", dir: dir)
+      trusted.context, agent: "auto:plan",
+      name: "palette_settings_harness_prompt_preview_agent_without_instructions.png", dir: dir)
   }
 
   private func renderStandalone(
@@ -49,18 +49,19 @@ extension DesignGallerySnapshotTests {
   }
 
   private func renderPromptPreview(
-    _ context: HarnessSettingsContext, role: String?, name: String, dir: URL
+    _ context: HarnessSettingsContext, agent: String?, height: CGFloat = 640, name: String,
+    dir: URL
   ) throws {
     let palette = makeHarnessPalette(context: context)
     palette.openSubpalette(.harnessPromptPreview)
-    if let role {
+    if let agent {
       let ctrl = try XCTUnwrap(
         palette.activeSubpalette as? HarnessPromptPreviewSubpaletteController)
       let entry = try XCTUnwrap(
-        ctrl.previewModel.availableRoles.first { $0.name.rawValue == role })
-      ctrl.previewModel.selectTarget(.role(entry.identity))
+        ctrl.previewModel.availableAgents.first { $0.name.rawValue == agent })
+      ctrl.previewModel.selectTarget(.agent(entry.identity))
     }
-    let size = NSSize(width: 540, height: 640)
+    let size = NSSize(width: 540, height: height)
     try writePNG(
       paletteSnapshot(palette.render, canvas: size)
         .environment(\.localization, LocalizationStore(language: .ja)),

@@ -7,10 +7,10 @@ extension DesignSceneFixtures {
   static func harnessEffortStreamModel() -> HarnessStreamModel {
     let sessions = [
       HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .codex, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .codex, parentId: nil, agent: nil, agentSource: nil,
         model: "gpt-5.6-luna", effort: "medium", state: .idle),
       HarnessStreamSessionSummary(
-        id: "s2", seq: 2, kind: .claude, parentId: "s1", role: "test-writer", roleSource: .user,
+        id: "s2", seq: 2, kind: .claude, parentId: "s1", agent: "test-writer", agentSource: .user,
         model: "sonnet", effort: "medium", state: .done),
     ]
     let model = HarnessStreamModel.preview(
@@ -34,7 +34,7 @@ extension DesignSceneFixtures {
       harnessHumanInput("テストの追加は子に任せてください"),
       .agentStarted(
         HarnessAgentStartedEntry(
-          child: "s2", childKind: .claude, role: "test-writer", roleSource: .user, skill: nil,
+          child: "s2", childKind: .claude, agent: "test-writer", agentSource: .user, skill: nil,
           group: nil, model: "sonnet", assigned: true)),
       .message(text: "テスト 4 件を追加しました。"),
       harnessCompleted(.codex, "gpt-5.6-luna", effort: "medium", durationMs: 102_000),

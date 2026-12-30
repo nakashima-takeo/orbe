@@ -32,7 +32,7 @@ extension WindowControllerReportAgentTests {
       tab.terminalBody?.agentSlot,
       .live(
         session: AgentSession(command: "claude", sessionId: "s-2"),
-        report: AgentReport(state: "done", message: answer, stateChangedAt: dates[3])))
+        report: AgentReport(state: "done", message: .text(answer), stateChangedAt: dates[3])))
     XCTAssertEqual(stateEvent(wire.nextResponse())?["value"] as? String, "done", "途中の状態は流れない")
     XCTAssertEqual(wc.sessionLog.events.map(\.sessionId), ["s-1", "s-1", "s-2"])
     XCTAssertEqual(wc.sessionLog.events.map(\.closeReason), [nil, "clear", nil])
@@ -74,6 +74,9 @@ extension WindowControllerReportAgentTests {
       Case(
         later: [status(.blocked, at: 40), status(.clear, at: 50)], state: "idle", since: 50,
         notified: 0),
+      Case(
+        later: [status(.blocked, at: 40), .commandEnd(receivedAt: start + 50)], state: "idle",
+        since: 50, notified: 0),
     ]
     let (wc, tab) = try makeControllerAndTab()
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)

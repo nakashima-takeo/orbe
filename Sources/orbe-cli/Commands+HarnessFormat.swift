@@ -108,10 +108,11 @@ private func repositoryText(_ repository: [String: Any]) -> String {
 private func counts(_ plugin: [String: Any]) -> [String] {
   let diagnostics =
     objects(plugin["diagnostics"]).count + objects(plugin["sectionDiagnostics"]).count
-    + ["skills", "roles", "mcpServers", "hooks"].flatMap { objects(plugin[$0]) }
+    + ["skills", "agents", "mcpServers", "hooks"].flatMap { objects(plugin[$0]) }
     .reduce(0) { $0 + objects($1["diagnostics"]).count }
   return [
-    "skills:\(objects(plugin["skills"]).count)", "roles:\(objects(plugin["roles"]).count)",
+    "skills:\(objects(plugin["skills"]).count)",
+    "agents:\(Set(objects(plugin["agents"]).compactMap { $0["name"] as? String }).count)",
     "mcp:\(objects(plugin["mcpServers"]).count)", "hooks:\(objects(plugin["hooks"]).count)",
     "diag:\(diagnostics)",
   ]
@@ -129,10 +130,11 @@ private func elementRows(_ package: [String: Any], indent: String) -> [String] {
   let skills = objects(package["skills"]).map {
     row(["skill", text($0["name"]), state($0), overrideText($0), text($0["description"])])
   }
-  let roles = objects(package["roles"]).map {
+  let agents = objects(package["agents"]).map {
     row([
-      "role", text($0["name"]), state($0), overrideText($0),
-      flag($0["hasInstructions"]) ? "instructions" : "-", text($0["description"]),
+      "agent", text($0["name"]), state($0), overrideText($0),
+      text($0["relativePath"]), flag($0["hasInstructions"]) ? "instructions" : "-",
+      text($0["description"]),
     ])
   }
   let servers = objects(package["mcpServers"]).map {
@@ -146,7 +148,7 @@ private func elementRows(_ package: [String: Any], indent: String) -> [String] {
       "hook", text($0["event"]), state($0), text(($0["command"] as? [String: Any])?["value"]),
     ])
   }
-  return (skills + roles + servers + hooks).map { indent + $0 }
+  return (skills + agents + servers + hooks).map { indent + $0 }
 }
 
 private func diagnosticRows(_ result: [String: Any]) -> [String] {
@@ -168,14 +170,18 @@ private func diagnosticRows(_ result: [String: Any]) -> [String] {
   }
   func addElements(_ package: [String: Any], plugin: Any?) {
     let sections = [
-      ("skills", "skills"), ("roles", "roles"), ("mcpServers", "mcp"), ("hooks", "hooks"),
+      ("skills", "skills"), ("agents", "agents"), ("mcpServers", "mcp"), ("hooks", "hooks"),
     ]
     for (key, section) in sections {
       for element in objects(package[key]) {
+        let name: Any? =
+          key == "agents"
+          ? "\(text(element["name"])) (\(text(element["relativePath"])))"
+          : element["name"] ?? element["event"]
         for diagnostic in objects(element["diagnostics"]) {
           add(
             diagnostic, source: element["source"], plugin: plugin, section: section,
-            name: element["name"] ?? element["event"])
+            name: name)
         }
       }
     }
@@ -215,13 +221,13 @@ func printHarnessPluginList(_ result: [String: Any]) {
   }
 }
 
-func printHarnessRoleList(_ result: [String: Any]) {
+func printHarnessAgentList(_ result: [String: Any]) {
   warnIfIncomplete(result)
-  for role in objects(result["roles"]) {
+  for agent in objects(result["agents"]) {
     print(
       row([
-        text(role["name"]), text(role["source"]), state(role), overrideText(role),
-        text(role["description"]),
+        text(agent["name"]), text(agent["source"]), state(agent), overrideText(agent),
+        text(agent["relativePath"]), text(agent["description"]),
       ]))
   }
 }

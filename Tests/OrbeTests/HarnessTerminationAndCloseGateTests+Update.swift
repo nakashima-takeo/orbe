@@ -55,7 +55,7 @@ extension HarnessTerminationAndCloseGateTests {
         wc.finalizeHarnessForTermination()
       }
       let tab = wc.current.tabs[0]
-      edit(try tab.group.editor.open(repo.url("a.txt"), as: .pinned))
+      edit(try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned))
       _ = try attachBusyHub(to: tab, in: wc, workspace: wc.current)
       XCTAssertEqual(wc.unsavedDocuments().count, 1, "前提: 未保存の文書がある")
       XCTAssertEqual(wc.activeOrWaitingHarnessConversationCount(), 1, "前提: 会話が動いている")
@@ -197,7 +197,7 @@ extension HarnessTerminationAndCloseGateTests {
       wc.finalizeHarnessForTermination()
     }
     let tab = wc.current.tabs[0]
-    edit(try tab.group.editor.open(repo.url("a.txt"), as: .pinned))
+    edit(try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned))
     _ = try attachBusyHub(to: tab, in: wc, workspace: wc.current)
     let delegate = AppDelegate.failingOnConfirmation()
     delegate.windowController = wc

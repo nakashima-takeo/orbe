@@ -11,7 +11,7 @@ extension EditorDiffStageTests {
     try commitSource()
     try writeSource(["// NEW"] + source([3: "depth", 8: "depth"]))
     let (tab, _) = makeTab()
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let opened = try openAllChangesPane(pane, path: "m.txt")
     let surface = try XCTUnwrap(opened.diff.newSurface as? MetalTextSurface)
     XCTAssertEqual(opened.diff.presented, .inline, "前提: インライン")
@@ -42,7 +42,7 @@ extension EditorDiffStageTests {
     try commitSource()
     try writeSource(source([3: "depth", 8: "depth"]))
     let (tab, _) = makeTab()
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let list = try openAllChangesPane(pane, path: "m.txt").list
     try choose(.editorScmDiscard, in: try menu(list, "m.txt", .document(3), x: places[2].x))
     XCTAssertEqual(work("m.txt", 3), code(3, "depth"), "確かめるまで破棄しない")
@@ -57,7 +57,7 @@ extension EditorDiffStageTests {
     try commitSource()
     try writeSource(source([3: "depth", 4: "depth", 5: "depth"]))
     let (tab, _) = makeTab()
-    let opened = try openAllChangesPane(tab.group.view.editor, path: "m.txt")
+    let opened = try openAllChangesPane(tab.faces.view.editor, path: "m.txt")
     let surface = try XCTUnwrap(opened.diff.newSurface as? MetalTextSurface)
     for line in 3...4 {
       opened.diff.surface(
@@ -85,7 +85,7 @@ extension EditorDiffStageTests {
     try commitSource()
     try writeSource(source([3: "depth", 4: "depth"]))
     let (tab, _) = makeTab()
-    let opened = try openAllChangesPane(tab.group.view.editor, path: "m.txt")
+    let opened = try openAllChangesPane(tab.faces.view.editor, path: "m.txt")
     let surface = try XCTUnwrap(opened.diff.newSurface as? MetalTextSurface)
     let text = try XCTUnwrap(surface.currentContent?.text)
     let selection = NSRange(
@@ -106,7 +106,7 @@ extension EditorDiffStageTests {
     XCTAssertTrue(repo.git(["commit", "-qm", "m"]).isSuccess)
     try writeSource(lines("depth"))
     let (tab, _) = makeTab()
-    let opened = try openAllChangesPane(tab.group.view.editor, path: "m.txt")
+    let opened = try openAllChangesPane(tab.faces.view.editor, path: "m.txt")
     let surface = try XCTUnwrap(opened.diff.newSurface as? MetalTextSurface)
     XCTAssertEqual(surface.rows.style(ofLine: 1), DiffStyle.modified, "前提: まとまった行")
     XCTAssertGreaterThan(surface.rows.segments(ofLine: 1), 2, "前提: 折り返している")
@@ -209,13 +209,13 @@ extension EditorDiffStageTests {
     XCTAssertTrue(repo.git(["add", "m.txt"]).isSuccess)
     try writeSource(["// NEW"] + source([3: "count", 4: "count"]))
     let (side, _) = makeTab(width: 1280)
-    let sides = try openAllChangesPane(side.group.view.editor, path: "m.txt", waitForSide: true)
+    let sides = try openAllChangesPane(side.faces.view.editor, path: "m.txt", waitForSide: true)
     let left = try menu(sides.list, "m.txt", .document(4), onOldSide: true, bucket: .staged)
     XCTAssertEqual(try copied(left), code(4, "width"), "前提: 左の行を押している")
     XCTAssertEqual(try reference(left), "m.txt:6", "重なりの左")
 
     let (narrow, _) = makeTab()
-    let inline = try openAllChangesPane(narrow.group.view.editor, path: "m.txt")
+    let inline = try openAllChangesPane(narrow.faces.view.editor, path: "m.txt")
     XCTAssertEqual(inline.diff.presented, .inline, "前提: インライン")
     let upper = try menu(
       inline.list, "m.txt", .inserted(source: 0, line: 4), bucket: .staged)
@@ -262,6 +262,6 @@ extension EditorDiffStageTests {
     try writeSource(["// NEW"] + source([3: "count", 8: "depth"]))
     let (tab, _) = makeTab(width: width)
     return try openAllChangesPane(
-      tab.group.view.editor, path: "m.txt", waitForSide: waitForSide)
+      tab.faces.view.editor, path: "m.txt", waitForSide: waitForSide)
   }
 }

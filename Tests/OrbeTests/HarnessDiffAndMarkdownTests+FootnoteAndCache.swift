@@ -207,10 +207,10 @@ extension HarnessDiffAndMarkdownTests {
     }
     let sessions = [
       HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
         model: nil, state: .working),
       HarnessStreamSessionSummary(
-        id: "s2", seq: 2, kind: .claude, parentId: "s1", role: "w", roleSource: .user,
+        id: "s2", seq: 2, kind: .claude, parentId: "s1", agent: "w", agentSource: .user,
         model: nil, state: .idle),
     ]
     let model = HarnessStreamModel.preview(

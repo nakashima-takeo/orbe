@@ -63,7 +63,7 @@ extension SourceControlPaneTests {
       pumpMain(until: { self.messageFieldHasFocus(hosted) }, "\(place): 欄に焦点")
       if inList { hosted.window.makeFirstResponder(hosted.pane.scmList.list) }
       XCTAssertEqual(old.isListFocused, inList, "前提")
-      hosted.tab.group.rekey(try TempGitRepo().root)
+      hosted.tab.faces.rekey(try TempGitRepo().root)
       pumpMain(until: { hosted.scm !== old }, "\(place): 新しいパネル")
       XCTAssertFalse(hosted.scm.wantsListFocus, "\(place): 新しいパネルは焦点を求めない")
       XCTAssertTrue(hosted.window.firstResponder === hosted.pane.focusTarget, place)
@@ -112,7 +112,7 @@ extension SourceControlPaneTests {
     let scm = hosted.scm
     let graph = hosted.pane.scmGraphList.list
     pumpMain(
-      until: { hosted.tab.group.editor.heldDiffList(on: .changes) != nil }, "前提: 既定の一覧が出る")
+      until: { hosted.tab.faces.editor.heldDiffList(on: .changes) != nil }, "前提: 既定の一覧が出る")
     let selected = ScmRowID.file(.changes, "a.txt")
     scm.select(selected)
     hosted.pane.selectScmTab(.graph)
@@ -154,7 +154,7 @@ extension SourceControlPaneTests {
     let hosted = host(repo, showsPanel: false)
     let pane = hosted.pane
     pane.switchScreen(.changes)
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     let scm = hosted.scm
     pumpMain(
       until: { scm.changes.changes.count == 2 && scm.commitTree.commits.count == 2 },
@@ -193,7 +193,7 @@ extension SourceControlPaneTests {
     _ hosted: Hosted, firstOid: String, secondOid: String
   ) throws {
     let pane = hosted.pane
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     let scm = hosted.scm
     pumpMain(
       until: {
@@ -234,7 +234,7 @@ extension SourceControlPaneTests {
 
       let hosted = host(repo, showsPanel: false)
       hosted.pane.switchScreen(.changes)
-      let editor = hosted.tab.group.editor
+      let editor = hosted.tab.faces.editor
       hosted.pane.selectScmTab(.graph)
       pumpMain(
         until: {

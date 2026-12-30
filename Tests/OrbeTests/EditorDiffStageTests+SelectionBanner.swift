@@ -103,7 +103,7 @@ extension EditorDiffStageTests {
       fixture.list.selectionScroll, Theme.Layout.editorDiffSelectionBanner,
       "前提: +32pt 補正が記憶されている")
     try repo.write("b.txt", "b1\nb2\n")
-    let otherDiff = try fixture.tab.group.editor.openDiff(key("b.txt", .workingTree))
+    let otherDiff = try fixture.tab.faces.editor.openDiff(key("b.txt", .workingTree))
     pumpMain(until: { otherDiff.isCaughtUp }, "別差分")
     XCTAssertTrue(fixture.pane.selectionBannerHost.isHidden)
     XCTAssertNil(fixture.pane.diffList?.lineSelection)
@@ -135,15 +135,15 @@ extension EditorDiffStageTests {
   }
 
   private func leaveForFilesAndReturn(_ fixture: LongScrollDiffFixture) {
-    fixture.tab.group.editor.selectScreen(.files)
+    fixture.tab.faces.editor.selectScreen(.files)
     fixture.pane.layoutSubtreeIfNeeded()
-    fixture.tab.group.editor.selectScreen(.changes)
+    fixture.tab.faces.editor.selectScreen(.changes)
     fixture.pane.layoutSubtreeIfNeeded()
     fixture.stack.place.flush()
   }
 
   private struct LongScrollDiffFixture {
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let pane: EditorPaneView
     let diff: EditorDiff
     let list: EditorDiffList
@@ -161,9 +161,9 @@ extension EditorDiffStageTests {
     try repo.write("a.txt", changed.joined(separator: "\n") + "\n")
 
     let (tab, _) = makeTab(width: 900, height: 420)
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
+    let pane = tab.faces.view.editor
+    let diff = try tab.faces.editor.openDiff(key("a.txt", .workingTree))
+    tab.faces.editor.selectScreen(.changes)
     pumpMain(until: { diff.content == .ready && diff.applied?.plan != nil }, "diff 準備")
     diff.openFolds(diff.folding.placed.map(\.old))
     pane.layoutSubtreeIfNeeded()

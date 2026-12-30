@@ -24,7 +24,7 @@ extension HarnessStreamStateAndMappingTests {
     ]
     for item in cases {
       let session = HarnessSavedSession(
-        id: "s1", seq: 1, kind: .codex, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .codex, parentId: nil, agent: nil, agentSource: nil,
         model: "gpt-5.4", effort: "max", agentSessionId: "a1", entries: item.entries)
       XCTAssertEqual(
         HarnessStreamSessionSummary(saved: session).effort, item.effort, "\(item.entries)")

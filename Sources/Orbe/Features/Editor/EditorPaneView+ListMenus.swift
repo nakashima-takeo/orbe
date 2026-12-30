@@ -23,7 +23,7 @@ extension EditorPaneView {
   }
 
   private func barMenu(at point: NSPoint) -> NSMenu? {
-    guard let session = group?.editor else { return nil }
+    guard let session = faces?.editor else { return nil }
     switch session.screen {
     case .files:
       guard let url = session.activeURL, itemButtonFrame?.contains(point) == true else {
@@ -82,7 +82,7 @@ extension EditorPaneView {
   }
 
   func openFileMenu(_ url: URL) -> NSMenu? {
-    guard let session = group?.editor, session.document(at: url) != nil else { return nil }
+    guard let session = faces?.editor, session.document(at: url) != nil else { return nil }
     let open = session.documents.map(\.url)
     let path = tree.relativePath(of: url)
     var closing = [item(.editorOpenFilesCloseFile) { $0.requestClose([url]) }]
@@ -93,7 +93,7 @@ extension EditorPaneView {
     closing.append(item(.editorMenuCloseAll) { $0.requestClose(open) })
     let keepOpen =
       session.previewURL == url
-      ? [item(.editorOpenFilesKeepOpen) { $0.group?.editor.pin(url) }] : []
+      ? [item(.editorOpenFilesKeepOpen) { $0.faces?.editor.pin(url) }] : []
     return ActionMenu.make([
       closing, keepOpen + openDiffItems(path) + revealItems(url),
       copyPathItems(url, relative: path),

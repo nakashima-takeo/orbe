@@ -2,7 +2,7 @@ import Foundation
 @preconcurrency import OrbeSessionLog
 
 enum HarnessConversationPersistence {
-  static let version: Int32 = 9
+  static let version: Int32 = 10
   static let migrations: [StateDatabase.Migration] = [
     StateDatabase.Migration(from: 1) { db in
       try db.exec(
@@ -169,6 +169,7 @@ enum HarnessConversationPersistence {
         );
         """)
     },
+    migrationV10,
   ]
 
   struct Retention: Equatable, Sendable {
@@ -287,8 +288,8 @@ struct HarnessSavedSession: Equatable, Sendable {
   let seq: Int
   let kind: HarnessAgentKind
   let parentId: String?
-  let role: String?
-  let roleSource: HarnessRoleSource?
+  let agent: String?
+  let agentSource: HarnessExtensionSource?
   let model: String?
   let effort: String?
   let agentSessionId: String
@@ -300,8 +301,8 @@ struct HarnessSavedSession: Equatable, Sendable {
     seq: Int,
     kind: HarnessAgentKind,
     parentId: String?,
-    role: String?,
-    roleSource: HarnessRoleSource?,
+    agent: String?,
+    agentSource: HarnessExtensionSource?,
     model: String?,
     effort: String? = nil,
     agentSessionId: String,
@@ -312,8 +313,8 @@ struct HarnessSavedSession: Equatable, Sendable {
     self.seq = seq
     self.kind = kind
     self.parentId = parentId
-    self.role = role
-    self.roleSource = roleSource
+    self.agent = agent
+    self.agentSource = agentSource
     self.model = model
     self.effort = effort
     self.agentSessionId = agentSessionId

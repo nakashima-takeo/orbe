@@ -11,7 +11,7 @@ extension EditorDockTests {
     hosted.popup.toggle(owner)
     XCTAssertTrue(hosted.window.firstResponder === owner.field, "前提: 中身の欄にフォーカス")
 
-    let next = try hosted.tab.group.editor.open(try caseFile("b.txt", "b"), as: .pinned)
+    let next = try hosted.tab.faces.editor.open(try caseFile("b.txt", "b"), as: .pinned)
     pumpMain(until: { hosted.pane.document === next }, "前提: 本体が置き換わる")
     nextTurn()
     XCTAssertTrue(hosted.window.firstResponder === owner.field, "フォーカスは中身の欄に残る")

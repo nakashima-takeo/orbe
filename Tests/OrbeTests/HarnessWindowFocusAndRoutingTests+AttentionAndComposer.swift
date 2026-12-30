@@ -7,7 +7,7 @@ import XCTest
 
 extension HarnessWindowFocusAndRoutingTests {
   func testAttentionJumpLandsOnInquiryDockAndSurvivesNextTickReconfirm() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: true)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: true)
     let (wc, window, harnessTab, _, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -18,7 +18,7 @@ extension HarnessWindowFocusAndRoutingTests {
 
     wc.select(.tab(wc.current.tabs[0]))
     let call = try Support.toolLine(
-      "Agent", ["role": "worker", "prompt": "!permission child-attention"])
+      "Agent", ["agent": "worker", "prompt": "!permission child-attention"])
     hub.submitHuman(call)
     let inq = try Support.waitForPermission(in: hub, title: "child-attention")
     pumpMain(

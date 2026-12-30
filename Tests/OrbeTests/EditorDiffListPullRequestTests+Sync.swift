@@ -10,7 +10,7 @@ extension EditorDiffListPullRequestTests {
     let env = try makeTwoPullRequestHost()
     defer { env.cleanup() }
     let pane = env.pane
-    let editor = env.tab.group.editor
+    let editor = env.tab.faces.editor
     editor.selectScreen(.pullRequest)
     pane.layoutSubtreeIfNeeded()
     pumpMain(
@@ -41,7 +41,7 @@ extension EditorDiffListPullRequestTests {
     let env = try makeTwoPullRequestHost()
     defer { env.cleanup() }
     let pane = env.pane
-    env.tab.group.editor.selectScreen(.pullRequest)
+    env.tab.faces.editor.selectScreen(.pullRequest)
     pane.layoutSubtreeIfNeeded()
     pumpMain(
       until: { pane.pullRequest.state?.content?.number == 1 && pane.diffList != nil },
@@ -169,7 +169,7 @@ extension EditorDiffListPullRequestTests {
     env.gitHub1.review = .success(
       GitHubPullRequestReview(
         viewerIsAuthor: false, headCommit: head2, pendingReview: nil, threads: [laterThread]))
-    env.tab.group.editor.selectScreen(.pullRequest)
+    env.tab.faces.editor.selectScreen(.pullRequest)
     pane.layoutSubtreeIfNeeded()
     pumpMain(
       until: { !env.gitHub1.contentRequests.isEmpty && !env.gitHub1.reviewRequests.isEmpty },
@@ -210,7 +210,7 @@ extension EditorDiffListPullRequestTests {
     let env = try makeTwoPullRequestHost()
     defer { env.cleanup() }
     let pane = env.pane
-    env.tab.group.editor.selectScreen(.pullRequest)
+    env.tab.faces.editor.selectScreen(.pullRequest)
     pane.layoutSubtreeIfNeeded()
     pumpMain(
       until: { pane.pullRequest.state?.content?.number == 1 && pane.diffList != nil },

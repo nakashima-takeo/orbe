@@ -7,7 +7,7 @@ struct HarnessSkillInput: Equatable, Sendable {
 
 struct HarnessAgentInput: Equatable, Sendable {
   let prompt: String
-  let role: String?
+  let agent: String?
   let cli: HarnessAgentKind?
   let model: String?
   let effort: String?
@@ -205,11 +205,11 @@ extension HarnessMCPToolRegistry {
   ) throws -> HarnessAgentInput {
     try rejectUnknownKeys(
       in: args,
-      allowed: ["prompt", "role", "cli", "model", "effort", "skill", "group", "resume"],
+      allowed: ["prompt", "agent", "cli", "model", "effort", "skill", "group", "resume"],
       context: "Agent"
     )
     let prompt = try requiredString("prompt", in: args, context: "Agent")
-    let role = try optionalString("role", in: args, context: "Agent")
+    let agent = try optionalString("agent", in: args, context: "Agent")
     let cli = try optionalAgentKind("cli", in: args, context: "Agent")
     let model = try optionalNonEmptyString("model", in: args, context: "Agent")
     let effort = try optionalNonEmptyString("effort", in: args, context: "Agent")
@@ -218,7 +218,7 @@ extension HarnessMCPToolRegistry {
     let resume = try optionalString("resume", in: args, context: "Agent")
     return HarnessAgentInput(
       prompt: prompt,
-      role: role,
+      agent: agent,
       cli: cli,
       model: model,
       effort: effort,

@@ -253,6 +253,7 @@ final class HostedTerminal: @unchecked Sendable {
       report(.workingDirectory(path))
     case .synchronizedOutput(let isHeld): limitSynchronizedOutput(isHeld)
     case .programStatus(let status): add(.programStatus(status, receivedAt: Date()))
+    case .commandEnd: add(.commandEnd(receivedAt: Date()))
     }
   }
 

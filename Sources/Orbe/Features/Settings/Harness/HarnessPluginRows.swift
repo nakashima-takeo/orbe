@@ -153,7 +153,7 @@ enum HarnessPluginRows {
     if let package = group.package {
       let counts: [(L10nKey, Int)] = [
         (.settingsHarnessExtCountSkills, package.skills.count),
-        (.settingsHarnessExtCountRoles, package.roles.count),
+        (.settingsHarnessExtCountAgents, package.agentGroups.count),
         (.settingsHarnessExtCountMcp, package.mcpServers.count),
         (.settingsHarnessExtCountHooks, package.hooks.count),
       ]
@@ -183,6 +183,34 @@ struct HarnessPluginRowContent: View {
     HStack(spacing: Theme.Space.step) {
       MarkGlyph(kind: glyph, width: 11, color: glyphColor)
         .frame(width: 14)
+      if let trailingMeta, !trailingMeta.isEmpty {
+        let status = fontResolver.text(trailingMeta, base: Theme.Typography.meta)
+          .font(Font.theme.meta)
+          .foregroundStyle(Color.theme.textMuted)
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: Theme.Space.step) {
+            nameAndLayer
+            Spacer(minLength: Theme.Space.tick)
+            status.lineLimit(1)
+          }
+          VStack(alignment: .leading, spacing: Theme.Space.hair) {
+            nameAndLayer
+            status.fixedSize(horizontal: false, vertical: true)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        }
+      } else {
+        nameAndLayer
+        Spacer(minLength: Theme.Space.tick)
+      }
+      Text("›")
+        .font(Font.theme.workspaceName)
+        .foregroundStyle(Color.theme.textMuted)
+    }
+  }
+
+  private var nameAndLayer: some View {
+    HStack(spacing: Theme.Space.step) {
       fontResolver.text(title, base: Theme.Typography.workspaceName)
         .font(Font.theme.workspaceName)
         .foregroundStyle(muted ? Color.theme.textMuted : Color.theme.textPrimary)
@@ -198,17 +226,6 @@ struct HarnessPluginRowContent: View {
           .lineLimit(1)
           .truncationMode(.tail)
       }
-      Spacer(minLength: Theme.Space.tick)
-      if let trailingMeta, !trailingMeta.isEmpty {
-        fontResolver.text(trailingMeta, base: Theme.Typography.meta)
-          .font(Font.theme.meta)
-          .foregroundStyle(Color.theme.textMuted)
-          .lineLimit(1)
-          .truncationMode(.tail)
-      }
-      Text("›")
-        .font(Font.theme.workspaceName)
-        .foregroundStyle(Color.theme.textMuted)
     }
   }
 }

@@ -4,7 +4,7 @@ let harnessUsageLines = [
   "orb harness status [--workspace <id|current>] [--dir <absPath>] [--json]",
   "orb harness plugin list [--workspace <id|current>] [--dir <absPath>] [--json]",
   "orb harness plugin enable|disable|unset <plugin> [--workspace <id|current>] [--json]",
-  "orb harness role list [--workspace <id|current>] [--dir <absPath>] [--json]",
+  "orb harness agent list [--workspace <id|current>] [--dir <absPath>] [--json]",
   "orb harness priority list [--json]",
   "orb harness priority set <cli>:<model>... [--json]",
   "orb harness priority set (--file <path> | --stdin) [--json]",
@@ -15,7 +15,7 @@ let harnessUsageLines = [
 ]
 
 let harnessUsage = """
-  orb harness — harness plugins, roles, fallback priority and repository trust
+  orb harness — harness plugins, agents, fallback priority and repository trust
 
   USAGE:
   \(usageBlock(harnessUsageLines))
@@ -25,7 +25,7 @@ let harnessUsage = """
   --dir <absPath> selects the directory used to find the repository; it must
   be an existing directory given as an absolute path (default: the root
   directory of the workspace). The two flags are independent.
-  status prints the whole catalog: plugins, standalone skills / roles / MCP
+  status prints the whole catalog: plugins, standalone skills / agents / MCP
   servers / hooks, diagnostics, MCP name collisions and repository trust.
   plugin enable / disable write an explicit state; unset removes the workspace
   override (with --workspace) or restores the global default (enabled).
@@ -54,7 +54,7 @@ func runHarness(_ args: [String]) -> Never {
     args, "harness",
     [
       "status": { harnessRead($0, method: "harness_status", render: printHarnessStatus) },
-      "plugin": runHarnessPlugin, "role": runHarnessRole, "priority": runHarnessPriority,
+      "plugin": runHarnessPlugin, "agent": runHarnessAgent, "priority": runHarnessPriority,
       "trust": runHarnessTrust,
     ], harnessUsage)
 }
@@ -70,10 +70,10 @@ private func runHarnessPlugin(_ args: [String]) -> Never {
     ], harnessUsage)
 }
 
-private func runHarnessRole(_ args: [String]) -> Never {
+private func runHarnessAgent(_ args: [String]) -> Never {
   commandGroup(
-    args, "harness role",
-    ["list": { harnessRead($0, method: "harness_role_list", render: printHarnessRoleList) }],
+    args, "harness agent",
+    ["list": { harnessRead($0, method: "harness_agent_list", render: printHarnessAgentList) }],
     harnessUsage)
 }
 

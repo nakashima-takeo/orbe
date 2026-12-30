@@ -13,21 +13,21 @@ extension WindowControllerFacesTests {
     let option = OptionHoldDriver(wc)
     window.isKey = true
     wc.toggleEditorFace()
-    pumpMain(until: { !tab.group.view.isFading }, timeout: 2, "開く動きが終わる")
+    pumpMain(until: { !wc.faces(of: tab.group).view.isFading }, timeout: 2, "開く動きが終わる")
     return (wc, option)
   }
 
   private func mode(_ wc: WindowController) -> GroupFacesView.Mode? {
-    wc.activeTab?.group.view.mode
+    wc.activeTab.map { wc.faces(of: $0.group).view.mode }
   }
 
   func testHoldingOptionPeeksAndReleasingReturnsToTheEditor() throws {
     let (wc, option) = try peekable()
     let file = TestScratch.caseDir.appendingPathComponent("a.txt")
     try Data("x".utf8).write(to: file)
-    let group = try XCTUnwrap(wc.activeTab).group
-    try group.openFile(file)
-    let pane = group.view.editor
+    let faces = try wc.faces(of: XCTUnwrap(wc.activeTab).group)
+    try faces.openFile(file)
+    let pane = faces.view.editor
     wc.handleWindowCommand(.findInProject)
     pumpMain(until: { pane.focusIsInSidebar }, "前提: 本文ではなく検索パネルの入力欄にフォーカス")
     let focus = wc.window.firstResponder

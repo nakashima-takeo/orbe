@@ -8,7 +8,7 @@ import XCTest
 extension HarnessComposerAndInterruptTests {
   func testSubmitComposerUnifiesBareModelToPaletteRoutesArgsToHubAndReturnsToRootSession() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     var paletteOpened = 0
     let env = try makeLiveStream(
       provider: provider, actions: HarnessStreamActions(onOpenModelPalette: { paletteOpened += 1 }))
@@ -36,7 +36,7 @@ extension HarnessComposerAndInterruptTests {
       timeout: Support.timeout, "/model <id> でモデルが切り替わる")
 
     let outcomesBefore = Support.outcomeCount(in: hub, sessionId: "s1")
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "!say child-hi"]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say child-hi"]))
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: outcomesBefore + 2)
     pumpMain(
       until: { stream.sessions.contains { $0.id == "s2" } && !hub.hasRunningTurn },

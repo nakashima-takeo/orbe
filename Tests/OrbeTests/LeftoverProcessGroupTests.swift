@@ -112,6 +112,26 @@ final class LeftoverProcessGroupTests: OrbeTestCase {
     for other in others + [ended] { XCTAssertEqual(kill(other.number, 0), 0) }
   }
 
+  func testAProcessWhoseNameIsNotUTF8IsProvenByItsEnvironment() throws {
+    let gate = try CommandGate()
+    let rename = #"%ENV = (RUN => $ENV{RUN}); exec { shift } "\xff", @ARGV"#
+    let child = launch(
+      run: "renamed",
+      """
+      exec /usr/bin/perl -e '\(rename)' '\(HarnessTestSupport.fakeACPPath)' \
+        --dump-env '\(path("ready"))' < '\(gate.path)'
+      """, ready: "ready")
+    defer { child.process.stop() }
+
+    var remaining: Set<LeftoverProcessGroup>?
+    stop([try group(child, marker: "RUN=renamed", contents: "")], killGrace: 1) { remaining = $0 }
+    pumpMain(until: { remaining != nil }, "止める処理が返らない")
+
+    XCTAssertEqual(remaining, [], "先頭の環境変数にある印から証明できず、残っている")
+    pumpMain(until: { child.outcome != nil }, "証明できた子が残っている")
+    XCTAssertEqual(child.outcome?.ending, .signaled(SIGTERM))
+  }
+
   func testAGroupWhoseProcessesWereReplacedWhileStoppingIsStillProven() throws {
     let child = launch(
       run: "replaced",

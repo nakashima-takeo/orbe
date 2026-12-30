@@ -213,9 +213,9 @@ extension HarnessEngineTests {
 
     let codexStale = try seedStaleGeneration(for: .codex, in: adaptersDir)
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
-        identity: HarnessRoleIdentity(name: "helper", source: .user),
+    provider.registerAgent(
+      HarnessAgentDefinition(
+        identity: HarnessAgentIdentity(name: "helper", source: .user),
         instructions: "help"))
     let longKill = HarnessProcess.Timing(killGrace: 30, drainGrace: 0.2, exitWaitGrace: 1)
 
@@ -236,7 +236,7 @@ extension HarnessEngineTests {
 
     Support.prioritize(hub, Support.fake(.codex))
 
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "helper", "prompt": "work"]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "helper", "prompt": "work"]))
     let childPid = try HarnessTestSupport.waitForPid(atPath: childPidPath)
     defer { _ = kill(childPid, SIGKILL) }
     pumpMain(until: { hub.sessionSnapshot(id: "s2")?.state == .connecting }, "子 .connecting 到達")

@@ -93,7 +93,7 @@ enum HarnessHookPayload {
       "cli": .string(context.kind.rawValue),
       "is_root": .bool(context.isRoot),
     ]
-    if let role = context.role { object["role"] = .string(role) }
+    if let agent = context.agent { object["agent"] = .string(agent) }
     return object
   }
 

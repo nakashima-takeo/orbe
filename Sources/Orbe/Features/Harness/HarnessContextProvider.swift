@@ -19,14 +19,14 @@ struct HarnessAdapterCommand: Equatable, Sendable {
 typealias HarnessAdapterLauncher =
   @MainActor (HarnessAgentKind) async throws -> HarnessAdapterCommand
 
-enum HarnessRoleSource: String, Codable, Equatable, Hashable, Sendable {
+enum HarnessExtensionSource: String, Codable, Equatable, Hashable, Sendable {
   case user
   case repository
 }
 
-struct HarnessRoleIdentity: Hashable, Codable, Equatable, Sendable {
+struct HarnessAgentIdentity: Hashable, Codable, Equatable, Sendable {
   let name: String
-  let source: HarnessRoleSource
+  let source: HarnessExtensionSource
 }
 
 struct HarnessSkillDefinition: Equatable, Sendable {
@@ -35,33 +35,33 @@ struct HarnessSkillDefinition: Equatable, Sendable {
   let body: String
 }
 
-struct HarnessRoleDefinition: Equatable, Sendable {
-  let identity: HarnessRoleIdentity
+struct HarnessAgentDefinition: Equatable, Sendable {
+  let identity: HarnessAgentIdentity
   let instructions: String?
 
   var name: String { identity.name }
-  var source: HarnessRoleSource { identity.source }
+  var source: HarnessExtensionSource { identity.source }
 
-  init(identity: HarnessRoleIdentity, instructions: String? = nil) {
+  init(identity: HarnessAgentIdentity, instructions: String? = nil) {
     self.identity = identity
     self.instructions = instructions
   }
 }
 
 enum HarnessPromptSessionContext: Equatable, Sendable {
-  case root(role: HarnessRoleDefinition?)
-  case child(role: HarnessRoleDefinition?, canSpawnAgent: Bool)
+  case root(agent: HarnessAgentDefinition?)
+  case child(agent: HarnessAgentDefinition?, canSpawnAgent: Bool)
 
-  var roleDefinition: HarnessRoleDefinition? {
+  var agentDefinition: HarnessAgentDefinition? {
     switch self {
-    case .root(let role), .child(let role, _): role
+    case .root(let agent), .child(let agent, _): agent
     }
   }
 
   static func forSession(
-    isRoot: Bool, role: HarnessRoleDefinition?, canSpawnAgent: Bool
+    isRoot: Bool, agent: HarnessAgentDefinition?, canSpawnAgent: Bool
   ) -> Self {
-    isRoot ? .root(role: role) : .child(role: role, canSpawnAgent: canSpawnAgent)
+    isRoot ? .root(agent: agent) : .child(agent: agent, canSpawnAgent: canSpawnAgent)
   }
 }
 
@@ -70,14 +70,14 @@ enum HarnessSkillResolution: Equatable, Sendable {
   case unavailable(reason: String)
 }
 
-enum HarnessRoleResolution: Equatable, Sendable {
-  case available(HarnessRoleDefinition)
+enum HarnessAgentResolution: Equatable, Sendable {
+  case available(HarnessAgentDefinition)
   case unavailable(reason: String)
 }
 
-enum HarnessStartRoleResolution: Equatable, Sendable {
-  case available(role: HarnessRoleDefinition, skill: HarnessSkillDefinition?)
-  case roleUnavailable(reason: String)
+enum HarnessStartAgentResolution: Equatable, Sendable {
+  case available(agent: HarnessAgentDefinition, skill: HarnessSkillDefinition?)
+  case agentUnavailable(reason: String)
   case skillUnavailable(reason: String)
 }
 
@@ -92,8 +92,8 @@ struct HarnessResolvedMCPServers: Equatable, Sendable {
 protocol HarnessContextProvider {
   func isTrusted(_ target: HarnessRepositoryTarget) -> Bool
   func resolveSkill(name: String) -> HarnessSkillResolution
-  func resolveRoleForStart(name: String, skillName: String?) -> HarnessStartRoleResolution
-  func resolveRoleForResume(_ role: HarnessRoleIdentity) -> HarnessRoleResolution
+  func resolveAgentForStart(name: String, skillName: String?) -> HarnessStartAgentResolution
+  func resolveAgentForResume(_ agent: HarnessAgentIdentity) -> HarnessAgentResolution
   func composeSystemPrompt(kind: HarnessAgentKind, session: HarnessPromptSessionContext) -> String
   func resolveMCPServers(searchPATH: String?) -> HarnessResolvedMCPServers
   func withConnectionContext<T>(_ body: () throws -> T) rethrows -> T
@@ -124,15 +124,15 @@ struct HarnessEmptyContextProvider: HarnessContextProvider, Sendable {
     .unavailable(reason: "スキル「\(name)」は利用できません。")
   }
 
-  func resolveRoleForStart(name: String, skillName: String?) -> HarnessStartRoleResolution {
-    .roleUnavailable(reason: "役割「\(name)」は利用できません。")
+  func resolveAgentForStart(name: String, skillName: String?) -> HarnessStartAgentResolution {
+    .agentUnavailable(reason: "エージェント「\(name)」は利用できません。")
   }
 
-  func resolveRoleForResume(_ role: HarnessRoleIdentity) -> HarnessRoleResolution {
-    .unavailable(reason: "役割「\(role.name)」は利用できません。")
+  func resolveAgentForResume(_ agent: HarnessAgentIdentity) -> HarnessAgentResolution {
+    .unavailable(reason: "エージェント「\(agent.name)」は利用できません。")
   }
 
   func composeSystemPrompt(kind: HarnessAgentKind, session: HarnessPromptSessionContext) -> String {
-    session.roleDefinition?.instructions ?? ""
+    session.agentDefinition?.instructions ?? ""
   }
 }

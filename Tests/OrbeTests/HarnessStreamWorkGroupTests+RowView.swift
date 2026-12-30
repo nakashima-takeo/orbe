@@ -16,13 +16,13 @@ extension HarnessStreamWorkGroupTests {
     let expectedDetail: String
   }
 
-  func testWorkGroupRowViewShowsDelegatedRolesHeaderAndExpandedStepModelAndOpenButton() throws {
+  func testWorkGroupRowViewShowsDelegatedAgentsHeaderAndExpandedStepModelAndOpenButton() throws {
     enableSwiftUIAccessibility()
     let group = try unwrapWorkGroup(
       mapCommitted([
-        agentStarted(child: "s2", role: "plan", kind: .codex, model: "gpt-5.4-codex"),
+        agentStarted(child: "s2", agent: "plan", kind: .codex, model: "gpt-5.4-codex"),
         agentStarted(
-          child: "s3", role: "reviewer", kind: .claude, model: "claude-opus-4-6",
+          child: "s3", agent: "reviewer", kind: .claude, model: "claude-opus-4-6",
           group: String(repeating: "long-group-", count: 8)),
       ]).first)
     var toggledIds: [String] = []
@@ -51,11 +51,11 @@ extension HarnessStreamWorkGroupTests {
       openedIds: { openedIds })
   }
 
-  func testWorkGroupRowViewSingleStepDetailUsesVerbAndSummaryWhileMultiStepUsesRoles() throws {
+  func testWorkGroupRowViewSingleStepDetailUsesVerbAndSummaryWhileMultiStepUsesAgents() throws {
     enableSwiftUIAccessibility()
     let singleCases: [SingleStepDetailCase] = [
       SingleStepDetailCase(
-        label: "単一委譲（起動）", entries: [agentStarted(child: "s2", role: "plan")],
+        label: "単一委譲（起動）", entries: [agentStarted(child: "s2", agent: "plan")],
         expectedDetail: "委譲 · plan"),
       SingleStepDetailCase(
         label: "単一委譲（継続）", entries: [.agentResumed(child: "s2", childKind: .agy, group: nil)],
@@ -90,10 +90,10 @@ extension HarnessStreamWorkGroupTests {
     let multiGroup = try unwrapWorkGroup(
       mapCommitted([
         .tool(tool("t1", kind: "read", output: "ok")),
-        agentStarted(child: "s2", role: "plan"),
+        agentStarted(child: "s2", agent: "plan"),
       ]).first)
     let multiHeader = try renderWorkGroupHeaderLabel(multiGroup)
-    XCTAssertTrue(multiHeader.contains("plan"), "複数ステップは委譲先ロール一覧を併記する: \(multiHeader)")
+    XCTAssertTrue(multiHeader.contains("plan"), "複数ステップは委譲先エージェント一覧を併記する: \(multiHeader)")
     XCTAssertFalse(multiHeader.contains("委譲 · plan"), "複数ステップでは単一ステップ要約へ倒さない: \(multiHeader)")
   }
 
@@ -103,7 +103,7 @@ extension HarnessStreamWorkGroupTests {
     }
     XCTAssertTrue(
       buttonLabels.contains { $0.contains("plan, reviewer") },
-      "まとめ行見出しに初出順の委譲ロール一覧を併記する: \(buttonLabels)")
+      "まとめ行見出しに初出順の委譲エージェント一覧を併記する: \(buttonLabels)")
     XCTAssertTrue(
       buttonLabels.contains {
         $0.contains("plan") && $0.contains("gpt-5.4-codex") && !$0.contains("(codex)")

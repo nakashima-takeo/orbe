@@ -137,6 +137,33 @@ extension HarnessTabRestoreTests {
     }
   }
 
+  func testRebindingIntoAnExistingGroupReleasesTheOldFaces() throws {
+    let cachedDir = try makeDir("cached-wt")
+    let canonicalDir = try makeDir("canonical-wt")
+    let convId = UUID()
+    do {
+      let store = HarnessConversationStore.open(pruneOnOpen: false)
+      defer { store.close() }
+      seedConversation(in: store, id: convId, cwd: canonicalDir)
+    }
+    try writeSingleWorkspace(
+      dir: cachedDir,
+      tabs: [.terminal(cwd: canonicalDir), .harness(cwd: cachedDir, conversationId: convId)])
+    let wc = WindowController(window: OrbeWindowFake())
+    defer { wc.finalizeHarnessForTermination() }
+    try Support.trust(canonicalDir, in: wc.harnessConfigStore)
+    let (terminalTab, harnessTab) = (wc.current.tabs[0], wc.current.tabs[1])
+    weak var gone = wc.faces(of: harnessTab.group)
+    weak var kept = wc.faces(of: terminalTab.group)
+    XCTAssertNotNil(gone, "前提: 面がある")
+
+    wc.select(.tab(harnessTab))
+
+    XCTAssertTrue(harnessTab.group === terminalTab.group, "前提: 正本 cwd の連に統合")
+    pumpMain(until: { gone == nil }, "無くなった連の面は解放される")
+    XCTAssertNotNil(kept, "行き先の連の面は残る")
+  }
+
   func writeSingleWorkspace(dir: String, tabs: [TabState]) throws {
     try writeWorkspaces(
       WorkspacesFile(

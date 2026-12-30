@@ -117,11 +117,11 @@ extension EditorDiffPerfTests {
   ) throws -> [Double] {
     let (tab, window) = diffWindow(repo, width: mode == .side ? 1400 : 1200)
     defer {
-      tab.group.editor.closeDiff(on: .changes)
+      tab.faces.editor.closeDiff(on: .changes)
       window.orderOut(nil)
       window.contentView = nil
     }
-    let diff = try tab.group.editor.openDiff(
+    let diff = try tab.faces.editor.openDiff(
       EditorDiff.Key(root: repo.root, path: item.file, kind: .allChanges))
     settle(diff, name)
     let document = try XCTUnwrap(diff.document)
@@ -200,11 +200,11 @@ extension EditorDiffPerfTests {
     let (repo, paths) = try allChangesRepo(count: count)
     let (tab, window) = diffWindow(repo, width: 1200)
     defer {
-      tab.group.editor.closeDiff(on: .changes)
+      tab.faces.editor.closeDiff(on: .changes)
       window.orderOut(nil)
       window.contentView = nil
     }
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let open = mainTime {
       pane.switchScreen(.changes)
       pumpMain(

@@ -53,7 +53,7 @@ extension WindowControllerFacesTests {
       XCTAssertFalse(termTexts.contains(item.harnessBack))
 
       wc.select(1)
-      if !wc.current.tabs[1].group.view.isEditorOpen { wc.toggleEditorFace() }
+      if !wc.faces(of: wc.current.tabs[1].group).view.isEditorOpen { wc.toggleEditorFace() }
       let harnessTexts = try accessibilityStaticTexts(in: window)
       XCTAssertTrue(
         harnessTexts.contains(item.harnessPeek), "\(item.lang): ハーネスエディターの ⌥ 案内が描画される")

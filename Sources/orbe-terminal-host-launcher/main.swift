@@ -1,4 +1,5 @@
 import AppKit
+import OrbeProcess
 
 // 端末ホストを LaunchServices から起動し、そのプロセス番号を書き出して終わる。起動できなければ、理由を書き出す。
 //
@@ -34,30 +35,10 @@ func ownProcesses() -> Set<pid_t> {
   return Set(pids.prefix(max(0, filled) / stride))
 }
 
-// 引数の後ろには環境変数が続くので、引数の数だけを読む。
-func launch(of process: pid_t) -> (path: String, arguments: [String])? {
-  var name = [CTL_KERN, KERN_PROCARGS2, process]
-  var size = 0
-  guard sysctl(&name, 3, nil, &size, nil, 0) == 0 else { return nil }
-  var bytes = [UInt8](repeating: 0, count: size)
-  let header = MemoryLayout<Int32>.size
-  guard sysctl(&name, 3, &bytes, &size, nil, 0) == 0, size > header else { return nil }
-  let count = bytes.withUnsafeBytes { $0.load(as: Int32.self) }
-  var rest = bytes[header..<size]
-  func next() -> String {
-    let text = rest.prefix { $0 != 0 }
-    rest = rest.dropFirst(text.count + 1)
-    return String(bytes: text, encoding: .utf8) ?? ""
-  }
-  let path = next()
-  rest = rest.drop { $0 == 0 }
-  return (path, (0..<count).map { _ in next() })
-}
-
 @MainActor func isLaunchedHost(_ process: pid_t) -> Bool {
-  guard let (path, arguments) = launch(of: process) else { return false }
-  return path.hasSuffix(executable)
-    && arguments.dropFirst().elementsEqual(configuration.arguments)
+  guard let launch = ProcessArguments(pid: process) else { return false }
+  return launch.executablePath.hasSuffix(executable)
+    && launch.arguments.dropFirst().elementsEqual(configuration.arguments)
 }
 
 let runningBefore = ownProcesses()

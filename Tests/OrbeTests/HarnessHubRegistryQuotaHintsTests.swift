@@ -90,7 +90,7 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
       updatedAt: updatedAt, closure: nil, approvalPolicy: .auto,
       sessions: [
         HarnessSavedSession(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: "default", agentSessionId: "agent-\(id)", entries: [.message(text: "seed")])
       ])
     let hub = try HarnessHub.makeResumed(saved: saved, options: Support.makeResumeOptions())
@@ -129,9 +129,9 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
       id: UUID().uuidString, updatedAt: Date(), desc: "Sonnet 4.6")
     let child = HarnessSession(
       config: .init(
-        id: "s2", seq: 2, kind: .claude, parent: hub.rootSession, roleIdentity: nil,
+        id: "s2", seq: 2, kind: .claude, parent: hub.rootSession, agentIdentity: nil,
         requestedInitialModel: nil, restoredModel: "default", restoredAgentSessionId: "child",
-        restoredEntries: [], initialRoleDefinition: nil),
+        restoredEntries: [], initialAgentDefinition: nil),
       host: hub)
     child.process = .ready
     child.latestModelChoice = claudeDefaultChoice("Opus 4.6")
@@ -205,8 +205,8 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
     }
     let script = try makeHintACPAdapterScript()
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "w1", source: .user)))
-    provider.registerRole(.init(identity: .init(name: "w2", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "w1", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "w2", source: .user)))
     Support.prioritize(registry, Support.fake(.claude, "default"))
     var childLaunchCount = 0
     let childHub = try Support.awaitMain {
@@ -221,8 +221,8 @@ final class HarnessHubRegistryQuotaHintsTests: OrbeTestCase {
           },
           contextProvider: provider))
     }
-    let spawn1 = try Support.toolLine("Agent", ["role": "w1", "prompt": "hold-permission"])
-    let spawn2 = try Support.toolLine("Agent", ["role": "w2", "prompt": "hold-permission"])
+    let spawn1 = try Support.toolLine("Agent", ["agent": "w1", "prompt": "hold-permission"])
+    let spawn2 = try Support.toolLine("Agent", ["agent": "w2", "prompt": "hold-permission"])
     childHub.submitHuman("\(spawn1)\n\(spawn2)")
     let gate1 = try Support.waitForPermission(in: childHub, title: "hold-child", sessionId: "s2")
     let gate2 = try Support.waitForPermission(in: childHub, title: "hold-child", sessionId: "s3")

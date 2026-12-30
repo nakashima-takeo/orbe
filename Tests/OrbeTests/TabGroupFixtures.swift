@@ -4,7 +4,7 @@ import XCTest
 
 @testable import Orbe
 
-extension TabGroup {
+extension GroupFaces {
   @MainActor
   func rename(_ url: URL, to name: String) -> Bool {
     let move = PathMove(renaming: url.path, to: name)
@@ -23,6 +23,18 @@ extension OrbeTestCase {
   }
 }
 
+struct LoneTab {
+  let tab: WorkspaceTab
+  let faces: GroupFaces
+
+  init(cwd: String, editorSurfaces: EditorSurfaces = .shared) {
+    tab = .alone(cwd: cwd)
+    faces = GroupFaces(group: tab.group, editorSurfaces: editorSurfaces)
+    faces.view.add(face: tab.tabFace!)
+    faces.view.show(face: tab.tabFace!)
+  }
+}
+
 extension WorkspaceTab {
   var terminal: SurfaceScrollView? { terminalBody?.face }
   var surface: SurfaceView? { terminalBody?.surfaceView }
@@ -38,13 +50,11 @@ extension WorkspaceTab {
     return (answer ?? nil) ?? ""
   }
 
-  static func alone(cwd: String, editorSurfaces: EditorSurfaces = .shared) -> WorkspaceTab {
-    let group = TabGroup(key: GitWorktreeRoot.root(of: cwd), editorSurfaces: editorSurfaces)
+  static func alone(cwd: String) -> WorkspaceTab {
     let tab = WorkspaceTab(
-      id: TestTabIds.next(), cwd: cwd, group: group, terminal: TabTerminalFake())
+      id: TestTabIds.next(), cwd: cwd, group: TabGroup(key: GitWorktreeRoot.root(of: cwd)),
+      terminal: TabTerminalFake())
     tab.terminalBody!.makeFace()
-    group.view.add(face: tab.tabFace!)
-    group.view.show(face: tab.tabFace!)
     return tab
   }
 
@@ -53,22 +63,17 @@ extension WorkspaceTab {
     conversationId: UUID = UUID(),
     binding: HarnessTabBinding = .fresh(),
     explicitTitle: String? = nil,
-    conversationTitle: String? = nil,
-    editorSurfaces: EditorSurfaces = .shared
+    conversationTitle: String? = nil
   ) -> WorkspaceTab {
-    let group = TabGroup(key: GitWorktreeRoot.root(of: cwd), editorSurfaces: editorSurfaces)
-    let tab = WorkspaceTab(
+    WorkspaceTab(
       id: TestTabIds.next(),
       harnessConversationId: conversationId,
       cwd: cwd,
-      group: group,
+      group: TabGroup(key: GitWorktreeRoot.root(of: cwd)),
       binding: binding,
       explicitTitle: explicitTitle,
       conversationTitle: conversationTitle
     )
-    group.view.add(face: tab.tabFace!)
-    group.view.show(face: tab.tabFace!)
-    return tab
   }
 
   static func alone(restoring state: TabState, resumeSpawn: @escaping ResumeSpawn) -> WorkspaceTab {

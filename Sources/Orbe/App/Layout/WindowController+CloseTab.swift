@@ -25,7 +25,7 @@ extension WindowController {
         scope: .tab,
         evaluate: { [weak self, weak tab] in
           guard let self, let tab, self.store.workspaceIndex(of: tab) != nil else { return nil }
-          let unsaved = self.isLastOfGroup(tab) ? tab.group.unsavedDocuments() : []
+          let unsaved = self.isLastOfGroup(tab) ? self.faces(of: tab.group).unsavedDocuments() : []
           return GestureCloseState(
             unsaved: unsaved,
             busyHarnessCount: self.hasActiveOrWaitingHarnessWork(tab) ? 1 : 0,
@@ -127,6 +127,7 @@ extension WindowController {
       refreshChrome()
     }
     closeTerminals(of: [tab])
+    releaseFacesOfRemovedGroups()
     scheduleSave()
   }
 

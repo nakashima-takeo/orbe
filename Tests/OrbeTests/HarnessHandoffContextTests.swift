@@ -65,18 +65,18 @@ final class HarnessHandoffContextTests: OrbeTestCase {
     XCTAssertTrue(try XCTUnwrap(context.promptBlock).contains("- ほか 8 件"))
   }
 
-  func testResumableChildrenAreDirectValidRoleChildrenCappedAtSixteen() throws {
+  func testResumableChildrenAreDirectValidAgentChildrenCappedAtSixteen() throws {
     var children: [HarnessHandoffContextFixture.Child] = (2...19).map {
       .init(id: "s\($0)", entries: [Fixture.delivered(.fromParent, "依頼 \($0)")])
     }
     children.append(.init(id: "s20", parentId: "s2", entries: []))
-    children.append(.init(id: "s21", role: "removed", entries: []))
+    children.append(.init(id: "s21", agent: "removed", entries: []))
     let context = try Fixture.extract(
       root: [Fixture.delivered(.human, "委譲"), Fixture.agentStarted("s2")], children: children)
 
     XCTAssertEqual(context.totalResumableChildCount, 18)
     XCTAssertEqual(context.resumableChildren.map(\.id), (4...19).map { "s\($0)" })
-    XCTAssertEqual(context.resumableChildren.first?.role, "worker")
+    XCTAssertEqual(context.resumableChildren.first?.agent, "worker")
     XCTAssertEqual(context.resumableChildren.first?.kind, .claude)
     let block = try XCTUnwrap(context.promptBlock)
     XCTAssertTrue(block.contains("## 継続可能な子セッション"))
@@ -206,7 +206,7 @@ enum HarnessHandoffContextFixture {
   struct Child {
     var id: String
     var parentId = "s1"
-    var role: String? = "worker"
+    var agent: String? = "worker"
     var entries: [HarnessEntry]
   }
 
@@ -220,19 +220,21 @@ enum HarnessHandoffContextFixture {
     boundaryGenerator: () -> String = HarnessMessages.defaultBoundary
   ) throws -> HarnessHandoffContext {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
+    provider.registerAgent(
       .init(identity: .init(name: "worker", source: .user)))
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let sessions: [HarnessSavedSession] =
       [
         .init(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: "fake-small", agentSessionId: "a1", entries: root)
       ]
       + children.enumerated().map { offset, child in
         .init(
-          id: child.id, seq: offset + 2, kind: .claude, parentId: child.parentId, role: child.role,
-          roleSource: child.role == nil ? nil : .user, model: nil, agentSessionId: "a-\(child.id)",
+          id: child.id, seq: offset + 2, kind: .claude, parentId: child.parentId,
+          agent: child.agent,
+          agentSource: child.agent == nil ? nil : .user, model: nil,
+          agentSessionId: "a-\(child.id)",
           entries: child.entries)
       }
     let saved = HarnessSavedConversation(
@@ -276,14 +278,15 @@ enum HarnessHandoffContextFixture {
   static func agentStarted(_ child: String) -> HarnessEntry {
     .agentStarted(
       .init(
-        child: child, childKind: .claude, role: "worker", roleSource: .user, skill: nil, group: nil,
+        child: child, childKind: .claude, agent: "worker", agentSource: .user, skill: nil,
+        group: nil,
         model: nil, assigned: false))
   }
 
   static func connected() -> HarnessEntry {
     .connected(
       .init(
-        resumed: false, agent: "fake", version: "1", role: nil, roleSource: nil,
+        resumed: false, acpAgent: "fake", version: "1", agent: nil, agentSource: nil,
         systemPromptDelivery: .standard, tools: [], model: nil))
   }
 }

@@ -134,12 +134,12 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     let mergedWork = mapCommitted([
       human("依頼"),
       .tool(tool("a", kind: "edit", diff: ("a\n", "b\n"))),
-      agentStarted(child: "s2", role: "plan"),
+      agentStarted(child: "s2", agent: "plan"),
       .outcome(.completed(waits: [.child("s2")], reportedTo: nil, held: false, meta: nil)),
       .delivered(items: [
         HarnessDeliveredItem(kind: .childDone, summary: "s2（plan）完了", shown: "計画完了")
       ]),
-      agentStarted(child: "s3", role: "reviewer"),
+      agentStarted(child: "s3", agent: "reviewer"),
       .groupHeld(group: "g1", waitingFor: .turnEnd),
       .groupDelivered(group: "g1", children: ["s3"]),
       .askParentAccepted(question: "親へ質問"),
@@ -152,7 +152,7 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     XCTAssertEqual(mergedWork.map(\.id), ["c-0-0", "wg-1"])
     let group = try unwrapWorkGroup(mergedWork[1])
     XCTAssertEqual(group.workStepCount, 10)
-    XCTAssertEqual(group.delegatedRoles, ["plan", "reviewer"], "重複排除・初出順でロール名を併記する")
+    XCTAssertEqual(group.delegatedAgents, ["plan", "reviewer"], "重複排除・初出順でエージェント名を併記する")
   }
 
   func testConnectedTransparencyDiffersBetweenChildResumedAndRootOrLaterFresh() throws {
@@ -212,7 +212,7 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     let second = try unwrapWorkGroup(items[2])
     XCTAssertEqual(first.steps.map(\.id), ["wg-0-0-c-0-0"])
     XCTAssertEqual(second.steps.map(\.id), ["wg-0-2-c-0-2"])
-    XCTAssertEqual(first.delegatedRoles, ["plan"])
+    XCTAssertEqual(first.delegatedAgents, ["plan"])
     XCTAssertFalse(
       first.usesSingleStepDirectBody, "openSessionId を持つ単一子報告はステップ行を経由して開く › を出す")
     XCTAssertTrue(first.isExpandable)
@@ -228,17 +228,17 @@ final class HarnessStreamWorkGroupTests: OrbeTestCase {
     XCTAssertEqual(withPrecedingTool.map(\.id), ["wg-0", "c-1-1", "wg-1-2"])
     let mergedFirst = try unwrapWorkGroup(withPrecedingTool[0])
     XCTAssertEqual(mergedFirst.steps.map(\.id), ["wg-0-tool-t1", "wg-0-c-1-0"])
-    XCTAssertEqual(mergedFirst.delegatedRoles, ["plan"])
+    XCTAssertEqual(mergedFirst.delegatedAgents, ["plan"])
     let splitSecond = try unwrapWorkGroup(withPrecedingTool[2])
     XCTAssertEqual(splitSecond.steps.map(\.id), ["wg-1-2-c-1-2"])
-    XCTAssertEqual(splitSecond.delegatedRoles, ["reviewer"])
+    XCTAssertEqual(splitSecond.delegatedAgents, ["reviewer"])
 
     let resumedNamed = try unwrapWorkGroup(
       mapCommitted([.agentResumed(child: "s2", childKind: .agy, group: nil)]).first)
-    XCTAssertEqual(resumedNamed.delegatedRoles, ["plan"])
-    let resumedRoleless = try unwrapWorkGroup(
+    XCTAssertEqual(resumedNamed.delegatedAgents, ["plan"])
+    let resumedAgentless = try unwrapWorkGroup(
       mapCommitted([.agentResumed(child: "s9", childKind: .codex, group: nil)]).first)
-    XCTAssertEqual(resumedRoleless.delegatedRoles, ["s9"])
+    XCTAssertEqual(resumedAgentless.delegatedAgents, ["s9"])
   }
 }
 
@@ -248,13 +248,13 @@ extension HarnessStreamWorkGroupTests {
       isRootSession: isRoot,
       sessionsById: [
         "s1": HarnessStreamSessionSummary(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: "claude-opus-4-6", state: .working),
         "s2": HarnessStreamSessionSummary(
-          id: "s2", seq: 2, kind: .agy, parentId: "s1", role: "plan", roleSource: .repository,
+          id: "s2", seq: 2, kind: .agy, parentId: "s1", agent: "plan", agentSource: .repository,
           model: "gemini-3-pro", state: .done),
         "s3": HarnessStreamSessionSummary(
-          id: "s3", seq: 3, kind: .codex, parentId: "s1", role: "reviewer", roleSource: .user,
+          id: "s3", seq: 3, kind: .codex, parentId: "s1", agent: "reviewer", agentSource: .user,
           model: "gpt-5.4-codex", state: .done),
       ],
       activeGroups: [],
@@ -293,20 +293,20 @@ extension HarnessStreamWorkGroupTests {
 
   func connected(resumed: Bool) -> HarnessConnectedEntry {
     HarnessConnectedEntry(
-      resumed: resumed, agent: "claude-agent-acp", version: "1.0", role: nil, roleSource: nil,
+      resumed: resumed, acpAgent: "claude-agent-acp", version: "1.0", agent: nil, agentSource: nil,
       systemPromptDelivery: .standard, tools: [], model: "claude-opus-4-6")
   }
 
   func agentStarted(
     child: String = "s2",
-    role: String? = "plan",
+    agent: String? = "plan",
     kind: HarnessAgentKind = .codex,
     model: String? = "gpt-5.4-codex",
     group: String? = nil
   ) -> HarnessEntry {
     .agentStarted(
       HarnessAgentStartedEntry(
-        child: child, childKind: kind, role: role, roleSource: .user, skill: nil,
+        child: child, childKind: kind, agent: agent, agentSource: .user, skill: nil,
         group: group, model: model, assigned: true))
   }
 

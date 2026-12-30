@@ -16,16 +16,12 @@ extension HarnessExtensionCatalogLoader {
     _ reader: HarnessExtensionPackageReader, plugin: String?,
     budget: inout HarnessExtensionPackageReader.LayerBudget
   ) -> HarnessExtensionPackage {
-    let roles = loadRolesSection(reader, plugin: plugin, budget: &budget)
     let mcp = loadMCPSection(reader, plugin: plugin, budget: &budget)
     let hooks = loadHooksSection(reader, plugin: plugin, budget: &budget)
+    let agents = loadAgentsSection(reader, plugin: plugin, budget: &budget)
     let skills = loadSkillsSection(reader, plugin: plugin, budget: &budget)
     let diagnostics =
-      roles.diagnostics.map {
-        layerDiagnostic(
-          reader, plugin: plugin, section: .roles, name: HarnessRolesManifestParser.fileName, $0)
-      }
-      + mcp.diagnostics.map {
+      mcp.diagnostics.map {
         layerDiagnostic(
           reader, plugin: plugin, section: .mcp, name: HarnessMCPManifestParser.fileName, $0)
       }
@@ -35,10 +31,10 @@ extension HarnessExtensionCatalogLoader {
       }
     return HarnessExtensionPackage(
       source: reader.source, plugin: plugin, resolvedRootPath: reader.rootPath,
-      skills: skills.skills, roles: roles.roles, mcpServers: mcp.servers, hooks: hooks.handlers,
-      skillsIncomplete: skills.incomplete, rolesIncomplete: roles.incomplete,
+      skills: skills.skills, agents: agents.agents, mcpServers: mcp.servers, hooks: hooks.handlers,
+      skillsIncomplete: skills.incomplete, agentsIncomplete: agents.incomplete,
       mcpIncomplete: mcp.incomplete, hooksIncomplete: hooks.incomplete,
-      diagnostics: diagnostics + skills.diagnostics)
+      diagnostics: diagnostics + agents.diagnostics + skills.diagnostics)
   }
 
   static func loadPlugins(
@@ -132,34 +128,12 @@ extension HarnessExtensionCatalogLoader {
   }
 
   private static func invalidPlugin(
-    _ name: String, source: HarnessRoleSource, path: String,
+    _ name: String, source: HarnessExtensionSource, path: String,
     _ diagnostics: [HarnessExtensionDiagnostic]
   ) -> HarnessExtensionPlugin {
     HarnessExtensionPlugin(
       name: name, source: source, resolvedRootPath: path, manifest: nil, validity: .invalid,
       diagnostics: diagnostics, package: nil)
-  }
-
-  private static func loadRolesSection(
-    _ reader: HarnessExtensionPackageReader, plugin: String?,
-    budget: inout HarnessExtensionPackageReader.LayerBudget
-  ) -> HarnessRolesManifestParser.Section {
-    guard !budget.isExhausted else {
-      return .init(incomplete: true, diagnostics: [.layerReadLimitExceeded()])
-    }
-    do {
-      guard
-        let file = try reader.readOptionalFile(
-          HarnessRolesManifestParser.fileName, budget: &budget)
-      else { return .init() }
-      return HarnessRolesManifestParser.parse(
-        data: file.data, context: .init(reader: reader, plugin: plugin), budget: &budget)
-    } catch is HarnessFileConfinement.LayerBudgetExceeded {
-      return .init(incomplete: true, diagnostics: [.layerReadLimitExceeded()])
-    } catch {
-      let failure = (error as? HarnessFileConfinement.Failure) ?? .unreadable
-      return .init(incomplete: true, diagnostics: [.fromConfinement(failure)])
-    }
   }
 
   private static func loadMCPSection(
