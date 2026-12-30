@@ -101,7 +101,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
 
     _ = stream2.composer.handleInterruptEscape()
     XCTAssertTrue(stream2.composer.isInterruptArmed)
-    body2.detachForClose()
+    _ = try wc.controlCloseTab(tabId: tab2.id).get()
     XCTAssertNil(host2.focusTarget, "閉鎖時に focusTarget を解放する")
     XCTAssertFalse(stream2.composer.isInterruptArmed, "閉鎖時に中断タイマーを解除する")
   }

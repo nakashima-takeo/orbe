@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import OrbeSessionLog
 import OrbeTerminalWire
 
@@ -89,7 +89,6 @@ final class WorkspaceTab {
 
   var onClose: ((TabCloseOrigin) -> Void)?
   var onTitleChange: (() -> Void)?
-  var onWindowCommand: ((WindowCommand) -> Void)?
 
   var explicitTitle: String?
 
@@ -129,13 +128,6 @@ final class WorkspaceTab {
     switch body {
     case .terminal(let b): b.isDormant
     case .harness(let b): !activated && b.isDormant && !b.isUsedByJobRun()
-    }
-  }
-
-  var tabFace: GroupFacesView.TabFace? {
-    switch body {
-    case .terminal(let b): b.face.map { .terminal($0) }
-    case .harness(let b): .harness(b.hostView)
     }
   }
 
@@ -216,7 +208,6 @@ final class WorkspaceTab {
 
   private func wire(_ terminalBody: TerminalTabBody) {
     terminalBody.onTitleChange = { [weak self] in self?.titleChanged() }
-    terminalBody.onWindowCommand = { [weak self] command in self?.onWindowCommand?(command) }
     terminalBody.onCloseRequest = { [weak self] in self?.onClose?(.process) }
   }
 
@@ -226,7 +217,6 @@ final class WorkspaceTab {
     origin: HarnessConversationOrigin = .manual,
     cwd: String,
     group: TabGroup,
-    translucency: ChromeTranslucency = ChromeTranslucency(),
     binding: HarnessTabBinding,
     storageScope: HarnessConversationScope? = nil,
     explicitTitle: String? = nil,
@@ -234,12 +224,10 @@ final class WorkspaceTab {
     rebind: HarnessTabBody.Rebind? = nil
   ) {
     self.id = id
-    let hostView = HarnessTabHostView(translucency: translucency)
     let harnessBody = HarnessTabBody(
       conversationId: conversationId,
       origin: origin,
       cwd: cwd,
-      hostView: hostView,
       binding: binding,
       storageScope: storageScope,
       conversationTitle: conversationTitle,
@@ -248,22 +236,7 @@ final class WorkspaceTab {
     self.body = .harness(harnessBody)
     self.group = group
     self.explicitTitle = explicitTitle
-    hostView.onWindowCommand = { [weak self] command in self?.onWindowCommand?(command) }
     harnessBody.onTitleChange = { [weak self] in self?.titleChanged() }
-  }
-
-  func focus(in window: NSWindow) {
-    switch body {
-    case .terminal(let b):
-      window.makeFirstResponder(b.face?.focusTarget)
-    case .harness(let b):
-      b.hostView.focus(in: window)
-    }
-  }
-
-  @MainActor
-  func refreshHarnessWorkingLocation() {
-    harnessBody?.hostView.streamModel?.refreshWorkingLocation()
   }
 
   func recordMaterializationStarted() {

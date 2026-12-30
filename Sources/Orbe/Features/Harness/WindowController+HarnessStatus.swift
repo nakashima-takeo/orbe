@@ -3,7 +3,10 @@ import SwiftUI
 
 extension WindowController {
   func wireHarnessBody(_ body: HarnessTabBody, for tab: WorkspaceTab) {
-    body.hostView.isHostOverlayPresented = { [weak self] in
+    let host = HarnessTabHostView(translucency: chromeTranslucency)
+    tabFaces[ObjectIdentifier(tab)] = (tab, .harness(host))
+    host.onWindowCommand = { [weak self] command in self?.handleWindowCommand(command) }
+    host.isHostOverlayPresented = { [weak self] in
       guard let self else { return false }
       return self.model.overlay != .none
     }
@@ -37,29 +40,29 @@ extension WindowController {
     body.onFocusInquiry = { [weak streamModel] sessionId in
       MainActor.assumeIsolated { streamModel?.handleFocusInquiry(sessionId: sessionId) }
     }
-    body.hostView.focusTarget = { [weak streamModel] in
+    host.focusTarget = { [weak streamModel] in
       MainActor.assumeIsolated { streamModel?.resolveFocusTarget() }
     }
-    body.hostView.onHarnessKeyEquivalent = { [weak streamModel] event in
+    host.onHarnessKeyEquivalent = { [weak streamModel] event in
       MainActor.assumeIsolated { streamModel?.handleKeyEquivalent(event) ?? false }
     }
-    body.hostView.onHarnessFaceAction = { [weak streamModel] action in
+    host.onHarnessFaceAction = { [weak streamModel] action in
       MainActor.assumeIsolated { streamModel?.handleFaceAction(action) ?? false }
     }
-    body.hostView.onHarnessKeyDown = { [weak streamModel] event in
+    host.onHarnessKeyDown = { [weak streamModel] event in
       MainActor.assumeIsolated { streamModel?.handleLocalKeyDown(event) ?? false }
     }
-    body.hostView.streamModel = streamModel
+    host.streamModel = streamModel
 
     let hostingView = NSHostingView(
       rootView: HarnessTabScreenView(model: streamModel)
         .environment(\.chromeTranslucency, chromeTranslucency)
         .environment(\.localization, localization)
         .environment(\.chromeFontResolver, fontResolver)
-        .environment(\.harnessLinkHover, body.hostView.linkHoverController)
+        .environment(\.harnessLinkHover, host.linkHoverController)
         .environment(\.harnessTextZoom, harnessTextZoom)
     )
-    body.hostView.setContent(hostingView)
+    host.setContent(hostingView)
   }
 
   @MainActor
@@ -84,9 +87,9 @@ extension WindowController {
 
   func syncActiveHarnessFocus(firstResponder: NSResponder?) {
     MainActor.assumeIsolated {
-      let activeHarness = exposedHarnessTab?.harnessBody?.hostView.streamModel
+      let activeHarness = exposedHarnessTab.flatMap(harnessHost(of:))?.streamModel
       for ref in store.allTabs() {
-        guard let stream = ref.tab.harnessBody?.hostView.streamModel else { continue }
+        guard let stream = harnessHost(of: ref.tab)?.streamModel else { continue }
         if stream === activeHarness {
           stream.syncFirstResponder(firstResponder)
         } else if stream.focusCoordinator.activeFocus != .none {
@@ -109,7 +112,7 @@ extension WindowController {
     let previous = lastExposedHarnessTab
     lastExposedHarnessTab = current
     guard let current, current !== previous,
-      let stream = current.harnessBody?.hostView.streamModel
+      let stream = harnessHost(of: current)?.streamModel
     else { return }
     MainActor.assumeIsolated {
       stream.armDockConfirmGuard()
@@ -128,13 +131,13 @@ extension WindowController {
         return true
       }
       guard self.activeHarnessOwnsKeyRouting else { return false }
-      return self.activeTab?.harnessBody?.hostView.handleLocalKeyDown(event) ?? false
+      return self.activeTab.flatMap(self.harnessHost(of:))?.handleLocalKeyDown(event) ?? false
     }
     window.onWillLeftMouseDown = { [weak self] event in
       guard let self,
         self.model.overlay == .none,
         case .tab(let tab) = self.presentation,
-        let host = tab.harnessBody?.hostView,
+        let host = self.harnessHost(of: tab),
         !host.isHiddenOrHasHiddenAncestor,
         let hit = self.window.contentView?.hitTest(event.locationInWindow),
         hit === host || hit.isDescendant(of: host)

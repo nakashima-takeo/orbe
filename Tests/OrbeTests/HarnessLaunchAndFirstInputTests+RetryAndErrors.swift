@@ -148,7 +148,7 @@ extension HarnessLaunchAndFirstInputTests {
     }
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
-      cwd: repo.root, hostView: HarnessTabHostView(), binding: .fresh())
+      cwd: repo.root, binding: .fresh())
     defer { body.detachForClose() }
     body.attachHub(hub)
 
@@ -171,7 +171,7 @@ extension HarnessLaunchAndFirstInputTests {
     let directHub = try Support.awaitMain { try await registry.openNew(Support.makeOptions()) }
     let directId = try XCTUnwrap(UUID(uuidString: directHub.conversationId))
     let dirtyBody = HarnessTabBody(
-      conversationId: directId, cwd: repo.root, hostView: HarnessTabHostView(), binding: .fresh())
+      conversationId: directId, cwd: repo.root, binding: .fresh())
     defer { dirtyBody.detachForClose() }
     dirtyBody.attachHub(directHub)
     directHub.notify(
@@ -184,7 +184,7 @@ extension HarnessLaunchAndFirstInputTests {
     assertSanitizedError(directCleaned, forbiddenTokens: ["osc-fatal"], expectedTokens: ["直異常"])
 
     let emptyBody = HarnessTabBody(
-      conversationId: directId, cwd: repo.root, hostView: HarnessTabHostView(), binding: .fresh())
+      conversationId: directId, cwd: repo.root, binding: .fresh())
     defer { emptyBody.detachForClose() }
     emptyBody.attachHub(directHub)
     directHub.notify(.fatal("\u{1B}[31m\u{202E}\u{0007}   \n\t"))
@@ -315,7 +315,7 @@ extension HarnessLaunchAndFirstInputTests {
 
     var dormantCalls = 0
     let dormant = HarnessTabBody(
-      conversationId: UUID(), cwd: repo.root, hostView: HarnessTabHostView(), binding: .dormant,
+      conversationId: UUID(), cwd: repo.root, binding: .dormant,
       rebind: { _ in dormantCalls += 1 })
     defer { dormant.detachForClose() }
     dormant.materialize()
@@ -324,7 +324,7 @@ extension HarnessLaunchAndFirstInputTests {
 
     var nonDormantCalls = 0
     let fresh = HarnessTabBody(
-      conversationId: UUID(), cwd: repo.root, hostView: HarnessTabHostView(), binding: .fresh(),
+      conversationId: UUID(), cwd: repo.root, binding: .fresh(),
       rebind: { _ in nonDormantCalls += 1 })
     defer { fresh.detachForClose() }
     fresh.materialize()
@@ -340,7 +340,7 @@ extension HarnessLaunchAndFirstInputTests {
       var calls = 0
       let id = UUID(uuidString: liveHub.conversationId) ?? UUID()
       let body = HarnessTabBody(
-        conversationId: id, cwd: repo.root, hostView: HarnessTabHostView(), binding: .dormant,
+        conversationId: id, cwd: repo.root, binding: .dormant,
         rebind: { _ in calls += 1 })
       defer { body.detachForClose() }
       action(body)

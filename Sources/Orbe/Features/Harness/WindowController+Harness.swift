@@ -99,7 +99,6 @@ extension WindowController {
         harnessConversationId: conversationId,
         cwd: initialCwd,
         group: group(for: initialCwd, in: ws),
-        translucency: chromeTranslucency,
         binding: .fresh(draft: draft, environment: inspection.environment),
         explicitTitle: explicitTitle
       ))
@@ -152,7 +151,6 @@ extension WindowController {
       origin: origin(of: conversationId),
       cwd: cwd,
       group: group,
-      translucency: chromeTranslucency,
       binding: .dormant,
       explicitTitle: explicitTitle,
       rebind: { [weak self, weak workspace] body in
@@ -228,7 +226,7 @@ extension WindowController {
     settleHarnessStashEditing()
     for ref in store.allTabs() {
       guard let body = ref.tab.harnessBody else { continue }
-      body.hostView.streamModel?.flushComposerDraftForPersistence()
+      harnessHost(of: ref.tab)?.streamModel?.flushComposerDraftForPersistence()
       body.cancelResumeTask()
     }
     harnessRuntime.finalizeForTermination()

@@ -9,6 +9,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   private let hostingView: ChromeHostingView
   let store: SessionStore
   var groupFaces: [ObjectIdentifier: GroupFaces] = [:]
+  var tabFaces: [ObjectIdentifier: (tab: WorkspaceTab, face: GroupFacesView.TabFace)] = [:]
   let tabIds: TabIdSequence
   let harnessRuntime: HarnessRuntime
   let harnessResumeConnector: HarnessResumeConnector?
@@ -168,9 +169,8 @@ final class WindowController: NSObject, NSWindowDelegate {
       return self.model.content
     }
     window.onFlagsChanged = { [weak self] event in
-      if !event.modifierFlags.contains(.command) {
-        self?.activeTab?.terminalBody?.surfaceView?.clearHoveredLink()
-      }
+      guard let self, !event.modifierFlags.contains(.command) else { return }
+      activeTab.flatMap(surfaceView(of:))?.clearHoveredLink()
     }
   }
 
@@ -195,10 +195,13 @@ final class WindowController: NSObject, NSWindowDelegate {
   func wire(_ tab: WorkspaceTab) -> WorkspaceTab {
     tab.onClose = { [weak self, weak tab] origin in self?.closeTab(tab, origin: origin) }
     tab.onTitleChange = { [weak self] in self?.refreshChrome() }
-    tab.onWindowCommand = { [weak self] command in self?.handleWindowCommand(command) }
     switch tab.body {
     case .terminal(let body):
       body.localization = localization
+      body.onStatusChange = { [weak self, weak tab] in
+        guard let self, let tab else { return }
+        showTerminalStatus(of: tab)
+      }
       body.onPwdChange = { [weak self, weak tab] in self?.tabDidReportPwd(tab) }
       body.onAgentStateChange = { [weak self, weak tab] in
         guard let self, let tab else { return }
@@ -262,7 +265,7 @@ final class WindowController: NSObject, NSWindowDelegate {
       return
     }
     let old = tab.group
-    let restoreSearchFocus = tab.terminalBody?.surfaceView?.searchBar?.fieldFocusRestorer()
+    let restoreSearchFocus = surfaceView(of: tab)?.searchBar?.fieldFocusRestorer()
     moveToGroup(tab, key: key)
     let reordered = store.regroup(tab) == activeWorkspace
     reconcileContent()
@@ -278,7 +281,7 @@ final class WindowController: NSObject, NSWindowDelegate {
 
   func windowDidBecomeKey(_ notification: Notification) {
     consumeVisibleTabDone()
-    visibleTab?.refreshHarnessWorkingLocation()
+    visibleTab.flatMap(harnessHost(of:))?.streamModel?.refreshWorkingLocation()
     refreshShownHomeDraft()
     syncActiveHarnessFocus(firstResponder: window.firstResponder)
     syncExposedHarnessConfirmGuard()

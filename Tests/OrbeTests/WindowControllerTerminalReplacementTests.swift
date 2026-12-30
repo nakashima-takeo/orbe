@@ -123,4 +123,32 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
 
     XCTAssertEqual(terminals.map(\.ending), [.outOfWindow, .outOfWindow, nil])
   }
+
+  func testClosedTabsAndReplacedTerminalsReleaseTheirScreens() throws {
+    let wc = try autoreleasepool {
+      let wc = try restore(tabCounts: [2])
+      waitUntilEveryTabStarts()
+      return wc
+    }
+    weak var closedTab: WorkspaceTab?
+    weak var closedScreen: SurfaceView?
+    weak var lostScreen: SurfaceView?
+
+    try autoreleasepool {
+      wc.select(1)
+      let tabs = wc.current.tabs
+      closedTab = tabs[0]
+      closedScreen = try XCTUnwrap(wc.surfaceView(of: tabs[0]), "前提: 表示したタブは画面を持つ")
+      lostScreen = try XCTUnwrap(wc.surfaceView(of: tabs[1]), "前提: 表示したタブは画面を持つ")
+      wc.closeTab(tabs[0], origin: .controlAPI)
+      terminals[1].status = .lost
+      tabTerminals.onLost?(false)
+    }
+    pumpMain(until: { lostScreen == nil && closedScreen == nil && closedTab == nil })
+
+    XCTAssertNil(closedTab)
+    XCTAssertNil(closedScreen)
+    XCTAssertNil(lostScreen)
+    XCTAssertNotNil(wc.surfaceView(of: wc.current.tabs[0]), "開き直したタブは新しい画面を持つ")
+  }
 }

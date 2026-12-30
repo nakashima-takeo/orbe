@@ -125,9 +125,14 @@ extension WindowController {
       reconcileContent()
       refreshChrome()
     }
-    closeTerminals(of: [tab])
+    finishClosing([tab])
     releaseFacesOfRemovedGroups()
     scheduleSave()
+  }
+
+  func finishClosing(_ tabs: [WorkspaceTab]) {
+    closeTerminals(of: tabs)
+    releaseTabFaces(of: tabs)
   }
 
   func closeHarnessConversations(
@@ -139,8 +144,10 @@ extension WindowController {
       for tab in tabs {
         guard let body = tab.harnessBody else { continue }
         let conversationId = body.conversationId.uuidString
-        body.hostView.streamModel?.flushComposerDraftForPersistence()
+        let host = harnessHost(of: tab)
+        host?.streamModel?.flushComposerDraftForPersistence()
         body.detachForClose()
+        host?.detach()
         let heldByJob = harnessHubRegistry.isHeldByJob(conversationId: conversationId)
         if !heldByJob {
           harnessHubRegistry.beginShutdown(

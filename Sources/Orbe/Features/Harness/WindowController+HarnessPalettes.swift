@@ -185,7 +185,7 @@ extension WindowController {
 
   func syncOpenHarnessPalettes(for tab: WorkspaceTab) {
     guard let binding = openHarnessPopoverBinding, binding.tabId == tab.id else { return }
-    let stream = tab.harnessBody?.hostView.streamModel
+    let stream = harnessHost(of: tab)?.streamModel
     let shouldDismissForDockPrompt = MainActor.assumeIsolated {
       guard let stream else { return false }
       return switch model.overlay {
@@ -221,7 +221,7 @@ extension WindowController {
     let binding = openHarnessPopoverBinding
     MainActor.assumeIsolated {
       for ref in store.allTabs() {
-        guard let stream = ref.tab.harnessBody?.hostView.streamModel else { continue }
+        guard let stream = harnessHost(of: ref.tab)?.streamModel else { continue }
         if let binding, ref.tab.id == binding.tabId {
           if stream.activePopoverKind != binding.kind { stream.activePopoverKind = binding.kind }
           stream.popoverAnchorHost.startTracking(binding.kind) { [weak self] in
@@ -238,7 +238,7 @@ extension WindowController {
 
   func refreshHarnessPopoverAnchor() {
     guard let binding = openHarnessPopoverBinding, case .tab(let active) = presentation,
-      active.id == binding.tabId, let host = active.harnessBody?.hostView,
+      active.id == binding.tabId, let host = harnessHost(of: active),
       let contentView = window.contentView
     else { return }
     let local: HarnessPopoverAnchorGeometry? = MainActor.assumeIsolated {
@@ -278,7 +278,7 @@ extension WindowController {
   func harnessPopoverStream(for tab: WorkspaceTab) -> HarnessStreamModel? {
     guard !model.overlayMustStayOpen, case .tab(let active) = presentation, active === tab
     else { return nil }
-    return tab.harnessBody?.hostView.streamModel
+    return harnessHost(of: tab)?.streamModel
   }
 
   func presentHarnessPopover(

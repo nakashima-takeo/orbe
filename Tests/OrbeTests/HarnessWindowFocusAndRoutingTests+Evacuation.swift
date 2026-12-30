@@ -105,7 +105,7 @@ extension HarnessWindowFocusAndRoutingTests {
   func expandMinimalComposerDuringInquiry(_ text: String, stream: HarnessStreamModel) {
     stream.updateComposerExpandedDuringInquiry(true)
     stream.composer.updateDraftFromUser(text)
-    stream.focusCoordinator.requestComposerFocus(in: stream.boundBody?.hostView)
+    stream.focusCoordinator.requestComposerFocus(in: stream.hostView)
   }
 
   func awaitFourRegionViews(

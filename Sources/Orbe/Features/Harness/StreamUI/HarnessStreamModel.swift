@@ -21,6 +21,7 @@ final class HarnessStreamModel {
   var home: HomeScreenModel?
 
   @ObservationIgnored private weak var body: HarnessTabBody?
+  @ObservationIgnored private(set) weak var hostView: HarnessTabHostView?
   @ObservationIgnored var previewSource: PreviewSource?
   @ObservationIgnored let popoverAnchorHost = HarnessPopoverAnchorHost()
   @ObservationIgnored var interruptGeneration: UInt64 = 0
@@ -160,6 +161,8 @@ final class HarnessStreamModel {
     reloadAll()
   }
 
+  func attach(to hostView: HarnessTabHostView) { self.hostView = hostView }
+
   func handleFocusInquiry(sessionId: String) {
     if sessionId == rootSessionId {
       inspectSession(nil)
@@ -191,7 +194,7 @@ final class HarnessStreamModel {
   func toggleLogExpanded(_ logId: String, in sessionId: String? = nil) {
     let sid = sessionId ?? activeDisplayedSessionId
     if sid == activeDisplayedSessionId {
-      boundBody?.hostView.clearHoveredLink()
+      hostView?.clearHoveredLink()
     }
     var state = sessionStates[sid] ?? HarnessSessionViewState()
     let current = state.expandedOverrides[logId] ?? expandAllLogs
@@ -213,7 +216,7 @@ final class HarnessStreamModel {
 
   func toggleExpandAllLogs() {
     guard screenMode.isStream else { return }
-    boundBody?.hostView.clearHoveredLink()
+    hostView?.clearHoveredLink()
     if expandAllLogs {
       evacuateOtherInStream(removing: .allExpanded)
     }
@@ -246,7 +249,7 @@ final class HarnessStreamModel {
   }
 
   private func applyDisplayedSessionSwitch(to normalized: String?) {
-    boundBody?.hostView.clearHoveredLink()
+    hostView?.clearHoveredLink()
     evacuateOtherInStream(removing: .entireStream)
     let previousId = activeDisplayedSessionId
     scrollTracker(for: previousId).scrollLatch?.beginIntent(.streamReset)
@@ -267,7 +270,7 @@ final class HarnessStreamModel {
   func evacuateOtherInStream(removing removal: HarnessStreamFocusRemoval) {
     focusCoordinator.evacuateOtherInStream(
       removing: removal,
-      in: boundBody?.hostView,
+      in: hostView,
       canCompose: canCompose,
       hasDockPrompt: hasDockPrompt,
       showsComposerInput: showsComposerInput

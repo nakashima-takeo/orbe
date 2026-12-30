@@ -97,6 +97,7 @@ extension WindowController {
   private func renumber(_ tab: WorkspaceTab) {
     let id = tabIds.next()
     let replaced = tab.renumber(id, with: tab.isTerminal ? terminals.makeTerminal(for: id) : nil)
+    if replaced != nil { releaseTabFaces(of: [tab]) }
     reconcileTabFaces()
     replaced?.close()
     scheduleSave()

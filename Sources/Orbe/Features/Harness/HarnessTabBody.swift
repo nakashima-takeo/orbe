@@ -17,7 +17,6 @@ final class HarnessTabBody {
   private(set) var cwd: String {
     didSet { if cwd != oldValue { markBodyChanged() } }
   }
-  let hostView: HarnessTabHostView
   let stash = HarnessStash()
   var binding: HarnessTabBinding {
     didSet { markBodyChanged() }
@@ -71,7 +70,6 @@ final class HarnessTabBody {
     conversationId: UUID,
     origin: HarnessConversationOrigin = .manual,
     cwd: String,
-    hostView: HarnessTabHostView,
     binding: HarnessTabBinding,
     storageScope: HarnessConversationScope? = nil,
     conversationTitle: String? = nil,
@@ -81,7 +79,6 @@ final class HarnessTabBody {
     self.origin = origin
     self.storageScope = storageScope ?? .conversation(conversationId)
     self.cwd = cwd
-    self.hostView = hostView
     self.binding = binding
     if case .dormant = binding { pendingDraftRestoration = [.stash, .composer] }
     self.conversationTitle = Self.normalizeTitle(conversationTitle)
@@ -200,7 +197,6 @@ final class HarnessTabBody {
     onProjectionChange = nil
     stash.onChange = nil
     stash.moveFromComposer = nil
-    hostView.streamModel?.composer.onPersistableDraftChange = nil
     isClosed = true
     rebind = nil
     if case .failed(let reason, let snapshot) = binding, snapshot != nil {
@@ -210,11 +206,6 @@ final class HarnessTabBody {
     removeCurrentObserver()
     pendingFocusInquirySessionId = nil
     projectedStatus = nil
-    hostView.streamModel?.cancelBackgroundWork()
-    hostView.focusTarget = nil
-    hostView.onHarnessKeyEquivalent = nil
-    hostView.onHarnessFaceAction = nil
-    hostView.onHarnessKeyDown = nil
   }
 
   @MainActor

@@ -40,7 +40,7 @@ extension WindowController {
     if statusModel.editingIndex != nil { endTabRename() }
     dismissTabAddMenuIfDetached()
     dismissHarnessPalettesIfDetached()
-    if let tab = ws.selectedTab, wakeTab(tab, in: ws) { tab.terminalBody?.makeFace() }
+    if let tab = ws.selectedTab, wakeTab(tab, in: ws) { makeTerminalFace(of: tab) }
     reconcileContent()
     focusSelection()
     consumeVisibleTabDone()
@@ -88,7 +88,7 @@ extension WindowController {
   func focusSelection() {
     if model.overlay == .none {
       switch presentation {
-      case .tab(let tab): tab.focus(in: window)
+      case .tab(let tab): focusFace(of: tab)
       case .editor(let tab), .peek(let tab): faces(of: tab.group).view.editor.focusEditor()
       case .empty: window.makeFirstResponder(nil)
       }

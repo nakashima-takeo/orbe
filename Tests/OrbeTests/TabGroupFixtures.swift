@@ -45,12 +45,6 @@ extension SurfaceScrollView {
 }
 
 extension WindowController {
-  func harnessHost(of tab: WorkspaceTab) -> HarnessTabHostView? { tab.harnessBody?.hostView }
-  func surfaceView(of tab: WorkspaceTab) -> SurfaceView? { tab.terminalBody?.surfaceView }
-  func tabFace(of tab: WorkspaceTab) -> GroupFacesView.TabFace? { tab.tabFace }
-}
-
-extension WindowController {
   func harnessHost(of body: HarnessTabBody) -> HarnessTabHostView? {
     store.allTabs().first { $0.tab.harnessBody === body }.flatMap { harnessHost(of: $0.tab) }
   }

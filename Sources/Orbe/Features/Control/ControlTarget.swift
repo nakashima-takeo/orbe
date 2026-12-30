@@ -5,6 +5,7 @@ protocol ControlTarget: ControlHarnessTarget {
   func controlListTabs(workspaceId: UUID?) -> Result<[[String: Any]], ControlError>
   func controlListAgents(workspaceId: UUID?) -> Result<[[String: Any]], ControlError>
   func controlResolveTab(_ id: Int) -> WorkspaceTab?
+  func surfaceView(ofTab id: Int) -> SurfaceView?
   func controlSpawn(
     workspaceId: UUID?, cwd: String?, command: String?, selects: Bool, openedByJob: Bool
   ) -> Result<Int, ControlError>

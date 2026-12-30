@@ -74,7 +74,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
     }
 
     let body = HarnessTabBody(
-      conversationId: convId, cwd: "/repo/old", hostView: HarnessTabHostView(), binding: .dormant)
+      conversationId: convId, cwd: "/repo/old", binding: .dormant)
     defer { body.detachForClose() }
 
     let recorder = BodyChangeRecorder()

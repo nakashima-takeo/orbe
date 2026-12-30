@@ -156,7 +156,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
 
   func testConnectTaskTokenPreventsStaleTaskFromClearingNewerGeneration() {
     let body = HarnessTabBody(
-      conversationId: UUID(), cwd: repo.root, hostView: HarnessTabHostView(), binding: .fresh())
+      conversationId: UUID(), cwd: repo.root, binding: .fresh())
     defer { body.detachForClose() }
 
     let staleGate = AsyncGate()

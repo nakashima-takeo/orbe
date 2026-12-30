@@ -42,7 +42,7 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertEqual(try store.loadComposerDraft(scope: scope), "書きかけ")
 
     let restored = HarnessTabBody(
-      conversationId: body.conversationId, cwd: repo.root, hostView: HarnessTabHostView(),
+      conversationId: body.conversationId, cwd: repo.root,
       binding: .dormant)
     defer { restored.detachForClose() }
     wc.loadAndBindConversation(body: restored, tab: nil, workspace: nil)

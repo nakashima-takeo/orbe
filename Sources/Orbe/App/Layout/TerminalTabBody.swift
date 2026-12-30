@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import OrbeSessionLog
 import OrbeTerminalCore
 import OrbeTerminalWire
@@ -10,12 +10,10 @@ final class TerminalTabBody {
   let openedByJob: Bool
   var localization = LocalizationStore(language: .systemDefault)
   private(set) var terminal: any TabTerminal
-  private(set) var face: SurfaceScrollView?
-  var surfaceView: SurfaceView? { face?.surfaceView }
 
   var onTitleChange: (() -> Void)?
   var onPwdChange: (() -> Void)?
-  var onWindowCommand: ((WindowCommand) -> Void)?
+  var onStatusChange: (() -> Void)?
   var onCloseRequest: (() -> Void)?
   var onAgentStateChange: (() -> Void)?
   var onAgentNeedsAttention: (() -> Void)?
@@ -57,7 +55,7 @@ final class TerminalTabBody {
     terminal.onEvent = { [weak self] event in self?.receive(event) }
     terminal.onStatusChange = { [weak self] in
       guard let self else { return }
-      face?.show(terminal.status)
+      onStatusChange?()
       if case .launchFailed = terminal.status { endAgent() }
     }
   }
@@ -69,16 +67,6 @@ final class TerminalTabBody {
     agentSlot = .none
     // 起動の呼び出しの中で失敗したときも、呼び出した側が待ち始めた後に届ける。
     if !hadState { DispatchQueue.main.async { [weak self] in self?.emitAgentState() } }
-  }
-
-  func makeFace() {
-    guard face == nil else { return }
-    let surfaceView = SurfaceView(frame: .zero, terminal: terminal)
-    surfaceView.onWindowCommand = { [weak self] command in self?.onWindowCommand?(command) }
-    let face = SurfaceScrollView(surfaceView: surfaceView)
-    face.onRecover = { [weak self] in self?.terminal.recover() }
-    face.show(terminal.status)
-    self.face = face
   }
 
   func paste(_ text: String) { terminal.paste(text) }
@@ -97,7 +85,6 @@ final class TerminalTabBody {
     replaced.onStatusChange = nil
     terminal = replacement
     wireTerminal()
-    face = nil
     return replaced
   }
 

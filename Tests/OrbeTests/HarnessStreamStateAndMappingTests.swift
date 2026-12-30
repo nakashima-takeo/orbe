@@ -19,7 +19,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
   func testAllSixBindingsMapToExpectedScreenModesAndConnectingPriority() throws {
     let convId = UUID()
     let body = HarnessTabBody(
-      conversationId: convId, cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(),
+      conversationId: convId, cwd: TestScratch.caseDir.path,
       binding: .dormant)
     defer { body.detachForClose() }
     let model = HarnessStreamModel(body: body)
@@ -262,7 +262,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
 
     body.detachForClose()
     let freshBody = HarnessTabBody(
-      conversationId: UUID(), cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(),
+      conversationId: UUID(), cwd: TestScratch.caseDir.path,
       binding: .failed("crash"))
     defer { freshBody.detachForClose() }
     let freshModel = HarnessStreamModel(body: freshBody)

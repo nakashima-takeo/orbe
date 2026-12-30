@@ -34,7 +34,7 @@ extension HarnessLinkHoverTests {
   func makeHostedHarnessStreamFixture() throws -> HostedStreamFixture {
     let host = HarnessTabHostView()
     let body = HarnessTabBody(
-      conversationId: UUID(), cwd: "/Users/demo/github/orbe", hostView: host, binding: .dormant)
+      conversationId: UUID(), cwd: "/Users/demo/github/orbe", binding: .dormant)
     let stream = HarnessStreamModel(
       body: body, actions: .none, localization: LocalizationStore(language: .ja))
     host.streamModel = stream

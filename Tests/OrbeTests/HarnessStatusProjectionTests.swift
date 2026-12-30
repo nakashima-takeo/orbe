@@ -74,7 +74,7 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
 
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
-      cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(), binding: .fresh())
+      cwd: TestScratch.caseDir.path, binding: .fresh())
     defer { body.detachForClose() }
     var transitions: [String?] = []
     body.onProjectionChange = { change in
@@ -109,7 +109,7 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
     var clock = Date(timeIntervalSince1970: 1_000)
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
-      cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(), binding: .fresh())
+      cwd: TestScratch.caseDir.path, binding: .fresh())
     defer { body.detachForClose() }
     body.now = { clock }
     var clearEmits = 0
@@ -172,7 +172,7 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
 
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
-      cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(), binding: .fresh())
+      cwd: TestScratch.caseDir.path, binding: .fresh())
     defer { body.detachForClose() }
     body.attachHub(hub)
 
