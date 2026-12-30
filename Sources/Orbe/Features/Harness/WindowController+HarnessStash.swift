@@ -26,22 +26,11 @@ extension WindowController {
   }
 
   func settleHarnessDrafts(of tabs: [WorkspaceTab]) {
-    settleHarnessStashEditing(in: tabs)
     MainActor.assumeIsolated {
+      if let popover = model.harnessStashPopover, tabs.contains(where: { $0.id == popover.tabId }) {
+        popover.commitEditing()
+      }
       for tab in tabs { harnessHost(of: tab)?.streamModel?.flushComposerDraftForPersistence() }
-    }
-  }
-
-  func settleHarnessStashEditing() {
-    MainActor.assumeIsolated { model.harnessStashPopover?.commitEditing() }
-  }
-
-  func settleHarnessStashEditing(in tabs: [WorkspaceTab]) {
-    MainActor.assumeIsolated {
-      guard let popover = model.harnessStashPopover,
-        tabs.contains(where: { $0.id == popover.tabId })
-      else { return }
-      popover.commitEditing()
     }
   }
 }

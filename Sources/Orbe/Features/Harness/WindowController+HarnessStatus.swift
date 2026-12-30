@@ -66,11 +66,8 @@ extension WindowController {
   }
 
   private func connect(_ body: HarnessTabBody, to streamModel: HarnessStreamModel) {
-    body.onChange = { [weak self, weak streamModel] change in
-      MainActor.assumeIsolated {
-        streamModel?.handleBodyChange(change)
-        if case .bodyChanged = change { self?.session.rescheduleFallbackRecoveryCheck() }
-      }
+    body.onChange = { [weak streamModel] change in
+      MainActor.assumeIsolated { streamModel?.handleBodyChange(change) }
     }
     body.isBeingEdited = { [weak self, weak streamModel] input in
       MainActor.assumeIsolated {

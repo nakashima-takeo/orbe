@@ -3,9 +3,6 @@ import AppKit
 extension WindowController {
   func wireSession() {
     session.onChange = { [weak self] in self?.receive($0) }
-    session.closeConversations = { [weak self] in
-      self?.closeHarnessConversations(of: $0, in: $1, origin: $2)
-    }
     agentLauncher.onDetect = { [weak self] in self?.agentDetectionDidFinish($0) }
   }
 
@@ -53,7 +50,7 @@ extension WindowController {
 
   private func show(_ event: TabEvent, of tab: WorkspaceTab) {
     switch event {
-    case .agentState, .closeRequested: break
+    case .agentState, .closeRequested, .connectionChanged: break
     case .agentChanged:
       consumeVisibleTabDone()
       refreshChrome()

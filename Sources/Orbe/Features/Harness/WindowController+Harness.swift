@@ -14,10 +14,6 @@ extension WindowController {
     MainActor.assumeIsolated { harnessHubRegistry.hasAnyLiveEntries }
   }
 
-  var needsDeferredHarnessShutdown: Bool {
-    MainActor.assumeIsolated { harnessRuntime.needsDeferredShutdown }
-  }
-
   @discardableResult
   func pruneUnusedHarnessAdaptersOnLaunch() -> Task<Void, Never>? {
     MainActor.assumeIsolated { harnessRuntime.pruneUnusedAdaptersOnLaunch() }
@@ -45,32 +41,6 @@ extension WindowController {
 
   func activeOrWaitingHarnessConversationCount() -> Int {
     MainActor.assumeIsolated { harnessHubRegistry.activeOrWaitingConversationCount }
-  }
-
-  func beginTerminationGuard() {
-    MainActor.assumeIsolated {
-      harnessRuntime.markTerminating()
-      for ref in store.allTabs() {
-        ref.tab.harnessBody?.cancelResumeTask()
-      }
-    }
-  }
-
-  @discardableResult
-  func beginShutdownAllHarnesses() -> Task<Void, Never> {
-    MainActor.assumeIsolated { harnessRuntime.beginShutdownAll() }
-  }
-
-  @MainActor
-  func finalizeHarnessForTermination() {
-    harnessRuntime.markTerminating()
-    settleHarnessStashEditing()
-    for ref in store.allTabs() {
-      guard let body = ref.tab.harnessBody else { continue }
-      harnessHost(of: ref.tab)?.streamModel?.flushComposerDraftForPersistence()
-      body.cancelResumeTask()
-    }
-    harnessRuntime.finalizeForTermination()
   }
 
   func confirmCloseBusy(

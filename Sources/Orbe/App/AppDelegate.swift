@@ -275,7 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       reportUpdateQuitDecision(true)
       ControlServer.shared.stop()
-      target?.beginTerminationGuard()
+      target?.session.beginTerminationGuard()
       let stops = beginShutdown(for: reason, windowController: target, jobRunner: jobRunner)
       guard !stops.isEmpty else {
         terminationState = .readyToTerminate
@@ -301,7 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     for reason: QuitReason, windowController target: WindowController?, jobRunner: JobRunner?
   ) -> [Task<Void, Never>] {
     let jobs = MainActor.assumeIsolated { jobRunner?.beginShutdown() }
-    let harnesses = target.flatMap {
+    let harnesses = (target?.session).flatMap {
       $0.needsDeferredHarnessShutdown ? $0.beginShutdownAllHarnesses() : nil
     }
     let terminals = (target?.terminals).map { terminals in
@@ -343,7 +343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationWillTerminate(_ notification: Notification) {
     ControlServer.shared.stop()
     windowController?.settleSettingsPaletteEditing()
-    MainActor.assumeIsolated { windowController?.finalizeHarnessForTermination() }
+    MainActor.assumeIsolated { windowController?.session.finalizeHarnessForTermination() }
     windowController?.session.flushSave()
     MainActor.assumeIsolated { jobRunner?.close() }
   }

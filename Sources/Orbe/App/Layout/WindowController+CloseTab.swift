@@ -103,35 +103,4 @@ extension WindowController {
     guard let index = store.workspaceIndex(of: tab) else { return false }
     return !store.allTabs(in: workspaces[index]).contains { $0 !== tab && $0.group === tab.group }
   }
-
-  func closeHarnessConversations(
-    of tabs: [WorkspaceTab], in workspace: Workspace, origin: TabCloseOrigin
-  ) {
-    guard tabs.contains(where: { $0.harnessBody != nil }) else { return }
-    settleHarnessStashEditing(in: tabs)
-    MainActor.assumeIsolated {
-      for tab in tabs {
-        guard let body = tab.harnessBody else { continue }
-        let conversationId = body.conversationId.uuidString
-        let host = harnessHost(of: tab)
-        host?.streamModel?.flushComposerDraftForPersistence()
-        body.detachForClose()
-        host?.detach()
-        let heldByJob = harnessHubRegistry.isHeldByJob(conversationId: conversationId)
-        if !heldByJob {
-          harnessHubRegistry.beginShutdown(
-            conversationId: conversationId,
-            closure: HarnessConversationClosure(
-              origin: origin.sessionLogOrigin,
-              title: body.closureTitle(explicitTitle: tab.explicitTitle)),
-            workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
-            matchingWorkspaceId: workspace.id
-          )
-        }
-        harnessConversationStore.finalizeTabClose(
-          conversationId: body.conversationId, isHeldByJob: heldByJob)
-      }
-      session.rescheduleFallbackRecoveryCheck()
-    }
-  }
 }

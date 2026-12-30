@@ -17,7 +17,6 @@ final class SessionController {
   private var savedFile: WorkspacesFile?
   var closedBeforeConnecting: Set<Int> = []
   var onChange: ((SessionChange) -> Void)?
-  var closeConversations: (([WorkspaceTab], Workspace, TabCloseOrigin) -> Void)?
   var onFirstListed: (() -> Void)?
   var onWorkspaceRemoved: ((UUID) -> Void)?
   var onWorkspaceDirChanged: (() -> Void)?
@@ -50,6 +49,10 @@ final class SessionController {
     if let size = saved.file?.windowSize { store.setWindowSize(size) }
     wireTerminals()
     wireHarnessRuntime()
+  }
+
+  deinit {
+    MainActor.assumeIsolated { finalizeHarnessForTermination() }
   }
 
   func start() {

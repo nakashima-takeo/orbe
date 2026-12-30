@@ -33,7 +33,10 @@ extension WindowController {
   }
 
   func releaseTabFaces(of tabs: [WorkspaceTab]) {
-    for tab in tabs { tabFaces[ObjectIdentifier(tab)] = nil }
+    for tab in tabs {
+      harnessHost(of: tab)?.detach()
+      tabFaces[ObjectIdentifier(tab)] = nil
+    }
   }
 
   func focusFace(of tab: WorkspaceTab) {

@@ -7,7 +7,7 @@ extension SessionController {
     let ws = workspaces[index]
     let outcome = store.removeTab(tab, origin: origin)
     guard outcome != .notFound else { return }
-    closeConversations?([tab], ws, origin)
+    closeConversations(of: [tab], in: ws, origin: origin)
     switch outcome {
     case .notFound:
       return
@@ -26,7 +26,7 @@ extension SessionController {
     let outcome = store.closeWorkspace(index, origin: origin)
     if case .invalid = outcome { return }
     onChange?(.workspaceRemoved(ws.id))
-    closeConversations?(ws.tabs, ws, origin)
+    closeConversations(of: ws.tabs, in: ws, origin: origin)
     MainActor.assumeIsolated {
       do {
         _ = try harnessRuntime.configStore.deleteWorkspaceData(workspaceId: ws.id)
@@ -50,6 +50,34 @@ extension SessionController {
     onChange?(.workspaceListChanged(resetsToActive: origin == .gesture))
     scheduleSave()
     collectCustomSoundGarbage()
+  }
+
+  private func closeConversations(
+    of tabs: [WorkspaceTab], in workspace: Workspace, origin: TabCloseOrigin
+  ) {
+    let bodies = tabs.compactMap { tab in tab.harnessBody.map { (tab, $0) } }
+    guard !bodies.isEmpty else { return }
+    onChange?(.draftsFlushing(bodies.map { $0.0 }))
+    MainActor.assumeIsolated {
+      for (tab, body) in bodies {
+        let conversationId = body.conversationId.uuidString
+        body.detachForClose()
+        let heldByJob = harnessHubRegistry.isHeldByJob(conversationId: conversationId)
+        if !heldByJob {
+          harnessHubRegistry.beginShutdown(
+            conversationId: conversationId,
+            closure: HarnessConversationClosure(
+              origin: origin.sessionLogOrigin,
+              title: body.closureTitle(explicitTitle: tab.explicitTitle)),
+            workspaceRootPath: workspace.rootPath.isEmpty ? nil : workspace.rootPath,
+            matchingWorkspaceId: workspace.id
+          )
+        }
+        harnessConversationStore.finalizeTabClose(
+          conversationId: body.conversationId, isHeldByJob: heldByJob)
+      }
+      rescheduleFallbackRecoveryCheck()
+    }
   }
 
   private func finishClosing(_ tabs: [WorkspaceTab], selected: WorkspaceTab?) {

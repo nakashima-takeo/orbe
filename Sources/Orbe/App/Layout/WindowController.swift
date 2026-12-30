@@ -117,7 +117,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   }
 
   deinit {
-    MainActor.assumeIsolated { finalizeHarnessForTermination() }
+    MainActor.assumeIsolated { settleHarnessDrafts(of: tabFaces.values.map { $0.tab }) }
   }
 
   private func wireChromeCallbacks() {

@@ -111,6 +111,33 @@ extension SessionController {
     return TabRef(workspaceIndex: index, tab: tab)
   }
 
+  var needsDeferredHarnessShutdown: Bool {
+    MainActor.assumeIsolated { harnessRuntime.needsDeferredShutdown }
+  }
+
+  func beginTerminationGuard() {
+    MainActor.assumeIsolated {
+      harnessRuntime.markTerminating()
+      for ref in store.allTabs() {
+        ref.tab.harnessBody?.cancelResumeTask()
+      }
+    }
+  }
+
+  @discardableResult
+  func beginShutdownAllHarnesses() -> Task<Void, Never> {
+    MainActor.assumeIsolated { harnessRuntime.beginShutdownAll() }
+  }
+
+  @MainActor
+  func finalizeHarnessForTermination() {
+    harnessRuntime.markTerminating()
+    let tabs = store.allTabs().map(\.tab).filter { $0.harnessBody != nil }
+    onChange?(.draftsFlushing(tabs))
+    for tab in tabs { tab.harnessBody?.cancelResumeTask() }
+    harnessRuntime.finalizeForTermination()
+  }
+
   func wireStashPersistence(of body: HarnessTabBody) {
     MainActor.assumeIsolated {
       let conversationStore = harnessConversationStore

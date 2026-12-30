@@ -50,6 +50,19 @@ extension HarnessTabBody {
   }
 
   @MainActor
+  func failSavedConnectImmediately(
+    _ saved: HarnessSavedConversation, failure: HarnessConnectFailure
+  ) {
+    guard !isClosed else { return }
+    batchProjection {
+      batchBodyChange {
+        resetConnectionLocked()
+        applySavedConversation(saved, failure: failure)
+      }
+    }
+  }
+
+  @MainActor
   func applyFreshDraft(_ draft: HarnessDraftConfig, environment: HarnessDraftEnvironment) {
     guard !isClosed else { return }
     batchProjection {

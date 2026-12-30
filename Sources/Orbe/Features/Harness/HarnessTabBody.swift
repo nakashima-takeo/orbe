@@ -135,19 +135,6 @@ final class HarnessTabBody {
   }
 
   @MainActor
-  func failSavedConnectImmediately(
-    _ saved: HarnessSavedConversation, failure: HarnessConnectFailure
-  ) {
-    guard !isClosed else { return }
-    batchProjection {
-      batchBodyChange {
-        resetConnectionLocked()
-        applySavedConversation(saved, failure: failure)
-      }
-    }
-  }
-
-  @MainActor
   func attachHub(_ hub: HarnessHub) {
     guard !isClosed, hub.conversationId == conversationId.uuidString else { return }
     batchProjection {
@@ -253,7 +240,7 @@ final class HarnessTabBody {
         hasDeferredBodyChange = false
         let recovered = deferredRecoveredUnsentFirstInput
         deferredRecoveredUnsentFirstInput = nil
-        onChange?(.bodyChanged(recoveredUnsentFirstInput: recovered))
+        notifyBodyChanged(recoveredUnsentFirstInput: recovered)
       }
     }
     work()
@@ -263,8 +250,13 @@ final class HarnessTabBody {
     if suppressBodyChangeCount > 0 {
       hasDeferredBodyChange = true
     } else {
-      onChange?(.bodyChanged())
+      notifyBodyChanged()
     }
+  }
+
+  private func notifyBodyChanged(recoveredUnsentFirstInput: HarnessHumanInput? = nil) {
+    onChange?(.bodyChanged(recoveredUnsentFirstInput: recoveredUnsentFirstInput))
+    onEvent?(.connectionChanged)
   }
 
   @MainActor

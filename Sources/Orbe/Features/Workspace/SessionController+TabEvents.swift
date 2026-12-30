@@ -26,6 +26,7 @@ extension SessionController {
       scheduleSave()
     case .closeRequested: closeTab(tab, origin: .process)
     case .cwdSynced: syncHarnessCwd(tab)
+    case .connectionChanged: MainActor.assumeIsolated { rescheduleFallbackRecoveryCheck() }
     }
     onChange?(.tab(event, tab))
   }
