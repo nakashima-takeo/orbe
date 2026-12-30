@@ -22,7 +22,9 @@ final class TerminalReportWireTests: OrbeTestCase {
 
     XCTAssertEqual(read(published), .reports(reports))
     let written = try XCTUnwrap(HostMessage.reports(reports).frames.first?.payload)
-    XCTAssertEqual(try object(Data(written)), try object(Data(published.utf8)))
+    XCTAssertEqual(
+      try content(of: Data(written)) as NSDictionary,
+      try content(of: Data(published.utf8)) as NSDictionary)
   }
 
   func testAReportThatCannotBeReadIsSkippedWithoutAffectingTheRest() {
@@ -90,9 +92,5 @@ final class TerminalReportWireTests: OrbeTestCase {
 
   private func content(of json: Data) throws -> Content {
     try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? Content)
-  }
-
-  private func object(_ json: Data) throws -> NSDictionary {
-    try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? NSDictionary)
   }
 }
