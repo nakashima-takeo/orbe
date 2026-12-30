@@ -198,6 +198,8 @@ extension WindowController {
     for case let faces as GroupFacesView in model.content.subviews {
       faces.clearAllHoveredLinks(detaching: detaching)
     }
-    activeTab?.group.view.clearAllHoveredLinks(detaching: detaching)
+    if let tab = activeTab {
+      faces(of: tab.group).view.clearAllHoveredLinks(detaching: detaching)
+    }
   }
 }

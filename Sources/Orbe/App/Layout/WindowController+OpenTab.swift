@@ -81,10 +81,11 @@ extension WindowController {
     guard wakeTab(tab, in: ws) else { return }
     refreshChrome()
     reconcileContent()
-    let view = tab.group.view
+    let faces = faces(of: tab.group)
+    let view = faces.view
     view.isHidden = true
     fitToContent(view)
-    tab.group.materialize()
+    faces.materialize()
     model.content.addSubview(view)
     view.removeFromSuperview()
   }

@@ -175,7 +175,7 @@ extension EditorDiffStageTests {
     defer {
       prWindow.contentView = nil
       scene.cleanup()
-      scene.group.editor.closeDiff(on: .pullRequest)
+      scene.faces.editor.closeDiff(on: .pullRequest)
     }
     scene.pane.configure(
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),

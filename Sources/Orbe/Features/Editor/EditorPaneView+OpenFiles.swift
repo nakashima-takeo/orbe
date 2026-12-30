@@ -42,7 +42,7 @@ extension EditorPaneView {
   }
 
   private var currentItemValue: EditorShellModel.CurrentItem? {
-    guard let session = group?.editor else { return nil }
+    guard let session = faces?.editor else { return nil }
     guard session.screen == .files else {
       guard !sidebar.isOpen else { return nil }
       if let subject = headerSubject { return .diff(subject) }
@@ -83,19 +83,19 @@ extension EditorPaneView {
 
   func refreshOpenMarks() {
     var marks: [String: EditorItemListRow.Mark] = [:]
-    for document in group?.editor.documents ?? [] {
+    for document in faces?.editor.documents ?? [] {
       if let path = tree.relativePath(of: document.url) { marks[path] = .closable(document) }
     }
     tree.setOpenMarks(marks)
   }
 
   func keepCurrentOpen() {
-    guard let session = group?.editor, let url = session.activeURL else { return }
+    guard let session = faces?.editor, let url = session.activeURL else { return }
     session.pin(url)
   }
 
   func performFileAction(_ action: EditorShellModel.FileAction) {
-    guard let session = group?.editor, let document = session.activeDocument else { return }
+    guard let session = faces?.editor, let document = session.activeDocument else { return }
     switch action {
     case .show(let form): session.setForm(form, of: document.url)
     case .openInBrowser: openInBrowser(document)
@@ -123,7 +123,7 @@ extension EditorPaneView {
 
   func openFilesContent() -> EditorItemListContent {
     let language = localization.language
-    let documents = group?.editor.documents ?? []
+    let documents = faces?.editor.documents ?? []
     let files = documents.enumerated().map { index, document in
       fileRow(document, isCurrent: index == 0, closable: true)
     }
@@ -141,7 +141,7 @@ extension EditorPaneView {
   }
 
   func openFileDetail(_ url: URL) -> EditorItemListContent? {
-    guard let session = group?.editor, let document = session.document(at: url) else { return nil }
+    guard let session = faces?.editor, let document = session.document(at: url) else { return nil }
     let language = localization.language
     var actions: [(id: OpenFileAction, title: String)] = []
     if session.previewURL == url {
@@ -168,7 +168,7 @@ extension EditorPaneView {
     _ document: EditorDocument, isCurrent: Bool, closable: Bool
   ) -> EditorItemListRow.File {
     let language = localization.language
-    let isPreview = group?.editor.previewURL == document.url
+    let isPreview = faces?.editor.previewURL == document.url
     var tags: [String] = []
     if isCurrent { tags.append(L10n.string(.editorOpenFilesCurrent, language)) }
     if isPreview { tags.append(L10n.string(.editorOpenFilesPreview, language)) }
@@ -177,7 +177,7 @@ extension EditorPaneView {
       name: document.url.lastPathComponent,
       isItalic: isPreview, directory: directory(of: document.url), tags: tags,
       mark: closable ? .closable(document) : .none,
-      badge: group?.editor.badge(of: document),
+      badge: faces?.editor.badge(of: document),
       closeLabel: L10n.string(.editorItemListClose, language),
       markLabel: markLabel(state))
   }

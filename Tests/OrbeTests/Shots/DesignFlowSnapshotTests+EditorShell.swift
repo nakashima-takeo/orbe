@@ -17,7 +17,7 @@ extension DesignFlowSnapshotTests {
     let scene = try editorScene()
     defer { scene.cleanup() }
     let pane = scene.pane
-    let faces = scene.group
+    let faces = scene.faces
     try flow(
       "editor_shell", size: NSSize(width: 1100, height: 640), render: { scene.view },
       appearances: [true, false],
@@ -99,7 +99,7 @@ extension DesignFlowSnapshotTests {
     let scene = try editorScene()
     defer { scene.cleanup() }
     let pane = scene.pane
-    let faces = scene.group
+    let faces = scene.faces
     let shallow = try XCTUnwrap(
       faces.editor.documents.first { $0.url.lastPathComponent == "tokens.json" })
     let deep = try XCTUnwrap(

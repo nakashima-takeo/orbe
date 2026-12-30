@@ -81,15 +81,12 @@
         oids: oids, dir: repo, now: now, stateBox: stateBox,
         review: review, results: results, faults: faults)
       _ = BranchPullRequest.shared(for: root, source: commitSource(ctx))
-      let group = TabGroup(
-        key: root, editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-      var settings = SettingsLayer()
-      settings[SettingKeys.scmAutoFetch] = false
-      group.view.editor.settings = { EffectiveSettings(settings) }
-      let tab = group.showFixtureTab(cwd: repo.path)
-      group.editor.selectScreen(.pullRequest)
+      let faces = GroupFaces.fixtureWithoutAutoFetch(
+        root: root, queriesRoot: queriesRoot)
+      let tab = faces.showFixtureTab(cwd: repo.path)
+      faces.editor.selectScreen(.pullRequest)
       let scene = Scene(
-        tab: tab, directory: repo, review: review, results: results, faults: faults)
+        tab: tab, faces: faces, directory: repo, review: review, results: results, faults: faults)
       return CommitScene(scene: scene, oids: oids, stateBox: stateBox)
     }
 

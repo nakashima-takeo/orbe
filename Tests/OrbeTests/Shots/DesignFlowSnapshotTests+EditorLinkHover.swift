@@ -93,7 +93,7 @@ private final class EditorCodeLinkHoverStage {
     "https://docs.swift.org/swift-book/documentation/the-swift-programming-language/"
 
   private let window: OrbeWindowFake
-  private let faces: TabGroup
+  private let faces: GroupFaces
   private let pane: EditorPaneView
   private let document: EditorDocument
   private let surface: MetalTextSurface
@@ -107,8 +107,8 @@ private final class EditorCodeLinkHoverStage {
     try Self.sampleSource.write(to: fileURL, atomically: true, encoding: .utf8)
     let queriesRoot = Bundle(for: DesignFlowSnapshotTests.self).bundleURL
       .deletingLastPathComponent()
-    faces = TabGroup(
-      key: dirURL.path,
+    faces = GroupFaces(
+      group: TabGroup(key: dirURL.path),
       editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
     pane = faces.view.editor
     pane.configure(
@@ -220,9 +220,9 @@ private final class EditorPrLinkHoverStage {
     pane.configure(
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
       fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
-    scene.group.view.frame = NSRect(origin: .zero, size: size)
-    window.contentView = scene.group.view
-    scene.group.view.show(.editor, animated: false)
+    scene.faces.view.frame = NSRect(origin: .zero, size: size)
+    window.contentView = scene.faces.view
+    scene.faces.view.show(.editor, animated: false)
     pane.layoutSubtreeIfNeeded()
     let sceneRef = scene
     pumpMain(until: { sceneRef.isReady }, "PR の中身が揃う")
@@ -273,7 +273,7 @@ private final class EditorPrLinkHoverStage {
 
     let compactSize = NSSize(width: 660, height: 280)
     window.setContentSize(compactSize)
-    scene.group.view.frame = NSRect(origin: .zero, size: compactSize)
+    scene.faces.view.frame = NSRect(origin: .zero, size: compactSize)
     pane.layoutSubtreeIfNeeded()
     let paneRef = pane
     pumpMain(
@@ -343,7 +343,7 @@ private final class EditorPrLinkHoverStage {
     for dark in [true, false] {
       let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
       window.appearance = appearance
-      scene.group.view.appearance = appearance
+      scene.faces.view.appearance = appearance
       settle()
       try hover()
       pane.layoutSubtreeIfNeeded()

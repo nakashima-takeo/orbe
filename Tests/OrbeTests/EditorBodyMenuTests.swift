@@ -10,13 +10,13 @@ import XCTest
 final class EditorBodyMenuTests: OrbeTestCase {
   @MainActor
   private struct Hosted {
-    let faces: TabGroup
+    let faces: GroupFaces
     let document: EditorDocument
     let surface: MetalTextSurface
     var pane: EditorPaneView { faces.view.editor }
   }
 
-  private func open(_ file: URL, in faces: TabGroup) throws -> Hosted {
+  private func open(_ file: URL, in faces: GroupFaces) throws -> Hosted {
     faces.editor.selectScreen(.files)
     let document = try faces.editor.open(file, as: .pinned)
     faces.view.layoutSubtreeIfNeeded()

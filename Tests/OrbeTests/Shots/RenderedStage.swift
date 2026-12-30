@@ -8,7 +8,7 @@ import XCTest
 
 @MainActor
 final class RenderedStage {
-  let faces: TabGroup
+  let faces: GroupFaces
   let window: OrbeWindowFake
   let directory: URL
   var pane: EditorPaneView { faces.view.editor }
@@ -26,8 +26,8 @@ final class RenderedStage {
     let queriesRoot = Bundle(for: DesignFlowSnapshotTests.self).bundleURL
       .deletingLastPathComponent()
     let view = try XCTUnwrap(RenderedView(root: root.appendingPathComponent("app")))
-    faces = TabGroup(
-      key: directory.path,
+    faces = GroupFaces(
+      group: TabGroup(key: directory.path),
       editorSurfaces: EditorSurfaces(
         queriesRoot: queriesRoot, language: { .ja }, rendered: view))
     window = OrbeWindowFake(

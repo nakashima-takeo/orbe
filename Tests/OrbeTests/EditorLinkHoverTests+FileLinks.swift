@@ -199,7 +199,7 @@ extension EditorLinkHoverTests {
 extension EditorLinkHoverTests {
   struct BarePaneFixture {
     let window: OrbeWindowFake
-    let faces: TabGroup
+    let faces: GroupFaces
     let pane: EditorPaneView
   }
 
@@ -217,7 +217,8 @@ extension EditorLinkHoverTests {
     window.setContentSize(NSSize(width: 900, height: 540))
     window.isKey = true
     holdUntilTestEnds(window)
-    let faces = TabGroup(key: root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let faces = GroupFaces(
+      group: TabGroup(key: root), editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let view = faces.view
     let pane = view.editor
     if let language {

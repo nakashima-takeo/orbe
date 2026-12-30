@@ -50,7 +50,7 @@ final class RenderedRemoteImagesTests: OrbeTestCase {
         "別の連の、書き換えた同じ文書と 1 つになる",
         {
           try session.saveEdited()
-          let from = TabGroup(key: TestScratch.caseDir.path, editorSurfaces: session.surfaces)
+          let from = LoneTab(cwd: TestScratch.caseDir.path, editorSurfaces: session.surfaces).faces
           let edited = try from.editor.open(try current().url, as: .pinned)
           self.append($0, to: edited)
           faces.absorb(from)

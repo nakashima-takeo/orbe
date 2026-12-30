@@ -3,7 +3,7 @@ import XCTest
 
 @testable import Orbe
 
-extension TabGroupTests {
+extension GroupFacesTests {
   @discardableResult
   private func hosted(_ tab: LoneTab) -> NSWindow {
     let window = OrbeWindowFake(

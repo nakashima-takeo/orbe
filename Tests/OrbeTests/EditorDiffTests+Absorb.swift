@@ -7,8 +7,8 @@ import XCTest
 @testable import OrbeEditorEngine
 
 extension EditorDiffTests {
-  private func bareGroup() -> TabGroup {
-    TabGroup(key: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+  private func bareFaces() -> GroupFaces {
+    GroupFaces(group: TabGroup(key: repo.root), editorSurfaces: EditorSurfaces(queriesRoot: nil))
   }
 
   func testTheAbsorbedGroupsDiffIsNotCarriedAndItsGoingAwayIsSafe() throws {
@@ -16,10 +16,10 @@ extension EditorDiffTests {
     try repo.write("b.txt", "b\n")
     let (dest, _) = tab()
     dest.faces.editor.show(try dest.faces.editor.open(repo.url("b.txt"), as: .pinned))
-    weak var gone: TabGroup?
+    weak var gone: GroupFaces?
     weak var released: EditorDiff?
     try {
-      let from = bareGroup()
+      let from = bareFaces()
       gone = from
       let diff = try from.editor.openDiff(id("a.txt", .workingTree))
       released = diff
@@ -40,7 +40,7 @@ extension EditorDiffTests {
     let (dest, _) = tab()
     let document = try dest.faces.editor.open(repo.url("a.txt"), as: .pinned)
     dest.faces.editor.show(document)
-    let from = bareGroup()
+    let from = bareFaces()
     let diff = try from.editor.openDiff(id("a.txt", .workingTree))
     waitRows(diff, "元の連で見せている") { !$0.isEmpty }
 
@@ -56,7 +56,7 @@ extension EditorDiffTests {
     try repo.write("b.txt", "b\n")
     let (dest, _) = tab()
     let diff = try dest.faces.editor.openDiff(id("a.txt", .workingTree))
-    let from = bareGroup()
+    let from = bareFaces()
     _ = try from.editor.open(repo.url("a.txt"), as: .preview)
 
     dest.faces.absorb(from)
@@ -69,7 +69,7 @@ extension EditorDiffTests {
   func testAbsorbLeavesOneDocumentPerFileAcrossTheDocumentsAndTheDiff() throws {
     try repo.write("b.txt", "b\n")
     let (dest, _) = tab()
-    let from = bareGroup()
+    let from = bareFaces()
     let b = try dest.faces.editor.open(repo.url("b.txt"), as: .pinned)
     b.surface.placeView.perform(Selector(("insertText:")), with: "m")
     let destDiff = try dest.faces.editor.openDiff(id("a.txt", .workingTree))

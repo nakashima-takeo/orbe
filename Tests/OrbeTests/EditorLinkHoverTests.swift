@@ -71,7 +71,7 @@ final class EditorLinkHoverTests: OrbeTestCase {
     window.setContentSize(NSSize(width: 900, height: 540))
     window.isKey = true
     holdUntilTestEnds(window)
-    let faces = TabGroup(key: repo.root)
+    let faces = GroupFaces(group: TabGroup(key: repo.root))
     let view = faces.view
     let pane = view.editor
     view.frame = NSRect(x: 0, y: 0, width: 900, height: 540)
@@ -219,7 +219,7 @@ extension EditorLinkHoverTests {
 
   fileprivate struct EditorPaneFixture {
     let window: OrbeWindowFake
-    let faces: TabGroup
+    let faces: GroupFaces
     let pane: EditorPaneView
     let documentA: EditorDocument
     let fileB: URL
@@ -246,7 +246,7 @@ extension EditorLinkHoverTests {
     window.isKey = true
     holdUntilTestEnds(window)
 
-    let faces = TabGroup(key: dir)
+    let faces = GroupFaces(group: TabGroup(key: dir))
     let view = faces.view
     let pane = view.editor
     view.frame = NSRect(x: 0, y: 0, width: 900, height: 540)
