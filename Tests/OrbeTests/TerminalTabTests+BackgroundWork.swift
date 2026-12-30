@@ -58,5 +58,13 @@ extension TerminalTabTests {
         Step(input: Self.terminal(.done), at: 2, state: "working"),
         Step(input: ends, at: 1, state: "done", since: 1, shows: reply),
       ])
+    play(
+      "完了の通知が先に届いて待ちが終わった後でも、遅れて読まれた応答の終わりの報告で done になる",
+      [
+        Step(input: Self.hook("working"), state: "working"),
+        Step(input: Self.approvalOpens, at: 1, state: "waiting", since: 1, shows: Self.approval),
+        Step(input: Self.terminal(.done), at: 3, state: "idle", since: 3),
+        Step(input: ends, at: 2, state: "done", since: 2, shows: reply),
+      ])
   }
 }
