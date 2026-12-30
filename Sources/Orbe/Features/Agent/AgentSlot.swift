@@ -69,7 +69,8 @@ extension AgentSlot {
       return false
     }
     let priorEnding = hookReport.agent == session?.command ? report?.ending : nil
-    let hookReport = hookReport.settled(by: priorEnding, at: date)
+    let hookReport =
+      report?.notified == .wait ? hookReport : hookReport.settled(by: priorEnding, at: date)
     let ending = AgentReport.Ending(after: priorEnding, hookReport, at: date)
     let startsOver = hookReport.state == "idle" || hookReport.agent != session?.command
     let notified: AgentReport.Notified = startsOver ? .nothing : report?.notified ?? .nothing
@@ -141,19 +142,18 @@ extension AgentSlot {
   }
 
   private mutating func finish(at date: Date) -> Bool {
-    guard case .live(let session, var report?) = self else { return false }
-    if case .reported(let message)? = report.ending {
-      self = .live(
-        session: session,
-        report: AgentReport(
-          state: "done", message: message.map(AgentReport.Message.text), stateChangedAt: date,
-          notified: report.notified == .wait ? .waitEnded(at: date) : report.notified))
-      return true
+    guard case .live(let session, let prior?) = self, prior.isRunning else { return false }
+    _ = endWait(as: "idle", at: date)
+    var report = report ?? prior
+    if case .reported(let message)? = prior.ending {
+      report = AgentReport(
+        state: "done", message: message.map(AgentReport.Message.text), stateChangedAt: date,
+        notified: report.notified)
+    } else {
+      report.ending = .notified(at: date)
     }
-    guard report.state == "working" else { return endWait(as: "idle", at: date) }
-    report.ending = .notified(at: date)
     self = .live(session: session, report: report)
-    return false
+    return report.state != prior.state
   }
 
   private mutating func endWait(as state: String, at date: Date) -> Bool {
