@@ -52,26 +52,27 @@ extension HarnessComposerAndInterruptTests {
   }
 
   func testAutoRetryFreshInputRejectsComposingEmptyAndModelCommand() {
-    func failedStream(recovered raw: String) -> HarnessStreamModel {
-      let stream = HarnessStreamModel.preview(
-        screenMode: .stream(banner: nil),
-        fresh: .init(
-          presentation: DesignSceneFixtures.harnessDraftPresentation(
-            kind: .claude, available: Set(HarnessAgentKind.allCases)),
-          isFailure: true))
-      stream.reloadAll(recoveredUnsentFirstInput: .composer(raw))
-      return stream
+    func failed(recovered raw: String) -> (body: HarnessTabBody, stream: HarnessStreamModel) {
+      let body = HarnessTabBody(conversationId: UUID(), cwd: "/", binding: .fresh())
+      let stream = HarnessStreamModel(
+        body: body, actions: .none, localization: LocalizationStore(language: .ja))
+      body.onChange = { stream.handleBodyChange($0) }
+      body.isBeingEdited = { stream.isEditing($0, editedStashSeq: nil) }
+      body.failFreshConnectImmediately(
+        draft: .init(kind: .claude), environment: .empty, failure: .adapterNotInstalled(.claude),
+        pendingFirstInput: .composer(raw))
+      return (body, stream)
     }
 
     func resent(_ raw: String) -> HarnessHumanInput? {
-      failedStream(recovered: raw).autoRetryFreshInput(editingStashSeq: nil)
+      failed(recovered: raw).body.firstInputToResend
     }
 
     XCTAssertEqual(resent("原文の依頼"), .composer("原文の依頼"))
 
-    let composing = failedStream(recovered: "原文の依頼")
-    composing.composer.setComposing(true)
-    XCTAssertNil(composing.autoRetryFreshInput(editingStashSeq: nil), "変換中は送り直さない")
+    let composing = failed(recovered: "原文の依頼")
+    composing.stream.composer.setComposing(true)
+    XCTAssertNil(composing.body.firstInputToResend, "変換中は送り直さない")
 
     XCTAssertNil(resent("   "), "空白だけの入力は送り直さない")
     XCTAssertNil(resent("/model"), "`/model` はポップオーバー指示")

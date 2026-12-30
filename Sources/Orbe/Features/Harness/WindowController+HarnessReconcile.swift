@@ -162,11 +162,7 @@ extension WindowController {
     workspace: Workspace,
     inspection: HarnessWorkspaceInspection
   ) -> AutoRetryOutcome {
-    guard let stream = harnessHost(of: tab)?.streamModel,
-      let input = stream.autoRetryFreshInput(
-        editingStashSeq: model.harnessStashPopover?.stream === stream
-          ? model.harnessStashPopover?.editedSeq : nil)
-    else {
+    guard let input = body.firstInputToResend else {
       body.updateDraftEnvironment(inspection.environment) { draft, _ in
         draft.fillUnresolvedKind(from: inspection.makeInitialDraft())
         draft.applyImplicitApprovalPolicy(inspection.approvalPolicy)
@@ -178,7 +174,7 @@ extension WindowController {
       body: body, tab: tab, workspace: workspace, overrideDraft: draft,
       pendingFirstInput: input, preinspected: inspection)
     guard let target = body.connectingTarget else { return .notStarted }
-    stream.clearComposerAfterFreshStart(of: input)
+    body.onChange?(.firstInputResent(input))
     return .started(target.kind)
   }
 

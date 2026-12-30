@@ -11,7 +11,8 @@ extension HarnessStreamModel {
   func applyFreshState(from body: HarnessTabBody) {
     guard let draft = body.draftConfig, let environment = body.draftEnvironment else {
       applyFreshState(
-        presentation: nil, isConnecting: false, isFailure: false, pendingFirstInput: nil)
+        presentation: nil, isConnecting: false, isFailure: false, pendingFirstInput: nil,
+        failedFirstInput: nil)
       return
     }
     applyFreshState(
@@ -19,19 +20,22 @@ extension HarnessStreamModel {
         draft: draft, environment: environment, connectingTarget: body.connectingTarget),
       isConnecting: body.isConnecting,
       isFailure: !body.isConnecting && body.connectFailure != nil,
-      pendingFirstInput: body.pendingFirstInput)
+      pendingFirstInput: body.pendingFirstInput,
+      failedFirstInput: body.failedFirstInput)
   }
 
   func applyFreshState(
     presentation: HarnessDraftPresentation?,
     isConnecting: Bool,
     isFailure: Bool,
-    pendingFirstInput: HarnessHumanInput?
+    pendingFirstInput: HarnessHumanInput?,
+    failedFirstInput: HarnessHumanInput?
   ) {
     if draftPresentation != presentation { draftPresentation = presentation }
     if isFreshConnecting != isConnecting { isFreshConnecting = isConnecting }
     if isFreshFailure != isFailure { isFreshFailure = isFailure }
-    if !isFailure, failedFreshInput != nil { failedFreshInput = nil }
+    let failedInput = isFailure ? failedFirstInput : nil
+    if failedFreshInput != failedInput { failedFreshInput = failedInput }
     if isConnecting, let pendingFirstInput {
       inFlightFreshFirstInput = pendingFirstInput.text
     }
@@ -40,9 +44,8 @@ extension HarnessStreamModel {
   }
 
   func applyRecoveredUnsentFirstInput(_ recovered: HarnessHumanInput?) {
-    guard let recovered else { return }
-    if recovered.origin == .composer { composer.forceRestoreUnsentFirstInput(recovered.text) }
-    if isFreshFailure { failedFreshInput = recovered }
+    guard let recovered, recovered.origin == .composer else { return }
+    composer.forceRestoreUnsentFirstInput(recovered.text)
   }
 
   var canRetryFreshInput: Bool {
@@ -55,19 +58,13 @@ extension HarnessStreamModel {
     if let item = stash.item(seq: seq) { submit(.stash(item)) }
   }
 
-  func autoRetryFreshInput(editingStashSeq: Int?) -> HarnessHumanInput? {
-    guard let failed = failedFreshInput else { return nil }
-    let isUnchanged =
-      switch failed.origin {
-      case .composer:
-        !composer.isComposing && composer.hasSubmittableText && composer.draft == failed.text
-      case .stash(let seq):
-        editingStashSeq != seq && stash.item(seq: seq)?.text == failed.text
-      }
-    guard isUnchanged, HarnessSlashCommandParser.parseModelCommand(failed.text) == nil else {
-      return nil
+  func isEditing(_ input: HarnessHumanInput, editedStashSeq: Int?) -> Bool {
+    switch input.origin {
+    case .composer:
+      composer.isComposing || !composer.hasSubmittableText || composer.draft != input.text
+    case .stash(let seq):
+      editedStashSeq == seq
     }
-    return failed
   }
 
   func clearComposerAfterFreshStart(of input: HarnessHumanInput) {

@@ -35,15 +35,7 @@ extension WindowController {
       }
       return model
     }
-    body.onChange = { [weak self, weak streamModel] change in
-      MainActor.assumeIsolated {
-        streamModel?.handleBodyChange(change)
-        if case .bodyChanged = change { self?.rescheduleFallbackRecoveryCheck() }
-      }
-    }
-    body.onFocusInquiry = { [weak streamModel] sessionId in
-      MainActor.assumeIsolated { streamModel?.handleFocusInquiry(sessionId: sessionId) }
-    }
+    connect(body, to: streamModel)
     host.focusTarget = { [weak streamModel] in
       MainActor.assumeIsolated { streamModel?.resolveFocusTarget() }
     }
@@ -67,6 +59,26 @@ extension WindowController {
         .environment(\.harnessTextZoom, harnessTextZoom)
     )
     host.setContent(hostingView)
+  }
+
+  private func connect(_ body: HarnessTabBody, to streamModel: HarnessStreamModel) {
+    body.onChange = { [weak self, weak streamModel] change in
+      MainActor.assumeIsolated {
+        streamModel?.handleBodyChange(change)
+        if case .bodyChanged = change { self?.rescheduleFallbackRecoveryCheck() }
+      }
+    }
+    body.isBeingEdited = { [weak self, weak streamModel] input in
+      MainActor.assumeIsolated {
+        guard let streamModel else { return false }
+        let popover = self?.model.harnessStashPopover
+        return streamModel.isEditing(
+          input, editedStashSeq: popover?.stream === streamModel ? popover?.editedSeq : nil)
+      }
+    }
+    body.onFocusInquiry = { [weak streamModel] sessionId in
+      MainActor.assumeIsolated { streamModel?.handleFocusInquiry(sessionId: sessionId) }
+    }
   }
 
   @MainActor

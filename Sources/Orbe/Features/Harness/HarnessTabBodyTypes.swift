@@ -9,6 +9,8 @@ extension HarnessTabBody {
   enum Change {
     case bodyChanged(recoveredUnsentFirstInput: HarnessHumanInput? = nil)
     case hubEvent(HarnessHubEvent)
+    case draftLoaded(String?)
+    case firstInputResent(HarnessHumanInput)
   }
 }
 

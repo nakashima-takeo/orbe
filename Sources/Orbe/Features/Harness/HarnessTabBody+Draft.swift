@@ -21,6 +21,15 @@ extension HarnessTabBody {
   }
 
   @MainActor
+  var firstInputToResend: HarnessHumanInput? {
+    guard let failed = failedFirstInput,
+      HarnessSlashCommandParser.parseModelCommand(failed.text) == nil, !isBeingEdited(failed)
+    else { return nil }
+    if let seq = failed.stashSeq, stash.item(seq: seq)?.text != failed.text { return nil }
+    return failed
+  }
+
+  @MainActor
   func failFreshConnectImmediately(
     draft: HarnessDraftConfig,
     environment: HarnessDraftEnvironment,

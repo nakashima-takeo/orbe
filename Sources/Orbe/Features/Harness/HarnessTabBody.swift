@@ -19,13 +19,17 @@ final class HarnessTabBody {
   }
   let stash = HarnessStash()
   var binding: HarnessTabBinding {
-    didSet { markBodyChanged() }
+    didSet {
+      if draftConfig == nil || connectFailure == nil { failedFirstInput = nil }
+      markBodyChanged()
+    }
   }
   private(set) var conversationTitle: String?
   private(set) var isClosed = false
   private(set) var pendingFirstInput: HarnessHumanInput? {
     didSet { if pendingFirstInput != oldValue { markBodyChanged() } }
   }
+  private(set) var failedFirstInput: HarnessHumanInput?
   var projectedStatus: TabAgentStatus?
   var pendingFocusInquirySessionId: String?
 
@@ -53,6 +57,7 @@ final class HarnessTabBody {
   var onFocusInquiry: ((String) -> Void)?
   var onChange: ((Change) -> Void)?
   var isUsedByJobRun: () -> Bool = { false }
+  var isBeingEdited: (HarnessHumanInput) -> Bool = { _ in false }
 
   var isDormant: Bool {
     if case .dormant = binding { return true }
@@ -227,8 +232,13 @@ final class HarnessTabBody {
         }
         recomputeProjection()
       }
-    case .entriesAppended, .pendingChanged, .liveProgressChanged, .contextUsageChanged,
-      .recoveredInput:
+    case .recoveredInput(let deliveries):
+      if let onChange {
+        onChange(.hubEvent(event))
+      } else {
+        stash.add(undelivered: deliveries)
+      }
+    case .entriesAppended, .pendingChanged, .liveProgressChanged, .contextUsageChanged:
       onChange?(.hubEvent(event))
     }
   }
@@ -367,19 +377,24 @@ extension HarnessTabBody {
     activeConnectTask = nil
   }
 
-  func recoverPendingFirstInputLocked() {
-    if let unsent = takePendingFirstInput() {
-      deferredRecoveredUnsentFirstInput = unsent
+  @MainActor
+  @discardableResult
+  func recoverPendingFirstInputLocked() -> HarnessHumanInput? {
+    guard let unsent = takePendingFirstInput() else { return nil }
+    if onChange == nil, unsent.origin == .composer {
+      return stash.add(unsent.text).map(HarnessHumanInput.stash)
     }
+    deferredRecoveredUnsentFirstInput = unsent
+    return unsent
   }
 
+  @MainActor
   func applyConnectFailureLocked(
     binding failureBinding: HarnessTabBinding,
     recoverUnsentFirstInput: Bool
   ) {
-    if recoverUnsentFirstInput {
-      recoverPendingFirstInputLocked()
-    }
+    let recovered = recoverUnsentFirstInput ? recoverPendingFirstInputLocked() : nil
     binding = failureBinding
+    if let recovered, draftConfig != nil, connectFailure != nil { failedFirstInput = recovered }
   }
 }

@@ -8,7 +8,8 @@ extension HarnessStreamModel {
       screenMode = preview.screenMode
       applyFreshState(
         presentation: preview.draftPresentation, isConnecting: preview.isFreshConnecting,
-        isFailure: preview.isFreshFailure, pendingFirstInput: preview.pendingFirstInput)
+        isFailure: preview.isFreshFailure, pendingFirstInput: preview.pendingFirstInput,
+        failedFirstInput: recoveredUnsentFirstInput ?? failedFreshInput)
       sessions = preview.sessions.sorted { $0.seq < $1.seq }
       rootExhaustedStop = preview.rootExhaustedStop
       inquiries = preview.inquiries
@@ -32,7 +33,8 @@ extension HarnessStreamModel {
     }
     guard let body = boundBody, !body.isClosed else {
       applyFreshState(
-        presentation: nil, isConnecting: false, isFailure: false, pendingFirstInput: nil)
+        presentation: nil, isConnecting: false, isFailure: false, pendingFirstInput: nil,
+        failedFirstInput: nil)
       trustPrompt.sync(request: nil)
       applyRuntimeFlagsAndChildModels()
       clearStreamContent()
@@ -69,6 +71,11 @@ extension HarnessStreamModel {
       if isDraft { finishLeavingHome() }
     case .hubEvent(let event):
       handleHubEvent(event)
+    case .draftLoaded(let draft):
+      if let draft { composer.loadPersistedDraft(draft) }
+      boundBody?.pendingDraftRestoration.remove(.composer)
+    case .firstInputResent(let input):
+      clearComposerAfterFreshStart(of: input)
     }
   }
 

@@ -2,15 +2,10 @@ import AppKit
 
 extension WindowController {
   @MainActor
-  func loadHomeDraftDataIfAvailable(_ body: HarnessTabBody, tab: WorkspaceTab?) {
-    if body.pendingDraftRestoration.contains(.composer),
-      let composer = tab.flatMap(harnessHost(of:))?.streamModel?.composer
-    {
+  func loadHomeDraftDataIfAvailable(_ body: HarnessTabBody) {
+    if body.pendingDraftRestoration.contains(.composer) {
       do {
-        if let draft = try harnessConversationStore.loadComposerDraft(scope: .home) {
-          composer.loadPersistedDraft(draft)
-        }
-        body.pendingDraftRestoration.remove(.composer)
+        body.onChange?(.draftLoaded(try harnessConversationStore.loadComposerDraft(scope: .home)))
       } catch {
         NSLog("%@", "[harness] failed to load Home composer draft: \(error)")
       }

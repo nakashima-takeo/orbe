@@ -9,7 +9,7 @@ extension WindowController {
         return
       }
       guard !isTerminatingHarness else { return }
-      loadHomeDraftDataIfAvailable(body, tab: tab)
+      loadHomeDraftDataIfAvailable(body)
       bindEmptyConversation(body: body, tab: nil, workspace: workspace)
     }
   }
@@ -25,7 +25,7 @@ extension WindowController {
     showingLoadFailure(in: body) {
       if let hub = harnessHubRegistry.jobHub(for: id) {
         do {
-          try restoreDraftDataIfNeeded(body, tab: tab)
+          try restoreDraftDataIfNeeded(body)
         } catch {
           if harnessConversationStore.isAvailable { throw error }
         }
@@ -34,18 +34,18 @@ extension WindowController {
       }
       do {
         let saved = try harnessConversationStore.loadConversation(id: id)
-        try restoreDraftDataIfNeeded(body, tab: tab)
+        try restoreDraftDataIfNeeded(body)
         body.applySavedConversation(saved)
         startHarnessResumeIfNeeded(saved: saved, body: body, tab: tab, workspace: workspace)
       } catch HarnessStoreError.conversationNotFound {
-        try restoreDraftDataIfNeeded(body, tab: tab)
+        try restoreDraftDataIfNeeded(body)
         bindEmptyConversation(body: body, tab: tab, workspace: workspace)
       }
     }
   }
 
   @MainActor
-  private func restoreDraftDataIfNeeded(_ body: HarnessTabBody, tab: WorkspaceTab?) throws {
+  private func restoreDraftDataIfNeeded(_ body: HarnessTabBody) throws {
     let pending = body.pendingDraftRestoration
     guard !pending.isEmpty else { return }
     let stash = try harnessConversationStore.loadStash(scope: body.storageScope)
@@ -54,12 +54,7 @@ extension WindowController {
       body.stash.load(stash)
       body.pendingDraftRestoration.remove(.stash)
     }
-    if pending.contains(.composer),
-      let composer = tab.flatMap(harnessHost(of:))?.streamModel?.composer
-    {
-      if let draft { composer.loadPersistedDraft(draft) }
-      body.pendingDraftRestoration.remove(.composer)
-    }
+    if pending.contains(.composer) { body.onChange?(.draftLoaded(draft)) }
   }
 
   @MainActor
