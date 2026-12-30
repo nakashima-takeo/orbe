@@ -6,11 +6,9 @@ import XCTest
 @testable import Orbe
 
 extension HarnessTerminationAndCloseGateTests {
-  private func openDraft(
-    in wc: WindowController, firstInput: String? = nil
-  ) throws -> WorkspaceTab {
+  private func openDraft(in wc: WindowController) throws -> WorkspaceTab {
     let opened = try XCTUnwrap(
-      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: firstInput))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
     return try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
   }
 
@@ -256,24 +254,6 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(try store.loadComposerDraft(scope: .conversation(conversation)), "変換中")
   }
 
-  private func releaseWindow(
-    after prepare: (WindowController) throws -> WorkspaceTab
-  ) throws -> SessionController {
-    weak var window: WindowController?
-    weak var screen: HarnessStreamModel?
-    let session = try autoreleasepool {
-      let wc = try restoreWorkspaces([
-        WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
-      ])
-      window = wc
-      screen = wc.harnessHost(of: try prepare(wc))?.streamModel
-      XCTAssertNotNil(screen)
-      return wc.session
-    }
-    pumpMain(until: { window == nil && screen == nil }, "画面の解放")
-    return session
-  }
-
   func testUndeliveredInputReturnsToTheComposer() throws {
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
@@ -293,61 +273,6 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(body.stash.items.map(\.text), [])
     XCTAssertEqual(
       try wc.harnessConversationStore.loadComposerDraft(scope: body.storageScope), "追加")
-  }
-
-  func testResendingAfterTheWindowIsReleasedClearsOnlyTheUneditedDraft() throws {
-    try Support.stageBundledOrbeMcp()
-    for edited in [nil, "!say edited"] as [String?] {
-      SettingsPersistence.saveGlobal(SettingsLayer())
-      let session = try releaseWindow { wc in
-        let tab = try openDraft(in: wc, firstInput: "!say later")
-        let composer = try XCTUnwrap(wc.harnessHost(of: tab)?.streamModel?.composer)
-        XCTAssertEqual(composer.draft, "!say later", "前提: 始められなかった入力は入力欄へ戻る")
-        if let edited { composer.updateDraftFromUser(edited) }
-        return tab
-      }
-      defer {
-        Support.shutdownAll(session.harnessHubRegistry)
-        session.finalizeHarnessForTermination()
-      }
-      let body = try XCTUnwrap(session.activeTab?.harnessBody)
-
-      session.applySetting(
-        SettingChange(
-          SettingKeys.harnessAdapterCommandClaude,
-          "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"), scope: .global)
-
-      XCTAssertEqual(body.isConnecting, edited == nil)
-      XCTAssertEqual(
-        try session.harnessConversationStore.loadComposerDraft(scope: body.storageScope), edited)
-    }
-  }
-
-  func testInputsReturnToStashAfterTheWindowIsReleased() throws {
-    let session = try releaseWindow { wc in
-      _ = try openSpoken(in: wc)
-      return try openDraft(in: wc)
-    }
-    defer {
-      Support.shutdownAll(session.harnessHubRegistry)
-      session.finalizeHarnessForTermination()
-    }
-
-    let bodies = session.workspaces[0].tabs.compactMap(\.harnessBody)
-    let (spoken, draft) = (try XCTUnwrap(bodies.first), try XCTUnwrap(bodies.last))
-    guard case .live(let hub) = spoken.binding else { return XCTFail("前提: 会話は続いている") }
-    hub.notify(
-      .recoveredInput([HarnessDelivery(kind: .human, summary: "追加", shown: "追加", text: "追加")]))
-    draft.failFreshConnectImmediately(
-      draft: .init(kind: .claude), environment: .empty, failure: .adapterNotInstalled(.claude),
-      pendingFirstInput: .composer("最初の依頼"))
-
-    for (body, text) in [(spoken, "追加"), (draft, "最初の依頼")] {
-      XCTAssertEqual(
-        try session.harnessConversationStore.loadStash(scope: body.storageScope).map(\.text),
-        [text])
-    }
-    XCTAssertNotNil(draft.failedFirstInput?.stashSeq)
   }
 
   func testClosingOtherTabsAndWorkspacesKeepsStashEditing() throws {

@@ -179,7 +179,7 @@ extension SessionController {
     workspace: Workspace,
     inspection: HarnessWorkspaceInspection
   ) -> AutoRetryOutcome {
-    guard let input = body.firstInputToResend, !isStoredDraftEdited(from: input, of: body) else {
+    guard let input = body.firstInputToResend else {
       body.updateDraftEnvironment(inspection.environment) { draft, _ in
         draft.fillUnresolvedKind(from: inspection.makeInitialDraft())
         draft.applyImplicitApprovalPolicy(inspection.approvalPolicy)
@@ -191,21 +191,8 @@ extension SessionController {
       body: body, tab: tab, workspace: workspace, overrideDraft: draft,
       pendingFirstInput: input, preinspected: inspection)
     guard let target = body.connectingTarget else { return .notStarted }
-    if input.origin == .composer { saveComposerDraft(nil, of: body) }
     body.onChange?(.firstInputResent(input))
     return .started(target.kind)
-  }
-
-  @MainActor
-  private func isStoredDraftEdited(from input: HarnessHumanInput, of body: HarnessTabBody) -> Bool {
-    guard input.origin == .composer, !body.pendingDraftRestoration.contains(.composer) else {
-      return false
-    }
-    do {
-      return try harnessConversationStore.loadComposerDraft(scope: body.storageScope) != input.text
-    } catch {
-      return false
-    }
   }
 
   @MainActor
