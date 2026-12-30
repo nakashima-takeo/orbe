@@ -68,12 +68,8 @@ public final class ControlClient: Sendable {
     }
     defer { close(descriptor) }
     let peer = try peerPID(of: descriptor)
-    let listeningPath = try boundPeerPath(of: descriptor)
-    if listeningPath.unicodeScalars.first == "/",
-      !destination.sharesDirectory(withSocketAt: listeningPath)
-    {
-      throw destinationChangedError
-    }
+    guard destination.sharesDirectory(withSocketAt: try boundPeerPath(of: descriptor))
+    else { throw destinationChangedError }
     let after = try observe(destination)
     guard let identity = after.identity, before.identity == nil || before.identity == identity
     else { throw destinationChangedError }

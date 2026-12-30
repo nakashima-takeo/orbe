@@ -20,7 +20,8 @@ extension OrbeCliAgentProcessTests {
       env["ORBE_SOCK"] = sock
       return env
     }
-    for (env, increase) in [(matching, 1)] + others.map({ ($0, 0) }) {
+    let outsideJob = ControlProcess.enclosingEnv()
+    for (env, increase) in [(matching, 1), (outsideJob, 0)] + others.map({ ($0, 0) }) {
       var tabs = control.target.current.tabs.count
       var opened = jobTabs(control).count
       let outcome = control.orb(["tab", "new"], env: env)
@@ -38,7 +39,7 @@ extension OrbeCliAgentProcessTests {
     }
   }
 
-  func testOnlyTabsOpenedFromAJobBecomeJobTabs() throws {
+  func testEveryTabOpeningCommandInAJobOpensAJobTab() throws {
     _ = try stageFakeAgent("codex")
     let control = try startControlProcess(workspaces: ["main"])
     waitForDetection(control, "codex")
@@ -60,12 +61,5 @@ extension OrbeCliAgentProcessTests {
       XCTAssertEqual(outcome.status, 0, "\(args): \(outcome.stderr)")
       XCTAssertEqual(jobTabs(control).count, before + 1, "\(args)")
     }
-    let opened = jobTabs(control)
-
-    let count = control.target.workspaces.flatMap(\.tabs).count
-    XCTAssertEqual(control.orb(["tab", "new"]).status, 0)
-    XCTAssertFalse(control.mcpCall("spawn").isError)
-    XCTAssertEqual(control.target.workspaces.flatMap(\.tabs).count, count + 2)
-    XCTAssertEqual(jobTabs(control), opened, "ジョブの外から開いたタブ")
   }
 }

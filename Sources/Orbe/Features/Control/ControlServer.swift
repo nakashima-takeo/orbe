@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import OrbePaths
+import OrbeTerminalWire
 import os
 
 final class ControlServer {
@@ -38,14 +39,14 @@ final class ControlServer {
   }
 
   func prepareSocket() {
-    queue.sync { self.bindAndListenIfNeeded() }
+    queue.sync { self.publishSocketIfNeeded() }
   }
 
   func start(target: ControlTarget) {
     self.target = target
     queue.async {
-      self.bindAndListenIfNeeded()
-      self.resumeAcceptIfNeeded()
+      self.publishSocketIfNeeded()
+      self.startAcceptingIfNeeded()
     }
   }
 
@@ -53,20 +54,9 @@ final class ControlServer {
     target = nil
     jobs = nil
     queue.sync {
-      let owned = ownedSocket.withLock { identity in
-        defer { identity = nil }
-        return identity
-      }
-      if let acceptSource {
-        acceptSource.cancel()
-        self.acceptSource = nil
-      } else if listenFD >= 0 {
-        Darwin.close(listenFD)
-      }
       connections.forEach { $0.close() }
       connections.removeAll()
-      listenFD = -1
-      if let owned { unlinkSocket(owned) }
+      withdrawSocket()
     }
     listenerClosed.wait()
   }
@@ -88,7 +78,7 @@ final class ControlServer {
     return history.replay(after: after, where: matches)
   }
 
-  private func bindAndListenIfNeeded() {
+  private func publishSocketIfNeeded() {
     guard listenFD < 0, let stateDir, let listeningSocket,
       OrbePaths.listeningSocket(in: stateDir) == listeningSocket
     else { return }
@@ -98,9 +88,24 @@ final class ControlServer {
         NSLog("%@", "[control] cannot publish the socket at \(listeningSocket.path)")
         return
       }
-      listenFD = pending.listener
+      listenFD = pending.descriptor
       ownedSocket.withLock { $0 = pending.identity }
     }
+  }
+
+  private func withdrawSocket() {
+    let owned = ownedSocket.withLock { identity in
+      defer { identity = nil }
+      return identity
+    }
+    if let acceptSource {
+      acceptSource.cancel()
+      self.acceptSource = nil
+    } else if listenFD >= 0 {
+      Darwin.close(listenFD)
+    }
+    listenFD = -1
+    if let owned { unlinkSocket(owned) }
   }
 
   private func unlinkSocket(_ owned: OrbePaths.SocketIdentity) {
@@ -117,9 +122,17 @@ final class ControlServer {
     withExtendedLifetime(lock, body)
   }
 
-  private func resumeAcceptIfNeeded() {
+  private func startAcceptingIfNeeded() {
     guard listenFD >= 0, acceptSource == nil else { return }
     let fd = listenFD
+    do {
+      try UnixSocket.startListening(on: fd)
+    } catch {
+      let reason = String(cString: strerror(error.code.rawValue))
+      NSLog("%@", "[control] cannot listen on the socket at \(configuredSocketPath): \(reason)")
+      withdrawSocket()
+      return
+    }
     let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
     source.setEventHandler { [weak self] in self?.acceptOne() }
     listenerClosed.enter()

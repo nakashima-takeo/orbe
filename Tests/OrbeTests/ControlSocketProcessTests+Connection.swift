@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import OrbeControlClient
 import OrbePaths
+import OrbeTerminalWire
 import OrbeTestSupport
 import XCTest
 
@@ -136,7 +137,7 @@ extension ControlSocketProcessTests {
     }
   }
 
-  func testPreparedSocketReceivesRequestsWhenTheTargetStarts() throws {
+  func testPreparedSocketRefusesConnectionsUntilTheTargetStarts() throws {
     let server = ControlServer.shared
     XCTAssertTrue(server.socketPath.isEmpty)
     XCTAssertNil(OrbeRuntimeEnv.controlSocketPath)
@@ -144,13 +145,16 @@ extension ControlSocketProcessTests {
     let path = server.socketPath
     let identity = try XCTUnwrap(OrbePaths.SocketIdentity(at: path))
     XCTAssertEqual(OrbeRuntimeEnv.controlSocketPath, path)
-    XCTAssertNil(server.target)
-    let descriptor = try XCTUnwrap(ControlClient.connect(to: path))
+    XCTAssertThrowsError(try UnixSocket.connect(to: path)) { error in
+      XCTAssertEqual((error as? POSIXError)?.code, .ECONNREFUSED)
+    }
+    let target = FakeControlTarget()
+    server.start(target: target)
+    server.queue.sync {}
+    let descriptor = try UnixSocket.connect(to: path)
     let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     defer { try? handle.close() }
     try handle.write(contentsOf: Data("{\"id\":1,\"method\":\"spawn\"}\n".utf8))
-    let target = FakeControlTarget()
-    server.start(target: target)
     XCTAssertTrue(waitUntil(ControlProcess.processTimeout) { target.spawns.count == 1 })
     XCTAssertEqual(OrbePaths.SocketIdentity(at: path), identity)
     server.stop()

@@ -3,15 +3,29 @@ import Foundation
 public enum UnixSocket {
   private static let sendBufferSize: Int32 = 1024 * 1024
 
-  public static func listen(at path: String) throws(POSIXError) -> Int32 {
+  public static func bind(at path: String) throws(POSIXError) -> Int32 {
     let descriptor = try open()
     do throws(POSIXError) {
       // 受け付けたソケットにも引き継がれる。
       try prepare(descriptor)
-      try check(withAddress(of: path) { bind(descriptor, $0, $1) })
+      try check(withAddress(of: path) { Darwin.bind(descriptor, $0, $1) })
       // listen の前は誰もつなげないので、権限を絞る前につながれることは無い。
       try check(chmod(path, 0o600))
-      try check(Darwin.listen(descriptor, SOMAXCONN))
+    } catch {
+      close(descriptor)
+      throw error
+    }
+    return descriptor
+  }
+
+  public static func startListening(on descriptor: Int32) throws(POSIXError) {
+    try check(Darwin.listen(descriptor, SOMAXCONN))
+  }
+
+  public static func listen(at path: String) throws(POSIXError) -> Int32 {
+    let descriptor = try bind(at: path)
+    do throws(POSIXError) {
+      try startListening(on: descriptor)
     } catch {
       close(descriptor)
       throw error
