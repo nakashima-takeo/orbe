@@ -17,7 +17,7 @@ extension SessionController {
   func activateCurrent() {
     store.recordWorkspaceUse(current)
     selectionDidChange()
-    onChange?(.activeWorkspaceChanged)
+    notify(.activeWorkspaceChanged)
   }
 
   @discardableResult
@@ -26,19 +26,19 @@ extension SessionController {
     guard !trimmed.isEmpty else { return nil }
     store.createWorkspace(name: trimmed, rootPath: rootPath)
     openTab(workspaceIndex: activeWorkspace, cwd: current.rootPath, openedByJob: openedByJob)
-    onChange?(.activeWorkspaceChanged)
+    notify(.activeWorkspaceChanged)
     return store.current.id
   }
 
   func renameWorkspace(_ index: Int, to name: String) {
     guard store.renameWorkspace(index, to: name) else { return }
-    if index == activeWorkspace { onChange?(.chromeChanged) }
+    if index == activeWorkspace { notify(.chromeChanged) }
     scheduleSave()
   }
 
   func setWorkspaceDir(_ index: Int, to path: String) {
     guard store.setWorkspaceDir(index, to: path) else { return }
-    if index == activeWorkspace { onChange?(.chromeChanged) }
+    if index == activeWorkspace { notify(.chromeChanged) }
     scheduleSave()
     onWorkspaceDirChanged?()
   }

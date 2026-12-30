@@ -17,7 +17,7 @@ extension SessionController {
       scheduleSave()
     }
     if SettingsRegistry.customSoundSourceIDs.contains(change.id) { collectCustomSoundGarbage() }
-    onChange?(.settingApplied(change, scope, target))
+    notify(.settingApplied(change, scope, target))
   }
 
   func setDefaultAgent(_ command: String) {

@@ -54,9 +54,11 @@ final class SessionController {
       let home = FileManager.default.homeDirectoryForCurrentUser.path
       store.load(workspaces: [Workspace(name: "default", rootPath: home)], activeWorkspace: 0)
       newTab()
-      onChange?(.activeWorkspaceChanged)
+      notify(.activeWorkspaceChanged)
     }
     ensureHome()
     agentLauncher.syncAgentPluginOnLaunch()
   }
+
+  func notify(_ change: SessionChange) { onChange?(change) }
 }

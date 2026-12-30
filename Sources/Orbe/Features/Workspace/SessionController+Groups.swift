@@ -24,11 +24,11 @@ extension SessionController {
       tab.group = dest ?? TabGroup(key: key)
     } else if let dest {
       dest.addDocuments(of: old)
-      onChange?(.groupsMerging(from: old, into: dest))
+      notify(.groupsMerging(from: old, into: dest))
       tab.group = dest
     } else {
       old.rekey(key)
-      onChange?(.groupRekeyed(old))
+      notify(.groupRekeyed(old))
     }
   }
 }
