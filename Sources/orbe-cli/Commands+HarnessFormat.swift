@@ -214,14 +214,53 @@ func printHarnessPluginList(_ result: [String: Any]) {
         [
           text(plugin["name"]), text(plugin["source"]), state(plugin), enablement(plugin),
           overrideText(plugin),
-        ] + counts(plugin)))
+        ] + counts(plugin) + [pluginSource(plugin)]))
   }
   for stored in objects(result["unmatchedOverrides"]) {
     print(
       row(
         [text(stored["name"]), text(stored["catalogStatus"]), "-", enablement(stored)]
-          + Array(repeating: "-", count: 7)))
+          + Array(repeating: "-", count: 8)))
   }
+}
+
+private func shortCommit(_ value: Any?) -> String { String(text(value).prefix(7)) }
+
+private func pluginSource(_ plugin: [String: Any]) -> String {
+  guard let registration = plugin["registration"] as? [String: Any] else { return "-" }
+  if registration["kind"] as? String == "local" { return "local:\(text(registration["path"]))" }
+  return "github:\(text(registration["repository"]))@\(shortCommit(registration["commit"]))"
+    + " auto:\(flag(registration["autoUpdate"]) ? "on" : "off")"
+}
+
+func printHarnessPluginRegistration(_ result: [String: Any]) {
+  if let selection = result["selectionRequired"] as? [String: Any] {
+    stderrLine("error: this repository has several plugins; pass --plugin <name> for each one")
+    for plugin in objects(selection["plugins"]) {
+      stderrLine(
+        "  "
+          + row([
+            text(plugin["name"]), flag(plugin["selectable"]) ? "-" : text(plugin["reason"]),
+            text(plugin["description"]),
+          ]))
+    }
+    return
+  }
+  for plugin in objects(result["registered"]) {
+    print("registered: \(row([text(plugin["plugin"]), pluginSource(plugin)]))")
+  }
+  for plugin in objects(result["failed"]) {
+    stderrLine("failed: \(row([text(plugin["plugin"]), text(plugin["reason"])]))")
+  }
+}
+
+func printHarnessPluginUpdate(_ result: [String: Any]) {
+  let plugin = text(result["plugin"])
+  let commit = shortCommit(result["commit"])
+  print(
+    flag(result["updated"])
+      ? "updated: \(plugin) \(shortCommit(result["previousCommit"])) -> \(commit)"
+      : "up to date: \(plugin) \(commit)")
 }
 
 func printHarnessAgentList(_ result: [String: Any]) {

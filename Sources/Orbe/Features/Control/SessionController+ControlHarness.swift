@@ -174,7 +174,8 @@ extension SessionController {
       return .success(
         HarnessControlInspection(
           workspaceId: workspace.id, workspaceName: workspace.name, targetPath: path,
-          userRoot: userRoot.path, config: config, catalog: catalog))
+          userRoot: userRoot.path, config: config, catalog: catalog,
+          pluginChecks: harnessRuntime.pluginCoordinator.lastChecks))
     }
   }
 
@@ -206,7 +207,7 @@ extension SessionController {
   }
 
   @MainActor
-  private static func harnessConfigUnavailable(_ store: HarnessConfigStore) -> ControlError {
+  static func harnessConfigUnavailable(_ store: HarnessConfigStore) -> ControlError {
     ControlError(
       code: -32000,
       message:

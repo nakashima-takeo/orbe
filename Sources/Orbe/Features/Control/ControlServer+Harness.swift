@@ -62,10 +62,8 @@ extension ControlServer {
     guard let plugin else { throw p.missing("plugin") }
     guard let enabled else { throw p.missing("enabled") }
     let resolved = try p.harnessScope(scope, workspaceId: workspaceId)
-    guard HarnessIdentifier.isValidPluginName(plugin) else {
-      throw p.invalidIdentifier("plugin", plugin)
-    }
-    return target.controlHarnessPluginSet(plugin: plugin, enabled: enabled, scope: resolved)
+    return target.controlHarnessPluginSet(
+      plugin: try p.harnessPluginName(plugin), enabled: enabled, scope: resolved)
   }
 
   static func harnessPrioritySet(_ target: ControlHarnessTarget, _ p: ControlParams)
@@ -109,6 +107,11 @@ extension ControlServer {
 }
 
 extension ControlParams {
+  func harnessPluginName(_ raw: String) throws(ControlError) -> String {
+    guard HarnessIdentifier.isValidPluginName(raw) else { throw invalidIdentifier("plugin", raw) }
+    return raw
+  }
+
   fileprivate func harnessInspectionTarget() throws(ControlError) -> (UUID?, String?) {
     (try optionalWorkspaceId(), try optionalAbsolutePath("dir"))
   }

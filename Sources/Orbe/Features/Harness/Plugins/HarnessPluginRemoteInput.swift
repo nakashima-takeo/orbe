@@ -55,6 +55,8 @@ struct HarnessPluginRemote: Equatable, Sendable {
     self.repository = repository
   }
 
+  var fullName: String { "\(owner)/\(repository)" }
+
   func isSameRepository(as other: Self) -> Bool {
     host == other.host && owner.lowercased() == other.owner.lowercased()
       && repository.lowercased() == other.repository.lowercased()

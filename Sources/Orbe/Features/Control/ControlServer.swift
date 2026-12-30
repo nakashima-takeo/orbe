@@ -212,6 +212,16 @@ final class ControlServer {
       answer(id: id, conn: conn) { () throws(ControlError) in
         try handler(self.requireScreen(), params)
       }
+    case .task(let handler):
+      Task { @MainActor in
+        let result: Result<Any, ControlError>
+        do throws(ControlError) {
+          result = try await handler(self.requireTarget(), params)
+        } catch {
+          result = .failure(error)
+        }
+        self.queue.async { conn.respond(id: id, result: result) }
+      }
     case .connection(let handler):
       handler(self)(id, params, conn)
     case .jobs(let missing, let handler):

@@ -17,6 +17,8 @@ extension ControlWireTests {
       "config_list", "config_set", "create_workspace", "rename_workspace",
       "set_workspace_root", "remove_workspace", "restore_sessions",
       "harness_status", "harness_plugin_list", "harness_plugin_set", "harness_agent_list",
+      "harness_plugin_register", "harness_plugin_update", "harness_plugin_auto_update_set",
+      "harness_plugin_unregister",
       "harness_priority_list", "harness_priority_set", "harness_priority_note_set",
       "harness_trust_list", "harness_trust_revoke",
     ]

@@ -20,7 +20,7 @@ final class HarnessControlJSONTests: OrbeTestCase {
       config: HarnessConfigSnapshot(
         isAvailable: true, unavailableReason: nil,
         extensions: HarnessExtensionConfigState(plugins: plugins)),
-      catalog: catalog)
+      catalog: catalog, pluginChecks: [:])
   }
 
   func testUnmatchedPluginOverridesAreOrphanedOnlyWhenEveryListIsComplete() throws {
