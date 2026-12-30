@@ -63,6 +63,7 @@ final class AttentionController {
     case .tab(.needsAttention, let tab): notification(for: tab).map(deliver)
     default: break
     }
+    setNeedsRefresh()
   }
 
   func setNeedsRefresh() {

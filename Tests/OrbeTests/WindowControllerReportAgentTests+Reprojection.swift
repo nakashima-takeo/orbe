@@ -7,6 +7,7 @@ extension WindowControllerReportAgentTests {
 
   private func flushDelivered(_ wc: WindowController) {
     wc.flushChrome()
+    wc.session.attention.refresh()
   }
 
   func testWaitingReportsUpdateThePillWithoutAnotherNotification() throws {

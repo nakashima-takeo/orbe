@@ -54,6 +54,7 @@ extension WindowControllerReportAgentTests {
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "question")))
     fixture.wc.flushChrome()
+    fixture.wc.session.attention.refresh()
 
     XCTAssertEqual(fixture.wc.attentionStore.rows.map(\.tabId), [fixture.live.id])
     XCTAssertEqual(fixture.wc.attentionStore.transient?.row?.tabId, fixture.live.id)
@@ -76,11 +77,12 @@ extension WindowControllerReportAgentTests {
       report: AgentHookReport(
         agent: "claude", state: "waiting", sessionId: nil,
         message: AgentMessage(text: "question")))
-    fixture.wc.flushChrome()
+    fixture.wc.session.attention.refresh()
     let liveTab = try XCTUnwrap(fixture.workspace.tabs.first { $0.activated })
 
     fixture.wc.session.closeTab(liveTab, origin: .controlAPI)
     fixture.wc.flushChrome()
+    fixture.wc.session.attention.refresh()
 
     XCTAssertFalse(fixture.workspace.activated)
     XCTAssertEqual(fixture.workspace.tabs.count, 1)

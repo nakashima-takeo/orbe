@@ -193,7 +193,6 @@ final class WindowController: NSObject, NSWindowDelegate {
         selection: chromeSelection(of: current),
         location: chromeLocation,
         rollup: AgentRollup.ordered(AgentRollup.grandTotal(of: workspaces))))
-    session.attention.refresh()
     refreshClosedAgentsPalette()
     refreshTabAddMenuClosedAgents()
     refreshWorkspacePaletteLiveStates()

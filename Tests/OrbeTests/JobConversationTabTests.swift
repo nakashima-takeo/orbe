@@ -60,6 +60,7 @@ final class JobConversationTabTests: OrbeTestCase {
     XCTAssertTrue(wc.visibleTab === tab)
     XCTAssertEqual(tab.agentState, "waiting", "タブ自身の印は出す")
     wc.flushChrome()
+    wc.session.attention.refresh()
     XCTAssertEqual(
       wc.statusModel.strip.segments.map(\.isJob), [false, true], "ジョブのタブとして右端に並ぶ")
     XCTAssertEqual(wc.attentionStore.rows, [])

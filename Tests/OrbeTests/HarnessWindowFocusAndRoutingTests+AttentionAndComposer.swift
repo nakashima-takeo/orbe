@@ -23,7 +23,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let inq = try Support.waitForPermission(in: hub, title: "child-attention")
     pumpMain(
       until: {
-        wc.flushChrome()
+        wc.session.attention.refresh()
         return wc.attentionStore.rows.contains {
           $0.tabId == harnessTab.id && $0.state == "waiting" && $0.inquirySessionId == inq.sessionId
         }

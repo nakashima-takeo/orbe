@@ -189,7 +189,7 @@ extension JobConversationTabTests {
       wc.openConversation(of: notice)
       XCTAssertEqual(wc.visibleTab?.harnessBody?.conversationId, conversation)
     }
-    wc.flushChrome()
+    wc.session.attention.refresh()
     XCTAssertEqual(wc.attentionStore.count, 2, "会話をタブで開くと、件数が変わる")
 
     try allow(in: XCTUnwrap(wc.visibleTab?.harnessBody))

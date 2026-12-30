@@ -67,11 +67,13 @@ final class ChromeTabContextMenuTests: OrbeTestCase {
     let tab = tab(wc, at: 0)
     setReportedState(tab, "waiting", message: AgentMessage(text: "approve?", source: "tool"))
     wc.flushChrome()
+    wc.session.attention.refresh()
     XCTAssertEqual(wc.statusModel.strip.glyphs.first, .waiting, "前提: タブに waiting グリフが出ている")
     XCTAssertEqual(wc.attentionStore.rows.map(\.state), ["waiting"], "前提: Attention 一覧に載っている")
 
     wc.statusModel.onResetAgentState(wc.current.tabs[0].id)
     wc.flushChrome()
+    wc.session.attention.refresh()
 
     XCTAssertNil(wc.statusModel.strip.glyphs.first ?? nil, "タブグリフが消える")
     XCTAssertEqual(wc.statusModel.rollup.map(\.state), ["idle"], "横断ストリップは休止へ移る")
