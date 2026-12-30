@@ -51,10 +51,21 @@ final class HarnessFrontmatterDocumentParserTests: OrbeTestCase {
     }
   }
 
-  func testIgnoredKeysMayHaveTextAfterTheClosingBracket() throws {
-    let fields = try parse("argument-hint: [environment] [version]\nvalue: s").fields
-
-    XCTAssertEqual(fields.mapValues(\.value), ["value": .string("s")])
+  func testIgnoredKeysAreSkippedWithoutReadingTheirValues() throws {
+    let values: KeyValuePairs<String, String> = [
+      "行頭で閉じる配列": "[\n  a\n]",
+      "行頭で閉じるマップ": "{\n  a: b\n}",
+      "閉じ括弧の後ろの文字": "[environment] [version]",
+      "閉じ括弧の後ろから次の行へ続く値": "[a] [b\n  c]",
+      "コメントに見える文字": "[issue #1]",
+      "閉じ忘れ": "[a",
+      "括弧の不一致": "[a}",
+      "引用符の閉じ忘れ": "['a]",
+    ]
+    for (label, value) in values {
+      let fields = try parse("ignored: \(value)\nvalue: s").fields
+      XCTAssertEqual(fields.mapValues(\.value), ["value": .string("s")], label)
+    }
   }
 
   private func assertValue(

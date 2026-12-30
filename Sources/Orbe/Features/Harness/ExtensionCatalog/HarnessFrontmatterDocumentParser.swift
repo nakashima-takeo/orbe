@@ -142,7 +142,7 @@ enum HarnessFrontmatterDocumentParser {
       }
       let rest = skipHorizontalSpaces(afterColon)
       guard capturedKeys.contains(key) else {
-        index = try skipIgnoredValue(rest: rest, lines: lines, from: index + 1)
+        index = skipIgnoredValue(rest: rest, lines: lines, from: index + 1)
         continue
       }
       let (value, next) = try parseFieldValue(rest: rest, lines: lines, index: index)
@@ -194,24 +194,17 @@ enum HarnessFrontmatterDocumentParser {
     return (String(line[..<colon]), afterColon)
   }
 
+  /// `argument-hint: [issue #1] [b]` のような YAML として不正な値でも文書を無効にしないよう、
+  /// 中身を解釈せず、続きの行を行頭の形だけで見分ける。
   private static func skipIgnoredValue(rest: ScalarSlice, lines: [ScalarSlice], from start: Int)
-    throws -> Int
+    -> Int
   {
-    if rest.first == "[" || rest.first == "{" {
-      // `argument-hint: [a] [b]` のように、閉じ括弧の後ろへ文字が続く書き方も受け入れる。
-      return try skipFlowCollection(rest, lines: lines, from: start).next
-    }
     let allowsSequence = rest.isEmpty || rest.first == "#"
-    var index = start
-    while index < lines.count {
-      let line = lines[index]
-      if isBlankOrCommentLine(line) || line.first == " " || (allowsSequence && isDashLine(line)) {
-        index += 1
-        continue
-      }
-      break
-    }
-    return index
+    let allowsClosing = rest.first == "[" || rest.first == "{"
+    return lines[start...].firstIndex { line in
+      !(isBlankOrCommentLine(line) || line.first == " " || (allowsSequence && isDashLine(line))
+        || (allowsClosing && (line.first == "]" || line.first == "}")))
+    } ?? lines.endIndex
   }
 
   private static func skipFlowCollection(
@@ -254,7 +247,7 @@ enum HarnessFrontmatterDocumentParser {
       guard next < lines.endIndex,
         startsBlockCollection(lines[next], lineNumber: firstFrontmatterLine + next)
       else { return (.null, next) }
-      return (.collection, try skipIgnoredValue(rest: rest, lines: lines, from: next))
+      return (.collection, skipIgnoredValue(rest: rest, lines: lines, from: next))
     }
     if rest.first == "|" || rest.first == ">" {
       let (text, next) = try parseBlockScalar(header: rest, lines: lines, from: index + 1)

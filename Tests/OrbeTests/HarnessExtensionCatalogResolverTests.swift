@@ -75,7 +75,7 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
     try Fixture.write("---\nname: y\n---\n", to: orbe.appendingPathComponent("skills/y/SKILL.md"))
     try Fixture.agent(in: orbe, "r", description: "リポジトリ版")
     try Fixture.write(
-      "---\nname: r\ntools: [Read}\ndescription: 確認\n---\n",
+      "---\nname: r\ndescription: [確認}\n---\n",
       to: orbe.appendingPathComponent("agents/a/r.md"))
     try Fixture.write(
       "---\nname: ''\ndescription: 確認\n---\n", to: orbe.appendingPathComponent("agents/b/r.md"))
