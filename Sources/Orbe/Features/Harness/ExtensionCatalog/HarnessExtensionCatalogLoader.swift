@@ -142,13 +142,13 @@ enum HarnessExtensionCatalogLoader {
     let fileName = HarnessHooksManifestParser.fileName
     if reader.hasOptionalChild(fileName) { return true }
     let outcome = reader.withSubdirectory("plugins") { pluginsReader -> Bool in
-      let scan = pluginsReader.scanContainer(.plugins)
+      let scan = pluginsReader.scanPlugins()
       if scan.incomplete { return true }
       return scan.candidates.contains { candidate in
         guard candidate.prefailure == nil, !excluded.contains(candidate.name),
           HarnessIdentifier.isValidPluginName(candidate.name)
         else { return false }
-        let plugin = pluginsReader.withSubdirectory(candidate.name) {
+        let plugin = pluginsReader.withPluginRoot(candidate.name) {
           $0.hasOptionalChild(fileName)
         }
         if case .opened(true) = plugin { return true }
@@ -242,11 +242,12 @@ enum HarnessExtensionCatalogLoader {
   ) -> LayerOutcome {
     var budget = HarnessExtensionPackageReader.LayerBudget()
     var layer = LayerLoad(
-      source: reader.source, standalone: loadPackage(reader, plugin: nil, budget: &budget))
+      source: reader.source,
+      standalone: loadPackage(reader, plugin: nil, layout: .standalone, budget: &budget).package)
     var excludedPlugins = loadsExcluded ? PluginsLoad() : nil
     let pluginsPath = reader.childPath("plugins")
     let outcome = reader.withSubdirectory("plugins") { pluginsReader in
-      let scan = pluginsReader.scanContainer(.plugins)
+      let scan = pluginsReader.scanPlugins()
       layer.plugins.isListIncomplete = scan.incomplete
       layer.plugins.diagnostics = scan.diagnostics.map {
         HarnessExtensionLayerDiagnostic(

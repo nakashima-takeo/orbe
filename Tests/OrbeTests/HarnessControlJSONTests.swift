@@ -87,10 +87,10 @@ final class HarnessControlJSONTests: OrbeTestCase {
     let agents = try XCTUnwrap(list["agents"] as? [[String: Any]])
     XCTAssertEqual(
       agents.map { $0["relativePath"] as? String },
-      ["agents/b/check.md", "agents/a/check.md", "agents/c/check.md", "agents/personal/check.md"])
-    XCTAssertEqual(agents.map { $0["active"] as? Bool }, [false, false, false, true])
-    XCTAssertEqual(
-      agents.map { $0["validity"] as? String }, ["invalid", "invalid", "invalid", "valid"])
+      ["agents/b/check.md", "agents/a/check.md", "agents/personal/check.md"],
+      "同じファイルを指すリンクは 1 件にまとめる")
+    XCTAssertEqual(agents.map { $0["active"] as? Bool }, [false, false, true])
+    XCTAssertEqual(agents.map { $0["validity"] as? String }, ["invalid", "invalid", "valid"])
   }
 
   func testStatusOmitsSecretValuesAndBodies() throws {

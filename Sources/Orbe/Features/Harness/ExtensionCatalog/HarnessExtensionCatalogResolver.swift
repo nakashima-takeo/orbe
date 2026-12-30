@@ -111,16 +111,18 @@ enum HarnessExtensionCatalogResolver {
     collided: Set<String>
   ) -> HarnessExtensionStandaloneView {
     let isRepository = package.source == .repository
+    let counterpartSkills = Dictionary(grouping: counterpart?.skills ?? [], by: \.name)
     let skills = package.skills.map { skill in
-      let other = counterpart?.skills.first { $0.name == skill.name }
+      let others = counterpartSkills[skill.name]
+      let other = others?.first { $0.validity == .valid } ?? others?.first
       let (status, isActive) = standaloneRelation(
         validity: skill.validity, otherValidity: other?.validity, isRepository: isRepository,
         isTrusted: isTrusted)
       return HarnessExtensionSkillEntry(skill: skill, isActive: isActive, overrideStatus: status)
     }
-    let counterparts = Dictionary(grouping: counterpart?.agents ?? [], by: \.name)
+    let counterpartAgents = Dictionary(grouping: counterpart?.agents ?? [], by: \.name)
     let agents = package.agents.map { agent in
-      let others = counterparts[agent.name]
+      let others = counterpartAgents[agent.name]
       let other = others?.first { $0.validity == .valid } ?? others?.first
       let (status, isActive) = standaloneRelation(
         validity: agent.validity, otherValidity: other?.validity, isRepository: isRepository,

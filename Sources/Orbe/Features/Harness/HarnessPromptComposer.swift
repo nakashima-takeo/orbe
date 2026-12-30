@@ -102,7 +102,8 @@ enum HarnessPromptComposer {
       switch catalog.runtime.resolveAgentForResume(identity) {
       case .available(let active):
         let definition = HarnessAgentDefinition(
-          identity: active.identity, instructions: active.instructions)
+          identity: active.identity, pluginRootPath: active.pluginRootPath,
+          instructions: active.instructions)
         return composeForRuntime(
           kind: kind, session: .child(agent: definition, canSpawnAgent: true),
           workspaceId: workspaceId, preloaded: catalog, config: config)
@@ -288,9 +289,13 @@ extension HarnessPromptComposer {
     guard let instructions = agent.instructions else { return nil }
     let trimmedBody = HarnessInstructionText.normalizeForPrompt(instructions)
     guard !trimmedBody.isEmpty else { return nil }
+    let placeholders = HarnessMessages.placeholderLocations(
+      in: trimmedBody, pluginRootPath: agent.pluginRootPath)
+    let body = (placeholders.isEmpty ? [] : [placeholders.joined(separator: "\n")]) + [trimmedBody]
+    let content = body.joined(separator: "\n\n")
     return HarnessPromptSection(
-      kind: .agentBody(agent.identity), text: "# エージェントの指示: \(agent.name)\n\n\(trimmedBody)",
-      body: trimmedBody)
+      kind: .agentBody(agent.identity), text: "# エージェントの指示: \(agent.name)\n\n\(content)",
+      body: content)
   }
 
   private static func normalizedInstruction(

@@ -110,7 +110,7 @@ enum HarnessPluginRows {
         (.success, Color.theme.success)
       }
     let title = safeName(group.name)
-    let displayName = group.manifest?.displayName.map {
+    let displayName = (group.manifest?.displayName ?? group.manifest?.name).map {
       HarnessTextSanitizer.sanitizeTitle($0, limit: 80)
     }
     let layer = layerText(group, l10n: l10n)
@@ -152,7 +152,7 @@ enum HarnessPluginRows {
     var parts = [l10n.string(.settingsHarnessPluginsStatusEnabled)]
     if let package = group.package {
       let counts: [(L10nKey, Int)] = [
-        (.settingsHarnessExtCountSkills, package.skills.count),
+        (.settingsHarnessExtCountSkills, package.skillGroups.count),
         (.settingsHarnessExtCountAgents, package.agentGroups.count),
         (.settingsHarnessExtCountMcp, package.mcpServers.count),
         (.settingsHarnessExtCountHooks, package.hooks.count),

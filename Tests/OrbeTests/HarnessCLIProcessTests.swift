@@ -30,12 +30,12 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       run(["plugin", "disable", "kit", "--workspace", "current"]),
       "ok: kit disabled [workspace:\(workspace)]")
     XCTAssertEqual(
-      run(["plugin", "list"]), "kit\torphaned\t-\tdisabled(ws)\t-\t-\t-\t-\t-\t-",
+      run(["plugin", "list"]), "kit\torphaned\t-\tdisabled(ws)\t-\t-\t-\t-\t-\t-\t-",
       "カタログに無いプラグインの設定を確認できる")
     XCTAssertEqual(
       run(["plugin", "enable", "kit", "--workspace", "current"]),
       "ok: kit enabled [workspace:\(workspace)]")
-    XCTAssertEqual(run(["plugin", "list"]), "kit\torphaned\t-\tenabled(ws)\t-\t-\t-\t-\t-\t-")
+    XCTAssertEqual(run(["plugin", "list"]), "kit\torphaned\t-\tenabled(ws)\t-\t-\t-\t-\t-\t-\t-")
     XCTAssertEqual(
       run(["plugin", "unset", "kit", "--workspace", workspace]),
       "unset: kit [workspace:\(workspace)] (effective: enabled)")
@@ -121,7 +121,7 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       "ok: kit disabled [workspace:\(background)]")
     XCTAssertEqual(
       run(control, ["plugin", "list", "--workspace", background]),
-      "kit\torphaned\t-\tdisabled(ws)\t-\t-\t-\t-\t-\t-", "指定した背景 WS の上書きを読む")
+      "kit\torphaned\t-\tdisabled(ws)\t-\t-\t-\t-\t-\t-\t-", "指定した背景 WS の上書きを読む")
     XCTAssertEqual(run(control, ["plugin", "list"]), "", "背景 WS の上書きはアクティブ WS に混ざらない")
     XCTAssertEqual(
       run(control, ["plugin", "unset", "kit", "--workspace", background]),
@@ -174,28 +174,48 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       cells.last?.hasPrefix("a review orphaned forged") == true, String(cells.last ?? ""))
   }
 
-  func testStatusCountsOneAgentButIdentifiesEachCollidingFileAndDiagnostic() throws {
+  func testStatusCountsNamesAndNotesButIdentifiesEachCollidingFileAndDiagnostic() throws {
     let repo = TestScratch.caseDir.appendingPathComponent("repo")
     let kit = repo.appendingPathComponent(".orbe/plugins/kit")
-    try ExtensionCatalogFixture.agent(in: kit, "a/check")
-    try ExtensionCatalogFixture.agent(in: kit, "b/check")
+    for folder in ["a", "b"] {
+      try ExtensionCatalogFixture.agent(in: kit, "\(folder)/check")
+      try ExtensionCatalogFixture.write(
+        "---\ndescription: 説明\n---\n",
+        to: kit.appendingPathComponent("skills/\(folder)/check/SKILL.md"))
+    }
+    try ExtensionCatalogFixture.write("x", to: kit.appendingPathComponent("commands/run.md"))
+    try ExtensionCatalogFixture.mcp(
+      in: kit, #"{"mcpServers": {"off": {"command": "node", "disabled": true}}}"#)
     let control = try startControlProcess()
 
     let status = run(control, ["status", "--dir", repo.path])
     let rows = status.components(separatedBy: "\n").map {
       $0.trimmingCharacters(in: .whitespaces).components(separatedBy: "\t")
     }
-    let counts = try XCTUnwrap(rows.first { $0.first == "kit" }?.last)
-    XCTAssertTrue(counts.split(separator: " ").contains("agents:1"))
-    XCTAssertTrue(counts.split(separator: " ").contains("diag:2"))
+    XCTAssertEqual(
+      rows.first { $0.first == "kit" }?.last,
+      "skills:1 agents:1 mcp:1 hooks:0 diag:4 notes:2")
+    XCTAssertEqual(
+      rows.filter { $0.first == "skill" }.map { Array($0.dropFirst(4)) },
+      [["skills/a/check/SKILL.md", "-"], ["skills/b/check/SKILL.md", "-"]])
+    XCTAssertEqual(rows.first { $0.first == "mcp" }?.dropFirst(1).prefix(2), ["off", "skipped"])
     let agents = rows.filter { $0.first == "agent" }
     XCTAssertEqual(
       agents.map { Array($0.dropFirst(4)) },
       [["agents/a/check.md", "-", "-"], ["agents/b/check.md", "-", "-"]])
-    let diagnostics = rows.filter { $0.dropLast().last == "agentNameCollision" }
+    let errors = rows.filter { $0.first == "error" }
     XCTAssertEqual(
-      diagnostics.map { $0.last?.components(separatedBy: ": ").first },
-      ["kit:check (agents/a/check.md)", "kit:check (agents/b/check.md)"])
+      errors.map { $0.last?.components(separatedBy: ": ").first },
+      [
+        "kit:check (skills/a/check/SKILL.md)", "kit:check (skills/b/check/SKILL.md)",
+        "kit:check (agents/a/check.md)", "kit:check (agents/b/check.md)",
+      ])
+    XCTAssertEqual(
+      errors.map { $0.dropLast().last },
+      ["skillNameCollision", "skillNameCollision", "agentNameCollision", "agentNameCollision"])
+    XCTAssertEqual(
+      rows.filter { $0.first == "note" }.map { $0.dropLast().last },
+      ["unsupportedComponent", "unsupportedMCPField"])
   }
 
   func testIncompleteCatalogShowsUnknownAndWarnsOnStderr() throws {
@@ -208,7 +228,7 @@ final class HarnessCLIProcessTests: OrbeTestCase {
     XCTAssertEqual(outcome.status, 0, outcome.stderr)
     XCTAssertEqual(
       outcome.stdout.trimmingCharacters(in: .newlines),
-      "kit\tunknown\t-\tdisabled\t-\t-\t-\t-\t-\t-")
+      "kit\tunknown\t-\tdisabled\t-\t-\t-\t-\t-\t-\t-")
     XCTAssertTrue(
       outcome.stderr.hasPrefix("warning: catalog is incomplete (repositoryInspection"),
       outcome.stderr)

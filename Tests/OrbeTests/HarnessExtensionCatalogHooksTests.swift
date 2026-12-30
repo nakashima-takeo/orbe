@@ -19,6 +19,7 @@ final class HarnessExtensionCatalogHooksTests: OrbeTestCase {
     )
     try Fixture.hooks(in: orbe, #"{"hooks": {"SessionStart": [{"command": "/usr/bin/true"}]}}"#)
     let zeta = home.appendingPathComponent("plugins/zeta")
+    try Fixture.write("{}", to: zeta.appendingPathComponent(".claude-plugin/plugin.json"))
     try Fixture.hooks(in: zeta, #"{"hooks": {"SessionStart": [{"command": "zeta-hook"}]}}"#)
     let alpha = orbe.appendingPathComponent("plugins/alpha")
     try Fixture.executable(at: alpha.appendingPathComponent("run"))

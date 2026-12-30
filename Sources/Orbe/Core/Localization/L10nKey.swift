@@ -530,6 +530,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessExtShowInstructions
   case settingsHarnessExtHideInstructions
   case settingsHarnessExtInvalidBadge
+  case settingsHarnessExtSkippedBadge
   case settingsHarnessExtCollisionBadge
   case settingsHarnessExtReplacesUser
   case settingsHarnessExtPackageUnreadable
@@ -549,6 +550,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessExtMetaTerms
   case settingsHarnessExtMetaKeywords
   case settingsHarnessExtSecDiagnostics
+  case settingsHarnessExtSecUnsupported
   case settingsHarnessRepoTrustBreadcrumb
   case settingsHarnessRepoTrustScopeGit
   case settingsHarnessRepoTrustScopeFolder
