@@ -36,7 +36,7 @@ func isNonInteractiveLaunch(
   switch agent {
   case "claude":
     // 対話の claude は非対話の親から種別を受け継ぎ、背景の会話は対話でも ATTENDED が 0 なので、片方では決まらない。
-    return env["CLAUDE_CODE_ENTRYPOINT"]?.hasPrefix("sdk-") == true
+    return env["CLAUDE_CODE_ENTRYPOINT"] == "sdk-cli"
       && env["CLAUDE_CODE_SESSION_ATTENDED"] == "0"
   case "codex":
     return cliArguments().flatMap(firstCodexWord).map(["exec", "e", "review"].contains) ?? false

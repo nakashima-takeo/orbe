@@ -156,7 +156,6 @@ final class ReportLogicTests: XCTestCase {
 
   func testNonInteractiveLaunchesAreFiltered() {
     XCTAssertTrue(isNonInteractiveClaude(entrypoint: "sdk-cli", attended: "0"), "claude -p")
-    XCTAssertTrue(isNonInteractiveClaude(entrypoint: "sdk-py", attended: "0"), "Agent SDK の claude")
     for commandLine in [
       "codex exec --json x",
       "codex e x",
@@ -173,8 +172,9 @@ final class ReportLogicTests: XCTestCase {
       ("対話の claude", "cli", "1"),
       ("非対話の claude の下で起動した対話の claude", "sdk-cli", "1"),
       ("背景のセッションの claude", "cli", "0"),
+      ("Agent SDK を使うプログラムが起動した claude", "sdk-ts", "0"),
       ("応答する人の有無を示さない版の claude", "sdk-cli", nil),
-      ("起動の種別を示さない版の claude", nil, nil),
+      ("起動の種別を示さない版の claude", nil, "0"),
     ] {
       XCTAssertFalse(isNonInteractiveClaude(entrypoint: entrypoint, attended: attended), launch)
     }
@@ -183,6 +183,7 @@ final class ReportLogicTests: XCTestCase {
       "codex --no-daemon resume review",
       "codex -p review",
       "codex -- exec",
+      "codex app-server --listen stdio://",
     ] {
       XCTAssertFalse(isNonInteractiveCodex(commandLine), commandLine)
     }
