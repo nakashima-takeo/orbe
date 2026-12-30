@@ -18,7 +18,7 @@ final class SidebarScrollbarTests: OrbeTestCase {
 
   @MainActor
   private struct Tree {
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let pane: EditorPaneView
     let window: NSWindow
     let scroll: NSScrollView
@@ -50,19 +50,19 @@ final class SidebarScrollbarTests: OrbeTestCase {
         at: dir.appendingPathComponent(String(format: "d%02d", index)),
         withIntermediateDirectories: true)
     }
-    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = LoneTab(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     if let opening {
       let file = dir.appendingPathComponent(opening)
       try "x\n".write(to: file, atomically: true, encoding: .utf8)
-      _ = try tab.group.editor.open(file, as: .pinned)
+      _ = try tab.faces.editor.open(file, as: .pinned)
     }
     let window = hostEditor(tab, width: 900, height: 240)
     placeOffscreen(window)
-    let scroll = try XCTUnwrap(scrollView(in: tab.group.view.editor.sideHost))
+    let scroll = try XCTUnwrap(scrollView(in: tab.faces.view.editor.sideHost))
     let document = try XCTUnwrap(scroll.documentView)
     pumpMain(until: { document.frame.height > scroll.documentVisibleRect.height * 2 }, "ツリーが溢れる")
     return Tree(
-      tab: tab, pane: tab.group.view.editor, window: window, scroll: scroll, document: document)
+      tab: tab, pane: tab.faces.view.editor, window: window, scroll: scroll, document: document)
   }
 
   private func thumbCenter(_ tree: Tree) throws -> NSPoint {
@@ -267,7 +267,7 @@ final class SidebarScrollbarTests: OrbeTestCase {
 
     pane.filesPanel = .search
     pumpMain(until: { self.scrollView(in: pane.sideHost) !== tree.scroll }, "ツリーが外れる")
-    _ = try tree.tab.group.editor.open(file, as: .pinned)
+    _ = try tree.tab.faces.editor.open(file, as: .pinned)
     XCTAssertEqual(pane.tree.selected, "d38/f.txt", "前提: 隠れている間に選択が替わる")
     pane.showExplorer()
     pumpMain(

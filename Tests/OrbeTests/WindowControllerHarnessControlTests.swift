@@ -144,16 +144,17 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
     guard case .success = wc.controlOpenFile(tabId: tab.id, path: "a.txt") else {
       return XCTFail("ハーネス単独連で open_file が成功する")
     }
-    XCTAssertTrue(tab.group.view.isEditorOpen)
+    XCTAssertTrue(wc.faces(of: tab.group).view.isEditorOpen)
     XCTAssertEqual(
-      tab.group.editor.activeDocument?.url, repo.url("a.txt").resolvingSymlinksInPath())
+      wc.faces(of: tab.group).editor.activeDocument?.url,
+      repo.url("a.txt").resolvingSymlinksInPath())
 
     guard case .success = wc.controlOpenDiff(tabId: tab.id, path: "a.txt", kind: .workingTree)
     else {
       return XCTFail("ハーネス単独連で open_diff が成功する")
     }
     XCTAssertEqual(
-      tab.group.view.editor.diff?.id,
+      wc.faces(of: tab.group).view.editor.diff?.id,
       EditorDiff.Key(root: repo.root, path: "a.txt", kind: .workingTree))
   }
 

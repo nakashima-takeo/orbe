@@ -16,7 +16,7 @@ extension EditorDiffStageTests {
     try repo.write("a.txt", lines.joined(separator: "\n") + "\n")
 
     let (tab, _) = makeTab(width: 1280, height: 540)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let opened = try openAllChangesPane(pane, path: "a.txt", waitForSide: true)
     let diff = opened.diff
     pumpMain(until: { diff.stageProgress == DiffStageProgress(staged: 1, total: 2) }, "3 層進捗 1/2")
@@ -113,13 +113,13 @@ extension EditorDiffStageTests {
     XCTAssertTrue(repo.git(["add", "-N", "ita.txt"]).isSuccess)
 
     let (tab, _) = makeTab(width: 900, height: 500)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     pane.scm.isLive = true
     pane.scm.isShown = true
     pumpMain(until: { pane.scm.changes.changes.count == 3 }, "3 ファイルの変更検知")
-    tab.group.editor.selectScreen(.changes)
+    tab.faces.editor.selectScreen(.changes)
 
-    let tracked = try tab.group.editor.openDiff(key("a.txt", .workingTree))
+    let tracked = try tab.faces.editor.openDiff(key("a.txt", .workingTree))
     pumpMain(until: { tracked.isCaughtUp }, "通常追跡 diff 準備")
     let trackedDiscard = try XCTUnwrap(
       tracked.gutterActions.firstIndex { $0.operation == .discard })
@@ -149,9 +149,9 @@ extension EditorDiffStageTests {
   }
 
   private func verifyOneSidedDiscard(
-    path: String, afterPartial: String, tab: WorkspaceTab, pane: EditorPaneView
+    path: String, afterPartial: String, tab: LoneTab, pane: EditorPaneView
   ) throws {
-    let diff = try tab.group.editor.openDiff(key(path, .workingTree))
+    let diff = try tab.faces.editor.openDiff(key(path, .workingTree))
     pumpMain(until: { diff.isCaughtUp }, "\(path) diff 準備")
     let list = try XCTUnwrap(pane.diffList)
     let surface = try XCTUnwrap(diff.newSurface)
@@ -197,13 +197,13 @@ extension EditorDiffStageTests {
     XCTAssertTrue(repo.git(["rm", "--cached", "-q", "du.txt"]).isSuccess)
 
     let (tab, _) = makeTab(width: 900, height: 500)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     pane.scm.isLive = true
     pane.scm.isShown = true
     pumpMain(until: { pane.scm.changes.changes.count == 3 }, "3 ファイルの変更検知")
-    tab.group.editor.selectScreen(.changes)
+    tab.faces.editor.selectScreen(.changes)
 
-    let tracked = try tab.group.editor.openDiff(key("a.txt", .workingTree))
+    let tracked = try tab.faces.editor.openDiff(key("a.txt", .workingTree))
     pumpMain(until: { tracked.isCaughtUp }, "通常追跡準備")
     let trackedDiscard = try XCTUnwrap(
       tracked.gutterActions.first { $0.operation == .discard })
@@ -211,7 +211,7 @@ extension EditorDiffStageTests {
     else { return XCTFail("通常追跡の全行破棄は ready(.discard)") }
     XCTAssertFalse(trackedTrashes, "通常追跡ファイルの全行破棄はゴミ箱行きにならない")
 
-    let empty = try tab.group.editor.openDiff(key("empty.txt", .workingTree))
+    let empty = try tab.faces.editor.openDiff(key("empty.txt", .workingTree))
     pumpMain(until: { empty.isCaughtUp }, "0 バイト未追跡準備")
     let emptyDiscard = try XCTUnwrap(empty.gutterActions.firstIndex { $0.operation == .discard })
     empty.surface(try XCTUnwrap(empty.newSurface), didPressGutterButton: emptyDiscard)
@@ -224,7 +224,7 @@ extension EditorDiffStageTests {
           && !FileManager.default.fileExists(atPath: self.repo.url("empty.txt").path)
       }, "0 バイト未追跡がゴミ箱へ移動")
 
-    let du = try tab.group.editor.openDiff(key("du.txt", .workingTree))
+    let du = try tab.faces.editor.openDiff(key("du.txt", .workingTree))
     pumpMain(until: { du.isCaughtUp }, "DU 準備")
     let duDiscard = try XCTUnwrap(du.gutterActions.firstIndex { $0.operation == .discard })
     du.surface(try XCTUnwrap(du.newSurface), didPressGutterButton: duDiscard)
@@ -249,12 +249,12 @@ extension EditorDiffStageTests {
   func testMissingWorktreePartialDiscardRestoreAndStagedDeletionUnstage() throws {
     try FileManager.default.removeItem(at: repo.url("a.txt"))
     let (tab, _) = makeTab(width: 900, height: 500)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     pane.scm.isLive = true
     pane.scm.isShown = true
     pumpMain(until: { pane.scm.changes.changes.map(\.path) == ["a.txt"] }, "作業ツリー削除検知")
-    let missingDiff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
+    let missingDiff = try tab.faces.editor.openDiff(key("a.txt", .workingTree))
+    tab.faces.editor.selectScreen(.changes)
     pumpMain(until: { missingDiff.isCaughtUp }, "欠損 diff 準備")
     XCTAssertNil(missingDiff.document, "前提: 作業ツリー欠損では文書なし")
     let discardID = try XCTUnwrap(missingDiff.gutterActions.firstIndex { $0.operation == .discard })
@@ -335,7 +335,7 @@ extension EditorDiffStageTests {
     let indexBefore = repo.git(["rev-parse", ":a.txt"]).stdoutText
 
     let (tab, _) = makeTab(width: 1280, height: 540)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let opened = try openAllChangesPane(pane, path: "a.txt", waitForSide: true)
     let diff = opened.diff
     pumpMain(until: { diff.stageProgress == DiffStageProgress(staged: 1, total: 2) }, "3 層準備")

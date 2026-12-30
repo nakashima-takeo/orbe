@@ -43,7 +43,7 @@ extension ProjectSearchPaneTests {
       hosted.pane.document?.url, url, "\(message): 待っていた一致に入れ替わらない", line: line)
     XCTAssertTrue(hosted.window.firstResponder === responder, "\(message): 焦点は動かない", line: line)
     XCTAssertFalse(
-      hosted.tab.group.editor.documents.contains { $0.url == hosted.repo.url("b.txt") },
+      hosted.tab.faces.editor.documents.contains { $0.url == hosted.repo.url("b.txt") },
       "\(message): 待っていた一致は開かない", line: line)
   }
 

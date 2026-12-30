@@ -46,7 +46,7 @@ extension HarnessTerminationAndCloseGateTests {
     composer.updateDraftFromUser("保存済み")
     store.flushPendingComposerDrafts()
     composer.updateDraftFromUser("本文")
-    edit(try tab.group.editor.open(repo.url("a.txt"), as: .pinned))
+    edit(try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned))
 
     wc.closeTab(tab, origin: .gesture)
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertThirdButtonReturn)

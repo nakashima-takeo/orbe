@@ -63,7 +63,7 @@ extension EditorDiffStageTests {
     try repo.addSubmodule("sub")
     try repo.write("sub/dirty.txt", "d\n")
     let (tab, _) = makeTab(width: 900, height: 500)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     pane.scm.isLive = true
     pane.scm.isShown = true
     pumpMain(
@@ -109,7 +109,7 @@ extension EditorDiffStageTests {
     _ = repo.git(["merge", "side"])
 
     let (tab, _) = makeTab(width: 900, height: 500)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     pane.scm.isLive = true
     pane.scm.isShown = true
     pumpMain(
@@ -206,16 +206,16 @@ extension EditorDiffStageTests {
 
     try repo.write("a.txt", "CHANGED\nline 1\n")
     let (tab, _) = makeTab(width: 900, height: 500)
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(key("a.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
+    let pane = tab.faces.view.editor
+    let diff = try tab.faces.editor.openDiff(key("a.txt", .workingTree))
+    tab.faces.editor.selectScreen(.changes)
     pumpMain(until: { diff.content == .ready && diff.applied?.plan != nil })
     diff.surface(
       try XCTUnwrap(diff.newSurface),
       didSelectNumbers: .toggle(.document(0), group: DiffStageBucket.unstaged.rawValue))
     XCTAssertFalse(pane.selectionBannerHost.isHidden, "前提: Changes でバナー表示中")
-    let doc = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
-    tab.group.editor.selectScreen(.files)
+    let doc = try tab.faces.editor.open(repo.url("a.txt"), as: .pinned)
+    tab.faces.editor.selectScreen(.files)
     pane.layoutSubtreeIfNeeded()
     XCTAssertTrue(pane.selectionBannerHost.isHidden, "Files 画面では選択バナーを出さない")
     let docSurface = try XCTUnwrap(doc.surface as? MetalTextSurface)

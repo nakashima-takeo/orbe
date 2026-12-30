@@ -51,8 +51,8 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     XCTAssertNil(visibleHoverText(surface), "非表示の端末では表示しない")
     surface.isHidden = false
 
-    let cover = NSView(frame: fx.tab.group.view.bounds)
-    fx.tab.group.view.addSubview(cover)
+    let cover = NSView(frame: fx.controller.faces(of: fx.tab.group).view.bounds)
+    fx.controller.faces(of: fx.tab.group).view.addSubview(cover)
     XCTAssertTrue(dispatchMouseOverLink("https://example.com/covered", surface: ptr))
     nextTurn()
     XCTAssertNil(visibleHoverText(surface), "前面ビューに遮蔽されているときは表示しない")
@@ -76,7 +76,7 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     XCTAssertEqual(surface.linkHover?.model.corner, .bottomRight, "左下帯進入で右下へ退避する")
 
     let cover = NSView(frame: NSRect(x: 400, y: 0, width: 400, height: 500))
-    fx.tab.group.view.addSubview(cover)
+    fx.controller.faces(of: fx.tab.group).view.addSubview(cover)
     let coveredPoint = cover.convert(NSPoint(x: 100, y: 100), to: nil)
     surface.mouseMoved(
       with: try makeMouseEvent(.mouseMoved, at: coveredPoint, flags: [], in: window))
@@ -151,17 +151,17 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     wc.dismissPalette()
 
     try showHover("https://example.com/editor", on: surface, ptr: ptr)
-    fx.tab.group.view.reduceMotion = false
-    fx.tab.group.view.show(.editor, animated: true)
-    XCTAssertTrue(fx.tab.group.view.isFading, "前提: エディター切替フェード中である")
+    fx.controller.faces(of: fx.tab.group).view.reduceMotion = false
+    fx.controller.faces(of: fx.tab.group).view.show(.editor, animated: true)
+    XCTAssertTrue(fx.controller.faces(of: fx.tab.group).view.isFading, "前提: エディター切替フェード中である")
     XCTAssertNil(visibleHoverText(surface), "エディター切替はフェード完了を待たず即消える")
-    fx.tab.group.view.show(.tab, animated: false)
+    fx.controller.faces(of: fx.tab.group).view.show(.tab, animated: false)
     window.contentView?.layoutSubtreeIfNeeded()
 
     try showHover("https://example.com/peek", on: surface, ptr: ptr)
-    fx.tab.group.view.show(.peek, animated: false)
+    fx.controller.faces(of: fx.tab.group).view.show(.peek, animated: false)
     XCTAssertNil(visibleHoverText(surface), "⌥ 透かし切替で即消える")
-    fx.tab.group.view.show(.tab, animated: false)
+    fx.controller.faces(of: fx.tab.group).view.show(.tab, animated: false)
     window.contentView?.layoutSubtreeIfNeeded()
 
     for item in lifecycleClearCases(window: window, surface: surface) {

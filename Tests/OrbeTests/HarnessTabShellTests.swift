@@ -127,12 +127,12 @@ final class HarnessTabShellTests: OrbeTestCase {
 
   func testGroupFacesViewMixedTerminalAndHarnessPreservesFrameAndSyncsRendering() throws {
     let size = NSSize(width: 960, height: 420)
-    let terminalTab = WorkspaceTab.alone(cwd: "/repo")
-    let group = terminalTab.group
+    let terminalTab = LoneTab(cwd: "/repo")
     let harnessTab = WorkspaceTab(
-      id: TestTabIds.next(), harnessConversationId: UUID(), cwd: "/repo", group: group,
+      id: TestTabIds.next(), harnessConversationId: UUID(), cwd: "/repo",
+      group: terminalTab.tab.group,
       binding: .fresh())
-    let faces = group.view
+    let faces = terminalTab.faces.view
     faces.frame = NSRect(origin: .zero, size: size)
     faces.add(face: harnessTab.tabFace!)
     faces.layoutSubtreeIfNeeded()
@@ -147,8 +147,8 @@ final class HarnessTabShellTests: OrbeTestCase {
     _ = holdUntilTestEnds(window)
     defer { window.contentView = nil }
 
-    let terminal = terminalTab.terminal!
-    let surface = terminalTab.surface!
+    let terminal = terminalTab.tab.terminal!
+    let surface = terminalTab.tab.surface!
     let host = harnessTab.harnessBody!.hostView
     XCTAssertTrue(surface.wantsRendering)
     XCTAssertEqual(terminal.frame.size, size)
@@ -171,7 +171,7 @@ final class HarnessTabShellTests: OrbeTestCase {
     XCTAssertTrue(
       faces.hitTest(NSPoint(x: 100, y: 200)) === host, "閉じるフェード中のクリックはハーネス面へ届く")
 
-    faces.show(face: terminalTab.tabFace!)
+    faces.show(face: terminalTab.tab.tabFace!)
     XCTAssertTrue(surface.wantsRendering, "端末へ戻すと描画を再開する")
     XCTAssertEqual(terminal.frame.size, size)
   }

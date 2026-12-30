@@ -123,7 +123,7 @@ private final class HarnessLocalLinkFlowStage: HarnessWindowShotStage {
 
   func assertEditorShows(line: Int) throws {
     XCTAssertTrue(controller.editorShownTab === tab)
-    let document = try XCTUnwrap(tab.group.editor.activeDocument)
+    let document = try XCTUnwrap(controller.faces(of: tab.group).editor.activeDocument)
     let row = document.text.row(containing: document.surface.selectedRange.location)
     XCTAssertEqual(row, line - 1)
   }

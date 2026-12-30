@@ -94,7 +94,7 @@ extension HarnessTerminationAndCloseGateTests {
     let target = wc.workspaces[1]
     let tab = target.tabs[0]
     _ = try attachBusyHub(to: tab, in: wc, workspace: target, permissionTitle: "ws-2stage")
-    let docA = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let docA = try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned)
     edit(docA, "DISCARD-")
 
     wc.showWorkspacePalette()
@@ -104,7 +104,7 @@ extension HarnessTerminationAndCloseGateTests {
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
     let busySheet = try XCTUnwrap(wc.window.attachedSheet, "WS 削除でも 2 枚目ハーネス確認が出る")
     try wc.assertCloseSelected(for: target.name)
-    let docB = try tab.group.editor.open(repo.url("b.txt"), as: .pinned)
+    let docB = try wc.faces(of: tab.group).editor.open(repo.url("b.txt"), as: .pinned)
     edit(docB, "SAVE-")
     wc.window.endSheet(busySheet, returnCode: .alertFirstButtonReturn)
 
@@ -135,7 +135,7 @@ extension HarnessTerminationAndCloseGateTests {
 
     let saveWs = wc.workspaces[1]
     _ = try attachBusyHub(to: saveWs.tabs[0], in: wc, workspace: saveWs, permissionTitle: "ws-s")
-    let docS = try saveWs.tabs[0].group.editor.open(repo.url("a.txt"), as: .pinned)
+    let docS = try wc.faces(of: saveWs.tabs[0].group).editor.open(repo.url("a.txt"), as: .pinned)
     edit(docS, "S1-")
     wc.closeWorkspace(1, origin: .gesture)
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
@@ -150,7 +150,7 @@ extension HarnessTerminationAndCloseGateTests {
     let discardIdx = try XCTUnwrap(wc.workspaces.firstIndex { $0 === discardWs })
     _ = try attachBusyHub(
       to: discardWs.tabs[0], in: wc, workspace: discardWs, permissionTitle: "ws-d")
-    let docD = try discardWs.tabs[0].group.editor.open(repo.url("a.txt"), as: .pinned)
+    let docD = try wc.faces(of: discardWs.tabs[0].group).editor.open(repo.url("a.txt"), as: .pinned)
     edit(docD, "D1-")
     wc.closeWorkspace(discardIdx, origin: .gesture)
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)

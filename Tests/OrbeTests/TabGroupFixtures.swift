@@ -23,6 +23,19 @@ extension OrbeTestCase {
   }
 }
 
+struct LoneTab {
+  let tab: WorkspaceTab
+  var faces: TabGroup { tab.group }
+
+  init(cwd: String, editorSurfaces: EditorSurfaces = .shared) {
+    tab = .alone(cwd: cwd, editorSurfaces: editorSurfaces)
+  }
+}
+
+extension WindowController {
+  func faces(of group: TabGroup) -> TabGroup { group }
+}
+
 extension WorkspaceTab {
   var terminal: SurfaceScrollView? { terminalBody?.face }
   var surface: SurfaceView? { terminalBody?.surfaceView }

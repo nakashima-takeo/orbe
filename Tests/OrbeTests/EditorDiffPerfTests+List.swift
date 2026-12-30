@@ -24,17 +24,17 @@ extension EditorDiffPerfTests {
     try repo.write("changed.txt", "changed\n")
     let (tab, window) = diffWindow(repo, width: 1200)
     defer {
-      tab.group.editor.closeDiff(on: .changes)
+      tab.faces.editor.closeDiff(on: .changes)
       window.orderOut(nil)
       window.contentView = nil
     }
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     pane.switchScreen(.changes)
     pumpMain(
       until: { !pane.scm.changesArePending && pane.diffList != nil }, timeout: 60,
       "前提: Changes が変更 1 件を読み、既定の一覧を出す")
     let warm = try openList(tab, repo, count: 5)
-    tab.group.editor.closeDiff(on: .changes)
+    tab.faces.editor.closeDiff(on: .changes)
     withExtendedLifetime(warm) {}
     for count in [50, 5_000] {
       try checkPreparedBound(tab, repo, count: count)
@@ -67,9 +67,9 @@ extension EditorDiffPerfTests {
     let wall: Double
   }
 
-  private func openList(_ tab: WorkspaceTab, _ repo: TempGitRepo, count: Int) throws -> OpenedList {
-    let editor = tab.group.editor
-    let pane = tab.group.view.editor
+  private func openList(_ tab: LoneTab, _ repo: TempGitRepo, count: Int) throws -> OpenedList {
+    let editor = tab.faces.editor
+    let pane = tab.faces.view.editor
     editor.selectScreen(.changes)
     let previous = editor.heldDiffList(in: .changes)?.list
     editor.setHeldList(nil, in: .changes)
@@ -99,7 +99,7 @@ extension EditorDiffPerfTests {
     return OpenedList(list: list, stack: stack, keys: keys, cpu: open.cpu, wall: open.wall)
   }
 
-  private func measureList(_ tab: WorkspaceTab, _ repo: TempGitRepo, count: Int) throws
+  private func measureList(_ tab: LoneTab, _ repo: TempGitRepo, count: Int) throws
     -> ListTimes
   {
     let opened = try openList(tab, repo, count: count)
@@ -128,11 +128,11 @@ extension EditorDiffPerfTests {
       String(format: "%.1f", opened.wall), "ms step cpu p50", String(format: "%.2f", step),
       "ms max", String(format: "%.2f", steps.max() ?? 0), "ms setFiles cpu p50",
       String(format: "%.2f", replace), "ms")
-    tab.group.editor.closeDiff(on: .changes)
+    tab.faces.editor.closeDiff(on: .changes)
     return ListTimes(open: opened.cpu, step: step, setFiles: replace)
   }
 
-  private func checkPreparedBound(_ tab: WorkspaceTab, _ repo: TempGitRepo, count: Int) throws {
+  private func checkPreparedBound(_ tab: LoneTab, _ repo: TempGitRepo, count: Int) throws {
     let opened = try openList(tab, repo, count: count)
     let (list, stack, keys) = (opened.list, opened.stack, opened.keys)
     var most = 0
@@ -153,7 +153,7 @@ extension EditorDiffPerfTests {
         "\(count) files: 区画 \(index) で用意している差分の数")
     }
     print("PERF diff list", count, "files prepared max", most)
-    tab.group.editor.closeDiff(on: .changes)
+    tab.faces.editor.closeDiff(on: .changes)
   }
 
   private static func move(

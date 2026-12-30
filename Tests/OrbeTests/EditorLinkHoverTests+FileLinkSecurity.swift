@@ -38,11 +38,11 @@ extension EditorLinkHoverTests {
     let fx = makeBareEditorPane(root: repoA.root, language: .ja)
     fx.pane.openLink("file://\(sameFile.path)")
     XCTAssertNil(fx.window.attachedSheet, "連の根が属する worktree 内は確認なしで即開く")
-    XCTAssertEqual(fx.group.editor.activeURL, sameFile.resolvingSymlinksInPath())
+    XCTAssertEqual(fx.faces.editor.activeURL, sameFile.resolvingSymlinksInPath())
 
     fx.pane.openLink("file://\(plainFile.path)")
     XCTAssertNil(fx.window.attachedSheet, ".git を持たない通常ディレクトリは確認なしで即開く")
-    XCTAssertEqual(fx.group.editor.activeURL, plainFile.resolvingSymlinksInPath())
+    XCTAssertEqual(fx.faces.editor.activeURL, plainFile.resolvingSymlinksInPath())
 
     fx.pane.openLink("file://\(sameFile.path)")
     for target in [linkedFile, nestedFile, extFile] {
@@ -83,8 +83,8 @@ extension EditorLinkHoverTests {
       kind: .commit(
         EditorDiff.CommitDiff(
           oid: commit, parent: parent, originalPath: nil, origin: .pullRequest(prState))))
-    let diff = try fx.group.editor.openDiff(prKey)
-    fx.group.editor.selectScreen(.pullRequest)
+    let diff = try fx.faces.editor.openDiff(prKey)
+    fx.faces.editor.selectScreen(.pullRequest)
     pumpMain(until: { fx.pane.diff === diff && diff.isCaughtUp }, "PR コミット差分が組まれる")
     flush(fx.window)
 
@@ -112,8 +112,8 @@ extension EditorLinkHoverTests {
     try sendCommandHover(at: fileWin, in: surface, window: fx.window)
     XCTAssertNil(visibleHoverText(fx.pane), "PR diff 本文の file:// へ ⌘ ホバーしてもプレビューが出ない")
     try sendCommandClick(at: fileWin, in: surface, window: fx.window)
-    XCTAssertEqual(fx.group.editor.screen, .pullRequest, "PR diff 本文の file:// を ⌘ クリックしても遷移しない")
-    XCTAssertNil(fx.group.editor.activeURL, "PR diff 本文の file:// を ⌘ クリックしても開かない")
+    XCTAssertEqual(fx.faces.editor.screen, .pullRequest, "PR diff 本文の file:// を ⌘ クリックしても遷移しない")
+    XCTAssertNil(fx.faces.editor.activeURL, "PR diff 本文の file:// を ⌘ クリックしても開かない")
   }
 }
 
@@ -167,14 +167,14 @@ extension EditorLinkHoverTests {
       cancelled.targetText, resolvedPath, "確認シートの対象欄は #L2 を含まない実体パス",
       file: file, line: line)
     XCTAssertEqual(
-      fx.group.editor.activeURL, baseline.resolvingSymlinksInPath(), "キャンセルで開かない",
+      fx.faces.editor.activeURL, baseline.resolvingSymlinksInPath(), "キャンセルで開かない",
       file: file, line: line)
 
     fx.pane.openLink("file://\(target.path)#L2")
     _ = try dismissAlertSheet(
       on: fx.window, context: "confirm \(target.lastPathComponent)",
       returnCode: .alertSecondButtonReturn)
-    let opened = try XCTUnwrap(fx.group.editor.activeDocument, file: file, line: line)
+    let opened = try XCTUnwrap(fx.faces.editor.activeDocument, file: file, line: line)
     XCTAssertEqual(
       opened.url, target.resolvingSymlinksInPath(), "承認時のみ Orbe エディター内で開く",
       file: file, line: line)

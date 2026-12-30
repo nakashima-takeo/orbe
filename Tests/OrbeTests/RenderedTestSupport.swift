@@ -10,10 +10,10 @@ import XCTest
 @MainActor
 struct HostedRendered {
   let view: RenderedView
-  let tab: WorkspaceTab
+  let tab: LoneTab
   let window: OrbeWindowFake
-  var pane: EditorPaneView { tab.group.view.editor }
-  var session: EditorSession { tab.group.editor }
+  var pane: EditorPaneView { tab.faces.view.editor }
+  var session: EditorSession { tab.faces.editor }
 
   @discardableResult
   func show(_ url: URL, file: StaticString = #filePath, line: UInt = #line) throws
@@ -196,15 +196,15 @@ extension OrbeTestCase {
   ) throws -> HostedRendered {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let view = try makeRenderedView(makeView)
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: root ?? TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: nil, language: { .ja }, rendered: view))
     let window = try XCTUnwrap(hostEditor(tab, width: 900) as? OrbeWindowFake)
     window.isKey = true
-    tab.group.view.editor.configure(
+    tab.faces.view.editor.configure(
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
       fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
-    tab.group.editor.selectScreen(.files)
+    tab.faces.editor.selectScreen(.files)
     addTeardownBlock { withExtendedLifetime(tab) {} }
     return HostedRendered(view: view, tab: tab, window: window)
   }

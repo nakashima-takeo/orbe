@@ -99,15 +99,15 @@ final class TabGroupTests: OrbeTestCase {
     try XCTSkipIf(RenderThread.device == nil, "Metal の装置が無い環境では面を作らない")
     let repo = try TempGitRepo()
     try repo.write("a.txt", "edited\n")
-    let tab = WorkspaceTab.alone(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = LoneTab(cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     hostEditor(tab, width: 900)
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     pumpMain(until: { pane.diffList != nil }, "前提: Changes の一覧が自動で出る")
-    XCTAssertNil(tab.group.groupState(), "画面を選んでいないので、書くものが無い")
+    XCTAssertNil(tab.tab.group.groupState(), "画面を選んでいないので、書くものが無い")
 
-    tab.group.rekey(TestScratch.caseDir.path)
-    XCTAssertEqual(tab.group.editor.screen, .files)
-    tab.group.editor.selectScreen(.changes)
+    tab.faces.rekey(TestScratch.caseDir.path)
+    XCTAssertEqual(tab.faces.editor.screen, .files)
+    tab.faces.editor.selectScreen(.changes)
     XCTAssertNil(pane.diffList, "前の根の差分の表示は残らない")
   }
 

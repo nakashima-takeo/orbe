@@ -279,7 +279,8 @@ final class WindowControllerReconnectTests: OrbeTestCase {
       unopened.compactMap { terminal($0)?.view }.count, unopened.count, "入力を受ける画面が無い")
     let view = try XCTUnwrap(terminal(2)?.view)
     wc.reconcileContent()
-    XCTAssertEqual(wc.current.tabs[1].group.view.tabFaces.count, 1, "開いていないタブの画面を並べている")
+    XCTAssertEqual(
+      wc.faces(of: wc.current.tabs[1].group).view.tabFaces.count, 1, "開いていないタブの画面を並べている")
 
     wc.select(1)
     pumpMain(until: { terminal(2)?.isInWindow == true }, "開いたタブの画面が出ない")

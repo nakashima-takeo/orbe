@@ -13,22 +13,22 @@ final class EditorOccurrencesTests: OrbeTestCase {
   }
 
   struct Hosted {
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let pane: EditorPaneView
     let document: EditorDocument
     let window: NSWindow
   }
 
   func host(_ text: String, clock: Clock) throws -> Hosted {
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     let window = hostEditor(tab, width: 700, height: 400)
     window.appearance = NSAppearance(named: .darkAqua)
     let file = try caseFile("o-\(UUID().uuidString).txt", text)
     let hosted = Hosted(
-      tab: tab, pane: pane, document: try tab.group.editor.open(file, as: .pinned), window: window)
+      tab: tab, pane: pane, document: try tab.faces.editor.open(file, as: .pinned), window: window)
     pane.layoutSubtreeIfNeeded()
     pumpMain(until: { hosted.document.surface.viewport.visibleLines > 0 }, "viewport が出る")
     let occurrences = hosted.pane.occurrences
@@ -143,7 +143,7 @@ final class EditorOccurrencesTests: OrbeTestCase {
     catchUp(hosted.document)
 
     let outside = NSTextField(frame: .zero)
-    hosted.tab.group.view.addSubview(outside)
+    hosted.tab.faces.view.addSubview(outside)
     hosted.window.makeFirstResponder(outside)
     nextTurn()
     XCTAssertTrue(
@@ -172,7 +172,7 @@ final class EditorOccurrencesTests: OrbeTestCase {
     nextTurn()
     XCTAssertEqual(pane.occurrences.wordOccurrences.count, 2, "前提: 欄にいる間は残る")
     let outside = NSTextField(frame: .zero)
-    hosted.tab.group.view.addSubview(outside)
+    hosted.tab.faces.view.addSubview(outside)
     hosted.window.makeFirstResponder(outside)
     pumpMain(until: { pane.occurrences.wordOccurrences.isEmpty }, "欄から外へ出れば消える")
     XCTAssertNotNil(pane.findField.model, "欄は出たまま")

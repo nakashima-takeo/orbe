@@ -9,7 +9,7 @@ import XCTest
 @MainActor
 final class EditorConfirmTests: OrbeTestCase {
   struct Hosted {
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let pane: EditorPaneView
     let window: NSWindow
     let document: EditorDocument
@@ -22,12 +22,12 @@ final class EditorConfirmTests: OrbeTestCase {
   private var confirmed = 0
 
   private func host() throws -> Hosted {
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = hostEditor(tab, width: 900, height: 600)
-    let document = try tab.group.editor.open(try caseFile("a.txt", "a"), as: .pinned)
+    let document = try tab.faces.editor.open(try caseFile("a.txt", "a"), as: .pinned)
     window.makeFirstResponder(document.surface.placeView)
-    return Hosted(tab: tab, pane: tab.group.view.editor, window: window, document: document)
+    return Hosted(tab: tab, pane: tab.faces.view.editor, window: window, document: document)
   }
 
   private func show(_ hosted: Hosted) {
@@ -104,7 +104,7 @@ final class EditorConfirmTests: OrbeTestCase {
     let hosted = try host()
     let pane = hosted.pane
     let recorder = PressRecorder(frame: NSRect(x: 100, y: 100, width: 200, height: 100))
-    hosted.tab.group.view.addSubview(recorder)
+    hosted.tab.faces.view.addSubview(recorder)
     placeOffscreen(hosted.window)
     show(hosted)
     let buttons = buttonPoints(hosted)
@@ -140,17 +140,17 @@ final class EditorConfirmTests: OrbeTestCase {
     try click(pane, at: point, count: 2)
     XCTAssertEqual(windowCounts, [], "前提: 確認が最前面の座標では連打を遮断する")
 
-    let overlay = PressRecorder(frame: hosted.tab.group.view.bounds)
-    hosted.tab.group.view.addSubview(overlay)
+    let overlay = PressRecorder(frame: hosted.tab.faces.view.bounds)
+    hosted.tab.faces.view.addSubview(overlay)
     XCTAssertTrue(window.contentView?.hitTest(windowPoint) === overlay, "前提: 最前面ビューが hitTest を受ける")
     try click(overlay, at: NSPoint(x: overlay.bounds.midX, y: overlay.bounds.midY), count: 2)
     XCTAssertEqual(overlay.clickCounts, [2], "最前面ビュー上の連打は確認に奪われず届く")
     overlay.removeFromSuperview()
 
-    hosted.tab.group.view.show(.peek, animated: false)
+    hosted.tab.faces.view.show(.peek, animated: false)
     XCTAssertTrue(hosted.confirm.isShown, "前提: 透かし中も確認は閉じず維持される")
     XCTAssertTrue(
-      window.contentView?.hitTest(windowPoint) === hosted.tab.group.view,
+      window.contentView?.hitTest(windowPoint) === hosted.tab.faces.view,
       "前提: 透かし中は器が最前面で hitTest を受ける")
     windowCounts.removeAll()
     try click(pane, at: point, count: 2)
@@ -161,7 +161,7 @@ final class EditorConfirmTests: OrbeTestCase {
     let hosted = try host()
     let pane = hosted.pane
     var commands: [WindowCommand] = []
-    hosted.tab.group.onWindowCommand = { commands.append($0) }
+    hosted.tab.faces.onWindowCommand = { commands.append($0) }
     let commandB = NSEvent.key("b")
     let before = pane.sidebar.isOpen
     XCTAssertTrue(pane.performKeyEquivalent(with: commandB))
@@ -184,21 +184,21 @@ final class EditorConfirmTests: OrbeTestCase {
     let other = TestScratch.caseDir.appendingPathComponent("other")
     try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
     let outsider = NSTextField(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
-    hosted.tab.group.view.addSubview(outsider)
+    hosted.tab.faces.view.addSubview(outsider)
 
     show(hosted)
-    hosted.tab.group.editor.selectScreen(.changes)
+    hosted.tab.faces.editor.selectScreen(.changes)
     pumpMain(until: { !hosted.confirm.isShown }, "画面を切り替えると閉じる")
 
     show(hosted)
-    hosted.tab.group.rekey(GitWorktreeRoot.root(of: other.path))
+    hosted.tab.faces.rekey(GitWorktreeRoot.root(of: other.path))
     pumpMain(until: { !hosted.confirm.isShown }, "cd で閉じる")
 
     show(hosted)
-    hosted.tab.group.view.show(.tab, animated: false)
+    hosted.tab.faces.view.show(.tab, animated: false)
     XCTAssertFalse(hosted.confirm.isShown, "面が隠れると閉じる")
 
-    hosted.tab.group.view.show(.editor, animated: false)
+    hosted.tab.faces.view.show(.editor, animated: false)
     show(hosted)
     XCTAssertTrue(hosted.window.makeFirstResponder(outsider))
     nextTurn()
@@ -234,11 +234,11 @@ final class EditorConfirmTests: OrbeTestCase {
     let pane = hosted.pane
     show(hosted)
 
-    hosted.tab.group.view.show(.peek, animated: false)
+    hosted.tab.faces.view.show(.peek, animated: false)
     XCTAssertTrue(hosted.confirm.isShown, "透かしでは閉じない")
     XCTAssertTrue(pane.focusIsInConfirm, "フォーカスは確認のまま")
     XCTAssertEqual(pane.confirmHost.alphaValue, 0, "透かしている間は見えない")
-    hosted.tab.group.view.show(.editor, animated: false)
+    hosted.tab.faces.view.show(.editor, animated: false)
     XCTAssertEqual(pane.confirmHost.alphaValue, 1, "透かし終えると見える")
   }
 

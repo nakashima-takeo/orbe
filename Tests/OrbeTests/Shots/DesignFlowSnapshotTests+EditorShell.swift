@@ -17,7 +17,7 @@ extension DesignFlowSnapshotTests {
     let scene = try editorScene()
     defer { scene.cleanup() }
     let pane = scene.pane
-    let group = scene.group
+    let faces = scene.group
     try flow(
       "editor_shell", size: NSSize(width: 1100, height: 640), render: { scene.view },
       appearances: [true, false],
@@ -57,7 +57,7 @@ extension DesignFlowSnapshotTests {
         ("rename_cancelled", { pane.tree.cancelInput() }),
         (
           "empty",
-          { for document in group.editor.documents { group.editor.close(document) } }
+          { for document in faces.editor.documents { faces.editor.close(document) } }
         ),
       ])
   }
@@ -99,16 +99,16 @@ extension DesignFlowSnapshotTests {
     let scene = try editorScene()
     defer { scene.cleanup() }
     let pane = scene.pane
-    let group = scene.group
+    let faces = scene.group
     let shallow = try XCTUnwrap(
-      group.editor.documents.first { $0.url.lastPathComponent == "tokens.json" })
+      faces.editor.documents.first { $0.url.lastPathComponent == "tokens.json" })
     let deep = try XCTUnwrap(
-      group.editor.documents.first { $0.url.lastPathComponent == "FileTree.swift" })
+      faces.editor.documents.first { $0.url.lastPathComponent == "FileTree.swift" })
     scene.warmUp(size: NSSize(width: 1100, height: 240))
     pane.window?.appearance = NSAppearance(named: .darkAqua)
     let steps: [(label: String, action: () -> Void)] = [
-      ("shallow_active", { group.editor.activate(shallow) }),
-      ("deep_active", { group.editor.activate(deep) }),
+      ("shallow_active", { faces.editor.activate(shallow) }),
+      ("deep_active", { faces.editor.activate(deep) }),
       ("new_file_input", { pane.shell.createFile() }),
     ]
     for (idx, step) in steps.enumerated() {

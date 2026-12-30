@@ -13,13 +13,13 @@ extension EditorDiffTests {
     try repo.write("b.txt", "alpha\nbeta\n")
     let (tab, _) = tab()
     detachBodyFromChanges(tab)
-    let editor = tab.group.editor
+    let editor = tab.faces.editor
     let sharedB = try editor.open(repo.url("b.txt"), as: .pinned)
     editor.selectScreen(.changes)
     let keyA = id("a.txt", .workingTree)
     let keyB = id("b.txt", .workingTree)
     let list = try editor.showDiffList(.section(.changes), files: [keyA, keyB], lead: nil)
-    tab.group.view.editor.layoutSubtreeIfNeeded()
+    tab.faces.view.editor.layoutSubtreeIfNeeded()
     pumpMain(
       until: { list.diff(of: keyA)?.content == .ready && list.diff(of: keyB)?.content == .ready },
       "前提: 2 区画が用意される")
@@ -53,12 +53,12 @@ extension EditorDiffTests {
     try repo.write("b.txt", "alpha\nbeta\n")
     let (tab, _) = tab()
     detachBodyFromChanges(tab)
-    let editor = tab.group.editor
+    let editor = tab.faces.editor
     editor.selectScreen(.changes)
     let keyA = id("a.txt", .workingTree)
     let keyB = id("b.txt", .workingTree)
     let list = try editor.showDiffList(.section(.changes), files: [keyA, keyB], lead: nil)
-    tab.group.view.editor.layoutSubtreeIfNeeded()
+    tab.faces.view.editor.layoutSubtreeIfNeeded()
     pumpMain(until: { list.diff(of: keyA)?.content == .ready }, "前提: 一覧の先頭区画が用意される")
 
     let single = try editor.openDiff(keyA, returnTo: .fixed(.section(.changes)))
@@ -92,14 +92,14 @@ extension EditorDiffTests {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
     detachBodyFromChanges(tab)
-    let editor = tab.group.editor
+    let editor = tab.faces.editor
     editor.selectScreen(.changes)
     let keyA = id("a.txt", .workingTree)
     weak var weakList: EditorDiffList?
     weak var weakDocA: EditorDocument?
     try autoreleasepool {
       let list = try editor.showDiffList(.section(.changes), files: [keyA], lead: nil)
-      tab.group.view.editor.layoutSubtreeIfNeeded()
+      tab.faces.view.editor.layoutSubtreeIfNeeded()
       pumpMain(until: { list.diff(of: keyA)?.content == .ready }, "前提: 区画が用意される")
       weakList = list
       weakDocA = try XCTUnwrap(list.diff(of: keyA)?.document)
@@ -116,8 +116,8 @@ extension EditorDiffTests {
     try repo.write("b.txt", "alpha\nBETA\ngamma\n")
     let (tab, _) = tab()
     detachBodyFromChanges(tab)
-    let editor = tab.group.editor
-    let pane = tab.group.view.editor
+    let editor = tab.faces.editor
+    let pane = tab.faces.view.editor
 
     let docA = try editor.open(repo.url("a.txt"), as: .pinned)
     editor.show(docA)

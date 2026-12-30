@@ -9,7 +9,7 @@ import XCTest
 @MainActor
 final class EditorZoneEditingMenuTests: OrbeTestCase {
   private struct Scene {
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let window: NSWindow
     let document: EditorDocument
     let surface: MetalTextSurface
@@ -19,11 +19,11 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
   private static let source = "let a = 1\nlet b = 2\nlet c = 3\nlet d = 4\n"
 
   private func scene() throws -> Scene {
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: nil))
     let window = hostEditor(tab, width: 900, height: 600)
-    let document = try tab.group.editor.open(try caseFile("menu.swift", Self.source), as: .pinned)
+    let document = try tab.faces.editor.open(try caseFile("menu.swift", Self.source), as: .pinned)
     catchUp(document)
     let surface = try engine(document)
     let thread = SampleThreadZone.sample(line: 2, id: "reply")
@@ -66,7 +66,7 @@ final class EditorZoneEditingMenuTests: OrbeTestCase {
         modifierFlags: [], timestamp: 0, windowNumber: scene.window.windowNumber, context: nil,
         eventNumber: 0, clickCount: 1, pressure: 1), file: file, line: line)
     let menu = try XCTUnwrap(surface.placed.view.menu(for: event), file: file, line: line)
-    let language = scene.tab.group.view.editor.localization.language
+    let language = scene.tab.faces.view.editor.localization.language
     guard let item = menu.items.first(where: { $0.title == L10n.string(title, language) }) else {
       return nil
     }

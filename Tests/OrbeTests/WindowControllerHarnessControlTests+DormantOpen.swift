@@ -41,7 +41,7 @@ extension WindowControllerHarnessControlTests {
     XCTAssertTrue(
       wc.activeTab === expected.selected, "失敗時は選択タブが変わらない", file: file, line: line)
     XCTAssertFalse(
-      expected.group.view.isEditorOpen, "失敗時はエディターを開かない", file: file, line: line)
+      wc.faces(of: expected.group).view.isEditorOpen, "失敗時はエディターを開かない", file: file, line: line)
     XCTAssertFalse(scheduledSave, "失敗時は保存予約しない", file: file, line: line)
     XCTAssertNil(
       expected.tab.harnessBody?.resumeTask, "失敗時は再開タスクを起動しない", file: file, line: line)
@@ -82,9 +82,9 @@ extension WindowControllerHarnessControlTests {
     }
     XCTAssertEqual(relHarness.group.key, repoB.root)
     XCTAssertEqual(
-      relHarness.group.editor.activeDocument?.url,
+      wc.faces(of: relHarness.group).editor.activeDocument?.url,
       repoB.url("target.txt").resolvingSymlinksInPath())
-    XCTAssertTrue(relTerm.group.editor.documents.isEmpty, "旧兄弟連を汚染しない")
+    XCTAssertTrue(wc.faces(of: relTerm.group).editor.documents.isEmpty, "旧兄弟連を汚染しない")
 
     let absTerm = wc.workspaces[1].tabs[0]
     let absHarness = wc.workspaces[1].tabs[1]
@@ -94,12 +94,13 @@ extension WindowControllerHarnessControlTests {
     }
     XCTAssertEqual(absHarness.group.key, repoB.root)
     XCTAssertEqual(
-      absHarness.group.editor.activeDocument?.url, repoA.url("in-a.txt").resolvingSymlinksInPath())
-    XCTAssertTrue(absTerm.group.editor.documents.isEmpty, "絶対パスでも旧兄弟連を汚染しない")
+      wc.faces(of: absHarness.group).editor.activeDocument?.url,
+      repoA.url("in-a.txt").resolvingSymlinksInPath())
+    XCTAssertTrue(wc.faces(of: absTerm.group).editor.documents.isEmpty, "絶対パスでも旧兄弟連を汚染しない")
 
     let adoptTerm = wc.workspaces[2].tabs[0]
     let adoptHarness = wc.workspaces[2].tabs[1]
-    _ = try adoptTerm.group.editor.open(repoB.url("other.txt"), as: .pinned)
+    _ = try wc.faces(of: adoptTerm.group).editor.open(repoB.url("other.txt"), as: .pinned)
     guard
       case .success = wc.controlOpenFile(tabId: adoptHarness.id, path: repoB.url("target.txt").path)
     else {
@@ -107,7 +108,8 @@ extension WindowControllerHarnessControlTests {
     }
     XCTAssertTrue(adoptHarness.group === adoptTerm.group)
     XCTAssertEqual(
-      adoptTerm.group.editor.activeDocument?.url, repoB.url("target.txt").resolvingSymlinksInPath())
+      wc.faces(of: adoptTerm.group).editor.activeDocument?.url,
+      repoB.url("target.txt").resolvingSymlinksInPath())
   }
 
   func testOpenDiffOnDormantHarnessWithDivergedCwdAcceptsCanonicalAndRejectsStaleWorktree() throws {
@@ -159,9 +161,9 @@ extension WindowControllerHarnessControlTests {
       "対の確認: 成功時は nextTurn() で再開接続が呼ばれる（崩れると assertDormantUnchanged の否定確認が成り立たない）")
     XCTAssertEqual(harnessTab.group.key, repoB.root)
     XCTAssertEqual(
-      harnessTab.group.view.editor.diff?.id,
+      wc.faces(of: harnessTab.group).view.editor.diff?.id,
       EditorDiff.Key(root: repoB.root, path: "a.txt", kind: .workingTree))
-    XCTAssertNil(termTab.group.view.editor.diff, "旧兄弟連へ diff を開かない")
+    XCTAssertNil(wc.faces(of: termTab.group).view.editor.diff, "旧兄弟連へ diff を開かない")
   }
 
   func testOpenDiffInvalidPathOnDormantHarnessRejectsWithNoSideEffects() throws {
@@ -215,9 +217,9 @@ extension WindowControllerHarnessControlTests {
     XCTAssertTrue(connectorCalled.get())
     XCTAssertEqual(harnessTab.group.key, repoB.root)
     XCTAssertEqual(
-      harnessTab.group.view.editor.diff?.id,
+      wc.faces(of: harnessTab.group).view.editor.diff?.id,
       EditorDiff.Key(root: repoB.root, path: "a.txt", kind: .workingTree))
-    XCTAssertNil(termTab.group.view.editor.diff)
+    XCTAssertNil(wc.faces(of: termTab.group).view.editor.diff)
   }
 
   func testOpenFileFailureOnDormantHarnessHasNoSideEffectsAndMissingFallsBackToCache() throws {
@@ -269,7 +271,7 @@ extension WindowControllerHarnessControlTests {
       return XCTFail("DB 未発見時はキャッシュ cwd へフォールバックする")
     }
     XCTAssertEqual(
-      missingTab.group.editor.activeDocument?.url,
+      wc.faces(of: missingTab.group).editor.activeDocument?.url,
       repoA.url("only-in-a.txt").resolvingSymlinksInPath())
   }
 
@@ -309,14 +311,14 @@ extension WindowControllerHarnessControlTests {
       wc.workspaces[0].tabs[0], wc.workspaces[0].tabs[1], wc.workspaces[0].tabs[2]
     )
     let aURL = repoA.url("a.txt").resolvingSymlinksInPath()
-    _ = try siblingTerm.group.editor.openDiff(
-      .init(root: repoA.root, path: "a.txt", kind: .workingTree))
+    let sibling = wc.faces(of: siblingTerm.group).editor
+    _ = try sibling.openDiff(.init(root: repoA.root, path: "a.txt", kind: .workingTree))
     pumpMain(
-      until: { siblingTerm.group.editor.heldDocuments.contains { $0.url == aURL } },
-      "前提: 作業ツリー diff の文書が保持される")
+      until: { sibling.heldDocuments.contains { $0.url == aURL } }, "前提: 作業ツリー diff の文書が保持される")
     wc.closeTab(siblingTerm, origin: .controlAPI)
-    XCTAssertNil(diffHarness.group.editor.document(at: aURL), "前提: documents 未登録")
-    XCTAssertTrue(diffHarness.group.editor.heldDocuments.contains { $0.url == aURL })
+    let editor = wc.faces(of: diffHarness.group).editor
+    XCTAssertNil(editor.document(at: aURL), "前提: documents 未登録")
+    XCTAssertTrue(editor.heldDocuments.contains { $0.url == aURL })
 
     var scheduledSave = false
     wc.saveDelay.schedule = { _, _ in scheduledSave = true }
@@ -324,20 +326,20 @@ extension WindowControllerHarnessControlTests {
     assertControlError(
       wc.controlOpenFile(tabId: diffHarness.id, path: repoA.url("a.txt").path),
       code: -32000, message: "cannot read: \(repoA.root)/a.txt")
-    XCTAssertNotNil(diffHarness.group.editor.diff(on: .changes), "失敗時は旧連の diff を破棄しない")
+    XCTAssertNotNil(editor.diff(on: .changes), "失敗時は旧連の diff を破棄しない")
     assertDormantUnchanged(
       .init(tab: diffHarness, cwd: repoA.root, group: diffHarness.group, selected: keepTab),
       in: wc, scheduledSave: scheduledSave, connectorCalled: connectorCalled)
 
     let docHarness = wc.workspaces[1].tabs[1]
-    _ = try docHarness.group.editor.open(repoA.url("opened.txt"), as: .pinned)
+    _ = try wc.faces(of: docHarness.group).editor.open(repoA.url("opened.txt"), as: .pinned)
     try FileManager.default.removeItem(at: repoA.url("opened.txt"))
     guard
       case .success = wc.controlOpenFile(tabId: docHarness.id, path: repoA.url("opened.txt").path)
     else { return XCTFail("単独連の documents 保持文書は収束して開ける") }
     XCTAssertEqual(docHarness.group.key, repoB.root)
     XCTAssertEqual(
-      docHarness.group.editor.activeDocument?.url,
+      wc.faces(of: docHarness.group).editor.activeDocument?.url,
       repoA.url("opened.txt").resolvingSymlinksInPath())
   }
 }

@@ -54,10 +54,10 @@ final class EditorPaneViewGutterTests: OrbeTestCase {
   private var gutter: CGFloat { style.gutterWidth + style.marks.gutterWidth }
 
   func testGroundStaysSingleLayeredAsTheBodyRectMoves() throws {
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: TestScratch.caseDir.path,
       editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     pane.configure(
       translucency: ChromeTranslucency(effectiveOpacity: 0.5, translucent: true, blur: false),
       localization: LocalizationStore(language: .systemDefault), fontResolver: ChromeFontResolver(),
@@ -70,7 +70,7 @@ final class EditorPaneViewGutterTests: OrbeTestCase {
     let empty = try layer(of: pane, until: { try $0.rgba(corner.x, corner.y)[3] == veil }, "空状態の地")
     _ = empty
 
-    let document = try tab.group.editor.open(try caseFile("a.txt", "abc\nabc\n"), as: .pinned)
+    let document = try tab.faces.editor.open(try caseFile("a.txt", "abc\nabc\n"), as: .pinned)
     pane.layoutSubtreeIfNeeded()
     let surface = document.surface.placeView
     let origin = pane.convert(surface.bounds, from: surface).origin
@@ -103,7 +103,7 @@ final class EditorPaneViewGutterTests: OrbeTestCase {
       of: pane, until: { try $0.rgba(band, below)[3] == veil }, "戻した帯は本体の地 1 枚（二重なら 192）")
     _ = narrowed
 
-    tab.group.editor.close(document)
+    tab.faces.editor.close(document)
     let closed = try layer(
       of: pane, until: { try $0.rgba(corner.x, corner.y)[3] == veil }, "閉じても地は 1 枚")
     _ = closed

@@ -8,10 +8,10 @@ import XCTest
 
 @MainActor
 final class RenderedStage {
-  let group: TabGroup
+  let faces: TabGroup
   let window: OrbeWindowFake
   let directory: URL
-  var pane: EditorPaneView { group.view.editor }
+  var pane: EditorPaneView { faces.view.editor }
   private let overlay = NSImageView()
 
   init(size: NSSize) throws {
@@ -26,7 +26,7 @@ final class RenderedStage {
     let queriesRoot = Bundle(for: DesignFlowSnapshotTests.self).bundleURL
       .deletingLastPathComponent()
     let view = try XCTUnwrap(RenderedView(root: root.appendingPathComponent("app")))
-    group = TabGroup(
+    faces = TabGroup(
       key: directory.path,
       editorSurfaces: EditorSurfaces(
         queriesRoot: queriesRoot, language: { .ja }, rendered: view))
@@ -38,11 +38,11 @@ final class RenderedStage {
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
       fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
     pane.sidebar.setOpen(false)
-    group.view.frame = NSRect(origin: .zero, size: size)
-    window.contentView = group.view
-    group.view.show(.editor, animated: false)
-    group.editor.selectScreen(.files)
-    try group.editor.open(directory.appendingPathComponent("guide.md"), as: .pinned)
+    faces.view.frame = NSRect(origin: .zero, size: size)
+    window.contentView = faces.view
+    faces.view.show(.editor, animated: false)
+    faces.editor.selectScreen(.files)
+    try faces.editor.open(directory.appendingPathComponent("guide.md"), as: .pinned)
     overlay.imageScaling = .scaleAxesIndependently
     settle()
   }
@@ -56,12 +56,12 @@ final class RenderedStage {
   func open(_ name: String, _ text: String) throws -> EditorDocument {
     let file = directory.appendingPathComponent(name)
     try text.write(to: file, atomically: true, encoding: .utf8)
-    return try group.editor.open(file, as: .pinned)
+    return try faces.editor.open(file, as: .pinned)
   }
 
   func resize(to size: NSSize) {
     window.setContentSize(size)
-    group.view.frame = NSRect(origin: .zero, size: size)
+    faces.view.frame = NSRect(origin: .zero, size: size)
   }
 
   func hover(_ selector: String) throws {
@@ -102,7 +102,7 @@ final class RenderedStage {
     for dark in [true, false] {
       let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
       window.appearance = appearance
-      group.view.appearance = appearance
+      faces.view.appearance = appearance
       settle()
       try placeOverlay()
       let rep = try XCTUnwrap(pane.bitmapImageRepForCachingDisplay(in: pane.bounds))

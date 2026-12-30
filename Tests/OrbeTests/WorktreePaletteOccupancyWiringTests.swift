@@ -36,8 +36,8 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     viewed.report(.pwd("/tmp/wt/a/reported"))
     setReportedState(viewed, "working")
     XCTAssertFalse(try XCTUnwrap(wc.regularWorkspaces.last).activated, "前提: 背景 workspace は休眠")
-    let edited = try openDocument("edited.txt", in: viewed)
-    let saved = try openDocument("saved.txt", in: viewed)
+    let edited = try openDocument("edited.txt", in: viewed, of: wc)
+    let saved = try openDocument("saved.txt", in: viewed, of: wc)
     edit(edited)
     wc.foldersUsedByJobs = { ["/tmp/wt/d"] }
 
@@ -145,10 +145,12 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
   }
 
   @MainActor
-  private func openDocument(_ name: String, in tab: WorkspaceTab) throws -> EditorDocument {
+  private func openDocument(
+    _ name: String, in tab: WorkspaceTab, of wc: WindowController
+  ) throws -> EditorDocument {
     let url = TestScratch.caseDir.appendingPathComponent(name)
     try "one\n".write(to: url, atomically: true, encoding: .utf8)
-    return try tab.group.editor.open(url, as: .pinned)
+    return try wc.faces(of: tab.group).editor.open(url, as: .pinned)
   }
 
   @MainActor

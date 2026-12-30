@@ -12,7 +12,7 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     let controller: WindowController
     let tab: WorkspaceTab
     let cwd: URL
-    var pane: EditorPaneView { tab.group.view.editor }
+    var pane: EditorPaneView { controller.faces(of: tab.group).view.editor }
 
     @MainActor
     func open(_ path: String, _ position: HarnessFileOpenRequest.Position? = nil) {
@@ -76,7 +76,7 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     flush(fx.window)
     XCTAssertTrue(fx.controller.editorShownTab === fx.tab)
     XCTAssertNil(fx.window.attachedSheet)
-    let editor = fx.tab.group.editor
+    let editor = fx.controller.faces(of: fx.tab.group).editor
     let document = try XCTUnwrap(editor.activeDocument)
     XCTAssertEqual(editor.screen, .files)
     XCTAssertNil(editor.previewURL, "普通の文書として開く")
@@ -111,7 +111,7 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     of name: String, at line: Int, _ fx: Fixture,
     file: StaticString = #filePath, sourceLine: UInt = #line
   ) throws {
-    let editor = fx.tab.group.editor
+    let editor = fx.controller.faces(of: fx.tab.group).editor
     let document = try XCTUnwrap(editor.activeDocument, file: file, line: sourceLine)
     XCTAssertEqual(document.url.lastPathComponent, name, file: file, line: sourceLine)
     XCTAssertEqual(editor.form(of: document.url), .code, name, file: file, line: sourceLine)
@@ -156,7 +156,7 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     try bundleRenderedPage()
     let fx = try makeFixture()
     try write(Self.markdownLines.joined(separator: "\n") + "\n", "a.md", in: fx.cwd)
-    let editor = fx.tab.group.editor
+    let editor = fx.controller.faces(of: fx.tab.group).editor
 
     fx.open("a.md")
     let document = try XCTUnwrap(editor.activeDocument)
@@ -165,7 +165,7 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     XCTAssertEqual(editor.form(of: document.url), .rendered, "行が決まらなければ見せ方を変えない")
 
     let rendered = try XCTUnwrap(fx.controller.editorSurfaces.rendered)
-    rendered.waitShown(in: fx.tab.group.view.editor)
+    rendered.waitShown(in: fx.controller.faces(of: fx.tab.group).view.editor)
     let stack = editor.documentStack(of: document)
     let start = stack.place
     try rendered.run("document.scrollingElement.scrollTop = 600")
@@ -192,9 +192,11 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     is word: String, _ message: String, _ fx: Fixture,
     file: StaticString = #filePath, line: UInt = #line
   ) throws {
-    let document = try XCTUnwrap(fx.tab.group.editor.activeDocument, file: file, line: line)
+    let document = try XCTUnwrap(
+      fx.controller.faces(of: fx.tab.group).editor.activeDocument, file: file, line: line)
     XCTAssertEqual(
-      fx.tab.group.editor.form(of: document.url), .rendered, message, file: file, line: line)
+      fx.controller.faces(of: fx.tab.group).editor.form(of: document.url), .rendered, message,
+      file: file, line: line)
     let view = try XCTUnwrap(fx.controller.editorSurfaces.rendered, file: file, line: line)
     view.waitShown(in: fx.pane, file: file, line: line)
     let limit = try view.lineHeight() * 2
@@ -245,9 +247,9 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     try repo.write("a.md", "足した段落\n\n" + text)
     let fx = try makeFixture(cwd: URL(fileURLWithPath: repo.root, isDirectory: true))
     fx.controller.toggleEditorFace()
-    let diff = try fx.tab.group.editor.openDiff(
+    let diff = try fx.controller.faces(of: fx.tab.group).editor.openDiff(
       EditorDiff.Key(root: repo.root, path: "a.md", kind: .workingTree))
-    fx.tab.group.editor.selectScreen(.changes)
+    fx.controller.faces(of: fx.tab.group).editor.selectScreen(.changes)
     flush(fx.window)
     pumpMain(until: { diff.placement == .placed }, "前提: 差分が出る")
     fx.controller.toggleEditorFace()
@@ -327,6 +329,7 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
       on: fx.window, context: "承認", returnCode: .alertSecondButtonReturn)
     XCTAssertTrue(fx.controller.editorShownTab === fx.tab)
     XCTAssertEqual(
-      fx.tab.group.editor.activeDocument?.url.lastPathComponent, "outside.txt")
+      fx.controller.faces(of: fx.tab.group).editor.activeDocument?.url.lastPathComponent,
+      "outside.txt")
   }
 }

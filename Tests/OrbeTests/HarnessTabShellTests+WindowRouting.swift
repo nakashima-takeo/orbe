@@ -105,7 +105,7 @@ extension HarnessTabShellTests {
     XCTAssertTrue(host.focusIsInside, "前提: 焦点が背後ハーネスに残っている")
     XCTAssertFalse(host.ownsKeyRouting, "overlay 表示中は ownsKeyRouting == false")
     XCTAssertFalse(window.performKeyEquivalent(with: .key("e")), "overlay 表示中は ⌘E を横取りしない")
-    XCTAssertFalse(tab.group.view.isEditorOpen)
+    XCTAssertFalse(wc.faces(of: tab.group).view.isEditorOpen)
     wc.dismissHelp()
     XCTAssertTrue(host.ownsKeyRouting, "overlay 閉鎖後に ownsKeyRouting が復帰する")
 
@@ -115,7 +115,7 @@ extension HarnessTabShellTests {
     XCTAssertFalse(window.performKeyEquivalent(with: .key(",")), "変換中は ⌘, を横取りしない")
     XCTAssertEqual(wc.presentedOverlay, .none)
     XCTAssertFalse(window.performKeyEquivalent(with: .key("e")), "変換中は ⌘E を横取りしない")
-    XCTAssertFalse(tab.group.view.isEditorOpen)
+    XCTAssertFalse(wc.faces(of: tab.group).view.isEditorOpen)
     editor.unmarkText()
 
     XCTAssertTrue(window.performKeyEquivalent(with: .key(",")), "非変換時は ⌘, で設定パレットが開く")
@@ -127,7 +127,7 @@ extension HarnessTabShellTests {
     XCTAssertTrue(window.performKeyEquivalent(with: .key("f")), "⌘F はドラフトでも消費する")
     XCTAssertTrue(window.performKeyEquivalent(with: .key("b")), "⌘B は無動作で消費する")
     XCTAssertTrue(window.performKeyEquivalent(with: .key("e")), "⌘E でエディターが開く")
-    XCTAssertTrue(tab.group.view.isEditorOpen)
+    XCTAssertTrue(wc.faces(of: tab.group).view.isEditorOpen)
     XCTAssertFalse(wc.activeHarnessOwnsKeyRouting, "エディター面表示中はハーネスがキー所有権を手放す")
   }
 }
