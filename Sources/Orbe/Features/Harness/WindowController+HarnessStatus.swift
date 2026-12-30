@@ -77,6 +77,20 @@ extension WindowController {
           input, editedStashSeq: popover?.stream === streamModel ? popover?.editedSeq : nil)
       }
     }
+    body.acceptUndelivered = { [weak streamModel] deliveries in
+      MainActor.assumeIsolated {
+        guard let streamModel else { return false }
+        streamModel.restoreUndelivered(deliveries)
+        return true
+      }
+    }
+    body.acceptUnsentFirstInput = { [weak streamModel] text in
+      MainActor.assumeIsolated {
+        guard let streamModel else { return false }
+        streamModel.composer.forceRestoreUnsentFirstInput(text)
+        return true
+      }
+    }
     body.onFocusInquiry = { [weak streamModel] sessionId in
       MainActor.assumeIsolated { streamModel?.handleFocusInquiry(sessionId: sessionId) }
     }

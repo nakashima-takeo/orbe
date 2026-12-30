@@ -43,11 +43,6 @@ extension HarnessStreamModel {
     if connectingStashSeq != connectingSeq { connectingStashSeq = connectingSeq }
   }
 
-  func applyRecoveredUnsentFirstInput(_ recovered: HarnessHumanInput?) {
-    guard let recovered, recovered.origin == .composer else { return }
-    composer.forceRestoreUnsentFirstInput(recovered.text)
-  }
-
   var canRetryFreshInput: Bool {
     guard let seq = failedFreshInput?.stashSeq else { return composer.hasSubmittableText }
     return stash.item(seq: seq) != nil

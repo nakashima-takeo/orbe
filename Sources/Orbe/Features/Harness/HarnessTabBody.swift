@@ -40,7 +40,6 @@ final class HarnessTabBody {
   private var isConsumingDone = false
   private var suppressBodyChangeCount = 0
   private var hasDeferredBodyChange = false
-  private var deferredRecoveredUnsentFirstInput: HarnessHumanInput?
   var suppressProjectionCount = 0
   var hasDeferredProjectionRecompute = false
   var deferredPreserveTimestampOnDoneToIdle = false
@@ -58,6 +57,8 @@ final class HarnessTabBody {
   var onChange: ((Change) -> Void)?
   var isUsedByJobRun: () -> Bool = { false }
   var isBeingEdited: (HarnessHumanInput) -> Bool = { _ in false }
+  var acceptUndelivered: ([HarnessDelivery]) -> Bool = { _ in false }
+  var acceptUnsentFirstInput: (String) -> Bool = { _ in false }
 
   var isDormant: Bool {
     if case .dormant = binding { return true }
@@ -220,11 +221,7 @@ final class HarnessTabBody {
         recomputeProjection()
       }
     case .recoveredInput(let deliveries):
-      if let onChange {
-        onChange(.hubEvent(event))
-      } else {
-        stash.add(undelivered: deliveries)
-      }
+      if !acceptUndelivered(deliveries) { stash.add(undelivered: deliveries) }
     case .entriesAppended, .pendingChanged, .liveProgressChanged, .contextUsageChanged:
       onChange?(.hubEvent(event))
     }
@@ -234,13 +231,9 @@ final class HarnessTabBody {
     suppressBodyChangeCount += 1
     defer {
       suppressBodyChangeCount -= 1
-      if suppressBodyChangeCount == 0,
-        hasDeferredBodyChange || deferredRecoveredUnsentFirstInput != nil
-      {
+      if suppressBodyChangeCount == 0, hasDeferredBodyChange {
         hasDeferredBodyChange = false
-        let recovered = deferredRecoveredUnsentFirstInput
-        deferredRecoveredUnsentFirstInput = nil
-        notifyBodyChanged(recoveredUnsentFirstInput: recovered)
+        notifyBodyChanged()
       }
     }
     work()
@@ -254,8 +247,8 @@ final class HarnessTabBody {
     }
   }
 
-  private func notifyBodyChanged(recoveredUnsentFirstInput: HarnessHumanInput? = nil) {
-    onChange?(.bodyChanged(recoveredUnsentFirstInput: recoveredUnsentFirstInput))
+  private func notifyBodyChanged() {
+    onChange?(.bodyChanged)
     onEvent?(.connectionChanged)
   }
 
@@ -373,11 +366,8 @@ extension HarnessTabBody {
   @discardableResult
   func recoverPendingFirstInputLocked() -> HarnessHumanInput? {
     guard let unsent = takePendingFirstInput() else { return nil }
-    if onChange == nil, unsent.origin == .composer {
-      return stash.add(unsent.text).map(HarnessHumanInput.stash)
-    }
-    deferredRecoveredUnsentFirstInput = unsent
-    return unsent
+    guard unsent.origin == .composer, !acceptUnsentFirstInput(unsent.text) else { return unsent }
+    return stash.add(unsent.text).map(HarnessHumanInput.stash)
   }
 
   @MainActor

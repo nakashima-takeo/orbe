@@ -58,6 +58,10 @@ extension HarnessComposerAndInterruptTests {
         body: body, actions: .none, localization: LocalizationStore(language: .ja))
       body.onChange = { stream.handleBodyChange($0) }
       body.isBeingEdited = { stream.isEditing($0, editedStashSeq: nil) }
+      body.acceptUnsentFirstInput = {
+        stream.composer.forceRestoreUnsentFirstInput($0)
+        return true
+      }
       body.failFreshConnectImmediately(
         draft: .init(kind: .claude), environment: .empty, failure: .adapterNotInstalled(.claude),
         pendingFirstInput: .composer(raw))

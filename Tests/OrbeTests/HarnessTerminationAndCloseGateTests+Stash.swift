@@ -254,6 +254,42 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(try store.loadComposerDraft(scope: .conversation(conversation)), "変換中")
   }
 
+  func testInputsReturnToStashAfterTheWindowIsReleased() throws {
+    weak var window: WindowController?
+    weak var screen: HarnessStreamModel?
+    let session = try autoreleasepool {
+      let wc = try restoreWorkspaces([
+        WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
+      ])
+      window = wc
+      _ = try openSpoken(in: wc)
+      screen = wc.harnessHost(of: try openDraft(in: wc))?.streamModel
+      XCTAssertNotNil(screen)
+      return wc.session
+    }
+    defer {
+      Support.shutdownAll(session.harnessHubRegistry)
+      session.finalizeHarnessForTermination()
+    }
+    pumpMain(until: { window == nil && screen == nil }, "画面の解放")
+
+    let bodies = session.workspaces[0].tabs.compactMap(\.harnessBody)
+    let (spoken, draft) = (try XCTUnwrap(bodies.first), try XCTUnwrap(bodies.last))
+    guard case .live(let hub) = spoken.binding else { return XCTFail("前提: 会話は続いている") }
+    hub.notify(
+      .recoveredInput([HarnessDelivery(kind: .human, summary: "追加", shown: "追加", text: "追加")]))
+    draft.failFreshConnectImmediately(
+      draft: .init(kind: .claude), environment: .empty, failure: .adapterNotInstalled(.claude),
+      pendingFirstInput: .composer("最初の依頼"))
+
+    for (body, text) in [(spoken, "追加"), (draft, "最初の依頼")] {
+      XCTAssertEqual(
+        try session.harnessConversationStore.loadStash(scope: body.storageScope).map(\.text),
+        [text])
+    }
+    XCTAssertNotNil(draft.failedFirstInput?.stashSeq)
+  }
+
   func testClosingOtherTabsAndWorkspacesKeepsStashEditing() throws {
     let dormant = UUID()
     let scope = HarnessConversationScope.conversation(dormant)
