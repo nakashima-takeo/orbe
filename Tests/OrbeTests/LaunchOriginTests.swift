@@ -291,8 +291,7 @@ private final class LaunchScreen {
     _ mode: AppLaunchMode, launchedBy origin: LaunchOrigin?, loginItem: LoginItem?,
     inFront app: NSRunningApplication? = RunningAppFake(.regular)
   ) {
-    window.isScreenOpen = false
-    window.bringToFrontCount = 0
+    window.startUnopened()
     hideCount = 0
     controller.loginItem = loginItem
     let delegate = AppDelegate(launchMode: mode)
