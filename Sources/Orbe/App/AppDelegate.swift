@@ -71,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    ControlServer.shared.prepareSocket()
     windowController = WindowController(
       session: SessionController(), soundPlayer: launchMode.makeSoundPlayer(),
       presentsUI: launchMode.presentsUI)

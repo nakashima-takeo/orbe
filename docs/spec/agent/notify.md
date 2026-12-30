@@ -18,14 +18,14 @@ tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タ�
 
 接続情報:
 
-- `ORBE_SOCK`（このインスタンスの socket パス・隔離インスタンスは `ORBE_STATE_DIR` から解決したもの）。
+- `ORBE_SOCK`（このインスタンスの socket パス・隔離インスタンスは `ORBE_STATE_DIR` から解決したもの）。Orbe が[ソケットを所有していない](../control/api.md#トランスポート)ときは渡さない。
 - `PATH` への同梱 `bin/` の前置（[cli](../control/cli.md#配布path)）。
 
 タブの印:
 
 - `ORBE_TAB`（このタブの id）。
 - `ORBE_REPORT_BIN`（`.app` 内 `orbe-report` の絶対パス）。同梱物が無いとき（`.app` の外で動くテスト）は注入せず、hook は no-op。プラグインに含めず `.app` の中のものを指すのは、hook の設定が古いままでも、更新した `.app` の `orbe-report` が動くようにするため。それでも、受け取る端末ホストと、反映する Orbe は、違う版のことがある——端末ホストは更新の後も入れ替わるまで動き続け、更新の前の報告を更新の後の Orbe が読むため。[報告の形](../terminal/host-connection.md#報告の形)は、項目を足すことしかできない。
-- `ORBE_MCP_BIN`（`.app` 内 `orbe-mcp` の絶対パス）。同梱物が無いときは注入せず、プラグインの MCP シムは空サーバーになる（[plugin-package](plugin-package.md)）。
+- `ORBE_MCP_BIN`（`.app` 内 `orbe-mcp` の絶対パス）。同梱物が無いときと、`ORBE_SOCK` を渡さないときは注入せず、プラグインの MCP シムは空サーバーになる（[plugin-package](plugin-package.md)）。`ORBE_SOCK` の無い `orbe-mcp` は[既定の接続先](../control/cli.md#文脈解決)を使うので、別の Orbe を操作し得るため。
 - `ORBE_BUNDLE_ID`（チャネルの bundle ID。隔離起動ではプロセスの bundle ID と違う——[channel](../platform/channel.md)）。dev / release のプラグインは別枠として両方 enabled になるため、シムが自チャネル以外の呼び出しを落とすのに使う（[plugin-package](plugin-package.md)）。
 
 接続情報はタブが無くても成り立つので、ハーネスの会話の CLI（[harness](harness.md#acp-v1-接続契約)）と、ジョブのコマンド・監視コマンド（[jobs](../platform/jobs.md#起動の内容)）にも渡す。どちらにも、タブの印は渡さない。会話の状態は Orbe が CLI との接続から直接受け取り、ハーネスタブの番号の端末は端末ホストに無いため、印があっても報告は捨てられる。印が無ければ、会話の CLI の hook は何もせずに終わる。
@@ -38,7 +38,7 @@ tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タ�
 
 ## `orbe-report <agent> <state>` の契約
 
-- `ORBE_TAB`・`ORBE_SOCK` のどちらかが無ければ即 no-op（Orbe 外）。端末ホストへ接続できないときも no-op——端末ホストが無ければ、報告する対象のシェルも止まっている。
+- `ORBE_TAB`・`ORBE_SOCK` のどちらかが無ければ即 no-op。Orbe の外か、Orbe が[制御ソケットを所有していない](../control/api.md#トランスポート)間に開いたタブがこれに当たる。後者のタブでは hook の報告が届かないので、claude は状態も会話 ID も分からず、codex・agy は[端末への状態の通知](#端末への状態の通知)で状態だけが分かる。端末ホストへ接続できないときも no-op——端末ホストが無ければ、報告する対象のシェルも止まっている。
 - つなぐ相手は、`ORBE_SOCK` と同じフォルダーの `report.sock`。1 つの報告に、タブの id・`ORBE_SHELL_ID` の値・CLI 名・状態・セッション ID・文言とその出所・終了理由・報告した時刻を載せる。
 - codex からの呼び出しは、自分のセッションの先頭（codex が hook として直接起動したプロセス）の親が制御端末を持たなければ何も送らない。そうした呼び出しはデーモン経由の codex の hook で、受け継いだ環境変数が別のタブのものだから（[plugin-package](plugin-package.md#デーモン経由の呼び出しの判定)）。
 - hook の stdin JSON は 1 回だけ読んでパースし、セッション ID 抽出と後述の判定に共用する。セッション ID は claude/codex/agy それぞれの stdin フィールド名を順に見て、無ければ agy の env にフォールバックし、最初に見つかった非空の候補が[再開できるセッション ID の規則](launch.md#会話の再開の組み立て)を満たすときだけ採用する。候補が規則を満たさない場合は下位の候補へフォールバックせずセッション ID だけを省き、状態・文言・終了理由の報告自体は送る（CLI の一時的な非標準出力で状態表示を止めず、かつ別プロセスの環境変数を誤って紐付けないため）。

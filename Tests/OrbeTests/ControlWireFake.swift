@@ -67,6 +67,7 @@ final class FakeControlTarget: ControlTarget {
   private(set) var prompts: [Prompt] = []
   private(set) var configSets: [ConfigSet] = []
   private(set) var configLists: [UUID?] = []
+  private(set) var workspaceListCount = 0
   private(set) var tabLists: [UUID?] = []
   private(set) var agentLists: [UUID?] = []
   var customAgentLaunch: ((Int, String) -> AgentLaunch)?
@@ -76,6 +77,7 @@ final class FakeControlTarget: ControlTarget {
   private(set) var removedWorkspaceIds: [UUID] = []
   private(set) var activatedWorkspaceIds: [UUID] = []
   private(set) var focusedTabIds: [Int] = []
+  private(set) var resolvedTabIds: [Int] = []
   private(set) var openedFiles: [(tabId: Int, path: String)] = []
   struct OpenedDiff {
     let tabId: Int
@@ -102,12 +104,16 @@ final class FakeControlTarget: ControlTarget {
   func surfaceView(ofTab id: Int) -> SurfaceView? { id == tabId ? screen : nil }
 
   func controlResolveTab(_ id: Int) -> WorkspaceTab? {
+    resolvedTabIds.append(id)
     if id == tab.id { return tab }
     if let createdHarnessTab, id == createdHarnessTab.id { return createdHarnessTab }
     return nil
   }
 
-  func controlListWorkspaces() -> [[String: Any]] { workspaces }
+  func controlListWorkspaces() -> [[String: Any]] {
+    workspaceListCount += 1
+    return workspaces
+  }
   func controlListTabs(workspaceId: UUID?) -> Result<[[String: Any]], ControlError> {
     tabLists.append(workspaceId)
     if let failure = domainFailure { return .failure(failure) }
