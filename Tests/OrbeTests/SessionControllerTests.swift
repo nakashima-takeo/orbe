@@ -121,6 +121,34 @@ final class SessionControllerTests: OrbeTestCase {
     XCTAssertFalse(session.workspaces.contains { $0.id == created })
   }
 
+  @MainActor func testMergingGroupsKeepsTheDocumentsOfTheGroupThatGoesAway() throws {
+    let documents = { (paths: [String]) in
+      EditorState.OpenDocuments(open: paths, active: paths[0])
+    }
+    let (a, b) = ("/work/one/a.txt", "/work/two/b.txt")
+    let session = try start([
+      WorkspaceState(
+        name: "main", rootPath: "/tmp", activeTab: 0,
+        tabs: [.terminal(cwd: "/work/one", id: 1), .terminal(cwd: "/work/two", id: 2)],
+        groups: [
+          GroupState(root: "/work/one", editor: EditorState(documents: documents([a]))),
+          GroupState(root: "/work/two", editor: EditorState(documents: documents([b]))),
+        ])
+    ])
+    var handedOver: EditorState.OpenDocuments?
+    session.onChange = {
+      if case .groupsMerging(_, let dest) = $0 { handedOver = dest.editorState.documents }
+    }
+
+    session.current.tabs[0].report(.pwd("/work/two"))
+
+    XCTAssertEqual(handedOver, documents([b]), "知らせる時点では、残る側の一覧を変えない")
+    XCTAssertTrue(session.flushSave())
+    XCTAssertEqual(
+      try savedFile().workspaces[0].groups,
+      [GroupState(root: "/work/two", editor: EditorState(documents: documents([b, a])))])
+  }
+
   @MainActor func testRunningTerminalsReturnToTheirTabsAndLostOnesAreReopened() throws {
     tabTerminals.isListing = true
     let id = UUID()

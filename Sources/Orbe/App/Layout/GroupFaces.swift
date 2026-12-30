@@ -114,7 +114,9 @@ final class GroupFaces {
       other.view.editor.releaseBody()
       editor.adopt(from: other.editor)
     }
-    guard let pending = other.pendingDocuments.take() else { return }
+    let pending = other.pendingDocuments.take()
+    other.group.editorState.documents = nil
+    guard let pending else { return }
     if materialized {
       MainActor.assumeIsolated {
         editor.restore(paths: pending.open, active: pending.active, preview: pending.preview)

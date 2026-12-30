@@ -33,6 +33,7 @@ extension TabEventSequenceTests {
     let chosen = wc.current.tabs[1]
     setReportedState(chosen, "done", sessionId: "s-2")
     window.isKey = false
+    window.isScreenOpen = false
     let recorder = TabEventRecorder(wc)
     defer { recorder.teardown() }
 
@@ -43,6 +44,7 @@ extension TabEventSequenceTests {
       .filter { $0["active"] as? Bool == true }
     XCTAssertEqual(active.map { $0["tabId"] as? Int }, [chosen.id])
 
+    window.isScreenOpen = true
     window.isKey = true
     XCTAssertEqual(recorder.take(), [.state("idle", chosen.id, session: "s-2")], "開いた後")
     XCTAssertTrue(wc.visibleTab === chosen)
