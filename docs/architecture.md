@@ -1,7 +1,7 @@
 ---
 title: 全体構成
 description: 実行体と制御チャネル・state dir・Sources/ モジュール構成の一望図
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # 全体構成
@@ -36,7 +36,7 @@ flowchart LR
 | `orbe-mcp` | MCP（stdio）を制御チャネルへ転送するブリッジ | Foundation・OrbeJobCore | [control/api](spec/control/api.md) |
 | `orbe-sound` | 通知音の制作ループ CLI（dev 専用・`.app` 非同梱・制御チャネルに繋がない） | Foundation・OrbeSound | [agent/sound](spec/agent/sound.md) |
 
-GUI 本体・`orb`・`orbe-mcp`・`orbe-report`・端末ホストは `OrbePaths`（`Sources/OrbePaths/`）を共有する。state dir とソケットの解決規則を 1 箇所に閉じ、同じチャネルでビルドされた GUI と CLI が必ず同じ socket を見ることを構造で保証する薄い土台で、state dir を専有するファイルのロックも持つ。`orb`・`orbe-mcp` は、制御チャネルへつなぐ `OrbeControlClient`（`Sources/OrbeControlClient/`）を共有する。1 つの要求を 1 つの接続で送って応答の 1 行を受け取り、接続が切れてもプロセスは終わらず、理由を返す。JSON の中身は扱わない。`orb` と `orbe-mcp` は、ジョブの値を `OrbeJobCore` の `JSONValue` で読み書きし、小数を書き換えずに渡す。GUI 本体と `orbe-sound` は `OrbeSound`（`Sources/OrbeSound/`）を共有し、通知音は両者で同じ合成定義から鳴る。
+GUI 本体・`orb`・`orbe-mcp`・`orbe-report`・端末ホストは `OrbePaths`（`Sources/OrbePaths/`）を共有する。state dir とソケットの解決規則を 1 箇所に閉じ、同じチャネルでビルドされた GUI と CLI が必ず同じ socket を見ることを構造で保証する薄い土台で、state dir を専有するファイルのロックも持つ。`orb`・`orbe-mcp` は、制御チャネルへつなぐ `OrbeControlClient`（`Sources/OrbeControlClient/`）を共有する。1 つの要求を 1 つの接続で送って応答の 1 行を受け取り、接続が切れてもプロセスは終わらず、理由を返す。JSON の中身は扱わない。端末ホストを起動するプロセス・`orbe-report`・`orbe-mcp`・GUI 本体は、動いているプロセスの情報を読む `OrbeProcess`（`Sources/OrbeProcess/`）を共有する。起動引数と環境変数の読み取りと、hook や MCP サーバーを起動した CLI の見分けを 1 箇所に置く。`orb` と `orbe-mcp` は、ジョブの値を `OrbeJobCore` の `JSONValue` で読み書きし、小数を書き換えずに渡す。GUI 本体と `orbe-sound` は `OrbeSound`（`Sources/OrbeSound/`）を共有し、通知音は両者で同じ合成定義から鳴る。
 
 端末ホストは、Orbe の通常の終了と一緒に終わる。[更新のための終了](spec/platform/update.md#更新のための終了)のときと、Orbe だけが落ちたときは、シェルを動かしたまま残り、次に開いた Orbe がつなぎ直す。Orbe の起動は、次の順に進む。
 
@@ -86,6 +86,7 @@ Sources/
     DesignSystem/        トークン・パレット・共有コンポーネント（正は design/）
   OrbePaths/             state dir と各ソケット（control.sock・host.sock・report.sock）の解決と、state dir・端末ホストの専有の共有土台（Foundation のみ）
   OrbeControlClient/     control.sock への接続と 1 往復（JSON を扱わない。Foundation のみ）
+  OrbeProcess/           動いているプロセスの情報（親・制御端末の有無・起動引数・環境変数）の読み取りと、CLI からの呼び出しの判定（Foundation のみ）
   OrbeJobCore/           ジョブの定義の検証・条件式の評価・予定の計算・実行の進み方の計算（今の時刻・画面・保存・外部プロセスに触れない。Foundation のみ）
   OrbeTerminalCore/      画面側と端末ホストの両方が使う値の型（起動の内容・端末の番号と設定・シェルの終了。Foundation のみ）
   OrbeTerminalWire/      画面側と端末ホストの間の通信の形・ソケットの読み書き・実行ファイルの識別子（Foundation・Security のみ）
