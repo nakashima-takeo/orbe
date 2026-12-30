@@ -14,7 +14,8 @@ if let path = ProcessInfo.processInfo.environment["PATH"] {
   setenv("PATH", OrbeRuntimeEnv.removingGUIDirectories(from: path), 1)
 }
 
-let startsInBackground = CommandLine.arguments.contains("--background")
+AppPreferences.current.registerDefault(true, forKey: "ApplePersistenceIgnoreState")
+let launchMode = AppLaunchMode.current
 
 let stateDirLock: StateDirLock?
 switch StateDir.base().map({ StateDirLock.acquire(.instance, in: $0) }) {
@@ -22,7 +23,7 @@ case .acquired(let lock):
   stateDirLock = lock
 case .held(let holder):
   NSApplication.shared.setActivationPolicy(.prohibited)
-  if !startsInBackground {
+  if launchMode.opensScreen {
     let running = holder.flatMap(NSRunningApplication.init(processIdentifier:))
     running?.unhide()
     running?.activate()
@@ -45,11 +46,11 @@ for (name, value) in CompletionShim.environmentChanges() {
 
 ShellPATH.shared.start()
 
+if !launchMode.presentsUI { SystemBeep.current = {} }
 let app = NSApplication.shared
-app.setActivationPolicy(.regular)
+app.setActivationPolicy(launchMode.activationPolicy)
 TerminalFonts.registerBundled()
 _ = Ghostty.shared
-let delegate = AppDelegate()
-delegate.startsInBackground = startsInBackground
+let delegate = AppDelegate(launchMode: launchMode)
 app.delegate = delegate
 app.run()

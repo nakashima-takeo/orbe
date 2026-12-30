@@ -26,7 +26,7 @@ extension WindowController {
       scheduleHiddenMounts(for: current)
     }
     scheduleSave()
-    if showsNotice, !isShowingReopenedNotice {
+    if showsNotice, presentsUI, !isShowingReopenedNotice {
       isReopenedNoticePending = true
       showPendingReopenedNotice()
     }
