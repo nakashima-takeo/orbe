@@ -85,10 +85,16 @@ JSON のオブジェクト。正本は `KeptTab.swift` の `WireKeptTab`。**公
 | `agent.command` | CLI 名 | `agent` と `report` を無いものとする |
 | `agent.sessionId` | 会話の ID | 会話の ID だけを無いものとする |
 | `report.state` | 状態語（`idle` / `working` / `waiting` / `done`） | `report` を無いものとする |
-| `report.message.text`・`report.message.source` | 文言と、その出所 | 文言が無ければ `message` を、出所なら出所だけを無いものとする |
+| `report.message.text`・`report.message.source` | 文言と、その出所。`failed` が `true` なら、`text` は失敗の詳細で、無くてもよい | 文言が無ければ `message` を、出所が無ければ出所だけを無いものとする |
+| `report.message.failed` | 文言が[ターンの失敗](../agent/notify.md#codexagy-の状態)なら `true` | 失敗ではない文言として読む |
 | `report.stateChangedAt` | 状態変化時刻 | 一覧を受け取った時刻にする |
 | `report.notifiedWait.state` | [通知による待ち](../agent/notify.md#端末への状態の通知)。続いていれば `waiting`、終わっていれば `ended` | 待ちは無いものとする。`report.state` が `waiting` でないのに `waiting` のときも同じ |
 | `report.notifiedWait.at` | 待ちが終わった時刻 | 一覧を受け取った時刻にする |
+| `report.turn` | codex・agy の[状態を通知が決めている](../agent/notify.md#codexagy-の状態)ときだけ付く、今のターン | 状態を hook の報告が決めているとする。次の通知から、通知が決める。claude に付いていたときも、無いものとする |
+| `report.turn.hasConversation` | 今のターンで会話の ID を採ったか | 採っていない |
+| `report.turn.completion.sessionId`・`report.turn.completion.message` | 直前の完了の報告の、会話の ID と文言（`text`・`source`） | その項目だけを無いものとする |
+| `report.turn.question` | 答えを待っている質問文（`text`・`source`） | 質問文は無いものとする |
+| `report.turn.endedAt` | ターンが終わった時刻 | ターンは終わっていないものとする |
 
 - 時刻は、[エージェントの報告](../terminal/host-connection.md#報告の形)と同じく、1970 年からの秒。
 - **項目ごとに読み、使えない項目だけを、表のとおりに扱う。** 知らない項目は無視する。どの場合も、タブは戻す。

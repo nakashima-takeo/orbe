@@ -208,6 +208,14 @@ extension TerminalReport {
     if case .programStatus(let status, _) = self { return status }
     return nil
   }
+
+  var withoutTime: TerminalReport {
+    switch self {
+    case .hook: self
+    case .programStatus(let status, _): .programStatus(status, receivedAt: nil)
+    case .commandEnd: .commandEnd(receivedAt: nil)
+    }
+  }
 }
 
 struct GhosttyAndHost {

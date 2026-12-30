@@ -1,7 +1,7 @@
 ---
 title: Orbe CLI（orb）
 description: タブ内・外から Orbe 自身の設定/ワークスペース/タブ/エージェント/セッション/ハーネスの拡張と設定/カレンダー/ジョブを操作する `orb` CLI。config/ws/tab/agent（spawn・resume・prompt）/session/harness/calendar/job/wait サブコマンド・socket 文脈解決・終了コード契約
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Orbe CLI（`orb`）
@@ -48,9 +48,9 @@ updated: 2026-12-29
 
 `--workspace` でその workspace にタブを開けるが、**前面化はしない**——見ている画面を CLI が勝手に奪わないため。前面化は `orb tab focus` が明示的に担う。開いたタブは前面化を待たずに `tab text` / `tab send` / `tab key` が効く。
 
-`spawn` も `resume` も、対象 workspace にカスタム起動コマンドが設定されていればそれを `/bin/sh -c` で実行し、未設定なら解決済みの絶対パスを起動する。`resume` はエージェント自身の再開コマンド形で、起床の時点で所属 workspace の実効カスタム起動コマンドまたは注入 PATH から解決する（永続復元の resume と同じ形）。どちらも既定で「準備できた」（起動後の最初の `idle` 報告）まで待つ——待てるのは起動時に報告する agent（claude）だけで、報告しない agent（codex / agy）は待たず即返る。人間向け出力は準備できたときだけ行末に ` ready (session <id>)` を添え、`--json` は `ready` / `agentSessionId` / `timedOut` で区別できる（[api](api.md)）。既定 timeout は 30 秒で、時間切れは exit 124 だがタブは開いている（`--json` は tabId を含む result を stdout に出し、人間向けは spawned 行を stdout・`timed out` を stderr に書く）。
+`spawn` も `resume` も、対象 workspace にカスタム起動コマンドが設定されていればそれを `/bin/sh -c` で実行し、未設定なら解決済みの絶対パスを起動する。`resume` はエージェント自身の再開コマンドの形で、起床の時点で所属 workspace の実効カスタム起動コマンドまたは注入 PATH から解決する（永続復元の resume と同じ形）。どちらも既定で「準備できた」（起動後の最初の `idle` 報告）まで待つ——待つのは起動時の `idle` を hook で報告する agent（claude）だけで、codex / agy は準備できたことを待てないので、即返る。人間向け出力は準備できたときだけ行末に ` ready (session <id>)` を添え、`--json` は `ready` / `agentSessionId` / `timedOut` で区別できる（[api](api.md)）。既定 timeout は 30 秒で、時間切れは exit 124 だがタブは開いている（`--json` は tabId を含む result を stdout に出し、人間向けは spawned 行を stdout・`timed out` を stderr に書く）。
 
-`prompt` は「入力欄が空いている状態にだけ届く」動詞で、対象が `working` / `waiting` なら何も送らずエラー（exit 1）——`waiting` へのテキスト送信は承認の確定になるため。waiting への応答は `tab key` で行う。既定 timeout は 1 時間。人間向け stdout は**答えの文言だけ**（`done` なら最終応答。`waiting` なら質問文か、何の承認かを示す文言。無ければ空）で、`answer=$(orb agent prompt …)` の形で受けられる。止まった状態は終了コードで伝える（下記）。`waiting` で返った後の最終応答は、`spawn` と同じ `orb wait` で待つ。`--after` には、`agent prompt --json` か、答えを送った `tab key --json` の応答の `seq` を渡す（[api の手順](api.md#エージェントのターンの終わりを待つ手順)）。
+`prompt` は「入力欄が空いている状態にだけ届く」動詞で、対象が `working` / `waiting` なら何も送らずエラー（exit 1）——`waiting` へのテキスト送信は承認の確定になるため。waiting への応答は `tab key` で行う。既定 timeout は 1 時間。人間向け stdout は**答えの文言だけ**（`done` なら最終応答。失敗したターンなら失敗の文言。`waiting` なら質問文か、何の承認かを示す文言。無ければ空）で、`answer=$(orb agent prompt …)` の形で受けられる。止まった状態は終了コードで伝える（下記）。`waiting` で返った後の最終応答は、`spawn` と同じ `orb wait` で待つ。`--after` には、`agent prompt --json` か、答えを送った `tab key --json` の応答の `seq` を渡す（[api の手順](api.md#エージェントのターンの終わりを待つ手順)）。
 
 ### session（閉じたエージェントセッションの記録と復元）
 
@@ -158,8 +158,8 @@ control.sock の解決順は `ORBE_STATE_DIR`（非空の明示指定・最優�
 
 ## 終了コード・エラー
 
-- 成功=0、usage エラー（未知 key・引数不足・非数値 id・対象欠如等でクライアントが弾く）=2、RPC/接続エラー=1、`session restore` で 1 つでも `unknown` があった=1（打ち間違いを黙らせない）、`agent prompt` がエージェントの入力待ち（`waiting`）で止まった=3、同じくセッション終了（`clear`）で止まった=4、`job wait` で実行が確認待ちになった=3、失敗・中断・見送りで終わった=4、`job dry-run` で定義に誤りがあった=1（`dry-run … && set …` が進むのを止める）、`job emit` で、止めてあるか `when` の計算の誤りのために起動しなかったきっかけがあった=1、`wait` / `agent prompt` / `agent spawn` / `agent resume` / `job wait` の時間切れ=124。
-- 時間切れに専用コードを与えるのは、待っていたイベントが来ていないのに `orb wait … && 次の処理` が進むのを止めるため——この CLI は成功していないのに 0 を返さない。124 は `timeout(1)` の慣習で、Orbe の文書を読まなくても意味が通る。時間切れは `--json` なら結果を stdout に出すが、それ以外では stdout に何も書かない（`text=$(orb wait …)` が偽のイベントを掴まないため）。`agent prompt` の 3 / 4 も同じ理由で非 0——答えは返っていないので `&& 次の処理` を進めない。3 と 4 を分けるのは対処が違うため（3 は答えを送る、4 は起こし直す）。`job wait` の 3 / 4 も、3 は答えれば続きが進み、4 はやり直しが要る。
+- 成功=0、usage エラー（未知 key・引数不足・非数値 id・対象欠如等でクライアントが弾く）=2、RPC/接続エラー=1、`session restore` で 1 つでも `unknown` があった=1（打ち間違いを黙って通さない）、`agent prompt` がエージェントの入力待ち（`waiting`）で止まった=3、同じくセッションの終了か、codex・agy が終了・一時停止でシェルに戻ったこと（`clear`）で止まった=4、ターンの失敗（API エラー・利用上限。codex・agy のタブだけが[知らせる](api.md#イベントと履歴seq)）で止まった=5、`job wait` で実行が確認待ちになった=3、失敗・中断・見送りで終わった=4、`job dry-run` で定義に誤りがあった=1（`dry-run … && set …` が進むのを止める）、`job emit` で、止めてあるか `when` の計算の誤りのために起動しなかったきっかけがあった=1、`wait` / `agent prompt` / `agent spawn` / `agent resume` / `job wait` の時間切れ=124。
+- 時間切れに専用コードを与えるのは、待っていたイベントが来ていないのに `orb wait … && 次の処理` が進むのを止めるため——この CLI は成功していないのに 0 を返さない。124 は `timeout(1)` の慣習で、Orbe の文書を読まなくても意味が通る。時間切れは `--json` なら結果を stdout に出すが、それ以外では stdout に何も書かない（`text=$(orb wait …)` が偽のイベントを掴まないため）。`agent prompt` の 3 / 4 / 5 も同じ理由で非 0——答えは返っていないので `&& 次の処理` を進めない。3 つを分けるのは対処が違うため（3 は答えを送る、4 は起こし直す、5 は同じ会話でもう一度頼める）。codex・agy がシェルに戻った 4 では、先に `orb tab text` で画面を確かめる。一時停止なら `fg` で戻し、終了ならそのタブのシェルで CLI の再開コマンド（codex は `codex --no-daemon resume <id>`、agy は `agy --conversation <id>`）を実行する。`agent resume` は、会話 ID が残るそのタブを返すだけで、CLI を起こさない（[api](api.md)）。`job wait` の 3 / 4 も、3 は答えれば続きが進み、4 はやり直しが要る。
 - Orbe 未起動や Orbe 外（socket 不達）は、クラッシュせず構造化メッセージ＋非 0 終了（`--json` 時は `{"error":{code,message}}`）。待っている間に Orbe が終了したときや、要求か応答が[大きさの上限](api.md#トランスポート)を超えたときなど、応答が届く前に接続が切れたときも同じ。
 - control の error は code/message をそのまま出す（値域外・不正 enum・未知/消せない workspace・未知 tab 等は control 側が弾く）。未知 key・型不一致はクライアントが `config_list` を SSOT に事前に弾く。
 

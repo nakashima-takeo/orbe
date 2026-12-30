@@ -7,6 +7,7 @@ final class TerminalTabBody {
   // この番号のシェルが、端末ホストで動いているかもしれない。
   var mayHaveShell = false
   let openedByJob: Bool
+  var localization = LocalizationStore(language: .systemDefault)
   private(set) var terminal: any TabTerminal
   private(set) var face: SurfaceScrollView?
   private var unshownFace: SurfaceScrollView?
@@ -33,6 +34,7 @@ final class TerminalTabBody {
   }
 
   var agentReport: AgentReport? { agentSlot.report }
+  var agentStatus: TabAgentStatus? { agentReport.map(TabAgentStatus.init) }
   var agentState: String? { agentReport?.state }
   var isDormant: Bool { agentSlot.isDormant }
 
@@ -135,8 +137,9 @@ final class TerminalTabBody {
   private func emitAgentState() {
     ControlServer.shared.emit(
       .agentState(
-        tabId: tabId, state: agentState, message: agentReport?.message?.text,
-        sessionId: agentSlot.session?.sessionId))
+        tabId: tabId, state: agentState,
+        message: agentStatus?.message?.resolve(with: localization),
+        sessionId: agentSlot.session?.sessionId, failed: agentStatus?.hasFailed == true))
   }
 
   private func receive(_ event: TerminalEvent) {
@@ -226,10 +229,7 @@ final class TerminalTabBody {
 
   func resetAgentState() {
     guard let agentState, AgentRollup.priorityOrder.contains(agentState) else { return }
-    updateReport {
-      $0.state = "idle"
-      $0.notifiedWait = .none
-    }
+    updateReport { $0.reset() }
   }
 
   private func updateReport(_ update: (inout AgentReport) -> Void) {

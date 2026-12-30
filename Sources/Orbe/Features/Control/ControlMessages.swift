@@ -2,7 +2,8 @@ import Carbon.HIToolbox
 import GhosttyKit
 
 enum ControlEvent {
-  case agentState(tabId: Int, state: String?, message: String?, sessionId: String?)
+  case agentState(
+    tabId: Int, state: String?, message: String?, sessionId: String?, failed: Bool = false)
   case title(tabId: Int, title: String)
   case pwd(tabId: Int, path: String?)
   case tabClosed(tabId: Int)
@@ -20,7 +21,7 @@ enum ControlEvent {
 
   var tabId: Int {
     switch self {
-    case .agentState(let tabId, _, _, _), .title(let tabId, _), .pwd(let tabId, _),
+    case .agentState(let tabId, _, _, _, _), .title(let tabId, _), .pwd(let tabId, _),
       .tabClosed(let tabId):
       return tabId
     }
@@ -28,7 +29,7 @@ enum ControlEvent {
 
   var value: String? {
     switch self {
-    case .agentState(_, let state, _, _): return state ?? "clear"
+    case .agentState(_, let state, _, _, _): return state ?? "clear"
     case .title(_, let title): return title
     case .pwd(_, let path): return path
     case .tabClosed: return nil
@@ -39,9 +40,10 @@ enum ControlEvent {
     var d: [String: Any] = ["kind": kind, "tabId": tabId]
     if let value { d["value"] = value }
     switch self {
-    case .agentState(_, _, let message, let sessionId):
+    case .agentState(_, _, let message, let sessionId, let failed):
       if let message { d["message"] = message }
       if let sessionId { d["sessionId"] = sessionId }
+      if failed { d["failed"] = true }
     case .title, .pwd, .tabClosed:
       break
     }
