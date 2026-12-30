@@ -7,6 +7,9 @@ let ghosttyRelease =
 let package = Package(
   name: "Orbe",
   platforms: [.macOS("15.7")],
+  products: [
+    .executable(name: "Orbe", targets: ["orbe-app"])
+  ],
   dependencies: [
     .package(url: "https://github.com/swiftlang/swift-cmark.git", from: "0.8.0"),
     .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.11.1"),
@@ -111,7 +114,7 @@ let package = Package(
       dependencies: ["OrbeEditorCore"],
       swiftSettings: [.swiftLanguageMode(.v6)]
     ),
-    .executableTarget(
+    .target(
       name: "Orbe",
       dependencies: [
         "GhosttyKit",
@@ -143,6 +146,12 @@ let package = Package(
         .linkedLibrary("stdc++"),
         .linkedLibrary("z"),
       ]
+    ),
+    // テストが参照する実行ターゲットは、製品用とテスト用に 2 回コンパイルされる。本体はライブラリの Orbe に置き、ここは起動の入口を呼ぶだけにする。
+    .executableTarget(
+      name: "orbe-app",
+      dependencies: ["Orbe"],
+      swiftSettings: [.swiftLanguageMode(.v6)]
     ),
     .executableTarget(
       name: "orbe-mcp",

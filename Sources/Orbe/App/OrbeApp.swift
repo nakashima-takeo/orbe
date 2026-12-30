@@ -1,0 +1,60 @@
+import AppKit
+import OrbeJobCore
+import OrbePaths
+
+public enum OrbeApp {
+  @MainActor
+  public static func run() {
+    signal(SIGPIPE, SIG_IGN)
+
+    for key in OrbeRuntimeEnv.inheritedSessionMarkers + OrbeRuntimeEnv.markerNames
+      + JobEnvironmentName.allCases.map(\.rawValue)
+    {
+      unsetenv(key)
+    }
+    setenv(OrbeRuntimeEnv.shellFeaturesName, "", 1)
+    if let path = ProcessInfo.processInfo.environment["PATH"] {
+      setenv("PATH", OrbeRuntimeEnv.removingGUIDirectories(from: path), 1)
+    }
+
+    AppPreferences.current.registerDefault(true, forKey: "ApplePersistenceIgnoreState")
+    let launchMode = AppLaunchMode.current
+
+    let stateDirLock: StateDirLock?
+    switch StateDir.base().map({ StateDirLock.acquire(.instance, in: $0) }) {
+    case .acquired(let lock):
+      stateDirLock = lock
+    case .held(let holder):
+      NSApplication.shared.setActivationPolicy(.prohibited)
+      if launchMode.presentsUI {
+        holder.flatMap(NSRunningApplication.init(processIdentifier:))?.activate()
+      }
+      NSLog(
+        "%@",
+        "[state] state directory is in use by another Orbe (pid \(holder.map(String.init) ?? "unknown")), exiting"
+      )
+      exit(0)
+    case .unavailable(let reason):
+      NSLog("%@", "[state] cannot lock the state directory, continuing without it: \(reason)")
+      stateDirLock = nil
+    case nil:
+      stateDirLock = nil
+    }
+
+    for (name, value) in CompletionShim.environmentChanges() {
+      if let value { setenv(name, value, 1) } else { unsetenv(name) }
+    }
+
+    ShellPATH.shared.start()
+
+    if !launchMode.presentsUI { SystemBeep.current = {} }
+    let app = NSApplication.shared
+    app.setActivationPolicy(launchMode.activationPolicy)
+    TerminalFonts.registerBundled()
+    _ = Ghostty.shared
+    let delegate = AppDelegate(launchMode: launchMode)
+    app.delegate = delegate
+    // ローカル変数は最後の使用の後に解放されうる。stateDirLock が解放されると state ディレクトリの専有が外れる。delegate は弱参照でしか持たれない。
+    withExtendedLifetime((stateDirLock, delegate)) { app.run() }
+  }
+}
