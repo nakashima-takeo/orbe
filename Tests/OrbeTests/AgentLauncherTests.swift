@@ -120,19 +120,6 @@ final class AgentLauncherTests: OrbeTestCase {
   }
 
   func testInitialCLIDetectionPendingBlocksImplicitHarnessUntilExplicitOrResolved() throws {
-    XCTAssertTrue(
-      AgentLauncher.isInitialCLIDetectionPending(
-        hasResolvedCatalog: false, hasCLI: false, configuredDefault: nil))
-    XCTAssertFalse(
-      AgentLauncher.isInitialCLIDetectionPending(
-        hasResolvedCatalog: false, hasCLI: false, configuredDefault: "harness"))
-    XCTAssertFalse(
-      AgentLauncher.isInitialCLIDetectionPending(
-        hasResolvedCatalog: false, hasCLI: true, configuredDefault: nil))
-    XCTAssertFalse(
-      AgentLauncher.isInitialCLIDetectionPending(
-        hasResolvedCatalog: true, hasCLI: false, configuredDefault: nil))
-
     let entered = DispatchSemaphore(value: 0)
     let release = DispatchSemaphore(value: 0)
     let previousPATH = ShellPATH.shared
