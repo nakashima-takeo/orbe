@@ -74,7 +74,7 @@ private final class HarnessLinkHoverFlowStage {
       controller.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
     let harnessTab = try XCTUnwrap(controller.controlResolveTab(opened.tabId))
     harnessTab.harnessBody?.cancelResumeTask()
-    host = try XCTUnwrap(harnessTab.harnessBody?.hostView)
+    host = try XCTUnwrap(controller.harnessHost(of: harnessTab))
     stream = try XCTUnwrap(host.streamModel)
     Self.populatePreview(into: stream)
     settle()

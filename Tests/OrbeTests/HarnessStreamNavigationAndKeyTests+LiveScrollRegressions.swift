@@ -17,7 +17,7 @@ extension HarnessStreamNavigationAndKeyTests {
     defer { Support.shutdown(hub) }
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
-      cwd: hub.cwd, hostView: HarnessTabHostView(), binding: .fresh())
+      cwd: hub.cwd, binding: .fresh())
     defer { body.detachForClose() }
     let model = HarnessStreamModel(body: body)
     body.onChange = { [weak model] change in

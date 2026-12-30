@@ -99,7 +99,6 @@ extension WindowController {
         harnessConversationId: conversationId,
         cwd: initialCwd,
         group: group(for: initialCwd, in: ws),
-        translucency: chromeTranslucency,
         binding: .fresh(draft: draft, environment: inspection.environment),
         explicitTitle: explicitTitle
       ))
@@ -127,7 +126,7 @@ extension WindowController {
       in: ws
     )
     _ = store.insertTabUnselected(tab, intoWorkspaceAt: index)
-    if index == activeWorkspace, ws.selectedTab === tab {
+    if index == activeWorkspace, activeTab === tab {
       renderSelection()
     } else {
       refreshChrome()
@@ -152,7 +151,6 @@ extension WindowController {
       origin: origin(of: conversationId),
       cwd: cwd,
       group: group,
-      translucency: chromeTranslucency,
       binding: .dormant,
       explicitTitle: explicitTitle,
       rebind: { [weak self, weak workspace] body in
@@ -182,8 +180,7 @@ extension WindowController {
     loadAndBindConversation(body: body, tab: tab, workspace: workspace)
   }
 
-  func syncHarnessCwd(_ tab: WorkspaceTab?) {
-    guard let tab else { return }
+  func syncHarnessCwd(_ tab: WorkspaceTab) {
     let key = GitWorktreeRoot.root(of: tab.cwd)
     if key != tab.groupKey {
       moveToGroup(tab, key: key)
@@ -228,7 +225,7 @@ extension WindowController {
     settleHarnessStashEditing()
     for ref in store.allTabs() {
       guard let body = ref.tab.harnessBody else { continue }
-      body.hostView.streamModel?.flushComposerDraftForPersistence()
+      harnessHost(of: ref.tab)?.streamModel?.flushComposerDraftForPersistence()
       body.cancelResumeTask()
     }
     harnessRuntime.finalizeForTermination()

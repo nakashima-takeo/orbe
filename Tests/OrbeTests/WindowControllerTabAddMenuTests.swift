@@ -123,7 +123,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
 
     XCTAssertEqual(wc.presentedOverlay, .none, "メニューを閉じる")
     XCTAssertEqual(wc.current.tabs.count, 3)
-    XCTAssertEqual(wc.current.selectedTabIndex, 1, "新しいタブを選ぶ")
+    XCTAssertEqual(wc.store.screen.selectedTabIndex(in: wc.current), 1, "新しいタブを選ぶ")
     XCTAssertEqual(
       SessionStore.segments(of: wc.current.tabs), [0..<2, 2..<3], "選んでいたタブの連の右端に入る")
 
@@ -134,7 +134,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
 
     XCTAssertEqual(wc.presentedOverlay, .none, "メニューを閉じる")
     XCTAssertEqual(wc.current.tabs.count, 4)
-    XCTAssertEqual(wc.current.selectedTabIndex, 2, "新しいタブを選ぶ")
+    XCTAssertEqual(wc.store.screen.selectedTabIndex(in: wc.current), 2, "新しいタブを選ぶ")
     XCTAssertEqual(SessionStore.segments(of: wc.current.tabs), [0..<3, 3..<4], "同じ連の右端に入る")
     let command = try XCTUnwrap(wc.current.tabs[2].terminalBody!.launch.command)
     XCTAssertTrue(command.contains("codex --orbe-test"), "codex を起動する（実際: \(command)）")

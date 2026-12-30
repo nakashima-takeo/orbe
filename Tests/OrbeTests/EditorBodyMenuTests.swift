@@ -196,7 +196,7 @@ final class EditorBodyMenuTests: OrbeTestCase {
     let dump = try dump(.paste)
     let tab = dump.tab
     let faces = dump.controller.faces(of: tab.group)
-    let terminal = try XCTUnwrap(tab.surface)
+    let terminal = dump.surface
     tab.report(.pwd(repo.root + "/docs/spec"))
     dump.controller.showInEditor(tab)
     dump.controller.window.contentView?.layoutSubtreeIfNeeded()

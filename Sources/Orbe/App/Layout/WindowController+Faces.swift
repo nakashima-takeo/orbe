@@ -9,10 +9,10 @@ extension WindowController {
   }
 
   var presentation: Presentation {
-    switch current.selection {
+    switch store.screen.selection(of: current) {
     case .empty: .empty
     case .tab(let tab):
-      if tab !== editorShownTab {
+      if !store.screen.showsEditor {
         .tab(tab)
       } else if optionHold.isHolding {
         .peek(tab)
@@ -72,11 +72,11 @@ extension WindowController {
   }
 
   func toggleEditorFace() {
-    guard let tab = activeTab else {
+    guard activeTab != nil else {
       openRootEditorTab()
       return
     }
-    editorShownTab = editorShownTab === tab ? nil : tab
+    store.setShowsEditor(!store.screen.showsEditor)
     renderSelection(animated: true)
   }
 
@@ -93,7 +93,7 @@ extension WindowController {
       return
     }
     select(.tab(tab))
-    body.surfaceView?.surface?.paste(reference.terminalInput(from: body.cwd))
+    surfaceView(of: tab)?.surface?.paste(reference.terminalInput(from: body.cwd))
   }
 
   func findInProject() {

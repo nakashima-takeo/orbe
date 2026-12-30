@@ -224,7 +224,7 @@ extension HarnessEffortTests {
   private func showStream(of hub: HarnessHub) throws -> HarnessStreamModel {
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)), cwd: hub.cwd,
-      hostView: HarnessTabHostView(), binding: .fresh())
+      binding: .fresh())
     let stream = HarnessStreamModel(body: body)
     body.onChange = { [weak stream] change in
       MainActor.assumeIsolated { stream?.handleBodyChange(change) }

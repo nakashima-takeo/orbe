@@ -44,7 +44,7 @@ final class TerminalProgramStatusTests: OrbeTestCase {
       workspaceId: nil, cwd: nil, command: "/usr/bin/python3 \(scriptURL.path)", openedByJob: false
     ).get()
     let tab = try XCTUnwrap(controller.controlResolveTab(tabId))
-    let surface = try XCTUnwrap(tab.surface)
+    let surface = try XCTUnwrap(controller.surfaceView(of: tab))
     pumpMain(
       until: {
         tab.screenText(scrollback: false).contains("READY")

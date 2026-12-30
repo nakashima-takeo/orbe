@@ -25,7 +25,7 @@ Unix domain socket `control.sock`（workspaces.json と並置・パーミッシ�
 - `-32004` 宛先（tab / workspace / ジョブ / 優先順の候補など）が見つからない。宛先 ID を解決へ直に渡すメソッド（`get_tab_text` / `send_text` / `send_key` / `completion_accept`）は `tabId` の欠落もここに落ちる（型の違う `tabId` は、ほかの引数と同じく `-32602`）。
 - `-32009` 書き換えの元にした版が、今の版と違うか、書き換えるものが無い。何も変えず、文言に今の版か、無いことを添える（対処は、読み直して、直して、送り直す。引数の誤りの `-32602` とも、今の状態ではできない `-32000` とも分ける）。
 - `-32006` `wait_for_event` の `after` が履歴の保持範囲より古い（対処は seq を取り直す。呼び出し側のバグである `-32602` と分ける）。
-- `-32000` 実行できない（ウィンドウ未接続・spawn 失敗・端末専用動詞のハーネスタブ宛呼び出し `tab is not a terminal`・アプリ終了確定後の `target` 層 `close_tab` / `remove_workspace` / `restore_sessions` / `harness_plugin_set` / `harness_priority_set` / `harness_priority_note_set` / `harness_trust_revoke` `application is terminating`〔終了確定直後に `ControlServer` を即時停止して新規受付停止・既存接続切断・`target` 解除を行うため、`target` 層の防御契約〕・ハーネス設定 DB 利用不可〔`harness_status` を除く `harness_*` 動詞〕・消せない workspace の削除・Home の root 変更・`prompt_agent` の busy / つなぎ直しの途中 / 未 mount / シェルの起動前・端末を起動できない間の `spawn` / `spawn_agent` / `resume_agent`・`get_tab_text` の文字が届かない・ready 待ち中のエージェント消滅・[ジョブの動詞](#ジョブの登録と確認の動詞)でのジョブ DB 利用不可と、今の状態ではできない操作）。
+- `-32000` 実行できない（ウィンドウ未接続・spawn 失敗・端末専用動詞のハーネスタブ宛呼び出し `tab is not a terminal`・アプリ終了確定後の `target` 層 `close_tab` / `remove_workspace` / `restore_sessions` / `harness_plugin_set` / `harness_priority_set` / `harness_priority_note_set` / `harness_trust_revoke` `application is terminating`〔終了確定直後に `ControlServer` を即時停止して新規受付停止・既存接続切断・`target` 解除を行うため、`target` 層の防御契約〕・ハーネス設定 DB 利用不可〔`harness_status` を除く `harness_*` 動詞〕・消せない workspace の削除・Home の root 変更・`prompt_agent` の busy / つなぎ直しの途中 / 入力を受けない端末 / シェルの起動前・端末を起動できない間の `spawn` / `spawn_agent` / `resume_agent`・`get_tab_text` の文字が届かない・ready 待ち中のエージェント消滅・[ジョブの動詞](#ジョブの登録と確認の動詞)でのジョブ DB 利用不可と、今の状態ではできない操作）。
 
 無応答契約を持つのは `completion_update` / `completion_end` の 2 つだけで、他は必ず 1 行応答を返す——読めない行にも返すことで、クライアントが応答待ちでハングしない。無応答の 2 つは、拒否すべき要求（知らない鍵・型違い・オブジェクトでない params・知らない鍵を持つ封筒）を何もせずに捨てる。
 
@@ -70,7 +70,7 @@ workspace の ID を読む動詞は、どれも同じ規則で `workspaceId` を
 
 ## イベントと履歴（seq）
 
-制御 API が観測できる出来事は 4 種——`agent_state`（状態語の実変化）・`title`・`pwd`・`tab_closed`。イベント源はタブのタイトル・cwd・agentState の実変化とタブの消滅で、端末が知らせるタイトルと作業フォルダ（[terminal/core](../terminal/core.md#端末と画面の部品)）・エージェントの報告（[agent/notify](../agent/notify.md)）・ハーネス会話のタイトル変更通知および状態投影（[agent/harness](../agent/harness.md)）から生まれる。**生の PTY 出力はイベントにならない**。
+制御 API が観測できる出来事は 4 種——`agent_state`（状態語の実変化）・`title`・`pwd`・`tab_closed`。イベント源はタブのタイトル・cwd・agentState の実変化と、タブを閉じる処理の終わりで、端末が知らせるタイトルと作業フォルダ（[terminal/core](../terminal/core.md#端末と画面の部品)）・エージェントの報告（[agent/notify](../agent/notify.md)）・ハーネス会話のタイトル変更通知および状態投影（[agent/harness](../agent/harness.md)）から生まれる。**生の PTY 出力はイベントにならない**。`tab_closed` は、そのタブの最後のイベントになる。
 
 全イベントに、kind やタブを問わず **1 本の単調増加 `seq`**（1 始まり・プロセス内のみ・永続しない）を振り、直近の一定件数を履歴として保持する。列を 1 本にするのは、待機のフィルタが kind とタブを自由に組み合わせるため——列が分かれると「この位置より後」を 1 つの数で言えない。
 
@@ -256,7 +256,7 @@ JSON-RPC メソッドと MCP のツール名は 1:1 で対応し、各ツール�
 
 ## libghostty 経路
 
-テキスト注入・キー注入・テキスト取得は、タブの端末（→ [terminal/core](../terminal/core.md#端末と画面の部品)）を通す。注入する文字とキーは、端末ホストが libghostty-vt で[変換する](../terminal/host.md#画面側との分担)。画面の文字は、画面が戻った端末では libghostty の C API で、画面の部品が無い端末と画面が戻っていない端末では端末ホストから読む。タブの変化と消滅は制御キューで seq を振られて履歴に積まれ、socket 待機者へ配信される。
+テキスト注入・キー注入・テキスト取得は、タブの端末（→ [terminal/core](../terminal/core.md#端末と画面の部品)）を通す。注入する文字とキーは、端末ホストが libghostty-vt で[変換する](../terminal/host.md#画面側との分担)。画面の文字は、画面が戻った端末では libghostty の C API で、画面の部品が無い端末と画面が戻っていない端末では端末ホストから読む。タブの変化と閉鎖は制御キューで seq を振られて履歴に積まれ、socket 待機者へ配信される。
 
 ## MCP ブリッジ
 

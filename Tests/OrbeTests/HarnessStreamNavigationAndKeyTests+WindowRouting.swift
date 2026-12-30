@@ -13,7 +13,7 @@ extension HarnessStreamNavigationAndKeyTests {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
     }
-    let host = body.hostView
+    let host = try XCTUnwrap(wc.harnessHost(of: body))
     let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 80))
     host.addSubview(editor)
     window.makeFirstResponder(editor)
@@ -67,7 +67,7 @@ extension HarnessStreamNavigationAndKeyTests {
     }
     placeOffscreen(window)
     _ = holdUntilTestEnds(window)
-    let host = body.hostView
+    let host = try XCTUnwrap(wc.harnessHost(of: body))
     host.focus(in: window)
     let down = String(UnicodeScalar(NSEvent.SpecialKey.downArrow.rawValue)!)
     XCTAssertTrue(window.performKeyEquivalent(with: .key(down, [.command, .option])))
@@ -201,7 +201,7 @@ extension HarnessStreamNavigationAndKeyTests {
     let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
-    let model = try XCTUnwrap(body.hostView.streamModel)
+    let model = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
 
     let stamp = Date(timeIntervalSince1970: 1_000)
     var sessions = [

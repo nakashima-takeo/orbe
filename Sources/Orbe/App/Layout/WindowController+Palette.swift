@@ -161,7 +161,9 @@ extension WindowController {
   }
 
   func beginTabRename() {
-    guard let tab = activeTab, let index = current.selectedTabIndex else { return }
+    guard let tab = activeTab, let index = store.screen.selectedTabIndex(in: current) else {
+      return
+    }
     clearAllHoveredLinks(detaching: false)
     statusModel.editingIndex = index
     statusModel.editingText = tab.displayTitle(workspaceRoot: current.rootPath)
@@ -188,9 +190,9 @@ extension WindowController {
   }
 
   func endTabRenameIfDetached() {
-    guard let editing = statusModel.editingIndex, editing != current.selectedTabIndex else {
-      return
-    }
+    guard let editing = statusModel.editingIndex,
+      editing != store.screen.selectedTabIndex(in: current)
+    else { return }
     endTabRename()
   }
 

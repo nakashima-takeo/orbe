@@ -75,7 +75,7 @@ extension JobConversationTabTests {
     XCTAssertFalse(FileManager.default.fileExists(atPath: worktree.path))
     let reopened = try XCTUnwrap(wc.openFirst(of: runner.conversationsToOpen(of: id))?.tab)
     let body = try XCTUnwrap(reopened.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     pumpMain(until: { body.connectFailure != nil }, timeout: 20, "続けられないことが分からない")
     XCTAssertEqual(
       stream.displayedBanner,

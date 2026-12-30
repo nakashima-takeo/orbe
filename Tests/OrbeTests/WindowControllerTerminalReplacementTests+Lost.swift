@@ -266,7 +266,7 @@ extension WindowControllerTerminalReplacementTests {
   func testFilesAreNotDroppedBehindTheStatus() throws {
     let wc = try restore(tabCounts: [1], window: OrbeWindowFake())
     pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
-    let surface = try XCTUnwrap(wc.current.tabs[0].terminalBody?.surfaceView)
+    let surface = try XCTUnwrap(wc.surfaceView(of: wc.current.tabs[0]))
     let pasteboard = NSPasteboard.withUniqueName()
     defer { pasteboard.releaseGlobally() }
     pasteboard.writeObjects([URL(fileURLWithPath: "/tmp/a") as NSURL])
@@ -285,7 +285,7 @@ extension WindowControllerTerminalReplacementTests {
     let wc = try restore(tabCounts: [2], window: OrbeWindowFake())
     waitUntilEveryTabStarts()
     let terminal = terminals[0]
-    let surface = try XCTUnwrap(wc.current.tabs[0].terminalBody?.surfaceView)
+    let surface = try XCTUnwrap(wc.surfaceView(of: wc.current.tabs[0]))
     XCTAssertTrue(wc.window.firstResponder === surface, "前提: 端末が入力を受けている")
 
     for status in [TerminalStatus.preparing, .notResponding(hasRunningShells: true), .disconnected]
@@ -293,7 +293,7 @@ extension WindowControllerTerminalReplacementTests {
       terminal.status = status
       XCTAssertTrue(wc.window.firstResponder === surface, "\(status)")
       let front = try XCTUnwrap(
-        wc.current.tabs[0].terminalBody?.face?.subviews.lazy.compactMap {
+        wc.tabFace(of: wc.current.tabs[0])?.view.subviews.lazy.compactMap {
           $0 as? TerminalStatusFront
         }.first)
       front.keyDown(with: try key("\r"))
@@ -331,7 +331,7 @@ extension WindowControllerTerminalReplacementTests {
   func testTheSearchFieldKeepsItsKeysUntilTheStatusTakesThem() throws {
     let wc = try restore(tabCounts: [1], window: OrbeWindowFake())
     pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
-    let surface = try XCTUnwrap(wc.current.tabs[0].terminalBody?.surfaceView)
+    let surface = try XCTUnwrap(wc.surfaceView(of: wc.current.tabs[0]))
     surface.perform(.find)
     let bar = try XCTUnwrap(surface.searchBar)
     pumpMain(until: { bar.fieldFocusRestorer() != nil }, "前提: 検索欄が入力を受けている")
@@ -348,7 +348,7 @@ extension WindowControllerTerminalReplacementTests {
   func testTheSearchFieldDoesNotOpenBehindTheStatus() throws {
     let wc = try restore(tabCounts: [1], window: OrbeWindowFake())
     pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
-    let surface = try XCTUnwrap(wc.current.tabs[0].terminalBody?.surfaceView)
+    let surface = try XCTUnwrap(wc.surfaceView(of: wc.current.tabs[0]))
 
     terminals[0].status = .preparing
     surface.perform(.find)

@@ -10,7 +10,9 @@ final class TerminalTabIdentityTests: OrbeTestCase {
 
   private func recording(_ tab: WorkspaceTab) -> () -> [Transition] {
     var log: [Transition] = []
-    tab.terminalBody!.onIdentityTransition = { transition, _ in log.append(transition) }
+    tab.onEvent = { event in
+      if case .identity(let transition, _) = event { log.append(transition) }
+    }
     return { log }
   }
 

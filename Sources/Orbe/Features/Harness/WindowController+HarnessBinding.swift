@@ -12,7 +12,7 @@ extension WindowController {
     showingLoadFailure(in: body) {
       if let hub = harnessHubRegistry.jobHub(for: id) {
         do {
-          try restoreDraftDataIfNeeded(body)
+          try restoreDraftDataIfNeeded(body, tab: tab)
         } catch {
           if harnessConversationStore.isAvailable { throw error }
         }
@@ -21,24 +21,32 @@ extension WindowController {
       }
       do {
         let saved = try harnessConversationStore.loadConversation(id: id)
-        try restoreDraftDataIfNeeded(body)
+        try restoreDraftDataIfNeeded(body, tab: tab)
         body.applySavedConversation(saved)
         startHarnessResumeIfNeeded(saved: saved, body: body, tab: tab, workspace: workspace)
       } catch HarnessStoreError.conversationNotFound {
-        try restoreDraftDataIfNeeded(body)
+        try restoreDraftDataIfNeeded(body, tab: tab)
         bindEmptyConversation(body: body, tab: tab, workspace: workspace)
       }
     }
   }
 
   @MainActor
-  private func restoreDraftDataIfNeeded(_ body: HarnessTabBody) throws {
-    guard !body.pendingDraftRestoration.isEmpty else { return }
+  private func restoreDraftDataIfNeeded(_ body: HarnessTabBody, tab: WorkspaceTab?) throws {
+    let pending = body.pendingDraftRestoration
+    guard !pending.isEmpty else { return }
     let stash = try harnessConversationStore.loadStash(scope: body.storageScope)
     let draft = try harnessConversationStore.loadComposerDraft(scope: body.storageScope)
-    body.stash.load(stash)
-    if let draft { body.hostView.streamModel?.composer.loadPersistedDraft(draft) }
-    body.pendingDraftRestoration.removeAll()
+    if pending.contains(.stash) {
+      body.stash.load(stash)
+      body.pendingDraftRestoration.remove(.stash)
+    }
+    if pending.contains(.composer),
+      let composer = tab.flatMap(harnessHost(of:))?.streamModel?.composer
+    {
+      if let draft { composer.loadPersistedDraft(draft) }
+      body.pendingDraftRestoration.remove(.composer)
+    }
   }
 
   @MainActor

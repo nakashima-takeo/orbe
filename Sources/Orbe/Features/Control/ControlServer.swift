@@ -247,16 +247,15 @@ final class ControlServer {
       let cursor = try? p.optionalInt("cursor")
     else { return }
     DispatchQueue.main.async {
-      guard let terminal = self.target?.controlResolveTab(tabId)?.terminalBody else { return }
-      terminal.surfaceView?.completionUpdate(buffer: buffer, cursor: cursor, cwd: terminal.cwd)
+      guard let target = self.target, let tab = target.controlResolveTab(tabId) else { return }
+      target.surfaceView(ofTab: tabId)?
+        .completionUpdate(buffer: buffer, cursor: cursor, cwd: tab.cwd)
     }
   }
 
   func completionEnd(params p: ControlParams) {
     guard let tabId = try? p.optionalInt("tabId") else { return }
-    DispatchQueue.main.async {
-      self.target?.controlResolveTab(tabId)?.terminalBody?.surfaceView?.completionEnd()
-    }
+    DispatchQueue.main.async { self.target?.surfaceView(ofTab: tabId)?.completionEnd() }
   }
 
   func completionAccept(id: Any?, params p: ControlParams, conn: Connection) {
@@ -271,8 +270,8 @@ final class ControlServer {
     DispatchQueue.main.async {
       let result: Result<Any, ControlError>
       if let tab = tabId.flatMap({ self.target?.controlResolveTab($0) }) {
-        if let terminal = tab.terminalBody {
-          let applied = terminal.surfaceView?.completionAccept(advance: advance)
+        if tab.isTerminal {
+          let applied = self.target?.surfaceView(ofTab: tab.id)?.completionAccept(advance: advance)
           result = .success(
             applied.map { ["buffer": $0.buffer, "cursor": $0.cursor] } ?? ["buffer": NSNull()])
         } else {

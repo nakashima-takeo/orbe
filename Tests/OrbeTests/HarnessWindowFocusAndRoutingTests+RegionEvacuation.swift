@@ -18,11 +18,11 @@ extension HarnessWindowFocusAndRoutingTests {
     _ = try awaitMountedComposer(stream: stream, window: window)
     let streamAnchor = try awaitRegionAnchor(.stream, stream: stream, window: window)
     let streamOther = makeRegionOtherView(
-      matching: streamAnchor, in: body.hostView, withSelection: true)
+      matching: streamAnchor, in: env.host, withSelection: true)
     defer { streamOther.removeFromSuperview() }
     XCTAssertEqual(
-      stream.focusCoordinator.otherResponderRegion(streamOther, in: body.hostView), .stream)
-    XCTAssertNil(stream.focusCoordinator.streamFocusScope(of: streamOther, in: body.hostView))
+      stream.focusCoordinator.otherResponderRegion(streamOther, in: env.host), .stream)
+    XCTAssertNil(stream.focusCoordinator.streamFocusScope(of: streamOther, in: env.host))
 
     try verifyInitialInquiryArrivalDoesNotStealStreamOther(env: env, streamOther: streamOther)
 
@@ -35,10 +35,10 @@ extension HarnessWindowFocusAndRoutingTests {
       timeout: Support.timeout)
     let dock = try awaitMountedDockFocus(stream: stream, window: window)
     let dockAnchor = try awaitRegionAnchor(.dock, stream: stream, window: window)
-    let dockOther = makeRegionOtherView(matching: dockAnchor, in: body.hostView)
+    let dockOther = makeRegionOtherView(matching: dockAnchor, in: env.host)
     defer { dockOther.removeFromSuperview() }
     XCTAssertEqual(
-      stream.focusCoordinator.otherResponderRegion(dockOther, in: body.hostView), .dock)
+      stream.focusCoordinator.otherResponderRegion(dockOther, in: env.host), .dock)
 
     try verifyStreamTriggersEvacuateOnlyStreamOther(
       env: env, dock: dock, others: (streamOther, dockOther), keepDockPermId: permS2.id)
@@ -55,7 +55,7 @@ extension HarnessWindowFocusAndRoutingTests {
     window.makeFirstResponder(streamOther)
     XCTAssertTrue(window.firstResponder === streamOther)
     XCTAssertEqual(stream.focusCoordinator.preferredRegion, .composer)
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
 
     let askLine = try Support.toolLine(
       "AskUserQuestion",
@@ -77,7 +77,7 @@ extension HarnessWindowFocusAndRoutingTests {
     XCTAssertEqual(
       stream.focusCoordinator.preferredRegion, .composer,
       "0→1 初回問い合わせ到着で preferredRegion == .composer を上書きしない")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
   }
 
   private func verifyStreamTriggersEvacuateOnlyStreamOther(
@@ -106,7 +106,7 @@ extension HarnessWindowFocusAndRoutingTests {
       window.firstResponder === dock,
       "確認カード単体表示中のセッション切替でストリーム .other を確認カード本体へ退避する")
     XCTAssertEqual(stream.focusCoordinator.preferredRegion, .inquiryDock)
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
 
     window.makeFirstResponder(streamOther)
     stream.evacuateOtherInStream(removing: .targets(itemIds: [], expandedIds: []))
@@ -121,7 +121,7 @@ extension HarnessWindowFocusAndRoutingTests {
     stream.toggleLogExpanded(logId)
     XCTAssertTrue(
       window.firstResponder === dock, "ログの個別折りたたみで未帰属のフォーカスを確認カード本体へ退避する")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
 
     window.makeFirstResponder(streamOther)
     stream.toggleExpandAllLogs()
@@ -134,7 +134,7 @@ extension HarnessWindowFocusAndRoutingTests {
     stream.toggleExpandAllLogs()
     XCTAssertTrue(
       window.firstResponder === dock, "一括折りたたみで未帰属のフォーカスを確認カード本体へ退避する")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
 
     try verifyPendingClearedEvacuatesOnlyStreamOther(
       env: env, others: (streamOther, dockOther), keepDockPermId: keepDockPermId)
@@ -176,7 +176,7 @@ extension HarnessWindowFocusAndRoutingTests {
     pumpMain(until: { stream.pendingProjection.messageBlocks.isEmpty }, timeout: Support.timeout)
     XCTAssertTrue(
       window.firstResponder === composer, "生成中の回答の消滅で未帰属のフォーカスを入力欄へ退避する")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
   }
 
   private func verifyDockTriggersEvacuateOnlyDockOther(
@@ -199,7 +199,7 @@ extension HarnessWindowFocusAndRoutingTests {
     window.makeFirstResponder(dockOther)
     stream.inquiryDock.togglePermissionRawInput()
     XCTAssertTrue(window.firstResponder === dock, "rawInput 折りたたみでドック .other をドック本体へ退避")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
 
     let qId = try verifyOtherUnavailableRegionIsolation(
       env: env, dock: dock, streamOther: streamOther, dockOther: dockOther, hub: hub)
@@ -289,14 +289,14 @@ extension HarnessWindowFocusAndRoutingTests {
     try hub.answer(inquiryId: firstId, with: .permission(optionId: "allow"))
     pumpMain(until: { stream.inquiries.count == 1 }, timeout: Support.timeout)
     XCTAssertTrue(window.firstResponder === dock, "問い合わせ交代でドック .other をドック本体へ退避")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
 
     window.makeFirstResponder(dockOther)
     try hub.answer(inquiryId: secondId, with: .permission(optionId: "allow"))
     pumpMain(until: { stream.inquiries.isEmpty }, timeout: Support.timeout)
     _ = try awaitComposerLanding(
       stream: stream, window: window, "問い合わせ全解消でドック .other を再マウントした入力欄へ退避")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
   }
 
   func awaitMountedComposer(

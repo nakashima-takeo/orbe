@@ -138,7 +138,6 @@ extension HarnessStreamModel {
   }
 
   private func reconcileFocusAfterRuntimeSync(from before: RuntimeSyncBefore) {
-    let hostView = boundBody?.hostView
     if before.previousScreenMode != screenMode || before.hadBanner != (displayedBanner != nil) {
       hostView?.clearHoveredLink()
     }
@@ -214,7 +213,7 @@ extension HarnessStreamModel {
       composer.draft.isEmpty, !composer.isComposing
     else { return }
     focusCoordinator.evacuateComposerForInquiryCollapse(
-      movingToOther: movingToOther, in: boundBody?.hostView)
+      movingToOther: movingToOther, in: hostView)
     updateComposerExpandedDuringInquiry(false)
   }
 
@@ -226,8 +225,8 @@ extension HarnessStreamModel {
       showsComposerInput: showsComposerInput,
       isComposerDraftEmpty: composer.draft.isEmpty,
       isComposerComposing: composer.isComposing,
-      hasActiveHarnessTextSelection: !focusCoordinator.holdsSearchFocus(in: boundBody?.hostView)
-        && HarnessFocusCoordinator.hasActiveHarnessTextSelection(in: boundBody?.hostView)
+      hasActiveHarnessTextSelection: !focusCoordinator.holdsSearchFocus(in: hostView)
+        && HarnessFocusCoordinator.hasActiveHarnessTextSelection(in: hostView)
     )
   }
 
@@ -241,7 +240,7 @@ extension HarnessStreamModel {
 
   func focusComposer() {
     guard canCompose, showsComposerInput else { return }
-    focusCoordinator.requestComposerFocus(in: boundBody?.hostView)
+    focusCoordinator.requestComposerFocus(in: hostView)
   }
 
   func canReceiveFileDrop(in window: NSWindow) -> Bool {
@@ -251,17 +250,16 @@ extension HarnessStreamModel {
   func focusInquiryDock() {
     guard hasDockPrompt else { return }
     collapseEmptyComposerIfNeeded(movingToOther: false)
-    focusCoordinator.focusInquiryDock(in: boundBody?.hostView)
+    focusCoordinator.focusInquiryDock(in: hostView)
   }
 
   func focusDockOther() {
     guard hasActiveInquiry else { return }
     collapseEmptyComposerIfNeeded(movingToOther: true)
-    focusCoordinator.focusDockOther(in: boundBody?.hostView)
+    focusCoordinator.focusDockOther(in: hostView)
   }
 
   func handleComposerTextViewAttached() {
-    let hostView = boundBody?.hostView
     focusCoordinator.applyPendingComposerFocusIfOwned(
       in: hostView, canCompose: canCompose, showsComposerInput: showsComposerInput)
     focusCoordinator.applyComposeLandingIfOwned(
@@ -272,14 +270,14 @@ extension HarnessStreamModel {
 
   func handleDockFocusViewAttached() {
     focusCoordinator.applyPendingDockFocusIfOwned(
-      in: boundBody?.hostView,
+      in: hostView,
       context: focusResolutionContext()
     )
   }
 
   func handleDockOtherTextViewAttached() {
     focusCoordinator.applyPendingDockOtherFocusIfOwned(
-      in: boundBody?.hostView,
+      in: hostView,
       hasDockPrompt: hasDockPrompt,
       isOtherInputAvailable: inquiryDock.isOtherInputAvailable
     )

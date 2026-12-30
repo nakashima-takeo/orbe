@@ -44,11 +44,10 @@ final class AgentHookPathTests: OrbeTestCase {
 
   private func recordStates(of tab: WorkspaceTab) -> () -> [String?] {
     var states: [String?] = []
-    let body = tab.terminalBody!
-    let onChange = body.onAgentStateChange
-    body.onAgentStateChange = { [unowned body] in
-      states.append(body.agentState)
-      onChange?()
+    let onEvent = tab.onEvent
+    tab.onEvent = { [unowned tab] event in
+      if case .agentChanged = event { states.append(tab.agentState) }
+      onEvent?(event)
     }
     return { states }
   }

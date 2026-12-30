@@ -17,8 +17,8 @@ extension WindowControllerControlTests {
     XCTAssertTrue(
       waitUntil { opened.terminalBody?.terminal.hasRunningShell == true }, "起こしたタブは起きる")
     XCTAssertTrue(wc.activeTab === shown, "選んでいるタブは変わらない")
-    XCTAssertNil(opened.terminal, "見えないタブの画面を作っている")
-    XCTAssertFalse(shown.terminal!.isHiddenOrHasHiddenAncestor, "見えているタブは変わらない")
+    XCTAssertNil(wc.tabFace(of: opened), "見えないタブの画面を作っている")
+    XCTAssertFalse(wc.tabFace(of: shown)!.view.isHiddenOrHasHiddenAncestor, "見えているタブは変わらない")
   }
 
   func testUnselectedSpawnIntoAnEmptyShownWorkspaceShowsTheTab() throws {
@@ -31,7 +31,7 @@ extension WindowControllerControlTests {
 
     let shown = try XCTUnwrap(wc.activeTab, "起こしたタブが選ばれる")
     XCTAssertEqual(shown.id, tabId)
-    XCTAssertTrue(shown.terminal!.window === wc.window, "起こしたタブの端末が窓に載る")
-    XCTAssertFalse(shown.terminal!.isHiddenOrHasHiddenAncestor, "起こしたタブが見える")
+    XCTAssertTrue(wc.tabFace(of: shown)!.view.window === wc.window, "起こしたタブの端末が窓に載る")
+    XCTAssertFalse(wc.tabFace(of: shown)!.view.isHiddenOrHasHiddenAncestor, "起こしたタブが見える")
   }
 }
