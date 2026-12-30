@@ -69,6 +69,7 @@ extension AgentSlot {
       return false
     }
     let priorEnding = hookReport.agent == session?.command ? report?.ending : nil
+    // 待ちの間は done を反映できない。読み替えると応答文が失われるので、working の報告のまま預かる。
     let hookReport =
       report?.notified == .wait ? hookReport : hookReport.settled(by: priorEnding, at: date)
     let ending = AgentReport.Ending(after: priorEnding, hookReport, at: date)
