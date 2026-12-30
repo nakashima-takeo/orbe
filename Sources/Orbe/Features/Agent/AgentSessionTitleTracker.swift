@@ -15,6 +15,7 @@ final class AgentSessionTitleTracker {
   private let queue: DispatchQueue
   private let worker: SessionTitleWorker
   private var lastSnapshot: [Int: SnapshotEntry] = [:]
+  private var isReconcileScheduled = false
 
   init(
     roots: AgentSessionTitleReader.Roots = AgentSessionTitleReader.currentRoots(),
@@ -30,6 +31,16 @@ final class AgentSessionTitleTracker {
 
   deinit {
     stop()
+  }
+
+  func scheduleReconcile(tabs: @escaping () -> [TerminalTabBody]) {
+    guard !isReconcileScheduled else { return }
+    isReconcileScheduled = true
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      isReconcileScheduled = false
+      reconcile(tabs: tabs())
+    }
   }
 
   func reconcile(tabs: [TerminalTabBody]) {
@@ -86,8 +97,10 @@ extension WindowController {
     }
   }
 
-  func syncSessionTitles() {
-    sessionTitleTracker?.reconcile(tabs: store.allTabs().compactMap(\.tab.terminalBody))
+  func scheduleSessionTitleSync() {
+    sessionTitleTracker?.scheduleReconcile { [weak self] in
+      self?.store.allTabs().compactMap(\.tab.terminalBody) ?? []
+    }
   }
 }
 

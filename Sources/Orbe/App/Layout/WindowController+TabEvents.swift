@@ -8,6 +8,7 @@ extension WindowController {
       receive(event, from: tab)
     }
     if let body = tab.harnessBody { wireHarnessBody(body, for: tab) }
+    scheduleSessionTitleSync()
     return tab
   }
 
@@ -22,6 +23,7 @@ extension WindowController {
       keep(tab)
       consumeVisibleTabDone()
       refreshChrome()
+      scheduleSessionTitleSync()
     case .needsAttention:
       if let notification = agentNotification(for: tab) { deliver(notification) }
     case .hookReported:

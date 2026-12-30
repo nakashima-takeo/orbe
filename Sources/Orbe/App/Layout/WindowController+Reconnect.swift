@@ -101,6 +101,7 @@ extension WindowController {
     if replaced != nil { releaseTabFaces(of: [tab]) }
     reconcileTabFaces()
     replaced?.close()
+    scheduleSessionTitleSync()
     scheduleSave()
   }
 

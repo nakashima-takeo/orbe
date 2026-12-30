@@ -138,6 +138,7 @@ extension WindowController {
       lastEmittedTitles[tab.id] = nil
       ControlServer.shared.emit(.tabClosed(tabId: tab.id))
     }
+    scheduleSessionTitleSync()
   }
 
   func closeHarnessConversations(

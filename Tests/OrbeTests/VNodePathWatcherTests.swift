@@ -137,8 +137,8 @@ final class VNodePathWatcherTests: OrbeTestCase {
     _ = startWatcher(path: file.path) {}
     _ = startWatcher(path: missing.path) {}
 
-    let fileFds = try openDescriptorsMatching(path: file.path)
-    let ancestorFds = try openDescriptorsMatching(path: dir.path)
+    let fileFds = openDescriptors(of: file)
+    let ancestorFds = openDescriptors(of: dir)
     XCTAssertFalse(fileFds.isEmpty, "ファイル監視 fd が開かれている")
     XCTAssertFalse(ancestorFds.isEmpty, "祖先ディレクトリ監視 fd が開かれている")
     for fd in fileFds + ancestorFds {
@@ -146,22 +146,5 @@ final class VNodePathWatcherTests: OrbeTestCase {
       XCTAssertGreaterThanOrEqual(flags, 0)
       XCTAssertNotEqual(flags & FD_CLOEXEC, 0, "監視 fd(\(fd)) に FD_CLOEXEC が付いていない")
     }
-  }
-
-  private func openDescriptorsMatching(path: String) throws -> [Int32] {
-    var target = stat()
-    XCTAssertEqual(stat(path, &target), 0)
-    let probe = open(path, O_RDONLY | O_CLOEXEC)
-    XCTAssertGreaterThanOrEqual(probe, 0)
-    close(probe)
-    let upper = max(probe + 64, 512)
-    var matched: [Int32] = []
-    for fd in Int32(0)..<upper {
-      var st = stat()
-      if fstat(fd, &st) == 0, st.st_dev == target.st_dev, st.st_ino == target.st_ino {
-        matched.append(fd)
-      }
-    }
-    return matched
   }
 }

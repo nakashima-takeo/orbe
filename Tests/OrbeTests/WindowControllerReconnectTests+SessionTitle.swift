@@ -81,6 +81,44 @@ extension WindowControllerReconnectTests {
     XCTAssertNil(wc.surfaceView(of: tab), "表示していないタブの画面の部品を作っている")
   }
 
+  func testATabNotYetStartedGetsItsConversationNameUnderItsNewNumber() throws {
+    let late = AgentSession(command: "agy", sessionId: "ag-1")
+    let early = AgentSession(command: "agy", sessionId: "ag-2")
+    try write("先に読める会話名", as: early)
+    let wc = try open(
+      [.terminal(cwd: "/tmp", id: 5)],
+      back: [
+        .terminal(cwd: "/tmp", agent: late, id: 6), .terminal(cwd: "/tmp", agent: early, id: 7),
+      ])
+    let tabs = wc.workspaces[1].tabs
+    pumpMain(until: { titles(of: tabs) == ["tmp", "先に読める会話名"] }, "前提: 前の番号での解決が終わる")
+    try write("後から読める会話名", as: late)
+
+    tabTerminals.finishListing([try running(6, kept: KeptTab(tabId: 5, workspaceId: front))])
+
+    XCTAssertNotEqual(tabs[0].id, 6, "前提: 番号が変わる")
+    pumpMain(until: { titles(of: tabs).first == "後から読める会話名" }, "\(titles(of: tabs))")
+    XCTAssertFalse(tabs[0].activated)
+  }
+
+  func testClosingATabStopsWatchingTheRecordOfItsConversation() throws {
+    let session = AgentSession(command: "agy", sessionId: "ag-1")
+    let record = try write("会話名", as: session)
+    let wc = try open([
+      .terminal(cwd: "/tmp", agent: session, id: 1), .terminal(cwd: "/tmp", id: 2),
+    ])
+    tabTerminals.finishListing([
+      try running(1, title: "raw", agent: session), try running(2),
+    ])
+    let tab = try XCTUnwrap(wc.controlResolveTab(1))
+    pumpMain(until: { titles(of: [tab]) == ["会話名"] }, "前提: 会話名が出る")
+    pumpMain(until: { !openDescriptors(of: record).isEmpty }, "前提: 会話の記録を監視している")
+
+    wc.closeTab(tab, origin: .controlAPI)
+
+    pumpMain(until: { openDescriptors(of: record).isEmpty }, "閉じたタブの会話の記録を監視し続けている")
+  }
+
   func testTitleEventsContinueUnderTheNewNumberOfATab() throws {
     let wc = try open([.terminal(cwd: "/tmp", id: 5), .terminal(cwd: "/tmp", id: 6)])
     let renumbered = wc.current.tabs[1]
@@ -114,11 +152,12 @@ extension WindowControllerReconnectTests {
       kept: try KeptTab(tabId: id, workspaceId: front, agent: agent).encoded())
   }
 
-  private func write(_ title: String, as session: AgentSession) throws {
+  @discardableResult
+  private func write(_ title: String, as session: AgentSession) throws -> URL {
     let folder = try XCTUnwrap(AgentSessionTitleReader.rootsOverride).agyAnnotationsDir
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    try Data("title: \"\(title)\"\n".utf8).write(
-      to: folder.appendingPathComponent("\(try XCTUnwrap(session.sessionId)).pbtxt"),
-      options: .atomic)
+    let record = folder.appendingPathComponent("\(try XCTUnwrap(session.sessionId)).pbtxt")
+    try Data("title: \"\(title)\"\n".utf8).write(to: record, options: .atomic)
+    return record
   }
 }

@@ -227,7 +227,6 @@ final class WindowController: NSObject, NSWindowDelegate {
     refreshClosedAgentsPalette()
     refreshTabAddMenuClosedAgents()
     refreshWorkspacePaletteLiveStates()
-    syncSessionTitles()
   }
 
   func windowDidBecomeKey(_ notification: Notification) {

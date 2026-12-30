@@ -210,7 +210,6 @@ extension TabEventEmitTests {
     wc.deliverReport(
       tab: claudeTab,
       report: AgentHookReport(agent: "claude", state: "working", sessionId: "cl-live"))
-    wc.flushChrome()
     pumpMain(
       until: { codexTab.displayTitle(workspaceRoot: "/tmp/proj") == "Codex Initial" },
       "初回 sessionId 確定の reconcile 完了")
