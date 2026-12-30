@@ -125,8 +125,6 @@ enum TestIsolation {
     TestEnvironment.setBaseline([
       "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
     ])
-    TestEnvironment.setBaseline(
-      Dictionary(uniqueKeysWithValues: OrbeRuntimeEnv.inheritedSessionMarkers.map { ($0, nil) }))
     TestEnvironment.setBaseline(["SSH_ASKPASS": nil])
     TestEnvironment.setBaseline(["GIT_EDITOR": nil, "VISUAL": nil, "EDITOR": nil])
     TestEnvironment.setBaseline([
