@@ -35,6 +35,9 @@ extension WindowControllerAgentLaunchCommandTests {
       (wc.workspaces[0].tabs.last?.terminalBody?.launch.command ?? "").contains(
         "WSA=1 my-agy --dangerously-skip-permissions \"$@\""),
       "⌘⇧C がアクティブ WS A のカスタム起動コマンドで新タブを開く")
+    XCTAssertEqual(
+      wc.workspaces[0].tabs.last?.terminalBody?.launch.env["PATH"], ShellPATH.shared.value(),
+      "エージェントのタブは子プロセス用の PATH を受け取る")
 
     wc.switchWorkspace(to: 1)
     let wsBCountBefore = wc.workspaces[1].tabs.count
