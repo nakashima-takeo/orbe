@@ -136,6 +136,33 @@ extension WindowControllerHomeTests {
     XCTAssertEqual(try showHome().stream.composer.draft, "保存済み")
   }
 
+  func testSendingAfterTheWindowIsReleasedMovesTheStoredHomeDraft() throws {
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
+    try launch(global: global)
+    let session: SessionController = wc.session
+    defer {
+      Support.shutdownAll(session.harnessHubRegistry)
+      session.finalizeHarnessForTermination()
+    }
+    let body = try autoreleasepool {
+      let home = try showHome()
+      home.stream.composer.updateDraftFromUser("書きかけ")
+      return home.body
+    }
+    let sending = try XCTUnwrap(body.stash.add("!say from-stash"))
+    let tab = try XCTUnwrap(session.store.home).tab
+    weak var window = wc
+    wc = nil
+    pumpMain(until: { window == nil }, "画面の解放")
+
+    XCTAssertTrue(session.submitFreshFirstInput(.stash(sending), for: tab))
+
+    let store = session.harnessConversationStore
+    XCTAssertEqual(try store.loadComposerDraft(scope: body.storageScope), "書きかけ")
+    XCTAssertNil(try store.loadComposerDraft(scope: .home))
+  }
+
   private func rejectHomeTransfer(in database: HarnessConversationDatabase) throws {
     try database.db.exec(
       """
