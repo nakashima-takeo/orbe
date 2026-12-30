@@ -60,7 +60,7 @@ extension AgentReport {
     case .wait: return state == "waiting" ? .wait : .nothing
     case .waitEnded(let end): return .waitEnded(at: Self.time(end, receivedAt: receivedAt))
     case .state(let turn):
-      // 待ちだけを通知が決める CLI に残すと、hook の報告が状態を動かせなくなる。
+      // hook では分からないことだけを通知が決める CLI に残すと、hook の報告が状態を動かせなくなる。
       guard AgentCatalog.profile(command)?.programStatus.decides == .state else { return .nothing }
       return .state(turn.validated(receivedAt: receivedAt))
     }
