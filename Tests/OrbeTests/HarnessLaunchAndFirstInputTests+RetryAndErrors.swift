@@ -316,7 +316,7 @@ extension HarnessLaunchAndFirstInputTests {
     var dormantCalls = 0
     let dormant = HarnessTabBody(
       conversationId: UUID(), cwd: repo.root, binding: .dormant,
-      rebind: { _ in dormantCalls += 1 })
+      rebind: { dormantCalls += 1 })
     defer { dormant.detachForClose() }
     dormant.materialize()
     dormant.materialize()
@@ -325,7 +325,7 @@ extension HarnessLaunchAndFirstInputTests {
     var nonDormantCalls = 0
     let fresh = HarnessTabBody(
       conversationId: UUID(), cwd: repo.root, binding: .fresh(),
-      rebind: { _ in nonDormantCalls += 1 })
+      rebind: { nonDormantCalls += 1 })
     defer { fresh.detachForClose() }
     fresh.materialize()
     XCTAssertEqual(nonDormantCalls, 0, ".fresh は materialize() 対象外")
@@ -341,7 +341,7 @@ extension HarnessLaunchAndFirstInputTests {
       let id = UUID(uuidString: liveHub.conversationId) ?? UUID()
       let body = HarnessTabBody(
         conversationId: id, cwd: repo.root, binding: .dormant,
-        rebind: { _ in calls += 1 })
+        rebind: { calls += 1 })
       defer { body.detachForClose() }
       action(body)
       body.binding = .dormant

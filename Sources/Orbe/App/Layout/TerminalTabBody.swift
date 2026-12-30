@@ -1,6 +1,5 @@
 import Foundation
 import OrbeSessionLog
-import OrbeTerminalCore
 import OrbeTerminalWire
 
 final class TerminalTabBody {
@@ -61,9 +60,6 @@ final class TerminalTabBody {
     // 起動の呼び出しの中で失敗したときも、呼び出した側が待ち始めた後に届ける。
     if !hadState { DispatchQueue.main.async { [weak self] in self?.emitAgentState() } }
   }
-
-  func paste(_ text: String) { terminal.paste(text) }
-  func press(_ key: TerminalKeyPress) { terminal.press(key) }
 
   func renumber(_ id: Int, with replacement: any TabTerminal) -> any TabTerminal {
     tabId = id
