@@ -176,24 +176,42 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(try store.loadComposerDraft(scope: scope), "本文へんかん")
   }
 
-  func testTabCloseIncludesMarkedTextBeforeTextDidChange() throws {
-    let wc = try restoreWorkspaces([
-      WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
-    ])
-    defer {
-      Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+  func testClosingKeepsMarkedTextAndIgnoresInputAfterwards() throws {
+    let cases: [(name: String, close: (WindowController, WorkspaceTab) throws -> Void)] = [
+      ("タブ", { $0.session.closeTab($1, origin: .controlAPI) }),
+      (
+        "workspace",
+        { wc, tab in
+          wc.session.closeWorkspace(
+            try XCTUnwrap(wc.store.workspaceIndex(of: tab)), origin: .controlAPI)
+        }
+      ),
+    ]
+    for (name, close) in cases {
+      let wc = try restoreWorkspaces([
+        WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: []),
+        WorkspaceState(name: "other", rootPath: repo.root, activeTab: 0, tabs: []),
+      ])
+      defer {
+        Support.shutdownAll(wc.harnessHubRegistry)
+        wc.finalizeHarnessForTermination()
+      }
+      let tab = try openSpoken(in: wc)
+      let body = try XCTUnwrap(tab.harnessBody)
+      let composer = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel?.composer)
+      try beginComposition(in: body, of: wc)
+
+      try close(wc, tab)
+
+      XCTAssertNil(wc.store.workspaceIndex(of: tab), name)
+      let store = wc.harnessConversationStore
+      let database = try store.requireDatabase()
+      let scope = HarnessConversationScope.conversation(body.conversationId)
+      XCTAssertEqual(try database.loadComposerDraft(scope: scope), "本文へんかん", name)
+      composer.updateDraftFromUser("閉じた後の文字")
+      store.flushPendingComposerDrafts()
+      XCTAssertEqual(try database.loadComposerDraft(scope: scope), "本文へんかん", name)
     }
-    let tab = try openSpoken(in: wc)
-    let body = try XCTUnwrap(tab.harnessBody)
-    try beginComposition(in: body, of: wc)
-
-    wc.session.closeTab(tab, origin: .controlAPI)
-
-    XCTAssertNil(wc.store.workspaceIndex(of: tab))
-    let database = try wc.harnessConversationStore.requireDatabase()
-    let scope = HarnessConversationScope.conversation(body.conversationId)
-    XCTAssertEqual(try database.loadComposerDraft(scope: scope), "本文へんかん")
   }
 
   func testTerminationPersistsStashEditingAndMarkedTextInUnstartedTab() throws {

@@ -128,6 +128,32 @@ final class WindowControllerHomeTests: OrbeTestCase {
     XCTAssertEqual(next.body.stash.items, [.init(seq: 6, text: "追加分"), saved])
   }
 
+  func testSendingFromStashWithAnUnreadHomeDraftMovesOnlyTheTextWrittenSince() throws {
+    var global = SettingsLayer()
+    global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
+    let cases: [(stashesFirst: Bool, moved: String?)] = [(false, "書きかけ"), (true, nil)]
+    for (stashesFirst, moved) in cases {
+      try launch(global: global)
+      let store = wc.harnessConversationStore
+      let database = try store.requireDatabase()
+      try database.upsertComposerDraft("復元対象", scope: .home)
+      try database.db.exec("ALTER TABLE home_composer_draft RENAME TO unreadable")
+      let home = try showHome()
+      try database.db.exec("ALTER TABLE unreadable RENAME TO home_composer_draft")
+      let sending = try XCTUnwrap(home.body.stash.add("!say from-stash"))
+      home.stream.composer.updateDraftFromUser("書きかけ")
+      if stashesFirst { home.stream.stashComposer() }
+
+      XCTAssertTrue(home.stream.submit(.stash(sending)))
+      store.flushPendingComposerDrafts()
+
+      XCTAssertEqual(try database.loadComposerDraft(scope: home.body.storageScope), moved)
+      XCTAssertEqual(try database.loadComposerDraft(scope: .home), "復元対象")
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+  }
+
   func testUnreadHomeStashSurvivesEditsAndSendingUntilTheNextHome() throws {
     var global = SettingsLayer()
     global[SettingKeys.harnessAdapterCommandClaude] = fakeACPCommand()
