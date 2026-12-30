@@ -23,10 +23,10 @@ extension L10n {
     .settingsGlobalCmdTapLabel: ("グローバル ⌘⌘（メニューバー）", "Global ⌘⌘ (menu bar)"),
     .settingsGlobalCmdTapGranted: ("有効", "Enabled"),
     .settingsGlobalCmdTapDenied: (
-      "未許可 — ↵ でシステム設定を開く", "Not granted — ↵ opens System Settings"
+      "未許可 — ↵ でシステム設定を開く", "Off — ↵ System Settings"
     ),
     .settingsGlobalCmdTapRestartNote: (
-      "付与後に反映されない場合は Orbe を再起動", "Restart Orbe if it doesn't take effect after granting"
+      "未反映時は「すべて終了」後に再起動", "If no effect, “Quit All”"
     ),
   ]
 }

@@ -142,10 +142,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidUnhide(_ notification: Notification) {
-    guard launchMode.presentsUI, let window = windowController?.window, !window.isVisible else {
-      return
-    }
-    window.bringToFront()
+    guard launchMode.presentsUI, let windowController else { return }
+    if !windowController.window.isVisible { windowController.window.bringToFront() }
+    windowController.showPendingReopenedNotice()
   }
 
   func applicationDidResignActive(_ notification: Notification) {
