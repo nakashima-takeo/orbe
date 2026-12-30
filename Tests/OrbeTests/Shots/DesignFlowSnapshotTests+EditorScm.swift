@@ -102,20 +102,15 @@ extension DesignFlowSnapshotTests {
 
 @MainActor
 private final class ScmPlainScene {
-  private let tab: WorkspaceTab
+  private let tab: LoneTab
   private var warmWindow: NSWindow?
-  var pane: EditorPaneView { tab.group.view.editor }
+  var pane: EditorPaneView { tab.faces.view.editor }
 
   init(directory: URL, queriesRoot: URL) {
-    let group = TabGroup(
-      key: GitWorktreeRoot.root(of: directory.path),
+    tab = LoneTab(
+      cwd: directory.path,
       editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-    tab = WorkspaceTab(
-      id: TestTabIds.next(), cwd: directory.path, group: group, terminal: TabTerminalFake())
-    tab.terminalBody!.makeFace()
-    group.view.add(face: tab.tabFace!)
-    group.view.show(face: tab.tabFace!)
-    group.editor.selectScreen(.changes)
+    tab.faces.editor.selectScreen(.changes)
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1100, height: 640), styleMask: [.borderless],
       backing: .buffered, defer: false)

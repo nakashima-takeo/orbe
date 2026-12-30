@@ -83,18 +83,18 @@ extension EditorDiffTests {
   func testTheHeaderSitsAboveTheDiffOnly() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, _) = tab()
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
+    let pane = tab.faces.view.editor
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
+    tab.faces.editor.selectScreen(.changes)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     pane.layoutSubtreeIfNeeded()
     XCTAssertEqual(pane.diffHeader?.header.name, "a.txt")
     XCTAssertEqual(try XCTUnwrap(pane.diffList).stack.view.frame, pane.bodyRect)
 
-    tab.group.editor.selectScreen(.files)
+    tab.faces.editor.selectScreen(.files)
     pane.layoutSubtreeIfNeeded()
     XCTAssertNil(pane.diffList, "空の Files")
-    let document = try tab.group.editor.open(repo.url("a.txt"), as: .pinned)
+    let document = try tab.faces.editor.open(repo.url("a.txt"), as: .pinned)
     pane.layoutSubtreeIfNeeded()
     XCTAssertNil(pane.diffList, "文書")
     XCTAssertEqual(document.surface.placeView.frame.minY, pane.bodyRect.minY)
@@ -103,9 +103,9 @@ extension EditorDiffTests {
   func testTheHeaderLineCountsFollowTheDisk() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\nfive\n")
     let (tab, _) = tab()
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
+    let pane = tab.faces.view.editor
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
+    tab.faces.editor.selectScreen(.changes)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     func counts() -> GitLineCounts? {
       pane.diffHeader?.lineCounts
@@ -123,15 +123,15 @@ extension EditorDiffTests {
     try repo.write("b.txt", "one\ntwo\nthree\nfour\nfive\n")
     XCTAssertTrue(repo.git(["add", "b.txt"]).isSuccess)
     let (tab, _) = tab()
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     func counts() -> GitLineCounts? {
       pane.diffHeader?.lineCounts
     }
 
-    _ = try tab.group.editor.openDiff(id("new.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
+    _ = try tab.faces.editor.openDiff(id("new.txt", .workingTree))
+    tab.faces.editor.selectScreen(.changes)
     pumpMain(until: { counts() == GitLineCounts(added: 2, deleted: 0) }, "未追跡は空と比べる")
-    let renamed = try tab.group.editor.openDiff(id("b.txt", .staged))
+    let renamed = try tab.faces.editor.openDiff(id("b.txt", .staged))
     pumpMain(
       until: {
         pane.diff === renamed
@@ -142,9 +142,9 @@ extension EditorDiffTests {
   func testTheHeaderHidesTheLineCountsOfAnUnavailableDiff() throws {
     try Data([0xFF, 0x0A]).write(to: repo.dir.appendingPathComponent("latin.txt"))
     let (tab, _) = tab()
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("latin.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
+    let pane = tab.faces.view.editor
+    let diff = try tab.faces.editor.openDiff(id("latin.txt", .workingTree))
+    tab.faces.editor.selectScreen(.changes)
     pumpMain(until: { diff.content == .unavailable(.notText) }, "前提: 表示できない")
     pumpMain(
       until: { pane.diffHeader?.header.badge != nil && pane.scm.lineCounts(of: diff.id) != nil },
@@ -155,9 +155,9 @@ extension EditorDiffTests {
   func testTheHeaderShowsTheDiskChangedDot() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
+    let pane = tab.faces.view.editor
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
+    tab.faces.editor.selectScreen(.changes)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     let surface = try engine(diff.newSurface)
     let document = try XCTUnwrap(diff.document)
@@ -178,21 +178,21 @@ extension EditorDiffTests {
   func testOpenFileShowsTheDocumentInFiles() throws {
     try repo.write("a.txt", "one\nTWO\nthree\nfour\n")
     let (tab, window) = tab()
-    let pane = tab.group.view.editor
-    let diff = try tab.group.editor.openDiff(id("a.txt", .workingTree))
-    tab.group.editor.selectScreen(.changes)
+    let pane = tab.faces.view.editor
+    let diff = try tab.faces.editor.openDiff(id("a.txt", .workingTree))
+    tab.faces.editor.selectScreen(.changes)
     waitRows(diff, "変更が出る") { !$0.isEmpty }
     pane.headerDidPress(diff.id, .openFile)
-    XCTAssertEqual(tab.group.editor.screen, .files)
+    XCTAssertEqual(tab.faces.editor.screen, .files)
     let document = try XCTUnwrap(pane.document)
     XCTAssertEqual(document.url, repo.url("a.txt").resolvingSymlinksInPath())
-    XCTAssertNil(tab.group.editor.preview, "仮の文書ではない")
+    XCTAssertNil(tab.faces.editor.preview, "仮の文書ではない")
     pumpMain(until: { window.firstResponder === document.surface.placeView }, "本文に焦点")
   }
 
   func testPressingTheHeaderCheckKeepsTheFocusInTheCommentField() throws {
     let (diff, tab) = try commentedTab(Remote())
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     guard case .pullRequest(let state) = diff.id.kind else { return XCTFail("前提: PR の diff") }
     let window = try XCTUnwrap(pane.window)
     placeOffscreen(window)
@@ -215,7 +215,7 @@ extension EditorDiffTests {
 
   func testPressingTheHeaderCheckKeepsTheFocusInThePullRequestList() throws {
     let (diff, tab) = try commentedTab(Remote())
-    let pane = tab.group.view.editor
+    let pane = tab.faces.view.editor
     guard case .pullRequest(let state) = diff.id.kind else { return XCTFail("前提: PR の diff") }
     let window = try XCTUnwrap(pane.window)
     placeOffscreen(window)

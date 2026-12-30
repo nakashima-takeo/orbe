@@ -82,7 +82,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     defer { ControlServer.shared.stop() }
     assertControlServerAlive(for: wc)
 
-    let doc = try wc.current.tabs[0].group.editor.open(repo.url("a.txt"), as: .pinned)
+    let doc = try wc.faces(of: wc.current.tabs[0].group).editor.open(repo.url("a.txt"), as: .pinned)
     edit(doc)
     delegate.confirmUnsaved = { _, _ in
       unsavedCalls += 1; return false
@@ -232,7 +232,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
       ], terminals: terminals)
     defer { wc.finalizeHarnessForTermination() }
 
-    let doc = try wc.current.tabs[0].group.editor.open(repo.url("a.txt"), as: .pinned)
+    let doc = try wc.faces(of: wc.current.tabs[0].group).editor.open(repo.url("a.txt"), as: .pinned)
     edit(doc)
 
     let delegate = AppDelegate.failingOnConfirmation()

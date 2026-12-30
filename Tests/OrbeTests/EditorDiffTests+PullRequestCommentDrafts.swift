@@ -44,7 +44,7 @@ extension EditorDiffTests {
     surface.replaceText(of: cancelled.composer.field, with: "取り消す書きかけ")
     cancelled.zone(.pressed(PrCommentControl.cancel))
 
-    tab.group.editor.closeDiff(on: .pullRequest)
+    tab.faces.editor.closeDiff(on: .pullRequest)
     let (reopened, _) = try open(layer.state, into: tab)
     let next = try XCTUnwrap(reopened.comments)
     XCTAssertFalse(next === layer, "前提: 開き直した diff は別の層を持つ")
@@ -131,7 +131,7 @@ extension EditorDiffTests {
     remote.threads = [replyable]
     remote.holds = true
     weak var closed: PrCommentLayer?
-    let (state, tab) = try { () throws -> (PullRequestState, WorkspaceTab) in
+    let (state, tab) = try { () throws -> (PullRequestState, LoneTab) in
       let (diff, tab) = try commentedTab(remote)
       let layer = try XCTUnwrap(diff.comments)
       closed = layer
@@ -139,7 +139,7 @@ extension EditorDiffTests {
       waitPlaced(diff, [zone], "スレッドが置かれる")
       try engine(diff.newSurface).replaceText(of: zone.composer.field, with: "一度だけ")
       zone.zone(.pressed(PrCommentControl.reply(.toPendingReview, resolve: false)))
-      tab.group.editor.closeDiff(on: .pullRequest)
+      tab.faces.editor.closeDiff(on: .pullRequest)
       return (layer.state, tab)
     }()
     XCTAssertNil(closed, "前提: 閉じた diff の層は残っていない")
@@ -173,7 +173,7 @@ extension EditorDiffTests {
     layer.state.reload()
     pumpMain(until: { zone.notice == .deleted }, "前提: 消えたスレッドの書きかけが残る")
 
-    tab.group.editor.closeDiff(on: .pullRequest)
+    tab.faces.editor.closeDiff(on: .pullRequest)
     let (reopened, _) = try open(layer.state, into: tab)
     let next = try XCTUnwrap(reopened.comments?.zone(thread: "T"))
     waitPlaced(reopened, [next], "消えたスレッドの返信欄が置かれる")

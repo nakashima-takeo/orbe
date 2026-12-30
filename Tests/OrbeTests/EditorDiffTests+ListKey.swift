@@ -19,16 +19,16 @@ extension EditorDiffTests {
         .perform(#selector(NSResponder.insertText(_:)), with: "1")
     }
     list.stack.keySurface = documents[1].surface
-    XCTAssertTrue(window.makeFirstResponder(tab.group.view.editor.focusTarget))
+    XCTAssertTrue(window.makeFirstResponder(tab.faces.view.editor.focusTarget))
     let start = lengths()
     type()
     XCTAssertEqual(lengths(), [start[0], start[1] + 1], "前提: 後ろのファイルで打っている")
 
-    tab.group.editor.show(documents[1])
-    tab.group.view.editor.layoutSubtreeIfNeeded()
+    tab.faces.editor.show(documents[1])
+    tab.faces.view.editor.layoutSubtreeIfNeeded()
     for document in documents { XCTAssertTrue(document.waitUntilCaughtUp()) }
-    tab.group.editor.selectScreen(.changes)
-    tab.group.view.editor.layoutSubtreeIfNeeded()
+    tab.faces.editor.selectScreen(.changes)
+    tab.faces.view.editor.layoutSubtreeIfNeeded()
     XCTAssertEqual(diffs.map(\.content), [.loading, .loading], "前提: 戻った直後は、どちらも揃っていない")
 
     XCTAssertTrue(documents[0].waitUntilCaughtUp())

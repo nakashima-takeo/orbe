@@ -254,7 +254,7 @@ extension EditorDiffListPullRequestTests {
     env.gitHub1.review = .success(
       GitHubPullRequestReview(
         viewerIsAuthor: false, headCommit: env.head, pendingReview: nil, threads: [thread]))
-    env.tab.group.editor.selectScreen(.pullRequest)
+    env.tab.faces.editor.selectScreen(.pullRequest)
     pane.layoutSubtreeIfNeeded()
     pumpMain(
       until: { pane.pullRequest.state?.content?.number == 1 && pane.diffList != nil },

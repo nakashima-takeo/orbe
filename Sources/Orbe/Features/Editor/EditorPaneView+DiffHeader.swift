@@ -97,7 +97,7 @@ extension EditorPaneView {
   }
 
   private func backToList(from key: EditorDiff.Key) {
-    guard let session = group?.editor else { return }
+    guard let session = faces?.editor else { return }
     let slot = key.kind.slot
     guard let id = session.pinnedReturnList(in: slot) ?? returnList(of: key) else {
       return session.closeDiff(in: slot)
@@ -123,7 +123,7 @@ extension EditorPaneView {
   func handleViewedKey(_ event: NSEvent) -> Bool {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     guard flags.isEmpty, event.charactersIgnoringModifiers == "v",
-      group?.editor.screen == .pullRequest, let diff = self.diff,
+      faces?.editor.screen == .pullRequest, let diff = self.diff,
       headerFacts(diff.id, diff, .single).header.viewed != nil, let place = viewedKeyPlace()
     else { return false }
     guard !event.isARepeat else { return true }
@@ -139,7 +139,7 @@ extension EditorPaneView {
   func handleCommentKey(_ event: NSEvent) -> Bool {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     guard flags.isEmpty, event.charactersIgnoringModifiers == "c",
-      group?.editor.screen == .pullRequest, let diffList, let diff = diffList.keyDiff,
+      faces?.editor.screen == .pullRequest, let diffList, let diff = diffList.keyDiff,
       let comments = diff.comments, !focusTakesTyping,
       window?.firstResponder === diffList.stack.responder,
       diffList.stack.isBodyPrimary,

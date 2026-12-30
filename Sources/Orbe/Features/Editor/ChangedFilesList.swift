@@ -228,7 +228,7 @@ final class ChangedFilesList: EditorItemListOwner {
   func itemListContent() -> EditorItemListContent {
     let language = pane.localization.language
     let shown = pane.diff.map { AnyHashable($0.id) } ?? pane.shownDiffList.map { AnyHashable($0) }
-    let session = pane.group?.editor
+    let session = pane.faces?.editor
     let screen = session?.screen ?? .changes
     let rows: any EditorItemListRows
     var fallbackSelection: AnyHashable?
@@ -294,7 +294,7 @@ final class ChangedFilesList: EditorItemListOwner {
   }
 
   private var shownPullRequestState: PullRequestState? {
-    pane.group?.editor.pullRequestState
+    pane.faces?.editor.pullRequestState
   }
 
   func itemListDetail(of id: AnyHashable) -> EditorItemListContent? { nil }

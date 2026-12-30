@@ -15,7 +15,7 @@ extension EditorDiffTests {
 
     let (tab, _) = tab()
     detachBodyFromChanges(tab)
-    let diff = try tab.group.editor.openDiff(id("sub", .allChanges))
+    let diff = try tab.faces.editor.openDiff(id("sub", .allChanges))
     pumpMain(
       until: {
         if case .layered(let layers, _)? = diff.applied?.plan, diff.isCaughtUp {
@@ -60,7 +60,7 @@ extension EditorDiffTests {
 
     try FileManager.default.removeItem(at: repo.url("sub"))
     try repo.write("sub", "f1\nf2\n")
-    let subToFile = try tab.group.editor.openDiff(id("sub", .allChanges))
+    let subToFile = try tab.faces.editor.openDiff(id("sub", .allChanges))
     waitRows(subToFile, "サブモジュール→ファイル 2 層丸ごと置換") { self.removedLines($0) == [0] }
     XCTAssertNotNil(subToFile.document, "新しい側は編集可能な文書")
     XCTAssertEqual(subToFile.oldSource, .some(EditorDiff.subproject(commitA)))
@@ -83,7 +83,7 @@ extension EditorDiffTests {
     try FileManager.default.removeItem(at: repo.url("a.txt"))
     try FileManager.default.moveItem(atPath: nested, toPath: repo.root + "/a.txt")
     let c1 = subHead("a.txt")
-    let fileToSub = try tab.group.editor.openDiff(id("a.txt", .allChanges))
+    let fileToSub = try tab.faces.editor.openDiff(id("a.txt", .allChanges))
     pumpMain(
       until: {
         self.text(fileToSub.newRevision) == EditorDiff.subproject(c1) && fileToSub.isCaughtUp
@@ -113,7 +113,7 @@ extension EditorDiffTests {
     XCTAssertTrue(repo.git(["add", "a.txt"]).isSuccess)
     try FileManager.default.removeItem(at: repo.url("a.txt"))
     try repo.write("a.txt", "reverted1\nreverted2\n")
-    let docSwap = try tab.group.editor.openDiff(id("a.txt", .allChanges))
+    let docSwap = try tab.faces.editor.openDiff(id("a.txt", .allChanges))
     pumpMain(
       until: {
         docSwap.document != nil && docSwap.middleSource == EditorDiff.subproject(c1)
@@ -134,7 +134,7 @@ extension EditorDiffTests {
     try FileManager.default.removeItem(at: repo.url("swap.txt"))
     try FileManager.default.moveItem(atPath: nestedSwap, toPath: repo.root + "/swap.txt")
     let cb = subHead("swap.txt")
-    let revSwap = try tab.group.editor.openDiff(id("swap.txt", .allChanges))
+    let revSwap = try tab.faces.editor.openDiff(id("swap.txt", .allChanges))
     pumpMain(
       until: {
         revSwap.content == .ready && revSwap.isCaughtUp

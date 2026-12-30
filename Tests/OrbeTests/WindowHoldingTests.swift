@@ -20,10 +20,10 @@ final class WindowHoldingTests: OrbeTestCase {
   }
 
   func testAnEditorWindowLivesUntilTheTeardownBlocks() {
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: TestScratch.caseDir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     hostEditor(tab, width: 600)
-    let view = tab.group.view
+    let view = tab.faces.view
     Self.released.append(Released(window: view.window))
     addTeardownBlock { @MainActor in XCTAssertNotNil(view.window, "テスト本文の後もウィンドウに載っている") }
   }

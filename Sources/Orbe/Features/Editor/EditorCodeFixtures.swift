@@ -106,13 +106,13 @@
     }
 
     @MainActor final class Scene {
-      let group: TabGroup
+      let faces: GroupFaces
       let document: EditorDocument
       let directory: URL
-      var pane: EditorPaneView { group.view.editor }
+      var pane: EditorPaneView { faces.view.editor }
 
-      init(group: TabGroup, document: EditorDocument, directory: URL) {
-        self.group = group
+      init(faces: GroupFaces, document: EditorDocument, directory: URL) {
+        self.faces = faces
         self.document = document
         self.directory = directory
       }
@@ -143,12 +143,12 @@
       try git(["commit", "-qm", "gallery"])
       try Data(edited.utf8).write(to: url)
       try Data(longEdited.utf8).write(to: longURL)
-      let group = TabGroup(
-        key: GitWorktreeRoot.root(of: dir.path),
+      let faces = GroupFaces(
+        group: TabGroup(key: GitWorktreeRoot.root(of: dir.path)),
         editorSurfaces: EditorSurfaces(queriesRoot: queriesRoot, language: { .ja }))
-      group.editor.selectScreen(.files)
-      let document = try group.editor.open(url, as: .pinned)
-      return Scene(group: group, document: document, directory: dir)
+      faces.editor.selectScreen(.files)
+      let document = try faces.editor.open(url, as: .pinned)
+      return Scene(faces: faces, document: document, directory: dir)
     }
 
     private struct CodePane: NSViewRepresentable {

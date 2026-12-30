@@ -100,7 +100,7 @@ final class RenderedPictureTests: OrbeTestCase {
     let (pane, view) = (hosted.pane, hosted.view)
     let document = try hosted.show(try caseFile("a.md", "段落\n"))
     func rename(to name: String) {
-      XCTAssertTrue(hosted.tab.group.rename(document.url, to: name), name)
+      XCTAssertTrue(hosted.tab.faces.rename(document.url, to: name), name)
       pane.layoutSubtreeIfNeeded()
     }
     pane.showSearch(seed: "段落")
