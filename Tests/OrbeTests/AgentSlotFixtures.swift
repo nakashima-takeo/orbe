@@ -33,12 +33,12 @@ func liveUnreportedTab(session: AgentSession, cwd: String = "/tmp") -> Workspace
 extension AgentHookReport {
   init(
     agent: String, state: String, sessionId: String? = nil, message: AgentMessage? = nil,
-    reason: String? = nil
+    reason: String? = nil, completion: Completion? = nil
   ) {
     self.init(
       terminal: TerminalID(1), shellId: nil, agent: agent, state: state, sessionId: sessionId,
       message: message?.text, messageSource: message?.source, reason: reason, reportedAt: nil,
-      completion: nil)
+      completion: completion)
   }
 }
 

@@ -102,6 +102,12 @@ extension TerminalTabTests {
     XCTAssertTrue(message.text.hasPrefix("]0;x2J"))
     XCTAssertEqual(message.text.unicodeScalars.count, 1000)
     XCTAssertNil(message.source)
+
+    tab.terminalBody!.applyReport(
+      AgentHookReport(
+        agent: "claude", state: "working", completion: AgentHookReport.Completion(message: long)))
+    tab.terminalBody!.applyProgramStatus(ProgramStatus(state: .done, app: "claude-code"))
+    XCTAssertEqual(shownMessage(of: tab), message.text, "バックグラウンドの作業を残した応答")
   }
 
   func testTheTextOfAProgramStatusIsUsedOnlyWithinTheLimitsOfAReport() {
