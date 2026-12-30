@@ -58,17 +58,30 @@ extension TerminalTabTests {
 
   func testSessionTransitionClearsOnlyTheConversationNameAfterClosed() {
     let id1 = SessionEvent.Agent(command: "claude", sessionId: "s-1")!
-    let endings: [(WorkspaceTab) -> Void] = [
-      { clearAgentState($0) },
-      { setReportedState($0, "working", command: "codex", sessionId: "c-1") },
-      { setReportedState($0, "working", command: "claude", sessionId: "s-2") },
-      { $0.report(.exitedStayingOpen) },
+    let endings: [(command: String, end: (WorkspaceTab) -> Void)] = [
+      ("claude", { clearAgentState($0) }),
+      ("claude", { setReportedState($0, "working", command: "codex", sessionId: "c-1") }),
+      ("claude", { setReportedState($0, "working", command: "claude", sessionId: "s-2") }),
+      ("claude", { $0.report(.exitedStayingOpen) }),
+      (
+        "claude",
+        { $0.terminalBody!.applyProgramStatus(ProgramStatus(state: .idle, app: "codex")) }
+      ),
+      (
+        "codex",
+        { tab in
+          tab.terminalBody!.applyProgramStatus(ProgramStatus(state: .working, app: "codex"))
+          setReportedState(tab, "done", command: "codex", sessionId: "s-2")
+          tab.terminalBody!.applyProgramStatus(ProgramStatus(state: .done, app: "codex"))
+        }
+      ),
     ]
-    for end in endings {
+    for (command, end) in endings {
       let tab = WorkspaceTab.alone(cwd: "/tmp")
-      setReportedState(tab, "working", command: "claude", sessionId: "s-1")
+      setReportedState(tab, "working", command: command, sessionId: "s-1")
       tab.report(.title("✳ old"))
-      tab.terminalBody!.applySessionTitle(.found("Old Chat"), for: id1)
+      tab.terminalBody!.applySessionTitle(
+        .found("Old Chat"), for: SessionEvent.Agent(command: command, sessionId: "s-1")!)
 
       var closedTitle: String?
       var titleFires = 0
@@ -84,6 +97,16 @@ extension TerminalTabTests {
       XCTAssertEqual(titleFires, 1)
     }
 
+    let fresh = WorkspaceTab.alone(cwd: "/tmp")
+    setReportedState(fresh, "working", command: "claude", sessionId: "s-1")
+    fresh.terminalBody!.applySessionTitle(.found("Active"), for: id1)
+    setReportedState(fresh, "done", command: "claude", sessionId: "s-1")
+    fresh.recordDetached(origin: .gesture)
+    XCTAssertEqual(fresh.terminalBody!.sessionTitle, "Active", "続報と recordDetached は会話名を消さない")
+  }
+
+  func testATicketThatCannotBeResumedLosesOnlyTheConversationNameAfterClosed() {
+    let id1 = SessionEvent.Agent(command: "claude", sessionId: "s-1")!
     let dormant = WorkspaceTab.alone(
       restoring: TabState(
         cwd: "/tmp", agent: AgentSession(command: "claude", sessionId: "s-1"), explicitTitle: nil),
@@ -106,13 +129,6 @@ extension TerminalTabTests {
     XCTAssertNil(dormant.terminalBody!.sessionTitle)
     XCTAssertEqual(dormant.displayTitle(workspaceRoot: nil), "✳ dormant")
     XCTAssertEqual(dormantFires, 1)
-
-    let fresh = WorkspaceTab.alone(cwd: "/tmp")
-    setReportedState(fresh, "working", command: "claude", sessionId: "s-1")
-    fresh.terminalBody!.applySessionTitle(.found("Active"), for: id1)
-    setReportedState(fresh, "done", command: "claude", sessionId: "s-1")
-    fresh.recordDetached(origin: .gesture)
-    XCTAssertEqual(fresh.terminalBody!.sessionTitle, "Active", "続報と recordDetached は会話名を消さない")
   }
 
   func testReportsDeliveredTogetherCloseEachConversationUnderItsOwnTitle() {
