@@ -15,10 +15,11 @@ public struct ProcessArguments {
     guard sysctl(&name, 3, &buffer, &size, nil, 0) == 0, size > header else { return nil }
     let argumentCount = buffer.withUnsafeBytes { Int($0.load(as: Int32.self)) }
     let strings = buffer[header..<size].split(separator: 0, omittingEmptySubsequences: false)
-      .map { String(bytes: $0, encoding: .utf8) ?? "" }
     let argumentsAndEnvironment = strings.dropFirst().drop(while: \.isEmpty)
-    executablePath = strings[0]
-    arguments = Array(argumentsAndEnvironment.prefix(argumentCount))
-    environment = Array(argumentsAndEnvironment.dropFirst(argumentCount))
+    executablePath = String(bytes: strings[0], encoding: .utf8) ?? ""
+    arguments = argumentsAndEnvironment.prefix(argumentCount)
+      .map { String(bytes: $0, encoding: .utf8) ?? "" }
+    environment = argumentsAndEnvironment.dropFirst(argumentCount)
+      .compactMap { String(bytes: $0, encoding: .utf8) }
   }
 }
