@@ -6,7 +6,7 @@ protocol LoginItemBackend: AnyObject {
   func register() throws
   func unregister() throws
   func openSystemSettings()
-  func excludeFromReopeningAtLogin()
+  @MainActor func excludeFromReopeningAtLogin()
 }
 
 enum LoginItemEligibility {
@@ -49,7 +49,5 @@ final class SystemLoginItemBackend: LoginItemBackend {
 
   func openSystemSettings() { SMAppService.openSystemSettingsLoginItems() }
 
-  func excludeFromReopeningAtLogin() {
-    MainActor.assumeIsolated { NSApp.disableRelaunchOnLogin() }
-  }
+  @MainActor func excludeFromReopeningAtLogin() { NSApp.disableRelaunchOnLogin() }
 }
