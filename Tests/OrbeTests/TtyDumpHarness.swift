@@ -229,6 +229,7 @@ final class TtyDumpTab {
   let controller: WindowController
   let tab: WorkspaceTab
   let stream: TtyDumpStream
+  var surface: SurfaceView { stream.surface }
 
   init(
     in controller: WindowController, mode: Mode,
@@ -244,7 +245,7 @@ final class TtyDumpTab {
     ).get()
     let tab = try XCTUnwrap(controller.controlResolveTab(tabId), file: file, line: line)
     self.tab = tab
-    let surface = try XCTUnwrap(tab.surface, file: file, line: line)
+    let surface = try XCTUnwrap(controller.surfaceView(of: tab), file: file, line: line)
     stream = try TtyDumpStream(surface: surface, mode: mode, file: file, line: line)
   }
 

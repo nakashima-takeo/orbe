@@ -66,7 +66,7 @@ private final class HarnessTrustFlowDriver {
   private let environment = DesignSceneFixtures.harnessDraftEnvironment(
     available: Set(HarnessAgentKind.allCases))
   private lazy var body = HarnessTabBody(
-    conversationId: UUID(), cwd: target.folder, hostView: HarnessTabHostView(),
+    conversationId: UUID(), cwd: target.folder,
     binding: .fresh(draft: draft, environment: environment, failure: nil))
 
   private(set) lazy var stream: HarnessStreamModel = {

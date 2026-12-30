@@ -37,8 +37,8 @@ final class HarnessSearchStage {
       controller.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
     let body = try XCTUnwrap(controller.controlResolveTab(opened.tabId)?.harnessBody)
     body.cancelResumeTask()
-    host = body.hostView
-    stream = try XCTUnwrap(body.hostView.streamModel)
+    host = try XCTUnwrap(controller.harnessHost(of: body))
+    stream = try XCTUnwrap(host.streamModel)
     show(source)
     host.focus(in: window)
     waitFor({ self.focus == .composer || self.focus == .dock }, "会話に焦点が入る")

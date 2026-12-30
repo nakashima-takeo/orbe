@@ -80,12 +80,12 @@ extension WindowControllerHarnessSettingsTests {
     let body = try XCTUnwrap(tab.harnessBody)
     pumpMain(
       until: {
-        guard let hub = body.hostView.streamModel?.liveHub else { return false }
+        guard let hub = wc.harnessHost(of: body)?.streamModel?.liveHub else { return false }
         return HarnessEngineTestSupport.outcomeCount(in: hub) >= 1
       },
       timeout: HarnessEngineTestSupport.timeout,
       "新規ハーネスタブのライブ接続と初回ターンの完了")
-    return try XCTUnwrap(body.hostView.streamModel?.liveHub)
+    return try XCTUnwrap(wc.harnessHost(of: body)?.streamModel?.liveHub)
   }
 
   private func querySessionMode(in hub: HarnessHub) throws -> String {

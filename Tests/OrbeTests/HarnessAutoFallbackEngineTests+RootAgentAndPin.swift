@@ -33,7 +33,7 @@ extension HarnessAutoFallbackEngineTests {
     XCTAssertNotNil(hub.rootExhaustedStopBanner, "移り先にしない候補が使えても、停止の通知を消さない")
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)), cwd: hub.cwd,
-      hostView: HarnessTabHostView(), binding: .fresh())
+      binding: .fresh())
     body.attachHub(hub)
     let banner = try XCTUnwrap(HarnessStreamModel(body: body).liveFallbackBanner)
     let shown = banner.message.resolve(with: LocalizationStore(language: .ja), now: Date())

@@ -212,8 +212,8 @@ extension HarnessLaunchAndFirstInputTests {
       },
       "タブ 2 の接続完了")
 
-    let stream1 = try XCTUnwrap(tab1.harnessBody?.hostView.streamModel)
-    let stream2 = try XCTUnwrap(tab2.harnessBody?.hostView.streamModel)
+    let stream1 = try XCTUnwrap(wc.harnessHost(of: tab1)?.streamModel)
+    let stream2 = try XCTUnwrap(wc.harnessHost(of: tab2)?.streamModel)
     XCTAssertEqual(stream1.fallbackPolicy.modelHints().claudeDefaultDescription, "Sonnet 4.6")
     XCTAssertEqual(stream2.fallbackPolicy.modelHints().claudeDefaultDescription, "Opus 4.6")
   }

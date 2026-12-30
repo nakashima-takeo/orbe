@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import OrbeSessionLog
 import OrbeTerminalCore
 import OrbeTerminalWire
@@ -8,18 +8,9 @@ final class TerminalTabBody {
   // この番号のシェルが、端末ホストで動いているかもしれない。
   var mayHaveShell = false
   let openedByJob: Bool
-  var localization = LocalizationStore(language: .systemDefault)
   private(set) var terminal: any TabTerminal
-  private(set) var face: SurfaceScrollView?
-  var surfaceView: SurfaceView? { face?.surfaceView }
 
-  var onTitleChange: (() -> Void)?
-  var onPwdChange: (() -> Void)?
-  var onWindowCommand: ((WindowCommand) -> Void)?
-  var onCloseRequest: (() -> Void)?
-  var onAgentStateChange: (() -> Void)?
-  var onAgentNeedsAttention: (() -> Void)?
-  var onIdentityTransition: ((WorkspaceTab.IdentityTransition, _ date: Date) -> Void)?
+  var onEvent: ((TabEvent) -> Void)?
 
   private(set) var launch: TerminalLaunch
   private(set) var title = ""
@@ -29,7 +20,7 @@ final class TerminalTabBody {
   private(set) var agentSlot: AgentSlot = .none {
     didSet {
       if agentState != oldValue.report?.state { emitAgentState() }
-      if agentSlot != oldValue { onAgentStateChange?() }
+      if agentSlot != oldValue { onEvent?(.agentChanged) }
     }
   }
 
@@ -57,7 +48,7 @@ final class TerminalTabBody {
     terminal.onEvent = { [weak self] event in self?.receive(event) }
     terminal.onStatusChange = { [weak self] in
       guard let self else { return }
-      face?.show(terminal.status)
+      onEvent?(.terminalStatusChanged)
       if case .launchFailed = terminal.status { endAgent() }
     }
   }
@@ -69,16 +60,6 @@ final class TerminalTabBody {
     agentSlot = .none
     // 起動の呼び出しの中で失敗したときも、呼び出した側が待ち始めた後に届ける。
     if !hadState { DispatchQueue.main.async { [weak self] in self?.emitAgentState() } }
-  }
-
-  func makeFace() {
-    guard face == nil else { return }
-    let surfaceView = SurfaceView(frame: .zero, terminal: terminal)
-    surfaceView.onWindowCommand = { [weak self] command in self?.onWindowCommand?(command) }
-    let face = SurfaceScrollView(surfaceView: surfaceView)
-    face.onRecover = { [weak self] in self?.terminal.recover() }
-    face.show(terminal.status)
-    self.face = face
   }
 
   func paste(_ text: String) { terminal.paste(text) }
@@ -97,7 +78,6 @@ final class TerminalTabBody {
     replaced.onStatusChange = nil
     terminal = replacement
     wireTerminal()
-    face = nil
     return replaced
   }
 
@@ -117,11 +97,7 @@ final class TerminalTabBody {
   }
 
   private func emitAgentState() {
-    ControlServer.shared.emit(
-      .agentState(
-        tabId: tabId, state: agentState,
-        message: agentStatus?.message?.resolve(with: localization),
-        sessionId: agentSlot.session?.sessionId, failed: agentStatus?.hasFailed == true))
+    onEvent?(.agentState(agentStatus, sessionId: agentSlot.session?.sessionId))
   }
 
   private func receive(_ event: TerminalEvent) {
@@ -129,17 +105,16 @@ final class TerminalTabBody {
     case .title(let reported):
       guard reported != title else { return }
       title = reported
-      onTitleChange?()
+      onEvent?(.title(title))
     case .pwd(let reported):
       // 空は「分からない」を表す。
       guard !reported.isEmpty, reported != reportedCwd else { return }
       reportedCwd = reported
-      ControlServer.shared.emit(.pwd(tabId: tabId, path: reported))
-      onPwdChange?()
+      onEvent?(.pwd(reported))
     case .agentReports(let reports):
       applyReports(reports)
     case .closeRequested:
-      onCloseRequest?()
+      onEvent?(.closeRequested)
     case .exitedStayingOpen:
       endAgent()
     }
@@ -153,11 +128,12 @@ final class TerminalTabBody {
         launch.command = spawn.command
         launch.env = spawn.env
         agentSlot = .live(session: session, report: nil)
-        if let identity { onIdentityTransition?(.opened(identity), Date()) }
+        if let identity { onEvent?(.identity(.opened(identity), at: Date())) }
       } else {
         agentSlot = .none
         if let identity {
-          onIdentityTransition?(.closed(identity, origin: .unresolved, reason: nil), Date())
+          onEvent?(
+            .identity(.closed(identity, origin: .unresolved, reason: nil), at: Date()))
         }
       }
     }
@@ -191,17 +167,18 @@ final class TerminalTabBody {
       if let after { transitions.append((.opened(after), applied.date)) }
     }
     // agentSlot を変えると、端末ホストに預ける。その後に落ちると、もう一度届いた報告では同一性が変わらず、記録が欠ける。
-    for (transition, date) in transitions { onIdentityTransition?(transition, date) }
+    for (transition, date) in transitions { onEvent?(.identity(transition, at: date)) }
     agentSlot = slot
     if hasChangedState, agentState == "waiting" || agentState == "done" {
-      onAgentNeedsAttention?()
+      onEvent?(.needsAttention)
     }
   }
 
   func recordDetached(origin: TabCloseOrigin) {
     guard let identity = agentSlot.identity else { return }
-    onIdentityTransition?(
-      .closed(identity, origin: origin.sessionLogOrigin, reason: nil), Date())
+    onEvent?(
+      .identity(
+        .closed(identity, origin: origin.sessionLogOrigin, reason: nil), at: Date()))
   }
 
   func consumeDoneState() {

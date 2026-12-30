@@ -40,7 +40,7 @@ extension WindowController {
     if statusModel.editingIndex != nil { endTabRename() }
     dismissTabAddMenuIfDetached()
     dismissHarnessPalettesIfDetached()
-    if let tab = ws.selectedTab, wakeTab(tab, in: ws) { tab.terminalBody?.makeFace() }
+    if let tab = ws.selectedTab, wakeTab(tab, in: ws) { makeTerminalFace(of: tab) }
     reconcileContent()
     focusSelection()
     consumeVisibleTabDone()
@@ -67,9 +67,9 @@ extension WindowController {
 
   func mountTab(_ tab: WorkspaceTab, in ws: Workspace) {
     guard wakeTab(tab, in: ws) else { return }
-    if terminals.sizeInWindow == nil, let body = tab.terminalBody {
+    if terminals.sizeInWindow == nil, tab.isTerminal {
       // 端末の大きさは、画面の部品がウィンドウに載るまで決まらない。
-      body.makeFace()
+      makeTerminalFace(of: tab)
       reconcileTabFaces()
       let view = faces(of: tab.group).view
       if view.superview == nil {
@@ -98,7 +98,7 @@ extension WindowController {
   func focusSelection() {
     if model.overlay == .none {
       switch presentation {
-      case .tab(let tab): tab.focus(in: window)
+      case .tab(let tab): focusFace(of: tab)
       case .editor(let tab), .peek(let tab): faces(of: tab.group).view.editor.focusEditor()
       case .empty: window.makeFirstResponder(nil)
       }

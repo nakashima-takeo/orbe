@@ -15,7 +15,7 @@ extension HarnessWindowFocusAndRoutingTests {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
     }
-    let otherView = makeUnregisteredOtherView(in: body.hostView)
+    let otherView = makeUnregisteredOtherView(in: env.host)
     defer { otherView.removeFromSuperview() }
 
     let childLine = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say ok"])
@@ -36,23 +36,23 @@ extension HarnessWindowFocusAndRoutingTests {
     body.binding = .failed("crashed-with-snap", snapshot: snapshot)
     XCTAssertFalse(stream.isLive)
     XCTAssertTrue(
-      window.firstResponder === body.hostView,
+      window.firstResponder === env.host,
       "非ライブ遷移で .other から hostView へ同期退避する")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
 
     window.makeFirstResponder(otherView)
     stream.inspectSession("s2")
     XCTAssertTrue(
-      window.firstResponder === body.hostView,
+      window.firstResponder === env.host,
       "非ライブ中のセッション切替で .other から hostView へ同期退避する")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
 
     window.makeFirstResponder(otherView)
     body.binding = .unavailable(.corruptConversation)
     XCTAssertTrue(
-      window.firstResponder === body.hostView,
+      window.firstResponder === env.host,
       "状態パネル遷移で .other から hostView へ同期退避する")
-    XCTAssertTrue(body.hostView.ownsKeyRouting)
+    XCTAssertTrue(env.host.ownsKeyRouting)
   }
 
   private func makeUnregisteredOtherView(
@@ -105,7 +105,7 @@ extension HarnessWindowFocusAndRoutingTests {
   func expandMinimalComposerDuringInquiry(_ text: String, stream: HarnessStreamModel) {
     stream.updateComposerExpandedDuringInquiry(true)
     stream.composer.updateDraftFromUser(text)
-    stream.focusCoordinator.requestComposerFocus(in: stream.boundBody?.hostView)
+    stream.focusCoordinator.requestComposerFocus(in: stream.hostView)
   }
 
   func awaitFourRegionViews(

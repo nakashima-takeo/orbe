@@ -172,11 +172,11 @@ final class HostTerminalTests: OrbeTestCase {
 
     pumpMain(until: { host.launchSizes.count == 3 }, "隠れたタブも起動する")
 
-    let selected = try XCTUnwrap(wc.activeTab?.terminalBody?.surfaceView?.surface).gridSize
+    let selected = try XCTUnwrap(wc.activeTab.flatMap(wc.surfaceView(of:))?.surface).gridSize
     XCTAssertNotEqual(selected.columns, 80)
     XCTAssertEqual(host.launchSizes, [selected, selected, selected])
     XCTAssertEqual(
-      wc.current.tabs.map { $0.terminalBody?.surfaceView != nil }, [true, false, false],
+      wc.current.tabs.map { wc.surfaceView(of: $0) != nil }, [true, false, false],
       "大きさが決まっていれば、隠れたタブの画面の部品は作らない")
   }
 
@@ -194,7 +194,7 @@ final class HostTerminalTests: OrbeTestCase {
     pumpMain(until: { host.launchSizes.count == 1 }, "背景のタブが起動する")
     XCTAssertEqual(wc.activeWorkspace, 0)
     wc.select(.tab(wc.workspaces[1].tabs[0]), inWorkspaceAt: 1)
-    let selected = try XCTUnwrap(wc.activeTab?.terminalBody?.surfaceView?.surface).gridSize
+    let selected = try XCTUnwrap(wc.activeTab.flatMap(wc.surfaceView(of:))?.surface).gridSize
     XCTAssertNotEqual(selected.columns, 80)
     XCTAssertEqual(host.launchSizes, [selected], "表示しても大きさが変わらない")
   }

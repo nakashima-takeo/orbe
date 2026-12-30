@@ -114,7 +114,7 @@ extension HarnessStreamModel {
   }
 
   func rebuildDisplayedSession() {
-    boundBody?.hostView.clearHoveredLink()
+    hostView?.clearHoveredLink()
     lastProjectedPendingEntries = nil
     rebuildBreadcrumbs()
     rebuildCommittedForDisplayedSession()
@@ -241,7 +241,7 @@ extension HarnessStreamModel {
 
   private func clearStreamContent() {
     closeSearch()
-    boundBody?.hostView.clearHoveredLink()
+    hostView?.clearHoveredLink()
     inFlightFreshFirstInput = nil
     displayedItems = []
     displayedTurnAnchorIDs = []

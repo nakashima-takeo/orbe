@@ -119,9 +119,8 @@ final class OrbeCliAgentProcessTests: OrbeTestCase {
     XCTAssertEqual(pressed.status, 0, "背景タブへの send_key が失敗した: \(pressed.stderr)")
     waitForTabText(control, tab: tab, contains: probe, times: 2)
 
-    XCTAssertNil(
-      try XCTUnwrap(control.target.controlResolveTab(tab), "返った tabId がタブに解決できない").surface,
-      "見えないタブの画面を作っている")
+    let opened = try XCTUnwrap(control.target.controlResolveTab(tab), "返った tabId がタブに解決できない")
+    XCTAssertNil(control.target.surfaceView(of: opened), "見えないタブの画面を作っている")
   }
 
   func testAgentSpawnRejectsBothTextSources() {

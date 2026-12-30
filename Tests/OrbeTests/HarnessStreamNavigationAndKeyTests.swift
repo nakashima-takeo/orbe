@@ -225,7 +225,7 @@ final class HarnessStreamNavigationAndKeyTests: OrbeTestCase {
 
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
-      cwd: TestScratch.caseDir.path, hostView: HarnessTabHostView(), binding: .fresh())
+      cwd: TestScratch.caseDir.path, binding: .fresh())
     defer { body.detachForClose() }
     body.attachHub(hub)
 

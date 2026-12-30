@@ -53,6 +53,10 @@ extension WindowController: ControlTarget {
     agents.map(\.controlDict)
   }
 
+  func surfaceView(ofTab id: Int) -> SurfaceView? {
+    controlResolveTab(id).flatMap(surfaceView(of:))
+  }
+
   func controlResolveTab(_ id: Int) -> WorkspaceTab? {
     for ws in workspaces {
       for tab in ws.tabs where tab.id == id { return tab }
