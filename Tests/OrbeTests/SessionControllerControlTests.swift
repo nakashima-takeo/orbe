@@ -161,6 +161,23 @@ final class SessionControllerControlTests: OrbeTestCase {
     XCTAssertEqual(try tabIds(), [1, try XCTUnwrap(restored["tabId"] as? Int)])
   }
 
+  func testResumeAgentContinuesAClosedSessionInANewTabWithoutAWindow() throws {
+    let session = serve([workspace("main", tabs: [1])])
+    try call(
+      "config_set", ["key": "agent-command-claude", "value": "WEB=1 claude", "scope": "global"])
+
+    send("resume_agent", ["command": "claude", "sessionId": "s-1", "cwd": "/tmp"])
+    pumpMain(until: { session.current.tabs.count == 2 }, "再開するタブが開かない")
+    let tab = try XCTUnwrap(session.activeTab)
+    let command = try XCTUnwrap(terminal(tab.id)?.launches.first?.command)
+    XCTAssertTrue(command.contains("WEB=1 claude") && command.contains("--resume s-1"), command)
+
+    setReportedState(tab, "idle", sessionId: "s-1")
+    let resumed = try nextResult()
+    XCTAssertEqual(resumed["tabId"] as? Int, tab.id)
+    XCTAssertEqual(resumed["ready"] as? Bool, true)
+  }
+
   func testATabChosenWithoutAWindowIsShownByTheNextWindow() throws {
     let web = UUID()
     let session = serve([
