@@ -48,9 +48,10 @@ final class WindowController: NSObject, NSWindowDelegate {
   var pendingConfigReload: DispatchWorkItem?
   var rememberedWindowSize: WindowSize?
   var isApplyingRestoredSize = false
-  var editorShownTab: WorkspaceTab? {
+  var editorShownTab: WorkspaceTab? { store.screen.showsEditor ? activeTab : nil }
+  var renderedEditorTab: WorkspaceTab? {
     didSet {
-      if editorShownTab !== oldValue { optionHold.interrupt() }
+      if renderedEditorTab !== oldValue { optionHold.interrupt() }
     }
   }
   let optionHold: OptionHoldMonitor
@@ -197,7 +198,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     openTab(workspaceIndex: activeWorkspace, cwd: nil)
   }
 
-  var activeTab: WorkspaceTab? { current.selectedTab }
+  var activeTab: WorkspaceTab? { store.screen.selectedTab(in: current) }
 
   func refreshChrome() {
     window.title = current.name

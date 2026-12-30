@@ -23,7 +23,7 @@ extension WindowControllerReconnectTests {
   func testANewTabGivesItsNumberToARunningTerminalAndStartsItsOwnCommand() throws {
     let wc = try open([])
     let taken = try XCTUnwrap(wc.openTab(workspaceIndex: 0, cwd: "/tmp", command: "make")).tabId
-    let new = try XCTUnwrap(wc.current.selectedTab)
+    let new = try XCTUnwrap(wc.activeTab)
     let replaced = try XCTUnwrap(terminal(taken))
     pumpMain(until: { replaced.isInWindow }, "前提: 新しいタブの画面が出ている")
 
@@ -32,7 +32,7 @@ extension WindowControllerReconnectTests {
     XCTAssertEqual(Set(wc.current.tabs.map(\.id)), [taken, new.id])
     XCTAssertGreaterThan(new.id, taken)
     XCTAssertEqual(terminal(taken)?.reconnections.map(\.id), [TerminalID(taken)])
-    XCTAssertTrue(wc.current.selectedTab === new)
+    XCTAssertTrue(wc.activeTab === new)
     pumpMain(until: { terminal(new.id)?.isInWindow == true }, "新しいタブの画面が出ない")
     let launches = try XCTUnwrap(terminal(new.id)).launches
     XCTAssertEqual(launches.map(\.command), ["make"])
@@ -43,7 +43,7 @@ extension WindowControllerReconnectTests {
 
   func testARenumberedTabThatWasChosenStartsEvenInTheBackground() throws {
     let wc = try open([.terminal(cwd: "/tmp")])
-    let tab = try XCTUnwrap(wc.current.selectedTab)
+    let tab = try XCTUnwrap(wc.activeTab)
     let taken = tab.id
     pumpMain(until: { terminal(taken)?.isInWindow == true }, "前提: タブの画面が出ている")
     let indexes = try [back, front].map { id in
