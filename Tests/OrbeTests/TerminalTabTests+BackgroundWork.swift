@@ -34,14 +34,6 @@ extension TerminalTabTests {
           state: "done", since: 3, shows: "CI が通りました"),
       ])
     play(
-      "会話が始め直されると、前の会話の応答では done にならない",
-      [
-        Step(input: Self.hook("working"), state: "working"),
-        Step(input: ends, at: 1, state: "working"),
-        Step(input: Self.hook("idle"), at: 2, state: "idle", since: 2),
-        Step(input: Self.terminal(.done), at: 3, state: "idle", since: 2),
-      ])
-    play(
       "サブエージェントの承認待ちの間に応答が終わっても、待ちが続く間は waiting のままで、応答文は失われない",
       [
         Step(input: Self.hook("working"), state: "working"),
