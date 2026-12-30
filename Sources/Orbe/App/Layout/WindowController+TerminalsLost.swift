@@ -26,11 +26,15 @@ extension WindowController {
       scheduleHiddenMounts(for: current)
     }
     scheduleSave()
-    if showsNotice { showReopenedNotice() }
+    if showsNotice, !isShowingReopenedNotice {
+      isReopenedNoticePending = true
+      showPendingReopenedNotice()
+    }
   }
 
-  private func showReopenedNotice() {
-    guard !isShowingReopenedNotice else { return }
+  func showPendingReopenedNotice() {
+    guard isReopenedNoticePending, window.isOpen else { return }
+    isReopenedNoticePending = false
     isShowingReopenedNotice = true
     MainActor.assumeIsolated {
       TerminalsReopenedAlert.make(language: localization.language)

@@ -26,6 +26,8 @@ class OrbeWindow: NSWindow {
     )
   }
 
+  var isOpen: Bool { isVisible && !NSApp.isHidden }
+
   func bringToFront() {
     NSApp.unhideWithoutActivation()
     NSApp.activate(ignoringOtherApps: true)

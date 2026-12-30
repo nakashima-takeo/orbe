@@ -15,6 +15,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   var onFirstListed: (() -> Void)?
   var closedBeforeConnecting: Set<Int> = []
   var isShowingReopenedNotice = false
+  var isReopenedNoticePending = false
   weak var pendingAdapterRetryTab: WorkspaceTab?
   weak var lastExposedHarnessTab: WorkspaceTab?
   weak var shownHomeStream: HarnessStreamModel?
@@ -291,6 +292,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     refreshChrome()
     syncWindowBlur()
     syncWindowPinPresentation()
+    showPendingReopenedNotice()
   }
 
   func windowDidResignKey(_ notification: Notification) {

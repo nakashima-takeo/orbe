@@ -13,11 +13,13 @@ class OrbeWindowFake: OrbeWindow {
   }
   var pointer = NSPoint(x: -10_000, y: -10_000)
   var isFullScreen = false
+  var isScreenOpen = true
   private(set) var bringToFrontCount = 0
   private var pendingSheets:
     [(sheet: NSWindow, completion: ((NSApplication.ModalResponse) -> Void)?)] = []
 
   override var isKeyWindow: Bool { isKey }
+  override var isOpen: Bool { isScreenOpen }
   override var mouseLocationOutsideOfEventStream: NSPoint { pointer }
   override var screen: NSScreen? { super.screen ?? (isVisible ? NSScreen.screens.first : nil) }
   override var styleMask: NSWindow.StyleMask {
