@@ -8,20 +8,43 @@ import XCTest
 extension HarnessExtensionCatalogLoaderTests {
   private var maxCandidates: Int { HarnessFileConfinement.Limits.maxLayerCandidates }
 
-  func testContainerScanKeepsFirst512CandidatesInRawNameOrder() throws {
+  func testReadsOnlyFirst512PluginsInRawNameOrder() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    let names = (0...maxCandidates).map { String(format: "s%03d", $0) }
-    for name in names.dropLast() { try Fixture.skill(in: home, name) }
+    let names = (0...maxCandidates).map { String(format: "p%03d", $0) }
+    func addPlugin(_ name: String) throws {
+      try FileManager.default.createDirectory(
+        at: home.appendingPathComponent("plugins/\(name)"), withIntermediateDirectories: true)
+    }
+    for name in names.dropFirst() { try addPlugin(name) }
     let atLimit = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
-    XCTAssertFalse(atLimit.full.userStandalone.skillsIncomplete, "512 件ちょうどは打ち切らない")
+    XCTAssertFalse(atLimit.runtime.userRuntimeIncomplete, "512 件ちょうどは打ち切らない")
 
-    try Fixture.skill(in: home, names[maxCandidates])
+    try addPlugin(names[0])
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
+    XCTAssertEqual(catalog.full.plugins.map(\.plugin.name), Array(names.dropLast()))
+    XCTAssertTrue(catalog.runtime.userRuntimeIncomplete)
+    XCTAssertEqual(
+      catalog.full.layerDiagnostics.map { "\($0.section):\($0.diagnostic.code)" },
+      ["plugins:entryLimitExceeded"])
+  }
+
+  func testOversizedFolderDoesNotHideTheSkillsListedAfterIt() throws {
+    let home = TestScratch.caseDir.appendingPathComponent("home")
+    let assets = home.appendingPathComponent("skills/assets")
+    try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+    for index in 0...HarnessFileConfinement.Limits.maxLayerRawEntries {
+      createEmptyFile(assets.appendingPathComponent("e\(index)"))
+    }
+    try Fixture.skill(in: home, "review")
+
+    let catalog = loadExtensionCatalog(
+      userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
+
+    XCTAssertEqual(catalog.runtime.skills.map(\.name.rawValue), ["review"])
     let standalone = catalog.full.userStandalone
-    XCTAssertEqual(standalone.skills.map(\.skill.name.rawValue), Array(names.dropLast()))
     XCTAssertTrue(standalone.skillsIncomplete)
     XCTAssertEqual(standalone.diagnostics.map(\.diagnostic.code), [.entryLimitExceeded])
   }
