@@ -71,19 +71,21 @@ enum HarnessExtensionCommandResolver {
   static func expand(
     _ text: String, _ variables: [HarnessPluginRootVariable], pluginRoot: String
   ) -> String {
+    let utf8 = text.utf8
     var output = ""
-    var rest = text[...]
-    while let open = rest.range(of: "${", options: .literal) {
-      let tail = rest[open.lowerBound...]
-      if let variable = variables.first(where: { tail.utf8.starts(with: $0.placeholder.utf8) }) {
-        output += rest[..<open.lowerBound] + pluginRoot
-        rest = tail[tail.utf8.index(tail.startIndex, offsetBy: variable.placeholder.utf8.count)...]
+    var index = utf8.startIndex
+    while let open = utf8[index...].firstIndex(of: UInt8(ascii: "$")) {
+      output += text[index..<open]
+      let variable = variables.first { utf8[open...].starts(with: $0.placeholder.utf8) }
+      if let variable {
+        output += pluginRoot
+        index = utf8.index(open, offsetBy: variable.placeholder.utf8.count)
       } else {
-        output += rest[..<open.upperBound]
-        rest = rest[open.upperBound...]
+        output += "$"
+        index = utf8.index(after: open)
       }
     }
-    return output + rest
+    return output + text[index...]
   }
 
   static func unresolvedPlaceholder(

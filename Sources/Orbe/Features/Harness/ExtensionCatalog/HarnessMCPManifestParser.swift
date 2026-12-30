@@ -94,19 +94,21 @@ enum HarnessMCPManifestParser {
     let invalid = { (diagnostics: [HarnessExtensionDiagnostic]) in
       server(name: name, context: context, validity: .invalid, diagnostics: diagnostics)
     }
-    if let diagnostic = nameDiagnostic(name) { return invalid([diagnostic]) }
+    let nameDiagnostic = nameDiagnostic(name)
     guard let object = value.objectValue else {
       let label = HarnessExtensionDiagnostic.safeLabel(name)
       return invalid([
-        .error(.typeMismatch(key: name), "MCP サーバー「\(label)」の定義はオブジェクトである必要があります。")
+        nameDiagnostic
+          ?? .error(.typeMismatch(key: name), "MCP サーバー「\(label)」の定義はオブジェクトである必要があります。")
       ])
     }
     switch HarnessMCPServerReview.review(object) {
     case .skipped(let reasons):
       return server(name: name, context: context, validity: .skipped, diagnostics: reasons)
     case .invalid(let diagnostics):
-      return invalid(diagnostics)
+      return invalid(nameDiagnostic.map { [$0] } ?? diagnostics)
     case .launchable(let kind, let notes):
+      if let nameDiagnostic { return invalid([nameDiagnostic]) }
       switch resolveTransport(kind, object, context: context, budget: &budget) {
       case .resolved(let transport):
         return server(

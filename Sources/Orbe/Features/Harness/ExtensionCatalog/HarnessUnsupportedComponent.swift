@@ -16,13 +16,9 @@ enum HarnessUnsupportedComponent: String, CaseIterable, Sendable {
   case defaultEnabled
 
   init?(manifestKey key: String) {
-    guard let component = Self(rawValue: key), !Self.folderOnly.contains(component) else {
-      return nil
-    }
+    guard let component = Self(rawValue: key), component != .bin else { return nil }
     self = component
   }
-
-  private static let folderOnly: Set<Self> = [.themes, .monitors, .bin]
 
   var rootEntry: String? {
     switch self {

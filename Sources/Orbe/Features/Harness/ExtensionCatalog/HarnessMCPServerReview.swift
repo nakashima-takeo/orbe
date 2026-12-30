@@ -21,6 +21,7 @@ private struct HarnessMCPServerReviewer {
     case ignored
     case unsupported
     case stopped
+    case withoutEndpoint
     case unknown
     case malformed(HarnessExtensionDiagnostic)
   }
@@ -29,7 +30,7 @@ private struct HarnessMCPServerReviewer {
   private static let httpKeys: Set<String> = ["url", "headers"]
   private static let ignoredKeys: Set<String> = [
     "description", "timeout", "alwaysAllow", "disabledTools", "autoApprove", "extensions",
-    "alwaysLoad",
+    "alwaysLoad", "_meta", "note", "_note", "_comment",
   ]
   private static let unsupportedKeys: Set<String> = [
     "cwd", "envFile", "headersHelper", "oauth", "auth",
@@ -80,6 +81,9 @@ private struct HarnessMCPServerReviewer {
       HarnessExtensionDiagnostic.appendBounded(
         .note(.unsupportedMCPField(key), "キー「\(label)」で無効に設定されているため、起動しません。"),
         into: &skipReasons)
+    case .withoutEndpoint:
+      HarnessExtensionDiagnostic.appendBounded(
+        .note(.emptyValue(key: key), "キー「\(label)」が空のため、起動しません。"), into: &skipReasons)
     case .unknown:
       HarnessExtensionDiagnostic.appendBounded(
         .warning(.unknownKey(key), "未定義のキー「\(label)」があるため、起動しません。"), into: &skipReasons)
@@ -95,6 +99,7 @@ private struct HarnessMCPServerReviewer {
     case "enabled": return Self.switchDisposition(key: key, value: value, stoppedWhen: false)
     case "placement":
       return transport == .http && value == .string("server") ? .ignored : .unsupported
+    case "url" where transport == .http && value == .string(""): return .withoutEndpoint
     case _ where usedKeys.contains(key): return .used
     case _ where Self.ignoredKeys.contains(key): return .ignored
     case _ where Self.unsupportedKeys.contains(key): return .unsupported
@@ -116,20 +121,21 @@ private struct HarnessMCPServerReviewer {
     guard let flag = value.boolValue else {
       return .malformed(.error(.typeMismatch(key: key), "キー「\(key)」は真偽値である必要があります。"))
     }
-    return flag == stopped ? .stopped : .ignored
+    return flag == stopped ? .stopped : .used
   }
 
   private mutating func reviewPlaceholders(key: String, value: HarnessJSONValue) {
     let expandable = transport == .http ? [] : HarnessPluginRootVariable.allCases
-    let texts =
-      [value.stringValue].compactMap { $0 }
-      + (value.arrayValue ?? []).compactMap(\.stringValue)
-      + (value.objectValue ?? [:]).sorted { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }
-      .compactMap(\.value.stringValue)
-    let unresolved = texts.lazy.compactMap {
+    let entries = (value.objectValue ?? [:])
+      .sorted { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }
+    let values = [value] + (value.arrayValue ?? []) + entries.map(\.value)
+    let unresolvedKey = entries.lazy.compactMap {
+      HarnessExtensionCommandResolver.unresolvedPlaceholder(in: $0.key, expanding: [])
+    }.first
+    let unresolvedValue = values.lazy.compactMap(\.stringValue).compactMap {
       HarnessExtensionCommandResolver.unresolvedPlaceholder(in: $0, expanding: expandable)
     }.first
-    guard let unresolved else { return }
+    guard let unresolved = unresolvedKey ?? unresolvedValue else { return }
     let label = HarnessExtensionDiagnostic.safeLabel(unresolved)
     HarnessExtensionDiagnostic.appendBounded(
       .warning(
