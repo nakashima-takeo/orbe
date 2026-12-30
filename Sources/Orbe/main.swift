@@ -40,6 +40,10 @@ for (name, value) in CompletionShim.environmentChanges() {
 ShellPATH.shared.start()
 
 let app = NSApplication.shared
+// `.latencyCritical` を外すと、Orbe が見えていない間の優先度が下がり、制御 API の応答が遅れる。
+let appNapPrevention = ProcessInfo.processInfo.beginActivity(
+  options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+  reason: "responding to agents and running jobs")
 app.setActivationPolicy(.regular)
 TerminalFonts.registerBundled()
 _ = Ghostty.shared
