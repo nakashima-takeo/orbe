@@ -26,6 +26,7 @@ import SwiftUI
     case subpalette(SettingsSubpaletteEntry)
     case language
     case update
+    case loginItem
     case cmdTapPermission
   }
 
@@ -75,6 +76,7 @@ import SwiftUI
 
   var values: ScopedSettingsValues
   let update: UpdateState?
+  @ObservationIgnored let loginItem: LoginItem?
   let fontNames: [String]
   let allFontNames: [String]
   var detectedAgents: [String]
@@ -104,6 +106,7 @@ import SwiftUI
   init(
     values: ScopedSettingsValues, fontNames: [String], allFontNames: [String] = [],
     agents: [String], localization: LocalizationStore, update: UpdateState? = nil,
+    loginItem: LoginItem? = nil,
     cmdTapPermissionGranted: (() -> Bool)? = nil, hasResolvedCatalog: Bool = true,
     harnessContext: HarnessSettingsContext? = nil,
     harnessEntries: [SettingsSubpaletteEntry]? = nil,
@@ -112,6 +115,7 @@ import SwiftUI
     self.workspaceId = workspaceId ?? harnessContext?.workspaceId ?? UUID()
     self.values = values
     self.update = update
+    self.loginItem = loginItem
     self.fontNames = fontNames
     self.allFontNames = allFontNames
     self.detectedAgents = agents
@@ -147,6 +151,7 @@ import SwiftUI
     render.onBacktab = { [weak self] in self?.handleTab(forward: false) ?? false }
     render.onTapSegment = { [weak self] i in self?.tapSegment(i) }
     bindHarnessExtensionSummary()
+    bindLoginItem()
     rebuild()
     render.place(rootRowIndex(for: .setting(.fontSize)) ?? 0)
     render.clampSelection()

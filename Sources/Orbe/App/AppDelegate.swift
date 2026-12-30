@@ -14,12 +14,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case readyToTerminate
   }
 
+  private enum LaunchStage {
+    case undecided
+    case waitingToHide
+  }
+
   private let launchMode: AppLaunchMode
   var windowController: WindowController!
   private var menuBarController: MenuBarController?
   private var jobRunner: JobRunner?
   private var localCmdTap: CmdDoubleTapMonitor?
   private var globalCmdTap: CmdDoubleTapMonitor?
+  private var launchOrigin: LaunchOrigin?
+  private var launchStage: LaunchStage?
+  private var appObservations: [NSObjectProtocol] = []
   private(set) var terminationState: TerminationState = .idle
   private var isUpdateQuitScheduled = false
   private var onUpdateQuitDecision: ((Bool) -> Void)?
@@ -42,6 +50,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   var shutdownLimit: TimeInterval = 10
 
+  var hideApp: () -> Void = { NSApp.hide(nil) }
+
+  var canHandOverFront: () -> Bool = {
+    FrontHandover.isPossible(
+      from: NSWorkspace.shared.frontmostApplication, among: NSWorkspace.shared.runningApplications)
+  }
+
+  var observeApps: (@escaping () -> Void) -> [NSObjectProtocol] = FrontHandover.observe
+
   var terminateApp: () -> Void = { NSApp.terminate(nil) }
 
   var replyToShouldTerminate: (Bool) -> Void = { shouldTerminate in
@@ -61,11 +78,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     MainActor.assumeIsolated { startJobRunner() }
     windowController.onLanguageChanged = { [weak self] in self?.installMainMenu() }
     installMainMenu()
-    switch launchMode {
-    case .interactive: windowController.window.bringToFront()
-    case .screenClosed: NSApp.hide(nil)
-    case .backgroundOnly: break
-    }
+    windowController.loginItem = SystemLoginItemBackend().map { LoginItem(backend: $0) }
+    startScreen()
     if launchMode.presentsUI {
       menuBarController = MenuBarController(
         store: windowController.attentionStore, windowController: windowController,
@@ -82,9 +96,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuBar.closeDropdown()
         return
       }
-      self.windowController.toggleAttentionPalette()
+      self.toggleAttentionPalette()
     }
     windowController.pruneUnusedHarnessAdaptersOnLaunch()
+  }
+
+  func launched(by origin: LaunchOrigin) {
+    launchOrigin = origin
+    decideScreen()
+  }
+
+  func startScreen() {
+    switch launchMode {
+    case .interactive: launchStage = .undecided
+    case .screenClosed: startClosed()
+    case .backgroundOnly: break
+    }
+    decideScreen()
+    windowController.loginItem?.prepareAtLaunch { [weak self] in self?.decideScreen() }
+  }
+
+  private func decideScreen() {
+    guard launchStage == .undecided,
+      let opens = launchOrigin?.opensScreen(with: windowController.loginItem)
+    else { return }
+    launchStage = nil
+    guard !windowController.window.hasBeenOpened else { return }
+    if opens { windowController.window.bringToFront() } else { startClosed() }
+  }
+
+  private func startClosed() {
+    launchStage = .waitingToHide
+    appObservations = observeApps { [weak self] in self?.hideIfPossible() }
+    hideIfPossible()
+  }
+
+  // 前面を渡せるアプリが無いときに隠すと、macOS は元へ戻して前面にすることがある。
+  private func hideIfPossible() {
+    guard launchStage == .waitingToHide, !windowController.window.hasBeenOpened, canHandOverFront()
+    else { return }
+    launchStage = nil
+    hideApp()
   }
 
   private func startOutsideWork() {
@@ -114,6 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     guard launchMode.presentsUI else { return }
     syncGlobalCmdTapMonitor()
     remindOfJobs(isFrontmost: true)
+    windowController?.model.settingsPalette?.loginItem?.refresh()
   }
 
   @objc private func didWake() { remindOfJobs(isFrontmost: false) }
@@ -134,7 +187,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidUnhide(_ notification: Notification) {
     guard launchMode.presentsUI, let windowController else { return }
-    if !windowController.window.isVisible { windowController.window.bringToFront() }
+    let window = windowController.window
+    if launchStage == nil || window.hasBeenOpened, !window.isVisible { window.bringToFront() }
     windowController.showPendingReopenedNotice()
   }
 
@@ -161,8 +215,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.servicesMenu = MainMenu.servicesMenu(of: main)
   }
 
+  func toggleAttentionPalette() {
+    guard windowController.window.isOpen else {
+      windowController.window.bringToFront()
+      windowController.showAttentionPalette()
+      return
+    }
+    windowController.toggleAttentionPalette()
+  }
+
   @objc func checkForUpdates(_ sender: Any?) {
-    windowController?.showUpdateCheck()
+    guard let windowController else { return }
+    if !windowController.window.isOpen { windowController.window.bringToFront() }
+    windowController.showUpdateCheck()
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

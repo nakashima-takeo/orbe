@@ -60,6 +60,7 @@ public enum OrbeApp {
     _ = Ghostty.shared
     let delegate = AppDelegate(launchMode: launchMode)
     app.delegate = delegate
+    if launchMode.opensScreen { LaunchEvent.observeFirst { delegate.launched(by: $0) } }
     // ローカル変数は最後の使用の後に解放されうる。stateDirLock が解放されると state ディレクトリの専有が外れる。
     // appNapPrevention が解放されると App Nap の停止が終わる。delegate は弱参照でしか持たれない。
     withExtendedLifetime((stateDirLock, appNapPrevention, delegate)) { app.run() }

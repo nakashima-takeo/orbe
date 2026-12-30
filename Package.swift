@@ -143,6 +143,7 @@ let package = Package(
         .linkedFramework("CoreVideo"),
         .linkedFramework("Carbon"),
         .linkedFramework("JavaScriptCore"),
+        .linkedFramework("ServiceManagement"),
         .linkedLibrary("iconv"),
         .linkedLibrary("stdc++"),
         .linkedLibrary("z"),

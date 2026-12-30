@@ -134,7 +134,7 @@ custom_rules:
       (?x)
       \bNSWorkspace\s*(?:=\s*)?\.\s*(?:
           shared\b (?!\s*\.\s*(?:
-              (?:accessibilityDisplayShouldReduceMotion|frontmostApplication|notificationCenter|runningApplications|urlForApplication)\b
+              (?:accessibilityDisplayShouldReduceMotion|frontmostApplication|notificationCenter|observe|runningApplications|urlForApplication)\b
             | icon\s*\(\s*forFile\s*:
           ))
         | init\s*\(

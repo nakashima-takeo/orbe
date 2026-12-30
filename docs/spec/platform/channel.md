@@ -28,12 +28,15 @@ updated: 2026-12-30
 - **バンドルを持たない実行体（`orb`・`orbe-mcp`）は `Bundle.main.bundleIdentifier` が取れない**ため、state の置き場もチャネル identity から解決する。同一チャネルでビルドされた GUI と CLI は必ず同じ state / control.sock を解決する。
 - **state は bundle ID 由来で全分離**（[persistence](persistence.md)）。dev と release は workspaces・settings・control.sock・UserDefaults を共有せず、端末ホストも別々に動くので、同時起動できる。Home のフォルダもチャネルごとに別の名前で、共有しない。
 - dev は Sparkle の更新確認に行かない（[update](update.md) の起動ゲート）。
+- [ログイン項目](login-item.md)への最初の登録は、release だけが自動で行う。dev は、設定で有効にしたときだけ登録する。登録は bundle ID ごとに分かれる。
 
 ## 隔離起動
 
 `sandbox-run.sh start` は指定したアプリのコピーを「Orbe Sandbox」として起動する。コピーの `Info.plist` に `ORBE_STATE_DIR` を設定し、手動で再起動した場合も常用の state・Home・各 CLI へのプラグイン登録から隔離する。
 
 OS の設定項目が起動ごとに増えないよう、隔離インスタンスは bundle ID `dev.orbe.app.sandbox` と UserDefaults を共有する。dev・release とは別の設定を使う。コピーの中の[端末ホスト](../terminal/host-process.md)も、bundle ID を `dev.orbe.app.sandbox.terminal-host`、表示名を「Orbe Sandbox Terminal Host」に差し替える。フォルダへのアクセス許可は OS がコピーの ad-hoc 署名とも照合する。`Info.plist` が持つ state ディレクトリごとに `Orbe.app` 側の署名が変わるため、同じビルドでも次の隔離起動で許可を求められる場合がある。
+
+隔離インスタンスは、[ログイン項目](login-item.md#登録できる-orbe)に触れない。設定に「ログイン時に起動」の行も出ない。
 
 - **承認モード（既定）**ではウィンドウを前面に表示する。
 - **無人モード（`--unattended`）**の対象は、`LSBackgroundOnly` によるバックグラウンド起動に対応した Orbe ビルドに限る。ランチャーはコピーの `Info.plist` に `LSBackgroundOnly = true` を設定し、`open -n -g` で起動する。Orbe はアクティベーションポリシーを `.prohibited` に保つ。ウィンドウは非表示で、入力フォーカスは移動しない。[端末を開き直したことを知らせるシート](../terminal/core.md#端末ホストが終わったとき)も表示しない。Dock・⌘Tab・[メニューバー](../chrome/menubar.md)に項目を表示せず、⌘⌘ のグローバル監視や[通知音・警告音](../agent/sound.md)の出力も行わない。
