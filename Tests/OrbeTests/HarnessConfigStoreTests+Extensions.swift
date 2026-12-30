@@ -37,6 +37,43 @@ extension HarnessConfigStoreTests {
       "種別、パスの順に昇順")
   }
 
+  func testRegisteredPluginsKeepTheirSourceAndRegistrationOrder() throws {
+    let folder = TestScratch.caseDir.appendingPathComponent(
+      "registrations/config", isDirectory: true)
+    var changes: [HarnessConfigChangeKind] = []
+    let store = HarnessConfigStore.open(folder: folder)
+    _ = store.addChangeObserver { changes.append($0) }
+    let remote = try XCTUnwrap(HarnessPluginRemote(url: "https://github.com/acme/kit.git"))
+    let registeredAt = HarnessConfigPersistence.storedInstant(Self.baseTime)
+    let local = HarnessRegisteredPlugin(
+      id: "zeta", source: .local(path: "/tmp/zeta"), registeredAt: registeredAt,
+      updatedAt: registeredAt)
+    var gitHub = HarnessRegisteredPlugin.GitHub(
+      remote: remote, ref: .name("refs/heads/main"), subpath: "plugins/日本語 kit",
+      marketplacePlugin: "Kit Tools", commit: String(repeating: "a", count: 40), autoUpdate: false)
+    var kit = HarnessRegisteredPlugin(
+      id: "kit", source: .gitHub(gitHub), registeredAt: registeredAt, updatedAt: registeredAt)
+    let removed = HarnessRegisteredPlugin(
+      id: "gone", source: .local(path: "/tmp/gone"), registeredAt: registeredAt,
+      updatedAt: registeredAt)
+
+    for plugin in [local, removed, kit] { try store.saveRegisteredPlugin(plugin) }
+    gitHub.commit = String(repeating: "b", count: 40)
+    gitHub.autoUpdate = true
+    kit.source = .gitHub(gitHub)
+    kit.updatedAt = HarnessConfigPersistence.storedInstant(Self.laterTime)
+    try store.saveRegisteredPlugin(kit)
+    XCTAssertTrue(try store.removeRegisteredPlugin("gone"))
+    XCTAssertFalse(try store.removeRegisteredPlugin("gone"))
+    XCTAssertEqual(changes, Array(repeating: .pluginRegistration, count: 6))
+    XCTAssertEqual(store.registeredPlugins, [local, kit])
+    store.close()
+
+    let reopened = HarnessConfigStore.open(folder: folder)
+    defer { reopened.close() }
+    XCTAssertEqual(reopened.registeredPlugins, [local, kit])
+  }
+
   func testPluginEnablementResolvesGlobalAndWorkspaceOverrides() throws {
     let folder = TestScratch.caseDir.appendingPathComponent("plugins/config", isDirectory: true)
     var changes: [HarnessConfigChangeKind] = []

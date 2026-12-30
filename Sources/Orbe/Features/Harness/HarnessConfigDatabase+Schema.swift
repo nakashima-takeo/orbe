@@ -3,7 +3,7 @@ import Foundation
 extension HarnessConfigDatabase {
   static let schema = [
     baseTablesSchema, sharedInstructionTrustSchema, fallbackTablesSchema, extensionTablesSchema,
-    defaultEffortsSchema,
+    defaultEffortsSchema, registeredPluginsSchema,
   ].joined(separator: "\n")
 
   private static let baseTablesSchema = """
@@ -111,6 +111,24 @@ extension HarnessConfigDatabase {
       effort TEXT NOT NULL CHECK (length(effort) > 0),
       updated_at INTEGER NOT NULL,
       PRIMARY KEY (agent, model)
+    ) STRICT;
+    """
+
+  static let registeredPluginsSchema = """
+    CREATE TABLE registered_plugins (
+      id TEXT PRIMARY KEY CHECK (length(id) BETWEEN 1 AND 64),
+      kind TEXT NOT NULL CHECK (kind IN ('local', 'github')),
+      location TEXT NOT NULL CHECK (length(location) > 0),
+      ref TEXT CHECK (length(ref) > 0),
+      subpath TEXT CHECK (length(subpath) > 0),
+      marketplace_plugin TEXT CHECK (length(marketplace_plugin) > 0),
+      commit_sha TEXT CHECK (length(commit_sha) = 40),
+      auto_update INTEGER NOT NULL DEFAULT 0 CHECK (auto_update IN (0, 1)),
+      registered_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      CHECK ((kind = 'github') = (commit_sha IS NOT NULL)),
+      CHECK (kind = 'github' OR (ref IS NULL AND subpath IS NULL
+        AND marketplace_plugin IS NULL AND auto_update = 0))
     ) STRICT;
     """
 }

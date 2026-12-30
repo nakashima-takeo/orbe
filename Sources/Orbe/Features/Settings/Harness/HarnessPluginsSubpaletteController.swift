@@ -227,7 +227,7 @@ final class HarnessPluginsSubpaletteController: SettingsSubpaletteController {
 
   private func handleExternalChange(_ kind: HarnessConfigChangeKind) {
     switch kind {
-    case .databaseFault, .trust, .pluginEnablement:
+    case .databaseFault, .trust, .pluginEnablement, .pluginRegistration:
       reload()
       host.requestRebuild(refocus: false)
     case .fallbackPriorities, .fallbackPriorityNotes, .reservedPools, .manualSelection,

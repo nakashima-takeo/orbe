@@ -99,7 +99,7 @@ final class HarnessRuntime {
         self?.notifyFallbackPolicyChanged(.config(kind))
       case .fallbackPriorityNotes:
         self?.policySignals.bump()
-      case .manualSelection, .defaultEfforts, .trust, .pluginEnablement:
+      case .manualSelection, .defaultEfforts, .trust, .pluginEnablement, .pluginRegistration:
         break
       }
     }

@@ -1,7 +1,7 @@
 import Foundation
 
 enum HarnessConfigPersistence {
-  static let version: Int32 = 6
+  static let version: Int32 = 7
   static let migrations: [StateDatabase.Migration] = [
     StateDatabase.Migration(from: 1) { db in
       try db.exec(
@@ -36,6 +36,9 @@ enum HarnessConfigPersistence {
     StateDatabase.Migration(from: 4) { _ in },
     StateDatabase.Migration(from: 5) { db in
       try db.exec(HarnessConfigDatabase.defaultEffortsSchema)
+    },
+    StateDatabase.Migration(from: 6) { db in
+      try db.exec(HarnessConfigDatabase.registeredPluginsSchema)
     },
   ]
 
@@ -342,6 +345,7 @@ struct HarnessPluginConfigState: Equatable, Sendable {
 struct HarnessExtensionConfigState: Equatable, Sendable {
   var trustedRepositories: [HarnessRepositoryScope: HarnessTrustedRepository] = [:]
   var plugins = HarnessPluginConfigState()
+  var registeredPlugins: [HarnessRegisteredPlugin] = []
 
   static let empty = HarnessExtensionConfigState()
 }

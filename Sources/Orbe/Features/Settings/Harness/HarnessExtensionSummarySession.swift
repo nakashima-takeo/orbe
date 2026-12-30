@@ -105,7 +105,7 @@ final class HarnessExtensionSummarySession {
       lastObservedExtensions = context.configStore.snapshot().extensions
       notifyListeners(kind)
       onChange()
-    case .trust, .pluginEnablement:
+    case .trust, .pluginEnablement, .pluginRegistration:
       let current = context.configStore.snapshot().extensions
       guard current != lastObservedExtensions else { return }
       notifyListeners(kind)
