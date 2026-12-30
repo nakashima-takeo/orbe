@@ -61,7 +61,7 @@ extension HarnessRuntimeAndTerminationTests {
     ControlServer.shared.start(wc)
     ControlServer.shared.queue.sync {}
     defer { ControlServer.shared.stop() }
-    XCTAssertTrue(ControlServer.shared.target === wc)
+    XCTAssertTrue(ControlServer.shared.target === wc.session)
 
     let delegate = AppDelegate.failingOnConfirmation()
     var replies: [Bool] = []

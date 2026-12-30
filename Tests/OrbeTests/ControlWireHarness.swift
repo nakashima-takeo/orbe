@@ -9,11 +9,11 @@ import XCTest
 extension ControlServer {
   func connect(_ fake: FakeControlTarget?) { (target, harness, screen) = (fake, fake, fake) }
 
-  func connect(_ wc: WindowController) { (target, harness, screen) = (wc, wc, wc) }
+  func connect(_ wc: WindowController) { (target, harness, screen) = (wc.session, wc, wc) }
 
   func start(_ fake: FakeControlTarget) { start(target: fake, harness: fake, screen: fake) }
 
-  func start(_ wc: WindowController) { start(target: wc, harness: wc, screen: wc) }
+  func start(_ wc: WindowController) { start(target: wc.session, harness: wc, screen: wc) }
 }
 
 final class ControlWire {

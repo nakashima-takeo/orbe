@@ -131,7 +131,8 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     for wc: WindowController, file: StaticString = #filePath, line: UInt = #line
   ) {
     XCTAssertTrue(
-      ControlServer.shared.target === wc, "確認キャンセル時は ControlServer を維持", file: file, line: line)
+      ControlServer.shared.target === wc.session, "確認キャンセル時は ControlServer を維持", file: file,
+      line: line)
     XCTAssertTrue(
       FileManager.default.fileExists(atPath: ControlServer.shared.socketPath),
       file: file, line: line)

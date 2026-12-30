@@ -1,6 +1,6 @@
-import AppKit
+import Foundation
 
-extension WindowController: ControlTarget {
+extension SessionController: ControlTarget {
   func controlListWorkspaces() -> [[String: Any]] {
     workspaces.enumerated().map { i, ws in
       [
@@ -45,7 +45,7 @@ extension WindowController: ControlTarget {
     } else {
       target = current
     }
-    return .success(Self.agentRows(session.availableAgents(in: target)))
+    return .success(Self.agentRows(availableAgents(in: target)))
   }
 
   static func agentRows(_ agents: [ResolvedAgent]) -> [[String: Any]] {
@@ -91,7 +91,7 @@ extension WindowController: ControlTarget {
     }
     if let refusal = startRefusal { return .failure(refusal) }
     guard
-      let opened = session.openTab(
+      let opened = openTab(
         workspaceIndex: index, cwd: cwd, command: command,
         selection: selects ? .tab : .unselected, openedByJob: openedByJob)
     else { return .failure(ControlError(code: -32000, message: "spawn failed")) }
@@ -108,7 +108,7 @@ extension WindowController: ControlTarget {
 
   func controlActivateWorkspace(workspaceId: UUID) -> (activeWorkspaceId: UUID, tabIds: [Int])? {
     guard let index = workspaces.firstIndex(where: { $0.id == workspaceId }) else { return nil }
-    session.switchWorkspace(to: index)
+    switchWorkspace(to: index)
     let ws = workspaces[index]
     return (ws.id, ws.tabs.map(\.id))
   }
@@ -117,7 +117,7 @@ extension WindowController: ControlTarget {
     guard let tab = controlResolveTab(tabId) else {
       return .failure(ControlError(code: -32004, message: "tab not found"))
     }
-    session.select(tab)
+    select(tab)
     return .success(["ok": true])
   }
 
@@ -128,7 +128,7 @@ extension WindowController: ControlTarget {
     guard !isTerminatingHarness else {
       return .failure(ControlServer.applicationTerminating)
     }
-    session.closeTab(tab, origin: .controlAPI)
+    closeTab(tab, origin: .controlAPI)
     return .success(["ok": true])
   }
 
@@ -143,7 +143,7 @@ extension WindowController: ControlTarget {
       targetWorkspace = current
     }
     let global = settingsStore.global
-    let available = session.availableGUIAgents(in: targetWorkspace).map(\.command)
+    let available = availableGUIAgents(in: targetWorkspace).map(\.command)
     let rows = SettingsRegistry.all.map {
       Self.configRow(
         descriptor: $0, global: global, override: targetWorkspace.settingsOverride,
@@ -242,7 +242,7 @@ extension WindowController: ControlTarget {
       }
       target = ws
     }
-    session.applySetting(change, scope: scope == "workspace" ? .workspace : .global, target: target)
+    applySetting(change, scope: scope == "workspace" ? .workspace : .global, target: target)
     return .success(["ok": true, "key": key, "value": Self.jsonValue(change.value), "scope": scope])
   }
 
@@ -253,7 +253,7 @@ extension WindowController: ControlTarget {
       return .failure(rejection)
     }
     let root = rootPath ?? SessionStore.defaultNewWorkspaceRoot
-    guard let id = session.createWorkspace(name: name, rootPath: root, openedByJob: openedByJob)
+    guard let id = createWorkspace(name: name, rootPath: root, openedByJob: openedByJob)
     else {
       return .failure(ControlError(code: -32602, message: "workspace name is empty"))
     }
@@ -268,7 +268,7 @@ extension WindowController: ControlTarget {
     guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
       return .failure(ControlError(code: -32602, message: "workspace name is empty"))
     }
-    session.renameWorkspace(index, to: name)
+    renameWorkspace(index, to: name)
     return .success(["ok": true])
   }
 
@@ -283,7 +283,7 @@ extension WindowController: ControlTarget {
       return .failure(
         ControlError(code: -32000, message: "cannot change Home's directory"))
     }
-    session.setWorkspaceDir(index, to: rootPath)
+    setWorkspaceDir(index, to: rootPath)
     return .success(["ok": true])
   }
 
@@ -303,7 +303,7 @@ extension WindowController: ControlTarget {
     case nil:
       break
     }
-    session.closeWorkspace(index, origin: .controlAPI)
+    closeWorkspace(index, origin: .controlAPI)
     return .success(["ok": true])
   }
 }

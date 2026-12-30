@@ -141,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func startOutsideWork() {
     ControlServer.shared.start(
-      target: windowController, harness: windowController, screen: windowController)
+      target: windowController.session, harness: windowController, screen: windowController)
     MainActor.assumeIsolated { jobRunner?.isAwaitingTabs = false }
   }
 
