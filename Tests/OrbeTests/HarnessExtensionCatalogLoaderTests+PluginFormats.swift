@@ -36,6 +36,7 @@ extension HarnessExtensionCatalogLoaderTests {
       let catalog = load()
       let plugin = catalog.plugin("kit", .user)?.plugin
       XCTAssertEqual(plugin?.manifest?.name, format.manifest)
+      XCTAssertEqual(plugin?.manifest?.author?.name, "Orbe", format.manifest)
       XCTAssertEqual(plugin?.diagnostics, [], format.manifest)
       XCTAssertEqual(
         catalog.runtime.skills.map(\.name.rawValue), format.skills, format.manifest)
@@ -55,7 +56,7 @@ extension HarnessExtensionCatalogLoaderTests {
     let kit = home.appendingPathComponent("plugins/kit")
     try Fixture.write(
       """
-      {"skills": ["./skills/", "./skills/base", "./samples"],
+      {"skills": ["./skills/", "./skills/base", "./samples", "."],
        "agents": ["./team", "./team/lead.md", "./gone"]}
       """, to: kit.appendingPathComponent(".claude-plugin/plugin.json"))
     try Fixture.skill(in: kit, "base")
@@ -82,7 +83,7 @@ extension HarnessExtensionCatalogLoaderTests {
     XCTAssertFalse(package.skillsIncomplete)
   }
 
-  func testSkillNamesFallBackToFoldersAndCollisionsExcludeEveryFile() throws {
+  func testSkillNamesFallBackToFoldersAndFoldersWithoutSkillsAreReported() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     let kit = home.appendingPathComponent("plugins/kit")
     let documents = [
@@ -90,8 +91,6 @@ extension HarnessExtensionCatalogLoaderTests {
       "skills/folder": "name: renamed\ndescription: 説明",
       "skills/folder/examples/sample": "description: 見本",
       "skills/guide": "name: Money Guide\ndescription: 説明",
-      "skills/one": "name: same\ndescription: 説明",
-      "skills/two": "name: same",
     ]
     for (folder, frontmatter) in documents {
       try Fixture.write(
@@ -110,22 +109,51 @@ extension HarnessExtensionCatalogLoaderTests {
     XCTAssertEqual(
       catalog.runtime.skills.map(\.name.rawValue),
       ["kit:guide", "kit:renamed", "kit:unnamed", "solo:solo"])
-    XCTAssertEqual(
-      catalog.runtime.resolveSkill(name: "kit:same").reason,
-      "スキル「kit:same」は同一コンテナ内で名前が衝突しているため利用できません。")
     let package = try XCTUnwrap(catalog.plugin("kit", .user)?.plugin.package)
-    let collided = package.skills.filter { $0.name.localName == "same" }
-    XCTAssertEqual(collided.map(\.relativePath), ["skills/one/SKILL.md", "skills/two/SKILL.md"])
-    for skill in collided {
-      XCTAssertTrue(
-        skill.diagnostics.contains { $0.code == .skillNameCollision("same") }, skill.relativePath)
-    }
     XCTAssertEqual(
       package.skills.first { $0.name.localName == "guide" }?.diagnostics.map(\.severity), [.note])
     XCTAssertEqual(package.diagnostics.map(\.diagnostic.code), [.missingSkillFile])
     XCTAssertEqual(
       package.diagnostics.first?.path,
       Fixture.canonicalPath(kit.appendingPathComponent("skills/empty")))
+  }
+
+  func testSameNamedSkillsKeepTheShallowestAndCollideWhenItIsNotUnique() throws {
+    let home = TestScratch.caseDir.appendingPathComponent("home")
+    let kit = home.appendingPathComponent("plugins/kit")
+    let documents = [
+      "skills/review": "name: review\ndescription: 現行",
+      "skills/v1/review": "name: review\ndescription: 旧版",
+      "skills/one": "name: same\ndescription: 説明",
+      "skills/two": "name: same",
+      "skills/v1/same": "name: same\ndescription: 説明",
+    ]
+    for (folder, frontmatter) in documents {
+      try Fixture.write(
+        "---\n\(frontmatter)\n---\n", to: kit.appendingPathComponent("\(folder)/SKILL.md"))
+    }
+
+    let catalog = loadExtensionCatalog(
+      userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
+
+    XCTAssertEqual(catalog.runtime.skills.map(\.name.rawValue), ["kit:review"])
+    XCTAssertEqual(catalog.runtime.resolveSkill(name: "kit:review").value?.description, "現行")
+    XCTAssertEqual(
+      catalog.runtime.resolveSkill(name: "kit:same").reason,
+      "スキル「kit:same」は同一コンテナ内で名前が衝突しているため利用できません。")
+    let skills = Dictionary(
+      grouping: catalog.plugin("kit", .user)?.plugin.package?.skills ?? [], by: \.name.localName)
+    XCTAssertEqual(skills["review"]?.map(\.relativePath), ["skills/review/SKILL.md"])
+    XCTAssertEqual(
+      skills["review"]?.first?.diagnostics.map { "\($0.severity):\($0.code.wireCode)" },
+      ["note:shadowedSkill"])
+    XCTAssertEqual(
+      skills["same"]?.map(\.relativePath),
+      ["skills/one/SKILL.md", "skills/two/SKILL.md", "skills/v1/same/SKILL.md"])
+    for skill in skills["same"] ?? [] {
+      XCTAssertTrue(
+        skill.diagnostics.contains { $0.code == .skillNameCollision("same") }, skill.relativePath)
+    }
   }
 
   func testUnsupportedComponentsAreNotedOnceAndTheRestStaysUsable() throws {
@@ -147,6 +175,9 @@ extension HarnessExtensionCatalogLoaderTests {
     let rootHooks = [
       "Claude Code": claudeHooks,
       "Cursor": #"{"version": 1, "hooks": {"stop": [{"command": "notify"}]}}"#,
+      "agy": #"{"kit": {"Stop": [{"command": "notify"}]}}"#,
+      "GitHub Copilot":
+        #"{"hooks": {"sessionEnd": [{"type": "command", "bash": "notify", "timeoutSec": 5}]}}"#,
     ]
     for (format, json) in rootHooks {
       try Fixture.hooks(in: kit, json)

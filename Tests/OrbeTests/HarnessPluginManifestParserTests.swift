@@ -49,6 +49,26 @@ final class HarnessPluginManifestParserTests: OrbeTestCase {
     }
   }
 
+  func testDeclaredPlacesKeepUsableValuesWithinTheLimit() {
+    let paths = (0...HarnessPluginManifestParser.maxDeclarations).map { "./p\($0)" }
+    let list = paths.map { "\"\($0)\"" }.joined(separator: ",")
+    let oversized = parse(Data("{\"skills\": [\(list)], \"mcpServers\": [\(list)]}".utf8))
+    XCTAssertEqual(oversized.declarations.skills, paths.dropLast())
+    XCTAssertEqual(oversized.declarations.mcpServers, paths.dropLast().map { .path($0) })
+    XCTAssertEqual(
+      oversized.diagnostics.map(\.code),
+      [.tooManyItems(key: "mcpServers"), .tooManyItems(key: "skills")])
+
+    let mistyped = parse(Data(#"{"skills": ["./a", 1], "agents": {"lead": "./x.md"}}"#.utf8))
+    XCTAssertEqual(mistyped.declarations.skills, ["./a"])
+    XCTAssertNil(mistyped.declarations.agents, "使える指定が残らなければ、指定が無いものとして扱う")
+    XCTAssertEqual(
+      mistyped.diagnostics.map(\.code),
+      [.typeMismatch(key: "agents"), .typeMismatch(key: "skills")])
+    XCTAssertTrue(
+      (oversized.diagnostics + mistyped.diagnostics).allSatisfy { $0.severity == .warning })
+  }
+
   func testMalformedDocumentsRejectWholeManifest() {
     let cases: KeyValuePairs<String, (data: Data, code: HarnessExtensionDiagnosticCode)> = [
       "BOM 付き": (Data([0xEF, 0xBB, 0xBF] + Array("{}".utf8)), .bomNotAllowed),
