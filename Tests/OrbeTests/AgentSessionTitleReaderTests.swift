@@ -99,6 +99,34 @@ final class AgentSessionTitleReaderTests: OrbeTestCase {
       reader.lookup(command: "codex", sessionId: "c-1"), .unavailable, "ディレクトリは .unavailable")
   }
 
+  func testDeeplyNestedRowsAreReadOnABackgroundQueue() throws {
+    let roots = try makeRoots()
+    let reader = AgentSessionTitleReader(roots: roots)
+    let nested = [470, 510].map {
+      String(repeating: #"{"a":"#, count: $0) + "1" + String(repeating: "}", count: $0)
+    }
+    try writeUTF8(
+      nested.map { #"{"type":"user","mode":"ai-title","content":\#($0)}"# + "\n" }.joined()
+        + #"{"type":"ai-title","aiTitle":"Claude"}"#,
+      to: claudeJSONLURL(roots: roots, dirName: "-proj", sessionId: "s-1"))
+    try writeUTF8(
+      nested.enumerated().map {
+        #"{"id":"c-\#($0)","thread_name":"Codex","content":\#($1)}"#
+      }.joined(separator: "\n"), to: roots.codexSessionIndexURL)
+
+    var results: [SessionTitleLookup] = []
+    // main スレッドはスタックが大きく、読み取りに使うキューでは足りなくなる深さでも落ちない。
+    DispatchQueue(label: "dev.orbe.tests.session-title").async {
+      let read = [("claude", "s-1"), ("codex", "c-0"), ("codex", "c-1")].map {
+        reader.lookup(command: $0, sessionId: $1, cwdHints: ["/proj"])
+      }
+      DispatchQueue.main.async { results = read }
+    }
+    pumpMain(until: { !results.isEmpty }, "読み終える")
+
+    XCTAssertEqual(results, [.found("Claude"), .found("Codex"), .found("Codex")])
+  }
+
   func testAgyParsesTopLevelTitleEscapesAndIgnoresNestedTitles() throws {
     let roots = try makeRoots()
     let reader = AgentSessionTitleReader(roots: roots)

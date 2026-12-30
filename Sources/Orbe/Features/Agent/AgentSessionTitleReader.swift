@@ -196,6 +196,7 @@ final class AgentSessionTitleReader {
   }
 
   static func parseCodexIndex(_ data: Data) -> [String: String] {
+    let decoder = JSONDecoder()
     var titles: [String: String] = [:]
     var cursor = data.startIndex
     let end = data.endIndex
@@ -205,12 +206,10 @@ final class AgentSessionTitleReader {
       if trimmedEnd > cursor, data[trimmedEnd - 1] == 0x0D { trimmedEnd -= 1 }
       let line = data[cursor..<trimmedEnd]
       cursor = lineEnd < end ? lineEnd + 1 : end
-      guard !line.isEmpty,
-        let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-        let id = obj["id"] as? String, !id.isEmpty,
-        let rawName = obj["thread_name"] as? String
+      guard !line.isEmpty, let row = try? decoder.decode(CodexTitleRow.self, from: line),
+        !row.id.isEmpty
       else { continue }
-      titles[id] = TextSanitizer.sanitizeOptionalTitle(rawName)
+      titles[row.id] = TextSanitizer.sanitizeOptionalTitle(row.threadName)
     }
     return titles
   }
@@ -259,4 +258,15 @@ final class AgentSessionTitleReader {
 
   func isRegularFile(_ st: stat) -> Bool { (st.st_mode & S_IFMT) == S_IFREG }
   func isMissingError(_ code: Int32) -> Bool { code == ENOENT || code == ENOTDIR }
+}
+
+// JSONSerialization は、入れ子の深い行で DispatchQueue のスレッドのスタックを使い切る。
+private struct CodexTitleRow: Decodable {
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case threadName = "thread_name"
+  }
+
+  let id: String
+  let threadName: String
 }

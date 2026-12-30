@@ -11,6 +11,14 @@ extension AgentSessionTitleReader {
     let firstCompleteLineOffset: Int
   }
 
+  // JSONSerialization は、入れ子の深い行で DispatchQueue のスレッドのスタックを使い切る。
+  private struct ClaudeTitleRow: Decodable {
+    let type: String
+    let sessionId: String?
+    let customTitle: String?
+    let aiTitle: String?
+  }
+
   private enum ClaudePathResolution {
     case found(String)
     case missing
@@ -272,20 +280,16 @@ extension AgentSessionTitleReader {
   ) {
     guard
       line.range(of: customTitleNeedle) != nil || line.range(of: aiTitleNeedle) != nil,
-      let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any]
+      let row = try? JSONDecoder().decode(ClaudeTitleRow.self, from: line)
     else { return }
-    if let rowSessionId = obj["sessionId"] as? String, !rowSessionId.isEmpty,
-      rowSessionId != sessionId
-    {
-      return
-    }
-    switch obj["type"] as? String {
+    if let rowSessionId = row.sessionId, !rowSessionId.isEmpty, rowSessionId != sessionId { return }
+    switch row.type {
     case "custom-title":
-      guard let raw = obj["customTitle"] as? String else { return }
+      guard let raw = row.customTitle else { return }
       state.sawCustom = true
       state.lastCustom = TextSanitizer.sanitizeOptionalTitle(raw)
     case "ai-title":
-      guard let raw = obj["aiTitle"] as? String else { return }
+      guard let raw = row.aiTitle else { return }
       state.sawAI = true
       state.lastAI = TextSanitizer.sanitizeOptionalTitle(raw)
       state.lastAIOffset = state.lastAI == nil ? nil : relativeStart
