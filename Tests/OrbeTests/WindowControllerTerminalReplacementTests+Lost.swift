@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 extension WindowControllerTerminalReplacementTests {
-  private func lose(_ terminals: [TabTerminalFake], showsNotice: Bool = false) {
+  func lose(_ terminals: [TabTerminalFake], showsNotice: Bool = false) {
     terminals.forEach { $0.status = .lost }
     tabTerminals.onLost?(showsNotice)
   }
@@ -204,50 +204,6 @@ extension WindowControllerTerminalReplacementTests {
       XCTAssertEqual(refusal.code, -32000, method)
     }
     XCTAssertEqual(wc.current.tabs.count, 1)
-  }
-
-  func testTheNoticeAppearsOnAnOpenScreenOnlyWhenAShellWasLostAndAllowsQuitting() throws {
-    let window = OrbeWindowFake()
-    let wc = try restore(tabCounts: [1], window: window)
-    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
-
-    lose([], showsNotice: true)
-    XCTAssertNil(wc.window.attachedSheet, "失われたシェルが無いのに知らせている")
-    lose(terminals, showsNotice: false)
-    XCTAssertNil(wc.window.attachedSheet)
-    lose([try XCTUnwrap(terminals.last)], showsNotice: true)
-
-    let sheet = try XCTUnwrap(wc.window.attachedSheet)
-    XCTAssertFalse(sheet.preventsApplicationTerminationWhenModal)
-
-    lose([try XCTUnwrap(terminals.last)], showsNotice: true)
-    wc.window.endSheet(sheet)
-    XCTAssertNil(wc.window.attachedSheet, "同じ知らせが重なっている")
-    lose([try XCTUnwrap(terminals.last)], showsNotice: true)
-    wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet))
-
-    window.isScreenOpen = false
-    let count = terminals.count
-    for _ in 0..<2 { lose([try XCTUnwrap(terminals.last)], showsNotice: true) }
-    XCTAssertNil(wc.window.attachedSheet, "閉じた画面に知らせを出している")
-    XCTAssertEqual(terminals.count, count + 2, "画面を閉じている間に、端末を開き直していない")
-    window.isScreenOpen = true
-    window.isKey = true
-    wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet, "画面を開いても知らせない"))
-    window.isKey = false
-    window.isKey = true
-    XCTAssertNil(wc.window.attachedSheet, "同じ知らせを 2 回出している")
-  }
-
-  func testWithoutUILostTerminalsAreReopenedWithoutTheNotice() throws {
-    let wc = try restore(tabCounts: [1], window: OrbeWindowFake(), presentsUI: false)
-    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
-
-    lose(terminals, showsNotice: true)
-
-    XCTAssertNil(wc.window.attachedSheet)
-    pumpMain(
-      until: { terminals.count == 2 && terminals[1].launches.count == 1 }, "失われた端末が開き直らない")
   }
 
   func testTheStatusShownInTheWindowIsRemovedAfterItsTabLeavesTheWindow() throws {
