@@ -71,6 +71,7 @@ extension WindowControllerFacesTests {
     wc.showInEditor(tab)
 
     XCTAssertEqual(mode(wc), .editor, "⌥ を押したままの open_file でもエディター")
+    XCTAssertNil(wc.visibleTab, "エディターで隠れているタブを、見ているとみなした")
   }
 
   func testResigningKeyEndsThePeek() throws {

@@ -25,10 +25,12 @@ extension WindowController {
   }
 
   func windowDidEnterFullScreen(_ notification: Notification) {
+    reportVisibility()
     syncWindowOpacity()
     syncWindowBlur()
   }
   func windowDidExitFullScreen(_ notification: Notification) {
+    reportVisibility()
     syncWindowOpacity()
     syncWindowBlur()
     setWindowPinFullScreen(false)

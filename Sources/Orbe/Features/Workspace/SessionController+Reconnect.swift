@@ -44,7 +44,7 @@ extension SessionController {
     renumberWaitingTabs(avoiding: Set(running.map(\.id.rawValue)))
     startWaitingTabs()
     if activeTab?.id == selectedId {
-      onChange?(.chromeChanged)
+      notify(.chromeChanged)
       scheduleHiddenWakes(for: current)
     } else {
       selectionDidChange()
@@ -53,7 +53,7 @@ extension SessionController {
   }
 
   private func beginAwaitingWork() {
-    onChange?(.tabsListed)
+    notify(.tabsListed)
     guard let onFirstListed else { return }
     self.onFirstListed = nil
     terminals.whenCaughtUp { [weak self] in
@@ -99,7 +99,7 @@ extension SessionController {
     let id = tabIds.next()
     let replaced = tab.renumber(id, with: tab.isTerminal ? terminals.makeTerminal(for: id) : nil)
     if let replaced {
-      onChange?(.terminalsReplaced([tab]))
+      notify(.terminalsReplaced([tab]))
       replaced.close()
     }
     scheduleSave()
@@ -137,15 +137,15 @@ extension SessionController {
     let lost = store.allTabs().map(\.tab).filter { $0.terminalBody?.terminal.status == .lost }
     guard !lost.isEmpty else { return }
     let ended = lost.compactMap { $0.returnToDormant(with: terminals.makeTerminal(for: $0.id)) }
-    onChange?(.terminalsReplaced(lost))
+    notify(.terminalsReplaced(lost))
     ended.forEach { $0.close() }
     if lost.contains(where: { $0 === activeTab }) {
       selectionDidChange()
     } else {
-      onChange?(.layoutChanged(awakened: nil))
+      notify(.layoutChanged(awakened: nil))
       scheduleHiddenWakes(for: current)
     }
     scheduleSave()
-    if showsNotice { onChange?(.terminalsReopened) }
+    if showsNotice { notify(.terminalsReopened) }
   }
 }
