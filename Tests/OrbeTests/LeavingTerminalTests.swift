@@ -264,7 +264,8 @@ extension FakeHostPeer {
   fileprivate var operations: [String] {
     requests.compactMap { request in
       switch request {
-      case .input(let bytes) where !bytes.isEmpty: String(bytes: bytes, encoding: .utf8)
+      case .input(let bytes) where !bytes.isEmpty, .paste(let bytes):
+        String(bytes: bytes, encoding: .utf8)
       case .clear: "clear"
       case .reset: "reset"
       default: nil

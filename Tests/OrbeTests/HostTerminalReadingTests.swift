@@ -125,7 +125,8 @@ final class HostTerminalReadingTests: OrbeTestCase {
     let screen = HostScreen(connection, staysOpenAfterExit: false)
     defer { screen.stop() }
     let view = SurfaceView(frame: .zero, terminal: TabTerminalFake())
-    screen.start(try XCTUnwrap(GhosttySurface(screen, in: view)), awaitsSize: false)
+    let surface = GhosttySurface(screen, inputs: TerminalInputQueue(connection), in: view)
+    screen.start(try XCTUnwrap(surface), awaitsSize: false)
     let (first, cut) = connectedPair()
     open(connection, over: first)
     cut.send(.attached, .state(.blank), .screenEnd)

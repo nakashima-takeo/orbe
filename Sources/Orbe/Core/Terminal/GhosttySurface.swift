@@ -3,32 +3,12 @@ import GhosttyKit
 import OrbeTerminalCore
 
 final class GhosttySurface {
-  enum InputHandling {
-    case hold
-    case pass
-    case discard
-  }
-
-  private enum Input {
-    case text(String)
-    case key(SurfaceKeyInput, ghostty_input_action_e, composing: Bool)
-    case binding(String)
-  }
-
-  private struct HeldInput {
-    let input: Input
-    let clipboard: HeldClipboard?
-  }
-
   private(set) var ptr: ghostty_surface_t?
   let view: SurfaceView
+  let inputs: TerminalInputQueue
   private let screen: HostScreen
   private(set) var isHandlingInput = false
   private(set) var isVisible = false
-  private var heldInputs: [HeldInput] = []
-  var inputHandling = InputHandling.pass {
-    didSet { if inputHandling != .hold { releaseHeldInputs() } }
-  }
   var onEvent: ((TerminalEvent) -> Void)?
   var hasRequestedClose = false
 
@@ -36,8 +16,9 @@ final class GhosttySurface {
     Unmanaged<GhosttySurface>.fromOpaque(userdata).takeUnretainedValue()
   }
 
-  init?(_ screen: HostScreen, in view: SurfaceView) {
+  init?(_ screen: HostScreen, inputs: TerminalInputQueue, in view: SurfaceView) {
     self.view = view
+    self.inputs = inputs
     self.screen = screen
     var external = ghostty_surface_external_s()
     external.userdata = Unmanaged.passUnretained(screen).toOpaque()
@@ -58,6 +39,7 @@ final class GhosttySurface {
     }
     guard let created else { return nil }
     register(created)
+    inputs.surface = self
   }
 
   deinit {
@@ -82,60 +64,22 @@ final class GhosttySurface {
     screen.connection.setVisible(isVisible)
   }
 
-  func paste(_ text: String) { accept(.text(text)) }
-
-  func press(_ input: SurfaceKeyInput) {
-    for action in [GHOSTTY_ACTION_PRESS, GHOSTTY_ACTION_RELEASE] {
-      send(input, action: action, composing: false)
-    }
-  }
+  func paste(_ text: String) { inputs.accept(screen: .text(text)) }
 
   func send(_ input: SurfaceKeyInput, action: ghostty_input_action_e, composing: Bool) {
-    accept(.key(input, action, composing: composing))
+    inputs.accept(screen: .key(input, action, composing: composing))
   }
 
-  func performBinding(_ action: String) { accept(.binding(action)) }
+  func performBinding(_ action: String) { inputs.accept(screen: .binding(action)) }
 
-  func discardHeldInputs() { heldInputs = [] }
+  func sendAfterScreenInput(_ input: TerminalInputQueue.ControlInput) { screen.send(input) }
 
   func flushInput() {
     ghostty_surface_flush_input(
       ptr, { HostScreen.from($0!).endInput() }, Unmanaged.passUnretained(screen).toOpaque())
   }
 
-  // 打鍵と貼り付けの変換は端末の状態で変わるので、画面が戻るまでは変換する前の形で待たせる。
-  private func accept(_ input: Input) {
-    switch inputHandling {
-    case .hold: heldInputs.append(HeldInput(input: input, clipboard: clipboardToHold(for: input)))
-    case .pass: pass(input)
-    case .discard: break
-    }
-  }
-
-  // どの操作になるかは、渡すまで分からない。クリップボードを読むことがあるのは、キー割り当てに当たるキーと、
-  // その後のキー。キー割り当ては、後に続くキーの割り当ても変える。
-  private func clipboardToHold(for input: Input) -> HeldClipboard? {
-    let last = heldInputs.last?.clipboard
-    guard case .key(let key, let action, let composing) = input, action != GHOSTTY_ACTION_RELEASE,
-      last != nil || isBinding(key, action: action, composing: composing)
-    else { return last }
-    if let last, last.isUpToDate { return last }
-    return HeldClipboard()
-  }
-
-  // シェルが終わった surface は、キーを受けると閉じるよう求める。待たせている間に終わったら捨てる。
-  private func releaseHeldInputs() {
-    let held = heldInputs
-    heldInputs = []
-    guard inputHandling == .pass, !screen.connection.hasShellEnded else { return }
-    defer { HeldClipboard.current = nil }
-    for held in held {
-      HeldClipboard.current = held.clipboard
-      pass(held.input)
-    }
-  }
-
-  private func pass(_ input: Input) {
+  func pass(_ input: TerminalInputQueue.ScreenInput) {
     guard let ptr else { return }
     isHandlingInput = true
     defer { isHandlingInput = false }
@@ -149,7 +93,7 @@ final class GhosttySurface {
     }
   }
 
-  private func isBinding(
+  func isBinding(
     _ input: SurfaceKeyInput, action: ghostty_input_action_e, composing: Bool
   ) -> Bool {
     guard let ptr else { return false }

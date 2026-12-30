@@ -10,6 +10,7 @@ final class HostTerminal: TabTerminal {
   private var id: TerminalID
   private let terminals: HostTerminals
   private let connection = HostTerminalConnection()
+  private let inputs: TerminalInputQueue
   private var stage = Stage.idle
   private var screen: HostScreen?
   private var surface: GhosttySurface?
@@ -25,6 +26,7 @@ final class HostTerminal: TabTerminal {
   init(_ id: TerminalID, in terminals: HostTerminals) {
     self.id = id
     self.terminals = terminals
+    inputs = TerminalInputQueue(connection, handling: .discard)
     textReader = HostTextReader(connection, limit: terminals.responseLimit)
     connection.onEvent = { [weak self] in self?.receive($0) }
     connection.onClose = { [weak self] in self?.connectionClosed() }
@@ -76,15 +78,9 @@ final class HostTerminal: TabTerminal {
 
   func keep(_ value: Data) { connection.keep(value) }
 
-  func paste(_ text: String) {
-    if acceptsInput { surface?.paste(text) }
-  }
-
-  func press(_ key: SurfaceKeyInput) {
-    if acceptsInput { surface?.press(key) }
-  }
-
-  func discardHeldInputs() { surface?.discardHeldInputs() }
+  func paste(_ text: String) { inputs.accept(control: .text(text)) }
+  func press(_ key: TerminalKeyPress) { inputs.accept(control: .key(key)) }
+  func discardHeldInputs() { inputs.discardHeld() }
 
   func readText(scrollback: Bool, completion: @escaping (String?) -> Void) {
     guard readsHostScreen else {
@@ -98,7 +94,7 @@ final class HostTerminal: TabTerminal {
     let hasReportedExit = stage.isEnded
     let screen = HostScreen(
       connection, staysOpenAfterExit: hasReportedExit || terminals.settings.staysOpenAfterExit)
-    guard let surface = GhosttySurface(screen, in: view) else { return nil }
+    guard let surface = GhosttySurface(screen, inputs: inputs, in: view) else { return nil }
     surface.onEvent = { [weak self] event in
       if case .exitedStayingOpen = event, hasReportedExit { return }
       self?.onEvent?(event)
@@ -189,7 +185,7 @@ final class HostTerminal: TabTerminal {
   func updateStatus() {
     trackWaiting()
     screen?.setAcceptsInput(acceptsInput)
-    surface?.inputHandling = inputHandling
+    inputs.handling = inputHandling
     let current = currentStatus
     guard current != status else { return }
     status = current
@@ -353,12 +349,12 @@ final class HostTerminal: TabTerminal {
 }
 
 extension HostTerminal {
-  private var inputHandling: GhosttySurface.InputHandling {
+  private var inputHandling: TerminalInputQueue.Handling {
     switch stage {
     case .idle, .awaitingHost: acceptsInput ? .hold : .discard
     case .launching, .detached, .reattaching: .hold
-    case .running: needsScreen ? .hold : .pass
-    case .ended: .pass
+    case .running: needsScreen && surface != nil ? .hold : .pass
+    case .ended: .passToEndedScreen
     case .lost, .launchFailed, .quitting, .closed: .discard
     }
   }

@@ -253,7 +253,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     }
   }
 
-  func testInputToAnUnopenedTabMakesItsScreenOutsideTheWindow() throws {
+  func testInputToAnUnopenedTabArrivesWithoutMakingItsScreen() throws {
     let requests: [(method: String, params: [String: Any])] = [
       ("send_text", ["text": "ls"]), ("send_key", ["key": "enter"]),
       ("prompt_agent", ["text": "hi", "timeoutMs": 10]),
@@ -262,8 +262,6 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     let unopened = Array(2...requests.count + 1)
     let wc = try open(([1] + unopened).map { .terminal(cwd: "/tmp", id: $0) })
     tabTerminals.finishListing(try ([1] + unopened).map { try running($0) })
-    nextTurn()
-    XCTAssertEqual(unopened.compactMap { terminal($0)?.view }, [], "開いていないタブの画面を作っている")
     let wire = ControlWire(target: nil)
     ControlServer.shared.target = wc
     defer { wire.teardown() }
@@ -272,18 +270,11 @@ final class WindowControllerReconnectTests: OrbeTestCase {
       let params = request.params.merging(["tabId": id]) { $1 }
       _ = wire.request(id: id, method: request.method, params: params)
     }
+    nextTurn()
 
     XCTAssertEqual(
       unopened.compactMap { terminal($0)?.inputs }, [[.text("ls")], [enter], [.text("hi"), enter]])
-    XCTAssertEqual(
-      unopened.compactMap { terminal($0)?.view }.count, unopened.count, "入力を受ける画面が無い")
-    let view = try XCTUnwrap(terminal(2)?.view)
-    wc.reconcileContent()
-    XCTAssertEqual(wc.current.tabs[1].group.view.tabFaces.count, 1, "開いていないタブの画面を並べている")
-
-    wc.select(1)
-    pumpMain(until: { terminal(2)?.isInWindow == true }, "開いたタブの画面が出ない")
-    XCTAssertTrue(terminal(2)?.view === view)
+    XCTAssertEqual(unopened.compactMap { terminal($0)?.view }, [], "開いていないタブの画面を作っている")
   }
 
   func testOnlyAPromptIsRefusedUntilTheTabCatchesUp() throws {

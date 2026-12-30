@@ -1,4 +1,5 @@
 import AppKit
+import GhosttyKit
 import OrbePaths
 import OrbeTerminalCore
 import OrbeTerminalWire
@@ -277,7 +278,7 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     pumpMain(until: { !host.terminals.isEmpty }, "つなぎ直しを頼む")
     let connection = try XCTUnwrap(host.terminals.first)
 
-    terminal.press(.committedText("a"))
+    surface.send(.committedText("a"), action: GHOSTTY_ACTION_PRESS, composing: false)
     connection.send(
       .attached, .state(.blank), .exited(ShellExit(status: .code(1), runtime: .zero)))
     connection.close()
@@ -286,7 +287,7 @@ final class HostTerminalsRecoveryTests: OrbeTestCase {
     pumpMain(until: { stays > 0 }, "画面を残す終了が届く")
     nextTurn()
     XCTAssertEqual(closeRequests, 0, "待たせていたキーで、案内を見せる前に閉じている")
-    surface.press(.committedText("a"))
+    surface.send(.committedText("a"), action: GHOSTTY_ACTION_PRESS, composing: false)
     nextTurn()
     XCTAssertGreaterThan(closeRequests, 0, "対の確認: 終わった後に押したキーは、同じ時点までに閉じる")
     XCTAssertEqual(stays, 1)

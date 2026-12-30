@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import GhosttyKit
 import OrbePaths
 import OrbeTestSupport
@@ -167,8 +168,13 @@ final class TerminalPerfTests: OrbeTestCase {
   }
 
   private func outputTime(on surface: ghostty_surface_t) throws -> Double {
-    let endOfInput = try XCTUnwrap(ControlKey.parse("ctrl+d"))
-    press(ControlKey.enter, on: surface)
+    let enter = SurfaceKeyInput(
+      keycode: UInt32(kVK_Return), text: nil, unshiftedCodepoint: 0, mods: GHOSTTY_MODS_NONE,
+      consumedMods: GHOSTTY_MODS_NONE)
+    let endOfInput = SurfaceKeyInput(
+      keycode: SurfaceKeyInput.noKeycode, text: "d", unshiftedCodepoint: 0x64,
+      mods: GHOSTTY_MODS_CTRL, consumedMods: GHOSTTY_MODS_NONE)
+    press(enter, on: surface)
     let began = CACurrentMediaTime()
     press(endOfInput, on: surface)
     waitForText("FINISHED", on: surface)

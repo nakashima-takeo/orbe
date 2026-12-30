@@ -1,6 +1,7 @@
 #if DEBUG
   import AppKit
   import OrbeEditorCore
+  import OrbeTerminalCore
   import OrbeTerminalWire
   import SwiftUI
 
@@ -360,7 +361,7 @@
     func reconnect(to terminal: RunningTerminal) {}
     func keep(_ value: Data) {}
     func paste(_ text: String) {}
-    func press(_ key: SurfaceKeyInput) {}
+    func press(_ key: TerminalKeyPress) {}
     func discardHeldInputs() {}
     func readText(scrollback: Bool, completion: @escaping (String?) -> Void) { completion("") }
     func makeSurface(in view: SurfaceView) -> GhosttySurface? { nil }

@@ -1,4 +1,5 @@
 import Foundation
+import OrbeTerminalCore
 import OrbeTerminalWire
 
 struct TerminalLaunch {
@@ -52,7 +53,7 @@ protocol TabTerminal: AnyObject {
   func reconnect(to terminal: RunningTerminal)
   func keep(_ value: Data)
   func paste(_ text: String)
-  func press(_ key: SurfaceKeyInput)
+  func press(_ key: TerminalKeyPress)
   func discardHeldInputs()
   // 時間の上限までに読み取れなければ nil で答える。
   func readText(scrollback: Bool, completion: @escaping (String?) -> Void)

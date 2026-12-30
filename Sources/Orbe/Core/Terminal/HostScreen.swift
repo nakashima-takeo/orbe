@@ -11,6 +11,11 @@ final class HostScreen {
     case stopped
   }
 
+  private enum StepAfterInput {
+    case send(TerminalInputQueue.ControlInput)
+    case leave(() -> Void)
+  }
+
   let connection: HostTerminalConnection
   var onRestore: ((_ matchesSize: Bool) -> Void)?
   private let staysOpenAfterExit: Bool
@@ -25,7 +30,7 @@ final class HostScreen {
   private var size: TerminalSize?
   private var hasResizedSinceRequest = false
   private var acceptsInput = true
-  private var onInputEnd: (() -> Void)?
+  private var stepsAfterInput: [StepAfterInput] = []
 
   init(_ connection: HostTerminalConnection, staysOpenAfterExit: Bool) {
     self.connection = connection
@@ -43,7 +48,7 @@ final class HostScreen {
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
   func write(_ input: [UInt8]) {
-    if lock.withLock({ acceptsInput || onInputEnd != nil }) { connection.write(input) }
+    if lock.withLock({ acceptsInput || !stepsAfterInput.isEmpty }) { connection.write(input) }
   }
 
   // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
@@ -66,7 +71,7 @@ final class HostScreen {
       surface = nil
       snapshot = []
       // 入力を渡し終える前に surface を破棄すると、渡し終えた知らせは届かない。
-      endInput()
+      while takeStepAfterInput() {}
     }
   }
 
@@ -79,7 +84,7 @@ final class HostScreen {
   }
 
   func leave(completion: @escaping () -> Void) {
-    finishInput { [self] in
+    let leave = { [self] in
       // 離れると伝えずに閉じると、端末ホストは、映し終えていない画面が原因で落ちたとみなし、その画面を捨てる。
       lock.withLock {
         if stage != .stopped, hasRequestedScreen { connection.leave() }
@@ -88,23 +93,32 @@ final class HostScreen {
       stop()
       completion()
     }
+    if !waitForInput(before: .leave(leave)) { leave() }
+  }
+
+  func send(_ input: TerminalInputQueue.ControlInput) {
+    if !waitForInput(before: .send(input)) { connection.send(input) }
   }
 
   // surface は、受けた入力を、自分のスレッドで後から write に渡す。
-  private func finishInput(completion: @escaping () -> Void) {
-    let isStopped = lock.withLock { stage == .stopped }
-    guard let surface, !isStopped else { return completion() }
-    lock.withLock { onInputEnd = completion }
+  private func waitForInput(before step: StepAfterInput) -> Bool {
+    guard let surface, lock.withLock({ stage != .stopped }) else { return false }
+    lock.withLock { stepsAfterInput.append(step) }
     surface.flushInput()
+    return true
   }
 
-  // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。
-  func endInput() {
-    let onInputEnd = lock.withLock {
-      defer { self.onInputEnd = nil }
-      return self.onInputEnd
+  // surface のロックの中から呼ばれるので、surface の関数を呼ばず、待たない。main を経ると、次の打鍵が先に届く。
+  func endInput() { _ = takeStepAfterInput() }
+
+  private func takeStepAfterInput() -> Bool {
+    let step = lock.withLock { stepsAfterInput.isEmpty ? nil : stepsAfterInput.removeFirst() }
+    switch step {
+    case .send(let input): connection.send(input)
+    case .leave(let leave): DispatchQueue.main.async(execute: leave)
+    case nil: return false
     }
-    if let onInputEnd { DispatchQueue.main.async(execute: onInputEnd) }
+    return true
   }
 
   // 起動の応答より前の大きさは伝えない。伝えると、シェルが起動した直後に、古い大きさで描き直す。

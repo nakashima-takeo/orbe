@@ -84,8 +84,10 @@ final class FakeHostPeer: @unchecked Sendable {
 
   var input: String {
     let bytes = requests.flatMap { request in
-      if case .input(let bytes) = request { return bytes }
-      return []
+      switch request {
+      case .input(let bytes), .paste(let bytes): return bytes
+      default: return []
+      }
     }
     return String(bytes: bytes, encoding: .utf8) ?? ""
   }

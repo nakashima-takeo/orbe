@@ -1,4 +1,5 @@
 import Foundation
+import OrbeTerminalCore
 import OrbeTerminalWire
 
 @testable import Orbe
@@ -55,7 +56,7 @@ final class TabTerminalsFake: TabTerminals {
 final class TabTerminalFake: TabTerminal {
   enum Input: Equatable {
     case text(String)
-    case key(SurfaceKeyInput)
+    case key(TerminalKeyPress)
   }
 
   enum Ending {
@@ -106,7 +107,7 @@ final class TabTerminalFake: TabTerminal {
 
   func paste(_ text: String) { inputs.append(.text(text)) }
 
-  func press(_ key: SurfaceKeyInput) { inputs.append(.key(key)) }
+  func press(_ key: TerminalKeyPress) { inputs.append(.key(key)) }
 
   func discardHeldInputs() { inputs = [] }
 
@@ -119,8 +120,10 @@ final class TabTerminalFake: TabTerminal {
     self.view = view
     if let statusOnEnteringWindow { status = statusOnEnteringWindow }
     if showsScreen {
+      let connection = HostTerminalConnection()
       surface = GhosttySurface(
-        HostScreen(HostTerminalConnection(), staysOpenAfterExit: false), in: view)
+        HostScreen(connection, staysOpenAfterExit: false),
+        inputs: TerminalInputQueue(connection), in: view)
     }
     return surface
   }

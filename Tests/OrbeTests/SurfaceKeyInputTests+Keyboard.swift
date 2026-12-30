@@ -16,7 +16,7 @@ extension SurfaceKeyInputTests {
       file: file, line: line)
   }
 
-  func testPhysicalKeysArriveAsSameBytesAsSendKey() throws {
+  func testPhysicalKeysArriveInTheFormOfTheProgram() throws {
     let dump = try dump(.legacy)
     assertTyped(.a, arrives: "a", in: dump)
     assertTyped(.shiftA, arrives: "A", in: dump)
