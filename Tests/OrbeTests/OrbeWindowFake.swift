@@ -45,6 +45,13 @@ class OrbeWindowFake: OrbeWindow {
     pendingSheets.append((sheetWindow, handler))
   }
 
+  override var hasBeenOpened: Bool { bringToFrontCount > 0 }
+
+  func startUnopened() {
+    isScreenOpen = false
+    bringToFrontCount = 0
+  }
+
   override var attachedSheet: NSWindow? { pendingSheets.first?.sheet }
 
   override func endSheet(_ sheetWindow: NSWindow, returnCode: NSApplication.ModalResponse) {

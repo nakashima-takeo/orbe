@@ -63,6 +63,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   let settingsStore = SettingsStore()
   let agentLauncher = AgentLauncher()
   let updaterService = UpdaterService()
+  var loginItem: LoginItem?
   let attentionStore = AttentionStore()
   let soundPlayer: AgentSoundPlaying
   let presentsUI: Bool

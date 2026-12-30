@@ -12,6 +12,7 @@ struct PaletteRow: View {
   var inherited: Bool = false
   var leading: AnyView?
   var detail: String?
+  var detailIsFailure = false
   var trailing: AnyView?
   var action: () -> Void = {}
   var onHoverEnter: () -> Void = {}
@@ -56,7 +57,7 @@ struct PaletteRow: View {
           if let detail, !detail.isEmpty {
             fontResolver.text(detail, base: Theme.Typography.meta)
               .font(Font.theme.meta)
-              .foregroundStyle(Color.theme.textMuted)
+              .foregroundStyle(detailIsFailure ? Color.theme.danger : Color.theme.textMuted)
               .lineLimit(1)
               .truncationMode(.tail)
           }
