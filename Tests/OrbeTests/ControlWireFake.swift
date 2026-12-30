@@ -98,7 +98,8 @@ final class FakeControlTarget: ControlTarget {
   var tabId: Int { tab.id }
   var harnessTabId: Int { harnessTab.id }
 
-  func surfaceView(ofTab id: Int) -> SurfaceView? { nil }
+  private lazy var screen = SurfaceView(frame: .zero, terminal: tab.terminalBody!.terminal)
+  func surfaceView(ofTab id: Int) -> SurfaceView? { id == tabId ? screen : nil }
 
   func controlResolveTab(_ id: Int) -> WorkspaceTab? {
     if id == tab.id { return tab }

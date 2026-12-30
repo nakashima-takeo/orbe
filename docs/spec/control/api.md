@@ -70,7 +70,7 @@ workspace の ID を読む動詞は、どれも同じ規則で `workspaceId` を
 
 ## イベントと履歴（seq）
 
-制御 API が観測できる出来事は 4 種——`agent_state`（状態語の実変化）・`title`・`pwd`・`tab_closed`。イベント源はタブのタイトル・cwd・agentState の実変化と、タブを閉じる処理の終わりで、端末が知らせるタイトルと作業フォルダ（[terminal/core](../terminal/core.md#端末と画面の部品)）・エージェントの報告（[agent/notify](../agent/notify.md)）・ハーネス会話のタイトル変更通知および状態投影（[agent/harness](../agent/harness.md)）から生まれる。**生の PTY 出力はイベントにならない**。`tab_closed` は、そのタブの最後のイベントになる。workspace を閉じたときは、タブの並びの順に出し、選んでいたタブの分を最後に出す。
+制御 API が観測できる出来事は 4 種——`agent_state`（状態語の実変化）・`title`・`pwd`・`tab_closed`。イベント源はタブのタイトル・cwd・agentState の実変化と、タブを閉じる処理の終わりで、端末が知らせるタイトルと作業フォルダ（[terminal/core](../terminal/core.md#端末と画面の部品)）・エージェントの報告（[agent/notify](../agent/notify.md)）・ハーネス会話のタイトル変更通知および状態投影（[agent/harness](../agent/harness.md)）から生まれる。**生の PTY 出力はイベントにならない**。`tab_closed` は、そのタブの最後のイベントになる。
 
 全イベントに、kind やタブを問わず **1 本の単調増加 `seq`**（1 始まり・プロセス内のみ・永続しない）を振り、直近の一定件数を履歴として保持する。列を 1 本にするのは、待機のフィルタが kind とタブを自由に組み合わせるため——列が分かれると「この位置より後」を 1 つの数で言えない。
 

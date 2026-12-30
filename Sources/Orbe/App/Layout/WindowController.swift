@@ -9,6 +9,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   private let hostingView: ChromeHostingView
   let store: SessionStore
   var groupFaces: [ObjectIdentifier: GroupFaces] = [:]
+  // tab を持つのは、面がある間に ObjectIdentifier が別のタブに使い回されないようにするため。
   var tabFaces: [ObjectIdentifier: (tab: WorkspaceTab, face: GroupFacesView.TabFace)] = [:]
   let tabIds: TabIdSequence
   let harnessRuntime: HarnessRuntime
