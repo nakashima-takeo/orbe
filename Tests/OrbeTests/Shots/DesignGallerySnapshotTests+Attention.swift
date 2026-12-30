@@ -17,7 +17,7 @@ extension DesignGallerySnapshotTests {
     let asked = jobWait("リリースノートの下書き", since: now.addingTimeInterval(-90))
     let interrupted = jobWait(
       "依存パッケージの更新確認と公開前の点検をまとめて行い、結果を報告するジョブ",
-      since: now.addingTimeInterval(-5 * 60))
+      since: now.addingTimeInterval(-50))
     return [
       AttentionRow(
         source: .tab(9006), workspaceName: "api-gateway", title: "deploy スクリプト整理",
@@ -25,6 +25,9 @@ extension DesignGallerySnapshotTests {
         message: "ビルド成果物の掃除方法を選んでください。1) rm -rf dist で全削除して作り直す 2) dist/legacy だけ残して選択削除 "
           + "3) 何もしない。CI キャッシュは 1) の場合のみ無効化が必要です。どれで進めますか？",
         stateChangedAt: now.addingTimeInterval(-45)),
+      AttentionRow(
+        source: .job(interrupted), workspaceName: "orbe-core", title: interrupted.name,
+        state: "waiting", message: nil, stateChangedAt: interrupted.since),
       AttentionRow(
         source: .tab(9005), workspaceName: "ghostty-fork", title: "renderer テスト追加",
         state: "working", message: nil, stateChangedAt: now.addingTimeInterval(-60)),
@@ -43,9 +46,6 @@ extension DesignGallerySnapshotTests {
       AttentionRow(
         source: .tab(9002), workspaceName: "orbe-core", title: "emit API 移行", state: "working",
         message: nil, stateChangedAt: now.addingTimeInterval(-4 * 60)),
-      AttentionRow(
-        source: .job(interrupted), workspaceName: "orbe-core", title: interrupted.name,
-        state: "waiting", message: nil, stateChangedAt: interrupted.since),
       AttentionRow(
         source: .tab(9001), workspaceName: "orbe-remote-ios", title: "CI 修復", state: "done",
         message: "build OK — 変更なし", stateChangedAt: now.addingTimeInterval(-8 * 60)),

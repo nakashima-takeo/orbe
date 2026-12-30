@@ -141,14 +141,13 @@ extension DesignFlowSnapshotTests {
     let wait = ConversationWait(
       conversation: UUID(), run: UUID(), job: JobKey(workspace: UUID(), id: "nightly-review"),
       name: "nightly-review", notify: .onFailure, since: t0)
-    let notice = try XCTUnwrap(JobNotice(wait))
+    let pill = try jobPill(for: wait)
     let waiting = AttentionRow(
       source: .job(wait), workspaceName: "orbe-core", title: wait.name, state: "waiting",
       message: nil, stateChangedAt: wait.since)
     let agent = AttentionRow(
       source: .tab(9401), workspaceName: "orbe-core", title: "emit API 移行", state: "done",
       message: "完了", stateChangedAt: t0)
-    let status = LocalizationStore(language: .ja).string(.menubarJobWaiting)
     try flow(
       "menubar_job_wait", size: NSSize(width: 420, height: 64),
       render: { menuBarSnapshot(store: store, phase: driver.phase) },
@@ -157,7 +156,7 @@ extension DesignFlowSnapshotTests {
         (
           "expand_half",
           {
-            store.noteTransient(.job(notice, status: status), dwell: 22, now: t0)
+            store.noteTransient(pill, dwell: 22, now: t0)
             store.apply(rows: [waiting, agent])
             driver.arrived(at: t0)
             driver.tick(now: t0.addingTimeInterval(0.42))
@@ -165,23 +164,44 @@ extension DesignFlowSnapshotTests {
         ),
         ("open", { driver.tick(now: t0.addingTimeInterval(0.84)) }),
         (
+          "waiting_count",
+          {
+            driver.expired(at: t0.addingTimeInterval(22))
+            if driver.tick(now: t0.addingTimeInterval(22.6)) { store.transient = nil }
+          }
+        ),
+        (
+          "reminded",
+          {
+            store.noteTransient(pill, dwell: 22, now: t0.addingTimeInterval(30))
+            driver.arrived(at: t0.addingTimeInterval(30))
+            driver.tick(now: t0.addingTimeInterval(30.84))
+          }
+        ),
+        (
           "answered",
           {
             store.waitEnded(wait)
             store.apply(rows: [agent])
             XCTAssertEqual(store.transient?.retracted, true)
-            driver.dismissed(at: t0.addingTimeInterval(5))
-            driver.tick(now: t0.addingTimeInterval(5.09))
+            driver.dismissed(at: t0.addingTimeInterval(35))
+            driver.tick(now: t0.addingTimeInterval(35.09))
           }
         ),
         (
           "closed",
           {
-            if driver.tick(now: t0.addingTimeInterval(5.18)) { store.transient = nil }
+            if driver.tick(now: t0.addingTimeInterval(35.18)) { store.transient = nil }
           }
         ),
       ])
   }
+}
+
+private func jobPill(for wait: ConversationWait) throws -> AttentionStore.TransientContent {
+  try .job(
+    XCTUnwrap(JobNotice(wait)),
+    status: LocalizationStore(language: .ja).string(.menubarJobWaiting))
 }
 
 private func menuBarSnapshot(store: AttentionStore, phase: MenuBarArrival.Phase) -> some View {
