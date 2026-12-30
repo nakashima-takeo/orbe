@@ -93,13 +93,13 @@ custom_rules:
   process_environment_seam:
     name: "環境変数の配列を書き換えるのは起動処理だけ"
     included: ".*/(Sources|Tests)/.*\\.swift"
-    excluded: ".*/Sources/Orbe/main\\.swift"
+    excluded: ".*/Sources/Orbe/App/OrbeApp\\.swift"
     # libghostty は `ghostty_init` の時点の環境変数の配列を、コピーを取らずに読み続ける。初期化の後に書き換えると、件数を
     # 増やしても減らしても、その後の libghostty の処理がクラッシュしうる。テストは本体のコードを同じプロセスで動かすので、
     # 本体も対象にする。
     regex: "\\b(?:setenv|unsetenv|putenv)\\b"
     match_kinds: [identifier]
-    message: "環境変数の配列を直接書き換えない。テストは TestEnvironment.set で変え、アプリは Sources/Orbe/main.swift で libghostty の初期化より前に変える"
+    message: "環境変数の配列を直接書き換えない。テストは TestEnvironment.set で変え、アプリは Sources/Orbe/App/OrbeApp.swift で libghostty の初期化より前に変える"
     severity: error
 
   system_beep_seam:
