@@ -175,17 +175,17 @@ extension HarnessExtensionCatalogLoaderTests {
       [["agents/chained.md", "symlinkEscape"], ["agents/shared/file.md", "symlinkEscape"]])
   }
 
-  func testLinksInsideAPluginAreReadOnceByTheShallowestPath() throws {
+  func testLinksInsideAPluginAreReadOncePerNameByTheShallowestPath() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     let kit = home.appendingPathComponent("plugins/kit")
-    for path in [
-      "skills/own/SKILL.md", "shared/skills/linked/SKILL.md", "shared/agents/lead.md", "README.md",
-    ] {
+    try Fixture.skill(in: kit, "own")
+    for path in ["shared/skills/linked/SKILL.md", "shared/agents/lead.md", "README.md"] {
       try Fixture.write("---\ndescription: 説明\n---\n", to: kit.appendingPathComponent(path))
     }
     for (link, target) in [
       "skills/linked": "../shared/skills/linked", "skills/group/all": "../../shared/skills",
       "skills/alias": "own", "skills/README.md": "../README.md", "skills/up": "..",
+      "skills/renamed": "../shared/skills/linked", "agents/reviewer.md": "../shared/agents/lead.md",
       "agents/team": "../shared/agents", "agents/notes.txt": "../README.md", "agents/up": "..",
     ] {
       try Fixture.symlink(kit.appendingPathComponent(link), toPath: target)
@@ -198,13 +198,15 @@ extension HarnessExtensionCatalogLoaderTests {
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
     XCTAssertEqual(
-      catalog.runtime.skills.map(\.name.rawValue), ["kit:linked", "kit:own", "moved:own"])
-    XCTAssertEqual(catalog.runtime.agents.map(\.name.rawValue), ["kit:lead"])
+      catalog.runtime.skills.map(\.name.rawValue),
+      ["kit:linked", "kit:own", "kit:renamed", "moved:own"])
+    XCTAssertEqual(catalog.runtime.agents.map(\.name.rawValue), ["kit:lead", "kit:reviewer"])
     XCTAssertFalse(catalog.runtime.userRuntimeIncomplete)
     let package = try XCTUnwrap(catalog.plugin("kit", .user)?.plugin.package)
     XCTAssertEqual(package.diagnostics, [])
     XCTAssertEqual(
-      package.skills.map(\.relativePath), ["skills/linked/SKILL.md", "skills/own/SKILL.md"])
+      package.skills.map(\.relativePath),
+      ["skills/linked/SKILL.md", "skills/own/SKILL.md", "skills/renamed/SKILL.md"])
     XCTAssertEqual(
       package.skills.first?.directoryPath,
       Fixture.canonicalPath(kit.appendingPathComponent("shared/skills/linked")))

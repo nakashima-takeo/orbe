@@ -95,14 +95,21 @@ extension HarnessExtensionCatalogLoader {
       return candidates
     }
 
-    mutating func scanTree(_ reader: Reader, path: [String], budget: inout Reader.LayerBudget) {
+    mutating func scanTree(
+      _ reader: Reader, path: [String], isDeclared: Bool, budget: inout Reader.LayerBudget
+    ) {
       guard let packageID = Self.fileID(package), let treeID = Self.fileID(reader) else {
         report(.unreadable, at: reader.rootPath)
         return
       }
       ancestors = [packageID]
       if package.confinement == .strict { ancestors.remove(treeID) }
-      scanDirectory(DocumentFolder(reader: reader, path: path, isRecursive: true), budget: &budget)
+      let folder = DocumentFolder(reader: reader, path: path, isRecursive: true)
+      if section.kind == .skill, isDeclared {
+        scanDeclaredSkills(folder, budget: &budget)
+      } else {
+        scanDirectory(folder, budget: &budget)
+      }
     }
 
     mutating func scanDeclared(
@@ -116,11 +123,18 @@ extension HarnessExtensionCatalogLoader {
       case .skill:
         if reader.hasOptionalChild(DocumentKind.skillFileName) {
           insertSkill(reader, path: path, fallbackName: fallbackName)
-          return
+        } else {
+          scanDeclaredSkills(folder, budget: &budget)
         }
-        reportingMissingSkill(in: path, at: reader.rootPath, budget: &budget) { scan, budget in
-          scan.scanDirectory(folder, budget: &budget)
-        }
+      }
+    }
+
+    private mutating func scanDeclaredSkills(
+      _ folder: DocumentFolder, budget: inout Reader.LayerBudget
+    ) {
+      let location = folder.reader.rootPath
+      reportingMissingSkill(in: folder.path, at: location, budget: &budget) { scan, budget in
+        scan.scanDirectory(folder, budget: &budget)
       }
     }
 
@@ -130,7 +144,8 @@ extension HarnessExtensionCatalogLoader {
       insert(
         DocumentCandidate(
           parentPath: path, fileName: DocumentKind.skillFileName,
-          parentResolvedPath: reader.rootPath, fallbackName: fallbackName, isLinked: isLinked))
+          parentResolvedPath: reader.rootPath, fallbackName: fallbackName,
+          isLinked: isLinked || reader.isLink(DocumentKind.skillFileName)))
     }
 
     mutating func insertDeclaredFile(_ path: [String]) {
@@ -223,7 +238,7 @@ extension HarnessExtensionCatalogLoader {
       if failure == nil {
         switch info.st_mode & S_IFMT {
         case S_IFDIR:
-          enter(name, in: folder, budget: &budget)
+          enter(name, isLink: isLink, in: folder, budget: &budget)
           return
         case S_IFLNK, S_IFREG: break
         default: failure = .unsupportedFileType
@@ -238,11 +253,11 @@ extension HarnessExtensionCatalogLoader {
       insert(
         DocumentCandidate(
           parentPath: folder.path, fileName: name, parentResolvedPath: reader.rootPath,
-          fallbackName: Self.stem(name), isLinked: folder.isLinked, prefailure: failure))
+          fallbackName: Self.stem(name), isLinked: folder.isLinked || isLink, prefailure: failure))
     }
 
     private mutating func enter(
-      _ name: String, in folder: DocumentFolder, budget: inout Reader.LayerBudget
+      _ name: String, isLink: Bool, in folder: DocumentFolder, budget: inout Reader.LayerBudget
     ) {
       guard section.kind == .skill || (folder.isRecursive && canList),
         let path = childPath(name, in: folder)
@@ -253,7 +268,8 @@ extension HarnessExtensionCatalogLoader {
       let location = folder.reader.childPath(name)
       let result = folder.reader.withSubdirectory(name) { child in
         let child = DocumentFolder(
-          reader: child, path: path, isRecursive: folder.isRecursive, isLinked: folder.isLinked)
+          reader: child, path: path, isRecursive: folder.isRecursive,
+          isLinked: folder.isLinked || isLink)
         visit(child, at: location, budget: &budget)
       }
       switch result {

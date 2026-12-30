@@ -78,10 +78,11 @@ struct HarnessPackageLayout: Equatable, Sendable {
     guard let declared else { return [standardSkills, rootSkill] }
     let manifest = format.manifestPath
     let places = documentPlaces(declared, folder: skillsFolder, manifest: manifest)
-    guard format == .claude, !places.contains(.tree(skillsFolder, declaredIn: manifest)) else {
-      return places
+    let declaredTree = DocumentPlace.tree(skillsFolder, declaredIn: manifest)
+    if places.contains(declaredTree) {
+      return [declaredTree] + places.filter { $0 != declaredTree }
     }
-    return [standardSkills] + places
+    return format == .claude ? [standardSkills] + places : places
   }
 
   private static func documentPlaces(

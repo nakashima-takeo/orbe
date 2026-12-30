@@ -72,18 +72,31 @@ extension HarnessExtensionCatalogLoaderTests {
     try Fixture.symlink(
       home.appendingPathComponent("skills/solo"), to: dotfiles.appendingPathComponent("skills/solo")
     )
+    try Fixture.skill(in: home, "own")
+    for (link, target) in [
+      "skills/alias": "own", "skills/copy/SKILL.md": "../own/SKILL.md",
+      "agents/named.md": "shared/lead.md", "agents/group/lead.md": "../shared/lead.md",
+    ] {
+      try Fixture.symlink(home.appendingPathComponent(link), toPath: target)
+    }
+    try Fixture.agent(in: dotfiles, "lead", body: "同じ指示")
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
     let runtime = catalog.runtime
-    XCTAssertEqual(runtime.skills.map(\.name.rawValue), ["kit:k-skill", "solo"])
+    XCTAssertEqual(runtime.skills.map(\.name.rawValue), ["kit:k-skill", "own", "solo"])
+    XCTAssertEqual(runtime.agents.map(\.name.rawValue), ["lead", "named", "r"])
     XCTAssertEqual(runtime.resolveAgentForStart(name: "r").value?.instructions, "共有指示")
     let standalone = catalog.full.userStandalone
     let agents = standalone.agents.map(\.agent)
     XCTAssertTrue(standalone.agentsIncomplete)
     XCTAssertEqual(standalone.diagnostics.map(\.diagnostic.code), [.symlinkLoop])
-    XCTAssertEqual(agents.map(\.relativePath), ["agents/broken.md", "agents/shared/r.md"])
+    XCTAssertEqual(
+      standalone.skills.map(\.skill.relativePath), ["skills/own/SKILL.md", "skills/solo/SKILL.md"])
+    XCTAssertEqual(
+      agents.map(\.relativePath),
+      ["agents/broken.md", "agents/group/lead.md", "agents/named.md", "agents/shared/r.md"])
     XCTAssertEqual(agents.first?.diagnostics.map(\.code), [.brokenSymlink])
     let paths = [
       catalog.plugin("kit", .user)?.plugin.resolvedRootPath,

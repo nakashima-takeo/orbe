@@ -15,6 +15,11 @@ extension HarnessExtensionPackageReader {
       ?? true
   }
 
+  func isLink(_ name: String) -> Bool {
+    var st = stat()
+    return fstatat(fd, name, &st, AT_SYMLINK_NOFOLLOW) == 0 && st.st_mode & S_IFMT == S_IFLNK
+  }
+
   func resolveExecutablePath(
     _ relativePath: String, budget: inout LayerBudget
   ) throws -> ExecutableResolution {

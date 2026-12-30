@@ -102,6 +102,12 @@ extension HarnessExtensionCatalogLoaderTests {
     try Fixture.write(
       "---\ndescription: 説明\n---\n", to: checkout.appendingPathComponent("SKILL.md"))
     try Fixture.symlink(home.appendingPathComponent("plugins/solo"), to: checkout)
+    for (plugin, path) in ["flat": "skills/SKILL.md", "hollow": "skills/empty/notes.md"] {
+      let root = home.appendingPathComponent("plugins/\(plugin)")
+      try Fixture.write(
+        #"{"skills": "./skills"}"#, to: root.appendingPathComponent(".claude-plugin/plugin.json"))
+      try Fixture.write("---\ndescription: 説明\n---\n", to: root.appendingPathComponent(path))
+    }
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
@@ -116,11 +122,24 @@ extension HarnessExtensionCatalogLoaderTests {
     XCTAssertEqual(
       package.diagnostics.first?.path,
       Fixture.canonicalPath(kit.appendingPathComponent("skills/empty")))
+    for (plugin, folder) in ["flat": "skills", "hollow": "skills/empty"] {
+      XCTAssertEqual(
+        catalog.plugin(plugin, .user)?.plugin.package?.diagnostics.map {
+          "\($0.diagnostic.code) \($0.path)"
+        },
+        [
+          "missingSkillFile "
+            + Fixture.canonicalPath(home.appendingPathComponent("plugins/\(plugin)/\(folder)"))
+        ], plugin)
+    }
   }
 
   func testSameNamedSkillsKeepTheShallowestAndCollideWhenItIsNotUnique() throws {
     let home = TestScratch.caseDir.appendingPathComponent("home")
-    let kit = home.appendingPathComponent("plugins/kit")
+    let manifests = [
+      "standard": "{}", "added": #"{"skills": ["./skills/v1"]}"#,
+      "listed": #"{"skills": ["./skills/v1", "./skills"]}"#,
+    ]
     let documents = [
       "skills/review": "name: review\ndescription: 現行",
       "skills/v1/review": "name: review\ndescription: 旧版",
@@ -128,31 +147,42 @@ extension HarnessExtensionCatalogLoaderTests {
       "skills/two": "name: same",
       "skills/v1/same": "name: same\ndescription: 説明",
     ]
-    for (folder, frontmatter) in documents {
-      try Fixture.write(
-        "---\n\(frontmatter)\n---\n", to: kit.appendingPathComponent("\(folder)/SKILL.md"))
+    for (plugin, manifest) in manifests {
+      let root = home.appendingPathComponent("plugins/\(plugin)")
+      try Fixture.write(manifest, to: root.appendingPathComponent(".claude-plugin/plugin.json"))
+      for (folder, frontmatter) in documents {
+        try Fixture.write(
+          "---\n\(frontmatter)\n---\n", to: root.appendingPathComponent("\(folder)/SKILL.md"))
+      }
     }
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: nil, policy: Fixture.policy(trusted: false))
 
-    XCTAssertEqual(catalog.runtime.skills.map(\.name.rawValue), ["kit:review"])
-    XCTAssertEqual(catalog.runtime.resolveSkill(name: "kit:review").value?.description, "現行")
     XCTAssertEqual(
-      catalog.runtime.resolveSkill(name: "kit:same").reason,
-      "スキル「kit:same」は同一コンテナ内で名前が衝突しているため利用できません。")
-    let skills = Dictionary(
-      grouping: catalog.plugin("kit", .user)?.plugin.package?.skills ?? [], by: \.name.localName)
-    XCTAssertEqual(skills["review"]?.map(\.relativePath), ["skills/review/SKILL.md"])
-    XCTAssertEqual(
-      skills["review"]?.first?.diagnostics.map { "\($0.severity):\($0.code.wireCode)" },
-      ["note:shadowedSkill"])
-    XCTAssertEqual(
-      skills["same"]?.map(\.relativePath),
-      ["skills/one/SKILL.md", "skills/two/SKILL.md", "skills/v1/same/SKILL.md"])
-    for skill in skills["same"] ?? [] {
-      XCTAssertTrue(
-        skill.diagnostics.contains { $0.code == .skillNameCollision("same") }, skill.relativePath)
+      catalog.runtime.skills.map(\.name.rawValue),
+      ["added:review", "listed:review", "standard:review"])
+    for plugin in manifests.keys.sorted() {
+      XCTAssertEqual(
+        catalog.runtime.resolveSkill(name: "\(plugin):review").value?.description, "現行", plugin)
+      XCTAssertEqual(
+        catalog.runtime.resolveSkill(name: "\(plugin):same").reason,
+        "スキル「\(plugin):same」は同一コンテナ内で名前が衝突しているため利用できません。")
+      let skills = Dictionary(
+        grouping: catalog.plugin(plugin, .user)?.plugin.package?.skills ?? [],
+        by: \.name.localName)
+      XCTAssertEqual(skills["review"]?.map(\.relativePath), ["skills/review/SKILL.md"], plugin)
+      XCTAssertEqual(
+        skills["review"]?.first?.diagnostics.map { "\($0.severity):\($0.code.wireCode)" },
+        ["note:shadowedSkill"], plugin)
+      XCTAssertEqual(
+        skills["same"]?.map(\.relativePath),
+        ["skills/one/SKILL.md", "skills/two/SKILL.md", "skills/v1/same/SKILL.md"], plugin)
+      for skill in skills["same"] ?? [] {
+        XCTAssertTrue(
+          skill.diagnostics.contains { $0.code == .skillNameCollision("same") },
+          "\(plugin): \(skill.relativePath)")
+      }
     }
   }
 

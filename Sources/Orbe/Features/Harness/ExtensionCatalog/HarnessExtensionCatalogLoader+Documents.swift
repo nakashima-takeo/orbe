@@ -19,7 +19,7 @@ extension HarnessExtensionCatalogLoader {
     let directoryPath: String
     let relativePath: String
     let fileID: HarnessPOSIXFileID?
-    var isLinked = false
+    let isLinked: Bool
     let parsed: HarnessDefinitionDocument
     var shadowing: HarnessExtensionDiagnostic?
 
@@ -31,14 +31,9 @@ extension HarnessExtensionCatalogLoader {
       Self(
         filePath: Reader.joinedPath(candidate.parentResolvedPath, candidate.fileName),
         directoryPath: candidate.parentResolvedPath, relativePath: candidate.relativePath,
-        fileID: nil,
+        fileID: nil, isLinked: candidate.isLinked,
         parsed: .invalid(localName: candidate.fallbackName, .fromConfinement(failure)))
     }
-  }
-
-  private struct ReadFile {
-    let file: Reader.File
-    let isLink: Bool
   }
 
   static func loadDocuments(
@@ -46,6 +41,7 @@ extension HarnessExtensionCatalogLoader {
     plugin: String?, budget: inout Reader.LayerBudget
   ) -> DocumentSection {
     var scan = DocumentScan(kind: kind, package: package, plugin: plugin)
+    var read: [DocumentFile] = []
     var files: [DocumentFile] = []
     var isTruncated = false
     for place in places where mayHaveDocuments(at: place, in: package) {
@@ -57,12 +53,8 @@ extension HarnessExtensionCatalogLoader {
       let loaded = loadCandidates(
         scan.takeCandidates(), kind: kind, package: package, isPluginScoped: plugin != nil,
         budget: &budget)
-      let knownIDs = Set(files.compactMap(\.fileID))
-      let knownPaths = Set(files.map(\.relativePath))
-      let added = withoutLinkedDuplicates(loaded).filter { file in
-        !knownPaths.contains(file.relativePath)
-          && file.fileID.map(knownIDs.contains) != true
-      }
+      let added = withoutRepeats(loaded, after: read)
+      read += added
       if kind == .skill, case .tree = place {
         files += withoutShadowedSkills(added)
       } else {
@@ -135,7 +127,7 @@ extension HarnessExtensionCatalogLoader {
     let location = scan.package.childPath(folder)
     do {
       let target = try scan.package.withDirectory([folder], budget: &budget) { reader, budget in
-        scan.scanTree(reader, path: [folder], budget: &budget)
+        scan.scanTree(reader, path: [folder], isDeclared: manifest != nil, budget: &budget)
       }
       guard case .directory = target else { throw HarnessFileConfinement.Failure.notADirectory }
     } catch is HarnessFileConfinement.LayerBudgetExceeded {
@@ -201,14 +193,13 @@ extension HarnessExtensionCatalogLoader {
   }
 
   private static func documentFile(
-    _ candidate: DocumentCandidate, _ read: Result<ReadFile, HarnessFileConfinement.Failure>,
+    _ candidate: DocumentCandidate, _ read: Result<Reader.File, HarnessFileConfinement.Failure>,
     kind: DocumentKind, isPluginScoped: Bool
   ) -> DocumentFile {
     let file: Reader.File
-    let isLinked: Bool
     switch read {
     case .failure(let failure): return .invalid(candidate, failure)
-    case .success(let value): (file, isLinked) = (value.file, candidate.isLinked || value.isLink)
+    case .success(let value): file = value
     }
     let parsed =
       switch kind {
@@ -222,24 +213,23 @@ extension HarnessExtensionCatalogLoader {
       }
     return DocumentFile(
       filePath: file.path, directoryPath: candidate.parentResolvedPath,
-      relativePath: candidate.relativePath, fileID: file.id, isLinked: isLinked, parsed: parsed)
+      relativePath: candidate.relativePath, fileID: file.id, isLinked: candidate.isLinked,
+      parsed: parsed)
   }
 
   private static func readDocument(
     _ candidate: DocumentCandidate, parent: Reader, package: Reader,
     _ budget: inout Reader.LayerBudget
-  ) -> Result<ReadFile, HarnessFileConfinement.Failure>? {
+  ) -> Result<Reader.File, HarnessFileConfinement.Failure>? {
     if let failure = candidate.prefailure { return .failure(failure) }
     do {
       let file: Reader.File?
-      var isLink = false
       do {
         file = try parent.readOptionalDirectFile(candidate.fileName, budget: &budget)
       } catch HarnessFileConfinement.Failure.symlinkRejected {
-        isLink = true
         file = try package.readOptionalFile(candidate.relativePath, budget: &budget)
       }
-      return file.map { .success(ReadFile(file: $0, isLink: isLink)) } ?? .failure(.notFound)
+      return file.map { .success($0) } ?? .failure(.notFound)
     } catch is HarnessFileConfinement.LayerBudgetExceeded {
       return nil
     } catch {
@@ -247,19 +237,27 @@ extension HarnessExtensionCatalogLoader {
     }
   }
 
-  private static func withoutLinkedDuplicates(_ files: [DocumentFile]) -> [DocumentFile] {
-    var knownIDs: Set<HarnessPOSIXFileID> = []
-    var linkedIDs: Set<HarnessPOSIXFileID> = []
+  private static func withoutRepeats(
+    _ files: [DocumentFile], after earlier: [DocumentFile]
+  ) -> [DocumentFile] {
+    let earlierPaths = Set(earlier.map(\.relativePath))
+    var sameFiles: [HarnessPOSIXFileID: [(file: DocumentFile, isEarlier: Bool)]] = [:]
+    for file in earlier {
+      if let fileID = file.fileID { sameFiles[fileID, default: []].append((file, true)) }
+    }
     return files.sorted {
       if $0.depth != $1.depth { return $0.depth < $1.depth }
       if $0.isLinked != $1.isLinked { return !$0.isLinked }
       return $0.relativePath.utf8.lexicographicallyPrecedes($1.relativePath.utf8)
     }.filter { file in
+      guard !earlierPaths.contains(file.relativePath) else { return false }
       guard let fileID = file.fileID else { return true }
-      if knownIDs.contains(fileID), file.isLinked || linkedIDs.contains(fileID) { return false }
-      knownIDs.insert(fileID)
-      if file.isLinked { linkedIDs.insert(fileID) }
-      return true
+      let isRepeat = sameFiles[fileID, default: []].contains { other, isEarlier in
+        file.isLinked || other.isLinked
+          ? file.parsed.localName == other.parsed.localName : isEarlier
+      }
+      if !isRepeat { sameFiles[fileID, default: []].append((file, false)) }
+      return !isRepeat
     }
   }
 
