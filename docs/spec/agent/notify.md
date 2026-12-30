@@ -1,7 +1,7 @@
 ---
 title: エージェント通知の配管
 description: エージェント CLI の hook の報告（状態とセッション ID）と、CLI が端末へ送る状態の通知（待ちの始まりと終わり）を、端末ホストで受け取り、発信元タブに保持する配管
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # エージェント通知の配管
@@ -47,6 +47,13 @@ tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タ�
   - 既知の制約: 最上位の親会話 ID を渡さない旧版 agy（1.5.21 以前）では親とサブエージェントを見分けられないため報告が落ちず、タブの状態と会話 ID は親とサブエージェントの報告で入れ替わる。
   - 既知の制約: agy のサブエージェントの会話を `--conversation` で直接再開した場合も、最上位の親会話 ID が元の親のまま自身の会話 ID と食い違うため、そのタブの報告はすべて落ちる。
   - 既知の制約: agy のサブエージェントが質問の待ち（`ask_question`）を出した場合も他の hook と同じく落ちるため、タブは `waiting` にならない。
+- 非対話で起動した CLI（`claude -p`・`codex exec`・`codex review`）からの報告は送らない——タブの状態と会話 ID は、人がそのタブで続けている会話のもので、この 3 つの会話には、途中で人が応答しないため。エージェントがツールで起動した子の CLI は、タブの環境変数を受け継いで同じタブを名乗るので、送ると、親の会話の状態と会話 ID が子のものに置き換わる。人がシェルのタブで直接起動したときも送らない。サブエージェントの報告と同じく、socket へ接続する前に落とす。落とすのは非対話だと確かめられたときだけで、見分ける材料が無いか読めないときは送る——対話の会話の状態を、気づかれないまま止めないため。見分け方は CLI ごとに違う（claude 2.1.358・codex 0.180.0 の実物で確かめた）。
+  - claude は、hook に渡る環境変数のうち、起動の種別（`CLAUDE_CODE_ENTRYPOINT`）が `sdk-cli` で、かつ `CLAUDE_CODE_SESSION_ATTENDED` が `0` のとき。`-p` が無くても、標準出力がパイプのときと、`--input-format stream-json` を付けたときは同じ値になり、送らない。どちらの変数も claude の公式文書には無い。片方だけでは決まらない——対話の claude は、非対話の claude の下で起動されると種別を受け継ぎ、背景のセッションは、対話でも `CLAUDE_CODE_SESSION_ATTENDED` が `0` になる。Agent SDK を使うプログラムが起動した claude の報告も、送るかどうかは種別の値で決まる。`sdk-ts`（TypeScript 版）と `sdk-py`（Python 版）は送る——人が応答するアプリもあり、応答しないものと見分けられないため。ただし、TypeScript 版は、種別が空のときだけ `sdk-ts` を入れる。対話の claude のタブの中で動かすと、親の種別 `cli` を受け継ぎ、起動した claude がそれを `sdk-cli` に変えるので、人が応答するアプリでも送らない。Python 版は、常に `sdk-py` で上書きするので、どのタブの中でも送る（TypeScript 版 0.3.358・Python 版 0.2.205 の実物で確かめた）。
+  - codex は、会話を動かしているプロセス（[起点の親](plugin-package.md#デーモン経由の呼び出しの判定)）の起動引数で、オプションとその値を除いた最初の語が `exec`・`e`・`review` のとき。hook の入力と環境変数には、手がかりが無い。会話の記録にある起動元（`source`）は使わない——公式文書が記録の形式を安定したものとしておらず、起動元は会話が最初に作られたときのままで、今の起動の形を示さないため。
+  - 既知の制約: エージェントがツールで起動したプログラムが、種別が `sdk-ts` か `sdk-py` の claude を Agent SDK で起動すると、親のタブの状態と会話 ID は、その claude の会話のものに置き換わる。Python 版では、どのエージェントのタブでも起きる。TypeScript 版では、対話の claude のタブでは起きない——起動した claude の種別が `sdk-cli` になるため。種別が `sdk-ts` か `sdk-py` の claude の下では、`claude -p` も種別を受け継ぐので見分けられず、報告を送る。
+  - 既知の制約: `codex app-server` は、SDK を使うプログラムが起動したものと、人が応答するアプリが起動したものを見分けられないので、報告を送る。SDK を使うプログラムがタブの端末か、エージェントのツールの疑似端末で動くと、そのタブの状態と会話 ID は、`codex app-server` の会話のものに置き換わる。
+  - 既知の制約: `agy -p` は見分けないので、報告を送る。エージェントのタブの中で動くと、そのタブの状態と会話 ID は、`agy -p` の会話のものに置き換わる。
+  - 既知の制約: 起動の種別が `sdk-cli` の claude（`claude -p` や、その下で起動した対話の claude など）が、claude の常駐プロセスを最初に起こすと、その常駐プロセスが動いている間、[背景のセッション](plugin-package.md#デーモン経由の呼び出しの判定)は `claude -p` と見分けられず、報告を送らない。
 - `state=="done"` でもバックグラウンドの作業が残っていれば `working` に読み替える——claude・agy の Stop はバックグラウンド作業（bg のコマンド・bg サブエージェント）の残存時も発火するため。作業が残っているかの表現は CLI ごとに違い、claude は stdin の `background_tasks` に running が 1 つでもあること、agy は stdin の `fullyIdle` が false であること。フィールド欠落・空配列・型不一致は読み替えずそのまま `done`。agy では、後続の `done` を運ぶのは、バックグラウンドのコマンドやサブエージェントの終わりで親がもう一度回すターンの Stop。作業が Stop を伴わずに消えると、次の報告まで `working` が残る。判定・抽出は pure 関数として切り出す。
 - `waiting` / `done` は表示用の文言と**その出所**も stdin から取り出して載せる（`waiting` は permission 通知の文言〔出所は通知〕、無ければ待っているツールの先頭質問文〔出所はツール。claude の AskUserQuestion・agy の ask_question のどちらの payload の形からも取る〕。`done` は最終アシスタント応答〔出所はツール〕）。出所は**どの payload フィールドから取ったか**そのもので、別途の判定を持たない。制御文字（改行・タブ以外）を落とし、trim して空なら載せず、Unicode スカラーで 1,000 個までに切って[報告の大きさの上限](../terminal/host-connection.md#受け口)に収める——文言は `orb agent prompt` の stdout として端末へそのまま流れるので、入口で無害化する。当該フィールドを持たない CLI は自然に文言なし。
 - SessionEnd 相当の hook が終了理由（claude の `reason`: `clear` / `logout` / `prompt_input_exit` / `other` 等）を渡す CLI では、それを文言と同じ無害化（制御文字の除去・trim・長さの上限）を通して報告の `reason` に載せる。持たない CLI は自然に無し。
@@ -55,7 +62,7 @@ tab identity は env で運ぶ（tty 経路を要さない）。Orbe は全タ�
 
 ## 端末への状態の通知
 
-claude は、自分の状態（作業中・待ち・完了など）を端末へも直接送る（OSC 7501。[Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)）。起動時に端末へ対応を問い合わせ、対応と答えた端末にだけ送る。[端末ホスト](../terminal/host.md#反映されていない報告)が、画面の有無や Orbe の起動によらず問い合わせに答え、通知を hook の報告と同じ順番に並べて、Orbe が反映するまで持つ。Orbe は、起動していない間に届いた分も、送られた順に反映する。
+claude は、自分の状態（作業中・待ち・完了など）を端末へも直接送る（OSC 7501。[Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)）。起動時に端末へ対応を問い合わせ、対応と答えた端末にだけ送る。`claude -p` は、問い合わせも通知もしない（claude 2.1.358 の実物で確かめた）。[端末ホスト](../terminal/host.md#反映されていない報告)が、画面の有無や Orbe の起動によらず問い合わせに答え、通知を hook の報告と同じ順番に並べて、Orbe が反映するまで持つ。Orbe は、起動していない間に届いた分も、送られた順に反映する。
 
 **通知は、待ちの始まりと終わりだけを決める。** hook には承認された瞬間に呼ばれるものが無く、待ちを報告する Notification フックも承認画面から約 6 秒遅れるため。それ以外の状態と同一性は、hook の報告が決める。通知は会話 ID・最終応答・終了理由を持たず、届かない環境もあるため。通知が届かないタブ（tmux の中・2.1.295 より前の claude など）では、待ちも hook の報告だけで決まる。
 
@@ -117,6 +124,6 @@ Orbe が反映した直後に落ちると、端末ホストが消す前の報告
 
 ## 対象 CLI
 
-claude / codex / agy の hook 定義あり。取得できる状態は CLI のフック粒度に依存し、claude は idle/working/waiting/done/clear（作業中のターンを Esc で中断すると、次の入力まで working が残る。確認の待ちの間に Esc を押すと、端末への状態の通知で待ちが解け、メインの会話の待ちなら idle、サブエージェントの待ちなら working になる）、codex は idle（中断）/working/waiting/done、agy は working/waiting（質問の待ちだけ）/done（詳細と、hook では取れない状態は [plugin-package](plugin-package.md)）。claude の背景のセッション（claude の常駐プロセスの下へ移した会話）の報告は、常駐プロセスを最初に起こしたタブに付き、そのタブの会話 ID（復元で再開する会話）も背景の会話のものに置き換わる（[plugin-package](plugin-package.md#デーモン経由の呼び出しの判定)）。
+claude / codex / agy の hook 定義あり。`claude -p`・`codex exec`・`codex review` の状態は報告されない（→ [契約](#orbe-report-agent-state-の契約)）。取得できる状態は CLI のフック粒度に依存し、claude は idle/working/waiting/done/clear（作業中のターンを Esc で中断すると、次の入力まで working が残る。確認の待ちの間に Esc を押すと、端末への状態の通知で待ちが解け、メインの会話の待ちなら idle、サブエージェントの待ちなら working になる）、codex は idle（中断）/working/waiting/done、agy は working/waiting（質問の待ちだけ）/done（詳細と、hook では取れない状態は [plugin-package](plugin-package.md)）。claude の背景のセッション（claude の常駐プロセスの下へ移した会話）の報告は、常駐プロセスを最初に起こしたタブに付き、そのタブの会話 ID（復元で再開する会話）も背景の会話のものに置き換わる（[plugin-package](plugin-package.md#デーモン経由の呼び出しの判定)）。
 
 codex は、デーモンを使わずに動いているものの状態だけが報告される。Orbe が起こす codex はデーモンを使わない（[launch](launch.md#起動形態)）。タブのシェルで素の `codex` と打つと、デーモンが起動していればデーモン経由になり（0.157 以上の codex はデーモンを既定で起動する）、そのタブにも他のタブにも状態は付かない——デーモン経由の codex がどのタブの会話かを知る手段が無いため。手で起こすときは `codex --no-daemon` と打てば報告される。状態の表示（chrome）は本配管の範囲外、セッション ID の永続/resume は [persistence](../platform/persistence.md)。

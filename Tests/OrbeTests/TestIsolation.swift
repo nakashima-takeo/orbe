@@ -123,6 +123,8 @@ enum TestIsolation {
     TestEnvironment.setBaseline([
       "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
     ])
+    TestEnvironment.setBaseline(
+      Dictionary(uniqueKeysWithValues: OrbeRuntimeEnv.inheritedSessionMarkers.map { ($0, nil) }))
     TestEnvironment.setBaseline(["SSH_ASKPASS": nil])
     TestEnvironment.setBaseline(["GIT_EDITOR": nil, "VISUAL": nil, "EDITOR": nil])
     TestEnvironment.setBaseline([
@@ -167,6 +169,7 @@ enum TestIsolation {
     }
     TestEnvironment.setBaseline([
       "SHELL": script.path, "ZDOTDIR": zdotdir.path, "BASH_ENV": nil, "ENV": nil,
+      "TERM_PROGRAM": "ghostty", "GHOSTTY_MAC_LAUNCH_SOURCE": nil,
     ])
   }
 
@@ -292,9 +295,12 @@ enum CursorVisibility {
 
 final class InMemoryPreferences: PreferenceStoring {
   private var bools: [String: Bool] = [:]
+  private var defaultBools: [String: Bool] = [:]
   private var strings: [String: String] = [:]
 
-  func bool(forKey key: String) -> Bool? { bools[key] }
+  func bool(forKey key: String) -> Bool? { bools[key] ?? defaultBools[key] }
+
+  func registerDefault(_ value: Bool, forKey key: String) { defaultBools[key] = value }
 
   func set(_ value: Bool, forKey key: String) { bools[key] = value }
 

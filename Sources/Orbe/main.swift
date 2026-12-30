@@ -14,13 +14,18 @@ if let path = ProcessInfo.processInfo.environment["PATH"] {
   setenv("PATH", OrbeRuntimeEnv.removingGUIDirectories(from: path), 1)
 }
 
+AppPreferences.current.registerDefault(true, forKey: "ApplePersistenceIgnoreState")
+let launchMode = AppLaunchMode.current
+
 let stateDirLock: StateDirLock?
 switch StateDir.base().map({ StateDirLock.acquire(.instance, in: $0) }) {
 case .acquired(let lock):
   stateDirLock = lock
 case .held(let holder):
   NSApplication.shared.setActivationPolicy(.prohibited)
-  holder.flatMap(NSRunningApplication.init(processIdentifier:))?.activate()
+  if launchMode.presentsUI {
+    holder.flatMap(NSRunningApplication.init(processIdentifier:))?.activate()
+  }
   NSLog(
     "%@",
     "[state] state directory is in use by another Orbe (pid \(holder.map(String.init) ?? "unknown")), exiting"
@@ -39,10 +44,11 @@ for (name, value) in CompletionShim.environmentChanges() {
 
 ShellPATH.shared.start()
 
+if !launchMode.presentsUI { SystemBeep.current = {} }
 let app = NSApplication.shared
-app.setActivationPolicy(.regular)
+app.setActivationPolicy(launchMode.activationPolicy)
 TerminalFonts.registerBundled()
 _ = Ghostty.shared
-let delegate = AppDelegate()
+let delegate = AppDelegate(launchMode: launchMode)
 app.delegate = delegate
 app.run()

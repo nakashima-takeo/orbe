@@ -302,9 +302,9 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
 
 extension AppDelegate {
   static func failingOnConfirmation(
-    file: StaticString = #filePath, line: UInt = #line
+    launchMode: AppLaunchMode = .interactive, file: StaticString = #filePath, line: UInt = #line
   ) -> AppDelegate {
-    let delegate = AppDelegate()
+    let delegate = AppDelegate(launchMode: launchMode)
     delegate.confirmUnsaved = { documents, _ in
       XCTFail("未保存の確認が出る: \(documents.count) 件", file: file, line: line)
       return false

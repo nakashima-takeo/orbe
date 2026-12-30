@@ -59,7 +59,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   let agentLauncher = AgentLauncher()
   let updaterService = UpdaterService()
   let attentionStore = AttentionStore()
-  let soundPlayer: AgentSoundPlaying = AgentSoundOutput.make()
+  let soundPlayer: AgentSoundPlaying
+  let presentsUI: Bool
   let sessionLog = AgentSessionLog()
   private(set) lazy var editorSurfaces = EditorSurfaces(
     registry: MainActor.assumeIsolated { AppSyntaxRegistry.current() },
@@ -73,11 +74,14 @@ final class WindowController: NSObject, NSWindowDelegate {
 
   init(
     window: OrbeWindow = OrbeWindow(), harnessResumeConnector: HarnessResumeConnector? = nil,
-    terminals: any TabTerminals = TabTerminalsFactory.make()
+    terminals: any TabTerminals = TabTerminalsFactory.make(),
+    soundPlayer: AgentSoundPlaying = AgentSoundOutput.make(), presentsUI: Bool = true
   ) {
     self.window = window
     self.harnessResumeConnector = harnessResumeConnector
     self.terminals = terminals
+    self.soundPlayer = soundPlayer
+    self.presentsUI = presentsUI
     let persistedOutcome = WorkspacePersistence.loadOutcome()
     tabIds = TabIdSequence(
       file: WorkspacePersistence.fileURL?.deletingLastPathComponent()
@@ -116,20 +120,7 @@ final class WindowController: NSObject, NSWindowDelegate {
       applyActiveWorkspaceConfig()
     }
     ensureHome()
-    agentLauncher.appModel = model
-    agentLauncher.localization = localization
-    configureAgentDefaults()
-    agentLauncher.onLaunch = { [weak self] option, env in self?.launchGUIAgent(option, env: env) }
-    agentLauncher.onDetect = { [weak self] commands in
-      MainActor.assumeIsolated {
-        self?.harnessRuntime.installMissingAdapters(
-          forDetected: Set(commands.compactMap(HarnessAgentKind.init(rawValue:))))
-      }
-    }
-    agentLauncher.onDismissPalette = { [weak self] in
-      self?.focusSelection()
-      self?.reconfirmFocusNextTick()
-    }
+    agentLauncher.onDetect = { [weak self] in self?.agentDetectionDidFinish($0) }
     agentLauncher.syncAgentPluginOnLaunch()
     showFirstRunFlow()
     cleanupLegacyCompletionIfNeeded()

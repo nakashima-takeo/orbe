@@ -37,6 +37,43 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(decisions, [true])
   }
 
+  func testABackgroundQuitSkipsEveryConfirmationAndEndsTheTerminalsAndHubs() throws {
+    for (reason, expected) in [(QuitReason.quit, "stop"), (.update, "leave")] {
+      let terminals = TabTerminalsFake()
+      terminals.needsConfirmQuit = true
+      var ends: [String] = []
+      terminals.stopping = { ends.append("stop") }
+      terminals.leaving = { ends.append("leave") }
+      let wc = try restoreWorkspaces(
+        [
+          WorkspaceState(
+            name: "main", rootPath: repo.root, activeTab: 0,
+            tabs: [.harness(cwd: repo.root, conversationId: UUID())])
+        ], terminals: terminals)
+      defer {
+        Support.shutdownAll(wc.harnessHubRegistry)
+        wc.finalizeHarnessForTermination()
+      }
+      let tab = wc.current.tabs[0]
+      edit(try tab.group.editor.open(repo.url("a.txt"), as: .pinned))
+      _ = try attachBusyHub(to: tab, in: wc, workspace: wc.current)
+      XCTAssertEqual(wc.unsavedDocuments().count, 1, "前提: 未保存の文書がある")
+      XCTAssertEqual(wc.activeOrWaitingHarnessConversationCount(), 1, "前提: 会話が動いている")
+      let delegate = AppDelegate.failingOnConfirmation(launchMode: .backgroundOnly)
+      var replies: [Bool] = []
+      delegate.replyToShouldTerminate = { replies.append($0) }
+
+      XCTAssertEqual(
+        delegate.handleShouldTerminate(for: reason, windowController: wc, jobRunner: nil),
+        .terminateLater)
+
+      pumpMain(until: { delegate.terminationState == .readyToTerminate }, "\(reason): 終了が確定する")
+      XCTAssertEqual(replies, [true], "\(reason)")
+      XCTAssertEqual(ends, [expected])
+      XCTAssertFalse(wc.harnessHubRegistry.hasAnyLiveEntries, "\(reason): 会話のプロセスが残っている")
+    }
+  }
+
   func testAnOrdinaryQuitAfterACancelledUpdateAsksAndStopsTheTerminals() throws {
     let terminals = TabTerminalsFake()
     terminals.needsConfirmQuit = true
