@@ -67,12 +67,12 @@ final class WindowControllerHomeTests: OrbeTestCase {
     first.stream.composer.updateDraftFromUser("  一行目\0\n二行目  ")
     wc.switchWorkspace(to: 0)
     wc.finalizeHarnessForTermination()
-    wc.flushSave()
+    wc.session.flushSave()
 
     wc = WindowController(window: OrbeWindowFake())
     XCTAssertTrue(try XCTUnwrap(wc.store.home?.tab.harnessBody).isDormant)
     wc.finalizeHarnessForTermination()
-    wc.flushSave()
+    wc.session.flushSave()
 
     wc = WindowController(window: OrbeWindowFake())
     let restored = try showHome()

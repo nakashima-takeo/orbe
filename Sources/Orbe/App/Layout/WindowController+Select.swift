@@ -27,7 +27,7 @@ extension WindowController {
     guard store.recordSelection(selection, inWorkspaceAt: index, inEditor: inEditor) else { return }
     renderSelection(animated: !changes)
     if switches { applyActiveWorkspaceConfig() }
-    if changes { scheduleSave() }
+    if changes { session.scheduleSave() }
   }
 
   func renderSelection(animated: Bool = false) {
@@ -39,7 +39,7 @@ extension WindowController {
     if statusModel.editingIndex != nil { endTabRename() }
     dismissTabAddMenuIfDetached()
     dismissHarnessPalettesIfDetached()
-    if let tab = activeTab, wakeTab(tab, in: ws) { makeTerminalFace(of: tab) }
+    if let tab = activeTab, session.wakeTab(tab, in: ws) { makeTerminalFace(of: tab) }
     reconcileContent()
     focusSelection()
     consumeVisibleTabDone()
@@ -51,21 +51,8 @@ extension WindowController {
     syncHomeScreen()
   }
 
-  @discardableResult
-  func wakeTab(_ tab: WorkspaceTab, in ws: Workspace) -> Bool {
-    guard !isTerminatingHarness else { return false }
-    if tab.isTerminal, !tab.activated, !terminals.canStartTerminals {
-      tab.terminalBody?.terminal.isAwaitingStart = true
-      return true
-    }
-    let starts = !tab.activated
-    guard store.recordMaterialization(of: tab, in: ws) else { return false }
-    if starts { keep(tab) }
-    return true
-  }
-
   func mountTab(_ tab: WorkspaceTab, in ws: Workspace) {
-    guard wakeTab(tab, in: ws) else { return }
+    guard session.wakeTab(tab, in: ws) else { return }
     if terminals.sizeInWindow == nil, tab.isTerminal {
       // 端末の大きさは、画面の部品がウィンドウに載るまで決まらない。
       makeTerminalFace(of: tab)
@@ -105,5 +92,4 @@ extension WindowController {
     syncActiveHarnessFocus(firstResponder: window.firstResponder)
     syncExposedHarnessConfirmGuard()
   }
-
 }

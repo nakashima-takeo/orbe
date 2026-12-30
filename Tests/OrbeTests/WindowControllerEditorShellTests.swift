@@ -92,10 +92,10 @@ final class WindowControllerEditorShellTests: OrbeTestCase {
     let wc = launch([
       WorkspaceState(name: "main", rootPath: dir.path, activeTab: 0, tabs: [tab(dir)])
     ])
-    wc.flushSave()
+    wc.session.flushSave()
     XCTAssertEqual(try XCTUnwrap(WorkspacePersistence.load()).workspaces[0].groups, [])
     var deadline: (@MainActor () -> Void)?
-    wc.saveDelay.schedule = { _, fire in deadline = fire }
+    wc.session.saveDelay.schedule = { _, fire in deadline = fire }
 
     try wc.faces(of: XCTUnwrap(wc.activeTab).group).openFile(a)
     try XCTUnwrap(deadline, "文書を開いても保存が予約されていない")()
@@ -134,7 +134,7 @@ final class WindowControllerEditorShellTests: OrbeTestCase {
     XCTAssertTrue(
       wc.faces(of: wc.workspaces[1].tabs[0].group).editor.documents.isEmpty, "背景 workspace の連は起きない")
 
-    wc.flushSave()
+    wc.session.flushSave()
     let saved = try XCTUnwrap(WorkspacePersistence.load())
     XCTAssertEqual(saved.workspaces[0].groups, [group(dir, editor: recent)])
     XCTAssertEqual(saved.workspaces[1].groups, [group(dir, editor: dormant)], "未消費の状態を同じ形で書き戻す")

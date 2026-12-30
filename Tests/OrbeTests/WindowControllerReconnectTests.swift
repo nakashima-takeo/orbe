@@ -309,7 +309,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
   func testWorkWaitingForTheListBeginsOnceTheTabsCatchUp() throws {
     let wc = try open([.terminal(cwd: "/tmp", id: 1)])
     var begun: [Int] = []
-    wc.whenListed { begun.append(self.tabTerminals.made[0].reconnections.count) }
+    wc.session.whenListed { begun.append(self.tabTerminals.made[0].reconnections.count) }
     XCTAssertEqual(begun, [])
 
     tabTerminals.finishListing([try running(1)])
@@ -325,7 +325,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     for isListed in [false, true] {
       let wc = try open([.terminal(cwd: "/tmp", id: 1)])
       var hasBegun = false
-      wc.whenListed { hasBegun = true }
+      wc.session.whenListed { hasBegun = true }
 
       if isListed { tabTerminals.finishListing() }
       wc.beginTerminationGuard()

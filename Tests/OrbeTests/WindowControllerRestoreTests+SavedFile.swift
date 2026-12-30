@@ -12,7 +12,7 @@ extension WindowControllerRestoreTests {
 
     let wc = WindowController(terminals: TabTerminalsFake())
     defer { wc.finalizeHarnessForTermination() }
-    XCTAssertTrue(wc.flushSave())
+    XCTAssertTrue(wc.session.flushSave())
 
     XCTAssertEqual(
       try comparable(Data(contentsOf: workspacesFile())), try comparable(fixture))

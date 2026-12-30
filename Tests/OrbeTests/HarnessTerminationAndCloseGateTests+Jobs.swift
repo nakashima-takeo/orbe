@@ -18,7 +18,7 @@ extension HarnessTerminationAndCloseGateTests {
       let index = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "target" })
       let target = wc.workspaces[index].id
       var removed: [UUID] = []
-      wc.onWorkspaceRemoved = { removed.append($0) }
+      wc.session.onWorkspaceRemoved = { removed.append($0) }
       wc.jobsToConfirm = { $0 == target ? jobs : HarnessCloseGate.WorkspaceJobs() }
 
       wc.closeWorkspace(index, origin: .gesture)

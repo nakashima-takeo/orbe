@@ -26,7 +26,7 @@ extension WindowController {
       refreshChrome()
       scheduleHiddenWakes(for: current)
     }
-    scheduleSave()
+    session.scheduleSave()
     if showsNotice, presentsUI { showReopenedNotice() }
   }
 

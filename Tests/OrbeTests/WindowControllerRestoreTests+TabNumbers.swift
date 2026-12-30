@@ -24,7 +24,7 @@ extension WindowControllerRestoreTests {
       let tab = try openTab(wc)
       closed = tab.id
       wc.closeTab(tab, origin: .controlAPI)
-      wc.flushSave()
+      wc.session.flushSave()
       unsaved = try openTab(wc).id
     }
 
@@ -45,7 +45,7 @@ extension WindowControllerRestoreTests {
       sent = try homeTabId(wc)
       wc.advanceHomeTab()
       XCTAssertNotEqual(try homeTabId(wc), sent, "交代した固定のタブには、別の番号を付ける")
-      wc.flushSave()
+      wc.session.flushSave()
     }
 
     let wc = WindowController(terminals: TabTerminalsFake())
@@ -80,7 +80,7 @@ extension WindowControllerRestoreTests {
         defer { wc.finalizeHarnessForTermination() }
         given.append(try homeTabId(wc))
         wc.closeTab(wc.current.tabs.first { $0.id == closed }, origin: .controlAPI)
-        wc.flushSave()
+        wc.session.flushSave()
       }
 
       let wc = WindowController(terminals: TabTerminalsFake())

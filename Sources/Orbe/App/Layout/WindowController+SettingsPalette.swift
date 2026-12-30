@@ -154,10 +154,12 @@ extension WindowController {
       var override = target.settingsOverride ?? SettingsLayer()
       override.apply(change)
       target.settingsOverride = override.isEmpty ? nil : override
-      scheduleSave()
+      session.scheduleSave()
     }
     if scope == .global || target === current { applyActiveWorkspaceConfig() }
-    if SettingsRegistry.customSoundSourceIDs.contains(change.id) { collectCustomSoundGarbage() }
+    if SettingsRegistry.customSoundSourceIDs.contains(change.id) {
+      session.collectCustomSoundGarbage()
+    }
     if let trigger = HarnessSettingsOrAdapterChangeTrigger.from(
       settingID: change.id, scope: scope, workspaceId: target.id)
     {

@@ -160,7 +160,7 @@ extension HarnessTerminationAndCloseGateTests {
       terminals: terminals)
     defer { wc.finalizeHarnessForTermination() }
     var hasBegun = false
-    wc.whenListed { hasBegun = true }
+    wc.session.whenListed { hasBegun = true }
     terminals.start()
     pumpMain(until: { host.requests.contains(.listTerminals) }, "一覧を求める")
     let running = RunningTerminal(

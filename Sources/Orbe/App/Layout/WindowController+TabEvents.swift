@@ -18,7 +18,7 @@ extension WindowController {
     switch event {
     case .agentState: break
     case .agentChanged:
-      keep(tab)
+      session.keep(tab)
       consumeVisibleTabDone()
       refreshChrome()
     case .needsAttention:
@@ -27,7 +27,7 @@ extension WindowController {
     case .pwd: tabDidReportPwd(tab)
     case .identity(let transition, let date):
       recordSessionEvent(transition, at: date, of: tab)
-      scheduleSave()
+      session.scheduleSave()
     case .closeRequested: closeTab(tab, origin: .process)
     case .terminalStatusChanged: showTerminalStatus(of: tab)
     case .cwdSynced: syncHarnessCwd(tab)
@@ -38,7 +38,7 @@ extension WindowController {
     let key = GitWorktreeRoot.root(of: tab.cwd)
     guard key != tab.groupKey else {
       refreshChrome()
-      scheduleSave()
+      session.scheduleSave()
       return
     }
     let old = tab.group
@@ -51,7 +51,7 @@ extension WindowController {
       tabsDidReorder()
     } else {
       refreshChrome()
-      scheduleSave()
+      session.scheduleSave()
     }
     releaseFacesOfRemovedGroups()
   }

@@ -127,11 +127,11 @@ extension WindowController {
     }
     finishClosing([tab], selected: nil)
     releaseFacesOfRemovedGroups()
-    scheduleSave()
+    session.scheduleSave()
   }
 
   func finishClosing(_ tabs: [WorkspaceTab], selected: WorkspaceTab?) {
-    closeTerminals(of: tabs)
+    session.closeTerminals(of: tabs)
     releaseTabFaces(of: tabs)
     for tab in tabs.filter({ $0 !== selected }) + tabs.filter({ $0 === selected }) {
       tab.onEvent = nil

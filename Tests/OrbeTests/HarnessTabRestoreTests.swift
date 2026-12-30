@@ -220,7 +220,7 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     wc.newTab()
 
     XCTAssertEqual(wc.store.screen.selectedTabIndex(in: wc.current), 1, "右端のタブから足しても、左に入る")
-    wc.flushSave()
+    wc.session.flushSave()
     XCTAssertEqual(
       try XCTUnwrap(WorkspacePersistence.load()).workspaces[0].tabs,
       [
@@ -273,7 +273,7 @@ final class HarnessTabRestoreTests: OrbeTestCase {
       return XCTFail("背景のハーネスタブは .dormant のまま")
     }
 
-    wc.flushSave()
+    wc.session.flushSave()
     let reloaded = try XCTUnwrap(WorkspacePersistence.load())
     let savedFront = try XCTUnwrap(reloaded.workspaces.first { $0.name == "front" })
     XCTAssertEqual(savedFront.tabs[1], hiddenHarnessState)

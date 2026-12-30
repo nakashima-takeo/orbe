@@ -8,14 +8,4 @@ extension WindowController {
     else { return }
     soundPlayer.play(plan.source, event: plan.event, volume: plan.volume)
   }
-
-  func collectCustomSoundGarbage() {
-    var referenced: Set<String> = []
-    var layers = [settingsStore.global]
-    layers += workspaces.compactMap(\.settingsOverride)
-    for layer in layers {
-      referenced.formUnion(SettingKeys.customSoundSources.compactMap { layer[$0]?.file })
-    }
-    CustomSoundStore.collectGarbage(referenced: referenced)
-  }
 }

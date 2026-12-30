@@ -46,7 +46,7 @@ final class SessionStore {
     screen = ScreenState(
       activeWorkspaceId: workspaces.indices.contains(activeWorkspace)
         ? workspaces[activeWorkspace].id : nil,
-      selections: selections)
+      selections: selections, windowSize: screen.windowSize)
     self.home = home.flatMap { home in
       workspaces.contains { $0.id == home.workspaceId } ? home : nil
     }
@@ -139,6 +139,8 @@ final class SessionStore {
   }
 
   func setShowsEditor(_ shows: Bool) { screen.setShowsEditor(shows) }
+
+  func setWindowSize(_ size: WindowSize?) { screen.windowSize = size }
 
   func nextSelection() -> ScreenState.Selection? { cycledSelection(by: 1) }
 

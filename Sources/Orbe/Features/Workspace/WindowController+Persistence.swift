@@ -24,8 +24,9 @@ extension WindowController {
       for (tab, key) in zip(filteredTabs, keys) {
         let savedId = tab.id.flatMap { seenTabIds.insert($0).inserted ? $0 : nil }
         let group =
-          group(forKey: key, in: ws) ?? TabGroup(key: key, state: groupStates[key]?.editor)
-        let restoredTab = makeTab(id: savedId ?? tabIds.next(), from: tab, group: group, in: ws)
+          session.group(forKey: key, in: ws) ?? TabGroup(key: key, state: groupStates[key]?.editor)
+        let restoredTab = makeTab(
+          id: savedId ?? session.tabIds.next(), from: tab, group: group, in: ws)
         restoredTab.terminalBody?.mayHaveShell = savedId != nil
         ws.tabs.append(restoredTab)
       }
@@ -34,7 +35,7 @@ extension WindowController {
       }
       if let homeKey {
         let group =
-          group(forKey: homeKey, in: ws)
+          session.group(forKey: homeKey, in: ws)
           ?? TabGroup(key: homeKey, state: groupStates[homeKey]?.editor)
         let tab = makeHomeTab(in: ws, group: group)
         if file.homeSelected == true { selections[id] = .tab(tab) }
@@ -77,20 +78,12 @@ extension WindowController {
         WorkspaceTab(
           id: id, restoringTerminalCwd: state.cwd, agent: agent, openedByJob: openedByJob,
           explicitTitle: state.explicitTitle, group: group,
-          terminal: terminals.makeTerminal(for: id), resumeSpawn: resumeSpawn(in: workspace)))
+          terminal: terminals.makeTerminal(for: id), resumeSpawn: session.resumeSpawn(in: workspace)
+        ))
     case .harness(let conversationId):
       return makeDormantHarnessTab(
         id: id, conversationId: conversationId, cwd: state.cwd,
         explicitTitle: state.explicitTitle, group: group, in: workspace)
-    }
-  }
-
-  func resumeSpawn(in workspace: Workspace) -> WorkspaceTab.ResumeSpawn {
-    { [weak self, weak workspace] session in
-      guard let self else { return nil }
-      let custom = settingsStore.effective(override: workspace?.settingsOverride)
-        .agentLaunchCommand(for: session.command)
-      return agentLauncher.resumeSpawn(for: session, customCommand: custom)
     }
   }
 
@@ -99,14 +92,14 @@ extension WindowController {
     guard !isTerminatingHarness, workspaces.indices.contains(index) else { return nil }
     let ws = workspaces[index]
     let tab = makeTab(
-      id: tabIds.next(), from: state, group: group(for: state.cwd, in: ws), in: ws)
+      id: session.tabIds.next(), from: state, group: session.group(for: state.cwd, in: ws), in: ws)
     _ = store.insertTabUnselected(tab, intoWorkspaceAt: index)
     if index == activeWorkspace, activeTab === tab {
       renderSelection()
     } else {
       refreshChrome()
     }
-    scheduleSave()
+    session.scheduleSave()
     return TabRef(workspaceIndex: index, tab: tab)
   }
 
@@ -114,14 +107,13 @@ extension WindowController {
     pinAuraController?.syncFrame()
     DispatchQueue.main.async { [weak self] in self?.refreshHarnessPopoverAnchor() }
     guard !isApplyingRestoredSize else { return }
-    rememberedWindowSize = WindowSize(
-      width: Double(window.frame.size.width), height: Double(window.frame.size.height))
-    scheduleSave()
+    session.rememberWindowSize(
+      WindowSize(width: Double(window.frame.size.width), height: Double(window.frame.size.height)))
   }
 
   func restoreWindowSize(_ size: WindowSize?) {
     guard let size else { return }
-    rememberedWindowSize = size
+    store.setWindowSize(size)
     let visible = (window.screen ?? NSScreen.main)?.visibleFrame.size
     let width = min(size.width, Double(visible?.width ?? .greatestFiniteMagnitude))
     let height = min(size.height, Double(visible?.height ?? .greatestFiniteMagnitude))
@@ -130,45 +122,5 @@ extension WindowController {
       NSRect(x: window.frame.origin.x, y: window.frame.origin.y, width: width, height: height),
       display: false)
     isApplyingRestoredSize = false
-  }
-
-  func rememberWorktreeBase(_ base: String, in workspace: Workspace) {
-    guard workspaces.contains(where: { $0 === workspace }) else { return }
-    workspace.lastWorktreeBase = base
-    scheduleSave()
-  }
-
-  func scheduleSave() {
-    MainActor.assumeIsolated {
-      saveDelay.run(after: 1.0) { [weak self] in self?.saveNow() }
-    }
-  }
-
-  @discardableResult
-  func flushSave() -> Bool {
-    MainActor.assumeIsolated { saveDelay.cancel() }
-    return saveNow()
-  }
-
-  @discardableResult
-  private func saveNow() -> Bool {
-    WorkspacePersistence.save(snapshotFile())
-  }
-
-  private func snapshotFile() -> WorkspacesFile {
-    WorkspacesFile(
-      version: WorkspacePersistence.version,
-      activeWorkspace: activeWorkspace,
-      workspaces: workspaces.map { ws in
-        WorkspaceState(
-          name: ws.name, rootPath: ws.rootPath,
-          activeTab: store.screen.selectedTabIndex(in: ws) ?? 0,
-          tabs: ws.tabs.map { $0.tabState() },
-          groups: store.groups(in: ws).compactMap { $0.groupState() },
-          lastUsedAt: ws.lastUsedAt, settingsOverride: ws.settingsOverride,
-          lastWorktreeBase: ws.lastWorktreeBase, id: ws.id)
-      },
-      windowSize: rememberedWindowSize, homeWorkspaceId: store.home?.workspaceId,
-      homeSelected: store.isHomeTabSelected ? true : nil)
   }
 }

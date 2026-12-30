@@ -37,12 +37,12 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
   }
 
   private func agent(_ command: String, in wc: WindowController) throws -> AgentLaunchOption {
-    try XCTUnwrap(wc.availableGUIAgents(in: wc.current).first { $0.command == command })
+    try XCTUnwrap(wc.session.availableGUIAgents(in: wc.current).first { $0.command == command })
   }
 
   private func defaultAgent(of workspaceId: UUID, in wc: WindowController) throws -> String? {
     let ws = try XCTUnwrap(wc.workspaces.first { $0.id == workspaceId })
-    return wc.resolveGUIAgentState(in: ws).defaultCommand
+    return wc.session.resolveGUIAgentState(in: ws).defaultCommand
   }
 
   private func press(_ keyCode: UInt16, _ characters: String, to wc: WindowController) {
@@ -143,14 +143,14 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
   func testSetDefaultWithoutAWorkspaceOverrideChangesTheDefaultEverywhere() throws {
     let wc = try restore()
     XCTAssertEqual(
-      wc.resolveGUIAgentState(in: wc.current).defaultCommand, "claude", "前提: 既定は claude")
+      wc.session.resolveGUIAgentState(in: wc.current).defaultCommand, "claude", "前提: 既定は claude")
     wc.showTabAddMenu()
     let menu = try XCTUnwrap(wc.model.tabAddMenu)
 
     menu.onSetDefault(try agent("codex", in: wc))
 
     XCTAssertEqual(
-      wc.resolveGUIAgentState(in: wc.current).defaultCommand, "codex", "⌘⇧C は codex を起動する")
+      wc.session.resolveGUIAgentState(in: wc.current).defaultCommand, "codex", "⌘⇧C は codex を起動する")
     XCTAssertEqual(try defaultAgent(of: otherId, in: wc), "codex", "全体の既定が替わる")
     XCTAssertEqual(menu.rows.first, .agent(try agent("codex", in: wc)), "新しい既定が先頭")
   }
@@ -186,7 +186,7 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
       try entry.setDefault(wc, try agent("codex", in: wc))
 
       XCTAssertEqual(
-        wc.resolveGUIAgentState(in: wc.current).defaultCommand, "codex",
+        wc.session.resolveGUIAgentState(in: wc.current).defaultCommand, "codex",
         "\(entry.name): ⌘⇧C は codex を起動する")
       XCTAssertEqual(
         try defaultAgent(of: otherId, in: wc), "claude", "\(entry.name): ほかの workspace の既定は替わらない")

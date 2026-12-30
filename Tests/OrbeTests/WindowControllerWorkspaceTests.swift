@@ -35,7 +35,7 @@ final class WindowControllerWorkspaceTests: OrbeTestCase {
   func testOnlyARemovedWorkspaceIsReported() {
     let wc = WindowController()
     var removed: [UUID] = []
-    wc.onWorkspaceRemoved = { removed.append($0) }
+    wc.session.onWorkspaceRemoved = { removed.append($0) }
     wc.createWorkspace(name: "second", rootPath: "/tmp/ws-second")
     let second = wc.workspaces[wc.activeWorkspace].id
 

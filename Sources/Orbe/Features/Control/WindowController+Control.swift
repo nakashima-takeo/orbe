@@ -46,7 +46,7 @@ extension WindowController: ControlTarget {
     } else {
       target = current
     }
-    return .success(Self.agentRows(availableAgents(in: target)))
+    return .success(Self.agentRows(session.availableAgents(in: target)))
   }
 
   static func agentRows(_ agents: [ResolvedAgent]) -> [[String: Any]] {
@@ -224,7 +224,7 @@ extension WindowController: ControlTarget {
       targetWorkspace = current
     }
     let global = settingsStore.global
-    let available = availableGUIAgents(in: targetWorkspace).map(\.command)
+    let available = session.availableGUIAgents(in: targetWorkspace).map(\.command)
     let rows = SettingsRegistry.all.map {
       Self.configRow(
         descriptor: $0, global: global, override: targetWorkspace.settingsOverride,

@@ -34,7 +34,7 @@ extension WindowController {
       return !terminal.isDormant && terminal.agentSlot.session == session
     }) {
       let openWorkspace = workspaces[open.workspaceIndex]
-      let resolved = availableAgents(in: openWorkspace).first { $0.command == command }
+      let resolved = self.session.availableAgents(in: openWorkspace).first { $0.command == command }
       let state = open.tab.agentState
       return .success(
         AgentLaunch(
@@ -76,7 +76,7 @@ extension WindowController {
 
     let ws = workspaces[index]
     if let command {
-      let available = availableAgents(in: ws)
+      let available = session.availableAgents(in: ws)
       guard let agent = available.first(where: { $0.command == command }) else {
         return .failure(
           ControlError(code: -32602, message: "agent not detected: \(command)"))
@@ -84,7 +84,7 @@ extension WindowController {
       return .success(AgentLaunchTarget(workspaceIndex: index, agent: agent))
     }
 
-    guard let agent = resolveDefaultAgent(in: ws) else {
+    guard let agent = session.resolveDefaultAgent(in: ws) else {
       return .failure(ControlError(code: -32000, message: "no agent detected"))
     }
     return .success(AgentLaunchTarget(workspaceIndex: index, agent: agent))

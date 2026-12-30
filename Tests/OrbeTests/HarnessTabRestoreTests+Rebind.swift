@@ -44,7 +44,7 @@ extension HarnessTabRestoreTests {
     try Support.trust(canonicalDir, in: wc.harnessConfigStore)
 
     var scheduledSave = false
-    wc.saveDelay.schedule = { _, _ in scheduledSave = true }
+    wc.session.saveDelay.schedule = { _, _ in scheduledSave = true }
 
     let harnessTab = wc.current.tabs[1]
     let canonicalTerminal = wc.current.tabs[2]
@@ -169,7 +169,7 @@ extension HarnessTabRestoreTests {
         return XCTFail("個別破損会話は .unavailable(.corruptConversation) になる")
       }
 
-      wc.flushSave()
+      wc.session.flushSave()
       let saved = try XCTUnwrap(WorkspacePersistence.load())
       XCTAssertEqual(
         saved.workspaces[0].tabs[2], corruptState,

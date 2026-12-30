@@ -15,7 +15,7 @@ extension WindowController {
         SettingKeys.worktreeDir],
       usage: { [weak self] in self?.worktreeUsage() ?? WorktreeUsage() },
       awaitsTabs: terminals.isListing, previousBase: workspace.lastWorktreeBase, openLists: .shared)
-    let guiAgents = resolveGUIAgentState(in: workspace)
+    let guiAgents = session.resolveGUIAgentState(in: workspace)
     p.setTargets(agents: guiAgents.options, defaultCommand: guiAgents.defaultCommand)
     p.onDismiss = { [weak self, weak p] in
       guard let self, let p, self.isActiveWorktreePalette(p) else { return }
@@ -58,7 +58,7 @@ extension WindowController {
       provider.facts.prepareDirectory(for: destination) { [weak self, weak p] outcome in
         guard let self, !self.isTerminatingHarness else { return }
         if case .created(_, let base) = outcome, let workspace = launch.workspace {
-          self.rememberWorktreeBase(base, in: workspace)
+          self.session.rememberWorktreeBase(base, in: workspace)
         }
         guard let p, self.isActiveWorktreePalette(p) else { return }
         switch outcome {

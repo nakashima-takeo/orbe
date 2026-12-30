@@ -59,7 +59,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     }
 
     XCTAssertEqual(
-      wc.availableGUIAgents(in: wc.current).map(\.command),
+      wc.session.availableGUIAgents(in: wc.current).map(\.command),
       ["claude", "codex", "agy", "harness"])
 
     wc.showTabAddMenu()

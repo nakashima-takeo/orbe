@@ -4,7 +4,8 @@ extension WindowController {
   func makeHomeTab(in workspace: Workspace, group: TabGroup) -> WorkspaceTab {
     weak var weakTab: WorkspaceTab?
     let tab = WorkspaceTab(
-      id: tabIds.next(), harnessConversationId: UUID(), cwd: HomeFolder.url.path, group: group,
+      id: session.tabIds.next(), harnessConversationId: UUID(), cwd: HomeFolder.url.path,
+      group: group,
       binding: .dormant, storageScope: .home,
       rebind: { [weak self, weak workspace] body in
         guard let self, !isTerminatingHarness else { return }
@@ -66,14 +67,14 @@ extension WindowController {
     body.pendingDraftRestoration.removeAll()
     body.storageScope = .conversation(body.conversationId)
     store.replaceHomeTab(with: next)
-    if flushSave() {
+    if session.flushSave() {
       harnessConversationStore.transferHomeOnAdvance(
         toConversationId: body.conversationId, conversationStash: body.stash.items,
         remainingHomeStash: pending.contains(.stash) ? nil : nextBody.stash.items,
         movedComposerDraft: movedDraft, clearHomeDraft: !pending.contains(.composer))
     } else {
       harnessConversationStore.removePendingComposerDraft(scope: .home)
-      scheduleSave()
+      session.scheduleSave()
     }
     let tabId = home.tab.id
     if animated { statusModel.arrival = StatusRowModel.Arrival(tabId: tabId) }

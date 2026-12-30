@@ -27,7 +27,7 @@ extension WindowController {
   }
 
   func reloadTabAddMenu() {
-    let state = resolveGUIAgentState(in: current)
+    let state = session.resolveGUIAgentState(in: current)
     model.tabAddMenu?.setAgents(state.options, defaultCommand: state.defaultCommand)
   }
 

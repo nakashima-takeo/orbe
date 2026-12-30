@@ -136,7 +136,7 @@ extension WindowControllerHarnessControlTests {
     }
 
     var scheduledSave = false
-    wc.saveDelay.schedule = { _, _ in scheduledSave = true }
+    wc.session.saveDelay.schedule = { _, _ in scheduledSave = true }
     let termTab = wc.current.tabs[0]
     let harnessTab = wc.current.tabs[1]
 
@@ -189,7 +189,7 @@ extension WindowControllerHarnessControlTests {
     }
 
     var scheduledSave = false
-    wc.saveDelay.schedule = { _, _ in scheduledSave = true }
+    wc.session.saveDelay.schedule = { _, _ in scheduledSave = true }
     let termTab = wc.current.tabs[0]
     let harnessTab = wc.current.tabs[1]
     let unchanged = DormantExpectation(
@@ -250,7 +250,7 @@ extension WindowControllerHarnessControlTests {
     }
 
     var scheduledSave = false
-    wc.saveDelay.schedule = { _, _ in scheduledSave = true }
+    wc.session.saveDelay.schedule = { _, _ in scheduledSave = true }
     let termTab = wc.current.tabs[0]
     let divergedTab = wc.current.tabs[1]
     let missingTab = wc.current.tabs[2]
@@ -302,7 +302,7 @@ extension WindowControllerHarnessControlTests {
       ])
     defer { wc.finalizeHarnessForTermination() }
     var scheduledSave = false
-    wc.saveDelay.schedule = { _, _ in scheduledSave = true }
+    wc.session.saveDelay.schedule = { _, _ in scheduledSave = true }
     let tab = wc.workspaces[1].tabs[0]
 
     assertControlError(wc.controlOpenFile(tabId: tab.id, path: "bad.bin"), code: -32000)
@@ -363,7 +363,7 @@ extension WindowControllerHarnessControlTests {
     XCTAssertTrue(editor.heldDocuments.contains { $0.url == aURL })
 
     var scheduledSave = false
-    wc.saveDelay.schedule = { _, _ in scheduledSave = true }
+    wc.session.saveDelay.schedule = { _, _ in scheduledSave = true }
     try FileManager.default.removeItem(at: repoA.url("a.txt"))
     assertControlError(
       wc.controlOpenFile(tabId: diffHarness.id, path: repoA.url("a.txt").path),

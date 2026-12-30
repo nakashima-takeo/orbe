@@ -107,7 +107,7 @@ extension WindowControllerReconnectTests {
   func testAnUnavailableHostBeginsWaitingWorkAndKeepsTheClosedTabs() throws {
     let wc = try open([.terminal(cwd: "/tmp", id: 1), .terminal(cwd: "/tmp", id: 2)])
     var begun = 0
-    wc.whenListed { begun += 1 }
+    wc.session.whenListed { begun += 1 }
 
     tabTerminals.failConnecting()
     tabTerminals.finishCatchingUp()

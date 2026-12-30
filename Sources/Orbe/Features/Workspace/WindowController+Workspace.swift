@@ -3,15 +3,15 @@ import AppKit
 extension WindowController {
   func ensureHome() {
     store.ensureHome(rootPath: HomeFolder.url.path) { ws in
-      makeHomeTab(in: ws, group: group(for: HomeFolder.url.path, in: ws))
+      makeHomeTab(in: ws, group: session.group(for: HomeFolder.url.path, in: ws))
     }
-    scheduleSave()
+    session.scheduleSave()
   }
 
   func switchWorkspace(to index: Int) {
     guard store.setActiveWorkspace(index) else { return }
     activateCurrent()
-    scheduleSave()
+    session.scheduleSave()
   }
 
   func activateCurrent() {
@@ -33,14 +33,14 @@ extension WindowController {
   func renameWorkspace(_ index: Int, to name: String) {
     guard store.renameWorkspace(index, to: name) else { return }
     if index == activeWorkspace { refreshChrome() }
-    scheduleSave()
+    session.scheduleSave()
   }
 
   func setWorkspaceDir(_ index: Int, to path: String) {
     guard store.setWorkspaceDir(index, to: path) else { return }
     if index == activeWorkspace { refreshChrome() }
-    scheduleSave()
-    onWorkspaceDirChanged?()
+    session.scheduleSave()
+    session.onWorkspaceDirChanged?()
   }
 
   func closeWorkspace(_ index: Int, origin: TabCloseOrigin) {
@@ -98,7 +98,7 @@ extension WindowController {
         NSLog("%@", "[harness] failed to delete workspace config data: \(error)")
       }
     }
-    onWorkspaceRemoved?(ws.id)
+    session.onWorkspaceRemoved?(ws.id)
     let selected: WorkspaceTab?
     switch outcome {
     case .invalid:
@@ -113,8 +113,8 @@ extension WindowController {
     finishClosing(ws.tabs, selected: selected)
     releaseFacesOfRemovedGroups()
     reloadPalette(resetToActive: origin == .gesture)
-    scheduleSave()
-    collectCustomSoundGarbage()
+    session.scheduleSave()
+    session.collectCustomSoundGarbage()
   }
 
   private func dismissSettingsPaletteIfBound(to removedId: UUID) {

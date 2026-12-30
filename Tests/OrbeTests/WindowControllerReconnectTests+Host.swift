@@ -24,7 +24,7 @@ extension WindowControllerReconnectTests {
       defer { wc.finalizeHarnessForTermination() }
       let tab = try XCTUnwrap(wc.controlResolveTab(id.rawValue))
       var statesAtBeginning: [String?] = []
-      wc.whenListed { statesAtBeginning.append(tab.agentState) }
+      wc.session.whenListed { statesAtBeginning.append(tab.agentState) }
 
       terminals.start()
 

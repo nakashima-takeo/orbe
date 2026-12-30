@@ -7,16 +7,11 @@ final class WindowController: NSObject, NSWindowDelegate {
   let statusModel: StatusRowModel
   let model: AppShellModel
   private let hostingView: ChromeHostingView
-  let store: SessionStore
+  let session: SessionController
   var groupFaces: [ObjectIdentifier: GroupFaces] = [:]
   // tab を持つのは、面がある間に ObjectIdentifier が別のタブに使い回されないようにするため。
   var tabFaces: [ObjectIdentifier: (tab: WorkspaceTab, face: GroupFacesView.TabFace)] = [:]
-  let tabIds: TabIdSequence
-  let harnessRuntime: HarnessRuntime
   let harnessResumeConnector: HarnessResumeConnector?
-  let terminals: any TabTerminals
-  var onFirstListed: (() -> Void)?
-  var closedBeforeConnecting: Set<Int> = []
   var isShowingReopenedNotice = false
   weak var pendingAdapterRetryTab: WorkspaceTab?
   weak var lastExposedHarnessTab: WorkspaceTab?
@@ -28,25 +23,15 @@ final class WindowController: NSObject, NSWindowDelegate {
   let fontResolver = ChromeFontResolver()
   let editorSidebar = MainActor.assumeIsolated { EditorSidebarState.loaded() }
   let harnessTextZoom = MainActor.assumeIsolated { HarnessTextZoom.loaded() }
-  let localization = LocalizationStore(
-    language: Language(rawValue: AppStatePersistence.load()?.preferredLanguage ?? "")
-      ?? .systemDefault)
   var onLanguageChanged: (() -> Void)?
-  var onWorkspaceRemoved: ((UUID) -> Void)?
-  var onWorkspaceDirChanged: (() -> Void)?
   var whenJobsReady: (@escaping () -> Void) -> Void = { $0() }
   var jobsToConfirm: ((UUID) -> HarnessCloseGate.WorkspaceJobs)?
   var jobConversations: ((_ run: UUID) throws -> [StepConversation])?
-  lazy var isUsedByJobRun: (_ conversation: UUID) -> Bool = { [harnessRuntime] conversation in
-    MainActor.assumeIsolated { harnessRuntime.conversationStore.isJobConversation(conversation) }
-  }
   var jobWaitNotices: (() -> [JobNotice])?
   var triggerProblemNotices: (() -> [JobNotice])?
   var foldersUsedByJobs: (() -> [String])?
   let missedJobNotices = MissedJobNotices()
-  let saveDelay = MainActor.assumeIsolated { EditorDelay() }
   var pendingConfigReload: DispatchWorkItem?
-  var rememberedWindowSize: WindowSize?
   var isApplyingRestoredSize = false
   var editorShownTab: WorkspaceTab? { store.screen.showsEditor ? activeTab : nil }
   var renderedEditorTab: WorkspaceTab? {
@@ -59,21 +44,26 @@ final class WindowController: NSObject, NSWindowDelegate {
   var pinAuraController: WindowPinAuraController?
   private var chromeDirty = false
   private var chromeFlushScheduled = false
-  let settingsStore = SettingsStore()
-  let agentLauncher = AgentLauncher()
   let updaterService = UpdaterService()
   let attentionStore = AttentionStore()
   let soundPlayer: AgentSoundPlaying
   let presentsUI: Bool
-  let sessionLog = AgentSessionLog()
   private(set) lazy var editorSurfaces = EditorSurfaces(
     registry: MainActor.assumeIsolated { AppSyntaxRegistry.current() },
     language: { [weak self] in self?.localization.language ?? .systemDefault },
     rendered: MainActor.assumeIsolated { RenderedView(root: BundledResources.root) })
 
-  var workspaces: [Workspace] { store.workspaces }
-  var activeWorkspace: Int { store.activeWorkspace }
-  var current: Workspace { store.current }
+  var store: SessionStore { session.store }
+  var workspaces: [Workspace] { session.workspaces }
+  var activeWorkspace: Int { session.activeWorkspace }
+  var current: Workspace { session.current }
+  var activeTab: WorkspaceTab? { session.activeTab }
+  var terminals: any TabTerminals { session.terminals }
+  var settingsStore: SettingsStore { session.settingsStore }
+  var agentLauncher: AgentLauncher { session.agentLauncher }
+  var harnessRuntime: HarnessRuntime { session.harnessRuntime }
+  var sessionLog: AgentSessionLog { session.sessionLog }
+  var localization: LocalizationStore { session.localization }
   var presentedOverlay: AppShellModel.Overlay { model.overlay }
 
   init(
@@ -83,15 +73,9 @@ final class WindowController: NSObject, NSWindowDelegate {
   ) {
     self.window = window
     self.harnessResumeConnector = harnessResumeConnector
-    self.terminals = terminals
     self.soundPlayer = soundPlayer
     self.presentsUI = presentsUI
-    let persistedOutcome = WorkspacePersistence.loadOutcome()
-    tabIds = TabIdSequence(
-      file: WorkspacePersistence.fileURL?.deletingLastPathComponent()
-        .appendingPathComponent("tab-ids.json"),
-      continuing: persistedOutcome.file)
-    harnessRuntime = MainActor.assumeIsolated { HarnessRuntime.open(for: persistedOutcome) }
+    session = SessionController(terminals: terminals)
     let statusModel = StatusRowModel()
     self.statusModel = statusModel
     let model = AppShellModel(statusModel: statusModel, content: NSView())
@@ -99,8 +83,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     hostingView = ChromeHostingView(
       rootView: AppShell(
         model: model, translucency: chromeTranslucency, agentIconResolver: agentIconResolver,
-        fontResolver: fontResolver, localization: localization))
-    store = SessionStore()
+        fontResolver: fontResolver, localization: session.localization))
     optionHold = OptionHoldMonitor(window: window)
     super.init()
     wireComponents()
@@ -115,7 +98,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     wireChromeCallbacks()
 
     HomeFolder.ensureDirectory()
-    if let file = persistedOutcome.file {
+    if let file = session.savedFile.take() {
       restore(from: file)
     } else {
       let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -191,14 +174,12 @@ final class WindowController: NSObject, NSWindowDelegate {
   func tabsDidReorder() {
     endTabRenameIfDetached()
     refreshChrome()
-    scheduleSave()
+    session.scheduleSave()
   }
 
   func newTab() {
     openTab(workspaceIndex: activeWorkspace, cwd: nil)
   }
-
-  var activeTab: WorkspaceTab? { store.screen.selectedTab(in: current) }
 
   func refreshChrome() {
     window.title = current.name

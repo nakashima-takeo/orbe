@@ -120,9 +120,9 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
 
   @MainActor func testANewConversationIsSavedWithoutAnyOtherChange() throws {
     let wc = try restore([plain("main")])
-    XCTAssertTrue(wc.flushSave())
+    XCTAssertTrue(wc.session.flushSave())
     var deadline: (@MainActor () -> Void)?
-    wc.saveDelay.schedule = { _, fire in deadline = fire }
+    wc.session.saveDelay.schedule = { _, fire in deadline = fire }
 
     wc.deliverReport(
       tab: try XCTUnwrap(wc.current.tabs.first),

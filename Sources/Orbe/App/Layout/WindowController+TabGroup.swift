@@ -1,21 +1,6 @@
 import AppKit
 
 extension WindowController {
-  func leadingTab(ofKey key: String, in ws: Workspace, excluding: WorkspaceTab? = nil)
-    -> WorkspaceTab?
-  {
-    store.allTabs(in: ws).first { $0 !== excluding && $0.groupKey == key }
-  }
-
-  func group(forKey key: String, in ws: Workspace, excluding: WorkspaceTab? = nil) -> TabGroup? {
-    leadingTab(ofKey: key, in: ws, excluding: excluding)?.group
-  }
-
-  func group(for cwd: String, in ws: Workspace) -> TabGroup {
-    let key = GitWorktreeRoot.root(of: cwd)
-    return group(forKey: key, in: ws) ?? TabGroup(key: key)
-  }
-
   func faces(of group: TabGroup) -> GroupFaces {
     if let faces = groupFaces[ObjectIdentifier(group)] { return faces }
     assert(
@@ -35,7 +20,7 @@ extension WindowController {
     let faces = GroupFaces(group: group, editorSurfaces: editorSurfaces)
     faces.onEditorChange = { [weak self] in
       self?.refreshChrome()
-      self?.scheduleSave()
+      self?.session.scheduleSave()
     }
     faces.onWindowCommand = { [weak self] command in self?.handleWindowCommand(command) }
     faces.onEnterReference = { [weak self] reference in self?.enterReference(reference) }
@@ -62,7 +47,7 @@ extension WindowController {
   func moveToGroup(_ tab: WorkspaceTab, key: String) {
     guard let ws = store.workspaceIndex(of: tab).map({ workspaces[$0] }) else { return }
     let old = tab.group
-    let dest = group(forKey: key, in: ws, excluding: tab)
+    let dest = session.group(forKey: key, in: ws, excluding: tab)
     if store.allTabs(in: ws).contains(where: { $0 !== tab && $0.group === old }) {
       tab.group = dest ?? TabGroup(key: key)
     } else if let dest {

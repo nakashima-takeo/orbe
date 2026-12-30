@@ -4,10 +4,10 @@ import OrbeJobCore
 extension WindowController {
   @MainActor
   func connectJobs(_ runner: JobRunner) {
-    onWorkspaceRemoved = { workspace in
+    session.onWorkspaceRemoved = { workspace in
       MainActor.assumeIsolated { runner.removeWorkspace(workspace) }
     }
-    onWorkspaceDirChanged = { MainActor.assumeIsolated { runner.reloadEventTriggers() } }
+    session.onWorkspaceDirChanged = { MainActor.assumeIsolated { runner.reloadEventTriggers() } }
     foldersUsedByJobs = { MainActor.assumeIsolated { runner.foldersInUse() } }
     whenJobsReady = { body in MainActor.assumeIsolated { runner.whenReady(body) } }
     jobsToConfirm = { workspace in
@@ -31,7 +31,9 @@ extension WindowController {
     }
     missedJobNotices.onOperation = { [weak self] in self?.userOperated(with: $0) }
     runner.onWaitEnded = { [weak attentionStore] in attentionStore?.waitEnded($0) }
-    isUsedByJobRun = { conversation in MainActor.assumeIsolated { runner.isUsing(conversation) } }
+    session.isUsedByJobRun = { conversation in
+      MainActor.assumeIsolated { runner.isUsing(conversation) }
+    }
     runner.harness.onHubChange = { [weak self] in
       self?.rebindConversation($0)
       self?.refreshChrome()
@@ -181,7 +183,7 @@ extension WindowController {
   @MainActor
   private func resumeConversationsAwaitingJobs() {
     for body in store.allTabs().compactMap(\.tab.harnessBody)
-    where body.isAwaitingJob && !isUsedByJobRun(body.conversationId) {
+    where body.isAwaitingJob && !session.isUsedByJobRun(body.conversationId) {
       rebindConversation(body.conversationId)
     }
     refreshChrome()

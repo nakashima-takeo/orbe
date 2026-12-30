@@ -1,4 +1,5 @@
-import SwiftUI
+import Foundation
+import Observation
 
 @Observable final class LocalizationStore {
   var language: Language
@@ -17,16 +18,5 @@ import SwiftUI
 
   func plural(_ count: Int, one: L10nKey, other: L10nKey) -> String {
     format(count == 1 ? one : other, count)
-  }
-}
-
-private struct LocalizationKey: EnvironmentKey {
-  static let defaultValue = LocalizationStore(language: .systemDefault)
-}
-
-extension EnvironmentValues {
-  var localization: LocalizationStore {
-    get { self[LocalizationKey.self] }
-    set { self[LocalizationKey.self] = newValue }
   }
 }

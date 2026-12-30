@@ -14,9 +14,7 @@ extension WindowController {
   var harnessAdapterCoordinator: HarnessAdapterCoordinator { harnessRuntime.adapterCoordinator }
   var harnessUsageStore: HarnessUsageStore { harnessRuntime.usageStore }
 
-  var isTerminatingHarness: Bool {
-    MainActor.assumeIsolated { harnessRuntime.isTerminating }
-  }
+  var isTerminatingHarness: Bool { session.isTerminatingHarness }
 
   var hasAnyLiveHarnessEntries: Bool {
     MainActor.assumeIsolated { harnessHubRegistry.hasAnyLiveEntries }
@@ -95,10 +93,10 @@ extension WindowController {
     let (draft, inspection) = makeInitialDraft(for: ws)
     let tab = wire(
       WorkspaceTab(
-        id: tabIds.next(),
+        id: session.tabIds.next(),
         harnessConversationId: conversationId,
         cwd: initialCwd,
-        group: group(for: initialCwd, in: ws),
+        group: session.group(for: initialCwd, in: ws),
         binding: .fresh(draft: draft, environment: inspection.environment),
         explicitTitle: explicitTitle
       ))
@@ -118,11 +116,11 @@ extension WindowController {
     else { return nil }
     let ws = workspaces[index]
     let tab = makeDormantHarnessTab(
-      id: tabIds.next(),
+      id: session.tabIds.next(),
       conversationId: conversationId,
       cwd: cwd,
       explicitTitle: explicitTitle,
-      group: group(for: cwd, in: ws),
+      group: session.group(for: cwd, in: ws),
       in: ws
     )
     _ = store.insertTabUnselected(tab, intoWorkspaceAt: index)
@@ -131,7 +129,7 @@ extension WindowController {
     } else {
       refreshChrome()
     }
-    scheduleSave()
+    session.scheduleSave()
     return TabRef(workspaceIndex: index, tab: tab)
   }
 
@@ -159,7 +157,7 @@ extension WindowController {
     )
     weakTab = tab
     tab.harnessBody?.isUsedByJobRun = { [weak self] in
-      self?.isUsedByJobRun(conversationId) == true
+      self?.session.isUsedByJobRun(conversationId) == true
     }
     return wire(tab)
   }
@@ -187,7 +185,7 @@ extension WindowController {
       _ = store.regroup(tab)
       releaseFacesOfRemovedGroups()
     }
-    scheduleSave()
+    session.scheduleSave()
   }
 
   func hasActiveOrWaitingHarnessWork(_ tab: WorkspaceTab) -> Bool {
@@ -288,7 +286,7 @@ extension WindowController {
   ) throws {
     if convergingGroup {
       try prevalidate()
-      wakeTab(tab, in: workspace)
+      session.wakeTab(tab, in: workspace)
     }
     do {
       try open(faces(of: tab.group))
@@ -308,7 +306,7 @@ extension WindowController {
     _ url: URL, for tab: WorkspaceTab, effectiveKey: String, in workspace: Workspace
   ) throws {
     let resolved = url.resolvingSymlinksInPath()
-    let dest = group(forKey: effectiveKey, in: workspace, excluding: tab).map(faces(of:))
+    let dest = session.group(forKey: effectiveKey, in: workspace, excluding: tab).map(faces(of:))
     let hasSibling = store.allTabs(in: workspace).contains { $0 !== tab && $0.group === tab.group }
     try MainActor.assumeIsolated {
       if dest?.editor.heldDocuments.contains(where: { $0.url == resolved }) == true
@@ -326,7 +324,7 @@ extension WindowController {
   private func prevalidateDormantOpenDiff(
     _ key: EditorDiff.Key, for tab: WorkspaceTab, effectiveKey: String, in workspace: Workspace
   ) throws {
-    let dest = group(forKey: effectiveKey, in: workspace, excluding: tab).map(faces(of:))
+    let dest = session.group(forKey: effectiveKey, in: workspace, excluding: tab).map(faces(of:))
     try MainActor.assumeIsolated {
       if dest?.editor.diff(in: key.kind.slot)?.id == key { return }
       guard editorSurfaces.makeStack(.thumbs) != nil,

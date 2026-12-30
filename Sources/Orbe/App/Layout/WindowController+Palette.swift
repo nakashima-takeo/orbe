@@ -173,7 +173,7 @@ extension WindowController {
       let trimmed = name.trimmingCharacters(in: .whitespaces)
       tab?.explicitTitle = trimmed.isEmpty ? nil : trimmed
       self.refreshChrome()
-      self.scheduleSave()
+      self.session.scheduleSave()
       self.endTabRename()
     }
     statusModel.onCancelRename = { [weak self] in self?.endTabRename() }
