@@ -48,7 +48,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
       weakModel = model
 
       armTabClosed(wire: wire, tabId: opened.tabId)
-      wc.closeTab(tab, origin: .controlAPI)
+      wc.session.closeTab(tab, origin: .controlAPI)
       assertHooksCleared(body: body, host: host)
       return opened.tabId
     }

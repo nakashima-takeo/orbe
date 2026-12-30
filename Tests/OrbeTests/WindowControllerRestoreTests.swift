@@ -235,10 +235,10 @@ final class WindowControllerRestoreTests: OrbeTestCase {
     var deadline: (@MainActor () -> Void)?
     wc.session.saveDelay.schedule = { _, fire in deadline = fire }
 
-    wc.select(0)
+    wc.session.select(0)
     XCTAssertNil(deadline, "選択が変わらないのに保存を予約している")
 
-    wc.select(1)
+    wc.session.select(1)
     try XCTUnwrap(deadline, "選択が変わったのに保存が予約されていない")()
     XCTAssertEqual(try XCTUnwrap(WorkspacePersistence.load()).workspaces[0].activeTab, 1)
   }

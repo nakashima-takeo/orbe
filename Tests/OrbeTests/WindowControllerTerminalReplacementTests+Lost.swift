@@ -25,7 +25,7 @@ extension WindowControllerTerminalReplacementTests {
       ).get()
     }
     let background = wc.workspaces[1].tabs[0]
-    wc.mountTab(background, in: wc.workspaces[1])
+    wc.session.wakeHidden(background, in: wc.workspaces[1])
     pumpMain(until: { terminals.allSatisfy { !$0.launches.isEmpty } }, "前提: どの端末も起動している")
     let job = try XCTUnwrap(wc.current.tabs.first(where: \.isJobTab))
     let agents = zip(wc.current.tabs.filter { !$0.isJobTab }, ["s-1", "s-2"])
@@ -241,7 +241,7 @@ extension WindowControllerTerminalReplacementTests {
     pumpMain(until: { terminals[0].isInWindow }, "前提: タブの画面がウィンドウに載っている")
     terminals[0].status = .hostStopped
     let front = try XCTUnwrap(wc.window.firstResponder as? TerminalStatusFront)
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     XCTAssertNil(front.window, "前提: 表示がウィンドウから外れている")
 
     terminals[0].status = .available

@@ -27,7 +27,7 @@ extension WindowControllerTabGroupTests {
     XCTAssertGreaterThan(size.width, 0, "前提: 端末が実寸を持つ")
     let mounted = wc.model.content.subviews
 
-    wc.select(1)
+    wc.session.select(1)
 
     XCTAssertTrue(wc.model.content.subviews.elementsEqual(mounted, by: ===), "器は付け替わらない")
     XCTAssertTrue(wc.faces(of: group).view.shownFace?.view === wc.tabFace(of: b)?.view)
@@ -42,14 +42,14 @@ extension WindowControllerTabGroupTests {
     let (a, b) = (wc.current.tabs[0], wc.current.tabs[1])
     wc.toggleEditorFace()
 
-    wc.select(1)
+    wc.session.select(1)
     XCTAssertTrue(wc.faces(of: a.group).view.isHidden)
     XCTAssertFalse(wc.faces(of: a.group).view.isEditorOpen, "見えなくなった器は閉じる")
     XCTAssertFalse(wc.faces(of: b.group).view.isHidden)
     XCTAssertFalse(wc.faces(of: b.group).view.isEditorOpen)
     XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: b))
 
-    wc.select(0)
+    wc.session.select(0)
     XCTAssertFalse(wc.faces(of: a.group).view.isHidden)
     XCTAssertTrue(wc.faces(of: b.group).view.isHidden)
     XCTAssertFalse(wc.faces(of: a.group).view.isEditorOpen, "タブを選べば端末が出る")
@@ -216,7 +216,7 @@ extension WindowControllerTabGroupTests {
     b.report(.pwd(src.path))
     XCTAssertTrue(b.group === group, "外から入ればルートの連へ")
 
-    wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: src.path)
+    wc.session.openTab(workspaceIndex: wc.activeWorkspace, cwd: src.path)
     XCTAssertTrue(try XCTUnwrap(wc.activeTab).group === group, "下で開いた新しいタブもルートの連へ")
   }
 
@@ -237,10 +237,10 @@ extension WindowControllerTabGroupTests {
     try JSONEncoder().encode(file).write(to: workspacesFile())
     let wc = WindowController(terminals: TabTerminalsFake())
     let (a, b) = (wc.current.tabs[0], wc.current.tabs[1])
-    wc.select(1)
-    wc.switchWorkspace(to: 0)
+    wc.session.select(1)
+    wc.session.switchWorkspace(to: 0)
 
-    wc.closeTab(a, origin: .controlAPI)
+    wc.session.closeTab(a, origin: .controlAPI)
 
     XCTAssertTrue(
       wc.faces(of: b.group).view.tabFaces.map(\.view).elementsEqual(

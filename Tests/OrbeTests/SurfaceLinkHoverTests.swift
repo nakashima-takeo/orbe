@@ -173,11 +173,11 @@ final class SurfaceLinkHoverTests: OrbeTestCase {
     }
 
     try showHover("https://example.com/detach", on: surface, ptr: ptr)
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     XCTAssertNil(surface.window, "前提: ワークスペース切替で旧端末はウィンドウから外れる")
     XCTAssertNil(surface.linkHover, "デタッチ時にオーバーレイを破棄する")
 
-    wc.switchWorkspace(to: 0)
+    wc.session.switchWorkspace(to: 0)
     window.contentView?.layoutSubtreeIfNeeded()
     XCTAssertNotNil(surface.window)
     try showHover("https://example.com/reattached", on: surface, ptr: ptr)

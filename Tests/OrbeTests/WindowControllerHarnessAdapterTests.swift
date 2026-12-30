@@ -106,7 +106,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       wc.dismissPalette()
       wc.openHarnessAdapterSettings(focusing: .claude, sourceTab: harnessTab)
       XCTAssertTrue(wc.pendingAdapterRetryTab === harnessTab)
-      wc.closeTab(harnessTab, origin: .controlAPI)
+      wc.session.closeTab(harnessTab, origin: .controlAPI)
     }
     nextTurn()
     XCTAssertNil(wc.pendingAdapterRetryTab, "閉鎖済みタブを強参照保持してリークさせない")
@@ -168,7 +168,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       }, "両タブとも codex 未導入失敗で停止")
 
     wc.openHarnessAdapterSettings(focusing: .codex, sourceTab: fgTab)
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
       scope: .global)
     nextTurn()
@@ -219,7 +219,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
 
     let savedTab = wc.current.tabs[1]
     let savedBody = try XCTUnwrap(savedTab.harnessBody)
-    wc.select(.tab(savedTab))
+    wc.session.select(.tab(savedTab))
     pumpMain(
       until: {
         !savedBody.isConnecting && savedBody.connectFailure == .adapterNotInstalled(.claude)
@@ -228,7 +228,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
 
     wc.openHarnessAdapterSettings(focusing: .claude, sourceTab: savedTab)
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandCodex, fakeACPCommand(cliStyle: "codex")),
       scope: .workspace, target: wc.workspaces[0])
     nextTurn()
@@ -239,7 +239,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     _ = try AdapterSupport.seedManagedBinary(
       in: try harnessAdaptersFolder(),
       seed: .init(kind: .claude, version: "1.0.0", body: claudeBody))
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
       scope: .workspace, target: wc.workspaces[1])
     nextTurn()
@@ -248,7 +248,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       "他 workspace スコープの設定変更は WS0 のタブへ波及しない")
 
     XCTAssertTrue(wc.pendingAdapterRetryTab === savedTab, "自動再接続の発火前は遷移元タブを保持")
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
       scope: .workspace, target: wc.workspaces[0])
     pumpMain(
@@ -285,7 +285,7 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertTrue(
       wc.harnessAdapterCoordinator.isTerminating,
       "beginTerminationGuard が adapterCoordinator へ終了ガードを伝播する")
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandCodex, fakeACPCommand(cliStyle: "codex")),
       scope: .global)
     XCTAssertEqual(

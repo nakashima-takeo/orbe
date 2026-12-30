@@ -70,7 +70,7 @@ final class RenderedWindowTests: OrbeTestCase {
     try view.run("document.scrollingElement.scrollTop = 600")
     pumpMain(until: { place() != start }, "読んでいる所が届く")
 
-    wc.select(1)
+    wc.session.select(1)
     wc.toggleEditorFace()
     try assertReads("two", wc, "2 つ目のタブへ移る")
     wc.toggleEditorFace()
@@ -85,7 +85,7 @@ final class RenderedWindowTests: OrbeTestCase {
     try view.wait(
       until: "return document.body.innerText.includes('閉じている間の字')", "閉じている間に変わった本文が出る")
 
-    wc.select(0)
+    wc.session.select(0)
     wc.toggleEditorFace()
     try assertReads("one", wc, "1 つ目のタブへ戻る")
     let top = try XCTUnwrap(

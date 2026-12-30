@@ -123,7 +123,7 @@ extension WindowController {
     if openFirst(of: notified + conversations) == nil,
       let index = workspaces.firstIndex(where: { $0.id == notice.job.workspace })
     {
-      switchWorkspace(to: index)
+      session.switchWorkspace(to: index)
     }
     if model.overlay != .none { dismissPalette() }
   }
@@ -161,7 +161,7 @@ extension WindowController {
           cwd: folder, conversationId: conversation.id, intoWorkspaceAt: index)
       else { return nil }
       tab = restored.tab
-      select(.tab(tab), inWorkspaceAt: index)
+      session.select(.tab(tab), inWorkspaceAt: index)
     }
     MainActor.assumeIsolated {
       guard let body = tab.harnessBody, case .live(let hub) = body.binding,

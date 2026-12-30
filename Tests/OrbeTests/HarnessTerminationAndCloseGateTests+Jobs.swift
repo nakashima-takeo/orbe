@@ -21,12 +21,12 @@ extension HarnessTerminationAndCloseGateTests {
       wc.session.onWorkspaceRemoved = { removed.append($0) }
       wc.jobsToConfirm = { $0 == target ? jobs : HarnessCloseGate.WorkspaceJobs() }
 
-      wc.closeWorkspace(index, origin: .gesture)
+      wc.closeWorkspace(index)
       wc.window.endSheet(
         try XCTUnwrap(wc.window.attachedSheet, "\(jobs)"), returnCode: .alertSecondButtonReturn)
       XCTAssertEqual(removed, [], "取り消すと、ジョブを消さない: \(jobs)")
 
-      wc.closeWorkspace(index, origin: .gesture)
+      wc.closeWorkspace(index)
       wc.window.endSheet(
         try XCTUnwrap(wc.window.attachedSheet, "\(jobs)"), returnCode: .alertFirstButtonReturn)
       XCTAssertEqual(removed, [target], "\(jobs)")
@@ -134,7 +134,7 @@ extension HarnessTerminationAndCloseGateTests {
     }
     XCTAssertEqual(asked, [[.job], [.job]])
 
-    wc.closeWorkspace(index, origin: .gesture)
+    wc.closeWorkspace(index)
     wc.window.endSheet(
       try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
 

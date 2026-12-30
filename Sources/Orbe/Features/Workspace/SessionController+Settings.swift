@@ -2,6 +2,30 @@ import Foundation
 import OrbeSound
 
 extension SessionController {
+  func applySetting(
+    _ change: SettingChange, scope: SettingsScope, target: Workspace? = nil
+  ) {
+    let target = target ?? current
+    switch scope {
+    case .global:
+      settingsStore.applyGlobal(change)
+    case .workspace:
+      guard SettingsRegistry.descriptor(change.id).allowsWorkspaceOverride else { return }
+      var override = target.settingsOverride ?? SettingsLayer()
+      override.apply(change)
+      target.settingsOverride = override.isEmpty ? nil : override
+      scheduleSave()
+    }
+    if SettingsRegistry.customSoundSourceIDs.contains(change.id) { collectCustomSoundGarbage() }
+    onChange?(.settingApplied(change, scope, target))
+  }
+
+  func setDefaultAgent(_ command: String) {
+    let scope: SettingsScope =
+      current.settingsOverride?[SettingKeys.defaultAgent] != nil ? .workspace : .global
+    applySetting(SettingChange(SettingKeys.defaultAgent, command), scope: scope)
+  }
+
   func collectCustomSoundGarbage() {
     var referenced: Set<String> = []
     var layers = [settingsStore.global]

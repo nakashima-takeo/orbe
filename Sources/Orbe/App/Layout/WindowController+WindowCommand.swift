@@ -5,13 +5,13 @@ extension WindowController {
     switch command {
     case .closeTab: closeActiveTab()
     case .showClosedAgentsPalette: showClosedAgentsPalette()
-    case .nextTab: nextTab()
-    case .prevTab: prevTab()
+    case .nextTab: session.nextTab()
+    case .prevTab: session.prevTab()
     case .switchWorkspace: showWorkspacePalette()
     case .launchDefaultAgent: launchDefaultAgent()
     case .showAgentPalette: showAgentPalette()
     case .showWorktreePalette: showWorktreePalette()
-    case .newTab: newTab()
+    case .newTab: session.newTab()
     case .openEditor: openEditor()
     case .renameTab: beginTabRename()
     case .showSettings: showSettingsPalette()
@@ -24,7 +24,7 @@ extension WindowController {
 
   private func closeActiveTab() {
     guard let tab = activeTab else { return }
-    DispatchQueue.main.async { [weak self, weak tab] in self?.closeTab(tab, origin: .gesture) }
+    DispatchQueue.main.async { [weak self, weak tab] in self?.closeTab(tab) }
   }
 
   private func openEditor() {

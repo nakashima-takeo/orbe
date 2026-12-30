@@ -22,7 +22,7 @@ extension WindowController {
         workspaces.firstIndex { $0.rootPath == last.workspace.rootPath }
         ?? store.appendWorkspace(name: last.workspace.name, rootPath: last.workspace.rootPath)
       guard
-        let restored = restoreDormantTab(
+        let restored = session.restoreDormantTab(
           TabState(
             cwd: last.cwd,
             agent: AgentSession(command: last.agent.command, sessionId: last.agent.sessionId),

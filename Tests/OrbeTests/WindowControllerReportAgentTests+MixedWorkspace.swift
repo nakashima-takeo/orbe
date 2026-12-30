@@ -79,7 +79,7 @@ extension WindowControllerReportAgentTests {
     fixture.wc.flushChrome()
     let liveTab = try XCTUnwrap(fixture.workspace.tabs.first { $0.activated })
 
-    fixture.wc.closeTab(liveTab, origin: .controlAPI)
+    fixture.wc.session.closeTab(liveTab, origin: .controlAPI)
     fixture.wc.flushChrome()
 
     XCTAssertFalse(fixture.workspace.activated)

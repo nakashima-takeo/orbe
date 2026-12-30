@@ -42,7 +42,7 @@ final class WindowControllerHomeTests: OrbeTestCase {
   }
 
   private func showHome() throws -> (body: HarnessTabBody, stream: HarnessStreamModel) {
-    wc.switchWorkspace(to: try XCTUnwrap(wc.store.homeIndex))
+    wc.session.switchWorkspace(to: try XCTUnwrap(wc.store.homeIndex))
     let body = try XCTUnwrap(wc.activeTab?.harnessBody)
     return (body, try XCTUnwrap(wc.harnessHost(of: body)?.streamModel))
   }
@@ -65,7 +65,7 @@ final class WindowControllerHomeTests: OrbeTestCase {
     first.body.stash.update(seq: firstItem.seq, text: "改稿")
     first.body.stash.remove(seq: discarded.seq)
     first.stream.composer.updateDraftFromUser("  一行目\0\n二行目  ")
-    wc.switchWorkspace(to: 0)
+    wc.session.switchWorkspace(to: 0)
     wc.finalizeHarnessForTermination()
     wc.session.flushSave()
 
@@ -337,7 +337,7 @@ extension WindowControllerHomeTests {
       return XCTFail("Home の画面のまま理由を示す: \(home.stream.screenMode)")
     }
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()), scope: .global)
 
     XCTAssertTrue(home.body.isConnecting, "同じ文で自動で始まる")
@@ -351,7 +351,7 @@ extension WindowControllerHomeTests {
     global[SettingKeys.harnessAdapterCommandCodex] = fakeACPCommand(cliStyle: "codex")
     try launch(global: global)
     func selectElsewhere(_ kind: HarnessAgentKind) throws {
-      wc.switchWorkspace(to: 0)
+      wc.session.switchWorkspace(to: 0)
       try wc.harnessConfigStore.recordManualSelection(kind: kind, model: nil)
     }
     try selectElsewhere(.claude)

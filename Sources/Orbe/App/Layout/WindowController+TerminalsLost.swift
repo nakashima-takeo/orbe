@@ -1,36 +1,7 @@
 import AppKit
 
 extension WindowController {
-  func wireTerminals() {
-    terminals.onListed = { [weak self] in
-      self?.reconcile(with: $0, isRemainingHost: $1)
-    }
-    terminals.onUnavailable = { [weak self] in self?.beginAwaitingWork() }
-    terminals.onLost = { [weak self] showsNotice in
-      self?.reopenLostTerminals(showsNotice: showsNotice)
-    }
-  }
-
-  private func reopenLostTerminals(showsNotice: Bool) {
-    guard !isTerminatingHarness else { return }
-    let lost = store.allTabs().map(\.tab).filter { $0.terminalBody?.terminal.status == .lost }
-    guard !lost.isEmpty else { return }
-    let ended = lost.compactMap { $0.returnToDormant(with: terminals.makeTerminal(for: $0.id)) }
-    releaseTabFaces(of: lost)
-    reconcileTabFaces()
-    ended.forEach { $0.close() }
-    if lost.contains(where: { $0 === activeTab }) {
-      renderSelection()
-    } else {
-      reconcileContent()
-      refreshChrome()
-      scheduleHiddenWakes(for: current)
-    }
-    session.scheduleSave()
-    if showsNotice, presentsUI { showReopenedNotice() }
-  }
-
-  private func showReopenedNotice() {
+  func showReopenedNotice() {
     guard !isShowingReopenedNotice else { return }
     isShowingReopenedNotice = true
     MainActor.assumeIsolated {

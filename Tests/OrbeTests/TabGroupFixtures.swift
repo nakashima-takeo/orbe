@@ -5,6 +5,11 @@ import XCTest
 @testable import Orbe
 
 extension GroupFaces {
+  func rekey(_ key: String) {
+    group.rekey(key)
+    groupDidRekey()
+  }
+
   @MainActor
   func rename(_ url: URL, to name: String) -> Bool {
     let move = PathMove(renaming: url.path, to: name)

@@ -48,14 +48,14 @@ extension HarnessTerminationAndCloseGateTests {
     composer.updateDraftFromUser("本文")
     edit(try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned))
 
-    wc.closeTab(tab, origin: .gesture)
+    wc.closeTab(tab)
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertThirdButtonReturn)
     XCTAssertFalse(wc.isConfirmingClose)
     XCTAssertEqual(wc.current.tabs.count, 1)
     XCTAssertEqual(try store.loadStash(scope: scope).map(\.text), ["控え"])
     XCTAssertEqual(try store.loadComposerDraft(scope: scope), "本文")
 
-    wc.closeTab(tab, origin: .gesture)
+    wc.closeTab(tab)
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertSecondButtonReturn)
     XCTAssertTrue(wc.current.tabs.isEmpty)
     store.flushPendingComposerDrafts()
@@ -90,7 +90,7 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(popover.editedText, "二")
     XCTAssertEqual(body.stash.items.map(\.text), ["一"])
 
-    wc.closeWorkspace(0, origin: .gesture)
+    wc.closeWorkspace(0)
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertFirstButtonReturn)
     XCTAssertFalse(wc.workspaces.contains { $0 === workspace })
     let scope = HarnessConversationScope.conversation(body.conversationId)
@@ -105,10 +105,11 @@ extension HarnessTerminationAndCloseGateTests {
       let expected: [String]
     }
     let closeTab = { (wc: WindowController, tab: WorkspaceTab) in
-      wc.closeTab(tab, origin: .controlAPI)
+      wc.session.closeTab(tab, origin: .controlAPI)
     }
     let closeWorkspace = { (wc: WindowController, tab: WorkspaceTab) in
-      wc.closeWorkspace(try XCTUnwrap(wc.store.workspaceIndex(of: tab)), origin: .controlAPI)
+      wc.session.closeWorkspace(
+        try XCTUnwrap(wc.store.workspaceIndex(of: tab)), origin: .controlAPI)
     }
     let cases = [
       Case(name: "タブ・追加中", row: .add, close: closeTab, expected: ["書いている途中", "既存"]),
@@ -187,7 +188,7 @@ extension HarnessTerminationAndCloseGateTests {
     let body = try XCTUnwrap(tab.harnessBody)
     try beginComposition(in: body, of: wc)
 
-    wc.closeTab(tab, origin: .controlAPI)
+    wc.session.closeTab(tab, origin: .controlAPI)
 
     XCTAssertNil(wc.store.workspaceIndex(of: tab))
     let database = try wc.harnessConversationStore.requireDatabase()
@@ -243,9 +244,9 @@ extension HarnessTerminationAndCloseGateTests {
     let edited = try openDraft(in: wc)
     let popover = try write("書いている途中", in: .add, of: edited, in: wc)
 
-    wc.closeTab(controlled, origin: .controlAPI)
-    wc.closeTab(gestured, origin: .gesture)
-    wc.closeWorkspace(
+    wc.session.closeTab(controlled, origin: .controlAPI)
+    wc.closeTab(gestured)
+    wc.session.closeWorkspace(
       try XCTUnwrap(wc.workspaces.firstIndex { $0 === other }), origin: .controlAPI)
     XCTAssertEqual(main.tabs.map(\.id), [edited.id], "前提: ほかのタブは閉じた")
     XCTAssertFalse(wc.workspaces.contains { $0 === other }, "前提: ほかの workspace は消えた")

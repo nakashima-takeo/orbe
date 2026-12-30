@@ -16,7 +16,7 @@ extension WindowControllerClosedAgentsTests {
     try withFullDisk(in: harnessConversationsFolder()) {
       try hub(of: tab).submitHuman("!say second")
       pumpMain(until: { (try? messages(of: tab).count) == 2 }, "返答が届かない")
-      wc.closeTab(tab, origin: .gesture)
+      wc.closeTab(tab)
       pumpMain(until: { !wc.hasAnyLiveHarnessEntries }, "会話が終わらない")
 
       XCTAssertEqual(
@@ -29,7 +29,7 @@ extension WindowControllerClosedAgentsTests {
         try hub(of: restored).entries(forSession: "s1")
           .contains { if case .cancelled = $0 { true } else { false } },
         "終わった会話を、中断されたものとして開いている")
-      wc.closeTab(restored, origin: .gesture)
+      wc.closeTab(restored)
       pumpMain(until: { !wc.hasAnyLiveHarnessEntries }, "会話が終わらない")
     }
     finish(wc)
@@ -49,7 +49,7 @@ extension WindowControllerClosedAgentsTests {
     pumpMain(until: { !wc.hasAnyLiveHarnessEntries }, "会話が終わらない")
 
     try withFullDisk(in: harnessConversationsFolder()) {
-      wc.closeTab(tab, origin: .gesture)
+      wc.closeTab(tab)
 
       XCTAssertNil(try XCTUnwrap(written(id, by: wc)).closure, "前提: 書けていない")
       wc.showClosedAgentsPalette()

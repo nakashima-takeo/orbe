@@ -15,4 +15,20 @@ extension SessionController {
     let key = GitWorktreeRoot.root(of: cwd)
     return group(forKey: key, in: ws) ?? TabGroup(key: key)
   }
+
+  func moveToGroup(_ tab: WorkspaceTab, key: String) {
+    guard let ws = store.workspaceIndex(of: tab).map({ workspaces[$0] }) else { return }
+    let old = tab.group
+    let dest = group(forKey: key, in: ws, excluding: tab)
+    if store.allTabs(in: ws).contains(where: { $0 !== tab && $0.group === old }) {
+      tab.group = dest ?? TabGroup(key: key)
+    } else if let dest {
+      dest.addDocuments(of: old)
+      onChange?(.groupsMerging(from: old, into: dest))
+      tab.group = dest
+    } else {
+      old.rekey(key)
+      onChange?(.groupRekeyed(old))
+    }
+  }
 }

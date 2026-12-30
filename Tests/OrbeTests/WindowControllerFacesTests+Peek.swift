@@ -66,7 +66,7 @@ extension WindowControllerFacesTests {
     option.hold()
     XCTAssertEqual(mode(wc), .peek, "前提")
 
-    wc.select(0)
+    wc.session.select(0)
     XCTAssertEqual(mode(wc), .tab, "タブ行のクリックで端末")
     wc.showInEditor(tab)
 

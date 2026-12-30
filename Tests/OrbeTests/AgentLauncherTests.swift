@@ -143,7 +143,7 @@ final class AgentLauncherTests: OrbeTestCase {
     XCTAssertEqual(wc.model.agentPalette?.render.rows.map(\.enabled), [false])
     wc.dismissPalette()
 
-    wc.applySetting(SettingChange(SettingKeys.defaultAgent, "harness"), scope: .global)
+    wc.session.applySetting(SettingChange(SettingKeys.defaultAgent, "harness"), scope: .global)
     wc.launchDefaultAgent()
     XCTAssertEqual(wc.current.tabs.map { $0.harnessBody != nil }, [true])
 
@@ -154,7 +154,7 @@ final class AgentLauncherTests: OrbeTestCase {
           && AppStatePersistence.load()?.cachedShellPath == "/usr/bin:/bin"
       },
       "初回検出完了とキャッシュ反映")
-    wc.applySetting(SettingChange(SettingKeys.defaultAgent, nil), scope: .global)
+    wc.session.applySetting(SettingChange(SettingKeys.defaultAgent, nil), scope: .global)
     wc.launchDefaultAgent()
     XCTAssertEqual(wc.current.tabs.map { $0.harnessBody != nil }, [true, true])
   }
@@ -235,7 +235,7 @@ extension AgentLauncherTests {
     nextTurn()
     XCTAssertFalse(wc.agentLauncher.hasResolvedCatalog, "前提: ターン経過後も初回検出未完了")
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.agentCommandClaude, "FOO=1 claude"), scope: .global)
     wc.showAgentPalette()
     let customPalette = try XCTUnwrap(wc.model.agentPalette)
@@ -244,8 +244,8 @@ extension AgentLauncherTests {
     XCTAssertEqual(customPalette.render.rows.map(\.label), ["● claude", "  harness"])
     customPalette.goBack()
 
-    wc.applySetting(SettingChange(SettingKeys.agentCommandClaude, nil), scope: .global)
-    wc.applySetting(
+    wc.session.applySetting(SettingChange(SettingKeys.agentCommandClaude, nil), scope: .global)
+    wc.session.applySetting(
       SettingChange(SettingKeys.defaultAgent, AgentLaunchOption.harnessCommand), scope: .global)
     wc.showAgentPalette()
     let explicitPalette = try XCTUnwrap(wc.model.agentPalette)
@@ -254,7 +254,7 @@ extension AgentLauncherTests {
     XCTAssertEqual(explicitPalette.render.rows.map(\.label), ["● harness"])
     explicitPalette.goBack()
 
-    wc.applySetting(SettingChange(SettingKeys.defaultAgent, nil), scope: .global)
+    wc.session.applySetting(SettingChange(SettingKeys.defaultAgent, nil), scope: .global)
     wc.showAgentPalette()
     let pendingPalette = try XCTUnwrap(wc.model.agentPalette)
     XCTAssertTrue(pendingPalette.isDetecting)

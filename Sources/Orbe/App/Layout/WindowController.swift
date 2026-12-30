@@ -99,14 +99,15 @@ final class WindowController: NSObject, NSWindowDelegate {
 
     HomeFolder.ensureDirectory()
     if let file = session.savedFile.take() {
-      restore(from: file)
+      restoreWindowSize(file.windowSize)
+      session.restore(from: file)
     } else {
       let home = FileManager.default.homeDirectoryForCurrentUser.path
       store.load(workspaces: [Workspace(name: "default", rootPath: home)], activeWorkspace: 0)
-      newTab()
+      session.newTab()
       applyActiveWorkspaceConfig()
     }
-    ensureHome()
+    session.ensureHome()
     agentLauncher.onDetect = { [weak self] in self?.agentDetectionDidFinish($0) }
     agentLauncher.syncAgentPluginOnLaunch()
     showFirstRunFlow()
@@ -120,14 +121,14 @@ final class WindowController: NSObject, NSWindowDelegate {
   }
 
   private func wireChromeCallbacks() {
-    statusModel.onSelect = { [weak self] i in self?.select(i) }
+    statusModel.onSelect = { [weak self] i in self?.session.select(i) }
     statusModel.onSelectHome = { [weak self] in
       guard let self, let home = store.home else { return }
-      select(.tab(home.tab))
+      session.select(.tab(home.tab))
     }
     statusModel.onCloseTab = { [weak self] i in
       guard let self, self.current.tabs.indices.contains(i) else { return }
-      self.closeTab(self.current.tabs[i], origin: .gesture)
+      self.closeTab(self.current.tabs[i])
     }
     statusModel.onResetAgentState = { [weak self] id in
       guard let self, let tab = self.current.tabs.first(where: { $0.id == id }) else { return }
@@ -141,12 +142,10 @@ final class WindowController: NSObject, NSWindowDelegate {
     hostingView.onWindowCommand = { [weak self] in self?.handleWindowKeyCommand($0) ?? false }
     hostingView.onOverlayKeyEquivalent = { [weak self] in self?.handleOverlayKey($0) ?? false }
     statusModel.onReorder = { [weak self] from, to in
-      guard let self, self.store.moveTab(from: from, to: to) else { return }
-      self.tabsDidReorder()
+      self?.session.moveTab(from: from, to: to)
     }
     statusModel.onReorderSegment = { [weak self] from, to in
-      guard let self, self.store.moveSegment(containing: from, to: to) else { return }
-      self.tabsDidReorder()
+      self?.session.moveSegment(containing: from, to: to)
     }
     model.onOverlayChange = { [weak self] in self?.overlayDidChange() }
     window.keyViewBlockedSubtree = { [weak self] in
@@ -163,22 +162,12 @@ final class WindowController: NSObject, NSWindowDelegate {
     wireOptionHold()
     wireHarnessWindowEvents()
     wireHarnessRuntime()
-    wireTerminals()
+    wireSession()
   }
 
   private func wireOptionHold() {
     optionHold.windowAllows = { [weak self] in self?.allowsPeek ?? false }
     optionHold.onChange = { [weak self] in self?.optionHoldDidChange() }
-  }
-
-  func tabsDidReorder() {
-    endTabRenameIfDetached()
-    refreshChrome()
-    session.scheduleSave()
-  }
-
-  func newTab() {
-    openTab(workspaceIndex: activeWorkspace, cwd: nil)
   }
 
   func refreshChrome() {

@@ -74,7 +74,7 @@ final class WindowControllerWorktreePaletteBaseTests: OrbeTestCase {
     XCTAssertTrue(
       waitUntil(20) { palette.items.contains { $0.action == .open(.directory(path: toplevel)) } })
     palette.chooseTarget(at: try XCTUnwrap(palette.targets.firstIndex(of: .shell)))
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     XCTAssertEqual(wc.current.name, "other", "前提: アクティブな workspace が替わった")
 
     palette.activate(
@@ -106,7 +106,7 @@ final class WorktreePaletteWorkspaceBindingTests: OrbeTestCase {
     XCTAssertEqual(wc.model.worktreePaletteProvider?.previousBase, "origin/rel")
     wc.dismissPalette()
 
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     wc.showWorktreePalette()
     defer { wc.dismissPalette() }
     XCTAssertNil(wc.model.worktreePaletteProvider?.previousBase, "別の workspace の前回は読まない")
@@ -129,7 +129,7 @@ final class WorktreePaletteWorkspaceBindingTests: OrbeTestCase {
     XCTAssertEqual(palette.selectedBaseChoice?.role, .defaultBranch, "前提: 前回が無いので既定から作る")
 
     palette.activate()
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
 
     XCTAssertTrue(waitUntil(20) { wc.workspaces[0].tabs.count == 1 }, "開いた workspace にタブが開く")
     XCTAssertTrue(

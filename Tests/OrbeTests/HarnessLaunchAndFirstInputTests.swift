@@ -146,7 +146,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     XCTAssertTrue(Support.messages(in: bgHub, sessionId: "s1").contains("bg-immediate"))
     XCTAssertNil(bgBody.pendingFirstInput)
 
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     nextTurn()
     guard case .live(let afterSelectHub) = bgBody.binding else {
       return XCTFail("選択後も .live が維持されるべき")
@@ -278,7 +278,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     }
     XCTAssertTrue(afterRetryHub === initialHub)
 
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     nextTurn()
     XCTAssertFalse(bgBody.isConnecting)
     guard case .live(let afterSelectHub) = bgBody.binding else {

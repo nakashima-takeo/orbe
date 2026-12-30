@@ -101,8 +101,8 @@ final class GroupFaces {
     onWindowCommand?(command)
   }
 
-  func rekey(_ key: String) {
-    group.rekey(key)
+  func groupDidRekey() {
+    let key = group.key
     view.editor.setRoot(key)
     MainActor.assumeIsolated {
       editor.rootDidChange(to: key, defaultScreen: Self.defaultScreen(of: key))

@@ -1,5 +1,4 @@
 import AppKit
-import OrbeEditorCore
 
 extension WindowController {
   typealias HarnessResumeConnector =
@@ -84,14 +83,14 @@ extension WindowController {
     conversationId: UUID = UUID(),
     explicitTitle: String? = nil,
     selects: Bool = true
-  ) -> OpenedTab? {
+  ) -> SessionController.OpenedTab? {
     guard !isTerminatingHarness, workspaces.indices.contains(workspaceIndex),
       !store.containsHarnessConversation(conversationId)
     else { return nil }
     let ws = workspaces[workspaceIndex]
     let initialCwd = cwd ?? store.baseDirectory(inWorkspaceAt: workspaceIndex)
     let (draft, inspection) = makeInitialDraft(for: ws)
-    let tab = wire(
+    let tab = session.wire(
       WorkspaceTab(
         id: session.tabIds.next(),
         harnessConversationId: conversationId,
@@ -100,7 +99,7 @@ extension WindowController {
         binding: .fresh(draft: draft, environment: inspection.environment),
         explicitTitle: explicitTitle
       ))
-    return place(
+    return session.place(
       tab, workspaceIndex: workspaceIndex, selection: selects ? .tab : .unselected)
   }
 
@@ -115,7 +114,7 @@ extension WindowController {
       !store.containsHarnessConversation(conversationId)
     else { return nil }
     let ws = workspaces[index]
-    let tab = makeDormantHarnessTab(
+    let tab = session.makeDormantHarnessTab(
       id: session.tabIds.next(),
       conversationId: conversationId,
       cwd: cwd,
@@ -125,67 +124,12 @@ extension WindowController {
     )
     _ = store.insertTabUnselected(tab, intoWorkspaceAt: index)
     if index == activeWorkspace, activeTab === tab {
-      renderSelection()
+      session.selectionDidChange()
     } else {
       refreshChrome()
     }
     session.scheduleSave()
     return TabRef(workspaceIndex: index, tab: tab)
-  }
-
-  // swiftlint:disable:next function_parameter_count
-  func makeDormantHarnessTab(
-    id: Int,
-    conversationId: UUID,
-    cwd: String,
-    explicitTitle: String?,
-    group: TabGroup,
-    in workspace: Workspace
-  ) -> WorkspaceTab {
-    weak var weakTab: WorkspaceTab?
-    let tab = WorkspaceTab(
-      id: id,
-      harnessConversationId: conversationId,
-      origin: origin(of: conversationId),
-      cwd: cwd,
-      group: group,
-      binding: .dormant,
-      explicitTitle: explicitTitle,
-      rebind: { [weak self, weak workspace] body in
-        self?.rebindHarnessTab(body: body, tab: weakTab, workspace: workspace)
-      }
-    )
-    weakTab = tab
-    tab.harnessBody?.isUsedByJobRun = { [weak self] in
-      self?.session.isUsedByJobRun(conversationId) == true
-    }
-    return wire(tab)
-  }
-
-  private func origin(of conversation: UUID) -> HarnessConversationOrigin {
-    MainActor.assumeIsolated {
-      harnessHubRegistry.activeHub(for: conversation.uuidString)?.origin
-        ?? (harnessConversationStore.isJobConversation(conversation) ? .job : .manual)
-    }
-  }
-
-  @MainActor
-  private func rebindHarnessTab(
-    body: HarnessTabBody,
-    tab: WorkspaceTab?,
-    workspace: Workspace?
-  ) {
-    loadAndBindConversation(body: body, tab: tab, workspace: workspace)
-  }
-
-  func syncHarnessCwd(_ tab: WorkspaceTab) {
-    let key = GitWorktreeRoot.root(of: tab.cwd)
-    if key != tab.groupKey {
-      moveToGroup(tab, key: key)
-      _ = store.regroup(tab)
-      releaseFacesOfRemovedGroups()
-    }
-    session.scheduleSave()
   }
 
   func hasActiveOrWaitingHarnessWork(_ tab: WorkspaceTab) -> Bool {
@@ -227,113 +171,6 @@ extension WindowController {
       body.cancelResumeTask()
     }
     harnessRuntime.finalizeForTermination()
-  }
-
-  struct ControlTabLocation {
-    let cwd: String
-    let groupKey: String
-    let needsGroupConvergence: Bool
-  }
-
-  func resolveControlLocation(for tab: WorkspaceTab) -> ControlTabLocation {
-    guard !isTerminatingHarness, let body = tab.harnessBody, case .dormant = body.binding else {
-      return ControlTabLocation(
-        cwd: tab.cwd, groupKey: tab.group.key, needsGroupConvergence: false)
-    }
-    let savedCwd: String? = MainActor.assumeIsolated {
-      try? harnessConversationStore.loadConversation(id: body.conversationId.uuidString).cwd
-    }
-    guard let savedCwd, savedCwd != tab.cwd else {
-      return ControlTabLocation(
-        cwd: tab.cwd, groupKey: tab.group.key, needsGroupConvergence: false)
-    }
-    let effectiveKey = GitWorktreeRoot.root(of: savedCwd)
-    return ControlTabLocation(
-      cwd: savedCwd, groupKey: effectiveKey, needsGroupConvergence: effectiveKey != tab.group.key)
-  }
-
-  func openInControlEditor(
-    for tab: WorkspaceTab, in workspace: Workspace, location: ControlTabLocation, file url: URL
-  ) throws {
-    try openInControlEditor(
-      for: tab, in: workspace, convergingGroup: location.needsGroupConvergence,
-      prevalidate: {
-        try prevalidateDormantOpenFile(
-          url, for: tab, effectiveKey: location.groupKey, in: workspace)
-      },
-      open: { try $0.openFile(url) })
-  }
-
-  func openInControlEditor(
-    for tab: WorkspaceTab, in workspace: Workspace, location: ControlTabLocation,
-    diff key: EditorDiff.Key
-  ) throws {
-    try openInControlEditor(
-      for: tab, in: workspace, convergingGroup: location.needsGroupConvergence,
-      prevalidate: {
-        try prevalidateDormantOpenDiff(
-          key, for: tab, effectiveKey: location.groupKey, in: workspace)
-      },
-      open: { try $0.openDiff(key) })
-  }
-
-  private func openInControlEditor(
-    for tab: WorkspaceTab,
-    in workspace: Workspace,
-    convergingGroup: Bool,
-    prevalidate: () throws -> Void,
-    open: (GroupFaces) throws -> Void
-  ) throws {
-    if convergingGroup {
-      try prevalidate()
-      session.wakeTab(tab, in: workspace)
-    }
-    do {
-      try open(faces(of: tab.group))
-    } catch {
-      if convergingGroup {
-        if statusModel.editingIndex != nil, workspace === current { endTabRename() }
-        reconcileContent()
-        refreshChrome()
-      }
-      throw error
-    }
-    showInEditor(tab)
-    focusSelection()
-  }
-
-  private func prevalidateDormantOpenFile(
-    _ url: URL, for tab: WorkspaceTab, effectiveKey: String, in workspace: Workspace
-  ) throws {
-    let resolved = url.resolvingSymlinksInPath()
-    let dest = session.group(forKey: effectiveKey, in: workspace, excluding: tab).map(faces(of:))
-    let hasSibling = store.allTabs(in: workspace).contains { $0 !== tab && $0.group === tab.group }
-    try MainActor.assumeIsolated {
-      if dest?.editor.heldDocuments.contains(where: { $0.url == resolved }) == true
-        || (!hasSibling && faces(of: tab.group).editor.document(at: resolved) != nil)
-      {
-        return
-      }
-      _ = try EditorDocument.read(resolved)
-      guard editorSurfaces.make() != nil, editorSurfaces.makeStack(.document) != nil else {
-        throw EditorSurfaceError.noMetalDevice
-      }
-    }
-  }
-
-  private func prevalidateDormantOpenDiff(
-    _ key: EditorDiff.Key, for tab: WorkspaceTab, effectiveKey: String, in workspace: Workspace
-  ) throws {
-    let dest = session.group(forKey: effectiveKey, in: workspace, excluding: tab).map(faces(of:))
-    try MainActor.assumeIsolated {
-      if dest?.editor.diff(in: key.kind.slot)?.id == key { return }
-      guard editorSurfaces.makeStack(.thumbs) != nil,
-        editorSurfaces.make() != nil,
-        editorSurfaces.makeStack(.document) != nil
-      else {
-        throw EditorSurfaceError.noMetalDevice
-      }
-    }
   }
 
   func confirmCloseBusy(

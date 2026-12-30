@@ -84,7 +84,7 @@ extension WindowController {
     guard let index = workspaces.firstIndex(where: { $0 === workspace }) else { return }
     switch target {
     case .agent(.cli(let agent)):
-      openTab(
+      session.openTab(
         workspaceIndex: index, cwd: dir,
         command: AgentCatalog.startCommand(
           agent,
@@ -96,7 +96,7 @@ extension WindowController {
         workspaceIndex: index, cwd: dir,
         firstInput: firstInput.map { WorktreePaletteFirstInput.text(for: $0, l10n: localization) })
     case .shell:
-      openTab(workspaceIndex: index, cwd: dir)
+      session.openTab(workspaceIndex: index, cwd: dir)
     }
     DispatchQueue.main.async { [weak self] in self?.focusSelection() }
   }

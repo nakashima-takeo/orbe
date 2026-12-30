@@ -203,8 +203,8 @@ extension HarnessWindowFocusAndRoutingTests {
       "パレット閉鎖直後の Enter は .none → .dock 進入の 350ms ガードで抑止される")
 
     advanceClock(1.0)
-    wc.select(.tab(wc.current.tabs[0]))
-    wc.select(.tab(harnessTab))
+    wc.session.select(.tab(wc.current.tabs[0]))
+    wc.session.select(.tab(harnessTab))
     flush(window)
     XCTAssertTrue(window.firstResponder === dock, "タブ切替復帰で確認カードへ戻る")
     deliverKeyDown(NSEvent.key("\r", []), to: window)

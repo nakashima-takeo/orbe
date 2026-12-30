@@ -1,37 +1,7 @@
 import AppKit
 
 extension WindowController {
-  func nextTab() {
-    guard let selection = store.nextSelection() else { return }
-    select(selection)
-  }
-  func prevTab() {
-    guard let selection = store.prevSelection() else { return }
-    select(selection)
-  }
-
-  func select(_ index: Int) {
-    guard current.tabs.indices.contains(index) else { return }
-    select(.tab(current.tabs[index]))
-  }
-
-  func select(_ selection: ScreenState.Selection) {
-    select(selection, inWorkspaceAt: activeWorkspace)
-  }
-
-  func select(
-    _ selection: ScreenState.Selection, inWorkspaceAt index: Int, inEditor: Bool = false
-  ) {
-    let switches = index != activeWorkspace
-    let changes = switches || store.screen.selection(of: current) != selection
-    guard store.recordSelection(selection, inWorkspaceAt: index, inEditor: inEditor) else { return }
-    renderSelection(animated: !changes)
-    if switches { applyActiveWorkspaceConfig() }
-    if changes { session.scheduleSave() }
-  }
-
   func renderSelection(animated: Bool = false) {
-    let ws = current
     renderedEditorTab = editorShownTab
     if animated, let tab = activeTab {
       faces(of: tab.group).view.show(facesMode(of: tab.group), animated: true)
@@ -39,46 +9,15 @@ extension WindowController {
     if statusModel.editingIndex != nil { endTabRename() }
     dismissTabAddMenuIfDetached()
     dismissHarnessPalettesIfDetached()
-    if let tab = activeTab, session.wakeTab(tab, in: ws) { makeTerminalFace(of: tab) }
+    if let tab = activeTab, !isTerminatingHarness { makeTerminalFace(of: tab) }
     reconcileContent()
     focusSelection()
     consumeVisibleTabDone()
     refreshChrome()
-    scheduleHiddenWakes(for: ws)
     if case .tab(let tab) = presentation, tab.harnessBody != nil {
       MainActor.assumeIsolated { harnessUsageStore.refreshIfStale() }
     }
     syncHomeScreen()
-  }
-
-  func mountTab(_ tab: WorkspaceTab, in ws: Workspace) {
-    guard session.wakeTab(tab, in: ws) else { return }
-    if terminals.sizeInWindow == nil, tab.isTerminal {
-      // 端末の大きさは、画面の部品がウィンドウに載るまで決まらない。
-      makeTerminalFace(of: tab)
-      reconcileTabFaces()
-      let view = faces(of: tab.group).view
-      if view.superview == nil {
-        view.isHidden = true
-        model.content.addSubview(view)
-      }
-    }
-    reconcileContent()
-  }
-
-  func scheduleHiddenWakes(for ws: Workspace) {
-    guard nextHiddenWake(in: ws) != nil else { return }
-    DispatchQueue.main.async { [weak self, weak ws] in
-      guard let self, let ws, self.current === ws, let tab = self.nextHiddenWake(in: ws)
-      else { return }
-      self.mountTab(tab, in: ws)
-      self.scheduleHiddenWakes(for: ws)
-    }
-  }
-
-  private func nextHiddenWake(in ws: Workspace) -> WorkspaceTab? {
-    guard !isTerminatingHarness, terminals.canStartTerminals else { return nil }
-    return ws.tabs.first { $0.isTerminal && !$0.activated }
   }
 
   func focusSelection() {

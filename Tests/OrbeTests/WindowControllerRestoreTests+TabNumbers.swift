@@ -7,7 +7,7 @@ extension WindowControllerRestoreTests {
   private var recordFile: URL { TestScratch.caseDir.appendingPathComponent("tab-ids.json") }
 
   private func openTab(_ wc: WindowController) throws -> WorkspaceTab {
-    let opened = try XCTUnwrap(wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: "/tmp"))
+    let opened = try XCTUnwrap(wc.session.openTab(workspaceIndex: wc.activeWorkspace, cwd: "/tmp"))
     return try XCTUnwrap(wc.current.tabs.first { $0.id == opened.tabId })
   }
 
@@ -23,7 +23,7 @@ extension WindowControllerRestoreTests {
       defer { wc.finalizeHarnessForTermination() }
       let tab = try openTab(wc)
       closed = tab.id
-      wc.closeTab(tab, origin: .controlAPI)
+      wc.session.closeTab(tab, origin: .controlAPI)
       wc.session.flushSave()
       unsaved = try openTab(wc).id
     }
@@ -79,7 +79,8 @@ extension WindowControllerRestoreTests {
         let wc = WindowController(terminals: TabTerminalsFake())
         defer { wc.finalizeHarnessForTermination() }
         given.append(try homeTabId(wc))
-        wc.closeTab(wc.current.tabs.first { $0.id == closed }, origin: .controlAPI)
+        wc.session.closeTab(
+          try XCTUnwrap(wc.current.tabs.first { $0.id == closed }), origin: .controlAPI)
         wc.session.flushSave()
       }
 

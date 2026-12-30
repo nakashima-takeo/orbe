@@ -41,7 +41,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
 
     wc.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
-    wc.closeTab(tab, origin: .gesture)
+    wc.closeTab(tab)
 
     let events = try fileEvents()
     XCTAssertEqual(
@@ -64,7 +64,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
     named.explicitTitle = "release notes"
     wc.deliverReport(
       tab: named, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-2"))
-    wc.closeTab(named, origin: .gesture)
+    wc.closeTab(named)
     XCTAssertEqual(try fileEvents().last?.closeTitle, "release notes", "人が付けた名前はそのまま載る")
   }
 
@@ -113,7 +113,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
         agent: "claude", state: "clear", sessionId: nil, message: nil, reason: "clear"))
     XCTAssertEqual(try fileEvents().count, 2)
 
-    wc.closeTab(tab, origin: .gesture)
+    wc.closeTab(tab)
     XCTAssertEqual(try fileEvents().count, 2, "終わった同一性のタブを閉じても行は増えない")
     XCTAssertEqual(try fileEvents().last?.closeReason, "clear", "hook の reason が載る")
   }
@@ -146,7 +146,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
       ], activeWorkspace: 1)
     XCTAssertEqual(try fileEvents(), [], "復元では書かない（休眠チケットを足すだけ）")
 
-    wc.switchWorkspace(to: 0)
+    wc.session.switchWorkspace(to: 0)
     XCTAssertEqual(wc.sessionLog.lastEvent(sessionId: "d-1")?.kind, .opened, "resume が解けたら opened")
     nextTurn()
     XCTAssertEqual(
@@ -178,7 +178,7 @@ final class WindowControllerSessionLogTests: OrbeTestCase {
 
     wc.deliverReport(
       tab: tab, report: AgentHookReport(agent: "claude", state: "idle", sessionId: "s-1"))
-    wc.closeTab(tab, origin: .gesture)
+    wc.closeTab(tab)
 
     XCTAssertEqual(wc.current.tabs.count, 1, "書けなくてもタブは閉じる")
     XCTAssertFalse(FileManager.default.fileExists(atPath: dead.path))

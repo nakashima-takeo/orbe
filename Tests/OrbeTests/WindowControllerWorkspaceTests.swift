@@ -8,27 +8,27 @@ final class WindowControllerWorkspaceTests: OrbeTestCase {
 
   func testRenameActiveWorkspaceUpdatesTitle() {
     let wc = WindowController()
-    wc.createWorkspace(name: "old", rootPath: "/tmp/ws-old")
-    wc.renameWorkspace(wc.activeWorkspace, to: "new")
+    wc.session.createWorkspace(name: "old", rootPath: "/tmp/ws-old")
+    wc.session.renameWorkspace(wc.activeWorkspace, to: "new")
     XCTAssertEqual(wc.window.title, "new", "アクティブ workspace の改名は title に反映")
   }
 
   func testRenameInactiveWorkspaceIsRetained() {
     let wc = WindowController()
-    wc.createWorkspace(name: "tmp", rootPath: "/tmp/ws-tmp")
+    wc.session.createWorkspace(name: "tmp", rootPath: "/tmp/ws-tmp")
     let tmp = wc.activeWorkspace
-    wc.switchWorkspace(to: 0)
-    wc.renameWorkspace(tmp, to: "renamed")
+    wc.session.switchWorkspace(to: 0)
+    wc.session.renameWorkspace(tmp, to: "renamed")
     XCTAssertEqual(wc.window.title, "default", "非アクティブの改名はアクティブ title を変えない")
-    wc.switchWorkspace(to: tmp)
+    wc.session.switchWorkspace(to: tmp)
     XCTAssertEqual(wc.window.title, "renamed", "切替後に改名後の名前が見える")
   }
 
   func testCloseActiveWorkspaceSwitchesToAnother() {
     let wc = WindowController()
-    wc.createWorkspace(name: "second", rootPath: "/tmp/ws-second")
+    wc.session.createWorkspace(name: "second", rootPath: "/tmp/ws-second")
     XCTAssertEqual(wc.window.title, "second")
-    wc.closeWorkspace(wc.activeWorkspace, origin: .gesture)
+    wc.closeWorkspace(wc.activeWorkspace)
     XCTAssertEqual(wc.window.title, "default", "アクティブ削除後は残った workspace がアクティブ")
   }
 
@@ -36,11 +36,11 @@ final class WindowControllerWorkspaceTests: OrbeTestCase {
     let wc = WindowController()
     var removed: [UUID] = []
     wc.session.onWorkspaceRemoved = { removed.append($0) }
-    wc.createWorkspace(name: "second", rootPath: "/tmp/ws-second")
+    wc.session.createWorkspace(name: "second", rootPath: "/tmp/ws-second")
     let second = wc.workspaces[wc.activeWorkspace].id
 
-    wc.closeWorkspace(wc.activeWorkspace, origin: .gesture)
-    wc.closeWorkspace(wc.activeWorkspace, origin: .gesture)
+    wc.closeWorkspace(wc.activeWorkspace)
+    wc.closeWorkspace(wc.activeWorkspace)
 
     XCTAssertEqual(removed, [second])
   }
@@ -109,7 +109,7 @@ final class WindowControllerWorkspaceTests: OrbeTestCase {
     XCTAssertEqual(items.map(\.canClose), [false, false])
 
     wc.dismissPalette()
-    wc.createWorkspace(name: "second", rootPath: "/tmp/ws-second")
+    wc.session.createWorkspace(name: "second", rootPath: "/tmp/ws-second")
     wc.showWorkspacePalette()
     let after = try XCTUnwrap(wc.model.workspacePalette?.items)
     XCTAssertEqual(

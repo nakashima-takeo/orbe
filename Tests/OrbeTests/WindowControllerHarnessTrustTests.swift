@@ -141,12 +141,13 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
     XCTAssertEqual(opened.body.connectFailure, .adapterNotInstalled(nil))
     XCTAssertFalse(opened.stream.asksTrust)
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand), scope: .global)
     XCTAssertTrue(opened.stream.asksTrust, "自動の再試行でも確認する")
     XCTAssertFalse(opened.body.isConnecting)
 
-    wc.applySetting(SettingChange(SettingKeys.harnessAdapterCommandCodex, "x"), scope: .global)
+    wc.session.applySetting(
+      SettingChange(SettingKeys.harnessAdapterCommandCodex, "x"), scope: .global)
     XCTAssertTrue(opened.stream.asksTrust, "アダプタの変化では確認を閉じない")
     choose(.trust, in: opened.stream)
     let hub = try awaitOutcome(of: opened)
@@ -202,7 +203,7 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
       .terminal(cwd: workspace.root), .harness(cwd: library.root, conversationId: id),
     ])
     let tab = wc.current.tabs[1]
-    wc.select(.tab(tab))
+    wc.session.select(.tab(tab))
     let opened = try resolve(tab, in: wc)
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: library.root))
 
@@ -236,7 +237,7 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
     ])
     try Support.trust(library.root, in: wc.harnessConfigStore)
     let tab = wc.current.tabs[1]
-    wc.select(.tab(tab))
+    wc.session.select(.tab(tab))
     let opened = try resolve(tab, in: wc)
     XCTAssertTrue(opened.body.isConnecting, "前提: 会話を再開している")
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: library.root))

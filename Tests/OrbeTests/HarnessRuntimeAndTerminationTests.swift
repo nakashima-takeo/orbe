@@ -170,7 +170,7 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
     try wc.harnessConfigStore.setInstruction("drop-rule", scope: .workspace(dropId))
     try wc.harnessConfigStore.setInstruction("keep-rule", scope: .workspace(keepId))
 
-    wc.closeWorkspace(1, origin: .controlAPI)
+    wc.session.closeWorkspace(1, origin: .controlAPI)
     XCTAssertEqual(wc.harnessConfigStore.disabledPlugins(workspaceId: dropId), [])
     XCTAssertNil(wc.harnessConfigStore.instruction(scope: .workspace(dropId)))
     XCTAssertEqual(wc.harnessConfigStore.disabledPlugins(workspaceId: keepId), ["tools"])
@@ -180,11 +180,11 @@ final class HarnessRuntimeAndTerminationTests: OrbeTestCase {
 
     try assertRemovalBlockerPreservesWorkspaceConfig(in: wc)
 
-    _ = wc.createWorkspace(name: "extra", rootPath: dirB.path)
+    _ = wc.session.createWorkspace(name: "extra", rootPath: dirB.path)
     wc.harnessConfigStore.close()
     XCTAssertFalse(wc.harnessConfigStore.isAvailable)
     let countBefore = wc.workspaces.count
-    wc.closeWorkspace(wc.workspaces.count - 1, origin: .controlAPI)
+    wc.session.closeWorkspace(wc.workspaces.count - 1, origin: .controlAPI)
     XCTAssertEqual(wc.workspaces.count, countBefore - 1, "config DB 不達でも workspace 削除は完走する")
   }
 }

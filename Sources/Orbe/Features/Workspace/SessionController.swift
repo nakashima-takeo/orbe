@@ -14,6 +14,9 @@ final class SessionController {
   let saveDelay = MainActor.assumeIsolated { EditorDelay() }
   var savedFile: WorkspacesFile?
   var closedBeforeConnecting: Set<Int> = []
+  var onChange: ((SessionChange) -> Void)?
+  var connectConversation: ((WorkspaceTab, Workspace?) -> Void)?
+  var closeConversations: (([WorkspaceTab], Workspace, TabCloseOrigin) -> Void)?
   var onFirstListed: (() -> Void)?
   var onWorkspaceRemoved: ((UUID) -> Void)?
   var onWorkspaceDirChanged: (() -> Void)?
@@ -39,5 +42,6 @@ final class SessionController {
       continuing: saved.file)
     harnessRuntime = MainActor.assumeIsolated { HarnessRuntime.open(for: saved) }
     savedFile = saved.file
+    wireTerminals()
   }
 }

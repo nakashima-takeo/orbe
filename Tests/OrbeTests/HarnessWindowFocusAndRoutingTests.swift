@@ -257,9 +257,9 @@ extension HarnessWindowFocusAndRoutingTests {
 
     window.makeFirstResponder(views.composer)
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .composer)
-    wc.select(.tab(wc.current.tabs[0]))
+    wc.session.select(.tab(wc.current.tabs[0]))
     XCTAssertEqual(stream.focusCoordinator.activeFocus, .none, "背面化で activeFocus が張り付かない")
-    wc.select(.tab(wc.current.tabs[1]))
+    wc.session.select(.tab(wc.current.tabs[1]))
     flush(window)
   }
 

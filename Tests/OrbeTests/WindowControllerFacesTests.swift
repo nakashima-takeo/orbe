@@ -107,20 +107,20 @@ final class WindowControllerFacesTests: OrbeTestCase {
     }
 
     reopen()
-    wc.select(0)
+    wc.session.select(0)
     XCTAssertFalse(wc.faces(of: tab.group).view.isEditorOpen, "今のタブのクリックで閉じる")
     XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: tab))
 
     reopen()
     XCTAssertTrue(wc.faces(of: tab.group).view.editor.document === document, "開き直すと元の文書")
-    wc.newTab()
+    wc.session.newTab()
     let sibling = try XCTUnwrap(wc.activeTab)
     XCTAssertTrue(sibling.group === tab.group, "前提: 同じ連")
     XCTAssertFalse(wc.faces(of: tab.group).view.isEditorOpen, "新しいタブは端末で出る")
     XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: sibling))
 
     reopen()
-    wc.prevTab()
+    wc.session.prevTab()
     XCTAssertTrue(wc.activeTab === tab)
     XCTAssertFalse(wc.faces(of: tab.group).view.isEditorOpen, "巡回のキーで閉じる")
     XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: tab))
@@ -138,14 +138,14 @@ final class WindowControllerFacesTests: OrbeTestCase {
     pumpMain(until: { wc.faces(of: a.group).view.editor.focusIsInSidebar }, "前提: 検索パネルの入力欄にフォーカス")
     let field = wc.window.firstResponder
 
-    wc.closeTab(c, origin: .gesture)
+    wc.closeTab(c)
     XCTAssertTrue(wc.faces(of: a.group).view.isEditorOpen, "選んでいないタブが閉じてもエディターのまま")
     XCTAssertTrue(wc.window.firstResponder === field, "選んでいないタブが閉じても、打っている欄のまま")
 
-    wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: "/tmp", selection: .unselected)
+    wc.session.openTab(workspaceIndex: wc.activeWorkspace, cwd: "/tmp", selection: .unselected)
     XCTAssertTrue(wc.faces(of: a.group).view.isEditorOpen, "選ばずに足したタブではエディターのまま")
 
-    wc.closeTab(a, origin: .gesture)
+    wc.closeTab(a)
     XCTAssertTrue(wc.activeTab === b)
     XCTAssertFalse(wc.faces(of: b.group).view.isEditorOpen, "見ているタブを閉じれば隣の端末")
     XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: b))
@@ -159,13 +159,13 @@ final class WindowControllerFacesTests: OrbeTestCase {
     let a = try XCTUnwrap(wc.activeTab)
     wc.toggleEditorFace()
 
-    wc.switchWorkspace(to: 1)
+    wc.session.switchWorkspace(to: 1)
     let b = try XCTUnwrap(wc.activeTab)
     XCTAssertFalse(wc.faces(of: b.group).view.isEditorOpen)
     XCTAssertFalse(wc.faces(of: a.group).view.isEditorOpen, "content から外れた器は閉じている")
     XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: b))
 
-    wc.switchWorkspace(to: 0)
+    wc.session.switchWorkspace(to: 0)
     XCTAssertFalse(wc.faces(of: a.group).view.isEditorOpen)
     XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: a))
   }

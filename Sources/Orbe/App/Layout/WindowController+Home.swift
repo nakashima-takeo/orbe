@@ -1,27 +1,8 @@
 import AppKit
 
 extension WindowController {
-  func makeHomeTab(in workspace: Workspace, group: TabGroup) -> WorkspaceTab {
-    weak var weakTab: WorkspaceTab?
-    let tab = WorkspaceTab(
-      id: session.tabIds.next(), harnessConversationId: UUID(), cwd: HomeFolder.url.path,
-      group: group,
-      binding: .dormant, storageScope: .home,
-      rebind: { [weak self, weak workspace] body in
-        guard let self, !isTerminatingHarness else { return }
-        loadHomeDraftDataIfAvailable(body, tab: weakTab)
-        bindEmptyConversation(body: body, tab: nil, workspace: workspace)
-      })
-    weakTab = tab
-    _ = wire(tab)
-    MainActor.assumeIsolated {
-      harnessHost(of: tab)?.streamModel?.home = HomeScreenModel(tips: homeTips)
-    }
-    return tab
-  }
-
   @MainActor
-  private func loadHomeDraftDataIfAvailable(_ body: HarnessTabBody, tab: WorkspaceTab?) {
+  func loadHomeDraftDataIfAvailable(_ body: HarnessTabBody, tab: WorkspaceTab?) {
     if body.pendingDraftRestoration.contains(.composer),
       let composer = tab.flatMap(harnessHost(of:))?.streamModel?.composer
     {
@@ -57,7 +38,7 @@ extension WindowController {
     let animated =
       stream === shownHomeStream && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     if model.harnessStashPopover?.tabId == home.tab.id { dismissPalette() }
-    let next = makeHomeTab(in: workspaces[index], group: home.tab.group)
+    let next = session.makeHomeTab(in: workspaces[index], group: home.tab.group)
     guard let nextBody = next.harnessBody else { return }
     let input = body.pendingFirstInput
     body.stash.transfer(to: nextBody.stash, except: input?.stashSeq)

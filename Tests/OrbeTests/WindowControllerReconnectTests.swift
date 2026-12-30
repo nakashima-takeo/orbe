@@ -62,7 +62,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     XCTAssertEqual(terminal(1)?.launches.count, 1)
     nextTurn()
     XCTAssertNil(terminal(2)?.view, "起動しただけのタブの画面を作っている")
-    wc.select(1)
+    wc.session.select(1)
     XCTAssertEqual(terminal(2)?.isInWindow, true)
     XCTAssertEqual(terminal(2)?.launches.count, 1)
   }

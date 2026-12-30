@@ -166,7 +166,7 @@ extension JobConversationTabTests {
     try misfire("job")
     let notice = try XCTUnwrap(shown)
     let workspace = wc.current.id
-    wc.createWorkspace(name: "other", rootPath: TestScratch.caseDir.path)
+    wc.session.createWorkspace(name: "other", rootPath: TestScratch.caseDir.path)
     XCTAssertNotEqual(wc.current.id, workspace, "前提: 別の workspace にいる")
 
     wc.openConversation(of: notice)
@@ -193,7 +193,7 @@ extension JobConversationTabTests {
     let first = try XCTUnwrap(awaitJobPill().jobNotice)
     wc.openConversation(of: first)
     let body = try XCTUnwrap(wc.visibleTab?.harnessBody)
-    _ = wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: TestScratch.caseDir.path)
+    _ = wc.session.openTab(workspaceIndex: wc.activeWorkspace, cwd: TestScratch.caseDir.path)
     wc.attentionStore.transient = nil
 
     try allow(in: body)

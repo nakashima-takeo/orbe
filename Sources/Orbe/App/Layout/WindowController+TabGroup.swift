@@ -26,7 +26,7 @@ extension WindowController {
     faces.onEnterReference = { [weak self] reference in self?.enterReference(reference) }
     faces.onOpenTab = { [weak self] directory in
       guard let self else { return }
-      openTab(workspaceIndex: activeWorkspace, cwd: directory.path)
+      session.openTab(workspaceIndex: activeWorkspace, cwd: directory.path)
     }
     faces.onRename = { [weak self] move in self?.rename(move) ?? false }
     faces.onMoveToTrash = { [weak self] url in self?.moveToTrash(url) }
@@ -42,20 +42,6 @@ extension WindowController {
       return settingsStore.effective(override: workspace?.settingsOverride)
     }
     return faces
-  }
-
-  func moveToGroup(_ tab: WorkspaceTab, key: String) {
-    guard let ws = store.workspaceIndex(of: tab).map({ workspaces[$0] }) else { return }
-    let old = tab.group
-    let dest = session.group(forKey: key, in: ws, excluding: tab)
-    if store.allTabs(in: ws).contains(where: { $0 !== tab && $0.group === old }) {
-      tab.group = dest ?? TabGroup(key: key)
-    } else if let dest {
-      faces(of: dest).absorb(faces(of: old))
-      tab.group = dest
-    } else {
-      faces(of: old).rekey(key)
-    }
   }
 
   func reconcileContent() {

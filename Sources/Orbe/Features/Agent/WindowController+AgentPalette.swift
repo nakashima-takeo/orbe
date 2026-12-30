@@ -9,6 +9,15 @@ extension WindowController {
     launchGUIAgent(option)
   }
 
+  func launchGUIAgent(_ option: AgentLaunchOption) {
+    switch option {
+    case .cli(let agent):
+      session.launchAgent(agent)
+    case .harness:
+      launchHarnessTab(workspaceIndex: activeWorkspace, cwd: nil, firstInput: nil)
+    }
+  }
+
   func showAgentPalette() {
     agentLauncher.refreshDetection()
     if model.overlay == .agentPalette {
@@ -21,7 +30,7 @@ extension WindowController {
       self?.launchGUIAgent(option)
     }
     p.onSetDefault = { [weak self] option in
-      self?.setDefaultAgent(option.command)
+      self?.session.setDefaultAgent(option.command)
       self?.reloadAgentPalette()
     }
     p.onDismiss = { [weak self] in self?.dismissAgentPalette() }

@@ -10,11 +10,11 @@ extension WindowController {
     }
     menu.onShell = { [weak self] in
       self?.dismissPalette()
-      self?.newTab()
+      self?.session.newTab()
     }
     menu.onResumeSession = { [weak self] in self?.showClosedAgentsPalette() }
     menu.onSetDefault = { [weak self] agent in
-      self?.setDefaultAgent(agent.command)
+      self?.session.setDefaultAgent(agent.command)
       self?.reloadTabAddMenu()
     }
     menu.onDismiss = { [weak self] in self?.dismissPalette() }

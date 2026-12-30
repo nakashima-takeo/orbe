@@ -85,7 +85,7 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     let harnessTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(harnessTab.harnessBody)
     let hub = try attachWorkerHub(to: harnessTab, in: wc, workspace: wc.current)
-    wc.select(.tab(wc.current.tabs[0]))
+    wc.session.select(.tab(wc.current.tabs[0]))
 
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
     let soundsBefore = sound.played.count
@@ -211,7 +211,7 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     XCTAssertEqual(sound.played.count, soundsBefore, "前面タブの done は通知音を鳴らさない")
     XCTAssertNil(wc.attentionStore.transient, "前面タブの done は②ピルを出さない")
 
-    wc.select(.tab(wc.current.tabs[0]))
+    wc.session.select(.tab(wc.current.tabs[0]))
     let beforeBg = Support.outcomeCount(in: hub)
     hub.submitHuman("!say background-turn")
     Support.waitForOutcomes(in: hub, atLeast: beforeBg + 1)
@@ -220,7 +220,7 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     XCTAssertEqual(sound.played.count - soundsBefore, 1, "背面タブの done は通知音を 1 回鳴らす")
     XCTAssertNotNil(wc.attentionStore.transient, "背面タブの done は②ピルを立てる")
 
-    wc.select(.tab(harnessTab))
+    wc.session.select(.tab(harnessTab))
     wc.flushChrome()
     XCTAssertEqual(harnessTab.agentState, "idle", "選択で done を消費する")
     XCTAssertEqual(wc.attentionStore.transient?.retracted, true, "消費で②ピルを取り下げる")
@@ -239,7 +239,7 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: repo.root, selects: true))
     let harnessTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let hub = try attachWorkerHub(to: harnessTab, in: wc, workspace: wc.current)
-    wc.select(.tab(wc.current.tabs[0]))
+    wc.session.select(.tab(wc.current.tabs[0]))
 
     hub.submitHuman("!stop max_tokens")
     Support.waitForOutcomes(in: hub, atLeast: 1)

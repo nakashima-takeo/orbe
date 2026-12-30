@@ -66,7 +66,7 @@ final class JobConversationTabTests: OrbeTestCase {
     let (dock, inquiry) = try inquiryDock(of: tab)
     dock.selectSingleOption(at: 1, focusOtherIfSelected: false)
 
-    wc.closeTab(tab, origin: .gesture)
+    wc.closeTab(tab)
 
     XCTAssertNil(wc.window.attachedSheet, "ジョブは続くので、確認しない")
     XCTAssertFalse(wc.store.containsHarnessConversation(conversation))
@@ -303,7 +303,7 @@ final class JobConversationTabTests: OrbeTestCase {
     runner.close()
     runner = makeRunner()
     wc.connectJobs(runner)
-    _ = wc.openTab(workspaceIndex: wc.activeWorkspace, cwd: TestScratch.caseDir.path)
+    _ = wc.session.openTab(workspaceIndex: wc.activeWorkspace, cwd: TestScratch.caseDir.path)
     for conversation in [UUID(), conversation] {
       XCTAssertNotNil(
         wc.restoreDormantHarnessTab(

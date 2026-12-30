@@ -69,8 +69,8 @@ final class WindowControllerEditorShellTests: OrbeTestCase {
     ])
     let visible = try XCTUnwrap(wc.activeTab)
     let hidden = wc.current.tabs[1]
-    wc.select(1)
-    wc.select(0)
+    wc.session.select(1)
+    wc.session.select(0)
     XCTAssertNotNil(wc.faces(of: hidden.group).view.superview, "前提: 隠れた連の器が mount されている")
 
     XCTAssertTrue(wc.faces(of: hidden.group).view.isHidden)
@@ -172,7 +172,7 @@ final class WindowControllerEditorShellTests: OrbeTestCase {
     let autoFetch = ScmAutoFetch.shared(for: try XCTUnwrap(scm.liveFiles?.repo))
     pumpMain(until: { autoFetch.rules.isWanted }, "既定（オン）なら欲しがる")
 
-    wc.applySetting(SettingChange(SettingKeys.scmAutoFetch, false), scope: .workspace)
+    wc.session.applySetting(SettingChange(SettingKeys.scmAutoFetch, false), scope: .workspace)
     XCTAssertFalse(autoFetch.rules.isWanted, "workspace でオフにするとその場で欲しがらない")
   }
 }

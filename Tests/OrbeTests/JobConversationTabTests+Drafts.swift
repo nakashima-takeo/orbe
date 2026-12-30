@@ -77,7 +77,7 @@ extension JobConversationTabTests {
     body.stash.add("次の依頼")
     wc.harnessHost(of: body)?.streamModel?.composer.updateDraftFromUser("書きかけ")
 
-    wc.closeTab(tab, origin: .gesture)
+    wc.closeTab(tab)
     try database.db.exec("DROP TRIGGER reject_sync")
 
     XCTAssertFalse(wc.store.containsHarnessConversation(body.conversationId))

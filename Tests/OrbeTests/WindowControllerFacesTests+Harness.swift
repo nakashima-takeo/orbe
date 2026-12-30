@@ -52,7 +52,7 @@ extension WindowControllerFacesTests {
       XCTAssertFalse(termTexts.contains(item.harnessPeek))
       XCTAssertFalse(termTexts.contains(item.harnessBack))
 
-      wc.select(1)
+      wc.session.select(1)
       if !wc.faces(of: wc.current.tabs[1].group).view.isEditorOpen { wc.toggleEditorFace() }
       let harnessTexts = try accessibilityStaticTexts(in: window)
       XCTAssertTrue(

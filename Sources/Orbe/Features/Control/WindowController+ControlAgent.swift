@@ -46,7 +46,7 @@ extension WindowController {
     return resolveAgentLaunch(command: command, workspaceId: workspaceId).flatMap { target in
       if let refusal = startRefusal { return .failure(refusal) }
       guard
-        let opened = openResumedTab(
+        let opened = self.session.openResumedTab(
           session, workspaceIndex: target.workspaceIndex, cwd: cwd, openedByJob: openedByJob)
       else {
         return .failure(ControlError(code: -32000, message: "spawn failed"))
@@ -96,7 +96,7 @@ extension WindowController {
   ) -> Result<AgentLaunch, ControlError> {
     if let refusal = startRefusal { return .failure(refusal) }
     guard
-      let opened = openTab(
+      let opened = session.openTab(
         workspaceIndex: target.workspaceIndex, cwd: cwd, command: command,
         env: agentLauncher.launchEnvironment, openedByJob: openedByJob)
     else {

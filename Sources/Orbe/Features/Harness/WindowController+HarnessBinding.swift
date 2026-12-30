@@ -1,6 +1,19 @@
 import Foundation
 
 extension WindowController {
+  func connectConversation(of tab: WorkspaceTab, in workspace: Workspace?) {
+    guard let body = tab.harnessBody else { return }
+    MainActor.assumeIsolated {
+      guard body.storageScope == .home else {
+        loadAndBindConversation(body: body, tab: tab, workspace: workspace)
+        return
+      }
+      guard !isTerminatingHarness else { return }
+      loadHomeDraftDataIfAvailable(body, tab: tab)
+      bindEmptyConversation(body: body, tab: nil, workspace: workspace)
+    }
+  }
+
   @MainActor
   func loadAndBindConversation(
     body: HarnessTabBody,

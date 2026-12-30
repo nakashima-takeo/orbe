@@ -59,7 +59,9 @@ extension TabEventSequenceTests {
 
     hub.submitHuman("!crash 2")
     waitForState(nil, of: id, in: wc)
-    autoreleasepool { wc.closeTab(wc.controlResolveTab(id), origin: .controlAPI) }
+    try autoreleasepool {
+      wc.session.closeTab(try XCTUnwrap(wc.controlResolveTab(id)), origin: .controlAPI)
+    }
     nextTurn()
     XCTAssertEqual(
       recorder.take(), [.state("working", id), .state("clear", id), .closed(id)], "終了とタブを閉じる操作")

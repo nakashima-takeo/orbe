@@ -69,7 +69,7 @@ final class FindInProjectTests: OrbeTestCase {
 
   func testFindInProjectDoesNotOpenATabWhileAnOverlayIsPresented() throws {
     let wc = windowController()
-    wc.closeTab(try XCTUnwrap(wc.activeTab), origin: .gesture)
+    wc.closeTab(try XCTUnwrap(wc.activeTab))
     XCTAssertNil(wc.activeTab)
     wc.showWorkspaceCreate(name: nil)
     XCTAssertEqual(wc.presentedOverlay, .workspaceCreate)

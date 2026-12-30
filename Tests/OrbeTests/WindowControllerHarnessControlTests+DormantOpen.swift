@@ -357,7 +357,7 @@ extension WindowControllerHarnessControlTests {
     _ = try sibling.openDiff(.init(root: repoA.root, path: "a.txt", kind: .workingTree))
     pumpMain(
       until: { sibling.heldDocuments.contains { $0.url == aURL } }, "前提: 作業ツリー diff の文書が保持される")
-    wc.closeTab(siblingTerm, origin: .controlAPI)
+    wc.session.closeTab(siblingTerm, origin: .controlAPI)
     let editor = wc.faces(of: diffHarness.group).editor
     XCTAssertNil(editor.document(at: aURL), "前提: documents 未登録")
     XCTAssertTrue(editor.heldDocuments.contains { $0.url == aURL })

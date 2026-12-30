@@ -217,7 +217,7 @@ final class HarnessTabRestoreTests: OrbeTestCase {
     let tabs = wc.current.tabs
     XCTAssertTrue(tabs[0].group === tabs[3].group, "左右に分かれても、エディターは 1 つ")
 
-    wc.newTab()
+    wc.session.newTab()
 
     XCTAssertEqual(wc.store.screen.selectedTabIndex(in: wc.current), 1, "右端のタブから足しても、左に入る")
     wc.session.flushSave()

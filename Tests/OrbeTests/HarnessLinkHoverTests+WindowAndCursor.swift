@@ -50,7 +50,7 @@ extension HarnessLinkHoverTests {
       .init(
         "エディター切替", { faces.show(.editor, animated: false) }, { faces.show(.tab, animated: false) }),
       .init("⌥ 透かし", { faces.show(.peek, animated: false) }, { faces.show(.tab, animated: false) }),
-      .init("別タブ切替", { wc.select(0) }, { wc.select(1) }),
+      .init("別タブ切替", { wc.session.select(0) }, { wc.session.select(1) }),
       .init("ホスト非表示", { host.isHidden = true }, { host.isHidden = false }),
     ]
     for transition in transitions {

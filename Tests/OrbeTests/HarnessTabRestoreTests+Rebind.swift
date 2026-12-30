@@ -58,7 +58,7 @@ extension HarnessTabRestoreTests {
     ])
     w.barrier()
 
-    wc.select(.tab(harnessTab))
+    wc.session.select(.tab(harnessTab))
 
     guard case .saved(let saved, let failure) = harnessTab.harnessBody?.binding else {
       return XCTFail("選択後は .saved に再結合される")
@@ -78,8 +78,8 @@ extension HarnessTabRestoreTests {
     XCTAssertEqual(persisted.workspaceId, foreignWsId, "DB 上の workspace_id も不変")
 
     harnessTab.harnessBody?.syncConversationTitle("更新後")
-    wc.select(0)
-    wc.select(.tab(harnessTab))
+    wc.session.select(0)
+    wc.session.select(.tab(harnessTab))
     XCTAssertEqual(harnessTab.reportedTitle, "更新後")
   }
 
@@ -103,7 +103,7 @@ extension HarnessTabRestoreTests {
     weak var kept = wc.faces(of: terminalTab.group)
     XCTAssertNotNil(gone, "前提: 面がある")
 
-    wc.select(.tab(harnessTab))
+    wc.session.select(.tab(harnessTab))
 
     XCTAssertTrue(harnessTab.group === terminalTab.group, "前提: 正本 cwd の連に統合")
     pumpMain(until: { gone == nil }, "無くなった連の面は解放される")
@@ -146,7 +146,7 @@ extension HarnessTabRestoreTests {
       let wc = WindowController(window: OrbeWindowFake())
       defer { wc.finalizeHarnessForTermination() }
 
-      wc.select(1)
+      wc.session.select(1)
       guard case .fresh = wc.current.tabs[1].harnessBody?.binding else {
         return XCTFail("未発見会話は .fresh になる")
       }
@@ -163,7 +163,7 @@ extension HarnessTabRestoreTests {
       composer.updateDraftFromUser("/model")
       XCTAssertTrue(composer.isSlashPopupOpen)
 
-      wc.select(2)
+      wc.session.select(2)
       guard case .unavailable(.corruptConversation) = wc.current.tabs[2].harnessBody?.binding
       else {
         return XCTFail("個別破損会話は .unavailable(.corruptConversation) になる")
@@ -233,7 +233,7 @@ extension HarnessTabRestoreTests {
     XCTAssertNotNil(reloadedFail.closure, "親 ACP 接続失敗時は clearClosure されない")
 
     let okTab = wc.current.tabs[1]
-    wc.select(.tab(okTab))
+    wc.session.select(.tab(okTab))
     pumpMain(
       until: {
         guard case .live = okTab.harnessBody?.binding else { return false }
@@ -291,7 +291,7 @@ extension HarnessTabRestoreTests {
 
     let closedTab = wc.current.tabs[0]
     pumpMain(until: { closedStarted.get() }, "閉鎖レース用 connector 到達")
-    wc.closeTab(closedTab, origin: .controlAPI)
+    wc.session.closeTab(closedTab, origin: .controlAPI)
     assertLateHubDiscarded(
       tab: closedTab, id: closedId, gate: closedGate, returned: closedReturned, in: wc)
 

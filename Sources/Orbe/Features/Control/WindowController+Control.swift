@@ -101,7 +101,7 @@ extension WindowController: ControlTarget {
     }
     if let refusal = startRefusal { return .failure(refusal) }
     guard
-      let opened = openTab(
+      let opened = session.openTab(
         workspaceIndex: index, cwd: cwd, command: command,
         selection: selects ? .tab : .unselected, openedByJob: openedByJob)
     else { return .failure(ControlError(code: -32000, message: "spawn failed")) }
@@ -118,7 +118,7 @@ extension WindowController: ControlTarget {
 
   func controlActivateWorkspace(workspaceId: UUID) -> (activeWorkspaceId: UUID, tabIds: [Int])? {
     guard let index = workspaces.firstIndex(where: { $0.id == workspaceId }) else { return nil }
-    switchWorkspace(to: index)
+    session.switchWorkspace(to: index)
     let ws = workspaces[index]
     return (ws.id, ws.tabs.map(\.id))
   }
@@ -127,7 +127,7 @@ extension WindowController: ControlTarget {
     guard let tab = controlResolveTab(tabId), let index = store.workspaceIndex(of: tab) else {
       return .failure(ControlError(code: -32004, message: "tab not found"))
     }
-    select(.tab(tab), inWorkspaceAt: index)
+    session.select(.tab(tab), inWorkspaceAt: index)
     return .success(["ok": true])
   }
 
@@ -138,7 +138,7 @@ extension WindowController: ControlTarget {
     guard !isTerminatingHarness else {
       return .failure(ControlServer.applicationTerminating)
     }
-    closeTab(tab, origin: .controlAPI)
+    session.closeTab(tab, origin: .controlAPI)
     return .success(["ok": true])
   }
 
@@ -323,7 +323,7 @@ extension WindowController: ControlTarget {
       }
       target = ws
     }
-    applySetting(change, scope: scope == "workspace" ? .workspace : .global, target: target)
+    session.applySetting(change, scope: scope == "workspace" ? .workspace : .global, target: target)
     return .success(["ok": true, "key": key, "value": Self.jsonValue(change.value), "scope": scope])
   }
 
@@ -334,7 +334,8 @@ extension WindowController: ControlTarget {
       return .failure(rejection)
     }
     let root = rootPath ?? SessionStore.defaultNewWorkspaceRoot
-    guard let id = createWorkspace(name: name, rootPath: root, openedByJob: openedByJob) else {
+    guard let id = session.createWorkspace(name: name, rootPath: root, openedByJob: openedByJob)
+    else {
       return .failure(ControlError(code: -32602, message: "workspace name is empty"))
     }
     let ws = current
@@ -348,7 +349,7 @@ extension WindowController: ControlTarget {
     guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
       return .failure(ControlError(code: -32602, message: "workspace name is empty"))
     }
-    renameWorkspace(index, to: name)
+    session.renameWorkspace(index, to: name)
     return .success(["ok": true])
   }
 
@@ -363,7 +364,7 @@ extension WindowController: ControlTarget {
       return .failure(
         ControlError(code: -32000, message: "cannot change Home's directory"))
     }
-    setWorkspaceDir(index, to: rootPath)
+    session.setWorkspaceDir(index, to: rootPath)
     return .success(["ok": true])
   }
 
@@ -383,7 +384,7 @@ extension WindowController: ControlTarget {
     case nil:
       break
     }
-    closeWorkspace(index, origin: .controlAPI)
+    session.closeWorkspace(index, origin: .controlAPI)
     return .success(["ok": true])
   }
 }

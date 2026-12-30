@@ -238,7 +238,7 @@ extension SettingsPaletteHarnessFallbackTests {
     XCTAssertEqual(
       wc.harnessHubRegistry.quotaModelHints(preferredHub: nil).claudeDefaultDescription, "Opus 4.6")
     for tab in [tab1, tab2] {
-      wc.select(.tab(tab))
+      wc.session.select(.tab(tab))
       let texts = try fallbackDefaultRowTexts(in: wc)
       XCTAssertTrue(texts.contains(L10n.string(.settingsHarnessFallbackStatusLimit, .ja)))
       XCTAssertFalse(texts.contains("5h 10%"))

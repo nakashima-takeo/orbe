@@ -133,7 +133,8 @@ extension HarnessLaunchAndFirstInputTests {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
     }
-    wc.applySetting(SettingChange(SettingKeys.harnessFallbackThreshold, .percent85), scope: .global)
+    wc.session.applySetting(
+      SettingChange(SettingKeys.harnessFallbackThreshold, .percent85), scope: .global)
     let reader = wc.makeHarnessFallbackPolicyReader()
     XCTAssertEqual(reader.conditions.threshold, .percent85)
     XCTAssertTrue(reader.canEditReserve())

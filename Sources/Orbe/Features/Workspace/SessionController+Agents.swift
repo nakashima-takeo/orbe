@@ -30,6 +30,12 @@ extension SessionController {
     return available.first { $0.command == command }
   }
 
+  func launchAgent(_ agent: ResolvedAgent) {
+    openTab(
+      workspaceIndex: activeWorkspace, cwd: nil, command: AgentCatalog.startCommand(agent),
+      env: agentLauncher.launchEnvironment)
+  }
+
   func resumeSpawn(in workspace: Workspace) -> WorkspaceTab.ResumeSpawn {
     { [weak self, weak workspace] session in
       guard let self else { return nil }

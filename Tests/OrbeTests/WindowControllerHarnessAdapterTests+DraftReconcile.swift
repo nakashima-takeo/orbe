@@ -52,7 +52,7 @@ extension WindowControllerHarnessAdapterTests {
     let background = try launch("!say background", false)
     let front = try launch("!say resent", true)
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()), scope: .global)
     XCTAssertFalse(background.isConnecting)
     XCTAssertNil(background.connectFailure)
@@ -85,7 +85,7 @@ extension WindowControllerHarnessAdapterTests {
     }
     XCTAssertEqual(stream.composer.draft, "!say fallback-retried")
 
-    wc.applySetting(
+    wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()), scope: .global)
     XCTAssertTrue(body.isConnecting, "アダプタの設定で起動できるようになったら自動再接続する")
     XCTAssertEqual(stream.composer.draft, "", "送り直した原文は入力欄から消す")

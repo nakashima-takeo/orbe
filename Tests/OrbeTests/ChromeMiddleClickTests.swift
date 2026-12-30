@@ -13,9 +13,9 @@ final class ChromeMiddleClickTests: OrbeTestCase {
 
   func testMiddleClickDuringRenameEndsEditingOnlyWhenTheRenamedTabShifts() {
     let wc = WindowController()
-    wc.newTab()
-    wc.newTab()
-    wc.select(1)
+    wc.session.newTab()
+    wc.session.newTab()
+    wc.session.select(1)
     wc.beginTabRename()
     XCTAssertEqual(wc.statusModel.editingIndex, 1, "前提: 改名中")
 
@@ -30,7 +30,7 @@ final class ChromeMiddleClickTests: OrbeTestCase {
 
   func testMiddleClickIgnoresOutOfRangeIndex() {
     let wc = WindowController()
-    wc.newTab()
+    wc.session.newTab()
     let before = wc.current.tabs.count
 
     wc.statusModel.onCloseTab(before)
@@ -41,8 +41,8 @@ final class ChromeMiddleClickTests: OrbeTestCase {
 
   func testMiddleButtonEventOnTabClosesThatTab() throws {
     let wc = WindowController()
-    wc.newTab()
-    wc.newTab()
+    wc.session.newTab()
+    wc.session.newTab()
     let window = try mount(wc)
     placeOffscreen(window)
     let catchers = try tabCatchers(in: window)
@@ -60,7 +60,7 @@ final class ChromeMiddleClickTests: OrbeTestCase {
 
   func testSideButtonEventDoesNotCloseTab() throws {
     let wc = WindowController()
-    wc.newTab()
+    wc.session.newTab()
     let window = try mount(wc)
     placeOffscreen(window)
     let catcher = try XCTUnwrap(tabCatchers(in: window).first, "先頭タブの catcher")
@@ -79,7 +79,7 @@ final class ChromeMiddleClickTests: OrbeTestCase {
 
   func testLeftButtonEventsPassThroughCatcher() throws {
     let wc = WindowController()
-    wc.newTab()
+    wc.session.newTab()
     let window = try mount(wc)
     let catcher = try XCTUnwrap(tabCatchers(in: window).first, "先頭タブの catcher")
     let point = center(of: catcher)

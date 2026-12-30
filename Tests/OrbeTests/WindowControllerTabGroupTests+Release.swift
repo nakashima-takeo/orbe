@@ -38,10 +38,10 @@ extension WindowControllerTabGroupTests {
     weak var gone = wc.faces(of: tabs[0].group)
     weak var kept = wc.faces(of: tabs[2].group)
 
-    wc.closeTab(tabs[0], origin: .controlAPI)
+    wc.session.closeTab(tabs[0], origin: .controlAPI)
     XCTAssertNotNil(gone, "兄弟が残る間は面も残る")
 
-    wc.closeTab(tabs[1], origin: .controlAPI)
+    wc.session.closeTab(tabs[1], origin: .controlAPI)
     pumpMain(until: { gone == nil }, "最後のタブが閉じた連の面は解放される")
     XCTAssertNotNil(kept)
   }
@@ -53,7 +53,7 @@ extension WindowControllerTabGroupTests {
     weak var kept = wc.faces(of: wc.current.tabs[0].group)
     XCTAssertNotNil(gone, "前提: 面がある")
 
-    wc.closeWorkspace(index, origin: .controlAPI)
+    wc.session.closeWorkspace(index, origin: .controlAPI)
 
     pumpMain(until: { gone == nil }, "閉じた workspace の連の面は解放される")
     XCTAssertNotNil(kept)
