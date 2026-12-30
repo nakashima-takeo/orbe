@@ -52,10 +52,8 @@ extension WindowController {
     let m = LanguageSelectModel(current: localization.language)
     m.onConfirm = { [weak self] language in
       guard let self else { return }
-      self.localization.language = language
-      AppStatePersistence.update { $0.preferredLanguage = language.rawValue }
+      self.session.setLanguage(language)
       self.onLanguageChanged?()
-      self.refreshChrome()
       self.model.overlay = .none
       continuation()
       self.focusSelection()

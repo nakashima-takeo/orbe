@@ -28,27 +28,25 @@ final class WindowController: NSObject, NSWindowDelegate {
   var whenJobsReady: (@escaping () -> Void) -> Void = { $0() }
   var jobsToConfirm: ((UUID) -> HarnessCloseGate.WorkspaceJobs)?
   var jobConversations: ((_ run: UUID) throws -> [StepConversation])?
-  var jobWaitNotices: (() -> [JobNotice])?
-  var triggerProblemNotices: (() -> [JobNotice])?
   var foldersUsedByJobs: (() -> [String])?
-  let missedJobNotices = MissedJobNotices()
   var pendingConfigReload: DispatchWorkItem?
   var isApplyingRestoredSize = false
   var editorShownTab: WorkspaceTab? { store.screen.showsEditor ? activeTab : nil }
   var renderedEditorTab: WorkspaceTab? {
     didSet {
-      if renderedEditorTab !== oldValue { optionHold.interrupt() }
+      guard renderedEditorTab !== oldValue else { return }
+      optionHold.interrupt()
+      reportVisibility()
     }
   }
   let optionHold: OptionHoldMonitor
+  let userOperationMonitor: UserOperationMonitor
   var windowPin = WindowPinState()
   var pinAuraController: WindowPinAuraController?
   private var chromeDirty = false
   private var chromeFlushScheduled = false
   let updaterService = UpdaterService()
   var loginItem: LoginItem?
-  let attentionStore = AttentionStore()
-  let soundPlayer: AgentSoundPlaying
   let presentsUI: Bool
   private(set) lazy var editorSurfaces = EditorSurfaces(
     registry: MainActor.assumeIsolated { AppSyntaxRegistry.current() },
@@ -66,6 +64,9 @@ final class WindowController: NSObject, NSWindowDelegate {
   var harnessRuntime: HarnessRuntime { session.harnessRuntime }
   var sessionLog: AgentSessionLog { session.sessionLog }
   var localization: LocalizationStore { session.localization }
+  var attentionStore: AttentionStore { session.attention.list }
+  var soundPlayer: AgentSoundPlaying { session.attention.soundPlayer }
+  var visibleTab: WorkspaceTab? { session.attention.visibleTab }
   var presentedOverlay: AppShellModel.Overlay { model.overlay }
 
   convenience init(
@@ -74,20 +75,17 @@ final class WindowController: NSObject, NSWindowDelegate {
     soundPlayer: AgentSoundPlaying = AgentSoundOutput.make(), presentsUI: Bool = true
   ) {
     self.init(
-      session: SessionController(terminals: terminals), window: window,
-      harnessResumeConnector: harnessResumeConnector, soundPlayer: soundPlayer,
-      presentsUI: presentsUI)
+      session: SessionController(terminals: terminals, soundPlayer: soundPlayer), window: window,
+      harnessResumeConnector: harnessResumeConnector, presentsUI: presentsUI)
   }
 
   init(
     session: SessionController, window: OrbeWindow = OrbeWindow(),
-    harnessResumeConnector: HarnessResumeConnector? = nil, soundPlayer: AgentSoundPlaying,
-    presentsUI: Bool
+    harnessResumeConnector: HarnessResumeConnector? = nil, presentsUI: Bool
   ) {
     self.session = session
     self.window = window
     self.harnessResumeConnector = harnessResumeConnector
-    self.soundPlayer = soundPlayer
     self.presentsUI = presentsUI
     let statusModel = StatusRowModel()
     self.statusModel = statusModel
@@ -98,8 +96,10 @@ final class WindowController: NSObject, NSWindowDelegate {
         model: model, translucency: chromeTranslucency, agentIconResolver: agentIconResolver,
         fontResolver: fontResolver, localization: session.localization))
     optionHold = OptionHoldMonitor(window: window)
+    userOperationMonitor = UserOperationMonitor(window: window)
     super.init()
     wireComponents()
+    reportVisibility()
 
     let restoredSize = store.screen.windowSize
     window.titleVisibility = .hidden
@@ -163,6 +163,10 @@ final class WindowController: NSObject, NSWindowDelegate {
 
   private func wireComponents() {
     wireOptionHold()
+    userOperationMonitor.onOperation = { [weak self] in
+      self?.reportVisibility()
+      self?.session.attention.userOperated()
+    }
     wireHarnessWindowEvents()
     wireHarnessRuntime()
     wireSession()
@@ -193,14 +197,13 @@ final class WindowController: NSObject, NSWindowDelegate {
         selection: chromeSelection(of: current),
         location: chromeLocation,
         rollup: AgentRollup.ordered(AgentRollup.grandTotal(of: workspaces))))
-    refreshAttentionSnapshot()
     refreshClosedAgentsPalette()
     refreshTabAddMenuClosedAgents()
     refreshWorkspacePaletteLiveStates()
   }
 
   func windowDidBecomeKey(_ notification: Notification) {
-    consumeVisibleTabDone()
+    reportVisibility()
     visibleTab.flatMap(harnessHost(of:))?.streamModel?.refreshWorkingLocation()
     refreshShownHomeDraft()
     syncActiveHarnessFocus(firstResponder: window.firstResponder)
@@ -213,6 +216,7 @@ final class WindowController: NSObject, NSWindowDelegate {
 
   func windowDidResignKey(_ notification: Notification) {
     optionHold.cancel()
+    reportVisibility()
     syncActiveHarnessFocus(firstResponder: nil)
     syncExposedHarnessConfirmGuard()
   }

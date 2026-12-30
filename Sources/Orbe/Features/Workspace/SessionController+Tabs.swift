@@ -75,7 +75,7 @@ extension SessionController {
     if index == activeWorkspace, activeTab === tab {
       selectionDidChange()
     } else {
-      onChange?(.chromeChanged)
+      notify(.chromeChanged)
     }
     scheduleSave()
     return TabRef(workspaceIndex: index, tab: tab)
@@ -101,7 +101,7 @@ extension SessionController {
   func renameTab(_ tab: WorkspaceTab, to name: String) {
     let trimmed = name.trimmingCharacters(in: .whitespaces)
     tab.explicitTitle = trimmed.isEmpty ? nil : trimmed
-    onChange?(.chromeChanged)
+    notify(.chromeChanged)
     scheduleSave()
   }
 
@@ -116,7 +116,7 @@ extension SessionController {
   }
 
   private func tabsDidReorder() {
-    onChange?(.tabsReordered)
+    notify(.tabsReordered)
     scheduleSave()
   }
 }

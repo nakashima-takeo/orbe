@@ -26,4 +26,6 @@ enum SessionChange {
   case settingApplied(SettingChange, SettingsScope, Workspace)
   case tabsListed
   case terminalsReopened
+  // 未読の一覧を更新したか、見逃したジョブの知らせが変わった。
+  case attentionUpdated
 }

@@ -44,18 +44,14 @@ extension WindowController {
       settingDidApply(change, scope: scope, target: target)
     case .tabsListed: model.worktreePaletteProvider?.tabsListed()
     case .terminalsReopened: terminalsDidReopen()
+    case .attentionUpdated: attentionDidUpdate()
     }
   }
 
   private func show(_ event: TabEvent, of tab: WorkspaceTab) {
     switch event {
-    case .agentState, .closeRequested: break
-    case .agentChanged:
-      consumeVisibleTabDone()
-      refreshChrome()
-    case .needsAttention:
-      if let notification = agentNotification(for: tab) { deliver(notification) }
-    case .title, .pwd, .identity: refreshChrome()
+    case .agentState, .needsAttention, .closeRequested: break
+    case .agentChanged, .title, .pwd, .identity: refreshChrome()
     case .terminalStatusChanged: showTerminalStatus(of: tab)
     case .cwdSynced: releaseFacesOfRemovedGroups()
     }

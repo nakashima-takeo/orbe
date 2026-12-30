@@ -14,7 +14,7 @@ extension SessionController {
     case .activeSelectionChanged:
       selectionDidChange()
     case .activeSelectionUnchanged:
-      onChange?(.unselectedTabClosed)
+      notify(.unselectedTabClosed)
     }
     finishClosing([tab], selected: nil)
     scheduleSave()
@@ -25,7 +25,7 @@ extension SessionController {
     let ws = workspaces[index]
     let outcome = store.closeWorkspace(index, origin: origin)
     if case .invalid = outcome { return }
-    onChange?(.workspaceRemoved(ws.id))
+    notify(.workspaceRemoved(ws.id))
     closeConversations?(ws.tabs, ws, origin)
     MainActor.assumeIsolated {
       do {
@@ -44,17 +44,17 @@ extension SessionController {
       activateCurrent()
     case .backgroundChanged(let selectedTab):
       selected = selectedTab
-      onChange?(.chromeChanged)
+      notify(.chromeChanged)
     }
     finishClosing(ws.tabs, selected: selected)
-    onChange?(.workspaceListChanged(resetsToActive: origin == .gesture))
+    notify(.workspaceListChanged(resetsToActive: origin == .gesture))
     scheduleSave()
     collectCustomSoundGarbage()
   }
 
   private func finishClosing(_ tabs: [WorkspaceTab], selected: WorkspaceTab?) {
     closeTerminals(of: tabs)
-    onChange?(.tabsClosed(tabs))
+    notify(.tabsClosed(tabs))
     for tab in tabs.filter({ $0 !== selected }) + tabs.filter({ $0 === selected }) {
       tab.onEvent = nil
       ControlServer.shared.emit(.tabClosed(tabId: tab.id))
