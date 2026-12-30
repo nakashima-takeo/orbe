@@ -111,6 +111,16 @@ custom_rules:
     message: "警告音には SystemBeep.ring() を使用してください"
     severity: error
 
+  timeline_view_seam:
+    name: "TimelineView は VisibleTimelineView 経由"
+    included: ".*/Sources/.*\\.swift"
+    excluded: ".*/Sources/Orbe/DesignSystem/VisibleTimelineView\\.swift"
+    # TimelineView は、載っているウインドウが見えない間も更新を続け、CPU を使う。
+    regex: "\\bTimelineView\\b"
+    match_kinds: [identifier, typeidentifier]
+    message: "時刻に沿って変わる表示には、見えない間は止まる VisibleTimelineView を使用してください"
+    severity: error
+
   external_open_seam:
     name: "外部の URL・ファイル・アプリ起動は境界型経由"
     included: ".*/(Sources|Tests)/.*\\.swift"

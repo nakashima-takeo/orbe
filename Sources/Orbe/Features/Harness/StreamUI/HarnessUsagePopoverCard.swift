@@ -36,9 +36,9 @@ struct HarnessUsagePopoverCard: View {
         target: model.target, now: now, onRefresh: model.refresh,
         onOpenSettings: model.openFallbackSettings)
     } else {
-      TimelineView(.periodic(from: .now, by: 60)) { context in
+      VisibleTimelineView(.periodic(from: .now, by: 60)) { date in
         HarnessUsagePopoverContent(
-          target: model.target, now: context.date, onRefresh: model.refresh,
+          target: model.target, now: date, onRefresh: model.refresh,
           onOpenSettings: model.openFallbackSettings)
       }
     }

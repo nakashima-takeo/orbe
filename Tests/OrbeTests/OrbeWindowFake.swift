@@ -13,6 +13,12 @@ class OrbeWindowFake: OrbeWindow {
   }
   var pointer = NSPoint(x: -10_000, y: -10_000)
   var isFullScreen = false
+  var isUnoccluded: Bool? {
+    didSet {
+      NotificationCenter.default.post(
+        name: NSWindow.didChangeOcclusionStateNotification, object: self)
+    }
+  }
   private(set) var bringToFrontCount = 0
   private var pendingSheets:
     [(sheet: NSWindow, completion: ((NSApplication.ModalResponse) -> Void)?)] = []
@@ -23,6 +29,9 @@ class OrbeWindowFake: OrbeWindow {
   override var styleMask: NSWindow.StyleMask {
     get { isFullScreen ? super.styleMask.union(.fullScreen) : super.styleMask }
     set { super.styleMask = newValue }
+  }
+  override var occlusionState: NSWindow.OcclusionState {
+    isUnoccluded.map { $0 ? .visible : [] } ?? super.occlusionState
   }
   override func bringToFront() { bringToFrontCount += 1 }
 
