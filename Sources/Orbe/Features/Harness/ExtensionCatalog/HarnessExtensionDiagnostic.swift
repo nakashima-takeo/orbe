@@ -50,6 +50,7 @@ enum HarnessExtensionDiagnosticCode: Equatable, Sendable {
   case invalidAgentName(String)
   case agentNameCollision(String)
   case skillNameCollision(String)
+  case shadowedSkill(String)
   case unenforcedRestriction([String])
   case unsupportedComponent(String)
   case invalidMCPServerName(String)
@@ -112,6 +113,7 @@ extension HarnessExtensionDiagnosticCode {
     case .invalidAgentName: "invalidAgentName"
     case .agentNameCollision: "agentNameCollision"
     case .skillNameCollision: "skillNameCollision"
+    case .shadowedSkill: "shadowedSkill"
     case .unenforcedRestriction: "unenforcedRestriction"
     case .unsupportedComponent: "unsupportedComponent"
     case .invalidMCPServerName: "invalidMCPServerName"
@@ -235,4 +237,27 @@ struct HarnessExtensionLayerDiagnostic: Equatable, Sendable {
   let section: HarnessExtensionSection
   let path: String
   let diagnostic: HarnessExtensionDiagnostic
+}
+
+struct HarnessExtensionLayerDiagnosticList {
+  let source: HarnessExtensionSource
+  let plugin: String?
+  let section: HarnessExtensionSection
+  let rootPath: String
+  private(set) var items: [HarnessExtensionLayerDiagnostic] = []
+
+  mutating func append(_ diagnostic: HarnessExtensionDiagnostic, at path: String) {
+    let limit = HarnessFileConfinement.Limits.maxEntryDiagnostics
+    if items.count < limit {
+      items.append(located(diagnostic, at: path))
+    } else if items[limit - 1].diagnostic.code != .diagnosticLimitExceeded {
+      items[limit - 1] = located(.diagnosticLimitExceeded(), at: rootPath)
+    }
+  }
+
+  private func located(
+    _ diagnostic: HarnessExtensionDiagnostic, at path: String
+  ) -> HarnessExtensionLayerDiagnostic {
+    .init(source: source, plugin: plugin, section: section, path: path, diagnostic: diagnostic)
+  }
 }

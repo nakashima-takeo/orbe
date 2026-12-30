@@ -120,13 +120,13 @@ extension HarnessExtensionCatalogLoaderTests {
 
     let atLimit = try load(links: 0..<limit)
     XCTAssertEqual(
-      atLimit.diagnostics.map(\.diagnostic.code), Array(repeating: .symlinkRejected, count: limit),
+      atLimit.diagnostics.map(\.diagnostic.code), Array(repeating: .symlinkEscape, count: limit),
       "上限ちょうどは省略しない")
 
     let exceeded = try load(links: limit..<limit + 2)
     XCTAssertEqual(
       exceeded.diagnostics.map(\.diagnostic.code),
-      Array(repeating: .symlinkRejected, count: limit - 1) + [.diagnosticLimitExceeded])
+      Array(repeating: .symlinkEscape, count: limit - 1) + [.diagnosticLimitExceeded])
     XCTAssertEqual(
       exceeded.diagnostics.last?.path,
       Fixture.canonicalPath(orbe.appendingPathComponent("agents")))

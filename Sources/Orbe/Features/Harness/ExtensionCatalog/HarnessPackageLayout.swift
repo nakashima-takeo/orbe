@@ -15,7 +15,7 @@ enum HarnessPluginFormat: CaseIterable, Equatable, Sendable {
 struct HarnessPluginDeclarations: Equatable, Sendable {
   enum MCPServers: Equatable, Sendable {
     case path(String)
-    case inline([String: HarnessJSONValue], definedIn: String)
+    case inline([String: HarnessJSONValue])
   }
 
   var skills: [String]?
@@ -25,14 +25,14 @@ struct HarnessPluginDeclarations: Equatable, Sendable {
 
 struct HarnessPackageLayout: Equatable, Sendable {
   enum DocumentPlace: Equatable, Sendable {
-    case tree(String, isDeclared: Bool)
-    case declared(String)
+    case tree(String, declaredIn: String?)
+    case declared(String, in: String)
     case rootSkill(unlessExists: String)
   }
 
   enum MCPPlace: Equatable, Sendable {
     case firstExisting([String])
-    case declared(String)
+    case declared(String, in: String)
     case inline([String: HarnessJSONValue], definedIn: String)
   }
 
@@ -41,10 +41,12 @@ struct HarnessPackageLayout: Equatable, Sendable {
   static let mcpFile = "mcp.json"
   static let claudeMCPFile = ".mcp.json"
 
+  private static let standardSkills = DocumentPlace.tree(skillsFolder, declaredIn: nil)
+  private static let standardAgents = DocumentPlace.tree(agentsFolder, declaredIn: nil)
+  private static let rootSkill = DocumentPlace.rootSkill(unlessExists: skillsFolder)
+
   static let standalone = HarnessPackageLayout(
-    skills: [.tree(skillsFolder, isDeclared: false)],
-    agents: [.tree(agentsFolder, isDeclared: false)],
-    mcpServers: [.firstExisting([mcpFile])])
+    skills: [standardSkills], agents: [standardAgents], mcpServers: [.firstExisting([mcpFile])])
 
   let skills: [DocumentPlace]
   let agents: [DocumentPlace]
@@ -55,8 +57,9 @@ struct HarnessPackageLayout: Equatable, Sendable {
   ) -> HarnessPackageLayout {
     HarnessPackageLayout(
       skills: skills(format: format, declared: declarations.skills),
-      agents: declarations.agents.map { documentPlaces($0, folder: agentsFolder) }
-        ?? [.tree(agentsFolder, isDeclared: false)],
+      agents: declarations.agents.map {
+        documentPlaces($0, folder: agentsFolder, manifest: format.manifestPath)
+      } ?? [standardAgents],
       mcpServers: mcpServers(format: format, declared: declarations.mcpServers))
   }
 
@@ -68,18 +71,21 @@ struct HarnessPackageLayout: Equatable, Sendable {
   private static func skills(
     format: HarnessPluginFormat, declared: [String]?
   ) -> [DocumentPlace] {
-    let standard = DocumentPlace.tree(skillsFolder, isDeclared: false)
-    guard let declared else { return [standard, .rootSkill(unlessExists: skillsFolder)] }
-    let places = documentPlaces(declared, folder: skillsFolder)
-    guard format == .claude, !places.contains(.tree(skillsFolder, isDeclared: true)) else {
+    guard let declared else { return [standardSkills, rootSkill] }
+    let manifest = format.manifestPath
+    let places = documentPlaces(declared, folder: skillsFolder, manifest: manifest)
+    guard format == .claude, !places.contains(.tree(skillsFolder, declaredIn: manifest)) else {
       return places
     }
-    return [standard] + places
+    return [standardSkills] + places
   }
 
-  private static func documentPlaces(_ declared: [String], folder: String) -> [DocumentPlace] {
+  private static func documentPlaces(
+    _ declared: [String], folder: String, manifest: String
+  ) -> [DocumentPlace] {
     declared.map {
-      relativeComponents($0) == [folder] ? .tree(folder, isDeclared: true) : .declared($0)
+      relativeComponents($0) == [folder]
+        ? .tree(folder, declaredIn: manifest) : .declared($0, in: manifest)
     }
   }
 
@@ -91,8 +97,8 @@ struct HarnessPackageLayout: Equatable, Sendable {
     guard let declared else { return [standard] }
     let places = declared.map { declaration in
       switch declaration {
-      case .path(let path): MCPPlace.declared(path)
-      case .inline(let servers, let file): MCPPlace.inline(servers, definedIn: file)
+      case .path(let path): MCPPlace.declared(path, in: format.manifestPath)
+      case .inline(let servers): MCPPlace.inline(servers, definedIn: format.manifestPath)
       }
     }
     return format == .claude ? [standard] + places : places

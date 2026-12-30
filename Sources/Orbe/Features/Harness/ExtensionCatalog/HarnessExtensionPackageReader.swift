@@ -302,11 +302,55 @@ extension HarnessExtensionPackageReader {
     let isDirectory: Bool
   }
 
+  enum PathTarget<Value> {
+    case directory(Value)
+    case regularFile
+  }
+
+  func withDirectory<T>(
+    _ path: [String], budget: inout LayerBudget, _ body: (Self, inout LayerBudget) -> T
+  ) throws -> PathTarget<T> {
+    guard !path.isEmpty else { return .directory(body(self, &budget)) }
+    guard confinement == .strict else {
+      try budget.consumeResolutionSteps(path.count)
+      return .directory(try withFollowedDirectory(path[...]) { body($0, &budget) })
+    }
+    switch try resolveBeneath(path.joined(separator: "/"), budget: &budget) {
+    case .directory(let directoryFd, _, _):
+      defer { close(directoryFd) }
+      guard let resolved = Self.canonicalResolvedPath(forFD: directoryFd) else {
+        throw HarnessFileConfinement.Failure.unreadable
+      }
+      let directory = Self(
+        source: source, confinement: confinement, rootPath: resolved, fd: directoryFd)
+      return .directory(body(directory, &budget))
+    case .regularFile(let fileFd, _, _, _):
+      close(fileFd)
+      return .regularFile
+    case nil:
+      throw HarnessFileConfinement.Failure.notFound
+    }
+  }
+
+  private func withFollowedDirectory<T>(
+    _ path: ArraySlice<String>, _ body: (Self) -> T
+  ) throws -> T {
+    guard let name = path.first else { return body(self) }
+    let outcome = withSubdirectory(name) { child in
+      Result { try child.withFollowedDirectory(path.dropFirst(), body) }
+    }
+    switch outcome {
+    case .opened(let result): return try result.get()
+    case .absent: throw HarnessFileConfinement.Failure.notFound
+    case .failed(let failure): throw failure
+    }
+  }
+
   func locationPath(_ declared: String) -> String {
     guard let components = HarnessPackageLayout.relativeComponents(declared) else {
       return declared
     }
-    return components.reduce(rootPath, Self.joinedPath)
+    return childPath(components.joined(separator: "/"))
   }
 
   func resolveDeclaredPath(

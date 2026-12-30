@@ -16,7 +16,6 @@ enum HarnessPluginManifestParser {
     var hookPaths: [String] = []
   }
 
-  static let fileName = "plugin.json"
   static let maxKeywords = 128
 
   private static let ignoredKeys: Set<String> = [
@@ -36,7 +35,7 @@ enum HarnessPluginManifestParser {
     var diagnostics: [HarnessExtensionDiagnostic] = []
     for key in HarnessExtensionJSONDocument.sortedKeys(object) {
       guard let value = object[key] else { continue }
-      for diagnostic in apply(key: key, value: value, path: path, to: &contents) {
+      for diagnostic in apply(key: key, value: value, to: &contents) {
         HarnessExtensionDiagnostic.appendBounded(diagnostic, into: &diagnostics)
       }
     }
@@ -47,7 +46,7 @@ enum HarnessPluginManifestParser {
   }
 
   private static func apply(
-    key: String, value: HarnessJSONValue, path: String, to contents: inout Contents
+    key: String, value: HarnessJSONValue, to contents: inout Contents
   ) -> [HarnessExtensionDiagnostic] {
     if let keyPath = textKeyPath(for: key) {
       return assign(HarnessExtensionJSONDocument.nonEmptyText(value, key: key)) {
@@ -80,7 +79,7 @@ enum HarnessPluginManifestParser {
         store: { contents.declarations.agents = $0 })
     case "mcpServers":
       return declare(
-        value, key: key, element: { mcpServers($0, definedIn: path) },
+        value, key: key, element: mcpServers,
         store: { contents.declarations.mcpServers = $0 })
     case _ where ignoredKeys.contains(key):
       return []
@@ -131,9 +130,9 @@ enum HarnessPluginManifestParser {
   }
 
   private static func mcpServers(
-    _ value: HarnessJSONValue, definedIn path: String
+    _ value: HarnessJSONValue
   ) -> HarnessPluginDeclarations.MCPServers? {
-    if let servers = value.objectValue { return .inline(servers, definedIn: path) }
+    if let servers = value.objectValue { return .inline(servers) }
     return value.stringValue.map { .path($0) }
   }
 

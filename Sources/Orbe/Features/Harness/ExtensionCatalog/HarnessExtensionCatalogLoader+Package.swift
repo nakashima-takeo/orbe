@@ -48,24 +48,27 @@ extension HarnessExtensionCatalogLoader {
       mcpServers: mcp.servers, hooks: hooks.handlers,
       skillsIncomplete: skills.incomplete, agentsIncomplete: agents.incomplete,
       mcpIncomplete: mcp.incomplete, hooksIncomplete: hooks.incomplete,
-      diagnostics: mcp.diagnostics + hookDiagnostics + agents.diagnostics + skills.diagnostics)
+      diagnostics: mcp.diagnostics + hookDiagnostics + agents.diagnostics.items
+        + skills.diagnostics.items)
     return PackageLoad(package: package, hasUnsupportedHooks: hooks.isUnsupportedFormat)
   }
 
-  static func missingDeclaration(_ path: String) -> HarnessExtensionDiagnostic {
+  static func missingDeclaration(
+    _ path: String, in manifest: String
+  ) -> HarnessExtensionDiagnostic {
     let label = HarnessExtensionDiagnostic.safeLabel(path)
-    return .warning(.notFound, "\(HarnessPluginManifestParser.fileName) で指定した「\(label)」が見つかりません。")
+    return .warning(.notFound, "\(manifest) で指定した「\(label)」が見つかりません。")
   }
 
-  static func unsupportedDeclaration(_ path: String) -> HarnessExtensionDiagnostic? {
+  static func unsupportedDeclaration(
+    _ path: String, in manifest: String
+  ) -> HarnessExtensionDiagnostic? {
     let isPattern = path.unicodeScalars.contains { "*?[{".unicodeScalars.contains($0) }
     let isURL = path.range(of: "://", options: .literal) != nil
     let isBundle = [".mcpb", ".dxt"].contains { path.lowercased().hasSuffix($0) }
     guard isPattern || isURL || isBundle else { return nil }
     let label = HarnessExtensionDiagnostic.safeLabel(path)
-    return .warning(
-      .unsupportedSyntax,
-      "\(HarnessPluginManifestParser.fileName) の「\(label)」は対応していない形式の指定です。")
+    return .warning(.unsupportedSyntax, "\(manifest) の「\(label)」は対応していない形式の指定です。")
   }
 
   private static func skill(
@@ -95,13 +98,13 @@ extension HarnessExtensionCatalogLoader {
     var knownIDs: Set<HarnessPOSIXFileID> = []
     for place in places {
       let path: String
-      let isDeclared: Bool
+      let manifest: String?
       switch place {
       case .firstExisting(let names):
         guard let name = names.first(where: reader.hasOptionalChild) else { continue }
-        (path, isDeclared) = (name, false)
-      case .declared(let declared):
-        (path, isDeclared) = (declared, true)
+        (path, manifest) = (name, nil)
+      case .declared(let declared, let declaring):
+        (path, manifest) = (declared, declaring)
       case .inline(let servers, let file):
         let parsed = HarnessMCPManifestParser.parse(
           servers, context: .init(reader: reader, plugin: plugin, definitionPath: file),
@@ -110,7 +113,7 @@ extension HarnessExtensionCatalogLoader {
         continue
       }
       let parsed = loadMCPFile(
-        path, isDeclared: isDeclared,
+        path, declaredIn: manifest,
         context: .init(
           reader: reader, plugin: plugin,
           definitionPath: HarnessPackageLayout.relativeComponents(path)?.joined(separator: "/")
@@ -122,17 +125,19 @@ extension HarnessExtensionCatalogLoader {
   }
 
   private static func loadMCPFile(
-    _ path: String, isDeclared: Bool, context: HarnessMCPManifestParser.Context,
+    _ path: String, declaredIn manifest: String?, context: HarnessMCPManifestParser.Context,
     knownIDs: inout Set<HarnessPOSIXFileID>, budget: inout Reader.LayerBudget
   ) -> HarnessMCPManifestParser.Section {
     let failed = { (diagnostic: HarnessExtensionDiagnostic) in
       HarnessMCPManifestParser.Section(incomplete: true, diagnostics: [diagnostic])
     }
-    if isDeclared, let diagnostic = unsupportedDeclaration(path) { return failed(diagnostic) }
+    if let diagnostic = manifest.flatMap({ unsupportedDeclaration(path, in: $0) }) {
+      return failed(diagnostic)
+    }
     guard !budget.isExhausted else { return failed(.layerReadLimitExceeded()) }
     do {
       guard let file = try context.reader.readOptionalFile(path, budget: &budget) else {
-        return isDeclared ? failed(missingDeclaration(path)) : .init()
+        return manifest.map { failed(missingDeclaration(path, in: $0)) } ?? .init()
       }
       guard knownIDs.insert(file.id).inserted else { return .init() }
       return HarnessMCPManifestParser.parse(data: file.data, context: context, budget: &budget)

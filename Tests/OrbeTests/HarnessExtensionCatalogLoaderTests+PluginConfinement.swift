@@ -53,8 +53,8 @@ extension HarnessExtensionCatalogLoaderTests {
     XCTAssertEqual(
       package.diagnostics.map { "\($0.section):\($0.diagnostic.code)" },
       [
-        "mcp:symlinkEscape", "hooks:symlinkEscape", "agents:symlinkRejected",
-        "skills:symlinkRejected",
+        "mcp:symlinkEscape", "hooks:symlinkEscape", "agents:symlinkEscape",
+        "skills:symlinkEscape",
       ])
     XCTAssertEqual(
       package.skills.first { $0.relativePath == "skills/file/SKILL.md" }?.diagnostics.map(\.code),

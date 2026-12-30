@@ -36,7 +36,7 @@ extension HarnessExtensionCatalogLoaderTests {
     XCTAssertEqual(catalog.full.repositoryStandalone?.skills, [])
     XCTAssertEqual(
       catalog.full.repositoryStandalone?.diagnostics.filter { $0.section == .skills }
-        .map(\.diagnostic.code), [.symlinkRejected])
+        .map(\.diagnostic.code), [.symlinkEscape])
     XCTAssertNotNil(catalog.runtime.resolveSkill(name: "linked").reason)
     let agents = Dictionary(
       uniqueKeysWithValues: (catalog.full.repositoryStandalone?.agents ?? []).map {
@@ -46,7 +46,7 @@ extension HarnessExtensionCatalogLoaderTests {
     XCTAssertEqual(agents["absolute-link"]?.diagnostics.map(\.code), [.symlinkEscape])
     XCTAssertEqual(
       catalog.full.repositoryStandalone?.diagnostics.filter { $0.section == .agents }
-        .map(\.diagnostic.code), [.symlinkRejected])
+        .map(\.diagnostic.code), [.symlinkEscape])
     XCTAssertEqual(
       catalog.runtime.resolveAgentForStart(name: "relative-link").value?.instructions, "内部",
       "境界内を指すリンクは辿る")

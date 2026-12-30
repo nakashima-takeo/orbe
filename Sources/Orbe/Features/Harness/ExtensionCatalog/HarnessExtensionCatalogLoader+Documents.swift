@@ -1,7 +1,7 @@
 import Foundation
 
 extension HarnessExtensionCatalogLoader {
-  private static let maxCollisionPaths = 8
+  private static let maxListedPaths = 8
 
   struct LoadedDocument {
     let name: HarnessIdentifier.QualifiedName
@@ -19,7 +19,11 @@ extension HarnessExtensionCatalogLoader {
     let directoryPath: String
     let relativePath: String
     let fileID: HarnessPOSIXFileID?
+    var isLinked = false
     let parsed: HarnessDefinitionDocument
+    var shadowing: HarnessExtensionDiagnostic?
+
+    var depth: Int { relativePath.utf8.count(where: { $0 == UInt8(ascii: "/") }) }
 
     static func invalid(
       _ candidate: DocumentCandidate, _ failure: HarnessFileConfinement.Failure
@@ -32,11 +36,16 @@ extension HarnessExtensionCatalogLoader {
     }
   }
 
+  private struct ReadFile {
+    let file: Reader.File
+    let isLink: Bool
+  }
+
   static func loadDocuments(
     _ kind: DocumentKind, places: [HarnessPackageLayout.DocumentPlace], from package: Reader,
     plugin: String?, budget: inout Reader.LayerBudget
   ) -> DocumentSection {
-    var scan = DocumentScan(section: DocumentSection(kind: kind, package: package, plugin: plugin))
+    var scan = DocumentScan(kind: kind, package: package, plugin: plugin)
     var files: [DocumentFile] = []
     var isTruncated = false
     for place in places where mayHaveDocuments(at: place, in: package) {
@@ -44,15 +53,20 @@ extension HarnessExtensionCatalogLoader {
         isTruncated = true
         break
       }
-      scanPlace(place, in: package, into: &scan, budget: &budget)
+      scanPlace(place, into: &scan, plugin: plugin, budget: &budget)
       let loaded = loadCandidates(
         scan.takeCandidates(), kind: kind, package: package, isPluginScoped: plugin != nil,
         budget: &budget)
       let knownIDs = Set(files.compactMap(\.fileID))
       let knownPaths = Set(files.map(\.relativePath))
-      files += loaded.filter { file in
+      let added = withoutLinkedDuplicates(loaded).filter { file in
         !knownPaths.contains(file.relativePath)
           && file.fileID.map(knownIDs.contains) != true
+      }
+      if kind == .skill, case .tree = place {
+        files += withoutShadowedSkills(added)
+      } else {
+        files += added
       }
       isTruncated = budget.isExhausted
     }
@@ -73,8 +87,8 @@ extension HarnessExtensionCatalogLoader {
     at place: HarnessPackageLayout.DocumentPlace, in package: Reader
   ) -> Bool {
     switch place {
-    case .tree(let folder, let isDeclared):
-      isDeclared || package.hasOptionalChild(folder)
+    case .tree(let folder, let manifest):
+      manifest != nil || package.hasOptionalChild(folder)
     case .declared:
       true
     case .rootSkill(let folder):
@@ -83,60 +97,75 @@ extension HarnessExtensionCatalogLoader {
   }
 
   private static func scanPlace(
-    _ place: HarnessPackageLayout.DocumentPlace, in package: Reader, into scan: inout DocumentScan,
+    _ place: HarnessPackageLayout.DocumentPlace, into scan: inout DocumentScan, plugin: String?,
     budget: inout Reader.LayerBudget
   ) {
-    let rootName = scan.section.plugin ?? (package.rootPath as NSString).lastPathComponent
+    let package = scan.package
+    let rootName = plugin ?? (package.rootPath as NSString).lastPathComponent
     switch place {
-    case .tree(let folder, let isDeclared):
-      let outcome = package.withSubdirectory(folder) {
-        scan.scanTree($0, path: [folder], package: package, budget: &budget)
-      }
-      switch outcome {
-      case .absent where isDeclared:
-        scan.section.reportIncomplete(missingDeclaration(folder), at: package.childPath(folder))
-      case .opened, .absent: break
-      case .failed(let failure):
-        scan.section.reportIncomplete(.fromConfinement(failure), at: package.childPath(folder))
-      }
+    case .tree(let folder, let manifest):
+      scanTree(folder, declaredIn: manifest, into: &scan, budget: &budget)
     case .rootSkill:
       scan.insertSkill(package, path: [], fallbackName: rootName)
-    case .declared(let path):
-      scanDeclared(path, rootName: rootName, in: package, into: &scan, budget: &budget)
+    case .declared(let path, let manifest):
+      let location = package.locationPath(path)
+      if let diagnostic = unsupportedDeclaration(path, in: manifest) {
+        scan.section.reportIncomplete(diagnostic, at: location)
+        return
+      }
+      do {
+        guard let target = try package.resolveDeclaredPath(path, budget: &budget) else {
+          scan.section.reportIncomplete(missingDeclaration(path, in: manifest), at: location)
+          return
+        }
+        try scanDeclared(target, rootName: rootName, into: &scan, budget: &budget)
+      } catch is HarnessFileConfinement.LayerBudgetExceeded {
+        return
+      } catch {
+        let failure = (error as? HarnessFileConfinement.Failure) ?? .unreadable
+        scan.section.reportIncomplete(.fromConfinement(failure), at: location)
+      }
+    }
+  }
+
+  private static func scanTree(
+    _ folder: String, declaredIn manifest: String?, into scan: inout DocumentScan,
+    budget: inout Reader.LayerBudget
+  ) {
+    let location = scan.package.childPath(folder)
+    do {
+      let target = try scan.package.withDirectory([folder], budget: &budget) { reader, budget in
+        scan.scanTree(reader, path: [folder], budget: &budget)
+      }
+      guard case .directory = target else { throw HarnessFileConfinement.Failure.notADirectory }
+    } catch is HarnessFileConfinement.LayerBudgetExceeded {
+      return
+    } catch HarnessFileConfinement.Failure.notFound {
+      guard let manifest else { return }
+      scan.section.reportIncomplete(missingDeclaration(folder, in: manifest), at: location)
+    } catch {
+      let failure = (error as? HarnessFileConfinement.Failure) ?? .unreadable
+      scan.section.reportIncomplete(.fromConfinement(failure), at: location)
     }
   }
 
   private static func scanDeclared(
-    _ path: String, rootName: String, in package: Reader, into scan: inout DocumentScan,
+    _ target: Reader.DeclaredTarget, rootName: String, into scan: inout DocumentScan,
     budget: inout Reader.LayerBudget
-  ) {
-    let location = package.locationPath(path)
-    if let diagnostic = unsupportedDeclaration(path) {
-      scan.section.reportIncomplete(diagnostic, at: location)
-      return
+  ) throws {
+    if target.isDirectory {
+      _ = try scan.package.withDirectory(target.components, budget: &budget) { reader, budget in
+        scan.scanDeclared(
+          reader, path: target.components, fallbackName: target.components.last ?? rootName,
+          budget: &budget)
+      }
+    } else if scan.section.kind == .skill {
+      throw HarnessFileConfinement.Failure.notADirectory
+    } else if target.components.last.map(DocumentScan.isMarkdown) == true {
+      scan.insertDeclaredFile(target.components)
+    } else {
+      throw HarnessFileConfinement.Failure.unsupportedFileType
     }
-    do {
-      guard let target = try package.resolveDeclaredPath(path, budget: &budget) else {
-        scan.section.reportIncomplete(missingDeclaration(path), at: location)
-        return
-      }
-      if target.isDirectory {
-        let failure = withDirectory(target.components[...], in: package) {
-          scan.scanDeclared(
-            $0, path: target.components, fallbackName: target.components.last ?? rootName,
-            budget: &budget)
-        }
-        if let failure { throw failure }
-      } else if scan.section.kind == .skill {
-        throw HarnessFileConfinement.Failure.notADirectory
-      } else if target.components.last.map(DocumentScan.isMarkdown) == true {
-        scan.insertDeclaredFile(target.components, package: package)
-      } else {
-        throw HarnessFileConfinement.Failure.unsupportedFileType
-      }
-    } catch let failure as HarnessFileConfinement.Failure {
-      scan.section.reportIncomplete(.fromConfinement(failure), at: location)
-    } catch {}
   }
 
   private static func loadCandidates(
@@ -151,30 +180,35 @@ extension HarnessExtensionCatalogLoader {
     for key in groups.keys.sorted(by: { $0.lexicographicallyPrecedes($1) }) {
       guard let group = groups[key], let first = group.first else { continue }
       do {
-        try budget.consumeResolutionSteps(first.parentPath.count)
-      } catch { break }
-      let failure = withDirectory(first.parentPath[...], in: package) { parent in
-        for candidate in group where !budget.isExhausted {
-          guard let file = readDocument(candidate, parent: parent, package: package, &budget)
-          else { return }
-          files.append(
-            documentFile(candidate, file, kind: kind, isPluginScoped: isPluginScoped))
+        let folder = first.parentPath
+        let target = try package.withDirectory(folder, budget: &budget) { parent, budget in
+          for candidate in group where !budget.isExhausted {
+            guard let read = readDocument(candidate, parent: parent, package: package, &budget)
+            else { return }
+            files.append(documentFile(candidate, read, kind: kind, isPluginScoped: isPluginScoped))
+          }
         }
+        guard case .directory = target else { throw HarnessFileConfinement.Failure.notADirectory }
+      } catch is HarnessFileConfinement.LayerBudgetExceeded {
+        break
+      } catch {
+        let failure = (error as? HarnessFileConfinement.Failure) ?? .unreadable
+        files += group.map { .invalid($0, $0.prefailure ?? failure) }
       }
-      if let failure { files += group.map { .invalid($0, $0.prefailure ?? failure) } }
       if budget.isExhausted { break }
     }
     return files
   }
 
   private static func documentFile(
-    _ candidate: DocumentCandidate, _ read: Result<Reader.File, HarnessFileConfinement.Failure>,
+    _ candidate: DocumentCandidate, _ read: Result<ReadFile, HarnessFileConfinement.Failure>,
     kind: DocumentKind, isPluginScoped: Bool
   ) -> DocumentFile {
     let file: Reader.File
+    let isLinked: Bool
     switch read {
     case .failure(let failure): return .invalid(candidate, failure)
-    case .success(let value): file = value
+    case .success(let value): (file, isLinked) = (value.file, candidate.isLinked || value.isLink)
     }
     let parsed =
       switch kind {
@@ -188,22 +222,24 @@ extension HarnessExtensionCatalogLoader {
       }
     return DocumentFile(
       filePath: file.path, directoryPath: candidate.parentResolvedPath,
-      relativePath: candidate.relativePath, fileID: file.id, parsed: parsed)
+      relativePath: candidate.relativePath, fileID: file.id, isLinked: isLinked, parsed: parsed)
   }
 
   private static func readDocument(
     _ candidate: DocumentCandidate, parent: Reader, package: Reader,
     _ budget: inout Reader.LayerBudget
-  ) -> Result<Reader.File, HarnessFileConfinement.Failure>? {
+  ) -> Result<ReadFile, HarnessFileConfinement.Failure>? {
     if let failure = candidate.prefailure { return .failure(failure) }
     do {
       let file: Reader.File?
+      var isLink = false
       do {
         file = try parent.readOptionalDirectFile(candidate.fileName, budget: &budget)
       } catch HarnessFileConfinement.Failure.symlinkRejected {
+        isLink = true
         file = try package.readOptionalFile(candidate.relativePath, budget: &budget)
       }
-      return file.map(Result.success) ?? .failure(.notFound)
+      return file.map { .success(ReadFile(file: $0, isLink: isLink)) } ?? .failure(.notFound)
     } catch is HarnessFileConfinement.LayerBudgetExceeded {
       return nil
     } catch {
@@ -211,17 +247,34 @@ extension HarnessExtensionCatalogLoader {
     }
   }
 
-  private static func withDirectory(
-    _ path: ArraySlice<String>, in reader: Reader, _ body: (Reader) -> Void
-  ) -> HarnessFileConfinement.Failure? {
-    guard let name = path.first else {
-      body(reader)
-      return nil
+  private static func withoutLinkedDuplicates(_ files: [DocumentFile]) -> [DocumentFile] {
+    var knownIDs: Set<HarnessPOSIXFileID> = []
+    var linkedIDs: Set<HarnessPOSIXFileID> = []
+    return files.sorted {
+      if $0.depth != $1.depth { return $0.depth < $1.depth }
+      if $0.isLinked != $1.isLinked { return !$0.isLinked }
+      return $0.relativePath.utf8.lexicographicallyPrecedes($1.relativePath.utf8)
+    }.filter { file in
+      guard let fileID = file.fileID else { return true }
+      if knownIDs.contains(fileID), file.isLinked || linkedIDs.contains(fileID) { return false }
+      knownIDs.insert(fileID)
+      if file.isLinked { linkedIDs.insert(fileID) }
+      return true
     }
-    switch reader.withSubdirectory(name, { withDirectory(path.dropFirst(), in: $0, body) }) {
-    case .opened(let failure): return failure
-    case .absent: return .notFound
-    case .failed(let failure): return failure
+  }
+
+  private static func withoutShadowedSkills(_ files: [DocumentFile]) -> [DocumentFile] {
+    Dictionary(grouping: files) { $0.parsed.collisionKey }.flatMap { name, sameName in
+      let depth = sameName.map(\.depth).min()
+      let deeper = sameName.filter { $0.depth != depth }
+      guard let name, !deeper.isEmpty, sameName.count - deeper.count == 1,
+        var shallowest = sameName.first(where: { $0.depth == depth })
+      else { return sameName }
+      let label = HarnessExtensionDiagnostic.safeLabel(name)
+      shallowest.shadowing = .note(
+        .shadowedSkill(name),
+        "より深い階層にある同名のスキル「\(label)」は読み込みません（\(pathList(deeper.map(\.relativePath)))）。")
+      return [shallowest]
     }
   }
 
@@ -239,6 +292,9 @@ extension HarnessExtensionCatalogLoader {
     return files.map { file in
       let parsed = file.parsed
       var diagnostics = parsed.diagnostics
+      if let shadowing = file.shadowing {
+        HarnessExtensionDiagnostic.appendBounded(shadowing, into: &diagnostics)
+      }
       if let collision = parsed.collisionKey.flatMap({ collisions[$0] }) {
         HarnessExtensionDiagnostic.appendBounded(collision, into: &diagnostics)
       }
@@ -257,16 +313,20 @@ extension HarnessExtensionCatalogLoader {
   private static func collisionDiagnostic(
     _ name: String, paths: [String], kind: DocumentKind
   ) -> HarnessExtensionDiagnostic {
-    var locations = paths.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
-      .prefix(maxCollisionPaths).map(HarnessExtensionDiagnostic.safeLabel)
-    let rest = paths.count - locations.count
-    if rest > 0 { locations.append("ほか \(rest) 件") }
     let detail =
       "「\(HarnessExtensionDiagnostic.safeLabel(name))」が同一コンテナ内で衝突しています"
-      + "（\(locations.joined(separator: "、"))）。"
+      + "（\(pathList(paths))）。"
     return switch kind {
     case .skill: .error(.skillNameCollision(name), "スキル名\(detail)")
     case .agent: .error(.agentNameCollision(name), "エージェント名\(detail)")
     }
+  }
+
+  private static func pathList(_ paths: [String]) -> String {
+    var locations = paths.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+      .prefix(maxListedPaths).map(HarnessExtensionDiagnostic.safeLabel)
+    let rest = paths.count - locations.count
+    if rest > 0 { locations.append("ほか \(rest) 件") }
+    return locations.joined(separator: "、")
   }
 }

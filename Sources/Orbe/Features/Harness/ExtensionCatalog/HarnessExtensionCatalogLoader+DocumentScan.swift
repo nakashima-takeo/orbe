@@ -24,35 +24,35 @@ extension HarnessExtensionCatalogLoader {
     let relativePath: String
     let parentResolvedPath: String
     let fallbackName: String
+    let isLinked: Bool
     let prefailure: HarnessFileConfinement.Failure?
 
     init(
       parentPath: [String], fileName: String, parentResolvedPath: String, fallbackName: String,
-      prefailure: HarnessFileConfinement.Failure? = nil
+      isLinked: Bool = false, prefailure: HarnessFileConfinement.Failure? = nil
     ) {
       self.parentPath = parentPath
       self.fileName = fileName
       self.relativePath = (parentPath + [fileName]).joined(separator: "/")
       self.parentResolvedPath = parentResolvedPath
       self.fallbackName = fallbackName
+      self.isLinked = isLinked
       self.prefailure = prefailure
     }
   }
 
   struct DocumentSection {
     let kind: DocumentKind
-    let source: HarnessExtensionSource
-    let plugin: String?
     let rootPath: String
     var documents: [LoadedDocument] = []
     var incomplete = false
-    private(set) var diagnostics: [HarnessExtensionLayerDiagnostic] = []
+    private(set) var diagnostics: HarnessExtensionLayerDiagnosticList
 
     init(kind: DocumentKind, package: Reader, plugin: String?) {
       self.kind = kind
-      self.source = package.source
-      self.plugin = plugin
-      self.rootPath = package.childPath(kind.section.rawValue)
+      rootPath = package.childPath(kind.section.rawValue)
+      diagnostics = .init(
+        source: package.source, plugin: plugin, section: kind.section, rootPath: rootPath)
     }
 
     mutating func reportIncomplete(_ diagnostic: HarnessExtensionDiagnostic, at path: String) {
@@ -61,85 +61,85 @@ extension HarnessExtensionCatalogLoader {
     }
 
     mutating func report(_ diagnostic: HarnessExtensionDiagnostic, at path: String) {
-      let limit = HarnessFileConfinement.Limits.maxEntryDiagnostics
-      if diagnostics.count < limit {
-        diagnostics.append(layerDiagnostic(diagnostic, at: path))
-      } else if diagnostics[limit - 1].diagnostic.code != .diagnosticLimitExceeded {
-        diagnostics[limit - 1] = layerDiagnostic(.diagnosticLimitExceeded(), at: rootPath)
-      }
-    }
-
-    private func layerDiagnostic(
-      _ diagnostic: HarnessExtensionDiagnostic, at path: String
-    ) -> HarnessExtensionLayerDiagnostic {
-      .init(
-        source: source, plugin: plugin, section: kind.section, path: path, diagnostic: diagnostic)
+      diagnostics.append(diagnostic, at: path)
     }
   }
 
+  private struct DocumentFolder {
+    let reader: Reader
+    let path: [String]
+    let isRecursive: Bool
+    var isLinked = false
+  }
+
   struct DocumentScan {
+    let package: Reader
     var section: DocumentSection
     private(set) var candidates: [DocumentCandidate] = []
     private(set) var hitLimit = false
-    private var takenCount = 0
-    private var foundCount = 0
+    private var takenPaths: [[String]] = []
+    private var reachedCount = 0
     private var rawCount = 0
     private var ancestors: Set<HarnessPOSIXFileID> = []
 
-    init(section: DocumentSection) { self.section = section }
+    init(kind: DocumentKind, package: Reader, plugin: String?) {
+      self.package = package
+      section = DocumentSection(kind: kind, package: package, plugin: plugin)
+    }
+
+    private var canList: Bool { rawCount <= HarnessFileConfinement.Limits.maxLayerRawEntries }
 
     mutating func takeCandidates() -> [DocumentCandidate] {
       defer { candidates = [] }
-      takenCount += candidates.count
+      takenPaths += candidates.map(\.parentPath)
       return candidates
     }
 
-    mutating func scanTree(
-      _ reader: Reader, path: [String], package: Reader, budget: inout Reader.LayerBudget
-    ) {
-      if package.confinement == .followingLinks {
-        var root = stat()
-        guard fstat(package.fd, &root) == 0 else {
-          report(.unreadable, at: reader.rootPath)
-          return
-        }
-        ancestors = [HarnessPOSIXFileID(root)]
+    mutating func scanTree(_ reader: Reader, path: [String], budget: inout Reader.LayerBudget) {
+      guard let packageID = Self.fileID(package), let treeID = Self.fileID(reader) else {
+        report(.unreadable, at: reader.rootPath)
+        return
       }
-      scanDirectory(reader, path: path, isRecursive: true, budget: &budget)
+      ancestors = [packageID]
+      if package.confinement == .strict { ancestors.remove(treeID) }
+      scanDirectory(DocumentFolder(reader: reader, path: path, isRecursive: true), budget: &budget)
     }
 
     mutating func scanDeclared(
       _ reader: Reader, path: [String], fallbackName: String, budget: inout Reader.LayerBudget
     ) {
       ancestors = []
+      let folder = DocumentFolder(reader: reader, path: path, isRecursive: false)
       switch section.kind {
       case .agent:
-        scanDirectory(reader, path: path, isRecursive: false, budget: &budget)
+        scanDirectory(folder, budget: &budget)
       case .skill:
         if reader.hasOptionalChild(DocumentKind.skillFileName) {
           insertSkill(reader, path: path, fallbackName: fallbackName)
           return
         }
-        reportingMissingSkill(at: reader.rootPath, budget: &budget) { scan, budget in
-          scan.scanDirectory(reader, path: path, isRecursive: false, budget: &budget)
+        reportingMissingSkill(in: path, at: reader.rootPath, budget: &budget) { scan, budget in
+          scan.scanDirectory(folder, budget: &budget)
         }
       }
     }
 
-    mutating func insertSkill(_ reader: Reader, path: [String], fallbackName: String) {
+    mutating func insertSkill(
+      _ reader: Reader, path: [String], fallbackName: String, isLinked: Bool = false
+    ) {
       insert(
         DocumentCandidate(
           parentPath: path, fileName: DocumentKind.skillFileName,
-          parentResolvedPath: reader.rootPath, fallbackName: fallbackName))
+          parentResolvedPath: reader.rootPath, fallbackName: fallbackName, isLinked: isLinked))
     }
 
-    mutating func insertDeclaredFile(_ path: [String], package: Reader) {
+    mutating func insertDeclaredFile(_ path: [String]) {
       guard let fileName = path.last else { return }
       let parentPath = Array(path.dropLast())
       insert(
         DocumentCandidate(
           parentPath: parentPath, fileName: fileName,
-          parentResolvedPath: parentPath.reduce(package.rootPath, Reader.joinedPath),
+          parentResolvedPath: package.childPath(parentPath.joined(separator: "/")),
           fallbackName: Self.stem(fileName)))
     }
 
@@ -151,24 +151,29 @@ extension HarnessExtensionCatalogLoader {
       String(name.unicodeScalars.dropLast(3))
     }
 
-    private mutating func scanDirectory(
-      _ reader: Reader, path: [String], isRecursive: Bool, budget: inout Reader.LayerBudget
-    ) {
+    private static func fileID(_ reader: Reader) -> HarnessPOSIXFileID? {
       var info = stat()
-      guard fstat(reader.fd, &info) == 0 else {
+      guard fstat(reader.fd, &info) == 0 else { return nil }
+      return HarnessPOSIXFileID(info)
+    }
+
+    private mutating func scanDirectory(_ folder: DocumentFolder, budget: inout Reader.LayerBudget)
+    {
+      let reader = folder.reader
+      guard let fileID = Self.fileID(reader) else {
         report(.unreadable, at: reader.rootPath)
         return
       }
-      let fileID = HarnessPOSIXFileID(info)
       guard ancestors.insert(fileID).inserted else {
-        report(.symlinkLoop, at: reader.rootPath)
+        reachedCount += 1
+        if package.confinement == .followingLinks { report(.symlinkLoop, at: reader.rootPath) }
         return
       }
       defer { ancestors.remove(fileID) }
       do {
         for name in try entries(reader) {
           guard !budget.isExhausted else { break }
-          classify(name, in: reader, path: path, isRecursive: isRecursive, budget: &budget)
+          classify(name, in: folder, budget: &budget)
         }
       } catch {
         report((error as? HarnessFileConfinement.Failure) ?? .unreadable, at: reader.rootPath)
@@ -182,7 +187,7 @@ extension HarnessExtensionCatalogLoader {
       while let bytes = try HarnessFileConfinement.nextDirectoryEntryBytes(dir) {
         if HarnessPOSIXConfinement.isDotOrDotDot(bytes) { continue }
         rawCount += 1
-        guard rawCount <= HarnessFileConfinement.Limits.maxLayerRawEntries else {
+        guard canList else {
           hitLimit = true
           break
         }
@@ -198,9 +203,9 @@ extension HarnessExtensionCatalogLoader {
     }
 
     private mutating func classify(
-      _ name: String, in reader: Reader, path: [String], isRecursive: Bool,
-      budget: inout Reader.LayerBudget
+      _ name: String, in folder: DocumentFolder, budget: inout Reader.LayerBudget
     ) {
+      let reader = folder.reader
       let isDocument = section.kind == .agent && Self.isMarkdown(name)
       var info = stat()
       var failure: HarnessFileConfinement.Failure?
@@ -208,17 +213,19 @@ extension HarnessExtensionCatalogLoader {
         failure = HarnessFileConfinement.mapErrno(errno, whenSymlink: false)
       }
       let isLink = info.st_mode & S_IFMT == S_IFLNK
+      if isLink, !isDocument, reader.confinement == .strict {
+        enterLink(name, in: folder, budget: &budget)
+        return
+      }
       if isLink, reader.confinement == .followingLinks, fstatat(reader.fd, name, &info, 0) != 0 {
         failure = HarnessFileConfinement.mapErrno(errno, whenSymlink: true)
       }
       if failure == nil {
         switch info.st_mode & S_IFMT {
         case S_IFDIR:
-          visit(name, in: reader, path: path, isRecursive: isRecursive, budget: &budget)
+          enter(name, in: folder, budget: &budget)
           return
-        case S_IFLNK:
-          if !isDocument { failure = .symlinkRejected }
-        case S_IFREG: break
+        case S_IFLNK, S_IFREG: break
         default: failure = .unsupportedFileType
         }
       }
@@ -230,68 +237,101 @@ extension HarnessExtensionCatalogLoader {
       }
       insert(
         DocumentCandidate(
-          parentPath: path, fileName: name, parentResolvedPath: reader.rootPath,
-          fallbackName: Self.stem(name), prefailure: failure))
-    }
-
-    private mutating func visit(
-      _ name: String, in reader: Reader, path: [String], isRecursive: Bool,
-      budget: inout Reader.LayerBudget
-    ) {
-      switch section.kind {
-      case .agent:
-        guard isRecursive else { return }
-        enter(name, in: reader, path: path, isRecursive: true, budget: &budget)
-      case .skill where isRecursive && path.count == 1:
-        reportingMissingSkill(at: reader.childPath(name), budget: &budget) { scan, budget in
-          scan.enter(name, in: reader, path: path, isRecursive: true, budget: &budget)
-        }
-      case .skill:
-        enter(name, in: reader, path: path, isRecursive: isRecursive, budget: &budget)
-      }
+          parentPath: folder.path, fileName: name, parentResolvedPath: reader.rootPath,
+          fallbackName: Self.stem(name), isLinked: folder.isLinked, prefailure: failure))
     }
 
     private mutating func enter(
-      _ name: String, in reader: Reader, path: [String], isRecursive: Bool,
-      budget: inout Reader.LayerBudget
+      _ name: String, in folder: DocumentFolder, budget: inout Reader.LayerBudget
     ) {
-      guard rawCount <= HarnessFileConfinement.Limits.maxLayerRawEntries else { return }
-      guard path.count + 1 < HarnessFileConfinement.Limits.maxDirectoryStackDepth else {
-        report(.symlinkLoop, at: reader.childPath(name))
-        return
-      }
+      guard section.kind == .skill || (folder.isRecursive && canList),
+        let path = childPath(name, in: folder)
+      else { return }
       do {
         try budget.consumeResolutionSteps(1)
       } catch { return }
-      let result = reader.withSubdirectory(name) { child in
-        if section.kind == .skill, child.hasOptionalChild(DocumentKind.skillFileName) {
-          insertSkill(child, path: path + [name], fallbackName: name)
-        } else if isRecursive {
-          scanDirectory(child, path: path + [name], isRecursive: true, budget: &budget)
-        }
+      let location = folder.reader.childPath(name)
+      let result = folder.reader.withSubdirectory(name) { child in
+        let child = DocumentFolder(
+          reader: child, path: path, isRecursive: folder.isRecursive, isLinked: folder.isLinked)
+        visit(child, at: location, budget: &budget)
       }
       switch result {
       case .opened: break
-      case .absent: report(.notFound, at: reader.childPath(name))
-      case .failed(let failure): report(failure, at: reader.childPath(name))
+      case .absent: report(.notFound, at: location)
+      case .failed(let failure): report(failure, at: location)
+      }
+    }
+
+    private mutating func enterLink(
+      _ name: String, in folder: DocumentFolder, budget: inout Reader.LayerBudget
+    ) {
+      guard section.kind == .skill || canList, let path = childPath(name, in: folder) else {
+        return
+      }
+      let location = folder.reader.childPath(name)
+      do {
+        _ = try package.withDirectory(path, budget: &budget) { target, budget in
+          let target = DocumentFolder(
+            reader: target, path: path, isRecursive: folder.isRecursive, isLinked: true)
+          visit(target, at: location, budget: &budget)
+        }
+      } catch is HarnessFileConfinement.LayerBudgetExceeded {
+        return
+      } catch {
+        report((error as? HarnessFileConfinement.Failure) ?? .unreadable, at: location)
+      }
+    }
+
+    private mutating func childPath(_ name: String, in folder: DocumentFolder) -> [String]? {
+      guard folder.path.count + 1 < HarnessFileConfinement.Limits.maxDirectoryStackDepth else {
+        report(.symlinkLoop, at: folder.reader.childPath(name))
+        return nil
+      }
+      return folder.path + [name]
+    }
+
+    private mutating func visit(
+      _ folder: DocumentFolder, at location: String, budget: inout Reader.LayerBudget
+    ) {
+      switch section.kind {
+      case .agent:
+        if folder.isRecursive { scanDirectory(folder, budget: &budget) }
+      case .skill where folder.isRecursive && folder.path.count == 2:
+        reportingMissingSkill(in: folder.path, at: location, budget: &budget) { scan, budget in
+          scan.visitSkillFolder(folder, budget: &budget)
+        }
+      case .skill:
+        visitSkillFolder(folder, budget: &budget)
+      }
+    }
+
+    private mutating func visitSkillFolder(
+      _ folder: DocumentFolder, budget: inout Reader.LayerBudget
+    ) {
+      if folder.reader.hasOptionalChild(DocumentKind.skillFileName), let name = folder.path.last {
+        insertSkill(
+          folder.reader, path: folder.path, fallbackName: name, isLinked: folder.isLinked)
+      } else if folder.isRecursive, canList {
+        scanDirectory(folder, budget: &budget)
       }
     }
 
     private mutating func reportingMissingSkill(
-      at path: String, budget: inout Reader.LayerBudget,
+      in path: [String], at location: String, budget: inout Reader.LayerBudget,
       _ search: (inout Self, inout Reader.LayerBudget) -> Void
     ) {
-      let found = foundCount
-      let reported = section.diagnostics.count
+      let reached = reachedCount
+      let reported = section.diagnostics.items.count
       search(&self, &budget)
-      guard foundCount == found, section.diagnostics.count == reported, !hitLimit,
-        !budget.isExhausted
+      guard reachedCount == reached, section.diagnostics.items.count == reported, !hitLimit,
+        !budget.isExhausted, !takenPaths.contains(where: { $0.starts(with: path) })
       else { return }
-      section.report(.warning(.missingSkillFile, "SKILL.md が見つかりません。"), at: path)
+      section.report(.warning(.missingSkillFile, "SKILL.md が見つかりません。"), at: location)
     }
 
     private mutating func insert(_ candidate: DocumentCandidate) {
-      foundCount += 1
+      reachedCount += 1
       var low = 0
       var high = candidates.count
       while low < high {
@@ -304,7 +344,7 @@ extension HarnessExtensionCatalogLoader {
         }
       }
       candidates.insert(candidate, at: low)
-      if takenCount + candidates.count > HarnessFileConfinement.Limits.maxLayerCandidates {
+      if takenPaths.count + candidates.count > HarnessFileConfinement.Limits.maxLayerCandidates {
         hitLimit = true
         candidates.removeLast()
       }
