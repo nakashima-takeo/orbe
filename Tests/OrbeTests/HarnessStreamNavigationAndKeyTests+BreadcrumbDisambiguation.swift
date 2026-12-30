@@ -9,27 +9,27 @@ import XCTest
 extension HarnessStreamNavigationAndKeyTests {
   func testBreadcrumbCollapseAndDisambiguationCrossSurfaceConsistency() throws {
     let uniqueSessions = [
-      disambiguationSession("s1", seq: 1, parentId: nil, role: "plan"),
-      disambiguationSession("s2", seq: 2, parentId: "s1", role: "plan"),
-      disambiguationSession("s3", seq: 3, parentId: "s2", role: nil),
+      disambiguationSession("s1", seq: 1, parentId: nil, agent: "plan"),
+      disambiguationSession("s2", seq: 2, parentId: "s1", agent: "plan"),
+      disambiguationSession("s3", seq: 3, parentId: "s2", agent: nil),
     ]
     XCTAssertTrue(
       HarnessSessionPresentation.disambiguationIds(for: uniqueSessions).isEmpty,
-      "ルートの役割は集計対象外のため非ルート単独の plan と重複しない")
+      "ルートのエージェントは集計対象外のため非ルート単独の plan と重複しない")
 
     let sessions = [
-      disambiguationSession("s1", seq: 1, parentId: nil, role: "plan"),
-      disambiguationSession("s2", seq: 2, parentId: "s1", role: "reviewer"),
-      disambiguationSession("s3", seq: 3, parentId: "s2", role: "plan"),
-      disambiguationSession("s4", seq: 4, parentId: "s3", role: nil),
-      disambiguationSession("s5", seq: 5, parentId: "s4", role: "rev\u{202E}iewer"),
-      disambiguationSession("s6", seq: 6, parentId: "s1", role: "s4"),
-      disambiguationSession("s7", seq: 7, parentId: "s1", role: " \u{202E} "),
+      disambiguationSession("s1", seq: 1, parentId: nil, agent: "plan"),
+      disambiguationSession("s2", seq: 2, parentId: "s1", agent: "reviewer"),
+      disambiguationSession("s3", seq: 3, parentId: "s2", agent: "plan"),
+      disambiguationSession("s4", seq: 4, parentId: "s3", agent: nil),
+      disambiguationSession("s5", seq: 5, parentId: "s4", agent: "rev\u{202E}iewer"),
+      disambiguationSession("s6", seq: 6, parentId: "s1", agent: "s4"),
+      disambiguationSession("s7", seq: 7, parentId: "s1", agent: " \u{202E} "),
     ]
     let expectedIds = ["s2": "s2", "s5": "s5", "s6": "s6"]
     XCTAssertEqual(
       HarnessSessionPresentation.disambiguationIds(for: sessions), expectedIds,
-      "サニタイズ後の重複と役割なし子 ID 衝突で表示名 != 自身 ID の非ルートだけに ID を割り当てる")
+      "サニタイズ後の重複とエージェント指定のない子 ID 衝突で表示名 != 自身 ID の非ルートだけに ID を割り当てる")
 
     let paletteRows = HarnessSessionsPaletteModel.buildRows(
       sessions: sessions, inquiries: [], activeSessionId: "s5")
@@ -50,11 +50,11 @@ extension HarnessStreamNavigationAndKeyTests {
     model.inspectSession("s6")
     XCTAssertEqual(
       model.breadcrumbs.map(\.disambiguationId), [nil, "s6"],
-      "パンくず経路外の役割なし子 s4 と衝突する s6 にも識別用 ID を添える")
+      "パンくず経路外のエージェント指定のない子 s4 と衝突する s6 にも識別用 ID を添える")
     model.inspectSession("s4")
     XCTAssertEqual(
       model.breadcrumbs.map(\.disambiguationId), [nil, "s2", nil, nil],
-      "表示名が自身 ID と一致する役割なし子 s4 には付けず、経路外の s5 と重複する祖先 s2 には付ける")
+      "表示名が自身 ID と一致するエージェント指定のない子 s4 には付けず、経路外の s5 と重複する祖先 s2 には付ける")
 
     model.inspectSession("s5")
     XCTAssertEqual(model.breadcrumbs.map(\.id), ["s1", "s2", "s3", "s4", "s5"])
@@ -66,16 +66,16 @@ extension HarnessStreamNavigationAndKeyTests {
 
   func testBreadcrumbBarDuplicateIdsAt470ptNarrowAndAncestorIdTap() throws {
     enableSwiftUIAccessibility()
-    let longRole = "architecture-reviewer-primary"
+    let longAgent = "architecture-reviewer-primary"
     let longModel = "sonnet-4-6-extended"
     let model = HarnessStreamModel.preview(
       screenMode: .stream(banner: nil),
       sessions: [
-        disambiguationSession("s1", seq: 1, parentId: nil, role: nil, model: "claude-opus-4-7"),
+        disambiguationSession("s1", seq: 1, parentId: nil, agent: nil, model: "claude-opus-4-7"),
         disambiguationSession(
-          "s12", seq: 12, parentId: "s1", role: longRole, kind: .codex, model: "gpt-5.4"),
+          "s12", seq: 12, parentId: "s1", agent: longAgent, kind: .codex, model: "gpt-5.4"),
         disambiguationSession(
-          "s13", seq: 13, parentId: "s12", role: longRole, kind: .claude,
+          "s13", seq: 13, parentId: "s12", agent: longAgent, kind: .claude,
           model: "claude-\(longModel)"),
       ],
       inspectedSessionId: "s13")
@@ -92,23 +92,23 @@ extension HarnessStreamNavigationAndKeyTests {
         "幅 470pt でも固定要素 '\(fixed)' を縮めない")
     }
 
-    let wideAncestorRole = try XCTUnwrap(wide.buttonFrames(of: longRole).first)
-    let wideCurrentRole = try XCTUnwrap(wide.staticTextFrames(of: longRole).first)
-    let ancestorRoleFrame = try XCTUnwrap(narrow.buttonFrames(of: longRole).first)
-    let currentRoleFrame = try XCTUnwrap(narrow.staticTextFrames(of: longRole).first)
+    let wideAncestorAgent = try XCTUnwrap(wide.buttonFrames(of: longAgent).first)
+    let wideCurrentAgent = try XCTUnwrap(wide.staticTextFrames(of: longAgent).first)
+    let ancestorAgentFrame = try XCTUnwrap(narrow.buttonFrames(of: longAgent).first)
+    let currentAgentFrame = try XCTUnwrap(narrow.staticTextFrames(of: longAgent).first)
     let ancestorIdFrame = try XCTUnwrap(narrow.staticTextFrames(of: "s12").first)
     let currentIdFrame = try XCTUnwrap(narrow.staticTextFrames(of: "s13").first)
     let modelFrame = try XCTUnwrap(narrow.staticTextFrames(of: longModel).first)
 
-    XCTAssertGreaterThan(ancestorRoleFrame.width, 20, "幅 470pt で祖先名が押し潰れない")
-    XCTAssertGreaterThan(currentRoleFrame.width, 20, "幅 470pt で現在ノード名が押し潰れない")
+    XCTAssertGreaterThan(ancestorAgentFrame.width, 20, "幅 470pt で祖先名が押し潰れない")
+    XCTAssertGreaterThan(currentAgentFrame.width, 20, "幅 470pt で現在ノード名が押し潰れない")
     XCTAssertGreaterThan(modelFrame.width, 20, "幅 470pt でモデル名が押し潰れない")
-    XCTAssertLessThan(ancestorRoleFrame.width, wideAncestorRole.width)
-    XCTAssertLessThan(currentRoleFrame.width, wideCurrentRole.width)
+    XCTAssertLessThan(ancestorAgentFrame.width, wideAncestorAgent.width)
+    XCTAssertLessThan(currentAgentFrame.width, wideCurrentAgent.width)
     XCTAssertLessThanOrEqual(narrow.maxRightEdge, narrowWidth + 1, "幅 470pt のバー右端をはみ出さない")
-    XCTAssertLessThanOrEqual(ancestorRoleFrame.maxX, ancestorIdFrame.minX + 0.5)
-    XCTAssertLessThan(ancestorIdFrame.maxX, currentRoleFrame.minX)
-    XCTAssertLessThanOrEqual(currentRoleFrame.maxX, currentIdFrame.minX + 0.5)
+    XCTAssertLessThanOrEqual(ancestorAgentFrame.maxX, ancestorIdFrame.minX + 0.5)
+    XCTAssertLessThan(ancestorIdFrame.maxX, currentAgentFrame.minX)
+    XCTAssertLessThanOrEqual(currentAgentFrame.maxX, currentIdFrame.minX + 0.5)
     XCTAssertLessThan(currentIdFrame.maxX, modelFrame.minX)
 
     let extreme = try renderBreadcrumbSnapshot(crumbs: crumbs, width: 260)
@@ -156,12 +156,12 @@ extension HarnessStreamNavigationAndKeyTests {
     _ id: String,
     seq: Int,
     parentId: String?,
-    role: String?,
+    agent: String?,
     kind: HarnessAgentKind = .claude,
     model: String = "claude-opus-4-7"
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
-      id: id, seq: seq, kind: kind, parentId: parentId, role: role, roleSource: nil,
+      id: id, seq: seq, kind: kind, parentId: parentId, agent: agent, agentSource: nil,
       model: model, state: .idle)
   }
 

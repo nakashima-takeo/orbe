@@ -13,7 +13,7 @@ extension DesignFlowSnapshotTests {
       updatedAt: stamp, closure: nil, approvalPolicy: .auto, origin: .job,
       sessions: [
         HarnessSavedSession(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: "claude-opus-4-6", agentSessionId: "a1",
           entries: DesignSceneFixtures.harnessLiveCompletedEntries())
       ])

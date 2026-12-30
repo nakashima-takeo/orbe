@@ -1,25 +1,25 @@
 import Foundation
 
 enum HarnessPromptTemplate {
-  enum RoleMode: Equatable, Sendable {
+  enum AgentMode: Equatable, Sendable {
     case root
-    case rolelessChild
-    case roleChild
-    case unavailableRole
+    case agentlessChild
+    case agentChild
+    case unavailableAgent
   }
 
   static func render(
-    mode: RoleMode, hasAgentTool: Bool, hasControlServer: Bool, workspaceId: UUID?
+    mode: AgentMode, hasAgentTool: Bool, hasControlServer: Bool, workspaceId: UUID?
   ) -> String {
-    let describesSkill = mode != .unavailableRole
+    let describesSkill = mode != .unavailableAgent
     let describesAgent = describesSkill && (mode == .root || hasAgentTool)
     var sections = [
       introSection(
         describesSkill: describesSkill, describesAgent: describesAgent,
         controlRule: hasControlServer ? controlRule(workspaceId: workspaceId) : nil)
     ]
-    if mode == .rolelessChild {
-      sections.append(rolelessChildSection)
+    if mode == .agentlessChild {
+      sections.append(agentlessChildSection)
     }
     if describesSkill {
       sections.append(skillSection)
@@ -85,8 +85,8 @@ enum HarnessPromptTemplate {
       """
   }
 
-  private static let rolelessChildSection = """
-    このセッションは、親セッションから役割を指定せずに起動された子セッションです。\
+  private static let agentlessChildSection = """
+    このセッションは、親セッションからエージェントを指定せずに起動された子セッションです。\
     判断に迷った場合は `AskParent` で親セッションへ質問し、作業を終えたら「完了報告」に従って結果を報告してください。
     """
 
@@ -102,8 +102,8 @@ enum HarnessPromptTemplate {
 
     子セッションを新規起動するか、直接の子セッションへ続行メッセージを送ります。
 
-    - 新規起動は `prompt` を指定します。`role`・`cli`・`model`・`effort`・`skill`・`group` は任意です。\
-    `role` は「起動できる役割」から選び、省略すると役割なしの子セッションを起動します。
+    - 新規起動は `prompt` を指定します。`agent`・`cli`・`model`・`effort`・`skill`・`group` は任意です。\
+    `agent` は「起動できるエージェント」から選び、省略するとエージェント指定なしの子セッションを起動します。
     - `cli` と `model` を省略すると、Orbe がフォールバック優先順（未設定なら呼び出し元と同じ CLI とモデル）から起動先を決めます。
     - `cli` または `model` を指定すると、その起動先を優先します。利用枠の不足などで使えない場合は、フォールバック優先順の候補へ切り替えます。\
     優先順が未設定なら切り替えずに失敗を返します。実際の起動先は応答で確認してください。
@@ -120,7 +120,7 @@ enum HarnessPromptTemplate {
     別の候補へ自動で引き継ぐか、利用枠の回復を待って再開します。
     - `skill` は新規起動時のみ指定でき、「使えるスキル」に記載されたスキルのみ使用可能です。
     - 続行送信は `resume`（直接の子セッション識別子）と `prompt` を指定します。\
-    `resume` は `role`・`cli`・`model`・`effort`・`skill` と同時に指定できません（`group` は指定できます）。\
+    `resume` は `agent`・`cli`・`model`・`effort`・`skill` と同時に指定できません（`group` は指定できます）。\
     続行する子セッションは、それまでの effort を保ちます。
     - 子セッションのネスト深さの上限は \(HarnessSession.maxNestingDepth) です。\
     親セッションを深さ 0 とし、深さ \(HarnessSession.maxNestingDepth) の子セッションでは `Agent` と `ListModels` を使用できません。

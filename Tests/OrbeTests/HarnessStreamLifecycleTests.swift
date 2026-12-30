@@ -193,7 +193,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
       workspaceRootPath: cwd, title: "過去会話", createdAt: stamp, updatedAt: stamp, closure: nil,
       sessions: [
         HarnessSavedSession(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: "fake-small", agentSessionId: "a1", entries: [.message(text: "saved")])
       ])
   }

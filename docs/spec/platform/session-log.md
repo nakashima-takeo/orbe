@@ -30,7 +30,7 @@ updated: 2026-12-30
 
 ## どこで決め、どこで書くか
 
-同一性の遷移を起こせるのは**タブだけ**。hook 報告の適用・休眠チケットの起床・シェルが無いままタブが残る（終了と起動の失敗）・store から外れる、の 4 つの入口で、タブが「何が始まり／終わったか（同一性・origin・reason・時刻）」を決めて上位へ通知する。タブが store から外れる経路——⌘W・プロセス死・`close_tab`・workspace 削除——はすべて store の 1 つの口を通り、その口が**配列から外す前に**タブへ origin を告げる。workspace 削除に固有の記録処理は無く、削除の経路が gesture / controlAPI を名乗って同じ口を通る。
+同一性の遷移を起こせるのは**タブだけ**。報告（hook の報告と[端末への状態の通知](../agent/notify.md#端末への状態の通知)）の適用・休眠チケットの起床・シェルが無いままタブが残る（終了と起動の失敗）・store から外れる、の 4 つの入口で、タブが「何が始まり／終わったか（同一性・origin・reason・時刻）」を決めて上位へ通知する。タブが store から外れる経路——⌘W・プロセス死・`close_tab`・workspace 削除——はすべて store の 1 つの口を通り、その口が**配列から外す前に**タブへ origin を告げる。workspace 削除に固有の記録処理は無く、削除の経路が gesture / controlAPI を名乗って同じ口を通る。
 
 記録——所属 workspace の名前と rootPath・cwd・タイトルの付与とファイル追記——は window 側が担う。タブは上位（workspace）を知らない一方向参照を守るため。
 
@@ -44,4 +44,4 @@ state dir（[persistence](persistence.md) と同じ場所。チャネル別・`O
 
 復元は「閉じた同一性を、それが属していた workspace に休眠チケットとして足す」1 種類だけ。起動時復元と同じチケットで、起床（materialize 開始）時に resume が解決される。持ち込むのは cwd と同一性だけ——明示タイトルは付かず、位置は[新しいタブと同じ](../chrome/chrome.md#タブの並びと新しいタブの位置)になる。workspace は rootPath で照合し、無ければログの名前・rootPath で作り直す（workspace ごと失った場合こそ災害の本体で、作り直しは安く可逆）。既に同じ session_id のタブ（live／休眠）があればスキップし、今あるものを消す操作は無い。復元されたものは「閉じたまま戻っていない」の導出から自然に外れる。
 
-入口は 3 つ。人が 1 件ずつ戻すのは [⇧⌘T パレット](../palette/closed-agents.md)、多数を一度に戻すのは制御 API の [`restore_sessions`](../control/api.md)（[orb session](../control/cli.md) と MCP から）。復元後にアクティブ workspace に足したチケットは、[layout](../chrome/layout.md) の規律どおり次の選択操作に続いて順次起床し（起動復元と同じ）、背景 workspace に足したものはその workspace のアクティブ化で起きる。ただしアクティブ workspace が空表示だったなら、見えないタブを作らないよう、足したチケットを選んで見せる（そこで起きる）。
+入口は 3 つ。人が 1 件ずつ戻すのは [⇧⌘T パレット](../palette/closed-agents.md)、多数を一度に戻すのは制御 API の [`restore_sessions`](../control/api.md)（[orb session](../control/cli.md) と MCP から）。復元でアクティブ workspace に足したチケットは、[layout](../chrome/layout.md) の規律どおり次の選択操作に続いて順次起床し（起動復元と同じ）、背景 workspace に足したものはその workspace のアクティブ化で起きる。ただしアクティブ workspace が空表示だったなら、見えないタブを作らないよう、足したチケットを選んで見せる（そこで起きる）。

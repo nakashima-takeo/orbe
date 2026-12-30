@@ -13,12 +13,12 @@ struct TrustingContextProvider: HarnessContextProvider, Sendable {
 
   func resolveSkill(name: String) -> HarnessSkillResolution { base.resolveSkill(name: name) }
 
-  func resolveRoleForStart(name: String, skillName: String?) -> HarnessStartRoleResolution {
-    base.resolveRoleForStart(name: name, skillName: skillName)
+  func resolveAgentForStart(name: String, skillName: String?) -> HarnessStartAgentResolution {
+    base.resolveAgentForStart(name: name, skillName: skillName)
   }
 
-  func resolveRoleForResume(_ role: HarnessRoleIdentity) -> HarnessRoleResolution {
-    base.resolveRoleForResume(role)
+  func resolveAgentForResume(_ agent: HarnessAgentIdentity) -> HarnessAgentResolution {
+    base.resolveAgentForResume(agent)
   }
 
   func composeSystemPrompt(kind: HarnessAgentKind, session: HarnessPromptSessionContext) -> String {
@@ -29,25 +29,25 @@ struct TrustingContextProvider: HarnessContextProvider, Sendable {
 final class StubHarnessContextProvider: HarnessContextProvider {
   var trustsFolder = true
   var skills: [String: HarnessSkillDefinition] = [:]
-  var rolesByIdentity: [HarnessRoleIdentity: HarnessRoleDefinition] = [:]
-  var preferredStartRole: [String: HarnessRoleIdentity] = [:]
+  var agentsByIdentity: [HarnessAgentIdentity: HarnessAgentDefinition] = [:]
+  var preferredStartAgent: [String: HarnessAgentIdentity] = [:]
   var systemPromptPrefix = ""
   var mcpServers = HarnessResolvedMCPServers.empty
   var hookSource = HarnessHookResolutionSource.none
   private(set) var composedSessions: [HarnessPromptSessionContext] = []
   private(set) var mcpSearchPaths: [String?] = []
 
-  func registerRole(_ role: HarnessRoleDefinition, asPreferredStart: Bool = true) {
-    rolesByIdentity[role.identity] = role
+  func registerAgent(_ agent: HarnessAgentDefinition, asPreferredStart: Bool = true) {
+    agentsByIdentity[agent.identity] = agent
     if asPreferredStart {
-      preferredStartRole[role.name] = role.identity
+      preferredStartAgent[agent.name] = agent.identity
     }
   }
 
-  func removeRole(_ identity: HarnessRoleIdentity) {
-    rolesByIdentity.removeValue(forKey: identity)
-    if preferredStartRole[identity.name] == identity {
-      preferredStartRole.removeValue(forKey: identity.name)
+  func removeAgent(_ identity: HarnessAgentIdentity) {
+    agentsByIdentity.removeValue(forKey: identity)
+    if preferredStartAgent[identity.name] == identity {
+      preferredStartAgent.removeValue(forKey: identity.name)
     }
   }
 
@@ -60,22 +60,22 @@ final class StubHarnessContextProvider: HarnessContextProvider {
     return .available(skill)
   }
 
-  func resolveRoleForStart(name: String, skillName: String?) -> HarnessStartRoleResolution {
-    guard let identity = preferredStartRole[name], let role = rolesByIdentity[identity] else {
-      return .roleUnavailable(reason: "役割 \(name) がありません。")
+  func resolveAgentForStart(name: String, skillName: String?) -> HarnessStartAgentResolution {
+    guard let identity = preferredStartAgent[name], let agent = agentsByIdentity[identity] else {
+      return .agentUnavailable(reason: "エージェント \(name) がありません。")
     }
     guard let skillName else {
-      return .available(role: role, skill: nil)
+      return .available(agent: agent, skill: nil)
     }
     guard let skill = skills[skillName] else {
       return .skillUnavailable(reason: "スキル \(skillName) がありません。")
     }
-    return .available(role: role, skill: skill)
+    return .available(agent: agent, skill: skill)
   }
 
-  func resolveRoleForResume(_ role: HarnessRoleIdentity) -> HarnessRoleResolution {
-    guard let definition = rolesByIdentity[role] else {
-      return .unavailable(reason: "役割 \(role.name)（\(role.source.rawValue)）は無効です。")
+  func resolveAgentForResume(_ agent: HarnessAgentIdentity) -> HarnessAgentResolution {
+    guard let definition = agentsByIdentity[agent] else {
+      return .unavailable(reason: "エージェント \(agent.name)（\(agent.source.rawValue)）は無効です。")
     }
     return .available(definition)
   }
@@ -87,7 +87,7 @@ final class StubHarnessContextProvider: HarnessContextProvider {
 
   func composeSystemPrompt(kind: HarnessAgentKind, session: HarnessPromptSessionContext) -> String {
     composedSessions.append(session)
-    let base = session.roleDefinition?.instructions ?? ""
+    let base = session.agentDefinition?.instructions ?? ""
     if systemPromptPrefix.isEmpty { return base }
     return base.isEmpty ? systemPromptPrefix : "\(systemPromptPrefix)\n\(base)"
   }
@@ -164,7 +164,7 @@ enum HarnessEngineTestSupport {
     initialModelMode: HarnessACPInitialModelMode = .required,
     effort: HarnessEffortChoice? = nil,
     origin: HarnessConversationOrigin = .manual,
-    role: HarnessRoleDefinition? = nil,
+    agent: HarnessAgentDefinition? = nil,
     autoFallbackDisabled: Bool = false,
     approvalPolicy: HarnessApprovalPolicy = .auto,
     launcher: HarnessAdapterLauncher? = nil,
@@ -187,7 +187,7 @@ enum HarnessEngineTestSupport {
       initialModelMode: initialModelMode,
       effort: effort,
       origin: origin,
-      role: role,
+      agent: agent,
       autoFallbackDisabled: autoFallbackDisabled,
       approvalPolicy: approvalPolicy,
       adapterLauncher: launcher ?? fakeLauncher(),

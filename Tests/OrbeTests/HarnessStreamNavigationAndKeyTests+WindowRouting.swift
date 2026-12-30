@@ -206,7 +206,7 @@ extension HarnessStreamNavigationAndKeyTests {
     let stamp = Date(timeIntervalSince1970: 1_000)
     var sessions = [
       HarnessSavedSession(
-        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
         model: "claude-opus-4-6", agentSessionId: "a1",
         entries: [
           .delivered(items: [HarnessDeliveredItem(kind: .human, summary: "t0", shown: "問 0")]),
@@ -218,11 +218,11 @@ extension HarnessStreamNavigationAndKeyTests {
     if multiSession {
       sessions.append(
         HarnessSavedSession(
-          id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "plan", roleSource: .user,
+          id: "s2", seq: 2, kind: .codex, parentId: "s1", agent: "plan", agentSource: .user,
           model: "gpt-5.4-codex", agentSessionId: "a2", entries: []))
       sessions.append(
         HarnessSavedSession(
-          id: "s3", seq: 3, kind: .agy, parentId: "s1", role: "review", roleSource: .user,
+          id: "s3", seq: 3, kind: .agy, parentId: "s1", agent: "review", agentSource: .user,
           model: "gemini-3-pro", agentSessionId: "a3", entries: []))
     }
     body.applySavedConversation(

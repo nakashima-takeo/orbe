@@ -9,13 +9,13 @@ extension HarnessHookEngineTests {
 
   func testStopFiresOnceWhenParentStopsAfterChildReports() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     provider.hookSource = .fixed(try recordingHooks([.stop]))
     let hub = try startHub(provider: provider, runner: HarnessHookRunner())
     defer { Support.shutdown(hub) }
 
     hub.submitHuman(
-      try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission gate-s2\n!say ok"]))
+      try Support.toolLine("Agent", ["agent": "worker", "prompt": "!permission gate-s2\n!say ok"]))
     let gate = try Support.waitForPermission(in: hub, title: "gate-s2", sessionId: "s2")
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: 1)
     XCTAssertEqual(hub.sessionSnapshot(id: "s1")?.waits, [.child("s2")])

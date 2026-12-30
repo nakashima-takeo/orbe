@@ -7,7 +7,7 @@ import XCTest
 
 extension HarnessWindowFocusAndRoutingTests {
   func testInitialInquiryPreservesStreamOtherAndRegionIsolationHolds() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: true)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: true)
     let (wc, window, _, body, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -27,7 +27,7 @@ extension HarnessWindowFocusAndRoutingTests {
     try verifyInitialInquiryArrivalDoesNotStealStreamOther(env: env, streamOther: streamOther)
 
     let permS2Line = try Support.toolLine(
-      "Agent", ["role": "worker", "prompt": "!permission s2-perm"])
+      "Agent", ["agent": "worker", "prompt": "!permission s2-perm"])
     hub.submitHuman("!terminal-delta td1 run-cmd log-output\n\(permS2Line)")
     let permS2 = try Support.waitForPermission(in: hub, title: "s2-perm")
     pumpMain(
@@ -276,7 +276,7 @@ extension HarnessWindowFocusAndRoutingTests {
     pumpMain(until: { stream.inquiries.isEmpty }, timeout: Support.timeout)
     XCTAssertTrue(window.firstResponder === streamOther, "問い合わせ全解消でストリーム .other を壊さない")
 
-    let pA = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission sw-a"])
+    let pA = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!permission sw-a"])
     hub.submitHuman("\(pA)\n!permission sw-b")
     let permA = try Support.waitForPermission(in: hub, title: "sw-a")
     let permB = try Support.waitForPermission(in: hub, title: "sw-b")

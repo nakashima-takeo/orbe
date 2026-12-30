@@ -109,6 +109,30 @@ final class HostTerminalReadingTests: OrbeTestCase {
     pumpMain(until: { read(terminal)?.contains("shown") == true }, "画面が戻ると、画面の部品から読む")
   }
 
+  func testTheLatestScreenIsReadWhileTheHistoryIsScrolledBack() throws {
+    let (host, terminals) = try connectedTerminals()
+    let terminal = reopen(in: terminals)
+    pumpMain(until: { host.terminals.count == 1 }, "前提: 端末を開く")
+    let surface = try terminal.openScreen()
+    let pointer = try XCTUnwrap(surface.ptr)
+    let peer = host.terminals[0]
+    peer.send(.attached, .state(.blank))
+    pumpMain(until: { peer.requests.contains(where: \.isScreenRequest) }, "前提: 画面を求める")
+    let lines = "oldest\r\n" + String(repeating: "line\r\n", count: 500) + "latest"
+    peer.send(.state(.blank), .output(Array(lines.utf8)), .screenEnd)
+    pumpMain(until: { surface.readText(scrollback: true)?.contains("latest") == true }, "画面が戻る")
+
+    surface.performBinding("scroll_to_top")
+
+    pumpMain(
+      until: {
+        ghosttyText(of: pointer, in: GHOSTTY_POINT_VIEWPORT)?.contains("oldest") == true
+      }, "前提: 履歴の先頭を表示する")
+    let text = surface.readText(scrollback: false)
+    XCTAssertEqual(text?.contains("latest"), true, text ?? "")
+    XCTAssertEqual(text?.contains("oldest"), false, text ?? "")
+  }
+
   private func read(_ terminal: any TabTerminal) -> String? {
     var answer: String??
     terminal.readText(scrollback: true) { answer = $0 }
@@ -185,14 +209,27 @@ final class HostTerminalReadingTests: OrbeTestCase {
 
   func testANumberThatStaysInUseFailsOnlyItsTerminalAtTheLimit() throws {
     let (host, terminals) = try connectedTerminals(responseLimit: .milliseconds(300))
-    let terminal = terminals.makeTerminal(for: 1)
-    addTeardownBlock { terminal.close() }
-    terminal.start(TerminalLaunch(cwd: "/usr", command: "/bin/cat"))
+    let terminal = launch(in: terminals)
     let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), terminal: terminal)
     view.attachSurface()
     XCTAssertNotNil(view.surface)
-    var refused = 0
 
+    refuseUntilTheLimit(terminal, on: host)
+
+    pumpMain(until: { view.surface == nil }, "surface を破棄する")
+    XCTAssertEqual(terminals.hostState, .connected)
+  }
+
+  func testANumberThatStaysInUseFailsATerminalWithoutAScreenAtTheLimit() throws {
+    let (host, terminals) = try connectedTerminals(responseLimit: .milliseconds(300))
+
+    refuseUntilTheLimit(launch(in: terminals), on: host)
+
+    XCTAssertEqual(terminals.hostState, .connected)
+  }
+
+  private func refuseUntilTheLimit(_ terminal: any TabTerminal, on host: FakeTerminalHost) {
+    var refused = 0
     pumpMain(
       until: {
         for peer in host.terminals.dropFirst(refused) where !peer.requests.isEmpty {
@@ -201,11 +238,8 @@ final class HostTerminalReadingTests: OrbeTestCase {
         }
         return terminal.status == .launchFailed(.rejected(reason: Refusal.idInUse.reason))
       }, "上限の時間で起動失敗になる: \(terminal.status)")
-
     XCTAssertGreaterThan(refused, 1, "番号が空くのを待たずに失敗している")
     pumpMain(until: { host.terminals.allSatisfy(\.isClosed) }, "断られた接続を閉じる")
-    pumpMain(until: { view.surface == nil }, "surface を破棄する")
-    XCTAssertEqual(terminals.hostState, .connected)
   }
 
   private func connectedTerminals(

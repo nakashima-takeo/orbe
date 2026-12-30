@@ -110,7 +110,7 @@ extension HarnessWindowFocusAndRoutingTests {
       workspaceRootPath: dir, title: "x", createdAt: stamp, updatedAt: stamp, closure: nil,
       sessions: [
         HarnessSavedSession(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: nil, agentSessionId: "a1", entries: [.message(text: "過去")])
       ])
     return TrustPromptWindow(

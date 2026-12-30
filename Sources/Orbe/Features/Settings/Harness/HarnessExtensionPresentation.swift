@@ -56,6 +56,7 @@ struct HarnessExtensionHookItem: Equatable {
 
 struct HarnessExtensionDocumentItem: Equatable {
   let name: HarnessExtensionText
+  let location: HarnessExtensionText?
   let description: HarnessExtensionText?
   let body: HarnessExtensionText?
   let rawBody: String?
@@ -67,7 +68,7 @@ struct HarnessExtensionDocumentItem: Equatable {
 
 struct HarnessExtensionPackageItems: Equatable {
   var skills = HarnessExtensionPreviewSection<HarnessExtensionDocumentItem>()
-  var roles = HarnessExtensionPreviewSection<HarnessExtensionDocumentItem>()
+  var agents = HarnessExtensionPreviewSection<HarnessExtensionDocumentItem>()
   var mcpServers = HarnessExtensionPreviewSection<HarnessExtensionMCPItem>()
   var hooks = HarnessExtensionPreviewSection<HarnessExtensionHookItem>()
   var diagnostics = HarnessExtensionPreviewSection<HarnessExtensionDiagnosticItem>()
@@ -75,7 +76,7 @@ struct HarnessExtensionPackageItems: Equatable {
   var hooksNote: String?
 
   var isEmpty: Bool {
-    skills.isEmpty && roles.isEmpty && mcpServers.isEmpty && hooks.isEmpty
+    skills.isEmpty && agents.isEmpty && mcpServers.isEmpty && hooks.isEmpty
   }
 }
 
@@ -231,17 +232,18 @@ struct HarnessExtensionPreviewBuilder {
       isInvalid: handler.validity == .invalid, diagnostics: diagnostics(handler.diagnostics))
   }
 
-  mutating func role(_ role: HarnessExtensionRole) -> HarnessExtensionDocumentItem {
+  mutating func agent(_ agent: HarnessExtensionAgent) -> HarnessExtensionDocumentItem {
     HarnessExtensionDocumentItem(
-      name: text(role.name.rawValue, .identifier),
-      description: optionalText(role.description, .description),
-      body: optionalText(role.instructions, .body), rawBody: role.instructions,
-      isInvalid: role.validity == .invalid, diagnostics: diagnostics(role.diagnostics))
+      name: text(agent.name.rawValue, .identifier),
+      location: text(agent.relativePath, .identifier),
+      description: optionalText(agent.description, .description),
+      body: optionalText(agent.instructions, .body), rawBody: agent.instructions,
+      isInvalid: agent.validity == .invalid, diagnostics: diagnostics(agent.diagnostics))
   }
 
   mutating func skill(_ skill: HarnessExtensionSkill) -> HarnessExtensionDocumentItem {
     HarnessExtensionDocumentItem(
-      name: text(skill.name.rawValue, .identifier),
+      name: text(skill.name.rawValue, .identifier), location: nil,
       description: optionalText(skill.description, .description),
       body: optionalText(skill.body, .body), rawBody: skill.body,
       isInvalid: skill.validity == .invalid, diagnostics: diagnostics(skill.diagnostics))
@@ -250,13 +252,14 @@ struct HarnessExtensionPreviewBuilder {
   mutating func package(
     _ package: HarnessExtensionPackage, conflictedServers: Set<String>
   ) -> HarnessExtensionPackageItems {
-    HarnessExtensionPackageItems(
-      skills: section(package.skills) { $0.skill($1) },
-      roles: section(package.roles) { $0.role($1) },
-      mcpServers: section(package.mcpServers) {
-        $0.mcpServer($1, isConflicted: conflictedServers.contains($1.name))
-      },
-      hooks: section(package.hooks) { $0.hook($1) },
+    let mcpServers = section(package.mcpServers) {
+      $0.mcpServer($1, isConflicted: conflictedServers.contains($1.name))
+    }
+    let hooks = section(package.hooks) { $0.hook($1) }
+    let agents = groupedSection(package.agentGroups) { $0.agent($1) }
+    let skills = section(package.skills) { $0.skill($1) }
+    return HarnessExtensionPackageItems(
+      skills: skills, agents: agents, mcpServers: mcpServers, hooks: hooks,
       diagnostics: layerDiagnostics(package.diagnostics),
       incomplete: package.incomplete)
   }
@@ -334,5 +337,21 @@ struct HarnessExtensionPreviewBuilder {
       escaped.append(scalar)
     }
     return "\"\(String(escaped))\""
+  }
+}
+
+extension HarnessExtensionPackage {
+  var agentGroups: [[HarnessExtensionAgent]] {
+    Dictionary(grouping: agents, by: \.name.rawValue).values.sorted {
+      $0[0].name < $1[0].name
+    }
+  }
+}
+
+extension HarnessExtensionStandaloneView {
+  var agentGroups: [[HarnessExtensionAgentEntry]] {
+    Dictionary(grouping: agents, by: \.agent.name.rawValue).values.sorted {
+      $0[0].agent.name < $1[0].agent.name
+    }
   }
 }

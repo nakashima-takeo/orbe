@@ -61,7 +61,7 @@ final class TerminalProgramStatusTests: OrbeTestCase {
       PhysicalKey.a.type(into: surface)
 
       pumpMain(until: { tab.agentState == state }, scene)
-      XCTAssertEqual(tab.terminalBody!.agentReport?.message?.text, message, scene)
+      XCTAssertEqual(shownMessage(of: tab), message, scene)
     }
   }
 }

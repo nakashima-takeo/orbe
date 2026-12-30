@@ -10,9 +10,9 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
 
   private func makeWorkerProvider() -> StubHarnessContextProvider {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
-        identity: HarnessRoleIdentity(name: "worker", source: .user),
+    provider.registerAgent(
+      HarnessAgentDefinition(
+        identity: HarnessAgentIdentity(name: "worker", source: .user),
         instructions: "work"))
     return provider
   }
@@ -89,7 +89,7 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
     transitions.removeAll()
 
     let askParent = try Support.toolLine("AskParent", ["question": "need guidance"])
-    let startChild = try Support.toolLine("Agent", ["role": "worker", "prompt": askParent])
+    let startChild = try Support.toolLine("Agent", ["agent": "worker", "prompt": askParent])
     hub.submitHuman(startChild)
     pumpMain(until: { !hub.deadlockedChildIds.isEmpty }, "相互待ち膠着の成立")
 
@@ -119,8 +119,8 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
     body.attachHub(hub)
 
     clock = Date(timeIntervalSince1970: 2_000)
-    let a = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission first-p"])
-    let b = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission second-p"])
+    let a = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!permission first-p"])
+    let b = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!permission second-p"])
     hub.submitHuman("\(a)\n\(b)")
     let firstInq = try Support.waitForPermission(in: hub, title: "first-p")
     let secondInq = try Support.waitForPermission(in: hub, title: "second-p")
@@ -176,8 +176,8 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
     defer { body.detachForClose() }
     body.attachHub(hub)
 
-    let c1 = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission hold-one"])
-    let c2 = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission hold-two"])
+    let c1 = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!permission hold-one"])
+    let c2 = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!permission hold-two"])
     hub.submitHuman("\(c1)\n\(c2)")
     _ = try Support.waitForPermission(in: hub, title: "hold-one")
     _ = try Support.waitForPermission(in: hub, title: "hold-two")
@@ -235,7 +235,7 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
 
     let beforeChild = Support.outcomeCount(in: hub)
     let call = try Support.toolLine(
-      "Agent", ["role": "worker", "prompt": "!permission child-gate\n!say child-done"])
+      "Agent", ["agent": "worker", "prompt": "!permission child-gate\n!say child-done"])
     hub.submitHuman(call)
     let childInq = try Support.waitForPermission(in: hub, title: "child-gate")
     let waitProj = try XCTUnwrap(HarnessStatusProjection.derive(from: hub))
@@ -254,8 +254,9 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
 
   private func verifyWaitingBeatsWorkingAndPureWorkingProjection(hub: HarnessHub) throws {
     let askChild = try Support.toolLine(
-      "Agent", ["role": "worker", "prompt": "!permission p1-win"])
-    let busyChild = try Support.toolLine("Agent", ["role": "worker", "prompt": "!say busy\n!hang"])
+      "Agent", ["agent": "worker", "prompt": "!permission p1-win"])
+    let busyChild = try Support.toolLine(
+      "Agent", ["agent": "worker", "prompt": "!say busy\n!hang"])
     hub.submitHuman("\(askChild)\n\(busyChild)")
     let permInq = try Support.waitForPermission(in: hub, title: "p1-win")
     pumpMain(
@@ -301,7 +302,7 @@ final class HarnessStatusProjectionTests: OrbeTestCase {
 
   private func verifyDeadlockDoneAndReadDeadlockStaysIdle(hub: HarnessHub) throws {
     let askParent = try Support.toolLine("AskParent", ["question": "stuck"])
-    let call = try Support.toolLine("Agent", ["role": "worker", "prompt": askParent])
+    let call = try Support.toolLine("Agent", ["agent": "worker", "prompt": askParent])
     hub.submitHuman(call)
     pumpMain(until: { !hub.deadlockedChildIds.isEmpty && hub.hasUnreadCompletion }, "膠着成立")
 

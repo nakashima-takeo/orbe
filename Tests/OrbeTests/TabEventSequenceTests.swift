@@ -169,7 +169,7 @@ final class TabEventSequenceTests: OrbeTestCase {
     let since = Date(timeIntervalSince1970: 1)
     let reports = [
       1: AgentReport(state: "done", message: nil, stateChangedAt: since),
-      2: AgentReport(state: "waiting", message: question, stateChangedAt: since),
+      2: AgentReport(state: "waiting", message: .text(question), stateChangedAt: since),
     ]
     let running = try reports.sorted { $0.key < $1.key }.map { id, report in
       RunningTerminal(

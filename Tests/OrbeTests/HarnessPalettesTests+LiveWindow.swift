@@ -81,7 +81,7 @@ extension HarnessPalettesTests {
         closure: nil,
         sessions: [
           HarnessSavedSession(
-            id: "s1", seq: 1, kind: .codex, parentId: nil, role: nil, roleSource: nil,
+            id: "s1", seq: 1, kind: .codex, parentId: nil, agent: nil, agentSource: nil,
             model: "gpt-5.4", agentSessionId: "a1", entries: [])
         ]))
     wc.showHarnessUsagePopover(for: tab)

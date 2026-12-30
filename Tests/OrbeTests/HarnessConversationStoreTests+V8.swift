@@ -34,7 +34,7 @@ extension HarnessConversationStoreTests {
       XCTAssertEqual(try quarantinedNames(), [], "v8 からの移行で退避が発生しない")
       XCTAssertTrue(migrated.isAvailable, "移行後の形は新規作成の形と一致する")
       XCTAssertEqual(
-        try migrated.requireDatabase().db.select("PRAGMA user_version", []) { $0.int(at: 0) }, [9])
+        try migrated.requireDatabase().db.select("PRAGMA user_version", []) { $0.int(at: 0) }, [10])
       XCTAssertEqual(try migrated.loadConversation(id: id.uuidString), before)
       XCTAssertEqual(before.sessions.map(\.effort), [nil, nil])
       XCTAssertEqual(try migrated.loadStash(scope: .conversation(id)), stash)
@@ -52,7 +52,7 @@ extension HarnessConversationStoreTests {
             updatedAt: Self.baseTime.addingTimeInterval(10), clearClosure: false,
             sessions: [
               .init(
-                id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+                id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
                 model: "fake-small", effort: "xhigh", agentSessionId: "agent-s1", startSeq: 1,
                 newEntries: []),
               makeChildItem(startSeq: before.sessions[1].entries.count),

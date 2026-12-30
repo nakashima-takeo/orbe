@@ -193,7 +193,7 @@ struct HarnessRepositoryTrustPreview: View {
       (.settingsHarnessExtCountPlugins, model.plugins.count),
       (.settingsHarnessExtCountMcp, standalone.mcpServers.count),
       (.settingsHarnessExtCountHooks, standalone.hooks.count),
-      (.settingsHarnessExtCountRoles, standalone.roles.count),
+      (.settingsHarnessExtCountAgents, standalone.agents.displayCount ?? standalone.agents.count),
       (.settingsHarnessExtCountSkills, standalone.skills.count),
       (.settingsHarnessExtCountDiagnostics, diagnostics),
     ]

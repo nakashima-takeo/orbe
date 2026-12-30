@@ -182,11 +182,13 @@ final class HostReporter {
 
   func finish() { shutdown(connection.fileDescriptor, SHUT_WR) }
 
-  private func waitUntilTaken(file: StaticString, line: UInt) {
+  var isTaken: Bool {
     var byte: UInt8 = 0
-    pumpMain(
-      until: { recv(connection.fileDescriptor, &byte, 1, MSG_DONTWAIT) == 0 }, "端末ホストが報告を受け取る",
-      file: file, line: line)
+    return recv(connection.fileDescriptor, &byte, 1, MSG_DONTWAIT) == 0
+  }
+
+  func waitUntilTaken(file: StaticString = #filePath, line: UInt = #line) {
+    pumpMain(until: { isTaken }, "端末ホストが報告を受け取る", file: file, line: line)
   }
 }
 

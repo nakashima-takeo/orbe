@@ -52,12 +52,18 @@ struct UnappliedReports {
     entries.dropFirst(deliveredCount)
   }
 
-  // clear は、通知を使わない端末でも、空の Enter や reset コマンドのたびに届く。
+  // 通知を使わない端末でも、コマンドの終わりは空の Enter のたびに、clear は端末の全リセットのたびに届く。
   private mutating func mayChangeState(_ report: TerminalReport) -> Bool {
-    guard case .programStatus(let status, _) = report else { return true }
-    let isClear = status.state == .clear
-    defer { hasStatusToClear = !isClear }
-    return !isClear || hasStatusToClear
+    switch report {
+    case .hook: return true
+    case .programStatus(let status, _):
+      // clear は CLI の終わりを表さない。残っている通知を無しにすると、続くコマンドの終わりが渡らない。
+      if status.state != .clear { hasStatusToClear = true }
+      return hasStatusToClear
+    case .commandEnd:
+      defer { hasStatusToClear = false }
+      return hasStatusToClear
+    }
   }
 
   private mutating func removeFirst(_ count: Int) {
@@ -79,7 +85,7 @@ private struct Entry {
       switch report {
       case .hook(let bytes): bytes.count
       // 文言だけで数えると、短い通知が並んだときに、通信の 1 通の上限を超える。
-      case .programStatus: WireJSON.encode(WireReport(value: report)).count
+      case .programStatus, .commandEnd: WireJSON.encode(WireReport(value: report)).count
       }
   }
 }

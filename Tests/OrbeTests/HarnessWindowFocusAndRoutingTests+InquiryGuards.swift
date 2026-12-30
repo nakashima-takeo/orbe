@@ -8,7 +8,7 @@ import XCTest
 
 extension HarnessWindowFocusAndRoutingTests {
   func testNonTextViewAccessibleSelectionBlocksArrivalAndCtrlCWhileEmptyResidualPasses() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, _, body, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -71,7 +71,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testCardButtonActionsCollapseEmptyMinimalComposerAndPreserveNonEmptyDraft() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: true)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: true)
     let (wc, _, _, _, stream, _) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -89,7 +89,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testDirectDockOtherFocusCollapsesEmptyMinimalComposerAndKeepsDraftOrComposition() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, _, body, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -139,7 +139,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   private func verifyPendingDockMountSecondGuardAbortsOnSelection() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, _, body, stream, _) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -174,7 +174,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   private func verifyOverlayPendingSecondGuardAbortsOnResolution() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, _, _, stream, hub) = (
       env.wc, env.window, env.tab, env.body, env.stream, env.hub
     )
@@ -236,8 +236,8 @@ extension HarnessWindowFocusAndRoutingTests {
           ]
         ]
       ])
-    let childPerm1 = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission c1"])
-    let childPerm2 = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission c2"])
+    let childPerm1 = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!permission c1"])
+    let childPerm2 = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!permission c2"])
     hub.submitHuman("\(askLine)\n\(childPerm1)\n\(childPerm2)")
     let p1 = try Support.waitForPermission(in: hub, title: "c1")
     _ = try Support.waitForPermission(in: hub, title: "c2")

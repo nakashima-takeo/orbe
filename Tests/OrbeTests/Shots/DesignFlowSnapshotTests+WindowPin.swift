@@ -154,7 +154,7 @@ private final class WindowPinFlowStage {
       screenMode: .stream(banner: nil), cwd: "/Users/demo/github/orbe",
       sessions: [
         HarnessStreamSessionSummary(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: "claude-opus-4-7", state: .idle)
       ],
       entriesBySession: ["s1": entries], pendingBySession: [:], activeGroupsByParent: [:],

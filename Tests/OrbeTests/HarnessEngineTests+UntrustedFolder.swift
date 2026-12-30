@@ -47,7 +47,7 @@ extension HarnessEngineTests {
 
   func testSwitchingTheCLIAndStartingAChildReportTheLostTrust() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     let options = Support.makeOptions(contextProvider: provider)
     let hub = try Support.awaitMain { try await HarnessHub.start(options) }
     defer { Support.shutdown(hub) }
@@ -55,7 +55,7 @@ extension HarnessEngineTests {
     let message = try untrusted(options.cwd).localizedDescription
     provider.trustsFolder = false
 
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "!say x"]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say x"]))
     Support.waitForOutcomes(in: hub, atLeast: 2)
     let failed = Support.deliveredItems(in: hub, sessionId: "s1").flatMap { $0 }
       .filter { $0.kind == .childFailed }

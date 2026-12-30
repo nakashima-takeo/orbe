@@ -136,9 +136,9 @@ extension HarnessPalettesTests {
 
   func testWindowControllerPalettesLiveSyncSubmitModelAndOverlayReplacementRelease() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
-        identity: HarnessRoleIdentity(name: "worker", source: .user),
+    provider.registerAgent(
+      HarnessAgentDefinition(
+        identity: HarnessAgentIdentity(name: "worker", source: .user),
         instructions: "work"))
     let env = try makeLivePaletteWindow("ws-live-pal", contextProvider: provider)
     let (wc, tab, hub) = (env.wc, env.tab, env.hub)
@@ -274,7 +274,7 @@ extension HarnessPalettesTests {
     let sp = try XCTUnwrap(wc.model.harnessSessionsPalette)
     XCTAssertEqual(sp.rows.map(\.summary.id), ["s1"])
 
-    let spawnLine = try Support.toolLine("Agent", ["role": "worker", "prompt": "live-sync"])
+    let spawnLine = try Support.toolLine("Agent", ["agent": "worker", "prompt": "live-sync"])
     hub.submitHuman(spawnLine)
     pumpMain(
       until: { sp.rows.contains { $0.summary.id == "s2" } },

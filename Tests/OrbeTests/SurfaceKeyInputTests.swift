@@ -19,7 +19,7 @@ final class SurfaceKeyInputTests: OrbeTestCase {
       contentsOf: repoRoot().appendingPathComponent("app/orbe-defaults.conf"), encoding: .utf8)
     XCTAssertTrue(
       defaults.split(separator: "\n").contains("macos-option-as-alt = true"),
-      "app/orbe-defaults.conf に macos-option-as-alt = true が無い（US / USInternational 以外で alt+<文字> が素の文字になる）"
+      "app/orbe-defaults.conf に macos-option-as-alt = true が無い（US / USInternational 以外で Option+<文字> が合成文字になる）"
     )
   }
 }

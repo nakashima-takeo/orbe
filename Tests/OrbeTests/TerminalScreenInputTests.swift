@@ -40,6 +40,8 @@ final class TerminalScreenInputTests: OrbeTestCase {
   func testAKeyIsEncodedForTheModeOfTheProgramWithoutKeyBindings() throws {
     let expected: [Expected] = [
       .init(.initial, .init(.named(.enter)), "\r"),
+      .init(.initial, .init(.named(.enter), modifiers: .alt), "\u{1b}\r"),
+      .init(.initial, .init(.named(.escape)), "\u{1b}"),
       .init(.initial, .init(.named(.space)), " "),
       .init(.initial, .init(.named(.up)), "\u{1b}[A"),
       .init(.initial, .init(.named(.up), modifiers: .control), "\u{1b}[1;5A"),
@@ -50,6 +52,7 @@ final class TerminalScreenInputTests: OrbeTestCase {
       .init(.initial, .init(.character("b"), modifiers: .alt), "\u{1b}b"),
       .init(.initial, .init(.character("é"), modifiers: .shift), "É"),
       .init(.applicationCursor, .init(.named(.up)), "\u{1b}OA"),
+      .init(.kitty, .init(.named(.enter), modifiers: .control), "\u{1b}[13;5u"),
       .init(.kitty, .init(.character("c"), modifiers: .control), "\u{1b}[99;5u"),
       .init(.kitty, .init(.character("b"), modifiers: .alt), "\u{1b}[98;3u"),
       .init(.kitty, .init(.character("a"), modifiers: .shift), "A"),

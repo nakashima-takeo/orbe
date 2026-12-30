@@ -40,7 +40,7 @@ extension DesignSceneFixtures {
       screenMode: .stream(banner: nil), cwd: target.folder,
       sessions: [
         HarnessStreamSessionSummary(
-          id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+          id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
           model: "opus-5-6", state: .idle)
       ],
       entriesBySession: [

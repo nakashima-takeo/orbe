@@ -40,7 +40,7 @@ final class OrbeCliAgentProcessTests: OrbeTestCase {
     XCTAssertEqual(agent["command"] as? String, "codex")
     XCTAssertEqual(agent["path"] as? String, fake.path, "起動に使うのは解決済み絶対パス")
     XCTAssertNil(spawned["sessionId"], "渡した sessionId を反響しない")
-    XCTAssertEqual(spawned["ready"] as? Bool, false, "codex は idle を報告できないので待たず ready:false")
+    XCTAssertEqual(spawned["ready"] as? Bool, false, "codex は準備完了を待てないので即 ready:false で返る")
     XCTAssertNil(spawned["agentSessionId"], "ready:false に agentSessionId は無い")
 
     waitForTabText(control, tab: tab, contains: fake.marker)
@@ -107,7 +107,7 @@ final class OrbeCliAgentProcessTests: OrbeTestCase {
     XCTAssertEqual(background["active"] as? Bool, false, "背景のまま")
     XCTAssertEqual(
       background["activated"] as? Bool, true,
-      "新規タブの off-screen materialize は workspace の現在状態に反映する")
+      "新規タブのシェルの起動は workspace の現在状態に反映する")
 
     waitForTabText(control, tab: tab, contains: fake.marker)
 

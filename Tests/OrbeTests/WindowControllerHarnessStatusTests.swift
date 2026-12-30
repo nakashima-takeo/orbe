@@ -21,9 +21,9 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
 
   private func makeWorkerProvider() -> StubHarnessContextProvider {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
-        identity: HarnessRoleIdentity(name: "worker", source: .user),
+    provider.registerAgent(
+      HarnessAgentDefinition(
+        identity: HarnessAgentIdentity(name: "worker", source: .user),
         instructions: "work"))
     return provider
   }
@@ -99,8 +99,8 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     }
     wire.barrier()
 
-    let c1 = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission inq-one"])
-    let c2 = try Support.toolLine("Agent", ["role": "worker", "prompt": "!permission inq-two"])
+    let c1 = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!permission inq-one"])
+    let c2 = try Support.toolLine("Agent", ["agent": "worker", "prompt": "!permission inq-two"])
     hub.submitHuman("\(c1)\n\(c2)")
     _ = try Support.waitForPermission(in: hub, title: "inq-one")
     _ = try Support.waitForPermission(in: hub, title: "inq-two")

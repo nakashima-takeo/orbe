@@ -79,7 +79,7 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testChildMidTurnHandoffCompletesSameLogicalTurnAndReports() throws {
-    let hub = try startHubWithWorkerRole(model: "fake-large")
+    let hub = try startHubWithWorkerAgent(model: "fake-large")
     defer { Support.shutdown(hub) }
     let world = HarnessFallbackWorld(chain: [Support.fake(.claude), Support.fake(.codex)])
     world.install(on: hub)
@@ -88,7 +88,7 @@ extension HarnessAutoFallbackEngineTests {
       try Support.toolLine(
         "Agent",
         [
-          "role": "worker",
+          "agent": "worker",
           "prompt": "!say 子の前半\n!prompt-error-on claude/fake-small -32003 {}\n!echo",
         ]))
     pumpMain(
@@ -113,12 +113,12 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testDormantChildSwitchesModelBeforeResume() throws {
-    let hub = try startHubWithWorkerRole()
+    let hub = try startHubWithWorkerAgent()
     defer { Support.shutdown(hub) }
     let world = HarnessFallbackWorld(
       chain: [Support.fake(.codex), Support.fake(.codex, "fake-large")])
     world.install(on: hub)
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": "!say 1 回目"]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "worker", "prompt": "!say 1 回目"]))
     pumpMain(
       until: {
         Support.outcomeCount(in: hub, sessionId: "s1") >= 2
@@ -193,12 +193,12 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testPendingTurnContinuationInChildBlocksDeadlockAndClearsOnQuiesceAndShutdown() throws {
-    let hub = try startHubWithWorkerRole()
+    let hub = try startHubWithWorkerAgent()
     defer { Support.shutdown(hub) }
 
     let askGrand = try Support.toolLine("AskParent", ["question": "孫確認"])
-    let spawnGrand = try Support.toolLine("Agent", ["role": "worker", "prompt": askGrand])
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": spawnGrand]))
+    let spawnGrand = try Support.toolLine("Agent", ["agent": "worker", "prompt": askGrand])
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "worker", "prompt": spawnGrand]))
     pumpMain(
       until: {
         hub.sessionSnapshot(id: "s2")?.state == .waitingChild
@@ -242,11 +242,11 @@ extension HarnessAutoFallbackEngineTests {
   }
 
   func testPendingTurnContinuationClearsOnConnectionReleaseAndAllowsSubsequentResume() throws {
-    let hub = try startHubWithWorkerRole()
+    let hub = try startHubWithWorkerAgent()
     defer { Support.shutdown(hub) }
 
     let askChild = try Support.toolLine("AskParent", ["question": "確認"])
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": askChild]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "worker", "prompt": askChild]))
     pumpMain(
       until: {
         Support.outcomeCount(in: hub, sessionId: "s1") >= 2
@@ -297,9 +297,9 @@ extension HarnessAutoFallbackEngineTests {
       hasProgress: false)
   }
 
-  func startHubWithWorkerRole(model: String = "fake-small") throws -> HarnessHub {
+  func startHubWithWorkerAgent(model: String = "fake-small") throws -> HarnessHub {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
+    provider.registerAgent(
       .init(identity: .init(name: "worker", source: .user)))
     return try Support.awaitMain {
       try await HarnessHub.start(

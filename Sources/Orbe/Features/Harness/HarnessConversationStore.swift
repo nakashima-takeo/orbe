@@ -344,7 +344,7 @@ extension HarnessConversationStore {
     try database.upsertSession(
       .init(
         conversationId: conversationId, id: session.id, seq: session.seq, kind: session.kind,
-        parentId: session.parentId, role: session.role, roleSource: session.roleSource,
+        parentId: session.parentId, agent: session.agent, agentSource: session.agentSource,
         model: session.model, effort: session.effort, agentSessionId: session.agentSessionId,
         autoFallbackDisabled: session.autoFallbackDisabled
       ))
@@ -380,7 +380,7 @@ extension HarnessConversationStore {
         session.seq >= 1, !session.agentSessionId.isEmpty,
         (session.id == "s1") == (session.parentId == nil),
         session.parentId != session.id, session.startSeq >= 0,
-        (session.role == nil) == (session.roleSource == nil), session.role?.isEmpty != true
+        (session.agent == nil) == (session.agentSource == nil), session.agent?.isEmpty != true
       else {
         throw HarnessStoreError.invalidSyncBatch("セッション定義が不正です: \(session.id)")
       }

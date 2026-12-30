@@ -7,7 +7,7 @@ import XCTest
 
 extension HarnessWindowFocusAndRoutingTests {
   func testDirectCoordinatorSyncRespectsAllowsActiveFocusDuringNonKeyAndOverlay() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: true)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: true)
     let (wc, _, _, _, _, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -19,7 +19,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testExposedHarnessConfirmGuardArmsOnNonDockReturnsAndDoesNotRestartWhileExposed() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, _, _, _, stream, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -39,7 +39,7 @@ extension HarnessWindowFocusAndRoutingTests {
   }
 
   func testLanguageSelectConfirmFocusesHarnessTabWhenNotEnteringOnboarding() throws {
-    let env = try makeLiveHarnessWindow(withWorkerRole: false)
+    let env = try makeLiveHarnessWindow(withWorkerAgent: false)
     let (wc, window, _, _, stream, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
@@ -90,7 +90,7 @@ extension HarnessWindowFocusAndRoutingTests {
 
     let askLine = try makeSingleChoiceAskLine(question: "非 key 退避")
     let permLine = try Support.toolLine(
-      "Agent", ["role": "worker", "prompt": "!permission nonkey-evacuate"])
+      "Agent", ["agent": "worker", "prompt": "!permission nonkey-evacuate"])
     hub.submitHuman("\(askLine)\n\(permLine)")
     pumpMain(until: { stream.inquiries.count == 2 }, timeout: Support.timeout)
     let questionInquiry = try XCTUnwrap(stream.inquiries.first { !$0.isPermission })

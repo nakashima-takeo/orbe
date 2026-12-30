@@ -118,20 +118,22 @@ enum HarnessExtensionCatalogResolver {
         isTrusted: isTrusted)
       return HarnessExtensionSkillEntry(skill: skill, isActive: isActive, overrideStatus: status)
     }
-    let roles = package.roles.map { role in
-      let other = counterpart?.roles.first { $0.name == role.name }
+    let counterparts = Dictionary(grouping: counterpart?.agents ?? [], by: \.name)
+    let agents = package.agents.map { agent in
+      let others = counterparts[agent.name]
+      let other = others?.first { $0.validity == .valid } ?? others?.first
       let (status, isActive) = standaloneRelation(
-        validity: role.validity, otherValidity: other?.validity, isRepository: isRepository,
+        validity: agent.validity, otherValidity: other?.validity, isRepository: isRepository,
         isTrusted: isTrusted)
-      return HarnessExtensionRoleEntry(role: role, isActive: isActive, overrideStatus: status)
+      return HarnessExtensionAgentEntry(agent: agent, isActive: isActive, overrideStatus: status)
     }
     return HarnessExtensionStandaloneView(
       source: package.source, resolvedRootPath: package.resolvedRootPath, skills: skills,
-      roles: roles,
+      agents: agents,
       mcpServers: standaloneMCPEntries(
         package, counterpart: counterpart, isTrusted: isTrusted, collided: collided),
       hooks: standaloneHookEntries(package, isTrusted: isTrusted),
-      skillsIncomplete: package.skillsIncomplete, rolesIncomplete: package.rolesIncomplete,
+      skillsIncomplete: package.skillsIncomplete, agentsIncomplete: package.agentsIncomplete,
       mcpIncomplete: package.mcpIncomplete, hooksIncomplete: package.hooksIncomplete,
       diagnostics: package.diagnostics)
   }

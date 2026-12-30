@@ -70,7 +70,7 @@ extension ControlWireTests {
     XCTAssertNil(launched?["agentSessionId"], "session id 無しなら agentSessionId キーを落とす")
   }
 
-  func testAgentThatCannotReportIdleReturnsAtOnceWithReadyFalse() {
+  func testAgentWhoseReadinessCannotBeAwaitedReturnsAtOnceWithReadyFalse() {
     let fake = FakeControlTarget()
     let wire = startWire(target: fake)
 
@@ -92,7 +92,7 @@ extension ControlWireTests {
 
     XCTAssertEqual(launched?["tabId"] as? Int, 4344, "時間切れでも開いたタブの宛先を返す")
     XCTAssertEqual(launched?["ready"] as? Bool, false)
-    XCTAssertEqual(launched?["timedOut"] as? Bool, true, "「報告できない agent」と区別する印")
+    XCTAssertEqual(launched?["timedOut"] as? Bool, true, "待たない agent と区別する印")
     XCTAssertNil(launched?["agentSessionId"])
   }
 
