@@ -6,6 +6,9 @@ public enum ScreenMessage: Equatable, Sendable {
   case open(TerminalID)
   case requestScreen(size: TerminalSize?, encoding: ScreenEncoding)
   case input([UInt8])
+  case key(TerminalKeyPress)
+  case paste([UInt8])
+  case pasteEnd
   case resize(TerminalSize)
   case apply(TerminalSettings)
   case setVisible(Bool)
@@ -74,6 +77,9 @@ extension ScreenMessage {
     case keep = 16
     case reportsApplied = 17
     case leave = 18
+    case key = 19
+    case paste = 20
+    case pasteEnd = 21
   }
 
   public var frames: [Frame] {
@@ -87,6 +93,9 @@ extension ScreenMessage {
           WireScreenRequest(size: size.map(WireSize.init), encoding: encoding))
       ]
     case .input(let bytes): Frame.chunks(kind: Kind.input.rawValue, bytes)
+    case .key(let press): [Self.frame(.key, WireKeyPress(value: press))]
+    case .paste(let text): Frame.chunks(kind: Kind.paste.rawValue, text)
+    case .pasteEnd: [Frame(kind: Kind.pasteEnd.rawValue, payload: [])]
     case .resize(let size): [Self.frame(.resize, WireSize(size))]
     case .apply(let settings): [Self.frame(.apply, WireSettings(value: settings))]
     case .setVisible(let isVisible): [Self.frame(.setVisible, WireVisibility(visible: isVisible))]
@@ -123,6 +132,9 @@ extension ScreenMessage {
           .requestScreen(size: $0.size?.value, encoding: $0.encoding)
         }
       case .input: .input(frame.payload)
+      case .key: content(WireKeyPress.self).map { .key($0.value) }
+      case .paste: .paste(frame.payload)
+      case .pasteEnd: .pasteEnd
       case .resize: content(WireSize.self).map { .resize($0.value) }
       case .apply: content(WireSettings.self).map { .apply($0.value) }
       case .setVisible: content(WireVisibility.self).map { .setVisible($0.visible) }
