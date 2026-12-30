@@ -65,6 +65,27 @@ extension TabEventSequenceTests {
       recorder.take(), [.state("working", id), .state("clear", id), .closed(id)], "終了とタブを閉じる操作")
   }
 
+  func testClosingAConversationWaitingForApprovalReportsOnlyThatItClosed() throws {
+    let dir = TestScratch.caseDir.path
+    let wc = try open([
+      WorkspaceState(name: "main", rootPath: dir, activeTab: 0, tabs: [.terminal(cwd: dir)])
+    ])
+    defer {
+      Support.shutdownAll(wc.harnessHubRegistry)
+      wc.finalizeHarnessForTermination()
+    }
+    let id = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true)).tabId
+    _ = try connect(id, in: wc, firstInput: .composer("!permission 閉じる"))
+    waitForState("waiting", of: id, in: wc)
+    let recorder = TabEventRecorder(wc)
+    defer { recorder.teardown() }
+
+    try autoreleasepool { _ = try wc.controlCloseTab(tabId: id).get() }
+    nextTurn()
+
+    XCTAssertEqual(recorder.take(), [.closed(id)])
+  }
+
   private func connect(
     _ id: Int, in wc: WindowController, firstInput: HarnessHumanInput
   ) throws -> HarnessHub {
