@@ -1,14 +1,18 @@
 ---
 title: workspace
 description: 名前付きコンテナの保持・切替・keep-alive、workspace の ID とタブの番号、リポジトリに依らない常設の Home とその専用フォルダ、workspace の場所がハーネスの信頼の根拠になること、workspace 毎の設定上書き。切替・作成の UI は palette/workspace が持つ
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # workspace
 
 プロジェクトごとにタブ・作業ディレクトリ・設定を分けて持つ、名前付きコンテナ。1 ウィンドウが複数の workspace を束ね、画面に載るのは常にアクティブな 1 つだけ。切替・作成・改名などの UI は [workspace パレット](../palette/workspace.md) が持ち、この文書はコンテナとしての意味論を持つ。
 
-host 所有。ドメイン状態（workspace 配列、[画面の状態](../chrome/layout.md#構造と参照方向)、Home を指す値と固定のタブの組）の実体は Foundation 純粋型 `SessionStore` が所有し、配列 CRUD・選択の規則・MRU 退避先選定はその純メソッド経由で行う。`WindowController` は store を持つ薄いコーディネータで、ビュー mount/reparent・focus・chrome 投影・タブの番号の採番・永続・制御チャネルを担う。タブ閉鎖・選択のような危険な操作は store が「決定（outcome）」を返し、controller がビュー副作用を実行する——判断と副作用を分けてテスト可能に保つ形。
+host 所有。3 つの型で分担する。
+
+- `SessionStore`（Foundation 純粋型）: workspace 配列・[画面の状態](../chrome/layout.md#構造と参照方向)・Home を指す値と固定のタブの組を所有し、配列 CRUD・選択の規則・MRU 退避先選定を純メソッドで行う。タブ閉鎖・選択のような危険な操作は「決定（outcome）」を返し、副作用は `SessionController` が実行する——判断と副作用を分けてテスト可能に保つ形。
+- `SessionController`: store を持ち、タブと workspace の操作、タブを起こすこと、連の付け替え、タブの番号の採番、[保存と復元](persistence.md)、[動いている端末との照合](persistence.md#動いている端末との照合)、設定の値の適用を担う。画面の部品には触れず、ウィンドウが無くても動く。会話の接続と終了だけは `WindowController` に頼むので、ウィンドウが無い間、ハーネスのタブと Home の固定のタブは休眠のまま保つ。
+- `WindowController`: ビュー mount/reparent・focus・chrome 投影・確認のシート・制御チャネルを担う。`SessionController` が状態を変え終えるたびに出す知らせ（`SessionChange`）を受け、画面に反映する（→ [layout](../chrome/layout.md#構造と参照方向)）。
 
 起動時は default（root はホームディレクトリ）と [Home](#home) の 2 つ、または永続からの復元に Home を保証したもの（→ [persistence](persistence.md)）。workspace は root path を持つ。worktree パレットで新しいブランチを作れたときのベースを「前回」として workspace ごとに覚え、次の作成で最初に選ぶ（→ [worktree](../palette/worktree.md)）。書くのはウィンドウだけで、パレットは読むだけ。
 
