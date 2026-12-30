@@ -142,13 +142,15 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
 
   func testSetDefaultWithoutAWorkspaceOverrideChangesTheDefaultEverywhere() throws {
     let wc = try restore()
-    XCTAssertEqual(wc.agentLauncher.resolvedDefaultCommand, "claude", "前提: 既定は claude")
+    XCTAssertEqual(
+      wc.resolveGUIAgentState(in: wc.current).defaultCommand, "claude", "前提: 既定は claude")
     wc.showTabAddMenu()
     let menu = try XCTUnwrap(wc.model.tabAddMenu)
 
     menu.onSetDefault(try agent("codex", in: wc))
 
-    XCTAssertEqual(wc.agentLauncher.resolvedDefaultCommand, "codex", "⌘⇧C は codex を起動する")
+    XCTAssertEqual(
+      wc.resolveGUIAgentState(in: wc.current).defaultCommand, "codex", "⌘⇧C は codex を起動する")
     XCTAssertEqual(try defaultAgent(of: otherId, in: wc), "codex", "全体の既定が替わる")
     XCTAssertEqual(menu.rows.first, .agent(try agent("codex", in: wc)), "新しい既定が先頭")
   }
@@ -168,7 +170,11 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
             "⌘⇧A パレット",
             { wc, agent in
               XCTAssertTrue(wc.handleWindowKeyCommand(.showAgentPalette))
-              try XCTUnwrap(try XCTUnwrap(wc.model.agentPalette).onSetDefault)(agent)
+              let palette = try XCTUnwrap(wc.model.agentPalette)
+              try XCTUnwrap(palette.onSetDefault)(agent)
+              XCTAssertEqual(
+                palette.render.rows.map(\.label).filter { $0.hasPrefix("●") }, ["● codex"],
+                "開いているパレットの既定の印が移る")
             }
           ),
         ]
@@ -180,7 +186,8 @@ final class WindowControllerTabAddMenuTests: OrbeTestCase {
       try entry.setDefault(wc, try agent("codex", in: wc))
 
       XCTAssertEqual(
-        wc.agentLauncher.resolvedDefaultCommand, "codex", "\(entry.name): ⌘⇧C は codex を起動する")
+        wc.resolveGUIAgentState(in: wc.current).defaultCommand, "codex",
+        "\(entry.name): ⌘⇧C は codex を起動する")
       XCTAssertEqual(
         try defaultAgent(of: otherId, in: wc), "claude", "\(entry.name): ほかの workspace の既定は替わらない")
       wc.dismissPalette()
