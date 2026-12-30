@@ -14,13 +14,19 @@ if let path = ProcessInfo.processInfo.environment["PATH"] {
   setenv("PATH", OrbeRuntimeEnv.removingGUIDirectories(from: path), 1)
 }
 
+let startsInBackground = CommandLine.arguments.contains("--background")
+
 let stateDirLock: StateDirLock?
 switch StateDir.base().map({ StateDirLock.acquire(.instance, in: $0) }) {
 case .acquired(let lock):
   stateDirLock = lock
 case .held(let holder):
   NSApplication.shared.setActivationPolicy(.prohibited)
-  holder.flatMap(NSRunningApplication.init(processIdentifier:))?.activate()
+  if !startsInBackground {
+    let running = holder.flatMap(NSRunningApplication.init(processIdentifier:))
+    running?.unhide()
+    running?.activate()
+  }
   NSLog(
     "%@",
     "[state] state directory is in use by another Orbe (pid \(holder.map(String.init) ?? "unknown")), exiting"
@@ -44,5 +50,6 @@ app.setActivationPolicy(.regular)
 TerminalFonts.registerBundled()
 _ = Ghostty.shared
 let delegate = AppDelegate()
+delegate.startsInBackground = startsInBackground
 app.delegate = delegate
 app.run()

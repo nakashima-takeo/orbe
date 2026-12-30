@@ -27,10 +27,10 @@ enum L10n {
 
   private static let baseTable: [L10nKey: (ja: String, en: String)] = [
     .menuServices: ("サービス", "Services"),
-    .menuHide: ("%@を隠す", "Hide %@"),
+    .menuCloseWindow: ("画面を閉じる", "Close Window"),
     .menuHideOthers: ("ほかを隠す", "Hide Others"),
     .menuShowAll: ("すべてを表示", "Show All"),
-    .menuQuit: ("%@を終了", "Quit %@"),
+    .menuQuitAll: ("すべて終了", "Quit All"),
     .menuEdit: ("編集", "Edit"),
     .menuUndo: ("取り消す", "Undo"),
     .menuRedo: ("やり直す", "Redo"),

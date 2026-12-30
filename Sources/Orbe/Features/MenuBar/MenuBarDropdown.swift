@@ -25,6 +25,7 @@ final class MenuBarDropdown {
     panel.hasShadow = true
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     panel.hidesOnDeactivate = false
+    panel.canHide = false
 
     let view = MenuBarDropdownView(
       store: store, localization: localization, permissionGranted: permissionGranted,

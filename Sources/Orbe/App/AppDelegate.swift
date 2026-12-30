@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     case readyToTerminate
   }
 
+  var startsInBackground = false
+
   var windowController: WindowController!
   private var menuBarController: MenuBarController?
   private var jobRunner: JobRunner?
@@ -53,7 +55,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     MainActor.assumeIsolated { startJobRunner() }
     windowController.onLanguageChanged = { [weak self] in self?.installMainMenu() }
     installMainMenu()
-    windowController.window.bringToFront()
+    if startsInBackground {
+      NSApp.hide(nil)
+    } else {
+      windowController.window.bringToFront()
+    }
     windowController.whenListed { [weak self] in self?.startOutsideWork() }
     menuBarController = MenuBarController(
       store: windowController.attentionStore, windowController: windowController,
@@ -108,6 +114,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  func applicationShouldHandleReopen(
+    _ sender: NSApplication, hasVisibleWindows: Bool
+  ) -> Bool {
+    windowController?.window.bringToFront()
+    return true
+  }
+
+  func applicationDidUnhide(_ notification: Notification) {
+    guard let window = windowController?.window, !window.isVisible else { return }
+    window.bringToFront()
+  }
+
   func applicationDidResignActive(_ notification: Notification) {
     windowController?.keepAppModalAbovePinnedWindow()
   }
@@ -135,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     windowController?.showUpdateCheck()
   }
 
-  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
   func quitForUpdate(onDecision: @escaping (Bool) -> Void) {
     guard terminationState == .idle, !isUpdateQuitScheduled else { return onDecision(false) }
@@ -232,13 +250,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   ) -> Bool {
     let language = target?.localization.language ?? .systemDefault
     if let unsaved = target?.unsavedDocuments(), !unsaved.isEmpty {
+      target?.window.bringToFront()
       guard confirmUnsaved(unsaved, language) else { return false }
     }
     let busyKinds = HarnessCloseGate.busyKinds(
       hasTerminal: reason == .quit && target?.terminals.needsConfirmQuit == true,
       harnessCount: target?.activeOrWaitingHarnessConversationCount() ?? 0,
       jobCount: MainActor.assumeIsolated { jobRunner?.runsToConfirm(in: nil) } ?? 0)
-    return busyKinds.isEmpty || confirmBusy(busyKinds, language)
+    guard !busyKinds.isEmpty else { return true }
+    target?.window.bringToFront()
+    return confirmBusy(busyKinds, language)
   }
 
   func applicationWillTerminate(_ notification: Notification) {

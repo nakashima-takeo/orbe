@@ -27,6 +27,7 @@ class OrbeWindow: NSWindow {
   }
 
   func bringToFront() {
+    NSApp.unhideWithoutActivation()
     NSApp.activate(ignoringOtherApps: true)
     makeKeyAndOrderFront(nil)
   }
