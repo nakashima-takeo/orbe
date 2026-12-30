@@ -24,7 +24,13 @@
         },
         {
           "editor" : {
-            "screen" : "changes"
+            "screen" : "changes",
+            "search" : {
+              "isRegex" : true,
+              "matchCase" : true,
+              "pattern" : "TODO",
+              "wholeWord" : true
+            }
           },
           "root" : "\/work\/api-fix"
         }
