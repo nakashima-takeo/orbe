@@ -78,7 +78,7 @@ workspace の ID を読む動詞は、どれも同じ規則で `workspaceId` を
 
 `failed: true` は、ターンが失敗して（API エラー・利用上限）`done` になった `agent_state` にだけ付き、`message` は失敗の文言になる。失敗はこの欄で見分ける——文言は表示言語で変わるため。付くのは、[端末への状態の通知](../agent/notify.md#codexagy-の状態)が届く codex・agy のタブだけ。claude の hook の報告は API エラーと完了を区別せず、ハーネスタブのイベントもこの欄を持たない。
 
-codex・agy の `sessionId` は、`done` か `waiting` のイベントから取る。`working`・`idle` のイベントのものは、まだ無いか、前の会話のものでありうる——状態の通知が、会話 ID を運ぶ hook の報告より先に届くため。hook の報告が届かない codex（hook が未承認か、デーモン経由）では、どのイベントからも取れない——無いか、同じタブで前に動いていた codex の会話のものになる。
+codex・agy の `sessionId` は、`done` か `waiting` のイベントから取る。`working`・`idle` のイベントのものは、まだ無いか、前の会話のものでありうる——状態の通知が、会話 ID を運ぶ hook の報告より先に届くため。hook の報告が届かないタブ（hook が未承認かデーモン経由の codex、ssh 先の codex・agy など）では、どのイベントからも取れない——無いか、同じタブで前に動いていた同じ CLI の会話のものになる。
 
 **成功応答の最上位には常に `seq`** が載る——その操作の時点での履歴位置で、これより大きい seq のイベントはその操作より後に起きたもの。`send_text` や `spawn_agent` の応答の `seq` をそのまま次の待機の `after` に渡せる。イベントで完結する応答（`wait_for_event` の一致・`prompt_agent` の結果・spawn / resume の ready）の `seq` は**そのイベントの seq**であって応答時点の最新ではない——履歴から返した場合に、そのイベントと応答の間のイベントを次の `after` で取りこぼさないため。エラー応答には載らない。
 
