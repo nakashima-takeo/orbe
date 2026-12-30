@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-# 隔離した使い捨て Orbe を起動する・操作する・片付ける（.claude/skills/sandbox-run の実体）。
+# Orbe の隔離インスタンスの起動・操作・終了
 #
-#   sandbox-run.sh start [<app>] [--seed <dir>]       隔離起動 → 煙探知 → state_dir / sock / pid / build_id / expires_at を出す
-#                                                     （--seed: 起動する前に <dir> の中身を state dir へコピーする）
+#   sandbox-run.sh start [<app>] [--seed <dir>] [--unattended]
+#       隔離起動と煙探知の後に state_dir / sock / pid / build_id / expires_at / log を出力します。
+#       --seed で起動前に <dir> の内容をコピーし、--unattended で無人モードを指定します（既定は承認モード）。
 #   sandbox-run.sh rpc <state_dir> <method> [<params-json>] [<timeout-sec>]
-#                                                     隔離インスタンスの control.sock へ JSON-RPC を 1 本投げ result を出す
-#   sandbox-run.sh reopen <state_dir>                 終わったインスタンスを同じ state dir で開き直し → 制御 API の応答を待つ → pid を出す
-#                                                     （消える時刻は start のときのまま）
-#   sandbox-run.sh swap <state_dir> <新しい.app>      端末を残したまま、新しい .app に入れ替えて開き直す（scripts/swap-app.py）
-#                                                     → 制御 API の応答を待つ → pid / build_id を出す（消える時刻は start のときのまま）
-#   sandbox-run.sh stop <state_dir>                   インスタンスと、そこから起動したプロセスを終わらせ、state dir を消す
-#
+#       隔離インスタンスの control.sock に JSON-RPC 要求を送信し、result を出力します。
+#   sandbox-run.sh reopen <state_dir>
+#       終了したインスタンスを同じ state ディレクトリと起動モードで開き直し、制御 API の応答後に pid を出力します。
+#       自動削除時刻は start が出力した expires_at のままです。
+#   sandbox-run.sh swap <state_dir> <新しい .app>
+#       端末を残したまま新しい .app に入れ替え、同じ起動モードで開き直します（scripts/swap-app.py）。
+#       制御 API の応答後に pid / build_id を出力します。自動削除時刻は start が出力した expires_at のままです。
+#   sandbox-run.sh stop <state_dir>
+#       インスタンスと配下のプロセスを終了し、state ディレクトリを削除します。
+
 # 本物の Orbe（常用の workspaces・control.sock・OS 側の設定）には一切触れない:
 # - state の隔離: ORBE_STATE_DIR を mktemp -d に向ける（workspaces・control.sock がその直下へ隔離される）。
 #   値はコピーの Info.plist（LSEnvironment）に書く。起動の引数で渡すと、終了して開き直したときに隔離が外れる。
@@ -32,7 +36,7 @@ LIFECYCLE="$ROOT/scripts/sandbox-lifecycle.py"
 TTL_SEC=3600  # 片付けが走らなかったときの期限（残った GUI が CPU を使い続けないため）
 
 usage() {
-  sed -n '2,13p' "$0" >&2
+  sed -n '2,17p' "$0" >&2
   exit 2
 }
 
@@ -41,7 +45,7 @@ rpc_call() {
 }
 
 require_app() {
-  [ -x "$1/Contents/MacOS/Orbe" ] || { echo "エラー: $1/Contents/MacOS/Orbe が無い。./scripts/build-app.sh でビルドするか、起こす .app を渡せ" >&2; exit 1; }
+  [ -x "$1/Contents/MacOS/Orbe" ] || { echo "$1/Contents/MacOS/Orbe を実行できません。./scripts/build-app.sh でビルドするか、起動する .app を指定してください。" >&2; exit 1; }
 }
 
 require_sandbox() {
@@ -52,9 +56,15 @@ build_id() {
   /usr/libexec/PlistBuddy -c 'Print :OrbeBuildID' "$1/Contents/Info.plist" 2>/dev/null || echo unknown
 }
 
+# 起動モードはコピーの Info.plist が持つ。開き直しも入れ替えも、ここから読む。
+is_unattended() {
+  [ "$(/usr/libexec/PlistBuddy -c 'Print :LSBackgroundOnly' "$1/Contents/Info.plist" 2>/dev/null)" = true ]
+}
+
 # 渡された .app を、別 identity のアプリ（Orbe Sandbox）として <copy> にコピーする。
 make_copy() {
-  local app="$1" state_dir="$2" copy="$3" entitlements
+  local app="$1" state_dir="$2" copy="$3" unattended="$4" entitlements
+  local plist="$copy/Contents/Info.plist"
   entitlements="$(dirname "$copy")/entitlements.plist"
   # -H: シンボリックリンクを渡されても、実体をコピーする。リンクのままでは、以降の書き換えが元の .app に及ぶ。
   cp -RHc "$app" "$copy"
@@ -66,7 +76,11 @@ make_copy() {
     -c "Set :CFBundleName Orbe Sandbox" \
     -c "Set :CFBundleDisplayName Orbe Sandbox" \
     -c "Add :LSEnvironment:ORBE_STATE_DIR string $state_dir" \
-    -c "Delete :SUFeedURL" "$copy/Contents/Info.plist"
+    -c "Delete :SUFeedURL" "$plist"
+  /usr/libexec/PlistBuddy -c "Delete :LSBackgroundOnly" "$plist" 2>/dev/null || true
+  if [ "$unattended" = 1 ]; then
+    /usr/libexec/PlistBuddy -c "Add :LSBackgroundOnly bool true" "$plist"
+  fi
   # 端末ホストも別 identity にする。端末ホストを持たない版の .app も渡せるよう、あるときだけ行う。
   local host="$copy/Contents/Helpers/OrbeTerminalHost.app"
   if [ -d "$host" ]; then
@@ -135,15 +149,17 @@ clean_up_on_signals() {
 }
 
 do_start() {
-  local app="" seed=""
+  local app="" seed="" unattended=0
   while [ $# -gt 0 ]; do
     case "$1" in
-      --seed) [ $# -ge 2 ] || usage; seed="$2"; shift 2 ;;
+      --seed) [ $# -ge 2 ] && [[ "$2" != -* ]] || usage; seed="$2"; shift 2 ;;
+      --unattended) unattended=1; shift ;;
+      -*) usage ;;
       *) [ -z "$app" ] || usage; app="$1"; shift ;;
     esac
   done
   app="${app:-$ROOT/build/Orbe.app}"
-  [ -z "$seed" ] || [ -d "$seed" ] || { echo "エラー: --seed のディレクトリ $seed が無い" >&2; exit 1; }
+  [ -z "$seed" ] || [ -d "$seed" ] || { echo "--seed のディレクトリが見つかりません。$seed" >&2; exit 1; }
   require_app "$app"
 
   # 成功を返すまでは、state dir ごと片付ける。
@@ -162,7 +178,7 @@ do_start() {
   # 見本の state（workspaces.json など）は起動する前に置く。起動時に読まれる。
   # 見本が以前の隔離インスタンスの state dir でも、その .app と記録は使わない。
   [ -z "$seed" ] || rsync -rl --exclude=/.sandbox "$seed/" "$state_dir/" >&2
-  make_copy "$app" "$state_dir" "$state_dir/.sandbox/Orbe.app"
+  make_copy "$app" "$state_dir" "$state_dir/.sandbox/Orbe.app" "$unattended"
 
   local deadline pid
   deadline=$(($(date +%s) + TTL_SEC))
@@ -236,7 +252,9 @@ case "$cmd" in
     trap '[ -z "$staging" ] || rm -rf "$staging"' EXIT
     clean_up_on_signals
     staging="$(mktemp -d)"
-    make_copy "$2" "$state_dir" "$staging/Orbe.app"
+    unattended=0
+    if is_unattended "$state_dir/.sandbox/Orbe.app"; then unattended=1; fi
+    make_copy "$2" "$state_dir" "$staging/Orbe.app" "$unattended"
     python3 "$LIFECYCLE" swap "$state_dir" "$staging/Orbe.app"
     pid="$(python3 "$LIFECYCLE" pid "$state_dir")"
     echo "pid=$pid"
