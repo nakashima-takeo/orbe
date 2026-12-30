@@ -35,17 +35,17 @@ extension WindowController {
     let ws = current
     if let shown = editorShownTab, shown !== ws.selectedTab { editorShownTab = nil }
     if animated, let tab = ws.selectedTab {
-      tab.group.view.show(facesMode(of: tab.group), animated: true)
+      faces(of: tab.group).view.show(facesMode(of: tab.group), animated: true)
     }
     if statusModel.editingIndex != nil { endTabRename() }
     dismissTabAddMenuIfDetached()
     dismissHarnessPalettesIfDetached()
-    if let tab = ws.selectedTab { wakeTab(tab, in: ws) }
+    if let tab = ws.selectedTab, wakeTab(tab, in: ws) { makeTerminalFace(of: tab) }
     reconcileContent()
     focusSelection()
     consumeVisibleTabDone()
     refreshChrome()
-    scheduleHiddenMounts(for: ws)
+    scheduleHiddenWakes(for: ws)
     if case .tab(let tab) = presentation, tab.harnessBody != nil {
       MainActor.assumeIsolated { harnessUsageStore.refreshIfStale() }
     }
@@ -55,31 +55,42 @@ extension WindowController {
   @discardableResult
   func wakeTab(_ tab: WorkspaceTab, in ws: Workspace) -> Bool {
     guard !isTerminatingHarness else { return false }
-    if !tab.isTerminal || terminals.canStartTerminals {
-      let starts = !tab.activated
-      guard store.recordMaterialization(of: tab, in: ws) else { return false }
-      if starts { keep(tab) }
+    if tab.isTerminal, !tab.activated, !terminals.canStartTerminals {
+      tab.terminalBody?.terminal.isAwaitingStart = true
+      return true
     }
-    tab.terminalBody?.makeFace()
+    let starts = !tab.activated
+    guard store.recordMaterialization(of: tab, in: ws) else { return false }
+    if starts { keep(tab) }
     return true
   }
 
   func mountTab(_ tab: WorkspaceTab, in ws: Workspace) {
     guard wakeTab(tab, in: ws) else { return }
+    if terminals.sizeInWindow == nil, tab.isTerminal {
+      // 端末の大きさは、画面の部品がウィンドウに載るまで決まらない。
+      makeTerminalFace(of: tab)
+      reconcileTabFaces()
+      let view = faces(of: tab.group).view
+      if view.superview == nil {
+        view.isHidden = true
+        model.content.addSubview(view)
+      }
+    }
     reconcileContent()
   }
 
-  func scheduleHiddenMounts(for ws: Workspace) {
-    guard nextHiddenMount(in: ws) != nil else { return }
+  func scheduleHiddenWakes(for ws: Workspace) {
+    guard nextHiddenWake(in: ws) != nil else { return }
     DispatchQueue.main.async { [weak self, weak ws] in
-      guard let self, let ws, self.current === ws, let tab = self.nextHiddenMount(in: ws)
+      guard let self, let ws, self.current === ws, let tab = self.nextHiddenWake(in: ws)
       else { return }
       self.mountTab(tab, in: ws)
-      self.scheduleHiddenMounts(for: ws)
+      self.scheduleHiddenWakes(for: ws)
     }
   }
 
-  private func nextHiddenMount(in ws: Workspace) -> WorkspaceTab? {
+  private func nextHiddenWake(in ws: Workspace) -> WorkspaceTab? {
     guard !isTerminatingHarness, terminals.canStartTerminals else { return nil }
     return ws.tabs.first { $0.isTerminal && !$0.activated }
   }
@@ -87,8 +98,8 @@ extension WindowController {
   func focusSelection() {
     if model.overlay == .none {
       switch presentation {
-      case .tab(let tab): tab.focus(in: window)
-      case .editor(let tab), .peek(let tab): tab.group.view.editor.focusEditor()
+      case .tab(let tab): focusFace(of: tab)
+      case .editor(let tab), .peek(let tab): faces(of: tab.group).view.editor.focusEditor()
       case .empty: window.makeFirstResponder(nil)
       }
     }

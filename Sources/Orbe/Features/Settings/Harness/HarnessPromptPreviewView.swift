@@ -18,7 +18,7 @@ struct HarnessPromptPreviewView: View {
 
   private var topControlRow: some View {
     HStack(spacing: Theme.Space.step) {
-      roleSelector
+      agentSelector
       Spacer(minLength: 0)
       Text(
         l10n.plural(
@@ -33,21 +33,21 @@ struct HarnessPromptPreviewView: View {
     }
   }
 
-  @ViewBuilder private var roleSelector: some View {
-    if model.availableRoles.isEmpty {
-      Text(l10n.string(.settingsHarnessPreviewRootRole))
+  @ViewBuilder private var agentSelector: some View {
+    if model.availableAgents.isEmpty {
+      Text(l10n.string(.settingsHarnessPreviewRootAgent))
         .font(Font.theme.codeSmall)
         .foregroundStyle(Color.theme.textPrimary)
         .lineLimit(1)
         .truncationMode(.tail)
     } else {
       Menu {
-        Button(l10n.string(.settingsHarnessPreviewRootRole)) {
+        Button(l10n.string(.settingsHarnessPreviewRootAgent)) {
           model.selectTarget(.root)
         }
-        ForEach(model.availableRoles, id: \.identity) { role in
-          Button(roleLabel(role.identity)) {
-            model.selectTarget(.role(role.identity))
+        ForEach(model.availableAgents, id: \.identity) { agent in
+          Button(agentLabel(agent.identity)) {
+            model.selectTarget(.agent(agent.identity))
           }
         }
       } label: {
@@ -65,16 +65,16 @@ struct HarnessPromptPreviewView: View {
 
   private var currentTargetLabel: String {
     switch model.selectedTarget {
-    case .root: l10n.string(.settingsHarnessPreviewRootRole)
-    case .role(let identity): roleLabel(identity)
+    case .root: l10n.string(.settingsHarnessPreviewRootAgent)
+    case .agent(let identity): agentLabel(identity)
     }
   }
 
-  private func roleLabel(_ identity: HarnessRoleIdentity) -> String {
+  private func agentLabel(_ identity: HarnessAgentIdentity) -> String {
     let key: L10nKey =
       identity.source == .repository
-      ? .settingsHarnessPreviewRoleRepo
-      : .settingsHarnessPreviewRoleUser
+      ? .settingsHarnessPreviewAgentRepo
+      : .settingsHarnessPreviewAgentUser
     return l10n.format(key, identity.name)
   }
 

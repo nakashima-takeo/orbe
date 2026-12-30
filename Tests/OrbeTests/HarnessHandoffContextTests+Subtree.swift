@@ -32,16 +32,16 @@ extension HarnessHandoffContextTests {
     let context = try Fixture.extract(
       root: root,
       children: [
-        .init(id: "s2", role: nil, entries: child),
+        .init(id: "s2", agent: nil, entries: child),
         .init(id: "s3", entries: sibling),
-        .init(id: "s4", parentId: "s2", role: nil, entries: grandchild),
+        .init(id: "s4", parentId: "s2", agent: nil, entries: grandchild),
       ],
       cwd: cwd, target: "s2")
     let block = try XCTUnwrap(context.promptBlock)
 
     XCTAssertEqual(Set(context.changedFiles.map(\.path)), ["child.swift", "grand.swift"])
     XCTAssertEqual(context.resumableChildren.map(\.id), ["s4"])
-    XCTAssertNil(context.resumableChildren.first?.role)
+    XCTAssertNil(context.resumableChildren.first?.agent)
     XCTAssertTrue(block.contains("# 引き継ぎコンテキスト（別 CLI からの子セッション引き継ぎ）"))
     XCTAssertTrue(block.contains("この会話の子セッション s2は claude"))
     XCTAssertTrue(block.contains("- s4（CLI: claude、モデル: 既定モデル）"))
@@ -82,20 +82,20 @@ extension HarnessHandoffContextTests {
     XCTAssertEqual(inProgress.changedFiles.map(\.path), ["a.swift"])
   }
 
-  func testResumableChildrenIncludeRolelessAndFollowDepthBoundary() throws {
-    let underRole = try Fixture.extract(
+  func testResumableChildrenIncludeAgentlessAndFollowDepthBoundary() throws {
+    let underAgent = try Fixture.extract(
       root: [Fixture.delivered(.human, "委譲")],
       children: [
         .init(id: "s2", entries: [Fixture.delivered(.fromParent, "子への依頼")]),
-        .init(id: "s3", parentId: "s2", role: nil, entries: []),
+        .init(id: "s3", parentId: "s2", agent: nil, entries: []),
         .init(id: "s4", parentId: "s2", entries: []),
       ],
       target: "s2")
-    XCTAssertEqual(underRole.resumableChildren.map(\.id), ["s3", "s4"])
+    XCTAssertEqual(underAgent.resumableChildren.map(\.id), ["s3", "s4"])
 
     let deepestDepth = HarnessSession.maxNestingDepth
     let chain = (2...(deepestDepth + 2)).map { index in
-      Fixture.Child(id: "s\(index)", parentId: "s\(index - 1)", role: nil, entries: [])
+      Fixture.Child(id: "s\(index)", parentId: "s\(index - 1)", agent: nil, entries: [])
     }
     let deepest = try Fixture.extract(
       root: [Fixture.delivered(.human, "委譲")], children: chain, target: "s\(deepestDepth + 1)")

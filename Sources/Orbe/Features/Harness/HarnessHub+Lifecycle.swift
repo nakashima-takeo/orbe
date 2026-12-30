@@ -65,14 +65,14 @@ extension HarnessHub {
         seq: 1,
         kind: options.kind,
         parent: nil,
-        roleIdentity: options.role?.identity,
+        agentIdentity: options.agent?.identity,
         requestedInitialModel: options.model,
         requestedInitialModelMode: options.initialModelMode,
         restoredModel: nil,
         restoredAgentSessionId: nil,
         restoredEntries: [],
         effort: options.effort,
-        initialRoleDefinition: options.role,
+        initialAgentDefinition: options.agent,
         autoFallbackDisabled: options.autoFallbackDisabled
       ),
       host: hub
@@ -128,7 +128,7 @@ extension HarnessHub {
           seq: savedSession.seq,
           kind: savedSession.kind,
           parent: savedSession.parentId.flatMap { hub.sessionById[$0] },
-          roleIdentity: makeRoleIdentity(role: savedSession.role, source: savedSession.roleSource),
+          agentIdentity: agentIdentity(of: savedSession),
           requestedInitialModel: restoredModel,
           requestedInitialModelMode: modelMode,
           restoredModel: restoredModel,
@@ -136,7 +136,7 @@ extension HarnessHub {
           restoredAgentSessionId: isUnprompted(savedSession) ? nil : savedSession.agentSessionId,
           restoredEntries: savedSession.entries,
           effort: savedSession.effortChoice,
-          initialRoleDefinition: nil,
+          initialAgentDefinition: nil,
           autoFallbackDisabled: savedSession.autoFallbackDisabled
         ),
         host: hub
@@ -182,12 +182,9 @@ extension HarnessHub {
     return true
   }
 
-  private static func makeRoleIdentity(
-    role: String?,
-    source: HarnessRoleSource?
-  ) -> HarnessRoleIdentity? {
-    guard let role, let source else { return nil }
-    return HarnessRoleIdentity(name: role, source: source)
+  private static func agentIdentity(of saved: HarnessSavedSession) -> HarnessAgentIdentity? {
+    guard let agent = saved.agent, let source = saved.agentSource else { return nil }
+    return HarnessAgentIdentity(name: agent, source: source)
   }
 
   private static func validateSavedConversation(_ saved: HarnessSavedConversation) throws {
@@ -206,7 +203,7 @@ extension HarnessHub {
     else {
       throw HarnessHubError.invalidSavedConversation("先頭セッションが不正です。")
     }
-    try saved.sessions.forEach(validateSavedRole)
+    try saved.sessions.forEach(validateSavedAgent)
 
     var seenIds: Set<String> = [first.id]
     var previousSeq = first.seq
@@ -235,11 +232,11 @@ extension HarnessHub {
     }
   }
 
-  private static func validateSavedRole(_ session: HarnessSavedSession) throws {
-    guard (session.role == nil) == (session.roleSource == nil), session.role?.isEmpty != true
+  private static func validateSavedAgent(_ session: HarnessSavedSession) throws {
+    guard (session.agent == nil) == (session.agentSource == nil), session.agent?.isEmpty != true
     else {
       throw HarnessHubError.invalidSavedConversation(
-        "セッションの役割情報が不整合です: \(session.id)"
+        "セッションのエージェント情報が不整合です: \(session.id)"
       )
     }
   }

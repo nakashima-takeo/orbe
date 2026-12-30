@@ -39,14 +39,14 @@ extension HarnessTerminationAndCloseGateTests {
     defer { wc.finalizeHarnessForTermination() }
     let tab = try openDraft(in: wc)
     let body = try XCTUnwrap(tab.harnessBody)
-    let composer = try XCTUnwrap(body.hostView.streamModel?.composer)
+    let composer = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel?.composer)
     let store = wc.harnessConversationStore
     let scope = HarnessConversationScope.conversation(body.conversationId)
     body.stash.add("控え")
     composer.updateDraftFromUser("保存済み")
     store.flushPendingComposerDrafts()
     composer.updateDraftFromUser("本文")
-    edit(try tab.group.editor.open(repo.url("a.txt"), as: .pinned))
+    edit(try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned))
 
     wc.closeTab(tab, origin: .gesture)
     wc.window.endSheet(try XCTUnwrap(wc.window.attachedSheet), returnCode: .alertThirdButtonReturn)
@@ -145,16 +145,16 @@ extension HarnessTerminationAndCloseGateTests {
     }
   }
 
-  private func beginComposition(in body: HarnessTabBody, window: NSWindow) throws {
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+  private func beginComposition(in body: HarnessTabBody, of wc: WindowController) throws {
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     pumpMain(until: { stream.focusCoordinator.composerTextView != nil }, "入力欄の表示")
     let textView = try XCTUnwrap(stream.focusCoordinator.composerTextView)
-    window.makeFirstResponder(textView)
+    wc.window.makeFirstResponder(textView)
     textView.insertText("本文", replacementRange: textView.selectedRange())
     textView.setMarkedText(
       "へんかん", selectedRange: NSRange(location: 4, length: 0),
       replacementRange: NSRange(location: NSNotFound, length: 0))
-    flush(window)
+    flush(wc.window)
     XCTAssertEqual(textView.string, "本文へんかん")
     XCTAssertTrue(textView.hasMarkedText())
     XCTAssertTrue(stream.composer.isComposing)
@@ -166,7 +166,7 @@ extension HarnessTerminationAndCloseGateTests {
     ])
     let tab = try openDraft(in: wc)
     let body = try XCTUnwrap(tab.harnessBody)
-    try beginComposition(in: body, window: wc.window)
+    try beginComposition(in: body, of: wc)
     wc.finalizeHarnessForTermination()
 
     let store = HarnessConversationStore.open(holding: [body.conversationId.uuidString])
@@ -185,7 +185,7 @@ extension HarnessTerminationAndCloseGateTests {
     }
     let tab = try openSpoken(in: wc)
     let body = try XCTUnwrap(tab.harnessBody)
-    try beginComposition(in: body, window: wc.window)
+    try beginComposition(in: body, of: wc)
 
     wc.closeTab(tab, origin: .controlAPI)
 
@@ -201,7 +201,7 @@ extension HarnessTerminationAndCloseGateTests {
     ])
     let tab = try openDraft(in: wc)
     let body = try XCTUnwrap(tab.harnessBody)
-    let composer = try XCTUnwrap(body.hostView.streamModel?.composer)
+    let composer = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel?.composer)
     composer.setComposing(true)
     composer.updateDraftFromUser("変換中")
     try write("編集中", in: .add, of: tab, in: wc)

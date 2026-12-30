@@ -59,7 +59,7 @@ extension WindowControllerClosedAgentsTests {
       },
       "会話の永続化完了")
     let item = try XCTUnwrap(original.stash.add("控え"))
-    let composer = try XCTUnwrap(original.hostView.streamModel?.composer)
+    let composer = try XCTUnwrap(wc.harnessHost(of: original)?.streamModel?.composer)
     composer.setComposing(true)
     composer.updateDraftFromUser("変換中")
 
@@ -86,7 +86,7 @@ extension WindowControllerClosedAgentsTests {
     XCTAssertEqual(wc.current.selectedTabIndex, 1)
     let restoredTab = wc.current.tabs[1]
     XCTAssertEqual(restoredTab.harnessBody?.stash.items, [item])
-    XCTAssertEqual(restoredTab.harnessBody?.hostView.streamModel?.composer.draft, "変換中")
+    XCTAssertEqual(wc.harnessHost(of: restoredTab)?.streamModel?.composer.draft, "変換中")
     pumpMain(
       until: {
         if case .live = restoredTab.harnessBody?.binding { return true }

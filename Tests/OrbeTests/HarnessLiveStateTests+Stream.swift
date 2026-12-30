@@ -17,11 +17,11 @@ extension HarnessLiveStateTests {
         HarnessUserQuestion(question: "確認", header: "h", options: [], multiSelect: false)
       ]))
     let s1 = makeSummary(id: "s1", seq: 1, parentId: nil, state: .waitingChild)
-    let s2Perm = makeSummary(id: "s2", seq: 2, parentId: "s1", role: "worker", state: .permission)
-    let s3Done = makeSummary(id: "s3", seq: 3, parentId: "s1", role: "tester", state: .done)
-    let s4Working = makeSummary(id: "s4", seq: 4, parentId: "s1", role: "coder", state: .working)
+    let s2Perm = makeSummary(id: "s2", seq: 2, parentId: "s1", agent: "worker", state: .permission)
+    let s3Done = makeSummary(id: "s3", seq: 3, parentId: "s1", agent: "tester", state: .done)
+    let s4Working = makeSummary(id: "s4", seq: 4, parentId: "s1", agent: "coder", state: .working)
     let s5Connecting = makeSummary(
-      id: "s5", seq: 5, parentId: "s1", role: "rev", state: .connecting)
+      id: "s5", seq: 5, parentId: "s1", agent: "rev", state: .connecting)
 
     let nonLive = HarnessStreamLiveActivity.derive(
       .init(
@@ -113,15 +113,15 @@ extension HarnessLiveStateTests {
     let t3 = Date(timeIntervalSince1970: 300)
     let s1Idle = makeSummary(id: "s1", seq: 1, parentId: nil, state: .idle)
     let s2WaitChild = makeSummary(
-      id: "s2", seq: 2, parentId: "s1", role: "lead", state: .waitingChild)
-    let s3Done = makeSummary(id: "s3", seq: 3, parentId: "s1", role: "tester", state: .done)
-    let s4Working = makeSummary(id: "s4", seq: 4, parentId: "s1", role: "coder", state: .working)
+      id: "s2", seq: 2, parentId: "s1", agent: "lead", state: .waitingChild)
+    let s3Done = makeSummary(id: "s3", seq: 3, parentId: "s1", agent: "tester", state: .done)
+    let s4Working = makeSummary(id: "s4", seq: 4, parentId: "s1", agent: "coder", state: .working)
     let s5Connecting = makeSummary(
-      id: "s5", seq: 5, parentId: "s1", role: "rev", state: .connecting)
+      id: "s5", seq: 5, parentId: "s1", agent: "rev", state: .connecting)
     let s6Recovering = makeSummary(
-      id: "s6", seq: 6, parentId: "s1", role: "retry", state: .waitingRecovery)
+      id: "s6", seq: 6, parentId: "s1", agent: "retry", state: .waitingRecovery)
     let s7WaitParent = makeSummary(
-      id: "s7", seq: 7, parentId: "s1", role: "sub", state: .waitingParent)
+      id: "s7", seq: 7, parentId: "s1", agent: "sub", state: .waitingParent)
 
     let inspectingDone = HarnessStreamLiveActivity.derive(
       .init(
@@ -167,17 +167,17 @@ extension HarnessLiveStateTests {
   func testLiveActivityWaitingChildrenCollectsWorkingDescendantsAndActiveWaitsOnly() {
     let tParent = Date(timeIntervalSince1970: 500)
     let s1 = makeSummary(id: "s1", seq: 1, parentId: nil, state: .waitingChild)
-    let s2DoneHeld = makeSummary(id: "s2", seq: 2, parentId: "s1", role: "a", state: .done)
+    let s2DoneHeld = makeSummary(id: "s2", seq: 2, parentId: "s1", agent: "a", state: .done)
     let s3WaitingChild = makeSummary(
-      id: "s3", seq: 3, parentId: "s1", role: "b", state: .waitingChild)
+      id: "s3", seq: 3, parentId: "s1", agent: "b", state: .waitingChild)
     let s4GrandWorking = makeSummary(
-      id: "s4", seq: 4, parentId: "s3", role: "c", state: .working)
-    let s5Working = makeSummary(id: "s5", seq: 5, parentId: "s1", role: "d", state: .working)
+      id: "s4", seq: 4, parentId: "s3", agent: "c", state: .working)
+    let s5Working = makeSummary(id: "s5", seq: 5, parentId: "s1", agent: "d", state: .working)
     let s6WaitingParent = makeSummary(
-      id: "s6", seq: 6, parentId: "s1", role: "e", state: .waitingParent)
-    let s7Permission = makeSummary(id: "s7", seq: 7, parentId: "s1", role: "f", state: .permission)
-    let s8Failed = makeSummary(id: "s8", seq: 8, parentId: "s1", role: "g", state: .failed)
-    let s9UnrelatedDone = makeSummary(id: "s9", seq: 9, parentId: "s1", role: "h", state: .done)
+      id: "s6", seq: 6, parentId: "s1", agent: "e", state: .waitingParent)
+    let s7Permission = makeSummary(id: "s7", seq: 7, parentId: "s1", agent: "f", state: .permission)
+    let s8Failed = makeSummary(id: "s8", seq: 8, parentId: "s1", agent: "g", state: .failed)
+    let s9UnrelatedDone = makeSummary(id: "s9", seq: 9, parentId: "s1", agent: "h", state: .done)
 
     let activity = HarnessStreamLiveActivity.derive(
       .init(
@@ -209,7 +209,7 @@ extension HarnessLiveStateTests {
   func testLiveActivityBackgroundWorkingExcludesActiveDisplayedSession() {
     let t1 = Date(timeIntervalSince1970: 100)
     let s1Working = makeSummary(id: "s1", seq: 1, parentId: nil, state: .working)
-    let s2Working = makeSummary(id: "s2", seq: 2, parentId: "s1", role: "worker", state: .working)
+    let s2Working = makeSummary(id: "s2", seq: 2, parentId: "s1", agent: "worker", state: .working)
 
     let onlySelf = HarnessStreamLiveActivity.derive(
       .init(
@@ -260,7 +260,7 @@ extension HarnessLiveStateTests {
         "s1": sessions.filter { $0.id != "s1" }.sorted { $0.seq < $1.seq }.map {
           .agentStarted(
             .init(
-              child: $0.id, childKind: .claude, role: "r", roleSource: .user, skill: nil,
+              child: $0.id, childKind: .claude, agent: "r", agentSource: .user, skill: nil,
               group: nil, model: nil, assigned: false))
         }
       ],
@@ -283,11 +283,11 @@ extension HarnessLiveStateTests {
     id: String,
     seq: Int,
     parentId: String?,
-    role: String? = nil,
+    agent: String? = nil,
     state: HarnessSessionState
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
-      id: id, seq: seq, kind: .claude, parentId: parentId, role: role,
-      roleSource: role == nil ? nil : .user, model: "claude-opus-4-6", state: state)
+      id: id, seq: seq, kind: .claude, parentId: parentId, agent: agent,
+      agentSource: agent == nil ? nil : .user, model: "claude-opus-4-6", state: state)
   }
 }

@@ -76,7 +76,7 @@ final class JobConversationTabTests: OrbeTestCase {
     let reopened = try XCTUnwrap(wc.visibleTab)
     XCTAssertEqual(reopened.id, response["tabId"] as? Int)
     let body = try XCTUnwrap(reopened.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     XCTAssertEqual(stream.composer.draft, "draft")
     XCTAssertTrue(stream.isComposerExpandedDuringInquiry)
     XCTAssertEqual(
@@ -102,7 +102,7 @@ final class JobConversationTabTests: OrbeTestCase {
     wc.openConversation(of: try XCTUnwrap(awaitJobPill().jobNotice))
     let tab = try XCTUnwrap(wc.visibleTab)
     let body = try XCTUnwrap(tab.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     XCTAssertEqual(body.conversationTitle, "!permission first", "指示文が会話の名前になる")
     try allow(in: body)
 
@@ -177,7 +177,7 @@ final class JobConversationTabTests: OrbeTestCase {
       until: { runner.runs[id]?.steps["wait"]?.status == .running }, timeout: 20, "前のステップが終わらない")
 
     XCTAssertTrue(body.isAwaitingJob, "\(body.binding)")
-    XCTAssertEqual(body.hostView.streamModel?.canCompose, false)
+    XCTAssertEqual(wc.harnessHost(of: body)?.streamModel?.canCompose, false)
 
     try gate.open()
     try awaitRun(id)
@@ -283,10 +283,10 @@ final class JobConversationTabTests: OrbeTestCase {
 
     let body = try XCTUnwrap(tab.harnessBody)
     XCTAssertTrue(body.isAwaitingJob, "\(body.binding)")
-    XCTAssertEqual(body.hostView.streamModel?.canCompose, false)
+    XCTAssertEqual(wc.harnessHost(of: body)?.streamModel?.canCompose, false)
     XCTAssertEqual(try tabHub(of: body).owner, .tab)
     XCTAssertEqual(try runner.store.run(id)?.status, .cancelled)
-    XCTAssertEqual(body.hostView.streamModel?.canCompose, true)
+    XCTAssertEqual(wc.harnessHost(of: body)?.streamModel?.canCompose, true)
   }
 
   func testADormantTabIsCountedOnceTheRunIsOver() throws {
@@ -373,7 +373,7 @@ extension JobConversationTabTests {
   private func inquiryDock(
     of tab: WorkspaceTab
   ) throws -> (dock: HarnessInquiryDockModel, inquiry: String) {
-    let dock = try XCTUnwrap(tab.harnessBody?.hostView.streamModel?.inquiryDock)
+    let dock = try XCTUnwrap(wc.harnessHost(of: tab)?.streamModel?.inquiryDock)
     pumpMain(until: { dock.activeInquiryId != nil }, "確認カードが出ない")
     return (dock, try XCTUnwrap(dock.activeInquiryId))
   }

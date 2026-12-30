@@ -53,12 +53,12 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
     let opened = try XCTUnwrap(
       wc.launchHarnessTab(
         workspaceIndex: 0, cwd: cwd ?? library.root, firstInput: firstInput))
-    return try resolve(XCTUnwrap(wc.controlResolveTab(opened.tabId)))
+    return try resolve(XCTUnwrap(wc.controlResolveTab(opened.tabId)), in: wc)
   }
 
-  private func resolve(_ tab: WorkspaceTab) throws -> Opened {
+  private func resolve(_ tab: WorkspaceTab, in wc: WindowController) throws -> Opened {
     let body = try XCTUnwrap(tab.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     let now = stream.trustPrompt.confirmGuard.monotonicNow
     stream.trustPrompt.confirmGuard.monotonicNow = { [unowned self] in now() + elapsed }
     return Opened(tab: tab, body: body, stream: stream)
@@ -203,7 +203,7 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
     ])
     let tab = wc.current.tabs[1]
     wc.select(.tab(tab))
-    let opened = try resolve(tab)
+    let opened = try resolve(tab, in: wc)
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: library.root))
 
     XCTAssertEqual(
@@ -237,7 +237,7 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
     try Support.trust(library.root, in: wc.harnessConfigStore)
     let tab = wc.current.tabs[1]
     wc.select(.tab(tab))
-    let opened = try resolve(tab)
+    let opened = try resolve(tab, in: wc)
     XCTAssertTrue(opened.body.isConnecting, "前提: 会話を再開している")
     let target = try XCTUnwrap(HarnessRepositoryTarget.resolve(path: library.root))
     XCTAssertTrue(try wc.harnessConfigStore.revokeRepositoryTrust(scope: target.scope))
@@ -260,7 +260,7 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
           title: "保存会話", createdAt: now, updatedAt: now, clearClosure: false,
           sessions: [
             .init(
-              id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+              id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
               model: "fake-small", agentSessionId: "agent-s1", startSeq: 0,
               newEntries: [.message(text: "hello")])
           ])))

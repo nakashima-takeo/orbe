@@ -40,7 +40,7 @@ extension HarnessPalettesTests {
     let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dirA.path, selects: true))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
-    let stream = try XCTUnwrap(body.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
     body.cancelResumeTask()
     let hub = try Support.awaitMain {
       try await wc.harnessHubRegistry.openNew(
@@ -150,10 +150,10 @@ extension HarnessPalettesTests {
         workspaceRootPath: dir, title: "過去会話", createdAt: stamp, updatedAt: stamp, closure: nil,
         sessions: [
           HarnessSavedSession(
-            id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+            id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
             model: "m1", agentSessionId: "a1", entries: []),
           HarnessSavedSession(
-            id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "plan", roleSource: .user,
+            id: "s2", seq: 2, kind: .codex, parentId: "s1", agent: "plan", agentSource: .user,
             model: "m2", agentSessionId: "a2", entries: []),
         ]))
     flush(window)
@@ -166,7 +166,7 @@ extension HarnessPalettesTests {
     let sp = try XCTUnwrap(wc.model.harnessSessionsPalette)
     sp.tap("s2")
     XCTAssertEqual(wc.model.overlay, .none)
-    XCTAssertEqual(body.hostView.streamModel?.activeDisplayedSessionId, "s2")
+    XCTAssertEqual(wc.harnessHost(of: body)?.streamModel?.activeDisplayedSessionId, "s2")
   }
 
   private static let emptyConfigOptionsPython = """

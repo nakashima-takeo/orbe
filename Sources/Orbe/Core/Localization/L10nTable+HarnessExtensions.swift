@@ -16,7 +16,7 @@ extension L10n {
     .settingsHarnessExtCountPlugins: ("プラグイン %lld", "Plugins %lld"),
     .settingsHarnessExtCountStandalone: ("単発 %lld", "Standalone %lld"),
     .settingsHarnessExtCountSkills: ("スキル %lld", "Skills %lld"),
-    .settingsHarnessExtCountRoles: ("役割 %lld", "Roles %lld"),
+    .settingsHarnessExtCountAgents: ("エージェント %lld", "Agents %lld"),
     .settingsHarnessExtCountMcp: ("MCP サーバー %lld", "MCP servers %lld"),
     .settingsHarnessExtCountHooks: ("フック %lld", "Hooks %lld"),
     .settingsHarnessExtCountDiagnostics: ("診断 %lld", "Diagnostics %lld"),

@@ -49,7 +49,7 @@ final class ControlWireTests: OrbeTestCase {
   func testFailureEnvelopeCarriesErrorAndNoResult() {
     let wire = startWire(target: FakeControlTarget())
 
-    wire.send(["jsonrpc": "2.0", "id": 12, "method": "no_such_method"])
+    wire.send(["jsonrpc": "2.0", "id": 12, "method": "harness_role_list"])
     let response = wire.nextResponse()
 
     XCTAssertEqual(response?["jsonrpc"] as? String, "2.0")

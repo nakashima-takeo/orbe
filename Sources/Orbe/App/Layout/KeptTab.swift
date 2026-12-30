@@ -23,8 +23,7 @@ struct KeptTab: Equatable {
   // 失うと困るものほど後に削る。会話の ID は、開き直したときの再開に使う。
   private mutating func shorten() -> Bool {
     if let message = report?.message {
-      let text = String(message.text.prefix(message.text.count / 2))
-      report?.message = text.isEmpty ? nil : AgentMessage(text: text, source: message.source)
+      report?.message = message.shortened
     } else if report != nil {
       report = nil
     } else if cwd != nil {
@@ -48,7 +47,8 @@ extension KeptTab {
     openedByJob = wire.openedByJob
     guard let agent = wire.agent, AgentSession.isValidCommand(agent.command) else { return }
     self.agent = AgentSession(command: agent.command, sessionId: agent.sessionId)
-    report = wire.report?.value(receivedAt: receivedAt).validated(receivedAt: receivedAt)
+    report = wire.report?.value(receivedAt: receivedAt).validated(
+      of: agent.command, receivedAt: receivedAt)
   }
 }
 
@@ -107,7 +107,7 @@ private struct WireAgent: Codable {
 
 private struct WireReport: Codable {
   private enum CodingKeys: String, CodingKey {
-    case state, message, stateChangedAt, notifiedWait
+    case state, message, stateChangedAt, notifiedWait, turn
   }
 
   let state: String
@@ -115,12 +115,14 @@ private struct WireReport: Codable {
   // 1970 年からの秒。
   let stateChangedAt: Double?
   let notifiedWait: WireKeptWait?
+  let turn: WireTurn?
 
   init(_ value: AgentReport) {
     state = value.state
-    message = value.message.map { WireMessage(text: $0.text, source: $0.source) }
+    message = value.message.map(WireMessage.init)
     stateChangedAt = value.stateChangedAt.timeIntervalSince1970
-    notifiedWait = WireKeptWait(value.notifiedWait)
+    notifiedWait = WireKeptWait(value.notified)
+    turn = WireTurn(value.notified)
   }
 
   init(from decoder: any Decoder) throws {
@@ -129,33 +131,116 @@ private struct WireReport: Codable {
     message = content.value(.message, or: nil)
     stateChangedAt = content.value(.stateChangedAt, or: nil)
     notifiedWait = content.value(.notifiedWait, or: nil)
+    turn = content.value(.turn, or: nil)
   }
 
   func value(receivedAt: Date) -> AgentReport {
     AgentReport(
-      state: state, message: message.map { AgentMessage(text: $0.text, source: $0.source) },
+      state: state, message: message?.value,
       stateChangedAt: stateChangedAt.map(Date.init(timeIntervalSince1970:)) ?? receivedAt,
-      notifiedWait: notifiedWait?.value(receivedAt: receivedAt) ?? .none)
+      notified: turn.map { .state($0.value) }
+        ?? notifiedWait?.value(receivedAt: receivedAt) ?? .nothing)
   }
 }
 
 private struct WireMessage: Codable {
   private enum CodingKeys: String, CodingKey {
-    case text, source
+    case text, source, failed
   }
 
-  let text: String
+  let text: String?
   let source: String?
+  // ターンの失敗。text は、その詳細。
+  let failed: Bool?
 
-  init(text: String, source: String?) {
-    self.text = text
-    self.source = source
+  init(_ value: AgentReport.Message) {
+    switch value {
+    case .text(let message): (text, source, failed) = (message.text, message.source, nil)
+    case .turnFailed(let detail): (text, source, failed) = (detail, nil, true)
+    }
+  }
+
+  init(_ value: AgentMessage) {
+    (text, source, failed) = (value.text, value.source, nil)
   }
 
   init(from decoder: any Decoder) throws {
     let content = try decoder.container(keyedBy: CodingKeys.self)
-    text = try content.decode(String.self, forKey: .text)
+    text = content.value(.text, or: nil)
     source = content.value(.source, or: nil)
+    failed = content.value(.failed, or: nil)
+  }
+
+  var value: AgentReport.Message? {
+    failed == true ? .turnFailed(detail: text) : agentMessage.map(AgentReport.Message.text)
+  }
+
+  var agentMessage: AgentMessage? { text.map { AgentMessage(text: $0, source: source) } }
+}
+
+private struct WireTurn: Codable {
+  private enum CodingKeys: String, CodingKey {
+    case hasConversation, completion, question, endedAt
+  }
+
+  private let hasConversation: Bool
+  private let completion: WireCompletion?
+  private let question: WireMessage?
+  // 1970 年からの秒。
+  private let endedAt: Double?
+
+  init?(_ value: AgentReport.Notified) {
+    guard case .state(let turn) = value else { return nil }
+    hasConversation = turn.hasConversation
+    completion = turn.completion.map(WireCompletion.init)
+    question = turn.question.map { WireMessage($0) }
+    endedAt = turn.endedAt?.timeIntervalSince1970
+  }
+
+  init(from decoder: any Decoder) throws {
+    let content = try decoder.container(keyedBy: CodingKeys.self)
+    hasConversation = content.value(.hasConversation, or: false)
+    completion = content.value(.completion, or: nil)
+    question = content.value(.question, or: nil)
+    endedAt = content.value(.endedAt, or: nil)
+  }
+
+  var value: AgentReport.Turn {
+    AgentReport.Turn(
+      hasConversation: hasConversation, completion: completion?.value,
+      question: question?.agentMessage, endedAt: endedAt.map(Date.init(timeIntervalSince1970:)))
+  }
+}
+
+private struct WireCompletion: Codable {
+  private enum CodingKeys: String, CodingKey {
+    case sessionId, message
+  }
+
+  private let sessionId: String?
+  private let message: WireMessage?
+
+  init(_ value: AgentReport.Completion) {
+    sessionId = value.sessionId
+    message = value.message.map { WireMessage($0) }
+  }
+
+  init(from decoder: any Decoder) throws {
+    let content = try decoder.container(keyedBy: CodingKeys.self)
+    sessionId = content.value(.sessionId, or: nil)
+    message = content.value(.message, or: nil)
+  }
+
+  var value: AgentReport.Completion {
+    AgentReport.Completion(sessionId: sessionId, message: message?.agentMessage)
+  }
+}
+
+extension AgentReport.Message {
+  fileprivate var shortened: AgentReport.Message? {
+    guard case .text(let message) = self else { return nil }
+    let text = String(message.text.prefix(message.text.count / 2))
+    return text.isEmpty ? nil : .text(AgentMessage(text: text, source: message.source))
   }
 }
 
@@ -172,13 +257,13 @@ private struct WireKeptWait: Codable {
   // 1970 年からの秒。
   private let at: Double?
 
-  init?(_ value: AgentReport.NotifiedWait) {
+  init?(_ value: AgentReport.Notified) {
     switch value {
-    case .none: return nil
-    case .waiting:
+    case .nothing, .state: return nil
+    case .wait:
       state = .waiting
       at = nil
-    case .ended(let end):
+    case .waitEnded(let end):
       state = .ended
       at = end.timeIntervalSince1970
     }
@@ -190,10 +275,10 @@ private struct WireKeptWait: Codable {
     at = content.value(.at, or: nil)
   }
 
-  func value(receivedAt: Date) -> AgentReport.NotifiedWait {
+  func value(receivedAt: Date) -> AgentReport.Notified {
     switch state {
-    case .waiting: .waiting
-    case .ended: .ended(at: at.map(Date.init(timeIntervalSince1970:)) ?? receivedAt)
+    case .waiting: .wait
+    case .ended: .waitEnded(at: at.map(Date.init(timeIntervalSince1970:)) ?? receivedAt)
     }
   }
 }

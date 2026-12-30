@@ -61,7 +61,7 @@ final class WindowControllerActivationLifecycleTests: OrbeTestCase {
     XCTAssertEqual(wc.current.dormantAgentCount(), 0)
   }
 
-  func testSwitchingWorkspaceCancelsOldHiddenMountsAndReturningResumesDormantTabs() {
+  func testSwitchingWorkspaceCancelsOldHiddenWakesAndReturningResumesDormantTabs() {
     save(
       activeWorkspace: 0,
       workspaces: [
@@ -78,7 +78,8 @@ final class WindowControllerActivationLifecycleTests: OrbeTestCase {
 
     wc.switchWorkspace(to: 1)
     observeAfterAlreadyQueuedJobs {}
-    XCTAssertEqual(old.tabs.map(\.activated), [true, false, false], "世代が古い hidden mount は中断する")
+    XCTAssertEqual(
+      old.tabs.map(\.activated), [true, false, false], "背景になった workspace の隠れたタブは起こさない")
     XCTAssertEqual(old.dormantAgentCount(), 2)
 
     wc.switchWorkspace(to: 0)
@@ -102,7 +103,7 @@ final class WindowControllerActivationLifecycleTests: OrbeTestCase {
     XCTAssertGreaterThan(try XCTUnwrap(wc.current.lastUsedAt), old)
   }
 
-  func testHiddenMountTicketConsumptionReachesOpenWorkspacePaletteRow() throws {
+  func testHiddenWakeTicketConsumptionReachesOpenWorkspacePaletteRow() throws {
     save(
       activeWorkspace: 0,
       workspaces: [

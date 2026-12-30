@@ -92,7 +92,7 @@ extension SurfaceLinkHoverTests {
     window.isKey = true
     window.contentView?.layoutSubtreeIfNeeded()
     let tab = try XCTUnwrap(controller.activeTab)
-    let surface = try XCTUnwrap(tab.surface)
+    let surface = try XCTUnwrap(controller.surfaceView(of: tab))
     let ptr = try XCTUnwrap(surface.surfacePtr)
     XCTAssertTrue(window.makeFirstResponder(surface))
     return TerminalFixture(
@@ -136,7 +136,7 @@ extension SurfaceLinkHoverTests {
       workspaceId: nil, cwd: nil, command: "/usr/bin/python3 \(scriptURL.path)", openedByJob: false
     ).get()
     let tab = try XCTUnwrap(controller.controlResolveTab(tabId))
-    let surface = try XCTUnwrap(tab.surface)
+    let surface = try XCTUnwrap(controller.surfaceView(of: tab))
     let ptr = try XCTUnwrap(surface.surfacePtr)
     window.contentView?.layoutSubtreeIfNeeded()
     XCTAssertTrue(window.makeFirstResponder(surface))

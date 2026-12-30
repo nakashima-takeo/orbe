@@ -9,7 +9,7 @@ extension HarnessEngineTests {
 
   func testModelSwitchBlockerHasRunningTurnAndQueuedHumanInputsContracts() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(.init(identity: .init(name: "worker", source: .user)))
+    provider.registerAgent(.init(identity: .init(name: "worker", source: .user)))
     provider.skills["greet"] = .init(
       name: "greet", directory: "/skills/greet", body: "!say expanded-body")
 
@@ -53,7 +53,7 @@ extension HarnessEngineTests {
     let s1Outcomes = Support.outcomeCount(in: hub, sessionId: "s1")
     hub.submitHuman(
       try Support.toolLine(
-        "Agent", ["role": "worker", "prompt": "!permission gate-s2\n!say from-child"]))
+        "Agent", ["agent": "worker", "prompt": "!permission gate-s2\n!say from-child"]))
     let gateS2 = try Support.waitForPermission(in: hub, title: "gate-s2", sessionId: "s2")
     Support.waitForOutcomes(in: hub, sessionId: "s1", atLeast: s1Outcomes + 1)
     XCTAssertNil(hub.modelSwitchBlocker, "親ターン終了後の子単独稼働中は親モデル切替を阻まない")
@@ -111,7 +111,7 @@ extension HarnessEngineTests {
 
     let s1Outcomes = Support.outcomeCount(in: hub, sessionId: "s1")
     let askParent = try Support.toolLine("AskParent", ["question": "help"])
-    hub.submitHuman(try Support.toolLine("Agent", ["role": "worker", "prompt": askParent]))
+    hub.submitHuman(try Support.toolLine("Agent", ["agent": "worker", "prompt": askParent]))
     pumpMain(
       until: {
         Support.outcomeCount(in: hub, sessionId: "s1") >= s1Outcomes + 2

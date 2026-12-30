@@ -23,7 +23,7 @@ extension WindowController {
       for (tab, key) in zip(filteredTabs, keys) {
         let savedId = tab.id.flatMap { seenTabIds.insert($0).inserted ? $0 : nil }
         let group =
-          group(forKey: key, in: ws) ?? makeGroup(key: key, state: groupStates[key]?.editor)
+          group(forKey: key, in: ws) ?? TabGroup(key: key, state: groupStates[key]?.editor)
         let restoredTab = makeTab(id: savedId ?? tabIds.next(), from: tab, group: group, in: ws)
         restoredTab.terminalBody?.mayHaveShell = savedId != nil
         ws.tabs.append(restoredTab)
@@ -34,7 +34,7 @@ extension WindowController {
       if let homeKey {
         let group =
           group(forKey: homeKey, in: ws)
-          ?? makeGroup(key: homeKey, state: groupStates[homeKey]?.editor)
+          ?? TabGroup(key: homeKey, state: groupStates[homeKey]?.editor)
         let tab = makeHomeTab(in: ws, group: group)
         if file.homeSelected == true { ws.selection = .tab(tab) }
         home = SessionStore.Home(workspaceId: id, tab: tab)
@@ -129,6 +129,7 @@ extension WindowController {
       NSRect(x: window.frame.origin.x, y: window.frame.origin.y, width: width, height: height),
       display: false)
     isApplyingRestoredSize = false
+    window.contentView?.layoutSubtreeIfNeeded()
   }
 
   func rememberWorktreeBase(_ base: String, in workspace: Workspace) {

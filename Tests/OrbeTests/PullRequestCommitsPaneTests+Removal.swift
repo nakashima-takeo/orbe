@@ -18,7 +18,7 @@ extension PullRequestCommitsPaneTests {
 
     let hosted = host(repo)
     let pane = hosted.pane
-    let editor = hosted.tab.group.editor
+    let editor = hosted.tab.faces.editor
     let state = try XCTUnwrap(hosted.panel.state)
     hosted.panel.onSelectTab(.commits)
     pumpMain(

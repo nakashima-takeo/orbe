@@ -51,7 +51,7 @@ extension EditorDiffTests {
     remote.threads = [thread(comments)]
     let (diff, tab) = try commentedTab(remote, width: width)
     let commented = Commented(
-      remote: remote, pane: tab.group.view.editor, diff: diff,
+      remote: remote, pane: tab.faces.view.editor, diff: diff,
       surface: try engine(diff.newSurface),
       zone: try XCTUnwrap(diff.comments?.zone(thread: "T")))
     pumpMain(

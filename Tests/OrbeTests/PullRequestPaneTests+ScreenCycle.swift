@@ -132,7 +132,7 @@ extension PullRequestPaneTests {
     client.unmarkText()
   }
 
-  private func screen(_ hosted: Hosted) -> EditorScreen? { hosted.pane.group?.editor.screen }
+  private func screen(_ hosted: Hosted) -> EditorScreen? { hosted.pane.faces?.editor.screen }
 
   private func openedFile(_ root: String, _ hosted: Hosted) throws -> EditorDocument {
     let url = URL(fileURLWithPath: root).appendingPathComponent("c.swift")

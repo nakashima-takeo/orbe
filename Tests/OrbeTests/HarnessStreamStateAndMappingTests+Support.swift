@@ -8,12 +8,12 @@ extension HarnessStreamStateAndMappingTests {
     id: String,
     seq: Int,
     parentId: String?,
-    role: String? = nil,
+    agent: String? = nil,
     state: HarnessSessionState = .idle
   ) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
-      id: id, seq: seq, kind: .claude, parentId: parentId, role: role,
-      roleSource: role == nil ? nil : .user, model: "claude-opus-4-6", state: state)
+      id: id, seq: seq, kind: .claude, parentId: parentId, agent: agent,
+      agentSource: agent == nil ? nil : .user, model: "claude-opus-4-6", state: state)
   }
 
   func makeMapperContext(

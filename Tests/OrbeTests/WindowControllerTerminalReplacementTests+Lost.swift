@@ -5,7 +5,7 @@ import XCTest
 @testable import Orbe
 
 extension WindowControllerTerminalReplacementTests {
-  private func lose(_ terminals: [TabTerminalFake], showsNotice: Bool = false) {
+  func lose(_ terminals: [TabTerminalFake], showsNotice: Bool = false) {
     terminals.forEach { $0.status = .lost }
     tabTerminals.onLost?(showsNotice)
   }
@@ -39,7 +39,7 @@ extension WindowControllerTerminalReplacementTests {
     lose(ended)
 
     pumpMain(
-      until: { wc.current.tabs.allSatisfy { terminal(of: $0)?.isInWindow == true } },
+      until: { wc.current.tabs.allSatisfy { terminal(of: $0)?.launches.count == 1 } },
       "前面の workspace の端末が開き直らない")
     XCTAssertEqual(wc.workspaces.map { $0.tabs.map(\.id) }, ids)
     XCTAssertEqual(ended.map(\.ending), Array(repeating: .outOfWindow, count: 4))
@@ -60,7 +60,7 @@ extension WindowControllerTerminalReplacementTests {
 
   func testLostTerminalsStartAgainOnlyAfterTheNextListArrives() throws {
     let wc = try restore(tabCounts: [2])
-    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: どのタブの画面もウィンドウに載っている")
+    waitUntilEveryTabStarts()
 
     tabTerminals.isListing = true
     lose(terminals)
@@ -78,7 +78,7 @@ extension WindowControllerTerminalReplacementTests {
 
   func testATerminalWaitingToStartIsLeftAsItIs() throws {
     let wc = try restore(tabCounts: [2])
-    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: どのタブの画面もウィンドウに載っている")
+    waitUntilEveryTabStarts()
     let waiting = terminals[1]
     waiting.status = .preparing
 
@@ -86,12 +86,11 @@ extension WindowControllerTerminalReplacementTests {
 
     XCTAssertTrue(terminal(of: wc.current.tabs[1]) === waiting)
     XCTAssertNil(waiting.ending)
-    XCTAssertTrue(waiting.isInWindow)
   }
 
   func testEveryReopenedTabReportsThatItsAgentStateIsGone() throws {
     let wc = try restore(tabCounts: [2])
-    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: どのタブの画面もウィンドウに載っている")
+    waitUntilEveryTabStarts()
     setReportedState(wc.current.tabs[0], "working", sessionId: "s-1")
     let wire = connect(to: wc)
     defer { wire.teardown() }
@@ -206,37 +205,6 @@ extension WindowControllerTerminalReplacementTests {
     XCTAssertEqual(wc.current.tabs.count, 1)
   }
 
-  func testTheNoticeAppearsOnlyWhenAShellWasLostAndAllowsQuitting() throws {
-    let wc = try restore(tabCounts: [1], window: OrbeWindowFake())
-    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
-
-    lose([], showsNotice: true)
-    XCTAssertNil(wc.window.attachedSheet, "失われたシェルが無いのに知らせている")
-    lose(terminals, showsNotice: false)
-    XCTAssertNil(wc.window.attachedSheet)
-    lose([try XCTUnwrap(terminals.last)], showsNotice: true)
-
-    let sheet = try XCTUnwrap(wc.window.attachedSheet)
-    XCTAssertFalse(sheet.preventsApplicationTerminationWhenModal)
-
-    lose([try XCTUnwrap(terminals.last)], showsNotice: true)
-    wc.window.endSheet(sheet)
-    XCTAssertNil(wc.window.attachedSheet, "同じ知らせが重なっている")
-    lose([try XCTUnwrap(terminals.last)], showsNotice: true)
-    XCTAssertNotNil(wc.window.attachedSheet)
-  }
-
-  func testWithoutUILostTerminalsAreReopenedWithoutTheNotice() throws {
-    let wc = try restore(tabCounts: [1], window: OrbeWindowFake(), presentsUI: false)
-    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
-
-    lose(terminals, showsNotice: true)
-
-    XCTAssertNil(wc.window.attachedSheet)
-    pumpMain(
-      until: { terminals.count == 2 && terminals[1].launches.count == 1 }, "失われた端末が開き直らない")
-  }
-
   func testTheStatusShownInTheWindowIsRemovedAfterItsTabLeavesTheWindow() throws {
     let wc = try restore(tabCounts: [1, 1], window: OrbeWindowFake())
     pumpMain(until: { terminals[0].isInWindow }, "前提: タブの画面がウィンドウに載っている")
@@ -252,7 +220,7 @@ extension WindowControllerTerminalReplacementTests {
 
   func testAWindowCommandWorksWhileTextInTheStatusIsSelected() throws {
     let wc = try restore(tabCounts: [2], window: OrbeWindowFake())
-    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: どのタブの画面もウィンドウに載っている")
+    waitUntilEveryTabStarts()
     terminals[0].status = .hostStopped
     let front = try XCTUnwrap(wc.window.firstResponder as? TerminalStatusFront)
     let text = NSTextView()
@@ -267,7 +235,7 @@ extension WindowControllerTerminalReplacementTests {
   func testFilesAreNotDroppedBehindTheStatus() throws {
     let wc = try restore(tabCounts: [1], window: OrbeWindowFake())
     pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
-    let surface = try XCTUnwrap(wc.current.tabs[0].terminalBody?.surfaceView)
+    let surface = try XCTUnwrap(wc.surfaceView(of: wc.current.tabs[0]))
     let pasteboard = NSPasteboard.withUniqueName()
     defer { pasteboard.releaseGlobally() }
     pasteboard.writeObjects([URL(fileURLWithPath: "/tmp/a") as NSURL])
@@ -284,9 +252,9 @@ extension WindowControllerTerminalReplacementTests {
 
   func testTheStatusReceivesKeysOnlyWhenTheTerminalCannotUseThem() throws {
     let wc = try restore(tabCounts: [2], window: OrbeWindowFake())
-    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: どのタブの画面もウィンドウに載っている")
+    waitUntilEveryTabStarts()
     let terminal = terminals[0]
-    let surface = try XCTUnwrap(wc.current.tabs[0].terminalBody?.surfaceView)
+    let surface = try XCTUnwrap(wc.surfaceView(of: wc.current.tabs[0]))
     XCTAssertTrue(wc.window.firstResponder === surface, "前提: 端末が入力を受けている")
 
     for status in [TerminalStatus.preparing, .notResponding(hasRunningShells: true), .disconnected]
@@ -294,7 +262,7 @@ extension WindowControllerTerminalReplacementTests {
       terminal.status = status
       XCTAssertTrue(wc.window.firstResponder === surface, "\(status)")
       let front = try XCTUnwrap(
-        wc.current.tabs[0].terminalBody?.face?.subviews.lazy.compactMap {
+        wc.tabFace(of: wc.current.tabs[0])?.view.subviews.lazy.compactMap {
           $0 as? TerminalStatusFront
         }.first)
       front.keyDown(with: try key("\r"))
@@ -332,7 +300,7 @@ extension WindowControllerTerminalReplacementTests {
   func testTheSearchFieldKeepsItsKeysUntilTheStatusTakesThem() throws {
     let wc = try restore(tabCounts: [1], window: OrbeWindowFake())
     pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
-    let surface = try XCTUnwrap(wc.current.tabs[0].terminalBody?.surfaceView)
+    let surface = try XCTUnwrap(wc.surfaceView(of: wc.current.tabs[0]))
     surface.perform(.find)
     let bar = try XCTUnwrap(surface.searchBar)
     pumpMain(until: { bar.fieldFocusRestorer() != nil }, "前提: 検索欄が入力を受けている")
@@ -349,7 +317,7 @@ extension WindowControllerTerminalReplacementTests {
   func testTheSearchFieldDoesNotOpenBehindTheStatus() throws {
     let wc = try restore(tabCounts: [1], window: OrbeWindowFake())
     pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: タブの画面がウィンドウに載っている")
-    let surface = try XCTUnwrap(wc.current.tabs[0].terminalBody?.surfaceView)
+    let surface = try XCTUnwrap(wc.surfaceView(of: wc.current.tabs[0]))
 
     terminals[0].status = .preparing
     surface.perform(.find)

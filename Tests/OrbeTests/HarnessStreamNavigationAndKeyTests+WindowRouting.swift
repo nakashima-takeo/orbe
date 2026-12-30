@@ -13,7 +13,7 @@ extension HarnessStreamNavigationAndKeyTests {
       Support.shutdownAll(wc.harnessHubRegistry)
       wc.finalizeHarnessForTermination()
     }
-    let host = body.hostView
+    let host = try XCTUnwrap(wc.harnessHost(of: body))
     let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 80))
     host.addSubview(editor)
     window.makeFirstResponder(editor)
@@ -67,7 +67,7 @@ extension HarnessStreamNavigationAndKeyTests {
     }
     placeOffscreen(window)
     _ = holdUntilTestEnds(window)
-    let host = body.hostView
+    let host = try XCTUnwrap(wc.harnessHost(of: body))
     host.focus(in: window)
     let down = String(UnicodeScalar(NSEvent.SpecialKey.downArrow.rawValue)!)
     XCTAssertTrue(window.performKeyEquivalent(with: .key(down, [.command, .option])))
@@ -201,12 +201,12 @@ extension HarnessStreamNavigationAndKeyTests {
     let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
-    let model = try XCTUnwrap(body.hostView.streamModel)
+    let model = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
 
     let stamp = Date(timeIntervalSince1970: 1_000)
     var sessions = [
       HarnessSavedSession(
-        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
         model: "claude-opus-4-6", agentSessionId: "a1",
         entries: [
           .delivered(items: [HarnessDeliveredItem(kind: .human, summary: "t0", shown: "問 0")]),
@@ -218,11 +218,11 @@ extension HarnessStreamNavigationAndKeyTests {
     if multiSession {
       sessions.append(
         HarnessSavedSession(
-          id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "plan", roleSource: .user,
+          id: "s2", seq: 2, kind: .codex, parentId: "s1", agent: "plan", agentSource: .user,
           model: "gpt-5.4-codex", agentSessionId: "a2", entries: []))
       sessions.append(
         HarnessSavedSession(
-          id: "s3", seq: 3, kind: .agy, parentId: "s1", role: "review", roleSource: .user,
+          id: "s3", seq: 3, kind: .agy, parentId: "s1", agent: "review", agentSource: .user,
           model: "gemini-3-pro", agentSessionId: "a3", entries: []))
     }
     body.applySavedConversation(

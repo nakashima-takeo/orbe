@@ -1,6 +1,6 @@
 import Foundation
 
-extension HarnessSkillDocumentParser {
+extension HarnessFrontmatterDocumentParser {
   private enum BlockStyle {
     case literal
     case folded

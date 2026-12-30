@@ -69,10 +69,12 @@ final class WindowControllerRestoreSessionsTests: OrbeTestCase {
     let tab = try XCTUnwrap(wc.current.tabs.first)
     XCTAssertTrue(wc.current.selectedTab === tab)
     XCTAssertEqual(
-      wc.model.content.subviews.filter { !$0.isHidden }, [tab.group.view], "そのタブの連の器が見える")
-    XCTAssertTrue(tab.group.view.shownFace?.view === tab.terminal, "器はそのタブの端末を見せる")
+      wc.model.content.subviews.filter { !$0.isHidden }, [wc.faces(of: tab.group).view],
+      "そのタブの連の器が見える")
+    XCTAssertTrue(
+      wc.faces(of: tab.group).view.shownFace?.view === wc.tabFace(of: tab)?.view, "器はそのタブの端末を見せる")
     XCTAssertFalse(wc.model.contentIsEmpty, "空表示の地を重ねない")
-    XCTAssertTrue(wc.window.firstResponder === tab.surface, "焦点はそのタブ")
+    XCTAssertTrue(wc.window.firstResponder === wc.surfaceView(of: tab), "焦点はそのタブ")
   }
 
   func testCreatesTheWorkspaceFromTheLogWhenNoneMatches() throws {

@@ -9,9 +9,9 @@ final class ExplorerScrollTests: OrbeTestCase {
   @MainActor
   struct Hosted {
     let dir: URL
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let window: NSWindow
-    var pane: EditorPaneView { tab.group.view.editor }
+    var pane: EditorPaneView { tab.faces.view.editor }
     var tree: FileTree { pane.tree }
   }
 
@@ -44,7 +44,7 @@ final class ExplorerScrollTests: OrbeTestCase {
         at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
       try "x\n".write(to: url, atomically: true, encoding: .utf8)
     }
-    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    let tab = LoneTab(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
     if let opening {
       let url = dir.appendingPathComponent(opening)
       if !FileManager.default.fileExists(atPath: url.path) {
@@ -52,7 +52,7 @@ final class ExplorerScrollTests: OrbeTestCase {
           at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try "x\n".write(to: url, atomically: true, encoding: .utf8)
       }
-      _ = try tab.group.editor.open(url, as: .pinned)
+      _ = try tab.faces.editor.open(url, as: .pinned)
     }
     let window = hostEditor(tab, width: 900, height: height)
     if offscreen { placeOffscreen(window) }
@@ -149,9 +149,9 @@ final class ExplorerScrollTests: OrbeTestCase {
     try makeDirectories(in: dir, count: 40)
     let file = dir.appendingPathComponent("d20/f.txt")
     try "x\n".write(to: file, atomically: true, encoding: .utf8)
-    let tab = WorkspaceTab.alone(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
-    _ = try tab.group.editor.open(file, as: .pinned)
-    let pane = tab.group.view.editor
+    let tab = LoneTab(cwd: dir.path, editorSurfaces: EditorSurfaces(queriesRoot: nil))
+    _ = try tab.faces.editor.open(file, as: .pinned)
+    let pane = tab.faces.view.editor
     XCTAssertEqual(pane.tree.selected, "d20/f.txt", "前提: 文書が選ばれている")
     XCTAssertFalse(pane.tree.hasLoadedEntries, "前提: まだ一覧を読み込んでいない")
 
@@ -159,15 +159,15 @@ final class ExplorerScrollTests: OrbeTestCase {
       contentRect: NSRect(x: 0, y: 0, width: 900, height: 240),
       styleMask: [.borderless], backing: .buffered, defer: false)
     holdUntilTestEnds(window)
-    window.contentView = tab.group.view
-    tab.group.view.show(.tab, animated: false)
-    tab.group.view.layoutSubtreeIfNeeded()
+    window.contentView = tab.faces.view
+    tab.faces.view.show(.tab, animated: false)
+    tab.faces.view.layoutSubtreeIfNeeded()
     flush(window)
     nextTurn()
     XCTAssertFalse(pane.tree.hasLoadedEntries, "前提: 端末面の間は一覧を読み込まない")
 
-    tab.group.view.show(.editor, animated: false)
-    tab.group.view.layoutSubtreeIfNeeded()
+    tab.faces.view.show(.editor, animated: false)
+    tab.faces.view.layoutSubtreeIfNeeded()
     pumpMain(
       until: {
         guard pane.tree.hasLoadedEntries, let scroll = self.explorerScrollView(in: pane) else {
@@ -180,17 +180,17 @@ final class ExplorerScrollTests: OrbeTestCase {
   func testWindowDetachAndReattachKeepScrollSavingWorking() throws {
     let (hosted, initial) = try hostExplorer(folderCount: 40)
     scroll(initial, to: 140)
-    hosted.tab.group.view.show(.tab, animated: false)
-    hosted.tab.group.view.layoutSubtreeIfNeeded()
-    hosted.tab.group.view.show(.editor, animated: false)
-    hosted.tab.group.view.layoutSubtreeIfNeeded()
+    hosted.tab.faces.view.show(.tab, animated: false)
+    hosted.tab.faces.view.layoutSubtreeIfNeeded()
+    hosted.tab.faces.view.show(.editor, animated: false)
+    hosted.tab.faces.view.layoutSubtreeIfNeeded()
     nextTurn()
     XCTAssertEqual(initial.documentVisibleRect.minY, 140, accuracy: 1, "面を閉じて開き直しても位置を保つ")
 
     hosted.window.contentView = nil
     nextTurn()
-    hosted.window.contentView = hosted.tab.group.view
-    hosted.tab.group.view.layoutSubtreeIfNeeded()
+    hosted.window.contentView = hosted.tab.faces.view
+    hosted.tab.faces.view.layoutSubtreeIfNeeded()
     flush(hosted.window)
 
     let reattached = try XCTUnwrap(explorerScrollView(in: hosted.pane))

@@ -2,7 +2,7 @@ import Foundation
 
 struct HarnessStandaloneCounts: Equatable {
   let skills: Int
-  let roles: Int
+  let agents: Int
   let mcpServers: Int
   let hooks: Int
 
@@ -10,12 +10,12 @@ struct HarnessStandaloneCounts: Equatable {
     let user = view.userStandalone
     let repository = view.repositoryStandalone
     skills = Self.union(user.skills, repository?.skills) { $0.skill.name.rawValue }
-    roles = Self.union(user.roles, repository?.roles) { $0.role.name.rawValue }
+    agents = Self.union(user.agents, repository?.agents) { $0.agent.name.rawValue }
     mcpServers = Self.union(user.mcpServers, repository?.mcpServers) { $0.server.name }
     hooks = user.hooks.count + (repository?.hooks.count ?? 0)
   }
 
-  var total: Int { skills + roles + mcpServers + hooks }
+  var total: Int { skills + agents + mcpServers + hooks }
 
   private static func union<Entry>(
     _ user: [Entry], _ repository: [Entry]?, name: (Entry) -> String
@@ -66,12 +66,12 @@ struct HarnessStandaloneModel: Equatable {
     ) { builder, placed in
       placed.apply(to: builder.hook(placed.entry.handler))
     }
-    let roles = builder.groupedSection(
+    let agents = builder.groupedSection(
       relation.arrange(
-        user: user.roles, repository: repository?.roles ?? [], name: \.role.name.rawValue,
-        isValid: { $0.role.validity == .valid })
+        user: user.agents, repository: repository?.agents ?? [], name: \.agent.name.rawValue,
+        isValid: { $0.agent.validity == .valid })
     ) { builder, placed in
-      placed.apply(to: builder.role(placed.entry.role))
+      placed.apply(to: builder.agent(placed.entry.agent))
     }
     let skills = builder.groupedSection(
       relation.arrange(
@@ -81,7 +81,7 @@ struct HarnessStandaloneModel: Equatable {
       placed.apply(to: builder.skill(placed.entry.skill))
     }
     items = HarnessExtensionPackageItems(
-      skills: skills, roles: roles, mcpServers: mcpServers, hooks: hooks,
+      skills: skills, agents: agents, mcpServers: mcpServers, hooks: hooks,
       hooksNote: hooks.isEmpty ? nil : l10n.string(.settingsHarnessStandaloneHooksNote))
 
     let layerDiagnostics =
@@ -95,7 +95,7 @@ struct HarnessStandaloneModel: Equatable {
   }
 
   static func isIncomplete(_ view: HarnessExtensionStandaloneView) -> Bool {
-    view.skillsIncomplete || view.rolesIncomplete || view.mcpIncomplete || view.hooksIncomplete
+    view.skillsIncomplete || view.agentsIncomplete || view.mcpIncomplete || view.hooksIncomplete
   }
 
   private static func directoryText(_ path: String) -> String {
@@ -109,7 +109,7 @@ protocol HarnessStandaloneEntry {
 }
 
 extension HarnessExtensionSkillEntry: HarnessStandaloneEntry {}
-extension HarnessExtensionRoleEntry: HarnessStandaloneEntry {}
+extension HarnessExtensionAgentEntry: HarnessStandaloneEntry {}
 extension HarnessExtensionMCPServerEntry: HarnessStandaloneEntry {}
 extension HarnessExtensionHookEntry: HarnessStandaloneEntry {}
 
@@ -148,20 +148,39 @@ struct HarnessStandaloneRelation {
   func arrange<Entry: HarnessStandaloneEntry>(
     user: [Entry], repository: [Entry], name: (Entry) -> String, isValid: (Entry) -> Bool
   ) -> [[HarnessStandalonePlaced<Entry>]] {
-    let userByName = Dictionary(
-      user.map { (name($0), $0) }, uniquingKeysWith: { first, _ in first })
-    let repositoryByName = Dictionary(
-      repository.map { (name($0), $0) }, uniquingKeysWith: { first, _ in first })
+    let userByName = Dictionary(grouping: user, by: name)
+    let repositoryByName = Dictionary(grouping: repository, by: name)
     let names = Set(userByName.keys).union(repositoryByName.keys).sorted {
       $0.utf8.lexicographicallyPrecedes($1.utf8)
     }
     return names.map { name in
-      switch (userByName[name], repositoryByName[name]) {
-      case (let user?, let repository?): pair(user: user, repository: repository, isValid: isValid)
-      case (let user?, nil): [placed(user, [badge(.settingsHarnessStandaloneUser)])]
-      case (nil, let repository?): [repositoryOnly(repository, isValid: isValid(repository))]
-      case (nil, nil): []
+      let users = userByName[name] ?? []
+      let repos = repositoryByName[name] ?? []
+      guard !users.isEmpty else {
+        return repos.map { repositoryOnly($0, isValid: isValid($0)) }
       }
+      let userBadge = badge(.settingsHarnessStandaloneUser)
+      guard !repos.isEmpty else { return users.map { placed($0, [userBadge]) } }
+      guard isTrusted else {
+        return users.map {
+          placed($0, [userBadge, badge(.settingsHarnessStandaloneBadgeCandidate, .waiting)])
+        } + repos.map { repositoryOnly($0, isValid: isValid($0)) }
+      }
+      let overrides = repos.contains(where: isValid)
+      let repositorySide = repos.map {
+        placed(
+          $0,
+          [
+            isValid($0)
+              ? badge(.settingsHarnessStandaloneBadgeOverriding, .success)
+              : badge(.settingsHarnessStandaloneRepo)
+          ])
+      }
+      let userSide = users.map {
+        placed($0, [overrides ? badge(.settingsHarnessStandaloneBadgeOverridden) : userBadge])
+      }
+      return !overrides && users.contains(where: isValid)
+        ? userSide + repositorySide : repositorySide + userSide
     }
   }
 
@@ -170,31 +189,6 @@ struct HarnessStandaloneRelation {
   ) -> [HarnessStandalonePlaced<HarnessExtensionHookEntry>] {
     user.map { placed($0, [badge(.settingsHarnessStandaloneUser)]) }
       + repository.map { repositoryOnly($0, isValid: $0.handler.validity == .valid) }
-  }
-
-  private func pair<Entry: HarnessStandaloneEntry>(
-    user: Entry, repository: Entry, isValid: (Entry) -> Bool
-  ) -> [HarnessStandalonePlaced<Entry>] {
-    guard isTrusted else {
-      return [
-        placed(
-          user,
-          [
-            badge(.settingsHarnessStandaloneUser),
-            badge(.settingsHarnessStandaloneBadgeCandidate, .waiting),
-          ]),
-        placed(repository, [badge(.settingsHarnessStandaloneBadgeUntrusted, .waiting)]),
-      ]
-    }
-    if isValid(repository) {
-      return [
-        placed(repository, [badge(.settingsHarnessStandaloneBadgeOverriding, .success)]),
-        placed(user, [badge(.settingsHarnessStandaloneBadgeOverridden)]),
-      ]
-    }
-    let userSide = placed(user, [badge(.settingsHarnessStandaloneUser)])
-    let repositorySide = placed(repository, [badge(.settingsHarnessStandaloneRepo)])
-    return isValid(user) ? [userSide, repositorySide] : [repositorySide, userSide]
   }
 
   private func repositoryOnly<Entry: HarnessStandaloneEntry>(

@@ -44,7 +44,7 @@ extension EditorPaneView {
     updateDiffWatching()
     if !live { diffList?.endReveal() }
     if live {
-      group?.editor.prepareSurfaces()
+      faces?.editor.prepareSurfaces()
       FileIcons.prepare(for: effectiveAppearance)
     }
     reconcileWithLists()
@@ -55,7 +55,7 @@ extension EditorPaneView {
 
   func updatePanelsShown() {
     let visible = isFaceVisible
-    let screen = group?.editor.screen
+    let screen = faces?.editor.screen
     scm.isShown = visible && screen == .changes
     if !visible { pullRequest.isShown = false }
     pullRequest.isTracking = visible

@@ -114,7 +114,7 @@ extension HarnessStreamModel {
   }
 
   func rebuildDisplayedSession() {
-    boundBody?.hostView.clearHoveredLink()
+    hostView?.clearHoveredLink()
     lastProjectedPendingEntries = nil
     rebuildBreadcrumbs()
     rebuildCommittedForDisplayedSession()
@@ -241,7 +241,7 @@ extension HarnessStreamModel {
 
   private func clearStreamContent() {
     closeSearch()
-    boundBody?.hostView.clearHoveredLink()
+    hostView?.clearHoveredLink()
     inFlightFreshFirstInput = nil
     displayedItems = []
     displayedTurnAnchorIDs = []
@@ -291,7 +291,7 @@ extension HarnessStreamModel {
       let label: HarnessDisplayText =
         isRoot
         ? .key(.harnessBreadcrumbRootLabel)
-        : .raw(HarnessSessionPresentation.nonRootDisplayName(id: node.id, role: node.role))
+        : .raw(HarnessSessionPresentation.nonRootDisplayName(id: node.id, agent: node.agent))
       return HarnessBreadcrumbCrumb(
         id: node.id,
         targetSessionId: isRoot ? nil : node.id,

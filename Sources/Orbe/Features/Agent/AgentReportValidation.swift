@@ -37,19 +37,23 @@ extension AgentSession {
 extension AgentReport {
   static let states: Set = ["idle", "working", "waiting", "done"]
 
-  func validated(receivedAt: Date) -> AgentReport? {
+  func validated(of command: String, receivedAt: Date) -> AgentReport? {
     guard Self.states.contains(state) else { return nil }
     return AgentReport(
       state: state, message: message?.validated,
       stateChangedAt: Self.time(stateChangedAt, receivedAt: receivedAt),
-      notifiedWait: validatedWait(receivedAt: receivedAt))
+      notified: validatedNotified(of: command, receivedAt: receivedAt))
   }
 
-  private func validatedWait(receivedAt: Date) -> NotifiedWait {
-    switch notifiedWait {
-    case .none: .none
-    case .waiting: state == "waiting" ? .waiting : .none
-    case .ended(let end): .ended(at: Self.time(end, receivedAt: receivedAt))
+  private func validatedNotified(of command: String, receivedAt: Date) -> Notified {
+    switch notified {
+    case .nothing: return .nothing
+    case .wait: return state == "waiting" ? .wait : .nothing
+    case .waitEnded(let end): return .waitEnded(at: Self.time(end, receivedAt: receivedAt))
+    case .state(let turn):
+      // 待ちだけを通知が決める CLI に残すと、hook の報告が状態を動かせなくなる。
+      guard AgentCatalog.profile(command)?.programStatus.decides == .state else { return .nothing }
+      return .state(turn.validated(receivedAt: receivedAt))
     }
   }
 
@@ -58,6 +62,26 @@ extension AgentReport {
     guard let reportedAt, reportedAt.timeIntervalSince1970 >= 0, reportedAt <= receivedAt
     else { return receivedAt }
     return reportedAt
+  }
+}
+
+extension AgentReport.Message {
+  fileprivate var validated: AgentReport.Message? {
+    switch self {
+    case .text(let message): message.validated.map(Self.text)
+    case .turnFailed(let detail): .turnFailed(detail: detail.flatMap(AgentReportText.sanitized))
+    }
+  }
+}
+
+extension AgentReport.Turn {
+  fileprivate func validated(receivedAt: Date) -> AgentReport.Turn {
+    var turn = self
+    turn.completion?.sessionId = AgentSession.sanitized(completion?.sessionId)
+    turn.completion?.message = completion?.message?.validated
+    turn.question = question?.validated
+    turn.endedAt = endedAt.map { AgentReport.time($0, receivedAt: receivedAt) }
+    return turn
   }
 }
 

@@ -67,7 +67,9 @@ extension WindowController {
             let currentIndex = self.workspaces.firstIndex(where: { $0 === workspace }),
             self.store.removalBlocker(currentIndex) == nil
           else { return nil }
-          let unsaved = self.store.groups(in: workspace).flatMap { $0.unsavedDocuments() }
+          let unsaved = self.store.groups(in: workspace).flatMap {
+            self.faces(of: $0).unsavedDocuments()
+          }
           return GestureCloseState(
             unsaved: unsaved,
             busyHarnessCount: self.activeOrWaitingHarnessCount(in: workspace),
@@ -105,7 +107,8 @@ extension WindowController {
     case .backgroundChanged:
       refreshChrome()
     }
-    closeTerminals(of: ws.tabs)
+    finishClosing(ws.tabs, selected: ws.selectedTab)
+    releaseFacesOfRemovedGroups()
     reloadPalette(resetToActive: origin == .gesture)
     scheduleSave()
     collectCustomSoundGarbage()

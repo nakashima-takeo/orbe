@@ -303,20 +303,20 @@ extension HarnessHandoffContext {
       guard child.parentId == target.id, !child.isInitialConnectFailure,
         child.agentSessionId?.isEmpty == false
       else { return nil }
-      var role: String?
-      if let identity = child.roleIdentity {
+      var agent: String?
+      if let identity = child.agentIdentity {
         guard
-          case .available(let definition) = provider.resolveRoleForResume(identity),
+          case .available(let definition) = provider.resolveAgentForResume(identity),
           definition.identity == identity
         else { return nil }
         let sanitized = HarnessTextSanitizer.sanitizeTitle(identity.name)
         guard !sanitized.isEmpty else { return nil }
-        role = sanitized
+        agent = sanitized
       }
       return ResumableChild(
         session: child,
         entry: HarnessHandoffResumableChild(
-          id: child.id, role: role, kind: child.kind, model: child.currentModel))
+          id: child.id, agent: agent, kind: child.kind, model: child.currentModel))
     }
     let selected = resumable.sorted { $0.session.seq > $1.session.seq }
       .prefix(maxResumableChildren)

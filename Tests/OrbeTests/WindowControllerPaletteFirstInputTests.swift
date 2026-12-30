@@ -90,7 +90,8 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
     let harnessBody = try XCTUnwrap(harnessTab.harnessBody)
     let expectedFirstInput = WorktreePaletteFirstInput.text(for: issue, l10n: wc.localization)
     let heldInput =
-      harnessBody.pendingFirstInput?.text ?? harnessBody.hostView.streamModel?.composer.draft
+      harnessBody.pendingFirstInput?.text
+      ?? wc.harnessHost(of: harnessBody)?.streamModel?.composer.draft
     XCTAssertEqual(heldInput, expectedFirstInput)
     XCTAssertTrue(heldInput?.contains(issueURL) == true)
 

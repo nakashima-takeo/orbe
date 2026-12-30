@@ -165,7 +165,7 @@ extension HarnessExtensionPackageReader {
     candidates.insert(candidate, at: low)
   }
 
-  private static func invalidUTF8EntryDiagnostic(_ bytes: [UInt8]) -> HarnessExtensionDiagnostic {
+  static func invalidUTF8EntryDiagnostic(_ bytes: [UInt8]) -> HarnessExtensionDiagnostic {
     let preview = bytes.prefix(24).map { byte -> String in
       if byte >= 0x20, byte <= 0x7E { return String(UnicodeScalar(byte)) }
       return String(format: "\\x%02x", byte)

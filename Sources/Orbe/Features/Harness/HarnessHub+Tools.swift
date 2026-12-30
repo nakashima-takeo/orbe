@@ -145,7 +145,7 @@ extension HarnessHub {
     session.openWait(.parent)
     let delivery = HarnessMessages.childQuestion(
       childId: session.id,
-      role: session.role,
+      agent: session.agent,
       question: input.question
     )
     parent.enqueue(delivery: delivery, answers: nil, startsTurn: true)

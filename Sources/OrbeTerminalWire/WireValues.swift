@@ -57,27 +57,27 @@ struct WireOpenRequest: Codable {
 }
 
 struct WireScreenRequest: Codable {
-  var size: WireSize?
+  var size: WireSize
   var encoding: ScreenEncoding
 
   private enum CodingKeys: CodingKey {
     case size, encoding
   }
 
-  init(size: WireSize?, encoding: ScreenEncoding) {
+  init(size: WireSize, encoding: ScreenEncoding) {
     self.size = size
     self.encoding = encoding
   }
 
   init(from decoder: any Decoder) throws {
     let content = try decoder.container(keyedBy: CodingKeys.self)
-    size = content.value(.size, or: nil)
+    size = try content.decode(WireSize.self, forKey: .size)
     encoding = content.named(.encoding, or: .vt)
   }
 
   func encode(to encoder: any Encoder) throws {
     var content = encoder.container(keyedBy: CodingKeys.self)
-    try content.encodeIfPresent(size, forKey: .size)
+    try content.encode(size, forKey: .size)
     try content.encode(encoding.wireName, forKey: .encoding)
   }
 }

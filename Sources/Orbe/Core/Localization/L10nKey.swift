@@ -5,10 +5,10 @@ import Foundation
 enum L10nKey: String, CaseIterable, Sendable {
   // swiftlint:disable:previous type_body_length
   case menuServices
-  case menuHide
+  case menuCloseWindow
   case menuHideOthers
   case menuShowAll
-  case menuQuit
+  case menuQuitAll
   case menuEdit
   case menuUndo
   case menuRedo
@@ -469,9 +469,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessSharedDetailHintBackOnly
   case settingsHarnessPreviewLabel
   case settingsHarnessPreviewBreadcrumb
-  case settingsHarnessPreviewRootRole
-  case settingsHarnessPreviewRoleRepo
-  case settingsHarnessPreviewRoleUser
+  case settingsHarnessPreviewRootAgent
+  case settingsHarnessPreviewAgentRepo
+  case settingsHarnessPreviewAgentUser
   case settingsHarnessPreviewCharCountOne
   case settingsHarnessPreviewCharCountOther
   case settingsHarnessPreviewCopy
@@ -495,8 +495,8 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessPreviewSharedAbsent
   case settingsHarnessPreviewSharedEmpty
   case settingsHarnessPreviewCatalogSummary
-  case settingsHarnessPreviewRoleBodyApplied
-  case settingsHarnessPreviewRoleBodyMissing
+  case settingsHarnessPreviewAgentBodyApplied
+  case settingsHarnessPreviewAgentBodyMissing
   case settingsHarnessPreviewHiddenWarn
   case settingsHarnessPreviewTruncatedNote
   case settingsHarnessPreviewHint
@@ -515,7 +515,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case settingsHarnessExtCountPlugins
   case settingsHarnessExtCountStandalone
   case settingsHarnessExtCountSkills
-  case settingsHarnessExtCountRoles
+  case settingsHarnessExtCountAgents
   case settingsHarnessExtCountMcp
   case settingsHarnessExtCountHooks
   case settingsHarnessExtCountDiagnostics
@@ -1316,6 +1316,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case attentionHintSelect
   case attentionHintClose
   case attentionEmpty
+  case attentionTurnFailed
   case menubarWorkingSummary
   case menubarClickToTab
   case menubarOpenOrbe
@@ -1393,7 +1394,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case helpShortcutFindInProject
   case helpShortcutScmCommit
   case helpShortcutScmCommitAndPush
-  case helpShortcutQuit
+  case helpShortcutCloseWindow
   case helpShortcutSwitchWorkspace
   case helpShortcutWorktreePalette
   case helpShortcutNewTab
@@ -1422,7 +1423,6 @@ enum L10nKey: String, CaseIterable, Sendable {
 
   case harnessAgentName
   case harnessAttentionDeadlock
-  case harnessAttentionTurnFailed
   case harnessAttentionInquiryCount
   case harnessCloseConfirmTabTitle
   case harnessCloseConfirmTabMessage
@@ -1535,7 +1535,7 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogNoteConnected
   case harnessLogRejectInterrupted
   case harnessLogRejectSkillUnavailable
-  case harnessLogRejectRoleUnavailable
+  case harnessLogRejectAgentUnavailable
   case harnessLogRejectFallbackExhausted
   case harnessLogRejectGeneric
   case harnessLogDeadlockMain
@@ -1543,9 +1543,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessLogReportDeferredMain
   case harnessLogCancelByInterrupt
   case harnessLogCancelByExit
-  case harnessRoleSourceUser
-  case harnessRoleSourceRepository
-  case harnessLogDetailRoleLayer
+  case harnessExtensionSourceUser
+  case harnessExtensionSourceRepository
+  case harnessLogDetailAgentLayer
   case harnessLogDetailSkill
   case harnessLogDetailAssignment
   case harnessLogDetailAssignmentAssigned
@@ -1763,9 +1763,9 @@ enum L10nKey: String, CaseIterable, Sendable {
   case harnessExhaustedRemaining
   case harnessBannerRecoveryWaitRoot
   case harnessBannerRecoveryWaitChild
-  case harnessBannerRecoveryWaitChildRole
+  case harnessBannerRecoveryWaitChildAgent
   case harnessBannerRecoveryWaitSelf
-  case harnessBannerRecoveryWaitSelfRole
+  case harnessBannerRecoveryWaitSelfAgent
   case harnessBannerRecoveryAutoResume
   case harnessBannerRecoveryAutoResumeUnknown
   case harnessBannerRecoveryEarliest

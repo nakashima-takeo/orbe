@@ -20,7 +20,7 @@ extension HarnessStreamEntryMapper {
       totalChangedFileCount: entry.totalChangedFileCount,
       resumableChildren: entry.resumableChildren.map {
         HarnessParentHandoffChildItem(
-          id: $0.id, role: $0.role.map { HarnessTextSanitizer.sanitizeTitle($0) },
+          id: $0.id, agent: $0.agent.map { HarnessTextSanitizer.sanitizeTitle($0) },
           modelPair: .modelPair(kind: $0.kind, model: $0.model),
           canOpen: context.sessionsById[$0.id] != nil)
       },

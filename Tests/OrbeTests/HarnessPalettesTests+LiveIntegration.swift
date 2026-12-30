@@ -136,9 +136,9 @@ extension HarnessPalettesTests {
 
   func testWindowControllerPalettesLiveSyncSubmitModelAndOverlayReplacementRelease() throws {
     let provider = StubHarnessContextProvider()
-    provider.registerRole(
-      HarnessRoleDefinition(
-        identity: HarnessRoleIdentity(name: "worker", source: .user),
+    provider.registerAgent(
+      HarnessAgentDefinition(
+        identity: HarnessAgentIdentity(name: "worker", source: .user),
         instructions: "work"))
     let env = try makeLivePaletteWindow("ws-live-pal", contextProvider: provider)
     let (wc, tab, hub) = (env.wc, env.tab, env.hub)
@@ -162,7 +162,7 @@ extension HarnessPalettesTests {
   }
 
   private func verifyCommandMToggle(wc: WindowController, tab: WorkspaceTab) throws {
-    let stream = try XCTUnwrap(tab.harnessBody?.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: tab)?.streamModel)
     XCTAssertTrue(stream.handleKeyEquivalent(try commandM()))
     XCTAssertEqual(wc.model.overlay, .harnessModelPalette, "⌘M でモデルポップオーバーを開く")
     XCTAssertEqual(stream.activePopoverKind, .model)
@@ -175,7 +175,7 @@ extension HarnessPalettesTests {
   }
 
   private func verifyDetachedResultRoute(wc: WindowController, tab: WorkspaceTab) throws {
-    let stream = try XCTUnwrap(tab.harnessBody?.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: tab)?.streamModel)
     wc.showHarnessModelPalette(for: tab)
     let first = try XCTUnwrap(wc.model.harnessModelPalette)
     let route = try XCTUnwrap(first.makeDetachedResultRoute?())
@@ -235,7 +235,7 @@ extension HarnessPalettesTests {
     let openedModelPalette = try XCTUnwrap(wc.model.harnessModelPalette)
     var modelDismissed = false
     openedModelPalette.onDismiss = { modelDismissed = true }
-    let stream = try XCTUnwrap(tab.harnessBody?.hostView.streamModel)
+    let stream = try XCTUnwrap(wc.harnessHost(of: tab)?.streamModel)
     let liveApprovalTarget = HarnessApprovalPolicyPaletteTarget.live(stream: stream, hub: hub)
     let liveApprovalPalette = try XCTUnwrap(
       HarnessApprovalPolicyPaletteModel(
@@ -274,7 +274,7 @@ extension HarnessPalettesTests {
     let sp = try XCTUnwrap(wc.model.harnessSessionsPalette)
     XCTAssertEqual(sp.rows.map(\.summary.id), ["s1"])
 
-    let spawnLine = try Support.toolLine("Agent", ["role": "worker", "prompt": "live-sync"])
+    let spawnLine = try Support.toolLine("Agent", ["agent": "worker", "prompt": "live-sync"])
     hub.submitHuman(spawnLine)
     pumpMain(
       until: { sp.rows.contains { $0.summary.id == "s2" } },

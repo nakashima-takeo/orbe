@@ -34,7 +34,7 @@ extension HarnessLinkHoverTests {
   func makeHostedHarnessStreamFixture() throws -> HostedStreamFixture {
     let host = HarnessTabHostView()
     let body = HarnessTabBody(
-      conversationId: UUID(), cwd: "/Users/demo/github/orbe", hostView: host, binding: .dormant)
+      conversationId: UUID(), cwd: "/Users/demo/github/orbe", binding: .dormant)
     let stream = HarnessStreamModel(
       body: body, actions: .none, localization: LocalizationStore(language: .ja))
     host.streamModel = stream
@@ -98,10 +98,9 @@ extension HarnessLinkHoverTests {
     let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
     let harnessTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     harnessTab.harnessBody?.cancelResumeTask()
-    let body = try XCTUnwrap(harnessTab.harnessBody)
-    let host = body.hostView
+    let host = try XCTUnwrap(wc.harnessHost(of: harnessTab))
     let stream = try XCTUnwrap(host.streamModel)
-    let faces = harnessTab.group.view
+    let faces = wc.faces(of: harnessTab.group).view
     installSampleMarkdownPreview(into: stream)
     flush(window)
 
@@ -144,10 +143,10 @@ extension HarnessLinkHoverTests {
     ]
     let sessions = [
       HarnessStreamSessionSummary(
-        id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+        id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
         model: "claude-opus-4-7", state: .idle),
       HarnessStreamSessionSummary(
-        id: "s2", seq: 2, kind: .claude, parentId: "s1", role: "worker", roleSource: nil,
+        id: "s2", seq: 2, kind: .claude, parentId: "s1", agent: "worker", agentSource: nil,
         model: "claude-sonnet-4-6", state: .idle),
     ]
     stream.previewSource = HarnessStreamModel.PreviewSource(

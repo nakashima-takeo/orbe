@@ -203,7 +203,7 @@ final class HandoverContractTests: OrbeTestCase {
 
       let peer = try HostPeer.reaching(URL(fileURLWithPath: paths.socket))
       peer.send(.open(TerminalID(1)))
-      peer.send(.requestScreen(size: nil, encoding: .vt))
+      peer.send(.requestScreen(size: HostedShell.size, encoding: .vt))
       peer.type("typed\n")
       peer.waitForText("got typed")
       XCTAssertTrue(isWriterClosed(of: unknown.read), "使わないファイルを開いたままにしている")

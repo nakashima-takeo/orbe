@@ -250,7 +250,7 @@ final class HostSwapTests: OrbeTestCase {
   func show(_ id: TerminalID, launching launch: ShellLaunch? = nil) throws -> HostPeer {
     let peer = try HostPeer.reaching(socket)
     peer.send(launch.map { .launch($0, as: id) } ?? .open(id))
-    peer.send(.requestScreen(size: nil, encoding: .vt))
+    peer.send(.requestScreen(size: HostedShell.size, encoding: .vt))
     pumpMain(
       until: { peer.messages.contains(.screenEnd) }, timeout: HostProcess.timeout,
       "端末 \(id.rawValue) の画面が届く")
@@ -384,7 +384,7 @@ extension HostSwapTests {
     let continued = try HostPeer.reaching(socket)
     continued.send(.open(Self.other))
     continued.type("typed\n")
-    continued.send(.requestScreen(size: nil, encoding: .vt))
+    continued.send(.requestScreen(size: HostedShell.size, encoding: .vt))
     continued.waitForText("got typed;")
     let shown = try show(Self.counted)
     try openGate()

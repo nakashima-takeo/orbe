@@ -6,6 +6,7 @@ extension L10n {
     .attentionHintSelect: ("選択", "Select"),
     .attentionHintClose: ("閉じる", "Close"),
     .attentionEmpty: ("対応するものはありません", "Nothing needs your attention"),
+    .attentionTurnFailed: ("ターンが失敗しました", "Turn failed"),
     .menubarWorkingSummary: ("%lld 実行中 — %@", "%lld working — %@"),
     .menubarClickToTab: ("クリックでそのタブへ", "Click to jump to the tab"),
     .menubarOpenOrbe: ("orbe を開く", "Open orbe"),
@@ -23,10 +24,10 @@ extension L10n {
     .settingsGlobalCmdTapLabel: ("グローバル ⌘⌘（メニューバー）", "Global ⌘⌘ (menu bar)"),
     .settingsGlobalCmdTapGranted: ("有効", "Enabled"),
     .settingsGlobalCmdTapDenied: (
-      "未許可 — ↵ でシステム設定を開く", "Not granted — ↵ opens System Settings"
+      "未許可 — ↵ でシステム設定を開く", "Off — ↵ System Settings"
     ),
     .settingsGlobalCmdTapRestartNote: (
-      "付与後に反映されない場合は Orbe を再起動", "Restart Orbe if it doesn't take effect after granting"
+      "未反映時は「すべて終了」後に再起動", "If no effect, “Quit All”"
     ),
   ]
 }

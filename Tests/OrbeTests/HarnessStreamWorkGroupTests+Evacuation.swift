@@ -11,8 +11,8 @@ extension HarnessStreamWorkGroupTests {
       human("b"), .tool(tool("t3", kind: "edit", diff: ("a\n", "b\n"))),
       human("c"), .tool(tool("t4", kind: "execute")),
       human("d"), .thought(text: "考察"),
-      human("e"), agentStarted(child: "s2", role: "plan"),
-      human("f"), agentStarted(child: "s99", role: "gone"),
+      human("e"), agentStarted(child: "s2", agent: "plan"),
+      human("f"), agentStarted(child: "s99", agent: "gone"),
       human("g"),
       .delivered(items: [
         HarnessDeliveredItem(kind: .childDone, summary: "s2（plan）完了", shown: "")

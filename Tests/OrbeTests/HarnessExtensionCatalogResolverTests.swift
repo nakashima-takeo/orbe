@@ -15,7 +15,7 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
     let userKit = home.appendingPathComponent("plugins/kit")
     try Fixture.skill(in: userKit, "a", description: "ユーザー版")
     try Fixture.skill(in: userKit, "b")
-    try Fixture.roles(in: userKit, #"{"r": {"description": "d"}}"#)
+    try Fixture.agent(in: userKit, "r", description: "d")
     try Fixture.skill(in: orbe.appendingPathComponent("plugins/kit"), "a", description: "リポジトリ版")
 
     let catalog = loadExtensionCatalog(
@@ -28,7 +28,7 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
     XCTAssertEqual(
       runtime.resolveSkill(name: "kit:b").reason,
       "スキル「kit:b」が見つかりません（ユーザー層の同名プラグインの定義は使いません）。", "ユーザー層の要素を補わない")
-    XCTAssertNil(runtime.resolveRoleForStart(name: "kit:r").value)
+    XCTAssertNil(runtime.resolveAgentForStart(name: "kit:r").value)
     XCTAssertEqual(catalog.plugin("kit", .repository)?.overrideStatus, .overridesUser)
     XCTAssertEqual(catalog.plugin("kit", .repository)?.isActive, true)
     XCTAssertEqual(catalog.plugin("kit", .user)?.overrideStatus, .overriddenByRepository)
@@ -69,12 +69,19 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
   func testRepositoryStandaloneDefinitionsOverrideUserOnlyWhenValid() throws {
     try Fixture.skill(in: home, "x", description: "ユーザー版")
     try Fixture.skill(in: home, "y", description: "ユーザー版")
-    try Fixture.roles(
-      in: home, #"{"r": {"description": "ユーザー版"}, "q": {"description": "ユーザー版"}}"#)
+    try Fixture.agent(in: home, "r", description: "ユーザー版")
+    try Fixture.agent(in: home, "q", description: "ユーザー版")
     try Fixture.skill(in: orbe, "x", description: "リポジトリ版")
     try Fixture.write("---\nname: y\n---\n", to: orbe.appendingPathComponent("skills/y/SKILL.md"))
-    try Fixture.roles(
-      in: orbe, #"{"r": {"description": "リポジトリ版"}, "q": {"description": ""}}"#)
+    try Fixture.agent(in: orbe, "r", description: "リポジトリ版")
+    try Fixture.write(
+      "---\nname: r\ndescription: [確認}\n---\n",
+      to: orbe.appendingPathComponent("agents/a/r.md"))
+    try Fixture.write(
+      "---\nname: ''\ndescription: 確認\n---\n", to: orbe.appendingPathComponent("agents/b/r.md"))
+    try Fixture.symlink(
+      orbe.appendingPathComponent("agents/c/r.md"), to: home.appendingPathComponent("missing.md"))
+    try Fixture.agent(in: orbe, "q", description: "")
 
     let catalog = loadExtensionCatalog(
       userRoot: home, repository: repo, policy: Fixture.policy(trusted: true))
@@ -82,8 +89,11 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
     let runtime = catalog.runtime
     XCTAssertEqual(runtime.resolveSkill(name: "x").value?.description, "リポジトリ版")
     XCTAssertEqual(runtime.resolveSkill(name: "y").value?.description, "ユーザー版", "壊れたリポジトリ定義は上書きしない")
-    XCTAssertEqual(runtime.resolveRoleForStart(name: "r").value?.description, "リポジトリ版")
-    XCTAssertEqual(runtime.resolveRoleForStart(name: "q").value?.description, "ユーザー版")
+    XCTAssertEqual(runtime.resolveAgentForStart(name: "r").value?.description, "リポジトリ版")
+    XCTAssertEqual(runtime.resolveAgentForStart(name: "q").value?.description, "ユーザー版")
+    XCTAssertEqual(runtime.agents.map(\.name.rawValue), ["q", "r"])
+    XCTAssertEqual(
+      catalog.full.userStandalone.agents.filter(\.isActive).map(\.agent.name.rawValue), ["q"])
     let repositorySkills = statuses(catalog.full.repositoryStandalone?.skills ?? [])
     let userSkills = statuses(catalog.full.userStandalone.skills)
     XCTAssertEqual(repositorySkills["x"], "overridesUser/active")
@@ -102,7 +112,7 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
 
     XCTAssertEqual(catalog.runtime.skills.map(\.name.rawValue), ["other:o"])
     XCTAssertTrue(catalog.runtime.resolveSkill(name: "kit:a").reason?.contains("無効化") == true)
-    for source in [HarnessRoleSource.repository, .user] {
+    for source in [HarnessExtensionSource.repository, .user] {
       let entry = catalog.plugin("kit", source)
       XCTAssertEqual(entry?.isEnabled, false)
       XCTAssertEqual(entry?.isActive, false)
@@ -138,48 +148,49 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
     }
   }
 
-  func testResumeIsPinnedToTheLayerTheRoleStartedIn() throws {
-    try Fixture.roles(
-      in: home, #"{"shared": {"description": "ユーザー版"}, "user-only": {"description": "d"}}"#)
-    try Fixture.roles(
-      in: orbe, #"{"shared": {"description": "リポジトリ版"}, "repo-only": {"description": "d"}}"#)
-    let identity = { (name: String, source: HarnessRoleSource) in
-      HarnessRoleIdentity(name: name, source: source)
+  func testResumeIsPinnedToTheLayerTheAgentStartedIn() throws {
+    try Fixture.agent(in: home, "shared", description: "ユーザー版")
+    try Fixture.agent(in: home, "user-only", description: "d")
+    try Fixture.agent(in: orbe, "shared", description: "リポジトリ版")
+    try Fixture.agent(in: orbe, "repo-only", description: "d")
+    let identity = { (name: String, source: HarnessExtensionSource) in
+      HarnessAgentIdentity(name: name, source: source)
     }
 
     let trusted = loadExtensionCatalog(
       userRoot: home, repository: repo, policy: Fixture.policy(trusted: true)
     ).runtime
     XCTAssertEqual(
-      trusted.resolveRoleForResume(identity("shared", .repository)).value?.description, "リポジトリ版")
+      trusted.resolveAgentForResume(identity("shared", .repository)).value?.description, "リポジトリ版")
     XCTAssertNil(
-      trusted.resolveRoleForResume(identity("shared", .user)).value, "上書きされたユーザー層の役割として再開しない")
-    XCTAssertNotNil(trusted.resolveRoleForResume(identity("user-only", .user)).value)
+      trusted.resolveAgentForResume(identity("shared", .user)).value, "上書きされたユーザー層のエージェントとして再開しない")
+    XCTAssertNotNil(trusted.resolveAgentForResume(identity("user-only", .user)).value)
 
     let untrusted = loadExtensionCatalog(
       userRoot: home, repository: repo, policy: Fixture.policy(trusted: false)
     ).runtime
     XCTAssertTrue(
-      untrusted.resolveRoleForResume(identity("repo-only", .repository)).reason?.contains(
+      untrusted.resolveAgentForResume(identity("repo-only", .repository)).reason?.contains(
         "信頼されていない")
         == true)
     XCTAssertNil(
-      untrusted.resolveRoleForResume(identity("shared", .repository)).value, "ユーザー層の同名役割へ切り替えない")
+      untrusted.resolveAgentForResume(identity("shared", .repository)).value,
+      "ユーザー層の同名エージェントへ切り替えない")
     XCTAssertEqual(
-      untrusted.resolveRoleForResume(identity("shared", .user)).value?.description, "ユーザー版")
+      untrusted.resolveAgentForResume(identity("shared", .user)).value?.description, "ユーザー版")
 
     let unavailable = loadExtensionCatalog(
       userRoot: home, repository: repo, policy: .unavailable(reason: "設定 DB を開けません")
     ).runtime
     XCTAssertTrue(
-      unavailable.resolveRoleForResume(identity("shared", .repository)).reason?.contains(
+      unavailable.resolveAgentForResume(identity("shared", .repository)).reason?.contains(
         "設定を読み込めない")
         == true)
   }
 
   func testRejectionReasonPrefersBrokenDefinitionThenIncompleteLayerThenAbsence() throws {
     try Fixture.write("---\nname: x\n---\n", to: orbe.appendingPathComponent("skills/x/SKILL.md"))
-    try Fixture.roles(in: orbe, #"{"q": {"description": ""}}"#)
+    try Fixture.agent(in: orbe, "q", description: "")
     try Fixture.write("", to: home.appendingPathComponent("skills"))
     try Fixture.write("", to: home.appendingPathComponent("plugins"))
     try Fixture.write("", to: orbe.appendingPathComponent("plugins"))
@@ -194,13 +205,40 @@ final class HarnessExtensionCatalogResolverTests: OrbeTestCase {
     XCTAssertEqual(
       runtime.resolveSkill(name: "ghost").reason, "スキル「ghost」はユーザー層の読み込みが不完全なため利用できません。")
     XCTAssertEqual(
-      runtime.resolveRoleForStart(name: "q").reason, "役割「q」の定義が不正なため利用できません。")
+      runtime.resolveAgentForStart(name: "q").reason, "エージェント「q」の定義が不正なため利用できません。")
     XCTAssertEqual(
-      runtime.resolveRoleForStart(name: "ghost").reason, "役割「ghost」が見つかりません。",
-      "スキルの読込不完全を役割の理由に混ぜない")
+      runtime.resolveAgentForStart(name: "ghost").reason, "エージェント「ghost」が見つかりません。",
+      "スキルの読込不完全をエージェントの理由に混ぜない")
     XCTAssertEqual(
       runtime.resolveSkill(name: "kit:a").reason,
       "スキル「kit:a」はリポジトリ層とユーザー層のプラグイン一覧の読み込みが不完全なため利用できません。")
+  }
+
+  func testRejectionReasonPrefersNameCollisionOverBrokenDefinition() throws {
+    let packages: KeyValuePairs<String, URL> = [
+      "check": home, "team": orbe,
+      "kit-check": home.appendingPathComponent("plugins/kit"),
+      "tools-check": orbe.appendingPathComponent("plugins/tools"),
+    ]
+    for (name, root) in packages {
+      try Fixture.agent(in: root, "a/\(name)")
+      try Fixture.agent(in: root, "b/\(name)")
+    }
+    try Fixture.agent(in: home.appendingPathComponent("plugins/tools"), "tools-check")
+
+    let runtime = loadExtensionCatalog(
+      userRoot: home, repository: repo, policy: Fixture.policy(trusted: true)
+    ).runtime
+
+    for name in ["check", "team", "kit:kit-check"] {
+      XCTAssertEqual(
+        runtime.resolveAgentForStart(name: name).reason,
+        "エージェント「\(name)」は同一コンテナ内で名前が衝突しているため利用できません。")
+    }
+    XCTAssertEqual(
+      runtime.resolveAgentForStart(name: "tools:tools-check").reason,
+      "リポジトリ層のプラグイン「tools」にあるエージェント「tools:tools-check」は名前が衝突しているため利用できません。",
+      "ユーザー層の同名プラグインにある有効な定義へ切り替えない")
   }
 
   private func statuses(_ entries: [HarnessExtensionSkillEntry]) -> [String: String] {

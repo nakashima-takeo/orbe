@@ -180,7 +180,8 @@ extension HarnessInquiryDockTests {
     dock: HarnessInquiryDockModel,
     stream: HarnessStreamModel
   ) throws -> (OrbeWindowFake, HarnessInquiryFocusView) {
-    let host = try XCTUnwrap(stream.boundBody?.hostView)
+    let host = HarnessTabHostView()
+    host.streamModel = stream
     let window = OrbeWindowFake(
       contentRect: NSRect(x: 0, y: 0, width: 760, height: 480),
       styleMask: [.borderless], backing: .buffered, defer: false)
@@ -354,7 +355,7 @@ extension HarnessInquiryDockTests {
     let hub = try Support.awaitMain { try await HarnessHub.start(options) }
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
-      cwd: hub.cwd, hostView: HarnessTabHostView(), binding: .fresh())
+      cwd: hub.cwd, binding: .fresh())
     let stream = HarnessStreamModel(body: body)
     body.onChange = { [weak stream] change in
       MainActor.assumeIsolated { stream?.handleBodyChange(change) }

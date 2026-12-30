@@ -52,9 +52,9 @@ extension HarnessStreamStateAndMappingTests {
   func testMapperGroupProgressDistinguishesDeliveredLivePendingHeldReopenAndHistorical() throws {
     let sessions = [
       makeSummary(id: "s1", seq: 1, parentId: nil, state: .working),
-      makeSummary(id: "s2", seq: 2, parentId: "s1", role: "r1", state: .done),
-      makeSummary(id: "s3", seq: 3, parentId: "s1", role: "r2", state: .working),
-      makeSummary(id: "s4", seq: 4, parentId: "s1", role: "r3", state: .working),
+      makeSummary(id: "s2", seq: 2, parentId: "s1", agent: "r1", state: .done),
+      makeSummary(id: "s3", seq: 3, parentId: "s1", agent: "r2", state: .working),
+      makeSummary(id: "s4", seq: 4, parentId: "s1", agent: "r3", state: .working),
     ]
     let entries = makeGroupProgressEntries()
 
@@ -135,22 +135,22 @@ extension HarnessStreamStateAndMappingTests {
     [
       .agentStarted(
         HarnessAgentStartedEntry(
-          child: "s2", childKind: .claude, role: "r1", roleSource: .user, skill: nil,
+          child: "s2", childKind: .claude, agent: "r1", agentSource: .user, skill: nil,
           group: "reviewers", model: nil, assigned: true)),
       .groupDelivered(group: "reviewers", children: ["s2"]),
       .agentStarted(
         HarnessAgentStartedEntry(
-          child: "s3", childKind: .claude, role: "r2", roleSource: .user, skill: nil,
+          child: "s3", childKind: .claude, agent: "r2", agentSource: .user, skill: nil,
           group: "old-group", model: nil, assigned: true)),
       .agentResumed(child: "s2", childKind: .claude, group: "reviewers"),
       .agentResumed(child: "s3", childKind: .claude, group: "reviewers"),
       .agentStarted(
         HarnessAgentStartedEntry(
-          child: "s4", childKind: .claude, role: "r3", roleSource: .user, skill: nil,
+          child: "s4", childKind: .claude, agent: "r3", agentSource: .user, skill: nil,
           group: "historical", model: nil, assigned: true)),
       .agentStarted(
         HarnessAgentStartedEntry(
-          child: "s5", childKind: .claude, role: "r4", roleSource: .user, skill: nil,
+          child: "s5", childKind: .claude, agent: "r4", agentSource: .user, skill: nil,
           group: "reviewers", model: nil, assigned: true)),
     ]
   }

@@ -24,7 +24,7 @@ final class OpenURLTests: OrbeTestCase {
     let wc = WindowController(window: window)
     window.isKey = true
     window.contentView?.layoutSubtreeIfNeeded()
-    let surface = try XCTUnwrap(wc.activeTab?.surface)
+    let surface = try XCTUnwrap(wc.activeTab.flatMap { wc.surfaceView(of: $0) })
     let surfacePtr = try XCTUnwrap(surface.surfacePtr)
 
     let osc8 = GHOSTTY_ACTION_OPEN_URL_KIND_OSC8

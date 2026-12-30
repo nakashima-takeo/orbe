@@ -21,6 +21,8 @@ extension HarnessTerminationAndCloseGateTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
       terminals: terminals)
     defer { wc.finalizeHarnessForTermination() }
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    window.isScreenOpen = false
     let delegate = AppDelegate.failingOnConfirmation()
     delegate.windowController = wc
     delegate.terminateApp = { [unowned delegate] in
@@ -35,6 +37,7 @@ extension HarnessTerminationAndCloseGateTests {
     pumpMain(until: { !replies.isEmpty }, "終了が確定する")
     XCTAssertEqual(ends, ["leave"])
     XCTAssertEqual(decisions, [true])
+    XCTAssertFalse(window.isOpen, "確認が無いのに、閉じた画面を開いている")
   }
 
   func testABackgroundQuitSkipsEveryConfirmationAndEndsTheTerminalsAndHubs() throws {
@@ -55,7 +58,7 @@ extension HarnessTerminationAndCloseGateTests {
         wc.finalizeHarnessForTermination()
       }
       let tab = wc.current.tabs[0]
-      edit(try tab.group.editor.open(repo.url("a.txt"), as: .pinned))
+      edit(try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned))
       _ = try attachBusyHub(to: tab, in: wc, workspace: wc.current)
       XCTAssertEqual(wc.unsavedDocuments().count, 1, "前提: 未保存の文書がある")
       XCTAssertEqual(wc.activeOrWaitingHarnessConversationCount(), 1, "前提: 会話が動いている")
@@ -93,8 +96,11 @@ extension HarnessTerminationAndCloseGateTests {
     delegate.quitForUpdate { decisions.append($0) }
     pumpMain(until: { !decisions.isEmpty }, "終了が始まらなければ、断る")
     XCTAssertEqual(decisions, [false])
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    window.isScreenOpen = false
     var asked: [[HarnessCloseGate.BusyKind]] = []
     delegate.confirmBusy = { kinds, _ in
+      XCTAssertTrue(window.isOpen, "画面を閉じたまま確認を出している")
       asked.append(kinds)
       return true
     }
@@ -197,7 +203,7 @@ extension HarnessTerminationAndCloseGateTests {
       wc.finalizeHarnessForTermination()
     }
     let tab = wc.current.tabs[0]
-    edit(try tab.group.editor.open(repo.url("a.txt"), as: .pinned))
+    edit(try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned))
     _ = try attachBusyHub(to: tab, in: wc, workspace: wc.current)
     let delegate = AppDelegate.failingOnConfirmation()
     delegate.windowController = wc
@@ -209,8 +215,11 @@ extension HarnessTerminationAndCloseGateTests {
       delegate.quitForUpdate { decisions.append("\(name): \($0)") }
     }
     var unsavedAnswers = [false, true]
+    let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
+    window.isScreenOpen = false
     var asked: [String] = []
     delegate.confirmUnsaved = { _, _ in
+      XCTAssertTrue(window.isOpen, "画面を閉じたまま確認を出している")
       asked.append("unsaved")
       request("確認中")
       return unsavedAnswers.removeFirst()

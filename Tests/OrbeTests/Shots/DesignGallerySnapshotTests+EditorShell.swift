@@ -69,7 +69,7 @@ extension DesignGallerySnapshotTests {
     let scene = try openFilesScene(size: NSSize(width: 1100, height: 640))
     defer { scene.cleanup() }
     let pane = scene.pane
-    let session = scene.group.editor
+    let session = scene.faces.editor
     func activate(_ name: String) {
       if let document = session.documents.first(where: { $0.url.lastPathComponent == name }) {
         session.activate(document.url)

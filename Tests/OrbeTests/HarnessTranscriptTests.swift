@@ -67,7 +67,7 @@ final class HarnessTranscriptTests: OrbeTestCase {
       .skillAccepted(skill: "s", args: nil),
       .agentStarted(
         .init(
-          child: "s2", childKind: .claude, role: "w", roleSource: .user,
+          child: "s2", childKind: .claude, agent: "w", agentSource: .user,
           skill: nil, group: nil, model: nil, assigned: false
         )),
       .agentResumed(child: "s2", childKind: .claude, group: nil),

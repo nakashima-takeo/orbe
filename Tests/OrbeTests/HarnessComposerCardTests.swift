@@ -84,7 +84,7 @@ final class HarnessComposerCardTests: OrbeTestCase {
     defer { Support.shutdown(hub) }
     let body = HarnessTabBody(
       conversationId: try XCTUnwrap(UUID(uuidString: hub.conversationId)),
-      cwd: hub.cwd, hostView: HarnessTabHostView(), binding: .fresh())
+      cwd: hub.cwd, binding: .fresh())
     defer { body.detachForClose() }
     let stream = HarnessStreamModel(body: body)
     body.onChange = { [weak stream] change in
@@ -207,16 +207,16 @@ final class HarnessComposerCardTests: OrbeTestCase {
     let en = LocalizationStore(language: .en)
     XCTAssertEqual(
       HarnessSessionPresentation.shortName(
-        id: "s1", isRoot: true, role: "planner", localization: ja), "メイン")
+        id: "s1", isRoot: true, agent: "planner", localization: ja), "メイン")
     XCTAssertEqual(
       HarnessSessionPresentation.shortName(
-        id: "s1", isRoot: true, role: "planner", localization: en), "Main")
+        id: "s1", isRoot: true, agent: "planner", localization: en), "Main")
     XCTAssertEqual(
       HarnessSessionPresentation.shortName(
-        id: "s2", isRoot: false, role: "rev\u{202E}iewer", localization: ja), "reviewer")
+        id: "s2", isRoot: false, agent: "rev\u{202E}iewer", localization: ja), "reviewer")
     XCTAssertEqual(
       HarnessSessionPresentation.shortName(
-        id: "s3", isRoot: false, role: nil, localization: ja), "s3")
+        id: "s3", isRoot: false, agent: nil, localization: ja), "s3")
   }
 
   func testSubagentComposerPlaceholderPriority() throws {
@@ -224,7 +224,7 @@ final class HarnessComposerCardTests: OrbeTestCase {
     let sessions = [
       Self.rootSession(state: .working),
       HarnessStreamSessionSummary(
-        id: "s2", seq: 2, kind: .codex, parentId: "s1", role: "reviewer", roleSource: .user,
+        id: "s2", seq: 2, kind: .codex, parentId: "s1", agent: "reviewer", agentSource: .user,
         model: "gpt-5.4", state: .done),
     ]
     let model = HarnessStreamModel.preview(
@@ -286,7 +286,7 @@ final class HarnessComposerCardTests: OrbeTestCase {
 
   private static func rootSession(state: HarnessSessionState) -> HarnessStreamSessionSummary {
     HarnessStreamSessionSummary(
-      id: "s1", seq: 1, kind: .claude, parentId: nil, role: nil, roleSource: nil,
+      id: "s1", seq: 1, kind: .claude, parentId: nil, agent: nil, agentSource: nil,
       model: "claude-opus-4-6", state: state)
   }
 

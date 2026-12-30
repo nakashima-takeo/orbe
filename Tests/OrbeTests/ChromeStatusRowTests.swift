@@ -90,7 +90,7 @@ final class ChromeStatusRowTests: OrbeTestCase {
           WorkspaceState(name: "mixed", rootPath: "/tmp", activeTab: 0, tabs: [tab, tab])
         ]))
     let wc = WindowController(terminals: TabTerminalsFake())
-    XCTAssertEqual(wc.current.tabs.map(\.activated), [true, false], "hidden mount の最初の queue 前")
+    XCTAssertEqual(wc.current.tabs.map(\.activated), [true, false], "hidden wake の最初の queue 前")
     let live = try XCTUnwrap(wc.current.tabs[0])
     let dormant = try XCTUnwrap(wc.current.tabs[1])
     setReportedState(live, "waiting")

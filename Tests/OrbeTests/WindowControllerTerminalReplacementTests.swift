@@ -33,6 +33,10 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
     return WindowController(window: window, terminals: tabTerminals, presentsUI: presentsUI)
   }
 
+  func waitUntilEveryTabStarts() {
+    pumpMain(until: { terminals.allSatisfy { !$0.launches.isEmpty } }, "前提: どのタブも起動している")
+  }
+
   func connect(to wc: WindowController) -> ControlWire {
     let wire = ControlWire(target: nil)
     ControlServer.shared.target = wc
@@ -95,7 +99,9 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
 
   func testATerminalAskingToCloseClosesItsTabAsAProcessEndAndEndsAfterLeavingTheWindow() throws {
     let wc = try restore(tabCounts: [2])
-    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: どのタブの画面もウィンドウに載っている")
+    waitUntilEveryTabStarts()
+    wc.select(1)
+    XCTAssertTrue(terminals.allSatisfy(\.isInWindow), "前提: どのタブの画面もウィンドウに載っている")
     let asking = wc.current.tabs[0]
     let remaining = wc.current.tabs[1]
     setReportedState(asking, "idle", sessionId: "s-1")
@@ -110,11 +116,39 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
 
   func testRemovingAWorkspaceEndsAllItsTerminalsAfterTheyLeaveTheWindow() throws {
     let wc = try restore(tabCounts: [2, 1])
-    pumpMain(
-      until: { terminals[..<2].allSatisfy(\.isInWindow) }, "前提: 前面の workspace の画面がウィンドウに載っている")
+    wc.select(1)
+    XCTAssertTrue(terminals[..<2].allSatisfy(\.isInWindow), "前提: 前面の workspace の画面がウィンドウに載っている")
 
     _ = try wc.controlRemoveWorkspace(workspaceId: wc.current.id).get()
 
     XCTAssertEqual(terminals.map(\.ending), [.outOfWindow, .outOfWindow, nil])
+  }
+
+  func testClosedTabsAndReplacedTerminalsReleaseTheirScreens() throws {
+    let wc = try autoreleasepool {
+      let wc = try restore(tabCounts: [2])
+      waitUntilEveryTabStarts()
+      return wc
+    }
+    weak var closedTab: WorkspaceTab?
+    weak var closedScreen: SurfaceView?
+    weak var lostScreen: SurfaceView?
+
+    try autoreleasepool {
+      wc.select(1)
+      let tabs = wc.current.tabs
+      closedTab = tabs[0]
+      closedScreen = try XCTUnwrap(wc.surfaceView(of: tabs[0]), "前提: 表示したタブは画面を持つ")
+      lostScreen = try XCTUnwrap(wc.surfaceView(of: tabs[1]), "前提: 表示したタブは画面を持つ")
+      wc.closeTab(tabs[0], origin: .controlAPI)
+      terminals[1].status = .lost
+      tabTerminals.onLost?(false)
+    }
+    pumpMain(until: { lostScreen == nil && closedScreen == nil && closedTab == nil })
+
+    XCTAssertNil(closedTab)
+    XCTAssertNil(closedScreen)
+    XCTAssertNil(lostScreen)
+    XCTAssertNotNil(wc.surfaceView(of: wc.current.tabs[0]), "開き直したタブは新しい画面を持つ")
   }
 }

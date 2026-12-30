@@ -20,8 +20,8 @@ extension HarnessConversationDatabase {
     let seq: Int
     let kind: HarnessAgentKind
     let parentId: String?
-    let role: String?
-    let roleSource: HarnessRoleSource?
+    let agent: String?
+    let agentSource: HarnessExtensionSource?
     let model: String?
     let effort: String?
     let agentSessionId: String
@@ -137,8 +137,8 @@ extension HarnessConversationDatabase {
         seq: meta.seq,
         kind: meta.kind,
         parentId: meta.parentId,
-        role: meta.role,
-        roleSource: meta.roleSource,
+        agent: meta.agent,
+        agentSource: meta.agentSource,
         model: meta.model,
         effort: meta.effort,
         agentSessionId: meta.agentSessionId,
@@ -231,7 +231,7 @@ extension HarnessConversationDatabase {
     var validator = SessionTreeValidator()
     let rows = try db.select(
       """
-      SELECT id, seq, kind, parent_id, role, role_source, model, agent_session_id,
+      SELECT id, seq, kind, parent_id, agent, agent_source, model, agent_session_id,
         auto_fallback_disabled, effort
       FROM sessions WHERE conversation_id = ? ORDER BY seq ASC
       """,
@@ -246,15 +246,15 @@ extension HarnessConversationDatabase {
         throw Self.corrupt("invalid session metadata row")
       }
       let parentId = statement.text(at: 3)
-      let role = statement.text(at: 4)
+      let agent = statement.text(at: 4)
       let rawAutoFallbackDisabled = statement.optionalInt64(at: 8)
-      let roleSource = try validator.append(
+      let agentSource = try validator.append(
         SessionTreeRow(
           id: id,
           seq: rawSeq,
           parentId: parentId,
-          role: role,
-          roleSourceRaw: statement.text(at: 5),
+          agent: agent,
+          agentSourceRaw: statement.text(at: 5),
           autoFallbackDisabled: rawAutoFallbackDisabled
         ))
       return SessionMetadata(
@@ -262,8 +262,8 @@ extension HarnessConversationDatabase {
         seq: Int(rawSeq),
         kind: kind,
         parentId: parentId,
-        role: role,
-        roleSource: roleSource,
+        agent: agent,
+        agentSource: agentSource,
         model: statement.text(at: 6),
         effort: statement.text(at: 9),
         agentSessionId: agentSessionId,

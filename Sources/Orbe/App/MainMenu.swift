@@ -27,10 +27,6 @@ enum MainMenu {
     services.identifier = servicesIdentifier
     services.submenu = NSMenu(title: L10n.string(.menuServices, language))
     menu.addItem(.separator())
-    menu.addItem(
-      withTitle: L10n.format(.menuHide, language, appName),
-      action: #selector(NSApplication.hide(_:)),
-      keyEquivalent: "")
     let hideOthers = menu.addItem(
       withTitle: L10n.string(.menuHideOthers, language),
       action: #selector(NSApplication.hideOtherApplications(_:)),
@@ -42,9 +38,13 @@ enum MainMenu {
       keyEquivalent: "")
     menu.addItem(.separator())
     menu.addItem(
-      withTitle: L10n.format(.menuQuit, language, appName),
-      action: #selector(NSApplication.terminate(_:)),
+      withTitle: L10n.string(.menuCloseWindow, language),
+      action: #selector(NSApplication.hide(_:)),
       keyEquivalent: "q")
+    menu.addItem(
+      withTitle: L10n.string(.menuQuitAll, language),
+      action: #selector(NSApplication.terminate(_:)),
+      keyEquivalent: "")
     item.submenu = menu
     return item
   }

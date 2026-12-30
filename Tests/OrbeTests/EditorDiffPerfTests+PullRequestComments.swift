@@ -13,7 +13,7 @@ extension EditorDiffPerfTests {
     warm.window.orderOut(nil)
     let opened = try openCommentedPullRequestDiff()
     defer {
-      opened.tab.group.editor.closeDiff(on: .pullRequest)
+      opened.tab.faces.editor.closeDiff(on: .pullRequest)
       opened.window.orderOut(nil)
       opened.window.contentView = nil
     }
@@ -56,7 +56,7 @@ extension EditorDiffPerfTests {
 
   private struct OpenedPullRequestDiff {
     let diff: EditorDiff
-    let tab: WorkspaceTab
+    let tab: LoneTab
     let window: NSWindow
   }
 
@@ -88,15 +88,15 @@ extension EditorDiffPerfTests {
     state.attach(repo: try repo.open(), fetchRemote: nil, headRemote: nil)
     _ = BranchPullRequest.shared(for: repo.root, source: state.source)
     let queries = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
-    let tab = WorkspaceTab.alone(
+    let tab = LoneTab(
       cwd: repo.root, editorSurfaces: EditorSurfaces(queriesRoot: queries, language: { .ja }))
     let window = mountEditor(tab, width: 1200, height: 800)
-    tab.group.view.editor.configure(
+    tab.faces.view.editor.configure(
       translucency: ChromeTranslucency(), localization: LocalizationStore(language: .ja),
       fontResolver: ChromeFontResolver(), sidebar: EditorSidebarState())
-    let diff = try tab.group.editor.openDiff(
+    let diff = try tab.faces.editor.openDiff(
       EditorDiff.Key(root: repo.root, path: "big.swift", kind: .pullRequest(state)))
-    tab.group.editor.selectScreen(.pullRequest)
+    tab.faces.editor.selectScreen(.pullRequest)
     pumpMain(
       until: {
         diff.content == .ready && diff.placement == .placed && diff.newSurface != nil

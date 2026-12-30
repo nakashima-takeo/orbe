@@ -203,7 +203,7 @@ struct HarnessExtensionHookRow: View {
 
 struct HarnessExtensionDocumentRow: View {
   enum Kind {
-    case role
+    case agent
     case skill
   }
 
@@ -219,6 +219,13 @@ struct HarnessExtensionDocumentRow: View {
       HarnessExtensionItemHeader(
         name: item.name.text, isInvalid: item.isInvalid, badges: item.badges,
         isInactive: item.isInactive)
+      if let location = item.location {
+        Text(location.text)
+          .font(Font.theme.meta)
+          .foregroundStyle(Color.theme.textSecondary)
+          .textSelection(.enabled)
+          .fixedSize(horizontal: false, vertical: true)
+      }
       if let description = item.description, !description.text.isEmpty {
         Text(description.text)
           .font(Font.theme.bodySmall)
@@ -275,8 +282,8 @@ struct HarnessExtensionDocumentRow: View {
 
   private var toggleKey: L10nKey {
     switch (kind, expanded) {
-    case (.role, false): .settingsHarnessExtShowInstructions
-    case (.role, true): .settingsHarnessExtHideInstructions
+    case (.agent, false): .settingsHarnessExtShowInstructions
+    case (.agent, true): .settingsHarnessExtHideInstructions
     case (.skill, false): .settingsHarnessExtShowBody
     case (.skill, true): .settingsHarnessExtHideBody
     }

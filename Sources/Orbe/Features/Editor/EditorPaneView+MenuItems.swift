@@ -18,7 +18,7 @@ extension EditorPaneView {
 
   func enterReferenceItems(_ reference: FileReference) -> [ActionMenu.Item] {
     guard underlayKind == .terminal else { return [] }
-    return [item(.editorMenuEnterReferenceInTerminal) { $0.group?.onEnterReference?(reference) }]
+    return [item(.editorMenuEnterReferenceInTerminal) { $0.faces?.onEnterReference?(reference) }]
   }
 
   func enterExistingReferenceItems(_ reference: FileReference) -> [ActionMenu.Item] {
@@ -79,7 +79,7 @@ extension EditorPaneView {
       treeItem(.editorNewFolder) { $0.beginNew(isDirectory: true, in: directory) },
       item(.editorMenuOpenInNewTab) {
         guard Self.canEnter(url) else { return SystemBeep.ring() }
-        $0.group?.onOpenTab?(url)
+        $0.faces?.onOpenTab?(url)
       },
     ]
   }
@@ -93,7 +93,7 @@ extension EditorPaneView {
       },
       treeItem(.editorMenuMoveToTrash) {
         guard Self.exists(url) else { return SystemBeep.ring() }
-        $0.group?.onMoveToTrash?(url)
+        $0.faces?.onMoveToTrash?(url)
       },
     ]
   }

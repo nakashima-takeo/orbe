@@ -51,7 +51,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
           title: "保存会話", createdAt: now, updatedAt: now, clearClosure: false,
           sessions: [
             .init(
-              id: "s1", seq: 1, kind: kind, parentId: nil, role: nil, roleSource: nil,
+              id: "s1", seq: 1, kind: kind, parentId: nil, agent: nil, agentSource: nil,
               model: "fake-small", agentSessionId: "agent-s1", startSeq: 0,
               newEntries: [.message(text: "hello")])
           ])))
@@ -89,7 +89,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       XCTAssertEqual(ctrl.page, .list)
       XCTAssertTrue(wc.pendingAdapterRetryTab === harnessTab)
 
-      let streamModel = try XCTUnwrap(body.hostView.streamModel)
+      let streamModel = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
       streamModel.actions.onOpenAdapterSettings(.codex)
       XCTAssertEqual(ctrl.page, .detail(.codex))
       XCTAssertTrue(wc.pendingAdapterRetryTab === harnessTab)
@@ -197,7 +197,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     XCTAssertFalse(bgBody.isConnecting, "無関係な背景タブは自動再接続しない")
     XCTAssertNil(bgBody.connectFailure, "原因が解消した背景タブは失敗表示を解いてドラフトへ戻る")
     XCTAssertEqual(
-      bgBody.hostView.streamModel?.composer.draft, "!say background", "送らずに入力欄へ残す")
+      wc.harnessHost(of: bgBody)?.streamModel?.composer.draft, "!say background", "送らずに入力欄へ残す")
   }
 
   func testSavedKindAndWorkspaceScopeIsolation() throws {

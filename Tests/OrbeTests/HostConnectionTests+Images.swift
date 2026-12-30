@@ -22,7 +22,7 @@ extension HostConnectionTests {
     let peer = try host.peer()
     peer.send(.launch(.sh("exec \(probe.command)"), as: host.newID()))
     try probe.waitUntilReady()
-    peer.send(.requestScreen(size: nil, encoding: .vt))
+    peer.send(.requestScreen(size: HostedShell.size, encoding: .vt))
     pumpMain(until: { peer.messages.contains(.screenEnd) }, "画面が届く")
     func file(_ name: String, holding contents: Data) throws -> String {
       let file = folder.appendingPathComponent(name)

@@ -69,7 +69,7 @@ struct HarnessPluginGroup: Equatable {
     guard let package else { return result }
     result += package.diagnostics.map(\.diagnostic)
     result += package.skills.flatMap(\.diagnostics)
-    result += package.roles.flatMap(\.diagnostics)
+    result += package.agents.flatMap(\.diagnostics)
     result += package.mcpServers.flatMap(\.diagnostics)
     result += package.hooks.flatMap(\.diagnostics)
     return result

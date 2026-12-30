@@ -123,7 +123,7 @@ extension HarnessGroupWaitingFor: Codable {
 extension HarnessEntry: Codable {
   enum EntryCodingKeys: String, CodingKey {
     case type, text, id, title, kind, status, content, output
-    case resumed, agent, version, role, roleSource, systemPromptDelivery, tools
+    case resumed, acpAgent, version, agent, agentSource, systemPromptDelivery, tools
     case model, exited, items
     case fromKind, fromModel, toKind, toModel, recentTurnCount
     case changedFiles, totalChangedFileCount, resumableChildren, totalResumableChildCount
@@ -200,10 +200,10 @@ extension HarnessEntry: Codable {
     case "connected":
       let entry = HarnessConnectedEntry(
         resumed: try c.decode(Bool.self, forKey: .resumed),
-        agent: try c.decode(String.self, forKey: .agent),
+        acpAgent: try c.decode(String.self, forKey: .acpAgent),
         version: try c.decode(String.self, forKey: .version),
-        role: try c.decodeIfPresent(String.self, forKey: .role),
-        roleSource: try c.decodeIfPresent(HarnessRoleSource.self, forKey: .roleSource),
+        agent: try c.decodeIfPresent(String.self, forKey: .agent),
+        agentSource: try c.decodeIfPresent(HarnessExtensionSource.self, forKey: .agentSource),
         systemPromptDelivery: try c.decode(
           HarnessSystemPromptDelivery.self, forKey: .systemPromptDelivery),
         tools: try c.decode([String].self, forKey: .tools),
@@ -238,20 +238,20 @@ extension HarnessEntry: Codable {
         args: try c.decodeIfPresent(String.self, forKey: .args)
       )
     case "agent-started":
-      let role = try c.decodeIfPresent(String.self, forKey: .role)
-      let roleSource = try c.decodeIfPresent(HarnessRoleSource.self, forKey: .roleSource)
-      let hasRole = role.map { !$0.isEmpty } ?? false
-      guard hasRole ? roleSource != nil : role == nil && roleSource == nil else {
+      let agent = try c.decodeIfPresent(String.self, forKey: .agent)
+      let agentSource = try c.decodeIfPresent(HarnessExtensionSource.self, forKey: .agentSource)
+      let hasAgent = agent.map { !$0.isEmpty } ?? false
+      guard hasAgent ? agentSource != nil : agent == nil && agentSource == nil else {
         throw DecodingError.dataCorruptedError(
-          forKey: .role, in: c,
-          debugDescription: "agent-started の role と roleSource は両方あるか両方無い必要があります。")
+          forKey: .agent, in: c,
+          debugDescription: "agent-started の agent と agentSource は両方あるか両方無い必要があります。")
       }
       return .agentStarted(
         HarnessAgentStartedEntry(
           child: try c.decode(String.self, forKey: .child),
           childKind: try c.decode(HarnessAgentKind.self, forKey: .childKind),
-          role: role,
-          roleSource: roleSource,
+          agent: agent,
+          agentSource: agentSource,
           skill: try c.decodeIfPresent(String.self, forKey: .skill),
           group: try c.decodeIfPresent(String.self, forKey: .group),
           model: try c.decodeIfPresent(String.self, forKey: .model),

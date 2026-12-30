@@ -13,6 +13,7 @@ class OrbeWindowFake: OrbeWindow {
   }
   var pointer = NSPoint(x: -10_000, y: -10_000)
   var isFullScreen = false
+  var isScreenOpen = true
   var isUnoccluded: Bool? {
     didSet {
       NotificationCenter.default.post(
@@ -24,6 +25,7 @@ class OrbeWindowFake: OrbeWindow {
     [(sheet: NSWindow, completion: ((NSApplication.ModalResponse) -> Void)?)] = []
 
   override var isKeyWindow: Bool { isKey }
+  override var isOpen: Bool { isScreenOpen }
   override var mouseLocationOutsideOfEventStream: NSPoint { pointer }
   override var screen: NSScreen? { super.screen ?? (isVisible ? NSScreen.screens.first : nil) }
   override var styleMask: NSWindow.StyleMask {
@@ -33,7 +35,10 @@ class OrbeWindowFake: OrbeWindow {
   override var occlusionState: NSWindow.OcclusionState {
     isUnoccluded.map { $0 ? .visible : [] } ?? super.occlusionState
   }
-  override func bringToFront() { bringToFrontCount += 1 }
+  override func bringToFront() {
+    bringToFrontCount += 1
+    isScreenOpen = true
+  }
 
   override func beginSheet(
     _ sheetWindow: NSWindow,

@@ -1,15 +1,19 @@
-import AppKit
+import Foundation
 import OrbeSessionLog
 import OrbeTerminalWire
 
 struct TabAgentStatus: Equatable {
   enum Message: Equatable {
     case text(String)
+    case turnFailed(detail: String?)
     case harness(HarnessProjectedMessage)
 
     func resolve(with localization: LocalizationStore) -> String {
       switch self {
       case .text(let value): value
+      case .turnFailed(let detail):
+        [localization.string(.attentionTurnFailed), detail].compactMap(\.self)
+          .joined(separator: ": ")
       case .harness(let message): message.resolve(with: localization)
       }
     }
@@ -33,6 +37,28 @@ struct TabAgentStatus: Equatable {
     self.stateChangedAt = stateChangedAt
     self.inquirySessionId = inquirySessionId
     self.inquiryCount = inquiryCount
+  }
+}
+
+extension TabAgentStatus {
+  init(_ report: AgentReport) {
+    self.init(
+      state: report.state, message: report.message.map(Message.init),
+      stateChangedAt: report.stateChangedAt)
+  }
+
+  var hasFailed: Bool {
+    if case .turnFailed? = message { return state == "done" }
+    return false
+  }
+}
+
+extension TabAgentStatus.Message {
+  init(_ message: AgentReport.Message) {
+    switch message {
+    case .text(let message): self = .text(message.text)
+    case .turnFailed(let detail): self = .turnFailed(detail: detail)
+    }
   }
 }
 
@@ -61,9 +87,7 @@ final class WorkspaceTab {
 
   private(set) var activated = false
 
-  var onClose: ((TabCloseOrigin) -> Void)?
-  var onTitleChange: (() -> Void)?
-  var onWindowCommand: ((WindowCommand) -> Void)?
+  var onEvent: ((TabEvent) -> Void)?
 
   var explicitTitle: String?
 
@@ -88,14 +112,8 @@ final class WorkspaceTab {
 
   var agentStatus: TabAgentStatus? {
     switch body {
-    case .terminal(let b):
-      guard let report = b.agentReport else { return nil }
-      return TabAgentStatus(
-        state: report.state,
-        message: report.message.map { .text($0.text) },
-        stateChangedAt: report.stateChangedAt)
-    case .harness(let b):
-      return b.projectedStatus
+    case .terminal(let b): b.agentStatus
+    case .harness(let b): b.projectedStatus
     }
   }
 
@@ -109,13 +127,6 @@ final class WorkspaceTab {
     switch body {
     case .terminal(let b): b.isDormant
     case .harness(let b): !activated && b.isDormant && !b.isUsedByJobRun()
-    }
-  }
-
-  var tabFace: GroupFacesView.TabFace? {
-    switch body {
-    case .terminal(let b): b.face.map { .terminal($0) }
-    case .harness(let b): .harness(b.hostView)
     }
   }
 
@@ -195,9 +206,7 @@ final class WorkspaceTab {
   }
 
   private func wire(_ terminalBody: TerminalTabBody) {
-    terminalBody.onTitleChange = { [weak self] in self?.titleChanged() }
-    terminalBody.onWindowCommand = { [weak self] command in self?.onWindowCommand?(command) }
-    terminalBody.onCloseRequest = { [weak self] in self?.onClose?(.process) }
+    terminalBody.onEvent = { [weak self] event in self?.onEvent?(event) }
   }
 
   init(
@@ -206,7 +215,6 @@ final class WorkspaceTab {
     origin: HarnessConversationOrigin = .manual,
     cwd: String,
     group: TabGroup,
-    translucency: ChromeTranslucency = ChromeTranslucency(),
     binding: HarnessTabBinding,
     storageScope: HarnessConversationScope? = nil,
     explicitTitle: String? = nil,
@@ -214,12 +222,10 @@ final class WorkspaceTab {
     rebind: HarnessTabBody.Rebind? = nil
   ) {
     self.id = id
-    let hostView = HarnessTabHostView(translucency: translucency)
     let harnessBody = HarnessTabBody(
       conversationId: conversationId,
       origin: origin,
       cwd: cwd,
-      hostView: hostView,
       binding: binding,
       storageScope: storageScope,
       conversationTitle: conversationTitle,
@@ -228,22 +234,7 @@ final class WorkspaceTab {
     self.body = .harness(harnessBody)
     self.group = group
     self.explicitTitle = explicitTitle
-    hostView.onWindowCommand = { [weak self] command in self?.onWindowCommand?(command) }
-    harnessBody.onTitleChange = { [weak self] in self?.titleChanged() }
-  }
-
-  func focus(in window: NSWindow) {
-    switch body {
-    case .terminal(let b):
-      window.makeFirstResponder(b.face?.focusTarget)
-    case .harness(let b):
-      b.hostView.focus(in: window)
-    }
-  }
-
-  @MainActor
-  func refreshHarnessWorkingLocation() {
-    harnessBody?.hostView.streamModel?.refreshWorkingLocation()
+    harnessBody.onEvent = { [weak self] event in self?.onEvent?(event) }
   }
 
   func recordMaterializationStarted() {
@@ -282,11 +273,6 @@ final class WorkspaceTab {
     }
   }
 
-  private func titleChanged() {
-    ControlServer.shared.emit(.title(tabId: id, title: reportedTitle))
-    onTitleChange?()
-  }
-
   func tabState() -> TabState {
     switch body {
     case .terminal(let b):
@@ -295,10 +281,6 @@ final class WorkspaceTab {
       .harness(
         cwd: b.cwd, conversationId: b.conversationId, explicitTitle: explicitTitle, id: id)
     }
-  }
-
-  deinit {
-    ControlServer.shared.emit(.tabClosed(tabId: id))
   }
 
   enum Location: Equatable {

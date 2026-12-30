@@ -15,7 +15,7 @@ final class SurfacePointerTests: OrbeTestCase {
     window.isKey = true
     window.contentView?.layoutSubtreeIfNeeded()
 
-    let surface = try XCTUnwrap(dump.tab.surface)
+    let surface = dump.surface
     let ptr = try XCTUnwrap(surface.surfacePtr)
     XCTAssertTrue(ghostty_surface_mouse_captured(ptr), "前提: 端末アプリがマウス移動レポートを有効化している")
 
@@ -30,9 +30,10 @@ final class SurfacePointerTests: OrbeTestCase {
     assertSGRMouseMove(try XCTUnwrap(dump.next()), label: "露出時の mouseMoved")
 
     dump.controller.toggleEditorFace()
-    dump.tab.group.view.show(.peek, animated: false)
+    dump.controller.faces(of: dump.tab.group).view.show(.peek, animated: false)
     window.contentView?.layoutSubtreeIfNeeded()
-    XCTAssertFalse(dump.tab.terminal!.isHiddenOrHasHiddenAncestor, "前提: 透かし中は端末が見える")
+    XCTAssertFalse(
+      dump.controller.tabFace(of: dump.tab)!.view.isHiddenOrHasHiddenAncestor, "前提: 透かし中は端末が見える")
     XCTAssertTrue(window.contentView?.hitTest(p1) !== surface, "前提: 透かし中は前面の器がポインタを遮る")
     XCTAssertTrue(window.contentView?.hitTest(p3) !== surface, "前提: 透かし中は p3 も前面の器が遮る")
 
@@ -43,7 +44,7 @@ final class SurfacePointerTests: OrbeTestCase {
       dump.next(), TtyDumpTab.hex("a"),
       "前面ビュー遮蔽中の mouseEntered / mouseMoved はマウスレポートを送出しない")
 
-    dump.tab.group.view.show(.tab, animated: false)
+    dump.controller.faces(of: dump.tab.group).view.show(.tab, animated: false)
     window.contentView?.layoutSubtreeIfNeeded()
     XCTAssertTrue(window.contentView?.hitTest(p1) === surface, "前提: 遮蔽解除後は端末がポインタを持つ")
     surface.mouseMoved(with: try makeMoveEvent(at: p1, in: window))
@@ -117,7 +118,7 @@ final class SurfacePointerTests: OrbeTestCase {
     let ptr = try XCTUnwrap(surface.surfacePtr)
     let cmdDown = try makeFlagsChanged(keyCode: UInt16(kVK_Command), flags: [.command], in: window)
     let cmdUp = try makeFlagsChanged(keyCode: UInt16(kVK_Command), flags: [], in: window)
-    let faces = fixture.tab.group.view
+    let faces = fixture.controller.faces(of: fixture.tab.group).view
 
     let pMoved = cellCenter(in: surface, col: 0, row: 0)
     window.pointer = pMoved
@@ -254,7 +255,7 @@ extension SurfacePointerTests {
       workspaceId: nil, cwd: nil, command: "/usr/bin/python3 \(scriptURL.path)", openedByJob: false
     ).get()
     let tab = try XCTUnwrap(controller.controlResolveTab(tabId))
-    let surface = try XCTUnwrap(tab.surface)
+    let surface = try XCTUnwrap(controller.surfaceView(of: tab))
     window.contentView?.layoutSubtreeIfNeeded()
     XCTAssertTrue(window.makeFirstResponder(surface))
     pumpMain(

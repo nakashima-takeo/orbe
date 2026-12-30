@@ -182,11 +182,13 @@ final class HostReporter {
 
   func finish() { shutdown(connection.fileDescriptor, SHUT_WR) }
 
-  private func waitUntilTaken(file: StaticString, line: UInt) {
+  var isTaken: Bool {
     var byte: UInt8 = 0
-    pumpMain(
-      until: { recv(connection.fileDescriptor, &byte, 1, MSG_DONTWAIT) == 0 }, "端末ホストが報告を受け取る",
-      file: file, line: line)
+    return recv(connection.fileDescriptor, &byte, 1, MSG_DONTWAIT) == 0
+  }
+
+  func waitUntilTaken(file: StaticString = #filePath, line: UInt = #line) {
+    pumpMain(until: { isTaken }, "端末ホストが報告を受け取る", file: file, line: line)
   }
 }
 
@@ -304,15 +306,17 @@ final class ConnectedScreen {
     connection.open(id, settings: settings, isVisible: true, over: descriptor)
   }
 
-  func startSurface(awaitsSize: Bool = true) throws {
+  func startSurface() throws {
     let frame = NSRect(x: 0, y: 0, width: 800, height: 600)
     let screen = HostScreen(connection, staysOpenAfterExit: false)
     let surface = try XCTUnwrap(
-      GhosttySurface(screen, in: SurfaceView(frame: frame, terminal: TabTerminalFake())))
+      GhosttySurface(
+        screen, inputs: TerminalInputQueue(connection),
+        in: SurfaceView(frame: frame, terminal: TabTerminalFake())))
     surface.onEvent = { [weak self] in self?.surfaceEvents.append($0) }
     self.surface = surface
     self.screen = screen
-    screen.start(surface, awaitsSize: awaitsSize)
+    screen.start(surface)
   }
 
   func resize(width: UInt32 = 1600, height: UInt32 = 1200) {
@@ -349,6 +353,16 @@ final class ConnectedScreen {
   private func record(_ event: HostTerminalConnection.Event) {
     if case .exited = event { textAtExit = text }
     events.append(event)
+  }
+}
+
+extension TabTerminal {
+  func openScreen(width: UInt32 = 1600, height: UInt32 = 1200) throws -> GhosttySurface {
+    let frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    let view = SurfaceView(frame: frame, terminal: self)
+    let surface = try XCTUnwrap(makeSurface(in: view))
+    ghostty_surface_set_size(surface.ptr, width, height)
+    return surface
   }
 }
 

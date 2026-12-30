@@ -23,8 +23,10 @@ case .acquired(let lock):
   stateDirLock = lock
 case .held(let holder):
   NSApplication.shared.setActivationPolicy(.prohibited)
-  if launchMode.presentsUI {
-    holder.flatMap(NSRunningApplication.init(processIdentifier:))?.activate()
+  if launchMode.opensScreen {
+    let running = holder.flatMap(NSRunningApplication.init(processIdentifier:))
+    running?.unhide()
+    running?.activate()
   }
   NSLog(
     "%@",

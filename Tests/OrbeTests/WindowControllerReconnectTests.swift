@@ -60,6 +60,11 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     XCTAssertTrue(try XCTUnwrap(terminal(1)?.launches.first?.command).contains("s-1"))
     pumpMain(until: { terminal(2)?.launches.count == 1 }, "選んでいないタブが起動しない")
     XCTAssertEqual(terminal(1)?.launches.count, 1)
+    nextTurn()
+    XCTAssertNil(terminal(2)?.view, "起動しただけのタブの画面を作っている")
+    wc.select(1)
+    XCTAssertEqual(terminal(2)?.isInWindow, true)
+    XCTAssertEqual(terminal(2)?.launches.count, 1)
   }
 
   func testRunningTabsReturnWithTheStateTheyHadWithoutStartingAgain() throws {
@@ -147,7 +152,8 @@ final class WindowControllerReconnectTests: OrbeTestCase {
       .live(
         session: session,
         report: AgentReport(
-          state: "waiting", message: question, stateChangedAt: Date(timeIntervalSince1970: 2))),
+          state: "waiting", message: .text(question), stateChangedAt: Date(timeIntervalSince1970: 2)
+        )),
       "会話の ID が規則を満たさない報告だけを反映しない")
     let order = requests.get().compactMap { request in
       switch request {
@@ -157,7 +163,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
       }
     }
     XCTAssertEqual(order, ["working", "waiting", "applied", "applied", "applied"])
-    host.send(HostMessage.exited(ShellExit(status: .code(0), runtime: .zero)).frames)
+    host.send(HostMessage.exited(ShellExit(status: .code(0), runtime: .seconds(1))).frames)
     pumpMain(until: { wc.controlResolveTab(7) == nil }, "後片付け: タブが閉じる")
   }
 
@@ -253,7 +259,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     }
   }
 
-  func testInputToAnUnopenedTabMakesItsScreenOutsideTheWindow() throws {
+  func testInputToAnUnopenedTabArrivesWithoutMakingItsScreen() throws {
     let requests: [(method: String, params: [String: Any])] = [
       ("send_text", ["text": "ls"]), ("send_key", ["key": "enter"]),
       ("prompt_agent", ["text": "hi", "timeoutMs": 10]),
@@ -262,8 +268,6 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     let unopened = Array(2...requests.count + 1)
     let wc = try open(([1] + unopened).map { .terminal(cwd: "/tmp", id: $0) })
     tabTerminals.finishListing(try ([1] + unopened).map { try running($0) })
-    nextTurn()
-    XCTAssertEqual(unopened.compactMap { terminal($0)?.view }, [], "開いていないタブの画面を作っている")
     let wire = ControlWire(target: nil)
     ControlServer.shared.target = wc
     defer { wire.teardown() }
@@ -272,18 +276,11 @@ final class WindowControllerReconnectTests: OrbeTestCase {
       let params = request.params.merging(["tabId": id]) { $1 }
       _ = wire.request(id: id, method: request.method, params: params)
     }
+    nextTurn()
 
     XCTAssertEqual(
       unopened.compactMap { terminal($0)?.inputs }, [[.text("ls")], [enter], [.text("hi"), enter]])
-    XCTAssertEqual(
-      unopened.compactMap { terminal($0)?.view }.count, unopened.count, "入力を受ける画面が無い")
-    let view = try XCTUnwrap(terminal(2)?.view)
-    wc.reconcileContent()
-    XCTAssertEqual(wc.current.tabs[1].group.view.tabFaces.count, 1, "開いていないタブの画面を並べている")
-
-    wc.select(1)
-    pumpMain(until: { terminal(2)?.isInWindow == true }, "開いたタブの画面が出ない")
-    XCTAssertTrue(terminal(2)?.view === view)
+    XCTAssertEqual(unopened.compactMap { terminal($0)?.view }, [], "開いていないタブの画面を作っている")
   }
 
   func testOnlyAPromptIsRefusedUntilTheTabCatchesUp() throws {
@@ -353,7 +350,9 @@ extension WindowControllerReconnectTests {
     XCTAssertLessThanOrEqual(data.count, ScreenMessage.keptLimit)
     let kept = KeptTab(data)
     XCTAssertEqual(kept.agent?.sessionId, "s-1")
-    let shortened = try XCTUnwrap(kept.report?.message)
+    guard case .text(let shortened)? = kept.report?.message else {
+      return XCTFail("文言が残っていない")
+    }
     XCTAssertFalse(shortened.text.isEmpty)
     XCTAssertTrue(text.hasPrefix(shortened.text))
     XCTAssertEqual(shortened.source, "tool")
@@ -366,7 +365,8 @@ extension WindowControllerReconnectTests {
       cwd: String = "/tmp"
     ) throws -> KeptTab {
       let report = AgentReport(
-        state: state, message: AgentMessage(text: "text", source: source), stateChangedAt: Date())
+        state: state, message: .text(AgentMessage(text: "text", source: source)),
+        stateChangedAt: Date())
       let data = try KeptTab(
         tabId: 1, workspaceId: front, cwd: cwd, openedByJob: true,
         agent: AgentSession(command: command, sessionId: "s-1"), report: report

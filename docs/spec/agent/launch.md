@@ -1,7 +1,7 @@
 ---
 title: エージェント起動
 description: claude / codex / agy（端末タブ）と独立エージェント harness（ハーネスタブ）の起動導線、自動検出とカスタム起動コマンド、⌘⇧A / ⌘⇧C / タブ追加メニュー / worktree パレット / 制御 API の契約、CLI ごとに必ず付ける引数・agy のフォルダの信頼・最初の入力と会話再開の組み立て
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # エージェント起動
@@ -36,11 +36,11 @@ GUI の既定候補（初回検出の過渡状態は未確定、それ以外は�
 
 ## 起動形態
 
-アクティブタブの実効 cwd（0 タブなら workspace の root path → [layout](../chrome/layout.md)）を引き継いだ新タブで、シェルの代わりにエージェント CLI を起動する（新規も再開も）。環境変数 `PATH` には子プロセス PATH（[shell-path](../platform/shell-path.md)）を注入する——エージェントの子プロセスにも Orbe 自身と同じコマンド解決を保証するため。エージェントが終了したときにタブを閉じるか、画面を残すかは、コマンドを指定して開いた端末の決まりに従う（→ [terminal/core](../terminal/core.md#ライフサイクル)）。永続スナップショットでは、hook 由来のエージェントセッションを持つペインは resume 起動、持たない／未対応 CLI のペインは保存 cwd の通常シェルタブで復元される。resume の解決はタブ起床（materialize 開始）時に行う（→ [persistence](../platform/persistence.md)）。
+アクティブタブの実効 cwd（0 タブなら workspace の root path → [layout](../chrome/layout.md)）を引き継いだ新タブで、シェルの代わりにエージェント CLI を起動する（新規も再開も）。環境変数 `PATH` には子プロセス PATH（[shell-path](../platform/shell-path.md)）を注入する——エージェントの子プロセスにも Orbe 自身と同じコマンド解決を保証するため。エージェントが終了したときにタブを閉じるか、画面を残すかは、コマンドを指定して開いた端末の決まりに従う（→ [terminal/core](../terminal/core.md#タブと端末を閉じる)）。永続スナップショットでは、hook 由来のエージェントセッションを持つペインは resume 起動、持たない／未対応 CLI のペインは保存 cwd の通常シェルタブで復元される。resume の解決はタブ起床（materialize 開始）時に行う（→ [persistence](../platform/persistence.md)）。
 
-**既定（カスタム起動コマンド未設定）**では、検出した絶対パスの実行ファイルを直接起動する（この文書の既定コマンド例は CLI の名前で書くが、先頭には絶対パスが入る）。CLI によっては、既定起動時に Orbe が必ず付ける引数がある。codex には共有のデーモンを使わない引数（`--no-daemon`）を付ける（`codex --no-daemon …`・`codex --no-daemon resume <id> …`）。Orbe のタブのモデルは「タブで動くプロセスが agent」で、hook と MCP サーバーもタブで動く agent の子として起動し、タブの環境（[notify](notify.md) の tab identity）を受け継ぐことを前提にしている。デーモン経由の codex では、hook と MCP サーバーを起動するのはデーモンで、その環境はデーモンを起動した時点の端末のもの。会話のタブを表さないので、同梱の `orbe-report` と `orbe-mcp` は応えず（[plugin-package](plugin-package.md#デーモン経由の呼び出しの判定)）、状態の表示と Orbe の MCP ツールが使えない。引数は CLI ごとの静的な知識として、新規と再開のコマンドを組む 1 か所が置く。GUI・worktree パレット・制御 API・復元のどの経路から起動しても付き、経路ごとの付け忘れが起きない。この引数を持つ codex（0.156 以上）が前提で、それより古い codex は引数を知らず起動に失敗する。デーモンを既定で起動するのは 0.157 以上の codex。
+**既定（カスタム起動コマンド未設定）**では、検出した絶対パスの実行ファイルを直接起動する（この文書の既定コマンド例は CLI の名前で書くが、先頭には絶対パスが入る）。CLI によっては、既定起動時に Orbe が必ず付ける引数がある。codex には共有のデーモンを使わない引数（`--no-daemon`）を付ける（`codex --no-daemon …`・`codex --no-daemon resume <id> …`）。Orbe のタブのモデルは「タブで動くプロセスが agent」で、hook と MCP サーバーもタブで動く agent の子として起動し、タブの環境（[notify](notify.md) の tab identity）を受け継ぐことを前提にしている。デーモン経由の codex では、hook と MCP サーバーを起動するのはデーモンで、その環境はデーモンを起動した時点の端末のもの。会話のタブを表さないので、同梱の `orbe-report` と `orbe-mcp` は応えず（[plugin-package](plugin-package.md#デーモン経由の呼び出しの判定)）、会話の復元・応答文の取得・Orbe の MCP ツールが使えない（状態は、タブの画面を出している codex が端末へ直接送る[通知](notify.md#codexagy-の状態)で決まるので、デーモン経由でも表示される）。引数は CLI ごとの静的な知識として、新規と再開のコマンドを組む 1 か所が置く。GUI・worktree パレット・制御 API・復元のどの経路から起動しても付き、経路ごとの付け忘れが起きない。この引数を持つ codex（0.156 以上）が前提で、それより古い codex は引数を知らず起動に失敗する。デーモンを既定で起動するのは 0.157 以上の codex。
 
-agy には、コマンド実行などの 1 手ごとの確認を出させない引数（`--dangerously-skip-permissions`）を付ける（`agy --dangerously-skip-permissions …`・`agy --dangerously-skip-permissions --conversation <id> …`）。Orbe のタブのモデルは「タブの状態は agent の hook の報告で決まる」で、agy の hook は確認の待ちを知らせない（確認の前に呼ばれる hook は、確認の有無で変わらない）。確認を出す agy は、確認で止まっている間も作業中に見え、このモデルの中で正しく表せない。agy の設定で確認ありにしていても、引数が勝つ。引数を付けても、質問（[plugin-package](plugin-package.md) の event→state で待ちとして報告する）・[フォルダの信頼](#agy-のフォルダの信頼)の確認・agy の拒否の規則と禁止コマンドは残る。
+agy には、コマンド実行などの 1 手ごとの確認を出させない引数（`--dangerously-skip-permissions`）を付ける（`agy --dangerously-skip-permissions …`・`agy --dangerously-skip-permissions --conversation <id> …`）。確認の待ちを知らせるのは[端末への状態の通知](notify.md#codexagy-の状態)だけで、agy の hook は知らせない（確認の前に呼ばれる hook は、確認の有無で変わらない）。通知が届かないタブ（tmux の中など）では、確認を出す agy は、確認で止まっている間も作業中に見え、待ちを知る手段が無い。agy の設定で確認ありにしていても、引数が優先される。引数を付けても、質問（[plugin-package](plugin-package.md) の event→state で待ちとして報告する）・[フォルダの信頼](#agy-のフォルダの信頼)の確認・agy の拒否の規則と禁止コマンドは残る。
 
 既定起動で付くのは Orbe が組む agy のコマンドすべてで、タブのシェルで手で始めた会話を Orbe が再開するとき（復元・⇧⌘T・制御 API の再開）にも付く。再開のコマンドを組む時点では、会話が確認ありで始まったかを知る材料が無い（hook の報告に無い）ため。タブのシェルで手で打つ `agy` には付かない。省くのは agent の 1 手ごとの確認だけで、「この中身を実行してよいか」を人が決める手続き——agy のフォルダの信頼、codex の hook の承認（[plugin-package](plugin-package.md#codex-の-hook-の承認)）——は飛ばさない。この引数を知らない agy は起動に失敗する（いつの版から在るかは確かめていない。1.4.0 には在る）。
 
@@ -56,13 +56,13 @@ agy には、コマンド実行などの 1 手ごとの確認を出させない�
 
 ## agy のフォルダの信頼
 
-agy は信頼していないフォルダで起動すると、信頼するかの確認の画面を出す。最初の入力を添えない起動では、確認の画面の間 hook が呼ばれないので、タブの状態は出ない。最初の入力を添えた起動では、確認の画面を出したまま会話が作られ、入力がモデルへ送られる。hook も通常どおり呼ばれ、タブの状態は working から done になる。この場合に、会話が進んだ後で確認へ応えるとどうなるかは確かめていない。信頼はフォルダのパスの完全一致で、信頼済みのリポジトリの worktree も、信頼済みフォルダの子も、別のフォルダとして確認が出る——新しい worktree での起動は、毎回この確認に当たる。確認を出させない引数（`--dangerously-skip-permissions`）でも確認は消えない。Orbe は agy の設定に信頼を書き込まず、信頼を渡す引数も付けない。フォルダの信頼は、そのフォルダに置かれた hook などを実行してよいかを人が決める手続きで、Orbe は飛ばさない（[起動形態](#起動形態)）。
+agy は信頼していないフォルダで起動すると、信頼するかの確認の画面を出す。確認の間、タブは `waiting` になる（[端末への状態の通知](notify.md#codexagy-の状態)による。通知が届かないタブでは状態は出ない）。会話はまだ始まっていないので、会話 ID は無い。最初の入力を添えた起動では、入力は信頼した後に送られる（agy 1.5.32 以上。1.6.5 の実物で確かめた）。信頼はフォルダのパスの完全一致で、信頼済みのリポジトリの worktree も、信頼済みフォルダの子も、別のフォルダとして確認が出る——新しい worktree での起動は、毎回この確認に当たる。確認を出させない引数（`--dangerously-skip-permissions`）でも確認は消えない。Orbe は agy の設定に信頼を書き込まず、信頼を渡す引数も付けない。フォルダの信頼は、そのフォルダに置かれた hook などを実行してよいかを人が決める手続きで、Orbe は飛ばさない（[起動形態](#起動形態)）。
 
 ## 外部からの起動
 
 制御 API と `orb agent spawn` / `orb agent resume`（[control/cli](../control/cli.md)）からも起こせる。**GUI と同じ経路**を通る——新しく起こすのは GUI と同じ 1 本の関数で、絶対パス直起動（カスタム設定時は `/bin/sh -c --`）・PATH 注入・cwd フォールバックの組成をそのまま共有し、再開は[会話の再開の組み立て](#会話の再開の組み立て)の 1 か所を通り、未設定時は絶対パス直起動・カスタム設定時は `/bin/sh -c --` で起動する。起動のされ方が入口ごとに割れると、その差は「GUI からは動くが CLI からは動かない」という遠い形で出る。
 
-外部起動だけが持つのは対象 workspace の指定で、**指定しても前面化しない**（[control/api](../control/api.md) の mount 境界）。外部起動（`spawn_agent`）の起動対象と既定解決は外部 CLI（`claude` / `codex` / `agy`）に限定する。`default-agent` が `"harness"` に設定されている場合でも外部 CLI の先頭へフォールバックし、明示 `"harness"` 指定は未検出エラーで拒否する。
+外部起動だけが持つのは対象 workspace の指定で、**指定しても前面化しない**（[control/api](../control/api.md#境界)）。外部起動（`spawn_agent`）の起動対象と既定解決は外部 CLI（`claude` / `codex` / `agy`）に限定する。`default-agent` が `"harness"` に設定されている場合でも外部 CLI の先頭へフォールバックし、明示 `"harness"` 指定は未検出エラーで拒否する。
 
 resume 起動は永続復元だけでなく `orb agent resume` からも走る。セッション ID は `orb tab list --json` の `agentSessionId`（hook 報告が入ってから値を持つ）から取る。
 

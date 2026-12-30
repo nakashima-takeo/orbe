@@ -6,7 +6,7 @@ enum FakeHarnessCall: Equatable {
   case status(workspaceId: UUID?, dir: String?)
   case pluginList(workspaceId: UUID?, dir: String?)
   case pluginSet(plugin: String, enabled: Bool?, scope: HarnessControlScope)
-  case roleList(workspaceId: UUID?, dir: String?)
+  case agentList(workspaceId: UUID?, dir: String?)
   case priorityList
   case prioritySet(chain: [HarnessFallbackCandidate])
   case priorityNoteSet(key: HarnessFallbackCandidateKey, note: String?)
@@ -32,9 +32,9 @@ extension FakeControlTarget {
     return outcome(["ok": true, "plugin": plugin])
   }
 
-  func controlHarnessRoleList(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError> {
-    harnessCalls.append(.roleList(workspaceId: workspaceId, dir: dir))
-    return outcome(["roles": [Any]()])
+  func controlHarnessAgentList(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError> {
+    harnessCalls.append(.agentList(workspaceId: workspaceId, dir: dir))
+    return outcome(["agents": [Any]()])
   }
 
   func controlHarnessPriorityList() -> Result<Any, ControlError> {

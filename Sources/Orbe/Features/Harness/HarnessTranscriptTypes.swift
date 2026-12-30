@@ -144,10 +144,10 @@ struct HarnessExcludedMCPServer: Codable, Equatable, Sendable {
 
 struct HarnessConnectedEntry: Equatable, Sendable {
   let resumed: Bool
-  let agent: String
+  let acpAgent: String
   let version: String
-  let role: String?
-  let roleSource: HarnessRoleSource?
+  let agent: String?
+  let agentSource: HarnessExtensionSource?
   let systemPromptDelivery: HarnessSystemPromptDelivery
   let tools: [String]
   let model: String?
@@ -157,8 +157,8 @@ struct HarnessConnectedEntry: Equatable, Sendable {
 struct HarnessAgentStartedEntry: Equatable, Sendable {
   let child: String
   let childKind: HarnessAgentKind
-  let role: String?
-  let roleSource: HarnessRoleSource?
+  let agent: String?
+  let agentSource: HarnessExtensionSource?
   let skill: String?
   let group: String?
   let model: String?
@@ -170,24 +170,8 @@ struct HarnessAgentStartedEntry: Equatable, Sendable {
 enum HarnessToolRejectReason: String, Codable, Equatable, Sendable {
   case interrupted
   case skillUnavailable = "skill-unavailable"
-  case roleUnavailable = "role-unavailable"
+  case agentUnavailable = "agent-unavailable"
   case fallbackExhausted = "fallback-exhausted"
-}
-
-extension HarnessToolRejectReason {
-  init(from decoder: Decoder) throws {
-    let container = try decoder.singleValueContainer()
-    let raw = try container.decode(String.self)
-    if raw == "role-skill-unavailable" {
-      self = .skillUnavailable
-      return
-    }
-    guard let reason = Self(rawValue: raw) else {
-      throw DecodingError.dataCorruptedError(
-        in: container, debugDescription: "unknown tool reject reason: \(raw)")
-    }
-    self = reason
-  }
 }
 
 enum HarnessGroupWaitingFor: Equatable, Sendable {

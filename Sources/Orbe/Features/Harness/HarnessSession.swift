@@ -68,7 +68,7 @@ final class HarnessSession {
   let seq: Int
   var kind: HarnessAgentKind
   weak var parent: HarnessSession?
-  let roleIdentity: HarnessRoleIdentity?
+  let agentIdentity: HarnessAgentIdentity?
   let transcript: HarnessTranscript
   let autoFallbackDisabled: Bool
   var recoveryWait: HarnessSessionRecoveryWait?
@@ -79,7 +79,7 @@ final class HarnessSession {
   var requestedInitialModel: String?
   let requestedInitialModelMode: HarnessACPInitialModelMode
   let resumedModelMode: HarnessACPInitialModelMode
-  var initialRoleDefinition: HarnessRoleDefinition?
+  var initialAgentDefinition: HarnessAgentDefinition?
   var currentModel: String? {
     didSet { if oldValue != currentModel { currentModelRevision &+= 1 } }
   }
@@ -128,11 +128,11 @@ final class HarnessSession {
     self.seq = config.seq
     self.kind = config.kind
     self.parent = config.parent
-    self.roleIdentity = config.roleIdentity
+    self.agentIdentity = config.agentIdentity
     self.requestedInitialModel = config.requestedInitialModel
     self.requestedInitialModelMode = config.requestedInitialModelMode
     self.resumedModelMode = config.resumedModelMode
-    self.initialRoleDefinition = config.initialRoleDefinition
+    self.initialAgentDefinition = config.initialAgentDefinition
     self.currentModel = config.restoredModel
     self.initialEffort = config.effort
     self.desiredEffort = config.restoredAgentSessionId == nil ? nil : config.effort?.effort
@@ -143,8 +143,8 @@ final class HarnessSession {
   }
 
   var parentId: String? { parent?.id }
-  var role: String? { roleIdentity?.name }
-  var roleSource: HarnessRoleSource? { roleIdentity?.source }
+  var agent: String? { agentIdentity?.name }
+  var agentSource: HarnessExtensionSource? { agentIdentity?.source }
   var isRoot: Bool { parent == nil }
   nonisolated static let maxNestingDepth = 10
   var nestingDepth: Int {
@@ -233,8 +233,8 @@ final class HarnessSession {
       seq: seq,
       kind: kind,
       parentId: parentId,
-      role: role,
-      roleSource: roleSource,
+      agent: agent,
+      agentSource: agentSource,
       model: currentModel,
       effort: usedEffort,
       agentSessionId: agentSessionId,

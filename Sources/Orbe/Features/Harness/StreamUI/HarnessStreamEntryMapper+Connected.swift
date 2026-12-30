@@ -2,16 +2,16 @@ import Foundation
 
 extension HarnessStreamEntryMapper {
   static func mapConnected(id: String, info: HarnessConnectedEntry) -> HarnessStreamLogItem {
-    let safeAgent = HarnessTextSanitizer.sanitizeTitle(info.agent)
+    let safeACPAgent = HarnessTextSanitizer.sanitizeTitle(info.acpAgent)
     let safeVersion = HarnessTextSanitizer.sanitizeOptionalTitle(info.version)
     let safeModel = HarnessTextSanitizer.sanitizeOptionalTitle(info.model)
     let versionSuffix = safeVersion.map { " \($0)" } ?? ""
     let modelSuffix = safeModel.map { " / \($0)" } ?? ""
     var body = BodyBuilder()
-    if let role = HarnessTextSanitizer.sanitizeOptionalTitle(info.role) {
-      body.appendDetailLine(.raw(role))
+    if let agent = HarnessTextSanitizer.sanitizeOptionalTitle(info.agent) {
+      body.appendDetailLine(.raw(agent))
     }
-    if let source = info.roleSource { body.appendDetailLine(roleLayerDetail(source)) }
+    if let source = info.agentSource { body.appendDetailLine(agentLayerDetail(source)) }
     let delivery = info.systemPromptDelivery == .standard ? "standard" : "antigravityMeta"
     body.appendDetailLine(.formatString(.harnessLogDetailSystemPrompt, delivery))
     if !info.tools.isEmpty {
@@ -25,7 +25,7 @@ extension HarnessStreamEntryMapper {
     let hasExclusions = !info.excludedMCPServers.isEmpty
     return makeLog(
       id: id, dot: hasExclusions ? .warning : .chevron, verb: .key(.harnessLogVerbConnected),
-      main: .raw("\(safeAgent)\(versionSuffix)\(modelSuffix)"),
+      main: .raw("\(safeACPAgent)\(versionSuffix)\(modelSuffix)"),
       note: hasExclusions
         ? .joined(
           separator: " · ",

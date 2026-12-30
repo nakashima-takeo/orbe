@@ -41,7 +41,7 @@ extension WindowControllerReconnectTests {
     XCTAssertEqual(replaced.ending, .outOfWindow)
   }
 
-  func testATabRenumberedInTheBackgroundStartsWhenItIsShown() throws {
+  func testARenumberedTabThatWasChosenStartsEvenInTheBackground() throws {
     let wc = try open([.terminal(cwd: "/tmp")])
     let tab = try XCTUnwrap(wc.current.selectedTab)
     let taken = tab.id
@@ -56,7 +56,8 @@ extension WindowControllerReconnectTests {
     ])
 
     XCTAssertNotEqual(tab.id, taken)
-    XCTAssertFalse(tab.activated, "画面が無くシェルを起動できないのに、起動したことにしている")
+    XCTAssertEqual(terminal(tab.id)?.launches.count, 1)
+    XCTAssertNil(terminal(tab.id)?.view, "表示していないタブの画面を作っている")
     wc.switchWorkspace(to: indexes[1])
     XCTAssertEqual(terminal(tab.id)?.launches.count, 1)
     XCTAssertEqual(terminal(tab.id)?.isInWindow, true)

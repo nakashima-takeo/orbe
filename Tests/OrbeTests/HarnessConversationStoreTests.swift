@@ -54,8 +54,8 @@ final class HarnessConversationStoreTests: OrbeTestCase {
       seq: 1,
       kind: kind,
       parentId: nil,
-      role: nil,
-      roleSource: nil,
+      agent: nil,
+      agentSource: nil,
       model: model,
       agentSessionId: agentSessionId,
       startSeq: startSeq,
@@ -68,8 +68,8 @@ final class HarnessConversationStoreTests: OrbeTestCase {
     seq: Int = 2,
     kind: HarnessAgentKind = .codex,
     parentId: String = "s1",
-    role: String = "worker",
-    roleSource: HarnessRoleSource = .repository,
+    agent: String = "worker",
+    agentSource: HarnessExtensionSource = .repository,
     model: String? = "fake-large",
     agentSessionId: String = "agent-s2",
     startSeq: Int = 0,
@@ -80,8 +80,8 @@ final class HarnessConversationStoreTests: OrbeTestCase {
       seq: seq,
       kind: kind,
       parentId: parentId,
-      role: role,
-      roleSource: roleSource,
+      agent: agent,
+      agentSource: agentSource,
       model: model,
       agentSessionId: agentSessionId,
       startSeq: startSeq,
@@ -171,7 +171,7 @@ final class HarnessConversationStoreTests: OrbeTestCase {
       model: "fake-large", agentSessionId: "agent-s1-v2", startSeq: 1,
       entries: [.message(text: "root-1")])
     let updatedChild = makeChildItem(
-      kind: .agy, role: "tampered", roleSource: .user, model: "fake-small",
+      kind: .agy, agent: "tampered", agentSource: .user, model: "fake-small",
       agentSessionId: "agent-s2-v2", startSeq: 1, entries: [.message(text: "child-1")])
     XCTAssertTrue(
       store.syncConversation(
@@ -194,8 +194,8 @@ final class HarnessConversationStoreTests: OrbeTestCase {
       loaded.sessions[0].entries, [.message(text: "root-0"), .message(text: "root-1")])
     XCTAssertEqual(loaded.sessions[0].model, "fake-large")
     XCTAssertEqual(loaded.sessions[1].kind, .agy, "子の CLI 種別はセッション内ハンドオフで更新する")
-    XCTAssertEqual(loaded.sessions[1].role, "worker")
-    XCTAssertEqual(loaded.sessions[1].roleSource, .repository)
+    XCTAssertEqual(loaded.sessions[1].agent, "worker")
+    XCTAssertEqual(loaded.sessions[1].agentSource, .repository)
     XCTAssertEqual(
       loaded.sessions[1].entries,
       [.message(text: "child-0"), .message(text: "child-1")]
@@ -309,7 +309,8 @@ extension HarnessConversationStoreTests {
       .toolContent(id: "t1", title: "run", content: [diff]),
       .connected(
         .init(
-          resumed: true, agent: "fake", version: "0.1", role: "worker", roleSource: .repository,
+          resumed: true, acpAgent: "fake", version: "0.1", agent: "worker",
+          agentSource: .repository,
           systemPromptDelivery: .antigravityMeta, tools: ["Skill", "Agent"], model: "fake-small"
         )),
       .released(exited: true),
@@ -318,7 +319,7 @@ extension HarnessConversationStoreTests {
       .skillAccepted(skill: "review", args: "--fast"),
       .agentStarted(
         .init(
-          child: "s2", childKind: .codex, role: "worker", roleSource: .user,
+          child: "s2", childKind: .codex, agent: "worker", agentSource: .user,
           skill: "review", group: "g1", model: "fake-large", assigned: true
         )),
       .agentResumed(child: "s2", childKind: .codex, group: "g1"),
