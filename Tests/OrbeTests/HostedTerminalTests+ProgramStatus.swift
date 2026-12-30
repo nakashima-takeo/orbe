@@ -22,7 +22,8 @@ extension HostedTerminalTests {
 
     let answer = try probe.ask(
       "\u{1b}]7501;?\u{1b}\\" + twice(Self.commandEnd) + twice(Self.fullReset) + part
-        + Self.blocked + part + twice(Self.commandEnd) + Self.blocked + twice(Self.fullReset),
+        + Self.blocked + part + twice(Self.commandEnd) + Self.blocked + twice(Self.fullReset)
+        + twice(Self.commandEnd),
       typing: shell.type)
 
     XCTAssertTrue(answer.reply.hasPrefix("\u{1b}]7501;?"), answer.reply.debugDescription)
@@ -33,7 +34,8 @@ extension HostedTerminalTests {
     let clear = TerminalReport.programStatus(ProgramStatus(state: .clear), receivedAt: nil)
     let reports = try shell.reports()
     XCTAssertEqual(
-      reports.map(\.withoutTime), [blocked, .commandEnd(receivedAt: nil), blocked, clear])
+      reports.map(\.withoutTime),
+      [blocked, .commandEnd(receivedAt: nil), blocked, clear, .commandEnd(receivedAt: nil)])
     for report in reports {
       switch report {
       case .programStatus(_, let receivedAt?), .commandEnd(let receivedAt?):
