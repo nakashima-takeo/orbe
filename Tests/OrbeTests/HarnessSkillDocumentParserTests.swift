@@ -36,7 +36,6 @@ final class HarnessSkillDocumentParserTests: OrbeTestCase {
     assertRejected([
       "列 0 のタブ": ("name: s\ndescription: d\n\tlicense: x", .tabIndentation),
       "重複キー": ("name: s\ndescription: d\nlicense: a\nlicense: b", .duplicateKey("license")),
-      "name 直後のインデント行": ("name: s\n  extra\ndescription: d", .invalidIndentation),
       "無視するキーの値の Bidi 制御": (
         "name: s\ndescription: d\nmetadata:\n  x: a\u{202E}b", .forbiddenCharacter
       ),

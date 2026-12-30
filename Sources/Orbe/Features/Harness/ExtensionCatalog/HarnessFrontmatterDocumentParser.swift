@@ -235,19 +235,21 @@ enum HarnessFrontmatterDocumentParser {
   private static func startsBlockCollection(_ line: ScalarSlice, lineNumber: Int) -> Bool {
     let content = skipHorizontalSpaces(line)
     if isDashLine(content) { return true }
+    if content.first == "\"" || content.first == "'" { return false }
     return line.first == " " && (try? parseKey(content, lineNumber: lineNumber)) != nil
   }
 
   private static func parseFieldValue(
     rest: ScalarSlice, lines: [ScalarSlice], index: Int
   ) throws -> (ScalarValue, Int) {
-    let lineNumber = firstFrontmatterLine + index
     if rest.isEmpty || rest.first == "#" {
       let next = lines[(index + 1)...].firstIndex { !isBlankOrCommentLine($0) } ?? lines.endIndex
-      guard next < lines.endIndex,
-        startsBlockCollection(lines[next], lineNumber: firstFrontmatterLine + next)
-      else { return (.null, next) }
-      return (.collection, skipIgnoredValue(rest: rest, lines: lines, from: next))
+      guard next < lines.endIndex else { return (.null, next) }
+      if startsBlockCollection(lines[next], lineNumber: firstFrontmatterLine + next) {
+        return (.collection, skipIgnoredValue(rest: rest, lines: lines, from: next))
+      }
+      guard lines[next].first == " " else { return (.null, next) }
+      return try parseFlowScalar(skipHorizontalSpaces(lines[next]), lines: lines, index: next)
     }
     if rest.first == "|" || rest.first == ">" {
       let (text, next) = try parseBlockScalar(header: rest, lines: lines, from: index + 1)
@@ -258,7 +260,7 @@ enum HarnessFrontmatterDocumentParser {
       try verifyTrailingComment(trailing, lineNumber: firstFrontmatterLine + next - 1)
       return (.collection, next)
     }
-    return (try parseSingleLineScalar(rest, lineNumber: lineNumber), index + 1)
+    return try parseFlowScalar(rest, lines: lines, index: index)
   }
 
   static func validateDescription(
