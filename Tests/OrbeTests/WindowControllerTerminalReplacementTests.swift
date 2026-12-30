@@ -33,6 +33,10 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
     return WindowController(window: window, terminals: tabTerminals, presentsUI: presentsUI)
   }
 
+  func waitUntilEveryTabStarts() {
+    pumpMain(until: { terminals.allSatisfy { !$0.launches.isEmpty } }, "前提: どのタブも起動している")
+  }
+
   func connect(to wc: WindowController) -> ControlWire {
     let wire = ControlWire(target: nil)
     ControlServer.shared.target = wc
@@ -95,7 +99,9 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
 
   func testATerminalAskingToCloseClosesItsTabAsAProcessEndAndEndsAfterLeavingTheWindow() throws {
     let wc = try restore(tabCounts: [2])
-    pumpMain(until: { terminals.allSatisfy(\.isInWindow) }, "前提: どのタブの画面もウィンドウに載っている")
+    waitUntilEveryTabStarts()
+    wc.select(1)
+    XCTAssertTrue(terminals.allSatisfy(\.isInWindow), "前提: どのタブの画面もウィンドウに載っている")
     let asking = wc.current.tabs[0]
     let remaining = wc.current.tabs[1]
     setReportedState(asking, "idle", sessionId: "s-1")
@@ -110,8 +116,8 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
 
   func testRemovingAWorkspaceEndsAllItsTerminalsAfterTheyLeaveTheWindow() throws {
     let wc = try restore(tabCounts: [2, 1])
-    pumpMain(
-      until: { terminals[..<2].allSatisfy(\.isInWindow) }, "前提: 前面の workspace の画面がウィンドウに載っている")
+    wc.select(1)
+    XCTAssertTrue(terminals[..<2].allSatisfy(\.isInWindow), "前提: 前面の workspace の画面がウィンドウに載っている")
 
     _ = try wc.controlRemoveWorkspace(workspaceId: wc.current.id).get()
 

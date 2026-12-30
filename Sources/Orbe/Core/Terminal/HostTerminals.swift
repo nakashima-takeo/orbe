@@ -23,6 +23,7 @@ final class HostTerminals: TabTerminals {
   var onLost: ((_ showsNotice: Bool) -> Void)?
   let responseLimit: DispatchTimeInterval
   private(set) var settings = Ghostty.shared.hostSettings
+  var sizeInWindow: TerminalSize?
   private(set) var hostState: HostState {
     didSet { if hostState != oldValue { terminals.forEach { $0.updateStatus() } } }
   }
@@ -63,6 +64,11 @@ final class HostTerminals: TabTerminals {
   }
 
   var canStartTerminals: Bool { hostState == .connected }
+
+  // セルの大きさの 0 は、不明を表す。
+  var sizeWithoutScreen: TerminalSize {
+    sizeInWindow ?? TerminalSize(columns: 80, rows: 24, cellWidth: 0, cellHeight: 0)
+  }
 
   var needsConfirmQuit: Bool {
     (awaitsRemainingHost && settings.closeConfirmation != .never)

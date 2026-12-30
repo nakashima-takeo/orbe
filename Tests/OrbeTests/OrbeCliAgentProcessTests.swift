@@ -107,7 +107,7 @@ final class OrbeCliAgentProcessTests: OrbeTestCase {
     XCTAssertEqual(background["active"] as? Bool, false, "背景のまま")
     XCTAssertEqual(
       background["activated"] as? Bool, true,
-      "新規タブの off-screen materialize は workspace の現在状態に反映する")
+      "新規タブのシェルの起動は workspace の現在状態に反映する")
 
     waitForTabText(control, tab: tab, contains: fake.marker)
 
@@ -119,14 +119,9 @@ final class OrbeCliAgentProcessTests: OrbeTestCase {
     XCTAssertEqual(pressed.status, 0, "背景タブへの send_key が失敗した: \(pressed.stderr)")
     waitForTabText(control, tab: tab, contains: probe, times: 2)
 
-    let surface = try XCTUnwrap(
-      control.target.controlResolveTab(tab)?.surface, "返った tabId がタブに解決できない")
-    let foreground = try XCTUnwrap(
-      control.target.current.tabs.first?.surface?.bounds.size, "前面 WS にタブが無い")
-    XCTAssertGreaterThan(foreground.width, 0, "前提: 前面の端末面が実サイズを持つ")
-    XCTAssertEqual(
-      surface.bounds.size, foreground,
-      "背景 WS のタブが前面の端末面と同じ実サイズで起きていない（pty が libghostty 既定サイズのまま残る）")
+    XCTAssertNil(
+      try XCTUnwrap(control.target.controlResolveTab(tab), "返った tabId がタブに解決できない").surface,
+      "見えないタブの画面を作っている")
   }
 
   func testAgentSpawnRejectsBothTextSources() {

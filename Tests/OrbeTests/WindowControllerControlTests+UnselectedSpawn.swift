@@ -14,9 +14,10 @@ extension WindowControllerControlTests {
     ).get()
 
     let opened = try XCTUnwrap(wc.controlResolveTab(tabId))
-    XCTAssertTrue(waitUntil { opened.surface?.surfacePtr != nil }, "起こしたタブは起きる")
+    XCTAssertTrue(
+      waitUntil { opened.terminalBody?.terminal.hasRunningShell == true }, "起こしたタブは起きる")
     XCTAssertTrue(wc.activeTab === shown, "選んでいるタブは変わらない")
-    XCTAssertTrue(opened.terminal!.isHiddenOrHasHiddenAncestor, "起こしたタブは見えない")
+    XCTAssertNil(opened.terminal, "見えないタブの画面を作っている")
     XCTAssertFalse(shown.terminal!.isHiddenOrHasHiddenAncestor, "見えているタブは変わらない")
   }
 

@@ -1,28 +1,19 @@
-import GhosttyKit
+import OrbeTerminalCore
 import XCTest
 
 @testable import Orbe
 
 final class ControlKeyParseTests: OrbeTestCase {
-  private func mods(_ raw: UInt32) -> ghostty_input_mods_e { ghostty_input_mods_e(rawValue: raw) }
-
-  private func char(
-    _ text: String, unshifted: UInt32, mods rawMods: UInt32 = 0, consumed rawConsumed: UInt32 = 0
-  ) -> SurfaceKeyInput {
-    SurfaceKeyInput(
-      keycode: SurfaceKeyInput.noKeycode, text: text, unshiftedCodepoint: unshifted,
-      mods: mods(rawMods), consumedMods: mods(rawConsumed))
-  }
-
-  func testPlainSingleChar() {
-    XCTAssertEqual(ControlKey.parse("a"), char("a", unshifted: 0x61))
-    XCTAssertEqual(ControlKey.parse("A"), char("a", unshifted: 0x61))
-  }
-
-  func testAltAliasesParseAsAlt() throws {
-    let alt = try XCTUnwrap(ControlKey.parse("alt+b"))
-    for spec in ["option+b", "opt+b", "meta+b"] {
-      XCTAssertEqual(ControlKey.parse(spec), alt, spec)
+  func testKeysAreReadWithTheirModifiers() {
+    let expected: [String: TerminalKeyPress] = [
+      "a": .init(.character("a")), "A": .init(.character("a")), "あ": .init(.character("あ")),
+      "shift+é": .init(.character("é"), modifiers: .shift),
+      "ctrl+shift+PageUp": .init(.named(.pageUp), modifiers: [.control, .shift]),
+      "cmd+left": .init(.named(.left), modifiers: .command),
+    ]
+    for (spec, key) in expected { XCTAssertEqual(ControlKey.parse(spec), key, spec) }
+    for spec in ["alt+b", "option+b", "opt+b", "meta+b"] {
+      XCTAssertEqual(ControlKey.parse(spec), .init(.character("b"), modifiers: .alt), spec)
     }
   }
 
@@ -32,14 +23,5 @@ final class ControlKeyParseTests: OrbeTestCase {
     ] {
       XCTAssertNil(ControlKey.parse(spec), spec.debugDescription)
     }
-  }
-
-  func testNonAsciiSingleScalar() {
-    XCTAssertEqual(ControlKey.parse("あ"), char("あ", unshifted: 0x3042))
-    XCTAssertEqual(
-      ControlKey.parse("shift+é"),
-      char(
-        "É", unshifted: 0xE9, mods: GHOSTTY_MODS_SHIFT.rawValue,
-        consumed: GHOSTTY_MODS_SHIFT.rawValue))
   }
 }

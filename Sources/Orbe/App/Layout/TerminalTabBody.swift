@@ -1,5 +1,6 @@
 import AppKit
 import OrbeSessionLog
+import OrbeTerminalCore
 import OrbeTerminalWire
 
 final class TerminalTabBody {
@@ -10,7 +11,6 @@ final class TerminalTabBody {
   var localization = LocalizationStore(language: .systemDefault)
   private(set) var terminal: any TabTerminal
   private(set) var face: SurfaceScrollView?
-  private var unshownFace: SurfaceScrollView?
   var surfaceView: SurfaceView? { face?.surfaceView }
 
   var onTitleChange: (() -> Void)?
@@ -73,39 +73,21 @@ final class TerminalTabBody {
 
   func makeFace() {
     guard face == nil else { return }
-    face = unshownFace ?? newFace()
-    unshownFace = nil
-    face?.show(terminal.status)
-  }
-
-  private func newFace() -> SurfaceScrollView {
     let surfaceView = SurfaceView(frame: .zero, terminal: terminal)
     surfaceView.onWindowCommand = { [weak self] command in self?.onWindowCommand?(command) }
     let face = SurfaceScrollView(surfaceView: surfaceView)
     face.onRecover = { [weak self] in self?.terminal.recover() }
-    return face
+    face.show(terminal.status)
+    self.face = face
   }
 
-  func paste(_ text: String) {
-    prepareForInput()
-    terminal.paste(text)
-  }
-
-  func press(_ key: SurfaceKeyInput) {
-    prepareForInput()
-    terminal.press(key)
-  }
-
-  private func prepareForInput() {
-    guard terminal.acceptsInput, face == nil, unshownFace == nil else { return }
-    let face = newFace()
-    face.surfaceView.attachSurface()
-    unshownFace = face
-  }
+  func paste(_ text: String) { terminal.paste(text) }
+  func press(_ key: TerminalKeyPress) { terminal.press(key) }
 
   func renumber(_ id: Int, with replacement: any TabTerminal) -> any TabTerminal {
     tabId = id
     mayHaveShell = false
+    replacement.isAwaitingStart = terminal.isAwaitingStart
     return replaceTerminal(with: replacement)
   }
 
@@ -115,7 +97,7 @@ final class TerminalTabBody {
     replaced.onStatusChange = nil
     terminal = replacement
     wireTerminal()
-    (face, unshownFace) = (nil, nil)
+    face = nil
     return replaced
   }
 

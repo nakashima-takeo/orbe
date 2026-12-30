@@ -23,7 +23,7 @@ extension WindowController {
     } else {
       reconcileContent()
       refreshChrome()
-      scheduleHiddenMounts(for: current)
+      scheduleHiddenWakes(for: current)
     }
     scheduleSave()
     if showsNotice, presentsUI { showReopenedNotice() }

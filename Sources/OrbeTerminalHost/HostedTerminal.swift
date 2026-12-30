@@ -78,6 +78,14 @@ final class HostedTerminal: @unchecked Sendable {
     perform(for: sender) { [self] in process.write(input) }
   }
 
+  func press(_ key: TerminalKeyPress, from sender: (any TerminalReceiver)? = nil) {
+    perform(for: sender) { [self] in process.write(screen.encoded(key)) }
+  }
+
+  func paste(_ text: [UInt8], from sender: (any TerminalReceiver)? = nil) {
+    perform(for: sender) { [self] in process.write(screen.encoded(pasting: text)) }
+  }
+
   func resize(_ size: TerminalSize, from sender: (any TerminalReceiver)? = nil) {
     perform(for: sender) { [self] in
       if exit == nil { changeSize(size) }
