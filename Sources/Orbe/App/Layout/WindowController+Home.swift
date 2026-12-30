@@ -62,7 +62,7 @@ extension WindowController {
     stream.leaveHome(sending: input, animated: animated) { [weak self] in
       if self?.statusModel.arrival?.tabId == tabId { self?.statusModel.arrival = nil }
     }
-    refreshChrome()
+    session.notify(.chromeChanged)
   }
 
   func syncHomeScreen() {

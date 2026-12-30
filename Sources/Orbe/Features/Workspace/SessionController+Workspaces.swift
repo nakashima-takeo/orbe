@@ -32,13 +32,13 @@ extension SessionController {
 
   func renameWorkspace(_ index: Int, to name: String) {
     guard store.renameWorkspace(index, to: name) else { return }
-    if index == activeWorkspace { notify(.chromeChanged) }
+    notify(.chromeChanged)
     scheduleSave()
   }
 
   func setWorkspaceDir(_ index: Int, to path: String) {
     guard store.setWorkspaceDir(index, to: path) else { return }
-    if index == activeWorkspace { notify(.chromeChanged) }
+    notify(.chromeChanged)
     scheduleSave()
     onWorkspaceDirChanged?()
   }

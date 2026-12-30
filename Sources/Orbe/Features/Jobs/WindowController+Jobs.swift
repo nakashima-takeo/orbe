@@ -41,7 +41,7 @@ extension WindowController {
     }
     runner.harness.onHubChange = { [weak self] in
       self?.rebindConversation($0)
-      self?.refreshChrome()
+      self?.session.notify(.chromeChanged)
     }
     runner.onRunsEnded = { [weak self] in self?.resumeConversationsAwaitingJobs() }
     runner.onRunResumed = { [weak self] run in
@@ -198,7 +198,7 @@ extension WindowController {
     where body.isAwaitingJob && !session.isUsedByJobRun(body.conversationId) {
       rebindConversation(body.conversationId)
     }
-    refreshChrome()
+    session.notify(.chromeChanged)
   }
 
   private func folder(of conversation: UUID) -> String? {

@@ -26,6 +26,12 @@ extension SessionController {
     applySetting(SettingChange(SettingKeys.defaultAgent, command), scope: scope)
   }
 
+  func setLanguage(_ language: Language) {
+    localization.language = language
+    AppStatePersistence.update { $0.preferredLanguage = language.rawValue }
+    notify(.chromeChanged)
+  }
+
   func collectCustomSoundGarbage() {
     var referenced: Set<String> = []
     var layers = [settingsStore.global]

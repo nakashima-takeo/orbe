@@ -67,10 +67,8 @@ extension WindowController {
     }
     p.onSelectLanguage = { [weak self] language in
       guard let self else { return }
-      self.localization.language = language
+      self.session.setLanguage(language)
       self.onLanguageChanged?()
-      self.refreshChrome()
-      AppStatePersistence.update { $0.preferredLanguage = language.rawValue }
     }
     p.onPreviewSound = { [weak self] source, event, volume in
       guard let self else { return }
