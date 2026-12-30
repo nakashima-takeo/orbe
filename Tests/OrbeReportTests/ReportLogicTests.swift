@@ -162,6 +162,8 @@ final class ReportLogicTests: XCTestCase {
       "codex review --uncommitted",
       "codex -a never -c k=v exec x",
       "codex --model=m --search exec x",
+      "codex --image=a.png exec x",
+      "codex -i a.png b.png -m m exec x",
     ] {
       XCTAssertTrue(isNonInteractiveCodex(commandLine), commandLine)
     }
@@ -182,6 +184,8 @@ final class ReportLogicTests: XCTestCase {
       "codex --no-daemon",
       "codex --no-daemon resume review",
       "codex -p review",
+      "codex --no-daemon -i a.png review",
+      "codex --image a.png - exec",
       "codex -- exec",
       "codex app-server --listen stdio://",
     ] {
