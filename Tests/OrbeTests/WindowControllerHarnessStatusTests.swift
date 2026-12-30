@@ -79,7 +79,7 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let opened = try XCTUnwrap(wc.session.openHarnessTab(workspaceIndex: 0, cwd: repo.root))
     let harnessTab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
@@ -181,7 +181,7 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let opened = try XCTUnwrap(
       wc.session.openHarnessTab(workspaceIndex: 0, cwd: repo.root, selects: true))
@@ -235,7 +235,7 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let opened = try XCTUnwrap(
       wc.session.openHarnessTab(workspaceIndex: 0, cwd: repo.root, selects: true))

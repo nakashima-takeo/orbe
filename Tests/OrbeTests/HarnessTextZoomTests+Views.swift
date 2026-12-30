@@ -204,7 +204,7 @@ extension HarnessTextZoomTests {
     holdUntilTestEnds(window)
     addTeardownBlock {
       MainActor.assumeIsolated {
-        controller.finalizeHarnessForTermination()
+        controller.session.finalizeHarnessForTermination()
         nextTurn()
       }
     }

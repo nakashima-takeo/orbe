@@ -32,7 +32,7 @@ extension WindowControllerHarnessSettingsTests {
     let wc = WindowController(window: OrbeWindowFake())
     defer {
       HarnessEngineTestSupport.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     try verifyApprovalPolicyControlApi(wc: wc, wsId: wsId)

@@ -70,7 +70,7 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
     let wc = try launch()
     defer {
       HarnessEngineTestSupport.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let agentPalette = try openPalette(wc, target: .cli)
@@ -106,7 +106,7 @@ final class WindowControllerPaletteFirstInputTests: OrbeTestCase {
     let wc = try launch()
     defer {
       HarnessEngineTestSupport.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let palette = try openPalette(wc, target: .cli)
 

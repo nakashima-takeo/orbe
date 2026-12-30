@@ -32,7 +32,7 @@ final class JobConversationTabTests: OrbeTestCase {
   override func tearDown() {
     runner.closeAndStop()
     pumpMain(until: { runner.isIdle }, timeout: 20, "会話が残っている")
-    wc.finalizeHarnessForTermination()
+    wc.session.finalizeHarnessForTermination()
     super.tearDown()
   }
 

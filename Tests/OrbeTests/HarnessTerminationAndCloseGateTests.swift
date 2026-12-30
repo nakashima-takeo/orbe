@@ -69,7 +69,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
       ], terminals: terminals)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let delegate = AppDelegate.failingOnConfirmation()
@@ -207,7 +207,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     let wc = try restoreWorkspaces(
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])],
       terminals: terminals)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let delegate = AppDelegate.failingOnConfirmation()
     var replies: [Bool] = []
     delegate.replyToShouldTerminate = { replies.append($0) }
@@ -230,7 +230,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
           name: "main", rootPath: repo.root, activeTab: 0,
           tabs: [.harness(cwd: repo.root, conversationId: UUID())])
       ], terminals: terminals)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let doc = try wc.faces(of: wc.current.tabs[0].group).editor.open(repo.url("a.txt"), as: .pinned)
     edit(doc)

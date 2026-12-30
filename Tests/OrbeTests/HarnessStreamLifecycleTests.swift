@@ -19,7 +19,7 @@ final class HarnessStreamLifecycleTests: OrbeTestCase {
     let (wc, window) = try makeWindowControllerWithTerminalTab()
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let wire = ControlWire(target: nil)
     defer { wire.teardown() }

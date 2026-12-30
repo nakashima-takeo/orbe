@@ -90,7 +90,7 @@ extension HarnessTabShellTests {
     let dir = TestScratch.caseDir.path
     let (wc, window) = try makeHarnessWindow(
       dir: dir, tabs: [.harness(cwd: dir, conversationId: UUID())])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let tab = try XCTUnwrap(wc.activeTab)
     let host = try XCTUnwrap(wc.harnessHost(of: tab))

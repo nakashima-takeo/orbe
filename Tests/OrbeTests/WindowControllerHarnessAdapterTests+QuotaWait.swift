@@ -13,7 +13,7 @@ extension WindowControllerHarnessAdapterTests {
     defer {
       gate.release()
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let hub = try startConversationWaitingForClaudeQuota(in: wc, workspaceIndex: 0)
     let coordinator = wc.harnessAdapterCoordinator
@@ -30,7 +30,7 @@ extension WindowControllerHarnessAdapterTests {
     let wc = try openWorkspacesPreferringClaudeThenCodex()
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let hub = try startConversationWaitingForClaudeQuota(in: wc, workspaceIndex: 1)
 

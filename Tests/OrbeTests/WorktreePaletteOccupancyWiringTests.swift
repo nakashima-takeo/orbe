@@ -178,7 +178,7 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     try JSONEncoder().encode(file).write(to: workspacesFile())
 
     let wc = WindowController(window: OrbeWindowFake(), terminals: TabTerminalsFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let dormantCanonical = wc.current.tabs[1]
     let dormantMissing = wc.current.tabs[2]

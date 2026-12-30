@@ -30,7 +30,7 @@ extension HarnessTabRestoreTests {
     try Data("{broken".utf8).write(to: workspacesFile())
     do {
       let wc = WindowController(window: OrbeWindowFake())
-      defer { wc.finalizeHarnessForTermination() }
+      defer { wc.session.finalizeHarnessForTermination() }
       XCTAssertNoThrow(
         try wc.harnessConversationStore.loadConversation(id: oldId.uuidString),
         ".unusable 起動回は 101 件目以降の閉鎖済み会話を削除しない")
@@ -40,7 +40,7 @@ extension HarnessTabRestoreTests {
       #"{"version":\#(WorkspacePersistence.version),"activeWorkspace":0,"workspaces":[]}"#
     try Data(emptyJSON.utf8).write(to: workspacesFile())
     let wc2 = WindowController(window: OrbeWindowFake())
-    defer { wc2.finalizeHarnessForTermination() }
+    defer { wc2.session.finalizeHarnessForTermination() }
     XCTAssertThrowsError(
       try wc2.harnessConversationStore.loadConversation(id: oldId.uuidString)
     ) { error in
@@ -54,14 +54,14 @@ extension HarnessTabRestoreTests {
     try writeSingleWorkspace(dir: dir, tabs: [.harness(cwd: dir, conversationId: id)])
     do {
       let wc = WindowController(window: OrbeWindowFake())
-      defer { wc.finalizeHarnessForTermination() }
+      defer { wc.session.finalizeHarnessForTermination() }
       let home = try XCTUnwrap(wc.store.home?.tab.harnessBody)
       XCTAssertEqual(wc.harnessRuntime.conversationsInTabs(), [id, home.conversationId])
     }
 
     try Data("{broken".utf8).write(to: workspacesFile())
     let wc = WindowController(window: OrbeWindowFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     XCTAssertNil(wc.harnessRuntime.conversationsInTabs())
   }
 
@@ -88,7 +88,7 @@ extension HarnessTabRestoreTests {
     defer {
       firstGate.release()
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     pumpMain(until: { firstStarted.get() }, "T1 の connector 到達")
@@ -153,7 +153,7 @@ extension HarnessTabRestoreTests {
     defer {
       if let orphanHubB { Support.shutdown(orphanHubB) }
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let tabA = wc.current.tabs[1]
@@ -191,7 +191,7 @@ extension HarnessTabRestoreTests {
       return try await registry.openResumed(
         conversationId: saved.id, options: Support.makeResumeOptions())
     }
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let tab = wc.current.tabs[1]
     wc.session.select(.tab(tab))
@@ -216,10 +216,10 @@ extension HarnessTabRestoreTests {
       return try await registry.openResumed(
         conversationId: saved.id, options: Support.makeResumeOptions())
     }
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let harnessTab = wc.current.tabs[1]
-    wc.beginTerminationGuard()
+    wc.session.beginTerminationGuard()
     wc.session.select(.tab(harnessTab))
     nextTurn()
 

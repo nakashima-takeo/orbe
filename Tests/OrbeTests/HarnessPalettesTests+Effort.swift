@@ -11,7 +11,7 @@ extension HarnessPalettesTests {
     let (wc, window) = (env.wc, env.window)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let configStore = wc.harnessRuntime.configStore
     wc.harnessRuntime.effortCatalog.recordFetched(
@@ -102,7 +102,7 @@ extension HarnessPalettesTests {
     let (wc, stream, hub) = (env.wc, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     func openList() throws -> HarnessEffortPaletteModel {
       stream.openEffortPalette()

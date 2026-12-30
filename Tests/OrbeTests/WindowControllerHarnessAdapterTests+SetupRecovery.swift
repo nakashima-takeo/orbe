@@ -25,7 +25,7 @@ extension WindowControllerHarnessAdapterTests {
       manualAgent: .codex)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let opened = try XCTUnwrap(
@@ -80,7 +80,7 @@ extension WindowControllerHarnessAdapterTests {
       manualAgent: .claude)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let claudeOpened = try XCTUnwrap(

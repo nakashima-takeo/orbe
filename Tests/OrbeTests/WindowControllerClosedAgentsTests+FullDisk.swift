@@ -72,7 +72,7 @@ extension WindowControllerClosedAgentsTests {
 
   private func finish(_ wc: WindowController) {
     Support.shutdownAll(wc.harnessHubRegistry)
-    wc.finalizeHarnessForTermination()
+    wc.session.finalizeHarnessForTermination()
   }
 
   private func openConversation(

@@ -12,7 +12,7 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let opened = try XCTUnwrap(
@@ -47,7 +47,7 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
 
@@ -104,7 +104,7 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
 
@@ -146,7 +146,7 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
     XCTAssertNil(body.draftConfig?.kind, "全 CLI 未導入かつ手動選択なしなら CLI は未解決")
@@ -193,7 +193,7 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
 
@@ -228,7 +228,7 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (_, connected) = try launchDraft(in: wc)
     connected.composer.updateDraftFromUser("!say 接続")
@@ -266,7 +266,7 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
     let codexCommand = "'\(HarnessTestSupport.fakeACPPath)' --cli-style codex"
@@ -306,7 +306,7 @@ extension HarnessLaunchAndFirstInputTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
 

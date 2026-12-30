@@ -17,7 +17,7 @@ extension HarnessLaunchAndFirstInputTests {
       global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let existingTab = try XCTUnwrap(wc.current.tabs.first)
@@ -66,7 +66,7 @@ extension HarnessLaunchAndFirstInputTests {
       ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     try wc.harnessConfigStore.recordManualSelection(kind: .claude, model: nil)
 
@@ -212,7 +212,7 @@ extension HarnessLaunchAndFirstInputTests {
     let wc = try restoreWorkspaces([
       WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
     ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     XCTAssertEqual(entered.wait(timeout: .now() + 5), .success, "前提: 初回検出 probe 到達")
     nextTurn()

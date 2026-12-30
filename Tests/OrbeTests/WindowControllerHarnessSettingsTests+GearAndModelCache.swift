@@ -64,7 +64,7 @@ extension WindowControllerHarnessSettingsTests {
     ).write(to: workspacesFile())
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
     let wc = WindowController(window: OrbeWindowFake(), terminals: TabTerminalsFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     XCTAssertEqual(wc.activeTab?.cwd, "", "前提: タブのフォルダーが分からない")
     let model = "claude-opus-4-6"
     wc.harnessHubRegistry.commitModelCache(
@@ -110,7 +110,7 @@ extension WindowControllerHarnessSettingsTests {
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
 
     let wc = WindowController(window: OrbeWindowFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     wc.harnessHubRegistry.commitModelCache(
       kind: .claude,

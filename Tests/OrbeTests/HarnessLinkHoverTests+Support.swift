@@ -89,7 +89,7 @@ extension HarnessLinkHoverTests {
     holdUntilTestEnds(window)
     addTeardownBlock {
       MainActor.assumeIsolated {
-        wc.finalizeHarnessForTermination()
+        wc.session.finalizeHarnessForTermination()
         nextTurn()
       }
     }

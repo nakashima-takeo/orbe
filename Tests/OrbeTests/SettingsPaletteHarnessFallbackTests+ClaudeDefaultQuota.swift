@@ -216,7 +216,7 @@ extension SettingsPaletteHarnessFallbackTests {
     let wc = WindowController(window: OrbeWindowFake())
     defer {
       HarnessEngineTestSupport.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let tab1 = try launchConnectedTab(in: wc, cwd: repo.root, input: "tab1")
     let tab2 = try launchConnectedTab(in: wc, cwd: repo.root, input: "tab2")

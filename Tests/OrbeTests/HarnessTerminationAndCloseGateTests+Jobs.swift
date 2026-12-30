@@ -14,7 +14,7 @@ extension HarnessTerminationAndCloseGateTests {
         ["kept", "target"].map {
           WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
         })
-      defer { wc.finalizeHarnessForTermination() }
+      defer { wc.session.finalizeHarnessForTermination() }
       let index = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "target" })
       let target = wc.workspaces[index].id
       var removed: [UUID] = []
@@ -38,7 +38,7 @@ extension HarnessTerminationAndCloseGateTests {
       ["target", "kept"].map {
         WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
       }, active: 1)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let index = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "target" })
     let target = wc.workspaces[index].id
     let before = launchJobRunner(wc)
@@ -74,7 +74,7 @@ extension HarnessTerminationAndCloseGateTests {
       ["main", "target", "other"].map {
         WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
       })
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let target = wc.workspaces[1].id
     wc.jobsToConfirm = { _ in .init(registered: 1) }
     wc.showWorkspacePalette()
@@ -99,7 +99,7 @@ extension HarnessTerminationAndCloseGateTests {
       ["kept", "target"].map {
         WorkspaceState(name: $0, rootPath: repo.root, activeTab: 0, tabs: [])
       })
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     JobRunnerTests.useFakeCLIs(in: wc.harnessRuntime)
     let index = try XCTUnwrap(wc.workspaces.firstIndex { $0.name == "target" })
     let target = wc.workspaces[index].id

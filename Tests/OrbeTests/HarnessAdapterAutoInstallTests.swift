@@ -123,7 +123,7 @@ final class HarnessAdapterAutoInstallTests: OrbeTestCase {
     gate.release()
     _ = try stageFakeAgent("claude")
     let relaunched = WindowController(window: OrbeWindowFake(), terminals: TabTerminalsFake())
-    defer { relaunched.finalizeHarnessForTermination() }
+    defer { relaunched.session.finalizeHarnessForTermination() }
     relaunched.harnessRuntime.installsAdaptersAutomatically = true
     pumpMain(
       until: { managesInstallation(relaunched.harnessRuntime, .claude) },

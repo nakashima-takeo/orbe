@@ -10,7 +10,7 @@ extension WindowControllerHarnessAdapterTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchFailedFreshTab(in: wc, firstInput: "!say auto-retried")
 
@@ -38,7 +38,7 @@ extension WindowControllerHarnessAdapterTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let launch = { (input: String, selects: Bool) throws -> HarnessTabBody in
       let opened = try XCTUnwrap(
@@ -71,7 +71,7 @@ extension WindowControllerHarnessAdapterTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     try wc.harnessConfigStore.setGlobalFallbackPriority(
       [HarnessFallbackCandidate(kind: .claude, model: "fake-small")])
@@ -105,7 +105,7 @@ extension WindowControllerHarnessAdapterTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (activeBody, activeStream) = try launchFailedFreshTab(in: wc, firstInput: "!say original")
     let (backgroundBody, backgroundStream) = try launchFailedFreshTab(
@@ -139,7 +139,7 @@ extension WindowControllerHarnessAdapterTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let opened = try XCTUnwrap(
       wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))

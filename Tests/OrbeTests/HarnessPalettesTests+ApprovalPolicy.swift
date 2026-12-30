@@ -112,7 +112,7 @@ extension HarnessPalettesTests {
     let wc = WindowController(window: window)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let opened = try XCTUnwrap(

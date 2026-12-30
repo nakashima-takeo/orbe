@@ -44,7 +44,7 @@ extension WindowControllerClosedAgentsTests {
     let wc = try makeHarnessController(dirA: dirA.path, dirB: dirB.path, adapterCommand: fakeCmd)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let opened = try XCTUnwrap(
@@ -116,7 +116,7 @@ extension WindowControllerClosedAgentsTests {
       dirA: dirA.path, dirB: dirB.path, adapterCommand: "'\(gatedScript)'")
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     defer { FileManager.default.createFile(atPath: allowExit, contents: Data()) }
 
@@ -171,7 +171,7 @@ extension WindowControllerClosedAgentsTests {
     let wc = try makeHarnessController(dirA: dirA.path, dirB: dirB.path, adapterCommand: fakeCmd)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let termOpened = try XCTUnwrap(wc.session.openTab(workspaceIndex: 0, cwd: dirA.path))
@@ -196,7 +196,7 @@ extension WindowControllerClosedAgentsTests {
       dir: dirA.path, oldWsId: oldWsId, currentWsId: currentWsId)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let opened = try XCTUnwrap(

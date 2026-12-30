@@ -11,7 +11,7 @@ extension TabEventSequenceTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let terminalId = wc.current.tabs[0].id
     let id = try XCTUnwrap(wc.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
@@ -75,7 +75,7 @@ extension TabEventSequenceTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let id = try XCTUnwrap(wc.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
       .tabId

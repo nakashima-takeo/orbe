@@ -20,7 +20,7 @@ final class WindowControllerHomeTests: OrbeTestCase {
   override func tearDown() {
     if let wc {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     wc = nil
     super.tearDown()
@@ -66,12 +66,12 @@ final class WindowControllerHomeTests: OrbeTestCase {
     first.body.stash.remove(seq: discarded.seq)
     first.stream.composer.updateDraftFromUser("  一行目\0\n二行目  ")
     wc.session.switchWorkspace(to: 0)
-    wc.finalizeHarnessForTermination()
+    wc.session.finalizeHarnessForTermination()
     wc.session.flushSave()
 
     wc = WindowController(window: OrbeWindowFake())
     XCTAssertTrue(try XCTUnwrap(wc.store.home?.tab.harnessBody).isDormant)
-    wc.finalizeHarnessForTermination()
+    wc.session.finalizeHarnessForTermination()
     wc.session.flushSave()
 
     wc = WindowController(window: OrbeWindowFake())
@@ -150,7 +150,7 @@ final class WindowControllerHomeTests: OrbeTestCase {
       XCTAssertEqual(try database.loadComposerDraft(scope: home.body.storageScope), moved)
       XCTAssertEqual(try database.loadComposerDraft(scope: .home), "復元対象")
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
   }
 

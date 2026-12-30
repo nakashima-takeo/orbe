@@ -11,7 +11,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, window) = try makeWindowController(dir: dir)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let tab = try openUnconnectedHarnessTab(in: wc, dir: dir)
@@ -51,7 +51,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, window, body, stream) = (env.wc, env.window, env.body, env.stream)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let composer = try awaitMountedComposer(stream: stream, window: window)
     stream.presentTransientHandoffError("親 CLI を切り替えられませんでした。")
@@ -92,7 +92,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, window, body, stream, hub) = (env.wc, env.window, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let composer = try awaitMountedComposer(stream: stream, window: window)
     hub.showRootExhaustedStopBanner(
@@ -121,7 +121,7 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let composer = try awaitMountedComposer(stream: stream, window: window)
     let streamAnchor = try awaitRegionAnchor(.stream, stream: stream, window: window)

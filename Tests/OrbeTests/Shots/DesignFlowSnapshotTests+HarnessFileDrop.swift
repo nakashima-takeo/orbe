@@ -91,7 +91,7 @@ private final class HarnessFileDropFlowStage {
 
   func tearDown() {
     pasteboards.forEach { $0.releaseGlobally() }
-    controller.finalizeHarnessForTermination()
+    controller.session.finalizeHarnessForTermination()
     window.contentView = nil
     RunLoop.current.run(until: Date().addingTimeInterval(0.02))
   }

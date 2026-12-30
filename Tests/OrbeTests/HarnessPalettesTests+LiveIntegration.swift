@@ -144,7 +144,7 @@ extension HarnessPalettesTests {
     let (wc, tab, hub) = (env.wc, env.tab, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     try verifyCommandMToggle(wc: wc, tab: tab)

@@ -25,7 +25,7 @@ extension WindowControllerClosedAgentsTests {
       dirA: dirA.path, dirB: dirB.path, adapterCommand: "'\(gated)'")
     defer {
       StoppingSupport.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     defer { FileManager.default.createFile(atPath: allowExit, contents: Data()) }
 

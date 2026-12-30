@@ -39,7 +39,7 @@ final class HarnessControlTests: OrbeTestCase {
     let parent = try TempGitRepo(name: "parent")
     let missingRoot = parent.root + "/removed-workspace"
     let wc = try makeController(rootPath: missingRoot)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let missingDir = wc.controlHarnessStatus(workspaceId: UUID(), dir: parent.root + "/nope")
     XCTAssertEqual(failure(missingDir)?.code, -32602, "dir の実在は workspace より先に検証する")
@@ -70,7 +70,7 @@ final class HarnessControlTests: OrbeTestCase {
   func testPluginWritesPersistAndUnsetRemovesOnlyTheirScope() throws {
     let repo = try TempGitRepo(name: "writes")
     let wc = try makeController(rootPath: repo.root)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let store = wc.harnessConfigStore
     let ws = wc.current.id
 
@@ -98,7 +98,7 @@ final class HarnessControlTests: OrbeTestCase {
   func testPrioritySetReplacesWholeChainAndEmptyChainClearsIt() throws {
     let repo = try TempGitRepo(name: "priority")
     let wc = try makeController(rootPath: repo.root)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let chain = [
       HarnessFallbackCandidate(kind: .claude, model: "opus", note: "設計"),
       HarnessFallbackCandidate(kind: .codex, model: "gpt-5"),
@@ -133,7 +133,7 @@ final class HarnessControlTests: OrbeTestCase {
   func testOnlyStatusAnswersWhileTheConfigDatabaseIsUnavailable() throws {
     let repo = try TempGitRepo(name: "unavailable")
     let wc = try makeController(rootPath: repo.root)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     wc.harnessConfigStore.close()
 
     let config = success(wc.controlHarnessStatus(workspaceId: nil, dir: nil))["config"]
@@ -161,7 +161,7 @@ final class HarnessControlTests: OrbeTestCase {
   func testWritesAreRefusedWhileTerminatingAndNothingIsPersisted() throws {
     let repo = try TempGitRepo(name: "terminating")
     let wc = try makeController(rootPath: repo.root)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let store = wc.harnessConfigStore
     let trusted = HarnessRepositoryScope.gitCommonDir("/gone/project/.git")!
     try store.setRepositoryTrust(scope: trusted)
@@ -191,7 +191,7 @@ final class HarnessControlTests: OrbeTestCase {
   func testTrustListAndRevokeIncludingADeletedDirectory() throws {
     let repo = try TempGitRepo(name: "trust")
     let wc = try makeController(rootPath: repo.root)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let store = wc.harnessConfigStore
     let deleted = HarnessRepositoryScope.gitCommonDir("/gone/project/.git")!
     let both = "/gone/both"
@@ -220,7 +220,7 @@ final class HarnessControlTests: OrbeTestCase {
     let repo = try TempGitRepo(name: "workspace")
     let library = try TempGitRepo(name: "library")
     let wc = try makeController(rootPath: repo.root)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let store = wc.harnessConfigStore
     func repository(_ dir: String) -> [String: Any] {
       success(wc.controlHarnessStatus(workspaceId: nil, dir: dir))["repository"]
@@ -263,7 +263,7 @@ final class HarnessControlTests: OrbeTestCase {
     let background = try TempGitRepo(name: "background")
     let moved = try TempGitRepo(name: "moved")
     let wc = try makeController(rootPath: repo.root, background: [background.root])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     func trusted() -> [String] {
       [HomeFolder.url.path, repo.root, background.root, moved.root].filter {
         let status = success(wc.controlHarnessStatus(workspaceId: nil, dir: $0))

@@ -71,7 +71,7 @@ private final class WindowPinFlowStage {
   }
 
   func tearDown() {
-    controller.finalizeHarnessForTermination()
+    controller.session.finalizeHarnessForTermination()
     window.contentView = nil
     settle(0.02)
   }

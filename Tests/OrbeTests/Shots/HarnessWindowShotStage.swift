@@ -47,7 +47,7 @@ class HarnessWindowShotStage {
 
   func tearDown() {
     host.teardownLinkHover()
-    controller.finalizeHarnessForTermination()
+    controller.session.finalizeHarnessForTermination()
     window.contentView = nil
     RunLoop.current.run(until: Date().addingTimeInterval(0.02))
   }

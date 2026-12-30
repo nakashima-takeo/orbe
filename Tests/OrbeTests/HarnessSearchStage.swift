@@ -46,7 +46,7 @@ final class HarnessSearchStage {
 
   func tearDown() {
     host.teardownLinkHover()
-    controller.finalizeHarnessForTermination()
+    controller.session.finalizeHarnessForTermination()
     window.contentView = nil
     nextTurn()
   }

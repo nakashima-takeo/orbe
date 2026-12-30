@@ -52,7 +52,7 @@ final class HarnessStreamStateAndMappingTests: OrbeTestCase {
     defer {
       gate.release()
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let opened = try XCTUnwrap(

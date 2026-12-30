@@ -97,7 +97,7 @@ private final class HarnessTextZoomStage {
   }
 
   func tearDown() {
-    controller.finalizeHarnessForTermination()
+    controller.session.finalizeHarnessForTermination()
     window.contentView = nil
     settle(0.02)
   }

@@ -64,7 +64,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     try autoreleasepool {
@@ -147,7 +147,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       manualAgent: .codex)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let bgOpened = try XCTUnwrap(
@@ -214,7 +214,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let savedTab = wc.current.tabs[1]
@@ -270,7 +270,7 @@ extension WindowControllerHarnessAdapterTests {
       manualAgent: .codex)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let opened = try XCTUnwrap(
@@ -281,7 +281,7 @@ extension WindowControllerHarnessAdapterTests {
     XCTAssertFalse(body.isConnecting, "未導入の選択中 CLI は接続中を経由せず同期で失敗する")
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex))
 
-    wc.beginTerminationGuard()
+    wc.session.beginTerminationGuard()
     XCTAssertTrue(
       wc.harnessAdapterCoordinator.isTerminating,
       "beginTerminationGuard が adapterCoordinator へ終了ガードを伝播する")

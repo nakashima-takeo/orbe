@@ -65,7 +65,7 @@ extension HarnessLiveStateTests {
     let wc = try makeGatedResumeWindowController(
       dir: dir, includeLeadingTerminal: true, gate: gate, errorToThrow: HarnessHubError.hubClosed)
     defer {
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
       gate.release()
     }
 
@@ -128,7 +128,7 @@ extension HarnessLiveStateTests {
     ])
     wire.barrier()
 
-    wc.finalizeHarnessForTermination()
+    wc.session.finalizeHarnessForTermination()
     XCTAssertNil(tab.agentState, "前提: cancelResumeTask によりタブ投影自体は消去される")
     wire.barrier()
     gate.release()

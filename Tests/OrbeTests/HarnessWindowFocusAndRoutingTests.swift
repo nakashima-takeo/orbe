@@ -23,7 +23,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let askLine = try Support.toolLine(
@@ -59,7 +59,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     let (wc, window) = try makeWindowController(dir: dir)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     try verifyLiveLandingBlockedDuringOverlayAndUnfocusedHost(wc: wc, window: window, dir: dir)

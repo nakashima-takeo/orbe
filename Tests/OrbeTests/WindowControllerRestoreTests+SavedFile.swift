@@ -9,7 +9,7 @@ extension WindowControllerRestoreTests {
     try fixture.write(to: workspacesFile())
 
     let wc = WindowController(terminals: TabTerminalsFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     XCTAssertTrue(wc.session.flushSave())
 
     XCTAssertEqual(

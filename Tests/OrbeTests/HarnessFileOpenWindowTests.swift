@@ -39,7 +39,7 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     holdUntilTestEnds(window)
     addTeardownBlock {
       MainActor.assumeIsolated {
-        controller.finalizeHarnessForTermination()
+        controller.session.finalizeHarnessForTermination()
         nextTurn()
       }
     }

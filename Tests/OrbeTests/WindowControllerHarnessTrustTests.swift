@@ -40,7 +40,7 @@ final class WindowControllerHarnessTrustTests: OrbeTestCase {
     let wc = WindowController(window: OrbeWindowFake())
     addTeardownBlock { @MainActor in
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     return wc
   }

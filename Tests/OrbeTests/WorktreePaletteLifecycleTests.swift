@@ -43,7 +43,7 @@ final class WorktreePaletteLifecycleTests: OrbeTestCase {
   func testExternalActionsPreserveWorkInProgress() throws {
     let root = TestScratch.caseDir.path
     let wc = try controller(root: root)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let opened = try XCTUnwrap(wc.session.openHarnessTab(workspaceIndex: 0, cwd: root))
     let tab = try XCTUnwrap(wc.controlResolveTab(opened.tabId))
     XCTAssertNotNil(wc.harnessPopoverStream(for: tab))
@@ -96,7 +96,7 @@ final class WorktreePaletteLifecycleTests: OrbeTestCase {
   func testSwitchReleasesProviderAndRejectsDetachedActions() throws {
     let root = TestScratch.caseDir.path
     let wc = try controller(root: root)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let first = try open(wc)
     weak let provider = wc.model.worktreePaletteProvider
     XCTAssertNotNil(provider)
@@ -126,7 +126,7 @@ final class WorktreePaletteLifecycleTests: OrbeTestCase {
   func testDetachedDismissalsAndPendingEnterCannotCloseNewPalette() throws {
     let root = TestScratch.caseDir.path
     let wc = try controller(root: root)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     wc.showHelp()
     let help = try XCTUnwrap(wc.model.help)
     wc.showAgentPalette()
@@ -160,7 +160,7 @@ extension WorktreePaletteLifecycleTests {
   func testCreationSavesBaseAfterSwitchWithoutOpeningTab() throws {
     let repo = try TempGitRepo()
     let wc = try controller(root: repo.root)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let palette = try openRepository(wc)
     palette.onExecute(.newBranch(name: "feature", base: .ref("main")), nil)
     XCTAssertTrue(palette.isPreparing)
@@ -179,7 +179,7 @@ extension WorktreePaletteLifecycleTests {
   func testCreationCannotCloseReopenedPalette() throws {
     let repo = try TempGitRepo()
     let wc = try controller(root: repo.root)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let first = try openRepository(wc)
     first.onExecute(.newBranch(name: "feature", base: .defaultBranch), nil)
     wc.dismissPalette()
@@ -202,7 +202,7 @@ extension WorktreePaletteLifecycleTests {
   func testCreationFailureCannotChangeReopenedPalette() throws {
     let repo = try TempGitRepo()
     let wc = try controller(root: repo.root)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let first = try openRepository(wc)
     weak let facts = wc.model.worktreePaletteProvider?.facts
     first.onExecute(.newBranch(name: "main", base: .defaultBranch), nil)
@@ -233,7 +233,7 @@ extension WorktreePaletteLifecycleTests {
   func testBranchCheckCannotPresentRefreshInReopenedPalette() throws {
     let root = try repositoryWithStaleBranch()
     let wc = try controller(root: root)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let first = try openRepository(wc)
     XCTAssertTrue(first.items.contains { $0.sync?.name == "stale" })
     first.onExecute(.localBranch(name: "stale"), nil)
@@ -259,7 +259,7 @@ extension WorktreePaletteLifecycleTests {
   private func assertDetachedCreation(_ choice: WorktreePaletteStaleChoice) throws {
     let root = try repositoryWithStaleBranch()
     let wc = try controller(root: root)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let first = try openRepository(wc)
     first.onExecute(.localBranch(name: "stale"), nil)
     pumpMain(until: { first.refresh != nil })
@@ -289,7 +289,7 @@ extension WorktreePaletteLifecycleTests {
   func testRefreshFailureCannotChangeNewRefreshScreen() throws {
     let repo = try TempGitRepo()
     let wc = try controller(root: repo.root)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let first = try openRepository(wc)
     first.setSource(.staleSample)
     let sync = try XCTUnwrap(first.items.first { $0.label == "release/0.9" }?.sync)
@@ -324,7 +324,7 @@ extension WorktreePaletteLifecycleTests {
     _ = repo.addWorktree("running", branch: "running")
     _ = repo.addWorktree("pending", branch: "pending")
     let wc = try controller(root: repo.root)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let first = try openRepository(wc)
     let facts = try XCTUnwrap(wc.model.worktreePaletteProvider?.facts)
     let key = try XCTUnwrap(facts.repo?.worktreeQueueKey)
@@ -363,7 +363,7 @@ extension WorktreePaletteLifecycleTests {
     let repo = try TempGitRepo()
     _ = repo.addWorktree("feature", branch: "feature")
     let wc = try controller(root: repo.root)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let palette = try openRepository(wc)
     let facts = try XCTUnwrap(wc.model.worktreePaletteProvider?.facts)
     let request = try deletion("feature", in: facts)

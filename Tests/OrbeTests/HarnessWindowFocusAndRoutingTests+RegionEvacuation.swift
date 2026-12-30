@@ -13,7 +13,7 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     _ = try awaitMountedComposer(stream: stream, window: window)
     let streamAnchor = try awaitRegionAnchor(.stream, stream: stream, window: window)

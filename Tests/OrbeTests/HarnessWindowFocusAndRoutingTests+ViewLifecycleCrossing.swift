@@ -14,7 +14,7 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     _ = try awaitMountedComposer(stream: stream, window: window)
     _ = try awaitRegionAnchor(.stream, stream: stream, window: window)
@@ -74,7 +74,7 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let ask1 = try makeSingleOptionAskLine(question: "質問 1", header: "問 1")
     let ask2 = try makeSingleOptionAskLine(question: "質問 2", header: "問 2")

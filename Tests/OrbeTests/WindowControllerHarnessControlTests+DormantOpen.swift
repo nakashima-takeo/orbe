@@ -73,7 +73,7 @@ extension WindowControllerHarnessControlTests {
           name: "adopt", rootPath: repoB.root, activeTab: 0,
           tabs: [.terminal(cwd: repoB.root), .harness(cwd: repoA.root, conversationId: convAdopt)]),
       ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let relTerm = wc.workspaces[0].tabs[0]
     let relHarness = wc.workspaces[0].tabs[1]
@@ -132,7 +132,7 @@ extension WindowControllerHarnessControlTests {
     try Support.trust(repoB.root, in: wc.harnessConfigStore)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     var scheduledSave = false
@@ -185,7 +185,7 @@ extension WindowControllerHarnessControlTests {
     try Support.trust(repoB.root, in: wc.harnessConfigStore)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     var scheduledSave = false
@@ -246,7 +246,7 @@ extension WindowControllerHarnessControlTests {
     try Support.trust(repoB.root, in: wc.harnessConfigStore)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     var scheduledSave = false
@@ -300,7 +300,7 @@ extension WindowControllerHarnessControlTests {
               editor: EditorState(documents: .init(open: [saved.path], active: saved.path)))
           ]),
       ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     var scheduledSave = false
     wc.session.saveDelay.schedule = { _, _ in scheduledSave = true }
     let tab = wc.workspaces[1].tabs[0]
@@ -346,7 +346,7 @@ extension WindowControllerHarnessControlTests {
     try Support.trust(repoB.root, in: wc.harnessConfigStore)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let (keepTab, siblingTerm, diffHarness) = (

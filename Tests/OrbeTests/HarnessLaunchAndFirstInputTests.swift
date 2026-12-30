@@ -55,7 +55,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
       global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     XCTAssertEqual(
@@ -101,7 +101,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let opened = try XCTUnwrap(
@@ -209,7 +209,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
       global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let termTab = try XCTUnwrap(wc.current.tabs.first)
@@ -248,7 +248,7 @@ final class HarnessLaunchAndFirstInputTests: OrbeTestCase {
       global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let draftOpened = try XCTUnwrap(

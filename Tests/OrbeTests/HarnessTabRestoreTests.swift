@@ -104,7 +104,7 @@ final class HarnessTabRestoreTests: OrbeTestCase {
         ]))
 
     let wc = WindowController(window: OrbeWindowFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     XCTAssertNoThrow(
       try wc.harnessConversationStore.loadConversation(id: heldId.uuidString),
@@ -164,7 +164,7 @@ final class HarnessTabRestoreTests: OrbeTestCase {
       """
     try Data(json.utf8).write(to: workspacesFile())
     let wc = WindowController(window: OrbeWindowFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let ws1 = try XCTUnwrap(wc.workspaces.first { $0.name == "ws1" })
     XCTAssertEqual(ws1.tabs.compactMap { $0.harnessBody?.conversationId }, [dup1, unique])
@@ -208,7 +208,7 @@ final class HarnessTabRestoreTests: OrbeTestCase {
         ]))
 
     let wc = WindowController(window: OrbeWindowFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     wc.flushChrome()
     XCTAssertEqual(wc.statusModel.strip.segments.map(\.isJob), [false, false, true])
@@ -252,7 +252,7 @@ final class HarnessTabRestoreTests: OrbeTestCase {
         ]))
 
     let wc = WindowController(window: OrbeWindowFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let front = try XCTUnwrap(wc.workspaces.first { $0.name == "front" })
     let hiddenHarness = front.tabs[1]
@@ -292,7 +292,7 @@ final class HarnessTabRestoreTests: OrbeTestCase {
         ]))
 
     let wc = WindowController(window: OrbeWindowFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let id1 = UUID()
     let id2 = UUID()
@@ -317,7 +317,7 @@ final class HarnessTabRestoreTests: OrbeTestCase {
       wc.session.restoreDormantHarnessTab(cwd: dir, conversationId: id3, intoWorkspaceAt: 0))
     XCTAssertFalse(secondRef.tab.activated, "非空の前面 WS の非選択ハーネスは休眠維持")
 
-    wc.beginTerminationGuard()
+    wc.session.beginTerminationGuard()
     XCTAssertNil(wc.session.openHarnessTab(workspaceIndex: 0, cwd: dir, conversationId: UUID()))
     XCTAssertNil(
       wc.session.restoreDormantHarnessTab(cwd: dir, conversationId: UUID(), intoWorkspaceAt: 0))

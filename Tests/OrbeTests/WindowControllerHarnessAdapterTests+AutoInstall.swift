@@ -12,7 +12,7 @@ extension WindowControllerHarnessAdapterTests {
     defer {
       gate.release()
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
     XCTAssertEqual(body.draftConfig?.kind, .agy, "前提: 検出の前は、使える agy が初期選択になる")
@@ -44,7 +44,7 @@ extension WindowControllerHarnessAdapterTests {
       ]))
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     try wc.harnessConfigStore.setGlobalFallbackPriority(
       [
@@ -75,7 +75,7 @@ extension WindowControllerHarnessAdapterTests {
     defer {
       gate.release()
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
     pumpMain(until: { gate.hasEntered }, "codex の導入が始まる")
@@ -100,7 +100,7 @@ extension WindowControllerHarnessAdapterTests {
     defer {
       gate.release()
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let config = wc.harnessConfigStore
     try config.recordManualSelection(kind: .claude, model: "fake-small")
@@ -128,7 +128,7 @@ extension WindowControllerHarnessAdapterTests {
     defer {
       gates.forEach { $0.release() }
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
     pumpMain(until: { gates[0].hasEntered }, "codex の導入が始まる")
@@ -161,7 +161,7 @@ extension WindowControllerHarnessAdapterTests {
     defer {
       gates.forEach { $0.release() }
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     pumpMain(until: { gates[0].hasEntered }, "codex の導入が始まる")
     let tab = wc.current.tabs[1]
@@ -185,7 +185,7 @@ extension WindowControllerHarnessAdapterTests {
     defer {
       gate.release()
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
     pumpMain(until: { gate.hasEntered }, "codex の導入が始まる")
@@ -218,7 +218,7 @@ extension WindowControllerHarnessAdapterTests {
     defer {
       gate.release()
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (_, stream) = try launchDraft(in: wc)
     pumpMain(until: { gate.hasEntered }, "codex の導入が始まる")

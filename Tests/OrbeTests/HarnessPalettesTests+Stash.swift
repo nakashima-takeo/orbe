@@ -10,7 +10,7 @@ extension HarnessPalettesTests {
     let (wc, body, stream) = (env.wc, env.body, env.stream)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     env.hub.submitHuman("!say 最初")
     pumpMain(until: { env.hub.isMaterialized && !env.hub.hasRunningTurn }, "会話の行ができる")
@@ -54,7 +54,7 @@ extension HarnessPalettesTests {
     let (wc, body, stream) = (env.wc, env.body, env.stream)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let store = wc.harnessConversationStore
     let database = try store.requireDatabase()
@@ -91,7 +91,7 @@ extension HarnessPalettesTests {
     let (wc, window, body, stream) = (env.wc, env.window, env.body, env.stream)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let press = { (isRepeat: Bool) in
       self.deliverKeyDown(.key("s", .control, isRepeat: isRepeat), to: window)
@@ -130,7 +130,7 @@ extension HarnessPalettesTests {
     let (wc, body) = (env.wc, env.body)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let composer = try mountedComposer(of: env.stream)
     env.window.makeFirstResponder(composer)
@@ -165,7 +165,7 @@ extension HarnessPalettesTests {
     let (wc, hub) = (env.wc, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     env.body.stash.add("!say later")
     wc.showHarnessStashPopover(for: env.tab)
@@ -191,7 +191,7 @@ extension HarnessPalettesTests {
     let wc = env.wc
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     wc.showHarnessStashPopover(for: env.tab)
     let popover = try XCTUnwrap(wc.model.harnessStashPopover)
@@ -207,7 +207,7 @@ extension HarnessPalettesTests {
     let wc = env.wc
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     env.body.stash.add("/model")
     wc.showHarnessStashPopover(for: env.tab)

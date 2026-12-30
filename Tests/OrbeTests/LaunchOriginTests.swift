@@ -63,7 +63,7 @@ final class LaunchOriginTests: OrbeTestCase {
 
   func testTheScreenIsTheSameWheneverTheEventArrives() {
     let screen = LaunchScreen()
-    defer { screen.controller.finalizeHarnessForTermination() }
+    defer { screen.controller.session.finalizeHarnessForTermination() }
     let launches: [(launch: (origin: LaunchOrigin, status: LoginItem.Status?), opens: Bool)] = [
       ((.user, .on), true), ((.user, .off), true), ((.user, nil), true),
       ((.loginItem, .on), false), ((.loginItem, .off), false), ((.loginItem, nil), false),
@@ -94,7 +94,7 @@ final class LaunchOriginTests: OrbeTestCase {
 
   func testARestorationOpensOrClosesTheScreenOnceTheStatusIsKnown() {
     let screen = LaunchScreen()
-    defer { screen.controller.finalizeHarnessForTermination() }
+    defer { screen.controller.session.finalizeHarnessForTermination() }
     for (status, opens) in [
       (LoginItem.Status.on, false), (.off, true), (.disabledInSystemSettings, true),
     ] {
@@ -116,7 +116,7 @@ final class LaunchOriginTests: OrbeTestCase {
 
   func testARestorationThatRegistersTheLoginItemKeepsTheScreenClosed() {
     let screen = LaunchScreen()
-    defer { screen.controller.finalizeHarnessForTermination() }
+    defer { screen.controller.session.finalizeHarnessForTermination() }
     let backend = FakeLoginItemBackend(status: .off)
     screen.start(.interactive, launchedBy: .restoration, loginItem: backend.loginItem(.release))
     backend.waitForResults()
@@ -126,7 +126,7 @@ final class LaunchOriginTests: OrbeTestCase {
 
   func testOtherLaunchesDecideTheScreenAtOnceWhateverTheStatus() {
     let screen = LaunchScreen()
-    defer { screen.controller.finalizeHarnessForTermination() }
+    defer { screen.controller.session.finalizeHarnessForTermination() }
     let launches: [(launch: (mode: AppLaunchMode, origin: LaunchOrigin?), opens: Bool?)] = [
       ((.interactive, .user), true), ((.interactive, .loginItem), false),
       ((.screenClosed, nil), false), ((.backgroundOnly, nil), nil),
@@ -149,7 +149,7 @@ final class LaunchOriginTests: OrbeTestCase {
 
   func testAScreenTheUserOpenedStaysAsItIsWhenTheEventAndTheStatusArrive() {
     let screen = LaunchScreen()
-    defer { screen.controller.finalizeHarnessForTermination() }
+    defer { screen.controller.session.finalizeHarnessForTermination() }
     for origin in [LaunchOrigin.user, .loginItem, .restoration] {
       for status in [LoginItem.Status.on, .off] {
         for staysOpen in [true, false] {
@@ -170,7 +170,7 @@ final class LaunchOriginTests: OrbeTestCase {
 
   func testTheAppHidesOnlyOnceItCanHandOverTheFront() {
     let screen = LaunchScreen()
-    defer { screen.controller.finalizeHarnessForTermination() }
+    defer { screen.controller.session.finalizeHarnessForTermination() }
     for (mode, origin) in launchesWithTheScreenClosed {
       let name = "\(mode) \(String(describing: origin))"
       screen.startClosed(mode, launchedBy: origin, canHandOverFront: false)
@@ -192,7 +192,7 @@ final class LaunchOriginTests: OrbeTestCase {
 
   func testAnAppHiddenAtLaunchOpensItsScreenWhenUnhidden() {
     let screen = LaunchScreen()
-    defer { screen.controller.finalizeHarnessForTermination() }
+    defer { screen.controller.session.finalizeHarnessForTermination() }
     for (mode, origin) in launchesWithTheScreenClosed {
       let name = "\(mode) \(String(describing: origin))"
       screen.startClosed(mode, launchedBy: origin, canHandOverFront: true)
@@ -210,7 +210,7 @@ final class LaunchOriginTests: OrbeTestCase {
 
   func testAScreenTheUserOpenedWhileWaitingIsNotHidden() {
     let screen = LaunchScreen()
-    defer { screen.controller.finalizeHarnessForTermination() }
+    defer { screen.controller.session.finalizeHarnessForTermination() }
     for (mode, origin) in launchesWithTheScreenClosed {
       let name = "\(mode) \(String(describing: origin))"
       screen.startClosed(mode, launchedBy: origin, canHandOverFront: false)
@@ -227,7 +227,7 @@ final class LaunchOriginTests: OrbeTestCase {
 
   func testAnAppWaitingForTheReasonStaysClosedWhenUnhidden() {
     let screen = LaunchScreen()
-    defer { screen.controller.finalizeHarnessForTermination() }
+    defer { screen.controller.session.finalizeHarnessForTermination() }
     screen.start(.interactive, launchedBy: nil, loginItem: nil)
     screen.didUnhide()
     XCTAssertFalse(screen.window.isOpen)
@@ -235,7 +235,7 @@ final class LaunchOriginTests: OrbeTestCase {
 
   func testPalettesOpenTheScreenWhileTheAppWaitsToHide() {
     let screen = LaunchScreen()
-    defer { screen.controller.finalizeHarnessForTermination() }
+    defer { screen.controller.session.finalizeHarnessForTermination() }
     var updateChecks = 0
     screen.controller.updateState.onCheckNow = { updateChecks += 1 }
 

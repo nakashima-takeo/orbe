@@ -10,7 +10,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (window, stream, host) = (env.window, env.stream, env.host)
     defer {
       Support.shutdownAll(env.wc.harnessHubRegistry)
-      env.wc.finalizeHarnessForTermination()
+      env.wc.session.finalizeHarnessForTermination()
     }
     let composer = try awaitMountedComposer(stream: stream, window: window)
     window.makeFirstResponder(composer)
@@ -47,7 +47,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (window, stream, host) = (env.window, env.stream, env.host)
     defer {
       Support.shutdownAll(env.wc.harnessHubRegistry)
-      env.wc.finalizeHarnessForTermination()
+      env.wc.session.finalizeHarnessForTermination()
     }
     let composer = try awaitMountedComposer(stream: stream, window: window)
     let cwd = URL(fileURLWithPath: env.hub.cwd)
@@ -73,7 +73,7 @@ extension HarnessWindowFocusAndRoutingTests {
 
   func testFileDropIsRefusedWhileComposerIsCoveredOrNotEditable() throws {
     let (wc, window) = try makeWindowController(dir: TestScratch.caseDir.path)
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     let tab = try openUnconnectedHarnessTab(in: wc, dir: TestScratch.caseDir.path)
     let body = try XCTUnwrap(tab.harnessBody)
     let host = try XCTUnwrap(wc.harnessHost(of: tab))
@@ -114,7 +114,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (window, stream, host) = (env.window, env.stream, env.host)
     defer {
       Support.shutdownAll(env.wc.harnessHubRegistry)
-      env.wc.finalizeHarnessForTermination()
+      env.wc.session.finalizeHarnessForTermination()
     }
     let drag = fileDrag([URL(fileURLWithPath: env.hub.cwd).appendingPathComponent("a.md")])
     env.hub.submitHuman(try makeSingleChoiceAskLine())

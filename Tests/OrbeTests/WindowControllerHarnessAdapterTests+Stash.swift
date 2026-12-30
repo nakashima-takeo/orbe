@@ -12,7 +12,7 @@ extension WindowControllerHarnessAdapterTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
     let store = wc.harnessConversationStore
@@ -56,7 +56,7 @@ extension WindowControllerHarnessAdapterTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
     let middle = try addThreeStashesAndDraft(body: body, stream: stream)
@@ -74,7 +74,7 @@ extension WindowControllerHarnessAdapterTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
     let middle = try failMiddleStashSend(body: body, stream: stream)
@@ -132,7 +132,7 @@ extension WindowControllerHarnessAdapterTests {
         [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
       defer {
         Support.shutdownAll(wc.harnessHubRegistry)
-        wc.finalizeHarnessForTermination()
+        wc.session.finalizeHarnessForTermination()
       }
       let (body, stream) = try launchDraft(in: wc)
       let failed = try failMiddleStashSend(body: body, stream: stream)

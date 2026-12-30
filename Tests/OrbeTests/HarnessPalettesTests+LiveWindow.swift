@@ -59,7 +59,7 @@ extension HarnessPalettesTests {
     let (wc, tab, body, stream) = (env.wc, env.tab, env.body, env.stream)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     wc.showHarnessUsagePopover(for: tab)
@@ -107,7 +107,7 @@ extension HarnessPalettesTests {
     defer {
       gate.release()
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let composer = try XCTUnwrap(env.stream.focusCoordinator.composerTextView)

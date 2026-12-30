@@ -14,7 +14,7 @@ extension WindowControllerHarnessAdapterTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let coord = wc.harnessAdapterCoordinator
@@ -74,7 +74,7 @@ extension WindowControllerHarnessAdapterTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let gate = AsyncGate()
     provider.gates.set([gate])

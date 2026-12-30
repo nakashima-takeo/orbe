@@ -74,7 +74,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
             .harness(cwd: dir, conversationId: bgHiddenHarnessId),
           ]),
       ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let rows = try wc.controlListTabs(workspaceId: nil).get()
     let frontHarness = try XCTUnwrap(rows.first { ($0["kind"] as? String) == "harness" })
@@ -116,7 +116,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
           name: "bg", rootPath: dir, activeTab: 0,
           tabs: [.harness(cwd: dir, conversationId: convId)]),
       ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let bgTab = wc.workspaces[1].tabs[0]
     let host = try XCTUnwrap(wc.harnessHost(of: bgTab))
@@ -138,7 +138,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
           name: "main", rootPath: repo.root, activeTab: 0,
           tabs: [.harness(cwd: repo.root, conversationId: UUID())])
       ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let tab = wc.current.tabs[0]
     guard case .success = wc.controlOpenFile(tabId: tab.id, path: "a.txt") else {
@@ -190,7 +190,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
       ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let (ws1, ws2) = (wc.workspaces[0], wc.workspaces[1])
@@ -226,7 +226,7 @@ final class WindowControllerHarnessControlTests: OrbeTestCase {
       try wc.harnessConversationStore.loadConversation(id: conv2.uuidString).closure?.origin,
       .controlAPI)
 
-    wc.beginTerminationGuard()
+    wc.session.beginTerminationGuard()
     assertControlError(
       wc.controlCloseTab(tabId: remainTabId), code: -32000, message: "application is terminating")
     assertControlError(wc.controlCloseTab(tabId: 999_999), code: -32004)
