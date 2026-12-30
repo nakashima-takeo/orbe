@@ -23,7 +23,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let askLine = try Support.toolLine(
@@ -59,7 +59,7 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
     let (wc, window) = try makeWindowController(dir: dir)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     try verifyLiveLandingBlockedDuringOverlayAndUnfocusedHost(wc: wc, window: window, dir: dir)
@@ -202,7 +202,8 @@ final class HarnessWindowFocusAndRoutingTests: OrbeTestCase {
   }
 
   func openUnconnectedHarnessTab(in wc: WindowController, dir: String) throws -> WorkspaceTab {
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
+    let opened = try XCTUnwrap(
+      wc.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
     let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     tab.harnessBody?.cancelResumeTask()
     return tab

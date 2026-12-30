@@ -79,9 +79,9 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: repo.root, selects: true))
+    let opened = try XCTUnwrap(wc.session.openHarnessTab(workspaceIndex: 0, cwd: repo.root))
     let harnessTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(harnessTab.harnessBody)
     let hub = try attachWorkerHub(to: harnessTab, in: wc, workspace: wc.current)
@@ -181,9 +181,10 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: repo.root, selects: true))
+    let opened = try XCTUnwrap(
+      wc.session.openHarnessTab(workspaceIndex: 0, cwd: repo.root, selects: true))
     let harnessTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let hub = try attachWorkerHub(to: harnessTab, in: wc, workspace: wc.current)
     let sound = try XCTUnwrap(wc.soundPlayer as? SoundPlayerFake)
@@ -234,9 +235,10 @@ final class WindowControllerHarnessStatusTests: OrbeTestCase {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: repo.root, selects: true))
+    let opened = try XCTUnwrap(
+      wc.session.openHarnessTab(workspaceIndex: 0, cwd: repo.root, selects: true))
     let harnessTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let hub = try attachWorkerHub(to: harnessTab, in: wc, workspace: wc.current)
     wc.session.select(.tab(wc.current.tabs[0]))

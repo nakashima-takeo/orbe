@@ -71,7 +71,7 @@ private final class HarnessLinkHoverFlowStage {
     window.isKey = true
 
     let opened = try XCTUnwrap(
-      controller.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
+      controller.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
     let harnessTab = try XCTUnwrap(controller.session.controlResolveTab(opened.tabId))
     harnessTab.harnessBody?.cancelResumeTask()
     host = try XCTUnwrap(controller.harnessHost(of: harnessTab))
@@ -82,7 +82,7 @@ private final class HarnessLinkHoverFlowStage {
 
   func tearDown() {
     host.teardownLinkHover()
-    controller.finalizeHarnessForTermination()
+    controller.session.finalizeHarnessForTermination()
     window.contentView = nil
     RunLoop.current.run(until: Date().addingTimeInterval(0.02))
   }

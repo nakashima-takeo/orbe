@@ -64,12 +64,12 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     try autoreleasepool {
       let opened = try XCTUnwrap(
-        wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "!say setup"))
+        wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: "!say setup"))
       let harnessTab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
       let body = try XCTUnwrap(harnessTab.harnessBody)
       pumpMain(until: { !body.isConnecting && body.connectFailure != nil }, "未導入失敗へ到達")
@@ -78,7 +78,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
         wc.model.overlay = modal
         wc.openHarnessAdapterSettings(focusing: .claude, sourceTab: harnessTab)
         XCTAssertEqual(wc.presentedOverlay, modal, "モーダル \(modal) 中は上書きしない")
-        XCTAssertNil(wc.pendingAdapterRetryTab)
+        XCTAssertNil(wc.session.pendingAdapterRetryTab)
       }
       wc.model.overlay = .none
 
@@ -87,29 +87,29 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       let ctrl = try XCTUnwrap(
         wc.model.settingsPalette?.activeSubpalette as? HarnessAdaptersSubpaletteController)
       XCTAssertEqual(ctrl.page, .list)
-      XCTAssertTrue(wc.pendingAdapterRetryTab === harnessTab)
+      XCTAssertTrue(wc.session.pendingAdapterRetryTab === harnessTab)
 
       let streamModel = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)
       streamModel.actions.onOpenAdapterSettings(.codex)
       XCTAssertEqual(ctrl.page, .detail(.codex))
-      XCTAssertTrue(wc.pendingAdapterRetryTab === harnessTab)
+      XCTAssertTrue(wc.session.pendingAdapterRetryTab === harnessTab)
 
       wc.dismissPalette()
-      XCTAssertNil(wc.pendingAdapterRetryTab, "操作 0 件のパレット閉鎖で遷移元タブをクリア")
+      XCTAssertNil(wc.session.pendingAdapterRetryTab, "操作 0 件のパレット閉鎖で遷移元タブをクリア")
       wc.openHarnessAdapterSettings(focusing: .codex, sourceTab: harnessTab)
       wc.showWorkspacePalette()
-      XCTAssertNil(wc.pendingAdapterRetryTab, "別オーバーレイへの差し替えで遷移元タブをクリア")
+      XCTAssertNil(wc.session.pendingAdapterRetryTab, "別オーバーレイへの差し替えで遷移元タブをクリア")
       wc.dismissPalette()
-      wc.pendingAdapterRetryTab = harnessTab
+      wc.session.pendingAdapterRetryTab = harnessTab
       wc.showSettingsPalette()
-      XCTAssertNil(wc.pendingAdapterRetryTab, "通常の ⌘, で開くと遷移元タブをクリア")
+      XCTAssertNil(wc.session.pendingAdapterRetryTab, "通常の ⌘, で開くと遷移元タブをクリア")
       wc.dismissPalette()
       wc.openHarnessAdapterSettings(focusing: .claude, sourceTab: harnessTab)
-      XCTAssertTrue(wc.pendingAdapterRetryTab === harnessTab)
+      XCTAssertTrue(wc.session.pendingAdapterRetryTab === harnessTab)
       wc.session.closeTab(harnessTab, origin: .controlAPI)
     }
     nextTurn()
-    XCTAssertNil(wc.pendingAdapterRetryTab, "閉鎖済みタブを強参照保持してリークさせない")
+    XCTAssertNil(wc.session.pendingAdapterRetryTab, "閉鎖済みタブを強参照保持してリークさせない")
     wc.dismissPalette()
   }
 
@@ -147,14 +147,14 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       manualAgent: .codex)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let bgOpened = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say background", selects: false))
     let fgOpened = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "!say auto-reconnected", selects: true))
     let bgTab = try XCTUnwrap(wc.session.controlResolveTab(bgOpened.tabId))
     let fgTab = try XCTUnwrap(wc.session.controlResolveTab(fgOpened.tabId))
@@ -173,7 +173,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       scope: .global)
     nextTurn()
     XCTAssertEqual(fgBody.connectFailure, .adapterNotInstalled(.codex))
-    XCTAssertTrue(wc.pendingAdapterRetryTab === fgTab, "自動再接続の発火前は遷移元タブを保持")
+    XCTAssertTrue(wc.session.pendingAdapterRetryTab === fgTab, "自動再接続の発火前は遷移元タブを保持")
 
     wc.harnessAdapterCoordinator.fetchRegistry()
     pumpMain(until: { wc.harnessAdapterCoordinator.registrySnapshot != nil }, "registry 取得")
@@ -189,7 +189,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     XCTAssertNil(fgBody.pendingFirstInput)
     XCTAssertEqual(wc.presentedOverlay, .settingsPalette, "自動再接続で設定パレットを閉じない")
     XCTAssertNil(
-      wc.pendingAdapterRetryTab,
+      wc.session.pendingAdapterRetryTab,
       "パレット開中の自動再接続発火でも onOperationsBecameIdle に依らず pendingAdapterRetryTab を消費クリア")
     XCTAssertEqual(
       wc.harnessAdapterCoordinator.noticeByKind[.codex],
@@ -214,7 +214,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let savedTab = wc.current.tabs[1]
@@ -247,7 +247,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       savedBody.connectFailure, .adapterNotInstalled(.claude),
       "他 workspace スコープの設定変更は WS0 のタブへ波及しない")
 
-    XCTAssertTrue(wc.pendingAdapterRetryTab === savedTab, "自動再接続の発火前は遷移元タブを保持")
+    XCTAssertTrue(wc.session.pendingAdapterRetryTab === savedTab, "自動再接続の発火前は遷移元タブを保持")
     wc.session.applySetting(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand(cliStyle: "claude")),
       scope: .workspace, target: wc.workspaces[0])
@@ -258,7 +258,7 @@ final class WindowControllerHarnessAdapterTests: OrbeTestCase {
       }, "一致種別＋対象 WS 設定で .saved が自動再接続")
     XCTAssertEqual(wc.presentedOverlay, .settingsPalette)
     XCTAssertNil(
-      wc.pendingAdapterRetryTab,
+      wc.session.pendingAdapterRetryTab,
       "パレット開中の設定変更自動再接続でも pendingAdapterRetryTab を消費クリア")
   }
 }
@@ -270,18 +270,18 @@ extension WindowControllerHarnessAdapterTests {
       manualAgent: .codex)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(
+      wc.session.launchHarnessTab(
         workspaceIndex: 0, cwd: repo.root, firstInput: "終了ガード確認", selects: true))
     let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
     XCTAssertFalse(body.isConnecting, "未導入の選択中 CLI は接続中を経由せず同期で失敗する")
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex))
 
-    wc.beginTerminationGuard()
+    wc.session.beginTerminationGuard()
     XCTAssertTrue(
       wc.harnessAdapterCoordinator.isTerminating,
       "beginTerminationGuard が adapterCoordinator へ終了ガードを伝播する")
@@ -289,7 +289,7 @@ extension WindowControllerHarnessAdapterTests {
       SettingChange(SettingKeys.harnessAdapterCommandCodex, fakeACPCommand(cliStyle: "codex")),
       scope: .global)
     XCTAssertEqual(
-      wc.reconcileHarnessTabsAfterChange(.adapterAvailabilityChanged([.codex])), [],
+      wc.session.reconcileHarnessTabsAfterChange(.adapterAvailabilityChanged([.codex])), [],
       "終了ガード後は自動再接続を遮断")
     XCTAssertEqual(body.connectFailure, .adapterNotInstalled(.codex))
   }

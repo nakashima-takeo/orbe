@@ -11,10 +11,11 @@ extension TabEventSequenceTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let terminalId = wc.current.tabs[0].id
-    let id = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true)).tabId
+    let id = try XCTUnwrap(wc.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
+      .tabId
     let recorder = TabEventRecorder(wc)
     defer { recorder.teardown() }
 
@@ -74,9 +75,10 @@ extension TabEventSequenceTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
-    let id = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true)).tabId
+    let id = try XCTUnwrap(wc.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
+      .tabId
     _ = try connect(id, in: wc, firstInput: .composer("!permission 閉じる"))
     waitForState("waiting", of: id, in: wc)
     let recorder = TabEventRecorder(wc)

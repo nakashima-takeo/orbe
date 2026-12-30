@@ -204,7 +204,7 @@ extension HarnessTextZoomTests {
     holdUntilTestEnds(window)
     addTeardownBlock {
       MainActor.assumeIsolated {
-        controller.finalizeHarnessForTermination()
+        controller.session.finalizeHarnessForTermination()
         nextTurn()
       }
     }
@@ -212,7 +212,7 @@ extension HarnessTextZoomTests {
     let scene = DesignSceneFixtures.harnessMarkdownHeadingsAndCodeModel()
     let tabs = try (0..<2).map { _ in
       let opened = try XCTUnwrap(
-        controller.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
+        controller.session.openHarnessTab(workspaceIndex: 0, cwd: dir, selects: true))
       let tab = try XCTUnwrap(controller.session.controlResolveTab(opened.tabId))
       tab.harnessBody?.cancelResumeTask()
       let stream = try XCTUnwrap(controller.harnessHost(of: tab)?.streamModel)

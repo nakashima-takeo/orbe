@@ -144,21 +144,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   @MainActor
   func startJobRunner() {
+    let session = windowController.session
     let runner = JobRunner(
-      extensionCatalog: { [weak windowController] in
-        windowController?.harnessRuntimeCatalog(workspaceId: $0)
+      extensionCatalog: { [weak session] in session?.harnessRuntimeCatalog(workspaceId: $0) },
+      workspaceFolder: { [weak session] id in
+        session?.workspaces.first { $0.id == id }?.rootPath
       },
-      workspaceFolder: { [weak windowController] id in
-        windowController?.workspaces.first { $0.id == id }?.rootPath
-      },
-      windowUsage: { [weak windowController] in
-        windowController?.windowUsage() ?? WorktreeUsage()
-      }, harness: JobConversations(windowController.harnessRuntime))
+      windowUsage: { [weak windowController, weak session] in
+        windowController?.windowUsage() ?? session?.tabUsage() ?? WorktreeUsage()
+      }, harness: JobConversations(session.harnessRuntime))
     runner.isAwaitingTabs = true
     jobRunner = runner
     ControlServer.shared.jobs = runner
-    windowController.connectJobs(runner)
-    windowController.session.attention.connect(runner)
+    session.connectJobs(runner)
+    session.attention.connect(runner)
   }
 
   func applicationDidBecomeActive(_ notification: Notification) {
@@ -274,7 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       reportUpdateQuitDecision(true)
       ControlServer.shared.stop()
-      target?.beginTerminationGuard()
+      target?.session.beginTerminationGuard()
       let stops = beginShutdown(for: reason, windowController: target, jobRunner: jobRunner)
       guard !stops.isEmpty else {
         terminationState = .readyToTerminate
@@ -300,7 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     for reason: QuitReason, windowController target: WindowController?, jobRunner: JobRunner?
   ) -> [Task<Void, Never>] {
     let jobs = MainActor.assumeIsolated { jobRunner?.beginShutdown() }
-    let harnesses = target.flatMap {
+    let harnesses = (target?.session).flatMap {
       $0.needsDeferredHarnessShutdown ? $0.beginShutdownAllHarnesses() : nil
     }
     let terminals = (target?.terminals).map { terminals in
@@ -342,7 +341,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationWillTerminate(_ notification: Notification) {
     ControlServer.shared.stop()
     windowController?.settleSettingsPaletteEditing()
-    MainActor.assumeIsolated { windowController?.finalizeHarnessForTermination() }
+    MainActor.assumeIsolated { windowController?.session.finalizeHarnessForTermination() }
     windowController?.session.flushSave()
     MainActor.assumeIsolated { jobRunner?.close() }
   }
@@ -351,7 +350,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 extension AppDelegate {
   private func startOutsideWork() {
     ControlServer.shared.start(
-      target: windowController.session, harness: windowController, screen: windowController)
+      target: windowController.session, screen: windowController)
     MainActor.assumeIsolated { jobRunner?.isAwaitingTabs = false }
   }
 }

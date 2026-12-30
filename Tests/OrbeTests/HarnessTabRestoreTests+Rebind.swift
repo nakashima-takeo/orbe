@@ -39,7 +39,7 @@ extension HarnessTabRestoreTests {
         ]))
 
     let wc = WindowController(window: OrbeWindowFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     try Support.trust(canonicalDir, in: wc.harnessConfigStore)
 
@@ -96,7 +96,7 @@ extension HarnessTabRestoreTests {
       dir: cachedDir,
       tabs: [.terminal(cwd: canonicalDir), .harness(cwd: cachedDir, conversationId: convId)])
     let wc = WindowController(window: OrbeWindowFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
     try Support.trust(canonicalDir, in: wc.harnessConfigStore)
     let (terminalTab, harnessTab) = (wc.current.tabs[0], wc.current.tabs[1])
     weak var gone = wc.faces(of: harnessTab.group)
@@ -144,7 +144,7 @@ extension HarnessTabRestoreTests {
 
     do {
       let wc = WindowController(window: OrbeWindowFake())
-      defer { wc.finalizeHarnessForTermination() }
+      defer { wc.session.finalizeHarnessForTermination() }
 
       wc.session.select(1)
       guard case .fresh = wc.current.tabs[1].harnessBody?.binding else {
@@ -180,7 +180,7 @@ extension HarnessTabRestoreTests {
     defer { blocker.close() }
     try writeSingleWorkspace(dir: dir, tabs: [.harness(cwd: dir, conversationId: lockedId)])
     let wc2 = WindowController(window: OrbeWindowFake())
-    defer { wc2.finalizeHarnessForTermination() }
+    defer { wc2.session.finalizeHarnessForTermination() }
     guard case .unavailable(.databaseUnavailable) = wc2.current.tabs[0].harnessBody?.binding else {
       return XCTFail("排他ロック競合時は .unavailable(.databaseUnavailable) になる")
     }
@@ -219,7 +219,7 @@ extension HarnessTabRestoreTests {
     }
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let failTab = wc.current.tabs[0]
@@ -286,7 +286,7 @@ extension HarnessTabRestoreTests {
       closedGate.release()
       termGate.release()
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let closedTab = wc.current.tabs[0]
@@ -297,7 +297,7 @@ extension HarnessTabRestoreTests {
 
     let termTab = wc.current.tabs[0]
     pumpMain(until: { termStarted.get() }, "終了レース用 connector 到達")
-    wc.beginTerminationGuard()
+    wc.session.beginTerminationGuard()
     assertLateHubDiscarded(
       tab: termTab, id: termId, gate: termGate, returned: termReturned, in: wc)
   }

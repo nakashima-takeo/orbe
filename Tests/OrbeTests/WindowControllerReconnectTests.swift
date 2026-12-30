@@ -328,7 +328,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
       wc.session.whenListed { hasBegun = true }
 
       if isListed { tabTerminals.finishListing() }
-      wc.beginTerminationGuard()
+      wc.session.beginTerminationGuard()
       if !isListed { tabTerminals.finishListing() }
       tabTerminals.finishCatchingUp()
 

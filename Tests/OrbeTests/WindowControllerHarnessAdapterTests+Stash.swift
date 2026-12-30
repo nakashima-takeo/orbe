@@ -12,7 +12,7 @@ extension WindowControllerHarnessAdapterTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
     let store = wc.harnessConversationStore
@@ -45,7 +45,7 @@ extension WindowControllerHarnessAdapterTests {
       conversationId: body.conversationId, cwd: repo.root,
       binding: .dormant)
     defer { restored.detachForClose() }
-    wc.loadAndBindConversation(body: restored, tab: nil, workspace: nil)
+    wc.session.loadAndBindConversation(body: restored, tab: nil, workspace: nil)
     XCTAssertEqual(restored.stash.items.map(\.text), ["残る文"])
   }
 
@@ -56,7 +56,7 @@ extension WindowControllerHarnessAdapterTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])], global: global)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
     let middle = try addThreeStashesAndDraft(body: body, stream: stream)
@@ -74,7 +74,7 @@ extension WindowControllerHarnessAdapterTests {
       [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let (body, stream) = try launchDraft(in: wc)
     let middle = try failMiddleStashSend(body: body, stream: stream)
@@ -86,7 +86,7 @@ extension WindowControllerHarnessAdapterTests {
     body.stash.update(seq: middle.seq, text: "!say edited")
     wc.settingsStore.applyGlobal(
       SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()))
-    wc.retryHarnessConnect(for: try XCTUnwrap(wc.activeTab))
+    stream.retryFreshInput()
     pumpMain(
       until: {
         guard case .live(let hub) = body.binding else { return false }
@@ -132,7 +132,7 @@ extension WindowControllerHarnessAdapterTests {
         [WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])])
       defer {
         Support.shutdownAll(wc.harnessHubRegistry)
-        wc.finalizeHarnessForTermination()
+        wc.session.finalizeHarnessForTermination()
       }
       let (body, stream) = try launchDraft(in: wc)
       let failed = try failMiddleStashSend(body: body, stream: stream)
@@ -142,7 +142,7 @@ extension WindowControllerHarnessAdapterTests {
       wc.settingsStore.applyGlobal(
         SettingChange(SettingKeys.harnessAdapterCommandClaude, fakeACPCommand()))
       XCTAssertEqual(
-        wc.reconcileHarnessTabsAfterChange(
+        wc.session.reconcileHarnessTabsAfterChange(
           .adapterCommandChanged(kind: .claude, scope: .global, workspaceId: wc.current.id)),
         sends ? [.claude] : [], name)
       XCTAssertEqual(body.isConnecting, sends, name)
@@ -156,7 +156,7 @@ extension WindowControllerHarnessAdapterTests {
 
   private func launchDraft(in wc: WindowController) throws -> (HarnessTabBody, HarnessStreamModel) {
     let opened = try XCTUnwrap(
-      wc.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
     let body = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId)?.harnessBody)
     return (body, try XCTUnwrap(wc.harnessHost(of: body)?.streamModel))
   }

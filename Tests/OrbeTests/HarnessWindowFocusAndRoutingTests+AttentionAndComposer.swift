@@ -13,7 +13,7 @@ extension HarnessWindowFocusAndRoutingTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     wc.session.select(.tab(wc.current.tabs[0]))

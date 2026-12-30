@@ -13,14 +13,18 @@ final class SessionController {
       ?? .systemDefault)
   let attention: AttentionController
   let saveDelay = MainActor.assumeIsolated { EditorDelay() }
+  let harnessResumeConnector: HarnessResumeConnector?
+  weak var pendingAdapterRetryTab: WorkspaceTab?
   private var savedFile: WorkspacesFile?
   var closedBeforeConnecting: Set<Int> = []
   var onChange: ((SessionChange) -> Void)?
-  var connectConversation: ((WorkspaceTab, Workspace?) -> Void)?
-  var closeConversations: (([WorkspaceTab], Workspace, TabCloseOrigin) -> Void)?
   var onFirstListed: (() -> Void)?
   var onWorkspaceRemoved: ((UUID) -> Void)?
   var onWorkspaceDirChanged: (() -> Void)?
+  var whenJobsReady: (@escaping () -> Void) -> Void = { $0() }
+  var jobsToConfirm: ((UUID) -> HarnessCloseGate.WorkspaceJobs)?
+  var jobConversations: ((_ run: UUID) throws -> [StepConversation])?
+  var foldersUsedByJobs: (() -> [String])?
   lazy var isUsedByJobRun: (_ conversation: UUID) -> Bool = { [harnessRuntime] conversation in
     MainActor.assumeIsolated { harnessRuntime.conversationStore.isJobConversation(conversation) }
   }
@@ -36,9 +40,11 @@ final class SessionController {
 
   init(
     terminals: any TabTerminals = TabTerminalsFactory.make(),
-    soundPlayer: AgentSoundPlaying = AgentSoundOutput.make()
+    soundPlayer: AgentSoundPlaying = AgentSoundOutput.make(),
+    harnessResumeConnector: HarnessResumeConnector? = nil
   ) {
     self.terminals = terminals
+    self.harnessResumeConnector = harnessResumeConnector
     attention = AttentionController(
       store: store, settings: settingsStore, localization: localization, soundPlayer: soundPlayer)
     let saved = WorkspacePersistence.loadOutcome()
@@ -52,6 +58,11 @@ final class SessionController {
     // 一覧の更新が次の更新を呼ばないよう、attention には返さない。
     attention.onUpdate = { [weak self] in self?.onChange?(.attentionUpdated) }
     wireTerminals()
+    wireHarnessRuntime()
+  }
+
+  deinit {
+    MainActor.assumeIsolated { finalizeHarnessForTermination() }
   }
 
   func start() {

@@ -1,6 +1,6 @@
 import Foundation
 
-protocol ControlTarget: AnyObject {
+protocol ControlTarget: ControlHarnessTarget {
   func controlListWorkspaces() -> [[String: Any]]
   func controlListTabs(workspaceId: UUID?) -> Result<[[String: Any]], ControlError>
   func controlListAgents(workspaceId: UUID?) -> Result<[[String: Any]], ControlError>

@@ -40,7 +40,7 @@ extension HarnessTerminationAndCloseGateTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let ws1 = wc.workspaces[0]
@@ -88,7 +88,7 @@ extension HarnessTerminationAndCloseGateTests {
       ], active: 2)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let target = wc.workspaces[1]
@@ -130,7 +130,7 @@ extension HarnessTerminationAndCloseGateTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let saveWs = wc.workspaces[1]
@@ -174,7 +174,7 @@ extension HarnessTerminationAndCloseGateTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let ws1 = wc.workspaces[0]
@@ -184,7 +184,7 @@ extension HarnessTerminationAndCloseGateTests {
 
     wc.closeTab(ws1.tabs[0])
     let tabSheet = try XCTUnwrap(wc.window.attachedSheet)
-    wc.beginTerminationGuard()
+    wc.session.beginTerminationGuard()
     wc.window.endSheet(tabSheet, returnCode: .alertFirstButtonReturn)
     XCTAssertFalse(wc.isConfirmingClose)
     XCTAssertEqual(ws1.tabs.count, 1, "シート中終了確定でタブを閉じない")
@@ -252,7 +252,7 @@ extension HarnessTerminationAndCloseGateTests {
     )
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     try Support.trust(repo.root, in: wc.harnessConfigStore)

@@ -173,8 +173,8 @@ extension ControlServer {
       return conn.respond(id: id, result: .failure(error))
     }
     withJobs(id: id, conn: conn, missing: "run") { jobs in
-      let harness = try self.requireHarness()
-      return try harness.controlOpenConversation(try jobs.conversationsToOpen(of: run, step: step))
+      let target = try self.requireTarget()
+      return try target.controlOpenConversation(try jobs.conversationsToOpen(of: run, step: step))
         .get()
     }
   }

@@ -218,6 +218,24 @@ final class HarnessUsageStoreTests: OrbeTestCase {
     XCTAssertEqual(staleProvider.calls.get().map(\.command), [nil])
   }
 
+  func testRefreshKeepsTheGivenCommandAfterTheLiveConnectionIsLost() throws {
+    let conn = try HarnessTestSupport.awaitResult {
+      try await HarnessACPConnection.start(
+        HarnessTestSupport.makeOptions(kind: .codex, arguments: ["--cli-style", "codex"]),
+        events: HarnessTestSupport.makeEvents())
+    }
+    HarnessTestSupport.closeConnection(conn)
+    let provider = StubHarnessUsageProvider()
+    let store = makeStore(provider)
+    store.customAdapterCommandProvider = { _ in "front-adapter" }
+    store.liveQuotaConnection = { _ in conn }
+
+    finish(store.refresh(kinds: [.codex], customAdapterCommands: [.codex: "caller-adapter"]))
+
+    XCTAssertEqual(provider.calls.get().map(\.command), ["caller-adapter"])
+    XCTAssertFalse(store.hasActiveProbes)
+  }
+
   func testProbeMarksKindInUseAndTerminationCancelsIt() {
     let provider = StubHarnessUsageProvider()
     let gate = AsyncGate()

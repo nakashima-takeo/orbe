@@ -11,7 +11,7 @@ extension HarnessLaunchAndFirstInputTests {
       global: twoCLISettings())
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let config = wc.harnessConfigStore
     try config.recordManualSelection(kind: .claude, model: "fake-small")
@@ -45,7 +45,7 @@ extension HarnessLaunchAndFirstInputTests {
       global: twoCLISettings())
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let config = wc.harnessConfigStore
     try config.recordManualSelection(kind: .claude, model: "fake-small")
@@ -80,7 +80,7 @@ extension HarnessLaunchAndFirstInputTests {
       global: twoCLISettings())
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     let usage = wc.harnessRuntime.usageStore
     var clock = Date(timeIntervalSince1970: 1_800_000_000)
@@ -131,7 +131,7 @@ extension HarnessLaunchAndFirstInputTests {
       global: twoCLISettings())
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     wc.session.applySetting(
       SettingChange(SettingKeys.harnessFallbackThreshold, .percent85), scope: .global)

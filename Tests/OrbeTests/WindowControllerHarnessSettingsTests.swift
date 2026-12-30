@@ -47,7 +47,7 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     AppStatePersistence.save(AppStateFile(preferredLanguage: "ja"))
 
     let wc = WindowController(window: OrbeWindowFake())
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     wc.model.statusModel.onOpenSettings()
     XCTAssertEqual(wc.presentedOverlay, .settingsPalette)
@@ -151,7 +151,7 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
   func testShowSettingsPaletteResolvesTargetAcrossTabsAndGlobalFallbackPriority() throws {
     let fx = try makeMultiRepoFixture()
     let wc = fx.wc
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     wc.showSettingsPalette()
     let p1 = try XCTUnwrap(wc.model.settingsPalette)
@@ -212,7 +212,7 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
 
     let wc = WindowController(window: OrbeWindowFake())
     var finalized = false
-    defer { if !finalized { wc.finalizeHarnessForTermination() } }
+    defer { if !finalized { wc.session.finalizeHarnessForTermination() } }
 
     wc.showSettingsPalette()
     let p1 = try XCTUnwrap(wc.model.settingsPalette)
@@ -243,7 +243,7 @@ final class WindowControllerHarnessSettingsTests: OrbeTestCase {
     let ctrl3 = try XCTUnwrap(p3.activeSubpalette as? HarnessInstructionsSubpaletteController)
     ctrl3.editor.currentDraft = "経路3-アプリ終了前フラッシュ"
     wc.settleSettingsPaletteEditing()
-    wc.finalizeHarnessForTermination()
+    wc.session.finalizeHarnessForTermination()
     finalized = true
 
     let reopened = HarnessConfigStore.open()

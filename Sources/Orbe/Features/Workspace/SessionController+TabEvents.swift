@@ -7,6 +7,7 @@ extension SessionController {
       guard let self, let tab else { return }
       receive(event, from: tab)
     }
+    tab.harnessBody.map(wireStashPersistence(of:))
     notify(.tabCreated(tab))
     return tab
   }
@@ -25,6 +26,7 @@ extension SessionController {
       scheduleSave()
     case .closeRequested: closeTab(tab, origin: .process)
     case .cwdSynced: syncHarnessCwd(tab)
+    case .connectionChanged: MainActor.assumeIsolated { rescheduleFallbackRecoveryCheck() }
     }
     notify(.tab(event, tab))
   }

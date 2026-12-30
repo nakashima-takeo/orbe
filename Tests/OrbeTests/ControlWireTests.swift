@@ -83,8 +83,8 @@ final class ControlWireTests: OrbeTestCase {
     let wire = startWireWithoutTarget()
     let verbs = [
       ("list_tabs", "application is terminating"), ("get_tab_text", "application is terminating"),
-      ("harness_status", "no window"), ("open_file", "no window"), ("open_diff", "no window"),
-      ("completion_accept", "no window"),
+      ("harness_status", "application is terminating"), ("open_file", "no window"),
+      ("open_diff", "no window"), ("completion_accept", "no window"),
     ]
 
     for (id, (method, message)) in verbs.enumerated() {

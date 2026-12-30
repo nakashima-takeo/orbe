@@ -39,13 +39,13 @@ final class HarnessFileOpenWindowTests: OrbeTestCase {
     holdUntilTestEnds(window)
     addTeardownBlock {
       MainActor.assumeIsolated {
-        controller.finalizeHarnessForTermination()
+        controller.session.finalizeHarnessForTermination()
         nextTurn()
       }
     }
     window.isKey = true
     let opened = try XCTUnwrap(
-      controller.openHarnessTab(workspaceIndex: 0, cwd: cwd.path, selects: true))
+      controller.session.openHarnessTab(workspaceIndex: 0, cwd: cwd.path, selects: true))
     let tab = try XCTUnwrap(controller.session.controlResolveTab(opened.tabId))
     tab.harnessBody?.cancelResumeTask()
     flush(window)

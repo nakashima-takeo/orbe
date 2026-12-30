@@ -33,6 +33,10 @@ final class HarnessStash {
     return item
   }
 
+  func add(undelivered deliveries: [HarnessDelivery]) {
+    for delivery in deliveries.reversed() { add(delivery.shown) }
+  }
+
   func update(seq: Int, text: String) {
     guard let text = Self.storable(text),
       let index = items.firstIndex(where: { $0.seq == seq }), items[index].text != text

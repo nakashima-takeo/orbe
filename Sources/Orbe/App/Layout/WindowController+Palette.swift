@@ -9,7 +9,7 @@ extension WindowController {
       if model.overlay != .settingsPalette, model.overlay != .updateChanges,
         !harnessRuntime.adapterCoordinator.hasActiveOperations
       {
-        pendingAdapterRetryTab = nil
+        session.pendingAdapterRetryTab = nil
       }
     }
     syncHarnessPopoverTracking()

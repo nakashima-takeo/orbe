@@ -8,7 +8,6 @@ final class ControlServer {
   nonisolated(unsafe) static let shared = ControlServer(stateDir: StateDir.base())
 
   weak var target: ControlTarget?
-  weak var harness: ControlHarnessTarget?
   weak var screen: ControlScreen?
   var jobs: JobRunner?
   var onQuitForUpdate: (_ onDecision: @escaping (Bool) -> Void) -> Void = { $0(false) }
@@ -44,9 +43,8 @@ final class ControlServer {
     queue.sync { self.publishSocketIfNeeded() }
   }
 
-  func start(target: ControlTarget, harness: ControlHarnessTarget?, screen: ControlScreen?) {
+  func start(target: ControlTarget, screen: ControlScreen?) {
     self.target = target
-    self.harness = harness
     self.screen = screen
     queue.async {
       self.publishSocketIfNeeded()
@@ -56,7 +54,6 @@ final class ControlServer {
 
   func stop() {
     target = nil
-    harness = nil
     screen = nil
     jobs = nil
     queue.sync {
@@ -208,10 +205,6 @@ final class ControlServer {
       answer(id: id, conn: conn) { () throws(ControlError) in
         try handler(self.requireTarget(), params)
       }
-    case .harness(let handler):
-      answer(id: id, conn: conn) { () throws(ControlError) in
-        try handler(self.requireHarness(), params)
-      }
     case .screen(let handler):
       answer(id: id, conn: conn) { () throws(ControlError) in
         try handler(self.requireScreen(), params)
@@ -239,10 +232,6 @@ final class ControlServer {
 
   func requireTarget() throws(ControlError) -> ControlTarget {
     try require(target, orThrow: Self.applicationTerminating)
-  }
-
-  func requireHarness() throws(ControlError) -> ControlHarnessTarget {
-    try require(harness, orThrow: Self.noWindow)
   }
 
   private func requireScreen() throws(ControlError) -> ControlScreen {

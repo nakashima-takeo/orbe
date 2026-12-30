@@ -201,6 +201,24 @@ final class SessionControllerControlTests: OrbeTestCase {
     XCTAssertEqual(wc.store.screen.selectedTab(in: wc.workspaces[0])?.id, 2)
   }
 
+  func testHarnessSettingsAreReadAndChangedWithoutAWindow() throws {
+    _ = serve([workspace("main", tabs: [1])])
+    let candidate = ["cli": "codex", "model": "fake-large"]
+
+    XCTAssertEqual(try call("harness_status")["targetPath"] as? String, "/tmp")
+    try call("harness_plugin_set", ["plugin": "kit", "enabled": false, "scope": "global"])
+    XCTAssertNotNil(try call("harness_plugin_list")["plugins"])
+    XCTAssertNotNil(try call("harness_agent_list")["agents"])
+    try call("harness_priority_set", ["chain": [candidate]])
+    try call("harness_priority_note_set", candidate.merging(["note": "実装"]) { $1 })
+    XCTAssertEqual(
+      try call("harness_priority_list")["chain"] as? [[String: String]],
+      [candidate.merging(["note": "実装"]) { $1 }])
+    XCTAssertEqual(try rows("harness_trust_list", "repositories").count, 0)
+    XCTAssertEqual(
+      try call("harness_trust_revoke", ["path": "/gone/project"])["revoked"] as? Bool, false)
+  }
+
   func testVerbsThatNeedTheScreenAreRefusedWithoutAWindow() throws {
     _ = serve([workspace("main", tabs: [1])])
     let requests: [(method: String, params: [String: Any])] = [

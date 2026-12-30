@@ -11,10 +11,8 @@ final class WindowController: NSObject, NSWindowDelegate {
   var groupFaces: [ObjectIdentifier: GroupFaces] = [:]
   // tab を持つのは、面がある間に ObjectIdentifier が別のタブに使い回されないようにするため。
   var tabFaces: [ObjectIdentifier: (tab: WorkspaceTab, face: GroupFacesView.TabFace)] = [:]
-  let harnessResumeConnector: HarnessResumeConnector?
   var isShowingReopenedNotice = false
   var isReopenedNoticePending = false
-  weak var pendingAdapterRetryTab: WorkspaceTab?
   weak var lastExposedHarnessTab: WorkspaceTab?
   weak var shownHomeStream: HarnessStreamModel?
   let homeTips = HomeTipRotation()
@@ -25,10 +23,6 @@ final class WindowController: NSObject, NSWindowDelegate {
   let editorSidebar = MainActor.assumeIsolated { EditorSidebarState.loaded() }
   let harnessTextZoom = MainActor.assumeIsolated { HarnessTextZoom.loaded() }
   var onLanguageChanged: (() -> Void)?
-  var whenJobsReady: (@escaping () -> Void) -> Void = { $0() }
-  var jobsToConfirm: ((UUID) -> HarnessCloseGate.WorkspaceJobs)?
-  var jobConversations: ((_ run: UUID) throws -> [StepConversation])?
-  var foldersUsedByJobs: (() -> [String])?
   var pendingConfigReload: DispatchWorkItem?
   var isApplyingRestoredSize = false
   var editorShownTab: WorkspaceTab? { store.screen.showsEditor ? activeTab : nil }
@@ -70,22 +64,24 @@ final class WindowController: NSObject, NSWindowDelegate {
   var presentedOverlay: AppShellModel.Overlay { model.overlay }
 
   convenience init(
-    window: OrbeWindow = OrbeWindow(), harnessResumeConnector: HarnessResumeConnector? = nil,
+    window: OrbeWindow = OrbeWindow(),
+    harnessResumeConnector: SessionController.HarnessResumeConnector? = nil,
     terminals: any TabTerminals = TabTerminalsFactory.make(),
     soundPlayer: AgentSoundPlaying = AgentSoundOutput.make(), presentsUI: Bool = true
   ) {
     self.init(
-      session: SessionController(terminals: terminals, soundPlayer: soundPlayer), window: window,
-      harnessResumeConnector: harnessResumeConnector, presentsUI: presentsUI)
+      session: SessionController(
+        terminals: terminals, soundPlayer: soundPlayer,
+        harnessResumeConnector: harnessResumeConnector),
+      window: window, presentsUI: presentsUI)
   }
 
   init(
     session: SessionController, window: OrbeWindow = OrbeWindow(),
-    harnessResumeConnector: HarnessResumeConnector? = nil, presentsUI: Bool
+    presentsUI: Bool
   ) {
     self.session = session
     self.window = window
-    self.harnessResumeConnector = harnessResumeConnector
     self.presentsUI = presentsUI
     let statusModel = StatusRowModel()
     self.statusModel = statusModel
@@ -120,7 +116,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   }
 
   deinit {
-    MainActor.assumeIsolated { finalizeHarnessForTermination() }
+    MainActor.assumeIsolated { settleHarnessDrafts(of: tabFaces.values.map { $0.tab }) }
   }
 
   private func wireChromeCallbacks() {
@@ -168,7 +164,7 @@ final class WindowController: NSObject, NSWindowDelegate {
       self?.session.attention.userOperated()
     }
     wireHarnessWindowEvents()
-    wireHarnessRuntime()
+    wireHarnessAdapters()
     wireSession()
   }
 

@@ -3,10 +3,6 @@ import AppKit
 extension WindowController {
   func wireSession() {
     session.onChange = { [weak self] in self?.receive($0) }
-    session.connectConversation = { [weak self] in self?.connectConversation(of: $0, in: $1) }
-    session.closeConversations = { [weak self] in
-      self?.closeHarnessConversations(of: $0, in: $1, origin: $2)
-    }
     agentLauncher.onDetect = { [weak self] in self?.agentDetectionDidFinish($0) }
   }
 
@@ -42,6 +38,10 @@ extension WindowController {
     case .workspaceListChanged(let resetsToActive): reloadPalette(resetToActive: resetsToActive)
     case .settingApplied(let change, let scope, let target):
       settingDidApply(change, scope: scope, target: target)
+    case .draftsFlushing(let tabs): settleHarnessDrafts(of: tabs)
+    case .homeAdvanced(let tab, let input): homeDidAdvance(from: tab, sending: input)
+    case .harnessReconciled:
+      if let activeTab { syncOpenHarnessPalettes(for: activeTab) }
     case .tabsListed: model.worktreePaletteProvider?.tabsListed()
     case .terminalsReopened: terminalsDidReopen()
     case .attentionUpdated: attentionDidUpdate()
@@ -50,7 +50,7 @@ extension WindowController {
 
   private func show(_ event: TabEvent, of tab: WorkspaceTab) {
     switch event {
-    case .agentState, .needsAttention, .closeRequested: break
+    case .agentState, .needsAttention, .closeRequested, .connectionChanged: break
     case .agentChanged, .title, .pwd, .identity: refreshChrome()
     case .terminalStatusChanged: showTerminalStatus(of: tab)
     case .cwdSynced: releaseFacesOfRemovedGroups()

@@ -26,7 +26,7 @@ extension HarnessPalettesTests {
     let wc = WindowController(window: window)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     wc.harnessHubRegistry.commitModelCache(
@@ -37,7 +37,8 @@ extension HarnessPalettesTests {
 
     let script = try HarnessTestSupport.makePythonScript(
       named: "u9_empty_config_options.py", body: Self.emptyConfigOptionsPython)
-    let opened = try XCTUnwrap(wc.openHarnessTab(workspaceIndex: 0, cwd: dirA.path, selects: true))
+    let opened = try XCTUnwrap(
+      wc.session.openHarnessTab(workspaceIndex: 0, cwd: dirA.path, selects: true))
     let tab = try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
     let body = try XCTUnwrap(tab.harnessBody)
     let stream = try XCTUnwrap(wc.harnessHost(of: body)?.streamModel)

@@ -11,7 +11,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, _, _, _, _, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     try verifyTabRenameSelectionDoesNotAbortPendingAutoDockLanding(env: env)
@@ -25,7 +25,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, _, _, _, _, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let dock = try verifyApprovalPolicyDismissPreservesPendingAutoDockLanding(env: env)
@@ -40,7 +40,7 @@ extension HarnessWindowFocusAndRoutingTests {
     let (wc, _, _, _, stream, _) = (env.wc, env.window, env.tab, env.body, env.stream, env.hub)
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
     var clock: TimeInterval = 8_000
     stream.inquiryDock.confirmGuard.monotonicNow = { clock }

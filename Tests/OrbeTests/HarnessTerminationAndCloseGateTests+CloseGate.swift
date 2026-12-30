@@ -38,7 +38,7 @@ extension HarnessTerminationAndCloseGateTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let dormantTab = wc.workspaces[1].tabs[0]
@@ -97,7 +97,7 @@ extension HarnessTerminationAndCloseGateTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let tab1 = wc.workspaces[0].tabs[0]
@@ -141,7 +141,7 @@ extension HarnessTerminationAndCloseGateTests {
     ])
     defer {
       Support.shutdownAll(wc.harnessHubRegistry)
-      wc.finalizeHarnessForTermination()
+      wc.session.finalizeHarnessForTermination()
     }
 
     let ws1 = wc.workspaces[0]
@@ -173,7 +173,7 @@ extension HarnessTerminationAndCloseGateTests {
         name: "ws2", rootPath: repo.root, activeTab: 0,
         tabs: [.harness(cwd: repo.root, conversationId: UUID())]),
     ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let tab1 = wc.workspaces[0].tabs[0]
     edit(try wc.faces(of: tab1.group).editor.open(repo.url("a.txt"), as: .pinned), "GONE-")
@@ -199,7 +199,7 @@ extension HarnessTerminationAndCloseGateTests {
     edit(try wc.faces(of: tab2.group).editor.open(repo.url("c.txt"), as: .pinned), "TERM-")
     wc.closeTab(tab2)
     let termSheet = try XCTUnwrap(wc.window.attachedSheet)
-    wc.beginTerminationGuard()
+    wc.session.beginTerminationGuard()
     wc.window.endSheet(termSheet, returnCode: .alertFirstButtonReturn)
     XCTAssertFalse(wc.isConfirmingClose)
     XCTAssertEqual(ws2.tabs.count, 1)
@@ -214,7 +214,7 @@ extension HarnessTerminationAndCloseGateTests {
         name: "main", rootPath: repo.root, activeTab: 0,
         tabs: [.harness(cwd: repo.root, conversationId: UUID())])
     ])
-    defer { wc.finalizeHarnessForTermination() }
+    defer { wc.session.finalizeHarnessForTermination() }
 
     let tab = wc.current.tabs[0]
     let docA = try wc.faces(of: tab.group).editor.open(repo.url("a.txt"), as: .pinned)
