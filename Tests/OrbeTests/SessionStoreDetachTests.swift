@@ -17,7 +17,9 @@ final class SessionStoreDetachTests: OrbeTestCase {
     var told = false
     only.tabs[0].onEvent = { _ in told = true }
 
-    XCTAssertEqual(store.closeWorkspace(0, origin: .gesture), .invalid)
+    guard case .invalid = store.closeWorkspace(0, origin: .gesture) else {
+      return XCTFail("最後の 1 つは消せない")
+    }
     XCTAssertFalse(told, "最後の 1 つは消えないので告げない")
   }
 }

@@ -4,6 +4,7 @@ extension WindowController {
   func restore(from file: WorkspacesFile) {
     restoreWindowSize(file.windowSize)
     var restored: [Workspace] = []
+    var selections: [UUID: ScreenState.Selection] = [:]
     var home: SessionStore.Home?
     var seenIds = Set<UUID>()
     var seenConversationIds = Set<UUID>()
@@ -29,14 +30,14 @@ extension WindowController {
         ws.tabs.append(restoredTab)
       }
       if let activeIndex, ws.tabs.indices.contains(activeIndex) {
-        ws.selection = .tab(ws.tabs[activeIndex])
+        selections[id] = .tab(ws.tabs[activeIndex])
       }
       if let homeKey {
         let group =
           group(forKey: homeKey, in: ws)
           ?? TabGroup(key: homeKey, state: groupStates[homeKey]?.editor)
         let tab = makeHomeTab(in: ws, group: group)
-        if file.homeSelected == true { ws.selection = .tab(tab) }
+        if file.homeSelected == true { selections[id] = .tab(tab) }
         home = SessionStore.Home(workspaceId: id, tab: tab)
       }
       restored.append(ws)
@@ -44,7 +45,7 @@ extension WindowController {
     store.load(
       workspaces: restored,
       activeWorkspace: min(max(0, file.activeWorkspace), restored.count - 1),
-      home: home)
+      selections: selections, home: home)
     activateCurrent()
   }
 
@@ -100,7 +101,7 @@ extension WindowController {
     let tab = makeTab(
       id: tabIds.next(), from: state, group: group(for: state.cwd, in: ws), in: ws)
     _ = store.insertTabUnselected(tab, intoWorkspaceAt: index)
-    if index == activeWorkspace, ws.selectedTab === tab {
+    if index == activeWorkspace, activeTab === tab {
       renderSelection()
     } else {
       refreshChrome()
@@ -161,7 +162,8 @@ extension WindowController {
       activeWorkspace: activeWorkspace,
       workspaces: workspaces.map { ws in
         WorkspaceState(
-          name: ws.name, rootPath: ws.rootPath, activeTab: ws.selectedTabIndex ?? 0,
+          name: ws.name, rootPath: ws.rootPath,
+          activeTab: store.screen.selectedTabIndex(in: ws) ?? 0,
           tabs: ws.tabs.map { $0.tabState() },
           groups: store.groups(in: ws).compactMap { $0.groupState() },
           lastUsedAt: ws.lastUsedAt, settingsOverride: ws.settingsOverride,

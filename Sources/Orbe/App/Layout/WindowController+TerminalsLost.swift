@@ -19,7 +19,7 @@ extension WindowController {
     releaseTabFaces(of: lost)
     reconcileTabFaces()
     ended.forEach { $0.close() }
-    if lost.contains(where: { $0 === current.selectedTab }) {
+    if lost.contains(where: { $0 === activeTab }) {
       renderSelection()
     } else {
       reconcileContent()

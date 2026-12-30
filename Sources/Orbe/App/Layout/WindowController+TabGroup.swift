@@ -75,7 +75,7 @@ extension WindowController {
 
   func reconcileContent() {
     reconcileTabFaces()
-    let selected = current.selectedTab
+    let selected = activeTab
     var wanted: [NSView] = []
     for group in store.groups(in: current) {
       let faces = faces(of: group)
@@ -97,7 +97,7 @@ extension WindowController {
       (sub as? GroupFacesView)?.show(.tab, animated: false)
       sub.removeFromSuperview()
     }
-    let empty = current.selection == .empty
+    let empty = selected == nil
     if model.contentIsEmpty != empty { model.contentIsEmpty = empty }
   }
 

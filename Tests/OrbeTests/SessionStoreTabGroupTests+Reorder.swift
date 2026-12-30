@@ -23,8 +23,8 @@ extension SessionStoreTabGroupTests {
     XCTAssertTrue(
       store.current.tabs.elementsEqual([t[2], t[0], t[1], t[3], t[4]], by: ===),
       "[b, a, a, c, c]")
-    XCTAssertTrue(activeTab(store.current) === t[1], "active は動いた連の中の同じタブ")
-    XCTAssertEqual(store.current.selectedTabIndex, 2)
+    XCTAssertTrue(activeTab(of: store) === t[1], "active は動いた連の中の同じタブ")
+    XCTAssertEqual(store.screen.selectedTabIndex(in: store.current), 2)
   }
 
   func testMoveSegmentBackwardMovesWholeRun() {
@@ -34,7 +34,7 @@ extension SessionStoreTabGroupTests {
     XCTAssertTrue(store.moveSegment(containing: 2, to: 0), "b の連を先頭へ")
     XCTAssertTrue(
       store.current.tabs.elementsEqual([t[1], t[2], t[3], t[0]], by: ===), "[b, b, b, a]")
-    XCTAssertTrue(activeTab(store.current) === t[0], "他の連の移動でも active は同じタブ")
+    XCTAssertTrue(activeTab(of: store) === t[0], "他の連の移動でも active は同じタブ")
   }
 
   func testMoveSegmentToEndIsABoundary() {
