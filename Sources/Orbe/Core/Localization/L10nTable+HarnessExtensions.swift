@@ -59,7 +59,7 @@ extension L10n {
     .settingsHarnessExtMetaTerms: ("利用規約", "Terms of service"),
     .settingsHarnessExtMetaKeywords: ("キーワード", "Keywords"),
     .settingsHarnessExtSecDiagnostics: ("診断", "Diagnostics"),
-    .settingsHarnessExtSecUnsupported: ("未対応の要素", "Unsupported components"),
+    .settingsHarnessExtSecUnsupported: ("未対応の要素", "Unsupported Components"),
   ]
 
   private static let repositoryTrustTable: [L10nKey: (ja: String, en: String)] = [
