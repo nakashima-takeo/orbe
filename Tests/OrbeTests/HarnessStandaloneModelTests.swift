@@ -173,6 +173,34 @@ final class HarnessStandaloneModelTests: OrbeTestCase {
     XCTAssertEqual(summary.standaloneDetail(l10n: l10n), "2 件 · 要確認")
   }
 
+  func testSummaryRequestsReviewForUnlaunchableServersButNotForNotes() throws {
+    let layers = try makeLayers()
+    func summary(server: String) throws -> HarnessExtensionSummary {
+      for (layer, root) in ["user": layers.userRoot, "repo": layers.orbe] {
+        let plugin = root.appendingPathComponent("plugins/\(layer)-kit")
+        try Fixture.write("x", to: plugin.appendingPathComponent("commands/run.md"))
+        for (name, folder) in ["\(layer)-solo": root, "\(layer)-kit": plugin] {
+          try Fixture.mcp(in: folder, "{\"mcpServers\": {\"\(name)\": \(server)}}")
+        }
+      }
+      return HarnessExtensionSummary(
+        catalog: loadExtensionCatalog(
+          userRoot: layers.userRoot, repository: layers.repo, policy: Fixture.policy(trusted: true))
+      )
+    }
+
+    let noted = try summary(server: #"{"command": "node", "disabled": true}"#)
+    XCTAssertEqual(noted.pluginCount, 2)
+    XCTAssertFalse(noted.hasPluginAttention)
+    XCTAssertFalse(noted.hasStandaloneAttention)
+    XCTAssertFalse(noted.repositoryNeedsReview)
+
+    let unlaunchable = try summary(server: #"{"command": "node", "cwd": "/tmp"}"#)
+    XCTAssertTrue(unlaunchable.hasPluginAttention)
+    XCTAssertTrue(unlaunchable.hasStandaloneAttention)
+    XCTAssertTrue(unlaunchable.repositoryNeedsReview)
+  }
+
   func testSummaryPluginOnlyCollisionDoesNotMarkStandalone() throws {
     let layers = try makeLayers()
     for name in ["alpha", "beta"] {

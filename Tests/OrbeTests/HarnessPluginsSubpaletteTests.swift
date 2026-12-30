@@ -122,12 +122,15 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertTrue(ctrl.detailRows.contains(.untrustedGuide))
   }
 
-  func testBrokenPluginDetailIsDistinguishedFromEmptyPlugin() throws {
+  func testDetailDistinguishesBrokenEmptyAndPartlySupportedPlugins() throws {
     let env = try HarnessPluginsTestEnv.make { userRoot, _ in
       try Fixture.write(
         "{", to: userRoot.appendingPathComponent("plugins/broken/plugin.json"))
       try Fixture.write(
         #"{"name": "empty"}"#, to: userRoot.appendingPathComponent("plugins/empty/plugin.json"))
+      let partial = userRoot.appendingPathComponent("plugins/partial")
+      try Fixture.skill(in: partial, "own")
+      try Fixture.write("x", to: partial.appendingPathComponent("commands/run.md"))
     }
     defer { env.store.close() }
     let ctrl = try open(env)
@@ -141,6 +144,12 @@ final class HarnessPluginsSubpaletteTests: OrbeTestCase {
     XCTAssertNil(broken.items, "同梱要素を読み込めなかった")
     XCTAssertFalse(broken.diagnostics.isEmpty)
     XCTAssertEqual(try info("empty").items?.isEmpty, true)
+    XCTAssertTrue(try info("empty").notes.isEmpty)
+    let partial = try info("partial")
+    XCTAssertEqual(partial.items?.skills.count, 1)
+    XCTAssertEqual(partial.notes.items.map(\.severity), [.note])
+    XCTAssertTrue(
+      partial.diagnostics.isEmpty, "Orbe が対応していない要素は、確認を求める診断に含めない")
   }
 
   func testUntrustedCandidateGuideAndTrustRoundTrip() throws {

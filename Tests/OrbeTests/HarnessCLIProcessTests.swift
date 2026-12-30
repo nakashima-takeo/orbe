@@ -172,28 +172,48 @@ final class HarnessCLIProcessTests: OrbeTestCase {
       cells.last?.hasPrefix("a review orphaned forged") == true, String(cells.last ?? ""))
   }
 
-  func testStatusCountsOneAgentButIdentifiesEachCollidingFileAndDiagnostic() throws {
+  func testStatusCountsNamesAndNotesButIdentifiesEachCollidingFileAndDiagnostic() throws {
     let repo = TestScratch.caseDir.appendingPathComponent("repo")
     let kit = repo.appendingPathComponent(".orbe/plugins/kit")
-    try ExtensionCatalogFixture.agent(in: kit, "a/check")
-    try ExtensionCatalogFixture.agent(in: kit, "b/check")
+    for folder in ["a", "b"] {
+      try ExtensionCatalogFixture.agent(in: kit, "\(folder)/check")
+      try ExtensionCatalogFixture.write(
+        "---\ndescription: 説明\n---\n",
+        to: kit.appendingPathComponent("skills/\(folder)/check/SKILL.md"))
+    }
+    try ExtensionCatalogFixture.write("x", to: kit.appendingPathComponent("commands/run.md"))
+    try ExtensionCatalogFixture.mcp(
+      in: kit, #"{"mcpServers": {"off": {"command": "node", "disabled": true}}}"#)
     let control = try startControlProcess()
 
     let status = run(control, ["status", "--dir", repo.path])
     let rows = status.components(separatedBy: "\n").map {
       $0.trimmingCharacters(in: .whitespaces).components(separatedBy: "\t")
     }
-    let counts = try XCTUnwrap(rows.first { $0.first == "kit" }?.last)
-    XCTAssertTrue(counts.split(separator: " ").contains("agents:1"))
-    XCTAssertTrue(counts.split(separator: " ").contains("diag:2"))
+    XCTAssertEqual(
+      rows.first { $0.first == "kit" }?.last,
+      "skills:1 agents:1 mcp:1 hooks:0 diag:4 notes:2")
+    XCTAssertEqual(
+      rows.filter { $0.first == "skill" }.map { Array($0.dropFirst(4)) },
+      [["skills/a/check/SKILL.md", "-"], ["skills/b/check/SKILL.md", "-"]])
+    XCTAssertEqual(rows.first { $0.first == "mcp" }?.dropFirst(1).prefix(2), ["off", "skipped"])
     let agents = rows.filter { $0.first == "agent" }
     XCTAssertEqual(
       agents.map { Array($0.dropFirst(4)) },
       [["agents/a/check.md", "-", "-"], ["agents/b/check.md", "-", "-"]])
-    let diagnostics = rows.filter { $0.dropLast().last == "agentNameCollision" }
+    let errors = rows.filter { $0.first == "error" }
     XCTAssertEqual(
-      diagnostics.map { $0.last?.components(separatedBy: ": ").first },
-      ["kit:check (agents/a/check.md)", "kit:check (agents/b/check.md)"])
+      errors.map { $0.last?.components(separatedBy: ": ").first },
+      [
+        "kit:check (skills/a/check/SKILL.md)", "kit:check (skills/b/check/SKILL.md)",
+        "kit:check (agents/a/check.md)", "kit:check (agents/b/check.md)",
+      ])
+    XCTAssertEqual(
+      errors.map { $0.dropLast().last },
+      ["skillNameCollision", "skillNameCollision", "agentNameCollision", "agentNameCollision"])
+    XCTAssertEqual(
+      rows.filter { $0.first == "note" }.map { $0.dropLast().last },
+      ["unsupportedComponent", "unsupportedMCPField"])
   }
 
   func testIncompleteCatalogShowsUnknownAndWarnsOnStderr() throws {
