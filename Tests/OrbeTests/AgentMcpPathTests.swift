@@ -1,4 +1,5 @@
 import Foundation
+import OrbePaths
 import OrbeTestSupport
 import XCTest
 
@@ -64,15 +65,16 @@ final class AgentMcpPathTests: OrbeTestCase {
     ],
   ]
 
-  func testCodexDeclarationConnectsTheBridgeToTheControlServer() throws {
-    let control = try startControlProcess()
+  private func repliesFromANewTab(of control: ControlProcess) throws -> [[String: Any]] {
     let pluginRoot = try ControlProcess.stageCodexPlugin()
     let server = try codexServer(in: pluginRoot)
     let background = try XCTUnwrap(control.target.workspaces.first { $0.name == "background" })
     let requests = TestScratch.caseDir.appendingPathComponent("requests")
     let out = TestScratch.caseDir.appendingPathComponent("responses")
     try Data(try requestLines([toolsList, spawnTab]).utf8).write(to: requests)
-    let passed = ["PATH=/usr/bin:/bin"] + server.envVars.map { "\($0)=\"$\($0)\"" }
+    let passed =
+      ["PATH=/usr/bin:/bin", "CFFIXED_USER_HOME=\(ShellWord.quoted(TestScratch.caseDir.path))"]
+      + server.envVars.map { "${\($0)+\($0)=\"$\($0)\"}" }
     let launch = ControlProcess.shellCommand(
       ["/bin/sh", server.command] + server.args, as: .newGroup)
     let script = TestScratch.caseDir.appendingPathComponent("codex-mcp.sh")
@@ -85,26 +87,59 @@ final class AgentMcpPathTests: OrbeTestCase {
       exec /bin/sleep 600
       """.utf8
     ).write(to: script)
-    let tabId = try control.target.controlSpawn(
+    _ = try control.target.controlSpawn(
       workspaceId: background.id, cwd: nil, command: "/bin/sh \(ShellWord.quoted(script.path))",
       selects: false, openedByJob: false
     ).get()
-    var injected: [String: String] = [:]
-    OrbeRuntimeEnv.inject(into: &injected, tabId: tabId)
-    XCTAssertEqual(
-      injected["ORBE_MCP_BIN"], BundledResources.root?.appendingPathComponent("bin/orbe-mcp").path,
-      "同梱 orbe-mcp の絶対パスが注入される")
     XCTAssertTrue(
       waitUntil(ControlProcess.tabSettleTimeout) {
         FileManager.default.fileExists(atPath: out.path)
       }, "タブの中で起動したサーバーが終わらない")
-    let replies = responses((try? String(contentsOf: out, encoding: .utf8)) ?? "")
+    return responses((try? String(contentsOf: out, encoding: .utf8)) ?? "")
+  }
+
+  func testCodexDeclarationConnectsTheBridgeToTheControlServer() throws {
+    let control = try startControlProcess()
+    var injected: [String: String] = [:]
+    OrbeRuntimeEnv.inject(into: &injected, tabId: 1)
+    XCTAssertEqual(
+      injected["ORBE_MCP_BIN"], BundledResources.root?.appendingPathComponent("bin/orbe-mcp").path,
+      "同梱 orbe-mcp の絶対パスが注入される")
+    let replies = try repliesFromANewTab(of: control)
 
     XCTAssertFalse((tools(replies, id: 1) ?? []).isEmpty, "Orbe のツールが並ぶ（空サーバーに落ちていない）")
     let spawned = try toolResult(replies, id: 2)
     XCTAssertNotNil(
       control.target.controlResolveTab(try XCTUnwrap(spawned["tabId"] as? Int, "\(spawned)")),
       "ツール呼び出しがタブを開く")
+  }
+
+  func testCodexInATabOpenedAfterTheSocketIsLostCannotReachTheDefaultOrbe() throws {
+    let control = try startControlProcess()
+    let defaultStateDir = TestScratch.caseDir.appendingPathComponent("D")
+    let support = TestScratch.caseDir.appendingPathComponent("Library/Application Support")
+    for directory in [defaultStateDir, support] {
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+    try FileManager.default.createSymbolicLink(
+      at: support.appendingPathComponent(OrbePaths.channelBundleId),
+      withDestinationURL: defaultStateDir)
+    let defaultTarget = FakeControlTarget()
+    let defaultServer = ControlServer(stateDir: defaultStateDir)
+    defaultServer.start(target: defaultTarget)
+    defer { defaultServer.stop() }
+
+    XCTAssertEqual(unlink(ControlServer.shared.socketPath), 0)
+    XCTAssertTrue(ControlServer.shared.socketPath.isEmpty)
+    let replies = try repliesFromANewTab(of: control)
+    XCTAssertEqual(tools(replies, id: 1)?.isEmpty, true, "\(replies)")
+    XCTAssertNotNil(replies.first { $0["id"] as? Int == 2 }?["error"], "\(replies)")
+    XCTAssertTrue(defaultTarget.spawns.isEmpty)
+
+    let manual = try McpSession(env: ["CFFIXED_USER_HOME": TestScratch.caseDir.path])
+    defer { manual.stop() }
+    _ = try manual.call("spawn").json()
+    XCTAssertEqual(defaultTarget.spawns.count, 1, "手動で起動した orbe-mcp は既定の Orbe に接続する")
   }
 
   func testCodexDeclarationFromADetachedProcessServesNoTools() throws {

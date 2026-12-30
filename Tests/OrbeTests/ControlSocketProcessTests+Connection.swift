@@ -8,29 +8,39 @@ import XCTest
 @testable import Orbe
 
 extension ControlSocketProcessTests {
-  func withListener(at path: String, expecting methods: [String?], _ body: () throws -> Void) throws
-  {
+  func withListener(
+    at path: String, recordsOwner: Bool = false, expecting methods: [String?],
+    _ body: () throws -> Void
+  ) throws {
     let ready = TestScratch.caseDir.appendingPathComponent("ready").path
     let script = try HarnessTestSupport.makePythonScript(
       named: "listener.py",
       body: """
-        import json, socket, sys
+        import ctypes, json, os, socket, sys
+        path, ready, records_owner, *expected = sys.argv[1:]
         with socket.socket(socket.AF_UNIX) as server:
-            server.bind(sys.argv[1])
+            server.bind(path)
+            if records_owner:
+                pid = ctypes.c_int(os.getpid())
+                size = ctypes.c_size_t(ctypes.sizeof(pid))
+                name = b"dev.orbe.control.pid"
+                record = ctypes.CDLL(None).setxattr
+                assert record(path.encode(), name, ctypes.byref(pid), size, 0, 1) == 0
             server.listen()
-            open(sys.argv[2], "w").close()
+            open(ready, "w").close()
             received = []
-            for _ in sys.argv[3:]:
+            for _ in expected:
                 with server.accept()[0] as client:
                     line = client.makefile("rb").readline()
                     received.append(json.loads(line)["method"] if line else "")
                     if line:
                         client.sendall(b'{"result":{}}\\n')
-            sys.exit(received != sys.argv[3:])
+            sys.exit(received != expected)
         """)
+    unlink(ready)
     let listener = Process()
     listener.executableURL = URL(fileURLWithPath: script)
-    listener.arguments = [path, ready] + methods.map { $0 ?? "" }
+    listener.arguments = [path, ready, recordsOwner ? "1" : ""] + methods.map { $0 ?? "" }
     listener.environment = ControlProcess.childEnv()
     try listener.run()
     defer { if listener.isRunning { listener.terminate() } }
@@ -65,7 +75,7 @@ extension ControlSocketProcessTests {
     XCTAssertEqual(path, alias.path + "/control.sock")
     let env = ["ORBE_STATE_DIR": alias.path]
     let socket = try XCTUnwrap(OrbePaths.controlSocket(env: env))
-    XCTAssertEqual(socket.identity?.ownerPID, getpid())
+    XCTAssertEqual(socket.observe()?.identity?.owner, .process(getpid()))
     pointAlias(to: other)
     try withListener(at: path, expecting: [nil, "spawn"]) {
       pointAlias(to: original)
@@ -152,16 +162,17 @@ extension ControlSocketProcessTests {
   func testReplacedSocketIsNeitherInheritedNorRemovedByTheOriginalOwner() throws {
     prepareControlSocket()
     let path = ControlServer.shared.socketPath
-    let original = try XCTUnwrap(OrbePaths.SocketFileID(at: path))
+    let original = try XCTUnwrap(OrbePaths.FileID(socketAt: path))
     let replacement = ControlServer(stateDir: TestIsolation.stateDir)
     replacement.prepareSocket()
     defer { replacement.stop() }
     XCTAssertEqual(replacement.socketPath, path)
-    XCTAssertNil(OrbePaths.recordSocketOwner(at: path, expected: original))
+    XCTAssertNotEqual(OrbePaths.FileID(socketAt: path), original)
     XCTAssertNil(OrbeRuntimeEnv.controlSocketPath)
-    var env = ["ORBE_SOCK": path]
+    var env = ["ORBE_SOCK": path, "ORBE_MCP_BIN": "/inherited/orbe-mcp"]
     OrbeRuntimeEnv.inject(into: &env, tabId: 1)
     XCTAssertNil(env["ORBE_SOCK"])
+    XCTAssertNil(env["ORBE_MCP_BIN"])
     ControlServer.shared.stop()
     XCTAssertEqual(replacement.socketPath, path)
   }

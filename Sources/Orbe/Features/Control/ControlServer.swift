@@ -14,18 +14,19 @@ final class ControlServer {
   private var listenFD: Int32 = -1
   private var acceptSource: DispatchSourceRead?
   private let listenerClosed = DispatchGroup()
-  private var ownedSocketID: OrbePaths.SocketFileID?
   private var connections: Set<Connection> = []
   private var history = EventHistory(capacity: EventHistory.retainedRecords)
   private let stateDir: URL?
   private let listeningSocket: OrbePaths.ControlSocket?
-  private let activeSocket = OSAllocatedUnfairLock<OrbePaths.ControlSocket?>(initialState: nil)
+  private let ownedSocket = OSAllocatedUnfairLock<OrbePaths.SocketIdentity?>(initialState: nil)
 
   var configuredSocketPath: String { listeningSocket?.path ?? "" }
 
   var socketPath: String {
-    guard let active = activeSocket.withLock({ $0 }), active.isCurrent else { return "" }
-    return active.path
+    guard let listeningSocket, let owned = ownedSocket.withLock({ $0 }),
+      listeningSocket.observe()?.identity == owned
+    else { return "" }
+    return listeningSocket.path
   }
 
   init(stateDir: URL?) {
@@ -52,7 +53,10 @@ final class ControlServer {
     target = nil
     jobs = nil
     queue.sync {
-      activeSocket.withLock { $0 = nil }
+      let owned = ownedSocket.withLock { identity in
+        defer { identity = nil }
+        return identity
+      }
       if let acceptSource {
         acceptSource.cancel()
         self.acceptSource = nil
@@ -62,9 +66,7 @@ final class ControlServer {
       connections.forEach { $0.close() }
       connections.removeAll()
       listenFD = -1
-      let owned = ownedSocketID
-      ownedSocketID = nil
-      unlinkOwnedSocket(owned)
+      if let owned { unlinkSocket(owned) }
     }
     listenerClosed.wait()
   }
@@ -90,42 +92,29 @@ final class ControlServer {
     guard listenFD < 0, let stateDir, let listeningSocket,
       OrbePaths.listeningSocket(in: stateDir) == listeningSocket
     else { return }
-    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-    guard fd >= 0 else { return }
-    unlink(listeningSocket.physicalPath)
-    guard listeningSocket.isCurrent else {
-      Darwin.close(fd)
-      return
+    withExclusiveAccess(to: listeningSocket) {
+      guard let pending = UnpublishedControlSocket(replacing: listeningSocket), pending.publish()
+      else {
+        NSLog("%@", "[control] cannot publish the socket at \(listeningSocket.path)")
+        return
+      }
+      listenFD = pending.listener
+      ownedSocket.withLock { $0 = pending.identity }
     }
+  }
 
-    var addr = sockaddr_un()
-    addr.sun_family = sa_family_t(AF_UNIX)
-    let pathBytes = listeningSocket.path.utf8CString
-    withUnsafeMutableBytes(of: &addr.sun_path) { destination in
-      pathBytes.withUnsafeBytes { destination.copyMemory(from: $0) }
+  private func unlinkSocket(_ owned: OrbePaths.SocketIdentity) {
+    guard let listeningSocket else { return }
+    withExclusiveAccess(to: listeningSocket) {
+      let path = listeningSocket.physicalPath
+      if OrbePaths.FileID(socketAt: path) == owned.fileID { unlink(path) }
     }
-    let len = socklen_t(MemoryLayout<sockaddr_un>.size)
-    let bound = withUnsafePointer(to: &addr) {
-      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, len) }
-    }
-    guard bound == 0 else {
-      Darwin.close(fd)
-      return
-    }
-    let path = listeningSocket.physicalPath
-    let modeSet = chmod(path, 0o600) == 0
-    let socketID = OrbePaths.SocketFileID(at: path)
-    guard modeSet, let socketID,
-      let identity = OrbePaths.recordSocketOwner(at: path, expected: socketID),
-      listen(fd, 8) == 0
-    else {
-      Darwin.close(fd)
-      unlinkOwnedSocket(socketID)
-      return
-    }
-    ownedSocketID = socketID
-    listenFD = fd
-    activeSocket.withLock { $0 = listeningSocket.owning(identity) }
+  }
+
+  private func withExclusiveAccess(to socket: OrbePaths.ControlSocket, _ body: () -> Void) {
+    let directory = URL(fileURLWithPath: socket.directory, isDirectory: true)
+    let lock = StateDirLock.acquire(.controlSocket, in: directory, waitsForHolder: true)
+    withExtendedLifetime(lock, body)
   }
 
   private func resumeAcceptIfNeeded() {
@@ -140,13 +129,6 @@ final class ControlServer {
     }
     acceptSource = source
     source.resume()
-  }
-
-  private func unlinkOwnedSocket(_ expected: OrbePaths.SocketFileID?) {
-    guard let expected, let path = listeningSocket?.physicalPath,
-      OrbePaths.SocketFileID(at: path) == expected
-    else { return }
-    unlink(path)
   }
 
   private func acceptOne() {

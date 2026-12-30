@@ -10,14 +10,30 @@ public struct ControlConnectionError: Error {
 public final class ControlClient: Sendable {
   public static let sunPathCapacity = MemoryLayout.size(ofValue: sockaddr_un().sun_path)
 
-  private struct VerifiedTarget: Equatable, Sendable {
-    let identity: OrbePaths.SocketIdentity
-    let peerPID: pid_t
+  private struct Instance: Sendable {
+    private var stateDirectory: OrbePaths.FileID?
+    private var recordsOwner = false
+
+    init(_ observed: OrbePaths.SocketObservation?) {
+      if let observed { _ = confirm(observed) }
+    }
+
+    func matches(_ observed: OrbePaths.SocketObservation) -> Bool {
+      guard stateDirectory == nil || stateDirectory == observed.stateDirectory else { return false }
+      return !recordsOwner || observed.identity?.owner != .unrecorded
+    }
+
+    mutating func confirm(_ observed: OrbePaths.SocketObservation) -> Bool {
+      guard matches(observed) else { return false }
+      stateDirectory = observed.stateDirectory
+      if case .process? = observed.identity?.owner { recordsOwner = true }
+      return true
+    }
   }
 
   private let destination: OrbePaths.ControlSocket?
   private let connect: @Sendable (String) -> Int32?
-  private let verified = OSAllocatedUnfairLock<VerifiedTarget?>(initialState: nil)
+  private let instance: OSAllocatedUnfairLock<Instance>
 
   public init(
     socket: OrbePaths.ControlSocket?,
@@ -25,6 +41,7 @@ public final class ControlClient: Sendable {
   ) {
     destination = socket
     self.connect = connect
+    instance = OSAllocatedUnfairLock(initialState: Instance(socket?.observe()))
   }
 
   public var isEnclosingInstance: Bool { destination?.isEnclosingInstance == true }
@@ -36,38 +53,44 @@ public final class ControlClient: Sendable {
         : "control socket destination changed")
   }
 
+  private static let ownerUnverifiable = ControlConnectionError(
+    message: "cannot verify which Orbe instance owns the control socket")
+
   private static let connectionClosed = ControlConnectionError(
     message: "connection closed while sending the request "
       + "(Orbe may have quit, or the request may be too large)")
 
   public func exchange(_ request: Data) throws(ControlConnectionError) -> Data {
-    let expected = verified.withLock { $0 }
-    guard let socket = destination?.resolvedForRequest(matching: expected?.identity) else {
-      throw destinationChangedError
-    }
-    guard let descriptor = connect(socket.path) else {
-      throw ControlConnectionError(message: "Orbe not running (cannot connect \(socket.path))")
+    guard let destination else { throw destinationChangedError }
+    let before = try observe(destination)
+    guard let descriptor = connect(destination.path) else {
+      throw ControlConnectionError(message: "Orbe not running (cannot connect \(destination.path))")
     }
     defer { close(descriptor) }
-    let pid = try peerPID(of: descriptor)
-    let peerPath = try boundPeerPath(of: descriptor)
-    if peerPath.unicodeScalars.first == "/",
-      OrbePaths.canonicalPath(peerPath) != socket.physicalPath
+    let peer = try peerPID(of: descriptor)
+    let listeningPath = try boundPeerPath(of: descriptor)
+    if listeningPath.unicodeScalars.first == "/",
+      !destination.sharesDirectory(withSocketAt: listeningPath)
     {
       throw destinationChangedError
     }
-    guard let confirmed = socket.resolvedForRequest(matching: expected?.identity),
-      let identity = confirmed.identity
+    let after = try observe(destination)
+    guard let identity = after.identity, before.identity == nil || before.identity == identity
     else { throw destinationChangedError }
-    if let ownerPID = identity.ownerPID, ownerPID != pid { throw destinationChangedError }
-    let target = VerifiedTarget(identity: identity, peerPID: pid)
-    let matches = verified.withLock { current in
-      if let current { return current == target }
-      current = target
-      return true
-    }
-    guard matches else { throw destinationChangedError }
+    if case .process(let owner) = identity.owner, owner != peer { throw destinationChangedError }
+    guard instance.withLock({ $0.confirm(after) }) else { throw destinationChangedError }
     return try Self.exchange(request, over: descriptor)
+  }
+
+  private func observe(
+    _ destination: OrbePaths.ControlSocket
+  ) throws(ControlConnectionError) -> OrbePaths.SocketObservation {
+    guard let observed = destination.observe(), instance.withLock({ $0.matches(observed) })
+    else { throw destinationChangedError }
+    if let owner = observed.identity?.owner, !destination.canVerify(owner) {
+      throw Self.ownerUnverifiable
+    }
+    return observed
   }
 
   public static func connect(to path: String) -> Int32? {

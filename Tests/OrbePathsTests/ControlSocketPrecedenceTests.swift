@@ -74,7 +74,8 @@ final class ControlSocketPrecedenceTests: XCTestCase {
   }
 
   func testHomeRelativeStateDirectoryIsSharedByStorageAndClients() throws {
-    for name in ["state", "\u{0301}state"] {
+    for initial in ["", "\u{0301}"] {
+      let name = initial + "orbe-test-" + UUID().uuidString
       let state = "~/" + name
       let absolute = NSHomeDirectory() + "/" + name
       let dir = OrbePaths.isolatedStateDir(env: [OrbePaths.stateDirEnvVar: state])
@@ -150,7 +151,7 @@ final class ControlSocketPrecedenceTests: XCTestCase {
     let client = try resolve(state: alias.path, sock: socketPath)
     XCTAssertEqual(client.path, invalid)
     XCTAssertFalse(client.isEnclosingInstance)
-    XCTAssertNil(client.resolvedForRequest())
+    XCTAssertNil(client.observe())
     XCTAssertFalse(try resolve(state: stateDir.path, sock: invalid).isEnclosingInstance)
     XCTAssertFalse(try resolve(sock: invalid).isEnclosingInstance)
   }
@@ -199,12 +200,11 @@ final class ControlSocketPrecedenceTests: XCTestCase {
     ]
     try FileManager.default.removeItem(at: link)
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root)
-    XCTAssertTrue(listener.isCurrent)
-    for client in clients {
-      let destination = try XCTUnwrap(client.resolvedForRequest())
-      XCTAssertEqual(destination.path, expected)
-      XCTAssertTrue(destination.isEnclosingInstance)
+    for socket in [listener] + clients {
+      XCTAssertEqual(socket.path, expected)
+      XCTAssertNotNil(socket.observe())
     }
+    XCTAssertTrue(clients.allSatisfy(\.isEnclosingInstance))
     XCTAssertFalse(try resolve(state: link.path, sock: listener.path).isEnclosingInstance)
   }
 
@@ -218,20 +218,70 @@ final class ControlSocketPrecedenceTests: XCTestCase {
     let listener = try XCTUnwrap(OrbePaths.listeningSocket(in: link))
     XCTAssertEqual(listener.path, link.path + "/control.sock")
     let client = try resolve(state: link.path, sock: listener.path)
-    XCTAssertTrue(listener.isCurrent)
-    let destination = try XCTUnwrap(client.resolvedForRequest())
-    XCTAssertEqual(destination.path, listener.path)
-    XCTAssertTrue(destination.isEnclosingInstance)
+    XCTAssertNotNil(listener.observe())
+    XCTAssertNotNil(client.observe())
+    XCTAssertEqual(client.path, listener.path)
+    XCTAssertTrue(client.isEnclosingInstance)
 
     try FileManager.default.removeItem(at: link)
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root)
-    XCTAssertFalse(listener.isCurrent)
-    XCTAssertFalse(client.isCurrent)
-    XCTAssertNil(client.resolvedForRequest())
+    XCTAssertNil(listener.observe())
+    XCTAssertNil(client.observe())
     let next = try resolve(state: link.path, sock: listener.path)
     XCTAssertEqual(next.path, try physicalPath(of: root) + "/control.sock")
-    XCTAssertTrue(next.isCurrent)
+    XCTAssertNotNil(next.observe())
     XCTAssertTrue(next.isEnclosingInstance)
+  }
+
+  func testAliasAfterAParentTraversalIsRetained() throws {
+    let root = TestScratch.caseDir
+    let child = root.appendingPathComponent(String(repeating: "D", count: 104))
+    let target = root.appendingPathComponent(String(repeating: "Q", count: 104))
+    let state = target.appendingPathComponent("state")
+    for directory in [child, state] {
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+    let alias = root.appendingPathComponent("L")
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: target)
+    let given = child.path + "/../L/state"
+    let expected = try physicalPath(of: root) + "/L/state/control.sock"
+
+    let listener = try XCTUnwrap(
+      OrbePaths.listeningSocket(in: URL(fileURLWithPath: given, isDirectory: true)))
+    XCTAssertEqual(listener.path, expected)
+    XCTAssertEqual(listener.physicalPath, try physicalPath(of: state) + "/control.sock")
+    let client = try resolve(state: given, sock: listener.path)
+    XCTAssertEqual(client.path, expected)
+    XCTAssertTrue(client.isEnclosingInstance)
+  }
+
+  func testShortEnclosingSocketConnectsToTheSameLongStateDirectory() throws {
+    let root = TestScratch.caseDir
+    let long = root.appendingPathComponent(String(repeating: "x", count: 104))
+    let other = root.appendingPathComponent(String(repeating: "y", count: 104))
+    for directory in [long, other] {
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+    let link = root.appendingPathComponent("L")
+    let shorter = root.appendingPathComponent("M")
+    for alias in [link, shorter] {
+      try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: long)
+    }
+    let sock = link.path + "/control.sock"
+
+    let client = try resolve(state: long.path, sock: sock)
+    XCTAssertEqual(client.path, sock)
+    XCTAssertEqual(client.physicalPath, try physicalPath(of: long) + "/control.sock")
+    XCTAssertTrue(client.isEnclosingInstance)
+    XCTAssertEqual(
+      try resolve(state: shorter.path, sock: sock).path, shorter.path + "/control.sock")
+    let unrelated = try resolve(state: other.path, sock: sock)
+    XCTAssertEqual(unrelated.path, other.path + "/control.sock")
+    XCTAssertFalse(unrelated.isEnclosingInstance)
+
+    try FileManager.default.removeItem(at: link)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: other)
+    XCTAssertNil(client.observe())
   }
 
   func testSocketSymlinkMatchesOnlyTheCompletePath() throws {

@@ -119,6 +119,8 @@ enum TestIsolation {
       "隔離根が長すぎる（\(dir.path.utf8.count) > \(maxRootPathBytes)）: \(dir.path)")
     stateDir = dir
 
+    TestEnvironment.setBaseline(
+      Dictionary(uniqueKeysWithValues: OrbeRuntimeEnv.namesRemovedAtLaunch.map { ($0, nil) }))
     TestEnvironment.setBaseline([OrbePaths.stateDirEnvVar: dir.path])
     TestEnvironment.setBaseline([
       "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",

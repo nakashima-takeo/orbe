@@ -6,83 +6,6 @@ public enum OrbePaths {
     case dev, release
   }
 
-  public struct SocketFileID: Equatable, Sendable {
-    private let device: dev_t
-    private let inode: ino_t
-
-    public init?(at path: String) {
-      var info = stat()
-      guard !path.utf8.contains(0), lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFSOCK
-      else { return nil }
-      device = info.st_dev
-      inode = info.st_ino
-    }
-  }
-
-  private static let socketOwnerAttribute = "dev.orbe.control.pid"
-
-  public struct SocketIdentity: Equatable, Sendable {
-    public let fileID: SocketFileID
-    public let ownerPID: pid_t?
-
-    fileprivate init(fileID: SocketFileID, ownerPID: pid_t?) {
-      self.fileID = fileID
-      self.ownerPID = ownerPID
-    }
-
-    public init?(at physicalPath: String) {
-      guard let before = SocketFileID(at: physicalPath) else { return nil }
-      var pid: pid_t = 0
-      let size = MemoryLayout<pid_t>.size
-      let count = getxattr(physicalPath, socketOwnerAttribute, &pid, size, 0, XATTR_NOFOLLOW)
-      guard SocketFileID(at: physicalPath) == before else { return nil }
-      self.init(fileID: before, ownerPID: count == size && pid > 0 ? pid : nil)
-    }
-  }
-
-  public static func recordSocketOwner(
-    at physicalPath: String, expected: SocketFileID
-  ) -> SocketIdentity? {
-    guard SocketFileID(at: physicalPath) == expected else { return nil }
-    var pid = getpid()
-    let recorded = setxattr(
-      physicalPath, socketOwnerAttribute, &pid, MemoryLayout<pid_t>.size, 0, XATTR_NOFOLLOW)
-    guard SocketFileID(at: physicalPath) == expected else { return nil }
-    return SocketIdentity(fileID: expected, ownerPID: recorded == 0 ? pid : nil)
-  }
-
-  public struct ControlSocket: Equatable, Sendable {
-    public let path: String
-    public let physicalPath: String
-    public let isEnclosingInstance: Bool
-    public let identity: SocketIdentity?
-
-    public var isCurrent: Bool { resolvedForRequest() != nil }
-
-    fileprivate init(
-      path: String, physicalPath: String, isEnclosingInstance: Bool, identity: SocketIdentity?
-    ) {
-      self.path = physicalPath.utf8.count < sunPathCapacity ? physicalPath : path
-      self.physicalPath = physicalPath
-      self.isEnclosingInstance = isEnclosingInstance
-      self.identity = identity
-    }
-
-    public func owning(_ identity: SocketIdentity) -> Self {
-      Self(
-        path: path, physicalPath: physicalPath, isEnclosingInstance: isEnclosingInstance,
-        identity: identity)
-    }
-
-    public func resolvedForRequest(matching expected: SocketIdentity? = nil) -> Self? {
-      guard canonicalPath(path) == physicalPath else { return nil }
-      let current = SocketIdentity(at: physicalPath)
-      if let identity, current != identity { return nil }
-      if let expected, current != expected { return nil }
-      return current.map(owning) ?? self
-    }
-  }
-
   public static let channel: Channel = {
     #if ORBE_RELEASE
       return .release
@@ -144,51 +67,78 @@ public enum OrbePaths {
     env: [String: String] = ProcessInfo.processInfo.environment
   ) -> ControlSocket? {
     let sock = env[sockEnvVar, default: ""]
-    let enclosingPath = sock.isEmpty ? nil : canonicalPath(sock)
-    let path: String
-    let resolved: String?
+    let enclosing = sock.isEmpty ? nil : canonicalPath(sock)
+    let explicit: String
     if !sock.isEmpty, env[stateDirEnvVar, default: ""].isEmpty {
-      path = sock
-      resolved = enclosingPath
+      explicit = sock
     } else {
       guard let dir = stateDirURL(env: env, create: false) else { return nil }
-      path = socketPaths(in: dir)?.original ?? socketPath(dir.path)
-      resolved = canonicalPath(path)
+      explicit = socketPath(in: dir.path)
     }
-    let physical = resolved ?? path
+    guard let physical = canonicalPath(explicit) else {
+      return ControlSocket(path: explicit, physicalPath: explicit, isEnclosingInstance: false)
+    }
+    let isEnclosingInstance = physical == enclosing
+    let given = isEnclosingInstance ? [explicit, sock] : [explicit]
     return ControlSocket(
-      path: path, physicalPath: physical,
-      isEnclosingInstance: resolved != nil && resolved == enclosingPath,
-      identity: SocketIdentity(at: physical))
+      path: connectablePath(to: physical, through: given, resolvedBy: canonicalPath) ?? explicit,
+      physicalPath: physical, isEnclosingInstance: isEnclosingInstance)
   }
 
   public static func listeningSocket(in dir: URL) -> ControlSocket? {
-    guard let paths = socketPaths(in: dir) else { return nil }
-    let socket = ControlSocket(
-      path: paths.original, physicalPath: paths.physical, isEnclosingInstance: false, identity: nil)
-    return socket.path.utf8.count < sunPathCapacity ? socket : nil
+    guard let physical = socketPathResolvingDirectory(of: socketPath(in: dir.path)),
+      let path = connectablePath(
+        to: physical, through: [socketPath(in: dir.path)],
+        resolvedBy: socketPathResolvingDirectory)
+    else { return nil }
+    return ControlSocket(path: path, physicalPath: physical, isEnclosingInstance: false)
   }
 
-  private static func socketPath(_ parent: String) -> String {
-    (parent == "/" ? "" : parent) + "/control.sock"
+  private static func socketPath(in directory: String) -> String {
+    join(directory, ["control.sock"])
   }
 
-  private static func socketPaths(in dir: URL) -> (original: String, physical: String)? {
-    guard case .resolved(let directory) = verifiedRealpath(dir.path, directory: true) else {
-      return nil
+  private static func socketPathResolvingDirectory(of path: String) -> String? {
+    guard case .resolved(let directory) = verifiedRealpath(parent(of: path), directory: true)
+    else { return nil }
+    return socketPath(in: directory)
+  }
+
+  private static func connectablePath(
+    to physical: String, through given: [String], resolvedBy resolve: (String) -> String?
+  ) -> String? {
+    guard !fitsSocketAddress(physical) else { return physical }
+    return given.flatMap(aliases).first { fitsSocketAddress($0) && resolve($0) == physical }
+  }
+
+  private static func fitsSocketAddress(_ path: String) -> Bool {
+    path.utf8.count < sunPathCapacity
+  }
+
+  private static func aliases(of path: String) -> [String] {
+    let components = pathComponents(of: path)
+    let firstRetained = (components.lastIndex(of: "..") ?? -1) + 1
+    let resolvingAncestors = (firstRetained..<components.count).compactMap { end -> String? in
+      guard case .resolved(let ancestor) = verifiedRealpath(join("/", components[..<end]))
+      else { return nil }
+      return join(ancestor, components[end...])
     }
-    let original = socketPath(dir.path)
-    let physical = socketPath(directory)
-    guard physical.utf8.count >= sunPathCapacity,
-      case .resolved(let parent) = verifiedRealpath(
-        dir.deletingLastPathComponent().path, directory: true)
-    else { return (original, physical) }
-    let alias = (parent == "/" ? "" : parent) + "/" + dir.lastPathComponent
-    let candidate = socketPath(alias)
-    guard candidate.utf8.count < original.utf8.count,
-      case .resolved(directory) = verifiedRealpath(alias, directory: true)
-    else { return (original, physical) }
-    return (candidate, physical)
+    return [path] + resolvingAncestors
+  }
+
+  static func join(_ base: String, _ components: ArraySlice<String>) -> String {
+    guard !components.isEmpty else { return base }
+    return (base == "/" ? "" : base) + "/" + components.joined(separator: "/")
+  }
+
+  static func parent(of path: String) -> String {
+    let scalars = path.unicodeScalars
+    guard let end = scalars.lastIndex(of: "/"), end != scalars.startIndex else { return "/" }
+    return String(scalars[..<end])
+  }
+
+  private static func pathComponents(of path: String) -> [String] {
+    absolutePath(path).unicodeScalars.split(separator: "/").map(String.init).filter { $0 != "." }
   }
 
   private static func absolutePath(_ path: String) -> String {
@@ -217,21 +167,17 @@ public enum OrbePaths {
   }
 
   public static func canonicalPath(_ path: String) -> String? {
-    let components = absolutePath(path).unicodeScalars.split(separator: "/").map(String.init)
-      .filter { $0 != "." }
+    let components = pathComponents(of: path)
     var ancestor = components[...]
     while true {
-      let candidate = "/" + ancestor.joined(separator: "/")
-      switch verifiedRealpath(candidate) {
+      switch verifiedRealpath(join("/", ancestor)) {
       case .resolved(let base):
-        let tail = components[ancestor.endIndex...]
-        if tail.isEmpty { return base }
-        return (base == "/" ? base : base + "/") + tail.joined(separator: "/")
+        return join(base, components[ancestor.endIndex...])
       case .invalid:
         return nil
       case .missing:
         guard let last = ancestor.last, last != ".." else {
-          return "/" + components.joined(separator: "/")
+          return join("/", components[...])
         }
         ancestor.removeLast()
       }

@@ -67,6 +67,27 @@ final class StateDirLockTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: target), content)
   }
 
+  func testWaitingAcquisitionTakesTheDirectoryAfterTheHolderReleasesIt() throws {
+    let held = lockAsAnotherVersion(directory.appendingPathComponent("control.lock"))
+    let holder = try XCTUnwrap(held)
+    let hasStarted = DispatchSemaphore(value: 0)
+    let hasFinished = DispatchSemaphore(value: 0)
+    nonisolated(unsafe) var result: StateDirLock.Acquisition?
+    Thread.detachNewThread { [directory] in
+      hasStarted.signal()
+      result = StateDirLock.acquire(.controlSocket, in: directory, waitsForHolder: true)
+      hasFinished.signal()
+    }
+    hasStarted.wait()
+    close(holder)
+    XCTAssertEqual(hasFinished.wait(timeout: .now() + 20), .success)
+    guard case .acquired? = result else { return XCTFail("解放後に専有できない") }
+    guard case .held(let pid) = StateDirLock.acquire(.controlSocket, in: directory) else {
+      return XCTFail("待った側が専有していない")
+    }
+    XCTAssertEqual(pid, getpid())
+  }
+
   private struct NotAcquired: Error {
     let result: StateDirLock.Acquisition
   }
@@ -77,8 +98,8 @@ final class StateDirLockTests: XCTestCase {
     return lock
   }
 
-  private func lockAsAnotherVersion() -> Int32? {
-    let fd = open(lockFile.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+  private func lockAsAnotherVersion(_ file: URL? = nil) -> Int32? {
+    let fd = open((file ?? lockFile).path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
     guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
       close(fd)
       return nil
