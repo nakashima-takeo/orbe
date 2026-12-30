@@ -42,14 +42,21 @@ final class LaunchOriginTests: OrbeTestCase {
     XCTAssertEqual(LaunchOrigin(nil), .user)
   }
 
-  func testOnlyTheFirstEventIsReportedAndEveryEventIsLeftToAppKit() {
-    defer { LaunchEvent.onFirst = nil }
+  func testOnlyTheFirstEventIsReportedAndEveryEventIsLeftToAppKit() throws {
+    var registered: AEEventHandlerUPP?
+    func readRegistered() -> OSErr {
+      AEGetSpecialHandler(AEKeyword(keyPreDispatch), &registered, false)
+    }
+    XCTAssertEqual(readRegistered(), OSErr(errAEHandlerNotFound))
     var origins: [LaunchOrigin] = []
-    LaunchEvent.onFirst = { origins.append($0) }
+    LaunchEvent.observeFirst { origins.append($0) }
+    XCTAssertEqual(readRegistered(), OSErr(noErr))
+    let handler = try XCTUnwrap(registered)
     for marks in [marksOfLoginItem, [:]] {
       let event = event(Int(kAEOpenApplication), marks)
-      let result = withExtendedLifetime(event) { LaunchEvent.handler(event.aeDesc, nil, nil) }
+      let result = withExtendedLifetime(event) { handler(event.aeDesc, nil, nil) }
       XCTAssertEqual(result, OSErr(errAEEventNotHandled))
+      XCTAssertEqual(readRegistered(), OSErr(errAEHandlerNotFound), "ほかのテストに受け手を残している")
     }
     XCTAssertEqual(origins, [.loginItem])
   }

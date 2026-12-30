@@ -1,7 +1,7 @@
 import AppKit
 
 enum LaunchEvent {
-  static var onFirst: ((LaunchOrigin) -> Void)?
+  private static var onFirst: ((LaunchOrigin) -> Void)?
 
   // 起動のイベントは、applicationDidFinishLaunching より後に届くことがある。
   static func observeFirst(_ onFirst: @escaping (LaunchOrigin) -> Void) {
@@ -10,7 +10,7 @@ enum LaunchEvent {
     if result != OSErr(noErr) { report(.user) }
   }
 
-  static let handler: AEEventHandlerUPP = { event, _, _ in
+  private static let handler: AEEventHandlerUPP = { event, _, _ in
     AERemoveSpecialHandler(AEKeyword(keyPreDispatch), LaunchEvent.handler, false)
     LaunchEvent.report(LaunchOrigin(event))
     return OSErr(errAEEventNotHandled)
