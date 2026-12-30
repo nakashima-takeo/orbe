@@ -32,6 +32,24 @@ final class HarnessSkillDocumentParserTests: OrbeTestCase {
     XCTAssertEqual(outcome.body, "手順")
   }
 
+  func testSettingsOrbeDoesNotApplyAreNotedAndTheSkillStaysUsable() {
+    let body = "${CLAUDE_PLUGIN_DATA} と ${CLAUDE_PROJECT_DIR} を使う。"
+    let outcome = parse(
+      "---\ndescription: d\ndisable-model-invocation: true\n---\n\(body)", inPlugin: true)
+
+    XCTAssertEqual(outcome.body, body)
+    XCTAssertEqual(
+      outcome.diagnostics.map(\.code),
+      [
+        .unenforcedRestriction(["disable-model-invocation"]),
+        .unsupportedPlaceholder("${CLAUDE_PLUGIN_DATA}"),
+        .unsupportedPlaceholder("${CLAUDE_PROJECT_DIR}"),
+      ])
+    XCTAssertTrue(outcome.diagnostics.allSatisfy { $0.severity == .note })
+    XCTAssertEqual(
+      parse("---\ndescription: d\ndisable-model-invocation: false\n---\n").diagnostics, [])
+  }
+
   func testMalformedStructureIsRejectedEvenInsideIgnoredKeys() {
     assertRejected([
       "列 0 のタブ": ("name: s\ndescription: d\n\tlicense: x", .tabIndentation),

@@ -95,7 +95,8 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
     let home = TestScratch.caseDir.appendingPathComponent("home")
     let file = home.appendingPathComponent("agents/review/check.md")
     try Fixture.write(
-      "---\nname: reviewer\nmodel: sonnet\ntools: [\n  \"Read\"\n]\ndescription: 確認\n---\n  指示\r\n",
+      "---\nname: reviewer\nmodel: sonnet\ntools: [\n  \"Read\"\n]\ndisallowedTools: [a] [b]\n"
+        + "readonly: true\ndescription: 確認\n---\n  指示\r\n",
       to: file)
     try Fixture.agent(in: home, "blank", body: " \n ")
     try Fixture.agent(in: home, "Upper")
@@ -116,7 +117,8 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
     XCTAssertEqual(agents["reviewer"]?.first?.filePath, Fixture.canonicalPath(file))
     XCTAssertEqual(agents["reviewer"]?.first?.relativePath, "agents/review/check.md")
     XCTAssertEqual(
-      agents["reviewer"]?.first?.diagnostics.map(\.code), [.unenforcedRestriction(["tools"])])
+      agents["reviewer"]?.first?.diagnostics.map(\.code),
+      [.unenforcedRestriction(["tools", "disallowedTools", "readonly"])])
     XCTAssertEqual(agents["Upper"]?.first?.diagnostics.map(\.code), [.invalidAgentName("Upper")])
     XCTAssertEqual(
       agents["missing"]?.first?.diagnostics.map(\.code), [.missingRequiredKey("description")])
@@ -153,6 +155,7 @@ final class HarnessExtensionCatalogLoaderTests: OrbeTestCase {
       }
       initialPrompt: |
         初回の指示
+      readonly: false
       skills:
       - review
       description: 確認
