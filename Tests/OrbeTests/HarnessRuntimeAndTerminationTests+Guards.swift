@@ -58,7 +58,7 @@ extension HarnessRuntimeAndTerminationTests {
     ])
     defer { wc.finalizeHarnessForTermination() }
 
-    ControlServer.shared.start(target: wc)
+    ControlServer.shared.start(wc)
     ControlServer.shared.queue.sync {}
     defer { ControlServer.shared.stop() }
     XCTAssertTrue(ControlServer.shared.target === wc)

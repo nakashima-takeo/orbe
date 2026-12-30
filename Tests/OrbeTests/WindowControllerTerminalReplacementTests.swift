@@ -39,7 +39,7 @@ final class WindowControllerTerminalReplacementTests: OrbeTestCase {
 
   func connect(to wc: WindowController) -> ControlWire {
     let wire = ControlWire(target: nil)
-    ControlServer.shared.target = wc
+    ControlServer.shared.connect(wc)
     return wire
   }
 

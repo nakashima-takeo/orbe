@@ -12,9 +12,9 @@ extension ControlServer {
       let respond = { (result: Result<Any, ControlError>) in
         self.queue.async { conn?.respond(id: id, result: result) }
       }
-      let request = self.onWindow { target in
-        Result { () throws(ControlError) in try Self.tabTextRequest(target, p) }.flatMap { $0 }
-      }
+      let request = Result { () throws(ControlError) in
+        try Self.tabTextRequest(self.requireTarget(), p)
+      }.flatMap { $0 }
       switch request {
       case .failure(let error):
         respond(.failure(error))
@@ -72,12 +72,12 @@ extension ControlServer {
     target.controlCloseTab(tabId: try p.int("tabId"))
   }
 
-  static func openFile(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
+  static func openFile(_ screen: ControlScreen, _ p: ControlParams) throws(ControlError)
     -> Result<Any, ControlError>
   {
     let tabId = try p.int("tabId")
     guard let path = try p.optionalString("path"), !path.isEmpty else { throw p.missing("path") }
-    return target.controlOpenFile(tabId: tabId, path: path)
+    return screen.controlOpenFile(tabId: tabId, path: path)
   }
 
   private static let openDiffKinds: [EditorDiff.Kind] = [.workingTree, .staged]
@@ -90,7 +90,7 @@ extension ControlServer {
     }
   }
 
-  static func openDiff(_ target: ControlTarget, _ p: ControlParams) throws(ControlError)
+  static func openDiff(_ screen: ControlScreen, _ p: ControlParams) throws(ControlError)
     -> Result<Any, ControlError>
   {
     let tabId = try p.int("tabId")
@@ -101,7 +101,7 @@ extension ControlServer {
     guard let diffKind = openDiffKinds.first(where: { controlName(of: $0) == kind }) else {
       throw p.invalid("kind", "pass workingTree or staged")
     }
-    return target.controlOpenDiff(tabId: tabId, path: path, kind: diffKind)
+    return screen.controlOpenDiff(tabId: tabId, path: path, kind: diffKind)
   }
 
   func spawnAgent(id: Any?, params p: ControlParams, conn: Connection) {

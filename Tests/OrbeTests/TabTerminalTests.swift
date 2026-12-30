@@ -98,7 +98,7 @@ final class TabTerminalTests: OrbeTestCase {
       name: "other", rootPath: "/tmp", activeTab: 0, tabs: [.terminal(cwd: "/tmp", id: 1)])
     let wc = try openWindow(others: [other])
     let wire = ControlWire(target: nil)
-    ControlServer.shared.target = wc
+    ControlServer.shared.connect(wc)
     defer { wire.teardown() }
 
     let response = wire.request(id: 1, method: "get_tab_text", params: ["tabId": 1])

@@ -270,7 +270,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     let wc = try open(([1] + unopened).map { .terminal(cwd: "/tmp", id: $0) })
     tabTerminals.finishListing(try ([1] + unopened).map { try running($0) })
     let wire = ControlWire(target: nil)
-    ControlServer.shared.target = wc
+    ControlServer.shared.connect(wc)
     defer { wire.teardown() }
 
     for (id, request) in zip(unopened, requests) {
@@ -289,7 +289,7 @@ final class WindowControllerReconnectTests: OrbeTestCase {
     tabTerminals.finishListing([try running(1)])
     let terminal = try XCTUnwrap(terminal(1))
     let wire = ControlWire(target: nil)
-    ControlServer.shared.target = wc
+    ControlServer.shared.connect(wc)
     defer { wire.teardown() }
     let prompt: [String: Any] = ["tabId": 1, "text": "hi", "timeoutMs": 10]
     let enter = TabTerminalFake.Input.key(ControlKey.enter)

@@ -1,6 +1,6 @@
 import Foundation
 
-extension WindowController {
+extension WindowController: ControlHarnessTarget {
   func controlHarnessStatus(workspaceId: UUID?, dir: String?) -> Result<Any, ControlError> {
     harnessInspection(workspaceId: workspaceId, dir: dir, requiresConfig: false)
       .map { HarnessControlJSON.status($0) }

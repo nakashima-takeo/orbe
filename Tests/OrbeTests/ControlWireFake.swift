@@ -1,9 +1,8 @@
-import AppKit
 import Foundation
 
 @testable import Orbe
 
-final class FakeControlTarget: ControlTarget {
+final class FakeControlTarget: ControlTarget, ControlHarnessTarget, ControlScreen {
 
   var workspaces: [[String: Any]] = []
   var tabs: [[String: Any]] = []
@@ -97,9 +96,6 @@ final class FakeControlTarget: ControlTarget {
   }
   var tabId: Int { tab.id }
   var harnessTabId: Int { harnessTab.id }
-
-  private lazy var screen = SurfaceView(frame: .zero, terminal: tab.terminalBody!.terminal)
-  func surfaceView(ofTab id: Int) -> SurfaceView? { id == tabId ? screen : nil }
 
   func controlResolveTab(_ id: Int) -> WorkspaceTab? {
     if id == tab.id { return tab }
@@ -197,6 +193,14 @@ final class FakeControlTarget: ControlTarget {
     openedDiffs.append(OpenedDiff(tabId: tabId, path: path, kind: kind))
     return outcome(["ok": true])
   }
+
+  func controlCompletionUpdate(tabId: Int, buffer: String, cursor: Int) {}
+
+  func controlCompletionAccept(tabId: Int?, advance: Bool) -> Result<Any, ControlError> {
+    outcome(["buffer": NSNull()])
+  }
+
+  func controlCompletionEnd(tabId: Int) {}
 
   func controlConfigList(workspaceId: UUID?) -> Result<Any, ControlError> {
     configLists.append(workspaceId)

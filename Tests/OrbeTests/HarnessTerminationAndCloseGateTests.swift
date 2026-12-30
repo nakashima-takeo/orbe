@@ -77,7 +77,7 @@ final class HarnessTerminationAndCloseGateTests: OrbeTestCase {
     var busyKinds: [[HarnessCloseGate.BusyKind]] = []
     var replies: [Bool] = []
     delegate.replyToShouldTerminate = { replies.append($0) }
-    ControlServer.shared.start(target: wc)
+    ControlServer.shared.start(wc)
     ControlServer.shared.queue.sync {}
     defer { ControlServer.shared.stop() }
     assertControlServerAlive(for: wc)

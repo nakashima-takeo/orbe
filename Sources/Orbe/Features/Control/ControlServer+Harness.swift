@@ -19,6 +19,9 @@ protocol ControlHarnessTarget: AnyObject {
   func controlHarnessTrustList() -> Result<Any, ControlError>
   func controlHarnessTrustRevoke(path: String, kind: HarnessRepositoryScopeKind?)
     -> Result<Any, ControlError>
+  func controlOpenConversation(
+    _ conversations: [StepConversation]
+  ) -> Result<[String: Any], ControlError>
 }
 
 extension ControlServer {

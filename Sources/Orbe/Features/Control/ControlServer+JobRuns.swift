@@ -173,10 +173,8 @@ extension ControlServer {
       return conn.respond(id: id, result: .failure(error))
     }
     withJobs(id: id, conn: conn, missing: "run") { jobs in
-      guard let target = self.target else {
-        throw ControlError(code: -32000, message: "no window")
-      }
-      return try target.controlOpenConversation(try jobs.conversationsToOpen(of: run, step: step))
+      let harness = try self.requireHarness()
+      return try harness.controlOpenConversation(try jobs.conversationsToOpen(of: run, step: step))
         .get()
     }
   }
