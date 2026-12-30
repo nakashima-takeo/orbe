@@ -99,12 +99,13 @@ class SwapTests(unittest.TestCase):
         self.staged = self.apps / ".Live.app.swap"
         self.opened = self.state_dir / "opened"
 
-    def make_app(self, name: str, version: str, bundle_id: str = BUNDLE_ID, state_dir=None) -> Path:
+    def make_app(self, name: str, version: str, bundle_id: str = BUNDLE_ID, state_dir=None, **extra) -> Path:
         contents = self.apps / name / "Contents"
         contents.mkdir(parents=True)
         info = {
             "CFBundleIdentifier": bundle_id,
             "LSEnvironment": {"ORBE_STATE_DIR": str(state_dir or self.state_dir)},
+            **extra,
         }
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         (contents / "version").write_text(version)
@@ -213,6 +214,19 @@ class SwapTests(unittest.TestCase):
         output = self.finish(front)
         self.assertEqual(front.returncode, 0, output)
         self.assert_replaced()
+
+    def test_launch_follows_the_mode_of_the_app_and_ignores_saved_state(self) -> None:
+        for mode, options in (({}, []), ({"LSBackgroundOnly": True}, ["-g"])):
+            with self.subTest(mode):
+                shutil.rmtree(self.new)
+                self.new = self.make_app("New.app", "new", **mode)
+
+                front = self.start(OPEN=["/bin/sh", "-c", 'printf "open: %s\\n" "$*"', "open"])
+
+                output = self.finish(front)
+                self.assertEqual(front.returncode, 0, output)
+                command = [*options, str(self.target), "--args", "-ApplePersistenceIgnoreState", "YES"]
+                self.assertIn(f"open: {' '.join(command)}\n", output)
 
     def test_missing_target_is_installed(self) -> None:
         shutil.rmtree(self.target)
