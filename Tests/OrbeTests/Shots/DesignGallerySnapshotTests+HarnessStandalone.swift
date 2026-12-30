@@ -16,7 +16,7 @@ extension DesignGallerySnapshotTests {
       name: "palette_settings_harness_prompt_preview_untrusted_repo.png", dir: dir)
 
     let empty = try HarnessExtensionShotFixture.make(
-      name: "standalone-gallery-empty", standalone: false)
+      name: "standalone-gallery-empty", contents: .empty)
     defer { empty.store.close() }
     try renderStandalone(
       empty.context, size: NSSize(width: 560, height: 460),
@@ -26,7 +26,7 @@ extension DesignGallerySnapshotTests {
     defer { trusted.store.close() }
     try trusted.trustRepository()
     try renderStandalone(
-      trusted.context, size: NSSize(width: 560, height: 1_460),
+      trusted.context, size: NSSize(width: 560, height: 1_600),
       name: "palette_settings_harness_standalone_overview.png", dir: dir)
     try renderPromptPreview(
       trusted.context, agent: "auto:review", height: 2_500,

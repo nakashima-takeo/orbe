@@ -43,7 +43,7 @@ extension DesignGallerySnapshotTests {
       context: context, open: .harnessPlugins, size: NSSize(width: 560, height: 420),
       name: "palette_settings_harness_plugins_list_trusted.png", dir: dir)
     try renderExtensionPalette(
-      context: context, open: .harnessPlugins, size: NSSize(width: 560, height: 1_080),
+      context: context, open: .harnessPlugins, size: NSSize(width: 560, height: 1_100),
       name: "palette_settings_harness_plugin_detail.png", dir: dir
     ) { palette, ctrl in
       try Self.openPlugin("review-kit", palette: palette, ctrl: ctrl)

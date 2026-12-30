@@ -43,6 +43,11 @@ extension DesignFlowSnapshotTests {
     let selectList = { (row: HarnessPluginRows.ListRowKind) in
       self.selectRow(plugins()?.listRows.firstIndex(of: row), in: settings)
     }
+    let openFromList = { (name: String) in
+      if plugins()?.page != .list { settings.render.onEscape() }
+      selectList(.plugin(name))
+      settings.render.onActivate()
+    }
     let selectDetail = { (row: HarnessPluginRows.DetailRowKind) in
       self.selectRow(plugins()?.detailRows.firstIndex(of: row), in: settings)
     }
@@ -64,13 +69,10 @@ extension DesignFlowSnapshotTests {
           }
         ),
         ("list_trusted", { self.trustAndReturn(in: settings) }),
-        (
-          "detail_enabled",
-          {
-            selectList(.plugin("auto"))
-            settings.render.onActivate()
-          }
-        ),
+        ("detail_claude_format", { openFromList("release-kit") }),
+        ("detail_cursor_format", { openFromList("style-guide") }),
+        ("detail_skipped_servers", { openFromList("ops-tools") }),
+        ("detail_enabled", { openFromList("auto") }),
         (
           "detail_disabled",
           {
