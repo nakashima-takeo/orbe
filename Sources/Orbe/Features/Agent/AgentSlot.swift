@@ -68,12 +68,16 @@ extension AgentSlot {
       self = turn.taking(hookReport, at: date, session: session, report: report)
       return false
     }
+    let priorEnding = hookReport.agent == session?.command ? report?.ending : nil
+    let hookReport = hookReport.settled(by: priorEnding, at: date)
+    let ending = AgentReport.Ending(after: priorEnding, hookReport, at: date)
     let startsOver = hookReport.state == "idle" || hookReport.agent != session?.command
     let notified: AgentReport.Notified = startsOver ? .nothing : report?.notified ?? .nothing
     let session =
       session?.updated(command: hookReport.agent, sessionId: hookReport.sessionId)
       ?? AgentSession(command: hookReport.agent, sessionId: hookReport.sessionId)
-    if let prior = report, notified.outranks(hookReport, at: date) {
+    if var prior = report, notified.outranks(hookReport, at: date) {
+      prior.ending = ending
       self = .live(session: session, report: prior)
       return false
     }
@@ -82,7 +86,8 @@ extension AgentSlot {
       self = .live(
         session: session,
         report: AgentReport(
-          state: hookReport.state, message: message, stateChangedAt: date, notified: notified))
+          state: hookReport.state, message: message, stateChangedAt: date, notified: notified,
+          ending: ending))
       return true
     }
     let keepsMessage = hookReport.messageSource != "tool" && prior.message?.isFromTool == true
@@ -90,7 +95,7 @@ extension AgentSlot {
       session: session,
       report: AgentReport(
         state: prior.state, message: keepsMessage ? prior.message : message,
-        stateChangedAt: prior.stateChangedAt, notified: notified))
+        stateChangedAt: prior.stateChangedAt, notified: notified, ending: ending))
     return false
   }
 
@@ -109,11 +114,14 @@ extension AgentSlot {
     guard let sender = AgentCatalog.profiles.first(where: { $0.programStatus.app == status.app })
     else { return false }
     switch sender.programStatus.decides {
-    case .waits:
+    case .hookGaps:
       guard session?.command == sender.command else { return false }
-      return status.state == .blocked
-        ? startWait(status, at: date)
-        : endWait(as: status.state == .working ? "working" : "idle", at: date)
+      switch status.state {
+      case .blocked: return startWait(status, at: date)
+      case .done: return finish(at: date)
+      case .working: return endWait(as: "working", at: date)
+      case .idle, .error, .clear: return endWait(as: "idle", at: date)
+      }
     case .state:
       if status.state == .working, self == .none { return false }
       return applyState(status, of: sender.command, at: date)
@@ -128,15 +136,33 @@ extension AgentSlot {
       session: session,
       report: AgentReport(
         state: "waiting", message: keepsMessage ? ongoing?.message : status.reportMessage,
-        stateChangedAt: ongoing?.stateChangedAt ?? date, notified: .wait))
+        stateChangedAt: ongoing?.stateChangedAt ?? date, notified: .wait, ending: prior.ending))
     return ongoing == nil
+  }
+
+  private mutating func finish(at date: Date) -> Bool {
+    guard case .live(let session, var report?) = self else { return false }
+    if case .reported(let message)? = report.ending {
+      self = .live(
+        session: session,
+        report: AgentReport(
+          state: "done", message: message.map(AgentReport.Message.text), stateChangedAt: date,
+          notified: report.notified == .wait ? .waitEnded(at: date) : report.notified))
+      return true
+    }
+    guard report.state == "working" else { return endWait(as: "idle", at: date) }
+    report.ending = .notified(at: date)
+    self = .live(session: session, report: report)
+    return false
   }
 
   private mutating func endWait(as state: String, at date: Date) -> Bool {
     guard case .live(let session, let prior?) = self, prior.notified == .wait else { return false }
     self = .live(
       session: session,
-      report: AgentReport(state: state, stateChangedAt: date, notified: .waitEnded(at: date)))
+      report: AgentReport(
+        state: state, stateChangedAt: date, notified: .waitEnded(at: date),
+        ending: state == "working" ? prior.ending : nil))
     return state != prior.state
   }
 
@@ -194,6 +220,14 @@ extension AgentHookReport {
   fileprivate var agentMessage: AgentMessage? {
     message.map { AgentMessage(text: $0, source: messageSource) }
   }
+
+  fileprivate func settled(by ending: AgentReport.Ending?, at date: Date) -> AgentHookReport {
+    guard let completion, case .notified(let end)? = ending, date <= end else { return self }
+    var report = self
+    (report.state, report.completion) = ("done", nil)
+    (report.message, report.messageSource) = (completion.message, "tool")
+    return report
+  }
 }
 
 struct AgentReport: Equatable {
@@ -220,10 +254,17 @@ struct AgentReport: Equatable {
     var endedAt: Date?
   }
 
+  enum Ending: Equatable {
+    case reported(AgentMessage?)
+    // 端末ホストが詰まると、完了の通知が、先に送られた hook の報告より前に並ぶ。
+    case notified(at: Date)
+  }
+
   var state: String
   var message: Message?
   var stateChangedAt: Date
   var notified = Notified.nothing
+  var ending: Ending?
 }
 
 extension AgentReport {
@@ -231,6 +272,7 @@ extension AgentReport {
 
   mutating func reset() {
     state = "idle"
+    ending = nil
     if case .state = notified { return }
     notified = .nothing
   }
@@ -245,6 +287,22 @@ extension AgentReport.Message {
   fileprivate var isFromTool: Bool {
     if case .text(let message) = self { return message.source == "tool" }
     return false
+  }
+}
+
+extension AgentReport.Ending {
+  fileprivate init?(after prior: Self?, _ hookReport: AgentHookReport, at date: Date) {
+    guard AgentCatalog.profile(hookReport.agent)?.programStatus.decides == .hookGaps else {
+      return nil
+    }
+    switch (hookReport.state, prior) {
+    case ("working", _) where hookReport.completion != nil:
+      self = .reported(
+        hookReport.completion?.message.map { AgentMessage(text: $0, source: "tool") })
+    case ("working", .notified(let end)?) where date <= end: self = .notified(at: end)
+    case ("waiting", let prior?): self = prior
+    default: return nil
+    }
   }
 }
 

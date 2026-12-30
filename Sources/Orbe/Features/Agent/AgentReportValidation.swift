@@ -13,6 +13,7 @@ extension AgentHookReport {
     report.message = message?.text
     report.messageSource = message?.source
     report.reason = reason.flatMap(AgentReportText.sanitized)
+    report.completion?.message = completion?.message.flatMap(AgentReportText.sanitized)
     return report
   }
 }
