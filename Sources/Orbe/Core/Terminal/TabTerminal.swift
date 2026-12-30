@@ -66,6 +66,8 @@ protocol TabTerminal: AnyObject {
 protocol TabTerminals: AnyObject {
   var isListing: Bool { get }
   var canStartTerminals: Bool { get }
+  // 最後にウィンドウの中で決まった、端末の大きさ。画面の部品が無い端末は、この大きさで起動する。
+  var sizeInWindow: TerminalSize? { get }
   // 前から動いている端末ホストの一覧かどうかも渡す。
   var onListed: ((_ running: [RunningTerminal], _ isRemainingHost: Bool) -> Void)? { get set }
   // 端末ホストを使えず、一覧が届かないと決まったときに呼ぶ。

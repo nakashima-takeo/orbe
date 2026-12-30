@@ -8,6 +8,7 @@ final class TabTerminalsFake: TabTerminals {
   var isListing = false
   var isUnavailable = false
   var canStartTerminals: Bool { !isListing && !isUnavailable }
+  let sizeInWindow: TerminalSize? = HostedShell.size
   var onListed: ((_ running: [RunningTerminal], _ isRemainingHost: Bool) -> Void)?
   var onUnavailable: (() -> Void)?
   var onLost: ((_ showsNotice: Bool) -> Void)?

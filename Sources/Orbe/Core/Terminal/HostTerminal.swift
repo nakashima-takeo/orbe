@@ -96,7 +96,7 @@ final class HostTerminal: TabTerminal {
       if case .exitedStayingOpen = event, hasReportedExit { return }
       self?.onEvent?(event)
     }
-    surface.onShownSize = { [weak terminals] in terminals?.shownSize = $0 }
+    surface.onSizeInWindow = { [weak terminals] in terminals?.sizeInWindow = $0 }
     screen.setArguments(arguments)
     screen.onRestore = { [weak self] in self?.screenRestored() }
     screen.start(surface)
@@ -226,7 +226,7 @@ final class HostTerminal: TabTerminal {
     guard let socket = openSocket() else { return }
     do throws(Refusal) {
       try connection.launch(
-        launch, as: id, size: surface?.gridSize ?? terminals.shownSize,
+        launch, as: id, size: surface?.gridSize ?? terminals.sizeWithoutScreen,
         settings: terminals.settings, over: socket)
       enter(.launching(launch))
     } catch {

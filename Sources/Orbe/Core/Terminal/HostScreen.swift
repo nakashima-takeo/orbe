@@ -60,7 +60,7 @@ final class HostScreen {
       case .awaitingAttach, .stopped: break
       }
     }
-    DispatchQueue.main.async { [weak self] in self?.surface?.reportShownSize() }
+    DispatchQueue.main.async { [weak self] in self?.surface?.reportSize() }
   }
 
   func stop() {

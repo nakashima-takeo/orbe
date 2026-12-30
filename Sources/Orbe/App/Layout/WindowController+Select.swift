@@ -67,6 +67,16 @@ extension WindowController {
 
   func mountTab(_ tab: WorkspaceTab, in ws: Workspace) {
     guard wakeTab(tab, in: ws) else { return }
+    if terminals.sizeInWindow == nil, tab.isTerminal {
+      // 端末の大きさは、画面の部品がウィンドウに載るまで決まらない。
+      makeTerminalFace(of: tab)
+      reconcileTabFaces()
+      let view = faces(of: tab.group).view
+      if view.superview == nil {
+        view.isHidden = true
+        model.content.addSubview(view)
+      }
+    }
     reconcileContent()
   }
 
