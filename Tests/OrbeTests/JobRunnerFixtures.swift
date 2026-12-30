@@ -40,10 +40,10 @@ extension JobRunnerTests {
     runtime.effectiveSettingsForWorkspace = { _ in settings }
   }
 
-  static func useFakeCLIs(in window: WindowController) {
+  static func useFakeCLIs(in session: SessionController) {
     let settings = fakeHarnessSettings()
     for key in HarnessAgentKind.allCases.map(SettingKeys.harnessAdapterCommand) {
-      window.settingsStore.applyGlobal(SettingChange(key, settings[key]))
+      session.settingsStore.applyGlobal(SettingChange(key, settings[key]))
     }
   }
 

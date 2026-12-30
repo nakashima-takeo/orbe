@@ -109,7 +109,7 @@ extension JobRunnerTests {
     try Support.stageBundledOrbeMcp()
     AppStatePersistence.save(AppStateFile(cachedShellPath: "/usr/bin:/bin"))
     let window = WindowController(window: OrbeWindowFake())
-    Self.useFakeCLIs(in: window)
+    Self.useFakeCLIs(in: window.session)
     harness = window.harnessRuntime
     let job = JobKey(workspace: window.current.id, id: "job")
     folders[job.workspace] = TestScratch.caseDir.path

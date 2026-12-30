@@ -20,7 +20,7 @@ final class JobConversationTabTests: OrbeTestCase {
     let window = OrbeWindowFake()
     window.isKey = true
     wc = WindowController(window: window)
-    JobRunnerTests.useFakeCLIs(in: wc)
+    JobRunnerTests.useFakeCLIs(in: wc.session)
     wc.harnessConfigStore.workspaceRoots = { [unowned self] in [folder] }
     runner = makeRunner()
     wc.session.connectJobs(runner)

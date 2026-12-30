@@ -22,16 +22,17 @@ final class ControlWire {
 
   let target: FakeControlTarget?
   let jobs: JobRunner
-  private let harness: HarnessRuntime
+  private let ownedHarness: HarnessRuntime?
 
   private var clientFD: Int32 = -1
   private var pending = Data()
   private var barrierSeq = 0
   private var readable: CFFileDescriptor?
 
-  init(target: FakeControlTarget?) {
+  init(target: FakeControlTarget?, jobs: JobRunner? = nil) {
     self.target = target
-    (harness, jobs) = MainActor.assumeIsolated {
+    (ownedHarness, self.jobs) = MainActor.assumeIsolated { () -> (HarnessRuntime?, JobRunner) in
+      if let jobs { return (nil, jobs) }
       let harness = HarnessRuntime.open(for: .absentOrEmpty)
       return (
         harness,
@@ -43,7 +44,7 @@ final class ControlWire {
       )
     }
     ControlServer.shared.connect(target)
-    ControlServer.shared.jobs = jobs
+    ControlServer.shared.jobs = self.jobs
 
     var fds: [Int32] = [-1, -1]
     let made = socketpair(AF_UNIX, SOCK_STREAM, 0, &fds)
@@ -82,12 +83,13 @@ final class ControlWire {
   }
 
   private func closeJobs() {
+    guard let ownedHarness else { return }
     MainActor.assumeIsolated {
       var isReady = false
       jobs.whenReady { isReady = true }
       pumpMain(until: { isReady }, "ジョブ基盤が使えるようにならない")
       jobs.close()
-      harness.finalizeForTermination()
+      ownedHarness.finalizeForTermination()
     }
   }
 
