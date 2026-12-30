@@ -1,4 +1,5 @@
 import Foundation
+import OrbePaths
 import OrbeTerminalCore
 import OrbeTerminalWire
 import OrbeTestSupport
@@ -44,6 +45,40 @@ extension WindowControllerReconnectTests {
     clearAgentState(tab)
 
     XCTAssertEqual(titles(of: [tab]), ["next"])
+  }
+
+  func testATabNeverShownIsClosedUnderItsConversationNameAndThenShowsItsFolder() throws {
+    let paths = TerminalHostPaths(stateDirectory: TestScratch.caseDir)
+    let listener = try UnixSocket.listen(at: paths.socket)
+    defer { close(listener) }
+    let link = MainActor.assumeIsolated {
+      TerminalHostLink(paths) { _ throws(TerminalHostLink.ConnectFailure) in throw .notBundled }
+    }
+    let terminals = HostTerminals(paths, link: link, hostState: .connected)
+    leaveAtTeardown(terminals)
+    let session = AgentSession(command: "agy", sessionId: "ag-1")
+    try write("会話名", as: session)
+    let wc = try open([], terminals: terminals)
+    let kept = KeptTab(tabId: 7, workspaceId: back, agent: session)
+    terminals.onListed?([try running(7, kept: kept)], false)
+    nextTurn()
+    let host = FramedConnection(
+      descriptor: try UnixSocket.accept(from: listener), receiveQueue: .main, sendQueue: .main)
+    defer { host.close() }
+    host.begin(onFrame: { _ in }, onClose: {})
+    let tab = try XCTUnwrap(wc.controlResolveTab(7))
+
+    let state = TerminalState(
+      title: "/tmp/next", workingDirectory: "/tmp/next", isReadingPassword: false, isAtPrompt: false
+    )
+    host.send(HostMessage.attached.frames + HostMessage.state(state).frames)
+    pumpMain(until: { tab.cwd == "/tmp/next" && titles(of: [tab]) == ["会話名"] }, "会話名が出る")
+    host.send(HostMessage.exited(ShellExit(status: .code(0), runtime: .zero)).frames)
+    pumpMain(until: { tab.terminalBody?.agentSlot == AgentSlot.none }, "シェルの終了が届く")
+
+    XCTAssertEqual(wc.sessionLog.lastEvent(sessionId: "ag-1")?.closeTitle, "会話名")
+    XCTAssertEqual(titles(of: [tab]), ["t/next"])
+    XCTAssertNil(tab.terminalBody?.surfaceView, "表示していないタブの画面の部品を作っている")
   }
 
   func testTitleEventsContinueUnderTheNewNumberOfATab() throws {
