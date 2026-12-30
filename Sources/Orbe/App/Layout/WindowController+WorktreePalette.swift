@@ -182,32 +182,14 @@ extension WindowController {
 
   private func worktreeUsage() -> WorktreeUsage {
     var usage = windowUsage()
-    usage.jobs = foldersUsedByJobs?() ?? []
+    usage.jobs = session.foldersUsedByJobs?() ?? []
     return usage
   }
 
   func windowUsage() -> WorktreeUsage {
-    let active = activeTab
-    return WorktreeUsage(
-      tabs: store.allTabs().map { ref in
-        WorktreeTabSnapshot(
-          cwd: worktreeSnapshotCwd(for: ref.tab),
-          title: ref.tab.displayTitle(workspaceRoot: workspaces[ref.workspaceIndex].rootPath),
-          agentState: ref.tab.agentState, isActive: ref.tab === active)
-      },
-      unsavedDocuments: MainActor.assumeIsolated { unsavedDocuments().map(\.url.path) })
-  }
-
-  private func worktreeSnapshotCwd(for tab: WorkspaceTab) -> String {
-    guard !isTerminatingHarness, !tab.activated, let body = tab.harnessBody,
-      case .dormant = body.binding
-    else {
-      return tab.cwd
-    }
-    let canonical: String? = MainActor.assumeIsolated {
-      harnessConversationStore.readOnlyCanonicalCwd(for: body.conversationId.uuidString)
-    }
-    return canonical ?? tab.cwd
+    var usage = session.tabUsage()
+    usage.unsavedDocuments = MainActor.assumeIsolated { unsavedDocuments().map(\.url.path) }
+    return usage
   }
 }
 

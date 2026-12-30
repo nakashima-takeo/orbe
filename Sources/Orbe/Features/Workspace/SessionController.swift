@@ -21,6 +21,10 @@ final class SessionController {
   var onFirstListed: (() -> Void)?
   var onWorkspaceRemoved: ((UUID) -> Void)?
   var onWorkspaceDirChanged: (() -> Void)?
+  var whenJobsReady: (@escaping () -> Void) -> Void = { $0() }
+  var jobsToConfirm: ((UUID) -> HarnessCloseGate.WorkspaceJobs)?
+  var jobConversations: ((_ run: UUID) throws -> [StepConversation])?
+  var foldersUsedByJobs: (() -> [String])?
   lazy var isUsedByJobRun: (_ conversation: UUID) -> Bool = { [harnessRuntime] conversation in
     MainActor.assumeIsolated { harnessRuntime.conversationStore.isJobConversation(conversation) }
   }

@@ -23,7 +23,7 @@ final class JobConversationTabTests: OrbeTestCase {
     JobRunnerTests.useFakeCLIs(in: wc)
     wc.harnessConfigStore.workspaceRoots = { [unowned self] in [folder] }
     runner = makeRunner()
-    wc.connectJobs(runner)
+    wc.session.connectJobs(runner)
     wc.session.attention.connect(runner)
     var isReady = false
     runner.whenReady { isReady = true }
@@ -199,7 +199,7 @@ final class JobConversationTabTests: OrbeTestCase {
     let conversations = try runner.conversationsToOpen(of: id)
 
     try execute("ALTER TABLE step_attempts RENAME TO unreadable")
-    let body = try XCTUnwrap(wc.openFirst(of: conversations)?.tab.harnessBody)
+    let body = try XCTUnwrap(wc.session.openFirst(of: conversations)?.tab.harnessBody)
     XCTAssertTrue(body.isAwaitingJob, "\(body.binding)")
     try execute("ALTER TABLE unreadable RENAME TO step_attempts")
 
@@ -222,7 +222,7 @@ final class JobConversationTabTests: OrbeTestCase {
         wc.harnessHubRegistry.activeHubs.contains { $0.rootSession.recoveryWait != nil }
       }, timeout: 20, "枠の回復を待たない")
     let body = try XCTUnwrap(
-      wc.openFirst(of: runner.conversationsToOpen(of: id))?.tab.harnessBody)
+      wc.session.openFirst(of: runner.conversationsToOpen(of: id))?.tab.harnessBody)
     XCTAssertTrue(body.isHeldByJob, "\(body.binding)")
 
     let cli = try XCTUnwrap(runner.store.openAttempts().first?.processGroups.first)
@@ -248,7 +248,7 @@ final class JobConversationTabTests: OrbeTestCase {
     pumpMain(
       until: { runner.runs[id]?.steps["a"]?.status == .succeeded }, timeout: 20, "前のステップが終わらない")
     let body = try XCTUnwrap(
-      wc.openFirst(of: runner.conversationsToOpen(of: id))?.tab.harnessBody)
+      wc.session.openFirst(of: runner.conversationsToOpen(of: id))?.tab.harnessBody)
     XCTAssertTrue(body.isAwaitingJob, "\(body.binding)")
 
     _ = try runner.rerun(id, from: ["a"])
@@ -278,11 +278,11 @@ final class JobConversationTabTests: OrbeTestCase {
     runner.closeAndStop()
     pumpMain(until: { runner.isIdle }, timeout: 20, "前提: 会話が止まる")
     runner = makeRunner()
-    wc.connectJobs(runner)
+    wc.session.connectJobs(runner)
     wc.session.attention.connect(runner)
     XCTAssertEqual(runner.phase, .preparing, "前提")
 
-    let tab = try XCTUnwrap(wc.openFirst(of: [conversation])?.tab)
+    let tab = try XCTUnwrap(wc.session.openFirst(of: [conversation])?.tab)
 
     let body = try XCTUnwrap(tab.harnessBody)
     XCTAssertTrue(body.isAwaitingJob, "\(body.binding)")
@@ -305,7 +305,7 @@ final class JobConversationTabTests: OrbeTestCase {
     let conversation = try XCTUnwrap(runner.conversationsToOpen(of: id).first).id
     runner.close()
     runner = makeRunner()
-    wc.connectJobs(runner)
+    wc.session.connectJobs(runner)
     wc.session.attention.connect(runner)
     _ = wc.session.openTab(workspaceIndex: wc.activeWorkspace, cwd: TestScratch.caseDir.path)
     for conversation in [UUID(), conversation] {

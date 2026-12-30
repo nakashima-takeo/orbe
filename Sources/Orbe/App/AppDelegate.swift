@@ -144,21 +144,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   @MainActor
   func startJobRunner() {
+    let session = windowController.session
     let runner = JobRunner(
       extensionCatalog: { [weak windowController] in
         windowController?.harnessRuntimeCatalog(workspaceId: $0)
       },
-      workspaceFolder: { [weak windowController] id in
-        windowController?.workspaces.first { $0.id == id }?.rootPath
+      workspaceFolder: { [weak session] id in
+        session?.workspaces.first { $0.id == id }?.rootPath
       },
-      windowUsage: { [weak windowController] in
-        windowController?.windowUsage() ?? WorktreeUsage()
-      }, harness: JobConversations(windowController.harnessRuntime))
+      windowUsage: { [weak windowController, weak session] in
+        windowController?.windowUsage() ?? session?.tabUsage() ?? WorktreeUsage()
+      }, harness: JobConversations(session.harnessRuntime))
     runner.isAwaitingTabs = true
     jobRunner = runner
     ControlServer.shared.jobs = runner
-    windowController.connectJobs(runner)
-    windowController.session.attention.connect(runner)
+    session.connectJobs(runner)
+    session.attention.connect(runner)
   }
 
   func applicationDidBecomeActive(_ notification: Notification) {

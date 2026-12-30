@@ -23,10 +23,6 @@ final class WindowController: NSObject, NSWindowDelegate {
   let editorSidebar = MainActor.assumeIsolated { EditorSidebarState.loaded() }
   let harnessTextZoom = MainActor.assumeIsolated { HarnessTextZoom.loaded() }
   var onLanguageChanged: (() -> Void)?
-  var whenJobsReady: (@escaping () -> Void) -> Void = { $0() }
-  var jobsToConfirm: ((UUID) -> HarnessCloseGate.WorkspaceJobs)?
-  var jobConversations: ((_ run: UUID) throws -> [StepConversation])?
-  var foldersUsedByJobs: (() -> [String])?
   var pendingConfigReload: DispatchWorkItem?
   var isApplyingRestoredSize = false
   var editorShownTab: WorkspaceTab? { store.screen.showsEditor ? activeTab : nil }

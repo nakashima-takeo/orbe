@@ -19,7 +19,7 @@ extension HarnessTerminationAndCloseGateTests {
       let target = wc.workspaces[index].id
       var removed: [UUID] = []
       wc.session.onWorkspaceRemoved = { removed.append($0) }
-      wc.jobsToConfirm = { $0 == target ? jobs : HarnessCloseGate.WorkspaceJobs() }
+      wc.session.jobsToConfirm = { $0 == target ? jobs : HarnessCloseGate.WorkspaceJobs() }
 
       wc.closeWorkspace(index)
       wc.window.endSheet(
@@ -53,7 +53,7 @@ extension HarnessTerminationAndCloseGateTests {
     nextTurn()
     let runner = launchJobRunner(wc)
     defer { runner.close() }
-    wc.connectJobs(runner)
+    wc.session.connectJobs(runner)
 
     XCTAssertEqual(runner.phase, .preparing, "前提: ジョブの数がまだ分からない")
     try wc.requestWorkspaceCloseFromPalette("target")
@@ -76,7 +76,7 @@ extension HarnessTerminationAndCloseGateTests {
       })
     defer { wc.session.finalizeHarnessForTermination() }
     let target = wc.workspaces[1].id
-    wc.jobsToConfirm = { _ in .init(registered: 1) }
+    wc.session.jobsToConfirm = { _ in .init(registered: 1) }
     wc.showWorkspacePalette()
     try wc.requestWorkspaceCloseFromPalette("target")
     let sheet = try XCTUnwrap(wc.window.attachedSheet)
@@ -105,7 +105,7 @@ extension HarnessTerminationAndCloseGateTests {
     let target = wc.workspaces[index].id
     let runner = launchJobRunner(wc)
     defer { runner.close() }
-    wc.connectJobs(runner)
+    wc.session.connectJobs(runner)
     pumpMain(until: { runner.phase == .ready }, "前提: ジョブを操作できる")
     _ = try runner.setJob(
       JobStoreTests.define("job", steps: [JobRunnerTests.agent("a", "!permission deploy")]),

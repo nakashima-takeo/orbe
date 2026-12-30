@@ -39,7 +39,7 @@ final class WorktreePaletteOccupancyWiringTests: OrbeTestCase {
     let edited = try openDocument("edited.txt", in: viewed, of: wc)
     let saved = try openDocument("saved.txt", in: viewed, of: wc)
     edit(edited)
-    wc.foldersUsedByJobs = { ["/tmp/wt/d"] }
+    wc.session.foldersUsedByJobs = { ["/tmp/wt/d"] }
 
     wc.showWorktreePalette()
     defer { wc.dismissPalette() }
