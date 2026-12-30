@@ -46,21 +46,25 @@ struct HarnessPackageLayout: Equatable, Sendable {
   private static let rootSkill = DocumentPlace.rootSkill(unlessExists: skillsFolder)
 
   static let standalone = HarnessPackageLayout(
-    skills: [standardSkills], agents: [standardAgents], mcpServers: [.firstExisting([mcpFile])])
+    skills: [standardSkills], agents: [standardAgents], mcpServers: [.firstExisting([mcpFile])],
+    mayHoldOtherToolHooks: false)
 
   let skills: [DocumentPlace]
   let agents: [DocumentPlace]
   let mcpServers: [MCPPlace]
+  let mayHoldOtherToolHooks: Bool
 
   static func plugin(
-    format: HarnessPluginFormat, declarations: HarnessPluginDeclarations
+    format selected: HarnessPluginFormat?, declarations: HarnessPluginDeclarations
   ) -> HarnessPackageLayout {
-    HarnessPackageLayout(
+    let format = selected ?? .claude
+    return HarnessPackageLayout(
       skills: skills(format: format, declared: declarations.skills),
       agents: declarations.agents.map {
         documentPlaces($0, folder: agentsFolder, manifest: format.manifestPath)
       } ?? [standardAgents],
-      mcpServers: mcpServers(format: format, declared: declarations.mcpServers))
+      mcpServers: mcpServers(format: format, declared: declarations.mcpServers),
+      mayHoldOtherToolHooks: selected == .claude || selected == .cursor)
   }
 
   static func relativeComponents(_ path: String) -> [String]? {

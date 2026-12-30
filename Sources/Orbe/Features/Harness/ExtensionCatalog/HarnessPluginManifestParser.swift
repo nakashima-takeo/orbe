@@ -17,6 +17,7 @@ enum HarnessPluginManifestParser {
   }
 
   static let maxKeywords = 128
+  static let maxDeclarations = 512
 
   private static let ignoredKeys: Set<String> = [
     "extensions", "logo", "icon", "category", "tags", "publisher", "metadata",
@@ -54,11 +55,8 @@ enum HarnessPluginManifestParser {
       }
     }
     if let component = HarnessUnsupportedComponent(manifestKey: key) {
-      if component == .hooks {
-        applyHooks(value, to: &contents)
-      } else {
-        contents.unsupportedComponents.insert(component)
-      }
+      if component == .hooks { return applyHooks(value, to: &contents) }
+      contents.unsupportedComponents.insert(component)
       return []
     }
     switch key {
@@ -122,11 +120,27 @@ enum HarnessPluginManifestParser {
     _ value: HarnessJSONValue, key: String, element: (HarnessJSONValue) -> Element?,
     store: ([Element]) -> Void
   ) -> [HarnessExtensionDiagnostic] {
-    let items = value.arrayValue ?? [value]
+    let (items, diagnostics) = declaredItems(value, key: key)
     let elements = items.compactMap(element)
     if !elements.isEmpty || items.isEmpty { store(elements) }
-    guard elements.count < items.count else { return [] }
-    return [.warning(.typeMismatch(key: key), "キー「\(key)」に対応していない型の値があるため、その値を無視しました。")]
+    guard elements.count < items.count else { return diagnostics }
+    return diagnostics + [
+      .warning(.typeMismatch(key: key), "キー「\(key)」に対応していない型の値があるため、その値を無視しました。")
+    ]
+  }
+
+  private static func declaredItems(
+    _ value: HarnessJSONValue, key: String
+  ) -> (items: ArraySlice<HarnessJSONValue>, diagnostics: [HarnessExtensionDiagnostic]) {
+    let items = value.arrayValue ?? [value]
+    guard items.count > maxDeclarations else { return (items[...], []) }
+    return (
+      items.prefix(maxDeclarations),
+      [
+        .warning(
+          .tooManyItems(key: key), "キー「\(key)」の要素数が上限（512 件）を超えたため、先頭 512 件だけを使用します。")
+      ]
+    )
   }
 
   private static func mcpServers(
@@ -136,8 +150,10 @@ enum HarnessPluginManifestParser {
     return value.stringValue.map { .path($0) }
   }
 
-  private static func applyHooks(_ value: HarnessJSONValue, to contents: inout Contents) {
-    let items = value.arrayValue ?? [value]
+  private static func applyHooks(
+    _ value: HarnessJSONValue, to contents: inout Contents
+  ) -> [HarnessExtensionDiagnostic] {
+    let (items, diagnostics) = declaredItems(value, key: "hooks")
     contents.hookPaths = items.compactMap(\.stringValue)
     let pointsOnlyToRootFile =
       contents.hookPaths.count == items.count
@@ -145,6 +161,7 @@ enum HarnessPluginManifestParser {
         HarnessPackageLayout.relativeComponents($0) == [HarnessHooksManifestParser.fileName]
       }
     if !pointsOnlyToRootFile { contents.unsupportedComponents.insert(.hooks) }
+    return diagnostics
   }
 
   private static func applyAuthor(

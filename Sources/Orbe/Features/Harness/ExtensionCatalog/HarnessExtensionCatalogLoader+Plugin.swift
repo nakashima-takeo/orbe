@@ -66,7 +66,7 @@ extension HarnessExtensionCatalogLoader {
       return (invalid(outcome.diagnostics), false)
     }
     let layout = HarnessPackageLayout.plugin(
-      format: selected?.format ?? .claude,
+      format: selected?.format,
       declarations: selected?.outcome.declarations ?? HarnessPluginDeclarations())
     let loaded = loadPackage(reader, plugin: name, layout: layout, budget: &budget)
     var diagnostics = selected?.outcome.diagnostics ?? []

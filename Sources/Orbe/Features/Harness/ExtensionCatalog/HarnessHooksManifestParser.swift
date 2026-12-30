@@ -11,6 +11,7 @@ enum HarnessHooksManifestParser {
   struct Context {
     let reader: HarnessExtensionPackageReader
     let plugin: String?
+    let mayHoldOtherToolFormat: Bool
   }
 
   static let fileName = "hooks.json"
@@ -19,6 +20,8 @@ enum HarnessHooksManifestParser {
 
   private static let rootVariables: [HarnessPluginRootVariable] = [.agentPlugins]
   private static let handlerKeys: Set<String> = ["command", "args", "extensions"]
+  private static let agentPluginsEvents = Set(HarnessHookEvent.allCases.map(\.rawValue))
+    .union(["PreToolUse"])
 
   private enum HandlerOutcome {
     case parsed(HarnessExtensionHookHandler)
@@ -42,6 +45,9 @@ enum HarnessHooksManifestParser {
       object = parsed
     }
     if context.plugin != nil, isOtherToolFormat(object) {
+      return Section(isUnsupportedFormat: true)
+    }
+    if context.mayHoldOtherToolFormat, !isAgentPluginsFormat(object) {
       return Section(isUnsupportedFormat: true)
     }
     var section = Section()
@@ -71,6 +77,21 @@ enum HarnessHooksManifestParser {
     guard object["version"] == nil else { return true }
     let handlers = (object["hooks"]?.objectValue ?? [:]).values.flatMap { $0.arrayValue ?? [] }
     return handlers.contains { $0.objectValue?["hooks"]?.arrayValue != nil }
+  }
+
+  private static func isAgentPluginsFormat(_ object: [String: HarnessJSONValue]) -> Bool {
+    guard object["$schema"] == nil else { return true }
+    guard let events = object["hooks"]?.objectValue else { return false }
+    return events.isEmpty
+      || events.contains { event, handlers in
+        agentPluginsEvents.contains(event)
+          && (handlers.arrayValue ?? []).contains(where: isAgentPluginsHandler)
+      }
+  }
+
+  private static func isAgentPluginsHandler(_ value: HarnessJSONValue) -> Bool {
+    guard let handler = value.objectValue else { return false }
+    return handler["command"]?.stringValue != nil && handler.keys.allSatisfy(handlerKeys.contains)
   }
 
   private static func topLevelDiagnostic(

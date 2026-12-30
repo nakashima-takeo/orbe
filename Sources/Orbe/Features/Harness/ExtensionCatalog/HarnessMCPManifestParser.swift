@@ -1,16 +1,54 @@
 import Foundation
 
 enum HarnessMCPManifestParser {
-  struct Section: Equatable, Sendable {
-    var servers: [HarnessExtensionMCPServer] = []
-    var incomplete = false
-    var diagnostics: [HarnessExtensionDiagnostic] = []
+  struct Section {
+    private var serversByName: [[UInt8]: HarnessExtensionMCPServer] = [:]
+    private var hitLimit = false
+    private(set) var incomplete = false
+    private(set) var diagnostics: HarnessExtensionLayerDiagnosticList
+
+    init(reader: HarnessExtensionPackageReader, plugin: String?) {
+      diagnostics = .init(
+        source: reader.source, plugin: plugin, section: .mcp, rootPath: reader.rootPath)
+    }
+
+    var servers: [HarnessExtensionMCPServer] {
+      serversByName.sorted { $0.key.lexicographicallyPrecedes($1.key) }.map(\.value)
+    }
+
+    func hasRoom(for name: String) -> Bool {
+      serversByName.count < maxServers || serversByName[Array(name.utf8)] != nil
+    }
+
+    mutating func store(_ server: HarnessExtensionMCPServer) {
+      serversByName[Array(server.name.utf8)] = server
+    }
+
+    mutating func reportLimit(at path: String) {
+      guard !hitLimit else { return }
+      hitLimit = true
+      reportIncomplete(
+        .error(
+          .entryLimitExceeded, "MCP サーバー数が上限（512 件）を超えたため、先頭 512 件だけを読み込みました。"),
+        at: path)
+    }
+
+    mutating func reportIncomplete(_ diagnostic: HarnessExtensionDiagnostic, at path: String) {
+      incomplete = true
+      report(diagnostic, at: path)
+    }
+
+    mutating func report(_ diagnostic: HarnessExtensionDiagnostic, at path: String) {
+      diagnostics.append(diagnostic, at: path)
+    }
   }
 
   struct Context {
     let reader: HarnessExtensionPackageReader
     let plugin: String?
     let definitionPath: String
+
+    var location: String { reader.locationPath(definitionPath) }
   }
 
   static let maxServers = 512
@@ -27,61 +65,57 @@ enum HarnessMCPManifestParser {
   }
 
   static func parse(
-    data: Data, context: Context, budget: inout HarnessExtensionPackageReader.LayerBudget
-  ) -> Section {
-    switch HarnessExtensionJSONDocument.parseObject(data, fileName: context.definitionPath) {
+    data: Data, context: Context, budget: inout HarnessExtensionPackageReader.LayerBudget,
+    into section: inout Section
+  ) {
+    let fileName = HarnessExtensionDiagnostic.safeLabel(context.definitionPath)
+    switch HarnessExtensionJSONDocument.parseObject(data, fileName: fileName) {
     case .failure(let diagnostic):
-      return Section(incomplete: true, diagnostics: [diagnostic])
+      section.reportIncomplete(diagnostic, at: context.location)
     case .success(let object):
-      return parse(object, context: context, budget: &budget)
+      parse(object, context: context, budget: &budget, into: &section)
     }
   }
 
   static func parse(
     _ object: [String: HarnessJSONValue], context: Context,
-    budget: inout HarnessExtensionPackageReader.LayerBudget
-  ) -> Section {
-    var section = Section()
+    budget: inout HarnessExtensionPackageReader.LayerBudget, into section: inout Section
+  ) {
     guard let wrapped = object["mcpServers"] else {
       parseServers(
         object.filter { $0.key != "$schema" }, context: context, budget: &budget, into: &section)
-      return section
+      return
     }
     for key in HarnessExtensionJSONDocument.sortedKeys(object)
     where key != "mcpServers" && key != "$schema" {
       let label = HarnessExtensionDiagnostic.safeLabel(key)
-      HarnessExtensionDiagnostic.appendBounded(
-        .warning(.unknownKey(key), "未定義のキー「\(label)」を無視しました。"), into: &section.diagnostics)
+      section.report(
+        .warning(.unknownKey(key), "未定義のキー「\(label)」を無視しました。"), at: context.location)
     }
     guard let servers = wrapped.objectValue else {
-      section.incomplete = true
-      section.diagnostics.append(
-        .error(.typeMismatch(key: "mcpServers"), "キー「mcpServers」はオブジェクトである必要があります。"))
-      return section
+      section.reportIncomplete(
+        .error(.typeMismatch(key: "mcpServers"), "キー「mcpServers」はオブジェクトである必要があります。"),
+        at: context.location)
+      return
     }
     parseServers(servers, context: context, budget: &budget, into: &section)
-    return section
   }
 
   private static func parseServers(
     _ servers: [String: HarnessJSONValue], context: Context,
     budget: inout HarnessExtensionPackageReader.LayerBudget, into section: inout Section
   ) {
-    let keys = HarnessExtensionJSONDocument.sortedKeys(servers)
-    if keys.count > maxServers {
-      section.incomplete = true
-      section.diagnostics.append(
-        .error(
-          .entryLimitExceeded, "MCP サーバー数が上限（512 件）を超えたため、先頭 512 件だけを読み込みました。"))
-    }
-    for key in keys.prefix(maxServers) {
+    for key in HarnessExtensionJSONDocument.sortedKeys(servers) {
       guard let value = servers[key] else { continue }
+      guard section.hasRoom(for: key) else {
+        section.reportLimit(at: context.location)
+        continue
+      }
       switch parseServer(name: key, value: value, context: context, budget: &budget) {
       case .parsed(let server):
-        section.servers.append(server)
+        section.store(server)
       case .truncated:
-        section.incomplete = true
-        section.diagnostics.append(.layerReadLimitExceeded())
+        section.reportIncomplete(.layerReadLimitExceeded(), at: context.location)
         return
       }
     }
