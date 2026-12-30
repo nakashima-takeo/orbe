@@ -9,6 +9,7 @@ struct HarnessExtensionRuntimeSkill: Equatable, Sendable {
   let name: HarnessIdentifier.QualifiedName
   let source: HarnessExtensionSource
   let directoryPath: String
+  var pluginRootPath: String?
   let description: String
   let body: String
   let overridesUser: Bool
@@ -17,6 +18,7 @@ struct HarnessExtensionRuntimeSkill: Equatable, Sendable {
 struct HarnessExtensionRuntimeAgent: Equatable, Sendable {
   let name: HarnessIdentifier.QualifiedName
   let source: HarnessExtensionSource
+  var pluginRootPath: String?
   let description: String
   let instructions: String?
   let overridesUser: Bool
@@ -306,10 +308,14 @@ extension HarnessExtensionCatalogResolver {
     let repositoryPlugins = pluginsByName(repository?.plugins.plugins ?? [])
     let packages = activePluginPackages(layers)
     var skills = packages.flatMap { package, overrides in
-      package.skills.compactMap { runtimeSkill($0, overridesUser: overrides) }
+      package.skills.compactMap {
+        runtimeSkill($0, pluginRootPath: package.resolvedRootPath, overridesUser: overrides)
+      }
     }
     var agents = packages.flatMap { package, overrides in
-      package.agents.compactMap { runtimeAgent($0, overridesUser: overrides) }
+      package.agents.compactMap {
+        runtimeAgent($0, pluginRootPath: package.resolvedRootPath, overridesUser: overrides)
+      }
     }
     skills += standaloneSkills(user: layers.user.standalone, repository: repository?.standalone)
     agents += standaloneAgents(user: layers.user.standalone, repository: repository?.standalone)
@@ -357,21 +363,23 @@ extension HarnessExtensionCatalogResolver {
   }
 
   private static func runtimeSkill(
-    _ skill: HarnessExtensionSkill, overridesUser: Bool
+    _ skill: HarnessExtensionSkill, pluginRootPath: String? = nil, overridesUser: Bool
   ) -> HarnessExtensionRuntimeSkill? {
     guard skill.validity == .valid, let description = skill.description, let body = skill.body
     else { return nil }
     return HarnessExtensionRuntimeSkill(
       name: skill.name, source: skill.source, directoryPath: skill.directoryPath,
-      description: description, body: body, overridesUser: overridesUser)
+      pluginRootPath: pluginRootPath, description: description, body: body,
+      overridesUser: overridesUser)
   }
 
   private static func runtimeAgent(
-    _ agent: HarnessExtensionAgent, overridesUser: Bool
+    _ agent: HarnessExtensionAgent, pluginRootPath: String? = nil, overridesUser: Bool
   ) -> HarnessExtensionRuntimeAgent? {
     guard agent.validity == .valid, let description = agent.description else { return nil }
     return HarnessExtensionRuntimeAgent(
-      name: agent.name, source: agent.source, description: description,
+      name: agent.name, source: agent.source, pluginRootPath: pluginRootPath,
+      description: description,
       instructions: agent.instructions, overridesUser: overridesUser)
   }
 }
