@@ -47,6 +47,9 @@ extension WindowControllerReportAgentTests {
     let activeBefore = fixture.wc.current
     let stampBefore = fixture.workspace.lastUsedAt
     let sound = try XCTUnwrap(fixture.wc.soundPlayer as? SoundPlayerFake)
+    fixture.wc.dismissPalette()
+    fixture.wc.showAttentionPalette()
+    let palette = try XCTUnwrap(fixture.wc.model.attentionPalette)
 
     fixture.wc.deliverReport(
       tab: fixture.live,
@@ -57,6 +60,7 @@ extension WindowControllerReportAgentTests {
     fixture.wc.session.attention.refresh()
 
     XCTAssertEqual(fixture.wc.attentionStore.rows.map(\.tabId), [fixture.live.id])
+    XCTAssertEqual(palette.render.rows.map(\.enabled), [true], "開いている一覧に、確認待ちが出ない")
     XCTAssertEqual(fixture.wc.attentionStore.transient?.row?.tabId, fixture.live.id)
     XCTAssertEqual(sound.played.last?.event, .waiting)
     XCTAssertEqual(fixture.wc.statusModel.rollup.map(\.state), ["waiting"])

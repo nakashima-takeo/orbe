@@ -137,7 +137,7 @@ extension JobConversationTabTests {
     XCTAssertFalse(attention.visibility.isFullScreen, "全画面に入れなかった")
   }
 
-  func testTheAppConnectsTheNoticesAndRemindsWhenItBecomesActive() throws {
+  func testTheAppConnectsTheJobsAndRemindsWhenItBecomesActive() throws {
     let window = try XCTUnwrap(wc.window as? OrbeWindowFake)
     runner.close()
     let delegate = AppDelegate(launchMode: .interactive)
@@ -149,6 +149,7 @@ extension JobConversationTabTests {
     runner.isAwaitingTabs = false
     pumpMain(until: { runner.phase == .ready }, "ジョブを操作できるようにならない")
     try misfire("job")
+    XCTAssertEqual(wc.session.jobsToConfirm?(wc.current.id).registered, 1)
     let becomeActive = {
       delegate.applicationDidBecomeActive(
         Notification(name: NSApplication.didBecomeActiveNotification))

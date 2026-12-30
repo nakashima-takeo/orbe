@@ -63,19 +63,6 @@ final class WindowController: NSObject, NSWindowDelegate {
   var visibleTab: WorkspaceTab? { session.attention.visibleTab }
   var presentedOverlay: AppShellModel.Overlay { model.overlay }
 
-  convenience init(
-    window: OrbeWindow = OrbeWindow(),
-    harnessResumeConnector: SessionController.HarnessResumeConnector? = nil,
-    terminals: any TabTerminals = TabTerminalsFactory.make(),
-    soundPlayer: AgentSoundPlaying = AgentSoundOutput.make(), presentsUI: Bool = true
-  ) {
-    self.init(
-      session: SessionController(
-        terminals: terminals, soundPlayer: soundPlayer,
-        harnessResumeConnector: harnessResumeConnector),
-      window: window, presentsUI: presentsUI)
-  }
-
   init(
     session: SessionController, window: OrbeWindow = OrbeWindow(),
     presentsUI: Bool

@@ -73,8 +73,8 @@ extension SessionController: ControlTarget {
       return ControlError(
         code: -32000, message: "tab starting (shell not running yet; retry in a moment)")
     }
-    body.paste(text)
-    body.press(ControlKey.enter)
+    body.terminal.paste(text)
+    body.terminal.press(ControlKey.enter)
     return nil
   }
 
