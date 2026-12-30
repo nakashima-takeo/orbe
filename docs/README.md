@@ -80,6 +80,7 @@ Orbe は、作業場所の準備・エージェントの起動・状態確認を
 - [git](spec/platform/git.md) — Git 操作・worktree の作成と削除
 - [shell-path](spec/platform/shell-path.md) — GUI 起動時の子プロセス PATH の解決
 - [channel](spec/platform/channel.md) — dev / release ビルドチャネル
+- [login-item](spec/platform/login-item.md) — ログイン時の起動（macOS のログイン項目への登録・起動の見分け方）
 - [update](spec/platform/update.md) — アプリ内アップデート（Sparkle）
 - [localization](spec/platform/localization.md) — UI 言語（日英）
 - [licensing](spec/platform/licensing.md) — ライセンスと第三者帰属

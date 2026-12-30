@@ -46,6 +46,7 @@ final class WindowController: NSObject, NSWindowDelegate {
   private var chromeDirty = false
   private var chromeFlushScheduled = false
   let updaterService = UpdaterService()
+  var loginItem: LoginItem?
   let presentsUI: Bool
   private(set) lazy var editorSurfaces = EditorSurfaces(
     registry: MainActor.assumeIsolated { AppSyntaxRegistry.current() },

@@ -71,6 +71,7 @@ extension SettingsPaletteModel {
     case .subpalette(let entry): openSubpalette(entry.id)
     case .language: drillIntoLanguage()
     case .update: drillIntoUpdate()
+    case .loginItem: loginItem?.toggle()
     case .cmdTapPermission: onOpenAccessibilitySettings()
     }
   }
@@ -95,6 +96,7 @@ extension SettingsPaletteModel {
       guard visibleRootRows.indices.contains(render.selected) else { return }
       switch visibleRootRows[render.selected] {
       case .scope: toggleScope()
+      case .loginItem: loginItem?.toggle()
       case .setting(let d):
         switch d.activation {
         case .stepper: adjustStepper(d, -1)
@@ -157,6 +159,7 @@ extension SettingsPaletteModel {
     case .subpalette(let entry): openSubpalette(entry.id)
     case .language: drillIntoLanguage()
     case .update: drillIntoUpdate()
+    case .loginItem: loginItem?.toggle()
     case .cmdTapPermission: onOpenAccessibilitySettings()
     }
     return true
@@ -184,7 +187,7 @@ extension SettingsPaletteModel {
         }
       }
       rebuild()
-    case .scope, .sectionHeader, .subpalette, .language, .update, .cmdTapPermission:
+    case .scope, .sectionHeader, .subpalette, .language, .update, .loginItem, .cmdTapPermission:
       break
     }
   }

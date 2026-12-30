@@ -20,7 +20,9 @@ extension WindowControllerTabGroupTests {
     }
   }
 
-  private func merge(openIn leaving: [URL] = [], _ remaining: [URL] = []) throws -> Merge {
+  private func merge(
+    openIn leaving: [URL] = [], _ remaining: [URL] = [], activeTab: Int = 0
+  ) throws -> Merge {
     let folders = try ["one", "two"].map { name in
       let url = TestScratch.caseDir.appendingPathComponent(name, isDirectory: true)
       try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -38,7 +40,7 @@ extension WindowControllerTabGroupTests {
         version: WorkspacePersistence.version, activeWorkspace: 0,
         workspaces: [
           WorkspaceState(
-            name: "main", rootPath: "/tmp", activeTab: 0,
+            name: "main", rootPath: "/tmp", activeTab: activeTab,
             tabs: folders.map { .terminal(cwd: $0) }, groups: groups)
         ]))
     let wc = WindowController(terminals: TabTerminalsFake())
@@ -99,7 +101,8 @@ extension WindowControllerTabGroupTests {
   @MainActor func testMergingWithAGroupWhoseEditorWasNeverShownKeepsBothLists() throws {
     let (a, b) = (try file("a.txt"), try file("b.txt"))
 
-    let leavingUnopened = try merge(openIn: [a])
+    let leavingUnopened = try merge(openIn: [a], activeTab: 1)
+    XCTAssertTrue(leavingUnopened.leaving.editor.documents.isEmpty, "前提: まだ開いていない")
     let editedB = try edit(b, in: leavingUnopened.remaining)
     leavingUnopened.run()
     XCTAssertEqual(

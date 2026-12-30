@@ -1,18 +1,19 @@
 import Foundation
 
-// `store` を変え終えてから出す。画面を持つ側は、溜めずにその場で反映する。
+// 断りが無ければ、`store` を変え終えてから出す。画面を持つ側は、溜めずにその場で反映する。
 enum SessionChange {
   case tab(TabEvent, WorkspaceTab)
   // まだ `store` に入っていない。
   case tabCreated(WorkspaceTab)
   case selectionChanged(isRepeat: Bool)
   case activeWorkspaceChanged
-  // 選択はそのままで、タブが足されたか、`awakened` のタブが起きた。
+  // 前面の選択はそのままで、画面の部品が増減しうる。`awakened` は、起こしたタブ。
   case layoutChanged(awakened: WorkspaceTab?)
   case unselectedTabClosed
   case tabsReordered
+  // 画面の部品は増減せず、表示だけが変わる。
   case chromeChanged
-  // `from` のタブの所属は、まだ変わっていない。
+  // タブの所属も、`into` の文書の一覧も、まだ変わっていない。
   case groupsMerging(from: TabGroup, into: TabGroup)
   case groupRekeyed(TabGroup)
   case tabMoved(WorkspaceTab, from: TabGroup, reordered: Bool)
