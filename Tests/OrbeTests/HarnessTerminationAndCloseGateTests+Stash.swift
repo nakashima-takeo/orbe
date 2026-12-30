@@ -6,9 +6,11 @@ import XCTest
 @testable import Orbe
 
 extension HarnessTerminationAndCloseGateTests {
-  private func openDraft(in wc: WindowController) throws -> WorkspaceTab {
+  private func openDraft(
+    in wc: WindowController, firstInput: String? = nil
+  ) throws -> WorkspaceTab {
     let opened = try XCTUnwrap(
-      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: nil))
+      wc.session.launchHarnessTab(workspaceIndex: 0, cwd: repo.root, firstInput: firstInput))
     return try XCTUnwrap(wc.session.controlResolveTab(opened.tabId))
   }
 
@@ -254,7 +256,9 @@ extension HarnessTerminationAndCloseGateTests {
     XCTAssertEqual(try store.loadComposerDraft(scope: .conversation(conversation)), "変換中")
   }
 
-  func testInputsReturnToStashAfterTheWindowIsReleased() throws {
+  private func releaseWindow(
+    after prepare: (WindowController) throws -> WorkspaceTab
+  ) throws -> SessionController {
     weak var window: WindowController?
     weak var screen: HarnessStreamModel?
     let session = try autoreleasepool {
@@ -262,16 +266,51 @@ extension HarnessTerminationAndCloseGateTests {
         WorkspaceState(name: "main", rootPath: repo.root, activeTab: 0, tabs: [])
       ])
       window = wc
-      _ = try openSpoken(in: wc)
-      screen = wc.harnessHost(of: try openDraft(in: wc))?.streamModel
+      screen = wc.harnessHost(of: try prepare(wc))?.streamModel
       XCTAssertNotNil(screen)
       return wc.session
+    }
+    pumpMain(until: { window == nil && screen == nil }, "画面の解放")
+    return session
+  }
+
+  func testResendingAfterTheWindowIsReleasedClearsOnlyTheUneditedDraft() throws {
+    try Support.stageBundledOrbeMcp()
+    for edited in [nil, "!say edited"] as [String?] {
+      SettingsPersistence.saveGlobal(SettingsLayer())
+      let session = try releaseWindow { wc in
+        let tab = try openDraft(in: wc, firstInput: "!say later")
+        let composer = try XCTUnwrap(wc.harnessHost(of: tab)?.streamModel?.composer)
+        XCTAssertEqual(composer.draft, "!say later", "前提: 始められなかった入力は入力欄へ戻る")
+        if let edited { composer.updateDraftFromUser(edited) }
+        return tab
+      }
+      defer {
+        Support.shutdownAll(session.harnessHubRegistry)
+        session.finalizeHarnessForTermination()
+      }
+      let body = try XCTUnwrap(session.activeTab?.harnessBody)
+
+      session.applySetting(
+        SettingChange(
+          SettingKeys.harnessAdapterCommandClaude,
+          "'\(HarnessTestSupport.fakeACPPath)' --cli-style claude"), scope: .global)
+
+      XCTAssertEqual(body.isConnecting, edited == nil)
+      XCTAssertEqual(
+        try session.harnessConversationStore.loadComposerDraft(scope: body.storageScope), edited)
+    }
+  }
+
+  func testInputsReturnToStashAfterTheWindowIsReleased() throws {
+    let session = try releaseWindow { wc in
+      _ = try openSpoken(in: wc)
+      return try openDraft(in: wc)
     }
     defer {
       Support.shutdownAll(session.harnessHubRegistry)
       session.finalizeHarnessForTermination()
     }
-    pumpMain(until: { window == nil && screen == nil }, "画面の解放")
 
     let bodies = session.workspaces[0].tabs.compactMap(\.harnessBody)
     let (spoken, draft) = (try XCTUnwrap(bodies.first), try XCTUnwrap(bodies.last))
