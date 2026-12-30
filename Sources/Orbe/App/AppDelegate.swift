@@ -98,7 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     let followsLoginItem = launchMode == .interactive && origin == .restoration
     loginItem?.prepareAtLaunch { [weak self] status in
-      guard followsLoginItem, let self, !windowController.window.isOpen else { return }
+      guard followsLoginItem, let self, !windowController.window.hasBeenOpened else { return }
       if status == .on { hideApp() } else { windowController.window.bringToFront() }
     }
   }

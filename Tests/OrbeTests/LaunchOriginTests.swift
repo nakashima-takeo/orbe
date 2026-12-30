@@ -94,16 +94,21 @@ final class LaunchOriginTests: OrbeTestCase {
     }
   }
 
-  func testTheStatusLeavesAScreenTheUserAlreadyOpenedAlone() {
+  func testTheStatusLeavesAScreenTheUserOpenedAloneEvenAfterItIsClosed() {
     let screen = LaunchScreen()
     defer { screen.controller.finalizeHarnessForTermination() }
     for status in [LoginItem.Status.on, .off] {
-      let backend = FakeLoginItemBackend(status: status)
-      screen.start(.interactive, launchedBy: .restoration, loginItem: backend.loginItem(.dev))
-      screen.window.isScreenOpen = true
-      backend.waitForResults()
-      XCTAssertEqual(screen.hideCount, 0, "\(status)")
-      XCTAssertEqual(screen.window.bringToFrontCount, 0, "\(status)")
+      for staysOpen in [true, false] {
+        let backend = FakeLoginItemBackend(status: status)
+        screen.start(.interactive, launchedBy: .restoration, loginItem: backend.loginItem(.dev))
+        screen.window.bringToFront()
+        screen.window.isScreenOpen = staysOpen
+        let count = screen.window.bringToFrontCount
+
+        backend.waitForResults()
+        XCTAssertEqual(screen.window.bringToFrontCount, count, "\(status) \(staysOpen)")
+        XCTAssertEqual(screen.hideCount, 0, "\(status) \(staysOpen)")
+      }
     }
   }
 }
@@ -123,6 +128,7 @@ private final class LaunchScreen {
 
   func start(_ mode: AppLaunchMode, launchedBy origin: LaunchOrigin, loginItem: LoginItem?) {
     window.isScreenOpen = false
+    window.wasOpened = false
     hideCount = 0
     controller.loginItem = loginItem
     let delegate = AppDelegate(launchMode: mode)

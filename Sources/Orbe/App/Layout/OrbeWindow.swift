@@ -13,6 +13,8 @@ class OrbeWindow: NSWindow {
 
   private(set) var dispatchingEvent: NSEvent?
 
+  private(set) var hasBeenOpened = false
+
   private var makeFirstResponderDepth = 0
   private weak var outerPreviousResponder: NSResponder?
   private weak var outerPreviousFieldEditorHost: NSView?
@@ -29,6 +31,7 @@ class OrbeWindow: NSWindow {
   var isOpen: Bool { isVisible && !NSApp.isHidden }
 
   func bringToFront() {
+    hasBeenOpened = true
     NSApp.unhideWithoutActivation()
     NSApp.activate(ignoringOtherApps: true)
     makeKeyAndOrderFront(nil)
