@@ -66,6 +66,49 @@ extension HarnessEngineTests {
     else { return XCTFail("有効なエージェントではスキル名の不正を返す") }
   }
 
+  func testDefinitionsTellWhereThePathVariablesInTheirBodiesPoint() throws {
+    let userRoot = TestScratch.caseDir.appendingPathComponent("variables/home", isDirectory: true)
+    let kit = userRoot.appendingPathComponent("plugins/kit", isDirectory: true)
+    let body = "${CLAUDE_PLUGIN_ROOT}/bin/run と ${CLAUDE_SKILL_DIR}/notes.md を使う。"
+    try ExtensionCatalogFixture.skill(in: kit, "run", body: body)
+    try ExtensionCatalogFixture.agent(in: kit, "lead", body: body)
+    try ExtensionCatalogFixture.skill(in: userRoot, "solo", body: body)
+    let provider = HarnessLiveContextProvider(
+      tabCwd: nil, workspaceRootPath: userRoot.path, workspaceId: AgentSupport.defaultWorkspaceId,
+      userRoot: { userRoot }, configSnapshot: { .emptyAvailable })
+    guard
+      case .available(let agent, let skill?) = provider.resolveAgentForStart(
+        name: "kit:lead", skillName: "kit:run"),
+      case .available(let standalone) = provider.resolveSkill(name: "solo")
+    else { return XCTFail("前提: スキルとエージェントを読み込める") }
+    let kitRoot = ExtensionCatalogFixture.canonicalPath(kit)
+    func explains(_ variable: String, as path: String, in prompt: String) -> Bool {
+      prompt.components(separatedBy: "\n").contains {
+        $0 != body && $0.contains("${\(variable)}") && $0.contains(path)
+          && !$0.contains("\(path)/")
+      }
+    }
+
+    let skillPrompt = HarnessMessages.skillToolResult(skill: skill, args: nil)
+    XCTAssertTrue(explains("CLAUDE_PLUGIN_ROOT", as: kitRoot, in: skillPrompt))
+    XCTAssertTrue(explains("CLAUDE_SKILL_DIR", as: "\(kitRoot)/skills/run", in: skillPrompt))
+    XCTAssertFalse(skillPrompt.contains("${CURSOR_PLUGIN_ROOT}"), "本文に無い変数は説明しない")
+    XCTAssertTrue(skillPrompt.hasSuffix(body), "本文は書き換えない")
+
+    let agentPrompt = provider.composeSystemPrompt(
+      kind: .claude, session: .child(agent: agent, canSpawnAgent: true))
+    XCTAssertTrue(explains("CLAUDE_PLUGIN_ROOT", as: kitRoot, in: agentPrompt))
+
+    let standalonePrompt = HarnessMessages.skillToolResult(skill: standalone, args: nil)
+    XCTAssertTrue(
+      explains(
+        "CLAUDE_SKILL_DIR", as: ExtensionCatalogFixture.canonicalPath(userRoot) + "/skills/solo",
+        in: standalonePrompt))
+    XCTAssertEqual(
+      standalonePrompt.components(separatedBy: "${CLAUDE_PLUGIN_ROOT}").count, 2,
+      "プラグインに属さないスキルでは、プラグインのルート変数は本文にだけ現れる")
+  }
+
   private struct LiveRepoAgentFixture {
     let userRoot: URL
     let repo: URL
