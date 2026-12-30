@@ -36,26 +36,28 @@ enum HarnessUnsupportedComponent: String, CaseIterable, Sendable {
   }
 
   var diagnostic: HarnessExtensionDiagnostic {
-    .note(.unsupportedComponent(rawValue), "\(label)には対応していないため、読み込みません。")
+    .note(.unsupportedComponent(rawValue), message)
   }
 
-  private var label: String {
+  private var message: String {
+    let label: String
     switch self {
-    case .commands: "コマンド"
-    case .rules: "ルール"
-    case .hooks: "この形式のフック"
-    case .lspServers: "LSP サーバー"
-    case .outputStyles: "出力スタイル"
-    case .workflows: "ワークフロー"
-    case .themes: "テーマ"
-    case .monitors: "モニター"
-    case .bin: "PATH に追加するコマンド（bin）"
-    case .experimental: "試験的機能（experimental）"
-    case .channels: "チャンネル"
-    case .dependencies: "依存プラグイン"
-    case .userConfig: "利用者設定（userConfig）"
-    case .variables: "変数（variables）"
-    case .defaultEnabled: "有効・無効の既定値（defaultEnabled）"
+    case .commands: label = "コマンド"
+    case .rules: label = "ルール"
+    case .hooks: label = "この形式のフック"
+    case .lspServers: label = "LSP サーバー"
+    case .outputStyles: label = "出力スタイル"
+    case .workflows: label = "ワークフロー"
+    case .themes: label = "テーマ"
+    case .monitors: label = "モニター"
+    case .bin: return "「bin」フォルダの PATH への追加には対応していません。"
+    case .experimental: label = "試験的機能（experimental）"
+    case .channels: label = "チャンネル"
+    case .dependencies: label = "依存プラグイン"
+    case .userConfig: label = "利用者設定（userConfig）"
+    case .variables: label = "変数（variables）"
+    case .defaultEnabled: label = "有効・無効の既定値（defaultEnabled）"
     }
+    return "\(label)には対応していないため、読み込みません。"
   }
 }
