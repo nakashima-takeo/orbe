@@ -5,9 +5,8 @@ extension WindowController {
     guard model.overlay == .none, let tab = activeTab else { return }
     let menu = TabAddMenuModel(workspaceId: current.id, tabId: tab.id)
     menu.onLaunch = { [weak self] option in
-      guard let self else { return }
-      self.dismissPalette()
-      self.launchGUIAgent(option, env: self.agentLauncher.launchEnvironment)
+      self?.dismissPalette()
+      self?.launchGUIAgent(option)
     }
     menu.onShell = { [weak self] in
       self?.dismissPalette()

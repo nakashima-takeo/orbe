@@ -90,16 +90,6 @@ extension WindowController {
     view.removeFromSuperview()
   }
 
-  func configureAgentDefaults() {
-    agentLauncher.effectiveSettings = { [weak self] in
-      self?.activeEffectiveSettings() ?? EffectiveSettings(SettingsLayer())
-    }
-    agentLauncher.onSetDefault = { [weak self] command in self?.setDefaultAgent(command) }
-    agentLauncher.onSetGlobalDefault = { [weak self] command in
-      self?.applySetting(SettingChange(SettingKeys.defaultAgent, command), scope: .global)
-    }
-  }
-
   func availableAgents(in workspace: Workspace) -> [ResolvedAgent] {
     let settings = settingsStore.effective(override: workspace.settingsOverride)
     return AgentCatalog.availableAgents(detected: agentLauncher.detectedAgents, settings: settings)
@@ -118,19 +108,19 @@ extension WindowController {
     resolveGUIAgentState(in: workspace).options
   }
 
-  func launchGUIAgent(_ option: AgentLaunchOption, env: [String: String]) {
+  func launchGUIAgent(_ option: AgentLaunchOption) {
     switch option {
     case .cli(let agent):
-      launchAgent(agent, env: env)
+      launchAgent(agent)
     case .harness:
       launchHarnessTab(workspaceIndex: activeWorkspace, cwd: nil, firstInput: nil)
     }
   }
 
-  func launchAgent(_ agent: ResolvedAgent, env: [String: String]) {
+  func launchAgent(_ agent: ResolvedAgent) {
     openTab(
-      workspaceIndex: activeWorkspace, cwd: nil, command: AgentCatalog.startCommand(agent), env: env
-    )
+      workspaceIndex: activeWorkspace, cwd: nil, command: AgentCatalog.startCommand(agent),
+      env: agentLauncher.launchEnvironment)
   }
 
   func setDefaultAgent(_ command: String) {

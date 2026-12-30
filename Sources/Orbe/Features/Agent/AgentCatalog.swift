@@ -82,7 +82,6 @@ final class AgentCatalog {
   private(set) var agents: [AgentCLI] = []
   private(set) var resolvedPATH = ""
   private(set) var hasResolved = false
-  var onChange: (() -> Void)?
   var onResolved: (() -> Void)?
   private var refreshing = false
 
@@ -96,10 +95,7 @@ final class AgentCatalog {
         guard let self else { return }
         self.refreshing = false
         self.resolvedPATH = path
-        if self.agents != found {
-          self.agents = found
-          self.onChange?()
-        }
+        self.agents = found
         self.hasResolved = true
         self.onResolved?()
       }
