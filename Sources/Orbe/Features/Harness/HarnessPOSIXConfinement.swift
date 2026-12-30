@@ -21,6 +21,19 @@ enum HarnessPOSIXConfinement {
     case fdOpenDirFailed(errno: Int32)
     case readFailed(errno: Int32)
     case invalidUTF8Entry
+
+    var reason: String {
+      switch self {
+      case .openFailed(let code):
+        "ディレクトリ記述子の複製に失敗しました（\(String(cString: strerror(code)))）"
+      case .fdOpenDirFailed(let code):
+        "ディレクトリの列挙開始に失敗しました（\(String(cString: strerror(code)))）"
+      case .readFailed(let code):
+        "ディレクトリの列挙に失敗しました（\(String(cString: strerror(code)))）"
+      case .invalidUTF8Entry:
+        "ディレクトリエントリ名が不正な UTF-8 です"
+      }
+    }
   }
 
   static func dupCloexec(_ fd: Int32) -> Int32 {
