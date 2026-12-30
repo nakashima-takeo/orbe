@@ -36,8 +36,10 @@ updated: 2026-12-30
 OS の設定項目が起動ごとに増えないよう、隔離インスタンスは bundle ID `dev.orbe.app.sandbox` と UserDefaults を共有する。dev・release とは別の設定を使う。コピーの中の[端末ホスト](../terminal/host-process.md)も、bundle ID を `dev.orbe.app.sandbox.terminal-host`、表示名を「Orbe Sandbox Terminal Host」に差し替える。フォルダへのアクセス許可は OS がコピーの ad-hoc 署名とも照合する。`Info.plist` が持つ state ディレクトリごとに `Orbe.app` 側の署名が変わるため、同じビルドでも次の隔離起動で許可を求められる場合がある。
 
 - **承認モード（既定）**ではウィンドウを前面に表示する。
-- **無人モード（`--unattended`）**の対象は、`LSBackgroundOnly` によるバックグラウンド起動に対応した Orbe ビルドに限る。ランチャーはコピーの `Info.plist` に `LSBackgroundOnly = true` を設定し、`open -n -g` で起動する。Orbe はアクティベーションポリシーを `.prohibited` に保つ。ウィンドウは非表示で、入力フォーカスは移動しない。Dock・⌘Tab・[メニューバー](../chrome/menubar.md)に項目を表示せず、⌘⌘ のグローバル監視や[通知音・警告音](../agent/sound.md)の出力も行わない。
+- **無人モード（`--unattended`）**の対象は、`LSBackgroundOnly` によるバックグラウンド起動に対応した Orbe ビルドに限る。ランチャーはコピーの `Info.plist` に `LSBackgroundOnly = true` を設定し、`open -n -g` で起動する。Orbe はアクティベーションポリシーを `.prohibited` に保つ。ウィンドウは非表示で、入力フォーカスは移動しない。[端末を開き直したことを知らせるシート](../terminal/core.md#端末ホストが終わったとき)も表示しない。Dock・⌘Tab・[メニューバー](../chrome/menubar.md)に項目を表示せず、⌘⌘ のグローバル監視や[通知音・警告音](../agent/sound.md)の出力も行わない。
 
-[制御 API](../control/api.md) とジョブは両モードで利用できる。AppKit から通常の終了要求を受けると、通常起動と承認モードでは必要に応じて[終了確認](../agent/harness.md#中断終了再起動復元)を行う。無人モードでは確認を省き、[実行中のジョブの停止](jobs.md#orbe-を終了したとき)を含む終了処理に進む。
+起動モードはコピーの `Info.plist` が持つ。終了後の開き直し（`reopen`）では同じコピーを起動し、新しい版への入れ替え（`swap`）では稼働中のコピーのモードを新しいコピーに引き継ぐ。[端末ホスト](../terminal/host-process.md#アプリとしての形)は両モードとも画面を持たず、前面のウィンドウと入力先を変えない。
 
-強制終了後も macOS の保存状態を無視して [Orbe 独自の復元](persistence.md#復元の挙動)を行うため、ランチャーは両モードで起動引数 `-ApplePersistenceIgnoreState YES` を指定する。この引数はアプリとグローバルのユーザー設定に優先する。管理者の強制設定は起動引数に優先する。
+[制御 API](../control/api.md) とジョブは両モードで利用できる。AppKit から通常の終了要求を受けると、通常起動と承認モードでは必要に応じて[終了確認](../agent/harness.md#中断終了再起動復元)を行う。無人モードでは確認を省き、[実行中のジョブの停止](jobs.md#orbe-を終了したとき)と[端末の停止](../terminal/core.md#ライフサイクル)を含む終了処理に進む。入れ替えの際の[更新のための終了](update.md#更新のための終了)も確認を待たずに確定し、端末を残す。
+
+強制終了後も macOS の保存状態を無視して [Orbe 独自の復元](persistence.md#復元の挙動)を行うため、ランチャーは両モードの起動・開き直し・入れ替えで起動引数 `-ApplePersistenceIgnoreState YES` を指定する。この引数はアプリとグローバルのユーザー設定に優先する。管理者の強制設定は起動引数に優先する。

@@ -43,7 +43,7 @@ updated: 2026-12-30
 - **ハーネスタブ閉鎖時の `closed_title` と `workspace_root_path`**: タブ閉鎖・workspace 削除時に `conversations.closed_title` へ記録するのは既知タイトル（`explicitTitle` → `conversationTitle` をサニタイズ後の非空判定でフォールバック）に限定し、空白・制御文字のみの `explicitTitle` が `conversationTitle` を潰さないようにしつつ、休眠中や利用不可のまま有効な `explicitTitle` 無しで閉じた場合は `NULL` とする（cwd 派生名で DB 本来の `conversations.title` を上書きしない）。`conversations.workspace_root_path` は、閉鎖時の更新で DB 上の `workspace_id` が閉鎖元 workspace の ID と一致し、かつ閉鎖元の `rootPath` が非空のときのみ更新し（休眠中・利用不可を含む）、不一致または空 `rootPath` のときは既存値を保持する。
 - 復元の後に Home を保証する（無ければ末尾に足す・root は専用フォルダへそろえる → [workspace](workspace.md#home)）。保存されている Home の root は読み戻さない。Home の固定のタブは起動のたびに作り、初めて開いたときに会話 DB から Stash と入力欄の書きかけを復元する。固定のタブを選んでいたと保存されていればそれを、そうでなければ保存されていた選択のタブを選び、Home にタブが無ければ固定のタブを選ぶ。どの場合も Home のタブはすべて戻る。固定のタブの連のエディターも、ほかの連と同じに戻る。
 - ウィンドウは保存したサイズを画面の `visibleFrame` 内に収め、画面中央に配置する。位置は保存せず、画面に合わせて縮小した場合も利用者が指定したサイズを保持する。
-- ウィンドウの復元は Orbe が行う。`NSWindow.isRestorable = false` とし、`NSApplication.shared` の初回参照前に `ApplePersistenceIgnoreState = true` を既定値として登録する。既定では macOS の保存状態を無視し、強制終了後の再起動でも OS の状態復元確認ダイアログを表示しない。[隔離起動](channel.md#隔離起動)のランチャーから起動する場合は、両モードとも起動引数 `-ApplePersistenceIgnoreState YES` がアプリとグローバルのユーザー設定に優先する。管理者の強制設定は起動引数に優先する。
+- ウィンドウの復元は Orbe が行う。`NSWindow.isRestorable = false` とし、`NSApplication.shared` の初回参照前に `ApplePersistenceIgnoreState = true` を既定値として登録する。既定では macOS の保存状態を無視し、強制終了後の再起動でも OS の状態復元確認ダイアログを表示しない。[隔離起動](channel.md#隔離起動)のランチャーと、開発版の[入れ替え](update.md#更新のための終了)（`scripts/swap-app.py`）から起動する場合は、起動引数 `-ApplePersistenceIgnoreState YES` がアプリとグローバルのユーザー設定に優先する。管理者の強制設定は起動引数に優先する。
 
 保存は、構成か選択が変わるたびと、端末のエージェントセッションが始まる・替わる・終わるたびにデバウンスし、終了時に flush する。
 
