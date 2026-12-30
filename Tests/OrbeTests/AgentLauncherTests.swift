@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import OrbeTestSupport
 import XCTest
 
@@ -15,6 +15,19 @@ final class AgentLauncherTests: OrbeTestCase {
     try write("plugins/orbe-agent-dev/mcp_config.json", "{}")
     try write("codex/orbe-agent-dev/.codex-plugin/plugin.json", "{}")
     AppStatePersistence.save(AppStateFile(agentPluginsInstalled: true))
+  }
+
+  func makeController(_ state: AppStateFile = AppStateFile(preferredLanguage: "ja")) throws
+    -> WindowController
+  {
+    AppStatePersistence.save(state)
+    let file = WorkspacesFile(
+      version: WorkspacePersistence.version, activeWorkspace: 0,
+      workspaces: [
+        WorkspaceState(name: "main", rootPath: TestScratch.caseDir.path, activeTab: 0, tabs: [])
+      ])
+    try JSONEncoder().encode(file).write(to: workspacesFile())
+    return WindowController(window: OrbeWindowFake(), terminals: TabTerminalsFake())
   }
 
   func write(_ rel: String, _ text: String) throws {
@@ -101,28 +114,12 @@ final class AgentLauncherTests: OrbeTestCase {
       holds(for: 1) { runCount == 0 }, "中身の指紋が記録と違っても登録しない（install.sh が走った）")
     XCTAssertNil(registeredDigest)
 
-    AppStatePersistence.save(AppStateFile())
-    let model = AppShellModel(statusModel: StatusRowModel(), content: NSView())
-    launcher.appModel = model
-    launcher.showOnboardingIfNeeded()
-    XCTAssertEqual(model.overlay, .none, "登録のためのオンボーディングを出さない")
-    XCTAssertNil(model.onboarding)
+    let wc = try makeController()
+    XCTAssertEqual(wc.presentedOverlay, .none, "登録のためのオンボーディングを出さない")
+    XCTAssertNil(wc.model.onboarding)
   }
 
-  func testInitialCLIDetectionPendingBlocksImplicitHarnessUntilExplicitOrResolved() {
-    XCTAssertTrue(
-      AgentLauncher.isInitialCLIDetectionPending(
-        hasResolvedCatalog: false, hasCLI: false, configuredDefault: nil))
-    XCTAssertFalse(
-      AgentLauncher.isInitialCLIDetectionPending(
-        hasResolvedCatalog: false, hasCLI: false, configuredDefault: "harness"))
-    XCTAssertFalse(
-      AgentLauncher.isInitialCLIDetectionPending(
-        hasResolvedCatalog: false, hasCLI: true, configuredDefault: nil))
-    XCTAssertFalse(
-      AgentLauncher.isInitialCLIDetectionPending(
-        hasResolvedCatalog: true, hasCLI: false, configuredDefault: nil))
-
+  func testInitialCLIDetectionPendingBlocksImplicitHarnessUntilExplicitOrResolved() throws {
     let entered = DispatchSemaphore(value: 0)
     let release = DispatchSemaphore(value: 0)
     let previousPATH = ShellPATH.shared
@@ -136,36 +133,30 @@ final class AgentLauncherTests: OrbeTestCase {
       ShellPATH.shared = previousPATH
     }
 
-    let launcher = AgentLauncher()
-    let model = AppShellModel(statusModel: StatusRowModel(), content: NSView())
-    launcher.appModel = model
-    var settings = SettingsLayer()
-    launcher.effectiveSettings = { EffectiveSettings(settings) }
-    var launched: [AgentLaunchOption] = []
-    launcher.onLaunch = { option, _ in launched.append(option) }
+    let wc = try makeController()
     XCTAssertEqual(entered.wait(timeout: .now() + 5), .success, "前提: 初回検出 probe に到達")
-    XCTAssertFalse(launcher.hasResolvedCatalog, "前提: 初回検出未完了")
+    XCTAssertFalse(wc.agentLauncher.hasResolvedCatalog, "前提: 初回検出未完了")
 
-    settings[SettingKeys.defaultAgent] = nil
-    launcher.launchDefault()
-    XCTAssertTrue(launched.isEmpty, "初回検出待ち中は harness を自動起動しない")
-    XCTAssertEqual(model.overlay, .agentPalette)
-    XCTAssertEqual(model.agentPalette?.render.rows.map(\.enabled), [false])
+    wc.launchDefaultAgent()
+    XCTAssertTrue(wc.current.tabs.isEmpty, "初回検出待ち中は harness を自動起動しない")
+    XCTAssertEqual(wc.presentedOverlay, .agentPalette)
+    XCTAssertEqual(wc.model.agentPalette?.render.rows.map(\.enabled), [false])
+    wc.dismissPalette()
 
-    settings[SettingKeys.defaultAgent] = "harness"
-    launcher.launchDefault()
-    XCTAssertEqual(launched, [.harness])
+    wc.applySetting(SettingChange(SettingKeys.defaultAgent, "harness"), scope: .global)
+    wc.launchDefaultAgent()
+    XCTAssertEqual(wc.current.tabs.map { $0.harnessBody != nil }, [true])
 
     release.signal()
     pumpMain(
       until: {
-        launcher.hasResolvedCatalog
+        wc.agentLauncher.hasResolvedCatalog
           && AppStatePersistence.load()?.cachedShellPath == "/usr/bin:/bin"
       },
       "初回検出完了とキャッシュ反映")
-    settings[SettingKeys.defaultAgent] = nil
-    launcher.launchDefault()
-    XCTAssertEqual(launched, [.harness, .harness])
+    wc.applySetting(SettingChange(SettingKeys.defaultAgent, nil), scope: .global)
+    wc.launchDefaultAgent()
+    XCTAssertEqual(wc.current.tabs.map { $0.harnessBody != nil }, [true, true])
   }
 }
 
@@ -239,47 +230,44 @@ extension AgentLauncherTests {
       ShellPATH.shared = previousPATH
     }
 
-    let launcher = AgentLauncher()
-    launcher.localization = LocalizationStore(language: .ja)
-    let model = AppShellModel(statusModel: StatusRowModel(), content: NSView())
-    launcher.appModel = model
-    var settings = SettingsLayer()
-    launcher.effectiveSettings = { EffectiveSettings(settings) }
+    let wc = try makeController()
     XCTAssertEqual(entered.wait(timeout: .now() + 5), .success, "前提: 初回検出 probe に到達")
     nextTurn()
-    XCTAssertFalse(launcher.hasResolvedCatalog, "前提: ターン経過後も初回検出未完了")
+    XCTAssertFalse(wc.agentLauncher.hasResolvedCatalog, "前提: ターン経過後も初回検出未完了")
 
-    settings[SettingKeys.agentCommandClaude] = "FOO=1 claude"
-    launcher.showPalette()
-    let customPalette = try XCTUnwrap(model.agentPalette)
+    wc.applySetting(
+      SettingChange(SettingKeys.agentCommandClaude, "FOO=1 claude"), scope: .global)
+    wc.showAgentPalette()
+    let customPalette = try XCTUnwrap(wc.model.agentPalette)
     XCTAssertFalse(customPalette.isDetecting)
     XCTAssertEqual(customPalette.render.rows.map(\.enabled), [true, true])
     XCTAssertEqual(customPalette.render.rows.map(\.label), ["● claude", "  harness"])
     customPalette.goBack()
 
-    settings = SettingsLayer()
-    settings[SettingKeys.defaultAgent] = AgentLaunchOption.harnessCommand
-    launcher.showPalette()
-    let explicitPalette = try XCTUnwrap(model.agentPalette)
+    wc.applySetting(SettingChange(SettingKeys.agentCommandClaude, nil), scope: .global)
+    wc.applySetting(
+      SettingChange(SettingKeys.defaultAgent, AgentLaunchOption.harnessCommand), scope: .global)
+    wc.showAgentPalette()
+    let explicitPalette = try XCTUnwrap(wc.model.agentPalette)
     XCTAssertFalse(explicitPalette.isDetecting)
     XCTAssertEqual(explicitPalette.render.rows.map(\.enabled), [true])
     XCTAssertEqual(explicitPalette.render.rows.map(\.label), ["● harness"])
     explicitPalette.goBack()
 
-    settings = SettingsLayer()
-    launcher.showPalette()
-    let pendingPalette = try XCTUnwrap(model.agentPalette)
+    wc.applySetting(SettingChange(SettingKeys.defaultAgent, nil), scope: .global)
+    wc.showAgentPalette()
+    let pendingPalette = try XCTUnwrap(wc.model.agentPalette)
     XCTAssertTrue(pendingPalette.isDetecting)
     XCTAssertEqual(pendingPalette.render.rows.map(\.enabled), [false])
 
     release.signal()
     pumpMain(
       until: {
-        launcher.hasResolvedCatalog
+        wc.agentLauncher.hasResolvedCatalog
           && AppStatePersistence.load()?.cachedShellPath == "/usr/bin:/bin"
       },
       "初回検出完了とキャッシュ反映")
-    XCTAssertFalse(pendingPalette.isDetecting, "handleResolved で開中パレットの検出中表示が解ける")
+    XCTAssertFalse(pendingPalette.isDetecting, "検出が終わると、開いているパレットの検出中表示が解ける")
     XCTAssertEqual(pendingPalette.render.rows.map(\.enabled), [true])
     XCTAssertEqual(pendingPalette.render.rows.map(\.label), ["● harness"])
   }

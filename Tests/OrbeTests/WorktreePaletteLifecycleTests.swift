@@ -129,7 +129,7 @@ final class WorktreePaletteLifecycleTests: OrbeTestCase {
     defer { wc.finalizeHarnessForTermination() }
     wc.showHelp()
     let help = try XCTUnwrap(wc.model.help)
-    wc.agentLauncher.showPalette()
+    wc.showAgentPalette()
     let agent = try XCTUnwrap(wc.model.agentPalette)
     XCTAssertNil(wc.model.help)
     let first = try open(wc)

@@ -41,10 +41,10 @@ extension WindowController {
   func showFirstRunFlow() {
     if AppStatePersistence.load()?.preferredLanguage == nil {
       showLanguageSelect { [weak self] in
-        self?.agentLauncher.showOnboardingIfNeeded()
+        self?.showOnboardingIfNeeded()
       }
     } else {
-      agentLauncher.showOnboardingIfNeeded()
+      showOnboardingIfNeeded()
     }
   }
 
