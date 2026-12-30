@@ -177,9 +177,9 @@ extension L10n {
         + "and Orbe's MCP tools are unavailable (you can still confirm)."
     ),
     .settingsAgentCmdWarnSkipPerms: (
-      "--dangerously-skip-permissions が含まれていません。1 手ごとの確認待ちが Orbe の状態表示に反映されないことがあります（このまま確定できます）。",
-      "--dangerously-skip-permissions is missing. Per-step confirmation prompts may not appear "
-        + "in Orbe's status indicator (you can still confirm)."
+      "--dangerously-skip-permissions が含まれていません。agy がコマンドの実行などの前に、確認で止まることがあります（このまま確定できます）。",
+      "--dangerously-skip-permissions is missing. agy may stop for confirmation before steps "
+        + "such as running a command (you can still confirm)."
     ),
     .settingsAgentCmdWarnCompound: (
       "複合コマンド（; / && / || / | / &）が含まれています。再開引数や最初の入力は末尾のコマンドにだけ渡されます（このまま確定できます）。",
