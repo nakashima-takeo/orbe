@@ -3,6 +3,7 @@ import SwiftUI
 
 final class MenuBarDropdown {
   var onSelectRow: (AttentionRow) -> Void = { _ in }
+  var onSelectJobWait: (JobWaitRow) -> Void = { _ in }
   var onOpenOrbe: () -> Void = {}
   var onPermissionHint: () -> Void = {}
   var onClose: () -> Void = {}
@@ -31,6 +32,7 @@ final class MenuBarDropdown {
       store: store, localization: localization, permissionGranted: permissionGranted,
       iconResolver: iconResolver, fontResolver: fontResolver,
       onSelectRow: { [weak self] row in self?.onSelectRow(row) },
+      onSelectJobWait: { [weak self] row in self?.onSelectJobWait(row) },
       onOpenOrbe: { [weak self] in self?.onOpenOrbe() },
       onPermissionHint: { [weak self] in self?.onPermissionHint() })
     panel.contentView = NSHostingView(rootView: view)
@@ -103,10 +105,11 @@ struct MenuBarDropdownView: View {
   var iconResolver = AgentIconResolver()
   var fontResolver = ChromeFontResolver()
   var onSelectRow: (AttentionRow) -> Void
+  var onSelectJobWait: (JobWaitRow) -> Void
   var onOpenOrbe: () -> Void
   var onPermissionHint: () -> Void
 
-  @State private var hoveredTabId: Int?
+  @State private var hoveredRow: AnyHashable?
 
   private var panelFill: Color {
     Color(
@@ -120,7 +123,7 @@ struct MenuBarDropdownView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: 0) {
-        if store.listRows.isEmpty {
+        if store.listRows.isEmpty, store.jobWaits.isEmpty {
           Text(localization.string(.attentionEmpty))
             .font(Font.theme.workspaceName)
             .foregroundStyle(Color.theme.textMuted)
@@ -128,16 +131,10 @@ struct MenuBarDropdownView: View {
             .padding(.horizontal, Theme.Space.step + Theme.Space.hair)
         } else {
           ForEach(store.listRows, id: \.tabId) { row in
-            AttentionRowView(row: row)
-              .padding(.vertical, 5)
-              .padding(.horizontal, Theme.Space.step + Theme.Space.hair)
-              .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.row)
-                  .fill(hoveredTabId == row.tabId ? Color.theme.selectionFill : .clear)
-              )
-              .contentShape(Rectangle())
-              .onTapGesture { onSelectRow(row) }
-              .onHover { if $0 { hoveredTabId = row.tabId } }
+            selectable(AttentionRowView(row: row), id: row.tabId) { onSelectRow(row) }
+          }
+          ForEach(store.jobWaits, id: \.notice.wait?.id) { row in
+            selectable(JobWaitRowView(row: row), id: row.notice.wait?.id) { onSelectJobWait(row) }
           }
         }
         if let working = store.workingSummary {
@@ -200,5 +197,52 @@ struct MenuBarDropdownView: View {
     .environment(\.localization, localization)
     .environment(\.agentIconResolver, iconResolver)
     .environment(\.chromeFontResolver, fontResolver)
+  }
+
+  private func selectable(
+    _ row: some View, id: AnyHashable, onSelect: @escaping () -> Void
+  ) -> some View {
+    row
+      .padding(.vertical, 5)
+      .padding(.horizontal, Theme.Space.step + Theme.Space.hair)
+      .background(
+        RoundedRectangle(cornerRadius: Theme.Radius.row)
+          .fill(hoveredRow == id ? Color.theme.selectionFill : .clear)
+      )
+      .contentShape(Rectangle())
+      .onTapGesture(perform: onSelect)
+      .onHover { if $0 { hoveredRow = id } }
+  }
+}
+
+private struct JobWaitRowView: View {
+  let row: JobWaitRow
+
+  @Environment(\.chromeFontResolver) private var fontResolver
+  @Environment(\.localization) private var l10n
+
+  var body: some View {
+    HStack(spacing: Theme.Space.step) {
+      MarkGlyph(kind: .job, width: 12, color: row.notice.event.color)
+      fontResolver.text(row.workspaceName, base: Theme.Typography.workspaceName)
+        .font(Font.theme.workspaceName)
+        .foregroundStyle(Color.theme.textPrimary)
+        .lineLimit(1)
+        .layoutPriority(1)
+      Text("›")
+        .font(Font.theme.meta)
+        .foregroundStyle(Color.theme.textMuted)
+      fontResolver.text(row.notice.name, base: Theme.Typography.chrome)
+        .font(Font.theme.chrome)
+        .foregroundStyle(Color.theme.textSecondary)
+        .lineLimit(1)
+        .truncationMode(.tail)
+      Spacer(minLength: Theme.Space.step)
+      Text(l10n.string(.menubarJobWaiting))
+        .font(Font.theme.meta)
+        .foregroundStyle(Color.theme.textMuted)
+        .fixedSize()
+    }
+    .padding(.vertical, Theme.Space.hair)
   }
 }

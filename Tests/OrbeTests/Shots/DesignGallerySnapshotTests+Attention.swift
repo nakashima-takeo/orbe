@@ -146,12 +146,21 @@ extension DesignGallerySnapshotTests {
 
     let store = AttentionStore()
     store.apply(rows: rows)
+    let wait = ConversationWait(conversation: UUID(), since: TimerClock.uptime.now())
+    store.apply(jobWaits: [
+      JobWaitRow(
+        workspaceName: "orbe-core",
+        notice: JobNotice(
+          job: JobKey(workspace: UUID(), id: "nightly-review"), name: "nightly-review",
+          event: .waitingInput(run: UUID(), wait)))
+    ])
     for (name, granted) in [("menubar_dropdown.png", true), ("menubar_dropdown_hint.png", false)] {
       try writePNG(
         MenuBarDropdownView(
           store: store, localization: LocalizationStore(language: .ja),
           permissionGranted: granted,
-          onSelectRow: { _ in }, onOpenOrbe: {}, onPermissionHint: {}
+          onSelectRow: { _ in }, onSelectJobWait: { _ in }, onOpenOrbe: {},
+          onPermissionHint: {}
         )
         .padding(Theme.Space.phrase)
         .background(Color.theme.bgSunken),

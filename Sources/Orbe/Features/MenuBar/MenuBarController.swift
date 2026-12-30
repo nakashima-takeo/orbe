@@ -117,6 +117,12 @@ final class MenuBarController: NSObject {
       self.windowController.window.bringToFront()
       self.windowController.focusAttentionRow(row)
     }
+    d.onSelectJobWait = { [weak self] row in
+      guard let self else { return }
+      self.closeDropdown()
+      self.windowController.window.bringToFront()
+      self.windowController.openConversation(of: row.notice)
+    }
     d.onOpenOrbe = { [weak self] in
       guard let self else { return }
       self.closeDropdown()
@@ -147,7 +153,7 @@ final class MenuBarController: NSObject {
       _ = store.transient?.arrivedAt
       _ = store.transient?.expiresAt
       _ = store.transient?.retracted
-      _ = store.rows.count
+      _ = store.count
     } onChange: { [weak self] in
       DispatchQueue.main.async {
         guard let self else { return }
